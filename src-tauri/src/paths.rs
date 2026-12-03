@@ -59,6 +59,20 @@ pub fn folder_contains_audio(folder: &std::path::Path) -> bool {
     false
 }
 
+/// 本地数据目录（封面/缩略图等缓存），不依赖 AppHandle。
+///
+/// 与 [`get_app_data_dir`] 的取值保持一致：优先 `JLOCAL_DATA_DIR`（dev 环境），
+/// 否则回退到系统本地数据目录下的 `com.jlocal.app`。
+/// 该函数被缩略图与封面缓存共用，避免两处各自解析环境变量导致目录分叉。
+pub fn get_local_data_dir() -> Result<PathBuf, String> {
+    if let Ok(dir) = std::env::var("JLOCAL_DATA_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    Ok(dirs::data_local_dir()
+        .ok_or_else(|| "Failed to get local data directory".to_string())?
+        .join("com.jlocal.app"))
+}
+
 /// 获取应用数据目录
 ///
 /// 默认使用 Tauri 的 `app_data_dir()`（macOS: ~/Library/Application Support/<identifier>/）。

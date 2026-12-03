@@ -10,10 +10,7 @@ const createMockSong = (overrides?: Partial<Song>): Song => ({
   album: 'Test Album',
   duration: 180,
   path: '/test/song.mp3',
-  cover: null,
-  play_count: 0,
   created_at: '2024-01-01T00:00:00.000Z',
-  is_liked: null,
   ...overrides,
 })
 

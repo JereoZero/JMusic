@@ -88,24 +88,26 @@ const SongItem = memo(function SongItem({
     <div
       className={cn(
         'song-item group grid items-center',
-        'rounded-lg transition-all duration-200 cursor-pointer',
+        'transition-colors duration-150 cursor-pointer',
         'hover:bg-white/[0.04]',
-        isCurrent && 'bg-white/[0.08]',
-        isSelected && 'bg-white/[0.06] ring-1 ring-inset',
+        isCurrent && 'bg-white/[0.06]',
         !isPlayable && 'opacity-50'
       )}
       style={{
         height: '100%',
         gridTemplateColumns: getSongListGridColumns(columnConfig),
         gap: '16px',
+        // 平面化状态标记：左侧 2px 实心主题色条 + 平铺底色，不用渐变
         ...(isSelected
           ? { boxShadow: `inset 2px 0 0 ${primaryColor}`, backgroundColor: `${primaryColor}14` }
-          : undefined),
+          : isCurrent
+            ? { boxShadow: `inset 2px 0 0 ${primaryColor}`, backgroundColor: `${primaryColor}10` }
+            : undefined),
       }}
       onClick={handleClick}
       onDoubleClick={handlePlay}
     >
-      <div className="flex justify-center items-center text-sm tabular-nums">
+      <div className="flex justify-center items-center text-[13px] tabular-nums">
         {isSelected ? (
           <div
             className="w-4 h-4 rounded flex items-center justify-center"
@@ -128,7 +130,7 @@ const SongItem = memo(function SongItem({
       </div>
 
       <div className="flex items-center gap-3 min-w-0 overflow-hidden">
-        <div className="relative w-10 h-10 rounded-lg flex-shrink-0 overflow-hidden bg-white/5 group-hover:shadow-md transition-shadow">
+        <div className="relative w-10 h-10 rounded-md flex-shrink-0 overflow-hidden bg-white/5 border border-white/10 transition-colors duration-150 group-hover:border-white/25">
           {cover ? (
             <img
               src={`data:image/jpeg;base64,${cover}`}
@@ -143,26 +145,30 @@ const SongItem = memo(function SongItem({
               </svg>
             </div>
           )}
-          <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-            <Play size={16} className="text-white ml-0.5" />
+          <div className="absolute inset-0 bg-black/55 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+            <Play size={16} className="text-white ml-0.5" fill="currentColor" />
           </div>
         </div>
         <div className="min-w-0 flex-1 overflow-hidden">
-          <div className="font-medium text-sm truncate flex items-center gap-2">
-            <span style={{ color: isCurrent ? primaryColor : undefined }}>{song.title}</span>
+          <div className="text-[13px] font-medium truncate flex items-center gap-2 leading-tight">
+            <span className="truncate" style={{ color: isCurrent ? primaryColor : undefined }}>
+              {song.title}
+            </span>
             {!isPlayable && (
-              <span className="flex items-center gap-1 text-xs text-red-400 bg-red-400/10 px-2 py-0.5 rounded-md flex-shrink-0">
-                <AlertCircle size={12} />
+              <span className="flex items-center gap-1 text-[10px] font-medium text-red-400 bg-red-400/10 px-1.5 py-0.5 rounded flex-shrink-0">
+                <AlertCircle size={11} />
                 不支持
               </span>
             )}
           </div>
-          <div className="text-sm text-zinc-500 truncate">{song.artist || '未知歌手'}</div>
+          <div className="text-[11px] text-zinc-500 truncate mt-0.5 group-hover:text-zinc-400 transition-colors">
+            {song.artist || '未知歌手'}
+          </div>
         </div>
       </div>
 
       <div className="hidden md:block overflow-hidden">
-        <span className="text-sm text-zinc-600 truncate block">{song.album || '-'}</span>
+        <span className="text-[11px] text-zinc-600 truncate block">{song.album || '-'}</span>
       </div>
 
       {columnConfig.showLike && (
@@ -210,7 +216,9 @@ const SongItem = memo(function SongItem({
       )}
 
       <div className="flex justify-center items-center">
-        <span className="text-sm text-zinc-600 tabular-nums">{formatDuration(song.duration)}</span>
+        <span className="text-[12px] text-zinc-600 tabular-nums">
+          {formatDuration(song.duration)}
+        </span>
       </div>
     </div>
   )

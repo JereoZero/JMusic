@@ -2,10 +2,11 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use image::ImageReader;
 use md5::compute;
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
+use uuid::Uuid;
 
 pub const THUMBNAIL_SMALL_SIZE: u32 = 56;
 pub const THUMBNAIL_LARGE_SIZE: u32 = 200;
@@ -32,17 +33,8 @@ fn get_thumbnails_dir() -> Result<PathBuf, String> {
 }
 
 fn resolve_thumbnails_dir() -> Result<PathBuf, String> {
-    // 与 paths::get_app_data_dir 保持一致：优先使用 JLOCAL_DATA_DIR（dev 环境），
-    // 否则回退到系统本地数据目录，避免 dev/prod 缩略图目录不一致
-    let data_dir = if let Ok(dir) = std::env::var("JLOCAL_DATA_DIR") {
-        PathBuf::from(dir)
-    } else {
-        dirs::data_local_dir()
-            .ok_or_else(|| "Failed to get local data directory".to_string())?
-            .join("com.jlocal.app")
-    };
-
-    let thumbnails_dir = data_dir.join("thumbnails");
+    // 与封面缓存共用 paths::get_local_data_dir，避免两处各自解析环境变量
+    let thumbnails_dir = crate::paths::get_local_data_dir()?.join("thumbnails");
 
     if !thumbnails_dir.exists() {
         fs::create_dir_all(&thumbnails_dir)
@@ -130,11 +122,18 @@ pub fn get_thumbnail_base64(song_path: &str, size: u32) -> Option<String> {
 }
 
 pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result<String, String> {
-    let img = ImageReader::new(Cursor::new(cover_data))
+    // 封面来自用户本地文件，属于不可信输入：限制解码尺寸/内存，避免
+    // 「几 KB 的压缩图解出几十 GB 像素」的 decompression bomb 拖垮进程。
+    let mut reader = ImageReader::new(Cursor::new(cover_data))
         .with_guessed_format()
-        .map_err(|e| e.to_string())?
-        .decode()
         .map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+
+    let img = reader.decode().map_err(|e| e.to_string())?;
 
     // 小尺寸缩略图用 Triangle 滤镜（线性插值），比 Lanczos3 快 3-5 倍且质量足够
     // 大尺寸用 CatmullRom（三次卷积），质量与性能平衡
@@ -163,11 +162,25 @@ pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result
         .write_to(&mut cursor, image::ImageFormat::Jpeg)
         .map_err(|e| e.to_string())?;
 
-    let mut file = fs::File::create(&thumbnail_path)
-        .map_err(|e| format!("Failed to create thumbnail file: {}", e))?;
-
-    file.write_all(&buffer)
-        .map_err(|e| format!("Failed to write thumbnail: {}", e))?;
+    // 原子写入：先写同目录临时文件再 rename。直接 File::create + write 在进程
+    // 中途退出时会留下截断的 JPEG，而 get_thumbnail_base64 只判断 exists()，
+    // 之后会一直返回损坏图片。
+    let tmp_path = thumbnail_path.with_file_name(format!(
+        ".{}.{}.tmp",
+        thumbnail_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("thumbnail"),
+        Uuid::new_v4()
+    ));
+    if let Err(e) = fs::write(&tmp_path, &buffer) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to write thumbnail: {}", e));
+    }
+    if let Err(e) = fs::rename(&tmp_path, &thumbnail_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to commit thumbnail: {}", e));
+    }
 
     Ok(STANDARD.encode(&buffer))
 }
@@ -316,6 +329,23 @@ mod tests {
         let result =
             get_thumbnail_path("/nonexistent/path/test.mp3", THUMBNAIL_SMALL_SIZE).unwrap();
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn test_create_thumbnail_rejects_oversized_dimensions() {
+        // 解码限制：宽度超过 8192 的图片应在 decode 阶段被拒绝，
+        // 避免小体积文件解出超大像素占用（decompression bomb）。
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::new(9000, 1));
+        let mut png = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let song = dir.path().join("song.mp3");
+        fs::write(&song, b"x").unwrap();
+
+        let result = create_thumbnail(&png, song.to_str().unwrap(), THUMBNAIL_SMALL_SIZE);
+        assert!(result.is_err(), "超大尺寸封面必须被拒绝");
     }
 
     #[test]

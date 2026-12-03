@@ -200,7 +200,7 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
 
   return (
     <div className="w-full flex items-center gap-2">
-      <span className="text-xs text-zinc-400 w-10 text-right select-none">
+      <span className="text-[11px] text-zinc-500 w-10 text-right select-none tabular-nums">
         {formatDuration(displayTime)}
       </span>
       <div
@@ -221,7 +221,7 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
         <div
           className={cn(
             'w-full rounded-full relative transition-[height] duration-150 ease-out',
-            isDragging ? 'h-1.5' : 'h-1 group-hover:h-1.5'
+            isDragging ? 'h-1' : 'h-[3px] group-hover:h-1'
           )}
           style={{ backgroundColor: 'var(--track-bg)' }}
         >
@@ -231,7 +231,7 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
           >
             <div
               className={cn(
-                'absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full',
+                'absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full',
                 'transition-[opacity,transform] duration-150',
                 isDragging
                   ? 'opacity-100 scale-110'
@@ -242,7 +242,9 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
           </div>
         </div>
       </div>
-      <span className="text-xs text-zinc-400 w-10 select-none">{formatDuration(duration)}</span>
+      <span className="text-[11px] text-zinc-500 w-10 select-none tabular-nums">
+        {formatDuration(duration)}
+      </span>
     </div>
   )
 }

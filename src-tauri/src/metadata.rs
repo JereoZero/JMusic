@@ -2,20 +2,14 @@ use base64::{engine::general_purpose, Engine as _};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::Accessor;
-use serde::Serialize;
 use std::path::Path;
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Serialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone)]
 pub struct Metadata {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
     pub duration: f64,
-    pub bitrate: Option<u32>,
-    pub sample_rate: Option<u32>,
-    pub channels: Option<u8>,
     pub cover: Option<String>,
 }
 
@@ -38,9 +32,6 @@ impl MetadataExtractor {
         let properties = tagged_file.properties();
 
         let duration = properties.duration().as_secs_f64();
-        let bitrate = properties.audio_bitrate();
-        let sample_rate = properties.sample_rate();
-        let channels = properties.channels();
 
         let (title, artist, album) = if let Some(tag) = tagged_file.primary_tag() {
             (
@@ -59,9 +50,6 @@ impl MetadataExtractor {
             artist,
             album,
             duration,
-            bitrate,
-            sample_rate,
-            channels,
             cover,
         })
     }

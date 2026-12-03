@@ -40,9 +40,34 @@ pub async fn get_song_cover(
     }
 
     match get_or_create_thumbnail(&db, &path, THUMBNAIL_SMALL_SIZE).await {
-        Ok(thumbnail) => Ok(ApiResponse::ok(thumbnail)),
-        Err(e) => Ok(ApiResponse::err(e)),
+        Ok(Some(thumbnail)) => return Ok(ApiResponse::ok(Some(thumbnail))),
+        Ok(None) => {} // DB 无封面，走 fallback
+        Err(e) => return Ok(ApiResponse::err(e)),
     }
+
+    // 与 large 接口共用 fallback：DB 无嵌入封面时尝试读取同目录 cover.jpg/folder.jpg。
+    // 此前小封面没有 fallback，导致「封面图明明在文件夹里，列表却一直空白」。
+    let (music_folder, secondary_targets) = match get_music_folder_and_targets(&db).await {
+        Ok(v) => v,
+        Err(e) => return Ok(ApiResponse::err(e)),
+    };
+    if let Some(cover_base64) =
+        extract_cover_with_fallback(&db, &path, &music_folder, &secondary_targets).await
+    {
+        let path_owned = path.to_string();
+        let thumbnail = tokio::task::spawn_blocking(move || {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            let decoded = STANDARD.decode(&cover_base64).ok()?;
+            crate::thumbnail::create_thumbnail(&decoded, &path_owned, THUMBNAIL_SMALL_SIZE)
+                .ok()
+                .or(Some(cover_base64))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        return Ok(ApiResponse::ok(thumbnail));
+    }
+
+    Ok(ApiResponse::ok(None))
 }
 
 #[tauri::command]
@@ -108,7 +133,19 @@ async fn extract_cover_with_fallback(
     match extractor.extract(path).await {
         Ok(metadata) => {
             if let Some(cover) = metadata.cover {
-                if let Err(e) = db.update_song_cover(path, &cover).await {
+                // 封面落盘后再写 DB，避免重新引入 base64 大字段。
+                // 落盘失败时退回旧格式，至少保证封面能展示。
+                let path_for_save = path.to_string();
+                let cover_for_save = cover.clone();
+                let saved = tokio::task::spawn_blocking(move || {
+                    crate::cover_store::save_cover_from_base64(&path_for_save, &cover_for_save)
+                })
+                .await;
+                let value = match saved {
+                    Ok(Ok(token)) => token,
+                    _ => cover.clone(),
+                };
+                if let Err(e) = db.update_song_cover(path, &value).await {
                     tracing::warn!("Failed to update song cover: {}", e);
                 }
                 return Some(cover);
@@ -118,7 +155,22 @@ async fn extract_cover_with_fallback(
     }
 
     // 2. 查找同目录封面文件 (cover.jpg/folder.jpg/artist.jpg 等)
-    find_fallback_cover(path, music_folder, secondary_targets).await
+    if let Some(cover) = find_fallback_cover(path, music_folder, secondary_targets).await {
+        // 按内容哈希共享落盘：同一专辑多首歌引用同一个封面文件；
+        // 写回 DB 后，小封面（列表）也能复用，不必每次重新扫目录。
+        let cover_for_save = cover.clone();
+        let saved = tokio::task::spawn_blocking(move || {
+            crate::cover_store::save_shared_cover_from_base64(&cover_for_save)
+        })
+        .await;
+        if let Ok(Ok(token)) = saved {
+            if let Err(e) = db.update_song_cover(path, &token).await {
+                tracing::warn!("Failed to persist fallback cover: {}", e);
+            }
+        }
+        return Some(cover);
+    }
+    None
 }
 
 async fn find_fallback_cover(
@@ -219,13 +271,39 @@ fn find_fallback_cover_blocking(
     None
 }
 
+/// 在 blocking 线程中为单首歌寻找封面：优先嵌入封面，其次同目录 cover.jpg。
+/// 返回 `(base64, 是否来自同目录文件)`；`dir_cache` 让同专辑多首歌只扫一次目录。
+fn extract_cover_blocking(
+    path: &str,
+    music_folder: &str,
+    secondary_targets: &[std::path::PathBuf],
+    dir_cache: &mut HashMap<std::path::PathBuf, Option<String>>,
+) -> Option<(String, bool)> {
+    if let Ok(metadata) = crate::metadata::MetadataExtractor::extract_blocking(path) {
+        if let Some(cover) = metadata.cover {
+            return Some((cover, false));
+        }
+    }
+
+    let dir = std::path::Path::new(path).parent()?.to_path_buf();
+    if let Some(cached) = dir_cache.get(&dir) {
+        return cached.clone().map(|cover| (cover, true));
+    }
+
+    let cover = find_fallback_cover_blocking(path, music_folder, secondary_targets);
+    // 目录缓存有界：避免极端情况下把大量 base64 同时留在内存里
+    if dir_cache.len() < 64 {
+        dir_cache.insert(dir, cover.clone());
+    }
+    cover.map(|cover| (cover, true))
+}
+
 #[tauri::command]
 pub async fn get_song_covers_batch(
     db: State<'_, Database>,
     paths: Vec<String>,
 ) -> Result<ApiResponse<HashMap<String, Option<String>>>, String> {
     use crate::thumbnail::THUMBNAIL_SMALL_SIZE;
-    use base64::{engine::general_purpose::STANDARD, Engine};
 
     if paths.len() > MAX_BATCH_SIZE {
         return Ok(ApiResponse::err(format!(
@@ -283,34 +361,82 @@ pub async fn get_song_covers_batch(
         .filter_map(|(p, c)| c.as_ref().map(|c| (p.clone(), c.clone())))
         .collect();
 
-    let created: HashMap<String, String> = if covers_for_thumbnail.is_empty() {
+    let mut created: HashMap<String, String> = if covers_for_thumbnail.is_empty() {
         HashMap::new()
     } else {
         tokio::task::spawn_blocking(move || {
             use rayon::prelude::*;
             covers_for_thumbnail
                 .into_par_iter()
-                .map(|(path, cover)| {
-                    let thumbnail = match STANDARD.decode(&cover) {
-                        Ok(decoded) => {
-                            match crate::thumbnail::create_thumbnail(
-                                &decoded,
-                                &path,
-                                THUMBNAIL_SMALL_SIZE,
-                            ) {
-                                Ok(t) => t,
-                                Err(_) => cover,
-                            }
-                        }
-                        Err(_) => cover,
-                    };
-                    (path, thumbnail)
+                .filter_map(|(path, cover)| {
+                    // cover 现在是 `file:{文件名}` 或旧的 base64，统一经 cover_store 解析
+                    let thumbnail = crate::cover_store::read_cover_bytes(&cover)
+                        .and_then(|bytes| {
+                            crate::thumbnail::create_thumbnail(&bytes, &path, THUMBNAIL_SMALL_SIZE)
+                                .ok()
+                        })
+                        .or_else(|| crate::cover_store::read_cover_base64(&cover))?;
+                    Some((path, thumbnail))
                 })
                 .collect()
         })
         .await
         .map_err(|e| e.to_string())?
     };
+
+    // Step 3.5: 仍无封面的路径尝试同目录 cover.jpg/folder.jpg。
+    // 列表展示主要走批量接口，如果这里不回退，「封面图在文件夹里、列表却空白」
+    // 的问题在小封面上依然存在。
+    let missing: Vec<String> = uncached
+        .iter()
+        .filter(|p| !created.contains_key(*p))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        let folder = music_folder.clone();
+        let targets = secondary_targets.clone();
+        let (fallback_created, covers_to_persist) = tokio::task::spawn_blocking(move || {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            let mut dir_cache: HashMap<std::path::PathBuf, Option<String>> = HashMap::new();
+            let mut thumbs: HashMap<String, String> = HashMap::new();
+            let mut tokens: Vec<(String, String)> = Vec::new();
+
+            for path in missing {
+                let Some((cover, shared)) =
+                    extract_cover_blocking(&path, &folder, &targets, &mut dir_cache)
+                else {
+                    continue;
+                };
+                let token = if shared {
+                    crate::cover_store::save_shared_cover_from_base64(&cover)
+                } else {
+                    crate::cover_store::save_cover_from_base64(&path, &cover)
+                };
+                if let Ok(token) = token {
+                    tokens.push((path.clone(), token));
+                }
+                let thumbnail = STANDARD
+                    .decode(&cover)
+                    .ok()
+                    .and_then(|bytes| {
+                        crate::thumbnail::create_thumbnail(&bytes, &path, THUMBNAIL_SMALL_SIZE).ok()
+                    })
+                    .unwrap_or(cover);
+                thumbs.insert(path, thumbnail);
+            }
+
+            (thumbs, tokens)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        created.extend(fallback_created);
+        if !covers_to_persist.is_empty() {
+            if let Err(e) = db_ref.update_song_covers_batch(&covers_to_persist).await {
+                tracing::warn!("Failed to persist fallback covers: {}", e);
+            }
+        }
+    }
 
     // Step 4: 合并结果：缓存命中 > 新建缩略图 > None
     let mut result: HashMap<String, Option<String>> = HashMap::with_capacity(paths.len());
@@ -372,7 +498,7 @@ pub async fn scan_folder(
     db: State<'_, Database>,
     app_handle: tauri::AppHandle,
     path: String,
-) -> Result<ApiResponse<crate::scanner::ScanResult>, String> {
+) -> Result<ApiResponse<crate::scanner::ScanSummary>, String> {
     // 安全检查：扫描路径必须在音乐文件夹内（validate 返回 music_folder，复用避免重复查询）
     let music_folder = match validate_path_in_music_folder(&db, &path).await {
         Ok(folder) => folder,

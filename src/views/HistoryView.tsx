@@ -124,7 +124,7 @@ export default function HistoryView() {
         onAlbumSort={handleAlbumSort}
         titleSort={titleSort}
         albumSort={albumSort}
-        emptyIcon={<Music size={48} className="mb-4 opacity-50" />}
+        emptyIcon={<Music size={22} />}
         emptyTitle="暂无播放历史"
         emptyDescription="播放歌曲后会自动记录"
         isLoading={isLoading}

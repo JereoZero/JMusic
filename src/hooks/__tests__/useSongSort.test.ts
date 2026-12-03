@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useSongSort, getSortIcon } from '../useSongSort'
+import { useSongSort } from '../useSongSort'
 import type { Song } from '../../types'
 
 const createMockSong = (overrides?: Partial<Song>): Song => ({
@@ -10,10 +10,7 @@ const createMockSong = (overrides?: Partial<Song>): Song => ({
   album: 'Test Album',
   duration: 180,
   path: '/music/test.mp3',
-  cover: null,
-  play_count: 0,
   created_at: '2024-01-01T00:00:00.000Z',
-  is_liked: null,
   ...overrides,
 })
 
@@ -200,22 +197,5 @@ describe('useSongSort', () => {
       expect(result.current.albumSort).toBe('album-asc')
       expect(result.current.titleSort).toBe('default')
     })
-  })
-})
-
-describe('getSortIcon', () => {
-  it('默认状态应该返回箭头图标', () => {
-    const icon = getSortIcon('default')
-    expect(icon).toBeDefined()
-  })
-
-  it('升序状态应该返回向上箭头', () => {
-    const icon = getSortIcon('title-asc')
-    expect(icon).toBeDefined()
-  })
-
-  it('降序状态应该返回向下箭头', () => {
-    const icon = getSortIcon('title-desc')
-    expect(icon).toBeDefined()
   })
 })

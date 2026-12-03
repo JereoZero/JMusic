@@ -38,7 +38,7 @@ const QueueItem = memo(function QueueItem({
       onClick={() => onPlay(index)}
       className={cn(
         'group flex items-center gap-3 px-4 py-2 cursor-pointer transition-colors',
-        isCurrent ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
+        isCurrent ? 'bg-white/[0.06]' : 'hover:bg-white/[0.04]'
       )}
       style={isCurrent ? { borderLeft: `2px solid ${primaryColor}` } : undefined}
     >
@@ -55,12 +55,12 @@ const QueueItem = memo(function QueueItem({
       {/* 歌曲信息 */}
       <div className="min-w-0 flex-1">
         <p
-          className={cn('text-sm truncate', isCurrent ? 'font-medium' : 'text-zinc-300')}
+          className={cn('text-[13px] truncate', isCurrent ? 'font-medium' : 'text-zinc-300')}
           style={isCurrent ? { color: primaryColor } : undefined}
         >
           {song.title}
         </p>
-        <p className="text-xs text-zinc-600 truncate">{song.artist}</p>
+        <p className="text-[11px] text-zinc-500 truncate">{song.artist}</p>
       </div>
 
       {/* 删除按钮 */}
@@ -69,7 +69,7 @@ const QueueItem = memo(function QueueItem({
           e.stopPropagation()
           onRemove(index)
         }}
-        className="p-1 rounded-full text-zinc-600 hover:text-red-400 hover:bg-white/5 transition-colors flex-shrink-0"
+        className="p-1 rounded-md text-zinc-600 hover:text-red-400 hover:bg-white/[0.06] transition-colors flex-shrink-0"
         title="从队列移除"
         aria-label="从队列移除"
       >
@@ -114,14 +114,14 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ duration: 0.3, ease: [0.33, 0, 0.67, 1] }}
-            className="fixed right-0 top-0 bottom-0 w-96 bg-[#1a1a1a] border-l border-white/5 z-50 flex flex-col"
+            className="fixed right-0 top-0 bottom-0 w-96 bg-[var(--surface-1)] border-l border-[color:var(--hairline)] z-50 flex flex-col"
           >
             {/* 头部 */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
+            <div className="flex items-center justify-between px-4 py-3.5 hairline-b">
               <div className="flex items-center gap-2">
-                <ListMusic size={18} style={{ color: primaryColor }} />
-                <span className="text-sm font-medium text-white">播放队列</span>
-                <span className="text-xs text-zinc-600">{queue.length} 首</span>
+                <ListMusic size={17} style={{ color: primaryColor }} />
+                <span className="text-[13px] font-semibold text-white">播放队列</span>
+                <span className="text-[11px] text-zinc-500 tabular-nums">{queue.length} 首</span>
               </div>
               <div className="flex items-center gap-1">
                 {queue.length > 0 && (
@@ -137,7 +137,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                         clearQueue()
                       }
                     }}
-                    className="p-1.5 rounded-full text-zinc-500 hover:text-red-400 hover:bg-white/5 transition-colors"
+                    className="p-1.5 rounded-md text-zinc-500 hover:text-red-400 hover:bg-white/[0.06] transition-colors"
                     title="清空队列"
                     aria-label="清空队列"
                   >
@@ -146,7 +146,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                 )}
                 <button
                   onClick={onClose}
-                  className="p-1.5 rounded-full text-zinc-500 hover:text-white hover:bg-white/5 transition-colors"
+                  className="p-1.5 rounded-md text-zinc-500 hover:text-white hover:bg-white/[0.06] transition-colors"
                   title="关闭"
                   aria-label="关闭"
                 >
@@ -158,10 +158,12 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
             {/* 队列列表 */}
             <div className="flex-1 overflow-y-auto">
               {displayQueue.length === 0 ? (
-                <div className="flex flex-col items-center justify-center h-full text-zinc-600">
-                  <ListMusic size={40} className="mb-3 opacity-40" />
-                  <p className="text-sm">队列为空</p>
-                  <p className="text-xs mt-1 text-zinc-700">点击歌曲将自动加入队列</p>
+                <div className="flex flex-col items-center justify-center h-full">
+                  <div className="w-14 h-14 rounded-xl border border-[color:var(--hairline)] bg-[var(--surface-2)] flex items-center justify-center text-zinc-500 mb-4">
+                    <ListMusic size={22} />
+                  </div>
+                  <p className="text-[13px] font-medium text-zinc-300">队列为空</p>
+                  <p className="text-[11px] mt-1 text-zinc-600">点击歌曲将自动加入队列</p>
                 </div>
               ) : (
                 displayQueue.map((song, index) => (
@@ -177,7 +179,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                 ))
               )}
               {queue.length > 200 && (
-                <div className="px-4 py-2 text-center text-xs text-zinc-700">
+                <div className="px-4 py-2 text-center text-[11px] text-zinc-600">
                   仅显示前 200 首，共 {queue.length} 首
                 </div>
               )}

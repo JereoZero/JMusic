@@ -167,7 +167,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
         <div
           className={cn(
             'w-full rounded-full relative transition-[height] duration-150 ease-out',
-            isDragging ? 'h-1.5' : 'h-1 group-hover:h-1.5'
+            isDragging ? 'h-1' : 'h-[3px] group-hover:h-1'
           )}
           style={{ backgroundColor: 'var(--track-bg)' }}
         >
@@ -180,7 +180,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
           >
             <div
               className={cn(
-                'absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full',
+                'absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full',
                 'transition-[opacity,transform] duration-150',
                 isDragging
                   ? 'opacity-100 scale-110'
@@ -193,7 +193,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
       </div>
       <button
         onClick={toggleMute}
-        className="p-1 rounded-full transition-all duration-200 hover:bg-white/10"
+        className="p-1 rounded-full transition-colors duration-150 text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06]"
         title={isMuted ? '取消静音' : '静音'}
         aria-label={isMuted ? '取消静音' : '静音'}
       >

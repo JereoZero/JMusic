@@ -86,7 +86,7 @@ export default function LocalView() {
         onAlbumSort={handleAlbumSort}
         titleSort={titleSort}
         albumSort={albumSort}
-        emptyIcon={<Music size={48} className="mb-4 opacity-50" />}
+        emptyIcon={<Music size={22} />}
         emptyTitle="暂无歌曲"
         emptyDescription="请添加音乐文件夹"
         isLoading={isLoading}

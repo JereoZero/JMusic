@@ -12,8 +12,9 @@ export async function getLastPlayedSong(): Promise<Song | null> {
 }
 
 export async function scanFolder(path: string): Promise<ScanFolderResult> {
-  // 扫描可能耗时较长（大音乐库），使用 5 分钟超时
-  return await invokeApi<ScanFolderResult>('scan_folder', { path }, 300_000)
+  // 扫描可能耗时较长（大音乐库 / NAS），且会与启动扫描串行排队；
+  // 30 分钟超时只用于兜底，正常进度通过 scan_progress 事件反馈。
+  return await invokeApi<ScanFolderResult>('scan_folder', { path }, 1_800_000)
 }
 
 export async function getSongCoverLarge(path: string): Promise<string | null> {

@@ -5,14 +5,12 @@ use crate::constants::{
 use crate::database::Database;
 use crate::database::Song;
 use crate::metadata::MetadataExtractor;
-use crate::ncm::is_ncm_file;
-use crate::qmc::is_qmc_file;
 use chrono::Utc;
 use rayon::prelude::*;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 use tauri::{AppHandle, Emitter};
@@ -21,12 +19,28 @@ use ts_rs::TS;
 use uuid::Uuid;
 use walkdir::WalkDir;
 
+/// 全局扫描锁：启动扫描与设置页「重新扫描」共用，避免两个扫描并发遍历/
+/// 落库（旧扫描晚到会把刚清理的旧目录歌曲重新写回，形成幽灵记录）。
+static SCAN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// 扫描取消标记。换音乐文件夹时置位，旧扫描在阶段边界自行退出；
+/// 新扫描获得锁后重置。
+static SCAN_CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// 请求取消当前正在进行的扫描（若有）。幂等，可随时调用。
+pub fn request_cancel() {
+    SCAN_CANCEL.store(true, Ordering::SeqCst);
+}
+
+fn is_cancelled() -> bool {
+    SCAN_CANCEL.load(Ordering::SeqCst)
+}
+
 /// 扫描进度 emit 的间隔（避免高频 emit 淹没前端）
 const WALK_EMIT_INTERVAL: usize = 200;
 const METADATA_EMIT_INTERVAL: usize = 50;
 
-#[derive(Serialize, TS)]
-#[ts(export)]
+/// 扫描的内部结果（只在后端使用，不再通过 IPC 回传整库歌曲）。
 pub struct ScanResult {
     pub normal_songs: Vec<Song>,
     pub encrypted_songs: Vec<Song>,
@@ -35,22 +49,31 @@ pub struct ScanResult {
     pub skipped: usize,
 }
 
-/// 扫描**并写库**完成后广播给前端的统计。
+/// 扫描**并写库**完成后广播给前端、同时作为 `scan_folder` 返回值的统计。
+///
+/// 为什么只回传统计而不是完整歌曲列表：`Song` 含 base64 封面（单张可达 5MB），
+/// 大曲库下整库回传会让后端内存、serde JSON、IPC、前端 JS 各持一份，直接拖垮应用；
+/// 而前端只消费计数。
 ///
 /// 前端据此重新拉取曲库。为什么需要这个事件：启动时的自动扫描是后台异步任务
 /// （main.rs 的 setup 里 spawn），而前端挂载时的 `get_songs` 几乎必然先返回 ——
 /// 空库首启时它是毫秒级的，扫描却要走文件系统 + 提取元数据。没有完成通知，
 /// 界面会一直停在「曲库为空」，用户只能手动下拉刷新或进设置重新扫描。
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[ts(export)]
 pub struct ScanSummary {
-    /// 本次写入/更新的正常歌曲数
+    /// 本次发现的正常歌曲数
     pub normal: usize,
-    /// 本次写入/更新的加密歌曲数
+    /// 本次发现的加密歌曲数
     pub encrypted: usize,
     /// 因 mtime + size 均未变而跳过元数据提取的文件数
     pub skipped: usize,
     /// 元数据提取失败的文件数
     pub metadata_errors: usize,
+    /// 实际成功写入/更新的正常 + 加密歌曲数
+    pub saved: usize,
+    /// 写库失败的歌曲数
+    pub save_failed: usize,
 }
 
 /// 扫描失败时广播给前端的负载
@@ -86,17 +109,25 @@ pub enum CleanupScope {
     Folder,
 }
 
-/// 扫描音乐文件夹并把结果写入数据库，返回完整扫描结果。
+/// 扫描音乐文件夹并把结果写入数据库，返回**统计摘要**。
 ///
 /// **启动时的自动扫描（main.rs）与设置页的「重新扫描」（`scan_folder` 命令）共用本函数。**
 /// 这两条路径此前各自实现了一遍，已经分叉过：一方漏了缩略图回收、另一方漏了自动隐藏
 /// 加密歌曲，且返回给前端的计数被 `mem::take` 搬空。后续扫描逻辑的调整只需改这里。
+///
+/// 返回摘要而不是完整歌曲列表：`Song` 含 base64 封面，整库回传会让 IPC/内存
+/// 随曲库规模线性膨胀，而前端只需要计数。
 pub async fn scan_and_persist(
     db: &Database,
     folder: &str,
     cleanup_scope: CleanupScope,
     app_handle: &AppHandle,
-) -> anyhow::Result<ScanResult> {
+) -> anyhow::Result<ScanSummary> {
+    // 单飞：启动扫描与手动扫描串行执行。换音乐文件夹时 set_setting 会先
+    // request_cancel()，旧扫描在阶段边界退出并释放锁，新扫描随后开始。
+    let _guard = SCAN_LOCK.lock().await;
+    SCAN_CANCEL.store(false, Ordering::SeqCst);
+
     // 0. 扫描根必须可达 —— 必须在任何清理之前判定。
     //    若根目录不存在（外接盘未挂载 / 路径失效），下面按路径前缀判定的清理
     //    会把整个曲库都视为「不在根下」而删光；即便不清范围外记录，
@@ -109,6 +140,9 @@ pub async fn scan_and_persist(
     }
     if !scan_path.is_dir() {
         anyhow::bail!("Path is not a directory: {}", folder);
+    }
+    if is_cancelled() {
+        anyhow::bail!("Scan cancelled");
     }
 
     // 1. 清理已不存在的歌曲记录
@@ -142,6 +176,10 @@ pub async fn scan_and_persist(
         }
     }
 
+    if is_cancelled() {
+        anyhow::bail!("Scan cancelled");
+    }
+
     // 3. 扫描（增量：mtime + size 均未变的文件跳过元数据提取）
     let existing_mtimes = db.get_all_song_mtimes().await.unwrap_or_else(|e| {
         warn!(
@@ -157,21 +195,35 @@ pub async fn scan_and_persist(
     {
         Ok(result) => result,
         Err(e) => {
-            emit_scan_error(app_handle, e.to_string());
+            if e.to_string() != "Scan cancelled" {
+                emit_scan_error(app_handle, e.to_string());
+            }
             return Err(e);
         }
     };
 
-    // 4. 落库（按引用 upsert，保留 Vec 供下面返回给前端展示计数）
+    if is_cancelled() {
+        anyhow::bail!("Scan cancelled");
+    }
+
+    // 4. 落库；同时累计真实写入/失败数，供前端区分「发现 N 首」与「成功入库 N 首」
+    let mut saved = 0usize;
+    let mut save_failed = 0usize;
+
     if !result.normal_songs.is_empty() {
         match db.upsert_songs(&result.normal_songs).await {
             Ok((success, errors)) => {
+                saved += success;
+                save_failed += errors;
                 if errors > 0 {
                     warn!("{} normal songs failed to insert", errors);
                 }
                 info!("Saved {} normal songs, {} errors", success, errors);
             }
-            Err(e) => error!("Failed to save normal songs: {}", e),
+            Err(e) => {
+                save_failed += result.normal_songs.len();
+                error!("Failed to save normal songs: {}", e);
+            }
         }
     }
 
@@ -186,6 +238,8 @@ pub async fn scan_and_persist(
             .collect();
         match db.upsert_songs(&result.encrypted_songs).await {
             Ok((success, errors)) => {
+                saved += success;
+                save_failed += errors;
                 if success > 0 {
                     if let Err(e) = db.hide_songs_batch(encrypted_paths, true).await {
                         error!("Failed to auto-hide encrypted songs: {}", e);
@@ -195,13 +249,15 @@ pub async fn scan_and_persist(
                     warn!("{} encrypted songs failed to insert", errors);
                 }
             }
-            Err(e) => error!("Failed to save encrypted songs: {}", e),
+            Err(e) => {
+                save_failed += result.encrypted_songs.len();
+                error!("Failed to save encrypted songs: {}", e);
+            }
         }
     }
 
-    // 5. 回收孤儿/失效缩略图：歌曲被移出曲库（删除记录 / 更换音乐文件夹）后，
-    //    其缩略图缓存没有任何清理路径，会随每次库变更持续累积占用磁盘。
-    //    取数失败时跳过，避免误删整个缓存（cleanup 内部对空列表也会跳过）。
+    // 5. 回收孤儿/失效缩略图与封面文件：歌曲被移出曲库后，缓存没有任何清理
+    //    路径，会随每次库变更持续累积占用磁盘。取数失败时跳过，避免误删整个缓存。
     //
     //    用 get_all_song_paths（无 WHERE 过滤）而不是 get_all_song_mtimes：
     //    后者带 `WHERE file_mtime IS NOT NULL`，会把 mtime 为 NULL 的历史记录
@@ -219,22 +275,48 @@ pub async fn scan_and_persist(
         Err(e) => warn!("Skipping orphan thumbnail cleanup: {}", e),
     }
 
+    match db.get_all_cover_tokens().await {
+        Ok(tokens) => {
+            if let Err(e) = tokio::task::spawn_blocking(move || {
+                crate::cover_store::cleanup_orphan_covers(&tokens)
+            })
+            .await
+            {
+                warn!("Orphan cover cleanup task failed: {}", e);
+            }
+        }
+        Err(e) => warn!("Skipping orphan cover cleanup: {}", e),
+    }
+
+    if save_failed > 0 {
+        warn!(
+            "Scan finished with {} song(s) failing to persist ({} saved)",
+            save_failed, saved
+        );
+    }
+
+    let summary = ScanSummary {
+        normal: result.normal_songs.len(),
+        encrypted: result.encrypted_songs.len(),
+        skipped: result.skipped,
+        metadata_errors: result.metadata_errors.len(),
+        saved,
+        save_failed,
+    };
+
+    // 取消后不再广播完成事件：调用方会启动一次新扫描，由新扫描负责最终落库与通知。
+    if is_cancelled() {
+        anyhow::bail!("Scan cancelled");
+    }
+
     // 6. 通知前端重新拉取曲库 —— **必须在落库之后**，否则前端拉到的还是旧数据
-    emit_scan_complete(
-        app_handle,
-        ScanSummary {
-            normal: result.normal_songs.len(),
-            encrypted: result.encrypted_songs.len(),
-            skipped: result.skipped,
-            metadata_errors: result.metadata_errors.len(),
-        },
-    );
+    emit_scan_complete(app_handle, summary);
 
     // 7. 曲库结构可能已变化（新增/移除了符号链接）→ 让路径校验的白名单缓存失效。
     //    不失效的话，新出现的链接在缓存过期前不被认可，其下的歌曲会返回 Access denied。
     crate::path_validator::invalidate_secondary_targets_cache();
 
-    Ok(result)
+    Ok(summary)
 }
 
 pub struct FolderScanner;
@@ -313,7 +395,11 @@ impl FolderScanner {
         if !scan_path.is_dir() {
             anyhow::bail!("Path is not a directory: {}", folder_path);
         }
-        info!("Starting folder scan: {}", folder_path);
+        info!("Starting folder scan");
+
+        if is_cancelled() {
+            anyhow::bail!("Scan cancelled");
+        }
 
         // 阶段 1：WalkDir 遍历收集候选文件路径 + mtime + size（IO 密集，单线程足够）
         let mut supported_files: Vec<(PathBuf, i64, Option<i64>)> = Vec::with_capacity(500);
@@ -365,6 +451,11 @@ impl FolderScanner {
 
             scanned += 1;
 
+            // 每 1000 个文件检查一次取消，避免换目录后旧扫描继续遍历大目录树
+            if scanned.is_multiple_of(1000) && is_cancelled() {
+                anyhow::bail!("Scan cancelled");
+            }
+
             // 阶段 1 进度反馈：每 WALK_EMIT_INTERVAL 个文件 emit 一次
             if scanned.is_multiple_of(WALK_EMIT_INTERVAL) {
                 let _ = app_handle.emit(
@@ -383,8 +474,7 @@ impl FolderScanner {
 
                 let is_supported =
                     is_playable_extension(&ext_lower) && !is_encrypted_extension(&ext_lower);
-                let is_encrypted =
-                    is_ncm_file(path) || is_qmc_file(path) || is_encrypted_extension(&ext_lower);
+                let is_encrypted = is_encrypted_extension(&ext_lower);
 
                 if is_supported {
                     // 路径必须以合法 UTF-8 入库：DB 的 path 列是 TEXT、IPC 也是 UTF-8，
@@ -393,7 +483,7 @@ impl FolderScanner {
                     // macOS 的 APFS/HFS+ 强制 UTF-8，主要影响 exFAT/SMB 挂载点，
                     // 此时宁可跳过并记录日志，也不写入必然失效的记录。
                     let Some(path_str) = path.to_str().map(str::to_string) else {
-                        warn!("Skipping file with non-UTF-8 path: {:?}", path);
+                        warn!("Skipping file with non-UTF-8 path: {:?}", path.file_name());
                         continue;
                     };
 
@@ -456,6 +546,10 @@ impl FolderScanner {
             }),
         );
 
+        if is_cancelled() {
+            anyhow::bail!("Scan cancelled");
+        }
+
         // 阶段 2：rayon 并行提取元数据（CPU 密集，多核并行加速）
         // 用 AtomicUsize 计数，定期 emit 进度（AppHandle 是 Send + Sync，可安全传入 rayon 闭包）
         let total = supported_files.len();
@@ -478,6 +572,10 @@ impl FolderScanner {
                 r
             })
             .collect();
+
+        if is_cancelled() {
+            anyhow::bail!("Scan cancelled");
+        }
 
         let mut normal_songs = Vec::with_capacity(results.len());
         let mut metadata_errors = Vec::with_capacity(20);
@@ -532,7 +630,11 @@ impl FolderScanner {
         let (metadata, extract_error) = match MetadataExtractor::extract_blocking(&path_str) {
             Ok(m) => (Some(m), None),
             Err(e) => {
-                let err_msg = format!("Failed to extract metadata from {}: {}", path_str, e);
+                let err_msg = format!(
+                    "Failed to extract metadata from {:?}: {}",
+                    path.file_name(),
+                    e
+                );
                 warn!("{}", err_msg);
                 (None, Some(err_msg))
             }
@@ -550,6 +652,21 @@ impl FolderScanner {
             .unwrap_or("Unknown")
             .to_string();
 
+        // 封面落盘：DB 只存 `file:{文件名}` 短 token，避免 base64 让 SQLite 膨胀。
+        // 落盘失败时回退到旧格式（宁可这条记录大一点，也不要丢封面）。
+        let cover = metadata
+            .as_ref()
+            .and_then(|m| m.cover.as_deref())
+            .map(|cover_base64| {
+                match crate::cover_store::save_cover_from_base64(&path_str, cover_base64) {
+                    Ok(token) => token,
+                    Err(e) => {
+                        debug!("Failed to persist cover for {:?}: {}", path.file_name(), e);
+                        cover_base64.to_string()
+                    }
+                }
+            });
+
         let song = Song {
             id: Uuid::new_v4().to_string(),
             title: metadata
@@ -566,10 +683,8 @@ impl FolderScanner {
                 .unwrap_or_else(|| "Unknown Album".to_string()),
             duration,
             path: path_str,
-            cover: metadata.and_then(|m| m.cover),
-            play_count: 0,
+            cover,
             created_at: Utc::now(),
-            is_liked: None,
             file_mtime: Some(file_mtime),
             file_size,
         };
@@ -688,13 +803,37 @@ impl FolderScanner {
             duration: 0.0,
             path: path_str,
             cover: None,
-            play_count: 0,
             created_at: Utc::now(),
-            is_liked: None,
             file_mtime,
             file_size,
         };
 
         Some(song)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_summary_serializes_all_counts() {
+        // 前后端契约：这些字段名必须与 ScanSummary.ts 一致
+        let summary = ScanSummary {
+            normal: 3,
+            encrypted: 1,
+            skipped: 2,
+            metadata_errors: 1,
+            saved: 3,
+            save_failed: 1,
+        };
+        let value = serde_json::to_value(summary).expect("ScanSummary 应可序列化");
+
+        assert_eq!(value["normal"], 3);
+        assert_eq!(value["encrypted"], 1);
+        assert_eq!(value["skipped"], 2);
+        assert_eq!(value["metadata_errors"], 1);
+        assert_eq!(value["saved"], 3);
+        assert_eq!(value["save_failed"], 1);
     }
 }

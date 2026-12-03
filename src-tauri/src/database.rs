@@ -6,6 +6,7 @@ use sqlx::{
     Pool, Sqlite,
 };
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::AppHandle;
 use tracing::{debug, error, info, warn};
 use ts_rs::TS;
@@ -54,11 +55,11 @@ pub struct Song {
     pub album: String,
     pub duration: f64,
     pub path: String,
+    /// 封面 token/旧 base64：只在后端用于落库与生成缩略图，不通过 IPC 传输
+    #[serde(skip)]
+    #[ts(skip)]
     pub cover: Option<String>,
-    pub play_count: i32,
     pub created_at: DateTime<Utc>,
-    #[sqlx(default)]
-    pub is_liked: Option<bool>,
     /// 源文件 mtime（UNIX 毫秒），用于增量扫描跳过未变文件。不序列化到前端。
     #[serde(skip)]
     #[sqlx(default)]
@@ -85,6 +86,10 @@ pub enum DatabaseError {
 /// 播放历史上限（轮转封顶）。前端历史视图最多展示数百条，一万条足够回溯；
 /// 超出后按 played_at 丢最旧行，防止该表随使用时长无上限膨胀。
 const PLAY_HISTORY_MAX: i64 = 10_000;
+
+/// 播放历史写入计数：轮转不必每次播放都跑一遍 1 万行的 NOT IN 删除，
+/// 每 100 次（以及进程内首次写入）清理一次即可，最多多保留 99 行。
+static PLAY_HISTORY_WRITES: AtomicU64 = AtomicU64::new(0);
 
 /// 数据库管理器
 #[derive(Clone)]
@@ -152,12 +157,9 @@ impl Database {
                 s.duration,
                 s.path,
                 NULL as cover,
-                s.play_count,
-                s.created_at,
-                CASE WHEN l.path IS NOT NULL THEN 1 ELSE 0 END as is_liked
+                s.created_at
             FROM songs s
-            LEFT JOIN liked_songs l ON s.path = l.path
-            ORDER BY s.created_at DESC
+            ORDER BY s.created_at DESC, s.rowid DESC
             "#,
         )
         .fetch_all(&self.pool)
@@ -210,6 +212,61 @@ impl Database {
         Ok(())
     }
 
+    /// 批量更新封面 token（fallback 提取到同目录封面后一次性写回）。
+    pub async fn update_song_covers_batch(
+        &self,
+        covers: &[(String, String)],
+    ) -> Result<(), DatabaseError> {
+        if covers.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.pool.begin().await?;
+        for (path, cover) in covers {
+            sqlx::query("UPDATE songs SET cover = ? WHERE path = ?")
+                .bind(cover)
+                .bind(path)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// 清空歌曲封面（旧 base64 损坏、无法迁移时使用）
+    pub async fn clear_song_cover(&self, path: &str) -> Result<(), DatabaseError> {
+        sqlx::query("UPDATE songs SET cover = NULL WHERE path = ?")
+            .bind(path)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// 读取仍需迁移的历史 base64 封面（`file:` token 已是新格式）。
+    pub async fn get_legacy_cover_rows(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<(String, String)>, DatabaseError> {
+        let limit = limit.clamp(1, 100);
+        let rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT path, cover FROM songs \
+             WHERE cover IS NOT NULL AND cover != '' AND cover NOT LIKE 'file:%' \
+             LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// 当前库中所有已落盘的封面 token（供孤儿封面清理使用）。
+    pub async fn get_all_cover_tokens(&self) -> Result<Vec<String>, DatabaseError> {
+        let tokens =
+            sqlx::query_scalar::<_, String>("SELECT cover FROM songs WHERE cover LIKE 'file:%'")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(tokens)
+    }
+
     /// 获取喜欢的歌曲路径
     pub async fn get_liked_paths(&self) -> Result<Vec<String>, DatabaseError> {
         let paths = sqlx::query_scalar::<_, String>("SELECT path FROM liked_songs")
@@ -231,9 +288,7 @@ impl Database {
                 s.duration,
                 s.path,
                 NULL as cover,
-                s.play_count,
-                s.created_at,
-                1 as is_liked
+                s.created_at
             FROM songs s
             INNER JOIN liked_songs l ON s.path = l.path
             ORDER BY s.title
@@ -367,7 +422,11 @@ impl Database {
                             Ok(_) => count += 1,
                             Err(e) => {
                                 errors += 1;
-                                error!("Failed to insert song {}: {}", song.path, e);
+                                error!(
+                                    "Failed to insert song {:?}: {}",
+                                    std::path::Path::new(&song.path).file_name(),
+                                    e
+                                );
                             }
                         }
                     }
@@ -420,18 +479,11 @@ impl Database {
 
     /// 增加播放次数
     ///
-    /// play_counts.path 有外键指向 songs(path)（ON DELETE CASCADE），
-    /// 播放未入库文件时直接 INSERT 会抛 `FOREIGN KEY constraint failed`，
-    /// 使整个事务回滚、播放次数静默丢失。用 EXISTS 子查询守卫，
-    /// 未入库时跳过 play_counts 写入（songs 的 UPDATE 本身也是 0 行）。
+    /// play_counts 是播放次数的唯一真源（count + last_played）。
+    /// 其 path 有外键指向 songs(path)（ON DELETE CASCADE），播放未入库文件时
+    /// 直接 INSERT 会抛 `FOREIGN KEY constraint failed`。用 EXISTS 子查询守卫，
+    /// 未入库时插入 0 行，而不是让整个写入失败。
     pub async fn increment_play_count(&self, path: &str) -> Result<(), DatabaseError> {
-        let mut tx = self.pool.begin().await?;
-
-        sqlx::query("UPDATE songs SET play_count = play_count + 1 WHERE path = ?")
-            .bind(path)
-            .execute(&mut *tx)
-            .await?;
-
         sqlx::query(
             r#"
             INSERT INTO play_counts (path, count, last_played)
@@ -444,10 +496,9 @@ impl Database {
         )
         .bind(path)
         .bind(path)
-        .execute(&mut *tx)
+        .execute(&self.pool)
         .await?;
 
-        tx.commit().await?;
         Ok(())
     }
 
@@ -479,8 +530,12 @@ impl Database {
         .execute(&mut *tx)
         .await?;
 
-        // 轮转：丢弃最旧记录，防止 play_history 无上限增长。
-        Self::trim_play_history(&mut tx, PLAY_HISTORY_MAX).await?;
+        // 轮转：每 100 次写入（及进程内首次写入）清理一次，避免每次播放
+        // 都对 1 万行做 NOT IN 删除；代价是最多多保留 99 条旧记录。
+        let writes = PLAY_HISTORY_WRITES.fetch_add(1, Ordering::Relaxed) + 1;
+        if writes == 1 || writes.is_multiple_of(100) {
+            Self::trim_play_history(&mut tx, PLAY_HISTORY_MAX).await?;
+        }
 
         tx.commit().await?;
 
@@ -580,12 +635,9 @@ impl Database {
                 s.duration,
                 s.path,
                 NULL as cover,
-                s.play_count,
-                s.created_at,
-                CASE WHEN l.path IS NOT NULL THEN 1 ELSE 0 END as is_liked
+                s.created_at
             FROM play_counts p
             JOIN songs s ON p.path = s.path
-            LEFT JOIN liked_songs l ON s.path = l.path
             ORDER BY p.last_played DESC
             LIMIT 1
             "#,
@@ -596,12 +648,7 @@ impl Database {
         Ok(song)
     }
 
-    /// 清空播放历史
-    ///
-    /// 同时复位两处播放次数（`songs.play_count` 与 `play_counts`）。
-    /// 这两列由 [`Self::increment_play_count`] 在同一事务里同步递增，是同一条事实的
-    /// 两份存储；若只删 play_history 而不复位，用户点「清空播放历史」后次数仍留着，
-    /// 两处口径也可能因后续改动而分叉。
+    /// 清空播放历史与播放次数。
     ///
     /// 注意 `play_counts.last_played` 会被一并清掉，这会影响
     /// [`Self::get_last_played_song`] 的兜底 —— 清空历史后不再有「上次播放」是合理的。
@@ -613,10 +660,6 @@ impl Database {
             .await?;
 
         sqlx::query("DELETE FROM play_counts")
-            .execute(&mut *tx)
-            .await?;
-
-        sqlx::query("UPDATE songs SET play_count = 0")
             .execute(&mut *tx)
             .await?;
 
@@ -639,10 +682,6 @@ impl Database {
             .await?;
 
         let non_existent = filter_confirmably_deleted(paths).await?;
-
-        for path in &non_existent {
-            info!("Found non-existent song: {}", path);
-        }
 
         let removed_count = self.delete_songs_by_paths(&non_existent).await?;
 
@@ -684,15 +723,11 @@ impl Database {
 
         let non_existent = filter_confirmably_deleted(paths).await?;
 
-        for path in &non_existent {
-            info!("Found non-existent song in folder: {}", path);
-        }
-
         let removed_count = self.delete_songs_by_paths(&non_existent).await?;
 
         info!(
-            "Cleanup in folder {} complete: removed {} non-existent songs",
-            folder_path, removed_count
+            "Cleanup in folder complete: removed {} non-existent songs",
+            removed_count
         );
         Ok(removed_count)
     }
@@ -811,8 +846,8 @@ impl Database {
             // 导致 get_hidden_count 与 get_hidden_songs（INNER JOIN）口径不一致。
             sqlx::query(
                 r#"
-                INSERT OR IGNORE INTO hidden_songs (path, is_auto_hidden)
-                SELECT ?1, 1
+                INSERT OR IGNORE INTO hidden_songs (path)
+                SELECT ?1
                 WHERE EXISTS (SELECT 1 FROM songs WHERE path = ?1)
                   AND NOT EXISTS (SELECT 1 FROM unhidden_overrides WHERE path = ?1)
                 "#,
@@ -829,8 +864,8 @@ impl Database {
             // INSERT ... SELECT ... WHERE：同样守卫「歌曲必须已入库」
             sqlx::query(
                 r#"
-                INSERT OR REPLACE INTO hidden_songs (path, is_auto_hidden)
-                SELECT ?1, 0 WHERE EXISTS (SELECT 1 FROM songs WHERE path = ?1)
+                INSERT OR REPLACE INTO hidden_songs (path)
+                SELECT ?1 WHERE EXISTS (SELECT 1 FROM songs WHERE path = ?1)
                 "#,
             )
             .bind(path)
@@ -839,7 +874,7 @@ impl Database {
         }
 
         tx.commit().await?;
-        info!("Song hidden: {} (auto: {})", path, is_auto);
+        debug!("Song hidden (auto: {})", is_auto);
         Ok(())
     }
 
@@ -867,7 +902,7 @@ impl Database {
         .await?;
 
         tx.commit().await?;
-        info!("Song unhidden: {}", path);
+        debug!("Song unhidden");
         Ok(())
     }
 
@@ -948,25 +983,22 @@ impl Database {
             paths
         };
 
-        let is_auto_val: i64 = if is_auto { 1 } else { 0 };
         let mut count = 0usize;
 
-        // 每行 2 个绑定变量（path, is_auto），SQLite 单语句变量上限 999，
-        // 400×2=800 留有余量，避免触发 SQLITE_MAX_VARIABLE_NUMBER
-        // 使用 INSERT OR IGNORE：已存在的记录（含用户手动隐藏 is_auto_hidden=0）不会被覆盖，
-        // 保留用户的手动隐藏标记。
+        // 每条记录只绑定 path；400 条远低于 SQLite 单语句变量上限 999。
+        // 使用 INSERT OR IGNORE：已存在的记录不会被覆盖，保留原有的 hidden_at。
         for chunk in paths.chunks(400) {
             let placeholders = (0..chunk.len())
-                .map(|_| "(?, ?)")
+                .map(|_| "(?)")
                 .collect::<Vec<_>>()
                 .join(",");
             let sql = format!(
-                "INSERT OR IGNORE INTO hidden_songs (path, is_auto_hidden) VALUES {}",
+                "INSERT OR IGNORE INTO hidden_songs (path) VALUES {}",
                 placeholders
             );
             let mut query = sqlx::query(&sql);
             for path in chunk {
-                query = query.bind(path).bind(is_auto_val);
+                query = query.bind(path);
             }
             let result = query.execute(&mut *tx).await?;
             count += result.rows_affected() as usize;
@@ -1148,9 +1180,7 @@ mod tests {
             duration: 180.0,
             path: path.to_string(),
             cover: None,
-            play_count: 0,
             created_at: Utc::now(),
-            is_liked: None,
             file_mtime: None,
             file_size: None,
         }
@@ -1188,7 +1218,6 @@ mod tests {
         assert_eq!(songs.len(), 1);
         assert_eq!(songs[0].path, "/music/a.mp3");
         assert_eq!(songs[0].title, "SongA");
-        assert_eq!(songs[0].is_liked, Some(false));
     }
 
     #[tokio::test]
@@ -1209,6 +1238,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_legacy_cover_queries() {
+        // 新封面格式是 `file:` token；旧库里的 base64 需要能被单独筛出并迁移。
+        let (db, _tmp) = setup_db().await;
+        let mut song = make_song("/music/cover.mp3", "Cover");
+        song.cover = Some("bGVnYWN5".to_string());
+        db.upsert_songs(&[song]).await.unwrap();
+
+        let legacy = db.get_legacy_cover_rows(10).await.unwrap();
+        assert_eq!(legacy.len(), 1);
+        assert_eq!(legacy[0].1, "bGVnYWN5");
+
+        db.update_song_cover("/music/cover.mp3", "file:new.jpg")
+            .await
+            .unwrap();
+        assert!(db.get_legacy_cover_rows(10).await.unwrap().is_empty());
+        assert_eq!(
+            db.get_all_cover_tokens().await.unwrap(),
+            vec!["file:new.jpg"]
+        );
+
+        db.update_song_covers_batch(&[(
+            "/music/cover.mp3".to_string(),
+            "file:batch.jpg".to_string(),
+        )])
+        .await
+        .unwrap();
+        assert_eq!(
+            db.get_all_cover_tokens().await.unwrap(),
+            vec!["file:batch.jpg"]
+        );
+
+        db.clear_song_cover("/music/cover.mp3").await.unwrap();
+        assert!(db.get_all_cover_tokens().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn test_toggle_like() {
         let (db, _tmp) = setup_db().await;
         db.upsert_songs(&[make_song("/music/like.mp3", "Liked")])
@@ -1220,10 +1285,6 @@ mod tests {
         let liked = db.get_liked_songs().await.unwrap();
         assert_eq!(liked.len(), 1);
         assert_eq!(liked[0].path, "/music/like.mp3");
-
-        // get_songs 的 is_liked 应为 true
-        let songs = db.get_songs().await.unwrap();
-        assert_eq!(songs[0].is_liked, Some(true));
 
         // 取消点赞
         db.toggle_like("/music/like.mp3", false).await.unwrap();
@@ -1284,7 +1345,6 @@ mod tests {
             .expect("应返回最后播放歌曲");
         assert_eq!(last.path, "/music/last.mp3");
         assert_eq!(last.title, "LastSong");
-        assert_eq!(last.is_liked, Some(false));
     }
 
     #[tokio::test]
@@ -1467,8 +1527,9 @@ mod tests {
 
         for i in 0..10 {
             db.add_play_history("/music/a.mp3", 60, true).await.unwrap();
-            // played_at 默认 CURRENT_TIMESTAMP 秒精度，同秒多条靠 id 决定新旧
-            sqlx::query("UPDATE play_history SET played_at = datetime('now', '+' || ? || ' seconds') WHERE id = (SELECT MAX(id) FROM play_history)")
+            // played_at 默认 CURRENT_TIMESTAMP 秒精度，同秒多条靠 id 决定新旧；
+            // 用固定基准时间，避免机器负载高时断言里的 now 漂移导致偶发失败
+            sqlx::query("UPDATE play_history SET played_at = datetime('2026-01-01 00:00:00', '+' || ? || ' seconds') WHERE id = (SELECT MAX(id) FROM play_history)")
                 .bind(i)
                 .execute(&db.pool)
                 .await
@@ -1487,7 +1548,7 @@ mod tests {
 
         // 保留的必须是最新 4 条（+9/+8/+7/+6 秒），最旧的 +0~+5 被丢弃
         let oldest_kept: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM play_history WHERE played_at < datetime('now', '+6 seconds')",
+            "SELECT COUNT(*) FROM play_history WHERE played_at < '2026-01-01 00:00:06'",
         )
         .fetch_one(&db.pool)
         .await
@@ -1525,12 +1586,10 @@ mod tests {
         db.hide_song("/music/a.mp3", false).await.unwrap();
 
         // 直接写入一条指向未入库路径的隐藏记录（模拟历史数据）
-        sqlx::query(
-            "INSERT INTO hidden_songs (path, is_auto_hidden) VALUES ('/music/ghost.mp3', 0)",
-        )
-        .execute(&db.pool)
-        .await
-        .unwrap();
+        sqlx::query("INSERT INTO hidden_songs (path) VALUES ('/music/ghost.mp3')")
+            .execute(&db.pool)
+            .await
+            .unwrap();
 
         assert_eq!(
             db.get_hidden_count().await.unwrap(),
@@ -1758,28 +1817,9 @@ mod tests {
         assert_eq!(db.get_songs().await.unwrap().len(), 1);
     }
 
-    // ===== 播放次数：两处计数必须始终一致 =====
     #[tokio::test]
-    async fn test_play_counts_stay_in_sync() {
-        let (db, _tmp) = setup_db().await;
-        insert_song(&db, "/music/a.mp3", "A", "X", "Y").await;
-
-        db.increment_play_count("/music/a.mp3").await.unwrap();
-        db.increment_play_count("/music/a.mp3").await.unwrap();
-
-        let songs = db.get_songs().await.unwrap();
-        assert_eq!(songs[0].play_count, 2, "songs.play_count 应累加");
-        assert_eq!(
-            db.get_song_play_count("/music/a.mp3").await.unwrap(),
-            2,
-            "play_counts.count 应同步累加"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_clear_play_history_resets_both_counts() {
-        // 回归：原先只删 play_history，两处计数仍留着 →
-        // 用户点「清空播放历史」后次数没清，且两处口径存在分叉风险。
+    async fn test_clear_play_history_resets_counts() {
+        // 回归：原先只删 play_history，次数仍留着 → 用户点「清空播放历史」后次数没清。
         let (db, _tmp) = setup_db().await;
         insert_song(&db, "/music/a.mp3", "A", "X", "Y").await;
         db.increment_play_count("/music/a.mp3").await.unwrap();
@@ -1795,11 +1835,6 @@ mod tests {
             db.get_song_play_count("/music/a.mp3").await.unwrap(),
             0,
             "play_counts.count 应被复位"
-        );
-        assert_eq!(
-            db.get_songs().await.unwrap()[0].play_count,
-            0,
-            "songs.play_count 应被复位"
         );
         assert!(
             db.get_last_played_song().await.unwrap().is_none(),

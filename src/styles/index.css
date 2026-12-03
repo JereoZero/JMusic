@@ -4,8 +4,19 @@
 
 :root {
   --primary-color: #f97316;
-  --logo-color: #f97316;
-  --track-bg: #4a4a4a;
+  --track-bg: rgba(255, 255, 255, 0.14);
+
+  /* ---- 平面化表面：靠明度差分层，不用渐变和投影 ---- */
+  --surface-0: #0b0b0d;
+  --surface-1: #111114;
+  --surface-2: #17171b;
+  --surface-3: #1e1e23;
+
+  /* ---- 实线边界：平面设计里边界要「看得见」，但保持克制 ---- */
+  --hairline: rgba(255, 255, 255, 0.08);
+
+  /* ---- 微标签文字色 ---- */
+  --text-3: #71717a;
 }
 
 * {
@@ -19,16 +30,7 @@ body {
     -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-}
-
-/* 隐藏滚动条 */
-.scrollbar-hide {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-.scrollbar-hide::-webkit-scrollbar {
-  display: none;
+  background: var(--surface-0);
 }
 
 /* 歌曲列表项 padding */
@@ -36,10 +38,10 @@ body {
   padding: 0.5rem 1.5rem; /* py-2 px-6 */
 }
 
-/* 自定义滚动条 */
+/* 自定义滚动条 —— 视觉细（4px）但热区大（10px），悬停才明显 */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
@@ -47,12 +49,15 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  background-clip: content-box;
+  border: 3px solid transparent;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.2);
+  background-clip: content-box;
 }
 
 /* 文字选中 */
@@ -60,51 +65,10 @@ body {
   background: color-mix(in srgb, var(--primary-color) 30%, transparent);
 }
 
-/* 滑块样式 */
-input[type='range'] {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-input[type='range']::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.1);
-}
-
-input[type='range']::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: white;
-  margin-top: -4px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-  transition: transform 0.15s ease;
-}
-
-input[type='range']::-webkit-slider-thumb:hover {
-  transform: scale(1.2);
-}
-
 /* 焦点样式 — 使用主题色，随主题切换变化 */
 *:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--primary-color) 50%, transparent);
   outline-offset: 2px;
-}
-
-/* 禁用文本选择 */
-.select-none {
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* 等宽数字 */
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
 }
 
 /* 播放指示器均衡器条 — 纯 CSS 动画，零 JS 开销 */
@@ -171,4 +135,29 @@ input[type='range']::-webkit-slider-thumb:hover {
   );
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+/* ================= 通用视觉工具类 ================= */
+
+/* 微标签：全大写 + 宽字距，用于列表表头、版本号、分组标题等 */
+.eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* 水平实线分割：平面设计里用 1px 实线明确区块边界 */
+.hairline-b {
+  box-shadow: inset 0 -1px 0 var(--hairline);
+}
+
+/* 尊重系统「减少动态效果」偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .eq-bar,
+  .skeleton,
+  .animate-card-in {
+    animation: none;
+  }
 }

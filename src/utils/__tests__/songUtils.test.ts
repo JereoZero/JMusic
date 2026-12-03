@@ -9,10 +9,7 @@ const createSong = (overrides?: Partial<Song>): Song => ({
   album: '测试专辑',
   duration: 200,
   path: '/music/test.mp3',
-  cover: null,
-  play_count: 0,
   created_at: '2024-01-01T00:00:00.000Z',
-  is_liked: null,
   ...overrides,
 })
 

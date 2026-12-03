@@ -1,6 +1,5 @@
-use crate::constants::{
-    is_playable_extension, ENCRYPTED_AUDIO_EXTENSIONS, NORMAL_AUDIO_EXTENSIONS,
-};
+use crate::constants::is_playable_extension;
+use std::collections::HashSet;
 #[cfg(windows)]
 use std::path::Component;
 use std::path::{Path, PathBuf};
@@ -43,14 +42,8 @@ pub fn invalidate_secondary_targets_cache() {
 /// 结果带进程内缓存；返回的是克隆（通常只有几个元素，成本可忽略），
 /// 真正的开销（遍历目录树）已被省掉。
 pub fn get_secondary_targets(music_folder: &str) -> Vec<PathBuf> {
-    // 锁中毒（其他线程 panic 时）不能直接 unwrap：降级为「不走缓存、直接重算」，
-    // 校验逻辑必须始终可用。
-    if let Ok(cache) = SECONDARY_TARGETS_CACHE.lock() {
-        if let Some((cached_folder, targets)) = cache.as_ref() {
-            if cached_folder == music_folder {
-                return targets.clone();
-            }
-        }
+    if let Some(targets) = get_secondary_targets_cached(music_folder) {
+        return targets;
     }
 
     let targets = collect_secondary_targets(music_folder);
@@ -61,6 +54,20 @@ pub fn get_secondary_targets(music_folder: &str) -> Vec<PathBuf> {
     targets
 }
 
+/// 缓存命中时直接返回，供调用方在 `spawn_blocking` 之前做快速路径判断。
+///
+/// 缓存未命中返回 `None`（需真正遍历目录树），锁中毒同样返回 `None`
+/// 由 [`get_secondary_targets`] 降级重算。
+pub fn get_secondary_targets_cached(music_folder: &str) -> Option<Vec<PathBuf>> {
+    let cache = SECONDARY_TARGETS_CACHE.lock().ok()?;
+    let (cached_folder, targets) = cache.as_ref()?;
+    if cached_folder == music_folder {
+        Some(targets.clone())
+    } else {
+        None
+    }
+}
+
 /// 无缓存地收集白名单（真正的遍历实现在 [`collect_symlink_targets`]）
 fn collect_secondary_targets(music_folder: &str) -> Vec<PathBuf> {
     let music_path = match Path::new(music_folder).canonicalize() {
@@ -69,7 +76,9 @@ fn collect_secondary_targets(music_folder: &str) -> Vec<PathBuf> {
     };
 
     let mut targets = Vec::new();
-    collect_symlink_targets(&music_path, 0, &mut targets);
+    let mut visited = HashSet::new();
+    visited.insert(music_path.clone());
+    collect_symlink_targets(&music_path, 0, &mut targets, &mut visited);
     targets
 }
 
@@ -84,13 +93,24 @@ fn collect_secondary_targets(music_folder: &str) -> Vec<PathBuf> {
 /// **全部返回 Access denied**（即「幽灵歌」）。递归收集后，这类歌曲的校验能正常通过，
 /// 且不改变扫描行为（不会误删已入库的歌曲）。
 ///
+/// # 为什么链接目标内部也要递归
+///
+/// 扫描器使用 `follow_links(true)`，会跟进链接目标内部**任意层级**的符号链接。
+/// 如果白名单只登记第一层目标，那么「副文件夹里再放一个链接」的歌曲会以链接路径
+/// 入库，canonicalize 后落在白名单之外 → 播放/歌词/收藏全部 Access denied。
+///
 /// # 不会无限递归
 ///
-/// 只对**真实目录**递归（用 `symlink_metadata` 判断类型，不跟随链接），
-/// 遇到符号链接只记录其目标、不进入。因此链接成环也不会失控。
-/// 链接目标**内部**的更深处符号链接不再展开 —— 那是用户手动构造的极端场景，
-/// 扫描层也不会为它建立可点击的二级文件夹入口。
-fn collect_symlink_targets(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+/// 用 canonical 目录集合去重（链接成环时直接跳过），并受
+/// [`MAX_SECONDARY_SCAN_DEPTH`] 限制；隐藏目录 / `@eaDir` 与扫描阶段过滤一致。
+/// 敏感目录过滤只在创建链接的 `add_secondary_folder` 入口执行：这里是
+/// 「扫描器已经跟进过的链接」的镜像，若与扫描范围不一致会产生幽灵歌。
+fn collect_symlink_targets(
+    dir: &Path,
+    depth: usize,
+    out: &mut Vec<PathBuf>,
+    visited: &mut HashSet<PathBuf>,
+) {
     if depth >= MAX_SECONDARY_SCAN_DEPTH {
         return;
     }
@@ -108,8 +128,12 @@ fn collect_symlink_targets(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 
         if file_type.is_symlink() {
             // 悬空链接（目标盘未挂载 / 目标已删）canonicalize 失败，静默跳过
-            if let Ok(target) = path.canonicalize() {
-                out.push(target);
+            let Ok(target) = path.canonicalize() else {
+                continue;
+            };
+            out.push(target.clone());
+            if target.is_dir() && visited.insert(target.clone()) {
+                collect_symlink_targets(&target, depth + 1, out, visited);
             }
         } else if file_type.is_dir() {
             // 与扫描阶段的过滤规则保持一致：隐藏目录与 NAS 元数据目录本就
@@ -119,9 +143,59 @@ fn collect_symlink_targets(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
             if name_lossy.starts_with('.') || name_lossy == "@eaDir" {
                 continue;
             }
-            collect_symlink_targets(&path, depth + 1, out);
+            if let Ok(canon) = path.canonicalize() {
+                if !visited.insert(canon) {
+                    continue;
+                }
+            }
+            collect_symlink_targets(&path, depth + 1, out, visited);
         }
     }
+}
+
+/// 检查路径是否为系统敏感目录，禁止作为二级文件夹目标被登记/访问。
+///
+/// 调用方传入的 path 应为 canonicalize 后的绝对路径。
+/// macOS 上 `/etc`、`/var`、`/tmp` 是 `/private/...` 的符号链接，
+/// canonicalize 后会变成 `/private/etc` 等形式，因此敏感前缀必须同时包含两种变体。
+pub fn is_sensitive_path(path: &Path) -> bool {
+    let path_str = path.to_string_lossy();
+    let sensitive_prefixes: &[&str] = &[
+        "/etc",
+        "/private/etc",
+        "/var",
+        "/private/var",
+        "/tmp",
+        "/private/tmp",
+        "/System",
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/dev",
+        "/proc",
+        "/sys",
+        "/boot",
+        "/lib",
+    ];
+
+    for prefix in sensitive_prefixes {
+        if path_str == *prefix || path_str.starts_with(&format!("{}/", prefix)) {
+            return true;
+        }
+    }
+
+    if let Some(home) = dirs::home_dir() {
+        let home_str = home.to_string_lossy();
+        let sensitive_homes = [".ssh", ".gnupg", ".config", ".cache", "Library/Keychains"];
+        for s in &sensitive_homes {
+            let sensitive_path = format!("{}/{}", home_str, s);
+            if path_str == sensitive_path || path_str.starts_with(&format!("{}/", sensitive_path)) {
+                return true;
+            }
+        }
+    }
+
+    false
 }
 
 /// 跨平台"路径前缀"比较：判断 path 是否位于 base 之下。
@@ -290,22 +364,6 @@ pub fn validate_audio_extension(path: &str) -> bool {
     }
 }
 
-#[allow(dead_code)]
-pub fn get_all_supported_extensions() -> Vec<&'static str> {
-    let mut extensions: Vec<&'static str> = NORMAL_AUDIO_EXTENSIONS.to_vec();
-    extensions.extend_from_slice(ENCRYPTED_AUDIO_EXTENSIONS);
-    extensions
-}
-
-#[allow(dead_code)]
-pub fn get_format_description(ext: &str) -> Option<&'static str> {
-    match ext.to_lowercase().as_str() {
-        "ncm" => Some("网易云音乐加密格式"),
-        "qmc" | "qmc0" | "qmc3" | "qmcflac" | "qmcogg" | "mflac" => Some("QQ音乐加密格式"),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,67 +406,37 @@ mod tests {
     }
 
     #[test]
-    fn safe_link_name_rejects_empty() {
-        assert!(!is_safe_link_name(""));
-    }
-
-    #[test]
-    fn safe_link_name_rejects_dot_and_dotdot() {
-        assert!(!is_safe_link_name("."));
-        assert!(!is_safe_link_name(".."));
-    }
-
-    #[test]
-    fn safe_link_name_rejects_separators() {
-        assert!(!is_safe_link_name("a/b"));
-        assert!(!is_safe_link_name("a\\b"));
-    }
-
-    #[test]
-    fn safe_link_name_rejects_dotdot_anywhere() {
-        // 保守策略：任何位置出现 ".." 都拒绝，防止 "foo/../bar" 类变形
-        assert!(!is_safe_link_name("a..b"));
-        assert!(!is_safe_link_name("foo.."));
+    fn safe_link_name_rejects_unsafe_names() {
+        for name in ["", ".", "..", "a/b", "a\\b", "a..b", "foo.."] {
+            assert!(!is_safe_link_name(name), "{name:?} 不应被视为安全的链接名");
+        }
     }
 
     // ===== validate_audio_extension =====
 
     #[test]
-    fn audio_extension_normal() {
-        assert!(validate_audio_extension("song.mp3"));
-        assert!(validate_audio_extension("song.flac"));
-        assert!(validate_audio_extension("song.m4a"));
-        assert!(validate_audio_extension("song.opus"));
+    fn audio_extension_accepts_supported_formats() {
+        for path in [
+            "song.mp3",
+            "song.flac",
+            "song.m4a",
+            "song.opus",
+            "song.ncm",
+            "song.qmcflac",
+            "song.MP3",
+        ] {
+            assert!(validate_audio_extension(path), "{path} 应被接受");
+        }
     }
 
     #[test]
-    fn audio_extension_encrypted() {
-        assert!(validate_audio_extension("song.ncm"));
-        assert!(validate_audio_extension("song.qmcflac"));
-    }
-
-    #[test]
-    fn audio_extension_rejects_unsupported() {
-        // validate_audio_extension 现在使用 is_playable_extension，拒绝 wma/ape 等不支持格式
-        assert!(!validate_audio_extension("song.wma"));
-        assert!(!validate_audio_extension("song.ape"));
-        assert!(!validate_audio_extension("song.wv"));
-        assert!(!validate_audio_extension("song.tta"));
-    }
-
-    #[test]
-    fn audio_extension_rejects_non_audio() {
-        assert!(!validate_audio_extension("song.txt"));
-        assert!(!validate_audio_extension("song.mp4"));
-        assert!(!validate_audio_extension("song"));
-        assert!(!validate_audio_extension("song."));
-    }
-
-    #[test]
-    fn audio_extension_case_insensitive() {
-        assert!(validate_audio_extension("song.MP3"));
-        assert!(validate_audio_extension("song.FLAC"));
-        assert!(validate_audio_extension("song.NCM"));
+    fn audio_extension_rejects_unsupported_or_invalid() {
+        // wma/ape 等「已知但不支持」格式与普通文件、无扩展名都必须拒绝
+        for path in [
+            "song.wma", "song.ape", "song.wv", "song.tta", "song.txt", "song.mp4", "song", "song.",
+        ] {
+            assert!(!validate_audio_extension(path), "{path} 应被拒绝");
+        }
     }
 
     // ===== resolve_path_in_music_folder（TOCTOU 防护：返回 canonical 路径）=====
@@ -699,8 +727,43 @@ mod tests {
         }
 
         #[test]
+        fn symlink_inside_secondary_target_is_whitelisted() {
+            // 回归：扫描器会跟进「副文件夹目标内部」的更深链接。如果白名单只
+            // 登记第一层目标，这类歌曲 canonicalize 后会落在白名单外 → 幽灵歌。
+            let dir = tempdir().unwrap();
+            let music = dir.path().join("music");
+            fs::create_dir_all(&music).unwrap();
+
+            let ext1 = dir.path().join("ext1");
+            let ext2 = dir.path().join("ext2");
+            fs::create_dir_all(&ext1).unwrap();
+            fs::create_dir_all(&ext2).unwrap();
+            fs::write(ext2.join("deep.mp3"), b"fake").unwrap();
+            symlink(&ext2, ext1.join("nested")).unwrap();
+
+            // music/link → ext1；ext1/nested → ext2
+            symlink(&ext1, music.join("link")).unwrap();
+
+            let music_str = music.canonicalize().unwrap().to_string_lossy().to_string();
+            let targets = get_secondary_targets(&music_str);
+
+            assert!(targets.contains(&ext1.canonicalize().unwrap()));
+            assert!(
+                targets.contains(&ext2.canonicalize().unwrap()),
+                "副文件夹目标内部的链接也必须进白名单"
+            );
+
+            let linked_song = music.join("link").join("nested").join("deep.mp3");
+            assert!(is_path_in_music_folder(
+                &linked_song.to_string_lossy(),
+                &music_str,
+                &targets
+            ));
+        }
+
+        #[test]
         fn symlink_cycle_does_not_hang() {
-            // 只对真实目录递归、遇到链接不进入，因此链接成环也不会无限递归
+            // 用 canonical 目录集合去重 + 深度上限，链接成环也不会无限递归
             let dir = tempdir().unwrap();
             let music = dir.path().join("music");
             let sub = music.join("sub");

@@ -9,13 +9,6 @@ export function playHistoryToSong(history: PlayHistory): Song {
     album: history.album || '未知专辑',
     duration: history.duration || 0,
     path: history.path,
-    cover: null,
-    play_count: 0,
     created_at: history.played_at,
-    is_liked: null,
   }
-}
-
-export function playHistoryListToSongs(histories: PlayHistory[]): Song[] {
-  return histories.map(playHistoryToSong)
 }

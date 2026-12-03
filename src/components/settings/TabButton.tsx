@@ -1,3 +1,4 @@
+import { getOnPrimary } from '../../config/themes'
 import { cn } from '../../utils/cn'
 
 interface TabButtonProps {
@@ -12,10 +13,12 @@ export function TabButton({ active, onClick, children, primaryColor }: TabButton
     <button
       onClick={onClick}
       className={cn(
-        'px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200',
-        active ? 'text-white' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/5'
+        'px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors duration-150',
+        active ? 'font-semibold' : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
       )}
-      style={active ? { backgroundColor: primaryColor } : undefined}
+      style={
+        active ? { backgroundColor: primaryColor, color: getOnPrimary(primaryColor) } : undefined
+      }
     >
       {children}
     </button>

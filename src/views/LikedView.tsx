@@ -7,7 +7,7 @@ import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
 import { filterSongs } from '../utils/songUtils'
-import { hexToRgba, THEMES } from '../config/themes'
+import { getOnPrimary, THEMES } from '../config/themes'
 import { useThemeStore } from '../stores/themeStore'
 import type { Song } from '../types'
 
@@ -85,10 +85,10 @@ export default function LikedView() {
           filteredAndSortedSongs.length > 0 ? (
             <button
               onClick={handlePlayAll}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm transition-colors active:scale-95 hover:brightness-110"
+              className="flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-[13px] font-semibold transition-opacity hover:opacity-90 active:opacity-80"
               style={{
-                backgroundColor: hexToRgba(primaryColor, 0.2),
-                color: primaryColor,
+                backgroundColor: primaryColor,
+                color: getOnPrimary(primaryColor),
               }}
             >
               <Play size={14} className="fill-current" />
@@ -113,7 +113,7 @@ export default function LikedView() {
         onAlbumSort={handleAlbumSort}
         titleSort={titleSort}
         albumSort={albumSort}
-        emptyIcon={<Heart size={48} className="mb-4 opacity-50" />}
+        emptyIcon={<Heart size={22} />}
         emptyTitle="暂无喜欢的歌曲"
         emptyDescription="点击歌曲旁边的爱心图标添加到我喜欢"
         isLoading={isLoading}

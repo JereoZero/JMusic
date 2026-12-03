@@ -4,7 +4,7 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import { useCoverStore } from '../stores/coverStore'
 import { useThemeStore } from '../stores/themeStore'
-import { THEMES } from '../config/themes'
+import { THEMES, getOnPrimary } from '../config/themes'
 import { APP_CONFIG } from '../config'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
 import { Heart, Eye, EyeOff, ListMusic } from 'lucide-react'
@@ -40,7 +40,6 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
 
   // C8 修复：订阅全局 coverStore，避免独立调用 useSongCover+useAlbumColor 触发 4 倍重渲染
   const cover = useCoverStore((s) => s.cover)
-  const playerBarBg = useCoverStore((s) => s.colors.playerBar) || '#181818'
 
   // 合并档位：list → loop → shuffle → list
   const handleCycleMode = useCallback(() => {
@@ -53,17 +52,13 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
 
   return (
     <div
-      className="h-20 px-5 flex items-center justify-between border-t border-white/5 transition-colors duration-300"
+      className="h-20 px-5 flex items-center justify-between bg-[var(--surface-0)] border-t border-[color:var(--hairline)]"
       data-drag-region
-      style={{
-        backgroundColor: playerBarBg,
-        transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
-      }}
     >
       {/* 左侧：歌曲信息 */}
       <div className="w-1/3 flex items-center gap-3 min-w-0">
         <div
-          className="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 cursor-pointer bg-white/5 transition-transform duration-200 hover:scale-105 active:scale-95"
+          className="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 cursor-pointer bg-white/5 border border-white/10 transition-colors duration-150 hover:border-white/25 active:opacity-90"
           onClick={onToggleLyrics}
           data-no-drag
         >
@@ -83,10 +78,10 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-white truncate">
+          <p className="text-[13px] font-semibold text-white truncate leading-tight tracking-[-0.01em]">
             {currentSong?.title || '未在播放'}
           </p>
-          <p className="text-xs truncate text-zinc-500">{currentSong?.artist || ''}</p>
+          <p className="text-[11px] truncate text-zinc-500 mt-1">{currentSong?.artist || ''}</p>
         </div>
       </div>
 
@@ -104,8 +99,8 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
           <button
             onClick={() => currentSong && toggleLike(currentSong.path)}
             className={cn(
-              'p-2 rounded-full transition-all duration-200',
-              'hover:bg-white/5 hover:scale-110 active:scale-90'
+              'p-2 rounded-full transition-colors duration-150',
+              'hover:bg-white/[0.06] active:bg-white/[0.1]'
             )}
             style={{ color: isLiked ? primaryColor : APP_CONFIG.theme.iconInactive }}
             aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
@@ -121,9 +116,8 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
         <button
           onClick={() => currentSong && toggleHidden(currentSong.path)}
           className={cn(
-            'p-2 rounded-full transition-all duration-200',
-            'text-zinc-500 hover:text-white hover:bg-white/5',
-            'hover:scale-110 active:scale-90'
+            'p-2 rounded-full transition-colors duration-150',
+            'text-zinc-500 hover:text-white hover:bg-white/[0.06] active:bg-white/[0.1]'
           )}
           title={isHidden ? '取消隐藏' : '隐藏歌曲'}
           aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
@@ -133,9 +127,10 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
         <button
           onClick={handleOpenQueue}
           className={cn(
-            'p-2 rounded-full transition-all duration-200 relative',
-            showQueue ? 'text-white bg-white/5' : 'text-zinc-500 hover:text-white hover:bg-white/5',
-            'hover:scale-110 active:scale-90'
+            'p-2 rounded-full transition-colors duration-150 relative',
+            showQueue
+              ? 'text-white bg-white/[0.08]'
+              : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
           )}
           title="播放队列"
           aria-label="播放队列"
@@ -144,8 +139,11 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
           <ListMusic size={18} />
           {queueCount > 0 && (
             <span
-              className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full text-[9px] font-medium text-white flex items-center justify-center"
-              style={{ backgroundColor: primaryColor }}
+              className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full text-[9px] font-semibold flex items-center justify-center tabular-nums"
+              style={{
+                backgroundColor: primaryColor,
+                color: getOnPrimary(primaryColor),
+              }}
             >
               {queueCount > 99 ? '99+' : queueCount}
             </span>

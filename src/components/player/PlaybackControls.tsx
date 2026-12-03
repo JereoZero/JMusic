@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat } from 'lucide-react'
 import type { PlayMode } from '../../types'
 import { useThemeStore } from '../../stores/themeStore'
-import { THEMES } from '../../config/themes'
+import { THEMES, getOnPrimary } from '../../config/themes'
 import { cn } from '../../utils/cn'
 
 interface PlaybackControlsProps {
@@ -34,11 +34,10 @@ function PlaybackControls({
   const isActive = playMode !== 'list'
   const meta = MODE_META[playMode]
 
-  // M3 修复：CSS hover:scale-110 active:scale-90 替代 motion.button whileHover/whileTap
+  // 平面化：悬停只做底色变化，不做缩放/投影
   const iconButtonClass = cn(
-    'p-2 rounded-full transition-all duration-200',
-    'text-zinc-500 hover:text-white hover:bg-white/5',
-    'hover:scale-110 active:scale-90'
+    'p-2 rounded-full transition-colors duration-150',
+    'text-zinc-500 hover:text-white hover:bg-white/[0.06] active:bg-white/[0.1]'
   )
 
   return (
@@ -64,20 +63,12 @@ function PlaybackControls({
       </button>
       <button
         onClick={onTogglePlay}
-        className={cn(
-          'p-3 rounded-full transition-all duration-200',
-          'shadow-lg hover:shadow-xl hover:brightness-110',
-          'hover:scale-105 active:scale-95'
-        )}
-        style={{ backgroundColor: primaryColor }}
+        className="p-3 rounded-full transition-opacity duration-150 hover:opacity-90 active:opacity-80"
+        style={{ backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }}
         aria-label={isPlaying ? '暂停' : '播放'}
       >
         <span className="block w-5 h-5 flex items-center justify-center">
-          {isPlaying ? (
-            <Pause size={20} className="text-white" />
-          ) : (
-            <Play size={20} className="text-white ml-0.5" />
-          )}
+          {isPlaying ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}
         </span>
       </button>
       <button onClick={onPlayNext} className={iconButtonClass} aria-label="下一首">

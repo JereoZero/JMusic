@@ -11,10 +11,7 @@ const { mockSong } = vi.hoisted(() => ({
     album: 'Test Album',
     duration: 180,
     path: '/test/song.mp3',
-    play_count: 0,
     created_at: '2024-01-01T00:00:00Z',
-    cover: null,
-    is_liked: null,
   } as Song,
 }))
 

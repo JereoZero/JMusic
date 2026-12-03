@@ -4,15 +4,14 @@
 mod app_log;
 mod commands;
 mod constants;
+mod cover_store;
 mod database;
 mod dsd_decoder;
 mod lyrics;
 mod metadata;
-mod ncm;
 mod path_validator;
 mod paths;
 mod player;
-mod qmc;
 mod scanner;
 mod thumbnail;
 
@@ -95,6 +94,15 @@ fn main() {
                 set_dark_window_appearance(&window);
             }
 
+            // 后台迁移历史 base64 封面到文件缓存（分批、可中断续跑）。
+            // 不阻塞启动；旧数据在迁移完成前仍可按 base64 正常读取。
+            {
+                let db_for_covers = db.clone();
+                tauri::async_runtime::spawn(async move {
+                    cover_store::migrate_legacy_covers(&db_for_covers).await;
+                });
+            }
+
             // 自动扫描默认音乐文件夹
             tauri::async_runtime::spawn(async move {
                 // 音乐文件夹唯一真源：DB 设置 `music_folder`，缺失时回退默认目录并写回 DB
@@ -113,7 +121,7 @@ fn main() {
                 }
 
                 if std::path::Path::new(&music_folder).exists() {
-                    info!("Auto-scanning music folder: {}", music_folder);
+                    info!("Auto-scanning music folder");
 
                     // 与设置页的「重新扫描」共用同一份实现（清理 → 扫描 → 落库 →
                     // 回收缩略图 → 广播 scan_complete），避免两条路径再次分叉。
@@ -125,16 +133,18 @@ fn main() {
                     )
                     .await
                     {
-                        Ok(result) => info!(
-                            "Scan completed. Normal: {}, Encrypted: {}, Skipped: {}",
-                            result.normal_songs.len(),
-                            result.encrypted_songs.len(),
-                            result.skipped
+                        Ok(summary) => info!(
+                            "Scan completed. Normal: {}, Encrypted: {}, Skipped: {}, Saved: {}, SaveFailed: {}",
+                            summary.normal,
+                            summary.encrypted,
+                            summary.skipped,
+                            summary.saved,
+                            summary.save_failed
                         ),
                         Err(e) => error!("Failed to scan default music folder: {}", e),
                     }
                 } else {
-                    warn!("Music folder does not exist: {}", music_folder);
+                    warn!("Music folder does not exist");
                 }
             });
 

@@ -18,7 +18,7 @@ export interface AlbumColors {
   sidebar: string | null
 }
 
-export const NULL_COLORS: AlbumColors = {
+const NULL_COLORS: AlbumColors = {
   lyrics: null,
   playerBar: null,
   main: null,

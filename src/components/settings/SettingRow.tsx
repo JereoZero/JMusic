@@ -12,14 +12,14 @@ export function SettingRow({ title, description, children, className }: SettingR
     <div
       className={cn(
         'flex items-center justify-between p-4',
-        'bg-white/[0.03] rounded-lg',
-        'border border-white/5',
+        'bg-[var(--surface-2)] rounded-md',
+        'border border-[color:var(--hairline)]',
         className
       )}
     >
       <div className="flex-1 min-w-0 mr-4">
-        <p className="text-sm font-medium text-white">{title}</p>
-        {description && <p className="text-xs text-zinc-500 mt-0.5">{description}</p>}
+        <p className="text-[13px] font-medium text-white">{title}</p>
+        {description && <p className="text-[11px] text-zinc-500 mt-0.5">{description}</p>}
       </div>
       <div className="flex-shrink-0">{children}</div>
     </div>

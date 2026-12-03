@@ -38,6 +38,12 @@ pub async fn set_setting(
                 // 重新设置（或下次扫描）再清理。
                 let new_folder_usable =
                     std::path::Path::new(&value).is_dir() && !value.trim().is_empty();
+                if changed {
+                    // 换目录时取消正在进行的旧扫描：否则旧扫描晚到会把旧目录歌曲
+                    // 重新写回，形成「列表可见但所有操作 Access denied」的幽灵记录。
+                    // 新扫描会在旧扫描释放全局锁后开始。
+                    crate::scanner::request_cancel();
+                }
                 if changed && !previous.trim().is_empty() && new_folder_usable {
                     match db.cleanup_songs_outside_folder(&value).await {
                         Ok(removed) => {

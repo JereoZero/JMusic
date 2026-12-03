@@ -16,7 +16,7 @@ import { useUiStore } from '../stores/uiStore'
 
 // 批量操作工具栏按钮统一样式：hover 反馈 + 按下触感
 const BATCH_BTN_CLASS =
-  'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs text-zinc-300 hover:bg-white/5 hover:text-white active:scale-95 transition-all duration-150'
+  'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors duration-150'
 
 const SKELETON_ROWS = 12
 
@@ -24,7 +24,7 @@ const SKELETON_ROWS = 12
 function SongListSkeleton({ showHeader }: { showHeader?: boolean }) {
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {showHeader && <div className="h-11 border-b border-white/5 flex-shrink-0" />}
+      {showHeader && <div className="h-10 border-b border-[color:var(--hairline)] flex-shrink-0" />}
       <div className="flex-1 overflow-y-auto">
         {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
           <div
@@ -310,10 +310,14 @@ export default function SongList({
       return <SongListSkeleton showHeader={showHeader} />
     }
     return (
-      <div className="h-full flex flex-col items-center justify-center text-zinc-600 animate-card-in">
-        {emptyIcon}
-        <p className="text-lg mb-2 text-zinc-500">{emptyTitle}</p>
-        {emptyDescription && <p className="text-sm text-zinc-600">{emptyDescription}</p>}
+      <div className="h-full flex flex-col items-center justify-center animate-card-in">
+        {emptyIcon && (
+          <div className="w-14 h-14 rounded-xl border border-[color:var(--hairline)] bg-[var(--surface-1)] flex items-center justify-center text-zinc-500 mb-5">
+            {emptyIcon}
+          </div>
+        )}
+        <p className="text-[15px] font-medium text-zinc-300">{emptyTitle}</p>
+        {emptyDescription && <p className="text-[12px] text-zinc-600 mt-1.5">{emptyDescription}</p>}
       </div>
     )
   }
@@ -322,7 +326,7 @@ export default function SongList({
     <div ref={parentRef} className="h-full flex flex-col overflow-hidden">
       {showHeader && (
         <div
-          className="grid items-center px-6 py-3 text-xs font-medium text-zinc-600 uppercase tracking-wider border-b border-white/5 select-none flex-shrink-0"
+          className="grid items-center px-6 py-2.5 eyebrow border-b border-[color:var(--hairline)] select-none flex-shrink-0"
           style={{
             gridTemplateColumns: getSongListGridColumns(columnConfig),
             gap: '16px',
@@ -365,7 +369,7 @@ export default function SongList({
       {/* 批量操作工具栏 */}
       {selectedPaths.size > 0 && (
         <div
-          className="flex items-center justify-between gap-3 px-6 py-2 border-b border-white/10 flex-shrink-0"
+          className="flex items-center justify-between gap-3 px-6 py-2 border-b border-[color:var(--hairline)] flex-shrink-0"
           style={{ backgroundColor: `${primaryColor}1a` }}
         >
           <div className="flex items-center gap-3 text-sm">
@@ -415,7 +419,7 @@ export default function SongList({
             )}
             <button
               onClick={handleBatchAddToQueue}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs text-zinc-300 hover:bg-white/5 hover:text-white transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors"
               title="添加到播放队列末尾"
             >
               <ListPlus size={14} />
@@ -423,7 +427,7 @@ export default function SongList({
             </button>
             <button
               onClick={clearSelection}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs text-zinc-300 hover:bg-white/5 hover:text-white transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors"
               title="取消选择"
             >
               <X size={14} />

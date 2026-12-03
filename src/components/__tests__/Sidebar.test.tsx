@@ -4,7 +4,7 @@ import Sidebar from '../Sidebar'
 import type { ViewType } from '../../types'
 import { APP_CONFIG } from '../../config'
 import { useThemeStore } from '../../stores/themeStore'
-import { THEMES } from '../../config/themes'
+import { THEMES, getOnPrimary } from '../../config/themes'
 
 describe('Sidebar', () => {
   const defaultProps = {
@@ -52,9 +52,11 @@ describe('Sidebar', () => {
     const primaryColor = THEMES[useThemeStore.getState().currentThemeId].primary
     render(<Sidebar {...defaultProps} currentView="liked" />)
     const likedButton = screen.getByRole('button', { name: '我喜欢' })
-    // 组件用 `${primaryColor}18` 设置背景（18 hex = 9.4% alpha）
+    // 激活态：aria-current 标记当前页 + 实心主题色块 + 按亮度选择的前景色
+    expect(likedButton).toHaveAttribute('aria-current', 'page')
     expect(likedButton).toHaveStyle({
-      backgroundColor: `${primaryColor}18`,
+      backgroundColor: primaryColor,
+      color: getOnPrimary(primaryColor),
     })
   })
 })

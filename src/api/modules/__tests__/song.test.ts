@@ -1,0 +1,43 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+vi.mock('../types', () => ({ invokeApi: vi.fn() }))
+
+import { invokeApi } from '../types'
+import { getSongCoversBatch, scanFolder } from '../song'
+import type { ScanSummary } from '../../../types/generated/ScanSummary'
+
+const invokeApiMock = vi.mocked(invokeApi)
+
+describe('song API', () => {
+  beforeEach(() => {
+    invokeApiMock.mockReset()
+  })
+
+  it('scanFolder 返回扫描统计并使用长超时', async () => {
+    const summary: ScanSummary = {
+      normal: 3,
+      encrypted: 1,
+      skipped: 5,
+      metadata_errors: 0,
+      saved: 4,
+      save_failed: 0,
+    }
+    invokeApiMock.mockResolvedValueOnce(summary as never)
+
+    await expect(scanFolder('/music')).resolves.toEqual(summary)
+    expect(invokeApiMock).toHaveBeenCalledWith('scan_folder', { path: '/music' }, 1_800_000)
+  })
+
+  it('getSongCoversBatch 过滤后端返回的 null 占位', async () => {
+    invokeApiMock.mockResolvedValueOnce({ '/a.mp3': 'cover-a', '/b.mp3': null } as never)
+
+    await expect(getSongCoversBatch(['/a.mp3', '/b.mp3'])).resolves.toEqual({
+      '/a.mp3': 'cover-a',
+    })
+  })
+
+  it('getSongCoversBatch 空输入不发 IPC', async () => {
+    await expect(getSongCoversBatch([])).resolves.toEqual({})
+    expect(invokeApiMock).not.toHaveBeenCalled()
+  })
+})

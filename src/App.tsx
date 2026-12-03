@@ -17,6 +17,7 @@ import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { listen } from '@tauri-apps/api/event'
 import type { ViewType } from './types'
+import type { ScanSummary } from './types/generated/ScanSummary'
 
 // 仅在实际切到对应视图/进入歌词页时才加载：
 // LyricsView 依赖 lrc-file-parser，SettingsView 体积较大，都无需进首屏关键路径。
@@ -78,8 +79,7 @@ function AppContent() {
   const fetchHiddenPaths = useLibraryStore((s) => s.fetchHiddenPaths)
 
   // C8 修复：订阅全局 coverStore 获取背景色，避免 4 处独立调用 useSongCover+useAlbumColor
-  const mainBgColor = useCoverStore((s) => s.colors.main) ?? '#121212'
-  const sidebarBgColor = useCoverStore((s) => s.colors.sidebar) ?? '#121212'
+  const mainBgColor = useCoverStore((s) => s.colors.main) ?? 'var(--surface-0)'
 
   // 初始化主题
   useTheme()
@@ -102,8 +102,15 @@ function AppContent() {
     let unlistenComplete: (() => void) | null = null
     let unlistenError: (() => void) | null = null
 
-    listen('scan_complete', () => {
-      if (!cancelled) void fetchSongsAfterScan()
+    listen<ScanSummary>('scan_complete', (event) => {
+      if (cancelled) return
+      void fetchSongsAfterScan()
+      const summary = event.payload
+      if (summary.save_failed > 0) {
+        toast.error(`扫描完成，但 ${summary.save_failed} 首歌曲未能写入曲库`)
+      } else if (summary.metadata_errors > 0) {
+        toast.warning(`扫描完成，${summary.metadata_errors} 首歌曲元数据读取失败`)
+      }
     })
       .then((fn) => {
         if (cancelled) fn()
@@ -340,7 +347,6 @@ function AppContent() {
             onViewChange={handleViewChange}
             onToggleSettings={handleToggleSettings}
             onShowShortcuts={handleShowShortcuts}
-            bgColor={sidebarBgColor}
           />
           <main className="flex-1 overflow-hidden">
             {/* 视图级错误隔离：单个视图崩溃不影响 Sidebar/PlayerBar，切视图自动重置 */}
@@ -369,10 +375,11 @@ function AppContent() {
           position="bottom-right"
           toastOptions={{
             style: {
-              background: '#1a1a1a',
+              background: 'var(--surface-2)',
               color: '#fff',
-              border: '1px solid #333',
-              fontSize: '14px',
+              border: '1px solid var(--hairline)',
+              borderRadius: '8px',
+              fontSize: '13px',
             },
           }}
         />

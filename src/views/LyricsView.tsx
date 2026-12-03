@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useCoverStore } from '../stores/coverStore'
 import { useThemeStore } from '../stores/themeStore'
-import { THEMES } from '../config/themes'
+import { THEMES, getOnPrimary } from '../config/themes'
 import api from '../api'
 import LyricParser from 'lrc-file-parser'
 import { createErrorHandler } from '../utils/errorHandler'
@@ -316,7 +316,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
             <motion.div
               animate={{ scale: isPaused ? 200 / 280 : 1 }}
               transition={{ duration: 0.4, ease: [0.34, 1.56, 0.64, 1] }}
-              className="rounded-xl overflow-hidden bg-white/5 flex items-center justify-center cursor-pointer select-none shadow-2xl"
+              className="rounded-lg overflow-hidden bg-white/5 border border-white/10 flex items-center justify-center cursor-pointer select-none"
               style={{ width: 280, height: 280, transformOrigin: 'center' }}
               onClick={handleCoverClick}
               title={isPaused ? '点击播放' : '点击暂停'}
@@ -402,7 +402,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                           ? 'text-white text-3xl font-medium scale-110'
                           : isPast
                             ? 'text-zinc-700 text-2xl hover:text-zinc-500'
-                            : 'text-zinc-600 text-2xl hover:text-zinc-400 hover:bg-white/[0.03]'
+                            : 'text-zinc-600 text-2xl hover:text-zinc-400 hover:bg-white/[0.04]'
                       )}
                       style={opacity < 1 ? { opacity } : undefined}
                     >
@@ -421,8 +421,11 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   exit={{ opacity: 0, y: 10 }}
                   transition={{ duration: 0.2 }}
                   onClick={handleResumeFollow}
-                  className="absolute bottom-6 right-8 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-white shadow-lg"
-                  style={{ backgroundColor: primaryColor }}
+                  className="absolute bottom-6 right-8 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium"
+                  style={{
+                    backgroundColor: primaryColor,
+                    color: getOnPrimary(primaryColor),
+                  }}
                 >
                   <ChevronDown size={14} />
                   回到当前播放

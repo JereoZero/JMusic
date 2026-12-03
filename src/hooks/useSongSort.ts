@@ -1,7 +1,4 @@
 import { useState, useMemo, useCallback } from 'react'
-import { ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react'
-import React from 'react'
-
 export type TitleSortType = 'default' | 'title-asc' | 'title-desc' | 'artist-asc' | 'artist-desc'
 export type AlbumSortType = 'default' | 'album-asc' | 'album-desc'
 export type LikeSortType = 'default' | 'liked-first' | 'unliked-first'
@@ -44,13 +41,6 @@ function writeStoredSort(key: string, value: string) {
   } catch {
     /* noop */
   }
-}
-
-export function getSortIcon(sortType: string): React.ReactNode {
-  if (sortType === 'default')
-    return React.createElement(ArrowUpDown, { size: 14, className: 'opacity-30' })
-  if (sortType.includes('asc')) return React.createElement(ArrowUp, { size: 14 })
-  return React.createElement(ArrowDown, { size: 14 })
 }
 
 export function useSongSort<T extends SortableItem>(
@@ -193,6 +183,5 @@ export function useSongSort<T extends SortableItem>(
     handleTitleSort,
     handleAlbumSort,
     handleLikeSort,
-    getSortIcon,
   }
 }

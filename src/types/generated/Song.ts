@@ -3,4 +3,4 @@
 /**
  * 歌曲数据结构
  */
-export type Song = { id: string, title: string, artist: string, album: string, duration: number, path: string, cover: string | null, play_count: number, created_at: string, is_liked: boolean | null, };
+export type Song = { id: string, title: string, artist: string, album: string, duration: number, path: string, created_at: string, };

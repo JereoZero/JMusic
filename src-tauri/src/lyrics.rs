@@ -6,6 +6,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tracing::debug;
 
+/// 单个歌词源的最大字节数。歌词是纯文本，1MB 已远超正常 .lrc；
+/// 不设上限时，音乐目录里一个异常大的文件会直接吃掉数百 MB 内存。
+const MAX_LYRICS_BYTES: u64 = 1024 * 1024;
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct LyricSource {
     pub content: String,
@@ -64,6 +68,16 @@ pub fn load_lrc_file(
 }
 
 fn load_lrc_from_path(lrc_path: &Path) -> Option<LyricSource> {
+    if let Ok(meta) = fs::metadata(lrc_path) {
+        if meta.len() > MAX_LYRICS_BYTES {
+            debug!(
+                "Skipping oversized lrc file {:?}: {} bytes",
+                lrc_path,
+                meta.len()
+            );
+            return None;
+        }
+    }
     let bytes = match fs::read(lrc_path) {
         Ok(b) => b,
         Err(e) => {
@@ -105,6 +119,14 @@ pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
     let tag = tagged_file.primary_tag()?;
 
     if let Some(lyrics_content) = tag.get_string(&ItemKey::Lyrics) {
+        if lyrics_content.len() as u64 > MAX_LYRICS_BYTES {
+            debug!(
+                "Skipping oversized embedded lyrics {:?}: {} bytes",
+                audio_path,
+                lyrics_content.len()
+            );
+            return None;
+        }
         let content = lyrics_content.to_string();
 
         if !content.trim().is_empty() {
@@ -162,5 +184,25 @@ mod tests {
         let decoded = decode_lrc_content(lrc.as_bytes());
         assert!(decoded.contains("First line"));
         assert!(decoded.contains("Second line"));
+    }
+
+    #[test]
+    fn test_load_lrc_from_path_rejects_oversized_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let lrc = dir.path().join("huge.lrc");
+        fs::write(&lrc, vec![b'a'; MAX_LYRICS_BYTES as usize + 1]).unwrap();
+
+        assert!(load_lrc_from_path(&lrc).is_none(), "超大歌词文件应被拒绝");
+    }
+
+    #[test]
+    fn test_load_lrc_from_path_reads_normal_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let lrc = dir.path().join("normal.lrc");
+        fs::write(&lrc, b"[00:01.00]hello").unwrap();
+
+        let parsed = load_lrc_from_path(&lrc).expect("正常歌词应能读取");
+        assert_eq!(parsed.source, "external");
+        assert!(parsed.content.contains("hello"));
     }
 }

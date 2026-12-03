@@ -4,8 +4,12 @@ pub const NORMAL_AUDIO_EXTENSIONS: &[&str] = &[
     "caf",
 ];
 
-pub const ENCRYPTED_AUDIO_EXTENSIONS: &[&str] =
-    &["ncm", "qmc", "qmc0", "qmc3", "qmcflac", "qmcogg", "mflac"];
+/// 加密格式扩展名（NCM / QQ 音乐 QMC 系列）。
+/// 原先 ncm.rs / qmc.rs 两个微型模块只做扩展名判断，这里合并为唯一真源。
+pub const ENCRYPTED_AUDIO_EXTENSIONS: &[&str] = &[
+    "ncm", "qmc", "qmc0", "qmc2", "qmc3", "qmc4", "qmc6", "qmc8", "qmcflac", "qmcogg", "mflac",
+    "mflac0", "mgg", "mgg0", "mgg1", "mggl", "mmp4", "tkm",
+];
 
 pub const UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] = &["wma", "ape", "wv", "wvc", "tta"];
 
@@ -22,6 +26,4 @@ pub fn is_encrypted_extension(ext: &str) -> bool {
 }
 
 // 播放器配置
-#[allow(dead_code)]
-pub const DEFAULT_VOLUME: f32 = 0.8;
 pub const PROGRESS_EMIT_INTERVAL_MS: u64 = 250;

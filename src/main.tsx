@@ -14,7 +14,6 @@ import { THEMES, DEFAULT_THEME_ID, type ThemeId } from './config/themes'
       const primary =
         themeId && THEMES[themeId] ? THEMES[themeId].primary : THEMES[DEFAULT_THEME_ID].primary
       document.documentElement.style.setProperty('--primary-color', primary)
-      document.documentElement.style.setProperty('--logo-color', primary)
     }
   } catch {
     // 解析失败时使用 :root 默认值，无需处理

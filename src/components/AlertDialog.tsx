@@ -3,7 +3,7 @@ import { AlertTriangle } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDialogStore } from '../stores/dialogStore'
 import { useThemeStore } from '../stores/themeStore'
-import { THEMES } from '../config/themes'
+import { THEMES, getOnPrimary } from '../config/themes'
 import { cn } from '../utils/cn'
 
 /**
@@ -55,7 +55,7 @@ export default function AlertDialog() {
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.95, opacity: 0, y: 10 }}
             transition={{ duration: 0.2, ease: [0.33, 0, 0.67, 1] }}
-            className="w-full max-w-sm bg-[#1f1f1f] border border-white/10 rounded-xl shadow-2xl overflow-hidden"
+            className="w-full max-w-sm bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-lg overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-5">
@@ -78,12 +78,12 @@ export default function AlertDialog() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 px-5 py-3 bg-white/[0.02] border-t border-white/5">
+            <div className="flex justify-end gap-2 px-5 py-3 bg-[var(--surface-1)] border-t border-[color:var(--hairline)]">
               <button
                 onClick={() => resolve(false)}
                 className={cn(
-                  'px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors',
-                  'text-zinc-300 hover:bg-white/5'
+                  'px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors',
+                  'text-zinc-300 hover:bg-white/[0.06]'
                 )}
               >
                 {options.cancelText ?? '取消'}
@@ -92,11 +92,12 @@ export default function AlertDialog() {
                 onClick={() => resolve(true)}
                 autoFocus
                 className={cn(
-                  'px-3.5 py-1.5 rounded-md text-sm font-medium transition-all',
-                  'text-white shadow-lg hover:brightness-110'
+                  'px-3.5 py-1.5 rounded-md text-[13px] font-semibold transition-opacity',
+                  'hover:opacity-90'
                 )}
                 style={{
                   backgroundColor: isDanger ? '#dc2626' : primaryColor,
+                  color: getOnPrimary(isDanger ? '#dc2626' : primaryColor),
                 }}
               >
                 {options.confirmText ?? '确定'}

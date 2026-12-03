@@ -74,8 +74,8 @@ export default function HiddenView() {
         isLoading={isLoading}
       />
 
-      <div className="px-6 py-3 border-b border-white/5 bg-white/5">
-        <p className="text-sm text-zinc-400">
+      <div className="px-6 py-3 border-b border-[color:var(--hairline)] bg-[var(--surface-1)]">
+        <p className="text-[12px] text-zinc-500">
           隐藏的歌曲不会显示在本地音乐列表中。点击取消隐藏按钮可将歌曲移回本地音乐。
         </p>
       </div>
@@ -96,7 +96,7 @@ export default function HiddenView() {
         onAlbumSort={handleAlbumSort}
         titleSort={titleSort}
         albumSort={albumSort}
-        emptyIcon={<EyeOff size={48} className="mb-4 opacity-50" />}
+        emptyIcon={<EyeOff size={22} />}
         emptyTitle="暂无隐藏的歌曲"
         emptyDescription="在本地音乐中点击隐藏按钮可将歌曲移到这里"
         isLoading={isLoading}

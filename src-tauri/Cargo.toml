@@ -1,6 +1,6 @@
 [package]
 name = "jlocal"
-version = "0.9.6"
+version = "0.9.7"
 edition = "2021"
 
 [dependencies]
@@ -20,12 +20,11 @@ ts-rs = { version = "10", features = ["serde-compat", "chrono-impl"] }
 
 # 异步运行时
 tokio = { version = "1.0", features = ["full"] }
-futures = "0.3"
 
 # 音频处理
 lofty = "0.22"  # 音频元数据解析
 # 使用支持 DSD 的 Symphonia fork（dsd_decoder.rs 通过 kira Decoder trait 接入）
-symphonia = { git = "https://github.com/M0Rf30/Symphonia", branch = "dsd-support", features = ["flac", "mp3", "wav", "ogg", "vorbis", "dsd", "alac", "aac"] }  # 音频解码（支持 seek、DSD、ALAC）
+symphonia = { git = "https://github.com/M0Rf30/Symphonia", rev = "fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54", features = ["flac", "mp3", "wav", "ogg", "vorbis", "dsd", "alac", "aac"] }  # 音频解码（支持 seek、DSD、ALAC）；pin commit 保证可复现构建
 # kira 音频引擎（cpal 0.17 后端，player.rs 主引擎；解码统一走 DsdDecoder，不用 kira 自带 symphonia）
 kira = { version = "0.12", default-features = false, features = ["cpal"] }
 
@@ -56,9 +55,8 @@ dirs = "5.0"
 # Base64 编码
 base64 = "0.22"
 
-# 编码检测和转换
+# 编码检测和转换（encoding_rs 仅测试里直接构造 GBK 文本，生产用 chardetng 的返回值）
 chardetng = "0.1"
-encoding_rs = "0.8"
 
 # 图片处理
 image = "0.25"
@@ -71,6 +69,7 @@ tauri-build = { version = "2.0", features = [] }
 
 [dev-dependencies]
 tempfile = "3"
+encoding_rs = "0.8"
 
 [features]
 default = ["custom-protocol"]

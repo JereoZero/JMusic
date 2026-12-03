@@ -6,7 +6,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex, RwLock};
 use tracing::{debug, info, warn};
-use ts_rs::TS;
 
 use crate::constants::PROGRESS_EMIT_INTERVAL_MS;
 use crate::dsd_decoder::{DsdDecoder, DsdDecoderError};
@@ -15,6 +14,14 @@ use kira::{
     sound::PlaybackState as KiraPlaybackState,
     AudioManager, AudioManagerSettings, Decibels, DefaultBackend, Tween,
 };
+
+/// 日志中只暴露文件名，避免完整路径（含用户名）被用户复制到反馈渠道。
+fn file_name_for_log(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "<unknown>".to_string())
+}
 
 /// 线性音量 (0.0-1.0) 转换为 kira Decibels。
 fn amplitude_to_decibels(amplitude: f32) -> Decibels {
@@ -25,19 +32,16 @@ fn amplitude_to_decibels(amplitude: f32) -> Decibels {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PlaybackState {
     Playing,
     Paused,
     Stopped,
 }
 
-#[derive(Debug, Clone, serde::Serialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone)]
 pub struct PlayerState {
     pub state: PlaybackState,
-    pub current_path: Option<String>,
     pub volume: f32,
     pub position: f64,
     pub duration: Option<f64>,
@@ -61,7 +65,6 @@ impl AudioPlayer {
         let manager = AudioManager::<DefaultBackend>::new(AudioManagerSettings::default())?;
         let state = Arc::new(RwLock::new(PlayerState {
             state: PlaybackState::Stopped,
-            current_path: None,
             volume: 0.8,
             position: 0.0,
             duration: None,
@@ -120,7 +123,6 @@ impl AudioPlayer {
                     {
                         let mut st = state.write().await;
                         st.state = PlaybackState::Stopped;
-                        st.current_path = None;
                         st.position = 0.0;
                         st.duration = None;
                     }
@@ -187,7 +189,10 @@ impl AudioPlayer {
         let sound_data = StreamingSoundData::from_decoder(decoder);
 
         if self.play_generation.load(Ordering::Acquire) != request_generation {
-            info!("Play request superseded before audio start: {}", path);
+            info!(
+                "Play request superseded before audio start: {}",
+                file_name_for_log(path)
+            );
             return Err("Play request superseded".to_string());
         }
 
@@ -198,7 +203,10 @@ impl AudioPlayer {
         // 停止当前播放
         let mut handle_guard = self.handle.lock().await;
         if self.play_generation.load(Ordering::Acquire) != request_generation {
-            info!("Play request cancelled before replacing handle: {}", path);
+            info!(
+                "Play request cancelled before replacing handle: {}",
+                file_name_for_log(path)
+            );
             return Err("Play request cancelled".to_string());
         }
         if let Some(ref mut h) = *handle_guard {
@@ -209,7 +217,10 @@ impl AudioPlayer {
         // 播放新音轨
         let mut manager_guard = self.manager.lock().await;
         if self.play_generation.load(Ordering::Acquire) != request_generation {
-            info!("Play request cancelled before manager play: {}", path);
+            info!(
+                "Play request cancelled before manager play: {}",
+                file_name_for_log(path)
+            );
             return Err("Play request cancelled".to_string());
         }
         let mut new_handle = match manager_guard.play(sound_data) {
@@ -226,7 +237,6 @@ impl AudioPlayer {
                 {
                     let mut st = self.state.write().await;
                     st.state = PlaybackState::Stopped;
-                    st.current_path = None;
                     st.position = 0.0;
                     st.duration = None;
                 }
@@ -255,7 +265,10 @@ impl AudioPlayer {
                 h.stop(Tween::default());
             }
             *handle_guard = None;
-            info!("Play request cancelled before state update: {}", path);
+            info!(
+                "Play request cancelled before state update: {}",
+                file_name_for_log(path)
+            );
             return Err("Play request cancelled".to_string());
         }
 
@@ -263,12 +276,15 @@ impl AudioPlayer {
         {
             let mut st = self.state.write().await;
             st.state = PlaybackState::Playing;
-            st.current_path = Some(path.to_string());
             st.position = 0.0;
             st.duration = duration;
         }
 
-        info!("Playing: {} (duration: {:?}s)", path, duration);
+        info!(
+            "Playing: {} (duration: {:?}s)",
+            file_name_for_log(path),
+            duration
+        );
 
         // emit 初始进度
         if let Err(e) = self.app_handle.emit(
@@ -351,6 +367,10 @@ impl AudioPlayer {
     pub async fn stop(&self) -> Result<(), String> {
         self.play_generation.fetch_add(1, Ordering::AcqRel);
 
+        // 与 play() 串行化：否则 play 可能在 stop 清空 handle 后仍把 state
+        // 写成 Playing，出现「界面在播放、实际无音频」的卡死态。
+        let _play_guard = self.play_lock.lock().await;
+
         {
             let mut handle_guard = self.handle.lock().await;
             if let Some(ref mut h) = *handle_guard {
@@ -361,7 +381,6 @@ impl AudioPlayer {
 
         let mut st = self.state.write().await;
         st.state = PlaybackState::Stopped;
-        st.current_path = None;
         st.position = 0.0;
         st.duration = None;
 
@@ -422,29 +441,20 @@ mod tests {
     // ===== amplitude_to_decibels =====
 
     #[test]
-    fn amplitude_to_decibels_zero_and_negative_is_silence() {
+    fn amplitude_to_decibels_matches_log_curve() {
+        // 0 与负数 → 静音；1.0 → 0dB；其余按 20*log10(amplitude) 换算
         assert_eq!(amplitude_to_decibels(0.0), Decibels::SILENCE);
-        assert_eq!(amplitude_to_decibels(-0.1), Decibels::SILENCE);
         assert_eq!(amplitude_to_decibels(-1.0), Decibels::SILENCE);
-    }
-
-    #[test]
-    fn amplitude_to_decibels_unity_is_identity() {
         assert_eq!(amplitude_to_decibels(1.0), Decibels::IDENTITY);
-    }
 
-    #[test]
-    fn amplitude_to_decibels_half_is_approx_minus_six_db() {
-        // 20 * log10(0.5) ≈ -6.0206
-        let db = amplitude_to_decibels(0.5);
-        assert!((db.0 - (-6.0206)).abs() < 0.001);
-    }
-
-    #[test]
-    fn amplitude_to_decibels_default_volume_0_8() {
-        // 项目默认音量 0.8: 20 * log10(0.8) ≈ -1.9382
-        let db = amplitude_to_decibels(0.8);
-        assert!((db.0 - (-1.9382)).abs() < 0.001);
+        for (amplitude, expected_db) in [(0.5, -6.0206), (0.8, -1.9382)] {
+            let db = amplitude_to_decibels(amplitude);
+            assert!(
+                (db.0 - expected_db).abs() < 0.001,
+                "amplitude {amplitude} should map to {expected_db}dB, got {}",
+                db.0
+            );
+        }
     }
 
     #[test]

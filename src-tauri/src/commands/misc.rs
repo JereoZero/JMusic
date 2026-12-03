@@ -94,7 +94,7 @@ pub async fn add_secondary_folder(
             .map_err(|e| format!("无法解析目标路径: {}", e))?;
 
         // 安全检查：禁止链接到系统敏感目录
-        if is_sensitive_path(&absolute_target) {
+        if crate::path_validator::is_sensitive_path(&absolute_target) {
             return Err("禁止链接到系统敏感目录".to_string());
         }
 
@@ -347,54 +347,6 @@ pub async fn get_secondary_folders(
     .map_err(|e| e.to_string())??;
 
     Ok(ApiResponse::ok(folders))
-}
-
-/// 检查路径是否为系统敏感目录，禁止创建符号链接指向这些路径
-///
-/// 调用方传入的 path 应为 canonicalize 后的绝对路径。
-/// macOS 上 `/etc`、`/var`、`/tmp` 是 `/private/...` 的符号链接，
-/// canonicalize 后会变成 `/private/etc` 等形式，因此敏感前缀必须同时包含两种变体，
-/// 否则用户传入 `/etc` 经 canonicalize 后可绕过检查。
-fn is_sensitive_path(path: &std::path::Path) -> bool {
-    let path_str = path.to_string_lossy();
-    // 同时列出 symlink 形式与 canonicalize 后的形式，覆盖 macOS /private 前缀
-    let sensitive_prefixes: &[&str] = &[
-        "/etc",
-        "/private/etc",
-        "/var",
-        "/private/var",
-        "/tmp",
-        "/private/tmp",
-        "/System",
-        "/usr",
-        "/bin",
-        "/sbin",
-        "/dev",
-        "/proc",
-        "/sys",
-        "/boot",
-        "/lib",
-    ];
-
-    for prefix in sensitive_prefixes {
-        if path_str == *prefix || path_str.starts_with(&format!("{}/", prefix)) {
-            return true;
-        }
-    }
-
-    // 检查用户敏感目录
-    if let Some(home) = dirs::home_dir() {
-        let home_str = home.to_string_lossy();
-        let sensitive_homes = [".ssh", ".gnupg", ".config", ".cache", "Library/Keychains"];
-        for s in &sensitive_homes {
-            let sensitive_path = format!("{}/{}", home_str, s);
-            if path_str == sensitive_path || path_str.starts_with(&format!("{}/", sensitive_path)) {
-                return true;
-            }
-        }
-    }
-
-    false
 }
 
 #[cfg(test)]

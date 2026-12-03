@@ -8,9 +8,9 @@ export type { Song }
 export type { AppLog } from '../../types/generated/AppLog'
 export type { PlayHistory } from '../../types/generated/PlayHistory'
 
-// 扫描结果（后端名为 ScanResult，前端别名 ScanFolderResult 保持兼容）
-import type { ScanResult } from '../../types/generated/ScanResult'
-export type ScanFolderResult = ScanResult
+// 扫描统计（后端 ScanSummary：只含计数，不再回传整库歌曲/封面）
+import type { ScanSummary } from '../../types/generated/ScanSummary'
+export type ScanFolderResult = ScanSummary
 
 // 以下为前端独有类型，后端无对应结构体
 export interface ApiResponse<T> {

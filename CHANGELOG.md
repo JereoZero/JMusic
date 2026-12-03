@@ -2,6 +2,51 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v0.9.7 (2026-12-03)
+
+> 承接 v0.9.6：封面从数据库 base64 大字段迁移到本地文件缓存（启动后台迁移、兼容旧数据），扫描增加全局单飞与取消机制、IPC 只回传统计，并集中清理数据库死列/死字段与前后端死代码。
+
+### 🖼️ 封面存储重构
+
+- **封面落盘，DB 只存短 token** — 新增 `cover_store` 模块：`songs.cover` 从整段 base64 改为 `file:{文件名}`。单张封面最大 5MB，大曲库下 base64 会让 SQLite 膨胀到数 GB，批量取封面时还会把整张原图反复读进内存。歌曲封面按 `md5(path)_mtime.jpg` 命名（源文件替换后自然失效），同目录封面按内容哈希 `shared_{md5(data)}.jpg` 去重；写入使用临时文件 + rename 原子提交
+- **启动后台迁移旧封面** — 按每批 20 条把历史 base64 迁移为文件 token，迁移完成前读取侧仍兼容 base64；扫描完成后顺带回收孤儿封面文件（1 小时最小存活期，避免与「刚写入、DB 尚未更新」竞争）
+- **修复旧封面迁移在离线曲库上的数据丢失（本次实测发现）** — 原迁移要求读取源文件 mtime，外置盘未挂载时源文件不存在，会被当作「无效封面」直接清空（实测一次启动清掉 9 张）。改为按内容哈希落盘、不依赖源文件是否存在，只有 base64 本身损坏才清空；新增 `migrates_legacy_base64_without_source_file` 回归测试
+- **修复列表小封面无 fallback** — `get_song_cover` / `get_song_covers_batch` 在 DB 无嵌入封面时回退同目录 `cover.jpg`/`folder.jpg`，并把结果写回 DB/文件；批量路径同专辑目录只扫描一次（最多缓存 64 个目录），解决「封面图在文件夹里、列表却空白」
+
+### 🔍 扫描可靠性
+
+- **扫描全局单飞** — 新增 `SCAN_LOCK`，启动扫描与设置页「重新扫描」串行执行，避免并发遍历/落库；旧扫描晚到会把刚清理的旧目录歌曲重新写回，形成幽灵记录
+- **扫描可取消** — 切换音乐文件夹时 `request_cancel()`，旧扫描在阶段边界退出并释放锁，新扫描随后开始；取消不再广播 `scan_error` 或 `scan_complete`，由新扫描负责最终结果
+- **IPC 只回传统计** — `scan_folder`/启动扫描统一返回 `ScanSummary`（normal/encrypted/skipped/metadata_errors/saved/save_failed），不再把含封面的整库 `Song` 列表经 serde + IPC 回传；前端提示区分「发现 N 首 / 入库 N 首 / 写库失败 / 元数据异常」
+- 扫描 IPC 超时 5 分钟 → 30 分钟，适配大曲库/NAS 与启动扫描排队
+- NCM/QMC 两个微型模块合并进 `constants`（唯一真源），加密扩展名补齐 `qmc2/4/6/8`、`mflac0`、`mgg0/1/mggl`、`mmp4`、`tkm`；删除 `ncm.rs`、`qmc.rs`
+
+### 🗃️ 数据库与数据模型清理
+
+- 迁移 19：drop `hidden_songs.is_auto_hidden`（引入 `unhidden_overrides` 后只写不读）与 `settings.play_mode`（前端 zustand-persist，后端零读取）
+- 迁移 20：drop `songs.play_count`（与 `play_counts` 重复计数，前端从未读取；唯一真源保留 `play_counts.count + last_played`）
+- `Song` 移除 `is_liked` / `play_count` / `cover` 的 IPC 序列化字段（`cover` 仅后端落库与缩略图使用），`get_songs` 去掉 `liked_songs` LEFT JOIN 与两列查询；点赞状态由前端 `likedPaths` 集合提供
+- `get_songs` 排序补 `rowid DESC`，同一秒创建的歌曲顺序稳定
+- 播放历史轮转从「每次播放全表 NOT IN 清理」改为每 100 次写一次（最多多保留 99 行），移除播放热路径上的一次万行级删除
+
+### 🛡️ 安全与健壮性
+
+- **缩略图原子写入** — 直接 `File::create + write` 在进程中断时会留下截断 JPEG，而读取侧只判断 `exists()`，之后会一直返回损坏图片；改为临时文件 + rename，并加解码限制（最大 8192×8192、64MB 内存）防 decompression bomb；缩略图目录与封面缓存统一走 `paths::get_local_data_dir`
+- **歌词大小上限** — `.lrc` 文件与内嵌歌词均限制 1MB，避免音乐目录中的异常大文件直接吃内存
+- **路径白名单补全** — 新增缓存命中的快速路径；链接目标内部继续递归登记（与扫描器 `follow_links(true)` 对齐，消除更深层嵌套链接的「幽灵歌」）；canonical 目录集合去重防环，保留深度上限
+- **日志最小化** — 播放日志只输出文件名，不再输出含用户名的完整路径；隐藏/取消隐藏等常规操作降为 debug，减少日志噪音
+
+### 🧹 死代码与工程清理
+
+- 前端删除未使用导出：`formatFileSize`/`formatDate`/`formatDateTime`/`truncate`、`playHistoryListToSongs`、`getSortIcon`、`getTheme`/`getThemePrimary`、`coverCacheKey` 导出、`PlayerState`/`LibraryState` 类型、旧 `ScanResult` 类型；清理 `APP_CONFIG` 与主题中的无用配置、Tailwind/CSS 死规则；移除 `@testing-library/user-event` 依赖
+- 后端删除零调用辅助函数（`get_all_supported_extensions`/`get_format_description`）、`Metadata` 的 `bitrate/sample_rate/channels`、`PlayerState.current_path`、`DEFAULT_VOLUME` 等死字段/常量
+- 测试按新数据模型重写：`adapters`/`format`/`useSongSort` 等用例精简更新，新增 API 模块测试与封面存储 8 个测试，删除针对已移除字段的过时断言
+
+### 📈 验证
+
+- 后端 **112** 测试通过（新增离线封面迁移回归测试），前端 **143** 测试通过；`cargo clippy --all-targets --no-default-features` 0 warning、`cargo fmt --check` 0 diff、`tsc` / `eslint` / `prettier` 全绿、`vite build` 通过
+- 本地实机冒烟：启动迁移/扫描/播放/Seek/暂停恢复/切歌/换音乐文件夹均正常
+
 ## v0.9.6 (2026-10-14)
 
 > 承接 v0.9.5：修复上一轮遗留的清理护栏问题与后端功能逻辑隐患，并做一次**死代码清理**（前端旧测试脚手架 + 后端零调用命令 + FTS5 死基建），同时修复「日志面板永远为空」的功能失效。

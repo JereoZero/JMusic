@@ -25,7 +25,7 @@ import { confirmDialog } from '../stores/dialogStore'
 import { useOperationLogStore, type OperationLog } from '../stores/operationLogStore'
 import { useThemeStore } from '../stores/themeStore'
 import { useUiStore, UI_SCALE_CONFIG, UI_SCALE_ORDER, type UiScale } from '../stores/uiStore'
-import { THEMES, ThemeId } from '../config/themes'
+import { getOnPrimary, THEMES, ThemeId } from '../config/themes'
 import { useUpdateCheck, useScanProgress } from '../hooks'
 import type { AppLog } from '../api/modules/types'
 import { handleError } from '../utils/errorHandler'
@@ -56,6 +56,70 @@ interface BriefVersionEntry {
 }
 
 const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v0.9.7',
+    date: '2026-12-03',
+    changes: [
+      '封面改为本地文件缓存，DB 只存 file: token；启动后台分批迁移旧 base64 封面，数据库不再被封面撑大',
+      '修复外置盘未挂载时旧封面迁移被误清空：改为按内容哈希落盘，只有 base64 本身损坏才清空',
+      '列表封面补齐同目录 cover.jpg/folder.jpg 回退并写回缓存，同专辑目录只扫描一次',
+      '扫描全局单飞 + 可取消：启动扫描与设置页扫描不再并发，切换音乐文件夹时旧扫描自动退出',
+      '扫描只回传统计（发现/入库/跳过/失败），不再回传整库歌曲，大曲库下不再卡顿',
+      '数据库清理死列与死设置：songs.play_count、hidden_songs.is_auto_hidden、settings.play_mode；Song 移除 is_liked/play_count/cover 的 IPC 字段',
+      '缩略图原子写入 + 解码尺寸上限，歌词 1MB 上限，路径白名单递归补全，播放日志只保留文件名',
+      '清理前端/后端死代码与未使用依赖；后端 112、前端 143 测试通过，clippy / fmt / tsc / eslint / build 全绿',
+    ],
+  },
+  {
+    version: 'v0.9.6',
+    date: '2026-10-14',
+    changes: [
+      '清理护栏升级：选错空目录不再整库删除（新目录必须至少包含一个可播放音频文件）',
+      '日志面板恢复可用：tracing 事件进入 500 条环形缓冲，设置页可查看/筛选/复制',
+      '符号链接二级文件夹支持任意深度管理与删除，修复中间段为链接时的越界删除漏洞',
+      '删除前端 mock-api（357 行）、20 个零调用后端命令与 FTS5 死索引',
+      '修复 vite 拆包错误，入口包 429.9 kB → 240.9 kB（gzip -44%）',
+    ],
+  },
+  {
+    version: 'v0.9.5',
+    date: '2026-09-23',
+    changes: [
+      '修复 DSD 文件播放为噪声且约 8 倍速（启用抽取模式并同步帧数）',
+      '外接盘未挂载时不再覆盖音乐文件夹配置；删除二级文件夹功能恢复',
+      '首次启动扫描完成后自动刷新曲库，不再停留在「曲库为空」',
+      '元数据损坏文件回退文件名入库；多声道下混；嵌套链接幽灵歌与取消隐藏记忆修复',
+      '扫描去重改 stat(dev, ino)：6000 首实测 824ms → 121ms（-85%）',
+    ],
+  },
+  {
+    version: 'v0.9.4',
+    date: '2026-09-20',
+    changes: [
+      '外接盘未挂载时不再误删歌曲记录与喜欢/播放历史（仅父目录仍存在才判定删除）',
+      '增量扫描增加 file_size 校验；隐藏目录作为扫描根不再返回 0 首',
+      '非 UTF-8 文件名不再入库；.lrc 符号链接越权修复；嵌入封面 5MB 上限；孤儿缩略图回收',
+    ],
+  },
+  {
+    version: 'v0.9.3',
+    date: '2026-09-19',
+    changes: [
+      '修复喜欢/播放历史/播放次数外键写入失败（播放次数静默丢失）',
+      '二级文件夹以 DB music_folder 为唯一真源；界面缩放改用 webview 原生缩放',
+      '视图级 ErrorBoundary：单个视图崩溃不再整页白屏；CI 首次全绿',
+    ],
+  },
+  {
+    version: 'v0.9.1',
+    date: '2026-07-29',
+    changes: [
+      '修复播放完成后点击播放无声（track_finished 未重置状态）',
+      '随机播放与单曲循环合并为单一循环档位按钮',
+      '新增 5 档界面缩放，补齐进度条/音量键盘操作与 ARIA 属性',
+      '优化 vendor 拆包与 Cargo LTO 产物体积',
+    ],
+  },
   {
     version: 'v0.9.0',
     date: '2026-06-27',
@@ -363,17 +427,24 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     }
   }
 
-  /** 格式化扫描结果消息：显示新增/更新数 + 跳过未变数 */
+  /** 格式化扫描结果消息：显示发现/入库数、跳过未变数与失败数 */
   const formatScanMessage = (
     prefix: string,
-    result: { normal_songs: unknown[]; encrypted_songs: unknown[]; skipped?: number }
-  ) => {
-    const total = result.normal_songs.length + result.encrypted_songs.length
-    const skipped = result.skipped || 0
-    if (skipped > 0) {
-      return `${prefix}新增/更新 ${total} 首，跳过 ${skipped} 首未变`
+    result: {
+      normal: number
+      encrypted: number
+      skipped?: number
+      save_failed?: number
+      metadata_errors?: number
     }
-    return `${prefix}发现 ${total} 首歌曲`
+  ) => {
+    const total = result.normal + result.encrypted
+    const skipped = result.skipped || 0
+    const parts =
+      skipped > 0 ? [`发现 ${total} 首`, `跳过 ${skipped} 首未变`] : [`发现 ${total} 首`]
+    if (result.save_failed) parts.push(`${result.save_failed} 首写库失败`)
+    if (result.metadata_errors) parts.push(`${result.metadata_errors} 首元数据异常`)
+    return `${prefix}${parts.join('，')}`
   }
 
   const handleClearAllData = async () => {
@@ -537,30 +608,27 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     }
   }
 
-  const sectionTitleClass = 'text-lg font-semibold text-white mb-4 flex items-center gap-2'
+  const sectionTitleClass = 'text-[15px] font-semibold text-white mb-4 flex items-center gap-2'
   const buttonPrimaryClass = cn(
-    'flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-white',
-    'transition-all duration-200 hover:brightness-110 active:scale-95'
+    'flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-semibold',
+    'transition-opacity duration-150 hover:opacity-90 active:opacity-80'
   )
   const buttonSecondaryClass = cn(
-    'flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium',
-    'bg-white/5 text-white hover:bg-white/10 transition-all duration-200 active:scale-95'
+    'flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-medium',
+    'bg-white/[0.05] text-white hover:bg-white/[0.09] transition-colors duration-150'
   )
   const buttonDangerClass = cn(
-    'px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-200',
-    'bg-red-500/10 text-red-400 hover:bg-red-500/20 active:scale-95'
+    'px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors duration-150',
+    'bg-red-500/10 text-red-400 hover:bg-red-500/20'
   )
 
   return (
     <div className="h-full flex flex-col select-none">
       {/* 头部 */}
-      <div
-        className="px-6 py-4 flex items-center justify-between border-b border-white/5"
-        data-drag-region
-      >
-        <div className="flex items-center gap-4">
-          <h2 className="text-2xl font-bold text-white tracking-tight">设置</h2>
-          <div className="flex gap-2">
+      <div className="px-6 py-5 flex items-center justify-between hairline-b" data-drag-region>
+        <div className="flex items-center gap-5">
+          <h2 className="text-2xl font-bold text-white tracking-[-0.03em]">设置</h2>
+          <div className="flex gap-1.5">
             <TabButton
               active={activeTab === 'general'}
               onClick={() => setActiveTab('general')}
@@ -630,7 +698,10 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                       <button
                         onClick={handleSelectPrimaryFolder}
                         className={buttonPrimaryClass}
-                        style={{ backgroundColor: primaryColor }}
+                        style={{
+                          backgroundColor: primaryColor,
+                          color: getOnPrimary(primaryColor),
+                        }}
                       >
                         <Edit2 size={14} />
                         更改主文件夹
@@ -674,14 +745,14 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                             key={id}
                             onClick={() => setTheme(id)}
                             className={cn(
-                              'p-3 rounded-xl border-2 transition-all duration-200 hover:scale-[1.03] active:scale-[0.97]',
+                              'p-3 rounded-lg border transition-colors duration-150',
                               isSelected
-                                ? 'border-white/20 bg-white/5'
-                                : 'border-transparent bg-white/[0.03] hover:bg-white/5'
+                                ? 'border-white/25 bg-white/[0.06]'
+                                : 'border-transparent bg-[var(--surface-2)] hover:bg-[var(--surface-3)]'
                             )}
                           >
                             <div
-                              className="w-8 h-8 rounded-full mx-auto mb-2 ring-2 ring-white/10"
+                              className="w-8 h-8 rounded-md mx-auto mb-2"
                               style={{ backgroundColor: theme.primary }}
                             />
                             <p
@@ -706,7 +777,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                       <Scaling size={20} style={{ color: primaryColor }} />
                       界面缩放
                     </h3>
-                    <p className="text-sm text-zinc-500 mb-4">
+                    <p className="text-[12px] text-zinc-500 mb-4">
                       调整整体字体与 UI 大小，适配不同分辨率 / DPI 屏幕
                     </p>
                     <div className="grid grid-cols-5 gap-2">
@@ -718,10 +789,10 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                             key={id}
                             onClick={() => setUiScale(id as UiScale)}
                             className={cn(
-                              'p-2.5 rounded-xl border-2 transition-all duration-200 hover:scale-[1.03] active:scale-[0.97]',
+                              'p-2.5 rounded-lg border transition-colors duration-150',
                               isSelected
-                                ? 'border-white/20 bg-white/5'
-                                : 'border-transparent bg-white/[0.03] hover:bg-white/5'
+                                ? 'border-white/25 bg-white/[0.06]'
+                                : 'border-transparent bg-[var(--surface-2)] hover:bg-[var(--surface-3)]'
                             )}
                           >
                             <div
@@ -780,7 +851,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                       <button
                         onClick={handleAddSecondaryFolder}
                         disabled={loading}
-                        className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-white/[0.03] hover:bg-white/5 rounded-lg transition-all duration-200 hover:scale-[1.01] active:scale-[0.99] text-sm text-zinc-500 border border-white/5 border-dashed"
+                        className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-[var(--surface-1)] hover:bg-[var(--surface-2)] rounded-md transition-colors duration-150 text-[13px] text-zinc-500 hover:text-zinc-300 border border-[color:var(--hairline)] border-dashed"
                       >
                         <Plus size={16} />
                         添加副文件夹
@@ -885,10 +956,13 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className={cn(
-                                  'inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-white',
-                                  'transition-all duration-200 hover:brightness-110 active:scale-95'
+                                  'inline-flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-semibold',
+                                  'transition-opacity duration-150 hover:opacity-90 active:opacity-80'
                                 )}
-                                style={{ backgroundColor: primaryColor }}
+                                style={{
+                                  backgroundColor: primaryColor,
+                                  color: getOnPrimary(primaryColor),
+                                }}
                               >
                                 <Download size={16} />
                                 前往下载
@@ -1005,20 +1079,25 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                           key={filter}
                           onClick={() => setLogFilter(filter)}
                           className={cn(
-                            'px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-200',
+                            'px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors duration-150',
                             logFilter === filter
-                              ? 'text-white'
-                              : 'bg-white/5 text-zinc-500 hover:text-zinc-300'
+                              ? 'font-semibold'
+                              : 'bg-white/[0.05] text-zinc-500 hover:text-zinc-300'
                           )}
                           style={
-                            logFilter === filter ? { backgroundColor: primaryColor } : undefined
+                            logFilter === filter
+                              ? {
+                                  backgroundColor: primaryColor,
+                                  color: getOnPrimary(primaryColor),
+                                }
+                              : undefined
                           }
                         >
                           {filter === 'all' ? '全部' : filter === 'info' ? '信息' : '错误'}
                         </button>
                       ))}
                     </div>
-                    <div className="bg-black/30 rounded-xl p-4 max-h-96 overflow-y-auto border border-white/5">
+                    <div className="bg-[var(--surface-0)] rounded-lg p-4 max-h-96 overflow-y-auto border border-[color:var(--hairline)]">
                       {logs.length === 0 ? (
                         <div className="text-center py-8 text-zinc-600">暂无日志</div>
                       ) : (
@@ -1026,7 +1105,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                           {logs.map((log) => (
                             <div
                               key={log.id}
-                              className="flex items-start gap-3 p-3 bg-white/[0.03] rounded-lg border border-white/5"
+                              className="flex items-start gap-3 p-3 bg-[var(--surface-2)] rounded-md border border-[color:var(--hairline)]"
                             >
                               <div className="mt-0.5">{getLogIcon(log.level)}</div>
                               <div className="flex-1 min-w-0">
@@ -1111,7 +1190,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                     <p className="text-xs text-zinc-600 mb-4">
                       记录用户操作和后台执行情况，便于排查问题
                     </p>
-                    <div className="bg-black/30 rounded-xl p-4 max-h-96 overflow-y-auto border border-white/5">
+                    <div className="bg-[var(--surface-0)] rounded-lg p-4 max-h-96 overflow-y-auto border border-[color:var(--hairline)]">
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-sm text-zinc-500">日志记录</span>
                         <div className="flex gap-2">

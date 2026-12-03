@@ -10,8 +10,8 @@ export function SettingCard({ children, className }: SettingCardProps) {
   return (
     <section
       className={cn(
-        'animate-card-in rounded-xl border border-white/5 overflow-hidden',
-        'bg-white/[0.02]',
+        'animate-card-in rounded-lg border border-[color:var(--hairline)] overflow-hidden',
+        'bg-[var(--surface-1)]',
         className
       )}
     >

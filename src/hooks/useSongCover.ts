@@ -23,7 +23,7 @@ const coverCache = new LRUCache<string, string>({
 })
 
 /** 拼接带尺寸的缓存键。所有读写缓存的入口都必须经过它。 */
-export function coverCacheKey(path: string, size: CoverSize): string {
+function coverCacheKey(path: string, size: CoverSize): string {
   return `${size}:${path}`
 }
 

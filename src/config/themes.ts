@@ -1,3 +1,5 @@
+import { colord } from 'colord'
+
 export const THEMES = {
   blue: {
     id: 'blue',
@@ -36,12 +38,12 @@ export type Theme = (typeof THEMES)[ThemeId]
 
 export const DEFAULT_THEME_ID: ThemeId = 'blue'
 
-export function getTheme(id: ThemeId): Theme {
-  return THEMES[id]
-}
-
-export function getThemePrimary(id: ThemeId): string {
-  return THEMES[id].primary
+/**
+ * 主题色块上的前景色：亮色底用近黑、暗色底用白。
+ * 平面设计偏爱整块实色，前景必须按底色亮度选，否则浅色主题会「白字糊在亮色上」。
+ */
+export function getOnPrimary(hex: string): string {
+  return colord(hex).brightness() > 0.4 ? '#0b0b0d' : '#ffffff'
 }
 
 export function hexToRgba(hex: string, alpha: number): string {

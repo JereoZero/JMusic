@@ -48,12 +48,19 @@ pub async fn get_music_folder_and_targets(
         _ => return Err("Music folder not configured".to_string()),
     };
 
-    let music_folder_clone = music_folder.clone();
-    let secondary_targets = tokio::task::spawn_blocking(move || {
-        crate::path_validator::get_secondary_targets(&music_folder_clone)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    // 缓存命中时直接返回，避免为一次克隆 spawn 一个 blocking task；
+    // 只有真正需要遍历目录树（缓存未命中）才进入 blocking 线程池。
+    let secondary_targets =
+        if let Some(targets) = crate::path_validator::get_secondary_targets_cached(&music_folder) {
+            targets
+        } else {
+            let music_folder_clone = music_folder.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::path_validator::get_secondary_targets(&music_folder_clone)
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        };
 
     Ok((music_folder, secondary_targets))
 }
@@ -86,8 +93,6 @@ pub async fn get_or_create_thumbnail(
     path: &str,
     size: u32,
 ) -> Result<Option<String>, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-
     let path_owned = path.to_string();
 
     // 缩略图缓存检查（同步 fs 操作）。
@@ -104,18 +109,18 @@ pub async fn get_or_create_thumbnail(
         return Ok(cached);
     }
 
-    // 从 DB 获取封面（async）
+    // 从 DB 获取封面（async）。cover 可能是 `file:{文件名}`（新格式）
+    // 或历史遗留的 base64，统一交给 cover_store 解析。
     match db.get_song_cover(path).await {
         Ok(Some(cover)) => {
             // 创建缩略图（CPU 密集：解码 + Lanczos3 缩放 + JPEG 编码 + 同步文件写入）
-            let thumbnail = tokio::task::spawn_blocking(move || match STANDARD.decode(&cover) {
-                Ok(decoded) => {
-                    match crate::thumbnail::create_thumbnail(&decoded, &path_owned, size) {
-                        Ok(thumbnail) => Some(thumbnail),
-                        Err(_) => Some(cover),
-                    }
-                }
-                Err(_) => Some(cover),
+            let thumbnail = tokio::task::spawn_blocking(move || {
+                let bytes = crate::cover_store::read_cover_bytes(&cover);
+                let created = bytes.and_then(|bytes| {
+                    crate::thumbnail::create_thumbnail(&bytes, &path_owned, size).ok()
+                });
+                // 缩略图生成失败时回退到原图（base64），至少保证能显示
+                created.or_else(|| crate::cover_store::read_cover_base64(&cover))
             })
             .await
             .map_err(|e| e.to_string())?;
