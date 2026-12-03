@@ -54,7 +54,16 @@ pub async fn play_song(
     // 省去一次文件 I/O + format probe，切歌延迟降 30-50%。
     // 注意：用 canonical 路径打开音频；DB 仍用原始 path（二级文件夹歌曲在 DB 中
     // 记录的是符号链接路径，canonical 后无法匹配）。
-    match player.play(&safe_path.to_string_lossy()).await {
+    //
+    // 加密格式（NCM/QMC 等）在底层解密到应用缓存后再播放：界面上没有任何
+    // 解锁入口，用户感知到的只是「这首歌能播」；播放次数/历史仍记在原 path。
+    let playback_path = match crate::converter::prepare_playback_path(db.inner(), &safe_path).await
+    {
+        Ok(path) => path,
+        Err(e) => return Ok(ApiResponse::err(e)),
+    };
+
+    match player.play(&playback_path.to_string_lossy()).await {
         Ok(_) => {
             // 播放次数在 play 成功后递增（play 成功即证明可解码）
             // 语义为"用户尝试播放的次数"，而非"完整播放次数"

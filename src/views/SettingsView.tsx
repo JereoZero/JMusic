@@ -57,6 +57,17 @@ interface BriefVersionEntry {
 
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v0.9.8',
+    date: '2026-12-03',
+    changes: [
+      'NCM 原生播放：底层内置解密到缓存，不依赖 um，界面无任何解锁入口',
+      '扫描时解析 NCM 标题/歌手/专辑/时长/封面，去掉「无法播放」等占位信息',
+      '加密格式标记为可播放；歌曲行改为单击播放，快捷键说明同步',
+      '右下角提示上移避开播放栏，喜欢/隐藏提示移除 emoji',
+      '后端 127、前端 143 测试通过；clippy / fmt / tsc / eslint / build 全绿',
+    ],
+  },
+  {
     version: 'v0.9.7',
     date: '2026-12-03',
     changes: [

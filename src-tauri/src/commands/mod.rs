@@ -1,4 +1,5 @@
 mod common;
+mod converter;
 mod library;
 mod logs;
 mod misc;
@@ -6,6 +7,7 @@ mod player;
 mod settings;
 mod song;
 
+pub use converter::*;
 pub use library::*;
 pub use logs::*;
 pub use misc::*;

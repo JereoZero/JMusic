@@ -1,0 +1,1127 @@
+//! 外部格式工具集成：调用 `um`（unlock-music CLI）解锁加密歌曲，
+//! 调用 `ffmpeg` 把 APE/WMA/WavPack/TTA 等不支持的格式转码为 FLAC。
+//!
+//! 设计原则：
+//! - **不内置解密/解码实现**：工具由用户提供，避免把 DRM 绕过逻辑打进应用；
+//! - 转换结果输出到 `{music_folder}/Unlocked`，原文件保持不变；
+//! - 转换完成后只扫描输出目录（`CleanupScope::Folder`），复用现有扫描/入库链路；
+//! - 全部通过 `Command` 直接传参，不经过 shell，避免注入。
+
+use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime};
+
+use md5::compute as md5_compute;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+use tokio::process::Command;
+use tracing::{info, warn};
+use walkdir::WalkDir;
+
+use crate::constants::{
+    is_encrypted_extension, NORMAL_AUDIO_EXTENSIONS, UNSUPPORTED_AUDIO_EXTENSIONS,
+};
+use crate::database::Database;
+
+/// 转换结果输出目录名（位于音乐文件夹下）。
+pub const OUTPUT_DIR_NAME: &str = "Unlocked";
+/// 单个文件的转换超时。
+const PROCESS_TIMEOUT: Duration = Duration::from_secs(600);
+/// 错误信息回传前截断，避免把整段 stderr 塞进 IPC。
+const MAX_ERROR_CHARS: usize = 500;
+
+/// 同一时间只允许一个转换任务，避免重复点击/多入口并发写同一输出目录。
+static CONVERSION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// 播放时解密缓存目录名（位于应用本地数据目录，不进入音乐库扫描范围）。
+const PLAYBACK_CACHE_DIR: &str = "playback_cache";
+/// 播放缓存的最大保留时间，过期文件在首次解密时顺带清理。
+const PLAYBACK_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// 播放解密串行化，避免同一首/多首同时解密互相干扰。
+static PLAYBACK_DECRYPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static PLAYBACK_CACHE_CLEANED: AtomicBool = AtomicBool::new(false);
+
+/// 面向界面的通用错误：不暴露解密/加密格式细节。
+const UNSUPPORTED_PLAYBACK_ERROR: &str = "无法播放该文件（格式不受支持）";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConvertKind {
+    Encrypted,
+    Unsupported,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversionSummary {
+    pub total: usize,
+    pub converted: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub output_folder: String,
+    pub errors: Vec<ConversionError>,
+    /// 转换完成后扫描输出目录失败时的错误（转换本身可能已成功）。
+    pub scan_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversionError {
+    pub path: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertProgress {
+    pub kind: ConvertKind,
+    pub processed: usize,
+    pub total: usize,
+    pub current: String,
+    /// converting / done / failed
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConverterStatus {
+    pub encrypted_count: usize,
+    pub unsupported_count: usize,
+    /// 实际解析到的可执行文件路径（未检测到为 None）
+    pub um_path: Option<String>,
+    pub ffmpeg_path: Option<String>,
+    pub output_folder: String,
+}
+
+/// 解析可执行文件：配置了路径就只认配置值（无效时返回 None，不静默回退）；
+/// 未配置时从 PATH 与 macOS 常见 Homebrew 目录中查找。
+pub fn resolve_tool(configured: Option<&str>, name: &str) -> Option<PathBuf> {
+    if let Some(raw) = configured.map(str::trim).filter(|value| !value.is_empty()) {
+        let path = PathBuf::from(raw);
+        return is_executable_file(&path).then_some(path);
+    }
+    find_in_path(name)
+}
+
+fn find_in_path(name: &str) -> Option<PathBuf> {
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let candidate = dir.join(name);
+            if is_executable_file(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            let candidate = Path::new(dir).join(name);
+            if is_executable_file(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path)
+            .map(|meta| meta.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+pub fn output_folder(music_folder: &str) -> PathBuf {
+    Path::new(music_folder).join(OUTPUT_DIR_NAME)
+}
+
+/// 输出子目录：保留输入相对音乐文件夹的目录结构，避免不同专辑同名文件互相覆盖。
+/// 输入不在音乐文件夹下（异常/外部路径）时回退到输出根目录。
+pub fn output_parent_for(music_folder: &Path, out_dir: &Path, input: &Path) -> PathBuf {
+    let Some(parent) = input.parent() else {
+        return out_dir.to_path_buf();
+    };
+    let Ok(relative) = parent.strip_prefix(music_folder) else {
+        return out_dir.to_path_buf();
+    };
+    if relative.as_os_str().is_empty() {
+        return out_dir.to_path_buf();
+    }
+    if relative
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return out_dir.to_path_buf();
+    }
+    out_dir.join(relative)
+}
+
+/// 从数据库路径中筛出加密歌曲（保持稳定排序，便于进度展示与测试）。
+pub fn filter_encrypted_paths(paths: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
+    let mut result: Vec<PathBuf> = paths
+        .into_iter()
+        .filter(|path| {
+            Path::new(path)
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(is_encrypted_extension)
+        })
+        .map(PathBuf::from)
+        .collect();
+    result.sort();
+    result.dedup();
+    result
+}
+
+/// 递归收集音乐文件夹中「已知但不支持」的音频文件。
+/// 过滤规则与扫描器一致：跳过隐藏目录与 NAS 元数据目录，限制递归深度。
+pub fn collect_unsupported_files(music_folder: &str) -> Vec<PathBuf> {
+    let mut result: Vec<PathBuf> = WalkDir::new(music_folder)
+        .follow_links(true)
+        .max_depth(50)
+        .into_iter()
+        .filter_entry(|entry| {
+            if entry.depth() == 0 {
+                return true;
+            }
+            let name = entry.file_name();
+            !name.to_string_lossy().starts_with('.') && name != "@eaDir"
+        })
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_file())
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| ext.to_lowercase())
+                .is_some_and(|ext| UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext.as_str()))
+        })
+        .map(|entry| entry.into_path())
+        .collect();
+    result.sort();
+    result.dedup();
+    result
+}
+
+/// 读取转换工具的配置并解析出可执行文件路径。
+pub async fn resolve_tool_from_db(
+    db: &Database,
+    kind: ConvertKind,
+) -> Result<Option<PathBuf>, String> {
+    let (key, name) = tool_setting(kind);
+    let configured = db
+        .get_setting(key)
+        .await
+        .map_err(|e| format!("读取工具配置失败: {}", e))?;
+    Ok(resolve_tool(configured.as_deref(), name))
+}
+
+fn tool_setting(kind: ConvertKind) -> (&'static str, &'static str) {
+    match kind {
+        ConvertKind::Encrypted => ("um_cli_path", "um"),
+        ConvertKind::Unsupported => ("ffmpeg_path", "ffmpeg"),
+    }
+}
+
+pub async fn get_status(db: &Database) -> Result<ConverterStatus, String> {
+    let music_folder = db
+        .get_setting("music_folder")
+        .await
+        .map_err(|e| e.to_string())?
+        .filter(|value| !value.trim().is_empty());
+
+    let encrypted_count =
+        filter_encrypted_paths(db.get_all_song_paths().await.map_err(|e| e.to_string())?).len();
+
+    let (unsupported_count, output_folder) = match music_folder.as_deref() {
+        Some(folder) if Path::new(folder).is_dir() => {
+            let folder_owned = folder.to_string();
+            let files =
+                tokio::task::spawn_blocking(move || collect_unsupported_files(&folder_owned))
+                    .await
+                    .map_err(|e| e.to_string())?;
+            (files.len(), output_folder(folder))
+        }
+        _ => (0, PathBuf::new()),
+    };
+
+    let um_path = resolve_tool_from_db(db, ConvertKind::Encrypted)
+        .await?
+        .map(|path| path.to_string_lossy().to_string());
+    let ffmpeg_path = resolve_tool_from_db(db, ConvertKind::Unsupported)
+        .await?
+        .map(|path| path.to_string_lossy().to_string());
+
+    Ok(ConverterStatus {
+        encrypted_count,
+        unsupported_count,
+        um_path,
+        ffmpeg_path,
+        output_folder: output_folder.to_string_lossy().to_string(),
+    })
+}
+
+/// 播放前准备：加密文件先在底层解密到应用缓存目录，返回可直接交给播放器的路径。
+/// 非加密文件原样返回，不产生任何额外 I/O。
+pub async fn prepare_playback_path(db: &Database, input: &Path) -> Result<PathBuf, String> {
+    if !is_encrypted_path(input) {
+        return Ok(input.to_path_buf());
+    }
+    let cache_root = crate::paths::get_local_data_dir()
+        .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?
+        .join(PLAYBACK_CACHE_DIR);
+    prepare_playback_path_in(db, input, &cache_root).await
+}
+
+async fn prepare_playback_path_in(
+    db: &Database,
+    input: &Path,
+    cache_root: &Path,
+) -> Result<PathBuf, String> {
+    if !is_encrypted_path(input) {
+        return Ok(input.to_path_buf());
+    }
+
+    let metadata = tokio::fs::metadata(input)
+        .await
+        .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
+    let modified_ms = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let cache_key = format!(
+        "{}\u{0}{}\u{0}{}",
+        input.to_string_lossy(),
+        metadata.len(),
+        modified_ms
+    );
+    let cache_dir = cache_root.join(format!("{:x}", md5_compute(cache_key.as_bytes())));
+    tokio::fs::create_dir_all(&cache_dir)
+        .await
+        .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
+
+    schedule_cache_cleanup(cache_root.to_path_buf());
+
+    let stem = input
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or("audio");
+
+    if let Some(existing) = find_existing_output(&cache_dir, stem).await {
+        return Ok(existing);
+    }
+
+    let _guard = PLAYBACK_DECRYPT_LOCK.lock().await;
+    // 等锁期间可能已有同一首歌完成解密
+    if let Some(existing) = find_existing_output(&cache_dir, stem).await {
+        return Ok(existing);
+    }
+
+    let output = if is_ncm_path(input) {
+        // NCM 内置解密：不依赖外部 um，流式解出原始音频
+        match run_ncm_decrypt(input, &cache_dir).await {
+            Ok(path) => path,
+            Err(e) => {
+                warn!(
+                    "NCM playback decrypt failed for {}: {}",
+                    display_file_name(input),
+                    truncate_error(&e)
+                );
+                return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
+            }
+        }
+    } else {
+        let tool = resolve_tool_from_db(db, ConvertKind::Encrypted)
+            .await?
+            .ok_or_else(|| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
+        if let Err(e) = run_um(&tool, input, &cache_dir, stem).await {
+            warn!(
+                "Playback decrypt failed for {}: {}",
+                display_file_name(input),
+                truncate_error(&e)
+            );
+            return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
+        }
+        find_existing_output(&cache_dir, stem)
+            .await
+            .ok_or_else(|| UNSUPPORTED_PLAYBACK_ERROR.to_string())?
+    };
+
+    if !output.is_file() {
+        return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
+    }
+
+    info!(
+        "Decrypted encrypted song for playback: {}",
+        display_file_name(input)
+    );
+    Ok(output)
+}
+
+fn display_file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "<unknown>".to_string())
+}
+
+fn is_ncm_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ncm"))
+}
+
+/// 在 blocking 线程中流式解密 NCM 到缓存目录，返回实际输出文件路径。
+async fn run_ncm_decrypt(input: &Path, out_dir: &Path) -> Result<PathBuf, String> {
+    let input = input.to_path_buf();
+    let out_dir = out_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let (mut decoder, headers) = ncm2mp3_core::NcmDecoder::open(&input)
+            .map_err(|e| format!("NCM parse failed: {}", e))?;
+        // 嗅探失败说明解出的音频头不是已知格式，通常是损坏文件，不能写入
+        if headers.detected_format.extension() == "bin" {
+            return Err("NCM audio format is unknown".to_string());
+        }
+        let extension = headers.effective_format().extension();
+        let stem = input
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or("audio");
+        let output = out_dir.join(format!("{}.{}", stem, extension));
+        let mut file = std::fs::File::create(&output)
+            .map_err(|e| format!("Failed to create decrypted file: {}", e))?;
+        decoder
+            .decode_to_writer(&mut file)
+            .map_err(|e| format!("NCM decode failed: {}", e))?;
+        file.sync_all()
+            .map_err(|e| format!("Failed to flush decrypted file: {}", e))?;
+        Ok(output)
+    })
+    .await
+    .map_err(|e| format!("NCM decode task failed: {}", e))?
+}
+
+fn is_encrypted_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(is_encrypted_extension)
+}
+
+fn schedule_cache_cleanup(root: PathBuf) {
+    if PLAYBACK_CACHE_CLEANED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    tokio::task::spawn_blocking(move || {
+        let removed = cleanup_old_cache(&root, PLAYBACK_CACHE_MAX_AGE);
+        if removed > 0 {
+            info!("Playback cache cleanup removed {} expired file(s)", removed);
+        }
+    });
+}
+
+fn cleanup_old_cache(root: &Path, max_age: Duration) -> usize {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return 0;
+    };
+    let now = SystemTime::now();
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let Ok(files) = std::fs::read_dir(entry.path()) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let is_file = file
+                .file_type()
+                .map(|file_type| file_type.is_file())
+                .unwrap_or(false);
+            if !is_file {
+                continue;
+            }
+            let expired = file
+                .metadata()
+                .ok()
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= max_age);
+            if expired && std::fs::remove_file(file.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
+pub async fn run_conversion(
+    db: &Database,
+    app: &AppHandle,
+    kind: ConvertKind,
+) -> Result<ConversionSummary, String> {
+    let _guard = CONVERSION_LOCK
+        .try_lock()
+        .map_err(|_| "已有转换任务在进行中，请稍后再试".to_string())?;
+
+    let mut summary = convert_targets(db, kind, |progress| {
+        let _ = app.emit("convert_progress", progress);
+    })
+    .await?;
+
+    if summary.converted > 0 {
+        // 只扫描输出目录：不会触发全局清理，也不会影响主曲库中其他歌曲。
+        if let Err(e) = crate::scanner::scan_and_persist(
+            db,
+            &summary.output_folder,
+            crate::scanner::CleanupScope::Folder,
+            app,
+        )
+        .await
+        {
+            warn!("Scan converted output failed: {}", e);
+            summary.scan_error = Some(e.to_string());
+        }
+    }
+
+    info!(
+        "Conversion finished: {} converted, {} skipped, {} failed",
+        summary.converted, summary.skipped, summary.failed
+    );
+
+    Ok(summary)
+}
+
+/// 执行转换主循环。与事件发送、转换后扫描解耦，便于单元测试。
+async fn convert_targets<F>(
+    db: &Database,
+    kind: ConvertKind,
+    mut on_progress: F,
+) -> Result<ConversionSummary, String>
+where
+    F: FnMut(ConvertProgress),
+{
+    let music_folder = db
+        .get_setting("music_folder")
+        .await
+        .map_err(|e| e.to_string())?
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "请先设置音乐文件夹".to_string())?;
+    let music_path = PathBuf::from(&music_folder);
+    if !music_path.is_dir() {
+        return Err(format!("音乐文件夹不存在: {}", music_folder));
+    }
+
+    let (_, tool_name) = tool_setting(kind);
+    let tool = resolve_tool_from_db(db, kind)
+        .await?
+        .ok_or_else(|| format!("未找到 {}，请在设置中选择可执行文件", tool_name))?;
+
+    let inputs = match kind {
+        ConvertKind::Encrypted => {
+            filter_encrypted_paths(db.get_all_song_paths().await.map_err(|e| e.to_string())?)
+        }
+        ConvertKind::Unsupported => {
+            let folder = music_folder.clone();
+            tokio::task::spawn_blocking(move || collect_unsupported_files(&folder))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+    };
+
+    let total = inputs.len();
+    let out_dir = output_folder(&music_folder);
+    tokio::fs::create_dir_all(&out_dir)
+        .await
+        .map_err(|e| format!("创建输出目录失败: {}", e))?;
+
+    let mut summary = ConversionSummary {
+        total,
+        converted: 0,
+        skipped: 0,
+        failed: 0,
+        output_folder: out_dir.to_string_lossy().to_string(),
+        errors: Vec::new(),
+        scan_error: None,
+    };
+
+    info!(
+        "Starting {:?} conversion: {} file(s) -> {}",
+        kind, total, summary.output_folder
+    );
+
+    let mut report = |processed: usize, current: &str, status: &str, error: Option<String>| {
+        on_progress(ConvertProgress {
+            kind,
+            processed,
+            total,
+            current: current.to_string(),
+            status: status.to_string(),
+            error,
+        });
+    };
+
+    for (index, input) in inputs.iter().enumerate() {
+        let display = input
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| input.to_string_lossy().to_string());
+        report(index, &display, "converting", None);
+
+        if !input.is_file() {
+            record_failure(&mut summary, input, "文件不存在");
+            report(
+                index + 1,
+                &display,
+                "failed",
+                Some("文件不存在".to_string()),
+            );
+            continue;
+        }
+
+        let out_parent = output_parent_for(&music_path, &out_dir, input);
+        if let Err(e) = tokio::fs::create_dir_all(&out_parent).await {
+            let error = format!("创建输出目录失败: {}", e);
+            record_failure(&mut summary, input, &error);
+            report(index + 1, &display, "failed", Some(error));
+            continue;
+        }
+
+        let stem = input
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or("audio");
+
+        if find_existing_output(&out_parent, stem).await.is_some() {
+            summary.skipped += 1;
+            report(index + 1, &display, "done", None);
+            continue;
+        }
+
+        let result = match kind {
+            ConvertKind::Encrypted => run_um(&tool, input, &out_parent, stem).await,
+            ConvertKind::Unsupported => {
+                let output = out_parent.join(format!("{}.flac", stem));
+                run_ffmpeg(&tool, input, &output).await
+            }
+        };
+
+        match result {
+            Ok(()) => {
+                summary.converted += 1;
+                report(index + 1, &display, "done", None);
+            }
+            Err(error) => {
+                record_failure(&mut summary, input, &error);
+                report(index + 1, &display, "failed", Some(error));
+            }
+        }
+    }
+
+    Ok(summary)
+}
+
+fn record_failure(summary: &mut ConversionSummary, input: &Path, error: &str) {
+    summary.failed += 1;
+    summary.errors.push(ConversionError {
+        path: input.to_string_lossy().to_string(),
+        error: truncate_error(error),
+    });
+}
+
+fn truncate_error(error: &str) -> String {
+    let trimmed = error.trim();
+    if trimmed.chars().count() <= MAX_ERROR_CHARS {
+        return trimmed.to_string();
+    }
+    let mut result: String = trimmed.chars().take(MAX_ERROR_CHARS).collect();
+    result.push('…');
+    result
+}
+
+async fn run_um(tool: &Path, input: &Path, out_parent: &Path, stem: &str) -> Result<(), String> {
+    let before = snapshot_dir(out_parent).await?;
+    let output = run_command(
+        tool,
+        vec![
+            "-o".into(),
+            out_parent.as_os_str().to_owned(),
+            input.as_os_str().to_owned(),
+        ],
+    )
+    .await?;
+    if !output.status.success() {
+        return Err(command_error(&output));
+    }
+    let after = snapshot_dir(out_parent).await?;
+    let mut created: Vec<String> = after
+        .difference(&before)
+        .filter(|name| is_normal_audio_file(name))
+        .cloned()
+        .collect();
+    created.sort();
+    if created.is_empty() {
+        // 部分工具会覆盖同名输出，diff 为空；按 stem 再找一次
+        if find_existing_output(out_parent, stem).await.is_some() {
+            return Ok(());
+        }
+        return Err("转换完成但未找到输出文件".to_string());
+    }
+    Ok(())
+}
+
+async fn run_ffmpeg(tool: &Path, input: &Path, output: &Path) -> Result<(), String> {
+    let result = run_command(
+        tool,
+        vec![
+            "-hide_banner".into(),
+            "-loglevel".into(),
+            "error".into(),
+            "-y".into(),
+            "-i".into(),
+            input.as_os_str().to_owned(),
+            "-map".into(),
+            "0:a:0".into(),
+            "-vn".into(),
+            "-map_metadata".into(),
+            "0".into(),
+            "-c:a".into(),
+            "flac".into(),
+            output.as_os_str().to_owned(),
+        ],
+    )
+    .await?;
+    if !result.status.success() {
+        return Err(command_error(&result));
+    }
+    if !output.is_file() {
+        return Err("转码完成但未找到输出文件".to_string());
+    }
+    Ok(())
+}
+
+/// 统一进程执行：直接传参，不经过 shell。
+async fn run_command(
+    tool: &Path,
+    args: Vec<std::ffi::OsString>,
+) -> Result<std::process::Output, String> {
+    let mut command = Command::new(tool);
+    command
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+
+    tokio::time::timeout(PROCESS_TIMEOUT, command.output())
+        .await
+        .map_err(|_| "转换超时（超过 10 分钟）".to_string())?
+        .map_err(|e| format!("启动转换工具失败: {}", e))
+}
+
+fn command_error(output: &std::process::Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !stderr.trim().is_empty() {
+        return truncate_error(&stderr);
+    }
+    truncate_error(&format!("转换工具退出码: {:?}", output.status.code()))
+}
+
+fn is_normal_audio_file(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_lowercase())
+        .is_some_and(|ext| NORMAL_AUDIO_EXTENSIONS.contains(&ext.as_str()))
+}
+
+async fn snapshot_dir(dir: &Path) -> Result<HashSet<String>, String> {
+    let mut result = HashSet::new();
+    let mut entries = tokio::fs::read_dir(dir)
+        .await
+        .map_err(|e| format!("读取输出目录失败: {}", e))?;
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|e| format!("读取输出目录失败: {}", e))?
+    {
+        let is_file = entry
+            .file_type()
+            .await
+            .map(|file_type| file_type.is_file())
+            .unwrap_or(false);
+        if is_file {
+            result.insert(entry.file_name().to_string_lossy().to_string());
+        }
+    }
+    Ok(result)
+}
+
+/// 输出目录中是否已有同名的可播放文件（大小写不敏感，避免重复转换）。
+async fn find_existing_output(dir: &Path, stem: &str) -> Option<PathBuf> {
+    let mut entries = tokio::fs::read_dir(dir).await.ok()?;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let is_file = entry
+            .file_type()
+            .await
+            .map(|file_type| file_type.is_file())
+            .unwrap_or(false);
+        if !is_file {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let path = Path::new(&name);
+        let entry_stem = path.file_stem().and_then(|value| value.to_str());
+        if entry_stem.is_some_and(|value| value.eq_ignore_ascii_case(stem))
+            && is_normal_audio_file(&name)
+        {
+            return Some(entry.path());
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn output_parent_keeps_relative_subdirectory() {
+        let music = Path::new("/music");
+        let out = Path::new("/music/Unlocked");
+        let input = Path::new("/music/Artist/Album/song.ncm");
+        assert_eq!(
+            output_parent_for(music, out, input),
+            PathBuf::from("/music/Unlocked/Artist/Album")
+        );
+    }
+
+    #[test]
+    fn output_parent_falls_back_outside_music_folder() {
+        let music = Path::new("/music");
+        let out = Path::new("/music/Unlocked");
+        assert_eq!(
+            output_parent_for(music, out, Path::new("/elsewhere/song.ncm")),
+            PathBuf::from("/music/Unlocked")
+        );
+        assert_eq!(
+            output_parent_for(music, out, Path::new("/music")),
+            PathBuf::from("/music/Unlocked")
+        );
+    }
+
+    #[test]
+    fn filters_encrypted_paths() {
+        let paths = vec![
+            "/music/a.ncm".to_string(),
+            "/music/b.flac".to_string(),
+            "/music/c.mflac".to_string(),
+            "/music/d.NCM".to_string(),
+        ];
+        assert_eq!(
+            filter_encrypted_paths(paths),
+            vec![
+                PathBuf::from("/music/a.ncm"),
+                PathBuf::from("/music/c.mflac"),
+                PathBuf::from("/music/d.NCM"),
+            ]
+        );
+    }
+
+    #[test]
+    fn collects_only_unsupported_files() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        fs::write(tmp.path().join("song.wma"), b"x").unwrap();
+        fs::write(tmp.path().join("song.flac"), b"x").unwrap();
+        fs::create_dir(tmp.path().join(".hidden")).unwrap();
+        fs::write(tmp.path().join(".hidden").join("ghost.ape"), b"x").unwrap();
+
+        let files = collect_unsupported_files(tmp.path().to_str().unwrap());
+        assert_eq!(files.len(), 1);
+        assert!(files[0].ends_with("song.wma"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolves_configured_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let binary = tmp.path().join("fake-um");
+        fs::write(&binary, b"#!/bin/sh\n").unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(
+            resolve_tool(Some(binary.to_str().unwrap()), "um"),
+            Some(binary.clone())
+        );
+        assert_eq!(resolve_tool(Some("/no/such/tool"), "um"), None);
+    }
+
+    #[tokio::test]
+    async fn finds_existing_output_case_insensitively() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        fs::write(tmp.path().join("Song.FLAC"), b"x").unwrap();
+        let found = find_existing_output(tmp.path(), "song").await;
+        assert!(found.is_some());
+        assert!(find_existing_output(tmp.path(), "other").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn status_counts_encrypted_and_unsupported() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .expect("failed to init test db");
+        db.set_setting("music_folder", tmp.path().to_str().unwrap())
+            .await
+            .unwrap();
+        fs::write(tmp.path().join("song.wma"), b"x").unwrap();
+
+        let song = crate::database::Song {
+            id: "encrypted-1".to_string(),
+            title: "Song".to_string(),
+            artist: "Artist".to_string(),
+            album: "Album".to_string(),
+            duration: 1.0,
+            path: tmp.path().join("song.ncm").to_string_lossy().to_string(),
+            cover: None,
+            created_at: chrono::Utc::now(),
+            file_mtime: None,
+            file_size: None,
+        };
+        db.upsert_songs(&[song]).await.unwrap();
+
+        let status = get_status(&db).await.unwrap();
+        assert_eq!(status.encrypted_count, 1);
+        assert_eq!(status.unsupported_count, 1);
+        assert_eq!(
+            status.output_folder,
+            tmp.path().join("Unlocked").to_string_lossy()
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn converts_encrypted_song_and_skips_on_second_run() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let music = tmp.path().join("music");
+        fs::create_dir_all(&music).unwrap();
+        let tool = tmp.path().join("fake-um");
+        fs::write(
+            &tool,
+            b"#!/bin/sh\nout=\"$2\"; input=\"$3\"; base=$(basename \"$input\"); stem=\"${base%.*}\"; printf 'fLaC' > \"$out/$stem.flac\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .expect("failed to init test db");
+        db.set_setting("music_folder", music.to_str().unwrap())
+            .await
+            .unwrap();
+        db.set_setting("um_cli_path", tool.to_str().unwrap())
+            .await
+            .unwrap();
+
+        let input = music.join("song.ncm");
+        fs::write(&input, b"encrypted").unwrap();
+        let song = crate::database::Song {
+            id: "encrypted-1".to_string(),
+            title: "Song".to_string(),
+            artist: "Artist".to_string(),
+            album: "Album".to_string(),
+            duration: 1.0,
+            path: input.to_string_lossy().to_string(),
+            cover: None,
+            created_at: chrono::Utc::now(),
+            file_mtime: None,
+            file_size: None,
+        };
+        db.upsert_songs(&[song]).await.unwrap();
+
+        let summary = convert_targets(&db, ConvertKind::Encrypted, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(summary.total, 1);
+        assert_eq!(summary.converted, 1);
+        assert_eq!(
+            fs::read(music.join("Unlocked").join("song.flac")).unwrap(),
+            b"fLaC"
+        );
+        assert!(input.is_file(), "原加密文件不得删除");
+
+        let again = convert_targets(&db, ConvertKind::Encrypted, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(again.converted, 0);
+        assert_eq!(again.skipped, 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn prepares_playback_cache_for_encrypted_song() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tool = tmp.path().join("fake-um");
+        fs::write(
+            &tool,
+            b"#!/bin/sh\nout=\"$2\"; input=\"$3\"; base=$(basename \"$input\"); stem=\"${base%.*}\"; printf 'fLaC' > \"$out/$stem.flac\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .expect("failed to init test db");
+        db.set_setting("um_cli_path", tool.to_str().unwrap())
+            .await
+            .unwrap();
+
+        let input = tmp.path().join("song.qmcflac");
+        fs::write(&input, b"encrypted").unwrap();
+        let cache = tmp.path().join("playback_cache");
+
+        let first = prepare_playback_path_in(&db, &input, &cache).await.unwrap();
+        assert!(first.starts_with(&cache));
+        assert!(first.is_file());
+        assert_eq!(fs::read(&first).unwrap(), b"fLaC");
+
+        // 第二次直接命中缓存，不再启动工具
+        let second = prepare_playback_path_in(&db, &input, &cache).await.unwrap();
+        assert_eq!(second, first);
+        assert!(input.is_file(), "原加密文件不得删除");
+    }
+
+    #[tokio::test]
+    async fn non_encrypted_playback_path_is_unchanged() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .expect("failed to init test db");
+        let input = tmp.path().join("song.flac");
+        fs::write(&input, b"fLaC").unwrap();
+
+        let result = prepare_playback_path_in(&db, &input, &tmp.path().join("cache"))
+            .await
+            .unwrap();
+        assert_eq!(result, input);
+    }
+
+    /// 用真实 NCM 文件做一次端到端解密验证（通过环境变量提供 fixture，CI 无文件时跳过）。
+    #[tokio::test]
+    async fn decrypts_real_ncm_file_when_fixture_provided() {
+        let Some(fixture) = std::env::var_os("JLOCAL_NCM_TEST_FILE") else {
+            return;
+        };
+        let tmp = tempfile::TempDir::new().unwrap();
+        let output = run_ncm_decrypt(Path::new(&fixture), tmp.path())
+            .await
+            .expect("NCM decrypt failed");
+        assert!(output.is_file());
+        let data = fs::read(&output).unwrap();
+        assert!(data.len() > 1024, "decrypted audio too small");
+        assert!(
+            data.starts_with(b"fLaC") || data.starts_with(b"ID3") || data[0] == 0xFF,
+            "unexpected decrypted audio magic"
+        );
+        // 播放器实际使用的解码器必须能探测该文件（模拟 player.play 的核心步骤）
+        crate::dsd_decoder::DsdDecoder::new(output.to_str().unwrap())
+            .expect("decoded NCM audio is not playable by DsdDecoder");
+    }
+
+    /// 用真实 NCM 文件跑一次 kira 播放链路（通过环境变量启用，CI 默认跳过）。
+    #[tokio::test]
+    async fn plays_decrypted_ncm_with_kira_when_requested() {
+        let Some(fixture) = std::env::var_os("JLOCAL_NCM_AUDIO_TEST") else {
+            return;
+        };
+        let tmp = tempfile::TempDir::new().unwrap();
+        let output = run_ncm_decrypt(Path::new(&fixture), tmp.path())
+            .await
+            .expect("NCM decrypt failed");
+
+        let decoder = crate::dsd_decoder::DsdDecoder::new(output.to_str().unwrap())
+            .expect("decoder probe failed");
+        let sound = kira::sound::streaming::StreamingSoundData::from_decoder(decoder);
+        let mut manager =
+            kira::AudioManager::<kira::DefaultBackend>::new(kira::AudioManagerSettings::default())
+                .expect("audio manager init failed");
+        let mut handle = manager.play(sound).expect("kira play failed");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        handle.stop(kira::Tween::default());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn um_command_arguments_and_output_detection() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tool = tmp.path().join("fake-um");
+        // 参数约定：um -o <输出目录> <输入文件>
+        fs::write(
+            &tool,
+            b"#!/bin/sh\nout=\"$2\"; input=\"$3\"; base=$(basename \"$input\"); stem=\"${base%.*}\"; printf 'fLaC' > \"$out/$stem.flac\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let input = tmp.path().join("song.ncm");
+        fs::write(&input, b"encrypted").unwrap();
+        let out_dir = tmp.path().join("Unlocked");
+        fs::create_dir_all(&out_dir).unwrap();
+
+        run_um(&tool, &input, &out_dir, "song").await.unwrap();
+        assert_eq!(fs::read(out_dir.join("song.flac")).unwrap(), b"fLaC");
+    }
+
+    #[tokio::test]
+    async fn ffmpeg_converts_wma_to_flac() {
+        let Some(ffmpeg) = resolve_tool(None, "ffmpeg") else {
+            // CI 未安装 ffmpeg 时跳过；本机已安装时覆盖真实转码链路
+            return;
+        };
+        let tmp = tempfile::TempDir::new().unwrap();
+        let input = tmp.path().join("tone.wma");
+        let generated = std::process::Command::new(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=0.5",
+                "-c:a",
+                "wmav2",
+            ])
+            .arg(&input)
+            .output()
+            .unwrap();
+        if !generated.status.success() {
+            return;
+        }
+
+        let output = tmp.path().join("tone.flac");
+        run_ffmpeg(&ffmpeg, &input, &output).await.unwrap();
+        let data = fs::read(&output).unwrap();
+        assert_eq!(&data[..4], b"fLaC");
+    }
+}

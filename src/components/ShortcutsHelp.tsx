@@ -40,7 +40,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: '歌曲列表',
     items: [
-      { keys: '双击', description: '播放该歌曲' },
+      { keys: '单击', description: '播放该歌曲' },
       { keys: '⌘ 点击', description: '切换单首选中' },
       { keys: '⇧ 点击', description: '从上次位置到当前范围多选' },
       { keys: 'Esc', description: '清空选择' },

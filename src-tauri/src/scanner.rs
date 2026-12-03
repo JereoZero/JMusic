@@ -39,6 +39,8 @@ fn is_cancelled() -> bool {
 /// 扫描进度 emit 的间隔（避免高频 emit 淹没前端）
 const WALK_EMIT_INTERVAL: usize = 200;
 const METADATA_EMIT_INTERVAL: usize = 50;
+/// NCM 内嵌封面上限，与普通音频嵌入封面保持一致。
+const MAX_NCM_COVER_BYTES: usize = 5 * 1024 * 1024;
 
 /// 扫描的内部结果（只在后端使用，不再通过 IPC 回传整库歌曲）。
 pub struct ScanResult {
@@ -780,6 +782,15 @@ impl FolderScanner {
             .unwrap_or("Unknown")
             .to_string();
 
+        // NCM 头部自带完整元数据与封面：优先解析，避免曲库显示
+        // 「文件名 [网易云加密格式] / 无法播放 / 不支持的格式」这类占位信息。
+        if ext.eq_ignore_ascii_case("ncm") {
+            match Self::process_ncm_file(path, &path_str, &filename, file_mtime, file_size) {
+                Some(song) => return Some(song),
+                None => debug!("Failed to parse NCM metadata: {:?}", path.file_name()),
+            }
+        }
+
         let format_note = match ext {
             "ncm" => "网易云加密格式",
             "qmc" | "qmc0" | "qmc3" => "QQ音乐加密格式",
@@ -810,6 +821,80 @@ impl FolderScanner {
 
         Some(song)
     }
+
+    /// 解析 NCM 头部元数据与封面；失败时返回 None，由调用方回退到文件名占位信息。
+    fn process_ncm_file(
+        path: &Path,
+        path_str: &str,
+        filename: &str,
+        file_mtime: Option<i64>,
+        file_size: Option<i64>,
+    ) -> Option<Song> {
+        let (_, headers) = ncm2mp3_core::NcmDecoder::open(path).ok()?;
+        let metadata = headers.metadata;
+
+        let title = metadata.title.trim();
+        let title = if title.is_empty() {
+            filename.to_string()
+        } else {
+            title.to_string()
+        };
+        let artist = if metadata.artists.is_empty() {
+            "Unknown Artist".to_string()
+        } else {
+            metadata.artists.join(" / ")
+        };
+        let album = {
+            let album = metadata.album.trim();
+            if album.is_empty() {
+                "Unknown Album".to_string()
+            } else {
+                album.to_string()
+            }
+        };
+        let duration = metadata
+            .duration
+            .map(|millis| millis as f64 / 1000.0)
+            .unwrap_or(0.0);
+
+        let cover = headers.cover.as_ref().and_then(|cover| {
+            if cover.data.is_empty() {
+                return None;
+            }
+            if cover.data.len() > MAX_NCM_COVER_BYTES {
+                debug!(
+                    "Skipping NCM cover for {:?}: {} bytes exceeds limit",
+                    path.file_name(),
+                    cover.data.len()
+                );
+                return None;
+            }
+            match crate::cover_store::save_cover_for_song(path_str, &cover.data) {
+                Ok(token) => Some(token),
+                Err(e) => {
+                    debug!(
+                        "Failed to persist NCM cover for {:?}: {}",
+                        path.file_name(),
+                        e
+                    );
+                    None
+                }
+            }
+        });
+
+        Some(Song {
+            id: Uuid::new_v4().to_string(),
+            title,
+            artist,
+            album,
+            duration,
+            path: path_str.to_string(),
+            cover,
+            created_at: Utc::now(),
+            file_mtime,
+            file_size,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -835,5 +920,45 @@ mod tests {
         assert_eq!(value["metadata_errors"], 1);
         assert_eq!(value["saved"], 3);
         assert_eq!(value["save_failed"], 1);
+    }
+
+    /// 真实 NCM fixture 由环境变量提供；无 fixture 时跳过（CI 不依赖本地文件）。
+    #[test]
+    fn ncm_metadata_parsed_when_fixture_provided() {
+        let Some(fixture) = std::env::var_os("JLOCAL_NCM_TEST_FILE") else {
+            return;
+        };
+        let path = PathBuf::from(fixture);
+        let metadata = std::fs::metadata(&path).expect("fixture metadata");
+        let mtime = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as i64);
+
+        let song = FolderScanner::process_unsupported_file(
+            &path,
+            "ncm",
+            mtime,
+            Some(metadata.len() as i64),
+        )
+        .expect("NCM should be parsed");
+
+        assert!(
+            !song.title.contains("网易云加密格式"),
+            "title: {}",
+            song.title
+        );
+        assert_ne!(song.artist, "无法播放");
+        assert!(!song.album.is_empty());
+        assert!(song.duration > 0.0, "duration: {}", song.duration);
+        println!(
+            "NCM metadata: title={:?}, artist={:?}, album={:?}, duration={}, cover={}",
+            song.title,
+            song.artist,
+            song.album,
+            song.duration,
+            song.cover.is_some()
+        );
     }
 }

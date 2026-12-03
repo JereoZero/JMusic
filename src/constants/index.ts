@@ -22,7 +22,26 @@ export const AUDIO_FORMATS = {
     'caf',
   ] as const,
 
-  encrypted: ['ncm', 'qmc', 'qmc0', 'qmc3', 'qmcflac', 'qmcogg', 'mflac'] as const,
+  encrypted: [
+    'ncm',
+    'qmc',
+    'qmc0',
+    'qmc2',
+    'qmc3',
+    'qmc4',
+    'qmc6',
+    'qmc8',
+    'qmcflac',
+    'qmcogg',
+    'mflac',
+    'mflac0',
+    'mgg',
+    'mgg0',
+    'mgg1',
+    'mggl',
+    'mmp4',
+    'tkm',
+  ] as const,
 
   unsupported: ['wma', 'ape', 'wv', 'wvc', 'tta'] as const,
 } as const

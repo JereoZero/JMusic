@@ -1,6 +1,6 @@
 [package]
 name = "jlocal"
-version = "0.9.7"
+version = "0.9.8"
 edition = "2021"
 
 [dependencies]
@@ -27,6 +27,8 @@ lofty = "0.22"  # 音频元数据解析
 symphonia = { git = "https://github.com/M0Rf30/Symphonia", rev = "fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54", features = ["flac", "mp3", "wav", "ogg", "vorbis", "dsd", "alac", "aac"] }  # 音频解码（支持 seek、DSD、ALAC）；pin commit 保证可复现构建
 # kira 音频引擎（cpal 0.17 后端，player.rs 主引擎；解码统一走 DsdDecoder，不用 kira 自带 symphonia）
 kira = { version = "0.12", default-features = false, features = ["cpal"] }
+# 内置 NCM 解密（仅用于播放时在底层解出原始音频，不暴露 UI）
+ncm2mp3-core = "0.3"
 
 # 数据库 - 使用 sqlx 替代 rusqlite，更好的异步支持
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "migrate", "chrono", "uuid"] }

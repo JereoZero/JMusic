@@ -11,9 +11,11 @@ import { cn } from '../utils/cn'
 import { getSongListGridColumns, type SongListColumnConfig } from './songListColumns'
 
 const UNSUPPORTED = new Set<string>(AUDIO_FORMATS.unsupported)
-const SUPPORTED_FORMATS: Set<string> = new Set(
-  AUDIO_FORMATS.normal.filter((f) => !UNSUPPORTED.has(f))
-)
+// 加密格式也视为可播放：NCM 由后端内置解密，其余加密格式由底层工具处理。
+const SUPPORTED_FORMATS: Set<string> = new Set([
+  ...AUDIO_FORMATS.normal.filter((f) => !UNSUPPORTED.has(f)),
+  ...AUDIO_FORMATS.encrypted,
+])
 
 function isSupportedFormat(path: string): boolean {
   const ext = path.toLowerCase().split('.').pop()
@@ -28,7 +30,6 @@ export interface SongItemProps {
   isHidden: boolean
   isSelected?: boolean
   columnConfig: SongListColumnConfig
-  onPlay: (song: Song) => void
   onToggleLike: (path: string) => void
   onToggleHidden: (path: string) => void
   onItemClick?: (song: Song, index: number, e: React.MouseEvent) => void
@@ -42,7 +43,6 @@ const SongItem = memo(function SongItem({
   isHidden,
   isSelected = false,
   columnConfig,
-  onPlay,
   onToggleLike,
   onToggleHidden,
   onItemClick,
@@ -67,21 +67,13 @@ const SongItem = memo(function SongItem({
     [onToggleHidden, song.path]
   )
 
-  const handlePlay = useCallback(
-    (e: React.MouseEvent) => {
-      if (!isPlayable) return
-      e.stopPropagation()
-      onPlay(song)
-    },
-    [onPlay, song, isPlayable]
-  )
-
-  // 单击交由 SongList 处理多选逻辑
+  // 单击交由 SongList 处理：普通点击播放，Cmd/Ctrl/Shift 进入多选
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
+      if (!isPlayable) return
       if (onItemClick) onItemClick(song, index, e)
     },
-    [onItemClick, song, index]
+    [isPlayable, onItemClick, song, index]
   )
 
   return (
@@ -105,7 +97,6 @@ const SongItem = memo(function SongItem({
             : undefined),
       }}
       onClick={handleClick}
-      onDoubleClick={handlePlay}
     >
       <div className="flex justify-center items-center text-[13px] tabular-nums">
         {isSelected ? (

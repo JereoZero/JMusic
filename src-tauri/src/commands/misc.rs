@@ -16,15 +16,34 @@ pub async fn select_folder(app: AppHandle) -> Result<ApiResponse<Option<String>>
         .await
         .map_err(|e| e.to_string())?;
 
-    let result = folder_path.map(|p| match p {
+    Ok(ApiResponse::ok(folder_path.map(dialog_file_path_to_string)))
+}
+
+/// 选择外部工具的可执行文件（um / ffmpeg）。
+#[tauri::command]
+pub async fn select_executable(app: AppHandle) -> Result<ApiResponse<Option<String>>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let file_path: Option<tauri_plugin_dialog::FilePath> = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("选择可执行文件")
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(ApiResponse::ok(file_path.map(dialog_file_path_to_string)))
+}
+
+fn dialog_file_path_to_string(path: tauri_plugin_dialog::FilePath) -> String {
+    match path {
         tauri_plugin_dialog::FilePath::Path(path_buf) => path_buf.to_string_lossy().to_string(),
         tauri_plugin_dialog::FilePath::Url(url) => url
             .to_file_path()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|_| url.to_string()),
-    });
-
-    Ok(ApiResponse::ok(result))
+    }
 }
 
 #[tauri::command]

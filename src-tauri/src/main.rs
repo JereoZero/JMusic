@@ -4,6 +4,7 @@
 mod app_log;
 mod commands;
 mod constants;
+mod converter;
 mod cover_store;
 mod database;
 mod dsd_decoder;
@@ -180,6 +181,11 @@ fn main() {
             commands::clear_hidden_songs,
             // 设置管理
             commands::set_setting,
+            // 格式工具（外部 um / ffmpeg）
+            commands::get_converter_status,
+            commands::convert_encrypted_songs,
+            commands::convert_unsupported_songs,
+            commands::select_executable,
             // 日志管理
             commands::get_logs,
             commands::clear_logs,

@@ -373,6 +373,7 @@ function AppContent() {
 
         <Toaster
           position="bottom-right"
+          offset={{ bottom: 96, right: 24 }}
           toastOptions={{
             style: {
               background: 'var(--surface-2)',

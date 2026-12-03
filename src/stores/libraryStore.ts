@@ -155,7 +155,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         log('后台执行', `toggleLike(${path}, ${newLiked})`)
 
         if (newLiked) {
-          toast('已添加到喜欢', { icon: '❤️', duration: 2000 })
+          toast('已添加到喜欢', { duration: 2000 })
         } else {
           toast.info('已从喜欢列表移除')
         }
@@ -213,7 +213,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
             likeRemoved = true
           }
 
-          toast('已隐藏歌曲', { icon: '🚫', duration: 2000 })
+          toast('已隐藏歌曲', { duration: 2000 })
         } else {
           await api.unhideSong(path)
           log('后台执行', `unhideSong(${path})`)

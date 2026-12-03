@@ -267,15 +267,15 @@ export default function SongList({
         return
       }
 
-      // 普通 click：有选中则清空，无则交由 onDoubleClick 触发播放
+      // 普通 click：有选中则清空，否则直接播放
       if (selectedPathsRef.current.size > 0) {
         e.stopPropagation()
         clearSelection()
         return
       }
-      // 不阻止，让 SongItem 内部 onDoubleClick 处理播放
+      handlePlay(song)
     },
-    [clearSelection]
+    [clearSelection, handlePlay]
   )
 
   const selectedList = useMemo(() => Array.from(selectedPaths), [selectedPaths])
@@ -474,7 +474,6 @@ export default function SongList({
                   isHidden={isHidden}
                   isSelected={isSelected}
                   columnConfig={columnConfig}
-                  onPlay={handlePlay}
                   onToggleLike={onToggleLike}
                   onToggleHidden={onToggleHidden}
                   onItemClick={handleItemClick}
