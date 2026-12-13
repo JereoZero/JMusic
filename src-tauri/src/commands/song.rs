@@ -209,7 +209,12 @@ fn find_fallback_cover_blocking(
     ];
     const EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "bmp"];
 
-    fn find_cover_in_dir(dir: &Path, names: &[&str]) -> Option<String> {
+    fn find_cover_in_dir(
+        dir: &Path,
+        names: &[&str],
+        music_folder: &str,
+        secondary_targets: &[std::path::PathBuf],
+    ) -> Option<String> {
         // 与嵌入封面同上限（metadata.rs 的 MAX_EMBEDDED_COVER_BYTES）：
         // 同目录下的 cover.jpg 可能是任意大文件，直接 base64 会让整幅图进 DB/IPC
         const MAX_COVER_BYTES: usize = 5 * 1024 * 1024;
@@ -217,18 +222,28 @@ fn find_fallback_cover_blocking(
         for name in names {
             for ext in EXTENSIONS {
                 let cover_path = dir.join(format!("{}.{}", name, ext));
+                // 同目录下的 cover.jpg 可能是符号链接，指向曲库外的任意文件：
+                // 只校验「目录在曲库内」拦不住它，会把越权内容当封面读出来返回前端。
+                // 这里用校验后的 canonical 路径读取，同时消除「校验 → 读取」的 TOCTOU 窗口。
+                let Some(real) = crate::path_validator::resolve_path_in_music_folder(
+                    &cover_path.to_string_lossy(),
+                    music_folder,
+                    secondary_targets,
+                ) else {
+                    continue;
+                };
                 // 用 metadata 先探大小，超限跳过而不是读进内存再判断
-                if let Ok(meta) = std::fs::metadata(&cover_path) {
+                if let Ok(meta) = std::fs::metadata(&real) {
                     if meta.len() as usize > MAX_COVER_BYTES {
                         tracing::debug!(
                             "Skipping fallback cover {:?}: {} bytes exceeds limit",
-                            cover_path,
+                            real,
                             meta.len()
                         );
                         continue;
                     }
                 }
-                if let Ok(bytes) = std::fs::read(&cover_path) {
+                if let Ok(bytes) = std::fs::read(&real) {
                     return Some(base64::engine::general_purpose::STANDARD.encode(&bytes));
                 }
             }
@@ -247,7 +262,9 @@ fn find_fallback_cover_blocking(
         return None;
     }
 
-    if let Some(cover) = find_cover_in_dir(song_dir, ALBUM_COVER_NAMES) {
+    if let Some(cover) =
+        find_cover_in_dir(song_dir, ALBUM_COVER_NAMES, music_folder, secondary_targets)
+    {
         return Some(cover);
     }
 
@@ -260,10 +277,20 @@ fn find_fallback_cover_blocking(
         ) {
             return None;
         }
-        if let Some(cover) = find_cover_in_dir(artist_dir, ALBUM_COVER_NAMES) {
+        if let Some(cover) = find_cover_in_dir(
+            artist_dir,
+            ALBUM_COVER_NAMES,
+            music_folder,
+            secondary_targets,
+        ) {
             return Some(cover);
         }
-        if let Some(cover) = find_cover_in_dir(artist_dir, ARTIST_COVER_NAMES) {
+        if let Some(cover) = find_cover_in_dir(
+            artist_dir,
+            ARTIST_COVER_NAMES,
+            music_folder,
+            secondary_targets,
+        ) {
             return Some(cover);
         }
     }
@@ -369,13 +396,14 @@ pub async fn get_song_covers_batch(
             covers_for_thumbnail
                 .into_par_iter()
                 .filter_map(|(path, cover)| {
-                    // cover 现在是 `file:{文件名}` 或旧的 base64，统一经 cover_store 解析
-                    let thumbnail = crate::cover_store::read_cover_bytes(&cover)
-                        .and_then(|bytes| {
+                    // cover 现在是 `file:{文件名}` 或旧的 base64，统一经 cover_store 解析。
+                    // 缩略图生成失败时**不回退整图**：这是 56px 的列表位图，塞进几 MB
+                    // 原图会让一次批量请求放大成几十 MB 的 IPC 负载与内存占用。
+                    let thumbnail =
+                        crate::cover_store::read_cover_bytes(&cover).and_then(|bytes| {
                             crate::thumbnail::create_thumbnail(&bytes, &path, THUMBNAIL_SMALL_SIZE)
                                 .ok()
-                        })
-                        .or_else(|| crate::cover_store::read_cover_base64(&cover))?;
+                        })?;
                     Some((path, thumbnail))
                 })
                 .collect()
@@ -415,13 +443,12 @@ pub async fn get_song_covers_batch(
                 if let Ok(token) = token {
                     tokens.push((path.clone(), token));
                 }
-                let thumbnail = STANDARD
-                    .decode(&cover)
-                    .ok()
-                    .and_then(|bytes| {
-                        crate::thumbnail::create_thumbnail(&bytes, &path, THUMBNAIL_SMALL_SIZE).ok()
-                    })
-                    .unwrap_or(cover);
+                let Some(thumbnail) = STANDARD.decode(&cover).ok().and_then(|bytes| {
+                    crate::thumbnail::create_thumbnail(&bytes, &path, THUMBNAIL_SMALL_SIZE).ok()
+                }) else {
+                    // 缩略图失败不回退整图（理由同 Step 3）
+                    continue;
+                };
                 thumbs.insert(path, thumbnail);
             }
 

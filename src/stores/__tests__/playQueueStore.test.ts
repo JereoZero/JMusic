@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { usePlayQueueStore, usePlayerSettingsStore } from '../playQueueStore'
+import { usePlayQueueStore, usePlayerSettingsStore, isSameTrackSet } from '../playQueueStore'
 import type { Song } from '../../types'
 
 const createMockSong = (overrides?: Partial<Song>): Song => ({
@@ -28,6 +28,28 @@ function resetQueue(songs: Song[], index = 0) {
     lastSongPath: null,
   })
 }
+
+describe('isSameTrackSet', () => {
+  // 用于「同一列表内切歌不重置队列」：列表顺序与队列顺序（shuffle 后）不同，
+  // 必须按集合比较，否则每次点击都会重新洗牌
+  it('顺序不同但歌曲相同应判定为同一批', () => {
+    const a = makeQueue(3)
+    const b = [a[2], a[0], a[1]]
+    expect(isSameTrackSet(a, b)).toBe(true)
+  })
+
+  it('长度不同或歌曲不同应判定为不同批', () => {
+    const a = makeQueue(3)
+    expect(isSameTrackSet(a, makeQueue(4))).toBe(false)
+    expect(isSameTrackSet(a, [a[0], a[1], createMockSong({ path: '/music/other.mp3' })])).toBe(
+      false
+    )
+  })
+
+  it('两个空队列视为同一批', () => {
+    expect(isSameTrackSet([], [])).toBe(true)
+  })
+})
 
 describe('playerSettingsStore', () => {
   beforeEach(() => {

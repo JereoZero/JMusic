@@ -85,6 +85,19 @@ function shuffleTracksKeepCurrent<T extends { path: string }>(
   return [current, ...shuffle(rest)]
 }
 
+/**
+ * 两组歌曲是否为**同一批**（忽略顺序）。
+ *
+ * 用于「在同一列表内切歌不重置队列」：列表渲染顺序可能与队列顺序不同
+ * （shuffle 之后队列是洗牌态），所以必须按集合比较而不是逐位比较。
+ */
+export function isSameTrackSet(a: Song[], b: Song[]): boolean {
+  if (a.length !== b.length) return false
+  if (a.length === 0) return true
+  const paths = new Set(a.map((song) => song.path))
+  return b.every((song) => paths.has(song.path))
+}
+
 export const usePlayQueueStore = create<PlayQueueStore>()(
   persist(
     (set, get) => ({

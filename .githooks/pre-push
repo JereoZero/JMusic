@@ -49,6 +49,12 @@ if ! grep -q "## v$VERSION" "$PROJECT_DIR/CHANGELOG.md" 2>/dev/null; then
   EXIT_CODE=1
 fi
 
+# 检查软件设置页的版本日志 — 每次更新必须写入用户可见的 VERSION_HISTORY
+if ! grep -Eq "version: ['\"]v$VERSION['\"]" "$PROJECT_DIR/src/views/SettingsView.tsx" 2>/dev/null; then
+  echo "❌ SettingsView.tsx 的 VERSION_HISTORY 缺少 v$VERSION 条目"
+  EXIT_CODE=1
+fi
+
 # 检查 BUGS_HISTORY.md — 必须有对应版本条目
 if [ -f "$PROJECT_DIR/docs/BUGS_HISTORY.md" ]; then
   if ! grep -q "v$VERSION" "$PROJECT_DIR/docs/BUGS_HISTORY.md" 2>/dev/null; then
@@ -68,9 +74,10 @@ if [ $EXIT_CODE -ne 0 ]; then
   1. jlocal/CHANGELOG.md       — 添加 v$VERSION 更新日志
   2. jlocal/README.md          — 版本历史中添加 v$VERSION
   3. jlocal/README-zh.md       — 版本历史中添加 v$VERSION
-  4. docs/DEVELOPMENT_LOG.md   — 添加 v$VERSION 开发记录
-  5. docs/BUGS_HISTORY.md      — 添加 v$VERSION 修复记录
-  6. DEVELOPMENT_LOG.md        — 更新当前版本状态
+  4. src/views/SettingsView.tsx — 在 VERSION_HISTORY 顶部添加 v$VERSION 更新内容
+  5. docs/DEVELOPMENT_LOG.md   — 添加 v$VERSION 开发记录
+  6. docs/BUGS_HISTORY.md      — 添加 v$VERSION 修复记录
+  7. DEVELOPMENT_LOG.md        — 更新当前版本状态
 
 提交文档更新后再推送。
 

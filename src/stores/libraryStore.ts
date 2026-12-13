@@ -27,7 +27,7 @@ interface LibraryStore {
   fetchLikedPaths: () => Promise<void>
   fetchHiddenPaths: () => Promise<void>
   refreshAll: () => Promise<void>
-  toggleLike: (path: string, context?: 'hidden') => Promise<void>
+  toggleLike: (path: string, unhideWhenLiked?: boolean) => Promise<void>
   toggleHidden: (path: string, shouldRemoveLike?: boolean) => Promise<void>
   batchToggleLike: (paths: string[], liked: boolean) => Promise<void>
   batchToggleHidden: (paths: string[], hidden: boolean) => Promise<void>
@@ -124,7 +124,10 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     }
   },
 
-  toggleLike: async (path: string, context?: 'hidden') => {
+  // `unhideWhenLiked`：喜欢列表会过滤掉隐藏歌曲，因此对隐藏歌曲点喜欢时
+  // 必须同时取消隐藏，否则用户点了爱心却在「我喜欢」里看不到。
+  // 隐藏列表、播放底栏都传 true —— 对未隐藏的歌曲无任何影响。
+  toggleLike: async (path: string, unhideWhenLiked = false) => {
     // per-path 串行化：避免乐观更新+回滚在交叉执行时基于错误的当前值回滚
     return mutex(path, async () => {
       const { likedPaths, hiddenPaths } = get()
@@ -142,8 +145,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       set({ likedPaths: newLikedPaths })
 
       try {
-        // 如果在隐藏列表中点击喜欢，先取消隐藏
-        if (context === 'hidden' && hiddenPaths.has(path) && newLiked) {
+        // 隐藏歌曲被加入喜欢时同时取消隐藏（仅当它确实处于隐藏状态）
+        if (unhideWhenLiked && hiddenPaths.has(path) && newLiked) {
           await api.unhideSong(path)
           const newHiddenPaths = new Set(hiddenPaths)
           newHiddenPaths.delete(path)
@@ -169,7 +172,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         }
         set({ likedPaths: rollbackPaths })
         // 回滚 hiddenPaths（若已取消隐藏但 toggleLike 失败）
-        if (context === 'hidden' && hiddenPaths.has(path) && newLiked) {
+        if (unhideWhenLiked && hiddenPaths.has(path) && newLiked) {
           const rollbackHidden = new Set(get().hiddenPaths)
           rollbackHidden.add(path)
           set({ hiddenPaths: rollbackHidden })

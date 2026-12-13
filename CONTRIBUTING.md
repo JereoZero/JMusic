@@ -33,8 +33,8 @@
 
 ```bash
 # 克隆仓库
-git clone https://github.com/your-username/jlocal.git
-cd jlocal
+git clone https://github.com/JereoZero/JMusic.git
+cd JMusic
 
 # 安装依赖
 npm install
@@ -83,10 +83,81 @@ chore: 构建/工具相关
 
 ### PR 检查清单
 
-- [ ] 代码通过 `npm run lint` 检查
-- [ ] 代码通过 `npm run typecheck` 类型检查
-- [ ] 测试通过 `npm test`
+- [ ] `npm run check` 通过（typecheck + lint + format）
+- [ ] `npx vitest run` 通过
+- [ ] `cargo fmt --check`、`cargo test`、`cargo clippy --all-targets --no-default-features` 通过
 - [ ] 提交信息符合约定式提交规范
+
+## 🚀 版本发布（维护者）
+
+### 1. 发版前验证
+
+```bash
+npm run check
+npx vitest run
+
+cd src-tauri
+cargo fmt --check
+cargo test
+cargo clippy --all-targets --no-default-features
+cd ..
+
+npm run gen:types
+git status --porcelain -- src/types/generated/
+```
+
+### 2. 更新版本号
+
+```bash
+node scripts/version.js 0.9.9   # 或 patch / minor / major
+node scripts/version.js current
+```
+
+该脚本更新 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src/config/index.ts`。
+还需手动确认：
+
+- `package-lock.json` 两处 `version`
+- `src-tauri/Cargo.lock` 的 `jlocal` 版本（`cargo test` 会自动刷新）
+- **必须**在 `src/views/SettingsView.tsx` 的 `VERSION_HISTORY` 顶部追加本版本更新内容（用户可见的更新日志，pre-push 会校验）
+- `README.md` / `README-zh.md` 版本历史
+- `CHANGELOG.md` 新版本条目
+
+### 3. 同步文档
+
+```bash
+bash scripts/sync-docs.sh
+```
+
+需要手动补齐 `CHANGELOG.md`、`docs/DEVELOPMENT_LOG.md`、`docs/BUGS_HISTORY.md` 的版本条目。
+pre-push 钩子会检查类型生成和文档版本，未同步会阻止推送。
+
+### 4. 提交并推送 main + tag
+
+```bash
+git add -A
+git commit -m "release(vX.Y.Z): 简要说明"
+git tag -a vX.Y.Z -m "vX.Y.Z: 简要说明"
+
+# 必须同时推送 main 和 tag
+git push origin main vX.Y.Z
+```
+
+> 只推 `main` 只跑 CI，不会生成安装包；tag 才会触发构建。
+
+### 5. GitHub Actions 与 Release
+
+- 工作流：`.github/workflows/build.yml`（`Build and Release`）
+- main / PR：运行 `ci`（前端 build、类型同步、lint、format、tsc、vitest、cargo check/test）
+- tag `vX.Y.Z`：`ci` 通过后在 `macos-latest` 构建 arm64 dmg/app，并创建 **Draft release** `Jlocal vX.Y.Z`
+
+查看状态：
+
+```bash
+gh run list --limit 5
+gh release list --limit 5
+```
+
+构建成功后需要到 GitHub Releases 手动检查并 **Publish** draft。
 
 ## 🏗️ 项目架构
 
@@ -109,7 +180,7 @@ Jlocal/
 
 如有问题，可以：
 - 在 GitHub 上开 Issue
-- 查看 [Wiki](https://github.com/your-username/jlocal/wiki)（如有）
+- 查看 [Wiki](https://github.com/JereoZero/JMusic/wiki)（如有）
 
 ---
 

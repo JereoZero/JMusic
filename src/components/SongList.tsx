@@ -146,7 +146,10 @@ export default function SongList({
   titleSort = 'default',
   albumSort = 'default',
 }: SongListProps) {
-  const parentRef = useRef<HTMLDivElement>(null)
+  // 滚动容器：必须是真正产生滚动的内层 flex-1 overflow-y-auto 元素。
+  // 外层 overflow-hidden 只做布局裁剪、永远不滚动，绑它会让 scrollOffset 恒为 0，
+  // 超出首屏 + overscan 的行滚动后全空白。
+  const scrollRef = useRef<HTMLDivElement>(null)
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
   const lastSelectedIndexRef = useRef<number>(-1)
   const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
@@ -163,7 +166,7 @@ export default function SongList({
 
   const virtualizer = useVirtualizer({
     count: songs.length,
-    getScrollElement: () => parentRef.current,
+    getScrollElement: () => scrollRef.current,
     estimateSize: () => songItemHeight,
     overscan: APP_CONFIG.ui.virtualizerOverscan,
   })
@@ -323,7 +326,7 @@ export default function SongList({
   }
 
   return (
-    <div ref={parentRef} className="h-full flex flex-col overflow-hidden">
+    <div className="h-full flex flex-col overflow-hidden">
       {showHeader && (
         <div
           className="grid items-center px-6 py-2.5 eyebrow border-b border-[color:var(--hairline)] select-none flex-shrink-0"
@@ -437,7 +440,7 @@ export default function SongList({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto">
         <div
           style={{
             height: `${virtualizer.getTotalSize()}px`,
@@ -454,7 +457,7 @@ export default function SongList({
 
             return (
               <div
-                key={song.path}
+                key={song.id}
                 data-index={virtualRow.index}
                 style={{
                   position: 'absolute',

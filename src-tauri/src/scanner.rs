@@ -36,6 +36,21 @@ fn is_cancelled() -> bool {
     SCAN_CANCEL.load(Ordering::SeqCst)
 }
 
+/// 在扫描锁内执行一段库变更加固逻辑（如换曲库后的记录清理）。
+///
+/// 换音乐文件夹时 `set_setting` 会先 [`request_cancel`]，但取消是协作式的：
+/// 旧扫描可能还在锁内继续写库。若清理在锁外执行，旧扫描晚到会把刚清理掉的
+/// 旧目录歌曲重新写回，形成「列表可见、所有操作却被路径校验拒绝」的幽灵记录。
+/// 本函数保证清理与扫描串行。
+pub async fn with_scan_lock<F, Fut, T>(f: F) -> T
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = T>,
+{
+    let _guard = SCAN_LOCK.lock().await;
+    f().await
+}
+
 /// 扫描进度 emit 的间隔（避免高频 emit 淹没前端）
 const WALK_EMIT_INTERVAL: usize = 200;
 const METADATA_EMIT_INTERVAL: usize = 50;
@@ -689,6 +704,7 @@ impl FolderScanner {
             created_at: Utc::now(),
             file_mtime: Some(file_mtime),
             file_size,
+            is_placeholder: false,
         };
 
         (song, extract_error)
@@ -817,6 +833,8 @@ impl FolderScanner {
             created_at: Utc::now(),
             file_mtime,
             file_size,
+            // 占位元数据：NCM 解析失败时不得覆盖库里已有的正确值
+            is_placeholder: true,
         };
 
         Some(song)
@@ -893,6 +911,7 @@ impl FolderScanner {
             created_at: Utc::now(),
             file_mtime,
             file_size,
+            is_placeholder: false,
         })
     }
 }

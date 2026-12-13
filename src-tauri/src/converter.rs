@@ -388,6 +388,11 @@ fn is_ncm_path(path: &Path) -> bool {
 }
 
 /// 在 blocking 线程中流式解密 NCM 到缓存目录，返回实际输出文件路径。
+///
+/// 写入策略：先写同目录临时文件（`<stem>.<ext>.part`），`sync_all` 后再 rename 到
+/// 最终名。rename 在同一文件系统内是原子的 —— 否则解码中途失败会留下半截文件，
+/// 而 `find_existing_output` 只判断「文件存在」，下次播放会命中这个损坏缓存
+/// （表现为播放失败或杂音，且永远不会自愈）。
 async fn run_ncm_decrypt(input: &Path, out_dir: &Path) -> Result<PathBuf, String> {
     let input = input.to_path_buf();
     let out_dir = out_dir.to_path_buf();
@@ -404,13 +409,33 @@ async fn run_ncm_decrypt(input: &Path, out_dir: &Path) -> Result<PathBuf, String
             .and_then(|name| name.to_str())
             .unwrap_or("audio");
         let output = out_dir.join(format!("{}.{}", stem, extension));
-        let mut file = std::fs::File::create(&output)
-            .map_err(|e| format!("Failed to create decrypted file: {}", e))?;
-        decoder
-            .decode_to_writer(&mut file)
-            .map_err(|e| format!("NCM decode failed: {}", e))?;
-        file.sync_all()
-            .map_err(|e| format!("Failed to flush decrypted file: {}", e))?;
+        // 临时名带 `.part`：`find_existing_output` 要求扩展名是可播放格式且 stem
+        // 完全一致，因此半成品不会被误认成有效缓存。
+        let tmp = out_dir.join(format!("{}.{}.part", stem, extension));
+
+        let write_result = (|| -> Result<(), String> {
+            let mut file = std::fs::File::create(&tmp)
+                .map_err(|e| format!("Failed to create decrypted file: {}", e))?;
+            decoder
+                .decode_to_writer(&mut file)
+                .map_err(|e| format!("NCM decode failed: {}", e))?;
+            file.sync_all()
+                .map_err(|e| format!("Failed to flush decrypted file: {}", e))?;
+            // 0 字节输出说明解码实际没写出数据，不能落成有效缓存
+            let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+            if size == 0 {
+                return Err("NCM decode produced an empty file".to_string());
+            }
+            std::fs::rename(&tmp, &output)
+                .map_err(|e| format!("Failed to finalize decrypted file: {}", e))?;
+            Ok(())
+        })();
+
+        if let Err(e) = write_result {
+            // 清理半截临时文件，避免缓存目录堆积无效数据
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
         Ok(output)
     })
     .await
@@ -769,6 +794,9 @@ async fn snapshot_dir(dir: &Path) -> Result<HashSet<String>, String> {
 }
 
 /// 输出目录中是否已有同名的可播放文件（大小写不敏感，避免重复转换）。
+///
+/// 空文件一定是写入中断的残留（旧版本非原子写入、或外部工具异常退出），
+/// 不能当作有效缓存 —— 命中它会让播放一直失败且不会自愈。
 async fn find_existing_output(dir: &Path, stem: &str) -> Option<PathBuf> {
     let mut entries = tokio::fs::read_dir(dir).await.ok()?;
     while let Ok(Some(entry)) = entries.next_entry().await {
@@ -786,6 +814,10 @@ async fn find_existing_output(dir: &Path, stem: &str) -> Option<PathBuf> {
         if entry_stem.is_some_and(|value| value.eq_ignore_ascii_case(stem))
             && is_normal_audio_file(&name)
         {
+            let non_empty = entry.metadata().await.map(|m| m.len() > 0).unwrap_or(false);
+            if !non_empty {
+                continue;
+            }
             return Some(entry.path());
         }
     }
@@ -879,6 +911,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn find_existing_output_skips_empty_and_partial_files() {
+        // 回归 #4：空文件是写入中断的残留；`.part` 是原子写入的临时名。
+        // 两者都不能当作有效缓存 —— 命中会让播放一直失败且不会自愈。
+        let tmp = tempfile::TempDir::new().unwrap();
+        fs::write(tmp.path().join("song.flac"), b"").unwrap();
+        fs::write(tmp.path().join("other.mp3.part"), b"half").unwrap();
+
+        assert!(
+            find_existing_output(tmp.path(), "song").await.is_none(),
+            "空文件不得当作有效缓存"
+        );
+        assert!(
+            find_existing_output(tmp.path(), "other").await.is_none(),
+            "半成品 .part 文件不得当作有效缓存"
+        );
+    }
+
+    #[tokio::test]
     async fn status_counts_encrypted_and_unsupported() {
         let tmp = tempfile::TempDir::new().unwrap();
         let db = Database::new_test(&tmp.path().join("test.db"))
@@ -900,6 +950,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             file_mtime: None,
             file_size: None,
+            is_placeholder: false,
         };
         db.upsert_songs(&[song]).await.unwrap();
 
@@ -951,6 +1002,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             file_mtime: None,
             file_size: None,
+            is_placeholder: false,
         };
         db.upsert_songs(&[song]).await.unwrap();
 

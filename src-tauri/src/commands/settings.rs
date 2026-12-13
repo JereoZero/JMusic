@@ -29,8 +29,11 @@ pub async fn set_setting(
     match db.set_setting(&key, &value).await {
         Ok(_) => {
             if let Some(previous) = previous {
-                // 只在值真正变化时清理（尾斜杠等无意义差异用字符串比较规避）
-                let changed = previous.trim_end_matches('/') != value.trim_end_matches('/');
+                // 只在值真正变化时清理。等价写法（尾斜杠、符号链接、`.`/`..`）
+                // 必须视为「未变化」：否则会取消正在进行的扫描；虽然
+                // cleanup_songs_outside_folder 内部也做了等价路径保护，
+                // 但无意义地打断扫描仍是用户可感知的副作用。
+                let changed = !crate::paths::folders_equivalent(&previous, &value);
                 // ⚠️ 数据安全护栏：新目录必须**实际存在且是目录**才清理。
                 // 若传入的是不存在的路径（拼写错误、外接盘未挂载、直接 invoke 乱传），
                 // 所有歌曲都会被判定为「不在曲库根下」→ 整库记录连同喜欢/播放历史
@@ -45,7 +48,15 @@ pub async fn set_setting(
                     crate::scanner::request_cancel();
                 }
                 if changed && !previous.trim().is_empty() && new_folder_usable {
-                    match db.cleanup_songs_outside_folder(&value).await {
+                    // 在扫描锁内清理：旧扫描可能还在写库，锁外清理会被它把
+                    // 刚删掉的旧目录歌曲重新写回（见 scanner::with_scan_lock）
+                    let db = db.inner().clone();
+                    let folder = value.clone();
+                    let result = crate::scanner::with_scan_lock(|| async move {
+                        db.cleanup_songs_outside_folder(&folder).await
+                    })
+                    .await;
+                    match result {
                         Ok(removed) => {
                             if removed > 0 {
                                 tracing::info!(

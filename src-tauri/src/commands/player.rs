@@ -4,6 +4,20 @@ use super::common::{get_music_folder_and_targets, ApiResponse};
 use crate::database::Database;
 use crate::path_validator::{resolve_path_in_music_folder, validate_audio_extension};
 use crate::player::AudioPlayer;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// 播放请求序号。
+///
+/// 加密歌曲（NCM/QMC）要先解密到缓存，可能耗时数秒；这期间用户完全可能点了
+/// 别的歌。没有这个序号时，先点击的请求会在解密完成后「后发制人」，把用户
+/// 最后点击的歌顶掉 —— 表现为「点了 B，几秒后自己跳回 A」。
+///
+/// 序号在**校验通过后、解密之前**领取，播放之前校验；过期请求直接放弃
+/// （前端按 opId 丢弃旧响应，不会弹错）。
+///
+/// 必须在所有校验之后领号：非法请求（扩展名无效、越权、文件不存在）一旦领号，
+/// 就会把正在进行中的**合法**请求判为过期并取消，等于让一次无效点击打断正常播放。
+static PLAY_REQUEST_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command]
 pub async fn play_song(
@@ -49,6 +63,10 @@ pub async fn play_song(
         }
     };
 
+    // 校验全部通过后再领号：后面的解密可能耗时数秒，期间的任何新点击都会
+    // 让本次请求过期（非法请求不领号，不会误杀进行中的合法请求）
+    let request_seq = PLAY_REQUEST_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
+
     // H3 优化：删除 probe_audio_file 预探测，直接调用 player.play()。
     // play() 内部 DsdDecoder::new 已含 symphonia probe，失败返回 Err，
     // 省去一次文件 I/O + format probe，切歌延迟降 30-50%。
@@ -62,6 +80,19 @@ pub async fn play_song(
         Ok(path) => path,
         Err(e) => return Ok(ApiResponse::err(e)),
     };
+
+    // 解密期间用户点了别的歌 → 本次请求已过期，放弃播放，
+    // 否则会把最后点击的那首顶掉（见 PLAY_REQUEST_SEQ 注释）
+    if PLAY_REQUEST_SEQ.load(Ordering::Acquire) != request_seq {
+        tracing::info!(
+            "Play request superseded during decrypt preparation: {}",
+            playback_path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+        );
+        return Ok(ApiResponse::err("Play request superseded"));
+    }
 
     match player.play(&playback_path.to_string_lossy()).await {
         Ok(_) => {

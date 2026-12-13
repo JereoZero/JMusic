@@ -2,7 +2,12 @@ import { create } from 'zustand'
 import { listen } from '@tauri-apps/api/event'
 import type { Song } from '../types'
 import * as api from '../api/modules'
-import { usePlayQueueStore, usePlayerSettingsStore, QueueSource } from './playQueueStore'
+import {
+  usePlayQueueStore,
+  usePlayerSettingsStore,
+  isSameTrackSet,
+  QueueSource,
+} from './playQueueStore'
 import { useLibraryStore } from './libraryStore'
 import { debounce } from 'es-toolkit'
 import { mutex } from 'async-mutex-lite'
@@ -243,8 +248,21 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     const queueStore = usePlayQueueStore.getState()
 
     if (queue && queue.length > 0) {
-      const startIndex = queue.findIndex((s) => s.path === song.path)
-      queueStore.setQueue(queue, startIndex >= 0 ? startIndex : 0, source)
+      // 同一批歌曲内切歌不重置队列：否则 shuffle 模式下每次点击都会重新洗牌，
+      // 用户刚听到的顺序凭空变化，且「已播放」的上下文被一并清掉。
+      if (queueStore.queue.length > 0 && isSameTrackSet(queueStore.queue, queue)) {
+        const existingIndex = queueStore.queue.findIndex((s) => s.path === song.path)
+        if (existingIndex >= 0) {
+          queueStore.setCurrentIndex(existingIndex)
+        } else {
+          // 集合相同却找不到目标（调用方传了不在 queue 里的 song）：
+          // 兜底重置，避免 currentIndex 指向别的歌导致上一首/下一首错乱
+          queueStore.setQueue(queue, 0, source)
+        }
+      } else {
+        const startIndex = queue.findIndex((s) => s.path === song.path)
+        queueStore.setQueue(queue, startIndex >= 0 ? startIndex : 0, source)
+      }
     }
 
     await playSongInternal(song, '点击播放')

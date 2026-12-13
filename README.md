@@ -61,12 +61,12 @@ A local music player built with Tauri 2 + React 19, focused on a clean and effic
 ## ✨ Features
 
 - 🚀 **Lightweight & Fast** - Built with Tauri 2, small bundle size, quick startup
-- 🎵 **Wide Format Support** - MP3, FLAC, WAV, DSF, DFF, OGG, AAC, M4A and more
-- 🎤 **Lyrics Support** - LRC lyrics files and embedded lyrics with auto-scroll
-- 🎨 **Theme System** - 5 themes (Blue, Orange, Khaki, Gray Blue, Olive Green, Neon Green), dynamic background colors
-- 🔒 **Privacy First** - All data stored locally
-- 📁 **Smart Management** - Multi-folder support, auto-cleanup deleted songs
+- 🎵 **Wide Format Support** - MP3, FLAC, WAV, OGG, AAC, M4A, ALAC, DSF/DFF/DSD and more, with built-in NCM decryption
+- 🎤 **Lyrics Support** - LRC lyrics files and embedded lyrics with auto-scroll and drag-to-seek
+- 🎨 **Theme System** - 6 themes (Blue, Orange, Khaki, Gray Blue, Olive Green, Neon Green), dynamic album-color backgrounds
+- ❤️ **Library Management** - Favorites, play history, hidden songs, multi-folder support, incremental scanning and cleanup
 - ▶️ **Independent Play Queues** - Each view (Local/Liked/Hidden/History) has its own play queue
+- 🔒 **Privacy First** - All data stored locally
 
 ## 🖱️ Interactions
 
@@ -88,29 +88,12 @@ A local music player built with Tauri 2 + React 19, focused on a clean and effic
 | WAV | .wav | ✅ Full Support |
 | DSF/DSD | .dsf, .dff, .dsd | ✅ Full Support |
 | OGG Vorbis | .ogg, .oga | ✅ Full Support |
-| AAC/M4A | .aac, .m4a | ✅ Full Support |
-| NCM | .ncm | ⚠️ Recognition only, auto-hidden |
-| QMC | .qmc, .qmc0, .qmc3 | ⚠️ Recognition only, auto-hidden |
+| AAC/M4A/ALAC | .aac, .m4a, .alac | ✅ Full Support |
+| NCM | .ncm | ✅ Built-in decryption, metadata/cover imported |
+| QMC/MFLAC/MGG | .qmc*, .mflac*, .mgg* | ⚠️ Backend `um` only, no UI entry |
+| APE/WMA/WV/TTA | .ape, .wma, .wv, .tta | ❌ Not supported |
 
-## 🛠️ Tech Stack
-
-### Backend (Rust)
-- **Tauri 2** - Cross-platform desktop framework
-- **SQLite + sqlx** - Lightweight database
-- **rodio + Symphonia** - Audio playback and decoding
-- **lofty** - Audio metadata extraction
-- **tokio** - Async runtime
-
-### Frontend (React)
-- **React 19** - UI library
-- **TypeScript** - Type safety
-- **Tailwind CSS** - Utility-first CSS
-- **Zustand** - Lightweight state management
-- **Lucide React** - Icon library
-- **sonner** - Toast notifications
-- **colorthief** - Album cover color extraction
-- **react-hotkeys-hook** - Keyboard shortcuts
-- **es-toolkit** - Debounce/throttle utilities
+> 🔒 Encrypted-format handling stays in the backend; no unlock entry is exposed in the UI. NCM requires no external tool.
 
 ## 📦 Project Structure
 
@@ -127,6 +110,8 @@ Jlocal/
 │   │   ├── commands/       # Tauri commands
 │   │   ├── database.rs     # Database operations
 │   │   ├── player.rs       # Audio player
+│   │   ├── converter.rs    # NCM playback cache + hidden conversion
+│   │   ├── cover_store.rs  # Cover file cache
 │   │   ├── scanner.rs      # Folder scanning
 │   │   └── metadata.rs     # Metadata extraction
 │   └── icons/              # App icons
@@ -145,8 +130,8 @@ Jlocal/
 
 ```bash
 # Clone repository
-git clone https://github.com/your-username/jlocal.git
-cd jlocal
+git clone https://github.com/JereoZero/JMusic.git
+cd JMusic
 
 # Install dependencies
 npm install
@@ -166,6 +151,8 @@ npm run typecheck    # Type checking
 npm test             # Run tests
 npm run lint         # Linting
 ```
+
+> Maintainer release flow (version bump, tag, GitHub Release) is documented in [CONTRIBUTING.md](CONTRIBUTING.md#-version-release-maintainers).
 
 ## 🛠️ Built With
 
@@ -187,8 +174,9 @@ This project uses the following open source libraries:
 ### Backend
 - [Tauri](https://tauri.app) - Desktop Framework (MIT/APACHE-2.0)
 - [Rust](https://www.rust-lang.org) - Programming Language (MIT/APACHE-2.0)
-- [rodio](https://docs.rs/rodio/) - Audio Playback (MIT)
+- [kira](https://docs.rs/kira/) - Audio Playback (MIT)
 - [Symphonia](https://github.com/pcherten/Symphonia) - Audio Decoding (MPL 2.0)
+- [ncm2mp3-core](https://docs.rs/ncm2mp3-core/) - NCM Decryption (Apache-2.0)
 - [lofty](https://docs.rs/lofty/) - Audio Metadata (MIT)
 - [sqlx](https://github.com/launchbadge/sqlx) - Database (MIT/APACHE-2.0)
 - [tokio](https://tokio.rs) - Async Runtime (MIT)

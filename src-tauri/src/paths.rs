@@ -1,5 +1,5 @@
 use crate::constants::is_playable_extension;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 /// 判断「目录存在且看起来是个音乐库」——**删除曲库记录前的护栏**。
@@ -57,6 +57,47 @@ pub fn folder_contains_audio(folder: &std::path::Path) -> bool {
         }
     }
     false
+}
+
+/// 把「目录路径」展开成可用于前缀比较的**等价形式**列表。
+///
+/// # 为什么需要
+///
+/// 换音乐文件夹时，用户可能选中与当前曲库**指向同一目录**、但写法不同的路径：
+/// 符号链接（`/Volumes/ext/Music` → `/Users/x/Music`）、含 `.`/`..` 的路径、
+/// 尾部分隔符等。若只用原始字符串做前缀比较，这些等价路径会被判成「完全不同」，
+/// 随后按「不在新目录下」清理记录，会把整库歌曲连同喜欢/播放历史
+/// （经 FK `ON DELETE CASCADE`）**永久删除**。
+///
+/// # 返回值
+///
+/// 原始形式（总是包含）+ canonicalize 结果（可解析时）。调用方对「原始形式
+/// 不匹配」的路径再用 canonicalize 形式比对一次即可；这样正常场景零额外 IO，
+/// 只有可疑路径才走慢路径。
+pub fn folder_aliases(folder: &str) -> Vec<PathBuf> {
+    let mut aliases = vec![PathBuf::from(folder)];
+    if let Ok(canon) = Path::new(folder).canonicalize() {
+        if !aliases.contains(&canon) {
+            aliases.push(canon);
+        }
+    }
+    aliases
+}
+
+/// 判断两个目录字符串是否指向**同一个目录**（含符号链接、`.`/`..`、尾部斜杠差异）。
+///
+/// 用于「换音乐文件夹」时判断设置值是否**真的**变了：等价写法既不该触发
+/// 记录清理，也不该取消正在进行的扫描。
+pub fn folders_equivalent(a: &str, b: &str) -> bool {
+    let trim = |s: &str| s.trim_end_matches(['/', '\\']).to_string();
+    let (a, b) = (trim(a), trim(b));
+    if a == b {
+        return true;
+    }
+    // 任一侧无法 canonicalize（目录不存在）时只能按字符串判定 —— 视为不同。
+    let a_aliases = folder_aliases(&a);
+    let b_aliases = folder_aliases(&b);
+    a_aliases.iter().any(|x| b_aliases.contains(x))
 }
 
 /// 本地数据目录（封面/缩略图等缓存），不依赖 AppHandle。
@@ -156,4 +197,49 @@ pub async fn resolve_music_folder(
     }
 
     Ok(default_folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn test_folders_equivalent_identical_and_trailing_slash() {
+        assert!(folders_equivalent("/Music", "/Music"));
+        assert!(folders_equivalent("/Music", "/Music/"));
+        // 字符串前缀相似但不是同一目录 → 不得判为等价
+        assert!(!folders_equivalent("/Music", "/Music2"));
+    }
+
+    #[test]
+    fn test_folders_equivalent_resolves_dotdot_and_symlink() {
+        let tmp = TempDir::new().unwrap();
+        let music = tmp.path().join("Music");
+        std::fs::create_dir_all(&music).unwrap();
+        let music_str = music.to_str().unwrap();
+
+        // 含 `..` 的等价路径：字符串不同，canonicalize 后相同
+        let dotdot = music.join("..").join("Music");
+        assert!(
+            folders_equivalent(music_str, dotdot.to_str().unwrap()),
+            "含 `..` 的等价路径应判定为同一目录"
+        );
+
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("Link");
+            std::os::unix::fs::symlink(&music, &link).unwrap();
+            assert!(
+                folders_equivalent(music_str, link.to_str().unwrap()),
+                "符号链接应判定为同一目录"
+            );
+        }
+
+        // 不存在的目录无法 canonicalize → 只能按字符串判定，视为不同
+        assert!(!folders_equivalent(
+            music_str,
+            "/definitely-not-a-real-folder-xyz"
+        ));
+    }
 }

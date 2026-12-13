@@ -11,34 +11,91 @@ use tauri::AppHandle;
 use tracing::{debug, error, info, warn};
 use ts_rs::TS;
 
+/// 沿祖先链向上找到第一个**真实存在**的目录。
+fn nearest_existing_ancestor(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let mut cur = path.parent();
+    while let Some(dir) = cur {
+        if dir.exists() {
+            return Some(dir.to_path_buf());
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
 /// 判断一个「文件不存在」的路径是否可以**确定**为已被删除，从而安全地清理其 DB 记录。
 ///
-/// 仅当文件缺失且其**父目录仍然存在**时才返回 `true`。
+/// 判定成立条件（任一）：
 ///
-/// 为什么需要这个判断：外接盘/网络盘未挂载、或二级文件夹的符号链接目标临时
-/// 不可达时，该区域下**所有**歌曲的 `Path::exists()` 都会返回 `false`。若据此
-/// 清理，会把整盘歌曲连同 `liked_songs` / `play_counts` / `play_history`
-/// （经 FK ON DELETE CASCADE）一并永久删除，而源文件其实并未删除——属于不可恢复
-/// 的数据丢失。父目录也缺失时说明整片区域不可判定，一律跳过。
-fn is_path_confirmably_deleted(path: &str) -> bool {
-    match std::path::Path::new(path).parent() {
-        // 父目录存在 → 该文件确实从存在的目录中消失了，可安全清理
-        Some(parent) => parent.exists(),
-        // 无父目录（如路径异常）→ 无法判定，保守跳过
-        None => false,
+/// 1. **父目录仍然存在** —— 文件确实从存在的目录里消失了。
+/// 2. 父目录也不存在，但**最近存在的祖先仍在曲库根 `music_root` 内** —— 典型场景是
+///    用户删掉了整个专辑目录（`Music/Album1/`）：路径的父目录与自身都不存在，
+///    而最近存在的祖先就是 `Music`（曲库根本身）或其下的其他子目录。此时曲库区域
+///    可达、文件确实没了，可以清理。
+///
+/// 若都不成立则一律跳过：外接盘/网络盘未挂载、或二级文件夹的符号链接目标临时
+/// 不可达时，该区域下**所有**歌曲的 `Path::exists()` 都会返回 `false`，而最近存在的
+/// 祖先会落在曲库根**之外**（如 `/Volumes`）。若据此清理，会把整盘歌曲连同
+/// `liked_songs` / `play_counts` / `play_history`（经 FK ON DELETE CASCADE）
+/// 一并永久删除，而源文件其实并未删除——属于不可恢复的数据丢失。
+///
+/// 缺少条件 2 时，整目录被删的歌曲记录将**永不清理**（列表可见、播放/收藏/删除
+/// 却全被路径校验拒绝），见 #3。
+fn is_path_confirmably_deleted(path: &str, music_root: Option<&std::path::Path>) -> bool {
+    let file_path = std::path::Path::new(path);
+
+    // 父目录存在 → 该文件确实从存在的目录中消失了，可安全清理
+    if let Some(parent) = file_path.parent() {
+        if parent.exists() {
+            return true;
+        }
     }
+
+    // 父目录也不存在：只有当最近存在的祖先仍在曲库根内，才说明「曲库区域可达、
+    // 只是这个目录被删了」，而不是整片区域（外接盘/链接目标）不可达。
+    let (Some(root), Some(ancestor)) = (music_root, nearest_existing_ancestor(file_path)) else {
+        return false;
+    };
+    ancestor.starts_with(root)
+}
+
+/// 判断 `path` 是否位于任一 `bases` 等价形式之下（组件级比较）。
+///
+/// 先比原始形式（零 IO）；都不匹配时再 canonicalize（解析符号链接、`.`/`..`）
+/// 比一次。文件可能已不存在（换目录前被删、或旧盘不可达），此时退一步只解析
+/// 父目录再拼回文件名 —— 否则「等价路径」保护会在文件缺失时失效。
+fn is_path_under_any(path: &std::path::Path, bases: &[std::path::PathBuf]) -> bool {
+    if bases.iter().any(|base| path.starts_with(base)) {
+        return true;
+    }
+
+    if let Ok(canon) = path.canonicalize() {
+        return bases.iter().any(|base| canon.starts_with(base));
+    }
+
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let Ok(parent_canon) = parent.canonicalize() else {
+        return false;
+    };
+    let joined = parent_canon.join(name);
+    bases.iter().any(|base| joined.starts_with(base))
 }
 
 /// 在 blocking 线程池中筛出「文件缺失且可确认已删除」的路径。
 ///
 /// 存在性检查是同步 IO，放在 rayon 并行池里执行，避免阻塞 tokio 执行器；
 /// 判定规则见 `is_path_confirmably_deleted`。
-async fn filter_confirmably_deleted(paths: Vec<String>) -> Result<Vec<String>, DatabaseError> {
+async fn filter_confirmably_deleted(
+    paths: Vec<String>,
+    music_root: Option<std::path::PathBuf>,
+) -> Result<Vec<String>, DatabaseError> {
     tokio::task::spawn_blocking(move || {
         paths
             .into_par_iter()
             .filter(|path| !std::path::Path::new(path).exists())
-            .filter(|path| is_path_confirmably_deleted(path))
+            .filter(|path| is_path_confirmably_deleted(path, music_root.as_deref()))
             .collect()
     })
     .await
@@ -70,6 +127,15 @@ pub struct Song {
     #[serde(skip)]
     #[sqlx(default)]
     pub file_size: Option<i64>,
+    /// 元数据是「解析失败」时的占位值（如 NCM 头部损坏、文件正被写入）。
+    ///
+    /// 只用于 upsert 决策，**不落库、不进 IPC**：占位记录不得覆盖库里已有的
+    /// 正确元数据。否则一次失败的扫描就会把歌手/专辑/时长永久替换成
+    /// 「无法播放 / 不支持的格式 / 0」，且只能等下次解析成功才恢复。
+    #[serde(skip)]
+    #[ts(skip)]
+    #[sqlx(default)]
+    pub is_placeholder: bool,
 }
 
 /// 数据库错误类型
@@ -81,6 +147,32 @@ pub enum DatabaseError {
     Io(#[from] std::io::Error),
     #[error("迁移错误: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
+}
+
+/// `INSERT ... ON CONFLICT(path)` 的更新子句。
+///
+/// `is_placeholder = true` 表示这次扫描没能解析出元数据（NCM 头部损坏、
+/// 文件正在被写入、瞬时 IO 错误等）。此时**只刷新封面与增量扫描字段**，
+/// 绝不覆盖已有的标题/歌手/专辑/时长 —— 否则库里正确的元数据会被占位值
+/// （「无法播放」「不支持的格式」、时长 0）永久替换，且没有自愈路径。
+///
+/// 新路径仍然正常插入占位记录，保证文件在列表里可见。
+fn upsert_conflict_clause(is_placeholder: bool) -> &'static str {
+    if is_placeholder {
+        " ON CONFLICT(path) DO UPDATE SET \
+         cover = COALESCE(excluded.cover, songs.cover), \
+         file_mtime = COALESCE(excluded.file_mtime, songs.file_mtime), \
+         file_size = COALESCE(excluded.file_size, songs.file_size)"
+    } else {
+        " ON CONFLICT(path) DO UPDATE SET \
+         title = excluded.title, \
+         artist = excluded.artist, \
+         album = excluded.album, \
+         duration = excluded.duration, \
+         cover = COALESCE(excluded.cover, songs.cover), \
+         file_mtime = COALESCE(excluded.file_mtime, songs.file_mtime), \
+         file_size = COALESCE(excluded.file_size, songs.file_size)"
+    }
 }
 
 /// 播放历史上限（轮转封顶）。前端历史视图最多展示数百条，一万条足够回溯；
@@ -354,81 +446,83 @@ impl Database {
         // 分批处理：每批 100 首（8 列 × 100 = 800 变量，远低于 SQLite SQLITE_MAX_VARIABLE_NUMBER 限制）
         for chunk in songs.chunks(100) {
             let mut tx = self.pool.begin().await?;
+            let mut batch_ok = true;
 
-            let mut query_builder = sqlx::QueryBuilder::new(
-                "INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size) ",
-            );
-            query_builder.push_values(chunk, |mut b, song| {
-                b.push_bind(&song.id)
-                    .push_bind(&song.title)
-                    .push_bind(&song.artist)
-                    .push_bind(&song.album)
-                    .push_bind(song.duration)
-                    .push_bind(&song.path)
-                    .push_bind(&song.cover)
-                    .push_bind(song.file_mtime)
-                    .push_bind(song.file_size);
-            });
-            query_builder.push(
-                " ON CONFLICT(path) DO UPDATE SET \
-                 title = excluded.title, \
-                 artist = excluded.artist, \
-                 album = excluded.album, \
-                 duration = excluded.duration, \
-                 cover = COALESCE(excluded.cover, songs.cover), \
-                 file_mtime = COALESCE(excluded.file_mtime, songs.file_mtime), \
-                 file_size = COALESCE(excluded.file_size, songs.file_size)",
-            );
-
-            match query_builder.build().execute(&mut *tx).await {
-                Ok(result) => {
-                    count += result.rows_affected() as usize;
-                    tx.commit().await?;
+            // 占位记录与非占位记录走不同的冲突更新策略（见 upsert_conflict_clause）
+            for is_placeholder in [false, true] {
+                let group: Vec<&Song> = chunk
+                    .iter()
+                    .filter(|song| song.is_placeholder == is_placeholder)
+                    .collect();
+                if group.is_empty() {
+                    continue;
                 }
-                Err(e) => {
-                    error!("Batch upsert failed ({} songs): {}", chunk.len(), e);
-                    // 回退到逐条插入以保证部分成功
-                    if let Err(rb_err) = tx.rollback().await {
-                        warn!(
-                            "Failed to rollback transaction after batch upsert failure: {}",
-                            rb_err
-                        );
+
+                let mut query_builder = sqlx::QueryBuilder::new(
+                    "INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size) ",
+                );
+                query_builder.push_values(group, |mut b, song| {
+                    b.push_bind(&song.id)
+                        .push_bind(&song.title)
+                        .push_bind(&song.artist)
+                        .push_bind(&song.album)
+                        .push_bind(song.duration)
+                        .push_bind(&song.path)
+                        .push_bind(&song.cover)
+                        .push_bind(song.file_mtime)
+                        .push_bind(song.file_size);
+                });
+                query_builder.push(upsert_conflict_clause(is_placeholder));
+
+                match query_builder.build().execute(&mut *tx).await {
+                    Ok(result) => count += result.rows_affected() as usize,
+                    Err(e) => {
+                        error!("Batch upsert failed ({} songs): {}", chunk.len(), e);
+                        batch_ok = false;
+                        break;
                     }
-                    for song in chunk {
-                        match sqlx::query(
-                            r#"INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size)
-                            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-                            ON CONFLICT(path) DO UPDATE SET
-                                title = excluded.title,
-                                artist = excluded.artist,
-                                album = excluded.album,
-                                duration = excluded.duration,
-                                cover = COALESCE(excluded.cover, songs.cover),
-                                file_mtime = COALESCE(excluded.file_mtime, songs.file_mtime),
-                                file_size = COALESCE(excluded.file_size, songs.file_size)"#,
-                        )
-                        .bind(&song.id)
-                        .bind(&song.title)
-                        .bind(&song.artist)
-                        .bind(&song.album)
-                        .bind(song.duration)
-                        .bind(&song.path)
-                        .bind(&song.cover)
-                        .bind(song.file_mtime)
-                        .bind(song.file_size)
-                        .execute(&self.pool)
-                        .await
-                        {
-                            Ok(_) => count += 1,
-                            Err(e) => {
-                                errors += 1;
-                                error!(
-                                    "Failed to insert song {:?}: {}",
-                                    std::path::Path::new(&song.path).file_name(),
-                                    e
-                                );
-                            }
-                        }
+                }
+            }
+
+            if batch_ok {
+                tx.commit().await?;
+                continue;
+            }
+
+            // 回退到逐条插入以保证部分成功
+            if let Err(rb_err) = tx.rollback().await {
+                warn!(
+                    "Failed to rollback transaction after batch upsert failure: {}",
+                    rb_err
+                );
+            }
+            for song in chunk {
+                let sql = format!(
+                    r#"INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9){}"#,
+                    upsert_conflict_clause(song.is_placeholder)
+                );
+                match sqlx::query(&sql)
+                    .bind(&song.id)
+                    .bind(&song.title)
+                    .bind(&song.artist)
+                    .bind(&song.album)
+                    .bind(song.duration)
+                    .bind(&song.path)
+                    .bind(&song.cover)
+                    .bind(song.file_mtime)
+                    .bind(song.file_size)
+                    .execute(&self.pool)
+                    .await
+                {
+                    Ok(_) => count += 1,
+                    Err(e) => {
+                        errors += 1;
+                        error!(
+                            "Failed to insert song {:?}: {}",
+                            std::path::Path::new(&song.path).file_name(),
+                            e
+                        );
                     }
                 }
             }
@@ -681,7 +775,14 @@ impl Database {
             .fetch_all(&self.pool)
             .await?;
 
-        let non_existent = filter_confirmably_deleted(paths).await?;
+        // 曲库根：用于判定「整个专辑目录被删」这类父目录也不存在的场景
+        // （见 is_path_confirmably_deleted）。读不到设置时退回最保守的判定。
+        let music_root = match self.get_setting("music_folder").await {
+            Ok(Some(folder)) if !folder.trim().is_empty() => Some(std::path::PathBuf::from(folder)),
+            _ => None,
+        };
+
+        let non_existent = filter_confirmably_deleted(paths, music_root).await?;
 
         let removed_count = self.delete_songs_by_paths(&non_existent).await?;
 
@@ -721,7 +822,10 @@ impl Database {
             return Ok(0);
         }
 
-        let non_existent = filter_confirmably_deleted(paths).await?;
+        // 扫描根即本次清理的判定基准：根下的子目录被整体删除时，
+        // 最近存在的祖先就是这个根，可确认为真实删除（见 is_path_confirmably_deleted）。
+        let non_existent =
+            filter_confirmably_deleted(paths, Some(std::path::PathBuf::from(normalized))).await?;
 
         let removed_count = self.delete_songs_by_paths(&non_existent).await?;
 
@@ -760,11 +864,24 @@ impl Database {
         // 后者会把 /Music2/a.mp3 误判为 /Music 的子路径。
         // 二级文件夹的歌曲在 DB 里存的是链接路径（`{music_folder}/link/x.mp3`），
         // 因此仍能通过组件级前缀检查，不会被误删。
+        //
+        // 同时兼顾「等价路径」：用户可能选中与当前曲库**指向同一目录**的另一种写法
+        // （符号链接 / `.` `..` / 尾部斜杠）。若只按原始字符串判定，整库都会被判成
+        // 范围外 → 级联删除喜欢/播放历史且不可恢复。这里把原始形式与 canonicalize
+        // 形式都当作基准：只有两种形式**都**判定为「在外」才真正清理。
         let base = std::path::Path::new(folder);
-        let outside: Vec<String> = paths
-            .into_iter()
-            .filter(|p| !std::path::Path::new(p).starts_with(base))
-            .collect();
+        let base_aliases = crate::paths::folder_aliases(folder);
+
+        // canonicalize 是同步 IO：原始形式不匹配的路径才走慢路径，且整体放到
+        // blocking 池，避免阻塞 tokio 执行器。
+        let outside: Vec<String> = tokio::task::spawn_blocking(move || {
+            paths
+                .into_par_iter()
+                .filter(|p| !is_path_under_any(std::path::Path::new(p), &base_aliases))
+                .collect()
+        })
+        .await
+        .map_err(|e| DatabaseError::Io(std::io::Error::other(e.to_string())))?;
 
         if outside.is_empty() {
             return Ok(0);
@@ -985,6 +1102,26 @@ impl Database {
 
         let mut count = 0usize;
 
+        // EXISTS 守卫：hidden_songs 对 songs 没有外键，直接写入未入库路径会让
+        // get_hidden_count（COUNT(*)）与 get_hidden_songs（INNER JOIN）/
+        // get_hidden_paths（EXISTS）口径不一致 —— 界面显示「隐藏 N 首」但列表只有 M 首，
+        // 而且这些路径不在 songs 表里，扫描也永远清不到它们。
+        let mut existing: Vec<String> = Vec::new();
+        for chunk in paths.chunks(400) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let sql = format!("SELECT path FROM songs WHERE path IN ({})", placeholders);
+            let mut query = sqlx::query_scalar::<_, String>(&sql);
+            for path in chunk {
+                query = query.bind(path);
+            }
+            existing.extend(query.fetch_all(&mut *tx).await?);
+        }
+        if existing.is_empty() {
+            tx.commit().await?;
+            return Ok(0);
+        }
+        let paths = existing;
+
         // 每条记录只绑定 path；400 条远低于 SQLite 单语句变量上限 999。
         // 使用 INSERT OR IGNORE：已存在的记录不会被覆盖，保留原有的 hidden_at。
         for chunk in paths.chunks(400) {
@@ -1183,6 +1320,7 @@ mod tests {
             created_at: Utc::now(),
             file_mtime: None,
             file_size: None,
+            is_placeholder: false,
         }
     }
 
@@ -1235,6 +1373,67 @@ mod tests {
         assert_eq!(songs.len(), 1, "同 path 应去重");
         assert_eq!(songs[0].title, "NewTitle");
         assert_eq!(songs[0].artist, "NewArtist");
+    }
+
+    #[tokio::test]
+    async fn test_upsert_placeholder_does_not_overwrite_real_metadata() {
+        // 回归 #5：NCM 解析失败时写入的占位记录不得覆盖库里已有的正确元数据。
+        // 否则一次失败的扫描（头部损坏 / 文件正被写入 / 瞬时 IO 错误）会把
+        // 歌手、专辑、时长永久替换成「无法播放 / 不支持的格式 / 0」。
+        let (db, _tmp) = setup_db().await;
+        db.upsert_songs(&[make_song("/music/a.ncm", "真实标题")])
+            .await
+            .unwrap();
+
+        let mut placeholder = make_song("/music/a.ncm", "a [网易云加密格式]");
+        placeholder.artist = "无法播放".to_string();
+        placeholder.album = "不支持的格式".to_string();
+        placeholder.duration = 0.0;
+        placeholder.is_placeholder = true;
+        db.upsert_songs(&[placeholder]).await.unwrap();
+
+        let songs = db.get_songs().await.unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].title, "真实标题", "占位记录不得覆盖正确标题");
+        assert_eq!(songs[0].artist, "TestArtist", "占位记录不得覆盖正确歌手");
+        assert_eq!(songs[0].album, "TestAlbum", "占位记录不得覆盖正确专辑");
+        assert_eq!(songs[0].duration, 180.0, "占位记录不得把时长清零");
+    }
+
+    #[tokio::test]
+    async fn test_upsert_placeholder_inserts_new_row() {
+        // 新路径的占位记录仍应入库，保证文件在列表里可见
+        let (db, _tmp) = setup_db().await;
+        let mut placeholder = make_song("/music/new.ncm", "new [网易云加密格式]");
+        placeholder.artist = "无法播放".to_string();
+        placeholder.album = "不支持的格式".to_string();
+        placeholder.is_placeholder = true;
+
+        db.upsert_songs(&[placeholder]).await.unwrap();
+
+        let songs = db.get_songs().await.unwrap();
+        assert_eq!(songs.len(), 1, "新路径的占位记录必须入库");
+        assert_eq!(songs[0].title, "new [网易云加密格式]");
+    }
+
+    #[tokio::test]
+    async fn test_upsert_real_metadata_replaces_placeholder() {
+        // 解析成功后应覆盖旧占位值（自愈路径）
+        let (db, _tmp) = setup_db().await;
+        let mut placeholder = make_song("/music/b.ncm", "b [网易云加密格式]");
+        placeholder.artist = "无法播放".to_string();
+        placeholder.album = "不支持的格式".to_string();
+        placeholder.is_placeholder = true;
+        db.upsert_songs(&[placeholder]).await.unwrap();
+
+        db.upsert_songs(&[make_song("/music/b.ncm", "解析成功")])
+            .await
+            .unwrap();
+
+        let songs = db.get_songs().await.unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].title, "解析成功");
+        assert_eq!(songs[0].artist, "TestArtist");
     }
 
     #[tokio::test]
@@ -1487,6 +1686,41 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn test_cleanup_removes_songs_when_whole_album_dir_deleted() {
+        // 回归 #3：用户删掉整个专辑目录（父目录也不存在）后，记录此前永不清理 ——
+        // 列表里一直可见，而播放/收藏/删除全被路径校验拒绝，且无自愈路径。
+        // 曲库根本身仍可达时，应判定为「文件确实已被删除」并清理。
+        let (db, tmp) = setup_db().await;
+        let music = tmp.path().join("Music");
+        let album = music.join("Album1");
+        std::fs::create_dir_all(&album).unwrap();
+        let song_path = album.join("song.mp3");
+        std::fs::write(&song_path, b"fake").unwrap();
+
+        db.set_setting("music_folder", music.to_str().unwrap())
+            .await
+            .unwrap();
+        db.upsert_songs(&[make_song(&song_path.to_string_lossy(), "Gone")])
+            .await
+            .unwrap();
+        db.toggle_like(&song_path.to_string_lossy(), true)
+            .await
+            .unwrap();
+
+        // 删除整个专辑目录（连同文件），曲库根仍在
+        std::fs::remove_dir_all(&album).unwrap();
+
+        let removed = db.cleanup_nonexistent_songs().await.unwrap();
+
+        assert_eq!(removed, 1, "曲库根可达时，整目录被删的歌曲应被清理");
+        assert!(db.get_songs().await.unwrap().is_empty(), "记录应被清理");
+        assert!(
+            db.get_liked_paths().await.unwrap().is_empty(),
+            "喜欢记录应随歌曲级联删除"
+        );
+    }
+
     #[test]
     fn test_is_path_confirmably_deleted() {
         let tmp = TempDir::new().unwrap();
@@ -1495,14 +1729,30 @@ mod tests {
 
         // 父目录存在 + 文件不存在 → 可判定为已删除
         assert!(is_path_confirmably_deleted(
-            &dir.join("missing.mp3").to_string_lossy()
+            &dir.join("missing.mp3").to_string_lossy(),
+            None
         ));
-        // 父目录也不存在 → 不可判定
+        // 父目录也不存在、且没有曲库根可参照 → 不可判定
         assert!(!is_path_confirmably_deleted(
             &tmp.path()
                 .join("no-such-dir")
                 .join("a.mp3")
-                .to_string_lossy()
+                .to_string_lossy(),
+            None
+        ));
+
+        // 整个专辑目录被删，但曲库根本身仍在 → 曲库区域可达，可判定为已删除
+        let music = tmp.path().join("Music");
+        std::fs::create_dir_all(&music).unwrap();
+        assert!(is_path_confirmably_deleted(
+            &music.join("Album1").join("a.mp3").to_string_lossy(),
+            Some(&music)
+        ));
+        // 曲库根之外（如外接盘未挂载，最近存在的祖先是 /Volumes 或 tmp）→ 不可判定
+        let unmounted = tmp.path().join("not-mounted").join("Music");
+        assert!(!is_path_confirmably_deleted(
+            &unmounted.join("a.mp3").to_string_lossy(),
+            Some(&unmounted)
         ));
     }
 
@@ -1673,6 +1923,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_hide_songs_batch_skips_unknown_paths() {
+        // 回归 #14：hidden_songs 对 songs 没有外键，未入库路径不得写入 ——
+        // 否则 get_hidden_count（COUNT(*)）与 get_hidden_songs（INNER JOIN）/
+        // get_hidden_paths（EXISTS）口径不一致，界面「隐藏 N 首」但列表只有 M 首。
+        let (db, _tmp) = setup_db().await;
+        insert_song(&db, "/music/known.mp3", "Known", "X", "Y").await;
+
+        let hidden = db
+            .hide_songs_batch(
+                vec![
+                    "/music/known.mp3".to_string(),
+                    "/music/never-scanned.mp3".to_string(),
+                ],
+                false,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(hidden, 1, "只有已入库路径应被隐藏");
+        assert_eq!(db.get_hidden_count().await.unwrap(), 1);
+        assert_eq!(
+            db.get_hidden_paths().await.unwrap(),
+            vec!["/music/known.mp3".to_string()]
+        );
+    }
+
+    #[tokio::test]
     async fn test_clear_hidden_songs_clears_overrides() {
         // 「清空隐藏列表」应回到初始状态：连取消隐藏的标记一起清掉，
         // 否则后续扫描不会再自动隐藏加密歌曲
@@ -1790,6 +2067,71 @@ mod tests {
             .map(|s| s.path)
             .collect();
         assert_eq!(paths, vec![keep_path]);
+    }
+
+    #[tokio::test]
+    async fn test_cleanup_songs_outside_folder_keeps_equivalent_dotdot_path() {
+        // 回归 #2：用户把曲库重新设成「指向同一目录的另一种写法」（此处为含 `..` 的
+        // 等价路径）时，纯字符串前缀比较会把整库判成范围外 → 级联删除喜欢/播放历史
+        // 且不可恢复。等价路径必须视为「仍在曲库内」。
+        let (db, _tmp) = setup_db().await;
+        let music = TempDir::new().unwrap();
+        std::fs::write(music.path().join("a.flac"), b"x").unwrap();
+        let music_str = music.path().to_str().unwrap();
+
+        let song_path = format!("{}/a.mp3", music_str);
+        insert_song(&db, &song_path, "A", "X", "Y").await;
+        db.toggle_like(&song_path, true).await.unwrap();
+
+        // 等价写法：Music/../Music（字符串不同，canonicalize 后相同）
+        let equivalent = music.path().join("..").join(
+            music
+                .path()
+                .file_name()
+                .expect("temp dir should have a name"),
+        );
+        let removed = db
+            .cleanup_songs_outside_folder(equivalent.to_str().unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(removed, 0, "等价路径不得触发清理");
+        assert_eq!(
+            db.get_liked_paths().await.unwrap(),
+            vec![song_path],
+            "喜欢记录不得被级联删除"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_cleanup_songs_outside_folder_keeps_equivalent_symlink_path() {
+        // 回归 #2 的符号链接形态：旧曲库是符号链接路径，新设置选了它的真实目录。
+        // DB 里存的是链接路径，canonicalize 后才与真实目录对齐，只有做等价比较
+        // 才能避免把整库判成范围外。
+        let (db, _tmp) = setup_db().await;
+        let real = TempDir::new().unwrap();
+        let real_str = real.path().to_str().unwrap();
+        let song_real = real.path().join("a.mp3");
+        std::fs::write(&song_real, b"fake").unwrap();
+
+        let link_parent = TempDir::new().unwrap();
+        let link = link_parent.path().join("MusicLink");
+        std::os::unix::fs::symlink(real.path(), &link).unwrap();
+        let song_via_link = link.join("a.mp3").to_string_lossy().to_string();
+
+        insert_song(&db, &song_via_link, "A", "X", "Y").await;
+        db.toggle_like(&song_via_link, true).await.unwrap();
+
+        // 新曲库根是真实目录，与 DB 里的链接路径指向同一目录
+        let removed = db.cleanup_songs_outside_folder(real_str).await.unwrap();
+
+        assert_eq!(removed, 0, "符号链接等价路径不得触发清理");
+        assert_eq!(
+            db.get_liked_paths().await.unwrap(),
+            vec![song_via_link],
+            "喜欢记录不得被级联删除"
+        );
     }
 
     #[tokio::test]

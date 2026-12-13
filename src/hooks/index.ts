@@ -16,6 +16,15 @@ export function useDebouncedValue<T>(value: T, delay: number): T {
 }
 
 /**
+ * 「清空当前视图搜索词」事件名。
+ *
+ * ESC 清空搜索必须走状态而不是直接改 DOM：受控 input 的 `value` 被 React 的
+ * value tracker 跟踪，直接赋值后派发 `input` 事件时 React 会认为值没变，
+ * 不触发 onChange —— 搜索词实际不会被清空。由 [`usePersistedSearch`] 订阅。
+ */
+export const CLEAR_SEARCH_EVENT = 'jlocal:clear-search'
+
+/**
  * 按视图 key 持久化搜索词到 sessionStorage，切换视图再切回时搜索词不丢失。
  * 与 useSongSort 的持久化策略对齐。
  */
@@ -35,6 +44,13 @@ export function usePersistedSearch(viewKey: string): [string, (value: string) =>
       // sessionStorage 不可用时静默降级
     }
   }, [viewKey, value])
+
+  // ESC 清空搜索：App 统一派发事件，当前挂载的视图自行响应
+  useEffect(() => {
+    const clear = () => setValue('')
+    window.addEventListener(CLEAR_SEARCH_EVENT, clear)
+    return () => window.removeEventListener(CLEAR_SEARCH_EVENT, clear)
+  }, [])
 
   return [value, setValue]
 }

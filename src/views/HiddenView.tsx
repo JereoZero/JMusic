@@ -61,7 +61,7 @@ export default function HiddenView() {
   )
 
   // 稳定引用，避免破坏 SongItem 的 memo
-  const handleToggleLike = useCallback((path: string) => toggleLike(path, 'hidden'), [toggleLike])
+  const handleToggleLike = useCallback((path: string) => toggleLike(path, true), [toggleLike])
 
   return (
     <div className="h-full flex flex-col select-none">

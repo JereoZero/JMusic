@@ -10,6 +10,7 @@ import { usePlayerStore, trackInitialLibraryLoad } from './stores/playerStore'
 import { useLibraryStore } from './stores/libraryStore'
 import { useCoverStore, initCoverStore } from './stores/coverStore'
 import { useTheme } from './hooks/useTheme'
+import { CLEAR_SEARCH_EVENT } from './hooks'
 import * as api from './api/modules'
 import { createErrorHandler } from './utils/errorHandler'
 import { useDragRegion } from './hooks/useDragRegion'
@@ -275,10 +276,11 @@ function AppContent() {
         handleViewChange(previousViewRef.current)
         return
       }
+      // 清空搜索：必须走 React 状态（自定义事件），不能直接改 input.value ——
+      // React 19 的 value tracker 会认为值未变化，受控组件收不到 onChange。
       const searchInput = document.getElementById('search-input') as HTMLInputElement | null
-      if (searchInput && searchInput.value) {
-        searchInput.value = ''
-        searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+      if (searchInput) {
+        window.dispatchEvent(new Event(CLEAR_SEARCH_EVENT))
         searchInput.blur()
       }
     },

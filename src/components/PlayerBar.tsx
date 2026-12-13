@@ -97,7 +97,9 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
             onCycleMode={handleCycleMode}
           />
           <button
-            onClick={() => currentSong && toggleLike(currentSong.path)}
+            // 传 true：正在播的歌可能来自「已隐藏」，点喜欢时一并取消隐藏，
+            // 否则「我喜欢」列表（过滤隐藏歌）里看不到它
+            onClick={() => currentSong && toggleLike(currentSong.path, true)}
             className={cn(
               'p-2 rounded-full transition-colors duration-150',
               'hover:bg-white/[0.06] active:bg-white/[0.1]'

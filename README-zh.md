@@ -61,12 +61,12 @@
 ## ✨ 特性
 
 - 🚀 **轻量快速** - 基于 Tauri 2，包体积小，启动速度快
-- 🎵 **格式丰富** - 支持 MP3、FLAC、WAV、DSF、DFF、OGG、AAC、M4A 等主流格式
-- 🎤 **歌词支持** - 支持 LRC 歌词文件和内嵌歌词，自动同步滚动
-- 🎨 **主题系统** - 5 种主题（蓝色/橙色/卡其/雾霾蓝/橄榄绿/荧光绿），动态背景色
-- 🔒 **本地优先** - 所有数据存储在本地，保护隐私
-- 📁 **智能管理** - 多文件夹支持，自动清理已删除歌曲
+- 🎵 **格式丰富** - 支持 MP3、FLAC、WAV、OGG、AAC、M4A、ALAC、DSF/DFF/DSD 等，内置 NCM 解密播放
+- 🎤 **歌词支持** - 支持 LRC 歌词文件和内嵌歌词，自动同步滚动、拖动定位
+- 🎨 **主题系统** - 6 种主题（蓝色/橙色/卡其/雾霾蓝/橄榄绿/荧光绿），专辑封面主色动态背景
+- ❤️ **曲库管理** - 喜欢、播放历史、隐藏歌曲、多文件夹、增量扫描与自动清理
 - ▶️ **独立播放队列** - 每个视图（本地/我喜欢/已隐藏/历史）维护自己的播放队列
+- 🔒 **本地优先** - 所有数据存储在本地，保护隐私
 
 ## 🖱️ 交互操作
 
@@ -77,8 +77,6 @@
 - 👁️ **悬停显示歌词** - 鼠标在歌词界面悬停时，全部歌词清晰显示
 - ✋ **拖动歌词定位** - 可拖动歌词到具体位置，从该歌词处开始播放
 
-## 🛠️ 技术栈
-
 ## 🎼 支持格式
 
 | 格式 | 扩展名 | 状态 |
@@ -88,11 +86,13 @@
 | WAV | .wav | ✅ 完整支持 |
 | DSF/DSD | .dsf, .dff, .dsd | ✅ 完整支持 |
 | OGG Vorbis | .ogg, .oga | ✅ 完整支持 |
-| AAC/M4A | .aac, .m4a | ✅ 完整支持 |
-| NCM | .ncm | ⚠️ 仅识别，自动隐藏 |
-| QMC | .qmc, .qmc0, .qmc3 | ⚠️ 仅识别，自动隐藏 |
+| AAC/M4A/ALAC | .aac, .m4a, .alac | ✅ 完整支持 |
+| NCM | .ncm | ✅ 内置解密播放，元数据/封面自动入库 |
+| QMC/MFLAC/MGG | .qmc*, .mflac*, .mgg* | ⚠️ 仅底层 `um` 转换，界面无入口 |
+| APE/WMA/WV/TTA | .ape, .wma, .wv, .tta | ❌ 暂不支持 |
 
 > 💡 目前主要在 macOS Apple Silicon 平台开发测试，Windows/Linux 未来有望支持。
+> 🔒 加密格式能力只在底层处理，界面不提供解锁入口；NCM 无需外部工具。
 
 ## 🛠️ 技术栈
 
@@ -114,8 +114,9 @@
 ### 后端
 - [Tauri](https://tauri.app) - 桌面应用框架 (MIT/APACHE-2.0)
 - [Rust](https://www.rust-lang.org) - 编程语言 (MIT/APACHE-2.0)
-- [rodio](https://docs.rs/rodio/) - 音频播放 (MIT)
+- [kira](https://docs.rs/kira/) - 音频播放引擎 (MIT)
 - [Symphonia](https://github.com/pcherten/Symphonia) - 音频解码 (MPL 2.0)
+- [ncm2mp3-core](https://docs.rs/ncm2mp3-core/) - NCM 解密 (Apache-2.0)
 - [lofty](https://docs.rs/lofty/) - 音频元数据 (MIT)
 - [sqlx](https://github.com/launchbadge/sqlx) - 数据库 (MIT/APACHE-2.0)
 - [tokio](https://tokio.rs) - 异步运行时 (MIT)
@@ -132,8 +133,8 @@
 
 ```bash
 # 克隆仓库
-git clone https://github.com/your-username/jlocal.git
-cd jlocal
+git clone https://github.com/JereoZero/JMusic.git
+cd JMusic
 
 # 安装依赖
 npm install
@@ -154,7 +155,18 @@ npm test            # 运行测试
 npm run lint        # 代码检查
 ```
 
+> 维护者发版流程（版本号、tag、GitHub Release）见 [CONTRIBUTING.md](CONTRIBUTING.md#-版本发布维护者)。
+
 ## 📝 版本历史
+
+### v0.10.0 (2026-12-13)
+> 🔴 数据安全 + 🎵 播放竞态 + 🖼️ NCM 缓存 + 🖥️ 界面修复
+- 🔴 **换曲库不再误删数据** — 等价路径（符号链接、含 `..`、尾斜杠）改为 canonical 比较，此前会把整库连同喜欢/播放历史级联删除
+- 🔴 **整目录删除后记录会清理** — 删掉整个专辑目录不再留下「看得见、点不动」的僵尸记录；外接盘未挂载时仍严格保留
+- 🎵 **切歌不再串台** — 解密期间点别的歌不会被旧请求顶掉；同一列表内切歌不再重置/重洗队列
+- 🖼️ **NCM 元数据不被占位覆盖** — 解析失败只刷新封面与扫描字段，正确的歌手/专辑/时长保留；缓存改原子写入并拒绝空文件
+- 🖥️ **长列表滚动不再空白** — 虚拟列表绑定真正的滚动容器；播放历史重复行、Esc 清空搜索一并修复
+- 📈 **验证** — 后端 137、前端 151 测试通过；clippy / fmt / tsc / eslint 全绿
 
 ### v0.9.8 (2026-12-03)
 > 🎵 NCM 原生播放 + 🏷️ 元数据入库 + 🖱️ 交互修复
