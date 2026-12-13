@@ -182,6 +182,50 @@ This project uses the following open source libraries:
 - [tokio](https://tokio.rs) - Async Runtime (MIT)
 - [chardetng](https://docs.rs/chardetng) - Encoding Detection (MIT/APACHE-2.0)
 
+## 📝 Version History
+
+### v0.10.0 (2026-12-13)
+> 🔴 Data safety + 🎵 Playback races + 🖼️ Metadata guards + 🖥️ UI fixes
+- 🔴 **Switching music folder no longer wipes data** — equivalent paths (symlinks, `..`, trailing slashes) are compared canonically. Previously the whole library was judged "outside" the new folder and its likes/play history were cascade-deleted with no way back
+- 🔴 **Deleting a whole album folder now cleans up** — no more ghost rows that are visible but rejected by path validation; still strictly preserved when an external drive is unmounted
+- 🔴 **Folder-switch cleanup runs under the scan lock** — an in-flight scan can no longer write the deleted songs back
+- 🎵 **No more song jump-back** — switching songs while an NCM file is still decrypting is no longer overridden by the earlier request
+- 🎵 **Clicking a row keeps the queue** — the same track set only updates the current index, so shuffle no longer re-shuffles on every click
+- 🎵 **Like button handles hidden songs** — liking the currently playing hidden song also unhides it
+- 🖼️ **Placeholder metadata can no longer overwrite real tags** — a failed NCM parse only refreshes cover/mtime/size; cache writes are atomic and reject empty output
+- 🖼️ **Cover & hidden-list fixes** — no full-size cover fallback for thumbnails, symlinked `cover.jpg` read via canonical path, batch hide only writes known songs
+- 🖥️ **UI fixes** — long lists no longer go blank after scrolling, play history has no duplicate rows, Esc clears the search box
+- 📈 **Verified** — 137 backend / 151 frontend tests; clippy / fmt / tsc / eslint / prettier all green
+
+### v0.9.8 (2026-12-03)
+> 🎵 Native NCM playback + 🏷️ Metadata import + 🖱️ Interaction fixes
+- 🎵 **NCM works out of the box** — built-in `ncm2mp3-core` decryption to the app cache, no external `um`; no unlock entry in the UI
+- 🏷️ **NCM metadata/cover imported** — title, artist, album, duration and embedded cover parsed during scanning
+- 🖱️ **Click to play** — encrypted formats are no longer flagged as unsupported; a single click plays (Cmd/Ctrl/Shift still multi-select)
+- 💬 **Toast fixes** — moved above the player bar, emoji removed from like/hide hints
+- 🔒 **Backend only** — `um`/FFmpeg conversion kept internal; decrypted output never enters the library
+- 📈 **Verified** — 127 backend / 143 frontend tests all green
+
+### v0.9.7 (2026-12-03)
+> 🖼️ Cover file cache + 🔍 Single-flight scanning + 🗃️ Data model cleanup
+- 🖼️ **Covers moved out of the DB** — `songs.cover` stores a `file:` token only, background migration of legacy base64
+- 🔍 **Single-flight, cancellable scans** — startup and manual scans are serialized; IPC returns summary counts instead of the whole library
+- 🗃️ **Dead columns dropped** — unused `songs.play_count`, `hidden_songs.is_auto_hidden`, `settings.play_mode` removed
+- 🛡️ **Hardening** — atomic thumbnails, 1 MB lyrics limit, stricter path whitelist
+- 📈 **Verified** — 112 backend / 143 frontend tests all green
+
+### v0.9.6 (2026-10-14)
+- 🔴 Cleanup guard: a wrong empty folder can no longer delete the whole library
+- 🔴 Log panel restored (tracing events into an in-memory ring buffer)
+- 🔴 Symlinked secondary folders manageable at any depth
+- 🧹 Dead code removal, entry bundle −44%
+
+### v0.9.5 (2026-09-23)
+- 🔴 DSD playback fixed (no more noise / 8× speed)
+- 🔴 External-drive config no longer overwritten when unmounted
+- 🔴 Secondary-folder deletion restored
+- ⚡ Scan dedup via `stat(dev, ino)`: 824 ms → 121 ms on 6,000 tracks
+
 ## 🤝 Contributing
 
 Issues and Pull Requests are welcome!
