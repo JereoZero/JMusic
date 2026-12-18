@@ -11,8 +11,8 @@ export function SettingRow({ title, description, children, className }: SettingR
   return (
     <div
       className={cn(
-        'flex items-center justify-between p-4',
-        'bg-[var(--surface-2)] rounded-md',
+        'flex items-center justify-between p-4 rounded-[16px]',
+        'bg-[var(--surface-2)]',
         'border border-[color:var(--hairline)]',
         className
       )}

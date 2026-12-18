@@ -4,16 +4,17 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useDialogStore } from '../stores/dialogStore'
 import { useThemeStore } from '../stores/themeStore'
 import { THEMES, getOnPrimary } from '../config/themes'
-import { cn } from '../utils/cn'
 
 /**
  * 全局确认对话框组件。挂载一次即可，通过 confirmDialog() 编程式触发。
- * 替换浏览器原生 confirm()，与暗色主题统一。
+ * 替换浏览器原生 confirm()，按 Material 3 基本对话框（圆角 28dp、居中内容、
+ * 胶囊按钮）重做，进入/退出使用 emphasized 缓动。
  */
 export default function AlertDialog() {
   const { open, options, resolve } = useDialogStore()
   const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
   const isDanger = options?.variant === 'danger'
+  const accent = isDanger ? '#dc2626' : primaryColor
 
   // ESC 取消、Enter 确认（焦点在按钮上时让浏览器原生 click 触发，避免双重 resolve）
   // 用 capture 阶段 + stopImmediatePropagation 吞掉 ESC，避免冒泡到其他全局监听器
@@ -46,58 +47,51 @@ export default function AlertDialog() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
+          transition={{ duration: 0.18 }}
           className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"
           onClick={() => resolve(false)}
         >
           <motion.div
-            initial={{ scale: 0.95, opacity: 0, y: 10 }}
+            initial={{ scale: 0.92, opacity: 0, y: 8 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.95, opacity: 0, y: 10 }}
-            transition={{ duration: 0.2, ease: [0.33, 0, 0.67, 1] }}
-            className="w-full max-w-sm bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-lg overflow-hidden"
+            exit={{ scale: 0.92, opacity: 0, y: 8 }}
+            transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+            className="w-full max-w-[360px] bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={options.title}
           >
-            <div className="p-5">
-              <div className="flex items-start gap-3">
-                {isDanger && (
-                  <div className="flex-shrink-0 w-9 h-9 rounded-full bg-red-500/15 flex items-center justify-center">
-                    <AlertTriangle size={18} className="text-red-400" />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-base font-semibold text-white whitespace-pre-line">
-                    {options.title}
-                  </h3>
-                  {options.description && (
-                    <p className="mt-1.5 text-sm text-zinc-400 whitespace-pre-line">
-                      {options.description}
-                    </p>
-                  )}
+            <div className="px-6 pt-6 pb-2 flex flex-col items-center text-center">
+              {isDanger && (
+                <div className="mb-4 w-12 h-12 rounded-full bg-red-500/15 flex items-center justify-center">
+                  <AlertTriangle size={22} className="text-red-400" />
                 </div>
-              </div>
+              )}
+              <h3 className="text-[18px] font-semibold text-white whitespace-pre-line tracking-[-0.01em]">
+                {options.title}
+              </h3>
+              {options.description && (
+                <p className="mt-2 text-[13.5px] leading-relaxed text-zinc-400 whitespace-pre-line">
+                  {options.description}
+                </p>
+              )}
             </div>
 
-            <div className="flex justify-end gap-2 px-5 py-3 bg-[var(--surface-1)] border-t border-[color:var(--hairline)]">
+            <div className="flex justify-end gap-1.5 px-6 pb-5 pt-4">
               <button
                 onClick={() => resolve(false)}
-                className={cn(
-                  'px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors',
-                  'text-zinc-300 hover:bg-white/[0.06]'
-                )}
+                className="m3-state px-5 h-10 rounded-full text-[13px] font-medium text-zinc-300 hover:text-white"
               >
                 {options.cancelText ?? '取消'}
               </button>
               <button
                 onClick={() => resolve(true)}
                 autoFocus
-                className={cn(
-                  'px-3.5 py-1.5 rounded-md text-[13px] font-semibold transition-opacity',
-                  'hover:opacity-90'
-                )}
+                className="m3-state px-5 h-10 rounded-full text-[13px] font-semibold"
                 style={{
-                  backgroundColor: isDanger ? '#dc2626' : primaryColor,
-                  color: getOnPrimary(isDanger ? '#dc2626' : primaryColor),
+                  backgroundColor: accent,
+                  color: getOnPrimary(accent),
                 }}
               >
                 {options.confirmText ?? '确定'}

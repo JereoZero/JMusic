@@ -3,7 +3,7 @@ import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat } from 'lucide-reac
 import type { PlayMode } from '../../types'
 import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, getOnPrimary } from '../../config/themes'
-import { cn } from '../../utils/cn'
+import Tooltip from '../Tooltip'
 
 interface PlaybackControlsProps {
   isPlaying: boolean
@@ -22,6 +22,9 @@ const MODE_META: Record<PlayMode, { label: string; nextLabel: string }> = {
   shuffle: { label: '随机播放', nextLabel: '列表循环' },
 }
 
+const ICON_BTN =
+  'm3-state w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white'
+
 function PlaybackControls({
   isPlaying,
   playMode,
@@ -34,46 +37,54 @@ function PlaybackControls({
   const isActive = playMode !== 'list'
   const meta = MODE_META[playMode]
 
-  // 平面化：悬停只做底色变化，不做缩放/投影
-  const iconButtonClass = cn(
-    'p-2 rounded-full transition-colors duration-150',
-    'text-zinc-500 hover:text-white hover:bg-white/[0.06] active:bg-white/[0.1]'
-  )
-
   return (
     <div className="flex items-center gap-1">
-      <button
-        onClick={onCycleMode}
-        className={cn(iconButtonClass, isActive && 'text-white')}
-        style={isActive ? { color: primaryColor } : undefined}
-        title={`${meta.label}（点击切换为${meta.nextLabel}）`}
-        aria-label={`${meta.label}，点击切换为${meta.nextLabel}`}
-      >
-        {playMode === 'shuffle' ? (
-          <Shuffle size={18} />
-        ) : (
-          <div className="relative flex items-center justify-center">
-            <Repeat size={18} />
-            {playMode === 'loop' && <span className="absolute text-[7px] font-bold">1</span>}
-          </div>
-        )}
-      </button>
-      <button onClick={onPlayPrev} className={iconButtonClass} aria-label="上一首">
-        <SkipBack size={20} />
-      </button>
-      <button
-        onClick={onTogglePlay}
-        className="p-3 rounded-full transition-opacity duration-150 hover:opacity-90 active:opacity-80"
-        style={{ backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }}
-        aria-label={isPlaying ? '暂停' : '播放'}
-      >
-        <span className="block w-5 h-5 flex items-center justify-center">
-          {isPlaying ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}
-        </span>
-      </button>
-      <button onClick={onPlayNext} className={iconButtonClass} aria-label="下一首">
-        <SkipForward size={20} />
-      </button>
+      {/* 模式切换：只留图标，文字说明放在悬停提示里 */}
+      <Tooltip label={`${meta.label} · 点击切换为${meta.nextLabel}`}>
+        <button
+          onClick={onCycleMode}
+          className="m3-state w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0"
+          style={{
+            backgroundColor: isActive ? 'var(--primary-container)' : 'transparent',
+            color: isActive ? primaryColor : '#a1a1aa',
+          }}
+          aria-label={`${meta.label}，点击切换为${meta.nextLabel}`}
+        >
+          {playMode === 'shuffle' ? <Shuffle size={16} /> : <Repeat size={16} />}
+        </button>
+      </Tooltip>
+
+      <Tooltip label="上一首">
+        <button onClick={onPlayPrev} className={ICON_BTN} aria-label="上一首">
+          <SkipBack size={19} />
+        </button>
+      </Tooltip>
+
+      {/* 播放键：圆形 FAB —— 主题色投影 + 按压回弹 */}
+      <Tooltip label={isPlaying ? '暂停' : '播放'}>
+        <button
+          onClick={onTogglePlay}
+          className="m3-state w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 active:scale-90"
+          style={{
+            backgroundColor: primaryColor,
+            color: getOnPrimary(primaryColor),
+            boxShadow: `0 10px 24px -10px ${primaryColor}`,
+          }}
+          aria-label={isPlaying ? '暂停' : '播放'}
+        >
+          {isPlaying ? (
+            <Pause size={20} fill="currentColor" />
+          ) : (
+            <Play size={20} fill="currentColor" className="ml-0.5" />
+          )}
+        </button>
+      </Tooltip>
+
+      <Tooltip label="下一首">
+        <button onClick={onPlayNext} className={ICON_BTN} aria-label="下一首">
+          <SkipForward size={19} />
+        </button>
+      </Tooltip>
     </div>
   )
 }

@@ -64,11 +64,27 @@ pub async fn get_lyrics(
     )
     .await?;
 
-    if !crate::path_validator::is_path_in_music_folder(&path, &music_folder, &secondary_targets) {
-        return Ok(ApiResponse::err("Access denied: path outside music folder"));
-    }
+    // 用校验后的 canonical 路径打开音频：与播放命令保持一致，
+    // 消除「校验 → 打开」之间符号链接被替换的 TOCTOU 窗口
+    // （原实现用 is_path_in_music_folder 校验后仍以原始 path 打开，两者可能指向不同实体）。
+    let path_for_check = path.clone();
+    let folder_for_check = music_folder.clone();
+    let targets_for_check = secondary_targets.clone();
+    let resolved = tokio::task::spawn_blocking(move || {
+        crate::path_validator::resolve_path_in_music_folder(
+            &path_for_check,
+            &folder_for_check,
+            &targets_for_check,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?;
 
-    let audio_path = std::path::PathBuf::from(path);
+    // 与原有错误语义保持一致：文件不存在与越权都返回 Access denied
+    let Some(audio_path) = resolved else {
+        return Ok(ApiResponse::err("Access denied: path outside music folder"));
+    };
+
     // 传入 music_folder + secondary_targets：派生的 .lrc 路径需独立做边界校验，
     // 防止同目录下指向音乐文件夹外的 .lrc 符号链接被读取
     let lyrics = tokio::task::spawn_blocking(move || {
@@ -106,6 +122,11 @@ pub async fn add_secondary_folder(
     let link_path = tokio::task::spawn_blocking(move || {
         if !target_path_buf.exists() {
             return Err::<_, String>("目标路径不存在".to_string());
+        }
+        // 只允许登记文件夹：指向文件的符号链接会被扫描当成曲库内的音频文件，
+        // 路径语义也会变得混乱
+        if !target_path_buf.is_dir() {
+            return Err("目标路径不是文件夹".to_string());
         }
 
         let absolute_target = target_path_buf

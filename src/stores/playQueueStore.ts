@@ -4,7 +4,7 @@ import { shuffle } from 'es-toolkit'
 import type { Song, PlayMode } from '../types'
 import { APP_CONFIG } from '../config'
 
-export type QueueSource = 'liked' | 'local' | 'history' | 'hidden'
+export type QueueSource = 'liked' | 'local' | 'history' | 'hidden' | 'album' | 'playlist'
 
 interface PlayerSettings {
   volume: number
@@ -69,6 +69,8 @@ interface PlayQueueStore extends PlayQueueState {
 
   setLastSongPath: (path: string | null) => void
   setCurrentIndex: (index: number) => void
+  /** 仅更新来源（复用已有队列时使用，避免为了改来源而重建队列） */
+  setQueueSource: (source: QueueSource) => void
 }
 
 function shuffleTracksKeepCurrent<T extends { path: string }>(
@@ -160,8 +162,11 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           const currentSong = state.queue[state.currentIndex]
           const origCurrentIndex = currentSong
             ? newOriginalQueue.findIndex((s) => s.path === currentSong.path)
-            : newOriginalQueue.length
-          newOriginalQueue.splice(origCurrentIndex + 1, 0, song)
+            : -1
+          // 当前歌曲不在 originalQueue 中（异常状态）时追加到尾部，
+          // 不能把新歌插到队列最前面（原实现 splice(0, 0, song) 的 -1+1=0）
+          const insertPos = origCurrentIndex >= 0 ? origCurrentIndex + 1 : newOriginalQueue.length
+          newOriginalQueue.splice(insertPos, 0, song)
 
           return {
             queue: newQueue,
@@ -221,6 +226,14 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           queue: [],
           originalQueue: [],
           currentIndex: -1,
+        })
+        // 与 removeFromQueue 删除最后一首保持一致：队列清空后同步停止播放并清空
+        // 当前歌曲。否则会出现「队列为空但音乐还在响」、且下一首/上一首全部失效
+        // 的状态分裂。动态 import 避免与 playerStore 循环依赖。
+        void import('./playerStore').then(({ usePlayerStore }) => {
+          if (!usePlayerStore.getState().currentSong) return
+          void usePlayerStore.getState().stop()
+          usePlayerStore.setState({ currentSong: null, duration: 0 })
         })
       },
 
@@ -318,6 +331,9 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
 
         if (mode === 'loop') {
           newIndex = currentIndex
+        } else if (currentIndex < 0) {
+          // 尚无当前歌曲（currentIndex=-1）：从第一首开始，不能停留在 -1
+          newIndex = 0
         } else {
           newIndex = (currentIndex + 1) % queue.length
         }
@@ -335,6 +351,10 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
 
         if (mode === 'loop') {
           newIndex = currentIndex
+        } else if (currentIndex < 0) {
+          // 尚无当前歌曲：回退应落到最后一首；原实现 (-1 - 1 + len) % len
+          // 会得到倒数第二首（长度为 1 时甚至仍是 0），语义错误
+          newIndex = queue.length - 1
         } else {
           newIndex = (currentIndex - 1 + queue.length) % queue.length
         }
@@ -361,6 +381,12 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
       unshuffleQueue: () => {
         set((state) => {
           if (state.originalQueue.length === 0) return state
+
+          // 尚未开始播放（currentIndex=-1）：恢复顺序后仍保持「无当前歌曲」，
+          // 原实现会把 currentIndex 置成 0，凭空选中第一首
+          if (state.currentIndex < 0) {
+            return { queue: [...state.originalQueue], currentIndex: -1 }
+          }
 
           const currentSong = state.queue[state.currentIndex]
           const newIndex = state.originalQueue.findIndex((s) => s.path === currentSong?.path)
@@ -394,6 +420,10 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
 
       setCurrentIndex: (index) => {
         set({ currentIndex: index })
+      },
+
+      setQueueSource: (source) => {
+        set({ queueSource: source })
       },
     }),
     {

@@ -704,7 +704,11 @@ impl FolderScanner {
             created_at: Utc::now(),
             file_mtime: Some(file_mtime),
             file_size,
-            is_placeholder: false,
+            // 元数据提取失败时（标签损坏、文件正在写入、瞬时 IO 错误）落库的
+            // 是「文件名 / Unknown Artist」这类兜底占位值：必须标记为占位记录，
+            // 否则一次瞬时失败会用占位值永久覆盖库里已有的正确标签
+            // （与其他字段一样只应刷新封面与 mtime/size，解析恢复后自愈）。
+            is_placeholder: metadata.is_none(),
         };
 
         (song, extract_error)
@@ -919,6 +923,23 @@ impl FolderScanner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn process_normal_file_marks_extraction_failure_as_placeholder() {
+        // 回归：普通音频文件元数据提取失败时误标 is_placeholder=false，
+        // 会让「文件名 / Unknown Artist / 时长 0」覆盖库里已有的正确标签。
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("broken.mp3");
+        std::fs::write(&path, b"not really an audio file").unwrap();
+
+        let (song, extract_error) = FolderScanner::process_normal_file(&path, 123, Some(23));
+        assert!(extract_error.is_some(), "非法音频应报告提取失败");
+        assert!(
+            song.is_placeholder,
+            "提取失败必须是占位记录，才不会被非占位 upsert 覆盖正确元数据"
+        );
+        assert_eq!(song.title, "broken", "占位记录用文件名兜底");
+    }
 
     #[test]
     fn scan_summary_serializes_all_counts() {

@@ -5,6 +5,7 @@ import { useThemeStore } from '../../stores/themeStore'
 import { THEMES } from '../../config/themes'
 import { APP_CONFIG } from '../../config'
 import { cn } from '../../utils/cn'
+import Tooltip from '../Tooltip'
 
 interface VolumeControlProps {
   onVolumeChange: (volume: number) => void
@@ -166,10 +167,13 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
       >
         <div
           className={cn(
-            'w-full rounded-full relative transition-[height] duration-150 ease-out',
-            isDragging ? 'h-1' : 'h-[3px] group-hover:h-1'
+            'w-full rounded-full relative transition-[height] duration-200',
+            isDragging ? 'h-1.5' : 'h-1 group-hover:h-1.5'
           )}
-          style={{ backgroundColor: 'var(--track-bg)' }}
+          style={{
+            backgroundColor: 'var(--track-bg)',
+            transitionTimingFunction: 'var(--md-ease-emphasized)',
+          }}
         >
           <div
             className="h-full rounded-full relative transition-colors"
@@ -180,29 +184,28 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
           >
             <div
               className={cn(
-                'absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full',
-                'transition-[opacity,transform] duration-150',
+                'absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full',
+                'shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
+                'transition-[opacity,transform] duration-200',
                 isDragging
                   ? 'opacity-100 scale-110'
-                  : 'opacity-0 group-hover:opacity-100 group-hover:scale-110'
+                  : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'
               )}
               style={{ backgroundColor: primaryColor }}
             />
           </div>
         </div>
       </div>
-      <button
-        onClick={toggleMute}
-        className="p-1 rounded-full transition-colors duration-150 text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06]"
-        title={isMuted ? '取消静音' : '静音'}
-        aria-label={isMuted ? '取消静音' : '静音'}
-      >
-        {isMuted ? (
-          <VolumeX size={18} className="text-zinc-400" />
-        ) : (
-          <Volume2 size={18} className="text-zinc-400" />
-        )}
-      </button>
+      <Tooltip label={isMuted ? '取消静音' : '静音'}>
+        <button
+          onClick={toggleMute}
+          className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
+          aria-label={isMuted ? '取消静音' : '静音'}
+          aria-pressed={isMuted}
+        >
+          {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
+      </Tooltip>
     </div>
   )
 }

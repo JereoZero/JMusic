@@ -17,6 +17,8 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
   const [displayTime, setDisplayTime] = useState(0)
   const displayTimeRef = useRef(displayTime)
   const isDraggingRef = useRef(false)
+  // 按下→松开由 mouseup 统一 seek 一次；紧随其后的 click 事件不应再重复 seek
+  const skipNextClickRef = useRef(false)
   const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
 
   const progress = duration > 0 ? (displayTime / duration) * 100 : 0
@@ -50,7 +52,18 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
     displayTimeRef.current = t
 
     let lastUpdate = 0
+    let lastSongPath = usePlayerStore.getState().currentSong?.path
     const unsubscribe = usePlayerStore.subscribe((state) => {
+      // 切歌时立刻同步（绕过 100ms 节流）：否则新歌在节流窗口内会继续显示
+      // 上一首的进度位置，配合新歌更短的 duration 还会让进度条超出 100%
+      const songPath = state.currentSong?.path
+      if (songPath !== lastSongPath) {
+        lastSongPath = songPath
+        lastUpdate = performance.now()
+        setDisplayTime(state.currentTime)
+        displayTimeRef.current = state.currentTime
+        return
+      }
       if (isDraggingRef.current) return
       const now = performance.now()
       if (now - lastUpdate < 100) return
@@ -74,6 +87,11 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
 
   const handleClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
+      // 拖拽/点击松手后的那次 click 已由 mouseup 处理过 seek，避免重复调用
+      if (skipNextClickRef.current) {
+        skipNextClickRef.current = false
+        return
+      }
       if (!progressRef.current || duration <= 0) return
 
       const rect = progressRef.current.getBoundingClientRect()
@@ -89,6 +107,7 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (!progressRef.current || duration <= 0) return
 
+      skipNextClickRef.current = false
       setIsDragging(true)
       const rect = progressRef.current.getBoundingClientRect()
       if (rect.width === 0) return
@@ -185,6 +204,7 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
     const handleMouseUp = () => {
       if (duration > 0) {
         handleSeek(displayTimeRef.current)
+        skipNextClickRef.current = true
       }
       setIsDragging(false)
     }
@@ -220,10 +240,13 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
       >
         <div
           className={cn(
-            'w-full rounded-full relative transition-[height] duration-150 ease-out',
-            isDragging ? 'h-1' : 'h-[3px] group-hover:h-1'
+            'w-full rounded-full relative transition-[height] duration-200',
+            isDragging ? 'h-1.5' : 'h-1 group-hover:h-1.5'
           )}
-          style={{ backgroundColor: 'var(--track-bg)' }}
+          style={{
+            backgroundColor: 'var(--track-bg)',
+            transitionTimingFunction: 'var(--md-ease-emphasized)',
+          }}
         >
           <div
             className="h-full rounded-full relative"
@@ -231,15 +254,21 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
           >
             <div
               className={cn(
-                'absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full',
-                'transition-[opacity,transform] duration-150',
+                'absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full',
+                'shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
+                'transition-[opacity,transform] duration-200',
                 isDragging
                   ? 'opacity-100 scale-110'
-                  : 'opacity-0 group-hover:opacity-100 group-hover:scale-110'
+                  : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'
               )}
               style={thumbStyle}
             />
           </div>
+          {/* M3 Expressive 进度条的 stop indicator：轨道末端的小圆点 */}
+          <div
+            className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full"
+            style={{ backgroundColor: 'var(--surface-3)' }}
+          />
         </div>
       </div>
       <span className="text-[11px] text-zinc-500 w-10 select-none tabular-nums">

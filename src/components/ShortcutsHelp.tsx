@@ -82,33 +82,38 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
+          transition={{ duration: 0.18 }}
           className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"
           onClick={onClose}
         >
           <motion.div
-            initial={{ scale: 0.95, opacity: 0, y: 10 }}
+            initial={{ scale: 0.92, opacity: 0, y: 8 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.95, opacity: 0, y: 10 }}
-            transition={{ duration: 0.2, ease: [0.33, 0, 0.67, 1] }}
-            className="w-full max-w-lg bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-lg overflow-hidden"
+            exit={{ scale: 0.92, opacity: 0, y: 8 }}
+            transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+            className="w-full max-w-lg bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="键盘快捷键"
           >
-            <div className="flex items-center justify-between px-5 py-3.5 hairline-b">
-              <h3 className="text-[14px] font-semibold text-white">键盘快捷键</h3>
+            <div className="flex items-center justify-between px-6 py-4 hairline-b">
+              <h3 className="text-[16px] font-semibold text-white tracking-[-0.01em]">
+                键盘快捷键
+              </h3>
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-md text-zinc-500 hover:text-white hover:bg-white/[0.06] transition-colors"
+                className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
                 aria-label="关闭"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <div className="px-5 py-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5 max-h-[70vh] overflow-y-auto">
+            <div className="px-6 py-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5 max-h-[70vh] overflow-y-auto">
               {SHORTCUT_GROUPS.map((group) => (
                 <div key={group.title}>
-                  <h4 className="eyebrow mb-2">{group.title}</h4>
+                  <h4 className="eyebrow mb-2.5">{group.title}</h4>
                   <ul className="space-y-1.5">
                     {group.items.map((item) => (
                       <li
@@ -116,7 +121,7 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
                         className="flex items-center justify-between gap-3 text-sm"
                       >
                         <span className="text-zinc-300">{item.description}</span>
-                        <kbd className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--surface-3)] border border-[color:var(--hairline)] text-zinc-200 whitespace-nowrap">
+                        <kbd className="text-[11px] font-mono px-2 py-1 rounded-[8px] bg-[var(--surface-3)] border border-[color:var(--hairline)] text-zinc-200 whitespace-nowrap">
                           {item.keys}
                         </kbd>
                       </li>
@@ -126,7 +131,7 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
               ))}
             </div>
 
-            <div className="px-5 py-2.5 border-t border-[color:var(--hairline)] text-center text-[11px] text-zinc-600">
+            <div className="px-6 py-3 border-t border-[color:var(--hairline)] text-center text-[11px] text-zinc-600">
               按 Esc 关闭
             </div>
           </motion.div>

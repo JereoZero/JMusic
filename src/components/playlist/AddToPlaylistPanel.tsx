@@ -1,0 +1,179 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { ListMusic, Plus } from 'lucide-react'
+import { toast } from 'sonner'
+import { useThemeStore } from '../../stores/themeStore'
+import { THEMES, getOnPrimary } from '../../config/themes'
+import { usePlaylistStore } from '../../stores/playlistStore'
+import type { PlaylistSummary } from '../../types'
+
+export const PLAYLIST_INPUT_CLASS =
+  'w-full h-10 px-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[var(--primary-color)] transition-colors'
+
+const ROW_CLASS = 'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[16px] text-left'
+
+/**
+ * 「把歌曲加入歌单」的内容面板：选择已有歌单，或现场新建后加入。
+ *
+ * 同一份内容被两处复用：贴着按钮的小浮层（`PlaylistPickerPopover`）与
+ * 没有锚点时的居中弹窗（`PlaylistDialogs`）。
+ */
+export default function AddToPlaylistPanel({
+  paths,
+  onClose,
+}: {
+  paths: string[]
+  onClose: () => void
+}) {
+  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const playlists = usePlaylistStore((s) => s.playlists)
+  const isLoading = usePlaylistStore((s) => s.isLoading)
+  const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)
+  const addSongsToPlaylist = usePlaylistStore((s) => s.addSongsToPlaylist)
+  const createPlaylist = usePlaylistStore((s) => s.createPlaylist)
+
+  const [creating, setCreating] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    void fetchPlaylists()
+  }, [fetchPlaylists])
+
+  const handlePick = async (playlist: PlaylistSummary) => {
+    if (submitting) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const added = await addSongsToPlaylist(playlist.id, paths)
+      toast.success(
+        added > 0
+          ? `已将 ${added} 首添加到「${playlist.name}」`
+          : `所选歌曲已在「${playlist.name}」中`
+      )
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '添加失败')
+      setSubmitting(false)
+    }
+  }
+
+  const handleCreateAndAdd = async (e: FormEvent) => {
+    e.preventDefault()
+    const name = newName.trim()
+    if (!name || submitting) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const created = await createPlaylist(name)
+      const added = await addSongsToPlaylist(created.id, paths)
+      toast.success(`已新建歌单「${name}」并添加 ${added} 首`)
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '创建失败')
+      setSubmitting(false)
+    }
+  }
+
+  if (creating) {
+    return (
+      <form onSubmit={handleCreateAndAdd} className="space-y-2.5">
+        <p className="text-[12px] text-zinc-500">新建歌单并把这 {paths.length} 首加进去</p>
+        <input
+          autoFocus
+          type="text"
+          maxLength={60}
+          value={newName}
+          onChange={(e) => {
+            setNewName(e.target.value)
+            setError(null)
+          }}
+          placeholder="歌单名称"
+          aria-label="歌单名称"
+          className={PLAYLIST_INPUT_CLASS}
+        />
+        {error && <p className="text-[12px] text-red-400">{error}</p>}
+        <div className="flex justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setCreating(false)
+              setError(null)
+            }}
+            disabled={submitting}
+            className="m3-state px-4 h-9 rounded-full text-[13px] font-medium text-zinc-300 hover:text-white"
+          >
+            返回
+          </button>
+          <button
+            type="submit"
+            disabled={!newName.trim() || submitting}
+            className="m3-state px-4 h-9 rounded-full text-[13px] font-semibold active:scale-[0.98]"
+            style={{ backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }}
+          >
+            {submitting ? '处理中...' : '新建并添加'}
+          </button>
+        </div>
+      </form>
+    )
+  }
+
+  return (
+    <div>
+      <p className="px-1 pb-2 text-[11px] text-zinc-500">选择歌单 · 已选 {paths.length} 首</p>
+      <div className="max-h-56 overflow-y-auto -mx-1 px-1 space-y-0.5">
+        {playlists.map((playlist) => (
+          <button
+            key={playlist.id}
+            type="button"
+            onClick={() => void handlePick(playlist)}
+            disabled={submitting}
+            className={ROW_CLASS}
+          >
+            <div
+              className="w-8 h-8 rounded-[12px] flex-shrink-0 flex items-center justify-center border border-[color:var(--hairline)]"
+              style={{
+                background:
+                  'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 24%, var(--surface-2)), var(--surface-2))',
+              }}
+            >
+              <ListMusic size={15} style={{ color: 'var(--on-primary-container)' }} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-medium text-white truncate">{playlist.name}</p>
+              <p className="text-[11px] text-zinc-500 tabular-nums">{playlist.song_count} 首</p>
+            </div>
+            <Plus size={15} className="text-zinc-500 flex-shrink-0" />
+          </button>
+        ))}
+        {playlists.length === 0 && (
+          <div className="py-6 text-center text-[12px] text-zinc-500">
+            {isLoading ? '加载中...' : '还没有歌单，先新建一个吧'}
+          </div>
+        )}
+      </div>
+      {error && <p className="px-1 pt-2 text-[12px] text-red-400">{error}</p>}
+      <div className="mt-2 pt-2 border-t border-[color:var(--hairline)] flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setCreating(true)
+            setError(null)
+          }}
+          disabled={submitting}
+          className="m3-state inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12px] font-medium bg-white/[0.06] text-zinc-200"
+        >
+          <Plus size={14} />
+          新建歌单
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="m3-state h-8 px-3 rounded-full text-[12px] font-medium text-zinc-400 hover:text-white"
+        >
+          取消
+        </button>
+      </div>
+    </div>
+  )
+}

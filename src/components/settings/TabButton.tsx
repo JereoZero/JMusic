@@ -13,9 +13,10 @@ export function TabButton({ active, onClick, children, primaryColor }: TabButton
     <button
       onClick={onClick}
       className={cn(
-        'px-3.5 py-1.5 rounded-md text-[13px] font-medium transition-colors duration-150',
-        active ? 'font-semibold' : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
+        'm3-state px-4 h-9 rounded-full text-[13px] font-medium inline-flex items-center justify-center',
+        active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
       )}
+      aria-pressed={active}
       style={
         active ? { backgroundColor: primaryColor, color: getOnPrimary(primaryColor) } : undefined
       }

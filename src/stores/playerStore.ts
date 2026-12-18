@@ -70,6 +70,10 @@ let playOperationId = 0
 // seek 操作专用 opId，避免并发 seek 互相不失效
 let seekOpId = 0
 let backendLoaded = false
+// 进度推进的本地锚点：每帧按真实时间累加，而不是从被 100ms 节流的 store.currentTime
+// 重新起算（那样每 100ms 只会前进一帧 delta，进度条以约 1/6 速度爬行）。
+// 外部改变播放位置（播放/seek/后端校准）时由 startProgressTimer 或监听器重新对齐。
+let progressAnchorTime = 0
 
 // 冷启动整库加载的共享 Promise：App 的初始 loadData 发起 fetchSongs 时登记，
 // restoreLastSong 需要整库数据时 await 同一个请求，避免「App 拉一遍 + 兜底再拉一遍」
@@ -123,6 +127,8 @@ function resetModuleState() {
   libraryLoadPromise = null
   lastUpdateTime = 0
   lastBackendSyncTime = 0
+  lastSetStateTime = 0
+  progressAnchorTime = 0
   debouncedSetVolume.cancel()
 }
 
@@ -161,8 +167,14 @@ function updateProgress() {
 
   accumulatedPlayedMs += delta * 1000
 
-  const newTime = store.currentTime + delta
-  const maxTime = store.duration ?? store.currentSong.duration ?? 0
+  // 以本地锚点累加真实时间。store.currentTime 每 100ms 才更新一次，
+  // 若每帧用 `store.currentTime + delta` 计算，两次 setState 之间的帧都在
+  // 重复「上次落盘值 + 一帧」，进度每 100ms 只前进约 16ms（约 1/6 速度），
+  // 只能靠后端每 250ms 的进度事件强行拉回，表现为进度条一顿一顿地跳。
+  progressAnchorTime += delta
+  const newTime = progressAnchorTime
+  // `||` 而非 `??`：duration 为 0 表示「未知」，应回退到歌曲元数据里的时长
+  const maxTime = store.duration || store.currentSong.duration || 0
 
   if (maxTime <= 0) {
     // 时长未知（元数据提取失败但文件可解码，duration 记为 0.0）：
@@ -177,6 +189,7 @@ function updateProgress() {
 
   if (newTime >= maxTime) {
     animationFrameId = null
+    progressAnchorTime = maxTime
     usePlayerStore.setState({ currentTime: maxTime })
   } else {
     // 节流 setState：100ms 才通知订阅者，减少 83% 的 store 通知开销
@@ -191,6 +204,8 @@ function updateProgress() {
 function startProgressTimer() {
   if (animationFrameId !== null) return
 
+  // 每次启动都以当前 state 为锚点：调用方（播放/seek/后端校准）刚更新过 currentTime
+  progressAnchorTime = usePlayerStore.getState().currentTime
   lastUpdateTime = performance.now()
   animationFrameId = requestAnimationFrame(updateProgress)
 }
@@ -202,16 +217,17 @@ function stopProgressTimer() {
   }
 }
 
-async function playSongInternal(song: Song, logAction: string) {
+async function playSongInternal(song: Song, logAction: string): Promise<boolean | undefined> {
   const opId = ++playOperationId
   log(logAction, song.title)
 
-  await finalizePlayHistory(false)
-
-  if (opId !== playOperationId) return
-
   try {
     await api.playSong(song.path)
+    if (opId !== playOperationId) return
+    // 切歌成功后再结算上一首的播放历史。此前在调用 api.playSong 之前就结算，
+    // 而解码失败/越权时后端会保留上一首继续播放（旧 handle 未被动过）——
+    // 提前结算会把上一首的累计时长截断，后续继续播放的时段也不再计入历史。
+    await finalizePlayHistory(false)
     if (opId !== playOperationId) return
     backendLoaded = true
 
@@ -237,6 +253,30 @@ async function playSongInternal(song: Song, logAction: string) {
   }
 }
 
+/** 播放队列状态快照：切歌失败时用于回滚，避免索引停在未能播放的歌曲上 */
+interface QueueSnapshot {
+  queue: Song[]
+  originalQueue: Song[]
+  currentIndex: number
+  queueSource: QueueSource
+  lastSongPath: string | null
+}
+
+function snapshotQueue(): QueueSnapshot {
+  const s = usePlayQueueStore.getState()
+  return {
+    queue: s.queue,
+    originalQueue: s.originalQueue,
+    currentIndex: s.currentIndex,
+    queueSource: s.queueSource,
+    lastSongPath: s.lastSongPath,
+  }
+}
+
+function restoreQueue(snapshot: QueueSnapshot) {
+  usePlayQueueStore.setState(snapshot)
+}
+
 export const usePlayerStore = create<PlayerStore>((set, get) => ({
   currentSong: null,
   isPlaying: false,
@@ -245,6 +285,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   volume: usePlayerSettingsStore.getState().settings.volume,
 
   playSong: async (song, queue, source = 'local') => {
+    const snapshot = snapshotQueue()
     const queueStore = usePlayQueueStore.getState()
 
     if (queue && queue.length > 0) {
@@ -253,6 +294,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       if (queueStore.queue.length > 0 && isSameTrackSet(queueStore.queue, queue)) {
         const existingIndex = queueStore.queue.findIndex((s) => s.path === song.path)
         if (existingIndex >= 0) {
+          // 复用队列时仍要更新来源：随机播放按 queueSource 决定候选范围
+          // （如从「我喜欢」进入却沿用 'local' 会播到未喜欢的歌）
+          queueStore.setQueueSource(source)
           queueStore.setCurrentIndex(existingIndex)
         } else {
           // 集合相同却找不到目标（调用方传了不在 queue 里的 song）：
@@ -265,7 +309,10 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       }
     }
 
-    await playSongInternal(song, '点击播放')
+    const ok = await playSongInternal(song, '点击播放')
+    // 播放失败（仍保留上一首状态）：回滚队列索引/来源，避免「当前在播 A、
+    // 队列却指向 B」导致下一首/上一首从错误位置跳转
+    if (ok === false) restoreQueue(snapshot)
   },
 
   playSongAtIndex: async (index) => {
@@ -273,8 +320,10 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     const song = queueStore.queue[index]
     if (!song) return
 
+    const snapshot = snapshotQueue()
     queueStore.setCurrentIndex(index)
-    await playSongInternal(song, `播放列表项 ${index}`)
+    const ok = await playSongInternal(song, `播放列表项 ${index}`)
+    if (ok === false) restoreQueue(snapshot)
   },
 
   togglePlay: async () => {
@@ -375,6 +424,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       backendLoaded = false
       log('后台执行', 'stopSong()')
       stopProgressTimer()
+      progressAnchorTime = 0
       set({ isPlaying: false, currentTime: 0 })
     } catch (error) {
       log('停止失败', String(error))
@@ -435,13 +485,15 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       return
     }
 
+    const snapshot = snapshotQueue()
     const nextSong = queueStore.moveToNext(playMode)
     if (!nextSong) {
       log('没有下一首')
       return
     }
 
-    await playSongInternal(nextSong, '下一首')
+    const ok = await playSongInternal(nextSong, '下一首')
+    if (ok === false) restoreQueue(snapshot)
   },
 
   playPrev: async () => {
@@ -465,13 +517,15 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       return
     }
 
+    const snapshot = snapshotQueue()
     const prevSong = queueStore.moveToPrev(playMode)
     if (!prevSong) {
       log('没有上一首')
       return
     }
 
-    await playSongInternal(prevSong, '上一首')
+    const ok = await playSongInternal(prevSong, '上一首')
+    if (ok === false) restoreQueue(snapshot)
   },
 
   initMediaSession: () => {
@@ -511,10 +565,15 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         album: song.album,
       })
 
-      navigator.mediaSession.setPositionState?.({
-        duration: song.duration,
-        position: 0,
-      })
+      // duration 未知（0 / 非法值）时跳过 setPositionState：
+      // 规范要求 duration 为正数，传 0 在部分 WebView 会抛 TypeError，
+      // 导致每次切到未知时长歌曲都弹一次错误 toast
+      if (Number.isFinite(song.duration) && song.duration > 0) {
+        navigator.mediaSession.setPositionState?.({
+          duration: song.duration,
+          position: 0,
+        })
+      }
     } catch (e) {
       handleError(e, '更新MediaSession')
     }
@@ -645,8 +704,10 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     const randomIndex = Math.floor(Math.random() * songs.length)
     const song = songs[randomIndex]
 
+    const snapshot = snapshotQueue()
     queueStore.setQueue(songs, randomIndex, source)
-    await playSongInternal(song, '随机播放')
+    const ok = await playSongInternal(song, '随机播放')
+    if (ok === false) restoreQueue(snapshot)
   },
 
   initEventListeners: () => {
@@ -668,6 +729,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         if (shouldSync) {
           lastUpdateTime = now
           lastBackendSyncTime = now
+          // 后端校准后同步本地锚点，否则下一帧会把旧锚点 + delta 写回，覆盖校准值
+          progressAnchorTime = position
           if (duration > 0) {
             set({ currentTime: position, duration })
           } else {

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('../types', () => ({ invokeApi: vi.fn() }))
 
 import { invokeApi } from '../types'
-import { getSongCoversBatch, scanFolder } from '../song'
+import { getSongCoversBatch, getSongCoverXLarge, scanFolder } from '../song'
 import type { ScanSummary } from '../../../types/generated/ScanSummary'
 
 const invokeApiMock = vi.mocked(invokeApi)
@@ -11,6 +11,13 @@ const invokeApiMock = vi.mocked(invokeApi)
 describe('song API', () => {
   beforeEach(() => {
     invokeApiMock.mockReset()
+  })
+
+  it('getSongCoverXLarge 走 512px 高清命令', async () => {
+    invokeApiMock.mockResolvedValueOnce('cover-xlarge' as never)
+
+    await expect(getSongCoverXLarge('/music/a.flac')).resolves.toBe('cover-xlarge')
+    expect(invokeApiMock).toHaveBeenCalledWith('get_song_cover_xlarge', { path: '/music/a.flac' })
   })
 
   it('scanFolder 返回扫描统计并使用长超时', async () => {

@@ -115,6 +115,25 @@ describe('playerStore - playSong', () => {
     expect(qState.queueSource).toBe('liked')
   })
 
+  it('复用同一批歌曲时更新队列来源但不重建队列', async () => {
+    // 回归：复用分支原先只更新 currentIndex，会让「从我喜欢进入」仍沿用旧的
+    // queueSource，随机播放按错误范围选歌
+    const songs = [
+      createMockSong({ id: '1', path: '/a.mp3' }),
+      createMockSong({ id: '2', path: '/b.mp3' }),
+    ]
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    const queueBefore = usePlayQueueStore.getState().queue
+
+    await usePlayerStore.getState().playSong(songs[1], songs, 'liked')
+
+    const qState = usePlayQueueStore.getState()
+    expect(qState.queueSource).toBe('liked')
+    expect(qState.currentIndex).toBe(1)
+    // 队列数组未被重建（复用而非重置）
+    expect(qState.queue).toBe(queueBefore)
+  })
+
   it('should finalize previous play history before new song', async () => {
     const prevSong = createMockSong({ id: 'prev', path: '/prev.mp3' })
     await usePlayerStore.getState().playSong(prevSong)
@@ -221,6 +240,28 @@ describe('playerStore - 进度循环（0 时长曲目）', () => {
 
     flushFrames()
     expect(frames.length).toBe(1) // 仍在继续调度下一帧
+  })
+
+  it('setState 节流期间进度仍按真实时间推进，而非每 100ms 只走一帧', async () => {
+    // 回归：旧实现每帧用「被 100ms 节流的 store.currentTime + 单帧 delta」计算，
+    // 进度每 100ms 只前进约 16ms（约 1/6 速度），只能靠后端 250ms 校准事件拉回
+    let fakeNow = 1000
+    vi.stubGlobal('performance', { now: () => fakeNow })
+
+    await usePlayerStore.getState().playSong(createMockSong({ duration: 180 }))
+    expect(frames.length).toBe(1)
+
+    // 模拟 12 帧 × 20ms = 240ms 的真实时间流逝
+    for (let i = 0; i < 12; i++) {
+      fakeNow += 20
+      const cb = frames.shift()
+      expect(cb).toBeDefined()
+      cb!(fakeNow)
+    }
+
+    const time = usePlayerStore.getState().currentTime
+    expect(time).toBeGreaterThanOrEqual(0.2)
+    expect(time).toBeLessThanOrEqual(0.24)
   })
 })
 
@@ -484,6 +525,28 @@ describe('playerStore - MediaSession', () => {
     const song = createMockSong()
     expect(() => usePlayerStore.getState().updateMediaSession(song)).not.toThrow()
   })
+
+  it('duration 为 0 时不应调用 setPositionState（避免非法参数抛错）', () => {
+    mockMediaSession()
+    vi.stubGlobal(
+      'MediaMetadata',
+      class {
+        title = ''
+        artist = ''
+        album = ''
+        constructor(init: Partial<MediaMetadata>) {
+          Object.assign(this, init)
+        }
+      }
+    )
+    const song = createMockSong({ duration: 0 })
+    usePlayerStore.getState().updateMediaSession(song)
+
+    const ms = (window.navigator as any).mediaSession
+    expect(ms.metadata.title).toBe('Test Song')
+    expect(ms.setPositionState).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
 })
 
 function makeQueue(count: number): Song[] {
@@ -528,5 +591,72 @@ describe('playerStore - finalizePlayHistory', () => {
     await usePlayerStore.getState().playSong(song2)
 
     expect(mockApi.addPlayHistory).toHaveBeenCalledWith('/1.mp3', expect.any(Number), false)
+  })
+})
+
+describe('playerStore - 播放失败回滚与清空队列', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockApi.playSong.mockResolvedValue(undefined)
+    mockApi.addPlayHistory.mockResolvedValue(undefined)
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'local',
+      lastSongPath: null,
+    })
+    usePlayerStore.setState({
+      currentSong: null,
+      isPlaying: false,
+      currentTime: 0,
+      duration: 0,
+    })
+  })
+
+  it('切歌失败时不结算上一首历史，并回滚队列索引与来源', async () => {
+    const songs = makeQueue(3)
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    vi.clearAllMocks()
+
+    mockApi.playSong.mockRejectedValueOnce(new Error('decode failed'))
+    await usePlayerStore.getState().playSong(songs[2], songs, 'liked')
+
+    const qState = usePlayQueueStore.getState()
+    const pState = usePlayerStore.getState()
+    expect(pState.currentSong?.id).toBe('1')
+    expect(pState.isPlaying).toBe(true)
+    expect(qState.currentIndex).toBe(0)
+    expect(qState.queueSource).toBe('local')
+    expect(mockApi.addPlayHistory).not.toHaveBeenCalled()
+  })
+
+  it('下一首播放失败时回滚 currentIndex 与 lastSongPath', async () => {
+    const songs = makeQueue(3)
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    vi.clearAllMocks()
+
+    mockApi.playSong.mockRejectedValueOnce(new Error('decode failed'))
+    await usePlayerStore.getState().playNext()
+
+    const qState = usePlayQueueStore.getState()
+    expect(usePlayerStore.getState().currentSong?.id).toBe('1')
+    expect(qState.currentIndex).toBe(0)
+    expect(qState.lastSongPath).toBe('/music/1.mp3')
+  })
+
+  it('clearQueue 后停止播放并清空当前歌曲', async () => {
+    const songs = makeQueue(2)
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    vi.clearAllMocks()
+
+    usePlayQueueStore.getState().clearQueue()
+    // clearQueue 内部动态 import playerStore 后异步停止播放
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(mockApi.stopSong).toHaveBeenCalled()
+    expect(usePlayQueueStore.getState().queue).toHaveLength(0)
+    expect(usePlayerStore.getState().currentSong).toBeNull()
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
   })
 })

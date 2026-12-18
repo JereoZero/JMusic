@@ -156,6 +156,21 @@ describe('playQueueStore - moveToPrev', () => {
     const prev = usePlayQueueStore.getState().moveToPrev('list')
     expect(prev?.id).toBe('2')
   })
+
+  it('无当前歌曲（currentIndex=-1）时上一首应落到最后一首', () => {
+    // 回归：旧实现 (-1 - 1 + len) % len 得到倒数第二首
+    resetQueue(makeQueue(3), -1)
+    const prev = usePlayQueueStore.getState().moveToPrev('list')
+    expect(prev?.id).toBe('3')
+    expect(usePlayQueueStore.getState().currentIndex).toBe(2)
+  })
+
+  it('无当前歌曲（currentIndex=-1）时下一首应落到第一首', () => {
+    resetQueue(makeQueue(3), -1)
+    const next = usePlayQueueStore.getState().moveToNext('list')
+    expect(next?.id).toBe('1')
+    expect(usePlayQueueStore.getState().currentIndex).toBe(0)
+  })
 })
 
 describe('playQueueStore - addToQueue', () => {
@@ -179,6 +194,24 @@ describe('playQueueStore - addToQueueNext', () => {
     usePlayQueueStore.getState().addToQueueNext(newSong)
     const state = usePlayQueueStore.getState()
     expect(state.queue[2].id).toBe('99')
+  })
+
+  it('当前歌曲不在 originalQueue 时应追加到末尾而非开头', () => {
+    // 回归：findIndex 返回 -1 时原实现 splice(-1 + 1 = 0) 把新歌插到最前面
+    const songs = makeQueue(3)
+    usePlayQueueStore.setState({
+      queue: [...songs],
+      originalQueue: [songs[0], songs[2]],
+      currentIndex: 2,
+      queueSource: 'local',
+      lastSongPath: null,
+    })
+    const newSong = createMockSong({ id: '99', path: '/music/99.mp3' })
+    usePlayQueueStore.getState().addToQueueNext(newSong)
+
+    const state = usePlayQueueStore.getState()
+    expect(state.originalQueue.map((s) => s.id)).toEqual(['1', '3', '99'])
+    expect(state.queue.map((s) => s.id)).toEqual(['1', '2', '3', '99'])
   })
 })
 
@@ -307,6 +340,15 @@ describe('playQueueStore - shuffle/unshuffle', () => {
   it('unshuffle on empty originalQueue should not error', () => {
     usePlayQueueStore.setState({ queue: [], originalQueue: [], currentIndex: -1 })
     usePlayQueueStore.getState().unshuffleQueue()
+  })
+
+  it('unshuffle 在无当前歌曲时保持 currentIndex=-1', () => {
+    // 回归：旧实现会把 currentIndex 置成 0，凭空选中第一首
+    resetQueue(makeQueue(3), -1)
+    usePlayQueueStore.getState().unshuffleQueue()
+    const state = usePlayQueueStore.getState()
+    expect(state.queue).toHaveLength(3)
+    expect(state.currentIndex).toBe(-1)
   })
 })
 

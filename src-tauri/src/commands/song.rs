@@ -28,87 +28,42 @@ pub async fn get_last_played_song(
     }
 }
 
-#[tauri::command]
-pub async fn get_song_cover(
-    db: State<'_, Database>,
-    path: String,
+/// 按指定尺寸取封面，三个尺寸档（56 / 200 / 512）共用同一条链路：
+/// 缩略图缓存 → DB 封面 → 音频内嵌封面或同目录 cover.jpg fallback。
+async fn get_cover_at_size(
+    db: &Database,
+    path: &str,
+    size: u32,
 ) -> Result<ApiResponse<Option<String>>, String> {
-    use crate::thumbnail::THUMBNAIL_SMALL_SIZE;
-
-    if let Err(e) = validate_path_in_music_folder(&db, &path).await {
-        return Ok(ApiResponse::err(e));
-    }
-
-    match get_or_create_thumbnail(&db, &path, THUMBNAIL_SMALL_SIZE).await {
-        Ok(Some(thumbnail)) => return Ok(ApiResponse::ok(Some(thumbnail))),
-        Ok(None) => {} // DB 无封面，走 fallback
-        Err(e) => return Ok(ApiResponse::err(e)),
-    }
-
-    // 与 large 接口共用 fallback：DB 无嵌入封面时尝试读取同目录 cover.jpg/folder.jpg。
-    // 此前小封面没有 fallback，导致「封面图明明在文件夹里，列表却一直空白」。
-    let (music_folder, secondary_targets) = match get_music_folder_and_targets(&db).await {
-        Ok(v) => v,
-        Err(e) => return Ok(ApiResponse::err(e)),
-    };
-    if let Some(cover_base64) =
-        extract_cover_with_fallback(&db, &path, &music_folder, &secondary_targets).await
-    {
-        let path_owned = path.to_string();
-        let thumbnail = tokio::task::spawn_blocking(move || {
-            use base64::{engine::general_purpose::STANDARD, Engine};
-            let decoded = STANDARD.decode(&cover_base64).ok()?;
-            crate::thumbnail::create_thumbnail(&decoded, &path_owned, THUMBNAIL_SMALL_SIZE)
-                .ok()
-                .or(Some(cover_base64))
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-        return Ok(ApiResponse::ok(thumbnail));
-    }
-
-    Ok(ApiResponse::ok(None))
-}
-
-#[tauri::command]
-pub async fn get_song_cover_large(
-    db: State<'_, Database>,
-    path: String,
-) -> Result<ApiResponse<Option<String>>, String> {
-    use crate::thumbnail::THUMBNAIL_LARGE_SIZE;
-
-    if let Err(e) = validate_path_in_music_folder(&db, &path).await {
+    if let Err(e) = validate_path_in_music_folder(db, path).await {
         return Ok(ApiResponse::err(e));
     }
 
     // 先尝试缩略图缓存 + DB 封面
-    match get_or_create_thumbnail(&db, &path, THUMBNAIL_LARGE_SIZE).await {
+    match get_or_create_thumbnail(db, path, size).await {
         Ok(Some(thumbnail)) => return Ok(ApiResponse::ok(Some(thumbnail))),
         Ok(None) => {} // DB 无封面，进入 fallback
         Err(e) => return Ok(ApiResponse::err(e)),
     }
 
-    // H1 修复：fallback 从音频文件提取或查找同目录封面，再生成缩略图
-    // 避免 C1 优化（改用缩略图 API）导致 fallback cover 功能丢失
-    let (music_folder, secondary_targets) = match get_music_folder_and_targets(&db).await {
+    // fallback：从音频文件提取或查找同目录封面，再生成缩略图
+    let (music_folder, secondary_targets) = match get_music_folder_and_targets(db).await {
         Ok(v) => v,
         Err(e) => return Ok(ApiResponse::err(e)),
     };
     if let Some(cover_base64) =
-        extract_cover_with_fallback(&db, &path, &music_folder, &secondary_targets).await
+        extract_cover_with_fallback(db, path, &music_folder, &secondary_targets).await
     {
         let path_owned = path.to_string();
         let thumbnail = tokio::task::spawn_blocking(move || {
             use base64::{engine::general_purpose::STANDARD, Engine};
             match STANDARD.decode(&cover_base64) {
-                Ok(decoded) => match crate::thumbnail::create_thumbnail(
-                    &decoded,
-                    &path_owned,
-                    THUMBNAIL_LARGE_SIZE,
-                ) {
-                    Ok(thumb) => Some(thumb),
-                    Err(_) => Some(cover_base64), // 缩略图生成失败则返回原始封面
-                },
+                Ok(decoded) => {
+                    match crate::thumbnail::create_thumbnail(&decoded, &path_owned, size) {
+                        Ok(thumb) => Some(thumb),
+                        Err(_) => Some(cover_base64), // 缩略图生成失败则返回原始封面
+                    }
+                }
                 Err(_) => Some(cover_base64),
             }
         })
@@ -118,6 +73,38 @@ pub async fn get_song_cover_large(
     }
 
     Ok(ApiResponse::ok(None))
+}
+
+/// 列表行内封面缩略图（112px：行内 40 CSS px，Retina 2x 屏需要 80 物理像素）。
+#[tauri::command]
+pub async fn get_song_cover(
+    db: State<'_, Database>,
+    path: String,
+) -> Result<ApiResponse<Option<String>>, String> {
+    use crate::thumbnail::THUMBNAIL_SMALL_SIZE;
+    get_cover_at_size(&db, &path, THUMBNAIL_SMALL_SIZE).await
+}
+
+/// 200px 封面（播放器背景 / 歌词页大图）。
+#[tauri::command]
+pub async fn get_song_cover_large(
+    db: State<'_, Database>,
+    path: String,
+) -> Result<ApiResponse<Option<String>>, String> {
+    use crate::thumbnail::THUMBNAIL_LARGE_SIZE;
+    get_cover_at_size(&db, &path, THUMBNAIL_LARGE_SIZE).await
+}
+
+/// 512px 高清封面（专辑 / 歌单网格卡片与详情头）。
+///
+/// 卡片在宽窗口下会涨到 200px 以上，200px 档会被放大显示而发糊，因此单独提供一档。
+#[tauri::command]
+pub async fn get_song_cover_xlarge(
+    db: State<'_, Database>,
+    path: String,
+) -> Result<ApiResponse<Option<String>>, String> {
+    use crate::thumbnail::THUMBNAIL_XLARGE_SIZE;
+    get_cover_at_size(&db, &path, THUMBNAIL_XLARGE_SIZE).await
 }
 
 /// Fallback 封面获取：从音频文件提取或查找同目录封面文件。
@@ -222,6 +209,12 @@ fn find_fallback_cover_blocking(
         for name in names {
             for ext in EXTENSIONS {
                 let cover_path = dir.join(format!("{}.{}", name, ext));
+                // 先用 lstat 快速跳过不存在的候选：绝大多数专辑目录没有 cover.jpg，
+                // 若对每个候选都做一次 canonicalize music_folder（44 个候选 × 每首歌），
+                // 全是纯浪费的系统调用。
+                if std::fs::symlink_metadata(&cover_path).is_err() {
+                    continue;
+                }
                 // 同目录下的 cover.jpg 可能是符号链接，指向曲库外的任意文件：
                 // 只校验「目录在曲库内」拦不住它，会把越权内容当封面读出来返回前端。
                 // 这里用校验后的 canonical 路径读取，同时消除「校验 → 读取」的 TOCTOU 窗口。
@@ -397,7 +390,7 @@ pub async fn get_song_covers_batch(
                 .into_par_iter()
                 .filter_map(|(path, cover)| {
                     // cover 现在是 `file:{文件名}` 或旧的 base64，统一经 cover_store 解析。
-                    // 缩略图生成失败时**不回退整图**：这是 56px 的列表位图，塞进几 MB
+                    // 缩略图生成失败时**不回退整图**：这是列表用的小位图，塞进几 MB
                     // 原图会让一次批量请求放大成几十 MB 的 IPC 负载与内存占用。
                     let thumbnail =
                         crate::cover_store::read_cover_bytes(&cover).and_then(|bytes| {

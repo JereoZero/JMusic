@@ -6,11 +6,13 @@ import { APP_CONFIG } from '../config'
 /**
  * 封面尺寸档位。
  *
- * 后端有两套缩略图：56px（`get_song_cover` / `get_song_covers_batch`）和
- * 200px（`get_song_cover_large`）。列表行内图标只有 40×40，用 200px 的图会多传
- * 4-8 倍数据、多解码 12.7 倍像素。
+ * 后端有三套缩略图：112px（`get_song_cover` / `get_song_covers_batch`）、
+ * 200px（`get_song_cover_large`）和 512px（`get_song_cover_xlarge`）。
+ * 列表行内图标是 40 CSS px（Retina 2x = 80 物理像素），用 200px 的图会多传 4-8 倍数据、
+ * 多解码数倍像素；
+ * 专辑 / 歌单卡片会涨到 200px 以上，用 200px 的图则会被放大而发糊。
  */
-export type CoverSize = 'small' | 'large'
+export type CoverSize = 'small' | 'large' | 'xlarge'
 
 /**
  * 封面缓存。**同一个 LRU 同时服务两种尺寸**，因此键必须带尺寸前缀
@@ -87,7 +89,14 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
   const existing = pendingRequests.get(key)
   if (existing) return existing
 
-  const promise = (size === 'small' ? api.getSongCover(path) : api.getSongCoverLarge(path))
+  const fetcher =
+    size === 'small'
+      ? api.getSongCover
+      : size === 'large'
+        ? api.getSongCoverLarge
+        : api.getSongCoverXLarge
+
+  const promise = fetcher(path)
     .then((cover) => {
       if (cover) setCachedCover(path, size, cover)
       return cover
@@ -165,22 +174,25 @@ async function fetchCoverBatch(paths: string[]): Promise<void> {
 }
 
 /**
- * 订阅某首歌的封面（默认 56px 小图，供列表行内使用）。
+ * 订阅某首歌的封面（默认 112px 小图，供列表行内使用）。
  *
  * 用 `useSyncExternalStore` 订阅缓存：批量预取写入缓存后，已经挂载的行会自动
  * 重新读取并显示封面 —— 不需要"预取完成事件"这类广播机制。
  * 由于 snapshot 是「该 path 的缓存值」，缓存中其他 path 变化不会让本行重渲染。
  *
  * 播放器大图/背景请走 `coverStore`（它请求 200px 并做取色）。
+ *
+ * @param enabled 为 false 时不发起请求（已缓存的封面仍会直接返回）。
+ *   网格卡片用它做「进入视口才加载」，避免一次性为全部专辑生成高清缩略图。
  */
-export function useSongCover(path: string | undefined, size: CoverSize = 'small') {
+export function useSongCover(path: string | undefined, size: CoverSize = 'small', enabled = true) {
   const cover = useSyncExternalStore(subscribeCoverCache, () =>
     path ? getCachedCover(path, size) : undefined
   )
   const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {
-    if (!path) {
+    if (!path || !enabled) {
       setIsLoading(false)
       return
     }
@@ -199,7 +211,7 @@ export function useSongCover(path: string | undefined, size: CoverSize = 'small'
     return () => {
       cancelled = true
     }
-  }, [path, size])
+  }, [path, size, enabled])
 
   return { cover: cover ?? null, isLoading }
 }

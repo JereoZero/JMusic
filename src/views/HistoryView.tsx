@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/shallow'
 import { Music } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
+import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import api from '../api'
 import type { PlayHistory } from '../api'
 import type { Song } from '../types'
@@ -23,6 +24,7 @@ export default function HistoryView() {
 
   const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
+  const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const { likedPaths, hiddenPaths, toggleLike, toggleHidden, batchToggleLike, batchToggleHidden } =
     useLibraryStore(
       useShallow((s) => ({
@@ -118,6 +120,7 @@ export default function HistoryView() {
         onToggleHidden={toggleHidden}
         onBatchLike={batchToggleLike}
         onBatchHide={batchToggleHidden}
+        onBatchAddToPlaylist={openAddToPlaylist}
         showLikeButton={false}
         showHeader
         onTitleSort={handleTitleSort}

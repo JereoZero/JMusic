@@ -288,15 +288,27 @@ async fn migrate_legacy_covers_in_dir(db: &Database, dir: PathBuf) {
 
         let mut db_failed = false;
         for (path, cover) in rows {
-            let cover_for_save = cover.clone();
+            // 仅「base64 损坏 / 空数据」才清空该条旧封面（无法恢复的无效值）。
+            // 写盘失败（磁盘满、目录不可写、任务 join 失败）属于瞬时 IO 问题，
+            // 必须保留原 base64 等下次启动重试 —— 此前用 `_ =>` 一并清空，
+            // 一次磁盘故障就会把所有尚未迁移的历史封面永久抹掉。
+            let data = match STANDARD.decode(&cover) {
+                Ok(data) if !data.is_empty() => data,
+                _ => {
+                    failed += 1;
+                    if let Err(e) = db.clear_song_cover(&path).await {
+                        warn!("Failed to clear invalid cover: {}", e);
+                        db_failed = true;
+                        break;
+                    }
+                    continue;
+                }
+            };
+
             let dir_for_save = dir.clone();
-            let saved = tokio::task::spawn_blocking(move || {
-                let data = STANDARD
-                    .decode(&cover_for_save)
-                    .map_err(|e| format!("Invalid cover base64: {}", e))?;
-                save_shared_cover_in_dir(&dir_for_save, &data)
-            })
-            .await;
+            let saved =
+                tokio::task::spawn_blocking(move || save_shared_cover_in_dir(&dir_for_save, &data))
+                    .await;
 
             match saved {
                 Ok(Ok(token)) => match db.update_song_cover(&path, &token).await {
@@ -307,14 +319,21 @@ async fn migrate_legacy_covers_in_dir(db: &Database, dir: PathBuf) {
                         break;
                     }
                 },
-                _ => {
-                    // 文件不存在 / base64 损坏：清空这条无效封面，避免下轮重复处理
-                    failed += 1;
-                    if let Err(e) = db.clear_song_cover(&path).await {
-                        warn!("Failed to clear invalid cover: {}", e);
-                        db_failed = true;
-                        break;
-                    }
+                Ok(Err(e)) => {
+                    warn!(
+                        "Failed to write migrated cover (legacy cover kept for retry): {}",
+                        e
+                    );
+                    db_failed = true;
+                    break;
+                }
+                Err(e) => {
+                    warn!(
+                        "Cover migration task failed (legacy cover kept for retry): {}",
+                        e
+                    );
+                    db_failed = true;
+                    break;
                 }
             }
         }
@@ -467,6 +486,41 @@ mod tests {
         assert_eq!(tokens.len(), 1);
         let name = tokens[0].strip_prefix(COVER_TOKEN_PREFIX).unwrap();
         assert_eq!(fs::read(covers_dir.join(name)).unwrap(), cover);
+    }
+
+    #[tokio::test]
+    async fn migration_keeps_legacy_cover_when_write_fails() {
+        // 回归：写盘失败（磁盘满 / 目录不可写）曾被当成「封面无效」清空旧 base64，
+        // 瞬时 IO 故障会永久丢失尚未迁移的封面。应保留原值待下次启动重试。
+        let tmp = tempfile::TempDir::new().unwrap();
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .expect("failed to init test db");
+
+        let cover = b"valid-legacy-cover";
+        let song = crate::database::Song {
+            id: "song-keep".to_string(),
+            title: "Keep".to_string(),
+            artist: "Artist".to_string(),
+            album: "Album".to_string(),
+            duration: 120.0,
+            path: tmp.path().join("keep.mp3").to_string_lossy().to_string(),
+            cover: Some(STANDARD.encode(cover)),
+            created_at: chrono::Utc::now(),
+            file_mtime: None,
+            file_size: None,
+            is_placeholder: false,
+        };
+        db.upsert_songs(&[song]).await.unwrap();
+
+        // 用一个「普通文件」充当 covers 目录 → 其下无法创建文件，必然写盘失败
+        let broken_dir = tmp.path().join("not-a-directory");
+        fs::write(&broken_dir, b"file").unwrap();
+        migrate_legacy_covers_in_dir(&db, broken_dir).await;
+
+        let rows = db.get_legacy_cover_rows(10).await.unwrap();
+        assert_eq!(rows.len(), 1, "写盘失败时不得清空旧封面记录");
+        assert_eq!(rows[0].1, STANDARD.encode(cover), "原 base64 应原样保留");
     }
 
     #[test]

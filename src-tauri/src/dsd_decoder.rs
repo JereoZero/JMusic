@@ -56,12 +56,29 @@ const DSD_PCM_OUTPUT_RATE: u32 = 88_200;
 ///
 /// kira 自带的 SymphoniaDecoder 用 symphonia 0.5.4，不支持 DSD。
 /// 本 DsdDecoder 用 0.6.0 fork，支持 DSD 解码，可接入 kira 流式播放。
+/// DSD → PCM 输出帧索引与容器 seek 时间戳的换算参数。
+///
+/// format-dsd 的 `seek` 期望的 `SeekTo::TimeStamp` **不是** PCM 输出帧索引：
+/// - DSF：单位为「每块全部声道的总字节数」（`ts / block_size` 得到块号）；
+/// - DFF：单位为「全部声道的总比特数」（`ts / 8` 得到字节偏移）。
+///
+/// 直接把 88.2kHz 的 PCM 帧号传进去会被按 32/64 倍放大解释，seek 落到远早于
+/// 目标的位置（DSF 甚至直接落回块 0），而返回的 `actual_ts` 也需要反向换算回 PCM 帧。
+#[derive(Clone, Copy)]
+struct DsdSeekScale {
+    /// DSD 比特率 / 输出的 PCM 采样率（DSD64 = 32）
+    decimation: u64,
+    channels: u64,
+    is_dsf: bool,
+}
+
 pub struct DsdDecoder {
     format_reader: Box<dyn FormatReader>,
     decoder: Box<dyn SymphoniaDecoder>,
     sample_rate: u32,
     num_frames: usize,
     track_id: u32,
+    dsd_seek: Option<DsdSeekScale>,
 }
 
 impl DsdDecoder {
@@ -100,12 +117,17 @@ impl DsdDecoder {
             .n_frames
             .ok_or(DsdDecoderError::UnknownFrameCount)?;
         let track_id = track.id;
+        let channel_count = track
+            .codec_params
+            .channels
+            .map(|channels| channels.count() as u64)
+            .unwrap_or(2);
 
         // 只有 DSD 轨道才改写 extra_data：其他格式的 extra_data 是解码器必需的私有
         // 初始化数据（如 AAC 的 AudioSpecificConfig），覆盖会破坏解码。
         let mut decoder_params = track.codec_params.clone();
         let is_dsd = track.codec_params.codec == symphonia::default::formats::CODEC_TYPE_DSD;
-        let (sample_rate, num_frames) = if is_dsd {
+        let (sample_rate, num_frames, dsd_seek) = if is_dsd {
             // 抽取比必须 ≥ 2 且能整除，否则 fork 的 DecimationConfig 会直接报错。
             // 与其让它以错误终止，不如在这里给出明确原因。
             if input_rate < DSD_PCM_OUTPUT_RATE * 2 || input_rate % DSD_PCM_OUTPUT_RATE != 0 {
@@ -123,9 +145,21 @@ impl DsdDecoder {
             // n_frames 由 format-dsd 按 DSD 比特率给出（dff: bytes × 8 ÷ channels，
             // dsf: sample_count），抽取后帧数按抽取比缩小 —— 与 fork 内部对
             // output_params.n_frames 的处理保持一致。若不缩小，kira 算出的时长会短 8~256 倍。
-            (DSD_PCM_OUTPUT_RATE, input_frames / total_decimation)
+            let is_dsf = std::path::Path::new(path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("dsf"));
+            (
+                DSD_PCM_OUTPUT_RATE,
+                input_frames / total_decimation,
+                Some(DsdSeekScale {
+                    decimation: total_decimation,
+                    channels: channel_count.max(1),
+                    is_dsf,
+                }),
+            )
         } else {
-            (input_rate, input_frames)
+            (input_rate, input_frames, None)
         };
 
         let decoder =
@@ -139,6 +173,7 @@ impl DsdDecoder {
                 .try_into()
                 .map_err(|_| DsdDecoderError::FrameIndexOverflow)?,
             track_id,
+            dsd_seek,
         })
     }
 }
@@ -166,19 +201,49 @@ impl KiraDecoder for DsdDecoder {
     }
 
     fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
+        // 位置参数是 88.2kHz 的 PCM 输出帧索引；DSD 容器需要换算成各自的时间戳单位
+        let (ts, scale) = match self.dsd_seek {
+            Some(scale) => {
+                // 夹到最后一帧：DSF 的 seek 在 required_block >= total_blocks 时直接报
+                // OutOfRange，而「拖到进度条末端」（index == num_frames）是常见操作
+                let frames = index.min(self.num_frames.saturating_sub(1)) as u64;
+                let total_bits = frames
+                    .saturating_mul(scale.decimation)
+                    .saturating_mul(scale.channels);
+                // DSF：跨声道总字节数；DFF：跨声道总比特数
+                let ts = if scale.is_dsf {
+                    total_bits / 8
+                } else {
+                    total_bits
+                };
+                (ts, Some(scale))
+            }
+            None => (index as u64, None),
+        };
+
         let seeked_to = self.format_reader.seek(
             SeekMode::Accurate,
             SeekTo::TimeStamp {
-                ts: index
-                    .try_into()
-                    .map_err(|_| DsdDecoderError::FrameIndexOverflow)?,
+                ts,
                 track_id: self.track_id,
             },
         )?;
         // 清空 decoder 内部缓冲，避免 seek 后残留的旧 packet 导致原音重叠
         self.decoder.reset();
-        seeked_to
-            .actual_ts
+
+        let actual_ts = seeked_to.actual_ts;
+        let actual_frame = match scale {
+            Some(scale) => {
+                let unit = scale.decimation.saturating_mul(scale.channels).max(1);
+                if scale.is_dsf {
+                    actual_ts.saturating_mul(8) / unit
+                } else {
+                    actual_ts / unit
+                }
+            }
+            None => actual_ts,
+        };
+        actual_frame
             .try_into()
             .map_err(|_| DsdDecoderError::FrameIndexOverflow)
     }
@@ -363,15 +428,19 @@ mod tests {
     /// 用于回归「DSD 必须走 PCM 抽取模式」：PassThrough 模式下 decoder 报告的
     /// sample_rate 会是 DSD 比特率（2822400）而非抽取后的 88200。
     fn create_test_dsf() -> tempfile::NamedTempFile {
+        create_test_dsf_with(2, 0xAA)
+    }
+
+    /// 生成指定 block 数、指定填充字节的 DSF 文件（每个 block 抽取后 = 1024 PCM 帧）
+    fn create_test_dsf_with(blocks: u64, fill: u8) -> tempfile::NamedTempFile {
         use std::io::Write;
 
         const BLOCK_SIZE_PER_CHANNEL: u32 = 4096;
         const CHANNELS: u32 = 2;
         const DSD_RATE: u32 = 2_822_400; // DSD64
-        const BLOCKS: u64 = 2;
 
         let block_size = (BLOCK_SIZE_PER_CHANNEL * CHANNELS) as u64; // 每 block 总字节数
-        let data_size = block_size * BLOCKS;
+        let data_size = block_size * blocks;
         // DSF 的 sample_count 是「每声道 DSD 采样数」，即 bit 数
         let sample_count = data_size * 8 / CHANNELS as u64;
         let file_size = 28 + 52 + 12 + data_size;
@@ -398,13 +467,60 @@ mod tests {
         buf.extend_from_slice(b"data");
         buf.extend_from_slice(&(12 + data_size).to_le_bytes());
         // 0xAA = 交替位流，比全 0 更接近真实 DSD 数据
-        buf.resize(buf.len() + data_size as usize, 0xAA);
+        buf.resize(buf.len() + data_size as usize, fill);
 
         let mut tmp = tempfile::Builder::new()
             .suffix(".dsf")
             .tempfile()
             .expect("failed to create temp file");
         tmp.write_all(&buf).expect("failed to write dsf");
+        tmp.flush().expect("failed to flush");
+        tmp
+    }
+
+    /// 生成一个最小可解析的 DFF（DSDIFF）文件：DSD64 立体声，每声道 `bytes_per_channel` 字节
+    fn create_test_dff(bytes_per_channel: u64) -> tempfile::NamedTempFile {
+        use std::io::Write;
+
+        const CHANNELS: u16 = 2;
+        let data_size = bytes_per_channel * CHANNELS as u64;
+
+        let mut prop = Vec::new();
+        prop.extend_from_slice(b"SND ");
+        prop.extend_from_slice(b"FS  ");
+        prop.extend_from_slice(&4u64.to_be_bytes());
+        prop.extend_from_slice(&2_822_400u32.to_be_bytes());
+        prop.extend_from_slice(b"CHNL");
+        prop.extend_from_slice(&10u64.to_be_bytes());
+        prop.extend_from_slice(&CHANNELS.to_be_bytes());
+        prop.extend_from_slice(b"SLFT");
+        prop.extend_from_slice(b"SRGT");
+        prop.extend_from_slice(b"CMPR");
+        prop.extend_from_slice(&4u64.to_be_bytes());
+        prop.extend_from_slice(b"DSD ");
+
+        let mut body = Vec::new();
+        body.extend_from_slice(b"DSD "); // form type
+        body.extend_from_slice(b"FVER");
+        body.extend_from_slice(&4u64.to_be_bytes());
+        body.extend_from_slice(&[1, 5, 0, 0]);
+        body.extend_from_slice(b"PROP");
+        body.extend_from_slice(&(prop.len() as u64).to_be_bytes());
+        body.extend_from_slice(&prop);
+        body.extend_from_slice(b"DSD ");
+        body.extend_from_slice(&data_size.to_be_bytes());
+        body.resize(body.len() + data_size as usize, 0xAA);
+
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"FRM8");
+        buf.extend_from_slice(&(body.len() as u64).to_be_bytes());
+        buf.extend_from_slice(&body);
+
+        let mut tmp = tempfile::Builder::new()
+            .suffix(".dff")
+            .tempfile()
+            .expect("failed to create temp file");
+        tmp.write_all(&buf).expect("failed to write dff");
         tmp.flush().expect("failed to flush");
         tmp
     }
@@ -448,6 +564,47 @@ mod tests {
             seeked_to,
             target
         );
+    }
+
+    #[test]
+    fn dsd_decoder_seek_scales_pcm_frames_for_dsf() {
+        // 4 blocks → 4 × 1024 = 4096 个 PCM 输出帧（88.2kHz 下每 block 抽取后 1024 帧）
+        let dsf = create_test_dsf_with(4, 0xAA);
+        let mut decoder =
+            DsdDecoder::new(dsf.path().to_str().expect("utf8 path")).expect("failed to open dsf");
+        assert_eq!(decoder.num_frames(), 4096);
+
+        // 回归：旧实现把 PCM 帧号直接当 DSF 容器时间戳（单位 = 跨声道总字节）传入，
+        // seek(2048) 被算成 required_block = 2048/8192 = 0，直接落回文件开头
+        assert_eq!(decoder.seek(2048).expect("seek failed"), 2048);
+        assert_eq!(decoder.seek(1024).expect("seek failed"), 1024);
+
+        // 拖到进度条末端（index == num_frames）应夹到有效块而不是 OutOfRange 报错
+        let end = decoder.seek(4096).expect("seek to end should not fail");
+        assert!(end < 4096, "end seek should clamp, got {}", end);
+
+        // seek 后仍能正常解码（decoder 状态已重置）
+        let frames = decoder.decode().expect("decode after seek failed");
+        assert_eq!(frames.len(), 1024);
+    }
+
+    #[test]
+    fn dsd_decoder_seek_scales_pcm_frames_for_dff() {
+        // 每声道 8192 字节 → 每声道 65536 bit → 抽取后 65536 / 32 = 2048 PCM 帧
+        let dff = create_test_dff(8192);
+        let mut decoder =
+            DsdDecoder::new(dff.path().to_str().expect("utf8 path")).expect("failed to open dff");
+        assert_eq!(decoder.num_frames(), 2048);
+
+        let seeked = decoder.seek(1024).expect("dff seek failed");
+        assert!(
+            (1020..=1024).contains(&seeked),
+            "seek 应落在目标 PCM 帧附近（旧实现读取位置会落回开头），got {}",
+            seeked
+        );
+
+        let frames = decoder.decode().expect("dff decode after seek failed");
+        assert!(!frames.is_empty());
     }
 
     #[test]

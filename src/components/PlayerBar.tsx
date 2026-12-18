@@ -7,14 +7,24 @@ import { useThemeStore } from '../stores/themeStore'
 import { THEMES, getOnPrimary } from '../config/themes'
 import { APP_CONFIG } from '../config'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
-import { Heart, Eye, EyeOff, ListMusic } from 'lucide-react'
+import { Heart, Eye, EyeOff, ListMusic, Plus } from 'lucide-react'
+import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { anchorFromElement } from '../utils/anchor'
+import Tooltip from './Tooltip'
 import { cn } from '../utils/cn'
 
 // QueuePanel 是 framer-motion 在首屏的消费者之一，首次打开播放队列才加载；
 // 加载后保持挂载，AnimatePresence 的退出动画依赖组件存活
 const QueuePanel = lazy(() => import('./player/QueuePanel'))
 
-export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => void }) {
+export default function PlayerBar({
+  onToggleLyrics,
+  backgroundColor,
+}: {
+  onToggleLyrics?: () => void
+  /** 随专辑变化的底色（比内容区更暗）；不传则用默认表面色 */
+  backgroundColor?: string
+}) {
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const duration = usePlayerStore((s) => s.duration)
@@ -35,6 +45,7 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
   )
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
+  const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
   const songDuration = duration > 0 ? duration : (currentSong?.duration ?? 0)
 
@@ -51,112 +62,136 @@ export default function PlayerBar({ onToggleLyrics }: { onToggleLyrics?: () => v
   const handleOpenQueue = useCallback(() => setShowQueue(true), [])
 
   return (
-    <div
-      className="h-20 px-5 flex items-center justify-between bg-[var(--surface-0)] border-t border-[color:var(--hairline)]"
-      data-drag-region
-    >
-      {/* 左侧：歌曲信息 */}
-      <div className="w-1/3 flex items-center gap-3 min-w-0">
-        <div
-          className="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 cursor-pointer bg-white/5 border border-white/10 transition-colors duration-150 hover:border-white/25 active:opacity-90"
-          onClick={onToggleLyrics}
-          data-no-drag
-        >
-          {cover ? (
-            <img
-              src={`data:image/jpeg;base64,${cover}`}
-              alt={currentSong?.title || ''}
-              className="w-full h-full object-cover"
-              draggable={false}
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <svg className="w-6 h-6 text-zinc-600" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-              </svg>
-            </div>
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold text-white truncate leading-tight tracking-[-0.01em]">
-            {currentSong?.title || '未在播放'}
-          </p>
-          <p className="text-[11px] truncate text-zinc-500 mt-1">{currentSong?.artist || ''}</p>
-        </div>
-      </div>
-
-      {/* 中间：播放控制 + 进度条 */}
-      <div className="w-1/3 flex flex-col items-center gap-2">
-        <div className="flex items-center gap-3">
-          <PlaybackControls
-            isPlaying={isPlaying}
-            playMode={playMode}
-            onTogglePlay={togglePlay}
-            onPlayPrev={playPrev}
-            onPlayNext={playNext}
-            onCycleMode={handleCycleMode}
-          />
-          <button
-            // 传 true：正在播的歌可能来自「已隐藏」，点喜欢时一并取消隐藏，
-            // 否则「我喜欢」列表（过滤隐藏歌）里看不到它
-            onClick={() => currentSong && toggleLike(currentSong.path, true)}
-            className={cn(
-              'p-2 rounded-full transition-colors duration-150',
-              'hover:bg-white/[0.06] active:bg-white/[0.1]'
-            )}
-            style={{ color: isLiked ? primaryColor : APP_CONFIG.theme.iconInactive }}
-            aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
+    /* 底栏：整条铺满窗口宽度、贴底、直角 —— 用一条上边线与内容区分隔，
+       不做悬浮圆角容器（那样会和左边栏显得割裂） */
+    <div className="flex-shrink-0">
+      <div
+        className="h-[76px] px-4 flex items-center justify-between bg-[var(--surface-1)] border-t border-[color:var(--hairline)] transition-colors duration-300"
+        style={backgroundColor ? { backgroundColor } : undefined}
+        data-drag-region
+      >
+        {/* 左侧：歌曲信息 */}
+        <div className="w-1/3 flex items-center gap-3 min-w-0">
+          <div
+            className="m3-state w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer bg-white/5 border border-white/10"
+            onClick={onToggleLyrics}
+            data-no-drag
+            role="button"
+            aria-label="打开歌词"
+            title="打开歌词"
           >
-            <Heart size={18} fill={isLiked ? primaryColor : 'none'} />
-          </button>
+            {cover ? (
+              <img
+                src={`data:image/jpeg;base64,${cover}`}
+                alt={currentSong?.title || ''}
+                className="w-full h-full object-cover"
+                draggable={false}
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center">
+                <svg className="w-6 h-6 text-zinc-600" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                </svg>
+              </div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-white truncate leading-tight tracking-[-0.01em]">
+              {currentSong?.title || '未在播放'}
+            </p>
+            <p className="text-[11px] truncate text-zinc-500 mt-1">{currentSong?.artist || ''}</p>
+          </div>
         </div>
-        <ProgressBar duration={songDuration} onSeek={seek} />
-      </div>
 
-      {/* 右侧：隐藏按钮 + 队列 + 音量 */}
-      <div className="w-1/3 flex items-center justify-end gap-2">
-        <button
-          onClick={() => currentSong && toggleHidden(currentSong.path)}
-          className={cn(
-            'p-2 rounded-full transition-colors duration-150',
-            'text-zinc-500 hover:text-white hover:bg-white/[0.06] active:bg-white/[0.1]'
-          )}
-          title={isHidden ? '取消隐藏' : '隐藏歌曲'}
-          aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
-        >
-          {isHidden ? <EyeOff size={18} /> : <Eye size={18} />}
-        </button>
-        <button
-          onClick={handleOpenQueue}
-          className={cn(
-            'p-2 rounded-full transition-colors duration-150 relative',
-            showQueue
-              ? 'text-white bg-white/[0.08]'
-              : 'text-zinc-500 hover:text-white hover:bg-white/[0.06]'
-          )}
-          title="播放队列"
-          aria-label="播放队列"
-          data-no-drag
-        >
-          <ListMusic size={18} />
-          {queueCount > 0 && (
-            <span
-              className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full text-[9px] font-semibold flex items-center justify-center tabular-nums"
-              style={{
-                backgroundColor: primaryColor,
-                color: getOnPrimary(primaryColor),
-              }}
+        {/* 中间：播放控制 + 进度条 */}
+        <div className="w-1/3 flex flex-col items-center gap-1.5">
+          <div className="flex items-center gap-2">
+            <PlaybackControls
+              isPlaying={isPlaying}
+              playMode={playMode}
+              onTogglePlay={togglePlay}
+              onPlayPrev={playPrev}
+              onPlayNext={playNext}
+              onCycleMode={handleCycleMode}
+            />
+            <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'}>
+              <button
+                // 传 true：正在播的歌可能来自「已隐藏」，点喜欢时一并取消隐藏，
+                // 否则「我喜欢」列表（过滤隐藏歌）里看不到它
+                onClick={() => currentSong && toggleLike(currentSong.path, true)}
+                className="m3-state p-2 rounded-full"
+                aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
+                aria-pressed={isLiked}
+              >
+                <Heart
+                  size={18}
+                  fill={isLiked ? primaryColor : 'none'}
+                  style={{ color: isLiked ? primaryColor : APP_CONFIG.theme.iconInactive }}
+                />
+              </button>
+            </Tooltip>
+          </div>
+          <ProgressBar duration={songDuration} onSeek={seek} />
+        </div>
+
+        {/* 右侧：隐藏 + 加入歌单 + 队列 + 音量 */}
+        <div className="w-1/3 flex items-center justify-end gap-1.5">
+          <Tooltip label={isHidden ? '取消隐藏' : '隐藏歌曲'}>
+            <button
+              onClick={() => currentSong && toggleHidden(currentSong.path)}
+              className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
+              aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
+              aria-pressed={isHidden}
             >
-              {queueCount > 99 ? '99+' : queueCount}
-            </span>
-          )}
-        </button>
-        <VolumeControl onVolumeChange={setVolume} />
-      </div>
+              {isHidden ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </Tooltip>
+          <Tooltip label="加入歌单">
+            <button
+              onClick={(e) =>
+                currentSong &&
+                openAddToPlaylist([currentSong.path], anchorFromElement(e.currentTarget))
+              }
+              disabled={!currentSong}
+              className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
+              aria-label="把当前歌曲加入歌单"
+              data-no-drag
+            >
+              <Plus size={18} />
+            </button>
+          </Tooltip>
+          <Tooltip label="播放队列">
+            <button
+              onClick={handleOpenQueue}
+              className={cn(
+                'm3-state p-2 rounded-full relative',
+                showQueue ? 'text-white' : 'text-zinc-400 hover:text-white'
+              )}
+              style={showQueue ? { backgroundColor: 'var(--primary-container)' } : undefined}
+              aria-label="播放队列"
+              data-no-drag
+            >
+              <ListMusic size={18} />
+              {queueCount > 0 && (
+                <span
+                  className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full text-[9px] font-semibold flex items-center justify-center tabular-nums"
+                  style={{
+                    backgroundColor: primaryColor,
+                    color: getOnPrimary(primaryColor),
+                  }}
+                >
+                  {queueCount > 99 ? '99+' : queueCount}
+                </span>
+              )}
+            </button>
+          </Tooltip>
+          <VolumeControl onVolumeChange={setVolume} />
+        </div>
 
-      <Suspense fallback={null}>
-        <QueuePanel open={showQueue} onClose={handleCloseQueue} />
-      </Suspense>
+        <Suspense fallback={null}>
+          <QueuePanel open={showQueue} onClose={handleCloseQueue} />
+        </Suspense>
+      </div>
     </div>
   )
 }

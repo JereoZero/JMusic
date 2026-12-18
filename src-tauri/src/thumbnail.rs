@@ -8,8 +8,42 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 use uuid::Uuid;
 
-pub const THUMBNAIL_SMALL_SIZE: u32 = 56;
+/// 列表行内封面档位。
+///
+/// 行内封面是 40 CSS px：Retina（2x）屏上就是 80 物理像素，3x 屏是 120。
+/// 原来的 56px 会被**放大**显示而发糊，112px 可覆盖到 2.8x 设备像素比。
+pub const THUMBNAIL_SMALL_SIZE: u32 = 112;
 pub const THUMBNAIL_LARGE_SIZE: u32 = 200;
+/// 专辑 / 歌单网格卡片与详情头使用的 512px 高清档。
+///
+/// 200px 档只适合播放器背景与 40-48px 的行内封面：专辑网格卡片在宽窗口下会涨到
+/// 220-300px，详情头是 160px，用 200px 的图会被**放大**显示，观感发糊。
+pub const THUMBNAIL_XLARGE_SIZE: u32 = 512;
+
+/// JPEG 质量：尺寸越大越不能省压缩率，否则缩放到位了也会糊。
+///
+/// `write_to(ImageFormat::Jpeg)` 用的是编码器默认质量（约 75），对 200px 以上的
+/// 封面会留下明显的块状压缩痕迹 —— 这正是「专辑图发糊」的一部分来源。
+fn jpeg_quality(size: u32) -> u8 {
+    if size <= 64 {
+        80
+    } else if size <= 256 {
+        86
+    } else {
+        92
+    }
+}
+
+/// 缩放滤镜：小图用 Triangle（快 3-5 倍且肉眼无差），大图用 Lanczos3 保证锐度。
+fn resize_filter(size: u32) -> image::imageops::FilterType {
+    if size <= 64 {
+        image::imageops::FilterType::Triangle
+    } else if size >= 400 {
+        image::imageops::FilterType::Lanczos3
+    } else {
+        image::imageops::FilterType::CatmullRom
+    }
+}
 
 /// 缩略图目录（进程内缓存一次解析结果）。
 ///
@@ -71,12 +105,20 @@ fn parse_thumbnail_filename(name: &str) -> Option<(&str, u64, u32)> {
     let stem = name.strip_suffix(".jpg")?;
     let mut parts = stem.split('_');
     let hash = parts.next()?;
-    // hash 是 md5 十六进制串，不含下划线，因此可以按 '_' 切分
-    if hash.len() != 32 {
+    // hash 是 md5 的小写十六进制串，不含下划线，因此可以按 '_' 切分
+    if hash.len() != 32
+        || !hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
         return None;
     }
     let mtime = parts.next()?.parse::<u64>().ok()?;
     let size = parts.next()?.parse::<u32>().ok()?;
+    // 必须恰好三段：多出的段说明不是本程序生成的文件（清理时不能误删）
+    if parts.next().is_some() {
+        return None;
+    }
     Some((hash, mtime, size))
 }
 
@@ -121,6 +163,21 @@ pub fn get_thumbnail_base64(song_path: &str, size: u32) -> Option<String> {
     }
 }
 
+/// 把 RGB8 像素编码成 JPEG 字节（纯内存操作，不碰磁盘，便于单测）。
+fn encode_jpeg(rgb: &image::RgbImage, quality: u8) -> Result<Vec<u8>, String> {
+    let mut buffer = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buffer, quality);
+    image::ImageEncoder::write_image(
+        encoder,
+        rgb.as_raw(),
+        rgb.width(),
+        rgb.height(),
+        image::ExtendedColorType::Rgb8,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(buffer)
+}
+
 pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result<String, String> {
     // 封面来自用户本地文件，属于不可信输入：限制解码尺寸/内存，避免
     // 「几 KB 的压缩图解出几十 GB 像素」的 decompression bomb 拖垮进程。
@@ -136,12 +193,8 @@ pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result
     let img = reader.decode().map_err(|e| e.to_string())?;
 
     // 小尺寸缩略图用 Triangle 滤镜（线性插值），比 Lanczos3 快 3-5 倍且质量足够
-    // 大尺寸用 CatmullRom（三次卷积），质量与性能平衡
-    let filter = if size <= THUMBNAIL_SMALL_SIZE {
-        image::imageops::FilterType::Triangle
-    } else {
-        image::imageops::FilterType::CatmullRom
-    };
+    // 大尺寸用 CatmullRom / Lanczos3（三次卷积），质量与性能平衡
+    let filter = resize_filter(size);
 
     let thumbnail = img.resize_to_fill(size, size, filter);
 
@@ -155,12 +208,8 @@ pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result
     // 旧文件由 cleanup_orphan_thumbnails 在扫描结束时统一回收——由于路径由当前
     // mtime 推导，旧文件不会被读取，只占磁盘，不影响正确性。
 
-    let mut buffer = Vec::new();
-    let mut cursor = Cursor::new(&mut buffer);
-
-    thumbnail
-        .write_to(&mut cursor, image::ImageFormat::Jpeg)
-        .map_err(|e| e.to_string())?;
+    // 显式转 RGB8 再编码：JPEG 不支持 alpha，且要按尺寸给质量（默认 75 会糊）。
+    let buffer = encode_jpeg(&thumbnail.to_rgb8(), jpeg_quality(size))?;
 
     // 原子写入：先写同目录临时文件再 rename。直接 File::create + write 在进程
     // 中途退出时会留下截断的 JPEG，而 get_thumbnail_base64 只判断 exists()，
@@ -321,6 +370,65 @@ mod tests {
             parse_thumbnail_filename(&format!("{}_123_abc.jpg", "0".repeat(32))).is_none(),
             "尺寸非数字"
         );
+        assert!(
+            parse_thumbnail_filename(&format!("{}_123_56_extra.jpg", "0".repeat(32))).is_none(),
+            "多余段（非本程序命名）"
+        );
+        assert!(
+            parse_thumbnail_filename(&format!("{}_123_56.jpg", "g".repeat(32))).is_none(),
+            "hash 含非十六进制字符"
+        );
+    }
+
+    #[test]
+    fn test_quality_and_filter_scale_with_size() {
+        // 尺寸越大质量越高：专辑卡片（512）必须比行内小图压缩得更轻
+        assert_eq!(jpeg_quality(64), 80);
+        assert_eq!(jpeg_quality(THUMBNAIL_SMALL_SIZE), 86);
+        assert_eq!(jpeg_quality(THUMBNAIL_LARGE_SIZE), 86);
+        assert_eq!(jpeg_quality(THUMBNAIL_XLARGE_SIZE), 92);
+        assert!(jpeg_quality(THUMBNAIL_XLARGE_SIZE) > jpeg_quality(THUMBNAIL_SMALL_SIZE));
+
+        assert!(matches!(
+            resize_filter(64),
+            image::imageops::FilterType::Triangle
+        ));
+        assert!(matches!(
+            resize_filter(THUMBNAIL_SMALL_SIZE),
+            image::imageops::FilterType::CatmullRom
+        ));
+        assert!(matches!(
+            resize_filter(THUMBNAIL_XLARGE_SIZE),
+            image::imageops::FilterType::Lanczos3
+        ));
+    }
+
+    #[test]
+    fn test_small_size_covers_retina_row_cover() {
+        // 行内封面 40 CSS px，2x 屏 = 80 物理像素：缩略图不得小于它，否则会被放大发糊。
+        // 编译期断言：改小 THUMBNAIL_SMALL_SIZE 时直接构建失败。
+        const ROW_COVER_CSS_PX: u32 = 40;
+        const _: () = assert!(THUMBNAIL_SMALL_SIZE >= ROW_COVER_CSS_PX * 2);
+    }
+
+    #[test]
+    fn test_encode_jpeg_keeps_dimensions() {
+        // 编码路径改成显式 RGB8 + 指定质量后，尺寸必须原样保留
+        let mut img = image::RgbImage::new(64, 48);
+        for (x, y, pixel) in img.enumerate_pixels_mut() {
+            *pixel = image::Rgb([(x % 256) as u8, (y % 256) as u8, 128]);
+        }
+        let bytes = encode_jpeg(&img, jpeg_quality(THUMBNAIL_XLARGE_SIZE)).unwrap();
+        let decoded = image::load_from_memory(&bytes).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (64, 48));
+    }
+
+    #[test]
+    fn test_parse_thumbnail_filename_accepts_xlarge() {
+        let hash = path_to_hash("/music/test.mp3");
+        let name = thumbnail_filename(&hash, 1700000000, THUMBNAIL_XLARGE_SIZE);
+        let (_, _, size) = parse_thumbnail_filename(&name).expect("512 档文件名应可解析");
+        assert_eq!(size, THUMBNAIL_XLARGE_SIZE);
     }
 
     #[test]

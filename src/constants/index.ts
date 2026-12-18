@@ -14,6 +14,7 @@ export const AUDIO_FORMATS = {
     'm4a',
     'aac',
     'alac',
+    'dsd',
     'dsf',
     'dff',
     'aif',

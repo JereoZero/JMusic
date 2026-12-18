@@ -1,14 +1,15 @@
-import { X, ChevronDown } from 'lucide-react'
+import { X, ChevronDown, ChevronLeft } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useCoverStore } from '../stores/coverStore'
+import { useSongCover } from '../hooks/useSongCover'
 import { useThemeStore } from '../stores/themeStore'
 import { THEMES, getOnPrimary } from '../config/themes'
 import api from '../api'
 import LyricParser from 'lrc-file-parser'
 import { createErrorHandler } from '../utils/errorHandler'
-import { useOperationLogStore } from '../stores/operationLogStore'
 import { cn } from '../utils/cn'
+import { useOperationLogStore } from '../stores/operationLogStore'
 import { motion, AnimatePresence } from 'framer-motion'
 
 interface LyricsViewProps {
@@ -48,8 +49,48 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   const bgColor = useCoverStore((s) => s.colors.lyrics) || '#181818'
   const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
 
+  // 歌词页封面是 280×280，coverStore 里的 200px 图会被放大而发糊：
+  // 单独取 512px 高清档，拿到前先用 200px 顶上（避免空白闪烁）
+  const { cover: hdCover } = useSongCover(currentSong?.path, 'xlarge')
+  const coverSrc = hdCover ?? coverBase64
+
   // isPaused 直接派生自 isPlaying，无需独立 state（避免额外渲染）
   const isPaused = !isPlaying
+
+  // ---- 退场：先播完淡出动画再真正卸载 ----
+  // 原来点叉 / 点左边缘 / 按 Esc 都是瞬间消失，观感很突兀。
+  const [closing, setClosing] = useState(false)
+  const closeTimerRef = useRef<number | null>(null)
+
+  const handleClose = useCallback(() => {
+    if (closing) return
+    setClosing(true)
+    closeTimerRef.current = window.setTimeout(onClose, 200)
+  }, [closing, onClose])
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current)
+    }
+  }, [])
+
+  // Esc 也走退场动画；capture 阶段先于全局 ESC 热键（清空搜索 / 退出设置）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      handleClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [handleClose])
+
+  const rootClassName = cn(
+    'h-full flex relative overflow-hidden',
+    'transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.3,0,0.8,0.15)]',
+    closing ? 'opacity-0 scale-[0.985] translate-y-2 pointer-events-none' : 'opacity-100'
+  )
 
   // 外部订阅 currentTime，仅在歌词行变化时触发 React 重渲染（避免 60fps 重渲染）
   useEffect(() => {
@@ -259,12 +300,18 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
 
   if (!currentSong) {
     return (
-      <div className="h-full flex flex-col items-center justify-center bg-black/20 text-zinc-600">
+      <div
+        className={cn(
+          'h-full flex flex-col items-center justify-center bg-black/20 text-zinc-600',
+          'transition-opacity duration-200',
+          closing ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        )}
+      >
         <p>暂无歌曲</p>
         <motion.button
           whileHover={{ scale: 1.03 }}
           whileTap={{ scale: 0.97 }}
-          onClick={onClose}
+          onClick={handleClose}
           className="mt-4 px-4 py-2 rounded-full bg-white/5 hover:bg-white/10 transition-colors text-sm"
         >
           返回
@@ -278,7 +325,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   const album = currentSong.album || '未知专辑'
 
   return (
-    <div className="h-full flex relative overflow-hidden">
+    <div className={rootClassName}>
       {/* C13 修复：背景层降到 300ms，减少 repaint 时长 */}
       <div
         className="absolute inset-0 transition-colors duration-300"
@@ -290,23 +337,28 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
 
       {/* 内容层 */}
       <div className="relative h-full w-full flex">
-        {/* 最左侧功能栏点击区域 - 退出歌词（仅鼠标手势，键盘用户使用右上角关闭按钮） */}
-        <div
-          className="absolute left-0 top-0 bottom-0 w-16 z-20 cursor-pointer"
-          onClick={onClose}
-          title="点击返回"
-          aria-hidden={true}
-        />
+        {/* 最左侧返回区：悬停时浮现箭头，点击带动画退出歌词 */}
+        <button
+          type="button"
+          onClick={handleClose}
+          className="group absolute left-0 top-0 bottom-0 w-16 z-20 flex items-center justify-start pl-2 cursor-pointer"
+          aria-label="返回"
+          title="返回 (Esc)"
+        >
+          <span className="m3-state w-10 h-10 rounded-full flex items-center justify-center text-zinc-400 group-hover:text-white opacity-0 -translate-x-1 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)] group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0">
+            <ChevronLeft size={22} />
+          </span>
+        </button>
 
         {/* 关闭按钮 */}
         <motion.button
-          whileHover={{ scale: 1.1 }}
-          whileTap={{ scale: 0.9 }}
-          onClick={onClose}
-          className="absolute top-9 right-4 p-2 rounded-full hover:bg-white/10 transition-colors z-30 text-zinc-500 hover:text-white"
+          whileHover={{ scale: 1.08 }}
+          whileTap={{ scale: 0.92 }}
+          onClick={handleClose}
+          className="m3-state absolute top-8 right-4 p-2.5 rounded-full z-30 text-zinc-400 hover:text-white"
           aria-label="关闭歌词"
         >
-          <X size={24} />
+          <X size={22} />
         </motion.button>
 
         {/* 左侧专辑区域 */}
@@ -316,14 +368,19 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
             <motion.div
               animate={{ scale: isPaused ? 200 / 280 : 1 }}
               transition={{ duration: 0.4, ease: [0.34, 1.56, 0.64, 1] }}
-              className="rounded-lg overflow-hidden bg-white/5 border border-white/10 flex items-center justify-center cursor-pointer select-none"
-              style={{ width: 280, height: 280, transformOrigin: 'center' }}
+              className="m3-state rounded-[24px] overflow-hidden bg-white/5 border border-white/10 flex items-center justify-center cursor-pointer select-none"
+              style={{
+                width: 280,
+                height: 280,
+                transformOrigin: 'center',
+                boxShadow: '0 24px 60px -24px rgba(0,0,0,0.8)',
+              }}
               onClick={handleCoverClick}
               title={isPaused ? '点击播放' : '点击暂停'}
             >
-              {coverBase64 ? (
+              {coverSrc ? (
                 <img
-                  src={`data:image/jpeg;base64,${coverBase64}`}
+                  src={`data:image/jpeg;base64,${coverSrc}`}
                   alt={title}
                   className="w-full h-full object-cover"
                   draggable={false}
@@ -396,13 +453,13 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                       ref={isCurrent ? currentLineRef : null}
                       onClick={handleLyricClick}
                       className={cn(
-                        'py-4 px-4 rounded-xl cursor-pointer mb-2',
-                        'transition-[color,transform,opacity] duration-500 ease-in-out',
+                        'py-4 px-5 rounded-[24px] cursor-pointer mb-2',
+                        'transition-[color,transform,opacity,background-color] duration-500 ease-[cubic-bezier(0.2,0,0,1)]',
                         isCurrent
-                          ? 'text-white text-3xl font-medium scale-110'
+                          ? 'text-white text-3xl font-semibold scale-110'
                           : isPast
-                            ? 'text-zinc-700 text-2xl hover:text-zinc-500'
-                            : 'text-zinc-600 text-2xl hover:text-zinc-400 hover:bg-white/[0.04]'
+                            ? 'text-zinc-600 text-2xl hover:text-zinc-400'
+                            : 'text-zinc-500 text-2xl hover:text-zinc-300 hover:bg-white/[0.04]'
                       )}
                       style={opacity < 1 ? { opacity } : undefined}
                     >
@@ -421,7 +478,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   exit={{ opacity: 0, y: 10 }}
                   transition={{ duration: 0.2 }}
                   onClick={handleResumeFollow}
-                  className="absolute bottom-6 right-8 flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium"
+                  className="m3-state absolute bottom-6 right-8 flex items-center gap-1.5 px-4 h-9 rounded-full text-xs font-semibold"
                   style={{
                     backgroundColor: primaryColor,
                     color: getOnPrimary(primaryColor),

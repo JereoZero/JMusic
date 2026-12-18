@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/shallow'
 import { Heart, Play } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
+import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
@@ -17,6 +18,7 @@ export default function LikedView() {
 
   const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
+  const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const {
     songs,
     isLoading,
@@ -85,13 +87,14 @@ export default function LikedView() {
           filteredAndSortedSongs.length > 0 ? (
             <button
               onClick={handlePlayAll}
-              className="flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-[13px] font-semibold transition-opacity hover:opacity-90 active:opacity-80"
+              className="m3-state flex items-center gap-1.5 h-10 px-5 rounded-full text-[13px] font-semibold active:scale-95"
               style={{
                 backgroundColor: primaryColor,
                 color: getOnPrimary(primaryColor),
+                boxShadow: `0 10px 24px -12px ${primaryColor}`,
               }}
             >
-              <Play size={14} className="fill-current" />
+              <Play size={15} className="fill-current" />
               播放全部
             </button>
           ) : null
@@ -108,6 +111,7 @@ export default function LikedView() {
         onToggleHidden={toggleHidden}
         onBatchLike={batchToggleLike}
         onBatchHide={batchToggleHidden}
+        onBatchAddToPlaylist={openAddToPlaylist}
         showHeader
         onTitleSort={handleTitleSort}
         onAlbumSort={handleAlbumSort}

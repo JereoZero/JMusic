@@ -25,8 +25,22 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '我喜欢' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '播放历史' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '本地音乐' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '专辑' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '歌单' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '已隐藏' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '设置' })).toBeInTheDocument()
+  })
+
+  it('点击专辑应该调用 onViewChange', () => {
+    render(<Sidebar {...defaultProps} />)
+    fireEvent.click(screen.getByRole('button', { name: '专辑' }))
+    expect(defaultProps.onViewChange).toHaveBeenCalledWith('albums')
+  })
+
+  it('点击歌单应该调用 onViewChange', () => {
+    render(<Sidebar {...defaultProps} />)
+    fireEvent.click(screen.getByRole('button', { name: '歌单' }))
+    expect(defaultProps.onViewChange).toHaveBeenCalledWith('playlists')
   })
 
   it('点击我喜欢应该调用 onViewChange', () => {

@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/shallow'
 import { Music } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
+import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
@@ -35,6 +36,7 @@ export default function LocalView() {
   )
   const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
+  const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const [searchInput, setSearchInput] = usePersistedSearch('local')
 
   const searchQuery = useDebouncedValue(searchInput, 300)
@@ -81,6 +83,7 @@ export default function LocalView() {
         onToggleHidden={toggleHidden}
         onBatchLike={batchToggleLike}
         onBatchHide={batchToggleHidden}
+        onBatchAddToPlaylist={openAddToPlaylist}
         showHeader
         onTitleSort={handleTitleSort}
         onAlbumSort={handleAlbumSort}

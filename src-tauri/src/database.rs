@@ -23,6 +23,31 @@ fn nearest_existing_ancestor(path: &std::path::Path) -> Option<std::path::PathBu
     None
 }
 
+/// 祖先链上是否存在**悬空符号链接**（`lstat` 是链接、但跟随目标后不可达）。
+///
+/// 二级文件夹以符号链接的形式挂在曲库根下；外接盘未挂载时，该链接本身仍在，
+/// 但 `exists()`（跟随目标）返回 `false`。这类「不存在」是**环境暂时不可达**，
+/// 而不是用户删除了文件/目录，必须与真实删除区分开。
+///
+/// 判定方式：沿祖先链向上，遇到真实存在的目录即可停止（其上方的祖先必然可达）；
+/// 只要途中发现某个目录不存在但 `lstat` 报告它是符号链接，就说明链断在这里。
+fn has_dangling_symlink_ancestor(path: &std::path::Path) -> bool {
+    let mut cur = path.parent();
+    while let Some(dir) = cur {
+        if dir.exists() {
+            return false;
+        }
+        if std::fs::symlink_metadata(dir)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        cur = dir.parent();
+    }
+    false
+}
+
 /// 判断一个「文件不存在」的路径是否可以**确定**为已被删除，从而安全地清理其 DB 记录。
 ///
 /// 判定成立条件（任一）：
@@ -34,10 +59,14 @@ fn nearest_existing_ancestor(path: &std::path::Path) -> Option<std::path::PathBu
 ///    可达、文件确实没了，可以清理。
 ///
 /// 若都不成立则一律跳过：外接盘/网络盘未挂载、或二级文件夹的符号链接目标临时
-/// 不可达时，该区域下**所有**歌曲的 `Path::exists()` 都会返回 `false`，而最近存在的
-/// 祖先会落在曲库根**之外**（如 `/Volumes`）。若据此清理，会把整盘歌曲连同
-/// `liked_songs` / `play_counts` / `play_history`（经 FK ON DELETE CASCADE）
-/// 一并永久删除，而源文件其实并未删除——属于不可恢复的数据丢失。
+/// 不可达时，该区域下**所有**歌曲的 `Path::exists()` 都会返回 `false`。若据此清理，
+/// 会把整盘歌曲连同 `liked_songs` / `play_counts` / `play_history`
+/// （经 FK ON DELETE CASCADE）一并永久删除，而源文件其实并未删除——属于不可恢复
+/// 的数据丢失。
+///
+/// ⚠️ 二级文件夹的符号链接目标不可达时，最近存在的祖先**仍会落在曲库根内**
+/// （链接就挂在根下），单靠条件 2 会误判为「已删除」。因此条件 2 之前必须先排除
+/// 悬空符号链接祖孙链（见 [`has_dangling_symlink_ancestor`]）。
 ///
 /// 缺少条件 2 时，整目录被删的歌曲记录将**永不清理**（列表可见、播放/收藏/删除
 /// 却全被路径校验拒绝），见 #3。
@@ -49,6 +78,11 @@ fn is_path_confirmably_deleted(path: &str, music_root: Option<&std::path::Path>)
         if parent.exists() {
             return true;
         }
+    }
+
+    // 祖先链断在悬空符号链接上（外接盘未挂载的二级文件夹）→ 环境不可达，不是删除
+    if has_dangling_symlink_ancestor(file_path) {
+        return false;
     }
 
     // 父目录也不存在：只有当最近存在的祖先仍在曲库根内，才说明「曲库区域可达、
@@ -147,6 +181,12 @@ pub enum DatabaseError {
     Io(#[from] std::io::Error),
     #[error("迁移错误: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
+    /// 参数校验失败（如歌单名称为空/超长），消息直接面向用户展示
+    #[error("{0}")]
+    InvalidInput(String),
+    /// 目标记录不存在（如歌单已被删除）
+    #[error("{0}")]
+    NotFound(String),
 }
 
 /// `INSERT ... ON CONFLICT(path)` 的更新子句。
@@ -178,6 +218,9 @@ fn upsert_conflict_clause(is_placeholder: bool) -> &'static str {
 /// 播放历史上限（轮转封顶）。前端历史视图最多展示数百条，一万条足够回溯；
 /// 超出后按 played_at 丢最旧行，防止该表随使用时长无上限膨胀。
 const PLAY_HISTORY_MAX: i64 = 10_000;
+
+/// 歌单名称长度上限（按 Unicode 字符计，足够常见中英文歌单名）。
+const PLAYLIST_NAME_MAX_CHARS: usize = 60;
 
 /// 播放历史写入计数：轮转不必每次播放都跑一遍 1 万行的 NOT IN 删除，
 /// 每 100 次（以及进程内首次写入）清理一次即可，最多多保留 99 行。
@@ -447,6 +490,10 @@ impl Database {
         for chunk in songs.chunks(100) {
             let mut tx = self.pool.begin().await?;
             let mut batch_ok = true;
+            // 本批累计数：**只有事务提交成功才计入总数**。
+            // 直接累加到 count 会让「前一组成功、后一组失败」的批次在回滚后
+            // 被逐条重插时再累加一次，导致返回的入库数虚高（影响 ScanSummary）。
+            let mut chunk_count = 0usize;
 
             // 占位记录与非占位记录走不同的冲突更新策略（见 upsert_conflict_clause）
             for is_placeholder in [false, true] {
@@ -475,7 +522,7 @@ impl Database {
                 query_builder.push(upsert_conflict_clause(is_placeholder));
 
                 match query_builder.build().execute(&mut *tx).await {
-                    Ok(result) => count += result.rows_affected() as usize,
+                    Ok(result) => chunk_count += result.rows_affected() as usize,
                     Err(e) => {
                         error!("Batch upsert failed ({} songs): {}", chunk.len(), e);
                         batch_ok = false;
@@ -486,10 +533,12 @@ impl Database {
 
             if batch_ok {
                 tx.commit().await?;
+                count += chunk_count;
                 continue;
             }
 
-            // 回退到逐条插入以保证部分成功
+            // 回退到逐条插入以保证部分成功。前几组的计数已随事务回滚作废，重新统计。
+            chunk_count = 0;
             if let Err(rb_err) = tx.rollback().await {
                 warn!(
                     "Failed to rollback transaction after batch upsert failure: {}",
@@ -515,7 +564,7 @@ impl Database {
                     .execute(&self.pool)
                     .await
                 {
-                    Ok(_) => count += 1,
+                    Ok(_) => chunk_count += 1,
                     Err(e) => {
                         errors += 1;
                         error!(
@@ -526,6 +575,7 @@ impl Database {
                     }
                 }
             }
+            count += chunk_count;
         }
 
         info!(
@@ -706,7 +756,7 @@ impl Database {
                 s.album
             FROM play_history h
             JOIN songs s ON h.path = s.path
-            ORDER BY h.played_at DESC
+            ORDER BY h.played_at DESC, h.id DESC
             LIMIT ?
             "#,
         )
@@ -1223,6 +1273,257 @@ impl Database {
         Ok(count)
     }
 
+    // ==================== 歌单管理 ====================
+
+    /// 校验并规范化歌单名称：去首尾空白、非空、长度有上限。
+    fn normalize_playlist_name(name: &str) -> Result<String, DatabaseError> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(DatabaseError::InvalidInput("歌单名称不能为空".to_string()));
+        }
+        if trimmed.chars().count() > PLAYLIST_NAME_MAX_CHARS {
+            return Err(DatabaseError::InvalidInput(format!(
+                "歌单名称不能超过 {} 个字符",
+                PLAYLIST_NAME_MAX_CHARS
+            )));
+        }
+        Ok(trimmed.to_string())
+    }
+
+    /// 创建歌单，返回新歌单摘要（0 首、无封面）。
+    pub async fn create_playlist(&self, name: &str) -> Result<PlaylistSummary, DatabaseError> {
+        let name = Self::normalize_playlist_name(name)?;
+        let id = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO playlists (id, name) VALUES (?, ?)")
+            .bind(&id)
+            .bind(&name)
+            .execute(&self.pool)
+            .await?;
+        debug!("Created playlist: {} ({})", name, id);
+        Ok(PlaylistSummary {
+            id,
+            name,
+            song_count: 0,
+            cover_path: None,
+        })
+    }
+
+    /// 重命名歌单（同步刷新 updated_at 供列表排序）。
+    pub async fn rename_playlist(&self, id: &str, name: &str) -> Result<(), DatabaseError> {
+        let name = Self::normalize_playlist_name(name)?;
+        let result = sqlx::query(
+            "UPDATE playlists SET name = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?",
+        )
+        .bind(&name)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(DatabaseError::NotFound("歌单不存在或已被删除".to_string()));
+        }
+        Ok(())
+    }
+
+    /// 删除歌单（playlist_songs 经外键 ON DELETE CASCADE 一并清理）。
+    pub async fn delete_playlist(&self, id: &str) -> Result<(), DatabaseError> {
+        let result = sqlx::query("DELETE FROM playlists WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        if result.rows_affected() == 0 {
+            return Err(DatabaseError::NotFound("歌单不存在或已被删除".to_string()));
+        }
+        Ok(())
+    }
+
+    /// 获取全部歌单摘要（最近更新的在前；含曲目数与封面代表曲目）。
+    ///
+    /// cover_path 取歌单内 position 最小的歌曲路径（前端用该曲封面做歌单封面）。
+    /// 计数与封面都只取仍存在于 songs 的行 —— 关联表有外键级联，正常不会出现孤儿，
+    /// 这里 JOIN 兜底保证口径与「歌单详情」列表一致。
+    pub async fn get_playlists(&self) -> Result<Vec<PlaylistSummary>, DatabaseError> {
+        let playlists = sqlx::query_as::<_, PlaylistSummary>(
+            r#"
+            SELECT
+                p.id,
+                p.name,
+                (SELECT COUNT(*)
+                   FROM playlist_songs ps
+                   JOIN songs s ON s.path = ps.path
+                  WHERE ps.playlist_id = p.id) AS song_count,
+                (SELECT ps.path
+                   FROM playlist_songs ps
+                  WHERE ps.playlist_id = p.id
+                  ORDER BY ps.position ASC, ps.added_at ASC, ps.rowid ASC
+                  LIMIT 1) AS cover_path
+            FROM playlists p
+            ORDER BY p.updated_at DESC, p.rowid DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(playlists)
+    }
+
+    /// 获取歌单内歌曲（按加入顺序 / position 升序）。
+    pub async fn get_playlist_songs(&self, playlist_id: &str) -> Result<Vec<Song>, DatabaseError> {
+        let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM playlists WHERE id = ?")
+            .bind(playlist_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        if exists.is_none() {
+            return Err(DatabaseError::NotFound("歌单不存在或已被删除".to_string()));
+        }
+
+        let songs = sqlx::query_as::<_, Song>(
+            r#"
+            SELECT
+                s.id,
+                s.title,
+                s.artist,
+                s.album,
+                s.duration,
+                s.path,
+                NULL as cover,
+                s.created_at
+            FROM playlist_songs ps
+            JOIN songs s ON s.path = ps.path
+            WHERE ps.playlist_id = ?
+            ORDER BY ps.position ASC, ps.added_at ASC, ps.rowid ASC
+            "#,
+        )
+        .bind(playlist_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(songs)
+    }
+
+    /// 向歌单批量添加歌曲，返回实际新增数。
+    ///
+    /// - 输入路径去重并保持顺序；
+    /// - 仅添加已入库歌曲（EXISTS 守卫，避免触发外键失败）；
+    /// - 已在歌单中的歌曲由 `INSERT OR IGNORE` 跳过（(playlist_id, path) 主键）；
+    /// - 新歌 position 从当前最大值 +1 递增，保证追加在末尾、原有顺序不变。
+    pub async fn add_songs_to_playlist(
+        &self,
+        playlist_id: &str,
+        paths: &[String],
+    ) -> Result<usize, DatabaseError> {
+        let mut tx = self.pool.begin().await?;
+
+        let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM playlists WHERE id = ?")
+            .bind(playlist_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if exists.is_none() {
+            return Err(DatabaseError::NotFound("歌单不存在或已被删除".to_string()));
+        }
+
+        let max_position: Option<i64> =
+            sqlx::query_scalar("SELECT MAX(position) FROM playlist_songs WHERE playlist_id = ?")
+                .bind(playlist_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let mut next_position = max_position.map(|p| p + 1).unwrap_or(0);
+
+        let mut seen = std::collections::HashSet::new();
+        let mut added = 0usize;
+
+        for path in paths {
+            if !seen.insert(path.as_str()) {
+                continue;
+            }
+            let result = sqlx::query(
+                r#"
+                INSERT OR IGNORE INTO playlist_songs (playlist_id, path, position)
+                SELECT ?1, ?2, ?3
+                WHERE EXISTS (SELECT 1 FROM songs WHERE path = ?2)
+                "#,
+            )
+            .bind(playlist_id)
+            .bind(path)
+            .bind(next_position)
+            .execute(&mut *tx)
+            .await?;
+            if result.rows_affected() > 0 {
+                added += 1;
+                next_position += 1;
+            }
+        }
+
+        if added > 0 {
+            sqlx::query("UPDATE playlists SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?")
+                .bind(playlist_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        tx.commit().await?;
+        debug!("Added {} song(s) to playlist {}", added, playlist_id);
+        Ok(added)
+    }
+
+    /// 从歌单移除单曲（幂等：歌曲不在歌单时不报错）。
+    pub async fn remove_song_from_playlist(
+        &self,
+        playlist_id: &str,
+        path: &str,
+    ) -> Result<(), DatabaseError> {
+        let mut tx = self.pool.begin().await?;
+        let result = sqlx::query("DELETE FROM playlist_songs WHERE playlist_id = ? AND path = ?")
+            .bind(playlist_id)
+            .bind(path)
+            .execute(&mut *tx)
+            .await?;
+        if result.rows_affected() > 0 {
+            sqlx::query("UPDATE playlists SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?")
+                .bind(playlist_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// 从歌单批量移除歌曲，返回实际移除数。
+    pub async fn remove_songs_from_playlist(
+        &self,
+        playlist_id: &str,
+        paths: &[String],
+    ) -> Result<usize, DatabaseError> {
+        if paths.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = self.pool.begin().await?;
+        let mut removed = 0usize;
+
+        for chunk in paths.chunks(400) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let sql = format!(
+                "DELETE FROM playlist_songs WHERE playlist_id = ? AND path IN ({})",
+                placeholders
+            );
+            let mut query = sqlx::query(&sql);
+            query = query.bind(playlist_id);
+            for path in chunk {
+                query = query.bind(path);
+            }
+            let result = query.execute(&mut *tx).await?;
+            removed += result.rows_affected() as usize;
+        }
+
+        if removed > 0 {
+            sqlx::query("UPDATE playlists SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?")
+                .bind(playlist_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        tx.commit().await?;
+        debug!("Removed {} song(s) from playlist {}", removed, playlist_id);
+        Ok(removed)
+    }
+
     // ==================== 设置管理 ====================
 
     /// 获取设置
@@ -1278,6 +1579,19 @@ impl Database {
 
         Ok(Self { pool })
     }
+}
+
+/// 歌单摘要（列表页展示用；曲目明细由 `get_playlist_songs` 返回）
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, TS)]
+#[ts(export)]
+pub struct PlaylistSummary {
+    pub id: String,
+    pub name: String,
+    /// 歌单内仍存在于曲库的曲目数
+    #[ts(type = "number")]
+    pub song_count: i64,
+    /// 封面代表曲目（position 最小的歌曲路径；空歌单为 None）
+    pub cover_path: Option<String>,
 }
 
 /// 播放历史数据结构
@@ -1437,6 +1751,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_upsert_songs_fallback_counts_once() {
+        // 回归：占位组批量失败时，先前已计入的非占位组会随事务回滚，
+        // 旧的累加方式在逐条重插后还会再加一次 —— 返回的入库数虚高，
+        // 直接让 ScanSummary 的「成功入库 N 首」失真。
+        let (db, _tmp) = setup_db().await;
+
+        let real = make_song("/music/real.mp3", "Real"); // 非占位组，先执行成功
+        let mut ph1 = make_song("/music/p1.ncm", "P1");
+        ph1.is_placeholder = true;
+        let mut ph2 = make_song("/music/p2.ncm", "P2");
+        ph2.is_placeholder = true;
+        ph2.id = ph1.id.clone(); // 主键冲突 → 占位组整批失败，触发逐条回退
+
+        let (success, errors) = db.upsert_songs(&[real, ph1, ph2]).await.unwrap();
+
+        assert_eq!(success, 2, "实际入库 real + ph1，返回值不得重复计数");
+        assert_eq!(errors, 1, "ph2 主键冲突应计入 errors");
+        assert_eq!(db.get_songs().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
     async fn test_legacy_cover_queries() {
         // 新封面格式是 `file:` token；旧库里的 base64 需要能被单独筛出并迁移。
         let (db, _tmp) = setup_db().await;
@@ -1573,10 +1908,43 @@ mod tests {
 
         let history = db.get_play_history(None).await.unwrap();
         assert_eq!(history.len(), 2);
-        // ORDER BY played_at DESC，最新在前
+        // 同一秒内的多条记录（CURRENT_TIMESTAMP 只到秒）必须按 id 倒序，
+        // 否则「刚刚播放的」可能排在旧记录后面，与 trim 口径也不一致。
+        assert!(history[0].id > history[1].id, "同一时间戳应新记录在前");
         assert_eq!(history[0].completed, Some(0));
         assert_eq!(history[1].completed, Some(1));
         assert_eq!(history[0].title.as_deref(), Some("HistSong"));
+    }
+
+    #[tokio::test]
+    async fn test_play_history_same_timestamp_orders_newest_first() {
+        let (db, _tmp) = setup_db().await;
+        insert_song(&db, "/music/a.mp3", "A", "X", "Y").await;
+        insert_song(&db, "/music/b.mp3", "B", "X", "Y").await;
+
+        db.add_play_history("/music/a.mp3", 10, false)
+            .await
+            .unwrap();
+        db.add_play_history("/music/b.mp3", 20, false)
+            .await
+            .unwrap();
+        db.add_play_history("/music/a.mp3", 30, true).await.unwrap();
+
+        // 强制三条记录落在同一秒，模拟连续快速切歌
+        sqlx::query("UPDATE play_history SET played_at = '2026-01-01 00:00:00'")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+
+        let history = db.get_play_history(Some(10)).await.unwrap();
+        let ids: Vec<i64> = history.iter().map(|h| h.id).collect();
+        assert_eq!(ids.len(), 3);
+        assert!(
+            ids.windows(2).all(|w| w[0] > w[1]),
+            "同一秒记录应按 id 倒序: {:?}",
+            ids
+        );
+        assert_eq!(history[0].duration, Some(30), "最新一条在最前");
     }
 
     // ===== 外键约束回归测试：播放/喜欢未入库文件时不应抛 FOREIGN KEY constraint failed =====
@@ -1718,6 +2086,66 @@ mod tests {
         assert!(
             db.get_liked_paths().await.unwrap().is_empty(),
             "喜欢记录应随歌曲级联删除"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_cleanup_keeps_songs_under_dangling_symlink() {
+        // 回归（严重）：二级文件夹是符号链接、其目标所在的外接盘未挂载时，
+        // 链接本身仍在但 exists() 为 false。若只用「最近存在的祖先仍在曲库根内」
+        // 判定，会把它当成「整目录被删」——最近存在的祖先正是曲库根本身 ——
+        // 从而误删整盘歌曲连同喜欢/播放历史（不可恢复）。
+        let (db, tmp) = setup_db().await;
+        let music = tmp.path().join("Music");
+        std::fs::create_dir_all(&music).unwrap();
+        db.set_setting("music_folder", music.to_str().unwrap())
+            .await
+            .unwrap();
+
+        // 指向一个不存在的位置，模拟未挂载的外接盘
+        let dangling_target = tmp.path().join("not-mounted").join("album");
+        let link = music.join("ext");
+        std::os::unix::fs::symlink(&dangling_target, &link).unwrap();
+
+        let song_path = link.join("song.mp3");
+        db.upsert_songs(&[make_song(&song_path.to_string_lossy(), "OnUnmountedDrive")])
+            .await
+            .unwrap();
+        db.toggle_like(&song_path.to_string_lossy(), true)
+            .await
+            .unwrap();
+
+        let removed = db.cleanup_nonexistent_songs().await.unwrap();
+
+        assert_eq!(removed, 0, "悬空符号链接下的歌曲不得被清理");
+        assert_eq!(db.get_songs().await.unwrap().len(), 1, "记录应保留");
+        assert!(
+            !db.get_liked_paths().await.unwrap().is_empty(),
+            "喜欢记录不得被级联删除"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_has_dangling_symlink_ancestor() {
+        let tmp = TempDir::new().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let dangling = tmp.path().join("dangling");
+        std::os::unix::fs::symlink(tmp.path().join("nowhere"), &dangling).unwrap();
+
+        assert!(
+            has_dangling_symlink_ancestor(&dangling.join("a.mp3")),
+            "悬空符号链接下的路径应被识别"
+        );
+        assert!(
+            !has_dangling_symlink_ancestor(&real.join("a.mp3")),
+            "真实目录下的路径不应被识别"
+        );
+        assert!(
+            !has_dangling_symlink_ancestor(&real.join("gone").join("a.mp3")),
+            "普通缺失目录（非链接）不应被识别"
         );
     }
 
@@ -2182,5 +2610,203 @@ mod tests {
             db.get_last_played_song().await.unwrap().is_none(),
             "清空历史后不应再有「上次播放」兜底"
         );
+    }
+
+    // ===== 歌单管理 =====
+
+    #[tokio::test]
+    async fn test_playlists_crud_and_ordering() {
+        let (db, _tmp) = setup_db().await;
+        assert!(db.get_playlists().await.unwrap().is_empty());
+
+        let p1 = db.create_playlist("  我的跑步歌单  ").await.unwrap();
+        assert_eq!(p1.name, "我的跑步歌单", "名称应去除首尾空白");
+        assert_eq!(p1.song_count, 0);
+        assert!(p1.cover_path.is_none());
+
+        let p2 = db.create_playlist("通勤").await.unwrap();
+        let list = db.get_playlists().await.unwrap();
+        assert_eq!(list.len(), 2);
+        // 最近创建/更新的在前（同一秒内由 rowid / 毫秒时间戳兜底）
+        assert_eq!(list[0].id, p2.id);
+        assert_eq!(list[1].id, p1.id);
+
+        db.rename_playlist(&p1.id, "夜跑").await.unwrap();
+        let list = db.get_playlists().await.unwrap();
+        assert_eq!(list[0].id, p1.id, "重命名会刷新 updated_at，最近更新在前");
+        assert_eq!(list[0].name, "夜跑");
+
+        db.delete_playlist(&p2.id).await.unwrap();
+        let list = db.get_playlists().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, p1.id);
+    }
+
+    #[tokio::test]
+    async fn test_playlist_name_validation_and_missing_targets() {
+        let (db, _tmp) = setup_db().await;
+        assert!(matches!(
+            db.create_playlist("   ").await,
+            Err(DatabaseError::InvalidInput(_))
+        ));
+        let too_long = "长".repeat(PLAYLIST_NAME_MAX_CHARS + 1);
+        assert!(matches!(
+            db.create_playlist(&too_long).await,
+            Err(DatabaseError::InvalidInput(_))
+        ));
+
+        let p = db.create_playlist("A").await.unwrap();
+        assert!(matches!(
+            db.rename_playlist("no-such-id", "B").await,
+            Err(DatabaseError::NotFound(_))
+        ));
+        assert!(matches!(
+            db.rename_playlist(&p.id, "   ").await,
+            Err(DatabaseError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            db.delete_playlist("no-such-id").await,
+            Err(DatabaseError::NotFound(_))
+        ));
+        assert!(matches!(
+            db.get_playlist_songs("no-such-id").await,
+            Err(DatabaseError::NotFound(_))
+        ));
+        assert!(matches!(
+            db.add_songs_to_playlist("no-such-id", &["/music/a.mp3".to_string()])
+                .await,
+            Err(DatabaseError::NotFound(_))
+        ));
+        // 空歌单详情为 Ok(空)
+        assert!(db.get_playlist_songs(&p.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_playlist_songs_add_dedupes_keeps_order_and_removes() {
+        let (db, _tmp) = setup_db().await;
+        insert_song(&db, "/music/a.mp3", "A", "X", "Y").await;
+        insert_song(&db, "/music/b.mp3", "B", "X", "Y").await;
+        insert_song(&db, "/music/c.mp3", "C", "X", "Y").await;
+        let p = db.create_playlist("歌单").await.unwrap();
+
+        // 重复输入与未入库路径：只新增已入库且不重复的歌曲
+        let added = db
+            .add_songs_to_playlist(
+                &p.id,
+                &[
+                    "/music/a.mp3".to_string(),
+                    "/music/b.mp3".to_string(),
+                    "/music/a.mp3".to_string(),
+                    "/music/unknown.mp3".to_string(),
+                ],
+            )
+            .await
+            .unwrap();
+        assert_eq!(added, 2);
+
+        // 再次添加已有歌曲不重复计入
+        assert_eq!(
+            db.add_songs_to_playlist(&p.id, &["/music/a.mp3".to_string()])
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            db.add_songs_to_playlist(&p.id, &["/music/c.mp3".to_string()])
+                .await
+                .unwrap(),
+            1
+        );
+
+        let songs = db.get_playlist_songs(&p.id).await.unwrap();
+        assert_eq!(
+            songs.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(),
+            vec!["/music/a.mp3", "/music/b.mp3", "/music/c.mp3"],
+            "应按加入顺序（position）排列"
+        );
+
+        // 摘要：数量与封面取首曲
+        let summary = db
+            .get_playlists()
+            .await
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(summary.song_count, 3);
+        assert_eq!(summary.cover_path.as_deref(), Some("/music/a.mp3"));
+
+        // 移除单曲（幂等）
+        db.remove_song_from_playlist(&p.id, "/music/a.mp3")
+            .await
+            .unwrap();
+        db.remove_song_from_playlist(&p.id, "/music/a.mp3")
+            .await
+            .unwrap();
+        let songs = db.get_playlist_songs(&p.id).await.unwrap();
+        assert_eq!(
+            songs.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(),
+            vec!["/music/b.mp3", "/music/c.mp3"]
+        );
+        let summary = db
+            .get_playlists()
+            .await
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(summary.cover_path.as_deref(), Some("/music/b.mp3"));
+
+        // 批量移除
+        let removed = db
+            .remove_songs_from_playlist(
+                &p.id,
+                &["/music/b.mp3".to_string(), "/music/c.mp3".to_string()],
+            )
+            .await
+            .unwrap();
+        assert_eq!(removed, 2);
+        assert!(db.get_playlist_songs(&p.id).await.unwrap().is_empty());
+        let summary = db
+            .get_playlists()
+            .await
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        assert_eq!(summary.song_count, 0);
+        assert!(summary.cover_path.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_playlist_cascades_on_song_and_playlist_delete() {
+        let (db, _tmp) = setup_db().await;
+        insert_song(&db, "/music/a.mp3", "A", "X", "Y").await;
+        insert_song(&db, "/music/b.mp3", "B", "X", "Y").await;
+        let p = db.create_playlist("歌单").await.unwrap();
+        db.add_songs_to_playlist(
+            &p.id,
+            &["/music/a.mp3".to_string(), "/music/b.mp3".to_string()],
+        )
+        .await
+        .unwrap();
+
+        // 删除歌曲记录 → playlist_songs 级联清理，歌单仍在、计数下降（不留孤儿行）
+        sqlx::query("DELETE FROM songs WHERE path = ?")
+            .bind("/music/a.mp3")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let songs = db.get_playlist_songs(&p.id).await.unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].path, "/music/b.mp3");
+
+        // 删除歌单 → 关联行级联清理
+        db.delete_playlist(&p.id).await.unwrap();
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM playlist_songs")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(rows, 0, "删除歌单后不应残留关联行");
     }
 }

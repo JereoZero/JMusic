@@ -7,9 +7,10 @@ interface Searchable {
 }
 
 export function filterSongs(songs: Song[], query: string): Song[] {
-  if (!query.trim()) return songs
+  // 首尾空白不参与匹配：输入框里误敲/为分词键入的首尾空格不应让结果变成 0 首
+  const lowerQuery = query.trim().toLowerCase()
+  if (!lowerQuery) return songs
 
-  const lowerQuery = query.toLowerCase()
   return songs.filter(
     (song) =>
       (song.title || '').toLowerCase().includes(lowerQuery) ||
@@ -19,9 +20,9 @@ export function filterSongs(songs: Song[], query: string): Song[] {
 }
 
 export function filterByQuery<T extends Searchable>(items: T[], query: string): T[] {
-  if (!query.trim()) return items
+  const lowerQuery = query.trim().toLowerCase()
+  if (!lowerQuery) return items
 
-  const lowerQuery = query.toLowerCase()
   return items.filter(
     (item) =>
       (item.title || '').toLowerCase().includes(lowerQuery) ||

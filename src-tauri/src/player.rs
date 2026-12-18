@@ -196,10 +196,6 @@ impl AudioPlayer {
             return Err("Play request superseded".to_string());
         }
 
-        // 先读取音量，再 play，消除 play 与 set_volume 之间的 await 窗口
-        // 避免 manager.play() 后以默认音量 1.0 输出一个 buffer 的爆音
-        let volume = self.state.read().await.volume;
-
         // 停止当前播放
         let mut handle_guard = self.handle.lock().await;
         if self.play_generation.load(Ordering::Acquire) != request_generation {
@@ -209,6 +205,10 @@ impl AudioPlayer {
             );
             return Err("Play request cancelled".to_string());
         }
+        // 在持有 handle 锁内读取音量：set_volume 也是先拿 handle 锁再写 state。
+        // 若在锁外读取，并发 set_volume 可能落在「读取音量」与「写入新 handle」之间，
+        // 导致新音轨仍以旧音量开始播放（UI 显示的音量与实际输出不一致）。
+        let volume = self.state.read().await.volume;
         if let Some(ref mut h) = *handle_guard {
             h.stop(Tween::default());
         }

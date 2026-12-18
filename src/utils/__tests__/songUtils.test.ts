@@ -65,6 +65,13 @@ describe('filterSongs', () => {
   it('should handle empty song list', () => {
     expect(filterSongs([], 'test')).toHaveLength(0)
   })
+
+  it('should ignore leading/trailing whitespace in query', () => {
+    // 回归：输入框里多敲的首尾空格不应让结果变成 0 首
+    expect(filterSongs(songs, ' 晴天 ')).toHaveLength(1)
+    expect(filterSongs(songs, ' 晴天 ')[0].id).toBe('2')
+    expect(filterSongs(songs, '\t周杰伦\n')).toHaveLength(3)
+  })
 })
 
 describe('filterByQuery', () => {
@@ -86,5 +93,9 @@ describe('filterByQuery', () => {
 
   it('empty items with empty query should return empty', () => {
     expect(filterByQuery([], '')).toHaveLength(0)
+  })
+
+  it('should ignore leading/trailing whitespace in query', () => {
+    expect(filterByQuery(items, '  song a  ')).toHaveLength(1)
   })
 })

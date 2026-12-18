@@ -159,6 +159,7 @@ fn main() {
             commands::get_last_played_song,
             commands::get_song_cover,
             commands::get_song_cover_large,
+            commands::get_song_cover_xlarge,
             commands::get_song_covers_batch,
             commands::get_liked_paths,
             commands::get_liked_songs,
@@ -194,6 +195,15 @@ fn main() {
             commands::add_play_history,
             commands::get_play_history,
             commands::clear_play_history,
+            // 歌单
+            commands::get_playlists,
+            commands::get_playlist_songs,
+            commands::create_playlist,
+            commands::rename_playlist,
+            commands::delete_playlist,
+            commands::add_songs_to_playlist,
+            commands::remove_song_from_playlist,
+            commands::remove_songs_from_playlist,
             // 歌词
             commands::get_lyrics,
             // 文件夹选择

@@ -3,6 +3,8 @@ import { Toaster, toast } from 'sonner'
 import { useHotkeys } from 'react-hotkeys-hook'
 import Sidebar from './components/Sidebar'
 import PlayerBar from './components/PlayerBar'
+import SongContextMenu from './components/SongContextMenu'
+import PlaylistPickerPopover from './components/PlaylistPickerPopover'
 import ErrorBoundary from './components/ErrorBoundary'
 import LikedView from './views/LikedView'
 import { APP_CONFIG } from './config'
@@ -15,6 +17,7 @@ import * as api from './api/modules'
 import { createErrorHandler } from './utils/errorHandler'
 import { useDragRegion } from './hooks/useDragRegion'
 import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
+import { HOTKEYS } from './config/hotkeys'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { listen } from '@tauri-apps/api/event'
 import type { ViewType } from './types'
@@ -24,6 +27,8 @@ import type { ScanSummary } from './types/generated/ScanSummary'
 // LyricsView 依赖 lrc-file-parser，SettingsView 体积较大，都无需进首屏关键路径。
 // 首屏默认渲染的 LikedView 保持静态引入，避免组件懒加载反而增加首屏开销。
 const LocalView = lazy(() => import('./views/LocalView'))
+const AlbumsView = lazy(() => import('./views/AlbumsView'))
+const PlaylistsView = lazy(() => import('./views/PlaylistsView'))
 const HiddenView = lazy(() => import('./views/HiddenView'))
 const HistoryView = lazy(() => import('./views/HistoryView'))
 const SettingsView = lazy(() => import('./views/SettingsView'))
@@ -32,6 +37,7 @@ const LyricsView = lazy(() => import('./views/LyricsView'))
 // 拆出后 motion-vendor（gzip 41.6KB）不再进首屏。首次打开才加载，
 // 加载后保持挂载（AnimatePresence 的退出动画依赖组件存活）
 const AlertDialog = lazy(() => import('./components/AlertDialog'))
+const PlaylistDialogs = lazy(() => import('./components/PlaylistDialogs'))
 const ShortcutsHelp = lazy(() => import('./components/ShortcutsHelp'))
 
 // 懒加载视图的占位：沿用项目已有的居中 spinner 写法（见 LyricsView 的加载态）
@@ -81,6 +87,9 @@ function AppContent() {
 
   // C8 修复：订阅全局 coverStore 获取背景色，避免 4 处独立调用 useSongCover+useAlbumColor
   const mainBgColor = useCoverStore((s) => s.colors.main) ?? 'var(--surface-0)'
+  // 边缘（侧栏 / 底栏）也跟着专辑变色，但亮度比内容区更低一档，避免和内容抢视线
+  const sidebarBgColor = useCoverStore((s) => s.colors.sidebar) ?? undefined
+  const playerBarBgColor = useCoverStore((s) => s.colors.playerBar) ?? undefined
 
   // 初始化主题
   useTheme()
@@ -178,7 +187,7 @@ function AppContent() {
   }, [initEventListeners, initMediaSession, restoreLastSong, cleanupEventListeners])
 
   useHotkeys(
-    'space',
+    HOTKEYS.playPause,
     () => {
       togglePlay()
     },
@@ -186,16 +195,16 @@ function AppContent() {
     [togglePlay]
   )
 
-  useHotkeys('mod+left', () => playPrev(), { preventDefault: true, enableOnFormTags: false }, [
+  useHotkeys(HOTKEYS.prev, () => playPrev(), { preventDefault: true, enableOnFormTags: false }, [
     playPrev,
   ])
-  useHotkeys('mod+right', () => playNext(), { preventDefault: true, enableOnFormTags: false }, [
+  useHotkeys(HOTKEYS.next, () => playNext(), { preventDefault: true, enableOnFormTags: false }, [
     playNext,
   ])
 
   // Cmd+F 聚焦当前视图的搜索框
   useHotkeys(
-    'mod+f',
+    HOTKEYS.focusSearch,
     (e) => {
       e.preventDefault()
       const searchInput = document.getElementById('search-input') as HTMLInputElement | null
@@ -207,7 +216,7 @@ function AppContent() {
 
   // Cmd+? 或 Cmd+/ 打开快捷键帮助（表单中也应可用，macOS 系统约定）
   useHotkeys(
-    'mod+/',
+    HOTKEYS.shortcutsHelp,
     (e) => {
       e.preventDefault()
       setShowShortcuts((v) => !v)
@@ -217,7 +226,7 @@ function AppContent() {
 
   // C24 修复：热键回调内读 store，依赖数组只保留 setter，避免切歌/调音量重绑监听
   useHotkeys(
-    'left',
+    HOTKEYS.seekBack,
     () => {
       const { currentTime, currentSong } = usePlayerStore.getState()
       if (currentSong) seek(Math.max(0, currentTime - APP_CONFIG.player.seekStepSecs))
@@ -227,17 +236,24 @@ function AppContent() {
   )
 
   useHotkeys(
-    'right',
+    HOTKEYS.seekForward,
     () => {
       const { currentTime, duration, currentSong } = usePlayerStore.getState()
-      if (currentSong) seek(Math.min(duration, currentTime + APP_CONFIG.player.seekStepSecs))
+      if (!currentSong) return
+      // 时长未知（duration=0）时不能 min(0, ...) 把进度重置回 0：按步进前进，
+      // 后端会按实际可 seek 范围处理
+      const target =
+        duration > 0
+          ? Math.min(duration, currentTime + APP_CONFIG.player.seekStepSecs)
+          : currentTime + APP_CONFIG.player.seekStepSecs
+      seek(target)
     },
     { preventDefault: true, enableOnFormTags: false },
     [seek]
   )
 
   useHotkeys(
-    'up',
+    HOTKEYS.volumeUp,
     () => {
       const v = usePlayerStore.getState().volume
       setVolume(Math.min(1, v + APP_CONFIG.player.volumeStep))
@@ -246,7 +262,7 @@ function AppContent() {
     [setVolume]
   )
   useHotkeys(
-    'down',
+    HOTKEYS.volumeDown,
     () => {
       const v = usePlayerStore.getState().volume
       setVolume(Math.max(0, v - APP_CONFIG.player.volumeStep))
@@ -266,7 +282,7 @@ function AppContent() {
 
   // ESC：优先关闭歌词 → 退出设置 → 清空搜索
   useHotkeys(
-    'esc',
+    HOTKEYS.escape,
     () => {
       if (showLyrics) {
         setShowLyrics(false)
@@ -322,6 +338,10 @@ function AppContent() {
         return <HistoryView />
       case 'local':
         return <LocalView />
+      case 'albums':
+        return <AlbumsView />
+      case 'playlists':
+        return <PlaylistsView />
       case 'hidden':
         return <HiddenView />
       case 'settings':
@@ -349,25 +369,40 @@ function AppContent() {
             onViewChange={handleViewChange}
             onToggleSettings={handleToggleSettings}
             onShowShortcuts={handleShowShortcuts}
+            backgroundColor={sidebarBgColor}
           />
-          <main className="flex-1 overflow-hidden">
+          <main className="flex-1 overflow-hidden min-w-0">
             {/* 视图级错误隔离：单个视图崩溃不影响 Sidebar/PlayerBar，切视图自动重置 */}
             <ErrorBoundary
               key={showLyrics ? 'lyrics' : currentView}
               fullScreen={false}
               title="页面加载出错"
             >
-              <Suspense fallback={<ViewLoadingFallback />}>{renderView()}</Suspense>
+              {/* M3 Expressive 视图入场：淡入 + 轻微上浮（尊重 reduce-motion） */}
+              <div key={showLyrics ? 'lyrics-view' : currentView} className="view-enter h-full">
+                <Suspense fallback={<ViewLoadingFallback />}>{renderView()}</Suspense>
+              </div>
             </ErrorBoundary>
           </main>
         </div>
 
-        <PlayerBar onToggleLyrics={handleToggleLyrics} />
+        {/* 底栏：整条铺满窗口宽度、贴底、直角（不再是悬浮圆角条） */}
+        <PlayerBar onToggleLyrics={handleToggleLyrics} backgroundColor={playerBarBgColor} />
 
         {/* 弹层懒加载：fallback 用 null 而非 spinner，避免加载瞬间闪烁加载态 */}
         <Suspense fallback={null}>
           <AlertDialog />
         </Suspense>
+
+        <Suspense fallback={null}>
+          <PlaylistDialogs />
+        </Suspense>
+
+        {/* 歌曲右键菜单：全局只挂一次，任意列表 / 队列右键都可唤起 */}
+        <SongContextMenu />
+
+        {/* 「加入歌单」小浮层：贴着触发按钮弹出，不遮挡整屏 */}
+        <PlaylistPickerPopover />
 
         <Suspense fallback={null}>
           <ShortcutsHelp open={showShortcuts} onClose={() => setShowShortcuts(false)} />
@@ -381,8 +416,9 @@ function AppContent() {
               background: 'var(--surface-2)',
               color: '#fff',
               border: '1px solid var(--hairline)',
-              borderRadius: '8px',
+              borderRadius: '16px',
               fontSize: '13px',
+              boxShadow: '0 16px 40px -14px rgba(0, 0, 0, 0.65)',
             },
           }}
         />

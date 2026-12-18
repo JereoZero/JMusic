@@ -1,5 +1,5 @@
 import { memo, useCallback } from 'react'
-import { Heart, Eye, EyeOff, AlertCircle, Play, Check } from 'lucide-react'
+import { Heart, Eye, EyeOff, AlertCircle, Play, Check, X, Plus } from 'lucide-react'
 import type { Song } from '../types'
 import { formatDuration } from '../utils/format'
 import { useSongCover } from '../hooks/useSongCover'
@@ -32,6 +32,12 @@ export interface SongItemProps {
   columnConfig: SongListColumnConfig
   onToggleLike: (path: string) => void
   onToggleHidden: (path: string) => void
+  /** 把这一首加入歌单（打开歌单选择浮层，锚定在触发按钮上） */
+  onAddToPlaylist?: (path: string, anchorEl: HTMLElement) => void
+  /** 右键菜单（由 SongList 决定作用于单首还是整个多选选区） */
+  onContextMenu?: (song: Song, e: React.MouseEvent) => void
+  /** 歌单详情：从当前歌单移除该曲目 */
+  onRemoveFromPlaylist?: (path: string) => void
   onItemClick?: (song: Song, index: number, e: React.MouseEvent) => void
 }
 
@@ -45,6 +51,9 @@ const SongItem = memo(function SongItem({
   columnConfig,
   onToggleLike,
   onToggleHidden,
+  onAddToPlaylist,
+  onContextMenu,
+  onRemoveFromPlaylist,
   onItemClick,
 }: SongItemProps) {
   const { cover } = useSongCover(song.path)
@@ -67,6 +76,31 @@ const SongItem = memo(function SongItem({
     [onToggleHidden, song.path]
   )
 
+  const handleRemoveFromPlaylist = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation()
+      onRemoveFromPlaylist?.(song.path)
+    },
+    [onRemoveFromPlaylist, song.path]
+  )
+
+  const handleAddToPlaylist = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation()
+      onAddToPlaylist?.(song.path, e.currentTarget as HTMLElement)
+    },
+    [onAddToPlaylist, song.path]
+  )
+
+  const handleContextMenu = useCallback(
+    (e: React.MouseEvent) => {
+      if (!onContextMenu) return
+      e.preventDefault()
+      onContextMenu(song, e)
+    },
+    [onContextMenu, song]
+  )
+
   // 单击交由 SongList 处理：普通点击播放，Cmd/Ctrl/Shift 进入多选
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
@@ -79,9 +113,8 @@ const SongItem = memo(function SongItem({
   return (
     <div
       className={cn(
-        'song-item group grid items-center',
-        'transition-colors duration-150 cursor-pointer',
-        'hover:bg-white/[0.04]',
+        'song-item m3-state group grid items-center mx-2 rounded-[16px]',
+        'cursor-pointer',
         isCurrent && 'bg-white/[0.06]',
         !isPlayable && 'opacity-50'
       )}
@@ -89,14 +122,16 @@ const SongItem = memo(function SongItem({
         height: '100%',
         gridTemplateColumns: getSongListGridColumns(columnConfig),
         gap: '16px',
-        // 平面化状态标记：左侧 2px 实心主题色条 + 平铺底色，不用渐变
+        // 选中 / 正在播放：只用 tonal container 底色区分（不加左侧指示条 ——
+        // 圆角行上的 inset 竖条会被渲染成一段弧线，看起来像半个括号）
         ...(isSelected
-          ? { boxShadow: `inset 2px 0 0 ${primaryColor}`, backgroundColor: `${primaryColor}14` }
+          ? { backgroundColor: `color-mix(in srgb, ${primaryColor} 16%, transparent)` }
           : isCurrent
-            ? { boxShadow: `inset 2px 0 0 ${primaryColor}`, backgroundColor: `${primaryColor}10` }
+            ? { backgroundColor: `color-mix(in srgb, ${primaryColor} 12%, transparent)` }
             : undefined),
       }}
       onClick={handleClick}
+      onContextMenu={handleContextMenu}
     >
       <div className="flex justify-center items-center text-[13px] tabular-nums">
         {isSelected ? (
@@ -121,7 +156,7 @@ const SongItem = memo(function SongItem({
       </div>
 
       <div className="flex items-center gap-3 min-w-0 overflow-hidden">
-        <div className="relative w-10 h-10 rounded-md flex-shrink-0 overflow-hidden bg-white/5 border border-white/10 transition-colors duration-150 group-hover:border-white/25">
+        <div className="relative w-10 h-10 rounded-[12px] flex-shrink-0 overflow-hidden bg-white/5 border border-white/10 transition-colors duration-150 group-hover:border-white/25">
           {cover ? (
             <img
               src={`data:image/jpeg;base64,${cover}`}
@@ -162,17 +197,31 @@ const SongItem = memo(function SongItem({
         <span className="text-[11px] text-zinc-600 truncate block">{song.album || '-'}</span>
       </div>
 
+      {columnConfig.showAddToPlaylist && onAddToPlaylist && (
+        <div className="flex justify-center">
+          <button
+            onClick={handleAddToPlaylist}
+            className="m3-state p-2 rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            title="加入歌单"
+            aria-label={`把「${song.title}」加入歌单`}
+          >
+            <Plus size={16} className="text-zinc-500" />
+          </button>
+        </div>
+      )}
+
       {columnConfig.showLike && (
         <div className="flex justify-center">
           <button
             onClick={handleToggleLike}
             className={cn(
-              'p-2 rounded-full transition-all duration-200',
-              'hover:bg-white/5 opacity-0 group-hover:opacity-100',
+              'm3-state p-2 rounded-full',
+              'opacity-0 group-hover:opacity-100',
               isLiked && 'opacity-100'
             )}
             title={isLiked ? '取消喜欢' : '添加到喜欢'}
             aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
+            aria-pressed={isLiked}
           >
             <Heart
               size={16}
@@ -190,18 +239,32 @@ const SongItem = memo(function SongItem({
           <button
             onClick={handleToggleHidden}
             className={cn(
-              'p-2 rounded-full transition-all duration-200',
-              'hover:bg-white/5 opacity-0 group-hover:opacity-100',
+              'm3-state p-2 rounded-full',
+              'opacity-0 group-hover:opacity-100',
               isHidden && 'opacity-100'
             )}
             title={isHidden ? '取消隐藏' : '隐藏歌曲'}
             aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
+            aria-pressed={isHidden}
           >
             {isHidden ? (
               <EyeOff size={16} className="text-zinc-500" />
             ) : (
               <Eye size={16} className="text-zinc-500" />
             )}
+          </button>
+        </div>
+      )}
+
+      {columnConfig.showRemove && onRemoveFromPlaylist && (
+        <div className="flex justify-center">
+          <button
+            onClick={handleRemoveFromPlaylist}
+            className="m3-state p-2 rounded-full text-zinc-500 hover:text-red-400"
+            title="从歌单移除"
+            aria-label="从歌单移除"
+          >
+            <X size={16} />
           </button>
         </div>
       )}

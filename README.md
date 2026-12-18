@@ -65,7 +65,9 @@ A local music player built with Tauri 2 + React 19, focused on a clean and effic
 - 🎤 **Lyrics Support** - LRC lyrics files and embedded lyrics with auto-scroll and drag-to-seek
 - 🎨 **Theme System** - 6 themes (Blue, Orange, Khaki, Gray Blue, Olive Green, Neon Green), dynamic album-color backgrounds
 - ❤️ **Library Management** - Favorites, play history, hidden songs, multi-folder support, incremental scanning and cleanup
-- ▶️ **Independent Play Queues** - Each view (Local/Liked/Hidden/History) has its own play queue
+- 💿 **Album View** - Songs grouped by album + artist in a cover grid, sortable by album/artist/track count with search; open an album to browse its tracks and play the whole album in one click
+- 📚 **Playlists** - Persistent user playlists: create / rename / delete; multi-select songs in Local, Albums, Liked or History to batch-add them to a playlist; search your library to add songs inside a playlist, remove tracks individually or in bulk, and play a whole playlist in one click
+- ▶️ **Independent Play Queues** - Each view (Local/Albums/Playlists/Liked/Hidden/History) has its own play queue
 - 🔒 **Privacy First** - All data stored locally
 
 ## 🖱️ Interactions
@@ -187,15 +189,15 @@ This project uses the following open source libraries:
 ### v0.10.0 (2026-12-13)
 > 🔴 Data safety + 🎵 Playback races + 🖼️ Metadata guards + 🖥️ UI fixes
 - 🔴 **Switching music folder no longer wipes data** — equivalent paths (symlinks, `..`, trailing slashes) are compared canonically. Previously the whole library was judged "outside" the new folder and its likes/play history were cascade-deleted with no way back
-- 🔴 **Deleting a whole album folder now cleans up** — no more ghost rows that are visible but rejected by path validation; still strictly preserved when an external drive is unmounted
+- 🔴 **Deleting a whole album folder now cleans up** — no more ghost rows that are visible but rejected by path validation; still strictly preserved when an external drive is unmounted or a secondary folder's symlink target is unreachable
 - 🔴 **Folder-switch cleanup runs under the scan lock** — an in-flight scan can no longer write the deleted songs back
 - 🎵 **No more song jump-back** — switching songs while an NCM file is still decrypting is no longer overridden by the earlier request
-- 🎵 **Clicking a row keeps the queue** — the same track set only updates the current index, so shuffle no longer re-shuffles on every click
+- 🎵 **Clicking a row keeps the queue** — the same track set only updates the current index and queue source, so shuffle no longer re-shuffles on every click
 - 🎵 **Like button handles hidden songs** — liking the currently playing hidden song also unhides it
 - 🖼️ **Placeholder metadata can no longer overwrite real tags** — a failed NCM parse only refreshes cover/mtime/size; cache writes are atomic and reject empty output
-- 🖼️ **Cover & hidden-list fixes** — no full-size cover fallback for thumbnails, symlinked `cover.jpg` read via canonical path, batch hide only writes known songs
+- 🖼️ **Cover / lyrics / hidden-list fixes** — no full-size cover fallback for thumbnails, cover candidates probed before canonicalizing, `cover.jpg` and lyrics read via canonical paths, batch hide only writes known songs
 - 🖥️ **UI fixes** — long lists no longer go blank after scrolling, play history has no duplicate rows, Esc clears the search box
-- 📈 **Verified** — 137 backend / 151 frontend tests; clippy / fmt / tsc / eslint / prettier all green
+- 📈 **Verified** — 140 backend / 152 frontend tests; clippy / fmt / tsc / eslint / prettier all green
 
 ### v0.9.8 (2026-12-03)
 > 🎵 Native NCM playback + 🏷️ Metadata import + 🖱️ Interaction fixes

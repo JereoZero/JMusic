@@ -34,6 +34,7 @@ import { hexToRgba } from '../config/themes'
 import { toast } from 'sonner'
 import { cn } from '../utils/cn'
 import { SettingCard, SettingRow, TabButton } from '../components/settings'
+import ExpressiveProgress from '../components/ExpressiveProgress'
 import { motion, AnimatePresence } from 'framer-motion'
 
 interface SettingsViewProps {
@@ -59,18 +60,34 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v0.10.1',
+    date: '2026-12-19',
+    changes: [
+      '新增专辑视图：按「专辑 + 歌手」聚合，封面网格 + 详情页，支持排序、搜索、播放整张专辑',
+      '新增歌单功能：新建 / 重命名 / 删除，批量加入、单曲与批量移出，数据落库重启后仍在',
+      '加入歌单更方便：行内按钮 + 右键菜单（多选时作用于整个选区），浮层贴着按钮弹出，不再全屏遮挡',
+      '封面不再发糊：专辑 / 歌单卡片与歌词页改用 512px 高清封面，列表行内缩略图 56px → 112px，JPEG 质量按尺寸分级',
+      '播放修复：进度条约 1/6 速、切歌失败污染队列与历史、清空队列后仍播放、队列边界落点、DSD seek 单位、UTF-16 歌词乱码、音量竞态',
+      '⌘/ 快捷键恢复可用；播放队列面板可以正常关闭；搜索词尾随空格不再搜不到',
+      '界面：整体改用 Material 3 Expressive；圆角收敛到 5 档并修正对齐；底栏改为整条铺满的直角长条；播放键改圆形；图标按钮增加悬停提示',
+      '歌词页退出改为淡出动画，左边缘改为悬停浮现的返回箭头；侧栏与底栏随专辑变色（比内容区暗一档）',
+      '后端 158、前端 208 测试通过；clippy / fmt / tsc / eslint / prettier 全绿',
+    ],
+  },
+  {
     version: 'v0.10.0',
     date: '2026-12-13',
     changes: [
       '换音乐文件夹不再因等价路径（符号链接、含 .. 等写法）误清喜欢与播放历史',
-      '删除整个专辑目录后，记录会在下次扫描时正常清理，不再永久残留',
+      '删除整个专辑目录后记录会正常清理；外接盘未挂载时仍严格保留，不误删',
       '换曲库清理改在扫描锁内执行，旧扫描不会把已删歌曲写回',
-      '同一列表内切歌不再重置/重洗播放队列；解密期间切歌不再被旧请求顶掉',
+      '同一列表内切歌不再重置/重洗播放队列并同步更新队列来源；解密期间切歌不再被旧请求顶掉',
       '正在播放的隐藏歌曲点爱心时会一并取消隐藏，喜欢列表里不再看不到',
       'NCM 解析失败不再抹掉正确的歌手/专辑/时长；解密缓存改为原子写入',
-      '批量封面缩略图失败不再回退整图，大曲库列表更省内存与带宽',
+      '批量封面缩略图失败不再回退整图；目录封面候选先探测存在性，减少无效系统调用',
+      '歌词读取改用校验后的真实路径，消除符号链接替换窗口',
       '长列表滚动到底不再整片空白；播放历史不再出现重复行；Esc 可清空搜索',
-      '后端 137、前端 151 测试通过；clippy / fmt / tsc / eslint 全绿',
+      '后端 140、前端 152 测试通过；clippy / fmt / tsc / eslint 全绿',
     ],
   },
   {
@@ -299,7 +316,11 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
   const [logs, setLogs] = useState<AppLog[]>([])
   const [logFilter, setLogFilter] = useState<'all' | 'info' | 'error'>('all')
   const [musicFolder, setMusicFolder] = useState<string>('')
-  const [secondaryFolders, setSecondaryFolders] = useState<string[]>([])
+  // 以「链接名（name）+ 目标（target）」整体跟踪副文件夹：链接名才是删除时的唯一标识，
+  // 两个副文件夹指向同一目标时按 target 查找会删错条目
+  const [secondaryFolders, setSecondaryFolders] = useState<Array<{ name: string; target: string }>>(
+    []
+  )
   const fetchSongs = useLibraryStore((s) => s.fetchSongs)
   const fetchSongsAfterScan = useLibraryStore((s) => s.fetchSongsAfterScan)
   const fetchLikedPaths = useLibraryStore((s) => s.fetchLikedPaths)
@@ -350,7 +371,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
         ])
         if (cancelled) return
         setMusicFolder(primaryFolder)
-        setSecondaryFolders(secondary.map((s) => s.target))
+        setSecondaryFolders(secondary)
       } catch (error) {
         if (cancelled) return
         handleError(error, '加载设置')
@@ -574,7 +595,8 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
       const selected = await api.selectFolder()
       if (selected) {
         await api.addSecondaryFolder(selected)
-        setSecondaryFolders((prev) => [...prev, selected])
+        // 重新拉取完整链接列表，拿到后端生成的真实链接名（重名时会加 _1 后缀）
+        setSecondaryFolders(await api.getSecondaryFolders())
         toast.success('已添加副文件夹')
         const result = await api.scanFolder(musicFolder)
         toast.success(formatScanMessage('扫描完成！', result))
@@ -600,20 +622,17 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
       return
     setLoading(true)
     try {
-      const secondary = await api.getSecondaryFolders()
       const folderToRemove = secondaryFolders[index]
       if (!folderToRemove) {
         toast.error('未找到指定的副文件夹')
         return
       }
-      const linkInfo = secondary.find((s) => s.target === folderToRemove)
-      if (linkInfo) {
-        await api.removeSecondaryFolder(linkInfo.name)
-        setSecondaryFolders((prev) => prev.filter((_, i) => i !== index))
-        const result = await api.scanFolder(musicFolder)
-        toast.success(formatScanMessage('已删除副文件夹，扫描完成！', result))
-        await fetchSongsAfterScan()
-      }
+      // 按链接名（相对主目录的组件路径）删除，唯一且支持深层链接
+      await api.removeSecondaryFolder(folderToRemove.name)
+      setSecondaryFolders((prev) => prev.filter((_, i) => i !== index))
+      const result = await api.scanFolder(musicFolder)
+      toast.success(formatScanMessage('已删除副文件夹，扫描完成！', result))
+      await fetchSongsAfterScan()
     } catch (error) {
       toast.error('删除失败')
       handleError(error, '删除副文件夹')
@@ -636,18 +655,18 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     }
   }
 
-  const sectionTitleClass = 'text-[15px] font-semibold text-white mb-4 flex items-center gap-2'
+  const sectionTitleClass =
+    'text-[16px] font-semibold text-white mb-4 flex items-center gap-2 tracking-[-0.01em]'
+  // M3 Expressive 按钮：全圆角胶囊 + 状态层
   const buttonPrimaryClass = cn(
-    'flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-semibold',
-    'transition-opacity duration-150 hover:opacity-90 active:opacity-80'
+    'm3-state flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold active:scale-[0.98]'
   )
   const buttonSecondaryClass = cn(
-    'flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-medium',
-    'bg-white/[0.05] text-white hover:bg-white/[0.09] transition-colors duration-150'
+    'm3-state flex items-center gap-2 px-4 h-10 rounded-full text-[13px] font-medium',
+    'bg-white/[0.06] text-zinc-200 hover:text-white'
   )
   const buttonDangerClass = cn(
-    'px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors duration-150',
-    'bg-red-500/10 text-red-400 hover:bg-red-500/20'
+    'm3-state px-4 h-9 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
   )
 
   return (
@@ -656,7 +675,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
       <div className="px-6 py-5 flex items-center justify-between hairline-b" data-drag-region>
         <div className="flex items-center gap-5">
           <h2 className="text-2xl font-bold text-white tracking-[-0.03em]">设置</h2>
-          <div className="flex gap-1.5">
+          <div className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)]">
             <TabButton
               active={activeTab === 'general'}
               onClick={() => setActiveTab('general')}
@@ -682,7 +701,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
         </div>
         <button
           onClick={onClose}
-          className="p-2 rounded-full text-zinc-500 hover:text-white hover:bg-white/5 transition-all duration-200 hover:scale-110 active:scale-90"
+          className="m3-state p-2.5 rounded-full text-zinc-400 hover:text-white"
           aria-label="关闭设置"
         >
           <X size={20} />
@@ -699,7 +718,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
                 className="space-y-6"
               >
                 {/* 音乐文件夹 */}
@@ -744,14 +763,14 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                       </button>
                     </div>
                     {loading && progressText && (
-                      <div className="mt-3 flex items-center gap-2 text-xs text-zinc-400">
-                        <RefreshCw
-                          size={12}
-                          className="animate-spin"
-                          style={{ color: primaryColor }}
-                        />
-                        <span>{progressText}</span>
-                        {percent > 0 && <span className="text-zinc-500">({percent}%)</span>}
+                      <div className="mt-4 space-y-2">
+                        <div className="flex items-center justify-between text-xs text-zinc-400">
+                          <span>{progressText}</span>
+                          {percent > 0 && (
+                            <span className="text-zinc-500 tabular-nums">{percent}%</span>
+                          )}
+                        </div>
+                        <ExpressiveProgress percent={percent > 0 ? percent : undefined} />
                       </div>
                     )}
                   </div>
@@ -773,11 +792,12 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                             key={id}
                             onClick={() => setTheme(id)}
                             className={cn(
-                              'p-3 rounded-lg border transition-colors duration-150',
+                              'm3-state p-3 rounded-[16px] border',
                               isSelected
                                 ? 'border-white/25 bg-white/[0.06]'
-                                : 'border-transparent bg-[var(--surface-2)] hover:bg-[var(--surface-3)]'
+                                : 'border-transparent bg-[var(--surface-2)]'
                             )}
+                            aria-pressed={isSelected}
                           >
                             <div
                               className="w-8 h-8 rounded-md mx-auto mb-2"
@@ -817,11 +837,12 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                             key={id}
                             onClick={() => setUiScale(id as UiScale)}
                             className={cn(
-                              'p-2.5 rounded-lg border transition-colors duration-150',
+                              'm3-state p-2.5 rounded-[16px] border',
                               isSelected
                                 ? 'border-white/25 bg-white/[0.06]'
-                                : 'border-transparent bg-[var(--surface-2)] hover:bg-[var(--surface-3)]'
+                                : 'border-transparent bg-[var(--surface-2)]'
                             )}
+                            aria-pressed={isSelected}
                           >
                             <div
                               className="mx-auto mb-1.5 flex items-center justify-center font-bold text-white"
@@ -863,14 +884,18 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                     <div className="space-y-3">
                       {secondaryFolders.map((folder, index) => (
                         <SettingRow
-                          key={folder}
-                          title={folder}
+                          key={folder.name}
+                          title={folder.target}
                           description={`副文件夹 ${index + 1}`}
                         >
                           <button
                             onClick={() => handleRemoveSecondaryFolder(index)}
                             disabled={loading}
-                            className={cn(buttonDangerClass, 'p-2 hover:scale-105 active:scale-95')}
+                            className={cn(
+                              buttonDangerClass,
+                              'px-3 hover:scale-105 active:scale-95'
+                            )}
+                            aria-label={`删除副文件夹 ${folder.target}`}
                           >
                             <Minus size={16} />
                           </button>
@@ -945,7 +970,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                           href={APP_CONFIG.repository}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-all text-sm"
+                          className="m3-state inline-flex items-center gap-2 px-4 h-10 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm"
                         >
                           <Github size={16} />
                           <span>GitHub 项目主页</span>
@@ -984,8 +1009,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className={cn(
-                                  'inline-flex items-center gap-2 px-4 py-2 rounded-md text-[13px] font-semibold',
-                                  'transition-opacity duration-150 hover:opacity-90 active:opacity-80'
+                                  'm3-state inline-flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold active:scale-[0.98]'
                                 )}
                                 style={{
                                   backgroundColor: primaryColor,
@@ -997,7 +1021,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                               </a>
                               <button
                                 onClick={clearUpdateInfo}
-                                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-zinc-500 hover:text-zinc-300 bg-white/5 hover:bg-white/10 transition-all"
+                                className="m3-state inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06]"
                               >
                                 忽略
                               </button>
@@ -1072,7 +1096,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
                 className="space-y-6"
               >
                 <SettingCard>
@@ -1101,17 +1125,18 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         </button>
                       </div>
                     </div>
-                    <div className="flex gap-2 mb-4">
+                    <div className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)] mb-4 w-fit">
                       {(['all', 'info', 'error'] as const).map((filter) => (
                         <button
                           key={filter}
                           onClick={() => setLogFilter(filter)}
                           className={cn(
-                            'px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors duration-150',
+                            'm3-state px-4 h-8 rounded-full text-[12px] font-medium',
                             logFilter === filter
                               ? 'font-semibold'
-                              : 'bg-white/[0.05] text-zinc-500 hover:text-zinc-300'
+                              : 'text-zinc-400 hover:text-white'
                           )}
+                          aria-pressed={logFilter === filter}
                           style={
                             logFilter === filter
                               ? {
@@ -1168,7 +1193,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
                 className="space-y-6"
               >
                 <SettingCard>
@@ -1224,13 +1249,13 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         <div className="flex gap-2">
                           <button
                             onClick={copyDebugLogs}
-                            className="text-xs px-2 py-1 bg-white/5 rounded hover:bg-white/10 text-zinc-500 transition-colors"
+                            className="m3-state text-xs px-3 h-7 rounded-full bg-white/[0.06] text-zinc-300"
                           >
                             复制
                           </button>
                           <button
                             onClick={clearDebugLogs}
-                            className="text-xs px-2 py-1 bg-white/5 rounded hover:bg-white/10 text-zinc-500 transition-colors"
+                            className="m3-state text-xs px-3 h-7 rounded-full bg-white/[0.06] text-zinc-300"
                           >
                             清空
                           </button>

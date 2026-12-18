@@ -57,5 +57,6 @@ export function usePersistedSearch(viewKey: string): [string, (value: string) =>
 
 export { useSongSort } from './useSongSort'
 export type { TitleSortType, AlbumSortType, LikeSortType } from './useSongSort'
+export { useInView } from './useInView'
 export { useUpdateCheck } from './useUpdateCheck'
 export { useScanProgress } from './useScanProgress'

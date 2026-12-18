@@ -1,6 +1,6 @@
 import { useRef, useCallback, useMemo, useState, useEffect } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Heart, Eye, ListPlus, X } from 'lucide-react'
+import { Heart, Eye, ListPlus, Plus, X } from 'lucide-react'
 import type { Song } from '../types'
 import type { QueueSource } from '../stores/playQueueStore'
 import type { TitleSortType, AlbumSortType } from '../hooks'
@@ -10,18 +10,26 @@ import { getSongListGridColumns, type SongListColumnConfig } from './songListCol
 import SongItem from './SongItem'
 import { prefetchCovers } from '../hooks/useSongCover'
 import { usePlayQueueStore } from '../stores/playQueueStore'
-import { useThemeStore } from '../stores/themeStore'
-import { THEMES } from '../config/themes'
 import { useUiStore } from '../stores/uiStore'
+import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { useSongMenuStore } from '../stores/songMenuStore'
+import { anchorFromElement, type AnchorRect } from '../utils/anchor'
 
-// 批量操作工具栏按钮统一样式：hover 反馈 + 按下触感
+// 批量操作栏按钮：M3 Expressive 胶囊 chip + 状态层
 const BATCH_BTN_CLASS =
-  'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors duration-150'
+  'm3-state flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-zinc-200 hover:text-white'
 
 const SKELETON_ROWS = 12
 
-// 加载骨架屏：首屏 IPC 拉取歌曲期间避免闪现“暂无歌曲”
-function SongListSkeleton({ showHeader }: { showHeader?: boolean }) {
+// 加载骨架屏：首屏 IPC 拉取歌曲期间避免闪现“暂无歌曲”。
+// 用与真实行完全相同的网格（列宽 + mx-2 + song-item 内边距），加载完成时内容不会横向跳动。
+function SongListSkeleton({
+  showHeader,
+  columnConfig,
+}: {
+  showHeader?: boolean
+  columnConfig: SongListColumnConfig
+}) {
   return (
     <div className="h-full flex flex-col overflow-hidden">
       {showHeader && <div className="h-10 border-b border-[color:var(--hairline)] flex-shrink-0" />}
@@ -29,16 +37,33 @@ function SongListSkeleton({ showHeader }: { showHeader?: boolean }) {
         {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
           <div
             key={i}
-            className="flex items-center gap-3 px-6"
-            style={{ height: APP_CONFIG.ui.songItemHeight }}
+            className="song-item grid items-center mx-2"
+            style={{
+              height: APP_CONFIG.ui.songItemHeight,
+              gridTemplateColumns: getSongListGridColumns(columnConfig),
+              gap: '16px',
+            }}
           >
-            <div className="skeleton w-4 h-3 rounded flex-shrink-0" />
-            <div className="skeleton w-10 h-10 rounded-lg flex-shrink-0" />
-            <div className="flex-1 min-w-0 space-y-2">
-              <div className="skeleton h-3 w-2/5 rounded" />
-              <div className="skeleton h-3 w-1/4 rounded" />
+            <div className="flex justify-center">
+              <div className="skeleton w-4 h-3 rounded flex-shrink-0" />
             </div>
-            <div className="skeleton w-8 h-3 rounded flex-shrink-0" />
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="skeleton w-10 h-10 rounded-[12px] flex-shrink-0" />
+              <div className="flex-1 min-w-0 space-y-2">
+                <div className="skeleton h-3 w-2/5 rounded" />
+                <div className="skeleton h-3 w-1/4 rounded" />
+              </div>
+            </div>
+            <div className="hidden md:block">
+              <div className="skeleton h-3 w-2/3 rounded" />
+            </div>
+            {columnConfig.showAddToPlaylist && <div />}
+            {columnConfig.showLike && <div />}
+            {columnConfig.showHide && <div />}
+            {columnConfig.showRemove && <div />}
+            <div className="flex justify-center">
+              <div className="skeleton w-8 h-3 rounded" />
+            </div>
           </div>
         ))}
       </div>
@@ -75,6 +100,12 @@ interface SongListProps {
   onToggleHidden: (path: string) => void
   onBatchLike?: (paths: string[], liked: boolean) => void
   onBatchHide?: (paths: string[], hidden: boolean) => void
+  /** 批量将选中歌曲加入歌单（由外层的歌单选择浮层处理，锚定在触发按钮上） */
+  onBatchAddToPlaylist?: (paths: string[], anchor?: AnchorRect) => void
+  /** 歌单详情：显示每行「从歌单移除」按钮列 */
+  showRemoveFromPlaylist?: boolean
+  onRemoveFromPlaylist?: (path: string) => void
+  onBatchRemoveFromPlaylist?: (paths: string[]) => void
   showLikeButton?: boolean
   showHiddenButton?: boolean
   isLoading?: boolean
@@ -133,6 +164,10 @@ export default function SongList({
   onToggleHidden,
   onBatchLike,
   onBatchHide,
+  onBatchAddToPlaylist,
+  showRemoveFromPlaylist = false,
+  onRemoveFromPlaylist,
+  onBatchRemoveFromPlaylist,
   showLikeButton = true,
   showHiddenButton = true,
   isLoading = false,
@@ -152,16 +187,23 @@ export default function SongList({
   const scrollRef = useRef<HTMLDivElement>(null)
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
   const lastSelectedIndexRef = useRef<number>(-1)
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
   const addToQueue = usePlayQueueStore((s) => s.addBatchToQueue)
+  // 行内「加入歌单」与右键菜单都走全局对话框 / 菜单 store，各视图无需逐层传参
+  const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
+  const openSongMenu = useSongMenuStore((s) => s.open)
 
   // 界面缩放走 webview 原生缩放：CSS px 坐标系不变，行高保持常量即可（无需再乘 factor）
   const uiScale = useUiStore((s) => s.scale)
   const songItemHeight = APP_CONFIG.ui.songItemHeight
 
   const columnConfig = useMemo<SongListColumnConfig>(
-    () => ({ showLike: showLikeButton, showHide: showHiddenButton }),
-    [showLikeButton, showHiddenButton]
+    () => ({
+      showLike: showLikeButton,
+      showHide: showHiddenButton,
+      showAddToPlaylist: true,
+      showRemove: showRemoveFromPlaylist && Boolean(onRemoveFromPlaylist),
+    }),
+    [showLikeButton, showHiddenButton, showRemoveFromPlaylist, onRemoveFromPlaylist]
   )
 
   const virtualizer = useVirtualizer({
@@ -281,6 +323,31 @@ export default function SongList({
     [clearSelection, handlePlay]
   )
 
+  // 稳定引用，避免破坏 SongItem 的 memo
+  const handleAddToPlaylist = useCallback(
+    (path: string, anchorEl: HTMLElement) => openAddToPlaylist([path], anchorFromElement(anchorEl)),
+    [openAddToPlaylist]
+  )
+
+  /**
+   * 右键菜单：在已多选的行上右键作用于整个选区，否则只作用于被右键的这一首。
+   */
+  const handleContextMenu = useCallback(
+    (song: Song, e: React.MouseEvent) => {
+      const selected = selectedPathsRef.current
+      const targets = selected.has(song.path)
+        ? songsRef.current.filter((s) => selected.has(s.path))
+        : [song]
+      openSongMenu({
+        songs: targets,
+        x: e.clientX,
+        y: e.clientY,
+        onRemoveFromPlaylist: onBatchRemoveFromPlaylist,
+      })
+    },
+    [openSongMenu, onBatchRemoveFromPlaylist]
+  )
+
   const selectedList = useMemo(() => Array.from(selectedPaths), [selectedPaths])
   const selectedSongs = useMemo(
     () => songs.filter((s) => selectedPaths.has(s.path)),
@@ -310,12 +377,12 @@ export default function SongList({
 
   if (songs.length === 0) {
     if (isLoading) {
-      return <SongListSkeleton showHeader={showHeader} />
+      return <SongListSkeleton showHeader={showHeader} columnConfig={columnConfig} />
     }
     return (
       <div className="h-full flex flex-col items-center justify-center animate-card-in">
         {emptyIcon && (
-          <div className="w-14 h-14 rounded-xl border border-[color:var(--hairline)] bg-[var(--surface-1)] flex items-center justify-center text-zinc-500 mb-5">
+          <div className="w-14 h-14 rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-1)] flex items-center justify-center text-zinc-500 mb-5">
             {emptyIcon}
           </div>
         )}
@@ -329,7 +396,7 @@ export default function SongList({
     <div className="h-full flex flex-col overflow-hidden">
       {showHeader && (
         <div
-          className="grid items-center px-6 py-2.5 eyebrow border-b border-[color:var(--hairline)] select-none flex-shrink-0"
+          className="grid items-center h-10 px-6 eyebrow border-b border-[color:var(--hairline)] select-none flex-shrink-0"
           style={{
             gridTemplateColumns: getSongListGridColumns(columnConfig),
             gap: '16px',
@@ -351,6 +418,12 @@ export default function SongList({
             )}
           </SortButton>
 
+          {columnConfig.showAddToPlaylist && (
+            <div className="flex justify-center">
+              <Plus size={14} />
+            </div>
+          )}
+
           {columnConfig.showLike && (
             <div className="flex justify-center">
               <Heart size={14} />
@@ -363,21 +436,29 @@ export default function SongList({
             </div>
           )}
 
+          {columnConfig.showRemove && (
+            <div className="flex justify-center">
+              <X size={14} />
+            </div>
+          )}
+
           <div className="flex justify-center items-center">
             <ClockIcon size={14} />
           </div>
         </div>
       )}
 
-      {/* 批量操作工具栏 */}
+      {/* 批量操作工具栏：M3 tonal container 胶囊条 */}
       {selectedPaths.size > 0 && (
         <div
-          className="flex items-center justify-between gap-3 px-6 py-2 border-b border-[color:var(--hairline)] flex-shrink-0"
-          style={{ backgroundColor: `${primaryColor}1a` }}
+          className="flex items-center justify-between gap-3 mx-2 my-1.5 px-4 py-2 rounded-full flex-shrink-0"
+          style={{ backgroundColor: 'var(--primary-container)' }}
         >
           <div className="flex items-center gap-3 text-sm">
-            <span className="font-medium text-white">已选 {selectedPaths.size} 首</span>
-            <span className="text-xs text-zinc-500">Shift+点击多选 · Esc 取消</span>
+            <span className="font-semibold text-white tabular-nums">
+              已选 {selectedPaths.size} 首
+            </span>
+            <span className="text-xs text-zinc-400">Shift+点击多选 · Esc 取消</span>
           </div>
           <div className="flex items-center gap-1">
             {onBatchLike && showLikeButton && (
@@ -422,17 +503,39 @@ export default function SongList({
             )}
             <button
               onClick={handleBatchAddToQueue}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors"
+              className={BATCH_BTN_CLASS}
               title="添加到播放队列末尾"
             >
               <ListPlus size={14} />
               <span>加入队列</span>
             </button>
-            <button
-              onClick={clearSelection}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-colors"
-              title="取消选择"
-            >
+            {onBatchAddToPlaylist && (
+              <button
+                onClick={(e) => {
+                  onBatchAddToPlaylist(selectedList, anchorFromElement(e.currentTarget))
+                  clearSelection()
+                }}
+                className={BATCH_BTN_CLASS}
+                title="添加到歌单"
+              >
+                <Plus size={14} />
+                <span>加入歌单</span>
+              </button>
+            )}
+            {onBatchRemoveFromPlaylist && (
+              <button
+                onClick={() => {
+                  onBatchRemoveFromPlaylist(selectedList)
+                  clearSelection()
+                }}
+                className={BATCH_BTN_CLASS}
+                title="从当前歌单移除"
+              >
+                <X size={14} />
+                <span>移出歌单</span>
+              </button>
+            )}
+            <button onClick={clearSelection} className={BATCH_BTN_CLASS} title="取消选择">
               <X size={14} />
               <span>取消</span>
             </button>
@@ -479,6 +582,9 @@ export default function SongList({
                   columnConfig={columnConfig}
                   onToggleLike={onToggleLike}
                   onToggleHidden={onToggleHidden}
+                  onAddToPlaylist={handleAddToPlaylist}
+                  onContextMenu={handleContextMenu}
+                  onRemoveFromPlaylist={onRemoveFromPlaylist}
                   onItemClick={handleItemClick}
                 />
               </div>
