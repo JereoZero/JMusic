@@ -49,7 +49,7 @@ const PlaylistCoverArt = memo(function PlaylistCoverArt({
         <img
           src={`data:image/jpeg;base64,${cover}`}
           alt=""
-          className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+          className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.06]"
           draggable={false}
         />
       ) : (
@@ -69,18 +69,14 @@ const PlaylistCoverArt = memo(function PlaylistCoverArt({
 
 interface PlaylistCardProps {
   playlist: PlaylistSummary
-  primaryColor: string
   onOpen: (playlist: PlaylistSummary) => void
-  onPlay: (playlist: PlaylistSummary) => void
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
 }
 
 const PlaylistCard = memo(function PlaylistCard({
   playlist,
-  primaryColor,
   onOpen,
-  onPlay,
   onRename,
   onDelete,
 }: PlaylistCardProps) {
@@ -126,29 +122,8 @@ const PlaylistCard = memo(function PlaylistCard({
           </button>
         </div>
 
-        {/* 悬停播放整张歌单（M3 Expressive FAB） */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onPlay(playlist)
-          }}
-          className={cn(
-            'm3-state absolute right-2.5 bottom-2.5 z-10 w-10 h-10 rounded-full flex items-center justify-center',
-            'opacity-0 translate-y-1 pointer-events-none',
-            'group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto',
-            'group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto',
-            'active:scale-90 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)]'
-          )}
-          style={{
-            backgroundColor: primaryColor,
-            color: getOnPrimary(primaryColor),
-            boxShadow: `0 8px 20px -8px ${primaryColor}`,
-          }}
-          aria-label={`播放歌单 ${playlist.name}`}
-        >
-          <Play size={17} fill="currentColor" className="ml-0.5" />
-        </button>
+        {/* 与专辑卡保持一致的悬停反馈：只放大封面，不叠播放按钮
+            （右下角那个圆形播放 FAB 会盖住封面一角，想播放整张歌单进详情用「播放全部」） */}
       </div>
 
       <div className="mt-2.5">
@@ -451,7 +426,6 @@ export default function PlaylistsView() {
   const openRename = usePlaylistDialogStore((s) => s.openRename)
 
   const currentSong = usePlayerStore((s) => s.currentSong)
-  const playSong = usePlayerStore((s) => s.playSong)
 
   const { likedPaths, hiddenPaths, toggleLike, toggleHidden, batchToggleLike, batchToggleHidden } =
     useLibraryStore(
@@ -505,22 +479,6 @@ export default function PlaylistsView() {
     setSelectedPlaylistId(playlist.id)
   }, [])
 
-  const handlePlayPlaylist = useCallback(
-    async (playlist: PlaylistSummary) => {
-      try {
-        const songs = await api.getPlaylistSongs(playlist.id)
-        if (songs.length === 0) {
-          toast('歌单为空，请先添加歌曲')
-          return
-        }
-        void playSong(songs[0], songs, 'playlist')
-      } catch (error) {
-        handleError(error, '播放歌单')
-      }
-    },
-    [playSong]
-  )
-
   const handleDeletePlaylist = useCallback(
     async (playlist: PlaylistSummary) => {
       const confirmed = await confirmDialog({
@@ -541,12 +499,6 @@ export default function PlaylistsView() {
   )
 
   // 稳定引用，避免每次渲染都破坏 PlaylistCard 的 memo
-  const handlePlayPlaylistClick = useCallback(
-    (playlist: PlaylistSummary) => {
-      void handlePlayPlaylist(playlist)
-    },
-    [handlePlayPlaylist]
-  )
   const handleDeletePlaylistClick = useCallback(
     (playlist: PlaylistSummary) => {
       void handleDeletePlaylist(playlist)
@@ -639,9 +591,7 @@ export default function PlaylistsView() {
               <PlaylistCard
                 key={playlist.id}
                 playlist={playlist}
-                primaryColor={primaryColor}
                 onOpen={handleOpenPlaylist}
-                onPlay={handlePlayPlaylistClick}
                 onRename={openRename}
                 onDelete={handleDeletePlaylistClick}
               />

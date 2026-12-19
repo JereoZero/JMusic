@@ -10,7 +10,11 @@ import {
   DEFAULT_THEME_ID,
   DEFAULT_CUSTOM_COLOR,
   CUSTOM_THEME_ID,
+  ADAPTIVE_THEME_ID,
 } from '../../config/themes'
+
+// 模块加载完成时的初始选择：默认应为「随专辑」
+const INITIAL_SELECTION = useThemeStore.getState().currentThemeId
 
 describe('themeStore', () => {
   beforeEach(() => {
@@ -22,9 +26,15 @@ describe('themeStore', () => {
   })
 
   describe('预设主题', () => {
-    it('默认是蓝色', () => {
-      expect(useThemeStore.getState().currentThemeId).toBe('blue')
-      expect(selectPrimaryColor(useThemeStore.getState())).toBe(THEMES.blue.primary)
+    it('默认选中「随专辑」，没有封面时主色回退蓝色', () => {
+      // 模块级初始值（beforeEach 之前读取，避免被测试自身的 setState 覆盖）
+      expect(INITIAL_SELECTION).toBe(ADAPTIVE_THEME_ID)
+      expect(
+        resolvePrimaryColor({
+          currentThemeId: INITIAL_SELECTION,
+          customColor: DEFAULT_CUSTOM_COLOR,
+        })
+      ).toBe(THEMES.blue.primary)
     })
 
     it('setTheme 切换到指定预设', () => {

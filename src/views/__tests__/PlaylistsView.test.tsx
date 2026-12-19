@@ -189,28 +189,13 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(screen.getByText('七里香')).toBeInTheDocument()
   })
 
-  it('网格播放按钮：拉取曲目后以 playlist 队列播放', async () => {
-    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
-
+  it('网格卡片没有播放按钮（与专辑卡一致：悬停只放大封面）', () => {
     render(<PlaylistsView />)
-    fireEvent.click(screen.getByRole('button', { name: '播放歌单 通勤' }))
 
-    await waitFor(() => {
-      expect(playSongSpy).toHaveBeenCalledWith(S1, [S1, S2], 'playlist')
-    })
-  })
-
-  it('空歌单点击播放仅提示，不调用播放', async () => {
-    mockSongs = []
-    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
-
-    render(<PlaylistsView />)
-    fireEvent.click(screen.getByRole('button', { name: '播放歌单 夜跑' }))
-
-    await waitFor(() => {
-      expect(mockApi.getPlaylistSongs).toHaveBeenCalledWith('p2')
-    })
-    expect(playSongSpy).not.toHaveBeenCalled()
+    // 网格里只有「查看歌单 X」这一个可点区域，没有「播放歌单 X」
+    expect(screen.getByRole('button', { name: '查看歌单 通勤' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '播放歌单 通勤' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '播放歌单 夜跑' })).toBeNull()
   })
 
   it('删除歌单需确认，确认后从列表移除', async () => {

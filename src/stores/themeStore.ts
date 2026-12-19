@@ -56,7 +56,8 @@ export const selectPrimaryColor = (state: ThemeState): string => resolvePrimaryC
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
-      currentThemeId: DEFAULT_THEME_ID,
+      // 新用户默认「随专辑」：主题色跟着封面走，没有封面时 resolvePrimaryColor 会回退蓝色
+      currentThemeId: ADAPTIVE_THEME_ID,
       customColor: DEFAULT_CUSTOM_COLOR,
       adaptiveColor: null,
       setTheme: (id: ThemeSelection) => set({ currentThemeId: id }),
@@ -82,7 +83,7 @@ export const useThemeStore = create<ThemeState>()(
         const saved = (persisted ?? {}) as Partial<ThemeState>
         const currentThemeId: ThemeSelection = isThemeSelection(saved.currentThemeId)
           ? saved.currentThemeId
-          : DEFAULT_THEME_ID
+          : ADAPTIVE_THEME_ID
         return {
           ...current,
           ...saved,
