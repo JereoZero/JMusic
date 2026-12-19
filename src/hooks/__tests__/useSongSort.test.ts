@@ -26,6 +26,7 @@ describe('useSongSort', () => {
       const { result } = renderHook(() => useSongSort(mockSongs))
 
       expect(result.current.titleSort).toBe('default')
+      expect(result.current.artistSort).toBe('default')
       expect(result.current.albumSort).toBe('default')
       expect(result.current.likeSort).toBe('default')
       expect(result.current.sortedItems).toEqual(mockSongs)
@@ -60,7 +61,7 @@ describe('useSongSort', () => {
       expect(result.current.sortedItems[2].title).toBe('A Song')
     })
 
-    it('应该按歌手排序', async () => {
+    it('标题排序第三次点击回到默认顺序', async () => {
       const { result } = renderHook(() => useSongSort(mockSongs))
 
       await act(async () => {
@@ -73,8 +74,70 @@ describe('useSongSort', () => {
         result.current.handleTitleSort()
       })
 
-      expect(result.current.titleSort).toBe('artist-asc')
+      expect(result.current.titleSort).toBe('default')
+      expect(result.current.sortedItems).toEqual(mockSongs)
+    })
+  })
+
+  describe('歌手名排序', () => {
+    it('应该按歌手名升序排序', async () => {
+      const { result } = renderHook(() => useSongSort(mockSongs))
+
+      await act(async () => {
+        result.current.handleArtistSort()
+      })
+
+      expect(result.current.artistSort).toBe('artist-asc')
+      expect(result.current.sortedItems.map((s) => s.artist)).toEqual([
+        'Artist A',
+        'Artist B',
+        'Artist C',
+      ])
+    })
+
+    it('应该按歌手名降序排序', async () => {
+      const { result } = renderHook(() => useSongSort(mockSongs))
+
+      await act(async () => {
+        result.current.handleArtistSort()
+      })
+      await act(async () => {
+        result.current.handleArtistSort()
+      })
+
+      expect(result.current.artistSort).toBe('artist-desc')
+      expect(result.current.sortedItems.map((s) => s.artist)).toEqual([
+        'Artist C',
+        'Artist B',
+        'Artist A',
+      ])
+    })
+
+    it('歌手排序第三次点击回到默认顺序', async () => {
+      const { result } = renderHook(() => useSongSort(mockSongs))
+
+      await act(async () => {
+        result.current.handleArtistSort()
+      })
+      await act(async () => {
+        result.current.handleArtistSort()
+      })
+      await act(async () => {
+        result.current.handleArtistSort()
+      })
+
+      expect(result.current.artistSort).toBe('default')
+      expect(result.current.sortedItems).toEqual(mockSongs)
+    })
+
+    it('兼容旧持久化：旧版标题排序里的 artist-asc 迁移为独立歌手排序', () => {
+      sessionStorage.setItem('jlocal_sort_local_title', 'artist-asc')
+      const { result } = renderHook(() => useSongSort(mockSongs, undefined, 'local'))
+
+      expect(result.current.titleSort).toBe('default')
+      expect(result.current.artistSort).toBe('artist-asc')
       expect(result.current.sortedItems[0].artist).toBe('Artist A')
+      sessionStorage.clear()
     })
   })
 
@@ -182,6 +245,7 @@ describe('useSongSort', () => {
 
       expect(result.current.titleSort).toBe('title-asc')
       expect(result.current.albumSort).toBe('default')
+      expect(result.current.artistSort).toBe('default')
     })
 
     it('专辑排序应该重置标题排序', async () => {
@@ -196,6 +260,36 @@ describe('useSongSort', () => {
 
       expect(result.current.albumSort).toBe('album-asc')
       expect(result.current.titleSort).toBe('default')
+      expect(result.current.artistSort).toBe('default')
+    })
+
+    it('歌手排序应该重置标题与专辑排序', async () => {
+      const { result } = renderHook(() => useSongSort(mockSongs))
+
+      await act(async () => {
+        result.current.handleTitleSort()
+      })
+      await act(async () => {
+        result.current.handleArtistSort()
+      })
+
+      expect(result.current.artistSort).toBe('artist-asc')
+      expect(result.current.titleSort).toBe('default')
+      expect(result.current.albumSort).toBe('default')
+    })
+
+    it('专辑排序应该重置歌手排序', async () => {
+      const { result } = renderHook(() => useSongSort(mockSongs))
+
+      await act(async () => {
+        result.current.handleArtistSort()
+      })
+      await act(async () => {
+        result.current.handleAlbumSort()
+      })
+
+      expect(result.current.albumSort).toBe('album-asc')
+      expect(result.current.artistSort).toBe('default')
     })
   })
 })

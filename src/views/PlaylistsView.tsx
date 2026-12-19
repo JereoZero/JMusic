@@ -12,9 +12,11 @@ import { confirmDialog } from '../stores/dialogStore'
 import { getOnPrimary } from '../config/themes'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
+import Tooltip from '../components/Tooltip'
 import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
 import { formatDuration } from '../utils/format'
+import { anchorFromElement } from '../utils/anchor'
 import { cn } from '../utils/cn'
 import { isModalOpen } from '../utils/modal'
 import { handleError } from '../utils/errorHandler'
@@ -49,7 +51,7 @@ const PlaylistCoverArt = memo(function PlaylistCoverArt({
         <img
           src={`data:image/jpeg;base64,${cover}`}
           alt=""
-          className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.06]"
+          className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
           draggable={false}
         />
       ) : (
@@ -88,38 +90,40 @@ const PlaylistCard = memo(function PlaylistCard({
           className={cn(
             'aspect-square w-full rounded-[16px]',
             'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
-            'transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
+            'transition-[transform,box-shadow,border-color] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
             'group-hover:-translate-y-1 group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]',
             'group-active:scale-[0.98]'
           )}
         />
 
         {/* 右上角：重命名 / 删除（悬停或键盘聚焦时出现） */}
-        <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 -translate-y-1 pointer-events-none transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)] group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onRename(playlist)
-            }}
-            className={cn(CARD_ACTION_BTN, 'text-zinc-200 hover:text-white')}
-            aria-label={`重命名歌单 ${playlist.name}`}
-            title="重命名"
-          >
-            <Pencil size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onDelete(playlist)
-            }}
-            className={cn(CARD_ACTION_BTN, 'text-zinc-200 hover:text-red-300')}
-            aria-label={`删除歌单 ${playlist.name}`}
-            title="删除"
-          >
-            <Trash2 size={14} />
-          </button>
+        <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 -translate-y-1 pointer-events-none transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto">
+          <Tooltip label="重命名">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onRename(playlist)
+              }}
+              className={cn(CARD_ACTION_BTN, 'gravity-press text-zinc-200 hover:text-white')}
+              aria-label={`重命名歌单 ${playlist.name}`}
+            >
+              <Pencil size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip label="删除">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onDelete(playlist)
+              }}
+              className={cn(CARD_ACTION_BTN, 'gravity-press text-zinc-200 hover:text-red-300')}
+              aria-label={`删除歌单 ${playlist.name}`}
+            >
+              <Trash2 size={14} />
+            </button>
+          </Tooltip>
         </div>
 
         {/* 与专辑卡保持一致的悬停反馈：只放大封面，不叠播放按钮
@@ -230,11 +234,15 @@ function PlaylistDetail({
     }
   }, [playlist.id, songsVersion])
 
-  const { sortedItems, titleSort, handleTitleSort } = useSongSort(
-    songs,
-    likedPaths,
-    'playlist-detail'
-  )
+  const {
+    sortedItems,
+    titleSort,
+    artistSort,
+    albumSort,
+    handleTitleSort,
+    handleArtistSort,
+    handleAlbumSort,
+  } = useSongSort(songs, likedPaths, 'playlist-detail')
 
   const likedCount = useMemo(
     () => songs.filter((song) => likedPaths.has(song.path)).length,
@@ -291,35 +299,38 @@ function PlaylistDetail({
     <div className="h-full flex flex-col select-none">
       {/* 顶栏：返回 + 面包屑 + 重命名/删除。px-6 与下方信息头一致，-ml-2/-mr-2 做视觉贴边 */}
       <div className="px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0" data-drag-region>
-        <button
-          type="button"
-          onClick={onBack}
-          className="m3-state -ml-2 w-10 h-10 rounded-full flex items-center justify-center text-zinc-300 hover:text-white"
-          aria-label="返回歌单列表"
-          title="返回歌单列表 (Esc)"
-        >
-          <ChevronLeft size={22} />
-        </button>
+        <Tooltip label="返回歌单列表 (Esc)" side="bottom" align="left">
+          <button
+            type="button"
+            onClick={onBack}
+            className="m3-state gravity-press -ml-2 w-10 h-10 rounded-full flex items-center justify-center text-zinc-300 hover:text-white"
+            aria-label="返回歌单列表"
+          >
+            <ChevronLeft size={22} />
+          </button>
+        </Tooltip>
         <span className="eyebrow">歌单</span>
         <div className="ml-auto -mr-2 flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onRename(playlist)}
-            className="m3-state w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
-            aria-label={`重命名歌单 ${playlist.name}`}
-            title="重命名歌单"
-          >
-            <Pencil size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onDelete(playlist)}
-            className="m3-state w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-red-400"
-            aria-label={`删除歌单 ${playlist.name}`}
-            title="删除歌单"
-          >
-            <Trash2 size={15} />
-          </button>
+          <Tooltip label="重命名歌单" side="bottom" align="right">
+            <button
+              type="button"
+              onClick={() => onRename(playlist)}
+              className="m3-state gravity-press w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
+              aria-label={`重命名歌单 ${playlist.name}`}
+            >
+              <Pencil size={15} />
+            </button>
+          </Tooltip>
+          <Tooltip label="删除歌单" side="bottom" align="right">
+            <button
+              type="button"
+              onClick={() => onDelete(playlist)}
+              className="m3-state gravity-press w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-red-400"
+              aria-label={`删除歌单 ${playlist.name}`}
+            >
+              <Trash2 size={15} />
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -373,7 +384,9 @@ function PlaylistDetail({
             </button>
             <button
               type="button"
-              onClick={() => openAddSongs(playlist.id, playlist.name)}
+              onClick={(e) =>
+                openAddSongs(playlist.id, playlist.name, anchorFromElement(e.currentTarget))
+              }
               className="m3-state inline-flex items-center gap-2 h-11 px-5 rounded-full text-[13px] font-medium bg-white/[0.06] text-zinc-200 hover:text-white"
             >
               <ListPlus size={16} />
@@ -400,7 +413,11 @@ function PlaylistDetail({
           onBatchRemoveFromPlaylist={handleBatchRemove}
           showHeader
           onTitleSort={handleTitleSort}
+          onArtistSort={handleArtistSort}
+          onAlbumSort={handleAlbumSort}
           titleSort={titleSort}
+          artistSort={artistSort}
+          albumSort={albumSort}
           source="playlist"
           isLoading={loadingSongs}
           emptyIcon={<ListMusic size={22} />}

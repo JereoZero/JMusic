@@ -2,12 +2,24 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '../../test/utils'
 import MiniPlayerView from '../MiniPlayerView'
 import { usePlayerStore } from '../../stores/playerStore'
+import { useLibraryStore } from '../../stores/libraryStore'
+import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
 import type { Song } from '../../types'
 
 // 封面走 Tauri IPC，与 mini 模式交互无关：桩掉避免异步噪音
 vi.mock('../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),
   prefetchCovers: vi.fn(),
+}))
+
+// 歌词走 IPC + LRC 解析，这里直接控制「当前歌词窗口」的返回值
+const lyric = vi.hoisted(() => ({
+  lines: [] as string[],
+  activeIndex: -1,
+  hasLyrics: false,
+}))
+vi.mock('../../hooks/useCurrentLyricLine', () => ({
+  useCurrentLyricWindow: () => lyric,
 }))
 
 function makeSong(id: string, title: string, artist: string, album: string, path: string): Song {
@@ -32,6 +44,12 @@ describe('MiniPlayerView', () => {
       currentTime: 50,
       duration: 200,
     })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+    usePlayQueueStore.setState({ queue: [], originalQueue: [], currentIndex: -1 })
+    useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
+    lyric.lines = []
+    lyric.activeIndex = -1
+    lyric.hasLyrics = false
   })
 
   it('只展示当前歌曲：标题与歌手，没有队列', () => {
@@ -76,6 +94,100 @@ describe('MiniPlayerView', () => {
 
       expect(playPrev).toHaveBeenCalled()
       expect(playNext).toHaveBeenCalled()
+    })
+  })
+
+  describe('播放模式与喜欢', () => {
+    it('播放模式按钮按 顺序播放 → 单曲循环 → 随机播放 循环切换', () => {
+      render(<MiniPlayerView />)
+
+      const listBtn = screen.getByRole('button', { name: '顺序播放' })
+      expect(listBtn).toHaveAttribute('title', '顺序播放')
+      fireEvent.click(listBtn)
+      expect(usePlayerSettingsStore.getState().settings.playMode).toBe('loop')
+      expect(screen.getByRole('button', { name: '单曲循环' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: '单曲循环' }))
+      expect(usePlayerSettingsStore.getState().settings.playMode).toBe('shuffle')
+      expect(screen.getByRole('button', { name: '随机播放' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: '随机播放' }))
+      expect(usePlayerSettingsStore.getState().settings.playMode).toBe('list')
+      expect(screen.getByRole('button', { name: '顺序播放' })).toBeInTheDocument()
+    })
+
+    it('随机播放 / 单曲循环开启时按钮显示对应模式并带激活底色', () => {
+      usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
+      const { unmount } = render(<MiniPlayerView />)
+      const shuffleBtn = screen.getByRole('button', { name: '随机播放' })
+      expect(shuffleBtn.style.color).not.toBe('')
+      expect(shuffleBtn.style.backgroundColor).not.toBe('')
+
+      unmount()
+      usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'loop' } })
+      render(<MiniPlayerView />)
+      expect(screen.getByRole('button', { name: '单曲循环' })).toBeInTheDocument()
+    })
+
+    it('点击喜欢按钮对当前歌曲调用 toggleLike(path, true)', () => {
+      const toggleLike = vi.spyOn(useLibraryStore.getState(), 'toggleLike').mockResolvedValue()
+      render(<MiniPlayerView />)
+
+      const btn = screen.getByRole('button', { name: '添加到喜欢' })
+      expect(btn).toHaveAttribute('aria-pressed', 'false')
+      fireEvent.click(btn)
+      expect(toggleLike).toHaveBeenCalledWith('/music/1.mp3', true)
+    })
+
+    it('已喜欢的歌曲显示「取消喜欢」且为按下态', () => {
+      useLibraryStore.setState({ likedPaths: new Set(['/music/1.mp3']) })
+      render(<MiniPlayerView />)
+
+      expect(screen.getByRole('button', { name: '取消喜欢' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      )
+    })
+  })
+
+  describe('歌词', () => {
+    it('默认不显示；点击歌词键显示上下三行歌词，当前句高亮且可换行，再点隐藏', () => {
+      lyric.lines = ['上一句歌词', '故事的小黄花，从出生那年就飘着', '下一句歌词']
+      lyric.activeIndex = 1
+      lyric.hasLyrics = true
+      render(<MiniPlayerView />)
+
+      expect(screen.queryByText('故事的小黄花，从出生那年就飘着')).not.toBeInTheDocument()
+      const btn = screen.getByRole('button', { name: '歌词' })
+      expect(btn).toHaveAttribute('aria-pressed', 'false')
+
+      fireEvent.click(btn)
+      expect(btn).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByText('上一句歌词')).toBeInTheDocument()
+      expect(screen.getByText('下一句歌词')).toBeInTheDocument()
+
+      const current = screen.getByText('故事的小黄花，从出生那年就飘着')
+      // 当前句高亮，且不再使用 truncate / nowrap，长歌词可以换行显示
+      expect(current).toHaveClass('text-white')
+      expect(current).toHaveClass('font-semibold')
+      expect(current).toHaveClass('whitespace-normal')
+      expect(current).not.toHaveClass('truncate')
+      expect(current).not.toHaveClass('whitespace-nowrap')
+
+      fireEvent.click(btn)
+      expect(btn).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.queryByText('故事的小黄花，从出生那年就飘着')).not.toBeInTheDocument()
+    })
+
+    it('开启歌词但没有歌词内容时显示占位', () => {
+      render(<MiniPlayerView />)
+      fireEvent.click(screen.getByRole('button', { name: '歌词' }))
+      expect(screen.getByText('暂无歌词')).toBeInTheDocument()
+    })
+
+    it('不传 onExit 时歌词键仍然存在', () => {
+      render(<MiniPlayerView />)
+      expect(screen.getByRole('button', { name: '歌词' })).toBeInTheDocument()
     })
   })
 

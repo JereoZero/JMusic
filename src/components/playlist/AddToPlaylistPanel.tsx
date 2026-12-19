@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ListMusic, Plus } from 'lucide-react'
 import { toast } from 'sonner'
+import { Heart, ListMusic, Plus } from 'lucide-react'
 import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { getOnPrimary } from '../../config/themes'
 import { usePlaylistStore } from '../../stores/playlistStore'
+import { useLibraryStore } from '../../stores/libraryStore'
 import type { PlaylistSummary } from '../../types'
 
 export const PLAYLIST_INPUT_CLASS =
@@ -14,8 +15,8 @@ const ROW_CLASS = 'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[16
 /**
  * 「把歌曲加入歌单」的内容面板：选择已有歌单，或现场新建后加入。
  *
- * 同一份内容被两处复用：贴着按钮的小浮层（`PlaylistPickerPopover`）与
- * 没有锚点时的居中弹窗（`PlaylistDialogs`）。
+ * 挂在贴着按钮的非遮罩浮层（`PlaylistPickerPopover`）里；
+ * 加入成功后关闭浮层，并用轻量文字 toast 告知加入了哪里（不遮挡其他区域）。
  */
 export default function AddToPlaylistPanel({
   paths,
@@ -30,6 +31,8 @@ export default function AddToPlaylistPanel({
   const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)
   const addSongsToPlaylist = usePlaylistStore((s) => s.addSongsToPlaylist)
   const createPlaylist = usePlaylistStore((s) => s.createPlaylist)
+  const likedPaths = useLibraryStore((s) => s.likedPaths)
+  const batchToggleLike = useLibraryStore((s) => s.batchToggleLike)
 
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
@@ -45,15 +48,32 @@ export default function AddToPlaylistPanel({
     setSubmitting(true)
     setError(null)
     try {
-      const added = await addSongsToPlaylist(playlist.id, paths)
+      await addSongsToPlaylist(playlist.id, paths)
       toast.success(
-        added > 0
-          ? `已将 ${added} 首添加到「${playlist.name}」`
-          : `所选歌曲已在「${playlist.name}」中`
+        paths.length > 1
+          ? `已将 ${paths.length} 首添加到歌单「${playlist.name}」`
+          : `已添加到歌单「${playlist.name}」`
       )
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : '添加失败')
+      setSubmitting(false)
+    }
+  }
+
+  const handleAddToLiked = async () => {
+    if (submitting) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      // 与批量喜欢同一套接口；静默调用避免通用批量提示覆盖「加入我喜欢」的专属文案
+      await batchToggleLike(paths, true, { silent: true })
+      toast.success(
+        paths.length > 1 ? `已将 ${paths.length} 首添加到「我喜欢」` : '已添加到「我喜欢」'
+      )
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '添加到喜欢失败')
       setSubmitting(false)
     }
   }
@@ -66,8 +86,12 @@ export default function AddToPlaylistPanel({
     setError(null)
     try {
       const created = await createPlaylist(name)
-      const added = await addSongsToPlaylist(created.id, paths)
-      toast.success(`已新建歌单「${name}」并添加 ${added} 首`)
+      await addSongsToPlaylist(created.id, paths)
+      toast.success(
+        paths.length > 1
+          ? `已新建歌单「${name}」并添加 ${paths.length} 首`
+          : `已新建歌单「${name}」并添加歌曲`
+      )
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : '创建失败')
@@ -121,7 +145,33 @@ export default function AddToPlaylistPanel({
   return (
     <div>
       <p className="px-1 pb-2 text-[11px] text-zinc-500">选择歌单 · 已选 {paths.length} 首</p>
-      <div className="max-h-56 overflow-y-auto -mx-1 px-1 space-y-0.5">
+      <div
+        className="max-h-56 overflow-y-auto overscroll-contain -mx-1 px-1 space-y-0.5"
+        data-playlist-options
+      >
+        {/* 固定第一项：直接加入「我喜欢」，不用先建歌单 */}
+        <button
+          type="button"
+          onClick={() => void handleAddToLiked()}
+          disabled={submitting}
+          className={ROW_CLASS}
+        >
+          <div
+            className="w-8 h-8 rounded-[12px] flex-shrink-0 flex items-center justify-center border border-[color:var(--hairline)]"
+            style={{
+              background:
+                'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 24%, var(--surface-2)), var(--surface-2))',
+            }}
+          >
+            <Heart size={15} fill="currentColor" style={{ color: primaryColor }} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-medium text-white truncate">我喜欢</p>
+            <p className="text-[11px] text-zinc-500 tabular-nums">{likedPaths.size} 首</p>
+          </div>
+          <Plus size={15} className="text-zinc-500 flex-shrink-0" />
+        </button>
+        <div className="my-1 h-px bg-[color:var(--hairline)]" role="separator" />
         {playlists.map((playlist) => (
           <button
             key={playlist.id}

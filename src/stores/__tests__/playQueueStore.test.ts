@@ -352,6 +352,40 @@ describe('playQueueStore - shuffle/unshuffle', () => {
   })
 })
 
+describe('playQueueStore - toggleShuffle', () => {
+  beforeEach(() => {
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+  })
+
+  it('开启随机：切到 shuffle 并打乱队列，当前歌曲保持在第一位', () => {
+    const songs = makeQueue(5)
+    resetQueue(songs, 2)
+    usePlayQueueStore.getState().toggleShuffle()
+    const state = usePlayQueueStore.getState()
+    expect(usePlayerSettingsStore.getState().settings.playMode).toBe('shuffle')
+    expect(state.queue[state.currentIndex].id).toBe('3')
+    expect(isSameTrackSet(state.queue, songs)).toBe(true)
+  })
+
+  it('关闭随机：回到 list 并恢复原始顺序', () => {
+    const songs = makeQueue(5)
+    resetQueue(songs, 2)
+    usePlayQueueStore.getState().toggleShuffle()
+    usePlayQueueStore.getState().toggleShuffle()
+    const state = usePlayQueueStore.getState()
+    expect(usePlayerSettingsStore.getState().settings.playMode).toBe('list')
+    expect(state.queue.map((s) => s.id)).toEqual(['1', '2', '3', '4', '5'])
+    expect(state.currentIndex).toBe(2)
+  })
+
+  it('从单曲循环点随机：直接进入 shuffle', () => {
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'loop' } })
+    resetQueue(makeQueue(3), 0)
+    usePlayQueueStore.getState().toggleShuffle()
+    expect(usePlayerSettingsStore.getState().settings.playMode).toBe('shuffle')
+  })
+})
+
 describe('playQueueStore - setLastSongPath / setCurrentIndex', () => {
   it('setLastSongPath should update path', () => {
     usePlayQueueStore.getState().setLastSongPath('/test.mp3')

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { useDialogStore } from '../stores/dialogStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { getOnPrimary } from '../config/themes'
@@ -53,10 +54,15 @@ export default function AlertDialog() {
           onClick={() => resolve(false)}
         >
           <motion.div
-            initial={{ scale: 0.92, opacity: 0, y: 8 }}
+            initial={{ scale: 0.94, opacity: 0, y: 14 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.92, opacity: 0, y: 8 }}
-            transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+            exit={{
+              scale: 0.96,
+              opacity: 0,
+              y: 8,
+              transition: { duration: 0.18, ease: GRAVITY_IN_EASE },
+            }}
+            transition={{ duration: 0.36, ease: GRAVITY_EASE }}
             className="w-full max-w-[360px] bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             role="alertdialog"

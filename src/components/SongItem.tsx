@@ -8,6 +8,7 @@ import { useEntityNavStore } from '../stores/entityNavStore'
 import { APP_CONFIG } from '../config'
 import { AUDIO_FORMATS } from '../constants'
 import { cn } from '../utils/cn'
+import Tooltip from './Tooltip'
 import { albumKeyOfSong } from '../utils/albums'
 import { artistKeyOfName, parseArtists } from '../utils/artists'
 import { getSongListGridColumns, type SongListColumnConfig } from './songListColumns'
@@ -35,6 +36,12 @@ export interface SongItemProps {
   isLiked: boolean
   isHidden: boolean
   isSelected?: boolean
+  /** 播放次数（仅本地音乐列表传入并显示；未传时不渲染这一列） */
+  playCount?: number
+  /** 多选模式：整行点击 = 勾选/取消勾选，行首显示复选框 */
+  selectionMode?: boolean
+  /** 勾选 / 取消勾选这一首（行首复选框与多选模式下的整行点击共用） */
+  onToggleSelect?: (song: Song, index: number, e: React.MouseEvent) => void
   columnConfig: SongListColumnConfig
   onToggleLike: (path: string) => void
   onToggleHidden: (path: string) => void
@@ -54,6 +61,9 @@ const SongItem = memo(function SongItem({
   isLiked,
   isHidden,
   isSelected = false,
+  playCount,
+  selectionMode = false,
+  onToggleSelect,
   columnConfig,
   onToggleLike,
   onToggleHidden,
@@ -128,13 +138,13 @@ const SongItem = memo(function SongItem({
     [onContextMenu, song]
   )
 
-  // 单击交由 SongList 处理：普通点击播放，Cmd/Ctrl/Shift 进入多选
+  // 单击交由 SongList 处理：普通点击播放；Cmd/Ctrl/Shift 或多选模式下点击勾选
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
-      if (!isPlayable) return
+      if (!isPlayable && !selectionMode) return
       if (onItemClick) onItemClick(song, index, e)
     },
-    [isPlayable, onItemClick, song, index]
+    [isPlayable, selectionMode, onItemClick, song, index]
   )
 
   return (
@@ -161,7 +171,55 @@ const SongItem = memo(function SongItem({
       onContextMenu={handleContextMenu}
     >
       <div className="flex justify-center items-center text-[13px] tabular-nums">
-        {isSelected ? (
+        {onToggleSelect ? (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={isSelected}
+            aria-label={isSelected ? `取消选择「${song.title}」` : `选择「${song.title}」`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleSelect(song, index, e)
+            }}
+            className="relative flex h-5 w-5 items-center justify-center rounded-[6px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          >
+            {isSelected ? (
+              <span
+                className="w-4 h-4 rounded flex items-center justify-center"
+                style={{ backgroundColor: primaryColor }}
+              >
+                <Check size={12} className="text-white" />
+              </span>
+            ) : selectionMode ? (
+              <span className="w-4 h-4 rounded border border-white/40 bg-white/[0.04]" />
+            ) : (
+              <>
+                {isCurrent ? (
+                  <div className="flex items-center justify-end gap-0.5 transition-opacity group-hover:opacity-0">
+                    {/* H3 修复：CSS keyframes 替代 motion.div，避免每行注册独立 RAF 订阅 */}
+                    <div className="eq-bar" style={{ backgroundColor: primaryColor }} />
+                    <div
+                      className="eq-bar eq-bar-delay-1"
+                      style={{ backgroundColor: primaryColor }}
+                    />
+                    <div
+                      className="eq-bar eq-bar-delay-2"
+                      style={{ backgroundColor: primaryColor }}
+                    />
+                  </div>
+                ) : (
+                  <span className="text-zinc-600 group-hover:text-zinc-400 transition-opacity group-hover:opacity-0">
+                    {index + 1}
+                  </span>
+                )}
+                <span
+                  aria-hidden
+                  className="absolute w-4 h-4 rounded border border-white/35 bg-white/[0.04] opacity-0 group-hover:opacity-100 transition-opacity"
+                />
+              </>
+            )}
+          </button>
+        ) : isSelected ? (
           <div
             className="w-4 h-4 rounded flex items-center justify-center"
             style={{ backgroundColor: primaryColor }}
@@ -170,7 +228,6 @@ const SongItem = memo(function SongItem({
           </div>
         ) : isCurrent ? (
           <div className="flex items-center justify-end gap-0.5">
-            {/* H3 修复：CSS keyframes 替代 motion.div，避免每行注册独立 RAF 订阅 */}
             <div className="eq-bar" style={{ backgroundColor: primaryColor }} />
             <div className="eq-bar eq-bar-delay-1" style={{ backgroundColor: primaryColor }} />
             <div className="eq-bar eq-bar-delay-2" style={{ backgroundColor: primaryColor }} />
@@ -188,7 +245,7 @@ const SongItem = memo(function SongItem({
             <img
               src={`data:image/jpeg;base64,${cover}`}
               alt={song.title}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
               draggable={false}
             />
           ) : (
@@ -198,7 +255,7 @@ const SongItem = memo(function SongItem({
               </svg>
             </div>
           )}
-          <div className="absolute inset-0 bg-black/55 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="absolute inset-0 bg-black/55 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
             <Play size={16} className="text-white ml-0.5" fill="currentColor" />
           </div>
         </div>
@@ -249,75 +306,87 @@ const SongItem = memo(function SongItem({
         )}
       </div>
 
+      {playCount !== undefined && (
+        <div className="hidden md:flex justify-center">
+          <span className="text-[11px] text-zinc-500 tabular-nums" title={`已播放 ${playCount} 次`}>
+            {playCount}
+          </span>
+        </div>
+      )}
+
       {columnConfig.showAddToPlaylist && onAddToPlaylist && (
         <div className="flex justify-center">
-          <button
-            onClick={handleAddToPlaylist}
-            className="m3-state p-2 rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-            title="加入歌单"
-            aria-label={`把「${song.title}」加入歌单`}
-          >
-            <Plus size={16} className="text-zinc-500" />
-          </button>
+          <Tooltip label="加入歌单">
+            <button
+              onClick={handleAddToPlaylist}
+              className="m3-state gravity-press p-2 rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              aria-label={`把「${song.title}」加入歌单`}
+            >
+              <Plus size={16} className="text-zinc-500" />
+            </button>
+          </Tooltip>
         </div>
       )}
 
       {columnConfig.showLike && (
         <div className="flex justify-center">
-          <button
-            onClick={handleToggleLike}
-            className={cn(
-              'm3-state p-2 rounded-full',
-              'opacity-0 group-hover:opacity-100',
-              isLiked && 'opacity-100'
-            )}
-            title={isLiked ? '取消喜欢' : '添加到喜欢'}
-            aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
-            aria-pressed={isLiked}
-          >
-            <Heart
-              size={16}
-              style={{
-                color: isLiked ? primaryColor : APP_CONFIG.theme.iconInactive,
-                fill: isLiked ? primaryColor : 'none',
-              }}
-            />
-          </button>
+          <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'}>
+            <button
+              onClick={handleToggleLike}
+              className={cn(
+                'm3-state gravity-press p-2 rounded-full',
+                'opacity-0 group-hover:opacity-100',
+                isLiked && 'opacity-100'
+              )}
+              aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
+              aria-pressed={isLiked}
+            >
+              <Heart
+                size={16}
+                style={{
+                  color: isLiked ? primaryColor : APP_CONFIG.theme.iconInactive,
+                  fill: isLiked ? primaryColor : 'none',
+                }}
+              />
+            </button>
+          </Tooltip>
         </div>
       )}
 
       {columnConfig.showHide && (
         <div className="flex justify-center">
-          <button
-            onClick={handleToggleHidden}
-            className={cn(
-              'm3-state p-2 rounded-full',
-              'opacity-0 group-hover:opacity-100',
-              isHidden && 'opacity-100'
-            )}
-            title={isHidden ? '取消隐藏' : '隐藏歌曲'}
-            aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
-            aria-pressed={isHidden}
-          >
-            {isHidden ? (
-              <EyeOff size={16} className="text-zinc-500" />
-            ) : (
-              <Eye size={16} className="text-zinc-500" />
-            )}
-          </button>
+          <Tooltip label={isHidden ? '取消隐藏' : '隐藏歌曲'}>
+            <button
+              onClick={handleToggleHidden}
+              className={cn(
+                'm3-state gravity-press p-2 rounded-full',
+                'opacity-0 group-hover:opacity-100',
+                isHidden && 'opacity-100'
+              )}
+              aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
+              aria-pressed={isHidden}
+            >
+              {isHidden ? (
+                <EyeOff size={16} className="text-zinc-500" />
+              ) : (
+                <Eye size={16} className="text-zinc-500" />
+              )}
+            </button>
+          </Tooltip>
         </div>
       )}
 
       {columnConfig.showRemove && onRemoveFromPlaylist && (
         <div className="flex justify-center">
-          <button
-            onClick={handleRemoveFromPlaylist}
-            className="m3-state p-2 rounded-full text-zinc-500 hover:text-red-400"
-            title="从歌单移除"
-            aria-label="从歌单移除"
-          >
-            <X size={16} />
-          </button>
+          <Tooltip label="从歌单移除">
+            <button
+              onClick={handleRemoveFromPlaylist}
+              className="m3-state gravity-press p-2 rounded-full text-zinc-500 hover:text-red-400"
+              aria-label="从歌单移除"
+            >
+              <X size={16} />
+            </button>
+          </Tooltip>
         </div>
       )}
 

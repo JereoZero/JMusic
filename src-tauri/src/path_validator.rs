@@ -125,6 +125,8 @@ fn collect_symlink_targets(
         };
         let file_type = metadata.file_type();
 
+        // Windows 上 junction 的 `FileType::is_symlink()` 同样为 true（且 `is_dir()`
+        // 为 false），因此 Unix symlink 与 Windows junction 都走这个分支登记目标。
         if file_type.is_symlink() {
             // 悬空链接（目标盘未挂载 / 目标已删）canonicalize 失败，静默跳过
             let Ok(target) = path.canonicalize() else {

@@ -54,8 +54,8 @@ where
 /// 扫描进度 emit 的间隔（避免高频 emit 淹没前端）
 const WALK_EMIT_INTERVAL: usize = 200;
 const METADATA_EMIT_INTERVAL: usize = 50;
-/// NCM 内嵌封面上限，与普通音频嵌入封面保持一致。
-const MAX_NCM_COVER_BYTES: usize = 5 * 1024 * 1024;
+/// NCM 内嵌封面上限（20 MB），与普通音频嵌入封面保持一致。
+const MAX_NCM_COVER_BYTES: usize = 20 * 1024 * 1024;
 
 /// 扫描的内部结果（只在后端使用，不再通过 IPC 回传整库歌曲）。
 pub struct ScanResult {
@@ -68,7 +68,7 @@ pub struct ScanResult {
 
 /// 扫描**并写库**完成后广播给前端、同时作为 `scan_folder` 返回值的统计。
 ///
-/// 为什么只回传统计而不是完整歌曲列表：`Song` 含 base64 封面（单张可达 5MB），
+/// 为什么只回传统计而不是完整歌曲列表：`Song` 含 base64 封面（单张可达 20MB），
 /// 大曲库下整库回传会让后端内存、serde JSON、IPC、前端 JS 各持一份，直接拖垮应用；
 /// 而前端只消费计数。
 ///

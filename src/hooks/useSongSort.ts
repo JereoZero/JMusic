@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback } from 'react'
-export type TitleSortType = 'default' | 'title-asc' | 'title-desc' | 'artist-asc' | 'artist-desc'
+export type TitleSortType = 'default' | 'title-asc' | 'title-desc'
+export type ArtistSortType = 'default' | 'artist-asc' | 'artist-desc'
 export type AlbumSortType = 'default' | 'album-asc' | 'album-desc'
 export type LikeSortType = 'default' | 'liked-first' | 'unliked-first'
 
@@ -43,14 +44,37 @@ function writeStoredSort(key: string, value: string) {
   }
 }
 
+/** 旧版本把歌手排序混在标题排序里（artist-asc / artist-desc），读取时迁移到独立的歌手排序 */
+function readLegacyArtistSort(viewKey?: string): ArtistSortType {
+  if (!viewKey) return 'default'
+  try {
+    const legacyTitle = sessionStorage.getItem(SORT_KEY + `${viewKey}_title`)
+    if (legacyTitle === 'artist-asc' || legacyTitle === 'artist-desc') return legacyTitle
+  } catch {
+    /* noop */
+  }
+  return 'default'
+}
+
 export function useSongSort<T extends SortableItem>(
   items: T[],
   likedPaths?: Set<string>,
   viewKey?: string
 ) {
-  const [titleSort, setTitleSortState] = useState<TitleSortType>(() =>
-    viewKey ? readStoredSort(`${viewKey}_title`, 'default') : 'default'
-  )
+  const [titleSort, setTitleSortState] = useState<TitleSortType>(() => {
+    if (!viewKey) return 'default'
+    const stored: string = readStoredSort(`${viewKey}_title`, 'default')
+    // 旧值 artist-asc / artist-desc 已迁移到 artistSort，这里回退默认避免标题列显示歌手排序箭头
+    return stored === 'artist-asc' || stored === 'artist-desc'
+      ? 'default'
+      : (stored as TitleSortType)
+  })
+  const [artistSort, setArtistSortState] = useState<ArtistSortType>(() => {
+    if (!viewKey) return 'default'
+    const stored: string = readStoredSort(`${viewKey}_artist`, 'default')
+    if (stored === 'artist-asc' || stored === 'artist-desc') return stored
+    return readLegacyArtistSort(viewKey)
+  })
   const [albumSort, setAlbumSortState] = useState<AlbumSortType>(() =>
     viewKey ? readStoredSort(`${viewKey}_album`, 'default') : 'default'
   )
@@ -73,6 +97,14 @@ export function useSongSort<T extends SortableItem>(
     [persistSort]
   )
 
+  const setArtistSort = useCallback(
+    (value: ArtistSortType) => {
+      setArtistSortState(value)
+      persistSort('artist', value)
+    },
+    [persistSort]
+  )
+
   const setAlbumSort = useCallback(
     (value: AlbumSortType) => {
       setAlbumSortState(value)
@@ -90,19 +122,24 @@ export function useSongSort<T extends SortableItem>(
   )
 
   const handleTitleSort = useCallback(() => {
-    const order: TitleSortType[] = [
-      'default',
-      'title-asc',
-      'title-desc',
-      'artist-asc',
-      'artist-desc',
-    ]
+    const order: TitleSortType[] = ['default', 'title-asc', 'title-desc']
     const currentIndex = order.indexOf(titleSort)
     const nextSort = order[(currentIndex + 1) % order.length]
     setTitleSort(nextSort)
+    setArtistSort('default')
     setAlbumSort('default')
     setLikeSort('default')
-  }, [titleSort, setTitleSort, setAlbumSort, setLikeSort])
+  }, [titleSort, setTitleSort, setArtistSort, setAlbumSort, setLikeSort])
+
+  const handleArtistSort = useCallback(() => {
+    const order: ArtistSortType[] = ['default', 'artist-asc', 'artist-desc']
+    const currentIndex = order.indexOf(artistSort)
+    const nextSort = order[(currentIndex + 1) % order.length]
+    setArtistSort(nextSort)
+    setTitleSort('default')
+    setAlbumSort('default')
+    setLikeSort('default')
+  }, [artistSort, setArtistSort, setTitleSort, setAlbumSort, setLikeSort])
 
   const handleAlbumSort = useCallback(() => {
     const order: AlbumSortType[] = ['default', 'album-asc', 'album-desc']
@@ -110,8 +147,9 @@ export function useSongSort<T extends SortableItem>(
     const nextSort = order[(currentIndex + 1) % order.length]
     setAlbumSort(nextSort)
     setTitleSort('default')
+    setArtistSort('default')
     setLikeSort('default')
-  }, [albumSort, setAlbumSort, setTitleSort, setLikeSort])
+  }, [albumSort, setAlbumSort, setTitleSort, setArtistSort, setLikeSort])
 
   const handleLikeSort = useCallback(() => {
     const order: LikeSortType[] = ['default', 'liked-first', 'unliked-first']
@@ -119,8 +157,9 @@ export function useSongSort<T extends SortableItem>(
     const nextSort = order[(currentIndex + 1) % order.length]
     setLikeSort(nextSort)
     setTitleSort('default')
+    setArtistSort('default')
     setAlbumSort('default')
-  }, [likeSort, setLikeSort, setTitleSort, setAlbumSort])
+  }, [likeSort, setLikeSort, setTitleSort, setArtistSort, setAlbumSort])
 
   // 「喜欢优先」档位才需要 likedPaths。把它收窄成条件依赖：
   // 默认档（大多数时候）下点赞不会让 sortedItems 重建 —— 否则每次点赞都会
@@ -147,40 +186,35 @@ export function useSongSort<T extends SortableItem>(
           ? albumA.localeCompare(albumB)
           : albumB.localeCompare(albumA)
       })
+    } else if (artistSort !== 'default') {
+      result.sort((a, b) => {
+        const artistA = (a.artist || '').toLowerCase()
+        const artistB = (b.artist || '').toLowerCase()
+        return artistSort === 'artist-asc'
+          ? artistA.localeCompare(artistB)
+          : artistB.localeCompare(artistA)
+      })
     } else if (titleSort !== 'default') {
-      switch (titleSort) {
-        case 'title-asc':
-          result.sort((a, b) =>
-            (a.title || '').toLowerCase().localeCompare((b.title || '').toLowerCase())
-          )
-          break
-        case 'title-desc':
-          result.sort((a, b) =>
-            (b.title || '').toLowerCase().localeCompare((a.title || '').toLowerCase())
-          )
-          break
-        case 'artist-asc':
-          result.sort((a, b) =>
-            (a.artist || '').toLowerCase().localeCompare((b.artist || '').toLowerCase())
-          )
-          break
-        case 'artist-desc':
-          result.sort((a, b) =>
-            (b.artist || '').toLowerCase().localeCompare((a.artist || '').toLowerCase())
-          )
-          break
-      }
+      result.sort((a, b) => {
+        const titleA = (a.title || '').toLowerCase()
+        const titleB = (b.title || '').toLowerCase()
+        return titleSort === 'title-asc'
+          ? titleA.localeCompare(titleB)
+          : titleB.localeCompare(titleA)
+      })
     }
 
     return result
-  }, [items, titleSort, albumSort, likeSort, effectiveLikedPaths])
+  }, [items, titleSort, artistSort, albumSort, likeSort, effectiveLikedPaths])
 
   return {
     sortedItems,
     titleSort,
+    artistSort,
     albumSort,
     likeSort,
     handleTitleSort,
+    handleArtistSort,
     handleAlbumSort,
     handleLikeSort,
   }

@@ -1,59 +1,68 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { useEffect } from 'react'
+import Tooltip from './Tooltip'
+import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
+import { MOD_KEY_LABEL, SHIFT_KEY_LABEL } from '../utils/platform'
 
 interface ShortcutGroup {
   title: string
   items: Array<{ keys: string; description: string }>
 }
 
-const SHORTCUT_GROUPS: ShortcutGroup[] = [
-  {
-    title: '播放控制',
-    items: [
-      { keys: 'Space', description: '播放 / 暂停' },
-      { keys: '⌘ ←', description: '上一首（>3s 时回到开头）' },
-      { keys: '⌘ →', description: '下一首' },
-      { keys: '←', description: '快退 5 秒' },
-      { keys: '→', description: '快进 5 秒' },
-      { keys: '↑', description: '音量 +10%' },
-      { keys: '↓', description: '音量 -10%' },
-    ],
-  },
-  {
-    title: '导航',
-    items: [
-      { keys: '⌘ F', description: '聚焦搜索框' },
-      { keys: '⌘ /', description: '打开 / 关闭快捷键帮助' },
-      { keys: 'Esc', description: '关闭歌词 → 退出设置 → 清空搜索' },
-    ],
-  },
-  {
-    title: '滑块（聚焦后）',
-    items: [
-      { keys: '← →', description: '进度 ±5 秒（⌘ ±10%）' },
-      { keys: '↑ ↓', description: '音量 ±10%' },
-      { keys: 'Home / End', description: '跳到开头 / 结尾（音量：满 / 静音）' },
-      { keys: 'M', description: '音量滑块：切换静音' },
-    ],
-  },
-  {
-    title: '歌曲列表',
-    items: [
-      { keys: '单击', description: '播放该歌曲' },
-      { keys: '⌘ 点击', description: '切换单首选中' },
-      { keys: '⇧ 点击', description: '从上次位置到当前范围多选' },
-      { keys: 'Esc', description: '清空选择' },
-    ],
-  },
-  {
-    title: '对话框',
-    items: [
-      { keys: 'Enter', description: '确认' },
-      { keys: 'Esc', description: '取消' },
-    ],
-  },
-]
+function getShortcutGroups(): ShortcutGroup[] {
+  const mod = MOD_KEY_LABEL
+  const shift = SHIFT_KEY_LABEL
+  return [
+    {
+      title: '播放控制',
+      items: [
+        { keys: 'Space', description: '播放 / 暂停' },
+        { keys: `${mod} ←`, description: '上一首（>3s 时回到开头）' },
+        { keys: `${mod} →`, description: '下一首' },
+        { keys: '←', description: '快退 5 秒' },
+        { keys: '→', description: '快进 5 秒' },
+        { keys: '↑', description: '音量 +10%' },
+        { keys: '↓', description: '音量 -10%' },
+      ],
+    },
+    {
+      title: '导航',
+      items: [
+        { keys: `${mod} F`, description: '聚焦搜索框' },
+        { keys: `${mod} /`, description: '打开 / 关闭快捷键帮助' },
+        { keys: 'Esc', description: '关闭歌词 → 退出设置 → 清空搜索' },
+      ],
+    },
+    {
+      title: '滑块（聚焦后）',
+      items: [
+        { keys: '← →', description: `进度 ±5 秒（${mod} ±10%）` },
+        { keys: '↑ ↓', description: '音量 ±10%' },
+        { keys: 'Home / End', description: '跳到开头 / 结尾（音量：满 / 静音）' },
+        { keys: 'M', description: '音量滑块：切换静音' },
+      ],
+    },
+    {
+      title: '歌曲列表',
+      items: [
+        { keys: '单击', description: '播放该歌曲' },
+        { keys: `${mod} 点击`, description: '切换单首选中' },
+        { keys: `${shift} 点击`, description: '从上次位置到当前范围多选' },
+        { keys: 'Esc', description: '清空选择' },
+      ],
+    },
+    {
+      title: '对话框',
+      items: [
+        { keys: 'Enter', description: '确认' },
+        { keys: 'Esc', description: '取消' },
+      ],
+    },
+  ]
+}
+
+const SHORTCUT_GROUPS = getShortcutGroups()
 
 interface ShortcutsHelpProps {
   open: boolean
@@ -88,10 +97,15 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
           onClick={onClose}
         >
           <motion.div
-            initial={{ scale: 0.92, opacity: 0, y: 8 }}
+            initial={{ scale: 0.94, opacity: 0, y: 14 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
-            exit={{ scale: 0.92, opacity: 0, y: 8 }}
-            transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+            exit={{
+              scale: 0.96,
+              opacity: 0,
+              y: 8,
+              transition: { duration: 0.18, ease: GRAVITY_IN_EASE },
+            }}
+            transition={{ duration: 0.36, ease: GRAVITY_EASE }}
             className="w-full max-w-lg bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
@@ -102,13 +116,15 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
               <h3 className="text-[16px] font-semibold text-white tracking-[-0.01em]">
                 键盘快捷键
               </h3>
-              <button
-                onClick={onClose}
-                className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
-                aria-label="关闭"
-              >
-                <X size={16} />
-              </button>
+              <Tooltip label="关闭" side="bottom" align="right">
+                <button
+                  onClick={onClose}
+                  className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
+                  aria-label="关闭"
+                >
+                  <X size={16} />
+                </button>
+              </Tooltip>
             </div>
 
             <div className="px-6 py-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-5 max-h-[70vh] overflow-y-auto">

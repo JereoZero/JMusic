@@ -15,6 +15,7 @@ const { mockApi } = vi.hoisted(() => ({
     scanFolder: vi.fn(),
     setSetting: vi.fn(),
     clearPlayHistory: vi.fn(),
+    getPlayCounts: vi.fn().mockResolvedValue({}),
     clearLikedSongs: vi.fn(),
     clearHiddenSongs: vi.fn(),
     clearLogs: vi.fn(),

@@ -5,6 +5,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
     Pool, Sqlite,
 };
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::AppHandle;
@@ -864,9 +865,21 @@ impl Database {
         Ok(())
     }
 
+    /// 一次性取回所有歌曲的播放次数（path -> count），供前端启动时拉取并做 O(1) 查询。
+    /// 只返回 count > 0 的行；play_counts 以 path 为主键，查询量只与有播放记录的歌曲数相关。
+    pub async fn get_play_count_map(&self) -> Result<HashMap<String, i64>, DatabaseError> {
+        let rows = sqlx::query_as::<_, (String, i64)>(
+            "SELECT path, count FROM play_counts WHERE count > 0",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows.into_iter().collect())
+    }
+
     /// 获取播放次数统计
-    /// 仅测试用：验证 `increment_play_count` 的双真源同步（生产代码前端无入口，
-    /// 次数整表存前端 store）
+    /// 仅测试用：验证 `increment_play_count` 的双真源同步（前端只通过
+    /// [`Self::get_play_count_map`] 一次性读取整表）
     #[cfg(test)]
     pub async fn get_play_counts(&self) -> Result<Vec<(String, i64)>, DatabaseError> {
         let counts = sqlx::query_as::<_, (String, i64)>(
@@ -1997,6 +2010,10 @@ mod tests {
         assert_eq!(counts.len(), 1);
         assert_eq!(counts[0].0, "/music/count.mp3");
         assert_eq!(counts[0].1, 2);
+
+        // 一次性整表 map（前端启动时只发这一条查询）
+        let map = db.get_play_count_map().await.unwrap();
+        assert_eq!(map.get("/music/count.mp3"), Some(&2));
 
         // 单首播放次数查询
         let n = db.get_song_play_count("/music/count.mp3").await.unwrap();

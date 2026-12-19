@@ -3,53 +3,96 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import AddToPlaylistPanel from './playlist/AddToPlaylistPanel'
+import AddSongsToPlaylistPanel from './playlist/AddSongsToPlaylistPanel'
+import Tooltip from './Tooltip'
 
 const POPOVER_WIDTH = 280
+const ADD_SONGS_WIDTH = 420
 const GAP = 8
 const EDGE = 8
 
 /**
- * 「加入歌单」小浮层：贴在触发按钮附近弹出，不遮挡整屏。
+ * 歌单相关浮层（加入歌单 / 往歌单添加歌曲）：
  *
+ * 贴在触发按钮附近弹出，**不带全屏遮罩，不压暗其他区域**。
  * 位置按锚点矩形计算：默认在按钮下方左对齐；右侧/下方放不下时夹到视口内，
- * 下方放不下则翻到按钮上方。没有锚点时本组件不渲染（由 `PlaylistDialogs` 兜底居中弹窗）。
+ * 下方放不下则翻到按钮上方。没有锚点时退化为视口中央的小面板（仍然不遮罩）。
  */
 export default function PlaylistPickerPopover() {
   const dialog = usePlaylistDialogStore((s) => s.dialog)
   const close = usePlaylistDialogStore((s) => s.close)
-  const anchor = dialog?.kind === 'add' ? dialog.anchor : undefined
-  const paths = dialog?.kind === 'add' ? dialog.paths : []
+
+  const kind = dialog?.kind === 'add' || dialog?.kind === 'addSongs' ? dialog.kind : null
+  const anchor =
+    dialog && (dialog.kind === 'add' || dialog.kind === 'addSongs') ? dialog.anchor : undefined
+  const isAddSongs = kind === 'addSongs'
+  const availableWidth =
+    typeof window !== 'undefined' ? Math.max(160, window.innerWidth - EDGE * 2) : 1024
+  const width = isAddSongs
+    ? Math.min(ADD_SONGS_WIDTH, availableWidth)
+    : Math.min(POPOVER_WIDTH, availableWidth)
 
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
 
   useLayoutEffect(() => {
-    if (!anchor) {
+    if (!kind) {
       setPosition(null)
       return
     }
+
+    const place = () => {
+      const el = ref.current
+      const w = el?.offsetWidth || width
+      const h = el?.offsetHeight || (isAddSongs ? 520 : 260)
+
+      if (!anchor) {
+        // 没有锚点：视口中央的小面板，不铺满屏幕、不带遮罩
+        setPosition({
+          left: Math.max(EDGE, (window.innerWidth - w) / 2),
+          top: Math.max(EDGE, (window.innerHeight - h) / 2),
+        })
+        return
+      }
+
+      let left = anchor.left
+      if (left + w > window.innerWidth - EDGE) {
+        // 右对齐到按钮右边；仍放不下就贴视口右边缘
+        left = Math.max(EDGE, Math.min(anchor.right - w, window.innerWidth - w - EDGE))
+      }
+      left = Math.max(EDGE, left)
+
+      let top = anchor.bottom + GAP
+      if (top + h > window.innerHeight - EDGE) {
+        const above = anchor.top - GAP - h
+        top = above >= EDGE ? above : Math.max(EDGE, window.innerHeight - h - EDGE)
+      }
+
+      setPosition({ left, top })
+    }
+
+    place()
+
+    // 内容异步加载 / 展开「新建歌单」表单导致高度变化时重新贴边
     const el = ref.current
-    const width = el?.offsetWidth || POPOVER_WIDTH
-    const height = el?.offsetHeight || 240
-
-    let left = anchor.left
-    if (left + width > window.innerWidth - EDGE) {
-      // 右对齐到按钮右边；仍放不下就贴视口右边缘
-      left = Math.max(EDGE, Math.min(anchor.right - width, window.innerWidth - width - EDGE))
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let observer: ResizeObserver | null = null
+    try {
+      observer = new ResizeObserver(place)
+      if (typeof observer.observe !== 'function') {
+        observer = null
+      } else {
+        observer.observe(el)
+      }
+    } catch {
+      // 测试环境里的 ResizeObserver 可能只是空桩；不影响首次定位
+      observer = null
     }
-    left = Math.max(EDGE, left)
-
-    let top = anchor.bottom + GAP
-    if (top + height > window.innerHeight - EDGE) {
-      const above = anchor.top - GAP - height
-      top = above >= EDGE ? above : Math.max(EDGE, window.innerHeight - height - EDGE)
-    }
-
-    setPosition({ left, top })
-  }, [anchor])
+    return () => observer?.disconnect?.()
+  }, [kind, isAddSongs, width, anchor])
 
   useEffect(() => {
-    if (!anchor) return
+    if (!kind) return
 
     const onPointerDown = (e: PointerEvent) => {
       if (ref.current?.contains(e.target as Node)) return
@@ -62,49 +105,94 @@ export default function PlaylistPickerPopover() {
       e.stopImmediatePropagation()
       close()
     }
-    const onDismiss = () => close()
+    // 只有浮层外的滚动才关闭；浮层内部列表滚动不能被误关
+    const onScroll = (e: Event) => {
+      const target = e.target
+      if (target instanceof Node && ref.current?.contains(target)) return
+      close()
+    }
+    const onResize = () => close()
 
     window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('keydown', onKeyDown, true)
-    window.addEventListener('scroll', onDismiss, true)
-    window.addEventListener('resize', onDismiss)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown, true)
-      window.removeEventListener('scroll', onDismiss, true)
-      window.removeEventListener('resize', onDismiss)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
     }
-  }, [anchor, close])
+  }, [kind, close])
 
-  if (!anchor || dialog?.kind !== 'add') return null
+  // 浮层打开时滚轮只作用于歌单选项：无论指针在浮层标题还是选项上，
+  // 都把滚轮转给选项列表，并阻止滚动链把背后的歌曲列表带着一起滚。
+  useEffect(() => {
+    if (!kind) return
+    const el = ref.current
+    if (!el) return
+
+    const onWheel = (event: WheelEvent) => {
+      const options = el.querySelector<HTMLElement>('[data-playlist-options]')
+      if (!options) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (options.scrollHeight > options.clientHeight + 1) {
+        const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
+        options.scrollTop += delta
+      }
+    }
+
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [kind])
+
+  if (!dialog || (dialog.kind !== 'add' && dialog.kind !== 'addSongs')) return null
+
+  const title = dialog.kind === 'addSongs' ? `添加歌曲到「${dialog.playlistName}」` : '添加到歌单'
+  const left = position?.left ?? anchor?.left ?? EDGE
+  const top = position?.top ?? (anchor ? anchor.bottom + GAP : EDGE)
 
   return createPortal(
     <div
       ref={ref}
       role="dialog"
-      aria-label="添加到歌单"
+      aria-label={title}
       style={{
         position: 'fixed',
-        left: position?.left ?? anchor.left,
-        top: position?.top ?? anchor.bottom + GAP,
-        width: POPOVER_WIDTH,
+        left,
+        top,
+        width: `${width}px`,
+        maxHeight: 'calc(100vh - 16px)',
         visibility: position ? 'visible' : 'hidden',
       }}
-      className="z-[110] p-2.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-card-in"
+      className="z-[110] p-2.5 overflow-y-auto overscroll-contain rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-card-in"
       onContextMenu={(e) => e.preventDefault()}
     >
-      <div className="flex items-center justify-between px-1 pb-1.5">
-        <span className="text-[13px] font-semibold text-white">添加到歌单</span>
-        <button
-          type="button"
-          onClick={close}
-          className="m3-state p-1 rounded-full text-zinc-500 hover:text-white"
-          aria-label="关闭"
-        >
-          <X size={14} />
-        </button>
+      <div className="flex items-center justify-between gap-3 px-1 pb-1.5">
+        <span className="text-[13px] font-semibold text-white truncate" title={title}>
+          {title}
+        </span>
+        <Tooltip label="关闭" side="bottom" align="right">
+          <button
+            type="button"
+            onClick={close}
+            className="m3-state p-1 rounded-full text-zinc-500 hover:text-white flex-shrink-0"
+            aria-label="关闭"
+          >
+            <X size={14} />
+          </button>
+        </Tooltip>
       </div>
-      <AddToPlaylistPanel paths={paths} onClose={close} />
+      {dialog.kind === 'addSongs' ? (
+        <AddSongsToPlaylistPanel
+          playlistId={dialog.playlistId}
+          playlistName={dialog.playlistName}
+          onClose={close}
+        />
+      ) : (
+        <AddToPlaylistPanel paths={dialog.paths} onClose={close} />
+      )}
     </div>,
     document.body
   )

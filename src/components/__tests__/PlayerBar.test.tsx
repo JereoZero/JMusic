@@ -5,8 +5,10 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayQueueStore } from '../../stores/playQueueStore'
 import type { Song } from '../../types'
 
+const { mockLyricState } = vi.hoisted(() => ({ mockLyricState: { line: '' } }))
+
 vi.mock('../../hooks/useCurrentLyricLine', () => ({
-  useCurrentLyricLine: () => '',
+  useCurrentLyricLine: () => mockLyricState.line,
 }))
 
 const SONG: Song = {
@@ -19,8 +21,9 @@ const SONG: Song = {
   created_at: '2026-01-01T00:00:00Z',
 }
 
-describe('PlayerBar · 左下角封面', () => {
+describe('PlayerBar · 左下角封面与歌词', () => {
   beforeEach(() => {
+    mockLyricState.line = ''
     usePlayerStore.setState({ currentSong: SONG, isPlaying: true, duration: 200 })
     usePlayQueueStore.setState({ queue: [SONG], currentIndex: 0 })
   })
@@ -47,5 +50,18 @@ describe('PlayerBar · 左下角封面', () => {
     expect(overlay).not.toBeNull()
     expect(overlay).toHaveClass('opacity-0')
     expect(overlay).toHaveClass('group-hover:opacity-100')
+  })
+
+  it('左下角单行歌词本身也是按钮，点击进入歌词页', () => {
+    mockLyricState.line = '故事的小黄花，从出生那年就飘着'
+    const onToggleLyrics = vi.fn()
+    render(<PlayerBar onToggleLyrics={onToggleLyrics} />)
+
+    const lyricButton = screen.getByRole('button', { name: /打开歌词：故事的小黄花/ })
+    expect(lyricButton).toHaveAttribute('data-no-drag')
+    expect(lyricButton).toHaveTextContent('故事的小黄花，从出生那年就飘着')
+
+    fireEvent.click(lyricButton)
+    expect(onToggleLyrics).toHaveBeenCalledTimes(1)
   })
 })

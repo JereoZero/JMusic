@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use tauri::State;
 
 use super::common::{validate_path_in_music_folder, ApiResponse};
@@ -88,6 +89,18 @@ pub async fn get_play_history(
 ) -> Result<ApiResponse<Vec<PlayHistory>>, String> {
     match db.get_play_history(limit).await {
         Ok(history) => Ok(ApiResponse::ok(history)),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
+/// 一次性获取全部歌曲的播放次数（path -> count），供本地列表显示。
+/// 后端 `play_song` 成功时已递增 `play_counts`，这里只读一张小表，不做逐首查询。
+#[tauri::command]
+pub async fn get_play_counts(
+    db: State<'_, Database>,
+) -> Result<ApiResponse<HashMap<String, i64>>, String> {
+    match db.get_play_count_map().await {
+        Ok(counts) => Ok(ApiResponse::ok(counts)),
         Err(e) => Ok(ApiResponse::err(e)),
     }
 }

@@ -11,6 +11,8 @@ import { useSongMenuStore } from '../../stores/songMenuStore'
 import { anchorFromElement } from '../../utils/anchor'
 import { confirmDialog } from '../../stores/dialogStore'
 import { cn } from '../../utils/cn'
+import Tooltip from '../Tooltip'
+import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
 
 interface QueuePanelProps {
   open: boolean
@@ -74,30 +76,32 @@ const QueueItem = memo(function QueueItem({
       </div>
 
       {/* 加入歌单（悬停/聚焦时出现） */}
-      <button
-        onClick={(e) => {
-          e.stopPropagation()
-          onAddToPlaylist(song, e.currentTarget as HTMLElement)
-        }}
-        className="m3-state p-1.5 rounded-full text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex-shrink-0"
-        title="加入歌单"
-        aria-label={`把「${song.title}」加入歌单`}
-      >
-        <Plus size={14} />
-      </button>
+      <Tooltip label="加入歌单" align="right">
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            onAddToPlaylist(song, e.currentTarget as HTMLElement)
+          }}
+          className="m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex-shrink-0"
+          aria-label={`把「${song.title}」加入歌单`}
+        >
+          <Plus size={14} />
+        </button>
+      </Tooltip>
 
       {/* 删除按钮 */}
-      <button
-        onClick={(e) => {
-          e.stopPropagation()
-          onRemove(index)
-        }}
-        className="m3-state p-1.5 rounded-full text-zinc-500 hover:text-red-400 flex-shrink-0"
-        title="从队列移除"
-        aria-label="从队列移除"
-      >
-        <X size={14} />
-      </button>
+      <Tooltip label="从队列移除" align="right">
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            onRemove(index)
+          }}
+          className="m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-red-400 flex-shrink-0"
+          aria-label="从队列移除"
+        >
+          <X size={14} />
+        </button>
+      </Tooltip>
     </div>
   )
 })
@@ -151,10 +155,10 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
       {open && (
         <motion.div
           key="queue-panel"
-          initial={{ x: '100%', opacity: 0.6 }}
+          initial={{ x: '100%', opacity: 0.5 }}
           animate={{ x: 0, opacity: 1 }}
-          exit={{ x: '100%', opacity: 0.6 }}
-          transition={{ duration: 0.35, ease: [0.2, 0, 0, 1] }}
+          exit={{ x: '100%', opacity: 0.5, transition: { duration: 0.22, ease: GRAVITY_IN_EASE } }}
+          transition={{ duration: 0.42, ease: GRAVITY_EASE }}
           className="fixed right-2 top-2 bottom-2 w-96 max-w-[calc(100vw-16px)] bg-[var(--surface-1)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.75)] z-50 flex flex-col overflow-hidden"
         >
           {/* 头部 */}
@@ -166,33 +170,35 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
             </div>
             <div className="flex items-center gap-1">
               {queue.length > 0 && (
-                <button
-                  onClick={async () => {
-                    if (
-                      await confirmDialog({
-                        title: '清空播放队列？',
-                        variant: 'danger',
-                        confirmText: '清空',
-                      })
-                    ) {
-                      clearQueue()
-                    }
-                  }}
-                  className="m3-state p-2 rounded-full text-zinc-400 hover:text-red-400"
-                  title="清空队列"
-                  aria-label="清空队列"
-                >
-                  <Trash2 size={16} />
-                </button>
+                <Tooltip label="清空队列" align="right">
+                  <button
+                    onClick={async () => {
+                      if (
+                        await confirmDialog({
+                          title: '清空播放队列？',
+                          variant: 'danger',
+                          confirmText: '清空',
+                        })
+                      ) {
+                        clearQueue()
+                      }
+                    }}
+                    className="m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-red-400"
+                    aria-label="清空队列"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </Tooltip>
               )}
-              <button
-                onClick={onClose}
-                className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
-                title="关闭"
-                aria-label="关闭"
-              >
-                <X size={16} />
-              </button>
+              <Tooltip label="关闭播放队列" align="right">
+                <button
+                  onClick={onClose}
+                  className="m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-white"
+                  aria-label="关闭"
+                >
+                  <X size={16} />
+                </button>
+              </Tooltip>
             </div>
           </div>
 

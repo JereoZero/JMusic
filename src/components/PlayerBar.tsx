@@ -129,14 +129,25 @@ export default function PlayerBar({
               {currentSong?.title || '未在播放'}
             </p>
             <p className="text-[11px] truncate text-zinc-500 mt-1">{currentSong?.artist || ''}</p>
-            {/* 当前唱到的那一句歌词：只占一行，没有歌词时整行不渲染 */}
+            {/* 当前唱到的那一句歌词：只占一行，没有歌词时整行不渲染。
+                点击歌词本身也能进入歌词页（与点击封面一致），
+                用真正的 <button> + data-no-drag，避免被底栏拖动区域吞掉点击。 */}
             {lyricLine && (
-              <p
-                className="text-[11px] truncate text-zinc-400 mt-0.5 leading-tight"
-                title={lyricLine}
-              >
-                {lyricLine}
-              </p>
+              <Tooltip label="打开歌词" align="left" className="max-w-full min-w-0">
+                <button
+                  type="button"
+                  data-no-drag
+                  onClick={() => onToggleLyrics?.()}
+                  aria-label={`打开歌词：${lyricLine}`}
+                  className={cn(
+                    'gravity-press-soft mt-0.5 -mx-1 block max-w-full min-w-0 cursor-pointer truncate rounded-[8px] px-1 py-0.5 text-left',
+                    'text-[11px] leading-tight text-zinc-400 transition-colors hover:bg-white/[0.05] hover:text-white',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40'
+                  )}
+                >
+                  {lyricLine}
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>

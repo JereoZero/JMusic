@@ -1,13 +1,14 @@
-import { useRef, useCallback, useMemo, useState, useEffect } from 'react'
+import { useRef, useCallback, useMemo, useState, useEffect, useLayoutEffect } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Heart, Eye, ListPlus, Plus, X } from 'lucide-react'
+import { CheckSquare, Heart, Eye, ListChecks, ListPlus, Plus, X } from 'lucide-react'
 import type { Song } from '../types'
 import type { QueueSource } from '../stores/playQueueStore'
-import type { TitleSortType, AlbumSortType } from '../hooks'
+import type { TitleSortType, ArtistSortType, AlbumSortType } from '../hooks'
 import { APP_CONFIG } from '../config'
 import { cn } from '../utils/cn'
 import { getSongListGridColumns, type SongListColumnConfig } from './songListColumns'
 import SongItem from './SongItem'
+import Tooltip from './Tooltip'
 import { prefetchCovers } from '../hooks/useSongCover'
 import { usePlayQueueStore } from '../stores/playQueueStore'
 import { useUiStore } from '../stores/uiStore'
@@ -17,7 +18,7 @@ import { anchorFromElement, type AnchorRect } from '../utils/anchor'
 
 // 批量操作栏按钮：M3 Expressive 胶囊 chip + 状态层
 const BATCH_BTN_CLASS =
-  'm3-state flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-zinc-200 hover:text-white'
+  'm3-state gravity-press-soft flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-zinc-200 hover:text-white'
 
 const SKELETON_ROWS = 12
 
@@ -57,6 +58,11 @@ function SongListSkeleton({
             <div className="hidden md:block">
               <div className="skeleton h-3 w-2/3 rounded" />
             </div>
+            {columnConfig.showPlayCount && (
+              <div className="flex justify-center">
+                <div className="skeleton w-8 h-3 rounded" />
+              </div>
+            )}
             {columnConfig.showAddToPlaylist && <div />}
             {columnConfig.showLike && <div />}
             {columnConfig.showHide && <div />}
@@ -108,6 +114,9 @@ interface SongListProps {
   onBatchRemoveFromPlaylist?: (paths: string[]) => void
   showLikeButton?: boolean
   showHiddenButton?: boolean
+  /** 显示播放次数列（仅本地音乐传入） */
+  playCounts?: Map<string, number>
+  showPlayCount?: boolean
   isLoading?: boolean
   emptyIcon?: React.ReactNode
   emptyTitle?: string
@@ -115,12 +124,14 @@ interface SongListProps {
   source?: QueueSource
   showHeader?: boolean
   onTitleSort?: () => void
+  onArtistSort?: () => void
   onAlbumSort?: () => void
   titleSort?: TitleSortType
+  artistSort?: ArtistSortType
   albumSort?: AlbumSortType
 }
 
-function getSortIcon(sort?: TitleSortType | AlbumSortType) {
+function getSortIcon(sort?: TitleSortType | ArtistSortType | AlbumSortType) {
   if (!sort) return null
   if (sort.includes('-asc')) return '↑'
   if (sort.includes('-desc')) return '↓'
@@ -141,7 +152,7 @@ function SortButton({
   return (
     <button
       className={cn(
-        'flex items-center gap-1.5 text-left transition-colors duration-200',
+        'flex items-center gap-1.5 text-left transition-colors duration-200 gravity-press-soft',
         'hover:text-zinc-300',
         disabled && 'cursor-default opacity-50',
         className
@@ -170,6 +181,8 @@ export default function SongList({
   onBatchRemoveFromPlaylist,
   showLikeButton = true,
   showHiddenButton = true,
+  playCounts,
+  showPlayCount = false,
   isLoading = false,
   emptyIcon,
   emptyTitle = '暂无歌曲',
@@ -177,8 +190,10 @@ export default function SongList({
   source = 'local',
   showHeader = true,
   onTitleSort,
+  onArtistSort,
   onAlbumSort,
   titleSort = 'default',
+  artistSort = 'default',
   albumSort = 'default',
 }: SongListProps) {
   // 滚动容器：必须是真正产生滚动的内层 flex-1 overflow-y-auto 元素。
@@ -186,6 +201,25 @@ export default function SongList({
   // 超出首屏 + overscan 的行滚动后全空白。
   const scrollRef = useRef<HTMLDivElement>(null)
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
+  // 显式多选模式：开启后整行点击 = 勾选，不依赖 Cmd / Shift 也能批量选择
+  const [selectionMode, setSelectionMode] = useState(false)
+
+  // 自定义滚动条（::-webkit-scrollbar，宽 10px）会实际占用滚动容器的宽度，
+  // 而表头在滚动容器之外。不补偿的话，滚出滚动条时右侧操作列（歌单/喜欢/隐藏）
+  // 会比表头对应图标整体偏左 —— 量出滚动条占宽，加到表头右内边距上对齐。
+  const [scrollbarWidth, setScrollbarWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const update = () => {
+      const w = Math.max(0, el.offsetWidth - el.clientWidth)
+      setScrollbarWidth((prev) => (prev === w ? prev : w))
+    }
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [songs.length])
   const lastSelectedIndexRef = useRef<number>(-1)
   const addToQueue = usePlayQueueStore((s) => s.addBatchToQueue)
   // 行内「加入歌单」与右键菜单都走全局对话框 / 菜单 store，各视图无需逐层传参
@@ -202,8 +236,9 @@ export default function SongList({
       showHide: showHiddenButton,
       showAddToPlaylist: true,
       showRemove: showRemoveFromPlaylist && Boolean(onRemoveFromPlaylist),
+      showPlayCount,
     }),
-    [showLikeButton, showHiddenButton, showRemoveFromPlaylist, onRemoveFromPlaylist]
+    [showLikeButton, showHiddenButton, showRemoveFromPlaylist, onRemoveFromPlaylist, showPlayCount]
   )
 
   const virtualizer = useVirtualizer({
@@ -244,11 +279,12 @@ export default function SongList({
   const clearSelection = useCallback(() => {
     setSelectedPaths(new Set())
     lastSelectedIndexRef.current = -1
+    setSelectionMode(false)
   }, [])
 
-  // ESC 清空选择
+  // ESC 清空选择 / 退出多选模式
   useEffect(() => {
-    if (selectedPaths.size === 0) return
+    if (!selectionMode && selectedPaths.size === 0) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -257,7 +293,7 @@ export default function SongList({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectedPaths.size, clearSelection])
+  }, [selectionMode, selectedPaths.size, clearSelection])
 
   // 列表**内容**变化（搜索/排序/扫描）时清空选择，避免选中不存在的歌。
   //
@@ -272,15 +308,56 @@ export default function SongList({
   // 用 ref 持有最新 selectedPaths，让 handleItemClick 引用稳定，避免所有 SongItem 重渲染
   const selectedPathsRef = useRef(selectedPaths)
   selectedPathsRef.current = selectedPaths
+  const selectionModeRef = useRef(selectionMode)
+  selectionModeRef.current = selectionMode
+
+  /** 行首复选框 / 多选模式整行点击：切换单首；Shift+点击从上次位置范围勾选 */
+  const handleToggleSelect = useCallback((song: Song, index: number, e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (e.shiftKey && lastSelectedIndexRef.current >= 0) {
+      const start = Math.min(lastSelectedIndexRef.current, index)
+      const end = Math.max(lastSelectedIndexRef.current, index)
+      setSelectedPaths((prev) => {
+        const next = new Set(prev)
+        for (let i = start; i <= end; i++) {
+          const s = songsRef.current[i]
+          if (s) next.add(s.path)
+        }
+        return next
+      })
+      return
+    }
+    setSelectedPaths((prev) => {
+      const next = new Set(prev)
+      if (next.has(song.path)) next.delete(song.path)
+      else next.add(song.path)
+      return next
+    })
+    lastSelectedIndexRef.current = index
+  }, [])
+
+  const toggleSelectionMode = useCallback(() => {
+    if (selectionModeRef.current) {
+      clearSelection()
+    } else {
+      setSelectionMode(true)
+    }
+  }, [clearSelection])
 
   /**
    * 处理 SongItem 点击：
+   * - 多选模式：整行点击 = 勾选/取消勾选（Shift 连选）
    * - Cmd/Ctrl+Click：切换单首选中
    * - Shift+Click：从上次点击位置到当前范围选中
    * - 普通 Click：若已有选中则清空选中；否则触发原播放
    */
   const handleItemClick = useCallback(
     (song: Song, index: number, e: React.MouseEvent) => {
+      if (selectionModeRef.current) {
+        handleToggleSelect(song, index, e)
+        return
+      }
+
       const cmd = e.metaKey || e.ctrlKey
       const shift = e.shiftKey
 
@@ -320,7 +397,7 @@ export default function SongList({
       }
       handlePlay(song)
     },
-    [clearSelection, handlePlay]
+    [clearSelection, handlePlay, handleToggleSelect]
   )
 
   // 稳定引用，避免破坏 SongItem 的 memo
@@ -400,16 +477,48 @@ export default function SongList({
           style={{
             gridTemplateColumns: getSongListGridColumns(columnConfig),
             gap: '16px',
+            // 右内边距 = 原 px-6（1.5rem）+ 滚动条占宽，让列宽与列表行一致
+            paddingRight: `calc(1.5rem + ${scrollbarWidth}px)`,
           }}
         >
-          <div className="flex justify-center items-center">#</div>
+          <div className="flex justify-center items-center">
+            <Tooltip
+              label={selectionMode ? '退出多选模式' : '批量选择歌曲'}
+              side="bottom"
+              align="left"
+            >
+              <button
+                type="button"
+                onClick={toggleSelectionMode}
+                aria-label={selectionMode ? '退出多选模式' : '批量选择歌曲'}
+                aria-pressed={selectionMode}
+                className={cn(
+                  'm3-state gravity-press-soft flex items-center gap-1 rounded-full px-1.5 py-1 text-[10px] font-medium transition-colors',
+                  selectionMode ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
+                )}
+                style={selectionMode ? { backgroundColor: 'var(--primary-container)' } : undefined}
+              >
+                {selectionMode ? <CheckSquare size={12} /> : <ListChecks size={12} />}
+                <span>{selectionMode ? '完成' : '多选'}</span>
+              </button>
+            </Tooltip>
+          </div>
 
-          <SortButton onClick={onTitleSort} disabled={!onTitleSort}>
-            <span>标题</span>
-            {getSortIcon(titleSort) && (
-              <span className="text-zinc-500">{getSortIcon(titleSort)}</span>
-            )}
-          </SortButton>
+          <div className="flex items-center gap-4 min-w-0">
+            <SortButton onClick={onTitleSort} disabled={!onTitleSort}>
+              <span>标题</span>
+              {getSortIcon(titleSort) && (
+                <span className="text-zinc-500">{getSortIcon(titleSort)}</span>
+              )}
+            </SortButton>
+
+            <SortButton onClick={onArtistSort} disabled={!onArtistSort}>
+              <span>歌手名</span>
+              {getSortIcon(artistSort) && (
+                <span className="text-zinc-500">{getSortIcon(artistSort)}</span>
+              )}
+            </SortButton>
+          </div>
 
           <SortButton onClick={onAlbumSort} disabled={!onAlbumSort} className="hidden md:flex">
             <span>专辑</span>
@@ -417,6 +526,12 @@ export default function SongList({
               <span className="text-zinc-500">{getSortIcon(albumSort)}</span>
             )}
           </SortButton>
+
+          {columnConfig.showPlayCount && (
+            <div className="hidden md:flex justify-center">
+              <span className="whitespace-nowrap">播放次数</span>
+            </div>
+          )}
 
           {columnConfig.showAddToPlaylist && (
             <div className="flex justify-center">
@@ -448,96 +563,107 @@ export default function SongList({
         </div>
       )}
 
-      {/* 批量操作工具栏：M3 tonal container 胶囊条 */}
-      {selectedPaths.size > 0 && (
+      {/* 批量操作工具栏：M3 tonal container 胶囊条（多选模式下即使没选歌也显示操作提示） */}
+      {(selectionMode || selectedPaths.size > 0) && (
         <div
-          className="flex items-center justify-between gap-3 mx-2 my-1.5 px-4 py-2 rounded-full flex-shrink-0"
+          className="flex items-center justify-between gap-3 mx-2 my-1.5 px-4 py-2 rounded-full flex-shrink-0 animate-card-in"
           style={{ backgroundColor: 'var(--primary-container)' }}
         >
           <div className="flex items-center gap-3 text-sm">
             <span className="font-semibold text-white tabular-nums">
-              已选 {selectedPaths.size} 首
+              {selectedPaths.size > 0 ? `已选 ${selectedPaths.size} 首` : '多选模式'}
             </span>
-            <span className="text-xs text-zinc-400">Shift+点击多选 · Esc 取消</span>
+            <span className="text-xs text-zinc-400">
+              {selectionMode ? '点击歌曲勾选 · Shift 连选 · Esc 取消' : 'Shift+点击多选 · Esc 取消'}
+            </span>
           </div>
           <div className="flex items-center gap-1">
-            {onBatchLike && showLikeButton && (
-              <button
-                onClick={() => handleBatchLike(true)}
-                className={BATCH_BTN_CLASS}
-                title="批量添加到喜欢"
-              >
-                <Heart size={14} />
-                <span>喜欢</span>
-              </button>
-            )}
-            {onBatchLike && showLikeButton && (
-              <button
-                onClick={() => handleBatchLike(false)}
-                className={BATCH_BTN_CLASS}
-                title="批量取消喜欢"
-              >
-                <Heart size={14} className="opacity-50" />
-                <span>取消喜欢</span>
-              </button>
-            )}
-            {onBatchHide && showHiddenButton && (
-              <button
-                onClick={() => handleBatchHide(true)}
-                className={BATCH_BTN_CLASS}
-                title="批量隐藏"
-              >
-                <Eye size={14} className="opacity-50" />
-                <span>隐藏</span>
-              </button>
-            )}
-            {onBatchHide && showHiddenButton && (
-              <button
-                onClick={() => handleBatchHide(false)}
-                className={BATCH_BTN_CLASS}
-                title="批量取消隐藏"
-              >
-                <Eye size={14} />
-                <span>恢复</span>
-              </button>
+            {selectedPaths.size > 0 && (
+              <>
+                {onBatchLike && showLikeButton && (
+                  <button
+                    onClick={() => handleBatchLike(true)}
+                    className={BATCH_BTN_CLASS}
+                    title="批量添加到喜欢"
+                  >
+                    <Heart size={14} />
+                    <span>喜欢</span>
+                  </button>
+                )}
+                {onBatchLike && showLikeButton && (
+                  <button
+                    onClick={() => handleBatchLike(false)}
+                    className={BATCH_BTN_CLASS}
+                    title="批量取消喜欢"
+                  >
+                    <Heart size={14} className="opacity-50" />
+                    <span>取消喜欢</span>
+                  </button>
+                )}
+                {onBatchHide && showHiddenButton && (
+                  <button
+                    onClick={() => handleBatchHide(true)}
+                    className={BATCH_BTN_CLASS}
+                    title="批量隐藏"
+                  >
+                    <Eye size={14} className="opacity-50" />
+                    <span>隐藏</span>
+                  </button>
+                )}
+                {onBatchHide && showHiddenButton && (
+                  <button
+                    onClick={() => handleBatchHide(false)}
+                    className={BATCH_BTN_CLASS}
+                    title="批量取消隐藏"
+                  >
+                    <Eye size={14} />
+                    <span>恢复</span>
+                  </button>
+                )}
+                <button
+                  onClick={handleBatchAddToQueue}
+                  className={BATCH_BTN_CLASS}
+                  title="添加到播放队列末尾"
+                >
+                  <ListPlus size={14} />
+                  <span>加入队列</span>
+                </button>
+                {onBatchAddToPlaylist && (
+                  <button
+                    onClick={(e) => {
+                      // 不立即清空多选：浮层取消 / 点外部关闭后，原来的选区还在，
+                      // 避免「误点加入歌单 → 取消 → 已选全没」的挫败感。
+                      onBatchAddToPlaylist(selectedList, anchorFromElement(e.currentTarget))
+                    }}
+                    className={BATCH_BTN_CLASS}
+                    title="添加到歌单"
+                  >
+                    <Plus size={14} />
+                    <span>加入歌单</span>
+                  </button>
+                )}
+                {onBatchRemoveFromPlaylist && (
+                  <button
+                    onClick={() => {
+                      onBatchRemoveFromPlaylist(selectedList)
+                      clearSelection()
+                    }}
+                    className={BATCH_BTN_CLASS}
+                    title="从当前歌单移除"
+                  >
+                    <X size={14} />
+                    <span>移出歌单</span>
+                  </button>
+                )}
+              </>
             )}
             <button
-              onClick={handleBatchAddToQueue}
+              onClick={clearSelection}
               className={BATCH_BTN_CLASS}
-              title="添加到播放队列末尾"
+              title={selectionMode ? '退出多选模式' : '取消选择'}
             >
-              <ListPlus size={14} />
-              <span>加入队列</span>
-            </button>
-            {onBatchAddToPlaylist && (
-              <button
-                onClick={(e) => {
-                  onBatchAddToPlaylist(selectedList, anchorFromElement(e.currentTarget))
-                  clearSelection()
-                }}
-                className={BATCH_BTN_CLASS}
-                title="添加到歌单"
-              >
-                <Plus size={14} />
-                <span>加入歌单</span>
-              </button>
-            )}
-            {onBatchRemoveFromPlaylist && (
-              <button
-                onClick={() => {
-                  onBatchRemoveFromPlaylist(selectedList)
-                  clearSelection()
-                }}
-                className={BATCH_BTN_CLASS}
-                title="从当前歌单移除"
-              >
-                <X size={14} />
-                <span>移出歌单</span>
-              </button>
-            )}
-            <button onClick={clearSelection} className={BATCH_BTN_CLASS} title="取消选择">
               <X size={14} />
-              <span>取消</span>
+              <span>{selectionMode ? '完成' : '取消'}</span>
             </button>
           </div>
         </div>
@@ -579,6 +705,11 @@ export default function SongList({
                   isLiked={isLiked}
                   isHidden={isHidden}
                   isSelected={isSelected}
+                  playCount={
+                    columnConfig.showPlayCount ? (playCounts?.get(song.path) ?? 0) : undefined
+                  }
+                  selectionMode={selectionMode}
+                  onToggleSelect={handleToggleSelect}
                   columnConfig={columnConfig}
                   onToggleLike={onToggleLike}
                   onToggleHidden={onToggleHidden}

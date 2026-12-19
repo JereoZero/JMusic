@@ -114,6 +114,18 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
             if is_executable_file(&candidate) {
                 return Some(candidate);
             }
+            // Windows 下 PATH 里通常只有带扩展名的 ffmpeg.exe / um.exe，dir.join("ffmpeg") 找不到
+            #[cfg(windows)]
+            {
+                if Path::new(name).extension().is_none() {
+                    for ext in ["exe", "cmd", "bat", "com"] {
+                        let with_ext = dir.join(format!("{name}.{ext}"));
+                        if is_executable_file(&with_ext) {
+                            return Some(with_ext);
+                        }
+                    }
+                }
+            }
         }
     }
     #[cfg(target_os = "macos")]

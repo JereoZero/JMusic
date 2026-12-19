@@ -1,3 +1,4 @@
+import { fileNameFromPath } from '../utils/platform'
 import { create } from 'zustand'
 import api from '../api'
 import type { PlaylistSummary } from '../types'
@@ -87,7 +88,7 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
 
   removeSongFromPlaylist: async (id, path) => {
     await api.removeSongFromPlaylist(id, path)
-    log('移出歌单', path.split('/').pop())
+    log('移出歌单', fileNameFromPath(path))
     set((s) => ({ songsVersion: s.songsVersion + 1 }))
     void get().fetchPlaylists()
   },

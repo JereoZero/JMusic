@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '../../test/utils'
 import PlaylistPickerPopover from '../PlaylistPickerPopover'
-import PlaylistDialogs from '../PlaylistDialogs'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
-import type { PlaylistSummary } from '../../types'
+import { useLibraryStore } from '../../stores/libraryStore'
+import type { PlaylistSummary, Song } from '../../types'
 
-const { mockApi } = vi.hoisted(() => ({
+const { mockApi, mockToast } = vi.hoisted(() => ({
+  mockToast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
   mockApi: {
     getPlaylists: vi.fn(),
     createPlaylist: vi.fn(),
@@ -15,15 +16,28 @@ const { mockApi } = vi.hoisted(() => ({
     addSongsToPlaylist: vi.fn(),
     removeSongFromPlaylist: vi.fn(),
     removeSongsFromPlaylist: vi.fn(),
+    getPlaylistSongs: vi.fn(),
+    toggleLike: vi.fn(),
   },
 }))
 
 vi.mock('../../api', () => ({ default: mockApi }))
+vi.mock('sonner', () => ({ toast: mockToast }))
 
 const PLAYLISTS: PlaylistSummary[] = [
   { id: 'p1', name: '通勤', song_count: 2, cover_path: null },
   { id: 'p2', name: '夜跑', song_count: 0, cover_path: null },
 ]
+
+const SONG: Song = {
+  id: '1',
+  title: '七里香',
+  artist: '周杰伦',
+  album: '七里香',
+  duration: 299,
+  path: '/music/qilixiang.mp3',
+  created_at: '2026-01-01T00:00:00Z',
+}
 
 const ANCHOR = { left: 400, top: 300, right: 432, bottom: 332 }
 
@@ -31,8 +45,16 @@ describe('加入歌单浮层', () => {
   beforeEach(() => {
     usePlaylistDialogStore.setState({ dialog: null })
     usePlaylistStore.setState({ playlists: PLAYLISTS, isLoading: false, songsVersion: 0 })
+    useLibraryStore.setState({
+      songs: [SONG],
+      likedPaths: new Set(),
+      hiddenPaths: new Set(),
+      isLoading: false,
+    })
     mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
+    mockApi.getPlaylistSongs.mockResolvedValue([])
     mockApi.addSongsToPlaylist.mockResolvedValue(1)
+    mockApi.toggleLike.mockResolvedValue(undefined)
   })
 
   it('有锚点时渲染贴近按钮的小浮层，而不是全屏弹窗', async () => {
@@ -54,20 +76,34 @@ describe('加入歌单浮层', () => {
     })
   })
 
-  it('没有锚点时浮层不渲染，交给居中弹窗兜底', () => {
+  it('没有锚点时仍渲染无遮罩小面板，不出现铺满屏幕的居中提示', () => {
     usePlaylistDialogStore.setState({ dialog: { kind: 'add', paths: ['/music/a.mp3'] } })
 
-    render(
-      <>
-        <PlaylistPickerPopover />
-        <PlaylistDialogs />
-      </>
-    )
+    render(<PlaylistPickerPopover />)
 
-    // 居中弹窗接管（带全屏遮罩），浮层不出现
     const dialogs = screen.getAllByRole('dialog', { name: '添加到歌单' })
     expect(dialogs).toHaveLength(1)
-    expect(document.querySelector('.fixed.inset-0')).not.toBeNull()
+    expect(document.querySelector('.fixed.inset-0')).toBeNull()
+    expect(dialogs[0].style.position).toBe('fixed')
+  })
+
+  it('往指定歌单添加歌曲使用同样的无遮罩浮层', async () => {
+    usePlaylistDialogStore.setState({
+      dialog: {
+        kind: 'addSongs',
+        playlistId: 'p1',
+        playlistName: '通勤',
+        anchor: ANCHOR,
+      },
+    })
+    render(<PlaylistPickerPopover />)
+
+    const popover = screen.getByRole('dialog', { name: '添加歌曲到「通勤」' })
+    expect(popover.style.width).toBe('420px')
+    expect(document.querySelector('.fixed.inset-0')).toBeNull()
+    await waitFor(() => {
+      expect(screen.getByText('七里香')).toBeInTheDocument()
+    })
   })
 
   it('点击外部与按 Esc 都关闭浮层', () => {
@@ -82,7 +118,53 @@ describe('加入歌单浮层', () => {
     expect(screen.queryByRole('dialog', { name: '添加到歌单' })).toBeNull()
   })
 
-  it('选择歌单后调用加入接口并关闭', async () => {
+  it('第一个选项是「我喜欢」，点击直接加入我喜欢并关闭浮层', async () => {
+    usePlaylistDialogStore.setState({
+      dialog: { kind: 'add', paths: ['/music/a.mp3'], anchor: ANCHOR },
+    })
+    render(<PlaylistPickerPopover />)
+
+    const likedBtn = await screen.findByRole('button', { name: /我喜欢/ })
+    const commuteBtn = screen.getByRole('button', { name: /通勤/ })
+    // 顺序：我喜欢 必须在所有歌单之前
+    expect(likedBtn.compareDocumentPosition(commuteBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+
+    fireEvent.click(likedBtn)
+    await waitFor(() => {
+      expect(mockApi.toggleLike).toHaveBeenCalledWith('/music/a.mp3', true)
+    })
+    expect(mockToast.success).toHaveBeenCalledWith('已添加到「我喜欢」')
+    await waitFor(() => {
+      expect(usePlaylistDialogStore.getState().dialog).toBeNull()
+    })
+  })
+
+  it('滚轮事件只滚动歌单选项列表，不传给背后的歌曲列表', async () => {
+    usePlaylistDialogStore.setState({
+      dialog: { kind: 'add', paths: ['/music/a.mp3'], anchor: ANCHOR },
+    })
+    render(<PlaylistPickerPopover />)
+
+    const popover = screen.getByRole('dialog', { name: '添加到歌单' })
+    const options = popover.querySelector<HTMLElement>('[data-playlist-options]')
+    expect(options).not.toBeNull()
+    Object.defineProperty(options!, 'scrollHeight', { value: 500, configurable: true })
+    Object.defineProperty(options!, 'clientHeight', { value: 200, configurable: true })
+    options!.scrollTop = 0
+
+    const target = await screen.findByRole('button', { name: /通勤/ })
+    const wheel = new WheelEvent('wheel', { deltaY: 80, bubbles: true, cancelable: true })
+    target.dispatchEvent(wheel)
+
+    expect(wheel.defaultPrevented).toBe(true)
+    expect(options!.scrollTop).toBe(80)
+    // 浮层保持打开
+    expect(usePlaylistDialogStore.getState().dialog).not.toBeNull()
+  })
+
+  it('选择歌单后调用加入接口、用文字 toast 提示并关闭', async () => {
     usePlaylistDialogStore.setState({
       dialog: { kind: 'add', paths: ['/music/a.mp3'], anchor: ANCHOR },
     })
@@ -93,6 +175,7 @@ describe('加入歌单浮层', () => {
     await waitFor(() => {
       expect(mockApi.addSongsToPlaylist).toHaveBeenCalledWith('p1', ['/music/a.mp3'])
     })
+    expect(mockToast.success).toHaveBeenCalledWith('已添加到歌单「通勤」')
     await waitFor(() => {
       expect(usePlaylistDialogStore.getState().dialog).toBeNull()
     })

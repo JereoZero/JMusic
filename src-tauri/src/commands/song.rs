@@ -204,7 +204,7 @@ fn find_fallback_cover_blocking(
     ) -> Option<String> {
         // 与嵌入封面同上限（metadata.rs 的 MAX_EMBEDDED_COVER_BYTES）：
         // 同目录下的 cover.jpg 可能是任意大文件，直接 base64 会让整幅图进 DB/IPC
-        const MAX_COVER_BYTES: usize = 5 * 1024 * 1024;
+        const MAX_COVER_BYTES: usize = 20 * 1024 * 1024;
 
         for name in names {
             for ext in EXTENSIONS {

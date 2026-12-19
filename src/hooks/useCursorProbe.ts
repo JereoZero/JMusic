@@ -16,6 +16,7 @@
  */
 import { useEffect } from 'react'
 import { listen } from '@tauri-apps/api/event'
+import { isWindows } from '../utils/platform'
 
 const EVENT_NAME = 'cursor-probe'
 const HOVER_CLASS = 'js-hover'
@@ -245,6 +246,9 @@ function handleProbe(payload: CursorProbePayload): void {
  */
 export function useCursorProbe(): void {
   useEffect(() => {
+    // 这段合成只针对 macOS WKWebView 非聚焦时不派发 mousemove 的问题；
+    // Windows WebView2 原生 hover 正常，跳过镜像样式与监听以省开销
+    if (isWindows) return
     installMirrorStyle()
 
     let disposed = false

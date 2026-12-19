@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { usePlayerStore } from '../playerStore'
 import { usePlayQueueStore } from '../playQueueStore'
+import { useLibraryStore } from '../libraryStore'
 import type { Song } from '../../types'
 
 const createMockSong = (overrides?: Partial<Song>): Song => ({
@@ -76,6 +77,23 @@ describe('playerStore - initial state', () => {
 
   it('should have currentTime = 0', () => {
     expect(usePlayerStore.getState().currentTime).toBe(0)
+  })
+})
+
+describe('playerStore - 播放次数', () => {
+  it('播放成功后本地计数 +1，播放失败不增加', async () => {
+    useLibraryStore.setState({ playCounts: new Map() })
+    const song = createMockSong({ path: '/music/count-test.mp3' })
+
+    await usePlayerStore.getState().playSong(song)
+    expect(useLibraryStore.getState().playCounts.get(song.path)).toBe(1)
+
+    await usePlayerStore.getState().playSong(song)
+    expect(useLibraryStore.getState().playCounts.get(song.path)).toBe(2)
+
+    mockApi.playSong.mockRejectedValueOnce(new Error('device error'))
+    await usePlayerStore.getState().playSong(song)
+    expect(useLibraryStore.getState().playCounts.get(song.path)).toBe(2)
   })
 })
 

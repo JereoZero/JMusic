@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { Song } from '../types'
 import api from '../api'
 import { toast } from 'sonner'
+import { fileNameFromPath } from '../utils/platform'
 import { mutex } from 'async-mutex-lite'
 import { useOperationLogStore } from './operationLogStore'
 import { clearCoverStoreCache, reloadCurrentCover } from './coverStore'
@@ -15,21 +16,31 @@ let fetchOpId = 0
 // likedPaths/hiddenPaths 独立 opId，与 fetchOpId 隔离避免互相失效
 let fetchLikedOpId = 0
 let fetchHiddenOpId = 0
+let fetchPlayCountsOpId = 0
 
 interface LibraryStore {
   songs: Song[]
   likedPaths: Set<string>
   hiddenPaths: Set<string>
+  /** 每首歌的播放次数（path -> count）；后端 play_counts 是唯一真源，启动时一次性拉取 */
+  playCounts: Map<string, number>
   isLoading: boolean
   error: string | null
   fetchSongs: () => Promise<void>
   fetchSongsAfterScan: () => Promise<void>
   fetchLikedPaths: () => Promise<void>
   fetchHiddenPaths: () => Promise<void>
+  fetchPlayCounts: () => Promise<void>
+  /** 播放成功后本地 +1，避免为一次计数再查后端 */
+  incrementPlayCount: (path: string) => void
   refreshAll: () => Promise<void>
   toggleLike: (path: string, unhideWhenLiked?: boolean) => Promise<void>
   toggleHidden: (path: string, shouldRemoveLike?: boolean) => Promise<void>
-  batchToggleLike: (paths: string[], liked: boolean) => Promise<void>
+  batchToggleLike: (
+    paths: string[],
+    liked: boolean,
+    options?: { silent?: boolean }
+  ) => Promise<void>
   batchToggleHidden: (paths: string[], hidden: boolean) => Promise<void>
   clearError: () => void
 }
@@ -38,6 +49,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   songs: [],
   likedPaths: new Set(),
   hiddenPaths: new Set(),
+  playCounts: new Map(),
   // 初始即为加载中：App 启动 useEffect 会立即 fetchSongs，
   // 设为 true 避免首帧 songs=[] && isLoading=false 时 UI 闪现“暂无歌曲”空状态
   isLoading: true,
@@ -96,23 +108,58 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     }
   },
 
+  fetchPlayCounts: async () => {
+    const opId = ++fetchPlayCountsOpId
+    try {
+      const counts = await api.getPlayCounts()
+      if (opId !== fetchPlayCountsOpId) return
+      const map = new Map<string, number>()
+      for (const [path, count] of Object.entries(counts)) {
+        if (count > 0) map.set(path, count)
+      }
+      set({ playCounts: map })
+    } catch (error) {
+      if (opId !== fetchPlayCountsOpId) return
+      const message = error instanceof Error ? error.message : '获取播放次数失败'
+      toast.error(message)
+    }
+  },
+
+  incrementPlayCount: (path: string) => {
+    set((state) => {
+      const next = new Map(state.playCounts)
+      next.set(path, (next.get(path) ?? 0) + 1)
+      return { playCounts: next }
+    })
+  },
+
   refreshAll: async () => {
-    // 三个独立 opId：避免单个 fetchSongs 调用（共享 fetchOpId）丢弃整个 refreshAll 的 liked/hidden 更新
+    // 各自独立 opId：避免单个 fetchSongs 调用（共享 fetchOpId）丢弃整个 refreshAll 的其它更新
     const songsOpId = ++fetchOpId
     const likedOpId = ++fetchLikedOpId
     const hiddenOpId = ++fetchHiddenOpId
+    const playCountsOpId = ++fetchPlayCountsOpId
     set({ isLoading: true, error: null })
     try {
-      const [songs, likedPaths, hiddenPaths] = await Promise.all([
+      const [songs, likedPaths, hiddenPaths, playCounts] = await Promise.all([
         api.getSongs(),
         api.getLikedPaths(),
         api.getHiddenPaths(),
+        api.getPlayCounts(),
       ])
       // 各自检查 opId，仅更新未被新请求覆盖的部分
       set((state) => ({
         songs: songsOpId === fetchOpId ? songs : state.songs,
         likedPaths: likedOpId === fetchLikedOpId ? new Set(likedPaths) : state.likedPaths,
         hiddenPaths: hiddenOpId === fetchHiddenOpId ? new Set(hiddenPaths) : state.hiddenPaths,
+        playCounts:
+          playCountsOpId === fetchPlayCountsOpId
+            ? new Map(
+                Object.entries(playCounts).filter(([, count]) => count > 0) as Array<
+                  [string, number]
+                >
+              )
+            : state.playCounts,
       }))
       toast.success('刷新成功')
     } catch (error) {
@@ -133,7 +180,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const { likedPaths, hiddenPaths } = get()
       const newLiked = !likedPaths.has(path)
 
-      log('点击喜欢', `${newLiked ? '添加' : '取消'}: ${path.split('/').pop()}`)
+      log('点击喜欢', `${newLiked ? '添加' : '取消'}: ${fileNameFromPath(path)}`)
 
       // 乐观更新：先更新 UI 状态
       const newLikedPaths = new Set(likedPaths)
@@ -190,7 +237,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const { hiddenPaths, likedPaths } = get()
       const newHidden = !hiddenPaths.has(path)
 
-      log('点击隐藏', `${newHidden ? '隐藏' : '显示'}: ${path.split('/').pop()}`)
+      log('点击隐藏', `${newHidden ? '隐藏' : '显示'}: ${fileNameFromPath(path)}`)
 
       // 乐观更新：先更新 UI 状态
       const newHiddenPaths = new Set(hiddenPaths)
@@ -244,7 +291,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     })
   },
 
-  batchToggleLike: async (paths, liked) => {
+  batchToggleLike: async (paths, liked, options) => {
     if (paths.length === 0) return
     log('批量喜欢', `${liked ? '添加' : '取消'} ${paths.length} 首`)
     // 乐观更新
@@ -265,7 +312,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       await get().fetchLikedPaths()
       log('批量喜欢部分失败', `${failed.length}/${paths.length}`)
       toast.error(`部分失败 ${failed.length}/${paths.length}`)
-    } else {
+    } else if (!options?.silent) {
       toast.success(`已${liked ? '添加' : '取消'}喜欢 ${paths.length} 首`)
     }
   },

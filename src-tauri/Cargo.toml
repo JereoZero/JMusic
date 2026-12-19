@@ -1,12 +1,14 @@
 [package]
 name = "jlocal"
-version = "0.10.2"
+version = "0.11.1"
 edition = "2021"
 
 [dependencies]
 # Tauri 框架
 tauri = { version = "2.0", features = ["macos-private-api"] }
-# dialog：select_folder 命令的文件夹选择器（唯一在用的插件）
+# single-instance：保证同一时间只运行一个实例，再次启动时聚焦已有主窗口
+tauri-plugin-single-instance = "~2.4"
+# dialog：select_folder 命令的文件夹选择器
 tauri-plugin-dialog = "2.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -72,6 +74,7 @@ tauri-build = { version = "2.0", features = [] }
 [dev-dependencies]
 tempfile = "3"
 encoding_rs = "0.8"
+crc32fast = "1"
 
 [features]
 default = ["custom-protocol"]
@@ -82,3 +85,10 @@ opt-level = 3
 lto = "fat"
 strip = true
 codegen-units = 1
+
+# 过程宏（proc-macro）只在编译期被 rustc dlopen，不会进入最终 App 包。
+# 本机 rustc + 新版 ld 在 release 的 strip = true 下会把 sqlx-macros 的
+# 字符串表放到未 8 字节对齐的偏移，导致加载时报
+# "mis-aligned LINKEDIT string pool"；仅对该包关闭 strip 以规避。
+[profile.release.package.sqlx-macros]
+strip = false

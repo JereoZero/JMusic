@@ -287,9 +287,15 @@ fn remove_secondary_link(primary_folder: &std::path::Path, link_name: &str) -> R
 
     #[cfg(windows)]
     {
-        if file_type.is_dir() {
-            std::fs::remove_dir(&link_path).map_err(|e| format!("删除 junction 失败: {}", e))?;
-        } else if file_type.is_symlink() {
+        use std::os::windows::fs::FileTypeExt;
+        // Windows 上 Rust 的 `is_symlink()` 对 junction 和符号链接都返回 true，
+        // 但 `is_dir()` 对二者都返回 false；删除时必须按目录链接 / 文件链接区分：
+        // - junction 与目录符号链接必须用 remove_dir（RemoveDirectoryW）；
+        // - 对它们调用 remove_file 会直接报「拒绝访问」；
+        // - 普通目录不是链接（is_symlink_dir() == false），必须拒绝，避免误删真实目录。
+        if file_type.is_symlink_dir() {
+            std::fs::remove_dir(&link_path).map_err(|e| format!("删除目录链接失败: {}", e))?;
+        } else if file_type.is_symlink_file() {
             std::fs::remove_file(&link_path).map_err(|e| format!("删除符号链接失败: {}", e))?;
         } else {
             return Err("指定的路径不是符号链接或 junction".to_string());
@@ -299,6 +305,83 @@ fn remove_secondary_link(primary_folder: &std::path::Path, link_name: &str) -> R
     Ok(())
 }
 
+/// 递归收集主目录下真正的符号链接 / Windows junction（相对主目录的组件路径, 目标）。
+///
+/// 注意：Windows 上 junction 的 `FileType::is_symlink()` 为 true、`is_dir()` 为 false，
+/// 因此统一用 `is_symlink()` 判断即可；**不能**把 `is_dir()` 当作链接条件，否则所有普通
+/// 目录（如 `.jlocal`、`转换ncm`）都会被误判成副文件夹并以 `unknown` 显示。
+fn collect_secondary_folders(primary_folder: &std::path::Path) -> Vec<(String, String)> {
+    let mut folders = Vec::new();
+    if !primary_folder.exists() {
+        return folders;
+    }
+
+    // (目录, 相对主目录的组件路径, 深度)。深度上限必须与白名单
+    // (path_validator::MAX_SECONDARY_SCAN_DEPTH) 一致 —— 界面列得出、
+    // 白名单却没登记的链接，其下歌曲会校验失败（幽灵歌）。
+    let mut stack = vec![(primary_folder.to_path_buf(), String::new(), 0usize)];
+
+    // 递归收集任意深度的符号链接，与路径校验白名单（get_secondary_targets）
+    // 的范围保持一致：白名单认得到的链接，界面就必须列得出来、删得掉，
+    // 否则会出现「深层链接下的歌曲能播放，但没有界面入口移除这个链接」。
+    // `relative` 是相对主目录的组件路径（如 "Artist/link"），作为删除时的标识 ——
+    // 只有它才能让 `remove_secondary_link` 精确定位到某个深层链接。
+    while let Some((dir, rel, depth)) = stack.pop() {
+        if depth >= crate::path_validator::MAX_SECONDARY_SCAN_DEPTH {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let file_type = metadata.file_type();
+
+            if file_type.is_symlink() {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("unknown")
+                    .to_string();
+                let relative = if rel.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{}/{}", rel, name)
+                };
+                let target = std::fs::read_link(&path)
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| "unknown".to_string());
+
+                folders.push((relative, target));
+                continue;
+            }
+
+            if !file_type.is_dir() {
+                continue;
+            }
+            // 与扫描/白名单收集保持一致的过滤：隐藏目录与 NAS 元数据目录不跟进
+            let name = entry.file_name();
+            let name_lossy = name.to_string_lossy();
+            if name_lossy.starts_with('.') || name_lossy == "@eaDir" {
+                continue;
+            }
+
+            let relative = if rel.is_empty() {
+                name_lossy.to_string()
+            } else {
+                format!("{}/{}", rel, name_lossy)
+            };
+            stack.push((path, relative, depth + 1));
+        }
+    }
+
+    folders
+}
+
 #[tauri::command]
 pub async fn get_secondary_folders(
     app: AppHandle,
@@ -306,85 +389,9 @@ pub async fn get_secondary_folders(
     let db = app.state::<crate::database::Database>();
     let primary_folder = crate::paths::resolve_music_folder(&app, &db).await?;
 
-    let folders = tokio::task::spawn_blocking(move || {
-        if !primary_folder.exists() {
-            return Ok::<_, String>(Vec::new());
-        }
-
-        let mut folders = Vec::new();
-        // (目录, 相对主目录的组件路径, 深度)。深度上限必须与白名单
-        // (path_validator::MAX_SECONDARY_SCAN_DEPTH) 一致 —— 界面列得出、
-        // 白名单却没登记的链接，其下歌曲会校验失败（幽灵歌）。
-        let mut stack = vec![(primary_folder, String::new(), 0usize)];
-
-        // 递归收集任意深度的符号链接，与路径校验白名单（get_secondary_targets）
-        // 的范围保持一致：白名单认得到的链接，界面就必须列得出来、删得掉，
-        // 否则会出现「深层链接下的歌曲能播放，但没有界面入口移除这个链接」。
-        // `relative` 是相对主目录的组件路径（如 "Artist/link"），作为删除时的标识 ——
-        // 只有它才能让 `remove_secondary_link` 精确定位到某个深层链接。
-        while let Some((dir, rel, depth)) = stack.pop() {
-            if depth >= crate::path_validator::MAX_SECONDARY_SCAN_DEPTH {
-                continue;
-            }
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                continue;
-            };
-
-            for entry in entries.flatten() {
-                let path = entry.path();
-                let Ok(metadata) = std::fs::symlink_metadata(&path) else {
-                    continue;
-                };
-                let file_type = metadata.file_type();
-
-                #[cfg(unix)]
-                let is_link = file_type.is_symlink();
-
-                #[cfg(windows)]
-                let is_link = file_type.is_symlink() || file_type.is_dir();
-
-                if is_link {
-                    let name = path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("unknown")
-                        .to_string();
-                    let relative = if rel.is_empty() {
-                        name.clone()
-                    } else {
-                        format!("{}/{}", rel, name)
-                    };
-                    let target = std::fs::read_link(&path)
-                        .map(|p| p.to_string_lossy().to_string())
-                        .unwrap_or_else(|_| "unknown".to_string());
-
-                    folders.push((relative, target));
-                    continue;
-                }
-
-                if !file_type.is_dir() {
-                    continue;
-                }
-                // 与扫描/白名单收集保持一致的过滤：隐藏目录与 NAS 元数据目录不跟进
-                let name = entry.file_name();
-                let name_lossy = name.to_string_lossy();
-                if name_lossy.starts_with('.') || name_lossy == "@eaDir" {
-                    continue;
-                }
-
-                let relative = if rel.is_empty() {
-                    name_lossy.to_string()
-                } else {
-                    format!("{}/{}", rel, name_lossy)
-                };
-                stack.push((path, relative, depth + 1));
-            }
-        }
-
-        Ok(folders)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    let folders = tokio::task::spawn_blocking(move || collect_secondary_folders(&primary_folder))
+        .await
+        .map_err(|e| e.to_string())?;
 
     Ok(ApiResponse::ok(folders))
 }
@@ -510,5 +517,120 @@ mod tests {
 
         assert!(remove_secondary_link(tmp.path(), "plain.txt").is_err());
         assert!(tmp.path().join("plain.txt").exists(), "普通文件不得被删除");
+    }
+
+    /// 测试辅助：创建指向目录的链接（Unix 用 symlink，Windows 用 junction，与应用创建副文件夹一致）
+    #[cfg(unix)]
+    fn create_dir_link(target: &std::path::Path, link: &std::path::Path) {
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    #[cfg(windows)]
+    fn create_dir_link(target: &std::path::Path, link: &std::path::Path) {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J 创建 junction 失败");
+    }
+
+    #[test]
+    fn remove_secondary_link_rejects_regular_directory() {
+        // 回归（Windows）：旧实现把 `is_dir()` 当链接条件，点击移除普通目录会真的
+        // 调用 remove_dir 删掉空目录（非空则报错删不掉）。普通目录任何情况下都必须拒绝。
+        let tmp = tempfile::TempDir::new().unwrap();
+        let primary = tmp.path().join("primary");
+        let empty_dir = primary.join("empty-real-dir");
+        let non_empty_dir = primary.join("real-dir");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        std::fs::create_dir_all(&non_empty_dir).unwrap();
+        std::fs::write(non_empty_dir.join("keep.txt"), b"x").unwrap();
+
+        for name in ["empty-real-dir", "real-dir"] {
+            assert!(
+                remove_secondary_link(&primary, name).is_err(),
+                "普通目录 {} 必须拒绝删除",
+                name
+            );
+        }
+        assert!(empty_dir.exists(), "空的普通目录不得被删除");
+        assert!(
+            non_empty_dir.join("keep.txt").exists(),
+            "普通目录内容不得被删除"
+        );
+    }
+
+    #[test]
+    fn secondary_folders_lists_only_links_and_removes_them() {
+        // 回归（Windows）：旧实现把 `is_dir()` 当链接条件，导致 `.jlocal`、`转换ncm`
+        // 等普通目录被误判为副文件夹，read_link 失败后显示成无法删除的 `unknown`。
+        // 同时覆盖 Windows junction 的两个关键行为：
+        // 1) 列举时能识别为链接并读出真实目标；
+        // 2) 删除时必须走目录链接分支（remove_dir），且不得删除目标目录内容。
+        let tmp = tempfile::TempDir::new().unwrap();
+        let primary = tmp.path().join("primary");
+        let nested = primary.join("普通目录").join("子目录");
+        let external = tmp.path().join("external");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(primary.join(".jlocal")).unwrap();
+        std::fs::create_dir_all(primary.join("转换ncm")).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        std::fs::write(external.join("song.mp3"), b"x").unwrap();
+        std::fs::write(primary.join("song.mp3"), b"x").unwrap();
+
+        create_dir_link(&external, &primary.join("sub-link"));
+        create_dir_link(&external, &primary.join("普通目录").join("nested-link"));
+
+        let folders = collect_secondary_folders(&primary);
+        let mut names: Vec<String> = folders.iter().map(|(name, _)| name.clone()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["sub-link".to_string(), "普通目录/nested-link".to_string()],
+            "只应列出真正的链接，普通目录 / 隐藏目录不得出现"
+        );
+        let external_canon = external.canonicalize().unwrap();
+        for (name, target) in &folders {
+            assert_ne!(target, "unknown", "链接 {} 必须能读出真实目标", name);
+            assert_eq!(
+                std::path::PathBuf::from(target).canonicalize().unwrap(),
+                external_canon,
+                "链接 {} 的目标不正确",
+                name
+            );
+        }
+
+        remove_secondary_link(&primary, "普通目录/nested-link").expect("深层链接应能删除");
+        assert!(
+            std::fs::symlink_metadata(primary.join("普通目录").join("nested-link")).is_err(),
+            "深层链接应已删除"
+        );
+        assert!(
+            primary.join("普通目录").join("子目录").exists(),
+            "链接所在的真实目录不得受影响"
+        );
+        assert!(
+            external.join("song.mp3").exists(),
+            "删除链接不得删除目标目录内的文件"
+        );
+
+        remove_secondary_link(&primary, "sub-link").expect("顶层链接应能删除");
+        assert!(
+            std::fs::symlink_metadata(primary.join("sub-link")).is_err(),
+            "顶层链接应已删除"
+        );
+        assert!(
+            external.join("song.mp3").exists(),
+            "删除顶层链接不得删除目标目录内的文件"
+        );
+        assert!(
+            collect_secondary_folders(&primary).is_empty(),
+            "链接全部删除后列表应为空"
+        );
+        for dir in [".jlocal", "转换ncm", "普通目录"] {
+            assert!(primary.join(dir).is_dir(), "普通目录 {} 不得被删除", dir);
+        }
     }
 }

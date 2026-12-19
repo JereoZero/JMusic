@@ -187,6 +187,30 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v0.11.1 (2026-12-20)
+> 🐛 Windows multi-instance / stale secondary folders / macOS resize freeze fixes + 🌌 Windows-adapted immersive lyrics
+- 🪟 **Fix multiple Windows instances** — single-instance lock; launching again restores and focuses the existing main window
+- 📁 **Fix Windows secondary folders shown as `unknown` and undeletable** — only real symlinks / junctions count as secondary folders, deleted by link type
+- 🪟 **Fix macOS window resize freeze** — startup / mode-switch check repairs corrupted AppKit `resizeIncrements`; mini window sizing gains finite-number validation and race protection
+- 🌌 **Two immersive lyrics layouts** — an "Original / Win" switch next to the font minus / plus buttons, remembered across launches; the Windows layout adapts to the native title bar with a top info bar, large cover + info card, clean rounded lyric panel and embedded bottom player, dropping the spinning vinyl, diagonal glass ribbons and glow orbs; no overlap at the 900×600 minimum size. Windows defaults to the Win layout, macOS to the Original layout
+
+### v0.11.0 (2026-12-19)
+> 📊 Song-count default sorting + 🧑‍🎤 Dedicated artist sort + ✅ Batch selection + 🎵 3-line mini lyrics
+- 📊 **Artists-first default on the Albums page** — every visit lands on the Artists view (Artists tab before Albums); both views default to song count descending, with ties broken by artist name, then album name
+- 🧑‍🎤 **Dedicated artist-name sort in song lists** — asc / desc / default cycle on its own header button, no longer hidden in the title-sort cycle
+- ✅ **Batch selection in song lists** — explicit multi-select mode, row click to check, row checkboxes, Cmd-click and Shift-range; batch like, hide, queue and add to playlist
+- 🎵 **Three-line lyrics in mini mode** — previous / current / next line with the current line highlighted; long lines wrap instead of being truncated
+- 🎛️ **Three play modes in mini mode** — the same list / repeat-one / shuffle cycle as the main player, with matching icons and active highlight
+- 🎬 **Animated mini ↔ normal switch** — the outgoing view fades and shrinks first, then the window swaps and the incoming view settles in (mini cover with a subtle spring); transform / opacity only
+- 🔢 **Play count in the Local list** — counts are accumulated in `play_counts` on the backend, fetched in one query at startup, and +1 locally after each successful play
+- 📝 **More stable add-to-playlist popover** — "Liked" is always the first option; wheel scrolling stays inside the playlist options; no full-screen overlay, with a lightweight bottom-right text toast confirming the result
+- 🖱️ **Clickable mini lyrics** — the player-bar lyric line and mini-mode lyrics both open the lyrics view
+- 🌌 **Immersive full-screen lyrics** — a top-right fullscreen button expands lyrics over the sidebar and player bar, with a blurred enlarged cover backdrop, layered album-tinted glows, glass-white grid / diagonal ribbons / arcs / dot matrix; the cover stage adds offset glass slabs, concentric rings and a slowly spinning vinyl record, paired with a glass track-info card; the glass lyric panel adds a LYRIC FLOW line counter, top/bottom fade masks, an album-tinted capsule around the active line and gesture hints, while the bottom dock gets a mini cover and album-tinted progress bar; font size, wheel browsing, line seeking and cover play/pause keep working; top-right pill or Esc returns to normal; animations use transform / opacity only
+- ➖ **Lyric font minus / plus buttons** — a minimal minus / plus pill at the bottom-right of both normal and immersive lyrics adjusts and persists the font size (right-click menu still available)
+- 🔗 **Clickable artist / album in lyrics** — clicking an artist opens that artist's detail (each collaborator is clickable separately), clicking the album opens the album detail; works in both normal and immersive lyrics
+- 🪟 **Windows adaptation** — native dark title bar + non-transparent window config, Segoe UI / Microsoft YaHei font stack, arrow-free scrollbars, Ctrl / Shift shortcut labels, mini-mode 1:1 resize fallback, multi-size `icon.ico`, NSIS Chinese installer config
+- 📈 **Verified** — 34 test files / 365 frontend tests; tsc / eslint / prettier all green
+
 ### v0.10.2 (2026-12-19)
 > 🗂️ Data stored in the music folder + 🎨 Follow-Album theme + 🪟 Floating mini mode + 🖱️ Interaction details
 - 🗂️ **Settings, playlists and likes now live in the music folder** — stored under `.jlocal` so they survive updates or reinstalls; migrated automatically on first launch, old database kept as backup

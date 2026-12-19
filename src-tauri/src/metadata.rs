@@ -71,23 +71,74 @@ impl MetadataExtractor {
     }
 }
 
-/// 单张嵌入封面允许的最大解码后字节数（5 MB）。
+/// 单张嵌入封面允许的最大原始字节数（20 MB）。
 ///
 /// 封面随后会被 base64 编码（膨胀 ~33%）存入 SQLite 并经 IPC 传输到前端。
 /// 不设上限时，损坏或刻意构造的音频源可携带数百 MB 的 APIC 帧，导致内存/IPC/DB
-/// 一起膨胀甚至拖垮应用。超限的封面直接丢弃（返回 None），不影响其余元数据。
-const MAX_EMBEDDED_COVER_BYTES: usize = 5 * 1024 * 1024;
+/// 一起膨胀甚至拖垮应用。超过上限的封面会先尝试缩小重编码（见 `shrink_oversized_cover`），
+/// 无法缩小时才丢弃（返回 None），不影响其余元数据。
+const MAX_EMBEDDED_COVER_BYTES: usize = 20 * 1024 * 1024;
+
+/// 超限封面缩放后的最大边长（像素）。
+///
+/// 1200px 足以覆盖详情头（160px）与歌词页（280px）在 3x 屏上的显示需求，
+/// 同时把 2000×2000 的无损 PNG 压到几百 KB。
+const OVERSIZED_COVER_MAX_EDGE: u32 = 1200;
+
+/// 超限封面重编码的 JPEG 质量。
+const OVERSIZED_COVER_JPEG_QUALITY: u8 = 90;
 
 fn encode_cover(data: &[u8]) -> Option<String> {
-    if data.len() > MAX_EMBEDDED_COVER_BYTES {
-        tracing::debug!(
-            "Skipping embedded cover: {} bytes exceeds limit {}",
-            data.len(),
-            MAX_EMBEDDED_COVER_BYTES
-        );
+    if data.len() <= MAX_EMBEDDED_COVER_BYTES {
+        return Some(general_purpose::STANDARD.encode(data));
+    }
+
+    // 超限不再直接丢弃：高清封面（2000px 无损 PNG 动辄 6-8 MB）在库里很常见，
+    // 丢弃等于这些歌永远没有封面。改为缩小 + 转 JPEG 后再入库。
+    match shrink_oversized_cover(data) {
+        Some(shrunk) => Some(general_purpose::STANDARD.encode(&shrunk)),
+        None => {
+            tracing::debug!(
+                "Skipping embedded cover: {} bytes exceeds limit {} and could not be shrunk",
+                data.len(),
+                MAX_EMBEDDED_COVER_BYTES
+            );
+            None
+        }
+    }
+}
+
+/// 把超限封面缩到 `OVERSIZED_COVER_MAX_EDGE` 并转成 JPEG。
+///
+/// 解码同样要防 decompression bomb：限制解码尺寸与分配上限，与 thumbnail 保持一致。
+/// 解码/编码失败返回 None，调用方退回「丢弃封面」的旧行为。
+fn shrink_oversized_cover(data: &[u8]) -> Option<Vec<u8>> {
+    use image::ImageReader;
+    use std::io::Cursor;
+
+    let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+
+    let img = reader.decode().ok()?;
+    let resized = img.resize(
+        OVERSIZED_COVER_MAX_EDGE,
+        OVERSIZED_COVER_MAX_EDGE,
+        image::imageops::FilterType::Lanczos3,
+    );
+
+    // JPEG 不支持 alpha，统一转 RGB8
+    let encoded =
+        crate::thumbnail::encode_jpeg(&resized.to_rgb8(), OVERSIZED_COVER_JPEG_QUALITY).ok()?;
+
+    // 极端情况下缩放后仍超限（如纯噪声图），宁可丢弃也不要撑爆 DB/IPC
+    if encoded.len() > MAX_EMBEDDED_COVER_BYTES {
         return None;
     }
-    Some(general_purpose::STANDARD.encode(data))
+    Some(encoded)
 }
 
 #[cfg(test)]
@@ -106,10 +157,68 @@ mod tests {
     }
 
     #[test]
-    fn encode_cover_rejects_oversized() {
-        // 超出上限的封面必须丢弃，避免 base64 后膨胀内存/DB/IPC
+    fn encode_cover_rejects_oversized_undecodable() {
+        // 超限且无法解码（非图片数据）时才丢弃，避免 base64 后膨胀内存/DB/IPC
         let data = vec![0u8; MAX_EMBEDDED_COVER_BYTES + 1];
         assert!(encode_cover(&data).is_none());
+    }
+
+    #[test]
+    fn encode_cover_shrinks_oversized_image() {
+        // 真实场景：2000×2000 无损 PNG 约 8 MB，在 20 MB 上限内会原样保留；
+        // 更大的高清 PNG 仍可能超过 20 MB，此时应缩小并转 JPEG，而不是整首歌丢掉封面。
+        // 用伪随机噪声填充：平滑渐变会被 PNG 压缩得很小，测不到超限分支。
+        // 1500×1500 噪声 PNG 约 6.7 MB，再附加一个 20 MB 的 PNG 辅助块（解码器会跳过）
+        // 把文件推过上限，既保持解码尺寸小、测试快，又能走完整的 encode_cover 分支。
+        let (w, h) = (1500u32, 1500u32);
+        let mut raw = Vec::with_capacity((w * h * 3) as usize);
+        let mut state: u32 = 0x1234_5678;
+        for _ in 0..(w * h * 3) {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            raw.push((state >> 24) as u8);
+        }
+        let img = image::RgbImage::from_raw(w, h, raw).expect("噪声图应能构造");
+        let mut png = Vec::new();
+        image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new(&mut png),
+            img.as_raw(),
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .unwrap();
+
+        // 在 IEND（文件末尾 12 字节）之前插入一个未知的辅助块（ancillary chunk），
+        // 仅用于撑大文件体积；类型名 "ruSt" 符合 PNG 块命名规则（私有 + 可安全复制）。
+        let pad_len = MAX_EMBEDDED_COVER_BYTES;
+        let mut chunk = Vec::with_capacity(12 + pad_len);
+        chunk.extend_from_slice(&(pad_len as u32).to_be_bytes());
+        chunk.extend_from_slice(b"ruSt");
+        chunk.resize(chunk.len() + pad_len, 0u8);
+        let crc = crc32fast::hash(&chunk[4..]);
+        chunk.extend_from_slice(&crc.to_be_bytes());
+
+        let mut oversized = Vec::with_capacity(png.len() + chunk.len());
+        oversized.extend_from_slice(&png[..png.len() - 12]);
+        oversized.extend_from_slice(&chunk);
+        oversized.extend_from_slice(&png[png.len() - 12..]);
+        assert!(
+            oversized.len() > MAX_EMBEDDED_COVER_BYTES,
+            "测试素材应超限，实际 {} 字节",
+            oversized.len()
+        );
+
+        let encoded = encode_cover(&oversized).expect("超限但可解码的封面应缩小后保留");
+        let shrunk = general_purpose::STANDARD.decode(encoded).unwrap();
+        assert!(
+            shrunk.len() <= MAX_EMBEDDED_COVER_BYTES,
+            "缩小后仍应低于上限，实际 {} 字节",
+            shrunk.len()
+        );
+
+        let out = image::load_from_memory(&shrunk).expect("缩小后的封面应可解码");
+        assert!(out.width() <= OVERSIZED_COVER_MAX_EDGE);
+        assert!(out.height() <= OVERSIZED_COVER_MAX_EDGE);
     }
 
     #[test]

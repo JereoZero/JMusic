@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react'
+import type { AnimationEvent } from 'react'
 import { Toaster, toast } from 'sonner'
 import { useHotkeys } from 'react-hotkeys-hook'
 import Sidebar from './components/Sidebar'
@@ -18,6 +19,7 @@ import { createErrorHandler } from './utils/errorHandler'
 import { useDragRegion } from './hooks/useDragRegion'
 import { useCursorProbe } from './hooks/useCursorProbe'
 import { useMiniWindow } from './hooks/useMiniWindow'
+import { useMiniTransition } from './hooks/useMiniTransition'
 import { useEntityNavStore } from './stores/entityNavStore'
 import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
 import { HOTKEYS } from './config/hotkeys'
@@ -62,14 +64,24 @@ function AppContent() {
   const previousViewRef = useRef<ViewType>('liked')
   const [showLyrics, setShowLyrics] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
-  const [miniMode, setMiniMode] = useState(false)
+  const {
+    phase: miniPhase,
+    enteringNormal,
+    showMini: showMiniLayer,
+    windowMini,
+    isMiniActive,
+    enterMini,
+    exitMini,
+    cancelToNormal,
+    finishNormalEnter,
+  } = useMiniTransition()
 
-  // 热键 / 事件回调里需要读最新的 showLyrics 与 miniMode，但不希望它们进依赖数组
+  // 热键 / 事件回调里需要读最新的 showLyrics 与 mini 状态，但不希望它们进依赖数组
   // （那样每次开关都会重建回调、破坏 Sidebar 的 memo）
   const showLyricsRef = useRef(showLyrics)
   showLyricsRef.current = showLyrics
-  const miniModeRef = useRef(miniMode)
-  miniModeRef.current = miniMode
+  const miniModeRef = useRef(isMiniActive)
+  miniModeRef.current = isMiniActive
 
   // 界面缩放：webview 原生缩放，px/rem 全部等比跟随（等价浏览器 Ctrl +/-）
   const uiScale = useUiStore((s) => s.scale)
@@ -86,7 +98,8 @@ function AppContent() {
   useCursorProbe()
 
   // mini 模式：窗口缩成一张专辑图大小，页面背景转透明（圆角外透出桌面）
-  useMiniWindow(miniMode)
+  // 传 windowMini 而不是逻辑状态：等旧界面淡出后才缩窗口 / 退出时等 mini 淡出才恢复
+  useMiniWindow(windowMini)
 
   // C6+C7 修复：移除 currentSong/volume 订阅，避免切歌/调音量整页重渲染
   const togglePlay = usePlayerStore((s) => s.togglePlay)
@@ -101,6 +114,7 @@ function AppContent() {
   const fetchSongs = useLibraryStore((s) => s.fetchSongs)
   const fetchSongsAfterScan = useLibraryStore((s) => s.fetchSongsAfterScan)
   const fetchLikedPaths = useLibraryStore((s) => s.fetchLikedPaths)
+  const fetchPlayCounts = useLibraryStore((s) => s.fetchPlayCounts)
   const fetchHiddenPaths = useLibraryStore((s) => s.fetchHiddenPaths)
 
   // C8 修复：订阅全局 coverStore 获取背景色，避免 4 处独立调用 useSongCover+useAlbumColor
@@ -167,7 +181,12 @@ function AppContent() {
     const loadData = async () => {
       // 登记整库加载 Promise：restoreLastSong 需要整库数据时会 await 同一个请求，
       // 避免冷启动时与这里并发、把全量歌曲拉两遍（库越大越明显）。
-      const libraryLoad = Promise.all([fetchSongs(), fetchLikedPaths(), fetchHiddenPaths()])
+      const libraryLoad = Promise.all([
+        fetchSongs(),
+        fetchLikedPaths(),
+        fetchHiddenPaths(),
+        fetchPlayCounts(),
+      ])
       trackInitialLibraryLoad(libraryLoad)
       try {
         await libraryLoad
@@ -183,7 +202,7 @@ function AppContent() {
     return () => {
       cancelled = true
     }
-  }, [fetchSongs, fetchLikedPaths, fetchHiddenPaths])
+  }, [fetchSongs, fetchLikedPaths, fetchHiddenPaths, fetchPlayCounts])
 
   useEffect(() => {
     let cancelled = false
@@ -289,16 +308,19 @@ function AppContent() {
     [setVolume]
   )
 
-  const handleViewChange = useCallback((view: ViewType) => {
-    setShowLyrics(false)
-    // 明确点了某个导航项就是想看那个视图，mini 卡片不该继续占着主内容区
-    setMiniMode(false)
-    if (view !== 'settings') {
-      setPreviousView(view)
-      previousViewRef.current = view
-    }
-    setCurrentView(view)
-  }, [])
+  const handleViewChange = useCallback(
+    (view: ViewType) => {
+      setShowLyrics(false)
+      // 明确点了某个导航项就是想看那个视图，mini 卡片不该继续占着主内容区
+      cancelToNormal()
+      if (view !== 'settings') {
+        setPreviousView(view)
+        previousViewRef.current = view
+      }
+      setCurrentView(view)
+    },
+    [cancelToNormal]
+  )
 
   // 点击侧栏空白处：歌词模式下退出歌词页。
   // 走事件而不是直接 setShowLyrics(false)，让 LyricsView 自己播完 200ms 退场动画。
@@ -317,15 +339,18 @@ function AppContent() {
 
   // 点击 Logo：进入 / 退出 mini 模式。进入时收起歌词页，避免两张卡片叠在主内容区。
   const handleToggleMini = useCallback(() => {
-    const entering = !miniModeRef.current
-    setMiniMode(entering)
-    if (entering) setShowLyrics(false)
-  }, [])
+    if (miniModeRef.current) {
+      exitMini()
+      return
+    }
+    setShowLyrics(false)
+    enterMini()
+  }, [enterMini, exitMini])
 
   // mini 模式下双击专辑封面：只退出，不做进入
   const handleExitMini = useCallback(() => {
-    setMiniMode(false)
-  }, [])
+    exitMini()
+  }, [exitMini])
 
   // ESC：优先关闭歌词 → 退出 mini 模式 → 退出设置 → 清空搜索
   useHotkeys(
@@ -335,8 +360,8 @@ function AppContent() {
         setShowLyrics(false)
         return
       }
-      if (miniMode) {
-        setMiniMode(false)
+      if (miniPhase !== 'normal') {
+        exitMini()
         return
       }
       if (currentView === 'settings') {
@@ -352,12 +377,12 @@ function AppContent() {
       }
     },
     { enableOnFormTags: true },
-    [showLyrics, miniMode, currentView, handleViewChange]
+    [showLyrics, miniPhase, exitMini, currentView, handleViewChange]
   )
 
   const handleToggleSettings = useCallback(() => {
     setShowLyrics(false)
-    setMiniMode(false)
+    cancelToNormal()
     setCurrentView((prev) => {
       if (prev === 'settings') {
         return previousViewRef.current
@@ -367,7 +392,7 @@ function AppContent() {
         return 'settings'
       }
     })
-  }, [])
+  }, [cancelToNormal])
 
   const handleToggleLyrics = useCallback(() => {
     setShowLyrics((prev) => !prev)
@@ -381,10 +406,6 @@ function AppContent() {
   const renderView = () => {
     if (showLyrics) {
       return <LyricsView onClose={handleToggleLyrics} />
-    }
-
-    if (miniMode) {
-      return <MiniPlayerView onExit={handleExitMini} />
     }
 
     switch (currentView) {
@@ -407,56 +428,78 @@ function AppContent() {
     }
   }
 
+  const normalShellMotion =
+    miniPhase === 'entering-mini' ? 'mode-fade-out' : enteringNormal ? 'mode-enter-normal' : ''
+
+  const handleNormalShellAnimationEnd = (event: AnimationEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget && event.animationName === 'normal-mode-enter') {
+      finishNormalEnter()
+    }
+  }
+
   return (
     <>
-      {/* C13 修复：背景色独立 fixed 层，避免整页 repaint；降到 300ms 减少过渡时长。
-          mini 模式下不渲染：窗口是透明的，这一层会把圆角外也涂满，就不是「只有一张专辑图」了 */}
-      {!miniMode && (
-        <div
-          aria-hidden
-          className="fixed inset-0 -z-10 transition-colors duration-300"
-          style={{
-            backgroundColor: mainBgColor,
-            transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
-          }}
-        />
-      )}
-      <div className="h-screen flex flex-col text-white overflow-hidden select-none">
-        <div className="flex-1 flex overflow-hidden">
-          {/* mini 模式：整个窗口只剩专辑图，侧栏与底栏都不渲染 */}
-          {!miniMode && (
-            <Sidebar
-              currentView={currentView}
-              onViewChange={handleViewChange}
-              onToggleSettings={handleToggleSettings}
-              onShowShortcuts={handleShowShortcuts}
-              backgroundColor={sidebarBgColor}
-              onLogoClick={handleToggleMini}
-              miniMode={miniMode}
-              onBlankClick={handleSidebarBlankClick}
+      <div className="relative h-screen flex flex-col text-white overflow-hidden select-none">
+        {/* 正常模式整层：进入 mini 时先淡出缩小，退出 mini 后淡入归位 */}
+        {!showMiniLayer && (
+          <div
+            className={`relative flex-1 min-h-0 flex flex-col ${normalShellMotion}`}
+            onAnimationEnd={handleNormalShellAnimationEnd}
+          >
+            {/* C13 修复：背景色独立层，避免整页 repaint；降到 300ms 减少过渡时长。
+                放在正常模式层内：进入 mini 时跟界面一起淡出，mini 模式下不会涂满圆角外 */}
+            <div
+              aria-hidden
+              className="absolute inset-0 z-0 transition-colors duration-300"
+              style={{
+                backgroundColor: mainBgColor,
+                transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
+              }}
             />
-          )}
-          <main className="flex-1 overflow-hidden min-w-0">
-            {/* 视图级错误隔离：单个视图崩溃不影响 Sidebar/PlayerBar，切视图自动重置 */}
-            <ErrorBoundary
-              key={showLyrics ? 'lyrics' : miniMode ? 'mini' : currentView}
-              fullScreen={false}
-              title="页面加载出错"
-            >
-              {/* M3 Expressive 视图入场：淡入 + 轻微上浮（尊重 reduce-motion） */}
-              <div
-                key={showLyrics ? 'lyrics-view' : miniMode ? 'mini-view' : currentView}
-                className="view-enter h-full"
-              >
-                <Suspense fallback={<ViewLoadingFallback />}>{renderView()}</Suspense>
-              </div>
-            </ErrorBoundary>
-          </main>
-        </div>
+            <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
+              <Sidebar
+                currentView={currentView}
+                onViewChange={handleViewChange}
+                onToggleSettings={handleToggleSettings}
+                onShowShortcuts={handleShowShortcuts}
+                backgroundColor={sidebarBgColor}
+                onLogoClick={handleToggleMini}
+                miniMode={isMiniActive}
+                onBlankClick={handleSidebarBlankClick}
+              />
+              <main className="flex-1 overflow-hidden min-w-0">
+                {/* 视图级错误隔离：单个视图崩溃不影响 Sidebar/PlayerBar，切视图自动重置 */}
+                <ErrorBoundary
+                  key={showLyrics ? 'lyrics' : currentView}
+                  fullScreen={false}
+                  title="页面加载出错"
+                >
+                  {/* M3 Expressive 视图入场：淡入 + 轻微上浮（尊重 reduce-motion） */}
+                  <div key={showLyrics ? 'lyrics-view' : currentView} className="view-enter h-full">
+                    <Suspense fallback={<ViewLoadingFallback />}>{renderView()}</Suspense>
+                  </div>
+                </ErrorBoundary>
+              </main>
+            </div>
 
-        {/* 底栏：整条铺满窗口宽度、贴底、直角（不再是悬浮圆角条）；mini 模式不渲染 */}
-        {!miniMode && (
-          <PlayerBar onToggleLyrics={handleToggleLyrics} backgroundColor={playerBarBgColor} />
+            {/* 底栏：整条铺满窗口宽度、贴底、直角（不再是悬浮圆角条） */}
+            <div className="relative z-10 flex-shrink-0">
+              <PlayerBar onToggleLyrics={handleToggleLyrics} backgroundColor={playerBarBgColor} />
+            </div>
+          </div>
+        )}
+
+        {/* mini 模式：整个窗口只剩专辑图；退出时先淡出缩小，再恢复正常界面 */}
+        {showMiniLayer && (
+          <div
+            className={`absolute inset-0 z-10 ${
+              miniPhase === 'exiting-mini' ? 'mini-mode-leave' : 'mini-mode-enter'
+            }`}
+          >
+            <Suspense fallback={<ViewLoadingFallback />}>
+              <MiniPlayerView onExit={handleExitMini} />
+            </Suspense>
+          </div>
         )}
 
         {/* 弹层懒加载：fallback 用 null 而非 spinner，避免加载瞬间闪烁加载态 */}

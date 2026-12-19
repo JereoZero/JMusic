@@ -5,6 +5,8 @@ import { APP_CONFIG } from '../config'
 import { getOnPrimary } from '../config/themes'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
+import { isMacOS, MOD_KEY_LABEL } from '../utils/platform'
+import Tooltip from './Tooltip'
 
 interface SidebarProps {
   currentView: ViewType
@@ -35,7 +37,7 @@ interface NavItemProps {
 // M3 Expressive 导航：胶囊形交互态 + 选中项整块主题色（含柔和投影），
 // hover/focus/pressed 统一走 .m3-state 状态层叠加
 const NAV_ITEM_CLASS =
-  'm3-state group w-full flex items-center gap-3 pl-2 pr-4 py-2 rounded-full text-[14px] tracking-[-0.01em] select-none'
+  'm3-state gravity-press-soft group w-full flex items-center gap-3 pl-2 pr-4 py-2 rounded-full text-[14px] tracking-[-0.01em] select-none'
 
 const NavItem = memo(function NavItem({
   icon: Icon,
@@ -132,26 +134,30 @@ const Sidebar = memo(function Sidebar({
     >
       {/* Logo：外层是窗口拖动区域（macOS titleBarStyle=Overlay 时需要），
           点在 Logo 本体上进入 / 退出 mini 模式 */}
-      <div className="flex items-center gap-3 px-2 py-5 mb-4" data-drag-region>
+      <div
+        className={cn('flex items-center gap-3 px-2 mb-4', isMacOS ? 'py-5' : 'py-3')}
+        data-drag-region
+      >
         {onLogoClick ? (
-          <button
-            type="button"
-            onClick={onLogoClick}
-            className="m3-state flex items-center gap-3 -m-1.5 p-1.5 rounded-[16px] text-left"
-            aria-label={logoLabel}
-            title={logoLabel}
-          >
-            <img
-              src="/logo.png"
-              alt="JLocal"
-              className="w-10 h-10 object-contain rounded-[12px]"
-              draggable={false}
-            />
-            <span className="flex flex-col leading-tight">
-              <span className="text-[17px] font-bold text-white tracking-[-0.02em]">JLocal</span>
-              <span className="eyebrow mt-0.5">{APP_CONFIG.version}</span>
-            </span>
-          </button>
+          <Tooltip label={logoLabel} side="bottom" align="left" className="-m-1.5">
+            <button
+              type="button"
+              onClick={onLogoClick}
+              className="m3-state gravity-press-soft flex items-center gap-3 p-1.5 rounded-[16px] text-left"
+              aria-label={logoLabel}
+            >
+              <img
+                src="/logo.png"
+                alt="JLocal"
+                className="w-10 h-10 object-contain rounded-[12px]"
+                draggable={false}
+              />
+              <span className="flex flex-col leading-tight">
+                <span className="text-[17px] font-bold text-white tracking-[-0.02em]">JLocal</span>
+                <span className="eyebrow mt-0.5">{APP_CONFIG.version}</span>
+              </span>
+            </button>
+          </Tooltip>
         ) : (
           <>
             <img
@@ -185,17 +191,18 @@ const Sidebar = memo(function Sidebar({
       {/* 底部操作区 */}
       <div className="pt-3 mt-3 space-y-1 border-t border-[color:var(--hairline)]">
         {onShowShortcuts && (
-          <button
-            onClick={onShowShortcuts}
-            className={cn(NAV_ITEM_CLASS, 'text-zinc-400 hover:text-white')}
-            aria-label="键盘快捷键"
-            title="键盘快捷键 (⌘/)"
-          >
-            <span className="flex items-center justify-center w-8 h-8 rounded-full text-zinc-500 group-hover:text-zinc-200 transition-colors">
-              <Keyboard size={18} strokeWidth={2} />
-            </span>
-            <span>快捷键</span>
-          </button>
+          <Tooltip label={`键盘快捷键 (${MOD_KEY_LABEL}/)`} align="left" className="w-full">
+            <button
+              onClick={onShowShortcuts}
+              className={cn(NAV_ITEM_CLASS, 'text-zinc-400 hover:text-white')}
+              aria-label="键盘快捷键"
+            >
+              <span className="flex items-center justify-center w-8 h-8 rounded-full text-zinc-500 group-hover:text-zinc-200 transition-colors">
+                <Keyboard size={18} strokeWidth={2} />
+              </span>
+              <span>快捷键</span>
+            </button>
+          </Tooltip>
         )}
         <NavItem
           icon={Settings}

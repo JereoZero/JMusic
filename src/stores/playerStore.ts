@@ -223,6 +223,8 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
 
   try {
     await api.playSong(song.path)
+    // 后端 play_song 成功时已递增 play_counts；这里只同步内存里的次数，不做额外查询
+    useLibraryStore.getState().incrementPlayCount(song.path)
     if (opId !== playOperationId) return
     // 切歌成功后再结算上一首的播放历史。此前在调用 api.playSong 之前就结算，
     // 而解码失败/越权时后端会保留上一首继续播放（旧 handle 未被动过）——

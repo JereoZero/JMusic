@@ -111,7 +111,12 @@ function compareAlbums(a: Album, b: Album, sortBy: AlbumSortKey): number {
     case 'artist':
       return collator.compare(a.artist, b.artist) || collator.compare(a.name, b.name)
     case 'count':
-      return b.songs.length - a.songs.length || collator.compare(a.name, b.name)
+      // 默认优先级：歌曲数 > 歌手名 > 专辑名（同歌曲数先把同一歌手的专辑排在一起）
+      return (
+        b.songs.length - a.songs.length ||
+        collator.compare(a.artist, b.artist) ||
+        collator.compare(a.name, b.name)
+      )
   }
 }
 

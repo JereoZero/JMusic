@@ -31,6 +31,11 @@ export async function clearPlayHistory(): Promise<void> {
   await invokeApi<void>('clear_play_history')
 }
 
+/** 一次性获取所有歌曲的播放次数（path -> count） */
+export async function getPlayCounts(): Promise<Record<string, number>> {
+  return (await invokeApi<Record<string, number>>('get_play_counts')) ?? {}
+}
+
 // 歌词
 export async function getLyrics(path: string): Promise<LyricSource | null> {
   return (await invokeApi<LyricSource | null>('get_lyrics', { path })) ?? null

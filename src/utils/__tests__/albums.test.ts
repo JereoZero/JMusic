@@ -175,6 +175,20 @@ describe('sortAlbums', () => {
     expect(sorted[0].name).toBe('叶惠美')
   })
 
+  it('同歌曲数时先按歌手名、再按专辑名排序', () => {
+    const sample = groupSongsByAlbum([
+      makeSong({ path: '/1.mp3', album: 'Z Album', artist: 'Alpha' }),
+      makeSong({ path: '/2.mp3', album: 'A Album', artist: 'Beta' }),
+      makeSong({ path: '/3.mp3', album: 'A Album', artist: 'Alpha' }),
+    ])
+    // 同为 1 首：Alpha 的两张排在一起，且按专辑名 A Album → Z Album；Beta 在后
+    expect(sortAlbums(sample, 'count').map((a) => `${a.artist}/${a.name}`)).toEqual([
+      'Alpha/A Album',
+      'Alpha/Z Album',
+      'Beta/A Album',
+    ])
+  })
+
   it('排序选项覆盖三种维度', () => {
     expect(ALBUM_SORT_OPTIONS.map((o) => o.key)).toEqual(['title', 'artist', 'count'])
   })

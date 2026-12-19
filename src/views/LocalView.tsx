@@ -17,6 +17,7 @@ export default function LocalView() {
     refreshAll,
     likedPaths,
     hiddenPaths,
+    playCounts,
     toggleLike,
     toggleHidden,
     batchToggleLike,
@@ -27,6 +28,7 @@ export default function LocalView() {
       isLoading: s.isLoading,
       likedPaths: s.likedPaths,
       hiddenPaths: s.hiddenPaths,
+      playCounts: s.playCounts,
       refreshAll: s.refreshAll,
       toggleLike: s.toggleLike,
       toggleHidden: s.toggleHidden,
@@ -53,8 +55,10 @@ export default function LocalView() {
   const {
     sortedItems: filteredAndSortedSongs,
     titleSort,
+    artistSort,
     albumSort,
     handleTitleSort,
+    handleArtistSort,
     handleAlbumSort,
   } = useSongSort(filteredSongs, likedPaths, 'local')
 
@@ -84,10 +88,14 @@ export default function LocalView() {
         onBatchLike={batchToggleLike}
         onBatchHide={batchToggleHidden}
         onBatchAddToPlaylist={openAddToPlaylist}
+        playCounts={playCounts}
+        showPlayCount
         showHeader
         onTitleSort={handleTitleSort}
+        onArtistSort={handleArtistSort}
         onAlbumSort={handleAlbumSort}
         titleSort={titleSort}
+        artistSort={artistSort}
         albumSort={albumSort}
         emptyIcon={<Music size={22} />}
         emptyTitle="暂无歌曲"

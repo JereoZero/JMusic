@@ -1,0 +1,107 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+/** 正常模式与 mini 模式切换时的淡出 / 换层时长，需与 index.css 中的动画时长保持一致 */
+export const MINI_SWAP_MS = 160
+
+export type MiniPhase = 'normal' | 'entering-mini' | 'mini' | 'exiting-mini'
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    (window.matchMedia('(prefers-reduced-motion: reduce)')?.matches ?? false)
+  )
+}
+
+/**
+ * mini 模式切换的小动画状态机：
+ *
+ * 进入 mini：正常界面先淡出缩小（entering-mini）→ 换层并缩窗口 → mini 专辑图弹性落位（mini）
+ * 退出 mini：mini 专辑图淡出缩小（exiting-mini）→ 恢复窗口 → 正常界面淡入归位（normal + enteringNormal）
+ *
+ * 窗口尺寸切换只在「旧界面已经淡出」的中点上发生，避免露出半截被裁切的界面；
+ * 动画本身全部走 CSS transform / opacity，JS 只负责两个 160ms 的换层定时器。
+ */
+export function useMiniTransition() {
+  const [phase, setPhase] = useState<MiniPhase>('normal')
+  const [enteringNormal, setEnteringNormal] = useState(false)
+  const phaseRef = useRef<MiniPhase>(phase)
+  phaseRef.current = phase
+  const timerRef = useRef<number | null>(null)
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => clearTimer, [clearTimer])
+
+  const applyPhase = useCallback((next: MiniPhase) => {
+    phaseRef.current = next
+    setPhase(next)
+  }, [])
+
+  const enterMini = useCallback(() => {
+    clearTimer()
+    setEnteringNormal(false)
+    const current = phaseRef.current
+    if (current === 'entering-mini' || current === 'mini') return
+    if (current === 'exiting-mini' || prefersReducedMotion()) {
+      applyPhase('mini')
+      return
+    }
+    applyPhase('entering-mini')
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      applyPhase('mini')
+    }, MINI_SWAP_MS)
+  }, [applyPhase, clearTimer])
+
+  const exitMini = useCallback(() => {
+    clearTimer()
+    const current = phaseRef.current
+    if (current === 'normal' || current === 'exiting-mini') return
+    // 还在淡出途中就取消进入：直接恢复，不进入 mini 退场流程
+    if (current === 'entering-mini' || prefersReducedMotion()) {
+      setEnteringNormal(false)
+      applyPhase('normal')
+      return
+    }
+    applyPhase('exiting-mini')
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      applyPhase('normal')
+      setEnteringNormal(true)
+    }, MINI_SWAP_MS)
+  }, [applyPhase, clearTimer])
+
+  // 切到其它视图 / 设置时立刻回到正常模式，不播退场动画
+  const cancelToNormal = useCallback(() => {
+    clearTimer()
+    setEnteringNormal(false)
+    applyPhase('normal')
+  }, [applyPhase, clearTimer])
+
+  const finishNormalEnter = useCallback(() => {
+    setEnteringNormal(false)
+  }, [])
+
+  const showMini = phase === 'mini' || phase === 'exiting-mini'
+  const isMiniActive = phase === 'entering-mini' || phase === 'mini'
+
+  return {
+    phase,
+    enteringNormal,
+    showMini,
+    /** 窗口是否应处于 mini 形态（透明 + 正方形）；退场淡出期间保持 mini，直到中点才恢复 */
+    windowMini: showMini,
+    /** 逻辑上是否已进入 mini（进入动画期间也算，避免连点重复触发） */
+    isMiniActive,
+    enterMini,
+    exitMini,
+    cancelToNormal,
+    finishNormalEnter,
+  }
+}

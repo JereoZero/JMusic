@@ -9,6 +9,7 @@ import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { getOnPrimary } from '../config/themes'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
+import Tooltip from '../components/Tooltip'
 import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
 import {
@@ -39,20 +40,11 @@ const GRID_COLUMNS = 'repeat(auto-fill, minmax(150px, 1fr))'
 /** 「专辑 / 歌手」浏览方式 */
 type BrowseMode = 'albums' | 'artists'
 
+// 默认优先展示歌手：每次进入专辑页都先落在「歌手」，而不是记住上次停留的页签
 const MODE_OPTIONS = [
-  { key: 'albums' as BrowseMode, label: '专辑' },
   { key: 'artists' as BrowseMode, label: '歌手' },
+  { key: 'albums' as BrowseMode, label: '专辑' },
 ]
-
-const MODE_STORAGE_KEY = 'jlocal_albums_mode'
-
-function readStoredMode(): BrowseMode {
-  try {
-    return sessionStorage.getItem(MODE_STORAGE_KEY) === 'artists' ? 'artists' : 'albums'
-  } catch {
-    return 'albums'
-  }
-}
 
 /**
  * 封面：512px 高清图（卡片会涨到 200px 以上，用 200px 档会被放大发糊）；
@@ -81,7 +73,7 @@ const CoverArt = memo(function CoverArt({
         <img
           src={`data:image/jpeg;base64,${cover}`}
           alt=""
-          className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+          className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]"
           draggable={false}
         />
       ) : (
@@ -146,7 +138,7 @@ const CoverCard = memo(function CoverCard({
             'aspect-square w-full',
             shapeClass,
             'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
-            'transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
+            'transition-[transform,box-shadow,border-color] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
             'group-hover:scale-[1.06] group-hover:-translate-y-1 group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]',
             'group-active:scale-[0.98]',
             isCurrent && 'border-white/20'
@@ -341,7 +333,15 @@ function EntityDetail({
   const playSong = usePlayerStore((s) => s.playSong)
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
 
-  const { sortedItems, titleSort, handleTitleSort } = useSongSort(songs, likedPaths, source)
+  const {
+    sortedItems,
+    titleSort,
+    artistSort,
+    albumSort,
+    handleTitleSort,
+    handleArtistSort,
+    handleAlbumSort,
+  } = useSongSort(songs, likedPaths, source)
 
   const likedCount = useMemo(
     () => songs.filter((song) => likedPaths.has(song.path)).length,
@@ -364,15 +364,16 @@ function EntityDetail({
     <div className="h-full flex flex-col select-none">
       {/* 顶栏：返回 + 面包屑。px-6 与下方信息头一致，-ml-2 让箭头视觉上贴齐内容左边缘 */}
       <div className="px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0" data-drag-region>
-        <button
-          type="button"
-          onClick={onBack}
-          className="m3-state -ml-2 w-10 h-10 rounded-full flex items-center justify-center text-zinc-300 hover:text-white"
-          aria-label={`返回${eyebrow}列表`}
-          title={`返回${eyebrow}列表 (Esc)`}
-        >
-          <ChevronLeft size={22} />
-        </button>
+        <Tooltip label={`返回${eyebrow}列表 (Esc)`} side="bottom" align="left">
+          <button
+            type="button"
+            onClick={onBack}
+            className="m3-state gravity-press -ml-2 w-10 h-10 rounded-full flex items-center justify-center text-zinc-300 hover:text-white"
+            aria-label={`返回${eyebrow}列表`}
+          >
+            <ChevronLeft size={22} />
+          </button>
+        </Tooltip>
         <span className="eyebrow">{eyebrow}</span>
       </div>
 
@@ -448,7 +449,11 @@ function EntityDetail({
           onBatchAddToPlaylist={openAddToPlaylist}
           showHeader
           onTitleSort={handleTitleSort}
+          onArtistSort={handleArtistSort}
+          onAlbumSort={handleAlbumSort}
           titleSort={titleSort}
+          artistSort={artistSort}
+          albumSort={albumSort}
           source={source}
           emptyIcon={<Disc3 size={22} />}
           emptyTitle={emptyTitle}
@@ -460,15 +465,16 @@ function EntityDetail({
 }
 
 export default function AlbumsView() {
-  const [mode, setMode] = useState<BrowseMode>(readStoredMode)
+  const [mode, setMode] = useState<BrowseMode>('artists')
   // 两种浏览方式各用独立的搜索词：切回来时不会带着另一种方式的关键词
   const [albumSearchInput, setAlbumSearchInput] = usePersistedSearch('albums')
   const [artistSearchInput, setArtistSearchInput] = usePersistedSearch('artists')
   const albumSearchQuery = useDebouncedValue(albumSearchInput, 300)
   const artistSearchQuery = useDebouncedValue(artistSearchInput, 300)
 
-  const [albumSort, setAlbumSort] = useState<AlbumSortKey>('title')
-  const [artistSort, setArtistSort] = useState<ArtistSortKey>('name')
+  // 默认按歌曲数从多到少排，曲库大时常用歌手 / 专辑自然排在前面
+  const [albumSort, setAlbumSort] = useState<AlbumSortKey>('count')
+  const [artistSort, setArtistSort] = useState<ArtistSortKey>('count')
   const [selectedAlbumKey, setSelectedAlbumKey] = useState<string | null>(null)
   const [selectedArtistKey, setSelectedArtistKey] = useState<string | null>(null)
 
@@ -538,11 +544,6 @@ export default function AlbumsView() {
 
   const handleModeChange = useCallback((next: BrowseMode) => {
     setMode(next)
-    try {
-      sessionStorage.setItem(MODE_STORAGE_KEY, next)
-    } catch {
-      /* sessionStorage 不可用时静默降级 */
-    }
   }, [])
 
   // 跨视图跳转（任意列表行内点击「专辑名 / 歌手名」）：

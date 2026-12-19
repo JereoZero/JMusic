@@ -5,12 +5,17 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { APP_CONFIG } from '../../config'
 import { cn } from '../../utils/cn'
 
+/** 滚轮停下后延迟多久才真正 seek（ms） */
+const WHEEL_SEEK_DELAY_MS = 200
+
 interface ProgressBarProps {
   duration: number
   onSeek: (time: number) => void
+  /** 可选进度条强调色；不传时沿用主题色（沉浸歌词播放条传专辑强调色以保持配色统一） */
+  accentColor?: string
 }
 
-function ProgressBar({ duration, onSeek }: ProgressBarProps) {
+function ProgressBar({ duration, onSeek, accentColor }: ProgressBarProps) {
   const progressRef = useRef<HTMLDivElement>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [displayTime, setDisplayTime] = useState(0)
@@ -18,7 +23,12 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
   const isDraggingRef = useRef(false)
   // 按下→松开由 mouseup 统一 seek 一次；紧随其后的 click 事件不应再重复 seek
   const skipNextClickRef = useRef(false)
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  // 滚轮调进度：只先移动进度条预览，停下 200ms 后才真正 seek 一次，避免连续 seek 卡碟
+  const wheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wheelPendingRef = useRef(false)
+  const [isWheelPending, setIsWheelPending] = useState(false)
+  const themeColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = accentColor ?? themeColor
 
   const progress = duration > 0 ? (displayTime / duration) * 100 : 0
 
@@ -26,9 +36,9 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
   const trackStyle = useMemo(
     () => ({
       backgroundColor: primaryColor,
-      transition: isDragging ? 'none' : 'width 0.1s linear',
+      transition: isDragging || isWheelPending ? 'none' : 'width 0.1s linear',
     }),
-    [primaryColor, isDragging]
+    [primaryColor, isDragging, isWheelPending]
   )
   const thumbStyle = useMemo(() => ({ backgroundColor: primaryColor }), [primaryColor])
 
@@ -59,11 +69,21 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
       if (songPath !== lastSongPath) {
         lastSongPath = songPath
         lastUpdate = performance.now()
+        // 切歌时丢弃上一首还没提交的滚轮延迟 seek，避免在新歌上执行旧位置
+        if (wheelTimerRef.current) {
+          clearTimeout(wheelTimerRef.current)
+          wheelTimerRef.current = null
+        }
+        if (wheelPendingRef.current) {
+          wheelPendingRef.current = false
+          setIsWheelPending(false)
+        }
         setDisplayTime(state.currentTime)
         displayTimeRef.current = state.currentTime
         return
       }
-      if (isDraggingRef.current) return
+      // 拖拽中或滚轮预览中：不要用后台旧的 currentTime 覆盖用户刚调好的位置
+      if (isDraggingRef.current || wheelPendingRef.current) return
       const now = performance.now()
       if (now - lastUpdate < 100) return
       lastUpdate = now
@@ -74,14 +94,38 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
     return unsubscribe
   }, [])
 
+  // 卸载时清掉未触发的滚轮延迟 seek
+  useEffect(() => {
+    return () => {
+      if (wheelTimerRef.current) {
+        clearTimeout(wheelTimerRef.current)
+        wheelTimerRef.current = null
+      }
+    }
+  }, [])
+
+  const cancelWheelPending = useCallback(() => {
+    if (wheelTimerRef.current) {
+      clearTimeout(wheelTimerRef.current)
+      wheelTimerRef.current = null
+    }
+    if (wheelPendingRef.current) {
+      wheelPendingRef.current = false
+      setIsWheelPending(false)
+    }
+  }, [])
+
   const handleSeek = useCallback(
     (newTime: number) => {
       if (duration <= 0) return
+      // 点击 / 拖拽 / 键盘属于明确的即时 seek，取消尚未触发的滚轮延迟
+      cancelWheelPending()
       const clampedTime = Math.max(0, Math.min(duration, newTime))
       setDisplayTime(clampedTime)
+      displayTimeRef.current = clampedTime
       onSeek(clampedTime)
     },
-    [duration, onSeek]
+    [duration, onSeek, cancelWheelPending]
   )
 
   const handleClick = useCallback(
@@ -107,6 +151,7 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
       if (!progressRef.current || duration <= 0) return
 
       skipNextClickRef.current = false
+      cancelWheelPending()
       setIsDragging(true)
       const rect = progressRef.current.getBoundingClientRect()
       if (rect.width === 0) return
@@ -116,26 +161,49 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
       // 同步 ref，否则 handleMouseUp 会使用拖拽前的旧值 seek
       displayTimeRef.current = newTime
     },
-    [duration]
+    [duration, cancelWheelPending]
   )
+
+  const onSeekRef = useRef(onSeek)
+  useEffect(() => {
+    onSeekRef.current = onSeek
+  }, [onSeek])
 
   const handleWheel = useCallback(
     (e: WheelEvent) => {
       e.preventDefault()
       if (duration <= 0) return
-      const newTime = Math.max(
-        0,
-        Math.min(
-          duration,
-          displayTime +
-            (e.deltaY > 0
-              ? -APP_CONFIG.player.seekWheelStepSecs
-              : APP_CONFIG.player.seekWheelStepSecs)
-        )
-      )
-      handleSeek(newTime)
+      const step =
+        e.deltaY > 0 ? -APP_CONFIG.player.seekWheelStepSecs : APP_CONFIG.player.seekWheelStepSecs
+      const newTime = Math.max(0, Math.min(duration, displayTimeRef.current + step))
+      // 1. 立即只更新进度条（本地预览），不发任何后端 seek，音频继续正常播
+      displayTimeRef.current = newTime
+      setDisplayTime(newTime)
+      if (!wheelPendingRef.current) {
+        wheelPendingRef.current = true
+        setIsWheelPending(true)
+      }
+      // 2. 每次滚轮都重置 200ms 防抖：等滚轮停下 200ms 后只 seek 一次
+      if (wheelTimerRef.current) clearTimeout(wheelTimerRef.current)
+      wheelTimerRef.current = setTimeout(() => {
+        wheelTimerRef.current = null
+        const target = displayTimeRef.current
+        // 保持 pending 覆盖整个异步 seek，避免订阅回来的旧 currentTime 把进度条拽回去
+        Promise.resolve(onSeekRef.current(target))
+          .catch(() => {})
+          .finally(() => {
+            // 期间又有新的滚轮操作时，由新的延迟定时器负责收尾
+            if (wheelTimerRef.current) return
+            wheelPendingRef.current = false
+            setIsWheelPending(false)
+            // 以 store 的实际位置为准：正常时即 target；seek 失败/被切歌打断时回到真实进度
+            const synced = usePlayerStore.getState().currentTime
+            displayTimeRef.current = synced
+            setDisplayTime(synced)
+          })
+      }, WHEEL_SEEK_DELAY_MS)
     },
-    [duration, displayTime, handleSeek]
+    [duration]
   )
 
   // 键盘无障碍：←/→ ±5s，Ctrl+←/→ ±10%，Home/End 跳首尾
@@ -239,8 +307,8 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
       >
         <div
           className={cn(
-            'w-full rounded-full relative transition-[height] duration-200',
-            isDragging ? 'h-1.5' : 'h-1 group-hover:h-1.5'
+            'w-full rounded-full relative transition-[height] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+            isDragging || isWheelPending ? 'h-1.5' : 'h-1 group-hover:h-1.5'
           )}
           style={{
             backgroundColor: 'var(--track-bg)',
@@ -255,8 +323,8 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
               className={cn(
                 'absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full',
                 'shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
-                'transition-[opacity,transform] duration-200',
-                isDragging
+                'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                isDragging || isWheelPending
                   ? 'opacity-100 scale-110'
                   : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'
               )}

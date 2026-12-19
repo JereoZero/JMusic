@@ -261,3 +261,38 @@ describe('libraryStore', () => {
     })
   })
 })
+
+describe('libraryStore · 播放次数', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    ;(window as any).__TAURI_INTERNALS__ = true
+  })
+
+  afterEach(() => {
+    delete (window as any).__TAURI_INTERNALS__
+    vi.restoreAllMocks()
+  })
+
+  it('fetchPlayCounts 一次性拉取并过滤 0；incrementPlayCount 只改内存计数', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    invokeMock.mockResolvedValue({
+      success: true,
+      data: { '/music/a.mp3': 2, '/music/zero.mp3': 0, '/music/b.mp3': 5 },
+    } as never)
+
+    const { useLibraryStore } = await import('../libraryStore')
+    await useLibraryStore.getState().fetchPlayCounts()
+
+    expect(invokeMock).toHaveBeenCalledWith('get_play_counts', undefined)
+    expect(useLibraryStore.getState().playCounts.get('/music/a.mp3')).toBe(2)
+    expect(useLibraryStore.getState().playCounts.get('/music/b.mp3')).toBe(5)
+    expect(useLibraryStore.getState().playCounts.has('/music/zero.mp3')).toBe(false)
+
+    invokeMock.mockClear()
+    useLibraryStore.getState().incrementPlayCount('/music/a.mp3')
+    expect(useLibraryStore.getState().playCounts.get('/music/a.mp3')).toBe(3)
+    // 本地 +1 不触发后端请求
+    expect(invokeMock).not.toHaveBeenCalled()
+  })
+})

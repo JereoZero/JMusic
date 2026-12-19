@@ -9,14 +9,14 @@ import type { AnchorRect } from '../utils/anchor'
  * - add：把指定歌曲加入某个歌单（列表选择 + 可现场新建）
  * - addSongs：往指定歌单挑选曲库歌曲加入
  *
- * `add` 带 `anchor` 时渲染成贴着按钮的小浮层（`PlaylistPickerPopover`），
- * 不带时退化为居中弹窗（`PlaylistDialogs`）。
+ * `add` / `addSongs` 统一由 `PlaylistPickerPopover` 渲染成贴按钮的小浮层（无全屏遮罩）；
+ * 没有 anchor 时浮层退化为视口中央的小面板，依然不会压暗其他区域。
  */
 export type PlaylistDialogState =
   | { kind: 'create' }
   | { kind: 'rename'; playlist: PlaylistSummary }
   | { kind: 'add'; paths: string[]; anchor?: AnchorRect }
-  | { kind: 'addSongs'; playlistId: string; playlistName: string }
+  | { kind: 'addSongs'; playlistId: string; playlistName: string; anchor?: AnchorRect }
   | null
 
 interface PlaylistDialogStore {
@@ -24,7 +24,7 @@ interface PlaylistDialogStore {
   openCreate: () => void
   openRename: (playlist: PlaylistSummary) => void
   openAdd: (paths: string[], anchor?: AnchorRect) => void
-  openAddSongs: (playlistId: string, playlistName: string) => void
+  openAddSongs: (playlistId: string, playlistName: string, anchor?: AnchorRect) => void
   close: () => void
 }
 
@@ -36,7 +36,7 @@ export const usePlaylistDialogStore = create<PlaylistDialogStore>((set) => ({
     if (paths.length === 0) return
     set({ dialog: { kind: 'add', paths, anchor } })
   },
-  openAddSongs: (playlistId, playlistName) =>
-    set({ dialog: { kind: 'addSongs', playlistId, playlistName } }),
+  openAddSongs: (playlistId, playlistName, anchor) =>
+    set({ dialog: { kind: 'addSongs', playlistId, playlistName, anchor } }),
   close: () => set({ dialog: null }),
 }))

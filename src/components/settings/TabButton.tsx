@@ -13,7 +13,7 @@ export function TabButton({ active, onClick, children, primaryColor }: TabButton
     <button
       onClick={onClick}
       className={cn(
-        'm3-state px-4 h-9 rounded-full text-[13px] font-medium inline-flex items-center justify-center',
+        'm3-state gravity-press-soft px-4 h-9 rounded-full text-[13px] font-medium inline-flex items-center justify-center',
         active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
       )}
       aria-pressed={active}

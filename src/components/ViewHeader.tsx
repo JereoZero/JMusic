@@ -2,6 +2,7 @@ import { memo, useCallback, ReactNode } from 'react'
 import { RefreshCw, Search } from 'lucide-react'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
+import Tooltip from './Tooltip'
 
 interface ViewHeaderProps {
   title: string
@@ -63,14 +64,16 @@ function ViewHeader({
       <div className="flex items-center gap-2 flex-shrink-0">
         {actions}
         {onRefresh && (
-          <button
-            onClick={onRefresh}
-            disabled={isLoading}
-            className="m3-state w-10 h-10 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
-            aria-label="刷新"
-          >
-            <RefreshCw size={18} className={cn(isLoading && 'animate-spin')} />
-          </button>
+          <Tooltip label="刷新" side="bottom">
+            <button
+              onClick={onRefresh}
+              disabled={isLoading}
+              className="m3-state gravity-press w-10 h-10 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
+              aria-label="刷新"
+            >
+              <RefreshCw size={18} className={cn(isLoading && 'animate-spin')} />
+            </button>
+          </Tooltip>
         )}
         {/* M3 Expressive 搜索栏：全圆角 pill 容器 */}
         <div className="relative group">

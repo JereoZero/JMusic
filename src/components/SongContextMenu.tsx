@@ -9,7 +9,7 @@ import { anchorFromElement } from '../utils/anchor'
 import { cn } from '../utils/cn'
 
 const ITEM_CLASS =
-  'm3-state w-full flex items-center gap-2.5 px-3 h-9 rounded-full text-[13px] text-left text-zinc-200 hover:text-white'
+  'm3-state gravity-press-soft w-full flex items-center gap-2.5 px-3 h-9 rounded-full text-[13px] text-left text-zinc-200 hover:text-white'
 
 const SEPARATOR_CLASS = 'my-1 h-px bg-[color:var(--hairline)]'
 
@@ -104,7 +104,7 @@ export default function SongContextMenu() {
         top: position?.top ?? menu.y,
         visibility: position ? 'visible' : 'hidden',
       }}
-      className="z-[120] w-52 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none"
+      className="z-[120] w-52 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
       onContextMenu={(e) => e.preventDefault()}
     >
       {count === 1 && (

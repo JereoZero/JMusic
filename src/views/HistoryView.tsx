@@ -87,8 +87,10 @@ export default function HistoryView() {
   const {
     sortedItems: filteredAndSortedSongs,
     titleSort,
+    artistSort,
     albumSort,
     handleTitleSort,
+    handleArtistSort,
     handleAlbumSort,
   } = useSongSort(filteredHistory, undefined, 'history')
 
@@ -121,11 +123,12 @@ export default function HistoryView() {
         onBatchLike={batchToggleLike}
         onBatchHide={batchToggleHidden}
         onBatchAddToPlaylist={openAddToPlaylist}
-        showLikeButton={false}
         showHeader
         onTitleSort={handleTitleSort}
+        onArtistSort={handleArtistSort}
         onAlbumSort={handleAlbumSort}
         titleSort={titleSort}
+        artistSort={artistSort}
         albumSort={albumSort}
         emptyIcon={<Music size={22} />}
         emptyTitle="暂无播放历史"

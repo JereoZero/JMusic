@@ -164,7 +164,7 @@ pub fn get_thumbnail_base64(song_path: &str, size: u32) -> Option<String> {
 }
 
 /// 把 RGB8 像素编码成 JPEG 字节（纯内存操作，不碰磁盘，便于单测）。
-fn encode_jpeg(rgb: &image::RgbImage, quality: u8) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_jpeg(rgb: &image::RgbImage, quality: u8) -> Result<Vec<u8>, String> {
     let mut buffer = Vec::new();
     let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buffer, quality);
     image::ImageEncoder::write_image(

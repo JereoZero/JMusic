@@ -168,7 +168,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
       >
         <div
           className={cn(
-            'w-full rounded-full relative transition-[height] duration-200',
+            'w-full rounded-full relative transition-[height] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
             isDragging ? 'h-1.5' : 'h-1 group-hover:h-1.5'
           )}
           style={{
@@ -187,7 +187,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
               className={cn(
                 'absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full',
                 'shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
-                'transition-[opacity,transform] duration-200',
+                'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
                 isDragging
                   ? 'opacity-100 scale-110'
                   : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'

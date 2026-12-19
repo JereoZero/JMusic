@@ -17,6 +17,7 @@ mod paths;
 mod player;
 mod scanner;
 mod thumbnail;
+mod window_health;
 
 use tauri::Manager;
 use tracing::{error, info, warn};
@@ -64,7 +65,20 @@ fn main() {
     info!("Starting JlocalMusic v{}", env!("CARGO_PKG_VERSION"));
 
     tauri::Builder::default()
-        // 仅保留 dialog：select_folder 命令（commands/misc.rs）实际使用。
+        // 单实例锁必须最先注册：Windows 上再次双击图标时，新进程把启动事件转交
+        // 给已运行的实例后立刻退出；回调里把已有主窗口从最小化/后台唤回前台。
+        // （此前 Windows 没有该锁，同一时间能开出多个互相独立的窗口。）
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+                info!("Second instance detected; focused existing main window");
+            } else {
+                warn!("Second instance detected but main window was not found");
+            }
+        }))
+        // dialog：select_folder 命令（commands/misc.rs）实际使用。
         // 曾还注册 shell/fs，但 Rust 与前端 JS API 均零调用、capabilities 也未授权。
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -91,10 +105,11 @@ fn main() {
             app.manage(db.clone());
             app.manage(player);
 
-            // macOS 原生标题栏深色外观
+            // macOS 原生标题栏深色外观 + 窗口缩放状态自检
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
                 set_dark_window_appearance(&window);
+                window_health::repair_on_startup(&window);
             }
 
             // 未聚焦窗口的 hover 探测：WKWebView 在非 key window 时不派发
@@ -201,6 +216,7 @@ fn main() {
             // 播放历史
             commands::add_play_history,
             commands::get_play_history,
+            commands::get_play_counts,
             commands::clear_play_history,
             // 歌单
             commands::get_playlists,
@@ -220,6 +236,8 @@ fn main() {
             commands::add_secondary_folder,
             commands::remove_secondary_folder,
             commands::get_secondary_folders,
+            // 窗口状态自检（修复 macOS resizeIncrements 损坏导致的无法缩放）
+            window_health::ensure_window_resizable_state,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,8 +1,33 @@
-import { useEffect, useRef } from 'react'
-import { Disc3, Maximize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  Disc3,
+  Heart,
+  List,
+  Maximize2,
+  MicVocal,
+  Pause,
+  Play,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+} from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
+import { useLibraryStore } from '../stores/libraryStore'
+import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useSongCover } from '../hooks/useSongCover'
+import { useCurrentLyricWindow } from '../hooks/useCurrentLyricLine'
 import { cn } from '../utils/cn'
+import { isMacOS } from '../utils/platform'
+import type { PlayMode } from '../types'
+
+/** 与底栏 PlaybackControls 完全一致的三档播放模式：顺序 → 单曲循环 → 随机 */
+const PLAY_MODE_META: Record<PlayMode, { label: string }> = {
+  list: { label: '顺序播放' },
+  loop: { label: '单曲循环' },
+  shuffle: { label: '随机播放' },
+}
 
 interface MiniPlayerViewProps {
   /** 双击专辑封面或点右上角展开按钮时触发：退回正常模式 */
@@ -11,7 +36,7 @@ interface MiniPlayerViewProps {
 
 /** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
 const CONTROL_BTN =
-  'm3-state flex items-center justify-center rounded-full text-white/90 hover:text-white cursor-pointer'
+  'm3-state gravity-press flex items-center justify-center rounded-full text-white/90 hover:text-white cursor-pointer'
 
 /**
  * mini 模式：整个窗口只剩一张专辑图（网易云那种感觉）。
@@ -29,7 +54,22 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const playNext = usePlayerStore((s) => s.playNext)
   const playPrev = usePlayerStore((s) => s.playPrev)
 
+  // 与底栏共用同一套三档播放模式（顺序 / 单曲循环 / 随机），点击循环切换
+  const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
+  const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
+  const modeMeta = PLAY_MODE_META[playMode]
+  const isModeActive = playMode !== 'list'
+
+  // 喜欢：与底栏一致，对隐藏歌曲点喜欢时一并取消隐藏（unhideWhenLiked=true）
+  const toggleLike = useLibraryStore((s) => s.toggleLike)
+  const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
+  const primaryColor = useThemeStore(selectPrimaryColor)
+
   const { cover } = useSongCover(currentSong?.path, 'xlarge')
+
+  // 歌词开关 + 当前行前后各一句（与底栏共用同一套歌词缓存和行索引订阅）
+  const [showLyrics, setShowLyrics] = useState(false)
+  const lyricWindow = useCurrentLyricWindow(currentSong?.path, 1)
 
   // 进度线走 ref 直接改 DOM：currentTime 每 100ms 更新一次，
   // 订阅进 state 会让整个 mini 视图反复重渲染
@@ -41,7 +81,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
       const { currentTime, duration, currentSong: song } = usePlayerStore.getState()
       const total = duration || song?.duration || 0
       const percent = total > 0 ? Math.min(100, Math.max(0, (currentTime / total) * 100)) : 0
-      el.style.width = `${percent}%`
+      el.style.transform = `scaleX(${percent / 100})`
     }
     apply()
     return usePlayerStore.subscribe(apply)
@@ -54,7 +94,8 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     <div
       className={cn(
         'group relative h-screen w-screen overflow-hidden select-none',
-        'rounded-[18px] bg-[var(--surface-2)]'
+        isMacOS ? 'rounded-[18px]' : 'rounded-none',
+        'bg-[var(--surface-2)]'
       )}
       data-drag-region
     >
@@ -90,13 +131,13 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         className={cn(
           'pointer-events-none absolute inset-0 flex flex-col justify-between',
           'bg-gradient-to-b from-black/60 via-black/10 to-black/70',
-          'opacity-0 transition-opacity duration-200',
+          'opacity-0 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
           'group-hover:opacity-100'
         )}
       >
         <div className="flex items-start gap-2 p-3">
-          {/* 左侧留出 macOS 交通灯的位置，歌名不压在上面 */}
-          <div className="min-w-0 flex-1 pl-16">
+          {/* macOS 左侧留出交通灯位置；Windows 原生标题栏在窗口上方，不占内容区 */}
+          <div className={cn('min-w-0 flex-1', isMacOS && 'pl-16')}>
             <p className="truncate text-[12px] font-semibold text-white" title={title}>
               {title}
             </p>
@@ -106,23 +147,69 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               </p>
             )}
           </div>
-          {onExit && (
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={onExit}
+              onClick={() => setShowLyrics((v) => !v)}
               className={cn(
                 CONTROL_BTN,
-                'pointer-events-auto h-7 w-7 bg-black/35 backdrop-blur-sm'
+                'pointer-events-auto h-7 w-7 backdrop-blur-sm',
+                showLyrics ? 'bg-white/35 text-white' : 'bg-black/35'
               )}
-              aria-label="返回正常模式"
-              title="返回正常模式"
+              aria-label="歌词"
+              aria-pressed={showLyrics}
+              title={showLyrics ? '隐藏歌词' : '显示歌词'}
             >
-              <Maximize2 size={14} />
+              <MicVocal size={14} />
             </button>
-          )}
+            {onExit && (
+              <button
+                type="button"
+                onClick={onExit}
+                className={cn(
+                  CONTROL_BTN,
+                  'pointer-events-auto h-7 w-7 bg-black/35 backdrop-blur-sm'
+                )}
+                aria-label="返回正常模式"
+                title="返回正常模式"
+              >
+                <Maximize2 size={14} />
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center justify-center gap-3 pb-4">
+        {/* 开启歌词时控制条上移，给底部三行歌词留出空间 */}
+        <div
+          className={cn(
+            'flex items-center justify-center gap-2 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            showLyrics ? 'pb-[104px]' : 'pb-4'
+          )}
+        >
+          <button
+            type="button"
+            onClick={cyclePlayMode}
+            className={cn(
+              CONTROL_BTN,
+              'pointer-events-auto h-9 w-9',
+              isModeActive && 'bg-white/20 text-white'
+            )}
+            style={
+              isModeActive
+                ? { backgroundColor: 'var(--primary-container-strong)', color: primaryColor }
+                : undefined
+            }
+            aria-label={modeMeta.label}
+            title={modeMeta.label}
+          >
+            {playMode === 'shuffle' ? (
+              <Shuffle size={17} />
+            ) : playMode === 'loop' ? (
+              <Repeat1 size={17} />
+            ) : (
+              <List size={17} />
+            )}
+          </button>
           <button
             type="button"
             onClick={() => void playPrev()}
@@ -157,12 +244,63 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           >
             <SkipForward size={18} fill="currentColor" />
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (currentSong) void toggleLike(currentSong.path, true)
+            }}
+            className={cn(CONTROL_BTN, 'pointer-events-auto h-9 w-9', isLiked && 'bg-white/30')}
+            aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
+            aria-pressed={isLiked}
+            title={isLiked ? '取消喜欢' : '添加到喜欢'}
+          >
+            <Heart
+              size={18}
+              fill={isLiked ? primaryColor : 'none'}
+              style={isLiked ? { color: primaryColor } : undefined}
+            />
+          </button>
         </div>
       </div>
 
+      {/* 三行歌词：开启后常驻在专辑底部（不随 hover 显隐）。
+          当前句高亮并允许换行，避免长歌词被截断；上下句弱化显示 */}
+      {showLyrics && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-8 pb-3">
+          {lyricWindow.lines.length === 0 ? (
+            <p className="text-center text-[12px] font-medium text-white/80 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+              暂无歌词
+            </p>
+          ) : (
+            <div role="list" aria-label="歌词" className="flex flex-col items-center gap-1">
+              {lyricWindow.lines.map((line, i) => {
+                const active = i === lyricWindow.activeIndex
+                return (
+                  <p
+                    key={`${i}-${line}`}
+                    role="listitem"
+                    className={cn(
+                      'max-w-full whitespace-normal break-words text-center leading-snug drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] [text-wrap:balance]',
+                      active
+                        ? 'text-[12px] font-semibold text-white'
+                        : 'text-[11px] font-medium text-white/55'
+                    )}
+                  >
+                    {line}
+                  </p>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 细进度线：常驻，不打扰 */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/15">
-        <div ref={progressRef} className="h-full w-0 bg-white/80 transition-[width] duration-150" />
+        <div
+          ref={progressRef}
+          className="h-full w-full origin-left scale-x-0 bg-white/80 transition-transform duration-200 ease-linear"
+        />
       </div>
     </div>
   )

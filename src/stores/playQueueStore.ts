@@ -64,6 +64,8 @@ interface PlayQueueStore extends PlayQueueState {
 
   shuffleQueue: () => void
   unshuffleQueue: () => void
+  /** 随机播放开关：开启切到 shuffle，关闭回到 list（mini 模式的随机按钮用） */
+  toggleShuffle: () => void
   // 合并档位：list → loop → shuffle → list 循环切换
   cyclePlayMode: () => PlayMode
 
@@ -396,6 +398,17 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             currentIndex: newIndex >= 0 ? newIndex : 0,
           }
         })
+      },
+
+      toggleShuffle: () => {
+        const { settings, setPlayMode } = usePlayerSettingsStore.getState()
+        if (settings.playMode === 'shuffle') {
+          get().unshuffleQueue()
+          setPlayMode('list')
+        } else {
+          get().shuffleQueue()
+          setPlayMode('shuffle')
+        }
       },
 
       cyclePlayMode: () => {

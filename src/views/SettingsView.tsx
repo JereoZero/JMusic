@@ -48,6 +48,8 @@ import { SettingCard, SettingRow, TabButton } from '../components/settings'
 import Tooltip from '../components/Tooltip'
 import ExpressiveProgress from '../components/ExpressiveProgress'
 import { motion, AnimatePresence } from 'framer-motion'
+import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
+import { MOD_KEY_LABEL, SHIFT_KEY_LABEL } from '../utils/platform'
 
 interface SettingsViewProps {
   onClose: () => void
@@ -81,11 +83,11 @@ const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       },
       {
         title: '播放',
-        desc: '单击列表里的任意歌曲开始播放。空格播放 / 暂停，⌘ ← / ⌘ → 切歌，← → 快退快进 5 秒，↑ ↓ 调音量。',
+        desc: `单击列表里的任意歌曲开始播放。空格播放 / 暂停，${MOD_KEY_LABEL} ← / ${MOD_KEY_LABEL} → 切歌，← → 快退快进 5 秒，↑ ↓ 调音量；本地音乐列表的「播放次数」列会显示每首歌累计播放次数。`,
       },
       {
         title: '多选与批量操作',
-        desc: '⌘ 点击单选、⇧ 点击范围多选。选中后会出现批量工具条，可以一起喜欢、隐藏、加歌单或加入播放队列。',
+        desc: `点列表左上角「多选」进入多选模式，整行点击即勾选；也可悬停歌曲行点行首复选框，或 ${MOD_KEY_LABEL} 点击单选、${SHIFT_KEY_LABEL} 点击范围多选。选中后可批量喜欢、隐藏、加入歌单或播放队列；加入歌单第一项可直接加入「我喜欢」。`,
       },
       {
         title: '喜欢 / 隐藏',
@@ -97,7 +99,7 @@ const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       },
       {
         title: '专辑与歌手',
-        desc: '「专辑」页顶部可以切换专辑 / 歌手两种浏览方式，点封面进详情。任意列表里点专辑名、歌手名都能直接跳过去，合唱歌曲每位歌手各自可点。',
+        desc: '「专辑」页顶部可以切换歌手 / 专辑两种浏览方式，每次打开默认优先显示歌手（歌手排在专辑前），并按歌曲数从多到少排序；专辑同歌曲数先按歌手名、再按专辑名排序，点封面进详情。歌曲列表表头可按标题、歌手名、专辑排序；任意列表里点专辑名、歌手名都能直接跳过去，合唱歌曲每位歌手各自可点。',
       },
       {
         title: '歌词',
@@ -105,7 +107,7 @@ const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       },
       {
         title: 'mini 模式',
-        desc: '点左上角的 JLocal 图标，窗口缩成一张悬浮的专辑图；鼠标移上去浮出播放控制，双击封面或点右上角按钮回来。',
+        desc: '点左上角的 JLocal 图标，窗口缩成一张悬浮的专辑图，同时显示三行歌词（上一句 / 当前句 / 下一句），长歌词自动换行；鼠标移上去浮出播放控制（含顺序播放 / 单曲循环 / 随机播放三档循环切换，与主界面一致），双击封面或点右上角按钮回来；两种模式切换带淡出缩小 + 专辑图弹性落位的小动画。',
       },
     ],
   },
@@ -122,7 +124,7 @@ const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       },
       {
         title: '不用先点一下软件',
-        desc: '窗口没激活时，鼠标移到按钮上照样有悬停反馈，不用先点一下窗口把焦点抢回来。',
+        desc: '窗口没激活时，鼠标移到按钮上照样有悬停反馈，不用先点一下窗口把焦点抢回来（macOS）。',
       },
       {
         title: '封面按用途分三档清晰度',
@@ -155,6 +157,38 @@ interface BriefVersionEntry {
 // 发布约定：每次版本更新必须在此数组顶部追加/更新本版本条目，
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v0.11.1',
+    date: '2026-12-20',
+    changes: [
+      '修复 Windows 能重复打开多个实例：接入单实例锁，再次启动时唤回并聚焦已运行的主窗口，新进程直接退出',
+      '修复 Windows 副文件夹显示为 unknown 且删不掉：只把真正的符号链接 / junction 识别为副文件夹，普通目录不再误列为副文件夹；删除时按链接类型处理，不再保留残留条目',
+      '修复 macOS 用一段时间后窗口无法放大缩小：启动与切回正常模式时自检并修复 AppKit 的 resizeIncrements 状态；mini 窗口尺寸更新补上有限数校验与进出竞态保护',
+      '放大歌词新增两套界面并在字号减 / 加附近提供「原版 / Win 版」切换：原版保留玻璃光晕、黑胶舞台与悬浮播放条；Win 版适配 Windows 原生标题栏，采用更克制的 Fluent 布局（顶部信息条、干净圆角歌词面板、左侧专辑与信息卡、底部内嵌播放条），去掉旋转黑胶 / 斜切光带 / 光晕等装饰，并在 900×600 最小窗口下不互相遮挡',
+      '放大歌词界面风格默认按平台选择（Windows 默认 Win 版，macOS 默认原版），手动切换后会记住',
+      '版本号更新至 v0.11.1',
+    ],
+  },
+  {
+    version: 'v0.11.0',
+    date: '2026-12-19',
+    changes: [
+      '专辑页每次打开默认优先显示「歌手」浏览（歌手排在专辑前）；专辑与歌手默认按歌曲数从多到少排序，同数量先按歌手名、再按专辑名排序',
+      '歌曲列表表头新增独立「歌手名」排序（升序 / 降序 / 默认），不再只在标题排序里循环切换',
+      'mini 模式显示三行歌词（上一句 / 当前句 / 下一句），当前句高亮，长歌词自动换行不再被截断',
+      'mini 模式的播放按钮与正常模式统一为三档循环：顺序播放 → 单曲循环 → 随机播放（List / Repeat1 / Shuffle 图标，非顺序播放时高亮），替换原来只有随机开关的按钮',
+      'mini 模式与正常模式切换增加小动画：正常界面淡出缩小 → 窗口换层 → 专辑图弹性落位；退出时专辑图淡出缩小 → 窗口恢复 → 正常界面淡入归位，只动 transform / opacity 并尊重「减少动态效果」',
+      '本地音乐列表新增「播放次数」列：后端 play_song 成功时累计到 play_counts，启动时一次性拉取全部次数，播放成功后本地直接 +1，不额外逐首查询',
+      '歌曲列表支持批量选择：表头点「多选」后整行点击即勾选，也可用行首复选框或 Shift 连选；选中后可批量喜欢、取消喜欢、隐藏、恢复、加入队列或加入歌单',
+      '加入歌单浮层第一项固定为「我喜欢」，可直接把所选歌曲加入喜欢；滚轮只滚动浮层内的歌单选项，不再带动背后的歌曲列表',
+      '加入歌单改为贴着按钮的无遮罩浮层，成功后用右下角文字提示（如「已添加到歌单「通勤」」），不再在中间弹提示；取消后保留原来的多选',
+      '底栏左下角的单行歌词、mini 模式的小歌词都可以点击进入歌词页',
+      '歌词页的歌手名、专辑名都可点击：点歌手进入对应歌手详情（合唱歌曲每位歌手分别可点），点专辑进入专辑详情，正常与沉浸歌词页均支持',
+      '歌词页新增沉浸全屏模式：右上角全屏键一键展开并隐藏左侧栏 / 底栏；背景为专辑封面放大模糊 + 双层专辑色呼吸光晕 + 玻璃白网格 / 斜切玻璃带 / 大圆弧 / 点阵纹理；左侧封面舞台升级为错位玻璃底座 + 黑胶唱片，配玻璃歌曲信息卡（均衡器与时长）；右侧玻璃歌词卡带 LYRIC FLOW 行数计数、上下渐隐、贴合文字的专辑色高亮胶囊与手势提示，底部播放条带小封面和专辑色进度条；右上角玻璃胶囊按钮或 Esc 返回正常歌词页，歌词字号、滚轮、点击跳转与封面播放暂停继续可用；正常 / 沉浸歌词界面右下角都提供简洁的减号 / 加号字号按钮（保留右键调节）',
+      'Windows 适配：独立的 Windows 窗口配置（原生深色标题栏、非透明窗口 + NSIS 当前用户安装包配置）；Segoe UI / 微软雅黑字体栈、滚动条去箭头、Ctrl / Shift 快捷键文案、Windows 路径文件名解析、转换工具 PATH 查找补齐 .exe/.cmd/.bat、.ico 应用图标；mini 模式全平台统一通过 resize 兜底保持 1:1 正方形（移除 macOS NSWindow.setAspectRatio，修复退出原生全屏时 AppKit 因 NaN frame 崩溃的问题）',
+      '前端 34 文件 365 个测试通过；tsc / eslint / prettier 全绿',
+    ],
+  },
   {
     version: 'v0.10.2',
     date: '2026-12-19',
@@ -442,6 +476,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
   const fetchSongsAfterScan = useLibraryStore((s) => s.fetchSongsAfterScan)
   const fetchLikedPaths = useLibraryStore((s) => s.fetchLikedPaths)
   const fetchHiddenPaths = useLibraryStore((s) => s.fetchHiddenPaths)
+  const fetchPlayCounts = useLibraryStore((s) => s.fetchPlayCounts)
   // 仅在 debug tab 时订阅操作日志，避免每次 log() 触发 SettingsView 重渲染
   const operationLogs = useOperationLogStore((s) => (activeTab === 'debug' ? s.logs : EMPTY_LOGS))
   const clearOperationLogs = useOperationLogStore((s) => s.clear)
@@ -587,6 +622,8 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     setLoading(true)
     try {
       await api.clearPlayHistory()
+      // 清空历史会同时清掉 play_counts，前端次数同步归零，避免本地列表残留旧次数
+      await fetchPlayCounts()
       toast.success('已清空播放历史')
     } catch (error) {
       toast.error('清空失败')
@@ -634,6 +671,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
       clearOperationLogs()
       await fetchLikedPaths()
       await fetchHiddenPaths()
+      await fetchPlayCounts()
       await fetchSongs()
       const result = await api.scanFolder(musicFolder)
       toast.success(formatScanMessage('已清除全部历史数据，重新扫描', result))
@@ -779,14 +817,14 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     'text-[16px] font-semibold text-white mb-4 flex items-center gap-2 tracking-[-0.01em]'
   // M3 Expressive 按钮：全圆角胶囊 + 状态层
   const buttonPrimaryClass = cn(
-    'm3-state flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold active:scale-[0.98]'
+    'm3-state gravity-press-soft flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold active:scale-[0.98]'
   )
   const buttonSecondaryClass = cn(
-    'm3-state flex items-center gap-2 px-4 h-10 rounded-full text-[13px] font-medium',
+    'm3-state gravity-press-soft flex items-center gap-2 px-4 h-10 rounded-full text-[13px] font-medium',
     'bg-white/[0.06] text-zinc-200 hover:text-white'
   )
   const buttonDangerClass = cn(
-    'm3-state px-4 h-9 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
+    'm3-state gravity-press-soft px-4 h-9 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
   )
 
   return (
@@ -826,13 +864,15 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
             </TabButton>
           </div>
         </div>
-        <button
-          onClick={onClose}
-          className="m3-state p-2.5 rounded-full text-zinc-400 hover:text-white"
-          aria-label="关闭设置"
-        >
-          <X size={20} />
-        </button>
+        <Tooltip label="关闭设置" side="bottom" align="right">
+          <button
+            onClick={onClose}
+            className="m3-state p-2.5 rounded-full text-zinc-400 hover:text-white"
+            aria-label="关闭设置"
+          >
+            <X size={20} />
+          </button>
+        </Tooltip>
       </div>
 
       {/* 设置内容 */}
@@ -842,10 +882,14 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
             {activeTab === 'general' && (
               <motion.div
                 key="general"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+                initial={{ opacity: 0, y: 12, scale: 0.995 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  y: -8,
+                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
+                }}
+                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
                 className="space-y-6"
               >
                 {/* 音乐文件夹（主文件夹 + 副文件夹） */}
@@ -873,18 +917,19 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                           title={folder.target}
                           description={`副文件夹 ${index + 1}`}
                         >
-                          <button
-                            onClick={() => handleRemoveSecondaryFolder(index)}
-                            disabled={loading}
-                            className={cn(
-                              buttonDangerClass,
-                              'px-3 hover:scale-105 active:scale-95'
-                            )}
-                            aria-label={`删除副文件夹 ${folder.target}`}
-                            title="移除这个副文件夹"
-                          >
-                            <Minus size={16} />
-                          </button>
+                          <Tooltip label="移除这个副文件夹" side="top" align="right">
+                            <button
+                              onClick={() => handleRemoveSecondaryFolder(index)}
+                              disabled={loading}
+                              className={cn(
+                                buttonDangerClass,
+                                'px-3 hover:scale-105 active:scale-95'
+                              )}
+                              aria-label={`删除副文件夹 ${folder.target}`}
+                            >
+                              <Minus size={16} />
+                            </button>
+                          </Tooltip>
                         </SettingRow>
                       ))}
                     </div>
@@ -959,7 +1004,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                               aria-label={theme.name}
                               aria-pressed={isSelected}
                               className={cn(
-                                'm3-state w-9 h-9 rounded-full transition-transform duration-150',
+                                'm3-state gravity-press-soft w-9 h-9 rounded-full transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
                                 'hover:scale-110 active:scale-95',
                                 isSelected
                                   ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
@@ -975,7 +1020,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         <label
                           aria-label="自定义主题色"
                           className={cn(
-                            'm3-state relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-150',
+                            'm3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
                             'hover:scale-110 active:scale-95 flex items-center justify-center',
                             currentThemeId === CUSTOM_THEME_ID
                               ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
@@ -1008,7 +1053,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                               aria-label="随专辑变色"
                               aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
                               className={cn(
-                                'm3-state w-9 h-9 rounded-full transition-transform duration-150',
+                                'm3-state gravity-press-soft w-9 h-9 rounded-full transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
                                 'hover:scale-110 active:scale-95 flex items-center justify-center',
                                 currentThemeId === ADAPTIVE_THEME_ID
                                   ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
@@ -1258,10 +1303,14 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
             {activeTab === 'logs' && (
               <motion.div
                 key="logs"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+                initial={{ opacity: 0, y: 12, scale: 0.995 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  y: -8,
+                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
+                }}
+                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
                 className="space-y-6"
               >
                 <SettingCard>
@@ -1355,10 +1404,14 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
             {activeTab === 'debug' && (
               <motion.div
                 key="debug"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+                initial={{ opacity: 0, y: 12, scale: 0.995 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  y: -8,
+                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
+                }}
+                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
                 className="space-y-6"
               >
                 <SettingCard>
@@ -1448,10 +1501,14 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
             {activeTab === 'guide' && (
               <motion.div
                 key="guide"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+                initial={{ opacity: 0, y: 12, scale: 0.995 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  y: -8,
+                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
+                }}
+                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
                 className="space-y-6"
               >
                 {GUIDE_SECTIONS.map((section, index) => (
@@ -1486,7 +1543,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                 ))}
 
                 <p className="px-1 text-[12px] text-zinc-600">
-                  完整的键盘快捷键：按 ⌘ / 打开快捷键帮助。
+                  完整的键盘快捷键：按 {MOD_KEY_LABEL} / 打开快捷键帮助。
                 </p>
               </motion.div>
             )}

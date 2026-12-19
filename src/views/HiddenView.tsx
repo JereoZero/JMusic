@@ -50,8 +50,10 @@ export default function HiddenView() {
   const {
     sortedItems: filteredAndSortedSongs,
     titleSort,
+    artistSort,
     albumSort,
     handleTitleSort,
+    handleArtistSort,
     handleAlbumSort,
   } = useSongSort(filteredSongs, undefined, 'hidden')
 
@@ -96,8 +98,10 @@ export default function HiddenView() {
         showHiddenButton
         showHeader
         onTitleSort={handleTitleSort}
+        onArtistSort={handleArtistSort}
         onAlbumSort={handleAlbumSort}
         titleSort={titleSort}
+        artistSort={artistSort}
         albumSort={albumSort}
         emptyIcon={<EyeOff size={22} />}
         emptyTitle="暂无隐藏的歌曲"

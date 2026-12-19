@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '../../test/utils'
 import PlaylistsView from '../PlaylistsView'
 import PlaylistDialogs from '../../components/PlaylistDialogs'
+import PlaylistPickerPopover from '../../components/PlaylistPickerPopover'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
@@ -54,6 +55,8 @@ const PLAYLISTS: PlaylistSummary[] = [
   { id: 'p1', name: '通勤', song_count: 2, cover_path: S1.path },
   { id: 'p2', name: '夜跑', song_count: 0, cover_path: null },
 ]
+
+const ANCHOR = { left: 400, top: 300, right: 432, bottom: 332 }
 
 describe('PlaylistsView 与 PlaylistDialogs', () => {
   let mockSongs: Song[]
@@ -258,7 +261,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
   })
 })
 
-describe('PlaylistDialogs 添加到歌单', () => {
+describe('歌单浮层 · 添加到歌单', () => {
   beforeEach(() => {
     sessionStorage.clear()
     mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
@@ -281,8 +284,10 @@ describe('PlaylistDialogs 添加到歌单', () => {
   })
 
   it('选择已有歌单并加入歌曲', async () => {
-    usePlaylistDialogStore.setState({ dialog: { kind: 'add', paths: [S1.path, S2.path] } })
-    render(<PlaylistDialogs />)
+    usePlaylistDialogStore.setState({
+      dialog: { kind: 'add', paths: [S1.path, S2.path], anchor: ANCHOR },
+    })
+    render(<PlaylistPickerPopover />)
 
     expect(screen.getByRole('dialog', { name: '添加到歌单' })).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: /通勤/ }))
@@ -295,9 +300,11 @@ describe('PlaylistDialogs 添加到歌单', () => {
     })
   })
 
-  it('在添加对话框中现场新建歌单并加入', async () => {
-    usePlaylistDialogStore.setState({ dialog: { kind: 'add', paths: [S1.path] } })
-    render(<PlaylistDialogs />)
+  it('在添加浮层中现场新建歌单并加入', async () => {
+    usePlaylistDialogStore.setState({
+      dialog: { kind: 'add', paths: [S1.path], anchor: ANCHOR },
+    })
+    render(<PlaylistPickerPopover />)
 
     fireEvent.click(await screen.findByRole('button', { name: '新建歌单' }))
     fireEvent.change(screen.getByLabelText('歌单名称'), { target: { value: '新歌单' } })
@@ -312,9 +319,9 @@ describe('PlaylistDialogs 添加到歌单', () => {
 
   it('向指定歌单添加歌曲：排除已在歌单的曲目并多选提交', async () => {
     usePlaylistDialogStore.setState({
-      dialog: { kind: 'addSongs', playlistId: 'p1', playlistName: '通勤' },
+      dialog: { kind: 'addSongs', playlistId: 'p1', playlistName: '通勤', anchor: ANCHOR },
     })
-    render(<PlaylistDialogs />)
+    render(<PlaylistPickerPopover />)
 
     await waitFor(() => {
       expect(screen.getByText('七里香')).toBeInTheDocument()

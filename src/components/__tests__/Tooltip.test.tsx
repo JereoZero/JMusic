@@ -1,0 +1,116 @@
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import Tooltip from '../Tooltip'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+function mockAnchorRect(rect: Partial<DOMRect>) {
+  const full = {
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: 0,
+    height: 0,
+    toJSON: () => ({}),
+    ...rect,
+  } as DOMRect
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(full)
+}
+
+describe('Tooltip', () => {
+  it('renders tooltip via portal on document.body with fixed positioning and top z-index', () => {
+    render(
+      <div data-testid="clipped-parent" style={{ overflow: 'hidden' }}>
+        <Tooltip label="随专辑 · 主色跟着当前歌曲封面的主色变">
+          <button>按钮</button>
+        </Tooltip>
+      </div>
+    )
+
+    const tip = screen.getByRole('tooltip')
+    // 挂到 body 下，不再受被 overflow:hidden / 侧栏 stacking context 限制的父容器影响
+    expect(tip.parentElement).toBe(document.body)
+    expect(tip.className).toContain('fixed')
+    expect(tip.className).toContain('z-[9999]')
+    expect(tip.className).toContain('opacity-0')
+    expect(tip.textContent).toBe('随专辑 · 主色跟着当前歌曲封面的主色变')
+  })
+
+  it('shows above the anchor with fixed coordinates on mouse enter and hides on leave', () => {
+    mockAnchorRect({ left: 200, top: 100, right: 240, bottom: 136, width: 40, height: 36 })
+    render(
+      <Tooltip label="提示文字" side="top" align="center">
+        <button>按钮</button>
+      </Tooltip>
+    )
+
+    const tip = screen.getByRole('tooltip')
+    fireEvent.mouseEnter(screen.getByRole('button'))
+
+    expect(tip.className).toContain('opacity-100')
+    // 居中对齐：left = 200 + 40/2 = 220；top = 100 - 6 = 94；translate(-50%, -100%)
+    expect(tip.style.position).toBe('fixed')
+    expect(tip.style.left).toBe('220px')
+    expect(tip.style.top).toBe('94px')
+    expect(tip.style.transform).toBe('translate(-50%, -100%)')
+
+    fireEvent.mouseLeave(screen.getByRole('button'))
+    expect(tip.className).toContain('opacity-0')
+  })
+
+  it('supports right/bottom alignment for buttons near the right edge', () => {
+    mockAnchorRect({ left: 300, top: 50, right: 336, bottom: 86, width: 36, height: 36 })
+    render(
+      <Tooltip label="关闭" side="bottom" align="right">
+        <button>关闭</button>
+      </Tooltip>
+    )
+
+    const tip = screen.getByRole('tooltip')
+    fireEvent.mouseEnter(screen.getByRole('button'))
+
+    expect(tip.style.left).toBe('336px')
+    expect(tip.style.top).toBe('92px')
+    expect(tip.style.transform).toBe('translate(-100%, 0)')
+  })
+
+  it('opens on keyboard focus and closes on blur', () => {
+    mockAnchorRect({ left: 10, top: 20, right: 50, bottom: 56, width: 40, height: 36 })
+    render(
+      <Tooltip label="键盘可达" side="bottom" align="left">
+        <button>按钮</button>
+      </Tooltip>
+    )
+
+    const tip = screen.getByRole('tooltip')
+    const btn = screen.getByRole('button')
+    fireEvent.focus(btn)
+    expect(tip.className).toContain('opacity-100')
+    expect(tip.style.transform).toBe('translate(0, 0)')
+
+    fireEvent.blur(btn)
+    expect(tip.className).toContain('opacity-0')
+  })
+
+  it('hides when the page scrolls while open', () => {
+    mockAnchorRect({ left: 10, top: 20, right: 50, bottom: 56, width: 40, height: 36 })
+    render(
+      <Tooltip label="滚动就收">
+        <button>按钮</button>
+      </Tooltip>
+    )
+
+    const tip = screen.getByRole('tooltip')
+    fireEvent.mouseEnter(screen.getByRole('button'))
+    expect(tip.className).toContain('opacity-100')
+
+    fireEvent.scroll(window)
+    expect(tip.className).toContain('opacity-0')
+  })
+})

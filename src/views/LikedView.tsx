@@ -54,8 +54,10 @@ export default function LikedView() {
   const {
     sortedItems: filteredAndSortedSongs,
     titleSort,
+    artistSort,
     albumSort,
     handleTitleSort,
+    handleArtistSort,
     handleAlbumSort,
   } = useSongSort(filteredSongs, undefined, 'liked')
 
@@ -114,8 +116,10 @@ export default function LikedView() {
         onBatchAddToPlaylist={openAddToPlaylist}
         showHeader
         onTitleSort={handleTitleSort}
+        onArtistSort={handleArtistSort}
         onAlbumSort={handleAlbumSort}
         titleSort={titleSort}
+        artistSort={artistSort}
         albumSort={albumSort}
         emptyIcon={<Heart size={22} />}
         emptyTitle="暂无喜欢的歌曲"

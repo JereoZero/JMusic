@@ -66,8 +66,35 @@ describe('AlbumsView', () => {
     })
   })
 
+  const switchToAlbums = () => fireEvent.click(screen.getByRole('button', { name: '专辑' }))
+
+  it('默认打开显示歌手浏览（歌手优先于专辑），并按歌曲数排序', () => {
+    render(<AlbumsView />)
+
+    expect(screen.getByRole('heading', { name: '歌手' })).toBeInTheDocument()
+    const browseGroup = screen.getByRole('group', { name: '浏览方式' })
+    expect(Array.from(browseGroup.querySelectorAll('button')).map((b) => b.textContent)).toEqual([
+      '歌手',
+      '专辑',
+    ])
+    // 周杰伦 3 首 > 邓紫棋 1 首
+    const cards = screen.getAllByRole('button', { name: /^查看歌手 / })
+    expect(cards[0]).toHaveAccessibleName('查看歌手 周杰伦 的全部歌曲')
+  })
+
+  it('每次重新打开专辑页都默认落在歌手浏览', () => {
+    const first = render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '专辑' }))
+    expect(screen.getByRole('heading', { name: '专辑' })).toBeInTheDocument()
+    first.unmount()
+
+    render(<AlbumsView />)
+    expect(screen.getByRole('heading', { name: '歌手' })).toBeInTheDocument()
+  })
+
   it('按专辑+歌手分组展示封面网格与专辑数量', () => {
     render(<AlbumsView />)
+    switchToAlbums()
 
     expect(screen.getByRole('heading', { name: '专辑' })).toBeInTheDocument()
     expect(screen.getByText('3 张')).toBeInTheDocument()
@@ -81,9 +108,18 @@ describe('AlbumsView', () => {
     expect(screen.getByText('邓紫棋 · 1 首')).toBeInTheDocument()
   })
 
+  it('专辑默认按歌曲数从多到少排序', () => {
+    render(<AlbumsView />)
+    switchToAlbums()
+    const cards = screen.getAllByRole('button', { name: /^查看专辑 / })
+    // 叶惠美 2 首，其余各 1 首：歌曲数多的排最前
+    expect(cards[0]).toHaveAccessibleName('查看专辑 叶惠美（周杰伦）')
+  })
+
   it('隐藏歌曲不参与专辑展示', () => {
     useLibraryStore.setState({ hiddenPaths: new Set(['/music/2.mp3']) })
     render(<AlbumsView />)
+    switchToAlbums()
 
     expect(screen.getByText('2 张')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '查看专辑 魔杰座（周杰伦）' })).toBeNull()
@@ -91,6 +127,7 @@ describe('AlbumsView', () => {
 
   it('搜索按专辑名/歌手过滤（300ms 防抖）', async () => {
     render(<AlbumsView />)
+    switchToAlbums()
     const input = screen.getByLabelText('搜索专辑或歌手')
     fireEvent.change(input, { target: { value: '邓紫棋' } })
 
@@ -107,6 +144,7 @@ describe('AlbumsView', () => {
     const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
 
     render(<AlbumsView />)
+    switchToAlbums()
     fireEvent.click(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' }))
 
     // 详情页：标题、元信息、曲目与新队列来源
@@ -130,6 +168,7 @@ describe('AlbumsView', () => {
 
   it('点击返回按钮回到专辑列表', () => {
     render(<AlbumsView />)
+    switchToAlbums()
     fireEvent.click(screen.getByRole('button', { name: '查看专辑 魔杰座（周杰伦）' }))
     expect(screen.getByRole('heading', { name: '魔杰座' })).toBeInTheDocument()
 
@@ -140,11 +179,13 @@ describe('AlbumsView', () => {
   it('无歌曲时显示空状态', () => {
     useLibraryStore.setState({ songs: [] })
     render(<AlbumsView />)
+    switchToAlbums()
     expect(screen.getByText('暂无专辑')).toBeInTheDocument()
   })
 
   it('网格卡片不再有圆形播放按钮（播放整张专辑走详情页「播放全部」）', () => {
     render(<AlbumsView />)
+    switchToAlbums()
     // 网格里只有「查看专辑 X」这一个可点区域，没有「播放专辑 X」
     expect(screen.getByRole('button', { name: '查看专辑 倒数（邓紫棋）' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '播放专辑 倒数' })).toBeNull()
@@ -194,6 +235,14 @@ describe('AlbumsView · 歌手选项', () => {
     // 周杰伦：晴天 + 千里之外（合唱）；费玉清：千里之外 + 独唱 + 又一首
     expect(screen.getByText('2 首 · 2 张专辑')).toBeInTheDocument()
     expect(screen.getByText('3 首 · 2 张专辑')).toBeInTheDocument()
+  })
+
+  it('歌手默认按歌曲数从多到少排序', () => {
+    render(<AlbumsView />)
+    switchToArtists()
+    const cards = screen.getAllByRole('button', { name: /^查看歌手 / })
+    // 费玉清 3 首，周杰伦 2 首：歌曲数多的排最前
+    expect(cards[0]).toHaveAccessibleName('查看歌手 费玉清 的全部歌曲')
   })
 
   it('歌手详情展示该歌手的全部歌曲，合唱曲目也在其中', () => {

@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: dark;
   --primary-color: #f97316;
   --track-bg: rgba(255, 255, 255, 0.14);
 
@@ -39,10 +40,17 @@
   --md-ease-emphasized-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
   --md-ease-emphasized-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
   --md-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* 「重力」动效曲线：落体减速（快起慢停）+ 轻微回弹（落地）+ 加速下坠（退场/按下）
+     只作用于 transform / opacity 等合成器属性，不触发布局，几乎不占 CPU */
+  --md-ease-gravity: cubic-bezier(0.22, 1, 0.36, 1);
+  --md-ease-gravity-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  --md-ease-gravity-snap: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --md-ease-gravity-in: cubic-bezier(0.5, 0, 0.75, 0.4);
 
   --md-dur-short: 150ms;
   --md-dur-medium: 300ms;
   --md-dur-long: 500ms;
+  --md-dur-gravity: 420ms;
 
   /* 主题色 tonal 角色（随 --primary-color 动态变化） */
   --primary-container: color-mix(in srgb, var(--primary-color) 16%, transparent);
@@ -61,12 +69,32 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  overscroll-behavior: none;
+}
+
 body {
   font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background: var(--surface-0);
+}
+
+/* Windows 适配：优先 Segoe UI / 微软雅黑，保留 ClearType 清晰度 */
+html.platform-windows body {
+  font-family:
+    'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+/* Windows 原生窗口不透明：mini 模式用表面色兜底，避免圆角外出现白底 */
+html.platform-windows.mini-mode,
+html.platform-windows.mini-mode body {
+  background: var(--surface-2);
 }
 
 /* mini 模式：窗口是透明的，页面背景必须跟着透明，圆角之外才能透出桌面
@@ -103,6 +131,13 @@ html.mini-mode body {
   background-clip: content-box;
 }
 
+/* Windows WebView2：隐藏经典滚动条两端的小箭头，保持与 macOS 一致的细条 */
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 /* 文字选中 */
 ::selection {
   background: color-mix(in srgb, var(--primary-color) 30%, transparent);
@@ -129,7 +164,7 @@ html.mini-mode body {
     color var(--md-dur-short) linear,
     border-color var(--md-dur-short) linear,
     box-shadow var(--md-dur-short) var(--md-ease-emphasized),
-    transform var(--md-dur-short) var(--md-ease-emphasized);
+    transform 280ms var(--md-ease-gravity-snap);
 }
 
 .m3-state::before {
@@ -159,6 +194,19 @@ html.mini-mode body {
 .m3-state:disabled {
   opacity: 0.38;
   pointer-events: none;
+}
+
+/* 轻量按压反馈：只改 transform（合成器层），配合 .m3-state 的 280ms 回弹过渡；
+   用于图标按钮 / 菜单项 / 小胶囊按钮等没有单独按压态的基础操作。 */
+.gravity-press:not(.m3-state),
+.gravity-press-soft:not(.m3-state) {
+  transition: transform 280ms var(--md-ease-gravity-snap);
+}
+.gravity-press:active:not(:disabled) {
+  transform: scale(0.93);
+}
+.gravity-press-soft:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 /* ============================================================
@@ -198,7 +246,7 @@ html.mini-mode body {
 @keyframes card-fade-in-up {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.99);
+    transform: translateY(12px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -206,24 +254,115 @@ html.mini-mode body {
   }
 }
 
+/* 卡片 / 空态入场：重力落定曲线（快起、缓慢减速落位） */
 .animate-card-in {
-  animation: card-fade-in-up var(--md-dur-medium) var(--md-ease-emphasized-decel) both;
+  animation: card-fade-in-up 380ms var(--md-ease-gravity) both;
 }
 
-/* 视图切换入场：emphasized-decel（M3 Expressive 的「浮现」节奏） */
-@keyframes view-enter {
+/* 右键菜单 / 小浮层入场：从指针处轻微「落下」+ 回弹，transform-origin 在左上角 */
+@keyframes menu-pop-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(-6px) scale(0.94);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-menu-in {
+  animation: menu-pop-in 260ms var(--md-ease-gravity-snap) both;
+  transform-origin: top left;
+}
+
+/* 视图切换入场：淡入 + 轻微上浮 + 极轻微放大到 1，像重力把页面「放稳」 */
+@keyframes view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
 .view-enter {
-  animation: view-enter 320ms var(--md-ease-emphasized-decel) both;
+  animation: view-enter 420ms var(--md-ease-gravity) both;
+}
+
+/* mini 模式 ↔ 正常模式切换：只动 transform / opacity，换层交给 useMiniTransition 的 160ms 定时 */
+@keyframes mode-fade-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+}
+
+.mode-fade-out {
+  animation: mode-fade-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+/* 专辑图进 mini：像重力落位一样轻微过冲回弹 */
+@keyframes mini-mode-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.022);
+  }
+  80% {
+    transform: scale(0.995);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mini-mode-enter {
+  animation: mini-mode-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+
+@keyframes mini-mode-leave {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+.mini-mode-leave {
+  animation: mini-mode-leave 160ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+  transform-origin: center;
+}
+
+@keyframes normal-mode-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.986);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mode-enter-normal {
+  animation: normal-mode-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* 骨架屏微光扫过动画 */
@@ -281,7 +420,7 @@ html.mini-mode body {
   isolation: isolate;
   -webkit-tap-highlight-color: transparent;
   transition:
-    transform var(--md-dur-short) var(--md-ease-spring),
+    transform 280ms var(--md-ease-gravity-snap),
     color var(--md-dur-short) linear,
     background-color var(--md-dur-short) linear;
 }
@@ -386,13 +525,362 @@ html.mini-mode body {
   box-shadow: inset 0 -1px 0 var(--hairline);
 }
 
+/* ============================================================
+   沉浸全屏歌词
+   动效原则：整屏入场 / 退场、光晕、玻璃带全部只改 transform / opacity
+   （合成器属性，不触发布局与重绘）；背景模糊是静态滤镜，切歌才重新成像。
+   ============================================================ */
+@keyframes lyrics-immersive-in {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lyrics-immersive-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+}
+
+@keyframes lyrics-bg-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lyrics-orb-breathe {
+  0%,
+  100% {
+    opacity: 0.58;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.86;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes lyrics-orb-breathe-b {
+  0%,
+  100% {
+    opacity: 0.36;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.64;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes lyrics-ribbon-drift {
+  0%,
+  100% {
+    transform: translate3d(0, -10px, 0) rotate(22deg);
+  }
+  50% {
+    transform: translate3d(0, 10px, 0) rotate(22deg);
+  }
+}
+
+@keyframes lyrics-vinyl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lyrics-top-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.3);
+  }
+}
+
+@keyframes lyrics-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lyrics-sheen-sweep {
+  0%,
+  72% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(20deg);
+  }
+  78% {
+    opacity: 0.75;
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: translate3d(460%, 0, 0) rotate(20deg);
+  }
+}
+
+.lyrics-immersive-enter {
+  animation: lyrics-immersive-in 380ms var(--md-ease-gravity) backwards;
+}
+
+.lyrics-immersive-leave {
+  animation: lyrics-immersive-out 220ms var(--md-ease-gravity-in) forwards;
+  pointer-events: none;
+}
+
+/* 专辑封面放大 + 模糊：静态一次成像，参与合成的只有 transform，不做 filter 动画 */
+.lyrics-immersive-bg {
+  filter: blur(64px) saturate(1.55) brightness(0.56);
+  transform: translateZ(0) scale(1.12);
+  animation: lyrics-bg-in 700ms ease-out backwards;
+}
+
+.lyrics-immersive-orb {
+  animation: lyrics-orb-breathe 9s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+.lyrics-immersive-orb-b {
+  animation: lyrics-orb-breathe-b 11s ease-in-out -3.5s infinite;
+  will-change: opacity, transform;
+}
+
+.lyrics-immersive-grid {
+  background-image:
+    repeating-linear-gradient(112deg, transparent 0 96px, rgba(255, 255, 255, 0.045) 96px 97px),
+    repeating-linear-gradient(22deg, transparent 0 180px, rgba(255, 255, 255, 0.028) 180px 181px);
+}
+
+/* 宽幅斜切玻璃光面：静态转角 + 极淡白色渐变，给左侧封面舞台压住背景 */
+.lyrics-glass-plane {
+  transform: rotate(24deg);
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.035) 34%,
+    rgba(255, 255, 255, 0.085) 50%,
+    rgba(255, 255, 255, 0.03) 66%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+/* 左下角点阵：静态背景，径向遮罩让点阵自然消散 */
+.lyrics-dot-matrix {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1.2px);
+  background-size: 24px 24px;
+  opacity: 0.42;
+  -webkit-mask-image: radial-gradient(ellipse at 16% 82%, #000 0%, transparent 58%);
+  mask-image: radial-gradient(ellipse at 16% 82%, #000 0%, transparent 58%);
+}
+
+.lyrics-glass-ribbon {
+  transform: rotate(22deg);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(255, 255, 255, 0.03) 44%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.lyrics-glass-ribbon-drift {
+  animation: lyrics-ribbon-drift 13s ease-in-out infinite;
+}
+
+.lyrics-immersive-ring {
+  animation: lyrics-ring-spin 70s linear infinite;
+}
+
+.lyrics-cover-sheen {
+  animation: lyrics-sheen-sweep 9s ease-in-out infinite;
+}
+
+/* 通用玻璃胶囊底：顶部模式标签 / 退出按钮 / 字号加减都复用同一材质 */
+.lyrics-glass-chip {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(255, 255, 255, 0.045) 55%,
+    rgba(255, 255, 255, 0.07) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 18px 44px -24px rgba(0, 0, 0, 0.7);
+}
+
+/* 封面背后的错位玻璃方片 */
+.lyrics-cover-slab {
+  position: absolute;
+  inset: 7%;
+  border-radius: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.015) 55%,
+    rgba(255, 255, 255, 0.045) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* 黑胶唱片：从专辑封面右侧露出一弯，极慢自转（仅 transform） */
+.lyrics-vinyl-disc {
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.22) 0%, transparent 30%),
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      rgba(255, 255, 255, 0.11) 0 1px,
+      transparent 1px 8px
+    ),
+    radial-gradient(circle at 50% 50%, #1b1b20 0%, #0c0c10 58%, #050507 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 0 40px rgba(0, 0, 0, 0.55),
+    0 30px 70px -28px rgba(0, 0, 0, 0.9);
+  animation: lyrics-vinyl-spin 40s linear infinite;
+  will-change: transform;
+}
+
+.lyrics-vinyl-disc::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(
+    from 210deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.16) 26deg,
+    transparent 64deg,
+    transparent 184deg,
+    rgba(255, 255, 255, 0.08) 212deg,
+    transparent 252deg
+  );
+}
+
+.lyrics-top-dot-pulse {
+  animation: lyrics-top-dot-pulse 3.2s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+/* 沉浸歌词视口上下渐隐：静态 mask，避免边缘歌词行"硬切" */
+.lyrics-immersive-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 12%,
+    #000 80%,
+    transparent 97%
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 80%, transparent 97%);
+}
+
+.lyrics-immersive-panel {
+  isolation: isolate;
+}
+
+.lyrics-immersive-dock {
+  --track-bg: rgba(255, 255, 255, 0.18);
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.125) 0%,
+    rgba(255, 255, 255, 0.045) 42%,
+    rgba(255, 255, 255, 0.065) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
+    0 26px 64px -26px rgba(0, 0, 0, 0.86);
+}
+
+/* ============================================================
+   沉浸全屏歌词 · Windows 适配版
+   更贴近 Windows 11 Fluent 的克制布局：不依赖无边框舞台，
+   动效仅 opacity / translate，封面模糊为静态一次性滤镜。
+   ============================================================ */
+@keyframes lyrics-win-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes lyrics-win-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.lyrics-win-enter {
+  animation: lyrics-win-in 260ms var(--md-ease-gravity) backwards;
+}
+
+.lyrics-win-leave {
+  animation: lyrics-win-out 180ms ease-in forwards;
+  pointer-events: none;
+}
+
+.lyrics-win-bg {
+  filter: blur(56px) saturate(1.35) brightness(0.36);
+  transform: translateZ(0) scale(1.12);
+}
+
+.lyrics-win-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 16%,
+    #000 82%,
+    transparent 98%
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 16%, #000 82%, transparent 98%);
+}
+
+.lyrics-win-panel {
+  --track-bg: rgba(255, 255, 255, 0.2);
+}
+
 /* 尊重系统「减少动态效果」偏好 */
 @media (prefers-reduced-motion: reduce) {
   .eq-bar,
   .m3-wave,
   .skeleton,
   .animate-card-in,
-  .view-enter {
+  .animate-menu-in,
+  .view-enter,
+  .mode-fade-out,
+  .mini-mode-enter,
+  .mini-mode-leave,
+  .mode-enter-normal {
     animation: none !important;
   }
   .m3-state,
@@ -401,8 +889,33 @@ html.mini-mode body {
   .pb-btn::before {
     transition: none;
   }
+  .gravity-press,
+  .gravity-press-soft {
+    transition: none !important;
+  }
+  .gravity-press:active:not(:disabled),
+  .gravity-press-soft:active:not(:disabled) {
+    transform: none !important;
+  }
   .pb-btn.is-flash-a::after,
   .pb-btn.is-flash-b::after {
     animation: none;
+  }
+  .lyrics-immersive-enter,
+  .lyrics-immersive-leave,
+  .lyrics-win-enter,
+  .lyrics-win-leave,
+  .lyrics-immersive-bg,
+  .lyrics-immersive-orb,
+  .lyrics-immersive-orb-b,
+  .lyrics-immersive-ring,
+  .lyrics-glass-ribbon-drift,
+  .lyrics-cover-sheen,
+  .lyrics-vinyl-disc,
+  .lyrics-top-dot-pulse {
+    animation: none !important;
+  }
+  .lyrics-cover-sheen {
+    opacity: 0;
   }
 }
