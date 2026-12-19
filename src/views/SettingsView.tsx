@@ -18,6 +18,7 @@ import {
   Download,
   Sparkles,
   Scaling,
+  BookOpen,
 } from 'lucide-react'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import * as api from '../api/modules'
@@ -44,6 +45,7 @@ import { APP_CONFIG } from '../config'
 import { toast } from 'sonner'
 import { cn } from '../utils/cn'
 import { SettingCard, SettingRow, TabButton } from '../components/settings'
+import Tooltip from '../components/Tooltip'
 import ExpressiveProgress from '../components/ExpressiveProgress'
 import { motion, AnimatePresence } from 'framer-motion'
 
@@ -53,6 +55,90 @@ interface SettingsViewProps {
 
 // 稳定的空数组引用，用于非 debug tab 时避免订阅 logs 触发重渲染
 const EMPTY_LOGS: OperationLog[] = []
+
+/** 主题色块 hover 时的文字简介（色块本身不带文字标签） */
+const THEME_HINTS: Record<ThemeId, string> = {
+  blue: '蓝色 · 默认配色，清爽耐看',
+  orange: '橙色 · 暖一点，长时间听不刺眼',
+  neonGreen: '荧光绿 · 对比最强，晚上很跳',
+}
+const CUSTOM_THEME_HINT = '自定义 · 点一下弹出取色器，颜色随你选'
+const ADAPTIVE_THEME_HINT = '随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色'
+
+/** 「介绍」页内容（模块级常量，避免每次渲染重建） */
+interface GuideItem {
+  title: string
+  desc: string
+}
+
+const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
+  {
+    title: '基础使用',
+    items: [
+      {
+        title: '把歌放进来',
+        desc: '在「通用 → 音乐文件夹」里指定主文件夹，可以再挂多个副文件夹；点「重新扫描」把歌曲读进曲库。扫描不限目录层数。',
+      },
+      {
+        title: '播放',
+        desc: '单击列表里的任意歌曲开始播放。空格播放 / 暂停，⌘ ← / ⌘ → 切歌，← → 快退快进 5 秒，↑ ↓ 调音量。',
+      },
+      {
+        title: '多选与批量操作',
+        desc: '⌘ 点击单选、⇧ 点击范围多选。选中后会出现批量工具条，可以一起喜欢、隐藏、加歌单或加入播放队列。',
+      },
+      {
+        title: '喜欢 / 隐藏',
+        desc: '行内的爱心收藏到「我喜欢」，眼睛图标把歌曲隐藏起来 —— 隐藏的歌曲不出现在任何列表里。',
+      },
+      {
+        title: '歌单',
+        desc: '在「歌单」里新建，点行内的加号或右键菜单把歌曲加进去；歌单详情里可以单首或批量移出。',
+      },
+      {
+        title: '专辑与歌手',
+        desc: '「专辑」页顶部可以切换专辑 / 歌手两种浏览方式，点封面进详情。任意列表里点专辑名、歌手名都能直接跳过去，合唱歌曲每位歌手各自可点。',
+      },
+      {
+        title: '歌词',
+        desc: '点底栏左下角的封面进歌词页，点歌词行可以跳转；点左侧空白处或按 Esc 退出。底栏也会显示当前唱到的那一句。',
+      },
+      {
+        title: 'mini 模式',
+        desc: '点左上角的 JLocal 图标，窗口缩成一张悬浮的专辑图；鼠标移上去浮出播放控制，双击封面或点右上角按钮回来。',
+      },
+    ],
+  },
+  {
+    title: '特色功能',
+    items: [
+      {
+        title: '主题色随专辑变',
+        desc: '主题色选「随专辑」后，主色跟着当前歌曲封面的主色走，切歌自动换色；没有封面时回退蓝色。',
+      },
+      {
+        title: '数据存在音乐文件夹里',
+        desc: '设置、歌单、喜欢都写在音乐文件夹下的 .jlocal 目录里，软件更新或重装后照样读得到；旧数据首次启动会自动搬过去，原库保留作备份。',
+      },
+      {
+        title: '不用先点一下软件',
+        desc: '窗口没激活时，鼠标移到按钮上照样有悬停反馈，不用先点一下窗口把焦点抢回来。',
+      },
+      {
+        title: '封面按用途分三档清晰度',
+        desc: '列表行 112px、播放器 200px、专辑与歌词页 512px，大图不再被拉伸发糊。',
+      },
+      {
+        title: '加密格式直接播',
+        desc: '网易云 NCM 不用先转换，内置解密后直接播放并正常读取封面与标签。',
+      },
+      {
+        title: '整窗可拖',
+        desc: '侧栏空白、歌词页、mini 卡片都能拖动窗口；可滚动的长列表仍然优先滚动，不会被拖动抢走手势。',
+      },
+    ],
+  },
+]
 
 /** 版本历史数据（模块级常量，避免每次渲染重建 JSX） */
 interface VersionEntry {
@@ -343,7 +429,7 @@ const BRIEF_VERSION_HISTORY: BriefVersionEntry[] = [
 
 export default function SettingsView({ onClose }: SettingsViewProps) {
   const [loading, setLoading] = useState(false)
-  const [activeTab, setActiveTab] = useState<'general' | 'logs' | 'debug'>('general')
+  const [activeTab, setActiveTab] = useState<'general' | 'logs' | 'debug' | 'guide'>('general')
   const [logs, setLogs] = useState<AppLog[]>([])
   const [logFilter, setLogFilter] = useState<'all' | 'info' | 'error'>('all')
   const [musicFolder, setMusicFolder] = useState<string>('')
@@ -731,6 +817,13 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
             >
               调试
             </TabButton>
+            <TabButton
+              active={activeTab === 'guide'}
+              onClick={() => setActiveTab('guide')}
+              primaryColor={primaryColor}
+            >
+              介绍
+            </TabButton>
           </div>
         </div>
         <button
@@ -849,77 +942,85 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                       主题色
                     </h3>
                     <div className="flex items-center gap-3">
-                      {THEME_ORDER.map((id: ThemeId) => {
+                      {THEME_ORDER.map((id: ThemeId, index) => {
                         const theme = THEMES[id]
                         const isSelected = currentThemeId === id
                         return (
-                          <button
+                          <Tooltip
                             key={id}
-                            type="button"
-                            onClick={() => setTheme(id)}
-                            title={theme.name}
-                            aria-label={theme.name}
-                            aria-pressed={isSelected}
-                            className={cn(
-                              'm3-state w-9 h-9 rounded-full transition-transform duration-150',
-                              'hover:scale-110 active:scale-95',
-                              isSelected
-                                ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                                : 'opacity-85 hover:opacity-100'
-                            )}
-                            style={{ backgroundColor: theme.primary }}
-                          />
+                            label={THEME_HINTS[id]}
+                            side="bottom"
+                            // 第一个色块靠左，提示框比按钮宽，居中会溢出卡片被裁掉
+                            align={index === 0 ? 'left' : 'center'}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setTheme(id)}
+                              aria-label={theme.name}
+                              aria-pressed={isSelected}
+                              className={cn(
+                                'm3-state w-9 h-9 rounded-full transition-transform duration-150',
+                                'hover:scale-110 active:scale-95',
+                                isSelected
+                                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                                  : 'opacity-85 hover:opacity-100'
+                              )}
+                              style={{ backgroundColor: theme.primary }}
+                            />
+                          </Tooltip>
                         )
                       })}
                       {/* 自定义：点一下立刻应用当前自定义色并弹出取色器 */}
-                      <label
-                        title="自定义"
-                        aria-label="自定义主题色"
-                        className={cn(
-                          'm3-state relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-150',
-                          'hover:scale-110 active:scale-95 flex items-center justify-center',
-                          currentThemeId === CUSTOM_THEME_ID
-                            ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                            : 'opacity-85 hover:opacity-100'
-                        )}
-                        style={{ backgroundColor: customColor || DEFAULT_CUSTOM_COLOR }}
-                      >
-                        <Pipette
-                          size={15}
-                          style={{ color: getOnPrimary(customColor || DEFAULT_CUSTOM_COLOR) }}
-                        />
-                        <input
-                          type="color"
-                          value={customColor || DEFAULT_CUSTOM_COLOR}
-                          onClick={() => setCustomColor(customColor || DEFAULT_CUSTOM_COLOR)}
-                          onChange={(e) => setCustomColor(e.target.value)}
-                          className="sr-only"
-                          aria-label="选择自定义主题色"
-                        />
-                      </label>
+                      <Tooltip label={CUSTOM_THEME_HINT} side="bottom">
+                        <label
+                          aria-label="自定义主题色"
+                          className={cn(
+                            'm3-state relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-150',
+                            'hover:scale-110 active:scale-95 flex items-center justify-center',
+                            currentThemeId === CUSTOM_THEME_ID
+                              ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                              : 'opacity-85 hover:opacity-100'
+                          )}
+                          style={{ backgroundColor: customColor || DEFAULT_CUSTOM_COLOR }}
+                        >
+                          <Pipette
+                            size={15}
+                            style={{ color: getOnPrimary(customColor || DEFAULT_CUSTOM_COLOR) }}
+                          />
+                          <input
+                            type="color"
+                            value={customColor || DEFAULT_CUSTOM_COLOR}
+                            onClick={() => setCustomColor(customColor || DEFAULT_CUSTOM_COLOR)}
+                            onChange={(e) => setCustomColor(e.target.value)}
+                            className="sr-only"
+                            aria-label="选择自定义主题色"
+                          />
+                        </label>
+                      </Tooltip>
                       {/* 随专辑：主题色跟着当前歌曲封面的主色走，没有封面时回退蓝色 */}
-                      {(() => {
-                        const accent = adaptiveColor ?? THEMES[DEFAULT_THEME_ID].primary
-                        return (
-                          <button
-                            type="button"
-                            onClick={() => setTheme(ADAPTIVE_THEME_ID)}
-                            title="随专辑变色"
-                            aria-label="随专辑变色"
-                            aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
-                            className={cn(
-                              'm3-state w-9 h-9 rounded-full transition-transform duration-150',
-                              'hover:scale-110 active:scale-95 flex items-center justify-center',
-                              currentThemeId === ADAPTIVE_THEME_ID
-                                ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                                : 'opacity-85 hover:opacity-100'
-                            )}
-                            style={{ backgroundColor: accent }}
-                          >
-                            <Sparkles size={15} style={{ color: getOnPrimary(accent) }} />
-                          </button>
-                        )
-                      })()}
+                      <Tooltip label={ADAPTIVE_THEME_HINT} side="bottom" align="right">
+                        {(() => {
+                          const accent = adaptiveColor ?? THEMES[DEFAULT_THEME_ID].primary
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setTheme(ADAPTIVE_THEME_ID)}
+                              aria-label="随专辑变色"
+                              aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
+                              className={cn(
+                                'm3-state w-9 h-9 rounded-full transition-transform duration-150',
+                                'hover:scale-110 active:scale-95 flex items-center justify-center',
+                                currentThemeId === ADAPTIVE_THEME_ID
+                                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                                  : 'opacity-85 hover:opacity-100'
+                              )}
+                              style={{ backgroundColor: accent }}
+                            >
+                              <Sparkles size={15} style={{ color: getOnPrimary(accent) }} />
+                            </button>
+                          )
+                        })()}
+                      </Tooltip>
                     </div>
                   </div>
                 </SettingCard>
@@ -1341,6 +1442,52 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                     </div>
                   </div>
                 </SettingCard>
+              </motion.div>
+            )}
+
+            {activeTab === 'guide' && (
+              <motion.div
+                key="guide"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+                className="space-y-6"
+              >
+                {GUIDE_SECTIONS.map((section, index) => (
+                  <SettingCard key={section.title}>
+                    <div className="p-6">
+                      <h3 className={sectionTitleClass}>
+                        {index === 0 ? (
+                          <BookOpen size={20} style={{ color: primaryColor }} />
+                        ) : (
+                          <Sparkles size={20} style={{ color: primaryColor }} />
+                        )}
+                        {section.title}
+                      </h3>
+                      <ul className="space-y-3.5">
+                        {section.items.map((item) => (
+                          <li key={item.title} className="flex gap-3">
+                            <span
+                              className="mt-[7px] h-1.5 w-1.5 rounded-full flex-shrink-0"
+                              style={{ backgroundColor: primaryColor }}
+                            />
+                            <div className="min-w-0">
+                              <p className="text-[13px] font-medium text-zinc-200">{item.title}</p>
+                              <p className="text-[12px] text-zinc-500 leading-relaxed mt-0.5">
+                                {item.desc}
+                              </p>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </SettingCard>
+                ))}
+
+                <p className="px-1 text-[12px] text-zinc-600">
+                  完整的键盘快捷键：按 ⌘ / 打开快捷键帮助。
+                </p>
               </motion.div>
             )}
           </AnimatePresence>

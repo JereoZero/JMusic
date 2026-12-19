@@ -132,6 +132,36 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     })
   })
 
+  it('主题色色块 hover 时有文字简介', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    const hints = screen.getAllByRole('tooltip').map((el) => el.textContent)
+    expect(hints).toContain('蓝色 · 默认配色，清爽耐看')
+    expect(hints).toContain('橙色 · 暖一点，长时间听不刺眼')
+    expect(hints).toContain('荧光绿 · 对比最强，晚上很跳')
+    expect(hints).toContain('自定义 · 点一下弹出取色器，颜色随你选')
+    expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
+  })
+
+  it('「介绍」页在设置最右侧，展示基础使用与特色功能', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    const tabs = screen.getAllByRole('button', { name: /^(通用|日志|调试|介绍)$/ })
+    // 介绍排在最后（最右侧）
+    expect(tabs[tabs.length - 1]).toHaveTextContent('介绍')
+
+    fireEvent.click(screen.getByRole('button', { name: '介绍' }))
+
+    await waitFor(() => expect(screen.getByText('基础使用')).toBeInTheDocument())
+    expect(screen.getByText('特色功能')).toBeInTheDocument()
+    expect(screen.getByText('把歌放进来')).toBeInTheDocument()
+    expect(screen.getByText('mini 模式')).toBeInTheDocument()
+    expect(screen.getByText('主题色随专辑变')).toBeInTheDocument()
+    expect(screen.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
+  })
+
   it('点自定义立刻切到 custom，取色后写入自定义色', async () => {
     render(<SettingsView onClose={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
