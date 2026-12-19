@@ -7,6 +7,7 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { confirmDialog } from '../../stores/dialogStore'
+import { useEntityNavStore } from '../../stores/entityNavStore'
 import type { PlaylistSummary, Song } from '../../types'
 
 const { mockApi } = vi.hoisted(() => ({
@@ -355,6 +356,61 @@ describe('PlaylistDialogs 添加到歌单', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => {
       expect(usePlaylistDialogStore.getState().dialog).toBeNull()
+    })
+  })
+})
+
+describe('PlaylistsView · 行内跳转', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+
+    mockApi.getPlaylistSongs.mockImplementation(async () => [S1, S2])
+    mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
+
+    usePlaylistStore.setState({ playlists: PLAYLISTS, isLoading: false, songsVersion: 0 })
+    usePlaylistDialogStore.setState({ dialog: null })
+    useLibraryStore.setState({
+      songs: [S1, S2],
+      likedPaths: new Set(),
+      hiddenPaths: new Set(),
+      isLoading: false,
+    })
+    usePlayerStore.setState({ currentSong: null, isPlaying: false })
+    useEntityNavStore.setState({ request: null })
+  })
+
+  it('歌单详情里点专辑名 → 请求跳到专辑', async () => {
+    render(<PlaylistsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+
+    const albumButtons = await screen.findAllByRole('button', { name: '查看专辑 叶惠美' })
+    fireEvent.click(albumButtons[0])
+
+    expect(useEntityNavStore.getState().request).toEqual({
+      type: 'album',
+      key: '叶惠美\u0000周杰伦',
+    })
+  })
+
+  it('歌单详情里点歌手名 → 请求跳到歌手', async () => {
+    render(<PlaylistsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+
+    const artistButtons = await screen.findAllByRole('button', {
+      name: '查看歌手 周杰伦 的全部歌曲',
+    })
+    fireEvent.click(artistButtons[0])
+
+    expect(useEntityNavStore.getState().request).toEqual({
+      type: 'artist',
+      key: '周杰伦',
     })
   })
 })

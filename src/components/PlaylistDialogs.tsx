@@ -3,8 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import api from '../api'
-import { useThemeStore } from '../stores/themeStore'
-import { THEMES, getOnPrimary } from '../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
+import { getOnPrimary } from '../config/themes'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -45,6 +45,7 @@ function DialogShell({
       exit={{ opacity: 0 }}
       transition={{ duration: 0.18 }}
       className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"
+      data-no-drag
       onClick={onClose}
     >
       <motion.div
@@ -86,7 +87,7 @@ interface PlaylistNameFormProps {
 
 /** 新建 / 重命名歌单共用的名称表单（原生 form 提交：Enter 即可确认） */
 function PlaylistNameForm({ initialName, confirmText, onSubmit, onCancel }: PlaylistNameFormProps) {
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
   const [name, setName] = useState(initialName)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -153,7 +154,7 @@ function AddSongsToPlaylistDialog({
   playlistName: string
   onClose: () => void
 }) {
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
   const allSongs = useLibraryStore((s) => s.songs)
   const hiddenPaths = useLibraryStore((s) => s.hiddenPaths)
   const addSongsToPlaylist = usePlaylistStore((s) => s.addSongsToPlaylist)

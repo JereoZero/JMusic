@@ -1,5 +1,8 @@
 import { colord } from 'colord'
 
+/**
+ * 预设主题色。顺序即设置页里的展示顺序：蓝色 → 橙色 → 荧光绿 → 自定义。
+ */
 export const THEMES = {
   blue: {
     id: 'blue',
@@ -11,21 +14,6 @@ export const THEMES = {
     name: '橙色',
     primary: '#f97316',
   },
-  khaki: {
-    id: 'khaki',
-    name: '卡其色',
-    primary: '#c4a35a',
-  },
-  grayBlue: {
-    id: 'grayBlue',
-    name: '雾霾蓝',
-    primary: '#6b8e9f',
-  },
-  oliveGreen: {
-    id: 'oliveGreen',
-    name: '橄榄绿',
-    primary: '#6b8e6b',
-  },
   neonGreen: {
     id: 'neonGreen',
     name: '荧光绿',
@@ -36,7 +24,31 @@ export const THEMES = {
 export type ThemeId = keyof typeof THEMES
 export type Theme = (typeof THEMES)[ThemeId]
 
+/** 预设主题的展示顺序（设置页按此顺序渲染） */
+export const THEME_ORDER: ThemeId[] = ['blue', 'orange', 'neonGreen']
+
+/** 「自定义」不是预设主题，只是一个选择项 */
+export const CUSTOM_THEME_ID = 'custom' as const
+
+export type ThemeSelection = ThemeId | typeof CUSTOM_THEME_ID
+
 export const DEFAULT_THEME_ID: ThemeId = 'blue'
+
+/** 自定义色的初始值（用户第一次点开取色器时看到的就是这个） */
+export const DEFAULT_CUSTOM_COLOR = '#8b5cf6'
+
+/** 判断一个值是否是有效的预设主题 id（用于兜底旧持久化数据） */
+export function isThemeId(value: unknown): value is ThemeId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(THEMES, value)
+}
+
+/** 规范化用户输入的颜色，非法值返回 null */
+export function normalizeHex(value: string | null | undefined): string | null {
+  if (!value) return null
+  const parsed = colord(value)
+  if (!parsed.isValid()) return null
+  return parsed.toHex()
+}
 
 /**
  * 主题色块上的前景色：亮色底用近黑、暗色底用白。

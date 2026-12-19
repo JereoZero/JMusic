@@ -1,14 +1,20 @@
-import { memo, useCallback } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { Heart, Eye, EyeOff, AlertCircle, Play, Check, X, Plus } from 'lucide-react'
 import type { Song } from '../types'
 import { formatDuration } from '../utils/format'
 import { useSongCover } from '../hooks/useSongCover'
-import { useThemeStore } from '../stores/themeStore'
-import { THEMES } from '../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
+import { useEntityNavStore } from '../stores/entityNavStore'
 import { APP_CONFIG } from '../config'
 import { AUDIO_FORMATS } from '../constants'
 import { cn } from '../utils/cn'
+import { albumKeyOfSong } from '../utils/albums'
+import { artistKeyOfName, parseArtists } from '../utils/artists'
 import { getSongListGridColumns, type SongListColumnConfig } from './songListColumns'
+
+/** 行内「歌手 / 专辑」跳转链接的通用样式：平时与次要文字一致，hover 才显出可点性 */
+const ENTITY_LINK_CLASS =
+  'text-left truncate transition-colors hover:text-white hover:underline underline-offset-2 decoration-white/40'
 
 const UNSUPPORTED = new Set<string>(AUDIO_FORMATS.unsupported)
 // 加密格式也视为可播放：NCM 由后端内置解密，其余加密格式由底层工具处理。
@@ -58,7 +64,28 @@ const SongItem = memo(function SongItem({
 }: SongItemProps) {
   const { cover } = useSongCover(song.path)
   const isPlayable = isSupportedFormat(song.path)
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
+  const navigate = useEntityNavStore((s) => s.navigate)
+
+  // 合唱歌曲拆成多位歌手，行内每段各自可点，跳到对应歌手的歌曲列表
+  const artistNames = useMemo(() => parseArtists(song.artist), [song.artist])
+  const albumName = song.album?.trim() ?? ''
+
+  const handleOpenArtist = useCallback(
+    (name: string) => (e: React.MouseEvent) => {
+      e.stopPropagation()
+      navigate({ type: 'artist', key: artistKeyOfName(name) })
+    },
+    [navigate]
+  )
+
+  const handleOpenAlbum = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation()
+      navigate({ type: 'album', key: albumKeyOfSong(song) })
+    },
+    [navigate, song]
+  )
 
   const handleToggleLike = useCallback(
     (e: React.MouseEvent) => {
@@ -187,14 +214,39 @@ const SongItem = memo(function SongItem({
               </span>
             )}
           </div>
-          <div className="text-[11px] text-zinc-500 truncate mt-0.5 group-hover:text-zinc-400 transition-colors">
-            {song.artist || '未知歌手'}
+          <div className="text-[11px] text-zinc-500 mt-0.5 flex items-center gap-x-1 overflow-hidden whitespace-nowrap group-hover:text-zinc-400 transition-colors">
+            {artistNames.map((name, i) => (
+              <span key={name} className="inline-flex items-center gap-x-1 min-w-0">
+                {i > 0 && <span className="text-zinc-600 flex-shrink-0">、</span>}
+                <button
+                  type="button"
+                  onClick={handleOpenArtist(name)}
+                  className={ENTITY_LINK_CLASS}
+                  title={`查看歌手 ${name} 的全部歌曲`}
+                  aria-label={`查看歌手 ${name} 的全部歌曲`}
+                >
+                  {name}
+                </button>
+              </span>
+            ))}
           </div>
         </div>
       </div>
 
       <div className="hidden md:block overflow-hidden">
-        <span className="text-[11px] text-zinc-600 truncate block">{song.album || '-'}</span>
+        {albumName ? (
+          <button
+            type="button"
+            onClick={handleOpenAlbum}
+            className={cn(ENTITY_LINK_CLASS, 'text-[11px] text-zinc-600 block max-w-full')}
+            title={`查看专辑 ${albumName}`}
+            aria-label={`查看专辑 ${albumName}`}
+          >
+            {albumName}
+          </button>
+        ) : (
+          <span className="text-[11px] text-zinc-600 truncate block">-</span>
+        )}
       </div>
 
       {columnConfig.showAddToPlaylist && onAddToPlaylist && (

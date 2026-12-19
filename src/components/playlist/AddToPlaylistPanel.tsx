@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ListMusic, Plus } from 'lucide-react'
 import { toast } from 'sonner'
-import { useThemeStore } from '../../stores/themeStore'
-import { THEMES, getOnPrimary } from '../../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
+import { getOnPrimary } from '../../config/themes'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import type { PlaylistSummary } from '../../types'
 
@@ -24,7 +24,7 @@ export default function AddToPlaylistPanel({
   paths: string[]
   onClose: () => void
 }) {
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
   const playlists = usePlaylistStore((s) => s.playlists)
   const isLoading = usePlaylistStore((s) => s.isLoading)
   const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)

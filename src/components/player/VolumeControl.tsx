@@ -1,8 +1,8 @@
 import { useRef, useState, useEffect, useCallback, memo } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
 import { usePlayerStore } from '../../stores/playerStore'
-import { useThemeStore } from '../../stores/themeStore'
-import { THEMES } from '../../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
+import { usePressFlash } from '../../hooks/usePressFlash'
 import { APP_CONFIG } from '../../config'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
@@ -18,7 +18,8 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
   const [isDragging, setIsDragging] = useState(false)
   const [isMuted, setIsMuted] = useState(false)
   const [previousVolume, setPreviousVolume] = useState(volume)
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
+  const { flashClass, trigger } = usePressFlash()
 
   const toggleMute = useCallback(() => {
     if (isMuted) {
@@ -198,8 +199,11 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
       </div>
       <Tooltip label={isMuted ? '取消静音' : '静音'}>
         <button
-          onClick={toggleMute}
-          className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
+          onClick={() => {
+            trigger('mute')
+            toggleMute()
+          }}
+          className={cn('pb-btn p-2 rounded-full text-zinc-400', flashClass('mute'))}
           aria-label={isMuted ? '取消静音' : '静音'}
           aria-pressed={isMuted}
         >

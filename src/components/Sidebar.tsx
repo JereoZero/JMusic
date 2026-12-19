@@ -1,9 +1,9 @@
 import { Heart, Music, EyeOff, Settings, History, Keyboard, Disc3, ListMusic } from 'lucide-react'
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import type { ViewType } from '../types'
 import { APP_CONFIG } from '../config'
-import { THEMES, getOnPrimary } from '../config/themes'
-import { useThemeStore } from '../stores/themeStore'
+import { getOnPrimary } from '../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
 
 interface SidebarProps {
@@ -13,6 +13,15 @@ interface SidebarProps {
   onShowShortcuts?: () => void
   /** 随专辑变化的底色（比内容区略暗）；不传则用默认表面色 */
   backgroundColor?: string
+  /** 点击 Logo 进入 / 退出 mini 模式 */
+  onLogoClick?: () => void
+  /** 当前是否处于 mini 模式（决定 Logo 的无障碍名称与提示） */
+  miniMode?: boolean
+  /**
+   * 点击侧栏「没有按钮的空白处」时触发。
+   * 歌词模式下用它退出歌词页；导航按钮自己会切视图，不走这里。
+   */
+  onBlankClick?: () => void
 }
 
 interface NavItemProps {
@@ -70,8 +79,11 @@ const Sidebar = memo(function Sidebar({
   onToggleSettings,
   onShowShortcuts,
   backgroundColor,
+  onLogoClick,
+  miniMode = false,
+  onBlankClick,
 }: SidebarProps) {
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
 
   const navItems = useMemo(
     () => [
@@ -94,23 +106,66 @@ const Sidebar = memo(function Sidebar({
     return handlers
   }, [navItems, onViewChange])
 
+  // 只有点在「没有按钮的空白处」才算空白点击：落在按钮/链接/输入框上时
+  // 它们自己的 onClick 已经处理了（导航按钮切视图会顺带关掉歌词页），
+  // 这里再触发一次会造成重复处理。
+  const handleRootClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!onBlankClick) return
+      const target = e.target as HTMLElement
+      if (target.closest('button, a, input, select, textarea, [role="button"]')) return
+      onBlankClick()
+    },
+    [onBlankClick]
+  )
+
+  const logoLabel = miniMode ? '退出 mini 模式' : '进入 mini 模式'
+
   return (
     <div
+      onClick={handleRootClick}
+      // 整个侧栏都是拖动区：导航按钮 / Logo 按钮会被 useDragRegion 自动排除，
+      // 其余空白处按下即可拖窗口（原先只有 Logo 那一小块能拖）
+      data-drag-region
       className="h-full flex flex-col p-3 w-48 bg-[var(--surface-1)] border-r border-[color:var(--hairline)] select-none transition-colors duration-300"
       style={backgroundColor ? { backgroundColor } : undefined}
     >
-      {/* Logo - 同时作为窗口拖动区域（macOS titleBarStyle=Overlay 时需要） */}
+      {/* Logo：外层是窗口拖动区域（macOS titleBarStyle=Overlay 时需要），
+          点在 Logo 本体上进入 / 退出 mini 模式 */}
       <div className="flex items-center gap-3 px-2 py-5 mb-4" data-drag-region>
-        <img
-          src="/logo.png"
-          alt="Jlocal"
-          className="w-10 h-10 object-contain rounded-[12px]"
-          draggable={false}
-        />
-        <div className="flex flex-col leading-tight">
-          <span className="text-[17px] font-bold text-white tracking-[-0.02em]">Jlocal</span>
-          <span className="eyebrow mt-0.5">{APP_CONFIG.version}</span>
-        </div>
+        {onLogoClick ? (
+          <button
+            type="button"
+            onClick={onLogoClick}
+            className="m3-state flex items-center gap-3 -m-1.5 p-1.5 rounded-[16px] text-left"
+            aria-label={logoLabel}
+            title={logoLabel}
+          >
+            <img
+              src="/logo.png"
+              alt="JLocal"
+              className="w-10 h-10 object-contain rounded-[12px]"
+              draggable={false}
+            />
+            <span className="flex flex-col leading-tight">
+              <span className="text-[17px] font-bold text-white tracking-[-0.02em]">JLocal</span>
+              <span className="eyebrow mt-0.5">{APP_CONFIG.version}</span>
+            </span>
+          </button>
+        ) : (
+          <>
+            <img
+              src="/logo.png"
+              alt="JLocal"
+              className="w-10 h-10 object-contain rounded-[12px]"
+              draggable={false}
+            />
+            <div className="flex flex-col leading-tight">
+              <span className="text-[17px] font-bold text-white tracking-[-0.02em]">JLocal</span>
+              <span className="eyebrow mt-0.5">{APP_CONFIG.version}</span>
+            </div>
+          </>
+        )}
       </div>
 
       {/* 主导航 */}

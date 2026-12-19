@@ -1,10 +1,11 @@
-import { X, ChevronDown, ChevronLeft } from 'lucide-react'
+import { X, ChevronDown } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useCoverStore } from '../stores/coverStore'
 import { useSongCover } from '../hooks/useSongCover'
-import { useThemeStore } from '../stores/themeStore'
-import { THEMES, getOnPrimary } from '../config/themes'
+import { CLOSE_LYRICS_EVENT } from '../hooks'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
+import { getOnPrimary } from '../config/themes'
 import api from '../api'
 import LyricParser from 'lrc-file-parser'
 import { createErrorHandler } from '../utils/errorHandler'
@@ -47,7 +48,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   // C8 修复：订阅全局 coverStore，避免独立调用 useSongCover+useAlbumColor
   const coverBase64 = useCoverStore((s) => s.cover)
   const bgColor = useCoverStore((s) => s.colors.lyrics) || '#181818'
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
 
   // 歌词页封面是 280×280，coverStore 里的 200px 图会被放大而发糊：
   // 单独取 512px 高清档，拿到前先用 200px 顶上（避免空白闪烁）
@@ -84,6 +85,13 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
+  }, [handleClose])
+
+  // 外部请求关闭（如点击左侧栏空白处）：同样走退场动画，而不是被 App 直接卸载
+  useEffect(() => {
+    const onRequestClose = () => handleClose()
+    window.addEventListener(CLOSE_LYRICS_EVENT, onRequestClose)
+    return () => window.removeEventListener(CLOSE_LYRICS_EVENT, onRequestClose)
   }, [handleClose])
 
   const rootClassName = cn(
@@ -325,7 +333,9 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   const album = currentSong.album || '未知专辑'
 
   return (
-    <div className={rootClassName}>
+    // 歌词页整页可拖：关闭按钮 / 封面等交互元素会被 useDragRegion 自动排除，
+    // 可滚动的歌词区也会被跳过，其余空白处按下即可拖窗口
+    <div className={rootClassName} data-drag-region>
       {/* C13 修复：背景层降到 300ms，减少 repaint 时长 */}
       <div
         className="absolute inset-0 transition-colors duration-300"
@@ -337,19 +347,6 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
 
       {/* 内容层 */}
       <div className="relative h-full w-full flex">
-        {/* 最左侧返回区：悬停时浮现箭头，点击带动画退出歌词 */}
-        <button
-          type="button"
-          onClick={handleClose}
-          className="group absolute left-0 top-0 bottom-0 w-16 z-20 flex items-center justify-start pl-2 cursor-pointer"
-          aria-label="返回"
-          title="返回 (Esc)"
-        >
-          <span className="m3-state w-10 h-10 rounded-full flex items-center justify-center text-zinc-400 group-hover:text-white opacity-0 -translate-x-1 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)] group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0">
-            <ChevronLeft size={22} />
-          </span>
-        </button>
-
         {/* 关闭按钮 */}
         <motion.button
           whileHover={{ scale: 1.08 }}
@@ -362,7 +359,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
         </motion.button>
 
         {/* 左侧专辑区域 */}
-        <div className="w-[35%] h-full flex flex-col items-center justify-center px-8 z-10 ml-8">
+        <div className="w-[35%] h-full flex flex-col items-center justify-center px-8 z-10">
           <div className="flex flex-col items-center gap-4">
             {/* C2 修复：封面用 transform: scale 替代 width/height 动画，避免 layout reflow */}
             <motion.div

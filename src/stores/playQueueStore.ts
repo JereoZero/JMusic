@@ -4,7 +4,7 @@ import { shuffle } from 'es-toolkit'
 import type { Song, PlayMode } from '../types'
 import { APP_CONFIG } from '../config'
 
-export type QueueSource = 'liked' | 'local' | 'history' | 'hidden' | 'album' | 'playlist'
+export type QueueSource = 'liked' | 'local' | 'history' | 'hidden' | 'album' | 'artist' | 'playlist'
 
 interface PlayerSettings {
   volume: number

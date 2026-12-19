@@ -12,10 +12,12 @@ import { usePlayerStore, trackInitialLibraryLoad } from './stores/playerStore'
 import { useLibraryStore } from './stores/libraryStore'
 import { useCoverStore, initCoverStore } from './stores/coverStore'
 import { useTheme } from './hooks/useTheme'
-import { CLEAR_SEARCH_EVENT } from './hooks'
+import { CLEAR_SEARCH_EVENT, CLOSE_LYRICS_EVENT } from './hooks'
 import * as api from './api/modules'
 import { createErrorHandler } from './utils/errorHandler'
 import { useDragRegion } from './hooks/useDragRegion'
+import { useCursorProbe } from './hooks/useCursorProbe'
+import { useEntityNavStore } from './stores/entityNavStore'
 import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
 import { HOTKEYS } from './config/hotkeys'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -33,6 +35,7 @@ const HiddenView = lazy(() => import('./views/HiddenView'))
 const HistoryView = lazy(() => import('./views/HistoryView'))
 const SettingsView = lazy(() => import('./views/SettingsView'))
 const LyricsView = lazy(() => import('./views/LyricsView'))
+const MiniPlayerView = lazy(() => import('./views/MiniPlayerView'))
 // 弹层也懒加载：它们是 framer-motion 在首屏的唯一静态消费者，
 // 拆出后 motion-vendor（gzip 41.6KB）不再进首屏。首次打开才加载，
 // 加载后保持挂载（AnimatePresence 的退出动画依赖组件存活）
@@ -58,6 +61,14 @@ function AppContent() {
   const previousViewRef = useRef<ViewType>('liked')
   const [showLyrics, setShowLyrics] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
+  const [miniMode, setMiniMode] = useState(false)
+
+  // 热键 / 事件回调里需要读最新的 showLyrics 与 miniMode，但不希望它们进依赖数组
+  // （那样每次开关都会重建回调、破坏 Sidebar 的 memo）
+  const showLyricsRef = useRef(showLyrics)
+  showLyricsRef.current = showLyrics
+  const miniModeRef = useRef(miniMode)
+  miniModeRef.current = miniMode
 
   // 界面缩放：webview 原生缩放，px/rem 全部等比跟随（等价浏览器 Ctrl +/-）
   const uiScale = useUiStore((s) => s.scale)
@@ -69,6 +80,9 @@ function AppContent() {
 
   // 启用全局窗口拖动（macOS titleBarStyle=Overlay 模式）
   useDragRegion()
+
+  // 未聚焦窗口的 hover 合成（macOS）：后端推送光标位置，这里补上 hover 反馈
+  useCursorProbe()
 
   // C6+C7 修复：移除 currentSong/volume 订阅，避免切歌/调音量整页重渲染
   const togglePlay = usePlayerStore((s) => s.togglePlay)
@@ -273,6 +287,8 @@ function AppContent() {
 
   const handleViewChange = useCallback((view: ViewType) => {
     setShowLyrics(false)
+    // 明确点了某个导航项就是想看那个视图，mini 卡片不该继续占着主内容区
+    setMiniMode(false)
     if (view !== 'settings') {
       setPreviousView(view)
       previousViewRef.current = view
@@ -280,12 +296,43 @@ function AppContent() {
     setCurrentView(view)
   }, [])
 
-  // ESC：优先关闭歌词 → 退出设置 → 清空搜索
+  // 点击侧栏空白处：歌词模式下退出歌词页。
+  // 走事件而不是直接 setShowLyrics(false)，让 LyricsView 自己播完 200ms 退场动画。
+  // 非歌词模式下什么都不做（空白处点击不该有副作用）。
+  const handleSidebarBlankClick = useCallback(() => {
+    if (!showLyricsRef.current) return
+    window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+  }, [])
+
+  // 列表行内点击「专辑名 / 歌手名」：切到专辑视图，具体详情由 AlbumsView 消费请求后打开
+  const entityNavRequest = useEntityNavStore((s) => s.request)
+  useEffect(() => {
+    if (!entityNavRequest) return
+    handleViewChange('albums')
+  }, [entityNavRequest, handleViewChange])
+
+  // 点击 Logo：进入 / 退出 mini 模式。进入时收起歌词页，避免两张卡片叠在主内容区。
+  const handleToggleMini = useCallback(() => {
+    const entering = !miniModeRef.current
+    setMiniMode(entering)
+    if (entering) setShowLyrics(false)
+  }, [])
+
+  // mini 模式下双击专辑封面：只退出，不做进入
+  const handleExitMini = useCallback(() => {
+    setMiniMode(false)
+  }, [])
+
+  // ESC：优先关闭歌词 → 退出 mini 模式 → 退出设置 → 清空搜索
   useHotkeys(
     HOTKEYS.escape,
     () => {
       if (showLyrics) {
         setShowLyrics(false)
+        return
+      }
+      if (miniMode) {
+        setMiniMode(false)
         return
       }
       if (currentView === 'settings') {
@@ -301,11 +348,12 @@ function AppContent() {
       }
     },
     { enableOnFormTags: true },
-    [showLyrics, currentView, handleViewChange]
+    [showLyrics, miniMode, currentView, handleViewChange]
   )
 
   const handleToggleSettings = useCallback(() => {
     setShowLyrics(false)
+    setMiniMode(false)
     setCurrentView((prev) => {
       if (prev === 'settings') {
         return previousViewRef.current
@@ -329,6 +377,10 @@ function AppContent() {
   const renderView = () => {
     if (showLyrics) {
       return <LyricsView onClose={handleToggleLyrics} />
+    }
+
+    if (miniMode) {
+      return <MiniPlayerView onExit={handleExitMini} />
     }
 
     switch (currentView) {
@@ -370,16 +422,22 @@ function AppContent() {
             onToggleSettings={handleToggleSettings}
             onShowShortcuts={handleShowShortcuts}
             backgroundColor={sidebarBgColor}
+            onLogoClick={handleToggleMini}
+            miniMode={miniMode}
+            onBlankClick={handleSidebarBlankClick}
           />
           <main className="flex-1 overflow-hidden min-w-0">
             {/* 视图级错误隔离：单个视图崩溃不影响 Sidebar/PlayerBar，切视图自动重置 */}
             <ErrorBoundary
-              key={showLyrics ? 'lyrics' : currentView}
+              key={showLyrics ? 'lyrics' : miniMode ? 'mini' : currentView}
               fullScreen={false}
               title="页面加载出错"
             >
               {/* M3 Expressive 视图入场：淡入 + 轻微上浮（尊重 reduce-motion） */}
-              <div key={showLyrics ? 'lyrics-view' : currentView} className="view-enter h-full">
+              <div
+                key={showLyrics ? 'lyrics-view' : miniMode ? 'mini-view' : currentView}
+                className="view-enter h-full"
+              >
                 <Suspense fallback={<ViewLoadingFallback />}>{renderView()}</Suspense>
               </div>
             </ErrorBoundary>

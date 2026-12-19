@@ -256,6 +256,115 @@ body {
 
 /* ================= 通用视觉工具类 ================= */
 
+/* ============================================================
+   底栏控制键（.pb-btn）：比通用 .m3-state 更强的按压反馈
+
+   为什么单独做一套：.m3-state 的状态层只有 8%~12% 的前景色叠加，
+   在「上一首 / 下一首」这类瞬间完成的操作上几乎看不出变化。
+   这里补三层反馈：
+     1. hover 放大到 1.12 + 状态层加到 12%
+     2. :active 压到 0.86 + 状态层 22%
+     3. 点击瞬间（JS 加 is-flash-a / is-flash-b）向外扩散的主题色脉冲环，
+        快速连点也能看清「确实按下去了」
+   a/b 两套完全相同的关键帧只是为了让连续点击重新触发动画
+   （同名动画在元素上不会重启）。
+   ============================================================ */
+.pb-btn {
+  position: relative;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--md-dur-short) var(--md-ease-spring),
+    color var(--md-dur-short) linear,
+    background-color var(--md-dur-short) linear;
+}
+
+.pb-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--md-dur-short) linear;
+  z-index: -1;
+}
+
+.pb-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 0 0 0 var(--primary-color);
+}
+
+.pb-btn:hover {
+  transform: scale(1.12);
+}
+
+.pb-btn:hover::before {
+  opacity: 0.12;
+}
+
+.pb-btn:active {
+  transform: scale(0.86);
+}
+
+.pb-btn:active::before {
+  opacity: 0.22;
+}
+
+.pb-btn:focus-visible::before {
+  opacity: 0.1;
+}
+
+.pb-btn:disabled {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.pb-btn.is-flash-a::after {
+  animation: pb-ring-a 420ms var(--md-ease-emphasized) forwards;
+}
+
+.pb-btn.is-flash-b::after {
+  animation: pb-ring-b 420ms var(--md-ease-emphasized) forwards;
+}
+
+/* 主播放键已有实心主题色底，缩放幅度收一点避免跳动感 */
+.pb-btn-play:hover {
+  transform: scale(1.07);
+}
+
+.pb-btn-play:active {
+  transform: scale(0.88);
+}
+
+@keyframes pb-ring-a {
+  0% {
+    opacity: 0.9;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 78%, transparent);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--primary-color) 0%, transparent);
+  }
+}
+
+@keyframes pb-ring-b {
+  0% {
+    opacity: 0.9;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 78%, transparent);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--primary-color) 0%, transparent);
+  }
+}
+
 /* 微标签：全大写 + 宽字距，用于列表表头、版本号、分组标题等 */
 .eyebrow {
   font-size: 10px;
@@ -280,7 +389,13 @@ body {
     animation: none !important;
   }
   .m3-state,
-  .m3-state::before {
+  .m3-state::before,
+  .pb-btn,
+  .pb-btn::before {
     transition: none;
+  }
+  .pb-btn.is-flash-a::after,
+  .pb-btn.is-flash-b::after {
+    animation: none;
   }
 }

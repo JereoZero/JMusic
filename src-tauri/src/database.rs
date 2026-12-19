@@ -11,6 +11,37 @@ use tauri::AppHandle;
 use tracing::{debug, error, info, warn};
 use ts_rs::TS;
 
+/// 复制 SQLite 数据库（主库 + `-wal` + `-shm`）到新位置。
+///
+/// 调用前必须已经 [`Database::checkpoint_and_close`]，否则 `-wal` 里还有未落盘的
+/// 事务，拷过去会得到一个不完整的库。三个文件按顺序复制，任何一个失败都会
+/// 返回 Err，由调用方回退到「继续用原位置」。
+fn copy_db_files(from: &std::path::Path, to: &std::path::Path) -> Result<(), String> {
+    let base = from
+        .file_name()
+        .ok_or_else(|| "源数据库路径没有文件名".to_string())?;
+    let to_dir = to
+        .parent()
+        .ok_or_else(|| "目标数据库路径没有父目录".to_string())?;
+
+    // 主库必须存在；-wal / -shm 是可选的（checkpoint 之后通常已被截断）
+    std::fs::copy(from, to).map_err(|e| format!("复制 {} 失败: {}", base.to_string_lossy(), e))?;
+
+    for suffix in ["-wal", "-shm"] {
+        let src_name = format!("{}{}", base.to_string_lossy(), suffix);
+        let src = from.with_file_name(&src_name);
+        if src.exists() {
+            let dst = to_dir.join(&src_name);
+            // 附属文件复制失败不算致命：主库已是完整快照
+            if let Err(e) = std::fs::copy(&src, &dst) {
+                warn!("复制 {} 失败（忽略）: {}", src.display(), e);
+            }
+        }
+    }
+
+    Ok(())
+}
+
 /// 沿祖先链向上找到第一个**真实存在**的目录。
 fn nearest_existing_ancestor(path: &std::path::Path) -> Option<std::path::PathBuf> {
     let mut cur = path.parent();
@@ -233,10 +264,9 @@ pub struct Database {
 }
 
 impl Database {
-    /// 初始化数据库
-    pub async fn init(app_handle: &AppHandle) -> Result<Self, DatabaseError> {
-        // 使用应用数据目录
-        let db_path = crate::paths::ensure_database_dir_exists(app_handle)
+    /// 打开指定路径的数据库并跑完迁移。
+    async fn open_at(db_path: &std::path::Path) -> Result<Self, DatabaseError> {
+        crate::paths::ensure_db_dir_exists(db_path)
             .map_err(|e| DatabaseError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, e)))?;
 
         // 创建连接字符串
@@ -275,9 +305,129 @@ impl Database {
         info!("Running database migrations...");
         sqlx::migrate!("./migrations").run(&pool).await?;
 
-        info!("Database initialized successfully (foreign_keys + WAL enabled)");
-
         Ok(Self { pool })
+    }
+
+    /// 把 WAL 落盘并关闭连接池（迁移数据库位置前必须做，否则会拷到不完整的文件）。
+    async fn checkpoint_and_close(self) -> Result<(), DatabaseError> {
+        // TRUNCATE：把 -wal 里的内容全部写回主库并清空它，保证单文件即完整快照
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&self.pool)
+            .await?;
+        self.pool.close().await;
+        Ok(())
+    }
+
+    /// 初始化数据库。
+    ///
+    /// # 数据库放在哪
+    ///
+    /// 数据库跟着**主音乐文件夹**走：`<主音乐文件夹>/.jlocal/music.db`。
+    /// 这样重装 / 更新 App（`~/Library/Application Support` 被清掉）后，
+    /// 只要音乐文件夹还在，设置、歌单、喜欢、播放历史都还在。
+    ///
+    /// # 鸡生蛋问题
+    ///
+    /// 「主音乐文件夹」这个设置本身就存在数据库里，所以启动时靠
+    /// `app_data/library-root` 这个一行指针文件定位数据库：
+    ///
+    /// 1. 指针指向的 `<root>/.jlocal/music.db` 存在 → 直接用它；
+    /// 2. 否则回退到旧版位置 `app_data/data/music.db`（没有就新建）。
+    ///
+    /// 打开后读出 `music_folder` 设置，若它与「当前数据库所在的音乐文件夹」不同
+    /// 且目录可用，就把数据库**复制**过去并改写指针。
+    ///
+    /// # 为什么只在启动时搬
+    ///
+    /// 运行期换音乐文件夹时数据库连接池已经开着，换池会让正在进行的扫描
+    /// 写进旧文件。启动时搬则没有任何并发写入，安全得多。
+    ///
+    /// # 失败方向
+    ///
+    /// 复制失败（只读盘、权限不足、磁盘满）一律**保持原状**：继续用当前数据库，
+    /// 不改指针。旧库永不删除，所以任何一步失败都不会丢数据。
+    pub async fn init(app_handle: &AppHandle) -> Result<Self, DatabaseError> {
+        let legacy_path = crate::paths::get_legacy_database_path(app_handle)
+            .map_err(|e| DatabaseError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, e)))?;
+
+        let pointer = crate::paths::read_library_root(app_handle);
+        let pointed_db = pointer
+            .as_ref()
+            .map(|root| crate::paths::library_db_path(root));
+
+        // 当前实际打开的位置
+        let db_path = match &pointed_db {
+            Some(p) if p.exists() => p.clone(),
+            _ => legacy_path.clone(),
+        };
+        // 当前数据库寄存在哪个音乐文件夹里（None = 还在旧版 app_data 位置）
+        let current_root = pointer.as_ref().filter(|_| db_path != legacy_path).cloned();
+
+        let mut db = Self::open_at(&db_path).await?;
+
+        // 读出用户配置的主音乐文件夹，判断是否需要搬过去
+        let desired = match db.get_setting("music_folder").await {
+            Ok(Some(folder)) if !folder.trim().is_empty() => {
+                Some(std::path::PathBuf::from(folder.trim()))
+            }
+            _ => None,
+        };
+
+        if let Some(desired) = desired {
+            let already_there = current_root.as_ref().is_some_and(|cur| {
+                crate::paths::folders_equivalent(&cur.to_string_lossy(), &desired.to_string_lossy())
+            });
+
+            if !already_there && desired.is_dir() {
+                let target = crate::paths::library_db_path(&desired);
+                // 目标已有库 → 说明那个文件夹才是「它的数据」，直接切过去，绝不覆盖
+                let need_copy = !target.exists();
+
+                if let Err(e) = crate::paths::ensure_db_dir_exists(&target) {
+                    warn!("跳过数据库迁移（无法创建 {}）: {}", target.display(), e);
+                } else {
+                    let copied = if need_copy {
+                        match db.checkpoint_and_close().await {
+                            Ok(()) => match copy_db_files(&db_path, &target) {
+                                Ok(()) => {
+                                    info!("数据库已复制到音乐文件夹: {}", target.display());
+                                    true
+                                }
+                                Err(e) => {
+                                    warn!("数据库复制失败，继续使用原位置: {}", e);
+                                    false
+                                }
+                            },
+                            Err(e) => {
+                                warn!("关闭数据库失败，跳过迁移: {}", e);
+                                false
+                            }
+                        }
+                    } else {
+                        match db.checkpoint_and_close().await {
+                            Ok(()) => true,
+                            Err(e) => {
+                                warn!("关闭数据库失败，跳过切换: {}", e);
+                                false
+                            }
+                        }
+                    };
+
+                    if copied {
+                        if let Err(e) = crate::paths::write_library_root(app_handle, &desired) {
+                            warn!("写入库指针失败（下次启动会重新尝试）: {}", e);
+                        }
+                        db = Self::open_at(&target).await?;
+                    } else {
+                        // 复制失败：把原库重新打开，保证数据库可用
+                        db = Self::open_at(&db_path).await?;
+                    }
+                }
+            }
+        }
+
+        info!("Database initialized successfully (foreign_keys + WAL enabled)");
+        Ok(db)
     }
 
     /// 获取所有歌曲（不含封面）

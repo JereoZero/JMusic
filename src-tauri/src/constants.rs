@@ -27,3 +27,17 @@ pub fn is_encrypted_extension(ext: &str) -> bool {
 
 // 播放器配置
 pub const PROGRESS_EMIT_INTERVAL_MS: u64 = 250;
+
+/// 目录树遍历的最大深度，**扫描器与路径校验白名单共用同一个上限**。
+///
+/// 原先两处各自写死 50（scanner 的 `max_depth(50)` 与
+/// `path_validator::MAX_SECONDARY_SCAN_DEPTH`）。50 层对绝大多数曲库足够，
+/// 但「歌手/专辑/CD/碟/版本」这类多层归档、或经符号链接再套一层目录树时会撞上限，
+/// 表现为深层目录静默扫不到。
+///
+/// 提到 512 后仍然保留上限作为兜底：walkdir 自带符号链接成环检测
+/// （成环时产出 Err 条目而非死循环），这里只是防止病态目录树拖垮遍历。
+///
+/// 必须是同一个值：扫描器能跟进多深，白名单就要登记多深，否则会出现
+/// 「歌曲以链接路径入库、canonicalize 后被判越权」的幽灵歌。
+pub const MAX_SCAN_DEPTH: usize = 512;

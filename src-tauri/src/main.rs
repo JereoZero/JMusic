@@ -8,6 +8,8 @@ mod converter;
 mod cover_store;
 mod database;
 mod dsd_decoder;
+#[cfg(target_os = "macos")]
+mod hover_probe;
 mod lyrics;
 mod metadata;
 mod path_validator;
@@ -94,6 +96,11 @@ fn main() {
             if let Some(window) = app.get_webview_window("main") {
                 set_dark_window_appearance(&window);
             }
+
+            // 未聚焦窗口的 hover 探测：WKWebView 在非 key window 时不派发
+            // mousemove，这里把光标位置推给前端合成 hover（详见 hover_probe.rs）
+            #[cfg(target_os = "macos")]
+            hover_probe::spawn(app.handle().clone());
 
             // 后台迁移历史 base64 封面到文件缓存（分批、可中断续跑）。
             // 不阻塞启动；旧数据在迁移完成前仍可按 base64 正常读取。

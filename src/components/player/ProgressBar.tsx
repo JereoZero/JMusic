@@ -1,7 +1,6 @@
 import { useRef, useState, useEffect, useCallback, useMemo, memo } from 'react'
 import { formatDuration } from '../../utils/format'
-import { useThemeStore } from '../../stores/themeStore'
-import { THEMES } from '../../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { APP_CONFIG } from '../../config'
 import { cn } from '../../utils/cn'
@@ -19,7 +18,7 @@ function ProgressBar({ duration, onSeek }: ProgressBarProps) {
   const isDraggingRef = useRef(false)
   // 按下→松开由 mouseup 统一 seek 一次；紧随其后的 click 事件不应再重复 seek
   const skipNextClickRef = useRef(false)
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
 
   const progress = duration > 0 ? (displayTime / duration) * 100 : 0
 

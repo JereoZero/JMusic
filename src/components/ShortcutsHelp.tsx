@@ -84,6 +84,7 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
           className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"
+          data-no-drag
           onClick={onClose}
         >
           <motion.div

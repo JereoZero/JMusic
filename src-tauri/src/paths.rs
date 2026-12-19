@@ -136,9 +136,70 @@ pub fn get_app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("无法获取应用数据目录: {}", e))
 }
 
-pub fn get_database_path(app: &AppHandle) -> Result<PathBuf, String> {
+/// 旧版数据库路径（`app_data/data/music.db`）。
+///
+/// 现在数据库跟着主音乐文件夹走（见 [`library_db_path`]），但这个位置仍然保留：
+/// 1. 首次升级时从这里把数据复制到音乐文件夹；
+/// 2. 音乐文件夹暂时不可达（外接盘未挂载等）时作为兜底；
+/// 3. 迁移只复制不删除，所以它天然是用户的一份备份。
+pub fn get_legacy_database_path(app: &AppHandle) -> Result<PathBuf, String> {
     let data_dir = get_app_data_dir(app)?;
     Ok(data_dir.join("data").join("music.db"))
+}
+
+/// 数据库在音乐文件夹内的存放目录名。
+///
+/// 以 `.` 开头：扫描器与二级文件夹白名单都会跳过隐藏目录，
+/// 所以这个目录里的 `music.db` / `-wal` / `-shm` 永远不会被当成音频扫进来。
+pub const LIBRARY_DIR_NAME: &str = ".jlocal";
+
+/// 指针文件名：记录「当前数据库寄存在哪个音乐文件夹里」。
+///
+/// 必需的原因：`music_folder` 这个设置本身就存在数据库里，
+/// 不先知道数据库在哪就读不到它 —— 鸡生蛋问题靠这个一行的指针文件打破。
+pub const LIBRARY_ROOT_POINTER: &str = "library-root";
+
+/// 数据库在某个音乐文件夹内的完整路径。
+pub fn library_db_path(root: &Path) -> PathBuf {
+    root.join(LIBRARY_DIR_NAME).join("music.db")
+}
+
+/// 读取指针文件，返回当前数据库寄存的音乐文件夹。
+///
+/// 读不到 / 内容为空 / 路径不存在时返回 `None`，调用方回退到旧版位置。
+pub fn read_library_root(app: &AppHandle) -> Option<PathBuf> {
+    let data_dir = get_app_data_dir(app).ok()?;
+    let content = std::fs::read_to_string(data_dir.join(LIBRARY_ROOT_POINTER)).ok()?;
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(trimmed))
+}
+
+/// 写指针文件。失败只返回 Err，由调用方决定是否继续（写不进去不该阻断启动）。
+pub fn write_library_root(app: &AppHandle, root: &Path) -> Result<(), String> {
+    let data_dir = get_app_data_dir(app)?;
+    if !data_dir.exists() {
+        std::fs::create_dir_all(&data_dir)
+            .map_err(|e| format!("无法创建数据目录 {}: {}", data_dir.display(), e))?;
+    }
+    std::fs::write(
+        data_dir.join(LIBRARY_ROOT_POINTER),
+        root.to_string_lossy().as_bytes(),
+    )
+    .map_err(|e| format!("无法写入库指针: {}", e))
+}
+
+/// 确保数据库所在目录存在，返回数据库完整路径。
+pub fn ensure_db_dir_exists(db_path: &Path) -> Result<PathBuf, String> {
+    if let Some(parent) = db_path.parent() {
+        if !parent.exists() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("无法创建数据库目录 {}: {}", parent.display(), e))?;
+        }
+    }
+    Ok(db_path.to_path_buf())
 }
 
 /// 默认音乐文件夹路径（`app_data/jmusic-file`）
@@ -147,16 +208,6 @@ pub fn get_database_path(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn get_default_music_folder_path(app: &AppHandle) -> Result<PathBuf, String> {
     let data_dir = get_app_data_dir(app)?;
     Ok(data_dir.join("jmusic-file"))
-}
-
-pub fn ensure_database_dir_exists(app: &AppHandle) -> Result<PathBuf, String> {
-    let db_path = get_database_path(app)?;
-    if let Some(parent) = db_path.parent() {
-        if !parent.exists() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("无法创建数据库目录: {}", e))?;
-        }
-    }
-    Ok(db_path)
 }
 
 /// 解析音乐文件夹（唯一真源：DB 设置 `music_folder`）

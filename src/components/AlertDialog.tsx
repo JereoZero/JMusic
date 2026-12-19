@@ -2,8 +2,8 @@ import { useEffect } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDialogStore } from '../stores/dialogStore'
-import { useThemeStore } from '../stores/themeStore'
-import { THEMES, getOnPrimary } from '../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
+import { getOnPrimary } from '../config/themes'
 
 /**
  * 全局确认对话框组件。挂载一次即可，通过 confirmDialog() 编程式触发。
@@ -12,7 +12,7 @@ import { THEMES, getOnPrimary } from '../config/themes'
  */
 export default function AlertDialog() {
   const { open, options, resolve } = useDialogStore()
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
   const isDanger = options?.variant === 'danger'
   const accent = isDanger ? '#dc2626' : primaryColor
 
@@ -49,6 +49,7 @@ export default function AlertDialog() {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
           className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"
+          data-no-drag
           onClick={() => resolve(false)}
         >
           <motion.div

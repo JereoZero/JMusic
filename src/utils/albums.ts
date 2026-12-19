@@ -10,7 +10,9 @@ export interface AlbumSortOption {
 
 export const ALBUM_SORT_OPTIONS: AlbumSortOption[] = [
   { key: 'title', label: '专辑名' },
-  { key: 'artist', label: '歌手' },
+  // 用「歌手名」而不是「歌手」：专辑页顶部的浏览方式切换里也有一个「歌手」，
+  // 两个同名按钮并排会让人分不清哪个是切换视图、哪个是排序
+  { key: 'artist', label: '歌手名' },
   { key: 'count', label: '歌曲数' },
 ]
 
@@ -26,8 +28,9 @@ export interface Album {
   coverSong: Song
 }
 
+/** 扫描器/元数据解析失败写入的英文占位值 → 中文展示名 */
 const UNKNOWN_ALBUM = '未知专辑'
-const UNKNOWN_ARTIST = '未知歌手'
+export const UNKNOWN_ARTIST = '未知歌手'
 
 /** 扫描器/元数据解析失败写入的英文占位值 → 中文展示名 */
 function displayName(value: string | null | undefined, unknown: string): string {

@@ -5,11 +5,11 @@ import { toast } from 'sonner'
 import api from '../api'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
-import { useThemeStore } from '../stores/themeStore'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { confirmDialog } from '../stores/dialogStore'
-import { THEMES, getOnPrimary } from '../config/themes'
+import { getOnPrimary } from '../config/themes'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
@@ -224,7 +224,7 @@ function PlaylistDetail({
   onBatchLike,
   onBatchHide,
 }: PlaylistDetailProps) {
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
   const playSong = usePlayerStore((s) => s.playSong)
   const songsVersion = usePlaylistStore((s) => s.songsVersion)
   const removeSongFromPlaylist = usePlaylistStore((s) => s.removeSongFromPlaylist)
@@ -465,7 +465,7 @@ export default function PlaylistsView() {
       }))
     )
 
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
 
   useEffect(() => {
     void fetchPlaylists()

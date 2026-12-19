@@ -1,7 +1,6 @@
 import { memo, useCallback, ReactNode } from 'react'
 import { RefreshCw, Search } from 'lucide-react'
-import { useThemeStore } from '../stores/themeStore'
-import { THEMES } from '../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
 
 interface ViewHeaderProps {
@@ -31,7 +30,7 @@ function ViewHeader({
   searchAriaLabel = '搜索歌曲',
   actions,
 }: ViewHeaderProps) {
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
 
   // 平面化焦点态：M3 风格 — 主题色描边 + 柔和 tonal 光环
   const handleSearchFocus = useCallback(

@@ -1,0 +1,87 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import {
+  useThemeStore,
+  selectPrimaryColor,
+  getPrimaryColor,
+  resolvePrimaryColor,
+} from '../themeStore'
+import {
+  THEMES,
+  DEFAULT_THEME_ID,
+  DEFAULT_CUSTOM_COLOR,
+  CUSTOM_THEME_ID,
+} from '../../config/themes'
+
+describe('themeStore', () => {
+  beforeEach(() => {
+    useThemeStore.setState({
+      currentThemeId: DEFAULT_THEME_ID,
+      customColor: DEFAULT_CUSTOM_COLOR,
+    })
+  })
+
+  describe('预设主题', () => {
+    it('默认是蓝色', () => {
+      expect(useThemeStore.getState().currentThemeId).toBe('blue')
+      expect(selectPrimaryColor(useThemeStore.getState())).toBe(THEMES.blue.primary)
+    })
+
+    it('setTheme 切换到指定预设', () => {
+      useThemeStore.getState().setTheme('neonGreen')
+      expect(useThemeStore.getState().currentThemeId).toBe('neonGreen')
+      expect(getPrimaryColor()).toBe(THEMES.neonGreen.primary)
+    })
+
+    it('切回预设后自定义色仍然保留', () => {
+      useThemeStore.getState().setCustomColor('#123456')
+      useThemeStore.getState().setTheme('orange')
+      expect(getPrimaryColor()).toBe(THEMES.orange.primary)
+      expect(useThemeStore.getState().customColor).toBe('#123456')
+    })
+  })
+
+  describe('自定义色', () => {
+    it('setCustomColor 立即应用并切到 custom', () => {
+      useThemeStore.getState().setCustomColor('#ff0055')
+      expect(useThemeStore.getState().currentThemeId).toBe(CUSTOM_THEME_ID)
+      expect(getPrimaryColor()).toBe('#ff0055')
+    })
+
+    it('接受非 #RRGGBB 写法并归一化', () => {
+      useThemeStore.getState().setCustomColor('rgb(255, 0, 85)')
+      expect(useThemeStore.getState().customColor).toBe('#ff0055')
+    })
+
+    it('非法颜色被忽略，状态不变', () => {
+      useThemeStore.getState().setTheme('orange')
+      useThemeStore.getState().setCustomColor('这不是颜色')
+      expect(useThemeStore.getState().currentThemeId).toBe('orange')
+      expect(useThemeStore.getState().customColor).toBe(DEFAULT_CUSTOM_COLOR)
+    })
+
+    it('custom 但 customColor 非法时兜底为默认自定义色', () => {
+      expect(resolvePrimaryColor({ currentThemeId: CUSTOM_THEME_ID, customColor: 'garbage' })).toBe(
+        DEFAULT_CUSTOM_COLOR
+      )
+    })
+  })
+
+  describe('旧持久化数据兜底', () => {
+    it('已下线的预设 id（卡其色 / 雾霾蓝 / 橄榄绿）回落到默认蓝色', () => {
+      for (const legacy of ['khaki', 'grayBlue', 'oliveGreen']) {
+        expect(
+          resolvePrimaryColor({
+            currentThemeId: legacy as never,
+            customColor: DEFAULT_CUSTOM_COLOR,
+          })
+        ).toBe(THEMES[DEFAULT_THEME_ID].primary)
+      }
+    })
+
+    it('完全未知的 id 也回落到默认蓝色', () => {
+      expect(
+        resolvePrimaryColor({ currentThemeId: 'nope' as never, customColor: DEFAULT_CUSTOM_COLOR })
+      ).toBe(THEMES[DEFAULT_THEME_ID].primary)
+    })
+  })
+})

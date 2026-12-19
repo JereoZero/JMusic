@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, waitFor } from '../../test/utils'
+import { render, screen, waitFor, act } from '../../test/utils'
 import LyricsView from '../LyricsView'
+import { CLOSE_LYRICS_EVENT } from '../../hooks'
 import type { Song } from '../../types'
 
 const { mockSong } = vi.hoisted(() => ({
@@ -75,5 +76,18 @@ describe('LyricsView', () => {
     await waitFor(() => {
       expect(screen.getByText(/加载歌词中|这是第一句歌词/)).toBeInTheDocument()
     })
+  })
+
+  it('收到外部关闭事件后先播退场动画再回调 onClose', async () => {
+    const onClose = vi.fn()
+    render(<LyricsView onClose={onClose} />)
+
+    act(() => {
+      window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+    })
+
+    // 退场是 200ms 淡出：事件刚派发时还不该卸载
+    expect(onClose).not.toHaveBeenCalled()
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 1500 })
   })
 })

@@ -8,8 +8,8 @@ import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
 import { filterSongs } from '../utils/songUtils'
-import { getOnPrimary, THEMES } from '../config/themes'
-import { useThemeStore } from '../stores/themeStore'
+import { getOnPrimary } from '../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import type { Song } from '../types'
 
 export default function LikedView() {
@@ -72,7 +72,7 @@ export default function LikedView() {
     }
   }, [playSong, filteredAndSortedSongs])
 
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
 
   return (
     <div className="h-full flex flex-col select-none">

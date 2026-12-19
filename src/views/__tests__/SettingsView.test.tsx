@@ -1,0 +1,111 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '../../test/utils'
+import SettingsView from '../SettingsView'
+import { useThemeStore } from '../../stores/themeStore'
+import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
+
+const { mockApi } = vi.hoisted(() => ({
+  mockApi: {
+    getPrimaryMusicFolder: vi.fn(),
+    getSecondaryFolders: vi.fn(),
+    getLogs: vi.fn(),
+    selectFolder: vi.fn(),
+    addSecondaryFolder: vi.fn(),
+    removeSecondaryFolder: vi.fn(),
+    scanFolder: vi.fn(),
+    setSetting: vi.fn(),
+    clearPlayHistory: vi.fn(),
+    clearLikedSongs: vi.fn(),
+    clearHiddenSongs: vi.fn(),
+    clearLogs: vi.fn(),
+    getLogsAsText: vi.fn(),
+  },
+}))
+
+vi.mock('../../api/modules', () => mockApi)
+
+vi.mock('../../hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../hooks')>()
+  return {
+    ...actual,
+    useUpdateCheck: () => ({
+      updateInfo: null,
+      isChecking: false,
+      error: null,
+      checkUpdate: vi.fn(),
+      clearUpdateInfo: vi.fn(),
+    }),
+    useScanProgress: () => ({ progressText: '', percent: 0, reset: vi.fn() }),
+  }
+})
+
+describe('SettingsView · 音乐文件夹与主题色', () => {
+  beforeEach(() => {
+    mockApi.getPrimaryMusicFolder.mockResolvedValue('/music/main')
+    mockApi.getSecondaryFolders.mockResolvedValue([
+      { name: 'link-a', target: '/music/extra-a' },
+      { name: 'link-b', target: '/music/extra-b' },
+    ])
+    mockApi.getLogs.mockResolvedValue([])
+    useThemeStore.setState({ currentThemeId: 'blue', customColor: DEFAULT_CUSTOM_COLOR })
+  })
+
+  it('副文件夹与主文件夹合并在同一个「音乐文件夹」卡片里', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    // 只有一个「音乐文件夹」标题，没有独立的「副文件夹」卡片标题
+    expect(screen.getAllByText('音乐文件夹')).toHaveLength(1)
+    expect(screen.queryByRole('heading', { name: '副文件夹' })).not.toBeInTheDocument()
+
+    // 副文件夹条目直接列在主文件夹下面
+    expect(screen.getByText('/music/extra-a')).toBeInTheDocument()
+    expect(screen.getByText('/music/extra-b')).toBeInTheDocument()
+    expect(screen.getByText('副文件夹 1')).toBeInTheDocument()
+    expect(screen.getByText('副文件夹 2')).toBeInTheDocument()
+
+    // 添加入口也搬到了这张卡片
+    expect(screen.getByRole('button', { name: /添加副文件夹/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /更改主文件夹/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /重新扫描/ })).toBeInTheDocument()
+  })
+
+  it('主题色：三个预设 + 自定义，一行、无文字标签', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    for (const id of ['blue', 'orange', 'neonGreen'] as const) {
+      const btn = screen.getByRole('button', { name: THEMES[id].name })
+      expect(btn).toBeInTheDocument()
+      // 按钮里不渲染文字标签
+      expect(btn.textContent).toBe('')
+    }
+
+    // 自定义入口是一个 label + 隐藏的取色器
+    const colorInput = screen.getByLabelText('选择自定义主题色') as HTMLInputElement
+    expect(colorInput).toHaveAttribute('type', 'color')
+    expect(colorInput.value).toBe(DEFAULT_CUSTOM_COLOR)
+  })
+
+  it('点击预设主题切换主色', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '荧光绿' }))
+    expect(useThemeStore.getState().currentThemeId).toBe('neonGreen')
+  })
+
+  it('点自定义立刻切到 custom，取色后写入自定义色', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    const colorInput = screen.getByLabelText('选择自定义主题色') as HTMLInputElement
+    fireEvent.click(colorInput)
+    expect(useThemeStore.getState().currentThemeId).toBe('custom')
+
+    fireEvent.change(colorInput, { target: { value: '#ff0055' } })
+    expect(useThemeStore.getState().customColor).toBe('#ff0055')
+    expect(useThemeStore.getState().currentThemeId).toBe('custom')
+  })
+})

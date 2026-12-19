@@ -5,12 +5,11 @@ import { X, Trash2, ListMusic, Play, Plus } from 'lucide-react'
 import type { Song } from '../../types'
 import { usePlayQueueStore } from '../../stores/playQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
-import { useThemeStore } from '../../stores/themeStore'
+import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
 import { anchorFromElement } from '../../utils/anchor'
 import { confirmDialog } from '../../stores/dialogStore'
-import { THEMES } from '../../config/themes'
 import { cn } from '../../utils/cn'
 
 interface QueuePanelProps {
@@ -104,7 +103,7 @@ const QueueItem = memo(function QueueItem({
 })
 
 function QueuePanel({ open, onClose }: QueuePanelProps) {
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
 
   const { queue, removeFromQueue, clearQueue } = usePlayQueueStore(
     useShallow((s) => ({

@@ -3,12 +3,14 @@ import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import { useCoverStore } from '../stores/coverStore'
-import { useThemeStore } from '../stores/themeStore'
-import { THEMES, getOnPrimary } from '../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
+import { getOnPrimary } from '../config/themes'
 import { APP_CONFIG } from '../config'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
-import { Heart, Eye, EyeOff, ListMusic, Plus } from 'lucide-react'
+import { Heart, Eye, EyeOff, ListMusic, Plus, MicVocal } from 'lucide-react'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { useCurrentLyricLine } from '../hooks'
+import { usePressFlash } from '../hooks/usePressFlash'
 import { anchorFromElement } from '../utils/anchor'
 import Tooltip from './Tooltip'
 import { cn } from '../utils/cn'
@@ -46,16 +48,22 @@ export default function PlayerBar({
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
   const songDuration = duration > 0 ? duration : (currentSong?.duration ?? 0)
 
   // C8 修复：订阅全局 coverStore，避免独立调用 useSongCover+useAlbumColor 触发 4 倍重渲染
   const cover = useCoverStore((s) => s.cover)
 
+  // 底栏单行歌词：只取当前唱到的那一句
+  const lyricLine = useCurrentLyricLine(currentSong?.path)
+
   // 合并档位：list → loop → shuffle → list
   const handleCycleMode = useCallback(() => {
     cyclePlayMode()
   }, [cyclePlayMode])
+
+  // 底栏按钮的点击脉冲环（比 .m3-state 的背景色变化更明确）
+  const { flashClass, trigger } = usePressFlash()
 
   // H1 修复：稳定引用，避免破坏 QueuePanel memo
   const handleCloseQueue = useCallback(() => setShowQueue(false), [])
@@ -72,39 +80,71 @@ export default function PlayerBar({
       >
         {/* 左侧：歌曲信息 */}
         <div className="w-1/3 flex items-center gap-3 min-w-0">
-          <div
-            className="m3-state w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer bg-white/5 border border-white/10"
-            onClick={onToggleLyrics}
-            data-no-drag
-            role="button"
-            aria-label="打开歌词"
-            title="打开歌词"
-          >
-            {cover ? (
-              <img
-                src={`data:image/jpeg;base64,${cover}`}
-                alt={currentSong?.title || ''}
-                className="w-full h-full object-cover"
-                draggable={false}
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <svg className="w-6 h-6 text-zinc-600" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                </svg>
-              </div>
-            )}
-          </div>
+          {/* 封面：点击进歌词。
+              注意不能用 .m3-state —— 它的状态层是 z-index:-1，渲染在不透明 <img> 之后，
+              hover 时完全看不见；这里改用盖在图片之上的显式遮罩 + 图标。 */}
+          <Tooltip label="打开歌词" className="flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                trigger('cover')
+                onToggleLyrics?.()
+              }}
+              data-no-drag
+              aria-label="打开歌词"
+              className={cn(
+                'pb-btn group w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer',
+                'bg-white/5 border border-white/10',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
+                flashClass('cover')
+              )}
+            >
+              {cover ? (
+                <img
+                  src={`data:image/jpeg;base64,${cover}`}
+                  alt={currentSong?.title || ''}
+                  className="w-full h-full object-cover"
+                  draggable={false}
+                />
+              ) : (
+                <span className="w-full h-full flex items-center justify-center">
+                  <svg className="w-6 h-6 text-zinc-600" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                  </svg>
+                </span>
+              )}
+              <span
+                aria-hidden
+                className={cn(
+                  'pointer-events-none absolute inset-0 flex items-center justify-center',
+                  'bg-black/55 opacity-0 transition-opacity duration-150',
+                  'group-hover:opacity-100 group-focus-visible:opacity-100'
+                )}
+              >
+                <MicVocal size={20} className="text-white" />
+              </span>
+            </button>
+          </Tooltip>
           <div className="min-w-0 flex-1">
             <p className="text-[13px] font-semibold text-white truncate leading-tight tracking-[-0.01em]">
               {currentSong?.title || '未在播放'}
             </p>
             <p className="text-[11px] truncate text-zinc-500 mt-1">{currentSong?.artist || ''}</p>
+            {/* 当前唱到的那一句歌词：只占一行，没有歌词时整行不渲染 */}
+            {lyricLine && (
+              <p
+                className="text-[11px] truncate text-zinc-400 mt-0.5 leading-tight"
+                title={lyricLine}
+              >
+                {lyricLine}
+              </p>
+            )}
           </div>
         </div>
 
-        {/* 中间：播放控制 + 进度条 */}
-        <div className="w-1/3 flex flex-col items-center gap-1.5">
+        {/* 中间：播放控制 + 进度条。gap-1 + 44px 播放键让整列高度落在 72px，
+            76px 的底栏上下各留 2px，不再顶到边线 */}
+        <div className="w-1/3 flex flex-col items-center gap-1">
           <div className="flex items-center gap-2">
             <PlaybackControls
               isPlaying={isPlaying}
@@ -118,8 +158,11 @@ export default function PlayerBar({
               <button
                 // 传 true：正在播的歌可能来自「已隐藏」，点喜欢时一并取消隐藏，
                 // 否则「我喜欢」列表（过滤隐藏歌）里看不到它
-                onClick={() => currentSong && toggleLike(currentSong.path, true)}
-                className="m3-state p-2 rounded-full"
+                onClick={() => {
+                  trigger('like')
+                  if (currentSong) void toggleLike(currentSong.path, true)
+                }}
+                className={cn('pb-btn p-2 rounded-full', flashClass('like'))}
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
                 aria-pressed={isLiked}
               >
@@ -138,8 +181,11 @@ export default function PlayerBar({
         <div className="w-1/3 flex items-center justify-end gap-1.5">
           <Tooltip label={isHidden ? '取消隐藏' : '隐藏歌曲'}>
             <button
-              onClick={() => currentSong && toggleHidden(currentSong.path)}
-              className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
+              onClick={() => {
+                trigger('hide')
+                if (currentSong) void toggleHidden(currentSong.path)
+              }}
+              className={cn('pb-btn p-2 rounded-full text-zinc-400', flashClass('hide'))}
               aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
               aria-pressed={isHidden}
             >
@@ -148,12 +194,14 @@ export default function PlayerBar({
           </Tooltip>
           <Tooltip label="加入歌单">
             <button
-              onClick={(e) =>
-                currentSong &&
-                openAddToPlaylist([currentSong.path], anchorFromElement(e.currentTarget))
-              }
+              onClick={(e) => {
+                trigger('add')
+                if (currentSong) {
+                  openAddToPlaylist([currentSong.path], anchorFromElement(e.currentTarget))
+                }
+              }}
               disabled={!currentSong}
-              className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
+              className={cn('pb-btn p-2 rounded-full text-zinc-400', flashClass('add'))}
               aria-label="把当前歌曲加入歌单"
               data-no-drag
             >
@@ -162,10 +210,14 @@ export default function PlayerBar({
           </Tooltip>
           <Tooltip label="播放队列">
             <button
-              onClick={handleOpenQueue}
+              onClick={() => {
+                trigger('queue')
+                handleOpenQueue()
+              }}
               className={cn(
-                'm3-state p-2 rounded-full relative',
-                showQueue ? 'text-white' : 'text-zinc-400 hover:text-white'
+                'pb-btn p-2 rounded-full relative',
+                showQueue ? 'text-white' : 'text-zinc-400',
+                flashClass('queue')
               )}
               style={showQueue ? { backgroundColor: 'var(--primary-container)' } : undefined}
               aria-label="播放队列"

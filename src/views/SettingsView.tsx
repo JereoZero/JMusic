@@ -12,6 +12,7 @@ import {
   Plus,
   Minus,
   Palette,
+  Pipette,
   Github,
   ExternalLink,
   Download,
@@ -23,14 +24,21 @@ import * as api from '../api/modules'
 import { useLibraryStore } from '../stores/libraryStore'
 import { confirmDialog } from '../stores/dialogStore'
 import { useOperationLogStore, type OperationLog } from '../stores/operationLogStore'
-import { useThemeStore } from '../stores/themeStore'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useUiStore, UI_SCALE_CONFIG, UI_SCALE_ORDER, type UiScale } from '../stores/uiStore'
-import { getOnPrimary, THEMES, ThemeId } from '../config/themes'
+import {
+  getOnPrimary,
+  hexToRgba,
+  THEME_ORDER,
+  THEMES,
+  CUSTOM_THEME_ID,
+  DEFAULT_CUSTOM_COLOR,
+  type ThemeId,
+} from '../config/themes'
 import { useUpdateCheck, useScanProgress } from '../hooks'
 import type { AppLog } from '../api/modules/types'
 import { handleError } from '../utils/errorHandler'
 import { APP_CONFIG } from '../config'
-import { hexToRgba } from '../config/themes'
 import { toast } from 'sonner'
 import { cn } from '../utils/cn'
 import { SettingCard, SettingRow, TabButton } from '../components/settings'
@@ -59,6 +67,25 @@ interface BriefVersionEntry {
 // 发布约定：每次版本更新必须在此数组顶部追加/更新本版本条目，
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v0.10.2',
+    date: '2026-12-19',
+    changes: [
+      '设置、歌单、喜欢等数据改存到音乐文件夹的 .jlocal 目录：软件更新或重装后仍能读到；首次启动自动从旧位置迁移，旧库保留作备份',
+      '窗口拖动范围扩大：整个侧栏空白、歌词页与 mini 卡片都能拖，拖动时不再误选中文字；可滚动的长列表仍优先滚动',
+      '底栏按钮反馈增强：悬停放大、按下回弹并带主题色脉冲环，播放 / 上一首 / 下一首不再只有底色变化',
+      '未聚焦也有悬停反馈：窗口不是当前激活窗口时，鼠标移到按钮上直接有反应，不用先点一下软件（macOS）',
+      '播放模式更直观：顺序播放改用三横线图标，单曲循环图标内带「1」；提示只显示当前状态，不再写「点击切换为…」',
+      'mini 模式：双击专辑封面退回正常模式并有文字提示；每次打开软件默认是正常模式',
+      '设置页：副文件夹并入最上面的「音乐文件夹」卡片；主题色改为一行四个圆形色块（蓝 / 橙 / 荧光绿 / 自定义取色），不再显示文字',
+      '底栏左下角封面加悬停反馈，点击进入歌词页；底栏新增单行歌词显示',
+      '扫描深度提升，深层目录不再漏扫；可添加多个副文件夹',
+      '列表行内点击专辑名跳到专辑详情、点击歌手名跳到该歌手的全部歌曲；合唱歌曲每位歌手各自可点',
+      '专辑页新增「歌手」浏览方式，合唱歌曲同时归属每位参与歌手；专辑卡片悬停只放大封面，不再出现圆形播放按钮',
+      '左上角 Logo 改为 JLocal；播放键圆圈略缩小；歌词页去掉左侧叉号',
+      '后端 158、前端 288 测试通过；clippy / fmt / tsc / eslint / prettier 全绿',
+    ],
+  },
   {
     version: 'v0.10.1',
     date: '2026-12-19',
@@ -330,7 +357,9 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
   const clearOperationLogs = useOperationLogStore((s) => s.clear)
   const currentThemeId = useThemeStore((s) => s.currentThemeId)
   const setTheme = useThemeStore((s) => s.setTheme)
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const customColor = useThemeStore((s) => s.customColor)
+  const setCustomColor = useThemeStore((s) => s.setCustomColor)
+  const primaryColor = useThemeStore(selectPrimaryColor)
   const uiScale = useUiStore((s) => s.scale)
   const setUiScale = useUiStore((s) => s.setScale)
   const {
@@ -721,7 +750,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                 transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
                 className="space-y-6"
               >
-                {/* 音乐文件夹 */}
+                {/* 音乐文件夹（主文件夹 + 副文件夹） */}
                 <SettingCard>
                   <div className="p-6">
                     <h3 className={sectionTitleClass}>
@@ -740,8 +769,31 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                           当前使用
                         </span>
                       </SettingRow>
+                      {secondaryFolders.map((folder, index) => (
+                        <SettingRow
+                          key={folder.name}
+                          title={folder.target}
+                          description={`副文件夹 ${index + 1}`}
+                        >
+                          <button
+                            onClick={() => handleRemoveSecondaryFolder(index)}
+                            disabled={loading}
+                            className={cn(
+                              buttonDangerClass,
+                              'px-3 hover:scale-105 active:scale-95'
+                            )}
+                            aria-label={`删除副文件夹 ${folder.target}`}
+                            title="移除这个副文件夹"
+                          >
+                            <Minus size={16} />
+                          </button>
+                        </SettingRow>
+                      ))}
                     </div>
-                    <div className="flex gap-2 mt-4">
+                    <p className="text-[11px] text-zinc-600 mt-3">
+                      副文件夹的歌曲会合并到本地音乐中，移除后歌曲从列表消失但不会删除文件。
+                    </p>
+                    <div className="flex flex-wrap gap-2 mt-4">
                       <button
                         onClick={handleSelectPrimaryFolder}
                         className={buttonPrimaryClass}
@@ -752,6 +804,14 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                       >
                         <Edit2 size={14} />
                         更改主文件夹
+                      </button>
+                      <button
+                        onClick={handleAddSecondaryFolder}
+                        disabled={loading}
+                        className={buttonSecondaryClass}
+                      >
+                        <Plus size={14} />
+                        添加副文件夹
                       </button>
                       <button
                         onClick={handleRescan}
@@ -780,40 +840,58 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                 <SettingCard>
                   <div className="p-6">
                     <h3 className={sectionTitleClass}>
-                      <Palette size={20} style={{ color: THEMES[currentThemeId].primary }} />
+                      <Palette size={20} style={{ color: primaryColor }} />
                       主题色
                     </h3>
-                    <div className="grid grid-cols-4 gap-3">
-                      {(Object.keys(THEMES) as ThemeId[]).map((id) => {
+                    <div className="flex items-center gap-3">
+                      {THEME_ORDER.map((id: ThemeId) => {
                         const theme = THEMES[id]
                         const isSelected = currentThemeId === id
                         return (
                           <button
                             key={id}
+                            type="button"
                             onClick={() => setTheme(id)}
-                            className={cn(
-                              'm3-state p-3 rounded-[16px] border',
-                              isSelected
-                                ? 'border-white/25 bg-white/[0.06]'
-                                : 'border-transparent bg-[var(--surface-2)]'
-                            )}
+                            title={theme.name}
+                            aria-label={theme.name}
                             aria-pressed={isSelected}
-                          >
-                            <div
-                              className="w-8 h-8 rounded-md mx-auto mb-2"
-                              style={{ backgroundColor: theme.primary }}
-                            />
-                            <p
-                              className={cn(
-                                'text-xs text-center',
-                                isSelected ? 'text-white font-medium' : 'text-zinc-500'
-                              )}
-                            >
-                              {theme.name}
-                            </p>
-                          </button>
+                            className={cn(
+                              'm3-state w-9 h-9 rounded-full transition-transform duration-150',
+                              'hover:scale-110 active:scale-95',
+                              isSelected
+                                ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                                : 'opacity-85 hover:opacity-100'
+                            )}
+                            style={{ backgroundColor: theme.primary }}
+                          />
                         )
                       })}
+                      {/* 自定义：点一下立刻应用当前自定义色并弹出取色器 */}
+                      <label
+                        title="自定义"
+                        aria-label="自定义主题色"
+                        className={cn(
+                          'm3-state relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-150',
+                          'hover:scale-110 active:scale-95 flex items-center justify-center',
+                          currentThemeId === CUSTOM_THEME_ID
+                            ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                            : 'opacity-85 hover:opacity-100'
+                        )}
+                        style={{ backgroundColor: customColor || DEFAULT_CUSTOM_COLOR }}
+                      >
+                        <Pipette
+                          size={15}
+                          style={{ color: getOnPrimary(customColor || DEFAULT_CUSTOM_COLOR) }}
+                        />
+                        <input
+                          type="color"
+                          value={customColor || DEFAULT_CUSTOM_COLOR}
+                          onClick={() => setCustomColor(customColor || DEFAULT_CUSTOM_COLOR)}
+                          onChange={(e) => setCustomColor(e.target.value)}
+                          className="sr-only"
+                          aria-label="选择自定义主题色"
+                        />
+                      </label>
                     </div>
                   </div>
                 </SettingCard>
@@ -867,48 +945,6 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                           </button>
                         )
                       })}
-                    </div>
-                  </div>
-                </SettingCard>
-
-                {/* 副文件夹 */}
-                <SettingCard>
-                  <div className="p-6">
-                    <h3 className={sectionTitleClass}>
-                      <Folder size={20} className="text-blue-400" />
-                      副文件夹
-                    </h3>
-                    <p className="text-xs text-zinc-600 mb-4">
-                      添加额外的音乐文件夹，歌曲会合并到本地音乐中
-                    </p>
-                    <div className="space-y-3">
-                      {secondaryFolders.map((folder, index) => (
-                        <SettingRow
-                          key={folder.name}
-                          title={folder.target}
-                          description={`副文件夹 ${index + 1}`}
-                        >
-                          <button
-                            onClick={() => handleRemoveSecondaryFolder(index)}
-                            disabled={loading}
-                            className={cn(
-                              buttonDangerClass,
-                              'px-3 hover:scale-105 active:scale-95'
-                            )}
-                            aria-label={`删除副文件夹 ${folder.target}`}
-                          >
-                            <Minus size={16} />
-                          </button>
-                        </SettingRow>
-                      ))}
-                      <button
-                        onClick={handleAddSecondaryFolder}
-                        disabled={loading}
-                        className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-[var(--surface-1)] hover:bg-[var(--surface-2)] rounded-md transition-colors duration-150 text-[13px] text-zinc-500 hover:text-zinc-300 border border-[color:var(--hairline)] border-dashed"
-                      >
-                        <Plus size={16} />
-                        添加副文件夹
-                      </button>
                     </div>
                   </div>
                 </SettingCard>

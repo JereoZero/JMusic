@@ -1,9 +1,11 @@
 import { memo } from 'react'
-import { Play, Pause, SkipBack, SkipForward, Shuffle, Repeat } from 'lucide-react'
+import { Play, Pause, SkipBack, SkipForward, Shuffle, List, Repeat1 } from 'lucide-react'
 import type { PlayMode } from '../../types'
-import { useThemeStore } from '../../stores/themeStore'
-import { THEMES, getOnPrimary } from '../../config/themes'
+import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
+import { getOnPrimary } from '../../config/themes'
+import { usePressFlash } from '../../hooks/usePressFlash'
 import Tooltip from '../Tooltip'
+import { cn } from '../../utils/cn'
 
 interface PlaybackControlsProps {
   isPlaying: boolean
@@ -15,15 +17,22 @@ interface PlaybackControlsProps {
   onCycleMode: () => void
 }
 
-// 播放模式元数据：图标 / 文案 / 高亮
-const MODE_META: Record<PlayMode, { label: string; nextLabel: string }> = {
-  list: { label: '列表循环', nextLabel: '单曲循环' },
-  loop: { label: '单曲循环', nextLabel: '随机播放' },
-  shuffle: { label: '随机播放', nextLabel: '列表循环' },
+/**
+ * 播放模式元数据。
+ *
+ * 提示文字**只说明当前是什么状态**，不再预告「点击会变成什么」——
+ * 预告既冗余，又会在用户只想确认现状时制造噪音。
+ *
+ * `list` 显示为「顺序播放」并改用三横线图标：原先的循环箭头和单曲循环
+ * 长得太像，两者只能靠是否高亮区分。三横线与其他音乐软件一致，更符合直觉。
+ */
+const MODE_META: Record<PlayMode, { label: string }> = {
+  list: { label: '顺序播放' },
+  loop: { label: '单曲循环' },
+  shuffle: { label: '随机播放' },
 }
 
-const ICON_BTN =
-  'm3-state w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white'
+const ICON_BTN = 'pb-btn w-9 h-9 rounded-full flex items-center justify-center text-zinc-400'
 
 function PlaybackControls({
   isPlaying,
@@ -33,38 +42,67 @@ function PlaybackControls({
   onPlayNext,
   onCycleMode,
 }: PlaybackControlsProps) {
-  const primaryColor = useThemeStore((s) => THEMES[s.currentThemeId].primary)
+  const primaryColor = useThemeStore(selectPrimaryColor)
+  // 顺序播放是默认档，不需要高亮；只有用户主动切到单曲循环/随机才强调
   const isActive = playMode !== 'list'
   const meta = MODE_META[playMode]
+  const { flashClass, trigger } = usePressFlash()
 
   return (
     <div className="flex items-center gap-1">
       {/* 模式切换：只留图标，文字说明放在悬停提示里 */}
-      <Tooltip label={`${meta.label} · 点击切换为${meta.nextLabel}`}>
+      <Tooltip label={meta.label}>
         <button
-          onClick={onCycleMode}
-          className="m3-state w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0"
+          onClick={() => {
+            trigger('mode')
+            onCycleMode()
+          }}
+          className={cn(
+            'pb-btn w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0',
+            flashClass('mode')
+          )}
           style={{
             backgroundColor: isActive ? 'var(--primary-container)' : 'transparent',
             color: isActive ? primaryColor : '#a1a1aa',
           }}
-          aria-label={`${meta.label}，点击切换为${meta.nextLabel}`}
+          aria-label={meta.label}
         >
-          {playMode === 'shuffle' ? <Shuffle size={16} /> : <Repeat size={16} />}
+          {playMode === 'shuffle' ? (
+            <Shuffle size={16} />
+          ) : playMode === 'loop' ? (
+            // 单曲循环：循环箭头里带一个 1，和顺序播放一眼可分
+            <Repeat1 size={16} />
+          ) : (
+            <List size={16} />
+          )}
         </button>
       </Tooltip>
 
       <Tooltip label="上一首">
-        <button onClick={onPlayPrev} className={ICON_BTN} aria-label="上一首">
+        <button
+          onClick={() => {
+            trigger('prev')
+            onPlayPrev()
+          }}
+          className={cn(ICON_BTN, flashClass('prev'))}
+          aria-label="上一首"
+        >
           <SkipBack size={19} />
         </button>
       </Tooltip>
 
-      {/* 播放键：圆形 FAB —— 主题色投影 + 按压回弹 */}
+      {/* 播放键：圆形 FAB —— 主题色投影 + 按压回弹。
+          尺寸 44px：底栏只有 76px 高，播放键 48px + 间距 + 进度条会顶到上下边线 */}
       <Tooltip label={isPlaying ? '暂停' : '播放'}>
         <button
-          onClick={onTogglePlay}
-          className="m3-state w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 active:scale-90"
+          onClick={() => {
+            trigger('play')
+            onTogglePlay()
+          }}
+          className={cn(
+            'pb-btn pb-btn-play w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0',
+            flashClass('play')
+          )}
           style={{
             backgroundColor: primaryColor,
             color: getOnPrimary(primaryColor),
@@ -73,15 +111,22 @@ function PlaybackControls({
           aria-label={isPlaying ? '暂停' : '播放'}
         >
           {isPlaying ? (
-            <Pause size={20} fill="currentColor" />
+            <Pause size={18} fill="currentColor" />
           ) : (
-            <Play size={20} fill="currentColor" className="ml-0.5" />
+            <Play size={18} fill="currentColor" className="ml-0.5" />
           )}
         </button>
       </Tooltip>
 
       <Tooltip label="下一首">
-        <button onClick={onPlayNext} className={ICON_BTN} aria-label="下一首">
+        <button
+          onClick={() => {
+            trigger('next')
+            onPlayNext()
+          }}
+          className={cn(ICON_BTN, flashClass('next'))}
+          aria-label="下一首"
+        >
           <SkipForward size={19} />
         </button>
       </Tooltip>

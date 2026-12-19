@@ -25,6 +25,15 @@ export function useDebouncedValue<T>(value: T, delay: number): T {
 export const CLEAR_SEARCH_EVENT = 'jlocal:clear-search'
 
 /**
+ * 「请求关闭歌词页」事件名。
+ *
+ * 歌词页的退场是一段 200ms 淡出动画，真正的卸载由 LyricsView 自己在动画结束后
+ * 回调 `onClose`。外部（App）若直接改 `showLyrics` 会让歌词页瞬间消失、动画丢失，
+ * 所以统一派发事件，由 LyricsView 走自己的 `handleClose`。
+ */
+export const CLOSE_LYRICS_EVENT = 'jlocal:close-lyrics'
+
+/**
  * 按视图 key 持久化搜索词到 sessionStorage，切换视图再切回时搜索词不丢失。
  * 与 useSongSort 的持久化策略对齐。
  */
@@ -58,5 +67,6 @@ export function usePersistedSearch(viewKey: string): [string, (value: string) =>
 export { useSongSort } from './useSongSort'
 export type { TitleSortType, AlbumSortType, LikeSortType } from './useSongSort'
 export { useInView } from './useInView'
+export { useCurrentLyricLine } from './useCurrentLyricLine'
 export { useUpdateCheck } from './useUpdateCheck'
 export { useScanProgress } from './useScanProgress'
