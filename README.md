@@ -63,7 +63,8 @@ A local music player built with Tauri 2 + React 19, focused on a clean and effic
 - 🚀 **Lightweight & Fast** - Built with Tauri 2, small bundle size, quick startup
 - 🎵 **Wide Format Support** - MP3, FLAC, WAV, OGG, AAC, M4A, ALAC, DSF/DFF/DSD and more, with built-in NCM decryption
 - 🎤 **Lyrics Support** - LRC lyrics files and embedded lyrics with auto-scroll and drag-to-seek
-- 🎨 **Theme System** - 6 themes (Blue, Orange, Khaki, Gray Blue, Olive Green, Neon Green), dynamic album-color backgrounds
+- 🎨 **Theme System** - 3 preset themes (Blue / Orange / Neon Green) + custom color picker + "Follow Album" mode that adapts the accent color to the current cover, dynamic album-color backgrounds
+- 🪟 **Mini Floating Mode** - Click the logo in the top-left to shrink the window into a floating album-art card; hover to reveal the track title and playback controls, double-click the cover to return
 - ❤️ **Library Management** - Favorites, play history, hidden songs, multi-folder support, incremental scanning and cleanup
 - 💿 **Album View** - Songs grouped by album + artist in a cover grid, sortable by album/artist/track count with search; open an album to browse its tracks and play the whole album in one click
 - 📚 **Playlists** - Persistent user playlists: create / rename / delete; multi-select songs in Local, Albums, Liked or History to batch-add them to a playlist; search your library to add songs inside a playlist, remove tracks individually or in bulk, and play a whole playlist in one click
@@ -185,6 +186,27 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v0.10.2 (2026-12-19)
+> 🗂️ Data stored in the music folder + 🎨 Follow-Album theme + 🪟 Floating mini mode + 🖱️ Interaction details
+- 🗂️ **Settings, playlists and likes now live in the music folder** — stored under `.jlocal` so they survive updates or reinstalls; migrated automatically on first launch, old database kept as backup
+- 🎨 **"Follow Album" theme** — accent color adapts to the current cover's dominant hue, falling back to blue when there is no cover or the cover is grayscale; saturation and lightness aligned with the presets
+- 🪟 **Mini mode redesigned as floating album art** — the window shrinks into a transparent rounded cover card; hover reveals the track title, playback controls and a slim progress line, double-click or click the expand button to exit
+- 🎵 **Single-line lyrics in the player bar** — plus a subtle hover overlay on the bottom-left cover that opens the lyrics view
+- 🔗 **Inline navigation** — click an album name in a row to open the album, click an artist name to see all of that artist's songs
+- 💿 **Artists view in Albums** — duet tracks belong to every participating artist; album cards only zoom their cover on hover
+- 🖱️ **Interaction details** — wider window drag area (sidebar, lyrics view, mini card), press/hover feedback with a theme pulse ring on player buttons, hover feedback even when the window is unfocused (macOS), clearer play-mode icons
+- ⚙️ **Settings page** — secondary folders merged into the music folder card; theme colors shown as a row of round swatches (Blue / Orange / Neon Green / Custom / Follow Album)
+- 📈 **Verified** — 158 backend / 305 frontend tests; clippy / fmt / tsc / eslint / prettier all green
+
+### v0.10.1 (2026-12-19)
+> 💿 Albums view + 📚 Playlists + 🖼️ Cover clarity + 🎨 Material 3 Expressive
+- 💿 **Albums view** — songs grouped by album + artist in a cover grid with detail page, sorting, search and one-click album playback
+- 📚 **Playlists** — create / rename / delete, batch add, remove single or multiple tracks; persisted in the database
+- 🖼️ **Sharper covers** — 512px covers for album/playlist cards and the lyrics view, list thumbnails 56px → 112px
+- 🎵 **Playback fixes** — progress bar speed, failed track switch polluting queue/history, playback after clearing the queue, DSD seek units, UTF-16 lyrics garbling, volume race
+- 🎨 **UI** — Material 3 Expressive design language, 5-step corner radius scale, full-width straight player bar
+- 📈 **Verified** — 158 backend / 208 frontend tests all green
 
 ### v0.10.0 (2026-12-13)
 > 🔴 Data safety + 🎵 Playback races + 🖼️ Metadata guards + 🖥️ UI fixes

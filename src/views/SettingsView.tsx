@@ -87,7 +87,7 @@ const VERSION_HISTORY: VersionEntry[] = [
       '列表行内点击专辑名跳到专辑详情、点击歌手名跳到该歌手的全部歌曲；合唱歌曲每位歌手各自可点',
       '专辑页新增「歌手」浏览方式，合唱歌曲同时归属每位参与歌手；专辑卡片悬停只放大封面，不再出现圆形播放按钮',
       '左上角 Logo 改为 JLocal；播放键圆圈略缩小；歌词页去掉左侧叉号',
-      '后端 158、前端 288 测试通过；clippy / fmt / tsc / eslint / prettier 全绿',
+      '后端 158、前端 305 测试通过；clippy / fmt / tsc / eslint / prettier 全绿',
     ],
   },
   {
