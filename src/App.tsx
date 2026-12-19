@@ -17,6 +17,7 @@ import * as api from './api/modules'
 import { createErrorHandler } from './utils/errorHandler'
 import { useDragRegion } from './hooks/useDragRegion'
 import { useCursorProbe } from './hooks/useCursorProbe'
+import { useMiniWindow } from './hooks/useMiniWindow'
 import { useEntityNavStore } from './stores/entityNavStore'
 import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
 import { HOTKEYS } from './config/hotkeys'
@@ -83,6 +84,9 @@ function AppContent() {
 
   // 未聚焦窗口的 hover 合成（macOS）：后端推送光标位置，这里补上 hover 反馈
   useCursorProbe()
+
+  // mini 模式：窗口缩成一张专辑图大小，页面背景转透明（圆角外透出桌面）
+  useMiniWindow(miniMode)
 
   // C6+C7 修复：移除 currentSong/volume 订阅，避免切歌/调音量整页重渲染
   const togglePlay = usePlayerStore((s) => s.togglePlay)
@@ -405,27 +409,33 @@ function AppContent() {
 
   return (
     <>
-      {/* C13 修复：背景色独立 fixed 层，避免整页 repaint；降到 300ms 减少过渡时长 */}
-      <div
-        aria-hidden
-        className="fixed inset-0 -z-10 transition-colors duration-300"
-        style={{
-          backgroundColor: mainBgColor,
-          transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
-        }}
-      />
+      {/* C13 修复：背景色独立 fixed 层，避免整页 repaint；降到 300ms 减少过渡时长。
+          mini 模式下不渲染：窗口是透明的，这一层会把圆角外也涂满，就不是「只有一张专辑图」了 */}
+      {!miniMode && (
+        <div
+          aria-hidden
+          className="fixed inset-0 -z-10 transition-colors duration-300"
+          style={{
+            backgroundColor: mainBgColor,
+            transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
+          }}
+        />
+      )}
       <div className="h-screen flex flex-col text-white overflow-hidden select-none">
         <div className="flex-1 flex overflow-hidden">
-          <Sidebar
-            currentView={currentView}
-            onViewChange={handleViewChange}
-            onToggleSettings={handleToggleSettings}
-            onShowShortcuts={handleShowShortcuts}
-            backgroundColor={sidebarBgColor}
-            onLogoClick={handleToggleMini}
-            miniMode={miniMode}
-            onBlankClick={handleSidebarBlankClick}
-          />
+          {/* mini 模式：整个窗口只剩专辑图，侧栏与底栏都不渲染 */}
+          {!miniMode && (
+            <Sidebar
+              currentView={currentView}
+              onViewChange={handleViewChange}
+              onToggleSettings={handleToggleSettings}
+              onShowShortcuts={handleShowShortcuts}
+              backgroundColor={sidebarBgColor}
+              onLogoClick={handleToggleMini}
+              miniMode={miniMode}
+              onBlankClick={handleSidebarBlankClick}
+            />
+          )}
           <main className="flex-1 overflow-hidden min-w-0">
             {/* 视图级错误隔离：单个视图崩溃不影响 Sidebar/PlayerBar，切视图自动重置 */}
             <ErrorBoundary
@@ -444,8 +454,10 @@ function AppContent() {
           </main>
         </div>
 
-        {/* 底栏：整条铺满窗口宽度、贴底、直角（不再是悬浮圆角条） */}
-        <PlayerBar onToggleLyrics={handleToggleLyrics} backgroundColor={playerBarBgColor} />
+        {/* 底栏：整条铺满窗口宽度、贴底、直角（不再是悬浮圆角条）；mini 模式不渲染 */}
+        {!miniMode && (
+          <PlayerBar onToggleLyrics={handleToggleLyrics} backgroundColor={playerBarBgColor} />
+        )}
 
         {/* 弹层懒加载：fallback 用 null 而非 spinner，避免加载瞬间闪烁加载态 */}
         <Suspense fallback={null}>

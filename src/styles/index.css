@@ -69,6 +69,13 @@ body {
   background: var(--surface-0);
 }
 
+/* mini 模式：窗口是透明的，页面背景必须跟着透明，圆角之外才能透出桌面
+   （否则整块矩形都会被涂满，就不是「只有一张专辑图」了） */
+html.mini-mode,
+html.mini-mode body {
+  background: transparent;
+}
+
 /* 歌曲列表项 padding：左右 16px + 行外边距 8px = 24px，与表头 px-6 对齐 */
 .song-item {
   padding: 0.5rem 1rem;

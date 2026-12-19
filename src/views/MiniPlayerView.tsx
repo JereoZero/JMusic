@@ -1,192 +1,168 @@
-import { memo, useCallback } from 'react'
-import { useShallow } from 'zustand/shallow'
-import { Disc3, ListMusic, Play } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { Disc3, Maximize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
-import { usePlayQueueStore } from '../stores/playQueueStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useSongCover } from '../hooks/useSongCover'
 import { cn } from '../utils/cn'
-import type { Song } from '../types'
-
-/** 队列最多渲染的条数，避免大队列在 mini 模式里卡顿 */
-const MAX_DISPLAY = 200
-
-const MiniCover = memo(function MiniCover({
-  path,
-  onExit,
-}: {
-  path: string | undefined
-  onExit?: () => void
-}) {
-  const { cover } = useSongCover(path, 'xlarge')
-
-  return (
-    <button
-      type="button"
-      onDoubleClick={onExit}
-      disabled={!onExit}
-      title={onExit ? '双击返回正常模式' : undefined}
-      aria-label={onExit ? '双击专辑封面返回正常模式' : undefined}
-      className={cn(
-        'w-44 h-44 rounded-[24px] overflow-hidden bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_20px_44px_-20px_rgba(0,0,0,0.85)] flex-shrink-0',
-        onExit && 'cursor-pointer transition-transform duration-150 hover:scale-[1.02]'
-      )}
-    >
-      {cover ? (
-        <img
-          src={`data:image/jpeg;base64,${cover}`}
-          alt=""
-          className="w-full h-full object-cover"
-          draggable={false}
-        />
-      ) : (
-        <div
-          className="w-full h-full flex items-center justify-center"
-          style={{
-            background:
-              'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 26%, var(--surface-2)), var(--surface-2) 72%)',
-          }}
-        >
-          <Disc3 size={48} strokeWidth={1.5} style={{ color: 'var(--on-primary-container)' }} />
-        </div>
-      )}
-    </button>
-  )
-})
-
-interface QueueRowProps {
-  song: Song
-  index: number
-  isCurrent: boolean
-  primaryColor: string
-  onPlay: (index: number) => void
-}
-
-const QueueRow = memo(function QueueRow({
-  song,
-  index,
-  isCurrent,
-  primaryColor,
-  onPlay,
-}: QueueRowProps) {
-  return (
-    <button
-      type="button"
-      onClick={() => onPlay(index)}
-      className={cn(
-        'm3-state w-full flex items-center gap-3 px-3 py-2.5 rounded-[16px] text-left cursor-pointer',
-        isCurrent ? 'text-white' : 'hover:text-white'
-      )}
-      style={isCurrent ? { backgroundColor: 'var(--primary-container)' } : undefined}
-      aria-label={`播放 ${song.title}`}
-    >
-      <span className="w-5 flex-shrink-0 flex items-center justify-center">
-        {isCurrent ? (
-          <Play size={14} fill={primaryColor} style={{ color: primaryColor }} />
-        ) : (
-          <span className="text-xs text-zinc-600 tabular-nums">{index + 1}</span>
-        )}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span
-          className={cn(
-            'block text-[13px] truncate',
-            isCurrent ? 'font-semibold' : 'text-zinc-300'
-          )}
-          style={isCurrent ? { color: primaryColor } : undefined}
-        >
-          {song.title}
-        </span>
-        <span className="block text-[11px] text-zinc-500 truncate mt-0.5">{song.artist}</span>
-      </span>
-    </button>
-  )
-})
 
 interface MiniPlayerViewProps {
-  /** 双击专辑封面时触发：退回正常模式 */
+  /** 双击专辑封面或点右上角展开按钮时触发：退回正常模式 */
   onExit?: () => void
 }
 
+/** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
+const CONTROL_BTN =
+  'm3-state flex items-center justify-center rounded-full text-white/90 hover:text-white cursor-pointer'
+
 /**
- * mini 模式：一张小型的专辑卡，展示当前播放歌曲与播放队列。
+ * mini 模式：整个窗口只剩一张专辑图（网易云那种感觉）。
  *
- * 由点击侧栏 Logo 进入 / 退出；只替换主内容区，侧栏与底栏播放条保持不变，
- * 所以切歌、进度、音量等控件依旧可用。双击专辑封面也能退回正常模式。
+ * 平时只有封面本身；鼠标移上去才浮出歌名、播放控制与一条细进度线。
+ * 双击封面或点右上角展开按钮退回正常模式。
+ *
+ * 窗口本身是透明的（见 useMiniWindow），圆角由这里的容器画，
+ * 所以圆角之外能透出桌面 —— 看起来就是一张悬浮的专辑图。
  */
 export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const currentSong = usePlayerStore((s) => s.currentSong)
-  const playSongAtIndex = usePlayerStore((s) => s.playSongAtIndex)
-  const { queue } = usePlayQueueStore(useShallow((s) => ({ queue: s.queue })))
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const isPlaying = usePlayerStore((s) => s.isPlaying)
+  const togglePlay = usePlayerStore((s) => s.togglePlay)
+  const playNext = usePlayerStore((s) => s.playNext)
+  const playPrev = usePlayerStore((s) => s.playPrev)
 
-  const handlePlay = useCallback(
-    (index: number) => {
-      void playSongAtIndex(index)
-    },
-    [playSongAtIndex]
-  )
+  const { cover } = useSongCover(currentSong?.path, 'xlarge')
 
-  const displayQueue = queue.length > MAX_DISPLAY ? queue.slice(0, MAX_DISPLAY) : queue
+  // 进度线走 ref 直接改 DOM：currentTime 每 100ms 更新一次，
+  // 订阅进 state 会让整个 mini 视图反复重渲染
+  const progressRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const apply = () => {
+      const el = progressRef.current
+      if (!el) return
+      const { currentTime, duration, currentSong: song } = usePlayerStore.getState()
+      const total = duration || song?.duration || 0
+      const percent = total > 0 ? Math.min(100, Math.max(0, (currentTime / total) * 100)) : 0
+      el.style.width = `${percent}%`
+    }
+    apply()
+    return usePlayerStore.subscribe(apply)
+  }, [])
 
   const title = currentSong?.title || '未在播放'
-  const subtitle = currentSong
-    ? `${currentSong.artist || '未知歌手'} · ${currentSong.album || '未知专辑'}`
-    : '点击队列中的歌曲开始播放'
+  const subtitle = currentSong?.artist || ''
 
   return (
-    // mini 模式下卡片周围的空白处可拖窗口；封面按钮与队列按钮自动排除
     <div
-      className="h-full w-full flex items-center justify-center px-6 py-6 select-none"
+      className={cn(
+        'group relative h-screen w-screen overflow-hidden select-none',
+        'rounded-[18px] bg-[var(--surface-2)]'
+      )}
       data-drag-region
     >
-      <div className="w-full max-w-[420px] h-full max-h-[680px] flex flex-col rounded-[28px] border border-[color:var(--hairline)] bg-[var(--surface-1)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden">
-        {/* 当前歌曲 */}
-        <div className="px-6 pt-6 pb-5 flex flex-col items-center text-center flex-shrink-0">
-          <MiniCover path={currentSong?.path} onExit={onExit} />
-          <h2 className="mt-4 max-w-full text-[17px] font-bold text-white truncate" title={title}>
-            {title}
-          </h2>
-          <p className="mt-1 max-w-full text-[12px] text-zinc-500 truncate" title={subtitle}>
-            {subtitle}
-          </p>
-          {onExit && <p className="mt-2.5 text-[11px] text-zinc-600">双击专辑封面返回正常模式</p>}
-        </div>
-
-        {/* 播放队列 */}
-        <div className="px-3 pb-3 flex-1 min-h-0 flex flex-col">
-          <div className="flex items-center gap-2 px-3 pb-2 flex-shrink-0">
-            <ListMusic size={14} style={{ color: primaryColor }} />
-            <span className="text-[12px] font-semibold text-zinc-300">播放队列</span>
-            <span className="text-[11px] text-zinc-500 tabular-nums">{queue.length} 首</span>
+      {/* 封面铺满整个窗口；双击退回正常模式 */}
+      <div
+        className="h-full w-full cursor-pointer"
+        onDoubleClick={onExit}
+        title={onExit ? '双击返回正常模式' : undefined}
+        aria-label={onExit ? '双击专辑封面返回正常模式' : undefined}
+      >
+        {cover ? (
+          <img
+            src={`data:image/jpeg;base64,${cover}`}
+            alt={title}
+            className="h-full w-full object-cover"
+            draggable={false}
+          />
+        ) : (
+          <div
+            className="flex h-full w-full items-center justify-center"
+            style={{
+              background:
+                'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 26%, var(--surface-2)), var(--surface-2) 72%)',
+            }}
+          >
+            <Disc3 size={72} strokeWidth={1.5} style={{ color: 'var(--on-primary-container)' }} />
           </div>
+        )}
+      </div>
 
-          <div className="flex-1 overflow-y-auto">
-            {displayQueue.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center px-4">
-                <ListMusic size={22} className="text-zinc-600 mb-3" />
-                <p className="text-[13px] text-zinc-500">队列为空</p>
-                <p className="text-[11px] text-zinc-600 mt-1">点击任意歌曲会自动加入队列</p>
-              </div>
-            ) : (
-              displayQueue.map((song, index) => (
-                <QueueRow
-                  key={`${song.path}-${index}`}
-                  song={song}
-                  index={index}
-                  isCurrent={song.path === currentSong?.path}
-                  primaryColor={primaryColor}
-                  onPlay={handlePlay}
-                />
-              ))
-            )}
-            {queue.length > MAX_DISPLAY && (
-              <p className="px-3 py-2 text-center text-[11px] text-zinc-600">
-                仅显示前 {MAX_DISPLAY} 首，共 {queue.length} 首
+      {/* hover 才出现的浮层：上=歌名 + 展开，下=播放控制 */}
+      <div
+        className={cn(
+          'pointer-events-none absolute inset-0 flex flex-col justify-between',
+          'bg-gradient-to-b from-black/60 via-black/10 to-black/70',
+          'opacity-0 transition-opacity duration-200',
+          'group-hover:opacity-100'
+        )}
+      >
+        <div className="flex items-start gap-2 p-3">
+          {/* 左侧留出 macOS 交通灯的位置，歌名不压在上面 */}
+          <div className="min-w-0 flex-1 pl-16">
+            <p className="truncate text-[12px] font-semibold text-white" title={title}>
+              {title}
+            </p>
+            {subtitle && (
+              <p className="truncate text-[11px] text-white/70" title={subtitle}>
+                {subtitle}
               </p>
             )}
           </div>
+          {onExit && (
+            <button
+              type="button"
+              onClick={onExit}
+              className={cn(
+                CONTROL_BTN,
+                'pointer-events-auto h-7 w-7 bg-black/35 backdrop-blur-sm'
+              )}
+              aria-label="返回正常模式"
+              title="返回正常模式"
+            >
+              <Maximize2 size={14} />
+            </button>
+          )}
         </div>
+
+        <div className="flex items-center justify-center gap-3 pb-4">
+          <button
+            type="button"
+            onClick={() => void playPrev()}
+            className={cn(CONTROL_BTN, 'pointer-events-auto h-9 w-9')}
+            aria-label="上一首"
+            title="上一首"
+          >
+            <SkipBack size={18} fill="currentColor" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void togglePlay()}
+            className={cn(
+              CONTROL_BTN,
+              'pointer-events-auto h-11 w-11 bg-white/15 backdrop-blur-sm'
+            )}
+            aria-label={isPlaying ? '暂停' : '播放'}
+            title={isPlaying ? '暂停' : '播放'}
+          >
+            {isPlaying ? (
+              <Pause size={20} fill="currentColor" />
+            ) : (
+              <Play size={20} fill="currentColor" className="ml-0.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => void playNext()}
+            className={cn(CONTROL_BTN, 'pointer-events-auto h-9 w-9')}
+            aria-label="下一首"
+            title="下一首"
+          >
+            <SkipForward size={18} fill="currentColor" />
+          </button>
+        </div>
+      </div>
+
+      {/* 细进度线：常驻，不打扰 */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/15">
+        <div ref={progressRef} className="h-full w-0 bg-white/80 transition-[width] duration-150" />
       </div>
     </div>
   )
