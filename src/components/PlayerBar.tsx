@@ -7,7 +7,7 @@ import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { getOnPrimary } from '../config/themes'
 import { APP_CONFIG } from '../config'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
-import { Heart, Eye, EyeOff, ListMusic, Plus, MicVocal } from 'lucide-react'
+import { Heart, Eye, EyeOff, ListMusic, Plus } from 'lucide-react'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useCurrentLyricLine } from '../hooks'
 import { usePressFlash } from '../hooks/usePressFlash'
@@ -82,7 +82,8 @@ export default function PlayerBar({
         <div className="w-1/3 flex items-center gap-3 min-w-0">
           {/* 封面：点击进歌词。
               注意不能用 .m3-state —— 它的状态层是 z-index:-1，渲染在不透明 <img> 之后，
-              hover 时完全看不见；这里改用盖在图片之上的显式遮罩 + 图标。 */}
+              hover 时完全看不见；这里改用盖在图片之上的一层轻遮罩做 hover 反馈
+              （不放图标：封面本身够小，再叠一个图标显得杂乱）。 */}
           <Tooltip label="打开歌词" className="flex-shrink-0">
             <button
               type="button"
@@ -116,13 +117,11 @@ export default function PlayerBar({
               <span
                 aria-hidden
                 className={cn(
-                  'pointer-events-none absolute inset-0 flex items-center justify-center',
-                  'bg-black/55 opacity-0 transition-opacity duration-150',
+                  'pointer-events-none absolute inset-0',
+                  'bg-black/30 opacity-0 transition-opacity duration-150',
                   'group-hover:opacity-100 group-focus-visible:opacity-100'
                 )}
-              >
-                <MicVocal size={20} className="text-white" />
-              </span>
+              />
             </button>
           </Tooltip>
           <div className="min-w-0 flex-1">
