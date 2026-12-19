@@ -4,6 +4,8 @@ import { mutex } from 'async-mutex-lite'
 import { colord } from 'colord'
 import api from '../api'
 import { usePlayerStore } from './playerStore'
+import { useThemeStore } from './themeStore'
+import { vividAccent } from '../config/themes'
 import {
   getCachedCover,
   setCachedCover,
@@ -16,6 +18,8 @@ export interface AlbumColors {
   playerBar: string | null
   main: string | null
   sidebar: string | null
+  /** 「亮而纯」的强调色：供主题色的「随专辑」模式使用；灰阶封面为 null */
+  accent: string | null
 }
 
 const NULL_COLORS: AlbumColors = {
@@ -23,6 +27,7 @@ const NULL_COLORS: AlbumColors = {
   playerBar: null,
   main: null,
   sidebar: null,
+  accent: null,
 }
 
 // 颜色缓存：max 30 → 200，减少频繁切歌时的重新提取
@@ -48,6 +53,7 @@ async function extractColors(coverBase64: string): Promise<AlbumColors> {
           playerBar: colord({ h, s, l: 7 }).toHex(),
           main: colord({ h, s, l: 10 }).toHex(),
           sidebar: colord({ h, s, l: 9 }).toHex(),
+          accent: vividAccent(h, s),
         })
       } catch {
         resolve(NULL_COLORS)
@@ -87,6 +93,14 @@ export const useCoverStore = create<CoverState>(() => ({
   colors: NULL_COLORS,
   isLoading: false,
 }))
+
+// 主题色的「随专辑」模式要跟着封面主色走：accent 变化时同步进 themeStore，
+// 由 themeStore 决定是否采纳（只在选中 adaptive 时才生效）
+useCoverStore.subscribe((state, prev) => {
+  if (state.colors.accent !== prev.colors.accent) {
+    useThemeStore.getState().setAdaptiveColor(state.colors.accent)
+  }
+})
 
 let loadingPath: string | null = null
 

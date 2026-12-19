@@ -32,6 +32,8 @@ import {
   THEME_ORDER,
   THEMES,
   CUSTOM_THEME_ID,
+  ADAPTIVE_THEME_ID,
+  DEFAULT_THEME_ID,
   DEFAULT_CUSTOM_COLOR,
   type ThemeId,
 } from '../config/themes'
@@ -77,7 +79,9 @@ const VERSION_HISTORY: VersionEntry[] = [
       '未聚焦也有悬停反馈：窗口不是当前激活窗口时，鼠标移到按钮上直接有反应，不用先点一下软件（macOS）',
       '播放模式更直观：顺序播放改用三横线图标，单曲循环图标内带「1」；提示只显示当前状态，不再写「点击切换为…」',
       'mini 模式：双击专辑封面退回正常模式并有文字提示；每次打开软件默认是正常模式',
-      '设置页：副文件夹并入最上面的「音乐文件夹」卡片；主题色改为一行四个圆形色块（蓝 / 橙 / 荧光绿 / 自定义取色），不再显示文字',
+      '设置页：副文件夹并入最上面的「音乐文件夹」卡片；主题色改为一行圆形色块（蓝 / 橙 / 荧光绿 / 自定义取色 / 随专辑），不再显示文字',
+      '主题色新增「随专辑」：跟随当前歌曲封面的主色变化，没有封面或封面是灰阶时回退蓝色；色相取自封面，饱和度与亮度对齐预设档位',
+      '底栏左下角封面去掉「打开歌词」图标，只留一层轻遮罩作为悬停反馈',
       '底栏左下角封面加悬停反馈，点击进入歌词页；底栏新增单行歌词显示',
       '扫描深度提升，深层目录不再漏扫；可添加多个副文件夹',
       '列表行内点击专辑名跳到专辑详情、点击歌手名跳到该歌手的全部歌曲；合唱歌曲每位歌手各自可点',
@@ -359,6 +363,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
   const setTheme = useThemeStore((s) => s.setTheme)
   const customColor = useThemeStore((s) => s.customColor)
   const setCustomColor = useThemeStore((s) => s.setCustomColor)
+  const adaptiveColor = useThemeStore((s) => s.adaptiveColor)
   const primaryColor = useThemeStore(selectPrimaryColor)
   const uiScale = useUiStore((s) => s.scale)
   const setUiScale = useUiStore((s) => s.setScale)
@@ -892,6 +897,29 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                           aria-label="选择自定义主题色"
                         />
                       </label>
+                      {/* 随专辑：主题色跟着当前歌曲封面的主色走，没有封面时回退蓝色 */}
+                      {(() => {
+                        const accent = adaptiveColor ?? THEMES[DEFAULT_THEME_ID].primary
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => setTheme(ADAPTIVE_THEME_ID)}
+                            title="随专辑变色"
+                            aria-label="随专辑变色"
+                            aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
+                            className={cn(
+                              'm3-state w-9 h-9 rounded-full transition-transform duration-150',
+                              'hover:scale-110 active:scale-95 flex items-center justify-center',
+                              currentThemeId === ADAPTIVE_THEME_ID
+                                ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                                : 'opacity-85 hover:opacity-100'
+                            )}
+                            style={{ backgroundColor: accent }}
+                          >
+                            <Sparkles size={15} style={{ color: getOnPrimary(accent) }} />
+                          </button>
+                        )
+                      })()}
                     </div>
                   </div>
                 </SettingCard>

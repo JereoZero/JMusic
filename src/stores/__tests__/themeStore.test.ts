@@ -17,6 +17,7 @@ describe('themeStore', () => {
     useThemeStore.setState({
       currentThemeId: DEFAULT_THEME_ID,
       customColor: DEFAULT_CUSTOM_COLOR,
+      adaptiveColor: null,
     })
   })
 
@@ -63,6 +64,41 @@ describe('themeStore', () => {
       expect(resolvePrimaryColor({ currentThemeId: CUSTOM_THEME_ID, customColor: 'garbage' })).toBe(
         DEFAULT_CUSTOM_COLOR
       )
+    })
+  })
+
+  describe('随专辑变色', () => {
+    it('选中 adaptive 后主色取封面色', () => {
+      useThemeStore.getState().setTheme('adaptive')
+      useThemeStore.getState().setAdaptiveColor('#ff3d81')
+      expect(getPrimaryColor()).toBe('#ff3d81')
+    })
+
+    it('没有封面（adaptiveColor 为 null）时回退默认蓝色', () => {
+      useThemeStore.getState().setTheme('adaptive')
+      useThemeStore.getState().setAdaptiveColor(null)
+      expect(getPrimaryColor()).toBe(THEMES[DEFAULT_THEME_ID].primary)
+    })
+
+    it('非法封面色也回退默认蓝色', () => {
+      expect(
+        resolvePrimaryColor({
+          currentThemeId: 'adaptive',
+          customColor: DEFAULT_CUSTOM_COLOR,
+          adaptiveColor: 'garbage',
+        })
+      ).toBe(THEMES[DEFAULT_THEME_ID].primary)
+    })
+
+    it('未选中 adaptive 时封面色不影响主色', () => {
+      useThemeStore.getState().setTheme('orange')
+      useThemeStore.getState().setAdaptiveColor('#ff3d81')
+      expect(getPrimaryColor()).toBe(THEMES.orange.primary)
+    })
+
+    it('setAdaptiveColor 归一化颜色写法', () => {
+      useThemeStore.getState().setAdaptiveColor('rgb(255, 61, 129)')
+      expect(useThemeStore.getState().adaptiveColor).toBe('#ff3d81')
     })
   })
 

@@ -30,7 +30,10 @@ export const THEME_ORDER: ThemeId[] = ['blue', 'orange', 'neonGreen']
 /** 「自定义」不是预设主题，只是一个选择项 */
 export const CUSTOM_THEME_ID = 'custom' as const
 
-export type ThemeSelection = ThemeId | typeof CUSTOM_THEME_ID
+/** 「随专辑」：主题色跟随当前播放歌曲的封面主色，没有封面时回退默认蓝色 */
+export const ADAPTIVE_THEME_ID = 'adaptive' as const
+
+export type ThemeSelection = ThemeId | typeof CUSTOM_THEME_ID | typeof ADAPTIVE_THEME_ID
 
 export const DEFAULT_THEME_ID: ThemeId = 'blue'
 
@@ -40,6 +43,27 @@ export const DEFAULT_CUSTOM_COLOR = '#8b5cf6'
 /** 判断一个值是否是有效的预设主题 id（用于兜底旧持久化数据） */
 export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(THEMES, value)
+}
+
+/** 判断一个值是否是有效的选择项（预设 / 自定义 / 随专辑） */
+export function isThemeSelection(value: unknown): value is ThemeSelection {
+  return value === CUSTOM_THEME_ID || value === ADAPTIVE_THEME_ID || isThemeId(value)
+}
+
+/**
+ * 把封面主色压成「亮而纯」的主题色。
+ *
+ * 三个预设的 HSL 都落在 L≈50%、S 66%~100% 这一档（#00A8FF / #f97316 / #2DD32A），
+ * 适配色只保留封面的色相，饱和度与亮度对齐同一档，风格才统一。
+ *
+ * @param h 封面主色的色相（0-360）
+ * @param s 封面主色的饱和度（0-100，与 colord 的 `toHsl()` 一致）
+ * @returns 亮而纯的强调色；灰阶封面（几乎无色相）返回 null，由调用方回退默认蓝色
+ */
+export function vividAccent(h: number, s: number): string | null {
+  // 灰阶封面没有可用色相，强行提饱和只会得到发脏的颜色
+  if (!Number.isFinite(h) || !Number.isFinite(s) || s < 12) return null
+  return colord({ h, s: Math.min(Math.max(s, 66), 95), l: 52 }).toHex()
 }
 
 /** 规范化用户输入的颜色，非法值返回 null */

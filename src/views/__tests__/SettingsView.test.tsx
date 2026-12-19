@@ -47,7 +47,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       { name: 'link-b', target: '/music/extra-b' },
     ])
     mockApi.getLogs.mockResolvedValue([])
-    useThemeStore.setState({ currentThemeId: 'blue', customColor: DEFAULT_CUSTOM_COLOR })
+    useThemeStore.setState({
+      currentThemeId: 'blue',
+      customColor: DEFAULT_CUSTOM_COLOR,
+      adaptiveColor: null,
+    })
   })
 
   it('副文件夹与主文件夹合并在同一个「音乐文件夹」卡片里', async () => {
@@ -94,6 +98,38 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '荧光绿' }))
     expect(useThemeStore.getState().currentThemeId).toBe('neonGreen')
+  })
+
+  it('随专辑：排在自定义右边，点击切到 adaptive', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    const adaptive = screen.getByRole('button', { name: '随专辑变色' })
+    expect(adaptive).toBeInTheDocument()
+    // 同样不渲染文字标签
+    expect(adaptive.textContent).toBe('')
+
+    fireEvent.click(adaptive)
+    expect(useThemeStore.getState().currentThemeId).toBe('adaptive')
+  })
+
+  it('随专辑色块显示当前封面色，没有封面时显示默认蓝色', async () => {
+    const { unmount } = render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    // 没有封面 → 回退默认蓝色
+    expect(screen.getByRole('button', { name: '随专辑变色' })).toHaveStyle({
+      backgroundColor: THEMES.blue.primary,
+    })
+    unmount()
+
+    useThemeStore.setState({ adaptiveColor: '#ff3d81' })
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    expect(screen.getByRole('button', { name: '随专辑变色' })).toHaveStyle({
+      backgroundColor: '#ff3d81',
+    })
   })
 
   it('点自定义立刻切到 custom，取色后写入自定义色', async () => {
