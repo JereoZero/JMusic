@@ -187,6 +187,15 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v0.11.2 (2026-12-20)
+> 🩺 Persistent log file + frontend error reporting + one-click diagnostics export
+- 📝 **Persistent log file** — logs go to `logs/jlocal.log` in the app data directory, opened at the earliest startup stage; rotates one `.1` backup at 5MB, with per-line length caps
+- 🐞 **Crash and frontend error capture** — a panic hook records location, message and backtrace; global `error` / `unhandledrejection`, ErrorBoundary crashes and failed operations are reported with dedupe and rate limiting
+- 📤 **One-click diagnostics export** — "Export Diagnostics" in the settings log tab bundles in-memory logs, the persistent log, frontend operation logs and the latest 3 macOS crash reports to the Desktop
+- 📋 **Copy error info** — the ErrorBoundary screen gains a "Copy error info" button (name, stack, component stack, timestamp)
+- 🛠️ **Local collection script** — `npm run diagnostics` (`scripts/collect-diagnostics.sh`) gathers system info, processes, app version, logs and crash reports into a timestamped zip
+- 📈 **Verified** — 167 backend / 378 frontend tests; clippy / fmt / tsc / eslint / prettier all green
+
 ### v0.11.1 (2026-12-20)
 > 🐛 Windows multi-instance / stale secondary folders / macOS resize freeze fixes + 🌌 Windows-adapted immersive lyrics
 - 🪟 **Fix multiple Windows instances** — single-instance lock; launching again restores and focuses the existing main window

@@ -158,6 +158,18 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v0.11.2',
+    date: '2026-12-20',
+    changes: [
+      '日志写入应用数据目录 logs/jlocal.log：启动最早阶段即打开，超过 5MB 自动轮转一份备份，单条日志限长',
+      '崩溃与前端错误留痕：panic 记录位置 / 消息 / backtrace；前端全局错误、ErrorBoundary 崩溃与操作失败自动上报（去重 + 限流）',
+      '设置页日志区新增「导出诊断」：一键把内存日志、持久化日志、前端操作日志与最近 3 份 macOS 崩溃报告导出到桌面',
+      '日志页显示当前日志文件路径与轮转说明；ErrorBoundary 崩溃页新增「复制错误信息」',
+      '新增本机一键收集脚本 scripts/collect-diagnostics.sh（npm run diagnostics），收集系统信息 / 进程 / 版本 / 日志 / 崩溃报告并打包 zip',
+      '后端 167、前端 378 测试通过；clippy / fmt / tsc / eslint / prettier 全绿',
+    ],
+  },
+  {
     version: 'v0.11.1',
     date: '2026-12-20',
     changes: [

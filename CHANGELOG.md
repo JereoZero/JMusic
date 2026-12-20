@@ -2,6 +2,25 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v0.11.2 (2026-12-20)
+
+> 承接 v0.11.1：新增持久化日志、前端错误上报与一键导出诊断 —— 遇到闪退 / 卡死 / 行为异常时，可以把现场信息打包发给助手定位。
+
+### 🩺 故障诊断
+
+- **持久化日志文件**：日志写入应用数据目录的 `logs/jlocal.log`，启动最早阶段即打开并写入会话分隔头；单文件超过 5MB 自动轮转一份 `.1` 备份；单条日志限长，防止异常长消息撑爆文件
+- **panic 与前端错误留痕**：安装 panic hook，panic 位置、消息与 backtrace 写入日志；前端全局 `error` / `unhandledrejection`、ErrorBoundary 崩溃、操作失败经 `log_frontend` 上报（2 秒去重、每分钟最多 30 条限流，静默失败不影响主流程）
+- **设置页「导出诊断」**：一键把内存日志、持久化日志、前端操作日志与最近 3 份 macOS 崩溃报告导出到桌面（失败回退下载目录 / 日志目录），并提示导出路径
+- **日志页显示日志文件路径**：当前 `jlocal.log` 路径与轮转说明直接可见
+- **ErrorBoundary 增加「复制错误信息」**：错误名、消息、堆栈、组件栈与时间一键复制
+- **本机一键收集脚本**：`scripts/collect-diagnostics.sh`（`npm run diagnostics`）收集系统信息、进程、应用版本、日志与崩溃报告到带时间戳的目录并打包 zip
+
+### 📈 验证
+
+- 后端 **167** 项 Rust 测试通过，`cargo clippy --all-targets` 0 warning、`cargo fmt --check` 0 diff
+- 前端 **36 文件 378** 项测试通过，`tsc` / `eslint` / `prettier` 全绿
+- 版本号更新至 **v0.11.2**
+
 ## v0.11.1 (2026-12-20)
 
 > 承接 v0.11.0：修复 Windows 多开、Windows 副文件夹残留与 macOS 窗口缩放卡死，并为放大歌词新增适配 Windows 原生标题栏的第二套界面。
