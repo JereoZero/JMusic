@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react'
 import { getPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
+import { reportFrontendError } from '../utils/diagnostics'
 
 interface Props {
   children: ReactNode
@@ -18,24 +19,47 @@ interface Props {
 interface State {
   hasError: boolean
   error: Error | null
+  errorInfo: React.ErrorInfo | null
+  copied: boolean
 }
 
 class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props)
-    this.state = { hasError: false, error: null }
+    this.state = { hasError: false, error: null, errorInfo: null, copied: false }
   }
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): Partial<State> {
     return { hasError: true, error }
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('ErrorBoundary caught an error:', error, errorInfo)
+    // 写入持久化日志，崩溃页面也能从设置页导出 / jlocal.log 中追溯
+    reportFrontendError('ErrorBoundary', error, errorInfo.componentStack ?? '')
+    this.setState({ errorInfo })
   }
 
   handleReset = () => {
-    this.setState({ hasError: false, error: null })
+    this.setState({ hasError: false, error: null, errorInfo: null, copied: false })
+  }
+
+  handleCopyError = async () => {
+    const { error, errorInfo } = this.state
+    const text = [
+      `错误: ${error?.name ?? 'Error'}: ${error?.message ?? '未知错误'}`,
+      error?.stack ? `堆栈:\n${error.stack}` : '',
+      errorInfo?.componentStack ? `组件栈:${errorInfo.componentStack}` : '',
+      `时间: ${new Date().toISOString()}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      this.setState({ copied: true })
+    } catch {
+      // 剪贴板不可用时忽略，日志文件里仍有记录
+    }
   }
 
   render() {
@@ -97,6 +121,12 @@ class ErrorBoundary extends Component<Props, State> {
                 className="px-4 py-2 bg-[#2a2a2a] text-white rounded-full hover:bg-[#3a3a3a] transition-colors"
               >
                 刷新页面
+              </button>
+              <button
+                onClick={this.handleCopyError}
+                className="px-4 py-2 bg-[#2a2a2a] text-white rounded-full hover:bg-[#3a3a3a] transition-colors"
+              >
+                {this.state.copied ? '已复制' : '复制错误信息'}
               </button>
             </div>
           </div>

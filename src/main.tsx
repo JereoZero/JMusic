@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import './styles/index.css'
 import { applyPlatformClass } from './utils/platform'
+import { installGlobalErrorReporting } from './utils/diagnostics'
 import {
   THEMES,
   DEFAULT_THEME_ID,
@@ -14,6 +15,8 @@ import {
 
 // 在首帧渲染前挂平台 class（Windows 字体 / 滚动条 / mini 模式背景适配）
 applyPlatformClass()
+// 全局 error / unhandledrejection 上报到持久化日志，方便本机排查崩溃
+installGlobalErrorReporting()
 
 // 同步从 localStorage 读取主题，在 React 渲染前设置 CSS 变量，消除首帧主题闪烁（FOUC）
 ;(function applyInitialTheme() {

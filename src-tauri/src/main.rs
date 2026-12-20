@@ -48,10 +48,14 @@ fn set_dark_window_appearance(window: &tauri::WebviewWindow) {
 }
 
 fn main() {
+    // 故障排查：在 tracing 初始化前先打开持久化日志文件并安装 panic hook，
+    // 这样即使启动早期崩溃也能留下日志；tracing 事件会同时写内存缓冲和文件。
+    let log_file_path = app_log::init_file_logging();
+    app_log::install_panic_hook();
+
     // 初始化日志：
     // - fmt() 保留控制台输出（开发/排查时看终端）
-    // - LogLayer 把事件额外收进内存环形缓冲，供设置页「日志」标签读取
-    //   （此前 app_logs 表零写入方，日志面板永远为空）
+    // - LogLayer 把事件额外收进内存环形缓冲（设置页「日志」标签）并同步写文件
     let env_filter = tracing_subscriber::EnvFilter::from_default_env()
         .add_directive("jlocal=info".parse().expect("invalid jlocal log directive"))
         .add_directive("tauri=info".parse().expect("invalid tauri log directive"));
@@ -63,6 +67,10 @@ fn main() {
         .init();
 
     info!("Starting JlocalMusic v{}", env!("CARGO_PKG_VERSION"));
+    match &log_file_path {
+        Some(path) => info!("Persistent log file: {}", path.display()),
+        None => warn!("Persistent log file is disabled (failed to initialize)"),
+    }
 
     tauri::Builder::default()
         // 单实例锁必须最先注册：Windows 上再次双击图标时，新进程把启动事件转交
@@ -213,6 +221,9 @@ fn main() {
             commands::get_logs,
             commands::clear_logs,
             commands::get_logs_as_text,
+            commands::log_frontend,
+            commands::get_log_file_path,
+            commands::export_diagnostics,
             // 播放历史
             commands::add_play_history,
             commands::get_play_history,

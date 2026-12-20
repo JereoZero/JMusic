@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { reportFrontendLog } from '../utils/diagnostics'
 
 export interface OperationLog {
   timestamp: string
@@ -32,6 +33,10 @@ export const useOperationLogStore = create<OperationLogStore>((set, get) => ({
     set((state) => ({
       logs: [...state.logs.slice(-199), entry],
     }))
+    // 操作失败同步写入持久化日志；普通操作由诊断导出时随 getAll() 一起带走
+    if (error) {
+      reportFrontendLog('ERROR', `[操作失败] ${action}`, detail ? `${detail} | ${error}` : error)
+    }
   },
 
   clear: () => {

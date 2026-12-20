@@ -466,6 +466,8 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
   const [activeTab, setActiveTab] = useState<'general' | 'logs' | 'debug' | 'guide'>('general')
   const [logs, setLogs] = useState<AppLog[]>([])
   const [logFilter, setLogFilter] = useState<'all' | 'info' | 'error'>('all')
+  const [logFilePath, setLogFilePath] = useState('')
+  const [exportingDiagnostics, setExportingDiagnostics] = useState(false)
   const [musicFolder, setMusicFolder] = useState<string>('')
   // 以「链接名（name）+ 目标（target）」整体跟踪副文件夹：链接名才是删除时的唯一标识，
   // 两个副文件夹指向同一目标时按 target 查找会删错条目
@@ -559,6 +561,12 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     if (activeTab !== 'logs') return
     const controller = new AbortController()
     void loadLogs(controller.signal)
+    void api
+      .getLogFilePath()
+      .then((path) => {
+        if (!controller.signal.aborted) setLogFilePath(path)
+      })
+      .catch(() => {})
     return () => {
       controller.abort()
     }
@@ -572,6 +580,20 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     } catch (error) {
       toast.error('复制失败')
       handleError(error, '复制日志')
+    }
+  }
+
+  const handleExportDiagnostics = async () => {
+    setExportingDiagnostics(true)
+    try {
+      const operationLogs = useOperationLogStore.getState().getAll()
+      const filePath = await api.exportDiagnostics(operationLogs)
+      toast.success('诊断信息已导出到桌面', { description: filePath, duration: 6000 })
+    } catch (error) {
+      toast.error('导出诊断信息失败')
+      handleError(error, '导出诊断信息')
+    } finally {
+      setExportingDiagnostics(false)
     }
   }
 
@@ -1321,6 +1343,20 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         日志管理
                       </h3>
                       <div className="flex gap-2">
+                        <Tooltip
+                          label="导出当前日志 + 持久化日志 + 最近崩溃报告到桌面，遇到问题发给助手即可定位"
+                          side="bottom"
+                          align="center"
+                        >
+                          <button
+                            onClick={handleExportDiagnostics}
+                            disabled={exportingDiagnostics}
+                            className={buttonSecondaryClass}
+                          >
+                            <Download size={14} />
+                            {exportingDiagnostics ? '导出中...' : '导出诊断'}
+                          </button>
+                        </Tooltip>
                         <button onClick={handleCopyLogs} className={buttonSecondaryClass}>
                           <Copy size={14} />
                           复制
@@ -1364,6 +1400,11 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         </button>
                       ))}
                     </div>
+                    {logFilePath && (
+                      <p className="text-[11px] text-zinc-500 mb-3 break-all">
+                        日志文件：{logFilePath}（重启/崩溃后仍保留，最多轮转一份 5MB 备份）
+                      </p>
+                    )}
                     <div className="bg-[var(--surface-0)] rounded-lg p-4 max-h-96 overflow-y-auto border border-[color:var(--hairline)]">
                       {logs.length === 0 ? (
                         <div className="text-center py-8 text-zinc-600">暂无日志</div>

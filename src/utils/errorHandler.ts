@@ -1,4 +1,5 @@
 import { toast } from 'sonner'
+import { reportFrontendError } from './diagnostics'
 
 export class AppError extends Error {
   constructor(
@@ -14,6 +15,7 @@ export function handleError(error: unknown, context: string): void {
   const message = error instanceof Error ? error.message : '操作失败'
 
   console.error(`[${context}]`, error)
+  reportFrontendError(context, error)
 
   toast.error(message)
 }

@@ -24,7 +24,8 @@
     "version": "npm run sync-docs",
     "version:patch": "node scripts/version.js patch",
     "version:minor": "node scripts/version.js minor",
-    "version:major": "node scripts/version.js major"
+    "version:major": "node scripts/version.js major",
+    "diagnostics": "bash scripts/collect-diagnostics.sh"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.13.18",

@@ -116,7 +116,9 @@ fn shrink_oversized_cover(data: &[u8]) -> Option<Vec<u8>> {
     use image::ImageReader;
     use std::io::Cursor;
 
-    let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
+    let mut reader = ImageReader::new(Cursor::new(data))
+        .with_guessed_format()
+        .ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
