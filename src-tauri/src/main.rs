@@ -374,6 +374,8 @@ fn main() {
             window_health::ensure_window_resizable_state,
             // 进入 mini 前退出全屏 / 最大化，等待窗口 frame 稳定（macOS / Windows 通用）
             window_health::prepare_mini_window,
+            // mini 期间检测系统全屏 / 最大化，命中后前端自动切回正常模式
+            window_health::is_window_fullscreen_or_maximized,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

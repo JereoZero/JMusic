@@ -209,7 +209,7 @@ function AppContent() {
   // mini 模式：窗口缩成一张专辑图大小，页面背景转透明（圆角外透出桌面）
   // 传 windowMini 而不是逻辑状态：等旧界面淡出后才缩窗口 / 退出时等 mini 淡出才恢复
   // miniReady / normalReady 保证 mini 专辑图只在窗口缩好后挂载、正常界面只在窗口恢复后入场
-  const { miniReady, normalReady } = useMiniWindow(windowMini)
+  const { miniReady, normalReady } = useMiniWindow(windowMini, exitMini)
 
   // C6+C7 修复：移除 currentSong/volume 订阅，避免切歌/调音量整页重渲染
   const togglePlay = usePlayerStore((s) => s.togglePlay)

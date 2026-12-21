@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { isWindows } from '../utils/platform'
 
 /** 这些元素自己会处理按下事件，永远不参与窗口拖动 */
 const INTERACTIVE_SELECTOR = [
@@ -62,9 +63,19 @@ function findScrollableAncestor(target: HTMLElement, root: HTMLElement): HTMLEle
  * 这样窗口上方任何空白处都能拖动；交互元素与可滚动区域自动排除。
  * 个别元素若仍需排除，加 `data-no-drag`。
  */
+/** 拖动阈值：按下后先不启动系统拖动，移动超过该距离才真正拖窗口 */
+const DRAG_START_THRESHOLD_PX = 6
+
 export function useDragRegion() {
   useEffect(() => {
+    let pending: { x: number; y: number; dragging: boolean } | null = null
+
+    const clearPending = () => {
+      pending = null
+    }
+
     const handleMouseDown = (e: MouseEvent) => {
+      pending = null
       // 只响应左键
       if (e.button !== 0) return
 
@@ -78,17 +89,57 @@ export function useDragRegion() {
 
       if (findScrollableAncestor(target, dragRegion)) return
 
+      if (!isWindows) {
+        // macOS / Linux：系统拖动需要拿到 mouseDown 事件本身（macOS 的
+        // performWindowDragWithEvent 只在 mouseDown 上下文有效），保持按下即拖。
+        e.preventDefault()
+        getCurrentWindow()
+          .startDragging()
+          .catch((err) => {
+            console.error('[useDragRegion] startDragging failed:', err)
+          })
+        return
+      }
+
+      // Windows：按下即进入系统移动循环（WM_NCLBUTTONDOWN / HTCAPTION）会吞掉后续
+      // mouseup / dblclick，导致 mini 双击封面无法退出。等指针真正移动超过阈值再拖。
+      pending = { x: e.clientX, y: e.clientY, dragging: false }
+    }
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!pending || pending.dragging) return
+      if ((e.buttons & 1) === 0) {
+        pending = null
+        return
+      }
+      const dx = e.clientX - pending.x
+      const dy = e.clientY - pending.y
+      if (dx * dx + dy * dy < DRAG_START_THRESHOLD_PX * DRAG_START_THRESHOLD_PX) return
+
+      pending.dragging = true
       // 阻止默认的文本选中 / 原生拖拽，避免它们和窗口拖动打架（表现为「拖不稳」）
       e.preventDefault()
-
       getCurrentWindow()
         .startDragging()
         .catch((err) => {
           console.error('[useDragRegion] startDragging failed:', err)
         })
+        .finally(clearPending)
     }
 
     window.addEventListener('mousedown', handleMouseDown)
-    return () => window.removeEventListener('mousedown', handleMouseDown)
+    if (isWindows) {
+      window.addEventListener('mousemove', handleMouseMove)
+      window.addEventListener('mouseup', clearPending)
+      window.addEventListener('blur', clearPending)
+    }
+    return () => {
+      window.removeEventListener('mousedown', handleMouseDown)
+      if (isWindows) {
+        window.removeEventListener('mousemove', handleMouseMove)
+        window.removeEventListener('mouseup', clearPending)
+        window.removeEventListener('blur', clearPending)
+      }
+    }
   }, [])
 }

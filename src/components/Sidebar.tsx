@@ -58,12 +58,20 @@ interface NavItemProps {
   /** 右上角红点（如「设置」有可用更新） */
   badge?: boolean
   onPrefetch?: () => void
+  /** 无障碍名称（默认同 label） */
+  ariaLabel?: string
+  ariaPressed?: boolean
+  /** 悬停提示（默认同 label） */
+  tooltip?: string
+  /** 展开态是否也包一层 Tooltip（底部操作区使用） */
+  tooltipAlways?: boolean
+  tooltipSide?: 'top' | 'bottom' | 'right'
 }
 
 // M3 Expressive 导航：胶囊形交互态 + 选中项整块主题色（含柔和投影），
 // hover/focus/pressed 统一走 .m3-state 状态层叠加；收起后变成 44px 圆球图标按钮。
 const NAV_ITEM_BASE =
-  'm3-state gravity-press-soft group flex items-center text-[14px] tracking-[-0.01em] select-none rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+  'sidebar-nav-item m3-state gravity-press-soft group flex h-11 items-center text-[14px] tracking-[-0.01em] select-none rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
 
 const NavItem = memo(function NavItem({
   icon: Icon,
@@ -74,6 +82,11 @@ const NavItem = memo(function NavItem({
   collapsed,
   badge = false,
   onPrefetch,
+  ariaLabel,
+  ariaPressed,
+  tooltip,
+  tooltipAlways = false,
+  tooltipSide,
 }: NavItemProps) {
   const button = (
     <button
@@ -82,7 +95,7 @@ const NavItem = memo(function NavItem({
       onFocus={onPrefetch}
       className={cn(
         NAV_ITEM_BASE,
-        collapsed ? 'mx-auto h-11 w-11 justify-center p-0' : 'w-full gap-3 py-2 pl-2 pr-4',
+        collapsed ? 'mx-auto w-11 justify-center p-0' : 'w-full gap-3 pl-2 pr-4',
         active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
       )}
       style={
@@ -94,12 +107,13 @@ const NavItem = memo(function NavItem({
             }
           : undefined
       }
-      aria-label={label}
+      aria-label={ariaLabel ?? label}
+      aria-pressed={ariaPressed}
       aria-current={active ? 'page' : undefined}
     >
       <span
         className={cn(
-          'relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full transition-colors duration-200',
+          'sidebar-nav-icon relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full',
           active ? 'bg-[var(--surface-0)]' : 'text-zinc-500 group-hover:text-zinc-200'
         )}
       >
@@ -115,7 +129,7 @@ const NavItem = memo(function NavItem({
       <span
         aria-hidden={collapsed || undefined}
         className={cn(
-          'overflow-hidden whitespace-nowrap text-left transition-[max-width,opacity] duration-200 ease-out',
+          'overflow-hidden whitespace-nowrap text-left transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
           collapsed ? 'max-w-0 opacity-0' : 'max-w-[140px] opacity-100'
         )}
       >
@@ -124,9 +138,14 @@ const NavItem = memo(function NavItem({
     </button>
   )
 
-  if (!collapsed) return button
+  if (!collapsed && !tooltipAlways) return button
   return (
-    <Tooltip label={label} side="bottom" align="left" className="w-full justify-center">
+    <Tooltip
+      label={tooltip ?? label}
+      side={tooltipSide ?? 'bottom'}
+      align="left"
+      className={cn('!flex w-full', collapsed && 'justify-center')}
+    >
       {button}
     </Tooltip>
   )
@@ -325,7 +344,7 @@ const Sidebar = memo(function Sidebar({
 
   const logoLabel = miniMode ? '退出 mini 模式' : '进入 mini 模式'
   const brandClass = cn(
-    'flex flex-col overflow-hidden leading-tight transition-[max-width,opacity] duration-200 ease-out',
+    'flex flex-col overflow-hidden leading-tight transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
     collapsed ? 'max-w-0 opacity-0' : 'max-w-[120px] opacity-100'
   )
 
@@ -349,25 +368,20 @@ const Sidebar = memo(function Sidebar({
           点在 Logo 本体上进入 / 退出 mini 模式；收起后只保留 Logo 图标 */}
       <div
         className={cn(
-          'mb-4 flex items-center',
-          collapsed ? 'justify-center px-0' : 'gap-3 px-2',
+          'mb-4 flex items-center transition-[padding,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          collapsed ? 'gap-0 px-0' : 'gap-3 px-2',
           isMacOS ? 'py-5' : 'py-3'
         )}
         data-drag-region
       >
         {onLogoClick ? (
-          <Tooltip
-            label={logoLabel}
-            side="bottom"
-            align="left"
-            className={collapsed ? '' : '-m-1.5'}
-          >
+          <Tooltip label={logoLabel} side="bottom" align="left" className="flex">
             <button
               type="button"
               onClick={onLogoClick}
               className={cn(
-                'm3-state gravity-press-soft flex items-center rounded-[16px] text-left transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-                collapsed ? 'justify-center p-0' : 'gap-3 p-1.5'
+                'm3-state gravity-press-soft flex items-center rounded-[16px] p-0 text-left transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                collapsed ? 'gap-0' : 'gap-3'
               )}
               aria-label={logoLabel}
             >
@@ -543,72 +557,35 @@ const Sidebar = memo(function Sidebar({
         </div>
       )}
 
-      {/* 底部操作区 */}
+      {/* 底部操作区：与主导航共用同一个 NavItem，收起动画（宽度 / 高度 / 文字收放）完全一致 */}
       <div className="mt-3 space-y-1 border-t border-[color:var(--hairline)] pt-3">
-        <Tooltip
+        <NavItem
+          icon={collapsed ? PanelLeftOpen : PanelLeftClose}
           label={collapsed ? '展开侧栏' : '收起侧栏'}
-          align="left"
-          className={collapsed ? 'w-full justify-center' : 'w-full'}
-        >
-          <button
-            type="button"
-            onClick={toggleSidebarCollapsed}
-            className={cn(
-              NAV_ITEM_BASE,
-              collapsed ? 'mx-auto h-11 w-11 justify-center p-0' : 'w-full gap-3 py-2 pl-2 pr-4',
-              'text-zinc-400 hover:text-white'
-            )}
-            aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
-            aria-pressed={collapsed}
-          >
-            <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors group-hover:text-zinc-200">
-              {collapsed ? (
-                <PanelLeftOpen size={18} strokeWidth={2} />
-              ) : (
-                <PanelLeftClose size={18} strokeWidth={2} />
-              )}
-            </span>
-            <span
-              aria-hidden={collapsed || undefined}
-              className={cn(
-                'overflow-hidden whitespace-nowrap text-left transition-[max-width,opacity] duration-200 ease-out',
-                collapsed ? 'max-w-0 opacity-0' : 'max-w-[140px] opacity-100'
-              )}
-            >
-              收起侧栏
-            </span>
-          </button>
-        </Tooltip>
+          active={false}
+          onClick={toggleSidebarCollapsed}
+          primaryColor={primaryColor}
+          collapsed={collapsed}
+          ariaLabel={collapsed ? '展开侧栏' : '收起侧栏'}
+          ariaPressed={collapsed}
+          tooltip={collapsed ? '展开侧栏' : '收起侧栏'}
+          tooltipAlways
+          tooltipSide="top"
+        />
         {onShowShortcuts && (
-          <Tooltip
-            label={`键盘快捷键 (${MOD_KEY_LABEL}/)`}
-            align="left"
-            className={collapsed ? 'w-full justify-center' : 'w-full'}
-          >
-            <button
-              onClick={onShowShortcuts}
-              onPointerEnter={onPrefetchView ? () => onPrefetchView('settings') : undefined}
-              className={cn(
-                NAV_ITEM_BASE,
-                collapsed ? 'mx-auto h-11 w-11 justify-center p-0' : 'w-full gap-3 py-2 pl-2 pr-4',
-                'text-zinc-400 hover:text-white'
-              )}
-              aria-label="键盘快捷键"
-            >
-              <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors group-hover:text-zinc-200">
-                <Keyboard size={18} strokeWidth={2} />
-              </span>
-              <span
-                aria-hidden={collapsed || undefined}
-                className={cn(
-                  'overflow-hidden whitespace-nowrap text-left transition-[max-width,opacity] duration-200 ease-out',
-                  collapsed ? 'max-w-0 opacity-0' : 'max-w-[140px] opacity-100'
-                )}
-              >
-                快捷键
-              </span>
-            </button>
-          </Tooltip>
+          <NavItem
+            icon={Keyboard}
+            label="快捷键"
+            active={false}
+            onClick={onShowShortcuts}
+            primaryColor={primaryColor}
+            collapsed={collapsed}
+            ariaLabel="键盘快捷键"
+            tooltip={`键盘快捷键 (${MOD_KEY_LABEL}/)`}
+            tooltipAlways
+            tooltipSide="top"
+            onPrefetch={onPrefetchView ? () => onPrefetchView('settings') : undefined}
+          />
         )}
         <NavItem
           icon={Settings}

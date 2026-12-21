@@ -1,17 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  Copy,
-  Eye,
-  EyeOff,
-  FolderOpen,
-  Heart,
-  Info,
-  ListPlus,
-  ListStart,
-  Plus,
-  X,
-} from 'lucide-react'
+import { Eye, EyeOff, FolderOpen, Heart, Info, ListPlus, ListStart, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useSongMenuStore } from '../stores/songMenuStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -22,7 +11,6 @@ import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { cn } from '../utils/cn'
 import { isMacOS } from '../utils/platform'
-import { copyTextToClipboard } from '../utils/clipboard'
 import api from '../api'
 import type { Song } from '../types'
 import SongPropertiesDialog from './SongPropertiesDialog'
@@ -96,12 +84,6 @@ export default function SongContextMenu() {
   }, [menu, close])
 
   const revealLabel = isMacOS ? '在访达中显示' : '在资源管理器中显示'
-
-  const copyText = async (text: string, successMessage: string) => {
-    const ok = await copyTextToClipboard(text)
-    if (ok) toast.success(successMessage)
-    else toast.error('复制失败')
-  }
 
   const menuNode = menu
     ? (() => {
@@ -236,34 +218,6 @@ export default function SongContextMenu() {
                 </button>
               </>
             )}
-
-            <button
-              type="button"
-              role="menuitem"
-              className={ITEM_CLASS}
-              onClick={() =>
-                run(
-                  () =>
-                    void copyText(
-                      songs.map((song) => `${song.title} - ${song.artist}`).join('\n'),
-                      `已复制歌名 - 歌手${suffix}`
-                    )
-                )
-              }
-            >
-              <Copy size={15} className="text-zinc-400 flex-shrink-0" />
-              <span>复制歌名 - 歌手{suffix}</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              className={ITEM_CLASS}
-              onClick={() => run(() => void copyText(paths.join('\n'), `已复制文件路径${suffix}`))}
-            >
-              <Copy size={15} className="text-zinc-400 flex-shrink-0" />
-              <span>复制文件路径{suffix}</span>
-            </button>
 
             {menu.onRemoveFromPlaylist && (
               <>

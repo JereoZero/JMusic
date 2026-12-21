@@ -107,6 +107,16 @@ const MAXIMIZE_EXIT_POLL_ATTEMPTS: u32 = 20;
 const MAXIMIZE_EXIT_POLL_MS: u64 = 30;
 const MAXIMIZE_EXIT_SETTLE_MS: u64 = 60;
 
+/// 查询窗口当前是否处于系统全屏或最大化状态。
+/// mini 模式不支持全屏：前端在 mini 期间监测到 true 会立即切回正常模式。
+#[tauri::command]
+pub async fn is_window_fullscreen_or_maximized(app: tauri::AppHandle) -> Result<bool, String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(false);
+    };
+    Ok(window.is_fullscreen().unwrap_or(false) || window.is_maximized().unwrap_or(false))
+}
+
 /// 进入 mini 模式前准备窗口（macOS / Windows / Linux 通用）：
 /// 1. 如果处于系统全屏（macOS 原生全屏 / Windows setFullscreen），先退出全屏并等待系统完成切换；
 /// 2. 如果窗口处于最大化（Windows Win+↑ / macOS 缩放），先还原；
@@ -157,7 +167,7 @@ pub async fn prepare_mini_window(app: tauri::AppHandle) -> Result<bool, String> 
     }
 
     if changed {
-        tracing::info!("Prepared main window for mini mode (exited fullscreen/maximized)");
+        tracing::info!("Prepared main window (exited fullscreen/maximized)");
     }
     Ok(changed)
 }

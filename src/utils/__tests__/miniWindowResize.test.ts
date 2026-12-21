@@ -86,4 +86,37 @@ describe('computeMiniResizeFrame', () => {
       })
     ).toEqual({ side: 300, offsetX: 0, offsetY: 0 })
   })
+
+  it('支持最大边长限制：放大到上限后不再增长，偏移按实际生效边长计算', () => {
+    expect(
+      computeMiniResizeFrame({
+        handle: 'se',
+        startSide: 960,
+        dx: 200,
+        dy: 0,
+        minSide: 240,
+        maxSide: 1000,
+      })
+    ).toEqual({ side: 1000, offsetX: 0, offsetY: 0 })
+    expect(
+      computeMiniResizeFrame({
+        handle: 'nw',
+        startSide: 960,
+        dx: -200,
+        dy: -200,
+        minSide: 240,
+        maxSide: 1000,
+      })
+    ).toEqual({ side: 1000, offsetX: -40, offsetY: -40 })
+    expect(
+      computeMiniResizeFrame({
+        handle: 'e',
+        startSide: 1000,
+        dx: 120,
+        dy: 0,
+        minSide: 240,
+        maxSide: 1000,
+      })
+    ).toEqual({ side: 1000, offsetX: 0, offsetY: 0 })
+  })
 })

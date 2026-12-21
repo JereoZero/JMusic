@@ -220,6 +220,32 @@ html.mini-mode body {
   pointer-events: none;
 }
 
+/* 侧栏导航项：比通用 .m3-state 更强一点的悬停反馈（图标轻微放大 + 柔和光环），
+   收起 / 展开过程中按钮尺寸和内容都使用同一组过渡参数。 */
+.sidebar-nav-item:hover::before {
+  opacity: 0.14;
+}
+
+.sidebar-nav-item:active::before {
+  opacity: 0.22;
+}
+
+.sidebar-nav-item .sidebar-nav-icon {
+  transition:
+    transform 260ms var(--md-ease-gravity-snap),
+    color 200ms linear,
+    box-shadow 260ms var(--md-ease-emphasized);
+}
+
+.sidebar-nav-item:hover .sidebar-nav-icon {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.sidebar-nav-item:active .sidebar-nav-icon {
+  transform: scale(0.94);
+}
+
 /* 轻量按压反馈：只改 transform（合成器层），配合 .m3-state 的 280ms 回弹过渡；
    用于图标按钮 / 菜单项 / 小胶囊按钮等没有单独按压态的基础操作。 */
 .gravity-press:not(.m3-state),

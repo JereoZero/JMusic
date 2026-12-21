@@ -162,4 +162,12 @@ describe('歌曲加入歌单入口', () => {
     expect(onPlay).not.toHaveBeenCalled()
     expect(usePlaylistDialogStore.getState().dialog).toBeNull()
   })
+
+  it('右键菜单不再包含复制歌名-歌手与复制文件路径', () => {
+    renderList()
+    fireEvent.contextMenu(rowOf('歌曲 1'), { clientX: 80, clientY: 90 })
+    expect(screen.getByRole('menu', { name: '歌曲操作' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /复制歌名/ })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: /复制文件路径/ })).toBeNull()
+  })
 })

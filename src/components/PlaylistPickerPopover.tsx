@@ -35,7 +35,11 @@ export default function PlaylistPickerPopover() {
     : Math.min(POPOVER_WIDTH, availableWidth)
 
   const ref = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const [position, setPosition] = useState<{
+    left: number
+    top: number
+    maxHeight: number
+  } | null>(null)
 
   useLayoutEffect(() => {
     if (!kind) {
@@ -46,13 +50,20 @@ export default function PlaylistPickerPopover() {
     const place = () => {
       const el = ref.current
       const w = el?.offsetWidth || width
-      const h = el?.offsetHeight || (isAddSongs ? 520 : 260)
+      // scrollHeight 是未受 maxHeight 约束时的自然高度；offsetHeight 在高度被压缩后不再代表内容高度。
+      // 仅当还没量到尺寸（如首帧 / 测试环境）时退回估算值，避免给内容很少的浮层强加最小高度。
+      const measuredH = Math.max(el?.scrollHeight || 0, el?.offsetHeight || 0)
+      const naturalH = measuredH > 0 ? measuredH : isAddSongs ? 480 : 260
+      const viewportH = window.innerHeight
+      const maxViewportH = Math.max(120, viewportH - EDGE * 2)
 
       if (!anchor) {
         // 没有锚点：视口中央的小面板，不铺满屏幕、不带遮罩
+        const h = Math.min(naturalH, maxViewportH)
         setPosition({
           left: Math.max(EDGE, (window.innerWidth - w) / 2),
-          top: Math.max(EDGE, (window.innerHeight - h) / 2),
+          top: Math.max(EDGE, (viewportH - h) / 2),
+          maxHeight: maxViewportH,
         })
         return
       }
@@ -64,13 +75,24 @@ export default function PlaylistPickerPopover() {
       }
       left = Math.max(EDGE, left)
 
-      let top = anchor.bottom + GAP
-      if (top + h > window.innerHeight - EDGE) {
-        const above = anchor.top - GAP - h
-        top = above >= EDGE ? above : Math.max(EDGE, window.innerHeight - h - EDGE)
+      const belowTop = anchor.bottom + GAP
+      const spaceBelow = viewportH - EDGE - belowTop
+      const spaceAbove = anchor.top - GAP - EDGE
+      const fitsBelow = naturalH <= spaceBelow
+      const fitsAbove = naturalH <= spaceAbove
+      // 优先在按钮下方展开；下方不够且上方也不够时，选空间更大的一侧并限制浮层高度
+      // （而不是把浮层甩到视口最顶部/最底部，看起来远离点击位置）
+      const placeBelow = fitsBelow || (!fitsAbove && spaceBelow >= spaceAbove)
+      const available = Math.max(0, placeBelow ? spaceBelow : spaceAbove)
+      const maxHeight = Math.min(maxViewportH, Math.max(140, available))
+      const renderedHeight = Math.min(naturalH, maxHeight)
+      let top = placeBelow ? belowTop : anchor.top - GAP - renderedHeight
+      if (top + maxHeight > viewportH - EDGE) {
+        top = Math.max(EDGE, viewportH - EDGE - maxHeight)
       }
+      if (top < EDGE) top = EDGE
 
-      setPosition({ left, top })
+      setPosition({ left, top, maxHeight })
     }
 
     place()
@@ -161,7 +183,7 @@ export default function PlaylistPickerPopover() {
         left,
         top,
         width: `${width}px`,
-        maxHeight: 'calc(100vh - 16px)',
+        maxHeight: `${position?.maxHeight ?? Math.max(120, (typeof window !== 'undefined' ? window.innerHeight : 800) - 16)}px`,
         visibility: position ? 'visible' : 'hidden',
       }}
       className="z-[110] p-2.5 overflow-y-auto overscroll-contain rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-card-in"

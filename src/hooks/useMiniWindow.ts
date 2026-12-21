@@ -9,6 +9,9 @@ export const MINI_WINDOW_SIZE = 320
 /** mini 模式窗口最小边长：要容纳底部 5 个悬浮按钮（随机 / 上一首 / 播放 / 下一首 / 喜欢） */
 export const MINI_MIN_WINDOW_SIZE = 240
 
+/** mini 模式窗口最大边长：超过后封面会撑得过大且容易和系统全屏/最大化混淆，统一封顶 */
+export const MINI_MAX_WINDOW_SIZE = 1000
+
 /** 记住用户上次调整后的 mini 正方形边长（逻辑像素），下次进入 mini 直接沿用 */
 export const MINI_SIZE_STORAGE_KEY = 'jlocal:mini-window-size'
 
@@ -18,7 +21,7 @@ export function readSavedMiniSize(): number {
     if (!raw) return MINI_WINDOW_SIZE
     const value = Number(raw)
     if (!Number.isFinite(value) || value <= 0) return MINI_WINDOW_SIZE
-    return Math.max(MINI_MIN_WINDOW_SIZE, Math.round(value))
+    return Math.min(MINI_MAX_WINDOW_SIZE, Math.max(MINI_MIN_WINDOW_SIZE, Math.round(value)))
   } catch {
     return MINI_WINDOW_SIZE
   }
@@ -29,7 +32,7 @@ export function saveMiniSize(side: number): void {
   try {
     localStorage.setItem(
       MINI_SIZE_STORAGE_KEY,
-      String(Math.max(MINI_MIN_WINDOW_SIZE, Math.round(side)))
+      String(Math.min(MINI_MAX_WINDOW_SIZE, Math.max(MINI_MIN_WINDOW_SIZE, Math.round(side))))
     )
   } catch {
     // localStorage 不可用时忽略，仅影响下次进入 mini 的默认边长
@@ -82,6 +85,19 @@ async function prepareWindowForMini(): Promise<void> {
 }
 
 /**
+ * 查询窗口是否处于系统全屏 / 最大化。
+ * mini 模式不支持全屏：Windows 点击全屏 / 最大化后前端据此自动切回主模式。
+ */
+async function isWindowFullscreenOrMaximized(): Promise<boolean> {
+  try {
+    return await invoke<boolean>('is_window_fullscreen_or_maximized')
+  } catch (e) {
+    console.error('检测窗口全屏/最大化状态失败:', e)
+    return false
+  }
+}
+
+/**
  * mini 模式下的窗口形态切换：
  * - 窗口缩成一张专辑图的大小，并把最小尺寸限制放宽（否则 900×600 的下限会挡住缩小）
  * - 给 <html> 挂 `mini-mode` 类，让页面背景变透明 —— 透明窗口 + 内容圆角才能做出
@@ -102,8 +118,10 @@ export interface MiniWindowState {
   normalReady: boolean
 }
 
-export function useMiniWindow(miniMode: boolean): MiniWindowState {
+export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniWindowState {
   const restoreRef = useRef<{ width: number; height: number } | null>(null)
+  const autoExitRef = useRef(onAutoExit)
+  autoExitRef.current = onAutoExit
   const [miniReady, setMiniReady] = useState(false)
   const [normalReady, setNormalReady] = useState(true)
 
@@ -191,25 +209,45 @@ export function useMiniWindow(miniMode: boolean): MiniWindowState {
             // 当前这次 resize 已开始处理，清空排队值；静默期里新到的 resize 会重新写入 lastPayload
             lastPayload = null
             enforcing = true
+            let autoExited = false
             try {
               const scale = await win.scaleFactor()
               if (cancelled || !(scale > 0) || !Number.isFinite(scale)) return
               const w = payload.width / scale
               const h = payload.height / scale
               if (!isValidSize(w, h)) return
-              if (Math.abs(w - h) >= 1) {
-                const side = Math.round(Math.max(w, h, MINI_MIN_WINDOW_SIZE))
+              // 超出上限或变成非正方形都可能是系统全屏/最大化（小屏幕高缩放下宽度可能不到
+              // 1000，因此不能只看上限）：mini 不支持全屏，命中后立刻切回主模式
+              const mayBeSystemFullscreen =
+                Math.max(w, h) > MINI_MAX_WINDOW_SIZE + 0.5 || Math.abs(w - h) >= 1
+              if (mayBeSystemFullscreen) {
+                const fullscreenOrMaximized = await isWindowFullscreenOrMaximized()
+                if (cancelled) return
+                if (fullscreenOrMaximized) {
+                  autoExited = true
+                  lastPayload = null
+                  autoExitRef.current?.()
+                  return
+                }
+              }
+              const exceedsMax = Math.max(w, h) > MINI_MAX_WINDOW_SIZE + 0.5
+              if (Math.abs(w - h) >= 1 || exceedsMax) {
+                const side = Math.round(
+                  Math.min(MINI_MAX_WINDOW_SIZE, Math.max(w, h, MINI_MIN_WINDOW_SIZE))
+                )
                 if (!isValidSize(side, side)) return
                 await win.setSize(new LogicalSize(side, side))
                 if (!cancelled) saveMiniSize(side)
               } else {
-                // 已经是正方形：记下用户拖到的边长，下次进入 mini 沿用
-                saveMiniSize(Math.round(Math.max(w, h, MINI_MIN_WINDOW_SIZE)))
+                // 已经是正方形且未超上限：记下用户拖到的边长，下次进入 mini 沿用
+                saveMiniSize(
+                  Math.min(MINI_MAX_WINDOW_SIZE, Math.round(Math.max(w, h, MINI_MIN_WINDOW_SIZE)))
+                )
               }
             } catch (e) {
               console.error('mini 模式保持正方形窗口失败:', e)
             } finally {
-              if (!cancelled) {
+              if (!cancelled && !autoExited) {
                 // 拉回后留一小段静默期，期间到达的最新 resize 值排队到静默期结束再处理，
                 // 既不会陷入「setSize → resize → 再 setSize」的抖动，也不会丢掉最后一次拖拽
                 quietTimer = window.setTimeout(() => {
@@ -262,6 +300,10 @@ export function useMiniWindow(miniMode: boolean): MiniWindowState {
 
     void (async () => {
       try {
+        // 如果在 mini 期间被系统最大化/全屏（例如 Windows 标题栏最大化或双击标题栏），
+        // 必须先退出全屏/最大化，否则直接 setSize 恢复尺寸不会生效
+        await prepareWindowForMini()
+        if (cancelled) return
         // 恢复原生缩放与正常最小尺寸互不依赖，并行发出；各自 catch 避免一项失败阻塞另一项
         await Promise.all([
           win.setResizable(true).catch((e) => {

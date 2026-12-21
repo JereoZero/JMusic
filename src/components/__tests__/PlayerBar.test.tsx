@@ -94,4 +94,17 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     fireEvent.click(screen.getByText('故事的小黄花，从出生那年就飘着'))
     expect(onToggleLyrics).toHaveBeenCalledTimes(3)
   })
+
+  it('侧栏收起时底栏左侧内边距走平滑过渡，封面与信息区都有明显的歌词入口反馈', () => {
+    const { container } = render(<PlayerBar onToggleLyrics={vi.fn()} />)
+    const bar = container.querySelector('[data-player-bar]') as HTMLElement
+    expect(bar).toHaveClass('transition-[padding-left,background-color]')
+    expect(bar).toHaveClass('duration-300')
+
+    const coverBtn = screen.getByRole('button', { name: '打开歌词' })
+    const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
+    expect(coverBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
+    expect(infoBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
+    expect(infoBtn).toHaveClass('hover:bg-white/[0.08]')
+  })
 })

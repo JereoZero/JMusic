@@ -16,6 +16,8 @@ export interface MiniResizeFrameInput {
   dx: number
   dy: number
   minSide: number
+  /** 可选最大边长（逻辑像素），默认不限制 */
+  maxSide?: number
 }
 
 export interface MiniResizeFrame {
@@ -54,9 +56,15 @@ export function computeMiniResizeFrame({
   dx,
   dy,
   minSide,
+  maxSide,
 }: MiniResizeFrameInput): MiniResizeFrame {
   const rawSide = startSide + rawSideDelta(handle, dx, dy)
-  const side = Math.max(minSide, Math.round(Number.isFinite(rawSide) ? rawSide : startSide))
+  const upper =
+    typeof maxSide === 'number' && Number.isFinite(maxSide) && maxSide > 0
+      ? maxSide
+      : Number.POSITIVE_INFINITY
+  const clamped = Math.max(minSide, Math.round(Number.isFinite(rawSide) ? rawSide : startSide))
+  const side = Math.min(upper, clamped)
   // 用实际生效的边长计算原点偏移，触底最小值时原点不会继续漂移
   const applied = side - startSide
   const offsetX = handle.includes('w') ? -applied : 0

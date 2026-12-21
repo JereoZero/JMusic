@@ -7,7 +7,7 @@ import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { getOnPrimary } from '../config/themes'
 import { APP_CONFIG } from '../config'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
-import { Heart, Eye, EyeOff, ListMusic, Plus } from 'lucide-react'
+import { Heart, Eye, EyeOff, ListMusic, Plus, MicVocal } from 'lucide-react'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useUiStore } from '../stores/uiStore'
 import { useCurrentLyricLine } from '../hooks'
@@ -81,7 +81,7 @@ export default function PlayerBar({
       <div
         data-player-bar
         className={cn(
-          'h-[76px] flex items-center justify-between bg-[var(--surface-1)] border-t border-[color:var(--hairline)] transition-colors duration-300',
+          'h-[76px] flex items-center justify-between bg-[var(--surface-1)] border-t border-[color:var(--hairline)] transition-[padding-left,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
           // 左侧封面与侧栏保持同一轴线：
           // - 侧栏收起（68px 图标栏）：封面 48px 居中 → 左右各 10px，中心与图标列中心 34px 重合
           // - 侧栏展开（192px）：封面左缘对齐侧栏 Logo / 导航文字（12px 内边距 + 8px 内缩 = 20px）
@@ -106,7 +106,7 @@ export default function PlayerBar({
               aria-label="打开歌词"
               className={cn(
                 'pb-btn group relative w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer',
-                'bg-white/5 border border-white/10',
+                'bg-white/5 border border-white/10 hover:border-white/30',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
                 flashClass('cover')
               )}
@@ -125,15 +125,20 @@ export default function PlayerBar({
                   </svg>
                 </span>
               )}
-              {/* 封面 hover 遮罩（.m3-state 的负 z-index 状态层会被不透明图片遮住） */}
+              {/* 封面 hover 遮罩 + 歌词图标：不透明图片会挡住状态层，这里给明显的可点击反馈 */}
               <span
                 aria-hidden
                 className={cn(
-                  'pointer-events-none absolute inset-0',
+                  'pointer-events-none absolute inset-0 flex items-center justify-center',
                   'bg-[var(--scrim-soft)] opacity-0 transition-opacity duration-150',
                   'group-hover:opacity-100 group-focus-visible:opacity-100'
                 )}
-              />
+              >
+                <MicVocal
+                  size={18}
+                  className="translate-y-1 scale-75 text-white opacity-0 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 group-focus-visible:opacity-100"
+                />
+              </span>
             </button>
           </Tooltip>
           <Tooltip label="打开歌词" align="left" className="min-w-0 flex-1">
@@ -143,8 +148,9 @@ export default function PlayerBar({
               onClick={() => onToggleLyrics?.()}
               aria-label={`打开歌词：${currentSong?.title || '未在播放'}`}
               className={cn(
-                'group flex h-[56px] w-full min-w-0 cursor-pointer items-center rounded-[12px] px-2 -mx-2 text-left',
-                'transition-colors duration-150 hover:bg-white/[0.04]',
+                'group flex h-[56px] w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] px-2 -mx-2 text-left',
+                'transition-[background-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                'hover:bg-white/[0.08] active:scale-[0.985]',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40'
               )}
             >
@@ -162,6 +168,11 @@ export default function PlayerBar({
                   </span>
                 )}
               </span>
+              <MicVocal
+                size={15}
+                aria-hidden
+                className="flex-shrink-0 -translate-x-1 text-zinc-400 opacity-0 transition-[opacity,transform,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0 group-hover:text-white group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:text-white group-focus-visible:opacity-100"
+              />
             </button>
           </Tooltip>
         </div>

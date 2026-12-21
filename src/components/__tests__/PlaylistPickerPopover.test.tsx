@@ -93,10 +93,38 @@ describe('加入歌单浮层', () => {
     expect(popover.style.width).toBe('280px')
     expect(container.querySelector('.fixed.inset-0')).toBeNull()
     expect(document.querySelector('.fixed.inset-0')).toBeNull()
+    // 锚点矩形 (400,300)-(432,332)，默认贴在按钮下方左对齐（间隔 8px）
+    expect(popover.style.left).toBe('400px')
+    expect(popover.style.top).toBe('340px')
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /通勤/ })).toBeInTheDocument()
     })
+  })
+
+  it('上下空间都不足时贴着按钮并限制浮层高度，而不是甩到视口边缘', async () => {
+    const originalInnerHeight = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 420 })
+    try {
+      usePlaylistDialogStore.setState({
+        dialog: {
+          kind: 'add',
+          paths: ['/music/a.mp3'],
+          anchor: { left: 400, top: 180, right: 432, bottom: 212 },
+        },
+      })
+      render(<PlaylistPickerPopover />)
+      const popover = screen.getByRole('dialog', { name: '添加到歌单' })
+      // 下方 192px > 上方 164px → 仍在按钮下方展开，高度限制到 192px 内部滚动
+      expect(popover.style.top).toBe('220px')
+      expect(popover.style.maxHeight).toBe('192px')
+      expect(screen.queryByRole('dialog', { name: '添加到歌单' })).toBeInTheDocument()
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        value: originalInnerHeight,
+      })
+    }
   })
 
   it('浮层表面色参考底边栏深度（--surface-2 / --surface-3 来自底栏专辑色）', () => {

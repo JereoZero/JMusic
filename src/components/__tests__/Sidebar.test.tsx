@@ -161,6 +161,26 @@ describe('Sidebar', () => {
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
     })
 
+    it('底部收起 / 快捷键 / 设置与主导航共用同一套收起结构与尺寸', () => {
+      const { container } = render(<Sidebar {...defaultProps} onShowShortcuts={vi.fn()} />)
+      const root = container.firstElementChild as HTMLElement
+      for (const name of ['收起侧栏', '键盘快捷键', '设置', '专辑']) {
+        const btn = screen.getByRole('button', { name })
+        expect(btn).toHaveClass('sidebar-nav-item')
+        expect(btn).toHaveClass('h-11')
+      }
+
+      fireEvent.contextMenu(root)
+      for (const name of ['展开侧栏', '键盘快捷键', '设置', '专辑']) {
+        const btn = screen.getByRole('button', { name })
+        expect(btn).toHaveClass('sidebar-nav-item')
+        expect(btn).toHaveClass('h-11')
+        expect(btn).toHaveClass('w-11')
+        // 统一由 Tooltip 的块级 flex 容器包裹，避免 inline-flex 基线造成间距不一致
+        expect(btn.parentElement?.className).toContain('!flex')
+      }
+    })
+
     it('悬停导航下方空白区提示「右键切换侧栏状态」，右键该区域切换收起状态', () => {
       const { container } = render(<Sidebar {...defaultProps} onBlankClick={vi.fn()} />)
       const root = container.firstElementChild as HTMLElement

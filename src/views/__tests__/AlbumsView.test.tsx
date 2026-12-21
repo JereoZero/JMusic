@@ -299,6 +299,21 @@ describe('AlbumsView', () => {
     randomSpy.mockRestore()
   })
 
+  it('专辑详情顶栏「正在播放」使用与其他界面一致的大号按钮，并位于搜索框左侧', () => {
+    render(<AlbumsView />)
+    switchToAlbums()
+    fireEvent.click(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' }))
+
+    const nowPlaying = screen.getByRole('button', { name: '正在播放' })
+    const input = screen.getByLabelText('在专辑内搜索歌曲')
+    expect(nowPlaying).toHaveTextContent('正在播放')
+    expect(nowPlaying).toHaveClass('h-10')
+    expect(nowPlaying).not.toHaveClass('w-9')
+    expect(
+      nowPlaying.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
   it('点击专辑详情左侧封面也会随机起点播放整张专辑', () => {
     const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)

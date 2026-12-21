@@ -295,6 +295,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(card).not.toBeNull()
     fireEvent.contextMenu(card as HTMLElement, { clientX: 120, clientY: 80 })
     expect(screen.getByRole('menu', { name: '歌单操作' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /导出为 M3U/ })).toBeNull()
 
     fireEvent.click(screen.getByRole('menuitem', { name: /切换歌单封面/ }))
     expect(await screen.findByRole('dialog', { name: '切换歌单封面' })).toBeInTheDocument()

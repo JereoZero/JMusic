@@ -15,6 +15,14 @@ All notable changes to JlocalMusic will be documented in this file.
 - **`jlocal-cli` 控制命令**：只读查询（`status` / `search` / `playlists list|show`）、基础播放（`play song|playlist` / `pause` / `resume` / `toggle` / `next` / `prev`）、音量（`volume set|up|down`）、进度（`forward` / `backward` / `seek`）、播放模式（`mode set list|loop|shuffle|hot` / `mode next`）、歌词（`lyrics open|close|style 1|2|3`）与 mini（`mini enter|exit`）；不返回文件路径，不开放删除、写入歌单、设置、文件、代码或系统命令
 - **版本号升级至 1.1.0**（`package.json` / `tauri.conf.json` / `Cargo.toml` / `src/config` / 锁文件），后续开发沿 1.1 版本线继续；本轮未生成 zip 与桌面 app
 - **验证**：`npm run check` 全绿；前端 66 文件 595 项测试通过；Rust 216 passed / 1 ignored，`jlocal-cli` 5 passed，`cargo fmt --check` 通过
+- **mini 尺寸上限与全屏退回主模式**：新增 `MINI_MAX_WINDOW_SIZE = 1000`，记住的边长、拖拽缩放与窗口 resize 校正统一钳制在 1000×1000 以内；Rust 侧新增 `is_window_fullscreen_or_maximized` 命令，mini 期间检测到系统全屏 / 最大化（包括高缩放下宽度不足 1000 的最大化）时自动调用退出流程切回主模式，退出恢复尺寸前先退出全屏 / 最大化，避免 Windows 拉伸崩坏
+- **修复 Windows mini 双击封面无法退出**：`useDragRegion` 在 Windows 上改为按下后移动超过 6px 才调用 `startDragging()`（macOS / Linux 保持按下即拖，避免 `performWindowDragWithEvent` 失去 mouseDown 上下文），双击封面 / 顶部空白不再被系统移动循环吞掉
+- **精简右键菜单**：歌曲右键移除「复制歌名 - 歌手」「复制文件路径」（歌曲属性弹窗里的复制路径仍保留）；歌单卡片右键移除「导出为 M3U…」（歌单详情工具栏的导出按钮仍保留）
+- **加入歌单浮层贴锚点**：`PlaylistPickerPopover` 按浮层自然高度（`scrollHeight`）与上下可用空间动态决定展开方向，空间都不足时选择空间更大的一侧并把 `maxHeight` 限制为该侧可用高度、内部滚动，不再被甩到视口顶部 / 底部
+- **侧栏 / 底栏反馈与收起动画**：底部「收起侧栏 / 快捷键 / 设置」与主导航共用同一个 `NavItem`，统一 44px 高度、圆球尺寸与文字收放曲线；Logo 容器与按钮同步过渡，图标悬停增加放大 + 柔和光环、按压回弹；侧栏收起时底栏左侧内边距平滑过渡让专辑封面滑动而非直接跳变，封面增加悬停边框与歌词图标，右侧歌曲信息区增加悬停底色、按压与歌词图标反馈
+- **专辑 / 歌手详情「正在播放」**：由右上角紧凑图标改为与其他视图顶栏一致的大号按钮（`h-10 px-3.5`），并放在搜索框左侧
+- **设置页说明同步**：更新「介绍」页歌词入口、mini 模式（1000×1000 上限、全屏 / 最大化退回主模式、Windows 双击退出）与整窗拖动说明，版本历史补充本轮条目；版本保持 1.1.0
+- **本轮追加验证**：`npm run check` 全绿；前端 67 文件 607 项测试通过；Rust 216 passed / 1 ignored、`jlocal-cli` 5 passed，`cargo fmt --check` 通过；`npm run build` 通过
 
 ## v1.0.2 (2026-12-21)
 

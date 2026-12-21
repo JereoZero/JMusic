@@ -988,7 +988,6 @@ export default function PlaylistsView() {
         onRename={handleContextRename}
         onDelete={handleContextDelete}
         onDuplicate={handleContextDuplicate}
-        onExport={handleExportPlaylist}
       />
     </div>
   )

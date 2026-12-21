@@ -5,6 +5,7 @@ import {
   useMiniWindow,
   MINI_WINDOW_SIZE,
   MINI_MIN_WINDOW_SIZE,
+  MINI_MAX_WINDOW_SIZE,
   MINI_SIZE_STORAGE_KEY,
 } from '../useMiniWindow'
 
@@ -400,5 +401,80 @@ describe('useMiniWindow', () => {
       resolveRestore()
     })
     await waitFor(() => expect(result.current.normalReady).toBe(true))
+  })
+
+  it('mini 边长上限 1000：历史超大存储值与拖拽超出都会被钳制并保存 1000', async () => {
+    localStorage.setItem(MINI_SIZE_STORAGE_KEY, '2500')
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    const entered = mocks.win.setSize.mock.calls[0][0] as LogicalSize
+    expect({ width: entered.width, height: entered.height }).toEqual({
+      width: MINI_MAX_WINDOW_SIZE,
+      height: MINI_MAX_WINDOW_SIZE,
+    })
+
+    const handler = mocks.win.onResized.mock.calls[0][0] as (e: {
+      payload: { width: number; height: number }
+    }) => void
+    // 物理 3000×3000 / scale 2 → 逻辑 1500×1500，应钳制到 1000×1000
+    handler({ payload: { width: 3000, height: 3000 } })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
+    const clamped = mocks.win.setSize.mock.calls[1][0] as LogicalSize
+    expect({ width: clamped.width, height: clamped.height }).toEqual({
+      width: 1000,
+      height: 1000,
+    })
+    await waitFor(() => expect(localStorage.getItem(MINI_SIZE_STORAGE_KEY)).toBe('1000'))
+  })
+
+  it('mini 期间被系统最大化 / 全屏（即使小屏逻辑宽度小于 1000）会自动调用退出回调', async () => {
+    const onAutoExit = vi.fn()
+    mocks.invoke.mockImplementation(
+      async (cmd: string) => cmd === 'is_window_fullscreen_or_maximized'
+    )
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini, onAutoExit), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    expect(mocks.win.setSize).toHaveBeenCalledTimes(1)
+
+    const handler = mocks.win.onResized.mock.calls[0][0] as (e: {
+      payload: { width: number; height: number }
+    }) => void
+    // 逻辑 800×600（高缩放的 1366 屏幕最大化场景）：非正方形即检查全屏/最大化状态
+    handler({ payload: { width: 1600, height: 1200 } })
+
+    await waitFor(() => expect(onAutoExit).toHaveBeenCalledTimes(1))
+    expect(mocks.invoke.mock.calls.some((c) => c[0] === 'is_window_fullscreen_or_maximized')).toBe(
+      true
+    )
+    // 自动退出时不要继续强行把被最大化的窗口改回正方形
+    expect(mocks.win.setSize).toHaveBeenCalledTimes(1)
+  })
+
+  it('退出 mini 时先调用 prepare_mini_window 退出全屏/最大化，再恢复窗口尺寸', async () => {
+    const order: string[] = []
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'prepare_mini_window') order.push('prepare')
+      return false
+    })
+    mocks.win.setSize.mockImplementation(async () => {
+      order.push('setSize')
+    })
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    order.length = 0
+
+    rerender({ mini: false })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
+    expect(order[0]).toBe('prepare')
+    expect(order).toContain('setSize')
   })
 })

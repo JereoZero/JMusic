@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
-import { MINI_MIN_WINDOW_SIZE, saveMiniSize } from './useMiniWindow'
+import { MINI_MAX_WINDOW_SIZE, MINI_MIN_WINDOW_SIZE, saveMiniSize } from './useMiniWindow'
 import {
   computeMiniResizeFrame,
   type MiniResizeFrame,
@@ -46,7 +46,10 @@ async function flush(state: DragState): Promise<void> {
         }
       }
       if (state.disposed) break
-      const side = Math.max(MINI_MIN_WINDOW_SIZE, Math.round(frame.side))
+      const side = Math.min(
+        MINI_MAX_WINDOW_SIZE,
+        Math.max(MINI_MIN_WINDOW_SIZE, Math.round(frame.side))
+      )
       if (Number.isFinite(side) && side > 0) {
         await win.setSize(new LogicalSize(side, side))
       }
@@ -67,6 +70,7 @@ function schedule(state: DragState, screenX: number, screenY: number): void {
     dx: screenX - state.startScreenX,
     dy: screenY - state.startScreenY,
     minSide: MINI_MIN_WINDOW_SIZE,
+    maxSide: MINI_MAX_WINDOW_SIZE,
   })
   state.lastSide = frame.side
   state.pending = frame
@@ -182,9 +186,9 @@ export function useMiniWindowResize() {
             return
           }
           state.scale = scale
-          state.startSide = Math.max(
-            MINI_MIN_WINDOW_SIZE,
-            Math.round(Math.min(size.width, size.height) / scale)
+          state.startSide = Math.min(
+            MINI_MAX_WINDOW_SIZE,
+            Math.max(MINI_MIN_WINDOW_SIZE, Math.round(Math.min(size.width, size.height) / scale))
           )
           state.startPos = { x: position.x, y: position.y }
           state.lastSide = state.startSide
