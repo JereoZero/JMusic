@@ -23,6 +23,7 @@ All notable changes to JlocalMusic will be documented in this file.
 - **专辑 / 歌手详情「正在播放」**：由右上角紧凑图标改为与其他视图顶栏一致的大号按钮（`h-10 px-3.5`），并放在搜索框左侧
 - **设置页说明同步**：更新「介绍」页歌词入口、mini 模式（1000×1000 上限、全屏 / 最大化退回主模式、Windows 双击退出）与整窗拖动说明，版本历史补充本轮条目；版本保持 1.1.0
 - **本轮追加验证**：`npm run check` 全绿；前端 67 文件 607 项测试通过；Rust 216 passed / 1 ignored、`jlocal-cli` 5 passed，`cargo fmt --check` 通过；`npm run build` 通过
+- **打包修复与 macOS app 导出**：`src-tauri/Cargo.toml` 增加 `default-run = "jlocal"`，修复引入 `jlocal-cli` 后 `tauri build` 将 CLI 识别为 app 可执行文件的问题；重新构建并 ad-hoc 签名导出桌面 `JlocalMusic.app`（v1.1.0，arm64，`CFBundleExecutable = jlocal`）
 
 ## v1.0.2 (2026-12-21)
 
