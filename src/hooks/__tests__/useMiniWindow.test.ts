@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     innerSize: vi.fn(),
     scaleFactor: vi.fn(),
     setMinSize: vi.fn(),
+    setMaxSize: vi.fn(),
     setSize: vi.fn(),
     setResizable: vi.fn(),
     onResized: vi.fn(),
@@ -36,6 +37,7 @@ describe('useMiniWindow', () => {
     mocks.win.innerSize.mockResolvedValue({ width: 2400, height: 1500 })
     mocks.win.scaleFactor.mockResolvedValue(2)
     mocks.win.setMinSize.mockResolvedValue(undefined)
+    mocks.win.setMaxSize.mockResolvedValue(undefined)
     mocks.win.setSize.mockResolvedValue(undefined)
     mocks.win.setResizable.mockResolvedValue(undefined)
     mocks.win.onResized.mockResolvedValue(vi.fn())
@@ -65,6 +67,12 @@ describe('useMiniWindow', () => {
       width: MINI_MIN_WINDOW_SIZE,
       height: MINI_MIN_WINDOW_SIZE,
     })
+    const maxSizeCalls = mocks.win.setMaxSize.mock.calls
+    const maxSize = maxSizeCalls[maxSizeCalls.length - 1]?.[0] as LogicalSize
+    expect({ width: maxSize.width, height: maxSize.height }).toEqual({
+      width: MINI_MAX_WINDOW_SIZE,
+      height: MINI_MAX_WINDOW_SIZE,
+    })
     expect(mocks.win.setResizable).toHaveBeenLastCalledWith(false)
   })
 
@@ -89,6 +97,7 @@ describe('useMiniWindow', () => {
       width: 900,
       height: 600,
     })
+    expect(mocks.win.setMaxSize).toHaveBeenLastCalledWith(null)
     expect(mocks.win.setResizable).toHaveBeenLastCalledWith(true)
     expect(document.documentElement).not.toHaveClass('mini-mode')
   })

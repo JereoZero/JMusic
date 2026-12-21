@@ -7,7 +7,15 @@ import { usePlayerStore } from '../stores/playerStore'
 import type { Song, PlayMode } from '../types'
 import { filterSongs } from '../utils/songUtils'
 import { readImmersiveLyricsStyle, type ImmersiveLyricsStyle } from '../utils/lyricsStyle'
-import { getAgentUiHandlers, type AgentUiSnapshot } from './agentUiBridge'
+import { getAgentUiHandlers, type AgentUiSnapshot, type AgentViewTarget } from './agentUiBridge'
+import {
+  artistKeyOfName,
+  filterArtists,
+  groupSongsByArtist,
+  parseArtists,
+  type Artist,
+} from '../utils/artists'
+import { filterAlbums, groupSongsByAlbum, type Album } from '../utils/albums'
 
 export const AGENT_CONTROL_EVENT = 'agent-control-request'
 
@@ -50,6 +58,138 @@ const LIKED_PLAYLIST_ALIASES = new Set([
 
 function isLikedPlaylistId(playlistId: string): boolean {
   return LIKED_PLAYLIST_ALIASES.has(playlistId.trim())
+}
+
+const AGENT_VIEW_TARGETS = new Set<AgentViewTarget>([
+  'liked',
+  'history',
+  'local',
+  'albums',
+  'artists',
+  'playlists',
+])
+
+function requireOptionalString(value: unknown, field: string, maxChars: number): string {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string') {
+    throw new AgentCommandError('INVALID_ARGUMENT', `${field} 必须是字符串`)
+  }
+  const trimmed = value.trim()
+  if (trimmed.length > maxChars) {
+    throw new AgentCommandError('INVALID_ARGUMENT', `${field} 过长`)
+  }
+  return trimmed
+}
+
+/** 与本地 / 专辑视图同一口径：曲库中未隐藏的歌曲 */
+function getVisibleLibrarySongs(): Song[] {
+  const library = useLibraryStore.getState()
+  return library.songs.filter((song) => !library.hiddenPaths.has(song.path))
+}
+
+function getVisibleArtists(): Artist[] {
+  return groupSongsByArtist(getVisibleLibrarySongs())
+}
+
+function getVisibleAlbums(): Album[] {
+  return groupSongsByAlbum(getVisibleLibrarySongs())
+}
+
+function findArtistMatches(input: string): Artist[] {
+  const artists = getVisibleArtists()
+  const lower = input.trim().toLowerCase()
+  const exact = artists.filter(
+    (artist) => artist.key === lower || artist.name.toLowerCase() === lower
+  )
+  if (exact.length > 0) return exact
+  return filterArtists(artists, input)
+}
+
+function resolveArtist(input: string): Artist {
+  const matches = findArtistMatches(input)
+  if (matches.length === 0) {
+    throw new AgentCommandError('NOT_FOUND', `没有找到歌手「${input}」`)
+  }
+  if (matches.length > 1) {
+    const names = matches
+      .slice(0, 5)
+      .map((artist) => `${artist.name}（${artist.songs.length} 首）`)
+      .join('、')
+    throw new AgentCommandError(
+      'AMBIGUOUS',
+      `匹配到多位歌手：${names}；请提供更完整的歌手名，或先用 artists list 查看`
+    )
+  }
+  return matches[0]
+}
+
+function resolveAlbum(albumInput: string, artistInput: string): Album {
+  const albums = getVisibleAlbums()
+  const lower = albumInput.trim().toLowerCase()
+  let candidates = albums.filter((album) => album.name.toLowerCase() === lower)
+  if (candidates.length === 0) {
+    candidates = filterAlbums(albums, albumInput)
+  }
+  if (artistInput) {
+    const artistKeys = new Set(findArtistMatches(artistInput).map((artist) => artist.key))
+    if (artistKeys.size === 0) {
+      throw new AgentCommandError('NOT_FOUND', `没有找到歌手「${artistInput}」`)
+    }
+    candidates = candidates.filter((album) =>
+      parseArtists(album.artist).some((name) => artistKeys.has(artistKeyOfName(name)))
+    )
+    if (candidates.length === 0) {
+      throw new AgentCommandError(
+        'NOT_FOUND',
+        `没有找到歌手「${artistInput}」的专辑「${albumInput}」`
+      )
+    }
+  }
+  if (candidates.length === 0) {
+    throw new AgentCommandError('NOT_FOUND', `没有找到专辑「${albumInput}」`)
+  }
+  if (candidates.length > 1) {
+    const names = candidates
+      .slice(0, 5)
+      .map((album) => `${album.name} - ${album.artist}（${album.songs.length} 首）`)
+      .join('、')
+    throw new AgentCommandError(
+      'AMBIGUOUS',
+      `匹配到多张专辑：${names}；请同时指定歌手（--artist / artist 参数）`
+    )
+  }
+  return candidates[0]
+}
+
+function artistSummary(artist: Artist) {
+  return {
+    artist_id: artist.key,
+    name: artist.name,
+    song_count: artist.songs.length,
+    album_count: artist.albumCount,
+    total_duration_seconds: round2(artist.totalDuration),
+  }
+}
+
+function albumSummary(album: Album) {
+  return {
+    album: album.name,
+    artist: album.artist,
+    song_count: album.songs.length,
+    total_duration_seconds: round2(album.totalDuration),
+  }
+}
+
+function sortBySongCount<
+  T extends { name?: string; album?: string; artist?: string; songs: Song[] },
+>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const countDiff = b.songs.length - a.songs.length
+    if (countDiff !== 0) return countDiff
+    const aLabel = a.name ?? a.album ?? ''
+    const bLabel = b.name ?? b.album ?? ''
+    return aLabel.localeCompare(bLabel, 'zh-Hans-CN')
+  })
 }
 
 /** 与「我喜欢」视图同一口径：曲库中已喜欢且未隐藏的歌曲 */
@@ -183,6 +323,7 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
           mini_lyrics_open: ui.miniLyricsOpen,
           lyrics_style: style,
           mini: ui.mini,
+          current_view: ui.currentView,
         },
       }
     }
@@ -311,6 +452,125 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
         name: playlist.name,
         queue_length: visible.length,
         started_with: songSummary(visible[0]),
+      }
+    }
+
+    case 'view_open': {
+      const view = raw.view
+      if (typeof view !== 'string' || !AGENT_VIEW_TARGETS.has(view as AgentViewTarget)) {
+        throw new AgentCommandError('INVALID_ARGUMENT', '不支持的界面')
+      }
+      const target = view as AgentViewTarget
+      const ui = requireUi()
+      ui.openView(target)
+      return { view: target }
+    }
+
+    case 'artists_list': {
+      const query = requireOptionalString(raw.query, 'query', 100)
+      const limit = raw.limit === undefined ? 30 : requireInt(raw.limit, 'limit', 1, 100)
+      const artists = query ? filterArtists(getVisibleArtists(), query) : getVisibleArtists()
+      const sorted = sortBySongCount(artists)
+      return {
+        query,
+        total: sorted.length,
+        items: sorted.slice(0, limit).map(artistSummary),
+      }
+    }
+
+    case 'artists_show': {
+      const artistName = requireString(raw.artist, 'artist', 1, 100)
+      const limit = raw.limit === undefined ? 100 : requireInt(raw.limit, 'limit', 1, 200)
+      const artist = resolveArtist(artistName)
+      return {
+        ...artistSummary(artist),
+        total: artist.songs.length,
+        items: artist.songs.slice(0, limit).map(songSummary),
+      }
+    }
+
+    case 'albums_list': {
+      const query = requireOptionalString(raw.query, 'query', 100)
+      const limit = raw.limit === undefined ? 30 : requireInt(raw.limit, 'limit', 1, 100)
+      const albums = query ? filterAlbums(getVisibleAlbums(), query) : getVisibleAlbums()
+      const sorted = sortBySongCount(albums)
+      return {
+        query,
+        total: sorted.length,
+        items: sorted.slice(0, limit).map(albumSummary),
+      }
+    }
+
+    case 'albums_show': {
+      const albumName = requireString(raw.album, 'album', 1, 100)
+      const artistName = requireOptionalString(raw.artist, 'artist', 100)
+      const limit = raw.limit === undefined ? 100 : requireInt(raw.limit, 'limit', 1, 200)
+      const album = resolveAlbum(albumName, artistName)
+      return {
+        ...albumSummary(album),
+        total: album.songs.length,
+        items: album.songs.slice(0, limit).map(songSummary),
+      }
+    }
+
+    case 'artist_open': {
+      const artistName = requireString(raw.artist, 'artist', 1, 100)
+      const artist = resolveArtist(artistName)
+      const ui = requireUi()
+      ui.openArtist(artist.key)
+      return artistSummary(artist)
+    }
+
+    case 'album_open': {
+      const albumName = requireString(raw.album, 'album', 1, 100)
+      const artistName = requireOptionalString(raw.artist, 'artist', 100)
+      const album = resolveAlbum(albumName, artistName)
+      const ui = requireUi()
+      ui.openAlbum(album.key)
+      return albumSummary(album)
+    }
+
+    case 'play_artist': {
+      const artistName = requireString(raw.artist, 'artist', 1, 100)
+      const artist = resolveArtist(artistName)
+      if (artist.songs.length === 0) {
+        throw new AgentCommandError('EMPTY_ARTIST', '该歌手没有可播放的歌曲')
+      }
+      const ui = requireUi()
+      // 先进入歌手详情并停留在那里，再播放全部歌曲，和界面里「进入歌手 → 播放全部」一致
+      ui.openArtist(artist.key)
+      const firstSong = artist.songs[0]
+      const player = usePlayerStore.getState()
+      await player.playSong(firstSong, artist.songs, 'artist', artist.key)
+      if (usePlayerStore.getState().currentSong?.id !== firstSong.id) {
+        throw new AgentCommandError('PLAYBACK_FAILED', '播放歌手歌曲失败')
+      }
+      return {
+        artist: artistSummary(artist),
+        queue_length: artist.songs.length,
+        started_with: songSummary(firstSong),
+      }
+    }
+
+    case 'play_album': {
+      const albumName = requireString(raw.album, 'album', 1, 100)
+      const artistName = requireOptionalString(raw.artist, 'artist', 100)
+      const album = resolveAlbum(albumName, artistName)
+      if (album.songs.length === 0) {
+        throw new AgentCommandError('EMPTY_ALBUM', '该专辑没有可播放的歌曲')
+      }
+      const ui = requireUi()
+      ui.openAlbum(album.key)
+      const firstSong = album.songs[0]
+      const player = usePlayerStore.getState()
+      await player.playSong(firstSong, album.songs, 'album', album.key)
+      if (usePlayerStore.getState().currentSong?.id !== firstSong.id) {
+        throw new AgentCommandError('PLAYBACK_FAILED', '播放专辑失败')
+      }
+      return {
+        album: albumSummary(album),
+        queue_length: album.songs.length,
+        started_with: songSummary(firstSong),
       }
     }
 

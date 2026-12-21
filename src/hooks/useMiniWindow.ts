@@ -187,6 +187,13 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
               .catch((e) => {
                 console.error('进入 mini 模式放宽最小尺寸失败:', e)
               }),
+            // 系统层同时封顶 1000×1000：即使平台未遵守 setResizable(false)（例如系统边缘拖拽 /
+            // 标题栏缩放），原生 NSWindow / Win32 也会拒绝超过上限的尺寸，前端 onResized 再负责拉回 1:1。
+            win
+              .setMaxSize(new LogicalSize(MINI_MAX_WINDOW_SIZE, MINI_MAX_WINDOW_SIZE))
+              .catch((e) => {
+                console.error('进入 mini 模式设置最大尺寸失败:', e)
+              }),
           ])
           // 每次 await 后都重新确认没被退出流程取消，避免迟到的旧进入流程覆盖恢复后的窗口约束
           if (cancelled) return
@@ -314,6 +321,9 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
             .catch((e) => {
               console.error('退出 mini 模式恢复最小窗口尺寸失败:', e)
             }),
+          win.setMaxSize(null).catch((e) => {
+            console.error('退出 mini 模式取消最大尺寸限制失败:', e)
+          }),
         ])
         // 若恢复途中用户又点了进入 mini，后续恢复步骤必须让位给新的进入流程
         if (cancelled) return

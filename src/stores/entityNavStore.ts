@@ -5,6 +5,7 @@ export type EntityNavTarget =
   | { type: 'album'; key: string }
   | { type: 'artist'; key: string }
   | { type: 'playlist'; id: string }
+  | { type: 'browse'; mode: 'albums' | 'artists' }
 
 interface EntityNavState {
   /** 待处理的跳转请求；被 AlbumsView 消费后清空 */

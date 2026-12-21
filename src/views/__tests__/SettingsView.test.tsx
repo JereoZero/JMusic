@@ -278,6 +278,9 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(preview.textContent).toContain('禁止读写代码')
     expect(preview.textContent).toContain('forward [秒]')
     expect(preview.textContent).toContain('mode set <list|loop|shuffle|hot>')
+    expect(preview.textContent).toContain('jlocal-cli play artist')
+    expect(preview.textContent).toContain('jlocal-cli play album')
+    expect(preview.textContent).toContain('jlocal-cli view')
     expect(screen.getByText('禁止删除与写入')).toBeInTheDocument()
     expect(screen.getByText('代码层白名单')).toBeInTheDocument()
 
@@ -296,6 +299,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(copied).toContain('jlocal-cli play playlist liked')
     expect(copied).toContain('jlocal-cli mini lyrics on')
     expect(copied).toContain('mini_lyrics_open')
+    expect(copied).toContain('jlocal-cli play artist')
+    expect(copied).toContain('jlocal-cli play album')
+    expect(copied).toContain('jlocal-cli view <liked|history|local|albums|artists|playlists>')
+    expect(copied).toContain('jlocal-cli artists list')
+    expect(copied).toContain('jlocal-cli albums open')
     expect(screen.getByRole('button', { name: '复制 Agent Skill' })).toHaveTextContent('已复制')
   })
 

@@ -326,55 +326,6 @@ function PlaylistDetail({
     if (firstSong) void playSong(firstSong, sortedItems, 'playlist', playlist.id)
   }, [playSong, sortedItems, playlist.id])
 
-  // 仅当没有搜索且没有按列排序时允许拖拽调整歌单顺序
-  const canReorder = useMemo(
-    () =>
-      !loadingSongs &&
-      songs.length > 1 &&
-      !searchQuery.trim() &&
-      titleSort === 'default' &&
-      artistSort === 'default' &&
-      albumSort === 'default' &&
-      durationSort === 'default',
-    [loadingSongs, songs.length, searchQuery, titleSort, artistSort, albumSort, durationSort]
-  )
-
-  const handleReorder = useCallback(
-    async (fromIndex: number, toIndex: number) => {
-      if (!canReorder) return
-      if (
-        fromIndex < 0 ||
-        fromIndex >= sortedItems.length ||
-        toIndex < 0 ||
-        toIndex >= sortedItems.length ||
-        fromIndex === toIndex
-      ) {
-        return
-      }
-      const nextVisible = [...sortedItems]
-      const [moved] = nextVisible.splice(fromIndex, 1)
-      if (!moved) return
-      nextVisible.splice(toIndex, 0, moved)
-      const visiblePaths = nextVisible.map((song) => song.path)
-      const visibleSet = new Set(visiblePaths)
-      const orderedAllPaths = [
-        ...visiblePaths,
-        ...songs.filter((song) => !visibleSet.has(song.path)).map((song) => song.path),
-      ]
-      const byPath = new Map(songs.map((song) => [song.path, song]))
-      const nextSongs = orderedAllPaths
-        .map((path) => byPath.get(path))
-        .filter((song): song is Song => Boolean(song))
-      setSongs(nextSongs)
-      try {
-        await usePlaylistStore.getState().reorderPlaylistSongs(playlist.id, orderedAllPaths)
-      } catch (error) {
-        handleError(error, '调整歌单顺序')
-      }
-    },
-    [canReorder, sortedItems, songs, playlist.id]
-  )
-
   const restoreRemovedSongs = useCallback(
     async (removedPaths: string[], orderedPaths: string[]) => {
       try {
@@ -435,7 +386,7 @@ function PlaylistDetail({
 
   return (
     <div className="h-full flex flex-col select-none">
-      {/* 顶栏：返回 + 面包屑 + 重命名/删除。px-6 与下方信息头一致，-ml-2/-mr-2 做视觉贴边 */}
+      {/* 顶栏：与其他详情视图一致 —— 返回 + 面包屑，右侧「正在播放」在搜索框左侧 */}
       <div className="px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0" data-drag-region>
         <Tooltip label="返回歌单列表 (Esc)" side="bottom" align="left">
           <button
@@ -448,69 +399,37 @@ function PlaylistDetail({
           </button>
         </Tooltip>
         <span className="eyebrow">歌单</span>
-        <div className="relative group ml-auto min-w-0" style={searchSurfaceVars}>
-          <Search
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
-            size={15}
-          />
-          <input
-            type="text"
-            id="search-input"
-            placeholder="搜索歌曲 / 歌手 / 专辑"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            aria-label="在歌单内搜索歌曲"
-            title="支持中文、拼音全拼或首字母搜索"
-            className={cn(
-              'pl-9 h-9 rounded-full text-[12px] w-40 sm:w-52 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
-              searchInput ? 'pr-8' : 'pr-3'
-            )}
-          />
-          {searchInput && (
-            <button
-              type="button"
-              aria-label="清空搜索"
-              onClick={() => setSearchInput('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
-            >
-              <X size={12} />
-            </button>
-          )}
-        </div>
-        <div className="-mr-2 flex items-center gap-1">
-          <NowPlayingButton compact onClick={locateCurrent} tooltip="定位到正在播放的歌曲" />
-          {onExport && (
-            <Tooltip label="导出为 M3U" side="bottom" align="right">
+        <div className="ml-auto flex items-center gap-2 min-w-0">
+          <NowPlayingButton onClick={locateCurrent} tooltip="定位到正在播放的歌曲" />
+          <div className="relative group min-w-0" style={searchSurfaceVars}>
+            <Search
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
+              size={15}
+            />
+            <input
+              type="text"
+              id="search-input"
+              placeholder="搜索歌曲 / 歌手 / 专辑"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              aria-label="在歌单内搜索歌曲"
+              title="支持中文、拼音全拼或首字母搜索"
+              className={cn(
+                'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
+                searchInput ? 'pr-8' : 'pr-3'
+              )}
+            />
+            {searchInput && (
               <button
                 type="button"
-                onClick={() => onExport(playlist)}
-                className="m3-state gravity-press w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
-                aria-label={`导出歌单 ${playlist.name} 为 M3U`}
+                aria-label="清空搜索"
+                onClick={() => setSearchInput('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
               >
-                <Download size={15} />
+                <X size={12} />
               </button>
-            </Tooltip>
-          )}
-          <Tooltip label="重命名歌单" side="bottom" align="right">
-            <button
-              type="button"
-              onClick={() => onRename(playlist)}
-              className="m3-state gravity-press w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
-              aria-label={`重命名歌单 ${playlist.name}`}
-            >
-              <Pencil size={15} />
-            </button>
-          </Tooltip>
-          <Tooltip label="删除歌单" side="bottom" align="right">
-            <button
-              type="button"
-              onClick={() => onDelete(playlist)}
-              className="m3-state gravity-press w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-red-400"
-              aria-label={`删除歌单 ${playlist.name}`}
-            >
-              <Trash2 size={15} />
-            </button>
-          </Tooltip>
+            )}
+          </div>
         </div>
       </div>
 
@@ -576,11 +495,6 @@ function PlaylistDetail({
                 已喜欢 {likedCount} 首
               </span>
             )}
-            {canReorder && (
-              <span className="px-2.5 h-6 inline-flex items-center rounded-full bg-white/[0.06] border border-[color:var(--hairline)]">
-                拖动歌曲可调整顺序
-              </span>
-            )}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <PlayAllSplitButton
@@ -599,6 +513,40 @@ function PlaylistDetail({
               <ListPlus size={16} />
               添加歌曲
             </button>
+            <div className="ml-1 flex items-center gap-1">
+              {onExport && (
+                <Tooltip label="导出为 M3U" side="top" align="center">
+                  <button
+                    type="button"
+                    onClick={() => onExport(playlist)}
+                    className="m3-state gravity-press w-11 h-11 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
+                    aria-label={`导出歌单 ${playlist.name} 为 M3U`}
+                  >
+                    <Download size={16} />
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip label="重命名歌单" side="top" align="center">
+                <button
+                  type="button"
+                  onClick={() => onRename(playlist)}
+                  className="m3-state gravity-press w-11 h-11 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
+                  aria-label={`重命名歌单 ${playlist.name}`}
+                >
+                  <Pencil size={16} />
+                </button>
+              </Tooltip>
+              <Tooltip label="删除歌单" side="top" align="center">
+                <button
+                  type="button"
+                  onClick={() => onDelete(playlist)}
+                  className="m3-state gravity-press w-11 h-11 rounded-full flex items-center justify-center text-zinc-400 hover:text-red-400"
+                  aria-label={`删除歌单 ${playlist.name}`}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </Tooltip>
+            </div>
           </div>
         </div>
       </div>
@@ -631,7 +579,6 @@ function PlaylistDetail({
           source="playlist"
           searchQuery={searchQuery}
           isLoading={loadingSongs}
-          onReorder={canReorder ? handleReorder : undefined}
           emptyIcon={<ListMusic size={22} />}
           emptyTitle={
             visibleSongs.length > 0 && searchedSongs.length === 0

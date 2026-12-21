@@ -125,20 +125,6 @@ export default function PlayerBar({
                   </svg>
                 </span>
               )}
-              {/* 封面 hover 遮罩 + 歌词图标：不透明图片会挡住状态层，这里给明显的可点击反馈 */}
-              <span
-                aria-hidden
-                className={cn(
-                  'pointer-events-none absolute inset-0 flex items-center justify-center',
-                  'bg-[var(--scrim-soft)] opacity-0 transition-opacity duration-150',
-                  'group-hover:opacity-100 group-focus-visible:opacity-100'
-                )}
-              >
-                <MicVocal
-                  size={18}
-                  className="translate-y-1 scale-75 text-white opacity-0 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 group-focus-visible:opacity-100"
-                />
-              </span>
             </button>
           </Tooltip>
           <Tooltip label="打开歌词" align="left" className="min-w-0 flex-1">

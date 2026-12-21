@@ -32,7 +32,7 @@ import { useUiStore } from '../stores/uiStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useSongMenuStore } from '../stores/songMenuStore'
 import { anchorFromElement, type AnchorRect } from '../utils/anchor'
-import { endSongDrag, getActiveSongDrag, hasSongDrag, startSongDrag } from '../utils/songDrag'
+import { endSongDrag, startSongDrag } from '../utils/songDrag'
 
 // 批量操作栏按钮：M3 Expressive 胶囊 chip + 状态层
 const BATCH_BTN_CLASS =
@@ -165,8 +165,6 @@ interface SongListProps {
   durationSort?: DurationSortType
   /** 搜索词：用于高亮歌名 / 歌手 / 专辑中的命中片段 */
   searchQuery?: string
-  /** 歌单内拖拽排序（仅未排序 / 未搜索时由外层传入） */
-  onReorder?: (fromIndex: number, toIndex: number) => void
 }
 
 function getSortIcon(sort?: string) {
@@ -243,7 +241,6 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     playCountSort = 'default',
     durationSort = 'default',
     searchQuery = '',
-    onReorder,
   }: SongListProps,
   ref
 ) {
@@ -257,11 +254,10 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   // 点击「正在播放」定位后短暂高亮目标行，给用户明确落点反馈
   const [locatedPath, setLocatedPath] = useState<string | null>(null)
   const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // 键盘导航的活动行 / 拖拽排序落点
+  // 键盘导航的活动行
   const [activeIndex, setActiveIndex] = useState(-1)
   const activeIndexRef = useRef(-1)
   activeIndexRef.current = activeIndex
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
   const dragListId = useId()
 
   // 自定义滚动条（::-webkit-scrollbar，宽 10px）会实际占用滚动容器的宽度，
@@ -396,7 +392,6 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     clearSelection()
     setActiveIndex(-1)
     activeIndexRef.current = -1
-    setDragOverIndex(null)
   }, [songPathsKey, clearSelection])
 
   // 用 ref 持有最新 selectedPaths，让 handleItemClick 引用稳定，避免所有 SongItem 重渲染
@@ -659,46 +654,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     [dragListId]
   )
 
-  const handleRowDragOver = useCallback(
-    (e: React.DragEvent, index: number) => {
-      if (!onReorder || !hasSongDrag(e)) return
-      const drag = getActiveSongDrag()
-      if (
-        !drag ||
-        drag.source !== 'song-list' ||
-        drag.listId !== dragListId ||
-        drag.paths.length !== 1
-      ) {
-        return
-      }
-      e.preventDefault()
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
-      setDragOverIndex((prev) => (prev === index ? prev : index))
-    },
-    [onReorder, dragListId]
-  )
-
-  const handleRowDrop = useCallback(
-    (e: React.DragEvent, index: number) => {
-      if (!onReorder) return
-      const drag = getActiveSongDrag()
-      if (!drag || drag.source !== 'song-list' || drag.listId !== dragListId) return
-      e.preventDefault()
-      if (
-        drag.paths.length === 1 &&
-        typeof drag.fromIndex === 'number' &&
-        drag.fromIndex !== index
-      ) {
-        onReorder(drag.fromIndex, index)
-      }
-      setDragOverIndex(null)
-      endSongDrag()
-    },
-    [onReorder, dragListId]
-  )
-
   const handleRowDragEnd = useCallback(() => {
-    setDragOverIndex(null)
     endSongDrag()
   }, [])
 
@@ -1007,9 +963,6 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
         data-song-list
         aria-label="歌曲列表"
         onKeyDown={handleListKeyDown}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOverIndex(null)
-        }}
         className="flex-1 overflow-y-auto outline-none"
       >
         <div
@@ -1030,8 +983,6 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
               <div
                 key={song.id}
                 data-index={virtualRow.index}
-                onDragOver={(e) => handleRowDragOver(e, virtualRow.index)}
-                onDrop={(e) => handleRowDrop(e, virtualRow.index)}
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -1064,7 +1015,6 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
                   onItemClick={handleItemClick}
                   searchQuery={searchQuery}
                   isActive={activeIndex === virtualRow.index}
-                  isDragOver={dragOverIndex === virtualRow.index}
                   draggable={!selectionMode}
                   onDragStart={(e) => handleRowDragStart(song, virtualRow.index, e)}
                   onDragEnd={handleRowDragEnd}

@@ -87,8 +87,11 @@ export default function PlaylistPickerPopover() {
       const maxHeight = Math.min(maxViewportH, Math.max(140, available))
       const renderedHeight = Math.min(naturalH, maxHeight)
       let top = placeBelow ? belowTop : anchor.top - GAP - renderedHeight
-      if (top + maxHeight > viewportH - EDGE) {
-        top = Math.max(EDGE, viewportH - EDGE - maxHeight)
+      // 用实际渲染高度（renderedHeight）而不是 maxHeight 做边界钳制：
+      // maxHeight 是「可用的最大空间」，当浮层内容比它矮时用 maxHeight 计算会把浮层
+      // 推到视口顶部/底部，看起来像远离点击位置（例如底栏按钮的浮层跑到上面）。
+      if (top + renderedHeight > viewportH - EDGE) {
+        top = Math.max(EDGE, viewportH - EDGE - renderedHeight)
       }
       if (top < EDGE) top = EDGE
 

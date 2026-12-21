@@ -167,6 +167,26 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     })
   })
 
+  it('歌单详情顶栏与其他界面一致（搜索右侧无按钮），管理按钮位于信息头且不再显示拖动排序提示', async () => {
+    render(<PlaylistsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument()
+    })
+
+    // 搜索框所在容器（ml-auto 内的搜索 wrapper）右侧不再有其他操作按钮
+    const search = screen.getByLabelText('在歌单内搜索歌曲')
+    const searchWrap = search.parentElement as HTMLElement
+    expect(searchWrap.nextElementSibling).toBeNull()
+    expect(screen.getByRole('button', { name: '正在播放' })).toBeInTheDocument()
+
+    // 导出 / 重命名 / 删除保留在歌单信息头操作区
+    expect(screen.getByRole('button', { name: '导出歌单 通勤 为 M3U' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重命名歌单 通勤' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '删除歌单 通勤' })).toBeInTheDocument()
+    expect(screen.queryByText('拖动歌曲可调整顺序')).toBeNull()
+  })
+
   it('进入歌单详情：展示曲目、播放全部、单曲移除', async () => {
     const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
 

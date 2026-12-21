@@ -127,6 +127,31 @@ describe('加入歌单浮层', () => {
     }
   })
 
+  it('底栏按钮上方展开时用实际高度贴住按钮，不会被推到视口顶部', async () => {
+    const originalInnerHeight = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 700 })
+    try {
+      usePlaylistDialogStore.setState({
+        dialog: {
+          kind: 'add',
+          paths: ['/music/a.mp3'],
+          // 模拟底栏按钮：靠近窗口底部
+          anchor: { left: 900, top: 620, right: 932, bottom: 660 },
+        },
+      })
+      render(<PlaylistPickerPopover />)
+      const popover = screen.getByRole('dialog', { name: '添加到歌单' })
+      // 浮层估算高度 260px：上方空间充足 → 顶边 = 620 - 8 - 260 = 352（旧逻辑会被 maxHeight 推到 88）
+      expect(popover.style.top).toBe('352px')
+      expect(popover.style.maxHeight).toBe('604px')
+    } finally {
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        value: originalInnerHeight,
+      })
+    }
+  })
+
   it('浮层表面色参考底边栏深度（--surface-2 / --surface-3 来自底栏专辑色）', () => {
     const prevColors = useCoverStore.getState().colors
     act(() => {

@@ -240,6 +240,10 @@ const VERSION_HISTORY: VersionEntry[] = [
       '专辑 / 歌手详情顶栏「正在播放」改为与其他界面一致的大号按钮，并移动到搜索框左侧',
       '修复 Agent 无法播放「我喜欢」：歌单列表新增内置歌单 liked（我喜欢），支持查询与播放并过滤隐藏歌曲；Agent Skill 与 jlocal-cli 帮助同步说明；收起侧栏的激活按钮恢复整块主题色，收起态 Logo 缩小到 40px 并修正圆角与上下留白',
       '支持 Agent 控制 mini 歌词：`mini lyrics on / off` 打开或关闭 mini 专辑底部三行歌词（on 会自动进入 mini），mini 中 `lyrics open / close` 作用于 mini 歌词且不退出 mini，`lyrics style` 仍打开全屏歌词；status 增加 `mini_lyrics_open` 字段，Agent Skill 与 jlocal-cli 帮助同步更新',
+      '歌词2（全屏平面歌词）上下文扩展到前 3 句 + 后 5 句、当前句锚点下移到中部偏上 42% 并加大与下方歌词的间距，填充下半屏空白；mini 窗口进入时通过系统层 setMaxSize 同步封顶 1000×1000，退出时取消限制（需完全退出旧进程后重开生效）',
+      '移除歌单内歌曲拖拽排序与「拖动歌曲可调整顺序」提示（保留拖到歌单 / 队列按钮添加）；歌单详情顶栏改为与其他界面一致（搜索框右侧不再放图标按钮），导出 / 重命名 / 删除移动到歌单信息头播放按钮旁',
+      '修复底部「加入歌单」浮层跑到视口顶部：定位边界钳制改用实际渲染高度而不是最大可用高度；底栏左下角专辑封面悬停不再显示麦克风图标，右侧歌曲信息区保留歌词入口',
+      'Agent 新增界面与歌手 / 专辑能力：`view liked|history|local|albums|artists|playlists` 切换基础界面，`artists list/show/open`、`albums list/show/open` 查询与进入详情，`play artist <歌手>` / `play album <专辑> [--artist 歌手]` 进入对应详情并播放全部可见歌曲并停留在详情页；status 增加 `current_view`，Agent Skill 与 jlocal-cli 帮助同步更新',
       '版本号升级至 v1.1.0，后续开发沿 1.1 版本线继续；本轮不生成 zip 与桌面 app',
     ],
   },
@@ -2985,6 +2989,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                     <div className="flex flex-wrap gap-2 mb-4">
                       {[
                         '只读查询',
+                        '界面切换 / 歌手专辑',
                         '基础播放控制',
                         '音量 / 进度控制',
                         '播放模式切换',
@@ -3019,7 +3024,9 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                     </div>
 
                     <p className="mt-3 text-[11px] text-zinc-600 leading-relaxed">
-                      权限范围：只允许查看歌单 / 搜索 / 播放指定歌曲或歌单 / 播放暂停 / 切歌 /
+                      权限范围：只允许查看歌单 / 搜索 / 查看歌手与专辑 /
+                      切换喜欢、播放历史、本地、专辑、歌手、歌单界面 / 进入歌手或专辑详情 /
+                      播放指定歌曲、歌单、歌手全部歌曲、整张专辑 / 播放暂停 / 切歌 /
                       音量与进度控制（含快进后退） / 切换顺序、单曲循环、随机、随机热播模式 /
                       打开歌词与切换歌词1、歌词2、歌词3 / 开关 mini
                       模式；删除、写入、文件访问、系统命令及其他未列出的操作均在代码层直接拒绝。

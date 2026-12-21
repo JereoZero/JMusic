@@ -63,7 +63,7 @@ function getShortcutGroups(): ShortcutGroup[] {
         { keys: 'Enter', description: '播放当前活动行' },
         { keys: `${mod} A`, description: '全选列表歌曲' },
         { keys: `${shift} F10 / 菜单键`, description: '打开活动行右键菜单' },
-        { keys: '拖动歌曲', description: '歌单内调整顺序；拖到「歌单」/队列按钮可添加' },
+        { keys: '拖动歌曲', description: '拖到「歌单」/ 队列按钮可添加' },
         { keys: 'Esc', description: '清空选择' },
       ],
     },

@@ -9,7 +9,7 @@ import PlaylistPickerPopover from './components/PlaylistPickerPopover'
 import ErrorBoundary from './components/ErrorBoundary'
 import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
 import { acquireAgentControlListener } from './agent/agentController'
-import { registerAgentUiHandlers } from './agent/agentUiBridge'
+import { registerAgentUiHandlers, type AgentViewTarget } from './agent/agentUiBridge'
 import { writeImmersiveLyricsStyle, type ImmersiveLyricsStyle } from './utils/lyricsStyle'
 import LikedView from './views/LikedView'
 import { APP_CONFIG } from './config'
@@ -766,6 +766,27 @@ function AppContent() {
     exitMini()
   }, [exitMini])
 
+  const handleAgentOpenView = useCallback(
+    (view: AgentViewTarget) => {
+      if (view === 'albums' || view === 'artists') {
+        // 走跨视图实体导航：App 切到专辑视图，AlbumsView 消费后切浏览方式并关闭详情
+        useEntityNavStore.getState().navigate({ type: 'browse', mode: view })
+        return
+      }
+      handleViewChange(view)
+    },
+    [handleViewChange]
+  )
+
+  // 进入歌手 / 专辑详情：由实体导航 effect 切到专辑视图，AlbumsView 打开对应详情并停留在那里
+  const handleAgentOpenArtist = useCallback((artistKey: string) => {
+    useEntityNavStore.getState().navigate({ type: 'artist', key: artistKey })
+  }, [])
+
+  const handleAgentOpenAlbum = useCallback((albumKey: string) => {
+    useEntityNavStore.getState().navigate({ type: 'album', key: albumKey })
+  }, [])
+
   useEffect(() => {
     const releaseListener = acquireAgentControlListener()
     const unregisterUi = registerAgentUiHandlers({
@@ -776,10 +797,14 @@ function AppContent() {
       closeMiniLyrics: handleAgentCloseMiniLyrics,
       enterMini: handleAgentEnterMini,
       exitMini: handleAgentExitMini,
+      openView: handleAgentOpenView,
+      openArtist: handleAgentOpenArtist,
+      openAlbum: handleAgentOpenAlbum,
       getUiState: () => ({
         lyricsOpen: showLyricsRef.current,
         mini: miniModeRef.current,
         miniLyricsOpen: useMiniLyricsStore.getState().open,
+        currentView: currentViewRef.current,
       }),
     })
     return () => {
@@ -794,6 +819,9 @@ function AppContent() {
     handleAgentCloseMiniLyrics,
     handleAgentEnterMini,
     handleAgentExitMini,
+    handleAgentOpenView,
+    handleAgentOpenArtist,
+    handleAgentOpenAlbum,
   ])
 
   // #8 修复：useCallback 稳定引用，避免破坏 Sidebar memo

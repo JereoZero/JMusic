@@ -1251,7 +1251,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                     }
 
                     // 样式2：全屏平面歌词。当前句按字数与可用空间自适应超大字号 + 逐字大小微扰；
-                    // 其余只显示上一句 + 后两句，弱化颜色突出当前句
+                    // 其余显示前 3 句 + 后 5 句，弱化颜色突出当前句，并给当前句下方留出呼吸间距
                     if (variant === 'windows') {
                       const idleSize = Math.max(14, Math.round(lyricFontSize * 0.72))
                       const flatVariant = FLAT_HERO_VARIANTS[index % FLAT_HERO_VARIANTS.length]
@@ -1274,7 +1274,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                           onClick={handleLyricClick}
                           className={cn(
                             'relative cursor-pointer group',
-                            isCurrent ? 'lyrics-style2-hero-line py-1' : 'px-0 py-2'
+                            isCurrent ? 'lyrics-style2-hero-line pt-2 pb-7' : 'px-0 py-2'
                           )}
                           style={{
                             fontSize: heroSize,

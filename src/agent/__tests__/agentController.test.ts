@@ -118,7 +118,15 @@ describe('agentController - 白名单与状态查询', () => {
       closeMiniLyrics: vi.fn(),
       enterMini: vi.fn(),
       exitMini: vi.fn(),
-      getUiState: () => ({ lyricsOpen: true, mini: false, miniLyricsOpen: false }),
+      openView: vi.fn(),
+      openArtist: vi.fn(),
+      openAlbum: vi.fn(),
+      getUiState: () => ({
+        lyricsOpen: true,
+        mini: false,
+        miniLyricsOpen: false,
+        currentView: 'liked',
+      }),
     })
 
     const data = okData(await executeAgentCommand({ command: 'status' }))
@@ -138,6 +146,7 @@ describe('agentController - 白名单与状态查询', () => {
       mini_lyrics_open: false,
       lyrics_style: 2,
       mini: false,
+      current_view: 'liked',
     })
     unregister()
   })
@@ -420,7 +429,7 @@ describe('agentController - 歌单与播放', () => {
 
 describe('agentController - 歌词与 mini 界面', () => {
   function installUiBridge() {
-    const state = { lyricsOpen: false, mini: false, miniLyricsOpen: false }
+    const state = { lyricsOpen: false, mini: false, miniLyricsOpen: false, currentView: 'liked' }
     const openLyrics = vi.fn(() => {
       state.lyricsOpen = true
     })
@@ -448,6 +457,15 @@ describe('agentController - 歌词与 mini 界面', () => {
       state.mini = false
       state.miniLyricsOpen = false
     })
+    const openView = vi.fn((view: string) => {
+      state.currentView = view === 'artists' || view === 'albums' ? 'albums' : view
+    })
+    const openArtist = vi.fn(() => {
+      state.currentView = 'albums'
+    })
+    const openAlbum = vi.fn(() => {
+      state.currentView = 'albums'
+    })
     const unregister = registerAgentUiHandlers({
       openLyrics,
       closeLyrics,
@@ -456,6 +474,9 @@ describe('agentController - 歌词与 mini 界面', () => {
       closeMiniLyrics,
       enterMini,
       exitMini,
+      openView,
+      openArtist,
+      openAlbum,
       getUiState: () => ({ ...state }),
     })
     return {
@@ -467,6 +488,9 @@ describe('agentController - 歌词与 mini 界面', () => {
       closeMiniLyrics,
       enterMini,
       exitMini,
+      openView,
+      openArtist,
+      openAlbum,
       unregister,
     }
   }
@@ -519,7 +543,12 @@ describe('agentController - 歌词与 mini 界面', () => {
     expect(ui.openLyrics).not.toHaveBeenCalled()
     expect(ui.openMiniLyrics).toHaveBeenCalledTimes(1)
     expect(ui.exitMini).not.toHaveBeenCalled()
-    expect(ui.state).toEqual({ lyricsOpen: false, mini: true, miniLyricsOpen: true })
+    expect(ui.state).toEqual({
+      lyricsOpen: false,
+      mini: true,
+      miniLyricsOpen: true,
+      currentView: 'liked',
+    })
 
     const status = okData(await executeAgentCommand({ command: 'status' }))
     expect(status.ui).toEqual({
@@ -527,6 +556,7 @@ describe('agentController - 歌词与 mini 界面', () => {
       mini_lyrics_open: true,
       lyrics_style: 1,
       mini: true,
+      current_view: 'liked',
     })
 
     const closed = okData(await executeAgentCommand({ command: 'lyrics_close' }))
@@ -554,7 +584,12 @@ describe('agentController - 歌词与 mini 界面', () => {
     expect(ui.enterMini).toHaveBeenCalledTimes(1)
     expect(ui.openMiniLyrics).toHaveBeenCalledTimes(1)
     expect(ui.openLyrics).not.toHaveBeenCalled()
-    expect(ui.state).toEqual({ lyricsOpen: false, mini: true, miniLyricsOpen: true })
+    expect(ui.state).toEqual({
+      lyricsOpen: false,
+      mini: true,
+      miniLyricsOpen: true,
+      currentView: 'liked',
+    })
 
     const closed = okData(await executeAgentCommand({ command: 'mini_lyrics_close' }))
     expect(closed).toEqual({
@@ -588,6 +623,236 @@ describe('agentController - 歌词与 mini 界面', () => {
     expect(errorCode(await executeAgentCommand({ command: 'mini_lyrics_close' }))).toBe(
       'UI_NOT_READY'
     )
+  })
+})
+
+describe('agentController - 界面切换与歌手 / 专辑播放', () => {
+  function installNavBridge() {
+    const state = {
+      lyricsOpen: false,
+      mini: false,
+      miniLyricsOpen: false,
+      currentView: 'liked',
+    }
+    const openView = vi.fn((view: string) => {
+      state.currentView = view === 'albums' || view === 'artists' ? 'albums' : view
+    })
+    const openArtist = vi.fn(() => {
+      state.currentView = 'albums'
+    })
+    const openAlbum = vi.fn(() => {
+      state.currentView = 'albums'
+    })
+    const unregister = registerAgentUiHandlers({
+      openLyrics: vi.fn(),
+      closeLyrics: vi.fn(),
+      setLyricsStyle: vi.fn(),
+      openMiniLyrics: vi.fn(),
+      closeMiniLyrics: vi.fn(),
+      enterMini: vi.fn(),
+      exitMini: vi.fn(),
+      openView,
+      openArtist,
+      openAlbum,
+      getUiState: () => ({ ...state }),
+    })
+    return { state, openView, openArtist, openAlbum, unregister }
+  }
+
+  function installPlaybackProbe() {
+    const calls: Array<{ song: Song; queue: Song[]; source: string; key: string | null }> = []
+    usePlayerStore.setState({
+      playSong: async (song, queue, source = 'local', sourceKey = null) => {
+        calls.push({ song, queue: queue ?? [], source, key: sourceKey })
+        usePlayerStore.setState({ currentSong: song, isPlaying: true })
+      },
+    })
+    return calls
+  }
+
+  const wang = makeSong({
+    id: 'w1',
+    title: 'Why Why Why',
+    artist: '王嘉尔',
+    album: 'MAGIC MAN',
+    path: '/music/w1.mp3',
+  })
+  const wang2 = makeSong({
+    id: 'w2',
+    title: '一个人',
+    artist: '王嘉尔',
+    album: 'MAGIC MAN',
+    path: '/music/w2.mp3',
+  })
+  const hidden = makeSong({
+    id: 'w3',
+    title: '隐藏',
+    artist: '王嘉尔',
+    album: 'MAGIC MAN',
+    path: '/music/w3.mp3',
+  })
+  const lrh = makeSong({
+    id: 'l1',
+    title: '黑马',
+    artist: '李荣浩',
+    album: '黑马',
+    path: '/music/l1.mp3',
+  })
+  const duet = makeSong({
+    id: 'd1',
+    title: '合唱',
+    artist: '李荣浩、王嘉尔',
+    album: '合唱专辑',
+    path: '/music/d1.mp3',
+  })
+  const lin = makeSong({
+    id: 'j1',
+    title: '江南',
+    artist: '林俊杰',
+    album: '第二天堂',
+    path: '/music/j1.mp3',
+  })
+  const faye = makeSong({
+    id: 'f1',
+    title: '红豆',
+    artist: '王菲',
+    album: '唱游',
+    path: '/music/f1.mp3',
+  })
+
+  it('view_open 只允许基础浏览界面并走界面桥', async () => {
+    const ui = installNavBridge()
+    expect(okData(await executeAgentCommand({ command: 'view_open', view: 'history' }))).toEqual({
+      view: 'history',
+    })
+    expect(ui.openView).toHaveBeenLastCalledWith('history')
+    expect(ui.state.currentView).toBe('history')
+
+    okData(await executeAgentCommand({ command: 'view_open', view: 'local' }))
+    expect(ui.openView).toHaveBeenLastCalledWith('local')
+    okData(await executeAgentCommand({ command: 'view_open', view: 'artists' }))
+    expect(ui.openView).toHaveBeenLastCalledWith('artists')
+    expect(ui.state.currentView).toBe('albums')
+
+    expect(errorCode(await executeAgentCommand({ command: 'view_open', view: 'settings' }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'view_open', view: 'hidden' }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    ui.unregister()
+  })
+
+  it('歌手列表 / 详情过滤隐藏歌曲并支持别名与 pinyin 解析', async () => {
+    useLibraryStore.setState({
+      songs: [wang, wang2, hidden, lrh, duet, lin, faye],
+      hiddenPaths: new Set([hidden.path]),
+    })
+    const list = okData(await executeAgentCommand({ command: 'artists_list', query: '王嘉尔' }))
+    expect(list.total).toBe(1)
+    expect((list.items as Array<Record<string, unknown>>)[0]).toMatchObject({
+      artist_id: '王嘉尔',
+      name: '王嘉尔',
+      song_count: 3,
+      album_count: 2,
+    })
+    expect(JSON.stringify(list)).not.toContain('/music/')
+
+    const shown = okData(
+      await executeAgentCommand({ command: 'artists_show', artist: '王嘉尔', limit: 2 })
+    )
+    expect(shown).toMatchObject({ artist_id: '王嘉尔', name: '王嘉尔', total: 3 })
+    expect((shown.items as Array<Record<string, unknown>>).map((item) => item.song_id)).toEqual([
+      'w1',
+      'w2',
+    ])
+
+    const pinyin = okData(
+      await executeAgentCommand({ command: 'artists_show', artist: 'lironghao' })
+    )
+    expect(pinyin.name).toBe('李荣浩')
+
+    expect(
+      errorCode(await executeAgentCommand({ command: 'artists_show', artist: '不存在的歌手' }))
+    ).toBe('NOT_FOUND')
+    expect(errorCode(await executeAgentCommand({ command: 'artists_show', artist: '王' }))).toBe(
+      'AMBIGUOUS'
+    )
+  })
+
+  it('play_artist 进入歌手详情并把他全部可见歌曲放进队列（含合唱）', async () => {
+    useLibraryStore.setState({
+      songs: [wang, wang2, hidden, lrh, duet],
+      hiddenPaths: new Set([hidden.path]),
+    })
+    const ui = installNavBridge()
+    const calls = installPlaybackProbe()
+
+    const played = okData(await executeAgentCommand({ command: 'play_artist', artist: '王嘉尔' }))
+    expect(ui.openArtist).toHaveBeenCalledWith('王嘉尔')
+    expect(ui.state.currentView).toBe('albums')
+    expect(played.queue_length).toBe(3)
+    expect((played.started_with as Record<string, unknown>).song_id).toBe('w1')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].song.id).toBe('w1')
+    expect(calls[0].queue.map((s) => s.id)).toEqual(['w1', 'w2', 'd1'])
+    expect(calls[0].source).toBe('artist')
+    expect(calls[0].key).toBe('王嘉尔')
+
+    expect(errorCode(await executeAgentCommand({ command: 'play_artist', artist: '不存在' }))).toBe(
+      'NOT_FOUND'
+    )
+    ui.unregister()
+  })
+
+  it('专辑查询与 play_album 支持同名专辑精确指定歌手', async () => {
+    const otherAlbum = makeSong({
+      id: 'o1',
+      title: '同名曲',
+      artist: '其他歌手',
+      album: '黑马',
+      path: '/music/o1.mp3',
+    })
+    useLibraryStore.setState({
+      songs: [wang, lrh, otherAlbum],
+      hiddenPaths: new Set(),
+    })
+    const ui = installNavBridge()
+    const calls = installPlaybackProbe()
+
+    const list = okData(await executeAgentCommand({ command: 'albums_list', query: '黑马' }))
+    expect(list.total).toBe(2)
+    const shown = okData(
+      await executeAgentCommand({
+        command: 'albums_show',
+        album: '黑马',
+        artist: '李荣浩',
+        limit: 10,
+      })
+    )
+    expect(shown).toMatchObject({ album: '黑马', artist: '李荣浩', song_count: 1, total: 1 })
+
+    expect(errorCode(await executeAgentCommand({ command: 'play_album', album: '黑马' }))).toBe(
+      'AMBIGUOUS'
+    )
+
+    const played = okData(
+      await executeAgentCommand({ command: 'play_album', album: '黑马', artist: '李荣浩' })
+    )
+    const albumKey = `黑马\u0000李荣浩`
+    expect(ui.openAlbum).toHaveBeenCalledWith(albumKey)
+    expect(played.queue_length).toBe(1)
+    expect(calls[0].queue.map((s) => s.id)).toEqual(['l1'])
+    expect(calls[0].source).toBe('album')
+    expect(calls[0].key).toBe(albumKey)
+
+    const magic = okData(
+      await executeAgentCommand({ command: 'play_album', album: 'MAGIC MAN', artist: '王嘉尔' })
+    )
+    expect(magic.queue_length).toBe(1)
+    expect(ui.openAlbum).toHaveBeenLastCalledWith(`MAGIC MAN\u0000王嘉尔`)
+
+    ui.unregister()
   })
 })
 

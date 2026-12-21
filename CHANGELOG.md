@@ -30,6 +30,14 @@ All notable changes to JlocalMusic will be documented in this file.
 - **支持 Agent 控制 mini 歌词**：`MiniPlayerView` 的歌词开关改为共享 `useMiniLyricsStore`；mini 模式下 `lyrics open` / `lyrics close` 改为打开 / 关闭专辑底部的 mini 歌词且不退出 mini（不再切到全屏歌词），`lyrics style <1|2|3>` 仍会退出 mini 打开全屏歌词；新增 `mini lyrics on` / `mini lyrics off`（`mini_lyrics_open` / `mini_lyrics_close`）显式控制，`on` 在普通模式下会自动进入 mini 并打开 mini 歌词；`status.ui` 增加 `mini_lyrics_open` 字段，退出 mini 后重置开关；Rust 白名单、`jlocal-cli`、Agent Skill 与设置页版本历史同步更新
 - **mini 歌词追加验证**：`npm run check` 全绿；前端 67 文件 611 项测试通过；`cargo test --offline` 通过（jlocal 216 passed / 1 ignored，jlocal-cli 5 passed），`cargo fmt --check` 通过；`npm run build` 通过
 - **更新已安装 app 与 CLI**：重新执行 `tauri build --bundles app` 并 ad-hoc 签名，替换 `/Applications/JlocalMusic.app`（v1.1.0，arm64，22MB，`CFBundleExecutable = jlocal`，`CFBundleShortVersionString = 1.1.0`，包内 `Contents/MacOS/jlocal-cli` 已包含 `mini lyrics on|off` 命令），`codesign --verify --deep --strict` 通过；运行中的旧实例需退出后重新打开才会加载新版本
+- **歌词2 布局与上下文**：`lyricsLayout.ts` 新增样式2 专属焦点比例 `0.42`（当前句锚定歌词视口约 42%，中间偏上）与前后上下文行数「前 3 句 + 后 5 句」，`LyricsView.tsx` 当前句改为 `pt-2 pb-7` 以与下方歌词拉开距离，减少下半屏空白
+- **mini 窗口上限双保险**：`useMiniWindow.ts` 进入 mini 时并行 `win.setMaxSize(1000×1000)`，退出时 `win.setMaxSize(null)`；配合已有的尺寸钳制与全屏 / 最大化自动退回主模式，避免系统层拉伸超出上限（更新 `useMiniWindow.test.ts` 断言）
+- **移除歌单歌曲拖动排序**：`SongList.tsx` / `PlaylistsView.tsx` 删除 `onReorder`、拖拽经过高亮与放置处理，歌单详情不再显示「拖动歌曲可调整顺序」；保留从歌曲行拖到侧栏歌单 / 队列按钮的添加入口，`ShortcutsHelp.tsx` 文案同步
+- **歌单详情顶栏统一**：顶栏与其他界面一致（返回 + 歌单 + 正在播放按钮 + 搜索框，搜索右侧不再放按钮）；导出 / 重命名 / 删除图标移到歌单信息头操作区，「添加歌曲」保持原位
+- **修复「加入歌单」浮层弹到顶部**：`PlaylistPickerPopover.tsx` 视口边界钳制改用实际渲染高度 `min(naturalH, maxHeight)` 而非可用最大高度 `maxHeight`，底栏按钮触发时浮层贴在按钮上方；补充底栏锚点回归测试
+- **底栏封面悬停**：`PlayerBar.tsx` 移除封面 hover 叠层的麦克风图标（保留 tooltip 与按压反馈），右侧歌曲信息区歌词入口图标与悬停反馈保留
+- **Agent 界面导航与歌手 / 专辑播放**：`AgentCommand` / `jlocal-cli` 新增 `view_open`（`view <liked|history|local|albums|artists|playlists>`）、`artists list|show` / `artists open`、`albums list|show` / `albums open`、`play artist <歌手>`、`play album <专辑> [--artist 歌手]`；`agentUiBridge` 增加 `currentView` 与 `openView / openArtist / openAlbum`，`entityNavStore` 增加 `browse` 目标；`play artist` / `play album` 先进入并停留在对应详情，再以完整可见歌曲队列播放（歌手队列含合唱歌曲），候选不唯一返回 `AMBIGUOUS`，无删除 / 写入权限；Agent Skill、设置页说明与权限标签同步
+- **本轮 7 项反馈验证**：`npm run check` 全绿；全量 Vitest 67 文件 618 项通过；`cargo fmt --check` 通过；`cargo test --offline` 通过（jlocal 216 passed / 0 failed / 1 ignored，jlocal-cli 5 passed）；`npm run build` 通过
 
 ## v1.0.2 (2026-12-21)
 

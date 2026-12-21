@@ -66,17 +66,19 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     expect(bar).toHaveClass('pr-4')
   })
 
-  it('封面带文字提示与 hover 遮罩（状态层盖在图片之上）', () => {
+  it('封面保留文字提示但不叠麦克风遮罩，右侧歌曲信息区保留歌词入口反馈', () => {
     render(<PlayerBar onToggleLyrics={vi.fn()} />)
 
     const tooltips = screen.getAllByRole('tooltip')
     expect(tooltips.filter((t) => t.textContent === '打开歌词').length).toBe(2)
 
-    const button = screen.getByRole('button', { name: '打开歌词' })
-    const overlay = button.querySelector('span[aria-hidden]')
-    expect(overlay).not.toBeNull()
-    expect(overlay).toHaveClass('opacity-0')
-    expect(overlay).toHaveClass('group-hover:opacity-100')
+    const coverBtn = screen.getByRole('button', { name: '打开歌词' })
+    expect(coverBtn.querySelector('span[aria-hidden]')).toBeNull()
+    expect(coverBtn.querySelector('.lucide-mic-vocal')).toBeNull()
+
+    const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
+    expect(infoBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
+    expect(infoBtn).toHaveClass('hover:bg-white/[0.08]')
   })
 
   it('点击右侧标题、歌手或当前歌词任意位置都会进入歌词页', () => {
@@ -103,7 +105,8 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
 
     const coverBtn = screen.getByRole('button', { name: '打开歌词' })
     const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
-    expect(coverBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
+    // 封面悬停不再叠麦克风图标；右侧歌曲信息区保留歌词入口图标
+    expect(coverBtn.querySelector('.lucide-mic-vocal')).toBeNull()
     expect(infoBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
     expect(infoBtn).toHaveClass('hover:bg-white/[0.08]')
   })

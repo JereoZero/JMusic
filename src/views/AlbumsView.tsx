@@ -787,6 +787,10 @@ export default function AlbumsView() {
       setSelectedAlbumKey(null)
       setSelectedArtistKey(entityNavRequest.key)
       handleModeChange('artists')
+    } else if (entityNavRequest.type === 'browse') {
+      setSelectedAlbumKey(null)
+      setSelectedArtistKey(null)
+      handleModeChange(entityNavRequest.mode)
     } else {
       return
     }

@@ -620,7 +620,7 @@ describe('LyricsView', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('样式2 / 样式3 的当前歌词锚定在歌词视口约 30% 处，样式1 保持居中', async () => {
+  it('样式2 当前歌词锚定在视口约 42% 处，样式3 保持 30%，样式1 保持居中', async () => {
     localStorage.setItem('jlocal:lyrics-immersive-style', 'windows')
     localStorage.removeItem('jlocal:lyrics-font-size')
     try {
@@ -644,13 +644,13 @@ describe('LyricsView', () => {
         Object.defineProperty(activeRow, 'offsetHeight', { configurable: true, value: 20 })
       }
 
-      // 样式2：当前行中心应贴到视口 30%（180px），内容位移 180 - 60 = 120px
+      // 样式2：当前行中心贴到视口 42%（252px），内容位移 252 - 60 = 192px
       bindGeometry('.lyrics-style2-hero-line')
       fireEvent.click(screen.getByRole('button', { name: '放大歌词' }))
       await waitFor(() => {
         expect(
           (document.querySelector('[data-lyrics-content]') as HTMLElement | null)?.style.transform
-        ).toContain('translateY(120px)')
+        ).toContain('translateY(192px)')
       })
 
       // 样式3：同样落在 30% 锚点
@@ -701,7 +701,8 @@ describe('LyricsView', () => {
         expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
       })
       const winHero = document.querySelector('.lyrics-style2-hero-line')
-      expect(winHero?.className).toContain('py-1')
+      expect(winHero?.className).toContain('pt-2')
+      expect(winHero?.className).toContain('pb-7')
       const heroContent = winHero?.firstElementChild as HTMLElement
       expect(heroContent.style.paddingLeft).toBe('')
       expect(heroContent.style.paddingRight).toBe('')

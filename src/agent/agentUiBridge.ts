@@ -7,7 +7,11 @@ export interface AgentUiSnapshot {
   lyricsOpen: boolean
   mini: boolean
   miniLyricsOpen: boolean
+  currentView: string
 }
+
+/** Agent 可进入的界面：基础浏览视图 + 专辑视图下的「专辑 / 歌手」浏览方式 */
+export type AgentViewTarget = 'liked' | 'history' | 'local' | 'albums' | 'artists' | 'playlists'
 
 export interface AgentUiHandlers {
   openLyrics: () => void
@@ -17,6 +21,11 @@ export interface AgentUiHandlers {
   closeMiniLyrics: () => void
   enterMini: () => void
   exitMini: () => void
+  /** 切换到基础界面（点击侧栏同款效果）；albums / artists 会进入专辑视图并切到对应浏览方式 */
+  openView: (view: AgentViewTarget) => void
+  /** 进入专辑 / 歌手详情并停留在该界面（由 App 切到专辑视图，AlbumsView 消费请求） */
+  openArtist: (artistKey: string) => void
+  openAlbum: (albumKey: string) => void
   getUiState: () => AgentUiSnapshot
 }
 

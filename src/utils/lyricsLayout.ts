@@ -1,7 +1,10 @@
 import type { ImmersiveLyricsStyle } from './lyricsStyle'
 
-/** 样式 2 / 样式 3 的当前歌词锚点：位于歌词视口自上而下约 30% 处（其余模式保持居中） */
+/** 样式 3（平面特效）当前歌词锚点：位于歌词视口自上而下约 30% 处 */
 export const WIN_LYRICS_FOCUS_RATIO = 0.3
+
+/** 样式 2（全屏平面歌词）当前歌词锚点：中间偏上约 42%，给上下多句歌词留出空间 */
+export const STYLE2_LYRICS_FOCUS_RATIO = 0.42
 
 export function isWinLyricsStyle(style: ImmersiveLyricsStyle): boolean {
   return style === 'windows' || style === 'flat-fx'
@@ -17,7 +20,10 @@ export function computeLyricsViewportAnchor(
   immersive: boolean,
   style: ImmersiveLyricsStyle
 ): number {
-  if (immersive && isWinLyricsStyle(style)) {
+  if (immersive && style === 'windows') {
+    return containerHeight * STYLE2_LYRICS_FOCUS_RATIO
+  }
+  if (immersive && style === 'flat-fx') {
     return containerHeight * WIN_LYRICS_FOCUS_RATIO
   }
   return containerHeight / 2
@@ -89,15 +95,19 @@ export function getHeroCharScale(char: string, charIndex: number, lineIndex: num
   return 0.94 + bucket * 0.009
 }
 
-/** 样式2 只保留「上一句 + 当前句 + 后两句」，其余行不渲染以保持全屏歌词焦点 */
+/** 样式2 同屏上下文行数：前 3 句 + 当前句 + 后 5 句，填满上下空间同时保持当前句焦点 */
+export const STYLE2_PREV_LINES = 3
+export const STYLE2_NEXT_LINES = 5
+
+/** 样式2 只渲染当前句附近的有限行，避免整首歌词参与布局 */
 export function getStyle2VisibleRange(
   lineIndex: number,
   total: number
 ): { start: number; end: number } {
   if (total <= 0) return { start: 0, end: -1 }
-  if (lineIndex < 0) return { start: 0, end: Math.min(total - 1, 2) }
+  if (lineIndex < 0) return { start: 0, end: Math.min(total - 1, STYLE2_NEXT_LINES - 1) }
   return {
-    start: Math.max(0, lineIndex - 1),
-    end: Math.min(total - 1, lineIndex + 2),
+    start: Math.max(0, lineIndex - STYLE2_PREV_LINES),
+    end: Math.min(total - 1, lineIndex + STYLE2_NEXT_LINES),
   }
 }

@@ -556,6 +556,24 @@ describe('AlbumsView · 跨视图跳转', () => {
     expect(screen.getByRole('heading', { name: '歌手' })).toBeInTheDocument()
   })
 
+  it('收到浏览方式切换请求 → 关闭当前详情并切到对应网格（供 Agent 进入歌手页）', () => {
+    useEntityNavStore.getState().navigate({ type: 'album', key: '叶惠美\u0000周杰伦' })
+    render(<AlbumsView />)
+    expect(screen.getByRole('heading', { name: '叶惠美' })).toBeInTheDocument()
+
+    act(() => {
+      useEntityNavStore.getState().navigate({ type: 'browse', mode: 'artists' })
+    })
+    expect(screen.queryByRole('heading', { name: '叶惠美' })).toBeNull()
+    expect(screen.getByRole('heading', { name: '歌手' })).toBeInTheDocument()
+    expect(useEntityNavStore.getState().request).toBeNull()
+
+    act(() => {
+      useEntityNavStore.getState().navigate({ type: 'browse', mode: 'albums' })
+    })
+    expect(screen.getByRole('heading', { name: '专辑' })).toBeInTheDocument()
+  })
+
   it('目标不存在（歌曲已隐藏）→ 停在网格而不是空白详情', () => {
     useLibraryStore.setState({ hiddenPaths: new Set(['/music/1.mp3', '/music/3.mp3']) })
     useEntityNavStore.getState().navigate({ type: 'album', key: '叶惠美\u0000周杰伦' })

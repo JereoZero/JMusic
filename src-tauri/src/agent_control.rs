@@ -34,6 +34,9 @@ const MAX_SEARCH_QUERY_CHARS: usize = 100;
 const MAX_SEARCH_LIMIT: usize = 20;
 const MAX_PLAYLIST_TRACKS_LIMIT: usize = 200;
 const MAX_ID_CHARS: usize = 128;
+const MAX_ENTITY_NAME_CHARS: usize = 100;
+const MAX_ENTITY_LIST_LIMIT: usize = 100;
+const MAX_ENTITY_SHOW_LIMIT: usize = 200;
 const MAX_SEEK_SECONDS: f64 = 86_400.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -88,30 +91,98 @@ pub enum AgentPlayMode {
     Hot,
 }
 
+/// Agent 可进入的界面白名单：基础浏览视图 + 专辑视图的两种浏览方式。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentView {
+    Liked,
+    History,
+    Local,
+    Albums,
+    Artists,
+    Playlists,
+}
+
 /// 唯一允许的控制命令集合。新增能力必须显式修改此枚举与前端白名单。
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum AgentCommand {
     Status,
-    Search { query: String, limit: usize },
+    Search {
+        query: String,
+        limit: usize,
+    },
     PlaylistsList,
-    PlaylistsShow { playlist_id: String, limit: usize },
-    PlaySong { song_id: String },
-    PlayPlaylist { playlist_id: String },
+    PlaylistsShow {
+        playlist_id: String,
+        limit: usize,
+    },
+    PlaySong {
+        song_id: String,
+    },
+    PlayPlaylist {
+        playlist_id: String,
+    },
+    ViewOpen {
+        view: AgentView,
+    },
+    ArtistsList {
+        query: String,
+        limit: usize,
+    },
+    ArtistsShow {
+        artist: String,
+        limit: usize,
+    },
+    AlbumsList {
+        query: String,
+        limit: usize,
+    },
+    AlbumsShow {
+        album: String,
+        artist: String,
+        limit: usize,
+    },
+    ArtistOpen {
+        artist: String,
+    },
+    AlbumOpen {
+        album: String,
+        artist: String,
+    },
+    PlayArtist {
+        artist: String,
+    },
+    PlayAlbum {
+        album: String,
+        artist: String,
+    },
     Pause,
     Resume,
     Toggle,
     Next,
     Prev,
-    VolumeSet { percent: u8 },
-    VolumeAdjust { delta: i16 },
-    SeekAbs { seconds: f64 },
-    SeekRel { delta_seconds: f64 },
-    ModeSet { mode: AgentPlayMode },
+    VolumeSet {
+        percent: u8,
+    },
+    VolumeAdjust {
+        delta: i16,
+    },
+    SeekAbs {
+        seconds: f64,
+    },
+    SeekRel {
+        delta_seconds: f64,
+    },
+    ModeSet {
+        mode: AgentPlayMode,
+    },
     ModeNext,
     LyricsOpen,
     LyricsClose,
-    LyricsStyle { style: u8 },
+    LyricsStyle {
+        style: u8,
+    },
     MiniEnter,
     MiniExit,
     MiniLyricsOpen,
@@ -151,6 +222,14 @@ fn default_playlist_tracks_limit() -> usize {
     100
 }
 
+fn default_entity_list_limit() -> usize {
+    30
+}
+
+fn default_entity_show_limit() -> usize {
+    100
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SearchArgs {
@@ -177,6 +256,53 @@ struct SongIdArgs {
 #[serde(deny_unknown_fields)]
 struct PlaylistIdArgs {
     playlist_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ViewOpenArgs {
+    view: AgentView,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EntityListArgs {
+    #[serde(default)]
+    query: String,
+    #[serde(default = "default_entity_list_limit")]
+    limit: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArtistShowArgs {
+    artist: String,
+    #[serde(default = "default_entity_show_limit")]
+    limit: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AlbumShowArgs {
+    album: String,
+    #[serde(default)]
+    artist: String,
+    #[serde(default = "default_entity_show_limit")]
+    limit: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArtistNameArgs {
+    artist: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AlbumNameArgs {
+    album: String,
+    #[serde(default)]
+    artist: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -486,6 +612,35 @@ fn validate_id(field: &str, value: &str) -> Result<String, AgentFrontendResponse
     Ok(trimmed.to_string())
 }
 
+fn validate_entity_name(field: &str, value: &str) -> Result<String, AgentFrontendResponse> {
+    let trimmed = validate_id(field, value)?;
+    if trimmed.chars().count() > MAX_ENTITY_NAME_CHARS {
+        return Err(invalid_arg(format!("{field} 过长")));
+    }
+    Ok(trimmed)
+}
+
+fn validate_optional_entity_name(
+    field: &str,
+    value: &str,
+) -> Result<String, AgentFrontendResponse> {
+    if value.trim().is_empty() {
+        return Ok(String::new());
+    }
+    validate_entity_name(field, value)
+}
+
+fn validate_optional_query(field: &str, value: &str) -> Result<String, AgentFrontendResponse> {
+    let trimmed = value.trim();
+    if trimmed.chars().count() > MAX_ENTITY_NAME_CHARS {
+        return Err(invalid_arg(format!("{field} 过长")));
+    }
+    if trimmed.chars().any(|c| c.is_control()) {
+        return Err(invalid_arg(format!("{field} 包含非法字符")));
+    }
+    Ok(trimmed.to_string())
+}
+
 /// 固定白名单解析：任何不在枚举内的命令/字段一律拒绝。
 pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentFrontendResponse> {
     let name = command.trim();
@@ -536,6 +691,82 @@ pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentF
             let parsed: PlaylistIdArgs = parse_args(args)?;
             Ok(AgentCommand::PlayPlaylist {
                 playlist_id: validate_id("playlist_id", &parsed.playlist_id)?,
+            })
+        }
+        "view_open" => {
+            let parsed: ViewOpenArgs = parse_args(args)?;
+            Ok(AgentCommand::ViewOpen { view: parsed.view })
+        }
+        "artists_list" => {
+            let parsed: EntityListArgs = parse_args(args)?;
+            let query = validate_optional_query("query", &parsed.query)?;
+            if !(1..=MAX_ENTITY_LIST_LIMIT).contains(&parsed.limit) {
+                return Err(invalid_arg("limit 必须在 1-100 之间"));
+            }
+            Ok(AgentCommand::ArtistsList {
+                query,
+                limit: parsed.limit,
+            })
+        }
+        "artists_show" => {
+            let parsed: ArtistShowArgs = parse_args(args)?;
+            let artist = validate_entity_name("artist", &parsed.artist)?;
+            if !(1..=MAX_ENTITY_SHOW_LIMIT).contains(&parsed.limit) {
+                return Err(invalid_arg("limit 必须在 1-200 之间"));
+            }
+            Ok(AgentCommand::ArtistsShow {
+                artist,
+                limit: parsed.limit,
+            })
+        }
+        "albums_list" => {
+            let parsed: EntityListArgs = parse_args(args)?;
+            let query = validate_optional_query("query", &parsed.query)?;
+            if !(1..=MAX_ENTITY_LIST_LIMIT).contains(&parsed.limit) {
+                return Err(invalid_arg("limit 必须在 1-100 之间"));
+            }
+            Ok(AgentCommand::AlbumsList {
+                query,
+                limit: parsed.limit,
+            })
+        }
+        "albums_show" => {
+            let parsed: AlbumShowArgs = parse_args(args)?;
+            let album = validate_entity_name("album", &parsed.album)?;
+            let artist = validate_optional_entity_name("artist", &parsed.artist)?;
+            if !(1..=MAX_ENTITY_SHOW_LIMIT).contains(&parsed.limit) {
+                return Err(invalid_arg("limit 必须在 1-200 之间"));
+            }
+            Ok(AgentCommand::AlbumsShow {
+                album,
+                artist,
+                limit: parsed.limit,
+            })
+        }
+        "artist_open" => {
+            let parsed: ArtistNameArgs = parse_args(args)?;
+            Ok(AgentCommand::ArtistOpen {
+                artist: validate_entity_name("artist", &parsed.artist)?,
+            })
+        }
+        "album_open" => {
+            let parsed: AlbumNameArgs = parse_args(args)?;
+            Ok(AgentCommand::AlbumOpen {
+                album: validate_entity_name("album", &parsed.album)?,
+                artist: validate_optional_entity_name("artist", &parsed.artist)?,
+            })
+        }
+        "play_artist" => {
+            let parsed: ArtistNameArgs = parse_args(args)?;
+            Ok(AgentCommand::PlayArtist {
+                artist: validate_entity_name("artist", &parsed.artist)?,
+            })
+        }
+        "play_album" => {
+            let parsed: AlbumNameArgs = parse_args(args)?;
+            Ok(AgentCommand::PlayAlbum {
+                album: validate_entity_name("album", &parsed.album)?,
+                artist: validate_optional_entity_name("artist", &parsed.artist)?,
             })
         }
         "pause" => {
@@ -701,6 +932,77 @@ mod tests {
                 playlist_id: "p1".to_string()
             }
         );
+        assert_eq!(
+            parse_command("view_open", &json!({"view": "liked"})).unwrap(),
+            AgentCommand::ViewOpen {
+                view: AgentView::Liked
+            }
+        );
+        assert_eq!(
+            parse_command("view_open", &json!({"view": "artists"})).unwrap(),
+            AgentCommand::ViewOpen {
+                view: AgentView::Artists
+            }
+        );
+        assert_eq!(
+            parse_command("artists_list", &json!({"query": " 王嘉尔 ", "limit": 20})).unwrap(),
+            AgentCommand::ArtistsList {
+                query: "王嘉尔".to_string(),
+                limit: 20
+            }
+        );
+        assert_eq!(
+            parse_command("artists_show", &json!({"artist": "王嘉尔"})).unwrap(),
+            AgentCommand::ArtistsShow {
+                artist: "王嘉尔".to_string(),
+                limit: 100
+            }
+        );
+        assert_eq!(
+            parse_command("albums_list", &json!({})).unwrap(),
+            AgentCommand::AlbumsList {
+                query: String::new(),
+                limit: 30
+            }
+        );
+        assert_eq!(
+            parse_command(
+                "albums_show",
+                &json!({"album": "黑马", "artist": "李荣浩", "limit": 50})
+            )
+            .unwrap(),
+            AgentCommand::AlbumsShow {
+                album: "黑马".to_string(),
+                artist: "李荣浩".to_string(),
+                limit: 50
+            }
+        );
+        assert_eq!(
+            parse_command("artist_open", &json!({"artist": "王嘉尔"})).unwrap(),
+            AgentCommand::ArtistOpen {
+                artist: "王嘉尔".to_string()
+            }
+        );
+        assert_eq!(
+            parse_command("album_open", &json!({"album": "黑马"})).unwrap(),
+            AgentCommand::AlbumOpen {
+                album: "黑马".to_string(),
+                artist: String::new()
+            }
+        );
+        assert_eq!(
+            parse_command("play_artist", &json!({"artist": "王嘉尔"})).unwrap(),
+            AgentCommand::PlayArtist {
+                artist: "王嘉尔".to_string()
+            }
+        );
+        assert_eq!(
+            parse_command("play_album", &json!({"album": "黑马", "artist": "李荣浩"})).unwrap(),
+            AgentCommand::PlayAlbum {
+                album: "黑马".to_string(),
+                artist: "李荣浩".to_string()
+            }
+        );
         for (name, expected) in [
             ("pause", AgentCommand::Pause),
             ("resume", AgentCommand::Resume),
@@ -786,6 +1088,13 @@ mod tests {
         assert_invalid("lyrics_style", json!({"style": 4}));
         assert_invalid("mini_lyrics_open", json!({"unexpected": true}));
         assert_invalid("mini_lyrics_close", json!({"unexpected": true}));
+        assert_invalid("view_open", json!({"view": "settings"}));
+        assert_invalid("view_open", json!({"view": "hidden"}));
+        assert_invalid("artists_list", json!({"query": "", "limit": 101}));
+        assert_invalid("artists_show", json!({"artist": ""}));
+        assert_invalid("albums_show", json!({"album": "x", "limit": 201}));
+        assert_invalid("play_artist", json!({"artist": "  "}));
+        assert_invalid("play_album", json!({"album": "黑马", "path": "/tmp/a.mp3"}));
     }
 
     #[test]

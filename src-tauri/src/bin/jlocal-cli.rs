@@ -73,6 +73,9 @@ fn parse_cli(args: &[String]) -> Result<Outcome, String> {
         }
         "search" => parse_search(rest),
         "playlists" => parse_playlists(rest),
+        "artists" => parse_artists(rest),
+        "albums" => parse_albums(rest),
+        "view" => parse_view(rest),
         "play" => parse_play(rest),
         "pause" | "resume" | "toggle" | "next" | "prev" => {
             expect_no_args(first, rest)?;
@@ -173,6 +176,213 @@ fn parse_playlists(rest: &[String]) -> Result<Outcome, String> {
     }
 }
 
+fn parse_view(rest: &[String]) -> Result<Outcome, String> {
+    if rest.len() != 1 {
+        return Err(
+            "用法：jlocal-cli view <liked|history|local|albums|artists|playlists>".to_string(),
+        );
+    }
+    let view = rest[0].as_str();
+    if !matches!(
+        view,
+        "liked" | "history" | "local" | "albums" | "artists" | "playlists"
+    ) {
+        return Err("界面必须是 liked、history、local、albums、artists 或 playlists".to_string());
+    }
+    Ok(request("view_open", json!({ "view": view })))
+}
+
+fn parse_list_query(
+    tokens: &[String],
+    usage: &str,
+    default_limit: usize,
+    max_limit: usize,
+) -> Result<(String, usize), String> {
+    let mut query_parts: Vec<String> = Vec::new();
+    let mut limit = default_limit;
+    let mut i = 0;
+    while i < tokens.len() {
+        if tokens[i] == "--limit" {
+            let value = tokens
+                .get(i + 1)
+                .ok_or_else(|| "`--limit` 缺少数值".to_string())?;
+            limit = value
+                .parse::<usize>()
+                .map_err(|_| "`--limit` 必须是整数".to_string())?;
+            if !(1..=max_limit).contains(&limit) {
+                return Err(format!("`--limit` 必须在 1-{max_limit} 之间"));
+            }
+            i += 2;
+        } else if tokens[i].starts_with("--") {
+            return Err(usage.to_string());
+        } else {
+            query_parts.push(tokens[i].clone());
+            i += 1;
+        }
+    }
+    Ok((query_parts.join(" ").trim().to_string(), limit))
+}
+
+fn parse_plain_name(tokens: &[String], usage: &str) -> Result<String, String> {
+    if tokens.is_empty() || tokens.iter().any(|token| token.starts_with("--")) {
+        return Err(usage.to_string());
+    }
+    let name = tokens.join(" ").trim().to_string();
+    if name.is_empty() {
+        return Err(usage.to_string());
+    }
+    Ok(name)
+}
+
+fn parse_name_and_limit(
+    tokens: &[String],
+    usage: &str,
+    default_limit: usize,
+    max_limit: usize,
+) -> Result<(String, usize), String> {
+    let mut name_parts: Vec<String> = Vec::new();
+    let mut limit = default_limit;
+    let mut i = 0;
+    while i < tokens.len() {
+        if tokens[i] == "--limit" {
+            let value = tokens
+                .get(i + 1)
+                .ok_or_else(|| "`--limit` 缺少数值".to_string())?;
+            limit = value
+                .parse::<usize>()
+                .map_err(|_| "`--limit` 必须是整数".to_string())?;
+            if !(1..=max_limit).contains(&limit) {
+                return Err(format!("`--limit` 必须在 1-{max_limit} 之间"));
+            }
+            i += 2;
+        } else if tokens[i].starts_with("--") {
+            return Err(usage.to_string());
+        } else {
+            name_parts.push(tokens[i].clone());
+            i += 1;
+        }
+    }
+    let name = name_parts.join(" ").trim().to_string();
+    if name.is_empty() {
+        return Err(usage.to_string());
+    }
+    Ok((name, limit))
+}
+
+fn parse_album_query(
+    tokens: &[String],
+    allow_limit: bool,
+    default_limit: usize,
+    max_limit: usize,
+    usage: &str,
+) -> Result<(String, String, usize), String> {
+    let mut album_parts: Vec<String> = Vec::new();
+    let mut artist: Option<String> = None;
+    let mut limit = default_limit;
+    let mut i = 0;
+    while i < tokens.len() {
+        match tokens[i].as_str() {
+            "--limit" => {
+                if !allow_limit {
+                    return Err(usage.to_string());
+                }
+                let value = tokens
+                    .get(i + 1)
+                    .ok_or_else(|| "`--limit` 缺少数值".to_string())?;
+                limit = value
+                    .parse::<usize>()
+                    .map_err(|_| "`--limit` 必须是整数".to_string())?;
+                if !(1..=max_limit).contains(&limit) {
+                    return Err(format!("`--limit` 必须在 1-{max_limit} 之间"));
+                }
+                i += 2;
+            }
+            "--artist" => {
+                if artist.is_some() {
+                    return Err(usage.to_string());
+                }
+                let value = tokens
+                    .get(i + 1)
+                    .map(String::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty() && !value.starts_with("--"))
+                    .ok_or_else(|| usage.to_string())?;
+                artist = Some(value.to_string());
+                i += 2;
+            }
+            token if token.starts_with("--") => return Err(usage.to_string()),
+            token => {
+                album_parts.push(token.to_string());
+                i += 1;
+            }
+        }
+    }
+    let album = album_parts.join(" ").trim().to_string();
+    if album.is_empty() {
+        return Err(usage.to_string());
+    }
+    Ok((album, artist.unwrap_or_default(), limit))
+}
+
+fn parse_artists(rest: &[String]) -> Result<Outcome, String> {
+    match rest.first().map(String::as_str) {
+        Some("list") => {
+            let usage = "用法：jlocal-cli artists list [关键词] [--limit N]";
+            let (query, limit) = parse_list_query(&rest[1..], usage, 30, 100)?;
+            Ok(request(
+                "artists_list",
+                json!({ "query": query, "limit": limit }),
+            ))
+        }
+        Some("show") => {
+            let usage = "用法：jlocal-cli artists show <歌手> [--limit N]";
+            let (artist, limit) = parse_name_and_limit(&rest[1..], usage, 100, 200)?;
+            Ok(request(
+                "artists_show",
+                json!({ "artist": artist, "limit": limit }),
+            ))
+        }
+        Some("open") => {
+            let usage = "用法：jlocal-cli artists open <歌手>";
+            let artist = parse_plain_name(&rest[1..], usage)?;
+            Ok(request("artist_open", json!({ "artist": artist })))
+        }
+        _ => Err("用法：jlocal-cli artists list [关键词] [--limit N] | artists show <歌手> [--limit N] | artists open <歌手>".to_string()),
+    }
+}
+
+fn parse_albums(rest: &[String]) -> Result<Outcome, String> {
+    match rest.first().map(String::as_str) {
+        Some("list") => {
+            let usage = "用法：jlocal-cli albums list [关键词] [--limit N]";
+            let (query, limit) = parse_list_query(&rest[1..], usage, 30, 100)?;
+            Ok(request(
+                "albums_list",
+                json!({ "query": query, "limit": limit }),
+            ))
+        }
+        Some("show") => {
+            let usage = "用法：jlocal-cli albums show <专辑> [--artist 歌手] [--limit N]";
+            let (album, artist, limit) =
+                parse_album_query(&rest[1..], true, 100, 200, usage)?;
+            Ok(request(
+                "albums_show",
+                json!({ "album": album, "artist": artist, "limit": limit }),
+            ))
+        }
+        Some("open") => {
+            let usage = "用法：jlocal-cli albums open <专辑> [--artist 歌手]";
+            let (album, artist, _) =
+                parse_album_query(&rest[1..], false, 100, 200, usage)?;
+            Ok(request(
+                "album_open",
+                json!({ "album": album, "artist": artist }),
+            ))
+        }
+        _ => Err("用法：jlocal-cli albums list [关键词] [--limit N] | albums show <专辑> [--artist 歌手] [--limit N] | albums open <专辑> [--artist 歌手]".to_string()),
+    }
+}
+
 fn parse_play(rest: &[String]) -> Result<Outcome, String> {
     match (
         rest.first().map(String::as_str),
@@ -183,7 +393,25 @@ fn parse_play(rest: &[String]) -> Result<Outcome, String> {
         (Some("playlist"), Some(id), 2) => {
             Ok(request("play_playlist", json!({ "playlist_id": id })))
         }
-        _ => Err("用法：jlocal-cli play song <歌曲ID> | play playlist <歌单ID>".to_string()),
+        _ => {
+            match rest.first().map(String::as_str) {
+                Some("artist") => {
+                    let usage = "用法：jlocal-cli play artist <歌手>";
+                    let artist = parse_plain_name(&rest[1..], usage)?;
+                    Ok(request("play_artist", json!({ "artist": artist })))
+                }
+                Some("album") => {
+                    let usage = "用法：jlocal-cli play album <专辑> [--artist 歌手]";
+                    let (album, artist, _) =
+                        parse_album_query(&rest[1..], false, 100, 200, usage)?;
+                    Ok(request(
+                        "play_album",
+                        json!({ "album": album, "artist": artist }),
+                    ))
+                }
+                _ => Err("用法：jlocal-cli play song <歌曲ID> | play playlist <歌单ID> | play artist <歌手> | play album <专辑> [--artist 歌手]".to_string()),
+            }
+        }
     }
 }
 
@@ -506,10 +734,22 @@ jlocal-cli — JlocalMusic 本机 Agent 控制命令行（只提供固定白名�
   jlocal-cli search <关键词> [--limit N]        搜索歌曲/歌手/专辑（N 为 1-20，默认 10）
   jlocal-cli playlists list                     查看歌单列表（含内置「我喜欢」，歌单ID 为 liked）
   jlocal-cli playlists show <歌单ID> [--limit N] 查看歌单中的歌曲（默认最多 100 首；我喜欢用 liked）
+  jlocal-cli artists list [关键词] [--limit N]  查看/搜索歌手（默认最多 30 个，返回 artist_id）
+  jlocal-cli artists show <歌手> [--limit N]    查看歌手信息与歌曲（歌手可为姓名或 artist_id）
+  jlocal-cli albums list [关键词] [--limit N]   查看/搜索专辑（默认最多 30 张）
+  jlocal-cli albums show <专辑> [--artist 歌手] [--limit N] 查看专辑信息与歌曲
+
+界面切换
+  jlocal-cli view <liked|history|local|albums|artists|playlists>
+                                                进入喜欢 / 播放历史 / 本地 / 专辑(专辑tab) / 歌手tab / 歌单界面
+  jlocal-cli artists open <歌手>                进入并停留在该歌手详情界面
+  jlocal-cli albums open <专辑> [--artist 歌手] 进入并停留在该专辑详情界面
 
 播放控制
   jlocal-cli play song <歌曲ID>                 只播放指定歌曲（队列替换为这一首）
   jlocal-cli play playlist <歌单ID>             播放整个歌单（从第一首开始；我喜欢用 play playlist liked）
+  jlocal-cli play artist <歌手>                 进入歌手详情并播放其全部歌曲（队列为可见歌曲，停留歌手页）
+  jlocal-cli play album <专辑> [--artist 歌手]  进入专辑详情并播放整张专辑（停留专辑详情页）
   jlocal-cli pause | resume | toggle            暂停 / 继续 / 切换播放暂停
   jlocal-cli next | prev                        下一首 / 上一首
   jlocal-cli volume set <0-100>                 设置音量百分比
@@ -593,6 +833,64 @@ mod tests {
         for cmd in ["pause", "resume", "toggle", "next", "prev"] {
             assert_request(&[cmd], cmd, json!({}));
         }
+        assert_request(
+            &["view", "artists"],
+            "view_open",
+            json!({"view": "artists"}),
+        );
+        assert_request(
+            &["artists", "list"],
+            "artists_list",
+            json!({"query": "", "limit": 30}),
+        );
+        assert_request(
+            &["artists", "list", "王嘉尔", "--limit", "10"],
+            "artists_list",
+            json!({"query": "王嘉尔", "limit": 10}),
+        );
+        assert_request(
+            &["artists", "show", "王嘉尔", "--limit", "30"],
+            "artists_show",
+            json!({"artist": "王嘉尔", "limit": 30}),
+        );
+        assert_request(
+            &["artists", "open", "王嘉尔"],
+            "artist_open",
+            json!({"artist": "王嘉尔"}),
+        );
+        assert_request(
+            &["albums", "list"],
+            "albums_list",
+            json!({"query": "", "limit": 30}),
+        );
+        assert_request(
+            &[
+                "albums",
+                "show",
+                "黑马",
+                "--artist",
+                "李荣浩",
+                "--limit",
+                "20",
+            ],
+            "albums_show",
+            json!({"album": "黑马", "artist": "李荣浩", "limit": 20}),
+        );
+        assert_request(
+            &["albums", "open", "黑马", "--artist", "李荣浩"],
+            "album_open",
+            json!({"album": "黑马", "artist": "李荣浩"}),
+        );
+        assert_request(
+            &["play", "artist", "王嘉尔"],
+            "play_artist",
+            json!({"artist": "王嘉尔"}),
+        );
+        assert_request(
+            &["play", "album", "黑马", "--artist", "李荣浩"],
+            "play_album",
+            json!({"album": "黑马", "artist": "李荣浩"}),
+        );
     }
 
     #[test]
@@ -660,6 +958,13 @@ mod tests {
         assert!(parse(&["mini", "lyrics", "toggle"]).is_err());
         assert!(parse(&["play", "song"]).is_err());
         assert!(parse(&["status", "extra"]).is_err());
+        assert!(parse(&["view", "settings"]).is_err());
+        assert!(parse(&["view"]).is_err());
+        assert!(parse(&["artists", "show"]).is_err());
+        assert!(parse(&["artists", "list", "--limit", "101"]).is_err());
+        assert!(parse(&["albums", "show", "黑马", "--limit", "201"]).is_err());
+        assert!(parse(&["play", "album"]).is_err());
+        assert!(parse(&["play", "album", "黑马", "--artist"]).is_err());
     }
 
     #[test]

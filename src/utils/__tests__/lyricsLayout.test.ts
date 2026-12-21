@@ -9,18 +9,22 @@ import {
   isWinLyricsStyle,
   STYLE2_HERO_FONT_MAX,
   STYLE2_HERO_FONT_MIN,
+  STYLE2_LYRICS_FOCUS_RATIO,
+  STYLE2_NEXT_LINES,
+  STYLE2_PREV_LINES,
   WIN_LYRICS_FOCUS_RATIO,
 } from '../lyricsLayout'
 
 describe('lyricsLayout', () => {
-  it('样式2 / 样式3 将当前歌词锚定在视口约 30% 处，其余模式保持居中', () => {
+  it('样式2 锚定在视口中部偏上，样式3 保持 30%，其余模式居中', () => {
     expect(WIN_LYRICS_FOCUS_RATIO).toBeCloseTo(0.3)
+    expect(STYLE2_LYRICS_FOCUS_RATIO).toBeCloseTo(0.42)
     expect(isWinLyricsStyle('windows')).toBe(true)
     expect(isWinLyricsStyle('flat-fx')).toBe(true)
     expect(isWinLyricsStyle('classic')).toBe(false)
 
-    // 600px 高的歌词视口：样式2 / 3 当前句落在 180px，而不是 300px
-    expect(computeLyricsViewportAnchor(600, true, 'windows')).toBeCloseTo(180)
+    // 600px 高的歌词视口：样式2 当前句落在 252px，样式3 落在 180px
+    expect(computeLyricsViewportAnchor(600, true, 'windows')).toBeCloseTo(252)
     expect(computeLyricsViewportAnchor(600, true, 'flat-fx')).toBeCloseTo(180)
     // 样式1、普通歌词页仍为垂直居中
     expect(computeLyricsViewportAnchor(600, true, 'classic')).toBe(300)
@@ -76,11 +80,13 @@ describe('lyricsLayout', () => {
     expect(getHeroCharScale('，', 2, 0)).toBe(1)
   })
 
-  it('样式2 只显示上一句 + 当前句 + 后两句', () => {
-    expect(getStyle2VisibleRange(0, 10)).toEqual({ start: 0, end: 2 })
-    expect(getStyle2VisibleRange(4, 10)).toEqual({ start: 3, end: 6 })
-    expect(getStyle2VisibleRange(9, 10)).toEqual({ start: 8, end: 9 })
-    expect(getStyle2VisibleRange(-1, 2)).toEqual({ start: 0, end: 1 })
+  it('样式2 显示前 3 句 + 当前句 + 后 5 句，上下文更多以填充上下空间', () => {
+    expect(STYLE2_PREV_LINES).toBe(3)
+    expect(STYLE2_NEXT_LINES).toBe(5)
+    expect(getStyle2VisibleRange(0, 20)).toEqual({ start: 0, end: 5 })
+    expect(getStyle2VisibleRange(8, 20)).toEqual({ start: 5, end: 13 })
+    expect(getStyle2VisibleRange(19, 20)).toEqual({ start: 16, end: 19 })
+    expect(getStyle2VisibleRange(-1, 10)).toEqual({ start: 0, end: 4 })
     expect(getStyle2VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
   })
 })
