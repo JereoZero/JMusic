@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Copy, Download, Image as ImageIcon, Pencil, Trash2 } from 'lucide-react'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { cn } from '../utils/cn'
 import type { PlaylistSummary } from '../types'
 
@@ -39,6 +40,8 @@ export default function PlaylistContextMenu({
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  // 与歌曲右键菜单一致：表面色对齐底边栏的专辑色深度
+  const surfaceVars = usePlayerBarSurfaceVars()
 
   useLayoutEffect(() => {
     if (!menu) {
@@ -85,6 +88,7 @@ export default function PlaylistContextMenu({
       role="menu"
       aria-label="歌单操作"
       style={{
+        ...surfaceVars,
         position: 'fixed',
         left: position?.left ?? menu.x,
         top: position?.top ?? menu.y,

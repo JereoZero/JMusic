@@ -4,6 +4,7 @@ import SongList from '../SongList'
 import SongContextMenu from '../SongContextMenu'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
+import { useCoverStore } from '../../stores/coverStore'
 import type { Song } from '../../types'
 
 // 封面请求走 Tauri IPC，与菜单逻辑无关：桩掉以隔离异步噪音
@@ -60,6 +61,13 @@ describe('歌曲加入歌单入口', () => {
     } as unknown as typeof ResizeObserver
     useSongMenuStore.setState({ menu: null })
     usePlaylistDialogStore.setState({ dialog: null })
+    useCoverStore.setState({
+      path: null,
+      cover: null,
+      colors: { lyrics: null, playerBar: null, main: null, sidebar: null, accent: null },
+      colorsPath: null,
+      isLoading: false,
+    })
   })
 
   it('行内按钮：只把这一首加入歌单', () => {
@@ -104,6 +112,26 @@ describe('歌曲加入歌单入口', () => {
       kind: 'add',
       paths: ['/music/song-0.mp3', '/music/song-3.mp3'],
     })
+  })
+
+  it('菜单表面变量与底边栏同源（跟随当前专辑色）', () => {
+    useCoverStore.setState({
+      path: '/music/song-0.mp3',
+      colorsPath: '/music/song-0.mp3',
+      colors: {
+        lyrics: null,
+        playerBar: '#231712',
+        main: '#2d1d17',
+        sidebar: '#281914',
+        accent: null,
+      },
+    })
+    renderList()
+
+    fireEvent.contextMenu(rowOf('歌曲 1'), { clientX: 80, clientY: 90 })
+    const menu = screen.getByRole('menu', { name: '歌曲操作' })
+    expect(menu.style.getPropertyValue('--surface-2')).toBe('#231712')
+    expect(menu.style.getPropertyValue('--surface-3')).not.toBe('')
   })
 
   it('Esc 关闭菜单且不误触发播放', () => {

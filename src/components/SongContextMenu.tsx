@@ -19,6 +19,7 @@ import { usePlayQueueStore } from '../stores/playQueueStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { anchorFromElement } from '../utils/anchor'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { cn } from '../utils/cn'
 import { isMacOS } from '../utils/platform'
 import { copyTextToClipboard } from '../utils/clipboard'
@@ -48,6 +49,8 @@ export default function SongContextMenu() {
   const addBatchToQueue = usePlayQueueStore((s) => s.addBatchToQueue)
   const addToQueueNext = usePlayQueueStore((s) => s.addToQueueNext)
   const openAdd = usePlaylistDialogStore((s) => s.openAdd)
+  // 右键菜单表面跟随底边栏的专辑色深度，切歌时与底栏同步平滑过渡
+  const surfaceVars = usePlayerBarSurfaceVars()
 
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
@@ -120,6 +123,7 @@ export default function SongContextMenu() {
             role="menu"
             aria-label="歌曲操作"
             style={{
+              ...surfaceVars,
               position: 'fixed',
               left: position?.left ?? menu.x,
               top: position?.top ?? menu.y,
