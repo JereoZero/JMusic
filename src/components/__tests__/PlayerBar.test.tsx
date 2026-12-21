@@ -21,28 +21,38 @@ const SONG: Song = {
   created_at: '2026-01-01T00:00:00Z',
 }
 
-describe('PlayerBar · 左下角播放信息与歌词', () => {
+describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => {
   beforeEach(() => {
     mockLyricState.line = ''
     usePlayerStore.setState({ currentSong: SONG, isPlaying: true, duration: 200 })
     usePlayQueueStore.setState({ queue: [SONG], currentIndex: 0 })
   })
 
-  it('整个左下角区域是一个可点击按钮，点击进入歌词', () => {
+  it('封面与右侧歌曲信息是两个独立按钮，封面保留 pb-btn 缩放与脉冲互动', () => {
     const onToggleLyrics = vi.fn()
     render(<PlayerBar onToggleLyrics={onToggleLyrics} />)
 
-    const button = screen.getByRole('button', { name: '打开歌词' })
-    expect(button).toHaveAttribute('data-no-drag')
-    fireEvent.click(button)
+    const coverBtn = screen.getByRole('button', { name: '打开歌词' })
+    const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
+
+    expect(coverBtn).toHaveAttribute('data-no-drag')
+    expect(coverBtn).toHaveClass('pb-btn')
+    expect(coverBtn).not.toHaveTextContent('晴天')
+    expect(infoBtn).toHaveTextContent('晴天')
+    expect(infoBtn).toHaveTextContent('周杰伦')
+    expect(coverBtn.contains(infoBtn)).toBe(false)
+
+    fireEvent.click(coverBtn)
     expect(onToggleLyrics).toHaveBeenCalledTimes(1)
+    // 点击瞬间给封面加脉冲环动画类，图片自身有按压回弹
+    expect(coverBtn.className).toMatch(/is-flash-[ab]/)
   })
 
-  it('左下角区域带文字提示与封面 hover 遮罩（状态层盖在图片之上）', () => {
+  it('封面带文字提示与 hover 遮罩（状态层盖在图片之上）', () => {
     render(<PlayerBar onToggleLyrics={vi.fn()} />)
 
     const tooltips = screen.getAllByRole('tooltip')
-    expect(tooltips.some((t) => t.textContent === '打开歌词')).toBe(true)
+    expect(tooltips.filter((t) => t.textContent === '打开歌词').length).toBe(2)
 
     const button = screen.getByRole('button', { name: '打开歌词' })
     const overlay = button.querySelector('span[aria-hidden]')
@@ -51,15 +61,15 @@ describe('PlayerBar · 左下角播放信息与歌词', () => {
     expect(overlay).toHaveClass('group-hover:opacity-100')
   })
 
-  it('点击标题、歌手或当前歌词任意位置都会进入歌词页', () => {
+  it('点击右侧标题、歌手或当前歌词任意位置都会进入歌词页', () => {
     mockLyricState.line = '故事的小黄花，从出生那年就飘着'
     const onToggleLyrics = vi.fn()
     render(<PlayerBar onToggleLyrics={onToggleLyrics} />)
 
-    const button = screen.getByRole('button', { name: '打开歌词' })
-    expect(button).toHaveTextContent('晴天')
-    expect(button).toHaveTextContent('周杰伦')
-    expect(button).toHaveTextContent('故事的小黄花，从出生那年就飘着')
+    const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
+    expect(infoBtn).toHaveTextContent('晴天')
+    expect(infoBtn).toHaveTextContent('周杰伦')
+    expect(infoBtn).toHaveTextContent('故事的小黄花，从出生那年就飘着')
 
     fireEvent.click(screen.getByText('晴天'))
     fireEvent.click(screen.getByText('周杰伦'))

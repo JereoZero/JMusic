@@ -78,6 +78,12 @@ export { useCurrentLyricLine, useCurrentLyricWindow } from './useCurrentLyricLin
 export type { LyricWindow } from './useCurrentLyricLine'
 export { useUpdateCheck } from './useUpdateCheck'
 export { useScanProgress } from './useScanProgress'
+export {
+  usePlayerBarSurface,
+  usePlayerBarSurfaceVars,
+  raisedPlayerBarSurface,
+  DEFAULT_PLAYER_BAR_SURFACE,
+} from './usePlayerBarSurface'
 
 export {
   useLyricOffsetValue,

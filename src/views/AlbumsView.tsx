@@ -17,6 +17,7 @@ import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
+import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { useArtistAvatar } from '../hooks/useArtistAvatar'
 import {
   ALBUM_SORT_OPTIONS,
@@ -400,6 +401,7 @@ function EntityDetail({
 }: DetailProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const playSong = usePlayerStore((s) => s.playSong)
+  const searchSurfaceVars = usePlayerBarSurfaceVars()
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const { listRef, locateCurrent } = useLocateCurrentSong(
     eyebrow === '专辑' ? '当前播放的歌曲不在该专辑中' : '当前播放的歌曲不在该歌手名下'
@@ -457,7 +459,7 @@ function EntityDetail({
           </button>
         </Tooltip>
         <span className="eyebrow">{eyebrow}</span>
-        <div className="relative group ml-auto min-w-0">
+        <div className="relative group ml-auto min-w-0" style={searchSurfaceVars}>
           <Search
             className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
             size={15}
@@ -470,7 +472,7 @@ function EntityDetail({
             onChange={(e) => setSearchInput(e.target.value)}
             aria-label={`在${eyebrow}内搜索歌曲`}
             title="支持中文、拼音全拼或首字母搜索"
-            className="pl-9 pr-3 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[background-color,border-color] duration-200"
+            className="pl-9 pr-3 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200"
           />
         </div>
         <NowPlayingButton

@@ -4,6 +4,7 @@ import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 import NowPlayingButton from './NowPlayingButton'
+import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 
 interface ViewHeaderProps {
   title: string
@@ -42,6 +43,8 @@ function ViewHeader({
   locateTooltip,
 }: ViewHeaderProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
+  // 搜索框与「正在播放」都对齐底边栏的专辑色深度
+  const searchSurfaceVars = usePlayerBarSurfaceVars()
 
   // 平面化焦点态：M3 风格 — 主题色描边 + 柔和 tonal 光环
   const handleSearchFocus = useCallback(
@@ -92,7 +95,7 @@ function ViewHeader({
           </Tooltip>
         )}
         {/* M3 Expressive 搜索栏：全圆角 pill 容器 */}
-        <div className="relative group">
+        <div className="relative group" style={searchSurfaceVars}>
           <Search
             className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
             size={16}
@@ -110,7 +113,7 @@ function ViewHeader({
               'bg-[var(--surface-2)] text-white placeholder-zinc-600',
               'border border-[color:var(--hairline)]',
               'focus:outline-none focus:bg-[var(--surface-3)]',
-              'transition-[background-color,border-color,box-shadow] duration-200'
+              'transition-[border-color,box-shadow] duration-200'
             )}
             onFocus={handleSearchFocus}
             onBlur={handleSearchBlur}

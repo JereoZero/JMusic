@@ -20,6 +20,7 @@ import NowPlayingButton from '../components/NowPlayingButton'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
+import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { formatDuration } from '../utils/format'
 import { anchorFromElement } from '../utils/anchor'
 import { filterByQuery } from '../utils/songUtils'
@@ -224,6 +225,7 @@ function PlaylistDetail({
 }: PlaylistDetailProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const playSong = usePlayerStore((s) => s.playSong)
+  const searchSurfaceVars = usePlayerBarSurfaceVars()
   const songsVersion = usePlaylistStore((s) => s.songsVersion)
   const removeSongFromPlaylist = usePlaylistStore((s) => s.removeSongFromPlaylist)
   const removeSongsFromPlaylist = usePlaylistStore((s) => s.removeSongsFromPlaylist)
@@ -347,7 +349,7 @@ function PlaylistDetail({
           </button>
         </Tooltip>
         <span className="eyebrow">歌单</span>
-        <div className="relative group ml-auto min-w-0">
+        <div className="relative group ml-auto min-w-0" style={searchSurfaceVars}>
           <Search
             className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
             size={15}
@@ -360,7 +362,7 @@ function PlaylistDetail({
             onChange={(e) => setSearchInput(e.target.value)}
             aria-label="在歌单内搜索歌曲"
             title="支持中文、拼音全拼或首字母搜索"
-            className="pl-9 pr-3 h-9 rounded-full text-[12px] w-40 sm:w-52 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[background-color,border-color] duration-200"
+            className="pl-9 pr-3 h-9 rounded-full text-[12px] w-40 sm:w-52 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200"
           />
         </div>
         <div className="-mr-2 flex items-center gap-1">

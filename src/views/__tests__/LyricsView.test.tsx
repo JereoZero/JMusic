@@ -91,10 +91,12 @@ describe('LyricsView', () => {
     await waitFor(() => expect(mockTogglePlay).toHaveBeenCalledTimes(1))
   })
 
-  it('歌词字号浮层使用随专辑色变化的 dock 玻璃配色，而不是近黑 surface-2', async () => {
+  it('歌词字号浮层为平面纯色并参考底边栏深度，随专辑色平滑过渡', async () => {
     const prevColors = useCoverStore.getState().colors
     act(() => {
-      useCoverStore.setState({ colors: { ...prevColors, lyrics: '#1f5f8b' } })
+      useCoverStore.setState({
+        colors: { ...prevColors, lyrics: '#1f5f8b', playerBar: '#1b2b3b' },
+      })
     })
     try {
       render(<LyricsView onClose={vi.fn()} />)
@@ -102,23 +104,24 @@ describe('LyricsView', () => {
       fireEvent.contextMenu(line.closest('[data-line-index]') as HTMLElement)
 
       const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
-      expect(dialog).toHaveClass('lg-glass')
-      expect(dialog.className).not.toContain('surface-2')
+      // 平面化：不再是液态玻璃浮层，也没有半透明 / 模糊
+      expect(dialog).not.toHaveClass('lg-glass')
+      expect(dialog).toHaveClass('border')
       const firstAccent = dialog.style.getPropertyValue('--lyrics-accent')
       expect(firstAccent).not.toBe('')
       const firstBg = dialog.style.backgroundColor
-      expect(firstBg).toContain('rgba')
+      expect(firstBg).toMatch(/rgb\(27, 43, 59\)|#1b2b3b/i)
 
-      // 切到另一张专辑主色后，底色经过约 520ms 平滑过渡到新专辑色（不是瞬间跳变）
+      // 切到另一张专辑后，底色经过约 520ms 平滑过渡到新的底边栏同深度颜色
       act(() => {
         useCoverStore.setState({
-          colors: { ...prevColors, lyrics: '#8b3a1f' },
+          colors: { ...prevColors, lyrics: '#8b3a1f', playerBar: '#3b1b0f' },
         })
       })
       await waitFor(
         () => {
           const nextDialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
-          expect(nextDialog.style.backgroundColor).not.toBe(firstBg)
+          expect(nextDialog.style.backgroundColor).toMatch(/rgb\(59, 27, 15\)|#3b1b0f/i)
           expect(nextDialog.style.getPropertyValue('--lyrics-accent')).not.toBe(firstAccent)
         },
         { timeout: 1500 }

@@ -16,8 +16,11 @@ All notable changes to JlocalMusic will be documented in this file.
 - **修复「回到当前播放」按钮错位**：去掉覆盖 `absolute` 定位的 `m3-state` 类，按钮稳定悬浮在歌词区右下角，不再掉进文档流被 `overflow-hidden` 裁切或盖住
 - **设置页自定义主题色配色盘**：移除会唤起窗口左下角系统取色面板的原生 `<input type="color">`，改为点击自定义色块后在按钮旁弹出 24 色内置色板 + 十六进制输入（支持 3 / 6 位），点外部 / Esc / 滚动自动关闭
 - **侧栏空白区悬停提示（1.0.2 追加）**：鼠标停留在侧栏导航与底部按钮之间的空白区域时，右侧显示「右键切换菜单栏状态」提示（收起为圆球图标栏与展开状态都生效）；`Tooltip` 新增 `side="right"` 定位
+- **底栏左下角恢复分区互动（1.0.2 追加）**：专辑封面与右侧歌曲信息拆为两个独立按钮；封面恢复 `.pb-btn` 的缩放回弹、点击脉冲环与 hover 遮罩，右侧标题 / 歌手 / 当前歌词作为独立区域点击进入歌词
+- **表面色统一参考底边栏深度（1.0.2 追加）**：新增 `usePlayerBarSurface / usePlayerBarSurfaceVars`，读取 `colors.playerBar` 并平滑过渡；“添加到歌单”浮层、正在播放按钮、顶部与专辑 / 歌单详情搜索框、基础歌词右键字号浮层统一参考底栏专辑色的深度
+- **歌词右键菜单平面化（1.0.2 追加）**：字号与偏移浮层移除 `.lg-glass` 玻璃 / 模糊 / 渐变，改为不透明纯色平面面板 + 细描边，底色跟随底栏同源专辑色（约 520ms 过渡）
 - **版本号**：package.json / tauri.conf.json / Cargo.toml / Cargo.lock / package-lock.json / src/config 统一升至 1.0.2
-- **验证与交付**：前端 `npm run check` 全绿、57 文件 548 项测试通过；本轮执行 Tauri release 构建并覆盖导出桌面 `JlocalMusic.app`（ad-hoc 签名，不生成 dmg）
+- **验证与交付**：前端 `npm run check` 全绿、59 文件 554 项测试通过；本轮执行 Tauri release 构建并覆盖导出桌面 `JlocalMusic.app`（ad-hoc 签名，不生成 dmg）
 
 ## v1.0.1 (2026-12-21)
 

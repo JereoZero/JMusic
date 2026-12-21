@@ -20,6 +20,7 @@ import { usePlayerStore } from '../stores/playerStore'
 import { useCoverStore } from '../stores/coverStore'
 import { useSongCover } from '../hooks/useSongCover'
 import { useSmoothedColor } from '../hooks/useSmoothedColor'
+import { usePlayerBarSurface } from '../hooks/usePlayerBarSurface'
 import { CLOSE_LYRICS_EVENT } from '../hooks'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
@@ -167,6 +168,8 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   // 新颜色到达后再用 useSmoothedColor 在 520ms 内平滑插值；所有派生强调色 / 玻璃底色随它连续变化。
   const colorTarget = storeLyricsColor ?? (colorsPath === songPath ? '#181818' : null)
   const bgColor = useSmoothedColor(colorTarget, '#181818')
+  // 基础歌词右键菜单位于 body 传送门内，直接对齐底边栏深度（与歌词背景 520ms 同步过渡）
+  const playerBarSurface = usePlayerBarSurface(520)
 
   // 沉浸模式的强调色从专辑主色提亮得到（无封面 / 灰阶封面时回退主题色），
   // 让线条、光晕、当前歌词高亮都和当前专辑封面联动。
@@ -1351,15 +1354,16 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
           aria-label="歌词字号与偏移调整"
           data-no-drag
           className={cn(
-            'fixed z-[130] w-72 p-3 rounded-[16px] select-none animate-menu-in lg-glass',
-            'shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)]'
+            'fixed z-[130] w-72 p-3 rounded-[16px] select-none animate-menu-in',
+            'border border-white/10',
+            'shadow-[0_16px_40px_-20px_rgba(0,0,0,0.72)]'
           )}
           style={{
             left: fontMenu.x,
             top: fontMenu.y,
             ...immersiveVars,
-            // 与底边栏同源的专辑色玻璃：随当前专辑主色变化，不再用近黑 surface-2
-            backgroundColor: colord(flatPalette.dock).alpha(0.74).toRgbString(),
+            // 平面化处理：不透明纯色，与底边栏同源、同深度的专辑色（不用玻璃 / 模糊 / 渐变）
+            backgroundColor: playerBarSurface,
           }}
           onContextMenu={(e) => e.preventDefault()}
         >

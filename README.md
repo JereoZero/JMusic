@@ -230,10 +230,13 @@ This project uses the following open source libraries:
 - 🎲 **Random start for “Play all”** — album, artist, playlist and liked play-all buttons (and detail cover clicks) pick a random starting song while keeping the full sorted queue
 - 🖼️ **No more vanishing album covers** — cards keep their loaded cover while mounted even when the global LRU cache evicts older entries after scrolling through a large library
 - 💬 **Sidebar hint** — hovering the blank area between navigation and bottom actions shows a right-side “右键切换菜单栏状态” tooltip (works both collapsed and expanded)
+- 🎯 **Player bar split hit areas** — the album cover and the song-info block are separate buttons again; the cover keeps its scale / pulse-click / hover-overlay interaction while title / artist / lyric line open lyrics
+- 🎨 **Unified player-bar-depth surfaces** — add-to-playlist popover, “Now Playing” button, header / detail search inputs and the lyrics right-click menu derive their background from `colors.playerBar` with smooth color transitions
+- 🪟 **Flat lyrics context menu** — the font/offset popover drops `.lg-glass` (no blur / gradient / translucency) and uses a solid flat panel at the same depth as the player bar
 - 🪟 **Mini mode without flashes** — mini UI and normal UI mount only after the native window size actually changes; non-linear spring / inertia transitions for entering and leaving mini
 - 🎨 **Smooth track switching in all three lyric styles** — keep the previous cover/colors while loading, 520 ms color interpolation and 460 ms cover crossfade instead of flashing
 - 🎯 **Fixes** — “Back to current playback” button stays anchored at the bottom-right of the lyrics view; custom theme color opens a palette right beside its button (24 swatches + hex input) instead of the system picker at the window corner
-- 📈 **Verified** — 57 frontend test files / 548 tests, `npm run check` green; release app rebuilt as v1.0.2
+- 📈 **Verified** — 59 frontend test files / 554 tests, `npm run check` green; release app rebuilt as v1.0.2
 
 ### v1.0.1 (2026-12-21)
 > 🖼️ Custom artist avatar covers + 🖱️ full bottom-left lyrics trigger + 🪟 mini / lyrics overlay / stability fixes

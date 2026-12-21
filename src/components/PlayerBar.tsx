@@ -78,9 +78,11 @@ export default function PlayerBar({
         style={backgroundColor ? { backgroundColor } : undefined}
         data-drag-region
       >
-        {/* 左侧：歌曲信息 + 当前歌词整块都可点击进入歌词页 */}
-        <div className="w-1/3 min-w-0">
-          <Tooltip label="打开歌词" align="left" className="flex w-full min-w-0">
+        {/* 左侧：专辑封面与右侧歌曲信息是两个独立可点击区域。
+            封面保留 .pb-btn 的缩放 / 脉冲环互动，避免被合并成大按钮后图片失去反馈；
+            右侧标题 / 歌手 / 当前歌词单独作为「打开歌词」按钮。 */}
+        <div className="w-1/3 flex items-center gap-3 min-w-0">
+          <Tooltip label="打开歌词" align="left" className="flex-shrink-0">
             <button
               type="button"
               data-no-drag
@@ -90,42 +92,49 @@ export default function PlayerBar({
               }}
               aria-label="打开歌词"
               className={cn(
-                'group flex h-[64px] w-full min-w-0 items-center gap-3 rounded-[12px] px-1 -mx-1 text-left cursor-pointer',
-                'transition-colors duration-150 hover:bg-white/[0.04]',
+                'pb-btn group relative w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer',
+                'bg-white/5 border border-white/10',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
                 flashClass('cover')
               )}
             >
-              {/* 封面：hover 时盖一层轻遮罩（不用 .m3-state，其状态层会被不透明图片遮住） */}
-              <span
-                className={cn(
-                  'relative w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0',
-                  'bg-white/5 border border-white/10'
-                )}
-              >
-                {cover ? (
-                  <img
-                    src={`data:image/jpeg;base64,${cover}`}
-                    alt={currentSong?.title || ''}
-                    className="w-full h-full object-cover"
-                    draggable={false}
-                  />
-                ) : (
-                  <span className="w-full h-full flex items-center justify-center">
-                    <svg className="w-6 h-6 text-zinc-600" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                    </svg>
-                  </span>
-                )}
-                <span
-                  aria-hidden
-                  className={cn(
-                    'pointer-events-none absolute inset-0',
-                    'bg-black/30 opacity-0 transition-opacity duration-150',
-                    'group-hover:opacity-100 group-focus-visible:opacity-100'
-                  )}
+              {cover ? (
+                <img
+                  src={`data:image/jpeg;base64,${cover}`}
+                  alt={currentSong?.title || ''}
+                  className="w-full h-full object-cover"
+                  draggable={false}
                 />
-              </span>
+              ) : (
+                <span className="w-full h-full flex items-center justify-center">
+                  <svg className="w-6 h-6 text-zinc-600" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                  </svg>
+                </span>
+              )}
+              {/* 封面 hover 遮罩（.m3-state 的负 z-index 状态层会被不透明图片遮住） */}
+              <span
+                aria-hidden
+                className={cn(
+                  'pointer-events-none absolute inset-0',
+                  'bg-black/30 opacity-0 transition-opacity duration-150',
+                  'group-hover:opacity-100 group-focus-visible:opacity-100'
+                )}
+              />
+            </button>
+          </Tooltip>
+          <Tooltip label="打开歌词" align="left" className="min-w-0 flex-1">
+            <button
+              type="button"
+              data-no-drag
+              onClick={() => onToggleLyrics?.()}
+              aria-label={`打开歌词：${currentSong?.title || '未在播放'}`}
+              className={cn(
+                'group flex h-[56px] w-full min-w-0 cursor-pointer items-center rounded-[12px] px-2 -mx-2 text-left',
+                'transition-colors duration-150 hover:bg-white/[0.04]',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40'
+              )}
+            >
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-semibold text-white truncate leading-tight tracking-[-0.01em]">
                   {currentSong?.title || '未在播放'}
@@ -133,8 +142,7 @@ export default function PlayerBar({
                 <span className="block text-[11px] truncate text-zinc-500 mt-1">
                   {currentSong?.artist || ''}
                 </span>
-                {/* 当前唱到的那一句歌词：只占一行，没有歌词时整行不渲染；
-                    标题 / 歌手 / 歌词都在同一个按钮内，点击任意位置都会进入歌词页 */}
+                {/* 当前唱到的那一句歌词：只占一行，没有歌词时整行不渲染 */}
                 {lyricLine && (
                   <span className="mt-0.5 block max-w-full min-w-0 truncate text-[11px] leading-tight text-zinc-400">
                     {lyricLine}

@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '../../test/utils'
+import { render, screen, fireEvent, waitFor, act } from '../../test/utils'
 import PlaylistPickerPopover from '../PlaylistPickerPopover'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { useLibraryStore } from '../../stores/libraryStore'
+import { useCoverStore } from '../../stores/coverStore'
 import type { PlaylistSummary, Song } from '../../types'
 
 const { mockApi, mockToast } = vi.hoisted(() => ({
@@ -96,6 +97,29 @@ describe('加入歌单浮层', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /通勤/ })).toBeInTheDocument()
     })
+  })
+
+  it('浮层表面色参考底边栏深度（--surface-2 / --surface-3 来自底栏专辑色）', () => {
+    const prevColors = useCoverStore.getState().colors
+    act(() => {
+      useCoverStore.setState({ colors: { ...prevColors, playerBar: '#1a0f0c' } })
+    })
+    try {
+      usePlaylistDialogStore.setState({
+        dialog: { kind: 'add', paths: ['/music/a.mp3'], anchor: ANCHOR },
+      })
+      render(<PlaylistPickerPopover />)
+      const popover = screen.getByRole('dialog', { name: '添加到歌单' })
+      const base = popover.style.getPropertyValue('--surface-2')
+      const raised = popover.style.getPropertyValue('--surface-3')
+      expect(base).toMatch(/^#1a0f0c$/i)
+      expect(raised).not.toBe('')
+      expect(raised).not.toBe(base)
+    } finally {
+      act(() => {
+        useCoverStore.setState({ colors: prevColors })
+      })
+    }
   })
 
   it('没有锚点时仍渲染无遮罩小面板，不出现铺满屏幕的居中提示', () => {

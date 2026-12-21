@@ -6,6 +6,7 @@ import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import AddToPlaylistPanel from './playlist/AddToPlaylistPanel'
 import AddSongsToPlaylistPanel from './playlist/AddSongsToPlaylistPanel'
 import Tooltip from './Tooltip'
+import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 
 const POPOVER_WIDTH = 280
 const ADD_SONGS_WIDTH = 420
@@ -141,6 +142,8 @@ export default function PlaylistPickerPopover() {
     return () => el.removeEventListener('wheel', onWheel)
   }, [kind])
 
+  const surfaceVars = usePlayerBarSurfaceVars()
+
   if (!dialog || (dialog.kind !== 'add' && dialog.kind !== 'addSongs')) return null
 
   const title = dialog.kind === 'addSongs' ? `添加歌曲到「${dialog.playlistName}」` : '添加到歌单'
@@ -153,6 +156,7 @@ export default function PlaylistPickerPopover() {
       role="dialog"
       aria-label={title}
       style={{
+        ...surfaceVars,
         position: 'fixed',
         left,
         top,
