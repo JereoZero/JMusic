@@ -224,6 +224,9 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.2.2 (2026-12-22)
+> 🏷️ Version bump
+- 🏷️ **Version bumped to v1.2.2** — version metadata and docs synced; not packaged in this round
 ### v1.2.1 (2026-12-21)
 > 🚫 UI song drag removed + 🪟 rounded Windows app icons (not packaged)
 - 🚫 **Song drag removed from the UI** — removed row dragging in song lists, dropping songs onto sidebar playlists / queue buttons, the player-bar queue drop target, and queue drop zones / drag-to-reorder handles; right-click menus and Add to Playlist / Queue buttons remain, as do queue remove / clear / keep-current actions; window dragging and external audio file drop import are unchanged

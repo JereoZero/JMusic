@@ -227,6 +227,11 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.2.2',
+    date: '2026-12-22',
+    changes: ['版本号升级至 v1.2.2（本轮暂不打包）'],
+  },
+  {
     version: 'v1.2.1',
     date: '2026-12-21',
     changes: [

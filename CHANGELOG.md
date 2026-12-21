@@ -2,6 +2,14 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.2.2 (2026-12-22)
+
+> 版本号升级至 1.2.2（暂不打包）
+
+### ✨ 变更
+
+- **版本号升级至 1.2.2**：同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / 开发文档；按要求本轮只升级版本号，暂不打包
+
 ## v1.2.1 (2026-12-21)
 
 > 取消界面歌曲拖动、统一修复 Windows 应用图标圆角；随软件提供的 `jlocal-cli` 自动注册 PATH，Skill 写入完整路径（暂不打包）
