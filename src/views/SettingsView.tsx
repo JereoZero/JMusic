@@ -235,6 +235,7 @@ const VERSION_HISTORY: VersionEntry[] = [
       '修复 Windows 桌面快捷方式旧方形图标缓存：安装 / 升级后通过 NSIS 钩子调用 SHChangeNotify 刷新 jlocal.exe 与快捷方式图标缓存',
       '`jlocal-cli` 自动注册到用户 PATH（macOS / Linux 软链接，Windows 用户环境变量），应用启动时自动同步；新增 `get_agent_cli_info` 只读查询与设置页 CLI 路径卡片',
       'Agent Skill 直接写入 `jlocal-cli` 完整路径，全部命令示例使用完整路径（含空格自动加引号），首次调用无需再查找可执行文件',
+      '优化 Windows 2K 屏幕字体显示：入场动画结束后释放长期合成层，恢复 WebView2 ClearType 亚像素抗锯齿，并开启字偶距与可读性渲染，中英文在 125% 缩放下更清晰锐利',
       '版本号升级至 v1.2.1（本轮暂不打包）',
     ],
   },

@@ -203,6 +203,7 @@ npm run lint        # 代码检查
 - 🧹 **修复桌面快捷方式旧方形图标缓存** — Windows 按路径缓存 exe 图标，覆盖升级后手动创建的桌面快捷方式可能继续显示旧方形图标；新增 `src-tauri/nsis-hooks.nsh`（NSIS 安装钩子），安装 / 升级完成时对 `jlocal.exe`、`jlocal-cli.exe` 与快捷方式调用 `SHChangeNotify` 刷新资源管理器图标缓存
 - 🔗 **`jlocal-cli` 自动注册到用户 PATH** — 应用启动时把随软件分发的 CLI 链接到 `$HOME/.local/bin`（macOS / Linux，并补 shell PATH）或追加安装目录到用户环境变量（Windows）；新增只读命令 `get_agent_cli_info`，设置页 Agent 标签显示完整路径与注册状态
 - 🧭 **Agent Skill 写入 CLI 完整路径** — 生成的 Skill 顶部直接给出 `jlocal-cli` 绝对路径，并把全部命令示例替换为完整路径（含空格自动加引号），首次调用不再需要查找可执行文件或读取源码
+- 🖥️ **Windows 2K 字体更清晰** — 入场动画结束后释放长期合成层，恢复 WebView2 ClearType 亚像素抗锯齿，并开启 `optimizeLegibility` 与字偶距；2560×1440 / 125% 下中英文边缘更锐利
 - ⚙️ **版本号升级至 1.2.1** — 清单、锁文件、设置页版本历史与文档同步；本轮暂不打包
 
 ### v1.2.0 (2026-12-21)

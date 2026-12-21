@@ -231,6 +231,7 @@ This project uses the following open source libraries:
 - 🧹 **Stale desktop shortcut icon fixed** — Windows caches exe icons by path, so manual desktop shortcuts could keep an old square icon after upgrading; an NSIS post-install hook (`src-tauri/nsis-hooks.nsh`) now calls `SHChangeNotify` for `jlocal.exe`, `jlocal-cli.exe` and shortcuts to refresh Explorer's icon cache automatically
 - 🔗 **`jlocal-cli` registered on PATH automatically** — on startup the app links the bundled CLI into `$HOME/.local/bin` (macOS / Linux, with shell PATH setup) or appends its install directory to the user PATH (Windows); new read-only `get_agent_cli_info` exposes path and registration status in Settings → Agent
 - 🧭 **Agent Skill embeds the full CLI path** — the generated Skill now starts with the absolute `jlocal-cli` path and rewrites every command example to that full path (quoted when needed), so the first call works without searching for the binary or reading source
+- 🖥️ **Crisp Windows 2K typography** — entrance animations now release their compositor layer after finishing instead of retaining `will-change` / `translateZ(0)`, restoring WebView2 ClearType subpixel antialiasing; Windows text also enables `optimizeLegibility` and kerning for sharper mixed Chinese / Latin text at 125% scaling
 - ⚙️ **Version bump to 1.2.1** — manifests, lockfiles, Settings version history and docs synced; no packaging build in this round
 
 ### v1.2.0 (2026-12-21)

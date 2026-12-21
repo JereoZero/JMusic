@@ -107,12 +107,15 @@ body {
   background: var(--surface-0);
 }
 
-/* Windows 适配：优先 Segoe UI / 微软雅黑，保留 ClearType 清晰度 */
+/* Windows 适配：优先 Segoe UI Variable Text / 微软雅黑，保留原生 ClearType 清晰度；
+   同时开启字偶距，2K / 125% 缩放下中英文混排更均匀。 */
 html.platform-windows body {
   font-family:
     'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   -webkit-font-smoothing: auto;
   -moz-osx-font-smoothing: auto;
+  text-rendering: optimizeLegibility;
+  font-kerning: normal;
 }
 
 /* Windows 原生窗口不透明：mini 模式用表面色兜底，避免圆角外出现白底 */
@@ -312,6 +315,9 @@ html.mini-mode body {
   animation: song-locate-pulse 1.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* 入场动画结束后必须把元素交还给普通文档流：使用 backwards（只保留开始前的起始帧），
+   结束帧回到 transform:none。不要用 both + 永久 will-change/translateZ(0)，否则 Chromium /
+   WebView2 会把整块区域长期留在合成层，Windows 下 ClearType 亚像素抗锯齿会被禁用，2K 屏文字发虚、发细。 */
 @keyframes card-fade-in-up {
   from {
     opacity: 0;
@@ -319,13 +325,13 @@ html.mini-mode body {
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
 /* 卡片 / 空态入场：重力落定曲线（快起、缓慢减速落位） */
 .animate-card-in {
-  animation: card-fade-in-up 380ms var(--md-ease-gravity) both;
+  animation: card-fade-in-up 380ms var(--md-ease-gravity) backwards;
 }
 
 /* 右键菜单 / 小浮层入场：从指针处轻微「落下」+ 回弹，transform-origin 在左上角 */
@@ -336,12 +342,12 @@ html.mini-mode body {
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
 .animate-menu-in {
-  animation: menu-pop-in 260ms var(--md-ease-gravity-snap) both;
+  animation: menu-pop-in 260ms var(--md-ease-gravity-snap) backwards;
   transform-origin: top left;
 }
 
@@ -353,7 +359,7 @@ html.mini-mode body {
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: none;
   }
 }
 
@@ -365,7 +371,7 @@ html.mini-mode body {
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: none;
   }
 }
 
@@ -376,13 +382,12 @@ html.mini-mode body {
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: none;
   }
 }
 
 .view-enter {
-  animation: view-enter 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: view-enter 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .view-enter-right {
@@ -423,20 +428,21 @@ html.mini-mode body {
   will-change: transform, opacity;
 }
 
-/* 专辑图进 mini：窗口缩好后才挂载，从小尺寸被「吸」出来，弹簧过冲后落位 */
+/* 专辑图进 mini：窗口缩好后才挂载，从小尺寸被「吸」出来，弹簧过冲后落位；动画结束后释放合成层，
+   mini 里的歌名 / 歌词文本恢复 ClearType 亚像素渲染。 */
 @keyframes mini-mode-enter {
   from {
     opacity: 0;
-    transform: scale(0.76) translateZ(0);
+    transform: scale(0.76);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateZ(0);
+    transform: none;
   }
 }
 
 .mini-mode-enter {
-  animation: mini-mode-enter 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mini-mode-enter 460ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   animation-timing-function: linear(
     0,
     0.42 11%,
@@ -449,8 +455,6 @@ html.mini-mode body {
     1
   );
   transform-origin: center;
-  will-change: transform, opacity;
-  backface-visibility: hidden;
 }
 
 @keyframes mini-mode-leave {
@@ -473,20 +477,21 @@ html.mini-mode body {
 }
 
 /* 正常界面回归：等原生窗口恢复尺寸后再入场；从 0.84 弹性展开，先快后慢并带惯性过冲，
-   只动合成器属性（transform / opacity），不再和窗口 resize 同时进行，避免掉帧 */
+   只动合成器属性（transform / opacity），不再和窗口 resize 同时进行，避免掉帧。
+   backwards 让动画结束后回到 transform:none，不把整页长期固定在合成层上。 */
 @keyframes normal-mode-enter {
   from {
     opacity: 0;
-    transform: scale(0.84) translateZ(0);
+    transform: scale(0.84);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateZ(0);
+    transform: none;
   }
 }
 
 .mode-enter-normal {
-  animation: normal-mode-enter 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: normal-mode-enter 560ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   animation-timing-function: linear(
     0,
     0.46 10%,
@@ -500,9 +505,6 @@ html.mini-mode body {
     1
   );
   transform-origin: center center;
-  will-change: transform, opacity;
-  backface-visibility: hidden;
-  contain: layout style paint;
 }
 
 /* 骨架屏微光扫过动画 */
