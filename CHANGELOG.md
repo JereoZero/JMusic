@@ -29,6 +29,7 @@ All notable changes to JlocalMusic will be documented in this file.
 - **重新导出桌面 app**：`tauri build --bundles app` 重新打包并 ad-hoc 签名，替换桌面 `/Users/jz/Desktop/JlocalMusic.app`（v1.1.0，arm64，22MB，`CFBundleExecutable = jlocal`，`jlocal-cli` 随包位于 `Contents/MacOS/`），`codesign --verify --deep --strict` 通过
 - **支持 Agent 控制 mini 歌词**：`MiniPlayerView` 的歌词开关改为共享 `useMiniLyricsStore`；mini 模式下 `lyrics open` / `lyrics close` 改为打开 / 关闭专辑底部的 mini 歌词且不退出 mini（不再切到全屏歌词），`lyrics style <1|2|3>` 仍会退出 mini 打开全屏歌词；新增 `mini lyrics on` / `mini lyrics off`（`mini_lyrics_open` / `mini_lyrics_close`）显式控制，`on` 在普通模式下会自动进入 mini 并打开 mini 歌词；`status.ui` 增加 `mini_lyrics_open` 字段，退出 mini 后重置开关；Rust 白名单、`jlocal-cli`、Agent Skill 与设置页版本历史同步更新
 - **mini 歌词追加验证**：`npm run check` 全绿；前端 67 文件 611 项测试通过；`cargo test --offline` 通过（jlocal 216 passed / 1 ignored，jlocal-cli 5 passed），`cargo fmt --check` 通过；`npm run build` 通过
+- **更新已安装 app 与 CLI**：重新执行 `tauri build --bundles app` 并 ad-hoc 签名，替换 `/Applications/JlocalMusic.app`（v1.1.0，arm64，22MB，`CFBundleExecutable = jlocal`，`CFBundleShortVersionString = 1.1.0`，包内 `Contents/MacOS/jlocal-cli` 已包含 `mini lyrics on|off` 命令），`codesign --verify --deep --strict` 通过；运行中的旧实例需退出后重新打开才会加载新版本
 
 ## v1.0.2 (2026-12-21)
 
