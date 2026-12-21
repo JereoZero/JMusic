@@ -9,6 +9,7 @@ const { mockApi } = vi.hoisted(() => ({
     getPrimaryMusicFolder: vi.fn(),
     getSecondaryFolders: vi.fn(),
     getLogs: vi.fn(),
+    getLogFilePath: vi.fn(),
     selectFolder: vi.fn(),
     addSecondaryFolder: vi.fn(),
     removeSecondaryFolder: vi.fn(),
@@ -96,6 +97,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       { name: 'link-b', target: '/music/extra-b' },
     ])
     mockApi.getLogs.mockResolvedValue([])
+    mockApi.getLogFilePath.mockResolvedValue('/tmp/jlocal.log')
     mockApi.getPlaybackSettings.mockResolvedValue({
       gapless: true,
       replay_gain_mode: 'off',
@@ -391,6 +393,28 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByRole('dialog', { name: '自定义主题色取色' })).toBeInTheDocument()
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+  })
+
+  it('日志页「清空」按钮与其它操作按钮保持横向图标 + 文字布局，不被挤压换行', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '日志' }))
+    const clearBtn = await screen.findByRole('button', { name: '清空' })
+    // 与「导出诊断 / 复制 / 刷新」一致的横向 flex 盒模型，不收缩、不换行
+    for (const cls of [
+      'flex',
+      'items-center',
+      'gap-2',
+      'whitespace-nowrap',
+      'flex-shrink-0',
+      'h-10',
+    ]) {
+      expect(clearBtn).toHaveClass(cls)
+    }
+    const exportBtn = screen.getByRole('button', { name: /导出诊断/ })
+    expect(exportBtn).toHaveClass('flex-shrink-0')
+    expect(exportBtn).toHaveClass('whitespace-nowrap')
   })
 
   it('关于页展示数据保护状态，可立即备份并打开备份目录', async () => {

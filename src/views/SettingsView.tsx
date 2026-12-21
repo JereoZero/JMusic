@@ -1641,11 +1641,12 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     'm3-state gravity-press-soft flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold active:scale-[0.98]'
   )
   const buttonSecondaryClass = cn(
-    'm3-state gravity-press-soft flex items-center gap-2 px-4 h-10 rounded-full text-[13px] font-medium',
+    'm3-state gravity-press-soft flex flex-shrink-0 items-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium',
     'bg-white/[0.06] text-zinc-200 hover:text-white'
   )
   const buttonDangerClass = cn(
-    'm3-state gravity-press-soft px-4 h-9 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
+    // 与次要按钮同一套盒模型：横向 flex + 不换行 + 不收缩，避免窄容器里图标和文字上下堆叠
+    'm3-state gravity-press-soft flex flex-shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
   )
 
   return (
@@ -2584,7 +2585,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         <FileText size={20} className="text-blue-400" />
                         日志管理
                       </h3>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap justify-end gap-2">
                         <Tooltip
                           label="导出当前日志 + 持久化日志 + 最近崩溃报告到桌面，遇到问题发给助手即可定位"
                           side="bottom"

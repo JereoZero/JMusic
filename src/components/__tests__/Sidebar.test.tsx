@@ -164,6 +164,11 @@ describe('Sidebar', () => {
       expect(blank).not.toBeNull()
       const hoverTarget = blank.querySelector('span[aria-hidden="true"]') as HTMLElement
       expect(hoverTarget).not.toBeNull()
+      // 悬停锚点必须用 flex 吃满整个空白区，不能只覆盖 0 高度导致下方空白悬停无提示
+      expect(blank.firstElementChild?.className).toContain('flex-1')
+      expect(blank.firstElementChild?.className).toContain('self-stretch')
+      expect(hoverTarget.className).toContain('flex-1')
+      expect(hoverTarget.className).toContain('self-stretch')
 
       fireEvent.mouseEnter(hoverTarget)
       const tip = screen

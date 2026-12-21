@@ -275,9 +275,10 @@ const Sidebar = memo(function Sidebar({
           label="右键切换菜单栏状态"
           side="right"
           align="center"
-          className="!flex h-full w-full"
+          // 用 flex-1 + self-stretch 吃满空白区，不依赖百分比高度；展开 / 收起两种侧栏都能整块悬停触发
+          className="!flex w-full flex-1 self-stretch"
         >
-          <span className="block h-full w-full" aria-hidden="true" />
+          <span className="block w-full flex-1 self-stretch" aria-hidden="true" />
         </Tooltip>
       </div>
 
