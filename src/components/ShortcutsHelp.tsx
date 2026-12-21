@@ -29,7 +29,13 @@ function getShortcutGroups(): ShortcutGroup[] {
     {
       title: '导航',
       items: [
-        { keys: `${mod} F`, description: '聚焦搜索框' },
+        { keys: `${mod} F`, description: '聚焦当前视图的搜索框' },
+        { keys: `${mod} K`, description: '全局搜索：歌曲 / 专辑 / 歌手 / 歌单' },
+        { keys: `${mod} ,`, description: '打开 / 关闭设置' },
+        { keys: `${mod} L`, description: '打开 / 关闭歌词页' },
+        { keys: `${mod} ${shift} M`, description: '进入 / 退出 mini 模式' },
+        { keys: 'Ctrl 1–6', description: '切换：我喜欢 / 历史 / 本地 / 专辑 / 歌单 / 已隐藏' },
+        { keys: 'Alt ← / →', description: '返回 / 前进（详情页先关详情，也支持鼠标侧键）' },
         { keys: `${mod} /`, description: '打开 / 关闭快捷键帮助' },
         {
           keys: 'Esc',
@@ -52,6 +58,12 @@ function getShortcutGroups(): ShortcutGroup[] {
         { keys: '单击', description: '播放该歌曲' },
         { keys: `${mod} 点击`, description: '切换单首选中' },
         { keys: `${shift} 点击`, description: '从上次位置到当前范围多选' },
+        { keys: '↑ ↓ / Home / End', description: '在列表中移动活动行（PageUp / PageDown 翻页）' },
+        { keys: `${shift} ↑ ↓`, description: '从锚点扩展多选' },
+        { keys: 'Enter', description: '播放当前活动行' },
+        { keys: `${mod} A`, description: '全选列表歌曲' },
+        { keys: `${shift} F10 / 菜单键`, description: '打开活动行右键菜单' },
+        { keys: '拖动歌曲', description: '歌单内调整顺序；拖到「歌单」/队列按钮可添加' },
         { keys: 'Esc', description: '清空选择' },
       ],
     },

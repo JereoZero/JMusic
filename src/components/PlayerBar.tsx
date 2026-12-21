@@ -15,6 +15,8 @@ import { usePressFlash } from '../hooks/usePressFlash'
 import { anchorFromElement } from '../utils/anchor'
 import Tooltip from './Tooltip'
 import { cn } from '../utils/cn'
+import { toast } from 'sonner'
+import { endSongDrag, hasSongDrag, resolveDraggedSongs } from '../utils/songDrag'
 
 // QueuePanel 是 framer-motion 在首屏的消费者之一，首次打开播放队列才加载；
 // 加载后保持挂载，AnimatePresence 的退出动画依赖组件存活
@@ -37,6 +39,7 @@ export default function PlayerBar({
   const seek = usePlayerStore((s) => s.seek)
   const setVolume = usePlayerStore((s) => s.setVolume)
   const [showQueue, setShowQueue] = useState(false)
+  const [queueDropOver, setQueueDropOver] = useState(false)
   const queueCount = usePlayQueueStore((s) => s.queue.length)
 
   // 仅订阅当前歌曲的喜欢/隐藏布尔切片，避免任意歌曲状态变更都触发重渲染
@@ -229,18 +232,49 @@ export default function PlayerBar({
               <Plus size={18} />
             </button>
           </Tooltip>
-          <Tooltip label="播放队列">
+          <Tooltip label={queueDropOver ? '松开：加入播放队列' : '播放队列（可拖入歌曲）'}>
             <button
               onClick={() => {
                 trigger('queue')
                 handleOpenQueue()
               }}
+              onDragOver={(e) => {
+                if (!hasSongDrag(e)) return
+                e.preventDefault()
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+                setQueueDropOver(true)
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setQueueDropOver(false)
+                }
+              }}
+              onDrop={(e) => {
+                if (!hasSongDrag(e)) return
+                e.preventDefault()
+                e.stopPropagation()
+                setQueueDropOver(false)
+                const songs = resolveDraggedSongs(e, useLibraryStore.getState().songs)
+                endSongDrag()
+                if (songs.length === 0) return
+                usePlayQueueStore.getState().addBatchToQueue(songs)
+                toast.success(
+                  songs.length === 1
+                    ? `已将「${songs[0].title}」加入队列`
+                    : `已将 ${songs.length} 首歌曲加入队列`
+                )
+              }}
               className={cn(
                 'pb-btn p-2 rounded-full relative',
                 showQueue ? 'text-white' : 'text-zinc-400',
+                queueDropOver && 'text-white ring-2 ring-white/50',
                 flashClass('queue')
               )}
-              style={showQueue ? { backgroundColor: 'var(--primary-container)' } : undefined}
+              style={
+                showQueue || queueDropOver
+                  ? { backgroundColor: 'var(--primary-container)' }
+                  : undefined
+              }
               aria-label="播放队列"
               data-no-drag
             >

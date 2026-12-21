@@ -312,6 +312,14 @@ fn main() {
             commands::add_songs_to_playlist,
             commands::remove_song_from_playlist,
             commands::remove_songs_from_playlist,
+            commands::reorder_playlist_songs,
+            commands::duplicate_playlist,
+            commands::export_playlist_m3u,
+            commands::import_playlist_m3u,
+            // 歌曲文件工具（访达定位 / 属性 / 拖入导入）
+            commands::get_song_file_info,
+            commands::reveal_song_in_folder,
+            commands::import_dropped_paths,
             // 歌词
             commands::get_lyrics,
             // 文件夹选择

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Image as ImageIcon, Pencil, Trash2 } from 'lucide-react'
+import { Copy, Download, Image as ImageIcon, Pencil, Trash2 } from 'lucide-react'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { cn } from '../utils/cn'
 import type { PlaylistSummary } from '../types'
@@ -26,12 +26,16 @@ export default function PlaylistContextMenu({
   onSetCover,
   onRename,
   onDelete,
+  onDuplicate,
+  onExport,
 }: {
   menu: PlaylistContextMenuState | null
   onClose: () => void
   onSetCover: (playlist: PlaylistSummary) => void
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
+  onDuplicate?: (playlist: PlaylistSummary) => void
+  onExport?: (playlist: PlaylistSummary) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
@@ -107,6 +111,28 @@ export default function PlaylistContextMenu({
         <Pencil size={15} className="text-zinc-400 flex-shrink-0" />
         <span>重命名歌单</span>
       </button>
+      {onDuplicate && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ITEM_CLASS}
+          onClick={() => run(() => onDuplicate(menu.playlist))}
+        >
+          <Copy size={15} className="text-zinc-400 flex-shrink-0" />
+          <span>复制歌单</span>
+        </button>
+      )}
+      {onExport && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ITEM_CLASS}
+          onClick={() => run(() => onExport(menu.playlist))}
+        >
+          <Download size={15} className="text-zinc-400 flex-shrink-0" />
+          <span>导出为 M3U…</span>
+        </button>
+      )}
       <div className={SEPARATOR_CLASS} role="separator" />
       <button
         type="button"

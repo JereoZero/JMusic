@@ -50,6 +50,15 @@ interface PlayQueueState {
   lastSongPath: string | null
 }
 
+export interface QueueSnapshot {
+  queue: Song[]
+  currentIndex: number
+  originalQueue: Song[]
+  queueSource: QueueSource
+  queueSourceKey: string | null
+  lastSongPath: string | null
+}
+
 interface PlayQueueStore extends PlayQueueState {
   setQueue: (
     songs: Song[],
@@ -60,8 +69,15 @@ interface PlayQueueStore extends PlayQueueState {
   addToQueue: (song: Song) => void
   addBatchToQueue: (songs: Song[]) => void
   addToQueueNext: (song: Song) => void
+  addBatchToQueueNext: (songs: Song[]) => void
   removeFromQueue: (index: number) => void
   clearQueue: () => void
+  /** 清空当前播放位置之后的歌曲（当前及之前保留） */
+  clearUpcoming: () => void
+  /** 只保留当前播放的歌曲 */
+  keepCurrentOnly: () => void
+  getQueueSnapshot: () => QueueSnapshot
+  restoreQueueSnapshot: (snapshot: QueueSnapshot) => void
   moveInQueue: (fromIndex: number, toIndex: number) => void
 
   getCurrentSong: () => Song | null
@@ -241,6 +257,28 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
         })
       },
 
+      addBatchToQueueNext: (songs) => {
+        if (songs.length === 0) return
+        set((state) => {
+          if (state.currentIndex < 0) {
+            return {
+              queue: [...state.queue, ...songs],
+              originalQueue: [...state.originalQueue, ...songs],
+            }
+          }
+          const newQueue = [...state.queue]
+          newQueue.splice(state.currentIndex + 1, 0, ...songs)
+          const newOriginalQueue = [...state.originalQueue]
+          const currentSong = state.queue[state.currentIndex]
+          const origCurrentIndex = currentSong
+            ? newOriginalQueue.findIndex((s) => s.path === currentSong.path)
+            : -1
+          const insertPos = origCurrentIndex >= 0 ? origCurrentIndex + 1 : newOriginalQueue.length
+          newOriginalQueue.splice(insertPos, 0, ...songs)
+          return { queue: newQueue, originalQueue: newOriginalQueue }
+        })
+      },
+
       removeFromQueue: (index) => {
         set((state) => {
           if (index < 0 || index >= state.queue.length) return state
@@ -308,6 +346,56 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           if (!usePlayerStore.getState().currentSong) return
           void usePlayerStore.getState().stop()
           usePlayerStore.setState({ currentSong: null, duration: 0 })
+        })
+      },
+
+      clearUpcoming: () => {
+        set((state) => {
+          if (state.currentIndex < 0 || state.currentIndex >= state.queue.length - 1) return state
+          const keptQueue = state.queue.slice(0, state.currentIndex + 1)
+          const keptPathSet = new Set(keptQueue.map((s) => s.path))
+          const removedPathSet = new Set(
+            state.queue.slice(state.currentIndex + 1).map((s) => s.path)
+          )
+          const keptOriginalQueue = state.originalQueue.filter(
+            (s) => !removedPathSet.has(s.path) || keptPathSet.has(s.path)
+          )
+          return { queue: keptQueue, originalQueue: keptOriginalQueue }
+        })
+      },
+
+      keepCurrentOnly: () => {
+        set((state) => {
+          if (state.currentIndex < 0 || state.currentIndex >= state.queue.length) return state
+          const current = state.queue[state.currentIndex]
+          return {
+            queue: [current],
+            originalQueue: [current],
+            currentIndex: 0,
+          }
+        })
+      },
+
+      getQueueSnapshot: () => {
+        const state = get()
+        return {
+          queue: [...state.queue],
+          currentIndex: state.currentIndex,
+          originalQueue: [...state.originalQueue],
+          queueSource: state.queueSource,
+          queueSourceKey: state.queueSourceKey,
+          lastSongPath: state.lastSongPath,
+        }
+      },
+
+      restoreQueueSnapshot: (snapshot) => {
+        set({
+          queue: [...snapshot.queue],
+          currentIndex: snapshot.currentIndex,
+          originalQueue: [...snapshot.originalQueue],
+          queueSource: snapshot.queueSource,
+          queueSourceKey: snapshot.queueSourceKey,
+          lastSongPath: snapshot.lastSongPath,
         })
       },
 

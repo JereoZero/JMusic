@@ -2,6 +2,7 @@ import { fileNameFromPath } from '../utils/platform'
 import { create } from 'zustand'
 import api from '../api'
 import type { PlaylistSummary } from '../types'
+import type { M3uImportResult } from '../api'
 import { useOperationLogStore } from './operationLogStore'
 
 const log = (action: string, detail?: string, error?: string) => {
@@ -27,6 +28,9 @@ interface PlaylistStore {
   addSongsToPlaylist: (id: string, paths: string[]) => Promise<number>
   removeSongFromPlaylist: (id: string, path: string) => Promise<void>
   removeSongsFromPlaylist: (id: string, paths: string[]) => Promise<number>
+  reorderPlaylistSongs: (id: string, orderedPaths: string[]) => Promise<void>
+  duplicatePlaylist: (id: string) => Promise<PlaylistSummary>
+  importPlaylistM3u: () => Promise<M3uImportResult | null>
 }
 
 export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
@@ -117,5 +121,30 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
       void get().fetchPlaylists()
     }
     return removed
+  },
+
+  reorderPlaylistSongs: async (id, orderedPaths) => {
+    await api.reorderPlaylistSongs(id, orderedPaths)
+    log('调整歌单顺序', `${orderedPaths.length} 首`)
+    set((s) => ({ songsVersion: s.songsVersion + 1 }))
+    void get().fetchPlaylists()
+  },
+
+  duplicatePlaylist: async (id) => {
+    const playlist = await api.duplicatePlaylist(id)
+    log('复制歌单', playlist.name)
+    set((s) => ({ playlists: [playlist, ...s.playlists] }))
+    return playlist
+  },
+
+  importPlaylistM3u: async () => {
+    const result = await api.importPlaylistM3u()
+    if (!result) return null
+    log('导入 M3U 歌单', `${result.playlist.name}（${result.imported} 首）`)
+    set((s) => ({
+      playlists: [result.playlist, ...s.playlists.filter((p) => p.id !== result.playlist.id)],
+      songsVersion: s.songsVersion + 1,
+    }))
+    return result
   },
 }))

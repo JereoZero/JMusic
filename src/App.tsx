@@ -21,9 +21,14 @@ import { useCursorProbe } from './hooks/useCursorProbe'
 import { useMiniWindow } from './hooks/useMiniWindow'
 import { useMiniTransition } from './hooks/useMiniTransition'
 import { useEntityNavStore } from './stores/entityNavStore'
-import { isEditableElement, isInteractiveHotkeyTarget } from './utils/keyboard'
+import {
+  isEditableElement,
+  isInteractiveHotkeyTarget,
+  isSongListKeyboardTarget,
+} from './utils/keyboard'
 import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
 import { HOTKEYS } from './config/hotkeys'
+import { requestNavigateBack, requestNavigateForward } from './utils/navigationEvents'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { listen } from '@tauri-apps/api/event'
 import type { ViewType } from './types'
@@ -55,10 +60,12 @@ const loadAlertDialog = () => import('./components/AlertDialog')
 const loadPlaylistDialogs = () => import('./components/PlaylistDialogs')
 const loadArtistCoverDialog = () => import('./components/ArtistCoverDialog')
 const loadShortcutsHelp = () => import('./components/ShortcutsHelp')
+const loadCommandPalette = () => import('./components/GlobalCommandPalette')
 const AlertDialog = lazy(loadAlertDialog)
 const PlaylistDialogs = lazy(loadPlaylistDialogs)
 const ArtistCoverDialog = lazy(loadArtistCoverDialog)
 const ShortcutsHelp = lazy(loadShortcutsHelp)
+const GlobalCommandPalette = lazy(loadCommandPalette)
 
 // 侧栏导航顺序：用于决定切入动画方向（向下点从右滑入，向上点从左滑入）
 const VIEW_ENTER_ORDER: ViewType[] = [
@@ -101,6 +108,7 @@ const IDLE_PREFETCH_LOADERS: Array<() => Promise<unknown>> = [
   loadPlaylistDialogs,
   loadArtistCoverDialog,
   loadShortcutsHelp,
+  loadCommandPalette,
 ]
 
 // 懒加载视图的占位：沿用项目已有的居中 spinner 写法（见 LyricsView 的加载态）
@@ -121,9 +129,17 @@ function AppContent() {
   const previousViewRef = useRef<ViewType>('liked')
   const [showLyrics, setShowLyrics] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
+  const [showCommandPalette, setShowCommandPalette] = useState(false)
+  const viewHistoryRef = useRef<{ entries: ViewType[]; index: number }>({
+    entries: ['liked'],
+    index: 0,
+  })
   // 视图切换用 transition：新 view chunk 还在加载时保留旧界面并轻微压暗，加载完再丝滑切入
   const [isViewPending, startViewTransition] = useTransition()
   const [viewEnterDir, setViewEnterDir] = useState<'left' | 'right'>('right')
+  const [osDragActive, setOsDragActive] = useState(false)
+  const dropImportQueueRef = useRef<string[]>([])
+  const dropImportRunningRef = useRef(false)
 
   useEffect(() => {
     currentViewRef.current = currentView
@@ -274,6 +290,75 @@ function AppContent() {
     }
   }, [fetchSongsAfterScan])
 
+  // 原生文件拖入：歌曲不在主目录时后端会自动将所在文件夹添加为副文件夹，再扫描并刷新曲库
+  const flushDroppedImports = useCallback(async () => {
+    if (dropImportRunningRef.current) return
+    dropImportRunningRef.current = true
+    const reportError = createErrorHandler('导入拖入的歌曲')
+    try {
+      while (dropImportQueueRef.current.length > 0) {
+        const paths = dropImportQueueRef.current.splice(0)
+        try {
+          const result = await api.importDroppedPaths(paths)
+          await fetchSongsAfterScan()
+          const secondary = result.added_secondary_folders.length
+          const ignored = result.ignored_paths.length
+          if (ignored >= paths.length) {
+            toast('没有可导入的音频文件', { description: `已忽略 ${ignored} 项` })
+            continue
+          }
+          const details: string[] = []
+          if (secondary > 0) details.push(`已自动添加 ${secondary} 个副文件夹`)
+          if (ignored > 0) details.push(`已忽略 ${ignored} 项`)
+          if (result.summary.metadata_errors > 0) {
+            details.push(`${result.summary.metadata_errors} 首元数据读取失败`)
+          }
+          toast.success('已导入拖入的内容并刷新曲库', {
+            description: details.length > 0 ? details.join('；') : undefined,
+          })
+        } catch (error) {
+          reportError(error)
+        }
+      }
+    } finally {
+      dropImportRunningRef.current = false
+    }
+  }, [fetchSongsAfterScan])
+
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
+    const register = async () => {
+      try {
+        const fn = await getCurrentWebview().onDragDropEvent((event) => {
+          if (cancelled) return
+          const payload = event.payload
+          if (payload.type === 'enter' || payload.type === 'over') {
+            setOsDragActive(true)
+          } else if (payload.type === 'leave') {
+            setOsDragActive(false)
+          } else if (payload.type === 'drop') {
+            setOsDragActive(false)
+            if (payload.paths.length > 0) {
+              dropImportQueueRef.current.push(...payload.paths)
+              void flushDroppedImports()
+            }
+          }
+        })
+        if (cancelled) fn()
+        else unlisten = fn
+      } catch (error) {
+        console.error('注册文件拖入监听失败:', error)
+      }
+    }
+    void register()
+    return () => {
+      cancelled = true
+      unlisten?.()
+      setOsDragActive(false)
+    }
+  }, [flushDroppedImports])
+
   useEffect(() => {
     let cancelled = false
     const loadData = async () => {
@@ -406,27 +491,41 @@ function AppContent() {
 
   useHotkeys(
     HOTKEYS.volumeUp,
-    () => {
+    (e) => {
+      if (isSongListKeyboardTarget(e.target)) return
+      e.preventDefault()
       const v = usePlayerStore.getState().volume
       setVolume(Math.min(1, v + APP_CONFIG.player.volumeStep))
     },
-    { preventDefault: true, enableOnFormTags: false },
+    { enableOnFormTags: false },
     [setVolume]
   )
   useHotkeys(
     HOTKEYS.volumeDown,
-    () => {
+    (e) => {
+      if (isSongListKeyboardTarget(e.target)) return
+      e.preventDefault()
       const v = usePlayerStore.getState().volume
       setVolume(Math.max(0, v - APP_CONFIG.player.volumeStep))
     },
-    { preventDefault: true, enableOnFormTags: false },
+    { enableOnFormTags: false },
     [setVolume]
   )
+
+  const pushViewHistory = useCallback((view: ViewType) => {
+    const history = viewHistoryRef.current
+    if (history.entries[history.index] === view) return
+    const entries = history.entries.slice(0, history.index + 1)
+    entries.push(view)
+    if (entries.length > 60) entries.shift()
+    viewHistoryRef.current = { entries, index: entries.length - 1 }
+  }, [])
 
   const handleViewChange = useCallback(
     (view: ViewType) => {
       // 明确点了某个导航项就是想看那个视图，mini 卡片不该继续占着主内容区
       cancelToNormal()
+      pushViewHistory(view)
       const from = currentViewRef.current
       if (view !== 'settings') {
         previousViewRef.current = view
@@ -436,6 +535,39 @@ function AppContent() {
       startViewTransition(() => {
         setShowLyrics(false)
         setCurrentView(view)
+      })
+    },
+    [cancelToNormal, pushViewHistory]
+  )
+
+  // 视图返回 / 前进：先让当前视图的详情页消费，否则按视图历史切换
+  const navigateViewHistory = useCallback(
+    (delta: -1 | 1) => {
+      if (delta < 0) {
+        if (requestNavigateBack()) return
+        if (showLyricsRef.current) {
+          window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+          return
+        }
+      } else if (requestNavigateForward()) {
+        return
+      }
+      const history = viewHistoryRef.current
+      const nextIndex = history.index + delta
+      if (nextIndex < 0 || nextIndex >= history.entries.length) return
+      const target = history.entries[nextIndex]
+      const from = currentViewRef.current
+      history.index = nextIndex
+      if (target === from) return
+      cancelToNormal()
+      if (target !== 'settings') {
+        previousViewRef.current = target
+      }
+      currentViewRef.current = target
+      setViewEnterDir(resolveEnterDirection(from, target))
+      startViewTransition(() => {
+        setShowLyrics(false)
+        setCurrentView(target)
       })
     },
     [cancelToNormal]
@@ -449,11 +581,15 @@ function AppContent() {
     window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
   }, [])
 
-  // 列表行内点击「专辑名 / 歌手名」：切到专辑视图，具体详情由 AlbumsView 消费请求后打开
+  // 列表行内点击「专辑名 / 歌手名」或全局搜索选择歌单：切到对应视图，详情由视图消费请求后打开
   const entityNavRequest = useEntityNavStore((s) => s.request)
   useEffect(() => {
     if (!entityNavRequest) return
-    handleViewChange('albums')
+    if (entityNavRequest.type === 'playlist') {
+      handleViewChange('playlists')
+    } else {
+      handleViewChange('albums')
+    }
   }, [entityNavRequest, handleViewChange])
 
   // 进场动画结束会回调 finishNormalEnter；动画被跳过 / 页面不可见时用定时器兜底，避免状态卡住
@@ -520,9 +656,16 @@ function AppContent() {
     let target: ViewType
     if (from === 'settings') {
       target = previousViewRef.current
+      const history = viewHistoryRef.current
+      if (history.index > 0 && history.entries[history.index - 1] === target) {
+        history.index -= 1
+      } else {
+        pushViewHistory(target)
+      }
     } else {
       previousViewRef.current = from
       target = 'settings'
+      pushViewHistory(target)
     }
     currentViewRef.current = target
     setViewEnterDir(resolveEnterDirection(from, target))
@@ -530,7 +673,7 @@ function AppContent() {
       setShowLyrics(false)
       setCurrentView(target)
     })
-  }, [cancelToNormal])
+  }, [cancelToNormal, pushViewHistory])
 
   const handleToggleLyrics = useCallback(() => {
     setShowLyrics((prev) => !prev)
@@ -540,6 +683,144 @@ function AppContent() {
   const handleShowShortcuts = useCallback(() => {
     setShowShortcuts(true)
   }, [])
+  const handleCloseCommandPalette = useCallback(() => {
+    setShowCommandPalette(false)
+  }, [])
+
+  // 扩展热键：Cmd/Ctrl+K 全局搜索、Cmd+, 设置、Cmd+L 歌词、Cmd+Shift+M mini
+  useHotkeys(
+    HOTKEYS.commandPalette,
+    (e) => {
+      e.preventDefault()
+      setShowCommandPalette((v) => !v)
+    },
+    { enableOnFormTags: true },
+    []
+  )
+  useHotkeys(
+    HOTKEYS.settings,
+    (e) => {
+      e.preventDefault()
+      handleToggleSettings()
+    },
+    { enableOnFormTags: true },
+    [handleToggleSettings]
+  )
+  useHotkeys(
+    HOTKEYS.lyrics,
+    (e) => {
+      e.preventDefault()
+      if (miniModeRef.current) exitMini()
+      handleToggleLyrics()
+    },
+    { enableOnFormTags: true },
+    [exitMini, handleToggleLyrics]
+  )
+  useHotkeys(
+    HOTKEYS.mini,
+    (e) => {
+      e.preventDefault()
+      handleToggleMini()
+    },
+    { enableOnFormTags: true },
+    [handleToggleMini]
+  )
+
+  // Ctrl+1..6 直接切换前 6 个视图
+  useHotkeys(
+    'ctrl+1',
+    (e) => {
+      e.preventDefault()
+      handleViewChange('liked')
+    },
+    { enableOnFormTags: false },
+    [handleViewChange]
+  )
+  useHotkeys(
+    'ctrl+2',
+    (e) => {
+      e.preventDefault()
+      handleViewChange('history')
+    },
+    { enableOnFormTags: false },
+    [handleViewChange]
+  )
+  useHotkeys(
+    'ctrl+3',
+    (e) => {
+      e.preventDefault()
+      handleViewChange('local')
+    },
+    { enableOnFormTags: false },
+    [handleViewChange]
+  )
+  useHotkeys(
+    'ctrl+4',
+    (e) => {
+      e.preventDefault()
+      handleViewChange('albums')
+    },
+    { enableOnFormTags: false },
+    [handleViewChange]
+  )
+  useHotkeys(
+    'ctrl+5',
+    (e) => {
+      e.preventDefault()
+      handleViewChange('playlists')
+    },
+    { enableOnFormTags: false },
+    [handleViewChange]
+  )
+  useHotkeys(
+    'ctrl+6',
+    (e) => {
+      e.preventDefault()
+      handleViewChange('hidden')
+    },
+    { enableOnFormTags: false },
+    [handleViewChange]
+  )
+
+  // Alt+← / Alt+→ 与鼠标侧键：详情返回 / 视图历史前进后退
+  useHotkeys(
+    'alt+left',
+    (e) => {
+      e.preventDefault()
+      navigateViewHistory(-1)
+    },
+    { enableOnFormTags: false },
+    [navigateViewHistory]
+  )
+  useHotkeys(
+    'alt+right',
+    (e) => {
+      e.preventDefault()
+      navigateViewHistory(1)
+    },
+    { enableOnFormTags: false },
+    [navigateViewHistory]
+  )
+  useEffect(() => {
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault()
+        navigateViewHistory(-1)
+      } else if (e.button === 4) {
+        e.preventDefault()
+        navigateViewHistory(1)
+      }
+    }
+    const onAuxClick = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) e.preventDefault()
+    }
+    window.addEventListener('mouseup', onMouseUp)
+    window.addEventListener('auxclick', onAuxClick)
+    return () => {
+      window.removeEventListener('mouseup', onMouseUp)
+      window.removeEventListener('auxclick', onAuxClick)
+    }
+  }, [navigateViewHistory])
 
   const renderView = () => {
     if (showLyrics) {
@@ -684,6 +965,21 @@ function AppContent() {
         <Suspense fallback={null}>
           <ShortcutsHelp open={showShortcuts} onClose={() => setShowShortcuts(false)} />
         </Suspense>
+
+        <Suspense fallback={null}>
+          <GlobalCommandPalette open={showCommandPalette} onClose={handleCloseCommandPalette} />
+        </Suspense>
+
+        {osDragActive && (
+          <div className="pointer-events-none fixed inset-3 z-[200] flex items-center justify-center rounded-[24px] border-2 border-dashed border-white/50 bg-black/55">
+            <div className="rounded-[20px] border border-[color:var(--hairline)] bg-[var(--surface-2)] px-6 py-4 text-center shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)]">
+              <p className="text-[15px] font-semibold text-white">松开导入到曲库</p>
+              <p className="mt-1 text-[12px] text-zinc-400">
+                歌曲不在主目录时会自动把所在文件夹添加为副文件夹
+              </p>
+            </div>
+          </div>
+        )}
 
         <Toaster
           position="bottom-right"

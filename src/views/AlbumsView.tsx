@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/shallow'
-import { ChevronLeft, Disc3, Play, Search, Users } from 'lucide-react'
+import { ChevronLeft, Disc3, Play, Search, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -12,6 +12,7 @@ import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import Tooltip from '../components/Tooltip'
 import NowPlayingButton from '../components/NowPlayingButton'
+import PlayAllSplitButton from '../components/PlayAllSplitButton'
 import ArtistContextMenu, { type ArtistContextMenuState } from '../components/ArtistContextMenu'
 import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
@@ -43,6 +44,7 @@ import { formatDuration } from '../utils/format'
 import { filterByQuery } from '../utils/songUtils'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { cn } from '../utils/cn'
+import { NAV_BACK_EVENT } from '../utils/navigationEvents'
 import type { Song } from '../types'
 
 const GRID_COLUMNS = 'repeat(auto-fill, minmax(150px, 1fr))'
@@ -442,6 +444,11 @@ function EntityDetail({
     if (startSong) void playSong(startSong, sortedItems, source, sourceKey)
   }, [playSong, sortedItems, source, sourceKey])
 
+  const handlePlayAllFromStart = useCallback(() => {
+    const firstSong = sortedItems[0]
+    if (firstSong) void playSong(firstSong, sortedItems, source, sourceKey)
+  }, [playSong, sortedItems, source, sourceKey])
+
   const coverShapeClass = round ? 'rounded-full' : 'rounded-[24px]'
 
   return (
@@ -472,8 +479,21 @@ function EntityDetail({
             onChange={(e) => setSearchInput(e.target.value)}
             aria-label={`在${eyebrow}内搜索歌曲`}
             title="支持中文、拼音全拼或首字母搜索"
-            className="pl-9 pr-3 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200"
+            className={cn(
+              'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
+              searchInput ? 'pr-8' : 'pr-3'
+            )}
           />
+          {searchInput && (
+            <button
+              type="button"
+              aria-label="清空搜索"
+              onClick={() => setSearchInput('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+            >
+              <X size={12} />
+            </button>
+          )}
         </div>
         <NowPlayingButton
           compact
@@ -589,22 +609,12 @@ function EntityDetail({
             )}
           </div>
           <div className="mt-4">
-            <button
-              type="button"
-              onClick={handlePlayAll}
+            <PlayAllSplitButton
+              onRandomPlay={handlePlayAll}
+              onOrderedPlay={handlePlayAllFromStart}
               disabled={sortedItems.length === 0}
-              title="从当前排序随机选一首作为起点播放"
-              className="m3-state inline-flex items-center gap-2 h-11 px-6 rounded-full text-[13px] font-semibold active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none"
-              style={{
-                backgroundColor: primaryColor,
-                color: getOnPrimary(primaryColor),
-                boxShadow: `0 12px 26px -12px ${primaryColor}`,
-              }}
-              aria-label={`播放${eyebrow} ${title}`}
-            >
-              <Play size={16} fill="currentColor" />
-              播放全部
-            </button>
+              ariaLabel={eyebrow === '专辑' ? `播放专辑 ${title}` : `播放歌手 ${title}`}
+            />
           </div>
         </div>
       </div>
@@ -775,10 +785,12 @@ export default function AlbumsView() {
       setSelectedArtistKey(null)
       setSelectedAlbumKey(entityNavRequest.key)
       handleModeChange('albums')
-    } else {
+    } else if (entityNavRequest.type === 'artist') {
       setSelectedAlbumKey(null)
       setSelectedArtistKey(entityNavRequest.key)
       handleModeChange('artists')
+    } else {
+      return
     }
     consumeEntityNav()
   }, [entityNavRequest, consumeEntityNav, handleModeChange])
@@ -794,10 +806,22 @@ export default function AlbumsView() {
 
   // 详情页 Esc 返回网格：走 Esc 分层栈，浮层 / 多选激活时自动让出优先级
   const hasDetail = Boolean(selectedAlbum || selectedArtist)
-  useEscapeLayer(hasDetail, () => {
+  const handleCloseDetail = useCallback(() => {
     setSelectedAlbumKey(null)
     setSelectedArtistKey(null)
-  })
+  }, [])
+  useEscapeLayer(hasDetail, handleCloseDetail)
+
+  // Alt+← / 鼠标侧键：先把专辑 / 歌手详情关掉，再走视图返回历史
+  useEffect(() => {
+    const onBack = (e: Event) => {
+      if (!selectedAlbumKey && !selectedArtistKey) return
+      e.preventDefault()
+      handleCloseDetail()
+    }
+    window.addEventListener(NAV_BACK_EVENT, onBack)
+    return () => window.removeEventListener(NAV_BACK_EVENT, onBack)
+  }, [selectedAlbumKey, selectedArtistKey, handleCloseDetail])
 
   /** 网格视图中滚动到当前播放歌曲对应的歌手 / 专辑卡片并短暂高亮 */
   const scrollToGridEntity = useCallback((key: string) => {

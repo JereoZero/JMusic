@@ -1,5 +1,5 @@
 import { invokeApi } from './types'
-import type { ScanFolderResult } from './types'
+import type { ScanFolderResult, SongFileInfo, DropImportResult } from './types'
 import type { Song } from '../../types'
 
 export async function getSongs(): Promise<Song[]> {
@@ -79,4 +79,24 @@ export async function getArtistCovers(): Promise<Record<string, string>> {
 /** 设置 / 重置歌手头像封面：传该歌手的一首歌曲路径；传 null 恢复默认头像 */
 export async function setArtistCover(artistKey: string, songPath: string | null): Promise<void> {
   await invokeApi<void>('set_artist_cover', { artistKey, songPath })
+}
+
+// ==================== 歌曲文件工具 / 拖入导入 ====================
+
+/** 读取歌曲文件大小、格式、码率、采样率等属性 */
+export async function getSongFileInfo(path: string): Promise<SongFileInfo> {
+  return await invokeApi<SongFileInfo>('get_song_file_info', { path })
+}
+
+/** 在访达 / 资源管理器中选中并显示歌曲文件 */
+export async function revealSongInFolder(path: string): Promise<void> {
+  await invokeApi<void>('reveal_song_in_folder', { path })
+}
+
+/**
+ * 导入拖入窗口的文件 / 文件夹：
+ * 位于主目录之外的歌曲会自动把歌曲所在目录添加为副文件夹后扫描。
+ */
+export async function importDroppedPaths(paths: string[]): Promise<DropImportResult> {
+  return await invokeApi<DropImportResult>('import_dropped_paths', { paths }, 1_800_000)
 }

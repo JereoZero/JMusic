@@ -1,7 +1,23 @@
-use tauri::State;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+use ts_rs::TS;
 
 use super::common::{get_music_folder_and_targets, ApiResponse};
 use crate::database::{Database, PlaylistSummary, Song};
+
+/// M3U 导入结果（前端用于提示并打开新歌单）。
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+pub struct M3uImportResult {
+    pub playlist: PlaylistSummary,
+    pub imported: usize,
+    pub total_entries: usize,
+    pub unmatched: usize,
+}
 
 /// 单次添加到歌单的路径上限（多选批量加入时的兜底，接口层面拒绝异常大请求）
 const MAX_PLAYLIST_BATCH: usize = 500;
@@ -153,4 +169,286 @@ pub async fn remove_songs_from_playlist(
         Ok(removed) => Ok(ApiResponse::ok(removed)),
         Err(e) => Ok(ApiResponse::err(e)),
     }
+}
+
+#[tauri::command]
+pub async fn reorder_playlist_songs(
+    db: State<'_, Database>,
+    playlist_id: String,
+    ordered_paths: Vec<String>,
+) -> Result<ApiResponse<()>, String> {
+    if ordered_paths.len() > 5000 {
+        return Ok(ApiResponse::err("歌单曲目过多，无法一次重排"));
+    }
+    match db
+        .reorder_playlist_songs(&playlist_id, &ordered_paths)
+        .await
+    {
+        Ok(()) => Ok(ApiResponse::ok(())),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
+#[tauri::command]
+pub async fn duplicate_playlist(
+    db: State<'_, Database>,
+    id: String,
+) -> Result<ApiResponse<PlaylistSummary>, String> {
+    match db.duplicate_playlist(&id).await {
+        Ok(playlist) => Ok(ApiResponse::ok(playlist)),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
+fn sanitize_m3u_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|ch| match ch {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            '\n' | '\r' | '\t' => ' ',
+            _ => ch,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    if trimmed.is_empty() {
+        "playlist".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// 把歌单导出为 UTF-8 M3U8 播放列表（每行一个绝对路径）。
+#[tauri::command]
+pub async fn export_playlist_m3u(
+    app: AppHandle,
+    db: State<'_, Database>,
+    playlist_id: String,
+) -> Result<ApiResponse<Option<String>>, String> {
+    let playlists = db.get_playlists().await.map_err(|e| e.to_string())?;
+    let Some(playlist) = playlists.into_iter().find(|p| p.id == playlist_id) else {
+        return Ok(ApiResponse::err("歌单不存在或已被删除"));
+    };
+    let songs = db
+        .get_playlist_songs(&playlist_id)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let default_name = format!("{}.m3u8", sanitize_m3u_filename(&playlist.name));
+    let dialog_app = app.clone();
+    let picked = tokio::task::spawn_blocking(move || {
+        dialog_app
+            .dialog()
+            .file()
+            .set_title("导出歌单为 M3U")
+            .add_filter("M3U 播放列表", &["m3u8", "m3u"])
+            .set_file_name(&default_name)
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(file_path) = picked else {
+        return Ok(ApiResponse::ok(None));
+    };
+    let target = super::misc::dialog_file_path_to_string(file_path);
+
+    let mut content = String::from("#EXTM3U\n");
+    for song in &songs {
+        let duration = song.duration.max(0.0).round() as i64;
+        let artist = song.artist.trim();
+        let title = if song.title.trim().is_empty() {
+            Path::new(&song.path)
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Unknown".to_string())
+        } else {
+            song.title.clone()
+        };
+        let display = if artist.is_empty() {
+            title
+        } else {
+            format!("{artist} - {title}")
+        };
+        content.push_str(&format!("#EXTINF:{duration},{display}\n{}\n", song.path));
+    }
+
+    let write_target = target.clone();
+    match tokio::task::spawn_blocking(move || std::fs::write(&write_target, content)).await {
+        Ok(Ok(())) => Ok(ApiResponse::ok(Some(target))),
+        Ok(Err(e)) => Ok(ApiResponse::err(format!("写入 M3U 文件失败: {e}"))),
+        Err(e) => Ok(ApiResponse::err(e.to_string())),
+    }
+}
+
+fn parse_m3u_entries(content: &str) -> Vec<String> {
+    content
+        .lines()
+        .map(|line| line.trim().trim_start_matches('\u{feff}'))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| {
+            let trimmed = line.trim();
+            if trimmed.len() >= 2
+                && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+                    || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+            {
+                trimmed[1..trimmed.len() - 1].to_string()
+            } else {
+                trimmed.to_string()
+            }
+        })
+        .collect()
+}
+
+fn resolve_m3u_entries(
+    entries: &[String],
+    m3u_dir: &Path,
+    known_paths: &[String],
+) -> (Vec<String>, usize) {
+    let mut exact: HashMap<String, String> = HashMap::new();
+    let mut canonical: HashMap<PathBuf, String> = HashMap::new();
+    let mut by_filename: HashMap<String, Vec<String>> = HashMap::new();
+
+    for path in known_paths {
+        exact.insert(path.clone(), path.clone());
+        if let Ok(canon) = Path::new(path).canonicalize() {
+            canonical.insert(canon, path.clone());
+        }
+        if let Some(name) = Path::new(path)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_lowercase())
+        {
+            by_filename.entry(name).or_default().push(path.clone());
+        }
+    }
+
+    let mut matched: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut unmatched = 0usize;
+
+    for entry in entries {
+        let normalized = entry.replace('\\', "/");
+        let mut found: Option<String> = None;
+
+        if let Some(hit) = exact.get(entry).or_else(|| exact.get(&normalized)) {
+            found = Some(hit.clone());
+        }
+
+        if found.is_none() {
+            let raw_path = PathBuf::from(entry);
+            let candidate = if raw_path.is_absolute() {
+                raw_path
+            } else {
+                m3u_dir.join(&normalized)
+            };
+            if let Ok(canon) = candidate.canonicalize() {
+                if let Some(hit) = canonical.get(&canon) {
+                    found = Some(hit.clone());
+                }
+            }
+        }
+
+        // 跨机器歌单（路径不同、文件名相同）兜底：仅当文件名唯一对应曲库里一首歌时才采用
+        if found.is_none() {
+            let filename = entry
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(entry)
+                .to_lowercase();
+            if let Some(candidates) = by_filename.get(&filename) {
+                if candidates.len() == 1 {
+                    found = candidates.first().cloned();
+                }
+            }
+        }
+
+        match found {
+            Some(path) if seen.insert(path.clone()) => matched.push(path),
+            Some(_) => {}
+            None => unmatched += 1,
+        }
+    }
+
+    (matched, unmatched)
+}
+
+/// 选择并导入 M3U / M3U8 文件为新歌单。
+///
+/// 路径优先按原路径/相对 M3U 所在目录匹配曲库；跨机器路径失效时再用文件名唯一匹配兜底。
+#[tauri::command]
+pub async fn import_playlist_m3u(
+    app: AppHandle,
+    db: State<'_, Database>,
+) -> Result<ApiResponse<Option<M3uImportResult>>, String> {
+    let dialog_app = app.clone();
+    let picked = tokio::task::spawn_blocking(move || {
+        dialog_app
+            .dialog()
+            .file()
+            .set_title("导入 M3U 播放列表")
+            .add_filter("M3U 播放列表", &["m3u8", "m3u"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(file_path) = picked else {
+        return Ok(ApiResponse::ok(None));
+    };
+    let source_path = super::misc::dialog_file_path_to_string(file_path);
+    let source = PathBuf::from(&source_path);
+
+    let bytes = match std::fs::read(&source) {
+        Ok(bytes) => bytes,
+        Err(e) => return Ok(ApiResponse::err(format!("读取 M3U 文件失败: {e}"))),
+    };
+    let content = String::from_utf8_lossy(&bytes).to_string();
+    let entries = parse_m3u_entries(&content);
+    if entries.is_empty() {
+        return Ok(ApiResponse::err("M3U 文件中没有歌曲条目"));
+    }
+
+    let known_paths = db.get_all_song_paths().await.map_err(|e| e.to_string())?;
+    let base_dir = source
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let (matched, unmatched) = resolve_m3u_entries(&entries, &base_dir, &known_paths);
+    if matched.is_empty() {
+        return Ok(ApiResponse::err(
+            "M3U 中的歌曲都没有在曲库中找到，请确认歌曲已扫描入库",
+        ));
+    }
+
+    let raw_name = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "导入的歌单".to_string());
+    let name: String = raw_name.chars().take(60).collect();
+    let playlist = match db.create_playlist(&name).await {
+        Ok(playlist) => playlist,
+        Err(e) => return Ok(ApiResponse::err(e)),
+    };
+    let imported = match db.add_songs_to_playlist(&playlist.id, &matched).await {
+        Ok(count) => count,
+        Err(e) => return Ok(ApiResponse::err(e)),
+    };
+
+    let summary = db
+        .get_playlists()
+        .await
+        .ok()
+        .and_then(|list| list.into_iter().find(|p| p.id == playlist.id))
+        .unwrap_or(PlaylistSummary {
+            id: playlist.id.clone(),
+            name: playlist.name.clone(),
+            song_count: imported as i64,
+            cover_path: playlist.cover_path.clone(),
+        });
+
+    Ok(ApiResponse::ok(Some(M3uImportResult {
+        playlist: summary,
+        imported,
+        total_entries: entries.len(),
+        unmatched,
+    })))
 }

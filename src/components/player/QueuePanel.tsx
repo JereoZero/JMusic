@@ -1,20 +1,33 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useShallow } from 'zustand/shallow'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Trash2, ListMusic, Play, Plus, GripVertical } from 'lucide-react'
+import {
+  X,
+  Trash2,
+  ListMusic,
+  Play,
+  Plus,
+  GripVertical,
+  MoreHorizontal,
+  Search,
+  CornerDownRight,
+} from 'lucide-react'
 import type { Song } from '../../types'
-import { usePlayQueueStore } from '../../stores/playQueueStore'
+import { usePlayQueueStore, type QueueSnapshot } from '../../stores/playQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
+import { useLibraryStore } from '../../stores/libraryStore'
 import { anchorFromElement } from '../../utils/anchor'
 import { confirmDialog } from '../../stores/dialogStore'
 import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
+import { toast } from 'sonner'
+import { endSongDrag, hasSongDrag, resolveDraggedSongs } from '../../utils/songDrag'
 
 interface QueuePanelProps {
   open: boolean
@@ -35,6 +48,8 @@ interface QueueItemProps {
   onDragOver: (e: React.DragEvent, index: number) => void
   onDrop: (e: React.DragEvent, index: number) => void
   onDragEnd: () => void
+  /** 搜索筛选时禁用拖拽排序，避免映射索引歧义 */
+  reorderDisabled?: boolean
 }
 
 const QUEUE_ROW_HEIGHT = 62
@@ -54,6 +69,7 @@ const QueueItem = memo(function QueueItem({
   onDragOver,
   onDrop,
   onDragEnd,
+  reorderDisabled = false,
 }: QueueItemProps) {
   return (
     <div
@@ -73,8 +89,9 @@ const QueueItem = memo(function QueueItem({
     >
       {/* 拖动排序手柄 */}
       <span
-        draggable
+        draggable={!reorderDisabled}
         onDragStart={(e) => {
+          if (reorderDisabled) return
           e.stopPropagation()
           e.dataTransfer.effectAllowed = 'move'
           e.dataTransfer.setData('text/plain', String(index))
@@ -82,8 +99,11 @@ const QueueItem = memo(function QueueItem({
         }}
         onDragEnd={onDragEnd}
         onClick={(e) => e.stopPropagation()}
-        className="flex-shrink-0 cursor-grab active:cursor-grabbing text-zinc-600 hover:text-zinc-300"
-        title="拖动调整顺序"
+        className={cn(
+          'flex-shrink-0 text-zinc-600 hover:text-zinc-300',
+          reorderDisabled ? 'opacity-30 cursor-default' : 'cursor-grab active:cursor-grabbing'
+        )}
+        title={reorderDisabled ? '清空筛选后可拖动排序' : '拖动调整顺序'}
         aria-label="拖动调整顺序"
       >
         <GripVertical size={14} />
@@ -158,35 +178,172 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
   const openSongMenu = useSongMenuStore((s) => s.open)
 
   const scrollRef = useRef<HTMLDivElement>(null)
+  const moreRef = useRef<HTMLDivElement>(null)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
+  const [filterQuery, setFilterQuery] = useState('')
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [listDragOver, setListDragOver] = useState(false)
+  const [nextDragOver, setNextDragOver] = useState(false)
 
   // Esc 分层栈：队列面板打开时关闭面板，不会穿透到详情返回 / 清空搜索
   useEscapeLayer(open, onClose)
+  useEscapeLayer(moreOpen, () => setMoreOpen(false))
+
+  const normalizedFilter = filterQuery.trim().toLowerCase()
+  const filteredEntries = useMemo(() => {
+    const entries = queue.map((song, index) => ({ song, index }))
+    if (!normalizedFilter) return entries
+    return entries.filter(({ song }) =>
+      [song.title, song.artist, song.album].some((value) =>
+        (value ?? '').toLowerCase().includes(normalizedFilter)
+      )
+    )
+  }, [queue, normalizedFilter])
+
+  const currentDisplayIndex = useMemo(() => {
+    if (currentIndex < 0) return -1
+    return filteredEntries.findIndex((entry) => entry.index === currentIndex)
+  }, [filteredEntries, currentIndex])
 
   const virtualizer = useVirtualizer({
-    count: queue.length,
+    count: filteredEntries.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => QUEUE_ROW_HEIGHT,
     overscan: 8,
   })
 
-  // 打开面板或切歌时滚动到当前播放项，长队列不再需要手动找
+  // 打开面板、切歌或筛选时滚动到当前播放项，长队列不再需要手动找
   useEffect(() => {
     if (!open) return
-    if (queue.length === 0 || currentIndex < 0 || currentIndex >= queue.length) return
+    if (filteredEntries.length === 0 || currentDisplayIndex < 0) return
     const frame = requestAnimationFrame(() => {
-      virtualizer.scrollToIndex(currentIndex, { align: 'center' })
+      virtualizer.scrollToIndex(currentDisplayIndex, { align: 'center' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [open, currentIndex, queue.length, virtualizer])
+  }, [open, currentIndex, currentDisplayIndex, filteredEntries.length, virtualizer])
 
   useEffect(() => {
     if (!open) {
       setDragIndex(null)
       setDragOverIndex(null)
+      setFilterQuery('')
+      setMoreOpen(false)
+      setListDragOver(false)
+      setNextDragOver(false)
     }
   }, [open])
+
+  // 队列头部「更多」菜单：点击外部关闭
+  useEffect(() => {
+    if (!moreOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (moreRef.current?.contains(e.target as Node)) return
+      setMoreOpen(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    return () => window.removeEventListener('pointerdown', onPointerDown, true)
+  }, [moreOpen])
+
+  interface QueueCapture {
+    snapshot: QueueSnapshot
+    wasPlaying: boolean
+  }
+
+  const captureQueue = useCallback((): QueueCapture => {
+    return {
+      snapshot: usePlayQueueStore.getState().getQueueSnapshot(),
+      wasPlaying: usePlayerStore.getState().isPlaying,
+    }
+  }, [])
+
+  const restoreCapturedQueue = useCallback(async (captured: QueueCapture) => {
+    const snapshot = captured.snapshot
+    usePlayQueueStore.getState().restoreQueueSnapshot(snapshot)
+    const targetSong =
+      snapshot.currentIndex >= 0 ? snapshot.queue[snapshot.currentIndex] : undefined
+    if (targetSong) {
+      const currentSong = usePlayerStore.getState().currentSong
+      if (!currentSong || currentSong.path !== targetSong.path) {
+        await usePlayerStore.getState().playSongAtIndex(snapshot.currentIndex)
+        if (!captured.wasPlaying) {
+          await usePlayerStore.getState().pause()
+        }
+      }
+    }
+    toast.success('已恢复播放队列')
+  }, [])
+
+  const showQueueUndo = useCallback(
+    (message: string, captured: QueueCapture) => {
+      toast.success(message, {
+        duration: 5000,
+        action: {
+          label: '撤销',
+          onClick: () => void restoreCapturedQueue(captured),
+        },
+      })
+    },
+    [restoreCapturedQueue]
+  )
+
+  const handleClearUpcoming = useCallback(() => {
+    setMoreOpen(false)
+    const captured = captureQueue()
+    if (
+      captured.snapshot.currentIndex < 0 ||
+      captured.snapshot.currentIndex >= captured.snapshot.queue.length - 1
+    ) {
+      toast('当前已是队列最后一首')
+      return
+    }
+    const remaining = captured.snapshot.queue.length - captured.snapshot.currentIndex - 1
+    usePlayQueueStore.getState().clearUpcoming()
+    showQueueUndo(`已清空接下来 ${remaining} 首`, captured)
+  }, [captureQueue, showQueueUndo])
+
+  const handleKeepCurrentOnly = useCallback(() => {
+    setMoreOpen(false)
+    const captured = captureQueue()
+    if (captured.snapshot.currentIndex < 0 || captured.snapshot.queue.length <= 1) return
+    const removed = captured.snapshot.queue.length - 1
+    usePlayQueueStore.getState().keepCurrentOnly()
+    showQueueUndo(`已仅保留当前歌曲（移除 ${removed} 首）`, captured)
+  }, [captureQueue, showQueueUndo])
+
+  const handleSongDragOver = useCallback((e: React.DragEvent, zone: 'list' | 'next') => {
+    if (!hasSongDrag(e)) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    if (zone === 'next') setNextDragOver(true)
+    else setListDragOver(true)
+  }, [])
+
+  const handleSongsDrop = useCallback((e: React.DragEvent, zone: 'list' | 'next') => {
+    if (!hasSongDrag(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const songs = resolveDraggedSongs(e, useLibraryStore.getState().songs)
+    setNextDragOver(false)
+    setListDragOver(false)
+    endSongDrag()
+    if (songs.length === 0) return
+    if (zone === 'next') {
+      usePlayQueueStore.getState().addBatchToQueueNext(songs)
+      toast.success(
+        songs.length === 1
+          ? `「${songs[0].title}」将在下一首播放`
+          : `已将 ${songs.length} 首歌曲设为下一首播放`
+      )
+    } else {
+      usePlayQueueStore.getState().addBatchToQueue(songs)
+      toast.success(
+        songs.length === 1
+          ? `已将「${songs[0].title}」加入队列`
+          : `已将 ${songs.length} 首歌曲加入队列`
+      )
+    }
+  }, [])
 
   // 稳定引用，避免破坏 QueueItem 的 memo
   const handleAddToPlaylist = useCallback(
@@ -213,8 +370,9 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
   )
   const handleDrop = useCallback(
     (e: React.DragEvent, index: number) => {
+      if (dragIndex === null) return
       e.preventDefault()
-      if (dragIndex !== null && dragIndex !== index) {
+      if (dragIndex !== index) {
         moveInQueue(dragIndex, index)
       }
       setDragIndex(null)
@@ -264,6 +422,48 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
             </div>
             <div className="flex items-center gap-1">
               {queue.length > 0 && (
+                <div ref={moreRef} className="relative">
+                  <Tooltip label="更多队列操作" align="right">
+                    <button
+                      type="button"
+                      onClick={() => setMoreOpen((v) => !v)}
+                      aria-label="更多队列操作"
+                      aria-haspopup="menu"
+                      aria-expanded={moreOpen}
+                      className="m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-white"
+                    >
+                      <MoreHorizontal size={16} />
+                    </button>
+                  </Tooltip>
+                  {moreOpen && (
+                    <div
+                      role="menu"
+                      aria-label="队列操作"
+                      className="absolute right-0 top-[calc(100%+6px)] z-30 w-48 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={currentIndex < 0 || currentIndex >= queue.length - 1}
+                        onClick={handleClearUpcoming}
+                        className="m3-state w-full flex items-center h-9 px-3 rounded-full text-[13px] text-left text-zinc-200 hover:text-white disabled:opacity-35 disabled:pointer-events-none"
+                      >
+                        清空接下来
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={currentIndex < 0 || queue.length <= 1}
+                        onClick={handleKeepCurrentOnly}
+                        className="m3-state w-full flex items-center h-9 px-3 rounded-full text-[13px] text-left text-zinc-200 hover:text-white disabled:opacity-35 disabled:pointer-events-none"
+                      >
+                        仅保留当前播放
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {queue.length > 0 && (
                 <Tooltip label="清空队列" align="right">
                   <button
                     onClick={async () => {
@@ -274,7 +474,9 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                           confirmText: '清空',
                         })
                       ) {
+                        const captured = captureQueue()
                         clearQueue()
+                        showQueueUndo('已清空播放队列', captured)
                       }
                     }}
                     className="m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-red-400"
@@ -296,11 +498,71 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
             </div>
           </div>
 
+          {/* 队列筛选 */}
+          {queue.length > 0 && (
+            <div className="px-4 pt-3">
+              <div className="relative">
+                <Search
+                  size={14}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={filterQuery}
+                  onChange={(e) => setFilterQuery(e.target.value)}
+                  placeholder="筛选队列中的歌曲"
+                  aria-label="筛选播放队列"
+                  className="w-full h-9 pl-9 pr-8 rounded-full bg-white/[0.05] border border-[color:var(--hairline)] text-[12px] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-white/25"
+                />
+                {filterQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterQuery('')}
+                    aria-label="清空队列筛选"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 歌曲拖入：下一首播放 */}
+          <div
+            onDragOver={(e) => handleSongDragOver(e, 'next')}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setNextDragOver(false)
+              }
+            }}
+            onDrop={(e) => handleSongsDrop(e, 'next')}
+            className={cn(
+              'mx-4 mt-3 flex items-center gap-2 px-3 h-9 rounded-[12px] border border-dashed text-[11px] transition-colors',
+              nextDragOver
+                ? 'border-white/50 bg-white/10 text-white'
+                : 'border-[color:var(--hairline)] text-zinc-500'
+            )}
+          >
+            <CornerDownRight size={13} className="flex-shrink-0" />
+            <span>拖歌曲到这里：下一首播放（拖到下方列表则加入队列末尾）</span>
+          </div>
+
           {/* 队列列表：虚拟滚动，不再限制 200 首 */}
           <div
             ref={scrollRef}
             data-testid="queue-scroll"
-            className="flex-1 overflow-y-auto overscroll-contain"
+            onDragOver={(e) => handleSongDragOver(e, 'list')}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setListDragOver(false)
+              }
+            }}
+            onDrop={(e) => handleSongsDrop(e, 'list')}
+            className={cn(
+              'flex-1 overflow-y-auto overscroll-contain',
+              listDragOver && 'ring-2 ring-inset ring-white/25'
+            )}
           >
             {queue.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full">
@@ -311,6 +573,23 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                 <p className="text-[11px] mt-1 text-zinc-600 text-center px-6">
                   右键歌曲选择「加入播放队列」或「下一首播放」
                 </p>
+                <p className="text-[11px] mt-1 text-zinc-600 text-center px-6">
+                  也可以把歌曲拖进来，或拖到上方「下一首播放」区域
+                </p>
+              </div>
+            ) : filteredEntries.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-full px-6 text-center">
+                <p className="text-[13px] font-medium text-zinc-300">没有匹配的队列歌曲</p>
+                <p className="text-[11px] mt-1 text-zinc-600">
+                  未找到包含「{filterQuery.trim()}」的歌曲
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setFilterQuery('')}
+                  className="m3-state mt-3 px-4 h-8 rounded-full text-[12px] bg-white/[0.06] text-zinc-200 hover:text-white"
+                >
+                  清空筛选
+                </button>
               </div>
             ) : (
               <div
@@ -321,9 +600,9 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                 }}
               >
                 {virtualizer.getVirtualItems().map((virtualRow) => {
-                  const song = queue[virtualRow.index]
-                  const index = virtualRow.index
-                  if (!song) return null
+                  const entry = filteredEntries[virtualRow.index]
+                  if (!entry) return null
+                  const { song, index } = entry
                   return (
                     <div
                       key={`${song.path}-${index}`}
@@ -354,6 +633,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                         onDragOver={handleDragOver}
                         onDrop={handleDrop}
                         onDragEnd={handleDragEnd}
+                        reorderDisabled={Boolean(normalizedFilter)}
                       />
                     </div>
                   )

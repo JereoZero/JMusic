@@ -20,3 +20,8 @@ export function isEditableElement(target: EventTarget | null): boolean {
   if (target instanceof HTMLElement && target.isContentEditable) return true
   return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'))
 }
+
+/** 焦点是否在歌曲列表上：列表聚焦时 ↑/↓ 归列表导航，全局音量热键让路 */
+export function isSongListKeyboardTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest('[data-song-list]'))
+}

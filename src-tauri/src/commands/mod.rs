@@ -1,5 +1,6 @@
 pub mod common;
 mod converter;
+mod file_tools;
 mod library;
 mod library_tools;
 mod logs;
@@ -11,6 +12,7 @@ mod song;
 mod system;
 
 pub use converter::*;
+pub use file_tools::*;
 pub use library::*;
 pub use library_tools::*;
 pub use logs::*;

@@ -1968,6 +1968,157 @@ impl Database {
         Ok(removed)
     }
 
+    /// 调整歌单内歌曲顺序（拖拽排序）。
+    ///
+    /// `ordered_paths` 中的歌曲按给定顺序排在最前，未出现在列表里的歌单内歌曲
+    /// 按原有顺序追加到末尾 —— 前端只展示了未隐藏歌曲时也不会丢失其余歌曲。
+    pub async fn reorder_playlist_songs(
+        &self,
+        playlist_id: &str,
+        ordered_paths: &[String],
+    ) -> Result<(), DatabaseError> {
+        let mut tx = self.pool.begin().await?;
+        let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM playlists WHERE id = ?")
+            .bind(playlist_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if exists.is_none() {
+            return Err(DatabaseError::NotFound("歌单不存在或已被删除".to_string()));
+        }
+
+        let current: Vec<String> = sqlx::query_scalar(
+            "SELECT path FROM playlist_songs WHERE playlist_id = ?
+             ORDER BY position ASC, added_at ASC, rowid ASC",
+        )
+        .bind(playlist_id)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let current_set: std::collections::HashSet<&str> =
+            current.iter().map(|p| p.as_str()).collect();
+        let mut final_order: Vec<String> = Vec::with_capacity(current.len());
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for path in ordered_paths {
+            if current_set.contains(path.as_str()) && seen.insert(path.clone()) {
+                final_order.push(path.clone());
+            }
+        }
+        for path in current {
+            if seen.insert(path.clone()) {
+                final_order.push(path);
+            }
+        }
+
+        for (index, path) in final_order.iter().enumerate() {
+            sqlx::query(
+                "UPDATE playlist_songs SET position = ? WHERE playlist_id = ? AND path = ?",
+            )
+            .bind(index as i64)
+            .bind(playlist_id)
+            .bind(path)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query(
+            "UPDATE playlists SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?",
+        )
+        .bind(playlist_id)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        debug!("Reordered playlist {}", playlist_id);
+        Ok(())
+    }
+
+    /// 复制歌单（含曲目顺序与自定义封面），返回新歌单摘要。
+    pub async fn duplicate_playlist(&self, id: &str) -> Result<PlaylistSummary, DatabaseError> {
+        let source: Option<(String, Option<String>)> =
+            sqlx::query_as("SELECT name, cover_song_path FROM playlists WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        let (source_name, source_cover) =
+            source.ok_or_else(|| DatabaseError::NotFound("歌单不存在或已被删除".to_string()))?;
+
+        let paths: Vec<String> = sqlx::query_scalar(
+            "SELECT path FROM playlist_songs WHERE playlist_id = ?
+             ORDER BY position ASC, added_at ASC, rowid ASC",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let suffix = " (副本)";
+        let max_base_chars = PLAYLIST_NAME_MAX_CHARS.saturating_sub(suffix.chars().count());
+        let base: String = source_name.chars().take(max_base_chars).collect();
+        let new_name = format!("{}{}", base.trim_end(), suffix);
+        let new_id = uuid::Uuid::new_v4().to_string();
+
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("INSERT INTO playlists (id, name) VALUES (?, ?)")
+            .bind(&new_id)
+            .bind(&new_name)
+            .execute(&mut *tx)
+            .await?;
+        for (index, path) in paths.iter().enumerate() {
+            sqlx::query(
+                "INSERT OR IGNORE INTO playlist_songs (playlist_id, path, position) VALUES (?, ?, ?)",
+            )
+            .bind(&new_id)
+            .bind(path)
+            .bind(index as i64)
+            .execute(&mut *tx)
+            .await?;
+        }
+        if let Some(cover) = source_cover {
+            if paths.iter().any(|p| p == &cover) {
+                sqlx::query("UPDATE playlists SET cover_song_path = ? WHERE id = ?")
+                    .bind(&cover)
+                    .bind(&new_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        tx.commit().await?;
+
+        let summary = sqlx::query_as::<_, PlaylistSummary>(
+            r#"
+            SELECT
+                p.id,
+                p.name,
+                (SELECT COUNT(*)
+                   FROM playlist_songs ps
+                   JOIN songs s ON s.path = ps.path
+                  WHERE ps.playlist_id = p.id
+                    AND NOT EXISTS (
+                      SELECT 1 FROM hidden_songs h WHERE h.path = ps.path
+                    )) AS song_count,
+                COALESCE(
+                  (SELECT ps.path
+                     FROM playlist_songs ps
+                     JOIN songs s ON s.path = ps.path
+                    WHERE ps.playlist_id = p.id
+                      AND ps.path = p.cover_song_path
+                    LIMIT 1),
+                  (SELECT ps.path
+                     FROM playlist_songs ps
+                    WHERE ps.playlist_id = p.id
+                    ORDER BY ps.position ASC, ps.added_at ASC, ps.rowid ASC
+                    LIMIT 1)
+                ) AS cover_path
+            FROM playlists p
+            WHERE p.id = ?
+            "#,
+        )
+        .bind(&new_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        debug!("Duplicated playlist {} -> {} ({})", id, new_name, new_id);
+        Ok(summary)
+    }
+
     // ==================== 设置管理 ====================
 
     /// 获取设置

@@ -1,5 +1,6 @@
 import { invokeApi } from './types'
 import type { Song, PlaylistSummary } from '../../types'
+import type { M3uImportResult } from './types'
 
 // ==================== 歌单（持久化列表） ====================
 
@@ -49,4 +50,27 @@ export async function removeSongsFromPlaylist(
 ): Promise<number> {
   if (paths.length === 0) return 0
   return (await invokeApi<number>('remove_songs_from_playlist', { playlistId, paths })) ?? 0
+}
+
+/** 调整歌单内歌曲顺序：orderedPaths 为期望顺序（缺失的歌曲由后端追加到末尾） */
+export async function reorderPlaylistSongs(
+  playlistId: string,
+  orderedPaths: string[]
+): Promise<void> {
+  await invokeApi<void>('reorder_playlist_songs', { playlistId, orderedPaths })
+}
+
+/** 复制歌单（含曲目顺序与自定义封面） */
+export async function duplicatePlaylist(id: string): Promise<PlaylistSummary> {
+  return await invokeApi<PlaylistSummary>('duplicate_playlist', { id })
+}
+
+/** 导出歌单为 M3U8 文件；取消返回 null */
+export async function exportPlaylistM3u(playlistId: string): Promise<string | null> {
+  return await invokeApi<string | null>('export_playlist_m3u', { playlistId }, 600_000)
+}
+
+/** 选择 M3U/M3U8 文件并导入为新歌单；取消返回 null */
+export async function importPlaylistM3u(): Promise<M3uImportResult | null> {
+  return await invokeApi<M3uImportResult | null>('import_playlist_m3u', {}, 1_800_000)
 }

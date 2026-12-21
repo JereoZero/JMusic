@@ -1,5 +1,17 @@
-import { Heart, Music, EyeOff, Settings, History, Keyboard, Disc3, ListMusic } from 'lucide-react'
-import { memo, useCallback, useMemo } from 'react'
+import {
+  Heart,
+  Music,
+  EyeOff,
+  Settings,
+  History,
+  Keyboard,
+  Disc3,
+  ListMusic,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
+} from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ViewType } from '../types'
 import { APP_CONFIG } from '../config'
 import { getOnPrimary } from '../config/themes'
@@ -9,6 +21,12 @@ import { useUiStore } from '../stores/uiStore'
 import { cn } from '../utils/cn'
 import { isMacOS, MOD_KEY_LABEL } from '../utils/platform'
 import Tooltip from './Tooltip'
+import { usePlaylistStore } from '../stores/playlistStore'
+import { useLibraryStore } from '../stores/libraryStore'
+import { toast } from 'sonner'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { handleError } from '../utils/errorHandler'
+import { endSongDrag, hasSongDrag, readSongDragPaths } from '../utils/songDrag'
 
 interface SidebarProps {
   currentView: ViewType
@@ -129,6 +147,138 @@ const Sidebar = memo(function Sidebar({
   const hasAvailableUpdate = useUpdateStore((s) => Boolean(s.updateInfo?.hasUpdate))
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
   const toggleSidebarCollapsed = useUiStore((s) => s.toggleSidebarCollapsed)
+  const playlists = usePlaylistStore((s) => s.playlists)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  // 拖歌曲悬停「歌单」导航项：在侧栏右侧弹出歌单选择浮层
+  const [playlistDropOpen, setPlaylistDropOpen] = useState(false)
+  const [dropOverPlaylistNav, setDropOverPlaylistNav] = useState(false)
+  const [dropHoverTarget, setDropHoverTarget] = useState<string | null>(null)
+  const [pendingDropPaths, setPendingDropPaths] = useState<string[] | null>(null)
+
+  const closePlaylistDrop = useCallback(() => {
+    setPlaylistDropOpen(false)
+    setDropOverPlaylistNav(false)
+    setDropHoverTarget(null)
+    setPendingDropPaths(null)
+  }, [])
+
+  useEscapeLayer(playlistDropOpen, closePlaylistDrop)
+
+  const handlePlaylistNavDragOver = useCallback(
+    (e: React.DragEvent) => {
+      if (!hasSongDrag(e)) return
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+      setDropOverPlaylistNav(true)
+      if (!playlistDropOpen) {
+        setPlaylistDropOpen(true)
+        void usePlaylistStore.getState().fetchPlaylists()
+      }
+    },
+    [playlistDropOpen]
+  )
+
+  const handlePlaylistNavDragLeave = useCallback((e: React.DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setDropOverPlaylistNav(false)
+    }
+  }, [])
+
+  const handlePlaylistNavDrop = useCallback((e: React.DragEvent) => {
+    if (!hasSongDrag(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const paths = readSongDragPaths(e)
+    setDropOverPlaylistNav(false)
+    if (paths.length === 0) return
+    endSongDrag()
+    setPendingDropPaths(paths)
+    setPlaylistDropOpen(true)
+    void usePlaylistStore.getState().fetchPlaylists()
+  }, [])
+
+  const addPathsToTarget = useCallback(
+    async (
+      target: { type: 'liked' } | { type: 'playlist'; id: string; name: string },
+      paths: string[]
+    ) => {
+      if (paths.length === 0) return
+      try {
+        if (target.type === 'liked') {
+          await useLibraryStore.getState().batchToggleLike(paths, true, { silent: true })
+          toast.success(
+            paths.length === 1
+              ? '已添加到「我喜欢」'
+              : `已将 ${paths.length} 首歌曲添加到「我喜欢」`
+          )
+        } else {
+          const added = await usePlaylistStore.getState().addSongsToPlaylist(target.id, paths)
+          if (added === 0) {
+            toast('所选歌曲已在歌单中')
+          } else {
+            toast.success(`已将 ${added} 首歌曲添加到「${target.name}」`)
+          }
+        }
+      } catch (error) {
+        handleError(error, '添加歌曲到歌单')
+      } finally {
+        closePlaylistDrop()
+      }
+    },
+    [closePlaylistDrop]
+  )
+
+  const handleOverlayDrop = useCallback(
+    (
+      e: React.DragEvent,
+      target: { type: 'liked' } | { type: 'playlist'; id: string; name: string }
+    ) => {
+      if (!hasSongDrag(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      const paths = readSongDragPaths(e)
+      endSongDrag()
+      void addPathsToTarget(target, paths)
+    },
+    [addPathsToTarget]
+  )
+
+  // 拖拽离开整个侧栏（包括右侧选择浮层）时收起浮层
+  const handleRootDragLeave = useCallback(
+    (e: React.DragEvent) => {
+      if (!playlistDropOpen || pendingDropPaths) return
+      const related = e.relatedTarget as Node | null
+      if (related && e.currentTarget.contains(related)) return
+      setDropOverPlaylistNav(false)
+      setDropHoverTarget(null)
+      setPlaylistDropOpen(false)
+    },
+    [playlistDropOpen, pendingDropPaths]
+  )
+
+  // 拖拽结束（取消 / 在别处松手）时收起尚未选择的浮层
+  useEffect(() => {
+    if (!playlistDropOpen) return
+    const onDragEnd = () => {
+      setDropOverPlaylistNav(false)
+      setDropHoverTarget(null)
+      if (!pendingDropPaths) setPlaylistDropOpen(false)
+    }
+    window.addEventListener('dragend', onDragEnd)
+    return () => window.removeEventListener('dragend', onDragEnd)
+  }, [playlistDropOpen, pendingDropPaths])
+
+  // 点击侧栏外部关闭浮层
+  useEffect(() => {
+    if (!playlistDropOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (rootRef.current?.contains(e.target as Node)) return
+      closePlaylistDrop()
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    return () => window.removeEventListener('pointerdown', onPointerDown, true)
+  }, [playlistDropOpen, closePlaylistDrop])
 
   const navItems = useMemo(
     () => [
@@ -181,14 +331,16 @@ const Sidebar = memo(function Sidebar({
 
   return (
     <div
+      ref={rootRef}
       onClick={handleRootClick}
       onContextMenu={handleContextMenu}
+      onDragLeave={handleRootDragLeave}
       data-sidebar-collapsed={collapsed ? 'true' : 'false'}
       // 整个侧栏都是拖动区：导航按钮 / Logo 按钮会被 useDragRegion 自动排除，
       // 其余空白处按下即可拖窗口（原先只有 Logo 那一小块能拖）
       data-drag-region
       className={cn(
-        'flex h-full flex-col border-r border-[color:var(--hairline)] bg-[var(--surface-1)] select-none transition-[width,padding,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'relative flex h-full flex-col border-r border-[color:var(--hairline)] bg-[var(--surface-1)] select-none transition-[width,padding,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
         collapsed ? 'w-[68px] p-2.5' : 'w-48 p-3'
       )}
       style={backgroundColor ? { backgroundColor } : undefined}
@@ -253,18 +405,41 @@ const Sidebar = memo(function Sidebar({
 
       {/* 主导航 */}
       <nav className="space-y-1">
-        {navItems.map((item) => (
-          <NavItem
-            key={item.id}
-            icon={item.icon}
-            label={item.label}
-            active={currentView === item.id}
-            onClick={navClickHandlers[item.id]}
-            primaryColor={primaryColor}
-            collapsed={collapsed}
-            onPrefetch={onPrefetchView ? () => onPrefetchView(item.id) : undefined}
-          />
-        ))}
+        {navItems.map((item) =>
+          item.id === 'playlists' ? (
+            <div
+              key={item.id}
+              className={cn(
+                'rounded-full transition-shadow',
+                dropOverPlaylistNav && 'ring-2 ring-white/40'
+              )}
+              onDragOver={handlePlaylistNavDragOver}
+              onDragLeave={handlePlaylistNavDragLeave}
+              onDrop={handlePlaylistNavDrop}
+            >
+              <NavItem
+                icon={item.icon}
+                label={item.label}
+                active={currentView === item.id}
+                onClick={navClickHandlers[item.id]}
+                primaryColor={primaryColor}
+                collapsed={collapsed}
+                onPrefetch={onPrefetchView ? () => onPrefetchView(item.id) : undefined}
+              />
+            </div>
+          ) : (
+            <NavItem
+              key={item.id}
+              icon={item.icon}
+              label={item.label}
+              active={currentView === item.id}
+              onClick={navClickHandlers[item.id]}
+              primaryColor={primaryColor}
+              collapsed={collapsed}
+              onPrefetch={onPrefetchView ? () => onPrefetchView(item.id) : undefined}
+            />
+          )
+        )}
       </nav>
 
       {/* 导航与底部之间的空白区：悬停提示可以右键切换侧栏（收起 / 展开）状态。
@@ -282,8 +457,128 @@ const Sidebar = memo(function Sidebar({
         </Tooltip>
       </div>
 
+      {/* 拖歌曲悬停「歌单」后弹出的目标选择浮层（挂在侧栏右侧） */}
+      {playlistDropOpen && (
+        <div
+          role="menu"
+          aria-label="选择要添加到的歌单"
+          className="absolute left-full top-1/2 z-[80] ml-3 w-56 -translate-y-1/2 p-2 rounded-[18px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none"
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+        >
+          <div className="flex items-center justify-between px-2 pb-1.5">
+            <span className="text-[11px] text-zinc-500">
+              {pendingDropPaths?.length
+                ? `选择添加目标（${pendingDropPaths.length} 首）`
+                : '拖到歌单上松手'}
+            </span>
+            <button
+              type="button"
+              onClick={closePlaylistDrop}
+              aria-label="关闭歌单选择"
+              className="p-0.5 rounded-full text-zinc-500 hover:text-white"
+            >
+              <X size={12} />
+            </button>
+          </div>
+          <div className="max-h-72 overflow-y-auto space-y-1">
+            <button
+              type="button"
+              onDragOver={(e) => {
+                if (!hasSongDrag(e)) return
+                e.preventDefault()
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+                setDropHoverTarget((prev) => (prev === 'liked' ? prev : 'liked'))
+              }}
+              onDragLeave={() => setDropHoverTarget((prev) => (prev === 'liked' ? null : prev))}
+              onDrop={(e) => handleOverlayDrop(e, { type: 'liked' })}
+              onClick={() => {
+                if (pendingDropPaths?.length)
+                  void addPathsToTarget({ type: 'liked' }, pendingDropPaths)
+              }}
+              className={cn(
+                'm3-state w-full flex items-center gap-2.5 px-3 h-9 rounded-full text-[13px] text-left text-zinc-200 hover:text-white',
+                dropHoverTarget === 'liked' && 'ring-1 ring-white/40 bg-white/[0.08]'
+              )}
+            >
+              <Heart size={15} className="text-zinc-400 flex-shrink-0" />
+              <span className="truncate">我喜欢</span>
+            </button>
+            {playlists.map((playlist) => {
+              const targetKey = `playlist:${playlist.id}`
+              const target = { type: 'playlist' as const, id: playlist.id, name: playlist.name }
+              return (
+                <button
+                  key={playlist.id}
+                  type="button"
+                  onDragOver={(e) => {
+                    if (!hasSongDrag(e)) return
+                    e.preventDefault()
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+                    setDropHoverTarget((prev) => (prev === targetKey ? prev : targetKey))
+                  }}
+                  onDragLeave={() =>
+                    setDropHoverTarget((prev) => (prev === targetKey ? null : prev))
+                  }
+                  onDrop={(e) => handleOverlayDrop(e, target)}
+                  onClick={() => {
+                    if (pendingDropPaths?.length) void addPathsToTarget(target, pendingDropPaths)
+                  }}
+                  className={cn(
+                    'm3-state w-full flex items-center gap-2.5 px-3 h-9 rounded-full text-[13px] text-left text-zinc-200 hover:text-white',
+                    dropHoverTarget === targetKey && 'ring-1 ring-white/40 bg-white/[0.08]'
+                  )}
+                >
+                  <ListMusic size={15} className="text-zinc-400 flex-shrink-0" />
+                  <span className="truncate">{playlist.name}</span>
+                </button>
+              )
+            })}
+            {playlists.length === 0 && (
+              <p className="px-3 py-2 text-[11px] text-zinc-600">还没有歌单</p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 底部操作区 */}
       <div className="mt-3 space-y-1 border-t border-[color:var(--hairline)] pt-3">
+        <Tooltip
+          label={collapsed ? '展开侧栏' : '收起侧栏'}
+          align="left"
+          className={collapsed ? 'w-full justify-center' : 'w-full'}
+        >
+          <button
+            type="button"
+            onClick={toggleSidebarCollapsed}
+            className={cn(
+              NAV_ITEM_BASE,
+              collapsed ? 'mx-auto h-11 w-11 justify-center p-0' : 'w-full gap-3 py-2 pl-2 pr-4',
+              'text-zinc-400 hover:text-white'
+            )}
+            aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+            aria-pressed={collapsed}
+          >
+            <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors group-hover:text-zinc-200">
+              {collapsed ? (
+                <PanelLeftOpen size={18} strokeWidth={2} />
+              ) : (
+                <PanelLeftClose size={18} strokeWidth={2} />
+              )}
+            </span>
+            <span
+              aria-hidden={collapsed || undefined}
+              className={cn(
+                'overflow-hidden whitespace-nowrap text-left transition-[max-width,opacity] duration-200 ease-out',
+                collapsed ? 'max-w-0 opacity-0' : 'max-w-[140px] opacity-100'
+              )}
+            >
+              收起侧栏
+            </span>
+          </button>
+        </Tooltip>
         {onShowShortcuts && (
           <Tooltip
             label={`键盘快捷键 (${MOD_KEY_LABEL}/)`}

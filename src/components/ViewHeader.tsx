@@ -1,10 +1,11 @@
-import { memo, useCallback, ReactNode } from 'react'
-import { RefreshCw, Search } from 'lucide-react'
+import { memo, useCallback, useRef, useState, ReactNode } from 'react'
+import { History, RefreshCw, Search, X } from 'lucide-react'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 import NowPlayingButton from './NowPlayingButton'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
+import { useRecentSearchStore } from '../stores/recentSearchStore'
 
 interface ViewHeaderProps {
   title: string
@@ -45,6 +46,13 @@ function ViewHeader({
   const primaryColor = useThemeStore(selectPrimaryColor)
   // 搜索框与「正在播放」都对齐底边栏的专辑色深度
   const searchSurfaceVars = usePlayerBarSurfaceVars()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [searchFocused, setSearchFocused] = useState(false)
+  const recentSearches = useRecentSearchStore((s) => s.items)
+  const addRecentSearch = useRecentSearchStore((s) => s.add)
+  const removeRecentSearch = useRecentSearchStore((s) => s.remove)
+  const clearRecentSearches = useRecentSearchStore((s) => s.clear)
+  const showRecent = searchFocused && !searchValue.trim() && recentSearches.length > 0
 
   // 平面化焦点态：M3 风格 — 主题色描边 + 柔和 tonal 光环
   const handleSearchFocus = useCallback(
@@ -54,10 +62,15 @@ function ViewHeader({
     },
     [primaryColor]
   )
-  const handleSearchBlur = useCallback((e: React.FocusEvent<HTMLInputElement>) => {
-    e.currentTarget.style.borderColor = ''
-    e.currentTarget.style.boxShadow = ''
-  }, [])
+  const handleSearchBlur = useCallback(
+    (e: React.FocusEvent<HTMLInputElement>) => {
+      e.currentTarget.style.borderColor = ''
+      e.currentTarget.style.boxShadow = ''
+      if (searchValue.trim()) addRecentSearch(searchValue)
+      setSearchFocused(false)
+    },
+    [searchValue, addRecentSearch]
+  )
 
   return (
     <div
@@ -101,23 +114,96 @@ function ViewHeader({
             size={16}
           />
           <input
+            ref={inputRef}
             type="text"
             id="search-input"
             placeholder={searchPlaceholder}
             value={searchValue}
             onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchValue.trim()) {
+                addRecentSearch(searchValue)
+              }
+            }}
             aria-label={searchAriaLabel}
             title="支持中文、拼音全拼或首字母搜索"
             className={cn(
-              'pl-10 pr-4 h-10 rounded-full text-[13px] w-64',
+              'pl-10 h-10 rounded-full text-[13px] w-64',
+              searchValue ? 'pr-9' : 'pr-4',
               'bg-[var(--surface-2)] text-white placeholder-zinc-600',
               'border border-[color:var(--hairline)]',
               'focus:outline-none focus:bg-[var(--surface-3)]',
               'transition-[border-color,box-shadow] duration-200'
             )}
-            onFocus={handleSearchFocus}
+            onFocus={(e) => {
+              handleSearchFocus(e)
+              setSearchFocused(true)
+            }}
             onBlur={handleSearchBlur}
           />
+          {searchValue && (
+            <button
+              type="button"
+              aria-label="清空搜索"
+              title="清空搜索"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (searchValue.trim()) addRecentSearch(searchValue)
+                onSearchChange('')
+                inputRef.current?.focus()
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+            >
+              <X size={14} />
+            </button>
+          )}
+          {showRecent && (
+            <div
+              role="listbox"
+              aria-label="最近搜索"
+              onMouseDown={(e) => e.preventDefault()}
+              className="absolute right-0 top-[calc(100%+8px)] z-40 w-72 p-2 rounded-[18px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-menu-in"
+            >
+              <div className="flex items-center justify-between px-2 pb-1.5">
+                <span className="text-[11px] text-zinc-500">最近搜索</span>
+                <button
+                  type="button"
+                  onClick={() => clearRecentSearches()}
+                  className="text-[11px] text-zinc-500 hover:text-white"
+                >
+                  清除
+                </button>
+              </div>
+              <div className="max-h-64 overflow-y-auto space-y-0.5">
+                {recentSearches.map((query) => (
+                  <div key={query} className="group flex items-center">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      onClick={() => {
+                        onSearchChange(query)
+                        addRecentSearch(query)
+                        inputRef.current?.focus()
+                      }}
+                      className="flex-1 min-w-0 flex items-center gap-2 px-2 h-8 rounded-full text-left text-[12px] text-zinc-300 hover:text-white hover:bg-white/[0.06]"
+                    >
+                      <History size={13} className="text-zinc-500 flex-shrink-0" />
+                      <span className="truncate">{query}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除最近搜索 ${query}`}
+                      onClick={() => removeRecentSearch(query)}
+                      className="p-1.5 rounded-full text-zinc-600 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -1,16 +1,15 @@
 import { useMemo, useCallback } from 'react'
 import { useShallow } from 'zustand/shallow'
-import { Heart, Play } from 'lucide-react'
+import { Heart } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
+import PlayAllSplitButton from '../components/PlayAllSplitButton'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { filterSongs } from '../utils/songUtils'
-import { getOnPrimary } from '../config/themes'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import type { Song } from '../types'
 
 export default function LikedView() {
@@ -80,7 +79,10 @@ export default function LikedView() {
     if (startSong) playSong(startSong, filteredAndSortedSongs, 'liked')
   }, [playSong, filteredAndSortedSongs])
 
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const handlePlayAllFromStart = useCallback(() => {
+    const firstSong = filteredAndSortedSongs[0]
+    if (firstSong) playSong(firstSong, filteredAndSortedSongs, 'liked')
+  }, [playSong, filteredAndSortedSongs])
 
   return (
     <div className="h-full flex flex-col select-none">
@@ -96,19 +98,11 @@ export default function LikedView() {
         locateTooltip="定位到正在播放的歌曲"
         actions={
           filteredAndSortedSongs.length > 0 ? (
-            <button
-              onClick={handlePlayAll}
-              title="从当前排序随机选一首作为起点播放"
-              className="m3-state flex items-center gap-1.5 h-10 px-5 rounded-full text-[13px] font-semibold active:scale-95"
-              style={{
-                backgroundColor: primaryColor,
-                color: getOnPrimary(primaryColor),
-                boxShadow: `0 10px 24px -12px ${primaryColor}`,
-              }}
-            >
-              <Play size={15} className="fill-current" />
-              播放全部
-            </button>
+            <PlayAllSplitButton
+              size="md"
+              onRandomPlay={handlePlayAll}
+              onOrderedPlay={handlePlayAllFromStart}
+            />
           ) : null
         }
       />

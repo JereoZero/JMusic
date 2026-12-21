@@ -1,6 +1,18 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/shallow'
-import { ChevronLeft, ListMusic, ListPlus, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react'
+import {
+  ChevronLeft,
+  Download,
+  ListMusic,
+  ListPlus,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import api from '../api'
 import { usePlayerStore } from '../stores/playerStore'
@@ -8,6 +20,7 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { useEntityNavStore } from '../stores/entityNavStore'
 import { confirmDialog } from '../stores/dialogStore'
 import { getOnPrimary } from '../config/themes'
 import SongList from '../components/SongList'
@@ -17,6 +30,7 @@ import PlaylistContextMenu, {
   type PlaylistContextMenuState,
 } from '../components/PlaylistContextMenu'
 import NowPlayingButton from '../components/NowPlayingButton'
+import PlayAllSplitButton from '../components/PlayAllSplitButton'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
@@ -27,6 +41,7 @@ import { filterByQuery } from '../utils/songUtils'
 import { cn } from '../utils/cn'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { handleError } from '../utils/errorHandler'
+import { NAV_BACK_EVENT } from '../utils/navigationEvents'
 import type { PlaylistSummary, Song } from '../types'
 import { matchesSearchQuery, prepareSearchQuery } from '../utils/pinyinMatch'
 
@@ -204,6 +219,7 @@ interface PlaylistDetailProps {
   onBack: () => void
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
+  onExport?: (playlist: PlaylistSummary) => void
   onToggleLike: (path: string) => void
   onToggleHidden: (path: string) => void
   onBatchLike: (paths: string[], liked: boolean) => void
@@ -218,6 +234,7 @@ function PlaylistDetail({
   onBack,
   onRename,
   onDelete,
+  onExport,
   onToggleLike,
   onToggleHidden,
   onBatchLike,
@@ -304,34 +321,116 @@ function PlaylistDetail({
     if (startSong) void playSong(startSong, sortedItems, 'playlist', playlist.id)
   }, [playSong, sortedItems, playlist.id])
 
+  const handlePlayAllFromStart = useCallback(() => {
+    const firstSong = sortedItems[0]
+    if (firstSong) void playSong(firstSong, sortedItems, 'playlist', playlist.id)
+  }, [playSong, sortedItems, playlist.id])
+
+  // 仅当没有搜索且没有按列排序时允许拖拽调整歌单顺序
+  const canReorder = useMemo(
+    () =>
+      !loadingSongs &&
+      songs.length > 1 &&
+      !searchQuery.trim() &&
+      titleSort === 'default' &&
+      artistSort === 'default' &&
+      albumSort === 'default' &&
+      durationSort === 'default',
+    [loadingSongs, songs.length, searchQuery, titleSort, artistSort, albumSort, durationSort]
+  )
+
+  const handleReorder = useCallback(
+    async (fromIndex: number, toIndex: number) => {
+      if (!canReorder) return
+      if (
+        fromIndex < 0 ||
+        fromIndex >= sortedItems.length ||
+        toIndex < 0 ||
+        toIndex >= sortedItems.length ||
+        fromIndex === toIndex
+      ) {
+        return
+      }
+      const nextVisible = [...sortedItems]
+      const [moved] = nextVisible.splice(fromIndex, 1)
+      if (!moved) return
+      nextVisible.splice(toIndex, 0, moved)
+      const visiblePaths = nextVisible.map((song) => song.path)
+      const visibleSet = new Set(visiblePaths)
+      const orderedAllPaths = [
+        ...visiblePaths,
+        ...songs.filter((song) => !visibleSet.has(song.path)).map((song) => song.path),
+      ]
+      const byPath = new Map(songs.map((song) => [song.path, song]))
+      const nextSongs = orderedAllPaths
+        .map((path) => byPath.get(path))
+        .filter((song): song is Song => Boolean(song))
+      setSongs(nextSongs)
+      try {
+        await usePlaylistStore.getState().reorderPlaylistSongs(playlist.id, orderedAllPaths)
+      } catch (error) {
+        handleError(error, '调整歌单顺序')
+      }
+    },
+    [canReorder, sortedItems, songs, playlist.id]
+  )
+
+  const restoreRemovedSongs = useCallback(
+    async (removedPaths: string[], orderedPaths: string[]) => {
+      try {
+        const store = usePlaylistStore.getState()
+        await store.addSongsToPlaylist(playlist.id, removedPaths)
+        await store.reorderPlaylistSongs(playlist.id, orderedPaths)
+        toast.success(`已恢复 ${removedPaths.length} 首歌曲`)
+      } catch (error) {
+        handleError(error, '撤销移出歌单')
+      }
+    },
+    [playlist.id]
+  )
+
   const handleRemoveSong = useCallback(
     async (path: string) => {
+      const beforePaths = songs.map((song) => song.path)
       try {
         await removeSongFromPlaylist(playlist.id, path)
         // 乐观移除，store.songsVersion 递增后会再与后端对齐
         setSongs((prev) => prev.filter((song) => song.path !== path))
-        toast('已从歌单移除', { duration: 1500 })
+        toast('已从歌单移除', {
+          duration: 5000,
+          action: {
+            label: '撤销',
+            onClick: () => void restoreRemovedSongs([path], beforePaths),
+          },
+        })
       } catch (error) {
         handleError(error, '移出歌单')
       }
     },
-    [playlist.id, removeSongFromPlaylist]
+    [songs, playlist.id, removeSongFromPlaylist, restoreRemovedSongs]
   )
 
   const handleBatchRemove = useCallback(
     async (paths: string[]) => {
+      const beforePaths = songs.map((song) => song.path)
       try {
         const removed = await removeSongsFromPlaylist(playlist.id, paths)
         if (removed > 0) {
           const removedSet = new Set(paths)
+          const actuallyRemoved = beforePaths.filter((p) => removedSet.has(p))
           setSongs((prev) => prev.filter((song) => !removedSet.has(song.path)))
-          toast.success(`已从歌单移除 ${removed} 首`)
+          toast.success(`已从歌单移除 ${removed} 首`, {
+            action: {
+              label: '撤销',
+              onClick: () => void restoreRemovedSongs(actuallyRemoved, beforePaths),
+            },
+          })
         }
       } catch (error) {
         handleError(error, '批量移出歌单')
       }
     },
-    [playlist.id, removeSongsFromPlaylist]
+    [songs, playlist.id, removeSongsFromPlaylist, restoreRemovedSongs]
   )
 
   return (
@@ -362,11 +461,36 @@ function PlaylistDetail({
             onChange={(e) => setSearchInput(e.target.value)}
             aria-label="在歌单内搜索歌曲"
             title="支持中文、拼音全拼或首字母搜索"
-            className="pl-9 pr-3 h-9 rounded-full text-[12px] w-40 sm:w-52 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200"
+            className={cn(
+              'pl-9 h-9 rounded-full text-[12px] w-40 sm:w-52 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
+              searchInput ? 'pr-8' : 'pr-3'
+            )}
           />
+          {searchInput && (
+            <button
+              type="button"
+              aria-label="清空搜索"
+              onClick={() => setSearchInput('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+            >
+              <X size={12} />
+            </button>
+          )}
         </div>
         <div className="-mr-2 flex items-center gap-1">
           <NowPlayingButton compact onClick={locateCurrent} tooltip="定位到正在播放的歌曲" />
+          {onExport && (
+            <Tooltip label="导出为 M3U" side="bottom" align="right">
+              <button
+                type="button"
+                onClick={() => onExport(playlist)}
+                className="m3-state gravity-press w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
+                aria-label={`导出歌单 ${playlist.name} 为 M3U`}
+              >
+                <Download size={15} />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip label="重命名歌单" side="bottom" align="right">
             <button
               type="button"
@@ -452,24 +576,19 @@ function PlaylistDetail({
                 已喜欢 {likedCount} 首
               </span>
             )}
+            {canReorder && (
+              <span className="px-2.5 h-6 inline-flex items-center rounded-full bg-white/[0.06] border border-[color:var(--hairline)]">
+                拖动歌曲可调整顺序
+              </span>
+            )}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePlayAll}
+            <PlayAllSplitButton
+              onRandomPlay={handlePlayAll}
+              onOrderedPlay={handlePlayAllFromStart}
               disabled={sortedItems.length === 0 || loadingSongs}
-              className="m3-state inline-flex items-center gap-2 h-11 px-6 rounded-full text-[13px] font-semibold active:scale-[0.98]"
-              style={{
-                backgroundColor: primaryColor,
-                color: getOnPrimary(primaryColor),
-                boxShadow: sortedItems.length > 0 ? `0 12px 26px -12px ${primaryColor}` : undefined,
-              }}
-              aria-label={`随机选择起点播放歌单 ${playlist.name}`}
-              title="随机选择起点播放当前歌单"
-            >
-              <Play size={16} fill="currentColor" />
-              播放全部
-            </button>
+              ariaLabel={`随机选择起点播放歌单 ${playlist.name}`}
+            />
             <button
               type="button"
               onClick={(e) =>
@@ -512,6 +631,7 @@ function PlaylistDetail({
           source="playlist"
           searchQuery={searchQuery}
           isLoading={loadingSongs}
+          onReorder={canReorder ? handleReorder : undefined}
           emptyIcon={<ListMusic size={22} />}
           emptyTitle={
             visibleSongs.length > 0 && searchedSongs.length === 0
@@ -542,6 +662,10 @@ export default function PlaylistsView() {
   const isLoading = usePlaylistStore((s) => s.isLoading)
   const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)
   const deletePlaylist = usePlaylistStore((s) => s.deletePlaylist)
+  const duplicatePlaylist = usePlaylistStore((s) => s.duplicatePlaylist)
+  const importPlaylistM3u = usePlaylistStore((s) => s.importPlaylistM3u)
+  const entityNavRequest = useEntityNavStore((s) => s.request)
+  const consumeEntityNav = useEntityNavStore((s) => s.consume)
 
   const openCreate = usePlaylistDialogStore((s) => s.openCreate)
   const openRename = usePlaylistDialogStore((s) => s.openRename)
@@ -610,19 +734,37 @@ export default function PlaylistsView() {
     }
   }, [currentSong, filteredPlaylists])
 
+  // 全局搜索 / 外部跳转：直接打开发起的歌单详情
+  useEffect(() => {
+    if (entityNavRequest?.type !== 'playlist') return
+    setSelectedPlaylistId(entityNavRequest.id)
+    consumeEntityNav()
+  }, [entityNavRequest, consumeEntityNav])
+
   const selectedPlaylist = selectedPlaylistId
     ? (playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null)
     : null
 
-  // 歌单被删除（含详情页删除 / 其他视图）后自动回到列表
+  // 歌单被删除（含详情页删除 / 其他视图）后自动回到列表；加载中先不要清掉目标歌单
   useEffect(() => {
-    if (selectedPlaylistId && !selectedPlaylist) {
+    if (selectedPlaylistId && !selectedPlaylist && !isLoading) {
       setSelectedPlaylistId(null)
     }
-  }, [selectedPlaylistId, selectedPlaylist])
+  }, [selectedPlaylistId, selectedPlaylist, isLoading])
 
   // 详情页 Esc 返回歌单列表：走 Esc 分层栈，浮层 / 多选激活时自动让出优先级
   useEscapeLayer(Boolean(selectedPlaylist), () => setSelectedPlaylistId(null))
+
+  // Alt+← / 鼠标侧键：先把歌单详情关掉，再走视图返回历史
+  useEffect(() => {
+    const onBack = (e: Event) => {
+      if (!selectedPlaylistId) return
+      e.preventDefault()
+      setSelectedPlaylistId(null)
+    }
+    window.addEventListener(NAV_BACK_EVENT, onBack)
+    return () => window.removeEventListener(NAV_BACK_EVENT, onBack)
+  }, [selectedPlaylistId])
 
   const handleOpenPlaylist = useCallback((playlist: PlaylistSummary) => {
     setSelectedPlaylistId(playlist.id)
@@ -678,6 +820,50 @@ export default function PlaylistsView() {
     [handleDeletePlaylist]
   )
 
+  const handleDuplicatePlaylist = useCallback(
+    async (playlist: PlaylistSummary) => {
+      try {
+        const copy = await duplicatePlaylist(playlist.id)
+        toast.success(`已复制为「${copy.name}」`)
+      } catch (error) {
+        handleError(error, '复制歌单')
+      }
+    },
+    [duplicatePlaylist]
+  )
+  const handleContextDuplicate = useCallback(
+    (playlist: PlaylistSummary) => {
+      void handleDuplicatePlaylist(playlist)
+    },
+    [handleDuplicatePlaylist]
+  )
+
+  const handleExportPlaylist = useCallback(async (playlist: PlaylistSummary) => {
+    try {
+      const target = await api.exportPlaylistM3u(playlist.id)
+      if (target) {
+        toast.success('已导出 M3U 歌单', { description: target, duration: 4000 })
+      }
+    } catch (error) {
+      handleError(error, '导出 M3U 歌单')
+    }
+  }, [])
+
+  const handleImportM3u = useCallback(async () => {
+    try {
+      const result = await importPlaylistM3u()
+      if (!result) return
+      const detail =
+        result.unmatched > 0
+          ? `共 ${result.total_entries} 条，${result.imported} 首已导入，${result.unmatched} 条未匹配`
+          : `共 ${result.total_entries} 条，${result.imported} 首已导入`
+      toast.success(`已导入歌单「${result.playlist.name}」`, { description: detail })
+      setSelectedPlaylistId(result.playlist.id)
+    } catch (error) {
+      handleError(error, '导入 M3U 歌单')
+    }
+  }, [importPlaylistM3u])
+
   if (selectedPlaylist) {
     return (
       <div className="view-enter h-full">
@@ -690,6 +876,7 @@ export default function PlaylistsView() {
           onBack={() => setSelectedPlaylistId(null)}
           onRename={openRename}
           onDelete={handleDeletePlaylist}
+          onExport={handleExportPlaylist}
           onToggleLike={toggleLike}
           onToggleHidden={toggleHidden}
           onBatchLike={batchToggleLike}
@@ -729,7 +916,20 @@ export default function PlaylistsView() {
         searchAriaLabel="搜索歌单"
         onLocateCurrent={() => void locateCurrentPlaylist()}
         locateTooltip="定位到正在播放歌曲所在歌单"
-        actions={newPlaylistButton}
+        actions={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleImportM3u()}
+              className="m3-state inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-[13px] font-medium bg-white/[0.06] text-zinc-200 hover:text-white active:scale-[0.98]"
+              title="从 M3U / M3U8 文件导入歌单"
+            >
+              <Upload size={15} />
+              导入 M3U
+            </button>
+            {newPlaylistButton}
+          </div>
+        }
       />
 
       {playlists.length === 0 ? (
@@ -787,6 +987,8 @@ export default function PlaylistsView() {
         onSetCover={handleContextCover}
         onRename={handleContextRename}
         onDelete={handleContextDelete}
+        onDuplicate={handleContextDuplicate}
+        onExport={handleExportPlaylist}
       />
     </div>
   )

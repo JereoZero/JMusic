@@ -36,7 +36,7 @@ pub async fn select_executable(app: AppHandle) -> Result<ApiResponse<Option<Stri
     Ok(ApiResponse::ok(file_path.map(dialog_file_path_to_string)))
 }
 
-fn dialog_file_path_to_string(path: tauri_plugin_dialog::FilePath) -> String {
+pub(crate) fn dialog_file_path_to_string(path: tauri_plugin_dialog::FilePath) -> String {
     match path {
         tauri_plugin_dialog::FilePath::Path(path_buf) => path_buf.to_string_lossy().to_string(),
         tauri_plugin_dialog::FilePath::Url(url) => url

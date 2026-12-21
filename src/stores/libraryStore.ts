@@ -349,7 +349,18 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
             likeRemoved = true
           }
 
-          toast('已隐藏歌曲', { duration: 2000 })
+          toast('已隐藏歌曲', {
+            duration: 5000,
+            action: {
+              label: '撤销',
+              onClick: () => {
+                void (async () => {
+                  await get().toggleHidden(path)
+                  if (likeRemoved) await get().toggleLike(path, true)
+                })()
+              },
+            },
+          })
         } else {
           await api.unhideSong(path)
           log('后台执行', `unhideSong(${path})`)
@@ -419,7 +430,19 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       } else {
         await api.unhideSongsBatch(paths)
       }
-      toast.success(`已${hidden ? '隐藏' : '恢复'} ${paths.length} 首`)
+      toast.success(
+        `已${hidden ? '隐藏' : '恢复'} ${paths.length} 首`,
+        hidden
+          ? {
+              action: {
+                label: '撤销',
+                onClick: () => {
+                  void get().batchToggleHidden(paths, false)
+                },
+              },
+            }
+          : undefined
+      )
     } catch (error) {
       await get().fetchHiddenPaths()
       const message = error instanceof Error ? error.message : '批量操作失败'

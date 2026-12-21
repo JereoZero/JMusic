@@ -7,6 +7,7 @@ import {
   useEffect,
   useLayoutEffect,
   useImperativeHandle,
+  useId,
 } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { CheckSquare, Heart, Eye, ListChecks, ListPlus, Plus, X } from 'lucide-react'
@@ -31,6 +32,7 @@ import { useUiStore } from '../stores/uiStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useSongMenuStore } from '../stores/songMenuStore'
 import { anchorFromElement, type AnchorRect } from '../utils/anchor'
+import { endSongDrag, getActiveSongDrag, hasSongDrag, startSongDrag } from '../utils/songDrag'
 
 // 批量操作栏按钮：M3 Expressive 胶囊 chip + 状态层
 const BATCH_BTN_CLASS =
@@ -163,6 +165,8 @@ interface SongListProps {
   durationSort?: DurationSortType
   /** 搜索词：用于高亮歌名 / 歌手 / 专辑中的命中片段 */
   searchQuery?: string
+  /** 歌单内拖拽排序（仅未排序 / 未搜索时由外层传入） */
+  onReorder?: (fromIndex: number, toIndex: number) => void
 }
 
 function getSortIcon(sort?: string) {
@@ -239,6 +243,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     playCountSort = 'default',
     durationSort = 'default',
     searchQuery = '',
+    onReorder,
   }: SongListProps,
   ref
 ) {
@@ -252,6 +257,12 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   // 点击「正在播放」定位后短暂高亮目标行，给用户明确落点反馈
   const [locatedPath, setLocatedPath] = useState<string | null>(null)
   const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 键盘导航的活动行 / 拖拽排序落点
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const activeIndexRef = useRef(-1)
+  activeIndexRef.current = activeIndex
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
+  const dragListId = useId()
 
   // 自定义滚动条（::-webkit-scrollbar，宽 10px）会实际占用滚动容器的宽度，
   // 而表头在滚动容器之外。不补偿的话，滚出滚动条时右侧操作列（歌单/喜欢/隐藏）
@@ -383,6 +394,9 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   const songPathsKey = useMemo(() => songs.map((s) => s.path).join('\n'), [songs])
   useEffect(() => {
     clearSelection()
+    setActiveIndex(-1)
+    activeIndexRef.current = -1
+    setDragOverIndex(null)
   }, [songPathsKey, clearSelection])
 
   // 用 ref 持有最新 selectedPaths，让 handleItemClick 引用稳定，避免所有 SongItem 重渲染
@@ -394,6 +408,9 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   /** 行首复选框 / 多选模式整行点击：切换单首；Shift+点击从上次位置范围勾选 */
   const handleToggleSelect = useCallback((song: Song, index: number, e: React.MouseEvent) => {
     e.stopPropagation()
+    setActiveIndex(index)
+    activeIndexRef.current = index
+    scrollRef.current?.focus({ preventScroll: true })
     if (e.shiftKey && lastSelectedIndexRef.current >= 0) {
       const start = Math.min(lastSelectedIndexRef.current, index)
       const end = Math.max(lastSelectedIndexRef.current, index)
@@ -433,6 +450,9 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
    */
   const handleItemClick = useCallback(
     (song: Song, index: number, e: React.MouseEvent) => {
+      setActiveIndex(index)
+      activeIndexRef.current = index
+      scrollRef.current?.focus({ preventScroll: true })
       if (selectionModeRef.current) {
         handleToggleSelect(song, index, e)
         return
@@ -531,6 +551,156 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     addToQueue(selectedSongs)
     clearSelection()
   }, [selectedSongs, addToQueue, clearSelection])
+
+  /** 键盘导航：列表聚焦时方向键移动活动行、Shift 扩展选择、Enter 播放、Cmd/Ctrl+A 全选 */
+  const handleListKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget) return
+      const currentSongs = songsRef.current
+      if (currentSongs.length === 0) return
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault()
+        e.stopPropagation()
+        setSelectedPaths(new Set(currentSongs.map((song) => song.path)))
+        return
+      }
+
+      const current = activeIndexRef.current
+      if (e.key === 'Enter') {
+        if (current >= 0 && current < currentSongs.length) {
+          e.preventDefault()
+          e.stopPropagation()
+          handlePlay(currentSongs[current])
+        }
+        return
+      }
+
+      if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
+        if (current < 0 || current >= currentSongs.length) return
+        e.preventDefault()
+        e.stopPropagation()
+        const song = currentSongs[current]
+        const selected = selectedPathsRef.current
+        const targets = selected.has(song.path)
+          ? currentSongs.filter((s) => selected.has(s.path))
+          : [song]
+        const row = scrollRef.current?.querySelector(
+          `[data-song-index="${current}"]`
+        ) as HTMLElement | null
+        const rect = row?.getBoundingClientRect()
+        openSongMenu({
+          songs: targets,
+          x: rect ? rect.left + rect.width / 2 : window.innerWidth / 2,
+          y: rect ? rect.bottom : window.innerHeight / 2,
+          onRemoveFromPlaylist: onBatchRemoveFromPlaylist,
+        })
+        return
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      let next = -1
+      if (e.key === 'ArrowDown')
+        next = current < 0 ? 0 : Math.min(currentSongs.length - 1, current + 1)
+      else if (e.key === 'ArrowUp')
+        next = current < 0 ? currentSongs.length - 1 : Math.max(0, current - 1)
+      else if (e.key === 'Home') next = 0
+      else if (e.key === 'End') next = currentSongs.length - 1
+      else if (e.key === 'PageDown')
+        next = Math.min(currentSongs.length - 1, (current < 0 ? 0 : current) + 10)
+      else if (e.key === 'PageUp')
+        next = Math.max(0, (current < 0 ? currentSongs.length - 1 : current) - 10)
+      if (next < 0) return
+
+      e.preventDefault()
+      e.stopPropagation()
+      setActiveIndex(next)
+      activeIndexRef.current = next
+      virtualizer.scrollToIndex(next, { align: 'auto' })
+
+      if (e.shiftKey) {
+        const anchor =
+          lastSelectedIndexRef.current >= 0
+            ? lastSelectedIndexRef.current
+            : current >= 0
+              ? current
+              : next
+        const start = Math.min(anchor, next)
+        const end = Math.max(anchor, next)
+        setSelectedPaths((prev) => {
+          const nextSelected = new Set(prev)
+          for (let i = start; i <= end; i++) {
+            const s = currentSongs[i]
+            if (s) nextSelected.add(s.path)
+          }
+          return nextSelected
+        })
+        lastSelectedIndexRef.current = anchor
+      } else {
+        lastSelectedIndexRef.current = next
+      }
+    },
+    [handlePlay, openSongMenu, onBatchRemoveFromPlaylist, virtualizer]
+  )
+
+  const handleRowDragStart = useCallback(
+    (song: Song, index: number, e: React.DragEvent) => {
+      const selected = selectedPathsRef.current
+      const dragSongs =
+        selected.has(song.path) && selected.size > 1
+          ? songsRef.current.filter((s) => selected.has(s.path))
+          : [song]
+      startSongDrag(e, dragSongs, {
+        source: 'song-list',
+        listId: dragListId,
+        fromIndex: index,
+      })
+    },
+    [dragListId]
+  )
+
+  const handleRowDragOver = useCallback(
+    (e: React.DragEvent, index: number) => {
+      if (!onReorder || !hasSongDrag(e)) return
+      const drag = getActiveSongDrag()
+      if (
+        !drag ||
+        drag.source !== 'song-list' ||
+        drag.listId !== dragListId ||
+        drag.paths.length !== 1
+      ) {
+        return
+      }
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+      setDragOverIndex((prev) => (prev === index ? prev : index))
+    },
+    [onReorder, dragListId]
+  )
+
+  const handleRowDrop = useCallback(
+    (e: React.DragEvent, index: number) => {
+      if (!onReorder) return
+      const drag = getActiveSongDrag()
+      if (!drag || drag.source !== 'song-list' || drag.listId !== dragListId) return
+      e.preventDefault()
+      if (
+        drag.paths.length === 1 &&
+        typeof drag.fromIndex === 'number' &&
+        drag.fromIndex !== index
+      ) {
+        onReorder(drag.fromIndex, index)
+      }
+      setDragOverIndex(null)
+      endSongDrag()
+    },
+    [onReorder, dragListId]
+  )
+
+  const handleRowDragEnd = useCallback(() => {
+    setDragOverIndex(null)
+    endSongDrag()
+  }, [])
 
   if (songs.length === 0) {
     if (isLoading) {
@@ -831,7 +1001,17 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
         </div>
       )}
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+      <div
+        ref={scrollRef}
+        tabIndex={0}
+        data-song-list
+        aria-label="歌曲列表"
+        onKeyDown={handleListKeyDown}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOverIndex(null)
+        }}
+        className="flex-1 overflow-y-auto outline-none"
+      >
         <div
           style={{
             height: `${virtualizer.getTotalSize()}px`,
@@ -850,6 +1030,8 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
               <div
                 key={song.id}
                 data-index={virtualRow.index}
+                onDragOver={(e) => handleRowDragOver(e, virtualRow.index)}
+                onDrop={(e) => handleRowDrop(e, virtualRow.index)}
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -881,6 +1063,11 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
                   onRemoveFromPlaylist={onRemoveFromPlaylist}
                   onItemClick={handleItemClick}
                   searchQuery={searchQuery}
+                  isActive={activeIndex === virtualRow.index}
+                  isDragOver={dragOverIndex === virtualRow.index}
+                  draggable={!selectionMode}
+                  onDragStart={(e) => handleRowDragStart(song, virtualRow.index, e)}
+                  onDragEnd={handleRowDragEnd}
                 />
               </div>
             )
