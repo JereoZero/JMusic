@@ -390,6 +390,7 @@ struct Inner {
     token: String,
     port: u16,
     runtime_file: PathBuf,
+    cli_info: crate::agent_cli::AgentCliInfo,
     pending: Mutex<HashMap<String, oneshot::Sender<AgentFrontendResponse>>>,
 }
 
@@ -408,6 +409,11 @@ impl AgentControlState {
 
     pub fn set_enabled(&self, enabled: bool) {
         self.inner.enabled.store(enabled, Ordering::SeqCst);
+    }
+
+    /// 随应用分发的 jlocal-cli 完整路径与 PATH 注册状态。
+    pub fn cli_info(&self) -> crate::agent_cli::AgentCliInfo {
+        self.inner.cli_info.clone()
     }
 
     /// 前端事件监听与界面动作注册完成后再标记就绪，CLI 冷启动时会等待这个标记。
@@ -487,6 +493,13 @@ pub fn init(app: &AppHandle, db: &crate::database::Database) -> Result<AgentCont
     );
     let runtime_file = runtime_file_path(app)?;
 
+    // 启动时即把随应用分发的 CLI 注册到用户级 PATH，并提供完整路径给 Agent Skill。
+    let cli_info = crate::agent_cli::ensure_agent_cli_on_path();
+    info!(
+        "Agent CLI path: {} (in_path={}, entry={:?})",
+        cli_info.path, cli_info.in_path, cli_info.path_entry
+    );
+
     let inner = Arc::new(Inner {
         app: app.clone(),
         enabled: AtomicBool::new(enabled),
@@ -494,6 +507,7 @@ pub fn init(app: &AppHandle, db: &crate::database::Database) -> Result<AgentCont
         token,
         port,
         runtime_file,
+        cli_info,
         pending: Mutex::new(HashMap::new()),
     });
 

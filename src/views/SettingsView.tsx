@@ -58,7 +58,7 @@ import { handleError } from '../utils/errorHandler'
 import { APP_CONFIG } from '../config'
 import { toast } from 'sonner'
 import { copyTextToClipboard } from '../utils/clipboard'
-import { AGENT_SKILL_TEXT, AGENT_SKILL_TITLE } from '../config/agentSkill'
+import { buildAgentSkillText, AGENT_SKILL_TITLE } from '../config/agentSkill'
 import { cn } from '../utils/cn'
 import { SettingCard, SettingRow, TabButton } from '../components/settings'
 import Tooltip from '../components/Tooltip'
@@ -232,6 +232,8 @@ const VERSION_HISTORY: VersionEntry[] = [
     changes: [
       '取消界面内歌曲拖动功能：移除歌曲列表行拖动、拖到侧栏歌单 / 队列按钮、底部队列按钮投放、队列面板拖入与拖动排序，以及对应提示文案；仍可通过右键菜单与「加入歌单 / 加入队列」按钮添加歌曲，队列移除、清空与保留当前等操作保留',
       '修复 Windows 应用图标圆角：统一为应用图标 PNG / ICO / ICNS 的全部尺寸补上 20% 圆角透明边角，避免窗口 / 任务栏 / 安装包使用方形图标',
+      '`jlocal-cli` 自动注册到用户 PATH（macOS / Linux 软链接，Windows 用户环境变量），应用启动时自动同步；新增 `get_agent_cli_info` 只读查询与设置页 CLI 路径卡片',
+      'Agent Skill 直接写入 `jlocal-cli` 完整路径，全部命令示例使用完整路径（含空格自动加引号），首次调用无需再查找可执行文件',
       '版本号升级至 v1.2.1（本轮暂不打包）',
     ],
   },
@@ -769,6 +771,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
   const [agentSkillCopied, setAgentSkillCopied] = useState(false)
   const [agentControlEnabled, setAgentControlEnabled] = useState(true)
   const [agentControlBusy, setAgentControlBusy] = useState(false)
+  const [agentCliInfo, setAgentCliInfo] = useState<api.AgentCliInfo | null>(null)
   const [logs, setLogs] = useState<AppLog[]>([])
   const [logFilter, setLogFilter] = useState<'all' | 'info' | 'error'>('all')
   const [logFilePath, setLogFilePath] = useState('')
@@ -1098,26 +1101,48 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     }
   }, [activeTab, loadLogs])
 
-  // Agent 标签页：读取本机控制开关状态
+  // Agent 标签页：读取本机控制开关状态与随应用分发的 CLI 完整路径
   useEffect(() => {
     if (activeTab !== 'agent') return
-    if (typeof api.getAgentControlStatus !== 'function') return
     let cancelled = false
-    api
-      .getAgentControlStatus()
-      .then((status) => {
-        if (!cancelled) setAgentControlEnabled(Boolean(status.enabled))
-      })
-      .catch((error) => {
-        if (!cancelled) handleError(error, '加载 Agent 控制状态')
-      })
+    if (typeof api.getAgentControlStatus === 'function') {
+      api
+        .getAgentControlStatus()
+        .then((status) => {
+          if (!cancelled) setAgentControlEnabled(Boolean(status.enabled))
+        })
+        .catch((error) => {
+          if (!cancelled) handleError(error, '加载 Agent 控制状态')
+        })
+    }
+    if (typeof api.getAgentCliInfo === 'function') {
+      api
+        .getAgentCliInfo()
+        .then((info) => {
+          if (!cancelled) setAgentCliInfo(info)
+        })
+        .catch((error) => {
+          if (!cancelled) handleError(error, '加载 Agent CLI 路径')
+        })
+    }
     return () => {
       cancelled = true
     }
   }, [activeTab])
 
   const handleCopyAgentSkill = async () => {
-    const ok = await copyTextToClipboard(AGENT_SKILL_TEXT)
+    let cliPath = agentCliInfo?.path
+    // 用户刚进 Agent 页就点复制时，先确保拿到完整路径，避免复制出不含路径的旧模板
+    if (!cliPath && typeof api.getAgentCliInfo === 'function') {
+      try {
+        const info = await api.getAgentCliInfo()
+        cliPath = info.path
+        setAgentCliInfo(info)
+      } catch {
+        // 读取路径失败仍允许复制（回落为 jlocal-cli 命令名），不阻塞按钮
+      }
+    }
+    const ok = await copyTextToClipboard(buildAgentSkillText(cliPath))
     if (ok) {
       setAgentSkillCopied(true)
       toast.success('Agent Skill 已复制到剪贴板')
@@ -2966,8 +2991,9 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         <p className="text-[12px] text-zinc-500 leading-relaxed">
                           复制下方 Skill 交给 AI，让 AI 通过随软件提供的{' '}
                           <code className="font-mono text-[11px] text-zinc-400">jlocal-cli</code>{' '}
-                          控制 JlocalMusic。应用未启动时 CLI
-                          会自动唤起并等待界面就绪后再执行命令；代码层只接受固定白名单命令。
+                          控制 JlocalMusic。Skill 已写入本机 CLI 完整路径，应用启动时会自动把 CLI
+                          注册到用户 PATH；应用未启动时 CLI
+                          会自动唤起并等待界面就绪后再执行命令，代码层只接受固定白名单命令。
                         </p>
                       </div>
                       <button
@@ -2985,6 +3011,36 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         {agentSkillCopied ? '已复制' : '复制 Skill'}
                       </button>
                     </div>
+
+                    {agentCliInfo && (
+                      <div
+                        data-agent-cli-info
+                        className="mb-4 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3"
+                      >
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-zinc-500">CLI 可执行文件</span>
+                          <span
+                            className={cn(
+                              'text-[11px]',
+                              agentCliInfo.in_path ? 'text-emerald-400' : 'text-amber-400'
+                            )}
+                          >
+                            {agentCliInfo.in_path ? '已注册到 PATH' : '未注册 PATH（使用完整路径）'}
+                          </span>
+                        </div>
+                        <code
+                          data-agent-cli-path
+                          className="block break-all font-mono text-[11px] text-zinc-300"
+                        >
+                          {agentCliInfo.path || '未找到随应用分发的 jlocal-cli'}
+                        </code>
+                        {agentCliInfo.path_entry && (
+                          <p className="mt-1 break-all text-[10px] text-zinc-500">
+                            PATH 入口：{agentCliInfo.path_entry}
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <div className="mb-4 flex items-center justify-between gap-3 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3">
                       <div className="min-w-0">
@@ -3042,7 +3098,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         data-agent-skill-preview
                         className="whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-zinc-300 select-text"
                       >
-                        {AGENT_SKILL_TEXT}
+                        {buildAgentSkillText(agentCliInfo?.path)}
                       </pre>
                     </div>
 

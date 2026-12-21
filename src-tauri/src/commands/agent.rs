@@ -1,6 +1,7 @@
 use tauri::State;
 
 use super::common::ApiResponse;
+use crate::agent_cli::AgentCliInfo;
 use crate::agent_control::{
     AgentControlState, AgentControlStatus, AgentFrontendResponse, AGENT_CONTROL_SETTING_KEY,
 };
@@ -11,6 +12,12 @@ pub fn get_agent_control_status(
     state: State<'_, AgentControlState>,
 ) -> ApiResponse<AgentControlStatus> {
     ApiResponse::ok(state.status())
+}
+
+/// 返回随应用分发的 jlocal-cli 完整路径及 PATH 注册状态（只读，供 Skill 与设置页展示）。
+#[tauri::command]
+pub fn get_agent_cli_info(state: State<'_, AgentControlState>) -> ApiResponse<AgentCliInfo> {
+    ApiResponse::ok(state.cli_info())
 }
 
 #[tauri::command]

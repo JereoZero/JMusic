@@ -70,6 +70,11 @@ const { mockApi } = vi.hoisted(() => ({
     pickRelocationFolder: vi.fn().mockResolvedValue(null),
     relocateMissingSongs: vi.fn(),
     getAgentControlStatus: vi.fn().mockResolvedValue({ enabled: true, protocol_version: 1 }),
+    getAgentCliInfo: vi.fn().mockResolvedValue({
+      path: '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli',
+      in_path: true,
+      path_entry: '/Users/jz/.local/bin/jlocal-cli',
+    }),
     setAgentControlEnabled: vi.fn().mockResolvedValue(undefined),
   },
 }))
@@ -109,6 +114,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     mockApi.getSystemSettings.mockResolvedValue({ close_to_tray: false, autostart: false })
     mockApi.getFolderWatchEnabled.mockResolvedValue(false)
     mockApi.getAgentControlStatus.mockResolvedValue({ enabled: true, protocol_version: 1 })
+    mockApi.getAgentCliInfo.mockResolvedValue({
+      path: '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli',
+      in_path: true,
+      path_entry: '/Users/jz/.local/bin/jlocal-cli',
+    })
     mockApi.setAgentControlEnabled.mockResolvedValue(undefined)
     mockApi.setPlaybackOptions.mockResolvedValue(undefined)
     mockApi.setCloseToTray.mockResolvedValue(undefined)
@@ -272,8 +282,18 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
 
     await waitFor(() => expect(screen.getByText('Agent 控制')).toBeInTheDocument())
+    await waitFor(() => expect(mockApi.getAgentCliInfo).toHaveBeenCalled())
     const preview = document.querySelector('[data-agent-skill-preview]') as HTMLElement
     expect(preview).not.toBeNull()
+    expect(preview.textContent).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
+    expect(preview.textContent).toContain(
+      '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli help'
+    )
+    expect(preview.textContent).toContain('完整路径')
+    expect(document.querySelector('[data-agent-cli-path]')?.textContent).toBe(
+      '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli'
+    )
+    expect(screen.getByText('已注册到 PATH')).toBeInTheDocument()
     expect(preview.textContent).toContain('查看歌单列表')
     expect(preview.textContent).toContain('歌词1 / 歌词2 / 歌词3')
     expect(preview.textContent).toContain('禁止任何删除')
@@ -307,6 +327,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(copied).toContain('jlocal-cli play playlist liked')
     expect(copied).toContain('jlocal-cli mini lyrics on')
     expect(copied).toContain('mini_lyrics_open')
+    expect(copied).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
+    expect(copied).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli help')
     expect(copied).toContain('jlocal-cli play artist')
     expect(copied).toContain('jlocal-cli play album')
     expect(copied).toContain(

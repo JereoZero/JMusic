@@ -1,6 +1,7 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_cli;
 mod agent_control;
 mod app_log;
 mod artist_avatar;
@@ -368,6 +369,7 @@ fn main() {
             commands::set_autostart,
             // 本机 Agent 白名单控制
             commands::get_agent_control_status,
+            commands::get_agent_cli_info,
             commands::set_agent_control_enabled,
             commands::agent_control_ready,
             commands::agent_control_respond,

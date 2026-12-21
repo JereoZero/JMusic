@@ -228,6 +228,8 @@ This project uses the following open source libraries:
 > 🚫 UI song drag removed + 🪟 rounded Windows app icons (not packaged)
 - 🚫 **Song drag removed from the UI** — removed row dragging in song lists, dropping songs onto sidebar playlists / queue buttons, the player-bar queue drop target, and queue drop zones / drag-to-reorder handles; right-click menus and Add to Playlist / Queue buttons remain, as do queue remove / clear / keep-current actions; window dragging and external audio file drop import are unchanged
 - 🪟 **Windows app icon corners** — all icon PNGs, every `icon.iconset` image, `icon.icns` and all 7 `icon.ico` frames now share clean ~20% rounded transparent corners so Windows window / taskbar / installer icons no longer render square
+- 🔗 **`jlocal-cli` registered on PATH automatically** — on startup the app links the bundled CLI into `$HOME/.local/bin` (macOS / Linux, with shell PATH setup) or appends its install directory to the user PATH (Windows); new read-only `get_agent_cli_info` exposes path and registration status in Settings → Agent
+- 🧭 **Agent Skill embeds the full CLI path** — the generated Skill now starts with the absolute `jlocal-cli` path and rewrites every command example to that full path (quoted when needed), so the first call works without searching for the binary or reading source
 - ⚙️ **Version bump to 1.2.1** — manifests, lockfiles, Settings version history and docs synced; no packaging build in this round
 
 ### v1.2.0 (2026-12-21)

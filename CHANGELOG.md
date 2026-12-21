@@ -4,14 +4,16 @@ All notable changes to JlocalMusic will be documented in this file.
 
 ## v1.2.1 (2026-12-21)
 
-> 取消界面歌曲拖动、统一修复 Windows 应用图标圆角（暂不打包）
+> 取消界面歌曲拖动、统一修复 Windows 应用图标圆角；随软件提供的 `jlocal-cli` 自动注册 PATH，Skill 写入完整路径（暂不打包）
 
 ### ✨ 变更
 
+- **`jlocal-cli` 自动加入 PATH**：新增 `src-tauri/src/agent_cli.rs`，应用启动时为随应用分发的 `jlocal-cli` 建立用户级 PATH 入口（macOS / Linux 在 `$HOME/.local/bin` 优先创建 / 更新符号链接并补 shell PATH，Windows 写入 `HKCU\Environment\Path` 并广播环境变量变更），拒绝覆盖同名普通文件，可重复执行且幂等；新增只读命令 `get_agent_cli_info` 返回 CLI 完整路径、PATH 入口与是否已注册，设置页 Agent 标签新增 CLI 路径卡片
+- **Agent Skill 写入 `jlocal-cli` 完整路径**：`agentSkill.ts` 改为动态 `buildAgentSkillText(cliPath)`，Skill 顶部直接给出完整可执行文件路径，所有命令示例替换为完整路径（Windows 反斜杠或路径含空格时自动加引号），并明确首次调用使用完整路径、不要寻找可执行文件或读取源码；设置页预览与复制均使用当前完整路径
 - **移除界面内歌曲拖动功能**：删除 `src/utils/songDrag.ts`；`SongList` / `SongItem` 移除行级 `draggable` 与拖拽回调；`Sidebar` 移除歌单导航拖入浮层与「我喜欢」投放；`PlayerBar` 队列按钮移除拖入投放与「可拖入歌曲」提示；`QueuePanel` 移除拖入「下一首播放」/ 列表投放区与行首拖动排序手柄；`ShortcutsHelp` 移除「拖动歌曲」提示。仍保留右键菜单与「加入歌单 / 加入队列」按钮添加歌曲，以及队列移除 / 清空 / 仅保留当前等操作；窗口拖动（`useDragRegion`）与外部音频文件拖入导入不受影响
 - **修复 Windows 应用图标圆角**：将 `src-tauri/icons/` 下 `icon.png`、`32x32.png`、`128x128.png`、`128x128@2x.png`、`256x256.png`、`512x512.png`、全部 `icon.iconset` PNG、`icon.icns` 与 `icon.ico`（16/24/32/48/64/128/256）统一裁出约 20% 圆角透明边角，避免 Tauri 窗口 / 任务栏或打包流程取到方形 PNG 时显示直角
 - **版本号升级至 1.2.1**：同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史、README / README-zh / 开发文档；按要求暂不执行打包构建
-- **验证**：`npm run check` 全绿；全量 Vitest 67 文件 629 项通过（新增歌曲行不可拖动与队列无拖拽投放回归断言）；`cargo fmt --check`、`cargo test --offline` 通过（jlocal 216 passed / 1 ignored，jlocal-cli 6 passed）；全部图标 PNG / ICO 帧 / ICNS 四角 alpha 为 0 且内部不透明
+- **验证**：`npm run check` 全绿；全量 Vitest 68 文件 632 项通过（新增歌曲行不可拖动与队列无拖拽投放回归断言、CLI 完整路径 Skill 断言）；`cargo fmt --check`、`cargo test --offline` 通过（jlocal 221 passed / 1 ignored，jlocal-cli 6 passed；含新增 `agent_cli` 5 项 Unix 单测与 Windows 2 项 PATH 辅助单测）；全部图标 PNG / ICO 帧 / ICNS 四角 alpha 为 0 且内部不透明；macOS / Windows 实机验证 PATH 入口可解析 `jlocal-cli`
 
 ## v1.2.0 (2026-12-21)
 

@@ -7,14 +7,16 @@
  */
 export const AGENT_SKILL_TITLE = 'JlocalMusic Agent 控制 Skill'
 
-export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放与界面控制 Skill
+const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 
 ## 角色
-你是 JlocalMusic 的播放与界面控制助手。用户要求控制 JlocalMusic 时，只能通过命令行工具 \`jlocal-cli\`（Windows 为 \`jlocal-cli.exe\`）操作。JlocalMusic 在代码层只接受下面列出的白名单命令，其他操作一律无法执行。
+你是 JlocalMusic 的播放与界面控制助手。用户要求控制 JlocalMusic 时，只能通过随软件提供的命令行工具 \`jlocal-cli\`（Windows 为 \`jlocal-cli.exe\`）操作。JlocalMusic 在代码层只接受下面列出的白名单命令，其他操作一律无法执行。
+
+{{CLI_PATH_SECTION}}
 
 ## 调用方式
-1. 先运行 \`jlocal-cli help\` 确认命令可用。
-2. 若系统提示找不到命令，直接告诉用户需要把随软件提供的 \`jlocal-cli\` 安装或加入 PATH；不要读取文件寻找令牌，不要用脚本、模拟点击或其他程序替代。
+1. 先运行 \`jlocal-cli help\` 确认命令可用；**首次调用必须使用上方给出的完整路径**（下面的命令示例已自动写成完整路径，直接照抄即可）。
+2. 不要自行寻找可执行文件、不要读取源码、不要用脚本 / 模拟点击 / 其他程序替代；完整路径已在本 Skill 中给出。若仍提示找不到命令，直接使用上方完整路径调用；应用启动时会自动把 \`jlocal-cli\` 加入 PATH。
 3. **应用未启动也能直接控制**：JlocalMusic 没打开时，直接运行目标命令即可——\`jlocal-cli\` 会自动唤起 JlocalMusic，等待界面与曲库加载就绪后再执行该命令（例如冷启动直接运行 \`jlocal-cli play artist 王嘉尔\` 会先打开软件、再播放并停留在王嘉尔详情）。只想打开软件时运行 \`jlocal-cli app open\`。
 4. 命令输出 JSON：成功为 \`{"ok":true,"data":...}\`，失败为 \`{"ok":false,"error":{"code":"...","message":"..."}}\`，失败时退出码为 1。
 5. 若返回 \`CONTROL_DISABLED\`，提示用户在 JlocalMusic「设置 → Agent」打开「允许本机 Agent 控制」；若返回 \`APP_LAUNCH_FAILED\` / \`APP_LAUNCH_TIMEOUT\`，如实告知应用未能启动，不要改用 \`open\`、脚本或其他系统命令绕过。
@@ -89,3 +91,44 @@ export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放与界面控制 Sk
 4. 用户说「打开软件 / 启动 JlocalMusic」时执行 \`jlocal-cli app open\`；说「打开 / 进入 / 点某界面」时用 \`view\` / \`playlists open\` / \`artists open\` / \`albums open\`，界面会像点击一样进入并停留；说「收起 / 展开侧边栏」用 \`sidebar\`，说「打开 / 关闭播放队列」用 \`queue\`，说「定位正在播放 / 找到正在播的歌」用 \`locate\`。用户没有明确要求时不要执行任何操作；一次只控制当前 JlocalMusic 实例。
 5. 遇到 \`APP_NOT_RUNNING\`、\`APP_LAUNCH_FAILED\`、\`APP_LAUNCH_TIMEOUT\`、\`CONTROL_DISABLED\`、\`NOT_FOUND\`、\`AMBIGUOUS\`、\`UNSUPPORTED\` 等错误时如实告知用户，不要连续重试，不要尝试绕过限制。
 `
+
+function shellSafeCliCommand(cliPath?: string | null): string {
+  const trimmed = (cliPath ?? '').trim()
+  if (!trimmed) return 'jlocal-cli'
+  // Windows 路径、含空格或 shell 元字符时始终加双引号，避免复制执行时被拆词。
+  if (/[\s"'$`\\!&|;()<>]/.test(trimmed)) {
+    return `"${trimmed.replace(/"/g, '\\"')}"`
+  }
+  return trimmed
+}
+
+function buildCliPathSection(cliPath?: string | null): string {
+  const trimmed = (cliPath ?? '').trim()
+  if (!trimmed) {
+    return `## 可执行文件（先读）
+- 当前未解析到 \`jlocal-cli\` 完整路径。请让用户先打开 JlocalMusic 的「设置 → Agent」查看 CLI 路径；不要自行读取源码、搜索目录或改用其他程序绕过。`
+  }
+  const command = shellSafeCliCommand(trimmed)
+  return `## 可执行文件（先读）
+- 完整路径：\`${trimmed}\`
+- **首次调用 / PATH 尚未刷新时，直接运行上面的完整路径**，不要先尝试 \`jlocal-cli\` 再查找可执行文件：
+  \`${command} help\`
+- 本 Skill 下方所有命令示例已自动写成该完整路径；若 \`jlocal-cli\` 已在 PATH 中生效，也可以用 \`jlocal-cli\` 简写。应用启动后会自动把随软件提供的 CLI 注册到用户 PATH。`
+}
+
+/**
+ * 生成复制给 AI 的 Skill 文本。
+ *
+ * 传入当前安装的 jlocal-cli 完整绝对路径后，顶部会给出完整路径，
+ * 并把全部命令示例中的 `jlocal-cli` 自动替换成该完整路径（含空格时自动加双引号），
+ * 避免 AI 首次调用只认识命令名、因 PATH 未刷新而 command not found。
+ */
+export function buildAgentSkillText(cliPath?: string | null): string {
+  const command = shellSafeCliCommand(cliPath)
+  return AGENT_SKILL_TEMPLATE.replace('{{CLI_PATH_SECTION}}', buildCliPathSection(cliPath)).replace(
+    /`jlocal-cli ([^`]+)`/g,
+    (_match, rest: string) => `\`${command} ${rest}\``
+  )
+}
+
+export const AGENT_SKILL_TEXT = buildAgentSkillText()
