@@ -2,6 +2,17 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.2.1 (2026-12-21)
+
+> 取消界面歌曲拖动、统一修复 Windows 应用图标圆角（暂不打包）
+
+### ✨ 变更
+
+- **移除界面内歌曲拖动功能**：删除 `src/utils/songDrag.ts`；`SongList` / `SongItem` 移除行级 `draggable` 与拖拽回调；`Sidebar` 移除歌单导航拖入浮层与「我喜欢」投放；`PlayerBar` 队列按钮移除拖入投放与「可拖入歌曲」提示；`QueuePanel` 移除拖入「下一首播放」/ 列表投放区与行首拖动排序手柄；`ShortcutsHelp` 移除「拖动歌曲」提示。仍保留右键菜单与「加入歌单 / 加入队列」按钮添加歌曲，以及队列移除 / 清空 / 仅保留当前等操作；窗口拖动（`useDragRegion`）与外部音频文件拖入导入不受影响
+- **修复 Windows 应用图标圆角**：将 `src-tauri/icons/` 下 `icon.png`、`32x32.png`、`128x128.png`、`128x128@2x.png`、`256x256.png`、`512x512.png`、全部 `icon.iconset` PNG、`icon.icns` 与 `icon.ico`（16/24/32/48/64/128/256）统一裁出约 20% 圆角透明边角，避免 Tauri 窗口 / 任务栏或打包流程取到方形 PNG 时显示直角
+- **版本号升级至 1.2.1**：同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史、README / README-zh / 开发文档；按要求暂不执行打包构建
+- **验证**：`npm run check` 全绿；全量 Vitest 67 文件 629 项通过（新增歌曲行不可拖动与队列无拖拽投放回归断言）；`cargo fmt --check`、`cargo test --offline` 通过（jlocal 216 passed / 1 ignored，jlocal-cli 6 passed）；全部图标 PNG / ICO 帧 / ICNS 四角 alpha 为 0 且内部不透明
+
 ## v1.2.0 (2026-12-21)
 
 > 1.2 版本线起点：Agent 自动唤起应用、全界面导航白名单与设置页版本信息

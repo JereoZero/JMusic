@@ -244,7 +244,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     render(<SettingsView onClose={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     // 「通用」页的关于区块显示当前版本号
-    expect(document.body.textContent).toContain('v1.2.0')
+    expect(document.body.textContent).toContain('v1.2.1')
 
     const tabs = screen.getAllByRole('button', { name: /^(通用|日志|调试|介绍|Agent)$/ })
     expect(tabs.map((tab) => tab.textContent)).toEqual(['通用', '日志', '调试', '介绍', 'Agent'])

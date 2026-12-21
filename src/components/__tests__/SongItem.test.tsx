@@ -94,6 +94,13 @@ describe('SongItem 行内跳转', () => {
     expect(screen.queryByRole('button', { name: /查看专辑/ })).toBeNull()
   })
 
+  it('歌曲行不可拖动（界面歌曲拖动已取消）', () => {
+    const { container } = renderItem(makeSong())
+    const row = container.querySelector('[data-song-item]') as HTMLElement
+    expect(row).toBeInTheDocument()
+    expect(row).not.toHaveAttribute('draggable')
+  })
+
   it('歌手为空时归一为「未知歌手」且仍可点', () => {
     renderItem(makeSong({ artist: '' }))
 

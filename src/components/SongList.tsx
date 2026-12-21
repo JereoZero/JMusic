@@ -7,7 +7,6 @@ import {
   useEffect,
   useLayoutEffect,
   useImperativeHandle,
-  useId,
 } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { CheckSquare, Heart, Eye, ListChecks, ListPlus, Plus, X } from 'lucide-react'
@@ -32,7 +31,6 @@ import { useUiStore } from '../stores/uiStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useSongMenuStore } from '../stores/songMenuStore'
 import { anchorFromElement, type AnchorRect } from '../utils/anchor'
-import { endSongDrag, startSongDrag } from '../utils/songDrag'
 
 // 批量操作栏按钮：M3 Expressive 胶囊 chip + 状态层
 const BATCH_BTN_CLASS =
@@ -258,7 +256,6 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   const [activeIndex, setActiveIndex] = useState(-1)
   const activeIndexRef = useRef(-1)
   activeIndexRef.current = activeIndex
-  const dragListId = useId()
 
   // 自定义滚动条（::-webkit-scrollbar，宽 10px）会实际占用滚动容器的宽度，
   // 而表头在滚动容器之外。不补偿的话，滚出滚动条时右侧操作列（歌单/喜欢/隐藏）
@@ -638,26 +635,6 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     [handlePlay, openSongMenu, onBatchRemoveFromPlaylist, virtualizer]
   )
 
-  const handleRowDragStart = useCallback(
-    (song: Song, index: number, e: React.DragEvent) => {
-      const selected = selectedPathsRef.current
-      const dragSongs =
-        selected.has(song.path) && selected.size > 1
-          ? songsRef.current.filter((s) => selected.has(s.path))
-          : [song]
-      startSongDrag(e, dragSongs, {
-        source: 'song-list',
-        listId: dragListId,
-        fromIndex: index,
-      })
-    },
-    [dragListId]
-  )
-
-  const handleRowDragEnd = useCallback(() => {
-    endSongDrag()
-  }, [])
-
   if (songs.length === 0) {
     if (isLoading) {
       return <SongListSkeleton showHeader={showHeader} columnConfig={columnConfig} />
@@ -1015,9 +992,6 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
                   onItemClick={handleItemClick}
                   searchQuery={searchQuery}
                   isActive={activeIndex === virtualRow.index}
-                  draggable={!selectionMode}
-                  onDragStart={(e) => handleRowDragStart(song, virtualRow.index, e)}
-                  onDragEnd={handleRowDragEnd}
                 />
               </div>
             )

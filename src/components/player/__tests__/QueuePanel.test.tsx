@@ -95,5 +95,24 @@ describe('QueuePanel', () => {
     render(<QueuePanel open onClose={vi.fn()} />)
     expect(screen.getByText('队列为空')).toBeInTheDocument()
     expect(screen.getByText('右键歌曲选择「加入播放队列」或「下一首播放」')).toBeInTheDocument()
+    expect(screen.getByText('也可以在歌曲列表使用「加入队列」批量添加')).toBeInTheDocument()
+    expect(screen.queryByText(/拖进来|拖到上方/)).toBeNull()
+  })
+
+  it('队列行不提供拖动排序或拖入投放', async () => {
+    const songs = makeQueue(3)
+    usePlayQueueStore.setState({
+      queue: songs,
+      originalQueue: songs,
+      currentIndex: 0,
+      queueSource: 'local',
+      queueSourceKey: null,
+      lastSongPath: songs[0].path,
+    })
+    const { container } = render(<QueuePanel open onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('Song 1')).toBeInTheDocument())
+    expect(container.querySelectorAll('[draggable="true"]')).toHaveLength(0)
+    expect(container.querySelector('.cursor-grab')).toBeNull()
+    expect(screen.queryByText(/下一首播放.*拖|松开.*下一首播放|拖歌曲到这里/)).toBeNull()
   })
 })

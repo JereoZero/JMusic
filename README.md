@@ -224,6 +224,12 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.2.1 (2026-12-21)
+> 🚫 UI song drag removed + 🪟 rounded Windows app icons (not packaged)
+- 🚫 **Song drag removed from the UI** — removed row dragging in song lists, dropping songs onto sidebar playlists / queue buttons, the player-bar queue drop target, and queue drop zones / drag-to-reorder handles; right-click menus and Add to Playlist / Queue buttons remain, as do queue remove / clear / keep-current actions; window dragging and external audio file drop import are unchanged
+- 🪟 **Windows app icon corners** — all icon PNGs, every `icon.iconset` image, `icon.icns` and all 7 `icon.ico` frames now share clean ~20% rounded transparent corners so Windows window / taskbar / installer icons no longer render square
+- ⚙️ **Version bump to 1.2.1** — manifests, lockfiles, Settings version history and docs synced; no packaging build in this round
+
 ### v1.2.0 (2026-12-21)
 > 🤖 Agent auto-launch + 🧭 full interface navigation whitelist + 🎛️ main-UI actions + ⚙️ Settings version info
 - 🚀 **Agent can launch the app** — when JlocalMusic is not running, whitelisted commands such as `jlocal-cli play artist <name>` launch it, wait until the UI and library are ready, then execute; new `jlocal-cli app open` only opens / activates the app without relaunching an existing instance

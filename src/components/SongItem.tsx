@@ -59,12 +59,6 @@ export interface SongItemProps {
   onItemClick?: (song: Song, index: number, e: React.MouseEvent) => void
   /** 键盘导航的当前活动行 */
   isActive?: boolean
-  /** 是否允许作为歌曲拖拽源 */
-  draggable?: boolean
-  /** 拖动落点高亮（列表内拖拽排序） */
-  isDragOver?: boolean
-  onDragStart?: (e: React.DragEvent) => void
-  onDragEnd?: (e: React.DragEvent) => void
 }
 
 const SongItem = memo(function SongItem({
@@ -87,10 +81,6 @@ const SongItem = memo(function SongItem({
   onRemoveFromPlaylist,
   onItemClick,
   isActive = false,
-  draggable = false,
-  isDragOver = false,
-  onDragStart,
-  onDragEnd,
 }: SongItemProps) {
   const { cover } = useSongCover(song.path)
   const isPlayable = isSupportedFormat(song.path)
@@ -175,7 +165,6 @@ const SongItem = memo(function SongItem({
         isCurrent && 'bg-white/[0.06]',
         isLocateTarget && 'song-locate-pulse',
         isActive && !isSelected && 'ring-1 ring-inset ring-white/15',
-        isDragOver && 'ring-1 ring-inset ring-white/35',
         !isPlayable && 'opacity-50'
       )}
       style={{
@@ -193,9 +182,6 @@ const SongItem = memo(function SongItem({
       data-song-item
       data-song-index={index}
       data-active={isActive || undefined}
-      draggable={draggable}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
       onClick={handleClick}
       onContextMenu={handleContextMenu}
     >
