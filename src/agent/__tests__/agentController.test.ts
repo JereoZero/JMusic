@@ -293,7 +293,10 @@ describe('agentController - 歌单与播放', () => {
     vi.mocked(mockApi.getPlaylistSongs).mockResolvedValue([visible1, hidden, visible2])
 
     const list = okData(await executeAgentCommand({ command: 'playlists_list' }))
-    expect(list.items).toEqual([{ playlist_id: 'pl-1', name: '测试歌单', song_count: 2 }])
+    expect(list.items).toEqual([
+      { playlist_id: 'liked', name: '我喜欢', song_count: 0 },
+      { playlist_id: 'pl-1', name: '测试歌单', song_count: 2 },
+    ])
 
     const shown = okData(
       await executeAgentCommand({ command: 'playlists_show', playlist_id: 'pl-1', limit: 1 })
@@ -318,6 +321,62 @@ describe('agentController - 歌单与播放', () => {
     expect(calls[0].queue.map((s) => s.id)).toEqual(['s1', 's3'])
     expect(calls[0].source).toBe('playlist')
     expect(calls[0].key).toBe('pl-1')
+  })
+
+  it('「我喜欢」作为内置虚拟歌单可查询、可播放，并过滤隐藏歌曲', async () => {
+    const liked1 = makeSong({ id: 'l1', title: '喜欢的 1', path: '/music/liked-1.mp3' })
+    const likedHidden = makeSong({ id: 'l2', title: '喜欢的隐藏', path: '/music/liked-hidden.mp3' })
+    const notLiked = makeSong({ id: 'l3', title: '未喜欢', path: '/music/plain.mp3' })
+    useLibraryStore.setState({
+      songs: [liked1, likedHidden, notLiked],
+      likedPaths: new Set([liked1.path, likedHidden.path]),
+      hiddenPaths: new Set([likedHidden.path]),
+    })
+    vi.mocked(mockApi.getPlaylists).mockResolvedValue([makePlaylist()])
+
+    const list = okData(await executeAgentCommand({ command: 'playlists_list' }))
+    expect((list.items as Array<Record<string, unknown>>)[0]).toEqual({
+      playlist_id: 'liked',
+      name: '我喜欢',
+      song_count: 1,
+    })
+
+    // 同时接受中文别名「我喜欢」，返回规范 ID 且只包含未隐藏的已喜欢歌曲
+    const shown = okData(
+      await executeAgentCommand({ command: 'playlists_show', playlist_id: '我喜欢', limit: 20 })
+    )
+    expect(shown).toMatchObject({ playlist_id: 'liked', name: '我喜欢', total: 1 })
+    expect((shown.items as Array<Record<string, unknown>>).map((item) => item.song_id)).toEqual([
+      'l1',
+    ])
+    expect(JSON.stringify(shown)).not.toContain('/music/')
+
+    const calls: Array<{ song: Song; queue: Song[]; source: string; key: string | null }> = []
+    usePlayerStore.setState({
+      playSong: async (song, queue, source = 'local', sourceKey = null) => {
+        calls.push({ song, queue: queue ?? [], source, key: sourceKey })
+        usePlayerStore.setState({ currentSong: song, isPlaying: true })
+      },
+    })
+    const played = okData(
+      await executeAgentCommand({ command: 'play_playlist', playlist_id: 'liked' })
+    )
+    expect(played).toMatchObject({
+      playlist_id: 'liked',
+      name: '我喜欢',
+      queue_length: 1,
+    })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].song.id).toBe('l1')
+    expect(calls[0].queue.map((s) => s.id)).toEqual(['l1'])
+    expect(calls[0].source).toBe('liked')
+    expect(calls[0].key).toBeNull()
+
+    // 没有喜欢的歌曲时给出明确的空歌单错误
+    useLibraryStore.setState({ songs: [], likedPaths: new Set() })
+    expect(
+      errorCode(await executeAgentCommand({ command: 'play_playlist', playlist_id: 'liked' }))
+    ).toBe('EMPTY_PLAYLIST')
   })
 
   it('歌单不存在或为空时返回明确错误', async () => {

@@ -114,7 +114,8 @@ const NavItem = memo(function NavItem({
       <span
         className={cn(
           'sidebar-nav-icon relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full',
-          active ? 'bg-[var(--surface-0)]' : 'text-zinc-500 group-hover:text-zinc-200'
+          // 激活项整块保持主题色（与按钮底色一致），不再在图标后面垫一层深色圆底
+          active ? 'bg-transparent' : 'text-zinc-500 group-hover:text-zinc-200'
         )}
       >
         <Icon size={18} strokeWidth={active ? 2.4 : 2} />
@@ -347,6 +348,12 @@ const Sidebar = memo(function Sidebar({
     'flex flex-col overflow-hidden leading-tight transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
     collapsed ? 'max-w-0 opacity-0' : 'max-w-[120px] opacity-100'
   )
+  // 收起为 68px 窄栏时内容宽度只有 47px：Logo 缩到 40px 并留出左右空隙，
+  // 圆角按尺寸匹配；同时保持 flex-shrink-0 与上下内边距，避免上下被裁切。
+  const logoIconClass = cn(
+    'flex-shrink-0 object-contain transition-[width,height,border-radius] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+    collapsed ? 'h-10 w-10 rounded-[12px]' : 'h-12 w-12 rounded-[14px]'
+  )
 
   return (
     <div
@@ -368,8 +375,8 @@ const Sidebar = memo(function Sidebar({
           点在 Logo 本体上进入 / 退出 mini 模式；收起后只保留 Logo 图标 */}
       <div
         className={cn(
-          'mb-4 flex items-center transition-[padding,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-          collapsed ? 'gap-0 px-0' : 'gap-3 px-2',
+          'mb-4 flex flex-shrink-0 items-center overflow-visible transition-[padding,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          collapsed ? 'justify-center gap-0 px-0' : 'gap-3 px-2',
           isMacOS ? 'py-5' : 'py-3'
         )}
         data-drag-region
@@ -380,17 +387,12 @@ const Sidebar = memo(function Sidebar({
               type="button"
               onClick={onLogoClick}
               className={cn(
-                'm3-state gravity-press-soft flex items-center rounded-[16px] p-0 text-left transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                'm3-state gravity-press-soft flex flex-shrink-0 items-center rounded-[16px] p-0 text-left transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
                 collapsed ? 'gap-0' : 'gap-3'
               )}
               aria-label={logoLabel}
             >
-              <img
-                src="/logo.png"
-                alt="JLocal"
-                className="h-12 w-12 flex-shrink-0 rounded-[14px] object-contain"
-                draggable={false}
-              />
+              <img src="/logo.png" alt="JLocal" className={logoIconClass} draggable={false} />
               <span aria-hidden={collapsed || undefined} className={brandClass}>
                 <span className="whitespace-nowrap text-[17px] font-bold tracking-[-0.02em] text-white">
                   JLocal
@@ -401,12 +403,7 @@ const Sidebar = memo(function Sidebar({
           </Tooltip>
         ) : (
           <>
-            <img
-              src="/logo.png"
-              alt="JLocal"
-              className="h-12 w-12 flex-shrink-0 rounded-[14px] object-contain"
-              draggable={false}
-            />
+            <img src="/logo.png" alt="JLocal" className={logoIconClass} draggable={false} />
             <div aria-hidden={collapsed || undefined} className={brandClass}>
               <span className="whitespace-nowrap text-[17px] font-bold tracking-[-0.02em] text-white">
                 JLocal

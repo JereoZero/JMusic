@@ -22,12 +22,13 @@ export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放控制 Skill
 只读查询：
 - \`jlocal-cli status\`：查看播放状态、当前歌曲、进度、音量、播放模式、歌词与 mini 状态
 - \`jlocal-cli search <关键词> [--limit N]\`：搜索歌曲、歌手、专辑（只读，N 为 1-20，默认 10），返回候选的 \`song_id\`
-- \`jlocal-cli playlists list\`：查看歌单列表
-- \`jlocal-cli playlists show <歌单ID> [--limit N]\`：查看歌单中的歌曲（默认最多 100 首）
+- \`jlocal-cli playlists list\`：查看歌单列表（包含内置歌单「我喜欢」，返回的 \`playlist_id\` 为 \`liked\`）
+- \`jlocal-cli playlists show <歌单ID> [--limit N]\`：查看歌单中的歌曲（默认最多 100 首；查看「我喜欢」用 \`jlocal-cli playlists show liked\`）
 
 播放控制：
 - \`jlocal-cli play song <歌曲ID>\`：只播放指定歌曲（队列替换为这一首）
-- \`jlocal-cli play playlist <歌单ID>\`：播放整个歌单（从第一首开始，沿用当前播放模式）
+- \`jlocal-cli play playlist <歌单ID>\`：播放整个歌单（从第一首开始，沿用当前播放模式）；播放「我喜欢」用 \`jlocal-cli play playlist liked\`
+  - 用户说「播放我喜欢的歌」时，直接执行 \`jlocal-cli play playlist liked\`
 - \`jlocal-cli pause\` / \`jlocal-cli resume\` / \`jlocal-cli toggle\`：暂停 / 继续 / 切换播放暂停
 - \`jlocal-cli next\` / \`jlocal-cli prev\`：下一首 / 上一首
 - \`jlocal-cli volume set <0-100>\`：设置音量百分比

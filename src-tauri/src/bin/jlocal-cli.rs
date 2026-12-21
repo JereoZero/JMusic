@@ -485,12 +485,12 @@ jlocal-cli — JlocalMusic 本机 Agent 控制命令行（只提供固定白名�
 只读查询
   jlocal-cli status                             查看播放状态、当前歌曲、进度、音量、播放模式、歌词与 mini 状态
   jlocal-cli search <关键词> [--limit N]        搜索歌曲/歌手/专辑（N 为 1-20，默认 10）
-  jlocal-cli playlists list                     查看歌单列表
-  jlocal-cli playlists show <歌单ID> [--limit N] 查看歌单中的歌曲（默认最多 100 首）
+  jlocal-cli playlists list                     查看歌单列表（含内置「我喜欢」，歌单ID 为 liked）
+  jlocal-cli playlists show <歌单ID> [--limit N] 查看歌单中的歌曲（默认最多 100 首；我喜欢用 liked）
 
 播放控制
   jlocal-cli play song <歌曲ID>                 只播放指定歌曲（队列替换为这一首）
-  jlocal-cli play playlist <歌单ID>             播放整个歌单（从第一首开始，沿用当前播放模式）
+  jlocal-cli play playlist <歌单ID>             播放整个歌单（从第一首开始；我喜欢用 play playlist liked）
   jlocal-cli pause | resume | toggle            暂停 / 继续 / 切换播放暂停
   jlocal-cli next | prev                        下一首 / 上一首
   jlocal-cli volume set <0-100>                 设置音量百分比
@@ -564,6 +564,11 @@ mod tests {
             &["play", "playlist", "p1"],
             "play_playlist",
             json!({"playlist_id": "p1"}),
+        );
+        assert_request(
+            &["play", "playlist", "liked"],
+            "play_playlist",
+            json!({"playlist_id": "liked"}),
         );
         for cmd in ["pause", "resume", "toggle", "next", "prev"] {
             assert_request(&[cmd], cmd, json!({}));

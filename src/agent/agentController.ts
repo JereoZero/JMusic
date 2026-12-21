@@ -38,6 +38,26 @@ const NUMBER_BY_STYLE: Record<ImmersiveLyricsStyle, 1 | 2 | 3> = {
   'flat-fx': 3,
 }
 
+/** 「我喜欢」不在数据库歌单表里，Agent 侧用稳定的虚拟歌单 ID 暴露 */
+const LIKED_PLAYLIST_ID = 'liked'
+const LIKED_PLAYLIST_NAME = '我喜欢'
+const LIKED_PLAYLIST_ALIASES = new Set([
+  LIKED_PLAYLIST_ID,
+  LIKED_PLAYLIST_NAME,
+  '我喜欢的音乐',
+  '我喜欢的歌',
+])
+
+function isLikedPlaylistId(playlistId: string): boolean {
+  return LIKED_PLAYLIST_ALIASES.has(playlistId.trim())
+}
+
+/** 与「我喜欢」视图同一口径：曲库中已喜欢且未隐藏的歌曲 */
+function getVisibleLikedSongs(): Song[] {
+  const { songs, likedPaths, hiddenPaths } = useLibraryStore.getState()
+  return songs.filter((song) => likedPaths.has(song.path) && !hiddenPaths.has(song.path))
+}
+
 class AgentCommandError extends Error {
   code: string
   constructor(code: string, message: string) {
@@ -181,18 +201,35 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
 
     case 'playlists_list': {
       const playlists = await api.getPlaylists()
+      const likedCount = getVisibleLikedSongs().length
       return {
-        items: playlists.map((playlist) => ({
-          playlist_id: playlist.id,
-          name: playlist.name,
-          song_count: playlist.song_count,
-        })),
+        items: [
+          {
+            playlist_id: LIKED_PLAYLIST_ID,
+            name: LIKED_PLAYLIST_NAME,
+            song_count: likedCount,
+          },
+          ...playlists.map((playlist) => ({
+            playlist_id: playlist.id,
+            name: playlist.name,
+            song_count: playlist.song_count,
+          })),
+        ],
       }
     }
 
     case 'playlists_show': {
       const playlistId = requireString(raw.playlist_id, 'playlist_id', 1, 128)
       const limit = requireInt(raw.limit, 'limit', 1, 200)
+      if (isLikedPlaylistId(playlistId)) {
+        const visible = getVisibleLikedSongs()
+        return {
+          playlist_id: LIKED_PLAYLIST_ID,
+          name: LIKED_PLAYLIST_NAME,
+          total: visible.length,
+          items: visible.slice(0, limit).map(songSummary),
+        }
+      }
       const [playlists, songs] = await Promise.all([
         api.getPlaylists(),
         api.getPlaylistSongs(playlistId),
@@ -233,6 +270,23 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
 
     case 'play_playlist': {
       const playlistId = requireString(raw.playlist_id, 'playlist_id', 1, 128)
+      if (isLikedPlaylistId(playlistId)) {
+        const visible = getVisibleLikedSongs()
+        if (visible.length === 0) {
+          throw new AgentCommandError('EMPTY_PLAYLIST', '「我喜欢」里还没有可播放的歌曲')
+        }
+        const player = usePlayerStore.getState()
+        await player.playSong(visible[0], visible, 'liked')
+        if (usePlayerStore.getState().currentSong?.id !== visible[0].id) {
+          throw new AgentCommandError('PLAYBACK_FAILED', '播放「我喜欢」失败')
+        }
+        return {
+          playlist_id: LIKED_PLAYLIST_ID,
+          name: LIKED_PLAYLIST_NAME,
+          queue_length: visible.length,
+          started_with: songSummary(visible[0]),
+        }
+      }
       const [playlists, songs] = await Promise.all([
         api.getPlaylists(),
         api.getPlaylistSongs(playlistId),

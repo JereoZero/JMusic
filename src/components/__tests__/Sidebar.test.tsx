@@ -78,6 +78,10 @@ describe('Sidebar', () => {
       backgroundColor: primaryColor,
       color: getOnPrimary(primaryColor),
     })
+    // 激活项内部不再垫深色圆底，整块按钮保持同一主题色
+    const iconWrap = likedButton.querySelector('.sidebar-nav-icon') as HTMLElement
+    expect(iconWrap).not.toHaveClass('bg-[var(--surface-0)]')
+    expect(iconWrap).toHaveClass('bg-transparent')
   })
 
   describe('Logo 与 mini 模式', () => {
@@ -147,10 +151,13 @@ describe('Sidebar', () => {
       expect(root.className).toContain('w-[68px]')
       expect(screen.getByRole('button', { name: '专辑' }).className).toContain('h-11')
       expect(screen.getByRole('button', { name: '专辑' }).className).toContain('w-11')
-      // 收起态的 Logo 放大到 48px，与底栏专辑封面（w-12 h-12）保持同尺度
+      // 收起态 Logo 缩到 40px，避免在 68px 窄栏（含内边距后内容宽 47px）里被裁切，
+      // 圆角随尺寸缩小到 12px
       const logoIcon = screen.getByAltText('JLocal') as HTMLElement
-      expect(logoIcon.className).toContain('h-12')
-      expect(logoIcon.className).toContain('w-12')
+      expect(logoIcon.className).toContain('h-10')
+      expect(logoIcon.className).toContain('w-10')
+      expect(logoIcon.className).toContain('rounded-[12px]')
+      expect(logoIcon.parentElement?.className).toContain('flex-shrink-0')
       expect(screen.getByText('JLocal').closest('[aria-hidden="true"]')).not.toBeNull()
       expect(
         screen.getByRole('button', { name: '本地音乐' }).querySelector('span[aria-hidden="true"]')

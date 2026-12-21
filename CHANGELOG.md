@@ -10,7 +10,7 @@ All notable changes to JlocalMusic will be documented in this file.
 
 - **修复 Windows 点击界面闪出一堆终端窗口**：`curl`（歌手头像）、`ffmpeg / ffprobe`（转码）、`cmd`（副文件夹 junction）等控制台子进程在 Windows 上统一加 `CREATE_NO_WINDOW`（`0x0800_0000`），点击歌手 / 正在播放 / 已隐藏等触发头像或媒体处理时不再连续弹出黑框终端后消失
 - **全局表面色跟随专辑色**：新增 `useAlbumSurfaceTheme` + `AlbumSurfaceThemeSync`，从底栏同源专辑色推导 `--surface-0` 到 `--surface-3` 与 `--scrim` / `--scrim-soft` 并写入 `:root`（320ms 平滑过渡），设置页分段器、卡片、菜单、对话框、遮罩、已隐藏页说明条等原本固定黑灰的界面统一带上当前专辑色调
-- **侧栏细节**：收起态的 Logo 放大到 48px（`h-12 w-12`），与底栏专辑封面同尺度；侧栏空白区悬停提示改为「右键切换侧栏状态」
+- **侧栏细节**：展开态 Logo 保持 48px（`h-12 w-12`），收起态缩至 40px 居中显示（`h-10 w-10`、`rounded-[12px]`），Logo 头部容器 `flex-shrink-0` 防止矮窗口下上下被裁切；激活导航项内部不再垫深色圆底，整块按钮保持同一主题色；侧栏空白区悬停提示改为「右键切换侧栏状态」
 - **设置 → Agent 与本机白名单控制**：新增 Agent 标签页，展示可一键复制的 Skill、权限边界标签和「允许本机 Agent 控制」开关（默认开启）；Rust 侧仅监听 `127.0.0.1` 随机端口并要求运行时随机令牌，请求先经 `AgentCommand` 强类型白名单校验，前端 `executeAgentCommand` 再按同一白名单分发，未列出命令、多余字段与越界参数在代码层直接拒绝
 - **`jlocal-cli` 控制命令**：只读查询（`status` / `search` / `playlists list|show`）、基础播放（`play song|playlist` / `pause` / `resume` / `toggle` / `next` / `prev`）、音量（`volume set|up|down`）、进度（`forward` / `backward` / `seek`）、播放模式（`mode set list|loop|shuffle|hot` / `mode next`）、歌词（`lyrics open|close|style 1|2|3`）与 mini（`mini enter|exit`）；不返回文件路径，不开放删除、写入歌单、设置、文件、代码或系统命令
 - **版本号升级至 1.1.0**（`package.json` / `tauri.conf.json` / `Cargo.toml` / `src/config` / 锁文件），后续开发沿 1.1 版本线继续；本轮未生成 zip 与桌面 app
@@ -24,6 +24,8 @@ All notable changes to JlocalMusic will be documented in this file.
 - **设置页说明同步**：更新「介绍」页歌词入口、mini 模式（1000×1000 上限、全屏 / 最大化退回主模式、Windows 双击退出）与整窗拖动说明，版本历史补充本轮条目；版本保持 1.1.0
 - **本轮追加验证**：`npm run check` 全绿；前端 67 文件 607 项测试通过；Rust 216 passed / 1 ignored、`jlocal-cli` 5 passed，`cargo fmt --check` 通过；`npm run build` 通过
 - **打包修复与 macOS app 导出**：`src-tauri/Cargo.toml` 增加 `default-run = "jlocal"`，修复引入 `jlocal-cli` 后 `tauri build` 将 CLI 识别为 app 可执行文件的问题；重新构建并 ad-hoc 签名导出桌面 `JlocalMusic.app`（v1.1.0，arm64，`CFBundleExecutable = jlocal`）
+- **修复 Agent 无法播放「我喜欢」**：`agentController.ts` 新增内置虚拟歌单 `liked`（名称「我喜欢」，兼容 `我喜欢` / `我喜欢的音乐` / `我喜欢的歌` 别名），`playlists list` 首位返回、`playlists show liked` 可查、`play playlist liked` 以 `source = 'liked'` 播放；口径与「我喜欢」视图一致（`likedPaths` 且未隐藏），不返回文件路径，空歌单返回 `EMPTY_PLAYLIST`；Agent Skill 文本与 `jlocal-cli help` 同步补充 `liked` 示例
+- **本轮追加验证**：`npm run check` 全绿；前端 67 文件 608 项测试通过；`cargo test --offline` 通过（jlocal 216 passed / 1 ignored，jlocal-cli 5 passed），`cargo fmt --check` 通过；`npm run build` 通过
 
 ## v1.0.2 (2026-12-21)
 
