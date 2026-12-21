@@ -12,8 +12,9 @@ All notable changes to JlocalMusic will be documented in this file.
 - **Agent Skill 写入 `jlocal-cli` 完整路径**：`agentSkill.ts` 改为动态 `buildAgentSkillText(cliPath)`，Skill 顶部直接给出完整可执行文件路径，所有命令示例替换为完整路径（Windows 反斜杠或路径含空格时自动加引号），并明确首次调用使用完整路径、不要寻找可执行文件或读取源码；设置页预览与复制均使用当前完整路径
 - **移除界面内歌曲拖动功能**：删除 `src/utils/songDrag.ts`；`SongList` / `SongItem` 移除行级 `draggable` 与拖拽回调；`Sidebar` 移除歌单导航拖入浮层与「我喜欢」投放；`PlayerBar` 队列按钮移除拖入投放与「可拖入歌曲」提示；`QueuePanel` 移除拖入「下一首播放」/ 列表投放区与行首拖动排序手柄；`ShortcutsHelp` 移除「拖动歌曲」提示。仍保留右键菜单与「加入歌单 / 加入队列」按钮添加歌曲，以及队列移除 / 清空 / 仅保留当前等操作；窗口拖动（`useDragRegion`）与外部音频文件拖入导入不受影响
 - **修复 Windows 应用图标圆角**：将 `src-tauri/icons/` 下 `icon.png`、`32x32.png`、`128x128.png`、`128x128@2x.png`、`256x256.png`、`512x512.png`、全部 `icon.iconset` PNG、`icon.icns` 与 `icon.ico`（16/24/32/48/64/128/256）统一裁出约 20% 圆角透明边角，避免 Tauri 窗口 / 任务栏或打包流程取到方形 PNG 时显示直角
+- **修复 Windows 桌面快捷方式仍显示方形图标**：Windows 会按安装路径缓存 `jlocal.exe` 图标，覆盖升级后手动创建到桌面的快捷方式可能继续显示旧的方形缓存；新增 `src-tauri/nsis-hooks.nsh` 并在 `tauri.conf.json` 配置 `bundle.windows.nsis.installerHooks`，安装 / 升级完成时对 `jlocal.exe`、`jlocal-cli.exe` 与快捷方式调用 `SHChangeNotify`（`SHCNE_UPDATEITEM` / `SHCNE_UPDATEDIR` / `SHCNE_ASSOCCHANGED`）刷新资源管理器图标缓存
 - **版本号升级至 1.2.1**：同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史、README / README-zh / 开发文档；按要求暂不执行打包构建
-- **验证**：`npm run check` 全绿；全量 Vitest 68 文件 632 项通过（新增歌曲行不可拖动与队列无拖拽投放回归断言、CLI 完整路径 Skill 断言）；`cargo fmt --check`、`cargo test --offline` 通过（jlocal 221 passed / 1 ignored，jlocal-cli 6 passed；含新增 `agent_cli` 5 项 Unix 单测与 Windows 2 项 PATH 辅助单测）；全部图标 PNG / ICO 帧 / ICNS 四角 alpha 为 0 且内部不透明；macOS / Windows 实机验证 PATH 入口可解析 `jlocal-cli`
+- **验证**：`npm run check` 全绿；全量 Vitest 68 文件 632 项通过（新增歌曲行不可拖动与队列无拖拽投放回归断言、CLI 完整路径 Skill 断言）；`cargo fmt --check`、`cargo test --offline` 通过（jlocal 221 passed / 1 ignored，jlocal-cli 6 passed；含新增 `agent_cli` 5 项 Unix 单测与 Windows 2 项 PATH 辅助单测）；全部图标 PNG / ICO 帧 / ICNS 四角 alpha 为 0 且内部不透明；macOS / Windows 实机验证 PATH 入口可解析 `jlocal-cli`；Windows NSIS 测试构建确认 `nsis-hooks.nsh` 写入 `installer.nsi` 并编译通过，刷新 Shell 缓存后桌面快捷方式解析为圆角图标
 
 ## v1.2.0 (2026-12-21)
 

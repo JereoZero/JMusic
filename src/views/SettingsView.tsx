@@ -232,6 +232,7 @@ const VERSION_HISTORY: VersionEntry[] = [
     changes: [
       '取消界面内歌曲拖动功能：移除歌曲列表行拖动、拖到侧栏歌单 / 队列按钮、底部队列按钮投放、队列面板拖入与拖动排序，以及对应提示文案；仍可通过右键菜单与「加入歌单 / 加入队列」按钮添加歌曲，队列移除、清空与保留当前等操作保留',
       '修复 Windows 应用图标圆角：统一为应用图标 PNG / ICO / ICNS 的全部尺寸补上 20% 圆角透明边角，避免窗口 / 任务栏 / 安装包使用方形图标',
+      '修复 Windows 桌面快捷方式旧方形图标缓存：安装 / 升级后通过 NSIS 钩子调用 SHChangeNotify 刷新 jlocal.exe 与快捷方式图标缓存',
       '`jlocal-cli` 自动注册到用户 PATH（macOS / Linux 软链接，Windows 用户环境变量），应用启动时自动同步；新增 `get_agent_cli_info` 只读查询与设置页 CLI 路径卡片',
       'Agent Skill 直接写入 `jlocal-cli` 完整路径，全部命令示例使用完整路径（含空格自动加引号），首次调用无需再查找可执行文件',
       '版本号升级至 v1.2.1（本轮暂不打包）',
