@@ -26,44 +26,78 @@ export function computeLyricsViewportAnchor(
 export interface FlatHeroVariant {
   key: string
   font: string
-  scale: number
-  indent: string
   rotate: number
-  y: number
 }
 
-/** 样式2 当前歌词的平面海报式变体：字体 / 字号 / 横向位置 / 倾斜角度随行号轮换，避免每句长得一样 */
+/** 样式2 当前歌词的字体 / 微倾角随行号轮换；字号由字数与视口大小决定，不再随机乘倍数 */
 export const FLAT_HERO_VARIANTS: readonly FlatHeroVariant[] = [
-  {
-    key: 'a',
-    font: "'JLocal Smiley Sans', sans-serif",
-    scale: 1.1,
-    indent: '0%',
-    rotate: -2.6,
-    y: 2,
-  },
-  {
-    key: 'b',
-    font: "'JLocal ZCOOL KuaiLe', sans-serif",
-    scale: 1.24,
-    indent: '7%',
-    rotate: 1.8,
-    y: 8,
-  },
-  {
-    key: 'c',
-    font: "'JLocal Smiley Sans', sans-serif",
-    scale: 0.94,
-    indent: '21%',
-    rotate: 2.4,
-    y: -2,
-  },
-  {
-    key: 'd',
-    font: "'JLocal ZCOOL KuaiLe', sans-serif",
-    scale: 1.16,
-    indent: '3%',
-    rotate: -1.4,
-    y: 7,
-  },
+  { key: 'a', font: "'JLocal Smiley Sans', sans-serif", rotate: -1.6 },
+  { key: 'b', font: "'JLocal ZCOOL KuaiLe', sans-serif", rotate: 1.2 },
+  { key: 'c', font: "'JLocal Smiley Sans', sans-serif", rotate: 1.8 },
+  { key: 'd', font: "'JLocal ZCOOL KuaiLe', sans-serif", rotate: -1.1 },
 ]
+
+/** 样式2 当前歌词字号下限 / 上限（px） */
+export const STYLE2_HERO_FONT_MIN = 34
+export const STYLE2_HERO_FONT_MAX = 720
+
+/** 估算一行歌词的显示宽度（以中日韩全角字为 1em），只做一次字符扫描，开销可忽略 */
+export function estimateLyricUnits(text: string): number {
+  let units = 0
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0
+    if (ch === '\t' || ch === ' ') units += 0.28
+    else if (cp >= 0x2e80) units += 1
+    else if (cp >= 0x41 && cp <= 0x5a) units += 0.64
+    else if (cp >= 0x61 && cp <= 0x7a) units += 0.54
+    else if (cp >= 0x30 && cp <= 0x39) units += 0.58
+    else units += 0.36
+  }
+  return Math.max(units, 1)
+}
+
+/**
+ * 样式2 当前歌词的基础字号：按歌词字数 + 可用视口宽高做一次简单估算，
+ * 短句尽可能占满宽度（受高度上限约束），长句自动缩小；不做循环测量 / 二分，低 CPU 开销。
+ */
+export function computeStyle2HeroFontSize(
+  text: string,
+  viewportWidth: number,
+  viewportHeight: number
+): number {
+  const width = viewportWidth > 0 ? viewportWidth : 1200
+  const height = viewportHeight > 0 ? viewportHeight : 720
+  const units = estimateLyricUnits(text)
+  // 左右留白后按可用宽度约 90% 铺排；0.94 预留逐字缩放造成的宽度波动
+  const byWidth = (Math.max(160, width - 48) * 0.9) / (units * 0.94)
+  // 高度上限约 62%：短句可以顶满画面，同时配合 30% 锚点仍能完整显示
+  const byHeight = height * 0.62
+  const size = Math.min(byWidth, byHeight)
+  return Math.round(Math.max(STYLE2_HERO_FONT_MIN, Math.min(STYLE2_HERO_FONT_MAX, size)))
+}
+
+const NO_SCALE_CHAR = /[\s，。！？、；：,.!?;:"'“”‘’（）()—\-…]/
+
+/**
+ * 样式2 逐字大小微扰：完全确定性的轻量哈希（同一字同一位置不会跳变），
+ * 范围约 0.94x – 1.084x，避免每个字一样大；空格与标点不缩放。
+ */
+export function getHeroCharScale(char: string, charIndex: number, lineIndex: number): number {
+  if (NO_SCALE_CHAR.test(char)) return 1
+  const cp = char.codePointAt(0) ?? 0
+  const bucket = (cp * 31 + charIndex * 17 + lineIndex * 13) % 17
+  return 0.94 + bucket * 0.009
+}
+
+/** 样式2 只保留「上一句 + 当前句 + 后两句」，其余行不渲染以保持全屏歌词焦点 */
+export function getStyle2VisibleRange(
+  lineIndex: number,
+  total: number
+): { start: number; end: number } {
+  if (total <= 0) return { start: 0, end: -1 }
+  if (lineIndex < 0) return { start: 0, end: Math.min(total - 1, 2) }
+  return {
+    start: Math.max(0, lineIndex - 1),
+    end: Math.min(total - 1, lineIndex + 2),
+  }
+}

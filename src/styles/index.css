@@ -980,6 +980,18 @@ html.mini-mode body {
   isolation: isolate;
 }
 
+/* 样式2 当前句会按字数放大到接近整屏，顶部渐隐收窄到 3%，避免大字上沿被 mask 吃掉 */
+.lyrics-style2-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 3%,
+    #000 96%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 3%, #000 96%, transparent 100%);
+}
+
 .lyrics-flat-hero {
   text-wrap: balance;
 }
@@ -1739,6 +1751,7 @@ html.mini-mode body {
   content: '';
   position: absolute;
   inset: -0.08em -0.12em;
+  border-radius: 0.14em;
   pointer-events: none;
   background: linear-gradient(
     108deg,
@@ -1853,7 +1866,7 @@ html.mini-mode body {
 }
 
 .lyrics-style2-hero-line {
-  transform-origin: left center;
+  transform-origin: center center;
   animation: lyrics-style2-hero-in 560ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
   will-change: transform, opacity;
 }
@@ -1881,41 +1894,36 @@ html.mini-mode body {
   font-weight: 400;
   font-style: normal;
   font-synthesis: none;
-  line-height: 1.02;
+  line-height: 1;
   letter-spacing: -0.02em;
   text-wrap: balance;
   transform: translateY(var(--hero-y, 0px)) rotate(var(--hero-rotate, 0deg));
-  transform-origin: left center;
+  transform-origin: center center;
   -webkit-font-smoothing: antialiased;
 }
 
 .lyrics-style2-hero-backdrop {
   position: absolute;
   z-index: 0;
-  left: -0.18em;
-  right: -0.16em;
-  top: 0.14em;
+  left: -0.1em;
+  right: -0.1em;
+  top: 0.06em;
   bottom: 0.02em;
+  border-radius: 0.14em;
   background: color-mix(in srgb, var(--lyrics-accent) 36%, #0c0c12);
-  clip-path: polygon(0 7%, 100% 0, 96% 94%, 3% 100%);
-  transform: translateX(0.08em);
   pointer-events: none;
 }
 
 [data-hero-variant='b'] .lyrics-style2-hero-backdrop {
-  clip-path: polygon(2% 0, 100% 8%, 95% 100%, 0 90%);
-  transform: translateX(0.11em) rotate(-0.8deg);
+  background: color-mix(in srgb, var(--lyrics-accent) 32%, #0c0c12);
 }
 
 [data-hero-variant='c'] .lyrics-style2-hero-backdrop {
-  clip-path: polygon(0 0, 97% 6%, 100% 92%, 4% 100%);
-  transform: translateX(0.06em) rotate(0.9deg);
   background: color-mix(in srgb, var(--lyrics-accent) 28%, #0c0c12);
 }
 
 [data-hero-variant='d'] .lyrics-style2-hero-backdrop {
-  clip-path: polygon(3% 4%, 100% 0, 98% 96%, 0 92%);
-  transform: translateX(0.07em) rotate(-0.4deg);
+  background: color-mix(in srgb, var(--lyrics-accent) 34%, #0c0c12);
 }
 
 .lyrics-style2-hero-echo {
@@ -1923,8 +1931,8 @@ html.mini-mode body {
   color: transparent;
   -webkit-text-stroke: 1.5px color-mix(in srgb, var(--lyrics-accent) 72%, #ffffff);
   opacity: 0.68;
-  transform: translate(-0.065em, 0.075em) rotate(-1.4deg);
-  transform-origin: left center;
+  transform: translate(-0.035em, 0.04em) rotate(-1deg);
+  transform-origin: center center;
   pointer-events: none;
   user-select: none;
 }
@@ -1936,13 +1944,13 @@ html.mini-mode body {
 }
 
 [data-hero-variant='c'] .lyrics-style2-hero-echo {
-  transform: translate(-0.045em, -0.06em) rotate(2deg);
+  transform: translate(-0.025em, -0.035em) rotate(1.4deg);
   opacity: 0.55;
 }
 
 [data-hero-variant='d'] .lyrics-style2-hero-echo {
   -webkit-text-stroke-color: rgba(255, 255, 255, 0.62);
-  transform: translate(0.065em, 0.085em) rotate(-1deg);
+  transform: translate(0.035em, 0.045em) rotate(-0.8deg);
   opacity: 0.72;
 }
 

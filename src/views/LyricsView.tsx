@@ -40,7 +40,13 @@ import { useOperationLogStore } from '../stores/operationLogStore'
 import { motion, AnimatePresence } from 'framer-motion'
 import { colord } from 'colord'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
-import { computeLyricsViewportAnchor, FLAT_HERO_VARIANTS } from '../utils/lyricsLayout'
+import {
+  computeLyricsViewportAnchor,
+  computeStyle2HeroFontSize,
+  FLAT_HERO_VARIANTS,
+  getHeroCharScale,
+  getStyle2VisibleRange,
+} from '../utils/lyricsLayout'
 import { DEFAULT_COLOR_TRANSITION_MS } from '../hooks/useSmoothedColor'
 import { formatDuration } from '../utils/format'
 import { ProgressBar } from '../components/player'
@@ -131,6 +137,8 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   const [isUserScrolling, setIsUserScrolling] = useState(false)
   const [isMouseOverLyrics, setIsMouseOverLyrics] = useState(false)
   const [lyricFontSize, setLyricFontSize] = useState(readLyricFontSize)
+  // 样式2 当前歌词字号按字数 + 歌词可用视口尺寸估算；只随窗口尺寸变化更新
+  const [style2Viewport, setStyle2Viewport] = useState({ width: 0, height: 0 })
   const lyricOffsetMs = useLyricOffsetValue()
   const [fontMenu, setFontMenu] = useState<{ x: number; y: number } | null>(null)
   // 沉浸全屏歌词：独立内部状态，只影响本视图渲染方式，不改动 App 的侧栏 / 底栏状态
@@ -481,8 +489,30 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
     lyricFontSize,
     isImmersive,
     immersiveStyle,
+    style2Viewport.width,
+    style2Viewport.height,
     syncCurrentLineTransform,
   ])
+
+  // 样式2：监听歌词可用视口尺寸，用于按字数估算当前行字号（只在尺寸变化时更新）
+  useEffect(() => {
+    if (!isImmersive || immersiveStyle !== 'windows') return
+    const el = lyricsContainerRef.current
+    if (!el) return
+    const update = () => {
+      const width = el.clientWidth
+      const height = el.clientHeight
+      setStyle2Viewport((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height }
+      )
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    if (typeof observer.observe !== 'function') return
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isImmersive, immersiveStyle])
 
   // 窗口尺寸变化 / 切换 immersive 布局时重新居中对齐，避免高亮行被挤出可视区
   useEffect(() => {
@@ -783,7 +813,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
           winStyle
             ? fxStyle
               ? 'lyrics-flat-lyrics lyrics-liquid-lyrics lg-glass rounded-[32px] overflow-hidden lyrics-liquid-fx'
-              : 'lyrics-flat-lyrics lyrics-style2-pane rounded-[32px] overflow-hidden border'
+              : 'lyrics-flat-lyrics lyrics-style2-pane'
             : immersive
               ? 'lyrics-immersive-panel lg-glass rounded-[38px] overflow-hidden'
               : 'py-8 z-10'
@@ -797,11 +827,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   borderColor: colord(immersiveAccent).alpha(0.24).toRgbString(),
                   boxShadow: `inset 0 1px 0 rgba(255,255,255,0.62), inset 0 -1px 0 rgba(255,255,255,0.08), 0 28px 64px -30px rgba(0,0,0,0.5), 0 0 56px -40px ${immersiveAccentGlow}`,
                 }
-              : {
-                  // 样式2：平面色块，纯色半透明底 + 细描边，不使用模糊/高光/玻璃投影
-                  backgroundColor: flatPalette.band,
-                  borderColor: 'rgba(255, 255, 255, 0.12)',
-                }
+              : undefined
             : immersive
               ? {
                   backgroundColor: 'rgba(255,255,255,0.035)',
@@ -939,7 +965,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
           </>
         )}
 
-        {winStyle && (
+        {winStyle && fxStyle && (
           <>
             {/* 顶栏按文档流占位，歌词只在其下方独立视口内裁切；样式3 保留液态玻璃，样式2 为平面底栏 */}
             <div
@@ -1024,7 +1050,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
           data-lyrics-scroll=""
           className={cn(
             'flex-1 min-h-0 overflow-hidden relative',
-            winStyle ? 'px-5' : immersive ? 'px-[4.5vw]' : 'px-8'
+            fxStyle ? 'px-5' : winStyle ? 'px-0' : immersive ? 'px-[4.5vw]' : 'px-8'
           )}
           onWheel={handleWheel}
           onMouseEnter={handleMouseEnter}
@@ -1035,7 +1061,11 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
           <div
             className={cn(
               'h-full overflow-hidden',
-              winStyle ? 'lyrics-flat-fade' : immersive && 'lyrics-immersive-fade'
+              fxStyle
+                ? 'lyrics-flat-fade'
+                : winStyle
+                  ? 'lyrics-style2-fade'
+                  : immersive && 'lyrics-immersive-fade'
             )}
           >
             {isLoading ? (
@@ -1073,33 +1103,37 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   winStyle
                     ? fxStyle
                       ? 'px-4 py-28 text-left'
-                      : 'px-8 py-24 text-left'
+                      : 'px-5 py-10 text-center'
                     : immersive
                       ? 'py-44 text-center'
                       : 'py-32 text-center'
                 }
               >
-                {lyricLines.map((line, index) => {
-                  const isCurrent = index === lineIndex
-                  const isPast = index < lineIndex
-                  const distance = Math.abs(index - lineIndex)
+                {(() => {
+                  const style2Range =
+                    variant === 'windows'
+                      ? getStyle2VisibleRange(lineIndex, lyricLines.length)
+                      : null
+                  return lyricLines.map((line, index) => {
+                    if (style2Range && (index < style2Range.start || index > style2Range.end)) {
+                      return null
+                    }
+                    const isCurrent = index === lineIndex
+                    const isPast = index < lineIndex
+                    const distance = Math.abs(index - lineIndex)
 
-                  let opacity = 1
-                  if (!isMouseOverLyrics && distance > 2) {
-                    opacity = Math.max(0, 1 - (distance - 2) * 0.15)
-                  }
+                    let opacity = 1
+                    if (!isMouseOverLyrics && distance > 2) {
+                      opacity = Math.max(0, 1 - (distance - 2) * 0.15)
+                    }
 
-                  // 平面 / 平面特效：只有正在播放的歌词特别大，其余歌词保持小而克制；
-                  // 经典 / 普通歌词页继续使用胶囊高亮。
-                  if (winStyle) {
-                    const heroSize = fxStyle
-                      ? Math.max(42, Math.min(112, Math.round(lyricFontSize * 3.0)))
-                      : Math.max(38, Math.min(82, Math.round(lyricFontSize * 2.3)))
-                    const idleSize = Math.max(13, Math.round(lyricFontSize * 0.7))
-                    const lineNo = String(index + 1).padStart(2, '0')
-                    const totalNo = String(Math.max(1, lyricLines.length)).padStart(2, '0')
-
+                    // 样式3：平面特效，正在播放的歌词特别大，其余歌词保持小而克制
                     if (fxStyle) {
+                      const heroSize = Math.max(42, Math.min(112, Math.round(lyricFontSize * 3.0)))
+                      const idleSize = Math.max(13, Math.round(lyricFontSize * 0.7))
+                      const lineNo = String(index + 1).padStart(2, '0')
+                      const totalNo = String(Math.max(1, lyricLines.length)).padStart(2, '0')
+
                       return (
                         <div
                           key={`${line.time}-${index}`}
@@ -1202,167 +1236,168 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                       )
                     }
 
-                    const flatVariant = FLAT_HERO_VARIANTS[index % FLAT_HERO_VARIANTS.length]
-                    const flatHeroSize = Math.round(heroSize * flatVariant.scale)
+                    // 样式2：全屏平面歌词。当前句按字数与可用空间自适应超大字号 + 逐字大小微扰；
+                    // 其余只显示上一句 + 后两句，弱化颜色突出当前句
+                    if (variant === 'windows') {
+                      const idleSize = Math.max(14, Math.round(lyricFontSize * 0.72))
+                      const flatVariant = FLAT_HERO_VARIANTS[index % FLAT_HERO_VARIANTS.length]
+                      const heroSize = isCurrent
+                        ? computeStyle2HeroFontSize(
+                            line.text,
+                            style2Viewport.width,
+                            style2Viewport.height
+                          )
+                        : idleSize
 
+                      return (
+                        <div
+                          key={`${line.time}-${index}`}
+                          data-time={line.time}
+                          data-line-index={index}
+                          data-playing={isCurrent ? isPlaying : undefined}
+                          data-hero-variant={isCurrent ? flatVariant.key : undefined}
+                          ref={isCurrent ? currentLineRef : null}
+                          onClick={handleLyricClick}
+                          className={cn(
+                            'relative cursor-pointer group',
+                            isCurrent ? 'lyrics-style2-hero-line py-1' : 'px-0 py-2'
+                          )}
+                          style={{
+                            fontSize: heroSize,
+                            ...(isCurrent ? {} : opacity < 1 ? { opacity } : {}),
+                          }}
+                        >
+                          {isCurrent ? (
+                            <div className="relative flex w-full justify-center">
+                              <span
+                                className="lyrics-style2-hero relative inline-block max-w-full whitespace-pre-wrap break-words text-center"
+                                style={
+                                  {
+                                    '--hero-font': flatVariant.font,
+                                    '--hero-rotate': `${flatVariant.rotate}deg`,
+                                    '--hero-y': '0px',
+                                  } as React.CSSProperties
+                                }
+                              >
+                                <span aria-hidden="true" className="lyrics-style2-hero-backdrop" />
+                                <span
+                                  aria-hidden="true"
+                                  className="lyrics-style2-hero-echo absolute inset-0 whitespace-pre-wrap break-words"
+                                >
+                                  {line.text}
+                                </span>
+                                <span className="lyrics-style2-hero-main relative z-10 block whitespace-pre-wrap break-words">
+                                  {Array.from(line.text).map((ch, charIndex) =>
+                                    /\s/.test(ch) ? (
+                                      ch
+                                    ) : (
+                                      <span
+                                        key={charIndex}
+                                        className="inline-block"
+                                        style={{
+                                          fontSize: `${getHeroCharScale(ch, charIndex, index)}em`,
+                                        }}
+                                      >
+                                        {ch}
+                                      </span>
+                                    )
+                                  )}
+                                </span>
+                              </span>
+                            </div>
+                          ) : (
+                            <span
+                              className={cn(
+                                'inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-[1.45] transition-colors duration-300',
+                                isPast
+                                  ? 'text-white/26 group-hover:text-white/60'
+                                  : 'text-white/42 group-hover:text-white/80'
+                              )}
+                            >
+                              {line.text}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    }
+
+                    // C1 修复：motion.div 改 div + CSS transition，避免长歌词每个 motion 注册订阅
+                    // H14 修复：移除 filter: blur，仅保留 opacity 渐变，减少 GPU 合成层
                     return (
                       <div
                         key={`${line.time}-${index}`}
                         data-time={line.time}
                         data-line-index={index}
-                        data-playing={isCurrent ? isPlaying : undefined}
-                        data-hero-variant={isCurrent ? flatVariant.key : undefined}
                         ref={isCurrent ? currentLineRef : null}
                         onClick={handleLyricClick}
                         className={cn(
-                          'relative cursor-pointer group',
-                          isCurrent ? 'lyrics-style2-hero-line py-3' : 'px-0 py-2'
+                          'relative mb-1 py-1.5 cursor-pointer group',
+                          // 沉浸模式左右留出内边距，当前胶囊 scale 放大后边框不会被视口裁掉
+                          immersive ? 'px-7' : 'px-2'
                         )}
                         style={{
-                          fontSize: isCurrent ? flatHeroSize : idleSize,
-                          ...(isCurrent ? {} : opacity < 1 ? { opacity } : {}),
+                          fontSize: Math.round(
+                            lyricFontSize *
+                              (isCurrent ? CURRENT_LINE_SCALE : 1) *
+                              (immersive ? 1.14 : 1)
+                          ),
+                          ...(opacity < 1 ? { opacity } : {}),
                         }}
                       >
-                        {isCurrent ? (
-                          <div
-                            className="relative"
-                            style={{ paddingLeft: flatVariant.indent, paddingRight: '1%' }}
-                          >
-                            <div className="mb-2.5 inline-flex items-center gap-2 rounded-[4px] border border-white/18 bg-black/25 px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] text-white/80">
-                              <span
-                                aria-hidden="true"
-                                className="h-1.5 w-1.5 flex-shrink-0"
-                                style={{ backgroundColor: immersiveAccent }}
-                              />
-                              <span>NOW SINGING</span>
-                              <span aria-hidden="true" className="text-white/35">
-                                /
-                              </span>
-                              <span className="tabular-nums tracking-[0.12em] text-white/55">
-                                {lineNo}—{totalNo}
-                              </span>
-                            </div>
+                        {/* 高亮胶囊贴合歌词文字宽度，而不是整行铺满；文字太长时仍会自动换行 */}
+                        <span
+                          className={cn(
+                            'relative inline-block max-w-full whitespace-pre-wrap break-words',
+                            immersive
+                              ? 'rounded-[24px] px-6 py-3 leading-[1.42]'
+                              : 'rounded-[26px] px-6 py-3',
+                            // 沉浸模式的颜色由 useSmoothedColor 逐帧插值，CSS 只负责文字与缩放，避免颜色二次滞后
+                            immersive
+                              ? 'transition-[color,transform] duration-500 ease-[cubic-bezier(0.2,0,0,1)]'
+                              : 'transition-[color,transform,background-color] duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
+                            immersive
+                              ? isCurrent
+                                ? 'lg-lyric-capsule text-white font-semibold border scale-[1.06]'
+                                : isPast
+                                  ? 'text-white/[0.28] group-hover:text-white/55 border border-transparent group-hover:border-white/[0.05]'
+                                  : 'text-white/[0.58] group-hover:text-white/92 group-hover:bg-white/[0.045] border border-transparent'
+                              : isCurrent
+                                ? 'text-white font-semibold scale-110'
+                                : isPast
+                                  ? 'text-zinc-600 group-hover:text-zinc-400'
+                                  : 'text-zinc-500 group-hover:text-zinc-300 group-hover:bg-white/[0.04]'
+                          )}
+                          style={
+                            immersive && isCurrent
+                              ? {
+                                  backgroundColor: colord(immersiveAccent)
+                                    .alpha(0.16)
+                                    .toRgbString(),
+                                  backgroundImage: `radial-gradient(120% 150% at 8% 0%, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0.06) 34%, transparent 58%), linear-gradient(135deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.055) 42%, rgba(255,255,255,0.1) 100%)`,
+                                  borderColor: 'rgba(255,255,255,0.34)',
+                                  boxShadow: `0 24px 54px -28px rgba(0,0,0,0.72), 0 0 50px -14px ${immersiveAccentGlow}, inset 0 1.5px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.14)`,
+                                  textShadow: `0 2px 20px rgba(0,0,0,0.3), 0 0 30px ${immersiveAccentGlow}`,
+                                }
+                              : undefined
+                          }
+                        >
+                          {immersive && isCurrent && (
                             <span
-                              className="lyrics-style2-hero relative inline-block max-w-full whitespace-pre-wrap break-words"
-                              style={
-                                {
-                                  '--hero-font': flatVariant.font,
-                                  '--hero-rotate': `${flatVariant.rotate}deg`,
-                                  '--hero-y': `${flatVariant.y}px`,
-                                } as React.CSSProperties
-                              }
-                            >
-                              <span aria-hidden="true" className="lyrics-style2-hero-backdrop" />
-                              <span
-                                aria-hidden="true"
-                                className="lyrics-style2-hero-echo absolute inset-0 whitespace-pre-wrap break-words"
-                              >
-                                {line.text}
-                              </span>
-                              <span className="lyrics-style2-hero-main relative z-10 whitespace-pre-wrap break-words">
-                                {line.text}
-                              </span>
-                            </span>
-                            <span aria-hidden="true" className="mt-3.5 flex items-center gap-1.5">
-                              <span
-                                className="h-[6px] w-16 flex-shrink-0"
-                                style={{ backgroundColor: immersiveAccent }}
-                              />
-                              <span className="h-[2px] w-8 flex-shrink-0 bg-white/70" />
-                              <span className="h-[2px] w-4 flex-shrink-0 bg-white/25" />
-                              <span className="h-[6px] min-w-0 flex-1 border-t-2 border-dotted border-white/25" />
-                            </span>
-                          </div>
-                        ) : (
-                          <span
-                            className={cn(
-                              'inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-[1.5] transition-colors duration-300',
-                              isPast
-                                ? 'text-white/32 group-hover:text-white/68'
-                                : 'text-white/62 group-hover:text-white/95'
-                            )}
-                          >
-                            {line.text}
-                          </span>
-                        )}
+                              aria-hidden="true"
+                              className="pointer-events-none absolute top-1/2 left-[-14px] h-8 w-[4px] -translate-y-1/2 rounded-full"
+                              style={{
+                                background: `linear-gradient(to bottom, rgba(255,255,255,0.75), ${immersiveAccent} 28%, ${immersiveAccent} 72%, transparent)`,
+                                backgroundColor: immersiveAccent,
+                                boxShadow: `0 0 18px ${immersiveAccentGlow}`,
+                              }}
+                            />
+                          )}
+                          <span className="relative z-10">{line.text}</span>
+                        </span>
                       </div>
                     )
-                  }
-
-                  // C1 修复：motion.div 改 div + CSS transition，避免长歌词每个 motion 注册订阅
-                  // H14 修复：移除 filter: blur，仅保留 opacity 渐变，减少 GPU 合成层
-                  return (
-                    <div
-                      key={`${line.time}-${index}`}
-                      data-time={line.time}
-                      data-line-index={index}
-                      ref={isCurrent ? currentLineRef : null}
-                      onClick={handleLyricClick}
-                      className={cn(
-                        'relative mb-1 py-1.5 cursor-pointer group',
-                        // 沉浸模式左右留出内边距，当前胶囊 scale 放大后边框不会被视口裁掉
-                        immersive ? 'px-7' : 'px-2'
-                      )}
-                      style={{
-                        fontSize: Math.round(
-                          lyricFontSize *
-                            (isCurrent ? CURRENT_LINE_SCALE : 1) *
-                            (immersive ? 1.14 : 1)
-                        ),
-                        ...(opacity < 1 ? { opacity } : {}),
-                      }}
-                    >
-                      {/* 高亮胶囊贴合歌词文字宽度，而不是整行铺满；文字太长时仍会自动换行 */}
-                      <span
-                        className={cn(
-                          'relative inline-block max-w-full whitespace-pre-wrap break-words',
-                          immersive
-                            ? 'rounded-[24px] px-6 py-3 leading-[1.42]'
-                            : 'rounded-[26px] px-6 py-3',
-                          // 沉浸模式的颜色由 useSmoothedColor 逐帧插值，CSS 只负责文字与缩放，避免颜色二次滞后
-                          immersive
-                            ? 'transition-[color,transform] duration-500 ease-[cubic-bezier(0.2,0,0,1)]'
-                            : 'transition-[color,transform,background-color] duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
-                          immersive
-                            ? isCurrent
-                              ? 'lg-lyric-capsule text-white font-semibold border scale-[1.06]'
-                              : isPast
-                                ? 'text-white/[0.28] group-hover:text-white/55 border border-transparent group-hover:border-white/[0.05]'
-                                : 'text-white/[0.58] group-hover:text-white/92 group-hover:bg-white/[0.045] border border-transparent'
-                            : isCurrent
-                              ? 'text-white font-semibold scale-110'
-                              : isPast
-                                ? 'text-zinc-600 group-hover:text-zinc-400'
-                                : 'text-zinc-500 group-hover:text-zinc-300 group-hover:bg-white/[0.04]'
-                        )}
-                        style={
-                          immersive && isCurrent
-                            ? {
-                                backgroundColor: colord(immersiveAccent).alpha(0.16).toRgbString(),
-                                backgroundImage: `radial-gradient(120% 150% at 8% 0%, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0.06) 34%, transparent 58%), linear-gradient(135deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.055) 42%, rgba(255,255,255,0.1) 100%)`,
-                                borderColor: 'rgba(255,255,255,0.34)',
-                                boxShadow: `0 24px 54px -28px rgba(0,0,0,0.72), 0 0 50px -14px ${immersiveAccentGlow}, inset 0 1.5px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.14)`,
-                                textShadow: `0 2px 20px rgba(0,0,0,0.3), 0 0 30px ${immersiveAccentGlow}`,
-                              }
-                            : undefined
-                        }
-                      >
-                        {immersive && isCurrent && (
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute top-1/2 left-[-14px] h-8 w-[4px] -translate-y-1/2 rounded-full"
-                            style={{
-                              background: `linear-gradient(to bottom, rgba(255,255,255,0.75), ${immersiveAccent} 28%, ${immersiveAccent} 72%, transparent)`,
-                              backgroundColor: immersiveAccent,
-                              boxShadow: `0 0 18px ${immersiveAccentGlow}`,
-                            }}
-                          />
-                        )}
-                        <span className="relative z-10">{line.text}</span>
-                      </span>
-                    </div>
-                  )
-                })}
+                  })
+                })()}
               </div>
             )}
           </div>

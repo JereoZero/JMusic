@@ -392,7 +392,14 @@ describe('LyricsView', () => {
       expect(screen.getByRole('group', { name: '放大歌词界面风格' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '添加到喜欢' })).toBeInTheDocument()
+      // 样式2 去掉左侧专辑图 / 介绍栏：不再提供专辑 / 歌手入口，播放控制保留在底部弱化播放条
+      expect(screen.queryByRole('button', { name: '添加到喜欢' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '查看专辑 Test Album' })).toBeNull()
+      expect(screen.getByRole('button', { name: '暂停播放' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '上一首' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '下一首' })).toBeInTheDocument()
+      expect(document.querySelector('.lyrics-dock-progress')).toBeInTheDocument()
+      expect(screen.queryByText('NOW SINGING')).toBeNull()
       expect(screen.queryByRole('button', { name: '把当前歌曲设为下一首播放' })).toBeNull()
       expect(screen.getAllByText('这是第一句歌词').length).toBeGreaterThan(0)
       // 样式2 改为纯平面海报风格：不再有液态玻璃 / 玻璃镜片 / LIQUID 标识
@@ -402,7 +409,9 @@ describe('LyricsView', () => {
       expect(screen.queryAllByText('LIQUID')).toHaveLength(0)
       expect(screen.getAllByText('FLAT').length).toBeGreaterThan(0)
       expect(document.querySelector('.lyrics-style2-pane')).toBeInTheDocument()
-      expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
+      const pane = document.querySelector('.lyrics-style2-pane')
+      expect(pane?.className).not.toContain('border')
+      expect(pane?.className).not.toContain('rounded-')
       // 当前歌词使用随应用打包的 JLocal 展示字体，并带有变体数据属性
       const flatHero = document.querySelector('.lyrics-style2-hero') as HTMLElement
       expect(flatHero).toBeInTheDocument()
@@ -414,6 +423,10 @@ describe('LyricsView', () => {
       )
       expect(document.querySelector('.lyrics-style2-hero-backdrop')).toBeInTheDocument()
       expect(document.querySelector('.lyrics-style2-hero-echo')).toBeInTheDocument()
+      // 当前句逐字渲染，用于按字数调字号 + 可控范围内逐字大小微扰
+      const heroChars = flatHero.querySelectorAll('.lyrics-style2-hero-main > span')
+      expect(heroChars.length).toBe(7)
+      expect(flatHero.parentElement?.className).toContain('justify-center')
       expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('windows')
 
       // 再切到第三套「平面特效」：右上角第三个圆点，布局与播放控制保持可用
@@ -478,8 +491,9 @@ describe('LyricsView', () => {
         'aria-pressed',
         'true'
       )
-      expect(screen.getByRole('button', { name: '查看专辑 Test Album' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '查看歌手 Test Artist' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '暂停播放' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '上一首' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '下一首' })).toBeInTheDocument()
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
@@ -648,7 +662,7 @@ describe('LyricsView', () => {
     }
   })
 
-  it('原版与 Win 版当前歌词行留出内边距，避免长歌词 / 大字号时边框被裁切', async () => {
+  it('原版与 Win 版当前歌词行留白充足，Win 版当前句逐字缩放且不依赖左右内边距缩进', async () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
     try {
       render(<LyricsView onClose={() => {}} />)
@@ -665,10 +679,16 @@ describe('LyricsView', () => {
         expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
       })
       const winHero = document.querySelector('.lyrics-style2-hero-line')
-      expect(winHero?.className).toContain('py-3')
+      expect(winHero?.className).toContain('py-1')
       const heroContent = winHero?.firstElementChild as HTMLElement
-      expect(heroContent.style.paddingLeft).toBeTruthy()
-      expect(heroContent.style.paddingRight).toBeTruthy()
+      expect(heroContent.style.paddingLeft).toBe('')
+      expect(heroContent.style.paddingRight).toBe('')
+      const heroChars = Array.from(
+        heroContent.querySelectorAll('.lyrics-style2-hero-main > span')
+      ) as HTMLElement[]
+      expect(heroChars.length).toBe(7)
+      expect(heroChars.every((el) => parseFloat(el.style.fontSize) > 0.9)).toBe(true)
+      expect(new Set(heroChars.map((el) => el.style.fontSize)).size).toBeGreaterThan(1)
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
