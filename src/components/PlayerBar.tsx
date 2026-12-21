@@ -9,6 +9,7 @@ import { APP_CONFIG } from '../config'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
 import { Heart, Eye, EyeOff, ListMusic, Plus } from 'lucide-react'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { useUiStore } from '../stores/uiStore'
 import { useCurrentLyricLine } from '../hooks'
 import { usePressFlash } from '../hooks/usePressFlash'
 import { anchorFromElement } from '../utils/anchor'
@@ -49,6 +50,7 @@ export default function PlayerBar({
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const primaryColor = useThemeStore(selectPrimaryColor)
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
   const songDuration = duration > 0 ? duration : (currentSong?.duration ?? 0)
 
   // C8 修复：订阅全局 coverStore，避免独立调用 useSongCover+useAlbumColor 触发 4 倍重渲染
@@ -74,7 +76,15 @@ export default function PlayerBar({
        不做悬浮圆角容器（那样会和左边栏显得割裂） */
     <div className="flex-shrink-0">
       <div
-        className="h-[76px] px-4 flex items-center justify-between bg-[var(--surface-1)] border-t border-[color:var(--hairline)] transition-colors duration-300"
+        data-player-bar
+        className={cn(
+          'h-[76px] flex items-center justify-between bg-[var(--surface-1)] border-t border-[color:var(--hairline)] transition-colors duration-300',
+          // 左侧封面与侧栏保持同一轴线：
+          // - 侧栏收起（68px 图标栏）：封面 48px 居中 → 左右各 10px，中心与图标列中心 34px 重合
+          // - 侧栏展开（192px）：封面左缘对齐侧栏 Logo / 导航文字（12px 内边距 + 8px 内缩 = 20px）
+          sidebarCollapsed ? 'pl-2.5' : 'pl-5',
+          'pr-4'
+        )}
         style={backgroundColor ? { backgroundColor } : undefined}
         data-drag-region
       >

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '../../test/utils'
+import { render, screen, fireEvent, act } from '../../test/utils'
 import PlayerBar from '../PlayerBar'
 import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayQueueStore } from '../../stores/playQueueStore'
+import { useUiStore } from '../../stores/uiStore'
 import type { Song } from '../../types'
 
 const { mockLyricState } = vi.hoisted(() => ({ mockLyricState: { line: '' } }))
@@ -26,6 +27,7 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     mockLyricState.line = ''
     usePlayerStore.setState({ currentSong: SONG, isPlaying: true, duration: 200 })
     usePlayQueueStore.setState({ queue: [SONG], currentIndex: 0 })
+    useUiStore.setState({ sidebarCollapsed: false })
   })
 
   it('封面与右侧歌曲信息是两个独立按钮，封面保留 pb-btn 缩放与脉冲互动', () => {
@@ -46,6 +48,22 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     expect(onToggleLyrics).toHaveBeenCalledTimes(1)
     // 点击瞬间给封面加脉冲环动画类，图片自身有按压回弹
     expect(coverBtn.className).toMatch(/is-flash-[ab]/)
+  })
+
+  it('底栏左侧封面与侧栏对齐：展开时对齐内容左缘 20px，收起时在 68px 图标栏内居中', () => {
+    const { container } = render(<PlayerBar onToggleLyrics={vi.fn()} />)
+    const bar = container.querySelector('[data-player-bar]') as HTMLElement
+    expect(bar).not.toBeNull()
+    // 展开侧栏：pl-5 = 20px，与 Logo / 导航项左缘对齐
+    expect(bar).toHaveClass('pl-5')
+    expect(bar).not.toHaveClass('pl-2.5')
+
+    act(() => {
+      useUiStore.setState({ sidebarCollapsed: true })
+    })
+    expect(bar).toHaveClass('pl-2.5')
+    expect(bar).not.toHaveClass('pl-5')
+    expect(bar).toHaveClass('pr-4')
   })
 
   it('封面带文字提示与 hover 遮罩（状态层盖在图片之上）', () => {
