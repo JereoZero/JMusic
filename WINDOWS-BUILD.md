@@ -1,9 +1,9 @@
-# Windows 构建说明（JlocalMusic v0.11.1）
+# Windows 构建说明（JlocalMusic v1.0.2）
 
 这个压缩包是 Windows 打包用的完整源码，已包含 Windows 专用配置：
 
 - `src-tauri/tauri.windows.conf.json`：Tauri 在 Windows 上会自动合并它（原生深色标题栏、非透明窗口、NSIS 简体中文 / 英文安装包、currentUser 安装模式）。
-- `src-tauri/icons/icon.ico`：Windows 多尺寸应用图标。
+- `src-tauri/icons/icon.ico`：Windows 多尺寸应用图标（约 22% 圆角透明边角）。
 - `scripts/generate-types.mjs`：跨平台类型生成脚本，不依赖 bash，Windows 可直接跑。
 - `.npmrc`：设置 `legacy-peer-deps=true`，避免 npm 10 对 ESLint 10 / eslint-plugin-react 的 peer 依赖报错。
 
