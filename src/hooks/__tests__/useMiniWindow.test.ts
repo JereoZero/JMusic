@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { LogicalSize } from '@tauri-apps/api/dpi'
-import { useMiniWindow, MINI_WINDOW_SIZE, MINI_MIN_WINDOW_SIZE } from '../useMiniWindow'
+import {
+  useMiniWindow,
+  MINI_WINDOW_SIZE,
+  MINI_MIN_WINDOW_SIZE,
+  MINI_SIZE_STORAGE_KEY,
+} from '../useMiniWindow'
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -10,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     scaleFactor: vi.fn(),
     setMinSize: vi.fn(),
     setSize: vi.fn(),
+    setResizable: vi.fn(),
     onResized: vi.fn(),
   },
 }))
@@ -30,8 +36,10 @@ describe('useMiniWindow', () => {
     mocks.win.scaleFactor.mockResolvedValue(2)
     mocks.win.setMinSize.mockResolvedValue(undefined)
     mocks.win.setSize.mockResolvedValue(undefined)
+    mocks.win.setResizable.mockResolvedValue(undefined)
     mocks.win.onResized.mockResolvedValue(vi.fn())
     document.documentElement.classList.remove('mini-mode')
+    localStorage.clear()
   })
 
   it('进入 mini：缩成正方形窗口并监听 resize 保持 1:1（不再调用系统宽高比 API）', async () => {
@@ -56,6 +64,7 @@ describe('useMiniWindow', () => {
       width: MINI_MIN_WINDOW_SIZE,
       height: MINI_MIN_WINDOW_SIZE,
     })
+    expect(mocks.win.setResizable).toHaveBeenLastCalledWith(false)
   })
 
   it('退出 mini：恢复进入前的尺寸和正常模式最小尺寸约束', async () => {
@@ -79,6 +88,7 @@ describe('useMiniWindow', () => {
       width: 900,
       height: 600,
     })
+    expect(mocks.win.setResizable).toHaveBeenLastCalledWith(true)
     expect(document.documentElement).not.toHaveClass('mini-mode')
   })
 
@@ -176,6 +186,102 @@ describe('useMiniWindow', () => {
     expect(mocks.win.onResized).not.toHaveBeenCalled()
   })
 
+  it('进入 mini 前先退出全屏/最大化，再读取窗口尺寸并缩小窗口', async () => {
+    const order: string[] = []
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'prepare_mini_window') order.push('prepare_mini_window')
+      return false
+    })
+    mocks.win.innerSize.mockImplementation(async () => {
+      order.push('innerSize')
+      return { width: 2400, height: 1500 }
+    })
+    mocks.win.setSize.mockImplementation(async () => {
+      order.push('setSize')
+    })
+
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+
+    expect(order.indexOf('prepare_mini_window')).toBeGreaterThanOrEqual(0)
+    expect(order.indexOf('prepare_mini_window')).toBeLessThan(order.indexOf('innerSize'))
+    expect(order.indexOf('innerSize')).toBeLessThan(order.indexOf('setSize'))
+  })
+
+  it('prepare_mini_window 失败时不阻塞进入 mini', async () => {
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'prepare_mini_window') throw new Error('fullscreen exit failed')
+      return false
+    })
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    const size = mocks.win.setSize.mock.calls[0]?.[0] as LogicalSize
+    expect({ width: size.width, height: size.height }).toEqual({
+      width: MINI_WINDOW_SIZE,
+      height: MINI_WINDOW_SIZE,
+    })
+    errorSpy.mockRestore()
+  })
+
+  it('退出全屏等待期间用户取消 mini，不再继续读取尺寸或缩小窗口', async () => {
+    let resolvePrepare!: () => void
+    const preparePending = new Promise<void>((resolve) => {
+      resolvePrepare = resolve
+    })
+    mocks.invoke.mockImplementation((cmd: string) =>
+      cmd === 'prepare_mini_window' ? preparePending : Promise.resolve(false)
+    )
+
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() =>
+      expect(mocks.invoke.mock.calls.some((c) => c[0] === 'prepare_mini_window')).toBe(true)
+    )
+
+    rerender({ mini: false })
+    resolvePrepare()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.win.innerSize).not.toHaveBeenCalled()
+    expect(mocks.win.setResizable).not.toHaveBeenCalled()
+    expect(mocks.win.setSize).not.toHaveBeenCalled()
+    expect(mocks.win.onResized).not.toHaveBeenCalled()
+  })
+
+  it('setResizable(false) 尚未返回时退出 mini，迟到的进入流程不会覆盖恢复后的约束', async () => {
+    let resolveDisableResizable!: () => void
+    const disablePending = new Promise<void>((resolve) => {
+      resolveDisableResizable = resolve
+    })
+    mocks.win.setResizable.mockImplementationOnce(() => disablePending)
+
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.setResizable).toHaveBeenCalledWith(false))
+
+    rerender({ mini: false })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(1))
+
+    resolveDisableResizable()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.win.setSize).toHaveBeenCalledTimes(1)
+    const minCalls = mocks.win.setMinSize.mock.calls
+    const lastMin = minCalls[minCalls.length - 1]?.[0] as LogicalSize
+    expect({ width: lastMin.width, height: lastMin.height }).toEqual({ width: 900, height: 600 })
+    expect(mocks.win.onResized).not.toHaveBeenCalled()
+  })
+
   it('scaleFactor 异常时不会把 NaN / Infinity 传给 setSize，退出时使用兜底尺寸', async () => {
     mocks.win.scaleFactor.mockResolvedValue(0)
     const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
@@ -199,5 +305,100 @@ describe('useMiniWindow', () => {
       width: 1200,
       height: 750,
     })
+  })
+  it('用户调整 mini 正方形尺寸后会记住，下次进入 mini 沿用上次边长', async () => {
+    const { rerender, unmount } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    const handler = mocks.win.onResized.mock.calls[0][0] as (e: {
+      payload: { width: number; height: number }
+    }) => void
+
+    // 物理 760×760 / scale 2 → 逻辑 380×380
+    handler({ payload: { width: 760, height: 760 } })
+    await waitFor(() => expect(localStorage.getItem(MINI_SIZE_STORAGE_KEY)).toBe('380'))
+
+    rerender({ mini: false })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
+    unmount()
+
+    // 模拟重新打开 mini：应直接使用保存的 380×380，而不是默认 320
+    mocks.win.setSize.mockClear()
+    const second = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    second.rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    const entered = mocks.win.setSize.mock.calls[0][0] as LogicalSize
+    expect({ width: entered.width, height: entered.height }).toEqual({ width: 380, height: 380 })
+  })
+
+  it('非正方形调整后保存校正用的边长，非法存储值回退默认尺寸', async () => {
+    localStorage.setItem(MINI_SIZE_STORAGE_KEY, 'not-a-number')
+    const { rerender, unmount } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    const firstEnter = mocks.win.setSize.mock.calls[0][0] as LogicalSize
+    expect({ width: firstEnter.width, height: firstEnter.height }).toEqual({
+      width: MINI_WINDOW_SIZE,
+      height: MINI_WINDOW_SIZE,
+    })
+    const handler = mocks.win.onResized.mock.calls[0][0] as (e: {
+      payload: { width: number; height: number }
+    }) => void
+    // 逻辑 450×520 → 拉成 520×520 并记住 520
+    handler({ payload: { width: 900, height: 1040 } })
+    await waitFor(() => expect(localStorage.getItem(MINI_SIZE_STORAGE_KEY)).toBe('520'))
+    rerender({ mini: false })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
+    unmount()
+  })
+
+  it('miniReady / normalReady 在窗口尺寸真正生效后才变为 true，避免超大封面与窗口恢复时提前动画', async () => {
+    let resolveMini!: () => void
+    mocks.win.setSize.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveMini = resolve
+        })
+    )
+    const { result, rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    expect(result.current.miniReady).toBe(false)
+    expect(result.current.normalReady).toBe(true)
+
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(1))
+    expect(result.current.miniReady).toBe(false)
+    expect(document.documentElement).not.toHaveClass('mini-mode')
+
+    await act(async () => {
+      resolveMini()
+    })
+    await waitFor(() => expect(result.current.miniReady).toBe(true))
+    expect(document.documentElement).toHaveClass('mini-mode')
+
+    let resolveRestore!: () => void
+    mocks.win.setSize.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRestore = resolve
+        })
+    )
+    rerender({ mini: false })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
+    expect(result.current.normalReady).toBe(false)
+    expect(result.current.miniReady).toBe(false)
+    expect(document.documentElement).not.toHaveClass('mini-mode')
+
+    await act(async () => {
+      resolveRestore()
+    })
+    await waitFor(() => expect(result.current.normalReady).toBe(true))
   })
 })

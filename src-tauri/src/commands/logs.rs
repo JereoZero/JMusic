@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
+use std::path::{Path, PathBuf};
 use tauri::State;
 
 use super::common::{validate_path_in_music_folder, ApiResponse};
@@ -252,6 +253,17 @@ pub fn build_diagnostics_report(operation_logs: &[String]) -> String {
     output
 }
 
+fn write_diagnostics_file(report: &str, dir: &Path) -> Result<PathBuf, String> {
+    let file_name = format!(
+        "JlocalMusic-诊断信息-{}.txt",
+        chrono::Local::now().format("%Y%m%d-%H%M%S")
+    );
+    let path = dir.join(file_name);
+    fs::write(&path, report.as_bytes())
+        .map_err(|e| format!("写入诊断文件失败 {}: {}", path.display(), e))?;
+    Ok(path)
+}
+
 /// 导出诊断文本到桌面（失败回退下载目录 / 日志目录），返回导出文件路径。
 #[tauri::command]
 pub fn export_diagnostics(
@@ -264,13 +276,7 @@ pub fn export_diagnostics(
         .or_else(|| app_log::get_log_file_path().and_then(|p| p.parent().map(|d| d.to_path_buf())))
         .or_else(dirs::home_dir)
         .ok_or_else(|| "无法确定诊断信息导出目录".to_string())?;
-    let file_name = format!(
-        "JlocalMusic-诊断信息-{}.txt",
-        chrono::Local::now().format("%Y%m%d-%H%M%S")
-    );
-    let path = dir.join(file_name);
-    fs::write(&path, report.as_bytes())
-        .map_err(|e| format!("写入诊断文件失败 {}: {}", path.display(), e))?;
+    let path = write_diagnostics_file(&report, &dir)?;
     Ok(ApiResponse::ok(path.to_string_lossy().to_string()))
 }
 
@@ -319,6 +325,17 @@ pub async fn get_play_counts(
     }
 }
 
+/// 一次性获取每首歌最近播放时间（path -> UNIX 毫秒），供「最近播放」排序使用。
+#[tauri::command]
+pub async fn get_play_last_played(
+    db: State<'_, Database>,
+) -> Result<ApiResponse<HashMap<String, i64>>, String> {
+    match db.get_play_last_played_map().await {
+        Ok(map) => Ok(ApiResponse::ok(map)),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
 #[tauri::command]
 pub async fn clear_play_history(db: State<'_, Database>) -> Result<ApiResponse<()>, String> {
     match db.clear_play_history().await {
@@ -340,5 +357,16 @@ mod tests {
         assert!(report.contains("持久化日志"));
         assert!(report.contains("前端操作日志"));
         assert!(report.contains("[12:00:00] 播放 - 测试歌曲"));
+    }
+
+    #[test]
+    fn diagnostics_file_is_written_into_target_directory() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = write_diagnostics_file("诊断内容", dir.path()).unwrap();
+        assert_eq!(path.parent(), Some(dir.path()));
+        let name = path.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("JlocalMusic-诊断信息-"));
+        assert!(name.ends_with(".txt"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "诊断内容");
     }
 }

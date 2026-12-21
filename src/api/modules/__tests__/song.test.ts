@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('../types', () => ({ invokeApi: vi.fn() }))
 
 import { invokeApi } from '../types'
-import { getSongCoversBatch, getSongCoverXLarge, scanFolder } from '../song'
+import { getArtistAvatar, getSongCoversBatch, getSongCoverXLarge, scanFolder } from '../song'
 import type { ScanSummary } from '../../../types/generated/ScanSummary'
 
 const invokeApiMock = vi.mocked(invokeApi)
@@ -18,6 +18,15 @@ describe('song API', () => {
 
     await expect(getSongCoverXLarge('/music/a.flac')).resolves.toBe('cover-xlarge')
     expect(invokeApiMock).toHaveBeenCalledWith('get_song_cover_xlarge', { path: '/music/a.flac' })
+  })
+
+  it('getArtistAvatar 走歌手头像命令并返回 null 占位', async () => {
+    invokeApiMock.mockResolvedValueOnce('avatar-b64' as never)
+    await expect(getArtistAvatar('周杰伦')).resolves.toBe('avatar-b64')
+    expect(invokeApiMock).toHaveBeenCalledWith('get_artist_avatar', { artist: '周杰伦' })
+
+    invokeApiMock.mockResolvedValueOnce(null as never)
+    await expect(getArtistAvatar('未知歌手')).resolves.toBeNull()
   })
 
   it('scanFolder 返回扫描统计并使用长超时', async () => {

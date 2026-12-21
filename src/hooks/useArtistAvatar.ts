@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import api from '../api'
+
+/**
+ * 歌手头像缓存与并发控制。
+ *
+ * 歌手头像来自在线歌手图（后端带磁盘缓存），首次打开歌手页时可能同时有几十张卡片
+ * 进入视口：前端把并发限制在 4 个，避免瞬间拉起几十个 curl 进程；同一歌手在
+ * 本次会话里只请求一次（失败也记为 null，避免反复重试；调用方回退到专辑封面）。
+ */
+/** 头像 base64 内存缓存上限：最多保留 200 位歌手，避免长时间浏览大曲库时只增不减 */
+export const ARTIST_AVATAR_CACHE_LIMIT = 200
+const avatarCache = new Map<string, string | null>()
+const pendingRequests = new Map<string, Promise<string | null>>()
+const subscribers = new Set<() => void>()
+const waiting: Array<() => void> = []
+const MAX_CONCURRENT = 4
+let activeCount = 0
+
+function cacheAvatar(key: string, avatar: string | null) {
+  if (avatarCache.has(key)) avatarCache.delete(key)
+  avatarCache.set(key, avatar)
+  while (avatarCache.size > ARTIST_AVATAR_CACHE_LIMIT) {
+    const oldest = avatarCache.keys().next().value
+    if (oldest === undefined) break
+    avatarCache.delete(oldest)
+  }
+}
+
+function notifySubscribers() {
+  for (const callback of subscribers) callback()
+}
+
+function subscribe(callback: () => void): () => void {
+  subscribers.add(callback)
+  return () => {
+    subscribers.delete(callback)
+  }
+}
+
+/** 归一化缓存键：同名歌手不区分大小写与首尾空白 */
+function keyOf(artist: string): string {
+  return artist.trim().toLowerCase()
+}
+
+function shouldSkip(artist: string): boolean {
+  const key = keyOf(artist)
+  return !key || key === '未知歌手' || key === 'unknown artist'
+}
+
+async function acquireSlot(): Promise<void> {
+  if (activeCount < MAX_CONCURRENT) {
+    activeCount += 1
+    return
+  }
+  await new Promise<void>((resolve) => {
+    waiting.push(() => {
+      activeCount += 1
+      resolve()
+    })
+  })
+}
+
+function releaseSlot(): void {
+  activeCount -= 1
+  const next = waiting.shift()
+  if (next) next()
+}
+
+function requestArtistAvatar(artist: string): Promise<string | null> {
+  const key = keyOf(artist)
+  if (shouldSkip(artist)) return Promise.resolve(null)
+
+  if (avatarCache.has(key)) {
+    return Promise.resolve(avatarCache.get(key) ?? null)
+  }
+  const existing = pendingRequests.get(key)
+  if (existing) return existing
+
+  const promise = (async () => {
+    await acquireSlot()
+    let avatar: string | null = null
+    try {
+      avatar = await api.getArtistAvatar(artist.trim())
+    } catch (error) {
+      console.error('Failed to load artist avatar:', artist, error)
+    } finally {
+      releaseSlot()
+    }
+    cacheAvatar(key, avatar)
+    pendingRequests.delete(key)
+    notifySubscribers()
+    return avatar
+  })()
+
+  pendingRequests.set(key, promise)
+  return promise
+}
+
+/** 清空内存里的歌手头像缓存（测试 / 换曲库时使用） */
+export function clearArtistAvatarCache(): void {
+  avatarCache.clear()
+  pendingRequests.clear()
+  notifySubscribers()
+}
+
+/**
+ * 订阅某位歌手的头像（base64 JPEG）。
+ *
+ * @param enabled 为 false 时不发起请求（卡片进入视口后再加载）。
+ * @returns avatar 为 null 表示加载失败 / 未匹配 / 正在加载，由调用方回退到专辑封面或占位图标。
+ */
+export function useArtistAvatar(artist: string | undefined, enabled = true) {
+  const key = artist ? keyOf(artist) : ''
+  const cachedAvatar = useSyncExternalStore(subscribe, () =>
+    key ? avatarCache.get(key) : undefined
+  )
+  // 与 useSongCover 相同：缓存有限，已挂载的歌手卡片不因 LRU 淘汰而丢失头像 / 闪回默认图
+  const retainedRef = useRef<{ key: string; avatar: string | null } | null>(null)
+  if (key && cachedAvatar !== undefined) {
+    retainedRef.current = { key, avatar: cachedAvatar }
+  }
+  const retainedAvatar = key && retainedRef.current?.key === key ? retainedRef.current.avatar : null
+  const avatar = cachedAvatar !== undefined ? cachedAvatar : retainedAvatar
+  const [isLoading, setIsLoading] = useState(false)
+
+  useEffect(() => {
+    if (!artist || !key || !enabled || shouldSkip(artist)) {
+      setIsLoading(false)
+      return
+    }
+    if (avatarCache.has(key)) {
+      setIsLoading(false)
+      return
+    }
+
+    let cancelled = false
+    setIsLoading(true)
+    void requestArtistAvatar(artist).finally(() => {
+      if (!cancelled) setIsLoading(false)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [artist, key, enabled])
+
+  return { avatar: avatar ?? null, isLoading }
+}

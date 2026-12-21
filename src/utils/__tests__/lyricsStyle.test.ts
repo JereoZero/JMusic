@@ -25,8 +25,12 @@ describe('放大歌词界面风格偏好', () => {
     writeImmersiveLyricsStyle('classic')
     expect(readImmersiveLyricsStyle()).toBe('classic')
 
+    writeImmersiveLyricsStyle('flat-fx')
+    expect(readImmersiveLyricsStyle()).toBe('flat-fx')
+    expect(localStorage.getItem(IMMERSIVE_LYRICS_STYLE_KEY)).toBe('flat-fx')
+
     localStorage.setItem(IMMERSIVE_LYRICS_STYLE_KEY, 'unknown-style')
-    expect(['classic', 'windows']).toContain(readImmersiveLyricsStyle())
+    expect(['classic', 'windows', 'flat-fx']).toContain(readImmersiveLyricsStyle())
   })
 
   it('localStorage.setItem 抛错时不中断切换', () => {

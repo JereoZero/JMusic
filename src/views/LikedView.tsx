@@ -7,6 +7,7 @@ import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
+import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { filterSongs } from '../utils/songUtils'
 import { getOnPrimary } from '../config/themes'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
@@ -18,6 +19,7 @@ export default function LikedView() {
 
   const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
+  const { listRef, locateCurrent } = useLocateCurrentSong()
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const {
     songs,
@@ -56,10 +58,12 @@ export default function LikedView() {
     titleSort,
     artistSort,
     albumSort,
+    durationSort,
     handleTitleSort,
     handleArtistSort,
     handleAlbumSort,
-  } = useSongSort(filteredSongs, undefined, 'liked')
+    handleDurationSort,
+  } = useSongSort(filteredSongs, undefined, 'liked', undefined)
 
   const handlePlaySong = useCallback(
     (song: Song) => {
@@ -69,9 +73,11 @@ export default function LikedView() {
   )
 
   const handlePlayAll = useCallback(() => {
-    if (filteredAndSortedSongs.length > 0) {
-      playSong(filteredAndSortedSongs[0], filteredAndSortedSongs, 'liked')
-    }
+    if (filteredAndSortedSongs.length === 0) return
+    // 随机挑一首作为起点，避免每次「播放全部」都固定从第一首开始
+    const startSong =
+      filteredAndSortedSongs[Math.floor(Math.random() * filteredAndSortedSongs.length)]
+    if (startSong) playSong(startSong, filteredAndSortedSongs, 'liked')
   }, [playSong, filteredAndSortedSongs])
 
   const primaryColor = useThemeStore(selectPrimaryColor)
@@ -81,14 +87,18 @@ export default function LikedView() {
       <ViewHeader
         title="我喜欢"
         count={filteredAndSortedSongs.length}
+        totalCount={likedSongs.length}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         onRefresh={refreshAll}
         isLoading={isLoading}
+        onLocateCurrent={locateCurrent}
+        locateTooltip="定位到正在播放的歌曲"
         actions={
           filteredAndSortedSongs.length > 0 ? (
             <button
               onClick={handlePlayAll}
+              title="从当前排序随机选一首作为起点播放"
               className="m3-state flex items-center gap-1.5 h-10 px-5 rounded-full text-[13px] font-semibold active:scale-95"
               style={{
                 backgroundColor: primaryColor,
@@ -104,6 +114,7 @@ export default function LikedView() {
       />
 
       <SongList
+        ref={listRef}
         songs={filteredAndSortedSongs}
         currentSongPath={currentSongPath}
         likedPaths={likedPaths}
@@ -118,6 +129,9 @@ export default function LikedView() {
         onTitleSort={handleTitleSort}
         onArtistSort={handleArtistSort}
         onAlbumSort={handleAlbumSort}
+        onDurationSort={handleDurationSort}
+        durationSort={durationSort}
+        searchQuery={searchQuery}
         titleSort={titleSort}
         artistSort={artistSort}
         albumSort={albumSort}

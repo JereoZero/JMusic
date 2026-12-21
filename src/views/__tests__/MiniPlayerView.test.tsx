@@ -98,11 +98,11 @@ describe('MiniPlayerView', () => {
   })
 
   describe('播放模式与喜欢', () => {
-    it('播放模式按钮按 顺序播放 → 单曲循环 → 随机播放 循环切换', () => {
+    it('播放模式按钮按 顺序播放 → 单曲循环 → 随机播放 → 随机热播 循环切换', () => {
       render(<MiniPlayerView />)
 
       const listBtn = screen.getByRole('button', { name: '顺序播放' })
-      expect(listBtn).toHaveAttribute('title', '顺序播放')
+      expect(listBtn).toHaveAttribute('aria-label', '顺序播放')
       fireEvent.click(listBtn)
       expect(usePlayerSettingsStore.getState().settings.playMode).toBe('loop')
       expect(screen.getByRole('button', { name: '单曲循环' })).toBeInTheDocument()
@@ -112,6 +112,11 @@ describe('MiniPlayerView', () => {
       expect(screen.getByRole('button', { name: '随机播放' })).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: '随机播放' }))
+      expect(usePlayerSettingsStore.getState().settings.playMode).toBe('hot')
+      const hotBtn = screen.getByRole('button', { name: '随机热播' })
+      expect(hotBtn.querySelector('[data-mode-icon="hot"]')).not.toBeNull()
+
+      fireEvent.click(hotBtn)
       expect(usePlayerSettingsStore.getState().settings.playMode).toBe('list')
       expect(screen.getByRole('button', { name: '顺序播放' })).toBeInTheDocument()
     })
@@ -188,6 +193,17 @@ describe('MiniPlayerView', () => {
     it('不传 onExit 时歌词键仍然存在', () => {
       render(<MiniPlayerView />)
       expect(screen.getByRole('button', { name: '歌词' })).toBeInTheDocument()
+    })
+  })
+
+  describe('正方形等比缩放热区', () => {
+    it('四周提供 8 个热区，且都标记为不参与窗口拖动', () => {
+      const { container } = render(<MiniPlayerView />)
+      const handles = container.querySelectorAll('[data-mini-resize-handle]')
+      expect(handles).toHaveLength(8)
+      handles.forEach((handle) => {
+        expect(handle).toHaveAttribute('data-no-drag')
+      })
     })
   })
 

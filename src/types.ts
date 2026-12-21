@@ -14,4 +14,4 @@ export type ViewType =
   | 'hidden'
   | 'settings'
 
-export type PlayMode = 'list' | 'loop' | 'shuffle'
+export type PlayMode = 'list' | 'loop' | 'shuffle' | 'hot'

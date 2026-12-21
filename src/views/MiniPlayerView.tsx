@@ -1,32 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  Disc3,
-  Heart,
-  List,
-  Maximize2,
-  MicVocal,
-  Pause,
-  Play,
-  Repeat1,
-  Shuffle,
-  SkipBack,
-  SkipForward,
-} from 'lucide-react'
+import { Disc3, Heart, Maximize2, MicVocal, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useSongCover } from '../hooks/useSongCover'
+import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
+import { MINI_RESIZE_HANDLES, type MiniResizeHandle } from '../utils/miniWindowResize'
 import { useCurrentLyricWindow } from '../hooks/useCurrentLyricLine'
 import { cn } from '../utils/cn'
+import Tooltip from '../components/Tooltip'
+import PlayModeIcon from '../components/player/PlayModeIcon'
 import { isMacOS } from '../utils/platform'
 import type { PlayMode } from '../types'
 
-/** 与底栏 PlaybackControls 完全一致的三档播放模式：顺序 → 单曲循环 → 随机 */
-const PLAY_MODE_META: Record<PlayMode, { label: string }> = {
+/** 与底栏 PlaybackControls 完全一致的四档播放模式：顺序 → 单曲循环 → 随机 → 随机热播 */
+const PLAY_MODE_META: Record<PlayMode, { label: string; description?: string }> = {
   list: { label: '顺序播放' },
   loop: { label: '单曲循环' },
   shuffle: { label: '随机播放' },
+  hot: { label: '随机热播', description: '增加高播放次数歌曲的权重' },
+}
+
+const RESIZE_HANDLE_CLASS: Record<MiniResizeHandle, string> = {
+  n: 'left-4 right-4 top-0 h-2 cursor-ns-resize',
+  s: 'left-4 right-4 bottom-0 h-2 cursor-ns-resize',
+  w: 'left-0 top-4 bottom-4 w-2 cursor-ew-resize',
+  e: 'right-0 top-4 bottom-4 w-2 cursor-ew-resize',
+  nw: 'left-0 top-0 h-4 w-4 cursor-nwse-resize',
+  ne: 'right-0 top-0 h-4 w-4 cursor-nesw-resize',
+  sw: 'left-0 bottom-0 h-4 w-4 cursor-nesw-resize',
+  se: 'right-0 bottom-0 h-4 w-4 cursor-nwse-resize',
 }
 
 interface MiniPlayerViewProps {
@@ -54,7 +58,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const playNext = usePlayerStore((s) => s.playNext)
   const playPrev = usePlayerStore((s) => s.playPrev)
 
-  // 与底栏共用同一套三档播放模式（顺序 / 单曲循环 / 随机），点击循环切换
+  // 与底栏共用同一套四档播放模式（顺序 / 单曲循环 / 随机 / 随机热播），点击循环切换
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const modeMeta = PLAY_MODE_META[playMode]
@@ -66,6 +70,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
 
   const { cover } = useSongCover(currentSong?.path, 'xlarge')
+  const { startResize } = useMiniWindowResize()
 
   // 歌词开关 + 当前行前后各一句（与底栏共用同一套歌词缓存和行索引订阅）
   const [showLyrics, setShowLyrics] = useState(false)
@@ -126,10 +131,27 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         )}
       </div>
 
+      {/* mini 模式关闭了系统原生边缘缩放：8 个透明热区接管拖拽，全程只按正方形等比缩放。
+          z-5 位于封面之上、hover 浮层（z-10）之下，浮层按钮仍可直接点击。 */}
+      {MINI_RESIZE_HANDLES.map((handle) => (
+        <div
+          key={handle}
+          data-no-drag
+          data-mini-resize-handle={handle}
+          aria-hidden="true"
+          onPointerDown={(e) => startResize(handle, e)}
+          onMouseDown={(e) => e.stopPropagation()}
+          className={cn(
+            'absolute z-[5] touch-none transition-colors hover:bg-white/15',
+            RESIZE_HANDLE_CLASS[handle]
+          )}
+        />
+      ))}
+
       {/* hover 才出现的浮层：上=歌名 + 展开，下=播放控制 */}
       <div
         className={cn(
-          'pointer-events-none absolute inset-0 flex flex-col justify-between',
+          'pointer-events-none absolute inset-0 z-10 flex flex-col justify-between',
           'bg-gradient-to-b from-black/60 via-black/10 to-black/70',
           'opacity-0 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
           'group-hover:opacity-100'
@@ -186,30 +208,25 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             showLyrics ? 'pb-[104px]' : 'pb-4'
           )}
         >
-          <button
-            type="button"
-            onClick={cyclePlayMode}
-            className={cn(
-              CONTROL_BTN,
-              'pointer-events-auto h-9 w-9',
-              isModeActive && 'bg-white/20 text-white'
-            )}
-            style={
-              isModeActive
-                ? { backgroundColor: 'var(--primary-container-strong)', color: primaryColor }
-                : undefined
-            }
-            aria-label={modeMeta.label}
-            title={modeMeta.label}
-          >
-            {playMode === 'shuffle' ? (
-              <Shuffle size={17} />
-            ) : playMode === 'loop' ? (
-              <Repeat1 size={17} />
-            ) : (
-              <List size={17} />
-            )}
-          </button>
+          <Tooltip label={modeMeta.label} description={modeMeta.description} descriptionDelay={500}>
+            <button
+              type="button"
+              onClick={cyclePlayMode}
+              className={cn(
+                CONTROL_BTN,
+                'pointer-events-auto h-9 w-9',
+                isModeActive && 'bg-white/20 text-white'
+              )}
+              style={
+                isModeActive
+                  ? { backgroundColor: 'var(--primary-container-strong)', color: primaryColor }
+                  : undefined
+              }
+              aria-label={modeMeta.label}
+            >
+              <PlayModeIcon mode={playMode} size={17} />
+            </button>
+          </Tooltip>
           <button
             type="button"
             onClick={() => void playPrev()}
@@ -296,7 +313,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
       )}
 
       {/* 细进度线：常驻，不打扰 */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/15">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2px] bg-white/15">
         <div
           ref={progressRef}
           className="h-full w-full origin-left scale-x-0 bg-white/80 transition-transform duration-200 ease-linear"

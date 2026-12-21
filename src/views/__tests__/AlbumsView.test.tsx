@@ -4,12 +4,31 @@ import AlbumsView from '../AlbumsView'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useEntityNavStore } from '../../stores/entityNavStore'
+import { useArtistCoverDialogStore } from '../../stores/artistCoverDialogStore'
+import { albumKeyOfSong } from '../../utils/albums'
+import { artistKeyOfName } from '../../utils/artists'
 import type { Song } from '../../types'
 
 // 封面走 Tauri IPC，与专辑聚合/导航逻辑无关：桩掉避免异步噪音
+// 通过可变桩控制返回值，用来验证歌手头像优先、缺图回退专辑封面的显示优先级
+const mockCover = vi.hoisted(() => ({
+  value: null as string | null,
+  byPath: {} as Record<string, string | null>,
+}))
+
+const mockAvatar = vi.hoisted(() => ({ value: null as string | null }))
+
 vi.mock('../../hooks/useSongCover', () => ({
-  useSongCover: () => ({ cover: null, isLoading: false }),
+  useSongCover: (path?: string) => ({
+    cover: path && path in mockCover.byPath ? mockCover.byPath[path] : mockCover.value,
+    isLoading: false,
+  }),
   prefetchCovers: vi.fn(),
+}))
+
+vi.mock('../../hooks/useArtistAvatar', () => ({
+  useArtistAvatar: () => ({ avatar: mockAvatar.value, isLoading: false }),
+  clearArtistAvatarCache: vi.fn(),
 }))
 
 function makeSong(
@@ -40,6 +59,10 @@ const SONGS: Song[] = [
 
 describe('AlbumsView', () => {
   beforeEach(() => {
+    mockCover.value = null
+    mockCover.byPath = {}
+    mockAvatar.value = null
+    useArtistCoverDialogStore.getState().close()
     // 搜索词与排序持久化在 sessionStorage：清掉避免用例间串状态
     sessionStorage.clear()
     // setup.ts 里的 ResizeObserver 是 vi.fn 实现，会被 afterEach 的
@@ -57,6 +80,7 @@ describe('AlbumsView', () => {
       songs: SONGS,
       likedPaths: new Set(['/music/1.mp3']),
       hiddenPaths: new Set(),
+      artistCovers: {},
       isLoading: false,
       error: null,
     })
@@ -80,6 +104,87 @@ describe('AlbumsView', () => {
     // 周杰伦 3 首 > 邓紫棋 1 首
     const cards = screen.getAllByRole('button', { name: /^查看歌手 / })
     expect(cards[0]).toHaveAccessibleName('查看歌手 周杰伦 的全部歌曲')
+  })
+
+  it('歌手卡优先显示在线歌手头像，不被专辑封面覆盖', () => {
+    mockAvatar.value = 'artist-avatar-b64'
+    mockCover.value = 'album-cover-b64'
+    const { container } = render(<AlbumsView />)
+
+    const sources = Array.from(container.querySelectorAll('img')).map((img) => img.src)
+    expect(sources.some((src) => src.includes('artist-avatar-b64'))).toBe(true)
+    expect(sources.some((src) => src.includes('album-cover-b64'))).toBe(false)
+  })
+
+  it('歌手没有在线头像时回退显示之前的专辑封面', () => {
+    mockAvatar.value = null
+    mockCover.value = 'album-cover-b64'
+    const { container } = render(<AlbumsView />)
+
+    const sources = Array.from(container.querySelectorAll('img')).map((img) => img.src)
+    expect(sources.some((src) => src.includes('album-cover-b64'))).toBe(true)
+  })
+
+  it('设置自定义歌手头像封面后，歌手卡用所选专辑封面替换在线头像', () => {
+    mockAvatar.value = 'artist-avatar-b64'
+    mockCover.value = 'fallback-cover-b64'
+    mockCover.byPath = { '/music/2.mp3': 'custom-cover-b64' }
+    useLibraryStore.setState({
+      artistCovers: { [artistKeyOfName('周杰伦')]: '/music/2.mp3' },
+    })
+    render(<AlbumsView />)
+
+    const jayCard = screen
+      .getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' })
+      .closest('[data-entity-key]') as HTMLElement
+    const sources = Array.from(jayCard.querySelectorAll('img')).map((img) => img.src)
+    expect(sources.some((src) => src.includes('custom-cover-b64'))).toBe(true)
+    expect(sources.some((src) => src.includes('artist-avatar-b64'))).toBe(false)
+  })
+
+  it('自定义歌手封面映射到已删除的歌曲时自动回退在线头像', () => {
+    mockAvatar.value = 'artist-avatar-b64'
+    useLibraryStore.setState({
+      artistCovers: { [artistKeyOfName('周杰伦')]: '/music/deleted.mp3' },
+    })
+    render(<AlbumsView />)
+
+    const jayCard = screen
+      .getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' })
+      .closest('[data-entity-key]') as HTMLElement
+    const sources = Array.from(jayCard.querySelectorAll('img')).map((img) => img.src)
+    expect(sources.some((src) => src.includes('artist-avatar-b64'))).toBe(true)
+  })
+
+  it('右键歌手卡弹出右键菜单，选择更换头像封面会打开歌手封面选择弹窗', () => {
+    render(<AlbumsView />)
+    const jayCard = screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' })
+    fireEvent.contextMenu(jayCard, { clientX: 120, clientY: 80 })
+
+    const menu = screen.getByRole('menu', { name: '歌手操作' })
+    expect(menu).toBeInTheDocument()
+    const item = screen.getByRole('menuitem', { name: /更换歌手头像封面/ })
+    fireEvent.click(item)
+
+    expect(useArtistCoverDialogStore.getState().artist?.name).toBe('周杰伦')
+    expect(screen.queryByRole('menu', { name: '歌手操作' })).toBeNull()
+  })
+
+  it('歌手详情头像也支持右键更换封面，并按自定义封面显示', () => {
+    mockCover.value = 'fallback-cover-b64'
+    mockCover.byPath = { '/music/2.mp3': 'custom-cover-b64' }
+    useLibraryStore.setState({
+      artistCovers: { [artistKeyOfName('周杰伦')]: '/music/2.mp3' },
+    })
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' }))
+
+    const avatarButton = screen.getByRole('button', { name: '播放歌手 周杰伦（封面）' })
+    const detailSources = Array.from(avatarButton.querySelectorAll('img')).map((img) => img.src)
+    expect(detailSources.some((src) => src.includes('custom-cover-b64'))).toBe(true)
+
+    fireEvent.contextMenu(avatarButton, { clientX: 200, clientY: 150 })
+    expect(screen.getByRole('menu', { name: '歌手操作' })).toBeInTheDocument()
   })
 
   it('每次重新打开专辑页都默认落在歌手浏览', () => {
@@ -140,8 +245,30 @@ describe('AlbumsView', () => {
     expect(screen.queryByRole('button', { name: '查看专辑 叶惠美（周杰伦）' })).toBeNull()
   })
 
+  it('专辑详情页内可搜索曲目，显示匹配数并区分无匹配空状态', async () => {
+    render(<AlbumsView />)
+    switchToAlbums()
+    fireEvent.click(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' }))
+    const input = screen.getByLabelText('在专辑内搜索歌曲')
+    fireEvent.change(input, { target: { value: '以父' } })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350))
+    })
+    expect(screen.getByRole('button', { name: '把「以父之名」加入歌单' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '把「晴天」加入歌单' })).toBeNull()
+    expect(screen.getByText('匹配 1 首')).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: '不存在的歌' } })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350))
+    })
+    expect(screen.getByText('没有匹配的歌曲')).toBeInTheDocument()
+    expect(screen.getByText('换个关键词试试')).toBeInTheDocument()
+  })
+
   it('点击专辑进入详情，展示曲目并可播放整张专辑 / 返回列表', async () => {
     const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)
 
     render(<AlbumsView />)
     switchToAlbums()
@@ -156,14 +283,54 @@ describe('AlbumsView', () => {
     expect(screen.getByText('晴天')).toBeInTheDocument()
     expect(screen.getByText('以父之名')).toBeInTheDocument()
 
-    // 播放全部：第一首 + 整张专辑队列，source 为 album
+    // 播放全部：随机挑一首作为起点（Math.random=0.9 → 选第二首），队列仍为整张专辑，source 为 album
     fireEvent.click(screen.getByRole('button', { name: '播放专辑 叶惠美' }))
-    expect(playSongSpy).toHaveBeenCalledWith(SONGS[0], [SONGS[0], SONGS[2]], 'album')
+    expect(playSongSpy).toHaveBeenCalledWith(
+      SONGS[2],
+      [SONGS[0], SONGS[2]],
+      'album',
+      albumKeyOfSong(SONGS[0])
+    )
 
     // Esc 返回专辑网格
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.getByRole('heading', { name: '专辑' })).toBeInTheDocument()
     expect(screen.getByText('3 张')).toBeInTheDocument()
+    randomSpy.mockRestore()
+  })
+
+  it('点击专辑详情左侧封面也会随机起点播放整张专辑', () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)
+
+    render(<AlbumsView />)
+    switchToAlbums()
+    fireEvent.click(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '播放专辑 叶惠美（封面）' }))
+    expect(playSongSpy).toHaveBeenCalledWith(
+      SONGS[2],
+      [SONGS[0], SONGS[2]],
+      'album',
+      albumKeyOfSong(SONGS[0])
+    )
+    randomSpy.mockRestore()
+  })
+
+  it('专辑详情中的歌手名可点击并跳转到该歌手详情', () => {
+    render(<AlbumsView />)
+    switchToAlbums()
+    fireEvent.click(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' }))
+    expect(screen.getByRole('heading', { name: '叶惠美' })).toBeInTheDocument()
+
+    const artistLink = screen.getByRole('button', { name: '查看歌手 周杰伦' })
+    expect(artistLink).toHaveTextContent('周杰伦')
+    fireEvent.click(artistLink)
+
+    // 进入歌手详情（圆形封面 + 返回歌手列表），不再是专辑详情
+    expect(screen.getByRole('heading', { name: '周杰伦' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回歌手列表' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '播放歌手 周杰伦（封面）' })).toBeInTheDocument()
   })
 
   it('点击返回按钮回到专辑列表', () => {
@@ -275,8 +442,9 @@ describe('AlbumsView · 歌手选项', () => {
     expect(screen.getByText('独唱')).toBeInTheDocument()
   })
 
-  it('歌手详情播放全部使用 artist 队列来源', () => {
+  it('歌手详情播放全部随机起点并使用 artist 队列来源', () => {
     const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)
 
     render(<AlbumsView />)
     switchToArtists()
@@ -284,10 +452,30 @@ describe('AlbumsView · 歌手选项', () => {
     fireEvent.click(screen.getByRole('button', { name: '播放歌手 周杰伦' }))
 
     expect(playSongSpy).toHaveBeenCalledWith(
-      DUET_SONGS[0],
+      DUET_SONGS[1],
       [DUET_SONGS[0], DUET_SONGS[1]],
-      'artist'
+      'artist',
+      artistKeyOfName('周杰伦')
     )
+    randomSpy.mockRestore()
+  })
+
+  it('点击歌手详情左侧封面随机起点播放歌手全部歌曲', () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)
+
+    render(<AlbumsView />)
+    switchToArtists()
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' }))
+    fireEvent.click(screen.getByRole('button', { name: '播放歌手 周杰伦（封面）' }))
+
+    expect(playSongSpy).toHaveBeenCalledWith(
+      DUET_SONGS[1],
+      [DUET_SONGS[0], DUET_SONGS[1]],
+      'artist',
+      artistKeyOfName('周杰伦')
+    )
+    randomSpy.mockRestore()
   })
 
   it('隐藏歌曲不参与歌手展示', () => {
@@ -359,5 +547,47 @@ describe('AlbumsView · 跨视图跳转', () => {
     render(<AlbumsView />)
 
     expect(screen.getByRole('heading', { name: '专辑' })).toBeInTheDocument()
+  })
+})
+
+describe('AlbumsView 正在播放定位', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    Element.prototype.scrollIntoView = vi.fn()
+    useLibraryStore.setState({
+      songs: SONGS,
+      likedPaths: new Set(),
+      hiddenPaths: new Set(),
+      isLoading: false,
+      error: null,
+    })
+  })
+
+  it('歌手浏览时点击「正在播放」滚动到当前歌曲所属歌手卡片', () => {
+    usePlayerStore.setState({ currentSong: SONGS[0], isPlaying: true })
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '正在播放' }))
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+    const pulsing = document.querySelector('[data-entity-key].song-locate-pulse')
+    expect(pulsing).not.toBeNull()
+    expect(pulsing).toHaveTextContent('周杰伦')
+  })
+
+  it('专辑浏览时点击「正在播放」滚动到当前歌曲所属专辑卡片', () => {
+    usePlayerStore.setState({ currentSong: SONGS[1], isPlaying: true })
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '专辑' }))
+    fireEvent.click(screen.getByRole('button', { name: '正在播放' }))
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+    const pulsing = document.querySelector('[data-entity-key].song-locate-pulse')
+    expect(pulsing).not.toBeNull()
+    expect(pulsing).toHaveTextContent('魔杰座')
   })
 })

@@ -282,7 +282,8 @@ pub async fn scan_and_persist(
     match db.get_all_song_paths().await {
         Ok(valid_paths) => {
             if let Err(e) = tokio::task::spawn_blocking(move || {
-                crate::thumbnail::cleanup_orphan_thumbnails(&valid_paths)
+                crate::thumbnail::cleanup_orphan_thumbnails(&valid_paths);
+                crate::thumbnail::enforce_thumbnail_cache_limit();
             })
             .await
             {
@@ -334,6 +335,33 @@ pub async fn scan_and_persist(
     crate::path_validator::invalidate_secondary_targets_cache();
 
     Ok(summary)
+}
+
+/// 从文件名前缀解析曲目号（标签缺失时的兜底）：`01 - 晴天`、`1. 晴天`、`Track 03` 等。
+fn parse_track_number_from_filename(filename: &str) -> Option<i64> {
+    let trimmed = filename.trim_start();
+    let digits_end = trimmed
+        .char_indices()
+        .find(|(_, c)| !c.is_ascii_digit())
+        .map(|(idx, _)| idx)
+        .unwrap_or(trimmed.len());
+    if digits_end == 0 || digits_end > 4 {
+        return None;
+    }
+    let rest = trimmed[digits_end..].trim_start();
+    let separator_ok = rest.is_empty()
+        || rest.starts_with('-')
+        || rest.starts_with('.')
+        || rest.starts_with('_')
+        || rest.starts_with(' ')
+        || rest.starts_with('、');
+    if !separator_ok {
+        return None;
+    }
+    trimmed[..digits_end]
+        .parse::<i64>()
+        .ok()
+        .filter(|n| (1..=999).contains(n))
 }
 
 pub struct FolderScanner;
@@ -713,6 +741,11 @@ impl FolderScanner {
             created_at: Utc::now(),
             file_mtime: Some(file_mtime),
             file_size,
+            track_number: metadata
+                .as_ref()
+                .and_then(|m| m.track_number)
+                .map(i64::from)
+                .or_else(|| parse_track_number_from_filename(&filename)),
             // 元数据提取失败时（标签损坏、文件正在写入、瞬时 IO 错误）落库的
             // 是「文件名 / Unknown Artist」这类兜底占位值：必须标记为占位记录，
             // 否则一次瞬时失败会用占位值永久覆盖库里已有的正确标签
@@ -846,6 +879,7 @@ impl FolderScanner {
             created_at: Utc::now(),
             file_mtime,
             file_size,
+            track_number: None,
             // 占位元数据：NCM 解析失败时不得覆盖库里已有的正确值
             is_placeholder: true,
         };
@@ -924,6 +958,7 @@ impl FolderScanner {
             created_at: Utc::now(),
             file_mtime,
             file_size,
+            track_number: None,
             is_placeholder: false,
         })
     }

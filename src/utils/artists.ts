@@ -1,3 +1,4 @@
+import { matchesSearchFields, prepareSearchQuery } from './pinyinMatch'
 import type { Song } from '../types'
 import { UNKNOWN_ARTIST, displayAlbumName, displayArtistName } from './albums'
 
@@ -146,10 +147,10 @@ export function groupSongsByArtist(songs: Song[]): Artist[] {
 
 /** 按歌手名过滤（大小写不敏感，空查询原样返回） */
 export function filterArtists(artists: Artist[], query: string): Artist[] {
-  const keyword = query.trim().toLowerCase()
-  if (!keyword) return artists
+  const prepared = prepareSearchQuery(query)
+  if (!prepared) return artists
 
-  return artists.filter((artist) => artist.name.toLowerCase().includes(keyword))
+  return artists.filter((artist) => matchesSearchFields([artist.name], prepared))
 }
 
 const collator = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })

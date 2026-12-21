@@ -1,10 +1,26 @@
-import { useRef, useCallback, useMemo, useState, useEffect, useLayoutEffect } from 'react'
+import {
+  forwardRef,
+  useRef,
+  useCallback,
+  useMemo,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useImperativeHandle,
+} from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { CheckSquare, Heart, Eye, ListChecks, ListPlus, Plus, X } from 'lucide-react'
 import type { Song } from '../types'
 import type { QueueSource } from '../stores/playQueueStore'
-import type { TitleSortType, ArtistSortType, AlbumSortType } from '../hooks'
+import type {
+  TitleSortType,
+  ArtistSortType,
+  AlbumSortType,
+  PlayCountSortType,
+  DurationSortType,
+} from '../hooks'
 import { APP_CONFIG } from '../config'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { cn } from '../utils/cn'
 import { getSongListGridColumns, type SongListColumnConfig } from './songListColumns'
 import SongItem from './SongItem'
@@ -96,6 +112,18 @@ function ClockIcon({ size }: { size: number }) {
   )
 }
 
+export interface SongListHandle {
+  /** 滚动到指定路径的歌曲（居中显示）并短暂高亮；不存在时返回 false */
+  scrollToPath: (
+    path: string,
+    options?: { align?: 'start' | 'center' | 'end' | 'auto'; pulse?: boolean }
+  ) => boolean
+  scrollToIndex: (
+    index: number,
+    options?: { align?: 'start' | 'center' | 'end' | 'auto'; pulse?: boolean }
+  ) => boolean
+}
+
 interface SongListProps {
   songs: Song[]
   currentSongPath: string | null
@@ -126,12 +154,18 @@ interface SongListProps {
   onTitleSort?: () => void
   onArtistSort?: () => void
   onAlbumSort?: () => void
+  onPlayCountSort?: () => void
+  onDurationSort?: () => void
   titleSort?: TitleSortType
   artistSort?: ArtistSortType
   albumSort?: AlbumSortType
+  playCountSort?: PlayCountSortType
+  durationSort?: DurationSortType
+  /** 搜索词：用于高亮歌名 / 歌手 / 专辑中的命中片段 */
+  searchQuery?: string
 }
 
-function getSortIcon(sort?: TitleSortType | ArtistSortType | AlbumSortType) {
+function getSortIcon(sort?: string) {
   if (!sort) return null
   if (sort.includes('-asc')) return '↑'
   if (sort.includes('-desc')) return '↓'
@@ -143,14 +177,18 @@ function SortButton({
   onClick,
   disabled,
   className,
+  ariaLabel,
 }: {
   children: React.ReactNode
   onClick?: () => void
   disabled?: boolean
   className?: string
+  ariaLabel?: string
 }) {
   return (
     <button
+      type="button"
+      aria-label={ariaLabel}
       className={cn(
         'flex items-center gap-1.5 text-left transition-colors duration-200 gravity-press-soft',
         'hover:text-zinc-300',
@@ -165,37 +203,45 @@ function SortButton({
   )
 }
 
-export default function SongList({
-  songs,
-  currentSongPath,
-  likedPaths,
-  hiddenPaths,
-  onPlay,
-  onToggleLike,
-  onToggleHidden,
-  onBatchLike,
-  onBatchHide,
-  onBatchAddToPlaylist,
-  showRemoveFromPlaylist = false,
-  onRemoveFromPlaylist,
-  onBatchRemoveFromPlaylist,
-  showLikeButton = true,
-  showHiddenButton = true,
-  playCounts,
-  showPlayCount = false,
-  isLoading = false,
-  emptyIcon,
-  emptyTitle = '暂无歌曲',
-  emptyDescription = '',
-  source = 'local',
-  showHeader = true,
-  onTitleSort,
-  onArtistSort,
-  onAlbumSort,
-  titleSort = 'default',
-  artistSort = 'default',
-  albumSort = 'default',
-}: SongListProps) {
+const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
+  {
+    songs,
+    currentSongPath,
+    likedPaths,
+    hiddenPaths,
+    onPlay,
+    onToggleLike,
+    onToggleHidden,
+    onBatchLike,
+    onBatchHide,
+    onBatchAddToPlaylist,
+    showRemoveFromPlaylist = false,
+    onRemoveFromPlaylist,
+    onBatchRemoveFromPlaylist,
+    showLikeButton = true,
+    showHiddenButton = true,
+    playCounts,
+    showPlayCount = false,
+    isLoading = false,
+    emptyIcon,
+    emptyTitle = '暂无歌曲',
+    emptyDescription = '',
+    source = 'local',
+    showHeader = true,
+    onTitleSort,
+    onArtistSort,
+    onAlbumSort,
+    onPlayCountSort,
+    onDurationSort,
+    titleSort = 'default',
+    artistSort = 'default',
+    albumSort = 'default',
+    playCountSort = 'default',
+    durationSort = 'default',
+    searchQuery = '',
+  }: SongListProps,
+  ref
+) {
   // 滚动容器：必须是真正产生滚动的内层 flex-1 overflow-y-auto 元素。
   // 外层 overflow-hidden 只做布局裁剪、永远不滚动，绑它会让 scrollOffset 恒为 0，
   // 超出首屏 + overscan 的行滚动后全空白。
@@ -203,6 +249,9 @@ export default function SongList({
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
   // 显式多选模式：开启后整行点击 = 勾选，不依赖 Cmd / Shift 也能批量选择
   const [selectionMode, setSelectionMode] = useState(false)
+  // 点击「正在播放」定位后短暂高亮目标行，给用户明确落点反馈
+  const [locatedPath, setLocatedPath] = useState<string | null>(null)
+  const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // 自定义滚动条（::-webkit-scrollbar，宽 10px）会实际占用滚动容器的宽度，
   // 而表头在滚动容器之外。不补偿的话，滚出滚动条时右侧操作列（歌单/喜欢/隐藏）
@@ -269,6 +318,47 @@ export default function SongList({
   const songsRef = useRef(songs)
   songsRef.current = songs
 
+  useEffect(() => {
+    return () => {
+      if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
+    }
+  }, [])
+
+  const scrollToIndex = useCallback(
+    (
+      index: number,
+      options?: { align?: 'start' | 'center' | 'end' | 'auto'; pulse?: boolean }
+    ): boolean => {
+      if (index < 0 || index >= songsRef.current.length) return false
+      virtualizer.scrollToIndex(index, {
+        align: options?.align ?? 'center',
+        behavior: 'smooth',
+      })
+      if (options?.pulse !== false) {
+        const path = songsRef.current[index]?.path ?? null
+        if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
+        setLocatedPath(path)
+        locateTimerRef.current = setTimeout(() => setLocatedPath(null), 1600)
+      }
+      return true
+    },
+    [virtualizer]
+  )
+
+  const scrollToPath = useCallback(
+    (
+      path: string,
+      options?: { align?: 'start' | 'center' | 'end' | 'auto'; pulse?: boolean }
+    ): boolean => {
+      const index = songsRef.current.findIndex((song) => song.path === path)
+      if (index < 0) return false
+      return scrollToIndex(index, options)
+    },
+    [scrollToIndex]
+  )
+
+  useImperativeHandle(ref, () => ({ scrollToPath, scrollToIndex }), [scrollToPath, scrollToIndex])
+
   const handlePlay = useCallback(
     (song: Song) => {
       onPlay(song, songsRef.current, source)
@@ -282,18 +372,8 @@ export default function SongList({
     setSelectionMode(false)
   }, [])
 
-  // ESC 清空选择 / 退出多选模式
-  useEffect(() => {
-    if (!selectionMode && selectedPaths.size === 0) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        clearSelection()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [selectionMode, selectedPaths.size, clearSelection])
+  // ESC 清空选择 / 退出多选模式（Esc 分层栈顶层：优先于详情返回 / 清空搜索）
+  useEscapeLayer(selectionMode || selectedPaths.size > 0, clearSelection)
 
   // 列表**内容**变化（搜索/排序/扫描）时清空选择，避免选中不存在的歌。
   //
@@ -529,36 +609,68 @@ export default function SongList({
 
           {columnConfig.showPlayCount && (
             <div className="hidden md:flex justify-center">
-              <span className="whitespace-nowrap">播放次数</span>
+              <SortButton onClick={onPlayCountSort} disabled={!onPlayCountSort}>
+                <span className="whitespace-nowrap">播放次数</span>
+                {getSortIcon(playCountSort) && (
+                  <span className="text-zinc-500">{getSortIcon(playCountSort)}</span>
+                )}
+              </SortButton>
             </div>
           )}
 
           {columnConfig.showAddToPlaylist && (
             <div className="flex justify-center">
-              <Plus size={14} />
+              <Tooltip label="添加到歌单" side="bottom">
+                <span className="inline-flex items-center justify-center" aria-label="添加到歌单">
+                  <Plus size={14} />
+                </span>
+              </Tooltip>
             </div>
           )}
 
           {columnConfig.showLike && (
             <div className="flex justify-center">
-              <Heart size={14} />
+              <Tooltip label="我喜欢" side="bottom">
+                <span className="inline-flex items-center justify-center" aria-label="我喜欢">
+                  <Heart size={14} />
+                </span>
+              </Tooltip>
             </div>
           )}
 
           {columnConfig.showHide && (
             <div className="flex justify-center">
-              <Eye size={14} />
+              <Tooltip label="隐藏歌曲" side="bottom">
+                <span className="inline-flex items-center justify-center" aria-label="隐藏歌曲">
+                  <Eye size={14} />
+                </span>
+              </Tooltip>
             </div>
           )}
 
           {columnConfig.showRemove && (
             <div className="flex justify-center">
-              <X size={14} />
+              <Tooltip label="从歌单移除" side="bottom">
+                <span className="inline-flex items-center justify-center" aria-label="从歌单移除">
+                  <X size={14} />
+                </span>
+              </Tooltip>
             </div>
           )}
 
           <div className="flex justify-center items-center">
-            <ClockIcon size={14} />
+            <Tooltip label="歌曲时长 · 点击排序" side="bottom">
+              <SortButton
+                onClick={onDurationSort}
+                disabled={!onDurationSort}
+                ariaLabel="按歌曲时长排序"
+              >
+                <ClockIcon size={14} />
+                {getSortIcon(durationSort) && (
+                  <span className="text-zinc-500">{getSortIcon(durationSort)}</span>
+                )}
+              </SortButton>
+            </Tooltip>
           </div>
         </div>
       )}
@@ -578,6 +690,56 @@ export default function SongList({
             </span>
           </div>
           <div className="flex items-center gap-1">
+            <button
+              onClick={() => {
+                if (songs.length === 0) return
+                const allSelected = songs.every((song) => selectedPaths.has(song.path))
+                setSelectedPaths(
+                  allSelected ? new Set<string>() : new Set(songs.map((song) => song.path))
+                )
+              }}
+              className={BATCH_BTN_CLASS}
+              title={
+                songs.length > 0 && songs.every((s) => selectedPaths.has(s.path))
+                  ? '取消全选'
+                  : '全选当前列表'
+              }
+              disabled={songs.length === 0}
+            >
+              <CheckSquare size={14} />
+              <span>
+                {songs.length > 0 && songs.every((s) => selectedPaths.has(s.path))
+                  ? '取消全选'
+                  : '全选'}
+              </span>
+            </button>
+            <button
+              onClick={() => {
+                setSelectedPaths((prev) => {
+                  const next = new Set<string>()
+                  for (const song of songs) {
+                    if (!prev.has(song.path)) next.add(song.path)
+                  }
+                  return next
+                })
+              }}
+              className={BATCH_BTN_CLASS}
+              title="反选当前列表"
+              disabled={songs.length === 0}
+            >
+              <ListChecks size={14} />
+              <span>反选</span>
+            </button>
+            {selectedPaths.size > 0 && (
+              <button
+                onClick={() => setSelectedPaths(new Set<string>())}
+                className={BATCH_BTN_CLASS}
+                title="清空选择（保留多选模式）"
+              >
+                <X size={14} />
+                <span>清空选择</span>
+              </button>
+            )}
             {selectedPaths.size > 0 && (
               <>
                 {onBatchLike && showLikeButton && (
@@ -705,6 +867,7 @@ export default function SongList({
                   isLiked={isLiked}
                   isHidden={isHidden}
                   isSelected={isSelected}
+                  isLocateTarget={locatedPath === song.path}
                   playCount={
                     columnConfig.showPlayCount ? (playCounts?.get(song.path) ?? 0) : undefined
                   }
@@ -717,6 +880,7 @@ export default function SongList({
                   onContextMenu={handleContextMenu}
                   onRemoveFromPlaylist={onRemoveFromPlaylist}
                   onItemClick={handleItemClick}
+                  searchQuery={searchQuery}
                 />
               </div>
             )
@@ -725,4 +889,6 @@ export default function SongList({
       </div>
     </div>
   )
-}
+})
+
+export default SongList

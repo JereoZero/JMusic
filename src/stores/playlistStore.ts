@@ -22,6 +22,7 @@ interface PlaylistStore {
   fetchPlaylists: () => Promise<void>
   createPlaylist: (name: string) => Promise<PlaylistSummary>
   renamePlaylist: (id: string, name: string) => Promise<void>
+  setPlaylistCover: (id: string, path: string | null) => Promise<void>
   deletePlaylist: (id: string) => Promise<void>
   addSongsToPlaylist: (id: string, paths: string[]) => Promise<number>
   removeSongFromPlaylist: (id: string, path: string) => Promise<void>
@@ -64,6 +65,18 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
       playlists: s.playlists.map((p) => (p.id === id ? { ...p, name } : p)),
     }))
     void get().fetchPlaylists()
+  },
+
+  setPlaylistCover: async (id, path) => {
+    await api.setPlaylistCover(id, path)
+    log('切换歌单封面', path ? fileNameFromPath(path) : '恢复默认封面')
+    // 非空先本地更新封面立即生效，再由后端摘要刷新（恢复默认时由摘要给出首曲）
+    if (path) {
+      set((s) => ({
+        playlists: s.playlists.map((p) => (p.id === id ? { ...p, cover_path: path } : p)),
+      }))
+    }
+    await get().fetchPlaylists()
   },
 
   deletePlaylist: async (id) => {

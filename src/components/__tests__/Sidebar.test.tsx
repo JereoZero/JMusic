@@ -1,10 +1,12 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '../../test/utils'
 import Sidebar from '../Sidebar'
 import type { ViewType } from '../../types'
 import { APP_CONFIG } from '../../config'
 import { getPrimaryColor } from '../../stores/themeStore'
 import { getOnPrimary } from '../../config/themes'
+import { useUpdateStore } from '../../stores/updateStore'
+import { useUiStore } from '../../stores/uiStore'
 
 describe('Sidebar', () => {
   const defaultProps = {
@@ -12,6 +14,10 @@ describe('Sidebar', () => {
     onViewChange: vi.fn(),
     onToggleSettings: vi.fn(),
   }
+
+  beforeEach(() => {
+    useUiStore.setState({ sidebarCollapsed: false })
+  })
 
   it('应该正确渲染 Logo', () => {
     render(<Sidebar {...defaultProps} />)
@@ -125,6 +131,59 @@ describe('Sidebar', () => {
     it('未传 onBlankClick 时点击空白处不报错', () => {
       const { container } = render(<Sidebar {...defaultProps} />)
       expect(() => fireEvent.click(container.firstElementChild as HTMLElement)).not.toThrow()
+    })
+  })
+
+  describe('右键收起为圆球图标侧栏', () => {
+    it('右键侧栏收起为仅 Logo 与图标圆球的窄侧栏，再次右键恢复', () => {
+      const { container } = render(<Sidebar {...defaultProps} />)
+      const root = container.firstElementChild as HTMLElement
+      expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
+      expect(root.className).toContain('w-48')
+
+      fireEvent.contextMenu(root)
+      expect(useUiStore.getState().sidebarCollapsed).toBe(true)
+      expect(root).toHaveAttribute('data-sidebar-collapsed', 'true')
+      expect(root.className).toContain('w-[68px]')
+      expect(screen.getByRole('button', { name: '专辑' }).className).toContain('h-11')
+      expect(screen.getByRole('button', { name: '专辑' }).className).toContain('w-11')
+      expect(screen.getByText('JLocal').closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(
+        screen.getByRole('button', { name: '本地音乐' }).querySelector('span[aria-hidden="true"]')
+      ).toHaveTextContent('本地音乐')
+
+      fireEvent.contextMenu(root)
+      expect(useUiStore.getState().sidebarCollapsed).toBe(false)
+      expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
+    })
+
+    it('悬停 / 聚焦导航项会触发对应视图预加载', () => {
+      const onPrefetchView = vi.fn()
+      render(<Sidebar {...defaultProps} onPrefetchView={onPrefetchView} />)
+      const albums = screen.getByRole('button', { name: '专辑' })
+      fireEvent.pointerEnter(albums)
+      fireEvent.focus(screen.getByRole('button', { name: '设置' }))
+      expect(onPrefetchView).toHaveBeenCalledWith('albums')
+      expect(onPrefetchView).toHaveBeenCalledWith('settings')
+    })
+  })
+  describe('更新提示', () => {
+    it('检测到新版本时在设置按钮显示红点', () => {
+      useUpdateStore.setState({
+        updateInfo: {
+          hasUpdate: true,
+          latestVersion: '9.9.9',
+          currentVersion: APP_CONFIG.version,
+          releaseUrl: 'https://github.com/JereoZero/JMusic/releases',
+          releaseNotes: '',
+          publishedAt: '',
+          source: 'release',
+          isPrerelease: false,
+        },
+      })
+      const { container } = render(<Sidebar {...defaultProps} />)
+      expect(container.querySelector('[data-update-badge]')).toBeInTheDocument()
+      useUpdateStore.setState({ updateInfo: null })
     })
   })
 })

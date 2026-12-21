@@ -2,6 +2,7 @@
 node_modules/
 
 # Build outputs
+*.tsbuildinfo
 dist/
 out/
 src-tauri/target/

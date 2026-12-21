@@ -17,11 +17,11 @@ export interface UiScaleConfig {
 }
 
 export const UI_SCALE_CONFIG: Record<UiScale, UiScaleConfig> = {
-  xsmall: { label: '极小', description: '0.6× 极紧凑', zoom: 0.625 },
-  small: { label: '紧凑', description: '0.8× 紧凑', zoom: 0.8125 },
+  xsmall: { label: '较小', description: '0.7× 最小', zoom: 0.7 },
+  small: { label: '紧凑', description: '0.85× 紧凑', zoom: 0.85 },
   medium: { label: '标准', description: '1.0× 默认', zoom: 1 },
-  large: { label: '放大', description: '1.25× 大', zoom: 1.25 },
-  xlarge: { label: '极大', description: '1.5× 最大', zoom: 1.5 },
+  large: { label: '放大', description: '1.15× 放大', zoom: 1.15 },
+  xlarge: { label: '较大', description: '1.3× 最大', zoom: 1.3 },
 }
 
 export const UI_SCALE_ORDER: UiScale[] = ['xsmall', 'small', 'medium', 'large', 'xlarge']
@@ -29,6 +29,10 @@ export const UI_SCALE_ORDER: UiScale[] = ['xsmall', 'small', 'medium', 'large', 
 interface UiState {
   scale: UiScale
   setScale: (scale: UiScale) => void
+  /** 左侧栏是否收起为仅图标 / Logo 的圆球导航栏（右键侧栏切换，持久化） */
+  sidebarCollapsed: boolean
+  setSidebarCollapsed: (collapsed: boolean) => void
+  toggleSidebarCollapsed: () => void
 }
 
 export const useUiStore = create<UiState>()(
@@ -36,6 +40,9 @@ export const useUiStore = create<UiState>()(
     (set) => ({
       scale: 'medium',
       setScale: (scale) => set({ scale }),
+      sidebarCollapsed: false,
+      setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+      toggleSidebarCollapsed: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
     }),
     { name: 'ui-scale-storage' }
   )

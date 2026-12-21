@@ -9,14 +9,23 @@ import {
   Minimize2,
   SkipBack,
   SkipForward,
+  Heart,
+  Eye,
+  EyeOff,
+  ListPlus,
 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { usePlayerStore } from '../stores/playerStore'
 import { useCoverStore } from '../stores/coverStore'
 import { useSongCover } from '../hooks/useSongCover'
+import { useSmoothedColor } from '../hooks/useSmoothedColor'
 import { CLOSE_LYRICS_EVENT } from '../hooks'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
+import { useLibraryStore } from '../stores/libraryStore'
+import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { anchorFromElement } from '../utils/anchor'
 import { useEntityNavStore } from '../stores/entityNavStore'
 import { albumKeyOfSong } from '../utils/albums'
 import { artistKeyOfName, parseArtists } from '../utils/artists'
@@ -33,11 +42,21 @@ import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { formatDuration } from '../utils/format'
 import { ProgressBar } from '../components/player'
 import LyricsWindowsImmersive from '../components/player/LyricsWindowsImmersive'
+import CrossfadeImage from '../components/CrossfadeImage'
+import { buildFlatLyricsPalette } from '../utils/lyricsPalette'
 import {
   readImmersiveLyricsStyle,
   writeImmersiveLyricsStyle,
   type ImmersiveLyricsStyle,
 } from '../utils/lyricsStyle'
+import {
+  useLyricOffsetValue,
+  setLyricOffsetMs as changeLyricOffsetMs,
+  formatLyricOffset,
+  LYRIC_OFFSET_STEP_MS,
+  MIN_LYRIC_OFFSET_MS,
+  MAX_LYRIC_OFFSET_MS,
+} from '../hooks/useLyricOffset'
 
 /** 歌词字号（非当前行 px）：右键歌词区可调，持久化到 localStorage */
 const LYRIC_FONT_SIZE_KEY = 'jlocal:lyrics-font-size'
@@ -46,6 +65,17 @@ const MIN_LYRIC_FONT_SIZE = 16
 const MAX_LYRIC_FONT_SIZE = 40
 /** 当前高亮行相对普通行的放大倍率（保持与原先 30/24 的视觉比例一致） */
 const CURRENT_LINE_SCALE = 1.25
+
+/** 放大歌词界面风格选项：右上角一排小圆点，后续新增歌词格式只需往这里追加 */
+const IMMERSIVE_STYLE_OPTIONS: Array<{
+  value: ImmersiveLyricsStyle
+  label: string
+  ariaLabel: string
+}> = [
+  { value: 'classic', label: '样式1', ariaLabel: '切换到原版歌词界面' },
+  { value: 'windows', label: '样式2', ariaLabel: '切换到 Windows 适配歌词界面' },
+  { value: 'flat-fx', label: '样式3', ariaLabel: '切换到平面特效歌词界面' },
+]
 
 function clampLyricFontSize(size: number): number {
   if (!Number.isFinite(size)) return DEFAULT_LYRIC_FONT_SIZE
@@ -80,6 +110,16 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   const playNext = usePlayerStore((state) => state.playNext)
   const playPrev = usePlayerStore((state) => state.playPrev)
   const navigateEntity = useEntityNavStore((state) => state.navigate)
+  // 沉浸歌词快捷操作：喜欢 / 隐藏 / 加入歌单
+  const toggleLike = useLibraryStore((state) => state.toggleLike)
+  const toggleHidden = useLibraryStore((state) => state.toggleHidden)
+  const isLiked = useLibraryStore((state) =>
+    currentSong ? state.likedPaths.has(currentSong.path) : false
+  )
+  const isHidden = useLibraryStore((state) =>
+    currentSong ? state.hiddenPaths.has(currentSong.path) : false
+  )
+  const openAddToPlaylist = usePlaylistDialogStore((state) => state.openAdd)
 
   const [lyricLines, setLyricLines] = useState<LyricLine[]>([])
   const [lineIndex, setLineIndex] = useState(-1)
@@ -87,6 +127,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   const [isUserScrolling, setIsUserScrolling] = useState(false)
   const [isMouseOverLyrics, setIsMouseOverLyrics] = useState(false)
   const [lyricFontSize, setLyricFontSize] = useState(readLyricFontSize)
+  const lyricOffsetMs = useLyricOffsetValue()
   const [fontMenu, setFontMenu] = useState<{ x: number; y: number } | null>(null)
   // 沉浸全屏歌词：独立内部状态，只影响本视图渲染方式，不改动 App 的侧栏 / 底栏状态
   const [isImmersive, setIsImmersive] = useState(false)
@@ -116,8 +157,16 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
 
   // C8 修复：订阅全局 coverStore，避免独立调用 useSongCover+useAlbumColor
   const coverBase64 = useCoverStore((s) => s.cover)
-  const bgColor = useCoverStore((s) => s.colors.lyrics) || '#181818'
+  const coverStorePath = useCoverStore((s) => s.path)
+  const coverStoreLoading = useCoverStore((s) => s.isLoading)
+  const storeLyricsColor = useCoverStore((s) => s.colors.lyrics)
+  const colorsPath = useCoverStore((s) => s.colorsPath)
   const primaryColor = useThemeStore(selectPrimaryColor)
+  const songPath = currentSong?.path ?? null
+  // 切歌瞬间封面/取色是异步的：新颜色未解析完成前传 null，保留当前显示色（不闪回默认黑），
+  // 新颜色到达后再用 useSmoothedColor 在 520ms 内平滑插值；所有派生强调色 / 玻璃底色随它连续变化。
+  const colorTarget = storeLyricsColor ?? (colorsPath === songPath ? '#181818' : null)
+  const bgColor = useSmoothedColor(colorTarget, '#181818')
 
   // 沉浸模式的强调色从专辑主色提亮得到（无封面 / 灰阶封面时回退主题色），
   // 让线条、光晕、当前歌词高亮都和当前专辑封面联动。
@@ -132,11 +181,18 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   }
   const immersiveAccentSoft = colord(immersiveAccent).alpha(0.14).toRgbString()
   const immersiveAccentGlow = colord(immersiveAccent).alpha(0.36).toRgbString()
-  // v2 设计层：专辑色描边 / 当前歌词胶囊底色 / 卡片外发光，统一从 accent 派生
-  const immersiveAccentBorder = colord(immersiveAccent).alpha(0.32).toRgbString()
-  const immersiveAccentLine = colord(immersiveAccent).alpha(0.22).toRgbString()
+  // 平面 / 平面特效歌词的专辑色板：所有底色从专辑主色提亮并混入强调色，避免纯黑面板
+  const flatPalette = buildFlatLyricsPalette(bgColor, immersiveAccent)
+  // 液态玻璃（0.15.1.10）棱彩色散副色：从专辑强调色旋转色相派生，保证和封面同源又不跑偏
+  const immersiveAccent2 = colord(immersiveAccent).rotate(58).lighten(0.1).toHex()
+  const immersiveAccent3 = colord(immersiveAccent).rotate(-68).lighten(0.16).toHex()
+  const immersiveAccentText = colord(immersiveAccent).lighten(0.34).saturate(0.06).toHex()
+  // 播放主按钮在专辑色基础上再提亮一档，避免深色专辑下按钮发暗
+  const immersivePlayBg = colord(immersiveAccent).lighten(0.26).saturate(0.12).toHex()
   const immersiveVars = {
     '--lyrics-accent': immersiveAccent,
+    '--lyrics-accent-2': immersiveAccent2,
+    '--lyrics-accent-3': immersiveAccent3,
     '--lyrics-accent-soft': immersiveAccentSoft,
     '--lyrics-accent-glow': immersiveAccentGlow,
   } as React.CSSProperties
@@ -144,7 +200,17 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   // 歌词页封面是 280×280，coverStore 里的 200px 图会被放大而发糊：
   // 单独取 512px 高清档，拿到前先用 200px 顶上（避免空白闪烁）
   const { cover: hdCover } = useSongCover(currentSong?.path, 'xlarge')
-  const coverSrc = hdCover ?? coverBase64
+  const rawCover = hdCover ?? coverBase64
+  // 切歌时新封面未就绪先保留上一张（CrossfadeImage 负责新旧淡入过渡），
+  // 只有「当前歌曲已加载完且确实没有封面」时才清空回占位图标。
+  const lastCoverRef = useRef<string | null>(null)
+  const coverSettledEmpty = coverStorePath === songPath && !coverStoreLoading && !rawCover
+  if (rawCover) {
+    lastCoverRef.current = rawCover
+  } else if (coverSettledEmpty) {
+    lastCoverRef.current = null
+  }
+  const coverSrc = rawCover ?? (coverSettledEmpty ? null : lastCoverRef.current)
 
   // isPaused 直接派生自 isPlaying，无需独立 state（避免额外渲染）
   const isPaused = !isPlaying
@@ -186,7 +252,16 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
     writeImmersiveLyricsStyle(style)
     useOperationLogStore
       .getState()
-      .log('歌词模式', `切换放大歌词界面：${style === 'windows' ? 'Windows 适配版' : '原版'}`)
+      .log(
+        '歌词模式',
+        `切换放大歌词界面：${
+          style === 'windows'
+            ? 'Windows 适配版 · 平面'
+            : style === 'flat-fx'
+              ? '平面特效版'
+              : '原版'
+        }`
+      )
   }, [])
 
   const handleExitImmersive = useCallback(() => {
@@ -223,27 +298,19 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
     }
   }, [])
 
-  // Esc 也走退场动画；capture 阶段先于全局 ESC 热键（清空搜索 / 退出设置）
-  // 字号右键菜单开着时，第一次 Esc 只关菜单，不退出歌词页
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      if (fontMenuOpenRef.current) {
-        setFontMenu(null)
-        return
-      }
-      // Esc 在沉浸模式先退回正常歌词页，不直接关闭歌词
-      if (isImmersiveRef.current) {
-        if (!immersiveLeavingRef.current) handleExitImmersive()
-        return
-      }
-      handleClose()
+  // Esc 走全局分层栈 + 退场动画；字号右键菜单开着时，第一次 Esc 只关菜单
+  useEscapeLayer(true, () => {
+    if (fontMenuOpenRef.current) {
+      setFontMenu(null)
+      return
     }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [handleClose, handleExitImmersive])
+    // Esc 在沉浸模式先退回正常歌词页，不直接关闭歌词
+    if (isImmersiveRef.current) {
+      if (!immersiveLeavingRef.current) handleExitImmersive()
+      return
+    }
+    handleClose()
+  })
 
   // 外部请求关闭（如点击左侧栏空白处）：同样走退场动画，而不是被 App 直接卸载
   useEffect(() => {
@@ -266,7 +333,8 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
     const computeLineIndex = (currentTime: number) => {
       const lines = lyricLinesRef.current
       if (lines.length === 0) return -1
-      const timeMs = currentTime * 1000
+      // 偏移正值 = 歌词延后显示：用更早的音频时间查行，当前行变化得晚 0.5s
+      const timeMs = currentTime * 1000 - lyricOffsetMs
       // 找最大的 i 使得 lines[i].time <= timeMs
       let lo = 0,
         hi = lines.length - 1,
@@ -300,7 +368,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
       }
     })
     return unsubscribe
-  }, [lyricLines])
+  }, [lyricLines, lyricOffsetMs])
 
   useEffect(() => {
     const songPath = currentSong?.path
@@ -364,30 +432,37 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
     el.style.transform = `translateY(${autoOffsetRef.current + manualOffsetRef.current}px)`
   }, [])
 
+  // 把当前行重新对齐到视口中心，并应用到内容容器
+  const syncCurrentLineTransform = useCallback(
+    (transition: string, resetManual: boolean) => {
+      const container = lyricsContainerRef.current
+      if (!container) return
+
+      // ref 可能因 motion.div 设置时机问题为 null，用 querySelector 兜底
+      let line: HTMLElement | null = currentLineRef.current
+      if (!line) {
+        line = container.querySelector(`[data-line-index="${lineIndex}"]`)
+      }
+      if (!line) return
+
+      // offsetTop 是布局位置，不受 transform 影响（transform 是视觉变换）
+      // container 是 offsetParent（有 position: relative）
+      const lineCenter = line.offsetTop + line.offsetHeight / 2
+      const containerCenter = container.clientHeight / 2
+      autoOffsetRef.current = containerCenter - lineCenter
+      if (resetManual) manualOffsetRef.current = 0
+      applyTransform(transition)
+    },
+    [applyTransform, lineIndex]
+  )
+
   // 自动平移歌词内容：让当前行固定在容器中间（高亮不动，内容流动）
   // 依赖 lyricLines：歌词加载完成时也触发，解决"进入页面不滚动"问题
   useEffect(() => {
     if (isUserScrolling) return
     if (lyricLines.length === 0) return
-
-    const container = lyricsContainerRef.current
-    if (!container) return
-
-    // ref 可能因 motion.div 设置时机问题为 null，用 querySelector 兜底
-    let line: HTMLElement | null = currentLineRef.current
-    if (!line) {
-      line = container.querySelector(`[data-line-index="${lineIndex}"]`)
-    }
-    if (!line) return
-
-    // offsetTop 是布局位置，不受 transform 影响（transform 是视觉变换）
-    // container 是 offsetParent（有 position: relative）
-    const lineCenter = line.offsetTop + line.offsetHeight / 2
-    const containerCenter = container.clientHeight / 2
-    autoOffsetRef.current = containerCenter - lineCenter
-    manualOffsetRef.current = 0
     // 重力落定曲线：切行 / 调字号后歌词流快起慢停地滑到中间
-    applyTransform('transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)')
+    syncCurrentLineTransform('transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)', true)
   }, [
     lineIndex,
     isUserScrolling,
@@ -395,7 +470,35 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
     lyricFontSize,
     isImmersive,
     immersiveStyle,
-    applyTransform,
+    syncCurrentLineTransform,
+  ])
+
+  // 窗口尺寸变化 / 切换 immersive 布局时重新居中对齐，避免高亮行被挤出可视区
+  useEffect(() => {
+    const container = lyricsContainerRef.current
+    if (!container || typeof ResizeObserver === 'undefined') return
+    let rafId = 0
+    const observer = new ResizeObserver(() => {
+      if (isUserScrolling || lyricLinesRef.current.length === 0) return
+      cancelAnimationFrame(rafId)
+      rafId = requestAnimationFrame(() => {
+        syncCurrentLineTransform('transform 0.2s ease-out', false)
+      })
+    })
+    // 测试环境的 ResizeObserver 桩可能不完整
+    if (typeof observer?.observe !== 'function') return
+    observer.observe(container)
+    return () => {
+      cancelAnimationFrame(rafId)
+      observer.disconnect()
+    }
+  }, [
+    isUserScrolling,
+    isImmersive,
+    immersiveStyle,
+    lyricLines.length,
+    lyricFontSize,
+    syncCurrentLineTransform,
   ])
 
   // 事件委托：单一 onClick 处理所有歌词行点击
@@ -405,7 +508,8 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
       const timeStr = target.dataset.time
       if (timeStr) {
         // clamp 到 [0, duration]，防止异常 LRC 时间戳 seek 到无效位置
-        const rawTime = Number(timeStr) / 1000
+        // 跳转时间要把歌词偏移补回来：延后 0.5s 时实际应 seek 到 时间戳 + 0.5s
+        const rawTime = Number(timeStr) / 1000 + lyricOffsetMs / 1000
         const maxTime = currentSong?.duration ?? 0
         const clampedTime =
           maxTime > 0 ? Math.max(0, Math.min(maxTime, rawTime)) : Math.max(0, rawTime)
@@ -413,7 +517,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
         useOperationLogStore.getState().log('歌词跳转', `→ ${clampedTime.toFixed(1)}s`)
       }
     },
-    [seek, currentSong]
+    [seek, currentSong, lyricOffsetMs]
   )
 
   const handleCoverClick = useCallback(async () => {
@@ -450,12 +554,12 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
     }
   }, [])
 
-  // 歌词区右键：在指针处打开字号调节浮层（夹到视口内，不被窗口边缘裁掉）
+  // 歌词区右键：在指针处打开字号 / 偏移调节浮层（夹到视口内，不被窗口边缘裁掉）
   const handleLyricsContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    const MENU_W = 272
-    const MENU_H = 124
+    const MENU_W = 288
+    const MENU_H = 226
     setFontMenu({
       x: Math.max(8, Math.min(e.clientX, window.innerWidth - MENU_W - 8)),
       y: Math.max(8, Math.min(e.clientY, window.innerHeight - MENU_H - 8)),
@@ -559,162 +663,163 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   const artistNames = parseArtists(currentSong.artist)
   const artist = artistNames.length ? artistNames.join(' / ') : '未知歌手'
   const songDuration = (duration && duration > 0 ? duration : currentSong.duration) || 0
+  const lyricProgress =
+    lyricLines.length > 1
+      ? Math.max(0, Math.min(1, Math.max(0, lineIndex) / (lyricLines.length - 1)))
+      : 0
 
   /** 标准歌词界面的简洁字号调节：只保留一个减号和一个加号，正常 / 沉浸模式共用 */
-  const renderFontSizeControls = (glass: boolean) => (
-    <div
-      data-no-drag
-      className={cn(
-        'flex items-center gap-0.5 p-1 rounded-full border transition-colors duration-300',
-        glass
-          ? 'lyrics-glass-chip border-white/[0.16] text-white/80'
-          : 'border-white/10 bg-black/25 text-zinc-300'
-      )}
-    >
-      <Tooltip label="缩小歌词">
-        <button
-          type="button"
-          data-no-drag
-          aria-label="缩小歌词"
-          disabled={lyricFontSize <= MIN_LYRIC_FONT_SIZE}
-          onClick={() => changeLyricFontSize(lyricFontSize - 2)}
-          className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 hover:text-white active:scale-90 transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none"
-        >
-          <Minus size={15} />
-        </button>
-      </Tooltip>
-      <span aria-hidden="true" className="w-px h-4 bg-white/10" />
-      <Tooltip label="放大歌词">
-        <button
-          type="button"
-          data-no-drag
-          aria-label="放大歌词"
-          disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
-          onClick={() => changeLyricFontSize(lyricFontSize + 2)}
-          className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 hover:text-white active:scale-90 transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none"
-        >
-          <Plus size={15} />
-        </button>
-      </Tooltip>
-    </div>
-  )
-
-  /**
-   * 放大歌词右下角控制组：风格切换（原版 / Win 版）+ 字号减 / 加。
-   * 原版布局空间窄，竖排叠放避免压到居中播放条；Windows 版内嵌在底栏右侧横排。
-   */
-  const renderImmersiveControls = (winStyle: boolean, stacked: boolean) => (
-    <div
-      data-no-drag
-      className={cn('flex items-center gap-2', stacked && 'flex-col items-end gap-2')}
-    >
+  const renderFontSizeControls = (variant: 'classic' | 'flat' | 'normal') => {
+    const btnClass =
+      'w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/15 hover:text-white active:scale-90 transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none'
+    return (
       <div
-        role="group"
-        aria-label="放大歌词界面风格"
+        data-no-drag
         className={cn(
-          'flex items-center gap-0.5 rounded-full border p-0.5',
-          winStyle ? 'border-white/[0.10] bg-[#11141b]/75' : 'lyrics-glass-chip border-white/[0.16]'
+          'flex items-center gap-0.5 p-1 border transition-colors duration-300',
+          variant !== 'normal' && 'lg-glass relative rounded-full border-white/20 text-white/85',
+          variant === 'normal' && 'rounded-full border-white/10 bg-black/25 text-zinc-300'
         )}
       >
-        <Tooltip label="原版：玻璃光晕与黑胶舞台（macOS 风格）">
+        <Tooltip label="缩小歌词">
           <button
             type="button"
             data-no-drag
-            aria-label="切换到原版歌词界面"
-            aria-pressed={immersiveStyle === 'classic'}
-            onClick={() => changeImmersiveStyle('classic')}
-            className={cn(
-              'h-7 cursor-pointer rounded-full px-2.5 text-[11px] font-semibold transition-[color,background-color,transform] duration-200 active:scale-95',
-              immersiveStyle === 'classic'
-                ? 'text-white'
-                : 'text-white/55 hover:bg-white/10 hover:text-white'
-            )}
-            style={
-              immersiveStyle === 'classic'
-                ? {
-                    backgroundColor: immersiveAccent,
-                    color: getOnPrimary(immersiveAccent),
-                  }
-                : undefined
-            }
+            aria-label="缩小歌词"
+            disabled={lyricFontSize <= MIN_LYRIC_FONT_SIZE}
+            onClick={() => changeLyricFontSize(lyricFontSize - 2)}
+            className={btnClass}
           >
-            原版
+            <Minus size={15} />
           </button>
         </Tooltip>
-        <Tooltip label="Win 版：适配 Windows 原生标题栏的极简布局">
+        <span aria-hidden="true" className="w-px h-4 bg-white/10" />
+        <Tooltip label="放大歌词">
           <button
             type="button"
             data-no-drag
-            aria-label="切换到 Windows 适配歌词界面"
-            aria-pressed={immersiveStyle === 'windows'}
-            onClick={() => changeImmersiveStyle('windows')}
-            className={cn(
-              'h-7 cursor-pointer rounded-full px-2.5 text-[11px] font-semibold transition-[color,background-color,transform] duration-200 active:scale-95',
-              immersiveStyle === 'windows'
-                ? 'text-white'
-                : 'text-white/55 hover:bg-white/10 hover:text-white'
-            )}
-            style={
-              immersiveStyle === 'windows'
-                ? {
-                    backgroundColor: immersiveAccent,
-                    color: getOnPrimary(immersiveAccent),
-                  }
-                : undefined
-            }
+            aria-label="放大歌词"
+            disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
+            onClick={() => changeLyricFontSize(lyricFontSize + 2)}
+            className={btnClass}
           >
-            Win 版
+            <Plus size={15} />
           </button>
         </Tooltip>
       </div>
-      {renderFontSizeControls(true)}
+    )
+  }
+
+  /** 放大歌词界面风格切换：一排小圆点，放右上角；后续新格式只追加选项 */
+  const renderImmersiveStyleDots = () => (
+    <div
+      role="group"
+      aria-label="放大歌词界面风格"
+      data-no-drag
+      className="lg-glass relative flex items-center gap-0.5 rounded-full p-1"
+    >
+      {IMMERSIVE_STYLE_OPTIONS.map((option) => {
+        const active = immersiveStyle === option.value
+        return (
+          <Tooltip key={option.value} label={option.label} side="bottom" align="right">
+            <button
+              type="button"
+              data-no-drag
+              aria-label={option.ariaLabel}
+              aria-pressed={active}
+              onClick={() => changeImmersiveStyle(option.value)}
+              className="flex h-5 w-5 items-center justify-center rounded-full transition-transform duration-200 hover:scale-115 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'rounded-full transition-[background-color,box-shadow,transform] duration-200',
+                  active ? 'h-2.5 w-2.5 scale-105' : 'h-2 w-2 bg-white/35 hover:bg-white/65'
+                )}
+                style={
+                  active
+                    ? {
+                        backgroundColor: immersiveAccent,
+                        boxShadow: `0 0 12px ${immersiveAccentGlow}, inset 0 1px 2px rgba(255,255,255,0.85)`,
+                      }
+                    : undefined
+                }
+              />
+            </button>
+          </Tooltip>
+        )
+      })}
     </div>
   )
 
   /** 歌词滚动区：正常歌词页与沉浸全屏共用同一套 DOM 引用 / 滚轮 / 点击 / 右键逻辑 */
-  const renderLyricsPane = (variant: 'normal' | 'classic' | 'windows') => {
+  const renderLyricsPane = (variant: 'normal' | 'classic' | 'windows' | 'flat-fx') => {
     const immersive = variant !== 'normal'
-    const winStyle = variant === 'windows'
+    const fxStyle = variant === 'flat-fx'
+    const winStyle = variant === 'windows' || fxStyle
     return (
       <div
         className={cn(
           'relative h-full min-w-0 flex-1 flex flex-col',
           winStyle
-            ? 'lyrics-win-lyrics rounded-[20px] border overflow-hidden'
+            ? cn(
+                'lyrics-flat-lyrics lyrics-liquid-lyrics lg-glass rounded-[32px] overflow-hidden',
+                fxStyle && 'lyrics-liquid-fx'
+              )
             : immersive
-              ? 'lyrics-immersive-panel rounded-[34px] border overflow-hidden'
+              ? 'lyrics-immersive-panel lg-glass rounded-[38px] overflow-hidden'
               : 'py-8 z-10'
         )}
         style={
           winStyle
             ? {
-                background:
-                  'linear-gradient(180deg, rgba(255,255,255,0.075) 0%, rgba(255,255,255,0.032) 100%)',
-                borderColor: 'rgba(255,255,255,0.10)',
-                boxShadow:
-                  'inset 0 1px 0 rgba(255,255,255,0.14), 0 24px 60px -34px rgba(0,0,0,0.8)',
+                backgroundColor: colord(flatPalette.panel).alpha(0.18).toRgbString(),
+                backgroundImage: `radial-gradient(110% 100% at 0% 0%, ${colord(immersiveAccent).alpha(0.09).toRgbString()} 0%, transparent 52%), linear-gradient(180deg, rgba(255,255,255,0.065) 0%, rgba(255,255,255,0.024) 100%)`,
+                borderColor: fxStyle
+                  ? colord(immersiveAccent).alpha(0.24).toRgbString()
+                  : 'rgba(255, 255, 255, 0.16)',
+                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.62), inset 0 -1px 0 rgba(255,255,255,0.08), 0 28px 64px -30px rgba(0,0,0,0.5), 0 0 56px -40px ${immersiveAccentGlow}`,
               }
             : immersive
               ? {
-                  background: `radial-gradient(120% 82% at 88% 0%, ${immersiveAccentSoft} 0%, transparent 46%), linear-gradient(150deg, rgba(255,255,255,0.135) 0%, rgba(255,255,255,0.04) 32%, rgba(255,255,255,0.022) 66%, rgba(255,255,255,0.075) 100%)`,
-                  borderColor: immersiveAccentBorder,
-                  boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), inset 0 0 0 1px rgba(255,255,255,0.035), 0 44px 100px -44px rgba(0,0,0,0.85), 0 0 100px -60px ${immersiveAccentGlow}`,
+                  backgroundColor: 'rgba(255,255,255,0.035)',
+                  backgroundImage: `radial-gradient(90% 70% at 92% 0%, ${colord(immersiveAccent).alpha(0.1).toRgbString()} 0%, transparent 56%), radial-gradient(70% 65% at 0% 100%, ${colord(immersiveAccent).alpha(0.06).toRgbString()} 0%, transparent 52%), linear-gradient(180deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.026) 100%)`,
+                  borderColor: 'rgba(255,255,255,0.16)',
+                  boxShadow: `inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.08), 0 30px 72px -32px rgba(0,0,0,0.52), 0 0 84px -56px ${immersiveAccentGlow}`,
                 }
               : undefined
         }
         onContextMenu={handleLyricsContextMenu}
         data-no-drag={immersive ? 'true' : undefined}
       >
+        {fxStyle && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            {/* 液态特效：焦散光斑 + 漂浮棱彩玻璃带 + 折射光丝 */}
+            <div
+              className="lg-caustic lg-caustic-b"
+              style={{ left: '82%', top: '30%', width: '34vw', height: '34vw' }}
+            />
+            <div
+              className="lg-ribbon lg-ribbon-b"
+              style={{ top: '38%', left: '-42%', opacity: 0.22 }}
+            />
+            <div className="lg-light-streak" style={{ left: '71%', top: '-25%', height: '150%' }} />
+            <div
+              className="lg-droplet"
+              style={{ right: '8%', top: '18%', width: 74, height: 74, animationDelay: '-3s' }}
+            />
+          </div>
+        )}
         {immersive && !winStyle && (
           <>
-            {/* 玻璃白细线：上下回光 + 左侧专辑色光丝（顶部短光丝更亮，形成层次） */}
+            {/* 玻璃白细线：顶部回光 + 左侧专辑色光丝 */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent"
+              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent"
+              className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent via-white/12 to-transparent"
             />
             <div
               aria-hidden="true"
@@ -725,10 +830,28 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute left-0 top-14 h-24 w-[2px]"
+              className="pointer-events-none absolute left-0 top-14 h-28 w-[2px]"
               style={{
                 background: `linear-gradient(to bottom, transparent, ${immersiveAccent}, transparent)`,
-                boxShadow: `0 0 18px ${immersiveAccentGlow}`,
+                boxShadow: `0 0 20px ${immersiveAccentGlow}`,
+              }}
+            />
+
+            {/* 顶 / 底柔和遮罩：防止滚动经过的歌词与信息条、提示条挤在一起 */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32"
+              style={{
+                background:
+                  'linear-gradient(to bottom, rgba(8,10,26,0.97) 0%, rgba(8,10,26,0.9) 42%, rgba(8,10,26,0.46) 72%, transparent 100%)',
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-24"
+              style={{
+                background:
+                  'linear-gradient(to top, rgba(8,10,26,0.94) 0%, rgba(8,10,26,0.76) 38%, rgba(8,10,26,0.3) 72%, transparent 100%)',
               }}
             />
 
@@ -737,16 +860,27 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
               <div className="flex items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{
-                    backgroundColor: immersiveAccent,
-                    boxShadow: `0 0 10px ${immersiveAccent}`,
-                  }}
-                />
-                <span className="text-[10px] font-semibold tracking-[0.30em] text-white/55">
-                  LYRIC FLOW
+                  className="relative flex h-2 w-2 items-center justify-center"
+                >
+                  <span
+                    className="lyrics-top-dot-pulse lg-live-dot absolute inset-[-4px] rounded-full"
+                    style={{ backgroundColor: immersiveAccentSoft }}
+                  />
+                  <span
+                    className="relative h-2 w-2 rounded-full"
+                    style={{
+                      backgroundColor: immersiveAccent,
+                      boxShadow: `0 0 12px ${immersiveAccent}`,
+                    }}
+                  />
+                </span>
+                <span className="text-[10px] font-semibold tracking-[0.30em] text-white/70">
+                  LIQUID FLOW
                 </span>
                 <span aria-hidden="true" className="h-px w-6 bg-white/15" />
+                <span className="text-[10px] font-medium tracking-[0.16em] text-white/30">
+                  {isPlaying ? 'PLAYING' : 'PAUSED'}
+                </span>
               </div>
               <div className="flex items-baseline gap-1.5 text-[10px] font-semibold tabular-nums tracking-[0.18em] text-white/35">
                 <span style={{ color: lineIndex >= 0 ? immersiveAccent : undefined }}>
@@ -756,13 +890,27 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                 <span>{String(lyricLines.length).padStart(2, '0')}</span>
               </div>
             </div>
+            {/* 歌词进度细线：顶部信息条下沿的极简进度反馈 */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-9 top-[62px] z-20 h-px overflow-hidden bg-white/[0.06]"
+            >
+              <div
+                className="h-full rounded-full transition-[width] duration-500 ease-out"
+                style={{
+                  width: `${lyricProgress * 100}%`,
+                  background: `linear-gradient(90deg, transparent, ${immersiveAccent})`,
+                  boxShadow: `0 0 10px ${immersiveAccentGlow}`,
+                }}
+              />
+            </div>
 
             {/* 卡片底部提示条：低干扰但保持可读，帮助发现手势 */}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex h-14 items-center justify-between px-9">
-              <span className="text-[10px] tracking-[0.16em] text-white/40">
-                滚轮浏览 · 点击歌词跳转 · 右键调节字号
+              <span className="text-[10px] tracking-[0.16em] text-white/36">
+                滚轮浏览 · 点击歌词跳转 · 右键调节字号与偏移
               </span>
-              <span className="text-[9px] font-semibold tracking-[0.30em] text-white/25">
+              <span className="text-[9px] font-semibold tracking-[0.30em] text-white/22">
                 JLOCAL
               </span>
             </div>
@@ -771,39 +919,81 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
 
         {winStyle && (
           <>
-            {/* Windows 适配版：克制的顶部信息条 + 底部手势提示，不使用玻璃光丝和光晕 */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-12 items-center justify-between px-6">
+            {/* 液态玻璃版：半透明玻璃顶栏按文档流占位，歌词只在其下方独立视口内裁切 */}
+            <div
+              className="pointer-events-none relative z-20 flex h-[50px] flex-shrink-0 items-center justify-between border-b px-6"
+              style={{
+                backgroundColor: colord(flatPalette.band).alpha(0.22).toRgbString(),
+                borderColor: 'rgba(255, 255, 255, 0.14)',
+              }}
+            >
               <div className="flex items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="h-1.5 w-3 rounded-[2px]"
-                  style={{ backgroundColor: immersiveAccent }}
+                  className="h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/40 transition-colors duration-700"
+                  style={{
+                    backgroundColor: immersiveAccent,
+                    boxShadow: `0 0 12px ${immersiveAccentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
+                  }}
                 />
-                <span className="text-[10px] font-semibold tracking-[0.14em] text-white/55">
-                  歌词
+                <span className="text-[10px] font-black tracking-[0.20em] text-white/72">
+                  LYRICS
                 </span>
-                <span aria-hidden="true" className="h-3 w-px bg-white/10" />
-                <span className="text-[10px] tabular-nums tracking-[0.08em] text-white/35">
+                <span aria-hidden="true" className="h-3 w-px bg-white/15" />
+                <span className="text-[10px] tabular-nums tracking-[0.08em] text-white/45">
                   第 {Math.max(1, lineIndex + 1)} / {Math.max(1, lyricLines.length)} 行
                 </span>
               </div>
-              <span className="text-[10px] font-medium tracking-[0.08em] text-white/30">
-                WINDOWS 适配
-              </span>
+              {fxStyle ? (
+                <span
+                  className="lg-glass relative rounded-full px-2.5 py-1 text-[9px] font-black tracking-[0.18em] text-white/90"
+                  style={{
+                    backgroundColor: colord(immersiveAccent).alpha(0.12).toRgbString(),
+                    borderColor: colord(immersiveAccent).alpha(0.24).toRgbString(),
+                  }}
+                >
+                  LIQUID FX
+                </span>
+              ) : (
+                <span className="lg-glass relative rounded-full px-2.5 py-1 text-[9px] font-bold tracking-[0.20em] text-white/70">
+                  LIQUID
+                </span>
+              )}
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-6 bottom-[-1px] h-[2px] overflow-hidden rounded-full bg-white/[0.08]"
+              >
+                <div
+                  className="h-full rounded-full transition-[width] duration-500 ease-out"
+                  style={{
+                    width: `${lyricProgress * 100}%`,
+                    background: `linear-gradient(90deg, transparent, ${immersiveAccent})`,
+                    boxShadow: `0 0 10px ${immersiveAccentGlow}`,
+                  }}
+                />
+              </div>
             </div>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex h-10 items-center justify-between px-6">
-              <span className="text-[10px] tracking-[0.06em] text-white/35">
-                滚轮浏览 · 点击歌词跳转 · 右键调节字号
+            <div
+              className="pointer-events-none relative z-20 order-last flex h-10 flex-shrink-0 items-center justify-between border-t px-6"
+              style={{
+                backgroundImage:
+                  'linear-gradient(to top, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015))',
+                borderColor: 'rgba(255, 255, 255, 0.12)',
+              }}
+            >
+              <span className="text-[10px] tracking-[0.06em] text-white/38">
+                滚轮浏览 · 点击歌词跳转 · 右键调节字号与偏移
               </span>
-              <span className="text-[10px] font-medium text-white/25">Jlocal</span>
+              <span className="text-[10px] font-black tracking-[0.16em] text-white/28">JLOCAL</span>
             </div>
           </>
         )}
 
         <div
           ref={lyricsContainerRef}
+          data-lyrics-scroll=""
           className={cn(
-            'flex-1 overflow-hidden relative',
+            'flex-1 min-h-0 overflow-hidden relative',
             winStyle ? 'px-5' : immersive ? 'px-[4.5vw]' : 'px-8'
           )}
           onWheel={handleWheel}
@@ -815,7 +1005,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
           <div
             className={cn(
               'h-full overflow-hidden',
-              winStyle ? 'lyrics-win-fade' : immersive && 'lyrics-immersive-fade'
+              winStyle ? 'lyrics-flat-fade' : immersive && 'lyrics-immersive-fade'
             )}
           >
             {isLoading ? (
@@ -850,7 +1040,9 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                 ref={contentRef}
                 className={
                   winStyle
-                    ? 'py-36 text-center'
+                    ? fxStyle
+                      ? 'px-4 py-28 text-left'
+                      : 'py-40 text-center'
                     : immersive
                       ? 'py-44 text-center'
                       : 'py-32 text-center'
@@ -866,6 +1058,172 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                     opacity = Math.max(0, 1 - (distance - 2) * 0.15)
                   }
 
+                  // 平面 / 平面特效：只有正在播放的歌词特别大，其余歌词保持小而克制；
+                  // 经典 / 普通歌词页继续使用胶囊高亮。
+                  if (winStyle) {
+                    const heroSize = fxStyle
+                      ? Math.max(42, Math.min(112, Math.round(lyricFontSize * 3.0)))
+                      : Math.max(40, Math.min(100, Math.round(lyricFontSize * 2.65)))
+                    const idleSize = Math.max(13, Math.round(lyricFontSize * 0.7))
+                    const lineNo = String(index + 1).padStart(2, '0')
+                    const totalNo = String(Math.max(1, lyricLines.length)).padStart(2, '0')
+
+                    if (fxStyle) {
+                      return (
+                        <div
+                          key={`${line.time}-${index}`}
+                          data-time={line.time}
+                          data-line-index={index}
+                          data-playing={isCurrent ? isPlaying : undefined}
+                          ref={isCurrent ? currentLineRef : null}
+                          onClick={handleLyricClick}
+                          className={cn(
+                            'relative cursor-pointer group',
+                            isCurrent ? 'lyrics-fx-hero-line py-4' : 'px-0 py-1.5'
+                          )}
+                          style={{
+                            fontSize: isCurrent ? heroSize : idleSize,
+                            ...(isCurrent ? {} : opacity < 1 ? { opacity } : {}),
+                          }}
+                        >
+                          {isCurrent ? (
+                            <div className="relative">
+                              <span
+                                aria-hidden="true"
+                                className="lg-current-halo"
+                                style={{
+                                  background: `radial-gradient(ellipse at center, ${immersiveAccentGlow}, transparent 72%)`,
+                                }}
+                              />
+                              <span className="lg-hero-label relative mb-3 inline-flex items-center gap-2.5 rounded-full px-3 py-1.5 text-[10px] font-black tracking-[0.24em] text-white/75">
+                                <span
+                                  aria-hidden="true"
+                                  className="h-2 w-2 flex-shrink-0 rounded-full border border-white/50"
+                                  style={{
+                                    backgroundColor: immersiveAccent,
+                                    boxShadow: `0 0 12px ${immersiveAccentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
+                                  }}
+                                />
+                                <span style={{ color: immersiveAccentText }}>NOW SINGING</span>
+                                <span aria-hidden="true" className="text-white/30">
+                                  /
+                                </span>
+                                <span className="tabular-nums tracking-[0.14em] text-white/60">
+                                  {lineNo} — {totalNo}
+                                </span>
+                              </span>
+                              <span className="lyrics-fx-hero relative block max-w-full whitespace-pre-wrap break-words font-black leading-[1.05] tracking-[-0.035em]">
+                                <span
+                                  aria-hidden="true"
+                                  className="lyrics-fx-ghost lyrics-fx-ghost-a absolute inset-0 whitespace-pre-wrap break-words"
+                                >
+                                  {line.text}
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className="lyrics-fx-ghost lyrics-fx-ghost-b absolute inset-0 whitespace-pre-wrap break-words"
+                                >
+                                  {line.text}
+                                </span>
+                                <span className="lyrics-fx-main relative z-10 whitespace-pre-wrap break-words">
+                                  {line.text}
+                                </span>
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className="lg-glass relative mt-4 flex h-2.5 w-full max-w-[320px] items-stretch gap-1.5 rounded-full p-0.5"
+                              >
+                                <span
+                                  className="lg-underline-seg w-14 flex-shrink-0"
+                                  style={{
+                                    backgroundColor: immersiveAccent,
+                                    boxShadow: `0 0 14px ${immersiveAccentGlow}`,
+                                  }}
+                                />
+                                <span className="lg-underline-seg w-4 flex-shrink-0 bg-white/85" />
+                                <span className="lg-underline-seg min-w-0 flex-1 bg-white/15" />
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="flex items-start gap-3">
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  'lg-index-pill mt-[0.05em] flex-shrink-0',
+                                  isPast ? 'text-white/32' : 'text-white/55'
+                                )}
+                              >
+                                {lineNo}
+                              </span>
+                              <span
+                                className={cn(
+                                  'inline-block min-w-0 max-w-full whitespace-pre-wrap break-words font-medium leading-[1.5] transition-colors duration-300',
+                                  isPast
+                                    ? 'text-white/28 group-hover:text-white/65'
+                                    : 'text-white/62 group-hover:text-white/95'
+                                )}
+                              >
+                                {line.text}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      )
+                    }
+
+                    return (
+                      <div
+                        key={`${line.time}-${index}`}
+                        data-time={line.time}
+                        data-line-index={index}
+                        data-playing={isCurrent ? isPlaying : undefined}
+                        ref={isCurrent ? currentLineRef : null}
+                        onClick={handleLyricClick}
+                        className={cn(
+                          'relative cursor-pointer group',
+                          isCurrent ? 'lyrics-flat-hero-line px-6 py-5' : 'px-2 py-1.5'
+                        )}
+                        style={{
+                          fontSize: isCurrent ? heroSize : idleSize,
+                          ...(isCurrent ? {} : opacity < 1 ? { opacity } : {}),
+                        }}
+                      >
+                        {isCurrent ? (
+                          <span className="lyrics-flat-hero relative inline-block max-w-full whitespace-pre-wrap break-words font-black leading-[1.12] tracking-[-0.03em]">
+                            <span
+                              aria-hidden="true"
+                              className="lg-current-halo -z-10"
+                              style={{
+                                background: `radial-gradient(ellipse at center, ${immersiveAccentGlow}, transparent 72%)`,
+                              }}
+                            />
+                            <span aria-hidden="true" className="lg-current-slab -z-10" />
+                            <span
+                              aria-hidden="true"
+                              className="lyrics-flat-hero-echo absolute inset-0 whitespace-pre-wrap break-words"
+                            >
+                              {line.text}
+                            </span>
+                            <span className="lyrics-flat-hero-main relative z-10 whitespace-pre-wrap break-words">
+                              {line.text}
+                            </span>
+                          </span>
+                        ) : (
+                          <span
+                            className={cn(
+                              'inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-[1.5] transition-colors duration-300',
+                              isPast
+                                ? 'text-white/32 group-hover:text-white/68'
+                                : 'text-white/62 group-hover:text-white/95'
+                            )}
+                          >
+                            {line.text}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  }
+
                   // C1 修复：motion.div 改 div + CSS transition，避免长歌词每个 motion 注册订阅
                   // H14 修复：移除 filter: blur，仅保留 opacity 渐变，减少 GPU 合成层
                   return (
@@ -875,12 +1233,16 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                       data-line-index={index}
                       ref={isCurrent ? currentLineRef : null}
                       onClick={handleLyricClick}
-                      className="relative mb-1 px-2 py-1.5 cursor-pointer group"
+                      className={cn(
+                        'relative mb-1 py-1.5 cursor-pointer group',
+                        // 沉浸模式左右留出内边距，当前胶囊 scale 放大后边框不会被视口裁掉
+                        immersive ? 'px-7' : 'px-2'
+                      )}
                       style={{
                         fontSize: Math.round(
                           lyricFontSize *
-                            (isCurrent ? (winStyle ? 1.08 : CURRENT_LINE_SCALE) : 1) *
-                            (winStyle ? 1.08 : immersive ? 1.14 : 1)
+                            (isCurrent ? CURRENT_LINE_SCALE : 1) *
+                            (immersive ? 1.14 : 1)
                         ),
                         ...(opacity < 1 ? { opacity } : {}),
                       }}
@@ -888,21 +1250,17 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                       {/* 高亮胶囊贴合歌词文字宽度，而不是整行铺满；文字太长时仍会自动换行 */}
                       <span
                         className={cn(
-                          'relative inline-block max-w-full px-6 py-3 whitespace-pre-wrap break-words',
-                          winStyle ? 'rounded-[14px] px-5 py-2.5' : 'rounded-[26px]',
-                          'transition-[color,transform,background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.2,0,0,1)]',
+                          'relative inline-block max-w-full whitespace-pre-wrap break-words',
                           immersive
-                            ? winStyle
-                              ? isCurrent
-                                ? 'text-white font-semibold border scale-[1.02]'
-                                : isPast
-                                  ? 'text-white/[0.28] group-hover:text-white/50 border border-transparent'
-                                  : 'text-white/[0.58] group-hover:text-white/90 group-hover:bg-white/[0.045] border border-transparent'
-                              : isCurrent
-                                ? 'text-white font-semibold border scale-[1.06]'
-                                : isPast
-                                  ? 'text-white/[0.30] group-hover:text-white/55 border border-transparent'
-                                  : 'text-white/[0.60] group-hover:text-white/90 group-hover:bg-white/[0.04] border border-transparent'
+                            ? 'rounded-[24px] px-6 py-3 leading-[1.42]'
+                            : 'rounded-[26px] px-6 py-3',
+                          'transition-[color,transform,background-color,border-color,box-shadow,text-shadow] duration-500 ease-[cubic-bezier(0.2,0,0,1)]',
+                          immersive
+                            ? isCurrent
+                              ? 'lg-lyric-capsule text-white font-semibold border scale-[1.06]'
+                              : isPast
+                                ? 'text-white/[0.28] group-hover:text-white/55 border border-transparent group-hover:border-white/[0.05]'
+                                : 'text-white/[0.58] group-hover:text-white/92 group-hover:bg-white/[0.045] border border-transparent'
                             : isCurrent
                               ? 'text-white font-semibold scale-110'
                               : isPast
@@ -911,31 +1269,24 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                         )}
                         style={
                           immersive && isCurrent
-                            ? winStyle
-                              ? {
-                                  backgroundColor: immersiveAccentSoft,
-                                  borderColor: immersiveAccentBorder,
-                                }
-                              : {
-                                  backgroundColor: immersiveAccentSoft,
-                                  backgroundImage: `linear-gradient(135deg, ${immersiveAccentLine} 0%, rgba(255,255,255,0.045) 58%, rgba(255,255,255,0.015) 100%)`,
-                                  borderColor: immersiveAccentBorder,
-                                  boxShadow:
-                                    '0 24px 52px -34px rgba(0,0,0,0.9), inset 0 1px 0 rgba(255,255,255,0.14)',
-                                }
+                            ? {
+                                backgroundColor: colord(immersiveAccent).alpha(0.16).toRgbString(),
+                                backgroundImage: `radial-gradient(120% 150% at 8% 0%, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0.06) 34%, transparent 58%), linear-gradient(135deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.055) 42%, rgba(255,255,255,0.1) 100%)`,
+                                borderColor: 'rgba(255,255,255,0.34)',
+                                boxShadow: `0 24px 54px -28px rgba(0,0,0,0.72), 0 0 50px -14px ${immersiveAccentGlow}, inset 0 1.5px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.14)`,
+                                textShadow: `0 2px 20px rgba(0,0,0,0.3), 0 0 30px ${immersiveAccentGlow}`,
+                              }
                             : undefined
                         }
                       >
                         {immersive && isCurrent && (
                           <span
                             aria-hidden="true"
-                            className={cn(
-                              'pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-full',
-                              winStyle ? 'left-[-8px] h-5 w-[3px]' : 'left-[-12px] h-6 w-[3px]'
-                            )}
+                            className="pointer-events-none absolute top-1/2 left-[-14px] h-8 w-[4px] -translate-y-1/2 rounded-full"
                             style={{
+                              background: `linear-gradient(to bottom, rgba(255,255,255,0.75), ${immersiveAccent} 28%, ${immersiveAccent} 72%, transparent)`,
                               backgroundColor: immersiveAccent,
-                              ...(winStyle ? {} : { boxShadow: `0 0 14px ${immersiveAccentGlow}` }),
+                              boxShadow: `0 0 18px ${immersiveAccentGlow}`,
                             }}
                           />
                         )}
@@ -952,6 +1303,8 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
           <AnimatePresence>
             {isUserScrolling && (
               <motion.button
+                type="button"
+                data-no-drag
                 initial={{ opacity: 0, y: 14, scale: 0.94 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{
@@ -960,12 +1313,19 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   scale: 0.96,
                   transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
                 }}
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.96 }}
                 transition={{ duration: 0.34, ease: GRAVITY_EASE }}
                 onClick={handleResumeFollow}
                 className={cn(
-                  'absolute flex items-center gap-1.5 px-4 h-9 text-xs font-semibold',
-                  winStyle ? 'right-6 bottom-12 rounded-[12px]' : 'rounded-full',
-                  immersive ? (winStyle ? '' : 'right-8 bottom-16') : 'right-24 bottom-6 m3-state'
+                  // 不要加 m3-state：它的 position: relative 在样式表后部会覆盖 Tailwind 的 absolute，
+                  // 导致按钮掉回文档流、在歌词视口下方被 overflow-hidden 裁掉半截
+                  'absolute z-30 flex items-center gap-1.5 whitespace-nowrap px-4 h-9 text-xs font-semibold rounded-full cursor-pointer hover:brightness-110 active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+                  winStyle
+                    ? 'right-6 bottom-12 lg-glass'
+                    : 'shadow-[0_12px_28px_-12px_rgba(0,0,0,0.75)]',
+                  // 右下角有字号控制组（z-20）；经典版浮动按钮抬到控制组上方并提高层级。
+                  immersive ? (winStyle ? '' : 'right-8 bottom-28') : 'right-28 bottom-6'
                 )}
                 style={{
                   backgroundColor: immersive ? immersiveAccent : primaryColor,
@@ -988,26 +1348,31 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
         <div
           ref={fontMenuRef}
           role="dialog"
-          aria-label="歌词字号调整"
+          aria-label="歌词字号与偏移调整"
           data-no-drag
           className={cn(
-            'fixed z-[130] w-64 p-3 rounded-[16px] select-none animate-menu-in',
-            'bg-[var(--surface-2)] border border-[color:var(--hairline)]',
+            'fixed z-[130] w-72 p-3 rounded-[16px] select-none animate-menu-in lg-glass',
             'shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)]'
           )}
-          style={{ left: fontMenu.x, top: fontMenu.y }}
+          style={{
+            left: fontMenu.x,
+            top: fontMenu.y,
+            ...immersiveVars,
+            // 与底边栏同源的专辑色玻璃：随当前专辑主色变化，不再用近黑 surface-2
+            backgroundColor: colord(flatPalette.dock).alpha(0.74).toRgbString(),
+          }}
           onContextMenu={(e) => e.preventDefault()}
         >
           <div className="flex items-center justify-between mb-2.5">
             <span className="text-[12px] font-semibold text-white">歌词字号</span>
-            <span className="text-[11px] text-zinc-400 tabular-nums">{lyricFontSize}px</span>
+            <span className="text-[11px] text-white/70 tabular-nums">{lyricFontSize}px</span>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => changeLyricFontSize(lyricFontSize - 2)}
               disabled={lyricFontSize <= MIN_LYRIC_FONT_SIZE}
-              className="m3-state gravity-press w-7 h-7 rounded-full flex items-center justify-center bg-white/[0.06] text-zinc-300 hover:text-white disabled:opacity-30 disabled:pointer-events-none flex-shrink-0"
+              className="m3-state gravity-press w-7 h-7 rounded-full flex items-center justify-center bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:opacity-30 disabled:pointer-events-none flex-shrink-0"
               aria-label="减小歌词字号"
             >
               <Minus size={14} />
@@ -1019,7 +1384,8 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
               step={1}
               value={lyricFontSize}
               onChange={(e) => changeLyricFontSize(Number(e.target.value))}
-              className="flex-1 h-1 cursor-pointer accent-[var(--primary-color)]"
+              className="flex-1 h-1 cursor-pointer"
+              style={{ accentColor: immersivePlayBg }}
               aria-label="歌词字号"
               aria-valuetext={`${lyricFontSize}px`}
             />
@@ -1027,42 +1393,140 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
               type="button"
               onClick={() => changeLyricFontSize(lyricFontSize + 2)}
               disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
-              className="m3-state gravity-press w-7 h-7 rounded-full flex items-center justify-center bg-white/[0.06] text-zinc-300 hover:text-white disabled:opacity-30 disabled:pointer-events-none flex-shrink-0"
+              className="m3-state gravity-press w-7 h-7 rounded-full flex items-center justify-center bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:opacity-30 disabled:pointer-events-none flex-shrink-0"
               aria-label="增大歌词字号"
             >
               <Plus size={14} />
             </button>
           </div>
           <div className="flex items-center justify-between mt-2.5">
-            <span className="text-[10px] text-zinc-600">
-              右键歌词区可调节 · {MIN_LYRIC_FONT_SIZE}–{MAX_LYRIC_FONT_SIZE}px
+            <span className="text-[10px] text-white/50">
+              右键歌词区调字号 / 偏移 · {MIN_LYRIC_FONT_SIZE}–{MAX_LYRIC_FONT_SIZE}px
             </span>
             <button
               type="button"
               onClick={() => changeLyricFontSize(DEFAULT_LYRIC_FONT_SIZE)}
-              className="m3-state gravity-press-soft px-2.5 h-6 rounded-full text-[11px] text-zinc-400 hover:text-white"
+              className="m3-state gravity-press-soft px-2.5 h-6 rounded-full text-[11px] text-white/65 hover:bg-white/[0.10] hover:text-white"
             >
               重置
             </button>
           </div>
+
+          <div className="h-px bg-white/15 my-3" />
+          <div className="flex items-center justify-between mb-2.5">
+            <span className="text-[12px] font-semibold text-white">歌词偏移</span>
+            <span className="text-[11px] text-white/70 tabular-nums">
+              {formatLyricOffset(lyricOffsetMs)}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => changeLyricOffsetMs(lyricOffsetMs - LYRIC_OFFSET_STEP_MS)}
+              disabled={lyricOffsetMs <= MIN_LYRIC_OFFSET_MS}
+              className="m3-state gravity-press-soft flex-1 h-7 rounded-full text-[11px] bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:opacity-30 disabled:pointer-events-none"
+              aria-label="歌词提前 0.5 秒"
+            >
+              提前 0.5s
+            </button>
+            <button
+              type="button"
+              onClick={() => changeLyricOffsetMs(0)}
+              disabled={lyricOffsetMs === 0}
+              className="m3-state gravity-press-soft px-2.5 h-7 rounded-full text-[11px] bg-white/[0.10] text-white/65 hover:bg-white/[0.18] hover:text-white disabled:opacity-30 disabled:pointer-events-none"
+            >
+              归零
+            </button>
+            <button
+              type="button"
+              onClick={() => changeLyricOffsetMs(lyricOffsetMs + LYRIC_OFFSET_STEP_MS)}
+              disabled={lyricOffsetMs >= MAX_LYRIC_OFFSET_MS}
+              className="m3-state gravity-press-soft flex-1 h-7 rounded-full text-[11px] bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:opacity-30 disabled:pointer-events-none"
+              aria-label="歌词延后 0.5 秒"
+            >
+              延后 0.5s
+            </button>
+          </div>
+          <p className="text-[10px] text-white/50 mt-2">
+            歌词比画面早出现就点「延后」，晚出现就点「提前」
+          </p>
         </div>,
         document.body
       )
     : null
 
+  const renderImmersiveActions = (compact = false, flat = false) => {
+    if (!currentSong) return null
+    const btnClass = cn(
+      'm3-state gravity-press flex items-center justify-center rounded-full transition-colors duration-200',
+      compact ? 'h-7 w-7' : 'h-8 w-8',
+      flat
+        ? 'border border-white/15 bg-white/[0.06] hover:bg-white/[0.16]'
+        : 'lg-glass relative border border-white/20 hover:bg-white/[0.08]'
+    )
+    const iconSize = compact ? 13 : 15
+    const idleClass = 'text-white/65 hover:text-white'
+    return (
+      <div className="flex items-center justify-center gap-1.5" data-no-drag>
+        <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'} side="top">
+          <button
+            type="button"
+            data-no-drag
+            onClick={() => {
+              // 与底栏一致：传 true 让正在播放的隐藏歌曲在点喜欢时一并取消隐藏
+              void toggleLike(currentSong.path, true)
+            }}
+            aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
+            aria-pressed={isLiked}
+            className={cn(btnClass, isLiked ? 'text-white' : idleClass)}
+            style={isLiked ? { color: immersiveAccent } : undefined}
+          >
+            <Heart size={iconSize} fill={isLiked ? 'currentColor' : 'none'} />
+          </button>
+        </Tooltip>
+        <Tooltip label={isHidden ? '取消隐藏' : '隐藏歌曲'} side="top">
+          <button
+            type="button"
+            data-no-drag
+            onClick={() => {
+              void toggleHidden(currentSong.path)
+            }}
+            aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
+            aria-pressed={isHidden}
+            className={cn(btnClass, isHidden ? 'text-white' : idleClass)}
+          >
+            {isHidden ? <EyeOff size={iconSize} /> : <Eye size={iconSize} />}
+          </button>
+        </Tooltip>
+        <Tooltip label="加入歌单" side="top">
+          <button
+            type="button"
+            data-no-drag
+            onClick={(e) => {
+              openAddToPlaylist([currentSong.path], anchorFromElement(e.currentTarget))
+            }}
+            aria-label="把当前歌曲加入歌单"
+            className={cn(btnClass, idleClass)}
+          >
+            <ListPlus size={iconSize} />
+          </button>
+        </Tooltip>
+      </div>
+    )
+  }
+
   // ---- 沉浸全屏歌词：portal 挂到 body，真正覆盖整个窗口（侧栏 + 底栏） ----
   // 用 portal 而不是留在 main 内，是因为视图入场动画的 transform 会把 fixed 子元素
   // 的定位基准变成 main 区域，无法盖住左侧栏。
   if (isImmersive) {
-    // Windows 适配版：独立布局（Fluent 极简 + 原生标题栏衔接），同样 portal 到 body
-    if (immersiveStyle === 'windows') {
+    // 平面 / 平面特效版：共用独立全屏布局，平面色块 + 当前行超大字；flat-fx 叠加动态特效
+    if (immersiveStyle === 'windows' || immersiveStyle === 'flat-fx') {
+      const isFx = immersiveStyle === 'flat-fx'
       return createPortal(
         <LyricsWindowsImmersive
-          bgColor={bgColor}
+          variant={isFx ? 'fx' : 'flat'}
+          palette={flatPalette}
           accent={immersiveAccent}
-          accentSoft={immersiveAccentSoft}
-          accentGlow={immersiveAccentGlow}
-          accentBorder={immersiveAccentBorder}
           styleVars={immersiveVars}
           coverSrc={coverSrc}
           title={title}
@@ -1087,8 +1551,10 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
             void playNext?.()
           }}
           onSeek={seek}
-          lyricsPane={renderLyricsPane('windows')}
-          controls={renderImmersiveControls(true, false)}
+          lyricsPane={renderLyricsPane(immersiveStyle)}
+          controls={renderFontSizeControls('classic')}
+          actions={renderImmersiveActions(true, false)}
+          styleSwitcher={renderImmersiveStyleDots()}
           fontMenuPortal={fontMenuPortal}
         />,
         document.body
@@ -1100,6 +1566,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
       <div
         data-lyrics-mode="immersive"
         data-lyrics-style="classic"
+        data-lyrics-playing={isPlaying ? 'true' : 'false'}
         data-drag-region
         className={cn(
           'fixed inset-0 z-[90] overflow-hidden select-none',
@@ -1109,16 +1576,12 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
         )}
         style={immersiveVars}
       >
-        {/* 1. 专辑主色底 */}
-        <div
-          className="absolute inset-0 transition-colors duration-700"
-          style={{ backgroundColor: bgColor }}
-        />
+        {/* 1. 专辑主色底：颜色已由 useSmoothedColor 逐帧插值，这里不再叠 CSS transition 造成二次滞后 */}
+        <div className="absolute inset-0" style={{ backgroundColor: bgColor }} />
 
-        {/* 2. 专辑封面放大 + 模糊：静态滤镜一次成像，不参与动画、不逐帧重绘 */}
+        {/* 2. 专辑封面放大 + 模糊：静态滤镜一次成像，不参与动画、不逐帧重绘；切歌时新旧封面淡入过渡 */}
         {coverSrc && (
-          <img
-            key={currentSong.path}
+          <CrossfadeImage
             src={`data:image/jpeg;base64,${coverSrc}`}
             alt=""
             aria-hidden="true"
@@ -1127,81 +1590,115 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
           />
         )}
 
-        {/* 3. 压暗与上下渐隐：保证歌词对比度 */}
+        {/* 3. 压暗 + 专辑色氛围光：压暗遮罩保证歌词对比度，柔光让画面更通透 */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[linear-gradient(118deg,rgba(5,6,10,0.68)_0%,rgba(5,6,10,0.12)_42%,rgba(5,6,10,0.52)_100%)]"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: `radial-gradient(72% 84% at 72% 24%, ${immersiveAccentSoft} 0%, transparent 62%), linear-gradient(116deg, rgba(4,8,16,0.56) 0%, rgba(5,9,17,0.18) 42%, rgba(4,8,16,0.48) 100%)`,
+          }}
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/45 to-transparent"
+          className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/40 via-black/8 to-transparent"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/55 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-black/52 via-black/12 to-transparent"
         />
 
         {/* 4. 专辑色双层呼吸光晕：左下 + 右上错峰，只动 opacity / transform */}
         <div
           aria-hidden="true"
-          className="lyrics-immersive-orb pointer-events-none absolute -left-[8%] bottom-[-18%] w-[48vw] h-[48vw] rounded-full"
+          className="lyrics-immersive-orb pointer-events-none absolute -left-[10%] bottom-[-22%] w-[52vw] h-[52vw] rounded-full"
           style={{
             background: `radial-gradient(circle, ${immersiveAccentGlow} 0%, transparent 64%)`,
           }}
         />
         <div
           aria-hidden="true"
-          className="lyrics-immersive-orb-b pointer-events-none absolute right-[-12%] top-[-24%] w-[44vw] h-[44vw] rounded-full"
+          className="lyrics-immersive-orb-b pointer-events-none absolute right-[-14%] top-[-24%] w-[46vw] h-[46vw] rounded-full"
           style={{
             background: `radial-gradient(circle, ${immersiveAccentGlow} 0%, transparent 66%)`,
           }}
         />
 
-        {/* 5. 现代玻璃白线条与几何背景：
-              大圆弧 / 宽幅斜切玻璃面 / 点阵纹理都是静态图层，
-              只有细网格、两条斜切玻璃带和一条竖线参与构图 */}
+        {/* 5. 克制的建筑线条 + 胶片颗粒：只保留两道远景圆弧，避免与歌词抢注意力 */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute right-[-16vw] top-[-34vw] h-[72vw] w-[72vw] rounded-full border border-white/[0.055]"
+          className="pointer-events-none absolute right-[-16vw] top-[-36vw] h-[76vw] w-[76vw] rounded-full border border-white/[0.05]"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute right-[-7vw] top-[-18vw] h-[46vw] w-[46vw] rounded-full border border-white/[0.04]"
+          className="pointer-events-none absolute right-[-6vw] top-[-18vw] h-[44vw] w-[44vw] rounded-full border border-white/[0.035]"
         />
         <div
           aria-hidden="true"
-          className="lyrics-glass-plane pointer-events-none absolute left-[-16%] top-[-36%] h-[172%] w-[30vw]"
+          className="pointer-events-none absolute right-[24vw] -top-[12%] h-[128%] w-px rotate-[20deg] bg-gradient-to-b from-transparent via-white/[0.12] to-transparent"
         />
-        <div
-          aria-hidden="true"
-          className="lyrics-immersive-grid pointer-events-none absolute inset-0"
-        />
-        <div
-          aria-hidden="true"
-          className="lyrics-glass-ribbon lyrics-glass-ribbon-drift pointer-events-none absolute -right-[3%] -top-[22%] h-[144%] w-[150px]"
-        />
-        <div
-          aria-hidden="true"
-          className="lyrics-glass-ribbon pointer-events-none absolute right-[12%] -top-[20%] h-[140%] w-[56px] opacity-60"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute right-[22%] -top-[20%] h-[140%] w-px rotate-[22deg] bg-gradient-to-b from-transparent via-white/25 to-transparent"
-        />
-        <div
-          aria-hidden="true"
-          className="lyrics-dot-matrix pointer-events-none absolute inset-0"
-        />
+        <div aria-hidden="true" className="lyrics-grain pointer-events-none absolute inset-0" />
+
+        {/* 4.5 液态玻璃场景：焦散光斑 + 漂移液体球 + 玻璃棱彩带 */}
+        <div aria-hidden="true" className="lg-liquid-scene">
+          <div
+            className="lg-caustic"
+            style={{ left: '78%', top: '20%', width: '46vw', height: '46vw' }}
+          />
+          <div
+            className="lg-caustic lg-caustic-b lg-caustic-soft"
+            style={{ left: '14%', top: '80%', width: '40vw', height: '40vw' }}
+          />
+          <div className="lg-ribbon" style={{ top: '56%', left: '-30%' }} />
+          <div className="lg-ribbon lg-ribbon-b" style={{ top: '12%', left: '12%' }} />
+          <div
+            className="lg-blob lg-blob-a"
+            style={{
+              left: '-9%',
+              top: '10%',
+              width: '30vw',
+              height: '30vw',
+              background: `radial-gradient(circle at 32% 26%, rgba(255,255,255,0.2), ${colord(immersiveAccent).alpha(0.2).toRgbString()} 44%, transparent 72%)`,
+            }}
+          />
+          <div
+            className="lg-blob lg-blob-b"
+            style={{
+              right: '-10%',
+              bottom: '-12%',
+              width: '36vw',
+              height: '36vw',
+              background: `radial-gradient(circle at 36% 28%, rgba(255,255,255,0.16), ${colord(immersiveAccent).alpha(0.16).toRgbString()} 46%, transparent 73%)`,
+            }}
+          />
+          <div
+            className="lg-blob lg-blob-c"
+            style={{
+              right: '28%',
+              top: '16%',
+              width: '15vw',
+              height: '15vw',
+              opacity: 0.4,
+              background: `radial-gradient(circle at 34% 28%, rgba(255,255,255,0.26), ${colord(immersiveAccent).alpha(0.16).toRgbString()} 46%, transparent 72%)`,
+            }}
+          />
+          <div className="lg-droplet" style={{ left: '38%', top: '17%', width: 88, height: 88 }} />
+          <div
+            className="lg-droplet"
+            style={{ left: '43%', top: '24%', width: 34, height: 34, animationDelay: '-4s' }}
+          />
+          <div className="lg-light-streak" style={{ left: '57%' }} />
+          <div className="lg-light-streak" style={{ left: '86%', opacity: 0.32 }} />
+        </div>
 
         {/* 顶部左侧：玻璃胶囊模式标识 */}
         <div className="pointer-events-none absolute left-[5vw] top-6 z-20 flex items-center gap-3 pr-24">
-          <div className="lyrics-glass-chip flex h-9 min-w-0 items-center gap-3 rounded-full border border-white/[0.14] pl-3.5 pr-4">
+          <div className="lg-glass relative flex h-10 min-w-0 items-center gap-3 rounded-full pl-4 pr-4">
             <span
               aria-hidden="true"
               className="relative flex h-2 w-2 flex-shrink-0 items-center justify-center"
             >
               <span
-                className="lyrics-top-dot-pulse absolute inset-[-4px] rounded-full"
+                className="lyrics-top-dot-pulse lg-live-dot absolute inset-[-4px] rounded-full"
                 style={{ backgroundColor: immersiveAccentSoft }}
               />
               <span
@@ -1212,145 +1709,170 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                 }}
               />
             </span>
-            <span className="whitespace-nowrap text-[10px] font-semibold tracking-[0.26em] text-white/55">
-              IMMERSIVE LYRICS
+            <span className="whitespace-nowrap text-[10px] font-semibold tracking-[0.26em] text-white/72">
+              LIQUID LYRICS
             </span>
             <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0 bg-white/15" />
-            <span className="max-w-[28vw] truncate text-xs text-white/65">{title}</span>
+            <span className="max-w-[28vw] truncate text-xs font-medium text-white/75">{title}</span>
           </div>
         </div>
 
         {/* 主体：左侧专辑封面舞台 + 玻璃信息卡，右侧玻璃歌词卡 */}
         <div className="relative z-10 flex h-full items-center gap-[4vw] pb-20 pl-[5vw] pr-[4.5vw] pt-16">
-          <div className="flex w-[34%] max-w-[460px] flex-shrink-0 flex-col items-center justify-center gap-6">
+          <div className="flex w-[34%] max-w-[460px] flex-shrink-0 flex-col items-center justify-center gap-5">
             <div className="relative flex-shrink-0" style={{ width: coverSize, height: coverSize }}>
               {/* 封面背后的专辑色光晕 */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-[-24%] rounded-full"
+                className="pointer-events-none absolute inset-[-28%] rounded-full"
                 style={{
                   background: `radial-gradient(circle, ${immersiveAccentGlow} 0%, transparent 62%)`,
-                  opacity: 0.72,
+                  opacity: 0.66,
                 }}
               />
 
-              {/* 两层错位玻璃方片：给封面一个"陈列底座"的层次 */}
+              {/* 单层错位玻璃方片：给封面一个克制的"陈列底座"层次 */}
               <div
                 aria-hidden="true"
-                className="lyrics-cover-slab pointer-events-none"
-                style={{ transform: 'translate(-11px, 9px) rotate(-7deg)' }}
-              />
-              <div
-                aria-hidden="true"
-                className="lyrics-cover-slab pointer-events-none opacity-80"
+                className="lyrics-cover-slab lg-glass pointer-events-none"
                 style={{
-                  transform: 'translate(11px, -7px) rotate(6deg)',
-                  borderColor: immersiveAccentBorder,
+                  transform: 'translate(-9px, 9px) rotate(-4deg)',
+                  backgroundColor: colord(immersiveAccent).alpha(0.06).toRgbString(),
+                  backgroundImage:
+                    'linear-gradient(140deg, rgba(255,255,255,0.1), rgba(255,255,255,0.015) 52%, rgba(255,255,255,0.05))',
+                  borderColor: colord(immersiveAccent).alpha(0.22).toRgbString(),
                 }}
               />
 
-              {/* 同心细线环：外圈静态，中间虚线圈缓慢旋转 */}
+              {/* 液态玻璃光学环：静态柔环 + 缓慢旋转的棱彩折射环 */}
+              <div aria-hidden="true" className="lg-orbit-soft" />
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute left-[-10%] top-[-10%] h-[120%] w-[120%] rounded-full border border-white/[0.11]"
+                className="lg-prism-ring lg-prism-ring-spin pointer-events-none absolute left-1/2 top-1/2 h-[136%] w-[136%] -translate-x-1/2 -translate-y-1/2"
               />
               <div
                 aria-hidden="true"
-                className="lyrics-immersive-ring pointer-events-none absolute left-[-19%] top-[-19%] h-[138%] w-[138%] rounded-full border border-dashed border-white/[0.18]"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute left-[-28%] top-[-28%] h-[156%] w-[156%] rounded-full border border-white/[0.06]"
+                className="lyrics-immersive-ring pointer-events-none absolute left-[-14%] top-[-14%] h-[128%] w-[128%] rounded-full border border-dashed border-white/[0.16]"
               />
 
-              {/* 黑胶唱片：从封面右侧露出一弯，极慢旋转（仅 transform） */}
+              {/* 黑胶唱片：从封面右侧露出一弯，播放时极慢旋转，暂停即停（仅 transform） */}
               <div
                 aria-hidden="true"
-                className="lyrics-vinyl-disc pointer-events-none absolute left-[19%] top-[2%] h-[97%] w-[97%]"
+                className="lyrics-vinyl-disc pointer-events-none absolute left-[23%] top-[1%] h-[99%] w-[99%]"
+                style={{ animationPlayState: isPlaying ? 'running' : 'paused' }}
               />
 
-              <button
-                type="button"
-                onClick={handleCoverClick}
-                data-no-drag
-                aria-label={isPaused ? '播放' : '暂停'}
+              <div
                 className={cn(
-                  'group relative z-10 h-full w-full rounded-[32px] overflow-hidden bg-white/[0.06] border border-white/20',
-                  'flex items-center justify-center cursor-pointer select-none p-0',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70'
+                  'relative z-10 h-full w-full',
+                  isPaused ? 'lg-cover-pop-pause' : 'lg-cover-pop-play'
                 )}
-                style={{
-                  transform: `scale(${isPaused ? 0.86 : 1})`,
-                  transformOrigin: 'center',
-                  willChange: 'transform',
-                  boxShadow: isPaused
-                    ? '0 24px 70px -30px rgba(0,0,0,0.85)'
-                    : `0 34px 90px -32px rgba(0,0,0,0.85), 0 0 70px -18px ${immersiveAccentGlow}`,
-                  transition:
-                    'transform 520ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 520ms cubic-bezier(0.2, 1, 0.36, 1)',
-                }}
               >
-                {coverSrc ? (
-                  <img
-                    src={`data:image/jpeg;base64,${coverSrc}`}
-                    alt={title}
-                    className="w-full h-full object-cover"
-                    draggable={false}
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center">
-                    <svg
-                      className="w-20 h-20 text-white/20"
-                      fill="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                    </svg>
-                  </div>
-                )}
-                {/* 玻璃白高光 + 缓慢扫过的细光带（transform / opacity） */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-[32px] bg-[linear-gradient(135deg,rgba(255,255,255,0.22),rgba(255,255,255,0.02)_38%,transparent_60%)]"
-                />
-                <span
-                  aria-hidden="true"
-                  className="lyrics-cover-sheen pointer-events-none absolute -inset-y-12 left-[-45%] w-[34%] bg-white/[0.16]"
-                />
-                {/* 悬停 / 键盘聚焦时浮出播放/暂停图标 */}
-                <span
-                  aria-hidden="true"
+                <button
+                  type="button"
+                  onClick={handleCoverClick}
+                  data-no-drag
+                  aria-label={isPaused ? '播放' : '暂停'}
                   className={cn(
-                    'pointer-events-none absolute inset-0 flex items-center justify-center',
-                    'bg-black/25 opacity-0 transition-opacity duration-300 ease-out',
-                    'group-hover:opacity-100 group-focus-visible:opacity-100'
+                    'lg-cover-glass group relative h-full w-full rounded-[36px] overflow-hidden bg-white/[0.06]',
+                    'flex items-center justify-center cursor-pointer select-none p-0',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70'
                   )}
+                  style={{
+                    transform: `scale(${isPaused ? 0.82 : 1}) rotate(${isPaused ? -2.2 : 0}deg)`,
+                    transformOrigin: 'center',
+                    filter: isPaused
+                      ? 'saturate(0.68) brightness(0.8)'
+                      : 'saturate(1) brightness(1)',
+                    willChange: 'transform, filter',
+                    boxShadow: isPaused
+                      ? 'inset 0 1px 1px rgba(255,255,255,0.4), 0 22px 54px -28px rgba(0,0,0,0.58), 0 0 26px -22px rgba(0,0,0,0.3)'
+                      : `inset 0 1px 1px rgba(255,255,255,0.52), 0 36px 84px -30px rgba(0,0,0,0.6), 0 0 68px -26px ${immersiveAccentGlow}`,
+                    transition:
+                      'transform 520ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 520ms cubic-bezier(0.22, 1, 0.36, 1), filter 420ms ease-out',
+                  }}
                 >
-                  <span className="w-14 h-14 rounded-full bg-black/45 flex items-center justify-center text-white shadow-lg">
-                    {isPaused ? (
-                      <Play size={24} fill="currentColor" className="ml-0.5" />
-                    ) : (
-                      <Pause size={24} />
+                  {coverSrc ? (
+                    <CrossfadeImage
+                      src={`data:image/jpeg;base64,${coverSrc}`}
+                      alt={title}
+                      className="absolute inset-0 h-full w-full object-cover"
+                      draggable={false}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center">
+                      <svg
+                        className="w-20 h-20 text-white/20"
+                        fill="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                      </svg>
+                    </div>
+                  )}
+                  {/* 玻璃白高光 + 缓慢扫过的细光带（transform / opacity） */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-[34px] bg-[linear-gradient(140deg,rgba(255,255,255,0.24),rgba(255,255,255,0.03)_36%,transparent_58%,rgba(255,255,255,0.06)_100%)]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="lg-cover-sheen pointer-events-none absolute -inset-y-12 left-[-45%] w-[36%] bg-white/[0.2]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-[36px] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),inset_0_0_0_1px_rgba(255,255,255,0.16)]"
+                  />
+                  {/* 悬停 / 键盘聚焦时浮出播放/暂停图标 */}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'pointer-events-none absolute inset-0 flex items-center justify-center',
+                      'bg-black/25 opacity-0 transition-opacity duration-300 ease-out',
+                      'group-hover:opacity-100 group-focus-visible:opacity-100'
                     )}
+                  >
+                    <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white shadow-lg backdrop-blur-md">
+                      {isPaused ? (
+                        <Play size={24} fill="currentColor" className="ml-0.5" />
+                      ) : (
+                        <Pause size={24} />
+                      )}
+                    </span>
                   </span>
-                </span>
-              </button>
+                </button>
+              </div>
             </div>
 
-            {/* 歌曲信息玻璃卡（歌手 / 专辑可点击跳转对应详情） */}
+            {/* 歌曲信息液态玻璃卡（歌手 / 专辑可点击跳转对应详情） */}
             <div
-              className="lyrics-track-card w-full max-w-[420px] rounded-[28px] border border-white/[0.10] px-6 pb-4 pt-5 text-center"
+              className="lyrics-track-card lg-glass relative w-full max-w-[420px] overflow-hidden rounded-[30px] px-6 pb-4 pt-5 text-center"
               style={{
-                background:
-                  'linear-gradient(155deg, rgba(255,255,255,0.11) 0%, rgba(255,255,255,0.032) 48%, rgba(255,255,255,0.055) 100%)',
-                boxShadow:
-                  'inset 0 1px 0 rgba(255,255,255,0.20), 0 30px 70px -40px rgba(0,0,0,0.85)',
+                backgroundColor: colord(immersiveAccent).alpha(0.055).toRgbString(),
+                backgroundImage: `radial-gradient(95% 125% at 50% 0%, ${colord(immersiveAccent).alpha(0.12).toRgbString()} 0%, transparent 56%), linear-gradient(180deg, rgba(255,255,255,0.075) 0%, rgba(255,255,255,0.028) 100%)`,
+                borderColor: 'rgba(255,255,255,0.18)',
+                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.08), 0 24px 56px -30px rgba(0,0,0,0.48), 0 0 44px -30px ${immersiveAccentGlow}`,
               }}
             >
-              <h2 className="truncate text-[clamp(19px,1.9vw,27px)] font-bold leading-tight text-white">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-0 h-[2px] w-24 -translate-x-1/2 rounded-full"
+                style={{
+                  background: `linear-gradient(90deg, transparent, ${immersiveAccent}, transparent)`,
+                  boxShadow: `0 0 16px ${immersiveAccentGlow}`,
+                }}
+              />
+              <h2
+                className="truncate text-[clamp(20px,2vw,28px)] font-bold leading-tight tracking-[-0.01em] text-white"
+                style={{ textShadow: '0 2px 18px rgba(0,0,0,0.35)' }}
+              >
                 {title}
               </h2>
-              <div className="mt-2 flex min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[13.5px] text-white/70">
+              <div className="mt-2 flex min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[13.5px] text-white/72">
                 {artistNames.length > 0 ? (
                   artistNames.map((name, index) => (
                     <span
@@ -1380,8 +1902,8 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
               </div>
 
               <div className="mt-2.5 flex justify-center">
-                <span className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.10] bg-white/[0.045] px-3 text-[11px] text-white/50">
-                  <span className="flex-shrink-0 tracking-[0.14em] text-white/35">专辑</span>
+                <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.2] bg-white/[0.055] px-3 text-[11px] text-white/65">
+                  <span className="flex-shrink-0 tracking-[0.14em] text-white/38">专辑</span>
                   <span aria-hidden="true" className="h-3 w-px flex-shrink-0 bg-white/15" />
                   {albumRaw ? (
                     <button
@@ -1400,7 +1922,9 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                 </span>
               </div>
 
-              <div className="mt-3.5 flex items-center justify-center gap-2.5 border-t border-white/[0.08] pt-3">
+              <div className="mt-2.5 flex justify-center">{renderImmersiveActions(true)}</div>
+
+              <div className="mt-3.5 flex items-center justify-center gap-2.5 border-t border-white/[0.09] pt-2.5">
                 <span aria-hidden="true" className="flex h-3 items-center gap-[3px]">
                   {[0, 1, 2, 3].map((i) => (
                     <span
@@ -1437,32 +1961,49 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
 
         {/* 底部迷你玻璃播放条：小封面 + 切歌 / 播放 + 进度 */}
         <div
-          className="absolute bottom-5 left-1/2 z-20 w-[min(760px,62vw)] -translate-x-1/2"
+          className="absolute bottom-5 left-1/2 z-20 w-[min(740px,54vw)] -translate-x-1/2"
           data-no-drag
         >
-          <div className="lyrics-immersive-dock relative flex h-[60px] items-center gap-3 rounded-full border border-white/[0.14] pl-3.5 pr-6">
+          <div
+            className="lyrics-immersive-dock lg-glass relative flex h-[60px] items-center gap-3 rounded-full pl-3.5 pr-6"
+            style={{ backgroundColor: 'rgba(255,255,255,0.065)' }}
+          >
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent"
+              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent"
             />
-            {coverSrc ? (
-              <img
-                src={`data:image/jpeg;base64,${coverSrc}`}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                className="h-9 w-9 flex-shrink-0 rounded-[12px] border border-white/15 object-cover shadow-[0_6px_16px_rgba(0,0,0,0.45)]"
-              />
-            ) : (
-              <div
-                aria-hidden="true"
-                className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-[12px] border border-white/10 bg-white/[0.06]"
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent via-white/12 to-transparent"
+            />
+            <Tooltip label="返回普通歌词页" side="top">
+              <button
+                type="button"
+                data-no-drag
+                onClick={handleExitImmersive}
+                aria-label="退出全屏歌词，返回普通歌词页"
+                className="group relative flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-[13px] border border-white/40 p-0 transition-[transform,border-color] duration-200 hover:scale-105 hover:border-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-95"
               >
-                <svg className="h-4 w-4 text-white/35" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                </svg>
-              </div>
-            )}
+                {coverSrc ? (
+                  <CrossfadeImage
+                    src={`data:image/jpeg;base64,${coverSrc}`}
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    className="absolute inset-0 h-full w-full object-cover shadow-[0_6px_16px_rgba(0,0,0,0.4)]"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="flex h-full w-full items-center justify-center bg-white/[0.14]"
+                  >
+                    <svg className="h-4 w-4 text-white/60" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                    </svg>
+                  </span>
+                )}
+              </button>
+            </Tooltip>
             <span aria-hidden="true" className="h-6 w-px flex-shrink-0 bg-white/10" />
             <div className="flex flex-shrink-0 items-center gap-1">
               <Tooltip label="上一首">
@@ -1473,7 +2014,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   onClick={() => {
                     void playPrev?.()
                   }}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-[color,background-color,transform] duration-200 hover:bg-white/20 hover:text-white active:scale-90"
                 >
                   <SkipBack size={17} />
                 </button>
@@ -1486,13 +2027,20 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   onClick={() => {
                     void handleCoverClick()
                   }}
-                  className="flex h-9 w-9 items-center justify-center rounded-full transition-transform duration-200 hover:scale-105 active:scale-90"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/70 transition-transform duration-200 hover:scale-105 active:scale-90"
                   style={{
-                    backgroundColor: immersiveAccent,
-                    color: getOnPrimary(immersiveAccent),
+                    backgroundColor: immersivePlayBg,
+                    backgroundImage:
+                      'linear-gradient(180deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.08) 52%, rgba(255,255,255,0) 100%)',
+                    color: getOnPrimary(immersivePlayBg),
+                    boxShadow: `inset 0 2px 0 rgba(255,255,255,0.8), 0 0 26px -4px ${immersiveAccentGlow}, 0 10px 24px -8px rgba(0,0,0,0.5)`,
                   }}
                 >
-                  {isPlaying ? <Pause size={17} /> : <Play size={17} className="ml-0.5" />}
+                  {isPlaying ? (
+                    <Pause size={17} strokeWidth={2.4} />
+                  ) : (
+                    <Play size={17} strokeWidth={2.4} className="ml-0.5" />
+                  )}
                 </button>
               </Tooltip>
               <Tooltip label="下一首">
@@ -1503,32 +2051,33 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   onClick={() => {
                     void playNext?.()
                   }}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-[color,background-color,transform] duration-200 hover:bg-white/20 hover:text-white active:scale-90"
                 >
                   <SkipForward size={17} />
                 </button>
               </Tooltip>
             </div>
             <div className="lyrics-dock-progress min-w-0 flex-1">
-              <ProgressBar duration={songDuration} onSeek={seek} accentColor={immersiveAccent} />
+              <ProgressBar duration={songDuration} onSeek={seek} accentColor={immersivePlayBg} />
             </div>
           </div>
         </div>
 
-        {/* 右下角：风格切换（原版 / Win 版）+ 字号减 / 加 */}
-        <div className="absolute bottom-6 right-[4.5vw] z-20" data-no-drag>
-          {renderImmersiveControls(false, true)}
+        {/* 右下角：风格切换（原版 / Win 版）+ 字号减 / 加；矮窗口时由 CSS 挪到左下角避让歌词卡 */}
+        <div className="lyrics-classic-controls absolute bottom-6 right-[4.5vw] z-20" data-no-drag>
+          {renderFontSizeControls('classic')}
         </div>
 
-        {/* 右上角：玻璃胶囊退出全屏（回到正常歌词页） */}
-        <div className="absolute right-[4.5vw] top-6 z-30">
+        {/* 右上角：歌词格式小圆点 + 玻璃胶囊退出全屏（回到正常歌词页） */}
+        <div className="absolute right-[4.5vw] top-6 z-30 flex items-center gap-2.5" data-no-drag>
+          {renderImmersiveStyleDots()}
           <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
             <button
               type="button"
               data-no-drag
               onClick={handleExitImmersive}
               aria-label="退出全屏歌词"
-              className="lyrics-glass-chip group flex h-10 items-center gap-2.5 rounded-full border border-white/[0.14] pl-4 pr-1.5 text-white/75 transition-[color,background-color,transform] duration-200 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="lg-glass relative group flex h-10 items-center gap-2.5 rounded-full pl-4 pr-1.5 text-white/80 transition-[color,background-color,transform] duration-200 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             >
               <span className="text-[10px] font-semibold tracking-[0.18em] text-white/50 transition-colors duration-200 group-hover:text-white/80">
                 ESC
@@ -1555,14 +2104,8 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
       data-lyrics-mode="normal"
       data-no-drag={undefined}
     >
-      {/* C13 修复：背景层降到 300ms，减少 repaint 时长 */}
-      <div
-        className="absolute inset-0 transition-colors duration-300"
-        style={{
-          backgroundColor: bgColor,
-          transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
-        }}
-      />
+      {/* 背景色已由 useSmoothedColor 平滑插值，避免再叠加 CSS transition 造成滞后 */}
+      <div className="absolute inset-0" style={{ backgroundColor: bgColor }} />
 
       {/* 内容层 */}
       <div className="relative h-full w-full flex">
@@ -1595,7 +2138,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
         </div>
 
         {/* 左侧专辑区域 */}
-        <div className="w-[35%] h-full flex flex-col items-center justify-center px-8 z-10">
+        <div className="w-[37%] min-w-[344px] flex-shrink-0 h-full flex flex-col items-center justify-center pl-10 pr-5 z-10">
           <div className="flex flex-col items-center gap-4">
             {/* 大封面：点击切换播放 / 暂停。
                 必须是真正的 <button> 并标 data-no-drag：歌词页整页是窗口拖动区，
@@ -1627,10 +2170,10 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
               }}
             >
               {coverSrc ? (
-                <img
+                <CrossfadeImage
                   src={`data:image/jpeg;base64,${coverSrc}`}
                   alt={title}
-                  className="w-full h-full object-cover"
+                  className="absolute inset-0 h-full w-full object-cover"
                   draggable={false}
                 />
               ) : (
@@ -1728,7 +2271,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
         {renderLyricsPane('normal')}
 
         {/* 右下角：简洁的字号减 / 加 */}
-        <div className="absolute bottom-6 right-5 z-30">{renderFontSizeControls(false)}</div>
+        <div className="absolute bottom-6 right-5 z-30">{renderFontSizeControls('normal')}</div>
       </div>
 
       {fontMenuPortal}

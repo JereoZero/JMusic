@@ -1,11 +1,12 @@
 import { PLATFORM, type Platform } from './platform'
 
 /**
- * 放大歌词（沉浸）界面的两套视觉风格：
+ * 放大歌词（沉浸）界面的三套视觉风格：
  * - classic：原版玻璃光晕 + 黑胶舞台，适合 macOS 无边框窗口
- * - windows：适配 Windows 原生标题栏的 Fluent 极简布局
+ * - windows：纯平面排版（专辑色底 + 色块 + 超大当前行）
+ * - flat-fx：平面 + 特效（专辑色底、错版描边回声、扫光、动态纹理）
  */
-export type ImmersiveLyricsStyle = 'classic' | 'windows'
+export type ImmersiveLyricsStyle = 'classic' | 'windows' | 'flat-fx'
 
 export const IMMERSIVE_LYRICS_STYLE_KEY = 'jlocal:lyrics-immersive-style'
 
@@ -15,7 +16,7 @@ export function defaultImmersiveLyricsStyle(platform: Platform = PLATFORM): Imme
 }
 
 export function isImmersiveLyricsStyle(value: unknown): value is ImmersiveLyricsStyle {
-  return value === 'classic' || value === 'windows'
+  return value === 'classic' || value === 'windows' || value === 'flat-fx'
 }
 
 /** 读取持久化的风格偏好；无记录 / 非法值 / localStorage 不可用时回退平台默认 */

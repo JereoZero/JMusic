@@ -118,69 +118,10 @@ pub async fn add_secondary_folder(
 
     let target_path_buf = std::path::PathBuf::from(&target_path);
 
+    let primary = primary_folder.clone();
     // 在 spawn_blocking 中执行文件存在性检查、canonicalize 和符号链接创建
     let link_path = tokio::task::spawn_blocking(move || {
-        if !target_path_buf.exists() {
-            return Err::<_, String>("目标路径不存在".to_string());
-        }
-        // 只允许登记文件夹：指向文件的符号链接会被扫描当成曲库内的音频文件，
-        // 路径语义也会变得混乱
-        if !target_path_buf.is_dir() {
-            return Err("目标路径不是文件夹".to_string());
-        }
-
-        let absolute_target = target_path_buf
-            .canonicalize()
-            .map_err(|e| format!("无法解析目标路径: {}", e))?;
-
-        // 安全检查：禁止链接到系统敏感目录
-        if crate::path_validator::is_sensitive_path(&absolute_target) {
-            return Err("禁止链接到系统敏感目录".to_string());
-        }
-
-        let target_name = absolute_target
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| "无法获取目标文件夹名称".to_string())?;
-
-        let mut link_name = target_name.to_string();
-        let mut counter = 1;
-        loop {
-            let link_path = primary_folder.join(&link_name);
-            // 用 symlink_metadata 而非 exists()：exists() 跟随链接，同名位置若有
-            // **悬空链接**（目标盘未挂载/已删）会返回 false → 名字被判定为可用 →
-            // 随后 symlink() 报 EEXIST，用户只看到「创建符号链接失败」而不知是重名。
-            // symlink_metadata 不跟随，能正确识别「已占用」。
-            if std::fs::symlink_metadata(&link_path).is_err() {
-                break;
-            }
-            link_name = format!("{}_{}", target_name, counter);
-            counter += 1;
-        }
-
-        let link_path = primary_folder.join(&link_name);
-
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&absolute_target, &link_path)
-                .map_err(|e| format!("创建符号链接失败: {}", e))?;
-        }
-
-        #[cfg(windows)]
-        {
-            std::process::Command::new("cmd")
-                .args(&[
-                    "/C",
-                    "mklink",
-                    "/J",
-                    &link_path.to_string_lossy(),
-                    &absolute_target.to_string_lossy(),
-                ])
-                .output()
-                .map_err(|e| format!("创建 junction 失败: {}", e))?;
-        }
-
-        Ok(link_path.to_string_lossy().to_string())
+        create_secondary_folder_link(&primary, &target_path_buf)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -190,6 +131,89 @@ pub async fn add_secondary_folder(
     crate::path_validator::invalidate_secondary_targets_cache();
 
     Ok(ApiResponse::ok(link_path))
+}
+
+/// 在主目录下创建指向 `target` 的副文件夹链接（Unix 符号链接 / Windows junction）。
+///
+/// 返回实际创建的链接路径。调用方负责在成功后调用
+/// [`crate::path_validator::invalidate_secondary_targets_cache`]。
+pub(crate) fn create_secondary_folder_link(
+    primary_folder: &std::path::Path,
+    target: &std::path::Path,
+) -> Result<String, String> {
+    if !target.exists() {
+        return Err("目标路径不存在".to_string());
+    }
+    if !target.is_dir() {
+        return Err("目标路径不是文件夹".to_string());
+    }
+
+    let absolute_target = target
+        .canonicalize()
+        .map_err(|e| format!("无法解析目标路径: {}", e))?;
+    if crate::path_validator::is_sensitive_path(&absolute_target) {
+        return Err("禁止链接到系统敏感目录".to_string());
+    }
+    let target_name = absolute_target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "无法获取目标文件夹名称".to_string())?;
+
+    // 如果主目录下已有指向同一目标的链接，直接复用（重定位 / 重复添加副文件夹时避免产生 _1 副本）
+    for (_, target_str) in collect_secondary_folders(primary_folder) {
+        if let Ok(existing) = std::path::Path::new(&target_str).canonicalize() {
+            if existing == absolute_target {
+                // 找出现有链接的路径
+                for (rel, t) in collect_secondary_folders(primary_folder) {
+                    if t == target_str {
+                        return Ok(primary_folder.join(rel).to_string_lossy().to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let mut link_name = target_name.to_string();
+    let mut counter = 1;
+    loop {
+        let link_path = primary_folder.join(&link_name);
+        if std::fs::symlink_metadata(&link_path).is_err() {
+            break;
+        }
+        link_name = format!("{}_{}", target_name, counter);
+        counter += 1;
+    }
+    let link_path = primary_folder.join(&link_name);
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&absolute_target, &link_path)
+            .map_err(|e| format!("创建符号链接失败: {e}"))?;
+    }
+
+    #[cfg(windows)]
+    {
+        let output = std::process::Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                &link_path.to_string_lossy(),
+                &absolute_target.to_string_lossy(),
+            ])
+            .output()
+            .map_err(|e| format!("创建 junction 失败: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("创建 junction 失败: {}", stderr.trim()));
+        }
+        // 双重确认链接已实际创建
+        if std::fs::symlink_metadata(&link_path).is_err() {
+            return Err("创建 junction 失败：链接未生成".to_string());
+        }
+    }
+
+    Ok(link_path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -310,7 +334,7 @@ fn remove_secondary_link(primary_folder: &std::path::Path, link_name: &str) -> R
 /// 注意：Windows 上 junction 的 `FileType::is_symlink()` 为 true、`is_dir()` 为 false，
 /// 因此统一用 `is_symlink()` 判断即可；**不能**把 `is_dir()` 当作链接条件，否则所有普通
 /// 目录（如 `.jlocal`、`转换ncm`）都会被误判成副文件夹并以 `unknown` 显示。
-fn collect_secondary_folders(primary_folder: &std::path::Path) -> Vec<(String, String)> {
+pub(crate) fn collect_secondary_folders(primary_folder: &std::path::Path) -> Vec<(String, String)> {
     let mut folders = Vec::new();
     if !primary_folder.exists() {
         return folders;

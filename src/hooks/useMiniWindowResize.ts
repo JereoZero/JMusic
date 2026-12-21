@@ -1,0 +1,203 @@
+import { useCallback, useEffect, useRef } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
+import { MINI_MIN_WINDOW_SIZE, saveMiniSize } from './useMiniWindow'
+import {
+  computeMiniResizeFrame,
+  type MiniResizeFrame,
+  type MiniResizeHandle,
+} from '../utils/miniWindowResize'
+
+interface DragState {
+  handle: MiniResizeHandle
+  pointerId: number
+  startScreenX: number
+  startScreenY: number
+  lastX: number
+  lastY: number
+  /** 初始窗口边长（逻辑像素） */
+  startSide: number
+  /** 初始窗口左上角（物理像素） */
+  startPos: { x: number; y: number } | null
+  scale: number
+  ready: boolean
+  disposed: boolean
+  applying: boolean
+  pending: MiniResizeFrame | null
+  lastSide: number
+  dispose: () => void
+}
+
+async function flush(state: DragState): Promise<void> {
+  if (state.applying || state.disposed || !state.ready || !state.startPos) return
+  const win = getCurrentWindow()
+  state.applying = true
+  try {
+    while (!state.disposed && state.pending) {
+      const frame = state.pending
+      state.pending = null
+      // 西/北方向拖动时先移动窗口原点，保持对边/对角固定；再设置正方形尺寸
+      if (frame.offsetX !== 0 || frame.offsetY !== 0) {
+        const x = Math.round(state.startPos.x + frame.offsetX * state.scale)
+        const y = Math.round(state.startPos.y + frame.offsetY * state.scale)
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+          await win.setPosition(new PhysicalPosition(x, y))
+        }
+      }
+      if (state.disposed) break
+      const side = Math.max(MINI_MIN_WINDOW_SIZE, Math.round(frame.side))
+      if (Number.isFinite(side) && side > 0) {
+        await win.setSize(new LogicalSize(side, side))
+      }
+    }
+  } catch (e) {
+    console.error('[mini] 正方形缩放窗口失败:', e)
+  } finally {
+    state.applying = false
+    if (!state.disposed && state.pending) void flush(state)
+  }
+}
+
+function schedule(state: DragState, screenX: number, screenY: number): void {
+  if (state.disposed || !state.ready) return
+  const frame = computeMiniResizeFrame({
+    handle: state.handle,
+    startSide: state.startSide,
+    dx: screenX - state.startScreenX,
+    dy: screenY - state.startScreenY,
+    minSide: MINI_MIN_WINDOW_SIZE,
+  })
+  state.lastSide = frame.side
+  state.pending = frame
+  void flush(state)
+}
+
+/**
+ * mini 模式正方形等比缩放。
+ *
+ * 系统原生边缘缩放会先拖成长方形再被 resize 事件拉回，观感是「弹一下」；
+ * 这里在 mini 模式下关闭原生缩放（见 useMiniWindow），由 UI 四周 8 个透明热区
+ * 接管拖拽：全程用 setSize(side, side) 实时保持 1:1，并在松手时持久化边长。
+ */
+export function useMiniWindowResize() {
+  const dragRef = useRef<DragState | null>(null)
+
+  useEffect(() => {
+    return () => {
+      dragRef.current?.dispose()
+      dragRef.current = null
+    }
+  }, [])
+
+  const startResize = useCallback(
+    (handle: MiniResizeHandle, event: ReactPointerEvent<HTMLElement>) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      dragRef.current?.dispose()
+
+      const target = event.currentTarget
+      const pointerId = event.pointerId
+      const win = getCurrentWindow()
+      try {
+        target.setPointerCapture(pointerId)
+      } catch {
+        // 某些环境不支持 pointer capture，仍可通过 window 监听继续拖拽
+      }
+
+      const onMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId || state.disposed) return
+        state.lastX = ev.screenX
+        state.lastY = ev.screenY
+        if (state.ready) schedule(state, ev.screenX, ev.screenY)
+      }
+      const cleanupListeners = () => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onUp)
+        target.removeEventListener('lostpointercapture', onUp)
+      }
+      const onUp = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return
+        finish()
+      }
+      const finish = () => {
+        if (state.disposed) return
+        state.disposed = true
+        cleanupListeners()
+        state.pending = null
+        if (state.ready && Number.isFinite(state.lastSide) && state.lastSide > 0) {
+          saveMiniSize(state.lastSide)
+        }
+        try {
+          if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
+        } catch {
+          // 忽略释放失败
+        }
+        if (dragRef.current === state) dragRef.current = null
+      }
+
+      const state: DragState = {
+        handle,
+        pointerId,
+        startScreenX: event.screenX,
+        startScreenY: event.screenY,
+        lastX: event.screenX,
+        lastY: event.screenY,
+        startSide: MINI_MIN_WINDOW_SIZE,
+        startPos: null,
+        scale: 1,
+        ready: false,
+        disposed: false,
+        applying: false,
+        pending: null,
+        lastSide: 0,
+        dispose: finish,
+      }
+      dragRef.current = state
+
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onUp)
+      target.addEventListener('lostpointercapture', onUp)
+
+      void (async () => {
+        try {
+          const [size, scale, position] = await Promise.all([
+            win.innerSize(),
+            win.scaleFactor(),
+            win.outerPosition(),
+          ])
+          if (state.disposed) return
+          if (
+            !(scale > 0) ||
+            !Number.isFinite(scale) ||
+            !(size.width > 0) ||
+            !(size.height > 0) ||
+            !Number.isFinite(position.x) ||
+            !Number.isFinite(position.y)
+          ) {
+            finish()
+            return
+          }
+          state.scale = scale
+          state.startSide = Math.max(
+            MINI_MIN_WINDOW_SIZE,
+            Math.round(Math.min(size.width, size.height) / scale)
+          )
+          state.startPos = { x: position.x, y: position.y }
+          state.lastSide = state.startSide
+          state.ready = true
+          schedule(state, state.lastX, state.lastY)
+        } catch (e) {
+          console.error('[mini] 读取窗口尺寸失败:', e)
+          finish()
+        }
+      })()
+    },
+    []
+  )
+
+  return { startResize }
+}

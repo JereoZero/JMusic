@@ -11,6 +11,11 @@ export async function getPlaylistSongs(playlistId: string): Promise<Song[]> {
   return (await invokeApi<Song[]>('get_playlist_songs', { playlistId })) ?? []
 }
 
+/** 返回包含指定歌曲的歌单 ID 列表（按歌单最近更新排序） */
+export async function getPlaylistsForSong(path: string): Promise<string[]> {
+  return (await invokeApi<string[]>('get_playlists_for_song', { path })) ?? []
+}
+
 export async function createPlaylist(name: string): Promise<PlaylistSummary> {
   return await invokeApi<PlaylistSummary>('create_playlist', { name })
 }
@@ -21,6 +26,11 @@ export async function renamePlaylist(id: string, name: string): Promise<void> {
 
 export async function deletePlaylist(id: string): Promise<void> {
   await invokeApi<void>('delete_playlist', { id })
+}
+
+/** 切换歌单封面：传歌单内歌曲路径；传 null 恢复默认首曲封面 */
+export async function setPlaylistCover(id: string, path: string | null): Promise<void> {
+  await invokeApi<void>('set_playlist_cover', { id, path })
 }
 
 /** 批量加入歌单：返回实际新增数（已在歌单内/未入库的歌曲会被跳过） */

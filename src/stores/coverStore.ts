@@ -84,6 +84,8 @@ interface CoverState {
   path: string | null
   cover: string | null
   colors: AlbumColors
+  /** 当前 colors 已解析完成对应的歌曲路径；null 表示还在加载 / 尚未取色（用于歌词页平滑过渡时保留旧色） */
+  colorsPath: string | null
   isLoading: boolean
 }
 
@@ -91,6 +93,7 @@ export const useCoverStore = create<CoverState>(() => ({
   path: null,
   cover: null,
   colors: NULL_COLORS,
+  colorsPath: null,
   isLoading: false,
 }))
 
@@ -114,18 +117,26 @@ async function loadCoverAndColors(path: string | null) {
   loadingPath = path
 
   if (!path) {
-    useCoverStore.setState({ path: null, cover: null, colors: NULL_COLORS, isLoading: false })
+    useCoverStore.setState({
+      path: null,
+      cover: null,
+      colors: NULL_COLORS,
+      colorsPath: null,
+      isLoading: false,
+    })
     return
   }
 
   // 同步设置 path + 命中缓存的 cover/colors（避免切歌瞬间闪烁旧色）
   // 用 large 尺寸：播放器封面与背景取色需要 200px 的图（列表行内用的是 112px）
   const cachedCover = getCachedCover(path, 'large') ?? null
-  const cachedColors = colorCache.get(path) ?? NULL_COLORS
+  const cachedColorsEntry = colorCache.get(path)
+  const cachedColors = cachedColorsEntry ?? NULL_COLORS
   useCoverStore.setState({
     path,
     cover: cachedCover,
     colors: cachedColors,
+    colorsPath: cachedColorsEntry ? path : null,
     isLoading: !cachedCover,
   })
 
@@ -146,11 +157,13 @@ async function loadCoverAndColors(path: string | null) {
     useCoverStore.setState({ cover, isLoading: false })
   }
 
-  // 提取颜色（若未命中缓存）
-  if (cover && cachedColors === NULL_COLORS) {
+  // 提取颜色（若未命中缓存）；没有封面时也标记已解析，让展示层可以平滑回到默认底色
+  if (cover && !cachedColorsEntry) {
     const colors = await getColors(path, cover)
     if (loadingPath !== path) return
-    useCoverStore.setState({ colors })
+    useCoverStore.setState({ colors, colorsPath: path })
+  } else if (!cover && loadingPath === path) {
+    useCoverStore.setState({ colorsPath: path })
   }
 }
 
@@ -177,7 +190,13 @@ export function clearCoverStoreCache() {
   clearCoverCache()
   colorCache.clear()
   // #2 修复：重置 path，否则 loadCoverAndColors 开头的 path===path 检查会跳过重载
-  useCoverStore.setState({ path: null, cover: null, colors: NULL_COLORS, isLoading: false })
+  useCoverStore.setState({
+    path: null,
+    cover: null,
+    colors: NULL_COLORS,
+    colorsPath: null,
+    isLoading: false,
+  })
 }
 
 /**

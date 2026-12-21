@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LogicalSize } from '@tauri-apps/api/dpi'
@@ -8,6 +8,33 @@ export const MINI_WINDOW_SIZE = 320
 
 /** mini 模式窗口最小边长：要容纳底部 5 个悬浮按钮（随机 / 上一首 / 播放 / 下一首 / 喜欢） */
 export const MINI_MIN_WINDOW_SIZE = 240
+
+/** 记住用户上次调整后的 mini 正方形边长（逻辑像素），下次进入 mini 直接沿用 */
+export const MINI_SIZE_STORAGE_KEY = 'jlocal:mini-window-size'
+
+export function readSavedMiniSize(): number {
+  try {
+    const raw = localStorage.getItem(MINI_SIZE_STORAGE_KEY)
+    if (!raw) return MINI_WINDOW_SIZE
+    const value = Number(raw)
+    if (!Number.isFinite(value) || value <= 0) return MINI_WINDOW_SIZE
+    return Math.max(MINI_MIN_WINDOW_SIZE, Math.round(value))
+  } catch {
+    return MINI_WINDOW_SIZE
+  }
+}
+
+export function saveMiniSize(side: number): void {
+  if (!Number.isFinite(side) || side <= 0) return
+  try {
+    localStorage.setItem(
+      MINI_SIZE_STORAGE_KEY,
+      String(Math.max(MINI_MIN_WINDOW_SIZE, Math.round(side)))
+    )
+  } catch {
+    // localStorage 不可用时忽略，仅影响下次进入 mini 的默认边长
+  }
+}
 
 /** 正常模式的最小尺寸，需与 tauri.conf.json 保持一致 */
 const NORMAL_MIN_SIZE = { width: 900, height: 600 }
@@ -40,6 +67,21 @@ async function ensureWindowResizable(): Promise<void> {
 }
 
 /**
+ * 进入 mini 前让 Rust 侧退出系统全屏 / 最大化并等待窗口 frame 稳定。
+ *
+ * macOS 原生全屏退出带 Space 切换动画，Windows 最大化状态下 setSize 也可能不生效；
+ * 如果不等这一步就立刻缩小窗口，会出现 mini 尺寸错乱 / 残影。失败只记录日志，
+ * 不阻塞进入 mini（窗口仍可手动退出 mini 恢复）。
+ */
+async function prepareWindowForMini(): Promise<void> {
+  try {
+    await invoke<boolean>('prepare_mini_window')
+  } catch (e) {
+    console.error('进入 mini 前退出全屏/最大化失败:', e)
+  }
+}
+
+/**
  * mini 模式下的窗口形态切换：
  * - 窗口缩成一张专辑图的大小，并把最小尺寸限制放宽（否则 900×600 的下限会挡住缩小）
  * - 给 <html> 挂 `mini-mode` 类，让页面背景变透明 —— 透明窗口 + 内容圆角才能做出
@@ -53,12 +95,42 @@ async function ensureWindowResizable(): Promise<void> {
  *
  * 退出时恢复进入前的尺寸（只恢复一次，避免启动时就改窗口）。
  */
-export function useMiniWindow(miniMode: boolean): void {
-  const restoreRef = useRef<{ width: number; height: number } | null>(null)
+export interface MiniWindowState {
+  /** 窗口已经真正缩成 mini 正方形（setSize 已生效）：此时才挂载 mini 专辑图，避免先显示超大封面 */
+  miniReady: boolean
+  /** 退出 mini 后窗口已经恢复到正常尺寸：此时才播放入场动画，避免在 320px 小窗里先渲染再被拉大 */
+  normalReady: boolean
+}
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('mini-mode', miniMode)
+export function useMiniWindow(miniMode: boolean): MiniWindowState {
+  const restoreRef = useRef<{ width: number; height: number } | null>(null)
+  const [miniReady, setMiniReady] = useState(false)
+  const [normalReady, setNormalReady] = useState(true)
+
+  // 换态的这一帧就先把就绪标记置回 false（layout effect 在绘制前同步执行），
+  // 防止正常界面在窗口还处于 320px / 或 mini 专辑图在旧大窗口里闪一帧
+  useLayoutEffect(() => {
+    if (miniMode) {
+      setMiniReady(false)
+    } else {
+      setMiniReady(false)
+      if (restoreRef.current) {
+        setNormalReady(false)
+      } else {
+        setNormalReady(true)
+      }
+    }
   }, [miniMode])
+
+  // 透明背景只在 mini 窗口已缩好且 mini 层即将挂载时启用；
+  // 缩小 / 恢复过程中的过渡帧保持不透明表面色，避免圆角外提前透出桌面闪烁
+  useEffect(() => {
+    const active = miniMode && miniReady
+    document.documentElement.classList.toggle('mini-mode', active)
+    return () => {
+      if (active) document.documentElement.classList.remove('mini-mode')
+    }
+  }, [miniMode, miniReady])
 
   // 启动自检一次：即使历史版本曾把窗口 resizeIncrements 弄坏，也能在打开时直接修复
   useEffect(() => {
@@ -73,6 +145,10 @@ export function useMiniWindow(miniMode: boolean): void {
     if (miniMode) {
       void (async () => {
         try {
+          // 全屏 / 最大化时先退出并等窗口稳定，再记录尺寸，避免 mini 直接 setSize 触发平台 bug
+          await prepareWindowForMini()
+          if (cancelled) return
+
           // 先记下当前尺寸，退出 mini 时恢复（innerSize 是物理像素，除以缩放得到逻辑像素）
           const [size, factor] = await Promise.all([win.innerSize(), win.scaleFactor()])
           if (cancelled) return
@@ -82,11 +158,27 @@ export function useMiniWindow(miniMode: boolean): void {
           restoreRef.current = isValidSize(logicalWidth, logicalHeight)
             ? { width: Math.round(logicalWidth), height: Math.round(logicalHeight) }
             : { ...FALLBACK_RESTORE_SIZE }
-          await win.setMinSize(new LogicalSize(MINI_MIN_WINDOW_SIZE, MINI_MIN_WINDOW_SIZE))
+          // 关闭系统原生边缘缩放 + 放宽最小尺寸：mini 模式改用视图内的 8 个正方形等比缩放热区，
+          // 避免系统拖拽过程中先出现长方形窗口再被拉回 1:1。两项互不依赖，并行发出减少 IPC 等待。
+          await Promise.all([
+            win.setResizable(false).catch((e) => {
+              console.error('进入 mini 模式关闭原生窗口缩放失败:', e)
+            }),
+            win
+              .setMinSize(new LogicalSize(MINI_MIN_WINDOW_SIZE, MINI_MIN_WINDOW_SIZE))
+              .catch((e) => {
+                console.error('进入 mini 模式放宽最小尺寸失败:', e)
+              }),
+          ])
+          // 每次 await 后都重新确认没被退出流程取消，避免迟到的旧进入流程覆盖恢复后的窗口约束
+          if (cancelled) return
+          const miniSize = readSavedMiniSize()
+          await win.setSize(new LogicalSize(miniSize, miniSize))
           // 若等待期间已退出 mini，交给退出分支恢复，绝不能再用旧尺寸覆盖
           if (cancelled) return
-          await win.setSize(new LogicalSize(MINI_WINDOW_SIZE, MINI_WINDOW_SIZE))
-          if (cancelled) return
+          // 窗口尺寸真正生效后再标记就绪：App 只在这之后挂载 mini 专辑图
+          document.documentElement.classList.add('mini-mode')
+          setMiniReady(true)
           void ensureWindowResizable()
 
           if (typeof win.onResized !== 'function') return
@@ -109,6 +201,10 @@ export function useMiniWindow(miniMode: boolean): void {
                 const side = Math.round(Math.max(w, h, MINI_MIN_WINDOW_SIZE))
                 if (!isValidSize(side, side)) return
                 await win.setSize(new LogicalSize(side, side))
+                if (!cancelled) saveMiniSize(side)
+              } else {
+                // 已经是正方形：记下用户拖到的边长，下次进入 mini 沿用
+                saveMiniSize(Math.round(Math.max(w, h, MINI_MIN_WINDOW_SIZE)))
               }
             } catch (e) {
               console.error('mini 模式保持正方形窗口失败:', e)
@@ -147,7 +243,7 @@ export function useMiniWindow(miniMode: boolean): void {
             void unlisten()
           }
         } catch (e) {
-          console.error('进入 mini 模式调整窗口失败:', e)
+          if (!cancelled) console.error('进入 mini 模式调整窗口失败:', e)
         }
       })()
       return () => {
@@ -157,23 +253,38 @@ export function useMiniWindow(miniMode: boolean): void {
     }
 
     const restore = restoreRef.current
-    if (!restore) return
+    if (!restore) {
+      setNormalReady(true)
+      return
+    }
     restoreRef.current = null
     const safeRestore = isValidSize(restore.width, restore.height) ? restore : FALLBACK_RESTORE_SIZE
 
     void (async () => {
       try {
-        await win.setMinSize(new LogicalSize(NORMAL_MIN_SIZE.width, NORMAL_MIN_SIZE.height))
-      } catch (e) {
-        console.error('退出 mini 模式恢复最小窗口尺寸失败:', e)
-      }
-      try {
-        await win.setSize(
-          new LogicalSize(Math.round(safeRestore.width), Math.round(safeRestore.height))
-        )
-      } catch (e) {
-        console.error('退出 mini 模式恢复窗口失败:', e)
+        // 恢复原生缩放与正常最小尺寸互不依赖，并行发出；各自 catch 避免一项失败阻塞另一项
+        await Promise.all([
+          win.setResizable(true).catch((e) => {
+            console.error('退出 mini 模式恢复原生窗口缩放失败:', e)
+          }),
+          win
+            .setMinSize(new LogicalSize(NORMAL_MIN_SIZE.width, NORMAL_MIN_SIZE.height))
+            .catch((e) => {
+              console.error('退出 mini 模式恢复最小窗口尺寸失败:', e)
+            }),
+        ])
+        // 若恢复途中用户又点了进入 mini，后续恢复步骤必须让位给新的进入流程
+        if (cancelled) return
+        try {
+          await win.setSize(
+            new LogicalSize(Math.round(safeRestore.width), Math.round(safeRestore.height))
+          )
+        } catch (e) {
+          console.error('退出 mini 模式恢复窗口失败:', e)
+        }
       } finally {
+        // 窗口尺寸恢复完成（或失败）后再放行正常界面入场动画，避免在 320px 小窗里先渲染再被拉大
+        if (!cancelled) setNormalReady(true)
         // 退出 mini 后自检一次，确保窗口能继续自由缩放（macOS 上修复 resizeIncrements）
         void ensureWindowResizable()
       }
@@ -183,4 +294,6 @@ export function useMiniWindow(miniMode: boolean): void {
       cancelled = true
     }
   }, [miniMode])
+
+  return { miniReady, normalReady }
 }

@@ -6,6 +6,7 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayQueueStore } from '../stores/playQueueStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { anchorFromElement } from '../utils/anchor'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { cn } from '../utils/cn'
 
 const ITEM_CLASS =
@@ -50,7 +51,10 @@ export default function SongContextMenu() {
     setPosition({ left, top })
   }, [menu])
 
-  // 点击外部 / Esc / 滚动 / 窗口尺寸变化都关闭
+  // Esc 走全局分层栈：菜单打开时是顶层，关闭只关菜单，不触发清空搜索 / 详情返回
+  useEscapeLayer(Boolean(menu), close)
+
+  // 点击外部 / 滚动 / 窗口尺寸变化都关闭
   useEffect(() => {
     if (!menu) return
 
@@ -58,22 +62,13 @@ export default function SongContextMenu() {
       if (ref.current?.contains(e.target as Node)) return
       close()
     }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      // capture 阶段吞掉：避免同时触发全局 ESC（清空搜索 / 详情页返回）
-      e.stopImmediatePropagation()
-      close()
-    }
     const onDismiss = () => close()
 
     window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('scroll', onDismiss, true)
     window.addEventListener('resize', onDismiss)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('scroll', onDismiss, true)
       window.removeEventListener('resize', onDismiss)
     }

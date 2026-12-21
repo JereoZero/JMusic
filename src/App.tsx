@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useCallback, useRef, useTransition } from 'react'
 import type { AnimationEvent } from 'react'
 import { Toaster, toast } from 'sonner'
 import { useHotkeys } from 'react-hotkeys-hook'
@@ -13,7 +13,7 @@ import { usePlayerStore, trackInitialLibraryLoad } from './stores/playerStore'
 import { useLibraryStore } from './stores/libraryStore'
 import { useCoverStore, initCoverStore } from './stores/coverStore'
 import { useTheme } from './hooks/useTheme'
-import { CLEAR_SEARCH_EVENT, CLOSE_LYRICS_EVENT } from './hooks'
+import { CLEAR_SEARCH_EVENT, CLOSE_LYRICS_EVENT, useUpdateCheck } from './hooks'
 import * as api from './api/modules'
 import { createErrorHandler } from './utils/errorHandler'
 import { useDragRegion } from './hooks/useDragRegion'
@@ -21,6 +21,7 @@ import { useCursorProbe } from './hooks/useCursorProbe'
 import { useMiniWindow } from './hooks/useMiniWindow'
 import { useMiniTransition } from './hooks/useMiniTransition'
 import { useEntityNavStore } from './stores/entityNavStore'
+import { isEditableElement, isInteractiveHotkeyTarget } from './utils/keyboard'
 import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
 import { HOTKEYS } from './config/hotkeys'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -31,20 +32,76 @@ import type { ScanSummary } from './types/generated/ScanSummary'
 // 仅在实际切到对应视图/进入歌词页时才加载：
 // LyricsView 依赖 lrc-file-parser，SettingsView 体积较大，都无需进首屏关键路径。
 // 首屏默认渲染的 LikedView 保持静态引入，避免组件懒加载反而增加首屏开销。
-const LocalView = lazy(() => import('./views/LocalView'))
-const AlbumsView = lazy(() => import('./views/AlbumsView'))
-const PlaylistsView = lazy(() => import('./views/PlaylistsView'))
-const HiddenView = lazy(() => import('./views/HiddenView'))
-const HistoryView = lazy(() => import('./views/HistoryView'))
-const SettingsView = lazy(() => import('./views/SettingsView'))
-const LyricsView = lazy(() => import('./views/LyricsView'))
-const MiniPlayerView = lazy(() => import('./views/MiniPlayerView'))
+const loadLocalView = () => import('./views/LocalView')
+const loadAlbumsView = () => import('./views/AlbumsView')
+const loadPlaylistsView = () => import('./views/PlaylistsView')
+const loadHiddenView = () => import('./views/HiddenView')
+const loadHistoryView = () => import('./views/HistoryView')
+const loadSettingsView = () => import('./views/SettingsView')
+const loadLyricsView = () => import('./views/LyricsView')
+const loadMiniPlayerView = () => import('./views/MiniPlayerView')
+const LocalView = lazy(loadLocalView)
+const AlbumsView = lazy(loadAlbumsView)
+const PlaylistsView = lazy(loadPlaylistsView)
+const HiddenView = lazy(loadHiddenView)
+const HistoryView = lazy(loadHistoryView)
+const SettingsView = lazy(loadSettingsView)
+const LyricsView = lazy(loadLyricsView)
+const MiniPlayerView = lazy(loadMiniPlayerView)
 // 弹层也懒加载：它们是 framer-motion 在首屏的唯一静态消费者，
 // 拆出后 motion-vendor（gzip 41.6KB）不再进首屏。首次打开才加载，
 // 加载后保持挂载（AnimatePresence 的退出动画依赖组件存活）
-const AlertDialog = lazy(() => import('./components/AlertDialog'))
-const PlaylistDialogs = lazy(() => import('./components/PlaylistDialogs'))
-const ShortcutsHelp = lazy(() => import('./components/ShortcutsHelp'))
+const loadAlertDialog = () => import('./components/AlertDialog')
+const loadPlaylistDialogs = () => import('./components/PlaylistDialogs')
+const loadArtistCoverDialog = () => import('./components/ArtistCoverDialog')
+const loadShortcutsHelp = () => import('./components/ShortcutsHelp')
+const AlertDialog = lazy(loadAlertDialog)
+const PlaylistDialogs = lazy(loadPlaylistDialogs)
+const ArtistCoverDialog = lazy(loadArtistCoverDialog)
+const ShortcutsHelp = lazy(loadShortcutsHelp)
+
+// 侧栏导航顺序：用于决定切入动画方向（向下点从右滑入，向上点从左滑入）
+const VIEW_ENTER_ORDER: ViewType[] = [
+  'liked',
+  'history',
+  'local',
+  'albums',
+  'playlists',
+  'hidden',
+  'settings',
+]
+
+function resolveEnterDirection(from: ViewType, to: ViewType): 'left' | 'right' {
+  const fromIndex = VIEW_ENTER_ORDER.indexOf(from)
+  const toIndex = VIEW_ENTER_ORDER.indexOf(to)
+  if (fromIndex < 0 || toIndex < 0) return 'right'
+  return toIndex >= fromIndex ? 'right' : 'left'
+}
+
+// 按视图预加载：Sidebar 悬停 / 聚焦时只加载对应 chunk；空闲时再统一预热全部
+const VIEW_LOADERS: Partial<Record<ViewType, () => Promise<unknown>>> = {
+  local: loadLocalView,
+  albums: loadAlbumsView,
+  playlists: loadPlaylistsView,
+  hidden: loadHiddenView,
+  history: loadHistoryView,
+  settings: loadSettingsView,
+}
+
+const IDLE_PREFETCH_LOADERS: Array<() => Promise<unknown>> = [
+  loadLocalView,
+  loadAlbumsView,
+  loadPlaylistsView,
+  loadHiddenView,
+  loadHistoryView,
+  loadSettingsView,
+  loadLyricsView,
+  loadMiniPlayerView,
+  loadAlertDialog,
+  loadPlaylistDialogs,
+  loadArtistCoverDialog,
+  loadShortcutsHelp,
+]
 
 // 懒加载视图的占位：沿用项目已有的居中 spinner 写法（见 LyricsView 的加载态）
 function ViewLoadingFallback() {
@@ -60,14 +117,36 @@ function ViewLoadingFallback() {
 
 function AppContent() {
   const [currentView, setCurrentView] = useState<ViewType>('liked')
-  const [previousView, setPreviousView] = useState<ViewType>('liked')
+  const currentViewRef = useRef<ViewType>('liked')
   const previousViewRef = useRef<ViewType>('liked')
   const [showLyrics, setShowLyrics] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
+  // 视图切换用 transition：新 view chunk 还在加载时保留旧界面并轻微压暗，加载完再丝滑切入
+  const [isViewPending, startViewTransition] = useTransition()
+  const [viewEnterDir, setViewEnterDir] = useState<'left' | 'right'>('right')
+
+  useEffect(() => {
+    currentViewRef.current = currentView
+  }, [currentView])
+
+  // 首屏绘制完成后的空闲时段预热所有懒加载视图 / 弹层 chunk，消除首次点击侧栏的等待
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const loader of IDLE_PREFETCH_LOADERS) {
+        void loader().catch(() => {})
+      }
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  const prefetchView = useCallback((view: ViewType) => {
+    const loader = VIEW_LOADERS[view]
+    if (!loader) return
+    void loader().catch(() => {})
+  }, [])
   const {
     phase: miniPhase,
     enteringNormal,
-    showMini: showMiniLayer,
     windowMini,
     isMiniActive,
     enterMini,
@@ -99,7 +178,8 @@ function AppContent() {
 
   // mini 模式：窗口缩成一张专辑图大小，页面背景转透明（圆角外透出桌面）
   // 传 windowMini 而不是逻辑状态：等旧界面淡出后才缩窗口 / 退出时等 mini 淡出才恢复
-  useMiniWindow(windowMini)
+  // miniReady / normalReady 保证 mini 专辑图只在窗口缩好后挂载、正常界面只在窗口恢复后入场
+  const { miniReady, normalReady } = useMiniWindow(windowMini)
 
   // C6+C7 修复：移除 currentSong/volume 订阅，避免切歌/调音量整页重渲染
   const togglePlay = usePlayerStore((s) => s.togglePlay)
@@ -111,10 +191,12 @@ function AppContent() {
   const restoreLastSong = usePlayerStore((s) => s.restoreLastSong)
   const initEventListeners = usePlayerStore((s) => s.initEventListeners)
   const cleanupEventListeners = usePlayerStore((s) => s.cleanupEventListeners)
+  const refreshPlaybackSettings = usePlayerStore((s) => s.refreshPlaybackSettings)
   const fetchSongs = useLibraryStore((s) => s.fetchSongs)
   const fetchSongsAfterScan = useLibraryStore((s) => s.fetchSongsAfterScan)
   const fetchLikedPaths = useLibraryStore((s) => s.fetchLikedPaths)
   const fetchPlayCounts = useLibraryStore((s) => s.fetchPlayCounts)
+  const fetchArtistCovers = useLibraryStore((s) => s.fetchArtistCovers)
   const fetchHiddenPaths = useLibraryStore((s) => s.fetchHiddenPaths)
 
   // C8 修复：订阅全局 coverStore 获取背景色，避免 4 处独立调用 useSongCover+useAlbumColor
@@ -130,6 +212,22 @@ function AppContent() {
   useEffect(() => {
     initCoverStore()
   }, [])
+
+  // 启动后自动检查新版本（只提示、不自动更新）：缓存 5 分钟内有效，避免频繁请求
+  const { updateInfo, checkUpdate } = useUpdateCheck()
+  const toastedUpdateRef = useRef<string | null>(null)
+  useEffect(() => {
+    void checkUpdate()
+  }, [checkUpdate])
+  useEffect(() => {
+    if (!updateInfo?.hasUpdate) return
+    if (toastedUpdateRef.current === updateInfo.latestVersion) return
+    toastedUpdateRef.current = updateInfo.latestVersion
+    toast(`发现新版本 v${updateInfo.latestVersion}`, {
+      description: '前往「设置 → 关于」查看更新内容并下载',
+      duration: 8000,
+    })
+  }, [updateInfo])
 
   // 扫描完成通知：后端（启动时的自动扫描）在**写库完成后**广播 scan_complete。
   //
@@ -186,6 +284,7 @@ function AppContent() {
         fetchLikedPaths(),
         fetchHiddenPaths(),
         fetchPlayCounts(),
+        fetchArtistCovers(),
       ])
       trackInitialLibraryLoad(libraryLoad)
       try {
@@ -202,13 +301,14 @@ function AppContent() {
     return () => {
       cancelled = true
     }
-  }, [fetchSongs, fetchLikedPaths, fetchHiddenPaths, fetchPlayCounts])
+  }, [fetchSongs, fetchLikedPaths, fetchHiddenPaths, fetchPlayCounts, fetchArtistCovers])
 
   useEffect(() => {
     let cancelled = false
     const initPlayer = async () => {
       initEventListeners()
       initMediaSession()
+      void refreshPlaybackSettings()
       await restoreLastSong()
       if (cancelled) return
     }
@@ -221,14 +321,25 @@ function AppContent() {
       cancelled = true
       cleanupEventListeners()
     }
-  }, [initEventListeners, initMediaSession, restoreLastSong, cleanupEventListeners])
+  }, [
+    initEventListeners,
+    initMediaSession,
+    refreshPlaybackSettings,
+    restoreLastSong,
+    cleanupEventListeners,
+  ])
 
   useHotkeys(
     HOTKEYS.playPause,
-    () => {
+    (e) => {
+      // 焦点在按钮 / 链接 / 菜单项上时让原生 Space 激活控件，避免与全局播放暂停叠加。
+      // 注意不能给 useHotkeys 传 preventDefault: true：它会在回调前就 preventDefault，
+      // 即使这里 return 也会阻止按钮的原生 Space 激活；改为只在自己处理时阻止滚动。
+      if (isInteractiveHotkeyTarget(e.target)) return
+      e.preventDefault()
       togglePlay()
     },
-    { preventDefault: true, enableOnFormTags: false },
+    { enableOnFormTags: false },
     [togglePlay]
   )
 
@@ -245,8 +356,12 @@ function AppContent() {
     (e) => {
       e.preventDefault()
       const searchInput = document.getElementById('search-input') as HTMLInputElement | null
-      searchInput?.focus()
-      searchInput?.select()
+      if (!searchInput) {
+        toast('当前页面没有可搜索的列表', { duration: 1500 })
+        return
+      }
+      searchInput.focus()
+      searchInput.select()
     },
     { enableOnFormTags: false }
   )
@@ -310,14 +425,18 @@ function AppContent() {
 
   const handleViewChange = useCallback(
     (view: ViewType) => {
-      setShowLyrics(false)
       // 明确点了某个导航项就是想看那个视图，mini 卡片不该继续占着主内容区
       cancelToNormal()
+      const from = currentViewRef.current
       if (view !== 'settings') {
-        setPreviousView(view)
         previousViewRef.current = view
       }
-      setCurrentView(view)
+      currentViewRef.current = view
+      setViewEnterDir(resolveEnterDirection(from, view))
+      startViewTransition(() => {
+        setShowLyrics(false)
+        setCurrentView(view)
+      })
     },
     [cancelToNormal]
   )
@@ -337,6 +456,13 @@ function AppContent() {
     handleViewChange('albums')
   }, [entityNavRequest, handleViewChange])
 
+  // 进场动画结束会回调 finishNormalEnter；动画被跳过 / 页面不可见时用定时器兜底，避免状态卡住
+  useEffect(() => {
+    if (!enteringNormal || !normalReady) return
+    const timer = window.setTimeout(() => finishNormalEnter(), 900)
+    return () => window.clearTimeout(timer)
+  }, [enteringNormal, normalReady, finishNormalEnter])
+
   // 点击 Logo：进入 / 退出 mini 模式。进入时收起歌词页，避免两张卡片叠在主内容区。
   const handleToggleMini = useCallback(() => {
     if (miniModeRef.current) {
@@ -344,6 +470,8 @@ function AppContent() {
       return
     }
     setShowLyrics(false)
+    // 先把 MiniPlayerView 的懒加载 chunk 预热起来，配合 160ms 淡出窗口期隐藏首次加载耗时
+    void loadMiniPlayerView().catch(() => {})
     enterMini()
   }, [enterMini, exitMini])
 
@@ -352,7 +480,8 @@ function AppContent() {
     exitMini()
   }, [exitMini])
 
-  // ESC：优先关闭歌词 → 退出 mini 模式 → 退出设置 → 清空搜索
+  // ESC 兜底（浮层 / 多选 / 详情 / 歌词通过 useEscapeLayer 分层栈优先消费）：
+  // 退出 mini → 设置输入框失焦 / 退出设置 → 清空搜索
   useHotkeys(
     HOTKEYS.escape,
     () => {
@@ -365,6 +494,11 @@ function AppContent() {
         return
       }
       if (currentView === 'settings') {
+        const active = document.activeElement
+        if (isEditableElement(active)) {
+          ;(active as HTMLElement).blur()
+          return
+        }
         handleViewChange(previousViewRef.current)
         return
       }
@@ -381,16 +515,20 @@ function AppContent() {
   )
 
   const handleToggleSettings = useCallback(() => {
-    setShowLyrics(false)
     cancelToNormal()
-    setCurrentView((prev) => {
-      if (prev === 'settings') {
-        return previousViewRef.current
-      } else {
-        previousViewRef.current = prev
-        setPreviousView(prev)
-        return 'settings'
-      }
+    const from = currentViewRef.current
+    let target: ViewType
+    if (from === 'settings') {
+      target = previousViewRef.current
+    } else {
+      previousViewRef.current = from
+      target = 'settings'
+    }
+    currentViewRef.current = target
+    setViewEnterDir(resolveEnterDirection(from, target))
+    startViewTransition(() => {
+      setShowLyrics(false)
+      setCurrentView(target)
     })
   }, [cancelToNormal])
 
@@ -422,11 +560,17 @@ function AppContent() {
       case 'hidden':
         return <HiddenView />
       case 'settings':
-        return <SettingsView onClose={() => setCurrentView(previousView)} />
+        return <SettingsView onClose={() => handleViewChange(previousViewRef.current)} />
       default:
         return <LikedView />
     }
   }
+
+  const inMiniPhase = miniPhase === 'mini' || miniPhase === 'exiting-mini'
+  // mini 层只在窗口真的缩成正方形后挂载：避免先以旧大窗口尺寸显示超大专辑图再突然缩小
+  const showMiniLayer = inMiniPhase && miniReady
+  // 正常层在退场完成后隐藏；退出 mini 时等窗口恢复完成（normalReady）再渲染并播放入场动画
+  const showNormalShell = !inMiniPhase && (!enteringNormal || normalReady)
 
   const normalShellMotion =
     miniPhase === 'entering-mini' ? 'mode-fade-out' : enteringNormal ? 'mode-enter-normal' : ''
@@ -439,9 +583,13 @@ function AppContent() {
 
   return (
     <>
-      <div className="relative h-screen flex flex-col text-white overflow-hidden select-none">
-        {/* 正常模式整层：进入 mini 时先淡出缩小，退出 mini 后淡入归位 */}
-        {!showMiniLayer && (
+      <div
+        className="relative h-screen flex flex-col text-white overflow-hidden select-none"
+        style={{ backgroundColor: showMiniLayer ? 'transparent' : mainBgColor }}
+        data-mini-phase={miniPhase}
+      >
+        {/* 正常模式整层：进入 mini 时先淡出缩小，退出 mini 后等窗口恢复完成再弹性入场 */}
+        {showNormalShell && (
           <div
             className={`relative flex-1 min-h-0 flex flex-col ${normalShellMotion}`}
             onAnimationEnd={handleNormalShellAnimationEnd}
@@ -462,20 +610,32 @@ function AppContent() {
                 onViewChange={handleViewChange}
                 onToggleSettings={handleToggleSettings}
                 onShowShortcuts={handleShowShortcuts}
+                onPrefetchView={prefetchView}
                 backgroundColor={sidebarBgColor}
                 onLogoClick={handleToggleMini}
                 miniMode={isMiniActive}
                 onBlankClick={handleSidebarBlankClick}
               />
-              <main className="flex-1 overflow-hidden min-w-0">
+              <main
+                className={`flex-1 overflow-hidden min-w-0 ${
+                  isViewPending ? 'view-shell-pending' : ''
+                }`}
+                aria-busy={isViewPending || undefined}
+                data-view-pending={isViewPending ? 'true' : undefined}
+              >
                 {/* 视图级错误隔离：单个视图崩溃不影响 Sidebar/PlayerBar，切视图自动重置 */}
                 <ErrorBoundary
                   key={showLyrics ? 'lyrics' : currentView}
                   fullScreen={false}
                   title="页面加载出错"
                 >
-                  {/* M3 Expressive 视图入场：淡入 + 轻微上浮（尊重 reduce-motion） */}
-                  <div key={showLyrics ? 'lyrics-view' : currentView} className="view-enter h-full">
+                  {/* 方向感知入场：淡入 + 轻滑入 + 上浮（尊重 reduce-motion） */}
+                  <div
+                    key={showLyrics ? 'lyrics-view' : currentView}
+                    className={`view-enter h-full ${
+                      viewEnterDir === 'left' ? 'view-enter-left' : 'view-enter-right'
+                    }`}
+                  >
                     <Suspense fallback={<ViewLoadingFallback />}>{renderView()}</Suspense>
                   </div>
                 </ErrorBoundary>
@@ -509,6 +669,10 @@ function AppContent() {
 
         <Suspense fallback={null}>
           <PlaylistDialogs />
+        </Suspense>
+
+        <Suspense fallback={null}>
+          <ArtistCoverDialog />
         </Suspense>
 
         {/* 歌曲右键菜单：全局只挂一次，任意列表 / 队列右键都可唤起 */}

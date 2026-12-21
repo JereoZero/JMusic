@@ -19,6 +19,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// 就会把正在进行中的**合法**请求判为过期并取消，等于让一次无效点击打断正常播放。
 static PLAY_REQUEST_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// 领取新的播放请求序号（供 play_song 与外部文件播放共用）。
+pub(crate) fn claim_play_request_seq() -> u64 {
+    PLAY_REQUEST_SEQ.fetch_add(1, Ordering::AcqRel) + 1
+}
+
+/// 当前请求是否仍是最新一次播放请求。
+pub(crate) fn is_current_play_request(request_seq: u64) -> bool {
+    PLAY_REQUEST_SEQ.load(Ordering::Acquire) == request_seq
+}
+
 #[tauri::command]
 pub async fn play_song(
     player: State<'_, AudioPlayer>,
@@ -65,7 +75,7 @@ pub async fn play_song(
 
     // 校验全部通过后再领号：后面的解密可能耗时数秒，期间的任何新点击都会
     // 让本次请求过期（非法请求不领号，不会误杀进行中的合法请求）
-    let request_seq = PLAY_REQUEST_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
+    let request_seq = claim_play_request_seq();
 
     // H3 优化：删除 probe_audio_file 预探测，直接调用 player.play()。
     // play() 内部 DsdDecoder::new 已含 symphonia probe，失败返回 Err，
@@ -83,7 +93,7 @@ pub async fn play_song(
 
     // 解密期间用户点了别的歌 → 本次请求已过期，放弃播放，
     // 否则会把最后点击的那首顶掉（见 PLAY_REQUEST_SEQ 注释）
-    if PLAY_REQUEST_SEQ.load(Ordering::Acquire) != request_seq {
+    if !is_current_play_request(request_seq) {
         tracing::info!(
             "Play request superseded during decrypt preparation: {}",
             playback_path
@@ -163,6 +173,53 @@ pub async fn set_volume(
         return Ok(ApiResponse::err("Volume must be between 0.0 and 1.0"));
     }
     match player.set_volume(volume).await {
+        Ok(_) => Ok(ApiResponse::ok(())),
+        Err(e) => Ok(ApiResponse::err(e.to_string())),
+    }
+}
+
+/// 播放曲库之外的文件（文件关联 / 右键用 JlocalMusic 打开）。
+///
+/// 与 `play_song` 的区别：绕过「必须在音乐文件夹内」的校验，但仍校验扩展名、
+/// 文件存在且为普通文件、拒绝系统敏感路径；不写播放次数/历史（未入库歌曲
+/// 的 `play_counts` / `play_history` 有外键，本来也写不进去）。
+#[tauri::command]
+pub async fn play_external_file(
+    player: State<'_, AudioPlayer>,
+    db: State<'_, Database>,
+    path: String,
+) -> Result<ApiResponse<()>, String> {
+    if !validate_audio_extension(&path) {
+        return Ok(ApiResponse::err("Invalid audio file format"));
+    }
+    let path_for_check = path.clone();
+    let resolved = tokio::task::spawn_blocking(move || {
+        let p = std::path::Path::new(&path_for_check);
+        let canonical = p.canonicalize().ok()?;
+        if !canonical.is_file() {
+            return None;
+        }
+        if crate::path_validator::is_sensitive_path(&canonical) {
+            return None;
+        }
+        Some(canonical)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(safe_path) = resolved else {
+        return Ok(ApiResponse::err("File not found"));
+    };
+
+    let request_seq = claim_play_request_seq();
+    let playback_path = match crate::converter::prepare_playback_path(db.inner(), &safe_path).await
+    {
+        Ok(path) => path,
+        Err(e) => return Ok(ApiResponse::err(e)),
+    };
+    if !is_current_play_request(request_seq) {
+        return Ok(ApiResponse::err("Play request superseded"));
+    }
+    match player.play(&playback_path.to_string_lossy()).await {
         Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e.to_string())),
     }

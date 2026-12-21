@@ -107,6 +107,58 @@ pub async fn get_song_cover_xlarge(
     get_cover_at_size(&db, &path, THUMBNAIL_XLARGE_SIZE).await
 }
 
+/// 获取歌手头像（网易云音乐公开搜索结果，300×300 JPEG base64，带本地缓存）。
+/// 缓存目录固定在主音乐文件夹下的 `.jlocal/artist_avatars/`，与曲库数据放在一起；
+/// 未配置主音乐文件夹时沿用旧应用数据目录兜底，不影响正常显示。
+/// 失败 / 未匹配时返回 None，由前端显示歌手首字占位头像。
+#[tauri::command]
+pub async fn get_artist_avatar(
+    db: State<'_, Database>,
+    artist: String,
+) -> Result<ApiResponse<Option<String>>, String> {
+    let music_folder = match get_music_folder_and_targets(&db).await {
+        Ok((folder, _)) => std::path::PathBuf::from(folder),
+        Err(e) => {
+            tracing::debug!("artist avatar fallback cache dir (music folder unavailable): {e}");
+            match crate::paths::get_local_data_dir() {
+                Ok(dir) => dir,
+                Err(path_err) => {
+                    tracing::warn!("artist avatar cache path error: {path_err}");
+                    return Ok(ApiResponse::ok(None));
+                }
+            }
+        }
+    };
+    Ok(ApiResponse::ok(
+        crate::artist_avatar::get_artist_avatar(&artist, &music_folder).await,
+    ))
+}
+
+/// 获取全部自定义歌手头像封面映射（artist_key → 歌曲路径）。
+#[tauri::command]
+pub async fn get_artist_covers(
+    db: State<'_, Database>,
+) -> Result<ApiResponse<HashMap<String, String>>, String> {
+    match db.get_artist_covers().await {
+        Ok(covers) => Ok(ApiResponse::ok(covers)),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
+/// 设置 / 重置歌手头像封面：选一首该歌手的专辑歌曲，用其专辑封面替换歌手头像；
+/// `song_path` 为空时恢复默认头像（在线歌手图 / 首张专辑封面回退）。
+#[tauri::command]
+pub async fn set_artist_cover(
+    db: State<'_, Database>,
+    artist_key: String,
+    song_path: Option<String>,
+) -> Result<ApiResponse<()>, String> {
+    match db.set_artist_cover(&artist_key, song_path.as_deref()).await {
+        Ok(()) => Ok(ApiResponse::ok(())),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
 /// Fallback 封面获取：从音频文件提取或查找同目录封面文件。
 /// 调用前提：DB 中已确认无封面（由 get_or_create_thumbnail 或 get_song_cover 确认）。
 async fn extract_cover_with_fallback(
@@ -511,6 +563,13 @@ pub async fn clear_liked_songs(db: State<'_, Database>) -> Result<ApiResponse<us
         Ok(count) => Ok(ApiResponse::ok(count)),
         Err(e) => Ok(ApiResponse::err(e)),
     }
+}
+
+/// 取消当前正在进行的扫描（协作式，扫描器会在下一个检查点尽快退出）。
+#[tauri::command]
+pub fn cancel_scan() -> ApiResponse<()> {
+    crate::scanner::request_cancel();
+    ApiResponse::ok(())
 }
 
 #[tauri::command]

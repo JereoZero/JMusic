@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { usePlayQueueStore, usePlayerSettingsStore, isSameTrackSet } from '../playQueueStore'
+import {
+  usePlayQueueStore,
+  usePlayerSettingsStore,
+  isSameTrackSet,
+  isSameTrackOrder,
+} from '../playQueueStore'
+import { useLibraryStore } from '../libraryStore'
 import type { Song } from '../../types'
 
 const createMockSong = (overrides?: Partial<Song>): Song => ({
@@ -386,6 +392,67 @@ describe('playQueueStore - toggleShuffle', () => {
   })
 })
 
+describe('playQueueStore - 随机热播（hot）', () => {
+  beforeEach(() => {
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+    useLibraryStore.setState({ playCounts: new Map() })
+  })
+
+  it('setQueue 在热播模式下按播放次数加权排序并保持当前歌曲在第一位', () => {
+    const songs = makeQueue(4)
+    useLibraryStore.setState({
+      playCounts: new Map([
+        ['/music/2.mp3', 51], // > 50：权重 2
+        ['/music/3.mp3', 201], // > 200：权重 3（封顶）
+      ]),
+    })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'hot' } })
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+
+    usePlayQueueStore.getState().setQueue(songs, 0, 'local')
+    const state = usePlayQueueStore.getState()
+    // 当前歌曲（1）固定第一；其余按权重降序：3（权重3）→ 2（权重2）→ 4（权重1）
+    expect(state.queue.map((s) => s.id)).toEqual(['1', '3', '2', '4'])
+    expect(state.currentIndex).toBe(0)
+    expect(state.originalQueue).toEqual(songs)
+    randomSpy.mockRestore()
+  })
+
+  it('cyclePlayMode：list → loop → shuffle → hot → list，进入随机热播按权重排队，离开恢复原顺序', () => {
+    const songs = makeQueue(4)
+    useLibraryStore.setState({
+      playCounts: new Map([
+        ['/music/2.mp3', 80],
+        ['/music/3.mp3', 240],
+      ]),
+    })
+    resetQueue(songs, 0)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+
+    const cycle = () => usePlayQueueStore.getState().cyclePlayMode()
+    expect(cycle()).toBe('loop')
+    expect(cycle()).toBe('shuffle')
+    expect(cycle()).toBe('hot')
+    expect(usePlayQueueStore.getState().queue.map((s) => s.id)).toEqual(['1', '3', '2', '4'])
+    expect(cycle()).toBe('list')
+    expect(usePlayQueueStore.getState().queue.map((s) => s.id)).toEqual(['1', '2', '3', '4'])
+    expect(usePlayQueueStore.getState().currentIndex).toBe(0)
+    randomSpy.mockRestore()
+  })
+
+  it('热播模式 currentIndex=-1 时加权打乱全部且保持未选中状态', () => {
+    const songs = makeQueue(3)
+    useLibraryStore.setState({ playCounts: new Map([['/music/2.mp3', 300]]) })
+    resetQueue(songs, -1)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    usePlayQueueStore.getState().weightedShuffleQueue()
+    const state = usePlayQueueStore.getState()
+    expect(state.queue.map((s) => s.id)).toEqual(['2', '1', '3'])
+    expect(state.currentIndex).toBe(-1)
+    randomSpy.mockRestore()
+  })
+})
+
 describe('playQueueStore - setLastSongPath / setCurrentIndex', () => {
   it('setLastSongPath should update path', () => {
     usePlayQueueStore.getState().setLastSongPath('/test.mp3')
@@ -401,5 +468,122 @@ describe('playQueueStore - setLastSongPath / setCurrentIndex', () => {
   it('setCurrentIndex should update index', () => {
     usePlayQueueStore.getState().setCurrentIndex(3)
     expect(usePlayQueueStore.getState().currentIndex).toBe(3)
+  })
+})
+
+describe('isSameTrackSet 多重集合与顺序', () => {
+  it('重复歌曲按出现次数比较，不能只按去重路径判断', () => {
+    const a = createMockSong({ id: 'a', path: '/a.mp3' })
+    const b = createMockSong({ id: 'b', path: '/b.mp3' })
+    expect(isSameTrackSet([a, a, b], [a, b, b])).toBe(false)
+    expect(isSameTrackSet([a, a, b], [b, a, a])).toBe(true)
+    expect(isSameTrackSet([a, b], [a, a])).toBe(false)
+  })
+
+  it('isSameTrackOrder 逐位比较顺序', () => {
+    const a = makeQueue(3)
+    expect(isSameTrackOrder(a, [a[2], a[1], a[0]])).toBe(false)
+    expect(isSameTrackOrder(a, makeQueue(3))).toBe(true)
+    expect(isSameTrackOrder(a, a.slice(0, 2))).toBe(false)
+  })
+})
+
+describe('playQueueStore - 队列快照与 lastSongPath', () => {
+  beforeEach(() => {
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'local',
+      queueSourceKey: null,
+      lastSongPath: null,
+    })
+  })
+
+  it('setQueue / setQueueSource 保存来源上下文键', () => {
+    const songs = makeQueue(2)
+    usePlayQueueStore.getState().setQueue(songs, 1, 'playlist', 'p1')
+    let state = usePlayQueueStore.getState()
+    expect(state.queueSourceKey).toBe('p1')
+    expect(state.currentIndex).toBe(1)
+
+    usePlayQueueStore.getState().setQueueSource('album', '周杰伦|叶惠美')
+    state = usePlayQueueStore.getState()
+    expect(state.queueSource).toBe('album')
+    expect(state.queueSourceKey).toBe('周杰伦|叶惠美')
+  })
+
+  it('删除当前播放歌曲时把 lastSongPath 同步为下一首', () => {
+    const songs = makeQueue(2)
+    usePlayQueueStore.setState({
+      queue: [...songs],
+      originalQueue: [...songs],
+      currentIndex: 0,
+      lastSongPath: '/music/1.mp3',
+    })
+    usePlayQueueStore.getState().removeFromQueue(0)
+    const state = usePlayQueueStore.getState()
+    expect(state.queue.map((s) => s.id)).toEqual(['2'])
+    expect(state.currentIndex).toBe(0)
+    expect(state.lastSongPath).toBe('/music/2.mp3')
+  })
+
+  it('删除最后一首当前歌曲时清空 lastSongPath', () => {
+    const songs = makeQueue(1)
+    usePlayQueueStore.setState({
+      queue: [...songs],
+      originalQueue: [...songs],
+      currentIndex: 0,
+      lastSongPath: '/music/1.mp3',
+    })
+    usePlayQueueStore.getState().removeFromQueue(0)
+    const state = usePlayQueueStore.getState()
+    expect(state.queue).toHaveLength(0)
+    expect(state.currentIndex).toBe(-1)
+    expect(state.lastSongPath).toBeNull()
+  })
+
+  it('删除非当前歌曲不改变 lastSongPath', () => {
+    const songs = makeQueue(3)
+    usePlayQueueStore.setState({
+      queue: [...songs],
+      originalQueue: [...songs],
+      currentIndex: 1,
+      lastSongPath: '/music/2.mp3',
+    })
+    usePlayQueueStore.getState().removeFromQueue(0)
+    expect(usePlayQueueStore.getState().lastSongPath).toBe('/music/2.mp3')
+    expect(usePlayQueueStore.getState().currentIndex).toBe(0)
+  })
+
+  it('clearQueue 同时重置来源、上下文键与 lastSongPath', () => {
+    const songs = makeQueue(2)
+    usePlayQueueStore.getState().setQueue(songs, 0, 'playlist', 'p1')
+    usePlayQueueStore.getState().setLastSongPath('/music/1.mp3')
+    usePlayQueueStore.getState().clearQueue()
+    const state = usePlayQueueStore.getState()
+    expect(state.queue).toHaveLength(0)
+    expect(state.originalQueue).toHaveLength(0)
+    expect(state.currentIndex).toBe(-1)
+    expect(state.lastSongPath).toBeNull()
+    expect(state.queueSource).toBe('local')
+    expect(state.queueSourceKey).toBeNull()
+  })
+
+  it('persist partialize 持久化队列快照、来源上下文与 lastSongPath', () => {
+    const songs = makeQueue(2)
+    usePlayQueueStore.getState().setQueue(songs, 0, 'album', '周杰伦|叶惠美')
+    usePlayQueueStore.getState().setLastSongPath('/music/1.mp3')
+    const partialize = usePlayQueueStore.persist.getOptions().partialize as (
+      state: unknown
+    ) => Record<string, unknown>
+    const saved = partialize(usePlayQueueStore.getState())
+    expect(saved.lastSongPath).toBe('/music/1.mp3')
+    expect(saved.queueSource).toBe('album')
+    expect(saved.queueSourceKey).toBe('周杰伦|叶惠美')
+    expect((saved.queue as Song[]).map((s) => s.id)).toEqual(['1', '2'])
+    expect((saved.originalQueue as Song[]).map((s) => s.id)).toEqual(['1', '2'])
+    expect(saved.currentIndex).toBe(0)
   })
 })

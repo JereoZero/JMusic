@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import Tooltip from '../Tooltip'
 
 afterEach(() => {
@@ -112,5 +112,32 @@ describe('Tooltip', () => {
 
     fireEvent.scroll(window)
     expect(tip.className).toContain('opacity-0')
+  })
+
+  it('description 在悬停超过 descriptionDelay 后才追加显示', () => {
+    vi.useFakeTimers()
+    try {
+      render(
+        <Tooltip label="随机热播" description="增加高播放次数歌曲的权重" descriptionDelay={500}>
+          <button>模式</button>
+        </Tooltip>
+      )
+      const button = screen.getByRole('button', { name: '模式' })
+      const tip = screen.getByRole('tooltip')
+      fireEvent.mouseEnter(button)
+      expect(tip.textContent).toBe('随机热播')
+      act(() => {
+        vi.advanceTimersByTime(499)
+      })
+      expect(tip.textContent).toBe('随机热播')
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(tip.textContent).toBe('随机热播增加高播放次数歌曲的权重')
+      fireEvent.mouseLeave(button)
+      expect(tip.textContent).toBe('随机热播')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

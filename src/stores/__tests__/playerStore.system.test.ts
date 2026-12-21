@@ -1,0 +1,216 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { usePlayerStore } from '../playerStore'
+import { usePlayQueueStore } from '../playQueueStore'
+import { useLibraryStore } from '../libraryStore'
+import type { Song } from '../../types'
+
+const createSong = (overrides?: Partial<Song>): Song => ({
+  id: 'id-a',
+  title: 'Song A',
+  artist: 'Artist',
+  album: 'Album',
+  duration: 120,
+  path: '/music/a.mp3',
+  created_at: '2026-01-01T00:00:00.000Z',
+  ...overrides,
+})
+
+type EventHandler = (event: { payload: unknown }) => unknown
+
+const { mockApi, handlers, listenMock } = vi.hoisted(() => {
+  const handlers = new Map<string, EventHandler>()
+  const listenMock = vi.fn(async (name: string, cb: EventHandler) => {
+    handlers.set(name, cb)
+    return () => {
+      handlers.delete(name)
+    }
+  })
+  const mockApi = {
+    playSong: vi.fn(),
+    playExternalFile: vi.fn(),
+    pauseSong: vi.fn(),
+    resumeSong: vi.fn(),
+    stopSong: vi.fn(),
+    seekSong: vi.fn(),
+    setVolume: vi.fn(),
+    addPlayHistory: vi.fn(),
+    getSongs: vi.fn(),
+    getLikedSongs: vi.fn(),
+    updateMediaControls: vi.fn(),
+    clearMediaControls: vi.fn(),
+    prepareNextSong: vi.fn(),
+    getPlaybackSettings: vi.fn(),
+    takePendingOpenFiles: vi.fn(),
+  }
+  return { mockApi, handlers, listenMock }
+})
+
+vi.mock('../../api/modules', () => ({ ...mockApi }))
+
+vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }))
+
+function resetApi() {
+  for (const fn of Object.values(mockApi)) {
+    fn.mockReset()
+  }
+  mockApi.playSong.mockResolvedValue(undefined)
+  mockApi.playExternalFile.mockResolvedValue(undefined)
+  mockApi.pauseSong.mockResolvedValue(undefined)
+  mockApi.resumeSong.mockResolvedValue(undefined)
+  mockApi.stopSong.mockResolvedValue(undefined)
+  mockApi.seekSong.mockResolvedValue(undefined)
+  mockApi.setVolume.mockResolvedValue(undefined)
+  mockApi.addPlayHistory.mockResolvedValue(undefined)
+  mockApi.getSongs.mockResolvedValue([])
+  mockApi.getLikedSongs.mockResolvedValue({ songs: [] })
+  mockApi.updateMediaControls.mockResolvedValue(undefined)
+  mockApi.clearMediaControls.mockResolvedValue(undefined)
+  mockApi.prepareNextSong.mockResolvedValue(undefined)
+  mockApi.getPlaybackSettings.mockResolvedValue({
+    gapless: true,
+    replay_gain_mode: 'off',
+    output_device: null,
+  })
+  mockApi.takePendingOpenFiles.mockResolvedValue([])
+}
+
+async function flush() {
+  await Promise.resolve()
+  await Promise.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
+  beforeEach(() => {
+    resetApi()
+    handlers.clear()
+    usePlayerStore.getState().cleanupEventListeners()
+    usePlayerStore.setState({
+      currentSong: null,
+      isPlaying: false,
+      currentTime: 0,
+      duration: 0,
+      gaplessEnabled: true,
+    })
+    usePlayQueueStore.setState({
+      queue: [],
+      currentIndex: -1,
+      originalQueue: [],
+      queueSource: 'local',
+      lastSongPath: null,
+    })
+    useLibraryStore.setState({ songs: [], playCounts: new Map(), likedPaths: new Set() })
+  })
+
+  afterEach(() => {
+    usePlayerStore.getState().cleanupEventListeners()
+  })
+
+  it('播放成功后向系统「正在播放」同步元信息', async () => {
+    const song = createSong()
+    await usePlayerStore.getState().playSong(song)
+    expect(mockApi.updateMediaControls).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Song A',
+        artist: 'Artist',
+        album: 'Album',
+        is_playing: true,
+      })
+    )
+  })
+
+  it('refreshPlaybackSettings 同步 Gapless 开关', async () => {
+    mockApi.getPlaybackSettings.mockResolvedValue({
+      gapless: false,
+      replay_gain_mode: 'track',
+      output_device: null,
+    })
+    await usePlayerStore.getState().refreshPlaybackSettings()
+    expect(usePlayerStore.getState().gaplessEnabled).toBe(false)
+  })
+
+  it('支持播放曲库外的外部文件，且不累计曲库播放次数', async () => {
+    useLibraryStore.setState({ playCounts: new Map() })
+    await usePlayerStore.getState().playExternalPaths(['/outside/hello world.mp3'])
+    expect(mockApi.playExternalFile).toHaveBeenCalledWith('/outside/hello world.mp3')
+    expect(mockApi.playSong).not.toHaveBeenCalled()
+    const state = usePlayerStore.getState()
+    expect(state.currentSong?.title).toBe('hello world')
+    expect(state.isPlaying).toBe(true)
+    expect(useLibraryStore.getState().playCounts.size).toBe(0)
+  })
+
+  it('媒体键 pause 触发暂停', async () => {
+    usePlayerStore.setState({
+      currentSong: createSong(),
+      isPlaying: true,
+      currentTime: 5,
+      duration: 120,
+    })
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+    handlers.get('media_control')?.({ payload: { action: 'pause' } })
+    await flush()
+    expect(mockApi.pauseSong).toHaveBeenCalled()
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
+  })
+
+  it('托盘下一首事件触发 playNext', async () => {
+    const a = createSong()
+    const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3' })
+    usePlayQueueStore.setState({
+      queue: [a, b],
+      originalQueue: [a, b],
+      currentIndex: 0,
+      queueSource: 'local',
+      lastSongPath: a.path,
+    })
+    usePlayerStore.setState({ currentSong: a, isPlaying: true, duration: 120 })
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+    handlers.get('tray_action')?.({ payload: { action: 'next' } })
+    await flush()
+    expect(mockApi.playSong).toHaveBeenCalledWith(b.path)
+    expect(usePlayerStore.getState().currentSong?.path).toBe(b.path)
+  })
+
+  it('gapless_advanced 无缝切换当前曲目并结算上一首历史', async () => {
+    const a = createSong()
+    const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3', duration: 200 })
+    usePlayQueueStore.setState({
+      queue: [a, b],
+      originalQueue: [a, b],
+      currentIndex: 0,
+      queueSource: 'local',
+      lastSongPath: a.path,
+    })
+    mockApi.getPlaybackSettings.mockResolvedValue({
+      gapless: true,
+      replay_gain_mode: 'off',
+      output_device: null,
+    })
+    await usePlayerStore.getState().playSong(a)
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+
+    handlers.get('gapless_advanced')?.({ payload: { path: b.path, duration: 199.5 } })
+    await flush()
+
+    const state = usePlayerStore.getState()
+    expect(state.currentSong?.path).toBe(b.path)
+    expect(state.isPlaying).toBe(true)
+    expect(state.currentTime).toBe(0)
+    expect(state.duration).toBe(199.5)
+    expect(usePlayQueueStore.getState().currentIndex).toBe(1)
+    expect(mockApi.addPlayHistory).toHaveBeenCalledWith(a.path, expect.any(Number), true)
+    expect(useLibraryStore.getState().playCounts.get(b.path)).toBe(1)
+  })
+
+  it('open_audio_file 事件播放外部文件', async () => {
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+    handlers.get('open_audio_file')?.({ payload: { paths: ['/outside/test.flac'] } })
+    await flush()
+    expect(mockApi.playExternalFile).toHaveBeenCalledWith('/outside/test.flac')
+  })
+})

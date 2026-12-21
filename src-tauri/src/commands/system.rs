@@ -1,0 +1,363 @@
+//! 系统集成与播放选项命令：播放设置、输出设备、系统媒体控制、托盘/自启、文件关联。
+
+use super::common::{get_music_folder_and_targets, ApiResponse};
+use crate::autostart;
+use crate::database::Database;
+use crate::media_controls::{self, MediaInfo};
+use crate::path_validator::{resolve_path_in_music_folder, validate_audio_extension};
+use crate::player::{self, AudioPlayer, OutputDeviceInfo};
+use crate::replay_gain::{self, ReplayGainMode};
+use crate::tray::TrayState;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+const SETTING_GAPLESS: &str = "gapless";
+const SETTING_REPLAY_GAIN_MODE: &str = "replay_gain_mode";
+const SETTING_OUTPUT_DEVICE: &str = "output_device";
+const SETTING_CLOSE_TO_TRAY: &str = "close_to_tray";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PlaybackSettings {
+    pub gapless: bool,
+    pub replay_gain_mode: String,
+    pub output_device: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SystemSettings {
+    pub close_to_tray: bool,
+    pub autostart: bool,
+}
+
+/// 启动 / 单实例转交时尚未被前端取走的待打开文件。
+#[derive(Default)]
+pub struct PendingOpenFiles {
+    paths: Mutex<Vec<String>>,
+}
+
+impl PendingOpenFiles {
+    fn push(&self, paths: Vec<String>) {
+        if paths.is_empty() {
+            return;
+        }
+        if let Ok(mut guard) = self.paths.lock() {
+            for path in paths {
+                if !guard.contains(&path) {
+                    guard.push(path);
+                }
+            }
+        }
+    }
+
+    fn take(&self) -> Vec<String> {
+        self.paths
+            .lock()
+            .map(|mut guard| std::mem::take(&mut *guard))
+            .unwrap_or_default()
+    }
+}
+
+/// 过滤命令行 / 文件关联传入的参数：去掉选项、相对路径补全、仅保留存在且扩展名受支持的普通文件。
+pub fn filter_open_paths<I: IntoIterator<Item = String>>(
+    args: I,
+    cwd: Option<&Path>,
+) -> Vec<String> {
+    let mut result = Vec::new();
+    for raw in args {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('-') {
+            continue;
+        }
+        let mut candidate = PathBuf::from(trimmed);
+        if candidate.is_relative() {
+            if let Some(cwd) = cwd {
+                candidate = cwd.join(candidate);
+            }
+        }
+        let candidate = std::path::absolute(&candidate).unwrap_or(candidate);
+        let path_str = candidate.to_string_lossy().to_string();
+        if !validate_audio_extension(&path_str) {
+            continue;
+        }
+        if !candidate.is_file() {
+            continue;
+        }
+        if crate::path_validator::is_sensitive_path(&candidate) {
+            continue;
+        }
+        if !result.contains(&path_str) {
+            result.push(path_str);
+        }
+    }
+    result
+}
+
+/// 把待打开文件放入状态并通知前端（同时唤回主窗口）。
+pub fn enqueue_open_paths(app: &AppHandle, paths: Vec<String>) {
+    if paths.is_empty() {
+        return;
+    }
+    let state = app.state::<PendingOpenFiles>();
+    state.push(paths.clone());
+    crate::tray::show_main_window(app);
+    let _ = app.emit("open_audio_file", serde_json::json!({ "paths": paths }));
+}
+
+/// 处理单实例回调 / macOS Opened 的原始参数或绝对路径。
+pub fn handle_open_args(app: &AppHandle, args: Vec<String>, cwd: Option<&Path>) {
+    let filtered = filter_open_paths(args, cwd);
+    enqueue_open_paths(app, filtered);
+}
+
+/// 前端启动后取走尚未处理的外部打开文件。
+#[tauri::command]
+pub fn take_pending_open_files(state: State<'_, PendingOpenFiles>) -> ApiResponse<Vec<String>> {
+    ApiResponse::ok(state.take())
+}
+
+// ==================== 播放选项 ====================
+
+#[tauri::command]
+pub async fn get_playback_settings(
+    db: State<'_, Database>,
+) -> Result<ApiResponse<PlaybackSettings>, String> {
+    let gapless = match db.get_setting(SETTING_GAPLESS).await {
+        Ok(Some(value)) => value != "false" && value != "0",
+        _ => true,
+    };
+    let replay_gain_mode = match db.get_setting(SETTING_REPLAY_GAIN_MODE).await {
+        Ok(Some(value)) => ReplayGainMode::parse(&value).as_str().to_string(),
+        _ => "off".to_string(),
+    };
+    let output_device = db
+        .get_setting(SETTING_OUTPUT_DEVICE)
+        .await
+        .ok()
+        .flatten()
+        .filter(|v| !v.trim().is_empty());
+    Ok(ApiResponse::ok(PlaybackSettings {
+        gapless,
+        replay_gain_mode,
+        output_device,
+    }))
+}
+
+#[tauri::command]
+pub async fn set_playback_options(
+    db: State<'_, Database>,
+    player: State<'_, AudioPlayer>,
+    gapless: bool,
+    replay_gain_mode: String,
+) -> Result<ApiResponse<()>, String> {
+    let mode = match replay_gain_mode.trim().to_ascii_lowercase().as_str() {
+        "off" => ReplayGainMode::Off,
+        "track" => ReplayGainMode::Track,
+        "album" => ReplayGainMode::Album,
+        _ => return Err("无效的 ReplayGain 模式".to_string()),
+    };
+    db.set_setting(SETTING_GAPLESS, if gapless { "true" } else { "false" })
+        .await
+        .map_err(|e| e.to_string())?;
+    db.set_setting(SETTING_REPLAY_GAIN_MODE, mode.as_str())
+        .await
+        .map_err(|e| e.to_string())?;
+    player.set_playback_options(gapless, mode).await?;
+    Ok(ApiResponse::ok(()))
+}
+
+#[tauri::command]
+pub async fn list_output_devices() -> Result<ApiResponse<Vec<OutputDeviceInfo>>, String> {
+    let devices = tokio::task::spawn_blocking(player::list_output_devices)
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(ApiResponse::ok(devices))
+}
+
+#[tauri::command]
+pub async fn set_output_device(
+    db: State<'_, Database>,
+    player: State<'_, AudioPlayer>,
+    device_id: Option<String>,
+) -> Result<ApiResponse<()>, String> {
+    let normalized = device_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    player.set_output_device(normalized.clone()).await?;
+    db.set_setting(SETTING_OUTPUT_DEVICE, normalized.as_deref().unwrap_or(""))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(ApiResponse::ok(()))
+}
+
+/// 预解码下一首，供 gapless 无缝衔接。
+#[tauri::command]
+pub async fn prepare_next_song(
+    player: State<'_, AudioPlayer>,
+    db: State<'_, Database>,
+    path: Option<String>,
+    seq: u64,
+) -> Result<ApiResponse<()>, String> {
+    let epoch = player.gapless_epoch();
+    let Some(path) = path else {
+        player
+            .prepare_next_track(epoch, seq, None, None, 0.0)
+            .await?;
+        return Ok(ApiResponse::ok(()));
+    };
+    if !validate_audio_extension(&path) {
+        return Ok(ApiResponse::err("Invalid audio file format"));
+    }
+    let (music_folder, secondary_targets) = match get_music_folder_and_targets(&db).await {
+        Ok(v) => v,
+        Err(e) => return Ok(ApiResponse::err(e)),
+    };
+    let path_for_check = path.clone();
+    let resolved = tokio::task::spawn_blocking(move || {
+        resolve_path_in_music_folder(&path_for_check, &music_folder, &secondary_targets)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(safe_path) = resolved else {
+        return Ok(ApiResponse::err("File not found or outside music folder"));
+    };
+
+    let gain_mode = player.replay_gain_mode();
+    let gain_db = if gain_mode == ReplayGainMode::Off {
+        0.0
+    } else {
+        let path_for_gain = path.clone();
+        tokio::task::spawn_blocking(move || {
+            replay_gain::read_replay_gain_db(&path_for_gain, gain_mode).unwrap_or(0.0)
+        })
+        .await
+        .unwrap_or(0.0)
+    };
+
+    let playback_path = match crate::converter::prepare_playback_path(db.inner(), &safe_path).await
+    {
+        Ok(p) => p,
+        Err(e) => return Ok(ApiResponse::err(e)),
+    };
+    player
+        .prepare_next_track(
+            epoch,
+            seq,
+            Some(path),
+            Some(playback_path.to_string_lossy().to_string()),
+            gain_db,
+        )
+        .await?;
+    Ok(ApiResponse::ok(()))
+}
+
+// ==================== 系统媒体控制 ====================
+
+#[tauri::command]
+pub fn update_media_controls(app: AppHandle, info: MediaInfo) -> ApiResponse<()> {
+    media_controls::update(&app, info);
+    ApiResponse::ok(())
+}
+
+#[tauri::command]
+pub fn clear_media_controls(app: AppHandle) -> ApiResponse<()> {
+    media_controls::clear(&app);
+    ApiResponse::ok(())
+}
+
+// ==================== 托盘 / 自启 ====================
+
+#[tauri::command]
+pub async fn get_system_settings(
+    db: State<'_, Database>,
+) -> Result<ApiResponse<SystemSettings>, String> {
+    let close_to_tray = matches!(
+        db.get_setting(SETTING_CLOSE_TO_TRAY).await,
+        Ok(Some(value)) if value == "true" || value == "1"
+    );
+    let autostart_enabled =
+        tokio::task::spawn_blocking(|| autostart::is_enabled().unwrap_or(false))
+            .await
+            .unwrap_or(false);
+    Ok(ApiResponse::ok(SystemSettings {
+        close_to_tray,
+        autostart: autostart_enabled,
+    }))
+}
+
+#[tauri::command]
+pub async fn set_close_to_tray(
+    db: State<'_, Database>,
+    tray_state: State<'_, TrayState>,
+    enabled: bool,
+) -> Result<ApiResponse<()>, String> {
+    db.set_setting(
+        SETTING_CLOSE_TO_TRAY,
+        if enabled { "true" } else { "false" },
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    tray_state.set_close_to_tray(enabled);
+    Ok(ApiResponse::ok(()))
+}
+
+#[tauri::command]
+pub async fn set_autostart(enabled: bool) -> Result<ApiResponse<bool>, String> {
+    tokio::task::spawn_blocking(move || autostart::set_enabled(enabled))
+        .await
+        .map_err(|e| e.to_string())??;
+    let actual = tokio::task::spawn_blocking(autostart::is_enabled)
+        .await
+        .map_err(|e| e.to_string())?
+        .unwrap_or(enabled);
+    Ok(ApiResponse::ok(actual))
+}
+
+pub fn load_close_to_tray(db: &Database) -> bool {
+    tauri::async_runtime::block_on(async {
+        matches!(
+            db.get_setting(SETTING_CLOSE_TO_TRAY).await,
+            Ok(Some(value)) if value == "true" || value == "1"
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_open_paths_keeps_only_existing_audio_files() {
+        // 避免使用系统临时目录（/var、/tmp 属于敏感路径，会被安全校验正确拦截）
+        let test_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("open-path-tests");
+        std::fs::create_dir_all(&test_root).unwrap();
+        let dir = tempfile::Builder::new().tempdir_in(&test_root).unwrap();
+        let audio = dir.path().join("song.mp3");
+        let text = dir.path().join("note.txt");
+        let missing = dir.path().join("gone.flac");
+        std::fs::write(&audio, b"x").unwrap();
+        std::fs::write(&text, b"x").unwrap();
+
+        let args = vec![
+            "--some-flag".to_string(),
+            audio.to_string_lossy().to_string(),
+            text.to_string_lossy().to_string(),
+            missing.to_string_lossy().to_string(),
+            "song.mp3".to_string(),
+        ];
+        let filtered = filter_open_paths(args, Some(dir.path()));
+        assert_eq!(filtered, vec![audio.to_string_lossy().to_string()]);
+    }
+
+    #[test]
+    fn pending_open_files_deduplicates_and_drains() {
+        let state = PendingOpenFiles::default();
+        state.push(vec!["/a.mp3".into(), "/b.flac".into()]);
+        state.push(vec!["/a.mp3".into(), "/c.wav".into()]);
+        assert_eq!(state.take(), vec!["/a.mp3", "/b.flac", "/c.wav"]);
+        assert!(state.take().is_empty());
+    }
+}

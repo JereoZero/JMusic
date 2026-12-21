@@ -46,6 +46,11 @@ export async function clearPlayHistory(): Promise<void> {
   await invokeApi<void>('clear_play_history')
 }
 
+/** 一次性获取每首歌最近播放时间（path -> UNIX 毫秒） */
+export async function getPlayLastPlayed(): Promise<Record<string, number>> {
+  return (await invokeApi<Record<string, number>>('get_play_last_played')) ?? {}
+}
+
 /** 一次性获取所有歌曲的播放次数（path -> count） */
 export async function getPlayCounts(): Promise<Record<string, number>> {
   return (await invokeApi<Record<string, number>>('get_play_counts')) ?? {}

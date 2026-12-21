@@ -1,6 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/shallow'
-import { ChevronLeft, ListMusic, ListPlus, Pencil, Play, Plus, Trash2 } from 'lucide-react'
+import { ChevronLeft, ListMusic, ListPlus, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import api from '../api'
 import { usePlayerStore } from '../stores/playerStore'
@@ -13,14 +13,21 @@ import { getOnPrimary } from '../config/themes'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import Tooltip from '../components/Tooltip'
+import PlaylistContextMenu, {
+  type PlaylistContextMenuState,
+} from '../components/PlaylistContextMenu'
+import NowPlayingButton from '../components/NowPlayingButton'
+import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
 import { formatDuration } from '../utils/format'
 import { anchorFromElement } from '../utils/anchor'
+import { filterByQuery } from '../utils/songUtils'
 import { cn } from '../utils/cn'
-import { isModalOpen } from '../utils/modal'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { handleError } from '../utils/errorHandler'
 import type { PlaylistSummary, Song } from '../types'
+import { matchesSearchQuery, prepareSearchQuery } from '../utils/pinyinMatch'
 
 const GRID_COLUMNS = 'repeat(auto-fill, minmax(150px, 1fr))'
 
@@ -71,19 +78,31 @@ const PlaylistCoverArt = memo(function PlaylistCoverArt({
 
 interface PlaylistCardProps {
   playlist: PlaylistSummary
+  isLocateTarget?: boolean
   onOpen: (playlist: PlaylistSummary) => void
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
+  onContextMenu: (playlist: PlaylistSummary, x: number, y: number) => void
 }
 
 const PlaylistCard = memo(function PlaylistCard({
   playlist,
+  isLocateTarget = false,
   onOpen,
   onRename,
   onDelete,
+  onContextMenu,
 }: PlaylistCardProps) {
   return (
-    <div className="group relative">
+    <div
+      className={cn('group relative rounded-[16px]', isLocateTarget && 'song-locate-pulse')}
+      data-playlist-id={playlist.id}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        onContextMenu(playlist, e.clientX, e.clientY)
+      }}
+    >
       <div className="relative">
         <PlaylistCoverArt
           coverPath={playlist.cover_path}
@@ -234,36 +253,54 @@ function PlaylistDetail({
     }
   }, [playlist.id, songsVersion])
 
+  // 全局隐藏口径：歌单详情、歌曲数、时长与播放队列都不包含隐藏歌曲
+  const visibleSongs = useMemo(
+    () => songs.filter((song) => !hiddenPaths.has(song.path)),
+    [songs, hiddenPaths]
+  )
+  const [searchInput, setSearchInput] = usePersistedSearch(`playlist-detail:${playlist.id}`)
+  const searchQuery = useDebouncedValue(searchInput, 300)
+  const searchedSongs = useMemo(
+    () => filterByQuery(visibleSongs, searchQuery),
+    [visibleSongs, searchQuery]
+  )
+
   const {
     sortedItems,
     titleSort,
     artistSort,
     albumSort,
+    durationSort,
     handleTitleSort,
     handleArtistSort,
     handleAlbumSort,
-  } = useSongSort(songs, likedPaths, 'playlist-detail')
+    handleDurationSort,
+  } = useSongSort(searchedSongs, likedPaths, 'playlist-detail', undefined)
+  const { listRef, locateCurrent } = useLocateCurrentSong('当前播放的歌曲不在该歌单中')
 
   const likedCount = useMemo(
-    () => songs.filter((song) => likedPaths.has(song.path)).length,
-    [songs, likedPaths]
+    () => visibleSongs.filter((song) => likedPaths.has(song.path)).length,
+    [visibleSongs, likedPaths]
   )
   const totalDuration = useMemo(
-    () => songs.reduce((sum, song) => sum + (song.duration > 0 ? song.duration : 0), 0),
-    [songs]
+    () => visibleSongs.reduce((sum, song) => sum + (song.duration > 0 ? song.duration : 0), 0),
+    [visibleSongs]
   )
 
   const handlePlay = useCallback(
     (song: Song) => {
-      void playSong(song, sortedItems, 'playlist')
+      void playSong(song, sortedItems, 'playlist', playlist.id)
     },
-    [playSong, sortedItems]
+    [playSong, sortedItems, playlist.id]
   )
 
   const handlePlayAll = useCallback(() => {
-    const first = sortedItems[0]
-    if (first) void playSong(first, sortedItems, 'playlist')
-  }, [playSong, sortedItems])
+    if (sortedItems.length === 0) return
+    // 从歌单里随机挑一首作为起点，避免每次「播放全部」都从排序第一首开始
+    const startIndex = Math.floor(Math.random() * sortedItems.length)
+    const startSong = sortedItems[startIndex]
+    if (startSong) void playSong(startSong, sortedItems, 'playlist', playlist.id)
+  }, [playSong, sortedItems, playlist.id])
 
   const handleRemoveSong = useCallback(
     async (path: string) => {
@@ -310,7 +347,24 @@ function PlaylistDetail({
           </button>
         </Tooltip>
         <span className="eyebrow">歌单</span>
-        <div className="ml-auto -mr-2 flex items-center gap-1">
+        <div className="relative group ml-auto min-w-0">
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
+            size={15}
+          />
+          <input
+            type="text"
+            id="search-input"
+            placeholder="搜索歌曲 / 歌手 / 专辑"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            aria-label="在歌单内搜索歌曲"
+            title="支持中文、拼音全拼或首字母搜索"
+            className="pl-9 pr-3 h-9 rounded-full text-[12px] w-40 sm:w-52 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[background-color,border-color] duration-200"
+          />
+        </div>
+        <div className="-mr-2 flex items-center gap-1">
+          <NowPlayingButton compact onClick={locateCurrent} tooltip="定位到正在播放的歌曲" />
           <Tooltip label="重命名歌单" side="bottom" align="right">
             <button
               type="button"
@@ -336,11 +390,37 @@ function PlaylistDetail({
 
       {/* 歌单信息头 */}
       <div className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0">
-        <PlaylistCoverArt
-          coverPath={playlist.cover_path}
-          eager
-          className="w-32 h-32 sm:w-40 sm:h-40 flex-shrink-0 rounded-[24px] border border-[color:var(--hairline)] shadow-[0_20px_44px_-20px_rgba(0,0,0,0.85)]"
-        />
+        <Tooltip label="点击封面播放全部歌曲" side="bottom" align="left">
+          <button
+            type="button"
+            onClick={handlePlayAll}
+            disabled={sortedItems.length === 0 || loadingSongs}
+            aria-label={`播放歌单 ${playlist.name}（封面）`}
+            className={cn(
+              'group relative block flex-shrink-0 cursor-pointer rounded-[24px] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.02] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100'
+            )}
+          >
+            <PlaylistCoverArt
+              coverPath={playlist.cover_path}
+              eager
+              className="w-32 h-32 sm:w-40 sm:h-40 rounded-[24px] border border-[color:var(--hairline)] shadow-[0_20px_44px_-20px_rgba(0,0,0,0.85)]"
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[24px] bg-black/0 transition-colors duration-300 group-hover:bg-black/30 group-focus-visible:bg-black/30 group-active:bg-black/40"
+            >
+              <span
+                className="flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full opacity-0 shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 group-focus-visible:opacity-100"
+                style={{
+                  backgroundColor: primaryColor,
+                  color: getOnPrimary(primaryColor),
+                }}
+              >
+                <Play size={20} fill="currentColor" className="translate-x-[1px]" />
+              </span>
+            </span>
+          </button>
+        </Tooltip>
         <div className="min-w-0 flex-1 pb-0.5">
           <h2
             className="text-[24px] sm:text-[30px] font-bold text-white leading-tight tracking-[-0.02em] line-clamp-2 break-words"
@@ -350,11 +430,16 @@ function PlaylistDetail({
           </h2>
           <div className="flex flex-wrap items-center gap-2 mt-3 text-[11px] text-zinc-400">
             <span className="px-2.5 h-6 inline-flex items-center rounded-full bg-white/[0.06] border border-[color:var(--hairline)] tabular-nums">
-              {playlist.song_count} 首
+              {loadingSongs ? playlist.song_count : visibleSongs.length} 首
             </span>
-            {!loadingSongs && songs.length > 0 && (
+            {!loadingSongs && visibleSongs.length > 0 && (
               <span className="px-2.5 h-6 inline-flex items-center rounded-full bg-white/[0.06] border border-[color:var(--hairline)] tabular-nums">
                 共 {formatDuration(totalDuration)}
+              </span>
+            )}
+            {searchQuery.trim() && (
+              <span className="px-2.5 h-6 inline-flex items-center rounded-full bg-white/[0.06] border border-[color:var(--hairline)] tabular-nums">
+                匹配 {sortedItems.length} 首
               </span>
             )}
             {likedCount > 0 && (
@@ -377,7 +462,8 @@ function PlaylistDetail({
                 color: getOnPrimary(primaryColor),
                 boxShadow: sortedItems.length > 0 ? `0 12px 26px -12px ${primaryColor}` : undefined,
               }}
-              aria-label={`播放歌单 ${playlist.name}`}
+              aria-label={`随机选择起点播放歌单 ${playlist.name}`}
+              title="随机选择起点播放当前歌单"
             >
               <Play size={16} fill="currentColor" />
               播放全部
@@ -399,6 +485,7 @@ function PlaylistDetail({
       {/* 曲目列表（带「从歌单移除」列与批量移出） */}
       <div className="flex-1 min-h-0">
         <SongList
+          ref={listRef}
           songs={sortedItems}
           currentSongPath={currentSongPath}
           likedPaths={likedPaths}
@@ -415,14 +502,29 @@ function PlaylistDetail({
           onTitleSort={handleTitleSort}
           onArtistSort={handleArtistSort}
           onAlbumSort={handleAlbumSort}
+          onDurationSort={handleDurationSort}
+          durationSort={durationSort}
           titleSort={titleSort}
           artistSort={artistSort}
           albumSort={albumSort}
           source="playlist"
+          searchQuery={searchQuery}
           isLoading={loadingSongs}
           emptyIcon={<ListMusic size={22} />}
-          emptyTitle="歌单还是空的"
-          emptyDescription="点击「添加歌曲」从曲库挑选歌曲加入"
+          emptyTitle={
+            visibleSongs.length > 0 && searchedSongs.length === 0
+              ? '没有匹配的歌曲'
+              : songs.length > 0 && visibleSongs.length === 0
+                ? '歌单里的歌曲都已隐藏'
+                : '歌单还是空的'
+          }
+          emptyDescription={
+            songs.length > 0 && visibleSongs.length === 0
+              ? '可在「已隐藏」列表中恢复这些歌曲'
+              : visibleSongs.length > 0 && searchedSongs.length === 0
+                ? '换个关键词试试'
+                : '点击「添加歌曲」从曲库挑选歌曲加入'
+          }
         />
       </div>
     </div>
@@ -441,8 +543,19 @@ export default function PlaylistsView() {
 
   const openCreate = usePlaylistDialogStore((s) => s.openCreate)
   const openRename = usePlaylistDialogStore((s) => s.openRename)
+  const openCover = usePlaylistDialogStore((s) => s.openCover)
+  const [contextMenu, setContextMenu] = useState<PlaylistContextMenuState | null>(null)
 
   const currentSong = usePlayerStore((s) => s.currentSong)
+  const [locatedPlaylistId, setLocatedPlaylistId] = useState<string | null>(null)
+  const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    return () => {
+      if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
+    }
+  }, [])
 
   const { likedPaths, hiddenPaths, toggleLike, toggleHidden, batchToggleLike, batchToggleHidden } =
     useLibraryStore(
@@ -463,10 +576,37 @@ export default function PlaylistsView() {
   }, [fetchPlaylists])
 
   const filteredPlaylists = useMemo(() => {
-    const keyword = searchQuery.trim().toLowerCase()
-    if (!keyword) return playlists
-    return playlists.filter((playlist) => playlist.name.toLowerCase().includes(keyword))
+    const prepared = prepareSearchQuery(searchQuery)
+    if (!prepared) return playlists
+    return playlists.filter((playlist) => matchesSearchQuery(playlist.name, prepared))
   }, [playlists, searchQuery])
+
+  /** 定位到包含当前播放歌曲的歌单卡片（多个歌单时取当前列表里第一个可见的） */
+  const locateCurrentPlaylist = useCallback(async () => {
+    if (!currentSong) {
+      toast('当前没有正在播放的歌曲')
+      return
+    }
+    try {
+      const ids = await api.getPlaylistsForSong(currentSong.path)
+      const target = filteredPlaylists.find((playlist) => ids.includes(playlist.id))
+      if (!target) {
+        toast(
+          ids.length === 0 ? '正在播放的歌曲不在任何歌单中' : '正在播放的歌曲所在歌单不在当前列表中'
+        )
+        return
+      }
+      setLocatedPlaylistId(target.id)
+      if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
+      locateTimerRef.current = setTimeout(() => setLocatedPlaylistId(null), 1600)
+      const el = Array.from(gridRef.current?.children ?? []).find(
+        (child) => (child as HTMLElement).dataset.playlistId === target.id
+      ) as HTMLElement | undefined
+      el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    } catch (error) {
+      handleError(error, '定位正在播放歌单')
+    }
+  }, [currentSong, filteredPlaylists])
 
   const selectedPlaylist = selectedPlaylistId
     ? (playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null)
@@ -479,18 +619,8 @@ export default function PlaylistsView() {
     }
   }, [selectedPlaylistId, selectedPlaylist])
 
-  // 详情页 Esc 返回歌单列表；有模态框打开时让出优先级
-  useEffect(() => {
-    if (!selectedPlaylist) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || isModalOpen()) return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      setSelectedPlaylistId(null)
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [selectedPlaylist])
+  // 详情页 Esc 返回歌单列表：走 Esc 分层栈，浮层 / 多选激活时自动让出优先级
+  useEscapeLayer(Boolean(selectedPlaylist), () => setSelectedPlaylistId(null))
 
   const handleOpenPlaylist = useCallback((playlist: PlaylistSummary) => {
     setSelectedPlaylistId(playlist.id)
@@ -523,10 +653,34 @@ export default function PlaylistsView() {
     [handleDeletePlaylist]
   )
 
+  const handleCardContextMenu = useCallback((playlist: PlaylistSummary, x: number, y: number) => {
+    setContextMenu({ playlist, x, y })
+  }, [])
+  const closeContextMenu = useCallback(() => setContextMenu(null), [])
+  const handleContextCover = useCallback(
+    (playlist: PlaylistSummary) => {
+      openCover(playlist)
+    },
+    [openCover]
+  )
+  const handleContextRename = useCallback(
+    (playlist: PlaylistSummary) => {
+      openRename(playlist)
+    },
+    [openRename]
+  )
+  const handleContextDelete = useCallback(
+    (playlist: PlaylistSummary) => {
+      void handleDeletePlaylist(playlist)
+    },
+    [handleDeletePlaylist]
+  )
+
   if (selectedPlaylist) {
     return (
       <div className="view-enter h-full">
         <PlaylistDetail
+          key={selectedPlaylist.id}
           playlist={selectedPlaylist}
           currentSongPath={currentSong?.path ?? null}
           likedPaths={likedPaths}
@@ -571,6 +725,8 @@ export default function PlaylistsView() {
         isLoading={isLoading}
         searchPlaceholder="搜索歌单..."
         searchAriaLabel="搜索歌单"
+        onLocateCurrent={() => void locateCurrentPlaylist()}
+        locateTooltip="定位到正在播放歌曲所在歌单"
         actions={newPlaylistButton}
       />
 
@@ -603,19 +759,33 @@ export default function PlaylistsView() {
         />
       ) : (
         <div className="flex-1 overflow-y-auto px-6 py-5">
-          <div className="grid gap-x-4 gap-y-6" style={{ gridTemplateColumns: GRID_COLUMNS }}>
+          <div
+            ref={gridRef}
+            className="grid gap-x-4 gap-y-6"
+            style={{ gridTemplateColumns: GRID_COLUMNS }}
+          >
             {filteredPlaylists.map((playlist) => (
               <PlaylistCard
                 key={playlist.id}
                 playlist={playlist}
+                isLocateTarget={locatedPlaylistId === playlist.id}
                 onOpen={handleOpenPlaylist}
                 onRename={openRename}
                 onDelete={handleDeletePlaylistClick}
+                onContextMenu={handleCardContextMenu}
               />
             ))}
           </div>
         </div>
       )}
+
+      <PlaylistContextMenu
+        menu={contextMenu}
+        onClose={closeContextMenu}
+        onSetCover={handleContextCover}
+        onRename={handleContextRename}
+        onDelete={handleContextDelete}
+      />
     </div>
   )
 }

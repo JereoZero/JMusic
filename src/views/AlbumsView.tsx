@@ -1,6 +1,7 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/shallow'
-import { ChevronLeft, Disc3, Play, Users } from 'lucide-react'
+import { ChevronLeft, Disc3, Play, Search, Users } from 'lucide-react'
+import { toast } from 'sonner'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
@@ -10,8 +11,13 @@ import { getOnPrimary } from '../config/themes'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import Tooltip from '../components/Tooltip'
+import NowPlayingButton from '../components/NowPlayingButton'
+import ArtistContextMenu, { type ArtistContextMenuState } from '../components/ArtistContextMenu'
+import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
+import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
+import { useArtistAvatar } from '../hooks/useArtistAvatar'
 import {
   ALBUM_SORT_OPTIONS,
   albumKeyOfSong,
@@ -23,15 +29,18 @@ import {
 } from '../utils/albums'
 import {
   ARTIST_SORT_OPTIONS,
+  artistKeyOfName,
   artistKeysOfSong,
   filterArtists,
   groupSongsByArtist,
+  parseArtists,
   sortArtists,
   type Artist,
   type ArtistSortKey,
 } from '../utils/artists'
 import { formatDuration } from '../utils/format'
-import { isModalOpen } from '../utils/modal'
+import { filterByQuery } from '../utils/songUtils'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { cn } from '../utils/cn'
 import type { Song } from '../types'
 
@@ -48,7 +57,8 @@ const MODE_OPTIONS = [
 
 /**
  * 封面：512px 高清图（卡片会涨到 200px 以上，用 200px 档会被放大发糊）；
- * 无封面时用主题色 tonal 渐变 + 图标占位。
+ * 歌手卡优先用在线歌手图，缺图（加载中 / 未匹配 / 离线）时回退专辑封面；
+ * 两者都没有时用主题色 tonal 渐变 + 图标占位。
  *
  * 网格里的卡片等进入视口再请求，避免一次性为全部条目生成高清缩略图；
  * 详情头只有一张，直接加载（eager）。
@@ -58,20 +68,42 @@ const CoverArt = memo(function CoverArt({
   fallbackIcon,
   className,
   eager = false,
+  artistName,
+  customCoverSongPath,
 }: {
   song: Song
   fallbackIcon: React.ReactNode
   className?: string
   eager?: boolean
+  /**
+   * 传入歌手名时优先加载歌手头像（在线歌手图 + 本地缓存）；
+   * 在线图未匹配 / 离线 / 加载中时回退到之前的专辑封面，再没有才显示占位图标。
+   */
+  artistName?: string
+  /**
+   * 歌手自定义头像封面曲目路径：存在时用该曲的专辑封面覆盖在线歌手头像；
+   * 该曲封面缺失时回退到歌手首曲的专辑封面。
+   */
+  customCoverSongPath?: string
 }) {
   const { ref, inView } = useInView<HTMLDivElement>()
-  const { cover } = useSongCover(song.path, 'xlarge', eager || inView)
+  const enabled = eager || inView
+  const hasCustomCover = Boolean(customCoverSongPath)
+  // 专辑封面始终作为兜底加载：在线歌手图缺图时无缝沿用旧版专辑图，不出现空白/首字占位
+  const { cover } = useSongCover(song.path, 'xlarge', enabled)
+  const { cover: customCover } = useSongCover(
+    customCoverSongPath,
+    'xlarge',
+    enabled && hasCustomCover
+  )
+  const { avatar } = useArtistAvatar(artistName, enabled && !hasCustomCover)
+  const image = hasCustomCover ? (customCover ?? cover) : ((artistName ? avatar : null) ?? cover)
 
   return (
     <div ref={ref} className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
-      {cover ? (
+      {image ? (
         <img
-          src={`data:image/jpeg;base64,${cover}`}
+          src={`data:image/jpeg;base64,${image}`}
           alt=""
           className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]"
           draggable={false}
@@ -104,11 +136,21 @@ interface CoverCardProps {
   ariaLabel: string
   coverSong: Song
   fallbackIcon: React.ReactNode
+  /** 歌手卡传入歌手名：头像优先在线歌手图，缺图回退专辑封面 */
+  artistName?: string
+  /** 歌手自定义头像封面曲目路径（用专辑封面替换头像） */
+  customCoverSongPath?: string
+  /** 歌手卡右键菜单 */
+  onContextMenu?: (e: React.MouseEvent<HTMLDivElement>) => void
   /** 歌手卡用圆形头像，与专辑卡的圆角方图区分开 */
   round: boolean
   isCurrent: boolean
   isPlaying: boolean
   primaryColor: string
+  /** 用于「正在播放」定位的实体 key（专辑 / 歌手） */
+  locateKey?: string
+  /** 被「正在播放」定位后短暂高亮 */
+  isLocateTarget?: boolean
   onOpen: () => void
 }
 
@@ -118,22 +160,33 @@ const CoverCard = memo(function CoverCard({
   ariaLabel,
   coverSong,
   fallbackIcon,
+  artistName,
+  customCoverSongPath,
+  onContextMenu,
   round,
   isCurrent,
   isPlaying,
   primaryColor,
+  locateKey,
+  isLocateTarget = false,
   onOpen,
 }: CoverCardProps) {
   const shapeClass = round ? 'rounded-full' : 'rounded-[16px]'
 
   return (
-    <div className="group relative">
+    <div
+      className={cn('group relative rounded-[18px]', isLocateTarget && 'song-locate-pulse')}
+      data-entity-key={locateKey}
+      onContextMenu={onContextMenu}
+    >
       <div className="relative">
         {/* hover 反馈只保留「封面放大」：原先右下角的圆形播放 FAB 会盖住封面一角，
             显得突兀；想播放整张专辑点进详情用「播放全部」即可 */}
         <CoverArt
           song={coverSong}
           fallbackIcon={fallbackIcon}
+          artistName={artistName}
+          customCoverSongPath={customCoverSongPath}
           className={cn(
             'aspect-square w-full',
             shapeClass,
@@ -295,6 +348,15 @@ interface DetailProps {
   subtitle?: string
   coverSong: Song
   fallbackIcon: React.ReactNode
+  /** 歌手详情：头像走歌手图并显示为圆形 */
+  artistName?: string
+  /** 歌手详情：自定义头像封面曲目路径 */
+  customCoverSongPath?: string
+  /** 歌手详情：右键头像更换封面 */
+  onAvatarContextMenu?: (e: React.MouseEvent) => void
+  /** 专辑详情：点击歌手名跳到对应歌手详情 */
+  onArtistClick?: (artistKey: string) => void
+  round?: boolean
   songs: Song[]
   stats: { label: string; value: string }[]
   currentSongPath: string | null
@@ -306,6 +368,7 @@ interface DetailProps {
   onBatchLike: (paths: string[], liked: boolean) => void
   onBatchHide: (paths: string[], hidden: boolean) => void
   source: 'album' | 'artist'
+  sourceKey: string
   emptyTitle: string
 }
 
@@ -316,6 +379,11 @@ function EntityDetail({
   subtitle,
   coverSong,
   fallbackIcon,
+  artistName,
+  customCoverSongPath,
+  onAvatarContextMenu,
+  onArtistClick,
+  round = false,
   songs,
   stats,
   currentSongPath,
@@ -327,21 +395,31 @@ function EntityDetail({
   onBatchLike,
   onBatchHide,
   source,
+  sourceKey,
   emptyTitle,
 }: DetailProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const playSong = usePlayerStore((s) => s.playSong)
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
+  const { listRef, locateCurrent } = useLocateCurrentSong(
+    eyebrow === '专辑' ? '当前播放的歌曲不在该专辑中' : '当前播放的歌曲不在该歌手名下'
+  )
+
+  const [searchInput, setSearchInput] = usePersistedSearch(`entity-search:${source}:${sourceKey}`)
+  const searchQuery = useDebouncedValue(searchInput, 300)
+  const filteredSongs = useMemo(() => filterByQuery(songs, searchQuery), [songs, searchQuery])
 
   const {
     sortedItems,
     titleSort,
     artistSort,
     albumSort,
+    durationSort,
     handleTitleSort,
     handleArtistSort,
     handleAlbumSort,
-  } = useSongSort(songs, likedPaths, source)
+    handleDurationSort,
+  } = useSongSort(filteredSongs, likedPaths, source, undefined)
 
   const likedCount = useMemo(
     () => songs.filter((song) => likedPaths.has(song.path)).length,
@@ -350,15 +428,19 @@ function EntityDetail({
 
   const handlePlay = useCallback(
     (song: Song) => {
-      void playSong(song, sortedItems, source)
+      void playSong(song, sortedItems, source, sourceKey)
     },
-    [playSong, sortedItems, source]
+    [playSong, sortedItems, source, sourceKey]
   )
 
   const handlePlayAll = useCallback(() => {
-    const first = sortedItems[0]
-    if (first) void playSong(first, sortedItems, source)
-  }, [playSong, sortedItems, source])
+    if (sortedItems.length === 0) return
+    // 从当前排序里随机挑一首作为起点，避免每次「播放全部」都从第一首开始
+    const startSong = sortedItems[Math.floor(Math.random() * sortedItems.length)]
+    if (startSong) void playSong(startSong, sortedItems, source, sourceKey)
+  }, [playSong, sortedItems, source, sourceKey])
+
+  const coverShapeClass = round ? 'rounded-full' : 'rounded-[24px]'
 
   return (
     <div className="h-full flex flex-col select-none">
@@ -375,16 +457,78 @@ function EntityDetail({
           </button>
         </Tooltip>
         <span className="eyebrow">{eyebrow}</span>
+        <div className="relative group ml-auto min-w-0">
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
+            size={15}
+          />
+          <input
+            type="text"
+            id="search-input"
+            placeholder="搜索歌曲 / 歌手 / 专辑"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            aria-label={`在${eyebrow}内搜索歌曲`}
+            title="支持中文、拼音全拼或首字母搜索"
+            className="pl-9 pr-3 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[background-color,border-color] duration-200"
+          />
+        </div>
+        <NowPlayingButton
+          compact
+          onClick={locateCurrent}
+          tooltip="定位到正在播放的歌曲"
+          className="-mr-1"
+        />
       </div>
 
       {/* 信息头 */}
       <div className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0">
-        <CoverArt
-          song={coverSong}
-          fallbackIcon={fallbackIcon}
-          eager
-          className="w-32 h-32 sm:w-40 sm:h-40 flex-shrink-0 rounded-[24px] border border-[color:var(--hairline)] shadow-[0_20px_44px_-20px_rgba(0,0,0,0.85)]"
-        />
+        <Tooltip
+          label={eyebrow === '专辑' ? '点击封面随机播放整张专辑' : '点击封面随机播放全部歌曲'}
+          side="bottom"
+          align="left"
+        >
+          <button
+            type="button"
+            onClick={handlePlayAll}
+            disabled={sortedItems.length === 0}
+            aria-label={`播放${eyebrow} ${title}（封面）`}
+            onContextMenu={onAvatarContextMenu}
+            className={cn(
+              'group relative flex-shrink-0 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.02] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100',
+              coverShapeClass
+            )}
+          >
+            <CoverArt
+              song={coverSong}
+              fallbackIcon={fallbackIcon}
+              artistName={artistName}
+              customCoverSongPath={customCoverSongPath}
+              eager
+              className={cn(
+                'w-32 h-32 sm:w-40 sm:h-40 border border-[color:var(--hairline)] shadow-[0_20px_44px_-20px_rgba(0,0,0,0.85)]',
+                coverShapeClass
+              )}
+            />
+            <span
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors duration-300 group-hover:bg-black/30 group-focus-visible:bg-black/30 group-active:bg-black/40',
+                coverShapeClass
+              )}
+            >
+              <span
+                className="flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full opacity-0 shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 group-focus-visible:opacity-100"
+                style={{
+                  backgroundColor: primaryColor,
+                  color: getOnPrimary(primaryColor),
+                }}
+              >
+                <Play size={20} fill="currentColor" className="translate-x-[1px]" />
+              </span>
+            </span>
+          </button>
+        </Tooltip>
         <div className="min-w-0 flex-1 pb-0.5">
           <h2
             className="text-[24px] sm:text-[30px] font-bold text-white leading-tight tracking-[-0.02em] line-clamp-2 break-words"
@@ -392,11 +536,33 @@ function EntityDetail({
           >
             {title}
           </h2>
-          {subtitle && (
-            <p className="text-[14px] text-zinc-400 mt-2 truncate" title={subtitle}>
-              {subtitle}
-            </p>
-          )}
+          {subtitle &&
+            (onArtistClick ? (
+              <p className="text-[14px] text-zinc-400 mt-2 truncate">
+                {parseArtists(subtitle).map((name, index) => (
+                  <span key={`${name}-${index}`}>
+                    {index > 0 && (
+                      <span className="mx-1 text-zinc-600" aria-hidden="true">
+                        /
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onArtistClick(artistKeyOfName(name))}
+                      title={`查看歌手「${name}」`}
+                      aria-label={`查看歌手 ${name}`}
+                      className="rounded-md text-zinc-400 underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 cursor-pointer"
+                    >
+                      {name}
+                    </button>
+                  </span>
+                ))}
+              </p>
+            ) : (
+              <p className="text-[14px] text-zinc-400 mt-2 truncate" title={subtitle}>
+                {subtitle}
+              </p>
+            ))}
           <div className="flex flex-wrap items-center gap-2 mt-3 text-[11px] text-zinc-400">
             {stats.map((stat) => (
               <span
@@ -406,6 +572,11 @@ function EntityDetail({
                 {stat.value}
               </span>
             ))}
+            {searchQuery.trim() && (
+              <span className="px-2.5 h-6 inline-flex items-center rounded-full bg-white/[0.06] border border-[color:var(--hairline)] tabular-nums">
+                匹配 {sortedItems.length} 首
+              </span>
+            )}
             {likedCount > 0 && (
               <span
                 className="px-2.5 h-6 inline-flex items-center rounded-full tabular-nums"
@@ -419,7 +590,9 @@ function EntityDetail({
             <button
               type="button"
               onClick={handlePlayAll}
-              className="m3-state inline-flex items-center gap-2 h-11 px-6 rounded-full text-[13px] font-semibold active:scale-[0.98]"
+              disabled={sortedItems.length === 0}
+              title="从当前排序随机选一首作为起点播放"
+              className="m3-state inline-flex items-center gap-2 h-11 px-6 rounded-full text-[13px] font-semibold active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none"
               style={{
                 backgroundColor: primaryColor,
                 color: getOnPrimary(primaryColor),
@@ -437,6 +610,7 @@ function EntityDetail({
       {/* 曲目列表 */}
       <div className="flex-1 min-h-0">
         <SongList
+          ref={listRef}
           songs={sortedItems}
           currentSongPath={currentSongPath}
           likedPaths={likedPaths}
@@ -451,13 +625,16 @@ function EntityDetail({
           onTitleSort={handleTitleSort}
           onArtistSort={handleArtistSort}
           onAlbumSort={handleAlbumSort}
+          onDurationSort={handleDurationSort}
+          durationSort={durationSort}
           titleSort={titleSort}
           artistSort={artistSort}
           albumSort={albumSort}
           source={source}
+          searchQuery={searchQuery}
           emptyIcon={<Disc3 size={22} />}
-          emptyTitle={emptyTitle}
-          emptyDescription=""
+          emptyTitle={songs.length > 0 && sortedItems.length === 0 ? '没有匹配的歌曲' : emptyTitle}
+          emptyDescription={songs.length > 0 && sortedItems.length === 0 ? '换个关键词试试' : ''}
         />
       </div>
     </div>
@@ -477,9 +654,19 @@ export default function AlbumsView() {
   const [artistSort, setArtistSort] = useState<ArtistSortKey>('count')
   const [selectedAlbumKey, setSelectedAlbumKey] = useState<string | null>(null)
   const [selectedArtistKey, setSelectedArtistKey] = useState<string | null>(null)
+  const [artistMenu, setArtistMenu] = useState<ArtistContextMenuState | null>(null)
 
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
+  const [locatedKey, setLocatedKey] = useState<string | null>(null)
+  const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    return () => {
+      if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
+    }
+  }, [])
 
   const {
     songs,
@@ -487,6 +674,7 @@ export default function AlbumsView() {
     refreshAll,
     likedPaths,
     hiddenPaths,
+    artistCovers,
     toggleLike,
     toggleHidden,
     batchToggleLike,
@@ -498,6 +686,7 @@ export default function AlbumsView() {
       refreshAll: s.refreshAll,
       likedPaths: s.likedPaths,
       hiddenPaths: s.hiddenPaths,
+      artistCovers: s.artistCovers,
       toggleLike: s.toggleLike,
       toggleHidden: s.toggleHidden,
       batchToggleLike: s.batchToggleLike,
@@ -531,6 +720,34 @@ export default function AlbumsView() {
   const selectedArtist = selectedArtistKey
     ? (artists.find((artist) => artist.key === selectedArtistKey) ?? null)
     : null
+
+  // 自定义歌手头像封面：仅当映射的歌曲仍在当前歌手名下时生效，否则回退默认头像
+  const customCoverSongOf = useCallback(
+    (artist: Artist): string | undefined => {
+      const path = artistCovers[artist.key]
+      if (!path) return undefined
+      return artist.songs.some((song) => song.path === path) ? path : undefined
+    },
+    [artistCovers]
+  )
+  const selectedArtistCoverSongPath = selectedArtist ? customCoverSongOf(selectedArtist) : undefined
+
+  const closeArtistMenu = useCallback(() => setArtistMenu(null), [])
+  const openArtistMenu = useCallback((artist: Artist, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setArtistMenu({ artist, x: e.clientX, y: e.clientY })
+  }, [])
+  const handleChooseArtistCover = useCallback((artist: Artist) => {
+    useArtistCoverDialogStore.getState().open(artist)
+  }, [])
+  const artistContextMenuNode = (
+    <ArtistContextMenu
+      menu={artistMenu}
+      onClose={closeArtistMenu}
+      onChooseCover={handleChooseArtistCover}
+    />
+  )
 
   const currentAlbumKey = useMemo(
     () => (currentSong ? albumKeyOfSong(currentSong) : null),
@@ -573,21 +790,56 @@ export default function AlbumsView() {
     if (selectedArtistKey && !selectedArtist) setSelectedArtistKey(null)
   }, [selectedArtistKey, selectedArtist])
 
-  // 详情页 Esc 返回网格（capture 阶段先于全局 ESC 清空搜索）；
-  // 有模态框（歌单对话框 / 确认框 / 快捷键帮助）打开时让出优先级
+  // 详情页 Esc 返回网格：走 Esc 分层栈，浮层 / 多选激活时自动让出优先级
   const hasDetail = Boolean(selectedAlbum || selectedArtist)
-  useEffect(() => {
-    if (!hasDetail) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || isModalOpen()) return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      setSelectedAlbumKey(null)
-      setSelectedArtistKey(null)
+  useEscapeLayer(hasDetail, () => {
+    setSelectedAlbumKey(null)
+    setSelectedArtistKey(null)
+  })
+
+  /** 网格视图中滚动到当前播放歌曲对应的歌手 / 专辑卡片并短暂高亮 */
+  const scrollToGridEntity = useCallback((key: string) => {
+    const el = Array.from(gridRef.current?.children ?? []).find(
+      (child) => (child as HTMLElement).dataset.entityKey === key
+    ) as HTMLElement | undefined
+    if (!el) return false
+    el.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    setLocatedKey(key)
+    if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
+    locateTimerRef.current = setTimeout(() => setLocatedKey(null), 1600)
+    return true
+  }, [])
+
+  const handleLocateCurrent = useCallback(() => {
+    if (!currentSong) {
+      toast('当前没有正在播放的歌曲')
+      return
     }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [hasDetail])
+    if (mode === 'artists') {
+      const visibleKeys = new Set(sortedArtists.map((artist) => artist.key))
+      const target = currentArtistKeys.find((key) => visibleKeys.has(key))
+      if (!target) {
+        toast('正在播放的歌曲所属歌手不在当前列表中')
+        return
+      }
+      scrollToGridEntity(target)
+      return
+    }
+    const visibleKeys = new Set(sortedAlbums.map((album) => album.key))
+    if (!currentAlbumKey || !visibleKeys.has(currentAlbumKey)) {
+      toast('正在播放的歌曲所属专辑不在当前列表中')
+      return
+    }
+    scrollToGridEntity(currentAlbumKey)
+  }, [
+    currentSong,
+    mode,
+    sortedArtists,
+    currentArtistKeys,
+    sortedAlbums,
+    currentAlbumKey,
+    scrollToGridEntity,
+  ])
 
   const handleOpenAlbum = useCallback((album: Album) => {
     setSelectedAlbumKey(album.key)
@@ -597,10 +849,18 @@ export default function AlbumsView() {
     setSelectedArtistKey(artist.key)
   }, [])
 
+  // 专辑详情点击歌手名：直接打开该歌手详情，并把浏览方式切到歌手
+  const handleOpenArtistByKey = useCallback((artistKey: string) => {
+    setSelectedAlbumKey(null)
+    setSelectedArtistKey(artistKey)
+    setMode('artists')
+  }, [])
+
   if (selectedAlbum) {
     return (
       <div className="view-enter h-full">
         <EntityDetail
+          key={`album:${selectedAlbum.key}`}
           eyebrow="专辑"
           title={selectedAlbum.name}
           subtitle={selectedAlbum.artist}
@@ -614,12 +874,14 @@ export default function AlbumsView() {
           currentSongPath={currentSong?.path ?? null}
           likedPaths={likedPaths}
           hiddenPaths={hiddenPaths}
+          onArtistClick={handleOpenArtistByKey}
           onBack={() => setSelectedAlbumKey(null)}
           onToggleLike={toggleLike}
           onToggleHidden={toggleHidden}
           onBatchLike={batchToggleLike}
           onBatchHide={batchToggleHidden}
           source="album"
+          sourceKey={selectedAlbum.key}
           emptyTitle="专辑暂无歌曲"
         />
       </div>
@@ -628,155 +890,184 @@ export default function AlbumsView() {
 
   if (selectedArtist) {
     return (
-      <div className="view-enter h-full">
-        <EntityDetail
-          eyebrow="歌手"
-          title={selectedArtist.name}
-          coverSong={selectedArtist.coverSong}
-          fallbackIcon={ARTIST_FALLBACK_ICON}
-          songs={selectedArtist.songs}
-          stats={[
-            { label: 'count', value: `${selectedArtist.songs.length} 首` },
-            { label: 'albums', value: `${selectedArtist.albumCount} 张专辑` },
-            { label: 'duration', value: `共 ${formatDuration(selectedArtist.totalDuration)}` },
-          ]}
-          currentSongPath={currentSong?.path ?? null}
-          likedPaths={likedPaths}
-          hiddenPaths={hiddenPaths}
-          onBack={() => setSelectedArtistKey(null)}
-          onToggleLike={toggleLike}
-          onToggleHidden={toggleHidden}
-          onBatchLike={batchToggleLike}
-          onBatchHide={batchToggleHidden}
-          source="artist"
-          emptyTitle="该歌手暂无歌曲"
-        />
-      </div>
+      <>
+        <div className="view-enter h-full">
+          <EntityDetail
+            key={`artist:${selectedArtist.key}`}
+            eyebrow="歌手"
+            title={selectedArtist.name}
+            coverSong={selectedArtist.coverSong}
+            fallbackIcon={ARTIST_FALLBACK_ICON}
+            artistName={selectedArtist.name}
+            customCoverSongPath={selectedArtistCoverSongPath}
+            onAvatarContextMenu={(e) => openArtistMenu(selectedArtist, e)}
+            round
+            songs={selectedArtist.songs}
+            stats={[
+              { label: 'count', value: `${selectedArtist.songs.length} 首` },
+              { label: 'albums', value: `${selectedArtist.albumCount} 张专辑` },
+              { label: 'duration', value: `共 ${formatDuration(selectedArtist.totalDuration)}` },
+            ]}
+            currentSongPath={currentSong?.path ?? null}
+            likedPaths={likedPaths}
+            hiddenPaths={hiddenPaths}
+            onBack={() => setSelectedArtistKey(null)}
+            onToggleLike={toggleLike}
+            onToggleHidden={toggleHidden}
+            onBatchLike={batchToggleLike}
+            onBatchHide={batchToggleHidden}
+            source="artist"
+            sourceKey={selectedArtist.key}
+            emptyTitle="该歌手暂无歌曲"
+          />
+        </div>
+        {artistContextMenuNode}
+      </>
     )
   }
 
   const isArtists = mode === 'artists'
 
   return (
-    <div className="h-full flex flex-col select-none">
-      <ViewHeader
-        title={isArtists ? '歌手' : '专辑'}
-        count={isArtists ? sortedArtists.length : sortedAlbums.length}
-        countUnit={isArtists ? '位' : '张'}
-        searchValue={isArtists ? artistSearchInput : albumSearchInput}
-        onSearchChange={isArtists ? setArtistSearchInput : setAlbumSearchInput}
-        onRefresh={refreshAll}
-        isLoading={isLoading}
-        searchPlaceholder={isArtists ? '搜索歌手...' : '搜索专辑、歌手...'}
-        searchAriaLabel={isArtists ? '搜索歌手' : '搜索专辑或歌手'}
-        actions={
-          <div className="flex items-center gap-2">
-            <SegmentedControl
-              options={MODE_OPTIONS}
-              value={mode}
-              onChange={handleModeChange}
-              primaryColor={primaryColor}
-              ariaLabel="浏览方式"
-            />
-            {/* 两种浏览方式的排序维度不同，分别渲染让泛型能各自推断 */}
-            {isArtists ? (
+    <>
+      <div className="h-full flex flex-col select-none">
+        <ViewHeader
+          title={isArtists ? '歌手' : '专辑'}
+          count={isArtists ? sortedArtists.length : sortedAlbums.length}
+          countUnit={isArtists ? '位' : '张'}
+          searchValue={isArtists ? artistSearchInput : albumSearchInput}
+          onSearchChange={isArtists ? setArtistSearchInput : setAlbumSearchInput}
+          onRefresh={refreshAll}
+          isLoading={isLoading}
+          searchPlaceholder={isArtists ? '搜索歌手...' : '搜索专辑、歌手...'}
+          searchAriaLabel={isArtists ? '搜索歌手' : '搜索专辑或歌手'}
+          onLocateCurrent={handleLocateCurrent}
+          locateTooltip={isArtists ? '定位到正在播放的歌手' : '定位到正在播放的专辑'}
+          actions={
+            <div className="flex items-center gap-2">
               <SegmentedControl
-                className="hidden sm:flex"
-                options={ARTIST_SORT_OPTIONS}
-                value={artistSort}
-                onChange={setArtistSort}
+                options={MODE_OPTIONS}
+                value={mode}
+                onChange={handleModeChange}
                 primaryColor={primaryColor}
-                ariaLabel="歌手排序"
+                ariaLabel="浏览方式"
               />
-            ) : (
-              <SegmentedControl
-                className="hidden sm:flex"
-                options={ALBUM_SORT_OPTIONS}
-                value={albumSort}
-                onChange={setAlbumSort}
-                primaryColor={primaryColor}
-                ariaLabel="专辑排序"
-              />
-            )}
-          </div>
-        }
-      />
+              {/* 两种浏览方式的排序维度不同，分别渲染让泛型能各自推断 */}
+              {isArtists ? (
+                <SegmentedControl
+                  className="hidden sm:flex"
+                  options={ARTIST_SORT_OPTIONS}
+                  value={artistSort}
+                  onChange={setArtistSort}
+                  primaryColor={primaryColor}
+                  ariaLabel="歌手排序"
+                />
+              ) : (
+                <SegmentedControl
+                  className="hidden sm:flex"
+                  options={ALBUM_SORT_OPTIONS}
+                  value={albumSort}
+                  onChange={setAlbumSort}
+                  primaryColor={primaryColor}
+                  ariaLabel="专辑排序"
+                />
+              )}
+            </div>
+          }
+        />
 
-      {isArtists ? (
-        artists.length === 0 ? (
+        {isArtists ? (
+          artists.length === 0 ? (
+            isLoading ? (
+              <GridSkeleton />
+            ) : (
+              <GridEmptyState
+                title="暂无歌手"
+                description="请添加音乐文件夹并扫描"
+                icon={<Users size={24} />}
+              />
+            )
+          ) : sortedArtists.length === 0 ? (
+            <GridEmptyState
+              title="没有找到匹配的歌手"
+              description="换个歌手名试试"
+              icon={<Users size={24} />}
+            />
+          ) : (
+            <div className="flex-1 overflow-y-auto px-6 py-5">
+              <div
+                ref={gridRef}
+                className="grid gap-x-4 gap-y-6"
+                style={{ gridTemplateColumns: GRID_COLUMNS }}
+              >
+                {sortedArtists.map((artist) => (
+                  <CoverCard
+                    key={artist.key}
+                    locateKey={artist.key}
+                    isLocateTarget={locatedKey === artist.key}
+                    title={artist.name}
+                    subtitle={`${artist.songs.length} 首 · ${artist.albumCount} 张专辑`}
+                    ariaLabel={`查看歌手 ${artist.name} 的全部歌曲`}
+                    coverSong={artist.coverSong}
+                    fallbackIcon={ARTIST_FALLBACK_ICON}
+                    artistName={artist.name}
+                    customCoverSongPath={customCoverSongOf(artist)}
+                    onContextMenu={(e) => openArtistMenu(artist, e)}
+                    round
+                    isCurrent={currentArtistKeys.includes(artist.key)}
+                    isPlaying={isPlaying}
+                    primaryColor={primaryColor}
+                    onOpen={() => handleOpenArtist(artist)}
+                  />
+                ))}
+              </div>
+            </div>
+          )
+        ) : albums.length === 0 ? (
           isLoading ? (
             <GridSkeleton />
           ) : (
             <GridEmptyState
-              title="暂无歌手"
+              title="暂无专辑"
               description="请添加音乐文件夹并扫描"
-              icon={<Users size={24} />}
+              icon={<Disc3 size={24} />}
             />
           )
-        ) : sortedArtists.length === 0 ? (
+        ) : sortedAlbums.length === 0 ? (
           <GridEmptyState
-            title="没有找到匹配的歌手"
-            description="换个歌手名试试"
-            icon={<Users size={24} />}
+            title="没有找到匹配的专辑"
+            description="换个专辑名或歌手名试试"
+            icon={<Disc3 size={24} />}
           />
         ) : (
           <div className="flex-1 overflow-y-auto px-6 py-5">
-            <div className="grid gap-x-4 gap-y-6" style={{ gridTemplateColumns: GRID_COLUMNS }}>
-              {sortedArtists.map((artist) => (
+            <div
+              ref={gridRef}
+              className="grid gap-x-4 gap-y-6"
+              style={{ gridTemplateColumns: GRID_COLUMNS }}
+            >
+              {sortedAlbums.map((album) => (
                 <CoverCard
-                  key={artist.key}
-                  title={artist.name}
-                  subtitle={`${artist.songs.length} 首 · ${artist.albumCount} 张专辑`}
-                  ariaLabel={`查看歌手 ${artist.name} 的全部歌曲`}
-                  coverSong={artist.coverSong}
-                  fallbackIcon={ARTIST_FALLBACK_ICON}
-                  round
-                  isCurrent={currentArtistKeys.includes(artist.key)}
+                  key={album.key}
+                  locateKey={album.key}
+                  isLocateTarget={locatedKey === album.key}
+                  title={album.name}
+                  subtitle={`${album.artist} · ${album.songs.length} 首`}
+                  ariaLabel={`查看专辑 ${album.name}（${album.artist}）`}
+                  coverSong={album.coverSong}
+                  fallbackIcon={ALBUM_FALLBACK_ICON}
+                  round={false}
+                  isCurrent={album.key === currentAlbumKey}
                   isPlaying={isPlaying}
                   primaryColor={primaryColor}
-                  onOpen={() => handleOpenArtist(artist)}
+                  onOpen={() => handleOpenAlbum(album)}
                 />
               ))}
             </div>
           </div>
-        )
-      ) : albums.length === 0 ? (
-        isLoading ? (
-          <GridSkeleton />
-        ) : (
-          <GridEmptyState
-            title="暂无专辑"
-            description="请添加音乐文件夹并扫描"
-            icon={<Disc3 size={24} />}
-          />
-        )
-      ) : sortedAlbums.length === 0 ? (
-        <GridEmptyState
-          title="没有找到匹配的专辑"
-          description="换个专辑名或歌手名试试"
-          icon={<Disc3 size={24} />}
-        />
-      ) : (
-        <div className="flex-1 overflow-y-auto px-6 py-5">
-          <div className="grid gap-x-4 gap-y-6" style={{ gridTemplateColumns: GRID_COLUMNS }}>
-            {sortedAlbums.map((album) => (
-              <CoverCard
-                key={album.key}
-                title={album.name}
-                subtitle={`${album.artist} · ${album.songs.length} 首`}
-                ariaLabel={`查看专辑 ${album.name}（${album.artist}）`}
-                coverSong={album.coverSong}
-                fallbackIcon={ALBUM_FALLBACK_ICON}
-                round={false}
-                isCurrent={album.key === currentAlbumKey}
-                isPlaying={isPlaying}
-                primaryColor={primaryColor}
-                onOpen={() => handleOpenAlbum(album)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+      {artistContextMenuNode}
+    </>
   )
 }

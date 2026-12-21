@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import LyricParser from 'lrc-file-parser'
 import api from '../api'
 import { usePlayerStore } from '../stores/playerStore'
+import { useLyricOffsetValue } from './useLyricOffset'
 
 interface LyricLine {
   time: number
@@ -46,9 +47,11 @@ function parseLrc(content: string, onParsed: (lines: LyricLine[]) => void) {
 }
 
 /** 根据播放时间求当前行索引（二分，歌词时间戳已排序） */
-function findLineIndex(lines: LyricLine[], currentTime: number): number {
+function findLineIndex(lines: LyricLine[], currentTime: number, offsetMs = 0): number {
   if (lines.length === 0) return -1
-  const timeMs = currentTime * 1000
+  // 偏移正值 = 歌词延后显示：用更早的音频时间查行
+  const timeMs = currentTime * 1000 - offsetMs
+
   let lo = 0
   let hi = lines.length - 1
   let result = -1
@@ -71,6 +74,7 @@ function useLyricPlaybackState(path: string | undefined): {
 } {
   const [lines, setLines] = useState<LyricLine[]>([])
   const [lineIndex, setLineIndex] = useState(-1)
+  const lyricOffsetMs = useLyricOffsetValue()
 
   // 加载当前歌曲的歌词（命中缓存则直接用）
   useEffect(() => {
@@ -112,18 +116,18 @@ function useLyricPlaybackState(path: string | undefined): {
   }, [path])
 
   useEffect(() => {
-    let last = findLineIndex(lines, usePlayerStore.getState().currentTime)
+    let last = findLineIndex(lines, usePlayerStore.getState().currentTime, lyricOffsetMs)
     setLineIndex(last)
 
     const unsubscribe = usePlayerStore.subscribe((state) => {
-      const idx = findLineIndex(lines, state.currentTime)
+      const idx = findLineIndex(lines, state.currentTime, lyricOffsetMs)
       if (idx !== last) {
         last = idx
         setLineIndex(idx)
       }
     })
     return unsubscribe
-  }, [lines])
+  }, [lines, lyricOffsetMs])
 
   return { lines, lineIndex }
 }

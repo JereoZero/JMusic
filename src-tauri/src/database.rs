@@ -40,6 +40,31 @@ fn copy_db_files(from: &std::path::Path, to: &std::path::Path) -> Result<(), Str
         }
     }
 
+    // 把已有的升级前自动/手动快照一并带到新位置（不覆盖目标已有同名备份）
+    let src_backups = crate::data_protection::backup_dir_for_db(from);
+    let dst_backups = crate::data_protection::backup_dir_for_db(to);
+    if src_backups.is_dir() {
+        if let Err(e) = std::fs::create_dir_all(&dst_backups) {
+            warn!("创建目标备份目录失败（忽略）: {}", e);
+        } else if let Ok(entries) = std::fs::read_dir(&src_backups) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if !path.is_file() || !name.ends_with(".db") || !name.starts_with("music-") {
+                    continue;
+                }
+                let dst = dst_backups.join(name);
+                if !dst.exists() {
+                    if let Err(e) = std::fs::copy(&path, &dst) {
+                        warn!("复制历史备份 {} 失败（忽略）: {}", name, e);
+                    }
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -183,10 +208,16 @@ pub struct Song {
     #[ts(skip)]
     pub cover: Option<String>,
     pub created_at: DateTime<Utc>,
-    /// 源文件 mtime（UNIX 毫秒），用于增量扫描跳过未变文件。不序列化到前端。
-    #[serde(skip)]
+    /// 源文件 mtime（UNIX 毫秒）。用于增量扫描与「最近添加」排序。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional = nullable)]
     #[sqlx(default)]
     pub file_mtime: Option<i64>,
+    /// 曲目号（专辑内序号）；标签与文件名都没有时为 None。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional = nullable)]
+    #[sqlx(default)]
+    pub track_number: Option<i64>,
     /// 源文件大小（字节），与 file_mtime 配合做增量扫描：
     /// mtime 相同但 size 不同也判定为文件已变（覆盖 cp -p / rsync -t / 恢复备份）。
     /// 不序列化到前端。
@@ -213,6 +244,9 @@ pub enum DatabaseError {
     Io(#[from] std::io::Error),
     #[error("迁移错误: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
+    /// 升级前自动备份失败（有待执行迁移时中止启动，保护原数据库）
+    #[error("升级前数据备份失败，已中止迁移以保护原数据: {0}")]
+    BackupFailed(String),
     /// 参数校验失败（如歌单名称为空/超长），消息直接面向用户展示
     #[error("{0}")]
     InvalidInput(String),
@@ -234,7 +268,8 @@ fn upsert_conflict_clause(is_placeholder: bool) -> &'static str {
         " ON CONFLICT(path) DO UPDATE SET \
          cover = COALESCE(excluded.cover, songs.cover), \
          file_mtime = COALESCE(excluded.file_mtime, songs.file_mtime), \
-         file_size = COALESCE(excluded.file_size, songs.file_size)"
+         file_size = COALESCE(excluded.file_size, songs.file_size), \
+         track_number = COALESCE(excluded.track_number, songs.track_number)"
     } else {
         " ON CONFLICT(path) DO UPDATE SET \
          title = excluded.title, \
@@ -243,7 +278,8 @@ fn upsert_conflict_clause(is_placeholder: bool) -> &'static str {
          duration = excluded.duration, \
          cover = COALESCE(excluded.cover, songs.cover), \
          file_mtime = COALESCE(excluded.file_mtime, songs.file_mtime), \
-         file_size = COALESCE(excluded.file_size, songs.file_size)"
+         file_size = COALESCE(excluded.file_size, songs.file_size), \
+         track_number = COALESCE(excluded.track_number, songs.track_number)"
     }
 }
 
@@ -261,12 +297,16 @@ static PLAY_HISTORY_WRITES: AtomicU64 = AtomicU64::new(0);
 /// 数据库管理器
 #[derive(Clone)]
 pub struct Database {
-    pool: Pool<Sqlite>,
+    pub(crate) pool: Pool<Sqlite>,
+    /// 当前数据库文件路径（升级前备份、备份状态查询使用）
+    pub(crate) db_path: std::path::PathBuf,
 }
 
 impl Database {
     /// 打开指定路径的数据库并跑完迁移。
-    async fn open_at(db_path: &std::path::Path) -> Result<Self, DatabaseError> {
+    ///
+    /// 迁移失败时会在外层 [`Database::open_at`] 中被捕获，并尝试恢复升级前自动备份。
+    async fn open_at_inner(db_path: &std::path::Path) -> Result<Self, DatabaseError> {
         crate::paths::ensure_db_dir_exists(db_path)
             .map_err(|e| DatabaseError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, e)))?;
 
@@ -302,11 +342,68 @@ impl Database {
             .connect_with(connect_options)
             .await?;
 
+        // 升级保护：在有老数据且存在未执行迁移 / 应用版本变化时，先做一致性快照。
+        // 有未执行迁移却备份失败时直接中止，绝不冒险改结构。
+        let (_, backup_reason) =
+            crate::data_protection::run_auto_backup(&pool, db_path, env!("CARGO_PKG_VERSION"))
+                .await?;
+
         // 运行迁移
         info!("Running database migrations...");
-        sqlx::migrate!("./migrations").run(&pool).await?;
+        if let Err(e) = sqlx::migrate!("./migrations").run(&pool).await {
+            pool.close().await;
+            return Err(DatabaseError::Migrate(e));
+        }
 
-        Ok(Self { pool })
+        // 记录本次成功运行的新版本，作为下次升级备份的基线；写失败不阻断启动
+        if let Err(e) =
+            crate::data_protection::write_last_run_version(&pool, env!("CARGO_PKG_VERSION")).await
+        {
+            warn!("写入 last_run_app_version 失败: {e}");
+        }
+        if backup_reason.pending_migrations || backup_reason.version_changed {
+            info!(
+                "数据库版本保护完成（pending_migrations={}, version_changed={}）",
+                backup_reason.pending_migrations, backup_reason.version_changed
+            );
+        }
+
+        Ok(Self {
+            pool,
+            db_path: db_path.to_path_buf(),
+        })
+    }
+
+    /// 打开数据库；若迁移失败，隔离当前故障库并尝试恢复最新自动备份后再试一次。
+    async fn open_at(db_path: &std::path::Path) -> Result<Self, DatabaseError> {
+        match Self::open_at_inner(db_path).await {
+            Ok(db) => Ok(db),
+            Err(first_err @ DatabaseError::Migrate(_)) => {
+                // 仅对迁移失败做自动恢复：备份失败 / 权限 / IO 错误不在此列，
+                // 避免把完好但未备份的数据库误换掉。
+                match crate::data_protection::recover_after_failed_migration(db_path).await {
+                    Ok(Some(quarantined)) => {
+                        warn!(
+                            "数据库迁移失败，已隔离故障库到 {}，尝试用最新自动备份恢复: {first_err}",
+                            quarantined.display()
+                        );
+                        match Self::open_at_inner(db_path).await {
+                            Ok(db) => Ok(db),
+                            Err(second_err) => {
+                                error!("恢复自动备份后重新迁移仍失败: {second_err}");
+                                Err(second_err)
+                            }
+                        }
+                    }
+                    Ok(None) => Err(first_err),
+                    Err(restore_err) => {
+                        error!("恢复自动备份失败: {restore_err}");
+                        Err(first_err)
+                    }
+                }
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// 把 WAL 落盘并关闭连接池（迁移数据库位置前必须做，否则会拷到不完整的文件）。
@@ -415,12 +512,24 @@ impl Database {
                     };
 
                     if copied {
-                        if let Err(e) = crate::paths::write_library_root(app_handle, &desired) {
-                            warn!("写入库指针失败（下次启动会重新尝试）: {}", e);
+                        // 先成功打开目标库再写指针：目标库打不开时回退原库，避免下次启动被
+                        // 指到一个无法打开的库（复制/切换失败都不破坏原库）。
+                        match Self::open_at(&target).await {
+                            Ok(new_db) => {
+                                if let Err(e) =
+                                    crate::paths::write_library_root(app_handle, &desired)
+                                {
+                                    warn!("写入库指针失败（下次启动会重新尝试）: {}", e);
+                                }
+                                db = new_db;
+                            }
+                            Err(e) => {
+                                warn!("目标位置数据库打开失败，回退原库: {}", e);
+                                db = Self::open_at(&db_path).await?;
+                            }
                         }
-                        db = Self::open_at(&target).await?;
                     } else {
-                        // 复制失败：把原库重新打开，保证数据库可用
+                        // 复制/关闭失败：把原库重新打开，保证数据库可用
                         db = Self::open_at(&db_path).await?;
                     }
                 }
@@ -443,7 +552,9 @@ impl Database {
                 s.duration,
                 s.path,
                 NULL as cover,
-                s.created_at
+                s.created_at,
+                s.file_mtime,
+                s.track_number
             FROM songs s
             ORDER BY s.created_at DESC, s.rowid DESC
             "#,
@@ -574,7 +685,9 @@ impl Database {
                 s.duration,
                 s.path,
                 NULL as cover,
-                s.created_at
+                s.created_at,
+                s.file_mtime,
+                s.track_number
             FROM songs s
             INNER JOIN liked_songs l ON s.path = l.path
             ORDER BY s.title
@@ -657,7 +770,7 @@ impl Database {
                 }
 
                 let mut query_builder = sqlx::QueryBuilder::new(
-                    "INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size) ",
+                    "INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size, track_number) ",
                 );
                 query_builder.push_values(group, |mut b, song| {
                     b.push_bind(&song.id)
@@ -668,7 +781,8 @@ impl Database {
                         .push_bind(&song.path)
                         .push_bind(&song.cover)
                         .push_bind(song.file_mtime)
-                        .push_bind(song.file_size);
+                        .push_bind(song.file_size)
+                        .push_bind(song.track_number);
                 });
                 query_builder.push(upsert_conflict_clause(is_placeholder));
 
@@ -698,8 +812,8 @@ impl Database {
             }
             for song in chunk {
                 let sql = format!(
-                    r#"INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9){}"#,
+                    r#"INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size, track_number)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10){}"#,
                     upsert_conflict_clause(song.is_placeholder)
                 );
                 match sqlx::query(&sql)
@@ -712,6 +826,7 @@ impl Database {
                     .bind(&song.cover)
                     .bind(song.file_mtime)
                     .bind(song.file_size)
+                    .bind(song.track_number)
                     .execute(&self.pool)
                     .await
                 {
@@ -878,6 +993,20 @@ impl Database {
     }
 
     /// 获取播放次数统计
+    /// 获取每首歌最近一次播放时间（path -> UNIX 毫秒），用于「最近播放」排序。
+    pub async fn get_play_last_played_map(&self) -> Result<HashMap<String, i64>, DatabaseError> {
+        let rows = sqlx::query_as::<_, (String, Option<i64>)>(
+            "SELECT path, CAST(strftime('%s', last_played) AS INTEGER) * 1000 \
+             FROM play_counts WHERE last_played IS NOT NULL",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(path, ts)| ts.map(|v| (path, v)))
+            .collect())
+    }
+
     /// 仅测试用：验证 `increment_play_count` 的双真源同步（前端只通过
     /// [`Self::get_play_count_map`] 一次性读取整表）
     #[cfg(test)]
@@ -1501,7 +1630,8 @@ impl Database {
 
     /// 获取全部歌单摘要（最近更新的在前；含曲目数与封面代表曲目）。
     ///
-    /// cover_path 取歌单内 position 最小的歌曲路径（前端用该曲封面做歌单封面）。
+    /// cover_path 优先取用户自定义的封面曲目（仍在该歌单中时），否则回退到歌单内
+    /// position 最小的歌曲路径（前端用该曲封面做歌单封面）。
     /// 计数与封面都只取仍存在于 songs 的行 —— 关联表有外键级联，正常不会出现孤儿，
     /// 这里 JOIN 兜底保证口径与「歌单详情」列表一致。
     pub async fn get_playlists(&self) -> Result<Vec<PlaylistSummary>, DatabaseError> {
@@ -1513,12 +1643,23 @@ impl Database {
                 (SELECT COUNT(*)
                    FROM playlist_songs ps
                    JOIN songs s ON s.path = ps.path
-                  WHERE ps.playlist_id = p.id) AS song_count,
-                (SELECT ps.path
-                   FROM playlist_songs ps
                   WHERE ps.playlist_id = p.id
-                  ORDER BY ps.position ASC, ps.added_at ASC, ps.rowid ASC
-                  LIMIT 1) AS cover_path
+                    AND NOT EXISTS (
+                      SELECT 1 FROM hidden_songs h WHERE h.path = ps.path
+                    )) AS song_count,
+                COALESCE(
+                  (SELECT ps.path
+                     FROM playlist_songs ps
+                     JOIN songs s ON s.path = ps.path
+                    WHERE ps.playlist_id = p.id
+                      AND ps.path = p.cover_song_path
+                    LIMIT 1),
+                  (SELECT ps.path
+                     FROM playlist_songs ps
+                    WHERE ps.playlist_id = p.id
+                    ORDER BY ps.position ASC, ps.added_at ASC, ps.rowid ASC
+                    LIMIT 1)
+                ) AS cover_path
             FROM playlists p
             ORDER BY p.updated_at DESC, p.rowid DESC
             "#,
@@ -1526,6 +1667,102 @@ impl Database {
         .fetch_all(&self.pool)
         .await?;
         Ok(playlists)
+    }
+
+    /// 设置 / 重置歌单封面曲目。
+    ///
+    /// `path` 必须是该歌单内仍存在于曲库的歌曲；传 `None` 恢复默认首曲封面。
+    pub async fn set_playlist_cover(
+        &self,
+        id: &str,
+        path: Option<&str>,
+    ) -> Result<(), DatabaseError> {
+        let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM playlists WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        if exists.is_none() {
+            return Err(DatabaseError::NotFound("歌单不存在或已被删除".to_string()));
+        }
+
+        if let Some(cover_path) = path {
+            let in_playlist: Option<i64> = sqlx::query_scalar(
+                "SELECT 1
+                   FROM playlist_songs ps
+                   JOIN songs s ON s.path = ps.path
+                  WHERE ps.playlist_id = ? AND ps.path = ?",
+            )
+            .bind(id)
+            .bind(cover_path)
+            .fetch_optional(&self.pool)
+            .await?;
+            if in_playlist.is_none() {
+                return Err(DatabaseError::InvalidInput(
+                    "所选封面歌曲不在该歌单中".to_string(),
+                ));
+            }
+        }
+
+        sqlx::query(
+            "UPDATE playlists SET cover_song_path = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?",
+        )
+        .bind(path)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        debug!("Updated playlist cover: {} -> {:?}", id, path);
+        Ok(())
+    }
+
+    /// 获取全部自定义歌手头像映射：artist_key（小写）→ 选用的歌曲路径。
+    pub async fn get_artist_covers(&self) -> Result<HashMap<String, String>, DatabaseError> {
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT artist_key, song_path FROM artist_covers")
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// 设置 / 重置歌手头像封面。
+    ///
+    /// `artist_key` 为歌手分组键（统一转小写存储）；`song_path` 必须是曲库中存在的歌曲，
+    /// 传 `None` 删除自定义映射、恢复默认头像。
+    pub async fn set_artist_cover(
+        &self,
+        artist_key: &str,
+        song_path: Option<&str>,
+    ) -> Result<(), DatabaseError> {
+        let key = artist_key.trim().to_lowercase();
+        if key.is_empty() {
+            return Err(DatabaseError::InvalidInput("歌手标识不能为空".to_string()));
+        }
+
+        if let Some(cover_path) = song_path {
+            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM songs WHERE path = ?")
+                .bind(cover_path)
+                .fetch_optional(&self.pool)
+                .await?;
+            if exists.is_none() {
+                return Err(DatabaseError::InvalidInput(
+                    "所选封面歌曲不存在于曲库中".to_string(),
+                ));
+            }
+            sqlx::query(
+                "INSERT INTO artist_covers (artist_key, song_path) VALUES (?, ?)
+                 ON CONFLICT(artist_key) DO UPDATE SET song_path = excluded.song_path",
+            )
+            .bind(&key)
+            .bind(cover_path)
+            .execute(&self.pool)
+            .await?;
+        } else {
+            sqlx::query("DELETE FROM artist_covers WHERE artist_key = ?")
+                .bind(&key)
+                .execute(&self.pool)
+                .await?;
+        }
+        debug!("Updated artist cover: {} -> {:?}", key, song_path);
+        Ok(())
     }
 
     /// 获取歌单内歌曲（按加入顺序 / position 升序）。
@@ -1559,6 +1796,26 @@ impl Database {
         .fetch_all(&self.pool)
         .await?;
         Ok(songs)
+    }
+
+    /// 查询包含指定歌曲的歌单 ID 列表（按歌单最近更新排序），用于「正在播放」定位歌单。
+    pub async fn get_playlists_containing_song(
+        &self,
+        path: &str,
+    ) -> Result<Vec<String>, DatabaseError> {
+        let ids = sqlx::query_scalar::<_, String>(
+            r#"
+            SELECT ps.playlist_id
+            FROM playlist_songs ps
+            JOIN playlists p ON p.id = ps.playlist_id
+            WHERE ps.path = ?
+            ORDER BY p.updated_at DESC, p.rowid DESC
+            "#,
+        )
+        .bind(path)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(ids)
     }
 
     /// 向歌单批量添加歌曲，返回实际新增数。
@@ -1639,6 +1896,18 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         if result.rows_affected() > 0 {
+            // 被移出的正好是自定义封面曲目时清空指向，避免重新加入后又意外恢复旧封面
+            sqlx::query(
+                "UPDATE playlists SET cover_song_path = NULL
+                  WHERE id = ? AND cover_song_path IS NOT NULL
+                    AND NOT EXISTS (
+                      SELECT 1 FROM playlist_songs ps
+                       WHERE ps.playlist_id = playlists.id AND ps.path = playlists.cover_song_path
+                    )",
+            )
+            .bind(playlist_id)
+            .execute(&mut *tx)
+            .await?;
             sqlx::query("UPDATE playlists SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?")
                 .bind(playlist_id)
                 .execute(&mut *tx)
@@ -1676,6 +1945,18 @@ impl Database {
         }
 
         if removed > 0 {
+            // 自定义封面曲目被移出时清空指向，下次读取自动回退到首曲封面
+            sqlx::query(
+                "UPDATE playlists SET cover_song_path = NULL
+                  WHERE id = ? AND cover_song_path IS NOT NULL
+                    AND NOT EXISTS (
+                      SELECT 1 FROM playlist_songs ps
+                       WHERE ps.playlist_id = playlists.id AND ps.path = playlists.cover_song_path
+                    )",
+            )
+            .bind(playlist_id)
+            .execute(&mut *tx)
+            .await?;
             sqlx::query("UPDATE playlists SET updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?")
                 .bind(playlist_id)
                 .execute(&mut *tx)
@@ -1740,7 +2021,10 @@ impl Database {
         // sqlx::migrate! 在编译时嵌入迁移内容，运行时无需 migrations 目录
         sqlx::migrate!("./migrations").run(&pool).await?;
 
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            db_path: db_path.to_path_buf(),
+        })
     }
 }
 
@@ -1753,7 +2037,7 @@ pub struct PlaylistSummary {
     /// 歌单内仍存在于曲库的曲目数
     #[ts(type = "number")]
     pub song_count: i64,
-    /// 封面代表曲目（position 最小的歌曲路径；空歌单为 None）
+    /// 封面代表曲目（自定义封面优先，否则 position 最小的歌曲路径；空歌单为 None）
     pub cover_path: Option<String>,
 }
 
@@ -1797,6 +2081,7 @@ mod tests {
             created_at: Utc::now(),
             file_mtime: None,
             file_size: None,
+            track_number: None,
             is_placeholder: false,
         }
     }
@@ -2946,6 +3231,160 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_artist_cover_set_reset_validation_and_cascade() {
+        let (db, _tmp) = setup_db().await;
+        insert_song(&db, "/music/a.mp3", "A", "歌手甲", "专辑A").await;
+        insert_song(&db, "/music/b.mp3", "B", "歌手甲", "专辑B").await;
+        assert!(db.get_artist_covers().await.unwrap().is_empty());
+
+        // 歌手键去掉首尾空白并转小写后存储
+        db.set_artist_cover("  歌手甲 ", Some("/music/b.mp3"))
+            .await
+            .unwrap();
+        let covers = db.get_artist_covers().await.unwrap();
+        assert_eq!(
+            covers.get("歌手甲").map(String::as_str),
+            Some("/music/b.mp3")
+        );
+
+        // 重复设置覆盖旧值
+        db.set_artist_cover("歌手甲", Some("/music/a.mp3"))
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_artist_covers()
+                .await
+                .unwrap()
+                .get("歌手甲")
+                .map(String::as_str),
+            Some("/music/a.mp3")
+        );
+
+        // 不存在的歌曲 / 空歌手键拒绝
+        assert!(matches!(
+            db.set_artist_cover("歌手甲", Some("/music/missing.mp3"))
+                .await,
+            Err(DatabaseError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            db.set_artist_cover("   ", Some("/music/a.mp3")).await,
+            Err(DatabaseError::InvalidInput(_))
+        ));
+
+        // 所选歌曲从曲库删除时映射随外键级联清理
+        sqlx::query("DELETE FROM songs WHERE path = ?")
+            .bind("/music/a.mp3")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        assert!(db.get_artist_covers().await.unwrap().is_empty());
+
+        // 删除映射（恢复默认头像）幂等
+        db.set_artist_cover("歌手甲", Some("/music/b.mp3"))
+            .await
+            .unwrap();
+        db.set_artist_cover("歌手甲", None).await.unwrap();
+        assert!(db.get_artist_covers().await.unwrap().is_empty());
+        db.set_artist_cover("歌手甲", None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_playlist_custom_cover_validation_and_fallback() {
+        let (db, _tmp) = setup_db().await;
+        insert_song(&db, "/music/a.mp3", "A", "X", "Y").await;
+        insert_song(&db, "/music/b.mp3", "B", "X", "Y").await;
+        insert_song(&db, "/music/c.mp3", "C", "X", "Y").await;
+        let p = db.create_playlist("封面测试").await.unwrap();
+        db.add_songs_to_playlist(
+            &p.id,
+            &["/music/a.mp3".to_string(), "/music/b.mp3".to_string()],
+        )
+        .await
+        .unwrap();
+
+        let cover_of = |list: Vec<PlaylistSummary>| {
+            list.into_iter()
+                .find(|item| item.id == p.id)
+                .unwrap()
+                .cover_path
+        };
+        // 默认封面取 position 最小的首曲
+        assert_eq!(
+            cover_of(db.get_playlists().await.unwrap()).as_deref(),
+            Some("/music/a.mp3")
+        );
+
+        // 选歌单内的歌曲作为封面：摘要封面切换，但歌曲顺序不变
+        db.set_playlist_cover(&p.id, Some("/music/b.mp3"))
+            .await
+            .unwrap();
+        assert_eq!(
+            cover_of(db.get_playlists().await.unwrap()).as_deref(),
+            Some("/music/b.mp3")
+        );
+        let songs = db.get_playlist_songs(&p.id).await.unwrap();
+        assert_eq!(
+            songs.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(),
+            vec!["/music/a.mp3", "/music/b.mp3"]
+        );
+
+        // 不在歌单中的歌曲 / 不存在的歌单 / 不存在的歌曲均拒绝
+        assert!(matches!(
+            db.set_playlist_cover(&p.id, Some("/music/c.mp3")).await,
+            Err(DatabaseError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            db.set_playlist_cover(&p.id, Some("/music/unknown.mp3"))
+                .await,
+            Err(DatabaseError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            db.set_playlist_cover("no-such-id", Some("/music/a.mp3"))
+                .await,
+            Err(DatabaseError::NotFound(_))
+        ));
+
+        // 恢复默认：回到首曲封面
+        db.set_playlist_cover(&p.id, None).await.unwrap();
+        assert_eq!(
+            cover_of(db.get_playlists().await.unwrap()).as_deref(),
+            Some("/music/a.mp3")
+        );
+
+        // 自定义封面曲目被移出歌单：自动回退首曲封面，并清空旧指向（重新加入不会恢复旧封面）
+        db.set_playlist_cover(&p.id, Some("/music/b.mp3"))
+            .await
+            .unwrap();
+        db.remove_song_from_playlist(&p.id, "/music/b.mp3")
+            .await
+            .unwrap();
+        assert_eq!(
+            cover_of(db.get_playlists().await.unwrap()).as_deref(),
+            Some("/music/a.mp3")
+        );
+        db.add_songs_to_playlist(&p.id, &["/music/b.mp3".to_string()])
+            .await
+            .unwrap();
+        assert_eq!(
+            cover_of(db.get_playlists().await.unwrap()).as_deref(),
+            Some("/music/a.mp3"),
+            "移出封面曲目后旧指向应被清理，重新加入不应恢复旧封面"
+        );
+
+        // 批量移出同样清理
+        db.set_playlist_cover(&p.id, Some("/music/b.mp3"))
+            .await
+            .unwrap();
+        db.remove_songs_from_playlist(&p.id, &["/music/b.mp3".to_string()])
+            .await
+            .unwrap();
+        assert_eq!(
+            cover_of(db.get_playlists().await.unwrap()).as_deref(),
+            Some("/music/a.mp3")
+        );
+    }
+
+    #[tokio::test]
     async fn test_playlist_cascades_on_song_and_playlist_delete() {
         let (db, _tmp) = setup_db().await;
         insert_song(&db, "/music/a.mp3", "A", "X", "Y").await;
@@ -2975,5 +3414,95 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(rows, 0, "删除歌单后不应残留关联行");
+    }
+    #[tokio::test]
+    async fn test_get_playlists_containing_song_matches_all_playlists() {
+        let (db, _tmp) = setup_db().await;
+        insert_song(&db, "/music/a.mp3", "A", "X", "Y").await;
+        insert_song(&db, "/music/b.mp3", "B", "X", "Y").await;
+        let p1 = db.create_playlist("歌单一").await.unwrap();
+        let p2 = db.create_playlist("歌单二").await.unwrap();
+        db.add_songs_to_playlist(
+            &p1.id,
+            &["/music/a.mp3".to_string(), "/music/b.mp3".to_string()],
+        )
+        .await
+        .unwrap();
+        db.add_songs_to_playlist(&p2.id, &["/music/b.mp3".to_string()])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            db.get_playlists_containing_song("/music/a.mp3")
+                .await
+                .unwrap(),
+            vec![p1.id.clone()]
+        );
+        let both = db
+            .get_playlists_containing_song("/music/b.mp3")
+            .await
+            .unwrap();
+        assert_eq!(both.len(), 2);
+        assert!(both.contains(&p1.id) && both.contains(&p2.id));
+        assert!(db
+            .get_playlists_containing_song("/music/none.mp3")
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_open_at_auto_backup_on_version_change_and_fresh_skip() {
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("music.db");
+        let backup_dir = crate::data_protection::backup_dir_for_db(&db_path);
+
+        // 全新空库：迁移并记录版本，但不产生备份
+        let db = Database::open_at(&db_path).await.unwrap();
+        assert!(crate::data_protection::latest_auto_backup(&backup_dir).is_none());
+        assert_eq!(
+            db.get_setting(crate::data_protection::APP_VERSION_SETTING_KEY)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+        sqlx::query(
+            "INSERT INTO songs (id, title, artist, album, duration, path) \
+             VALUES ('1', 'A', 'a', 'b', 100, '/m/a.mp3')",
+        )
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        db.checkpoint_and_close().await.unwrap();
+
+        // 同版本再次打开：无需备份
+        let db = Database::open_at(&db_path).await.unwrap();
+        assert!(crate::data_protection::latest_auto_backup(&backup_dir).is_none());
+        db.checkpoint_and_close().await.unwrap();
+
+        // 模拟旧版本升级：版本号与上次记录不同 → 自动生成快照并更新记录
+        let db = Database::open_at(&db_path).await.unwrap();
+        db.set_setting(crate::data_protection::APP_VERSION_SETTING_KEY, "0.14.0")
+            .await
+            .unwrap();
+        db.checkpoint_and_close().await.unwrap();
+
+        let db = Database::open_at(&db_path).await.unwrap();
+        let backup = crate::data_protection::latest_auto_backup(&backup_dir);
+        assert!(backup.is_some(), "版本变化时应生成升级前自动备份");
+        assert_eq!(
+            db.get_setting(crate::data_protection::APP_VERSION_SETTING_KEY)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM songs")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1, "升级备份流程不应丢失原有数据");
+        db.checkpoint_and_close().await.unwrap();
     }
 }

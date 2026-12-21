@@ -1,0 +1,229 @@
+import { invokeApi } from './types'
+
+// 曲库工具 / 播放选项 / 系统集成相关命令。
+// Tauri 命令参数在 JS 侧按 camelCase 传入。
+
+export interface PlaybackSettings {
+  gapless: boolean
+  replay_gain_mode: 'off' | 'track' | 'album'
+  output_device: string | null
+}
+
+export interface SystemSettings {
+  close_to_tray: boolean
+  autostart: boolean
+}
+
+export interface OutputDeviceInfo {
+  id: string
+  name: string
+  is_default: boolean
+}
+
+export interface MissingSong {
+  path: string
+  title: string
+  artist: string
+  album: string
+  duration: number
+}
+
+export interface RelocatedSong {
+  old_path: string
+  new_path: string
+}
+
+export interface SkippedSong {
+  old_path: string
+  reason: string
+}
+
+export interface RelocateReport {
+  relocated: RelocatedSong[]
+  skipped: SkippedSong[]
+}
+
+export interface RestoreStats {
+  total_songs: number
+  matched_songs: number
+  unmatched: string[]
+  liked: number
+  hidden: number
+  unhidden_overrides: number
+  playlists: number
+  playlist_songs: number
+  play_counts: number
+  play_history: number
+}
+
+export interface BackupSecondaryFolder {
+  name: string
+  target: string
+}
+
+export interface BackupRestorePreview {
+  file_path: string
+  app_version: string
+  exported_at: string
+  music_folder: string
+  secondary_folders: BackupSecondaryFolder[]
+  total_songs: number
+  playlist_count: number
+  liked_count: number
+  current_primary_music_folder: string
+  current_secondary_folders: BackupSecondaryFolder[]
+}
+
+export interface DataBackupRecord {
+  file_name: string
+  path: string
+  created_at: string
+  size_bytes: number
+  is_auto: boolean
+}
+
+export interface DataProtectionStatus {
+  backup_dir: string
+  auto_backup_enabled: boolean
+  keep_count: number
+  backups: DataBackupRecord[]
+  last_run_app_version: string | null
+  current_app_version: string
+}
+
+export interface MediaInfoPayload {
+  title: string
+  artist: string
+  album: string
+  duration: number | null
+  position: number
+  is_playing: boolean
+}
+
+// 原生文件 / 文件夹对话框需要用户操作时间，给足超时
+const DIALOG_TIMEOUT_MS = 10 * 60 * 1000
+const LONG_TASK_TIMEOUT_MS = 5 * 60 * 1000
+
+// ==================== 外部文件 ====================
+
+export async function playExternalFile(path: string): Promise<void> {
+  await invokeApi<void>('play_external_file', { path })
+}
+
+export async function takePendingOpenFiles(): Promise<string[]> {
+  return invokeApi<string[]>('take_pending_open_files')
+}
+
+// ==================== 曲库备份 / 恢复 / 缺失歌曲 / 文件夹监听 ====================
+
+export async function getDataProtectionStatus(): Promise<DataProtectionStatus> {
+  return invokeApi<DataProtectionStatus>('get_data_protection_status')
+}
+
+export async function backupDatabaseNow(): Promise<DataBackupRecord> {
+  return invokeApi<DataBackupRecord>('backup_database_now', undefined, LONG_TASK_TIMEOUT_MS)
+}
+
+export async function openDataBackupFolder(): Promise<string> {
+  return invokeApi<string>('open_data_backup_folder')
+}
+
+export async function exportLibraryBackup(): Promise<string | null> {
+  return invokeApi<string | null>('export_library_backup', undefined, DIALOG_TIMEOUT_MS)
+}
+
+export async function importLibraryBackup(): Promise<RestoreStats | null> {
+  return invokeApi<RestoreStats | null>('import_library_backup', undefined, LONG_TASK_TIMEOUT_MS)
+}
+
+/** 选择备份文件并返回预览（只读取，不修改曲库） */
+export async function pickLibraryBackupFile(): Promise<BackupRestorePreview | null> {
+  return invokeApi<BackupRestorePreview | null>(
+    'pick_library_backup_file',
+    undefined,
+    DIALOG_TIMEOUT_MS
+  )
+}
+
+/**
+ * 按用户手动指定的主文件夹 + 各副文件夹新位置恢复备份（支持 Windows ↔ macOS）。
+ * secondaryFolders 中 target 为空表示跳过该副文件夹（对应歌曲将无法匹配）。
+ */
+export async function restoreLibraryBackupFromFile(
+  filePath: string,
+  primaryFolder: string,
+  secondaryFolders: BackupSecondaryFolder[]
+): Promise<RestoreStats> {
+  return invokeApi<RestoreStats>(
+    'restore_library_backup_from_file',
+    { filePath, primaryFolder, secondaryFolders },
+    LONG_TASK_TIMEOUT_MS
+  )
+}
+
+export async function getMissingSongs(): Promise<MissingSong[]> {
+  return invokeApi<MissingSong[]>('get_missing_songs')
+}
+
+export async function pickRelocationFolder(): Promise<string | null> {
+  return invokeApi<string | null>('pick_relocation_folder', undefined, DIALOG_TIMEOUT_MS)
+}
+
+export async function relocateMissingSongs(newRoot: string): Promise<RelocateReport> {
+  return invokeApi<RelocateReport>('relocate_missing_songs', { newRoot }, LONG_TASK_TIMEOUT_MS)
+}
+
+export async function getFolderWatchEnabled(): Promise<boolean> {
+  return invokeApi<boolean>('get_folder_watch_enabled')
+}
+
+export async function setFolderWatchEnabled(enabled: boolean): Promise<void> {
+  await invokeApi<void>('set_folder_watch_enabled', { enabled })
+}
+
+// ==================== 播放选项 ====================
+
+export async function getPlaybackSettings(): Promise<PlaybackSettings> {
+  return invokeApi<PlaybackSettings>('get_playback_settings')
+}
+
+export async function setPlaybackOptions(
+  gapless: boolean,
+  replayGainMode: 'off' | 'track' | 'album'
+): Promise<void> {
+  await invokeApi<void>('set_playback_options', { gapless, replayGainMode })
+}
+
+export async function listOutputDevices(): Promise<OutputDeviceInfo[]> {
+  return invokeApi<OutputDeviceInfo[]>('list_output_devices', undefined, 30_000)
+}
+
+export async function setOutputDevice(deviceId: string | null): Promise<void> {
+  await invokeApi<void>('set_output_device', { deviceId })
+}
+
+export async function prepareNextSong(path: string | null, seq: number): Promise<void> {
+  await invokeApi<void>('prepare_next_song', { path, seq })
+}
+
+// ==================== 系统媒体控制 / 托盘 / 自启 ====================
+
+export async function updateMediaControls(info: MediaInfoPayload): Promise<void> {
+  await invokeApi<void>('update_media_controls', { info })
+}
+
+export async function clearMediaControls(): Promise<void> {
+  await invokeApi<void>('clear_media_controls')
+}
+
+export async function getSystemSettings(): Promise<SystemSettings> {
+  return invokeApi<SystemSettings>('get_system_settings')
+}
+
+export async function setCloseToTray(enabled: boolean): Promise<void> {
+  await invokeApi<void>('set_close_to_tray', { enabled })
+}
+
+export async function setAutostart(enabled: boolean): Promise<boolean> {
+  return invokeApi<boolean>('set_autostart', { enabled })
+}

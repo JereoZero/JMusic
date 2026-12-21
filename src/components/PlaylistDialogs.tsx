@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -7,8 +7,11 @@ import { getOnPrimary } from '../config/themes'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { PLAYLIST_INPUT_CLASS } from './playlist/AddToPlaylistPanel'
+import PlaylistCoverPicker from './playlist/PlaylistCoverPicker'
+import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 
 const INPUT_CLASS = PLAYLIST_INPUT_CLASS
 
@@ -17,23 +20,14 @@ function DialogShell({
   title,
   onClose,
   children,
+  widthClassName = 'max-w-[400px]',
 }: {
   title: string
   onClose: () => void
   children: ReactNode
+  widthClassName?: string
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        // capture 阶段吞掉 ESC：避免冒泡到全局热键（清空搜索 / 详情页返回）
-        e.stopImmediatePropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  useEscapeLayer(true, onClose)
 
   return (
     <motion.div
@@ -55,7 +49,10 @@ function DialogShell({
           transition: { duration: 0.18, ease: GRAVITY_IN_EASE },
         }}
         transition={{ duration: 0.36, ease: GRAVITY_EASE }}
-        className="w-full max-w-[400px] bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
+        className={cn(
+          'w-full bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden',
+          widthClassName
+        )}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -157,20 +154,35 @@ export default function PlaylistDialogs() {
   // 加入歌单 / 往歌单添加歌曲改为非遮罩浮层（PlaylistPickerPopover），
   // 这里只负责新建 / 重命名歌单的居中表单。
   const modalDialog =
-    dialog && (dialog.kind === 'create' || dialog.kind === 'rename') ? dialog : null
+    dialog && (dialog.kind === 'create' || dialog.kind === 'rename' || dialog.kind === 'cover')
+      ? dialog
+      : null
 
-  const title = !modalDialog ? '' : modalDialog.kind === 'create' ? '新建歌单' : '重命名歌单'
+  const title = !modalDialog
+    ? ''
+    : modalDialog.kind === 'create'
+      ? '新建歌单'
+      : modalDialog.kind === 'rename'
+        ? '重命名歌单'
+        : '切换歌单封面'
 
   const dialogKey = !modalDialog
     ? 'none'
     : modalDialog.kind === 'rename'
       ? `rename-${modalDialog.playlist.id}`
-      : 'create'
+      : modalDialog.kind === 'cover'
+        ? `cover-${modalDialog.playlist.id}`
+        : 'create'
 
   return (
     <AnimatePresence>
       {modalDialog && (
-        <DialogShell key={dialogKey} title={title} onClose={close}>
+        <DialogShell
+          key={dialogKey}
+          title={title}
+          onClose={close}
+          widthClassName={modalDialog.kind === 'cover' ? 'max-w-[480px]' : undefined}
+        >
           {modalDialog.kind === 'create' && (
             <PlaylistNameForm
               initialName=""
@@ -194,6 +206,9 @@ export default function PlaylistDialogs() {
                 close()
               }}
             />
+          )}
+          {modalDialog.kind === 'cover' && (
+            <PlaylistCoverPicker playlist={modalDialog.playlist} onClose={close} />
           )}
         </DialogShell>
       )}

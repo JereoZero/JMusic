@@ -962,6 +962,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             file_mtime: None,
             file_size: None,
+            track_number: None,
             is_placeholder: false,
         };
         db.upsert_songs(&[song]).await.unwrap();
@@ -1014,6 +1015,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             file_mtime: None,
             file_size: None,
+            track_number: None,
             is_placeholder: false,
         };
         db.upsert_songs(&[song]).await.unwrap();

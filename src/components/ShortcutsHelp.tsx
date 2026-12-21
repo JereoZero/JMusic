@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import Tooltip from './Tooltip'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { MOD_KEY_LABEL, SHIFT_KEY_LABEL } from '../utils/platform'
@@ -17,7 +17,7 @@ function getShortcutGroups(): ShortcutGroup[] {
     {
       title: '播放控制',
       items: [
-        { keys: 'Space', description: '播放 / 暂停' },
+        { keys: 'Space', description: '播放 / 暂停（焦点在按钮或输入框时保留原生操作）' },
         { keys: `${mod} ←`, description: '上一首（>3s 时回到开头）' },
         { keys: `${mod} →`, description: '下一首' },
         { keys: '←', description: '快退 5 秒' },
@@ -31,7 +31,10 @@ function getShortcutGroups(): ShortcutGroup[] {
       items: [
         { keys: `${mod} F`, description: '聚焦搜索框' },
         { keys: `${mod} /`, description: '打开 / 关闭快捷键帮助' },
-        { keys: 'Esc', description: '关闭歌词 → 退出设置 → 清空搜索' },
+        {
+          keys: 'Esc',
+          description: '按层级关闭：当前浮层/多选 → 详情 → 歌词 → mini → 设置 → 清空搜索',
+        },
       ],
     },
     {
@@ -70,19 +73,7 @@ interface ShortcutsHelpProps {
 }
 
 export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        onClose()
-      }
-    }
-    // capture 阶段优先吞掉 ESC，避免冒泡到其他全局监听器（如清空搜索/选择）
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, onClose])
+  useEscapeLayer(open, onClose)
 
   return (
     <AnimatePresence>

@@ -232,6 +232,72 @@ describe('useSongSort', () => {
     })
   })
 
+  describe('播放次数排序', () => {
+    const songsWithCounts = [
+      createMockSong({ id: '1', path: '/music/1.mp3', title: 'Song A' }),
+      createMockSong({ id: '2', path: '/music/2.mp3', title: 'Song B' }),
+      createMockSong({ id: '3', path: '/music/3.mp3', title: 'Song C' }),
+    ]
+    const counts = new Map([
+      ['/music/1.mp3', 2],
+      ['/music/2.mp3', 9],
+      ['/music/3.mp3', 0],
+    ])
+
+    it('默认顺序 → 播放次数降序 → 升序 → 默认顺序', async () => {
+      const { result } = renderHook(() => useSongSort(songsWithCounts, undefined, 'local', counts))
+
+      await act(async () => {
+        result.current.handlePlayCountSort()
+      })
+      expect(result.current.playCountSort).toBe('count-desc')
+      expect(result.current.sortedItems.map((s) => s.id)).toEqual(['2', '1', '3'])
+
+      await act(async () => {
+        result.current.handlePlayCountSort()
+      })
+      expect(result.current.playCountSort).toBe('count-asc')
+      expect(result.current.sortedItems.map((s) => s.id)).toEqual(['3', '1', '2'])
+
+      await act(async () => {
+        result.current.handlePlayCountSort()
+      })
+      expect(result.current.playCountSort).toBe('default')
+      expect(result.current.sortedItems).toEqual(songsWithCounts)
+    })
+
+    it('与其他排序互斥', async () => {
+      const { result } = renderHook(() => useSongSort(songsWithCounts, undefined, 'local', counts))
+
+      await act(async () => {
+        result.current.handleTitleSort()
+      })
+      await act(async () => {
+        result.current.handlePlayCountSort()
+      })
+      expect(result.current.playCountSort).toBe('count-desc')
+      expect(result.current.titleSort).toBe('default')
+
+      await act(async () => {
+        result.current.handleArtistSort()
+      })
+      expect(result.current.artistSort).toBe('artist-asc')
+      expect(result.current.playCountSort).toBe('default')
+    })
+
+    it('默认档下播放次数变化不重建排序结果引用', () => {
+      const { result, rerender } = renderHook(
+        ({ playCounts }: { playCounts: Map<string, number> }) =>
+          useSongSort(songsWithCounts, undefined, 'local', playCounts),
+        { initialProps: { playCounts: counts } }
+      )
+      const before = result.current.sortedItems
+      rerender({ playCounts: new Map([['/music/3.mp3', 99]]) })
+      expect(result.current.sortedItems).toBe(before)
+      sessionStorage.clear()
+    })
+  })
+
   describe('排序互斥', () => {
     it('标题排序应该重置专辑排序', async () => {
       const { result } = renderHook(() => useSongSort(mockSongs))
@@ -291,5 +357,41 @@ describe('useSongSort', () => {
       expect(result.current.albumSort).toBe('album-asc')
       expect(result.current.artistSort).toBe('default')
     })
+  })
+})
+
+describe('useSongSort 时长排序', () => {
+  const songs = [
+    createMockSong({ id: 'a', title: 'A', duration: 240, path: '/music/a.mp3' }),
+    createMockSong({ id: 'b', title: 'B', duration: 120, path: '/music/b.mp3' }),
+    createMockSong({ id: 'c', title: 'C', duration: 180, path: '/music/c.mp3' }),
+  ]
+
+  it('时长排序：短到长 → 长到短 → 默认', async () => {
+    const { result } = renderHook(() => useSongSort(songs))
+    await act(async () => result.current.handleDurationSort())
+    expect(result.current.durationSort).toBe('duration-asc')
+    expect(result.current.sortedItems.map((s: Song) => s.id)).toEqual(['b', 'c', 'a'])
+    await act(async () => result.current.handleDurationSort())
+    expect(result.current.durationSort).toBe('duration-desc')
+    expect(result.current.sortedItems.map((s: Song) => s.id)).toEqual(['a', 'c', 'b'])
+    await act(async () => result.current.handleDurationSort())
+    expect(result.current.durationSort).toBe('default')
+    expect(result.current.sortedItems.map((s: Song) => s.id)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('时长排序与表头排序互斥：点击时长会重置标题排序', async () => {
+    const { result } = renderHook(() => useSongSort(songs))
+    await act(async () => result.current.handleTitleSort())
+    await act(async () => result.current.handleDurationSort())
+    expect(result.current.titleSort).toBe('default')
+    expect(result.current.durationSort).toBe('duration-asc')
+  })
+
+  it('旧的更多排序持久化值不再生效', () => {
+    sessionStorage.setItem('jlocal_sort_local_added', 'added-desc')
+    const { result } = renderHook(() => useSongSort(songs, undefined, 'local'))
+    expect(result.current.sortedItems.map((s: Song) => s.id)).toEqual(['a', 'b', 'c'])
+    sessionStorage.clear()
   })
 })

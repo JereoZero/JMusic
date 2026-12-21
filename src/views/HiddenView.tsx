@@ -7,6 +7,7 @@ import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
+import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { filterSongs } from '../utils/songUtils'
 import type { Song } from '../types'
 
@@ -16,6 +17,7 @@ export default function HiddenView() {
 
   const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
+  const { listRef, locateCurrent } = useLocateCurrentSong()
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const {
     songs,
@@ -52,10 +54,12 @@ export default function HiddenView() {
     titleSort,
     artistSort,
     albumSort,
+    durationSort,
     handleTitleSort,
     handleArtistSort,
     handleAlbumSort,
-  } = useSongSort(filteredSongs, undefined, 'hidden')
+    handleDurationSort,
+  } = useSongSort(filteredSongs, undefined, 'hidden', undefined)
 
   const handlePlaySong = useCallback(
     (song: Song) => {
@@ -72,19 +76,24 @@ export default function HiddenView() {
       <ViewHeader
         title="已隐藏"
         count={filteredAndSortedSongs.length}
+        totalCount={hiddenSongs.length}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         onRefresh={refreshAll}
         isLoading={isLoading}
+        onLocateCurrent={locateCurrent}
+        locateTooltip="定位到正在播放的歌曲"
       />
 
       <div className="px-6 py-3 border-b border-[color:var(--hairline)] bg-[var(--surface-1)]">
         <p className="text-[12px] text-zinc-500">
-          隐藏的歌曲不会显示在本地音乐列表中。点击取消隐藏按钮可将歌曲移回本地音乐。
+          隐藏的歌曲会从本地音乐、我喜欢、播放历史、歌单、专辑 /
+          歌手详情中过滤，也不会被加入新的播放队列。点击取消隐藏按钮可恢复显示。
         </p>
       </div>
 
       <SongList
+        ref={listRef}
         songs={filteredAndSortedSongs}
         currentSongPath={currentSongPath}
         likedPaths={likedPaths}
@@ -100,6 +109,9 @@ export default function HiddenView() {
         onTitleSort={handleTitleSort}
         onArtistSort={handleArtistSort}
         onAlbumSort={handleAlbumSort}
+        onDurationSort={handleDurationSort}
+        durationSort={durationSort}
+        searchQuery={searchQuery}
         titleSort={titleSort}
         artistSort={artistSort}
         albumSort={albumSort}

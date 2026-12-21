@@ -296,3 +296,69 @@ describe('libraryStore · 播放次数', () => {
     expect(invokeMock).not.toHaveBeenCalled()
   })
 })
+
+describe('libraryStore · 歌手自定义封面', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    ;(window as any).__TAURI_INTERNALS__ = true
+  })
+
+  afterEach(() => {
+    delete (window as any).__TAURI_INTERNALS__
+    vi.restoreAllMocks()
+  })
+
+  it('fetchArtistCovers 拉取映射，失败时静默保留旧值', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    invokeMock.mockResolvedValueOnce({
+      success: true,
+      data: { 周杰伦: '/music/a.mp3' },
+    } as never)
+
+    const { useLibraryStore } = await import('../libraryStore')
+    await useLibraryStore.getState().fetchArtistCovers()
+    expect(invokeMock).toHaveBeenCalledWith('get_artist_covers', undefined)
+    expect(useLibraryStore.getState().artistCovers).toEqual({ 周杰伦: '/music/a.mp3' })
+
+    invokeMock.mockRejectedValueOnce(new Error('offline'))
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await useLibraryStore.getState().fetchArtistCovers()
+    expect(useLibraryStore.getState().artistCovers).toEqual({ 周杰伦: '/music/a.mp3' })
+    errSpy.mockRestore()
+  })
+
+  it('setArtistCover 乐观更新并归一化 key，传 null 时删除映射', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    invokeMock.mockResolvedValue({ success: true, data: null } as never)
+
+    const { useLibraryStore } = await import('../libraryStore')
+    await useLibraryStore.getState().setArtistCover('  周杰伦 ', '/music/b.mp3')
+    expect(invokeMock).toHaveBeenCalledWith('set_artist_cover', {
+      artistKey: '周杰伦',
+      songPath: '/music/b.mp3',
+    })
+    expect(useLibraryStore.getState().artistCovers).toEqual({ 周杰伦: '/music/b.mp3' })
+
+    await useLibraryStore.getState().setArtistCover('周杰伦', null)
+    expect(useLibraryStore.getState().artistCovers).toEqual({})
+  })
+
+  it('setArtistCover 保存失败只回滚本次歌手的键', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    invokeMock.mockRejectedValueOnce(new Error('disk full'))
+
+    const { useLibraryStore } = await import('../libraryStore')
+    useLibraryStore.setState({ artistCovers: { 周杰伦: '/music/a.mp3', 王嘉尔: '/music/w.mp3' } })
+
+    await expect(
+      useLibraryStore.getState().setArtistCover('周杰伦', '/music/b.mp3')
+    ).rejects.toThrow('disk full')
+    expect(useLibraryStore.getState().artistCovers).toEqual({
+      周杰伦: '/music/a.mp3',
+      王嘉尔: '/music/w.mp3',
+    })
+  })
+})

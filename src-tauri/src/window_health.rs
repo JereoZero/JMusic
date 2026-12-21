@@ -12,7 +12,7 @@
 //! 这里再加一层零成本的兜底：启动时与每次 mini 切换后检查 `resizeIncrements`，
 //! 只要发现非正数 / 非有限值就恢复成 (1, 1)，无需用户重启即可自愈。
 
-#[cfg(target_os = "macos")]
+use std::time::Duration;
 use tauri::Manager;
 
 /// 判断 AppKit 的 resizeIncrements 是否已损坏（<= 0 或 NaN / Inf）。
@@ -97,6 +97,71 @@ pub async fn ensure_window_resizable_state(app: tauri::AppHandle) -> Result<bool
     }
 }
 
+/// 全屏退出轮询：最多等待 4 秒（80 × 50ms），覆盖 macOS 原生全屏退出动画。
+const FULLSCREEN_EXIT_POLL_ATTEMPTS: u32 = 80;
+const FULLSCREEN_EXIT_POLL_MS: u64 = 50;
+/// macOS 退出原生全屏后还会切 Space / 重排窗口 frame，额外等一小段再让前端改尺寸。
+const FULLSCREEN_EXIT_SETTLE_MS: u64 = 180;
+/// 最大化退出轮询与落定等待（Windows 最大化时直接 setSize 会出现尺寸不生效 / 残影）。
+const MAXIMIZE_EXIT_POLL_ATTEMPTS: u32 = 20;
+const MAXIMIZE_EXIT_POLL_MS: u64 = 30;
+const MAXIMIZE_EXIT_SETTLE_MS: u64 = 60;
+
+/// 进入 mini 模式前准备窗口（macOS / Windows / Linux 通用）：
+/// 1. 如果处于系统全屏（macOS 原生全屏 / Windows setFullscreen），先退出全屏并等待系统完成切换；
+/// 2. 如果窗口处于最大化（Windows Win+↑ / macOS 缩放），先还原；
+/// 3. 等窗口 frame 稳定后再返回，前端随后才读取 innerSize / 关闭 resizable / setSize。
+///
+/// 背景：全屏或最大化状态下直接 `setSize(320×320)` 在 macOS 会与全屏 Space 动画冲突，
+/// 在 Windows 会被最大化状态吞掉或留下错误 frame，进入 mini 后出现窗口尺寸错乱 / 白屏。
+/// 返回值：是否真的退出了全屏或最大化（便于前端日志与测试观察）。
+#[tauri::command]
+pub async fn prepare_mini_window(app: tauri::AppHandle) -> Result<bool, String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(false);
+    };
+    let mut changed = false;
+
+    if window.is_fullscreen().unwrap_or(false) {
+        window
+            .set_fullscreen(false)
+            .map_err(|e| format!("退出全屏失败: {e}"))?;
+        changed = true;
+        for _ in 0..FULLSCREEN_EXIT_POLL_ATTEMPTS {
+            tokio::time::sleep(Duration::from_millis(FULLSCREEN_EXIT_POLL_MS)).await;
+            if !window.is_fullscreen().unwrap_or(false) {
+                break;
+            }
+        }
+        if window.is_fullscreen().unwrap_or(false) {
+            // 动画被系统打断时再补一次退出请求，尽量不让后续 resize 发生在全屏态
+            let _ = window.set_fullscreen(false);
+            tokio::time::sleep(Duration::from_millis(FULLSCREEN_EXIT_SETTLE_MS)).await;
+        } else {
+            tokio::time::sleep(Duration::from_millis(FULLSCREEN_EXIT_SETTLE_MS)).await;
+        }
+    }
+
+    if window.is_maximized().unwrap_or(false) {
+        window
+            .unmaximize()
+            .map_err(|e| format!("退出最大化失败: {e}"))?;
+        changed = true;
+        for _ in 0..MAXIMIZE_EXIT_POLL_ATTEMPTS {
+            tokio::time::sleep(Duration::from_millis(MAXIMIZE_EXIT_POLL_MS)).await;
+            if !window.is_maximized().unwrap_or(false) {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(MAXIMIZE_EXIT_SETTLE_MS)).await;
+    }
+
+    if changed {
+        tracing::info!("Prepared main window for mini mode (exited fullscreen/maximized)");
+    }
+    Ok(changed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::resize_increments_invalid;
@@ -105,6 +170,15 @@ mod tests {
     fn normal_resize_increments_are_valid() {
         assert!(!resize_increments_invalid(1.0, 1.0));
         assert!(!resize_increments_invalid(2.0, 2.0));
+    }
+
+    #[test]
+    fn mini_prepare_wait_bounds_are_bounded() {
+        // 轮询必须有上限，避免窗口状态异常时永久卡住进入 mini 流程
+        assert!(
+            super::FULLSCREEN_EXIT_POLL_ATTEMPTS * super::FULLSCREEN_EXIT_POLL_MS as u32 <= 5000
+        );
+        assert!(super::MAXIMIZE_EXIT_POLL_ATTEMPTS * super::MAXIMIZE_EXIT_POLL_MS as u32 <= 1000);
     }
 
     #[test]

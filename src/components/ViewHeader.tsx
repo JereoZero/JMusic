@@ -3,10 +3,13 @@ import { RefreshCw, Search } from 'lucide-react'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
+import NowPlayingButton from './NowPlayingButton'
 
 interface ViewHeaderProps {
   title: string
   count?: number
+  /** 总数（未搜索时的数量）：搜索中时标题旁显示「匹配 X / 共 Y」 */
+  totalCount?: number
   /** 计数的量词，默认「首」（专辑页用「张」） */
   countUnit?: string
   searchValue: string
@@ -17,11 +20,16 @@ interface ViewHeaderProps {
   /** 搜索框的无障碍名称，默认「搜索歌曲」（专辑视图传「搜索专辑或歌手」） */
   searchAriaLabel?: string
   actions?: ReactNode
+  /** 点击标题栏「正在播放」按钮：定位到当前播放的歌曲 / 专辑 / 歌手 */
+  onLocateCurrent?: () => void
+  /** 「正在播放」按钮悬停提示 */
+  locateTooltip?: string
 }
 
 function ViewHeader({
   title,
   count,
+  totalCount,
   countUnit = '首',
   searchValue,
   onSearchChange,
@@ -30,6 +38,8 @@ function ViewHeader({
   searchPlaceholder = '搜索歌曲、歌手...',
   searchAriaLabel = '搜索歌曲',
   actions,
+  onLocateCurrent,
+  locateTooltip,
 }: ViewHeaderProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
 
@@ -56,13 +66,19 @@ function ViewHeader({
           {title}
         </h2>
         {count !== undefined && (
-          <span className="text-[12px] font-medium text-zinc-500 tabular-nums leading-none whitespace-nowrap">
-            {count} {countUnit}
+          <span
+            className="text-[12px] font-medium text-zinc-500 tabular-nums leading-none whitespace-nowrap"
+            data-testid="view-header-count"
+          >
+            {searchValue.trim() && totalCount !== undefined
+              ? `匹配 ${count} / 共 ${totalCount} ${countUnit}`
+              : `${count} ${countUnit}`}
           </span>
         )}
       </div>
       <div className="flex items-center gap-2 flex-shrink-0">
         {actions}
+        {onLocateCurrent && <NowPlayingButton onClick={onLocateCurrent} tooltip={locateTooltip} />}
         {onRefresh && (
           <Tooltip label="刷新" side="bottom">
             <button
@@ -88,6 +104,7 @@ function ViewHeader({
             value={searchValue}
             onChange={(e) => onSearchChange(e.target.value)}
             aria-label={searchAriaLabel}
+            title="支持中文、拼音全拼或首字母搜索"
             className={cn(
               'pl-10 pr-4 h-10 rounded-full text-[13px] w-64',
               'bg-[var(--surface-2)] text-white placeholder-zinc-600',

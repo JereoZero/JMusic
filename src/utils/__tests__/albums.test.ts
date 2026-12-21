@@ -126,6 +126,13 @@ describe('filterAlbums', () => {
     expect(filterAlbums(english, 'KENSHI')).toHaveLength(1)
     expect(filterAlbums(english, '不存在')).toHaveLength(0)
   })
+
+  it('支持拼音全拼与首字母搜索专辑名 / 歌手名', () => {
+    expect(filterAlbums(albums, 'yhm')).toHaveLength(filterAlbums(albums, '叶惠美').length)
+    expect(filterAlbums(albums, 'yehuimei')).toHaveLength(filterAlbums(albums, '叶惠美').length)
+    expect(filterAlbums(albums, 'mjz').length).toBeGreaterThan(0)
+    expect(filterAlbums(albums, 'zhoujielun').length).toBeGreaterThan(0)
+  })
 })
 
 describe('sortAlbums', () => {

@@ -6,6 +6,7 @@ import type { AnchorRect } from '../utils/anchor'
  * 歌单相关弹层的全局状态（挂载一次即可编程式唤起）：
  * - create：新建歌单
  * - rename：重命名歌单
+ * - cover：切换歌单封面（从歌单内选一首歌作为封面）
  * - add：把指定歌曲加入某个歌单（列表选择 + 可现场新建）
  * - addSongs：往指定歌单挑选曲库歌曲加入
  *
@@ -15,6 +16,7 @@ import type { AnchorRect } from '../utils/anchor'
 export type PlaylistDialogState =
   | { kind: 'create' }
   | { kind: 'rename'; playlist: PlaylistSummary }
+  | { kind: 'cover'; playlist: PlaylistSummary }
   | { kind: 'add'; paths: string[]; anchor?: AnchorRect }
   | { kind: 'addSongs'; playlistId: string; playlistName: string; anchor?: AnchorRect }
   | null
@@ -23,6 +25,7 @@ interface PlaylistDialogStore {
   dialog: PlaylistDialogState
   openCreate: () => void
   openRename: (playlist: PlaylistSummary) => void
+  openCover: (playlist: PlaylistSummary) => void
   openAdd: (paths: string[], anchor?: AnchorRect) => void
   openAddSongs: (playlistId: string, playlistName: string, anchor?: AnchorRect) => void
   close: () => void
@@ -32,6 +35,7 @@ export const usePlaylistDialogStore = create<PlaylistDialogStore>((set) => ({
   dialog: null,
   openCreate: () => set({ dialog: { kind: 'create' } }),
   openRename: (playlist) => set({ dialog: { kind: 'rename', playlist } }),
+  openCover: (playlist) => set({ dialog: { kind: 'cover', playlist } }),
   openAdd: (paths, anchor) => {
     if (paths.length === 0) return
     set({ dialog: { kind: 'add', paths, anchor } })

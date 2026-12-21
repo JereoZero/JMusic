@@ -9,6 +9,6 @@ export type PlaylistSummary = { id: string, name: string,
  */
 song_count: number, 
 /**
- * 封面代表曲目（position 最小的歌曲路径；空歌单为 None）
+ * 封面代表曲目（自定义封面优先，否则 position 最小的歌曲路径；空歌单为 None）
  */
 cover_path: string | null, };

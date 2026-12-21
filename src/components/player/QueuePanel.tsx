@@ -1,7 +1,8 @@
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useShallow } from 'zustand/shallow'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Trash2, ListMusic, Play, Plus } from 'lucide-react'
+import { X, Trash2, ListMusic, Play, Plus, GripVertical } from 'lucide-react'
 import type { Song } from '../../types'
 import { usePlayQueueStore } from '../../stores/playQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -10,6 +11,7 @@ import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
 import { anchorFromElement } from '../../utils/anchor'
 import { confirmDialog } from '../../stores/dialogStore'
+import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
@@ -23,23 +25,35 @@ interface QueueItemProps {
   song: Song
   index: number
   isCurrent: boolean
+  isDragOver: boolean
   primaryColor: string
   onPlay: (index: number) => void
   onRemove: (index: number) => void
   onAddToPlaylist: (song: Song, anchorEl: HTMLElement) => void
   onContextMenu: (song: Song, e: React.MouseEvent) => void
+  onDragStart: (index: number) => void
+  onDragOver: (e: React.DragEvent, index: number) => void
+  onDrop: (e: React.DragEvent, index: number) => void
+  onDragEnd: () => void
 }
 
-// H5 修复：抽 QueueItem 组件并 memo，避免 200 项列表全量重渲染
+const QUEUE_ROW_HEIGHT = 62
+
+// 抽 QueueItem 组件并 memo；虚拟列表只渲染可视区，避免大队列全量重渲染
 const QueueItem = memo(function QueueItem({
   song,
   index,
   isCurrent,
+  isDragOver,
   primaryColor,
   onPlay,
   onRemove,
   onAddToPlaylist,
   onContextMenu,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
 }: QueueItemProps) {
   return (
     <div
@@ -48,12 +62,33 @@ const QueueItem = memo(function QueueItem({
         e.preventDefault()
         onContextMenu(song, e)
       }}
+      onDragOver={(e) => onDragOver(e, index)}
+      onDrop={(e) => onDrop(e, index)}
       className={cn(
-        'm3-state group mx-2 my-0.5 flex items-center gap-3 px-3 py-2.5 cursor-pointer rounded-[16px]',
+        'm3-state group h-full w-full flex items-center gap-3 px-3 cursor-pointer rounded-[16px]',
+        isDragOver && 'ring-1 ring-white/30',
         isCurrent ? 'text-white' : 'hover:text-white'
       )}
       style={isCurrent ? { backgroundColor: 'var(--primary-container)' } : undefined}
     >
+      {/* 拖动排序手柄 */}
+      <span
+        draggable
+        onDragStart={(e) => {
+          e.stopPropagation()
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData('text/plain', String(index))
+          onDragStart(index)
+        }}
+        onDragEnd={onDragEnd}
+        onClick={(e) => e.stopPropagation()}
+        className="flex-shrink-0 cursor-grab active:cursor-grabbing text-zinc-600 hover:text-zinc-300"
+        title="拖动调整顺序"
+        aria-label="拖动调整顺序"
+      >
+        <GripVertical size={14} />
+      </span>
+
       {/* 序号/播放图标 */}
       <div className="w-5 flex-shrink-0 flex items-center justify-center">
         {isCurrent ? (
@@ -109,17 +144,49 @@ const QueueItem = memo(function QueueItem({
 function QueuePanel({ open, onClose }: QueuePanelProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
 
-  const { queue, removeFromQueue, clearQueue } = usePlayQueueStore(
+  const { queue, currentIndex, removeFromQueue, clearQueue, moveInQueue } = usePlayQueueStore(
     useShallow((s) => ({
       queue: s.queue,
+      currentIndex: s.currentIndex,
       removeFromQueue: s.removeFromQueue,
       clearQueue: s.clearQueue,
+      moveInQueue: s.moveInQueue,
     }))
   )
   const playSongAtIndex = usePlayerStore((s) => s.playSongAtIndex)
-  const currentSongPath = usePlayerStore((s) => s.currentSong?.path)
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const openSongMenu = useSongMenuStore((s) => s.open)
+
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
+
+  // Esc 分层栈：队列面板打开时关闭面板，不会穿透到详情返回 / 清空搜索
+  useEscapeLayer(open, onClose)
+
+  const virtualizer = useVirtualizer({
+    count: queue.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => QUEUE_ROW_HEIGHT,
+    overscan: 8,
+  })
+
+  // 打开面板或切歌时滚动到当前播放项，长队列不再需要手动找
+  useEffect(() => {
+    if (!open) return
+    if (queue.length === 0 || currentIndex < 0 || currentIndex >= queue.length) return
+    const frame = requestAnimationFrame(() => {
+      virtualizer.scrollToIndex(currentIndex, { align: 'center' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [open, currentIndex, queue.length, virtualizer])
+
+  useEffect(() => {
+    if (!open) {
+      setDragIndex(null)
+      setDragOverIndex(null)
+    }
+  }, [open])
 
   // 稳定引用，避免破坏 QueueItem 的 memo
   const handleAddToPlaylist = useCallback(
@@ -132,9 +199,33 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
       openSongMenu({ songs: [song], x: e.clientX, y: e.clientY }),
     [openSongMenu]
   )
-
-  // 当前面板中需要展示的歌曲（最多 200 首，避免大队列卡顿）
-  const displayQueue = useMemo(() => queue.slice(0, 200), [queue])
+  const handleDragStart = useCallback((index: number) => {
+    setDragIndex(index)
+  }, [])
+  const handleDragOver = useCallback(
+    (e: React.DragEvent, index: number) => {
+      if (dragIndex === null) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      setDragOverIndex((prev) => (prev === index ? prev : index))
+    },
+    [dragIndex]
+  )
+  const handleDrop = useCallback(
+    (e: React.DragEvent, index: number) => {
+      e.preventDefault()
+      if (dragIndex !== null && dragIndex !== index) {
+        moveInQueue(dragIndex, index)
+      }
+      setDragIndex(null)
+      setDragOverIndex(null)
+    },
+    [dragIndex, moveInQueue]
+  )
+  const handleDragEnd = useCallback(() => {
+    setDragIndex(null)
+    setDragOverIndex(null)
+  }, [])
 
   return (
     <AnimatePresence>
@@ -155,6 +246,9 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
       {open && (
         <motion.div
           key="queue-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label="播放队列"
           initial={{ x: '100%', opacity: 0.5 }}
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: '100%', opacity: 0.5, transition: { duration: 0.22, ease: GRAVITY_IN_EASE } }}
@@ -190,7 +284,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                   </button>
                 </Tooltip>
               )}
-              <Tooltip label="关闭播放队列" align="right">
+              <Tooltip label="关闭播放队列 (Esc)" align="right">
                 <button
                   onClick={onClose}
                   className="m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-white"
@@ -202,34 +296,68 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
             </div>
           </div>
 
-          {/* 队列列表 */}
-          <div className="flex-1 overflow-y-auto">
-            {displayQueue.length === 0 ? (
+          {/* 队列列表：虚拟滚动，不再限制 200 首 */}
+          <div
+            ref={scrollRef}
+            data-testid="queue-scroll"
+            className="flex-1 overflow-y-auto overscroll-contain"
+          >
+            {queue.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full">
                 <div className="w-14 h-14 rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-2)] flex items-center justify-center text-zinc-500 mb-4">
                   <ListMusic size={22} />
                 </div>
                 <p className="text-[13px] font-medium text-zinc-300">队列为空</p>
-                <p className="text-[11px] mt-1 text-zinc-600">点击歌曲将自动加入队列</p>
+                <p className="text-[11px] mt-1 text-zinc-600 text-center px-6">
+                  右键歌曲选择「加入播放队列」或「下一首播放」
+                </p>
               </div>
             ) : (
-              displayQueue.map((song, index) => (
-                <QueueItem
-                  key={`${song.path}-${index}`}
-                  song={song}
-                  index={index}
-                  isCurrent={song.path === currentSongPath}
-                  primaryColor={primaryColor}
-                  onPlay={playSongAtIndex}
-                  onRemove={removeFromQueue}
-                  onAddToPlaylist={handleAddToPlaylist}
-                  onContextMenu={handleContextMenu}
-                />
-              ))
-            )}
-            {queue.length > 200 && (
-              <div className="px-4 py-2 text-center text-[11px] text-zinc-600">
-                仅显示前 200 首，共 {queue.length} 首
+              <div
+                style={{
+                  height: `${virtualizer.getTotalSize()}px`,
+                  width: '100%',
+                  position: 'relative',
+                }}
+              >
+                {virtualizer.getVirtualItems().map((virtualRow) => {
+                  const song = queue[virtualRow.index]
+                  const index = virtualRow.index
+                  if (!song) return null
+                  return (
+                    <div
+                      key={`${song.path}-${index}`}
+                      data-index={index}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: virtualRow.size,
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }}
+                      className="px-2 py-1"
+                    >
+                      <QueueItem
+                        song={song}
+                        index={index}
+                        isCurrent={index === currentIndex}
+                        isDragOver={
+                          dragIndex !== null && dragOverIndex === index && dragIndex !== index
+                        }
+                        primaryColor={primaryColor}
+                        onPlay={playSongAtIndex}
+                        onRemove={removeFromQueue}
+                        onAddToPlaylist={handleAddToPlaylist}
+                        onContextMenu={handleContextMenu}
+                        onDragStart={handleDragStart}
+                        onDragOver={handleDragOver}
+                        onDrop={handleDrop}
+                        onDragEnd={handleDragEnd}
+                      />
+                    </div>
+                  )
+                })}
               </div>
             )}
           </div>

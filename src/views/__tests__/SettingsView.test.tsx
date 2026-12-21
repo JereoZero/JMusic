@@ -20,6 +20,54 @@ const { mockApi } = vi.hoisted(() => ({
     clearHiddenSongs: vi.fn(),
     clearLogs: vi.fn(),
     getLogsAsText: vi.fn(),
+    // 新增：播放选项 / 系统集成 / 曲库维护
+    getPlaybackSettings: vi.fn().mockResolvedValue({
+      gapless: true,
+      replay_gain_mode: 'off',
+      output_device: null,
+    }),
+    setPlaybackOptions: vi.fn().mockResolvedValue(undefined),
+    listOutputDevices: vi.fn().mockResolvedValue([]),
+    setOutputDevice: vi.fn().mockResolvedValue(undefined),
+    getSystemSettings: vi.fn().mockResolvedValue({ close_to_tray: false, autostart: false }),
+    setCloseToTray: vi.fn().mockResolvedValue(undefined),
+    setAutostart: vi.fn().mockResolvedValue(true),
+    getFolderWatchEnabled: vi.fn().mockResolvedValue(false),
+    setFolderWatchEnabled: vi.fn().mockResolvedValue(undefined),
+    exportLibraryBackup: vi.fn().mockResolvedValue(null),
+    importLibraryBackup: vi.fn().mockResolvedValue(null),
+    pickLibraryBackupFile: vi.fn().mockResolvedValue(null),
+    restoreLibraryBackupFromFile: vi.fn(),
+    getDataProtectionStatus: vi.fn().mockResolvedValue({
+      backup_dir: '/music/main/.jlocal/backups',
+      auto_backup_enabled: true,
+      keep_count: 8,
+      backups: [
+        {
+          file_name: 'music-auto-v0.15.1-20261221-120000.db',
+          path: '/music/main/.jlocal/backups/music-auto-v0.15.1-20261221-120000.db',
+          created_at: '2026-12-21 12:00:00',
+          size_bytes: 4096,
+          is_auto: true,
+        },
+      ],
+      last_run_app_version: '0.15.1',
+      current_app_version: '0.15.1',
+    }),
+    backupDatabaseNow: vi.fn().mockResolvedValue({
+      file_name: 'music-manual-v0.15.1-20261221-120500.db',
+      path: '/music/main/.jlocal/backups/music-manual-v0.15.1-20261221-120500.db',
+      created_at: '2026-12-21 12:05:00',
+      size_bytes: 4096,
+      is_auto: false,
+    }),
+    openDataBackupFolder: vi.fn().mockResolvedValue('/music/main/.jlocal/backups'),
+    cancelScan: vi.fn().mockResolvedValue(undefined),
+    getPlayLastPlayed: vi.fn().mockResolvedValue({}),
+    fetchSongs: vi.fn(),
+    getMissingSongs: vi.fn().mockResolvedValue([]),
+    pickRelocationFolder: vi.fn().mockResolvedValue(null),
+    relocateMissingSongs: vi.fn(),
   },
 }))
 
@@ -48,6 +96,46 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       { name: 'link-b', target: '/music/extra-b' },
     ])
     mockApi.getLogs.mockResolvedValue([])
+    mockApi.getPlaybackSettings.mockResolvedValue({
+      gapless: true,
+      replay_gain_mode: 'off',
+      output_device: null,
+    })
+    mockApi.listOutputDevices.mockResolvedValue([])
+    mockApi.getSystemSettings.mockResolvedValue({ close_to_tray: false, autostart: false })
+    mockApi.getFolderWatchEnabled.mockResolvedValue(false)
+    mockApi.setPlaybackOptions.mockResolvedValue(undefined)
+    mockApi.setCloseToTray.mockResolvedValue(undefined)
+    mockApi.setAutostart.mockResolvedValue(true)
+    mockApi.setFolderWatchEnabled.mockResolvedValue(undefined)
+    mockApi.exportLibraryBackup.mockResolvedValue(null)
+    mockApi.pickLibraryBackupFile.mockResolvedValue(null)
+    mockApi.getDataProtectionStatus.mockResolvedValue({
+      backup_dir: '/music/main/.jlocal/backups',
+      auto_backup_enabled: true,
+      keep_count: 8,
+      backups: [
+        {
+          file_name: 'music-auto-v0.15.1-20261221-120000.db',
+          path: '/music/main/.jlocal/backups/music-auto-v0.15.1-20261221-120000.db',
+          created_at: '2026-12-21 12:00:00',
+          size_bytes: 4096,
+          is_auto: true,
+        },
+      ],
+      last_run_app_version: '0.15.1',
+      current_app_version: '0.15.1',
+    })
+    mockApi.backupDatabaseNow.mockResolvedValue({
+      file_name: 'music-manual-v0.15.1-20261221-120500.db',
+      path: '/music/main/.jlocal/backups/music-manual-v0.15.1-20261221-120500.db',
+      created_at: '2026-12-21 12:05:00',
+      size_bytes: 4096,
+      is_auto: false,
+    })
+    mockApi.openDataBackupFolder.mockResolvedValue('/music/main/.jlocal/backups')
+    mockApi.cancelScan.mockResolvedValue(undefined)
+    mockApi.getMissingSongs.mockResolvedValue([])
     useThemeStore.setState({
       currentThemeId: 'blue',
       customColor: DEFAULT_CUSTOM_COLOR,
@@ -87,10 +175,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       expect(btn.textContent).toBe('')
     }
 
-    // 自定义入口是一个 label + 隐藏的取色器
-    const colorInput = screen.getByLabelText('选择自定义主题色') as HTMLInputElement
-    expect(colorInput).toHaveAttribute('type', 'color')
-    expect(colorInput.value).toBe(DEFAULT_CUSTOM_COLOR)
+    // 自定义入口是一个按钮（点击后在按钮旁弹出内置色板，不再调用会跑到左下角的系统取色器）
+    const customBtn = screen.getByRole('button', { name: '自定义主题色' })
+    expect(customBtn).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(customBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByLabelText('选择自定义主题色')).toBeNull()
   })
 
   it('点击预设主题切换主色', async () => {
@@ -141,7 +230,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(hints).toContain('蓝色 · 默认配色，清爽耐看')
     expect(hints).toContain('橙色 · 暖一点，长时间听不刺眼')
     expect(hints).toContain('荧光绿 · 对比最强，晚上很跳')
-    expect(hints).toContain('自定义 · 点一下弹出取色器，颜色随你选')
+    expect(hints).toContain('自定义 · 点一下在按钮旁弹出配色盘，颜色随你选')
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
   })
 
@@ -163,16 +252,160 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
   })
 
-  it('点自定义立刻切到 custom，取色后写入自定义色', async () => {
+  it('播放设置：切换 Gapless 与 ReplayGain 调用后端保存', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(mockApi.getPlaybackSettings).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole('switch', { name: '无缝播放' }))
+    await waitFor(() => expect(mockApi.setPlaybackOptions).toHaveBeenCalledWith(false, 'off'))
+
+    fireEvent.click(screen.getByRole('button', { name: '按曲目' }))
+    await waitFor(() => expect(mockApi.setPlaybackOptions).toHaveBeenCalledWith(false, 'track'))
+  })
+
+  it('系统集成与曲库维护按钮调用对应命令', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(mockApi.getSystemSettings).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole('switch', { name: '关闭到托盘' }))
+    await waitFor(() => expect(mockApi.setCloseToTray).toHaveBeenCalledWith(true))
+
+    fireEvent.click(screen.getByRole('switch', { name: '开机自启' }))
+    await waitFor(() => expect(mockApi.setAutostart).toHaveBeenCalledWith(true))
+
+    fireEvent.click(screen.getByRole('button', { name: /导出备份/ }))
+    await waitFor(() => expect(mockApi.exportLibraryBackup).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole('button', { name: '检查' }))
+    await waitFor(() => expect(mockApi.getMissingSongs).toHaveBeenCalled())
+  })
+
+  it('界面缩放使用与主题色同尺寸的紧凑圆形按钮', async () => {
     render(<SettingsView onClose={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
-    const colorInput = screen.getByLabelText('选择自定义主题色') as HTMLInputElement
-    fireEvent.click(colorInput)
+    const scaleButtons = screen.getAllByRole('button', { name: /^界面缩放 / })
+    expect(scaleButtons).toHaveLength(5)
+    for (const btn of scaleButtons) {
+      expect(btn).toHaveClass('w-9', 'h-9', 'rounded-full')
+    }
+    expect(screen.getByRole('button', { name: '界面缩放 较小' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '界面缩放 较大' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '界面缩放 标准' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
+  it('数据管理已整合进曲库维护，不再单独成卡片', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    expect(screen.queryByRole('heading', { name: '数据管理' })).not.toBeInTheDocument()
+    expect(screen.getByText('曲库维护')).toBeInTheDocument()
+    expect(screen.getByText('清空所有播放记录')).toBeInTheDocument()
+    expect(screen.getByText('恢复所有隐藏的歌曲')).toBeInTheDocument()
+  })
+
+  it('恢复备份先展示预览，可手动重选主文件夹与副文件夹', async () => {
+    mockApi.pickLibraryBackupFile.mockResolvedValue({
+      file_path: '/backup/jlocal.json',
+      app_version: '0.11.1',
+      exported_at: '2026-12-20T00:00:00Z',
+      music_folder: 'E:\\Music',
+      secondary_folders: [{ name: 'extra', target: 'D:\\Extra' }],
+      total_songs: 100,
+      playlist_count: 3,
+      liked_count: 12,
+      current_primary_music_folder: '/music/main',
+      current_secondary_folders: [{ name: 'extra', target: '/music/extra-a' }],
+    })
+    mockApi.selectFolder.mockResolvedValue('/music/new-main')
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: /恢复备份/ }))
+    await waitFor(() => expect(screen.getByTestId('backup-restore-panel')).toBeInTheDocument())
+    expect(screen.getByText('恢复备份 v0.11.1')).toBeInTheDocument()
+    expect(
+      screen.getByText('100 首歌曲 · 歌单 3 个 · 喜欢 12 首', { exact: false })
+    ).toBeInTheDocument()
+    // 当前库里有同名副文件夹时自动预填
+    expect(screen.getAllByText('/music/extra-a').length).toBeGreaterThanOrEqual(2)
+
+    fireEvent.click(screen.getByRole('button', { name: /手动选择/ }))
+    await waitFor(() => expect(screen.getByText('/music/new-main')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '开始恢复' })).not.toBeDisabled()
+  })
+
+  it('点自定义立刻切到 custom，色板浮层贴在按钮旁，选色或输入十六进制都会写入自定义色', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    const customBtn = screen.getByRole('button', { name: '自定义主题色' })
+    // 模拟按钮位于设置页中部：取色浮层应出现在按钮正下方并水平居中，而不是窗口左下角
+    customBtn.getBoundingClientRect = () =>
+      ({
+        x: 220,
+        y: 300,
+        left: 220,
+        top: 300,
+        right: 256,
+        bottom: 336,
+        width: 36,
+        height: 36,
+        toJSON: () => ({}),
+      }) as DOMRect
+    fireEvent.click(customBtn)
+    expect(useThemeStore.getState().currentThemeId).toBe('custom')
+    expect(customBtn).toHaveAttribute('aria-expanded', 'true')
+
+    const dialog = screen.getByRole('dialog', { name: '自定义主题色取色' })
+    // 264 宽面板以按钮中心 238 居中 → left = 106，top = 按钮底部 336 + 10
+    expect(dialog.style.left).toBe('106px')
+    expect(dialog.style.top).toBe('346px')
+
+    // 备选色块
+    fireEvent.click(screen.getByRole('button', { name: '玫红 #EC4899' }))
+    expect(useThemeStore.getState().customColor).toBe('#ec4899')
     expect(useThemeStore.getState().currentThemeId).toBe('custom')
 
-    fireEvent.change(colorInput, { target: { value: '#ff0055' } })
+    // 任意十六进制颜色
+    const hexInput = screen.getByLabelText('自定义主题色十六进制值') as HTMLInputElement
+    fireEvent.change(hexInput, { target: { value: '#ff0055' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用' }))
     expect(useThemeStore.getState().customColor).toBe('#ff0055')
     expect(useThemeStore.getState().currentThemeId).toBe('custom')
+
+    // 非法值禁用应用
+    fireEvent.change(hexInput, { target: { value: '#zzzzzz' } })
+    expect(screen.getByRole('button', { name: '应用' })).toBeDisabled()
+
+    // Esc 关闭浮层
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+    expect(customBtn).toHaveAttribute('aria-expanded', 'false')
+
+    // 再打开后点击外部也会关闭
+    fireEvent.click(customBtn)
+    expect(screen.getByRole('dialog', { name: '自定义主题色取色' })).toBeInTheDocument()
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+  })
+
+  it('关于页展示数据保护状态，可立即备份并打开备份目录', async () => {
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByTestId('data-protection-card')).toBeInTheDocument())
+
+    expect(screen.getByText(/升级前自动备份已开启/)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByText(/music-auto-v0\.15\.1-20261221-120000\.db/)).toBeInTheDocument()
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /立即备份/ }))
+    await waitFor(() => expect(mockApi.backupDatabaseNow).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole('button', { name: /打开备份目录/ }))
+    await waitFor(() => expect(mockApi.openDataBackupFolder).toHaveBeenCalled())
   })
 })

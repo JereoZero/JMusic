@@ -5,8 +5,9 @@
 //! 进程崩溃 / 被强制退出后内存缓冲会丢失，因此每个事件还会同步追加到：
 //! `~/Library/Application Support/com.jlocalmusic.app/logs/jlocal.log`（macOS）
 //! 或 `%APPDATA%/com.jlocalmusic.app/logs/jlocal.log`（Windows）。
-//! 启动时若文件超过 5 MB 会轮转为 `jlocal.log.1`；panic hook 也会把位置与
-//! backtrace 写入同一文件，配合 `scripts/collect-diagnostics.sh` 一次取齐现场。
+//! 启动时与运行期间（超过 5 MB 时）都会把日志轮转为 `jlocal.log.1`，长时间不重启
+//! 也不会让日志文件无限增长；panic hook 也会把位置与 backtrace 写入同一文件，
+//! 配合 `scripts/collect-diagnostics.sh` 一次取齐现场。
 //!
 //! # 为什么不再写 SQLite（`app_logs` 表）
 //!
@@ -73,10 +74,65 @@ static BUFFER: Mutex<Buffer> = Mutex::new(Buffer {
     next_id: 1,
 });
 
-/// 当前会话打开的日志文件句柄；未初始化时写入为空操作
-static LOG_FILE: Mutex<Option<File>> = Mutex::new(None);
+/// 当前会话打开的日志文件；未初始化时写入为空操作
+static LOG_FILE: Mutex<Option<LogFileSink>> = Mutex::new(None);
 /// 日志文件绝对路径（初始化成功后固定）
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+/// 持久化日志句柄 + 当前文件已写字节数。运行期到达 [`MAX_LOG_FILE_BYTES`] 时
+/// 关闭句柄、轮转并重新打开，避免长时间运行（不重启）日志无限膨胀。
+struct LogFileSink {
+    file: Option<File>,
+    bytes_written: u64,
+}
+
+impl LogFileSink {
+    fn open_append(path: &Path) -> io::Result<Self> {
+        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        let bytes_written = file.metadata().map(|m| m.len()).unwrap_or(0);
+        Ok(Self {
+            file: Some(file),
+            bytes_written,
+        })
+    }
+
+    fn write_line(&mut self, line: &str, path: &Path) -> io::Result<()> {
+        self.write_line_with_limit(line, path, MAX_LOG_FILE_BYTES)
+    }
+
+    fn write_line_with_limit(&mut self, line: &str, path: &Path, max_bytes: u64) -> io::Result<()> {
+        if self.bytes_written >= max_bytes {
+            self.rotate(path, max_bytes);
+        }
+        let Some(file) = self.file.as_mut() else {
+            return Ok(());
+        };
+        let written = append_line_to_file(file, line)?;
+        self.bytes_written = self.bytes_written.saturating_add(written as u64);
+        Ok(())
+    }
+
+    /// 先释放当前文件句柄再 rename（Windows 上持有句柄时 rename 会报 sharing violation），
+    /// 随后重新打开新文件。任何一步失败都不 panic，只记录到 stderr，日志绝不能影响主流程。
+    fn rotate(&mut self, path: &Path, max_bytes: u64) {
+        self.file = None;
+        if let Err(e) = rotate_log_file_if_larger(path, max_bytes) {
+            eprintln!("Failed to rotate log file {}: {}", path.display(), e);
+        }
+        match LogFileSink::open_append(path) {
+            Ok(reopened) => {
+                // 轮转成功时新文件长度 0；轮转失败时不要沿用旧长度，否则之后每条日志都会重试 rename
+                self.file = reopened.file;
+                self.bytes_written = 0;
+            }
+            Err(e) => {
+                self.file = None;
+                self.bytes_written = 0;
+                eprintln!("Failed to reopen log file {}: {}", path.display(), e);
+            }
+        }
+    }
+}
 
 impl Buffer {
     /// 仅测试用：生产代码的全局缓冲是 `static Mutex<Buffer>`（const 初始化）。
@@ -199,35 +255,42 @@ fn rotate_log_file_if_larger(path: &Path, max_bytes: u64) -> io::Result<bool> {
     Ok(true)
 }
 
-fn append_line_to_file(file: &mut File, line: &str) -> io::Result<()> {
-    writeln!(file, "{}", line)?;
+fn append_line_to_file(file: &mut File, line: &str) -> io::Result<usize> {
+    let bytes = line.as_bytes();
+    file.write_all(bytes)?;
+    file.write_all(b"\n")?;
     // 每行都 flush：崩溃/强杀时最多丢当前一行，代价相对日志频率可忽略
-    file.flush()
+    file.flush()?;
+    Ok(bytes.len() + 1)
 }
 
 /// 向持久化文件追加一行；未初始化或写入失败时静默忽略（日志不能影响主流程）。
 fn write_file_line(line: &str) {
+    let Some(path) = LOG_PATH.get() else {
+        return;
+    };
     let Ok(mut guard) = LOG_FILE.lock() else {
         return;
     };
-    if let Some(file) = guard.as_mut() {
-        let _ = append_line_to_file(file, line);
+    if let Some(sink) = guard.as_mut() {
+        let _ = sink.write_line(line, path);
     }
 }
 
 /// panic hook 专用：优先用 try_lock，锁被占用时直接另开句柄追加，避免 panic 现场丢失。
 pub fn append_panic_line(line: &str) {
+    let Some(path) = LOG_PATH.get() else {
+        return;
+    };
     if let Ok(mut guard) = LOG_FILE.try_lock() {
-        if let Some(file) = guard.as_mut() {
-            if append_line_to_file(file, line).is_ok() {
+        if let Some(sink) = guard.as_mut() {
+            if sink.write_line(line, path).is_ok() {
                 return;
             }
         }
     }
-    if let Some(path) = LOG_PATH.get() {
-        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-            let _ = append_line_to_file(&mut file, line);
-        }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = append_line_to_file(&mut file, line);
     }
 }
 
@@ -250,7 +313,7 @@ fn init_file_logging_with_path(path: PathBuf) -> Option<PathBuf> {
     if let Err(e) = rotate_log_file_if_larger(&path, MAX_LOG_FILE_BYTES) {
         eprintln!("Failed to rotate log file {}: {}", path.display(), e);
     }
-    let file = match OpenOptions::new().create(true).append(true).open(&path) {
+    let sink = match LogFileSink::open_append(&path) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("Failed to open log file {}: {}", path.display(), e);
@@ -261,7 +324,7 @@ fn init_file_logging_with_path(path: PathBuf) -> Option<PathBuf> {
     // 先取快照再挂文件句柄，避免与 LogLayer（BUFFER → LOG_FILE）形成反向锁顺序
     let existing = get_logs(None, Some(MAX_LOG_ENTRIES as i64));
     if let Ok(mut guard) = LOG_FILE.lock() {
-        *guard = Some(file);
+        *guard = Some(sink);
     }
     let _ = LOG_PATH.set(path.clone());
 
@@ -520,6 +583,31 @@ mod tests {
     }
 
     #[test]
+    fn running_log_file_rotates_without_restart() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("jlocal.log");
+        let mut sink = LogFileSink::open_append(&path).unwrap();
+        // 用很小的阈值模拟长期运行：写满后无需重开进程即可自动轮转
+        for i in 0..6 {
+            sink.write_line_with_limit(&format!("line-{i}-padding"), &path, 32)
+                .unwrap();
+        }
+
+        let backup = path.with_extension("log.1");
+        let current = fs::read_to_string(&path).unwrap();
+        let rotated = fs::read_to_string(&backup).unwrap();
+        assert!(rotated.contains("line-0-padding"), "最早的行应进入轮转备份");
+        assert!(
+            current.contains("line-5-padding"),
+            "当前文件应继续写入最新行"
+        );
+        assert!(
+            fs::metadata(&path).unwrap().len() <= 64,
+            "运行期轮转后当前日志文件应保持有界"
+        );
+    }
+
+    #[test]
     fn file_logging_init_creates_log_and_tail_includes_written_lines() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("nested").join("logs").join("jlocal.log");
@@ -530,14 +618,23 @@ mod tests {
         write_file_line("[test] persistent line-1");
         append_panic_line("[test] panic line");
 
+        // 通过真实 LogLayer 分发一条 tracing 事件，验证「内存缓冲 + 文件」双写链路
+        use tracing_subscriber::prelude::*;
+        let subscriber = tracing_subscriber::registry().with(LogLayer);
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(target: "jlocal::test", "hello via layer");
+        });
+
         let content = fs::read_to_string(&path).unwrap();
         assert!(content.contains("session start"));
         assert!(content.contains("persistent line-1"));
         assert!(content.contains("panic line"));
+        assert!(content.contains("[INFO] [jlocal::test] hello via layer"));
 
         let tail = read_persistent_log_tail(2);
         let lines: Vec<&str> = tail.lines().collect();
         assert_eq!(lines.len(), 2);
-        assert!(lines[1].contains("panic line"));
+        assert!(lines[0].contains("panic line"));
+        assert!(lines[1].contains("hello via layer"));
     }
 }

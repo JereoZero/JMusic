@@ -3,6 +3,9 @@ import { render, screen, waitFor, act, fireEvent } from '../../test/utils'
 import LyricsView from '../LyricsView'
 import { CLOSE_LYRICS_EVENT } from '../../hooks'
 import { useEntityNavStore } from '../../stores/entityNavStore'
+import { useLibraryStore } from '../../stores/libraryStore'
+import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
+import { useCoverStore } from '../../stores/coverStore'
 import { albumKeyOfSong } from '../../utils/albums'
 import { artistKeyOfName } from '../../utils/artists'
 import type { Song } from '../../types'
@@ -88,6 +91,128 @@ describe('LyricsView', () => {
     await waitFor(() => expect(mockTogglePlay).toHaveBeenCalledTimes(1))
   })
 
+  it('歌词字号浮层使用随专辑色变化的 dock 玻璃配色，而不是近黑 surface-2', async () => {
+    const prevColors = useCoverStore.getState().colors
+    act(() => {
+      useCoverStore.setState({ colors: { ...prevColors, lyrics: '#1f5f8b' } })
+    })
+    try {
+      render(<LyricsView onClose={vi.fn()} />)
+      const line = await screen.findByText('这是第二句歌词')
+      fireEvent.contextMenu(line.closest('[data-line-index]') as HTMLElement)
+
+      const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+      expect(dialog).toHaveClass('lg-glass')
+      expect(dialog.className).not.toContain('surface-2')
+      const firstAccent = dialog.style.getPropertyValue('--lyrics-accent')
+      expect(firstAccent).not.toBe('')
+      const firstBg = dialog.style.backgroundColor
+      expect(firstBg).toContain('rgba')
+
+      // 切到另一张专辑主色后，底色经过约 520ms 平滑过渡到新专辑色（不是瞬间跳变）
+      act(() => {
+        useCoverStore.setState({
+          colors: { ...prevColors, lyrics: '#8b3a1f' },
+        })
+      })
+      await waitFor(
+        () => {
+          const nextDialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+          expect(nextDialog.style.backgroundColor).not.toBe(firstBg)
+          expect(nextDialog.style.getPropertyValue('--lyrics-accent')).not.toBe(firstAccent)
+        },
+        { timeout: 1500 }
+      )
+    } finally {
+      act(() => {
+        useCoverStore.setState({ colors: prevColors })
+      })
+    }
+  })
+
+  it('手动滚动歌词时「回到当前播放」按钮绝对定位在歌词容器内，不被 m3-state 改回文档流裁切', async () => {
+    render(<LyricsView onClose={vi.fn()} />)
+    await screen.findByText('这是第二句歌词')
+    const scrollArea = document.querySelector('[data-lyrics-scroll]') as HTMLElement
+    expect(scrollArea).not.toBeNull()
+
+    fireEvent.wheel(scrollArea, { deltaY: 160 })
+    const resumeBtn = await screen.findByRole('button', { name: '回到当前播放' })
+    expect(resumeBtn).toHaveAttribute('type', 'button')
+    expect(resumeBtn).toHaveAttribute('data-no-drag')
+    expect(resumeBtn.className).toContain('absolute')
+    expect(resumeBtn.className).toContain('z-30')
+    expect(resumeBtn.className).not.toContain('m3-state')
+    // 直接挂在滚动容器下（与带 mask 的歌词视口同级），不会被歌词视口的 overflow-hidden 裁掉
+    expect(resumeBtn.parentElement).toBe(scrollArea)
+
+    fireEvent.click(resumeBtn)
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull()
+    })
+  })
+
+  it('切歌封面加载中保留上一张封面（不闪空白），取色未完成时保留旧颜色', async () => {
+    const prevState = useCoverStore.getState()
+    act(() => {
+      useCoverStore.setState({
+        path: '/test/song.mp3',
+        cover: 'OLD_COVER',
+        isLoading: false,
+        colors: { ...prevState.colors, lyrics: '#1f5f8b' },
+        colorsPath: '/test/song.mp3',
+      })
+    })
+    try {
+      render(<LyricsView onClose={vi.fn()} />)
+      expect(screen.getByAltText('Test Song')).toBeInTheDocument()
+
+      // 模拟切到未缓存歌曲：coverStore 同步把 cover 清空、进入 loading
+      act(() => {
+        useCoverStore.setState({
+          path: '/next/song.mp3',
+          cover: null,
+          isLoading: true,
+          colors: { lyrics: null, playerBar: null, main: null, sidebar: null, accent: null },
+          colorsPath: null,
+        })
+      })
+      // 新封面未到前仍展示上一张，不会变成占位图造成闪烁
+      const stillShown = screen.getByAltText('Test Song')
+      expect(stillShown).toBeInTheDocument()
+      expect(stillShown.getAttribute('src')).toContain('OLD_COVER')
+    } finally {
+      act(() => {
+        useCoverStore.setState({
+          path: prevState.path,
+          cover: prevState.cover,
+          isLoading: prevState.isLoading,
+          colors: prevState.colors,
+          colorsPath: prevState.colorsPath,
+        })
+      })
+    }
+  })
+
+  it('右键菜单可微调歌词偏移并持久化到 localStorage', async () => {
+    localStorage.removeItem('jlocal:lyrics-offset-ms')
+    render(<LyricsView onClose={vi.fn()} />)
+    const secondLine = await screen.findByText('这是第二句歌词')
+    const row = secondLine.closest('[data-line-index]') as HTMLElement
+
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByRole('button', { name: '歌词延后 0.5 秒' }))
+    expect(localStorage.getItem('jlocal:lyrics-offset-ms')).toBe('500')
+    expect(screen.getAllByText('延后 0.5s').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '歌词提前 0.5 秒' }))
+    expect(localStorage.getItem('jlocal:lyrics-offset-ms')).toBe('0')
+
+    fireEvent.click(screen.getByRole('button', { name: '归零' }))
+    expect(localStorage.getItem('jlocal:lyrics-offset-ms')).toBe('0')
+    localStorage.removeItem('jlocal:lyrics-offset-ms')
+  })
+
   it('右键歌词区可调节字号并持久化，Esc 先关闭浮层而不退出歌词页', async () => {
     localStorage.removeItem('jlocal:lyrics-font-size')
     const onClose = vi.fn()
@@ -98,7 +223,7 @@ describe('LyricsView', () => {
     expect(row.style.fontSize).toBe('24px')
 
     fireEvent.contextMenu(row)
-    expect(screen.getByRole('dialog', { name: '歌词字号调整' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '歌词字号与偏移调整' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '增大歌词字号' }))
     expect(row.style.fontSize).toBe('26px')
@@ -110,7 +235,7 @@ describe('LyricsView', () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     })
-    expect(screen.queryByRole('dialog', { name: '歌词字号调整' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
     localStorage.removeItem('jlocal:lyrics-font-size')
   })
@@ -234,7 +359,11 @@ describe('LyricsView', () => {
       })
 
       // 默认（jsdom 非 Windows 平台）为原版，切换组与加减按钮相邻
-      expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+      const classicRoot = document.querySelector('[data-lyrics-style="classic"]')
+      expect(classicRoot).toBeInTheDocument()
+      expect(classicRoot).toHaveAttribute('data-lyrics-playing', 'true')
+      expect(document.querySelectorAll('.lg-glass').length).toBeGreaterThan(0)
+      expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
       expect(screen.getByRole('group', { name: '放大歌词界面风格' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '缩小歌词' })).toBeInTheDocument()
@@ -243,6 +372,10 @@ describe('LyricsView', () => {
         'true'
       )
       expect(screen.getByRole('button', { name: '切换到 Windows 适配歌词界面' })).toHaveAttribute(
+        'aria-pressed',
+        'false'
+      )
+      expect(screen.getByRole('button', { name: '切换到平面特效歌词界面' })).toHaveAttribute(
         'aria-pressed',
         'false'
       )
@@ -256,8 +389,30 @@ describe('LyricsView', () => {
       expect(screen.getByRole('group', { name: '放大歌词界面风格' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '添加到喜欢' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '把当前歌曲设为下一首播放' })).toBeNull()
       expect(screen.getAllByText('这是第一句歌词').length).toBeGreaterThan(0)
+      expect(document.querySelector('.lg-cover-lens')).toBeInTheDocument()
+      expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
+      expect(screen.getAllByText('LIQUID').length).toBeGreaterThan(0)
       expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('windows')
+
+      // 再切到第三套「平面特效」：右上角第三个圆点，布局与播放控制保持可用
+      fireEvent.click(screen.getByRole('button', { name: '切换到平面特效歌词界面' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
+      })
+      expect(document.querySelector('[data-lyrics-style="windows"]')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '切换到平面特效歌词界面' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      )
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('flat-fx')
+      expect(screen.getAllByText('LIQUID FX').length).toBeGreaterThan(0)
+      expect(document.querySelector('.lyrics-liquid-fx')).toBeInTheDocument()
+      expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
+      expect(screen.getAllByText('这是第一句歌词').length).toBeGreaterThan(0)
+      expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: '暂停' }))
       await waitFor(() => expect(mockTogglePlay).toHaveBeenCalledTimes(1))
@@ -268,6 +423,23 @@ describe('LyricsView', () => {
         expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
       })
       expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('classic')
+    } finally {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+    }
+  })
+
+  it('样式切换按钮的悬停提示为 样式1 / 样式2 / 样式3', async () => {
+    localStorage.removeItem('jlocal:lyrics-immersive-style')
+    try {
+      render(<LyricsView onClose={() => {}} />)
+      await screen.findByText('这是第一句歌词')
+      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+      })
+      const tips = screen.getAllByRole('tooltip').map((el) => el.textContent)
+      expect(tips).toEqual(expect.arrayContaining(['样式1', '样式2', '样式3']))
+      expect(tips.join('|')).not.toContain('液态玻璃')
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
@@ -292,6 +464,26 @@ describe('LyricsView', () => {
     }
   })
 
+  it('会恢复上次选择的平面特效放大歌词界面风格', async () => {
+    localStorage.setItem('jlocal:lyrics-immersive-style', 'flat-fx')
+    try {
+      render(<LyricsView onClose={() => {}} />)
+      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
+      })
+      expect(screen.getByRole('button', { name: '切换到平面特效歌词界面' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      )
+      expect(screen.getByRole('button', { name: '查看专辑 Test Album' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '查看歌手 Test Artist' })).toBeInTheDocument()
+      expect(screen.getAllByText('这是第一句歌词').length).toBeGreaterThan(0)
+    } finally {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+    }
+  })
+
   it('收到外部关闭事件后先播退场动画再回调 onClose', async () => {
     const onClose = vi.fn()
     render(<LyricsView onClose={onClose} />)
@@ -303,5 +495,95 @@ describe('LyricsView', () => {
     // 退场是 200ms 淡出：事件刚派发时还不该卸载
     expect(onClose).not.toHaveBeenCalled()
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 1500 })
+  })
+
+  it('沉浸歌词快捷操作：喜欢 / 隐藏 / 加入歌单（不再提供下一首播放）', async () => {
+    const toggleLike = vi.fn()
+    const toggleHidden = vi.fn()
+    const openAdd = vi.fn()
+    const prevLike = useLibraryStore.getState().toggleLike
+    const prevHidden = useLibraryStore.getState().toggleHidden
+    const prevOpenAdd = usePlaylistDialogStore.getState().openAdd
+    useLibraryStore.setState({
+      toggleLike,
+      toggleHidden,
+      likedPaths: new Set(),
+      hiddenPaths: new Set(),
+    })
+    usePlaylistDialogStore.setState({ openAdd })
+
+    try {
+      render(<LyricsView onClose={() => {}} />)
+      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
+      expect(toggleLike).toHaveBeenCalledWith(mockSong.path, true)
+
+      fireEvent.click(screen.getByRole('button', { name: '隐藏歌曲' }))
+      expect(toggleHidden).toHaveBeenCalledWith(mockSong.path)
+
+      fireEvent.click(screen.getByRole('button', { name: '把当前歌曲加入歌单' }))
+      expect(openAdd).toHaveBeenCalledWith([mockSong.path], expect.any(Object))
+
+      // 放大歌词里歌曲已在播放，不再显示「下一首播放」快捷按钮
+      expect(screen.queryByRole('button', { name: '把当前歌曲设为下一首播放' })).toBeNull()
+      expect(screen.queryByText('下一首播放')).toBeNull()
+    } finally {
+      useLibraryStore.setState({
+        toggleLike: prevLike,
+        toggleHidden: prevHidden,
+        likedPaths: new Set(),
+        hiddenPaths: new Set(),
+      })
+      usePlaylistDialogStore.setState({ openAdd: prevOpenAdd })
+    }
+  })
+
+  it('放大歌词点击底部小封面按钮切回普通歌词页', async () => {
+    const onClose = vi.fn()
+    render(<LyricsView onClose={onClose} />)
+    await screen.findByText('这是第一句歌词')
+    fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+    await waitFor(() => {
+      expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+    })
+
+    const coverExit = screen.getByRole('button', { name: '退出全屏歌词，返回普通歌词页' })
+    expect(coverExit).toHaveAttribute('data-no-drag')
+    fireEvent.click(coverExit)
+    await waitFor(
+      () => {
+        expect(document.querySelector('[data-lyrics-mode="normal"]')).toBeInTheDocument()
+      },
+      { timeout: 1500 }
+    )
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('原版与 Win 版当前歌词行留出内边距，避免长歌词 / 大字号时边框被裁切', async () => {
+    localStorage.removeItem('jlocal:lyrics-immersive-style')
+    try {
+      render(<LyricsView onClose={() => {}} />)
+      await screen.findByText('这是第一句歌词')
+      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+      })
+      const classicLine = document.querySelector('.lg-lyric-capsule')?.closest('[data-line-index]')
+      expect(classicLine?.className).toContain('px-7')
+
+      fireEvent.click(screen.getByRole('button', { name: '切换到 Windows 适配歌词界面' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
+      })
+      const winHero = document.querySelector('.lyrics-flat-hero-line')
+      expect(winHero?.className).toContain('px-6')
+      expect(winHero?.className).toContain('py-5')
+    } finally {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+    }
   })
 })

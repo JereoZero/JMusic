@@ -7,6 +7,7 @@ import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
+import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { filterSongs } from '../utils/songUtils'
 import type { Song } from '../types'
 
@@ -38,6 +39,7 @@ export default function LocalView() {
   )
   const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
+  const { listRef, locateCurrent } = useLocateCurrentSong()
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const [searchInput, setSearchInput] = usePersistedSearch('local')
 
@@ -57,10 +59,14 @@ export default function LocalView() {
     titleSort,
     artistSort,
     albumSort,
+    playCountSort,
+    durationSort,
     handleTitleSort,
     handleArtistSort,
     handleAlbumSort,
-  } = useSongSort(filteredSongs, likedPaths, 'local')
+    handlePlayCountSort,
+    handleDurationSort,
+  } = useSongSort(filteredSongs, likedPaths, 'local', playCounts)
 
   const handlePlaySong = useCallback(
     (song: Song) => playSong(song, filteredAndSortedSongs, 'local'),
@@ -72,12 +78,16 @@ export default function LocalView() {
       <ViewHeader
         title="本地"
         count={filteredAndSortedSongs.length}
+        totalCount={visibleSongs.length}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         onRefresh={refreshAll}
         isLoading={isLoading}
+        onLocateCurrent={locateCurrent}
+        locateTooltip="定位到正在播放的歌曲"
       />
       <SongList
+        ref={listRef}
         songs={filteredAndSortedSongs}
         currentSongPath={currentSongPath}
         likedPaths={likedPaths}
@@ -94,9 +104,14 @@ export default function LocalView() {
         onTitleSort={handleTitleSort}
         onArtistSort={handleArtistSort}
         onAlbumSort={handleAlbumSort}
+        onPlayCountSort={handlePlayCountSort}
+        onDurationSort={handleDurationSort}
+        durationSort={durationSort}
+        searchQuery={searchQuery}
         titleSort={titleSort}
         artistSort={artistSort}
         albumSort={albumSort}
+        playCountSort={playCountSort}
         emptyIcon={<Music size={22} />}
         emptyTitle="暂无歌曲"
         emptyDescription="请添加音乐文件夹"

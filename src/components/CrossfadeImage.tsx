@@ -1,0 +1,79 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes } from 'react'
+import { cn } from '../utils/cn'
+
+type CrossfadeImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
+  src: string
+  /** 单层图片切换时的淡入时长；与 index.css 中 .crossfade-image-enter 保持一致 */
+  fadeMs?: number
+}
+
+interface Layer {
+  id: number
+  src: string
+}
+
+/**
+ * 切歌时封面不消失、不硬切：旧图留在底层，新图在上层淡入，淡入结束后移除旧层。
+ * 所有图层保持调用方传入的定位 / 尺寸 class，旧图层标记 aria-hidden 避免无障碍重复朗读。
+ */
+export default function CrossfadeImage({
+  src,
+  className,
+  alt = '',
+  fadeMs = 460,
+  draggable,
+  ...rest
+}: CrossfadeImageProps) {
+  const [layers, setLayers] = useState<Layer[]>([{ id: 0, src }])
+  const nextIdRef = useRef(1)
+
+  useLayoutEffect(() => {
+    setLayers((prev) => {
+      const active = prev[prev.length - 1]
+      if (active?.src === src) return prev
+      const reduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)')?.matches === true
+      const next: Layer = { id: nextIdRef.current++, src }
+      // 减少动态效果：不做淡入，直接替换
+      if (reduced) return [next]
+      // 最多保留上一层作为底图，快速连续切歌也不会堆积图层
+      return [...prev.slice(-1), next]
+    })
+  }, [src])
+
+  // 动画事件可能被跳过（页面不可见 / 动画未执行），定时器兜底清理旧层
+  useEffect(() => {
+    if (layers.length <= 1) return
+    const timer = window.setTimeout(() => {
+      setLayers((prev) => prev.slice(-1))
+    }, fadeMs + 80)
+    return () => window.clearTimeout(timer)
+  }, [layers, fadeMs])
+
+  return (
+    <>
+      {layers.map((layer, index) => {
+        const active = index === layers.length - 1
+        const ariaHidden = active ? rest['aria-hidden'] : true
+        return (
+          <img
+            key={layer.id}
+            {...rest}
+            src={layer.src}
+            alt={active ? alt : ''}
+            aria-hidden={ariaHidden}
+            draggable={draggable}
+            data-crossfade-active={active ? 'true' : 'false'}
+            className={cn(
+              className,
+              !active && 'pointer-events-none',
+              active && layers.length > 1 && 'crossfade-image-enter'
+            )}
+          />
+        )
+      })}
+    </>
+  )
+}

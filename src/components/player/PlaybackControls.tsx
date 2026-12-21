@@ -1,10 +1,11 @@
 import { memo } from 'react'
-import { Play, Pause, SkipBack, SkipForward, Shuffle, List, Repeat1 } from 'lucide-react'
+import { Play, Pause, SkipBack, SkipForward } from 'lucide-react'
 import type { PlayMode } from '../../types'
 import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { getOnPrimary } from '../../config/themes'
 import { usePressFlash } from '../../hooks/usePressFlash'
 import Tooltip from '../Tooltip'
+import PlayModeIcon from './PlayModeIcon'
 import { cn } from '../../utils/cn'
 
 interface PlaybackControlsProps {
@@ -13,7 +14,7 @@ interface PlaybackControlsProps {
   onTogglePlay: () => void
   onPlayPrev: () => void
   onPlayNext: () => void
-  // 合并档位：点击循环切换 list → loop → shuffle → list
+  // 合并档位：点击循环切换 list → loop → shuffle → hot → list
   onCycleMode: () => void
 }
 
@@ -26,10 +27,11 @@ interface PlaybackControlsProps {
  * `list` 显示为「顺序播放」并改用三横线图标：原先的循环箭头和单曲循环
  * 长得太像，两者只能靠是否高亮区分。三横线与其他音乐软件一致，更符合直觉。
  */
-const MODE_META: Record<PlayMode, { label: string }> = {
+const MODE_META: Record<PlayMode, { label: string; description?: string }> = {
   list: { label: '顺序播放' },
   loop: { label: '单曲循环' },
   shuffle: { label: '随机播放' },
+  hot: { label: '随机热播', description: '增加高播放次数歌曲的权重' },
 }
 
 const ICON_BTN = 'pb-btn w-9 h-9 rounded-full flex items-center justify-center text-zinc-400'
@@ -51,7 +53,7 @@ function PlaybackControls({
   return (
     <div className="flex items-center gap-1">
       {/* 模式切换：只留图标，文字说明放在悬停提示里 */}
-      <Tooltip label={meta.label}>
+      <Tooltip label={meta.label} description={meta.description} descriptionDelay={500}>
         <button
           onClick={() => {
             trigger('mode')
@@ -67,14 +69,7 @@ function PlaybackControls({
           }}
           aria-label={meta.label}
         >
-          {playMode === 'shuffle' ? (
-            <Shuffle size={16} />
-          ) : playMode === 'loop' ? (
-            // 单曲循环：循环箭头里带一个 1，和顺序播放一眼可分
-            <Repeat1 size={16} />
-          ) : (
-            <List size={16} />
-          )}
+          <PlayModeIcon mode={playMode} size={16} />
         </button>
       </Tooltip>
 

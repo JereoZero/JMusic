@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import AddToPlaylistPanel from './playlist/AddToPlaylistPanel'
 import AddSongsToPlaylistPanel from './playlist/AddSongsToPlaylistPanel'
 import Tooltip from './Tooltip'
@@ -91,18 +92,13 @@ export default function PlaylistPickerPopover() {
     return () => observer?.disconnect?.()
   }, [kind, isAddSongs, width, anchor])
 
+  useEscapeLayer(Boolean(kind), close)
+
   useEffect(() => {
     if (!kind) return
 
     const onPointerDown = (e: PointerEvent) => {
       if (ref.current?.contains(e.target as Node)) return
-      close()
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      // capture 阶段吞掉：避免同时触发全局 ESC（清空搜索 / 详情页返回）
-      e.stopImmediatePropagation()
       close()
     }
     // 只有浮层外的滚动才关闭；浮层内部列表滚动不能被误关
@@ -114,12 +110,10 @@ export default function PlaylistPickerPopover() {
     const onResize = () => close()
 
     window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', onResize)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)
     }

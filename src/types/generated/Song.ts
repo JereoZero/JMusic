@@ -3,4 +3,12 @@
 /**
  * 歌曲数据结构
  */
-export type Song = { id: string, title: string, artist: string, album: string, duration: number, path: string, created_at: string, };
+export type Song = { id: string, title: string, artist: string, album: string, duration: number, path: string, created_at: string, 
+/**
+ * 源文件 mtime（UNIX 毫秒）。用于增量扫描与「最近添加」排序。
+ */
+file_mtime?: number, 
+/**
+ * 曲目号（专辑内序号）；标签与文件名都没有时为 None。
+ */
+track_number?: number, };

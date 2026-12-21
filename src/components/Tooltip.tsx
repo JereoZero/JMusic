@@ -42,12 +42,18 @@ function computePosition(
  */
 export default function Tooltip({
   label,
+  description,
+  descriptionDelay = 0,
   children,
   side = 'top',
   align = 'center',
   className,
 }: {
   label: string
+  /** 悬停时追加显示的第二行说明（例如「随机热播」的解释） */
+  description?: string
+  /** description 延迟多少毫秒出现；0 表示与 label 同时出现 */
+  descriptionDelay?: number
   children: ReactNode
   side?: 'top' | 'bottom'
   align?: 'left' | 'center' | 'right'
@@ -56,16 +62,32 @@ export default function Tooltip({
   const anchorRef = useRef<HTMLSpanElement>(null)
   const tipRef = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
+  const [descriptionVisible, setDescriptionVisible] = useState(false)
   const [position, setPosition] = useState<TooltipPosition | null>(null)
 
   const show = useCallback(() => {
     const el = anchorRef.current
     if (!el) return
     setPosition(computePosition(el.getBoundingClientRect(), side, align))
+    setDescriptionVisible(false)
     setOpen(true)
   }, [side, align])
 
-  const hide = useCallback(() => setOpen(false), [])
+  const hide = useCallback(() => {
+    setOpen(false)
+    setDescriptionVisible(false)
+  }, [])
+
+  // 第二行解释只有在悬停 / 聚焦持续超过 descriptionDelay 后才出现
+  useEffect(() => {
+    if (!open || !description) return
+    if (descriptionDelay <= 0) {
+      setDescriptionVisible(true)
+      return
+    }
+    const timer = setTimeout(() => setDescriptionVisible(true), descriptionDelay)
+    return () => clearTimeout(timer)
+  }, [open, description, descriptionDelay])
 
   // 内容渲染后量一次实际宽度，把超出窗口左右边缘的提示框拉回视口内
   // （极端窄窗口/很长文案时 align 也挡不住，例如靠左按钮 + 长提示 + align=right）
@@ -129,7 +151,14 @@ export default function Tooltip({
             open ? 'opacity-100' : 'opacity-0'
           )}
         >
-          {label}
+          <span className="inline-flex flex-col items-start gap-0.5">
+            <span>{label}</span>
+            {description && descriptionVisible && (
+              <span className="text-[10px] font-normal leading-snug text-zinc-400">
+                {description}
+              </span>
+            )}
+          </span>
         </span>,
         document.body
       )}

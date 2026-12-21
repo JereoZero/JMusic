@@ -1,0 +1,76 @@
+/**
+ * mini 窗口正方形等比缩放的纯计算逻辑。
+ *
+ * 缩放热区共 8 个（4 边 + 4 角）：
+ * - 东/南边固定左上角，西/北边随尺寸变化反向平移窗口原点，保持对边不动；
+ * - 四角优先取位移更大的轴，保证拖拽跟手且始终是正方形；
+ * - 最小边长为 MINI_MIN_WINDOW_SIZE，避免缩小到无法容纳底部播控。
+ */
+export type MiniResizeHandle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+
+export interface MiniResizeFrameInput {
+  handle: MiniResizeHandle
+  /** 开始拖拽时的窗口边长（逻辑像素） */
+  startSide: number
+  /** 指针相对按下位置的位移（逻辑像素） */
+  dx: number
+  dy: number
+  minSide: number
+}
+
+export interface MiniResizeFrame {
+  /** 新的正方形边长（逻辑像素） */
+  side: number
+  /** 窗口原点需要移动的逻辑像素偏移（用于保持对边/对角固定） */
+  offsetX: number
+  offsetY: number
+}
+
+/** 四角取位移更大的轴；水平/垂直边直接取对应轴位移 */
+function rawSideDelta(handle: MiniResizeHandle, dx: number, dy: number): number {
+  switch (handle) {
+    case 'e':
+      return dx
+    case 'w':
+      return -dx
+    case 's':
+      return dy
+    case 'n':
+      return -dy
+    case 'se':
+      return Math.abs(dx) >= Math.abs(dy) ? dx : dy
+    case 'sw':
+      return Math.abs(dx) >= Math.abs(dy) ? -dx : dy
+    case 'ne':
+      return Math.abs(dx) >= Math.abs(dy) ? dx : -dy
+    case 'nw':
+      return Math.abs(dx) >= Math.abs(dy) ? -dx : -dy
+  }
+}
+
+export function computeMiniResizeFrame({
+  handle,
+  startSide,
+  dx,
+  dy,
+  minSide,
+}: MiniResizeFrameInput): MiniResizeFrame {
+  const rawSide = startSide + rawSideDelta(handle, dx, dy)
+  const side = Math.max(minSide, Math.round(Number.isFinite(rawSide) ? rawSide : startSide))
+  // 用实际生效的边长计算原点偏移，触底最小值时原点不会继续漂移
+  const applied = side - startSide
+  const offsetX = handle.includes('w') ? -applied : 0
+  const offsetY = handle.includes('n') ? -applied : 0
+  return { side, offsetX, offsetY }
+}
+
+export const MINI_RESIZE_HANDLES: readonly MiniResizeHandle[] = [
+  'n',
+  's',
+  'e',
+  'w',
+  'ne',
+  'nw',
+  'se',
+  'sw',
+] as const

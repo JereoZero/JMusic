@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { LRUCache } from 'lru-cache'
 import api from '../api'
 import { APP_CONFIG } from '../config'
@@ -186,9 +186,23 @@ async function fetchCoverBatch(paths: string[]): Promise<void> {
  *   网格卡片用它做「进入视口才加载」，避免一次性为全部专辑生成高清缩略图。
  */
 export function useSongCover(path: string | undefined, size: CoverSize = 'small', enabled = true) {
-  const cover = useSyncExternalStore(subscribeCoverCache, () =>
+  const cacheKey = path ? coverCacheKey(path, size) : null
+  const cachedCover = useSyncExternalStore(subscribeCoverCache, () =>
     path ? getCachedCover(path, size) : undefined
   )
+  // 全局 LRU 的容量有限：浏览大量专辑 / 歌单时，早先加载过的封面会被淘汰。
+  // 已挂载的卡片必须继续显示自己已经拿到的封面，否则缓存淘汰会触发重渲染，
+  // 图片瞬间掉回占位图；而加载 effect 的依赖没变又不会重新请求，看起来就像
+  // “上下滚几次后专辑图再也出不来，只能重新打开页面”。这里为当前挂载实例
+  // 保留最近一次成功拿到的同 path+size 封面，缓存淘汰不影响显示；重新挂载
+  // 时仍会正常回源请求。
+  const retainedRef = useRef<{ key: string; cover: string } | null>(null)
+  if (cacheKey && cachedCover) {
+    retainedRef.current = { key: cacheKey, cover: cachedCover }
+  }
+  const retainedCover =
+    cacheKey && retainedRef.current?.key === cacheKey ? retainedRef.current.cover : undefined
+  const cover = cachedCover ?? retainedCover
   const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {

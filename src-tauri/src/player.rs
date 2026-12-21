@@ -1,5 +1,5 @@
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
     Arc,
 };
 use std::time::Duration;
@@ -9,11 +9,16 @@ use tracing::{debug, info, warn};
 
 use crate::constants::PROGRESS_EMIT_INTERVAL_MS;
 use crate::dsd_decoder::{DsdDecoder, DsdDecoderError};
+use crate::replay_gain::{self, ReplayGainMode};
 use kira::{
+    backend::cpal::CpalBackendSettings,
     sound::streaming::{Decoder as KiraDecoder, StreamingSoundData, StreamingSoundHandle},
     sound::PlaybackState as KiraPlaybackState,
-    AudioManager, AudioManagerSettings, Decibels, DefaultBackend, Tween,
+    AudioManager, AudioManagerSettings, Decibels, DefaultBackend, StartTime, Tween,
 };
+
+/// 距离当前歌曲结束还剩多少秒时把已预解码的下一首排入 kira 队列。
+const GAPLESS_SCHEDULE_LEAD_SECS: f64 = 0.8;
 
 /// 日志中只暴露文件名，避免完整路径（含用户名）被用户复制到反馈渠道。
 fn file_name_for_log(path: &str) -> String {
@@ -32,6 +37,21 @@ fn amplitude_to_decibels(amplitude: f32) -> Decibels {
     }
 }
 
+/// 用户音量 × ReplayGain 线性增益；限制到 [0, 4]（最多 +12 dB）。
+fn effective_volume(volume: f32, gain_db: f64) -> f32 {
+    let base = volume.clamp(0.0, 1.0) as f64;
+    if base <= 0.0 {
+        return 0.0;
+    }
+    let gain = replay_gain::clamp_gain_db(gain_db);
+    let linear = base * 10f64.powf(gain / 20.0);
+    linear.clamp(0.0, 4.0) as f32
+}
+
+fn effective_decibels(volume: f32, gain_db: f64) -> Decibels {
+    amplitude_to_decibels(effective_volume(volume, gain_db))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PlaybackState {
     Playing,
@@ -47,8 +67,48 @@ pub struct PlayerState {
     pub duration: Option<f64>,
 }
 
+/// 预解码完成、等待排入队列的下一首。
+struct PreparedNext {
+    source_path: String,
+    playback_path: String,
+    sound: StreamingSoundData<DsdDecoderError>,
+    duration: Option<f64>,
+    gain_db: f64,
+}
+
+/// 已按剩余时长延迟启动的下一首（已交给 kira，当前曲目结束后会无缝接上）。
+struct ScheduledNext {
+    source_path: String,
+    playback_path: String,
+    handle: StreamingSoundHandle<DsdDecoderError>,
+    duration: Option<f64>,
+    gain_db: f64,
+}
+
+#[derive(Default)]
+struct GaplessState {
+    /// 前端最近一次 prepare 的序号（单调递增；旧请求丢弃）
+    request_seq: u64,
+    prepared: Option<PreparedNext>,
+    scheduled: Option<ScheduledNext>,
+    /// 当前曲目的 ReplayGain（dB）
+    current_gain_db: f64,
+    /// 当前曲目实际播放路径（用于切换 ReplayGain 模式时重读标签）
+    current_playback_path: Option<String>,
+}
+
+impl GaplessState {
+    fn stop_scheduled(&mut self) {
+        if let Some(mut scheduled) = self.scheduled.take() {
+            scheduled.handle.stop(Tween::default());
+        }
+    }
+}
+
 pub struct AudioPlayer {
-    manager: Arc<Mutex<AudioManager<DefaultBackend>>>,
+    /// 音频后端管理器；启动时没有可用音频设备时为 None（应用仍可正常打开，
+    /// 首次播放或切换设备时再尝试初始化默认输出，避免无声卡 / 蓝牙未连接时启动崩溃）。
+    manager: Arc<Mutex<Option<AudioManager<DefaultBackend>>>>,
     handle: Arc<Mutex<Option<StreamingSoundHandle<DsdDecoderError>>>>,
     state: Arc<RwLock<PlayerState>>,
     app_handle: AppHandle,
@@ -58,11 +118,106 @@ pub struct AudioPlayer {
     play_lock: Arc<Mutex<()>>,
     /// 播放请求代数。play/stop 都会递增，用于取消 decoder 创建期间过期的 play 请求。
     play_generation: Arc<AtomicU64>,
+    gapless: Arc<Mutex<GaplessState>>,
+    gapless_enabled: Arc<AtomicBool>,
+    replay_gain_mode: Arc<AtomicU8>,
+    /// 曲目/队列代数：切歌、停止、seek、切设备、切设置后递增，用于丢弃过期的 prepare 请求。
+    gapless_epoch: Arc<AtomicU64>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct OutputDeviceInfo {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+fn resolve_output_device(device_id: Option<&str>) -> Result<Option<cpal::Device>, String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let Some(id_str) = device_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let host = cpal::default_host();
+    let parsed: cpal::DeviceId = id_str
+        .parse()
+        .map_err(|e| format!("音频输出设备 ID 无效: {e}"))?;
+    let device = host
+        .device_by_id(&parsed)
+        .ok_or_else(|| "找不到所选音频输出设备（可能已拔出）".to_string())?;
+    // 提前确认该设备能作为输出打开
+    device
+        .default_output_config()
+        .map_err(|e| format!("音频输出设备不可用: {e}"))?;
+    Ok(Some(device))
+}
+
+fn build_audio_manager(
+    device: Option<cpal::Device>,
+) -> Result<AudioManager<DefaultBackend>, String> {
+    let settings = AudioManagerSettings::<DefaultBackend> {
+        backend_settings: CpalBackendSettings {
+            device,
+            config: None,
+        },
+        ..Default::default()
+    };
+    AudioManager::<DefaultBackend>::new(settings).map_err(|e| format!("初始化音频输出失败: {e}"))
+}
+
+/// 列出当前系统可用的音频输出设备。
+pub fn list_output_devices() -> Result<Vec<OutputDeviceInfo>, String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let host = cpal::default_host();
+    let default_id = host
+        .default_output_device()
+        .and_then(|d| d.id().ok())
+        .map(|id| id.to_string());
+    let devices = host
+        .output_devices()
+        .map_err(|e| format!("枚举音频输出设备失败: {e}"))?;
+    let mut result = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for device in devices {
+        let Ok(id) = device.id() else {
+            continue;
+        };
+        let id = id.to_string();
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let name = device
+            .description()
+            .map(|d| d.name().to_string())
+            .unwrap_or_else(|_| "未知音频设备".to_string());
+        let is_default = default_id.as_deref() == Some(id.as_str());
+        result.push(OutputDeviceInfo {
+            id,
+            name,
+            is_default,
+        });
+    }
+    Ok(result)
 }
 
 impl AudioPlayer {
-    pub fn new(app_handle: AppHandle) -> Result<Self, Box<dyn std::error::Error>> {
-        let manager = AudioManager::<DefaultBackend>::new(AudioManagerSettings::default())?;
+    pub fn new(
+        app_handle: AppHandle,
+        output_device: Option<String>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let device = resolve_output_device(output_device.as_deref())
+            .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+        let manager =
+            build_audio_manager(device).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+        Ok(Self::with_manager(app_handle, Some(manager)))
+    }
+
+    /// 无音频设备时仍创建可用的播放器外壳：所有控制命令正常返回，首次播放时再懒初始化。
+    fn without_audio_device(app_handle: AppHandle) -> Self {
+        Self::with_manager(app_handle, None)
+    }
+
+    fn with_manager(app_handle: AppHandle, manager: Option<AudioManager<DefaultBackend>>) -> Self {
+        let manager = Arc::new(Mutex::new(manager));
         let state = Arc::new(RwLock::new(PlayerState {
             state: PlaybackState::Stopped,
             volume: 0.8,
@@ -70,27 +225,56 @@ impl AudioPlayer {
             duration: None,
         }));
         let handle = Arc::new(Mutex::new(None));
+        let gapless = Arc::new(Mutex::new(GaplessState::default()));
+        let gapless_enabled = Arc::new(AtomicBool::new(true));
+        let replay_gain_mode = Arc::new(AtomicU8::new(ReplayGainMode::Off.to_u8()));
+        let gapless_epoch = Arc::new(AtomicU64::new(0));
+        let play_generation = Arc::new(AtomicU64::new(0));
 
-        // 启动进度轮询 task：检测播放完成 + 定期 emit playback_progress
-        let progress_task =
-            Self::start_progress_loop(handle.clone(), state.clone(), app_handle.clone());
+        // 启动进度轮询 task：检测播放完成 + 定期 emit playback_progress + gapless 调度/衔接
+        let progress_task = Self::start_progress_loop(
+            handle.clone(),
+            state.clone(),
+            app_handle.clone(),
+            gapless.clone(),
+            manager.clone(),
+            gapless_enabled.clone(),
+            gapless_epoch.clone(),
+        );
 
         info!("Audio player initialized (kira backend)");
-        Ok(Self {
-            manager: Arc::new(Mutex::new(manager)),
+        Self {
+            manager,
             handle,
             state,
             app_handle,
             progress_task,
             play_lock: Arc::new(Mutex::new(())),
-            play_generation: Arc::new(AtomicU64::new(0)),
-        })
+            play_generation,
+            gapless,
+            gapless_enabled,
+            replay_gain_mode,
+            gapless_epoch,
+        }
     }
 
+    pub fn gapless_epoch(&self) -> u64 {
+        self.gapless_epoch.load(Ordering::Acquire)
+    }
+
+    pub fn replay_gain_mode(&self) -> ReplayGainMode {
+        ReplayGainMode::from_u8(self.replay_gain_mode.load(Ordering::Acquire))
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn start_progress_loop(
         handle: Arc<Mutex<Option<StreamingSoundHandle<DsdDecoderError>>>>,
         state: Arc<RwLock<PlayerState>>,
         app_handle: AppHandle,
+        gapless: Arc<Mutex<GaplessState>>,
+        manager: Arc<Mutex<Option<AudioManager<DefaultBackend>>>>,
+        gapless_enabled: Arc<AtomicBool>,
+        gapless_epoch: Arc<AtomicU64>,
     ) -> tauri::async_runtime::JoinHandle<()> {
         // 用 tauri::async_runtime::spawn 而非 tokio::spawn：
         // AudioPlayer::new 在 Tauri setup 闭包中调用，此时主线程不在 Tokio runtime 上下文，
@@ -116,6 +300,44 @@ impl AudioPlayer {
 
                 // 播放完成检测
                 if kira_state == KiraPlaybackState::Stopped {
+                    // 若已调度下一首（gapless），直接无缝切换为当前 handle
+                    let promoted = {
+                        let mut g = gapless.lock().await;
+                        g.scheduled.take().map(|scheduled| {
+                            g.current_gain_db = scheduled.gain_db;
+                            g.current_playback_path = Some(scheduled.playback_path);
+                            g.prepared = None;
+                            (scheduled.handle, scheduled.source_path, scheduled.duration)
+                        })
+                    };
+                    if let Some((next_handle, source_path, duration)) = promoted {
+                        *handle_guard = Some(next_handle);
+                        drop(handle_guard);
+                        gapless_epoch.fetch_add(1, Ordering::AcqRel);
+                        {
+                            let mut st = state.write().await;
+                            st.state = PlaybackState::Playing;
+                            st.position = 0.0;
+                            st.duration = duration;
+                        }
+                        let _ = app_handle.emit(
+                            "gapless_advanced",
+                            serde_json::json!({
+                                "path": source_path,
+                                "duration": duration.unwrap_or(0.0)
+                            }),
+                        );
+                        let _ = app_handle.emit(
+                            "playback_progress",
+                            serde_json::json!({
+                                "position": 0.0,
+                                "duration": duration.unwrap_or(0.0)
+                            }),
+                        );
+                        info!("Gapless advanced to next track");
+                        continue;
+                    }
+
                     let finished_duration = state.read().await.duration;
                     *handle_guard = None;
 
@@ -138,6 +360,53 @@ impl AudioPlayer {
                     }
                     info!("Track finished (duration: {:?})", finished_duration);
                     continue;
+                }
+
+                // Gapless 调度：播放中且接近结尾时，把预解码好的下一首按剩余时长延迟启动
+                if kira_state == KiraPlaybackState::Playing
+                    && gapless_enabled.load(Ordering::Acquire)
+                {
+                    let position = sound_handle.position();
+                    let duration = state.read().await.duration;
+                    if let Some(duration) = duration.filter(|d| *d > 0.0) {
+                        let remaining = duration - position;
+                        if remaining <= GAPLESS_SCHEDULE_LEAD_SECS {
+                            let mut g = gapless.lock().await;
+                            if g.scheduled.is_none() && g.prepared.is_some() {
+                                let prepared = g.prepared.take().expect("checked is_some");
+                                let delay = Duration::from_secs_f64(remaining.max(0.0));
+                                let sound = prepared.sound.start_time(StartTime::Delayed(delay));
+                                let volume = state.read().await.volume;
+                                let mut mgr_guard = manager.lock().await;
+                                if let Some(mgr) = mgr_guard.as_mut() {
+                                    match mgr.play(sound) {
+                                        Ok(mut next_handle) => {
+                                            next_handle.set_volume(
+                                                effective_decibels(volume, prepared.gain_db),
+                                                Tween::default(),
+                                            );
+                                            g.scheduled = Some(ScheduledNext {
+                                                source_path: prepared.source_path,
+                                                playback_path: prepared.playback_path,
+                                                handle: next_handle,
+                                                duration: prepared.duration,
+                                                gain_db: prepared.gain_db,
+                                            });
+                                            debug!(
+                                                "Gapless next track scheduled (delay {:.3}s)",
+                                                delay.as_secs_f64()
+                                            );
+                                        }
+                                        Err(e) => {
+                                            warn!("Failed to schedule gapless next track: {e}");
+                                        }
+                                    }
+                                } else {
+                                    warn!("Gapless scheduling skipped: no audio output manager");
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // 定期 emit 进度
@@ -171,12 +440,20 @@ impl AudioPlayer {
         // 串行化 play 操作，防止快速切歌时并发 play 导致旧音轨泄漏
         let _guard = self.play_lock.lock().await;
 
-        // 在阻塞线程中创建 decoder（文件 I/O + symphonia probe）
+        // 在阻塞线程中创建 decoder（文件 I/O + symphonia probe），同时读取 ReplayGain 标签
         let path_owned = path.to_string();
-        let decoder = tokio::task::spawn_blocking(move || DsdDecoder::new(&path_owned))
-            .await
-            .map_err(|e| format!("Join error: {}", e))?
-            .map_err(|e| e.to_string())?;
+        let gain_mode = self.replay_gain_mode();
+        let (decoder, gain_db) = tokio::task::spawn_blocking(move || {
+            let decoder = DsdDecoder::new(&path_owned).map_err(|e| e.to_string())?;
+            let gain = if gain_mode == ReplayGainMode::Off {
+                0.0
+            } else {
+                replay_gain::read_replay_gain_db(&path_owned, gain_mode).unwrap_or(0.0)
+            };
+            Ok::<_, String>((decoder, gain))
+        })
+        .await
+        .map_err(|e| format!("Join error: {}", e))??;
 
         let sample_rate = decoder.sample_rate();
         let num_frames = decoder.num_frames();
@@ -214,8 +491,44 @@ impl AudioPlayer {
         }
         *handle_guard = None;
 
-        // 播放新音轨
+        // 清理 gapless 计划（旧曲目的预解码/已调度下一首全部作废）
+        {
+            let mut g = self.gapless.lock().await;
+            self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
+            g.stop_scheduled();
+            g.prepared = None;
+            g.request_seq = 0;
+            g.current_gain_db = gain_db;
+            g.current_playback_path = Some(path.to_string());
+        }
+
+        // 播放新音轨：启动时没有音频设备（声卡驱动未就绪 / 蓝牙耳机未连接）则懒初始化默认输出
         let mut manager_guard = self.manager.lock().await;
+        if manager_guard.is_none() {
+            let built = tokio::task::spawn_blocking(|| {
+                resolve_output_device(None).and_then(build_audio_manager)
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("音频设备初始化任务失败: {e}")));
+            match built {
+                Ok(manager) => *manager_guard = Some(manager),
+                Err(msg) => {
+                    drop(manager_guard);
+                    drop(handle_guard);
+                    {
+                        let mut st = self.state.write().await;
+                        st.state = PlaybackState::Stopped;
+                        st.position = 0.0;
+                        st.duration = None;
+                    }
+                    let _ = self.app_handle.emit(
+                        "playback_error",
+                        serde_json::json!({ "error": msg.clone() }),
+                    );
+                    return Err(msg);
+                }
+            }
+        }
         if self.play_generation.load(Ordering::Acquire) != request_generation {
             info!(
                 "Play request cancelled before manager play: {}",
@@ -223,7 +536,11 @@ impl AudioPlayer {
             );
             return Err("Play request cancelled".to_string());
         }
-        let mut new_handle = match manager_guard.play(sound_data) {
+        let play_result = match manager_guard.as_mut() {
+            Some(manager) => manager.play(sound_data),
+            None => return Err("音频输出设备不可用".to_string()),
+        };
+        let mut new_handle = match play_result {
             Ok(handle) => handle,
             Err(e) => {
                 let msg = e.to_string();
@@ -232,6 +549,9 @@ impl AudioPlayer {
                 // 否则界面会残留「播放中」、进度条冻结，且 handle=None 会让进度轮询进入
                 // idle 而永不自我纠正。Stopped 与 stop() / 自然结束(progress_loop) 的终态
                 // 一致，前端据此停止计时器并清空播放态。
+                // 播放失败可能意味着原输出设备已断开（拔耳机 / 蓝牙掉线）：丢弃旧后端，
+                // 下次播放自动重新打开系统默认设备，避免此后一直播放失败。
+                *manager_guard = None;
                 drop(manager_guard);
                 drop(handle_guard);
                 {
@@ -253,7 +573,7 @@ impl AudioPlayer {
         };
 
         // 立即设置音量（play 与 set_volume 之间无 await，窗口为亚微秒级）
-        new_handle.set_volume(amplitude_to_decibels(volume), Tween::default());
+        new_handle.set_volume(effective_decibels(volume, gain_db), Tween::default());
 
         *handle_guard = Some(new_handle);
         drop(manager_guard);
@@ -281,9 +601,10 @@ impl AudioPlayer {
         }
 
         info!(
-            "Playing: {} (duration: {:?}s)",
+            "Playing: {} (duration: {:?}s, replay_gain: {:.2}dB)",
             file_name_for_log(path),
-            duration
+            duration,
+            gain_db
         );
 
         // emit 初始进度
@@ -305,6 +626,13 @@ impl AudioPlayer {
         if let Some(ref mut h) = *handle_guard {
             h.pause(Tween::default());
             let position = h.position();
+
+            // 已调度但尚未开始的下一首无法跨暂停可靠保持延迟启动，
+            // 取消它并在恢复播放后由前端重新 prepare（避免恢复瞬间双曲重叠）。
+            {
+                let mut g = self.gapless.lock().await;
+                g.stop_scheduled();
+            }
 
             let mut st = self.state.write().await;
             st.state = PlaybackState::Paused;
@@ -377,6 +705,14 @@ impl AudioPlayer {
                 h.stop(Tween::default());
             }
             *handle_guard = None;
+
+            let mut g = self.gapless.lock().await;
+            self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
+            g.stop_scheduled();
+            g.prepared = None;
+            g.request_seq = 0;
+            g.current_gain_db = 0.0;
+            g.current_playback_path = None;
         }
 
         let mut st = self.state.write().await;
@@ -392,6 +728,14 @@ impl AudioPlayer {
         let mut handle_guard = self.handle.lock().await;
         if let Some(ref mut h) = *handle_guard {
             h.seek_to(time);
+            // 进度基准改变，已调度/预解码的下一首时间不再准确 → 作废，由前端重新 prepare
+            {
+                let mut g = self.gapless.lock().await;
+                self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
+                g.stop_scheduled();
+                g.prepared = None;
+                g.request_seq = 0;
+            }
 
             let mut st = self.state.write().await;
             st.position = time;
@@ -405,13 +749,228 @@ impl AudioPlayer {
         let clamped = volume.clamp(0.0, 1.0);
 
         let mut handle_guard = self.handle.lock().await;
+        let mut g = self.gapless.lock().await;
         if let Some(ref mut h) = *handle_guard {
-            h.set_volume(amplitude_to_decibels(clamped), Tween::default());
+            h.set_volume(
+                effective_decibels(clamped, g.current_gain_db),
+                Tween::default(),
+            );
         }
+        if let Some(ref mut scheduled) = g.scheduled {
+            scheduled.handle.set_volume(
+                effective_decibels(clamped, scheduled.gain_db),
+                Tween::default(),
+            );
+        }
+        drop(g);
+        drop(handle_guard);
 
         let mut st = self.state.write().await;
         st.volume = clamped;
         Ok(())
+    }
+
+    /// 设置 Gapless / ReplayGain 选项；会作废当前的预解码/已调度下一首。
+    pub async fn set_playback_options(
+        &self,
+        gapless_enabled: bool,
+        replay_gain_mode: ReplayGainMode,
+    ) -> Result<(), String> {
+        self.gapless_enabled
+            .store(gapless_enabled, Ordering::SeqCst);
+        self.replay_gain_mode
+            .store(replay_gain_mode.to_u8(), Ordering::SeqCst);
+
+        let _play_guard = self.play_lock.lock().await;
+        let mut handle_guard = self.handle.lock().await;
+        let mut g = self.gapless.lock().await;
+        self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
+        g.stop_scheduled();
+        g.prepared = None;
+        g.request_seq = 0;
+
+        let current_path = g.current_playback_path.clone();
+        let new_gain = match current_path {
+            Some(path) if replay_gain_mode != ReplayGainMode::Off => {
+                tokio::task::spawn_blocking(move || {
+                    replay_gain::read_replay_gain_db(&path, replay_gain_mode).unwrap_or(0.0)
+                })
+                .await
+                .unwrap_or(0.0)
+            }
+            _ => 0.0,
+        };
+        g.current_gain_db = new_gain;
+        if let Some(h) = handle_guard.as_mut() {
+            let volume = self.state.read().await.volume;
+            h.set_volume(effective_decibels(volume, new_gain), Tween::default());
+        }
+        Ok(())
+    }
+
+    /// 预解码下一首并登记为待调度。过期 epoch / seq 的请求会被静默忽略。
+    ///
+    /// - `source_path = None` 表示队列没有下一首，清空预解码与已调度项
+    /// - `playback_path` 是实际可播放路径（NCM 已解密后的路径）
+    pub async fn prepare_next_track(
+        &self,
+        epoch: u64,
+        request_seq: u64,
+        source_path: Option<String>,
+        playback_path: Option<String>,
+        gain_db: f64,
+    ) -> Result<(), String> {
+        if epoch != self.gapless_epoch.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let Some(source_path) = source_path else {
+            // 没有下一首：取消已调度项，清空预解码
+            let _play_guard = self.play_lock.lock().await;
+            let _handle_guard = self.handle.lock().await;
+            let mut g = self.gapless.lock().await;
+            if request_seq < g.request_seq {
+                return Ok(());
+            }
+            g.request_seq = request_seq;
+            g.prepared = None;
+            g.stop_scheduled();
+            return Ok(());
+        };
+        let Some(playback_path) = playback_path else {
+            return Ok(());
+        };
+        let playback_path_for_decode = playback_path.clone();
+
+        let decoded = tokio::task::spawn_blocking(move || {
+            let decoder = DsdDecoder::new(&playback_path_for_decode).map_err(|e| e.to_string())?;
+            let sample_rate = decoder.sample_rate();
+            let num_frames = decoder.num_frames();
+            let duration = if sample_rate > 0 {
+                Some(num_frames as f64 / sample_rate as f64)
+            } else {
+                None
+            };
+            Ok::<_, String>((decoder, duration))
+        })
+        .await
+        .map_err(|e| format!("Join error: {e}"))??;
+
+        if epoch != self.gapless_epoch.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        if !self.gapless_enabled.load(Ordering::Acquire) {
+            return Ok(());
+        }
+
+        let (decoder, duration) = decoded;
+        let sound = StreamingSoundData::from_decoder(decoder);
+        let mut g = self.gapless.lock().await;
+        if epoch != self.gapless_epoch.load(Ordering::Acquire) || request_seq < g.request_seq {
+            return Ok(());
+        }
+        g.request_seq = request_seq;
+        g.prepared = Some(PreparedNext {
+            source_path,
+            playback_path,
+            sound,
+            duration,
+            gain_db: replay_gain::clamp_gain_db(gain_db),
+        });
+        debug!("Gapless next track prepared");
+        Ok(())
+    }
+
+    /// 切换音频输出设备（None = 系统默认）。重建 kira AudioManager，并在原来正在播放/暂停时
+    /// 从原位置恢复当前曲目。
+    pub async fn set_output_device(&self, device_id: Option<String>) -> Result<(), String> {
+        let new_manager = tokio::task::spawn_blocking(move || {
+            let device = resolve_output_device(device_id.as_deref())?;
+            build_audio_manager(device)
+        })
+        .await
+        .map_err(|e| format!("Join error: {e}"))??;
+
+        let _play_guard = self.play_lock.lock().await;
+        let mut handle_guard = self.handle.lock().await;
+        let mut g = self.gapless.lock().await;
+
+        self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
+        g.stop_scheduled();
+        g.prepared = None;
+        g.request_seq = 0;
+
+        let prev_state = self.state.read().await.state;
+        let volume = state_volume(&self.state).await;
+        let position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
+        let current_path = g.current_playback_path.clone();
+        let gain_db = g.current_gain_db;
+
+        // 先解码要恢复的曲目；失败时直接返回，旧设备上的播放不受影响
+        let resume = if let Some(path) =
+            current_path.filter(|_| prev_state != PlaybackState::Stopped)
+        {
+            let decoder = tokio::task::spawn_blocking(move || DsdDecoder::new(&path))
+                .await
+                .map_err(|e| format!("Join error: {e}"))?
+                .map_err(|e| format!("无法解码当前曲目: {e}"))?;
+            let sample_rate = decoder.sample_rate();
+            let num_frames = decoder.num_frames();
+            let duration = if sample_rate > 0 {
+                Some(num_frames as f64 / sample_rate as f64)
+            } else {
+                None
+            };
+            let sound = StreamingSoundData::from_decoder(decoder).start_position(position.max(0.0));
+            Some((sound, duration))
+        } else {
+            None
+        };
+
+        if let Some(mut old_handle) = handle_guard.take() {
+            old_handle.stop(Tween::default());
+        }
+        {
+            let mut manager_guard = self.manager.lock().await;
+            *manager_guard = Some(new_manager);
+        }
+
+        let Some((sound, duration)) = resume else {
+            return Ok(());
+        };
+        let mut manager_guard = self.manager.lock().await;
+        let Some(manager) = manager_guard.as_mut() else {
+            return Err("音频输出设备不可用".to_string());
+        };
+        match manager.play(sound) {
+            Ok(mut new_handle) => {
+                new_handle.set_volume(effective_decibels(volume, gain_db), Tween::default());
+                if prev_state == PlaybackState::Paused {
+                    new_handle.pause(Tween::default());
+                }
+                *handle_guard = Some(new_handle);
+                let mut st = self.state.write().await;
+                st.position = position;
+                st.duration = duration;
+                info!(
+                    "Output device switched; restored at {:.1}s ({:?})",
+                    position, prev_state
+                );
+                Ok(())
+            }
+            Err(e) => {
+                drop(manager_guard);
+                let mut st = self.state.write().await;
+                st.state = PlaybackState::Stopped;
+                st.position = 0.0;
+                st.duration = None;
+                drop(st);
+                let message = format!("恢复播放失败: {e}");
+                let _ = self
+                    .app_handle
+                    .emit("playback_error", serde_json::json!({ "error": message }));
+                Err(message)
+            }
+        }
     }
 
     /// 轻量获取 duration，仅读 state 不同步 kira、不 clone PlayerState
@@ -419,6 +978,10 @@ impl AudioPlayer {
     pub async fn get_duration(&self) -> Option<f64> {
         self.state.read().await.duration
     }
+}
+
+async fn state_volume(state: &Arc<RwLock<PlayerState>>) -> f32 {
+    state.read().await.volume
 }
 
 impl Drop for AudioPlayer {
@@ -429,9 +992,36 @@ impl Drop for AudioPlayer {
     }
 }
 
-pub fn init(app_handle: AppHandle) -> Result<AudioPlayer, Box<dyn std::error::Error>> {
+pub fn init(
+    app_handle: AppHandle,
+    output_device: Option<String>,
+) -> Result<AudioPlayer, Box<dyn std::error::Error>> {
     info!("Initializing audio player...");
-    AudioPlayer::new(app_handle)
+    let had_saved_device = output_device
+        .as_deref()
+        .is_some_and(|id| !id.trim().is_empty());
+    if had_saved_device {
+        info!("Using saved audio output device setting");
+    }
+    match AudioPlayer::new(app_handle.clone(), output_device) {
+        Ok(player) => Ok(player),
+        Err(e) if had_saved_device => {
+            warn!("Saved audio output device unavailable ({e}); falling back to system default");
+            match AudioPlayer::new(app_handle.clone(), None) {
+                Ok(player) => Ok(player),
+                Err(default_err) => {
+                    // 没有任何可用输出设备时也不能让 setup 失败退出：保留播放器外壳，
+                    // 首次播放 / 切换输出设备时再重试打开音频后端。
+                    warn!("No audio output available at startup ({default_err}); starting in silent mode");
+                    Ok(AudioPlayer::without_audio_device(app_handle))
+                }
+            }
+        }
+        Err(e) => {
+            warn!("No audio output available at startup ({e}); starting in silent mode");
+            Ok(AudioPlayer::without_audio_device(app_handle))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -465,5 +1055,19 @@ mod tests {
         let db_high = amplitude_to_decibels(1.0).0;
         assert!(db_low < db_mid);
         assert!(db_mid < db_high);
+    }
+
+    #[test]
+    fn effective_volume_applies_db_gain_and_clamps() {
+        // 0.5 × 10^(-6/20) ≈ 0.2506
+        let half_minus_6 = effective_volume(0.5, -6.0206);
+        assert!((half_minus_6 - 0.25).abs() < 0.001);
+        // 静音始终为 0，不受正增益影响
+        assert_eq!(effective_volume(0.0, 12.0), 0.0);
+        // 增益被限制在 [-24, +12] dB：+12 dB ≈ 3.981，不会无限放大
+        let max_gain = 10f64.powf(12.0 / 20.0) as f32;
+        assert!((effective_volume(1.0, 100.0) - max_gain).abs() < 1e-4);
+        assert!((effective_volume(1.0, 12.0) - max_gain).abs() < 1e-4);
+        assert!((effective_volume(1.0, -100.0) - 10f64.powf(-24.0 / 20.0) as f32).abs() < 1e-4);
     }
 }

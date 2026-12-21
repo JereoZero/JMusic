@@ -21,47 +21,49 @@ const SONG: Song = {
   created_at: '2026-01-01T00:00:00Z',
 }
 
-describe('PlayerBar · 左下角封面与歌词', () => {
+describe('PlayerBar · 左下角播放信息与歌词', () => {
   beforeEach(() => {
     mockLyricState.line = ''
     usePlayerStore.setState({ currentSong: SONG, isPlaying: true, duration: 200 })
     usePlayQueueStore.setState({ queue: [SONG], currentIndex: 0 })
   })
 
-  it('封面是一个可点击按钮，点击进入歌词', () => {
+  it('整个左下角区域是一个可点击按钮，点击进入歌词', () => {
     const onToggleLyrics = vi.fn()
     render(<PlayerBar onToggleLyrics={onToggleLyrics} />)
 
-    const cover = screen.getByRole('button', { name: '打开歌词' })
-    fireEvent.click(cover)
+    const button = screen.getByRole('button', { name: '打开歌词' })
+    expect(button).toHaveAttribute('data-no-drag')
+    fireEvent.click(button)
     expect(onToggleLyrics).toHaveBeenCalledTimes(1)
   })
 
-  it('封面带文字提示与 hover 遮罩（状态层盖在图片之上）', () => {
+  it('左下角区域带文字提示与封面 hover 遮罩（状态层盖在图片之上）', () => {
     render(<PlayerBar onToggleLyrics={vi.fn()} />)
 
-    // Tooltip 文案（底栏有多个 tooltip，取文案匹配的那个）
     const tooltips = screen.getAllByRole('tooltip')
     expect(tooltips.some((t) => t.textContent === '打开歌词')).toBe(true)
 
-    // hover 遮罩存在且默认不可见（opacity-0），盖在 <img> 之上
-    const cover = screen.getByRole('button', { name: '打开歌词' })
-    const overlay = cover.querySelector('span[aria-hidden]')
+    const button = screen.getByRole('button', { name: '打开歌词' })
+    const overlay = button.querySelector('span[aria-hidden]')
     expect(overlay).not.toBeNull()
     expect(overlay).toHaveClass('opacity-0')
     expect(overlay).toHaveClass('group-hover:opacity-100')
   })
 
-  it('左下角单行歌词本身也是按钮，点击进入歌词页', () => {
+  it('点击标题、歌手或当前歌词任意位置都会进入歌词页', () => {
     mockLyricState.line = '故事的小黄花，从出生那年就飘着'
     const onToggleLyrics = vi.fn()
     render(<PlayerBar onToggleLyrics={onToggleLyrics} />)
 
-    const lyricButton = screen.getByRole('button', { name: /打开歌词：故事的小黄花/ })
-    expect(lyricButton).toHaveAttribute('data-no-drag')
-    expect(lyricButton).toHaveTextContent('故事的小黄花，从出生那年就飘着')
+    const button = screen.getByRole('button', { name: '打开歌词' })
+    expect(button).toHaveTextContent('晴天')
+    expect(button).toHaveTextContent('周杰伦')
+    expect(button).toHaveTextContent('故事的小黄花，从出生那年就飘着')
 
-    fireEvent.click(lyricButton)
-    expect(onToggleLyrics).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText('晴天'))
+    fireEvent.click(screen.getByText('周杰伦'))
+    fireEvent.click(screen.getByText('故事的小黄花，从出生那年就飘着'))
+    expect(onToggleLyrics).toHaveBeenCalledTimes(3)
   })
 })

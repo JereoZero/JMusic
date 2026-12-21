@@ -2,21 +2,29 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app_log;
+mod artist_avatar;
+mod autostart;
 mod commands;
 mod constants;
 mod converter;
 mod cover_store;
+mod data_protection;
 mod database;
 mod dsd_decoder;
+mod folder_watch;
 #[cfg(target_os = "macos")]
 mod hover_probe;
+mod library_backup;
 mod lyrics;
+mod media_controls;
 mod metadata;
 mod path_validator;
 mod paths;
 mod player;
+mod replay_gain;
 mod scanner;
 mod thumbnail;
+mod tray;
 mod window_health;
 
 use tauri::Manager;
@@ -76,16 +84,26 @@ fn main() {
         // 单实例锁必须最先注册：Windows 上再次双击图标时，新进程把启动事件转交
         // 给已运行的实例后立刻退出；回调里把已有主窗口从最小化/后台唤回前台。
         // （此前 Windows 没有该锁，同一时间能开出多个互相独立的窗口。）
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-                info!("Second instance detected; focused existing main window");
-            } else {
-                warn!("Second instance detected but main window was not found");
-            }
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            crate::tray::show_main_window(app);
+            commands::handle_open_args(app, args, Some(std::path::Path::new(&cwd)));
+            info!("Second instance detected; focused existing main window");
         }))
+        // 关闭到托盘：仅当用户在设置里开启 close_to_tray 时拦截主窗口关闭
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let app = window.app_handle();
+                if let Some(state) = app.try_state::<tray::TrayState>() {
+                    if state.close_to_tray() {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+            }
+        })
         // dialog：select_folder 命令（commands/misc.rs）实际使用。
         // 曾还注册 shell/fs，但 Rust 与前端 JS API 均零调用、capabilities 也未授权。
         .plugin(tauri_plugin_dialog::init())
@@ -103,15 +121,64 @@ fn main() {
                 }
             })?;
 
-            // 初始化播放器
-            let player = player::init(app_handle.clone()).map_err(|e| {
+            // 读取持久化的播放 / 系统 / 监听设置
+            let (
+                saved_output_device,
+                gapless_enabled,
+                replay_gain_mode,
+                watcher_enabled,
+            ) = tauri::async_runtime::block_on(async {
+                let output_device = db
+                    .get_setting("output_device")
+                    .await
+                    .ok()
+                    .flatten()
+                    .filter(|v| !v.trim().is_empty());
+                let gapless = match db.get_setting("gapless").await {
+                    Ok(Some(value)) => value != "false" && value != "0",
+                    _ => true,
+                };
+                let gain_mode = match db.get_setting("replay_gain_mode").await {
+                    Ok(Some(value)) => replay_gain::ReplayGainMode::parse(&value),
+                    _ => replay_gain::ReplayGainMode::Off,
+                };
+                let watcher = folder_watch::load_initial_enabled(&db).await;
+                (output_device, gapless, gain_mode, watcher)
+            });
+
+            // 初始化播放器（保存的输出设备不可用时回退系统默认，不阻塞启动）
+            let player = player::init(app_handle.clone(), saved_output_device).map_err(|e| {
                 tracing::error!("Failed to initialize player: {}", e);
                 e
             })?;
+            if let Err(e) = tauri::async_runtime::block_on(
+                player.set_playback_options(gapless_enabled, replay_gain_mode),
+            ) {
+                warn!("Failed to apply saved playback options: {e}");
+            }
+
+            let close_to_tray = commands::load_close_to_tray(&db);
+            let watcher_state = folder_watch::FolderWatcherState::new(watcher_enabled);
 
             // 管理状态
             app.manage(db.clone());
             app.manage(player);
+            app.manage(tray::TrayState::new(close_to_tray));
+            app.manage(watcher_state.clone());
+            app.manage(commands::PendingOpenFiles::default());
+
+            // 托盘 + 系统媒体控制（失败只记录日志，不影响主流程）
+            if let Err(e) = tray::setup(&app_handle) {
+                warn!("Failed to setup system tray: {e}");
+            }
+            media_controls::init(&app_handle);
+
+            // 可选文件夹监听（低频轮询，仅在设置开启时工作）
+            folder_watch::spawn(app_handle.clone(), db.clone(), watcher_state);
+
+            // 文件关联：处理冷启动时命令行传入的音频文件
+            let startup_args: Vec<String> = std::env::args().skip(1).collect();
+            commands::handle_open_args(&app_handle, startup_args, None);
 
             // macOS 原生标题栏深色外观 + 窗口缩放状态自检
             #[cfg(target_os = "macos")]
@@ -191,6 +258,9 @@ fn main() {
             commands::get_song_cover_large,
             commands::get_song_cover_xlarge,
             commands::get_song_covers_batch,
+            commands::get_artist_avatar,
+            commands::get_artist_covers,
+            commands::set_artist_cover,
             commands::get_liked_paths,
             commands::get_liked_songs,
             commands::toggle_like,
@@ -228,12 +298,16 @@ fn main() {
             commands::add_play_history,
             commands::get_play_history,
             commands::get_play_counts,
+            commands::get_play_last_played,
+            commands::cancel_scan,
             commands::clear_play_history,
             // 歌单
             commands::get_playlists,
             commands::get_playlist_songs,
+            commands::get_playlists_for_song,
             commands::create_playlist,
             commands::rename_playlist,
+            commands::set_playlist_cover,
             commands::delete_playlist,
             commands::add_songs_to_playlist,
             commands::remove_song_from_playlist,
@@ -247,9 +321,52 @@ fn main() {
             commands::add_secondary_folder,
             commands::remove_secondary_folder,
             commands::get_secondary_folders,
+            // 外部文件关联播放
+            commands::play_external_file,
+            commands::take_pending_open_files,
+            // 曲库工具（备份/恢复、缺失歌曲重定位、文件夹监听）
+            commands::get_data_protection_status,
+            commands::backup_database_now,
+            commands::open_data_backup_folder,
+            commands::export_library_backup,
+            commands::import_library_backup,
+            commands::pick_library_backup_file,
+            commands::restore_library_backup_from_file,
+            commands::get_missing_songs,
+            commands::pick_relocation_folder,
+            commands::relocate_missing_songs,
+            commands::get_folder_watch_enabled,
+            commands::set_folder_watch_enabled,
+            // 播放选项（Gapless / ReplayGain / 输出设备）
+            commands::get_playback_settings,
+            commands::set_playback_options,
+            commands::list_output_devices,
+            commands::set_output_device,
+            commands::prepare_next_song,
+            // 系统媒体控制 / 托盘 / 自启
+            commands::update_media_controls,
+            commands::clear_media_controls,
+            commands::get_system_settings,
+            commands::set_close_to_tray,
+            commands::set_autostart,
             // 窗口状态自检（修复 macOS resizeIncrements 损坏导致的无法缩放）
             window_health::ensure_window_resizable_state,
+            // 进入 mini 前退出全屏 / 最大化，等待窗口 frame 稳定（macOS / Windows 通用）
+            window_health::prepare_mini_window,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                let paths: Vec<String> = urls
+                    .into_iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .map(|path| path.to_string_lossy().to_string())
+                    .collect();
+                commands::handle_open_args(app_handle, paths, None);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
+        });
 }

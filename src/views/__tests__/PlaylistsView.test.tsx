@@ -14,9 +14,11 @@ import type { PlaylistSummary, Song } from '../../types'
 const { mockApi } = vi.hoisted(() => ({
   mockApi: {
     getPlaylistSongs: vi.fn(),
+    getPlaylistsForSong: vi.fn(),
     getPlaylists: vi.fn(),
     createPlaylist: vi.fn(),
     renamePlaylist: vi.fn(),
+    setPlaylistCover: vi.fn(),
     deletePlaylist: vi.fn(),
     addSongsToPlaylist: vi.fn(),
     removeSongFromPlaylist: vi.fn(),
@@ -82,6 +84,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
       cover_path: null,
     }))
     mockApi.renamePlaylist.mockResolvedValue(undefined)
+    mockApi.setPlaylistCover.mockResolvedValue(undefined)
     mockApi.deletePlaylist.mockImplementation(async (id: string) => {
       usePlaylistStore.setState((s) => ({
         playlists: s.playlists.filter((p) => p.id !== id),
@@ -178,8 +181,11 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     })
     expect(screen.getByText('七里香')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '播放歌单 通勤' }))
-    expect(playSongSpy).toHaveBeenCalledWith(S1, [S1, S2], 'playlist')
+    // 「播放全部」随机挑一首作为起点：Math.random=0.9 → 选第二首，不再固定播放排序第一首
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)
+    fireEvent.click(screen.getByRole('button', { name: '随机选择起点播放歌单 通勤' }))
+    expect(playSongSpy).toHaveBeenCalledWith(S2, [S1, S2], 'playlist', 'p1')
+    randomSpy.mockRestore()
 
     // 单曲移除：乐观更新 + store 版本递增后重新拉取
     fireEvent.click(screen.getAllByRole('button', { name: '从歌单移除' })[0])
@@ -190,6 +196,69 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
       expect(screen.queryByText('晴天')).toBeNull()
     })
     expect(screen.getByText('七里香')).toBeInTheDocument()
+  })
+
+  it('歌单详情点击专辑封面等同播放全部（随机起点播放当前歌单）', async () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+
+    render(<PlaylistsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+    await waitFor(() => {
+      expect(screen.getByText('晴天')).toBeInTheDocument()
+    })
+
+    const coverButton = screen.getByRole('button', { name: '播放歌单 通勤（封面）' })
+    expect(coverButton).toBeEnabled()
+    fireEvent.click(coverButton)
+    expect(playSongSpy).toHaveBeenCalledWith(S1, [S1, S2], 'playlist', 'p1')
+    randomSpy.mockRestore()
+  })
+
+  it('歌单详情页内可搜索曲目，显示匹配数并区分无匹配空状态', async () => {
+    render(<PlaylistsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+    await waitFor(() => {
+      expect(screen.getByText('晴天')).toBeInTheDocument()
+    })
+    const input = screen.getByLabelText('在歌单内搜索歌曲')
+    fireEvent.change(input, { target: { value: '七里' } })
+    await waitFor(
+      () => {
+        expect(screen.getByText('匹配 1 首')).toBeInTheDocument()
+      },
+      { timeout: 1500 }
+    )
+    expect(screen.getByRole('button', { name: '把「七里香」加入歌单' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '把「晴天」加入歌单' })).toBeNull()
+
+    fireEvent.change(input, { target: { value: '不存在的歌' } })
+    await waitFor(
+      () => {
+        expect(screen.getByText('没有匹配的歌曲')).toBeInTheDocument()
+      },
+      { timeout: 1500 }
+    )
+    expect(screen.getByText('换个关键词试试')).toBeInTheDocument()
+  })
+
+  it('歌单详情按全局隐藏口径：隐藏歌曲不计入数量、不显示，也不进入播放队列', async () => {
+    useLibraryStore.setState({ hiddenPaths: new Set([S2.path]) })
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+
+    render(<PlaylistsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('晴天')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('七里香')).toBeNull()
+    expect(screen.getByText('1 首')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '随机选择起点播放歌单 通勤' }))
+    expect(playSongSpy).toHaveBeenCalledWith(S1, [S1], 'playlist', 'p1')
+    randomSpy.mockRestore()
   })
 
   it('网格卡片没有播放按钮（与专辑卡一致：悬停只放大封面）', () => {
@@ -212,6 +281,43 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     })
     expect(screen.queryByRole('button', { name: '查看歌单 夜跑' })).toBeNull()
     expect(screen.getByText('1 个')).toBeInTheDocument()
+  })
+
+  it('歌单卡片右键可切换歌单封面：从歌单内选歌，支持恢复默认', async () => {
+    render(
+      <>
+        <PlaylistsView />
+        <PlaylistDialogs />
+      </>
+    )
+
+    const card = screen.getByRole('button', { name: '查看歌单 通勤' }).closest('[data-playlist-id]')
+    expect(card).not.toBeNull()
+    fireEvent.contextMenu(card as HTMLElement, { clientX: 120, clientY: 80 })
+    expect(screen.getByRole('menu', { name: '歌单操作' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: /切换歌单封面/ }))
+    expect(await screen.findByRole('dialog', { name: '切换歌单封面' })).toBeInTheDocument()
+
+    const pick = await screen.findByRole('button', { name: '用「七里香」的封面作为歌单封面' })
+    fireEvent.click(pick)
+    await waitFor(() => {
+      expect(mockApi.setPlaylistCover).toHaveBeenCalledWith('p1', S2.path)
+    })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    // 再次右键选择恢复默认封面：传 null 让后端回退首曲
+    mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
+    fireEvent.contextMenu(card as HTMLElement, { clientX: 120, clientY: 80 })
+    fireEvent.click(screen.getByRole('menuitem', { name: /切换歌单封面/ }))
+    await screen.findByRole('dialog', { name: '切换歌单封面' })
+    await screen.findByRole('button', { name: '用「七里香」的封面作为歌单封面' })
+    fireEvent.click(screen.getByRole('button', { name: /恢复默认封面/ }))
+    await waitFor(() => {
+      expect(mockApi.setPlaylistCover).toHaveBeenLastCalledWith('p1', null)
+    })
   })
 
   it('取消删除时不调用接口', async () => {
@@ -404,5 +510,51 @@ describe('PlaylistsView · 行内跳转', () => {
       type: 'artist',
       key: '周杰伦',
     })
+  })
+})
+
+describe('PlaylistsView 正在播放定位歌单', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    Element.prototype.scrollIntoView = vi.fn()
+    mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
+    usePlaylistStore.setState({ playlists: PLAYLISTS })
+    useLibraryStore.setState({
+      songs: [],
+      likedPaths: new Set(),
+      hiddenPaths: new Set(),
+      isLoading: false,
+    })
+  })
+
+  it('点击「正在播放」定位到包含当前歌曲的歌单卡片并高亮', async () => {
+    usePlayerStore.setState({ currentSong: S1, isPlaying: true })
+    mockApi.getPlaylistsForSong.mockResolvedValue(['p1'])
+    render(<PlaylistsView />)
+    await waitFor(() => expect(screen.getByText('通勤')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '正在播放' }))
+    await waitFor(() => expect(mockApi.getPlaylistsForSong).toHaveBeenCalledWith('/music/1.mp3'))
+    await waitFor(() =>
+      expect(document.querySelector('[data-playlist-id="p1"].song-locate-pulse')).not.toBeNull()
+    )
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+  })
+
+  it('当前歌曲不在任何歌单时不滚动', async () => {
+    usePlayerStore.setState({ currentSong: S1, isPlaying: true })
+    mockApi.getPlaylistsForSong.mockResolvedValue([])
+    render(<PlaylistsView />)
+    await waitFor(() => expect(screen.getByText('通勤')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '正在播放' }))
+    await waitFor(() => expect(mockApi.getPlaylistsForSong).toHaveBeenCalled())
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+    expect(document.querySelector('.song-locate-pulse')).toBeNull()
   })
 })

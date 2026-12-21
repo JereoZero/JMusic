@@ -17,6 +17,11 @@ export async function scanFolder(path: string): Promise<ScanFolderResult> {
   return await invokeApi<ScanFolderResult>('scan_folder', { path }, 1_800_000)
 }
 
+/** 取消正在进行的扫描（协作式取消，scan_folder 会以「Scan cancelled」结束） */
+export async function cancelScan(): Promise<void> {
+  await invokeApi<void>('cancel_scan')
+}
+
 export async function getSongCoverLarge(path: string): Promise<string | null> {
   return (await invokeApi<string | null>('get_song_cover_large', { path })) ?? null
 }
@@ -56,4 +61,22 @@ export async function getSongCoversBatch(paths: string[]): Promise<Record<string
     if (cover) result[path] = cover
   }
   return result
+}
+
+/**
+ * 获取歌手头像（300×300 JPEG base64）。
+ * 后端按歌手名匹配网易云音乐公开歌手图并缓存到本地；未匹配 / 离线时返回 null。
+ */
+export async function getArtistAvatar(artist: string): Promise<string | null> {
+  return (await invokeApi<string | null>('get_artist_avatar', { artist })) ?? null
+}
+
+/** 获取全部自定义歌手头像封面映射：artist_key（小写）→ 选用的歌曲路径 */
+export async function getArtistCovers(): Promise<Record<string, string>> {
+  return (await invokeApi<Record<string, string>>('get_artist_covers')) ?? {}
+}
+
+/** 设置 / 重置歌手头像封面：传该歌手的一首歌曲路径；传 null 恢复默认头像 */
+export async function setArtistCover(artistKey: string, songPath: string | null): Promise<void> {
+  await invokeApi<void>('set_artist_cover', { artistKey, songPath })
 }

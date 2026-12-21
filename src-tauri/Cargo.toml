@@ -1,19 +1,15 @@
 [package]
 name = "jlocal"
-version = "0.11.2"
+version = "1.0.2"
 edition = "2021"
 
 [dependencies]
 # Tauri 框架
-tauri = { version = "2.0", features = ["macos-private-api"] }
+tauri = { version = "2.0", features = ["macos-private-api", "tray-icon", "image-png"] }
 # single-instance：保证同一时间只运行一个实例，再次启动时聚焦已有主窗口
 tauri-plugin-single-instance = "~2.4"
 # dialog：select_folder 命令的文件夹选择器
 tauri-plugin-dialog = "2.0"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = "0.3"
 
 # 序列化
 serde = { version = "1.0", features = ["derive"] }
@@ -29,6 +25,8 @@ lofty = "0.22"  # 音频元数据解析
 symphonia = { git = "https://github.com/M0Rf30/Symphonia", rev = "fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54", features = ["flac", "mp3", "wav", "ogg", "vorbis", "dsd", "alac", "aac"] }  # 音频解码（支持 seek、DSD、ALAC）；pin commit 保证可复现构建
 # kira 音频引擎（cpal 0.17 后端，player.rs 主引擎；解码统一走 DsdDecoder，不用 kira 自带 symphonia）
 kira = { version = "0.12", default-features = false, features = ["cpal"] }
+# 直接使用 cpal 枚举 / 切换输出设备（与 kira 后端同一版本，避免类型不匹配）
+cpal = "0.17"
 # 内置 NCM 解密（仅用于播放时在底层解出原始音频，不暴露 UI）
 ncm2mp3-core = "0.3"
 
@@ -67,6 +65,14 @@ image = "0.25"
 
 # MD5 哈希
 md5 = "0.7"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+block2 = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.61", features = ["Foundation", "Media", "Storage_Streams", "Win32_Foundation", "Win32_System_WinRT"] }
 
 [build-dependencies]
 tauri-build = { version = "2.0", features = [] }

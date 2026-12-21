@@ -10,6 +10,7 @@ pub struct Metadata {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub duration: f64,
+    pub track_number: Option<u32>,
     pub cover: Option<String>,
 }
 
@@ -33,14 +34,15 @@ impl MetadataExtractor {
 
         let duration = properties.duration().as_secs_f64();
 
-        let (title, artist, album) = if let Some(tag) = tagged_file.primary_tag() {
+        let (title, artist, album, track_number) = if let Some(tag) = tagged_file.primary_tag() {
             (
                 tag.title().map(|s| s.to_string()),
                 tag.artist().map(|s| s.to_string()),
                 tag.album().map(|s| s.to_string()),
+                tag.track(),
             )
         } else {
-            (None, None, None)
+            (None, None, None, None)
         };
 
         let cover = Self::extract_cover(&tagged_file);
@@ -50,6 +52,7 @@ impl MetadataExtractor {
             artist,
             album,
             duration,
+            track_number,
             cover,
         })
     }

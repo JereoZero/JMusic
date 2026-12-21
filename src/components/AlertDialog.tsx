@@ -5,6 +5,7 @@ import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { useDialogStore } from '../stores/dialogStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { getOnPrimary } from '../config/themes'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 
 /**
  * 全局确认对话框组件。挂载一次即可，通过 confirmDialog() 编程式触发。
@@ -17,16 +18,14 @@ export default function AlertDialog() {
   const isDanger = options?.variant === 'danger'
   const accent = isDanger ? '#dc2626' : primaryColor
 
-  // ESC 取消、Enter 确认（焦点在按钮上时让浏览器原生 click 触发，避免双重 resolve）
-  // 用 capture 阶段 + stopImmediatePropagation 吞掉 ESC，避免冒泡到其他全局监听器
+  // ESC 走全局分层栈（确认框永远在队列面板 / 详情页之上）
+  useEscapeLayer(open, () => resolve(false))
+
+  // Enter 确认（焦点在按钮上时让浏览器原生 click 触发，避免双重 resolve）
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        resolve(false)
-      } else if (e.key === 'Enter') {
+      if (e.key === 'Enter') {
         const active = document.activeElement
         if (active && active.tagName === 'BUTTON') {
           return
@@ -36,7 +35,6 @@ export default function AlertDialog() {
         resolve(true)
       }
     }
-    // capture 阶段优先于冒泡阶段的 react-hotkeys-hook 监听器
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [open, resolve])

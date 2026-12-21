@@ -27,6 +27,18 @@ pub async fn get_playlist_songs(
     }
 }
 
+/// 返回包含指定歌曲的歌单 ID 列表（用于「正在播放」快捷定位所在歌单）。
+#[tauri::command]
+pub async fn get_playlists_for_song(
+    db: State<'_, Database>,
+    path: String,
+) -> Result<ApiResponse<Vec<String>>, String> {
+    match db.get_playlists_containing_song(&path).await {
+        Ok(ids) => Ok(ApiResponse::ok(ids)),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
 #[tauri::command]
 pub async fn create_playlist(
     db: State<'_, Database>,
@@ -45,6 +57,19 @@ pub async fn rename_playlist(
     name: String,
 ) -> Result<ApiResponse<()>, String> {
     match db.rename_playlist(&id, &name).await {
+        Ok(_) => Ok(ApiResponse::ok(())),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
+/// 切换歌单封面（选歌单内的一首歌作为封面；path 为空恢复默认首曲封面）。
+#[tauri::command]
+pub async fn set_playlist_cover(
+    db: State<'_, Database>,
+    id: String,
+    path: Option<String>,
+) -> Result<ApiResponse<()>, String> {
+    match db.set_playlist_cover(&id, path.as_deref()).await {
         Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e)),
     }

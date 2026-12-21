@@ -65,9 +65,25 @@ export function usePersistedSearch(viewKey: string): [string, (value: string) =>
 }
 
 export { useSongSort } from './useSongSort'
-export type { TitleSortType, ArtistSortType, AlbumSortType, LikeSortType } from './useSongSort'
+export type {
+  TitleSortType,
+  ArtistSortType,
+  AlbumSortType,
+  LikeSortType,
+  PlayCountSortType,
+  DurationSortType,
+} from './useSongSort'
 export { useInView } from './useInView'
 export { useCurrentLyricLine, useCurrentLyricWindow } from './useCurrentLyricLine'
 export type { LyricWindow } from './useCurrentLyricLine'
 export { useUpdateCheck } from './useUpdateCheck'
 export { useScanProgress } from './useScanProgress'
+
+export {
+  useLyricOffsetValue,
+  setLyricOffsetMs,
+  formatLyricOffset,
+  LYRIC_OFFSET_STEP_MS,
+  MIN_LYRIC_OFFSET_MS,
+  MAX_LYRIC_OFFSET_MS,
+} from './useLyricOffset'

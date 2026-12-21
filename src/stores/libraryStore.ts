@@ -6,6 +6,7 @@ import { fileNameFromPath } from '../utils/platform'
 import { mutex } from 'async-mutex-lite'
 import { useOperationLogStore } from './operationLogStore'
 import { clearCoverStoreCache, reloadCurrentCover } from './coverStore'
+import { setHotPlayCountsProvider } from './playQueueStore'
 
 const log = (action: string, detail?: string, error?: string) => {
   useOperationLogStore.getState().log(action, detail, error)
@@ -17,6 +18,7 @@ let fetchOpId = 0
 let fetchLikedOpId = 0
 let fetchHiddenOpId = 0
 let fetchPlayCountsOpId = 0
+let fetchArtistCoversOpId = 0
 
 interface LibraryStore {
   songs: Song[]
@@ -24,6 +26,10 @@ interface LibraryStore {
   hiddenPaths: Set<string>
   /** 每首歌的播放次数（path -> count）；后端 play_counts 是唯一真源，启动时一次性拉取 */
   playCounts: Map<string, number>
+  /** 每首歌最近播放时间（path -> UNIX 毫秒），用于「最近播放」排序 */
+  lastPlayedAt: Map<string, number>
+  /** 自定义歌手头像封面：artistKey（小写）→ 选用的歌曲路径（用该曲专辑封面替换头像） */
+  artistCovers: Record<string, string>
   isLoading: boolean
   error: string | null
   fetchSongs: () => Promise<void>
@@ -31,6 +37,9 @@ interface LibraryStore {
   fetchLikedPaths: () => Promise<void>
   fetchHiddenPaths: () => Promise<void>
   fetchPlayCounts: () => Promise<void>
+  fetchArtistCovers: () => Promise<void>
+  /** 设置 / 重置歌手头像封面：songPath 为 null 时删除映射、恢复默认头像 */
+  setArtistCover: (artistKey: string, songPath: string | null) => Promise<void>
   /** 播放成功后本地 +1，避免为一次计数再查后端 */
   incrementPlayCount: (path: string) => void
   refreshAll: () => Promise<void>
@@ -50,6 +59,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   likedPaths: new Set(),
   hiddenPaths: new Set(),
   playCounts: new Map(),
+  lastPlayedAt: new Map(),
+  artistCovers: {},
   // 初始即为加载中：App 启动 useEffect 会立即 fetchSongs，
   // 设为 true 避免首帧 songs=[] && isLoading=false 时 UI 闪现“暂无歌曲”空状态
   isLoading: true,
@@ -79,6 +90,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     // #3 修复：同时清封面+颜色缓存，并重新加载当前歌曲封面
     clearCoverStoreCache()
     await useLibraryStore.getState().fetchSongs()
+    // 歌曲删除可能触发 artist_covers 外键级联清理，顺带同步自定义歌手封面
+    void useLibraryStore.getState().fetchArtistCovers()
     reloadCurrentCover()
   },
 
@@ -117,7 +130,22 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       for (const [path, count] of Object.entries(counts)) {
         if (count > 0) map.set(path, count)
       }
-      set({ playCounts: map })
+      let lastMap: Map<string, number> = get().lastPlayedAt
+      if (typeof api.getPlayLastPlayed === 'function') {
+        try {
+          const timestamps = await api.getPlayLastPlayed()
+          if (opId === fetchPlayCountsOpId) {
+            lastMap = new Map<string, number>()
+            for (const [path, ts] of Object.entries(timestamps)) {
+              if (ts > 0) lastMap.set(path, ts)
+            }
+          }
+        } catch {
+          // 「最近播放」排序是增强功能，接口失败不影响播放次数展示
+        }
+      }
+      if (opId !== fetchPlayCountsOpId) return
+      set({ playCounts: map, lastPlayedAt: lastMap })
     } catch (error) {
       if (opId !== fetchPlayCountsOpId) return
       const message = error instanceof Error ? error.message : '获取播放次数失败'
@@ -125,11 +153,48 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     }
   },
 
+  fetchArtistCovers: async () => {
+    const opId = ++fetchArtistCoversOpId
+    try {
+      if (typeof api.getArtistCovers !== 'function') return
+      const covers = await api.getArtistCovers()
+      if (opId !== fetchArtistCoversOpId) return
+      set({ artistCovers: covers ?? {} })
+    } catch (error) {
+      // 头像封面是增强显示：接口失败不弹错、不影响曲库加载
+      console.error('Failed to load artist covers:', error)
+    }
+  },
+
+  setArtistCover: async (artistKey: string, songPath: string | null) => {
+    const key = artistKey.trim().toLowerCase()
+    if (!key) return
+    const prev = get().artistCovers
+    const next = { ...prev }
+    if (songPath) next[key] = songPath
+    else delete next[key]
+    set({ artistCovers: next })
+
+    try {
+      await api.setArtistCover(key, songPath)
+    } catch (error) {
+      // 只回滚本次操作的歌手键，避免并发操作其他歌手时互相覆盖
+      const current = { ...get().artistCovers }
+      const previousPath = prev[key]
+      if (previousPath) current[key] = previousPath
+      else delete current[key]
+      set({ artistCovers: current })
+      throw error
+    }
+  },
+
   incrementPlayCount: (path: string) => {
     set((state) => {
       const next = new Map(state.playCounts)
       next.set(path, (next.get(path) ?? 0) + 1)
-      return { playCounts: next }
+      const nextPlayed = new Map(state.lastPlayedAt)
+      nextPlayed.set(path, Date.now())
+      return { playCounts: next, lastPlayedAt: nextPlayed }
     })
   },
 
@@ -147,6 +212,22 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         api.getHiddenPaths(),
         api.getPlayCounts(),
       ])
+      let lastPlayedRecord: Record<string, number> | null = null
+      if (typeof api.getPlayLastPlayed === 'function') {
+        try {
+          lastPlayedRecord = await api.getPlayLastPlayed()
+        } catch {
+          // 忽略：最近播放时间失败不影响主刷新
+        }
+      }
+      let artistCoverRecord: Record<string, string> | null = null
+      if (typeof api.getArtistCovers === 'function') {
+        try {
+          artistCoverRecord = await api.getArtistCovers()
+        } catch {
+          // 忽略：自定义歌手头像封面失败不影响主刷新
+        }
+      }
       // 各自检查 opId，仅更新未被新请求覆盖的部分
       set((state) => ({
         songs: songsOpId === fetchOpId ? songs : state.songs,
@@ -160,6 +241,11 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
                 >
               )
             : state.playCounts,
+        lastPlayedAt:
+          playCountsOpId === fetchPlayCountsOpId && lastPlayedRecord
+            ? new Map(Object.entries(lastPlayedRecord).filter(([, ts]) => ts > 0))
+            : state.lastPlayedAt,
+        artistCovers: artistCoverRecord ? artistCoverRecord : state.artistCovers,
       }))
       toast.success('刷新成功')
     } catch (error) {
@@ -342,3 +428,6 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     }
   },
 }))
+
+// 让随机热播能同步读到最新播放次数（由 libraryStore 主动注册，避免静态循环依赖）
+setHotPlayCountsProvider(() => useLibraryStore.getState().playCounts)

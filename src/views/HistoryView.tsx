@@ -13,6 +13,7 @@ import { filterByQuery } from '../utils/songUtils'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useSongSort, useDebouncedValue, usePersistedSearch } from '../hooks'
+import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { handleError } from '../utils/errorHandler'
 
 export default function HistoryView() {
@@ -22,8 +23,9 @@ export default function HistoryView() {
   const searchQuery = useDebouncedValue(searchInput, 300)
   const loadOpIdRef = useRef(0)
 
-  const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
+  const { listRef, currentSong, locateCurrent } = useLocateCurrentSong()
+  const currentSongPath = currentSong?.path ?? null
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const { likedPaths, hiddenPaths, toggleLike, toggleHidden, batchToggleLike, batchToggleHidden } =
     useLibraryStore(
@@ -79,41 +81,67 @@ export default function HistoryView() {
   }, [currentSongPath, loadPlayHistory])
   /* eslint-enable react-hooks/exhaustive-deps */
 
+  const visibleHistory = useMemo(
+    () => playHistory.filter((item) => !hiddenPaths.has(item.path)),
+    [playHistory, hiddenPaths]
+  )
+  // 正在播放的歌曲固定显示在第一位（尚未写入历史时也显示）；
+  // 历史里同路径的旧记录先剔除，避免当前歌曲在列表里重复出现。
+  const pinnedCurrentSong = useMemo(() => {
+    if (!currentSong) return null
+    if (hiddenPaths.has(currentSong.path)) return null
+    return filterByQuery([currentSong], searchQuery).length > 0 ? currentSong : null
+  }, [currentSong, hiddenPaths, searchQuery])
+
   const filteredHistory = useMemo(() => {
-    const visibleHistory = playHistory.filter((item) => !hiddenPaths.has(item.path))
-    return filterByQuery(visibleHistory, searchQuery).map(playHistoryToSong)
-  }, [playHistory, searchQuery, hiddenPaths])
+    const base = filterByQuery(visibleHistory, searchQuery).map(playHistoryToSong)
+    if (!pinnedCurrentSong) return base
+    return base.filter((song) => song.path !== pinnedCurrentSong.path)
+  }, [visibleHistory, searchQuery, pinnedCurrentSong])
 
   const {
     sortedItems: filteredAndSortedSongs,
     titleSort,
     artistSort,
     albumSort,
+    durationSort,
     handleTitleSort,
     handleArtistSort,
     handleAlbumSort,
-  } = useSongSort(filteredHistory, undefined, 'history')
+    handleDurationSort,
+  } = useSongSort(filteredHistory, undefined, 'history', undefined)
+
+  const displayedSongs = useMemo(
+    () =>
+      pinnedCurrentSong ? [pinnedCurrentSong, ...filteredAndSortedSongs] : filteredAndSortedSongs,
+    [pinnedCurrentSong, filteredAndSortedSongs]
+  )
+  const totalHistoryCount = Math.max(visibleHistory.length, displayedSongs.length)
 
   const handlePlayFromHistory = useCallback(
     (song: Song) => {
-      playSong(song, filteredAndSortedSongs, 'history')
+      playSong(song, displayedSongs, 'history')
     },
-    [playSong, filteredAndSortedSongs]
+    [playSong, displayedSongs]
   )
 
   return (
     <div className="h-full flex flex-col select-none">
       <ViewHeader
         title="播放历史"
-        count={filteredAndSortedSongs.length}
+        count={displayedSongs.length}
+        totalCount={totalHistoryCount}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         onRefresh={loadPlayHistory}
         isLoading={isLoading}
+        onLocateCurrent={locateCurrent}
+        locateTooltip="定位到正在播放的歌曲"
       />
 
       <SongList
-        songs={filteredAndSortedSongs}
+        ref={listRef}
+        songs={displayedSongs}
         currentSongPath={currentSongPath}
         likedPaths={likedPaths}
         hiddenPaths={hiddenPaths}
@@ -127,6 +155,9 @@ export default function HistoryView() {
         onTitleSort={handleTitleSort}
         onArtistSort={handleArtistSort}
         onAlbumSort={handleAlbumSort}
+        onDurationSort={handleDurationSort}
+        durationSort={durationSort}
+        searchQuery={searchQuery}
         titleSort={titleSort}
         artistSort={artistSort}
         albumSort={albumSort}

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { usePlayerStore } from '../playerStore'
-import { usePlayQueueStore } from '../playQueueStore'
+import { usePlayQueueStore, usePlayerSettingsStore } from '../playQueueStore'
 import { useLibraryStore } from '../libraryStore'
 import type { Song } from '../../types'
 
@@ -26,7 +26,22 @@ const { mockApi } = vi.hoisted(() => ({
     addPlayHistory: vi.fn().mockResolvedValue(undefined),
     getSongs: vi.fn().mockResolvedValue([]),
     getLikedSongs: vi.fn().mockResolvedValue({ songs: [] }),
+    getHiddenPaths: vi.fn().mockResolvedValue([]),
+    getPlaylistSongs: vi.fn().mockResolvedValue([]),
+    getPlayHistory: vi.fn().mockResolvedValue([]),
+    getLastPlayedSong: vi.fn().mockResolvedValue(null),
     updateMediaSession: vi.fn(),
+    // 新增：系统媒体控制 / Gapless / 外部文件
+    updateMediaControls: vi.fn().mockResolvedValue(undefined),
+    clearMediaControls: vi.fn().mockResolvedValue(undefined),
+    prepareNextSong: vi.fn().mockResolvedValue(undefined),
+    getPlaybackSettings: vi.fn().mockResolvedValue({
+      gapless: true,
+      replay_gain_mode: 'off',
+      output_device: null,
+    }),
+    playExternalFile: vi.fn().mockResolvedValue(undefined),
+    takePendingOpenFiles: vi.fn().mockResolvedValue([]),
   },
 }))
 
@@ -476,10 +491,23 @@ describe('playerStore - playSongAtIndex', () => {
 })
 
 describe('playerStore - playRandomSong', () => {
+  beforeEach(() => {
+    // afterEach 的 restoreAllMocks 会清掉模块级 vi.fn 的默认实现，这里恢复基础返回值
+    mockApi.getSongs.mockResolvedValue([])
+    mockApi.getLikedSongs.mockResolvedValue({ songs: [] })
+    mockApi.getHiddenPaths.mockResolvedValue([])
+    usePlayQueueStore.setState({ queueSourceKey: null })
+  })
+
   it('should play a random song from liked songs if available', async () => {
     const likedSongs = makeQueue(10)
     mockApi.getLikedSongs.mockResolvedValueOnce({ songs: likedSongs })
-    usePlayQueueStore.setState({ queueSource: 'liked' })
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'liked',
+    })
 
     await usePlayerStore.getState().playRandomSong()
 
@@ -490,7 +518,12 @@ describe('playerStore - playRandomSong', () => {
   it('should fall back to all songs if liked list empty', async () => {
     mockApi.getLikedSongs.mockResolvedValueOnce({ songs: [] })
     mockApi.getSongs.mockResolvedValueOnce(makeQueue(5))
-    usePlayQueueStore.setState({ queueSource: 'liked' })
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'liked',
+    })
 
     await usePlayerStore.getState().playRandomSong()
 
@@ -503,9 +536,14 @@ describe('playerStore - restoreLastSong', () => {
   it('should restore last song in paused state', async () => {
     const songs = makeQueue(5)
     mockApi.getSongs.mockResolvedValueOnce(songs)
+    usePlayerStore.setState({ currentSong: null, isPlaying: false })
     usePlayQueueStore.setState({
       lastSongPath: '/music/3.mp3',
       queueSource: 'local',
+      queueSourceKey: null,
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
     })
 
     await usePlayerStore.getState().restoreLastSong()
@@ -676,5 +714,128 @@ describe('playerStore - 播放失败回滚与清空队列', () => {
     expect(usePlayQueueStore.getState().queue).toHaveLength(0)
     expect(usePlayerStore.getState().currentSong).toBeNull()
     expect(usePlayerStore.getState().isPlaying).toBe(false)
+  })
+})
+
+describe('playerStore - 队列优先、快照恢复与重排', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockApi.playSong.mockResolvedValue(undefined)
+    mockApi.getSongs.mockResolvedValue([])
+    mockApi.getLikedSongs.mockResolvedValue({ songs: [] })
+    mockApi.getHiddenPaths.mockResolvedValue([])
+    mockApi.getPlaylistSongs.mockResolvedValue([])
+    mockApi.getPlayHistory.mockResolvedValue([])
+    mockApi.getLastPlayedSong.mockResolvedValue(null)
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+    useLibraryStore.setState({ songs: [], hiddenPaths: new Set() })
+    usePlayerStore.setState({ currentSong: null, isPlaying: false, currentTime: 0, duration: 0 })
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      queueSource: 'local',
+      queueSourceKey: null,
+      lastSongPath: null,
+      currentIndex: -1,
+    })
+  })
+
+  it('无当前曲但有预填队列时，togglePlay 从队列第一首开始而不是重新随机', async () => {
+    const songs = makeQueue(3)
+    usePlayQueueStore.setState({
+      queue: [...songs],
+      originalQueue: [...songs],
+      currentIndex: -1,
+      queueSource: 'playlist',
+      queueSourceKey: 'p1',
+    })
+
+    await usePlayerStore.getState().togglePlay()
+
+    expect(mockApi.playSong).toHaveBeenCalledWith('/music/1.mp3')
+    expect(usePlayerStore.getState().currentSong?.id).toBe('1')
+    expect(usePlayQueueStore.getState().currentIndex).toBe(0)
+    expect(usePlayQueueStore.getState().queueSourceKey).toBe('p1')
+  })
+
+  it('restoreLastSong 优先恢复持久化队列快照（保留专辑顺序、来源与上下文键）', async () => {
+    const songs = makeQueue(3)
+    mockApi.getSongs.mockResolvedValue(songs)
+    const customOrder = [songs[2], songs[0], songs[1]]
+    usePlayQueueStore.setState({
+      queue: [...customOrder],
+      originalQueue: [...customOrder],
+      currentIndex: 0,
+      queueSource: 'album',
+      queueSourceKey: '周杰伦|叶惠美',
+      lastSongPath: songs[2].path,
+    })
+
+    await usePlayerStore.getState().restoreLastSong()
+
+    const q = usePlayQueueStore.getState()
+    expect(q.queue.map((s) => s.id)).toEqual(['3', '1', '2'])
+    expect(q.originalQueue.map((s) => s.id)).toEqual(['3', '1', '2'])
+    expect(q.currentIndex).toBe(0)
+    expect(q.queueSource).toBe('album')
+    expect(q.queueSourceKey).toBe('周杰伦|叶惠美')
+    expect(usePlayerStore.getState().currentSong?.id).toBe('3')
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
+    expect(mockApi.playSong).not.toHaveBeenCalled()
+  })
+
+  it('旧版无快照时按歌单来源重建，并过滤隐藏歌曲', async () => {
+    const songs = makeQueue(3)
+    mockApi.getSongs.mockResolvedValue(songs)
+    mockApi.getHiddenPaths.mockResolvedValue(['/music/2.mp3'])
+    mockApi.getPlaylistSongs.mockResolvedValue([songs[0], songs[1], songs[2]])
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'playlist',
+      queueSourceKey: 'p1',
+      lastSongPath: '/music/3.mp3',
+    })
+
+    await usePlayerStore.getState().restoreLastSong()
+
+    const q = usePlayQueueStore.getState()
+    expect(mockApi.getPlaylistSongs).toHaveBeenCalledWith('p1')
+    expect(q.queue.map((s) => s.id)).toEqual(['1', '3'])
+    expect(q.currentIndex).toBe(1)
+    expect(q.queueSource).toBe('playlist')
+    expect(q.queueSourceKey).toBe('p1')
+    expect(usePlayerStore.getState().currentSong?.id).toBe('3')
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
+  })
+
+  it('顺序模式下列表重新排序后，点击同一批歌曲会同步最新队列顺序', async () => {
+    const songs = makeQueue(3)
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    const reordered = [songs[2], songs[1], songs[0]]
+
+    await usePlayerStore.getState().playSong(songs[0], reordered, 'local')
+
+    const q = usePlayQueueStore.getState()
+    expect(q.queue.map((s) => s.id)).toEqual(['3', '2', '1'])
+    expect(q.originalQueue.map((s) => s.id)).toEqual(['3', '2', '1'])
+    expect(q.currentIndex).toBe(2)
+    expect(usePlayerStore.getState().currentSong?.id).toBe('1')
+  })
+
+  it('随机模式下列表顺序变化只同步 originalQueue，不重新洗牌当前队列', async () => {
+    const songs = makeQueue(3)
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
+    await usePlayerStore.getState().playSong(songs[1], songs, 'album', 'al')
+    const shuffledQueue = usePlayQueueStore.getState().queue.map((s) => s.path)
+    const reordered = [songs[2], songs[1], songs[0]]
+
+    await usePlayerStore.getState().playSong(songs[0], reordered, 'album', 'al')
+
+    const q = usePlayQueueStore.getState()
+    expect(q.queue.map((s) => s.path)).toEqual(shuffledQueue)
+    expect(q.originalQueue.map((s) => s.id)).toEqual(['3', '2', '1'])
+    expect(usePlayerStore.getState().currentSong?.id).toBe('1')
   })
 })

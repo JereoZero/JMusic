@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
+import { createRef } from 'react'
 import { render, act, screen, fireEvent } from '../../test/utils'
-import SongList from '../SongList'
+import SongList, { type SongListHandle } from '../SongList'
 import type { Song } from '../../types'
 import { APP_CONFIG } from '../../config'
 
@@ -151,6 +152,47 @@ describe('SongList 排序表头', () => {
     fireEvent.click(screen.getByRole('button', { name: '歌手名' }))
     expect(onArtistSort).toHaveBeenCalledTimes(1)
   })
+
+  it('「播放次数」表头可点击排序并显示方向箭头', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    const onPlayCountSort = vi.fn()
+
+    const { rerender } = render(
+      <SongList
+        songs={makeSongs(3)}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+        playCounts={new Map([['/music/song-0.mp3', 7]])}
+        showPlayCount
+        onPlayCountSort={onPlayCountSort}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '播放次数' }))
+    expect(onPlayCountSort).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <SongList
+        songs={makeSongs(3)}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+        playCounts={new Map([['/music/song-0.mp3', 7]])}
+        showPlayCount
+        onPlayCountSort={onPlayCountSort}
+        playCountSort="count-desc"
+      />
+    )
+    expect(screen.getByRole('button', { name: /播放次数/ })).toHaveTextContent('↓')
+  })
 })
 
 describe('SongList 播放次数列', () => {
@@ -259,5 +301,112 @@ describe('SongList 批量选择', () => {
       'aria-checked',
       'true'
     )
+  })
+})
+
+describe('SongList 批量选择增强', () => {
+  it('支持全选、反选与清空选择，且清空后仍保留多选模式', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+
+    render(
+      <SongList
+        songs={makeSongs(4)}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '批量选择歌曲' }))
+    fireEvent.click(screen.getByRole('button', { name: '全选' }))
+    expect(screen.getByText('已选 4 首')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '反选' }))
+    expect(screen.getByText('多选模式')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '全选' }))
+    expect(screen.getByText('已选 4 首')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '清空选择' }))
+    expect(screen.getByText('多选模式')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择「歌曲 1」' }))
+    fireEvent.click(screen.getByRole('button', { name: '反选' }))
+    expect(screen.getByText('已选 3 首')).toBeInTheDocument()
+  })
+})
+
+describe('SongList 正在播放定位与表头提示', () => {
+  it('通过 ref.scrollToPath 定位到目标歌曲并高亮，找不到返回 false', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    const ref = createRef<SongListHandle>()
+    const { container } = render(
+      <SongList
+        ref={ref}
+        songs={makeSongs(SONG_COUNT)}
+        currentSongPath="/music/song-1.mp3"
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+      />
+    )
+    expect(ref.current?.scrollToPath('/music/not-exist.mp3')).toBe(false)
+    act(() => {
+      expect(ref.current?.scrollToPath('/music/song-1.mp3')).toBe(true)
+    })
+    // 定位后请求滚动，并给目标行加上脉冲高亮
+    expect(Element.prototype.scrollTo).toHaveBeenCalled()
+    expect(container.querySelector('.song-locate-pulse')).not.toBeNull()
+  })
+
+  it('点击表头最右侧时长图标可触发时长排序，且不再显示更多排序栏', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    const onDurationSort = vi.fn()
+    render(
+      <SongList
+        songs={makeSongs(3)}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+        onTitleSort={vi.fn()}
+        onDurationSort={onDurationSort}
+      />
+    )
+    expect(screen.queryByText('更多排序')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '按歌曲时长排序' }))
+    expect(onDurationSort).toHaveBeenCalledTimes(1)
+  })
+
+  it('表头图标列带有悬停文字提示', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    render(
+      <SongList
+        songs={makeSongs(3)}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+        onTitleSort={vi.fn()}
+        onDurationSort={vi.fn()}
+      />
+    )
+    const hints = screen.getAllByRole('tooltip').map((el) => el.textContent)
+    expect(hints).toContain('添加到歌单')
+    expect(hints).toContain('我喜欢')
+    expect(hints).toContain('隐藏歌曲')
+    expect(hints).toContain('歌曲时长 · 点击排序')
   })
 })

@@ -11,6 +11,7 @@ import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 import { albumKeyOfSong } from '../utils/albums'
 import { artistKeyOfName, parseArtists } from '../utils/artists'
+import HighlightText from './HighlightText'
 import { getSongListGridColumns, type SongListColumnConfig } from './songListColumns'
 
 /** 行内「歌手 / 专辑」跳转链接的通用样式：平时与次要文字一致，hover 才显出可点性 */
@@ -31,11 +32,15 @@ function isSupportedFormat(path: string): boolean {
 
 export interface SongItemProps {
   song: Song
+  /** 当前搜索词：高亮歌名 / 歌手 / 专辑命中片段 */
+  searchQuery?: string
   index: number
   isCurrent: boolean
   isLiked: boolean
   isHidden: boolean
   isSelected?: boolean
+  /** 刚通过「正在播放」定位到这一行：短暂脉冲高亮 */
+  isLocateTarget?: boolean
   /** 播放次数（仅本地音乐列表传入并显示；未传时不渲染这一列） */
   playCount?: number
   /** 多选模式：整行点击 = 勾选/取消勾选，行首显示复选框 */
@@ -56,11 +61,13 @@ export interface SongItemProps {
 
 const SongItem = memo(function SongItem({
   song,
+  searchQuery,
   index,
   isCurrent,
   isLiked,
   isHidden,
   isSelected = false,
+  isLocateTarget = false,
   playCount,
   selectionMode = false,
   onToggleSelect,
@@ -153,6 +160,7 @@ const SongItem = memo(function SongItem({
         'song-item m3-state group grid items-center mx-2 rounded-[16px]',
         'cursor-pointer',
         isCurrent && 'bg-white/[0.06]',
+        isLocateTarget && 'song-locate-pulse',
         !isPlayable && 'opacity-50'
       )}
       style={{
@@ -262,7 +270,7 @@ const SongItem = memo(function SongItem({
         <div className="min-w-0 flex-1 overflow-hidden">
           <div className="text-[13px] font-medium truncate flex items-center gap-2 leading-tight">
             <span className="truncate" style={{ color: isCurrent ? primaryColor : undefined }}>
-              {song.title}
+              <HighlightText text={song.title} query={searchQuery} />
             </span>
             {!isPlayable && (
               <span className="flex items-center gap-1 text-[10px] font-medium text-red-400 bg-red-400/10 px-1.5 py-0.5 rounded flex-shrink-0">
@@ -282,7 +290,7 @@ const SongItem = memo(function SongItem({
                   title={`查看歌手 ${name} 的全部歌曲`}
                   aria-label={`查看歌手 ${name} 的全部歌曲`}
                 >
-                  {name}
+                  <HighlightText text={name} query={searchQuery} />
                 </button>
               </span>
             ))}
@@ -299,7 +307,7 @@ const SongItem = memo(function SongItem({
             title={`查看专辑 ${albumName}`}
             aria-label={`查看专辑 ${albumName}`}
           >
-            {albumName}
+            <HighlightText text={albumName} query={searchQuery} />
           </button>
         ) : (
           <span className="text-[11px] text-zinc-600 truncate block">-</span>

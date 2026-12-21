@@ -1,0 +1,43 @@
+import { describe, it, expect, vi } from 'vitest'
+import { render, screen, fireEvent, act } from '../../../test/utils'
+import PlaybackControls from '../PlaybackControls'
+
+const baseProps = {
+  isPlaying: false,
+  onTogglePlay: vi.fn(),
+  onPlayPrev: vi.fn(),
+  onPlayNext: vi.fn(),
+  onCycleMode: vi.fn(),
+}
+
+describe('PlaybackControls 随机热播', () => {
+  it('hot 模式只显示火苗图标与「随机热播」标签（不叠加随机箭头）', () => {
+    render(<PlaybackControls {...baseProps} playMode="hot" />)
+    const btn = screen.getByRole('button', { name: '随机热播' })
+    const icon = btn.querySelector('[data-mode-icon="hot"]')
+    expect(icon).not.toBeNull()
+    expect(icon?.classList.contains('lucide-flame')).toBe(true)
+    expect(btn.querySelectorAll('svg')).toHaveLength(1)
+    expect(btn.style.color).not.toBe('')
+    fireEvent.click(btn)
+    expect(baseProps.onCycleMode).toHaveBeenCalledTimes(1)
+  })
+
+  it('悬停超过 0.5 秒后追加权重解释', () => {
+    vi.useFakeTimers()
+    try {
+      render(<PlaybackControls {...baseProps} playMode="hot" />)
+      const btn = screen.getByRole('button', { name: '随机热播' })
+      fireEvent.mouseEnter(btn)
+      // 控件组里有多个 Tooltip，第一个是播放模式按钮
+      const tip = screen.getAllByRole('tooltip')[0]
+      expect(tip.textContent).toBe('随机热播')
+      act(() => {
+        vi.advanceTimersByTime(500)
+      })
+      expect(tip.textContent).toBe('随机热播增加高播放次数歌曲的权重')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

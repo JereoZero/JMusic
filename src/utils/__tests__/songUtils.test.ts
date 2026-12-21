@@ -57,6 +57,44 @@ describe('filterSongs', () => {
     expect(result).toHaveLength(3)
   })
 
+  it('should match pinyin full spelling and initials', () => {
+    expect(filterSongs(songs, 'qingtian').map((s) => s.id)).toEqual(['2'])
+    expect(filterSongs(songs, 'qing tian').map((s) => s.id)).toEqual(['2'])
+    expect(filterSongs(songs, 'qt').map((s) => s.id)).toEqual(['2'])
+    expect(filterSongs(songs, 'zjl')).toHaveLength(3)
+    expect(filterSongs(songs, 'yhm').map((s) => s.id)).toEqual(['2'])
+    expect(filterSongs(songs, 'qilixiang').map((s) => s.id)).toEqual(['3'])
+  })
+
+  it('should match pinyin for mixed Chinese-English text', () => {
+    const mixed = [
+      createSong({ id: '1', title: '夜曲', artist: '周杰伦 Jay', album: '十一月的肖邦' }),
+      createSong({ id: '2', title: 'Lemon', artist: 'Kenshi Yonezu', album: 'BOOTLEG' }),
+    ]
+    expect(filterSongs(mixed, 'zhoujielun').map((s) => s.id)).toEqual(['1'])
+    expect(filterSongs(mixed, 'syydxb').map((s) => s.id)).toEqual(['1'])
+    expect(filterSongs(mixed, 'kenshi').map((s) => s.id)).toEqual(['2'])
+  })
+
+  it('should match pinyin full spelling and initials', () => {
+    expect(filterSongs(songs, 'qingtian').map((s) => s.id)).toEqual(['2'])
+    expect(filterSongs(songs, 'qing tian').map((s) => s.id)).toEqual(['2'])
+    expect(filterSongs(songs, 'qt').map((s) => s.id)).toEqual(['2'])
+    expect(filterSongs(songs, 'zjl')).toHaveLength(3)
+    expect(filterSongs(songs, 'yhm').map((s) => s.id)).toEqual(['2'])
+    expect(filterSongs(songs, 'qilixiang').map((s) => s.id)).toEqual(['3'])
+  })
+
+  it('should match pinyin for mixed Chinese-English text', () => {
+    const mixed = [
+      createSong({ id: '1', title: '夜曲', artist: '周杰伦 Jay', album: '十一月的肖邦' }),
+      createSong({ id: '2', title: 'Lemon', artist: 'Kenshi Yonezu', album: 'BOOTLEG' }),
+    ]
+    expect(filterSongs(mixed, 'zhoujielun').map((s) => s.id)).toEqual(['1'])
+    expect(filterSongs(mixed, 'syydxb').map((s) => s.id)).toEqual(['1'])
+    expect(filterSongs(mixed, 'kenshi').map((s) => s.id)).toEqual(['2'])
+  })
+
   it('should return empty array when no match', () => {
     const result = filterSongs(songs, '不存在歌曲')
     expect(result).toHaveLength(0)
@@ -85,6 +123,26 @@ describe('filterByQuery', () => {
   it('should handle missing fields gracefully', () => {
     const result = filterByQuery(items, 'Artist Z')
     expect(result).toHaveLength(1)
+  })
+
+  it('should match pinyin in history-like queries', () => {
+    const historyItems = [
+      { title: '晴天', artist: '周杰伦', album: '叶惠美' },
+      { title: '起风了', artist: '买辣椒也用券', album: '起风了' },
+    ]
+    expect(filterByQuery(historyItems, 'qingtian').map((i) => i.title)).toEqual(['晴天'])
+    expect(filterByQuery(historyItems, 'zjl').map((i) => i.title)).toEqual(['晴天'])
+    expect(filterByQuery(historyItems, 'qfl').map((i) => i.title)).toEqual(['起风了'])
+  })
+
+  it('should match pinyin in history-like queries', () => {
+    const historyItems = [
+      { title: '晴天', artist: '周杰伦', album: '叶惠美' },
+      { title: '起风了', artist: '买辣椒也用券', album: '起风了' },
+    ]
+    expect(filterByQuery(historyItems, 'qingtian').map((i) => i.title)).toEqual(['晴天'])
+    expect(filterByQuery(historyItems, 'zjl').map((i) => i.title)).toEqual(['晴天'])
+    expect(filterByQuery(historyItems, 'qfl').map((i) => i.title)).toEqual(['起风了'])
   })
 
   it('should return all when query is empty', () => {

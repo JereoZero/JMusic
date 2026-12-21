@@ -319,6 +319,67 @@ pub fn cleanup_orphan_thumbnails(valid_paths: &[String]) -> usize {
     removed
 }
 
+/// 缩略图缓存默认上限：256 MB。超出时在扫描结束后按修改时间从旧到新淘汰，
+/// 避免万首级曲库长期使用后缓存无限增长；不触碰 DB，纯文件级清理。
+pub const MAX_THUMBNAIL_CACHE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// 把指定缓存目录控制在 `max_bytes` 以内，返回被淘汰的文件数（仅删除缩略图文件）。
+pub fn enforce_thumbnail_cache_limit_in_dir(dir: &std::path::Path, max_bytes: u64) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut total: u64 = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+        total = total.saturating_add(meta.len());
+        files.push((path, meta.len(), modified));
+    }
+    if total <= max_bytes {
+        return 0;
+    }
+    files.sort_by_key(|(_, _, modified)| *modified);
+    let mut removed = 0usize;
+    for (path, size, _) in files {
+        if total <= max_bytes {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// 对默认缩略图目录执行容量上限淘汰（扫描结束时调用）。
+pub fn enforce_thumbnail_cache_limit() -> usize {
+    match get_thumbnails_dir() {
+        Ok(dir) => {
+            let removed = enforce_thumbnail_cache_limit_in_dir(&dir, MAX_THUMBNAIL_CACHE_BYTES);
+            if removed > 0 {
+                tracing::info!(
+                    "Thumbnail cache exceeded {} MB, evicted {} oldest file(s)",
+                    MAX_THUMBNAIL_CACHE_BYTES / (1024 * 1024),
+                    removed
+                );
+            }
+            removed
+        }
+        Err(e) => {
+            tracing::warn!("enforce_thumbnail_cache_limit: {}", e);
+            0
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -484,5 +545,21 @@ mod tests {
 
         // 清理
         let _ = fs::remove_file(&temp_file);
+    }
+
+    #[test]
+    fn test_enforce_thumbnail_cache_limit_evicts_oldest() {
+        let dir = tempfile::TempDir::new().unwrap();
+        for i in 0..5 {
+            fs::write(dir.path().join(format!("thumb_{i}.jpg")), vec![0u8; 100]).unwrap();
+        }
+        let removed = enforce_thumbnail_cache_limit_in_dir(dir.path(), 250);
+        assert!(removed >= 3, "应至少淘汰 3 个文件，实际 {removed}");
+        let remaining: u64 = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.metadata().unwrap().len())
+            .sum();
+        assert!(remaining <= 250);
     }
 }

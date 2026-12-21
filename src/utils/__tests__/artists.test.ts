@@ -200,6 +200,18 @@ describe('filterArtists', () => {
     expect(filterArtists(artists, 'kenshi')).toHaveLength(1)
     expect(filterArtists(artists, '不存在')).toHaveLength(0)
   })
+
+  it('支持拼音全拼与首字母过滤歌手', () => {
+    expect(filterArtists(artists, 'zhoujielun').map((a) => a.name)).toEqual(
+      filterArtists(artists, '周杰伦').map((a) => a.name)
+    )
+    expect(filterArtists(artists, 'zjl').map((a) => a.name)).toEqual(
+      filterArtists(artists, '周杰伦').map((a) => a.name)
+    )
+    expect(filterArtists(artists, 'fyq').map((a) => a.name)).toEqual(
+      filterArtists(artists, '费玉清').map((a) => a.name)
+    )
+  })
 })
 
 describe('sortArtists', () => {

@@ -1,17 +1,22 @@
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
+import { colord } from 'colord'
 import { Minimize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { cn } from '../../utils/cn'
 import { getOnPrimary } from '../../config/themes'
 import { formatDuration } from '../../utils/format'
 import Tooltip from '../Tooltip'
 import ProgressBar from './ProgressBar'
+import type { FlatLyricsPalette } from '../../utils/lyricsPalette'
+import CrossfadeImage from '../CrossfadeImage'
+
+export type FlatLyricsVariant = 'flat' | 'fx'
 
 export interface LyricsWindowsImmersiveProps {
-  bgColor: string
+  /** flat = Win 版 · 液态玻璃；fx = 液态玻璃特效 */
+  variant?: FlatLyricsVariant
+  /** 由专辑封面主色 + 强调色派生的专辑色板（作为液态玻璃底层的染色） */
+  palette: FlatLyricsPalette
   accent: string
-  accentSoft: string
-  accentGlow: string
-  accentBorder: string
   styleVars: CSSProperties
   coverSrc: string | null
   title: string
@@ -32,24 +37,25 @@ export interface LyricsWindowsImmersiveProps {
   onSeek: (time: number) => void | Promise<void>
   lyricsPane: ReactNode
   controls: ReactNode
+  actions?: ReactNode
+  styleSwitcher?: ReactNode
   fontMenuPortal: ReactNode
 }
 
 /**
- * 沉浸歌词 · Windows 适配版
+ * 沉浸歌词 · Win 版 / 液态特效（0.15.1.10 液态玻璃重设计）
  *
- * 与 macOS 原版（黑胶舞台 / 斜切玻璃 / 光晕）分开渲染：
- * - 适配 Windows 原生标题栏：不依赖无边框全屏舞台，顶部保留克制的内容头部
- * - Fluent 风格：专辑色暗底 + 静态模糊封面 + 干净的圆角亚克力面板，没有旋转黑胶与斜切光带
- * - 全 flex 布局（头部 / 主体 / 底部播放条），避免绝对定位在 900×600 最小窗口下互相遮挡
- * - 动效只用 opacity / transform，静态模糊图不参与动画
+ * 设计方向：
+ * - flat：结构清晰的左侧液态玻璃封面 + 信息卡 + 右侧整块弧形玻璃歌词舞台 + 底部玻璃胶囊播放条；
+ *   背景用专辑色渐变 + 缓慢漂移的液体光球 / 焦散，不再使用实色平涂色块
+ * - fx：在同一套玻璃版式上叠加棱彩折射环、流动玻璃色带、棱镜色散文字回声与液态铬面扫光
+ * - 当前歌词由 renderLyricsPane 渲染成超大字；其余歌词保持小而克制
+ * - 右上角玻璃小圆点切换歌词格式；暂停时冻结全部背景动效
  */
 export default function LyricsWindowsImmersive({
-  bgColor,
+  variant = 'flat',
+  palette,
   accent,
-  accentSoft,
-  accentGlow,
-  accentBorder,
   styleVars,
   coverSrc,
   title,
@@ -70,86 +76,172 @@ export default function LyricsWindowsImmersive({
   onSeek,
   lyricsPane,
   controls,
+  actions,
+  styleSwitcher,
   fontMenuPortal,
 }: LyricsWindowsImmersiveProps) {
+  const isFx = variant === 'fx'
   const isPaused = !isPlaying
-  const coverSize = 'clamp(190px, 34vh, 330px)'
-  const onPrimary = getOnPrimary(accent)
+  const coverSize = 'clamp(150px, 29vh, 300px)'
+  const accentSoft = colord(accent).alpha(0.26).toRgbString()
+  const accentGlow = colord(accent).alpha(0.36).toRgbString()
+  const accentBorder = colord(accent).alpha(0.28).toRgbString()
+  const accentText = colord(accent).lighten(0.34).saturate(0.06).toRgbString()
+  // 播放主按钮在专辑色基础上再提亮一档，避免深色专辑下按钮发暗
+  const playAccent = colord(accent).lighten(0.26).saturate(0.12).toHex()
+  const panelGlass = colord(palette.panel)
+    .alpha(isFx ? 0.2 : 0.16)
+    .toRgbString()
+  const dockGlass = colord(palette.dock).alpha(0.24).toRgbString()
 
   return (
     <div
       data-lyrics-mode="immersive"
-      data-lyrics-style="windows"
+      data-lyrics-style={isFx ? 'flat-fx' : 'windows'}
+      data-lyrics-playing={isPlaying ? 'true' : 'false'}
       data-drag-region
       className={cn(
         'fixed inset-0 z-[90] overflow-hidden select-none',
         leaving ? 'lyrics-win-leave' : 'lyrics-win-enter',
         closing && 'opacity-0 pointer-events-none'
       )}
-      style={styleVars}
+      style={{
+        ...styleVars,
+        backgroundColor: palette.canvas,
+        backgroundImage: `radial-gradient(82% 90% at 6% 8%, ${colord(palette.panel).alpha(0.72).toRgbString()} 0%, transparent 58%), radial-gradient(76% 86% at 98% 2%, ${accentSoft} 0%, transparent 56%), linear-gradient(135deg, ${palette.canvas} 0%, ${palette.band} 46%, ${palette.panel} 100%)`,
+      }}
     >
-      {/* 1. 深色底 + 专辑主色斜向渐变 */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[#080a0f]" />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 transition-colors duration-700"
-        style={{
-          background: `linear-gradient(132deg, ${bgColor} 0%, #0b0e15 48%, #07090d 100%)`,
-          opacity: 0.94,
-        }}
-      />
-
-      {/* 2. 封面静态模糊：只做一次滤镜成像，不参与逐帧动画 */}
+      {/* 0. 模糊封面环境光：把专辑封面的紫/橙/粉带进 Win / FX 的玻璃底色 */}
       {coverSrc && (
-        <img
-          key={`win-${title}`}
+        <CrossfadeImage
+          aria-hidden="true"
           src={`data:image/jpeg;base64,${coverSrc}`}
           alt=""
-          aria-hidden="true"
           draggable={false}
-          className="lyrics-win-bg pointer-events-none absolute inset-[-14%] h-[128%] w-[128%] object-cover"
+          className="pointer-events-none absolute inset-[-18%] h-[136%] w-[136%] object-cover opacity-[0.46] blur-[78px] saturate-[1.35]"
         />
       )}
-
-      {/* 3. 压暗遮罩 + 左上角专辑色柔光（静态） */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
         style={{
-          background: `radial-gradient(56% 68% at 8% 10%, ${accentGlow} 0%, transparent 62%), linear-gradient(180deg, rgba(5, 7, 11, 0.34) 0%, rgba(5, 7, 11, 0.62) 100%)`,
+          background: `linear-gradient(125deg, ${colord(palette.canvas).alpha(0.64).toRgbString()} 0%, ${colord(palette.band).alpha(0.4).toRgbString()} 48%, ${colord(palette.panel).alpha(0.52).toRgbString()} 100%)`,
         }}
       />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/[0.10]"
-      />
 
-      <div className="relative z-10 flex h-full flex-col px-7 pb-4 pt-3">
-        {/* 顶部头部：替代原版悬浮胶囊，和 Windows 原生标题栏自然衔接 */}
-        <header className="flex h-9 flex-shrink-0 items-center justify-between gap-4">
+      {/* 1. 液态玻璃场景：唱片色渐变底 + 漂移液体球 + 焦散光斑 */}
+      <div aria-hidden="true" className="lg-liquid-scene">
+        <div
+          className={cn('lg-caustic', isFx ? 'lg-caustic-b' : 'lg-caustic-soft')}
+          style={{
+            left: isFx ? '82%' : '76%',
+            top: isFx ? '24%' : '18%',
+            width: '46vw',
+            height: '46vw',
+          }}
+        />
+        <div
+          className="lg-caustic lg-caustic-soft"
+          style={{ left: '8%', top: '86%', width: '40vw', height: '40vw' }}
+        />
+        {isFx && (
+          <>
+            <div className="lg-ribbon" style={{ top: '42%', left: '-22%', opacity: 0.16 }} />
+            <div className="lg-ribbon lg-ribbon-b" style={{ top: '6%', left: '26%' }} />
+          </>
+        )}
+        <div
+          className="lg-blob lg-blob-a"
+          style={{
+            left: '-10%',
+            top: '8%',
+            width: '32vw',
+            height: '32vw',
+            background: `radial-gradient(circle at 32% 26%, rgba(255,255,255,0.2), ${colord(accent).alpha(0.2).toRgbString()} 44%, transparent 72%)`,
+          }}
+        />
+        <div
+          className="lg-blob lg-blob-b"
+          style={{
+            right: '-13%',
+            bottom: '-18%',
+            width: '42vw',
+            height: '42vw',
+            background: `radial-gradient(circle at 36% 28%, rgba(255,255,255,0.16), ${colord(accent).alpha(0.16).toRgbString()} 46%, transparent 73%)`,
+          }}
+        />
+        <div
+          className="lg-blob lg-blob-c"
+          style={{
+            right: '27%',
+            top: '12%',
+            width: isFx ? '18vw' : '15vw',
+            height: isFx ? '18vw' : '15vw',
+            opacity: isFx ? 0.46 : 0.38,
+            background: `radial-gradient(circle at 34% 28%, rgba(255,255,255,0.26), ${colord(accent).alpha(0.16).toRgbString()} 46%, transparent 72%)`,
+          }}
+        />
+        <div
+          className="lg-droplet"
+          style={{
+            left: '35%',
+            top: '13%',
+            width: isFx ? 94 : 76,
+            height: isFx ? 94 : 76,
+            animationDelay: '-2s',
+          }}
+        />
+        <div
+          className="lg-droplet"
+          style={{
+            right: '16%',
+            bottom: '19%',
+            width: 40,
+            height: 40,
+            animationDelay: '-5s',
+          }}
+        />
+        {isFx && (
+          <div
+            className="lg-droplet"
+            style={{ left: '58%', bottom: '12%', width: 28, height: 28, animationDelay: '-6.5s' }}
+          />
+        )}
+        <div className="lg-light-streak" style={{ left: '33%' }} />
+        <div className="lg-light-streak" style={{ left: '71%', opacity: 0.34 }} />
+        <div className="lyrics-grain absolute inset-0" />
+      </div>
+
+      <div className="relative z-10 flex h-full flex-col px-6 pb-4 pt-4">
+        {/* 2. 液态玻璃顶栏 */}
+        <header
+          className="lg-glass relative flex h-11 flex-shrink-0 items-center justify-between gap-4 rounded-[22px] px-4"
+          style={{ borderColor: isFx ? accentBorder : undefined }}
+        >
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="h-2 w-2 flex-shrink-0 rounded-[3px]"
-              style={{ backgroundColor: accent, boxShadow: `0 0 8px ${accentGlow}` }}
+              className="lg-live-dot h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/50 transition-colors duration-700"
+              style={{
+                backgroundColor: accent,
+                boxShadow: `0 0 12px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
+              }}
             />
-            <span className="whitespace-nowrap text-[11px] font-semibold tracking-[0.08em] text-white/85">
+            <span className="whitespace-nowrap text-[11px] font-black tracking-[0.14em] text-white/88">
               沉浸歌词
             </span>
-            <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0 bg-white/15" />
-            <span className="truncate text-xs text-white/50">{title}</span>
+            <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0 bg-white/18" />
+            <span className="truncate text-xs text-white/62">{title}</span>
           </div>
           <div className="flex flex-shrink-0 items-center gap-2.5">
-            <span className="hidden text-[10px] font-medium tracking-[0.08em] text-white/35 sm:inline">
-              Windows 适配
-            </span>
+            {styleSwitcher}
             <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
               <button
                 type="button"
                 data-no-drag
                 onClick={onExit}
                 aria-label="退出全屏歌词"
-                className="flex h-8 items-center gap-1.5 rounded-[10px] border border-white/10 bg-white/[0.06] px-3 text-[11px] font-medium text-white/70 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                className="flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 transition-[background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
               >
                 <Minimize2 size={14} />
                 退出
@@ -158,76 +250,148 @@ export default function LyricsWindowsImmersive({
           </div>
         </header>
 
-        {/* 主体：左侧专辑 + 信息，右侧歌词面板 */}
-        <div className="mt-2 grid min-h-0 flex-1 grid-cols-[minmax(250px,32%)_minmax(0,1fr)] gap-5">
-          <div className="flex min-h-0 flex-col items-center justify-center gap-4 overflow-hidden">
+        {/* 3. 主体：左侧液态玻璃封面 + 信息卡，右侧超大字玻璃歌词舞台 */}
+        <div className="mt-3 grid min-h-0 flex-1 grid-cols-[minmax(230px,29%)_minmax(0,1fr)] gap-5">
+          <div className="flex min-h-0 flex-col items-center justify-center gap-3">
             <div className="relative flex-shrink-0" style={{ width: coverSize, height: coverSize }}>
-              <button
-                type="button"
-                onClick={onCoverClick}
-                data-no-drag
-                aria-label={isPaused ? '播放' : '暂停'}
+              {/* 折射光环：特效版是旋转棱镜环 + 柔环，Win 版保留柔和玻璃光晕环 */}
+              <div aria-hidden="true" className="lg-orbit-soft" />
+              <div
+                aria-hidden="true"
                 className={cn(
-                  'group relative z-10 flex h-full w-full cursor-pointer select-none items-center justify-center overflow-hidden rounded-[20px] border border-white/[0.14] bg-white/[0.05] p-0',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70'
+                  'lg-prism-ring pointer-events-none absolute left-1/2 top-1/2 h-[144%] w-[144%] -translate-x-1/2 -translate-y-1/2',
+                  isFx ? 'lg-prism-ring-spin' : 'opacity-45'
                 )}
+              />
+              {/* 旋转的玻璃底片：替代阴影与平涂色块 */}
+              <div
+                aria-hidden="true"
+                className="lg-glass pointer-events-none absolute -left-3 -top-3 h-full w-full rounded-[38px]"
                 style={{
-                  transform: `scale(${isPaused ? 0.92 : 1})`,
-                  transformOrigin: 'center',
-                  willChange: 'transform',
-                  boxShadow: isPaused
-                    ? '0 18px 42px -22px rgba(0,0,0,0.85)'
-                    : `0 24px 56px -22px rgba(0,0,0,0.85), 0 0 36px -14px ${accentGlow}`,
-                  transition:
-                    'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  backgroundColor: colord(accent)
+                    .alpha(isFx ? 0.09 : 0.05)
+                    .toRgbString(),
+                  backgroundImage:
+                    'linear-gradient(140deg, rgba(255,255,255,0.1), rgba(255,255,255,0.015) 52%, rgba(255,255,255,0.05))',
+                  borderColor: colord(accent).alpha(0.2).toRgbString(),
+                  transform: isFx ? 'rotate(-5deg)' : 'rotate(-4deg)',
                 }}
-              >
-                {coverSrc ? (
-                  <img
-                    src={`data:image/jpeg;base64,${coverSrc}`}
-                    alt={title}
-                    className="h-full w-full object-cover"
-                    draggable={false}
-                  />
-                ) : (
-                  <svg className="h-16 w-16 text-white/20" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                  </svg>
+              />
+              <div
+                className={cn(
+                  'lg-glass lg-cover-lens lg-cover-glass relative z-10 h-full w-full',
+                  isPaused ? 'lg-cover-pop-pause' : 'lg-cover-pop-play'
                 )}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-[linear-gradient(150deg,rgba(255,255,255,0.14),transparent_42%)]"
-                />
-                <span
-                  aria-hidden="true"
+                style={{ backgroundColor: 'rgba(255,255,255,0.045)' }}
+              >
+                <button
+                  type="button"
+                  onClick={onCoverClick}
+                  data-no-drag
+                  aria-label={isPaused ? '播放' : '暂停'}
                   className={cn(
-                    'pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity duration-200 ease-out',
-                    'group-hover:opacity-100 group-focus-visible:opacity-100'
+                    'group relative flex h-full w-full cursor-pointer select-none items-center justify-center overflow-hidden rounded-[32px] bg-white/[0.04] p-0',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70'
                   )}
+                  style={{
+                    transform: `scale(${isPaused ? 0.82 : 1}) rotate(${isPaused ? -2.2 : 0}deg)`,
+                    transformOrigin: 'center',
+                    filter: isPaused
+                      ? 'saturate(0.68) brightness(0.8)'
+                      : 'saturate(1) brightness(1)',
+                    willChange: 'transform, filter',
+                    transition:
+                      'transform 480ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 380ms ease-out',
+                  }}
                 >
-                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/50 text-white shadow-lg">
-                    {isPaused ? (
-                      <Play size={20} fill="currentColor" className="ml-0.5" />
-                    ) : (
-                      <Pause size={20} />
+                  {coverSrc ? (
+                    <CrossfadeImage
+                      src={`data:image/jpeg;base64,${coverSrc}`}
+                      alt={title}
+                      className="absolute inset-0 h-full w-full object-cover"
+                      draggable={false}
+                    />
+                  ) : (
+                    <svg
+                      className="h-16 w-16 text-white/20"
+                      fill="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                    </svg>
+                  )}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-[32px] bg-[linear-gradient(140deg,rgba(255,255,255,0.34),rgba(255,255,255,0.04)_32%,transparent_58%,rgba(255,255,255,0.14)_100%)]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="lg-cover-sheen pointer-events-none absolute -inset-y-12 left-[-45%] w-[36%] bg-white/[0.2]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 ease-out',
+                      'group-hover:opacity-100 group-focus-visible:opacity-100'
                     )}
+                    style={{ backgroundColor: colord(palette.band).alpha(0.42).toRgbString() }}
+                  >
+                    <span className="lg-glass relative flex h-12 w-12 items-center justify-center rounded-full text-white">
+                      {isPaused ? (
+                        <Play size={20} fill="currentColor" className="ml-0.5" />
+                      ) : (
+                        <Pause size={20} />
+                      )}
+                    </span>
                   </span>
-                </span>
-              </button>
+                </button>
+              </div>
+              <span
+                aria-hidden="true"
+                className="lg-droplet pointer-events-none absolute -right-5 -top-5 z-20"
+                style={{ width: 54, height: 54, animationDelay: '-1.5s' }}
+              />
             </div>
 
-            {/* 歌曲信息：扁平亚克力卡片，歌手 / 专辑可点击跳转 */}
+            {/* 液态玻璃信息卡 */}
             <div
-              className="w-full max-w-[360px] rounded-[16px] border px-5 pb-3 pt-3.5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]"
+              className="lg-glass relative w-full max-w-[360px] overflow-hidden rounded-[26px] px-4 pb-3.5 pt-3.5"
               style={{
-                background: `linear-gradient(180deg, ${accentSoft} 0%, rgba(255,255,255,0.045) 52%)`,
-                borderColor: accentBorder,
+                backgroundColor: panelGlass,
+                backgroundImage: `radial-gradient(100% 120% at 8% 0%, ${colord(accent).alpha(0.1).toRgbString()} 0%, transparent 54%), linear-gradient(180deg, rgba(255,255,255,0.075) 0%, rgba(255,255,255,0.028) 100%)`,
+                borderColor: isFx ? colord(accent).alpha(0.28).toRgbString() : undefined,
               }}
             >
-              <h2 className="truncate text-[clamp(18px,1.7vw,25px)] font-bold leading-tight text-white">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent"
+              />
+              <div
+                className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em]"
+                style={{ color: accentText }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 flex-shrink-0 rounded-full border border-white/50"
+                  style={{
+                    backgroundColor: accent,
+                    boxShadow: `0 0 10px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
+                  }}
+                />
+                <span>{isPlaying ? 'NOW PLAYING' : 'PAUSED'}</span>
+                <span aria-hidden="true" className="text-white/25">
+                  /
+                </span>
+                <span className="tabular-nums tracking-[0.12em] text-white/50">
+                  {formatDuration(duration)}
+                </span>
+              </div>
+
+              <h2 className="mt-1.5 line-clamp-2 break-words text-[clamp(20px,2vw,30px)] font-black leading-[1.08] tracking-[-0.025em] text-white">
                 {title}
               </h2>
-              <div className="mt-1.5 flex min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[13px] text-white/65">
+
+              <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[12.5px] font-medium text-white/72">
                 {artistNames.length > 0 ? (
                   artistNames.map((name, index) => (
                     <span
@@ -240,7 +404,7 @@ export default function LyricsWindowsImmersive({
                         onClick={onOpenArtist(name)}
                         aria-label={`查看歌手 ${name}`}
                         title={`查看歌手「${name}」`}
-                        className="max-w-[160px] truncate rounded-sm underline-offset-2 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                        className="max-w-[160px] truncate rounded-full underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                       >
                         {name}
                       </button>
@@ -256,10 +420,10 @@ export default function LyricsWindowsImmersive({
                 )}
               </div>
 
-              <div className="mt-2 flex justify-center">
-                <span className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-[8px] border border-white/[0.08] bg-white/[0.04] px-2.5 text-[11px] text-white/50">
-                  <span className="flex-shrink-0 text-white/35">专辑</span>
-                  <span aria-hidden="true" className="h-3 w-px flex-shrink-0 bg-white/12" />
+              <div className="mt-2 flex min-w-0 items-center gap-2">
+                <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.18] bg-white/[0.035] px-3 text-[11px] text-white/62">
+                  <span className="flex-shrink-0 tracking-[0.14em] text-white/40">专辑</span>
+                  <span aria-hidden="true" className="h-3 w-px flex-shrink-0 bg-white/18" />
                   {albumRaw ? (
                     <button
                       type="button"
@@ -267,7 +431,7 @@ export default function LyricsWindowsImmersive({
                       onClick={onOpenAlbum}
                       aria-label={`查看专辑 ${album}`}
                       title={`查看专辑「${album}」`}
-                      className="max-w-[200px] truncate rounded-sm underline-offset-2 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                      className="max-w-[200px] truncate text-left underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                     >
                       {album}
                     </button>
@@ -277,7 +441,9 @@ export default function LyricsWindowsImmersive({
                 </span>
               </div>
 
-              <div className="mt-2.5 flex items-center justify-center gap-2 border-t border-white/[0.07] pt-2">
+              {actions && <div className="mt-2.5 flex justify-start">{actions}</div>}
+
+              <div className="mt-2.5 flex items-center gap-2 border-t border-white/[0.14] pt-2">
                 <span aria-hidden="true" className="flex h-3 items-center gap-[3px]">
                   {[0, 1, 2, 3].map((i) => (
                     <span
@@ -288,7 +454,7 @@ export default function LyricsWindowsImmersive({
                         i === 2 && 'eq-bar-delay-2'
                       )}
                       style={{
-                        height: i === 0 || i === 3 ? 7 : 10,
+                        height: i === 0 || i === 3 ? 7 : 11,
                         backgroundColor: accent,
                         opacity: isPlaying ? 0.95 : 0.35,
                         animationPlayState: isPlaying ? 'running' : 'paused',
@@ -296,13 +462,13 @@ export default function LyricsWindowsImmersive({
                     />
                   ))}
                 </span>
-                <span className="text-[10px] font-medium tracking-[0.12em] text-white/50">
+                <span className="text-[10px] font-bold tracking-[0.18em] text-white/55">
                   {isPlaying ? '播放中' : '已暂停'}
                 </span>
-                <span aria-hidden="true" className="text-white/20">
+                <span aria-hidden="true" className="text-white/22">
                   ·
                 </span>
-                <span className="text-[10px] tabular-nums tracking-[0.08em] text-white/40">
+                <span className="text-[10px] tabular-nums tracking-[0.08em] text-white/45">
                   {formatDuration(duration)}
                 </span>
               </div>
@@ -312,27 +478,44 @@ export default function LyricsWindowsImmersive({
           <div className="h-full min-h-0 min-w-0">{lyricsPane}</div>
         </div>
 
-        {/* 底部：内嵌播放条 + 右侧字号 / 风格切换（不再用绝对定位浮在歌词上） */}
-        <footer data-no-drag className="mt-3 flex h-[58px] flex-shrink-0 items-center gap-3">
-          <div className="lyrics-win-panel lyrics-win-dock flex h-full min-w-0 flex-1 items-center gap-3 rounded-[16px] border border-white/[0.10] bg-[#11141b]/75 pl-3 pr-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_16px_36px_-24px_rgba(0,0,0,0.85)]">
-            {coverSrc ? (
-              <img
-                src={`data:image/jpeg;base64,${coverSrc}`}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                className="h-9 w-9 flex-shrink-0 rounded-[8px] border border-white/10 object-cover"
-              />
-            ) : (
-              <div
-                aria-hidden="true"
-                className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-[8px] border border-white/10 bg-white/[0.05]"
+        {/* 4. 底部：液态玻璃胶囊播放条 + 右侧玻璃字号控制 */}
+        <footer data-no-drag className="mt-3 flex h-14 flex-shrink-0 items-center gap-3">
+          <div
+            className="lyrics-flat-dock lg-glass relative flex h-full min-w-0 flex-1 items-center gap-3 rounded-full pl-3 pr-5"
+            style={{ backgroundColor: dockGlass }}
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent"
+            />
+            <Tooltip label="返回普通歌词页" side="top">
+              <button
+                type="button"
+                data-no-drag
+                onClick={onExit}
+                aria-label="退出全屏歌词，返回普通歌词页"
+                className="group relative flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-[13px] border border-white/40 p-0 transition-[transform,border-color] duration-200 hover:scale-105 hover:border-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-95"
               >
-                <svg className="h-4 w-4 text-white/35" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                </svg>
-              </div>
-            )}
+                {coverSrc ? (
+                  <CrossfadeImage
+                    src={`data:image/jpeg;base64,${coverSrc}`}
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    className="absolute inset-0 h-full w-full object-cover shadow-[0_6px_16px_rgba(0,0,0,0.4)]"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="flex h-full w-full items-center justify-center bg-white/[0.14]"
+                  >
+                    <svg className="h-4 w-4 text-white/60" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                    </svg>
+                  </span>
+                )}
+              </button>
+            </Tooltip>
             <div className="flex flex-shrink-0 items-center gap-0.5">
               <Tooltip label="上一首">
                 <button
@@ -340,7 +523,7 @@ export default function LyricsWindowsImmersive({
                   data-no-drag
                   aria-label="上一首"
                   onClick={onPrev}
-                  className="flex h-8 w-8 items-center justify-center rounded-[8px] text-white/60 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-[color,background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-90"
                 >
                   <SkipBack size={16} />
                 </button>
@@ -351,10 +534,20 @@ export default function LyricsWindowsImmersive({
                   data-no-drag
                   aria-label={isPlaying ? '暂停播放' : '继续播放'}
                   onClick={onCoverClick}
-                  className="flex h-9 w-9 items-center justify-center rounded-[10px] transition-transform duration-200 hover:scale-105 active:scale-90"
-                  style={{ backgroundColor: accent, color: onPrimary }}
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/70 transition-transform duration-150 hover:scale-105 active:scale-95"
+                  style={{
+                    backgroundColor: playAccent,
+                    backgroundImage:
+                      'linear-gradient(180deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.08) 52%, rgba(255,255,255,0) 100%)',
+                    color: getOnPrimary(playAccent),
+                    boxShadow: `inset 0 2px 0 rgba(255,255,255,0.8), 0 0 26px -4px ${accentGlow}, 0 10px 24px -8px rgba(0,0,0,0.5)`,
+                  }}
                 >
-                  {isPlaying ? <Pause size={16} /> : <Play size={16} className="ml-0.5" />}
+                  {isPlaying ? (
+                    <Pause size={16} strokeWidth={2.4} />
+                  ) : (
+                    <Play size={16} strokeWidth={2.4} className="ml-0.5" />
+                  )}
                 </button>
               </Tooltip>
               <Tooltip label="下一首">
@@ -363,15 +556,15 @@ export default function LyricsWindowsImmersive({
                   data-no-drag
                   aria-label="下一首"
                   onClick={onNext}
-                  className="flex h-8 w-8 items-center justify-center rounded-[8px] text-white/60 transition-[color,background-color,transform] duration-200 hover:bg-white/10 hover:text-white active:scale-90"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-[color,background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-90"
                 >
                   <SkipForward size={16} />
                 </button>
               </Tooltip>
             </div>
-            <span aria-hidden="true" className="h-6 w-px flex-shrink-0 bg-white/10" />
+            <span aria-hidden="true" className="h-6 w-px flex-shrink-0 bg-white/15" />
             <div className="lyrics-dock-progress min-w-0 flex-1">
-              <ProgressBar duration={duration} onSeek={onSeek} accentColor={accent} />
+              <ProgressBar duration={duration} onSeek={onSeek} accentColor={playAccent} />
             </div>
           </div>
 

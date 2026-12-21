@@ -17,6 +17,7 @@ const { mockApi, mockToast } = vi.hoisted(() => ({
     removeSongFromPlaylist: vi.fn(),
     removeSongsFromPlaylist: vi.fn(),
     getPlaylistSongs: vi.fn(),
+    getSongCover: vi.fn(),
     toggleLike: vi.fn(),
   },
 }))
@@ -53,8 +54,29 @@ describe('加入歌单浮层', () => {
     })
     mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
     mockApi.getPlaylistSongs.mockResolvedValue([])
+    mockApi.getSongCover.mockResolvedValue(null)
     mockApi.addSongsToPlaylist.mockResolvedValue(1)
     mockApi.toggleLike.mockResolvedValue(undefined)
+  })
+
+  it('添加到歌单列表自动显示歌单页使用的专辑封面', async () => {
+    const withCover = [{ id: 'p1', name: '通勤', song_count: 2, cover_path: '/music/cover.mp3' }]
+    mockApi.getPlaylists.mockResolvedValue(withCover)
+    usePlaylistStore.setState({
+      playlists: withCover,
+      isLoading: false,
+      songsVersion: 0,
+    })
+    mockApi.getSongCover.mockResolvedValue('BASE64COVER')
+    usePlaylistDialogStore.setState({
+      dialog: { kind: 'add', paths: ['/music/a.mp3'], anchor: ANCHOR },
+    })
+    render(<PlaylistPickerPopover />)
+
+    await waitFor(() => {
+      const img = document.querySelector('img[src="data:image/jpeg;base64,BASE64COVER"]')
+      expect(img).not.toBeNull()
+    })
   })
 
   it('有锚点时渲染贴近按钮的小浮层，而不是全屏弹窗', async () => {

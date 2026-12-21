@@ -5,12 +5,33 @@ import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { getOnPrimary } from '../../config/themes'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { useLibraryStore } from '../../stores/libraryStore'
+import { useSongCover } from '../../hooks/useSongCover'
 import type { PlaylistSummary } from '../../types'
 
 export const PLAYLIST_INPUT_CLASS =
   'w-full h-10 px-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[var(--primary-color)] transition-colors'
 
-const ROW_CLASS = 'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[16px] text-left'
+const ROW_CLASS = 'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[12px] text-left'
+
+/** 平面小封面：自动显示歌单页使用的专辑封面（无封面时用扁平图标占位） */
+function PlaylistRowCover({ coverPath }: { coverPath: string | null }) {
+  const { cover } = useSongCover(coverPath ?? '', 'small')
+  return (
+    <div className="w-9 h-9 rounded-[8px] flex-shrink-0 overflow-hidden bg-[var(--surface-3)] flex items-center justify-center">
+      {cover ? (
+        <img
+          src={`data:image/jpeg;base64,${cover}`}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <ListMusic size={16} className="text-zinc-500" />
+      )}
+    </div>
+  )
+}
 
 /**
  * 「把歌曲加入歌单」的内容面板：选择已有歌单，或现场新建后加入。
@@ -48,12 +69,20 @@ export default function AddToPlaylistPanel({
     setSubmitting(true)
     setError(null)
     try {
-      await addSongsToPlaylist(playlist.id, paths)
-      toast.success(
-        paths.length > 1
-          ? `已将 ${paths.length} 首添加到歌单「${playlist.name}」`
-          : `已添加到歌单「${playlist.name}」`
-      )
+      const added = await addSongsToPlaylist(playlist.id, paths)
+      const skipped = Math.max(0, paths.length - added)
+      if (added === 0) {
+        // 重复添加时如实反馈，而不是继续提示成功
+        toast(`这些歌曲已在歌单「${playlist.name}」中`, { duration: 1800 })
+      } else if (skipped > 0) {
+        toast.success(`已添加 ${added} 首到歌单「${playlist.name}」，${skipped} 首已在歌单中`)
+      } else {
+        toast.success(
+          paths.length > 1
+            ? `已将 ${paths.length} 首添加到歌单「${playlist.name}」`
+            : `已添加到歌单「${playlist.name}」`
+        )
+      }
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : '添加失败')
@@ -66,11 +95,21 @@ export default function AddToPlaylistPanel({
     setSubmitting(true)
     setError(null)
     try {
-      // 与批量喜欢同一套接口；静默调用避免通用批量提示覆盖「加入我喜欢」的专属文案
-      await batchToggleLike(paths, true, { silent: true })
-      toast.success(
-        paths.length > 1 ? `已将 ${paths.length} 首添加到「我喜欢」` : '已添加到「我喜欢」'
-      )
+      const alreadyLiked = paths.filter((path) => likedPaths.has(path)).length
+      const added = paths.length - alreadyLiked
+      if (added === 0) {
+        toast('这些歌曲已在「我喜欢」中', { duration: 1800 })
+      } else {
+        // 与批量喜欢同一套接口；静默调用避免通用批量提示覆盖「加入我喜欢」的专属文案
+        await batchToggleLike(paths, true, { silent: true })
+        if (alreadyLiked > 0) {
+          toast.success(`已添加 ${added} 首到「我喜欢」，${alreadyLiked} 首已喜欢`)
+        } else {
+          toast.success(
+            paths.length > 1 ? `已将 ${paths.length} 首添加到「我喜欢」` : '已添加到「我喜欢」'
+          )
+        }
+      }
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : '添加到喜欢失败')
@@ -86,10 +125,10 @@ export default function AddToPlaylistPanel({
     setError(null)
     try {
       const created = await createPlaylist(name)
-      await addSongsToPlaylist(created.id, paths)
+      const added = await addSongsToPlaylist(created.id, paths)
       toast.success(
         paths.length > 1
-          ? `已新建歌单「${name}」并添加 ${paths.length} 首`
+          ? `已新建歌单「${name}」并添加 ${added} 首`
           : `已新建歌单「${name}」并添加歌曲`
       )
       onClose()
@@ -156,14 +195,8 @@ export default function AddToPlaylistPanel({
           disabled={submitting}
           className={ROW_CLASS}
         >
-          <div
-            className="w-8 h-8 rounded-[12px] flex-shrink-0 flex items-center justify-center border border-[color:var(--hairline)]"
-            style={{
-              background:
-                'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 24%, var(--surface-2)), var(--surface-2))',
-            }}
-          >
-            <Heart size={15} fill="currentColor" style={{ color: primaryColor }} />
+          <div className="w-9 h-9 rounded-[8px] flex-shrink-0 flex items-center justify-center bg-[var(--surface-3)]">
+            <Heart size={16} fill="currentColor" style={{ color: primaryColor }} />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-[13px] font-medium text-white truncate">我喜欢</p>
@@ -180,15 +213,7 @@ export default function AddToPlaylistPanel({
             disabled={submitting}
             className={ROW_CLASS}
           >
-            <div
-              className="w-8 h-8 rounded-[12px] flex-shrink-0 flex items-center justify-center border border-[color:var(--hairline)]"
-              style={{
-                background:
-                  'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 24%, var(--surface-2)), var(--surface-2))',
-              }}
-            >
-              <ListMusic size={15} style={{ color: 'var(--on-primary-container)' }} />
-            </div>
+            <PlaylistRowCover coverPath={playlist.cover_path} />
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-medium text-white truncate">{playlist.name}</p>
               <p className="text-[11px] text-zinc-500 tabular-nums">{playlist.song_count} 首</p>
