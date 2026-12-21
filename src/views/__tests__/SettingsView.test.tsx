@@ -294,6 +294,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(copied).toContain('搜索歌曲、歌手、专辑')
     expect(copied).toContain('jlocal-cli mode set')
     expect(copied).toContain('jlocal-cli play playlist liked')
+    expect(copied).toContain('jlocal-cli mini lyrics on')
+    expect(copied).toContain('mini_lyrics_open')
     expect(screen.getByRole('button', { name: '复制 Agent Skill' })).toHaveTextContent('已复制')
   })
 

@@ -114,9 +114,11 @@ describe('agentController - 白名单与状态查询', () => {
       openLyrics: vi.fn(),
       closeLyrics: vi.fn(),
       setLyricsStyle: vi.fn(),
+      openMiniLyrics: vi.fn(),
+      closeMiniLyrics: vi.fn(),
       enterMini: vi.fn(),
       exitMini: vi.fn(),
-      getUiState: () => ({ lyricsOpen: true, mini: false }),
+      getUiState: () => ({ lyricsOpen: true, mini: false, miniLyricsOpen: false }),
     })
 
     const data = okData(await executeAgentCommand({ command: 'status' }))
@@ -131,7 +133,12 @@ describe('agentController - 白名单与状态查询', () => {
     expect(current.title).toBe('晴天')
     expect(current.path).toBeUndefined()
     expect(JSON.stringify(data)).not.toContain('/music/secret')
-    expect(data.ui).toEqual({ lyrics_open: true, lyrics_style: 2, mini: false })
+    expect(data.ui).toEqual({
+      lyrics_open: true,
+      mini_lyrics_open: false,
+      lyrics_style: 2,
+      mini: false,
+    })
     unregister()
   })
 
@@ -412,38 +419,175 @@ describe('agentController - 歌单与播放', () => {
 })
 
 describe('agentController - 歌词与 mini 界面', () => {
-  it('只通过界面桥执行歌词样式和 mini 白名单动作', async () => {
-    const openLyrics = vi.fn()
-    const closeLyrics = vi.fn()
-    const setLyricsStyle = vi.fn()
-    const enterMini = vi.fn()
-    const exitMini = vi.fn()
+  function installUiBridge() {
+    const state = { lyricsOpen: false, mini: false, miniLyricsOpen: false }
+    const openLyrics = vi.fn(() => {
+      state.lyricsOpen = true
+    })
+    const closeLyrics = vi.fn(() => {
+      state.lyricsOpen = false
+    })
+    const setLyricsStyle = vi.fn((style: 1 | 2 | 3) => {
+      writeImmersiveLyricsStyle(style === 1 ? 'classic' : style === 2 ? 'windows' : 'flat-fx')
+      state.lyricsOpen = true
+      state.miniLyricsOpen = false
+      state.mini = false
+    })
+    const openMiniLyrics = vi.fn(() => {
+      state.miniLyricsOpen = true
+    })
+    const closeMiniLyrics = vi.fn(() => {
+      state.miniLyricsOpen = false
+    })
+    const enterMini = vi.fn(() => {
+      state.lyricsOpen = false
+      state.miniLyricsOpen = false
+      state.mini = true
+    })
+    const exitMini = vi.fn(() => {
+      state.mini = false
+      state.miniLyricsOpen = false
+    })
     const unregister = registerAgentUiHandlers({
       openLyrics,
       closeLyrics,
       setLyricsStyle,
+      openMiniLyrics,
+      closeMiniLyrics,
       enterMini,
       exitMini,
-      getUiState: () => ({ lyricsOpen: false, mini: false }),
+      getUiState: () => ({ ...state }),
+    })
+    return {
+      state,
+      openLyrics,
+      closeLyrics,
+      setLyricsStyle,
+      openMiniLyrics,
+      closeMiniLyrics,
+      enterMini,
+      exitMini,
+      unregister,
+    }
+  }
+
+  it('普通模式下 lyrics open/close/style 控制全屏歌词与样式，并退出 mini', async () => {
+    const ui = installUiBridge()
+    expect(okData(await executeAgentCommand({ command: 'lyrics_open' }))).toEqual({
+      lyrics_open: true,
+      mini_lyrics_open: false,
+      mini: false,
+      lyrics_style: 1,
+    })
+    expect(ui.openLyrics).toHaveBeenCalledTimes(1)
+
+    const styled = okData(await executeAgentCommand({ command: 'lyrics_style', style: 2 }))
+    expect(styled).toEqual({
+      lyrics_open: true,
+      mini_lyrics_open: false,
+      mini: false,
+      lyrics_style: 2,
+    })
+    expect(ui.setLyricsStyle).toHaveBeenCalledWith(2)
+
+    expect(okData(await executeAgentCommand({ command: 'lyrics_close' }))).toEqual({
+      lyrics_open: false,
+      mini_lyrics_open: false,
+      mini: false,
+      lyrics_style: 2,
+    })
+    expect(ui.closeLyrics).toHaveBeenCalledTimes(1)
+    expect(ui.closeMiniLyrics).toHaveBeenCalledTimes(1)
+    ui.unregister()
+  })
+
+  it('mini 模式下 lyrics open/close 作用于 mini 歌词且不退出 mini', async () => {
+    const ui = installUiBridge()
+    expect(okData(await executeAgentCommand({ command: 'mini_enter' }))).toEqual({
+      mini: true,
+      mini_lyrics_open: false,
+    })
+    expect(ui.enterMini).toHaveBeenCalledTimes(1)
+
+    const opened = okData(await executeAgentCommand({ command: 'lyrics_open' }))
+    expect(opened).toEqual({
+      lyrics_open: false,
+      mini_lyrics_open: true,
+      mini: true,
+      lyrics_style: 1,
+    })
+    expect(ui.openLyrics).not.toHaveBeenCalled()
+    expect(ui.openMiniLyrics).toHaveBeenCalledTimes(1)
+    expect(ui.exitMini).not.toHaveBeenCalled()
+    expect(ui.state).toEqual({ lyricsOpen: false, mini: true, miniLyricsOpen: true })
+
+    const status = okData(await executeAgentCommand({ command: 'status' }))
+    expect(status.ui).toEqual({
+      lyrics_open: false,
+      mini_lyrics_open: true,
+      lyrics_style: 1,
+      mini: true,
     })
 
-    expect(okData(await executeAgentCommand({ command: 'lyrics_open' })).lyrics_open).toBe(true)
-    expect(openLyrics).toHaveBeenCalledTimes(1)
-    const styled = okData(await executeAgentCommand({ command: 'lyrics_style', style: 2 }))
-    expect(styled).toEqual({ lyrics_open: true, lyrics_style: 2 })
-    expect(setLyricsStyle).toHaveBeenCalledWith(2)
-    expect(okData(await executeAgentCommand({ command: 'lyrics_close' })).lyrics_open).toBe(false)
-    expect(closeLyrics).toHaveBeenCalledTimes(1)
-    expect(okData(await executeAgentCommand({ command: 'mini_enter' })).mini).toBe(true)
-    expect(enterMini).toHaveBeenCalledTimes(1)
-    expect(okData(await executeAgentCommand({ command: 'mini_exit' })).mini).toBe(false)
-    expect(exitMini).toHaveBeenCalledTimes(1)
-    unregister()
+    const closed = okData(await executeAgentCommand({ command: 'lyrics_close' }))
+    expect(closed).toEqual({
+      lyrics_open: false,
+      mini_lyrics_open: false,
+      mini: true,
+      lyrics_style: 1,
+    })
+    expect(ui.closeMiniLyrics).toHaveBeenCalledTimes(1)
+    expect(ui.closeLyrics).not.toHaveBeenCalled()
+    expect(ui.exitMini).not.toHaveBeenCalled()
+    ui.unregister()
+  })
+
+  it('mini lyrics on 未进入 mini 时自动进入 mini 并打开 mini 歌词，off 关闭', async () => {
+    const ui = installUiBridge()
+    const opened = okData(await executeAgentCommand({ command: 'mini_lyrics_open' }))
+    expect(opened).toEqual({
+      lyrics_open: false,
+      mini_lyrics_open: true,
+      mini: true,
+      lyrics_style: 1,
+    })
+    expect(ui.enterMini).toHaveBeenCalledTimes(1)
+    expect(ui.openMiniLyrics).toHaveBeenCalledTimes(1)
+    expect(ui.openLyrics).not.toHaveBeenCalled()
+    expect(ui.state).toEqual({ lyricsOpen: false, mini: true, miniLyricsOpen: true })
+
+    const closed = okData(await executeAgentCommand({ command: 'mini_lyrics_close' }))
+    expect(closed).toEqual({
+      lyrics_open: false,
+      mini_lyrics_open: false,
+      mini: true,
+      lyrics_style: 1,
+    })
+    expect(ui.closeMiniLyrics).toHaveBeenCalledTimes(1)
+    expect(ui.exitMini).not.toHaveBeenCalled()
+
+    // 已在 mini 时再次 mini_lyrics_open 不重复触发 enterMini
+    ui.enterMini.mockClear()
+    okData(await executeAgentCommand({ command: 'mini_lyrics_open' }))
+    expect(ui.enterMini).not.toHaveBeenCalled()
+    expect(ui.openMiniLyrics).toHaveBeenCalledTimes(2)
+
+    const exited = okData(await executeAgentCommand({ command: 'mini_exit' }))
+    expect(exited).toEqual({ mini: false, mini_lyrics_open: false })
+    expect(ui.exitMini).toHaveBeenCalledTimes(1)
+    expect(ui.closeMiniLyrics).toHaveBeenCalledTimes(2)
+    ui.unregister()
   })
 
   it('界面桥未注册时返回 UI_NOT_READY', async () => {
     expect(errorCode(await executeAgentCommand({ command: 'lyrics_open' }))).toBe('UI_NOT_READY')
     expect(errorCode(await executeAgentCommand({ command: 'mini_enter' }))).toBe('UI_NOT_READY')
+    expect(errorCode(await executeAgentCommand({ command: 'mini_lyrics_open' }))).toBe(
+      'UI_NOT_READY'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'mini_lyrics_close' }))).toBe(
+      'UI_NOT_READY'
+    )
   })
 })
 

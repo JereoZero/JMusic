@@ -20,7 +20,7 @@ export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放控制 Skill
 
 ## 允许的命令（代码层白名单）
 只读查询：
-- \`jlocal-cli status\`：查看播放状态、当前歌曲、进度、音量、播放模式、歌词与 mini 状态
+- \`jlocal-cli status\`：查看播放状态、当前歌曲、进度、音量、播放模式、歌词与 mini 状态（\`ui.lyrics_open\` 为全屏歌词，\`ui.mini_lyrics_open\` 为 mini 歌词）
 - \`jlocal-cli search <关键词> [--limit N]\`：搜索歌曲、歌手、专辑（只读，N 为 1-20，默认 10），返回候选的 \`song_id\`
 - \`jlocal-cli playlists list\`：查看歌单列表（包含内置歌单「我喜欢」，返回的 \`playlist_id\` 为 \`liked\`）
 - \`jlocal-cli playlists show <歌单ID> [--limit N]\`：查看歌单中的歌曲（默认最多 100 首；查看「我喜欢」用 \`jlocal-cli playlists show liked\`）
@@ -41,9 +41,11 @@ export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放控制 Skill
 - \`jlocal-cli mode next\`：按 顺序 → 单曲循环 → 随机 → 随机热播 → 顺序 循环切换
 
 界面模式：
-- \`jlocal-cli lyrics open\` / \`jlocal-cli lyrics close\`：打开 / 关闭全屏歌词
-- \`jlocal-cli lyrics style <1|2|3>\`：打开歌词并切到 歌词1 / 歌词2 / 歌词3
+- \`jlocal-cli lyrics open\` / \`jlocal-cli lyrics close\`：打开 / 关闭歌词；普通模式作用于全屏歌词，**mini 模式中作用于专辑底部的 mini 歌词且不退出 mini**
+- \`jlocal-cli lyrics style <1|2|3>\`：打开全屏歌词并切到 歌词1 / 歌词2 / 歌词3（若当前在 mini 会先退出 mini）
 - \`jlocal-cli mini enter\` / \`jlocal-cli mini exit\`：进入 / 退出 mini 模式
+- \`jlocal-cli mini lyrics on\` / \`jlocal-cli mini lyrics off\`：打开 / 关闭 mini 模式专辑底部的三行歌词；\`on\` 时若尚未进入 mini 会自动进入 mini，全程不打开全屏歌词
+  - 用户要求「mini 模式看歌词 / 打开 mini 歌词」时，执行 \`jlocal-cli mini lyrics on\`；用户说「进入 mini 并打开歌词」时，先 \`mini enter\` 再 \`mini lyrics on\`（或直接 \`mini lyrics on\`）
 
 ## 严格禁止（代码层强制拒绝）
 - 禁止任何删除：歌曲、歌单、喜欢、播放历史、已隐藏记录、歌词、设置、日志、备份、缓存等

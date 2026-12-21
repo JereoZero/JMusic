@@ -174,7 +174,11 @@ fn parse_playlists(rest: &[String]) -> Result<Outcome, String> {
 }
 
 fn parse_play(rest: &[String]) -> Result<Outcome, String> {
-    match (rest.first().map(String::as_str), rest.get(1), rest.len()) {
+    match (
+        rest.first().map(String::as_str),
+        rest.get(1).map(String::as_str),
+        rest.len(),
+    ) {
         (Some("song"), Some(id), 2) => Ok(request("play_song", json!({ "song_id": id }))),
         (Some("playlist"), Some(id), 2) => {
             Ok(request("play_playlist", json!({ "playlist_id": id })))
@@ -328,10 +332,25 @@ fn parse_lyrics(rest: &[String]) -> Result<Outcome, String> {
 }
 
 fn parse_mini(rest: &[String]) -> Result<Outcome, String> {
-    match (rest.first().map(String::as_str), rest.len()) {
-        (Some("enter"), 1) => Ok(request("mini_enter", json!({}))),
-        (Some("exit"), 1) => Ok(request("mini_exit", json!({}))),
-        _ => Err("用法：jlocal-cli mini enter | mini exit".to_string()),
+    match (
+        rest.first().map(String::as_str),
+        rest.get(1).map(String::as_str),
+        rest.len(),
+    ) {
+        (Some("enter"), None, 1) => Ok(request("mini_enter", json!({}))),
+        (Some("exit"), None, 1) => Ok(request("mini_exit", json!({}))),
+        (Some("lyrics"), Some(action @ ("on" | "off")), 2) => {
+            let command = if action == "on" {
+                "mini_lyrics_open"
+            } else {
+                "mini_lyrics_close"
+            };
+            Ok(request(command, json!({})))
+        }
+        _ => Err(
+            "用法：jlocal-cli mini enter | mini exit | mini lyrics on | mini lyrics off"
+                .to_string(),
+        ),
     }
 }
 
@@ -504,9 +523,10 @@ jlocal-cli — JlocalMusic 本机 Agent 控制命令行（只提供固定白名�
   jlocal-cli mode next                          按 顺序→单曲循环→随机→随机热播 循环切换
 
 界面模式
-  jlocal-cli lyrics open | close                打开 / 关闭全屏歌词
-  jlocal-cli lyrics style <1|2|3>               打开歌词并切到样式 1 / 2 / 3
+  jlocal-cli lyrics open | close                打开 / 关闭歌词（mini 中作用于 mini 歌词，不退出 mini）
+  jlocal-cli lyrics style <1|2|3>               打开全屏歌词并切到样式 1 / 2 / 3（会退出 mini）
   jlocal-cli mini enter | exit                  进入 / 退出 mini 模式
+  jlocal-cli mini lyrics on | off               打开 / 关闭 mini 专辑底部歌词（on 会自动进入 mini）
 
   jlocal-cli help                               显示本帮助
   jlocal-cli version                            显示版本
@@ -621,6 +641,9 @@ mod tests {
         );
         assert_request(&["lyrics", "open"], "lyrics_open", json!({}));
         assert_request(&["mini", "enter"], "mini_enter", json!({}));
+        assert_request(&["mini", "exit"], "mini_exit", json!({}));
+        assert_request(&["mini", "lyrics", "on"], "mini_lyrics_open", json!({}));
+        assert_request(&["mini", "lyrics", "off"], "mini_lyrics_close", json!({}));
     }
 
     #[test]
@@ -633,6 +656,8 @@ mod tests {
         assert!(parse(&["seek", "1:99"]).is_err());
         assert!(parse(&["mode", "set", "random"]).is_err());
         assert!(parse(&["lyrics", "style", "4"]).is_err());
+        assert!(parse(&["mini", "lyrics"]).is_err());
+        assert!(parse(&["mini", "lyrics", "toggle"]).is_err());
         assert!(parse(&["play", "song"]).is_err());
         assert!(parse(&["status", "extra"]).is_err());
     }

@@ -4,6 +4,7 @@ import MiniPlayerView from '../MiniPlayerView'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
+import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
 import type { Song } from '../../types'
 
 // 封面走 Tauri IPC，与 mini 模式交互无关：桩掉避免异步噪音
@@ -47,6 +48,7 @@ describe('MiniPlayerView', () => {
     usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
     usePlayQueueStore.setState({ queue: [], originalQueue: [], currentIndex: -1 })
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
+    useMiniLyricsStore.setState({ open: false })
     lyric.lines = []
     lyric.activeIndex = -1
     lyric.hasLyrics = false
@@ -182,6 +184,22 @@ describe('MiniPlayerView', () => {
       fireEvent.click(btn)
       expect(btn).toHaveAttribute('aria-pressed', 'false')
       expect(screen.queryByText('故事的小黄花，从出生那年就飘着')).not.toBeInTheDocument()
+    })
+
+    it('歌词开关由共享 store 驱动：Agent 打开后直接显示，点击按钮可关闭并同步 store', () => {
+      lyric.lines = ['上一句', '当前句', '下一句']
+      lyric.activeIndex = 1
+      lyric.hasLyrics = true
+      useMiniLyricsStore.getState().setOpen(true)
+      render(<MiniPlayerView />)
+
+      expect(screen.getByText('当前句')).toBeInTheDocument()
+      const btn = screen.getByRole('button', { name: '歌词' })
+      expect(btn).toHaveAttribute('aria-pressed', 'true')
+
+      fireEvent.click(btn)
+      expect(useMiniLyricsStore.getState().open).toBe(false)
+      expect(screen.queryByText('当前句')).not.toBeInTheDocument()
     })
 
     it('开启歌词但没有歌词内容时显示占位', () => {

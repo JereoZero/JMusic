@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Disc3, Heart, Maximize2, MicVocal, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
+import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useSongCover } from '../hooks/useSongCover'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { MINI_RESIZE_HANDLES, type MiniResizeHandle } from '../utils/miniWindowResize'
@@ -72,8 +73,9 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const { cover } = useSongCover(currentSong?.path, 'xlarge')
   const { startResize } = useMiniWindowResize()
 
-  // 歌词开关 + 当前行前后各一句（与底栏共用同一套歌词缓存和行索引订阅）
-  const [showLyrics, setShowLyrics] = useState(false)
+  // 歌词开关（共享 store，Agent 也能控制）+ 当前行前后各一句（与底栏共用同一套歌词缓存和行索引订阅）
+  const showLyrics = useMiniLyricsStore((s) => s.open)
+  const toggleLyrics = useMiniLyricsStore((s) => s.toggle)
   const lyricWindow = useCurrentLyricWindow(currentSong?.path, 1)
 
   // 进度线走 ref 直接改 DOM：currentTime 每 100ms 更新一次，
@@ -172,7 +174,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setShowLyrics((v) => !v)}
+              onClick={toggleLyrics}
               className={cn(
                 CONTROL_BTN,
                 'pointer-events-auto h-7 w-7 backdrop-blur-sm',

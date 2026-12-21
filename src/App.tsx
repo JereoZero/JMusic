@@ -31,6 +31,7 @@ import {
   isSongListKeyboardTarget,
 } from './utils/keyboard'
 import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
+import { useMiniLyricsStore } from './stores/miniLyricsStore'
 import { HOTKEYS } from './config/hotkeys'
 import { requestNavigateBack, requestNavigateForward } from './utils/navigationEvents'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -186,6 +187,11 @@ function AppContent() {
   showLyricsRef.current = showLyrics
   const miniModeRef = useRef(isMiniActive)
   miniModeRef.current = isMiniActive
+
+  // 退出 mini 后重置 mini 歌词开关，下次进入 mini 时恢复默认关闭（与原先本地 state 行为一致）
+  useEffect(() => {
+    if (miniPhase === 'normal') useMiniLyricsStore.getState().setOpen(false)
+  }, [miniPhase])
 
   // 歌词关闭后清掉 Agent 指定样式请求，避免下次手动打开歌词时自动进入沉浸模式
   useEffect(() => {
@@ -709,20 +715,34 @@ function AppContent() {
 
   // ==================== Agent 白名单界面桥 ====================
   const handleAgentOpenLyrics = useCallback(() => {
-    if (miniModeRef.current) exitMini()
+    // mini 模式下的「打开歌词」作用于专辑底部的 mini 歌词，不再退出 mini
+    if (miniModeRef.current) {
+      useMiniLyricsStore.getState().setOpen(true)
+      return
+    }
     setAgentLyricsRequest(null)
     setShowLyrics(true)
-  }, [exitMini])
+  }, [])
 
   const handleAgentCloseLyrics = useCallback(() => {
+    useMiniLyricsStore.getState().setOpen(false)
     if (!showLyricsRef.current) return
     window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+  }, [])
+
+  const handleAgentOpenMiniLyrics = useCallback(() => {
+    useMiniLyricsStore.getState().setOpen(true)
+  }, [])
+
+  const handleAgentCloseMiniLyrics = useCallback(() => {
+    useMiniLyricsStore.getState().setOpen(false)
   }, [])
 
   const handleAgentSetLyricsStyle = useCallback(
     (styleNumber: 1 | 2 | 3) => {
       const style: ImmersiveLyricsStyle =
         styleNumber === 1 ? 'classic' : styleNumber === 2 ? 'windows' : 'flat-fx'
+      useMiniLyricsStore.getState().setOpen(false)
       if (miniModeRef.current) exitMini()
       writeImmersiveLyricsStyle(style)
       agentLyricsSeqRef.current += 1
@@ -734,6 +754,7 @@ function AppContent() {
 
   const handleAgentEnterMini = useCallback(() => {
     if (miniModeRef.current) return
+    useMiniLyricsStore.getState().setOpen(false)
     setShowLyrics(false)
     setAgentLyricsRequest(null)
     void loadMiniPlayerView().catch(() => {})
@@ -741,6 +762,7 @@ function AppContent() {
   }, [enterMini])
 
   const handleAgentExitMini = useCallback(() => {
+    useMiniLyricsStore.getState().setOpen(false)
     exitMini()
   }, [exitMini])
 
@@ -750,11 +772,14 @@ function AppContent() {
       openLyrics: handleAgentOpenLyrics,
       closeLyrics: handleAgentCloseLyrics,
       setLyricsStyle: handleAgentSetLyricsStyle,
+      openMiniLyrics: handleAgentOpenMiniLyrics,
+      closeMiniLyrics: handleAgentCloseMiniLyrics,
       enterMini: handleAgentEnterMini,
       exitMini: handleAgentExitMini,
       getUiState: () => ({
         lyricsOpen: showLyricsRef.current,
         mini: miniModeRef.current,
+        miniLyricsOpen: useMiniLyricsStore.getState().open,
       }),
     })
     return () => {
@@ -765,6 +790,8 @@ function AppContent() {
     handleAgentOpenLyrics,
     handleAgentCloseLyrics,
     handleAgentSetLyricsStyle,
+    handleAgentOpenMiniLyrics,
+    handleAgentCloseMiniLyrics,
     handleAgentEnterMini,
     handleAgentExitMini,
   ])

@@ -114,6 +114,8 @@ pub enum AgentCommand {
     LyricsStyle { style: u8 },
     MiniEnter,
     MiniExit,
+    MiniLyricsOpen,
+    MiniLyricsClose,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -630,6 +632,14 @@ pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentF
             ensure_empty_args(args)?;
             Ok(AgentCommand::MiniExit)
         }
+        "mini_lyrics_open" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::MiniLyricsOpen)
+        }
+        "mini_lyrics_close" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::MiniLyricsClose)
+        }
         _ => {
             let shown: String = name.chars().take(64).collect();
             Err(AgentFrontendResponse::error(
@@ -702,6 +712,8 @@ mod tests {
             ("lyrics_close", AgentCommand::LyricsClose),
             ("mini_enter", AgentCommand::MiniEnter),
             ("mini_exit", AgentCommand::MiniExit),
+            ("mini_lyrics_open", AgentCommand::MiniLyricsOpen),
+            ("mini_lyrics_close", AgentCommand::MiniLyricsClose),
         ] {
             assert_eq!(parse_command(name, &json!({})).unwrap(), expected);
         }
@@ -772,6 +784,8 @@ mod tests {
         assert_invalid("seek_rel", json!({"delta_seconds": 90000}));
         assert_invalid("mode_set", json!({"mode": "random"}));
         assert_invalid("lyrics_style", json!({"style": 4}));
+        assert_invalid("mini_lyrics_open", json!({"unexpected": true}));
+        assert_invalid("mini_lyrics_close", json!({"unexpected": true}));
     }
 
     #[test]

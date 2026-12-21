@@ -27,6 +27,8 @@ All notable changes to JlocalMusic will be documented in this file.
 - **修复 Agent 无法播放「我喜欢」**：`agentController.ts` 新增内置虚拟歌单 `liked`（名称「我喜欢」，兼容 `我喜欢` / `我喜欢的音乐` / `我喜欢的歌` 别名），`playlists list` 首位返回、`playlists show liked` 可查、`play playlist liked` 以 `source = 'liked'` 播放；口径与「我喜欢」视图一致（`likedPaths` 且未隐藏），不返回文件路径，空歌单返回 `EMPTY_PLAYLIST`；Agent Skill 文本与 `jlocal-cli help` 同步补充 `liked` 示例
 - **本轮追加验证**：`npm run check` 全绿；前端 67 文件 608 项测试通过；`cargo test --offline` 通过（jlocal 216 passed / 1 ignored，jlocal-cli 5 passed），`cargo fmt --check` 通过；`npm run build` 通过
 - **重新导出桌面 app**：`tauri build --bundles app` 重新打包并 ad-hoc 签名，替换桌面 `/Users/jz/Desktop/JlocalMusic.app`（v1.1.0，arm64，22MB，`CFBundleExecutable = jlocal`，`jlocal-cli` 随包位于 `Contents/MacOS/`），`codesign --verify --deep --strict` 通过
+- **支持 Agent 控制 mini 歌词**：`MiniPlayerView` 的歌词开关改为共享 `useMiniLyricsStore`；mini 模式下 `lyrics open` / `lyrics close` 改为打开 / 关闭专辑底部的 mini 歌词且不退出 mini（不再切到全屏歌词），`lyrics style <1|2|3>` 仍会退出 mini 打开全屏歌词；新增 `mini lyrics on` / `mini lyrics off`（`mini_lyrics_open` / `mini_lyrics_close`）显式控制，`on` 在普通模式下会自动进入 mini 并打开 mini 歌词；`status.ui` 增加 `mini_lyrics_open` 字段，退出 mini 后重置开关；Rust 白名单、`jlocal-cli`、Agent Skill 与设置页版本历史同步更新
+- **mini 歌词追加验证**：`npm run check` 全绿；前端 67 文件 611 项测试通过；`cargo test --offline` 通过（jlocal 216 passed / 1 ignored，jlocal-cli 5 passed），`cargo fmt --check` 通过；`npm run build` 通过
 
 ## v1.0.2 (2026-12-21)
 

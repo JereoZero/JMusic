@@ -180,6 +180,7 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
         playback: playbackStatus(),
         ui: {
           lyrics_open: ui.lyricsOpen,
+          mini_lyrics_open: ui.miniLyricsOpen,
           lyrics_style: style,
           mini: ui.mini,
         },
@@ -421,33 +422,79 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
 
     case 'lyrics_open': {
       const ui = requireUi()
+      // mini 模式内不再退出 mini 去开全屏，而是打开专辑底部的 mini 歌词
+      if (ui.getUiState().mini) {
+        ui.openMiniLyrics()
+        return {
+          lyrics_open: false,
+          mini_lyrics_open: true,
+          mini: true,
+          lyrics_style: getLyricsStyleNumber(),
+        }
+      }
       ui.openLyrics()
-      return { lyrics_open: true, lyrics_style: getLyricsStyleNumber() }
+      return {
+        lyrics_open: true,
+        mini_lyrics_open: false,
+        mini: false,
+        lyrics_style: getLyricsStyleNumber(),
+      }
     }
 
     case 'lyrics_close': {
       const ui = requireUi()
+      const style = getLyricsStyleNumber()
+      if (ui.getUiState().mini) {
+        ui.closeMiniLyrics()
+        return { lyrics_open: false, mini_lyrics_open: false, mini: true, lyrics_style: style }
+      }
       ui.closeLyrics()
-      return { lyrics_open: false, lyrics_style: getLyricsStyleNumber() }
+      ui.closeMiniLyrics()
+      return { lyrics_open: false, mini_lyrics_open: false, mini: false, lyrics_style: style }
     }
 
     case 'lyrics_style': {
       const style = requireInt(raw.style, 'style', 1, 3) as 1 | 2 | 3
       const ui = requireUi()
       ui.setLyricsStyle(style)
-      return { lyrics_open: true, lyrics_style: style }
+      return { lyrics_open: true, mini_lyrics_open: false, mini: false, lyrics_style: style }
+    }
+
+    case 'mini_lyrics_open': {
+      const ui = requireUi()
+      // 不在 mini 时先进入 mini，再打开 mini 歌词；全程不打开全屏歌词
+      if (!ui.getUiState().mini) ui.enterMini()
+      ui.openMiniLyrics()
+      return {
+        mini: true,
+        mini_lyrics_open: true,
+        lyrics_open: false,
+        lyrics_style: getLyricsStyleNumber(),
+      }
+    }
+
+    case 'mini_lyrics_close': {
+      const ui = requireUi()
+      ui.closeMiniLyrics()
+      return {
+        mini: ui.getUiState().mini,
+        mini_lyrics_open: false,
+        lyrics_open: false,
+        lyrics_style: getLyricsStyleNumber(),
+      }
     }
 
     case 'mini_enter': {
       const ui = requireUi()
       ui.enterMini()
-      return { mini: true }
+      return { mini: true, mini_lyrics_open: false }
     }
 
     case 'mini_exit': {
       const ui = requireUi()
       ui.exitMini()
-      return { mini: false }
+      ui.closeMiniLyrics()
+      return { mini: false, mini_lyrics_open: false }
     }
 
     default: {

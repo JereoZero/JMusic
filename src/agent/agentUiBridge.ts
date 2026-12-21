@@ -6,12 +6,15 @@
 export interface AgentUiSnapshot {
   lyricsOpen: boolean
   mini: boolean
+  miniLyricsOpen: boolean
 }
 
 export interface AgentUiHandlers {
   openLyrics: () => void
   closeLyrics: () => void
   setLyricsStyle: (style: 1 | 2 | 3) => void
+  openMiniLyrics: () => void
+  closeMiniLyrics: () => void
   enterMini: () => void
   exitMini: () => void
   getUiState: () => AgentUiSnapshot
