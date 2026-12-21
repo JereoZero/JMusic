@@ -27,7 +27,16 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     mockLyricState.line = ''
     usePlayerStore.setState({ currentSong: SONG, isPlaying: true, duration: 200 })
     usePlayQueueStore.setState({ queue: [SONG], currentIndex: 0 })
-    useUiStore.setState({ sidebarCollapsed: false })
+    useUiStore.setState({ sidebarCollapsed: false, queuePanelOpen: false })
+  })
+
+  it('点击播放队列按钮切换共享的 uiStore 状态（Agent queue 命令同源）', () => {
+    render(<PlayerBar onToggleLyrics={vi.fn()} />)
+    const queueBtn = screen.getByRole('button', { name: '播放队列' })
+    expect(queueBtn).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(queueBtn)
+    expect(useUiStore.getState().queuePanelOpen).toBe(true)
+    expect(queueBtn).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('封面与右侧歌曲信息是两个独立按钮，封面保留 pb-btn 缩放与脉冲互动', () => {

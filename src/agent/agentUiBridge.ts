@@ -8,6 +8,8 @@ export interface AgentUiSnapshot {
   mini: boolean
   miniLyricsOpen: boolean
   currentView: string
+  sidebarCollapsed: boolean
+  queuePanelOpen: boolean
 }
 
 /** Agent 可进入的界面：侧栏全部视图 + 专辑视图下的「专辑 / 歌手」浏览方式 */
@@ -36,6 +38,12 @@ export interface AgentUiHandlers {
   openAlbum: (albumKey: string) => void
   /** 进入歌单详情并停留在该界面（由 App 切到歌单视图，PlaylistsView 消费请求） */
   openPlaylist: (playlistId: string) => void
+  /** 收起 / 展开左侧栏（与侧栏底部按钮同款状态） */
+  setSidebarCollapsed: (collapsed: boolean) => void
+  /** 打开 / 关闭播放队列面板（只控制面板显隐，不修改队列内容） */
+  setQueuePanelOpen: (open: boolean) => void
+  /** 触发当前视图的「正在播放」定位 */
+  locateCurrent: () => void
   getUiState: () => AgentUiSnapshot
 }
 

@@ -16,7 +16,13 @@ import PlayAllSplitButton from '../components/PlayAllSplitButton'
 import ArtistContextMenu, { type ArtistContextMenuState } from '../components/ArtistContextMenu'
 import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
-import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
+import {
+  LOCATE_CURRENT_EVENT,
+  useDebouncedValue,
+  useInView,
+  usePersistedSearch,
+  useSongSort,
+} from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { useArtistAvatar } from '../hooks/useArtistAvatar'
@@ -868,6 +874,14 @@ export default function AlbumsView() {
     currentAlbumKey,
     scrollToGridEntity,
   ])
+
+  // Agent 的 locate 命令：网格视图自行定位；进入专辑 / 歌手详情后由详情页的同名 hook 接管
+  useEffect(() => {
+    if (selectedAlbumKey || selectedArtistKey) return
+    const onLocate = () => handleLocateCurrent()
+    window.addEventListener(LOCATE_CURRENT_EVENT, onLocate)
+    return () => window.removeEventListener(LOCATE_CURRENT_EVENT, onLocate)
+  }, [selectedAlbumKey, selectedArtistKey, handleLocateCurrent])
 
   const handleOpenAlbum = useCallback((album: Album) => {
     setSelectedAlbumKey(album.key)

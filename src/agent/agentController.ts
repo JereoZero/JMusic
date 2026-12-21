@@ -4,6 +4,8 @@ import { APP_CONFIG } from '../config'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import { usePlayerStore } from '../stores/playerStore'
+import { useUiStore } from '../stores/uiStore'
+import { muteVolume, toggleVolumeMute, unmuteVolume } from '../utils/volumeMute'
 import type { Song, PlayMode } from '../types'
 import { filterSongs } from '../utils/songUtils'
 import { readImmersiveLyricsStyle, type ImmersiveLyricsStyle } from '../utils/lyricsStyle'
@@ -69,6 +71,17 @@ const AGENT_VIEW_TARGETS = new Set<AgentViewTarget>([
   'playlists',
   'hidden',
   'settings',
+])
+
+/** 当前界面有「正在播放」定位按钮的视图（设置页没有） */
+const AGENT_LOCATE_VIEWS = new Set<string>([
+  'liked',
+  'history',
+  'local',
+  'albums',
+  'artists',
+  'playlists',
+  'hidden',
 ])
 
 function requireOptionalString(value: unknown, field: string, maxChars: number): string {
@@ -264,6 +277,13 @@ function requireInt(value: unknown, field: string, min: number, max: number): nu
   return value
 }
 
+function requireBoolean(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') {
+    throw new AgentCommandError('INVALID_ARGUMENT', `${field} 必须是布尔值`)
+  }
+  return value
+}
+
 function requireFiniteNumber(value: unknown, field: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new AgentCommandError('INVALID_ARGUMENT', `${field} 必须是有限数字`)
@@ -308,6 +328,7 @@ function playbackStatus() {
     progress_seconds: round2(player.currentTime),
     duration_seconds: round2(duration),
     volume_percent: Math.round(player.volume * 100),
+    is_muted: useUiStore.getState().volumeMuted,
     play_mode: settings.playMode,
     play_mode_label: PLAY_MODE_LABELS[settings.playMode],
     queue_length: queue.queue.length,
@@ -325,7 +346,9 @@ function requireCurrentSong() {
 function applyVolume(percent: number) {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)))
   usePlayerStore.getState().setVolume(clamped / 100)
-  return { volume_percent: clamped }
+  // 音量被调高时自动解除静音（与音量条拖动一致）
+  if (clamped > 0) useUiStore.getState().setVolumeMuted(false)
+  return { volume_percent: clamped, is_muted: useUiStore.getState().volumeMuted }
 }
 
 function requireUi() {
@@ -354,6 +377,8 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
           lyrics_style: style,
           mini: ui.mini,
           current_view: ui.currentView,
+          sidebar_collapsed: ui.sidebarCollapsed,
+          queue_open: ui.queuePanelOpen,
         },
       }
     }
@@ -531,6 +556,65 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
       return { view: target }
     }
 
+    case 'sidebar_set': {
+      const collapsed = requireBoolean(raw.collapsed, 'collapsed')
+      const ui = requireUi()
+      ui.setSidebarCollapsed(collapsed)
+      return { sidebar_collapsed: ui.getUiState().sidebarCollapsed }
+    }
+
+    case 'sidebar_toggle': {
+      const ui = requireUi()
+      const next = !ui.getUiState().sidebarCollapsed
+      ui.setSidebarCollapsed(next)
+      return { sidebar_collapsed: ui.getUiState().sidebarCollapsed }
+    }
+
+    case 'queue_set': {
+      const open = requireBoolean(raw.open, 'open')
+      const ui = requireUi()
+      const before = ui.getUiState()
+      ui.setQueuePanelOpen(open)
+      const after = ui.getUiState()
+      return {
+        queue_open: after.queuePanelOpen,
+        // mini 里打开队列会先退出 mini，状态在下一帧才反映到快照，这里按实际动作返回
+        mini: open && before.mini ? false : after.mini,
+      }
+    }
+
+    case 'queue_toggle': {
+      const ui = requireUi()
+      const before = ui.getUiState()
+      const nextOpen = !before.queuePanelOpen
+      ui.setQueuePanelOpen(nextOpen)
+      const after = ui.getUiState()
+      return {
+        queue_open: after.queuePanelOpen,
+        mini: nextOpen && before.mini ? false : after.mini,
+      }
+    }
+
+    case 'locate_current': {
+      const ui = requireUi()
+      const snapshot = ui.getUiState()
+      if (snapshot.mini) {
+        throw new AgentCommandError('ACTION_UNAVAILABLE', 'mini 模式下没有「正在播放」定位入口')
+      }
+      if (snapshot.lyricsOpen) {
+        throw new AgentCommandError('ACTION_UNAVAILABLE', '全屏歌词界面中不能定位正在播放')
+      }
+      if (!AGENT_LOCATE_VIEWS.has(snapshot.currentView)) {
+        throw new AgentCommandError('ACTION_UNAVAILABLE', '当前界面没有「正在播放」定位入口')
+      }
+      const player = requireCurrentSong()
+      ui.locateCurrent()
+      return {
+        view: snapshot.currentView,
+        current_song: songSummary(player.currentSong!),
+      }
+    }
+
     case 'artists_list': {
       const query = requireOptionalString(raw.query, 'query', 100)
       const limit = raw.limit === undefined ? 30 : requireInt(raw.limit, 'limit', 1, 100)
@@ -689,6 +773,21 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
       }
       const currentPercent = Math.round(usePlayerStore.getState().volume * 100)
       return applyVolume(currentPercent + delta)
+    }
+
+    case 'mute_set': {
+      const muted = requireBoolean(raw.muted, 'muted')
+      if (muted) {
+        const result = await muteVolume()
+        return { ...result, is_muted: result.muted }
+      }
+      const result = await unmuteVolume()
+      return { ...result, is_muted: result.muted }
+    }
+
+    case 'mute_toggle': {
+      const result = await toggleVolumeMute()
+      return { ...result, is_muted: result.muted }
     }
 
     case 'seek_abs': {

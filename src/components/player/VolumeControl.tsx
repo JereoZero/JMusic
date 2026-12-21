@@ -1,6 +1,8 @@
 import { useRef, useState, useEffect, useCallback, memo } from 'react'
 import { Volume2, VolumeX } from 'lucide-react'
 import { usePlayerStore } from '../../stores/playerStore'
+import { useUiStore } from '../../stores/uiStore'
+import { muteVolume, unmuteVolume } from '../../utils/volumeMute'
 import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePressFlash } from '../../hooks/usePressFlash'
 import { APP_CONFIG } from '../../config'
@@ -16,34 +18,27 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
   const volume = usePlayerStore((s) => s.volume)
   const volumeRef = useRef<HTMLDivElement>(null)
   const [isDragging, setIsDragging] = useState(false)
-  const [isMuted, setIsMuted] = useState(false)
-  const [previousVolume, setPreviousVolume] = useState(volume)
+  const isMuted = useUiStore((s) => s.volumeMuted)
   const primaryColor = useThemeStore(selectPrimaryColor)
   const { flashClass, trigger } = usePressFlash()
 
   const toggleMute = useCallback(() => {
-    if (isMuted) {
-      onVolumeChange(previousVolume)
-      setIsMuted(false)
-    } else {
-      setPreviousVolume(volume)
-      onVolumeChange(0)
-      setIsMuted(true)
-    }
-  }, [isMuted, volume, previousVolume, onVolumeChange])
+    // 与 Agent 的 volume mute / unmute / toggle 共用同一套状态
+    if (isMuted) void unmuteVolume()
+    else void muteVolume()
+  }, [isMuted])
 
+  // 外部把音量调高（快捷键 / Agent volume set）时自动解除静音显示
   useEffect(() => {
-    if (!isMuted) {
-      setPreviousVolume(volume)
-    }
-  }, [volume, isMuted])
+    if (isMuted && volume > 0) useUiStore.getState().setVolumeMuted(false)
+  }, [isMuted, volume])
 
   const handleVolumeChange = useCallback(
     (percentage: number) => {
       const newVolume = Math.max(0, Math.min(1, percentage))
       onVolumeChange(newVolume)
       if (newVolume > 0) {
-        setIsMuted(false)
+        useUiStore.getState().setVolumeMuted(false)
       }
     },
     [onVolumeChange]

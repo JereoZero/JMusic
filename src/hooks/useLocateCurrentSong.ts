@@ -1,7 +1,8 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { usePlayerStore } from '../stores/playerStore'
 import type { SongListHandle } from '../components/SongList'
+import { LOCATE_CURRENT_EVENT } from './index'
 
 /**
  * 列表视图的「正在播放」定位逻辑：
@@ -20,6 +21,13 @@ export function useLocateCurrentSong(missingMessage = '当前播放的歌曲不�
       toast(missingMessage)
     }
   }, [currentSong, missingMessage])
+
+  // Agent 的 locate 命令：当前挂载的列表 / 详情视图响应事件，走同一套定位逻辑
+  useEffect(() => {
+    const onLocate = () => locateCurrent()
+    window.addEventListener(LOCATE_CURRENT_EVENT, onLocate)
+    return () => window.removeEventListener(LOCATE_CURRENT_EVENT, onLocate)
+  }, [locateCurrent])
 
   return { listRef, currentSong, locateCurrent }
 }

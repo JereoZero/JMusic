@@ -225,12 +225,13 @@ This project uses the following open source libraries:
 ## 📝 Version History
 
 ### v1.2.0 (2026-12-21)
-> 🤖 Agent auto-launch + 🧭 full interface navigation whitelist + ⚙️ Settings version info
+> 🤖 Agent auto-launch + 🧭 full interface navigation whitelist + 🎛️ main-UI actions + ⚙️ Settings version info
 - 🚀 **Agent can launch the app** — when JlocalMusic is not running, whitelisted commands such as `jlocal-cli play artist <name>` launch it, wait until the UI and library are ready, then execute; new `jlocal-cli app open` only opens / activates the app without relaunching an existing instance
 - 🧭 **Full interface navigation** — `view` now accepts `liked / history / local / albums / artists / playlists / hidden / settings`; new `playlists open <id-or-name>` opens and stays on a playlist detail page; `view albums / artists` match the Albums / Artists segmented switch and `artists open / albums open` match clicking an artist / album name — direct state navigation, not mouse simulation
+- 🎛️ **Main-UI Agent actions** — `sidebar collapse|expand|toggle` collapses / expands the sidebar, `queue open|close|toggle` toggles the play-queue panel (panel visibility only, never queue contents; opening from mini exits mini first), `volume mute|unmute|toggle` toggles mute sharing state with the volume button, and `locate` triggers the current view’s “now playing” locator (unavailable in mini / fullscreen lyrics / Settings); `status` reports `is_muted`, `ui.sidebar_collapsed` and `ui.queue_open`
 - 🔐 **Same permission boundary** — still whitelist-only in code: entering Settings is display-only and cannot change options; no delete / write / file / code / system access; system scripting to simulate clicks or bypass the CLI is forbidden
 - ⚙️ **Settings & Skill synced** — Agent tab gains full-navigation and auto-launch badges, updated permission copy and v1.2.0 version history / About version; the copied Skill documents the new commands and cold-start behavior
-- ✅ **Verified** — `npm run check` green; 67 frontend files / 621 tests; Rust 216 passed / 1 ignored, `jlocal-cli` 6 passed; `cargo fmt --check` and `npm run build` passed; cold-start simulation confirmed the CLI launches the sibling app and waits for readiness before sending the command
+- ✅ **Verified** — `npm run check` green; 67 frontend files / 627 tests; Rust 216 passed / 1 ignored, `jlocal-cli` 6 passed; `cargo fmt --check` and `npm run build` passed; cold-start simulation confirmed the CLI launches the sibling app and waits for readiness before sending the command
 
 ### v1.1.0 (2026-12-21)
 > 🪟 Windows console popup fix + 🎨 album-tinted global surfaces + 🤖 local Agent control whitelist

@@ -33,6 +33,15 @@ interface UiState {
   sidebarCollapsed: boolean
   setSidebarCollapsed: (collapsed: boolean) => void
   toggleSidebarCollapsed: () => void
+  /** 播放队列面板是否打开（仅运行时状态，不持久化） */
+  queuePanelOpen: boolean
+  setQueuePanelOpen: (open: boolean) => void
+  toggleQueuePanelOpen: () => void
+  /** 静音状态与静音前音量（仅运行时状态，不持久化） */
+  volumeMuted: boolean
+  preMuteVolume: number
+  setVolumeMuted: (muted: boolean) => void
+  setPreMuteVolume: (volume: number) => void
 }
 
 export const useUiStore = create<UiState>()(
@@ -43,7 +52,22 @@ export const useUiStore = create<UiState>()(
       sidebarCollapsed: false,
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       toggleSidebarCollapsed: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+      queuePanelOpen: false,
+      setQueuePanelOpen: (queuePanelOpen) => set({ queuePanelOpen }),
+      toggleQueuePanelOpen: () => set((state) => ({ queuePanelOpen: !state.queuePanelOpen })),
+      volumeMuted: false,
+      preMuteVolume: 0.5,
+      setVolumeMuted: (volumeMuted) => set({ volumeMuted }),
+      setPreMuteVolume: (volume) =>
+        set({ preMuteVolume: Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0)) }),
     }),
-    { name: 'ui-scale-storage' }
+    {
+      name: 'ui-scale-storage',
+      // 只持久化缩放与侧栏状态；队列面板与静音属于运行时界面状态，重开应用应恢复默认
+      partialize: (state) => ({
+        scale: state.scale,
+        sidebarCollapsed: state.sidebarCollapsed,
+      }),
+    }
   )
 )

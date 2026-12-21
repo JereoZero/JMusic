@@ -38,7 +38,9 @@ export default function PlayerBar({
   const playPrev = usePlayerStore((s) => s.playPrev)
   const seek = usePlayerStore((s) => s.seek)
   const setVolume = usePlayerStore((s) => s.setVolume)
-  const [showQueue, setShowQueue] = useState(false)
+  // 播放队列面板状态提升到 uiStore，供 Agent 白名单与底栏按钮共用
+  const showQueue = useUiStore((s) => s.queuePanelOpen)
+  const setQueuePanelOpen = useUiStore((s) => s.setQueuePanelOpen)
   const [queueDropOver, setQueueDropOver] = useState(false)
   const queueCount = usePlayQueueStore((s) => s.queue.length)
 
@@ -71,8 +73,8 @@ export default function PlayerBar({
   const { flashClass, trigger } = usePressFlash()
 
   // H1 修复：稳定引用，避免破坏 QueuePanel memo
-  const handleCloseQueue = useCallback(() => setShowQueue(false), [])
-  const handleOpenQueue = useCallback(() => setShowQueue(true), [])
+  const handleCloseQueue = useCallback(() => setQueuePanelOpen(false), [setQueuePanelOpen])
+  const handleOpenQueue = useCallback(() => setQueuePanelOpen(true), [setQueuePanelOpen])
 
   return (
     /* 底栏：整条铺满窗口宽度、贴底、直角 —— 用一条上边线与内容区分隔，
@@ -273,6 +275,7 @@ export default function PlayerBar({
                   : undefined
               }
               aria-label="播放队列"
+              aria-expanded={showQueue}
               data-no-drag
             >
               <ListMusic size={18} />

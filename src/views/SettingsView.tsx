@@ -233,6 +233,7 @@ const VERSION_HISTORY: VersionEntry[] = [
       '新增 Agent 自动唤起应用：JlocalMusic 未启动时，直接执行白名单命令（如 `jlocal-cli play artist 王嘉尔`）会先打开应用、等待界面与曲库加载就绪后自动重试执行；新增 `jlocal-cli app open` 仅打开 / 唤起软件',
       'Agent 界面导航补全：`view` 支持 `hidden`（已隐藏）与 `settings`（仅进入设置界面展示，不可修改设置），新增 `playlists open <歌单ID或名称>` 像点击歌单卡片一样进入并停留在歌单详情（`liked` 进入喜欢界面）；`view albums` / `view artists` 对应顶部「专辑 / 歌手」切换，`artists open` / `albums open` 对应点击歌手名 / 专辑名，全部直接设置界面状态而非模拟鼠标',
       '修复 Agent Skill 与设置页说明，明确应用未启动时直接发命令即可自动唤起、界面切换等同点击并停留、禁止用系统脚本模拟点击；CLI 帮助与白名单同步更新',
+      '新增 Agent 主界面操作接口：`sidebar collapse|expand|toggle`（收起 / 展开侧栏）、`queue open|close|toggle`（开关播放队列面板，不改队列内容）、`volume mute|unmute|toggle`（静音切换）、`locate`（定位正在播放）；status 增加 `is_muted`、`ui.sidebar_collapsed`、`ui.queue_open`，仍全部由代码层白名单限制，不涉及写入或设置修改',
       '版本号升级至 v1.2.0',
     ],
   },
@@ -3001,6 +3002,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                       {[
                         '只读查询',
                         '全界面导航 / 歌手 / 专辑 / 歌单',
+                        '侧栏 / 队列 / 静音 / 定位',
                         '自动唤起应用',
                         '基础播放控制',
                         '音量 / 进度控制',

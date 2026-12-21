@@ -197,12 +197,13 @@ npm run lint        # 代码检查
 ## 📝 版本历史
 
 ### v1.2.0 (2026-12-21)
-> 🤖 Agent 自动唤起应用 + 🧭 全界面导航白名单 + ⚙️ 设置页版本信息
+> 🤖 Agent 自动唤起应用 + 🧭 全界面导航白名单 + 🎛️ 主界面操作 + ⚙️ 设置页版本信息
 - 🚀 **Agent 唤起应用** — JlocalMusic 未运行时，直接执行 `jlocal-cli play artist 王嘉尔` 等白名单命令会自动启动应用、等待界面与曲库加载就绪后执行；新增 `jlocal-cli app open` 只打开 / 唤起软件，已运行则不重复启动
 - 🧭 **全界面导航** — `view` 支持 `liked / history / local / albums / artists / playlists / hidden / settings`；新增 `playlists open <歌单ID或名称>` 进入并停留在歌单详情；`view albums / artists` 对应专辑 / 歌手切换，`artists open / albums open` 对应点击歌手名 / 专辑名，效果等同点击而非模拟鼠标
+- 🎛️ **主界面操作接口** — `sidebar collapse|expand|toggle` 收起 / 展开侧栏，`queue open|close|toggle` 打开 / 关闭播放队列面板（只控制面板显隐、不改队列内容，mini 中打开会先退出 mini），`volume mute|unmute|toggle` 切换静音（与音量条按钮同源），`locate` 触发当前界面的「正在播放」定位（mini / 全屏歌词 / 设置页不可用）；`status` 增加 `is_muted`、`ui.sidebar_collapsed`、`ui.queue_open`
 - 🔐 **权限边界不变** — 仍只允许代码层白名单命令；进入设置界面只作展示，不能修改设置，不开放删除 / 写入 / 文件 / 代码 / 系统命令；禁止用 `osascript`、脚本等模拟点击绕过
 - ⚙️ **设置页与 Skill 同步** — Agent 标签新增全界面导航与自动唤起标签，权限说明、版本历史与关于页更新至 v1.2.0；复制的 Skill 同步新命令与冷启动说明
-- ✅ **验证** — `npm run check` 全绿；前端 67 文件 621 项测试；Rust 216 passed / 1 ignored、`jlocal-cli` 6 passed；`cargo fmt --check` 与 `npm run build` 通过；模拟冷启动验证 CLI 自动拉起并等待就绪后发命令
+- ✅ **验证** — `npm run check` 全绿；前端 67 文件 627 项测试；Rust 216 passed / 1 ignored、`jlocal-cli` 6 passed；`cargo fmt --check` 与 `npm run build` 通过；模拟冷启动验证 CLI 自动拉起并等待就绪后发命令
 
 ### v1.1.0 (2026-12-21)
 > 🪟 Windows 终端弹窗修复 + 🎨 全局专辑色表面 + 🤖 本机 Agent 白名单控制

@@ -25,7 +25,7 @@ export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放与界面控制 Sk
 - \`jlocal-cli app open\`：打开 / 唤起 JlocalMusic 并等待界面就绪（已运行则直接返回，不重复启动，不关闭或重启应用）
 
 只读查询：
-- \`jlocal-cli status\`：查看播放状态、当前歌曲、进度、音量、播放模式、歌词与 mini 状态（\`ui.current_view\` 为当前界面，\`ui.lyrics_open\` 为全屏歌词，\`ui.mini_lyrics_open\` 为 mini 歌词）
+- \`jlocal-cli status\`：查看播放状态、当前歌曲、进度、音量（含 \`is_muted\`）、播放模式、歌词与 mini 状态（\`ui.current_view\` 为当前界面，\`ui.lyrics_open\` 为全屏歌词，\`ui.mini_lyrics_open\` 为 mini 歌词，\`ui.sidebar_collapsed\` 为侧栏是否收起，\`ui.queue_open\` 为播放队列面板是否打开）
 - \`jlocal-cli search <关键词> [--limit N]\`：搜索歌曲、歌手、专辑（只读，N 为 1-20，默认 10），返回候选的 \`song_id\`
 - \`jlocal-cli playlists list\`：查看歌单列表（包含内置歌单「我喜欢」，返回的 \`playlist_id\` 为 \`liked\`）
 - \`jlocal-cli playlists show <歌单ID> [--limit N]\`：查看歌单中的歌曲（默认最多 100 首；查看「我喜欢」用 \`jlocal-cli playlists show liked\`）
@@ -43,6 +43,9 @@ export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放与界面控制 Sk
 - \`jlocal-cli artists open <歌手>\`：点击歌手名 / 进入并停留在该歌手详情界面
 - \`jlocal-cli albums open <专辑> [--artist 歌手]\`：点击专辑名 / 卡片 / 进入并停留在该专辑详情界面
 - 在专辑详情里想点歌手名 → \`artists open <歌手>\`；在歌手详情里想点专辑名 → \`albums open <专辑> [--artist 歌手]\`；在任何界面想回侧栏某页 → 直接用上面的 \`view\` 命令
+- \`jlocal-cli sidebar collapse\` / \`expand\` / \`toggle\`：收起 / 展开 / 切换左侧栏（等同点击侧栏底部按钮）
+- \`jlocal-cli queue open\` / \`close\` / \`toggle\`：打开 / 关闭 / 切换底部「播放队列」面板（只控制面板显隐，不修改队列内容；在 mini 中执行 \`queue open\` / \`toggle\` 会先退出 mini）
+- \`jlocal-cli locate\`：触发当前界面的「正在播放」定位（等同点击顶栏定位按钮；在 mini、全屏歌词、设置界面不可用）
 
 播放控制：
 - \`jlocal-cli play song <歌曲ID>\`：只播放指定歌曲（队列替换为这一首）
@@ -55,6 +58,7 @@ export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放与界面控制 Sk
 - \`jlocal-cli next\` / \`jlocal-cli prev\`：下一首 / 上一首
 - \`jlocal-cli volume set <0-100>\`：设置音量百分比
 - \`jlocal-cli volume up [步长]\` / \`jlocal-cli volume down [步长]\`：调高 / 调低音量（默认步长 5）
+- \`jlocal-cli volume mute\` / \`jlocal-cli volume unmute\` / \`jlocal-cli volume toggle\`：静音 / 取消静音 / 切换静音（取消静音恢复静音前音量）
 - \`jlocal-cli forward [秒]\` / \`jlocal-cli backward [秒]\`：快进 / 后退，默认 20 秒
 - \`jlocal-cli seek <秒|mm:ss>\`：跳到指定位置，例如 \`seek 90\`、\`seek 1:30\`
 - \`jlocal-cli seek +秒\` / \`jlocal-cli seek -秒\`：相对当前位置前进 / 后退，例如 \`seek +20\`、\`seek -10\`
@@ -73,7 +77,7 @@ export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放与界面控制 Sk
 - 禁止任何删除：歌曲、歌单、喜欢、播放历史、已隐藏记录、歌词、设置、日志、备份、缓存等
 - 禁止创建、修改、重命名、排序、清空或复制歌单
 - 禁止修改歌曲信息、标签、封面、歌词内容、主题、缩放或其他设置（包括在设置界面内修改任何开关）
-- 禁止队列增删改、禁止喜欢 / 隐藏 / 导入 / 导出 / 扫描 / 备份恢复
+- 禁止队列内容增删改（只允许打开 / 关闭播放队列面板）、禁止喜欢 / 隐藏 / 导入 / 导出 / 扫描 / 备份恢复
 - 禁止读写代码、配置文件、数据库、令牌文件、本地文件或任意路径
 - 禁止运行 \`jlocal-cli\` 以外的终端命令、脚本或系统命令；禁止用系统命令自行启动、关闭、重启或卸载应用（唤起应用由 \`jlocal-cli\` 自动完成）
 - 禁止尝试探测、猜测或绕过白名单；未列出的命令和多余参数都会被程序直接拒绝
@@ -82,6 +86,6 @@ export const AGENT_SKILL_TEXT = `# JlocalMusic · 本机播放与界面控制 Sk
 1. 只执行用户明确要求、且位于白名单内的动作。
 2. 先搜索再播放：使用 \`search\` / \`playlists show\` / \`artists list\` / \`albums list\` 返回的稳定 ID 或完整名称；候选不唯一时先列出候选让用户确认，不要猜第一首。
 3. 用户说「播放李荣浩的歌」时直接执行 \`jlocal-cli play artist 李荣浩\`（应用未打开也会自动唤起后播放，并停留在歌手详情）；若要逐步展示过程，可按 \`view artists\` → \`artists open 李荣浩\` → \`play artist 李荣浩\` 执行。
-4. 用户说「打开软件 / 启动 JlocalMusic」时执行 \`jlocal-cli app open\`；说「打开 / 进入 / 点某界面」时用 \`view\` / \`playlists open\` / \`artists open\` / \`albums open\`，界面会像点击一样进入并停留。用户没有明确要求时不要执行任何操作；一次只控制当前 JlocalMusic 实例。
+4. 用户说「打开软件 / 启动 JlocalMusic」时执行 \`jlocal-cli app open\`；说「打开 / 进入 / 点某界面」时用 \`view\` / \`playlists open\` / \`artists open\` / \`albums open\`，界面会像点击一样进入并停留；说「收起 / 展开侧边栏」用 \`sidebar\`，说「打开 / 关闭播放队列」用 \`queue\`，说「定位正在播放 / 找到正在播的歌」用 \`locate\`。用户没有明确要求时不要执行任何操作；一次只控制当前 JlocalMusic 实例。
 5. 遇到 \`APP_NOT_RUNNING\`、\`APP_LAUNCH_FAILED\`、\`APP_LAUNCH_TIMEOUT\`、\`CONTROL_DISABLED\`、\`NOT_FOUND\`、\`AMBIGUOUS\`、\`UNSUPPORTED\` 等错误时如实告知用户，不要连续重试，不要尝试绕过限制。
 `

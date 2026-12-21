@@ -95,6 +95,12 @@ fn parse_cli(args: &[String]) -> Result<Outcome, String> {
         "artists" => parse_artists(rest),
         "albums" => parse_albums(rest),
         "view" => parse_view(rest),
+        "sidebar" => parse_sidebar(rest),
+        "queue" => parse_queue(rest),
+        "locate" => {
+            expect_no_args("locate", rest)?;
+            Ok(request("locate_current", json!({})))
+        }
         "app" => parse_app(rest),
         "play" => parse_play(rest),
         "pause" | "resume" | "toggle" | "next" | "prev" => {
@@ -220,6 +226,24 @@ fn parse_view(rest: &[String]) -> Result<Outcome, String> {
         );
     }
     Ok(request("view_open", json!({ "view": view })))
+}
+
+fn parse_sidebar(rest: &[String]) -> Result<Outcome, String> {
+    match (rest.first().map(String::as_str), rest.len()) {
+        (Some("collapse"), 1) => Ok(request("sidebar_set", json!({ "collapsed": true }))),
+        (Some("expand"), 1) => Ok(request("sidebar_set", json!({ "collapsed": false }))),
+        (Some("toggle"), 1) => Ok(request("sidebar_toggle", json!({}))),
+        _ => Err("用法：jlocal-cli sidebar collapse | expand | toggle".to_string()),
+    }
+}
+
+fn parse_queue(rest: &[String]) -> Result<Outcome, String> {
+    match (rest.first().map(String::as_str), rest.len()) {
+        (Some("open"), 1) => Ok(request("queue_set", json!({ "open": true }))),
+        (Some("close"), 1) => Ok(request("queue_set", json!({ "open": false }))),
+        (Some("toggle"), 1) => Ok(request("queue_toggle", json!({}))),
+        _ => Err("用法：jlocal-cli queue open | close | toggle".to_string()),
+    }
 }
 
 fn parse_app(rest: &[String]) -> Result<Outcome, String> {
@@ -484,8 +508,11 @@ fn parse_volume(rest: &[String]) -> Result<Outcome, String> {
             let delta = if direction == "down" { -step } else { step };
             Ok(request("volume_adjust", json!({ "delta": delta })))
         }
+        Some("mute") if rest.len() == 1 => Ok(request("mute_set", json!({ "muted": true }))),
+        Some("unmute") if rest.len() == 1 => Ok(request("mute_set", json!({ "muted": false }))),
+        Some("toggle") if rest.len() == 1 => Ok(request("mute_toggle", json!({}))),
         _ => Err(
-            "用法：jlocal-cli volume set <0-100> | volume up [步长] | volume down [步长]"
+            "用法：jlocal-cli volume set <0-100> | volume up [步长] | volume down [步长] | volume mute | unmute | toggle"
                 .to_string(),
         ),
     }
@@ -1006,6 +1033,9 @@ JlocalMusic 未启动时，CLI 会自动唤起应用并等待界面与曲库就�
   jlocal-cli playlists open <歌单ID或名称>      进入并停留在该歌单详情（我喜欢用 liked，进入喜欢界面）
   jlocal-cli artists open <歌手>                进入并停留在该歌手详情界面
   jlocal-cli albums open <专辑> [--artist 歌手] 进入并停留在该专辑详情界面
+  jlocal-cli sidebar collapse | expand | toggle 收起 / 展开 / 切换左侧栏（等同点击侧栏底部按钮）
+  jlocal-cli queue open | close | toggle        打开 / 关闭 / 切换播放队列面板（不改队列内容；mini 中打开会先退出 mini）
+  jlocal-cli locate                             定位到正在播放（歌曲 / 专辑 / 歌手 / 歌单；mini、全屏歌词、设置页不可用）
 
 播放控制
   jlocal-cli play song <歌曲ID>                 只播放指定歌曲（队列替换为这一首）
@@ -1017,6 +1047,7 @@ JlocalMusic 未启动时，CLI 会自动唤起应用并等待界面与曲库就�
   jlocal-cli volume set <0-100>                 设置音量百分比
   jlocal-cli volume up [步长]                   调高音量（默认 +5）
   jlocal-cli volume down [步长]                 调低音量（默认 -5）
+  jlocal-cli volume mute | unmute | toggle      静音 / 取消静音 / 切换静音
   jlocal-cli seek <秒|mm:ss>                    跳到指定位置，例如 90、1:30
   jlocal-cli seek +20 | seek -10                相对当前位置前进/后退（秒，也支持 +1:00）
   jlocal-cli forward [秒]                       快进，默认 20 秒
@@ -1033,7 +1064,7 @@ JlocalMusic 未启动时，CLI 会自动唤起应用并等待界面与曲库就�
   jlocal-cli help                               显示本帮助
   jlocal-cli version                            显示版本
 
-说明：JlocalMusic 在代码层只接受上述命令；任何删除、写入、文件/代码访问或未列出的命令都会被拒绝。
+说明：JlocalMusic 在代码层只接受上述命令；任何删除、写入、修改设置、队列内容增删改、文件/代码访问或未列出的命令都会被拒绝。
 ";
 
 #[cfg(test)]
@@ -1186,6 +1217,24 @@ mod tests {
             "volume_adjust",
             json!({"delta": -15}),
         );
+        assert_request(&["volume", "mute"], "mute_set", json!({"muted": true}));
+        assert_request(&["volume", "unmute"], "mute_set", json!({"muted": false}));
+        assert_request(&["volume", "toggle"], "mute_toggle", json!({}));
+        assert_request(
+            &["sidebar", "collapse"],
+            "sidebar_set",
+            json!({"collapsed": true}),
+        );
+        assert_request(
+            &["sidebar", "expand"],
+            "sidebar_set",
+            json!({"collapsed": false}),
+        );
+        assert_request(&["sidebar", "toggle"], "sidebar_toggle", json!({}));
+        assert_request(&["queue", "open"], "queue_set", json!({"open": true}));
+        assert_request(&["queue", "close"], "queue_set", json!({"open": false}));
+        assert_request(&["queue", "toggle"], "queue_toggle", json!({}));
+        assert_request(&["locate"], "locate_current", json!({}));
         assert_request(&["seek", "90"], "seek_abs", json!({"seconds": 90.0}));
         assert_request(&["seek", "1:30"], "seek_abs", json!({"seconds": 90.0}));
         assert_request(&["seek", "1:02:03"], "seek_abs", json!({"seconds": 3723.0}));
@@ -1236,6 +1285,12 @@ mod tests {
         assert!(parse(&["lyrics", "style", "4"]).is_err());
         assert!(parse(&["mini", "lyrics"]).is_err());
         assert!(parse(&["mini", "lyrics", "toggle"]).is_err());
+        assert!(parse(&["sidebar", "hide"]).is_err());
+        assert!(parse(&["sidebar", "toggle", "extra"]).is_err());
+        assert!(parse(&["queue", "clear"]).is_err());
+        assert!(parse(&["queue", "open", "extra"]).is_err());
+        assert!(parse(&["locate", "extra"]).is_err());
+        assert!(parse(&["volume", "mute", "extra"]).is_err());
         assert!(parse(&["play", "song"]).is_err());
         assert!(parse(&["status", "extra"]).is_err());
         assert!(parse(&["view", "mini"]).is_err());

@@ -131,6 +131,15 @@ pub enum AgentCommand {
     ViewOpen {
         view: AgentView,
     },
+    SidebarSet {
+        collapsed: bool,
+    },
+    SidebarToggle,
+    QueueSet {
+        open: bool,
+    },
+    QueueToggle,
+    LocateCurrent,
     ArtistsList {
         query: String,
         limit: usize,
@@ -173,6 +182,10 @@ pub enum AgentCommand {
     VolumeAdjust {
         delta: i16,
     },
+    MuteSet {
+        muted: bool,
+    },
+    MuteToggle,
     SeekAbs {
         seconds: f64,
     },
@@ -277,6 +290,18 @@ struct ViewOpenArgs {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct SidebarSetArgs {
+    collapsed: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QueueSetArgs {
+    open: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct EntityListArgs {
     #[serde(default)]
     query: String,
@@ -326,6 +351,12 @@ struct VolumeSetArgs {
 #[serde(deny_unknown_fields)]
 struct VolumeAdjustArgs {
     delta: i16,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MuteSetArgs {
+    muted: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -723,6 +754,28 @@ pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentF
             let parsed: ViewOpenArgs = parse_args(args)?;
             Ok(AgentCommand::ViewOpen { view: parsed.view })
         }
+        "sidebar_set" => {
+            let parsed: SidebarSetArgs = parse_args(args)?;
+            Ok(AgentCommand::SidebarSet {
+                collapsed: parsed.collapsed,
+            })
+        }
+        "sidebar_toggle" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::SidebarToggle)
+        }
+        "queue_set" => {
+            let parsed: QueueSetArgs = parse_args(args)?;
+            Ok(AgentCommand::QueueSet { open: parsed.open })
+        }
+        "queue_toggle" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::QueueToggle)
+        }
+        "locate_current" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::LocateCurrent)
+        }
         "artists_list" => {
             let parsed: EntityListArgs = parse_args(args)?;
             let query = validate_optional_query("query", &parsed.query)?;
@@ -832,6 +885,16 @@ pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentF
             Ok(AgentCommand::VolumeAdjust {
                 delta: parsed.delta,
             })
+        }
+        "mute_set" => {
+            let parsed: MuteSetArgs = parse_args(args)?;
+            Ok(AgentCommand::MuteSet {
+                muted: parsed.muted,
+            })
+        }
+        "mute_toggle" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::MuteToggle)
         }
         "seek_abs" => {
             let parsed: SeekAbsArgs = parse_args(args)?;
@@ -1047,9 +1110,25 @@ mod tests {
             ("mini_exit", AgentCommand::MiniExit),
             ("mini_lyrics_open", AgentCommand::MiniLyricsOpen),
             ("mini_lyrics_close", AgentCommand::MiniLyricsClose),
+            ("sidebar_toggle", AgentCommand::SidebarToggle),
+            ("queue_toggle", AgentCommand::QueueToggle),
+            ("locate_current", AgentCommand::LocateCurrent),
+            ("mute_toggle", AgentCommand::MuteToggle),
         ] {
             assert_eq!(parse_command(name, &json!({})).unwrap(), expected);
         }
+        assert_eq!(
+            parse_command("sidebar_set", &json!({"collapsed": true})).unwrap(),
+            AgentCommand::SidebarSet { collapsed: true }
+        );
+        assert_eq!(
+            parse_command("queue_set", &json!({"open": false})).unwrap(),
+            AgentCommand::QueueSet { open: false }
+        );
+        assert_eq!(
+            parse_command("mute_set", &json!({"muted": true})).unwrap(),
+            AgentCommand::MuteSet { muted: true }
+        );
         assert_eq!(
             parse_command("volume_set", &json!({"percent": 65})).unwrap(),
             AgentCommand::VolumeSet { percent: 65 }
@@ -1119,6 +1198,16 @@ mod tests {
         assert_invalid("lyrics_style", json!({"style": 4}));
         assert_invalid("mini_lyrics_open", json!({"unexpected": true}));
         assert_invalid("mini_lyrics_close", json!({"unexpected": true}));
+        assert_invalid("sidebar_set", json!({"collapsed": "yes"}));
+        assert_invalid("sidebar_set", json!({"collapsed": true, "extra": 1}));
+        assert_invalid("sidebar_toggle", json!({"unexpected": true}));
+        assert_invalid("queue_set", json!({"open": 1}));
+        assert_invalid("queue_set", json!({"open": true, "extra": 1}));
+        assert_invalid("queue_toggle", json!({"unexpected": true}));
+        assert_invalid("locate_current", json!({"unexpected": true}));
+        assert_invalid("mute_set", json!({"muted": null}));
+        assert_invalid("mute_set", json!({"muted": true, "extra": 1}));
+        assert_invalid("mute_toggle", json!({"unexpected": true}));
         assert_invalid("view_open", json!({"view": "mini"}));
         assert_invalid("view_open", json!({"view": "nowhere"}));
         assert_invalid("playlists_open", json!({"playlist": "   "}));

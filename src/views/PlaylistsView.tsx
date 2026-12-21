@@ -32,7 +32,13 @@ import PlaylistContextMenu, {
 import NowPlayingButton from '../components/NowPlayingButton'
 import PlayAllSplitButton from '../components/PlayAllSplitButton'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
-import { useDebouncedValue, useInView, usePersistedSearch, useSongSort } from '../hooks'
+import {
+  LOCATE_CURRENT_EVENT,
+  useDebouncedValue,
+  useInView,
+  usePersistedSearch,
+  useSongSort,
+} from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { formatDuration } from '../utils/format'
@@ -680,6 +686,14 @@ export default function PlaylistsView() {
       handleError(error, '定位正在播放歌单')
     }
   }, [currentSong, filteredPlaylists])
+
+  // Agent 的 locate 命令：歌单列表定位到包含当前歌曲的歌单；进入详情后由详情页 hook 接管
+  useEffect(() => {
+    if (selectedPlaylistId) return
+    const onLocate = () => void locateCurrentPlaylist()
+    window.addEventListener(LOCATE_CURRENT_EVENT, onLocate)
+    return () => window.removeEventListener(LOCATE_CURRENT_EVENT, onLocate)
+  }, [selectedPlaylistId, locateCurrentPlaylist])
 
   // 全局搜索 / 外部跳转：直接打开发起的歌单详情
   useEffect(() => {

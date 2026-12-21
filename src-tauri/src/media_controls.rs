@@ -211,7 +211,7 @@ mod platform {
     use std::sync::Mutex;
     use tauri::{AppHandle, Emitter, Manager};
     use windows::core::{factory, HSTRING};
-    use windows::Foundation::{EventRegistrationToken, TypedEventHandler};
+    use windows::Foundation::TypedEventHandler;
     use windows::Media::{
         MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls,
         SystemMediaTransportControlsButton, SystemMediaTransportControlsButtonPressedEventArgs,
@@ -221,7 +221,7 @@ mod platform {
 
     struct WindowsMedia {
         controls: SystemMediaTransportControls,
-        _token: Option<EventRegistrationToken>,
+        _token: Option<i64>,
     }
 
     // SystemMediaTransportControls 是 agile WinRT 对象，可跨线程调用

@@ -33,6 +33,9 @@ export const CLEAR_SEARCH_EVENT = 'jlocal:clear-search'
  */
 export const CLOSE_LYRICS_EVENT = 'jlocal:close-lyrics'
 
+/** Agent 触发「正在播放」定位：由当前可见视图自行滚动到当前歌曲 / 专辑 / 歌手 / 歌单 */
+export const LOCATE_CURRENT_EVENT = 'jlocal:locate-current'
+
 /**
  * 按视图 key 持久化搜索词到 sessionStorage，切换视图再切回时搜索词不丢失。
  * 与 useSongSort 的持久化策略对齐。

@@ -13,9 +13,11 @@ All notable changes to JlocalMusic will be documented in this file.
 - **冷启动就绪信号**：Agent 运行文件新增 `ready` 字段，应用初始化写 `ready:false`，前端事件监听注册且曲库首屏加载完成后通过 `agent_control_ready` 命令标记 `ready:true`；CLI 冷启动等待该标记后再发送命令，避免事件在 WebView 注册监听前丢失；兼容没有 `ready` 字段的旧版运行文件
 - **Agent 界面导航补全**：`view_open` 新增 `hidden`（已隐藏）与 `settings`（仅进入设置界面展示，不可修改设置）；新增 `playlists_open` / CLI `playlists open <歌单ID或名称>`，按名称（精确优先，否则包含匹配）或 ID 解析并像点击歌单卡片一样进入并停留在歌单详情（候选不唯一返回 `AMBIGUOUS`，`liked` 进入喜欢界面）；`AgentUiHandlers` 新增 `openPlaylist`，App 通过 `entityNavStore` 的 `playlist` 目标切到歌单视图并消费请求
 - **点击语义映射**：`view albums` / `view artists` 对应专辑页顶部「专辑 / 歌手」分段切换，`artists open` 对应点击歌手名，`albums open` 对应点击专辑名 / 卡片；所有界面切换直接设置应用界面状态并停留，不模拟鼠标点击；Agent Skill 明确禁止用 `osascript` / 脚本 / 系统命令模拟点击或绕过 CLI 启动应用
-- **Agent Skill 与设置页同步**：`agentSkill.ts` 更新角色、冷启动自动唤起、`app open`、全部界面命令、播放 / 歌词 / mini 命令、禁止项与执行原则；设置页 Agent 标签新增「全界面导航 / 歌手 / 专辑 / 歌单」「自动唤起应用」标签并更新权限范围文案；版本历史新增 v1.2.0 条目，关于页版本自动显示 v1.2.0
+- **Agent 主界面操作接口**：新增 `sidebar collapse|expand|toggle`（收起 / 展开 / 切换左侧栏，与侧栏底部按钮同源）、`queue open|close|toggle`（打开 / 关闭 / 切换播放队列面板，仅面板显隐、不修改队列内容；mini 中打开会先退出 mini）、`volume mute|unmute|toggle`（静音 / 取消静音 / 切换静音，恢复静音前音量，调高音量自动解除静音）、`locate`（触发当前界面的「正在播放」定位；mini / 全屏歌词 / 设置页返回 `ACTION_UNAVAILABLE`）；`status` 增加 `playback.is_muted`、`ui.sidebar_collapsed`、`ui.queue_open`。队列面板与静音状态提升到 `uiStore` 运行时字段（不持久化），侧栏、队列、静音、定位均走代码层白名单，不涉及写入或设置修改
+- **Agent Skill 与设置页同步**：`agentSkill.ts` 更新角色、冷启动自动唤起、`app open`、全部界面命令、主界面操作（侧栏 / 队列 / 静音 / 定位）、播放 / 歌词 / mini 命令、禁止项与执行原则；设置页 Agent 标签新增「全界面导航 / 歌手 / 专辑 / 歌单」「侧栏 / 队列 / 静音 / 定位」「自动唤起应用」标签并更新权限范围文案；版本历史新增 v1.2.0 条目，关于页版本自动显示 v1.2.0
+- **修复 Windows 构建失败**：`windows-rs 0.61` 的 `SystemMediaTransportControls::ButtonPressed` 返回 `i64` 注册令牌，`media_controls.rs` 移除不存在的 `EventRegistrationToken` 导入并将 `_token` 类型改为 `Option<i64>`，Windows release 可正常编译打包
 - **版本号升级至 1.2.0**：`scripts/version.js 1.2.0` 同步 `package.json` / `tauri.conf.json` / `Cargo.toml` / `src/config/index.ts`，同步 `package-lock.json` 与 `Cargo.lock`；`CHANGELOG.md`、`README.md` / `README-zh.md`、`docs/DEVELOPMENT_LOG.md` 增补 v1.2.0
-- **验证**：`npm run check` 全绿；全量 Vitest 67 文件 621 项通过；`npm run build` 通过；`cargo fmt --check` 通过；`cargo test --offline` 通过（jlocal 216 passed / 0 failed / 1 ignored，jlocal-cli 6 passed）；使用临时目录假应用模拟冷启动：CLI 自动启动同目录 `jlocal`、等待 `ready:false → true` 并成功发送 `play_artist` 请求
+- **验证**：`npm run check` 全绿；全量 Vitest 67 文件 627 项通过；`npm run build` 通过；`cargo fmt --check` 通过；`cargo test --offline` 通过（jlocal 216 passed / 0 failed / 1 ignored，jlocal-cli 6 passed）；使用临时目录假应用模拟冷启动：CLI 自动启动同目录 `jlocal`、等待 `ready:false → true` 并成功发送 `play_artist` 请求；Windows 电脑上安装的 v1.0.2 旧版同步更新至 v1.2.0
 
 ## v1.1.0 (2026-12-21)
 

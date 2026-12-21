@@ -17,7 +17,12 @@ import { usePlayerStore, trackInitialLibraryLoad } from './stores/playerStore'
 import { useLibraryStore } from './stores/libraryStore'
 import { useCoverStore, initCoverStore } from './stores/coverStore'
 import { useTheme } from './hooks/useTheme'
-import { CLEAR_SEARCH_EVENT, CLOSE_LYRICS_EVENT, useUpdateCheck } from './hooks'
+import {
+  CLEAR_SEARCH_EVENT,
+  CLOSE_LYRICS_EVENT,
+  LOCATE_CURRENT_EVENT,
+  useUpdateCheck,
+} from './hooks'
 import * as api from './api/modules'
 import { createErrorHandler } from './utils/errorHandler'
 import { useDragRegion } from './hooks/useDragRegion'
@@ -191,6 +196,13 @@ function AppContent() {
   // 退出 mini 后重置 mini 歌词开关，下次进入 mini 时恢复默认关闭（与原先本地 state 行为一致）
   useEffect(() => {
     if (miniPhase === 'normal') useMiniLyricsStore.getState().setOpen(false)
+  }, [miniPhase])
+
+  // mini 模式没有底栏与播放队列面板：进入 mini 时一并关闭队列面板（运行时状态）
+  useEffect(() => {
+    if (miniPhase === 'entering-mini' || miniPhase === 'mini') {
+      useUiStore.getState().setQueuePanelOpen(false)
+    }
   }, [miniPhase])
 
   // 歌词关闭后清掉 Agent 指定样式请求，避免下次手动打开歌词时自动进入沉浸模式
@@ -629,6 +641,7 @@ function AppContent() {
     }
     setShowLyrics(false)
     setAgentLyricsRequest(null)
+    useUiStore.getState().setQueuePanelOpen(false)
     // 先把 MiniPlayerView 的懒加载 chunk 预热起来，配合 160ms 淡出窗口期隐藏首次加载耗时
     void loadMiniPlayerView().catch(() => {})
     enterMini()
@@ -755,6 +768,7 @@ function AppContent() {
   const handleAgentEnterMini = useCallback(() => {
     if (miniModeRef.current) return
     useMiniLyricsStore.getState().setOpen(false)
+    useUiStore.getState().setQueuePanelOpen(false)
     setShowLyrics(false)
     setAgentLyricsRequest(null)
     void loadMiniPlayerView().catch(() => {})
@@ -791,6 +805,26 @@ function AppContent() {
     useEntityNavStore.getState().navigate({ type: 'playlist', id: playlistId })
   }, [])
 
+  const handleAgentSetSidebarCollapsed = useCallback((collapsed: boolean) => {
+    useUiStore.getState().setSidebarCollapsed(collapsed)
+  }, [])
+
+  const handleAgentSetQueuePanelOpen = useCallback(
+    (open: boolean) => {
+      if (open && miniModeRef.current) {
+        // mini 没有底栏：先退出 mini 再打开播放队列面板
+        useMiniLyricsStore.getState().setOpen(false)
+        exitMini()
+      }
+      useUiStore.getState().setQueuePanelOpen(open)
+    },
+    [exitMini]
+  )
+
+  const handleAgentLocateCurrent = useCallback(() => {
+    window.dispatchEvent(new Event(LOCATE_CURRENT_EVENT))
+  }, [])
+
   useEffect(() => {
     const releaseListener = acquireAgentControlListener()
     const unregisterUi = registerAgentUiHandlers({
@@ -805,11 +839,16 @@ function AppContent() {
       openArtist: handleAgentOpenArtist,
       openAlbum: handleAgentOpenAlbum,
       openPlaylist: handleAgentOpenPlaylist,
+      setSidebarCollapsed: handleAgentSetSidebarCollapsed,
+      setQueuePanelOpen: handleAgentSetQueuePanelOpen,
+      locateCurrent: handleAgentLocateCurrent,
       getUiState: () => ({
         lyricsOpen: showLyricsRef.current,
         mini: miniModeRef.current,
         miniLyricsOpen: useMiniLyricsStore.getState().open,
         currentView: currentViewRef.current,
+        sidebarCollapsed: useUiStore.getState().sidebarCollapsed,
+        queuePanelOpen: useUiStore.getState().queuePanelOpen,
       }),
     })
     return () => {
@@ -828,6 +867,9 @@ function AppContent() {
     handleAgentOpenArtist,
     handleAgentOpenAlbum,
     handleAgentOpenPlaylist,
+    handleAgentSetSidebarCollapsed,
+    handleAgentSetQueuePanelOpen,
+    handleAgentLocateCurrent,
   ])
 
   // 曲库首屏加载完成后通知本机控制服务「界面可接收命令」，CLI 冷启动会等待这个信号

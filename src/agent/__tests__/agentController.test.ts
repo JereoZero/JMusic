@@ -9,6 +9,7 @@ import {
 import { registerAgentUiHandlers } from '../agentUiBridge'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
+import { useUiStore } from '../../stores/uiStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { writeImmersiveLyricsStyle } from '../../utils/lyricsStyle'
 import type { Song, PlaylistSummary } from '../../types'
@@ -88,6 +89,12 @@ beforeEach(() => {
     queueSourceKey: null,
   })
   useLibraryStore.setState({ songs: [], hiddenPaths: new Set() })
+  useUiStore.setState({
+    sidebarCollapsed: false,
+    queuePanelOpen: false,
+    volumeMuted: false,
+    preMuteVolume: 0.5,
+  })
 })
 
 afterEach(() => {
@@ -138,11 +145,16 @@ describe('agentController - 白名单与状态查询', () => {
       openArtist: vi.fn(),
       openAlbum: vi.fn(),
       openPlaylist: vi.fn(),
+      setSidebarCollapsed: vi.fn(),
+      setQueuePanelOpen: vi.fn(),
+      locateCurrent: vi.fn(),
       getUiState: () => ({
         lyricsOpen: true,
         mini: false,
         miniLyricsOpen: false,
         currentView: 'liked',
+        sidebarCollapsed: false,
+        queuePanelOpen: false,
       }),
     })
 
@@ -152,6 +164,7 @@ describe('agentController - 白名单与状态查询', () => {
     expect(playback.state).toBe('playing')
     expect(playback.progress_seconds).toBe(12.35)
     expect(playback.volume_percent).toBe(65)
+    expect(playback.is_muted).toBe(false)
     expect(playback.play_mode).toBe('shuffle')
     expect(playback.play_mode_label).toBe('随机播放')
     expect(current.song_id).toBe('song-1')
@@ -164,6 +177,8 @@ describe('agentController - 白名单与状态查询', () => {
       lyrics_style: 2,
       mini: false,
       current_view: 'liked',
+      sidebar_collapsed: false,
+      queue_open: false,
     })
     unregister()
   })
@@ -446,7 +461,14 @@ describe('agentController - 歌单与播放', () => {
 
 describe('agentController - 歌词与 mini 界面', () => {
   function installUiBridge() {
-    const state = { lyricsOpen: false, mini: false, miniLyricsOpen: false, currentView: 'liked' }
+    const state = {
+      lyricsOpen: false,
+      mini: false,
+      miniLyricsOpen: false,
+      currentView: 'liked',
+      sidebarCollapsed: false,
+      queuePanelOpen: false,
+    }
     const openLyrics = vi.fn(() => {
       state.lyricsOpen = true
     })
@@ -483,6 +505,17 @@ describe('agentController - 歌词与 mini 界面', () => {
     const openAlbum = vi.fn(() => {
       state.currentView = 'albums'
     })
+    const setSidebarCollapsed = vi.fn((collapsed: boolean) => {
+      state.sidebarCollapsed = collapsed
+    })
+    const setQueuePanelOpen = vi.fn((open: boolean) => {
+      if (open && state.mini) {
+        state.mini = false
+        state.miniLyricsOpen = false
+      }
+      state.queuePanelOpen = open
+    })
+    const locateCurrent = vi.fn()
     const unregister = registerAgentUiHandlers({
       openLyrics,
       closeLyrics,
@@ -495,6 +528,9 @@ describe('agentController - 歌词与 mini 界面', () => {
       openArtist,
       openAlbum,
       openPlaylist: vi.fn(),
+      setSidebarCollapsed,
+      setQueuePanelOpen,
+      locateCurrent,
       getUiState: () => ({ ...state }),
     })
     return {
@@ -509,6 +545,9 @@ describe('agentController - 歌词与 mini 界面', () => {
       openView,
       openArtist,
       openAlbum,
+      setSidebarCollapsed,
+      setQueuePanelOpen,
+      locateCurrent,
       unregister,
     }
   }
@@ -566,6 +605,8 @@ describe('agentController - 歌词与 mini 界面', () => {
       mini: true,
       miniLyricsOpen: true,
       currentView: 'liked',
+      sidebarCollapsed: false,
+      queuePanelOpen: false,
     })
 
     const status = okData(await executeAgentCommand({ command: 'status' }))
@@ -575,6 +616,8 @@ describe('agentController - 歌词与 mini 界面', () => {
       lyrics_style: 1,
       mini: true,
       current_view: 'liked',
+      sidebar_collapsed: false,
+      queue_open: false,
     })
 
     const closed = okData(await executeAgentCommand({ command: 'lyrics_close' }))
@@ -607,6 +650,8 @@ describe('agentController - 歌词与 mini 界面', () => {
       mini: true,
       miniLyricsOpen: true,
       currentView: 'liked',
+      sidebarCollapsed: false,
+      queuePanelOpen: false,
     })
 
     const closed = okData(await executeAgentCommand({ command: 'mini_lyrics_close' }))
@@ -651,6 +696,8 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
       mini: false,
       miniLyricsOpen: false,
       currentView: 'liked',
+      sidebarCollapsed: false,
+      queuePanelOpen: false,
     }
     const openView = vi.fn((view: string) => {
       state.currentView = view === 'albums' || view === 'artists' ? 'albums' : view
@@ -676,6 +723,9 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
       openArtist,
       openAlbum,
       openPlaylist,
+      setSidebarCollapsed: vi.fn(),
+      setQueuePanelOpen: vi.fn(),
+      locateCurrent: vi.fn(),
       getUiState: () => ({ ...state }),
     })
     return { state, openView, openArtist, openAlbum, openPlaylist, unregister }
@@ -913,6 +963,178 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
     expect(ui.openAlbum).toHaveBeenLastCalledWith(`MAGIC MAN\u0000王嘉尔`)
 
     ui.unregister()
+  })
+})
+
+describe('agentController - 主界面操作（侧栏 / 队列 / 静音 / 定位）', () => {
+  function installShellBridge(
+    overrides: Partial<{
+      currentView: string
+      mini: boolean
+      lyricsOpen: boolean
+    }> = {}
+  ) {
+    const state = {
+      lyricsOpen: overrides.lyricsOpen ?? false,
+      mini: overrides.mini ?? false,
+      miniLyricsOpen: false,
+      currentView: overrides.currentView ?? 'liked',
+      sidebarCollapsed: false,
+      queuePanelOpen: false,
+    }
+    const setSidebarCollapsed = vi.fn((collapsed: boolean) => {
+      state.sidebarCollapsed = collapsed
+    })
+    const setQueuePanelOpen = vi.fn((open: boolean) => {
+      if (open && state.mini) {
+        state.mini = false
+        state.miniLyricsOpen = false
+      }
+      state.queuePanelOpen = open
+    })
+    const locateCurrent = vi.fn()
+    const unregister = registerAgentUiHandlers({
+      openLyrics: vi.fn(),
+      closeLyrics: vi.fn(),
+      setLyricsStyle: vi.fn(),
+      openMiniLyrics: vi.fn(),
+      closeMiniLyrics: vi.fn(),
+      enterMini: vi.fn(),
+      exitMini: vi.fn(() => {
+        state.mini = false
+        state.miniLyricsOpen = false
+      }),
+      openView: vi.fn(),
+      openArtist: vi.fn(),
+      openAlbum: vi.fn(),
+      openPlaylist: vi.fn(),
+      setSidebarCollapsed,
+      setQueuePanelOpen,
+      locateCurrent,
+      getUiState: () => ({ ...state }),
+    })
+    return { state, setSidebarCollapsed, setQueuePanelOpen, locateCurrent, unregister }
+  }
+
+  it('sidebar set / toggle 控制侧栏收起并反映在 status.ui', async () => {
+    const ui = installShellBridge()
+    expect(okData(await executeAgentCommand({ command: 'sidebar_set', collapsed: true }))).toEqual({
+      sidebar_collapsed: true,
+    })
+    expect(ui.setSidebarCollapsed).toHaveBeenLastCalledWith(true)
+    expect(ui.state.sidebarCollapsed).toBe(true)
+
+    expect(okData(await executeAgentCommand({ command: 'sidebar_toggle' }))).toEqual({
+      sidebar_collapsed: false,
+    })
+    expect(ui.setSidebarCollapsed).toHaveBeenLastCalledWith(false)
+
+    const status = okData(await executeAgentCommand({ command: 'status' }))
+    expect((status.ui as Record<string, unknown>).sidebar_collapsed).toBe(false)
+
+    expect(errorCode(await executeAgentCommand({ command: 'sidebar_set', collapsed: 'yes' }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'sidebar_set' }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    ui.unregister()
+  })
+
+  it('queue open / close / toggle 只控制队列面板，mini 中打开会先退出 mini', async () => {
+    const ui = installShellBridge({ mini: true })
+    const opened = okData(await executeAgentCommand({ command: 'queue_set', open: true }))
+    expect(opened).toEqual({ queue_open: true, mini: false })
+    expect(ui.setQueuePanelOpen).toHaveBeenLastCalledWith(true)
+    expect(ui.state.queuePanelOpen).toBe(true)
+
+    const toggled = okData(await executeAgentCommand({ command: 'queue_toggle' }))
+    expect(toggled).toEqual({ queue_open: false, mini: false })
+    expect(ui.setQueuePanelOpen).toHaveBeenLastCalledWith(false)
+
+    const closed = okData(await executeAgentCommand({ command: 'queue_set', open: false }))
+    expect(closed).toEqual({ queue_open: false, mini: false })
+
+    const status = okData(await executeAgentCommand({ command: 'status' }))
+    expect((status.ui as Record<string, unknown>).queue_open).toBe(false)
+
+    expect(errorCode(await executeAgentCommand({ command: 'queue_set', open: 'yes' }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    ui.unregister()
+  })
+
+  it('volume mute / unmute / toggle 恢复静音前音量，调高音量自动解除静音', async () => {
+    const song = makeSong()
+    usePlayerStore.setState({ currentSong: song, isPlaying: true, volume: 0.65 })
+    const ui = installShellBridge()
+
+    const muted = okData(await executeAgentCommand({ command: 'mute_set', muted: true }))
+    expect(muted).toEqual({ muted: true, volume_percent: 0, is_muted: true })
+    expect(usePlayerStore.getState().volume).toBe(0)
+    expect(useUiStore.getState().volumeMuted).toBe(true)
+
+    // 重复静音不覆盖静音前音量
+    okData(await executeAgentCommand({ command: 'mute_set', muted: true }))
+    expect(useUiStore.getState().preMuteVolume).toBe(0.65)
+
+    const unmuted = okData(await executeAgentCommand({ command: 'mute_set', muted: false }))
+    expect(unmuted).toEqual({ muted: false, volume_percent: 65, is_muted: false })
+    expect(usePlayerStore.getState().volume).toBe(0.65)
+
+    const toggled = okData(await executeAgentCommand({ command: 'mute_toggle' }))
+    expect(toggled).toEqual({ muted: true, volume_percent: 0, is_muted: true })
+    let status = okData(await executeAgentCommand({ command: 'status' }))
+    expect((status.playback as Record<string, unknown>).is_muted).toBe(true)
+
+    // 调高音量会解除静音
+    const raised = okData(await executeAgentCommand({ command: 'volume_set', percent: 40 }))
+    expect(raised).toEqual({ volume_percent: 40, is_muted: false })
+    status = okData(await executeAgentCommand({ command: 'status' }))
+    expect((status.playback as Record<string, unknown>).is_muted).toBe(false)
+
+    expect(errorCode(await executeAgentCommand({ command: 'mute_set', muted: 1 }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    ui.unregister()
+  })
+
+  it('locate 只允许在带定位按钮的普通界面且有正在播放歌曲时执行', async () => {
+    const song = makeSong()
+    usePlayerStore.setState({ currentSong: song, isPlaying: true })
+    const ui = installShellBridge({ currentView: 'liked' })
+
+    const data = okData(await executeAgentCommand({ command: 'locate_current' }))
+    expect(ui.locateCurrent).toHaveBeenCalledTimes(1)
+    expect(data.view).toBe('liked')
+    expect((data.current_song as Record<string, unknown>).song_id).toBe('song-1')
+    ui.unregister()
+
+    const miniUi = installShellBridge({ mini: true })
+    expect(errorCode(await executeAgentCommand({ command: 'locate_current' }))).toBe(
+      'ACTION_UNAVAILABLE'
+    )
+    expect(miniUi.locateCurrent).not.toHaveBeenCalled()
+    miniUi.unregister()
+
+    const lyricsUi = installShellBridge({ lyricsOpen: true })
+    expect(errorCode(await executeAgentCommand({ command: 'locate_current' }))).toBe(
+      'ACTION_UNAVAILABLE'
+    )
+    lyricsUi.unregister()
+
+    const settingsUi = installShellBridge({ currentView: 'settings' })
+    expect(errorCode(await executeAgentCommand({ command: 'locate_current' }))).toBe(
+      'ACTION_UNAVAILABLE'
+    )
+    settingsUi.unregister()
+
+    usePlayerStore.setState({ currentSong: null, isPlaying: false })
+    const emptyUi = installShellBridge({ currentView: 'local' })
+    expect(errorCode(await executeAgentCommand({ command: 'locate_current' }))).toBe(
+      'NO_CURRENT_SONG'
+    )
+    emptyUi.unregister()
   })
 })
 

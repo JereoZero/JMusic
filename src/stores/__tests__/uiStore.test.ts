@@ -28,3 +28,34 @@ describe('uiStore 侧栏收起状态', () => {
     useUiStore.setState({ sidebarCollapsed: false })
   })
 })
+
+describe('uiStore 主界面运行时状态', () => {
+  it('播放队列面板与静音状态可切换，且不进入持久化数据', () => {
+    useUiStore.setState({
+      queuePanelOpen: false,
+      volumeMuted: false,
+      preMuteVolume: 0.5,
+    })
+    useUiStore.getState().toggleQueuePanelOpen()
+    expect(useUiStore.getState().queuePanelOpen).toBe(true)
+    useUiStore.getState().setQueuePanelOpen(false)
+    expect(useUiStore.getState().queuePanelOpen).toBe(false)
+
+    useUiStore.getState().setPreMuteVolume(0.8)
+    useUiStore.getState().setVolumeMuted(true)
+    expect(useUiStore.getState().volumeMuted).toBe(true)
+    expect(useUiStore.getState().preMuteVolume).toBe(0.8)
+    useUiStore.getState().setPreMuteVolume(2)
+    expect(useUiStore.getState().preMuteVolume).toBe(1)
+    useUiStore.getState().setVolumeMuted(false)
+    useUiStore.getState().setPreMuteVolume(0.5)
+
+    const partialize = useUiStore.persist.getOptions().partialize as (
+      state: ReturnType<typeof useUiStore.getState>
+    ) => Record<string, unknown>
+    const persisted = partialize(useUiStore.getState())
+    expect(persisted).toEqual({ scale: 'medium', sidebarCollapsed: false })
+    expect(persisted).not.toHaveProperty('queuePanelOpen')
+    expect(persisted).not.toHaveProperty('volumeMuted')
+  })
+})
