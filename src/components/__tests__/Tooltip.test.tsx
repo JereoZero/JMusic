@@ -80,6 +80,24 @@ describe('Tooltip', () => {
     expect(tip.style.transform).toBe('translate(-100%, 0)')
   })
 
+  it('supports side="right" vertically centered beside the anchor', () => {
+    mockAnchorRect({ left: 10, top: 200, right: 78, bottom: 600, width: 68, height: 400 })
+    render(
+      <Tooltip label="右键切换菜单栏状态" side="right" align="center">
+        <span>空白区</span>
+      </Tooltip>
+    )
+
+    const tip = screen.getByRole('tooltip')
+    fireEvent.mouseEnter(screen.getByText('空白区'))
+
+    // 右侧提示：left = right + 6 = 84；top = 200 + 400/2 = 400；translate(0, -50%)
+    expect(tip.style.left).toBe('84px')
+    expect(tip.style.top).toBe('400px')
+    expect(tip.style.transform).toBe('translate(0, -50%)')
+    expect(tip.className).toContain('opacity-100')
+  })
+
   it('opens on keyboard focus and closes on blur', () => {
     mockAnchorRect({ left: 10, top: 20, right: 50, bottom: 56, width: 40, height: 36 })
     render(

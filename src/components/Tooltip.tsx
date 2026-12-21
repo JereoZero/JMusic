@@ -19,9 +19,16 @@ type TooltipPosition = { left: number; top: number; transform: string }
 
 function computePosition(
   rect: DOMRect,
-  side: 'top' | 'bottom',
+  side: 'top' | 'bottom' | 'right',
   align: 'left' | 'center' | 'right'
 ): TooltipPosition {
+  if (side === 'right') {
+    // 右侧提示：align 控制纵向锚点（left=顶边对齐，center=垂直居中，right=底边对齐）
+    const top =
+      align === 'left' ? rect.top : align === 'right' ? rect.bottom : rect.top + rect.height / 2
+    const ty = align === 'left' ? '0' : align === 'right' ? '-100%' : '-50%'
+    return { left: rect.right + GAP, top, transform: `translate(0, ${ty})` }
+  }
   // 横向锚点：left=左边缘对齐，right=右边缘对齐，center=中心对齐
   const left =
     align === 'left' ? rect.left : align === 'right' ? rect.right : rect.left + rect.width / 2
@@ -55,7 +62,8 @@ export default function Tooltip({
   /** description 延迟多少毫秒出现；0 表示与 label 同时出现 */
   descriptionDelay?: number
   children: ReactNode
-  side?: 'top' | 'bottom'
+  /** top / bottom 使用 align 控制横向对齐；right 使用 align 控制纵向对齐（左=顶边） */
+  side?: 'top' | 'bottom' | 'right'
   align?: 'left' | 'center' | 'right'
   className?: string
 }) {

@@ -157,6 +157,39 @@ describe('Sidebar', () => {
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
     })
 
+    it('悬停导航下方空白区提示「右键切换菜单栏状态」，右键该区域切换收起状态', () => {
+      const { container } = render(<Sidebar {...defaultProps} onBlankClick={vi.fn()} />)
+      const root = container.firstElementChild as HTMLElement
+      const blank = container.querySelector('[data-sidebar-blank]') as HTMLElement
+      expect(blank).not.toBeNull()
+      const hoverTarget = blank.querySelector('span[aria-hidden="true"]') as HTMLElement
+      expect(hoverTarget).not.toBeNull()
+
+      fireEvent.mouseEnter(hoverTarget)
+      const tip = screen
+        .getAllByRole('tooltip')
+        .find((el) => el.textContent === '右键切换菜单栏状态')
+      expect(tip).toBeDefined()
+      expect(tip?.className).toContain('opacity-100')
+
+      fireEvent.contextMenu(hoverTarget)
+      expect(useUiStore.getState().sidebarCollapsed).toBe(true)
+      expect(root).toHaveAttribute('data-sidebar-collapsed', 'true')
+
+      // 收起后再悬停同样有提示，右键可恢复
+      const collapsedBlank = container.querySelector('[data-sidebar-blank]') as HTMLElement
+      const collapsedTarget = collapsedBlank.querySelector(
+        'span[aria-hidden="true"]'
+      ) as HTMLElement
+      fireEvent.mouseEnter(collapsedTarget)
+      const collapsedTip = screen
+        .getAllByRole('tooltip')
+        .find((el) => el.textContent === '右键切换菜单栏状态')
+      expect(collapsedTip?.className).toContain('opacity-100')
+      fireEvent.contextMenu(collapsedTarget)
+      expect(useUiStore.getState().sidebarCollapsed).toBe(false)
+    })
+
     it('悬停 / 聚焦导航项会触发对应视图预加载', () => {
       const onPrefetchView = vi.fn()
       render(<Sidebar {...defaultProps} onPrefetchView={onPrefetchView} />)

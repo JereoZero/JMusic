@@ -15,8 +15,9 @@ All notable changes to JlocalMusic will be documented in this file.
 - **歌词切歌防闪与颜色过渡**：新歌封面 / 取色加载中保留上一张封面与旧专辑色；`useSmoothedColor` 520ms 逐帧插值底色，三套歌词（样式1 / 2 / 3）的玻璃底色、强调色、渐变与光晕平滑过渡；`CrossfadeImage` 让新旧封面 460ms 淡入衔接，不再硬切或闪空白
 - **修复「回到当前播放」按钮错位**：去掉覆盖 `absolute` 定位的 `m3-state` 类，按钮稳定悬浮在歌词区右下角，不再掉进文档流被 `overflow-hidden` 裁切或盖住
 - **设置页自定义主题色配色盘**：移除会唤起窗口左下角系统取色面板的原生 `<input type="color">`，改为点击自定义色块后在按钮旁弹出 24 色内置色板 + 十六进制输入（支持 3 / 6 位），点外部 / Esc / 滚动自动关闭
+- **侧栏空白区悬停提示（1.0.2 追加）**：鼠标停留在侧栏导航与底部按钮之间的空白区域时，右侧显示「右键切换菜单栏状态」提示（收起为圆球图标栏与展开状态都生效）；`Tooltip` 新增 `side="right"` 定位
 - **版本号**：package.json / tauri.conf.json / Cargo.toml / Cargo.lock / package-lock.json / src/config 统一升至 1.0.2
-- **验证与交付**：前端 `npm run check` 全绿、57 文件 546 项测试通过；本轮执行 Tauri release 构建并覆盖导出桌面 `JlocalMusic.app`（ad-hoc 签名，不生成 dmg）
+- **验证与交付**：前端 `npm run check` 全绿、57 文件 548 项测试通过；本轮执行 Tauri release 构建并覆盖导出桌面 `JlocalMusic.app`（ad-hoc 签名，不生成 dmg）
 
 ## v1.0.1 (2026-12-21)
 

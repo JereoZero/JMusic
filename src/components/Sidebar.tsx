@@ -252,7 +252,7 @@ const Sidebar = memo(function Sidebar({
       </div>
 
       {/* 主导航 */}
-      <nav className="mb-auto space-y-1">
+      <nav className="space-y-1">
         {navItems.map((item) => (
           <NavItem
             key={item.id}
@@ -266,6 +266,20 @@ const Sidebar = memo(function Sidebar({
           />
         ))}
       </nav>
+
+      {/* 导航与底部之间的空白区：悬停提示可以右键切换侧栏（收起 / 展开）状态。
+          右键事件冒泡到根节点统一处理；左侧点击仍走 onBlankClick（歌词页空白点击退出）。 */}
+      <div className="flex min-h-0 flex-1" data-sidebar-blank>
+        <Tooltip
+          key={collapsed ? 'rail-blank' : 'full-blank'}
+          label="右键切换菜单栏状态"
+          side="right"
+          align="center"
+          className="!flex h-full w-full"
+        >
+          <span className="block h-full w-full" aria-hidden="true" />
+        </Tooltip>
+      </div>
 
       {/* 底部操作区 */}
       <div className="mt-3 space-y-1 border-t border-[color:var(--hairline)] pt-3">
