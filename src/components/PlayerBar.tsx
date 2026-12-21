@@ -130,7 +130,7 @@ export default function PlayerBar({
                 aria-hidden
                 className={cn(
                   'pointer-events-none absolute inset-0',
-                  'bg-black/30 opacity-0 transition-opacity duration-150',
+                  'bg-[var(--scrim-soft)] opacity-0 transition-opacity duration-150',
                   'group-hover:opacity-100 group-focus-visible:opacity-100'
                 )}
               />

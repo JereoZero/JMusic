@@ -82,7 +82,7 @@ class ErrorBoundary extends Component<Props, State> {
         <div
           className={cn(
             'flex items-center justify-center p-4',
-            fullScreen ? 'min-h-screen bg-[#121212]' : 'h-full w-full'
+            fullScreen ? 'min-h-screen bg-[var(--surface-0)]' : 'h-full w-full'
           )}
         >
           <div className="bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[16px] p-6 max-w-md w-full text-center">
@@ -104,7 +104,7 @@ class ErrorBoundary extends Component<Props, State> {
             <h2 className="text-xl font-bold text-white mb-2">{title}</h2>
             <p className="text-zinc-400 mb-4">{description}</p>
             {this.state.error && (
-              <pre className="text-xs text-zinc-500 bg-[#0a0a0a] p-2 rounded mb-4 overflow-auto max-h-32">
+              <pre className="text-xs text-zinc-500 bg-[var(--surface-0)] p-2 rounded mb-4 overflow-auto max-h-32">
                 {this.state.error.message}
               </pre>
             )}
@@ -118,13 +118,13 @@ class ErrorBoundary extends Component<Props, State> {
               </button>
               <button
                 onClick={() => window.location.reload()}
-                className="px-4 py-2 bg-[#2a2a2a] text-white rounded-full hover:bg-[#3a3a3a] transition-colors"
+                className="px-4 py-2 bg-[var(--surface-3)] text-white rounded-full hover:bg-[var(--surface-2)] transition-colors"
               >
                 刷新页面
               </button>
               <button
                 onClick={this.handleCopyError}
-                className="px-4 py-2 bg-[#2a2a2a] text-white rounded-full hover:bg-[#3a3a3a] transition-colors"
+                className="px-4 py-2 bg-[var(--surface-3)] text-white rounded-full hover:bg-[var(--surface-2)] transition-colors"
               >
                 {this.state.copied ? '已复制' : '复制错误信息'}
               </button>

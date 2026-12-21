@@ -141,22 +141,30 @@ fn with_resize_param(url: &str) -> String {
 async fn curl_fetch(url: &str, timeout_secs: u64, max_bytes: usize) -> Result<Vec<u8>, String> {
     let timeout = timeout_secs.to_string();
     let max_size = max_bytes.to_string();
-    let output = tokio::process::Command::new("curl")
-        .args([
-            "-sS",
-            "-L",
-            "--fail",
-            "--max-time",
-            &timeout,
-            "--max-filesize",
-            &max_size,
-            "-A",
-            USER_AGENT,
-            "-H",
-            "Referer: https://music.163.com/",
-            "--",
-            url,
-        ])
+    let mut command = tokio::process::Command::new("curl");
+    command.args([
+        "-sS",
+        "-L",
+        "--fail",
+        "--max-time",
+        &timeout,
+        "--max-filesize",
+        &max_size,
+        "-A",
+        USER_AGENT,
+        "-H",
+        "Referer: https://music.163.com/",
+        "--",
+        url,
+    ]);
+    // Windows：curl 是控制台程序，不加 CREATE_NO_WINDOW 时每请求一次头像就会弹出一个黑框终端；
+    // 歌手页 / 列表批量取头像时会连续闪出多个终端窗口。这里统一隐藏子进程窗口。
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command
         .output()
         .await
         .map_err(|e| format!("启动 curl 失败: {e}"))?;

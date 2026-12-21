@@ -236,13 +236,12 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
   })
 
-  it('「介绍」页在设置最右侧，展示基础使用与特色功能', async () => {
+  it('「介绍」页展示基础使用与特色功能，Agent 页位于最右侧', async () => {
     render(<SettingsView onClose={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
-    const tabs = screen.getAllByRole('button', { name: /^(通用|日志|调试|介绍)$/ })
-    // 介绍排在最后（最右侧）
-    expect(tabs[tabs.length - 1]).toHaveTextContent('介绍')
+    const tabs = screen.getAllByRole('button', { name: /^(通用|日志|调试|介绍|Agent)$/ })
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['通用', '日志', '调试', '介绍', 'Agent'])
 
     fireEvent.click(screen.getByRole('button', { name: '介绍' }))
 
@@ -252,6 +251,34 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByText('mini 模式')).toBeInTheDocument()
     expect(screen.getByText('主题色随专辑变')).toBeInTheDocument()
     expect(screen.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
+  })
+
+  it('Agent 页展示 Skill 权限边界，一键复制包含禁止删除约束的 Skill 文本', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    render(<SettingsView onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
+
+    await waitFor(() => expect(screen.getByText('Agent 控制')).toBeInTheDocument())
+    const preview = document.querySelector('[data-agent-skill-preview]') as HTMLElement
+    expect(preview).not.toBeNull()
+    expect(preview.textContent).toContain('查看歌单列表')
+    expect(preview.textContent).toContain('歌词1 / 歌词2 / 歌词3')
+    expect(preview.textContent).toContain('禁止任何删除')
+    expect(preview.textContent).toContain('禁止读写代码')
+    expect(screen.getByText('禁止删除与写入')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '复制 Agent Skill' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const copied = writeText.mock.calls[0][0] as string
+    expect(copied).toContain('禁止任何删除')
+    expect(copied).toContain('搜索歌曲、歌手、专辑')
+    expect(screen.getByRole('button', { name: '复制 Agent Skill' })).toHaveTextContent('已复制')
   })
 
   it('播放设置：切换 Gapless 与 ReplayGain 调用后端保存', async () => {

@@ -147,6 +147,10 @@ describe('Sidebar', () => {
       expect(root.className).toContain('w-[68px]')
       expect(screen.getByRole('button', { name: '专辑' }).className).toContain('h-11')
       expect(screen.getByRole('button', { name: '专辑' }).className).toContain('w-11')
+      // 收起态的 Logo 放大到 48px，与底栏专辑封面（w-12 h-12）保持同尺度
+      const logoIcon = screen.getByAltText('JLocal') as HTMLElement
+      expect(logoIcon.className).toContain('h-12')
+      expect(logoIcon.className).toContain('w-12')
       expect(screen.getByText('JLocal').closest('[aria-hidden="true"]')).not.toBeNull()
       expect(
         screen.getByRole('button', { name: '本地音乐' }).querySelector('span[aria-hidden="true"]')
@@ -157,7 +161,7 @@ describe('Sidebar', () => {
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
     })
 
-    it('悬停导航下方空白区提示「右键切换菜单栏状态」，右键该区域切换收起状态', () => {
+    it('悬停导航下方空白区提示「右键切换侧栏状态」，右键该区域切换收起状态', () => {
       const { container } = render(<Sidebar {...defaultProps} onBlankClick={vi.fn()} />)
       const root = container.firstElementChild as HTMLElement
       const blank = container.querySelector('[data-sidebar-blank]') as HTMLElement
@@ -171,9 +175,7 @@ describe('Sidebar', () => {
       expect(hoverTarget.className).toContain('self-stretch')
 
       fireEvent.mouseEnter(hoverTarget)
-      const tip = screen
-        .getAllByRole('tooltip')
-        .find((el) => el.textContent === '右键切换菜单栏状态')
+      const tip = screen.getAllByRole('tooltip').find((el) => el.textContent === '右键切换侧栏状态')
       expect(tip).toBeDefined()
       expect(tip?.className).toContain('opacity-100')
 
@@ -189,7 +191,7 @@ describe('Sidebar', () => {
       fireEvent.mouseEnter(collapsedTarget)
       const collapsedTip = screen
         .getAllByRole('tooltip')
-        .find((el) => el.textContent === '右键切换菜单栏状态')
+        .find((el) => el.textContent === '右键切换侧栏状态')
       expect(collapsedTip?.className).toContain('opacity-100')
       fireEvent.contextMenu(collapsedTarget)
       expect(useUiStore.getState().sidebarCollapsed).toBe(false)

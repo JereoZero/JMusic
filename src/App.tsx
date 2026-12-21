@@ -7,6 +7,7 @@ import PlayerBar from './components/PlayerBar'
 import SongContextMenu from './components/SongContextMenu'
 import PlaylistPickerPopover from './components/PlaylistPickerPopover'
 import ErrorBoundary from './components/ErrorBoundary'
+import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
 import LikedView from './views/LikedView'
 import { APP_CONFIG } from './config'
 import { usePlayerStore, trackInitialLibraryLoad } from './stores/playerStore'
@@ -864,6 +865,7 @@ function AppContent() {
 
   return (
     <>
+      <AlbumSurfaceThemeSync />
       <div
         className="relative h-screen flex flex-col text-white overflow-hidden select-none"
         style={{ backgroundColor: showMiniLayer ? 'transparent' : mainBgColor }}
@@ -971,7 +973,7 @@ function AppContent() {
         </Suspense>
 
         {osDragActive && (
-          <div className="pointer-events-none fixed inset-3 z-[200] flex items-center justify-center rounded-[24px] border-2 border-dashed border-white/50 bg-black/55">
+          <div className="pointer-events-none fixed inset-3 z-[200] flex items-center justify-center rounded-[24px] border-2 border-dashed border-white/50 bg-[var(--scrim)]">
             <div className="rounded-[20px] border border-[color:var(--hairline)] bg-[var(--surface-2)] px-6 py-4 text-center shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)]">
               <p className="text-[15px] font-semibold text-white">松开导入到曲库</p>
               <p className="mt-1 text-[12px] text-zinc-400">

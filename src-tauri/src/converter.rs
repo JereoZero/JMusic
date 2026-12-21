@@ -760,6 +760,12 @@ async fn run_command(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    // Windows：ffmpeg / ffprobe 等控制台工具默认会弹出终端窗口，转码时隐藏子进程窗口
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
 
     tokio::time::timeout(PROCESS_TIMEOUT, command.output())
         .await

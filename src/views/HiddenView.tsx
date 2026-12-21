@@ -85,7 +85,7 @@ export default function HiddenView() {
         locateTooltip="定位到正在播放的歌曲"
       />
 
-      <div className="px-6 py-3 border-b border-[color:var(--hairline)] bg-[var(--surface-1)]">
+      <div className="px-6 py-3 border-b border-[color:var(--hairline)] bg-[var(--surface-1)] transition-colors duration-300">
         <p className="text-[12px] text-zinc-500">
           隐藏的歌曲会从本地音乐、我喜欢、播放历史、歌单、专辑 /
           歌手详情中过滤，也不会被加入新的播放队列。点击取消隐藏按钮可恢复显示。

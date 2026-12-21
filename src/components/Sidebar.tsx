@@ -100,7 +100,7 @@ const NavItem = memo(function NavItem({
       <span
         className={cn(
           'relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full transition-colors duration-200',
-          active ? 'bg-black/10' : 'text-zinc-500 group-hover:text-zinc-200'
+          active ? 'bg-[var(--surface-0)]' : 'text-zinc-500 group-hover:text-zinc-200'
         )}
       >
         <Icon size={18} strokeWidth={active ? 2.4 : 2} />
@@ -374,7 +374,7 @@ const Sidebar = memo(function Sidebar({
               <img
                 src="/logo.png"
                 alt="JLocal"
-                className="h-10 w-10 flex-shrink-0 rounded-[12px] object-contain"
+                className="h-12 w-12 flex-shrink-0 rounded-[14px] object-contain"
                 draggable={false}
               />
               <span aria-hidden={collapsed || undefined} className={brandClass}>
@@ -390,7 +390,7 @@ const Sidebar = memo(function Sidebar({
             <img
               src="/logo.png"
               alt="JLocal"
-              className="h-10 w-10 flex-shrink-0 rounded-[12px] object-contain"
+              className="h-12 w-12 flex-shrink-0 rounded-[14px] object-contain"
               draggable={false}
             />
             <div aria-hidden={collapsed || undefined} className={brandClass}>
@@ -447,7 +447,7 @@ const Sidebar = memo(function Sidebar({
       <div className="flex min-h-0 flex-1" data-sidebar-blank>
         <Tooltip
           key={collapsed ? 'rail-blank' : 'full-blank'}
-          label="右键切换菜单栏状态"
+          label="右键切换侧栏状态"
           side="right"
           align="center"
           // 用 flex-1 + self-stretch 吃满空白区，不依赖百分比高度；展开 / 收起两种侧栏都能整块悬停触发

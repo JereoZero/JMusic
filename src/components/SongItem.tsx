@@ -284,7 +284,7 @@ const SongItem = memo(function SongItem({
               </svg>
             </div>
           )}
-          <div className="absolute inset-0 bg-black/55 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+          <div className="absolute inset-0 bg-[var(--scrim)] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
             <Play size={16} className="text-white ml-0.5" fill="currentColor" />
           </div>
         </div>

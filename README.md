@@ -224,6 +224,14 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.1.0 (2026-12-21)
+> 🪟 Windows console popup fix + 🎨 album-tinted global surfaces + 🤖 Settings Agent tab
+- 🪟 **Windows terminal popup fix** — child processes (`curl` for artist avatars, `ffmpeg / ffprobe`, `cmd` junctions) now pass `CREATE_NO_WINDOW`, so clicking artist / now-playing / hidden views no longer flashes a stack of console windows
+- 🎨 **Album-tinted surfaces everywhere** — `useAlbumSurfaceTheme` derives `--surface-0..3`, `--scrim` and `--scrim-soft` from the current album’s player-bar depth with a 320 ms transition; segmented controls, cards, menus, dialogs, modal scrims and the hidden-view notice now pick up the album hue instead of fixed blacks/greys
+- 🖼️ **Sidebar polish** — collapsed logo enlarged to 48 px to match the player-bar album cover; blank-area tooltip now reads “右键切换侧栏状态”
+- 🤖 **Settings → Agent** — new Agent tab with permission badges, a reviewable skill preview and one-click “复制 Skill”; the skill allows only read-only queries, basic playback, lyrics 1/2/3 and mini mode, and forbids all deletion, writes, file access and system commands (command interface details to follow)
+- 📈 **Verified** — 65 frontend test files / 581 tests, `npm run check` green; no zip or desktop app generated for this round
+
 ### v1.0.2 (2026-12-21)
 > 🧲 mini / lyrics motion polish + 🎨 smooth song-switch colors & covers + 🎯 anchored custom color palette
 - 🔗 **Album / artist / playlist links** — artist names in album detail open the artist page; clicking the cover in playlist detail plays the whole playlist

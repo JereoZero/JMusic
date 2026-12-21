@@ -48,7 +48,7 @@ import { matchesSearchQuery, prepareSearchQuery } from '../utils/pinyinMatch'
 const GRID_COLUMNS = 'repeat(auto-fill, minmax(150px, 1fr))'
 
 const CARD_ACTION_BTN =
-  'm3-state w-8 h-8 rounded-full flex items-center justify-center bg-black/55 backdrop-blur-sm border border-white/10'
+  'm3-state w-8 h-8 rounded-full flex items-center justify-center bg-[var(--scrim)] backdrop-blur-sm border border-white/10'
 
 /**
  * 歌单封面：首曲封面的 512px 高清图（卡片会涨到 200px 以上，200px 档会被放大发糊）；

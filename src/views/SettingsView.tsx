@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   FolderOpen,
   Check,
+  Bot,
 } from 'lucide-react'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
@@ -56,6 +57,8 @@ import type { AppLog } from '../api/modules/types'
 import { handleError } from '../utils/errorHandler'
 import { APP_CONFIG } from '../config'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '../utils/clipboard'
+import { AGENT_SKILL_TEXT, AGENT_SKILL_TITLE } from '../config/agentSkill'
 import { cn } from '../utils/cn'
 import { SettingCard, SettingRow, TabButton } from '../components/settings'
 import Tooltip from '../components/Tooltip'
@@ -223,6 +226,17 @@ interface BriefVersionEntry {
 // 发布约定：每次版本更新必须在此数组顶部追加/更新本版本条目，
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.1.0',
+    date: '2026-12-21',
+    changes: [
+      '修复 Windows 点击界面（歌手 / 正在播放 / 已隐藏等）连续弹出一堆终端窗口后消失的问题：curl、ffmpeg / ffprobe、cmd 等子进程统一加 CREATE_NO_WINDOW 隐藏控制台窗口',
+      '全局表面色跟随专辑色：新增专辑色表面主题同步，--surface-0 到 --surface-3 与弹窗遮罩 --scrim / --scrim-soft 由底栏同源专辑色推导并 320ms 平滑过渡；设置页分段器、卡片、菜单、对话框与已隐藏页说明条不再使用固定黑灰',
+      '侧栏收起态 Logo 放大到 48px（与底栏专辑封面同大小）；侧栏空白区悬停提示改为「右键切换侧栏状态」',
+      '设置页新增「Agent」标签页：展示 JlocalMusic 控制 Skill 与权限边界标签，支持一键复制 Skill；Skill 明确仅开放只读查询 / 基础播放 / 歌词与 mini 模式切换，禁止任何删除、写入、文件与代码访问（命令行接口细节后续接入）',
+      '版本号升级至 v1.1.0，后续开发沿 1.1 版本线继续；本轮不生成 zip 与桌面 app',
+    ],
+  },
   {
     version: 'v1.0.2',
     date: '2026-12-21',
@@ -703,7 +717,7 @@ function ToggleSwitch({
       disabled={disabled}
       className={cn(
         'relative w-11 h-6 rounded-full transition-colors duration-200 disabled:opacity-50',
-        !checked && 'bg-zinc-700'
+        !checked && 'bg-[var(--surface-3)]'
       )}
       style={checked ? { backgroundColor: color } : undefined}
     >
@@ -719,7 +733,10 @@ function ToggleSwitch({
 
 export default function SettingsView({ onClose }: SettingsViewProps) {
   const [loading, setLoading] = useState(false)
-  const [activeTab, setActiveTab] = useState<'general' | 'logs' | 'debug' | 'guide'>('general')
+  const [activeTab, setActiveTab] = useState<'general' | 'logs' | 'debug' | 'guide' | 'agent'>(
+    'general'
+  )
+  const [agentSkillCopied, setAgentSkillCopied] = useState(false)
   const [logs, setLogs] = useState<AppLog[]>([])
   const [logFilter, setLogFilter] = useState<'all' | 'info' | 'error'>('all')
   const [logFilePath, setLogFilePath] = useState('')
@@ -1048,6 +1065,16 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
       controller.abort()
     }
   }, [activeTab, loadLogs])
+
+  const handleCopyAgentSkill = async () => {
+    const ok = await copyTextToClipboard(AGENT_SKILL_TEXT)
+    if (ok) {
+      setAgentSkillCopied(true)
+      toast.success('Agent Skill 已复制到剪贴板')
+    } else {
+      toast.error('复制失败')
+    }
+  }
 
   const handleCopyLogs = async () => {
     try {
@@ -1690,6 +1717,13 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
               primaryColor={primaryColor}
             >
               介绍
+            </TabButton>
+            <TabButton
+              active={activeTab === 'agent'}
+              onClick={() => setActiveTab('agent')}
+              primaryColor={primaryColor}
+            >
+              Agent
             </TabButton>
           </div>
         </div>
@@ -2417,7 +2451,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                               )}
                             </div>
                             {updateInfo.releaseNotes && (
-                              <div className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-black/20 px-3 py-2 text-xs leading-relaxed text-zinc-400">
+                              <div className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-[var(--surface-0)] px-3 py-2 text-xs leading-relaxed text-zinc-400">
                                 {updateInfo.releaseNotes}
                               </div>
                             )}
@@ -2561,7 +2595,10 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         </div>
                       ))}
                       {BRIEF_VERSION_HISTORY.map((entry) => (
-                        <div key={entry.version} className="border-l-2 border-zinc-800 pl-3">
+                        <div
+                          key={entry.version}
+                          className="border-l-2 border-[color:var(--hairline)] pl-3"
+                        >
                           <span className="text-zinc-500 text-xs">{entry.version}</span>
                           <span className="text-zinc-700 text-xs ml-2">— {entry.description}</span>
                         </div>
@@ -2838,6 +2875,91 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                 </p>
               </motion.div>
             )}
+
+            {activeTab === 'agent' && (
+              <motion.div
+                key="agent"
+                initial={{ opacity: 0, y: 12, scale: 0.995 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  y: -8,
+                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
+                }}
+                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
+                className="space-y-6"
+              >
+                <SettingCard>
+                  <div className="p-6">
+                    <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                      <div className="min-w-0">
+                        <h3 className={cn(sectionTitleClass, 'mb-1.5')}>
+                          <Bot size={20} style={{ color: primaryColor }} />
+                          Agent 控制
+                        </h3>
+                        <p className="text-[12px] text-zinc-500 leading-relaxed">
+                          复制下方 Skill 交给 AI，让 AI 按约定边界控制正在运行的 JlocalMusic。
+                          当前先完成界面与 Skill 文本，具体命令行接口将在后续细化后接入。
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyAgentSkill()}
+                        aria-label="复制 Agent Skill"
+                        data-agent-skill-copy
+                        className={cn(buttonPrimaryClass, 'flex-shrink-0')}
+                        style={{
+                          backgroundColor: primaryColor,
+                          color: getOnPrimary(primaryColor),
+                        }}
+                      >
+                        {agentSkillCopied ? <Check size={15} /> : <Copy size={15} />}
+                        {agentSkillCopied ? '已复制' : '复制 Skill'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 mb-4">
+                      {[
+                        '只读查询',
+                        '基础播放控制',
+                        '歌词 / mini 模式',
+                        '禁止删除与写入',
+                        '不触碰文件与代码',
+                      ].map((label) => (
+                        <span
+                          key={label}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[color:var(--hairline)] bg-[var(--surface-2)] px-3 py-1 text-[11px] text-zinc-300"
+                        >
+                          <ShieldCheck size={12} style={{ color: primaryColor }} />
+                          {label}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-0)] p-4 max-h-[360px] overflow-y-auto">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500">
+                          {AGENT_SKILL_TITLE}
+                        </span>
+                        <span className="text-[10px] text-zinc-600">SKILL.md</span>
+                      </div>
+                      <pre
+                        data-agent-skill-preview
+                        className="whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-zinc-300 select-text"
+                      >
+                        {AGENT_SKILL_TEXT}
+                      </pre>
+                    </div>
+
+                    <p className="mt-3 text-[11px] text-zinc-600 leading-relaxed">
+                      权限范围：只允许查看歌单 / 搜索 / 播放指定歌曲或歌单 / 播放暂停 / 切歌 /
+                      打开歌词与切换歌词1、歌词2、歌词3 / 开关 mini
+                      模式；不开放任何删除、修改、文件访问或系统命令权限。
+                    </p>
+                  </div>
+                </SettingCard>
+              </motion.div>
+            )}
           </AnimatePresence>
         </div>
       </div>
@@ -2850,7 +2972,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
             role="dialog"
             aria-label="自定义主题色取色"
             data-no-drag
-            className="fixed z-[140] w-[264px] rounded-[20px] border border-white/15 bg-[#1c1c22]/95 p-3.5 text-white shadow-[0_24px_60px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl animate-menu-in"
+            className="fixed z-[140] w-[264px] rounded-[20px] border border-white/15 bg-[var(--surface-3)] p-3.5 text-white shadow-[0_24px_60px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl animate-menu-in"
             style={{ left: customPickerPos.left, top: customPickerPos.top }}
           >
             <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -2910,7 +3032,7 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                 aria-invalid={!customHexValid}
                 placeholder="#8B5CF6"
                 className={cn(
-                  'h-9 min-w-0 flex-1 rounded-xl border bg-black/30 px-3 text-xs tabular-nums text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-white/50',
+                  'h-9 min-w-0 flex-1 rounded-xl border bg-[var(--surface-2)] px-3 text-xs tabular-nums text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-white/50',
                   customHexValid ? 'border-white/15' : 'border-red-400/60'
                 )}
               />

@@ -211,7 +211,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[180] flex items-start justify-center bg-black/55 px-4 pt-[12vh]"
+      className="fixed inset-0 z-[180] flex items-start justify-center bg-[var(--scrim)] px-4 pt-[12vh]"
       onClick={onClose}
       role="presentation"
     >

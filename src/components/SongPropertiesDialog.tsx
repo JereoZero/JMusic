@@ -107,7 +107,7 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
 
   const dialog = (
     <div
-      className="fixed inset-0 z-[140] flex items-center justify-center bg-black/60 p-6"
+      className="fixed inset-0 z-[140] flex items-center justify-center bg-[var(--scrim)] p-6"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}

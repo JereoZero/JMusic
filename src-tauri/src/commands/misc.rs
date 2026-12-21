@@ -193,6 +193,8 @@ pub(crate) fn create_secondary_folder_link(
 
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let output = std::process::Command::new("cmd")
             .args([
                 "/C",
@@ -201,6 +203,7 @@ pub(crate) fn create_secondary_folder_link(
                 &link_path.to_string_lossy(),
                 &absolute_target.to_string_lossy(),
             ])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| format!("创建 junction 失败: {e}"))?;
         if !output.status.success() {
@@ -551,10 +554,13 @@ mod tests {
 
     #[cfg(windows)]
     fn create_dir_link(target: &std::path::Path, link: &std::path::Path) {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let status = std::process::Command::new("cmd")
             .args(["/C", "mklink", "/J"])
             .arg(link)
             .arg(target)
+            .creation_flags(CREATE_NO_WINDOW)
             .status()
             .unwrap();
         assert!(status.success(), "mklink /J 创建 junction 失败");

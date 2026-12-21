@@ -203,7 +203,7 @@ const CoverCard = memo(function CoverCard({
 
         {/* 当前播放徽标 */}
         {isCurrent && (
-          <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 h-6 pl-2 pr-2.5 rounded-full bg-black/60 backdrop-blur-sm border border-white/10 text-[10px] font-semibold text-white pointer-events-none">
+          <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 h-6 pl-2 pr-2.5 rounded-full bg-[var(--scrim)] backdrop-blur-sm border border-white/10 text-[10px] font-semibold text-white pointer-events-none">
             {isPlaying ? (
               <span className="flex items-end gap-[2px] h-3">
                 {[0, 1, 2].map((i) => (
