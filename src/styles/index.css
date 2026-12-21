@@ -2,6 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================
+   随应用打包的展示字体（SIL OFL 1.1）：不依赖系统安装，跨电脑观感一致
+   - JLocal Smiley Sans：得意黑（斜体展示黑体），用于样式2 当前歌词变体 A/C
+   - JLocal ZCOOL KuaiLe：站酷快乐体（圆润海报体），用于样式2 当前歌词变体 B/D
+   ============================================================ */
+@font-face {
+  font-family: 'JLocal Smiley Sans';
+  src: url('../assets/fonts/JLocalSmileySans-Oblique.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JLocal ZCOOL KuaiLe';
+  src: url('../assets/fonts/JLocalZCOOLKuaiLe-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
   --primary-color: #f97316;
@@ -1823,6 +1844,117 @@ html.mini-mode body {
 }
 
 /* 尊重系统「减少动态效果」偏好 */
+/* ============================================================
+   沉浸全屏歌词 · 样式2（平面海报版）
+   仅由 LyricsView 的样式2 分支使用；样式3 仍沿用 .lyrics-fx-* 液态特效规则
+   ============================================================ */
+.lyrics-style2-pane {
+  isolation: isolate;
+}
+
+.lyrics-style2-hero-line {
+  transform-origin: left center;
+  animation: lyrics-style2-hero-in 560ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes lyrics-style2-hero-in {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.lyrics-style2-hero {
+  display: inline-block;
+  max-width: 100%;
+  color: #ffffff;
+  font-family: var(--hero-font, 'JLocal Smiley Sans', sans-serif);
+  font-weight: 400;
+  font-style: normal;
+  font-synthesis: none;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  transform: translateY(var(--hero-y, 0px)) rotate(var(--hero-rotate, 0deg));
+  transform-origin: left center;
+  -webkit-font-smoothing: antialiased;
+}
+
+.lyrics-style2-hero-backdrop {
+  position: absolute;
+  z-index: 0;
+  left: -0.18em;
+  right: -0.16em;
+  top: 0.14em;
+  bottom: 0.02em;
+  background: color-mix(in srgb, var(--lyrics-accent) 36%, #0c0c12);
+  clip-path: polygon(0 7%, 100% 0, 96% 94%, 3% 100%);
+  transform: translateX(0.08em);
+  pointer-events: none;
+}
+
+[data-hero-variant='b'] .lyrics-style2-hero-backdrop {
+  clip-path: polygon(2% 0, 100% 8%, 95% 100%, 0 90%);
+  transform: translateX(0.11em) rotate(-0.8deg);
+}
+
+[data-hero-variant='c'] .lyrics-style2-hero-backdrop {
+  clip-path: polygon(0 0, 97% 6%, 100% 92%, 4% 100%);
+  transform: translateX(0.06em) rotate(0.9deg);
+  background: color-mix(in srgb, var(--lyrics-accent) 28%, #0c0c12);
+}
+
+[data-hero-variant='d'] .lyrics-style2-hero-backdrop {
+  clip-path: polygon(3% 4%, 100% 0, 98% 96%, 0 92%);
+  transform: translateX(0.07em) rotate(-0.4deg);
+}
+
+.lyrics-style2-hero-echo {
+  z-index: 1;
+  color: transparent;
+  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--lyrics-accent) 72%, #ffffff);
+  opacity: 0.68;
+  transform: translate(-0.065em, 0.075em) rotate(-1.4deg);
+  transform-origin: left center;
+  pointer-events: none;
+  user-select: none;
+}
+
+[data-hero-variant='b'] .lyrics-style2-hero-echo {
+  -webkit-text-stroke-color: rgba(255, 255, 255, 0.55);
+  transform: translate(0.08em, -0.075em) rotate(1.5deg);
+  opacity: 0.75;
+}
+
+[data-hero-variant='c'] .lyrics-style2-hero-echo {
+  transform: translate(-0.045em, -0.06em) rotate(2deg);
+  opacity: 0.55;
+}
+
+[data-hero-variant='d'] .lyrics-style2-hero-echo {
+  -webkit-text-stroke-color: rgba(255, 255, 255, 0.62);
+  transform: translate(0.065em, 0.085em) rotate(-1deg);
+  opacity: 0.72;
+}
+
+.lyrics-style2-hero-main {
+  position: relative;
+  z-index: 2;
+  display: block;
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+  text-shadow: 0.055em 0.065em 0 var(--lyrics-accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .eq-bar,
   .m3-wave,
@@ -1834,6 +1966,7 @@ html.mini-mode body {
   .view-enter-left,
   .lg-cover-pop-play,
   .lg-cover-pop-pause,
+  .lyrics-style2-hero-line,
   .mode-fade-out,
   .mini-mode-enter,
   .mini-mode-leave,

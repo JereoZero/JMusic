@@ -221,7 +221,7 @@ export default function LyricsWindowsImmersive({
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               aria-hidden="true"
-              className="lg-live-dot h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/50 transition-colors duration-700"
+              className="lg-live-dot h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/50"
               style={{
                 backgroundColor: accent,
                 boxShadow: `0 0 12px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { colord } from 'colord'
 
-const DEFAULT_DURATION_MS = 520
+export const DEFAULT_COLOR_TRANSITION_MS = 1050
+const DEFAULT_DURATION_MS = DEFAULT_COLOR_TRANSITION_MS
 
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3)
+/** 缓入缓出（cubic in-out）：起止都慢，中段略快，切歌底色过渡更柔和，不会一上来就猛跳 */
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 }
 
 /**
@@ -62,7 +64,7 @@ export function useSmoothedColor(
     }
     const tick = () => {
       const t = Math.min(1, Math.max(0, (performance.now() - start) / duration))
-      const eased = easeOutCubic(t)
+      const eased = easeInOutCubic(t)
       if (t >= 1) {
         displayRef.current = target
         setDisplay(target)

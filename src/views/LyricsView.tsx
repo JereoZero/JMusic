@@ -40,9 +40,12 @@ import { useOperationLogStore } from '../stores/operationLogStore'
 import { motion, AnimatePresence } from 'framer-motion'
 import { colord } from 'colord'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
+import { computeLyricsViewportAnchor, FLAT_HERO_VARIANTS } from '../utils/lyricsLayout'
+import { DEFAULT_COLOR_TRANSITION_MS } from '../hooks/useSmoothedColor'
 import { formatDuration } from '../utils/format'
 import { ProgressBar } from '../components/player'
 import LyricsWindowsImmersive from '../components/player/LyricsWindowsImmersive'
+import LyricsFlatImmersive from '../components/player/LyricsFlatImmersive'
 import CrossfadeImage from '../components/CrossfadeImage'
 import { buildFlatLyricsPalette } from '../utils/lyricsPalette'
 import {
@@ -165,11 +168,11 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const songPath = currentSong?.path ?? null
   // 切歌瞬间封面/取色是异步的：新颜色未解析完成前传 null，保留当前显示色（不闪回默认黑），
-  // 新颜色到达后再用 useSmoothedColor 在 520ms 内平滑插值；所有派生强调色 / 玻璃底色随它连续变化。
+  // 新颜色到达后再用 useSmoothedColor 在约 1s 内缓入缓出插值；所有派生强调色 / 玻璃底色随它连续变化。
   const colorTarget = storeLyricsColor ?? (colorsPath === songPath ? '#181818' : null)
   const bgColor = useSmoothedColor(colorTarget, '#181818')
-  // 基础歌词右键菜单位于 body 传送门内，直接对齐底边栏深度（与歌词背景 520ms 同步过渡）
-  const playerBarSurface = usePlayerBarSurface(520)
+  // 基础歌词右键菜单位于 body 传送门内，直接对齐底边栏深度（与歌词背景同步做慢速颜色过渡）
+  const playerBarSurface = usePlayerBarSurface(DEFAULT_COLOR_TRANSITION_MS)
 
   // 沉浸模式的强调色从专辑主色提亮得到（无封面 / 灰阶封面时回退主题色），
   // 让线条、光晕、当前歌词高亮都和当前专辑封面联动。
@@ -451,21 +454,26 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
       // offsetTop 是布局位置，不受 transform 影响（transform 是视觉变换）
       // container 是 offsetParent（有 position: relative）
       const lineCenter = line.offsetTop + line.offsetHeight / 2
-      const containerCenter = container.clientHeight / 2
-      autoOffsetRef.current = containerCenter - lineCenter
+      // 样式2 / 样式3 当前句上移到视口约 30% 处；其余模式保持垂直居中
+      const anchorY = computeLyricsViewportAnchor(
+        container.clientHeight,
+        isImmersiveRef.current,
+        immersiveStyle
+      )
+      autoOffsetRef.current = anchorY - lineCenter
       if (resetManual) manualOffsetRef.current = 0
       applyTransform(transition)
     },
-    [applyTransform, lineIndex]
+    [applyTransform, lineIndex, immersiveStyle]
   )
 
-  // 自动平移歌词内容：让当前行固定在容器中间（高亮不动，内容流动）
+  // 自动平移歌词内容：让当前行固定在上方约 30% 处（高亮不动，内容流动）
   // 依赖 lyricLines：歌词加载完成时也触发，解决"进入页面不滚动"问题
   useEffect(() => {
     if (isUserScrolling) return
     if (lyricLines.length === 0) return
-    // 重力落定曲线：切行 / 调字号后歌词流快起慢停地滑到中间
-    syncCurrentLineTransform('transform 0.62s cubic-bezier(0.22, 1, 0.36, 1)', true)
+    // 重力落定曲线：切行 / 调字号后歌词流带一点惯性滑到目标锚点
+    syncCurrentLineTransform('transform 0.78s cubic-bezier(0.22, 1.12, 0.36, 1)', true)
   }, [
     lineIndex,
     isUserScrolling,
@@ -680,7 +688,10 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
         data-no-drag
         className={cn(
           'flex items-center gap-0.5 p-1 border transition-colors duration-300',
-          variant !== 'normal' && 'lg-glass relative rounded-full border-white/20 text-white/85',
+          (variant === 'classic' || variant === 'flat') &&
+            'relative rounded-full border-white/20 text-white/85',
+          variant === 'classic' && 'lg-glass',
+          variant === 'flat' && 'border-white/15 bg-black/20 text-white/85',
           variant === 'normal' && 'rounded-full border-white/10 bg-black/25 text-zinc-300'
         )}
       >
@@ -719,7 +730,10 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
       role="group"
       aria-label="放大歌词界面风格"
       data-no-drag
-      className="lg-glass relative flex items-center gap-0.5 rounded-full p-1"
+      className={cn(
+        'relative flex items-center gap-0.5 rounded-full p-1',
+        immersiveStyle === 'windows' ? 'border border-white/15 bg-black/20' : 'lg-glass'
+      )}
     >
       {IMMERSIVE_STYLE_OPTIONS.map((option) => {
         const active = immersiveStyle === option.value
@@ -741,10 +755,12 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                 )}
                 style={
                   active
-                    ? {
-                        backgroundColor: immersiveAccent,
-                        boxShadow: `0 0 12px ${immersiveAccentGlow}, inset 0 1px 2px rgba(255,255,255,0.85)`,
-                      }
+                    ? immersiveStyle === 'windows'
+                      ? { backgroundColor: immersiveAccent }
+                      : {
+                          backgroundColor: immersiveAccent,
+                          boxShadow: `0 0 12px ${immersiveAccentGlow}, inset 0 1px 2px rgba(255,255,255,0.85)`,
+                        }
                     : undefined
                 }
               />
@@ -765,24 +781,27 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
         className={cn(
           'relative h-full min-w-0 flex-1 flex flex-col',
           winStyle
-            ? cn(
-                'lyrics-flat-lyrics lyrics-liquid-lyrics lg-glass rounded-[32px] overflow-hidden',
-                fxStyle && 'lyrics-liquid-fx'
-              )
+            ? fxStyle
+              ? 'lyrics-flat-lyrics lyrics-liquid-lyrics lg-glass rounded-[32px] overflow-hidden lyrics-liquid-fx'
+              : 'lyrics-flat-lyrics lyrics-style2-pane rounded-[32px] overflow-hidden border'
             : immersive
               ? 'lyrics-immersive-panel lg-glass rounded-[38px] overflow-hidden'
               : 'py-8 z-10'
         )}
         style={
           winStyle
-            ? {
-                backgroundColor: colord(flatPalette.panel).alpha(0.18).toRgbString(),
-                backgroundImage: `radial-gradient(110% 100% at 0% 0%, ${colord(immersiveAccent).alpha(0.09).toRgbString()} 0%, transparent 52%), linear-gradient(180deg, rgba(255,255,255,0.065) 0%, rgba(255,255,255,0.024) 100%)`,
-                borderColor: fxStyle
-                  ? colord(immersiveAccent).alpha(0.24).toRgbString()
-                  : 'rgba(255, 255, 255, 0.16)',
-                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.62), inset 0 -1px 0 rgba(255,255,255,0.08), 0 28px 64px -30px rgba(0,0,0,0.5), 0 0 56px -40px ${immersiveAccentGlow}`,
-              }
+            ? fxStyle
+              ? {
+                  backgroundColor: colord(flatPalette.panel).alpha(0.18).toRgbString(),
+                  backgroundImage: `radial-gradient(110% 100% at 0% 0%, ${colord(immersiveAccent).alpha(0.09).toRgbString()} 0%, transparent 52%), linear-gradient(180deg, rgba(255,255,255,0.065) 0%, rgba(255,255,255,0.024) 100%)`,
+                  borderColor: colord(immersiveAccent).alpha(0.24).toRgbString(),
+                  boxShadow: `inset 0 1px 0 rgba(255,255,255,0.62), inset 0 -1px 0 rgba(255,255,255,0.08), 0 28px 64px -30px rgba(0,0,0,0.5), 0 0 56px -40px ${immersiveAccentGlow}`,
+                }
+              : {
+                  // 样式2：平面色块，纯色半透明底 + 细描边，不使用模糊/高光/玻璃投影
+                  backgroundColor: flatPalette.band,
+                  borderColor: 'rgba(255, 255, 255, 0.12)',
+                }
             : immersive
               ? {
                   backgroundColor: 'rgba(255,255,255,0.035)',
@@ -922,21 +941,27 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
 
         {winStyle && (
           <>
-            {/* 液态玻璃版：半透明玻璃顶栏按文档流占位，歌词只在其下方独立视口内裁切 */}
+            {/* 顶栏按文档流占位，歌词只在其下方独立视口内裁切；样式3 保留液态玻璃，样式2 为平面底栏 */}
             <div
               className="pointer-events-none relative z-20 flex h-[50px] flex-shrink-0 items-center justify-between border-b px-6"
               style={{
-                backgroundColor: colord(flatPalette.band).alpha(0.22).toRgbString(),
-                borderColor: 'rgba(255, 255, 255, 0.14)',
+                backgroundColor: fxStyle
+                  ? colord(flatPalette.band).alpha(0.22).toRgbString()
+                  : 'rgba(255, 255, 255, 0.035)',
+                borderColor: fxStyle ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.15)',
               }}
             >
               <div className="flex items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/40 transition-colors duration-700"
+                  className="h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/40"
                   style={{
                     backgroundColor: immersiveAccent,
-                    boxShadow: `0 0 12px ${immersiveAccentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
+                    ...(fxStyle
+                      ? {
+                          boxShadow: `0 0 12px ${immersiveAccentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
+                        }
+                      : {}),
                   }}
                 />
                 <span className="text-[10px] font-black tracking-[0.20em] text-white/72">
@@ -958,8 +983,8 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   LIQUID FX
                 </span>
               ) : (
-                <span className="lg-glass relative rounded-full px-2.5 py-1 text-[9px] font-bold tracking-[0.20em] text-white/70">
-                  LIQUID
+                <span className="relative rounded-full border border-white/20 bg-white/[0.06] px-2.5 py-1 text-[9px] font-bold tracking-[0.20em] text-white/72">
+                  FLAT
                 </span>
               )}
               <div
@@ -979,8 +1004,10 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
             <div
               className="pointer-events-none relative z-20 order-last flex h-10 flex-shrink-0 items-center justify-between border-t px-6"
               style={{
-                backgroundImage:
-                  'linear-gradient(to top, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015))',
+                backgroundColor: fxStyle ? undefined : 'rgba(255, 255, 255, 0.03)',
+                backgroundImage: fxStyle
+                  ? 'linear-gradient(to top, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015))'
+                  : undefined,
                 borderColor: 'rgba(255, 255, 255, 0.12)',
               }}
             >
@@ -1041,11 +1068,12 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
             ) : (
               <div
                 ref={contentRef}
+                data-lyrics-content=""
                 className={
                   winStyle
                     ? fxStyle
                       ? 'px-4 py-28 text-left'
-                      : 'py-40 text-center'
+                      : 'px-8 py-24 text-left'
                     : immersive
                       ? 'py-44 text-center'
                       : 'py-32 text-center'
@@ -1066,7 +1094,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   if (winStyle) {
                     const heroSize = fxStyle
                       ? Math.max(42, Math.min(112, Math.round(lyricFontSize * 3.0)))
-                      : Math.max(40, Math.min(100, Math.round(lyricFontSize * 2.65)))
+                      : Math.max(38, Math.min(82, Math.round(lyricFontSize * 2.3)))
                     const idleSize = Math.max(13, Math.round(lyricFontSize * 0.7))
                     const lineNo = String(index + 1).padStart(2, '0')
                     const totalNo = String(Math.max(1, lyricLines.length)).padStart(2, '0')
@@ -1174,43 +1202,77 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                       )
                     }
 
+                    const flatVariant = FLAT_HERO_VARIANTS[index % FLAT_HERO_VARIANTS.length]
+                    const flatHeroSize = Math.round(heroSize * flatVariant.scale)
+
                     return (
                       <div
                         key={`${line.time}-${index}`}
                         data-time={line.time}
                         data-line-index={index}
                         data-playing={isCurrent ? isPlaying : undefined}
+                        data-hero-variant={isCurrent ? flatVariant.key : undefined}
                         ref={isCurrent ? currentLineRef : null}
                         onClick={handleLyricClick}
                         className={cn(
                           'relative cursor-pointer group',
-                          isCurrent ? 'lyrics-flat-hero-line px-6 py-5' : 'px-2 py-1.5'
+                          isCurrent ? 'lyrics-style2-hero-line py-3' : 'px-0 py-2'
                         )}
                         style={{
-                          fontSize: isCurrent ? heroSize : idleSize,
+                          fontSize: isCurrent ? flatHeroSize : idleSize,
                           ...(isCurrent ? {} : opacity < 1 ? { opacity } : {}),
                         }}
                       >
                         {isCurrent ? (
-                          <span className="lyrics-flat-hero relative inline-block max-w-full whitespace-pre-wrap break-words font-black leading-[1.12] tracking-[-0.03em]">
+                          <div
+                            className="relative"
+                            style={{ paddingLeft: flatVariant.indent, paddingRight: '1%' }}
+                          >
+                            <div className="mb-2.5 inline-flex items-center gap-2 rounded-[4px] border border-white/18 bg-black/25 px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] text-white/80">
+                              <span
+                                aria-hidden="true"
+                                className="h-1.5 w-1.5 flex-shrink-0"
+                                style={{ backgroundColor: immersiveAccent }}
+                              />
+                              <span>NOW SINGING</span>
+                              <span aria-hidden="true" className="text-white/35">
+                                /
+                              </span>
+                              <span className="tabular-nums tracking-[0.12em] text-white/55">
+                                {lineNo}—{totalNo}
+                              </span>
+                            </div>
                             <span
-                              aria-hidden="true"
-                              className="lg-current-halo -z-10"
-                              style={{
-                                background: `radial-gradient(ellipse at center, ${immersiveAccentGlow}, transparent 72%)`,
-                              }}
-                            />
-                            <span aria-hidden="true" className="lg-current-slab -z-10" />
-                            <span
-                              aria-hidden="true"
-                              className="lyrics-flat-hero-echo absolute inset-0 whitespace-pre-wrap break-words"
+                              className="lyrics-style2-hero relative inline-block max-w-full whitespace-pre-wrap break-words"
+                              style={
+                                {
+                                  '--hero-font': flatVariant.font,
+                                  '--hero-rotate': `${flatVariant.rotate}deg`,
+                                  '--hero-y': `${flatVariant.y}px`,
+                                } as React.CSSProperties
+                              }
                             >
-                              {line.text}
+                              <span aria-hidden="true" className="lyrics-style2-hero-backdrop" />
+                              <span
+                                aria-hidden="true"
+                                className="lyrics-style2-hero-echo absolute inset-0 whitespace-pre-wrap break-words"
+                              >
+                                {line.text}
+                              </span>
+                              <span className="lyrics-style2-hero-main relative z-10 whitespace-pre-wrap break-words">
+                                {line.text}
+                              </span>
                             </span>
-                            <span className="lyrics-flat-hero-main relative z-10 whitespace-pre-wrap break-words">
-                              {line.text}
+                            <span aria-hidden="true" className="mt-3.5 flex items-center gap-1.5">
+                              <span
+                                className="h-[6px] w-16 flex-shrink-0"
+                                style={{ backgroundColor: immersiveAccent }}
+                              />
+                              <span className="h-[2px] w-8 flex-shrink-0 bg-white/70" />
+                              <span className="h-[2px] w-4 flex-shrink-0 bg-white/25" />
+                              <span className="h-[6px] min-w-0 flex-1 border-t-2 border-dotted border-white/25" />
                             </span>
-                          </span>
+                          </div>
                         ) : (
                           <span
                             className={cn(
@@ -1257,7 +1319,10 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                           immersive
                             ? 'rounded-[24px] px-6 py-3 leading-[1.42]'
                             : 'rounded-[26px] px-6 py-3',
-                          'transition-[color,transform,background-color,border-color,box-shadow,text-shadow] duration-500 ease-[cubic-bezier(0.2,0,0,1)]',
+                          // 沉浸模式的颜色由 useSmoothedColor 逐帧插值，CSS 只负责文字与缩放，避免颜色二次滞后
+                          immersive
+                            ? 'transition-[color,transform] duration-500 ease-[cubic-bezier(0.2,0,0,1)]'
+                            : 'transition-[color,transform,background-color] duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
                           immersive
                             ? isCurrent
                               ? 'lg-lyric-capsule text-white font-semibold border scale-[1.06]'
@@ -1324,9 +1389,11 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
                   // 不要加 m3-state：它的 position: relative 在样式表后部会覆盖 Tailwind 的 absolute，
                   // 导致按钮掉回文档流、在歌词视口下方被 overflow-hidden 裁掉半截
                   'absolute z-30 flex items-center gap-1.5 whitespace-nowrap px-4 h-9 text-xs font-semibold rounded-full cursor-pointer hover:brightness-110 active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
-                  winStyle
+                  fxStyle
                     ? 'right-6 bottom-12 lg-glass'
-                    : 'shadow-[0_12px_28px_-12px_rgba(0,0,0,0.75)]',
+                    : winStyle
+                      ? 'right-6 bottom-12 border border-white/15 bg-black/25'
+                      : 'shadow-[0_12px_28px_-12px_rgba(0,0,0,0.75)]',
                   // 右下角有字号控制组（z-20）；经典版浮动按钮抬到控制组上方并提高层级。
                   immersive ? (winStyle ? '' : 'right-8 bottom-28') : 'right-28 bottom-6'
                 )}
@@ -1523,44 +1590,48 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   // 用 portal 而不是留在 main 内，是因为视图入场动画的 transform 会把 fixed 子元素
   // 的定位基准变成 main 区域，无法盖住左侧栏。
   if (isImmersive) {
-    // 平面 / 平面特效版：共用独立全屏布局，平面色块 + 当前行超大字；flat-fx 叠加动态特效
+    // 样式2（独立平面版）：纯色块 + 渐变底 + 海报式歌词；样式3（平面特效版）保留液态玻璃与动态特效
     if (immersiveStyle === 'windows' || immersiveStyle === 'flat-fx') {
       const isFx = immersiveStyle === 'flat-fx'
+      const immersiveProps = {
+        palette: flatPalette,
+        accent: immersiveAccent,
+        styleVars: immersiveVars,
+        coverSrc,
+        title,
+        album,
+        albumRaw,
+        artist,
+        artistNames,
+        isPlaying,
+        duration: songDuration,
+        leaving: immersiveLeaving,
+        closing,
+        onExit: handleExitImmersive,
+        onCoverClick: () => {
+          void handleCoverClick()
+        },
+        onOpenAlbum: handleOpenAlbum,
+        onOpenArtist: handleOpenArtist,
+        onPrev: () => {
+          void playPrev?.()
+        },
+        onNext: () => {
+          void playNext?.()
+        },
+        onSeek: seek,
+        lyricsPane: renderLyricsPane(immersiveStyle),
+        controls: renderFontSizeControls(isFx ? 'classic' : 'flat'),
+        actions: renderImmersiveActions(true, !isFx),
+        styleSwitcher: renderImmersiveStyleDots(),
+        fontMenuPortal,
+      }
       return createPortal(
-        <LyricsWindowsImmersive
-          variant={isFx ? 'fx' : 'flat'}
-          palette={flatPalette}
-          accent={immersiveAccent}
-          styleVars={immersiveVars}
-          coverSrc={coverSrc}
-          title={title}
-          album={album}
-          albumRaw={albumRaw}
-          artist={artist}
-          artistNames={artistNames}
-          isPlaying={isPlaying}
-          duration={songDuration}
-          leaving={immersiveLeaving}
-          closing={closing}
-          onExit={handleExitImmersive}
-          onCoverClick={() => {
-            void handleCoverClick()
-          }}
-          onOpenAlbum={handleOpenAlbum}
-          onOpenArtist={handleOpenArtist}
-          onPrev={() => {
-            void playPrev?.()
-          }}
-          onNext={() => {
-            void playNext?.()
-          }}
-          onSeek={seek}
-          lyricsPane={renderLyricsPane(immersiveStyle)}
-          controls={renderFontSizeControls('classic')}
-          actions={renderImmersiveActions(true, false)}
-          styleSwitcher={renderImmersiveStyleDots()}
-          fontMenuPortal={fontMenuPortal}
-        />,
+        isFx ? (
+          <LyricsWindowsImmersive variant="fx" {...immersiveProps} />
+        ) : (
+          <LyricsFlatImmersive {...immersiveProps} />
+        ),
         document.body
       )
     }

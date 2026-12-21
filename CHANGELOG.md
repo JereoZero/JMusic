@@ -19,6 +19,7 @@ All notable changes to JlocalMusic will be documented in this file.
 - **底栏左下角恢复分区互动（1.0.2 追加）**：专辑封面与右侧歌曲信息拆为两个独立按钮；封面恢复 `.pb-btn` 的缩放回弹、点击脉冲环与 hover 遮罩，右侧标题 / 歌手 / 当前歌词作为独立区域点击进入歌词
 - **表面色统一参考底边栏深度（1.0.2 追加）**：新增 `usePlayerBarSurface / usePlayerBarSurfaceVars`，读取 `colors.playerBar` 并平滑过渡；“添加到歌单”浮层、正在播放按钮、顶部与专辑 / 歌单详情搜索框、基础歌词右键字号浮层统一参考底栏专辑色的深度
 - **歌词右键菜单平面化（1.0.2 追加）**：字号与偏移浮层移除 `.lg-glass` 玻璃 / 模糊 / 渐变，改为不透明纯色平面面板 + 细描边，底色跟随底栏同源专辑色（约 520ms 过渡）
+- **沉浸歌词样式与过渡追加优化（1.0.2 追加）**：样式2 重做为平面海报风格（移除玻璃 / 液态 / 模糊材质，保留专辑色渐变底与纯色几何色块，当前歌词随行号轮换内嵌展示字体的字号 / 缩进 / 倾角并叠加斜切色板与描边回声）；样式2 / 样式3 当前歌词上移到歌词视口约 30% 高度；三套样式切歌颜色过渡改为 1050ms 缓入缓出插值并移除叠加的 CSS 颜色过渡；两套展示字体以 SIL OFL 1.1 woff2 随应用打包（`src/assets/fonts/`），跨电脑观感一致
 - **版本号**：package.json / tauri.conf.json / Cargo.toml / Cargo.lock / package-lock.json / src/config 统一升至 1.0.2
 - **验证与交付**：前端 `npm run check` 全绿、59 文件 554 项测试通过；本轮执行 Tauri release 构建并覆盖导出桌面 `JlocalMusic.app`（ad-hoc 签名，不生成 dmg）
 
