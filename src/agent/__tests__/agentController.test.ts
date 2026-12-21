@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as api from '../../api/modules'
-import { executeAgentCommand, type AgentControlResponse } from '../agentController'
+import {
+  acquireAgentControlListener,
+  executeAgentCommand,
+  notifyAgentControlUiReady,
+  type AgentControlResponse,
+} from '../agentController'
 import { registerAgentUiHandlers } from '../agentUiBridge'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -17,6 +22,7 @@ const { mockApi } = vi.hoisted(() => ({
     pauseSong: vi.fn().mockResolvedValue(undefined),
     resumeSong: vi.fn().mockResolvedValue(undefined),
     seekSong: vi.fn().mockResolvedValue(undefined),
+    agentControlReady: vi.fn().mockResolvedValue(undefined),
     agentControlRespond: vi.fn().mockResolvedValue(undefined),
   },
 }))
@@ -97,6 +103,16 @@ afterEach(() => {
   })
 })
 
+describe('agentController - 冷启动就绪信号', () => {
+  it('监听注册并收到界面 / 曲库就绪通知后调用 agentControlReady', async () => {
+    mockApi.agentControlReady.mockClear()
+    const release = acquireAgentControlListener()
+    await notifyAgentControlUiReady()
+    await vi.waitFor(() => expect(mockApi.agentControlReady).toHaveBeenCalledTimes(1))
+    release()
+  })
+})
+
 describe('agentController - 白名单与状态查询', () => {
   it('status 返回播放状态且不泄露歌曲本地路径', async () => {
     const song = makeSong()
@@ -121,6 +137,7 @@ describe('agentController - 白名单与状态查询', () => {
       openView: vi.fn(),
       openArtist: vi.fn(),
       openAlbum: vi.fn(),
+      openPlaylist: vi.fn(),
       getUiState: () => ({
         lyricsOpen: true,
         mini: false,
@@ -477,6 +494,7 @@ describe('agentController - 歌词与 mini 界面', () => {
       openView,
       openArtist,
       openAlbum,
+      openPlaylist: vi.fn(),
       getUiState: () => ({ ...state }),
     })
     return {
@@ -643,6 +661,9 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
     const openAlbum = vi.fn(() => {
       state.currentView = 'albums'
     })
+    const openPlaylist = vi.fn((_id: string) => {
+      state.currentView = 'playlists'
+    })
     const unregister = registerAgentUiHandlers({
       openLyrics: vi.fn(),
       closeLyrics: vi.fn(),
@@ -654,9 +675,10 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
       openView,
       openArtist,
       openAlbum,
+      openPlaylist,
       getUiState: () => ({ ...state }),
     })
-    return { state, openView, openArtist, openAlbum, unregister }
+    return { state, openView, openArtist, openAlbum, openPlaylist, unregister }
   }
 
   function installPlaybackProbe() {
@@ -720,7 +742,7 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
     path: '/music/f1.mp3',
   })
 
-  it('view_open 只允许基础浏览界面并走界面桥', async () => {
+  it('view_open 支持侧栏全部界面（含已隐藏 / 设置）并走界面桥', async () => {
     const ui = installNavBridge()
     expect(okData(await executeAgentCommand({ command: 'view_open', view: 'history' }))).toEqual({
       view: 'history',
@@ -730,16 +752,54 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
 
     okData(await executeAgentCommand({ command: 'view_open', view: 'local' }))
     expect(ui.openView).toHaveBeenLastCalledWith('local')
-    okData(await executeAgentCommand({ command: 'view_open', view: 'artists' }))
-    expect(ui.openView).toHaveBeenLastCalledWith('artists')
-    expect(ui.state.currentView).toBe('albums')
+    for (const view of ['liked', 'albums', 'artists', 'playlists', 'hidden', 'settings']) {
+      expect(okData(await executeAgentCommand({ command: 'view_open', view }))).toEqual({ view })
+      expect(ui.openView).toHaveBeenLastCalledWith(view)
+    }
+    expect(ui.state.currentView).toBe('settings')
 
-    expect(errorCode(await executeAgentCommand({ command: 'view_open', view: 'settings' }))).toBe(
+    expect(errorCode(await executeAgentCommand({ command: 'view_open', view: 'mini' }))).toBe(
       'INVALID_ARGUMENT'
     )
-    expect(errorCode(await executeAgentCommand({ command: 'view_open', view: 'hidden' }))).toBe(
-      'INVALID_ARGUMENT'
+    ui.unregister()
+  })
+
+  it('playlists_open 按名称 / ID 进入并停留在歌单详情，liked 进入喜欢界面', async () => {
+    vi.mocked(mockApi.getPlaylists).mockResolvedValue([
+      makePlaylist({ id: 'pl-1', name: '通勤', song_count: 4 }),
+      makePlaylist({ id: 'pl-2', name: '通勤摇滚', song_count: 2 }),
+    ])
+    useLibraryStore.setState({
+      songs: [wang, lrh],
+      hiddenPaths: new Set(),
+    })
+    // 通过 liked 判定需要 likedPaths 字段
+    useLibraryStore.setState({ likedPaths: new Set([wang.path]) })
+    const ui = installNavBridge()
+
+    const opened = okData(
+      await executeAgentCommand({ command: 'playlists_open', playlist: '通勤' })
     )
+    expect(opened).toEqual({ playlist_id: 'pl-1', name: '通勤', song_count: 4 })
+    expect(ui.openPlaylist).toHaveBeenLastCalledWith('pl-1')
+    expect(ui.state.currentView).toBe('playlists')
+
+    const byId = okData(await executeAgentCommand({ command: 'playlists_open', playlist: 'pl-2' }))
+    expect(byId.playlist_id).toBe('pl-2')
+
+    const liked = okData(
+      await executeAgentCommand({ command: 'playlists_open', playlist: 'liked' })
+    )
+    expect(liked).toMatchObject({ playlist_id: 'liked', view: 'liked' })
+    expect(ui.openView).toHaveBeenLastCalledWith('liked')
+    expect(ui.state.currentView).toBe('liked')
+
+    expect(
+      errorCode(await executeAgentCommand({ command: 'playlists_open', playlist: '不存在' }))
+    ).toBe('NOT_FOUND')
+    expect(
+      errorCode(await executeAgentCommand({ command: 'playlists_open', playlist: '通' }))
+    ).toBe('AMBIGUOUS')
     ui.unregister()
   })
 

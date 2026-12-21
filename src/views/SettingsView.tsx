@@ -227,6 +227,16 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.2.0',
+    date: '2026-12-21',
+    changes: [
+      '新增 Agent 自动唤起应用：JlocalMusic 未启动时，直接执行白名单命令（如 `jlocal-cli play artist 王嘉尔`）会先打开应用、等待界面与曲库加载就绪后自动重试执行；新增 `jlocal-cli app open` 仅打开 / 唤起软件',
+      'Agent 界面导航补全：`view` 支持 `hidden`（已隐藏）与 `settings`（仅进入设置界面展示，不可修改设置），新增 `playlists open <歌单ID或名称>` 像点击歌单卡片一样进入并停留在歌单详情（`liked` 进入喜欢界面）；`view albums` / `view artists` 对应顶部「专辑 / 歌手」切换，`artists open` / `albums open` 对应点击歌手名 / 专辑名，全部直接设置界面状态而非模拟鼠标',
+      '修复 Agent Skill 与设置页说明，明确应用未启动时直接发命令即可自动唤起、界面切换等同点击并停留、禁止用系统脚本模拟点击；CLI 帮助与白名单同步更新',
+      '版本号升级至 v1.2.0',
+    ],
+  },
+  {
     version: 'v1.1.0',
     date: '2026-12-21',
     changes: [
@@ -2946,7 +2956,8 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                         <p className="text-[12px] text-zinc-500 leading-relaxed">
                           复制下方 Skill 交给 AI，让 AI 通过随软件提供的{' '}
                           <code className="font-mono text-[11px] text-zinc-400">jlocal-cli</code>{' '}
-                          控制正在运行的 JlocalMusic。代码层只接受固定白名单命令。
+                          控制 JlocalMusic。应用未启动时 CLI
+                          会自动唤起并等待界面就绪后再执行命令；代码层只接受固定白名单命令。
                         </p>
                       </div>
                       <button
@@ -2989,7 +3000,8 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                     <div className="flex flex-wrap gap-2 mb-4">
                       {[
                         '只读查询',
-                        '界面切换 / 歌手专辑',
+                        '全界面导航 / 歌手 / 专辑 / 歌单',
+                        '自动唤起应用',
                         '基础播放控制',
                         '音量 / 进度控制',
                         '播放模式切换',
@@ -3024,12 +3036,14 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                     </div>
 
                     <p className="mt-3 text-[11px] text-zinc-600 leading-relaxed">
-                      权限范围：只允许查看歌单 / 搜索 / 查看歌手与专辑 /
-                      切换喜欢、播放历史、本地、专辑、歌手、歌单界面 / 进入歌手或专辑详情 /
-                      播放指定歌曲、歌单、歌手全部歌曲、整张专辑 / 播放暂停 / 切歌 /
-                      音量与进度控制（含快进后退） / 切换顺序、单曲循环、随机、随机热播模式 /
-                      打开歌词与切换歌词1、歌词2、歌词3 / 开关 mini
-                      模式；删除、写入、文件访问、系统命令及其他未列出的操作均在代码层直接拒绝。
+                      权限范围：只允许打开 / 唤起应用（不关闭、不重启）/
+                      查看歌单、搜索、查看歌手与专辑 /
+                      切换喜欢、播放历史、本地、专辑、歌手、歌单、已隐藏、设置界面 /
+                      进入歌单、歌手或专辑详情 / 播放指定歌曲、歌单、歌手全部歌曲、整张专辑 /
+                      播放暂停 / 切歌 / 音量与进度控制（含快进后退） /
+                      切换顺序、单曲循环、随机、随机热播模式 / 打开歌词与切换歌词1、歌词2、歌词3 /
+                      开关 mini 模式；进入设置界面仅作展示，不能修改任何设置；删除、写入、文件访问、
+                      系统命令及其他未列出的操作均在代码层直接拒绝。
                     </p>
                   </div>
                 </SettingCard>

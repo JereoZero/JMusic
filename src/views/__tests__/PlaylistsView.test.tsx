@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '../../test/utils'
+import { act, render, screen, fireEvent, waitFor } from '../../test/utils'
 import PlaylistsView from '../PlaylistsView'
 import PlaylistDialogs from '../../components/PlaylistDialogs'
 import PlaylistPickerPopover from '../../components/PlaylistPickerPopover'
@@ -503,6 +503,21 @@ describe('PlaylistsView · 行内跳转', () => {
     })
     usePlayerStore.setState({ currentSong: null, isPlaying: false })
     useEntityNavStore.setState({ request: null })
+  })
+
+  it('收到 Agent 的 playlist 导航请求 → 进入并停留在对应歌单详情', async () => {
+    render(<PlaylistsView />)
+    expect(screen.getByRole('heading', { name: '歌单' })).toBeInTheDocument()
+
+    act(() => {
+      useEntityNavStore.getState().navigate({ type: 'playlist', id: 'p1' })
+    })
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument()
+    })
+    expect(useEntityNavStore.getState().request).toBeNull()
+    expect(screen.getByRole('button', { name: '随机选择起点播放歌单 通勤' })).toBeInTheDocument()
   })
 
   it('歌单详情里点专辑名 → 请求跳到专辑', async () => {

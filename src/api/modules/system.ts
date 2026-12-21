@@ -243,6 +243,10 @@ export async function setAgentControlEnabled(enabled: boolean): Promise<void> {
   await invokeApi<void>('set_agent_control_enabled', { enabled })
 }
 
+export async function agentControlReady(): Promise<void> {
+  await invokeApi<void>('agent_control_ready')
+}
+
 export async function agentControlRespond(requestId: string, response: unknown): Promise<void> {
   await invokeApi<void>('agent_control_respond', { requestId, response })
 }

@@ -369,6 +369,7 @@ fn main() {
             // 本机 Agent 白名单控制
             commands::get_agent_control_status,
             commands::set_agent_control_enabled,
+            commands::agent_control_ready,
             commands::agent_control_respond,
             // 窗口状态自检（修复 macOS resizeIncrements 损坏导致的无法缩放）
             window_health::ensure_window_resizable_state,

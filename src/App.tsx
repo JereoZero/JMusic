@@ -8,7 +8,7 @@ import SongContextMenu from './components/SongContextMenu'
 import PlaylistPickerPopover from './components/PlaylistPickerPopover'
 import ErrorBoundary from './components/ErrorBoundary'
 import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
-import { acquireAgentControlListener } from './agent/agentController'
+import { acquireAgentControlListener, notifyAgentControlUiReady } from './agent/agentController'
 import { registerAgentUiHandlers, type AgentViewTarget } from './agent/agentUiBridge'
 import { writeImmersiveLyricsStyle, type ImmersiveLyricsStyle } from './utils/lyricsStyle'
 import LikedView from './views/LikedView'
@@ -787,6 +787,10 @@ function AppContent() {
     useEntityNavStore.getState().navigate({ type: 'album', key: albumKey })
   }, [])
 
+  const handleAgentOpenPlaylist = useCallback((playlistId: string) => {
+    useEntityNavStore.getState().navigate({ type: 'playlist', id: playlistId })
+  }, [])
+
   useEffect(() => {
     const releaseListener = acquireAgentControlListener()
     const unregisterUi = registerAgentUiHandlers({
@@ -800,6 +804,7 @@ function AppContent() {
       openView: handleAgentOpenView,
       openArtist: handleAgentOpenArtist,
       openAlbum: handleAgentOpenAlbum,
+      openPlaylist: handleAgentOpenPlaylist,
       getUiState: () => ({
         lyricsOpen: showLyricsRef.current,
         mini: miniModeRef.current,
@@ -822,7 +827,15 @@ function AppContent() {
     handleAgentOpenView,
     handleAgentOpenArtist,
     handleAgentOpenAlbum,
+    handleAgentOpenPlaylist,
   ])
+
+  // 曲库首屏加载完成后通知本机控制服务「界面可接收命令」，CLI 冷启动会等待这个信号
+  const libraryLoading = useLibraryStore((s) => s.isLoading)
+  useEffect(() => {
+    if (libraryLoading) return
+    void notifyAgentControlUiReady()
+  }, [libraryLoading])
 
   // #8 修复：useCallback 稳定引用，避免破坏 Sidebar memo
   const handleShowShortcuts = useCallback(() => {

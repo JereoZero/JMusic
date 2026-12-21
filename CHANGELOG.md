@@ -2,6 +2,21 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.2.0 (2026-12-21)
+
+> 1.2 版本线起点：Agent 自动唤起应用、全界面导航白名单与设置页版本信息
+
+### ✨ 新增与修复
+
+- **Agent 自动唤起应用**：`jlocal-cli` 发送白名单命令遇到 `APP_NOT_RUNNING` 时自动启动随 CLI 分发的 JlocalMusic（macOS 通过同 bundle 的 `.app` 调用系统 `open`；Windows / Linux 启动同目录主程序，Windows 加 `CREATE_NO_WINDOW`），随后等待控制服务与前端界面 / 曲库就绪并自动重试当前命令（如冷启动 `jlocal-cli play artist 王嘉尔` 会打开应用、播放并停留在王嘉尔详情）；显式指定 `JLOCAL_AGENT_RUNTIME_FILE` 或 `JLOCAL_AGENT_NO_AUTOLAUNCH` 时禁用自动唤起（测试 / 调试）
+- **新增 `jlocal-cli app open`**：只打开 / 唤起软件并等待界面就绪，已运行则不重复启动，不关闭或重启应用；不发送控制命令
+- **冷启动就绪信号**：Agent 运行文件新增 `ready` 字段，应用初始化写 `ready:false`，前端事件监听注册且曲库首屏加载完成后通过 `agent_control_ready` 命令标记 `ready:true`；CLI 冷启动等待该标记后再发送命令，避免事件在 WebView 注册监听前丢失；兼容没有 `ready` 字段的旧版运行文件
+- **Agent 界面导航补全**：`view_open` 新增 `hidden`（已隐藏）与 `settings`（仅进入设置界面展示，不可修改设置）；新增 `playlists_open` / CLI `playlists open <歌单ID或名称>`，按名称（精确优先，否则包含匹配）或 ID 解析并像点击歌单卡片一样进入并停留在歌单详情（候选不唯一返回 `AMBIGUOUS`，`liked` 进入喜欢界面）；`AgentUiHandlers` 新增 `openPlaylist`，App 通过 `entityNavStore` 的 `playlist` 目标切到歌单视图并消费请求
+- **点击语义映射**：`view albums` / `view artists` 对应专辑页顶部「专辑 / 歌手」分段切换，`artists open` 对应点击歌手名，`albums open` 对应点击专辑名 / 卡片；所有界面切换直接设置应用界面状态并停留，不模拟鼠标点击；Agent Skill 明确禁止用 `osascript` / 脚本 / 系统命令模拟点击或绕过 CLI 启动应用
+- **Agent Skill 与设置页同步**：`agentSkill.ts` 更新角色、冷启动自动唤起、`app open`、全部界面命令、播放 / 歌词 / mini 命令、禁止项与执行原则；设置页 Agent 标签新增「全界面导航 / 歌手 / 专辑 / 歌单」「自动唤起应用」标签并更新权限范围文案；版本历史新增 v1.2.0 条目，关于页版本自动显示 v1.2.0
+- **版本号升级至 1.2.0**：`scripts/version.js 1.2.0` 同步 `package.json` / `tauri.conf.json` / `Cargo.toml` / `src/config/index.ts`，同步 `package-lock.json` 与 `Cargo.lock`；`CHANGELOG.md`、`README.md` / `README-zh.md`、`docs/DEVELOPMENT_LOG.md` 增补 v1.2.0
+- **验证**：`npm run check` 全绿；全量 Vitest 67 文件 621 项通过；`npm run build` 通过；`cargo fmt --check` 通过；`cargo test --offline` 通过（jlocal 216 passed / 0 failed / 1 ignored，jlocal-cli 6 passed）；使用临时目录假应用模拟冷启动：CLI 自动启动同目录 `jlocal`、等待 `ready:false → true` 并成功发送 `play_artist` 请求
+
 ## v1.1.0 (2026-12-21)
 
 > 1.1 版本线起点：Windows 控制台弹窗修复、全局专辑色表面、侧栏细节与本机 Agent 白名单控制

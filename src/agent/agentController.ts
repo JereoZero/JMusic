@@ -67,6 +67,8 @@ const AGENT_VIEW_TARGETS = new Set<AgentViewTarget>([
   'albums',
   'artists',
   'playlists',
+  'hidden',
+  'settings',
 ])
 
 function requireOptionalString(value: unknown, field: string, maxChars: number): string {
@@ -159,6 +161,34 @@ function resolveAlbum(albumInput: string, artistInput: string): Album {
     )
   }
   return candidates[0]
+}
+
+async function resolvePlaylist(input: string): Promise<{
+  liked: boolean
+  playlist: { id: string; name: string; song_count: number } | null
+  matches: Array<{ playlist_id: string; name: string; song_count: number }>
+}> {
+  if (isLikedPlaylistId(input)) {
+    return { liked: true, playlist: null, matches: [] }
+  }
+  const playlists = await api.getPlaylists()
+  const lower = input.trim().toLowerCase()
+  let candidates = playlists.filter(
+    (playlist) =>
+      playlist.id.trim().toLowerCase() === lower || playlist.name.trim().toLowerCase() === lower
+  )
+  if (candidates.length === 0) {
+    candidates = playlists.filter((playlist) => playlist.name.toLowerCase().includes(lower))
+  }
+  return {
+    liked: false,
+    playlist: candidates.length === 1 ? candidates[0] : null,
+    matches: candidates.map((playlist) => ({
+      playlist_id: playlist.id,
+      name: playlist.name,
+      song_count: playlist.song_count,
+    })),
+  }
 }
 
 function artistSummary(artist: Artist) {
@@ -452,6 +482,41 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
         name: playlist.name,
         queue_length: visible.length,
         started_with: songSummary(visible[0]),
+      }
+    }
+
+    case 'playlists_open': {
+      const playlistInput = requireString(raw.playlist, 'playlist', 1, 128)
+      const ui = requireUi()
+      if (isLikedPlaylistId(playlistInput)) {
+        const songCount = getVisibleLikedSongs().length
+        ui.openView('liked')
+        return {
+          playlist_id: LIKED_PLAYLIST_ID,
+          name: LIKED_PLAYLIST_NAME,
+          song_count: songCount,
+          view: 'liked',
+        }
+      }
+      const resolved = await resolvePlaylist(playlistInput)
+      if (!resolved.playlist) {
+        if (resolved.matches.length === 0) {
+          throw new AgentCommandError('NOT_FOUND', `没有找到歌单「${playlistInput}」`)
+        }
+        const names = resolved.matches
+          .slice(0, 5)
+          .map((item) => `${item.name}（ID: ${item.playlist_id}）`)
+          .join('、')
+        throw new AgentCommandError(
+          'AMBIGUOUS',
+          `匹配到多个歌单：${names}；请使用 playlists open <歌单ID>`
+        )
+      }
+      ui.openPlaylist(resolved.playlist.id)
+      return {
+        playlist_id: resolved.playlist.id,
+        name: resolved.playlist.name,
+        song_count: resolved.playlist.song_count,
       }
     }
 
@@ -801,6 +866,36 @@ interface ListenerSlot {
 }
 
 let listenerSlot: ListenerSlot | null = null
+let uiReadyWanted = false
+let uiReadyNotified = false
+
+async function flushAgentControlReady(): Promise<void> {
+  if (!uiReadyWanted || uiReadyNotified) return
+  const slot = listenerSlot
+  if (!slot) return
+  try {
+    await slot.promise
+  } catch {
+    return
+  }
+  if (!uiReadyWanted || uiReadyNotified || listenerSlot !== slot) return
+  if (typeof api.agentControlReady !== 'function') return
+  try {
+    await api.agentControlReady()
+    uiReadyNotified = true
+  } catch (error) {
+    console.warn('Agent control ready notification failed:', error)
+  }
+}
+
+/**
+ * 界面监听与曲库首屏都就绪后通知 Rust 控制服务：冷启动的 jlocal-cli 会等到这个信号
+ * 才发送命令，避免事件在 WebView 注册监听之前丢失。
+ */
+export function notifyAgentControlUiReady(): Promise<void> {
+  uiReadyWanted = true
+  return flushAgentControlReady()
+}
 
 /** 引用计数式监听：兼容 React StrictMode 的挂载-卸载-再挂载顺序 */
 export function acquireAgentControlListener(): () => void {
@@ -809,6 +904,8 @@ export function acquireAgentControlListener(): () => void {
       void handleAgentEvent(event)
     })
     listenerSlot = { promise, refs: 0 }
+    // 监听 promise 解析后若曲库已就绪，flush 会自动通知 ready
+    void flushAgentControlReady()
   }
   const slot = listenerSlot
   slot.refs += 1
@@ -818,7 +915,10 @@ export function acquireAgentControlListener(): () => void {
     released = true
     slot.refs -= 1
     if (slot.refs <= 0) {
-      if (listenerSlot === slot) listenerSlot = null
+      if (listenerSlot === slot) {
+        listenerSlot = null
+        uiReadyNotified = false
+      }
       void slot.promise.then((unlisten) => unlisten()).catch(() => {})
     }
   }

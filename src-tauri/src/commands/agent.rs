@@ -27,6 +27,13 @@ pub async fn set_agent_control_enabled(
     Ok(ApiResponse::ok(()))
 }
 
+/// 前端事件监听与界面桥注册完成、曲库首屏加载结束后调用，CLI 冷启动据此判断可以发命令。
+#[tauri::command]
+pub fn agent_control_ready(state: State<'_, AgentControlState>) -> Result<ApiResponse<()>, String> {
+    state.mark_frontend_ready().map_err(|e| e.to_string())?;
+    Ok(ApiResponse::ok(()))
+}
+
 /// 前端执行完白名单命令后回传结果；只接受仍在等待队列中的 request_id。
 #[tauri::command]
 pub async fn agent_control_respond(

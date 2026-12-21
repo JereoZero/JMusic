@@ -7,13 +7,19 @@ use std::env;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 const PROTOCOL_VERSION: u8 = 1;
 const RUNTIME_FILE_NAME: &str = "agent-control.json";
 const APP_IDENTIFIER: &str = "com.jlocalmusic.app";
+const AUTO_LAUNCH_TIMEOUT: Duration = Duration::from_secs(25);
+const AUTO_LAUNCH_POLL_INTERVAL: Duration = Duration::from_millis(200);
+/// 旧版应用不写 ready 字段；启动后短暂等待再直连，保持向后兼容。
+const LEGACY_READY_FALLBACK: Duration = Duration::from_millis(2000);
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -26,17 +32,11 @@ fn main() {
         }
         Ok(Outcome::Request { command, args }) => {
             let response = send_request(&command, &args);
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&response).unwrap_or_else(|_| {
-                    "{\"ok\":false,\"error\":{\"code\":\"INTERNAL\",\"message\":\"响应格式化失败\"}}"
-                        .to_string()
-                })
-            );
-            let ok = response.get("ok").and_then(Value::as_bool).unwrap_or(false);
-            if !ok {
-                std::process::exit(1);
-            }
+            print_response(&response);
+        }
+        Ok(Outcome::EnsureApp) => {
+            let response = ensure_app_running();
+            print_response(&response);
         }
         Err(message) => {
             let response = json!({
@@ -52,11 +52,30 @@ fn main() {
     }
 }
 
+fn print_response(response: &Value) {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(response).unwrap_or_else(|_| {
+            "{\"ok\":false,\"error\":{\"code\":\"INTERNAL\",\"message\":\"响应格式化失败\"}}"
+                .to_string()
+        })
+    );
+    let ok = response.get("ok").and_then(Value::as_bool).unwrap_or(false);
+    if !ok {
+        std::process::exit(1);
+    }
+}
+
 #[derive(Debug, PartialEq)]
 enum Outcome {
     Help,
     Version,
-    Request { command: String, args: Value },
+    Request {
+        command: String,
+        args: Value,
+    },
+    /// 仅由 CLI 本地执行：启动 / 唤起应用并等待界面就绪，不发送控制命令。
+    EnsureApp,
 }
 
 fn parse_cli(args: &[String]) -> Result<Outcome, String> {
@@ -76,6 +95,7 @@ fn parse_cli(args: &[String]) -> Result<Outcome, String> {
         "artists" => parse_artists(rest),
         "albums" => parse_albums(rest),
         "view" => parse_view(rest),
+        "app" => parse_app(rest),
         "play" => parse_play(rest),
         "pause" | "resume" | "toggle" | "next" | "prev" => {
             expect_no_args(first, rest)?;
@@ -143,6 +163,11 @@ fn parse_playlists(rest: &[String]) -> Result<Outcome, String> {
             expect_no_args("playlists list", &rest[1..])?;
             Ok(request("playlists_list", json!({})))
         }
+        Some("open") => {
+            let usage = "用法：jlocal-cli playlists open <歌单ID或名称>";
+            let playlist = parse_plain_name(&rest[1..], usage)?;
+            Ok(request("playlists_open", json!({ "playlist": playlist })))
+        }
         Some("show") => {
             let id = rest.get(1).ok_or_else(|| {
                 "用法：jlocal-cli playlists show <歌单ID> [--limit N]".to_string()
@@ -170,26 +195,38 @@ fn parse_playlists(rest: &[String]) -> Result<Outcome, String> {
                 json!({ "playlist_id": id, "limit": limit }),
             ))
         }
-        _ => {
-            Err("用法：jlocal-cli playlists list | playlists show <歌单ID> [--limit N]".to_string())
-        }
+        _ => Err(
+            "用法：jlocal-cli playlists list | playlists show <歌单ID> [--limit N] | playlists open <歌单ID或名称>"
+                .to_string(),
+        ),
     }
 }
 
 fn parse_view(rest: &[String]) -> Result<Outcome, String> {
     if rest.len() != 1 {
         return Err(
-            "用法：jlocal-cli view <liked|history|local|albums|artists|playlists>".to_string(),
+            "用法：jlocal-cli view <liked|history|local|albums|artists|playlists|hidden|settings>"
+                .to_string(),
         );
     }
     let view = rest[0].as_str();
     if !matches!(
         view,
-        "liked" | "history" | "local" | "albums" | "artists" | "playlists"
+        "liked" | "history" | "local" | "albums" | "artists" | "playlists" | "hidden" | "settings"
     ) {
-        return Err("界面必须是 liked、history、local、albums、artists 或 playlists".to_string());
+        return Err(
+            "界面必须是 liked、history、local、albums、artists、playlists、hidden 或 settings"
+                .to_string(),
+        );
     }
     Ok(request("view_open", json!({ "view": view })))
+}
+
+fn parse_app(rest: &[String]) -> Result<Outcome, String> {
+    match rest {
+        [action] if action == "open" => Ok(Outcome::EnsureApp),
+        _ => Err("用法：jlocal-cli app open".to_string()),
+    }
 }
 
 fn parse_list_query(
@@ -662,7 +699,193 @@ fn cli_error(code: &str, message: impl Into<String>) -> Value {
     })
 }
 
-fn send_request(command: &str, args: &Value) -> Value {
+fn is_app_not_running(response: &Value) -> bool {
+    response
+        .get("error")
+        .and_then(|error| error.get("code"))
+        .and_then(Value::as_str)
+        == Some("APP_NOT_RUNNING")
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RuntimeEndpoint {
+    port: u16,
+    token: String,
+    /// None 表示旧版应用运行文件没有 ready 字段。
+    ready: Option<bool>,
+}
+
+fn parse_runtime_endpoint(raw: &str) -> Result<RuntimeEndpoint, String> {
+    let info: Value =
+        serde_json::from_str(raw).map_err(|_| "JlocalMusic 控制信息格式无效".to_string())?;
+    let port = info.get("port").and_then(Value::as_u64).unwrap_or(0);
+    let token = info
+        .get("token")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if !(1..=65535).contains(&port) || token.is_empty() {
+        return Err("JlocalMusic 控制信息缺少端口或令牌".to_string());
+    }
+    Ok(RuntimeEndpoint {
+        port: port as u16,
+        token,
+        ready: info.get("ready").and_then(Value::as_bool),
+    })
+}
+
+fn try_read_runtime_endpoint() -> Option<RuntimeEndpoint> {
+    let path = find_runtime_file().ok()?;
+    let raw = std::fs::read_to_string(path).ok()?;
+    parse_runtime_endpoint(&raw).ok()
+}
+
+fn tcp_reachable(port: u16) -> bool {
+    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
+}
+
+fn current_app_reachable() -> bool {
+    try_read_runtime_endpoint()
+        .map(|endpoint| tcp_reachable(endpoint.port))
+        .unwrap_or(false)
+}
+
+/// 显式指定运行文件（测试 / 自定义调试）或设置 JLOCAL_AGENT_NO_AUTOLAUNCH 时不做自动唤起。
+fn auto_launch_enabled() -> bool {
+    let explicit_runtime = env::var("JLOCAL_AGENT_RUNTIME_FILE")
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false);
+    let disabled = env::var("JLOCAL_AGENT_NO_AUTOLAUNCH")
+        .map(|value| matches!(value.trim(), "1" | "true" | "TRUE" | "yes"))
+        .unwrap_or(false);
+    !explicit_runtime && !disabled
+}
+
+#[cfg(target_os = "macos")]
+fn macos_bundle_path(exe: &std::path::Path) -> Option<PathBuf> {
+    let macos_dir = exe.parent()?;
+    if macos_dir.file_name()?.to_str()? != "MacOS" {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    let bundle = contents_dir.parent()?;
+    if bundle.extension().and_then(|ext| ext.to_str()) == Some("app") && bundle.is_dir() {
+        Some(bundle.to_path_buf())
+    } else {
+        None
+    }
+}
+
+/// 只允许启动随本 CLI 一起分发的 JlocalMusic：macOS 走同 bundle 的 .app，其他平台启动同目录主程序。
+fn launch_app_process() -> Result<(), String> {
+    let exe = env::current_exe().map_err(|e| format!("无法定位 jlocal-cli 路径: {e}"))?;
+    // 如果用户把 CLI 软链到 PATH，解析回真实位置再找同 bundle / 同目录的主程序
+    let exe = exe.canonicalize().unwrap_or(exe);
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(bundle) = macos_bundle_path(&exe) {
+            let status = Command::new("/usr/bin/open")
+                .arg(&bundle)
+                .status()
+                .map_err(|e| format!("调用 open 启动 JlocalMusic 失败: {e}"))?;
+            if status.success() {
+                return Ok(());
+            }
+            return Err(format!(
+                "open 启动 JlocalMusic 失败（退出码 {:?}）",
+                status.code()
+            ));
+        }
+    }
+
+    let main_name = if cfg!(target_os = "windows") {
+        "jlocal.exe"
+    } else {
+        "jlocal"
+    };
+    let main_exe = exe.with_file_name(main_name);
+    if !main_exe.is_file() {
+        return Err(format!("找不到 JlocalMusic 主程序: {}", main_exe.display()));
+    }
+    let mut command = Command::new(&main_exe);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("启动 JlocalMusic 失败: {e}"))
+}
+
+/// 等待应用控制服务与前端界面都就绪（冷启动时运行文件先 ready=false，前端监听就绪后改写为 true）。
+fn wait_for_app_ready() -> bool {
+    let started = Instant::now();
+    loop {
+        if let Some(endpoint) = try_read_runtime_endpoint() {
+            let ready = endpoint.ready == Some(true)
+                || (endpoint.ready.is_none() && started.elapsed() >= LEGACY_READY_FALLBACK);
+            if ready && tcp_reachable(endpoint.port) {
+                return true;
+            }
+        }
+        if started.elapsed() >= AUTO_LAUNCH_TIMEOUT {
+            return false;
+        }
+        thread::sleep(AUTO_LAUNCH_POLL_INTERVAL);
+    }
+}
+
+/// `jlocal-cli app open`：已运行则直接返回，未运行则唤起并等待界面就绪。
+fn ensure_app_running() -> Value {
+    if let Some(endpoint) = try_read_runtime_endpoint() {
+        if tcp_reachable(endpoint.port) {
+            if endpoint.ready == Some(false) && auto_launch_enabled() && !wait_for_app_ready() {
+                return cli_error(
+                    "APP_LAUNCH_TIMEOUT",
+                    "JlocalMusic 已启动，但等待界面就绪超时",
+                );
+            }
+            return json!({
+                "ok": true,
+                "data": { "app_running": true, "launched": false }
+            });
+        }
+    }
+    if !auto_launch_enabled() {
+        return cli_error(
+            "APP_NOT_RUNNING",
+            "JlocalMusic 未运行，且当前环境禁用了自动唤起",
+        );
+    }
+    if let Err(message) = launch_app_process() {
+        return cli_error("APP_LAUNCH_FAILED", message);
+    }
+    if wait_for_app_ready() {
+        json!({
+            "ok": true,
+            "data": { "app_running": true, "launched": true }
+        })
+    } else {
+        cli_error(
+            "APP_LAUNCH_TIMEOUT",
+            "已尝试启动 JlocalMusic，但等待界面就绪超时，请检查应用是否能正常打开",
+        )
+    }
+}
+
+fn send_request_once(command: &str, args: &Value) -> Value {
     let runtime_file = match find_runtime_file() {
         Ok(path) => path,
         Err(message) => return cli_error("APP_NOT_RUNNING", message),
@@ -676,17 +899,12 @@ fn send_request(command: &str, args: &Value) -> Value {
             )
         }
     };
-    let info: Value = match serde_json::from_str(&raw) {
-        Ok(value) => value,
-        Err(_) => return cli_error("PROTOCOL_ERROR", "JlocalMusic 控制信息格式无效"),
+    let endpoint = match parse_runtime_endpoint(&raw) {
+        Ok(endpoint) => endpoint,
+        Err(message) => return cli_error("PROTOCOL_ERROR", message),
     };
-    let port = info.get("port").and_then(Value::as_u64).unwrap_or(0);
-    let token = info.get("token").and_then(Value::as_str).unwrap_or("");
-    if !(1..=65535).contains(&port) || token.is_empty() {
-        return cli_error("PROTOCOL_ERROR", "JlocalMusic 控制信息缺少端口或令牌");
-    }
 
-    let address = SocketAddr::from(([127, 0, 0, 1], port as u16));
+    let address = SocketAddr::from(([127, 0, 0, 1], endpoint.port));
     let mut stream = match TcpStream::connect_timeout(&address, Duration::from_secs(2)) {
         Ok(stream) => stream,
         Err(_) => {
@@ -701,7 +919,7 @@ fn send_request(command: &str, args: &Value) -> Value {
 
     let payload = json!({
         "protocol": PROTOCOL_VERSION,
-        "token": token,
+        "token": endpoint.token,
         "command": command,
         "args": args,
     });
@@ -724,10 +942,53 @@ fn send_request(command: &str, args: &Value) -> Value {
     }
 }
 
+/// 发送控制命令；应用未启动时自动唤起、等待界面与曲库就绪后重试一次。
+fn send_request(command: &str, args: &Value) -> Value {
+    if auto_launch_enabled() {
+        if let Some(endpoint) = try_read_runtime_endpoint() {
+            // 应用刚启动、前端尚未就绪：先等就绪再发，避免事件发在监听注册之前丢失
+            if endpoint.ready == Some(false) && tcp_reachable(endpoint.port) {
+                let _ = wait_for_app_ready();
+            }
+        }
+    }
+
+    let first = send_request_once(command, args);
+    if !is_app_not_running(&first) || !auto_launch_enabled() {
+        return first;
+    }
+
+    if let Err(message) = launch_app_process() {
+        return cli_error(
+            "APP_LAUNCH_FAILED",
+            format!("JlocalMusic 未运行，且自动唤起失败：{message}"),
+        );
+    }
+    if !wait_for_app_ready() {
+        return cli_error(
+            "APP_LAUNCH_TIMEOUT",
+            "已尝试启动 JlocalMusic，但等待界面就绪超时，请检查应用是否能正常打开",
+        );
+    }
+    let second = send_request_once(command, args);
+    if is_app_not_running(&second) {
+        cli_error(
+            "APP_LAUNCH_TIMEOUT",
+            "JlocalMusic 已启动，但控制服务暂不可用，请稍后重试",
+        )
+    } else {
+        second
+    }
+}
+
 const HELP_TEXT: &str = "\
 jlocal-cli — JlocalMusic 本机 Agent 控制命令行（只提供固定白名单命令）
 
 所有命令输出 JSON：成功为 {\"ok\":true,\"data\":...}，失败为 {\"ok\":false,\"error\":{\"code\":\"...\",\"message\":\"...\"}}，失败时退出码为 1。
+JlocalMusic 未启动时，CLI 会自动唤起应用并等待界面与曲库就绪后再执行当前命令。
+
+应用
+  jlocal-cli app open                           打开 / 唤起 JlocalMusic 并等待界面就绪（已运行则不重复启动）
 
 只读查询
   jlocal-cli status                             查看播放状态、当前歌曲、进度、音量、播放模式、歌词与 mini 状态
@@ -739,9 +1000,10 @@ jlocal-cli — JlocalMusic 本机 Agent 控制命令行（只提供固定白名�
   jlocal-cli albums list [关键词] [--limit N]   查看/搜索专辑（默认最多 30 张）
   jlocal-cli albums show <专辑> [--artist 歌手] [--limit N] 查看专辑信息与歌曲
 
-界面切换
-  jlocal-cli view <liked|history|local|albums|artists|playlists>
-                                                进入喜欢 / 播放历史 / 本地 / 专辑(专辑tab) / 歌手tab / 歌单界面
+界面切换（效果等同点击侧栏 / 切换按钮 / 卡片，不模拟鼠标）
+  jlocal-cli view <liked|history|local|albums|artists|playlists|hidden|settings>
+                                                进入喜欢 / 播放历史 / 本地 / 专辑(专辑tab) / 歌手tab / 歌单 / 已隐藏 / 设置界面
+  jlocal-cli playlists open <歌单ID或名称>      进入并停留在该歌单详情（我喜欢用 liked，进入喜欢界面）
   jlocal-cli artists open <歌手>                进入并停留在该歌手详情界面
   jlocal-cli albums open <专辑> [--artist 歌手] 进入并停留在该专辑详情界面
 
@@ -799,6 +1061,7 @@ mod tests {
         assert_eq!(parse(&[]).unwrap(), Outcome::Help);
         assert_eq!(parse(&["help"]).unwrap(), Outcome::Help);
         assert_eq!(parse(&["--version"]).unwrap(), Outcome::Version);
+        assert_eq!(parse(&["app", "open"]).unwrap(), Outcome::EnsureApp);
     }
 
     #[test]
@@ -814,6 +1077,16 @@ mod tests {
             &["playlists", "show", "p1", "--limit", "50"],
             "playlists_show",
             json!({"playlist_id": "p1", "limit": 50}),
+        );
+        assert_request(
+            &["playlists", "open", "通勤"],
+            "playlists_open",
+            json!({"playlist": "通勤"}),
+        );
+        assert_request(
+            &["playlists", "open", "liked"],
+            "playlists_open",
+            json!({"playlist": "liked"}),
         );
         assert_request(
             &["play", "song", "s1"],
@@ -833,11 +1106,18 @@ mod tests {
         for cmd in ["pause", "resume", "toggle", "next", "prev"] {
             assert_request(&[cmd], cmd, json!({}));
         }
-        assert_request(
-            &["view", "artists"],
-            "view_open",
-            json!({"view": "artists"}),
-        );
+        for view in [
+            "liked",
+            "history",
+            "local",
+            "albums",
+            "artists",
+            "playlists",
+            "hidden",
+            "settings",
+        ] {
+            assert_request(&["view", view], "view_open", json!({"view": view}));
+        }
         assert_request(
             &["artists", "list"],
             "artists_list",
@@ -958,13 +1238,40 @@ mod tests {
         assert!(parse(&["mini", "lyrics", "toggle"]).is_err());
         assert!(parse(&["play", "song"]).is_err());
         assert!(parse(&["status", "extra"]).is_err());
-        assert!(parse(&["view", "settings"]).is_err());
+        assert!(parse(&["view", "mini"]).is_err());
         assert!(parse(&["view"]).is_err());
+        assert!(parse(&["app"]).is_err());
+        assert!(parse(&["app", "close"]).is_err());
+        assert!(parse(&["app", "open", "extra"]).is_err());
+        assert!(parse(&["playlists", "open"]).is_err());
+        assert!(parse(&["playlists", "open", "--name", "通勤"]).is_err());
         assert!(parse(&["artists", "show"]).is_err());
         assert!(parse(&["artists", "list", "--limit", "101"]).is_err());
         assert!(parse(&["albums", "show", "黑马", "--limit", "201"]).is_err());
         assert!(parse(&["play", "album"]).is_err());
         assert!(parse(&["play", "album", "黑马", "--artist"]).is_err());
+    }
+
+    #[test]
+    fn parses_runtime_endpoint_ready_flag() {
+        let ready = parse_runtime_endpoint(
+            r#"{"protocol":1,"port":4321,"token":"tok","pid":1,"ready":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            ready,
+            RuntimeEndpoint {
+                port: 4321,
+                token: "tok".to_string(),
+                ready: Some(true)
+            }
+        );
+        // 旧版应用运行文件没有 ready 字段，保持连接兼容
+        let legacy =
+            parse_runtime_endpoint(r#"{"protocol":1,"port":4321,"token":"tok","pid":1}"#).unwrap();
+        assert_eq!(legacy.ready, None);
+        assert!(parse_runtime_endpoint(r#"{"port":0,"token":""}"#).is_err());
+        assert!(parse_runtime_endpoint("not json").is_err());
     }
 
     #[test]

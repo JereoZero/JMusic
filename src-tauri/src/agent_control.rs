@@ -101,6 +101,8 @@ pub enum AgentView {
     Albums,
     Artists,
     Playlists,
+    Hidden,
+    Settings,
 }
 
 /// 唯一允许的控制命令集合。新增能力必须显式修改此枚举与前端白名单。
@@ -122,6 +124,9 @@ pub enum AgentCommand {
     },
     PlayPlaylist {
         playlist_id: String,
+    },
+    PlaylistsOpen {
+        playlist: String,
     },
     ViewOpen {
         view: AgentView,
@@ -260,6 +265,12 @@ struct PlaylistIdArgs {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct PlaylistOpenArgs {
+    playlist: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ViewOpenArgs {
     view: AgentView,
 }
@@ -344,6 +355,7 @@ struct LyricsStyleArgs {
 struct Inner {
     app: AppHandle,
     enabled: AtomicBool,
+    frontend_ready: AtomicBool,
     token: String,
     port: u16,
     runtime_file: PathBuf,
@@ -365,6 +377,12 @@ impl AgentControlState {
 
     pub fn set_enabled(&self, enabled: bool) {
         self.inner.enabled.store(enabled, Ordering::SeqCst);
+    }
+
+    /// 前端事件监听与界面动作注册完成后再标记就绪，CLI 冷启动时会等待这个标记。
+    pub fn mark_frontend_ready(&self) -> Result<(), String> {
+        self.inner.frontend_ready.store(true, Ordering::SeqCst);
+        write_runtime_file(&self.inner)
     }
 
     pub async fn resolve(
@@ -401,6 +419,7 @@ fn write_runtime_file(inner: &Inner) -> Result<(), String> {
         "port": inner.port,
         "token": inner.token,
         "pid": std::process::id(),
+        "ready": inner.frontend_ready.load(Ordering::SeqCst),
     });
     let bytes =
         serde_json::to_vec(&payload).map_err(|e| format!("序列化 Agent 控制运行文件失败: {e}"))?;
@@ -440,6 +459,7 @@ pub fn init(app: &AppHandle, db: &crate::database::Database) -> Result<AgentCont
     let inner = Arc::new(Inner {
         app: app.clone(),
         enabled: AtomicBool::new(enabled),
+        frontend_ready: AtomicBool::new(false),
         token,
         port,
         runtime_file,
@@ -693,6 +713,12 @@ pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentF
                 playlist_id: validate_id("playlist_id", &parsed.playlist_id)?,
             })
         }
+        "playlists_open" => {
+            let parsed: PlaylistOpenArgs = parse_args(args)?;
+            Ok(AgentCommand::PlaylistsOpen {
+                playlist: validate_id("playlist", &parsed.playlist)?,
+            })
+        }
         "view_open" => {
             let parsed: ViewOpenArgs = parse_args(args)?;
             Ok(AgentCommand::ViewOpen { view: parsed.view })
@@ -933,17 +959,22 @@ mod tests {
             }
         );
         assert_eq!(
-            parse_command("view_open", &json!({"view": "liked"})).unwrap(),
-            AgentCommand::ViewOpen {
-                view: AgentView::Liked
+            parse_command("playlists_open", &json!({"playlist": "通勤"})).unwrap(),
+            AgentCommand::PlaylistsOpen {
+                playlist: "通勤".to_string()
             }
         );
-        assert_eq!(
-            parse_command("view_open", &json!({"view": "artists"})).unwrap(),
-            AgentCommand::ViewOpen {
-                view: AgentView::Artists
-            }
-        );
+        for (view, expected) in [
+            ("liked", AgentView::Liked),
+            ("artists", AgentView::Artists),
+            ("hidden", AgentView::Hidden),
+            ("settings", AgentView::Settings),
+        ] {
+            assert_eq!(
+                parse_command("view_open", &json!({"view": view})).unwrap(),
+                AgentCommand::ViewOpen { view: expected }
+            );
+        }
         assert_eq!(
             parse_command("artists_list", &json!({"query": " 王嘉尔 ", "limit": 20})).unwrap(),
             AgentCommand::ArtistsList {
@@ -1088,8 +1119,10 @@ mod tests {
         assert_invalid("lyrics_style", json!({"style": 4}));
         assert_invalid("mini_lyrics_open", json!({"unexpected": true}));
         assert_invalid("mini_lyrics_close", json!({"unexpected": true}));
-        assert_invalid("view_open", json!({"view": "settings"}));
-        assert_invalid("view_open", json!({"view": "hidden"}));
+        assert_invalid("view_open", json!({"view": "mini"}));
+        assert_invalid("view_open", json!({"view": "nowhere"}));
+        assert_invalid("playlists_open", json!({"playlist": "   "}));
+        assert_invalid("playlists_open", json!({"playlist": "通勤", "extra": true}));
         assert_invalid("artists_list", json!({"query": "", "limit": 101}));
         assert_invalid("artists_show", json!({"artist": ""}));
         assert_invalid("albums_show", json!({"album": "x", "limit": 201}));

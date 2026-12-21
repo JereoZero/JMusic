@@ -243,6 +243,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   it('「介绍」页展示基础使用与特色功能，Agent 页位于最右侧', async () => {
     render(<SettingsView onClose={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    // 「通用」页的关于区块显示当前版本号
+    expect(document.body.textContent).toContain('v1.2.0')
 
     const tabs = screen.getAllByRole('button', { name: /^(通用|日志|调试|介绍|Agent)$/ })
     expect(tabs.map((tab) => tab.textContent)).toEqual(['通用', '日志', '调试', '介绍', 'Agent'])
@@ -301,9 +303,16 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(copied).toContain('mini_lyrics_open')
     expect(copied).toContain('jlocal-cli play artist')
     expect(copied).toContain('jlocal-cli play album')
-    expect(copied).toContain('jlocal-cli view <liked|history|local|albums|artists|playlists>')
+    expect(copied).toContain(
+      'jlocal-cli view <liked|history|local|albums|artists|playlists|hidden|settings>'
+    )
     expect(copied).toContain('jlocal-cli artists list')
     expect(copied).toContain('jlocal-cli albums open')
+    expect(copied).toContain('jlocal-cli playlists open')
+    expect(copied).toContain('jlocal-cli app open')
+    expect(copied).toContain('自动唤起 JlocalMusic')
+    expect(copied).toContain('不是模拟鼠标点击')
+    expect(screen.getByText('自动唤起应用')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制 Agent Skill' })).toHaveTextContent('已复制')
   })
 
