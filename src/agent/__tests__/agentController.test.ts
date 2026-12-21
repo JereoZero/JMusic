@@ -1,0 +1,395 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as api from '../../api/modules'
+import { executeAgentCommand, type AgentControlResponse } from '../agentController'
+import { registerAgentUiHandlers } from '../agentUiBridge'
+import { useLibraryStore } from '../../stores/libraryStore'
+import { usePlayerStore } from '../../stores/playerStore'
+import { usePlayQueueStore, usePlayerSettingsStore } from '../../stores/playQueueStore'
+import { writeImmersiveLyricsStyle } from '../../utils/lyricsStyle'
+import type { Song, PlaylistSummary } from '../../types'
+
+const { mockApi } = vi.hoisted(() => ({
+  mockApi: {
+    getPlaylists: vi.fn(),
+    getPlaylistSongs: vi.fn(),
+    setVolume: vi.fn().mockResolvedValue(undefined),
+    playSong: vi.fn().mockResolvedValue(undefined),
+    pauseSong: vi.fn().mockResolvedValue(undefined),
+    resumeSong: vi.fn().mockResolvedValue(undefined),
+    seekSong: vi.fn().mockResolvedValue(undefined),
+    agentControlRespond: vi.fn().mockResolvedValue(undefined),
+  },
+}))
+
+vi.mock('../../api/modules', () => ({ ...mockApi, default: mockApi }))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn().mockResolvedValue(vi.fn()),
+}))
+
+const baselinePlayer = usePlayerStore.getState()
+
+function makeSong(overrides: Partial<Song> = {}): Song {
+  return {
+    id: 'song-1',
+    title: '晴天',
+    artist: '周杰伦',
+    album: '叶惠美',
+    duration: 269,
+    path: '/music/secret/晴天.mp3',
+    created_at: '2024-01-01T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
+function makePlaylist(overrides: Partial<PlaylistSummary> = {}): PlaylistSummary {
+  return {
+    id: 'pl-1',
+    name: '测试歌单',
+    song_count: 2,
+    cover_path: null,
+    ...overrides,
+  }
+}
+
+function okData(response: AgentControlResponse): Record<string, unknown> {
+  expect(response.ok).toBe(true)
+  if (!response.ok) throw new Error('expected ok response')
+  return response.data as Record<string, unknown>
+}
+
+function errorCode(response: AgentControlResponse): string {
+  expect(response.ok).toBe(false)
+  if (response.ok) throw new Error('expected error response')
+  return response.error.code
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  vi.clearAllMocks()
+  usePlayerStore.setState({
+    currentSong: null,
+    isPlaying: false,
+    currentTime: 0,
+    duration: 0,
+    volume: 0.5,
+  })
+  usePlayerSettingsStore.setState({ settings: { volume: 0.5, playMode: 'list' } })
+  usePlayQueueStore.setState({
+    queue: [],
+    originalQueue: [],
+    currentIndex: -1,
+    queueSource: 'local',
+    queueSourceKey: null,
+  })
+  useLibraryStore.setState({ songs: [], hiddenPaths: new Set() })
+})
+
+afterEach(() => {
+  // 还原被测试用例临时替换的播放器动作，避免污染其它测试
+  usePlayerStore.setState({
+    playSong: baselinePlayer.playSong,
+    pause: baselinePlayer.pause,
+    resume: baselinePlayer.resume,
+    seek: baselinePlayer.seek,
+    togglePlay: baselinePlayer.togglePlay,
+    playNext: baselinePlayer.playNext,
+    playPrev: baselinePlayer.playPrev,
+  })
+})
+
+describe('agentController - 白名单与状态查询', () => {
+  it('status 返回播放状态且不泄露歌曲本地路径', async () => {
+    const song = makeSong()
+    usePlayerStore.setState({
+      currentSong: song,
+      isPlaying: true,
+      currentTime: 12.345,
+      duration: 269,
+      volume: 0.65,
+    })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.65, playMode: 'shuffle' } })
+    usePlayQueueStore.setState({ queue: [song], currentIndex: 0, originalQueue: [song] })
+    writeImmersiveLyricsStyle('windows')
+    const unregister = registerAgentUiHandlers({
+      openLyrics: vi.fn(),
+      closeLyrics: vi.fn(),
+      setLyricsStyle: vi.fn(),
+      enterMini: vi.fn(),
+      exitMini: vi.fn(),
+      getUiState: () => ({ lyricsOpen: true, mini: false }),
+    })
+
+    const data = okData(await executeAgentCommand({ command: 'status' }))
+    const playback = data.playback as Record<string, unknown>
+    const current = playback.current_song as Record<string, unknown>
+    expect(playback.state).toBe('playing')
+    expect(playback.progress_seconds).toBe(12.35)
+    expect(playback.volume_percent).toBe(65)
+    expect(playback.play_mode).toBe('shuffle')
+    expect(playback.play_mode_label).toBe('随机播放')
+    expect(current.song_id).toBe('song-1')
+    expect(current.title).toBe('晴天')
+    expect(current.path).toBeUndefined()
+    expect(JSON.stringify(data)).not.toContain('/music/secret')
+    expect(data.ui).toEqual({ lyrics_open: true, lyrics_style: 2, mini: false })
+    unregister()
+  })
+
+  it('未知命令、文件路径命令和畸形参数在代码层拒绝', async () => {
+    for (const command of [
+      'delete_playlist',
+      'delete_song',
+      'set_setting',
+      'invoke',
+      'exec',
+      'read_file',
+      'play_path',
+      'shutdown',
+    ]) {
+      expect(errorCode(await executeAgentCommand({ command }))).toBe('UNSUPPORTED')
+    }
+    expect(errorCode(await executeAgentCommand(null))).toBe('UNSUPPORTED')
+    expect(errorCode(await executeAgentCommand({ command: 'play_song', song_id: 123 }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'volume_set', percent: 101 }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 4 }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'mode_set', mode: 'random' }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'seek_rel', delta_seconds: 0 }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+  })
+})
+
+describe('agentController - 搜索结果', () => {
+  it('搜索只返回可见歌曲的展示字段，不包含 path 且遵守 limit', async () => {
+    const visible = makeSong({ id: 's1', title: '晴天', path: '/music/晴天.mp3' })
+    const visible2 = makeSong({ id: 's2', title: '晴天娃娃', path: '/music/晴天娃娃.mp3' })
+    const hidden = makeSong({ id: 's3', title: '晴天隐藏', path: '/music/hidden.mp3' })
+    useLibraryStore.setState({
+      songs: [visible, visible2, hidden],
+      hiddenPaths: new Set([hidden.path]),
+    })
+
+    const data = okData(await executeAgentCommand({ command: 'search', query: '晴天', limit: 1 }))
+    expect(data.total).toBe(2)
+    const items = data.items as Array<Record<string, unknown>>
+    expect(items).toHaveLength(1)
+    expect(items[0].song_id).toBe('s1')
+    expect(items[0].path).toBeUndefined()
+    expect(JSON.stringify(data)).not.toContain('/music/')
+  })
+})
+
+describe('agentController - 音量与进度控制', () => {
+  it('支持设置与按步长增减音量，并钳制到 0-100', async () => {
+    const set1 = okData(await executeAgentCommand({ command: 'volume_set', percent: 65 }))
+    expect(set1.volume_percent).toBe(65)
+    expect(usePlayerStore.getState().volume).toBeCloseTo(0.65)
+
+    const set2 = okData(await executeAgentCommand({ command: 'volume_adjust', delta: -10 }))
+    expect(set2.volume_percent).toBe(55)
+
+    const set3 = okData(await executeAgentCommand({ command: 'volume_adjust', delta: 100 }))
+    expect(set3.volume_percent).toBe(100)
+
+    const set4 = okData(await executeAgentCommand({ command: 'volume_adjust', delta: -100 }))
+    expect(set4.volume_percent).toBe(0)
+    expect(usePlayerStore.getState().volume).toBe(0)
+  })
+
+  it('支持绝对跳转、相对快进后退与边界钳制', async () => {
+    const song = makeSong({ duration: 200 })
+    const requested: number[] = []
+    usePlayerStore.setState({
+      currentSong: song,
+      isPlaying: true,
+      currentTime: 100,
+      duration: 200,
+      seek: async (time: number) => {
+        requested.push(time)
+        usePlayerStore.setState({ currentTime: time })
+      },
+    })
+
+    const forward = okData(await executeAgentCommand({ command: 'seek_rel', delta_seconds: 20 }))
+    expect(requested[requested.length - 1]).toBe(120)
+    expect(forward.progress_seconds).toBe(120)
+
+    okData(await executeAgentCommand({ command: 'seek_rel', delta_seconds: 500 }))
+    expect(requested[requested.length - 1]).toBe(200)
+
+    okData(await executeAgentCommand({ command: 'seek_rel', delta_seconds: -500 }))
+    expect(requested[requested.length - 1]).toBe(0)
+
+    const absolute = okData(await executeAgentCommand({ command: 'seek_abs', seconds: 90 }))
+    expect(requested[requested.length - 1]).toBe(90)
+    expect(absolute.progress_seconds).toBe(90)
+
+    okData(await executeAgentCommand({ command: 'seek_abs', seconds: 9999 }))
+    expect(requested[requested.length - 1]).toBe(200)
+  })
+
+  it('没有当前歌曲时拒绝进度和暂停操作', async () => {
+    expect(errorCode(await executeAgentCommand({ command: 'seek_rel', delta_seconds: 20 }))).toBe(
+      'NO_CURRENT_SONG'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'pause' }))).toBe('NO_CURRENT_SONG')
+    expect(errorCode(await executeAgentCommand({ command: 'resume' }))).toBe('NO_CURRENT_SONG')
+  })
+})
+
+describe('agentController - 播放模式切换', () => {
+  it('mode_set 与 mode_next 走现有队列重排逻辑', async () => {
+    const songs = [
+      makeSong({ id: '1', path: '/music/1.mp3' }),
+      makeSong({ id: '2', path: '/music/2.mp3' }),
+      makeSong({ id: '3', path: '/music/3.mp3' }),
+      makeSong({ id: '4', path: '/music/4.mp3' }),
+    ]
+    usePlayQueueStore.getState().setQueue(songs, 0, 'local')
+    usePlayerSettingsStore.setState({ settings: { volume: 0.5, playMode: 'list' } })
+
+    const shuffled = okData(await executeAgentCommand({ command: 'mode_set', mode: 'shuffle' }))
+    expect(shuffled.play_mode).toBe('shuffle')
+    expect(shuffled.play_mode_label).toBe('随机播放')
+    expect(usePlayerSettingsStore.getState().settings.playMode).toBe('shuffle')
+    expect(usePlayQueueStore.getState().queue[0].id).toBe('1')
+
+    const restored = okData(await executeAgentCommand({ command: 'mode_set', mode: 'list' }))
+    expect(restored.play_mode).toBe('list')
+    expect(usePlayQueueStore.getState().queue.map((s) => s.id)).toEqual(['1', '2', '3', '4'])
+
+    const next = okData(await executeAgentCommand({ command: 'mode_next' }))
+    expect(next.play_mode).toBe('loop')
+    expect(next.play_mode_label).toBe('单曲循环')
+
+    const hot = okData(await executeAgentCommand({ command: 'mode_set', mode: 'hot' }))
+    expect(hot.play_mode).toBe('hot')
+    expect(usePlayerSettingsStore.getState().settings.playMode).toBe('hot')
+
+    const backToList = okData(await executeAgentCommand({ command: 'mode_next' }))
+    expect(backToList.play_mode).toBe('list')
+    expect(usePlayQueueStore.getState().queue.map((s) => s.id)).toEqual(['1', '2', '3', '4'])
+  })
+})
+
+describe('agentController - 歌单与播放', () => {
+  it('歌单查询和播放会过滤隐藏歌曲并返回展示字段', async () => {
+    const visible1 = makeSong({ id: 's1', title: '第一首', path: '/music/a.mp3' })
+    const hidden = makeSong({ id: 's2', title: '隐藏', path: '/music/hidden.mp3' })
+    const visible2 = makeSong({ id: 's3', title: '第二首', path: '/music/b.mp3' })
+    useLibraryStore.setState({
+      songs: [visible1, hidden, visible2],
+      hiddenPaths: new Set([hidden.path]),
+    })
+    vi.mocked(mockApi.getPlaylists).mockResolvedValue([makePlaylist()])
+    vi.mocked(mockApi.getPlaylistSongs).mockResolvedValue([visible1, hidden, visible2])
+
+    const list = okData(await executeAgentCommand({ command: 'playlists_list' }))
+    expect(list.items).toEqual([{ playlist_id: 'pl-1', name: '测试歌单', song_count: 2 }])
+
+    const shown = okData(
+      await executeAgentCommand({ command: 'playlists_show', playlist_id: 'pl-1', limit: 1 })
+    )
+    expect(shown.total).toBe(2)
+    expect((shown.items as Array<Record<string, unknown>>).length).toBe(1)
+    expect(JSON.stringify(shown)).not.toContain('/music/')
+
+    const calls: Array<{ song: Song; queue: Song[]; source: string; key: string | null }> = []
+    usePlayerStore.setState({
+      playSong: async (song, queue, source = 'local', sourceKey = null) => {
+        calls.push({ song, queue: queue ?? [], source, key: sourceKey })
+        usePlayerStore.setState({ currentSong: song, isPlaying: true })
+      },
+    })
+    const played = okData(
+      await executeAgentCommand({ command: 'play_playlist', playlist_id: 'pl-1' })
+    )
+    expect(played.queue_length).toBe(2)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].song.id).toBe('s1')
+    expect(calls[0].queue.map((s) => s.id)).toEqual(['s1', 's3'])
+    expect(calls[0].source).toBe('playlist')
+    expect(calls[0].key).toBe('pl-1')
+  })
+
+  it('歌单不存在或为空时返回明确错误', async () => {
+    vi.mocked(mockApi.getPlaylists).mockResolvedValue([makePlaylist()])
+    vi.mocked(mockApi.getPlaylistSongs).mockResolvedValue([])
+    expect(
+      errorCode(await executeAgentCommand({ command: 'play_playlist', playlist_id: 'missing' }))
+    ).toBe('NOT_FOUND')
+    expect(
+      errorCode(await executeAgentCommand({ command: 'play_playlist', playlist_id: 'pl-1' }))
+    ).toBe('EMPTY_PLAYLIST')
+  })
+
+  it('play song 只接受曲库内未隐藏歌曲 ID', async () => {
+    const song = makeSong({ id: 's1' })
+    useLibraryStore.setState({ songs: [song], hiddenPaths: new Set() })
+    usePlayerStore.setState({
+      playSong: async (target) => {
+        usePlayerStore.setState({ currentSong: target, isPlaying: true })
+      },
+    })
+
+    const data = okData(await executeAgentCommand({ command: 'play_song', song_id: 's1' }))
+    expect((data.song as Record<string, unknown>).song_id).toBe('s1')
+    expect(errorCode(await executeAgentCommand({ command: 'play_song', song_id: 'missing' }))).toBe(
+      'NOT_FOUND'
+    )
+    useLibraryStore.setState({ hiddenPaths: new Set([song.path]) })
+    expect(errorCode(await executeAgentCommand({ command: 'play_song', song_id: 's1' }))).toBe(
+      'NOT_FOUND'
+    )
+  })
+})
+
+describe('agentController - 歌词与 mini 界面', () => {
+  it('只通过界面桥执行歌词样式和 mini 白名单动作', async () => {
+    const openLyrics = vi.fn()
+    const closeLyrics = vi.fn()
+    const setLyricsStyle = vi.fn()
+    const enterMini = vi.fn()
+    const exitMini = vi.fn()
+    const unregister = registerAgentUiHandlers({
+      openLyrics,
+      closeLyrics,
+      setLyricsStyle,
+      enterMini,
+      exitMini,
+      getUiState: () => ({ lyricsOpen: false, mini: false }),
+    })
+
+    expect(okData(await executeAgentCommand({ command: 'lyrics_open' })).lyrics_open).toBe(true)
+    expect(openLyrics).toHaveBeenCalledTimes(1)
+    const styled = okData(await executeAgentCommand({ command: 'lyrics_style', style: 2 }))
+    expect(styled).toEqual({ lyrics_open: true, lyrics_style: 2 })
+    expect(setLyricsStyle).toHaveBeenCalledWith(2)
+    expect(okData(await executeAgentCommand({ command: 'lyrics_close' })).lyrics_open).toBe(false)
+    expect(closeLyrics).toHaveBeenCalledTimes(1)
+    expect(okData(await executeAgentCommand({ command: 'mini_enter' })).mini).toBe(true)
+    expect(enterMini).toHaveBeenCalledTimes(1)
+    expect(okData(await executeAgentCommand({ command: 'mini_exit' })).mini).toBe(false)
+    expect(exitMini).toHaveBeenCalledTimes(1)
+    unregister()
+  })
+
+  it('界面桥未注册时返回 UI_NOT_READY', async () => {
+    expect(errorCode(await executeAgentCommand({ command: 'lyrics_open' }))).toBe('UI_NOT_READY')
+    expect(errorCode(await executeAgentCommand({ command: 'mini_enter' }))).toBe('UI_NOT_READY')
+  })
+})
+
+describe('api mock sanity', () => {
+  it('exposes mocked agent respond', () => {
+    expect(typeof api.agentControlRespond).toBe('function')
+  })
+})

@@ -8,6 +8,9 @@ import SongContextMenu from './components/SongContextMenu'
 import PlaylistPickerPopover from './components/PlaylistPickerPopover'
 import ErrorBoundary from './components/ErrorBoundary'
 import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
+import { acquireAgentControlListener } from './agent/agentController'
+import { registerAgentUiHandlers } from './agent/agentUiBridge'
+import { writeImmersiveLyricsStyle, type ImmersiveLyricsStyle } from './utils/lyricsStyle'
 import LikedView from './views/LikedView'
 import { APP_CONFIG } from './config'
 import { usePlayerStore, trackInitialLibraryLoad } from './stores/playerStore'
@@ -129,6 +132,11 @@ function AppContent() {
   const currentViewRef = useRef<ViewType>('liked')
   const previousViewRef = useRef<ViewType>('liked')
   const [showLyrics, setShowLyrics] = useState(false)
+  const [agentLyricsRequest, setAgentLyricsRequest] = useState<{
+    style: ImmersiveLyricsStyle
+    seq: number
+  } | null>(null)
+  const agentLyricsSeqRef = useRef(0)
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [showCommandPalette, setShowCommandPalette] = useState(false)
   const viewHistoryRef = useRef<{ entries: ViewType[]; index: number }>({
@@ -178,6 +186,11 @@ function AppContent() {
   showLyricsRef.current = showLyrics
   const miniModeRef = useRef(isMiniActive)
   miniModeRef.current = isMiniActive
+
+  // 歌词关闭后清掉 Agent 指定样式请求，避免下次手动打开歌词时自动进入沉浸模式
+  useEffect(() => {
+    if (!showLyrics && agentLyricsRequest !== null) setAgentLyricsRequest(null)
+  }, [showLyrics, agentLyricsRequest])
 
   // 界面缩放：webview 原生缩放，px/rem 全部等比跟随（等价浏览器 Ctrl +/-）
   const uiScale = useUiStore((s) => s.scale)
@@ -535,6 +548,7 @@ function AppContent() {
       setViewEnterDir(resolveEnterDirection(from, view))
       startViewTransition(() => {
         setShowLyrics(false)
+        setAgentLyricsRequest(null)
         setCurrentView(view)
       })
     },
@@ -568,6 +582,7 @@ function AppContent() {
       setViewEnterDir(resolveEnterDirection(from, target))
       startViewTransition(() => {
         setShowLyrics(false)
+        setAgentLyricsRequest(null)
         setCurrentView(target)
       })
     },
@@ -607,6 +622,7 @@ function AppContent() {
       return
     }
     setShowLyrics(false)
+    setAgentLyricsRequest(null)
     // 先把 MiniPlayerView 的懒加载 chunk 预热起来，配合 160ms 淡出窗口期隐藏首次加载耗时
     void loadMiniPlayerView().catch(() => {})
     enterMini()
@@ -672,13 +688,86 @@ function AppContent() {
     setViewEnterDir(resolveEnterDirection(from, target))
     startViewTransition(() => {
       setShowLyrics(false)
+      setAgentLyricsRequest(null)
       setCurrentView(target)
     })
   }, [cancelToNormal, pushViewHistory])
 
   const handleToggleLyrics = useCallback(() => {
-    setShowLyrics((prev) => !prev)
+    if (showLyricsRef.current) {
+      setShowLyrics(false)
+      setAgentLyricsRequest(null)
+    } else {
+      setShowLyrics(true)
+    }
   }, [])
+
+  const handleLyricsClosed = useCallback(() => {
+    setShowLyrics(false)
+    setAgentLyricsRequest(null)
+  }, [])
+
+  // ==================== Agent 白名单界面桥 ====================
+  const handleAgentOpenLyrics = useCallback(() => {
+    if (miniModeRef.current) exitMini()
+    setAgentLyricsRequest(null)
+    setShowLyrics(true)
+  }, [exitMini])
+
+  const handleAgentCloseLyrics = useCallback(() => {
+    if (!showLyricsRef.current) return
+    window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+  }, [])
+
+  const handleAgentSetLyricsStyle = useCallback(
+    (styleNumber: 1 | 2 | 3) => {
+      const style: ImmersiveLyricsStyle =
+        styleNumber === 1 ? 'classic' : styleNumber === 2 ? 'windows' : 'flat-fx'
+      if (miniModeRef.current) exitMini()
+      writeImmersiveLyricsStyle(style)
+      agentLyricsSeqRef.current += 1
+      setAgentLyricsRequest({ style, seq: agentLyricsSeqRef.current })
+      setShowLyrics(true)
+    },
+    [exitMini]
+  )
+
+  const handleAgentEnterMini = useCallback(() => {
+    if (miniModeRef.current) return
+    setShowLyrics(false)
+    setAgentLyricsRequest(null)
+    void loadMiniPlayerView().catch(() => {})
+    enterMini()
+  }, [enterMini])
+
+  const handleAgentExitMini = useCallback(() => {
+    exitMini()
+  }, [exitMini])
+
+  useEffect(() => {
+    const releaseListener = acquireAgentControlListener()
+    const unregisterUi = registerAgentUiHandlers({
+      openLyrics: handleAgentOpenLyrics,
+      closeLyrics: handleAgentCloseLyrics,
+      setLyricsStyle: handleAgentSetLyricsStyle,
+      enterMini: handleAgentEnterMini,
+      exitMini: handleAgentExitMini,
+      getUiState: () => ({
+        lyricsOpen: showLyricsRef.current,
+        mini: miniModeRef.current,
+      }),
+    })
+    return () => {
+      unregisterUi()
+      releaseListener()
+    }
+  }, [
+    handleAgentOpenLyrics,
+    handleAgentCloseLyrics,
+    handleAgentSetLyricsStyle,
+    handleAgentEnterMini,
+    handleAgentExitMini,
+  ])
 
   // #8 修复：useCallback 稳定引用，避免破坏 Sidebar memo
   const handleShowShortcuts = useCallback(() => {
@@ -825,7 +914,7 @@ function AppContent() {
 
   const renderView = () => {
     if (showLyrics) {
-      return <LyricsView onClose={handleToggleLyrics} />
+      return <LyricsView onClose={handleLyricsClosed} agentStyleRequest={agentLyricsRequest} />
     }
 
     switch (currentView) {

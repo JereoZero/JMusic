@@ -4,16 +4,17 @@ All notable changes to JlocalMusic will be documented in this file.
 
 ## v1.1.0 (2026-12-21)
 
-> 1.1 版本线起点：Windows 控制台弹窗修复、全局专辑色表面、侧栏细节与设置页 Agent Skill 入口
+> 1.1 版本线起点：Windows 控制台弹窗修复、全局专辑色表面、侧栏细节与本机 Agent 白名单控制
 
 ### ✨ 新增与修复
 
 - **修复 Windows 点击界面闪出一堆终端窗口**：`curl`（歌手头像）、`ffmpeg / ffprobe`（转码）、`cmd`（副文件夹 junction）等控制台子进程在 Windows 上统一加 `CREATE_NO_WINDOW`（`0x0800_0000`），点击歌手 / 正在播放 / 已隐藏等触发头像或媒体处理时不再连续弹出黑框终端后消失
 - **全局表面色跟随专辑色**：新增 `useAlbumSurfaceTheme` + `AlbumSurfaceThemeSync`，从底栏同源专辑色推导 `--surface-0` 到 `--surface-3` 与 `--scrim` / `--scrim-soft` 并写入 `:root`（320ms 平滑过渡），设置页分段器、卡片、菜单、对话框、遮罩、已隐藏页说明条等原本固定黑灰的界面统一带上当前专辑色调
 - **侧栏细节**：收起态的 Logo 放大到 48px（`h-12 w-12`），与底栏专辑封面同尺度；侧栏空白区悬停提示改为「右键切换侧栏状态」
-- **设置 → Agent**：新增 Agent 标签页，展示可一键复制的 JlocalMusic 控制 Skill 与权限边界标签（只读查询 / 基础播放控制 / 歌词与 mini 模式 / 禁止删除与写入 / 不触碰文件与代码）；Skill 明确禁止任何删除、写入、文件与系统命令权限，具体命令行接口留待后续版本细化
+- **设置 → Agent 与本机白名单控制**：新增 Agent 标签页，展示可一键复制的 Skill、权限边界标签和「允许本机 Agent 控制」开关（默认开启）；Rust 侧仅监听 `127.0.0.1` 随机端口并要求运行时随机令牌，请求先经 `AgentCommand` 强类型白名单校验，前端 `executeAgentCommand` 再按同一白名单分发，未列出命令、多余字段与越界参数在代码层直接拒绝
+- **`jlocal-cli` 控制命令**：只读查询（`status` / `search` / `playlists list|show`）、基础播放（`play song|playlist` / `pause` / `resume` / `toggle` / `next` / `prev`）、音量（`volume set|up|down`）、进度（`forward` / `backward` / `seek`）、播放模式（`mode set list|loop|shuffle|hot` / `mode next`）、歌词（`lyrics open|close|style 1|2|3`）与 mini（`mini enter|exit`）；不返回文件路径，不开放删除、写入歌单、设置、文件、代码或系统命令
 - **版本号升级至 1.1.0**（`package.json` / `tauri.conf.json` / `Cargo.toml` / `src/config` / 锁文件），后续开发沿 1.1 版本线继续；本轮未生成 zip 与桌面 app
-- **验证**：`npm run check` 全绿；前端 65 文件 581 项测试通过
+- **验证**：`npm run check` 全绿；前端 66 文件 595 项测试通过；Rust 216 passed / 1 ignored，`jlocal-cli` 5 passed，`cargo fmt --check` 通过
 
 ## v1.0.2 (2026-12-21)
 

@@ -104,6 +104,8 @@ function readLyricFontSize(): number {
 
 interface LyricsViewProps {
   onClose: () => void
+  /** Agent 通过白名单命令指定歌词样式时，直接进入对应沉浸样式 */
+  agentStyleRequest?: { style: ImmersiveLyricsStyle; seq: number } | null
 }
 
 interface LyricLine {
@@ -111,7 +113,7 @@ interface LyricLine {
   text: string
 }
 
-export default function LyricsView({ onClose }: LyricsViewProps) {
+export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewProps) {
   const currentSong = usePlayerStore((state) => state.currentSong)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const seek = usePlayerStore((state) => state.seek)
@@ -147,6 +149,7 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
   // 放大歌词界面风格：原版（macOS 玻璃舞台）/ Windows 适配版，默认按平台选择并持久化
   const [immersiveStyle, setImmersiveStyle] =
     useState<ImmersiveLyricsStyle>(readImmersiveLyricsStyle)
+  const agentStyleSeqRef = useRef<number | null>(null)
   const immersiveTimerRef = useRef<number | null>(null)
   const isImmersiveRef = useRef(false)
   const immersiveLeavingRef = useRef(false)
@@ -277,6 +280,17 @@ export default function LyricsView({ onClose }: LyricsViewProps) {
         }`
       )
   }, [])
+
+  // Agent 指定样式：写入持久化偏好并直接进入沉浸全屏；seq 变化时再次触发
+  useEffect(() => {
+    if (!agentStyleRequest) return
+    if (agentStyleSeqRef.current === agentStyleRequest.seq) return
+    agentStyleSeqRef.current = agentStyleRequest.seq
+    changeImmersiveStyle(agentStyleRequest.style)
+    setFontMenu(null)
+    setImmersiveLeaving(false)
+    setIsImmersive(true)
+  }, [agentStyleRequest, changeImmersiveStyle])
 
   const handleExitImmersive = useCallback(() => {
     if (immersiveTimerRef.current) {

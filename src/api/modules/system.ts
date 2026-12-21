@@ -227,3 +227,22 @@ export async function setCloseToTray(enabled: boolean): Promise<void> {
 export async function setAutostart(enabled: boolean): Promise<boolean> {
   return invokeApi<boolean>('set_autostart', { enabled })
 }
+
+// ==================== 本机 Agent 控制 ====================
+
+export interface AgentControlStatus {
+  enabled: boolean
+  protocol_version: number
+}
+
+export async function getAgentControlStatus(): Promise<AgentControlStatus> {
+  return invokeApi<AgentControlStatus>('get_agent_control_status')
+}
+
+export async function setAgentControlEnabled(enabled: boolean): Promise<void> {
+  await invokeApi<void>('set_agent_control_enabled', { enabled })
+}
+
+export async function agentControlRespond(requestId: string, response: unknown): Promise<void> {
+  await invokeApi<void>('agent_control_respond', { requestId, response })
+}

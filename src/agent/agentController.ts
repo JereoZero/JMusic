@@ -1,0 +1,464 @@
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import * as api from '../api/modules'
+import { APP_CONFIG } from '../config'
+import { useLibraryStore } from '../stores/libraryStore'
+import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
+import { usePlayerStore } from '../stores/playerStore'
+import type { Song, PlayMode } from '../types'
+import { filterSongs } from '../utils/songUtils'
+import { readImmersiveLyricsStyle, type ImmersiveLyricsStyle } from '../utils/lyricsStyle'
+import { getAgentUiHandlers, type AgentUiSnapshot } from './agentUiBridge'
+
+export const AGENT_CONTROL_EVENT = 'agent-control-request'
+
+export interface AgentErrorPayload {
+  code: string
+  message: string
+}
+
+export type AgentControlResponse =
+  | { ok: true; data: unknown }
+  | { ok: false; error: AgentErrorPayload }
+
+export interface AgentControlRequestEvent {
+  request_id: string
+  command: unknown
+}
+
+const PLAY_MODE_LABELS: Record<PlayMode, string> = {
+  list: '顺序播放',
+  loop: '单曲循环',
+  shuffle: '随机播放',
+  hot: '随机热播',
+}
+
+const NUMBER_BY_STYLE: Record<ImmersiveLyricsStyle, 1 | 2 | 3> = {
+  classic: 1,
+  windows: 2,
+  'flat-fx': 3,
+}
+
+class AgentCommandError extends Error {
+  code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function requireString(value: unknown, field: string, minChars: number, maxChars: number): string {
+  if (typeof value !== 'string') {
+    throw new AgentCommandError('INVALID_ARGUMENT', `${field} 必须是字符串`)
+  }
+  const trimmed = value.trim()
+  if (trimmed.length < minChars) {
+    throw new AgentCommandError('INVALID_ARGUMENT', `${field} 不能为空`)
+  }
+  if (trimmed.length > maxChars) {
+    throw new AgentCommandError('INVALID_ARGUMENT', `${field} 过长`)
+  }
+  return trimmed
+}
+
+function requireInt(value: unknown, field: string, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    throw new AgentCommandError('INVALID_ARGUMENT', `${field} 必须是整数`)
+  }
+  if (value < min || value > max) {
+    throw new AgentCommandError('INVALID_ARGUMENT', `${field} 超出允许范围`)
+  }
+  return value
+}
+
+function requireFiniteNumber(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new AgentCommandError('INVALID_ARGUMENT', `${field} 必须是有限数字`)
+  }
+  return value
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+function songSummary(song: Song) {
+  // 不返回 path / created_at 等本机信息，只暴露控制所需的展示字段与稳定 ID
+  return {
+    song_id: song.id,
+    title: song.title,
+    artist: song.artist,
+    album: song.album,
+    duration_seconds: song.duration,
+  }
+}
+
+function getLyricsStyleNumber(): 1 | 2 | 3 {
+  return NUMBER_BY_STYLE[readImmersiveLyricsStyle()]
+}
+
+function currentUi(): AgentUiSnapshot {
+  const ui = getAgentUiHandlers()
+  if (!ui) throw new AgentCommandError('UI_NOT_READY', 'JlocalMusic 界面尚未准备就绪')
+  return ui.getUiState()
+}
+
+function playbackStatus() {
+  const player = usePlayerStore.getState()
+  const settings = usePlayerSettingsStore.getState().settings
+  const queue = usePlayQueueStore.getState()
+  const duration = player.duration > 0 ? player.duration : (player.currentSong?.duration ?? 0)
+  return {
+    state: player.currentSong ? (player.isPlaying ? 'playing' : 'paused') : 'idle',
+    is_playing: player.isPlaying,
+    current_song: player.currentSong ? songSummary(player.currentSong) : null,
+    progress_seconds: round2(player.currentTime),
+    duration_seconds: round2(duration),
+    volume_percent: Math.round(player.volume * 100),
+    play_mode: settings.playMode,
+    play_mode_label: PLAY_MODE_LABELS[settings.playMode],
+    queue_length: queue.queue.length,
+  }
+}
+
+function requireCurrentSong() {
+  const player = usePlayerStore.getState()
+  if (!player.currentSong) {
+    throw new AgentCommandError('NO_CURRENT_SONG', '当前没有正在播放的歌曲')
+  }
+  return player
+}
+
+function applyVolume(percent: number) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)))
+  usePlayerStore.getState().setVolume(clamped / 100)
+  return { volume_percent: clamped }
+}
+
+function requireUi() {
+  const ui = getAgentUiHandlers()
+  if (!ui) throw new AgentCommandError('UI_NOT_READY', 'JlocalMusic 界面尚未准备就绪')
+  return ui
+}
+
+async function dispatchCommand(raw: unknown): Promise<unknown> {
+  if (!isRecord(raw) || typeof raw.command !== 'string') {
+    throw new AgentCommandError('UNSUPPORTED', '不支持的控制命令')
+  }
+  const cmd = raw.command
+
+  // 固定白名单分发：只有以下显式分支，其他命令一律 UNSUPPORTED
+  switch (cmd) {
+    case 'status': {
+      const ui = currentUi()
+      const style = getLyricsStyleNumber()
+      return {
+        app_version: APP_CONFIG.version,
+        playback: playbackStatus(),
+        ui: {
+          lyrics_open: ui.lyricsOpen,
+          lyrics_style: style,
+          mini: ui.mini,
+        },
+      }
+    }
+
+    case 'search': {
+      const query = requireString(raw.query, 'query', 1, 100)
+      const limit = requireInt(raw.limit, 'limit', 1, 20)
+      const library = useLibraryStore.getState()
+      const visible = library.songs.filter((song) => !library.hiddenPaths.has(song.path))
+      const matches = filterSongs(visible, query)
+      return {
+        query,
+        total: matches.length,
+        items: matches.slice(0, limit).map(songSummary),
+      }
+    }
+
+    case 'playlists_list': {
+      const playlists = await api.getPlaylists()
+      return {
+        items: playlists.map((playlist) => ({
+          playlist_id: playlist.id,
+          name: playlist.name,
+          song_count: playlist.song_count,
+        })),
+      }
+    }
+
+    case 'playlists_show': {
+      const playlistId = requireString(raw.playlist_id, 'playlist_id', 1, 128)
+      const limit = requireInt(raw.limit, 'limit', 1, 200)
+      const [playlists, songs] = await Promise.all([
+        api.getPlaylists(),
+        api.getPlaylistSongs(playlistId),
+      ])
+      const playlist = playlists.find((item) => item.id === playlistId)
+      if (!playlist) {
+        throw new AgentCommandError('NOT_FOUND', '歌单不存在')
+      }
+      const hidden = useLibraryStore.getState().hiddenPaths
+      const visible = songs.filter((song) => !hidden.has(song.path))
+      return {
+        playlist_id: playlist.id,
+        name: playlist.name,
+        total: visible.length,
+        items: visible.slice(0, limit).map(songSummary),
+      }
+    }
+
+    case 'play_song': {
+      const songId = requireString(raw.song_id, 'song_id', 1, 128)
+      const library = useLibraryStore.getState()
+      const song = library.songs.find(
+        (item) => item.id === songId && !library.hiddenPaths.has(item.path)
+      )
+      if (!song) {
+        throw new AgentCommandError('NOT_FOUND', '歌曲不存在或已隐藏')
+      }
+      const player = usePlayerStore.getState()
+      await player.playSong(song, [song], 'local', null)
+      if (usePlayerStore.getState().currentSong?.id !== song.id) {
+        throw new AgentCommandError('PLAYBACK_FAILED', '切换歌曲失败')
+      }
+      return {
+        song: songSummary(song),
+        queue_length: 1,
+      }
+    }
+
+    case 'play_playlist': {
+      const playlistId = requireString(raw.playlist_id, 'playlist_id', 1, 128)
+      const [playlists, songs] = await Promise.all([
+        api.getPlaylists(),
+        api.getPlaylistSongs(playlistId),
+      ])
+      const playlist = playlists.find((item) => item.id === playlistId)
+      if (!playlist) {
+        throw new AgentCommandError('NOT_FOUND', '歌单不存在')
+      }
+      const hidden = useLibraryStore.getState().hiddenPaths
+      const visible = songs.filter((song) => !hidden.has(song.path))
+      if (visible.length === 0) {
+        throw new AgentCommandError('EMPTY_PLAYLIST', '歌单为空，无法播放')
+      }
+      const player = usePlayerStore.getState()
+      await player.playSong(visible[0], visible, 'playlist', playlist.id)
+      if (usePlayerStore.getState().currentSong?.id !== visible[0].id) {
+        throw new AgentCommandError('PLAYBACK_FAILED', '播放歌单失败')
+      }
+      return {
+        playlist_id: playlist.id,
+        name: playlist.name,
+        queue_length: visible.length,
+        started_with: songSummary(visible[0]),
+      }
+    }
+
+    case 'pause': {
+      const player = requireCurrentSong()
+      await player.pause()
+      if (usePlayerStore.getState().isPlaying) {
+        throw new AgentCommandError('PLAYBACK_FAILED', '暂停失败')
+      }
+      return { is_playing: false }
+    }
+
+    case 'resume': {
+      const player = requireCurrentSong()
+      await player.resume()
+      if (!usePlayerStore.getState().isPlaying) {
+        throw new AgentCommandError('PLAYBACK_FAILED', '恢复播放失败')
+      }
+      return { is_playing: true }
+    }
+
+    case 'toggle': {
+      const player = requireCurrentSong()
+      await player.togglePlay()
+      return { is_playing: usePlayerStore.getState().isPlaying }
+    }
+
+    case 'next': {
+      requireCurrentSong()
+      await usePlayerStore.getState().playNext()
+      const current = usePlayerStore.getState().currentSong
+      return { current_song: current ? songSummary(current) : null }
+    }
+
+    case 'prev': {
+      requireCurrentSong()
+      await usePlayerStore.getState().playPrev()
+      const current = usePlayerStore.getState().currentSong
+      return { current_song: current ? songSummary(current) : null }
+    }
+
+    case 'volume_set': {
+      const percent = requireInt(raw.percent, 'percent', 0, 100)
+      return applyVolume(percent)
+    }
+
+    case 'volume_adjust': {
+      const delta = requireInt(raw.delta, 'delta', -100, 100)
+      if (delta === 0) {
+        throw new AgentCommandError('INVALID_ARGUMENT', 'delta 不能为 0')
+      }
+      const currentPercent = Math.round(usePlayerStore.getState().volume * 100)
+      return applyVolume(currentPercent + delta)
+    }
+
+    case 'seek_abs': {
+      const seconds = requireFiniteNumber(raw.seconds, 'seconds')
+      if (seconds < 0 || seconds > 86_400) {
+        throw new AgentCommandError('INVALID_ARGUMENT', 'seconds 超出允许范围')
+      }
+      const player = requireCurrentSong()
+      const duration = player.duration > 0 ? player.duration : player.currentSong!.duration
+      if (!(duration > 0)) {
+        throw new AgentCommandError('SEEK_UNAVAILABLE', '当前歌曲时长未知，无法跳转')
+      }
+      const target = Math.max(0, Math.min(duration, seconds))
+      await player.seek(target)
+      const after = usePlayerStore.getState()
+      return {
+        progress_seconds: round2(after.currentTime),
+        duration_seconds: round2(duration),
+        requested_seconds: round2(target),
+      }
+    }
+
+    case 'seek_rel': {
+      const delta = requireFiniteNumber(raw.delta_seconds, 'delta_seconds')
+      if (delta === 0 || Math.abs(delta) > 86_400) {
+        throw new AgentCommandError('INVALID_ARGUMENT', 'delta_seconds 超出允许范围')
+      }
+      const player = requireCurrentSong()
+      const duration = player.duration > 0 ? player.duration : player.currentSong!.duration
+      if (!(duration > 0)) {
+        throw new AgentCommandError('SEEK_UNAVAILABLE', '当前歌曲时长未知，无法跳转')
+      }
+      const target = Math.max(0, Math.min(duration, player.currentTime + delta))
+      await player.seek(target)
+      const after = usePlayerStore.getState()
+      return {
+        progress_seconds: round2(after.currentTime),
+        duration_seconds: round2(duration),
+        requested_seconds: round2(target),
+      }
+    }
+
+    case 'mode_set': {
+      const mode = raw.mode
+      if (mode !== 'list' && mode !== 'loop' && mode !== 'shuffle' && mode !== 'hot') {
+        throw new AgentCommandError('INVALID_ARGUMENT', '不支持的播放模式')
+      }
+      const applied = usePlayQueueStore.getState().applyPlayMode(mode)
+      return { play_mode: applied, play_mode_label: PLAY_MODE_LABELS[applied] }
+    }
+
+    case 'mode_next': {
+      const applied = usePlayQueueStore.getState().cyclePlayMode()
+      return { play_mode: applied, play_mode_label: PLAY_MODE_LABELS[applied] }
+    }
+
+    case 'lyrics_open': {
+      const ui = requireUi()
+      ui.openLyrics()
+      return { lyrics_open: true, lyrics_style: getLyricsStyleNumber() }
+    }
+
+    case 'lyrics_close': {
+      const ui = requireUi()
+      ui.closeLyrics()
+      return { lyrics_open: false, lyrics_style: getLyricsStyleNumber() }
+    }
+
+    case 'lyrics_style': {
+      const style = requireInt(raw.style, 'style', 1, 3) as 1 | 2 | 3
+      const ui = requireUi()
+      ui.setLyricsStyle(style)
+      return { lyrics_open: true, lyrics_style: style }
+    }
+
+    case 'mini_enter': {
+      const ui = requireUi()
+      ui.enterMini()
+      return { mini: true }
+    }
+
+    case 'mini_exit': {
+      const ui = requireUi()
+      ui.exitMini()
+      return { mini: false }
+    }
+
+    default: {
+      throw new AgentCommandError('UNSUPPORTED', '不支持的控制命令')
+    }
+  }
+}
+
+/**
+ * 唯一命令入口：任何异常都会转成统一错误信封，不抛出到事件循环之外。
+ * 导出用于测试与白名单校验。
+ */
+export async function executeAgentCommand(raw: unknown): Promise<AgentControlResponse> {
+  try {
+    const data = await dispatchCommand(raw)
+    return { ok: true, data }
+  } catch (error) {
+    if (error instanceof AgentCommandError) {
+      return { ok: false, error: { code: error.code, message: error.message } }
+    }
+    console.error('Agent command failed:', error)
+    return {
+      ok: false,
+      error: { code: 'INTERNAL', message: 'JlocalMusic 内部执行失败' },
+    }
+  }
+}
+
+async function handleAgentEvent(event: { payload: AgentControlRequestEvent }) {
+  const payload = event?.payload
+  if (!payload || typeof payload.request_id !== 'string' || !payload.request_id) return
+  const response = await executeAgentCommand(payload.command)
+  if (typeof api.agentControlRespond !== 'function') return
+  try {
+    await api.agentControlRespond(payload.request_id, response)
+  } catch (error) {
+    console.warn('Agent control response failed:', error)
+  }
+}
+
+interface ListenerSlot {
+  promise: Promise<UnlistenFn>
+  refs: number
+}
+
+let listenerSlot: ListenerSlot | null = null
+
+/** 引用计数式监听：兼容 React StrictMode 的挂载-卸载-再挂载顺序 */
+export function acquireAgentControlListener(): () => void {
+  if (!listenerSlot) {
+    const promise = listen<AgentControlRequestEvent>(AGENT_CONTROL_EVENT, (event) => {
+      void handleAgentEvent(event)
+    })
+    listenerSlot = { promise, refs: 0 }
+  }
+  const slot = listenerSlot
+  slot.refs += 1
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    slot.refs -= 1
+    if (slot.refs <= 0) {
+      if (listenerSlot === slot) listenerSlot = null
+      void slot.promise.then((unlisten) => unlisten()).catch(() => {})
+    }
+  }
+}

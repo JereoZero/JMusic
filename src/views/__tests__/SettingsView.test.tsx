@@ -69,6 +69,8 @@ const { mockApi } = vi.hoisted(() => ({
     getMissingSongs: vi.fn().mockResolvedValue([]),
     pickRelocationFolder: vi.fn().mockResolvedValue(null),
     relocateMissingSongs: vi.fn(),
+    getAgentControlStatus: vi.fn().mockResolvedValue({ enabled: true, protocol_version: 1 }),
+    setAgentControlEnabled: vi.fn().mockResolvedValue(undefined),
   },
 }))
 
@@ -106,6 +108,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     mockApi.listOutputDevices.mockResolvedValue([])
     mockApi.getSystemSettings.mockResolvedValue({ close_to_tray: false, autostart: false })
     mockApi.getFolderWatchEnabled.mockResolvedValue(false)
+    mockApi.getAgentControlStatus.mockResolvedValue({ enabled: true, protocol_version: 1 })
+    mockApi.setAgentControlEnabled.mockResolvedValue(undefined)
     mockApi.setPlaybackOptions.mockResolvedValue(undefined)
     mockApi.setCloseToTray.mockResolvedValue(undefined)
     mockApi.setAutostart.mockResolvedValue(true)
@@ -271,13 +275,23 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(preview.textContent).toContain('歌词1 / 歌词2 / 歌词3')
     expect(preview.textContent).toContain('禁止任何删除')
     expect(preview.textContent).toContain('禁止读写代码')
+    expect(preview.textContent).toContain('forward [秒]')
+    expect(preview.textContent).toContain('mode set <list|loop|shuffle|hot>')
     expect(screen.getByText('禁止删除与写入')).toBeInTheDocument()
+    expect(screen.getByText('代码层白名单')).toBeInTheDocument()
+
+    await waitFor(() => expect(mockApi.getAgentControlStatus).toHaveBeenCalled())
+    expect(screen.getByText('已开启')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: '允许本机 Agent 控制' }))
+    await waitFor(() => expect(mockApi.setAgentControlEnabled).toHaveBeenCalledWith(false))
+    expect(screen.getByText('已关闭')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '复制 Agent Skill' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
     const copied = writeText.mock.calls[0][0] as string
     expect(copied).toContain('禁止任何删除')
     expect(copied).toContain('搜索歌曲、歌手、专辑')
+    expect(copied).toContain('jlocal-cli mode set')
     expect(screen.getByRole('button', { name: '复制 Agent Skill' })).toHaveTextContent('已复制')
   })
 

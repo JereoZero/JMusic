@@ -1,0 +1,680 @@
+//! JlocalMusic 本机 Agent 控制命令行工具（`jlocal-cli`）。
+//!
+//! 只负责把固定白名单的命令封装成 JSON 请求，通过 127.0.0.1 发给正在运行的
+//! JlocalMusic；不读取数据库、歌曲文件或任何应用配置，也不提供任意命令执行入口。
+
+use std::env;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+const PROTOCOL_VERSION: u8 = 1;
+const RUNTIME_FILE_NAME: &str = "agent-control.json";
+const APP_IDENTIFIER: &str = "com.jlocalmusic.app";
+
+fn main() {
+    let args: Vec<String> = env::args().skip(1).collect();
+    match parse_cli(&args) {
+        Ok(Outcome::Help) => {
+            print!("{HELP_TEXT}");
+        }
+        Ok(Outcome::Version) => {
+            println!("jlocal-cli {}", env!("CARGO_PKG_VERSION"));
+        }
+        Ok(Outcome::Request { command, args }) => {
+            let response = send_request(&command, &args);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&response).unwrap_or_else(|_| {
+                    "{\"ok\":false,\"error\":{\"code\":\"INTERNAL\",\"message\":\"响应格式化失败\"}}"
+                        .to_string()
+                })
+            );
+            let ok = response.get("ok").and_then(Value::as_bool).unwrap_or(false);
+            if !ok {
+                std::process::exit(1);
+            }
+        }
+        Err(message) => {
+            let response = json!({
+                "ok": false,
+                "error": { "code": "INVALID_ARGUMENT", "message": message }
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&response).unwrap_or_else(|_| "{}".to_string())
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Outcome {
+    Help,
+    Version,
+    Request { command: String, args: Value },
+}
+
+fn parse_cli(args: &[String]) -> Result<Outcome, String> {
+    let Some(first) = args.first().map(String::as_str) else {
+        return Ok(Outcome::Help);
+    };
+    let rest = &args[1..];
+    match first {
+        "help" | "--help" | "-h" => Ok(Outcome::Help),
+        "version" | "--version" | "-V" => Ok(Outcome::Version),
+        "status" => {
+            expect_no_args("status", rest)?;
+            Ok(request("status", json!({})))
+        }
+        "search" => parse_search(rest),
+        "playlists" => parse_playlists(rest),
+        "play" => parse_play(rest),
+        "pause" | "resume" | "toggle" | "next" | "prev" => {
+            expect_no_args(first, rest)?;
+            Ok(request(first, json!({})))
+        }
+        "volume" => parse_volume(rest),
+        "seek" => parse_seek(rest),
+        "forward" => parse_relative_seek(rest, true),
+        "backward" => parse_relative_seek(rest, false),
+        "mode" => parse_mode(rest),
+        "lyrics" => parse_lyrics(rest),
+        "mini" => parse_mini(rest),
+        other => Err(format!(
+            "未知命令：{other}。可用 `jlocal-cli help` 查看全部白名单命令"
+        )),
+    }
+}
+
+fn request(command: &str, args: Value) -> Outcome {
+    Outcome::Request {
+        command: command.to_string(),
+        args,
+    }
+}
+
+fn expect_no_args(command: &str, rest: &[String]) -> Result<(), String> {
+    if rest.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("命令 `{command}` 不接受额外参数"))
+    }
+}
+
+fn parse_search(rest: &[String]) -> Result<Outcome, String> {
+    let mut query_parts: Vec<String> = Vec::new();
+    let mut limit: usize = 10;
+    let mut i = 0;
+    while i < rest.len() {
+        if rest[i] == "--limit" {
+            let value = rest
+                .get(i + 1)
+                .ok_or_else(|| "`--limit` 缺少数值".to_string())?;
+            limit = value
+                .parse::<usize>()
+                .map_err(|_| "`--limit` 必须是整数".to_string())?;
+            if !(1..=20).contains(&limit) {
+                return Err("`--limit` 必须在 1-20 之间".to_string());
+            }
+            i += 2;
+        } else {
+            query_parts.push(rest[i].clone());
+            i += 1;
+        }
+    }
+    let query = query_parts.join(" ").trim().to_string();
+    if query.is_empty() {
+        return Err("用法：jlocal-cli search <关键词> [--limit N]".to_string());
+    }
+    Ok(request("search", json!({ "query": query, "limit": limit })))
+}
+
+fn parse_playlists(rest: &[String]) -> Result<Outcome, String> {
+    match rest.first().map(String::as_str) {
+        Some("list") => {
+            expect_no_args("playlists list", &rest[1..])?;
+            Ok(request("playlists_list", json!({})))
+        }
+        Some("show") => {
+            let id = rest.get(1).ok_or_else(|| {
+                "用法：jlocal-cli playlists show <歌单ID> [--limit N]".to_string()
+            })?;
+            let mut limit: usize = 100;
+            let mut i = 2;
+            while i < rest.len() {
+                if rest[i] == "--limit" {
+                    let value = rest
+                        .get(i + 1)
+                        .ok_or_else(|| "`--limit` 缺少数值".to_string())?;
+                    limit = value
+                        .parse::<usize>()
+                        .map_err(|_| "`--limit` 必须是整数".to_string())?;
+                    if !(1..=200).contains(&limit) {
+                        return Err("`--limit` 必须在 1-200 之间".to_string());
+                    }
+                    i += 2;
+                } else {
+                    return Err("`playlists show` 参数无效".to_string());
+                }
+            }
+            Ok(request(
+                "playlists_show",
+                json!({ "playlist_id": id, "limit": limit }),
+            ))
+        }
+        _ => {
+            Err("用法：jlocal-cli playlists list | playlists show <歌单ID> [--limit N]".to_string())
+        }
+    }
+}
+
+fn parse_play(rest: &[String]) -> Result<Outcome, String> {
+    match (rest.first().map(String::as_str), rest.get(1), rest.len()) {
+        (Some("song"), Some(id), 2) => Ok(request("play_song", json!({ "song_id": id }))),
+        (Some("playlist"), Some(id), 2) => {
+            Ok(request("play_playlist", json!({ "playlist_id": id })))
+        }
+        _ => Err("用法：jlocal-cli play song <歌曲ID> | play playlist <歌单ID>".to_string()),
+    }
+}
+
+fn parse_volume(rest: &[String]) -> Result<Outcome, String> {
+    match rest.first().map(String::as_str) {
+        Some("set") => {
+            if rest.len() != 2 {
+                return Err("用法：jlocal-cli volume set <0-100>".to_string());
+            }
+            let percent = rest[1]
+                .parse::<u8>()
+                .map_err(|_| "音量必须是 0-100 的整数".to_string())?;
+            if percent > 100 {
+                return Err("音量必须在 0-100 之间".to_string());
+            }
+            Ok(request("volume_set", json!({ "percent": percent })))
+        }
+        Some(direction @ ("up" | "down")) => {
+            if rest.len() > 2 {
+                return Err(format!(
+                    "用法：jlocal-cli volume {direction} [步长 1-100，默认 5]"
+                ));
+            }
+            let step: i16 = match rest.get(1) {
+                Some(value) => value
+                    .parse::<i16>()
+                    .map_err(|_| "音量步长必须是整数".to_string())?,
+                None => 5,
+            };
+            if !(1..=100).contains(&step) {
+                return Err("音量步长必须在 1-100 之间".to_string());
+            }
+            let delta = if direction == "down" { -step } else { step };
+            Ok(request("volume_adjust", json!({ "delta": delta })))
+        }
+        _ => Err(
+            "用法：jlocal-cli volume set <0-100> | volume up [步长] | volume down [步长]"
+                .to_string(),
+        ),
+    }
+}
+
+fn parse_seek(rest: &[String]) -> Result<Outcome, String> {
+    if rest.len() != 1 {
+        return Err("用法：jlocal-cli seek <秒|mm:ss|+增量|-增量>".to_string());
+    }
+    let raw = rest[0].trim();
+    let (relative, body): (bool, String) = match raw.strip_prefix('+') {
+        Some(body) => (true, body.to_string()),
+        None => match raw.strip_prefix('-') {
+            Some(body) => (true, format!("-{body}")),
+            None => (false, raw.to_string()),
+        },
+    };
+    let seconds = parse_seconds(&body)?;
+    if relative {
+        if seconds == 0.0 {
+            return Err("相对跳转秒数不能为 0".to_string());
+        }
+        Ok(request("seek_rel", json!({ "delta_seconds": seconds })))
+    } else {
+        if seconds < 0.0 {
+            return Err("绝对跳转秒数不能为负，请使用 `-10` 表示后退".to_string());
+        }
+        Ok(request("seek_abs", json!({ "seconds": seconds })))
+    }
+}
+
+fn parse_relative_seek(rest: &[String], forward: bool) -> Result<Outcome, String> {
+    let command = if forward { "forward" } else { "backward" };
+    if rest.len() > 1 {
+        return Err(format!("用法：jlocal-cli {command} [秒数，默认 20]"));
+    }
+    let seconds = match rest.first() {
+        Some(value) => parse_seconds(value.trim())?,
+        None => 20.0,
+    };
+    if !seconds.is_finite() || seconds <= 0.0 || seconds > 86_400.0 {
+        return Err("秒数必须是 0 到 86400 之间的正数".to_string());
+    }
+    let delta = if forward { seconds } else { -seconds };
+    Ok(request("seek_rel", json!({ "delta_seconds": delta })))
+}
+
+fn parse_seconds(raw: &str) -> Result<f64, String> {
+    let trimmed = raw.trim().trim_end_matches('s');
+    if trimmed.is_empty() {
+        return Err("缺少时间数值".to_string());
+    }
+    if trimmed.contains(':') {
+        let negative = trimmed.starts_with('-');
+        let body = trimmed.trim_start_matches(['-', '+']);
+        let parts: Vec<&str> = body.split(':').collect();
+        if parts.len() > 3 || parts.iter().any(|part| part.is_empty()) {
+            return Err("时间格式无效，应类似 90、1:30 或 1:02:03".to_string());
+        }
+        let mut total = 0.0_f64;
+        for (index, part) in parts.iter().enumerate() {
+            let value = part
+                .parse::<f64>()
+                .map_err(|_| "时间格式无效".to_string())?;
+            if !value.is_finite() || value < 0.0 || (index > 0 && value >= 60.0) {
+                return Err("时间格式无效".to_string());
+            }
+            total = total * 60.0 + value;
+        }
+        return Ok(if negative { -total } else { total });
+    }
+    let value = trimmed
+        .parse::<f64>()
+        .map_err(|_| "时间必须是数字或 mm:ss 格式".to_string())?;
+    if !value.is_finite() {
+        return Err("时间必须是有限数字".to_string());
+    }
+    Ok(value)
+}
+
+fn parse_mode(rest: &[String]) -> Result<Outcome, String> {
+    match (rest.first().map(String::as_str), rest.get(1), rest.len()) {
+        (Some("next"), None, 1) => Ok(request("mode_next", json!({}))),
+        (Some("set"), Some(mode), 2) => {
+            if !matches!(mode.as_str(), "list" | "loop" | "shuffle" | "hot") {
+                return Err("播放模式必须是 list、loop、shuffle 或 hot".to_string());
+            }
+            Ok(request("mode_set", json!({ "mode": mode })))
+        }
+        _ => Err("用法：jlocal-cli mode set <list|loop|shuffle|hot> | mode next".to_string()),
+    }
+}
+
+fn parse_lyrics(rest: &[String]) -> Result<Outcome, String> {
+    match (rest.first().map(String::as_str), rest.get(1), rest.len()) {
+        (Some("open"), None, 1) => Ok(request("lyrics_open", json!({}))),
+        (Some("close"), None, 1) => Ok(request("lyrics_close", json!({}))),
+        (Some("style"), Some(style), 2) => {
+            let style: u8 = style
+                .parse::<u8>()
+                .map_err(|_| "歌词样式必须是 1、2 或 3".to_string())?;
+            if !(1..=3).contains(&style) {
+                return Err("歌词样式必须是 1、2 或 3".to_string());
+            }
+            Ok(request("lyrics_style", json!({ "style": style })))
+        }
+        _ => Err("用法：jlocal-cli lyrics open | close | style <1|2|3>".to_string()),
+    }
+}
+
+fn parse_mini(rest: &[String]) -> Result<Outcome, String> {
+    match (rest.first().map(String::as_str), rest.len()) {
+        (Some("enter"), 1) => Ok(request("mini_enter", json!({}))),
+        (Some("exit"), 1) => Ok(request("mini_exit", json!({}))),
+        _ => Err("用法：jlocal-cli mini enter | mini exit".to_string()),
+    }
+}
+
+fn runtime_candidates() -> Vec<PathBuf> {
+    if let Ok(explicit) = env::var("JLOCAL_AGENT_RUNTIME_FILE") {
+        if !explicit.trim().is_empty() {
+            return vec![PathBuf::from(explicit)];
+        }
+    }
+    let mut candidates = Vec::new();
+    if let Ok(dir) = env::var("JLOCAL_DATA_DIR") {
+        if !dir.trim().is_empty() {
+            candidates.push(PathBuf::from(dir).join(RUNTIME_FILE_NAME));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = env::var("HOME") {
+            candidates.push(
+                PathBuf::from(home)
+                    .join("Library/Application Support")
+                    .join(APP_IDENTIFIER)
+                    .join(RUNTIME_FILE_NAME),
+            );
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        for key in ["APPDATA", "LOCALAPPDATA"] {
+            if let Ok(base) = env::var(key) {
+                candidates.push(
+                    PathBuf::from(base)
+                        .join(APP_IDENTIFIER)
+                        .join(RUNTIME_FILE_NAME),
+                );
+            }
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Ok(base) = env::var("XDG_DATA_HOME") {
+            candidates.push(
+                PathBuf::from(base)
+                    .join(APP_IDENTIFIER)
+                    .join(RUNTIME_FILE_NAME),
+            );
+        } else if let Ok(home) = env::var("HOME") {
+            candidates.push(
+                PathBuf::from(home)
+                    .join(".local/share")
+                    .join(APP_IDENTIFIER)
+                    .join(RUNTIME_FILE_NAME),
+            );
+        }
+        if let Ok(home) = env::var("HOME") {
+            candidates.push(
+                PathBuf::from(home)
+                    .join(".config")
+                    .join(APP_IDENTIFIER)
+                    .join(RUNTIME_FILE_NAME),
+            );
+        }
+    }
+    candidates
+}
+
+fn find_runtime_file() -> Result<PathBuf, String> {
+    let candidates = runtime_candidates();
+    for path in &candidates {
+        if path.is_file() {
+            return Ok(path.clone());
+        }
+    }
+    Err("找不到运行中的 JlocalMusic 控制信息，应用可能未启动".to_string())
+}
+
+fn cli_error(code: &str, message: impl Into<String>) -> Value {
+    json!({
+        "ok": false,
+        "error": { "code": code, "message": message.into() }
+    })
+}
+
+fn send_request(command: &str, args: &Value) -> Value {
+    let runtime_file = match find_runtime_file() {
+        Ok(path) => path,
+        Err(message) => return cli_error("APP_NOT_RUNNING", message),
+    };
+    let raw = match std::fs::read_to_string(&runtime_file) {
+        Ok(raw) => raw,
+        Err(_) => {
+            return cli_error(
+                "APP_NOT_RUNNING",
+                "无法读取 JlocalMusic 运行信息，请确认应用正在运行",
+            )
+        }
+    };
+    let info: Value = match serde_json::from_str(&raw) {
+        Ok(value) => value,
+        Err(_) => return cli_error("PROTOCOL_ERROR", "JlocalMusic 控制信息格式无效"),
+    };
+    let port = info.get("port").and_then(Value::as_u64).unwrap_or(0);
+    let token = info.get("token").and_then(Value::as_str).unwrap_or("");
+    if !(1..=65535).contains(&port) || token.is_empty() {
+        return cli_error("PROTOCOL_ERROR", "JlocalMusic 控制信息缺少端口或令牌");
+    }
+
+    let address = SocketAddr::from(([127, 0, 0, 1], port as u16));
+    let mut stream = match TcpStream::connect_timeout(&address, Duration::from_secs(2)) {
+        Ok(stream) => stream,
+        Err(_) => {
+            return cli_error(
+                "APP_NOT_RUNNING",
+                "无法连接正在运行的 JlocalMusic，应用可能已退出或未启动",
+            )
+        }
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+
+    let payload = json!({
+        "protocol": PROTOCOL_VERSION,
+        "token": token,
+        "command": command,
+        "args": args,
+    });
+    let mut line = payload.to_string();
+    line.push('\n');
+    if stream.write_all(line.as_bytes()).is_err() {
+        return cli_error("APP_NOT_RUNNING", "向 JlocalMusic 发送控制请求失败");
+    }
+    let _ = stream.flush();
+
+    let mut reader = BufReader::new(stream);
+    let mut response_line = String::new();
+    match reader.read_line(&mut response_line) {
+        Ok(0) => cli_error("PROTOCOL_ERROR", "JlocalMusic 未返回控制结果"),
+        Ok(_) => match serde_json::from_str::<Value>(response_line.trim()) {
+            Ok(value) if value.get("ok").is_some() => value,
+            _ => cli_error("PROTOCOL_ERROR", "JlocalMusic 返回了无法解析的结果"),
+        },
+        Err(_) => cli_error("TIMEOUT", "等待 JlocalMusic 响应超时"),
+    }
+}
+
+const HELP_TEXT: &str = "\
+jlocal-cli — JlocalMusic 本机 Agent 控制命令行（只提供固定白名单命令）
+
+所有命令输出 JSON：成功为 {\"ok\":true,\"data\":...}，失败为 {\"ok\":false,\"error\":{\"code\":\"...\",\"message\":\"...\"}}，失败时退出码为 1。
+
+只读查询
+  jlocal-cli status                             查看播放状态、当前歌曲、进度、音量、播放模式、歌词与 mini 状态
+  jlocal-cli search <关键词> [--limit N]        搜索歌曲/歌手/专辑（N 为 1-20，默认 10）
+  jlocal-cli playlists list                     查看歌单列表
+  jlocal-cli playlists show <歌单ID> [--limit N] 查看歌单中的歌曲（默认最多 100 首）
+
+播放控制
+  jlocal-cli play song <歌曲ID>                 只播放指定歌曲（队列替换为这一首）
+  jlocal-cli play playlist <歌单ID>             播放整个歌单（从第一首开始，沿用当前播放模式）
+  jlocal-cli pause | resume | toggle            暂停 / 继续 / 切换播放暂停
+  jlocal-cli next | prev                        下一首 / 上一首
+  jlocal-cli volume set <0-100>                 设置音量百分比
+  jlocal-cli volume up [步长]                   调高音量（默认 +5）
+  jlocal-cli volume down [步长]                 调低音量（默认 -5）
+  jlocal-cli seek <秒|mm:ss>                    跳到指定位置，例如 90、1:30
+  jlocal-cli seek +20 | seek -10                相对当前位置前进/后退（秒，也支持 +1:00）
+  jlocal-cli forward [秒]                       快进，默认 20 秒
+  jlocal-cli backward [秒]                      后退，默认 20 秒
+  jlocal-cli mode set <list|loop|shuffle|hot>   切换播放模式：顺序 / 单曲循环 / 随机 / 随机热播
+  jlocal-cli mode next                          按 顺序→单曲循环→随机→随机热播 循环切换
+
+界面模式
+  jlocal-cli lyrics open | close                打开 / 关闭全屏歌词
+  jlocal-cli lyrics style <1|2|3>               打开歌词并切到样式 1 / 2 / 3
+  jlocal-cli mini enter | exit                  进入 / 退出 mini 模式
+
+  jlocal-cli help                               显示本帮助
+  jlocal-cli version                            显示版本
+
+说明：JlocalMusic 在代码层只接受上述命令；任何删除、写入、文件/代码访问或未列出的命令都会被拒绝。
+";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Outcome, String> {
+        let owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        parse_cli(&owned)
+    }
+
+    fn assert_request(args: &[&str], command: &str, expected_args: Value) {
+        let parsed = parse(args).expect("should parse");
+        assert_eq!(
+            parsed,
+            Outcome::Request {
+                command: command.to_string(),
+                args: expected_args
+            }
+        );
+    }
+
+    #[test]
+    fn help_and_version() {
+        assert_eq!(parse(&[]).unwrap(), Outcome::Help);
+        assert_eq!(parse(&["help"]).unwrap(), Outcome::Help);
+        assert_eq!(parse(&["--version"]).unwrap(), Outcome::Version);
+    }
+
+    #[test]
+    fn parses_query_and_playback_commands() {
+        assert_request(&["status"], "status", json!({}));
+        assert_request(
+            &["search", "周杰伦", "晴天", "--limit", "5"],
+            "search",
+            json!({"query": "周杰伦 晴天", "limit": 5}),
+        );
+        assert_request(&["playlists", "list"], "playlists_list", json!({}));
+        assert_request(
+            &["playlists", "show", "p1", "--limit", "50"],
+            "playlists_show",
+            json!({"playlist_id": "p1", "limit": 50}),
+        );
+        assert_request(
+            &["play", "song", "s1"],
+            "play_song",
+            json!({"song_id": "s1"}),
+        );
+        assert_request(
+            &["play", "playlist", "p1"],
+            "play_playlist",
+            json!({"playlist_id": "p1"}),
+        );
+        for cmd in ["pause", "resume", "toggle", "next", "prev"] {
+            assert_request(&[cmd], cmd, json!({}));
+        }
+    }
+
+    #[test]
+    fn parses_volume_progress_and_mode_commands() {
+        assert_request(
+            &["volume", "set", "65"],
+            "volume_set",
+            json!({"percent": 65}),
+        );
+        assert_request(&["volume", "up"], "volume_adjust", json!({"delta": 5}));
+        assert_request(
+            &["volume", "down", "15"],
+            "volume_adjust",
+            json!({"delta": -15}),
+        );
+        assert_request(&["seek", "90"], "seek_abs", json!({"seconds": 90.0}));
+        assert_request(&["seek", "1:30"], "seek_abs", json!({"seconds": 90.0}));
+        assert_request(&["seek", "1:02:03"], "seek_abs", json!({"seconds": 3723.0}));
+        assert_request(&["seek", "+20"], "seek_rel", json!({"delta_seconds": 20.0}));
+        assert_request(
+            &["seek", "-10"],
+            "seek_rel",
+            json!({"delta_seconds": -10.0}),
+        );
+        assert_request(&["forward"], "seek_rel", json!({"delta_seconds": 20.0}));
+        assert_request(
+            &["backward", "15"],
+            "seek_rel",
+            json!({"delta_seconds": -15.0}),
+        );
+        assert_request(
+            &["mode", "set", "loop"],
+            "mode_set",
+            json!({"mode": "loop"}),
+        );
+        assert_request(
+            &["mode", "set", "shuffle"],
+            "mode_set",
+            json!({"mode": "shuffle"}),
+        );
+        assert_request(&["mode", "next"], "mode_next", json!({}));
+        assert_request(
+            &["lyrics", "style", "2"],
+            "lyrics_style",
+            json!({"style": 2}),
+        );
+        assert_request(&["lyrics", "open"], "lyrics_open", json!({}));
+        assert_request(&["mini", "enter"], "mini_enter", json!({}));
+    }
+
+    #[test]
+    fn rejects_unknown_and_invalid_commands() {
+        assert!(parse(&["delete", "playlist", "p1"]).is_err());
+        assert!(parse(&["exec", "rm"]).is_err());
+        assert!(parse(&["volume", "set", "101"]).is_err());
+        assert!(parse(&["volume", "set"]).is_err());
+        assert!(parse(&["seek", "+0"]).is_err());
+        assert!(parse(&["seek", "1:99"]).is_err());
+        assert!(parse(&["mode", "set", "random"]).is_err());
+        assert!(parse(&["lyrics", "style", "4"]).is_err());
+        assert!(parse(&["play", "song"]).is_err());
+        assert!(parse(&["status", "extra"]).is_err());
+    }
+
+    #[test]
+    fn sends_json_request_over_loopback_and_reads_response() {
+        use std::net::TcpListener;
+        use std::thread;
+
+        let dir = tempfile::tempdir().unwrap();
+        let runtime_file = dir.path().join("agent-control.json");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::fs::write(
+            &runtime_file,
+            serde_json::to_vec(&json!({
+                "protocol": 1,
+                "port": port,
+                "token": "test-token",
+                "pid": std::process::id()
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let request: Value = serde_json::from_str(line.trim()).unwrap();
+            assert_eq!(request["protocol"], 1);
+            assert_eq!(request["token"], "test-token");
+            assert_eq!(request["command"], "seek_rel");
+            assert_eq!(request["args"], json!({"delta_seconds": 20.0}));
+            stream
+                .write_all(b"{\"ok\":true,\"data\":{\"progress_seconds\":120.0}}\n")
+                .unwrap();
+            stream.flush().unwrap();
+        });
+
+        std::env::set_var("JLOCAL_AGENT_RUNTIME_FILE", &runtime_file);
+        let response = send_request("seek_rel", &json!({"delta_seconds": 20.0}));
+        std::env::remove_var("JLOCAL_AGENT_RUNTIME_FILE");
+        server.join().unwrap();
+
+        assert_eq!(response["ok"], true);
+        assert_eq!(response["data"]["progress_seconds"], 120.0);
+    }
+}

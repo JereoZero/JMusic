@@ -462,6 +462,28 @@ describe('LyricsView', () => {
     }
   })
 
+  it('Agent 指定样式请求直接进入对应沉浸样式，并在新请求时切换', async () => {
+    localStorage.removeItem('jlocal:lyrics-immersive-style')
+    try {
+      const { rerender } = render(
+        <LyricsView onClose={() => {}} agentStyleRequest={{ style: 'flat-fx', seq: 1 }} />
+      )
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
+      })
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('flat-fx')
+      expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
+
+      rerender(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'windows', seq: 2 }} />)
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
+      })
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('windows')
+    } finally {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+    }
+  })
+
   it('样式切换按钮的悬停提示为 样式1 / 样式2 / 样式3', async () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
     try {

@@ -233,7 +233,7 @@ const VERSION_HISTORY: VersionEntry[] = [
       '修复 Windows 点击界面（歌手 / 正在播放 / 已隐藏等）连续弹出一堆终端窗口后消失的问题：curl、ffmpeg / ffprobe、cmd 等子进程统一加 CREATE_NO_WINDOW 隐藏控制台窗口',
       '全局表面色跟随专辑色：新增专辑色表面主题同步，--surface-0 到 --surface-3 与弹窗遮罩 --scrim / --scrim-soft 由底栏同源专辑色推导并 320ms 平滑过渡；设置页分段器、卡片、菜单、对话框与已隐藏页说明条不再使用固定黑灰',
       '侧栏收起态 Logo 放大到 48px（与底栏专辑封面同大小）；侧栏空白区悬停提示改为「右键切换侧栏状态」',
-      '设置页新增「Agent」标签页：展示 JlocalMusic 控制 Skill 与权限边界标签，支持一键复制 Skill；Skill 明确仅开放只读查询 / 基础播放 / 歌词与 mini 模式切换，禁止任何删除、写入、文件与代码访问（命令行接口细节后续接入）',
+      '设置页新增「Agent」标签页并接入本机白名单控制：提供「允许本机 Agent 控制」开关、权限边界标签、Skill 预览与一键复制，配套 jlocal-cli 命令行工具；开放只读查询 / 基础播放 / 音量 / 进度 / 播放模式 / 歌词1、2、3 / mini 模式，其他删除、写入、文件与代码访问在 Rust 与前端代码层双重拒绝',
       '版本号升级至 v1.1.0，后续开发沿 1.1 版本线继续；本轮不生成 zip 与桌面 app',
     ],
   },
@@ -737,6 +737,8 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     'general'
   )
   const [agentSkillCopied, setAgentSkillCopied] = useState(false)
+  const [agentControlEnabled, setAgentControlEnabled] = useState(true)
+  const [agentControlBusy, setAgentControlBusy] = useState(false)
   const [logs, setLogs] = useState<AppLog[]>([])
   const [logFilter, setLogFilter] = useState<'all' | 'info' | 'error'>('all')
   const [logFilePath, setLogFilePath] = useState('')
@@ -1066,6 +1068,24 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
     }
   }, [activeTab, loadLogs])
 
+  // Agent 标签页：读取本机控制开关状态
+  useEffect(() => {
+    if (activeTab !== 'agent') return
+    if (typeof api.getAgentControlStatus !== 'function') return
+    let cancelled = false
+    api
+      .getAgentControlStatus()
+      .then((status) => {
+        if (!cancelled) setAgentControlEnabled(Boolean(status.enabled))
+      })
+      .catch((error) => {
+        if (!cancelled) handleError(error, '加载 Agent 控制状态')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeTab])
+
   const handleCopyAgentSkill = async () => {
     const ok = await copyTextToClipboard(AGENT_SKILL_TEXT)
     if (ok) {
@@ -1073,6 +1093,22 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
       toast.success('Agent Skill 已复制到剪贴板')
     } else {
       toast.error('复制失败')
+    }
+  }
+
+  const handleToggleAgentControl = async () => {
+    if (typeof api.setAgentControlEnabled !== 'function' || agentControlBusy) return
+    setAgentControlBusy(true)
+    try {
+      const next = !agentControlEnabled
+      await api.setAgentControlEnabled(next)
+      setAgentControlEnabled(next)
+      toast.success(next ? '已开启本机 Agent 控制' : '已关闭本机 Agent 控制')
+    } catch (error) {
+      toast.error('切换 Agent 控制失败')
+      handleError(error, '切换 Agent 控制')
+    } finally {
+      setAgentControlBusy(false)
     }
   }
 
@@ -2898,8 +2934,9 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                           Agent 控制
                         </h3>
                         <p className="text-[12px] text-zinc-500 leading-relaxed">
-                          复制下方 Skill 交给 AI，让 AI 按约定边界控制正在运行的 JlocalMusic。
-                          当前先完成界面与 Skill 文本，具体命令行接口将在后续细化后接入。
+                          复制下方 Skill 交给 AI，让 AI 通过随软件提供的{' '}
+                          <code className="font-mono text-[11px] text-zinc-400">jlocal-cli</code>{' '}
+                          控制正在运行的 JlocalMusic。代码层只接受固定白名单命令。
                         </p>
                       </div>
                       <button
@@ -2918,13 +2955,37 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
                       </button>
                     </div>
 
+                    <div className="mb-4 flex items-center justify-between gap-3 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-medium text-zinc-200">允许本机 Agent 控制</p>
+                        <p className="text-[11px] text-zinc-500 leading-relaxed mt-0.5">
+                          开启后仅接受代码层白名单内的 jlocal-cli 命令；关闭后所有控制请求直接拒绝。
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 flex-shrink-0">
+                        <span className="text-[11px] text-zinc-500">
+                          {agentControlEnabled ? '已开启' : '已关闭'}
+                        </span>
+                        <ToggleSwitch
+                          checked={agentControlEnabled}
+                          onChange={() => void handleToggleAgentControl()}
+                          disabled={agentControlBusy}
+                          color={primaryColor}
+                          label="允许本机 Agent 控制"
+                        />
+                      </div>
+                    </div>
+
                     <div className="flex flex-wrap gap-2 mb-4">
                       {[
                         '只读查询',
                         '基础播放控制',
+                        '音量 / 进度控制',
+                        '播放模式切换',
                         '歌词 / mini 模式',
                         '禁止删除与写入',
                         '不触碰文件与代码',
+                        '代码层白名单',
                       ].map((label) => (
                         <span
                           key={label}
@@ -2953,8 +3014,9 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
 
                     <p className="mt-3 text-[11px] text-zinc-600 leading-relaxed">
                       权限范围：只允许查看歌单 / 搜索 / 播放指定歌曲或歌单 / 播放暂停 / 切歌 /
+                      音量与进度控制（含快进后退） / 切换顺序、单曲循环、随机、随机热播模式 /
                       打开歌词与切换歌词1、歌词2、歌词3 / 开关 mini
-                      模式；不开放任何删除、修改、文件访问或系统命令权限。
+                      模式；删除、写入、文件访问、系统命令及其他未列出的操作均在代码层直接拒绝。
                     </p>
                   </div>
                 </SettingCard>

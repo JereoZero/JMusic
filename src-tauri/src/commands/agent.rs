@@ -1,0 +1,39 @@
+use tauri::State;
+
+use super::common::ApiResponse;
+use crate::agent_control::{
+    AgentControlState, AgentControlStatus, AgentFrontendResponse, AGENT_CONTROL_SETTING_KEY,
+};
+use crate::database::Database;
+
+#[tauri::command]
+pub fn get_agent_control_status(
+    state: State<'_, AgentControlState>,
+) -> ApiResponse<AgentControlStatus> {
+    ApiResponse::ok(state.status())
+}
+
+#[tauri::command]
+pub async fn set_agent_control_enabled(
+    enabled: bool,
+    state: State<'_, AgentControlState>,
+    db: State<'_, Database>,
+) -> Result<ApiResponse<()>, String> {
+    let value = if enabled { "true" } else { "false" };
+    db.set_setting(AGENT_CONTROL_SETTING_KEY, value)
+        .await
+        .map_err(|e| e.to_string())?;
+    state.set_enabled(enabled);
+    Ok(ApiResponse::ok(()))
+}
+
+/// 前端执行完白名单命令后回传结果；只接受仍在等待队列中的 request_id。
+#[tauri::command]
+pub async fn agent_control_respond(
+    request_id: String,
+    response: AgentFrontendResponse,
+    state: State<'_, AgentControlState>,
+) -> Result<ApiResponse<()>, String> {
+    state.resolve(&request_id, response).await?;
+    Ok(ApiResponse::ok(()))
+}

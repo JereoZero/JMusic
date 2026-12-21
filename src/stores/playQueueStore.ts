@@ -92,8 +92,10 @@ interface PlayQueueStore extends PlayQueueState {
   unshuffleQueue: () => void
   /** 随机播放开关：开启切到 shuffle，关闭回到 list（mini 模式的随机按钮用） */
   toggleShuffle: () => void
-  // 合并档位：list → loop → shuffle → list 循环切换
+  // 合并档位：list → loop → shuffle → hot → list 循环切换
   cyclePlayMode: () => PlayMode
+  /** 直接切到指定播放模式，并同步随机队列的重排 / 还原 */
+  applyPlayMode: (mode: PlayMode) => PlayMode
 
   setLastSongPath: (path: string | null) => void
   setCurrentIndex: (index: number) => void
@@ -584,6 +586,23 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
         }
       },
 
+      applyPlayMode: (mode) => {
+        const { settings } = usePlayerSettingsStore.getState()
+        const previousMode = settings.playMode
+        if (previousMode === mode) return mode
+
+        if (mode === 'shuffle') {
+          get().shuffleQueue()
+        } else if (mode === 'hot') {
+          get().weightedShuffleQueue()
+        } else if (previousMode === 'shuffle' || previousMode === 'hot') {
+          // 离开随机 / 随机热播：恢复原始队列顺序
+          get().unshuffleQueue()
+        }
+        usePlayerSettingsStore.getState().setPlayMode(mode)
+        return mode
+      },
+
       cyclePlayMode: () => {
         const { settings } = usePlayerSettingsStore.getState()
         const mode = settings.playMode
@@ -591,17 +610,7 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
         const modeOrder: PlayMode[] = ['list', 'loop', 'shuffle', 'hot']
         const currentOrderIndex = modeOrder.indexOf(mode)
         const nextMode = modeOrder[(currentOrderIndex + 1) % modeOrder.length]
-
-        if (nextMode === 'shuffle') {
-          get().shuffleQueue()
-        } else if (nextMode === 'hot') {
-          get().weightedShuffleQueue()
-        } else if (mode === 'shuffle' || mode === 'hot') {
-          // 离开随机 / 随机热播：恢复原始队列顺序
-          get().unshuffleQueue()
-        }
-        usePlayerSettingsStore.getState().setPlayMode(nextMode)
-        return nextMode
+        return get().applyPlayMode(nextMode)
       },
 
       setLastSongPath: (path) => {
