@@ -28,10 +28,10 @@ cargo --version
 
 ## 2. 解压与构建
 
-建议解压到**纯英文路径**（例如 `D:\dev\JlocalMusic-0.11.1`），避免中文路径或空格带来不必要的麻烦。
+建议解压到**纯英文路径**（例如 `D:\dev\JlocalMusic-1.0.2`），避免中文路径或空格带来不必要的麻烦。
 
 ```powershell
-cd D:\dev\JlocalMusic-0.11.1
+cd D:\dev\JlocalMusic-1.0.2
 npm install
 npm run tauri:build
 ```
@@ -48,10 +48,10 @@ npm run tauri:build
 构建成功后，安装包在：
 
 ```
-src-tauri\target\release\bundle\nsis\JlocalMusic_0.11.1_x64-setup.exe
+src-tauri\target\release\bundle\nsis\JlocalMusic_1.0.2_x64-setup.exe
 ```
 
-（文件名可能是 `JlocalMusic_0.11.1_x64-setup.exe`，以实际输出为准。）
+（文件名可能是 `JlocalMusic_1.0.2_x64-setup.exe`，以实际输出为准。）
 
 ## 4. 常见问题
 
