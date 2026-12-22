@@ -9,6 +9,8 @@ All notable changes to JlocalMusic will be documented in this file.
 ### ✨ 变更
 
 - **歌手专辑筛选标签更紧凑**：`AlbumsView` 顶部「歌手：xxx」筛选胶囊缩小为 26px 高、11px 字号和 20px 关闭按钮，筛选栏上下留白收紧为 `pt-2 pb-1`，减少固定筛选区对滚动视口的挤占，同时保留与顶栏和侧边的间距
+- **精简「介绍」页并补充 AI 控制**：移除「不用先点一下软件」「封面按用途分三档清晰度」「整窗可拖」等次要说明，合并播放 / 搜索、歌单 / 批量操作、播放增强 / 系统集成；「特色功能」顶部新增「AI 控制」，概述 Agent 开关、Skill、`jlocal-cli` 能力与代码层白名单边界；「关于」简介改为「本地音乐播放器，支持歌词、mini 模式与 AI 白名单控制」
+- **清理用户可见版本历史**：从 `SettingsView` 版本历史与 README 版本历史移除「暂不打包」「不生成 zip / 桌面 app」「重新构建桌面 app」等开发过程描述，仅保留面向用户的功能变化
 - **版本号升级至 1.2.3**：同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / 开发文档；按要求本轮不打包，等待逐项测试反馈
 
 ## v1.2.2 (2026-12-22)

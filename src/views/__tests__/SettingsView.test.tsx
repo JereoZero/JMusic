@@ -268,6 +268,10 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByText(/窗口最大 1000×1000/)).toBeInTheDocument()
     expect(screen.getByText('主题色随专辑变')).toBeInTheDocument()
     expect(screen.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
+    expect(screen.getByText('AI 控制')).toBeInTheDocument()
+    expect(screen.getByText(/代码层白名单/)).toBeInTheDocument()
+    expect(screen.queryByText('整窗可拖')).toBeNull()
+    expect(screen.queryByText('封面按用途分三档清晰度')).toBeNull()
   })
 
   it('Agent 页展示 Skill 权限边界，一键复制包含禁止删除约束的 Skill 文本', async () => {

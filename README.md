@@ -225,23 +225,21 @@ This project uses the following open source libraries:
 ## 📝 Version History
 
 ### v1.2.3 (2026-12-22)
-> 🏷️ Compact artist filter chip + version bump (not packaged)
+> 🏷️ Compact filter chip + 📖 slimmer guide
 - 🏷️ **Compact artist filter chip** — the “歌手：xxx” chip now uses a 26px height, 11px text and a 20px clear button, with tighter vertical padding in the filter row so the scroll clipping line sits higher while keeping breathing room from the header and edges
-- 🏷️ **Version bumped to v1.2.3** — version metadata and docs synced; not packaged in this round
+- 📖 **Guide updated** — trimmed the basic usage and feature notes and added an AI control overview with its permission boundary
 ### v1.2.2 (2026-12-22)
 > 🎤 Artist album shortcut + 🏷️ version bump
 - 🎤 **Clickable artist album count** — the “N albums” pill on an artist page now opens the Albums view pre-filtered to that artist’s albums (including collaborations), with a removable “歌手：xxx” filter chip
 - 🪟 **Windows install icon cache refresh improved** — the NSIS hook now also refreshes the install directory and Start Menu folder so `jlocal.exe` in Explorer no longer falls back to a blank file icon
-- 🏷️ **Version bumped to v1.2.2** — version metadata and docs synced; not packaged in this round
 ### v1.2.1 (2026-12-21)
-> 🚫 UI song drag removed + 🪟 rounded Windows app icons (not packaged)
+> 🚫 UI song drag removed + 🪟 rounded Windows app icons
 - 🚫 **Song drag removed from the UI** — removed row dragging in song lists, dropping songs onto sidebar playlists / queue buttons, the player-bar queue drop target, and queue drop zones / drag-to-reorder handles; right-click menus and Add to Playlist / Queue buttons remain, as do queue remove / clear / keep-current actions; window dragging and external audio file drop import are unchanged
 - 🪟 **Windows app icon corners** — all icon PNGs, every `icon.iconset` image, `icon.icns` and all 7 `icon.ico` frames now share clean ~20% rounded transparent corners so Windows window / taskbar / installer icons no longer render square
 - 🧹 **Stale desktop shortcut icon fixed** — Windows caches exe icons by path, so manual desktop shortcuts could keep an old square icon after upgrading; an NSIS post-install hook (`src-tauri/nsis-hooks.nsh`) now calls `SHChangeNotify` for `jlocal.exe`, `jlocal-cli.exe` and shortcuts to refresh Explorer's icon cache automatically
 - 🔗 **`jlocal-cli` registered on PATH automatically** — on startup the app links the bundled CLI into `$HOME/.local/bin` (macOS / Linux, with shell PATH setup) or appends its install directory to the user PATH (Windows); new read-only `get_agent_cli_info` exposes path and registration status in Settings → Agent
 - 🧭 **Agent Skill embeds the full CLI path** — the generated Skill now starts with the absolute `jlocal-cli` path and rewrites every command example to that full path (quoted when needed), so the first call works without searching for the binary or reading source
 - 🖥️ **Crisp Windows 2K typography** — entrance animations now release their compositor layer after finishing instead of retaining `will-change` / `translateZ(0)`, restoring WebView2 ClearType subpixel antialiasing; Windows text also enables `optimizeLegibility` and kerning for sharper mixed Chinese / Latin text at 125% scaling
-- ⚙️ **Version bump to 1.2.1** — manifests, lockfiles, Settings version history and docs synced; no packaging build in this round
 
 ### v1.2.0 (2026-12-21)
 > 🤖 Agent auto-launch + 🧭 full interface navigation whitelist + 🎛️ main-UI actions + ⚙️ Settings version info
@@ -258,7 +256,7 @@ This project uses the following open source libraries:
 - 🎨 **Album-tinted surfaces everywhere** — `useAlbumSurfaceTheme` derives `--surface-0..3`, `--scrim` and `--scrim-soft` from the current album’s player-bar depth with a 320 ms transition; segmented controls, cards, menus, dialogs, modal scrims and the hidden-view notice now pick up the album hue instead of fixed blacks/greys
 - 🖼️ **Sidebar polish** — collapsed logo enlarged to 48 px to match the player-bar album cover; blank-area tooltip now reads “右键切换侧栏状态”
 - 🤖 **Settings → Agent & local whitelist control** — new Agent tab with permission badges, an on/off switch (default on) and one-click Skill copy; the Rust service listens only on `127.0.0.1` with a per-run random token, parses requests into a typed `AgentCommand` whitelist, and the frontend dispatches through the same whitelist. `jlocal-cli` exposes read-only queries, basic playback, volume, seek, play modes, lyrics 1/2/3 and mini mode; deletion, writes, file/code access and all unlisted commands or fields are rejected in code
-- 📈 **Verified** — 66 frontend test files / 595 tests, `npm run check` green; Rust 216 passed / 1 ignored, `jlocal-cli` 5 passed; no zip or desktop app generated for this round
+- 📈 **Verified** — 66 frontend test files / 595 tests, `npm run check` green; Rust 216 passed / 1 ignored, `jlocal-cli` 5 passed
 - 🪟 **Mini window limits & fullscreen fallback** — mini is capped at 1000×1000 (saved size, resize drag and resize correction all clamp); maximizing / going fullscreen in mini automatically exits back to the main layout, leaving fullscreen / maximized before restoring the normal window size; Windows double-click on the mini cover now exits reliably (window drag starts only after the pointer moves 6 px, so the click is no longer swallowed)
 - 🖱️ **Context menus trimmed** — removed “Copy Title - Artist” and “Copy File Path” from the song menu (copy path stays in Song Properties) and “Export as M3U…” from the playlist card menu (the detail toolbar export remains)
 - 📌 **Playlist picker anchored near the click** — the add-to-playlist popover measures its natural height and available space above / below the anchor; when neither side fits it stays next to the button and scrolls inside a capped height instead of jumping to the viewport edge
@@ -279,7 +277,7 @@ This project uses the following open source libraries:
 - 🪟 **Mini mode without flashes** — mini UI and normal UI mount only after the native window size actually changes; non-linear spring / inertia transitions for entering and leaving mini
 - 🎨 **Smooth track switching in all three lyric styles** — keep the previous cover/colors while loading, 520 ms color interpolation and 460 ms cover crossfade instead of flashing
 - 🎯 **Fixes** — “Back to current playback” button stays anchored at the bottom-right of the lyrics view; custom theme color opens a palette right beside its button (24 swatches + hex input) instead of the system picker at the window corner
-- 📈 **Verified** — 64 frontend test files / 574 tests, `npm run check` green; release app rebuilt as v1.0.2
+- 📈 **Verified** — 64 frontend test files / 574 tests, `npm run check` green
 
 ### v1.0.1 (2026-12-21)
 > 🖼️ Custom artist avatar covers + 🖱️ full bottom-left lyrics trigger + 🪟 mini / lyrics overlay / stability fixes
