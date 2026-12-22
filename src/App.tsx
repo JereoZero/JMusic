@@ -28,6 +28,7 @@ import {
 import * as api from './api/modules'
 import { createErrorHandler } from './utils/errorHandler'
 import { useDragRegion } from './hooks/useDragRegion'
+import { useBlankAreaContextHint } from './hooks/useBlankAreaContextHint'
 import { useCursorProbe } from './hooks/useCursorProbe'
 import { useMiniWindow } from './hooks/useMiniWindow'
 import { useMiniTransition } from './hooks/useMiniTransition'
@@ -222,6 +223,9 @@ function AppContent() {
 
   // 启用全局窗口拖动（macOS titleBarStyle=Overlay 模式）
   useDragRegion()
+
+  // 空白处右键：显示轻量提示，替代空操作 / WebView 原生右键菜单
+  useBlankAreaContextHint()
 
   // 未聚焦窗口的 hover 合成（macOS）：后端推送光标位置，这里补上 hover 反馈
   useCursorProbe()
