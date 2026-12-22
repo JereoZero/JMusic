@@ -9,6 +9,7 @@ import {
   isWinLyricsStyle,
   STYLE2_HERO_FONT_MAX,
   STYLE2_HERO_FONT_MIN,
+  STYLE2_IDLE_LINES,
   STYLE2_LYRICS_FOCUS_RATIO,
   STYLE2_NEXT_LINES,
   STYLE2_PREV_LINES,
@@ -80,13 +81,15 @@ describe('lyricsLayout', () => {
     expect(getHeroCharScale('，', 2, 0)).toBe(1)
   })
 
-  it('样式2 显示前 3 句 + 当前句 + 后 5 句，上下文更多以填充上下空间', () => {
+  it('样式2 显示前 3 句 + 当前句 + 后 5 句，初始无当前行时显示 12 行', () => {
     expect(STYLE2_PREV_LINES).toBe(3)
     expect(STYLE2_NEXT_LINES).toBe(5)
+    expect(STYLE2_IDLE_LINES).toBe(12)
     expect(getStyle2VisibleRange(0, 20)).toEqual({ start: 0, end: 5 })
     expect(getStyle2VisibleRange(8, 20)).toEqual({ start: 5, end: 13 })
     expect(getStyle2VisibleRange(19, 20)).toEqual({ start: 16, end: 19 })
-    expect(getStyle2VisibleRange(-1, 10)).toEqual({ start: 0, end: 4 })
+    expect(getStyle2VisibleRange(-1, 20)).toEqual({ start: 0, end: 11 })
+    expect(getStyle2VisibleRange(-1, 8)).toEqual({ start: 0, end: 7 })
     expect(getStyle2VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
   })
 })

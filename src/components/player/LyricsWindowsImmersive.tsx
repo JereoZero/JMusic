@@ -39,6 +39,8 @@ export interface LyricsWindowsImmersiveProps {
   controls: ReactNode
   actions?: ReactNode
   styleSwitcher?: ReactNode
+  /** 由 LyricsView 统一渲染的右上角样式切换 + 退出按钮，确保三套样式位置一致 */
+  topControls?: ReactNode
   fontMenuPortal: ReactNode
 }
 
@@ -78,6 +80,7 @@ export default function LyricsWindowsImmersive({
   controls,
   actions,
   styleSwitcher,
+  topControls,
   fontMenuPortal,
 }: LyricsWindowsImmersiveProps) {
   const isFx = variant === 'fx'
@@ -213,30 +216,8 @@ export default function LyricsWindowsImmersive({
       </div>
 
       {/* 样式3（flat-fx）：去掉顶栏，避免和 macOS 左上角红黄绿系统按钮重叠；
-          样式切换与退出按钮移到右上角悬浮，Windows 下由 CSS 自动下移避开窗口控制键 */}
-      {isFx && (
-        <div
-          data-no-drag
-          className="lyrics-flat-top-controls absolute right-5 top-3 z-30 flex items-center gap-2"
-        >
-          <span className="text-[9px] font-black tracking-[0.20em]" style={{ color: accentText }}>
-            LIQUID FX
-          </span>
-          {styleSwitcher}
-          <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
-            <button
-              type="button"
-              data-no-drag
-              onClick={onExit}
-              aria-label="退出全屏歌词"
-              className="lg-glass flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 transition-[background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-            >
-              <Minimize2 size={14} />
-              退出
-            </button>
-          </Tooltip>
-        </div>
-      )}
+          样式切换与退出按钮改用与样式1 / 样式2 相同的固定位置控件组 */}
+      {isFx && topControls}
 
       <div className="relative z-10 flex h-full flex-col px-6 pb-4 pt-4">
         {/* 2. 样式2 的液态玻璃顶栏；样式3 已用右上角悬浮控件替代 */}

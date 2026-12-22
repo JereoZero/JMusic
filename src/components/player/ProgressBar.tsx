@@ -13,9 +13,12 @@ interface ProgressBarProps {
   onSeek: (time: number) => void
   /** 可选进度条强调色；不传时沿用主题色（沉浸歌词播放条传专辑强调色以保持配色统一） */
   accentColor?: string
+  /** minimal：只显示一条细线（样式2 平面歌词用），隐藏时间文字、滑块与终点圆点 */
+  variant?: 'default' | 'minimal'
 }
 
-function ProgressBar({ duration, onSeek, accentColor }: ProgressBarProps) {
+function ProgressBar({ duration, onSeek, accentColor, variant = 'default' }: ProgressBarProps) {
+  const isMinimal = variant === 'minimal'
   const progressRef = useRef<HTMLDivElement>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [displayTime, setDisplayTime] = useState(0)
@@ -286,10 +289,12 @@ function ProgressBar({ duration, onSeek, accentColor }: ProgressBarProps) {
   }, [isDragging, duration, handleSeek])
 
   return (
-    <div className="w-full flex items-center gap-2">
-      <span className="text-[11px] text-zinc-500 w-10 text-right select-none tabular-nums">
-        {formatDuration(displayTime)}
-      </span>
+    <div className={cn('w-full flex items-center', isMinimal ? 'gap-0' : 'gap-2')}>
+      {!isMinimal && (
+        <span className="text-[11px] text-zinc-500 w-10 text-right select-none tabular-nums">
+          {formatDuration(displayTime)}
+        </span>
+      )}
       <div
         ref={progressRef}
         className="flex-1 h-6 flex items-center cursor-pointer group py-2 -my-2 rounded"
@@ -308,7 +313,7 @@ function ProgressBar({ duration, onSeek, accentColor }: ProgressBarProps) {
         <div
           className={cn(
             'w-full rounded-full relative transition-[height] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-            isDragging || isWheelPending ? 'h-1.5' : 'h-1 group-hover:h-1.5'
+            isMinimal ? 'h-[2px]' : isDragging || isWheelPending ? 'h-1.5' : 'h-1 group-hover:h-1.5'
           )}
           style={{
             backgroundColor: 'var(--track-bg)',
@@ -319,28 +324,34 @@ function ProgressBar({ duration, onSeek, accentColor }: ProgressBarProps) {
             className="h-full rounded-full relative"
             style={{ ...trackStyle, width: `${progress}%` }}
           >
-            <div
-              className={cn(
-                'absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full',
-                'shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
-                'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                isDragging || isWheelPending
-                  ? 'opacity-100 scale-110'
-                  : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'
-              )}
-              style={thumbStyle}
-            />
+            {!isMinimal && (
+              <div
+                className={cn(
+                  'absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full',
+                  'shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
+                  'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                  isDragging || isWheelPending
+                    ? 'opacity-100 scale-110'
+                    : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'
+                )}
+                style={thumbStyle}
+              />
+            )}
           </div>
-          {/* M3 Expressive 进度条的 stop indicator：轨道末端的小圆点 */}
-          <div
-            className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full"
-            style={{ backgroundColor: 'var(--surface-3)' }}
-          />
+          {/* M3 Expressive 进度条的 stop indicator：轨道末端的小圆点（极简单线模式不显示） */}
+          {!isMinimal && (
+            <div
+              className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full"
+              style={{ backgroundColor: 'var(--surface-3)' }}
+            />
+          )}
         </div>
       </div>
-      <span className="text-[11px] text-zinc-500 w-10 select-none tabular-nums">
-        {formatDuration(duration)}
-      </span>
+      {!isMinimal && (
+        <span className="text-[11px] text-zinc-500 w-10 select-none tabular-nums">
+          {formatDuration(duration)}
+        </span>
+      )}
     </div>
   )
 }

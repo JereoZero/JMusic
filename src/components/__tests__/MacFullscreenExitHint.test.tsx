@@ -53,7 +53,7 @@ describe('MacFullscreenExitHint', () => {
     delete document.documentElement.dataset[MAC_FULLSCREEN_ATTR]
   })
 
-  it('全屏时悬停顶栏空白显示「退出全屏」，双击调用 setFullscreen(false)', async () => {
+  it('全屏时悬停顶栏空白显示「双击退出全屏」，双击调用 setFullscreen(false)', async () => {
     render(<Harness />)
     await flushEffects()
 
@@ -61,7 +61,7 @@ describe('MacFullscreenExitHint', () => {
 
     const blank = screen.getByTestId('blank')
     fireEvent.mouseMove(blank, { clientX: 120, clientY: 28 })
-    expect(screen.getByRole('tooltip')).toHaveTextContent('退出全屏')
+    expect(screen.getByRole('tooltip')).toHaveTextContent('双击退出全屏')
 
     fireEvent.doubleClick(blank, { clientX: 120, clientY: 28 })
     await flushEffects()

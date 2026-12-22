@@ -465,6 +465,17 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       const container = lyricsContainerRef.current
       if (!container) return
 
+      // 还没有当前行（未开始播放 / 第一句时间戳之前）：把已渲染歌词整块居中，
+      // 避免残留上一首的位移把开头几行顶出可视区。
+      if (lineIndex < 0) {
+        const content = contentRef.current
+        const contentHeight = content?.offsetHeight ?? 0
+        autoOffsetRef.current = Math.max(0, (container.clientHeight - contentHeight) / 2)
+        if (resetManual) manualOffsetRef.current = 0
+        applyTransform(transition)
+        return
+      }
+
       // ref 可能因 motion.div 设置时机问题为 null，用 querySelector 兜底
       let line: HTMLElement | null = currentLineRef.current
       if (!line) {
@@ -717,10 +728,6 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const artistNames = parseArtists(currentSong.artist)
   const artist = artistNames.length ? artistNames.join(' / ') : '未知歌手'
   const songDuration = (duration && duration > 0 ? duration : currentSong.duration) || 0
-  const lyricProgress =
-    lyricLines.length > 1
-      ? Math.max(0, Math.min(1, Math.max(0, lineIndex) / (lyricLines.length - 1)))
-      : 0
 
   /** 标准歌词界面的简洁字号调节：只保留一个减号和一个加号，正常 / 沉浸模式共用 */
   const renderFontSizeControls = (variant: 'classic' | 'flat' | 'normal') => {
@@ -767,15 +774,15 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     )
   }
 
-  /** 放大歌词界面风格切换：一排小圆点，放右上角；后续新格式只追加选项 */
-  const renderImmersiveStyleDots = () => (
+  /** 放大歌词界面风格切换：一排小圆点，三套样式固定在同一个右上角控件组里 */
+  const renderImmersiveStyleDots = (flat = false) => (
     <div
       role="group"
       aria-label="放大歌词界面风格"
       data-no-drag
       className={cn(
         'relative flex items-center gap-0.5 rounded-full p-1',
-        immersiveStyle === 'windows' ? 'border border-white/15 bg-black/20' : 'lg-glass'
+        flat ? 'border border-white/15 bg-black/20' : 'lg-glass'
       )}
     >
       {IMMERSIVE_STYLE_OPTIONS.map((option) => {
@@ -798,7 +805,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                 )}
                 style={
                   active
-                    ? immersiveStyle === 'windows'
+                    ? flat
                       ? { backgroundColor: immersiveAccent }
                       : {
                           backgroundColor: immersiveAccent,
@@ -813,6 +820,39 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       })}
     </div>
   )
+
+  /**
+   * 三套沉浸歌词共用的右上角控件组：样式切换 + 退出全屏。
+   * 统一尺寸 / 间距 / 锚点，只按当前样式切换玻璃或平面材质，避免 1 / 2 / 3 切换时按钮跳位。
+   */
+  const renderImmersiveTopControls = (surface: 'glass' | 'flat') => {
+    const flat = surface === 'flat'
+    return (
+      <div
+        data-no-drag
+        className="lyrics-immersive-top-controls lyrics-flat-top-controls absolute right-6 top-5 z-30 flex items-center gap-2"
+      >
+        {renderImmersiveStyleDots(flat)}
+        <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
+          <button
+            type="button"
+            data-no-drag
+            onClick={handleExitImmersive}
+            aria-label="退出全屏歌词"
+            className={cn(
+              'flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-white/85 transition-[background-color,border-color,transform] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+              flat
+                ? 'border border-white/15 bg-black/20 hover:bg-white/12 hover:text-white'
+                : 'lg-glass border border-white/20 hover:bg-white/12 hover:text-white'
+            )}
+          >
+            <Minimize2 size={14} />
+            <span>退出</span>
+          </button>
+        </Tooltip>
+      </div>
+    )
+  }
 
   /** 歌词滚动区：正常歌词页与沉浸全屏共用同一套 DOM 引用 / 滚轮 / 点击 / 右键逻辑 */
   const renderLyricsPane = (variant: 'normal' | 'classic' | 'windows' | 'flat-fx') => {
@@ -900,65 +940,20 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
           </>
         )}
 
-        {winStyle && (
-          <>
-            {/* 样式2 保留顶部信息条；样式3 去掉顶栏，避免与 macOS 左上角系统按钮冲突 */}
-            {!fxStyle && (
-              <div
-                className="pointer-events-none relative z-20 flex h-[50px] flex-shrink-0 items-center justify-between border-b px-6"
-                style={{
-                  backgroundColor: 'rgba(255, 255, 255, 0.035)',
-                  borderColor: 'rgba(255, 255, 255, 0.15)',
-                }}
-              >
-                <div className="flex items-center gap-2.5">
-                  <span
-                    aria-hidden="true"
-                    className="h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/40"
-                    style={{ backgroundColor: immersiveAccent }}
-                  />
-                  <span className="text-[10px] font-black tracking-[0.20em] text-white/72">
-                    LYRICS
-                  </span>
-                  <span aria-hidden="true" className="h-3 w-px bg-white/15" />
-                  <span className="text-[10px] tabular-nums tracking-[0.08em] text-white/45">
-                    第 {Math.max(1, lineIndex + 1)} / {Math.max(1, lyricLines.length)} 行
-                  </span>
-                </div>
-                <span className="relative rounded-full border border-white/20 bg-white/[0.06] px-2.5 py-1 text-[9px] font-bold tracking-[0.20em] text-white/72">
-                  FLAT
-                </span>
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-x-6 bottom-[-1px] h-[2px] overflow-hidden rounded-full bg-white/[0.08]"
-                >
-                  <div
-                    className="h-full rounded-full transition-[width] duration-500 ease-out"
-                    style={{
-                      width: `${lyricProgress * 100}%`,
-                      background: `linear-gradient(90deg, transparent, ${immersiveAccent})`,
-                      boxShadow: `0 0 10px ${immersiveAccentGlow}`,
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-            <div
-              className="pointer-events-none relative z-20 order-last flex h-10 flex-shrink-0 items-center justify-between border-t px-6"
-              style={{
-                backgroundColor: fxStyle ? undefined : 'rgba(255, 255, 255, 0.03)',
-                backgroundImage: fxStyle
-                  ? 'linear-gradient(to top, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015))'
-                  : undefined,
-                borderColor: 'rgba(255, 255, 255, 0.12)',
-              }}
-            >
-              <span className="text-[10px] tracking-[0.06em] text-white/38">
-                滚轮浏览 · 点击歌词跳转 · 右键调节字号与偏移
-              </span>
-              <span className="text-[10px] font-black tracking-[0.16em] text-white/28">JLOCAL</span>
-            </div>
-          </>
+        {winStyle && fxStyle && (
+          <div
+            className="pointer-events-none relative z-20 order-last flex h-10 flex-shrink-0 items-center justify-between border-t px-6"
+            style={{
+              backgroundImage:
+                'linear-gradient(to top, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015))',
+              borderColor: 'rgba(255, 255, 255, 0.12)',
+            }}
+          >
+            <span className="text-[10px] tracking-[0.06em] text-white/38">
+              滚轮浏览 · 点击歌词跳转 · 右键调节字号与偏移
+            </span>
+            <span className="text-[10px] font-black tracking-[0.16em] text-white/28">JLOCAL</span>
+          </div>
         )}
 
         <div
@@ -1563,7 +1558,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         lyricsPane: renderLyricsPane(immersiveStyle),
         controls: renderFontSizeControls(isFx ? 'classic' : 'flat'),
         actions: renderImmersiveActions(true, !isFx),
-        styleSwitcher: renderImmersiveStyleDots(),
+        topControls: renderImmersiveTopControls(isFx ? 'glass' : 'flat'),
         fontMenuPortal,
       }
       return createPortal(
@@ -2090,29 +2085,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
           {renderFontSizeControls('classic')}
         </div>
 
-        {/* 右上角：歌词格式小圆点 + 玻璃胶囊退出全屏（回到正常歌词页） */}
-        <div
-          className="lyrics-immersive-top-controls absolute right-[4.5vw] top-6 z-30 flex items-center gap-2.5"
-          data-no-drag
-        >
-          {renderImmersiveStyleDots()}
-          <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
-            <button
-              type="button"
-              data-no-drag
-              onClick={handleExitImmersive}
-              aria-label="退出全屏歌词"
-              className="lg-glass relative group flex h-10 items-center gap-2.5 rounded-full pl-4 pr-1.5 text-white/80 transition-[color,background-color,transform] duration-200 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-            >
-              <span className="text-[10px] font-semibold tracking-[0.18em] text-white/50 transition-colors duration-200 group-hover:text-white/80">
-                ESC
-              </span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-white/10">
-                <Minimize2 size={15} />
-              </span>
-            </button>
-          </Tooltip>
-        </div>
+        {/* 右上角：三套样式共用的固定控件组（样式切换 + 退出全屏） */}
+        {renderImmersiveTopControls('glass')}
 
         {fontMenuPortal}
       </div>,

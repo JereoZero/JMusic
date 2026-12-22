@@ -247,6 +247,13 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.3.2 (2026-12-22)
+> 🎤 Fixed-position style switcher across all three lyric styles + 🎨 flat style 2 controls & single-line progress + 🎲 random blank-area context hints
+- 🎤 **Unified top-right controls across lyric styles** — the 1 / 2 / 3 style dots and Exit button now share the same fixed top-right position and size in all three immersive lyric styles, so they no longer jump around when switching
+- 🎨 **Flat style 2 refinement** — removed the top info bar and bottom hint bar to give lyrics the full stage; enlarged the bottom control cluster, flattened the album cover and play/pause button, and reduced the progress bar to a single thin line
+- 📝 **More initial lyric lines in style 2** — before playback reaches the first timestamp, style 2 now shows up to 12 lines instead of 5, centered vertically
+- 🎲 **Random blank-area right-click hints** — the hint now starts with “JlocalMusic 就想简单听个歌怎么了？” and expands into a 39-entry pool of playful tips; each right-click replaces the hint in the same spot, staying about 0.5s longer
+- 🪟 **macOS fullscreen hint wording** — the top-bar tooltip now reads “双击退出全屏”; double-clicking exits fullscreen just like Esc
 ### v1.3.1 (2026-12-22)
 > 🪟 Mini remembers its own position, size, lyrics and now-playing list + native context menu + now-playing drawer; 🎤 immersive lyrics polish; 🪟 Windows header lifted with square window controls; 🖱️ playlist / artist / album context actions
 - 🪟 **Mini mode memory decoupled from the main window** — remembers its own size, position, lyrics toggle and now-playing list toggle; exiting restores the main window's original position before resizing so it no longer gets pushed left when mini was docked on the right

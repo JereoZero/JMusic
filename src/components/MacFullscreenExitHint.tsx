@@ -15,8 +15,8 @@ interface HintPosition {
 
 /**
  * macOS 全屏时的顶栏退出提示：
- * - 鼠标移到顶栏空白处（非按钮 / 输入框）时，在光标附近显示「退出全屏」
- * - 双击同一空白处调用系统 setFullscreen(false) 退出全屏
+ * - 鼠标移到顶栏空白处（非按钮 / 输入框）时，在光标附近显示「双击退出全屏」
+ * - 双击同一空白处调用系统 setFullscreen(false) 退出全屏（等同于 Esc 退出全屏）
  *
  * 通过 <html data-mac-fullscreen> 把状态同步给 useDragRegion，
  * 全屏时跳过窗口拖动，避免按下即拖动吞掉双击。
@@ -135,7 +135,7 @@ export default function MacFullscreenExitHint() {
 
   if (!isMacOS || !fullscreen || !hint) return null
 
-  const left = Math.max(8, Math.min(hint.x + 14, window.innerWidth - 86))
+  const left = Math.max(8, Math.min(hint.x + 14, window.innerWidth - 112))
   const top = Math.max(8, Math.min(hint.y + 18, window.innerHeight - 36))
 
   return createPortal(

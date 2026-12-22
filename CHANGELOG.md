@@ -2,6 +2,20 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.3.2 (2026-12-22)
+
+> 三套沉浸歌词控件统一固定位置；样式2平面化底部控制条与单线进度条、初始歌词行数增加；空白右键随机调侃提示池；macOS 全屏提示改为「双击退出全屏」
+
+### ✨ 优化
+
+- **macOS 全屏顶栏双击退出**：提示文案 `MAC_FULLSCREEN_EXIT_HINT_TEXT` 改为「双击退出全屏」，光标附近的提示水平边界同步放宽；双击顶栏空白处仍调用 `setFullscreen(false)`，与 Esc 退出全屏效果一致
+- **沉浸歌词样式 2 平面化**：`renderLyricsPane` 去掉样式 2 顶部 `LYRICS / 行数 / FLAT` 信息条与底部「滚轮浏览…」提示条，歌词视口占满整块舞台；`LyricsFlatImmersive` 底部控制条由 `h-10` 弱化胶囊条改为 `h-16` 平面控制区：去掉底框 / 玻璃边，专辑封面放大为 `48×48` 直角小方块，播放 / 暂停放大为 `48×48` 纯色块，上一首 / 下一首 `40×40`；`ProgressBar` 新增 `variant="minimal"`，只渲染 `2px` 单线进度条（保留点击 / 拖拽 / 滚轮 / 键盘 seek，隐藏时间文字、滑块与终点圆点）
+- **三套沉浸歌词顶部控件统一**：`LyricsView` 新增 `renderImmersiveTopControls(surface)`，样式切换圆点 + 「退出」按钮共用 `.lyrics-immersive-top-controls`（`right-6 top-5`，Windows 下仍由 CSS 下移到 `44px`）及同一尺寸 / 间距，样式 2 用平面材质、样式 1 / 3 用玻璃材质；移除样式 2 的 `FLAT`、样式 3 的 `LIQUID FX` 装饰标签及各自独立的顶栏 / 悬浮控件
+- **样式 2 初始歌词行数**：`STYLE2_IDLE_LINES = 12`，`getStyle2VisibleRange(-1, total)` 由 5 行增加到最多 12 行；`syncCurrentLineTransform` 在 `lineIndex < 0` 时按内容高度将歌词整体垂直居中，避免残留上一首位移
+- **空白区域右键随机提示**：`useBlankAreaContextHint` 首条提示改为「JlocalMusic 就想简单听个歌怎么了？」，整理用户提供的 16 条文案并新增 22 条同风格调侃 / 用法提示，共 39 条词池；新增 `pickBlankAreaContextHint()` 随机抽取且避免连续重复；提示停留时长由 `1800ms` 增至 `2300ms`（约 +0.5s），复用 sonner `id: 'blank-area-context-hint'` 在同一位置替换
+- **版本号升级至 1.3.2**：同步 `package.json`、`package-lock.json` 根包、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / README-zh / 开发文档
+- **验证**：`npm run check` 通过；全量 Vitest 76 文件 / 680 项通过
+
 ## v1.3.1 (2026-12-22)
 
 > mini 独立记忆窗口位置/尺寸与底部面板、原生右键菜单与正在播放列表；三套沉浸歌词微调；Windows 顶栏上移与方块三键；歌单/歌手/专辑卡片右键批量操作

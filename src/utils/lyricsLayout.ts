@@ -99,13 +99,16 @@ export function getHeroCharScale(char: string, charIndex: number, lineIndex: num
 export const STYLE2_PREV_LINES = 3
 export const STYLE2_NEXT_LINES = 5
 
+/** 样式2 尚无当前行（未开始播放 / 首句时间戳之前）时的初始同屏行数 */
+export const STYLE2_IDLE_LINES = 12
+
 /** 样式2 只渲染当前句附近的有限行，避免整首歌词参与布局 */
 export function getStyle2VisibleRange(
   lineIndex: number,
   total: number
 ): { start: number; end: number } {
   if (total <= 0) return { start: 0, end: -1 }
-  if (lineIndex < 0) return { start: 0, end: Math.min(total - 1, STYLE2_NEXT_LINES - 1) }
+  if (lineIndex < 0) return { start: 0, end: Math.min(total - 1, STYLE2_IDLE_LINES - 1) }
   return {
     start: Math.max(0, lineIndex - STYLE2_PREV_LINES),
     end: Math.min(total - 1, lineIndex + STYLE2_NEXT_LINES),

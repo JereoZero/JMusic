@@ -6,7 +6,7 @@ export const MAC_FULLSCREEN_ATTR = 'macFullscreen'
 /** 顶栏空白区域高度（与 ViewHeader 的 h-[72px] 对齐） */
 export const MAC_FULLSCREEN_EXIT_HINT_ZONE_PX = 72
 
-export const MAC_FULLSCREEN_EXIT_HINT_TEXT = '退出全屏'
+export const MAC_FULLSCREEN_EXIT_HINT_TEXT = '双击退出全屏'
 
 /**
  * 判断鼠标是否位于 macOS 全屏时「顶栏可退出全屏的空白处」：
