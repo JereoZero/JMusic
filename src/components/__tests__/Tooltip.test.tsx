@@ -158,4 +158,58 @@ describe('Tooltip', () => {
       vi.useRealTimers()
     }
   })
+
+  it('supports side="left" vertically centered beside the anchor', () => {
+    mockAnchorRect({ left: 900, top: 400, right: 924, bottom: 424, width: 24, height: 24 })
+    render(
+      <Tooltip label="样式1" side="left" align="center">
+        <button>圆点</button>
+      </Tooltip>
+    )
+
+    const tip = screen.getByRole('tooltip')
+    fireEvent.mouseEnter(screen.getByRole('button'))
+
+    expect(tip.style.left).toBe('894px')
+    expect(tip.style.top).toBe('412px')
+    expect(tip.style.transform).toBe('translate(-100%, -50%)')
+  })
+
+  it('waits for the configured delay before showing and cancels on leave', () => {
+    vi.useFakeTimers()
+    try {
+      mockAnchorRect({ left: 300, top: 100, right: 400, bottom: 136, width: 100, height: 36 })
+      render(
+        <Tooltip label="这么装 你也要学English？" delay={900}>
+          <button>English</button>
+        </Tooltip>
+      )
+
+      const tip = screen.getByRole('tooltip')
+      const btn = screen.getByRole('button')
+      fireEvent.mouseEnter(btn)
+      expect(tip.className).toContain('opacity-0')
+      act(() => {
+        vi.advanceTimersByTime(899)
+      })
+      expect(tip.className).toContain('opacity-0')
+
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(tip.className).toContain('opacity-100')
+
+      // 再次悬停后立刻离开：未到延迟时间不得显示
+      fireEvent.mouseLeave(btn)
+      expect(tip.className).toContain('opacity-0')
+      fireEvent.mouseEnter(btn)
+      fireEvent.mouseLeave(btn)
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(tip.className).toContain('opacity-0')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

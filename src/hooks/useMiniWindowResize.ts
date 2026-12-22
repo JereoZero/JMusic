@@ -6,8 +6,10 @@ import {
   MINI_MAX_WINDOW_SIZE,
   MINI_MIN_WINDOW_SIZE,
   saveMiniPosition,
+  MINI_QUEUE_EXTENT,
   saveMiniSize,
 } from './useMiniWindow'
+import { useMiniQueueStore } from '../stores/miniQueueStore'
 import {
   computeMiniResizeFrame,
   type MiniResizeFrame,
@@ -56,7 +58,8 @@ async function flush(state: DragState): Promise<void> {
         Math.max(MINI_MIN_WINDOW_SIZE, Math.round(frame.side))
       )
       if (Number.isFinite(side) && side > 0) {
-        await win.setSize(new LogicalSize(side, side))
+        const extent = useMiniQueueStore.getState().open ? MINI_QUEUE_EXTENT : 0
+        await win.setSize(new LogicalSize(side, side + extent))
       }
     }
   } catch (e) {
@@ -202,9 +205,10 @@ export function useMiniWindowResize() {
             return
           }
           state.scale = scale
+          // 队列打开时窗口高度 = 专辑边长 + 列表面板高度，因此以宽度作为专辑边长
           state.startSide = Math.min(
             MINI_MAX_WINDOW_SIZE,
-            Math.max(MINI_MIN_WINDOW_SIZE, Math.round(Math.min(size.width, size.height) / scale))
+            Math.max(MINI_MIN_WINDOW_SIZE, Math.round(size.width / scale))
           )
           state.startPos = { x: position.x, y: position.y }
           state.lastSide = state.startSide

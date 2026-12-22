@@ -2,10 +2,14 @@ import { describe, it, expect } from 'vitest'
 import {
   computeLyricsViewportAnchor,
   computeStyle2HeroFontSize,
+  computeStyle4HeroFontSize,
   estimateLyricUnits,
   FLAT_HERO_VARIANTS,
   getHeroCharScale,
   getStyle2VisibleRange,
+  getStyle3VisibleRange,
+  getStyle4VisibleRange,
+  getWildCharScale,
   isWinLyricsStyle,
   STYLE2_HERO_FONT_MAX,
   STYLE2_HERO_FONT_MIN,
@@ -13,6 +17,16 @@ import {
   STYLE2_LYRICS_FOCUS_RATIO,
   STYLE2_NEXT_LINES,
   STYLE2_PREV_LINES,
+  STYLE3_IDLE_LINES,
+  STYLE3_NEXT_LINES,
+  STYLE3_PREV_LINES,
+  STYLE4_HERO_FONT_MAX,
+  STYLE4_HERO_FONT_MIN,
+  STYLE4_IDLE_LINES,
+  STYLE4_LYRICS_FOCUS_RATIO,
+  STYLE4_NEXT_LINES,
+  STYLE4_PREV_LINES,
+  WILD_HERO_VARIANTS,
   WIN_LYRICS_FOCUS_RATIO,
 } from '../lyricsLayout'
 
@@ -22,11 +36,15 @@ describe('lyricsLayout', () => {
     expect(STYLE2_LYRICS_FOCUS_RATIO).toBeCloseTo(0.42)
     expect(isWinLyricsStyle('windows')).toBe(true)
     expect(isWinLyricsStyle('flat-fx')).toBe(true)
+    expect(isWinLyricsStyle('wild')).toBe(true)
     expect(isWinLyricsStyle('classic')).toBe(false)
 
     // 600px 高的歌词视口：样式2 当前句落在 252px，样式3 落在 180px
     expect(computeLyricsViewportAnchor(600, true, 'windows')).toBeCloseTo(252)
     expect(computeLyricsViewportAnchor(600, true, 'flat-fx')).toBeCloseTo(180)
+    expect(computeLyricsViewportAnchor(600, true, 'wild')).toBeCloseTo(
+      600 * STYLE4_LYRICS_FOCUS_RATIO
+    )
     // 样式1、普通歌词页仍为垂直居中
     expect(computeLyricsViewportAnchor(600, true, 'classic')).toBe(300)
     expect(computeLyricsViewportAnchor(600, false, 'windows')).toBe(300)
@@ -91,5 +109,54 @@ describe('lyricsLayout', () => {
     expect(getStyle2VisibleRange(-1, 20)).toEqual({ start: 0, end: 11 })
     expect(getStyle2VisibleRange(-1, 8)).toEqual({ start: 0, end: 7 })
     expect(getStyle2VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
+  })
+})
+
+describe('样式3 / 样式4 聚焦布局', () => {
+  it('样式3 只保留当前句前后各 1 句，初始为 4 行', () => {
+    expect(STYLE3_PREV_LINES).toBe(1)
+    expect(STYLE3_NEXT_LINES).toBe(1)
+    expect(STYLE3_IDLE_LINES).toBe(4)
+    expect(getStyle3VisibleRange(8, 20)).toEqual({ start: 7, end: 9 })
+    expect(getStyle3VisibleRange(0, 20)).toEqual({ start: 0, end: 1 })
+    expect(getStyle3VisibleRange(19, 20)).toEqual({ start: 18, end: 19 })
+    expect(getStyle3VisibleRange(-1, 20)).toEqual({ start: 0, end: 3 })
+    expect(getStyle3VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
+  })
+
+  it('样式4 比样式2更聚焦：前 1 句 + 当前句 + 后 2 句，初始 6 行', () => {
+    expect(STYLE4_PREV_LINES).toBe(1)
+    expect(STYLE4_NEXT_LINES).toBe(2)
+    expect(STYLE4_IDLE_LINES).toBe(6)
+    expect(getStyle4VisibleRange(8, 20)).toEqual({ start: 7, end: 10 })
+    expect(getStyle4VisibleRange(0, 20)).toEqual({ start: 0, end: 2 })
+    expect(getStyle4VisibleRange(19, 20)).toEqual({ start: 18, end: 19 })
+    expect(getStyle4VisibleRange(-1, 20)).toEqual({ start: 0, end: 5 })
+  })
+
+  it('样式4 当前歌词字号比样式2更大，并受上下限约束', () => {
+    const short4 = computeStyle4HeroFontSize('你好', 1400, 900)
+    const short2 = computeStyle2HeroFontSize('你好', 1400, 900)
+    expect(short4).toBeGreaterThan(short2)
+    expect(short4).toBeLessThanOrEqual(STYLE4_HERO_FONT_MAX)
+    expect(computeStyle4HeroFontSize('很长的歌词'.repeat(20), 800, 400)).toBeGreaterThanOrEqual(
+      STYLE4_HERO_FONT_MIN
+    )
+    expect(Number.isFinite(computeStyle4HeroFontSize('', 0, 0))).toBe(true)
+  })
+
+  it('样式4 使用更夸张的字体倾角与逐字缩放范围', () => {
+    expect(WILD_HERO_VARIANTS.length).toBeGreaterThanOrEqual(4)
+    for (const variant of WILD_HERO_VARIANTS) {
+      expect(variant.font).toMatch(/^'JLocal (Smiley Sans|ZCOOL KuaiLe)'/)
+      expect(Math.abs(variant.rotate)).toBeGreaterThanOrEqual(2.5)
+    }
+    const scales = Array.from('环太平洋四周').map((ch, i) => getWildCharScale(ch, i, 0))
+    for (const scale of scales) {
+      expect(scale).toBeGreaterThanOrEqual(0.9)
+      expect(scale).toBeLessThanOrEqual(1.124)
+    }
+    expect(new Set(scales).size).toBeGreaterThan(1)
+    expect(getWildCharScale(' ', 1, 0)).toBe(1)
   })
 })

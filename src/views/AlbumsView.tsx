@@ -31,6 +31,7 @@ import { useArtistAvatar } from '../hooks/useArtistAvatar'
 import {
   ALBUM_SORT_OPTIONS,
   albumKeyOfSong,
+  albumBelongsToArtist,
   filterAlbums,
   groupSongsByAlbum,
   sortAlbums,
@@ -44,7 +45,6 @@ import {
   filterArtists,
   groupSongsByArtist,
   parseArtists,
-  songBelongsToArtist,
   sortArtists,
   type Artist,
   type ArtistSortKey,
@@ -189,6 +189,7 @@ const CoverCard = memo(function CoverCard({
     <div
       className={cn('group relative rounded-[18px]', isLocateTarget && 'song-locate-pulse')}
       data-entity-key={locateKey}
+      data-context-hint={onContextMenu ? 'true' : undefined}
       onContextMenu={onContextMenu}
     >
       <div className="relative">
@@ -533,6 +534,7 @@ function EntityDetail({
             disabled={sortedItems.length === 0}
             aria-label={`播放${eyebrow} ${title}（封面）`}
             onContextMenu={onAvatarContextMenu}
+            data-context-hint={onAvatarContextMenu ? 'true' : undefined}
             className={cn(
               'group relative flex-shrink-0 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.02] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100',
               coverShapeClass
@@ -759,9 +761,7 @@ export default function AlbumsView() {
 
   const albumCandidates = useMemo(() => {
     if (!artistAlbumFilterKey) return albums
-    return albums.filter((album) =>
-      album.songs.some((song) => songBelongsToArtist(song, artistAlbumFilterKey))
-    )
+    return albums.filter((album) => albumBelongsToArtist(album, artistAlbumFilterKey))
   }, [albums, artistAlbumFilterKey])
 
   const sortedAlbums = useMemo(
@@ -863,10 +863,14 @@ export default function AlbumsView() {
     />
   )
 
-  const currentAlbumKey = useMemo(
-    () => (currentSong ? albumKeyOfSong(currentSong) : null),
-    [currentSong]
-  )
+  const currentAlbumKey = useMemo(() => {
+    if (!currentSong) return null
+    // 合作曲缺少 album_artist 时，以实际聚合结果为准，避免「正在播放」高亮不到所属专辑
+    const grouped = albums.find((album) =>
+      album.songs.some((song) => song.path === currentSong.path)
+    )
+    return grouped?.key ?? albumKeyOfSong(currentSong)
+  }, [currentSong, albums])
   // 合唱歌曲会同时点亮每一位参与歌手的卡片
   const currentArtistKeys = useMemo(
     () => (currentSong ? artistKeysOfSong(currentSong) : []),

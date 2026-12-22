@@ -49,6 +49,7 @@ const QueueItem = memo(function QueueItem({
   return (
     <div
       onClick={() => onPlay(index)}
+      data-context-hint
       onContextMenu={(e) => {
         e.preventDefault()
         onContextMenu(song, e)

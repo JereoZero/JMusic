@@ -19,9 +19,16 @@ type TooltipPosition = { left: number; top: number; transform: string }
 
 function computePosition(
   rect: DOMRect,
-  side: 'top' | 'bottom' | 'right',
+  side: 'top' | 'bottom' | 'right' | 'left',
   align: 'left' | 'center' | 'right'
 ): TooltipPosition {
+  if (side === 'left') {
+    // 左侧提示：align 控制纵向锚点（left=顶边对齐，center=垂直居中，right=底边对齐）
+    const top =
+      align === 'left' ? rect.top : align === 'right' ? rect.bottom : rect.top + rect.height / 2
+    const ty = align === 'left' ? '0' : align === 'right' ? '-100%' : '-50%'
+    return { left: rect.left - GAP, top, transform: `translate(-100%, ${ty})` }
+  }
   if (side === 'right') {
     // 右侧提示：align 控制纵向锚点（left=顶边对齐，center=垂直居中，right=底边对齐）
     const top =
@@ -51,19 +58,22 @@ export default function Tooltip({
   label,
   description,
   descriptionDelay = 0,
+  delay = 0,
   children,
   side = 'top',
   align = 'center',
   className,
 }: {
   label: string
+  /** 悬停 / 聚焦后延迟多少毫秒才显示提示；0 表示立即显示 */
+  delay?: number
   /** 悬停时追加显示的第二行说明（例如「随机热播」的解释） */
   description?: string
   /** description 延迟多少毫秒出现；0 表示与 label 同时出现 */
   descriptionDelay?: number
   children: ReactNode
   /** top / bottom 使用 align 控制横向对齐；right 使用 align 控制纵向对齐（左=顶边） */
-  side?: 'top' | 'bottom' | 'right'
+  side?: 'top' | 'bottom' | 'right' | 'left'
   align?: 'left' | 'center' | 'right'
   className?: string
 }) {
@@ -72,19 +82,41 @@ export default function Tooltip({
   const [open, setOpen] = useState(false)
   const [descriptionVisible, setDescriptionVisible] = useState(false)
   const [position, setPosition] = useState<TooltipPosition | null>(null)
+  const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearShowTimer = useCallback(() => {
+    if (showTimerRef.current !== null) {
+      clearTimeout(showTimerRef.current)
+      showTimerRef.current = null
+    }
+  }, [])
 
   const show = useCallback(() => {
-    const el = anchorRef.current
-    if (!el) return
-    setPosition(computePosition(el.getBoundingClientRect(), side, align))
-    setDescriptionVisible(false)
-    setOpen(true)
-  }, [side, align])
+    clearShowTimer()
+    const reveal = () => {
+      const el = anchorRef.current
+      if (!el) return
+      setPosition(computePosition(el.getBoundingClientRect(), side, align))
+      setDescriptionVisible(false)
+      setOpen(true)
+    }
+    if (delay > 0) {
+      showTimerRef.current = setTimeout(() => {
+        showTimerRef.current = null
+        reveal()
+      }, delay)
+      return
+    }
+    reveal()
+  }, [side, align, delay, clearShowTimer])
 
   const hide = useCallback(() => {
+    clearShowTimer()
     setOpen(false)
     setDescriptionVisible(false)
-  }, [])
+  }, [clearShowTimer])
+
+  useEffect(() => clearShowTimer, [clearShowTimer])
 
   // 第二行解释只有在悬停 / 聚焦持续超过 descriptionDelay 后才出现
   useEffect(() => {

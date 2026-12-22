@@ -120,6 +120,7 @@ const PlaylistCard = memo(function PlaylistCard({
     <div
       className={cn('group relative rounded-[16px]', isLocateTarget && 'song-locate-pulse')}
       data-playlist-id={playlist.id}
+      data-context-hint
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()

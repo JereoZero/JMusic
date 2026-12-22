@@ -180,6 +180,7 @@ const SongItem = memo(function SongItem({
             : undefined),
       }}
       data-song-item
+      data-context-hint={onContextMenu ? 'true' : undefined}
       data-song-index={index}
       data-active={isActive || undefined}
       onClick={handleClick}

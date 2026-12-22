@@ -39,8 +39,10 @@ export interface LyricsWindowsImmersiveProps {
   controls: ReactNode
   actions?: ReactNode
   styleSwitcher?: ReactNode
-  /** 由 LyricsView 统一渲染的右上角样式切换 + 退出按钮，确保三套样式位置一致 */
+  /** 由 LyricsView 统一渲染的右上角退出按钮，确保所有样式位置一致 */
   topControls?: ReactNode
+  /** 由 LyricsView 统一渲染的右下角竖向样式切换点 */
+  styleDots?: ReactNode
   fontMenuPortal: ReactNode
 }
 
@@ -81,11 +83,12 @@ export default function LyricsWindowsImmersive({
   actions,
   styleSwitcher,
   topControls,
+  styleDots,
   fontMenuPortal,
 }: LyricsWindowsImmersiveProps) {
   const isFx = variant === 'fx'
   const isPaused = !isPlaying
-  const coverSize = 'clamp(150px, 29vh, 300px)'
+  const coverSize = isFx ? 'clamp(140px, 24vh, 250px)' : 'clamp(150px, 29vh, 300px)'
   const accentSoft = colord(accent).alpha(0.26).toRgbString()
   const accentGlow = colord(accent).alpha(0.36).toRgbString()
   const accentBorder = colord(accent).alpha(0.28).toRgbString()
@@ -219,7 +222,12 @@ export default function LyricsWindowsImmersive({
           样式切换与退出按钮改用与样式1 / 样式2 相同的固定位置控件组 */}
       {isFx && topControls}
 
-      <div className="relative z-10 flex h-full flex-col px-6 pb-4 pt-4">
+      <div
+        className={cn(
+          'relative z-10 flex h-full flex-col',
+          isFx ? 'px-5 pb-3 pt-3' : 'px-6 pb-4 pt-4'
+        )}
+      >
         {/* 2. 样式2 的液态玻璃顶栏；样式3 已用右上角悬浮控件替代 */}
         {!isFx && (
           <header
@@ -262,7 +270,10 @@ export default function LyricsWindowsImmersive({
         {/* 3. 主体：左侧液态玻璃封面 + 信息卡，右侧超大字玻璃歌词舞台 */}
         <div
           className={cn(
-            'grid min-h-0 flex-1 grid-cols-[minmax(230px,29%)_minmax(0,1fr)] gap-5',
+            'grid min-h-0 flex-1',
+            isFx
+              ? 'grid-cols-[minmax(190px,23%)_minmax(0,1fr)] gap-4'
+              : 'grid-cols-[minmax(230px,29%)_minmax(0,1fr)] gap-5',
             !isFx && 'mt-3'
           )}
         >
@@ -586,6 +597,7 @@ export default function LyricsWindowsImmersive({
         </footer>
       </div>
 
+      {styleDots}
       {fontMenuPortal}
     </div>
   )

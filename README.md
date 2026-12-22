@@ -106,7 +106,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 - 🚀 **Lightweight & Fast** — Tauri 2 + React 19 + Rust, small bundle, quick startup, and a native dark UI on macOS and Windows
 - 🎵 **Wide Format Support** — MP3, FLAC, WAV, OGG, AAC, M4A, ALAC, DSF/DFF/DSD and more, with built-in NCM decryption
 - 🎤 **Lyrics Support** — LRC files and embedded lyrics, auto-scroll, click/drag to seek, ±5 s offset tuning, font-size − / + buttons, clickable artist / album names, and clicking anywhere in the bottom-left track info block (cover / title / artist / current lyric) opens the lyrics page
-- 🌌 **Standard & Immersive Lyrics** — a standard lyrics page with cover and synced lyrics; the top-right fullscreen button opens an immersive view over the sidebar and player bar with a blurred enlarged cover backdrop, album-color-reactive glass panels, and an **Original / Win** layout switch tuned for the native Windows title bar
+- 🌌 **Standard & Immersive Lyrics** — a standard lyrics page with cover and synced lyrics; the top-right fullscreen button opens an immersive view over the sidebar and player bar with a blurred enlarged cover backdrop, album-color-reactive glass panels, and four switchable styles (**Original / Flat / Flat FX / Wild Flat**); the style dots sit vertically at the bottom-right, and the first item in the immersive right-click menu returns to the regular lyrics page
 - 🪟 **Mini Floating Mode** — click the logo to shrink into a floating album-art card; hover reveals title and playback controls, three-line synced lyrics wrap instead of truncating, all four play modes match the main player, and entering / leaving mini mode uses a subtle transform-and-opacity transition
 - ▶️ **Playback Modes** — list playback, repeat-one, shuffle, and **Hot Shuffle** (weighted toward frequently played tracks: play count &gt;50 weighs 2×, &gt;200 weighs 3×, capped at 3×); hovering the Hot Shuffle button for 0.5 s explains the weighting
 - 🎚️ **Playback Quality** — Gapless playback (pre-decoded next track scheduled before the end), ReplayGain (Off / Track / Album), audio output device picker, scroll-to-seek and scroll-to-volume
@@ -247,6 +247,23 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.3.4 (2026-12-22)
+> 💬 Blank-area hint pool expanded to 60 + 🎤 lyric offset now vertical (earlier on top, later below) and remembered per song + 🪟 mini now-playing list moved outside below the cover + 🖱️ hover “try right-click” hint + ▶️ Play All on Local Music + 🌌 7 main-background modes + 🤖 concise Agent Skill replies
+- 💬 **Blank-area hint pool** — added the newly confirmed playful/usage hints (including “我可是win mac双休选手！”), 60 in total; still replaces in place at random and stays ~2.3 s
+- 🎤 **Lyric offset controls** — immersive right-click offset panel is now vertical: Earlier / Reset / Later with Earlier on top; offsets are stored per song so other tracks remain unaffected
+- 🪟 **Mini now-playing list outside the frame** — the queue panel now sits below the square album frame; the window grows downward when opened and shifts up near the bottom edge, while closing keeps it square
+- 🖱️ **Try right-click hint** — hovering areas with context menus (songs, sidebar, album/playlist cards, player bar, queue, lyrics pane, mini frame) shows “试一下右键” beside the cursor
+- ▶️ **Play All on Local Music** — the header now has a Play All button, random starting point by default with an option to start from the beginning
+- 🌌 **Background settings (7 modes)** — Settings → General adds Default, 3 album-color gradient levels, and 3 enlarged blurred-cover levels for side-by-side comparison
+- 🤖 **Agent Skill concise replies** — the copied Skill now instructs agents to report only user-visible outcomes, without echoing booleans / JSON / state snapshots
+### v1.3.3 (2026-12-22)
+> 🪟 Sidebar logo alignment + 🗣️ English-mode placeholder + 💿 collaboration-aware album filters + 🎤 bottom-right style dots, focused style 3 and new wild style 4
+- 🪟 **Windows sidebar logo spacing** — expanded logo now has 20px top/left padding, collapsed logo 14px top/left, matching the rounded top-left corner
+- 🗣️ **English mode placeholder** — Settings → General now shows a disabled “English / Coming soon” button; hovering nearby for ~0.9 s shows “这么装 你也要学English？”
+- 💿 **Collaboration-aware album filtering** — album search and artist album filters now include every participating artist; tracks missing `album_artist` still merge into the album when their artist contains a uniquely matching explicit album artist; same-name albums by different artists stay separate
+- 🎤 **Lyrics controls & interaction** — style dots moved to a fixed vertical strip at the bottom-right across all four styles; the first item in the immersive right-click menu is “返回常规界面”
+- 🎨 **Style 3 expansion** — removed the bottom hint bar, widened the lyrics stage, and limited context to one line before and after the current line at a much smaller size so lyrics no longer spill below the frame
+- 🤘 **New style 4 “Wild Flat”** — a more aggressive flat-poster variant of style 2 with an extra-large current line, steeper rotation, fewer and smaller context lines, a `76×76` play button, and animated diagonal color slabs; Agent / CLI lyric style numbers now accept 1–4
 ### v1.3.2 (2026-12-22)
 > 🎤 Fixed-position style switcher across all three lyric styles + 🎨 flat style 2 controls & single-line progress + 🎲 random blank-area context hints
 - 🎤 **Unified top-right controls across lyric styles** — the 1 / 2 / 3 style dots and Exit button now share the same fixed top-right position and size in all three immersive lyric styles, so they no longer jump around when switching

@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '../../test/utils'
 import SettingsView from '../SettingsView'
 import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
+import { useBackgroundStore } from '../../stores/backgroundStore'
 
 const { mockApi } = vi.hoisted(() => ({
   mockApi: {
@@ -157,6 +158,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       customColor: DEFAULT_CUSTOM_COLOR,
       adaptiveColor: null,
     })
+    useBackgroundStore.setState({ mode: 'default' })
   })
 
   it('副文件夹与主文件夹合并在同一个「音乐文件夹」卡片里', async () => {
@@ -300,7 +302,9 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     )
     expect(screen.getByText('已注册到 PATH')).toBeInTheDocument()
     expect(preview.textContent).toContain('查看歌单列表')
-    expect(preview.textContent).toContain('歌词1 / 歌词2 / 歌词3')
+    expect(preview.textContent).toContain('歌词1 / 歌词2 / 歌词3 / 歌词4')
+    expect(preview.textContent).toContain('回复风格')
+    expect(preview.textContent).toContain('不要复述系统信息')
     expect(preview.textContent).toContain('禁止任何删除')
     expect(preview.textContent).toContain('禁止读写代码')
     expect(preview.textContent).toContain('forward [秒]')
@@ -532,5 +536,39 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /打开备份目录/ }))
     await waitFor(() => expect(mockApi.openDataBackupFolder).toHaveBeenCalled())
+  })
+
+  it('通用页提供英语模式占位按钮，并在按钮附近停留后提示', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    const btn = screen.getByRole('button', { name: '英语模式（暂未开放）' })
+    expect(btn).toBeInTheDocument()
+    expect(btn).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByText('English')).toBeInTheDocument()
+    expect(screen.getByText('即将推出')).toBeInTheDocument()
+    expect(screen.getByText('这么装 你也要学English？')).toBeInTheDocument()
+  })
+
+  it('通用页提供背景设置：默认 + 3 档渐变 + 3 档模糊封面，点击后切换并记住档位', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    expect(screen.getByRole('heading', { name: '背景设置' })).toBeInTheDocument()
+    const group = screen.getByRole('group', { name: '主界面背景设置' })
+    expect(group.querySelectorAll('button')).toHaveLength(7)
+    expect(screen.getByRole('button', { name: '背景：当前模式 · 默认' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    const gradient2 = screen.getByRole('button', { name: '背景：专辑色渐变 · 渐变 2' })
+    fireEvent.click(gradient2)
+    expect(useBackgroundStore.getState().mode).toBe('gradient-2')
+    expect(gradient2).toHaveAttribute('aria-pressed', 'true')
+
+    const blur3 = screen.getByRole('button', { name: '背景：放大模糊专辑图 · 封面 3' })
+    fireEvent.click(blur3)
+    expect(useBackgroundStore.getState().mode).toBe('blur-3')
+    expect(blur3).toHaveAttribute('aria-pressed', 'true')
   })
 })

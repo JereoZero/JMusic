@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   ALBUM_SORT_OPTIONS,
+  albumBelongsToArtist,
   albumKeyOfSong,
   displayAlbumName,
   displayArtistName,
@@ -141,6 +142,49 @@ describe('album_artist 与专辑名归一化', () => {
     expect(albumKeyOfSong(albums[0].songs[1])).toBe(albums[0].key)
   })
 
+  it('合作曲漏填 album_artist 但 artist 含专辑歌手时，仍归并回同一张专辑', () => {
+    const albums = groupSongsByAlbum([
+      makeSong({
+        path: '/1.mp3',
+        title: '晴天',
+        artist: '周杰伦',
+        album: '叶惠美',
+        album_artist: '周杰伦',
+      }),
+      makeSong({
+        path: '/2.mp3',
+        title: '以父之名',
+        artist: '周杰伦、费玉清',
+        album: '叶惠美',
+        album_artist: undefined,
+      }),
+    ])
+
+    expect(albums).toHaveLength(1)
+    expect(albums[0].artist).toBe('周杰伦')
+    expect(albums[0].songs.map((s) => s.title)).toEqual(['晴天', '以父之名'])
+    expect(albums[0].artists).toEqual(expect.arrayContaining(['周杰伦', '费玉清']))
+    expect(albumBelongsToArtist(albums[0], '费玉清')).toBe(true)
+  })
+
+  it('两张不同歌手的同名专辑不会被误合并', () => {
+    const albums = groupSongsByAlbum([
+      makeSong({
+        path: '/1.mp3',
+        artist: '周杰伦',
+        album: '叶惠美',
+        album_artist: '周杰伦',
+      }),
+      makeSong({
+        path: '/2.mp3',
+        artist: '其他歌手',
+        album: '叶惠美',
+        album_artist: undefined,
+      }),
+    ])
+    expect(albums).toHaveLength(2)
+  })
+
   it('缺少 album_artist 时回退歌曲歌手', () => {
     const albums = groupSongsByAlbum([
       makeSong({
@@ -221,6 +265,32 @@ describe('filterAlbums', () => {
     expect(filterAlbums(english, 'lemon')).toHaveLength(1)
     expect(filterAlbums(english, 'KENSHI')).toHaveLength(1)
     expect(filterAlbums(english, '不存在')).toHaveLength(0)
+  })
+
+  it('搜索合作歌手也能命中其参与演唱的专辑', () => {
+    const collabAlbums = groupSongsByAlbum([
+      makeSong({
+        path: '/c1.mp3',
+        title: '千里之外',
+        artist: '周杰伦、费玉清',
+        album: '依然范特西',
+        album_artist: '周杰伦',
+      }),
+      makeSong({
+        path: '/c2.mp3',
+        title: '独唱',
+        artist: '费玉清',
+        album: '个人专辑',
+        album_artist: '费玉清',
+      }),
+    ])
+    expect(filterAlbums(collabAlbums, '费玉清').map((a) => a.name)).toEqual([
+      '依然范特西',
+      '个人专辑',
+    ])
+    expect(albumBelongsToArtist(collabAlbums[0], '周杰伦')).toBe(true)
+    expect(albumBelongsToArtist(collabAlbums[0], '费玉清')).toBe(true)
+    expect(albumBelongsToArtist(collabAlbums[0], '林俊杰')).toBe(false)
   })
 
   it('支持拼音全拼与首字母搜索专辑名 / 歌手名', () => {

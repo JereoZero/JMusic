@@ -5,8 +5,9 @@ import { PLATFORM, type Platform } from './platform'
  * - classic：原版玻璃光晕 + 黑胶舞台，适合 macOS 无边框窗口
  * - windows：纯平面排版（专辑色底 + 色块 + 超大当前行）
  * - flat-fx：平面 + 特效（专辑色底、错版描边回声、扫光、动态纹理）
+ * - wild：样式4，参考样式2 的平面海报但更夸张：超大当前句、更少更小的上下文行、超大播放按钮
  */
-export type ImmersiveLyricsStyle = 'classic' | 'windows' | 'flat-fx'
+export type ImmersiveLyricsStyle = 'classic' | 'windows' | 'flat-fx' | 'wild'
 
 export const IMMERSIVE_LYRICS_STYLE_KEY = 'jlocal:lyrics-immersive-style'
 
@@ -16,7 +17,7 @@ export function defaultImmersiveLyricsStyle(platform: Platform = PLATFORM): Imme
 }
 
 export function isImmersiveLyricsStyle(value: unknown): value is ImmersiveLyricsStyle {
-  return value === 'classic' || value === 'windows' || value === 'flat-fx'
+  return value === 'classic' || value === 'windows' || value === 'flat-fx' || value === 'wild'
 }
 
 /** 读取持久化的风格偏好；无记录 / 非法值 / localStorage 不可用时回退平台默认 */

@@ -14,6 +14,11 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 
 {{CLI_PATH_SECTION}}
 
+## 回复风格
+- 调用本 Skill 执行操作时，回复尽量简洁，只说明用户能感知到的结果（例如「已暂停」「已切到下一首」「已进入歌手页」「已切到歌词 2」）。
+- **不要复述系统信息**：不要把命令输出的 JSON、字段名、布尔值（例如 \`is_muted: false\`、\`ok: true\`）、状态快照、错误码或内部路径贴给用户；用户不需要看这些技术细节。
+- 失败时只用一两句话说明哪一步没成功、用户可以在界面里怎么处理，不要原文转述报错 JSON。
+
 ## 调用方式
 1. 先运行 \`jlocal-cli help\` 确认命令可用；**首次调用必须使用上方给出的完整路径**（下面的命令示例已自动写成完整路径，直接照抄即可）。
 2. 不要自行寻找可执行文件、不要读取源码、不要用脚本 / 模拟点击 / 其他程序替代；完整路径已在本 Skill 中给出。若仍提示找不到命令，直接使用上方完整路径调用；应用启动时会自动把 \`jlocal-cli\` 加入 PATH。
@@ -70,7 +75,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 
 界面模式：
 - \`jlocal-cli lyrics open\` / \`jlocal-cli lyrics close\`：打开 / 关闭歌词；普通模式作用于全屏歌词，**mini 模式中作用于专辑底部的 mini 歌词且不退出 mini**
-- \`jlocal-cli lyrics style <1|2|3>\`：打开全屏歌词并切到 歌词1 / 歌词2 / 歌词3（若当前在 mini 会先退出 mini）
+- \`jlocal-cli lyrics style <1|2|3|4>\`：打开全屏歌词并切到 歌词1 / 歌词2 / 歌词3 / 歌词4（若当前在 mini 会先退出 mini）
 - \`jlocal-cli mini enter\` / \`jlocal-cli mini exit\`：进入 / 退出 mini 模式
 - \`jlocal-cli mini lyrics on\` / \`jlocal-cli mini lyrics off\`：打开 / 关闭 mini 模式专辑底部的三行歌词；\`on\` 时若尚未进入 mini 会自动进入 mini，全程不打开全屏歌词
   - 用户要求「mini 模式看歌词 / 打开 mini 歌词」时，执行 \`jlocal-cli mini lyrics on\`；用户说「进入 mini 并打开歌词」时，先 \`mini enter\` 再 \`mini lyrics on\`（或直接 \`mini lyrics on\`）

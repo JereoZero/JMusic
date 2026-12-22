@@ -26,7 +26,7 @@ export type AgentViewTarget =
 export interface AgentUiHandlers {
   openLyrics: () => void
   closeLyrics: () => void
-  setLyricsStyle: (style: 1 | 2 | 3) => void
+  setLyricsStyle: (style: 1 | 2 | 3 | 4) => void
   openMiniLyrics: () => void
   closeMiniLyrics: () => void
   enterMini: () => void

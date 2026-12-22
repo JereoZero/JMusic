@@ -224,6 +224,7 @@ const Sidebar = memo(function Sidebar({
       onClick={handleRootClick}
       onContextMenu={handleContextMenu}
       data-sidebar-collapsed={collapsed ? 'true' : 'false'}
+      data-context-hint
       // 整个侧栏都是拖动区：导航按钮 / Logo 按钮会被 useDragRegion 自动排除，
       // 其余空白处按下即可拖窗口（原先只有 Logo 那一小块能拖）
       data-drag-region

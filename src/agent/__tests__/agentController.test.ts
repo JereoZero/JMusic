@@ -203,7 +203,7 @@ describe('agentController - 白名单与状态查询', () => {
     expect(errorCode(await executeAgentCommand({ command: 'volume_set', percent: 101 }))).toBe(
       'INVALID_ARGUMENT'
     )
-    expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 4 }))).toBe(
+    expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 5 }))).toBe(
       'INVALID_ARGUMENT'
     )
     expect(errorCode(await executeAgentCommand({ command: 'mode_set', mode: 'random' }))).toBe(
@@ -475,7 +475,7 @@ describe('agentController - 歌词与 mini 界面', () => {
     const closeLyrics = vi.fn(() => {
       state.lyricsOpen = false
     })
-    const setLyricsStyle = vi.fn((style: 1 | 2 | 3) => {
+    const setLyricsStyle = vi.fn((style: 1 | 2 | 3 | 4) => {
       writeImmersiveLyricsStyle(style === 1 ? 'classic' : style === 2 ? 'windows' : 'flat-fx')
       state.lyricsOpen = true
       state.miniLyricsOpen = false

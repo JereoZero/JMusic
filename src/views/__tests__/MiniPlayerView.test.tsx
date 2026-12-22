@@ -290,7 +290,7 @@ describe('MiniPlayerView', () => {
   describe('正在播放列表', () => {
     const SONG_TWO = makeSong('2', '七里香', '周杰伦', '七里香', '/music/2.mp3')
 
-    it('开启后在专辑底部显示队列抽屉，点击歌曲行直接切歌', () => {
+    it('开启后在专辑框外侧下方显示队列面板，点击歌曲行直接切歌', () => {
       usePlayQueueStore.setState({
         queue: [SONG, SONG_TWO],
         originalQueue: [SONG, SONG_TWO],
@@ -308,6 +308,13 @@ describe('MiniPlayerView', () => {
       const list = screen.getByRole('list', { name: '正在播放列表' })
       expect(list).toHaveTextContent('晴天')
       expect(list).toHaveTextContent('七里香')
+      const albumFrame = document.querySelector('[data-mini-album-frame]') as HTMLElement
+      const queuePanel = document.querySelector('[data-mini-queue-panel]') as HTMLElement
+      expect(albumFrame).not.toBeNull()
+      expect(queuePanel).not.toBeNull()
+      // 列表必须在专辑框外面（窗口下方附加区域），不再压在专辑框里
+      expect(albumFrame.contains(queuePanel)).toBe(false)
+      expect(queuePanel.parentElement).toBe(albumFrame.parentElement)
 
       fireEvent.click(screen.getAllByRole('listitem')[1])
       expect(playSongAtIndex).toHaveBeenCalledWith(1)

@@ -182,6 +182,25 @@ describe('groupSongsByArtist', () => {
     expect(artists.find((a) => a.name === '周杰伦')?.albumCount).toBe(2)
   })
 
+  it('合作曲漏填 album_artist 时，歌手专辑数仍按同一张专辑统计', () => {
+    const artists = groupSongsByArtist([
+      makeSong({
+        path: '/a.mp3',
+        artist: '周杰伦',
+        album: '叶惠美',
+        album_artist: '周杰伦',
+      }),
+      makeSong({
+        path: '/b.mp3',
+        artist: '周杰伦、费玉清',
+        album: '叶惠美',
+        album_artist: undefined,
+      }),
+    ])
+    expect(artists.find((a) => a.name === '周杰伦')?.albumCount).toBe(1)
+    expect(artists.find((a) => a.name === '费玉清')?.albumCount).toBe(1)
+  })
+
   it('大小写不同的同名歌手合并为一位', () => {
     const artists = groupSongsByArtist([
       makeSong({ path: '/a.mp3', artist: 'Jay Chou' }),

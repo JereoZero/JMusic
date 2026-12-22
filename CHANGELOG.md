@@ -2,6 +2,36 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.3.4 (2026-12-22)
+
+> 空白右键提示池扩充至 60 条；歌词偏移改为上「提前」下「延后」并按单曲记忆；mini「正在播放」列表移到专辑框外下方；有右键菜单区域悬停提示「试一下右键」；本地音乐新增「播放全部」；设置 → 通用新增 7 档主界面背景（默认 + 3 档专辑色渐变 + 3 档放大模糊封面）；Agent Skill 补充简洁回复要求
+
+### ✨ 优化
+
+- **空白区域右键提示池扩容**：`useBlankAreaContextHint.ts` 在原有 39 条基础上加入用户确认的新一批提示（含「我可是win mac双休选手！」等），共 60 条；继续随机抽取且避免连续重复，复用 sonner `id: 'blank-area-context-hint'` 在原位置替换，停留 `2300ms`
+- **歌词偏移改为上下按键 + 单曲记忆**：沉浸歌词右键的偏移浮层改为竖向排列：上「↑ 提前 0.5s」、中「归零」、下「↓ 延后 0.5s」（提前＝歌词整体向上移，延后＝整体向下移）；`useLyricOffset.ts` 重写为按歌曲路径存储于 `jlocal:lyrics-offset-by-song`（JSON map），首次访问某首歌时懒迁移旧全局 key `jlocal:lyrics-offset-ms`，之后其他歌曲保持 0，互不影响
+- **mini「正在播放」列表外置**：`MiniPlayerView` 重构为顶部正方形专辑框 + 框外下方独立列表面板（`MINI_QUEUE_PANEL_HEIGHT=260`、`MINI_QUEUE_GAP=8`、`MINI_QUEUE_EXTENT=268`）；打开列表时窗口高度 = 专辑边长 + 268、宽度不变，`useMiniWindow` / `useMiniWindowResize` 同步最大尺寸（800×(800+268)）、拖拽高度与屏幕底部夹回（展开时贴底自动上移，关闭后在用户未移动窗口时恢复原位），关闭列表仍保持正方形；底部控制条打开列表时不再隐藏
+- **悬停右键提示**：新增 `ContextMenuHoverHint` 全局组件，对带 `data-context-hint` 的区域（有右键菜单的歌曲行、侧栏、专辑封面 / 详情封面 / 头像、歌单卡片、底栏左侧封面信息、播放队列行、歌词区、mini 专辑框）监听 `pointermove`，在同处停留 420ms 后在鼠标旁显示「试一下右键」；`pointerdown / wheel / scroll / contextmenu / blur` 隐藏，并做视口边缘夹取
+- **本地音乐「播放全部」**：`LocalView` 顶栏新增 `PlayAllSplitButton`，默认从随机起点播放全部本地可见歌曲，支持 Shift / 下拉从头播放，播放来源标记为 `local`
+- **设置 → 通用背景设置（7 档）**：新增 `mainBackground.ts` / `backgroundStore.ts`（persist key `main-background-storage`）/ `MainBackground.tsx` / `BackgroundSettingsCard.tsx`，在主题色卡片之后提供 7 个预览档位：默认、专辑色渐变 1–3 档（`color-mix` 叠专辑色）、放大模糊专辑封面 1–3 档（`scale 1.14/1.36/1.64`、`blur 24/46/72`、亮度与遮罩逐档加深）；模糊背景仅在激活时通过 `useRetainedSongCover(..., 'xlarge')` 取高清封面并叠加暗色渐变与专辑底色 tint；`App.tsx` 以 `MainBackground` 替换原背景层，`index.css` 新增 `main-bg-layer-enter` 淡入动画（reduced-motion 禁用）
+- **Agent Skill 简洁回复**：`src/config/agentSkill.ts` 新增「回复风格」章节，要求调用时只讲用户可感知结果，不复述 JSON / 字段名 / 布尔值（如 `is_muted: false`、`ok: true`）/ 状态快照 / 错误码 / 内部路径；同步将歌词样式命令说明修正为 `<1|2|3|4>` 并补上「歌词4」
+- **版本号升级至 1.3.4**：同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / README-zh / WINDOWS-BUILD / 本地 docs
+
+## v1.3.3 (2026-12-22)
+
+> 侧栏 Logo 间距修正；设置通用页英语模式占位；专辑多歌手 / 合作曲筛选优化；歌词样式点移至右下竖排、沉浸右键可返回常规界面；样式3聚焦放大并新增狂野平面样式4
+
+### ✨ 优化
+
+- **Windows 侧栏 Logo 对齐**：`html.platform-windows .sidebar-shell` 展开态顶部内边距 4→12px、折叠态单独设为 14px，`.sidebar-logo-row` 顶部内边距 4→8px；展开态 Logo 上 / 左留白均为 20px，折叠态上 / 左留白均为 14px，与窗口左上圆角更协调
+- **设置 → 通用「英语模式」占位按钮**：新增「语言」卡片与暂未开放的 `English / 即将推出` 按钮（仅占位，功能未开发）；`Tooltip` 新增 `delay`（可延迟显示，离开取消）与 `side="left"`，按钮附近停留 900ms 提示「这么装 你也要学English？」
+- **专辑与多歌手 / 合作曲筛选**：拆分 `src/utils/artistNames.ts` 统一歌手名解析与去重；`Album` 新增 `artists` / `artistKeys`（专辑歌手 + 每首歌的参与歌手 + 显式 `album_artist`）；`filterAlbums` 搜索覆盖全部参与歌手；新增 `albumBelongsToArtist`，歌手详情筛选专辑不再只看曲目 `artist`；`groupSongsByAlbum` 对漏填 `album_artist` 但 `artist` 包含同专辑显式专辑歌手的合作曲仍归并回该专辑（仅在能唯一确定时归并，不同歌手同名专辑不误合）；`groupSongsByArtist` 的 `albumCount` 改为按同一分组口径统计
+- **歌词样式切换点位置**：移除右上角样式圆点，改为固定右下角 `right-4 bottom-28` 竖向排列（`.lyrics-immersive-style-dots`）；右上角只保留统一样式「退出」按钮；样式增加时自动追加圆点，四套样式位置完全一致
+- **沉浸歌词右键菜单**：右键浮层第一项新增「返回常规界面」（`role="menuitem"`），点击关闭菜单并退出沉浸歌词，其后保留字号与偏移调节；普通歌词页不显示该项
+- **样式 3 聚焦与扩容**：去掉底部「滚轮浏览… / JLOCAL」提示条；左侧封面列由 29% 收窄到 23%、歌词区左右 / 上下 padding 收紧；`getStyle3VisibleRange` 仅渲染当前句前后各 1 句，初始无当前行时显示 4 行；当前句字号上限 112→132px，上下文歌词由 0.7× 降至 0.55× 并压缩行距，避免下方歌词顶出圆角框
+- **新增歌词样式 4（狂野平面）**：新增 `LyricsWildImmersive.tsx` 与 `wild` 风格；纯平面斜切大色块、粗描边圆环、斜条纹 / 点阵与 `JL` 巨型字样背景（仅位移 / 透明度动画，遵循 reduced-motion）；当前句按视口自适应放大（最高 920px）、更大倾角与逐字缩放；`getStyle4VisibleRange` 只保留前 1 句 + 当前句 + 后 2 句（初始 6 行），上下文 0.5×；底部控制条 `h-24`、播放按钮 `76×76`（样式 2 为 48×48），硬阴影与高对比色块；`IMMERSIVE_STYLE_OPTIONS`、Agent `/ CLI` 样式编号扩展为 1–4（Rust 校验 `1..=4`）
+- **版本号升级至 1.3.3**：同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / README-zh / 开发文档
+
 ## v1.3.2 (2026-12-22)
 
 > 三套沉浸歌词控件统一固定位置；样式2平面化底部控制条与单线进度条、初始歌词行数增加；空白右键随机调侃提示池；macOS 全屏提示改为「双击退出全屏」

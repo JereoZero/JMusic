@@ -74,7 +74,7 @@ function useLyricPlaybackState(path: string | undefined): {
 } {
   const [lines, setLines] = useState<LyricLine[]>([])
   const [lineIndex, setLineIndex] = useState(-1)
-  const lyricOffsetMs = useLyricOffsetValue()
+  const lyricOffsetMs = useLyricOffsetValue(path)
 
   // 加载当前歌曲的歌词（命中缓存则直接用）
   useEffect(() => {

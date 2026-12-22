@@ -1,5 +1,8 @@
 import { matchesSearchFields, prepareSearchQuery } from './pinyinMatch'
 import type { Song } from '../types'
+import { UNKNOWN_ARTIST, artistKeyOfName, displayArtistName, parseArtists } from './artistNames'
+
+export { UNKNOWN_ARTIST, displayArtistName } from './artistNames'
 
 /** 专辑视图的排序维度 */
 export type AlbumSortKey = 'title' | 'artist' | 'count'
@@ -23,6 +26,10 @@ export interface Album {
   key: string
   name: string
   artist: string
+  /** 这张专辑涉及到的全部歌手（含合作曲目的参与歌手），用于搜索和歌手筛选 */
+  artists: string[]
+  /** 与 artists 对应的分组键（小写），供筛选快速比对 */
+  artistKeys: string[]
   songs: Song[]
   totalDuration: number
   /** 取封面的代表曲目（按曲库顺序的第一首） */
@@ -31,20 +38,6 @@ export interface Album {
 
 /** 扫描器/元数据解析失败写入的英文占位值 → 中文展示名 */
 const UNKNOWN_ALBUM = '未知专辑'
-export const UNKNOWN_ARTIST = '未知歌手'
-
-/** 扫描器/元数据解析失败写入的英文占位值 → 中文展示名 */
-function displayName(value: string | null | undefined, unknown: string): string {
-  const trimmed = (value ?? '').trim()
-  if (trimmed.length === 0 || /^unknown\s+(album|artist)$/i.test(trimmed)) {
-    return unknown
-  }
-  return trimmed
-}
-
-export function displayArtistName(artist: string | null | undefined): string {
-  return displayName(artist, UNKNOWN_ARTIST)
-}
 
 export type AlbumIdentitySong = Pick<Song, 'album' | 'artist'> & Partial<Pick<Song, 'album_artist'>>
 
@@ -104,12 +97,49 @@ export function albumKeyOfSong(song: AlbumIdentitySong): string {
  * 优先使用 album_artist（专辑歌手）分组，合作歌曲不会被拆成独立专辑。
  */
 export function groupSongsByAlbum(songs: Song[]): Album[] {
+  // 先收集每张专辑显式标注过的专辑歌手（album_artist）：
+  // 同一张专辑里有些曲目漏填 album_artist、但 artist 包含该专辑歌手时，
+  // 仍按这张专辑的专辑歌手归并，避免合作曲被拆成一张「同名独立专辑」。
+  const explicitAlbumArtists = new Map<string, Map<string, string>>()
+  for (const song of songs) {
+    const raw = (song.album_artist ?? '').trim()
+    if (!raw || /^unknown\s+artist$/i.test(raw)) continue
+    const albumLookup = displayAlbumName(song.album).toLocaleLowerCase()
+    let entries = explicitAlbumArtists.get(albumLookup)
+    if (!entries) {
+      entries = new Map<string, string>()
+      explicitAlbumArtists.set(albumLookup, entries)
+    }
+    const display = displayAlbumArtistName(song)
+    for (const name of parseArtists(raw)) {
+      const key = artistKeyOfName(name)
+      if (!entries.has(key)) entries.set(key, display)
+    }
+  }
+
+  const albumArtistFor = (song: Song): string => {
+    const raw = (song.album_artist ?? '').trim()
+    if (raw && !/^unknown\s+artist$/i.test(raw)) return displayAlbumArtistName(song)
+    const albumLookup = displayAlbumName(song.album).toLocaleLowerCase()
+    const entries = explicitAlbumArtists.get(albumLookup)
+    if (entries && entries.size > 0) {
+      const matchedDisplays = new Set<string>()
+      for (const name of parseArtists(song.artist)) {
+        const display = entries.get(artistKeyOfName(name))
+        if (display) matchedDisplays.add(display)
+      }
+      // 仅当能唯一确定这张专辑的显式专辑歌手时才归并，避免把不同歌手的同名专辑硬合并
+      if (matchedDisplays.size === 1) return Array.from(matchedDisplays)[0]
+    }
+    return displayAlbumArtistName(song)
+  }
+
   const albums = new Map<string, Album>()
 
   for (const song of songs) {
     const name = displayAlbumName(song.album)
-    const artist = displayAlbumArtistName(song)
-    const key = albumKeyOfSong(song)
+    const artist = albumArtistFor(song)
+    const key = `${name.toLocaleLowerCase()}\u0000${artist.toLocaleLowerCase()}`
 
     let album = albums.get(key)
     if (!album) {
@@ -117,12 +147,34 @@ export function groupSongsByAlbum(songs: Song[]): Album[] {
         key,
         name,
         artist,
+        artists: [],
+        artistKeys: [],
         songs: [],
         totalDuration: 0,
         coverSong: song,
       }
       albums.set(key, album)
     }
+
+    // 专辑歌手 + 曲目歌手 + 显式 album_artist 都算这张专辑的参与歌手：
+    // 搜索合作歌手或从歌手详情看「N 张专辑」时，都能命中合作专辑。
+    const participantNames = new Set<string>(album.artistKeys)
+    const addParticipant = (rawName: string | null | undefined, allowUnknown: boolean) => {
+      const trimmed = (rawName ?? '').trim()
+      if (!trimmed) return
+      if (!allowUnknown && /^unknown\s+artist$/i.test(trimmed)) return
+      for (const participant of parseArtists(trimmed)) {
+        if (participant === UNKNOWN_ARTIST && !allowUnknown) continue
+        const participantKey = artistKeyOfName(participant)
+        if (participantNames.has(participantKey)) continue
+        participantNames.add(participantKey)
+        album.artists.push(participant)
+        album.artistKeys.push(participantKey)
+      }
+    }
+    addParticipant(album.artist, true)
+    addParticipant(song.artist, true)
+    addParticipant(song.album_artist, false)
 
     album.songs.push(song)
     if (Number.isFinite(song.duration) && song.duration > 0) {
@@ -133,12 +185,19 @@ export function groupSongsByAlbum(songs: Song[]): Album[] {
   return Array.from(albums.values())
 }
 
+/** 专辑是否涉及某位歌手：覆盖专辑歌手、合作曲目的参与歌手（按分组键比对） */
+export function albumBelongsToArtist(album: Album, artistKey: string): boolean {
+  return album.artistKeys.includes(artistKey)
+}
+
 /** 按专辑名 / 歌手过滤（大小写不敏感，空查询原样返回） */
 export function filterAlbums(albums: Album[], query: string): Album[] {
   const prepared = prepareSearchQuery(query)
   if (!prepared) return albums
 
-  return albums.filter((album) => matchesSearchFields([album.name, album.artist], prepared))
+  return albums.filter((album) =>
+    matchesSearchFields([album.name, album.artist, ...album.artists], prepared)
+  )
 }
 
 const collator = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })

@@ -6,6 +6,7 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
+import PlayAllSplitButton from '../components/PlayAllSplitButton'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { filterSongs } from '../utils/songUtils'
@@ -73,6 +74,18 @@ export default function LocalView() {
     [playSong, filteredAndSortedSongs]
   )
 
+  const handlePlayAll = useCallback(() => {
+    if (filteredAndSortedSongs.length === 0) return
+    const startSong =
+      filteredAndSortedSongs[Math.floor(Math.random() * filteredAndSortedSongs.length)]
+    if (startSong) playSong(startSong, filteredAndSortedSongs, 'local')
+  }, [playSong, filteredAndSortedSongs])
+
+  const handlePlayAllFromStart = useCallback(() => {
+    const firstSong = filteredAndSortedSongs[0]
+    if (firstSong) playSong(firstSong, filteredAndSortedSongs, 'local')
+  }, [playSong, filteredAndSortedSongs])
+
   return (
     <div className="h-full flex flex-col select-none">
       <ViewHeader
@@ -85,6 +98,16 @@ export default function LocalView() {
         isLoading={isLoading}
         onLocateCurrent={locateCurrent}
         locateTooltip="定位到正在播放的歌曲"
+        actions={
+          filteredAndSortedSongs.length > 0 ? (
+            <PlayAllSplitButton
+              size="md"
+              onRandomPlay={handlePlayAll}
+              onOrderedPlay={handlePlayAllFromStart}
+              ariaLabel="播放本地音乐全部歌曲"
+            />
+          ) : null
+        }
       />
       <SongList
         ref={listRef}

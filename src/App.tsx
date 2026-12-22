@@ -10,6 +10,8 @@ import WindowControls from './components/WindowControls'
 import ErrorBoundary from './components/ErrorBoundary'
 import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
 import MacFullscreenExitHint from './components/MacFullscreenExitHint'
+import MainBackground from './components/MainBackground'
+import ContextMenuHoverHint from './components/ContextMenuHoverHint'
 import { acquireAgentControlListener, notifyAgentControlUiReady } from './agent/agentController'
 import { registerAgentUiHandlers, type AgentViewTarget } from './agent/agentUiBridge'
 import { writeImmersiveLyricsStyle, type ImmersiveLyricsStyle } from './utils/lyricsStyle'
@@ -769,9 +771,15 @@ function AppContent() {
   }, [])
 
   const handleAgentSetLyricsStyle = useCallback(
-    (styleNumber: 1 | 2 | 3) => {
+    (styleNumber: 1 | 2 | 3 | 4) => {
       const style: ImmersiveLyricsStyle =
-        styleNumber === 1 ? 'classic' : styleNumber === 2 ? 'windows' : 'flat-fx'
+        styleNumber === 1
+          ? 'classic'
+          : styleNumber === 2
+            ? 'windows'
+            : styleNumber === 3
+              ? 'flat-fx'
+              : 'wild'
       useMiniLyricsStore.getState().suspend()
       if (miniModeRef.current) exitMini()
       writeImmersiveLyricsStyle(style)
@@ -1083,6 +1091,7 @@ function AppContent() {
     <>
       <AlbumSurfaceThemeSync />
       <MacFullscreenExitHint />
+      <ContextMenuHoverHint />
       <div
         className="relative h-screen flex flex-col text-white overflow-hidden select-none"
         style={{ backgroundColor: showMiniLayer ? 'transparent' : mainBgColor }}
@@ -1094,16 +1103,8 @@ function AppContent() {
             className={`relative flex-1 min-h-0 flex flex-col ${normalShellMotion}`}
             onAnimationEnd={handleNormalShellAnimationEnd}
           >
-            {/* C13 修复：背景色独立层，避免整页 repaint；降到 300ms 减少过渡时长。
-                放在正常模式层内：进入 mini 时跟界面一起淡出，mini 模式下不会涂满圆角外 */}
-            <div
-              aria-hidden
-              className="absolute inset-0 z-0 transition-colors duration-300"
-              style={{
-                backgroundColor: mainBgColor,
-                transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
-              }}
-            />
+            {/* 背景层放在正常模式层内：进入 mini 时跟界面一起淡出，mini 模式下不会涂满圆角外 */}
+            <MainBackground baseColor={mainBgColor} />
             <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
               <Sidebar
                 currentView={currentView}

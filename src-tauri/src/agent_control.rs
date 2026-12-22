@@ -951,8 +951,8 @@ pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentF
         }
         "lyrics_style" => {
             let parsed: LyricsStyleArgs = parse_args(args)?;
-            if !(1..=3).contains(&parsed.style) {
-                return Err(invalid_arg("style 必须是 1、2 或 3"));
+            if !(1..=4).contains(&parsed.style) {
+                return Err(invalid_arg("style 必须是 1、2、3 或 4"));
             }
             Ok(AgentCommand::LyricsStyle {
                 style: parsed.style,
@@ -1209,7 +1209,7 @@ mod tests {
         assert_invalid("seek_rel", json!({"delta_seconds": 0}));
         assert_invalid("seek_rel", json!({"delta_seconds": 90000}));
         assert_invalid("mode_set", json!({"mode": "random"}));
-        assert_invalid("lyrics_style", json!({"style": 4}));
+        assert_invalid("lyrics_style", json!({"style": 5}));
         assert_invalid("mini_lyrics_open", json!({"unexpected": true}));
         assert_invalid("mini_lyrics_close", json!({"unexpected": true}));
         assert_invalid("sidebar_set", json!({"collapsed": "yes"}));

@@ -42,10 +42,11 @@ const PLAY_MODE_LABELS: Record<PlayMode, string> = {
   hot: '随机热播',
 }
 
-const NUMBER_BY_STYLE: Record<ImmersiveLyricsStyle, 1 | 2 | 3> = {
+const NUMBER_BY_STYLE: Record<ImmersiveLyricsStyle, 1 | 2 | 3 | 4> = {
   classic: 1,
   windows: 2,
   'flat-fx': 3,
+  wild: 4,
 }
 
 /** 「我喜欢」不在数据库歌单表里，Agent 侧用稳定的虚拟歌单 ID 暴露 */
@@ -306,7 +307,7 @@ function songSummary(song: Song) {
   }
 }
 
-function getLyricsStyleNumber(): 1 | 2 | 3 {
+function getLyricsStyleNumber(): 1 | 2 | 3 | 4 {
   return NUMBER_BY_STYLE[readImmersiveLyricsStyle()]
 }
 
@@ -878,7 +879,7 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
     }
 
     case 'lyrics_style': {
-      const style = requireInt(raw.style, 'style', 1, 3) as 1 | 2 | 3
+      const style = requireInt(raw.style, 'style', 1, 4) as 1 | 2 | 3 | 4
       const ui = requireUi()
       ui.setLyricsStyle(style)
       return { lyrics_open: true, mini_lyrics_open: false, mini: false, lyrics_style: style }

@@ -6,8 +6,11 @@ export const WIN_LYRICS_FOCUS_RATIO = 0.3
 /** 样式 2（全屏平面歌词）当前歌词锚点：中间偏上约 42%，给上下多句歌词留出空间 */
 export const STYLE2_LYRICS_FOCUS_RATIO = 0.42
 
+/** 样式4（狂野平面）当前歌词锚点：略高于正中，避免超大当前句被底部控制条遮挡 */
+export const STYLE4_LYRICS_FOCUS_RATIO = 0.46
+
 export function isWinLyricsStyle(style: ImmersiveLyricsStyle): boolean {
-  return style === 'windows' || style === 'flat-fx'
+  return style === 'windows' || style === 'flat-fx' || style === 'wild'
 }
 
 /**
@@ -25,6 +28,9 @@ export function computeLyricsViewportAnchor(
   }
   if (immersive && style === 'flat-fx') {
     return containerHeight * WIN_LYRICS_FOCUS_RATIO
+  }
+  if (immersive && style === 'wild') {
+    return containerHeight * STYLE4_LYRICS_FOCUS_RATIO
   }
   return containerHeight / 2
 }
@@ -113,4 +119,80 @@ export function getStyle2VisibleRange(
     start: Math.max(0, lineIndex - STYLE2_PREV_LINES),
     end: Math.min(total - 1, lineIndex + STYLE2_NEXT_LINES),
   }
+}
+
+/** 样式3 只保留当前句附近极少量上下文：上一句 + 当前句 + 下一句 */
+export const STYLE3_PREV_LINES = 1
+export const STYLE3_NEXT_LINES = 1
+/** 样式3 初始无当前行时的同屏行数 */
+export const STYLE3_IDLE_LINES = 4
+
+/** 样式3 只渲染当前句附近的有限行，把高度尽量留给正在播放的歌词 */
+export function getStyle3VisibleRange(
+  lineIndex: number,
+  total: number
+): { start: number; end: number } {
+  if (total <= 0) return { start: 0, end: -1 }
+  if (lineIndex < 0) return { start: 0, end: Math.min(total - 1, STYLE3_IDLE_LINES - 1) }
+  return {
+    start: Math.max(0, lineIndex - STYLE3_PREV_LINES),
+    end: Math.min(total - 1, lineIndex + STYLE3_NEXT_LINES),
+  }
+}
+
+/** 样式4（狂野平面）比样式2更聚焦：只保留前 1 句 + 当前句 + 后 2 句 */
+export const STYLE4_PREV_LINES = 1
+export const STYLE4_NEXT_LINES = 2
+export const STYLE4_IDLE_LINES = 6
+
+export function getStyle4VisibleRange(
+  lineIndex: number,
+  total: number
+): { start: number; end: number } {
+  if (total <= 0) return { start: 0, end: -1 }
+  if (lineIndex < 0) return { start: 0, end: Math.min(total - 1, STYLE4_IDLE_LINES - 1) }
+  return {
+    start: Math.max(0, lineIndex - STYLE4_PREV_LINES),
+    end: Math.min(total - 1, lineIndex + STYLE4_NEXT_LINES),
+  }
+}
+
+export interface WildHeroVariant {
+  key: string
+  font: string
+  rotate: number
+}
+
+/** 样式4 当前歌词的字体 / 倾角：比样式2更夸张，正负大角度交替 */
+export const WILD_HERO_VARIANTS: readonly WildHeroVariant[] = [
+  { key: 'a', font: "'JLocal Smiley Sans', sans-serif", rotate: -3.6 },
+  { key: 'b', font: "'JLocal ZCOOL KuaiLe', sans-serif", rotate: 2.8 },
+  { key: 'c', font: "'JLocal Smiley Sans', sans-serif", rotate: 3.8 },
+  { key: 'd', font: "'JLocal ZCOOL KuaiLe', sans-serif", rotate: -2.6 },
+]
+
+export const STYLE4_HERO_FONT_MIN = 46
+export const STYLE4_HERO_FONT_MAX = 920
+
+/** 样式4 当前歌词字号：占满 96% 可用宽度 / 76% 高度，比样式2更大更激进 */
+export function computeStyle4HeroFontSize(
+  text: string,
+  viewportWidth: number,
+  viewportHeight: number
+): number {
+  const width = viewportWidth > 0 ? viewportWidth : 1200
+  const height = viewportHeight > 0 ? viewportHeight : 720
+  const units = estimateLyricUnits(text)
+  const byWidth = (Math.max(180, width - 32) * 0.96) / (units * 0.88)
+  const byHeight = height * 0.76
+  const size = Math.min(byWidth, byHeight)
+  return Math.round(Math.max(STYLE4_HERO_FONT_MIN, Math.min(STYLE4_HERO_FONT_MAX, size)))
+}
+
+/** 样式4 逐字大小扰动范围比样式2更宽（约 0.90x – 1.124x） */
+export function getWildCharScale(char: string, charIndex: number, lineIndex: number): number {
+  if (NO_SCALE_CHAR.test(char)) return 1
+  const cp = char.codePointAt(0) ?? 0
+  const bucket = (cp * 37 + charIndex * 19 + lineIndex * 17) % 17
+  return 0.9 + bucket * 0.014
 }

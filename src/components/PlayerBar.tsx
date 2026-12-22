@@ -115,6 +115,7 @@ export default function PlayerBar({
             右侧标题 / 歌手 / 当前歌词单独作为「打开歌词」按钮。 */}
         <div
           className="w-1/3 flex items-center gap-3 min-w-0"
+          data-context-hint
           onContextMenu={handleLeftContextMenu}
         >
           <Tooltip label="打开歌词" align="left" className="flex-shrink-0">

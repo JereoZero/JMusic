@@ -8,8 +8,11 @@ import {
   MINI_MAX_WINDOW_SIZE,
   MINI_SIZE_STORAGE_KEY,
   MINI_POSITION_STORAGE_KEY,
+  MINI_QUEUE_EXTENT,
   clampPositionToWorkAreas,
+  clampExpandedWindowToWorkAreas,
 } from '../useMiniWindow'
+import { useMiniQueueStore } from '../../stores/miniQueueStore'
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -51,6 +54,7 @@ describe('useMiniWindow', () => {
     mocks.win.onMoved.mockResolvedValue(vi.fn())
     document.documentElement.classList.remove('mini-mode')
     localStorage.clear()
+    useMiniQueueStore.setState({ open: false })
   })
 
   it('进入 mini：缩成正方形窗口并监听 resize 保持 1:1（不再调用系统宽高比 API）', async () => {
@@ -79,7 +83,7 @@ describe('useMiniWindow', () => {
     const maxSize = maxSizeCalls[maxSizeCalls.length - 1]?.[0] as LogicalSize
     expect({ width: maxSize.width, height: maxSize.height }).toEqual({
       width: MINI_MAX_WINDOW_SIZE,
-      height: MINI_MAX_WINDOW_SIZE,
+      height: MINI_MAX_WINDOW_SIZE + MINI_QUEUE_EXTENT,
     })
     expect(mocks.win.setResizable).toHaveBeenLastCalledWith(false)
   })
@@ -562,5 +566,64 @@ describe('useMiniWindow', () => {
       x: 300,
       y: 180,
     })
+  })
+
+  it('进入 mini 时若正在播放列表已开启，窗口高度增加下方列表面板区域', async () => {
+    useMiniQueueStore.setState({ open: true })
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    const size = mocks.win.setSize.mock.calls[0][0] as LogicalSize
+    expect({ width: size.width, height: size.height }).toEqual({
+      width: MINI_WINDOW_SIZE,
+      height: MINI_WINDOW_SIZE + MINI_QUEUE_EXTENT,
+    })
+  })
+
+  it('运行中切换正在播放列表只增减窗口高度，专辑框宽度不变', async () => {
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    // 进入 mini 后窗口实际尺寸：320×320 逻辑 = 640×640 物理
+    mocks.win.innerSize.mockResolvedValue({ width: 640, height: 640 })
+    mocks.win.setSize.mockClear()
+
+    act(() => {
+      useMiniQueueStore.setState({ open: true })
+    })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(1))
+    const expanded = mocks.win.setSize.mock.calls[0][0] as LogicalSize
+    expect({ width: expanded.width, height: expanded.height }).toEqual({
+      width: MINI_WINDOW_SIZE,
+      height: MINI_WINDOW_SIZE + MINI_QUEUE_EXTENT,
+    })
+
+    mocks.win.innerSize.mockResolvedValue({
+      width: MINI_WINDOW_SIZE * 2,
+      height: (MINI_WINDOW_SIZE + MINI_QUEUE_EXTENT) * 2,
+    })
+    act(() => {
+      useMiniQueueStore.setState({ open: false })
+    })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
+    const collapsed = mocks.win.setSize.mock.calls[1][0] as LogicalSize
+    expect({ width: collapsed.width, height: collapsed.height }).toEqual({
+      width: MINI_WINDOW_SIZE,
+      height: MINI_WINDOW_SIZE,
+    })
+  })
+
+  it('展开的队列窗口探出工作区底部时向上夹回，宽度保持在工作区内', () => {
+    const area = { position: { x: 0, y: 0 }, size: { width: 1920, height: 1040 } }
+    const totalHeight = 640 + MINI_QUEUE_EXTENT
+    const shifted = clampExpandedWindowToWorkAreas({ x: 1500, y: 700 }, 640, totalHeight, [area])
+    expect(shifted.x).toBe(1280)
+    expect(shifted.y).toBe(1040 - totalHeight)
+    expect(shifted.y + totalHeight).toBe(1040)
   })
 })

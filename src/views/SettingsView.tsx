@@ -30,6 +30,7 @@ import {
   FolderOpen,
   Check,
   Bot,
+  Languages,
 } from 'lucide-react'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
@@ -61,6 +62,7 @@ import { copyTextToClipboard } from '../utils/clipboard'
 import { buildAgentSkillText, AGENT_SKILL_TITLE } from '../config/agentSkill'
 import { cn } from '../utils/cn'
 import { SettingCard, SettingRow, TabButton } from '../components/settings'
+import BackgroundSettingsCard from '../components/settings/BackgroundSettingsCard'
 import Tooltip from '../components/Tooltip'
 import ExpressiveProgress from '../components/ExpressiveProgress'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -202,6 +204,30 @@ interface BriefVersionEntry {
 // 发布约定：每次版本更新必须在此数组顶部追加/更新本版本条目，
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.3.4',
+    date: '2026-12-22',
+    changes: [
+      '空白区域右键提示词池扩充到 60 条，加入新一批调侃与用法提示；每次右键仍在原位置随机替换，停留约 2.3 秒',
+      '沉浸歌词右键的歌词偏移改为竖向「提前 / 归零 / 延后」，提前按钮在上；偏移按当前歌曲单独记忆，不再影响其他歌',
+      'mini 模式的「正在播放」列表移到专辑方块外下方，展开时窗口自动向下增高，贴底时整体上移；关闭列表仍保持正方形',
+      '在有右键菜单的区域（歌曲、侧栏、专辑 / 歌单卡片、底栏、歌词区、mini 专辑框等）悬停片刻，鼠标旁会提示「试一下右键」',
+      '本地音乐页新增「播放全部」按钮（默认随机起点，也支持从头播放）',
+      '设置 → 通用新增「背景设置」：默认 + 3 档专辑色渐变 + 3 档放大模糊专辑封面，可逐档切换对比，后续保留常用档位',
+      '设置 → Agent 一键复制的 Skill 补充回复要求：调用时只讲可感知结果，不复述布尔值 / JSON / 状态快照等系统信息',
+    ],
+  },
+  {
+    version: 'v1.3.3',
+    date: '2026-12-22',
+    changes: [
+      'Windows 展开 / 折叠侧栏的 Logo 向下调整，与窗口左上圆角及左右内边距更协调',
+      '设置 → 通用新增「英语模式」占位按钮（暂未开放），在按钮附近停留片刻提示「这么装 你也要学English？」',
+      '优化专辑与多歌手筛选：专辑搜索与歌手筛选覆盖合作曲目的参与歌手，漏填 album_artist 的合作曲仍归并回所属专辑',
+      '沉浸歌词的样式切换点移到右下角竖向排列；沉浸歌词右键菜单第一项改为「返回常规界面」',
+      '样式 3 去掉底部提示条并扩大歌词舞台，只保留当前句前后各 1 句；新增更狂野的平面样式 4（超大当前句、更少上下文行、更大的播放按钮）',
+    ],
+  },
   {
     version: 'v1.3.2',
     date: '2026-12-22',
@@ -2069,6 +2095,8 @@ export default function SettingsView() {
                   </div>
                 </SettingCard>
 
+                <BackgroundSettingsCard />
+
                 {/* 界面缩放 */}
                 <SettingCard>
                   <div className="p-6">
@@ -2124,6 +2152,41 @@ export default function SettingsView() {
                         {UI_SCALE_CONFIG[uiScale].label} · {UI_SCALE_CONFIG[uiScale].description}
                       </span>
                     </div>
+                  </div>
+                </SettingCard>
+
+                {/* 语言：英语模式先占位，功能尚未开发；悬停停留后给一句调侃提示 */}
+                <SettingCard>
+                  <div className="p-6">
+                    <h3 className={sectionTitleClass}>
+                      <Languages size={20} style={{ color: primaryColor }} />
+                      语言
+                    </h3>
+                    <SettingRow title="英语模式" description="English mode · 暂未开放，先占个位">
+                      <Tooltip
+                        label="这么装 你也要学English？"
+                        side="top"
+                        align="right"
+                        delay={900}
+                        className="p-2 -m-2"
+                      >
+                        <button
+                          type="button"
+                          aria-label="英语模式（暂未开放）"
+                          aria-disabled="true"
+                          onClick={() => toast('英语模式还没开发，先占个位')}
+                          className={cn(
+                            buttonSecondaryClass,
+                            '!h-9 !px-3.5 !text-xs opacity-75 hover:opacity-100'
+                          )}
+                        >
+                          <span className="font-semibold tracking-[0.02em]">English</span>
+                          <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] text-zinc-400">
+                            即将推出
+                          </span>
+                        </button>
+                      </Tooltip>
+                    </SettingRow>
                   </div>
                 </SettingCard>
 

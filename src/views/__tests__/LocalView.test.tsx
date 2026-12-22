@@ -1,0 +1,80 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent } from '../../test/utils'
+import LocalView from '../LocalView'
+import { useLibraryStore } from '../../stores/libraryStore'
+import { usePlayerStore } from '../../stores/playerStore'
+import type { Song } from '../../types'
+
+vi.mock('../../hooks/useSongCover', () => ({
+  useSongCover: () => ({ cover: null, isLoading: false, isSettled: true }),
+  useRetainedSongCover: () => ({ cover: null, isLoading: false, isSettled: true }),
+  prefetchCovers: vi.fn(),
+}))
+
+const S1: Song = {
+  id: '1',
+  title: 'Alpha',
+  artist: '周杰伦',
+  album: '叶惠美',
+  duration: 240,
+  path: '/music/alpha.mp3',
+  created_at: '2026-01-01T00:00:00Z',
+}
+const S2: Song = {
+  id: '2',
+  title: 'Beta',
+  artist: '周杰伦',
+  album: '七里香',
+  duration: 220,
+  path: '/music/beta.mp3',
+  created_at: '2026-01-01T00:00:00Z',
+}
+
+describe('LocalView 播放全部', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    useLibraryStore.setState({
+      songs: [S1, S2],
+      likedPaths: new Set(),
+      hiddenPaths: new Set(),
+      playCounts: new Map(),
+      isLoading: false,
+    })
+    usePlayerStore.setState({ currentSong: null, isPlaying: false })
+  })
+
+  it('本地音乐头部有播放全部按钮，随机起点并带上全部本地歌曲', () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)
+
+    render(<LocalView />)
+    fireEvent.click(screen.getByRole('button', { name: '播放本地音乐全部歌曲' }))
+
+    expect(playSongSpy).toHaveBeenCalledTimes(1)
+    const [startSong, queue, source] = playSongSpy.mock.calls[0] ?? []
+    const queueSongs = (queue ?? []) as Song[]
+    expect(queueSongs.map((song) => song.path).sort()).toEqual([S1.path, S2.path].sort())
+    expect((startSong as Song).path).toBe(S2.path)
+    expect(source).toBe('local')
+    randomSpy.mockRestore()
+    playSongSpy.mockRestore()
+  })
+
+  it('Shift + 点击播放全部从第一首开始', () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    render(<LocalView />)
+    fireEvent.click(screen.getByRole('button', { name: '播放本地音乐全部歌曲' }), {
+      shiftKey: true,
+    })
+    const [startSong] = playSongSpy.mock.calls[0] ?? []
+    expect((startSong as Song).path).toBe(S1.path)
+    playSongSpy.mockRestore()
+  })
+})

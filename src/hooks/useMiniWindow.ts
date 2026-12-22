@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
+import { useMiniQueueStore } from '../stores/miniQueueStore'
 
 /** mini 模式窗口边长（逻辑像素）：一整张专辑图的大小 */
 export const MINI_WINDOW_SIZE = 320
@@ -14,6 +15,16 @@ export const MINI_MAX_WINDOW_SIZE = 800
 
 /** 记住用户上次调整后的 mini 正方形边长（逻辑像素），下次进入 mini 直接沿用 */
 export const MINI_SIZE_STORAGE_KEY = 'jlocal:mini-window-size'
+
+/** mini「正在播放」列表面板固定在专辑框下方：面板高 260 + 间距 8 = 窗口额外高度 268（逻辑像素） */
+export const MINI_QUEUE_PANEL_HEIGHT = 260
+export const MINI_QUEUE_GAP = 8
+export const MINI_QUEUE_EXTENT = MINI_QUEUE_PANEL_HEIGHT + MINI_QUEUE_GAP
+
+/** 队列打开时窗口不是正方形，而是「正方形专辑框 + 下方列表面板」 */
+export function getMiniWindowHeight(side: number, queueOpen: boolean): number {
+  return side + (queueOpen ? MINI_QUEUE_EXTENT : 0)
+}
 
 export function readSavedMiniSize(): number {
   try {
@@ -147,18 +158,14 @@ export function clampPositionToWorkAreas(
  * 防止上次保存的 mini 位置落在已拔掉的显示器上：读取当前所有显示器工作区做一次夹取。
  * 使用动态导入，测试里没有 availableMonitors 时直接保持原位置。
  */
-async function ensurePositionVisible(
-  position: MiniWindowPosition,
-  sideLogical: number,
-  scaleFactor: number
-): Promise<MiniWindowPosition> {
+async function readMonitorWorkAreas(): Promise<WorkAreaRect[]> {
   try {
     const mod = (await import('@tauri-apps/api/window')) as unknown as {
       availableMonitors?: () => Promise<Array<{ workArea?: WorkAreaRect }>>
     }
-    if (typeof mod.availableMonitors !== 'function') return position
+    if (typeof mod.availableMonitors !== 'function') return []
     const monitors = await mod.availableMonitors()
-    const workAreas = (monitors ?? [])
+    return (monitors ?? [])
       .map((monitor) => monitor?.workArea)
       .filter((area): area is WorkAreaRect =>
         Boolean(
@@ -169,12 +176,53 @@ async function ensurePositionVisible(
           Number.isFinite(area.size?.height)
         )
       )
-    const scale = scaleFactor > 0 && Number.isFinite(scaleFactor) ? scaleFactor : 1
-    const sidePhysical = Math.max(1, Math.round(sideLogical * scale))
-    return clampPositionToWorkAreas(position, sidePhysical, sidePhysical, workAreas)
   } catch {
-    return position
+    return []
   }
+}
+
+/**
+ * 窗口展开后若探出当前显示器底部，向上夹回可用工作区（纯函数，便于测试）。
+ * 例如 mini 窗口停在屏幕右下角，打开下方「正在播放」列表时自动上移。
+ */
+export function clampExpandedWindowToWorkAreas(
+  position: MiniWindowPosition,
+  widthPhysical: number,
+  heightPhysical: number,
+  workAreas: WorkAreaRect[]
+): MiniWindowPosition {
+  if (workAreas.length === 0) return position
+  const area =
+    workAreas.find(
+      (item) =>
+        position.x >= item.position.x &&
+        position.x < item.position.x + item.size.width &&
+        position.y >= item.position.y &&
+        position.y < item.position.y + item.size.height
+    ) ?? workAreas[0]
+  const maxX = area.position.x + Math.max(0, area.size.width - widthPhysical)
+  const maxY = area.position.y + Math.max(0, area.size.height - heightPhysical)
+  return {
+    x: Math.round(Math.min(Math.max(position.x, area.position.x), maxX)),
+    y: Math.round(Math.min(Math.max(position.y, area.position.y), maxY)),
+  }
+}
+
+async function ensurePositionVisible(
+  position: MiniWindowPosition,
+  sideLogical: number,
+  scaleFactor: number,
+  extraHeightLogical = 0
+): Promise<MiniWindowPosition> {
+  const workAreas = await readMonitorWorkAreas()
+  if (workAreas.length === 0) return position
+  const scale = scaleFactor > 0 && Number.isFinite(scaleFactor) ? scaleFactor : 1
+  const sidePhysical = Math.max(1, Math.round(sideLogical * scale))
+  if (extraHeightLogical > 0) {
+    const heightPhysical = Math.max(1, Math.round((sideLogical + extraHeightLogical) * scale))
+    return clampExpandedWindowToWorkAreas(position, sidePhysical, heightPhysical, workAreas)
+  }
+  return clampPositionToWorkAreas(position, sidePhysical, sidePhysical, workAreas)
 }
 
 /**
@@ -254,6 +302,14 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
   autoExitRef.current = onAutoExit
   const [miniReady, setMiniReady] = useState(false)
   const [normalReady, setNormalReady] = useState(true)
+  const queueOpen = useMiniQueueStore((s) => s.open)
+  const queueOpenRef = useRef(queueOpen)
+  queueOpenRef.current = queueOpen
+  const lastQueueOpenRef = useRef<boolean | null>(null)
+  const queueAutoShiftRef = useRef<{
+    original: MiniWindowPosition
+    shifted: MiniWindowPosition
+  } | null>(null)
 
   // 换态的这一帧就先把就绪标记置回 false（layout effect 在绘制前同步执行），
   // 防止正常界面在窗口还处于 320px / 或 mini 专辑图在旧大窗口里闪一帧
@@ -334,7 +390,12 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
             // 系统层同时封顶 800×800：即使平台未遵守 setResizable(false)（例如系统边缘拖拽 /
             // 标题栏缩放），原生 NSWindow / Win32 也会拒绝超过上限的尺寸，前端 onResized 再负责拉回 1:1。
             win
-              .setMaxSize(new LogicalSize(MINI_MAX_WINDOW_SIZE, MINI_MAX_WINDOW_SIZE))
+              .setMaxSize(
+                new LogicalSize(
+                  MINI_MAX_WINDOW_SIZE,
+                  getMiniWindowHeight(MINI_MAX_WINDOW_SIZE, true)
+                )
+              )
               .catch((e) => {
                 console.error('进入 mini 模式设置最大尺寸失败:', e)
               }),
@@ -342,7 +403,10 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
           // 每次 await 后都重新确认没被退出流程取消，避免迟到的旧进入流程覆盖恢复后的窗口约束
           if (cancelled) return
           const miniSize = readSavedMiniSize()
-          await win.setSize(new LogicalSize(miniSize, miniSize))
+          const initialQueueOpen = useMiniQueueStore.getState().open
+          await win.setSize(
+            new LogicalSize(miniSize, getMiniWindowHeight(miniSize, initialQueueOpen))
+          )
           // 若等待期间已退出 mini，交给退出分支恢复，绝不能再用旧尺寸覆盖
           if (cancelled) return
 
@@ -350,7 +414,12 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
           const savedPos = readSavedMiniPosition()
           if (savedPos && typeof win.setPosition === 'function') {
             const scale = factor > 0 && Number.isFinite(factor) ? factor : 1
-            const safePos = await ensurePositionVisible(savedPos, miniSize, scale)
+            const safePos = await ensurePositionVisible(
+              savedPos,
+              miniSize,
+              scale,
+              initialQueueOpen ? MINI_QUEUE_EXTENT : 0
+            )
             if (cancelled) return
             try {
               await win.setPosition(
@@ -384,10 +453,15 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
               const w = payload.width / scale
               const h = payload.height / scale
               if (!isValidSize(w, h)) return
-              // 超出上限或变成非正方形都可能是系统全屏/最大化（小屏幕高缩放下宽度可能不到
-              // 800，因此不能只看上限）：mini 不支持全屏，命中后立刻切回主模式
+              const queueExtent = queueOpenRef.current ? MINI_QUEUE_EXTENT : 0
+              const expectedHeight = w + queueExtent
+              const maxHeight = MINI_MAX_WINDOW_SIZE + queueExtent
+              // 超出上限或窗口形状不符合「专辑框(+队列面板)」都可能是系统全屏/最大化
+              // （小屏幕高缩放下宽度可能不到 800，因此不能只看上限）：mini 不支持全屏，命中后切回主模式
               const mayBeSystemFullscreen =
-                Math.max(w, h) > MINI_MAX_WINDOW_SIZE + 0.5 || Math.abs(w - h) >= 1
+                w > MINI_MAX_WINDOW_SIZE + 0.5 ||
+                h > maxHeight + 0.5 ||
+                Math.abs(h - expectedHeight) >= 1
               if (mayBeSystemFullscreen) {
                 const fullscreenOrMaximized = await isWindowFullscreenOrMaximized()
                 if (cancelled) return
@@ -398,18 +472,22 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
                   return
                 }
               }
-              const exceedsMax = Math.max(w, h) > MINI_MAX_WINDOW_SIZE + 0.5
-              if (Math.abs(w - h) >= 1 || exceedsMax) {
+              const exceedsMax = w > MINI_MAX_WINDOW_SIZE + 0.5 || h > maxHeight + 0.5
+              if (Math.abs(h - expectedHeight) >= 1 || exceedsMax) {
                 const side = Math.round(
-                  Math.min(MINI_MAX_WINDOW_SIZE, Math.max(w, h, MINI_MIN_WINDOW_SIZE))
+                  Math.min(
+                    MINI_MAX_WINDOW_SIZE,
+                    Math.max(queueOpenRef.current ? w : Math.max(w, h), MINI_MIN_WINDOW_SIZE)
+                  )
                 )
-                if (!isValidSize(side, side)) return
-                await win.setSize(new LogicalSize(side, side))
+                const targetHeight = getMiniWindowHeight(side, queueOpenRef.current)
+                if (!isValidSize(side, targetHeight)) return
+                await win.setSize(new LogicalSize(side, targetHeight))
                 if (!cancelled) saveMiniSize(side)
               } else {
-                // 已经是正方形且未超上限：记下用户拖到的边长，下次进入 mini 沿用
+                // 形状正确且未超上限：记下用户拖到的专辑边长，下次进入 mini 沿用
                 saveMiniSize(
-                  Math.min(MINI_MAX_WINDOW_SIZE, Math.round(Math.max(w, h, MINI_MIN_WINDOW_SIZE)))
+                  Math.min(MINI_MAX_WINDOW_SIZE, Math.round(Math.max(w, MINI_MIN_WINDOW_SIZE)))
                 )
               }
             } catch (e) {
@@ -562,6 +640,89 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
       cancelled = true
     }
   }, [miniMode])
+
+  // 运行中打开/关闭「正在播放」列表：只在窗口高度上增减面板区域，宽度（专辑框边长）保持不变。
+  // 首次进入 mini 由上面的进入流程直接按当前队列状态计算高度，这里跳过首帧。
+  useEffect(() => {
+    if (!miniMode || !miniReady) {
+      lastQueueOpenRef.current = null
+      queueAutoShiftRef.current = null
+      return
+    }
+    if (lastQueueOpenRef.current === null) {
+      lastQueueOpenRef.current = queueOpen
+      return
+    }
+    if (lastQueueOpenRef.current === queueOpen) return
+    lastQueueOpenRef.current = queueOpen
+    let cancelled = false
+    void (async () => {
+      try {
+        const win = getCurrentWindow()
+        const [size, scale] = await Promise.all([win.innerSize(), win.scaleFactor()])
+        if (cancelled || !(scale > 0) || !isValidSize(size.width, size.height)) return
+        const side = Math.round(
+          Math.min(MINI_MAX_WINDOW_SIZE, Math.max(size.width / scale, MINI_MIN_WINDOW_SIZE))
+        )
+        const targetHeight = getMiniWindowHeight(side, queueOpen)
+        if (queueOpen) {
+          // 列表向下展开：若 mini 贴着屏幕底部，先把窗口上移到能完整显示列表的位置
+          const areas = await readMonitorWorkAreas()
+          const position =
+            typeof win.outerPosition === 'function'
+              ? await win.outerPosition().catch(() => null)
+              : null
+          if (cancelled) return
+          if (areas.length > 0 && isValidPosition(position)) {
+            const original = {
+              x: Math.round(Number(position?.x)),
+              y: Math.round(Number(position?.y)),
+            }
+            const shifted = clampExpandedWindowToWorkAreas(
+              original,
+              Math.round(side * scale),
+              Math.round(targetHeight * scale),
+              areas
+            )
+            if (
+              (shifted.x !== original.x || shifted.y !== original.y) &&
+              typeof win.setPosition === 'function'
+            ) {
+              await win.setPosition(new PhysicalPosition(shifted.x, shifted.y))
+              if (cancelled) return
+              queueAutoShiftRef.current = { original, shifted }
+            }
+          }
+          await win.setSize(new LogicalSize(side, targetHeight))
+        } else {
+          await win.setSize(new LogicalSize(side, targetHeight))
+          const shift = queueAutoShiftRef.current
+          queueAutoShiftRef.current = null
+          if (
+            shift &&
+            typeof win.outerPosition === 'function' &&
+            typeof win.setPosition === 'function'
+          ) {
+            const current = await win.outerPosition().catch(() => null)
+            if (
+              current &&
+              Math.abs(current.x - shift.shifted.x) <= 2 &&
+              Math.abs(current.y - shift.shifted.y) <= 2
+            ) {
+              await win.setPosition(
+                new PhysicalPosition(Math.round(shift.original.x), Math.round(shift.original.y))
+              )
+            }
+          }
+        }
+      } catch (e) {
+        console.error('[mini] 调整正在播放列表窗口高度失败:', e)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [queueOpen, miniMode, miniReady])
 
   return { miniReady, normalReady }
 }

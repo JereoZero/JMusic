@@ -32,8 +32,10 @@ export interface LyricsFlatImmersiveProps {
   lyricsPane: ReactNode
   controls: ReactNode
   actions?: ReactNode
-  /** 由 LyricsView 统一渲染的右上角样式切换 + 退出按钮，确保三套样式位置一致 */
+  /** 由 LyricsView 统一渲染的右上角退出按钮，确保所有样式位置一致 */
   topControls?: ReactNode
+  /** 由 LyricsView 统一渲染的右下角竖向样式切换点 */
+  styleDots?: ReactNode
   fontMenuPortal: ReactNode
 }
 
@@ -63,6 +65,7 @@ export default function LyricsFlatImmersive({
   lyricsPane,
   controls,
   topControls,
+  styleDots,
   fontMenuPortal,
 }: LyricsFlatImmersiveProps) {
   const playAccent = colord(accent).lighten(0.26).saturate(0.12).toHex()
@@ -234,6 +237,7 @@ export default function LyricsFlatImmersive({
         </footer>
       </div>
 
+      {styleDots}
       {fontMenuPortal}
     </div>
   )
