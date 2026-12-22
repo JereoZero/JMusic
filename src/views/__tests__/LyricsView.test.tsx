@@ -248,6 +248,8 @@ describe('LyricsView', () => {
     render(<LyricsView onClose={onClose} />)
 
     expect(document.querySelector('[data-lyrics-mode="normal"]')).toBeInTheDocument()
+    // 普通歌词页不再放容易和窗口关闭键混淆的 X，只保留全屏入口
+    expect(screen.queryByRole('button', { name: '关闭歌词' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
     await waitFor(() => {
       expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()

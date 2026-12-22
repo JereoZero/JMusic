@@ -393,7 +393,10 @@ function PlaylistDetail({
   return (
     <div className="h-full flex flex-col select-none">
       {/* 顶栏：与其他详情视图一致 —— 返回 + 面包屑，右侧「正在播放」在搜索框左侧 */}
-      <div className="px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0" data-drag-region>
+      <div
+        className="window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0"
+        data-drag-region
+      >
         <Tooltip label="返回歌单列表 (Esc)" side="bottom" align="left">
           <button
             type="button"

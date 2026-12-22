@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
     setMaxSize: vi.fn(),
     setSize: vi.fn(),
     setResizable: vi.fn(),
-    setDecorations: vi.fn(),
     onResized: vi.fn(),
   },
 }))
@@ -31,12 +30,6 @@ vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => mocks.win,
 }))
 
-// 当前测试环境模拟 Windows：额外验证 mini 隐藏 / 恢复原生标题栏
-vi.mock('../../utils/platform', () => ({
-  isWindows: true,
-  isMacOS: false,
-}))
-
 describe('useMiniWindow', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -47,7 +40,6 @@ describe('useMiniWindow', () => {
     mocks.win.setMaxSize.mockResolvedValue(undefined)
     mocks.win.setSize.mockResolvedValue(undefined)
     mocks.win.setResizable.mockResolvedValue(undefined)
-    mocks.win.setDecorations.mockResolvedValue(undefined)
     mocks.win.onResized.mockResolvedValue(vi.fn())
     document.documentElement.classList.remove('mini-mode')
     localStorage.clear()
@@ -493,31 +485,5 @@ describe('useMiniWindow', () => {
     await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
     expect(order[0]).toBe('prepare')
     expect(order).toContain('setSize')
-  })
-
-  it('Windows mini：进入时隐藏原生标题栏，退出时在恢复尺寸前恢复标题栏', async () => {
-    const order: string[] = []
-    mocks.win.setDecorations.mockImplementation(async (enabled: boolean) => {
-      order.push(`decorations:${enabled}`)
-    })
-    mocks.win.setSize.mockImplementation(async () => {
-      order.push('setSize')
-    })
-
-    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
-      initialProps: { mini: false },
-    })
-    rerender({ mini: true })
-    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
-    expect(mocks.win.setDecorations).toHaveBeenLastCalledWith(false)
-    expect(order.indexOf('decorations:false')).toBeGreaterThanOrEqual(0)
-    expect(order.indexOf('decorations:false')).toBeLessThan(order.indexOf('setSize'))
-
-    order.length = 0
-    rerender({ mini: false })
-    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
-    expect(mocks.win.setDecorations).toHaveBeenLastCalledWith(true)
-    expect(order.indexOf('decorations:true')).toBeGreaterThanOrEqual(0)
-    expect(order.indexOf('decorations:true')).toBeLessThan(order.indexOf('setSize'))
   })
 })

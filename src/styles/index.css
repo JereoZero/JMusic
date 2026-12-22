@@ -124,6 +124,30 @@ html.platform-windows.mini-mode body {
   background: var(--surface-2);
 }
 
+/* Windows 去掉原生标题栏：右上角改为界面内自绘 - □ × 窗口按钮，
+   顶栏右侧留出安全间距；歌词页 / 沉浸歌词的右上角控件下移，避免和窗口按钮重叠 */
+html.platform-windows .window-controls-safe {
+  padding-right: 148px !important;
+}
+html.platform-windows .lyrics-normal-top-controls,
+html.platform-windows .lyrics-immersive-top-controls,
+html.platform-windows .lyrics-flat-top-controls {
+  top: 44px;
+}
+html.platform-windows .lyrics-windows-header {
+  margin-top: 24px;
+}
+@media (max-width: 1100px) {
+  html.platform-windows .window-controls-safe input#search-input {
+    width: 12rem;
+  }
+}
+@media (max-width: 1000px) {
+  html.platform-windows .window-controls-safe input#search-input {
+    width: 11rem;
+  }
+}
+
 /* mini 模式：窗口是透明的，页面背景必须跟着透明，圆角之外才能透出桌面
    （否则整块矩形都会被涂满，就不是「只有一张专辑图」了） */
 html.mini-mode,

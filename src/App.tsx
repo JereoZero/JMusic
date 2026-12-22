@@ -6,6 +6,7 @@ import Sidebar from './components/Sidebar'
 import PlayerBar from './components/PlayerBar'
 import SongContextMenu from './components/SongContextMenu'
 import PlaylistPickerPopover from './components/PlaylistPickerPopover'
+import WindowControls from './components/WindowControls'
 import ErrorBoundary from './components/ErrorBoundary'
 import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
 import { acquireAgentControlListener, notifyAgentControlUiReady } from './agent/agentController'
@@ -1143,6 +1144,9 @@ function AppContent() {
             </Suspense>
           </div>
         )}
+
+        {/* Windows 去掉原生标题栏后：正常界面右上角自绘 - □ ×；mini 模式不显示 */}
+        {showNormalShell && !isMiniActive && <WindowControls />}
 
         {/* 弹层懒加载：fallback 用 null 而非 spinner，避免加载瞬间闪烁加载态 */}
         <Suspense fallback={null}>

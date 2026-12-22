@@ -468,7 +468,10 @@ function EntityDetail({
   return (
     <div className="h-full flex flex-col select-none">
       {/* 顶栏：返回 + 面包屑。px-6 与下方信息头一致，-ml-2 让箭头视觉上贴齐内容左边缘 */}
-      <div className="px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0" data-drag-region>
+      <div
+        className="window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0"
+        data-drag-region
+      >
         <Tooltip label={`返回${eyebrow}列表 (Esc)`} side="bottom" align="left">
           <button
             type="button"

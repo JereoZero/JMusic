@@ -1,5 +1,4 @@
 import {
-  X,
   ChevronDown,
   Play,
   Pause,
@@ -2193,7 +2192,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         </div>
 
         {/* 右上角：歌词格式小圆点 + 玻璃胶囊退出全屏（回到正常歌词页） */}
-        <div className="absolute right-[4.5vw] top-6 z-30 flex items-center gap-2.5" data-no-drag>
+        <div
+          className="lyrics-immersive-top-controls absolute right-[4.5vw] top-6 z-30 flex items-center gap-2.5"
+          data-no-drag
+        >
           {renderImmersiveStyleDots()}
           <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
             <button
@@ -2233,8 +2235,11 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
 
       {/* 内容层 */}
       <div className="relative h-full w-full flex">
-        {/* 右上角：全屏歌词 + 关闭歌词 */}
-        <div className="absolute top-8 right-4 z-30 flex items-center gap-0.5">
+        {/* 右上角：全屏歌词（关闭歌词不再单独放 X，点侧栏其它界面即可切走） */}
+        <div
+          className="lyrics-normal-top-controls absolute top-8 right-4 z-30 flex items-center gap-0.5"
+          data-no-drag
+        >
           <Tooltip label="全屏歌词" side="bottom" align="right">
             <motion.button
               whileHover={{ scale: 1.08 }}
@@ -2245,18 +2250,6 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
               aria-label="全屏歌词"
             >
               <Maximize2 size={20} />
-            </motion.button>
-          </Tooltip>
-          <Tooltip label="关闭歌词 (Esc)" side="bottom" align="right">
-            <motion.button
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
-              onClick={handleClose}
-              data-no-drag
-              className="m3-state p-2.5 rounded-full text-zinc-400 hover:text-white"
-              aria-label="关闭歌词"
-            >
-              <X size={22} />
             </motion.button>
           </Tooltip>
         </div>

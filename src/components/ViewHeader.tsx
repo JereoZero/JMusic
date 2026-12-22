@@ -74,7 +74,7 @@ function ViewHeader({
 
   return (
     <div
-      className="px-6 h-[72px] flex items-center justify-between gap-4 hairline-b flex-shrink-0"
+      className="window-controls-safe px-6 h-[72px] flex items-center justify-between gap-4 hairline-b flex-shrink-0"
       data-drag-region
     >
       <div className="flex items-baseline gap-3 min-w-0">

@@ -215,7 +215,7 @@ export default function LyricsWindowsImmersive({
       <div className="relative z-10 flex h-full flex-col px-6 pb-4 pt-4">
         {/* 2. 液态玻璃顶栏 */}
         <header
-          className="lg-glass relative flex h-11 flex-shrink-0 items-center justify-between gap-4 rounded-[22px] px-4"
+          className="lyrics-windows-header lg-glass relative flex h-11 flex-shrink-0 items-center justify-between gap-4 rounded-[22px] px-4"
           style={{ borderColor: isFx ? accentBorder : undefined }}
         >
           <div className="flex min-w-0 items-center gap-2.5">

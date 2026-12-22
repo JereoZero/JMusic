@@ -104,7 +104,10 @@ export default function LyricsFlatImmersive({
 
       <div className="relative z-10 flex h-full flex-col px-5 pb-2.5 pt-3">
         {/* 1. 右上角悬浮控件：不再占一整条顶栏，给歌词留出完整高度 */}
-        <div data-no-drag className="absolute right-5 top-3 z-30 flex items-center gap-2">
+        <div
+          data-no-drag
+          className="lyrics-flat-top-controls absolute right-5 top-3 z-30 flex items-center gap-2"
+        >
           <span className="text-[9px] font-bold tracking-[0.20em] text-white/32">FLAT</span>
           {styleSwitcher}
           <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">

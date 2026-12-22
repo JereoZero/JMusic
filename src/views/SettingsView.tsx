@@ -212,7 +212,7 @@ const VERSION_HISTORY: VersionEntry[] = [
     changes: [
       '歌手专辑筛选标签更紧凑：缩小「歌手：xxx」胶囊高度、字号与关闭按钮，并收掉筛选栏上下多余留白，滚动时顶部裁切线不再压得太低',
       '修复多歌手识别：支持不带空格 / 全角斜杠分隔的合作歌手（如 Taylor Swift/Bon Iver、薛之谦/刘惜君），同时保留 AC/DC 等斜杠缩写乐队名',
-      'Windows mini 模式隐藏原生标题栏，只保留专辑封面；右键改为歌曲菜单（加入歌单、喜欢 / 取消喜欢、隐藏 / 取消隐藏等），并把「最小化」放进右键菜单，退出 mini 自动恢复标题栏',
+      'Windows 去掉系统标题栏，改为界面右上角自绘的最小化 / 最大化 / 关闭按钮；歌词普通页移除「关闭歌词」X（点其它界面或按 Esc 即可离开）；mini 仅保留封面，右键改为歌曲菜单（加入歌单、喜欢 / 取消喜欢、隐藏 / 取消隐藏等），并把「最小化」放进右键菜单',
       '精简「介绍」页内容，并补充 AI 控制能力与权限边界说明',
     ],
   },
@@ -1775,7 +1775,10 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
   return (
     <div className="h-full flex flex-col select-none">
       {/* 头部 */}
-      <div className="px-6 py-5 flex items-center justify-between hairline-b" data-drag-region>
+      <div
+        className="window-controls-safe px-6 py-5 flex items-center justify-between hairline-b"
+        data-drag-region
+      >
         <div className="flex items-center gap-5">
           <h2 className="text-2xl font-bold text-white tracking-[-0.03em]">设置</h2>
           <div className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)]">
