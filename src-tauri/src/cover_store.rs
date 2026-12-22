@@ -428,6 +428,7 @@ mod tests {
             title: "Song".to_string(),
             artist: "Artist".to_string(),
             album: "Album".to_string(),
+            album_artist: None,
             duration: 180.0,
             path: song_path.to_string_lossy().to_string(),
             cover: Some(STANDARD.encode(cover)),
@@ -463,6 +464,7 @@ mod tests {
             title: "Offline".to_string(),
             artist: "Artist".to_string(),
             album: "Album".to_string(),
+            album_artist: None,
             duration: 180.0,
             // 模拟外置盘未挂载：源文件不存在
             path: tmp
@@ -505,6 +507,7 @@ mod tests {
             title: "Keep".to_string(),
             artist: "Artist".to_string(),
             album: "Album".to_string(),
+            album_artist: None,
             duration: 120.0,
             path: tmp.path().join("keep.mp3").to_string_lossy().to_string(),
             cover: Some(STANDARD.encode(cover)),

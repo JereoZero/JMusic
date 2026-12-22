@@ -42,33 +42,74 @@ function displayName(value: string | null | undefined, unknown: string): string 
   return trimmed
 }
 
-export function displayAlbumName(album: string | null | undefined): string {
-  return displayName(album, UNKNOWN_ALBUM)
-}
-
 export function displayArtistName(artist: string | null | undefined): string {
   return displayName(artist, UNKNOWN_ARTIST)
+}
+
+export type AlbumIdentitySong = Pick<Song, 'album' | 'artist'> & Partial<Pick<Song, 'album_artist'>>
+
+/**
+ * 专辑名归一化：统一全角标点，并去掉唱片标签里常见的版本后缀
+ * （如「哎呦, 不错哦」「哎呦，不错哦」「哎呦,不错哦 [台湾首版]」应属于同一张专辑）。
+ * 只处理明确的版本标记，避免误合并「(钢琴版)」「(Live)」等不同版本。
+ */
+function normalizeAlbumName(raw: string): string {
+  let value = raw.trim().replace(/，/g, ',').replace(/（/g, '(').replace(/）/g, ')')
+
+  const suffixPattern =
+    /\s*[([]([^()[\]]*(?:珍藏版|纪念版|首版|再版|特别版|豪华版|限定版|典藏版|正式版|MASTER))[^()[\]]*[)\]]\s*$/i
+  let previous = ''
+  while (previous !== value) {
+    previous = value
+    value = value.replace(suffixPattern, '').trim()
+  }
+
+  // 中文之间的逗号统一不带空格：「哎呦, 不错哦」→「哎呦,不错哦」
+  value = value.replace(/([\u3400-\u9fff])\s*,\s*([\u3400-\u9fff])/g, '$1,$2')
+  return value.trim()
+}
+
+export function displayAlbumName(album: string | null | undefined): string {
+  const trimmed = (album ?? '').trim()
+  if (trimmed.length === 0 || /^unknown\s+album$/i.test(trimmed)) {
+    return UNKNOWN_ALBUM
+  }
+  return normalizeAlbumName(trimmed) || UNKNOWN_ALBUM
+}
+
+/**
+ * 歌曲所属专辑的歌手：优先专辑歌手标签（ALBUMARTIST），缺失或未知时回退歌曲歌手。
+ * 合作歌曲的 artist 可能是「周杰伦 & 费玉清」，但 album_artist 仍是「周杰伦」。
+ */
+export function displayAlbumArtistName(song: AlbumIdentitySong): string {
+  const albumArtist = (song.album_artist ?? '').trim()
+  if (albumArtist && !/^unknown\s+artist$/i.test(albumArtist)) {
+    return albumArtist
+  }
+  return displayArtistName(song.artist)
 }
 
 /**
  * 歌曲 → 专辑分组键（与 `groupSongsByAlbum` 内保持一致，供「正在播放」徽标比对）。
  * 用 `\u0000` 分隔避免「专辑 A / 歌手 BC」与「专辑 AB / 歌手 C」撞键。
+ * 专辑名与歌手名做大小写归一化，避免仅大小写不同的标签被拆开。
  */
-export function albumKeyOfSong(song: Pick<Song, 'album' | 'artist'>): string {
-  return `${displayAlbumName(song.album)}\u0000${displayArtistName(song.artist)}`
+export function albumKeyOfSong(song: AlbumIdentitySong): string {
+  return `${displayAlbumName(song.album).toLocaleLowerCase()}\u0000${displayAlbumArtistName(song).toLocaleLowerCase()}`
 }
 
 /**
- * 把歌曲列表按「专辑 + 歌手」聚合为专辑列表（保持首次出现的顺序）。
+ * 把歌曲列表按「专辑 + 专辑歌手」聚合为专辑列表（保持首次出现的顺序）。
  * 空专辑名 / Unknown Album 归为「未知专辑」，空歌手归为「未知歌手」。
+ * 优先使用 album_artist（专辑歌手）分组，合作歌曲不会被拆成独立专辑。
  */
 export function groupSongsByAlbum(songs: Song[]): Album[] {
   const albums = new Map<string, Album>()
 
   for (const song of songs) {
     const name = displayAlbumName(song.album)
-    const artist = displayArtistName(song.artist)
-    const key = `${name}\u0000${artist}`
+    const artist = displayAlbumArtistName(song)
+    const key = albumKeyOfSong(song)
 
     let album = albums.get(key)
     if (!album) {

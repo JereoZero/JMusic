@@ -735,6 +735,10 @@ impl FolderScanner {
                 .as_ref()
                 .and_then(|m| m.album.clone())
                 .unwrap_or_else(|| "Unknown Album".to_string()),
+            album_artist: metadata
+                .as_ref()
+                .and_then(|m| m.album_artist.clone())
+                .filter(|s| !s.trim().is_empty()),
             duration,
             path: path_str,
             cover,
@@ -873,6 +877,7 @@ impl FolderScanner {
             title: format!("{} [{}]", filename, format_note),
             artist: "无法播放".to_string(),
             album: "不支持的格式".to_string(),
+            album_artist: None,
             duration: 0.0,
             path: path_str,
             cover: None,
@@ -952,6 +957,7 @@ impl FolderScanner {
             title,
             artist,
             album,
+            album_artist: None,
             duration,
             path: path_str.to_string(),
             cover,

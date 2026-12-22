@@ -1,7 +1,7 @@
 use base64::{engine::general_purpose, Engine as _};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
-use lofty::tag::Accessor;
+use lofty::tag::{Accessor, ItemKey};
 use std::path::Path;
 
 #[derive(Debug, Clone)]
@@ -9,6 +9,7 @@ pub struct Metadata {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    pub album_artist: Option<String>,
     pub duration: f64,
     pub track_number: Option<u32>,
     pub cover: Option<String>,
@@ -45,12 +46,27 @@ impl MetadataExtractor {
             (None, None, None, None)
         };
 
+        // 专辑歌手（ALBUMARTIST / TPE2 / aART）用于专辑聚合：合作歌曲的 ARTIST 可能是
+        // 多位歌手拼接，但 ALBUMARTIST 仍是专辑主歌手，不能让合唱曲被拆成独立专辑。
+        let album_artist = tagged_file
+            .primary_tag()
+            .and_then(|tag| tag.get_string(&ItemKey::AlbumArtist))
+            .or_else(|| {
+                tagged_file
+                    .tags()
+                    .iter()
+                    .find_map(|tag| tag.get_string(&ItemKey::AlbumArtist))
+            })
+            .map(|s| s.to_string())
+            .filter(|s| !s.trim().is_empty());
+
         let cover = Self::extract_cover(&tagged_file);
 
         Ok(Metadata {
             title,
             artist,
             album,
+            album_artist,
             duration,
             track_number,
             cover,

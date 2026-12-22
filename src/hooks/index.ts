@@ -37,6 +37,12 @@ export const CLOSE_LYRICS_EVENT = 'jlocal:close-lyrics'
 export const LOCATE_CURRENT_EVENT = 'jlocal:locate-current'
 
 /**
+ * 侧栏重新点击「本地 / 我喜欢」时，让当前列表回到顶部。
+ * 切到这两个列表不应该等同于点了「正在播放」自动定位当前歌曲。
+ */
+export const RESET_SONG_LIST_SCROLL_EVENT = 'jlocal:reset-song-list-scroll'
+
+/**
  * 按视图 key 持久化搜索词到 sessionStorage，切换视图再切回时搜索词不丢失。
  * 与 useSongSort 的持久化策略对齐。
  */

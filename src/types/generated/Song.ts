@@ -3,7 +3,12 @@
 /**
  * 歌曲数据结构
  */
-export type Song = { id: string, title: string, artist: string, album: string, duration: number, path: string, created_at: string, 
+export type Song = { id: string, title: string, artist: string, album: string, 
+/**
+ * 专辑歌手（标签 ALBUMARTIST / TPE2 / aART）；缺失时前端回退到歌曲歌手。
+ * None 表示旧库尚未回填（迁移会清空 file_mtime 触发一次重扫）；空文件无此标签也会保持 None。
+ */
+album_artist?: string | null, duration: number, path: string, created_at: string, 
 /**
  * 源文件 mtime（UNIX 毫秒）。用于增量扫描与「最近添加」排序。
  */

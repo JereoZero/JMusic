@@ -108,6 +108,102 @@ describe('groupSongsByAlbum', () => {
   })
 })
 
+describe('album_artist 与专辑名归一化', () => {
+  it('合作歌曲按专辑歌手归入同一张专辑，不被拆成独立专辑', () => {
+    const albums = groupSongsByAlbum([
+      makeSong({
+        path: '/1.mp3',
+        title: '晴天',
+        artist: '周杰伦',
+        album: '叶惠美',
+        album_artist: '周杰伦',
+      }),
+      makeSong({
+        path: '/2.mp3',
+        title: '以父之名',
+        artist: '周杰伦、费玉清',
+        album: '叶惠美',
+        album_artist: '周杰伦',
+      }),
+      makeSong({
+        path: '/3.mp3',
+        title: '合作曲',
+        artist: '周杰伦 & Kobe Bryant',
+        album: '周杰伦的床边故事',
+        album_artist: '周杰伦',
+      }),
+    ])
+
+    expect(albums).toHaveLength(2)
+    const ye = albums.find((a) => a.name === '叶惠美')
+    expect(ye?.artist).toBe('周杰伦')
+    expect(ye?.songs.map((s) => s.title)).toEqual(['晴天', '以父之名'])
+    expect(albumKeyOfSong(albums[0].songs[1])).toBe(albums[0].key)
+  })
+
+  it('缺少 album_artist 时回退歌曲歌手', () => {
+    const albums = groupSongsByAlbum([
+      makeSong({
+        path: '/1.mp3',
+        artist: '周杰伦 & 费玉清',
+        album: '依然范特西',
+        album_artist: undefined,
+      }),
+    ])
+    expect(albums[0].artist).toBe('周杰伦 & 费玉清')
+  })
+
+  it('合并版本后缀与标点差异，但不合并 Live / 钢琴版', () => {
+    const albums = groupSongsByAlbum([
+      makeSong({ path: '/1.mp3', album: '哎呦, 不错哦', artist: '周杰伦', album_artist: '周杰伦' }),
+      makeSong({ path: '/2.mp3', album: '哎呦，不错哦', artist: '周杰伦', album_artist: '周杰伦' }),
+      makeSong({
+        path: '/3.mp3',
+        album: '哎呦,不错哦 [台湾首版]',
+        artist: '周杰伦',
+        album_artist: '周杰伦',
+      }),
+      makeSong({
+        path: '/4.mp3',
+        album: '11月的萧邦（10周年珍藏版）',
+        artist: '周杰伦',
+        album_artist: '周杰伦',
+      }),
+      makeSong({ path: '/5.mp3', album: '11月的萧邦', artist: '周杰伦', album_artist: '周杰伦' }),
+      makeSong({
+        path: '/6.mp3',
+        album: '最伟大的作品 [MASTER]',
+        artist: '周杰伦',
+        album_artist: '周杰伦',
+      }),
+      makeSong({ path: '/7.mp3', album: '最伟大的作品', artist: '周杰伦', album_artist: '周杰伦' }),
+      makeSong({ path: '/8.mp3', album: '晴天 (Live)', artist: '周杰伦', album_artist: '周杰伦' }),
+      makeSong({
+        path: '/9.mp3',
+        album: '晴天 (钢琴版)',
+        artist: '周杰伦',
+        album_artist: '周杰伦',
+      }),
+    ])
+
+    const names = albums.map((a) => a.name)
+    expect(names.filter((n) => n === '哎呦,不错哦')).toHaveLength(1)
+    expect(names.filter((n) => n === '11月的萧邦')).toHaveLength(1)
+    expect(names.filter((n) => n === '最伟大的作品')).toHaveLength(1)
+    expect(names).toContain('晴天 (Live)')
+    expect(names).toContain('晴天 (钢琴版)')
+    expect(albums.find((a) => a.name === '哎呦,不错哦')?.songs).toHaveLength(3)
+  })
+
+  it('仅大小写不同的专辑名 / 专辑歌手合并', () => {
+    const albums = groupSongsByAlbum([
+      makeSong({ path: '/1.mp3', album: 'Jay', artist: 'Jay Chou', album_artist: 'Jay Chou' }),
+      makeSong({ path: '/2.mp3', album: 'JAY', artist: 'jay chou', album_artist: 'jay chou' }),
+    ])
+    expect(albums).toHaveLength(1)
+  })
+})
+
 describe('filterAlbums', () => {
   const albums = groupSongsByAlbum(songs)
 

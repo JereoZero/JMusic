@@ -22,6 +22,7 @@ import {
   CLEAR_SEARCH_EVENT,
   CLOSE_LYRICS_EVENT,
   LOCATE_CURRENT_EVENT,
+  RESET_SONG_LIST_SCROLL_EVENT,
   useUpdateCheck,
 } from './hooks'
 import * as api from './api/modules'
@@ -565,6 +566,10 @@ function AppContent() {
       }
       currentViewRef.current = view
       setViewEnterDir(resolveEnterDirection(from, view))
+      // 重新点击已激活的「本地 / 我喜欢」：回到列表顶部，不触发「正在播放」的定位锁定
+      if (from === view && (view === 'local' || view === 'liked')) {
+        window.dispatchEvent(new Event(RESET_SONG_LIST_SCROLL_EVENT))
+      }
       startViewTransition(() => {
         setShowLyrics(false)
         setAgentLyricsRequest(null)

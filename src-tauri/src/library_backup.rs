@@ -557,8 +557,8 @@ impl Database {
         let new_id = uuid::Uuid::new_v4().to_string();
         sqlx::query(
             r#"
-            INSERT INTO songs (id, title, artist, album, duration, path, cover, created_at, file_mtime, file_size, track_number)
-            SELECT ?, title, artist, album, duration, ?, cover, created_at, file_mtime, file_size, track_number
+            INSERT INTO songs (id, title, artist, album, album_artist, duration, path, cover, created_at, file_mtime, file_size, track_number)
+            SELECT ?, title, artist, album, album_artist, duration, ?, cover, created_at, file_mtime, file_size, track_number
             FROM songs WHERE path = ?
             "#,
         )
@@ -676,6 +676,7 @@ mod tests {
             title: "t".into(),
             artist: "a".into(),
             album: "al".into(),
+            album_artist: None,
             duration: 1.0,
             path: path.into(),
             cover: None,

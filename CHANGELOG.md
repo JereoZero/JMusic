@@ -2,6 +2,22 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.2.5 (2026-12-22)
+
+> 修复 Mac 专辑分组与合作歌曲拆分；多选工具栏两行对齐并补全右键批量操作；「本地 / 我喜欢」回到列表顶部
+
+### 🐛 修复
+
+- **专辑分组改用专辑歌手（ALBUMARTIST / TPE2 / aART）**：新增 `album_artist` 元数据读取、`songs.album_artist` 字段及迁移 `20240101000025_add_song_album_artist.sql`（清空旧记录 `file_mtime` 触发重扫回填）；`Song` 类型与所有查询 / 写入 / 备份恢复 SQL 同步；`albums.ts` 按「归一化专辑名 + 专辑歌手」分组，缺少标签时回退歌曲歌手，合作曲（如「周杰伦 & Kobe Bryant」）归回原专辑；同时归一化全角逗号 / 括号并剔除 `[台湾首版]` `（10周年珍藏版）` `[MASTER]` 等版本后缀，保留 `(Live)` / `(钢琴版)` 等版本；`albumKeyOfSong` 大小写归一化，`artists.ts` 的 `albumCount` 按专辑键统计
+- **「本地 / 我喜欢」不再自动定位当前歌曲**：`SongList` 挂载时滚动归零，并监听 `RESET_SONG_LIST_SCROLL_EVENT`；`App` 重复点击当前「本地 / 我喜欢」时派发该事件，只回顶并退出多选，不触发 `LOCATE_CURRENT_EVENT`
+
+### ✨ 优化
+
+- **多选批量工具栏两行布局**：与表头同一套 `gridTemplateColumns`，操作列按 `+` / `❤` / 眼睛 / 时长对齐，提供「加入队列」「加入歌单」「喜欢」「取消喜欢」「隐藏」「恢复」独立按钮
+- **多选右键菜单补全**：多选时同时提供 喜欢 / 取消喜欢 / 隐藏 / 恢复（带「N 首」后缀）；单选「取消隐藏」文案统一为「恢复」
+- **版本号升级至 1.2.5**：同步 `package.json`、`package-lock.json` 根包、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / README-zh
+- **验证**：`npm run check`；全量 Vitest；`cargo test`；Tauri 构建与 macOS / Windows 桌面部署
+
 ## v1.2.4 (2026-12-22)
 
 > 底栏左下角改用歌曲右键菜单；设置页移除关闭 X 并调整标签顺序；优化 Windows 2K 小字号加粗字体

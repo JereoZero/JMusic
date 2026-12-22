@@ -201,6 +201,12 @@ pub struct Song {
     pub title: String,
     pub artist: String,
     pub album: String,
+    /// 专辑歌手（标签 ALBUMARTIST / TPE2 / aART）；缺失时前端回退到歌曲歌手。
+    /// None 表示旧库尚未回填（迁移会清空 file_mtime 触发一次重扫）；空文件无此标签也会保持 None。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    #[sqlx(default)]
+    pub album_artist: Option<String>,
     pub duration: f64,
     pub path: String,
     /// 封面 token/旧 base64：只在后端用于落库与生成缩略图，不通过 IPC 传输
@@ -275,6 +281,7 @@ fn upsert_conflict_clause(is_placeholder: bool) -> &'static str {
          title = excluded.title, \
          artist = excluded.artist, \
          album = excluded.album, \
+         album_artist = excluded.album_artist, \
          duration = excluded.duration, \
          cover = COALESCE(excluded.cover, songs.cover), \
          file_mtime = COALESCE(excluded.file_mtime, songs.file_mtime), \
@@ -549,6 +556,7 @@ impl Database {
                 s.title,
                 s.artist,
                 s.album,
+                s.album_artist,
                 s.duration,
                 s.path,
                 NULL as cover,
@@ -682,6 +690,7 @@ impl Database {
                 s.title,
                 s.artist,
                 s.album,
+                s.album_artist,
                 s.duration,
                 s.path,
                 NULL as cover,
@@ -770,13 +779,14 @@ impl Database {
                 }
 
                 let mut query_builder = sqlx::QueryBuilder::new(
-                    "INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size, track_number) ",
+                    "INSERT INTO songs (id, title, artist, album, album_artist, duration, path, cover, file_mtime, file_size, track_number) ",
                 );
                 query_builder.push_values(group, |mut b, song| {
                     b.push_bind(&song.id)
                         .push_bind(&song.title)
                         .push_bind(&song.artist)
                         .push_bind(&song.album)
+                        .push_bind(&song.album_artist)
                         .push_bind(song.duration)
                         .push_bind(&song.path)
                         .push_bind(&song.cover)
@@ -812,8 +822,8 @@ impl Database {
             }
             for song in chunk {
                 let sql = format!(
-                    r#"INSERT INTO songs (id, title, artist, album, duration, path, cover, file_mtime, file_size, track_number)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10){}"#,
+                    r#"INSERT INTO songs (id, title, artist, album, album_artist, duration, path, cover, file_mtime, file_size, track_number)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11){}"#,
                     upsert_conflict_clause(song.is_placeholder)
                 );
                 match sqlx::query(&sql)
@@ -821,6 +831,7 @@ impl Database {
                     .bind(&song.title)
                     .bind(&song.artist)
                     .bind(&song.album)
+                    .bind(&song.album_artist)
                     .bind(song.duration)
                     .bind(&song.path)
                     .bind(&song.cover)
@@ -1068,6 +1079,7 @@ impl Database {
                 s.title,
                 s.artist,
                 s.album,
+                s.album_artist,
                 s.duration,
                 s.path,
                 NULL as cover,
@@ -1782,6 +1794,7 @@ impl Database {
                 s.title,
                 s.artist,
                 s.album,
+                s.album_artist,
                 s.duration,
                 s.path,
                 NULL as cover,
@@ -2226,6 +2239,7 @@ mod tests {
             title: title.to_string(),
             artist: "TestArtist".to_string(),
             album: "TestAlbum".to_string(),
+            album_artist: None,
             duration: 180.0,
             path: path.to_string(),
             cover: None,

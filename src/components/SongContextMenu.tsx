@@ -5,6 +5,7 @@ import {
   EyeOff,
   FolderOpen,
   Heart,
+  HeartOff,
   Info,
   ListPlus,
   ListStart,
@@ -168,36 +169,80 @@ export default function SongContextMenu() {
 
                 <div className={SEPARATOR_CLASS} role="separator" />
 
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={ITEM_CLASS}
-                  onClick={() => run(() => void batchToggleLike(paths, !allLiked))}
-                >
-                  <Heart
-                    size={15}
-                    className={cn(
-                      'flex-shrink-0',
-                      allLiked ? 'text-[var(--primary-color)]' : 'text-zinc-400'
-                    )}
-                    fill={allLiked ? 'currentColor' : 'none'}
-                  />
-                  <span>{allLiked ? '取消喜欢' : '喜欢'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={ITEM_CLASS}
-                  onClick={() => run(() => void batchToggleHidden(paths, !allHidden))}
-                >
-                  {allHidden ? (
-                    <Eye size={15} className="text-zinc-400 flex-shrink-0" />
-                  ) : (
-                    <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
-                  )}
-                  <span>{allHidden ? '取消隐藏' : '隐藏'}</span>
-                </button>
+                {count > 1 ? (
+                  <>
+                    {/* 多选右键与批量工具栏保持同一组动作：喜欢 / 取消喜欢、隐藏 / 恢复 */}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ITEM_CLASS}
+                      onClick={() => run(() => void batchToggleLike(paths, true))}
+                    >
+                      <Heart
+                        size={15}
+                        className="text-[var(--primary-color)] flex-shrink-0"
+                        fill="currentColor"
+                      />
+                      <span>喜欢{suffix}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ITEM_CLASS}
+                      onClick={() => run(() => void batchToggleLike(paths, false))}
+                    >
+                      <HeartOff size={15} className="text-zinc-400 flex-shrink-0" />
+                      <span>取消喜欢{suffix}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ITEM_CLASS}
+                      onClick={() => run(() => void batchToggleHidden(paths, true))}
+                    >
+                      <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
+                      <span>隐藏{suffix}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ITEM_CLASS}
+                      onClick={() => run(() => void batchToggleHidden(paths, false))}
+                    >
+                      <Eye size={15} className="text-zinc-400 flex-shrink-0" />
+                      <span>恢复{suffix}</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ITEM_CLASS}
+                      onClick={() => run(() => void batchToggleLike(paths, !allLiked))}
+                    >
+                      {allLiked ? (
+                        <HeartOff size={15} className="text-[var(--primary-color)] flex-shrink-0" />
+                      ) : (
+                        <Heart size={15} className="text-zinc-400 flex-shrink-0" />
+                      )}
+                      <span>{allLiked ? '取消喜欢' : '喜欢'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ITEM_CLASS}
+                      onClick={() => run(() => void batchToggleHidden(paths, !allHidden))}
+                    >
+                      {allHidden ? (
+                        <Eye size={15} className="text-zinc-400 flex-shrink-0" />
+                      ) : (
+                        <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
+                      )}
+                      <span>{allHidden ? '恢复' : '隐藏'}</span>
+                    </button>
+                  </>
+                )}
 
                 <div className={SEPARATOR_CLASS} role="separator" />
 

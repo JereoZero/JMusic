@@ -278,6 +278,42 @@ describe('SongList 批量选择', () => {
     )
   })
 
+  it('批量工具栏两行操作包含 喜欢/取消喜欢、隐藏/恢复 与 加入队列/加入歌单', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    const onBatchLike = vi.fn()
+    const onBatchHide = vi.fn()
+    const onBatchAdd = vi.fn()
+
+    render(
+      <SongList
+        songs={makeSongs(3)}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+        onBatchLike={onBatchLike}
+        onBatchHide={onBatchHide}
+        onBatchAddToPlaylist={onBatchAdd}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择「歌曲 0」' }))
+    const toolbar = screen.getByRole('toolbar', { name: '批量操作' })
+    expect(toolbar.style.gridTemplateColumns).toContain('40px')
+    for (const name of ['加入队列', '加入歌单', '喜欢', '取消喜欢', '隐藏', '恢复']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+    fireEvent.click(screen.getByRole('button', { name: '取消喜欢' }))
+    expect(onBatchLike).toHaveBeenCalledWith(['/music/song-0.mp3'], false)
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择「歌曲 0」' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择「歌曲 1」' }))
+    fireEvent.click(screen.getByRole('button', { name: '恢复' }))
+    expect(onBatchHide).toHaveBeenCalledWith(['/music/song-0.mp3', '/music/song-1.mp3'], false)
+  })
+
   it('非多选模式下，行首复选框也能直接勾选多首', () => {
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
@@ -408,5 +444,36 @@ describe('SongList 正在播放定位与表头提示', () => {
     expect(hints).toContain('我喜欢')
     expect(hints).toContain('隐藏歌曲')
     expect(hints).toContain('歌曲时长 · 点击排序')
+  })
+})
+
+describe('SongList 侧栏切换回到顶部', () => {
+  it('收到重置滚动事件后回到顶部，不改变当前播放歌曲', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(VIEWPORT_HEIGHT)
+    const { container } = render(
+      <SongList
+        songs={makeSongs(SONG_COUNT)}
+        currentSongPath="/music/song-180.mp3"
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+      />
+    )
+    const scroller = container.querySelector<HTMLElement>('.overflow-y-auto')!
+    act(() => {
+      scroller.scrollTop = SCROLL_TOP
+      scroller.dispatchEvent(new Event('scroll'))
+    })
+    expect(scroller.scrollTop).toBeGreaterThan(0)
+    act(() => {
+      window.dispatchEvent(new Event('jlocal:reset-song-list-scroll'))
+    })
+    expect(scroller.scrollTop).toBe(0)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
   })
 })

@@ -4,6 +4,7 @@ import SongList from '../SongList'
 import SongContextMenu from '../SongContextMenu'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
+import { useLibraryStore } from '../../stores/libraryStore'
 import { useCoverStore } from '../../stores/coverStore'
 import type { Song } from '../../types'
 
@@ -112,6 +113,28 @@ describe('歌曲加入歌单入口', () => {
       kind: 'add',
       paths: ['/music/song-0.mp3', '/music/song-3.mp3'],
     })
+  })
+
+  it('多选右键同时提供 喜欢/取消喜欢、隐藏/恢复 等完整操作', () => {
+    const batchLike = vi.fn().mockResolvedValue(undefined)
+    const batchHide = vi.fn().mockResolvedValue(undefined)
+    const prevLike = useLibraryStore.getState().batchToggleLike
+    const prevHide = useLibraryStore.getState().batchToggleHidden
+    useLibraryStore.setState({ batchToggleLike: batchLike, batchToggleHidden: batchHide })
+    renderList()
+
+    fireEvent.click(rowOf('歌曲 0'), { metaKey: true })
+    fireEvent.click(rowOf('歌曲 1'), { metaKey: true })
+    fireEvent.contextMenu(rowOf('歌曲 0'), { clientX: 100, clientY: 100 })
+
+    expect(screen.getByRole('menuitem', { name: '喜欢（2 首）' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '取消喜欢（2 首）' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '隐藏（2 首）' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '恢复（2 首）' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '取消喜欢（2 首）' }))
+    expect(batchLike).toHaveBeenCalledWith(['/music/song-0.mp3', '/music/song-1.mp3'], false)
+    useLibraryStore.setState({ batchToggleLike: prevLike, batchToggleHidden: prevHide })
   })
 
   it('菜单表面变量与底边栏同源（跟随当前专辑色）', () => {

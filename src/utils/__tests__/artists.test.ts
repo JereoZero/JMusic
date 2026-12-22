@@ -158,6 +158,30 @@ describe('groupSongsByArtist', () => {
     expect(artists.find((a) => a.name === '费玉清')?.albumCount).toBe(2)
   })
 
+  it('合作歌曲带 album_artist 时不会把同一张专辑重复计数', () => {
+    const artists = groupSongsByArtist([
+      makeSong({
+        path: '/a.mp3',
+        artist: '周杰伦',
+        album: '哎呦,不错哦',
+        album_artist: '周杰伦',
+      }),
+      makeSong({
+        path: '/b.mp3',
+        artist: '周杰伦&袁咏琳',
+        album: '哎呦，不错哦',
+        album_artist: '周杰伦',
+      }),
+      makeSong({
+        path: '/c.mp3',
+        artist: '周杰伦 & Kobe Bryant',
+        album: '周杰伦的床边故事',
+        album_artist: '周杰伦',
+      }),
+    ])
+    expect(artists.find((a) => a.name === '周杰伦')?.albumCount).toBe(2)
+  })
+
   it('大小写不同的同名歌手合并为一位', () => {
     const artists = groupSongsByArtist([
       makeSong({ path: '/a.mp3', artist: 'Jay Chou' }),

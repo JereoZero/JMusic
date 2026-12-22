@@ -960,7 +960,7 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
       await executeAgentCommand({ command: 'play_album', album: 'MAGIC MAN', artist: '王嘉尔' })
     )
     expect(magic.queue_length).toBe(1)
-    expect(ui.openAlbum).toHaveBeenLastCalledWith(`MAGIC MAN\u0000王嘉尔`)
+    expect(ui.openAlbum).toHaveBeenLastCalledWith(`magic man\u0000王嘉尔`)
 
     ui.unregister()
   })

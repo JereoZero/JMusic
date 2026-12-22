@@ -9,7 +9,17 @@ import {
   useImperativeHandle,
 } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { CheckSquare, Heart, Eye, ListChecks, ListPlus, Plus, X } from 'lucide-react'
+import {
+  CheckSquare,
+  Heart,
+  HeartOff,
+  Eye,
+  EyeOff,
+  ListChecks,
+  ListPlus,
+  Plus,
+  X,
+} from 'lucide-react'
 import type { Song } from '../types'
 import type { QueueSource } from '../stores/playQueueStore'
 import type {
@@ -20,6 +30,7 @@ import type {
   DurationSortType,
 } from '../hooks'
 import { APP_CONFIG } from '../config'
+import { RESET_SONG_LIST_SCROLL_EVENT } from '../hooks'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { cn } from '../utils/cn'
 import { getSongListGridColumns, type SongListColumnConfig } from './songListColumns'
@@ -34,7 +45,11 @@ import { anchorFromElement, type AnchorRect } from '../utils/anchor'
 
 // 批量操作栏按钮：M3 Expressive 胶囊 chip + 状态层
 const BATCH_BTN_CLASS =
-  'm3-state gravity-press-soft flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs text-zinc-200 hover:text-white'
+  'm3-state gravity-press-soft flex h-6 items-center gap-1 px-2.5 rounded-full text-[11px] text-zinc-200 hover:text-white'
+
+// 两行操作列里的紧凑按钮：图标在上、短标签在下，宽度与表头 40px 操作列一致
+const BATCH_GRID_BTN_CLASS =
+  'm3-state gravity-press-soft flex h-6 w-full min-w-0 flex-col items-center justify-center gap-[1px] rounded-[8px] px-0 text-[9px] leading-none tracking-[-0.04em] text-zinc-200 hover:text-white whitespace-nowrap'
 
 const SKELETON_ROWS = 12
 
@@ -375,6 +390,25 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     lastSelectedIndexRef.current = -1
     setSelectionMode(false)
   }, [])
+
+  // 列表重新挂载时回到顶部，避免 WebView 恢复上一次滚动位置造成「自动锁定当前歌曲」的错觉
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = 0
+  }, [])
+
+  // 侧栏重复点击「本地 / 我喜欢」：只回到顶部并退出多选，不调用「正在播放」定位
+  useEffect(() => {
+    const onResetScroll = () => {
+      const el = scrollRef.current
+      if (el) el.scrollTop = 0
+      clearSelection()
+      setActiveIndex(-1)
+      activeIndexRef.current = -1
+    }
+    window.addEventListener(RESET_SONG_LIST_SCROLL_EVENT, onResetScroll)
+    return () => window.removeEventListener(RESET_SONG_LIST_SCROLL_EVENT, onResetScroll)
+  }, [clearSelection])
 
   // ESC 清空选择 / 退出多选模式（Esc 分层栈顶层：优先于详情返回 / 清空搜索）
   useEscapeLayer(selectionMode || selectedPaths.size > 0, clearSelection)
@@ -778,161 +812,229 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
         </div>
       )}
 
-      {/* 批量操作工具栏：M3 tonal container 胶囊条（多选模式下即使没选歌也显示操作提示） */}
-      {(selectionMode || selectedPaths.size > 0) && (
-        <div
-          className="flex items-center justify-between gap-3 mx-2 my-1.5 px-4 py-2 rounded-full flex-shrink-0 animate-card-in"
-          style={{ backgroundColor: 'var(--primary-container)' }}
-        >
-          <div className="flex items-center gap-3 text-sm">
-            <span className="font-semibold text-white tabular-nums">
-              {selectedPaths.size > 0 ? `已选 ${selectedPaths.size} 首` : '多选模式'}
-            </span>
-            <span className="text-xs text-zinc-400">
-              {selectionMode ? '点击歌曲勾选 · Shift 连选 · Esc 取消' : 'Shift+点击多选 · Esc 取消'}
-            </span>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => {
-                if (songs.length === 0) return
-                const allSelected = songs.every((song) => selectedPaths.has(song.path))
-                setSelectedPaths(
-                  allSelected ? new Set<string>() : new Set(songs.map((song) => song.path))
-                )
+      {/* 批量操作工具栏：两行布局，右侧操作列与表头图标列上下对齐（+ / ❤ / 眼睛 / 时长） */}
+      {(selectionMode || selectedPaths.size > 0) &&
+        (() => {
+          const leadingColumns = 3 + (columnConfig.showPlayCount ? 1 : 0)
+          const totalColumns =
+            leadingColumns +
+            (columnConfig.showAddToPlaylist ? 1 : 0) +
+            (columnConfig.showLike ? 1 : 0) +
+            (columnConfig.showHide ? 1 : 0) +
+            (columnConfig.showRemove ? 1 : 0) +
+            1
+          let actionColumn = leadingColumns + 1
+          const addToPlaylistColumn = columnConfig.showAddToPlaylist ? actionColumn++ : null
+          const likeColumn = columnConfig.showLike ? actionColumn++ : null
+          const hideColumn = columnConfig.showHide ? actionColumn++ : null
+          const removeColumn = columnConfig.showRemove ? actionColumn : null
+          const finishColumn = totalColumns
+          const hasSelected = selectedPaths.size > 0
+
+          return (
+            <div
+              role="toolbar"
+              aria-label="批量操作"
+              className="grid items-center mx-2 my-1.5 px-4 py-1.5 rounded-[20px] flex-shrink-0 animate-card-in"
+              style={{
+                backgroundColor: 'var(--primary-container)',
+                gridTemplateColumns: getSongListGridColumns(columnConfig),
+                columnGap: '16px',
+                rowGap: '4px',
+                paddingRight: `calc(1rem + ${scrollbarWidth}px)`,
               }}
-              className={BATCH_BTN_CLASS}
-              title={
-                songs.length > 0 && songs.every((s) => selectedPaths.has(s.path))
-                  ? '取消全选'
-                  : '全选当前列表'
-              }
-              disabled={songs.length === 0}
             >
-              <CheckSquare size={14} />
-              <span>
-                {songs.length > 0 && songs.every((s) => selectedPaths.has(s.path))
-                  ? '取消全选'
-                  : '全选'}
-              </span>
-            </button>
-            <button
-              onClick={() => {
-                setSelectedPaths((prev) => {
-                  const next = new Set<string>()
-                  for (const song of songs) {
-                    if (!prev.has(song.path)) next.add(song.path)
-                  }
-                  return next
-                })
-              }}
-              className={BATCH_BTN_CLASS}
-              title="反选当前列表"
-              disabled={songs.length === 0}
-            >
-              <ListChecks size={14} />
-              <span>反选</span>
-            </button>
-            {selectedPaths.size > 0 && (
-              <button
-                onClick={() => setSelectedPaths(new Set<string>())}
-                className={BATCH_BTN_CLASS}
-                title="清空选择（保留多选模式）"
+              <div
+                className="flex min-w-0 flex-col justify-center gap-1.5"
+                style={{ gridColumn: `1 / span ${leadingColumns}`, gridRow: '1 / span 2' }}
               >
-                <X size={14} />
-                <span>清空选择</span>
-              </button>
-            )}
-            {selectedPaths.size > 0 && (
-              <>
-                {onBatchLike && showLikeButton && (
-                  <button
-                    onClick={() => handleBatchLike(true)}
-                    className={BATCH_BTN_CLASS}
-                    title="批量添加到喜欢"
-                  >
-                    <Heart size={14} />
-                    <span>喜欢</span>
-                  </button>
-                )}
-                {onBatchLike && showLikeButton && (
-                  <button
-                    onClick={() => handleBatchLike(false)}
-                    className={BATCH_BTN_CLASS}
-                    title="批量取消喜欢"
-                  >
-                    <Heart size={14} className="opacity-50" />
-                    <span>取消喜欢</span>
-                  </button>
-                )}
-                {onBatchHide && showHiddenButton && (
-                  <button
-                    onClick={() => handleBatchHide(true)}
-                    className={BATCH_BTN_CLASS}
-                    title="批量隐藏"
-                  >
-                    <Eye size={14} className="opacity-50" />
-                    <span>隐藏</span>
-                  </button>
-                )}
-                {onBatchHide && showHiddenButton && (
-                  <button
-                    onClick={() => handleBatchHide(false)}
-                    className={BATCH_BTN_CLASS}
-                    title="批量取消隐藏"
-                  >
-                    <Eye size={14} />
-                    <span>恢复</span>
-                  </button>
-                )}
-                <button
-                  onClick={handleBatchAddToQueue}
-                  className={BATCH_BTN_CLASS}
-                  title="添加到播放队列末尾"
-                >
-                  <ListPlus size={14} />
-                  <span>加入队列</span>
-                </button>
-                {onBatchAddToPlaylist && (
-                  <button
-                    onClick={(e) => {
-                      // 不立即清空多选：浮层取消 / 点外部关闭后，原来的选区还在，
-                      // 避免「误点加入歌单 → 取消 → 已选全没」的挫败感。
-                      onBatchAddToPlaylist(selectedList, anchorFromElement(e.currentTarget))
-                    }}
-                    className={BATCH_BTN_CLASS}
-                    title="添加到歌单"
-                  >
-                    <Plus size={14} />
-                    <span>加入歌单</span>
-                  </button>
-                )}
-                {onBatchRemoveFromPlaylist && (
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-semibold text-white tabular-nums text-[13px] shrink-0">
+                    {hasSelected ? `已选 ${selectedPaths.size} 首` : '多选模式'}
+                  </span>
+                  <span className="text-[11px] text-zinc-400 truncate">
+                    {selectionMode
+                      ? '点击歌曲勾选 · Shift 连选 · Esc 取消'
+                      : 'Shift+点击多选 · Esc 取消'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 flex-wrap">
                   <button
                     onClick={() => {
-                      onBatchRemoveFromPlaylist(selectedList)
-                      clearSelection()
+                      if (songs.length === 0) return
+                      const allSelected = songs.every((song) => selectedPaths.has(song.path))
+                      setSelectedPaths(
+                        allSelected ? new Set<string>() : new Set(songs.map((song) => song.path))
+                      )
                     }}
                     className={BATCH_BTN_CLASS}
-                    title="从当前歌单移除"
+                    title={
+                      songs.length > 0 && songs.every((s) => selectedPaths.has(s.path))
+                        ? '取消全选'
+                        : '全选当前列表'
+                    }
+                    disabled={songs.length === 0}
                   >
-                    <X size={14} />
-                    <span>移出歌单</span>
+                    <CheckSquare size={12} />
+                    <span>
+                      {songs.length > 0 && songs.every((s) => selectedPaths.has(s.path))
+                        ? '取消全选'
+                        : '全选'}
+                    </span>
                   </button>
-                )}
-              </>
-            )}
-            <button
-              onClick={clearSelection}
-              className={BATCH_BTN_CLASS}
-              title={selectionMode ? '退出多选模式' : '取消选择'}
-            >
-              <X size={14} />
-              <span>{selectionMode ? '完成' : '取消'}</span>
-            </button>
-          </div>
-        </div>
-      )}
+                  <button
+                    onClick={() => {
+                      setSelectedPaths((prev) => {
+                        const next = new Set<string>()
+                        for (const song of songs) {
+                          if (!prev.has(song.path)) next.add(song.path)
+                        }
+                        return next
+                      })
+                    }}
+                    className={BATCH_BTN_CLASS}
+                    title="反选当前列表"
+                    disabled={songs.length === 0}
+                  >
+                    <ListChecks size={12} />
+                    <span>反选</span>
+                  </button>
+                  {hasSelected && (
+                    <button
+                      onClick={() => setSelectedPaths(new Set<string>())}
+                      className={BATCH_BTN_CLASS}
+                      title="清空选择（保留多选模式）"
+                    >
+                      <X size={12} />
+                      <span>清空选择</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {addToPlaylistColumn !== null && (
+                <div
+                  className="grid grid-rows-2 gap-1"
+                  style={{ gridColumn: addToPlaylistColumn, gridRow: '1 / span 2' }}
+                >
+                  {hasSelected && (
+                    <button
+                      onClick={handleBatchAddToQueue}
+                      className={BATCH_GRID_BTN_CLASS}
+                      title="添加到播放队列末尾"
+                      aria-label="加入队列"
+                    >
+                      <ListPlus size={12} />
+                      <span>加入队列</span>
+                    </button>
+                  )}
+                  {hasSelected && onBatchAddToPlaylist && (
+                    <button
+                      onClick={(e) => {
+                        // 不立即清空多选：浮层取消 / 点外部关闭后，原来的选区还在，
+                        // 避免「误点加入歌单 → 取消 → 已选全没」的挫败感。
+                        onBatchAddToPlaylist(selectedList, anchorFromElement(e.currentTarget))
+                      }}
+                      className={BATCH_GRID_BTN_CLASS}
+                      title="添加到歌单"
+                      aria-label="加入歌单"
+                    >
+                      <Plus size={12} />
+                      <span>加入歌单</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {likeColumn !== null && (
+                <div
+                  className="grid grid-rows-2 gap-1"
+                  style={{ gridColumn: likeColumn, gridRow: '1 / span 2' }}
+                >
+                  {hasSelected && onBatchLike && showLikeButton && (
+                    <>
+                      <button
+                        onClick={() => handleBatchLike(true)}
+                        className={BATCH_GRID_BTN_CLASS}
+                        title="批量添加到喜欢"
+                        aria-label="喜欢"
+                      >
+                        <Heart size={12} fill="currentColor" />
+                        <span>喜欢</span>
+                      </button>
+                      <button
+                        onClick={() => handleBatchLike(false)}
+                        className={BATCH_GRID_BTN_CLASS}
+                        title="批量取消喜欢"
+                        aria-label="取消喜欢"
+                      >
+                        <HeartOff size={12} />
+                        <span>取消喜欢</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {hideColumn !== null && (
+                <div
+                  className="grid grid-rows-2 gap-1"
+                  style={{ gridColumn: hideColumn, gridRow: '1 / span 2' }}
+                >
+                  {hasSelected && onBatchHide && showHiddenButton && (
+                    <>
+                      <button
+                        onClick={() => handleBatchHide(true)}
+                        className={BATCH_GRID_BTN_CLASS}
+                        title="批量隐藏"
+                        aria-label="隐藏"
+                      >
+                        <EyeOff size={12} />
+                        <span>隐藏</span>
+                      </button>
+                      <button
+                        onClick={() => handleBatchHide(false)}
+                        className={BATCH_GRID_BTN_CLASS}
+                        title="批量恢复（取消隐藏）"
+                        aria-label="恢复"
+                      >
+                        <Eye size={12} />
+                        <span>恢复</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {removeColumn !== null && hasSelected && onBatchRemoveFromPlaylist && (
+                <button
+                  onClick={() => {
+                    onBatchRemoveFromPlaylist(selectedList)
+                    clearSelection()
+                  }}
+                  className={cn(BATCH_GRID_BTN_CLASS, 'h-full')}
+                  style={{ gridColumn: removeColumn, gridRow: '1 / span 2' }}
+                  title="从当前歌单移除"
+                  aria-label="移出歌单"
+                >
+                  <X size={12} />
+                  <span>移出歌单</span>
+                </button>
+              )}
+
+              <button
+                onClick={clearSelection}
+                className={cn(BATCH_GRID_BTN_CLASS, 'h-full')}
+                style={{ gridColumn: finishColumn, gridRow: '1 / span 2' }}
+                title={selectionMode ? '退出多选模式' : '取消选择'}
+                aria-label={selectionMode ? '完成' : '取消'}
+              >
+                <X size={12} />
+                <span>{selectionMode ? '完成' : '取消'}</span>
+              </button>
+            </div>
+          )
+        })()}
 
       <div
         ref={scrollRef}

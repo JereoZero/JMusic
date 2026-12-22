@@ -1,6 +1,6 @@
 import { matchesSearchFields, prepareSearchQuery } from './pinyinMatch'
 import type { Song } from '../types'
-import { UNKNOWN_ARTIST, displayAlbumName, displayArtistName } from './albums'
+import { UNKNOWN_ARTIST, albumKeyOfSong, displayArtistName } from './albums'
 
 /** 歌手视图的排序维度 */
 export type ArtistSortKey = 'name' | 'count'
@@ -163,7 +163,8 @@ export function groupSongsByArtist(songs: Song[]): Artist[] {
   }
 
   for (const artist of artists.values()) {
-    artist.albumCount = new Set(artist.songs.map((song) => displayAlbumName(song.album))).size
+    // 与专辑页同一口径（专辑名 + 专辑歌手），合作歌曲不会把同一张专辑重复计数
+    artist.albumCount = new Set(artist.songs.map((song) => albumKeyOfSong(song))).size
   }
 
   return Array.from(artists.values())

@@ -224,6 +224,12 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.2.5 (2026-12-22)
+> 💿 Album grouping fix + ☑️ two-row batch toolbar & complete multi-select menu + ↕️ Local / Liked scroll-to-top
+- 💿 **Album grouping fixed on macOS** — albums now group by album artist (ALBUMARTIST / TPE2 / aART) with fallback to the track artist, and merge version suffixes / punctuation variants, so collaborations no longer split into standalone albums
+- ↕️ **Local / Liked no longer jump to the current song** — clicking those sidebar items returns to the top of the list instead of locating and locking onto the playing track
+- ☑️ **Two-row batch toolbar** — batch actions align with the header icon columns: Add to Queue / Playlist, Like / Unlike, Hide / Restore
+- 🖱️ **Complete multi-select context menu** — separate Like / Unlike / Hide / Restore actions (with an “N songs” suffix) for selected tracks
 ### v1.2.4 (2026-12-22)
 > 🖱️ Player bar context menu + ⚙️ Settings cleanup + 🖥️ crisp Windows 2K bold text
 - 🖱️ **Player bar context menu** — right-clicking the bottom-left cover / track info now opens the same song menu used in lists (Add to Playlist, Like / Unlike, Hide / Unhide, etc.) instead of the system “Save image as / Copy image” menu
