@@ -13,6 +13,15 @@
 
 一个基于 Tauri 2 + React 19 的本地音乐播放器，专注于简洁、高效的本地音乐管理体验。
 
+## 📦 下载与发布包
+
+最新安装包发布在 [GitHub Releases](https://github.com/JereoZero/JMusic/releases)：
+
+- **macOS（Apple Silicon）**：`JlocalMusic_<version>_aarch64.dmg`
+- **Windows（x64）**：`JlocalMusic_<version>_x64-setup.exe`
+
+本地整理发布包时，统一放到仓库根目录的 `out/`（已加入 `.gitignore`，不提交到源码仓库），仅用于上传 GitHub Releases。安装包需在对应系统上构建：macOS 构建 `.dmg`，Windows 构建 NSIS `.exe`；详细流程见 [CONTRIBUTING.md](CONTRIBUTING.md#-版本发布维护者)。
+
 ## 📸 界面预览
 
 <div align="center">
@@ -128,7 +137,7 @@
 | QMC/MFLAC/MGG | .qmc*, .mflac*, .mgg* | ⚠️ 仅底层 `um` 转换，界面无入口 |
 | APE/WMA/WV/TTA | .ape, .wma, .wv, .tta | ❌ 暂不支持 |
 
-> 💡 主要在 macOS Apple Silicon 平台开发测试，同时支持 Windows 10/11（原生标题栏、SMTC 媒体控制、单实例锁、NSIS 安装包配置）；不支持 Linux。
+> 💡 主要在 macOS Apple Silicon 平台开发测试，同时支持 Windows 10/11（自绘无边框窗口控制、SMTC 媒体控制、单实例锁、NSIS 安装包）；不支持 Linux。
 > 🔒 加密格式能力只在底层处理，界面不提供解锁入口；NCM 无需外部工具。
 
 ## 🛠️ 技术栈
@@ -162,8 +171,8 @@
 ## 🚀 开发
 
 ### 前置要求
-- Node.js 18+
-- Rust 1.70+
+- Node.js 18+（CI 使用 Node.js 22）
+- Rust stable
 - macOS (Apple Silicon) 或 Windows 10/11
 
 ### 本地运行
@@ -179,20 +188,32 @@ npm install
 # 开发模式
 npm run tauri:dev
 
-# 构建
+# 构建本平台安装包
+# macOS（.dmg + .app）
+npm run tauri:build -- --bundles dmg
+# Windows（NSIS .exe）
 npm run tauri:build
 ```
+
+### 发布安装包（out/）
+
+发布用安装包统一整理到仓库根目录的 `out/`，该目录已在 `.gitignore` 中排除，不要提交到 Git：
+
+- `out/JlocalMusic_<version>_aarch64.dmg`
+- `out/JlocalMusic_<version>_x64-setup.exe`
+
+Tauri 的 macOS 与 Windows 安装包需要在对应系统上分别构建。当前 GitHub Actions 在推送 `v<version>` tag 时只自动构建 macOS arm64 安装包并创建 Draft Release；Windows 安装包需在 Windows 本机执行 `npm run tauri:build` 后复制到 `out/`。完整发版流程见 [CONTRIBUTING.md](CONTRIBUTING.md#-版本发布维护者)。
 
 ### 常用命令
 
 ```bash
 npm run dev          # 前端开发
 npm run typecheck    # 类型检查
-npm test            # 运行测试
-npm run lint        # 代码检查
+npm test             # 交互式运行测试
+npx vitest run       # 运行全部测试
+npm run lint         # 代码检查
+npm run check        # typecheck + lint + format:check
 ```
-
-> 维护者发版流程（版本号、tag、GitHub Release）见 [CONTRIBUTING.md](CONTRIBUTING.md#-版本发布维护者)。
 
 ## 📝 版本历史
 

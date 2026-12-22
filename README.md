@@ -13,6 +13,15 @@
 
 A local music player built with Tauri 2 + React 19, focused on a clean and efficient local music management experience.
 
+## 📦 Download & Release Packages
+
+Latest installers are published on [GitHub Releases](https://github.com/JereoZero/JMusic/releases):
+
+- **macOS (Apple Silicon)**: `JlocalMusic_<version>_aarch64.dmg`
+- **Windows (x64)**: `JlocalMusic_<version>_x64-setup.exe`
+
+Local release builds are collected in the git-ignored `out/` directory at the repository root, solely for uploading to GitHub Releases. Build each installer on its target OS: `.dmg` on macOS and NSIS `.exe` on Windows (see [CONTRIBUTING.md](CONTRIBUTING.md#-version-release-maintainers)).
+
 ## 📸 Screenshots
 
 <div align="center">
@@ -128,6 +137,7 @@ A local music player built with Tauri 2 + React 19, focused on a clean and effic
 | QMC/MFLAC/MGG | .qmc*, .mflac*, .mgg* | ⚠️ Backend `um` only, no UI entry |
 | APE/WMA/WV/TTA | .ape, .wma, .wv, .tta | ❌ Not supported |
 
+> 💡 Primarily developed and tested on macOS Apple Silicon; Windows 10/11 is also supported (custom integrated window controls, SMTC media controls, single-instance lock, NSIS installer). Linux is not supported.
 > 🔒 Encrypted-format handling stays in the backend; no unlock entry is exposed in the UI. NCM requires no external tool.
 
 ## 📦 Project Structure
@@ -157,13 +167,14 @@ Jlocal/
 │   └── icons/              # App icons
 ├── public/                 # Static assets
 ├── screenshots/            # README screenshots
+├── out/                    # Local release installers (git-ignored)
 └── docs/                   # Feature, logic and development documentation
 ```
 ## 🚀 Development
 
 ### Prerequisites
-- Node.js 18+
-- Rust 1.70+
+- Node.js 18+ (CI uses Node.js 22)
+- Rust stable
 - macOS (Apple Silicon) or Windows 10/11
 
 ### Local Setup
@@ -179,20 +190,32 @@ npm install
 # Development mode
 npm run tauri:dev
 
-# Build
+# Build installers for the current platform
+# macOS (.dmg + .app)
+npm run tauri:build -- --bundles dmg
+# Windows (NSIS .exe)
 npm run tauri:build
 ```
+
+### Release Packages (out/)
+
+Release installers are collected in the repository-root `out/` directory, which is git-ignored and must not be committed:
+
+- `out/JlocalMusic_<version>_aarch64.dmg`
+- `out/JlocalMusic_<version>_x64-setup.exe`
+
+Tauri installers must be built on their target OS. The current GitHub Actions workflow only builds the macOS arm64 installer and creates a draft release when a `v<version>` tag is pushed; the Windows installer must be built locally on Windows with `npm run tauri:build` and copied into `out/`. See [CONTRIBUTING.md](CONTRIBUTING.md#-version-release-maintainers) for the full release flow.
 
 ### Common Commands
 
 ```bash
 npm run dev          # Frontend development
 npm run typecheck    # Type checking
-npm test             # Run tests
+npm test             # Run tests in watch mode
+npx vitest run       # Run full test suite once
 npm run lint         # Linting
+npm run check        # typecheck + lint + format:check
 ```
-
-> Maintainer release flow (version bump, tag, GitHub Release) is documented in [CONTRIBUTING.md](CONTRIBUTING.md#-version-release-maintainers).
 
 ## 🛠️ Built With
 

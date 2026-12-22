@@ -1,4 +1,4 @@
-# Windows 构建说明（JlocalMusic v1.2.0）
+# Windows 构建说明（JlocalMusic v1.2.5）
 
 这个压缩包是 Windows 打包用的完整源码，已包含 Windows 专用配置：
 
@@ -43,15 +43,26 @@ npm run tauri:build
 - 如果想跑开发模式：`npm run tauri:dev`。
 - 首次构建 Rust 依赖会编译较久（5～15 分钟，取决于机器）；release 配置启用了 LTO，内存占用会偏高。
 
-## 3. 产物位置
+## 3. 产物位置与 out/ 整理
 
 构建成功后，安装包在：
 
 ```
-src-tauri\target\release\bundle\nsis\JlocalMusic_1.2.0_x64-setup.exe
+src-tauri\target\release\bundle\nsis\JlocalMusic_<version>_x64-setup.exe
 ```
 
-（文件名可能是 `JlocalMusic_1.2.0_x64-setup.exe`，以实际输出为准。）
+（例如 v1.2.5 为 `JlocalMusic_1.2.5_x64-setup.exe`，以实际输出为准。）
+
+将安装包复制到 Mac 仓库根目录的 `out/`，与 macOS 的 `.dmg` 一起作为准备上传 GitHub Releases 的发布包：
+
+```
+out/JlocalMusic_<version>_aarch64.dmg
+out/JlocalMusic_<version>_x64-setup.exe
+```
+
+- `out/` 已写入 `.gitignore`，只用于本地归档和上传 Release，不要提交到源码仓库。
+- Windows 安装包必须在 Windows 上构建；当前 GitHub Actions 的 tag 构建只自动产出 macOS arm64 安装包，Windows 安装包需要按本文档在本机构建后手动上传到 Draft Release。
+- 上传前可在 Mac 上执行 `shasum -a 256 out/*` 记录 SHA-256 校验值。
 
 ## 4. 常见问题
 
