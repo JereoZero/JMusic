@@ -14,6 +14,7 @@ All notable changes to JlocalMusic will be documented in this file.
 ### ✨ 优化
 
 - **mini 模式最大 800×800**：`MINI_MAX_WINDOW_SIZE` 由 1000 改为 800，前端拖拽缩放、`setMaxSize` 系统封顶、记住的窗口边长与设置页「介绍」文案同步更新，测试断言改为 800×800
+- **macOS 全屏双击顶栏空白退出**：新增 `MacFullscreenExitHint`，原生全屏时悬停顶栏空白处显示「退出全屏」提示，双击调用 `setFullscreen(false)`；全屏期间跳过窗口拖动以避免吞掉双击
 - **版本号升级至 1.3.0**：同步 `package.json`、`package-lock.json` 根包、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / README-zh / 开发文档
 - **验证**：`npm run check`；聚焦 Vitest（coverStore / useSongCover / useMiniWindow / SettingsView / MiniPlayerView / PlayerBar / CrossfadeImage）
 

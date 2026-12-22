@@ -1,24 +1,8 @@
 import { useEffect } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isWindows } from '../utils/platform'
-
-/** 这些元素自己会处理按下事件，永远不参与窗口拖动 */
-const INTERACTIVE_SELECTOR = [
-  'button',
-  'input',
-  'textarea',
-  'select',
-  'a[href]',
-  'label',
-  '[role="button"]',
-  '[role="slider"]',
-  '[role="checkbox"]',
-  '[role="switch"]',
-  '[role="menuitem"]',
-  '[role="option"]',
-  '[contenteditable="true"]',
-  '[data-no-drag]',
-].join(', ')
+import { MAC_FULLSCREEN_ATTR } from '../utils/fullscreenExit'
+import { isInteractiveDragTarget } from '../utils/windowDrag'
 
 /** 视口外沿之外不算拖动区，避免点到弹层遮罩时把窗口拖走 */
 function isScrollable(el: HTMLElement): boolean {
@@ -85,11 +69,14 @@ export function useDragRegion() {
       const dragRegion = target.closest('[data-drag-region]') as HTMLElement | null
       if (!dragRegion) return
 
-      if (target.closest(INTERACTIVE_SELECTOR)) return
+      if (isInteractiveDragTarget(target)) return
 
       if (findScrollableAncestor(target, dragRegion)) return
 
       if (!isWindows) {
+        // macOS 全屏时窗口不可拖动：跳过 startDragging()，把双击事件留给
+        // 「双击顶栏空白处退出全屏」，否则按下即拖动会吞掉双击。
+        if (document.documentElement.dataset[MAC_FULLSCREEN_ATTR] === 'true') return
         // macOS / Linux：系统拖动需要拿到 mouseDown 事件本身（macOS 的
         // performWindowDragWithEvent 只在 mouseDown 上下文有效），保持按下即拖。
         e.preventDefault()

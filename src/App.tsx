@@ -9,6 +9,7 @@ import PlaylistPickerPopover from './components/PlaylistPickerPopover'
 import WindowControls from './components/WindowControls'
 import ErrorBoundary from './components/ErrorBoundary'
 import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
+import MacFullscreenExitHint from './components/MacFullscreenExitHint'
 import { acquireAgentControlListener, notifyAgentControlUiReady } from './agent/agentController'
 import { registerAgentUiHandlers, type AgentViewTarget } from './agent/agentUiBridge'
 import { writeImmersiveLyricsStyle, type ImmersiveLyricsStyle } from './utils/lyricsStyle'
@@ -1075,6 +1076,7 @@ function AppContent() {
   return (
     <>
       <AlbumSurfaceThemeSync />
+      <MacFullscreenExitHint />
       <div
         className="relative h-screen flex flex-col text-white overflow-hidden select-none"
         style={{ backgroundColor: showMiniLayer ? 'transparent' : mainBgColor }}
