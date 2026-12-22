@@ -1,11 +1,25 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '../../test/utils'
+import { render, screen, fireEvent, createEvent } from '../../test/utils'
 import MiniPlayerView from '../MiniPlayerView'
+import SongContextMenu from '../../components/SongContextMenu'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
 import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
+import { useSongMenuStore } from '../../stores/songMenuStore'
 import type { Song } from '../../types'
+
+const windowMocks = vi.hoisted(() => ({ minimize: vi.fn() }))
+
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => windowMocks,
+}))
+
+// 模拟 Windows：mini 右键菜单才带「最小化」
+vi.mock('../../utils/platform', () => ({
+  isWindows: true,
+  isMacOS: false,
+}))
 
 // 封面走 Tauri IPC，与 mini 模式交互无关：桩掉避免异步噪音
 vi.mock('../../hooks/useSongCover', () => ({
@@ -49,6 +63,8 @@ describe('MiniPlayerView', () => {
     usePlayQueueStore.setState({ queue: [], originalQueue: [], currentIndex: -1 })
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
     useMiniLyricsStore.setState({ open: false })
+    useSongMenuStore.setState({ menu: null })
+    windowMocks.minimize.mockResolvedValue(undefined)
     lyric.lines = []
     lyric.activeIndex = -1
     lyric.hasLyrics = false
@@ -222,6 +238,48 @@ describe('MiniPlayerView', () => {
       handles.forEach((handle) => {
         expect(handle).toHaveAttribute('data-no-drag')
       })
+    })
+  })
+
+  describe('右键菜单', () => {
+    it('右键弹出歌曲菜单（加入歌单 / 喜欢 / 隐藏 / 最小化），并阻止 WebView 原生菜单', () => {
+      render(
+        <>
+          <MiniPlayerView onExit={vi.fn()} />
+          <SongContextMenu />
+        </>
+      )
+
+      const cover = screen.getByLabelText('双击专辑封面返回正常模式')
+      const event = createEvent.contextMenu(cover, { clientX: 120, clientY: 80 })
+      fireEvent(cover, event)
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(screen.getByRole('menu', { name: '歌曲操作' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: '加入歌单…' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: '喜欢' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: '隐藏' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('menuitem', { name: '最小化' }))
+      expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('menu')).toBeNull()
+    })
+
+    it('未在播放时右键仍可最小化，但不展示歌曲操作', () => {
+      usePlayerStore.setState({ currentSong: null })
+      render(
+        <>
+          <MiniPlayerView />
+          <SongContextMenu />
+        </>
+      )
+
+      const root = screen.getByText('未在播放').closest('[data-drag-region]') as HTMLElement
+      fireEvent.contextMenu(root, { clientX: 50, clientY: 50 })
+
+      expect(screen.getByRole('menuitem', { name: '最小化' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: '加入歌单…' })).toBeNull()
+      expect(screen.queryByRole('menuitem', { name: '喜欢' })).toBeNull()
     })
   })
 

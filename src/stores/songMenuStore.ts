@@ -13,6 +13,8 @@ export interface SongMenuState {
   y: number
   /** 歌单详情页提供：显示「从歌单移除」 */
   onRemoveFromPlaylist?: (paths: string[]) => void
+  /** mini 模式提供：标题栏隐藏后，在右键菜单底部追加「最小化」 */
+  onMinimize?: () => void
 }
 
 interface SongMenuStore {
@@ -24,7 +26,8 @@ interface SongMenuStore {
 export const useSongMenuStore = create<SongMenuStore>((set) => ({
   menu: null,
   open: (menu) => {
-    if (menu.songs.length === 0) return
+    // 正常列表菜单必须有歌曲；mini 模式无歌曲时仍可弹出仅含「最小化」的菜单
+    if (menu.songs.length === 0 && !menu.onMinimize) return
     set({ menu })
   },
   close: () => set({ menu: null }),

@@ -1,6 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Eye, EyeOff, FolderOpen, Heart, Info, ListPlus, ListStart, Plus, X } from 'lucide-react'
+import {
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Heart,
+  Info,
+  ListPlus,
+  ListStart,
+  Minus,
+  Plus,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { useSongMenuStore } from '../stores/songMenuStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -88,11 +99,12 @@ export default function SongContextMenu() {
   const menuNode = menu
     ? (() => {
         const { songs } = menu
+        const hasSongs = songs.length > 0
         const paths = songs.map((song) => song.path)
         const count = songs.length
         const suffix = count > 1 ? `（${count} 首）` : ''
-        const allLiked = paths.every((path) => likedPaths.has(path))
-        const allHidden = paths.every((path) => hiddenPaths.has(path))
+        const allLiked = hasSongs && paths.every((path) => likedPaths.has(path))
+        const allHidden = hasSongs && paths.every((path) => hiddenPaths.has(path))
 
         const run = (action: () => void) => {
           close()
@@ -109,127 +121,147 @@ export default function SongContextMenu() {
               position: 'fixed',
               left: position?.left ?? menu.x,
               top: position?.top ?? menu.y,
+              maxHeight: 'calc(100vh - 16px)',
               visibility: position ? 'visible' : 'hidden',
             }}
-            className="z-[120] w-52 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
+            className="z-[120] w-52 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none overflow-y-auto animate-menu-in"
             onContextMenu={(e) => e.preventDefault()}
           >
-            {count === 1 && (
-              <button
-                type="button"
-                role="menuitem"
-                className={ITEM_CLASS}
-                onClick={() => run(() => addToQueueNext(songs[0]))}
-              >
-                <ListStart size={15} className="text-zinc-400 flex-shrink-0" />
-                <span>下一首播放</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              role="menuitem"
-              className={ITEM_CLASS}
-              onClick={() => run(() => addBatchToQueue(songs))}
-            >
-              <ListPlus size={15} className="text-zinc-400 flex-shrink-0" />
-              <span>加入播放队列{suffix}</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              className={ITEM_CLASS}
-              onClick={() => {
-                // 菜单自身即将卸载，先取它的位置，浮层贴着菜单弹出
-                const anchor = anchorFromElement(ref.current)
-                close()
-                openAdd(paths, anchor)
-              }}
-            >
-              <Plus size={15} className="text-zinc-400 flex-shrink-0" />
-              <span>加入歌单…{suffix}</span>
-            </button>
-
-            <div className={SEPARATOR_CLASS} role="separator" />
-
-            <button
-              type="button"
-              role="menuitem"
-              className={ITEM_CLASS}
-              onClick={() => run(() => void batchToggleLike(paths, !allLiked))}
-            >
-              <Heart
-                size={15}
-                className={cn(
-                  'flex-shrink-0',
-                  allLiked ? 'text-[var(--primary-color)]' : 'text-zinc-400'
-                )}
-                fill={allLiked ? 'currentColor' : 'none'}
-              />
-              <span>{allLiked ? '取消喜欢' : '喜欢'}</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              className={ITEM_CLASS}
-              onClick={() => run(() => void batchToggleHidden(paths, !allHidden))}
-            >
-              {allHidden ? (
-                <Eye size={15} className="text-zinc-400 flex-shrink-0" />
-              ) : (
-                <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
-              )}
-              <span>{allHidden ? '取消隐藏' : '隐藏'}</span>
-            </button>
-
-            <div className={SEPARATOR_CLASS} role="separator" />
-
-            {count === 1 && (
+            {hasSongs && (
               <>
+                {count === 1 && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={ITEM_CLASS}
+                    onClick={() => run(() => addToQueueNext(songs[0]))}
+                  >
+                    <ListStart size={15} className="text-zinc-400 flex-shrink-0" />
+                    <span>下一首播放</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   role="menuitem"
                   className={ITEM_CLASS}
-                  onClick={() =>
-                    run(() => {
-                      void api.revealSongInFolder(paths[0]).catch((err) => {
-                        toast.error(err instanceof Error ? err.message : '无法打开所在文件夹')
-                      })
-                    })
-                  }
+                  onClick={() => run(() => addBatchToQueue(songs))}
                 >
-                  <FolderOpen size={15} className="text-zinc-400 flex-shrink-0" />
-                  <span>{revealLabel}</span>
+                  <ListPlus size={15} className="text-zinc-400 flex-shrink-0" />
+                  <span>加入播放队列{suffix}</span>
                 </button>
+
                 <button
                   type="button"
                   role="menuitem"
                   className={ITEM_CLASS}
                   onClick={() => {
-                    const song = songs[0]
+                    // 菜单自身即将卸载，先取它的位置，浮层贴着菜单弹出
+                    const anchor = anchorFromElement(ref.current)
                     close()
-                    setPropertiesSong(song)
+                    openAdd(paths, anchor)
                   }}
                 >
-                  <Info size={15} className="text-zinc-400 flex-shrink-0" />
-                  <span>歌曲属性</span>
+                  <Plus size={15} className="text-zinc-400 flex-shrink-0" />
+                  <span>加入歌单…{suffix}</span>
                 </button>
-              </>
-            )}
 
-            {menu.onRemoveFromPlaylist && (
-              <>
                 <div className={SEPARATOR_CLASS} role="separator" />
+
                 <button
                   type="button"
                   role="menuitem"
-                  className={cn(ITEM_CLASS, 'text-red-300 hover:text-red-200')}
-                  onClick={() => run(() => menu.onRemoveFromPlaylist?.(paths))}
+                  className={ITEM_CLASS}
+                  onClick={() => run(() => void batchToggleLike(paths, !allLiked))}
                 >
-                  <X size={15} className="flex-shrink-0" />
-                  <span>从歌单移除{suffix}</span>
+                  <Heart
+                    size={15}
+                    className={cn(
+                      'flex-shrink-0',
+                      allLiked ? 'text-[var(--primary-color)]' : 'text-zinc-400'
+                    )}
+                    fill={allLiked ? 'currentColor' : 'none'}
+                  />
+                  <span>{allLiked ? '取消喜欢' : '喜欢'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={ITEM_CLASS}
+                  onClick={() => run(() => void batchToggleHidden(paths, !allHidden))}
+                >
+                  {allHidden ? (
+                    <Eye size={15} className="text-zinc-400 flex-shrink-0" />
+                  ) : (
+                    <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
+                  )}
+                  <span>{allHidden ? '取消隐藏' : '隐藏'}</span>
+                </button>
+
+                <div className={SEPARATOR_CLASS} role="separator" />
+
+                {count === 1 && !menu.onMinimize && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ITEM_CLASS}
+                      onClick={() =>
+                        run(() => {
+                          void api.revealSongInFolder(paths[0]).catch((err) => {
+                            toast.error(err instanceof Error ? err.message : '无法打开所在文件夹')
+                          })
+                        })
+                      }
+                    >
+                      <FolderOpen size={15} className="text-zinc-400 flex-shrink-0" />
+                      <span>{revealLabel}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={ITEM_CLASS}
+                      onClick={() => {
+                        const song = songs[0]
+                        close()
+                        setPropertiesSong(song)
+                      }}
+                    >
+                      <Info size={15} className="text-zinc-400 flex-shrink-0" />
+                      <span>歌曲属性</span>
+                    </button>
+                  </>
+                )}
+
+                {menu.onRemoveFromPlaylist && (
+                  <>
+                    <div className={SEPARATOR_CLASS} role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={cn(ITEM_CLASS, 'text-red-300 hover:text-red-200')}
+                      onClick={() => run(() => menu.onRemoveFromPlaylist?.(paths))}
+                    >
+                      <X size={15} className="flex-shrink-0" />
+                      <span>从歌单移除{suffix}</span>
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+
+            {menu.onMinimize && (
+              <>
+                {hasSongs && <div className={SEPARATOR_CLASS} role="separator" />}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={ITEM_CLASS}
+                  onClick={() => run(() => menu.onMinimize?.())}
+                >
+                  <Minus size={15} className="text-zinc-400 flex-shrink-0" />
+                  <span>最小化</span>
                 </button>
               </>
             )}

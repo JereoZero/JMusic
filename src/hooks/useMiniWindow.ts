@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LogicalSize } from '@tauri-apps/api/dpi'
+import { isWindows } from '../utils/platform'
 
 /** mini 模式窗口边长（逻辑像素）：一整张专辑图的大小 */
 export const MINI_WINDOW_SIZE = 320
@@ -178,7 +179,13 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
             : { ...FALLBACK_RESTORE_SIZE }
           // 关闭系统原生边缘缩放 + 放宽最小尺寸：mini 模式改用视图内的 8 个正方形等比缩放热区，
           // 避免系统拖拽过程中先出现长方形窗口再被拉回 1:1。两项互不依赖，并行发出减少 IPC 等待。
+          // Windows 同时去掉原生标题栏：mini 只留专辑图；最小化放进右键菜单，退出 mini 时恢复。
           await Promise.all([
+            isWindows
+              ? win.setDecorations(false).catch((e) => {
+                  console.error('进入 mini 模式隐藏标题栏失败:', e)
+                })
+              : Promise.resolve(),
             win.setResizable(false).catch((e) => {
               console.error('进入 mini 模式关闭原生窗口缩放失败:', e)
             }),
@@ -311,6 +318,14 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
         // 必须先退出全屏/最大化，否则直接 setSize 恢复尺寸不会生效
         await prepareWindowForMini()
         if (cancelled) return
+        // Windows 先恢复原生标题栏，再按进入前的尺寸恢复窗口；必须在 setSize 之前，
+        // 否则恢复尺寸会按无边框窗口的客户区计算，带标题栏后内容区会变矮一截。
+        if (isWindows) {
+          await win.setDecorations(true).catch((e) => {
+            console.error('退出 mini 模式恢复标题栏失败:', e)
+          })
+          if (cancelled) return
+        }
         // 恢复原生缩放与正常最小尺寸互不依赖，并行发出；各自 catch 避免一项失败阻塞另一项
         await Promise.all([
           win.setResizable(true).catch((e) => {

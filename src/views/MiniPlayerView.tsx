@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Disc3, Heart, Maximize2, MicVocal, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
+import { useSongMenuStore } from '../stores/songMenuStore'
 import { useSongCover } from '../hooks/useSongCover'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { MINI_RESIZE_HANDLES, type MiniResizeHandle } from '../utils/miniWindowResize'
@@ -12,7 +14,7 @@ import { useCurrentLyricWindow } from '../hooks/useCurrentLyricLine'
 import { cn } from '../utils/cn'
 import Tooltip from '../components/Tooltip'
 import PlayModeIcon from '../components/player/PlayModeIcon'
-import { isMacOS } from '../utils/platform'
+import { isMacOS, isWindows } from '../utils/platform'
 import type { PlayMode } from '../types'
 
 /** 与底栏 PlaybackControls 完全一致的四档播放模式：顺序 → 单曲循环 → 随机 → 随机热播 */
@@ -72,6 +74,32 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
 
   const { cover } = useSongCover(currentSong?.path, 'xlarge')
   const { startResize } = useMiniWindowResize()
+  const openSongMenu = useSongMenuStore((s) => s.open)
+
+  // 右键不弹 WebView 原生菜单（另存为 / 复制图像等），改用歌曲右键菜单；
+  // Windows mini 标题栏隐藏后，「最小化」也收进这里。
+  const handleContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      openSongMenu({
+        songs: currentSong ? [currentSong] : [],
+        x: event.clientX,
+        y: event.clientY,
+        ...(isWindows
+          ? {
+              onMinimize: () => {
+                void getCurrentWindow()
+                  .minimize()
+                  .catch((err) => {
+                    console.error('[mini] 最小化窗口失败:', err)
+                  })
+              },
+            }
+          : {}),
+      })
+    },
+    [currentSong, openSongMenu]
+  )
 
   // 歌词开关（共享 store，Agent 也能控制）+ 当前行前后各一句（与底栏共用同一套歌词缓存和行索引订阅）
   const showLyrics = useMiniLyricsStore((s) => s.open)
@@ -105,6 +133,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         'bg-[var(--surface-2)]'
       )}
       data-drag-region
+      onContextMenu={handleContextMenu}
     >
       {/* 封面铺满整个窗口；双击退回正常模式 */}
       <div
