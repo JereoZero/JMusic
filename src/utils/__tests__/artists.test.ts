@@ -50,9 +50,23 @@ describe('parseArtists', () => {
     expect(parseArtists('A with B')).toEqual(['A', 'B'])
   })
 
-  it('拆带空白的斜杠，但不拆 AC/DC 这类乐队名', () => {
+  it('拆带空白与不带空白的斜杠，但保留 AC/DC 这类缩写乐队名', () => {
     expect(parseArtists('周杰伦 / 费玉清')).toEqual(['周杰伦', '费玉清'])
+    expect(parseArtists('Justin Bieber/Jaden')).toEqual(['Justin Bieber', 'Jaden'])
+    expect(parseArtists('Taylor Swift/Bon Iver')).toEqual(['Taylor Swift', 'Bon Iver'])
+    expect(parseArtists('Charlie Puth/Selena Gomez/Mr. Collipark')).toEqual([
+      'Charlie Puth',
+      'Selena Gomez',
+      'Mr. Collipark',
+    ])
+    expect(parseArtists('谟西Mercy/郭大Swag')).toEqual(['谟西Mercy', '郭大Swag'])
+    expect(parseArtists('薛之谦/刘惜君')).toEqual(['薛之谦', '刘惜君'])
+    expect(parseArtists('Taylor Swift／Bon Iver')).toEqual(['Taylor Swift', 'Bon Iver'])
+  })
+
+  it('保留带斜杠的全大写短缩写乐队名', () => {
     expect(parseArtists('AC/DC')).toEqual(['AC/DC'])
+    expect(parseArtists('M/A/R/R/S')).toEqual(['M/A/R/R/S'])
   })
 
   it('词边界：Daft Punk 不会被 "ft" 误拆', () => {

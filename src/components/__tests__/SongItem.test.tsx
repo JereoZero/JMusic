@@ -78,6 +78,20 @@ describe('SongItem 行内跳转', () => {
     })
   })
 
+  it('斜杠分隔的合唱：每位歌手各自可点', () => {
+    renderItem(makeSong({ artist: 'Taylor Swift/Bon Iver' }))
+
+    expect(
+      screen.getByRole('button', { name: '查看歌手 Taylor Swift 的全部歌曲' })
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 Bon Iver 的全部歌曲' }))
+
+    expect(useEntityNavStore.getState().request).toEqual({
+      type: 'artist',
+      key: 'bon iver',
+    })
+  })
+
   it('点专辑名 / 歌手名不会触发播放', () => {
     const onItemClick = vi.fn()
     renderItem(makeSong(), onItemClick)

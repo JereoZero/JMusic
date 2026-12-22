@@ -225,8 +225,9 @@ This project uses the following open source libraries:
 ## 📝 Version History
 
 ### v1.2.3 (2026-12-22)
-> 🏷️ Compact filter chip + 📖 slimmer guide
+> 🏷️ Compact filter chip + 🎤 multi-artist parsing fix + 📖 slimmer guide
 - 🏷️ **Compact artist filter chip** — the “歌手：xxx” chip now uses a 26px height, 11px text and a 20px clear button, with tighter vertical padding in the filter row so the scroll clipping line sits higher while keeping breathing room from the header and edges
+- 🎤 **Multi-artist parsing fixed** — slash-separated collaborators now split even without spaces or with full-width slashes (e.g. `Taylor Swift/Bon Iver`, `薛之谦/刘惜君`, `Charlie Puth/Selena Gomez/Mr. Collipark`), while slash-bearing acronym band names such as `AC/DC` stay intact
 - 📖 **Guide updated** — trimmed the basic usage and feature notes and added an AI control overview with its permission boundary
 ### v1.2.2 (2026-12-22)
 > 🎤 Artist album shortcut + 🏷️ version bump

@@ -41,12 +41,36 @@ export interface Artist {
  * - featuring / feat / ft / vs / with —— 带 `\b` 词边界，
  *   否则 "Daft Punk" 里的 "ft" 会被误拆成 "Da" + "Punk"
  * - 顿号、逗号、分号、&、＆、× —— 中文标签里最常见的并列写法
- * - 两侧带空白的斜杠 —— "A / B" 拆，但 "AC/DC" 不拆
+ * - 斜杠（半角 / 全角）—— 不论两侧是否有空格都拆成多位歌手，
+ *   但保留 AC/DC、M/A/R/R/S 这类全大写短缩写斜杠乐队名
  *
- * 故意不拆 " and "（Simon and Garfunkel 是艺人名本身）
- * 与不带空白的斜杠（AC/DC、Guns N' Roses）。
+ * 故意不拆 " and "（Simon and Garfunkel 是艺人名本身）。
  */
-const COLLAB_SPLIT = /\b(?:featuring|feat|ft|vs|with)\.?\s+|[、,，;；&＆×]|\s+\/\s+/gi
+const COLLAB_SPLIT = /\b(?:featuring|feat|ft|vs|with)\.?\s+|[、,，;；&＆×]/gi
+
+/** 带斜杠但本身是单个乐队名，不能被拆开 */
+const SLASH_KEEP_NAMES = new Set(['ac/dc', 'm/a/r/r/s'])
+
+const SHORT_ACRONYM_PART = /^[A-Z0-9&.'-]{1,3}$/
+
+function splitSlashArtists(part: string): string[] {
+  const normalized = part.trim().replace(/／/g, '/')
+  if (!normalized.includes('/')) return [normalized]
+  if (SLASH_KEEP_NAMES.has(normalized.toLowerCase())) return [normalized]
+  const pieces = normalized
+    .split('/')
+    .map((piece) => piece.trim())
+    .filter((piece) => piece.length > 0)
+  // 全大写短缩写以斜杠相连的乐队名（如 AC/DC）：至少有一段是 2-3 个字符
+  if (
+    pieces.length >= 2 &&
+    pieces.every((piece) => SHORT_ACRONYM_PART.test(piece)) &&
+    pieces.some((piece) => piece.length >= 2)
+  ) {
+    return [normalized]
+  }
+  return pieces
+}
 
 /**
  * 结尾悬空的合作标记（"周杰伦 feat." —— 后面没有跟合作歌手）。
@@ -69,7 +93,7 @@ export function parseArtists(artist: string | null | undefined): string[] {
   const parts = raw
     .replace(TRAILING_COLLAB, '')
     .split(COLLAB_SPLIT)
-    .map((part) => part.trim())
+    .flatMap((part) => splitSlashArtists(part))
     .filter((part) => part.length > 0)
     .map((part) => displayArtistName(part))
 
