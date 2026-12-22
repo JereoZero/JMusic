@@ -1,4 +1,4 @@
-# Windows 构建说明（JlocalMusic v1.4.0）
+# Windows 构建说明（JlocalMusic v1.4.1）
 
 这个压缩包是 Windows 打包用的完整源码，已包含 Windows 专用配置：
 

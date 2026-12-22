@@ -2,6 +2,21 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.4.1 (2026-12-22)
+
+> 侧栏 Logo 与导航图标改居中；播放三角改白色；歌词 3 切歌减负、歌词 4 叠字重做；背景拆成 3 档渐变 + 4 档封面（旧档位自动迁移）；渐变主题按钮提亮；macOS 系统全屏双击顶栏可退出（Windows 暂缓）
+
+### ✨ 优化
+
+- **侧栏居中对齐**：`Sidebar.tsx` 展开态 `NavItem` 改为 `gap-5 pl-4 pr-4` 并移除图标位移，图标中心与 48px Logo 中心同为 44px，文字起点保持 80px；收起态不变
+- **播放键白色**：主界面 `PlaybackControls.tsx`、歌词样式 2 `LyricsFlatImmersive.tsx` 与样式 2/3 `LyricsWindowsImmersive.tsx` 播放 / 暂停三角统一 `#ffffff`
+- **歌词样式 3 切歌减负**：`LyricsWindowsImmersive.tsx` 样式 3 不再渲染全屏 136% 模糊封面、`lg-caustic` 与 `lg-ribbon`，改为两团无滤镜 `.lg-fx-glow`，root 背景简化为单 radial + 单 linear；`index.css` 关闭 `flat-fx` 下 `.lg-blob` / `.lg-droplet` 的 backdrop-filter，玻璃卡片 blur 降到 18px / 14px
+- **歌词样式 4 叠字**：白字只保留「主题色偏移 + 近黑带主题色调偏移」两层，移除第三层黑软阴影；`shadowColor` 饱和度 66–86、亮度 42，`shadowDeep` 饱和度 18–42、亮度 7
+- **背景设置 3+4 档**：`mainBackground.ts` 改为 `gradient-1..3`（新渐变 1：darkMix 76 / 暗部终点 64% / accent 0-2-6 / glow 0；渐变 2 沿用原渐变 1；渐变 3 沿用原渐变 3）与 `blur-1..4`（封面 1/2 沿用原封面 4/5 的模糊强度并提亮遮罩，封面 3/4 保留原 4/5）；`backgroundStore.ts` 加 version 2 与旧 5+5 档迁移；`BackgroundSettingsCard.tsx` 拆成当前模式 / 渐变 3 档 / 封面 4 档三行，灰字提亮
+- **渐变主题按钮**：`index.css` 渐变壳的播放全部、底栏播放键与侧栏当前项改用 `color-mix(var(--primary-color) 86%, white)` 并去掉实色按钮上的 backdrop-filter，亮度对齐默认模式
+- **macOS 全屏退出**：`src-tauri/capabilities/default.json` 增加 `core:window:allow-set-fullscreen`，修复全屏后双击顶栏调用 `setFullscreen(false)` 被权限拒绝的问题
+- **测试与版本**：更新 `mainBackground.test.ts`（8 档、迁移映射）、`MainBackground.test.tsx`（blur 92 / scale 1.66）、`SettingsView.test.tsx`（8 个按钮）；版本号升至 1.4.1
+
 ## v1.4.0 (2026-12-22)
 
 > 背景设置扩展为 11 档（渐变 1 更黑）、全局灰字提亮；侧栏图标与 Logo 对齐；歌词样式 3 / 4 视觉与底栏收口；全屏歌词切歌改慢速淡入淡出；版本升至 1.4.0

@@ -53,7 +53,7 @@ describe('MainBackground', () => {
     expect(layer).not.toBeNull()
     const blurred = layer.querySelector('.bg-cover') as HTMLElement
     expect(blurred.style.backgroundImage).toContain('data:image/jpeg;base64,QUJD')
-    expect(blurred.style.filter).toContain('blur(46px)')
-    expect(blurred.style.transform).toContain('scale(1.28)')
+    expect(blurred.style.filter).toContain('blur(92px)')
+    expect(blurred.style.transform).toContain('scale(1.66)')
   })
 })

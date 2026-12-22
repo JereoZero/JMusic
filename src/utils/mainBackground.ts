@@ -1,8 +1,8 @@
 import { colord } from 'colord'
 import { THEMES } from '../config/themes'
 
-type GradientLevel = 1 | 2 | 3 | 4 | 5
-type BlurLevel = 1 | 2 | 3 | 4 | 5
+type GradientLevel = 1 | 2 | 3
+type BlurLevel = 1 | 2 | 3 | 4
 export type GradientBackgroundMode = `gradient-${GradientLevel}`
 export type BlurBackgroundMode = `blur-${BlurLevel}`
 
@@ -37,82 +37,79 @@ export const MAIN_BACKGROUND_OPTIONS: readonly MainBackgroundOption[] = [
     label: '渐变 1',
     group: 'gradient',
     groupLabel: '专辑色渐变',
-    description: '最暗档：左上几乎全黑，专辑色只在右下淡淡透出',
+    description: '最深档：左上大面积纯黑，专辑色只在右下角极淡透出',
   },
   {
     id: 'gradient-2',
     label: '渐变 2',
     group: 'gradient',
     groupLabel: '专辑色渐变',
-    description: '偏暗档：左上暗部仍宽，整体保持低亮度',
+    description: '暗档（原渐变 1）：左上暗部仍宽，右下专辑色克制',
   },
   {
     id: 'gradient-3',
     label: '渐变 3',
     group: 'gradient',
     groupLabel: '专辑色渐变',
-    description: '平衡档：暗部与右下专辑色过渡居中',
-  },
-  {
-    id: 'gradient-4',
-    label: '渐变 4',
-    group: 'gradient',
-    groupLabel: '专辑色渐变',
-    description: '偏亮档：暗部向左上收紧，右下专辑色更明显',
-  },
-  {
-    id: 'gradient-5',
-    label: '渐变 5',
-    group: 'gradient',
-    groupLabel: '专辑色渐变',
-    description: '最亮档：仍比旧渐变 2 略暗，适合高对比度封面',
+    description: '平衡档（原渐变 3）：暗部与右下专辑色过渡居中',
   },
   {
     id: 'blur-1',
     label: '封面 1',
     group: 'blur',
     groupLabel: '放大模糊专辑图',
-    description: '明显模糊：封面轮廓已经化开，只保留大色块',
+    description: '最亮档：沿用原封面 4 的模糊强度，提亮遮罩',
   },
   {
     id: 'blur-2',
     label: '封面 2',
     group: 'blur',
     groupLabel: '放大模糊专辑图',
-    description: '中高强度放大模糊，色彩进一步柔和',
+    description: '亮档：沿用原封面 5 的模糊强度，提亮遮罩',
   },
   {
     id: 'blur-3',
     label: '封面 3',
     group: 'blur',
     groupLabel: '放大模糊专辑图',
-    description: '高强度放大模糊，只留下主题氛围',
+    description: '原封面 4：重度放大模糊，遮罩更深',
   },
   {
     id: 'blur-4',
     label: '封面 4',
     group: 'blur',
     groupLabel: '放大模糊专辑图',
-    description: '重度放大模糊，接近纯氛围色',
-  },
-  {
-    id: 'blur-5',
-    label: '封面 5',
-    group: 'blur',
-    groupLabel: '放大模糊专辑图',
-    description: '极重度放大模糊，几乎只剩专辑色氛围',
+    description: '原封面 5：最暗档，极重度放大模糊',
   },
 ]
 
-const GRADIENT_MODES: readonly GradientBackgroundMode[] = [
-  'gradient-1',
-  'gradient-2',
-  'gradient-3',
-  'gradient-4',
-  'gradient-5',
-]
+const GRADIENT_MODES: readonly GradientBackgroundMode[] = ['gradient-1', 'gradient-2', 'gradient-3']
 
-const BLUR_MODES: readonly BlurBackgroundMode[] = ['blur-1', 'blur-2', 'blur-3', 'blur-4', 'blur-5']
+const BLUR_MODES: readonly BlurBackgroundMode[] = ['blur-1', 'blur-2', 'blur-3', 'blur-4']
+
+/**
+ * 1.4.0 的 5+5 档 → 新版 3+4 档迁移：
+ * - 渐变：原渐变 1 → 新渐变 2；原渐变 3 → 新渐变 3；其余就近收拢
+ * - 封面：原封面 4 → 新封面 3；原封面 5 → 新封面 4；更早的旧档收拢到最亮的封面 1
+ */
+const LEGACY_MODE_MIGRATION: Record<string, MainBackgroundMode> = {
+  default: 'default',
+  'gradient-1': 'gradient-2',
+  'gradient-2': 'gradient-2',
+  'gradient-3': 'gradient-3',
+  'gradient-4': 'gradient-3',
+  'gradient-5': 'gradient-3',
+  'blur-1': 'blur-1',
+  'blur-2': 'blur-1',
+  'blur-3': 'blur-1',
+  'blur-4': 'blur-3',
+  'blur-5': 'blur-4',
+}
+
+export function migrateLegacyMainBackgroundMode(value: unknown): MainBackgroundMode {
+  if (typeof value !== 'string') return DEFAULT_MAIN_BACKGROUND_MODE
+  return LEGACY_MODE_MIGRATION[value] ?? DEFAULT_MAIN_BACKGROUND_MODE
+}
 
 export function isMainBackgroundMode(value: unknown): value is MainBackgroundMode {
   return MAIN_BACKGROUND_OPTIONS.some((option) => option.id === value)
@@ -142,25 +139,25 @@ interface GradientPreset {
 }
 
 /**
- * 5 档渐变整体比旧版更暗：最亮的渐变 5 仍比旧渐变 2 略暗，
- * 避免亮专辑色下灰色文字被冲淡；渐变 1 是最暗档。
+ * 3 档渐变：渐变 1 比原渐变 1 深很多（左上大面积近黑），
+ * 渐变 2 保留原渐变 1，渐变 3 保留原渐变 3，仍比旧版高亮档更克制。
  */
 const GRADIENT_PRESETS: Record<GradientBackgroundMode, GradientPreset> = {
   'gradient-1': {
+    darkMix: 76,
+    darkStop: 64,
+    accentStart: 0,
+    accentMid: 2,
+    accentEnd: 6,
+    glow: 0,
+  },
+  'gradient-2': {
     darkMix: 46,
     darkStop: 52,
     accentStart: 1,
     accentMid: 5,
     accentEnd: 14,
     glow: 2,
-  },
-  'gradient-2': {
-    darkMix: 32,
-    darkStop: 34,
-    accentStart: 4,
-    accentMid: 13,
-    accentEnd: 25,
-    glow: 8,
   },
   'gradient-3': {
     darkMix: 28,
@@ -170,27 +167,11 @@ const GRADIENT_PRESETS: Record<GradientBackgroundMode, GradientPreset> = {
     accentEnd: 29,
     glow: 12,
   },
-  'gradient-4': {
-    darkMix: 24,
-    darkStop: 14,
-    accentStart: 8,
-    accentMid: 21,
-    accentEnd: 33,
-    glow: 15,
-  },
-  'gradient-5': {
-    darkMix: 20,
-    darkStop: 6,
-    accentStart: 10,
-    accentMid: 25,
-    accentEnd: 37,
-    glow: 18,
-  },
 }
 
 /**
  * 用专辑色铺一层「左上暗、右下亮」的整体对角渐变（135deg）。
- * 暗部按档位从 52% 一路收向左上角（52% → 34% → 24% → 14% → 6%），整屏只保留一条连续过渡，
+ * 暗部按档位从上到下收向左上角（64% → 52% → 24%），整屏只保留一条连续过渡，
  * 不再在正中间放暗色 stop；base 允许是 CSS 变量（由 root 上的专辑表面色提供）。
  */
 export function buildGradientBackground(
@@ -220,35 +201,31 @@ export interface BlurBackgroundPreset {
   tint: number
 }
 
+/**
+ * 4 档放大模糊封面：
+ * - 封面 1 / 2：分别在原封面 4 / 5 的模糊强度上提亮遮罩（同 scale / blur / saturation）
+ * - 封面 3 / 4：原封面 4 / 5 原样保留
+ */
 export const BLUR_BACKGROUND_PRESETS: Record<BlurBackgroundMode, BlurBackgroundPreset> = {
   'blur-1': {
-    scale: 1.18,
-    blur: 34,
-    saturation: 1.08,
-    brightness: 0.94,
-    overlayTop: 0.38,
-    overlayBottom: 0.66,
-    tint: 26,
+    scale: 1.52,
+    blur: 76,
+    saturation: 1.16,
+    brightness: 0.88,
+    overlayTop: 0.42,
+    overlayBottom: 0.68,
+    tint: 34,
   },
   'blur-2': {
-    scale: 1.28,
-    blur: 46,
-    saturation: 1.1,
-    brightness: 0.88,
-    overlayTop: 0.44,
-    overlayBottom: 0.71,
-    tint: 32,
+    scale: 1.66,
+    blur: 92,
+    saturation: 1.2,
+    brightness: 0.82,
+    overlayTop: 0.48,
+    overlayBottom: 0.72,
+    tint: 40,
   },
   'blur-3': {
-    scale: 1.4,
-    blur: 60,
-    saturation: 1.13,
-    brightness: 0.82,
-    overlayTop: 0.5,
-    overlayBottom: 0.75,
-    tint: 38,
-  },
-  'blur-4': {
     scale: 1.52,
     blur: 76,
     saturation: 1.16,
@@ -257,7 +234,7 @@ export const BLUR_BACKGROUND_PRESETS: Record<BlurBackgroundMode, BlurBackgroundP
     overlayBottom: 0.79,
     tint: 44,
   },
-  'blur-5': {
+  'blur-4': {
     scale: 1.66,
     blur: 92,
     saturation: 1.2,

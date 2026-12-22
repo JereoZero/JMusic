@@ -88,7 +88,7 @@ const NavItem = memo(function NavItem({
       onFocus={onPrefetch}
       className={cn(
         NAV_ITEM_BASE,
-        collapsed ? 'mx-auto w-11 justify-center p-0' : 'w-full gap-[35px] pl-px pr-4',
+        collapsed ? 'mx-auto w-11 justify-center p-0' : 'w-full gap-5 pl-4 pr-4',
         active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
       )}
       style={
@@ -107,9 +107,6 @@ const NavItem = memo(function NavItem({
       <span
         className={cn(
           'sidebar-nav-icon relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full',
-          // 展开态把图标包裹层微左移 0.5px：Lucide 描边在 24 视口内有内边距，
-          // 抵消后图标可见左缘才能与 48px Logo 左缘落在同一条线上（文字位置不变）
-          !collapsed && '-translate-x-[0.5px]',
           // 激活项整块保持主题色（与按钮底色一致），不再在图标后面垫一层深色圆底
           active ? 'bg-transparent' : 'text-zinc-500 group-hover:text-zinc-200'
         )}

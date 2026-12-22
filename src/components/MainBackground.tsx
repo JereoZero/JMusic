@@ -71,8 +71,8 @@ function BlurArtLayer({
 /**
  * 主界面内容区背景：
  * - default：沿用专辑色推导的纯色底（旧行为）
- * - gradient-1..5：在专辑底色上叠 5 档专辑色对角渐变
- * - blur-1..5：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
+ * - gradient-1..3：在专辑底色上叠 3 档专辑色对角渐变
+ * - blur-1..4：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
  */
 export default function MainBackground({ baseColor }: MainBackgroundProps) {
   const mode = useBackgroundStore((s) => s.mode)

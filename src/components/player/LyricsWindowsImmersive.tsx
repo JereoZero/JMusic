@@ -2,7 +2,6 @@ import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { colord } from 'colord'
 import { Minimize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { cn } from '../../utils/cn'
-import { getOnPrimary } from '../../config/themes'
 import { formatDuration } from '../../utils/format'
 import Tooltip from '../Tooltip'
 import ProgressBar from './ProgressBar'
@@ -114,11 +113,14 @@ export default function LyricsWindowsImmersive({
       style={{
         ...styleVars,
         backgroundColor: palette.canvas,
-        backgroundImage: `radial-gradient(82% 90% at 6% 8%, ${colord(palette.panel).alpha(0.72).toRgbString()} 0%, transparent 58%), radial-gradient(76% 86% at 98% 2%, ${accentSoft} 0%, transparent 56%), linear-gradient(135deg, ${palette.canvas} 0%, ${palette.band} 46%, ${palette.panel} 100%)`,
+        // 样式3 切歌时需要逐帧重算底色：只保留一层轻量渐变，避免全屏多层渐变与模糊叠加掉帧
+        backgroundImage: isFx
+          ? `radial-gradient(70% 80% at 84% 12%, ${accentSoft} 0%, transparent 62%), linear-gradient(135deg, ${palette.canvas} 0%, ${palette.band} 48%, ${palette.panel} 100%)`
+          : `radial-gradient(82% 90% at 6% 8%, ${colord(palette.panel).alpha(0.72).toRgbString()} 0%, transparent 58%), radial-gradient(76% 86% at 98% 2%, ${accentSoft} 0%, transparent 56%), linear-gradient(135deg, ${palette.canvas} 0%, ${palette.band} 46%, ${palette.panel} 100%)`,
       }}
     >
-      {/* 0. 模糊封面环境光：把专辑封面的紫/橙/粉带进 Win / FX 的玻璃底色 */}
-      {coverSrc && (
+      {/* 0. 模糊封面环境光：样式2 使用；样式3 的封面已在左侧，不再叠一层 136% 全屏模糊图拖慢切歌 */}
+      {!isFx && coverSrc && (
         <CrossfadeImage
           aria-hidden="true"
           src={`data:image/jpeg;base64,${coverSrc}`}
@@ -135,25 +137,42 @@ export default function LyricsWindowsImmersive({
         }}
       />
 
-      {/* 1. 液态玻璃场景：唱片色渐变底 + 漂移液体球 + 焦散光斑 */}
+      {/* 1. 液态玻璃场景：唱片色渐变底 + 漂移液体球 + 焦散光斑。
+          样式3 去掉强模糊旋转焦散与色带，改用无滤镜的静态光晕 + 轻量光球，切歌过渡更跟手 */}
       <div aria-hidden="true" className="lg-liquid-scene">
-        <div
-          className={cn('lg-caustic', isFx ? 'lg-caustic-b' : 'lg-caustic-soft')}
-          style={{
-            left: isFx ? '82%' : '76%',
-            top: isFx ? '24%' : '18%',
-            width: '46vw',
-            height: '46vw',
-          }}
-        />
-        <div
-          className="lg-caustic lg-caustic-soft"
-          style={{ left: '8%', top: '86%', width: '40vw', height: '40vw' }}
-        />
-        {isFx && (
+        {isFx ? (
           <>
-            <div className="lg-ribbon" style={{ top: '42%', left: '-22%', opacity: 0.16 }} />
-            <div className="lg-ribbon lg-ribbon-b" style={{ top: '6%', left: '26%' }} />
+            <div
+              className="lg-fx-glow"
+              style={{
+                left: '60%',
+                top: '4%',
+                width: '48vw',
+                height: '48vw',
+                background: `radial-gradient(circle, ${colord(accent).alpha(0.18).toRgbString()} 0%, transparent 68%)`,
+              }}
+            />
+            <div
+              className="lg-fx-glow"
+              style={{
+                left: '-10%',
+                bottom: '-18%',
+                width: '42vw',
+                height: '42vw',
+                background: `radial-gradient(circle, ${colord(accent).alpha(0.12).toRgbString()} 0%, transparent 70%)`,
+              }}
+            />
+          </>
+        ) : (
+          <>
+            <div
+              className="lg-caustic lg-caustic-soft"
+              style={{ left: '76%', top: '18%', width: '46vw', height: '46vw' }}
+            />
+            <div
+              className="lg-caustic lg-caustic-soft"
+              style={{ left: '8%', top: '86%', width: '40vw', height: '40vw' }}
+            />
           </>
         )}
         <div
@@ -564,7 +583,7 @@ export default function LyricsWindowsImmersive({
                     backgroundColor: playAccent,
                     backgroundImage:
                       'linear-gradient(180deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.08) 52%, rgba(255,255,255,0) 100%)',
-                    color: getOnPrimary(playAccent),
+                    color: '#ffffff',
                     boxShadow: `inset 0 2px 0 rgba(255,255,255,0.8), 0 0 26px -4px ${accentGlow}, 0 10px 24px -8px rgba(0,0,0,0.5)`,
                   }}
                 >

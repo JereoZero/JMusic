@@ -44,12 +44,17 @@ export default function LyricsWildImmersive({
   const accentHsl = colord(accent).toHsl()
   // 当前句偏移阴影层始终使用有辨识度的彩色：浅灰 / 近白封面也不会叠出三层白字
   const shadowHue = accentHsl.s < 12 ? 214 : accentHsl.h
+  // 三层叠字：白色主字 + 主题色偏移层 + 近黑偏移层；后两层用明确色差区分笔画
   const shadowColor = colord({
     h: shadowHue,
-    s: Math.max(64, Math.min(84, accentHsl.s)),
-    l: 38,
+    s: Math.max(66, Math.min(86, accentHsl.s)),
+    l: 42,
   }).toHex()
-  const shadowDeep = colord(shadowColor).darken(0.34).toHex()
+  const shadowDeep = colord({
+    h: shadowHue,
+    s: Math.max(18, Math.min(42, accentHsl.s * 0.5)),
+    l: 7,
+  }).toHex()
   const rootStyle = {
     ...styleVars,
     backgroundColor: palette.canvas,

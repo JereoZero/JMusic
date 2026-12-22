@@ -1489,6 +1489,31 @@ html.mini-mode body {
   pointer-events: none;
 }
 
+/* 样式3（flat-fx）的静态柔光：用径向渐变代替强模糊焦散，减少切歌重绘成本 */
+.lg-fx-glow {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+/* 样式3 逐帧底色过渡时，大面积 backdrop-filter 会拖慢重绘：关闭光球/水珠的背景模糊，玻璃卡片降低模糊半径 */
+[data-lyrics-style='flat-fx'] .lg-blob,
+[data-lyrics-style='flat-fx'] .lg-droplet {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+[data-lyrics-style='flat-fx'] .lg-glass {
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+
+[data-lyrics-style='flat-fx'] .lg-glass-soft {
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+}
+
 .lg-blob {
   position: absolute;
   border-radius: 46% 54% 58% 42% / 44% 48% 52% 56%;
@@ -2481,13 +2506,12 @@ html.mini-mode body {
   transform-origin: 50% 50%;
   animation: lyrics-wild-hero-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-/* 白色主字形 + 彩色偏移层：叠层用彩色区分笔画，不再出现三层白字糊在一起 */
+/* 白色主字形 + 主题色偏移层 + 近黑偏移层：只用两层阴影，笔画间保持明确色差 */
 .lyrics-wild-hero-main {
   color: #fff;
   text-shadow:
-    0.05em 0.04em 0 var(--wild-shadow, #1e3a5f),
-    0.092em 0.074em 0 var(--wild-shadow-deep, #0d1b2c),
-    0 0.01em 0.04em rgba(0, 0, 0, 0.35);
+    0.05em 0.04em 0 var(--wild-shadow, #2563eb),
+    0.092em 0.074em 0 var(--wild-shadow-deep, #05070c);
 }
 .lyrics-wild-lyrics {
   background: transparent;
@@ -2639,24 +2663,25 @@ html.mini-mode body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
-/* 主操作按钮 / 底栏播放键 / 当前侧栏项：保持主题色与默认模式同样明亮，仅叠玻璃高光 */
+/* 主操作按钮 / 底栏播放键 / 当前侧栏项：在渐变背景上提亮主题色并与默认模式保持同样明亮，
+   叠玻璃高光；实色按钮不再做 backdrop-filter，避免被底层暗色/色散拉低观感 */
 .main-bg-gradient-shell .play-all-pill,
 .main-bg-gradient-shell .pb-btn-play {
-  background-color: var(--primary-color) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
-  backdrop-filter: blur(18px) saturate(155%);
+  background-color: color-mix(in srgb, var(--primary-color) 86%, white) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
     0 12px 28px -16px color-mix(in srgb, var(--primary-color) 82%, transparent) !important;
 }
 
 .main-bg-gradient-shell .sidebar-nav-item[aria-current='page'] {
-  background-color: var(--primary-color) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(155%);
-  backdrop-filter: blur(20px) saturate(155%);
+  background-color: color-mix(in srgb, var(--primary-color) 86%, white) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
     0 10px 24px -12px color-mix(in srgb, var(--primary-color) 75%, transparent) !important;
 }
 

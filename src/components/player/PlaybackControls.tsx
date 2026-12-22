@@ -2,7 +2,6 @@ import { memo } from 'react'
 import { Play, Pause, SkipBack, SkipForward } from 'lucide-react'
 import type { PlayMode } from '../../types'
 import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
-import { getOnPrimary } from '../../config/themes'
 import { usePressFlash } from '../../hooks/usePressFlash'
 import Tooltip from '../Tooltip'
 import PlayModeIcon from './PlayModeIcon'
@@ -100,7 +99,7 @@ function PlaybackControls({
           )}
           style={{
             backgroundColor: primaryColor,
-            color: getOnPrimary(primaryColor),
+            color: '#ffffff',
             boxShadow: `0 10px 24px -10px ${primaryColor}`,
           }}
           aria-label={isPlaying ? '暂停' : '播放'}

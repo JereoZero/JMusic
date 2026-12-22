@@ -79,7 +79,7 @@ function BackgroundPreview({
   )
 }
 
-/** 设置 → 通用 → 背景设置：1 个默认 + 5 档专辑色渐变 + 5 档放大模糊专辑封面 */
+/** 设置 → 通用 → 背景设置：默认 + 3 档专辑色渐变 + 4 档放大模糊专辑封面 */
 export default function BackgroundSettingsCard() {
   const mode = useBackgroundStore((s) => s.mode)
   const setMode = useBackgroundStore((s) => s.setMode)
@@ -90,6 +90,48 @@ export default function BackgroundSettingsCard() {
   const accent = coverAccent ?? NO_COVER_BACKGROUND_ACCENT
   const coverMain = useCoverStore((s) => s.colors.main)
   const base = coverMain ?? NO_COVER_BACKGROUND_BASE
+  const defaultOption = MAIN_BACKGROUND_OPTIONS.find((option) => option.group === 'default')
+  const gradientOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'gradient')
+  const blurOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'blur')
+
+  const renderCard = (option: (typeof MAIN_BACKGROUND_OPTIONS)[number]) => {
+    const selected = mode === option.id
+    return (
+      <button
+        key={option.id}
+        type="button"
+        onClick={() => setMode(option.id)}
+        aria-pressed={selected}
+        aria-label={`背景：${option.groupLabel} · ${option.label}`}
+        title={option.description}
+        className={cn(
+          'm3-state gravity-press-soft group relative overflow-hidden rounded-[14px] border p-1.5 text-left transition-[border-color,transform] duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+          selected
+            ? 'border-white/60 bg-white/[0.08]'
+            : 'border-[color:var(--hairline)] bg-white/[0.025] hover:border-white/25'
+        )}
+      >
+        <div className="relative h-14 w-full overflow-hidden rounded-[10px] border border-white/10">
+          <BackgroundPreview
+            mode={option.id}
+            accent={accent}
+            base={base}
+            cover={cover}
+            primaryColor={primaryColor}
+          />
+          {selected && (
+            <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-black shadow-[0_4px_12px_rgba(0,0,0,0.4)]">
+              <Check size={12} strokeWidth={3} />
+            </span>
+          )}
+        </div>
+        <div className="mt-1.5 px-0.5">
+          <p className="truncate text-[11px] font-semibold text-white/85">{option.label}</p>
+          <p className="mt-0.5 truncate text-[10px] text-zinc-400">{option.description}</p>
+        </div>
+      </button>
+    )
+  }
 
   return (
     <SettingCard>
@@ -98,53 +140,33 @@ export default function BackgroundSettingsCard() {
           <Layers size={20} style={{ color: primaryColor }} />
           背景设置
         </h3>
-        <p className="mb-4 text-[11px] text-zinc-500">
+        <p className="mb-4 text-[11px] text-zinc-400">
           整个界面的背景主题（主界面、侧栏、底栏、歌词界面一起生效），随当前专辑色与封面变化；无封面时回退主题色
-          1 的 Logo 蓝；渐变档位带轻量液态玻璃，现放 11 个档位方便对比。
+          1 的 Logo 蓝；渐变与封面各占一行，渐变档位带轻量液态玻璃。
         </p>
-        <div
-          role="group"
-          aria-label="主界面背景设置"
-          className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-6"
-        >
-          {MAIN_BACKGROUND_OPTIONS.map((option) => {
-            const selected = mode === option.id
-            return (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => setMode(option.id)}
-                aria-pressed={selected}
-                aria-label={`背景：${option.groupLabel} · ${option.label}`}
-                title={option.description}
-                className={cn(
-                  'm3-state gravity-press-soft group relative overflow-hidden rounded-[14px] border p-1.5 text-left transition-[border-color,transform] duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
-                  selected
-                    ? 'border-white/60 bg-white/[0.08]'
-                    : 'border-[color:var(--hairline)] bg-white/[0.025] hover:border-white/25'
-                )}
-              >
-                <div className="relative h-14 w-full overflow-hidden rounded-[10px] border border-white/10">
-                  <BackgroundPreview
-                    mode={option.id}
-                    accent={accent}
-                    base={base}
-                    cover={cover}
-                    primaryColor={primaryColor}
-                  />
-                  {selected && (
-                    <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-black shadow-[0_4px_12px_rgba(0,0,0,0.4)]">
-                      <Check size={12} strokeWidth={3} />
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1.5 px-0.5">
-                  <p className="truncate text-[11px] font-semibold text-white/85">{option.label}</p>
-                  <p className="mt-0.5 truncate text-[9px] text-zinc-500">{option.groupLabel}</p>
-                </div>
-              </button>
-            )
-          })}
+        <div role="group" aria-label="主界面背景设置" className="space-y-4">
+          <div>
+            <p className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-zinc-400">
+              当前模式
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {defaultOption && renderCard(defaultOption)}
+            </div>
+          </div>
+          <div>
+            <p className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-zinc-400">
+              专辑色渐变 · 3 档
+            </p>
+            <div className="grid grid-cols-3 gap-2.5">{gradientOptions.map(renderCard)}</div>
+          </div>
+          <div>
+            <p className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-zinc-400">
+              放大模糊专辑图 · 4 档
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {blurOptions.map(renderCard)}
+            </div>
+          </div>
         </div>
       </div>
     </SettingCard>

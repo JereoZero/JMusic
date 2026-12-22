@@ -2,7 +2,6 @@ import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { colord } from 'colord'
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { cn } from '../../utils/cn'
-import { getOnPrimary } from '../../config/themes'
 import Tooltip from '../Tooltip'
 import ProgressBar from './ProgressBar'
 import type { FlatLyricsPalette } from '../../utils/lyricsPalette'
@@ -200,7 +199,7 @@ export default function LyricsFlatImmersive({
                   className="flex h-12 w-12 items-center justify-center rounded-[8px] transition-opacity duration-150 hover:opacity-90 active:opacity-75"
                   style={{
                     backgroundColor: playAccent,
-                    color: getOnPrimary(playAccent),
+                    color: '#ffffff',
                   }}
                 >
                   {isPlaying ? (

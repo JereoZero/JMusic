@@ -247,6 +247,15 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.4.1 (2026-12-22)
+> 🪟 Sidebar logo + nav icon center aligned + ▶️ white play glyphs + 🎤 style 3 smoother song switch + 🎨 style 4 cleaner offset layers + 🌌 3 gradients + 4 covers with migration + 💎 brighter gradient theme buttons + 🍎 macOS fullscreen double-click exit
+- 🪟 **Centered sidebar icons** — expanded nav icon centers now match the 48 px logo center (44 px) while text starts stay aligned
+- ▶️ **White play glyph** — main player bar and all full-screen lyric play buttons use a white triangle
+- 🎤 **Style 3 switch performance** — removed full-screen blurred cover, heavy caustics/ribbons and backdrop filters during song swaps; added static glow layers
+- 🎨 **Style 4 layered text** — white glyph + saturated theme-colored offset + near-black tinted offset, no third blurry shadow
+- 🌌 **Background levels** — gradients now 3 levels (new darkest level + original 1 + original 3), covers 4 levels (two brighter variants of original 4/5 + original 4/5), old saved levels migrate automatically
+- 💎 **Gradient theme buttons** — primary buttons and active nav items are lightened to match default-mode brightness
+- 🍎 **macOS fullscreen exit** — added `core:window:allow-set-fullscreen` so double-clicking the top bar exits system fullscreen
 ### v1.4.0 (2026-12-22)
 > 🌌 Background settings expanded to 11 levels with a darker gradient 1 + global gray-text readability + 🎤 lyrics style 3/4 refinements + smooth full-screen song-switch fade + 🪟 sidebar icon/logo alignment
 - 🌌 **Background settings (11 levels)** — 5 album-color gradients plus 5 enlarged blurred covers; gradient 1 is now much darker, the brightest level remains slightly darker than the old gradient 2, and blurred cover 1 is noticeably blurrier; without an album cover the background falls back to theme 1 logo blue

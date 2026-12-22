@@ -553,25 +553,25 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByText('这么装 你也要学English？')).toBeInTheDocument()
   })
 
-  it('通用页提供背景设置：默认 + 5 档渐变 + 5 档模糊封面，点击后切换并记住档位', async () => {
+  it('通用页提供背景设置：默认 + 3 档渐变 + 4 档模糊封面，点击后切换并记住档位', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     expect(screen.getByRole('heading', { name: '背景设置' })).toBeInTheDocument()
     const group = screen.getByRole('group', { name: '主界面背景设置' })
-    expect(group.querySelectorAll('button')).toHaveLength(11)
+    expect(group.querySelectorAll('button')).toHaveLength(8)
     expect(screen.getByRole('button', { name: '背景：当前模式 · 默认' })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
-    const gradient5 = screen.getByRole('button', { name: '背景：专辑色渐变 · 渐变 5' })
-    fireEvent.click(gradient5)
-    expect(useBackgroundStore.getState().mode).toBe('gradient-5')
-    expect(gradient5).toHaveAttribute('aria-pressed', 'true')
+    const gradient3 = screen.getByRole('button', { name: '背景：专辑色渐变 · 渐变 3' })
+    fireEvent.click(gradient3)
+    expect(useBackgroundStore.getState().mode).toBe('gradient-3')
+    expect(gradient3).toHaveAttribute('aria-pressed', 'true')
 
-    const blur5 = screen.getByRole('button', { name: '背景：放大模糊专辑图 · 封面 5' })
-    fireEvent.click(blur5)
-    expect(useBackgroundStore.getState().mode).toBe('blur-5')
-    expect(blur5).toHaveAttribute('aria-pressed', 'true')
+    const blur4 = screen.getByRole('button', { name: '背景：放大模糊专辑图 · 封面 4' })
+    fireEvent.click(blur4)
+    expect(useBackgroundStore.getState().mode).toBe('blur-4')
+    expect(blur4).toHaveAttribute('aria-pressed', 'true')
   })
 })
