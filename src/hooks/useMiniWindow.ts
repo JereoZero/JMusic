@@ -10,7 +10,7 @@ export const MINI_WINDOW_SIZE = 320
 export const MINI_MIN_WINDOW_SIZE = 240
 
 /** mini 模式窗口最大边长：超过后封面会撑得过大且容易和系统全屏/最大化混淆，统一封顶 */
-export const MINI_MAX_WINDOW_SIZE = 1000
+export const MINI_MAX_WINDOW_SIZE = 800
 
 /** 记住用户上次调整后的 mini 正方形边长（逻辑像素），下次进入 mini 直接沿用 */
 export const MINI_SIZE_STORAGE_KEY = 'jlocal:mini-window-size'
@@ -187,7 +187,7 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
               .catch((e) => {
                 console.error('进入 mini 模式放宽最小尺寸失败:', e)
               }),
-            // 系统层同时封顶 1000×1000：即使平台未遵守 setResizable(false)（例如系统边缘拖拽 /
+            // 系统层同时封顶 800×800：即使平台未遵守 setResizable(false)（例如系统边缘拖拽 /
             // 标题栏缩放），原生 NSWindow / Win32 也会拒绝超过上限的尺寸，前端 onResized 再负责拉回 1:1。
             win
               .setMaxSize(new LogicalSize(MINI_MAX_WINDOW_SIZE, MINI_MAX_WINDOW_SIZE))
@@ -224,7 +224,7 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
               const h = payload.height / scale
               if (!isValidSize(w, h)) return
               // 超出上限或变成非正方形都可能是系统全屏/最大化（小屏幕高缩放下宽度可能不到
-              // 1000，因此不能只看上限）：mini 不支持全屏，命中后立刻切回主模式
+              // 800，因此不能只看上限）：mini 不支持全屏，命中后立刻切回主模式
               const mayBeSystemFullscreen =
                 Math.max(w, h) > MINI_MAX_WINDOW_SIZE + 0.5 || Math.abs(w - h) >= 1
               if (mayBeSystemFullscreen) {

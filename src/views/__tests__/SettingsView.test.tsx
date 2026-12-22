@@ -266,7 +266,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByText('特色功能')).toBeInTheDocument()
     expect(screen.getByText('把歌放进来')).toBeInTheDocument()
     expect(screen.getByText('mini 模式')).toBeInTheDocument()
-    expect(screen.getByText(/窗口最大 1000×1000/)).toBeInTheDocument()
+    expect(screen.getByText(/窗口最大 800×800/)).toBeInTheDocument()
     expect(screen.getByText('主题色随专辑变')).toBeInTheDocument()
     expect(screen.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
     expect(screen.getByText('AI 控制')).toBeInTheDocument()

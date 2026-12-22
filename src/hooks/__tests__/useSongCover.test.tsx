@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import api from '../../api'
-import { useSongCover, getCachedCover, clearCoverCache } from '../useSongCover'
+import {
+  useSongCover,
+  useRetainedSongCover,
+  getCachedCover,
+  clearCoverCache,
+} from '../useSongCover'
 
 vi.mock('../../api', () => ({
   default: {
@@ -59,5 +64,44 @@ describe('useSongCover', () => {
 
     rerender({ path: '/music/b.mp3' })
     await waitFor(() => expect(result.current.cover).toBe('cover-b'))
+  })
+  it('useRetainedSongCover 切歌加载期间保留上一张，新封面到达后切换', async () => {
+    let resolveB: ((value: string | null) => void) | null = null
+    vi.mocked(api.getSongCoverXLarge).mockImplementation((path: string) => {
+      if (path.endsWith('a.mp3')) return Promise.resolve('cover-a')
+      return new Promise<string | null>((resolve) => {
+        resolveB = resolve
+      })
+    })
+
+    const { result, rerender } = renderHook(({ path }) => useRetainedSongCover(path, 'xlarge'), {
+      initialProps: { path: '/music/a.mp3' },
+    })
+    await waitFor(() => expect(result.current.cover).toBe('cover-a'))
+
+    rerender({ path: '/music/b.mp3' })
+    expect(result.current.cover).toBe('cover-a')
+    expect(result.current.isSettled).toBe(false)
+
+    await waitFor(() => expect(resolveB).not.toBeNull())
+    act(() => resolveB?.('cover-b'))
+    await waitFor(() => expect(result.current.cover).toBe('cover-b'))
+    expect(result.current.isSettled).toBe(true)
+  })
+
+  it('useRetainedSongCover 在新歌确认无封面后才清空，不长期保留旧图', async () => {
+    vi.mocked(api.getSongCoverXLarge).mockImplementation(async (path: string) =>
+      path.endsWith('a.mp3') ? 'cover-a' : null
+    )
+
+    const { result, rerender } = renderHook(({ path }) => useRetainedSongCover(path, 'xlarge'), {
+      initialProps: { path: '/music/a.mp3' },
+    })
+    await waitFor(() => expect(result.current.cover).toBe('cover-a'))
+
+    rerender({ path: '/music/b.mp3' })
+    expect(result.current.cover).toBe('cover-a')
+    await waitFor(() => expect(result.current.cover).toBeNull())
+    expect(result.current.isSettled).toBe(true)
   })
 })

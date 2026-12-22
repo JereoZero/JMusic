@@ -7,12 +7,13 @@ import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueSt
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useSongMenuStore } from '../stores/songMenuStore'
-import { useSongCover } from '../hooks/useSongCover'
+import { useRetainedSongCover } from '../hooks/useSongCover'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { MINI_RESIZE_HANDLES, type MiniResizeHandle } from '../utils/miniWindowResize'
 import { useCurrentLyricWindow } from '../hooks/useCurrentLyricLine'
 import { cn } from '../utils/cn'
 import Tooltip from '../components/Tooltip'
+import CrossfadeImage from '../components/CrossfadeImage'
 import PlayModeIcon from '../components/player/PlayModeIcon'
 import { isMacOS, isWindows } from '../utils/platform'
 import type { PlayMode } from '../types'
@@ -72,7 +73,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
   const primaryColor = useThemeStore(selectPrimaryColor)
 
-  const { cover } = useSongCover(currentSong?.path, 'xlarge')
+  const { cover } = useRetainedSongCover(currentSong?.path, 'xlarge')
   const { startResize } = useMiniWindowResize()
   const openSongMenu = useSongMenuStore((s) => s.open)
 
@@ -137,16 +138,16 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     >
       {/* 封面铺满整个窗口；双击退回正常模式 */}
       <div
-        className="h-full w-full cursor-pointer"
+        className="relative h-full w-full cursor-pointer overflow-hidden"
         onDoubleClick={onExit}
         title={onExit ? '双击返回正常模式' : undefined}
         aria-label={onExit ? '双击专辑封面返回正常模式' : undefined}
       >
         {cover ? (
-          <img
+          <CrossfadeImage
             src={`data:image/jpeg;base64,${cover}`}
             alt={title}
-            className="h-full w-full object-cover"
+            className="absolute inset-0 h-full w-full object-cover"
             draggable={false}
           />
         ) : (

@@ -23,7 +23,8 @@ vi.mock('../../utils/platform', () => ({
 
 // 封面走 Tauri IPC，与 mini 模式交互无关：桩掉避免异步噪音
 vi.mock('../../hooks/useSongCover', () => ({
-  useSongCover: () => ({ cover: null, isLoading: false }),
+  useSongCover: () => ({ cover: null, isLoading: false, isSettled: true }),
+  useRetainedSongCover: () => ({ cover: null, isLoading: false, isSettled: true }),
   prefetchCovers: vi.fn(),
 }))
 

@@ -204,22 +204,34 @@ export function useSongCover(path: string | undefined, size: CoverSize = 'small'
     cacheKey && retainedRef.current?.key === cacheKey ? retainedRef.current.cover : undefined
   const cover = cachedCover ?? retainedCover
   const [isLoading, setIsLoading] = useState(false)
+  // 记录「哪个 path+size 已经得到确定结果（有封面或确认无封面）」。
+  // 切歌后的首帧里 isLoading 仍可能是上一首的 false；调用方必须用 isSettled
+  // 判断当前歌曲是否真的加载完毕，避免把上一首的完成状态当成新歌无封面。
+  const [settledKey, setSettledKey] = useState<string | null>(() =>
+    cacheKey && cover ? cacheKey : null
+  )
 
   useEffect(() => {
     if (!path || !enabled) {
       setIsLoading(false)
+      if (!path) setSettledKey(null)
       return
     }
+    const key = coverCacheKey(path, size)
     // 已缓存：无需请求（也不显示 loading）
     if (getCachedCover(path, size)) {
       setIsLoading(false)
+      setSettledKey(key)
       return
     }
 
     let cancelled = false
     setIsLoading(true)
     void requestCover(path, size).finally(() => {
-      if (!cancelled) setIsLoading(false)
+      if (!cancelled) {
+        setIsLoading(false)
+        setSettledKey(key)
+      }
     })
 
     return () => {
@@ -227,5 +239,34 @@ export function useSongCover(path: string | undefined, size: CoverSize = 'small'
     }
   }, [path, size, enabled])
 
-  return { cover: cover ?? null, isLoading }
+  return { cover: cover ?? null, isLoading, isSettled: cacheKey != null && settledKey === cacheKey }
+}
+
+/**
+ * 播放器 / mini 用的封面：切歌时在新歌封面加载完成前保留上一张，
+ * 避免中间闪一下「无专辑图」占位图标；只有当前歌曲加载完毕且确实没有封面时，
+ * 才返回 null 让调用方显示占位图。
+ */
+export function useRetainedSongCover(
+  path: string | undefined,
+  size: CoverSize = 'small',
+  enabled = true
+) {
+  const { cover, isLoading, isSettled } = useSongCover(path, size, enabled)
+  const lastCoverRef = useRef<string | null>(null)
+  const currentPath = path ?? null
+
+  if (!currentPath) {
+    lastCoverRef.current = null
+  } else if (cover) {
+    lastCoverRef.current = cover
+  } else if (isSettled) {
+    lastCoverRef.current = null
+  }
+
+  return {
+    cover: currentPath ? (cover ?? lastCoverRef.current) : null,
+    isLoading,
+    isSettled,
+  }
 }

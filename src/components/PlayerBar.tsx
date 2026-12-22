@@ -3,6 +3,7 @@ import type { MouseEvent } from 'react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
+import CrossfadeImage from './CrossfadeImage'
 import { useCoverStore } from '../stores/coverStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { getOnPrimary } from '../config/themes'
@@ -133,10 +134,10 @@ export default function PlayerBar({
               )}
             >
               {cover ? (
-                <img
+                <CrossfadeImage
                   src={`data:image/jpeg;base64,${cover}`}
                   alt={currentSong?.title || ''}
-                  className="w-full h-full object-cover"
+                  className="absolute inset-0 w-full h-full object-cover"
                   draggable={false}
                 />
               ) : (

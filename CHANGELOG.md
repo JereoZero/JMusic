@@ -2,6 +2,21 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.3.0 (2026-12-22)
+
+> 切歌封面过渡不再闪出「无专辑图」占位图标；mini 模式最大尺寸调整为 800×800
+
+### 🐛 修复
+
+- **切歌封面过渡**：`coverStore` 在新歌封面未命中缓存时保留上一张封面，`PlayerBar` 与 `MiniPlayerView` 统一改用 `CrossfadeImage` 淡入旧图到新图；新增 `useSongCover` 的 `isSettled`（按 path+size 标记当前歌曲已确认结果）与 `useRetainedSongCover`，避免切歌首帧沿用上一首的 loading=false 而提前清空封面；仅在新歌加载完成且确实无封面时清空并显示占位图
+- **回归测试**：新增 `src/stores/__tests__/coverStore.test.ts`（3 项）与 `useSongCover.test.tsx` 的 `useRetainedSongCover` 2 项用例，覆盖「加载期间保留上一张」「确认无封面后清空」「清空缓存后重载」
+
+### ✨ 优化
+
+- **mini 模式最大 800×800**：`MINI_MAX_WINDOW_SIZE` 由 1000 改为 800，前端拖拽缩放、`setMaxSize` 系统封顶、记住的窗口边长与设置页「介绍」文案同步更新，测试断言改为 800×800
+- **版本号升级至 1.3.0**：同步 `package.json`、`package-lock.json` 根包、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / README-zh / 开发文档
+- **验证**：`npm run check`；聚焦 Vitest（coverStore / useSongCover / useMiniWindow / SettingsView / MiniPlayerView / PlayerBar / CrossfadeImage）
+
 ## v1.2.5 (2026-12-22)
 
 > 修复 Mac 专辑分组与合作歌曲拆分；多选工具栏两行对齐并补全右键批量操作；「本地 / 我喜欢」回到列表顶部

@@ -129,12 +129,16 @@ async function loadCoverAndColors(path: string | null) {
 
   // 同步设置 path + 命中缓存的 cover/colors（避免切歌瞬间闪烁旧色）
   // 用 large 尺寸：播放器封面与背景取色需要 200px 的图（列表行内用的是 112px）
+  const prev = useCoverStore.getState()
   const cachedCover = getCachedCover(path, 'large') ?? null
   const cachedColorsEntry = colorCache.get(path)
   const cachedColors = cachedColorsEntry ?? NULL_COLORS
+  // 切歌且新封面不在缓存时继续保留上一张已显示的封面，等新封面到达后再替换
+  // （底栏通过 CrossfadeImage 淡入）；确认新歌无封面或停止播放时才真正清空。
+  const retainedCover = cachedCover ?? (prev.path !== null ? prev.cover : null)
   useCoverStore.setState({
     path,
-    cover: cachedCover,
+    cover: retainedCover,
     colors: cachedColors,
     colorsPath: cachedColorsEntry ? path : null,
     isLoading: !cachedCover,

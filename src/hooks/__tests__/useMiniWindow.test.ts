@@ -412,7 +412,7 @@ describe('useMiniWindow', () => {
     await waitFor(() => expect(result.current.normalReady).toBe(true))
   })
 
-  it('mini 边长上限 1000：历史超大存储值与拖拽超出都会被钳制并保存 1000', async () => {
+  it('mini 边长上限 800：历史超大存储值与拖拽超出都会被钳制并保存 800', async () => {
     localStorage.setItem(MINI_SIZE_STORAGE_KEY, '2500')
     const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },
@@ -428,18 +428,18 @@ describe('useMiniWindow', () => {
     const handler = mocks.win.onResized.mock.calls[0][0] as (e: {
       payload: { width: number; height: number }
     }) => void
-    // 物理 3000×3000 / scale 2 → 逻辑 1500×1500，应钳制到 1000×1000
+    // 物理 3000×3000 / scale 2 → 逻辑 1500×1500，应钳制到 800×800
     handler({ payload: { width: 3000, height: 3000 } })
     await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
     const clamped = mocks.win.setSize.mock.calls[1][0] as LogicalSize
     expect({ width: clamped.width, height: clamped.height }).toEqual({
-      width: 1000,
-      height: 1000,
+      width: 800,
+      height: 800,
     })
-    await waitFor(() => expect(localStorage.getItem(MINI_SIZE_STORAGE_KEY)).toBe('1000'))
+    await waitFor(() => expect(localStorage.getItem(MINI_SIZE_STORAGE_KEY)).toBe('800'))
   })
 
-  it('mini 期间被系统最大化 / 全屏（即使小屏逻辑宽度小于 1000）会自动调用退出回调', async () => {
+  it('mini 期间被系统最大化 / 全屏（即使小屏逻辑宽度小于 800）会自动调用退出回调', async () => {
     const onAutoExit = vi.fn()
     mocks.invoke.mockImplementation(
       async (cmd: string) => cmd === 'is_window_fullscreen_or_maximized'

@@ -1,4 +1,4 @@
-# Windows 构建说明（JlocalMusic v1.2.5）
+# Windows 构建说明（JlocalMusic v1.3.0）
 
 这个压缩包是 Windows 打包用的完整源码，已包含 Windows 专用配置：
 
@@ -51,7 +51,7 @@ npm run tauri:build
 src-tauri\target\release\bundle\nsis\JlocalMusic_<version>_x64-setup.exe
 ```
 
-（例如 v1.2.5 为 `JlocalMusic_1.2.5_x64-setup.exe`，以实际输出为准。）
+（例如 v1.3.0 为 `JlocalMusic_1.3.0_x64-setup.exe`，以实际输出为准。）
 
 将安装包复制到 Mac 仓库根目录的 `out/`，与 macOS 的 `.dmg` 一起作为准备上传 GitHub Releases 的发布包：
 

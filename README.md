@@ -247,6 +247,10 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.3.0 (2026-12-22)
+> 🎨 No placeholder flash during cover transitions + 🪟 mini max size lowered to 800×800
+- 🎨 **Smooth cover transitions without the “no album art” placeholder** — the mini player and the bottom-left player-bar cover keep showing the previous cover until the next song's cover loads, then crossfade to it; the placeholder only appears once the new song is confirmed to have no cover
+- 🪟 **Mini mode max size 800×800** — the window limit is lowered from 1000×1000 to 800×800 across drag resizing, system max-size clamping, saved window size and the Settings guide
 ### v1.2.5 (2026-12-22)
 > 💿 Album grouping fix + ☑️ two-row batch toolbar & complete multi-select menu + ↕️ Local / Liked scroll-to-top
 - 💿 **Album grouping fixed on macOS** — albums now group by album artist (ALBUMARTIST / TPE2 / aART) with fallback to the track artist, and merge version suffixes / punctuation variants, so collaborations no longer split into standalone albums
