@@ -203,6 +203,10 @@ const Sidebar = memo(function Sidebar({
     [toggleSidebarCollapsed]
   )
 
+  // macOS 收起态只有 68px 宽，原生红黄绿交通灯固定在窗口左上角，会压到侧栏右边框。
+  // 此时给交通灯单独留出一块顶部区域（底部分隔线 + 右边框从该区域下方开始），
+  // 避免绿色按钮和侧栏竖线叠在一起。
+  const macCollapsed = isMacOS && collapsed
   const logoLabel = miniMode ? '退出 mini 模式' : '进入 mini 模式'
   const brandClass = cn(
     'flex flex-col overflow-hidden leading-tight transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
@@ -224,18 +228,34 @@ const Sidebar = memo(function Sidebar({
       // 其余空白处按下即可拖窗口（原先只有 Logo 那一小块能拖）
       data-drag-region
       className={cn(
-        'relative flex h-full flex-col border-r border-[color:var(--hairline)] bg-[var(--surface-1)] select-none transition-[width,padding,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-        collapsed ? 'w-[68px] p-2.5' : 'w-48 p-3'
+        'relative flex h-full flex-col bg-[var(--surface-1)] select-none transition-[width,padding,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        collapsed ? 'w-[68px] p-2.5' : 'w-48 p-3',
+        macCollapsed ? 'border-r-0' : 'border-r border-[color:var(--hairline)]'
       )}
       style={backgroundColor ? { backgroundColor } : undefined}
     >
+      {/* macOS 收起态：交通灯独立顶区，右侧竖线从顶区下方开始，绿色按钮不再压线 */}
+      {macCollapsed && (
+        <>
+          <div
+            aria-hidden="true"
+            data-mac-traffic-zone
+            className="-mx-2.5 -mt-2.5 mb-2 h-10 flex-shrink-0 border-b border-[color:var(--hairline)]"
+          />
+          <div
+            aria-hidden="true"
+            data-mac-traffic-zone-divider
+            className="pointer-events-none absolute bottom-0 right-0 top-10 w-px bg-[color:var(--hairline)]"
+          />
+        </>
+      )}
       {/* Logo：外层是窗口拖动区域（macOS titleBarStyle=Overlay 时需要），
           点在 Logo 本体上进入 / 退出 mini 模式；收起后只保留 Logo 图标 */}
       <div
         className={cn(
           'mb-4 flex flex-shrink-0 items-center overflow-visible transition-[padding,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
           collapsed ? 'justify-center gap-0 px-0' : 'gap-3 px-2',
-          isMacOS ? 'py-5' : 'py-3'
+          isMacOS ? (macCollapsed ? 'py-0' : 'py-5') : 'py-3'
         )}
         data-drag-region
       >

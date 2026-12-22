@@ -52,7 +52,7 @@ function WindowsWindowControls() {
       role="group"
       aria-label="窗口控制"
       data-no-drag
-      className="fixed right-2 top-1.5 z-[110] flex items-center gap-0.5"
+      className="fixed right-2 top-[22px] z-[110] flex items-center gap-0.5"
     >
       <button
         type="button"

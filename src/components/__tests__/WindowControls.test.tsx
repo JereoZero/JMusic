@@ -32,7 +32,10 @@ describe('WindowControls', () => {
   it('右上角提供最小化 / 最大化 / 关闭按钮并调用窗口 API', () => {
     render(<WindowControls />)
 
-    expect(screen.getByRole('group', { name: '窗口控制' })).toBeInTheDocument()
+    const group = screen.getByRole('group', { name: '窗口控制' })
+    expect(group).toBeInTheDocument()
+    // 顶栏 72px，按钮高 28px：top 22px 让按钮与左侧搜索栏垂直居中对齐，不再贴顶
+    expect(group).toHaveClass('top-[22px]')
     fireEvent.click(screen.getByRole('button', { name: '最小化' }))
     expect(mocks.win.minimize).toHaveBeenCalledTimes(1)
 
