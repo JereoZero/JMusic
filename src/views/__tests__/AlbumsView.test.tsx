@@ -438,6 +438,79 @@ describe('AlbumsView · 歌手选项', () => {
     expect(screen.getByText('共 8:47')).toBeInTheDocument() // 269 + 258 = 527s
   })
 
+  it('歌手详情「N 张专辑」可点击，进入专辑页并筛选该歌手的专辑', () => {
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' }))
+
+    const albumStat = screen.getByRole('button', { name: '查看歌手 周杰伦 的 2 张专辑' })
+    expect(albumStat).toHaveTextContent('2 张专辑')
+    fireEvent.click(albumStat)
+
+    // 进入专辑网格并应用歌手筛选：只保留周杰伦参与的专辑（含与费玉清的合唱专辑）
+    expect(screen.getByRole('heading', { name: '专辑' })).toBeInTheDocument()
+    expect(screen.getByText('歌手：周杰伦')).toBeInTheDocument()
+    expect(screen.getByTestId('view-header-count')).toHaveTextContent('2 张')
+    expect(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '查看专辑 依然范特西（周杰伦、费玉清）' })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看专辑 个人专辑（费玉清）' })).toBeNull()
+
+    // 清除筛选后恢复全部专辑
+    fireEvent.click(screen.getByRole('button', { name: '清除歌手筛选' }))
+    expect(screen.queryByText('歌手：周杰伦')).toBeNull()
+    expect(screen.getByTestId('view-header-count')).toHaveTextContent('3 张')
+    expect(screen.getByRole('button', { name: '查看专辑 个人专辑（费玉清）' })).toBeInTheDocument()
+  })
+
+  it('歌手详情专辑筛选包含合唱专辑，且切换浏览方式后清除筛选', () => {
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 费玉清 的全部歌曲' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 费玉清 的 2 张专辑' }))
+
+    expect(screen.getByText('歌手：费玉清')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '查看专辑 依然范特西（周杰伦、费玉清）' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看专辑 个人专辑（费玉清）' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看专辑 叶惠美（周杰伦）' })).toBeNull()
+    expect(screen.getByTestId('view-header-count')).toHaveTextContent('2 张')
+
+    // 手动点「歌手 / 专辑」分段切换会清除筛选，回到完整专辑列表
+    fireEvent.click(screen.getByRole('button', { name: '歌手' }))
+    expect(screen.getByRole('heading', { name: '歌手' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '专辑' }))
+    expect(screen.queryByText('歌手：费玉清')).toBeNull()
+    expect(screen.getByTestId('view-header-count')).toHaveTextContent('3 张')
+  })
+
+  it('从歌手专辑筛选结果进入专辑详情，返回后仍保持筛选；切回歌手页再清除', () => {
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的 2 张专辑' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' }))
+    expect(screen.getByRole('heading', { name: '叶惠美' })).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByRole('heading', { name: '专辑' })).toBeInTheDocument()
+    expect(screen.getByText('歌手：周杰伦')).toBeInTheDocument()
+    expect(screen.getByTestId('view-header-count')).toHaveTextContent('2 张')
+  })
+
+  it('进入歌手专辑筛选时清空之前残留的专辑搜索词', async () => {
+    sessionStorage.setItem('search:albums', '费玉清')
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的 2 张专辑' }))
+
+    expect(screen.getByLabelText('搜索专辑或歌手')).toHaveValue('')
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350))
+    })
+    expect(screen.getByTestId('view-header-count')).toHaveTextContent('2 张')
+  })
+
   it('搜合唱里的任一歌手都能找到这首歌', async () => {
     render(<AlbumsView />)
     switchToArtists()

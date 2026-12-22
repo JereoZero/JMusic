@@ -4,10 +4,11 @@ All notable changes to JlocalMusic will be documented in this file.
 
 ## v1.2.2 (2026-12-22)
 
-> 版本号升级至 1.2.2（暂不打包）
+> 歌手详情专辑数可点击进入专辑筛选；版本号升级至 1.2.2（暂不打包）
 
 ### ✨ 变更
 
+- **歌手详情「N 张专辑」可点击进入专辑筛选**：`AlbumsView` 的 `EntityDetail` 统计胶囊支持可选点击回调；歌手详情的专辑数改为按钮，点击后切到专辑浏览并按该歌手筛选（按歌曲的歌手归属匹配，包含合唱专辑），顶部显示可清除的「歌手：xxx」筛选标签；进入筛选时清空专辑搜索词，手动切换浏览方式或跨视图跳转时清除筛选，进入专辑详情再返回仍保留筛选
 - **版本号升级至 1.2.2**：同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / 开发文档；按要求本轮只升级版本号，暂不打包
 
 ## v1.2.1 (2026-12-21)

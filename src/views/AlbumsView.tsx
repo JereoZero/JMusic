@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/shallow'
-import { ChevronLeft, Disc3, Play, Search, Users, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Disc3, Play, Search, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -42,6 +42,7 @@ import {
   filterArtists,
   groupSongsByArtist,
   parseArtists,
+  songBelongsToArtist,
   sortArtists,
   type Artist,
   type ArtistSortKey,
@@ -367,7 +368,14 @@ interface DetailProps {
   onArtistClick?: (artistKey: string) => void
   round?: boolean
   songs: Song[]
-  stats: { label: string; value: string }[]
+  stats: {
+    label: string
+    value: string
+    /** 传入后该统计胶囊变为可点击入口 */
+    onClick?: () => void
+    ariaLabel?: string
+    title?: string
+  }[]
   currentSongPath: string | null
   likedPaths: Set<string>
   hiddenPaths: Set<string>
@@ -590,14 +598,33 @@ function EntityDetail({
               </p>
             ))}
           <div className="flex flex-wrap items-center gap-2 mt-3 text-[11px] text-zinc-400">
-            {stats.map((stat) => (
-              <span
-                key={stat.label}
-                className="px-2.5 h-6 inline-flex items-center rounded-full bg-white/[0.06] border border-[color:var(--hairline)] tabular-nums"
-              >
-                {stat.value}
-              </span>
-            ))}
+            {stats.map((stat) => {
+              const pillClass =
+                'px-2.5 h-6 inline-flex items-center rounded-full bg-white/[0.06] border border-[color:var(--hairline)] tabular-nums'
+              if (!stat.onClick) {
+                return (
+                  <span key={stat.label} className={pillClass}>
+                    {stat.value}
+                  </span>
+                )
+              }
+              return (
+                <button
+                  key={stat.label}
+                  type="button"
+                  onClick={stat.onClick}
+                  aria-label={stat.ariaLabel ?? stat.value}
+                  title={stat.title}
+                  className={cn(
+                    pillClass,
+                    'gap-0.5 pr-2 cursor-pointer transition-[background-color,border-color,color,transform] duration-200 hover:bg-white/[0.12] hover:border-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50'
+                  )}
+                >
+                  {stat.value}
+                  <ChevronRight size={12} aria-hidden="true" className="-mr-0.5 opacity-70" />
+                </button>
+              )
+            })}
             {searchQuery.trim() && (
               <span className="px-2.5 h-6 inline-flex items-center rounded-full bg-white/[0.06] border border-[color:var(--hairline)] tabular-nums">
                 匹配 {sortedItems.length} 首
@@ -670,6 +697,8 @@ export default function AlbumsView() {
   const [artistSort, setArtistSort] = useState<ArtistSortKey>('count')
   const [selectedAlbumKey, setSelectedAlbumKey] = useState<string | null>(null)
   const [selectedArtistKey, setSelectedArtistKey] = useState<string | null>(null)
+  // 专辑浏览时按歌手筛选（由歌手详情「N 张专辑」进入）；null 表示显示全部专辑
+  const [artistAlbumFilterKey, setArtistAlbumFilterKey] = useState<string | null>(null)
   const [artistMenu, setArtistMenu] = useState<ArtistContextMenuState | null>(null)
 
   const currentSong = usePlayerStore((s) => s.currentSong)
@@ -721,9 +750,16 @@ export default function AlbumsView() {
   const albums = useMemo(() => groupSongsByAlbum(visibleSongs), [visibleSongs])
   const artists = useMemo(() => groupSongsByArtist(visibleSongs), [visibleSongs])
 
+  const albumCandidates = useMemo(() => {
+    if (!artistAlbumFilterKey) return albums
+    return albums.filter((album) =>
+      album.songs.some((song) => songBelongsToArtist(song, artistAlbumFilterKey))
+    )
+  }, [albums, artistAlbumFilterKey])
+
   const sortedAlbums = useMemo(
-    () => sortAlbums(filterAlbums(albums, albumSearchQuery), albumSort),
-    [albums, albumSearchQuery, albumSort]
+    () => sortAlbums(filterAlbums(albumCandidates, albumSearchQuery), albumSort),
+    [albumCandidates, albumSearchQuery, albumSort]
   )
   const sortedArtists = useMemo(
     () => sortArtists(filterArtists(artists, artistSearchQuery), artistSort),
@@ -735,6 +771,9 @@ export default function AlbumsView() {
     : null
   const selectedArtist = selectedArtistKey
     ? (artists.find((artist) => artist.key === selectedArtistKey) ?? null)
+    : null
+  const albumFilterArtist = artistAlbumFilterKey
+    ? (artists.find((artist) => artist.key === artistAlbumFilterKey) ?? null)
     : null
 
   // 自定义歌手头像封面：仅当映射的歌曲仍在当前歌手名下时生效，否则回退默认头像
@@ -776,6 +815,8 @@ export default function AlbumsView() {
   )
 
   const handleModeChange = useCallback((next: BrowseMode) => {
+    // 手动切换浏览方式或由跨视图导航进入时，清除上一次的歌手专辑筛选
+    setArtistAlbumFilterKey(null)
     setMode(next)
   }, [])
 
@@ -811,6 +852,11 @@ export default function AlbumsView() {
   useEffect(() => {
     if (selectedArtistKey && !selectedArtist) setSelectedArtistKey(null)
   }, [selectedArtistKey, selectedArtist])
+
+  // 歌手因隐藏 / 扫描变化消失时清除对应筛选
+  useEffect(() => {
+    if (artistAlbumFilterKey && !albumFilterArtist) setArtistAlbumFilterKey(null)
+  }, [artistAlbumFilterKey, albumFilterArtist])
 
   // 详情页 Esc 返回网格：走 Esc 分层栈，浮层 / 多选激活时自动让出优先级
   const hasDetail = Boolean(selectedAlbum || selectedArtist)
@@ -893,10 +939,23 @@ export default function AlbumsView() {
 
   // 专辑详情点击歌手名：直接打开该歌手详情，并把浏览方式切到歌手
   const handleOpenArtistByKey = useCallback((artistKey: string) => {
+    setArtistAlbumFilterKey(null)
     setSelectedAlbumKey(null)
     setSelectedArtistKey(artistKey)
     setMode('artists')
   }, [])
+
+  // 歌手详情「N 张专辑」：像点击专辑 / 歌手切换一样进入专辑网格，并筛选出该歌手的专辑
+  const handleOpenArtistAlbums = useCallback(
+    (artist: Artist) => {
+      setSelectedAlbumKey(null)
+      setSelectedArtistKey(null)
+      setArtistAlbumFilterKey(artist.key)
+      setAlbumSearchInput('')
+      setMode('albums')
+    },
+    [setAlbumSearchInput]
+  )
 
   if (selectedAlbum) {
     return (
@@ -947,7 +1006,13 @@ export default function AlbumsView() {
             songs={selectedArtist.songs}
             stats={[
               { label: 'count', value: `${selectedArtist.songs.length} 首` },
-              { label: 'albums', value: `${selectedArtist.albumCount} 张专辑` },
+              {
+                label: 'albums',
+                value: `${selectedArtist.albumCount} 张专辑`,
+                onClick: () => handleOpenArtistAlbums(selectedArtist),
+                ariaLabel: `查看歌手 ${selectedArtist.name} 的 ${selectedArtist.albumCount} 张专辑`,
+                title: `在专辑页查看 ${selectedArtist.name} 的专辑`,
+              },
               { label: 'duration', value: `共 ${formatDuration(selectedArtist.totalDuration)}` },
             ]}
             currentSongPath={currentSong?.path ?? null}
@@ -1017,6 +1082,26 @@ export default function AlbumsView() {
             </div>
           }
         />
+
+        {!isArtists && albumFilterArtist && (
+          <div className="px-6 pt-3 flex items-center flex-shrink-0">
+            <span
+              className="inline-flex items-center gap-1 h-8 pl-3 pr-1 rounded-full text-[12px] font-medium"
+              style={{ backgroundColor: 'var(--primary-container)', color: primaryColor }}
+            >
+              <span>歌手：{albumFilterArtist.name}</span>
+              <button
+                type="button"
+                onClick={() => setArtistAlbumFilterKey(null)}
+                aria-label="清除歌手筛选"
+                title="清除歌手筛选"
+                className="m3-state w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-black/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+              >
+                <X size={13} />
+              </button>
+            </span>
+          </div>
+        )}
 
         {isArtists ? (
           artists.length === 0 ? (
