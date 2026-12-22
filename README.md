@@ -227,6 +227,7 @@ This project uses the following open source libraries:
 ### v1.2.2 (2026-12-22)
 > 🎤 Artist album shortcut + 🏷️ version bump
 - 🎤 **Clickable artist album count** — the “N albums” pill on an artist page now opens the Albums view pre-filtered to that artist’s albums (including collaborations), with a removable “歌手：xxx” filter chip
+- 🪟 **Windows install icon cache refresh improved** — the NSIS hook now also refreshes the install directory and Start Menu folder so `jlocal.exe` in Explorer no longer falls back to a blank file icon
 - 🏷️ **Version bumped to v1.2.2** — version metadata and docs synced; not packaged in this round
 ### v1.2.1 (2026-12-21)
 > 🚫 UI song drag removed + 🪟 rounded Windows app icons (not packaged)
