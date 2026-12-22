@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { LogicalSize } from '@tauri-apps/api/dpi'
+import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
 import {
   useMiniWindow,
   MINI_WINDOW_SIZE,
   MINI_MIN_WINDOW_SIZE,
   MINI_MAX_WINDOW_SIZE,
   MINI_SIZE_STORAGE_KEY,
+  MINI_POSITION_STORAGE_KEY,
+  clampPositionToWorkAreas,
 } from '../useMiniWindow'
 
 const mocks = vi.hoisted(() => ({
@@ -19,6 +21,9 @@ const mocks = vi.hoisted(() => ({
     setSize: vi.fn(),
     setResizable: vi.fn(),
     onResized: vi.fn(),
+    outerPosition: vi.fn(),
+    setPosition: vi.fn(),
+    onMoved: vi.fn(),
   },
 }))
 
@@ -41,6 +46,9 @@ describe('useMiniWindow', () => {
     mocks.win.setSize.mockResolvedValue(undefined)
     mocks.win.setResizable.mockResolvedValue(undefined)
     mocks.win.onResized.mockResolvedValue(vi.fn())
+    mocks.win.outerPosition.mockResolvedValue({ x: 2000, y: 300 })
+    mocks.win.setPosition.mockResolvedValue(undefined)
+    mocks.win.onMoved.mockResolvedValue(vi.fn())
     document.documentElement.classList.remove('mini-mode')
     localStorage.clear()
   })
@@ -485,5 +493,74 @@ describe('useMiniWindow', () => {
     await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
     expect(order[0]).toBe('prepare')
     expect(order).toContain('setSize')
+  })
+
+  it('记住 mini 的停靠位置并在下次进入时恢复，拖动后同步更新记忆', async () => {
+    localStorage.setItem(MINI_POSITION_STORAGE_KEY, JSON.stringify({ x: 300, y: 180 }))
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onMoved).toHaveBeenCalled())
+
+    expect(mocks.win.setPosition).toHaveBeenCalledTimes(1)
+    const pos = mocks.win.setPosition.mock.calls[0][0] as PhysicalPosition
+    expect(pos).toBeInstanceOf(PhysicalPosition)
+    expect({ x: pos.x, y: pos.y }).toEqual({ x: 300, y: 180 })
+
+    const movedHandler = mocks.win.onMoved.mock.calls[0][0] as (e: {
+      payload: { x: number; y: number }
+    }) => void
+    movedHandler({ payload: { x: 880, y: 420 } })
+    await waitFor(
+      () => expect(localStorage.getItem(MINI_POSITION_STORAGE_KEY)).toBe('{"x":880,"y":420}'),
+      { timeout: 800 }
+    )
+  })
+
+  it('退出 mini 先把大窗口移回主界面原位置再放大，避免 mini 在右侧时大窗口被系统挤左', async () => {
+    const order: string[] = []
+    mocks.win.setPosition.mockImplementation(async () => {
+      order.push('setPosition')
+    })
+    mocks.win.setSize.mockImplementation(async () => {
+      order.push('setSize')
+    })
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    // 没有历史 mini 位置时，进入阶段不应移动窗口
+    expect(mocks.win.setPosition).not.toHaveBeenCalled()
+
+    order.length = 0
+    rerender({ mini: false })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
+
+    expect(order).toEqual(['setPosition', 'setSize'])
+    const restoredPos = mocks.win.setPosition.mock.calls[0][0] as PhysicalPosition
+    expect({ x: restoredPos.x, y: restoredPos.y }).toEqual({ x: 2000, y: 300 })
+    const restoredSize = mocks.win.setSize.mock.calls[1][0] as LogicalSize
+    expect({ width: restoredSize.width, height: restoredSize.height }).toEqual({
+      width: 1200,
+      height: 750,
+    })
+  })
+
+  it('clampPositionToWorkAreas：完全离屏夹回最近显示器，仍可见时保持原位', () => {
+    const areas = [{ position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } }]
+    expect(clampPositionToWorkAreas({ x: 5000, y: 5000 }, 640, 640, areas)).toEqual({
+      x: 1280,
+      y: 440,
+    })
+    expect(clampPositionToWorkAreas({ x: 300, y: 180 }, 640, 640, areas)).toEqual({
+      x: 300,
+      y: 180,
+    })
+    expect(clampPositionToWorkAreas({ x: 300, y: 180 }, 640, 640, [])).toEqual({
+      x: 300,
+      y: 180,
+    })
   })
 })

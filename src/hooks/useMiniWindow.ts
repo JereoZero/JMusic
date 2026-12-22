@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { LogicalSize } from '@tauri-apps/api/dpi'
+import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
 
 /** mini 模式窗口边长（逻辑像素）：一整张专辑图的大小 */
 export const MINI_WINDOW_SIZE = 320
@@ -39,6 +39,41 @@ export function saveMiniSize(side: number): void {
   }
 }
 
+/** 记住 mini 窗口上次停靠的左上角（物理像素，跨显示器/DPI 用物理坐标更准确） */
+export const MINI_POSITION_STORAGE_KEY = 'jlocal:mini-window-position'
+
+export interface MiniWindowPosition {
+  x: number
+  y: number
+}
+
+export function readSavedMiniPosition(): MiniWindowPosition | null {
+  try {
+    const raw = localStorage.getItem(MINI_POSITION_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown } | null
+    if (!parsed) return null
+    const x = Number(parsed.x)
+    const y = Number(parsed.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+    return { x: Math.round(x), y: Math.round(y) }
+  } catch {
+    return null
+  }
+}
+
+export function saveMiniPosition(position: MiniWindowPosition): void {
+  if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) return
+  try {
+    localStorage.setItem(
+      MINI_POSITION_STORAGE_KEY,
+      JSON.stringify({ x: Math.round(position.x), y: Math.round(position.y) })
+    )
+  } catch {
+    // localStorage 不可用时忽略，仅影响下次进入 mini 的初始位置
+  }
+}
+
 /** 正常模式的最小尺寸，需与 tauri.conf.json 保持一致 */
 const NORMAL_MIN_SIZE = { width: 900, height: 600 }
 
@@ -50,6 +85,96 @@ const SQUARE_ENFORCE_QUIET_MS = 60
 
 function isValidSize(width: number, height: number): boolean {
   return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+}
+
+function isValidPosition(position: { x?: unknown; y?: unknown } | null | undefined): boolean {
+  return Boolean(
+    position && Number.isFinite(Number(position.x)) && Number.isFinite(Number(position.y))
+  )
+}
+
+interface WorkAreaRect {
+  position: { x: number; y: number }
+  size: { width: number; height: number }
+}
+
+/**
+ * 把窗口左上角夹回显示器可用区域（纯函数，便于测试）。
+ * 只要窗口与某个显示器工作区仍有足够重叠就保持原位置；完全离屏时移动到最近显示器。
+ */
+export function clampPositionToWorkAreas(
+  position: MiniWindowPosition,
+  windowWidth: number,
+  windowHeight: number,
+  workAreas: WorkAreaRect[]
+): MiniWindowPosition {
+  if (workAreas.length === 0) return position
+  const visible = 48
+  const intersects = workAreas.some(
+    (area) =>
+      position.x + windowWidth > area.position.x + visible &&
+      position.x < area.position.x + area.size.width - visible &&
+      position.y + windowHeight > area.position.y + visible &&
+      position.y < area.position.y + area.size.height - visible
+  )
+  if (intersects) return position
+
+  const centerX = position.x + windowWidth / 2
+  const centerY = position.y + windowHeight / 2
+  let nearest = workAreas[0]
+  let nearestDistance = Infinity
+  for (const area of workAreas) {
+    const dx = centerX - (area.position.x + area.size.width / 2)
+    const dy = centerY - (area.position.y + area.size.height / 2)
+    const distance = dx * dx + dy * dy
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearest = area
+    }
+  }
+  const maxX =
+    nearest.position.x + Math.max(0, nearest.size.width - Math.min(windowWidth, nearest.size.width))
+  const maxY =
+    nearest.position.y +
+    Math.max(0, nearest.size.height - Math.min(windowHeight, nearest.size.height))
+  return {
+    x: Math.round(Math.min(Math.max(position.x, nearest.position.x), maxX)),
+    y: Math.round(Math.min(Math.max(position.y, nearest.position.y), maxY)),
+  }
+}
+
+/**
+ * 防止上次保存的 mini 位置落在已拔掉的显示器上：读取当前所有显示器工作区做一次夹取。
+ * 使用动态导入，测试里没有 availableMonitors 时直接保持原位置。
+ */
+async function ensurePositionVisible(
+  position: MiniWindowPosition,
+  sideLogical: number,
+  scaleFactor: number
+): Promise<MiniWindowPosition> {
+  try {
+    const mod = (await import('@tauri-apps/api/window')) as unknown as {
+      availableMonitors?: () => Promise<Array<{ workArea?: WorkAreaRect }>>
+    }
+    if (typeof mod.availableMonitors !== 'function') return position
+    const monitors = await mod.availableMonitors()
+    const workAreas = (monitors ?? [])
+      .map((monitor) => monitor?.workArea)
+      .filter((area): area is WorkAreaRect =>
+        Boolean(
+          area &&
+          Number.isFinite(area.position?.x) &&
+          Number.isFinite(area.position?.y) &&
+          Number.isFinite(area.size?.width) &&
+          Number.isFinite(area.size?.height)
+        )
+      )
+    const scale = scaleFactor > 0 && Number.isFinite(scaleFactor) ? scaleFactor : 1
+    const sidePhysical = Math.max(1, Math.round(sideLogical * scale))
+    return clampPositionToWorkAreas(position, sidePhysical, sidePhysical, workAreas)
+  } catch {
+    return position
+  }
 }
 
 /**
@@ -119,7 +244,12 @@ export interface MiniWindowState {
 }
 
 export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniWindowState {
-  const restoreRef = useRef<{ width: number; height: number } | null>(null)
+  const restoreRef = useRef<{
+    width: number
+    height: number
+    x?: number
+    y?: number
+  } | null>(null)
   const autoExitRef = useRef(onAutoExit)
   autoExitRef.current = onAutoExit
   const [miniReady, setMiniReady] = useState(false)
@@ -159,6 +289,7 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
     const win = getCurrentWindow()
     let cancelled = false
     let cleanupResize: (() => void) | null = null
+    let cleanupMoved: (() => void) | null = null
 
     if (miniMode) {
       void (async () => {
@@ -167,14 +298,27 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
           await prepareWindowForMini()
           if (cancelled) return
 
-          // 先记下当前尺寸，退出 mini 时恢复（innerSize 是物理像素，除以缩放得到逻辑像素）
-          const [size, factor] = await Promise.all([win.innerSize(), win.scaleFactor()])
+          // 先记下主界面的位置和尺寸，退出 mini 时原样恢复（innerSize 是物理像素，除以缩放得到逻辑像素）
+          // 位置用物理像素保存：按原位置先移动再放大，避免 mini 在右侧时大窗口被系统整体挤到左边
+          const [size, factor, mainPos] = await Promise.all([
+            win.innerSize(),
+            win.scaleFactor(),
+            typeof win.outerPosition === 'function'
+              ? win.outerPosition().catch(() => null)
+              : Promise.resolve(null),
+          ])
           if (cancelled) return
           // 任何非有限 / 非正数都绝不能传给 setSize，否则会把窗口 frame 算成 NaN
           const logicalWidth = factor > 0 ? size.width / factor : NaN
           const logicalHeight = factor > 0 ? size.height / factor : NaN
           restoreRef.current = isValidSize(logicalWidth, logicalHeight)
-            ? { width: Math.round(logicalWidth), height: Math.round(logicalHeight) }
+            ? {
+                width: Math.round(logicalWidth),
+                height: Math.round(logicalHeight),
+                ...(isValidPosition(mainPos)
+                  ? { x: Math.round(Number(mainPos?.x)), y: Math.round(Number(mainPos?.y)) }
+                  : {}),
+              }
             : { ...FALLBACK_RESTORE_SIZE }
           // 关闭系统原生边缘缩放 + 放宽最小尺寸：mini 模式改用视图内的 8 个正方形等比缩放热区，
           // 避免系统拖拽过程中先出现长方形窗口再被拉回 1:1。几项互不依赖，并行发出减少 IPC 等待。
@@ -201,6 +345,23 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
           await win.setSize(new LogicalSize(miniSize, miniSize))
           // 若等待期间已退出 mini，交给退出分支恢复，绝不能再用旧尺寸覆盖
           if (cancelled) return
+
+          // 恢复上次记住的 mini 位置：与主界面位置解耦，不再受当前主窗口停靠位置影响
+          const savedPos = readSavedMiniPosition()
+          if (savedPos && typeof win.setPosition === 'function') {
+            const scale = factor > 0 && Number.isFinite(factor) ? factor : 1
+            const safePos = await ensurePositionVisible(savedPos, miniSize, scale)
+            if (cancelled) return
+            try {
+              await win.setPosition(
+                new PhysicalPosition(Math.round(safePos.x), Math.round(safePos.y))
+              )
+            } catch (e) {
+              console.error('进入 mini 模式恢复窗口位置失败:', e)
+            }
+            if (cancelled) return
+          }
+
           // 窗口尺寸真正生效后再标记就绪：App 只在这之后挂载 mini 专辑图
           document.documentElement.classList.add('mini-mode')
           setMiniReady(true)
@@ -287,6 +448,37 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
             enforcing = false
             void unlisten()
           }
+
+          // 用户拖动 mini（或边缘缩放带动位置变化）时，把停靠位置记下来，下次进入 mini 延续
+          if (typeof win.onMoved === 'function') {
+            let pendingPos: MiniWindowPosition | null = null
+            let moveSaveTimer: number | null = null
+            const flushMoved = () => {
+              if (moveSaveTimer !== null) {
+                window.clearTimeout(moveSaveTimer)
+                moveSaveTimer = null
+              }
+              if (!pendingPos) return
+              saveMiniPosition(pendingPos)
+              pendingPos = null
+            }
+            const unlistenMoved = await win.onMoved((event) => {
+              if (cancelled) return
+              const payload = event?.payload
+              if (!isValidPosition(payload)) return
+              pendingPos = { x: Math.round(Number(payload?.x)), y: Math.round(Number(payload?.y)) }
+              if (moveSaveTimer !== null) window.clearTimeout(moveSaveTimer)
+              moveSaveTimer = window.setTimeout(flushMoved, 120)
+            })
+            if (cancelled) {
+              void unlistenMoved()
+              return
+            }
+            cleanupMoved = () => {
+              flushMoved()
+              void unlistenMoved()
+            }
+          }
         } catch (e) {
           if (!cancelled) console.error('进入 mini 模式调整窗口失败:', e)
         }
@@ -294,6 +486,7 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
       return () => {
         cancelled = true
         cleanupResize?.()
+        cleanupMoved?.()
       }
     }
 
@@ -303,7 +496,12 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
       return
     }
     restoreRef.current = null
-    const safeRestore = isValidSize(restore.width, restore.height) ? restore : FALLBACK_RESTORE_SIZE
+    const safeRestore: { width: number; height: number; x?: number; y?: number } = isValidSize(
+      restore.width,
+      restore.height
+    )
+      ? restore
+      : { ...FALLBACK_RESTORE_SIZE }
 
     void (async () => {
       try {
@@ -327,6 +525,24 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
         ])
         // 若恢复途中用户又点了进入 mini，后续恢复步骤必须让位给新的进入流程
         if (cancelled) return
+        // 先把迷你窗口移回主界面原来的停靠位置，再放大到原尺寸：
+        // 反过来会在 mini 位于右侧时把大窗口撑出屏幕，被系统整体挤到左边
+        if (
+          isValidPosition({ x: safeRestore.x, y: safeRestore.y }) &&
+          typeof win.setPosition === 'function'
+        ) {
+          try {
+            await win.setPosition(
+              new PhysicalPosition(
+                Math.round(Number(safeRestore.x)),
+                Math.round(Number(safeRestore.y))
+              )
+            )
+          } catch (e) {
+            console.error('退出 mini 模式恢复窗口位置失败:', e)
+          }
+          if (cancelled) return
+        }
         try {
           await win.setSize(
             new LogicalSize(Math.round(safeRestore.width), Math.round(safeRestore.height))

@@ -41,6 +41,8 @@ import {
 } from './utils/keyboard'
 import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
 import { useMiniLyricsStore } from './stores/miniLyricsStore'
+import { restoreMiniPanels, suspendMiniPanels } from './stores/miniPanels'
+import { useMiniQueueStore } from './stores/miniQueueStore'
 import { HOTKEYS } from './config/hotkeys'
 import { requestNavigateBack, requestNavigateForward } from './utils/navigationEvents'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -197,9 +199,10 @@ function AppContent() {
   const miniModeRef = useRef(isMiniActive)
   miniModeRef.current = isMiniActive
 
-  // 退出 mini 后重置 mini 歌词开关，下次进入 mini 时恢复默认关闭（与原先本地 state 行为一致）
+  // 退出 mini 后收起 mini 歌词 / 正在播放列表面板，但保留用户上次的开关记忆；
+  // 下次进入 mini 时由 restoreMiniPanels() 恢复，不再被主界面状态牵制
   useEffect(() => {
-    if (miniPhase === 'normal') useMiniLyricsStore.getState().setOpen(false)
+    if (miniPhase === 'normal') suspendMiniPanels()
   }, [miniPhase])
 
   // mini 模式没有底栏与播放队列面板：进入 mini 时一并关闭队列面板（运行时状态）
@@ -653,6 +656,7 @@ function AppContent() {
     setShowLyrics(false)
     setAgentLyricsRequest(null)
     useUiStore.getState().setQueuePanelOpen(false)
+    restoreMiniPanels()
     // 先把 MiniPlayerView 的懒加载 chunk 预热起来，配合 160ms 淡出窗口期隐藏首次加载耗时
     void loadMiniPlayerView().catch(() => {})
     enterMini()
@@ -742,6 +746,7 @@ function AppContent() {
     // mini 模式下的「打开歌词」作用于专辑底部的 mini 歌词，不再退出 mini
     if (miniModeRef.current) {
       useMiniLyricsStore.getState().setOpen(true)
+      useMiniQueueStore.getState().setOpen(false)
       return
     }
     setAgentLyricsRequest(null)
@@ -749,13 +754,14 @@ function AppContent() {
   }, [])
 
   const handleAgentCloseLyrics = useCallback(() => {
-    useMiniLyricsStore.getState().setOpen(false)
+    if (miniModeRef.current) useMiniLyricsStore.getState().setOpen(false)
     if (!showLyricsRef.current) return
     window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
   }, [])
 
   const handleAgentOpenMiniLyrics = useCallback(() => {
     useMiniLyricsStore.getState().setOpen(true)
+    useMiniQueueStore.getState().setOpen(false)
   }, [])
 
   const handleAgentCloseMiniLyrics = useCallback(() => {
@@ -766,7 +772,7 @@ function AppContent() {
     (styleNumber: 1 | 2 | 3) => {
       const style: ImmersiveLyricsStyle =
         styleNumber === 1 ? 'classic' : styleNumber === 2 ? 'windows' : 'flat-fx'
-      useMiniLyricsStore.getState().setOpen(false)
+      useMiniLyricsStore.getState().suspend()
       if (miniModeRef.current) exitMini()
       writeImmersiveLyricsStyle(style)
       agentLyricsSeqRef.current += 1
@@ -778,7 +784,7 @@ function AppContent() {
 
   const handleAgentEnterMini = useCallback(() => {
     if (miniModeRef.current) return
-    useMiniLyricsStore.getState().setOpen(false)
+    restoreMiniPanels()
     useUiStore.getState().setQueuePanelOpen(false)
     setShowLyrics(false)
     setAgentLyricsRequest(null)
@@ -787,7 +793,7 @@ function AppContent() {
   }, [enterMini])
 
   const handleAgentExitMini = useCallback(() => {
-    useMiniLyricsStore.getState().setOpen(false)
+    suspendMiniPanels()
     exitMini()
   }, [exitMini])
 
@@ -823,8 +829,8 @@ function AppContent() {
   const handleAgentSetQueuePanelOpen = useCallback(
     (open: boolean) => {
       if (open && miniModeRef.current) {
-        // mini 没有底栏：先退出 mini 再打开播放队列面板
-        useMiniLyricsStore.getState().setOpen(false)
+        // mini 没有底栏：先退出 mini 再打开播放队列面板；只收起面板，不覆盖记忆
+        suspendMiniPanels()
         exitMini()
       }
       useUiStore.getState().setQueuePanelOpen(open)

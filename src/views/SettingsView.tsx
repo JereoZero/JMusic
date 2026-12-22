@@ -203,6 +203,17 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.3.1',
+    date: '2026-12-22',
+    changes: [
+      'mini 模式独立记住窗口尺寸、窗口位置、歌词开关与「正在播放」列表开关；退出 mini 先把主界面移回原位再放大，不再被 mini 停靠位置牵制',
+      'mini 右键改为系统原生菜单，可突破 mini 窗口范围；新增底部「正在播放」列表，点击歌曲即可切歌',
+      '三套沉浸歌词调整：样式 1 去掉上下装饰文字与左侧竖条，黑胶暂停时带非线性动画滑出；样式 2 增加动态氛围背景；样式 3 去掉与系统按钮冲突的顶部栏',
+      'Windows 主界面顶栏整体上移，右上角最小化 / 最大化 / 关闭改为方块按钮并上移对齐',
+      '歌单、歌手、专辑卡片右键新增「播放整个」「添加到播放列表」；歌手和专辑还支持「加入歌单」与「隐藏全部歌曲」（按单曲隐藏逻辑批量处理，可逐首恢复）',
+    ],
+  },
+  {
     version: 'v1.3.0',
     date: '2026-12-22',
     changes: [
@@ -1800,7 +1811,7 @@ export default function SettingsView() {
     <div className="h-full flex flex-col select-none">
       {/* 头部 */}
       <div
-        className="window-controls-safe px-6 py-5 flex items-center justify-between hairline-b"
+        className="view-settings-header window-controls-safe px-6 py-5 flex items-center justify-between hairline-b"
         data-drag-region
       >
         <div className="flex items-center gap-5">

@@ -673,7 +673,8 @@ describe('agentController - 歌词与 mini 界面', () => {
     const exited = okData(await executeAgentCommand({ command: 'mini_exit' }))
     expect(exited).toEqual({ mini: false, mini_lyrics_open: false })
     expect(ui.exitMini).toHaveBeenCalledTimes(1)
-    expect(ui.closeMiniLyrics).toHaveBeenCalledTimes(2)
+    // 退出 mini 不再额外 closeMiniLyrics：保留用户开关记忆，仅由 exitMini 的 suspend 收起
+    expect(ui.closeMiniLyrics).toHaveBeenCalledTimes(1)
     ui.unregister()
   })
 

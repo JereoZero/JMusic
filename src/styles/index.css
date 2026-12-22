@@ -145,7 +145,27 @@ html.platform-windows.mini-mode body {
 /* Windows 去掉原生标题栏：右上角改为界面内自绘 - □ × 窗口按钮，
    顶栏右侧留出安全间距；歌词页 / 沉浸歌词的右上角控件下移，避免和窗口按钮重叠 */
 html.platform-windows .window-controls-safe {
-  padding-right: 148px !important;
+  padding-right: 132px !important;
+}
+/* Windows 顶栏整体上移：减少顶栏与侧栏 Logo 上方的空白，更贴近原生窄标题栏观感 */
+html.platform-windows .view-header {
+  height: 60px;
+}
+html.platform-windows .sidebar-shell {
+  padding-top: 4px;
+}
+html.platform-windows .sidebar-logo-row {
+  padding-top: 4px;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+html.platform-windows .view-subheader {
+  padding-top: 6px;
+  padding-bottom: 4px;
+}
+html.platform-windows .view-settings-header {
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 html.platform-windows .lyrics-normal-top-controls,
 html.platform-windows .lyrics-immersive-top-controls,
@@ -910,6 +930,17 @@ html.mini-mode body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
+/* 黑胶外壳：暂停时用带轻微回弹的非线性曲线把唱片向右推出，播放时收回 */
+.lyrics-vinyl-shell {
+  transform: translate3d(0, 0, 0) scale(1);
+  transition: transform 760ms cubic-bezier(0.22, 1.45, 0.36, 1);
+  will-change: transform;
+}
+
+.lyrics-vinyl-shell.is-paused {
+  transform: translate3d(14%, -1.2%, 0) scale(1.03) rotate(1.5deg);
+}
+
 /* 黑胶唱片：从专辑封面右侧露出一弯，极慢自转（仅 transform） */
 .lyrics-vinyl-disc {
   border-radius: 9999px;
@@ -948,11 +979,11 @@ html.mini-mode body {
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    #000 18%,
-    #000 78%,
-    transparent 97%
+    #000 10%,
+    #000 87%,
+    transparent 100%
   );
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 78%, transparent 97%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 87%, transparent 100%);
 }
 
 .lyrics-immersive-panel {
@@ -1938,6 +1969,201 @@ html.mini-mode body {
   isolation: isolate;
 }
 
+/* 样式2 动态背景：全部只动画 transform/opacity，暂停时冻结，减少动态效果偏好下停用 */
+.lyrics-style2-bg {
+  z-index: 0;
+}
+.lyrics-style2-aurora {
+  position: absolute;
+  border-radius: 9999px;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.lyrics-style2-aurora-a {
+  right: -16vw;
+  top: -24vw;
+  width: 68vw;
+  height: 68vw;
+  animation: lyrics-style2-aurora-a 19s ease-in-out infinite alternate;
+}
+.lyrics-style2-aurora-b {
+  left: -22vw;
+  bottom: -34vw;
+  width: 68vw;
+  height: 68vw;
+  opacity: 0.85;
+  animation: lyrics-style2-aurora-b 24s ease-in-out infinite alternate;
+}
+.lyrics-style2-aurora-c {
+  left: 30vw;
+  top: 12vh;
+  width: 46vw;
+  height: 46vw;
+  opacity: 0.55;
+  animation: lyrics-style2-aurora-c 27s ease-in-out infinite alternate;
+}
+.lyrics-style2-ring {
+  position: absolute;
+  border-radius: 9999px;
+  border-width: 1px;
+  border-style: dashed;
+  pointer-events: none;
+  will-change: transform;
+}
+.lyrics-style2-ring-a {
+  right: -9vw;
+  top: 2vh;
+  width: 54vw;
+  height: 54vw;
+  animation: lyrics-style2-spin 78s linear infinite;
+}
+.lyrics-style2-ring-b {
+  right: 5vw;
+  top: 22vh;
+  width: 30vw;
+  height: 30vw;
+  border-style: solid;
+  animation: lyrics-style2-spin-rev 52s linear infinite;
+}
+.lyrics-style2-ring-c {
+  left: -12vw;
+  top: -16vw;
+  width: 34vw;
+  height: 34vw;
+  animation: lyrics-style2-spin 96s linear infinite reverse;
+}
+.lyrics-style2-beam {
+  position: absolute;
+  top: -34vh;
+  width: 11vw;
+  height: 168vh;
+  opacity: 0.1;
+  mix-blend-mode: screen;
+  pointer-events: none;
+  will-change: transform;
+}
+.lyrics-style2-beam-a {
+  left: 14vw;
+  animation: lyrics-style2-beam-a 17s ease-in-out infinite alternate;
+}
+.lyrics-style2-beam-b {
+  right: 12vw;
+  width: 8vw;
+  opacity: 0.08;
+  animation: lyrics-style2-beam-b 21s ease-in-out infinite alternate;
+}
+.lyrics-style2-beam-c {
+  left: 46vw;
+  width: 5vw;
+  opacity: 0.07;
+  animation: lyrics-style2-beam-c 25s ease-in-out infinite alternate;
+}
+.lyrics-style2-dots {
+  position: absolute;
+  inset: -8%;
+  opacity: 0.3;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.3) 1px, transparent 1.3px);
+  background-size: 26px 26px;
+  -webkit-mask-image: radial-gradient(66% 64% at 80% 20%, #000 0%, transparent 72%);
+  mask-image: radial-gradient(66% 64% at 80% 20%, #000 0%, transparent 72%);
+  animation: lyrics-style2-dots 26s linear infinite;
+  will-change: transform;
+}
+.lyrics-style2-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      112deg,
+      rgba(0, 0, 0, 0.36) 0%,
+      transparent 34%,
+      transparent 68%,
+      rgba(0, 0, 0, 0.3) 100%
+    ),
+    radial-gradient(86% 84% at 50% 50%, transparent 48%, rgba(0, 0, 0, 0.46) 100%);
+}
+[data-lyrics-playing='false'] .lyrics-style2-aurora,
+[data-lyrics-playing='false'] .lyrics-style2-ring,
+[data-lyrics-playing='false'] .lyrics-style2-beam,
+[data-lyrics-playing='false'] .lyrics-style2-dots {
+  animation-play-state: paused;
+}
+@keyframes lyrics-style2-aurora-a {
+  from {
+    transform: translate3d(-4%, -3%, 0) scale(1) rotate(0deg);
+  }
+  to {
+    transform: translate3d(7%, 8%, 0) scale(1.14) rotate(22deg);
+  }
+}
+@keyframes lyrics-style2-aurora-b {
+  from {
+    transform: translate3d(2%, 2%, 0) scale(1) rotate(0deg);
+  }
+  to {
+    transform: translate3d(-8%, -9%, 0) scale(1.18) rotate(-26deg);
+  }
+}
+@keyframes lyrics-style2-aurora-c {
+  from {
+    transform: translate3d(-6%, 4%, 0) scale(0.94);
+    opacity: 0.42;
+  }
+  to {
+    transform: translate3d(8%, -7%, 0) scale(1.16);
+    opacity: 0.68;
+  }
+}
+@keyframes lyrics-style2-spin {
+  from {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+}
+@keyframes lyrics-style2-spin-rev {
+  from {
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+  to {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+@keyframes lyrics-style2-beam-a {
+  from {
+    transform: translate3d(-5vw, -2vh, 0) rotate(22deg);
+  }
+  to {
+    transform: translate3d(9vw, 5vh, 0) rotate(32deg);
+  }
+}
+@keyframes lyrics-style2-beam-b {
+  from {
+    transform: translate3d(6vw, 3vh, 0) rotate(-28deg);
+  }
+  to {
+    transform: translate3d(-8vw, -4vh, 0) rotate(-18deg);
+  }
+}
+@keyframes lyrics-style2-beam-c {
+  from {
+    transform: translate3d(-4vw, 4vh, 0) rotate(11deg);
+  }
+  to {
+    transform: translate3d(6vw, -5vh, 0) rotate(19deg);
+  }
+}
+@keyframes lyrics-style2-dots {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-26px, 26px, 0);
+  }
+}
+
 .lyrics-style2-hero-line {
   transform-origin: center center;
   animation: lyrics-style2-hero-in 560ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
@@ -2059,7 +2285,8 @@ html.mini-mode body {
   .m3-state,
   .m3-state::before,
   .pb-btn,
-  .pb-btn::before {
+  .pb-btn::before,
+  .lyrics-vinyl-shell {
     transition: none;
   }
   .gravity-press,
@@ -2099,7 +2326,11 @@ html.mini-mode body {
   .lg-prism-ring-spin,
   .lg-live-dot,
   .lg-cover-sheen,
-  .lyrics-flat-hero-line {
+  .lyrics-flat-hero-line,
+  .lyrics-style2-aurora,
+  .lyrics-style2-ring,
+  .lyrics-style2-beam,
+  .lyrics-style2-dots {
     animation: none !important;
   }
   .view-shell-pending {

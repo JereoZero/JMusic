@@ -228,7 +228,7 @@ const Sidebar = memo(function Sidebar({
       // 其余空白处按下即可拖窗口（原先只有 Logo 那一小块能拖）
       data-drag-region
       className={cn(
-        'relative flex h-full flex-col bg-[var(--surface-1)] select-none transition-[width,padding,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'sidebar-shell relative flex h-full flex-col bg-[var(--surface-1)] select-none transition-[width,padding,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
         collapsed ? 'w-[68px] p-2.5' : 'w-48 p-3',
         macCollapsed ? 'border-r-0' : 'border-r border-[color:var(--hairline)]'
       )}
@@ -253,7 +253,7 @@ const Sidebar = memo(function Sidebar({
           点在 Logo 本体上进入 / 退出 mini 模式；收起后只保留 Logo 图标 */}
       <div
         className={cn(
-          'mb-4 flex flex-shrink-0 items-center overflow-visible transition-[padding,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          'sidebar-logo-row mb-4 flex flex-shrink-0 items-center overflow-visible transition-[padding,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
           collapsed ? 'justify-center gap-0 px-0' : 'gap-3 px-2',
           isMacOS ? (macCollapsed ? 'py-0' : 'py-5') : 'py-3'
         )}
@@ -266,7 +266,8 @@ const Sidebar = memo(function Sidebar({
               onClick={onLogoClick}
               className={cn(
                 'm3-state gravity-press-soft flex flex-shrink-0 items-center rounded-[16px] p-0 text-left transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-                collapsed ? 'gap-0' : 'gap-3'
+                // 展开态右侧留出内边距：hover 胶囊的右边缘不会紧贴「JLocal」最后一个字母
+                collapsed ? 'gap-0' : 'gap-3 pr-3'
               )}
               aria-label={logoLabel}
             >

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, Image as ImageIcon, Pencil, Trash2 } from 'lucide-react'
+import { Copy, Image as ImageIcon, ListPlus, Pencil, Play, Trash2 } from 'lucide-react'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { cn } from '../utils/cn'
@@ -18,7 +18,7 @@ const ITEM_CLASS =
 const SEPARATOR_CLASS = 'my-1 h-px bg-[color:var(--hairline)]'
 
 /**
- * 歌单卡片右键菜单：切换歌单封面 / 重命名 / 删除。
+ * 歌单卡片右键菜单：播放整个歌单 / 添加到播放列表（队列）/ 切换封面 / 重命名 / 复制 / 删除。
  * 菜单通过 portal 挂到 body，并按光标位置夹到视口内。
  */
 export default function PlaylistContextMenu({
@@ -28,9 +28,13 @@ export default function PlaylistContextMenu({
   onRename,
   onDelete,
   onDuplicate,
+  onPlayAll,
+  onAddToQueue,
 }: {
   menu: PlaylistContextMenuState | null
   onClose: () => void
+  onPlayAll?: (playlist: PlaylistSummary) => void
+  onAddToQueue?: (playlist: PlaylistSummary) => void
   onSetCover: (playlist: PlaylistSummary) => void
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
@@ -47,8 +51,8 @@ export default function PlaylistContextMenu({
       return
     }
     const el = ref.current
-    const width = el?.offsetWidth || 192
-    const height = el?.offsetHeight || 150
+    const width = el?.offsetWidth || 208
+    const height = el?.offsetHeight || 260
     const left = Math.max(8, Math.min(menu.x, window.innerWidth - width - 8))
     const top = Math.max(8, Math.min(menu.y, window.innerHeight - height - 8))
     setPosition({ left, top })
@@ -95,6 +99,29 @@ export default function PlaylistContextMenu({
       className="z-[120] w-48 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
       onContextMenu={(e) => e.preventDefault()}
     >
+      {onPlayAll && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ITEM_CLASS}
+          onClick={() => run(() => onPlayAll(menu.playlist))}
+        >
+          <Play size={15} fill="currentColor" className="text-zinc-400 flex-shrink-0" />
+          <span>播放整个歌单</span>
+        </button>
+      )}
+      {onAddToQueue && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ITEM_CLASS}
+          onClick={() => run(() => onAddToQueue(menu.playlist))}
+        >
+          <ListPlus size={15} className="text-zinc-400 flex-shrink-0" />
+          <span>添加到播放列表</span>
+        </button>
+      )}
+      {(onPlayAll || onAddToQueue) && <div className={SEPARATOR_CLASS} role="separator" />}
       <button
         type="button"
         role="menuitem"

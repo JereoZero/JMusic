@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/shallow'
 import { ChevronLeft, ChevronRight, Disc3, Play, Search, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePlayerStore } from '../stores/playerStore'
+import { usePlayQueueStore } from '../stores/playQueueStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useEntityNavStore } from '../stores/entityNavStore'
@@ -14,6 +15,7 @@ import Tooltip from '../components/Tooltip'
 import NowPlayingButton from '../components/NowPlayingButton'
 import PlayAllSplitButton from '../components/PlayAllSplitButton'
 import ArtistContextMenu, { type ArtistContextMenuState } from '../components/ArtistContextMenu'
+import AlbumContextMenu, { type AlbumContextMenuState } from '../components/AlbumContextMenu'
 import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import {
@@ -150,7 +152,7 @@ interface CoverCardProps {
   artistName?: string
   /** 歌手自定义头像封面曲目路径（用专辑封面替换头像） */
   customCoverSongPath?: string
-  /** 歌手卡右键菜单 */
+  /** 卡片右键菜单（歌手 / 专辑） */
   onContextMenu?: (e: React.MouseEvent<HTMLDivElement>) => void
   /** 歌手卡用圆形头像，与专辑卡的圆角方图区分开 */
   round: boolean
@@ -469,7 +471,7 @@ function EntityDetail({
     <div className="h-full flex flex-col select-none">
       {/* 顶栏：返回 + 面包屑。px-6 与下方信息头一致，-ml-2 让箭头视觉上贴齐内容左边缘 */}
       <div
-        className="window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0"
+        className="view-subheader window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0"
         data-drag-region
       >
         <Tooltip label={`返回${eyebrow}列表 (Esc)`} side="bottom" align="left">
@@ -703,8 +705,10 @@ export default function AlbumsView() {
   // 专辑浏览时按歌手筛选（由歌手详情「N 张专辑」进入）；null 表示显示全部专辑
   const [artistAlbumFilterKey, setArtistAlbumFilterKey] = useState<string | null>(null)
   const [artistMenu, setArtistMenu] = useState<ArtistContextMenuState | null>(null)
+  const [albumMenu, setAlbumMenu] = useState<AlbumContextMenuState | null>(null)
 
   const currentSong = usePlayerStore((s) => s.currentSong)
+  const playSong = usePlayerStore((s) => s.playSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const [locatedKey, setLocatedKey] = useState<string | null>(null)
   const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -794,16 +798,68 @@ export default function AlbumsView() {
   const openArtistMenu = useCallback((artist: Artist, e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    setAlbumMenu(null)
     setArtistMenu({ artist, x: e.clientX, y: e.clientY })
+  }, [])
+  const closeAlbumMenu = useCallback(() => setAlbumMenu(null), [])
+  const openAlbumMenu = useCallback((album: Album, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setArtistMenu(null)
+    setAlbumMenu({ album, x: e.clientX, y: e.clientY })
   }, [])
   const handleChooseArtistCover = useCallback((artist: Artist) => {
     useArtistCoverDialogStore.getState().open(artist)
   }, [])
+
+  // 歌手 / 专辑右键的批量动作：本质就是对这一组歌曲逐首执行与单曲相同的逻辑
+  // （隐藏新添歌曲不会被自动隐藏，恢复也从隐藏页逐首恢复）
+  const handlePlayEntitySongs = useCallback(
+    (songs: Song[], source: 'album' | 'artist', sourceKey: string) => {
+      if (songs.length === 0) return
+      void playSong(songs[0], songs, source, sourceKey)
+    },
+    [playSong]
+  )
+  const handleAddSongsToQueue = useCallback((songs: Song[]) => {
+    if (songs.length === 0) return
+    usePlayQueueStore.getState().addBatchToQueue(songs)
+    toast.success(`已添加 ${songs.length} 首到播放队列`)
+  }, [])
+  const handleAddSongsToPlaylist = useCallback((songs: Song[]) => {
+    if (songs.length === 0) return
+    usePlaylistDialogStore.getState().openAdd(songs.map((song) => song.path))
+  }, [])
+  const handleHideSongs = useCallback(
+    (songs: Song[]) => {
+      if (songs.length === 0) return
+      void batchToggleHidden(
+        songs.map((song) => song.path),
+        true
+      )
+    },
+    [batchToggleHidden]
+  )
+
   const artistContextMenuNode = (
     <ArtistContextMenu
       menu={artistMenu}
       onClose={closeArtistMenu}
+      onPlayAll={(artist) => handlePlayEntitySongs(artist.songs, 'artist', artist.key)}
+      onAddToQueue={(artist) => handleAddSongsToQueue(artist.songs)}
+      onAddToPlaylist={(artist) => handleAddSongsToPlaylist(artist.songs)}
       onChooseCover={handleChooseArtistCover}
+      onHide={(artist) => handleHideSongs(artist.songs)}
+    />
+  )
+  const albumContextMenuNode = (
+    <AlbumContextMenu
+      menu={albumMenu}
+      onClose={closeAlbumMenu}
+      onPlayAll={(album) => handlePlayEntitySongs(album.songs, 'album', album.key)}
+      onAddToQueue={(album) => handleAddSongsToQueue(album.songs)}
+      onAddToPlaylist={(album) => handleAddSongsToPlaylist(album.songs)}
+      onHide={(album) => handleHideSongs(album.songs)}
     />
   )
 
@@ -820,6 +876,8 @@ export default function AlbumsView() {
   const handleModeChange = useCallback((next: BrowseMode) => {
     // 手动切换浏览方式或由跨视图导航进入时，清除上一次的歌手专辑筛选
     setArtistAlbumFilterKey(null)
+    setArtistMenu(null)
+    setAlbumMenu(null)
     setMode(next)
   }, [])
 
@@ -1186,6 +1244,7 @@ export default function AlbumsView() {
                   ariaLabel={`查看专辑 ${album.name}（${album.artist}）`}
                   coverSong={album.coverSong}
                   fallbackIcon={ALBUM_FALLBACK_ICON}
+                  onContextMenu={(e) => openAlbumMenu(album, e)}
                   round={false}
                   isCurrent={album.key === currentAlbumKey}
                   isPlaying={isPlaying}
@@ -1198,6 +1257,7 @@ export default function AlbumsView() {
         )}
       </div>
       {artistContextMenuNode}
+      {albumContextMenuNode}
     </>
   )
 }

@@ -247,6 +247,13 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.3.1 (2026-12-22)
+> 🪟 Mini remembers its own position, size, lyrics and now-playing list + native context menu + now-playing drawer; 🎤 immersive lyrics polish; 🪟 Windows header lifted with square window controls; 🖱️ playlist / artist / album context actions
+- 🪟 **Mini mode memory decoupled from the main window** — remembers its own size, position, lyrics toggle and now-playing list toggle; exiting restores the main window's original position before resizing so it no longer gets pushed left when mini was docked on the right
+- 🪟 **Native mini context menu & now-playing drawer** — right-click opens a system menu at the cursor that can extend beyond the mini window; a translucent now-playing list sits at the bottom of the album cover and switches tracks on click
+- 🎤 **Immersive lyrics polish** — style 1 drops the decorative top/bottom bars and the left accent bar, expands the lyrics area and gives the vinyl a non-linear slide-out animation on pause; style 2 gains a subtle animated ambient background; style 3 removes the top bar that collided with macOS window buttons
+- 🖥️ **Windows header lifted** — the main header is shorter and shifted up, and the custom minimize / maximize / close buttons are now square and lifted to align with the search bar
+- 🖱️ **Playlist / artist / album context menus** — Play All and Add to Queue for all three; artists and albums also offer Add to Playlist and Hide All Songs using the per-song hide logic (restorable one by one)
 ### v1.3.0 (2026-12-22)
 > 🎨 No placeholder flash during cover transitions + 🪟 mini max size lowered to 800×800
 - 🎨 **Smooth cover transitions without the “no album art” placeholder** — the mini player and the bottom-left player-bar cover keep showing the previous cover until the next song's cover loads, then crossfade to it; the placeholder only appears once the new song is confirmed to have no cover

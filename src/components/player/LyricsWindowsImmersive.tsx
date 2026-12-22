@@ -212,46 +212,79 @@ export default function LyricsWindowsImmersive({
         <div className="lyrics-grain absolute inset-0" />
       </div>
 
-      <div className="relative z-10 flex h-full flex-col px-6 pb-4 pt-4">
-        {/* 2. 液态玻璃顶栏 */}
-        <header
-          className="lyrics-windows-header lg-glass relative flex h-11 flex-shrink-0 items-center justify-between gap-4 rounded-[22px] px-4"
-          style={{ borderColor: isFx ? accentBorder : undefined }}
+      {/* 样式3（flat-fx）：去掉顶栏，避免和 macOS 左上角红黄绿系统按钮重叠；
+          样式切换与退出按钮移到右上角悬浮，Windows 下由 CSS 自动下移避开窗口控制键 */}
+      {isFx && (
+        <div
+          data-no-drag
+          className="lyrics-flat-top-controls absolute right-5 top-3 z-30 flex items-center gap-2"
         >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span
-              aria-hidden="true"
-              className="lg-live-dot h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/50"
-              style={{
-                backgroundColor: accent,
-                boxShadow: `0 0 12px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
-              }}
-            />
-            <span className="whitespace-nowrap text-[11px] font-black tracking-[0.14em] text-white/88">
-              沉浸歌词
-            </span>
-            <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0 bg-white/18" />
-            <span className="truncate text-xs text-white/62">{title}</span>
-          </div>
-          <div className="flex flex-shrink-0 items-center gap-2.5">
-            {styleSwitcher}
-            <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
-              <button
-                type="button"
-                data-no-drag
-                onClick={onExit}
-                aria-label="退出全屏歌词"
-                className="flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 transition-[background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-              >
-                <Minimize2 size={14} />
-                退出
-              </button>
-            </Tooltip>
-          </div>
-        </header>
+          <span className="text-[9px] font-black tracking-[0.20em]" style={{ color: accentText }}>
+            LIQUID FX
+          </span>
+          {styleSwitcher}
+          <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
+            <button
+              type="button"
+              data-no-drag
+              onClick={onExit}
+              aria-label="退出全屏歌词"
+              className="lg-glass flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 transition-[background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            >
+              <Minimize2 size={14} />
+              退出
+            </button>
+          </Tooltip>
+        </div>
+      )}
+
+      <div className="relative z-10 flex h-full flex-col px-6 pb-4 pt-4">
+        {/* 2. 样式2 的液态玻璃顶栏；样式3 已用右上角悬浮控件替代 */}
+        {!isFx && (
+          <header
+            className="lyrics-windows-header lg-glass relative flex h-11 flex-shrink-0 items-center justify-between gap-4 rounded-[22px] px-4"
+            style={{ borderColor: isFx ? accentBorder : undefined }}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="lg-live-dot h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/50"
+                style={{
+                  backgroundColor: accent,
+                  boxShadow: `0 0 12px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
+                }}
+              />
+              <span className="whitespace-nowrap text-[11px] font-black tracking-[0.14em] text-white/88">
+                沉浸歌词
+              </span>
+              <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0 bg-white/18" />
+              <span className="truncate text-xs text-white/62">{title}</span>
+            </div>
+            <div className="flex flex-shrink-0 items-center gap-2.5">
+              {styleSwitcher}
+              <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
+                <button
+                  type="button"
+                  data-no-drag
+                  onClick={onExit}
+                  aria-label="退出全屏歌词"
+                  className="flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 transition-[background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                >
+                  <Minimize2 size={14} />
+                  退出
+                </button>
+              </Tooltip>
+            </div>
+          </header>
+        )}
 
         {/* 3. 主体：左侧液态玻璃封面 + 信息卡，右侧超大字玻璃歌词舞台 */}
-        <div className="mt-3 grid min-h-0 flex-1 grid-cols-[minmax(230px,29%)_minmax(0,1fr)] gap-5">
+        <div
+          className={cn(
+            'grid min-h-0 flex-1 grid-cols-[minmax(230px,29%)_minmax(0,1fr)] gap-5',
+            !isFx && 'mt-3'
+          )}
+        >
           <div className="flex min-h-0 flex-col items-center justify-center gap-3">
             <div className="relative flex-shrink-0" style={{ width: coverSize, height: coverSize }}>
               {/* 折射光环：特效版是旋转棱镜环 + 柔环，Win 版保留柔和玻璃光晕环 */}

@@ -16,6 +16,7 @@ import {
 import { toast } from 'sonner'
 import api from '../api'
 import { usePlayerStore } from '../stores/playerStore'
+import { usePlayQueueStore } from '../stores/playQueueStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { usePlaylistStore } from '../stores/playlistStore'
@@ -394,7 +395,7 @@ function PlaylistDetail({
     <div className="h-full flex flex-col select-none">
       {/* 顶栏：与其他详情视图一致 —— 返回 + 面包屑，右侧「正在播放」在搜索框左侧 */}
       <div
-        className="window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0"
+        className="view-subheader window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0"
         data-drag-region
       >
         <Tooltip label="返回歌单列表 (Esc)" side="bottom" align="left">
@@ -629,6 +630,7 @@ export default function PlaylistsView() {
   const [contextMenu, setContextMenu] = useState<PlaylistContextMenuState | null>(null)
 
   const currentSong = usePlayerStore((s) => s.currentSong)
+  const playSong = usePlayerStore((s) => s.playSong)
   const [locatedPlaylistId, setLocatedPlaylistId] = useState<string | null>(null)
   const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
@@ -783,6 +785,42 @@ export default function PlaylistsView() {
     },
     [handleDeletePlaylist]
   )
+
+  // 右键「播放整个歌单」：拉取歌单曲目并按全局隐藏口径过滤后整单播放
+  const handleContextPlayAll = useCallback(
+    async (playlist: PlaylistSummary) => {
+      try {
+        const list = await api.getPlaylistSongs(playlist.id)
+        const hidden = useLibraryStore.getState().hiddenPaths
+        const visibleSongs = list.filter((song) => !hidden.has(song.path))
+        if (visibleSongs.length === 0) {
+          toast('歌单里没有可播放的歌曲')
+          return
+        }
+        await playSong(visibleSongs[0], visibleSongs, 'playlist', playlist.id)
+      } catch (error) {
+        handleError(error, '播放歌单')
+      }
+    },
+    [playSong]
+  )
+
+  // 右键「添加到播放列表」：把整个歌单的可见曲目追加进播放队列
+  const handleContextAddToQueue = useCallback(async (playlist: PlaylistSummary) => {
+    try {
+      const list = await api.getPlaylistSongs(playlist.id)
+      const hidden = useLibraryStore.getState().hiddenPaths
+      const visibleSongs = list.filter((song) => !hidden.has(song.path))
+      if (visibleSongs.length === 0) {
+        toast('歌单里没有可添加的歌曲')
+        return
+      }
+      usePlayQueueStore.getState().addBatchToQueue(visibleSongs)
+      toast.success(`已添加 ${visibleSongs.length} 首到播放队列`)
+    } catch (error) {
+      handleError(error, '添加到播放队列')
+    }
+  }, [])
 
   const handleDuplicatePlaylist = useCallback(
     async (playlist: PlaylistSummary) => {
@@ -948,6 +986,8 @@ export default function PlaylistsView() {
       <PlaylistContextMenu
         menu={contextMenu}
         onClose={closeContextMenu}
+        onPlayAll={(playlist) => void handleContextPlayAll(playlist)}
+        onAddToQueue={(playlist) => void handleContextAddToQueue(playlist)}
         onSetCover={handleContextCover}
         onRename={handleContextRename}
         onDelete={handleContextDelete}

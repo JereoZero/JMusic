@@ -2,7 +2,12 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
-import { MINI_MAX_WINDOW_SIZE, MINI_MIN_WINDOW_SIZE, saveMiniSize } from './useMiniWindow'
+import {
+  MINI_MAX_WINDOW_SIZE,
+  MINI_MIN_WINDOW_SIZE,
+  saveMiniPosition,
+  saveMiniSize,
+} from './useMiniWindow'
 import {
   computeMiniResizeFrame,
   type MiniResizeFrame,
@@ -133,6 +138,17 @@ export function useMiniWindowResize() {
         state.pending = null
         if (state.ready && Number.isFinite(state.lastSide) && state.lastSide > 0) {
           saveMiniSize(state.lastSide)
+          // 从西/北侧拖拽缩放会同时移动窗口原点，等最后一批 setPosition 生效后记住新位置
+          window.setTimeout(() => {
+            void win
+              .outerPosition()
+              .then((position) => {
+                if (Number.isFinite(position.x) && Number.isFinite(position.y)) {
+                  saveMiniPosition({ x: position.x, y: position.y })
+                }
+              })
+              .catch(() => {})
+          }, 80)
         }
         try {
           if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)

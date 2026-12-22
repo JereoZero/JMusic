@@ -34,8 +34,12 @@ describe('WindowControls', () => {
 
     const group = screen.getByRole('group', { name: '窗口控制' })
     expect(group).toBeInTheDocument()
-    // 顶栏 72px，按钮高 28px：top 22px 让按钮与左侧搜索栏垂直居中对齐，不再贴顶
-    expect(group).toHaveClass('top-[22px]')
+    // Windows 顶栏 60px，按钮改为 32×32 方块：top 14px 与左侧搜索栏垂直居中对齐
+    expect(group).toHaveClass('top-[14px]')
+    expect(group).toHaveClass('gap-1')
+    for (const button of screen.getAllByRole('button')) {
+      expect(button).toHaveClass('h-8', 'w-8')
+    }
     fireEvent.click(screen.getByRole('button', { name: '最小化' }))
     expect(mocks.win.minimize).toHaveBeenCalledTimes(1)
 

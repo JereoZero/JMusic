@@ -2,6 +2,22 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.3.1 (2026-12-22)
+
+> mini 独立记忆窗口位置/尺寸与底部面板、原生右键菜单与正在播放列表；三套沉浸歌词微调；Windows 顶栏上移与方块三键；歌单/歌手/专辑卡片右键批量操作
+
+### ✨ 优化
+
+- **mini 状态独立记忆**：新增 `jlocal:mini-window-position` 位置记忆与 `jlocal:mini-queue-open` 列表开关记忆；`miniLyricsStore` / `miniQueueStore` 改为进入 mini 时 `restoreMiniPanels()` 恢复、退出时 `suspendMiniPanels()` 仅收起不覆盖记忆，歌词与列表互斥；`useMiniWindow` 退出时先 `setPosition` 移回主界面原位置再 `setSize` 放大，修复 mini 在屏幕右侧时大窗口被系统整体挤左；历史位置离屏时按显示器工作区夹回
+- **mini 原生右键菜单**：新增 `src/utils/miniContextMenu.ts`，使用 Tauri `Menu.popup()` 不传坐标在当前鼠标位置弹出（可超出 mini 窗口），含下一首播放 / 加入播放队列 / 加入歌单 / 喜欢或取消喜欢 / 隐藏或恢复 / 显示或隐藏正在播放列表 / 在文件夹中显示 / 歌曲属性 / Windows 最小化；失败回退窗口内 `SongContextMenu` 并同样提供列表切换；capabilities 增加 `core:menu:default`
+- **mini 正在播放列表**：`MiniPlayerView` 底部新增半透明队列抽屉（标题、曲数、可滚动列表、当前曲高亮自动居中、点击行切歌）；`miniPanels.ts` 统一互斥切换
+- **沉浸歌词**：样式 1 去掉顶部信息条、进度细线、底部提示条与左侧竖条，扩大歌词显示区；黑胶外壳暂停时以 `cubic-bezier(0.22,1.45,0.36,1)` 向右弹出并微旋转；样式 2 新增极光、光环、光束与粒子动态背景（暂停冻结、`prefers-reduced-motion` 停用）；样式 3 去掉顶部玻璃栏，样式切换与退出控件悬浮右上角
+- **Windows 顶栏**：`ViewHeader` 高度 72→60px，侧栏顶部与 Logo 行、子页顶栏、设置页顶栏上移收紧空白；`WindowControls` 三键由 `36×28` 扁按钮改为 `32×32` 方块并上移（`top: 14px`，间距 `gap-1`）
+- **歌单 / 歌手 / 专辑右键菜单**：歌单、歌手、专辑卡片右键第一项「播放整个…」、第二项「添加到播放列表」（加入播放队列）；歌手与专辑新增「加入歌单…」与「隐藏该歌手/专辑的全部歌曲」（复用单曲隐藏逻辑，本质是批量隐藏当前可见歌曲，后续新歌正常显示、隐藏页可逐首恢复）；歌单原有封面 / 重命名 / 复制 / 删除保留
+- **侧栏 Logo 胶囊**：展开态增加右侧内边距，版本号胶囊右侧不再拥挤
+- **版本号升级至 1.3.1**：同步 `package.json`、`package-lock.json` 根包、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / README-zh / 开发文档
+- **验证**：`npm run check`；全量 Vitest 76 文件 / 680 项通过（新增 `miniContextMenu.test.ts`、`miniPanels.test.ts` 与 mini 位置记忆 / 队列抽屉 / 窗口控制断言）
+
 ## v1.3.0 (2026-12-22)
 
 > 切歌封面过渡不再闪出「无专辑图」占位图标；mini 模式最大尺寸调整为 800×800

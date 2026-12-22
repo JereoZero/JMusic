@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, createEvent } from '../../test/utils'
 import MiniPlayerView from '../MiniPlayerView'
-import SongContextMenu from '../../components/SongContextMenu'
+import { useMiniQueueStore } from '../../stores/miniQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
@@ -10,9 +10,14 @@ import { useSongMenuStore } from '../../stores/songMenuStore'
 import type { Song } from '../../types'
 
 const windowMocks = vi.hoisted(() => ({ minimize: vi.fn() }))
+const menuMocks = vi.hoisted(() => ({ showMiniSongMenu: vi.fn() }))
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => windowMocks,
+}))
+
+vi.mock('../../utils/miniContextMenu', () => ({
+  showMiniSongMenu: menuMocks.showMiniSongMenu,
 }))
 
 // 模拟 Windows：mini 右键菜单才带「最小化」
@@ -64,8 +69,11 @@ describe('MiniPlayerView', () => {
     usePlayQueueStore.setState({ queue: [], originalQueue: [], currentIndex: -1 })
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
     useMiniLyricsStore.setState({ open: false })
-    useSongMenuStore.setState({ menu: null })
-    windowMocks.minimize.mockResolvedValue(undefined)
+    useMiniQueueStore.setState({ open: false })
+    useSongMenuStore.setState({ menu: null, propertiesSong: null })
+    localStorage.clear()
+    windowMocks.minimize.mockReset().mockResolvedValue(undefined)
+    menuMocks.showMiniSongMenu.mockReset().mockResolvedValue(undefined)
     lyric.lines = []
     lyric.activeIndex = -1
     lyric.hasLyrics = false
@@ -243,44 +251,91 @@ describe('MiniPlayerView', () => {
   })
 
   describe('右键菜单', () => {
-    it('右键弹出歌曲菜单（加入歌单 / 喜欢 / 隐藏 / 最小化），并阻止 WebView 原生菜单', () => {
-      render(
-        <>
-          <MiniPlayerView onExit={vi.fn()} />
-          <SongContextMenu />
-        </>
-      )
+    it('右键调用系统原生菜单并带上歌曲与 Windows 最小化动作，同时阻止 WebView 原生菜单', () => {
+      render(<MiniPlayerView onExit={vi.fn()} />)
 
       const cover = screen.getByLabelText('双击专辑封面返回正常模式')
       const event = createEvent.contextMenu(cover, { clientX: 120, clientY: 80 })
       fireEvent(cover, event)
 
       expect(event.defaultPrevented).toBe(true)
-      expect(screen.getByRole('menu', { name: '歌曲操作' })).toBeInTheDocument()
-      expect(screen.getByRole('menuitem', { name: '加入歌单…' })).toBeInTheDocument()
-      expect(screen.getByRole('menuitem', { name: '喜欢' })).toBeInTheDocument()
-      expect(screen.getByRole('menuitem', { name: '隐藏' })).toBeInTheDocument()
+      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
+      const [song, options] = menuMocks.showMiniSongMenu.mock.calls[0]
+      expect(song).toMatchObject({ path: '/music/1.mp3' })
+      expect(options).toMatchObject({ x: 120, y: 80 })
+      expect(typeof options.onMinimize).toBe('function')
 
-      fireEvent.click(screen.getByRole('menuitem', { name: '最小化' }))
+      options.onMinimize()
       expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
+      // 原生菜单不再生成窗口内 HTML 菜单
       expect(screen.queryByRole('menu')).toBeNull()
     })
 
-    it('未在播放时右键仍可最小化，但不展示歌曲操作', () => {
+    it('未在播放时右键仍可最小化，但歌曲为 null', () => {
       usePlayerStore.setState({ currentSong: null })
-      render(
-        <>
-          <MiniPlayerView />
-          <SongContextMenu />
-        </>
-      )
+      render(<MiniPlayerView />)
 
       const root = screen.getByText('未在播放').closest('[data-drag-region]') as HTMLElement
       fireEvent.contextMenu(root, { clientX: 50, clientY: 50 })
 
-      expect(screen.getByRole('menuitem', { name: '最小化' })).toBeInTheDocument()
-      expect(screen.queryByRole('menuitem', { name: '加入歌单…' })).toBeNull()
-      expect(screen.queryByRole('menuitem', { name: '喜欢' })).toBeNull()
+      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
+      const [song, options] = menuMocks.showMiniSongMenu.mock.calls[0]
+      expect(song).toBeNull()
+      expect(typeof options.onMinimize).toBe('function')
+      options.onMinimize()
+      expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('正在播放列表', () => {
+    const SONG_TWO = makeSong('2', '七里香', '周杰伦', '七里香', '/music/2.mp3')
+
+    it('开启后在专辑底部显示队列抽屉，点击歌曲行直接切歌', () => {
+      usePlayQueueStore.setState({
+        queue: [SONG, SONG_TWO],
+        originalQueue: [SONG, SONG_TWO],
+        currentIndex: 0,
+      })
+      useMiniQueueStore.setState({ open: true })
+      const playSongAtIndex = vi
+        .spyOn(usePlayerStore.getState(), 'playSongAtIndex')
+        .mockResolvedValue()
+
+      render(<MiniPlayerView />)
+
+      expect(screen.getByText('正在播放')).toBeInTheDocument()
+      expect(screen.getByText('2 首')).toBeInTheDocument()
+      const list = screen.getByRole('list', { name: '正在播放列表' })
+      expect(list).toHaveTextContent('晴天')
+      expect(list).toHaveTextContent('七里香')
+
+      fireEvent.click(screen.getAllByRole('listitem')[1])
+      expect(playSongAtIndex).toHaveBeenCalledWith(1)
+    })
+
+    it('队列为空时显示占位，关闭按钮会收起列表', () => {
+      useMiniQueueStore.setState({ open: true })
+      render(<MiniPlayerView />)
+
+      expect(screen.getByText('播放队列为空')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: '隐藏正在播放列表' }))
+      expect(useMiniQueueStore.getState().open).toBe(false)
+      expect(screen.queryByRole('list', { name: '正在播放列表' })).not.toBeInTheDocument()
+    })
+
+    it('打开正在播放列表会收起歌词，点击歌词会收起列表（互斥）', () => {
+      lyric.lines = ['上一句', '当前句', '下一句']
+      lyric.activeIndex = 1
+      lyric.hasLyrics = true
+      useMiniQueueStore.setState({ open: true })
+      render(<MiniPlayerView />)
+
+      expect(screen.getByRole('list', { name: '正在播放列表' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: '歌词' }))
+      expect(useMiniLyricsStore.getState().open).toBe(true)
+      expect(useMiniQueueStore.getState().open).toBe(false)
+      expect(screen.getByText('当前句')).toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: '正在播放列表' })).not.toBeInTheDocument()
     })
   })
 

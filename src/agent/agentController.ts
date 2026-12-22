@@ -916,8 +916,8 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
 
     case 'mini_exit': {
       const ui = requireUi()
+      // 退出 mini 只收起底部面板，不清掉用户上次的歌词 / 列表开关记忆
       ui.exitMini()
-      ui.closeMiniLyrics()
       return { mini: false, mini_lyrics_open: false }
     }
 

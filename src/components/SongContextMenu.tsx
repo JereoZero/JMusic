@@ -7,8 +7,10 @@ import {
   Heart,
   HeartOff,
   Info,
+  ListMusic,
   ListPlus,
   ListStart,
+  ListX,
   Minus,
   Plus,
   X,
@@ -24,7 +26,6 @@ import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { cn } from '../utils/cn'
 import { isMacOS } from '../utils/platform'
 import api from '../api'
-import type { Song } from '../types'
 import SongPropertiesDialog from './SongPropertiesDialog'
 
 const ITEM_CLASS =
@@ -41,6 +42,9 @@ const SEPARATOR_CLASS = 'my-1 h-px bg-[color:var(--hairline)]'
 export default function SongContextMenu() {
   const menu = useSongMenuStore((s) => s.menu)
   const close = useSongMenuStore((s) => s.close)
+  const propertiesSong = useSongMenuStore((s) => s.propertiesSong)
+  const openProperties = useSongMenuStore((s) => s.openProperties)
+  const closeProperties = useSongMenuStore((s) => s.closeProperties)
 
   const likedPaths = useLibraryStore((s) => s.likedPaths)
   const hiddenPaths = useLibraryStore((s) => s.hiddenPaths)
@@ -54,7 +58,6 @@ export default function SongContextMenu() {
 
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  const [propertiesSong, setPropertiesSong] = useState<Song | null>(null)
 
   // 夹到视口内：右键靠近屏幕右/下边缘时菜单不能被裁掉。
   // 位置必须在 layout effect 里算（paint 之前），不能拆成「先隐藏再测量」两个 effect：
@@ -267,11 +270,7 @@ export default function SongContextMenu() {
                       type="button"
                       role="menuitem"
                       className={ITEM_CLASS}
-                      onClick={() => {
-                        const song = songs[0]
-                        close()
-                        setPropertiesSong(song)
-                      }}
+                      onClick={() => run(() => openProperties(songs[0]))}
                     >
                       <Info size={15} className="text-zinc-400 flex-shrink-0" />
                       <span>歌曲属性</span>
@@ -296,9 +295,30 @@ export default function SongContextMenu() {
               </>
             )}
 
-            {menu.onMinimize && (
+            {menu.onToggleMiniQueue && (
               <>
                 {hasSongs && <div className={SEPARATOR_CLASS} role="separator" />}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={ITEM_CLASS}
+                  onClick={() => run(() => menu.onToggleMiniQueue?.())}
+                >
+                  {menu.miniQueueOpen ? (
+                    <ListX size={15} className="text-zinc-400 flex-shrink-0" />
+                  ) : (
+                    <ListMusic size={15} className="text-zinc-400 flex-shrink-0" />
+                  )}
+                  <span>{menu.miniQueueOpen ? '隐藏正在播放列表' : '显示正在播放列表'}</span>
+                </button>
+              </>
+            )}
+
+            {menu.onMinimize && (
+              <>
+                {hasSongs && !menu.onToggleMiniQueue && (
+                  <div className={SEPARATOR_CLASS} role="separator" />
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -319,7 +339,7 @@ export default function SongContextMenu() {
   return (
     <>
       {menuNode}
-      <SongPropertiesDialog song={propertiesSong} onClose={() => setPropertiesSong(null)} />
+      <SongPropertiesDialog song={propertiesSong} onClose={closeProperties} />
     </>
   )
 }

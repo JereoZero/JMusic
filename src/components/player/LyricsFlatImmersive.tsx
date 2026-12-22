@@ -64,7 +64,6 @@ export default function LyricsFlatImmersive({
   styleSwitcher,
   fontMenuPortal,
 }: LyricsFlatImmersiveProps) {
-  const accentSoft = colord(accent).alpha(0.28).toRgbString()
   const playAccent = colord(accent).lighten(0.26).saturate(0.12).toHex()
 
   return (
@@ -81,25 +80,58 @@ export default function LyricsFlatImmersive({
       style={{
         ...styleVars,
         backgroundColor: palette.canvas,
-        backgroundImage: `radial-gradient(78% 86% at 100% 0%, ${accentSoft} 0%, transparent 60%), radial-gradient(70% 78% at 0% 100%, ${colord(palette.panel).alpha(0.72).toRgbString()} 0%, transparent 64%), linear-gradient(135deg, ${palette.canvas} 0%, ${palette.band} 48%, ${palette.panel} 100%)`,
+        backgroundImage: `radial-gradient(74% 86% at 100% 0%, ${colord(accent).alpha(0.42).toRgbString()} 0%, transparent 62%), radial-gradient(70% 78% at 0% 100%, ${colord(palette.panel).alpha(0.82).toRgbString()} 0%, transparent 66%), linear-gradient(135deg, ${palette.canvas} 0%, ${palette.band} 46%, ${palette.panel} 100%)`,
       }}
     >
-      {/* 0. 平面几何色面：纯色斜切色块 + 细网格，无模糊、无玻璃质感 */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      {/* 0. 动态平面背景：极光色团 + 旋转双环 + 漂移斜切光带 + 点阵，让样式2不再是一张静态海报 */}
+      <div
+        aria-hidden="true"
+        className="lyrics-style2-bg pointer-events-none absolute inset-0 overflow-hidden"
+      >
         <div
-          className="absolute -right-[9vw] top-[8vh] h-[38vw] w-[38vw] rotate-[18deg] opacity-[0.12]"
-          style={{ backgroundColor: accent }}
-        />
-        <div
-          className="absolute -left-[7vw] bottom-[6vh] h-[30vw] w-[30vw] -rotate-[14deg] opacity-[0.09]"
-          style={{ backgroundColor: accent }}
-        />
-        <div
-          className="absolute inset-0 opacity-[0.045]"
+          className="lyrics-style2-aurora lyrics-style2-aurora-a"
           style={{
-            backgroundImage: 'repeating-linear-gradient(90deg, #fff 0 1px, transparent 1px 92px)',
+            background: `radial-gradient(circle at 34% 30%, ${colord(accent).lighten(0.14).alpha(0.56).toRgbString()} 0%, ${colord(accent).alpha(0.26).toRgbString()} 34%, transparent 68%)`,
           }}
         />
+        <div
+          className="lyrics-style2-aurora lyrics-style2-aurora-b"
+          style={{
+            background: `radial-gradient(circle at 60% 42%, ${colord(accent).alpha(0.44).toRgbString()} 0%, ${colord(accent).darken(0.08).alpha(0.2).toRgbString()} 40%, transparent 70%)`,
+          }}
+        />
+        <div
+          className="lyrics-style2-aurora lyrics-style2-aurora-c"
+          style={{
+            background: `radial-gradient(circle at 50% 50%, ${colord(palette.panel).lighten(0.16).alpha(0.72).toRgbString()} 0%, transparent 70%)`,
+          }}
+        />
+        <div
+          className="lyrics-style2-ring lyrics-style2-ring-a"
+          style={{ borderColor: colord(accent).alpha(0.38).toRgbString() }}
+        />
+        <div
+          className="lyrics-style2-ring lyrics-style2-ring-b"
+          style={{ borderColor: colord(accent).alpha(0.24).toRgbString() }}
+        />
+        <div
+          className="lyrics-style2-ring lyrics-style2-ring-c"
+          style={{ borderColor: 'rgba(255,255,255,0.10)' }}
+        />
+        <div
+          className="lyrics-style2-beam lyrics-style2-beam-a"
+          style={{ backgroundColor: accent }}
+        />
+        <div
+          className="lyrics-style2-beam lyrics-style2-beam-b"
+          style={{ backgroundColor: accent }}
+        />
+        <div
+          className="lyrics-style2-beam lyrics-style2-beam-c"
+          style={{ backgroundColor: colord(accent).lighten(0.22).toRgbString() }}
+        />
+        <div className="lyrics-style2-dots" />
+        <div className="lyrics-style2-vignette" />
       </div>
 
       <div className="relative z-10 flex h-full flex-col px-5 pb-2.5 pt-3">

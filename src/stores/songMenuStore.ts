@@ -15,20 +15,30 @@ export interface SongMenuState {
   onRemoveFromPlaylist?: (paths: string[]) => void
   /** mini 模式提供：标题栏隐藏后，在右键菜单底部追加「最小化」 */
   onMinimize?: () => void
+  /** mini 模式提供：显示 / 隐藏专辑底部的「正在播放」列表 */
+  onToggleMiniQueue?: () => void
+  miniQueueOpen?: boolean
 }
 
 interface SongMenuStore {
   menu: SongMenuState | null
   open: (menu: SongMenuState) => void
   close: () => void
+  /** 歌曲属性弹窗独立于菜单存在：原生 mini 右键菜单也能直接唤起 */
+  propertiesSong: Song | null
+  openProperties: (song: Song) => void
+  closeProperties: () => void
 }
 
 export const useSongMenuStore = create<SongMenuStore>((set) => ({
   menu: null,
+  propertiesSong: null,
   open: (menu) => {
-    // 正常列表菜单必须有歌曲；mini 模式无歌曲时仍可弹出仅含「最小化」的菜单
-    if (menu.songs.length === 0 && !menu.onMinimize) return
+    // 正常列表菜单必须有歌曲；mini 模式无歌曲时仍可弹出仅含「最小化 / 正在播放列表」的菜单
+    if (menu.songs.length === 0 && !menu.onMinimize && !menu.onToggleMiniQueue) return
     set({ menu })
   },
   close: () => set({ menu: null }),
+  openProperties: (song) => set({ propertiesSong: song, menu: null }),
+  closeProperties: () => set({ propertiesSong: null }),
 }))

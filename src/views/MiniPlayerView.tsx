@@ -1,12 +1,24 @@
 import { useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Disc3, Heart, Maximize2, MicVocal, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import {
+  Disc3,
+  Heart,
+  ListMusic,
+  Maximize2,
+  MicVocal,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  X,
+} from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
-import { useSongMenuStore } from '../stores/songMenuStore'
+import { useMiniQueueStore } from '../stores/miniQueueStore'
+import { toggleMiniLyricsPanel } from '../stores/miniPanels'
 import { useRetainedSongCover } from '../hooks/useSongCover'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { MINI_RESIZE_HANDLES, type MiniResizeHandle } from '../utils/miniWindowResize'
@@ -16,6 +28,7 @@ import Tooltip from '../components/Tooltip'
 import CrossfadeImage from '../components/CrossfadeImage'
 import PlayModeIcon from '../components/player/PlayModeIcon'
 import { isMacOS, isWindows } from '../utils/platform'
+import { showMiniSongMenu } from '../utils/miniContextMenu'
 import type { PlayMode } from '../types'
 
 /** 与底栏 PlaybackControls 完全一致的四档播放模式：顺序 → 单曲循环 → 随机 → 随机热播 */
@@ -51,6 +64,8 @@ const CONTROL_BTN =
  *
  * 平时只有封面本身；鼠标移上去才浮出歌名、播放控制与一条细进度线。
  * 双击封面或点右上角展开按钮退回正常模式。
+ * 右键使用系统原生菜单，菜单可超出 mini 窗口边界；菜单里可切换专辑底部的
+ * 「正在播放」列表，列表开关与歌词开关一样会被记住。
  *
  * 窗口本身是透明的（见 useMiniWindow），圆角由这里的容器画，
  * 所以圆角之外能透出桌面 —— 看起来就是一张悬浮的专辑图。
@@ -61,12 +76,17 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const playNext = usePlayerStore((s) => s.playNext)
   const playPrev = usePlayerStore((s) => s.playPrev)
+  const playSongAtIndex = usePlayerStore((s) => s.playSongAtIndex)
 
   // 与底栏共用同一套四档播放模式（顺序 / 单曲循环 / 随机 / 随机热播），点击循环切换
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const modeMeta = PLAY_MODE_META[playMode]
   const isModeActive = playMode !== 'list'
+
+  // 「正在播放」列表：直接读取播放队列，点击任意一行即可切歌
+  const queue = usePlayQueueStore((s) => s.queue)
+  const queueIndex = usePlayQueueStore((s) => s.currentIndex)
 
   // 喜欢：与底栏一致，对隐藏歌曲点喜欢时一并取消隐藏（unhideWhenLiked=true）
   const toggleLike = useLibraryStore((s) => s.toggleLike)
@@ -75,15 +95,13 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
 
   const { cover } = useRetainedSongCover(currentSong?.path, 'xlarge')
   const { startResize } = useMiniWindowResize()
-  const openSongMenu = useSongMenuStore((s) => s.open)
 
-  // 右键不弹 WebView 原生菜单（另存为 / 复制图像等），改用歌曲右键菜单；
+  // 右键不弹 WebView 原生菜单（另存为 / 复制图像等），改用可超出 mini 窗口的原生歌曲菜单；
   // Windows mini 标题栏隐藏后，「最小化」也收进这里。
   const handleContextMenu = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
       event.preventDefault()
-      openSongMenu({
-        songs: currentSong ? [currentSong] : [],
+      void showMiniSongMenu(currentSong ?? null, {
         x: event.clientX,
         y: event.clientY,
         ...(isWindows
@@ -99,12 +117,14 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           : {}),
       })
     },
-    [currentSong, openSongMenu]
+    [currentSong]
   )
 
-  // 歌词开关（共享 store，Agent 也能控制）+ 当前行前后各一句（与底栏共用同一套歌词缓存和行索引订阅）
+  // 歌词 / 正在播放列表开关（共享 store，进入 mini 时恢复上次记忆）
   const showLyrics = useMiniLyricsStore((s) => s.open)
-  const toggleLyrics = useMiniLyricsStore((s) => s.toggle)
+  const showQueue = useMiniQueueStore((s) => s.open)
+  // 两个面板互斥；列表优先显示，避免异常状态下互相遮挡
+  const showLyricsOverlay = showLyrics && !showQueue
   const lyricWindow = useCurrentLyricWindow(currentSong?.path, 1)
 
   // 进度线走 ref 直接改 DOM：currentTime 每 100ms 更新一次，
@@ -122,6 +142,25 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     apply()
     return usePlayerStore.subscribe(apply)
   }, [])
+
+  // 打开列表时把当前歌曲滚到可视区域中间
+  const queueListRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!showQueue) return
+    const scrollCurrent = () => {
+      const current = queueListRef.current?.querySelector<HTMLElement>(
+        '[data-queue-current="true"]'
+      )
+      if (current && typeof current.scrollIntoView === 'function') {
+        current.scrollIntoView({ block: 'center' })
+      }
+    }
+    if (typeof window.requestAnimationFrame === 'function') {
+      const frame = window.requestAnimationFrame(scrollCurrent)
+      return () => window.cancelAnimationFrame(frame)
+    }
+    scrollCurrent()
+  }, [showQueue, queueIndex, queue.length])
 
   const title = currentSong?.title || '未在播放'
   const subtitle = currentSong?.artist || ''
@@ -204,7 +243,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={toggleLyrics}
+              onClick={toggleMiniLyricsPanel}
               className={cn(
                 CONTROL_BTN,
                 'pointer-events-auto h-7 w-7 backdrop-blur-sm',
@@ -233,11 +272,15 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           </div>
         </div>
 
-        {/* 开启歌词时控制条上移，给底部三行歌词留出空间 */}
+        {/* 开启歌词时控制条上移，给底部三行歌词留出空间；正在播放列表会盖住底部控制条 */}
         <div
           className={cn(
-            'flex items-center justify-center gap-2 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-            showLyrics ? 'pb-[104px]' : 'pb-4'
+            'flex items-center justify-center gap-2 transition-[padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            showQueue
+              ? 'pointer-events-none pb-4 opacity-0'
+              : showLyricsOverlay
+                ? 'pb-[104px]'
+                : 'pb-4'
           )}
         >
           <Tooltip label={modeMeta.label} description={modeMeta.description} descriptionDelay={500}>
@@ -314,7 +357,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
 
       {/* 三行歌词：开启后常驻在专辑底部（不随 hover 显隐）。
           当前句高亮并允许换行，避免长歌词被截断；上下句弱化显示 */}
-      {showLyrics && (
+      {showLyricsOverlay && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-8 pb-3">
           {lyricWindow.lines.length === 0 ? (
             <p className="text-center text-[12px] font-medium text-white/80 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
@@ -341,6 +384,106 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* 正在播放列表：在专辑底部以半透明抽屉展示，点击行直接切歌 */}
+      {showQueue && (
+        <div
+          data-no-drag
+          className="absolute inset-x-0 bottom-0 z-10 flex max-h-[62%] flex-col overflow-hidden rounded-t-[16px] border-t border-white/15 bg-[rgba(16,16,22,0.92)] shadow-[0_-18px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
+        >
+          <div className="flex h-9 flex-shrink-0 items-center justify-between gap-2 px-3">
+            <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-white/85">
+              <ListMusic size={13} className="flex-shrink-0 text-white/60" />
+              <span className="truncate">正在播放</span>
+              <span className="flex-shrink-0 text-[10px] font-medium tabular-nums text-white/40">
+                {queue.length} 首
+              </span>
+            </div>
+            <button
+              type="button"
+              data-no-drag
+              onClick={() => useMiniQueueStore.getState().setOpen(false)}
+              aria-label="隐藏正在播放列表"
+              title="隐藏正在播放列表"
+              className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div
+            ref={queueListRef}
+            role="list"
+            aria-label="正在播放列表"
+            className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 [scrollbar-width:thin]"
+          >
+            {queue.length === 0 ? (
+              <p className="px-2 py-5 text-center text-[11px] text-white/45">播放队列为空</p>
+            ) : (
+              queue.map((song, index) => {
+                const active =
+                  index === queueIndex || (queueIndex < 0 && song.path === currentSong?.path)
+                return (
+                  <button
+                    key={`${song.path}-${index}`}
+                    type="button"
+                    role="listitem"
+                    data-no-drag
+                    data-queue-current={active ? 'true' : undefined}
+                    onClick={() => void playSongAtIndex(index)}
+                    aria-current={active ? 'true' : undefined}
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                      active ? 'text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
+                    )}
+                    style={
+                      active
+                        ? {
+                            backgroundColor:
+                              'color-mix(in srgb, var(--primary-color) 20%, rgba(255,255,255,0.10))',
+                          }
+                        : undefined
+                    }
+                  >
+                    <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-[10px] font-semibold tabular-nums text-white/40">
+                      {active ? (
+                        <Play
+                          size={9}
+                          fill="currentColor"
+                          style={{ color: primaryColor }}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        index + 1
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={cn(
+                          'block truncate text-[11.5px] leading-tight',
+                          active ? 'font-semibold text-white' : 'font-medium text-white/78'
+                        )}
+                      >
+                        {song.title}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[10px] leading-tight text-white/42">
+                        {song.artist || '未知歌手'}
+                      </span>
+                    </span>
+                    {active && (
+                      <span
+                        className="flex-shrink-0 text-[9px] font-bold tracking-[0.08em]"
+                        style={{ color: primaryColor }}
+                      >
+                        播放中
+                      </span>
+                    )}
+                  </button>
+                )
+              })
+            )}
+          </div>
         </div>
       )}
 
