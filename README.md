@@ -247,6 +247,20 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.4.0 (2026-12-22)
+> 🌌 Background settings expanded to 11 levels with a darker gradient 1 + global gray-text readability + 🎤 lyrics style 3/4 refinements + smooth full-screen song-switch fade + 🪟 sidebar icon/logo alignment
+- 🌌 **Background settings (11 levels)** — 5 album-color gradients plus 5 enlarged blurred covers; gradient 1 is now much darker, the brightest level remains slightly darker than the old gradient 2, and blurred cover 1 is noticeably blurrier; without an album cover the background falls back to theme 1 logo blue
+- 🔤 **Global gray-text readability & theme colors** — gray secondary text is globally brightened in normal mode and brightened further by background brightness in theme modes; blue theme matches the logo blue, neon green is slightly darkened, and solid theme-color buttons stay at full brightness in gradient modes
+- 🪟 **Sidebar alignment** — expanded sidebar icons align with the logo left edge while nav text stays aligned with the JLocal wordmark on macOS / Windows; Windows expanded navigation starts lower to leave breathing room under the logo
+- 🎤 **Lyrics style 4** — removed fine stripes/dots and the blurry top-right blob; added crisp triangle and bar shapes; the current line wraps into 1–3 lines with white glyphs over colored offset layers for clearer strokes; white play/pause icon; borderless dock and larger play button
+- 🎤 **Lyrics style 3 & spacing** — more following lines below the current line; brighter progress-bar time labels and white end dot; exit button and bottom-right style dots keep 16 px clearance from panel corners
+- 🎤 **Full-screen lyrics transition** — song switches now fade old lyrics out, swap after a short delay, and fade new lyrics in slowly; lyric scrolling uses a slower non-bouncy curve
+### v1.3.5 (2026-12-22)
+> 🗣️ Clear “lyrics page” vs “full-screen lyrics” naming in Agent Skill / CLI + 🎨 fixed oversaturated style 3 lyrics + 🪟 whole-window background theme with top-left→bottom-right diagonal gradients and light liquid glass
+- 🗣️ **Lyrics naming boundary** — the normal lyrics page is now called “歌词界面”; the full-window immersive layer with styles 1–4 is “全屏歌词界面”; Agent Skill and CLI help/state wording follow the same distinction
+- 🎨 **Style 3 saturation fix** — accent colors are clamped by HSL saturation and mixed toward white; fixed a 0–100 vs 0–1 HSL saturation check that made the guard almost always true
+- 🪟 **Whole-window background theme** — background settings now apply to the main views, sidebar, player bar and lyrics page together; the 3 gradient levels run diagonally from a dark top-left (32% / 20% / 8% stops) into the album color at the bottom-right
+- 🧊 **Light liquid glass** — gradient levels give settings cards, search fields, Play All button, active sidebar item, player bar and normal lyrics controls translucent surfaces with soft highlights
 ### v1.3.4 (2026-12-22)
 > 💬 Blank-area hint pool expanded to 60 + 🎤 lyric offset now vertical (earlier on top, later below) and remembered per song + 🪟 mini now-playing list moved outside below the cover + 🖱️ hover “try right-click” hint + ▶️ Play All on Local Music + 🌌 7 main-background modes + 🤖 concise Agent Skill replies
 - 💬 **Blank-area hint pool** — added the newly confirmed playful/usage hints (including “我可是win mac双休选手！”), 60 in total; still replaces in place at random and stays ~2.3 s

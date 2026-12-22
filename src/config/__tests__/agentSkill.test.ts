@@ -17,6 +17,20 @@ describe('buildAgentSkillText', () => {
     expect(skill).not.toMatch(/`jlocal-cli /)
   })
 
+  it('明确歌词界面与全屏歌词界面的命名边界与回复示例', () => {
+    const skill = buildAgentSkillText('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
+    expect(skill).toContain('## 界面命名（必须遵守）')
+    expect(skill).toContain('**歌词界面**：普通歌词页')
+    expect(skill).toContain('**全屏歌词界面**：覆盖整个窗口的沉浸歌词层')
+    expect(skill).toContain('「歌词界面已打开」')
+    expect(skill).toContain('「全屏歌词界面已打开，样式 2」')
+    expect(skill).toContain('禁止把普通歌词页说成')
+    // 不再保留「普通模式作用于全屏歌词」这种误导描述
+    expect(skill).not.toContain('普通模式作用于全屏歌词')
+    expect(skill).toContain('打开 / 关闭「歌词界面」')
+    expect(skill).toContain('打开「全屏歌词界面」并切到样式 1 / 2 / 3 / 4')
+  })
+
   it('Windows 路径含空格 / 反斜杠时命令自动加双引号', () => {
     const cliPath = 'C:\\Users\\Jerry Zero\\AppData\\Local\\JlocalMusic\\jlocal-cli.exe'
     const skill = buildAgentSkillText(cliPath)

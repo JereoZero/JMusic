@@ -415,7 +415,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-white/85">
               <ListMusic size={13} className="flex-shrink-0 text-white/60" />
               <span className="truncate">正在播放</span>
-              <span className="flex-shrink-0 text-[10px] font-medium tabular-nums text-white/40">
+              <span className="flex-shrink-0 text-[10px] font-medium tabular-nums text-white/58">
                 {queue.length} 首
               </span>
             </div>
@@ -437,7 +437,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 [scrollbar-width:thin]"
           >
             {queue.length === 0 ? (
-              <p className="px-2 py-5 text-center text-[11px] text-white/45">播放队列为空</p>
+              <p className="px-2 py-5 text-center text-[11px] text-white/62">播放队列为空</p>
             ) : (
               queue.map((song, index) => {
                 const active =
@@ -464,7 +464,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                         : undefined
                     }
                   >
-                    <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-[10px] font-semibold tabular-nums text-white/40">
+                    <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-[10px] font-semibold tabular-nums text-white/58">
                       {active ? (
                         <Play
                           size={9}
@@ -485,7 +485,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                       >
                         {song.title}
                       </span>
-                      <span className="mt-0.5 block truncate text-[10px] leading-tight text-white/42">
+                      <span className="mt-0.5 block truncate text-[10px] leading-tight text-white/58">
                         {song.artist || '未知歌手'}
                       </span>
                     </span>

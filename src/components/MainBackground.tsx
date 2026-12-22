@@ -1,12 +1,12 @@
 import { usePlayerStore } from '../stores/playerStore'
 import { useCoverStore } from '../stores/coverStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useRetainedSongCover } from '../hooks/useSongCover'
 import {
   buildGradientBackground,
   getBlurPreset,
   getMainBackgroundKind,
+  NO_COVER_BACKGROUND_ACCENT,
   type MainBackgroundMode,
 } from '../utils/mainBackground'
 
@@ -38,7 +38,7 @@ function BlurArtLayer({
         className="absolute inset-0"
         style={{
           backgroundImage:
-            buildGradientBackground(accent, baseColor, 'gradient-2') ??
+            buildGradientBackground(accent, baseColor, 'gradient-3') ??
             `linear-gradient(135deg, ${baseColor}, var(--surface-2))`,
         }}
       />
@@ -71,19 +71,20 @@ function BlurArtLayer({
 /**
  * 主界面内容区背景：
  * - default：沿用专辑色推导的纯色底（旧行为）
- * - gradient-1/2/3：在专辑底色上叠 3 档专辑色渐变
- * - blur-1/2/3：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
+ * - gradient-1..5：在专辑底色上叠 5 档专辑色对角渐变
+ * - blur-1..5：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
  */
 export default function MainBackground({ baseColor }: MainBackgroundProps) {
   const mode = useBackgroundStore((s) => s.mode)
   const coverAccent = useCoverStore((s) => s.colors.accent)
-  const primaryColor = useThemeStore(selectPrimaryColor)
-  const accent = coverAccent ?? primaryColor
+  // 没有专辑封面（取不到封面色）时回退默认主题色 1 的 Logo 蓝
+  const accent = coverAccent ?? NO_COVER_BACKGROUND_ACCENT
   const kind = getMainBackgroundKind(mode)
 
   return (
     <div
       aria-hidden="true"
+      data-main-background-kind={kind}
       className="main-background pointer-events-none absolute inset-0 z-0 overflow-hidden"
     >
       <div

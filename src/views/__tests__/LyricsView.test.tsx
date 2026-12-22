@@ -6,6 +6,7 @@ import { useEntityNavStore } from '../../stores/entityNavStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useCoverStore } from '../../stores/coverStore'
+import { useBackgroundStore } from '../../stores/backgroundStore'
 import { albumKeyOfSong } from '../../utils/albums'
 import { artistKeyOfName } from '../../utils/artists'
 import type { Song } from '../../types'
@@ -89,6 +90,19 @@ describe('LyricsView', () => {
 
     fireEvent.click(coverBtn)
     await waitFor(() => expect(mockTogglePlay).toHaveBeenCalledTimes(1))
+  })
+
+  it('渐变 / 模糊背景主题下普通歌词页只叠半透明专辑色，让整屏背景穿透', async () => {
+    useBackgroundStore.setState({ mode: 'gradient-3' })
+    try {
+      render(<LyricsView onClose={vi.fn()} />)
+      await waitFor(() => expect(screen.getByText('这是第一句歌词')).toBeInTheDocument())
+      const bg = document.querySelector('[data-lyrics-background="theme"]') as HTMLElement
+      expect(bg).not.toBeNull()
+      expect(bg.style.backgroundColor).toContain('color-mix')
+    } finally {
+      useBackgroundStore.setState({ mode: 'default' })
+    }
   })
 
   it('歌词字号浮层为平面纯色并参考底边栏深度，随专辑色平滑过渡', async () => {
@@ -756,7 +770,7 @@ describe('LyricsView', () => {
       const switcher = screen.getByRole('group', { name: '放大歌词界面风格' })
       expect(switcher.className).toContain('absolute')
       expect(switcher.className).toContain('right-4')
-      expect(switcher.className).toContain('bottom-28')
+      expect(switcher.className).toContain('bottom-32')
       expect(switcher.className).toContain('flex-col')
       expect(switcher.querySelectorAll('button')).toHaveLength(4)
       // 顶部右侧只保留退出按钮，样式点不再跟它挤在一起
@@ -772,13 +786,19 @@ describe('LyricsView', () => {
         'true'
       )
       const wildPlay = document.querySelector('.lyrics-wild-play') as HTMLElement
-      expect(wildPlay.className).toContain('h-[76px]')
-      expect(wildPlay.className).toContain('w-[76px]')
+      expect(wildPlay.className).toContain('h-[72px]')
+      expect(wildPlay.className).toContain('w-[72px]')
+      expect(wildPlay.style.color).toMatch(/#fff|rgb\(255, 255, 255\)/i)
       expect(document.querySelector('.lyrics-wild-hero')).toBeInTheDocument()
+      // 背景用清晰三角与竖条替换右上角低对比圆环 / 大字标
+      expect(document.querySelector('.lyrics-wild-tri')).toBeInTheDocument()
+      expect(document.querySelector('.lyrics-wild-bars')).toBeInTheDocument()
+      expect(document.querySelector('.lyrics-wild-ring-b')).toBeNull()
+      expect(document.querySelector('.lyrics-wild-mark')).toBeNull()
       // 样式4 的样式点与样式1/2/3 共用同一锚点
       const wildSwitcher = screen.getByRole('group', { name: '放大歌词界面风格' })
       expect(wildSwitcher.className).toContain('right-4')
-      expect(wildSwitcher.className).toContain('bottom-28')
+      expect(wildSwitcher.className).toContain('bottom-32')
       expect(wildSwitcher.className).toContain('flex-col')
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')

@@ -15,10 +15,19 @@ interface ProgressBarProps {
   accentColor?: string
   /** minimal：只显示一条细线（样式2 平面歌词用），隐藏时间文字、滑块与终点圆点 */
   variant?: 'default' | 'minimal'
+  /** light：歌词 / 玻璃底栏使用，提亮时间文字与终点圆点，避免深灰看不清 */
+  tone?: 'default' | 'light'
 }
 
-function ProgressBar({ duration, onSeek, accentColor, variant = 'default' }: ProgressBarProps) {
+function ProgressBar({
+  duration,
+  onSeek,
+  accentColor,
+  variant = 'default',
+  tone = 'default',
+}: ProgressBarProps) {
   const isMinimal = variant === 'minimal'
+  const isLightTone = tone === 'light'
   const progressRef = useRef<HTMLDivElement>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [displayTime, setDisplayTime] = useState(0)
@@ -291,7 +300,12 @@ function ProgressBar({ duration, onSeek, accentColor, variant = 'default' }: Pro
   return (
     <div className={cn('w-full flex items-center', isMinimal ? 'gap-0' : 'gap-2')}>
       {!isMinimal && (
-        <span className="text-[11px] text-zinc-500 w-10 text-right select-none tabular-nums">
+        <span
+          className={cn(
+            'text-[11px] w-10 text-right select-none tabular-nums',
+            isLightTone ? 'text-white/78 font-medium' : 'text-zinc-500'
+          )}
+        >
           {formatDuration(displayTime)}
         </span>
       )}
@@ -342,13 +356,20 @@ function ProgressBar({ duration, onSeek, accentColor, variant = 'default' }: Pro
           {!isMinimal && (
             <div
               className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full"
-              style={{ backgroundColor: 'var(--surface-3)' }}
+              style={{
+                backgroundColor: isLightTone ? 'rgba(255, 255, 255, 0.68)' : 'var(--surface-3)',
+              }}
             />
           )}
         </div>
       </div>
       {!isMinimal && (
-        <span className="text-[11px] text-zinc-500 w-10 select-none tabular-nums">
+        <span
+          className={cn(
+            'text-[11px] w-10 select-none tabular-nums',
+            isLightTone ? 'text-white/78 font-medium' : 'text-zinc-500'
+          )}
+        >
           {formatDuration(duration)}
         </span>
       )}

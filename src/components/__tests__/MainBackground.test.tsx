@@ -27,6 +27,10 @@ describe('MainBackground', () => {
   it('默认模式只渲染纯色底，不叠加渐变/模糊层', () => {
     const { container } = render(<MainBackground baseColor="#121212" />)
     expect(container.querySelector('[data-background-mode]')).toBeNull()
+    expect(container.querySelector('[data-main-background-kind]')).toHaveAttribute(
+      'data-main-background-kind',
+      'default'
+    )
   })
 
   it('渐变模式渲染专辑色渐变层', () => {
@@ -34,8 +38,12 @@ describe('MainBackground', () => {
     const { container } = render(<MainBackground baseColor="#121212" />)
     const layer = container.querySelector('[data-background-mode="gradient-3"]') as HTMLElement
     expect(layer).not.toBeNull()
-    expect(layer.style.backgroundImage).toContain('linear-gradient')
+    expect(layer.style.backgroundImage).toContain('linear-gradient(135deg')
     expect(layer.style.backgroundImage).toContain('color-mix')
+    expect(container.querySelector('[data-main-background-kind]')).toHaveAttribute(
+      'data-main-background-kind',
+      'gradient'
+    )
   })
 
   it('模糊模式放大并模糊专辑图，按档位应用对应 blur 半径', () => {
@@ -46,6 +54,6 @@ describe('MainBackground', () => {
     const blurred = layer.querySelector('.bg-cover') as HTMLElement
     expect(blurred.style.backgroundImage).toContain('data:image/jpeg;base64,QUJD')
     expect(blurred.style.filter).toContain('blur(46px)')
-    expect(blurred.style.transform).toContain('scale(1.36)')
+    expect(blurred.style.transform).toContain('scale(1.28)')
   })
 })

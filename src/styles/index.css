@@ -169,6 +169,10 @@ html.platform-windows .sidebar-shell[data-sidebar-collapsed='true'] .sidebar-log
   padding-bottom: 0;
   margin-bottom: 12px;
 }
+/* Windows 展开侧栏：Logo 与「我喜欢」之间多留一点呼吸空间 */
+html.platform-windows .sidebar-shell[data-sidebar-collapsed='false'] .sidebar-nav-primary {
+  margin-top: 12px;
+}
 html.platform-windows .view-subheader {
   padding-top: 6px;
   padding-bottom: 4px;
@@ -181,6 +185,15 @@ html.platform-windows .lyrics-normal-top-controls,
 html.platform-windows .lyrics-immersive-top-controls,
 html.platform-windows .lyrics-flat-top-controls {
   top: 44px;
+}
+html.platform-windows .lyrics-immersive-top-controls.lyrics-fx-top-controls {
+  top: 44px;
+  right: 36px;
+}
+/* 样式3：退出按钮与歌词面板的右上圆角保持 16px 呼吸，不再压在圆角弧线上 */
+.lyrics-immersive-top-controls.lyrics-fx-top-controls {
+  top: 28px;
+  right: 36px;
 }
 html.platform-windows .lyrics-windows-header {
   margin-top: 24px;
@@ -1192,17 +1205,13 @@ html.mini-mode body {
 
 .lyrics-fx-hero-line {
   transform-origin: left center;
-  animation: lyrics-fx-hero-in 460ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation: lyrics-fx-hero-in 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes lyrics-fx-hero-in {
   0% {
     opacity: 0;
-    transform: translateY(22px) skewX(-5deg);
-  }
-  55% {
-    opacity: 1;
-    transform: translateY(-4px) skewX(1.2deg);
+    transform: translateY(14px) skewX(-2deg);
   }
   100% {
     opacity: 1;
@@ -1834,8 +1843,9 @@ html.mini-mode body {
 }
 
 .lyrics-fx-ghost-a {
-  color: var(--lyrics-accent);
-  opacity: 0.62;
+  /* 混入白色压低荧光感：高饱和封面下回声也只保留柔和色散 */
+  color: color-mix(in srgb, var(--lyrics-accent) 58%, #ffffff);
+  opacity: 0.56;
   filter: blur(2.6px);
   transform: translate(-0.058em, 0.032em);
   animation: lyrics-fx-drift-a 5.2s ease-in-out infinite alternate;
@@ -1843,8 +1853,9 @@ html.mini-mode body {
 
 .lyrics-fx-ghost-b {
   color: transparent;
-  -webkit-text-stroke: 1.25px var(--lyrics-accent-2, rgba(255, 255, 255, 0.78));
-  opacity: 0.62;
+  -webkit-text-stroke: 1.25px
+    color-mix(in srgb, var(--lyrics-accent-2, rgba(255, 255, 255, 0.78)) 52%, #ffffff);
+  opacity: 0.56;
   filter: blur(0.3px);
   transform: translate(0.06em, -0.036em);
   animation: lyrics-fx-drift-b 6.6s ease-in-out infinite alternate;
@@ -1855,12 +1866,12 @@ html.mini-mode body {
   background-image: linear-gradient(
     100deg,
     #ffffff 0%,
-    #ffffff 12%,
-    var(--lyrics-accent) 28%,
+    #ffffff 14%,
+    color-mix(in srgb, var(--lyrics-accent) 56%, #ffffff) 30%,
     #ffffff 44%,
-    var(--lyrics-accent-2) 58%,
+    color-mix(in srgb, var(--lyrics-accent-2) 46%, #ffffff) 58%,
     #ffffff 72%,
-    var(--lyrics-accent-3) 84%,
+    color-mix(in srgb, var(--lyrics-accent-3) 46%, #ffffff) 84%,
     #ffffff 100%
   );
   background-size: 280% 100%;
@@ -2189,18 +2200,14 @@ html.mini-mode body {
 
 .lyrics-style2-hero-line {
   transform-origin: center center;
-  animation: lyrics-style2-hero-in 560ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+  animation: lyrics-style2-hero-in 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
 @keyframes lyrics-style2-hero-in {
   0% {
     opacity: 0;
-    transform: translateY(18px) scale(0.94);
-  }
-  58% {
-    opacity: 1;
-    transform: translateY(-3px) scale(1.012);
+    transform: translateY(14px) scale(0.96);
   }
   100% {
     opacity: 1;
@@ -2417,43 +2424,41 @@ html.mini-mode body {
   opacity: 0.7;
   animation: lyrics-wild-ring 14s ease-in-out infinite alternate;
 }
-.lyrics-wild-ring-b {
-  left: auto;
-  right: -9%;
-  top: -22%;
-  bottom: auto;
-  width: 30vw;
-  height: 30vw;
-  border-width: clamp(14px, 2.2vw, 36px);
-  opacity: 0.55;
-}
-.lyrics-wild-stripes {
+.lyrics-wild-tri {
   position: absolute;
-  inset: -30% -10%;
-  opacity: 0.9;
-  animation: lyrics-wild-stripes 9s linear infinite;
-}
-.lyrics-wild-dots {
-  position: absolute;
-  left: 4%;
-  top: 18%;
-  width: 30vw;
-  height: 24vh;
-  background-size: 18px 18px;
-  opacity: 0.75;
-}
-.lyrics-wild-mark {
-  position: absolute;
-  right: 1vw;
-  top: 3vh;
-  font-family: 'JLocal Smiley Sans', sans-serif;
-  font-size: clamp(180px, 28vw, 520px);
-  font-weight: 900;
-  line-height: 0.78;
-  letter-spacing: -0.08em;
-  transform: rotate(-6deg);
+  right: -2%;
+  top: -4%;
+  width: 34vw;
+  height: 36vw;
+  min-width: 360px;
+  min-height: 360px;
+  clip-path: polygon(100% 0, 100% 100%, 0 0);
+  transform: rotate(4deg);
   pointer-events: none;
-  user-select: none;
+}
+.lyrics-wild-tri-deep {
+  right: 9%;
+  top: 2%;
+  width: 22vw;
+  height: 22vw;
+  min-width: 220px;
+  min-height: 220px;
+  transform: rotate(-8deg);
+}
+.lyrics-wild-bars {
+  position: absolute;
+  right: 5.5%;
+  bottom: 21%;
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(10px, 1vw, 18px);
+  height: clamp(140px, 22vh, 240px);
+  transform: rotate(-12deg);
+  pointer-events: none;
+}
+.lyrics-wild-bars > span {
+  display: block;
+  width: clamp(16px, 1.8vw, 30px);
 }
 .lyrics-wild-fade {
   -webkit-mask-image: linear-gradient(
@@ -2468,28 +2473,21 @@ html.mini-mode body {
 .lyrics-wild-hero {
   font-family: var(--hero-font, 'JLocal Smiley Sans', sans-serif);
   font-weight: 900;
-  line-height: 0.86;
-  letter-spacing: -0.055em;
+  line-height: 0.9;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+  word-break: break-word;
   transform: rotate(var(--hero-rotate, -3deg));
-  transform-origin: 50% 55%;
-  animation: lyrics-wild-hero-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: 50% 50%;
+  animation: lyrics-wild-hero-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.lyrics-wild-hero-shadow {
-  color: var(--lyrics-accent, #fff);
-  opacity: 0.95;
-  font-weight: 900;
-  line-height: 0.86;
-  letter-spacing: -0.055em;
-  transform: translate(0.055em, 0.06em);
-  z-index: 0;
-  pointer-events: none;
-  user-select: none;
-}
+/* 白色主字形 + 彩色偏移层：叠层用彩色区分笔画，不再出现三层白字糊在一起 */
 .lyrics-wild-hero-main {
   color: #fff;
   text-shadow:
-    0.012em 0.012em 0 rgba(255, 255, 255, 0.95),
-    0 0 0.28em rgba(0, 0, 0, 0.28);
+    0.05em 0.04em 0 var(--wild-shadow, #1e3a5f),
+    0.092em 0.074em 0 var(--wild-shadow-deep, #0d1b2c),
+    0 0.01em 0.04em rgba(0, 0, 0, 0.35);
 }
 .lyrics-wild-lyrics {
   background: transparent;
@@ -2498,9 +2496,13 @@ html.mini-mode body {
   overflow: visible;
 }
 .lyrics-wild-dock {
-  border-top: 2px solid rgba(255, 255, 255, 0.14);
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.26), rgba(0, 0, 0, 0.12));
-  padding-inline: 12px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+/* 斜切右边缘的整块色带：无外边框、无圆角，靠色块本身与硬偏移建立狂野平面感 */
+.lyrics-wild-dock-main {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 20px) 100%, 0 100%);
 }
 .lyrics-wild-play {
   border: 0;
@@ -2513,7 +2515,7 @@ html.mini-mode body {
   margin-bottom: 6px;
 }
 .lyrics-liquid-fx .lyrics-fx-idle-line {
-  opacity: 0.72;
+  opacity: 0.86;
 }
 
 @keyframes lyrics-wild-slab-a {
@@ -2540,18 +2542,10 @@ html.mini-mode body {
     transform: translate3d(2%, -2%, 0) scale(1.05);
   }
 }
-@keyframes lyrics-wild-stripes {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(40px, 40px, 0);
-  }
-}
 @keyframes lyrics-wild-hero-in {
   from {
-    opacity: 0.35;
-    transform: rotate(var(--hero-rotate, -3deg)) translateY(0.08em) scale(0.97);
+    opacity: 0;
+    transform: rotate(var(--hero-rotate, -3deg)) translateY(0.06em) scale(0.985);
   }
   to {
     opacity: 1;
@@ -2561,8 +2555,162 @@ html.mini-mode body {
 @media (prefers-reduced-motion: reduce) {
   .lyrics-wild-slab,
   .lyrics-wild-ring,
-  .lyrics-wild-stripes,
   .lyrics-wild-hero {
     animation: none;
   }
+}
+
+/* ============================================================
+   整屏背景主题（渐变 / 放大模糊专辑图）
+   - 背景层铺满整个正常界面：侧栏、底栏、歌词界面改为透明玻璃，让背景真正穿透
+   - 渐变档位额外加入轻量液态玻璃：半透明表面、折射模糊、顶部高光边与玻璃按钮
+   ============================================================ */
+.main-bg-theme-shell {
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 56%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 46%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 58%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 68%, transparent);
+  --hairline: rgba(255, 255, 255, 0.14);
+}
+
+.main-bg-theme-shell .sidebar-shell,
+.main-bg-theme-shell [data-player-bar] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 52%, transparent) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
+  backdrop-filter: blur(24px) saturate(130%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.main-bg-theme-shell .setting-card {
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+  backdrop-filter: blur(18px) saturate(125%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.main-bg-theme-shell .view-search-surface {
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 58%, transparent) !important;
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 70%, transparent) !important;
+}
+
+.main-bg-theme-shell .view-search-surface input {
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.main-bg-gradient-shell {
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 42%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 34%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 46%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 58%, transparent);
+  --hairline: rgba(255, 255, 255, 0.18);
+}
+
+.main-bg-gradient-shell .sidebar-shell,
+.main-bg-gradient-shell [data-player-bar] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 30%, transparent) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(150%);
+  backdrop-filter: blur(32px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.main-bg-gradient-shell .setting-card {
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(255, 255, 255, 0.015) 42%,
+    transparent 100%
+  );
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  backdrop-filter: blur(24px) saturate(145%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 22px 46px -32px rgba(0, 0, 0, 0.6);
+}
+
+.main-bg-gradient-shell .view-search-surface {
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 42%, transparent) !important;
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 56%, transparent) !important;
+}
+
+.main-bg-gradient-shell .view-search-surface input {
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* 主操作按钮 / 底栏播放键 / 当前侧栏项：保持主题色与默认模式同样明亮，仅叠玻璃高光 */
+.main-bg-gradient-shell .play-all-pill,
+.main-bg-gradient-shell .pb-btn-play {
+  background-color: var(--primary-color) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  backdrop-filter: blur(18px) saturate(155%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+    0 12px 28px -16px color-mix(in srgb, var(--primary-color) 82%, transparent) !important;
+}
+
+.main-bg-gradient-shell .sidebar-nav-item[aria-current='page'] {
+  background-color: var(--primary-color) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  backdrop-filter: blur(20px) saturate(155%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 10px 24px -12px color-mix(in srgb, var(--primary-color) 75%, transparent) !important;
+}
+
+.main-bg-gradient-shell .m3-state:hover::before,
+.main-bg-gradient-shell .pb-btn:hover::before {
+  backdrop-filter: blur(4px);
+}
+
+.main-bg-gradient-shell .lyrics-normal-top-controls .m3-state {
+  color: rgba(255, 255, 255, 0.82);
+  background-color: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* -------------------------------------------------------------------------- */
+/* 灰度文字提亮：常规模式也保证次要文字对比度；整屏主题按封面亮度再分档提亮   */
+/* -------------------------------------------------------------------------- */
+.text-zinc-700 {
+  color: rgba(255, 255, 255, 0.48);
+}
+.text-zinc-600 {
+  color: rgba(255, 255, 255, 0.62);
+}
+.text-zinc-500 {
+  color: rgba(255, 255, 255, 0.74);
+}
+.text-zinc-400 {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.main-bg-theme-shell .text-zinc-600 {
+  color: rgba(255, 255, 255, 0.64) !important;
+}
+.main-bg-theme-shell .text-zinc-500 {
+  color: rgba(255, 255, 255, 0.76) !important;
+}
+.main-bg-theme-shell .text-zinc-400 {
+  color: rgba(255, 255, 255, 0.86) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='mid'] .text-zinc-600 {
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='mid'] .text-zinc-500 {
+  color: rgba(255, 255, 255, 0.84) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='mid'] .text-zinc-400 {
+  color: rgba(255, 255, 255, 0.91) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='bright'] .text-zinc-600 {
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='bright'] .text-zinc-500 {
+  color: rgba(255, 255, 255, 0.89) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='bright'] .text-zinc-400 {
+  color: rgba(255, 255, 255, 0.95) !important;
 }

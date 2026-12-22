@@ -1035,7 +1035,7 @@ JlocalMusic 未启动时，CLI 会自动唤起应用并等待界面与曲库就�
   jlocal-cli albums open <专辑> [--artist 歌手] 进入并停留在该专辑详情界面
   jlocal-cli sidebar collapse | expand | toggle 收起 / 展开 / 切换左侧栏（等同点击侧栏底部按钮）
   jlocal-cli queue open | close | toggle        打开 / 关闭 / 切换播放队列面板（不改队列内容；mini 中打开会先退出 mini）
-  jlocal-cli locate                             定位到正在播放（歌曲 / 专辑 / 歌手 / 歌单；mini、全屏歌词、设置页不可用）
+  jlocal-cli locate                             定位到正在播放（歌曲 / 专辑 / 歌手 / 歌单；mini、全屏歌词界面、设置页不可用）
 
 播放控制
   jlocal-cli play song <歌曲ID>                 只播放指定歌曲（队列替换为这一首）
@@ -1056,8 +1056,8 @@ JlocalMusic 未启动时，CLI 会自动唤起应用并等待界面与曲库就�
   jlocal-cli mode next                          按 顺序→单曲循环→随机→随机热播 循环切换
 
 界面模式
-  jlocal-cli lyrics open | close                打开 / 关闭歌词（mini 中作用于 mini 歌词，不退出 mini）
-  jlocal-cli lyrics style <1|2|3|4>             打开全屏歌词并切到样式 1 / 2 / 3 / 4（会退出 mini）
+  jlocal-cli lyrics open | close                打开 / 关闭歌词界面（普通歌词页；mini 中作用于 mini 歌词，不退出 mini）
+  jlocal-cli lyrics style <1|2|3|4>             打开全屏歌词界面并切到样式 1 / 2 / 3 / 4（会退出 mini）
   jlocal-cli mini enter | exit                  进入 / 退出 mini 模式
   jlocal-cli mini lyrics on | off               打开 / 关闭 mini 专辑底部歌词（on 会自动进入 mini）
 

@@ -447,7 +447,7 @@ export default function LyricsWindowsImmersive({
 
               <div className="mt-2 flex min-w-0 items-center gap-2">
                 <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.18] bg-white/[0.035] px-3 text-[11px] text-white/62">
-                  <span className="flex-shrink-0 tracking-[0.14em] text-white/40">专辑</span>
+                  <span className="flex-shrink-0 tracking-[0.14em] text-white/58">专辑</span>
                   <span aria-hidden="true" className="h-3 w-px flex-shrink-0 bg-white/18" />
                   {albumRaw ? (
                     <button
@@ -493,7 +493,7 @@ export default function LyricsWindowsImmersive({
                 <span aria-hidden="true" className="text-white/22">
                   ·
                 </span>
-                <span className="text-[10px] tabular-nums tracking-[0.08em] text-white/45">
+                <span className="text-[10px] tabular-nums tracking-[0.08em] text-white/60">
                   {formatDuration(duration)}
                 </span>
               </div>
@@ -589,7 +589,12 @@ export default function LyricsWindowsImmersive({
             </div>
             <span aria-hidden="true" className="h-6 w-px flex-shrink-0 bg-white/15" />
             <div className="lyrics-dock-progress min-w-0 flex-1">
-              <ProgressBar duration={duration} onSeek={onSeek} accentColor={playAccent} />
+              <ProgressBar
+                duration={duration}
+                onSeek={onSeek}
+                accentColor={playAccent}
+                tone="light"
+              />
             </div>
           </div>
 

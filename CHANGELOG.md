@@ -2,6 +2,33 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.4.0 (2026-12-22)
+
+> 背景设置扩展为 11 档（渐变 1 更黑）、全局灰字提亮；侧栏图标与 Logo 对齐；歌词样式 3 / 4 视觉与底栏收口；全屏歌词切歌改慢速淡入淡出；版本升至 1.4.0
+
+### ✨ 优化
+
+- **背景设置 11 档**：`mainBackground.ts` 改为 `default` + `gradient-1..5` + `blur-1..5`，共 11 个选项；渐变暗部混合 `46/32/28/24/20%`、暗部终点 `52/34/24/14/6%`、右下专辑色混合 `20/25/29/33/37%`，整体比旧 3 档更暗，渐变 1 进一步压黑（`darkMix 46`、暗部终点 52%、右下专辑色 14%、glow 2）、渐变 5 仍比旧渐变 2 略暗；模糊封面 5 档 `scale 1.18→1.66`、`blur 34→92px`、亮度 `0.94→0.70`、遮罩与 tint 逐档加强，封面 1 由旧 24px 提高到 34px
+- **全局灰字提亮与无封面回退**：`index.css` 对 `text-zinc-700/600/500/400` 全局提亮（0.48 / 0.62 / 0.74 / 0.85 白），常规模式不再发暗；`App.tsx` 订阅封面主色 `coverAccent` 按 HSL 亮度写 `data-main-bg-tone`，主题壳内再按 `dark/mid/bright` 分档提亮（0.64/0.76/0.86 → 0.80/0.89/0.95）；歌词 / mini 低透明度次要文字同步提亮；无专辑封面背景回退 `NO_COVER_BACKGROUND_ACCENT = THEMES.blue.primary`
+- **主题色与实色按钮**：`themes.ts` 的蓝色主色由 `#00A8FF` 改为与 Logo 一致的 `#44A8FC`，荧光绿由 `#2DD32A` 压暗为 `#2AB52D`；渐变模式下 `play-all-pill`、`pb-btn-play` 与侧栏选中项强制使用实色 `var(--primary-color)`，不再因半透明表面变暗
+- **侧栏对齐**：`Sidebar.tsx` 展开态 `NavItem` 改为 `gap-[35px] pl-px pr-4`：图标左缘与 Logo 左缘对齐，文字左缘仍与 `JLocal` 字标对齐；`index.css` 为 Windows 展开态主导航增加 `margin-top: 12px`，从「我喜欢」开始下移留白
+- **歌词样式 4（狂野平面）**：`LyricsWildImmersive.tsx` 去掉细纹 / 点阵与右上角低对比圆环 / 大 JL 字标，改为斜切色块 + 清晰三角 + 竖条 + 粗描边圆环；`lyricsLayout.ts` 新增 `computeStyle4HeroLayout`，当前句按长度折叠成 1–3 行并按宽高计算字号（46–920px）；当前句改白色主字形 + 两档彩色偏移层（按专辑色相派生、低饱和封面回退蓝色）区分笔画；上下文行提亮（过去 42%、后续 56%）；播放 / 暂停图标改白色；底栏为无边框无背景斜切色带，封面 56×56、播放键 72×72、切歌 44×44；`.lyrics-wild-hero` 入场动画放缓到 480ms 无回弹曲线
+- **歌词样式 3 与控件间距**：`STYLE3_NEXT_LINES = 7`、`STYLE3_IDLE_LINES = 8`，当前句下方补足后续歌词并放缓远端行衰减（最低 0.55）；`ProgressBar` 新增 `tone="light"`：时间文字改 `text-white/78`、终点圆点改 `rgba(255,255,255,0.68)`，解决样式 3 底栏时间看不清与黑点；退出按钮收进面板内 `top 28px / right 36px`（Windows `top 44px`），样式点固定在 `right-9 bottom-24`（距圆角 16px）；样式 1 右侧内边距改为 `max(5.5vw, 88px)`，样式 2 / 3 / 4 同步增加右内边距避让样式点
+- **全屏歌词切歌过渡**：`LyricsView.tsx` 切歌检测到旧歌词后先让歌词层淡出 200ms，延迟 `LYRICS_SONG_SWAP_FADE_MS = 240ms` 再替换新歌词，并按 650ms 无回弹曲线淡入；歌词滚动 transition 由 `0.78s`（回弹曲线）改为 `0.95s cubic-bezier(0.22,1,0.36,1)`，切歌先清零位移避免从上一首位置滑入；样式 2 / 3 当前句入场动画同步改无回弹缓动
+- **测试与版本**：更新 `mainBackground.test.ts`（11 档 / 渐变 1 暗部终点 52% / 模糊单调）、`lyricsLayout.test.ts`（样式 3 行数与样式 4 hero 布局）、`SettingsView.test.tsx`（11 个背景按钮）、`LyricsView.test.tsx`（样式点、样式 4 控件尺寸 / 白色播放图标 / 清晰背景形状）、`MainBackground.test.tsx`；全量 Vitest 82 文件 / 714 项通过；版本号升至 1.4.0（同步 package / lock、tauri.conf、Cargo.toml / Cargo.lock、config、SettingsView 版本历史、CHANGELOG / README / README-zh / WINDOWS-BUILD 与本地 docs）
+
+## v1.3.5 (2026-12-22)
+
+> Agent Skill / CLI 明确「歌词界面」与「全屏歌词界面」命名边界；修复歌词样式 3 高饱和配色刺眼；背景设置升级为整屏主题（侧栏 / 底栏 / 歌词界面同步生效），渐变改为左上暗 → 右下专辑色的整体对角渐变并加入轻量液态玻璃
+
+### ✨ 优化
+
+- **界面命名边界（Agent Skill / CLI）**：`src/config/agentSkill.ts` 新增「界面命名（必须遵守）」：普通歌词页称「歌词界面」，覆盖全窗口、分样式 1–4 的沉浸层称「全屏歌词界面」；`lyrics open` 回复「歌词界面已打开」，`lyrics style N` 回复「全屏歌词界面已打开，样式 N」，禁止「全屏歌词已打开，样式 2，正常界面」这类混用；`jlocal-cli.rs` 帮助文案与状态字段 `ui.lyrics_style` 同步更新
+- **歌词样式 3 高饱和修复**：新增 `src/utils/lyricsAccent.ts`（`calmLyricsAccent` / `calmLyricsSecondaryAccent`，按 HSL 饱和度上限压色相、保留明度；colord 的 `toHsl()` 为 0–100 刻度）；修正 `LyricsView` 中 `albumBase.toHsl().s >= 0.06` 应为 `>= 6` 的刻度错误，`immersiveAccent` 上限 0.6，辅助 accent 上限 0.48、文字 0.5、播放按钮 0.56，glow alpha 0.36→0.30；`index.css` 的 `.lyrics-fx-main` / ghost 改为 `color-mix(in srgb, accent N%, #ffffff)` 混白并降低 ghost 不透明度
+- **整屏背景主题**：`main-bg-theme-shell` / `main-bg-gradient-shell` 挂到正常 shell 根节点，`useAlbumSurfaceTheme` 新增 `--theme-surface-0..3` 表面色别名；侧栏、底栏、设置卡片、搜索框、播放全部按钮、侧栏选中项与普通歌词页统一使用半透明表面 + `backdrop-filter` 轻玻璃；普通歌词页背景层按模式切换 solid / theme（`data-lyrics-background`）
+- **对角渐变 3 档重做**：`mainBackground.ts` 的 3 档渐变统一为 `linear-gradient(135deg, dark 0%, start …, mid …, end 100%)`，去掉中央 50% 的暗色停靠；暗部结束位置 `gradient-1/2/3 = 32% / 20% / 8%`，三档差异为左上暗部逐步收紧、右下专辑色逐步铺开
+- **测试与版本**：新增 `lyricsAccent.test.ts`；更新 `mainBackground.test.ts`（135deg、无 50% 暗停、暗部终点 32/20/8）、`MainBackground.test.tsx`（data 属性）、`useAlbumSurfaceTheme.test.tsx`（表面别名写入 / 清理）、`LyricsView.test.tsx`（渐变主题穿透）、`agentSkill.test.ts` / `SettingsView.test.tsx`（命名与 Skill 文案）；版本号升至 1.3.5（同步 package / lock、tauri.conf、Cargo.toml / Cargo.lock、config、SettingsView 版本历史、CHANGELOG / README / README-zh / WINDOWS-BUILD 与本地 docs）
+
 ## v1.3.4 (2026-12-22)
 
 > 空白右键提示池扩充至 60 条；歌词偏移改为上「提前」下「延后」并按单曲记忆；mini「正在播放」列表移到专辑框外下方；有右键菜单区域悬停提示「试一下右键」；本地音乐新增「播放全部」；设置 → 通用新增 7 档主界面背景（默认 + 3 档专辑色渐变 + 3 档放大模糊封面）；Agent Skill 补充简洁回复要求

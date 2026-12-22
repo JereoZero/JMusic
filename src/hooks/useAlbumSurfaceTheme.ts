@@ -9,6 +9,11 @@ export interface AlbumSurfaceVars {
   '--surface-3': string
   '--scrim': string
   '--scrim-soft': string
+  /** 不透明的专辑表面色备份：整屏背景主题据此派生半透明玻璃表面，避免变量自引用 */
+  '--theme-surface-0': string
+  '--theme-surface-1': string
+  '--theme-surface-2': string
+  '--theme-surface-3': string
 }
 
 /**
@@ -22,13 +27,20 @@ export function deriveAlbumSurfaceVars(base: string): AlbumSurfaceVars {
     return deriveAlbumSurfaceVars(DEFAULT_PLAYER_BAR_SURFACE)
   }
   const hex = parsed.toHex()
+  const surface0 = parsed.darken(0.03).toHex()
+  const surface2 = parsed.lighten(0.04).toHex()
+  const surface3 = parsed.lighten(0.075).toHex()
   return {
-    '--surface-0': parsed.darken(0.03).toHex(),
+    '--surface-0': surface0,
     '--surface-1': hex,
-    '--surface-2': parsed.lighten(0.04).toHex(),
-    '--surface-3': parsed.lighten(0.075).toHex(),
+    '--surface-2': surface2,
+    '--surface-3': surface3,
     '--scrim': parsed.darken(0.02).alpha(0.72).toRgbString(),
     '--scrim-soft': parsed.darken(0.02).alpha(0.35).toRgbString(),
+    '--theme-surface-0': surface0,
+    '--theme-surface-1': hex,
+    '--theme-surface-2': surface2,
+    '--theme-surface-3': surface3,
   }
 }
 
@@ -39,6 +51,10 @@ const SURFACE_VAR_KEYS: Array<keyof AlbumSurfaceVars> = [
   '--surface-3',
   '--scrim',
   '--scrim-soft',
+  '--theme-surface-0',
+  '--theme-surface-1',
+  '--theme-surface-2',
+  '--theme-surface-3',
 ]
 
 /**

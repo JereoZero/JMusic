@@ -45,6 +45,13 @@ import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
 import { useMiniLyricsStore } from './stores/miniLyricsStore'
 import { restoreMiniPanels, suspendMiniPanels } from './stores/miniPanels'
 import { useMiniQueueStore } from './stores/miniQueueStore'
+import { useBackgroundStore } from './stores/backgroundStore'
+import {
+  getBackgroundTone,
+  getMainBackgroundKind,
+  NO_COVER_BACKGROUND_ACCENT,
+  NO_COVER_BACKGROUND_BASE,
+} from './utils/mainBackground'
 import { HOTKEYS } from './config/hotkeys'
 import { requestNavigateBack, requestNavigateForward } from './utils/navigationEvents'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
@@ -260,10 +267,17 @@ function AppContent() {
   const fetchHiddenPaths = useLibraryStore((s) => s.fetchHiddenPaths)
 
   // C8 修复：订阅全局 coverStore 获取背景色，避免 4 处独立调用 useSongCover+useAlbumColor
-  const mainBgColor = useCoverStore((s) => s.colors.main) ?? 'var(--surface-0)'
+  const coverAccent = useCoverStore((s) => s.colors.accent)
+  const mainBgColor = useCoverStore((s) => s.colors.main) ?? NO_COVER_BACKGROUND_BASE
   // 边缘（侧栏 / 底栏）也跟着专辑变色，但亮度比内容区更低一档，避免和内容抢视线
   const sidebarBgColor = useCoverStore((s) => s.colors.sidebar) ?? undefined
   const playerBarBgColor = useCoverStore((s) => s.colors.playerBar) ?? undefined
+  // 背景设置是整屏主题：渐变 / 模糊档位下侧栏、底栏、歌词界面一起透出整屏背景
+  const backgroundMode = useBackgroundStore((s) => s.mode)
+  const backgroundKind = getMainBackgroundKind(backgroundMode)
+  const isThemeBackground = backgroundKind !== 'default'
+  // 随封面强调色亮度给整屏主题切换灰度文字提亮档位（避免亮背景上灰字看不见）
+  const backgroundTone = getBackgroundTone(coverAccent ?? NO_COVER_BACKGROUND_ACCENT)
 
   // 初始化主题
   useTheme()
@@ -1100,7 +1114,12 @@ function AppContent() {
         {/* 正常模式整层：进入 mini 时先淡出缩小，退出 mini 后等窗口恢复完成再弹性入场 */}
         {showNormalShell && (
           <div
-            className={`relative flex-1 min-h-0 flex flex-col ${normalShellMotion}`}
+            className={`relative flex-1 min-h-0 flex flex-col ${normalShellMotion} ${
+              isThemeBackground ? 'main-bg-theme-shell' : ''
+            } ${backgroundKind === 'gradient' ? 'main-bg-gradient-shell' : ''}`}
+            data-main-background-kind={backgroundKind}
+            data-main-background-mode={backgroundMode}
+            data-main-bg-tone={isThemeBackground ? backgroundTone : undefined}
             onAnimationEnd={handleNormalShellAnimationEnd}
           >
             {/* 背景层放在正常模式层内：进入 mini 时跟界面一起淡出，mini 模式下不会涂满圆角外 */}

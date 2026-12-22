@@ -36,6 +36,11 @@ describe('useAlbumSurfaceTheme', () => {
     expect(vars['--surface-0']).not.toBe(vars['--surface-1'])
     expect(vars['--surface-2']).not.toBe(vars['--surface-1'])
     expect(vars['--surface-3']).not.toBe(vars['--surface-2'])
+    // 保留一份不透明别名，供整屏背景主题派生半透明玻璃表面（不能用 --surface-* 自引用）
+    expect(vars['--theme-surface-0']).toBe(vars['--surface-0'])
+    expect(vars['--theme-surface-1']).toBe(vars['--surface-1'])
+    expect(vars['--theme-surface-2']).toBe(vars['--surface-2'])
+    expect(vars['--theme-surface-3']).toBe(vars['--surface-3'])
   })
 
   it('非法颜色回退到底栏默认表面色', () => {
@@ -59,9 +64,11 @@ describe('useAlbumSurfaceTheme', () => {
     expect(root.style.getPropertyValue('--surface-1')).toBe('#231712')
     expect(root.style.getPropertyValue('--surface-2')).toBeTruthy()
     expect(root.style.getPropertyValue('--scrim')).toContain('rgba(')
+    expect(root.style.getPropertyValue('--theme-surface-1')).toBe('#231712')
 
     unmount()
     expect(root.style.getPropertyValue('--surface-1')).toBe('')
     expect(root.style.getPropertyValue('--scrim')).toBe('')
+    expect(root.style.getPropertyValue('--theme-surface-1')).toBe('')
   })
 })

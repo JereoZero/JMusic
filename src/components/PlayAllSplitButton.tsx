@@ -62,7 +62,7 @@ export default function PlayAllSplitButton({
   return (
     <div ref={containerRef} className={cn('relative inline-flex items-center', className)}>
       <div
-        className="inline-flex items-stretch overflow-visible rounded-full"
+        className="play-all-pill inline-flex items-stretch overflow-visible rounded-full"
         style={{
           backgroundColor: disabled ? undefined : primaryColor,
           color: disabled ? undefined : getOnPrimary(primaryColor),

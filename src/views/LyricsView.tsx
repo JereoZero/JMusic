@@ -26,6 +26,8 @@ import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { useBackgroundStore } from '../stores/backgroundStore'
+import { getMainBackgroundKind } from '../utils/mainBackground'
 import { anchorFromElement } from '../utils/anchor'
 import { useEntityNavStore } from '../stores/entityNavStore'
 import { albumKeyOfSong } from '../utils/albums'
@@ -43,7 +45,7 @@ import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import {
   computeLyricsViewportAnchor,
   computeStyle2HeroFontSize,
-  computeStyle4HeroFontSize,
+  computeStyle4HeroLayout,
   FLAT_HERO_VARIANTS,
   getHeroCharScale,
   getStyle2VisibleRange,
@@ -60,6 +62,7 @@ import LyricsFlatImmersive from '../components/player/LyricsFlatImmersive'
 import LyricsWildImmersive from '../components/player/LyricsWildImmersive'
 import CrossfadeImage from '../components/CrossfadeImage'
 import { buildFlatLyricsPalette } from '../utils/lyricsPalette'
+import { calmLyricsAccent, calmLyricsSecondaryAccent } from '../utils/lyricsAccent'
 import {
   readImmersiveLyricsStyle,
   writeImmersiveLyricsStyle,
@@ -81,6 +84,8 @@ const MIN_LYRIC_FONT_SIZE = 16
 const MAX_LYRIC_FONT_SIZE = 40
 /** 当前高亮行相对普通行的放大倍率（保持与原先 30/24 的视觉比例一致） */
 const CURRENT_LINE_SCALE = 1.25
+/** 全屏歌词切歌：旧歌词淡出后延迟多久再换新歌词并淡入（ms） */
+const LYRICS_SONG_SWAP_FADE_MS = 240
 
 /** 放大歌词界面风格选项：右上角一排小圆点，后续新增歌词格式只需往这里追加 */
 const IMMERSIVE_STYLE_OPTIONS: Array<{
@@ -143,6 +148,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const [lyricLines, setLyricLines] = useState<LyricLine[]>([])
   const [lineIndex, setLineIndex] = useState(-1)
   const [isLoading, setIsLoading] = useState(false)
+  const [lyricsFading, setLyricsFading] = useState(false)
   const [isUserScrolling, setIsUserScrolling] = useState(false)
   const [isMouseOverLyrics, setIsMouseOverLyrics] = useState(false)
   const [lyricFontSize, setLyricFontSize] = useState(readLyricFontSize)
@@ -175,6 +181,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const lyricLinesRef = useRef<LyricLine[]>([])
   const autoOffsetRef = useRef(0) // 自动偏移（让当前行到容器中间）
   const manualOffsetRef = useRef(0) // 用户滚轮手动偏移（临时浏览）
+  const loadedLyricPathRef = useRef<string | null>(null)
+  const lastSyncedSongPathRef = useRef<string | null>(null)
   lyricLinesRef.current = lyricLines
 
   // C8 修复：订阅全局 coverStore，避免独立调用 useSongCover+useAlbumColor
@@ -197,22 +205,34 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   let immersiveAccent = primaryColor
   try {
     const albumBase = colord(bgColor)
-    if (albumBase.isValid() && albumBase.toHsl().s >= 0.06) {
+    if (albumBase.isValid() && albumBase.toHsl().s >= 6) {
       immersiveAccent = albumBase.lighten(0.28).saturate(0.22).toHex()
     }
   } catch {
     immersiveAccent = primaryColor
   }
+  // 个别专辑封面颜色饱和度极高，直接用于样式 3 的渐变文字会变成刺眼荧光色；统一压到克制的色域
+  immersiveAccent = calmLyricsAccent(immersiveAccent, 0.6)
   const immersiveAccentSoft = colord(immersiveAccent).alpha(0.14).toRgbString()
-  const immersiveAccentGlow = colord(immersiveAccent).alpha(0.36).toRgbString()
+  const immersiveAccentGlow = colord(immersiveAccent).alpha(0.3).toRgbString()
   // 平面 / 平面特效歌词的专辑色板：所有底色从专辑主色提亮并混入强调色，避免纯黑面板
   const flatPalette = buildFlatLyricsPalette(bgColor, immersiveAccent)
   // 液态玻璃（0.15.1.10）棱彩色散副色：从专辑强调色旋转色相派生，保证和封面同源又不跑偏
-  const immersiveAccent2 = colord(immersiveAccent).rotate(58).lighten(0.1).toHex()
-  const immersiveAccent3 = colord(immersiveAccent).rotate(-68).lighten(0.16).toHex()
-  const immersiveAccentText = colord(immersiveAccent).lighten(0.34).saturate(0.06).toHex()
+  const immersiveAccent2 = calmLyricsSecondaryAccent(
+    colord(immersiveAccent).rotate(58).lighten(0.1).toHex()
+  )
+  const immersiveAccent3 = calmLyricsSecondaryAccent(
+    colord(immersiveAccent).rotate(-68).lighten(0.16).toHex()
+  )
+  const immersiveAccentText = calmLyricsAccent(
+    colord(immersiveAccent).lighten(0.34).saturate(0.06).toHex(),
+    0.5
+  )
   // 播放主按钮在专辑色基础上再提亮一档，避免深色专辑下按钮发暗
-  const immersivePlayBg = colord(immersiveAccent).lighten(0.26).saturate(0.12).toHex()
+  const immersivePlayBg = calmLyricsAccent(
+    colord(immersiveAccent).lighten(0.26).saturate(0.12).toHex(),
+    0.56
+  )
   const immersiveVars = {
     '--lyrics-accent': immersiveAccent,
     '--lyrics-accent-2': immersiveAccent2,
@@ -356,6 +376,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     return () => window.removeEventListener(CLOSE_LYRICS_EVENT, onRequestClose)
   }, [handleClose])
 
+  const backgroundMode = useBackgroundStore((s) => s.mode)
+  const backgroundKind = getMainBackgroundKind(backgroundMode)
+  const usesThemeBackground = backgroundKind !== 'default'
+
   const rootClassName = cn(
     'h-full flex relative overflow-hidden',
     'transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.3,0,0.8,0.15)]',
@@ -411,49 +435,77 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     const songPath = currentSong?.path
     if (!songPath) {
       setLyricLines([])
+      setLineIndex(-1)
+      setIsLoading(false)
+      setLyricsFading(false)
+      loadedLyricPathRef.current = null
       return
     }
 
     let cancelled = false
+    let fadeTimer: ReturnType<typeof setTimeout> | null = null
     const log = useOperationLogStore.getState().log
+    const previousPath = loadedLyricPathRef.current
+    const isSongSwitch =
+      previousPath !== null && previousPath !== songPath && lyricLinesRef.current.length > 0
+
+    const applyLyrics = (source: { content?: string } | null | undefined) => {
+      if (cancelled) return
+      if (source?.content) {
+        if (lyricParserRef.current) {
+          lyricParserRef.current.pause()
+        }
+
+        lyricParserRef.current = new LyricParser({
+          onPlay: () => {},
+          onSetLyric: (lines: LyricLine[]) => {
+            if (!cancelled) setLyricLines(lines)
+          },
+          offset: 100,
+          isRemoveBlankLine: true,
+        })
+
+        lyricParserRef.current.setLyric(source.content)
+        log('歌词加载', `${currentSong?.title || '未知'} - ${source.content.length} 字符`)
+      } else {
+        setLyricLines([])
+        log('歌词加载', `${currentSong?.title || '未知'} - 无歌词`)
+      }
+      loadedLyricPathRef.current = songPath
+      setLyricsFading(false)
+      setIsLoading(false)
+    }
 
     setIsLoading(true)
+    // 切歌时先让旧歌词淡出 240ms，再替换并淡入新歌词，避免旧词瞬间换成新词的生硬跳变
+    if (isSongSwitch) setLyricsFading(true)
+
     api
       .getLyrics(songPath)
       .then((source) => {
         if (cancelled) return
-        if (source?.content) {
-          if (lyricParserRef.current) {
-            lyricParserRef.current.pause()
-          }
-
-          lyricParserRef.current = new LyricParser({
-            onPlay: () => {},
-            onSetLyric: (lines: LyricLine[]) => {
-              if (!cancelled) setLyricLines(lines)
-            },
-            offset: 100,
-            isRemoveBlankLine: true,
-          })
-
-          lyricParserRef.current.setLyric(source.content)
-          log('歌词加载', `${currentSong?.title || '未知'} - ${source.content.length} 字符`)
+        if (isSongSwitch) {
+          fadeTimer = setTimeout(() => {
+            fadeTimer = null
+            applyLyrics(source)
+          }, LYRICS_SONG_SWAP_FADE_MS)
         } else {
-          setLyricLines([])
-          log('歌词加载', `${currentSong?.title || '未知'} - 无歌词`)
+          applyLyrics(source)
         }
       })
       .catch((e) => {
         console.error('Failed to load lyrics:', e)
-        if (!cancelled) setLyricLines([])
+        if (cancelled) return
+        setLyricLines([])
+        loadedLyricPathRef.current = songPath
         log('歌词加载', currentSong?.title, e instanceof Error ? e.message : String(e))
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoading(false)
+        setLyricsFading(false)
+        setIsLoading(false)
       })
 
     return () => {
       cancelled = true
+      if (fadeTimer) clearTimeout(fadeTimer)
       if (lyricParserRef.current) {
         lyricParserRef.current.pause()
       }
@@ -514,8 +566,26 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   useEffect(() => {
     if (isUserScrolling) return
     if (lyricLines.length === 0) return
-    // 重力落定曲线：切行 / 调字号后歌词流带一点惯性滑到目标锚点
-    syncCurrentLineTransform('transform 0.78s cubic-bezier(0.22, 1.12, 0.36, 1)', true)
+    const currentPath = currentSong?.path ?? null
+    const songChanged = lastSyncedSongPathRef.current !== currentPath
+    lastSyncedSongPathRef.current = currentPath
+    // 更慢、无回弹的平滑滑动：切行 / 调字号 / 切歌后歌词流顺滑归位
+    const transition = 'transform 0.95s cubic-bezier(0.22, 1, 0.36, 1)'
+    if (songChanged) {
+      // 切歌后先把位移清掉，避免从上一首的滚动位置滑到新歌当前位置
+      const content = contentRef.current
+      if (content) {
+        content.style.transition = 'none'
+        content.style.transform = 'translateY(0px)'
+      }
+      autoOffsetRef.current = 0
+      manualOffsetRef.current = 0
+      const rafId = requestAnimationFrame(() => {
+        syncCurrentLineTransform(transition, true)
+      })
+      return () => cancelAnimationFrame(rafId)
+    }
+    syncCurrentLineTransform(transition, true)
   }, [
     lineIndex,
     isUserScrolling,
@@ -525,6 +595,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     immersiveStyle,
     style2Viewport.width,
     style2Viewport.height,
+    currentSong?.path,
     syncCurrentLineTransform,
   ])
 
@@ -794,7 +865,9 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       aria-label="放大歌词界面风格"
       data-no-drag
       className={cn(
-        'lyrics-immersive-style-dots absolute right-4 bottom-28 z-30 flex flex-col items-center gap-1.5 rounded-full p-1.5',
+        'lyrics-immersive-style-dots absolute z-30 flex flex-col items-center gap-1.5 rounded-full p-1.5',
+        // 样式3 的切换点收进歌词面板内、与圆角保持 16px 呼吸；其余样式离底栏更远一些避免贴边
+        immersiveStyle === 'flat-fx' ? 'right-9 bottom-24' : 'right-4 bottom-32',
         flat ? 'border border-white/15 bg-black/25' : 'lg-glass'
       )}
     >
@@ -838,12 +911,15 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
    * 沉浸歌词共用的右上角退出按钮：所有样式固定在同一位置，
    * 样式切换点已移到右下角竖向排列，避免切换样式时按钮跳位。
    */
-  const renderImmersiveTopControls = (surface: 'glass' | 'flat') => {
+  const renderImmersiveTopControls = (surface: 'glass' | 'flat', extraClass?: string) => {
     const flat = surface === 'flat'
     return (
       <div
         data-no-drag
-        className="lyrics-immersive-top-controls lyrics-flat-top-controls absolute right-6 top-5 z-30 flex items-center gap-2"
+        className={cn(
+          'lyrics-immersive-top-controls lyrics-flat-top-controls absolute right-6 top-5 z-30 flex items-center gap-2',
+          extraClass
+        )}
       >
         <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
           <button
@@ -971,7 +1047,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             回到当前播放按钮放在视口外，不会被 mask 影响 */}
           <div
             className={cn(
-              'h-full overflow-hidden',
+              'h-full overflow-hidden transition-opacity',
+              lyricsFading
+                ? 'opacity-0 duration-200 ease-out'
+                : 'opacity-100 duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
               fxStyle
                 ? 'lyrics-flat-fade'
                 : wildStyle
@@ -981,12 +1060,12 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                     : immersive && 'lyrics-immersive-fade'
             )}
           >
-            {isLoading ? (
+            {isLoading && lyricLines.length === 0 ? (
               <div className="flex items-center justify-center h-full">
                 <div
                   className={cn(
                     'flex items-center gap-2',
-                    immersive ? 'text-white/55' : 'text-zinc-600'
+                    immersive ? 'text-white/72' : 'text-zinc-600'
                   )}
                 >
                   {/* H4 修复：用 Tailwind animate-spin 替代 motion.div，零 JS 开销 */}
@@ -1001,10 +1080,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
               </div>
             ) : lyricLines.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full">
-                <p className={cn('text-sm', immersive ? 'text-white/45' : 'text-zinc-600')}>
+                <p className={cn('text-sm', immersive ? 'text-white/62' : 'text-zinc-600')}>
                   暂无歌词
                 </p>
-                <p className={cn('text-xs mt-2', immersive ? 'text-white/25' : 'text-zinc-700')}>
+                <p className={cn('text-xs mt-2', immersive ? 'text-white/50' : 'text-zinc-700')}>
                   可将 .lrc 歌词文件放在歌曲同目录下
                 </p>
               </div>
@@ -1014,11 +1093,11 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                 data-lyrics-content=""
                 className={
                   wildStyle
-                    ? 'px-2 py-6 text-center'
+                    ? 'pl-6 pr-14 py-6 text-center'
                     : winStyle
                       ? fxStyle
-                        ? 'px-4 pt-8 pb-6 text-left'
-                        : 'px-5 py-10 text-center'
+                        ? 'pl-5 pr-14 pt-8 pb-6 text-left'
+                        : 'pl-8 pr-16 py-10 text-center'
                       : immersive
                         ? 'py-24 text-center'
                         : 'py-32 text-center'
@@ -1043,13 +1122,17 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
 
                     let opacity = 1
                     if (!isMouseOverLyrics && distance > 2) {
-                      opacity = Math.max(0, 1 - (distance - 2) * 0.15)
+                      opacity = fxStyle
+                        ? index > lineIndex
+                          ? Math.max(0.55, 1 - Math.max(0, index - lineIndex - 2) * 0.06)
+                          : 1
+                        : Math.max(0, 1 - (distance - 2) * 0.15)
                     }
 
-                    // 样式3：平面特效，正在播放的歌词是绝对核心；上下文只保留前后各 1 句并显著缩小
+                    // 样式3：平面特效，正在播放的歌词是绝对核心；下方保留 7 句上下文填满舞台空白
                     if (fxStyle) {
                       const heroSize = Math.max(48, Math.min(132, Math.round(lyricFontSize * 3.35)))
-                      const idleSize = Math.max(11, Math.round(lyricFontSize * 0.55))
+                      const idleSize = Math.max(12, Math.round(lyricFontSize * 0.6))
                       const lineNo = String(index + 1).padStart(2, '0')
                       const totalNo = String(Math.max(1, lyricLines.length)).padStart(2, '0')
 
@@ -1063,9 +1146,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                           onClick={handleLyricClick}
                           className={cn(
                             'relative cursor-pointer group',
-                            isCurrent
-                              ? 'lyrics-fx-hero-line py-2'
-                              : 'lyrics-fx-idle-line px-0 py-0.5'
+                            isCurrent ? 'lyrics-fx-hero-line py-2' : 'lyrics-fx-idle-line px-0 py-1'
                           )}
                           style={{
                             fontSize: isCurrent ? heroSize : idleSize,
@@ -1136,7 +1217,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                                 aria-hidden="true"
                                 className={cn(
                                   'lg-index-pill mt-[0.05em] flex-shrink-0',
-                                  isPast ? 'text-white/32' : 'text-white/55'
+                                  isPast ? 'text-white/48' : 'text-white/72'
                                 )}
                               >
                                 {lineNo}
@@ -1145,8 +1226,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                                 className={cn(
                                   'inline-block min-w-0 max-w-full whitespace-pre-wrap break-words font-medium leading-[1.5] transition-colors duration-300',
                                   isPast
-                                    ? 'text-white/28 group-hover:text-white/65'
-                                    : 'text-white/62 group-hover:text-white/95'
+                                    ? 'text-white/44 group-hover:text-white/76'
+                                    : 'text-white/78 group-hover:text-white/96'
                                 )}
                               >
                                 {line.text}
@@ -1157,17 +1238,18 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                       )
                     }
 
-                    // 样式4：狂野平面。当前句比样式2更大、倾斜更夸张；上下文只留极少行且非常小
+                    // 样式4：狂野平面。当前句按 1–3 行折叠并占满舞台；上下文只留极少行且非常小
                     if (wildStyle) {
                       const idleSize = Math.max(11, Math.round(lyricFontSize * 0.5))
                       const wildVariant = WILD_HERO_VARIANTS[index % WILD_HERO_VARIANTS.length]
-                      const heroSize = isCurrent
-                        ? computeStyle4HeroFontSize(
+                      const heroLayout = isCurrent
+                        ? computeStyle4HeroLayout(
                             line.text,
                             style2Viewport.width,
                             style2Viewport.height
                           )
-                        : idleSize
+                        : null
+                      const heroSize = heroLayout?.fontSize ?? idleSize
 
                       return (
                         <div
@@ -1195,15 +1277,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                                   {
                                     '--hero-font': wildVariant.font,
                                     '--hero-rotate': `${wildVariant.rotate}deg`,
+                                    maxWidth: heroLayout ? `${heroLayout.maxWidthEm}em` : undefined,
                                   } as React.CSSProperties
                                 }
                               >
-                                <span
-                                  aria-hidden="true"
-                                  className="lyrics-wild-hero-shadow absolute inset-0 whitespace-pre-wrap break-words"
-                                >
-                                  {line.text}
-                                </span>
                                 <span className="lyrics-wild-hero-main relative z-10 block whitespace-pre-wrap break-words">
                                   {Array.from(line.text).map((ch, charIndex) =>
                                     /\s/.test(ch) ? (
@@ -1228,8 +1305,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                               className={cn(
                                 'inline-block max-w-full whitespace-pre-wrap break-words font-semibold leading-none tracking-[-0.02em] transition-colors duration-300',
                                 isPast
-                                  ? 'text-white/18 group-hover:text-white/50'
-                                  : 'text-white/34 group-hover:text-white/70'
+                                  ? 'text-white/42 group-hover:text-white/72'
+                                  : 'text-white/56 group-hover:text-white/88'
                               )}
                             >
                               {line.text}
@@ -1313,8 +1390,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                               className={cn(
                                 'inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-[1.45] transition-colors duration-300',
                                 isPast
-                                  ? 'text-white/26 group-hover:text-white/60'
-                                  : 'text-white/42 group-hover:text-white/80'
+                                  ? 'text-white/44 group-hover:text-white/74'
+                                  : 'text-white/58 group-hover:text-white/86'
                               )}
                             >
                               {line.text}
@@ -1362,8 +1439,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                               ? isCurrent
                                 ? 'lg-lyric-capsule text-white font-semibold border scale-[1.06]'
                                 : isPast
-                                  ? 'text-white/[0.28] group-hover:text-white/55 border border-transparent group-hover:border-white/[0.05]'
-                                  : 'text-white/[0.58] group-hover:text-white/92 group-hover:bg-white/[0.045] border border-transparent'
+                                  ? 'text-white/[0.42] group-hover:text-white/68 border border-transparent group-hover:border-white/[0.05]'
+                                  : 'text-white/[0.7] group-hover:text-white/94 group-hover:bg-white/[0.045] border border-transparent'
                               : isCurrent
                                 ? 'text-white font-semibold scale-110'
                                 : isPast
@@ -1676,7 +1753,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         lyricsPane: renderLyricsPane(immersiveStyle),
         controls: renderFontSizeControls(isFx ? 'classic' : 'flat'),
         actions: renderImmersiveActions(true, !isFx),
-        topControls: renderImmersiveTopControls(isFx ? 'glass' : 'flat'),
+        topControls: renderImmersiveTopControls(
+          isFx ? 'glass' : 'flat',
+          isFx ? 'lyrics-fx-top-controls' : undefined
+        ),
         styleDots: renderImmersiveStyleDots(!isFx),
         fontMenuPortal,
       }
@@ -1849,7 +1929,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         </div>
 
         {/* 主体：左侧专辑封面舞台 + 玻璃信息卡，右侧玻璃歌词卡 */}
-        <div className="relative z-10 flex h-full items-center gap-[4vw] pb-20 pl-[5vw] pr-[4.5vw] pt-16">
+        <div className="relative z-10 flex h-full items-center gap-[4vw] pb-20 pl-[5vw] pr-[max(5.5vw,88px)] pt-16">
           <div className="flex w-[34%] max-w-[460px] flex-shrink-0 flex-col items-center justify-center gap-5">
             <div className="relative flex-shrink-0" style={{ width: coverSize, height: coverSize }}>
               {/* 封面背后的专辑色光晕 */}
@@ -2041,7 +2121,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
 
               <div className="mt-2.5 flex justify-center">
                 <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.2] bg-white/[0.055] px-3 text-[11px] text-white/65">
-                  <span className="flex-shrink-0 tracking-[0.14em] text-white/38">专辑</span>
+                  <span className="flex-shrink-0 tracking-[0.14em] text-white/58">专辑</span>
                   <span aria-hidden="true" className="h-3 w-px flex-shrink-0 bg-white/15" />
                   {albumRaw ? (
                     <button
@@ -2087,7 +2167,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                 <span aria-hidden="true" className="text-white/20">
                   ·
                 </span>
-                <span className="text-[10px] tabular-nums tracking-[0.18em] text-white/40">
+                <span className="text-[10px] tabular-nums tracking-[0.18em] text-white/58">
                   {formatDuration(songDuration)}
                 </span>
               </div>
@@ -2225,8 +2305,17 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       data-lyrics-mode="normal"
       data-no-drag={undefined}
     >
-      {/* 背景色已由 useSmoothedColor 平滑插值，避免再叠加 CSS transition 造成滞后 */}
-      <div className="absolute inset-0" style={{ backgroundColor: bgColor }} />
+      {/* 背景色已由 useSmoothedColor 平滑插值，避免再叠加 CSS transition 造成滞后；
+          渐变 / 封面模糊档位下让整屏背景穿透，仅叠一层轻量专辑色保证可读性 */}
+      <div
+        className="absolute inset-0"
+        data-lyrics-background={usesThemeBackground ? 'theme' : 'solid'}
+        style={{
+          backgroundColor: usesThemeBackground
+            ? `color-mix(in srgb, ${bgColor} ${backgroundKind === 'gradient' ? 26 : 42}%, transparent)`
+            : bgColor,
+        }}
+      />
 
       {/* 内容层 */}
       <div className="relative h-full w-full flex">

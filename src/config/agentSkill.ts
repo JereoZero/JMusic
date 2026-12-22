@@ -15,9 +15,19 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 {{CLI_PATH_SECTION}}
 
 ## 回复风格
-- 调用本 Skill 执行操作时，回复尽量简洁，只说明用户能感知到的结果（例如「已暂停」「已切到下一首」「已进入歌手页」「已切到歌词 2」）。
+- 调用本 Skill 执行操作时，回复尽量简洁，只说明用户能感知到的结果（例如「已暂停」「已切到下一首」「已进入歌手页」「已打开全屏歌词界面，样式 2」）。
 - **不要复述系统信息**：不要把命令输出的 JSON、字段名、布尔值（例如 \`is_muted: false\`、\`ok: true\`）、状态快照、错误码或内部路径贴给用户；用户不需要看这些技术细节。
 - 失败时只用一两句话说明哪一步没成功、用户可以在界面里怎么处理，不要原文转述报错 JSON。
+
+## 界面命名（必须遵守）
+- **歌词界面**：普通歌词页（左侧大封面 + 右侧滚动歌词，仍保留侧栏和底栏）；由 \`lyrics open\` / \`lyrics close\` 打开 / 关闭。不要把它叫作“全屏歌词界面”“正常界面”或“普通模式”。
+- **全屏歌词界面**：覆盖整个窗口的沉浸歌词层，分样式 1 / 2 / 3 / 4；由 \`lyrics style <1|2|3|4>\` 打开 / 切换。
+- **主界面**：带侧栏和底栏的歌曲列表 / 专辑 / 歌手 / 歌单 / 设置等页面。
+- 回复时使用准确名称并保持简短，例如：
+  - \`lyrics open\` 成功（普通模式）→「歌词界面已打开」
+  - \`lyrics close\` 成功 →「歌词界面已关闭」
+  - \`lyrics style 2\` 成功 →「全屏歌词界面已打开，样式 2」
+  - 禁止把普通歌词页说成「全屏歌词已打开，样式 2，正常界面」这类混淆表述。
 
 ## 调用方式
 1. 先运行 \`jlocal-cli help\` 确认命令可用；**首次调用必须使用上方给出的完整路径**（下面的命令示例已自动写成完整路径，直接照抄即可）。
@@ -32,7 +42,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 - \`jlocal-cli app open\`：打开 / 唤起 JlocalMusic 并等待界面就绪（已运行则直接返回，不重复启动，不关闭或重启应用）
 
 只读查询：
-- \`jlocal-cli status\`：查看播放状态、当前歌曲、进度、音量（含 \`is_muted\`）、播放模式、歌词与 mini 状态（\`ui.current_view\` 为当前界面，\`ui.lyrics_open\` 为全屏歌词，\`ui.mini_lyrics_open\` 为 mini 歌词，\`ui.sidebar_collapsed\` 为侧栏是否收起，\`ui.queue_open\` 为播放队列面板是否打开）
+- \`jlocal-cli status\`：查看播放状态、当前歌曲、进度、音量（含 \`is_muted\`）、播放模式、歌词与 mini 状态（\`ui.current_view\` 为当前界面，\`ui.lyrics_open\` 为歌词界面或全屏歌词界面是否已打开，\`ui.lyrics_style\` 为当前全屏歌词样式编号，\`ui.mini_lyrics_open\` 为 mini 歌词，\`ui.sidebar_collapsed\` 为侧栏是否收起，\`ui.queue_open\` 为播放队列面板是否打开）
 - \`jlocal-cli search <关键词> [--limit N]\`：搜索歌曲、歌手、专辑（只读，N 为 1-20，默认 10），返回候选的 \`song_id\`
 - \`jlocal-cli playlists list\`：查看歌单列表（包含内置歌单「我喜欢」，返回的 \`playlist_id\` 为 \`liked\`）
 - \`jlocal-cli playlists show <歌单ID> [--limit N]\`：查看歌单中的歌曲（默认最多 100 首；查看「我喜欢」用 \`jlocal-cli playlists show liked\`）
@@ -52,7 +62,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 - 在专辑详情里想点歌手名 → \`artists open <歌手>\`；在歌手详情里想点专辑名 → \`albums open <专辑> [--artist 歌手]\`；在任何界面想回侧栏某页 → 直接用上面的 \`view\` 命令
 - \`jlocal-cli sidebar collapse\` / \`expand\` / \`toggle\`：收起 / 展开 / 切换左侧栏（等同点击侧栏底部按钮）
 - \`jlocal-cli queue open\` / \`close\` / \`toggle\`：打开 / 关闭 / 切换底部「播放队列」面板（只控制面板显隐，不修改队列内容；在 mini 中执行 \`queue open\` / \`toggle\` 会先退出 mini）
-- \`jlocal-cli locate\`：触发当前界面的「正在播放」定位（等同点击顶栏定位按钮；在 mini、全屏歌词、设置界面不可用）
+- \`jlocal-cli locate\`：触发当前界面的「正在播放」定位（等同点击顶栏定位按钮；在 mini、全屏歌词界面、设置界面不可用）
 
 播放控制：
 - \`jlocal-cli play song <歌曲ID>\`：只播放指定歌曲（队列替换为这一首）
@@ -74,10 +84,10 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 - \`jlocal-cli mode next\`：按 顺序 → 单曲循环 → 随机 → 随机热播 → 顺序 循环切换
 
 界面模式：
-- \`jlocal-cli lyrics open\` / \`jlocal-cli lyrics close\`：打开 / 关闭歌词；普通模式作用于全屏歌词，**mini 模式中作用于专辑底部的 mini 歌词且不退出 mini**
-- \`jlocal-cli lyrics style <1|2|3|4>\`：打开全屏歌词并切到 歌词1 / 歌词2 / 歌词3 / 歌词4（若当前在 mini 会先退出 mini）
+- \`jlocal-cli lyrics open\` / \`jlocal-cli lyrics close\`：打开 / 关闭「歌词界面」（普通歌词页，保留侧栏和底栏）；**mini 模式中作用于专辑底部的 mini 歌词且不退出 mini**
+- \`jlocal-cli lyrics style <1|2|3|4>\`：打开「全屏歌词界面」并切到样式 1 / 2 / 3 / 4（覆盖整个窗口；若当前在 mini 会先退出 mini）
 - \`jlocal-cli mini enter\` / \`jlocal-cli mini exit\`：进入 / 退出 mini 模式
-- \`jlocal-cli mini lyrics on\` / \`jlocal-cli mini lyrics off\`：打开 / 关闭 mini 模式专辑底部的三行歌词；\`on\` 时若尚未进入 mini 会自动进入 mini，全程不打开全屏歌词
+- \`jlocal-cli mini lyrics on\` / \`jlocal-cli mini lyrics off\`：打开 / 关闭 mini 模式专辑底部的三行歌词；\`on\` 时若尚未进入 mini 会自动进入 mini，全程不打开全屏歌词界面
   - 用户要求「mini 模式看歌词 / 打开 mini 歌词」时，执行 \`jlocal-cli mini lyrics on\`；用户说「进入 mini 并打开歌词」时，先 \`mini enter\` 再 \`mini lyrics on\`（或直接 \`mini lyrics on\`）
 
 ## 严格禁止（代码层强制拒绝）

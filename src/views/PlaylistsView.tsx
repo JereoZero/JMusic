@@ -412,7 +412,7 @@ function PlaylistDetail({
         <span className="eyebrow">歌单</span>
         <div className="ml-auto flex items-center gap-2 min-w-0">
           <NowPlayingButton onClick={locateCurrent} tooltip="定位到正在播放的歌曲" />
-          <div className="relative group min-w-0" style={searchSurfaceVars}>
+          <div className="view-search-surface relative group min-w-0" style={searchSurfaceVars}>
             <Search
               className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
               size={15}

@@ -108,7 +108,7 @@ function ViewHeader({
           </Tooltip>
         )}
         {/* M3 Expressive 搜索栏：全圆角 pill 容器 */}
-        <div className="relative group" style={searchSurfaceVars}>
+        <div className="view-search-surface relative group" style={searchSurfaceVars}>
           <Search
             className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
             size={16}

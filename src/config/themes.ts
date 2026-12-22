@@ -7,7 +7,8 @@ export const THEMES = {
   blue: {
     id: 'blue',
     name: '蓝色',
-    primary: '#00A8FF',
+    // 与侧栏 Logo 主蓝保持一致（#44A8FC）
+    primary: '#44A8FC',
   },
   orange: {
     id: 'orange',
@@ -17,7 +18,8 @@ export const THEMES = {
   neonGreen: {
     id: 'neonGreen',
     name: '荧光绿',
-    primary: '#2DD32A',
+    // 比原 #2DD32A 略压暗一档，保留荧光感但不再刺眼
+    primary: '#2AB52D',
   },
 } as const
 

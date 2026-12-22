@@ -3,6 +3,7 @@ import {
   computeLyricsViewportAnchor,
   computeStyle2HeroFontSize,
   computeStyle4HeroFontSize,
+  computeStyle4HeroLayout,
   estimateLyricUnits,
   FLAT_HERO_VARIANTS,
   getHeroCharScale,
@@ -113,14 +114,14 @@ describe('lyricsLayout', () => {
 })
 
 describe('样式3 / 样式4 聚焦布局', () => {
-  it('样式3 只保留当前句前后各 1 句，初始为 4 行', () => {
+  it('样式3 保留上一句 + 当前句 + 下面 7 句填满舞台，初始为 8 行', () => {
     expect(STYLE3_PREV_LINES).toBe(1)
-    expect(STYLE3_NEXT_LINES).toBe(1)
-    expect(STYLE3_IDLE_LINES).toBe(4)
-    expect(getStyle3VisibleRange(8, 20)).toEqual({ start: 7, end: 9 })
-    expect(getStyle3VisibleRange(0, 20)).toEqual({ start: 0, end: 1 })
+    expect(STYLE3_NEXT_LINES).toBe(7)
+    expect(STYLE3_IDLE_LINES).toBe(8)
+    expect(getStyle3VisibleRange(8, 20)).toEqual({ start: 7, end: 15 })
+    expect(getStyle3VisibleRange(0, 20)).toEqual({ start: 0, end: 7 })
     expect(getStyle3VisibleRange(19, 20)).toEqual({ start: 18, end: 19 })
-    expect(getStyle3VisibleRange(-1, 20)).toEqual({ start: 0, end: 3 })
+    expect(getStyle3VisibleRange(-1, 20)).toEqual({ start: 0, end: 7 })
     expect(getStyle3VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
   })
 
@@ -143,6 +144,25 @@ describe('样式3 / 样式4 聚焦布局', () => {
       STYLE4_HERO_FONT_MIN
     )
     expect(Number.isFinite(computeStyle4HeroFontSize('', 0, 0))).toBe(true)
+  })
+
+  it('样式4 当前句按 1–3 行折叠并限制行宽，字号比旧单行估算更大', () => {
+    const short = computeStyle4HeroLayout('你好', 1400, 768)
+    expect(short.lines).toBe(1)
+    expect(short.maxWidthEm).toBeCloseTo(2.35, 1)
+
+    const medium = computeStyle4HeroLayout('你幸福就好', 1400, 768)
+    expect(medium.lines).toBe(2)
+    expect(medium.maxWidthEm).toBeGreaterThanOrEqual(3)
+    expect(medium.maxWidthEm).toBeLessThan(4)
+
+    const long = computeStyle4HeroLayout('这是一句比较长的歌词用来测试折叠', 1400, 768)
+    expect(long.lines).toBe(3)
+    expect(long.maxWidthEm).toBeLessThanOrEqual(7)
+
+    // 与旧版单行公式对比：同样 5 字在 1400×768 下应明显更大
+    const oldSingleLine = Math.round(Math.min(((1400 - 32) * 0.96) / (5 * 0.88), 768 * 0.76))
+    expect(medium.fontSize).toBeGreaterThan(oldSingleLine)
   })
 
   it('样式4 使用更夸张的字体倾角与逐字缩放范围', () => {

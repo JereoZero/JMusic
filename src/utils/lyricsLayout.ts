@@ -121,11 +121,11 @@ export function getStyle2VisibleRange(
   }
 }
 
-/** 样式3 只保留当前句附近极少量上下文：上一句 + 当前句 + 下一句 */
+/** 样式3：上一句 + 当前句 + 下面 7 句，填满当前句下方的空白舞台 */
 export const STYLE3_PREV_LINES = 1
-export const STYLE3_NEXT_LINES = 1
+export const STYLE3_NEXT_LINES = 7
 /** 样式3 初始无当前行时的同屏行数 */
-export const STYLE3_IDLE_LINES = 4
+export const STYLE3_IDLE_LINES = 8
 
 /** 样式3 只渲染当前句附近的有限行，把高度尽量留给正在播放的歌词 */
 export function getStyle3VisibleRange(
@@ -174,19 +174,49 @@ export const WILD_HERO_VARIANTS: readonly WildHeroVariant[] = [
 export const STYLE4_HERO_FONT_MIN = 46
 export const STYLE4_HERO_FONT_MAX = 920
 
-/** 样式4 当前歌词字号：占满 96% 可用宽度 / 76% 高度，比样式2更大更激进 */
+export interface Style4HeroLayout {
+  fontSize: number
+  /** 当前句的最大宽度（em）：让 CSS 按 1–3 行折叠，而不是被压成一行小字 */
+  maxWidthEm: number
+  lines: number
+}
+
+/**
+ * 样式4 当前歌词的排版：短句 1 行、中句 2 行、长句 3 行折叠，
+ * 按「每行字数 + 可用高度」共同决定字号，让当前句比旧版更大、更充分地占满舞台。
+ */
+export function computeStyle4HeroLayout(
+  text: string,
+  viewportWidth: number,
+  viewportHeight: number
+): Style4HeroLayout {
+  const width = viewportWidth > 0 ? viewportWidth : 1200
+  const height = viewportHeight > 0 ? viewportHeight : 720
+  const units = estimateLyricUnits(text)
+  let lines = 1
+  if (units > 2.6) lines = 2
+  if (units > 7.5) lines = 3
+  const perLine = Math.max(1, Math.ceil(units / lines))
+  // 横向给每行留约 10% 呼吸；0.9 预留逐字缩放造成的宽度波动
+  const byWidth = (Math.max(180, width - 32) * 0.9) / (perLine * 0.9)
+  // 纵向占约 74% 舞台高度，给上下各留一行极小的上下文
+  const byHeight = (height * 0.74) / (lines * 0.92)
+  const size = Math.min(byWidth, byHeight)
+  const fontSize = Math.round(Math.max(STYLE4_HERO_FONT_MIN, Math.min(STYLE4_HERO_FONT_MAX, size)))
+  return {
+    fontSize,
+    maxWidthEm: Number((perLine + 0.35).toFixed(2)),
+    lines,
+  }
+}
+
+/** 样式4 当前歌词字号（兼容旧调用）：取折叠排版的字号 */
 export function computeStyle4HeroFontSize(
   text: string,
   viewportWidth: number,
   viewportHeight: number
 ): number {
-  const width = viewportWidth > 0 ? viewportWidth : 1200
-  const height = viewportHeight > 0 ? viewportHeight : 720
-  const units = estimateLyricUnits(text)
-  const byWidth = (Math.max(180, width - 32) * 0.96) / (units * 0.88)
-  const byHeight = height * 0.76
-  const size = Math.min(byWidth, byHeight)
-  return Math.round(Math.max(STYLE4_HERO_FONT_MIN, Math.min(STYLE4_HERO_FONT_MAX, size)))
+  return computeStyle4HeroLayout(text, viewportWidth, viewportHeight).fontSize
 }
 
 /** 样式4 逐字大小扰动范围比样式2更宽（约 0.90x – 1.124x） */

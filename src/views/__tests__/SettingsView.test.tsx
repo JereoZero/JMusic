@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '../../test/utils'
+import { render, screen, fireEvent, waitFor, cleanup } from '../../test/utils'
 import SettingsView from '../SettingsView'
 import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
@@ -99,6 +99,7 @@ vi.mock('../../hooks', async (importOriginal) => {
 
 describe('SettingsView · 音乐文件夹与主题色', () => {
   beforeEach(() => {
+    cleanup()
     mockApi.getPrimaryMusicFolder.mockResolvedValue('/music/main')
     mockApi.getSecondaryFolders.mockResolvedValue([
       { name: 'link-a', target: '/music/extra-a' },
@@ -302,7 +303,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     )
     expect(screen.getByText('已注册到 PATH')).toBeInTheDocument()
     expect(preview.textContent).toContain('查看歌单列表')
-    expect(preview.textContent).toContain('歌词1 / 歌词2 / 歌词3 / 歌词4')
+    expect(preview.textContent).toContain('打开「全屏歌词界面」并切到样式 1 / 2 / 3 / 4')
     expect(preview.textContent).toContain('回复风格')
     expect(preview.textContent).toContain('不要复述系统信息')
     expect(preview.textContent).toContain('禁止任何删除')
@@ -505,7 +506,9 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: '日志' }))
-    const clearBtn = await screen.findByRole('button', { name: '清空' })
+    // 标签页切换带退出动画：等通用页的「清空」按钮（播放历史 / 隐藏列表）卸载后再取日志页按钮
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: '清空' })).toHaveLength(1))
+    const clearBtn = screen.getByRole('button', { name: '清空' })
     // 与「导出诊断 / 复制 / 刷新」一致的横向 flex 盒模型，不收缩、不换行
     for (const cls of [
       'flex',
@@ -550,25 +553,25 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByText('这么装 你也要学English？')).toBeInTheDocument()
   })
 
-  it('通用页提供背景设置：默认 + 3 档渐变 + 3 档模糊封面，点击后切换并记住档位', async () => {
+  it('通用页提供背景设置：默认 + 5 档渐变 + 5 档模糊封面，点击后切换并记住档位', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     expect(screen.getByRole('heading', { name: '背景设置' })).toBeInTheDocument()
     const group = screen.getByRole('group', { name: '主界面背景设置' })
-    expect(group.querySelectorAll('button')).toHaveLength(7)
+    expect(group.querySelectorAll('button')).toHaveLength(11)
     expect(screen.getByRole('button', { name: '背景：当前模式 · 默认' })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
-    const gradient2 = screen.getByRole('button', { name: '背景：专辑色渐变 · 渐变 2' })
-    fireEvent.click(gradient2)
-    expect(useBackgroundStore.getState().mode).toBe('gradient-2')
-    expect(gradient2).toHaveAttribute('aria-pressed', 'true')
+    const gradient5 = screen.getByRole('button', { name: '背景：专辑色渐变 · 渐变 5' })
+    fireEvent.click(gradient5)
+    expect(useBackgroundStore.getState().mode).toBe('gradient-5')
+    expect(gradient5).toHaveAttribute('aria-pressed', 'true')
 
-    const blur3 = screen.getByRole('button', { name: '背景：放大模糊专辑图 · 封面 3' })
-    fireEvent.click(blur3)
-    expect(useBackgroundStore.getState().mode).toBe('blur-3')
-    expect(blur3).toHaveAttribute('aria-pressed', 'true')
+    const blur5 = screen.getByRole('button', { name: '背景：放大模糊专辑图 · 封面 5' })
+    fireEvent.click(blur5)
+    expect(useBackgroundStore.getState().mode).toBe('blur-5')
+    expect(blur5).toHaveAttribute('aria-pressed', 'true')
   })
 })

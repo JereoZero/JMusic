@@ -7,6 +7,8 @@ import {
   buildGradientBackground,
   getBlurPreset,
   getMainBackgroundKind,
+  NO_COVER_BACKGROUND_ACCENT,
+  NO_COVER_BACKGROUND_BASE,
   type MainBackgroundMode,
 } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
@@ -41,7 +43,7 @@ function BackgroundPreview({
         <div
           className="h-full w-full"
           style={{
-            backgroundImage: buildGradientBackground(accent, base, 'gradient-2'),
+            backgroundImage: buildGradientBackground(accent, base, 'gradient-3'),
           }}
         />
       )
@@ -77,15 +79,17 @@ function BackgroundPreview({
   )
 }
 
-/** 设置 → 通用 → 背景设置：1 个默认 + 3 档专辑色渐变 + 3 档放大模糊专辑封面 */
+/** 设置 → 通用 → 背景设置：1 个默认 + 5 档专辑色渐变 + 5 档放大模糊专辑封面 */
 export default function BackgroundSettingsCard() {
   const mode = useBackgroundStore((s) => s.mode)
   const setMode = useBackgroundStore((s) => s.setMode)
   const primaryColor = useThemeStore(selectPrimaryColor)
   const cover = useCoverStore((s) => s.cover)
-  const accent = useCoverStore((s) => s.colors.accent) ?? primaryColor
+  const coverAccent = useCoverStore((s) => s.colors.accent)
+  // 没有专辑封面时，背景预览与整屏背景统一回退到默认主题色 1（Logo 蓝）
+  const accent = coverAccent ?? NO_COVER_BACKGROUND_ACCENT
   const coverMain = useCoverStore((s) => s.colors.main)
-  const base = coverMain ?? 'var(--surface-1)'
+  const base = coverMain ?? NO_COVER_BACKGROUND_BASE
 
   return (
     <SettingCard>
@@ -95,12 +99,13 @@ export default function BackgroundSettingsCard() {
           背景设置
         </h3>
         <p className="mb-4 text-[11px] text-zinc-500">
-          主界面内容区背景，随当前专辑色与封面变化；先放 7 个档位方便对比，后续保留常用的几个。
+          整个界面的背景主题（主界面、侧栏、底栏、歌词界面一起生效），随当前专辑色与封面变化；无封面时回退主题色
+          1 的 Logo 蓝；渐变档位带轻量液态玻璃，现放 11 个档位方便对比。
         </p>
         <div
           role="group"
           aria-label="主界面背景设置"
-          className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7"
+          className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-6"
         >
           {MAIN_BACKGROUND_OPTIONS.map((option) => {
             const selected = mode === option.id
