@@ -2,6 +2,18 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.2.4 (2026-12-22)
+
+> 底栏左下角改用歌曲右键菜单；设置页移除关闭 X 并调整标签顺序；优化 Windows 2K 小字号加粗字体
+
+### ✨ 变更
+
+- **底栏左下角右键菜单**：`PlayerBar` 左侧封面 / 歌曲信息区接管 `contextmenu`，阻止 WebView2 原生菜单并唤起全局 `SongContextMenu`（加入歌单 / 加入播放队列 / 喜欢 / 隐藏等）；未播放歌曲时只阻止原生菜单、不弹空菜单；`PlayerBar.test.tsx` 新增 2 项回归测试
+- **设置页头部整理**：移除右上角「关闭设置」X 及 `SettingsView` 的 `onClose` prop；标签顺序调整为 通用 / Agent / 介绍 / 日志 / 调试；`SettingsView.test.tsx` 同步断言标签顺序与无关闭按钮
+- **优化 Windows 2K 小字号加粗字体**：微软雅黑没有 SemiBold，Windows 下 `font-semibold`(600) 会回退到 Bold(700)，在 2K / 125% 屏幕上 13–14px 中文（「播放全部」、侧栏选中项、底栏歌名等）笔画拥挤发虚；`src/styles/index.css` 对 `html.platform-windows` 下带 `text-[9px]`~`text-[14px]` / `text-xs` / `text-sm` 的 `.font-semibold` 以及 `.eyebrow` 降为 500（中文落到雅黑 Regular，西文为 Segoe UI Medium），15px 以上标题保持粗体；另加 `font-synthesis: none` 禁止字重合成；Mac 字体保持不变
+- **版本号升级至 1.2.4**：同步 `package.json`、`package-lock.json` 根包、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / README-zh
+- **验证**：`npm run check` 全绿；全量 Vitest 通过
+
 ## v1.2.3 (2026-12-22)
 
 > 歌手专辑筛选标签更紧凑；版本号升级至 1.2.3（暂不打包）

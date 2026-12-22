@@ -67,10 +67,6 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { MOD_KEY_LABEL } from '../utils/platform'
 
-interface SettingsViewProps {
-  onClose: () => void
-}
-
 // 稳定的空数组引用，用于非 debug tab 时避免订阅 logs 触发重渲染
 const EMPTY_LOGS: OperationLog[] = []
 
@@ -206,6 +202,15 @@ interface BriefVersionEntry {
 // 发布约定：每次版本更新必须在此数组顶部追加/更新本版本条目，
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.2.4',
+    date: '2026-12-22',
+    changes: [
+      '底栏左下角封面 / 歌曲信息右键改为与列表一致的歌曲菜单（加入歌单、喜欢 / 取消喜欢、隐藏 / 取消隐藏等），不再弹出系统原生菜单',
+      '设置页去掉右上角关闭 X，标签顺序调整为 通用 / Agent / 介绍 / 日志 / 调试',
+      '优化 Windows 2K 屏小字号中文加粗显示：播放全部、侧栏选中项、底栏歌名等改用更适合小字号的字重，不再发虚',
+    ],
+  },
   {
     version: 'v1.2.3',
     date: '2026-12-22',
@@ -761,7 +766,7 @@ function ToggleSwitch({
   )
 }
 
-export default function SettingsView({ onClose }: SettingsViewProps) {
+export default function SettingsView() {
   const [loading, setLoading] = useState(false)
   const [activeTab, setActiveTab] = useState<'general' | 'logs' | 'debug' | 'guide' | 'agent'>(
     'general'
@@ -1790,6 +1795,20 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
               通用
             </TabButton>
             <TabButton
+              active={activeTab === 'agent'}
+              onClick={() => setActiveTab('agent')}
+              primaryColor={primaryColor}
+            >
+              Agent
+            </TabButton>
+            <TabButton
+              active={activeTab === 'guide'}
+              onClick={() => setActiveTab('guide')}
+              primaryColor={primaryColor}
+            >
+              介绍
+            </TabButton>
+            <TabButton
               active={activeTab === 'logs'}
               onClick={() => setActiveTab('logs')}
               primaryColor={primaryColor}
@@ -1803,31 +1822,8 @@ export default function SettingsView({ onClose }: SettingsViewProps) {
             >
               调试
             </TabButton>
-            <TabButton
-              active={activeTab === 'guide'}
-              onClick={() => setActiveTab('guide')}
-              primaryColor={primaryColor}
-            >
-              介绍
-            </TabButton>
-            <TabButton
-              active={activeTab === 'agent'}
-              onClick={() => setActiveTab('agent')}
-              primaryColor={primaryColor}
-            >
-              Agent
-            </TabButton>
           </div>
         </div>
-        <Tooltip label="关闭设置" side="bottom" align="right">
-          <button
-            onClick={onClose}
-            className="m3-state p-2.5 rounded-full text-zinc-400 hover:text-white"
-            aria-label="关闭设置"
-          >
-            <X size={20} />
-          </button>
-        </Tooltip>
       </div>
 
       {/* 设置内容 */}

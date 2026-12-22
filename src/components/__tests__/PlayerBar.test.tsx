@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '../../test/utils'
+import { render, screen, fireEvent, act, createEvent } from '../../test/utils'
 import PlayerBar from '../PlayerBar'
 import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayQueueStore } from '../../stores/playQueueStore'
 import { useUiStore } from '../../stores/uiStore'
+import { useSongMenuStore } from '../../stores/songMenuStore'
 import type { Song } from '../../types'
 
 const { mockLyricState } = vi.hoisted(() => ({ mockLyricState: { line: '' } }))
@@ -28,6 +29,7 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     usePlayerStore.setState({ currentSong: SONG, isPlaying: true, duration: 200 })
     usePlayQueueStore.setState({ queue: [SONG], currentIndex: 0 })
     useUiStore.setState({ sidebarCollapsed: false, queuePanelOpen: false })
+    useSongMenuStore.setState({ menu: null })
   })
 
   it('点击播放队列按钮切换共享的 uiStore 状态（Agent queue 命令同源）', () => {
@@ -118,5 +120,32 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     expect(coverBtn.querySelector('.lucide-mic-vocal')).toBeNull()
     expect(infoBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
     expect(infoBtn).toHaveClass('hover:bg-white/[0.08]')
+  })
+
+  it('底栏左下角右键阻止 WebView 原生菜单，并打开当前歌曲的全局右键菜单', () => {
+    render(<PlayerBar onToggleLyrics={vi.fn()} />)
+    const coverBtn = screen.getByRole('button', { name: '打开歌词' })
+
+    const event = createEvent.contextMenu(coverBtn, { clientX: 42, clientY: 88 })
+    fireEvent(coverBtn, event)
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(useSongMenuStore.getState().menu).toMatchObject({
+      songs: [SONG],
+      x: 42,
+      y: 88,
+    })
+  })
+
+  it('底栏左下角右键在未播放歌曲时也只阻止原生菜单，不弹出空菜单', () => {
+    usePlayerStore.setState({ currentSong: null })
+    render(<PlayerBar onToggleLyrics={vi.fn()} />)
+    const infoBtn = screen.getByRole('button', { name: '打开歌词：未在播放' })
+
+    const event = createEvent.contextMenu(infoBtn, { clientX: 12, clientY: 34 })
+    fireEvent(infoBtn, event)
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(useSongMenuStore.getState().menu).toBeNull()
   })
 })

@@ -224,6 +224,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.2.4 (2026-12-22)
+> 🖱️ Player bar context menu + ⚙️ Settings cleanup + 🖥️ crisp Windows 2K bold text
+- 🖱️ **Player bar context menu** — right-clicking the bottom-left cover / track info now opens the same song menu used in lists (Add to Playlist, Like / Unlike, Hide / Unhide, etc.) instead of the system “Save image as / Copy image” menu
+- ⚙️ **Settings cleanup** — removed the top-right close X and reordered tabs to General / Agent / Guide / Logs / Debug
+- 🖥️ **Crisp Windows 2K bold text** — small bold Chinese labels such as Play All, the active sidebar item and the player-bar title now use a lighter weight suited to small sizes instead of Microsoft YaHei's overly heavy Bold fallback
 ### v1.2.3 (2026-12-22)
 > 🏷️ Compact filter chip + 🎤 multi-artist parsing fix + 🪟 Windows mini title bar & context menu + 📖 slimmer guide
 - 🏷️ **Compact artist filter chip** — the “歌手：xxx” chip now uses a 26px height, 11px text and a 20px clear button, with tighter vertical padding in the filter row so the scroll clipping line sits higher while keeping breathing room from the header and edges

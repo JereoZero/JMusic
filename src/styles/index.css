@@ -116,6 +116,24 @@ html.platform-windows body {
   -moz-osx-font-smoothing: auto;
   text-rendering: optimizeLegibility;
   font-kerning: normal;
+  /* 不合成系统不存在的字重，保证落到真实字面 */
+  font-synthesis: none;
+}
+
+/* 微软雅黑只有 Regular / Bold / Light，没有 SemiBold：Windows 下 font-semibold(600)
+   会回退到 Bold(700)，在 2K / 125% 屏幕的小字号中文（播放全部、侧栏选中项、底栏歌名）
+   上笔画挤在一起、边缘发虚。仅把小字号（≤14px）的 semibold 降到 500：中文落到
+   雅黑 Regular，西文落到 Segoe UI Medium；15px 以上的标题保留粗体层级。Mac 不变。 */
+html.platform-windows .font-semibold[class~='text-[9px]'],
+html.platform-windows .font-semibold[class~='text-[10px]'],
+html.platform-windows .font-semibold[class~='text-[11px]'],
+html.platform-windows .font-semibold[class~='text-[12px]'],
+html.platform-windows .font-semibold[class~='text-[13px]'],
+html.platform-windows .font-semibold[class~='text-[14px]'],
+html.platform-windows .font-semibold[class~='text-xs'],
+html.platform-windows .font-semibold[class~='text-sm'],
+html.platform-windows .eyebrow {
+  font-weight: 500;
 }
 
 /* Windows 原生窗口不透明：mini 模式用表面色兜底，避免圆角外出现白底 */

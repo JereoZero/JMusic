@@ -1042,7 +1042,7 @@ function AppContent() {
       case 'hidden':
         return <HiddenView />
       case 'settings':
-        return <SettingsView onClose={() => handleViewChange(previousViewRef.current)} />
+        return <SettingsView />
       default:
         return <LikedView />
     }

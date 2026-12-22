@@ -1,4 +1,5 @@
 import { useCallback, lazy, Suspense } from 'react'
+import type { MouseEvent } from 'react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
@@ -9,6 +10,7 @@ import { APP_CONFIG } from '../config'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
 import { Heart, Eye, EyeOff, ListMusic, Plus, MicVocal } from 'lucide-react'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { useSongMenuStore } from '../stores/songMenuStore'
 import { useUiStore } from '../stores/uiStore'
 import { useCurrentLyricLine } from '../hooks'
 import { usePressFlash } from '../hooks/usePressFlash'
@@ -51,6 +53,7 @@ export default function PlayerBar({
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
+  const openSongMenu = useSongMenuStore((s) => s.open)
   const primaryColor = useThemeStore(selectPrimaryColor)
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
   const songDuration = duration > 0 ? duration : (currentSong?.duration ?? 0)
@@ -65,6 +68,22 @@ export default function PlayerBar({
   const handleCycleMode = useCallback(() => {
     cyclePlayMode()
   }, [cyclePlayMode])
+
+  // 底栏左下角右键：阻止 WebView2 原生「将图像另存为 / 复制图像」菜单，
+  // 改为与歌曲列表一致的全局歌曲右键菜单（加入歌单 / 喜欢 / 隐藏等）
+  const handleLeftContextMenu = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (!currentSong) return
+      openSongMenu({
+        songs: [currentSong],
+        x: event.clientX,
+        y: event.clientY,
+      })
+    },
+    [currentSong, openSongMenu]
+  )
 
   // 底栏按钮的点击脉冲环（比 .m3-state 的背景色变化更明确）
   const { flashClass, trigger } = usePressFlash()
@@ -93,7 +112,10 @@ export default function PlayerBar({
         {/* 左侧：专辑封面与右侧歌曲信息是两个独立可点击区域。
             封面保留 .pb-btn 的缩放 / 脉冲环互动，避免被合并成大按钮后图片失去反馈；
             右侧标题 / 歌手 / 当前歌词单独作为「打开歌词」按钮。 */}
-        <div className="w-1/3 flex items-center gap-3 min-w-0">
+        <div
+          className="w-1/3 flex items-center gap-3 min-w-0"
+          onContextMenu={handleLeftContextMenu}
+        >
           <Tooltip label="打开歌词" align="left" className="flex-shrink-0">
             <button
               type="button"

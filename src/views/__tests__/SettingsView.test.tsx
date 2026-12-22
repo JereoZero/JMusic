@@ -160,7 +160,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('副文件夹与主文件夹合并在同一个「音乐文件夹」卡片里', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
 
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
@@ -181,7 +181,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('主题色：三个预设 + 自定义，一行、无文字标签', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     for (const id of ['blue', 'orange', 'neonGreen'] as const) {
@@ -199,7 +199,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('点击预设主题切换主色', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: '荧光绿' }))
@@ -207,7 +207,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('随专辑：排在自定义右边，点击切到 adaptive', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     const adaptive = screen.getByRole('button', { name: '随专辑变色' })
@@ -220,7 +220,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('随专辑色块显示当前封面色，没有封面时显示默认蓝色', async () => {
-    const { unmount } = render(<SettingsView onClose={vi.fn()} />)
+    const { unmount } = render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     // 没有封面 → 回退默认蓝色
@@ -230,7 +230,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     unmount()
 
     useThemeStore.setState({ adaptiveColor: '#ff3d81' })
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     expect(screen.getByRole('button', { name: '随专辑变色' })).toHaveStyle({
@@ -239,7 +239,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('主题色色块 hover 时有文字简介', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     const hints = screen.getAllByRole('tooltip').map((el) => el.textContent)
@@ -250,14 +250,15 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
   })
 
-  it('「介绍」页展示基础使用与特色功能，Agent 页位于最右侧', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+  it('「介绍」页展示基础使用与特色功能，标签按 通用 / Agent / 介绍 / 日志 / 调试 排列', async () => {
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     // 「通用」页的关于区块显示当前版本号
     expect(document.body.textContent).toContain('v1.2.1')
 
     const tabs = screen.getAllByRole('button', { name: /^(通用|日志|调试|介绍|Agent)$/ })
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['通用', '日志', '调试', '介绍', 'Agent'])
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['通用', 'Agent', '介绍', '日志', '调试'])
+    expect(screen.queryByRole('button', { name: '关闭设置' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '介绍' }))
 
@@ -280,7 +281,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       value: { writeText },
       configurable: true,
     })
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
@@ -355,7 +356,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('播放设置：切换 Gapless 与 ReplayGain 调用后端保存', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(mockApi.getPlaybackSettings).toHaveBeenCalled())
 
     fireEvent.click(screen.getByRole('switch', { name: '无缝播放' }))
@@ -366,7 +367,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('系统集成与曲库维护按钮调用对应命令', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(mockApi.getSystemSettings).toHaveBeenCalled())
 
     fireEvent.click(screen.getByRole('switch', { name: '关闭到托盘' }))
@@ -383,7 +384,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('界面缩放使用与主题色同尺寸的紧凑圆形按钮', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     const scaleButtons = screen.getAllByRole('button', { name: /^界面缩放 / })
@@ -400,7 +401,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('数据管理已整合进曲库维护，不再单独成卡片', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     expect(screen.queryByRole('heading', { name: '数据管理' })).not.toBeInTheDocument()
@@ -423,7 +424,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       current_secondary_folders: [{ name: 'extra', target: '/music/extra-a' }],
     })
     mockApi.selectFolder.mockResolvedValue('/music/new-main')
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: /恢复备份/ }))
@@ -441,7 +442,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('点自定义立刻切到 custom，色板浮层贴在按钮旁，选色或输入十六进制都会写入自定义色', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     const customBtn = screen.getByRole('button', { name: '自定义主题色' })
@@ -496,7 +497,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('日志页「清空」按钮与其它操作按钮保持横向图标 + 文字布局，不被挤压换行', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: '日志' }))
@@ -518,7 +519,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('关于页展示数据保护状态，可立即备份并打开备份目录', async () => {
-    render(<SettingsView onClose={vi.fn()} />)
+    render(<SettingsView />)
     await waitFor(() => expect(screen.getByTestId('data-protection-card')).toBeInTheDocument())
 
     expect(screen.getByText(/升级前自动备份已开启/)).toBeInTheDocument()
