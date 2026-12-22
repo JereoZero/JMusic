@@ -2,6 +2,15 @@
 
 All notable changes to JlocalMusic will be documented in this file.
 
+## v1.2.3 (2026-12-22)
+
+> 歌手专辑筛选标签更紧凑；版本号升级至 1.2.3（暂不打包）
+
+### ✨ 变更
+
+- **歌手专辑筛选标签更紧凑**：`AlbumsView` 顶部「歌手：xxx」筛选胶囊缩小为 26px 高、11px 字号和 20px 关闭按钮，筛选栏上下留白收紧为 `pt-2 pb-1`，减少固定筛选区对滚动视口的挤占，同时保留与顶栏和侧边的间距
+- **版本号升级至 1.2.3**：同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts`、`SettingsView` 版本历史与 README / 开发文档；按要求本轮不打包，等待逐项测试反馈
+
 ## v1.2.2 (2026-12-22)
 
 > 歌手详情专辑数可点击进入专辑筛选；版本号升级至 1.2.2（暂不打包）

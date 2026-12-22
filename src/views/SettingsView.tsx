@@ -227,6 +227,14 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.2.3',
+    date: '2026-12-22',
+    changes: [
+      '歌手专辑筛选标签更紧凑：缩小「歌手：xxx」胶囊高度、字号与关闭按钮，并收掉筛选栏上下多余留白，滚动时顶部裁切线不再压得太低',
+      '版本号升级至 v1.2.3（本轮暂不打包）',
+    ],
+  },
+  {
     version: 'v1.2.2',
     date: '2026-12-22',
     changes: [

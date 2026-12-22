@@ -1084,9 +1084,9 @@ export default function AlbumsView() {
         />
 
         {!isArtists && albumFilterArtist && (
-          <div className="px-6 pt-3 flex items-center flex-shrink-0">
+          <div className="px-6 pt-2 pb-1 flex items-center flex-shrink-0">
             <span
-              className="inline-flex items-center gap-1 h-8 pl-3 pr-1 rounded-full text-[12px] font-medium"
+              className="inline-flex items-center gap-0.5 h-[26px] pl-2.5 pr-1 rounded-full text-[11px] font-medium leading-none"
               style={{ backgroundColor: 'var(--primary-container)', color: primaryColor }}
             >
               <span>歌手：{albumFilterArtist.name}</span>
@@ -1095,9 +1095,9 @@ export default function AlbumsView() {
                 onClick={() => setArtistAlbumFilterKey(null)}
                 aria-label="清除歌手筛选"
                 title="清除歌手筛选"
-                className="m3-state w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-black/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                className="m3-state w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-black/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
               >
-                <X size={13} />
+                <X size={11} />
               </button>
             </span>
           </div>

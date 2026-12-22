@@ -224,6 +224,10 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.2.3 (2026-12-22)
+> 🏷️ Compact artist filter chip + version bump (not packaged)
+- 🏷️ **Compact artist filter chip** — the “歌手：xxx” chip now uses a 26px height, 11px text and a 20px clear button, with tighter vertical padding in the filter row so the scroll clipping line sits higher while keeping breathing room from the header and edges
+- 🏷️ **Version bumped to v1.2.3** — version metadata and docs synced; not packaged in this round
 ### v1.2.2 (2026-12-22)
 > 🎤 Artist album shortcut + 🏷️ version bump
 - 🎤 **Clickable artist album count** — the “N albums” pill on an artist page now opens the Albums view pre-filtered to that artist’s albums (including collaborations), with a removable “歌手：xxx” filter chip
