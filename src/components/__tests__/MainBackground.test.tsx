@@ -4,6 +4,10 @@ import MainBackground from '../MainBackground'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { useCoverStore } from '../../stores/coverStore'
 
+vi.mock('../../utils/performance', () => ({
+  isLowPerformanceDevice: () => false,
+}))
+
 vi.mock('../../hooks/useSongCover', () => ({
   useRetainedSongCover: () => ({ cover: 'QUJD', isLoading: false, isSettled: true }),
   useSongCover: () => ({ cover: 'QUJD', isLoading: false, isSettled: true }),
