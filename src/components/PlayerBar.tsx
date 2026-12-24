@@ -119,36 +119,38 @@ export default function PlayerBar({
           onContextMenu={handleLeftContextMenu}
         >
           <Tooltip label="打开歌词" align="left" className="flex-shrink-0">
-            <button
-              type="button"
-              data-no-drag
-              onClick={() => {
-                trigger('cover')
-                onToggleLyrics?.()
-              }}
-              aria-label="打开歌词"
-              className={cn(
-                'pb-btn group relative w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer',
-                'bg-white/5 border border-white/10 hover:border-white/30',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
-                flashClass('cover')
-              )}
-            >
-              {cover ? (
-                <CrossfadeImage
-                  src={`data:image/jpeg;base64,${cover}`}
-                  alt={currentSong?.title || ''}
-                  className="absolute inset-0 w-full h-full object-cover"
-                  draggable={false}
-                />
-              ) : (
-                <span className="w-full h-full flex items-center justify-center">
-                  <svg className="w-6 h-6 text-zinc-600" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                  </svg>
-                </span>
-              )}
-            </button>
+            <span className="pb-cover-frame flex h-12 w-12 flex-shrink-0 items-center justify-center">
+              <button
+                type="button"
+                data-no-drag
+                onClick={() => {
+                  trigger('cover')
+                  onToggleLyrics?.()
+                }}
+                aria-label="打开歌词"
+                className={cn(
+                  'pb-btn pb-btn-cover group relative w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer',
+                  'bg-white/5 border border-white/10 hover:border-white/30',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
+                  flashClass('cover')
+                )}
+              >
+                {cover ? (
+                  <CrossfadeImage
+                    src={`data:image/jpeg;base64,${cover}`}
+                    alt={currentSong?.title || ''}
+                    className="absolute inset-0 w-full h-full object-cover"
+                    draggable={false}
+                  />
+                ) : (
+                  <span className="w-full h-full flex items-center justify-center">
+                    <svg className="w-6 h-6 text-zinc-600" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                    </svg>
+                  </span>
+                )}
+              </button>
+            </span>
           </Tooltip>
           <Tooltip label="打开歌词" align="left" className="min-w-0 flex-1">
             <button

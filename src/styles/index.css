@@ -742,6 +742,34 @@ html.mini-mode body {
   transform: scale(0.88);
 }
 
+/* 底栏左下角封面：Windows 上改为尺寸过渡（48 → 53.76px，等同 1.12 倍），不再对整个按钮做 transform 缩放。
+   WebView2 对 transform 动画会先拿 48px 的贴图整体放大、动画结束后再按目标尺寸重新栅格化，
+   在 100% 缩放的 Windows 屏幕上半途会明显发虚；直接过渡宽高让每一帧都按新尺寸重采样封面，
+   观感与 macOS 的 1.12 倍悬停放大一致且全程清晰。macOS 仍走上面的 transform 缩放。 */
+html.platform-windows .pb-btn-cover {
+  transition:
+    width 280ms var(--md-ease-gravity-snap),
+    height 280ms var(--md-ease-gravity-snap),
+    border-radius 280ms var(--md-ease-gravity-snap),
+    color var(--md-dur-short) linear,
+    background-color var(--md-dur-short) linear;
+}
+
+html.platform-windows .pb-cover-frame:hover .pb-btn-cover,
+html.platform-windows .pb-btn-cover:hover {
+  transform: none;
+  width: 53.76px;
+  height: 53.76px;
+  border-radius: 13.44px;
+}
+
+html.platform-windows .pb-cover-frame .pb-btn-cover:active {
+  transform: none;
+  width: 41.28px;
+  height: 41.28px;
+  border-radius: 10.32px;
+}
+
 @keyframes pb-ring-a {
   0% {
     opacity: 0.9;
@@ -2301,7 +2329,18 @@ html.mini-mode body {
   display: inline-block;
   max-width: 100%;
   color: #ffffff;
-  font-family: var(--hero-font, 'JLocal Smiley Sans', sans-serif);
+  font-family: var(
+    --hero-font,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Display',
+    'Segoe UI Variable Display',
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    sans-serif
+  );
   font-weight: 400;
   font-style: normal;
   font-synthesis: none;

@@ -49,7 +49,8 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
 
     expect(coverBtn).toHaveAttribute('data-no-drag')
-    expect(coverBtn).toHaveClass('pb-btn')
+    expect(coverBtn).toHaveClass('pb-btn', 'pb-btn-cover')
+    expect(coverBtn.parentElement).toHaveClass('pb-cover-frame')
     expect(coverBtn).not.toHaveTextContent('晴天')
     expect(infoBtn).toHaveTextContent('晴天')
     expect(infoBtn).toHaveTextContent('周杰伦')

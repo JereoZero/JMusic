@@ -472,12 +472,11 @@ describe('LyricsView', () => {
       const pane = document.querySelector('.lyrics-style2-pane')
       expect(pane?.className).not.toContain('border')
       expect(pane?.className).not.toContain('rounded-')
-      // 当前歌词使用随应用打包的 JLocal 展示字体，并带有变体数据属性
+      // 当前歌词使用系统展示字族（与 macOS 观感一致），并带有变体数据属性
       const flatHero = document.querySelector('.lyrics-style2-hero') as HTMLElement
       expect(flatHero).toBeInTheDocument()
-      expect(flatHero.style.getPropertyValue('--hero-font')).toMatch(
-        /JLocal (Smiley Sans|ZCOOL KuaiLe)/
-      )
+      expect(flatHero.style.getPropertyValue('--hero-font')).toContain('-apple-system')
+      expect(flatHero.style.getPropertyValue('--hero-font')).toContain('Microsoft YaHei UI')
       expect(document.querySelector('.lyrics-style2-hero-line')).toHaveAttribute(
         'data-hero-variant'
       )

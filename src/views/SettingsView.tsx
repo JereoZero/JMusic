@@ -221,6 +221,14 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.4',
+    date: '2026-12-24',
+    changes: [
+      '统一歌词样式 2 当前歌词字体：macOS 与 Windows 均使用系统无衬线展示字族（苹方 / 微软雅黑），修复 Windows 上字体与 macOS 不一致、字面拥挤的问题',
+      '修复 Windows 底栏左下角专辑封面悬停放大时中途发虚的问题：Windows 改为尺寸过渡重采样，放大 / 缩小全程清晰，macOS 保持原有缩放',
+    ],
+  },
+  {
     version: 'v1.7.1.3',
     date: '2026-12-24',
     changes: [
@@ -1275,6 +1283,14 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.4',
+    date: '2026-12-24',
+    changes: [
+      'Unified the lyrics style 2 current-line font: both macOS and Windows now use the system sans-serif display stack (PingFang / Microsoft YaHei), fixing the mismatched and cramped Windows font',
+      'Fixed the Windows player-bar cover briefly turning blurry during its hover zoom: Windows now animates size and re-samples each frame, staying sharp in both directions while macOS keeps its existing scale animation',
+    ],
+  },
   {
     version: 'v1.7.1.3',
     date: '2026-12-24',

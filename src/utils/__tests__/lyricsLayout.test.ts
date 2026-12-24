@@ -51,14 +51,16 @@ describe('lyricsLayout', () => {
     expect(computeLyricsViewportAnchor(600, false, 'windows')).toBe(300)
   })
 
-  it('样式2 当前歌词固定使用得意的黑字族，倾角仍随变体轮换', () => {
+  it('样式2 当前歌词固定使用系统展示字族（macOS 苹方 / Windows 微软雅黑），倾角仍随变体轮换', () => {
     expect(FLAT_HERO_VARIANTS.length).toBeGreaterThanOrEqual(4)
     const fonts = new Set(FLAT_HERO_VARIANTS.map((v) => v.font))
     const rotations = new Set(FLAT_HERO_VARIANTS.map((v) => v.rotate))
     expect(fonts.size).toBe(1)
     expect(rotations.size).toBeGreaterThanOrEqual(3)
     for (const variant of FLAT_HERO_VARIANTS) {
-      expect(variant.font).toBe("'JLocal Smiley Sans', sans-serif")
+      expect(variant.font).toContain('-apple-system')
+      expect(variant.font).toContain('Microsoft YaHei UI')
+      expect(variant.font).not.toContain('JLocal Smiley Sans')
     }
   })
 

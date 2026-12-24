@@ -41,13 +41,20 @@ export interface FlatHeroVariant {
   rotate: number
 }
 
-/** 样式2 当前歌词的字体 / 微倾角随行号轮换；字号由字数与视口大小决定，不再随机乘倍数 */
+/**
+ * 样式2 当前歌词字族：直接使用系统无衬线展示字体。
+ * macOS 落到 SF Pro + 苹方，Windows 落到 Segoe UI + 微软雅黑，两端字形与排版一致；
+ * 不再使用打包的得意黑（斜体字形在 Windows 上字面偏挤、与 macOS 观感差异明显）。
+ */
+export const STYLE2_HERO_FONT_FAMILY =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif"
+
+/** 样式2 当前歌词的微倾角随行号轮换；字号由字数与视口大小决定，不再随机乘倍数 */
 export const FLAT_HERO_VARIANTS: readonly FlatHeroVariant[] = [
-  // 样式2 固定使用「得意黑」字族，不再和圆体交替
-  { key: 'a', font: "'JLocal Smiley Sans', sans-serif", rotate: -1.6 },
-  { key: 'b', font: "'JLocal Smiley Sans', sans-serif", rotate: 1.2 },
-  { key: 'c', font: "'JLocal Smiley Sans', sans-serif", rotate: 1.8 },
-  { key: 'd', font: "'JLocal Smiley Sans', sans-serif", rotate: -1.1 },
+  { key: 'a', font: STYLE2_HERO_FONT_FAMILY, rotate: -1.6 },
+  { key: 'b', font: STYLE2_HERO_FONT_FAMILY, rotate: 1.2 },
+  { key: 'c', font: STYLE2_HERO_FONT_FAMILY, rotate: 1.8 },
+  { key: 'd', font: STYLE2_HERO_FONT_FAMILY, rotate: -1.1 },
 ]
 
 /** 样式2 当前歌词字号下限 / 上限（px） */
