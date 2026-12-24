@@ -1,4 +1,4 @@
-# Windows 构建说明（JlocalMusic v1.6.1）
+# Windows 构建说明（JlocalMusic v1.7）
 
 这个压缩包是 Windows 打包用的完整源码，已包含 Windows 专用配置：
 
@@ -42,6 +42,21 @@ npm run tauri:build
 - 如果只想先验证前端：`npm run build`。
 - 如果想跑开发模式：`npm run tauri:dev`。
 - 首次构建 Rust 依赖会编译较久（5～15 分钟，取决于机器）；release 配置启用了 LTO，内存占用会偏高。
+
+### 2.1 Windows 快速验证构建（日常迭代用）
+
+正式 release 配置保持 `lto = "fat"`、`codegen-units = 1`、`opt-level = 3` 不变。如果只是日常验证功能，可用快速构建：
+
+```powershell
+npm run tauri:build:win-fast
+```
+
+脚本 `scripts/windows-fast-build.ps1` 通过环境变量覆盖本次构建：关闭 fat LTO、`codegen-units = 16`、`opt-level = 2`、开启增量编译，直接复用 `src-tauri\target` 里的依赖缓存（与正式 release 共用目录；用快速参数构建后，下一次正式 release 构建会重新编译一次依赖）。注意：
+
+- 首次使用快速参数会因 Cargo profile 指纹变化重新编译一遍依赖并写入 `target` 缓存（本次 3700X 实测见下方记录），之后每次版本更新都可以复用这个缓存，只重新编译 `jlocal` 自身。
+- 快速构建产物仍在 `src-tauri\target\release\bundle\nsis\JlocalMusic_<version>_x64-setup.exe`，体积/性能与正式包略有差异，仅用于试用验证；正式发布仍执行 `npm run tauri:build`。
+- 实测（3700X，2026-12-24）：1.6.1.20 首次用快速参数构建总耗时 **356.1 秒**（前端约 10 秒 + Cargo 重新编译全部依赖 4 分 24 秒 + NSIS 打包），相比正式 release 的 6 分 50 秒只快约 13%，因为 Cargo profile 指纹变了会全量重编依赖；紧接着不改源码再跑一次，总耗时 **101.6 秒**（Cargo 增量 31.4 秒 + 前端 9.6 秒 + 打包约 1 分钟），后续小幅改动预计约 1.5～2.5 分钟。
+- 跨机器/首次搭建构建目录可用：Mac 上 `tar --exclude='._*' --exclude='./node_modules' --exclude='./src-tauri/target' ...` 打包源码 → Windows `robocopy /MIR` 覆盖到已有构建目录（保留 `node_modules` 与缓存）→ `npm install --legacy-peer-deps` → 快速构建。注意不要带入 macOS 的 `._*` 文件，否则 Rust 编译会报 UTF-8 错误。
 
 ## 3. 产物位置与 out/ 整理
 

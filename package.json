@@ -1,6 +1,6 @@
 {
   "name": "jlocal",
-  "version": "1.6.1.20",
+  "version": "1.7.0",
   "description": "本地音乐播放器 - Rust + Tauri 2",
   "type": "module",
   "scripts": {
@@ -25,7 +25,8 @@
     "version:patch": "node scripts/version.js patch",
     "version:minor": "node scripts/version.js minor",
     "version:major": "node scripts/version.js major",
-    "diagnostics": "bash scripts/collect-diagnostics.sh"
+    "diagnostics": "bash scripts/collect-diagnostics.sh",
+    "tauri:build:win-fast": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows-fast-build.ps1"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.13.18",

@@ -154,7 +154,7 @@ const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       },
       {
         title: '歌单与批量操作',
-        desc: '「歌单」里可新建歌单，并通过行内加号或右键菜单添加歌曲；列表左上角「多选」支持批量喜欢、隐藏、加入歌单与播放队列。',
+        desc: '「歌单」里可新建歌单，通过行内加号或右键菜单添加歌曲，按住卡片可拖动调整歌单顺序；列表左上角「多选」支持批量喜欢、隐藏、加入歌单与播放队列。',
       },
       {
         title: '专辑与歌手',
@@ -162,7 +162,7 @@ const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       },
       {
         title: '歌词',
-        desc: '点底栏左侧封面或歌曲信息区进入歌词页，点歌词行可跳转，Esc 返回；提供三套歌词样式、字号调节与偏移微调。',
+        desc: '点底栏左侧封面或歌曲信息区进入歌词页面，点歌词行可跳转，Esc 返回；提供普通歌词页与四套全屏歌词样式、字号调节与偏移微调。',
       },
       {
         title: 'mini 模式',
@@ -175,7 +175,7 @@ const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
     items: [
       {
         title: 'AI 控制',
-        desc: '在「Agent」页开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换界面、控制播放队列与 mini / 歌词，应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放删除、写入、修改设置、文件或系统命令。',
+        desc: '在「Agent」页开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换界面、控制播放队列与 mini / 歌词，以及给正在播放的歌曲点喜欢 / 隐藏 / 加入已有歌单；应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放删除歌单、修改设置、直接操作本地歌曲文件、文件或系统命令。',
       },
       {
         title: '主题色随专辑变',
@@ -220,6 +220,14 @@ interface BriefVersionEntry {
 // 发布约定：每次版本更新必须在此数组顶部追加/更新本版本条目，
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.7.0',
+    date: '2026-12-24',
+    changes: [
+      '版本号切换到 1.7 性能优化基线：下一阶段集中优化主界面（尤其是喜欢 / 歌曲列表页）的 GPU 占用与渲染开销',
+      '轻量更新介绍页与「了解软件功能」提示词：补充歌单拖动排序、默认外观设置、四套全屏歌词样式与 Agent 当前歌曲操作说明',
+    ],
+  },
   {
     version: 'v1.6.1.20',
     date: '2026-12-24',
@@ -1207,6 +1215,14 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.0',
+    date: '2026-12-24',
+    changes: [
+      'Version switched to the 1.7 performance baseline: the next phase focuses on GPU usage and render cost in the main window, especially the Liked / song list views',
+      'Lightly refreshed the intro page and feature guide prompt: playlist drag ordering, fresh-install appearance defaults, four full-screen lyrics styles, and current-song Agent actions',
+    ],
+  },
   {
     version: 'v1.6.1.20',
     date: '2026-12-24',
