@@ -1,6 +1,6 @@
 [package]
 name = "jlocal"
-version = "1.7.0"
+version = "1.7.1"
 edition = "2021"
 # 存在 src/bin/jlocal-cli.rs 时告诉 cargo / Tauri CLI 主程序是哪一个，避免打包把 CLI 当成 app 可执行文件
 default-run = "jlocal"
@@ -72,6 +72,8 @@ md5 = "0.7"
 objc2 = "0.6"
 objc2-foundation = "0.3"
 block2 = "0.6"
+core-foundation = "0.10"
+core-graphics = "0.25"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.61", features = ["Foundation", "Media", "Storage_Streams", "Win32_Foundation", "Win32_System_Registry", "Win32_System_WinRT", "Win32_UI_WindowsAndMessaging"] }

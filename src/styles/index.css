@@ -3360,6 +3360,19 @@ html[data-mac-fullscreen='true'] [data-mac-traffic-pill] {
   background: rgba(255, 255, 255, 0.28);
 }
 
+/* 静止状态未占满视口时：始终不显示滚动条、不占布局宽度。
+   悬停放大造成的临时溢出不会挤出滚动条或推动封面向左偏移；overflow-y-auto 仍可滚轮滚动。 */
+.entity-rail-scroll[data-rail-scrollbar='hidden'] {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.entity-rail-scroll[data-rail-scrollbar='hidden']::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
 /* ============================================================
    低性能笔记本降载：背景模糊半径调低（JS 侧 getBlurPreset），
    同时压小大面积毛玻璃的 blur 半径、关闭背景淡入动画，滚动时不再反复重绘高成本模糊。

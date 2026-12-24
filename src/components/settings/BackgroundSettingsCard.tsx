@@ -105,6 +105,9 @@ export default function BackgroundSettingsCard() {
     : []
   const gradientOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'gradient')
   const blurOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'blur')
+  // 去掉「平面 / 渐变 / 模糊」分组小标题后，所有可见主题放进同一个紧凑网格；
+  // 每个选项自己的名称仍保留在卡片内。
+  const visibleOptions = [...planeOptions, ...gradientOptions, ...blurOptions]
 
   const renderCard = (option: (typeof MAIN_BACKGROUND_OPTIONS)[number]) => {
     const selected = mode === option.id
@@ -167,20 +170,7 @@ export default function BackgroundSettingsCard() {
           }
         </p>
         <div role="group" aria-label="界面主题设置" className="space-y-4">
-          {planeOptions.length > 0 && (
-            <div>
-              <p className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-zinc-400">平面</p>
-              <div className="grid grid-cols-2 gap-2.5">{planeOptions.map(renderCard)}</div>
-            </div>
-          )}
-          <div>
-            <p className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-zinc-400">渐变</p>
-            <div className="grid grid-cols-2 gap-2.5">{gradientOptions.map(renderCard)}</div>
-          </div>
-          <div>
-            <p className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-zinc-400">模糊</p>
-            <div className="grid grid-cols-2 gap-2.5">{blurOptions.map(renderCard)}</div>
-          </div>
+          <div className="grid grid-cols-2 gap-2.5">{visibleOptions.map(renderCard)}</div>
 
           <div className="flex items-center justify-between gap-4 rounded-[16px] border border-[color:var(--hairline)] bg-white/[0.025] px-4 py-3">
             <div className="min-w-0">

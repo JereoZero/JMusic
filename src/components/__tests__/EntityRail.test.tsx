@@ -39,6 +39,41 @@ describe('EntityRail 二级菜单', () => {
     expect(scroll.scrollTop).toBeGreaterThan(0)
   })
 
+  it('静止状态未占满视口时隐藏滚动条占位，条目超出视口时才显示', () => {
+    const small = Array.from({ length: 4 }, (_, i) => ({ key: `k${i}`, label: `条目 ${i}` }))
+    const { container, rerender } = render(
+      <EntityRail
+        items={small}
+        selectedKey="k0"
+        getKey={(item) => item.key}
+        getLabel={(item) => item.label}
+        onSelect={() => {}}
+        renderCover={() => <span />}
+        ariaLabel="测试二级菜单"
+        switchLabel="测试"
+      />
+    )
+    let scroll = container.querySelector('[data-entity-rail-scroll]') as HTMLElement
+    // 4 项 × 86 + 选中项加高 20 + 上下留白 16 = 380，小于 600 视口高度 → 不显示滚动条
+    expect(scroll).toHaveAttribute('data-rail-scrollbar', 'hidden')
+
+    rerender(
+      <EntityRail
+        items={ITEMS}
+        selectedKey="k0"
+        getKey={(item) => item.key}
+        getLabel={(item) => item.label}
+        onSelect={() => {}}
+        renderCover={() => <span />}
+        ariaLabel="测试二级菜单"
+        switchLabel="测试"
+      />
+    )
+    scroll = container.querySelector('[data-entity-rail-scroll]') as HTMLElement
+    // 30 项明显超出视口 → 保留滚动条
+    expect(scroll).toHaveAttribute('data-rail-scrollbar', 'visible')
+  })
+
   it('点击条目触发切换回调', () => {
     const onSelect = vi.fn()
     render(

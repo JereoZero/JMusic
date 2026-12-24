@@ -715,6 +715,12 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const group = screen.getByRole('group', { name: '界面主题设置' })
     const themeButtons = group.querySelectorAll('button[aria-label^="主题："]')
     expect(themeButtons).toHaveLength(4)
+    // 分组小标题（平面 / 渐变 / 模糊）已去掉，但每个卡片内的选项名称仍保留
+    expect(screen.queryByText('渐变')).toBeNull()
+    expect(screen.queryByText('模糊')).toBeNull()
+    expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 1' })).toHaveTextContent(
+      '渐变 1（调试中）'
+    )
     expect(screen.queryByRole('button', { name: '主题：平面 · 平面 1' })).toBeNull()
     expect(screen.queryByRole('button', { name: '主题：平面 · 平面 2' })).toBeNull()
     expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 1' })).toHaveAttribute(

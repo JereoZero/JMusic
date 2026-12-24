@@ -2490,13 +2490,15 @@ dependencies = [
 
 [[package]]
 name = "jlocal"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "block2",
  "chardetng",
  "chrono",
+ "core-foundation",
+ "core-graphics",
  "cpal",
  "crc32fast",
  "dirs 5.0.1",

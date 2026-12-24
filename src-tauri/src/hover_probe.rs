@@ -75,6 +75,94 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
+/// 读取 WindowServer 记录的真实窗口宽高及在屏状态。
+///
+/// 台前调度把窗口收进侧边缩略图时，AppKit 的 `NSWindow.frame` 仍停留在原桌面位置和原尺寸，
+/// 但 WindowServer 里这个窗口的 `kCGWindowBounds` 会缩小成缩略图尺寸（且可能移到屏幕边缘）。
+/// 返回 `None` 表示查询不到窗口信息，此时按“几何一致”保守处理，避免误伤普通非聚焦窗口。
+fn window_server_metrics(ns_window: *mut AnyObject) -> Option<(f64, f64, bool)> {
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::CFString;
+    use core_graphics::window::{copy_window_info, kCGWindowListOptionIncludingWindow};
+
+    let window_number: isize = unsafe { msg_send![ns_window, windowNumber] };
+    if window_number <= 0 {
+        return None;
+    }
+
+    let list = copy_window_info(kCGWindowListOptionIncludingWindow, window_number as u32)?;
+    let entry_ptr = *list.get(0)?;
+    let entry = unsafe { CFType::wrap_under_get_rule(entry_ptr as *const _) };
+    let info = entry.downcast::<CFDictionary<*const std::ffi::c_void, *const std::ffi::c_void>>()?;
+
+    let bounds_key = CFString::new("kCGWindowBounds");
+    let bounds_ptr = *info.find(bounds_key.as_CFTypeRef())?;
+    let bounds_obj = unsafe { CFType::wrap_under_get_rule(bounds_ptr as *const _) };
+    let bounds = bounds_obj
+        .downcast::<CFDictionary<*const std::ffi::c_void, *const std::ffi::c_void>>()?;
+
+    let read_f64 = |key: &str| -> Option<f64> {
+        let cf_key = CFString::new(key);
+        let item_ptr = *bounds.find(cf_key.as_CFTypeRef())?;
+        let item = unsafe { CFType::wrap_under_get_rule(item_ptr as *const _) };
+        item.downcast::<CFNumber>().and_then(|n| n.to_f64())
+    };
+
+    let width = read_f64("Width")?;
+    let height = read_f64("Height")?;
+
+    let onscreen_key = CFString::new("kCGWindowIsOnscreen");
+    let onscreen = info
+        .find(onscreen_key.as_CFTypeRef())
+        .map(|item_ptr| {
+            let item = unsafe { CFType::wrap_under_get_rule(*item_ptr as *const _) };
+            if let Some(flag) = item.downcast::<CFBoolean>() {
+                return bool::from(flag);
+            }
+            item.downcast::<CFNumber>()
+                .and_then(|n| n.to_f64())
+                .map(|v| v != 0.0)
+                .unwrap_or(true)
+        })
+        .unwrap_or(true);
+
+    Some((width, height, onscreen))
+}
+
+fn geometry_matches(
+    window_width: f64,
+    window_height: f64,
+    onscreen: bool,
+    frame_width: f64,
+    frame_height: f64,
+) -> bool {
+    if !onscreen {
+        return false;
+    }
+    const TOLERANCE: f64 = 4.0;
+    (window_width - frame_width).abs() <= TOLERANCE
+        && (window_height - frame_height).abs() <= TOLERANCE
+}
+
+/// AppKit `NSWindow.frame` 与 WindowServer 实际显示的窗口几何是否一致。
+/// 台前调度缩略图、窗口被系统缩放/收起、或 WindowServer 已标记窗口不在屏时返回 `false`，
+/// 此时不应再根据 frame 合成 hover。
+fn window_geometry_matches(ns_window: *mut AnyObject, frame: NSRect) -> bool {
+    let Some((width, height, onscreen)) = window_server_metrics(ns_window) else {
+        return true;
+    };
+    geometry_matches(
+        width,
+        height,
+        onscreen,
+        frame.size.width,
+        frame.size.height,
+    )
+}
+
 fn probe_once(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
@@ -123,6 +211,27 @@ fn probe_once(app: &AppHandle) {
         // 系统光标位置：屏幕坐标系（主屏左下为原点），与 window.frame 同一套坐标
         let location: NSPoint = msg_send![class!(NSEvent), mouseLocation];
         let frame: NSRect = msg_send![ns_window, frame];
+
+        // 台前调度把窗口收进侧边缩略图时，AppKit 的 NSWindow.frame 仍停在原位置
+        // （AX / frame 还是完整窗口尺寸），但 WindowServer 实际显示的 CGWindow bounds
+        // 已缩放并移到侧边栏。若继续按 frame 换算坐标，鼠标扫过窗口原来的位置就会在
+        // 隐藏的列表里合成 hover（歌曲行高亮 / 歌词列表滚动等）。
+        // 两者宽高不一致或 WindowServer 标记为不在屏时，不合成任何 hover。
+        if !window_geometry_matches(ns_window, frame) {
+            emit_if_changed(
+                app,
+                LastState {
+                    active: false,
+                    x: 0.0,
+                    y: 0.0,
+                    inside: false,
+                },
+                view_width,
+                view_height,
+            );
+            return;
+        }
+
         let in_frame = location.x >= frame.origin.x
             && location.x <= frame.origin.x + frame.size.width
             && location.y >= frame.origin.y
@@ -192,5 +301,27 @@ fn emit_if_changed(app: &AppHandle, state: LastState, view_width: f64, view_heig
     };
     if let Err(e) = app.emit(EVENT_NAME, payload) {
         tracing::warn!("failed to emit cursor probe: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::geometry_matches;
+
+    #[test]
+    fn normal_visible_window_matches_appkit_frame() {
+        assert!(geometry_matches(1197.0, 750.0, true, 1197.0, 750.0));
+        assert!(geometry_matches(1199.0, 748.0, true, 1197.0, 750.0));
+    }
+
+    #[test]
+    fn stage_manager_thumbnail_does_not_match_full_frame() {
+        // 台前调度侧边缩略图：WindowServer 66x97，AppKit frame 仍为 1197x750。
+        assert!(!geometry_matches(66.0, 97.0, true, 1197.0, 750.0));
+    }
+
+    #[test]
+    fn offscreen_window_never_matches() {
+        assert!(!geometry_matches(1197.0, 750.0, false, 1197.0, 750.0));
     }
 }

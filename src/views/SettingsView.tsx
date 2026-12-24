@@ -221,6 +221,16 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1',
+    date: '2026-12-24',
+    changes: [
+      '修复 macOS 台前调度把窗口收进侧边缩略图后，鼠标扫过原窗口区域仍会点亮歌曲 / 队列列表行的问题：窗口探测改为校验 WindowServer 实际窗口尺寸与在屏状态，与 AppKit frame 不一致时停止合成 hover',
+      '主题设置去掉「平面 / 渐变 / 模糊」分组小标题，可见主题合并为更紧凑的两列网格，卡片内的选项名称保持不变',
+      '二级封面栏条目不足一屏、静止时没有滚动条时，鼠标悬停放大封面也不再挤出滚动条，避免整列封面向左偏移与中轴跳动；上下滚动逻辑保持不变',
+      '1.7.1 收口版本：保存当前双端可用状态，并完成性能优化前期调研（未改动界面功能与显示）',
+    ],
+  },
+  {
     version: 'v1.7.0.3',
     date: '2026-12-24',
     changes: [
@@ -1239,6 +1249,16 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1',
+    date: '2026-12-24',
+    changes: [
+      'Fixed song / queue rows still highlighting when the pointer passes over the old window area after Stage Manager tucks the window into the sidebar: cursor probing now verifies the real WindowServer window size and on-screen state, and stops synthetic hover whenever they no longer match the AppKit frame',
+      'Theme settings no longer show the Plane / Gradient / Blur group headers; visible themes share one tighter two-column grid while each card keeps its own option name',
+      'When the secondary cover rail has too few items to scroll at rest, hovering to enlarge covers no longer pulls in a scrollbar or shifts the whole column left; wheel / trackpad scrolling still works as before',
+      '1.7.1 wrap-up release: saves the current working state on both platforms and completes the upfront performance research without changing UI features or visuals',
+    ],
+  },
   {
     version: 'v1.7.0.3',
     date: '2026-12-24',

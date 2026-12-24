@@ -402,6 +402,13 @@ export default function EntityRail<T>({
   }
 
   // 用最小行高估算视口范围：选中项略高只会让实际条目更少，不会漏挂载
+  // 条目在未悬停的静止状态下没有占满视口时，整个列表生命周期内都不显示滚动条占位：
+  // 悬停放大只通过 transform / 绝对定位视觉层实现，可能把 scrollable overflow 临时撑高，
+  // 若此时才出现滚动条，会把整列封面向左挤一下并造成中轴偏移。隐藏滚动条但保留
+  // overflow-y-auto，滚轮 / 触控板上下滚动逻辑仍然正常。
+  const railFitsWithoutScrollbar = totalHeight <= viewportHeight + 0.5
+  const scrollbarState = railFitsWithoutScrollbar ? 'hidden' : 'visible'
+
   const start = Math.max(
     0,
     Math.floor(Math.max(0, scrollTop - RAIL_PADDING) / SMALL_ITEM_HEIGHT) - OVERSCAN
@@ -439,6 +446,7 @@ export default function EntityRail<T>({
         onPointerLeave={handlePointerLeave}
         className="entity-rail-scroll h-full overflow-y-auto overflow-x-hidden overscroll-contain"
         data-entity-rail-scroll
+        data-rail-scrollbar={scrollbarState}
       >
         {filteredItems.length === 0 ? (
           <p className="px-4 py-6 text-center text-[12px] text-zinc-500">
