@@ -3,19 +3,20 @@ import { useShallow } from 'zustand/shallow'
 import { ChevronLeft, ChevronRight, Disc3, Play, Search, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePlayerStore } from '../stores/playerStore'
-import { usePlayQueueStore } from '../stores/playQueueStore'
+import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import type { AnchorRect } from '../utils/anchor'
 import { useEntityNavStore } from '../stores/entityNavStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { getOnPrimary } from '../config/themes'
+import { pickPlayAllStartSong } from '../utils/playAll'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import Tooltip from '../components/Tooltip'
 import VirtualCoverGrid, { type VirtualCoverGridHandle } from '../components/VirtualCoverGrid'
 import NowPlayingButton from '../components/NowPlayingButton'
-import PlayAllSplitButton from '../components/PlayAllSplitButton'
+import PlayAllButton from '../components/PlayAllButton'
 import EntityRail from '../components/EntityRail'
 import ArtistContextMenu, { type ArtistContextMenuState } from '../components/ArtistContextMenu'
 import AlbumContextMenu, { type AlbumContextMenuState } from '../components/AlbumContextMenu'
@@ -526,6 +527,7 @@ function EntityDetail({
 }: DetailProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const playSong = usePlayerStore((s) => s.playSong)
+  const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const { listRef, locateCurrent } = useLocateCurrentSong(
@@ -572,16 +574,9 @@ function EntityDetail({
   )
 
   const handlePlayAll = useCallback(() => {
-    if (sortedItems.length === 0) return
-    // 从当前排序里随机挑一首作为起点，避免每次「播放全部」都从第一首开始
-    const startSong = sortedItems[Math.floor(Math.random() * sortedItems.length)]
+    const startSong = pickPlayAllStartSong(sortedItems, playMode, currentSongPath)
     if (startSong) void playSong(startSong, sortedItems, source, sourceKey)
-  }, [playSong, sortedItems, source, sourceKey])
-
-  const handlePlayAllFromStart = useCallback(() => {
-    const firstSong = sortedItems[0]
-    if (firstSong) void playSong(firstSong, sortedItems, source, sourceKey)
-  }, [playSong, sortedItems, source, sourceKey])
+  }, [playSong, sortedItems, playMode, currentSongPath, source, sourceKey])
 
   const coverShapeClass = round ? 'rounded-full' : 'rounded-[24px]'
 
@@ -764,9 +759,8 @@ function EntityDetail({
             )}
           </div>
           <div className="mt-4">
-            <PlayAllSplitButton
-              onRandomPlay={handlePlayAll}
-              onOrderedPlay={handlePlayAllFromStart}
+            <PlayAllButton
+              onPlayAll={handlePlayAll}
               disabled={sortedItems.length === 0}
               ariaLabel={eyebrow === '专辑' ? `播放专辑 ${title}` : `播放歌手 ${title}`}
             />

@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '../../test/utils'
 import LocalView from '../LocalView'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
+import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import type { Song } from '../../types'
 
 vi.mock('../../hooks/useSongCover', () => ({
@@ -48,6 +49,7 @@ describe('LocalView 播放全部', () => {
       isLoading: false,
     })
     usePlayerStore.setState({ currentSong: null, isPlaying: false })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
   })
 
   it('本地音乐头部有播放全部按钮，随机起点并带上全部本地歌曲', () => {
@@ -67,14 +69,26 @@ describe('LocalView 播放全部', () => {
     playSongSpy.mockRestore()
   })
 
-  it('Shift + 点击播放全部从第一首开始', () => {
+  it('顺序播放且当前歌曲在本地列表内时，播放全部从第一首开始', () => {
     const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    usePlayerStore.setState({ currentSong: S2, isPlaying: true })
+    render(<LocalView />)
+    fireEvent.click(screen.getByRole('button', { name: '播放本地音乐全部歌曲' }))
+    const [startSong] = playSongSpy.mock.calls[0] ?? []
+    expect((startSong as Song).path).toBe(S1.path)
+    playSongSpy.mockRestore()
+  })
+
+  it('Shift + 点击不再特殊处理，仍按当前播放模式随机选起点', () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)
     render(<LocalView />)
     fireEvent.click(screen.getByRole('button', { name: '播放本地音乐全部歌曲' }), {
       shiftKey: true,
     })
     const [startSong] = playSongSpy.mock.calls[0] ?? []
-    expect((startSong as Song).path).toBe(S1.path)
+    expect((startSong as Song).path).toBe(S2.path)
+    randomSpy.mockRestore()
     playSongSpy.mockRestore()
   })
 })

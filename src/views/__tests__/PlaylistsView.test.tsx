@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, screen, fireEvent, waitFor } from '../../test/utils'
+import { act, render, screen, fireEvent, waitFor, within } from '../../test/utils'
 import PlaylistsView from '../PlaylistsView'
 import PlaylistDialogs from '../../components/PlaylistDialogs'
 import PlaylistPickerPopover from '../../components/PlaylistPickerPopover'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
+import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { confirmDialog } from '../../stores/dialogStore'
@@ -20,6 +21,7 @@ const { mockApi } = vi.hoisted(() => ({
     renamePlaylist: vi.fn(),
     setPlaylistCover: vi.fn(),
     deletePlaylist: vi.fn(),
+    importPlaylistM3u: vi.fn(),
     addSongsToPlaylist: vi.fn(),
     removeSongFromPlaylist: vi.fn(),
     removeSongsFromPlaylist: vi.fn(),
@@ -107,6 +109,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     mockApi.renamePlaylist.mockResolvedValue(undefined)
     mockApi.reorderPlaylists.mockResolvedValue(undefined)
     mockApi.setPlaylistCover.mockResolvedValue(undefined)
+    mockApi.importPlaylistM3u.mockResolvedValue(null)
     mockApi.deletePlaylist.mockImplementation(async (id: string) => {
       usePlaylistStore.setState((s) => ({
         playlists: s.playlists.filter((p) => p.id !== id),
@@ -141,6 +144,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
       isLoading: false,
     })
     usePlayerStore.setState({ currentSong: null, isPlaying: false })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
   })
 
   it('展示歌单网格：名称、曲目数与数量', () => {
@@ -153,6 +157,14 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(screen.getByText('通勤')).toBeInTheDocument()
     expect(screen.getByText('2 首')).toBeInTheDocument()
     expect(screen.getByText('0 首')).toBeInTheDocument()
+  })
+
+  it('歌单页头部：新建歌单移到左侧 leadingActions，顶部不再有导入 M3U 按钮', () => {
+    render(<PlaylistsView />)
+
+    const leading = screen.getByTestId('view-header-leading-actions')
+    expect(within(leading).getByRole('button', { name: '新建歌单' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导入 M3U' })).toBeNull()
   })
 
   it('无歌单时显示空状态与新建入口', async () => {
@@ -202,8 +214,8 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(searchWrap.nextElementSibling).toBeNull()
     expect(screen.getByRole('button', { name: '正在播放' })).toBeInTheDocument()
 
-    // 导出 / 重命名 / 删除保留在歌单信息头操作区
-    expect(screen.getByRole('button', { name: '导出歌单 通勤 为 M3U' })).toBeInTheDocument()
+    // 导出已移除；重命名 / 删除保留在歌单信息头操作区
+    expect(screen.queryByRole('button', { name: /导出歌单/ })).toBeNull()
     expect(screen.getByRole('button', { name: '重命名歌单 通勤' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除歌单 通勤' })).toBeInTheDocument()
     expect(screen.queryByText('拖动歌曲可调整顺序')).toBeNull()
@@ -225,7 +237,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
 
     // 「播放全部」随机挑一首作为起点：Math.random=0.9 → 选第二首，不再固定播放排序第一首
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)
-    fireEvent.click(screen.getByRole('button', { name: '随机选择起点播放歌单 通勤' }))
+    fireEvent.click(screen.getByRole('button', { name: '播放歌单 通勤' }))
     expect(playSongSpy).toHaveBeenCalledWith(S2, [S1, S2], 'playlist', 'p1')
     randomSpy.mockRestore()
 
@@ -238,6 +250,22 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
       expect(screen.queryByText('晴天')).toBeNull()
     })
     expect(screen.getByText('七里香')).toBeInTheDocument()
+  })
+
+  it('顺序播放且当前歌曲在歌单内时，播放全部从第一首开始', async () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    usePlayerStore.setState({ currentSong: S2, isPlaying: true })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+
+    render(<PlaylistsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+    await waitFor(() => {
+      expect(screen.getByText('晴天')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '播放歌单 通勤' }))
+    expect(playSongSpy).toHaveBeenCalledWith(S1, [S1, S2], 'playlist', 'p1')
+    playSongSpy.mockRestore()
   })
 
   it('歌单详情点击专辑封面等同播放全部（随机起点播放当前歌单）', async () => {
@@ -298,7 +326,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(screen.queryByText('七里香')).toBeNull()
     expect(screen.getByText('1 首')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '随机选择起点播放歌单 通勤' }))
+    fireEvent.click(screen.getByRole('button', { name: '播放歌单 通勤' }))
     expect(playSongSpy).toHaveBeenCalledWith(S1, [S1], 'playlist', 'p1')
     randomSpy.mockRestore()
   })
@@ -325,6 +353,27 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(screen.getByText('1 个')).toBeInTheDocument()
   })
 
+  it('歌单卡片右键「导入 M3U」调用导入并打开新歌单', async () => {
+    mockApi.importPlaylistM3u.mockResolvedValue({
+      playlist: { id: 'p3', name: '导入歌单', song_count: 1, cover_path: null },
+      imported: 1,
+      total_entries: 1,
+      unmatched: 0,
+    })
+    render(<PlaylistsView />)
+
+    const card = screen.getByRole('button', { name: '查看歌单 通勤' }).closest('[data-playlist-id]')
+    fireEvent.contextMenu(card as HTMLElement, { clientX: 120, clientY: 80 })
+    fireEvent.click(screen.getByRole('menuitem', { name: /导入 M3U/ }))
+
+    await waitFor(() => {
+      expect(mockApi.importPlaylistM3u).toHaveBeenCalledTimes(1)
+    })
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: '导入歌单' })).toBeInTheDocument()
+    })
+  })
+
   it('歌单卡片右键可切换歌单封面：从歌单内选歌，支持恢复默认', async () => {
     render(
       <>
@@ -338,6 +387,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     fireEvent.contextMenu(card as HTMLElement, { clientX: 120, clientY: 80 })
     expect(screen.getByRole('menu', { name: '歌单操作' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /导出为 M3U/ })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: /导入 M3U/ })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('menuitem', { name: /切换歌单封面/ }))
     expect(await screen.findByRole('dialog', { name: '切换歌单封面' })).toBeInTheDocument()
@@ -539,7 +589,7 @@ describe('PlaylistsView · 行内跳转', () => {
       expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument()
     })
     expect(useEntityNavStore.getState().request).toBeNull()
-    expect(screen.getByRole('button', { name: '随机选择起点播放歌单 通勤' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '播放歌单 通勤' })).toBeInTheDocument()
   })
 
   it('歌单详情里点专辑名 → 请求跳到专辑', async () => {

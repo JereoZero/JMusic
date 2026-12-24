@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/shallow'
 import {
   ChevronLeft,
-  Download,
   GripVertical,
   ListMusic,
   ListPlus,
@@ -12,13 +11,12 @@ import {
   Plus,
   Search,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import api from '../api'
 import { usePlayerStore } from '../stores/playerStore'
-import { usePlayQueueStore } from '../stores/playQueueStore'
+import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { usePlaylistStore } from '../stores/playlistStore'
@@ -34,13 +32,14 @@ import PlaylistContextMenu, {
   type PlaylistContextMenuState,
 } from '../components/PlaylistContextMenu'
 import NowPlayingButton from '../components/NowPlayingButton'
-import PlayAllSplitButton from '../components/PlayAllSplitButton'
+import PlayAllButton from '../components/PlayAllButton'
 import EntityRail from '../components/EntityRail'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { LOCATE_CURRENT_EVENT, useDebouncedValue, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { formatDuration } from '../utils/format'
+import { pickPlayAllStartSong } from '../utils/playAll'
 import { anchorFromElement } from '../utils/anchor'
 import { filterByQuery } from '../utils/songUtils'
 import { cn } from '../utils/cn'
@@ -347,7 +346,6 @@ interface PlaylistDetailProps {
   onBack: () => void
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
-  onExport?: (playlist: PlaylistSummary) => void
   onToggleLike: (path: string) => void
   onToggleHidden: (path: string) => void
   onBatchLike: (paths: string[], liked: boolean) => void
@@ -368,7 +366,6 @@ function PlaylistDetail({
   onBack,
   onRename,
   onDelete,
-  onExport,
   onToggleLike,
   onToggleHidden,
   onBatchLike,
@@ -380,6 +377,7 @@ function PlaylistDetail({
 }: PlaylistDetailProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const playSong = usePlayerStore((s) => s.playSong)
+  const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
   const songsVersion = usePlaylistStore((s) => s.songsVersion)
   const removeSongFromPlaylist = usePlaylistStore((s) => s.removeSongFromPlaylist)
@@ -463,17 +461,9 @@ function PlaylistDetail({
   )
 
   const handlePlayAll = useCallback(() => {
-    if (sortedItems.length === 0) return
-    // 从歌单里随机挑一首作为起点，避免每次「播放全部」都从排序第一首开始
-    const startIndex = Math.floor(Math.random() * sortedItems.length)
-    const startSong = sortedItems[startIndex]
+    const startSong = pickPlayAllStartSong(sortedItems, playMode, currentSongPath)
     if (startSong) void playSong(startSong, sortedItems, 'playlist', playlist.id)
-  }, [playSong, sortedItems, playlist.id])
-
-  const handlePlayAllFromStart = useCallback(() => {
-    const firstSong = sortedItems[0]
-    if (firstSong) void playSong(firstSong, sortedItems, 'playlist', playlist.id)
-  }, [playSong, sortedItems, playlist.id])
+  }, [playSong, sortedItems, playMode, currentSongPath, playlist.id])
 
   const restoreRemovedSongs = useCallback(
     async (removedPaths: string[], orderedPaths: string[]) => {
@@ -649,11 +639,10 @@ function PlaylistDetail({
             )}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <PlayAllSplitButton
-              onRandomPlay={handlePlayAll}
-              onOrderedPlay={handlePlayAllFromStart}
+            <PlayAllButton
+              onPlayAll={handlePlayAll}
               disabled={sortedItems.length === 0 || loadingSongs}
-              ariaLabel={`随机选择起点播放歌单 ${playlist.name}`}
+              ariaLabel={`播放歌单 ${playlist.name}`}
             />
             <button
               type="button"
@@ -666,18 +655,6 @@ function PlaylistDetail({
               添加歌曲
             </button>
             <div className="ml-1 flex items-center gap-1">
-              {onExport && (
-                <Tooltip label="导出为 M3U" side="top" align="center">
-                  <button
-                    type="button"
-                    onClick={() => onExport(playlist)}
-                    className="m3-state gravity-press w-11 h-11 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
-                    aria-label={`导出歌单 ${playlist.name} 为 M3U`}
-                  >
-                    <Download size={16} />
-                  </button>
-                </Tooltip>
-              )}
               <Tooltip label="重命名歌单" side="top" align="center">
                 <button
                   type="button"
@@ -1304,17 +1281,6 @@ export default function PlaylistsView() {
     [handleDuplicatePlaylist]
   )
 
-  const handleExportPlaylist = useCallback(async (playlist: PlaylistSummary) => {
-    try {
-      const target = await api.exportPlaylistM3u(playlist.id)
-      if (target) {
-        toast.success('已导出 M3U 歌单', { description: target, duration: 4000 })
-      }
-    } catch (error) {
-      handleError(error, '导出 M3U 歌单')
-    }
-  }, [])
-
   const handleImportM3u = useCallback(async () => {
     try {
       const result = await importPlaylistM3u()
@@ -1365,7 +1331,6 @@ export default function PlaylistsView() {
             }}
             onRename={openRename}
             onDelete={handleDeletePlaylist}
-            onExport={handleExportPlaylist}
             onToggleLike={toggleLike}
             onToggleHidden={toggleHidden}
             onBatchLike={batchToggleLike}
@@ -1414,20 +1379,7 @@ export default function PlaylistsView() {
         searchAriaLabel="搜索歌单"
         onLocateCurrent={() => void locateCurrentPlaylist()}
         locateTooltip="定位到正在播放歌曲所在歌单"
-        actions={
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleImportM3u()}
-              className="m3-state inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-[13px] font-medium bg-white/[0.06] text-zinc-200 hover:text-white active:scale-[0.98]"
-              title="从 M3U / M3U8 文件导入歌单"
-            >
-              <Upload size={15} />
-              导入 M3U
-            </button>
-            {newPlaylistButton}
-          </div>
-        }
+        leadingActions={newPlaylistButton}
       />
 
       {playlists.length === 0 ? (
@@ -1502,6 +1454,7 @@ export default function PlaylistsView() {
         onRename={handleContextRename}
         onDelete={handleContextDelete}
         onDuplicate={handleContextDuplicate}
+        onImportM3u={() => void handleImportM3u()}
         onMoveBefore={canReorderPlaylists ? handleContextMoveBefore : undefined}
         onMoveAfter={canReorderPlaylists ? handleContextMoveAfter : undefined}
         canMoveBefore={canReorderPlaylists && contextMenuPlaylistIndex > 0}

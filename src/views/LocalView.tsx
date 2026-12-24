@@ -2,14 +2,16 @@ import { useMemo, useCallback } from 'react'
 import { useShallow } from 'zustand/shallow'
 import { Music } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
+import { usePlayerSettingsStore } from '../stores/playQueueStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
-import PlayAllSplitButton from '../components/PlayAllSplitButton'
+import PlayAllButton from '../components/PlayAllButton'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { filterSongs } from '../utils/songUtils'
+import { pickPlayAllStartSong } from '../utils/playAll'
 import type { Song } from '../types'
 
 export default function LocalView() {
@@ -40,6 +42,7 @@ export default function LocalView() {
   )
   const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
+  const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const { listRef, locateCurrent } = useLocateCurrentSong()
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const [searchInput, setSearchInput] = usePersistedSearch('local')
@@ -75,16 +78,9 @@ export default function LocalView() {
   )
 
   const handlePlayAll = useCallback(() => {
-    if (filteredAndSortedSongs.length === 0) return
-    const startSong =
-      filteredAndSortedSongs[Math.floor(Math.random() * filteredAndSortedSongs.length)]
+    const startSong = pickPlayAllStartSong(filteredAndSortedSongs, playMode, currentSongPath)
     if (startSong) playSong(startSong, filteredAndSortedSongs, 'local')
-  }, [playSong, filteredAndSortedSongs])
-
-  const handlePlayAllFromStart = useCallback(() => {
-    const firstSong = filteredAndSortedSongs[0]
-    if (firstSong) playSong(firstSong, filteredAndSortedSongs, 'local')
-  }, [playSong, filteredAndSortedSongs])
+  }, [playSong, filteredAndSortedSongs, playMode, currentSongPath])
 
   return (
     <div className="h-full flex flex-col select-none">
@@ -100,12 +96,7 @@ export default function LocalView() {
         locateTooltip="定位到正在播放的歌曲"
         leadingActions={
           filteredAndSortedSongs.length > 0 ? (
-            <PlayAllSplitButton
-              size="md"
-              onRandomPlay={handlePlayAll}
-              onOrderedPlay={handlePlayAllFromStart}
-              ariaLabel="播放本地音乐全部歌曲"
-            />
+            <PlayAllButton size="md" onPlayAll={handlePlayAll} ariaLabel="播放本地音乐全部歌曲" />
           ) : null
         }
       />

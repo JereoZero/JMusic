@@ -9,6 +9,7 @@ import {
   Pencil,
   Play,
   Trash2,
+  Upload,
 } from 'lucide-react'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
@@ -27,7 +28,7 @@ const ITEM_CLASS =
 const SEPARATOR_CLASS = 'my-1 h-px bg-[color:var(--hairline)]'
 
 /**
- * 歌单卡片右键菜单：播放整个歌单 / 添加到播放列表（队列）/ 切换封面 / 重命名 / 复制 / 删除。
+ * 歌单卡片右键菜单：播放整个歌单 / 添加到播放列表（队列）/ 切换封面 / 重命名 / 复制 / 导入 M3U / 删除。
  * 菜单通过 portal 挂到 body，并按光标位置夹到视口内。
  */
 export default function PlaylistContextMenu({
@@ -37,6 +38,7 @@ export default function PlaylistContextMenu({
   onRename,
   onDelete,
   onDuplicate,
+  onImportM3u,
   onPlayAll,
   onAddToQueue,
   onMoveBefore,
@@ -52,6 +54,7 @@ export default function PlaylistContextMenu({
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
   onDuplicate?: (playlist: PlaylistSummary) => void
+  onImportM3u?: () => void
   onMoveBefore?: (playlist: PlaylistSummary) => void
   onMoveAfter?: (playlist: PlaylistSummary) => void
   canMoveBefore?: boolean
@@ -166,6 +169,17 @@ export default function PlaylistContextMenu({
         >
           <Copy size={15} className="text-zinc-400 flex-shrink-0" />
           <span>复制歌单</span>
+        </button>
+      )}
+      {onImportM3u && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ITEM_CLASS}
+          onClick={() => run(onImportM3u)}
+        >
+          <Upload size={15} className="text-zinc-400 flex-shrink-0" />
+          <span>导入 M3U</span>
         </button>
       )}
       {(onMoveBefore || onMoveAfter) && (

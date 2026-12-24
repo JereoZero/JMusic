@@ -221,6 +221,15 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.12',
+    date: '2026-12-24',
+    changes: [
+      '「播放全部」去掉右侧下拉箭头、分隔线与播放方式菜单，也不再支持 Shift 点击切换，统一按当前播放模式决定起点：随机播放 / 随机热播 / 单曲循环随机选一首，顺序播放且当前歌曲在本列表内时从第一首开始',
+      '专辑、歌手、歌单与「我喜欢」「本地」的播放全部统一改为单个常亮按钮，不再保留右侧小三角',
+      '歌单页「新建歌单」移到标题左侧，「导入 M3U」移入歌单右键菜单并移除顶部按钮；歌单详情移除「导出为 M3U」按钮',
+    ],
+  },
+  {
     version: 'v1.7.1.11',
     date: '2026-12-24',
     changes: [
@@ -1335,6 +1344,15 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.12',
+    date: '2026-12-24',
+    changes: [
+      '“Play All” no longer has a right-side dropdown arrow, divider, or playback-mode menu, and Shift-click no longer overrides it; the starting song now follows the current play mode: shuffle / hot shuffle / single loop pick a random song, while sequential play starts from the first song when the current song belongs to this list',
+      'Play All is now a single always-lit button across albums, artists, playlists, Liked, and Local, with the small right chevron removed',
+      'Moved “New Playlist” to the left of the playlist page title, moved “Import M3U” into the playlist right-click menu and removed the top button, and removed “Export as M3U” from playlist details',
+    ],
+  },
   {
     version: 'v1.7.1.11',
     date: '2026-12-24',

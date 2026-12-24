@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '../../test/utils'
 import LikedView from '../LikedView'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
+import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import type { Song } from '../../types'
 
 vi.mock('../../hooks/useSongCover', () => ({
@@ -46,6 +47,7 @@ describe('LikedView 播放全部', () => {
       isLoading: false,
     })
     usePlayerStore.setState({ currentSong: null, isPlaying: false })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
   })
 
   it('随机挑选一首作为起点，队列仍为全部喜欢的歌曲', () => {
@@ -63,6 +65,35 @@ describe('LikedView 播放全部', () => {
     expect(queueSongs.map((song) => song.path).sort()).toEqual([S1.path, S2.path].sort())
     expect(startSong).toBe(queueSongs[1])
     expect(source).toBe('liked')
+    randomSpy.mockRestore()
+    playSongSpy.mockRestore()
+  })
+
+  it('顺序播放且当前歌曲在喜欢列表内时，从第一首开始', () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    usePlayerStore.setState({ currentSong: S2, isPlaying: true })
+
+    render(<LikedView />)
+    fireEvent.click(screen.getByRole('button', { name: '播放全部' }))
+
+    const [startSong, queue, source] = playSongSpy.mock.calls[0] ?? []
+    expect((startSong as Song).path).toBe(S1.path)
+    expect(((queue ?? []) as Song[]).map((song) => song.path)).toEqual([S1.path, S2.path])
+    expect(source).toBe('liked')
+    playSongSpy.mockRestore()
+  })
+
+  it('随机播放模式下即使当前歌曲在列表内，也随机选起点', () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9)
+    usePlayerStore.setState({ currentSong: S2, isPlaying: true })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
+
+    render(<LikedView />)
+    fireEvent.click(screen.getByRole('button', { name: '播放全部' }))
+
+    const [startSong] = playSongSpy.mock.calls[0] ?? []
+    expect((startSong as Song).path).toBe(S2.path)
     randomSpy.mockRestore()
     playSongSpy.mockRestore()
   })
