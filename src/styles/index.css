@@ -4,8 +4,8 @@
 
 /* ============================================================
    随应用打包的展示字体（SIL OFL 1.1）：不依赖系统安装，跨电脑观感一致
-   - JLocal Smiley Sans：得意黑（斜体展示黑体），用于样式2 当前歌词变体 A/C
-   - JLocal ZCOOL KuaiLe：站酷快乐体（圆润海报体），用于样式2 当前歌词变体 B/D
+   - JLocal Smiley Sans：得意黑（斜体展示黑体），用于样式4 当前歌词
+   - JLocal ZCOOL KuaiLe：站酷快乐体（圆润海报体），用于 macOS 样式2 的中文圆体观感
    ============================================================ */
 @font-face {
   font-family: 'JLocal Smiley Sans';
@@ -23,8 +23,8 @@
   font-display: swap;
 }
 
-/* 歌词样式 2 中文歌词专用：站酷快乐体的圆润字形与 SF Pro Rounded 搭配，只接管 CJK 字形，
-   英文与数字仍由排在前面的 ui-rounded / SF Pro Rounded 渲染 */
+/* 歌词样式 2 中文歌词专用（macOS）：站酷快乐体的圆润字形与 SF Pro Rounded 搭配，只接管 CJK 字形，
+   英文与数字仍由排在前面的 ui-rounded / SF Pro Rounded 渲染；Windows 由下方平台规则换成基础系统字体 */
 @font-face {
   font-family: 'JLocal Rounded CJK';
   src: url('../assets/fonts/JLocalZCOOLKuaiLe-Regular.woff2') format('woff2');
@@ -3229,6 +3229,12 @@ html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
 .lyrics-fx-hero .lyrics-fx-main {
   font-family: inherit;
   font-weight: inherit;
+}
+/* Windows 端歌词样式2：不使用圆体 / 站酷快乐体，改用与界面一致的基础系统无衬线字体，
+   避免微软雅黑回退到随包展示字体显得怪异；macOS 样式2 保持上面的圆体字族不变。 */
+html.platform-windows .lyrics-fx-hero {
+  font-family:
+    'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
 }
 
 /* 歌词样式4：左上 / 右下平面几何装饰，填补大色块留白 */

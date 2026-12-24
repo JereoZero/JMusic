@@ -221,6 +221,13 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.11',
+    date: '2026-12-24',
+    changes: [
+      'Windows 端歌词样式 2 改用基础系统字体，不再显示成站酷快乐体等特殊展示字形；macOS 样式 2 保持不变',
+    ],
+  },
+  {
     version: 'v1.7.1.10',
     date: '2026-12-24',
     changes: [
@@ -1328,6 +1335,13 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.11',
+    date: '2026-12-24',
+    changes: [
+      'Windows lyrics style 2 now uses the basic system sans-serif font instead of the packaged display font; macOS style 2 is unchanged',
+    ],
+  },
   {
     version: 'v1.7.1.10',
     date: '2026-12-24',

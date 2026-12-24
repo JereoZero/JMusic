@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.7.1.11 (2026-12-24)
+
+> Windows 端歌词样式 2 不再使用圆体 / 站酷快乐体，改为与界面一致的基础系统无衬线字体；macOS 样式 2 保持不变。
+
+### 🎤 Windows 歌词样式 2 字体修复
+- 根因：歌词样式 2 的当前播放句 `.lyrics-fx-hero` 使用 `ui-rounded / SF Pro Rounded + JLocal Rounded CJK（站酷快乐体）`；macOS 有系统圆体与之搭配，Windows 缺少圆体时中文全部落到随包站酷快乐体，显示成不常见的卡通海报字形
+- 新增 `html.platform-windows .lyrics-fx-hero` 覆盖：Windows 端样式 2 改用 `Segoe UI Variable Display / Segoe UI / Microsoft YaHei UI / Microsoft YaHei` 基础系统无衬线字体，字重、字号、描边回声、动画与布局全部保留；macOS 样式 2 的圆体字族未改动
+- 版本升级至 1.7.1.11
+
 ## v1.7.1.10 (2026-12-24)
 
 > 「播放全部」从顶栏右侧工具组移到页面左前方、紧接标题与数量；Windows 端主界面左侧页标题放大一档并减重，macOS 保持不变。
