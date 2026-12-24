@@ -155,16 +155,20 @@ html.platform-windows.mini-mode body {
   background: var(--surface-2);
 }
 
-/* Windows 去掉原生标题栏：右上角改为界面内自绘 - □ × 窗口按钮，
-   顶栏右侧留出安全间距；歌词页 / 沉浸歌词的右上角控件下移，避免和窗口按钮重叠 */
+/* Windows 去掉原生标题栏：右上角改为界面内自绘 - □ × 窗口按钮。
+   顶栏内容整体下移，空出顶部窗口按钮带；内容行已在按钮下方，不再需要 132px 右侧避让，
+   保持常规 24px 右边距，让搜索框能贴近窗口右侧。歌词页 / 沉浸歌词的右上角控件下移避免重叠。 */
 html.platform-windows .window-controls-safe {
-  padding-right: 132px !important;
+  padding-right: 24px !important;
 }
-/* Windows 顶栏保持 60px，但侧栏 Logo 上下留白与左右内边距对齐：
+/* Windows 顶栏高 92px：顶部 44px 留给右上角窗口按钮（top 4px + 32px 高 + 8px 呼吸），
+   内容行从 y=44px 开始，底部留 8px；侧栏 Logo 上下留白与左右内边距对齐：
    展开态顶部 = 12 + 8 = 20px，与左侧 12 + 8 = 20px 对齐；
    折叠态顶部 = 14px，与 68px 窄栏内 40px Logo 的左右留白 14px 对齐。 */
 html.platform-windows .view-header {
-  height: 60px;
+  height: 92px;
+  padding-top: 44px;
+  padding-bottom: 8px;
 }
 html.platform-windows .sidebar-shell {
   padding-top: 12px;
@@ -187,12 +191,12 @@ html.platform-windows .sidebar-shell[data-sidebar-collapsed='false'] .sidebar-na
   margin-top: 12px;
 }
 html.platform-windows .view-subheader {
-  padding-top: 6px;
-  padding-bottom: 4px;
+  padding-top: 44px;
+  padding-bottom: 8px;
 }
 html.platform-windows .view-settings-header {
-  padding-top: 10px;
-  padding-bottom: 10px;
+  padding-top: 44px;
+  padding-bottom: 8px;
 }
 html.platform-windows .lyrics-normal-top-controls {
   top: 44px;

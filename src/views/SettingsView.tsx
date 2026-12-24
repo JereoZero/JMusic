@@ -221,6 +221,13 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.7',
+    date: '2026-12-24',
+    changes: [
+      'Windows 端顶栏内容整体下移，空出顶部窗口控制按钮带；搜索框移到最小化 / 最大化 / 关闭按钮下方并贴近窗口右侧，macOS 顶栏保持不变',
+    ],
+  },
+  {
     version: 'v1.7.1.6',
     date: '2026-12-24',
     changes: [
@@ -1298,6 +1305,13 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.7',
+    date: '2026-12-24',
+    changes: [
+      'Moved the Windows top-bar content down to clear the window-control button strip, placing the search box below the minimize / maximize / close buttons and close to the right edge; the macOS top bar is unchanged',
+    ],
+  },
   {
     version: 'v1.7.1.6',
     date: '2026-12-24',
