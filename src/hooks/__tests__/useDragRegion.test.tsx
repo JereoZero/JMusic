@@ -4,13 +4,17 @@ import { useDragRegion } from '../useDragRegion'
 
 const mocks = vi.hoisted(() => ({
   startDragging: vi.fn(),
+  toggleMaximize: vi.fn(),
 }))
 
 // 这组用例覆盖 Windows 行为：延迟到指针移动超过阈值才开始系统拖动
 vi.mock('../../utils/platform', () => ({ isWindows: true }))
 
 vi.mock('@tauri-apps/api/window', () => ({
-  getCurrentWindow: () => ({ startDragging: mocks.startDragging }),
+  getCurrentWindow: () => ({
+    startDragging: mocks.startDragging,
+    toggleMaximize: mocks.toggleMaximize,
+  }),
 }))
 
 function Harness({ onDoubleClick }: { onDoubleClick?: () => void }) {
@@ -23,6 +27,10 @@ function Harness({ onDoubleClick }: { onDoubleClick?: () => void }) {
       <button type="button" data-testid="button">
         按钮
       </button>
+      <div data-testid="mini" data-mini-player-root>
+        mini
+      </div>
+      <div data-testid="lower">下方拖动区</div>
     </div>
   )
 }
@@ -30,6 +38,9 @@ function Harness({ onDoubleClick }: { onDoubleClick?: () => void }) {
 describe('useDragRegion', () => {
   beforeEach(() => {
     mocks.startDragging.mockResolvedValue(undefined)
+    mocks.toggleMaximize.mockResolvedValue(undefined)
+    mocks.startDragging.mockClear()
+    mocks.toggleMaximize.mockClear()
   })
 
   it('按下不立即拖窗口：双击封面（含轻微手抖）不会吞掉 doubleClick，也不会触发 startDragging', () => {
@@ -75,5 +86,47 @@ describe('useDragRegion', () => {
     fireEvent.mouseMove(window, { buttons: 1, clientX: 40, clientY: 10 })
 
     expect(mocks.startDragging).not.toHaveBeenCalled()
+  })
+
+  it('双击顶栏空白区域（第二下按下 / 抬起未移动）切换最大化与还原', () => {
+    render(<Harness />)
+    const region = screen.getByTestId('region')
+
+    fireEvent.mouseDown(region, { button: 0, detail: 1, clientX: 300, clientY: 30 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 30 })
+    fireEvent.mouseDown(region, { button: 0, detail: 2, clientX: 300, clientY: 30 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 30 })
+
+    expect(mocks.toggleMaximize).toHaveBeenCalledTimes(1)
+    expect(mocks.startDragging).not.toHaveBeenCalled()
+  })
+
+  it('顶栏交互按钮、下方区域和 mini 窗口不触发顶栏双击最大化', () => {
+    render(<Harness />)
+
+    const button = screen.getByTestId('button')
+    fireEvent.mouseDown(button, { button: 0, detail: 2, clientX: 300, clientY: 30 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 30 })
+
+    const lower = screen.getByTestId('lower')
+    fireEvent.mouseDown(lower, { button: 0, detail: 2, clientX: 300, clientY: 300 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 300 })
+
+    const mini = screen.getByTestId('mini')
+    fireEvent.mouseDown(mini, { button: 0, detail: 2, clientX: 300, clientY: 30 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 30 })
+
+    expect(mocks.toggleMaximize).not.toHaveBeenCalled()
+  })
+
+  it('第二下按下后明显拖动则取消最大化', () => {
+    render(<Harness />)
+    const region = screen.getByTestId('region')
+
+    fireEvent.mouseDown(region, { button: 0, detail: 2, clientX: 300, clientY: 30 })
+    fireEvent.mouseMove(window, { buttons: 1, clientX: 310, clientY: 30 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 310, clientY: 30 })
+
+    expect(mocks.toggleMaximize).not.toHaveBeenCalled()
   })
 })

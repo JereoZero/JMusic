@@ -221,6 +221,14 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.5',
+    date: '2026-12-24',
+    changes: [
+      '修复正常界面与全屏歌词界面双击顶栏无法最大化 / 还原窗口的问题：双击顶栏空白区域即可像系统标题栏一样在最大化与原始尺寸之间切换',
+      '顶栏按钮、搜索框、列表区域与 mini 窗口不触发双击最大化；macOS 原生全屏仍双击顶栏退出全屏',
+    ],
+  },
+  {
     version: 'v1.7.1.4',
     date: '2026-12-24',
     changes: [
@@ -1283,6 +1291,14 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.5',
+    date: '2026-12-24',
+    changes: [
+      'Fixed double-clicking the top bar in normal and fullscreen lyrics views not maximizing / restoring the window: double-clicking blank top-bar space now toggles between maximized and original size like a system title bar',
+      'Top-bar buttons, search fields, list areas and the mini window do not trigger maximize on double-click; macOS native fullscreen still exits fullscreen on a top-bar double-click',
+    ],
+  },
   {
     version: 'v1.7.1.4',
     date: '2026-12-24',

@@ -49,17 +49,27 @@ function findScrollableAncestor(target: HTMLElement, root: HTMLElement): HTMLEle
  */
 /** 拖动阈值：按下后先不启动系统拖动，移动超过该距离才真正拖窗口 */
 const DRAG_START_THRESHOLD_PX = 6
+/** 顶栏双击最大化只作用于视口最上方这一带（主界面顶栏 56–72px，留出缩放 / 侧栏余量） */
+const TITLEBAR_DOUBLE_CLICK_MAX_Y = 96
+/** 双击第二下按下到抬起允许的微小抖动，超过视为拖动 / 取消最大化 */
+const TITLEBAR_CLICK_JITTER_PX = 4
 
 export function useDragRegion() {
   useEffect(() => {
     let pending: { x: number; y: number; dragging: boolean } | null = null
+    let pendingToggle: { x: number; y: number } | null = null
 
     const clearPending = () => {
       pending = null
+      pendingToggle = null
     }
+
+    const isMacNativeFullscreen = () =>
+      document.documentElement.dataset[MAC_FULLSCREEN_ATTR] === 'true'
 
     const handleMouseDown = (e: MouseEvent) => {
       pending = null
+      pendingToggle = null
       // 只响应左键
       if (e.button !== 0) return
 
@@ -73,10 +83,26 @@ export function useDragRegion() {
 
       if (findScrollableAncestor(target, dragRegion)) return
 
+      // 双击顶栏（主界面 / 全屏歌词共用）：与系统标题栏一致，第一次点击不触发拖动，
+      // 第二次按下记录坐标，抬起时未移动才切换最大化 / 还原。
+      if (e.detail === 2) {
+        if (
+          e.clientY <= TITLEBAR_DOUBLE_CLICK_MAX_Y &&
+          !target.closest('[data-mini-player-root]') &&
+          (isWindows || !isMacNativeFullscreen())
+        ) {
+          e.preventDefault()
+          pendingToggle = { x: e.clientX, y: e.clientY }
+        }
+        // 第二下不再启动拖动；其他双击交给元素自己的 onDoubleClick（如 mini 封面）
+        return
+      }
+      if (e.detail > 2) return
+
       if (!isWindows) {
         // macOS 全屏时窗口不可拖动：跳过 startDragging()，把双击事件留给
         // 「双击顶栏空白处退出全屏」，否则按下即拖动会吞掉双击。
-        if (document.documentElement.dataset[MAC_FULLSCREEN_ATTR] === 'true') return
+        if (isMacNativeFullscreen()) return
         // macOS / Linux：系统拖动需要拿到 mouseDown 事件本身（macOS 的
         // performWindowDragWithEvent 只在 mouseDown 上下文有效），保持按下即拖。
         e.preventDefault()
@@ -94,6 +120,13 @@ export function useDragRegion() {
     }
 
     const handleMouseMove = (e: MouseEvent) => {
+      if (pendingToggle) {
+        const dx = e.clientX - pendingToggle.x
+        const dy = e.clientY - pendingToggle.y
+        if (dx * dx + dy * dy > TITLEBAR_CLICK_JITTER_PX * TITLEBAR_CLICK_JITTER_PX) {
+          pendingToggle = null
+        }
+      }
       if (!pending || pending.dragging) return
       if ((e.buttons & 1) === 0) {
         pending = null
@@ -114,19 +147,30 @@ export function useDragRegion() {
         .finally(clearPending)
     }
 
-    window.addEventListener('mousedown', handleMouseDown)
-    if (isWindows) {
-      window.addEventListener('mousemove', handleMouseMove)
-      window.addEventListener('mouseup', clearPending)
-      window.addEventListener('blur', clearPending)
+    const handleMouseUp = (e: MouseEvent) => {
+      const toggle = pendingToggle
+      pendingToggle = null
+      pending = null
+      if (!toggle || e.button !== 0) return
+      const dx = e.clientX - toggle.x
+      const dy = e.clientY - toggle.y
+      if (dx * dx + dy * dy > TITLEBAR_CLICK_JITTER_PX * TITLEBAR_CLICK_JITTER_PX) return
+      getCurrentWindow()
+        .toggleMaximize()
+        .catch((err) => {
+          console.error('[useDragRegion] toggleMaximize failed:', err)
+        })
     }
+
+    window.addEventListener('mousedown', handleMouseDown)
+    window.addEventListener('mousemove', handleMouseMove)
+    window.addEventListener('mouseup', handleMouseUp)
+    window.addEventListener('blur', clearPending)
     return () => {
       window.removeEventListener('mousedown', handleMouseDown)
-      if (isWindows) {
-        window.removeEventListener('mousemove', handleMouseMove)
-        window.removeEventListener('mouseup', clearPending)
-        window.removeEventListener('blur', clearPending)
-      }
+      window.removeEventListener('mousemove', handleMouseMove)
+      window.removeEventListener('mouseup', handleMouseUp)
+      window.removeEventListener('blur', clearPending)
     }
   }, [])
 }

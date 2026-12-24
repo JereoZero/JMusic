@@ -5,12 +5,16 @@ import { MAC_FULLSCREEN_ATTR } from '../../utils/fullscreenExit'
 
 const mocks = vi.hoisted(() => ({
   startDragging: vi.fn(),
+  toggleMaximize: vi.fn(),
 }))
 
 vi.mock('../../utils/platform', () => ({ isWindows: false, isMacOS: true }))
 
 vi.mock('@tauri-apps/api/window', () => ({
-  getCurrentWindow: () => ({ startDragging: mocks.startDragging }),
+  getCurrentWindow: () => ({
+    startDragging: mocks.startDragging,
+    toggleMaximize: mocks.toggleMaximize,
+  }),
 }))
 
 function Harness() {
@@ -25,6 +29,9 @@ function Harness() {
 describe('useDragRegion macOS 全屏', () => {
   beforeEach(() => {
     mocks.startDragging.mockResolvedValue(undefined)
+    mocks.toggleMaximize.mockResolvedValue(undefined)
+    mocks.startDragging.mockClear()
+    mocks.toggleMaximize.mockClear()
     delete document.documentElement.dataset[MAC_FULLSCREEN_ATTR]
   })
 
@@ -43,5 +50,30 @@ describe('useDragRegion macOS 全屏', () => {
     render(<Harness />)
     fireEvent.mouseDown(screen.getByTestId('blank'), { button: 0, clientX: 100, clientY: 20 })
     expect(mocks.startDragging).toHaveBeenCalledTimes(1)
+  })
+
+  it('非全屏时双击顶栏第二下不拖动，抬起切换最大化', () => {
+    render(<Harness />)
+    const blank = screen.getByTestId('blank')
+
+    fireEvent.mouseDown(blank, { button: 0, detail: 1, clientX: 100, clientY: 20 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 100, clientY: 20 })
+    fireEvent.mouseDown(blank, { button: 0, detail: 2, clientX: 100, clientY: 20 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 100, clientY: 20 })
+
+    expect(mocks.startDragging).toHaveBeenCalledTimes(1)
+    expect(mocks.toggleMaximize).toHaveBeenCalledTimes(1)
+  })
+
+  it('原生全屏时双击顶栏不切换最大化，留给退出全屏逻辑', () => {
+    document.documentElement.dataset[MAC_FULLSCREEN_ATTR] = 'true'
+    render(<Harness />)
+    const blank = screen.getByTestId('blank')
+
+    fireEvent.mouseDown(blank, { button: 0, detail: 2, clientX: 100, clientY: 20 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 100, clientY: 20 })
+
+    expect(mocks.toggleMaximize).not.toHaveBeenCalled()
+    expect(mocks.startDragging).not.toHaveBeenCalled()
   })
 })
