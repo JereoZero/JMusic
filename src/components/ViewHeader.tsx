@@ -21,6 +21,8 @@ interface ViewHeaderProps {
   /** 搜索框的无障碍名称，默认「搜索歌曲」（专辑视图传「搜索专辑或歌手」） */
   searchAriaLabel?: string
   actions?: ReactNode
+  /** 放在标题与数量右侧、靠页面左前方的操作（如主列表的「播放全部」） */
+  leadingActions?: ReactNode
   /** 点击标题栏「正在播放」按钮：定位到当前播放的歌曲 / 专辑 / 歌手 */
   onLocateCurrent?: () => void
   /** 「正在播放」按钮悬停提示 */
@@ -39,6 +41,7 @@ function ViewHeader({
   searchPlaceholder = '搜索歌曲、歌手...',
   searchAriaLabel = '搜索歌曲',
   actions,
+  leadingActions,
   onLocateCurrent,
   locateTooltip,
 }: ViewHeaderProps) {
@@ -65,19 +68,29 @@ function ViewHeader({
       className="view-header window-controls-safe px-6 h-[72px] flex items-center justify-between gap-4 hairline-b flex-shrink-0"
       data-drag-region
     >
-      <div className="flex items-baseline gap-3 min-w-0">
-        <h2 className="text-[26px] font-bold text-white tracking-[-0.03em] leading-none truncate">
-          {title}
-        </h2>
-        {count !== undefined && (
-          <span
-            className="text-[12px] font-medium text-zinc-500 tabular-nums leading-none whitespace-nowrap"
-            data-testid="view-header-count"
+      <div className="flex items-center gap-4 min-w-0 flex-1">
+        <div className="flex items-baseline gap-3 min-w-0">
+          <h2 className="view-header-title text-[26px] font-bold text-white tracking-[-0.03em] leading-none truncate">
+            {title}
+          </h2>
+          {count !== undefined && (
+            <span
+              className="text-[12px] font-medium text-zinc-500 tabular-nums leading-none whitespace-nowrap"
+              data-testid="view-header-count"
+            >
+              {searchValue.trim() && totalCount !== undefined
+                ? `匹配 ${count} / 共 ${totalCount} ${countUnit}`
+                : `${count} ${countUnit}`}
+            </span>
+          )}
+        </div>
+        {leadingActions && (
+          <div
+            className="flex items-center gap-2 flex-shrink-0"
+            data-testid="view-header-leading-actions"
           >
-            {searchValue.trim() && totalCount !== undefined
-              ? `匹配 ${count} / 共 ${totalCount} ${countUnit}`
-              : `${count} ${countUnit}`}
-          </span>
+            {leadingActions}
+          </div>
         )}
       </div>
       <div className="flex items-center gap-2 flex-shrink-0">

@@ -58,4 +58,26 @@ describe('ViewHeader', () => {
       })
     }
   })
+
+  it('leadingActions（如播放全部）与标题同处左侧，右侧工具组不包含它', () => {
+    const { getByRole, getByTestId, container } = render(
+      <ViewHeader
+        title="我喜欢"
+        count={47}
+        searchValue=""
+        onSearchChange={vi.fn()}
+        onLocateCurrent={vi.fn()}
+        leadingActions={<button type="button">播放全部</button>}
+      />
+    )
+    const playAll = getByRole('button', { name: '播放全部' })
+    const leading = getByTestId('view-header-leading-actions')
+    const header = container.querySelector('.view-header') as HTMLElement
+    const [left, right] = Array.from(header.children) as HTMLElement[]
+    expect(playAll).toBeInTheDocument()
+    expect(leading).toContainElement(playAll)
+    expect(left).toContainElement(playAll)
+    expect(right).not.toContainElement(playAll)
+    expect(getByRole('heading', { name: '我喜欢' })).toHaveClass('view-header-title')
+  })
 })

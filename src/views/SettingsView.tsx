@@ -221,6 +221,14 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.10',
+    date: '2026-12-24',
+    changes: [
+      '顶栏「播放全部」从右侧工具组移到页面左前方，紧接标题与数量排列',
+      'Windows 端主界面左侧页标题放大一档并减重（30px / 500），macOS 标题保持不变',
+    ],
+  },
+  {
     version: 'v1.7.1.9',
     date: '2026-12-24',
     changes: [
@@ -1320,6 +1328,14 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.10',
+    date: '2026-12-24',
+    changes: [
+      'Moved the top-bar “Play All” button from the right tool group to the left of the header, right after the title and count',
+      'Increased and lightened main page titles on Windows (30px / 500) while keeping macOS titles unchanged',
+    ],
+  },
   {
     version: 'v1.7.1.9',
     date: '2026-12-24',
@@ -3015,7 +3031,9 @@ export default function SettingsView({
         data-drag-region
       >
         <div className="flex items-center gap-5">
-          <h2 className="text-2xl font-bold text-white tracking-[-0.03em]">设置</h2>
+          <h2 className="view-header-title text-2xl font-bold text-white tracking-[-0.03em]">
+            设置
+          </h2>
           <div className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)]">
             <TabButton
               active={activeTab === 'general'}

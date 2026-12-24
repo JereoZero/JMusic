@@ -182,6 +182,13 @@ html.platform-windows .view-header {
   padding-top: 44px;
   padding-bottom: 8px;
 }
+/* Windows 主界面左侧页标题：比 macOS 的 26px Bold 更大一档并减重，
+   避免微软雅黑粗体在中文字符上笔画过厚；macOS 保持原样。 */
+html.platform-windows .view-header-title {
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
 html.platform-windows .view-header.window-controls-safe {
   padding-right: 8px !important;
 }

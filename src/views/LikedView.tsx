@@ -96,7 +96,7 @@ export default function LikedView() {
         isLoading={isLoading}
         onLocateCurrent={locateCurrent}
         locateTooltip="定位到正在播放的歌曲"
-        actions={
+        leadingActions={
           filteredAndSortedSongs.length > 0 ? (
             <PlayAllSplitButton
               size="md"
