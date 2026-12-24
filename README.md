@@ -307,6 +307,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.7.2.3 (2026-12-24)
+
+- Albums, artists, and playlists left-rail covers now stay sharp while scrolling and magnifying, with a dedicated 256px thumbnail tier and device-pixel-aligned 2D layout
+- macOS CI now builds a universal dmg for both Apple Silicon and Intel Macs
+
 ### v1.6.1 (2026-12-23)
 
 - Fixed the mini full title/artist tooltip not reappearing after the track changes while the pointer stays on the title area
