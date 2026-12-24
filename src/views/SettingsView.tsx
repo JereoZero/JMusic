@@ -221,6 +221,14 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.2',
+    date: '2026-12-24',
+    changes: [
+      '「我喜欢」与「本地」的「播放全部」按钮从标题左侧移回顶栏右侧工具组，排在「正在播放」按钮左侧；专辑、歌手与歌单详情保持不变',
+      '优化 Windows mini 小窗右键菜单响应速度：菜单窗口提前预创建并常驻复用，右键时直接更新并显示，不再每次新建窗口',
+    ],
+  },
+  {
     version: 'v1.7.1.13',
     date: '2026-12-24',
     changes: [
@@ -1354,6 +1362,14 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.2',
+    date: '2026-12-24',
+    changes: [
+      'Moved the Play All button on Liked and Local from the left of the title back to the right header tool group, just before Now Playing; album, artist, and playlist details are unchanged',
+      'Improved Windows mini right-click menu responsiveness: the menu window is now pre-created once and kept hidden for reuse, so right-click only updates and shows it instead of creating a new window every time',
+    ],
+  },
   {
     version: 'v1.7.1.13',
     date: '2026-12-24',

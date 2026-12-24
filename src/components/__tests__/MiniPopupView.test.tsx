@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '../../test/utils'
+import { render, screen, fireEvent, waitFor, act } from '../../test/utils'
 import MiniPopupView from '../MiniPopupView'
-import { MINI_POPUP_STORAGE_KEY, type MiniPopupPayload } from '../../utils/miniPopupProtocol'
+import type { MiniPopupPayload } from '../../utils/miniPopupProtocol'
 import type { PlaylistSummary } from '../../types'
 
 // setup.ts 里的 ResizeObserver 是 vi.fn()，afterEach 的 restoreAllMocks 会清掉其实现；
@@ -19,22 +19,30 @@ const tauriMocks = vi.hoisted(() => {
     setPosition: vi.fn().mockResolvedValue(undefined),
     show: vi.fn().mockResolvedValue(undefined),
     setFocus: vi.fn().mockResolvedValue(undefined),
+    hide: vi.fn().mockResolvedValue(undefined),
     close: vi.fn().mockResolvedValue(undefined),
   }
+  const listeners = new Map<string, (event: { payload: unknown }) => void>()
   return {
     win,
+    listeners,
     emitTo: vi.fn().mockResolvedValue(undefined),
+    listen: vi.fn(async (event: string, cb: (event: { payload: unknown }) => void) => {
+      listeners.set(event, cb)
+      return vi.fn()
+    }),
     getPlaylists: vi.fn(),
     getLikedPaths: vi.fn(),
+    emitUpdate: (payload: MiniPopupPayload) => {
+      const handler = listeners.get('mini-popup-update')
+      if (!handler) throw new Error('mini-popup-update listener not registered')
+      handler({ payload })
+    },
   }
 })
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => tauriMocks.win,
-  currentMonitor: vi.fn().mockResolvedValue({
-    scaleFactor: 1,
-    workArea: { position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } },
-  }),
   LogicalPosition: class {
     constructor(
       public x: number,
@@ -51,6 +59,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 
 vi.mock('@tauri-apps/api/event', () => ({
   emitTo: tauriMocks.emitTo,
+  listen: tauriMocks.listen,
 }))
 
 vi.mock('../../api', () => ({
@@ -93,25 +102,55 @@ const PAYLOAD: MiniPopupPayload = {
   hairlineColor: 'rgba(255, 255, 255, 0.08)',
   anchorX: 400,
   anchorY: 300,
+  workArea: { x: 0, y: 0, width: 1920, height: 1080 },
+}
+
+async function renderAndOpen(payload: MiniPopupPayload = PAYLOAD) {
+  const view = render(<MiniPopupView />)
+  await waitFor(() => {
+    expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-ready')
+  })
+  act(() => {
+    tauriMocks.emitUpdate(payload)
+  })
+  return view
 }
 
 describe('MiniPopupView（Windows mini 右键弹窗）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    localStorage.clear()
-    localStorage.setItem(MINI_POPUP_STORAGE_KEY, JSON.stringify(PAYLOAD))
+    tauriMocks.listeners.clear()
     tauriMocks.win.setSize.mockResolvedValue(undefined)
     tauriMocks.win.setPosition.mockResolvedValue(undefined)
     tauriMocks.win.show.mockResolvedValue(undefined)
     tauriMocks.win.setFocus.mockResolvedValue(undefined)
+    tauriMocks.win.hide.mockResolvedValue(undefined)
     tauriMocks.win.close.mockResolvedValue(undefined)
     tauriMocks.emitTo.mockResolvedValue(undefined)
     tauriMocks.getPlaylists.mockResolvedValue(PLAYLISTS)
     tauriMocks.getLikedPaths.mockResolvedValue(['/music/1.mp3'])
   })
 
-  it('菜单使用主界面右键样式，返回主界面左侧是放大符号而不是左箭头', async () => {
+  it('预创建时常驻隐藏，只有收到右键更新事件后才显示', async () => {
     render(<MiniPopupView />)
+    await waitFor(() => {
+      expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-ready')
+    })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(tauriMocks.win.show).not.toHaveBeenCalled()
+
+    act(() => {
+      tauriMocks.emitUpdate(PAYLOAD)
+    })
+    expect(await screen.findByRole('menu', { name: 'mini 播放器操作' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(tauriMocks.win.show).toHaveBeenCalledTimes(1)
+      expect(tauriMocks.win.setFocus).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('菜单使用主界面右键样式，返回主界面左侧是放大符号而不是左箭头', async () => {
+    await renderAndOpen()
     expect(await screen.findByRole('menu', { name: 'mini 播放器操作' })).toBeInTheDocument()
 
     const items = screen.getAllByRole('menuitem')
@@ -137,7 +176,7 @@ describe('MiniPopupView（Windows mini 右键弹窗）', () => {
   })
 
   it('加入歌单面板复用主界面样式，去掉列表固定高度滚动条并一次性渲染全部歌单', async () => {
-    render(<MiniPopupView />)
+    await renderAndOpen()
     fireEvent.click(await screen.findByRole('menuitem', { name: '加入歌单…' }))
 
     const dialog = await screen.findByRole('dialog', { name: '添加到歌单' })
@@ -165,11 +204,14 @@ describe('MiniPopupView（Windows mini 右键弹窗）', () => {
           playlistName: '歌单 3',
         })
       )
+      // 操作用完只隐藏常驻窗口，不销毁，下一次右键可立即复用
+      expect(tauriMocks.win.hide).toHaveBeenCalled()
+      expect(tauriMocks.win.close).not.toHaveBeenCalled()
     })
   })
 
   it('新建歌单表单在面板内展开，不出现内部滚动区域', async () => {
-    render(<MiniPopupView />)
+    await renderAndOpen()
     fireEvent.click(await screen.findByRole('menuitem', { name: '加入歌单…' }))
     fireEvent.click(await screen.findByRole('button', { name: '新建歌单' }))
 
@@ -178,5 +220,24 @@ describe('MiniPopupView（Windows mini 右键弹窗）', () => {
     expect(screen.getByRole('button', { name: '返回' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新建并添加' })).toBeInTheDocument()
     expect(dialog.querySelector('.overflow-y-auto')).toBeNull()
+  })
+
+  it('第二次右键复用同一窗口：尺寸未变时跳过 setSize，重新定位并再次显示', async () => {
+    await renderAndOpen()
+    await waitFor(() => {
+      expect(tauriMocks.win.setSize).toHaveBeenCalledTimes(1)
+      expect(tauriMocks.win.setPosition).toHaveBeenCalledTimes(1)
+      expect(tauriMocks.win.show).toHaveBeenCalledTimes(1)
+    })
+
+    act(() => {
+      tauriMocks.emitUpdate({ ...PAYLOAD, anchorX: 640, anchorY: 420 })
+    })
+
+    await waitFor(() => {
+      expect(tauriMocks.win.setSize).toHaveBeenCalledTimes(1)
+      expect(tauriMocks.win.setPosition).toHaveBeenCalledTimes(2)
+      expect(tauriMocks.win.show).toHaveBeenCalledTimes(2)
+    })
   })
 })

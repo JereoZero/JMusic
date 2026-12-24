@@ -1,6 +1,6 @@
-import { getCurrentWindow } from '@tauri-apps/api/window'
+import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { toast } from 'sonner'
 import api from '../api'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -13,8 +13,9 @@ import type { Song } from '../types'
 import {
   MINI_POPUP_ACTION_EVENT,
   MINI_POPUP_LABEL,
+  MINI_POPUP_READY_EVENT,
   MINI_POPUP_SHADOW_PAD,
-  MINI_POPUP_STORAGE_KEY,
+  MINI_POPUP_UPDATE_EVENT,
   MINI_POPUP_URL,
   MINI_POPUP_WIDTH,
   type MiniPopupAction,
@@ -24,6 +25,11 @@ import {
 
 let actionHandler: ((action: MiniPopupAction) => void) | null = null
 let actionListenerReady: Promise<UnlistenFn | null> | null = null
+let popupWindow: WebviewWindow | null = null
+let popupReady = false
+let readyListenerReady: Promise<UnlistenFn | null> | null = null
+let creatingPopup: Promise<WebviewWindow> | null = null
+const popupWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = []
 
 function ensureActionListener(): Promise<UnlistenFn | null> {
   if (!actionListenerReady) {
@@ -38,15 +44,66 @@ function ensureActionListener(): Promise<UnlistenFn | null> {
   return actionListenerReady
 }
 
+/** 监听常驻弹窗发出的「就绪」握手，确保右键更新事件不会发在监听注册之前 */
+function ensureReadyListener(): Promise<UnlistenFn | null> {
+  if (!readyListenerReady) {
+    readyListenerReady = listen(MINI_POPUP_READY_EVENT, () => {
+      popupReady = true
+      const waiters = popupWaiters.splice(0)
+      for (const waiter of waiters) waiter.resolve()
+    }).catch((err) => {
+      console.error('[mini-popup] 无法监听弹窗就绪事件:', err)
+      readyListenerReady = null
+      return null
+    })
+  }
+  return readyListenerReady
+}
+
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-async function createPopupWindow(anchorX: number, anchorY: number): Promise<WebviewWindow> {
+function waitForPopupReady(timeoutMs = 5000): Promise<void> {
+  if (popupReady) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const timer: { id?: ReturnType<typeof setTimeout> } = {}
+    const waiter = {
+      resolve: () => {
+        if (settled) return
+        settled = true
+        if (timer.id) clearTimeout(timer.id)
+        resolve()
+      },
+      reject: (err: Error) => {
+        if (settled) return
+        settled = true
+        if (timer.id) clearTimeout(timer.id)
+        reject(err)
+      },
+    }
+    timer.id = setTimeout(() => {
+      const index = popupWaiters.indexOf(waiter)
+      if (index >= 0) popupWaiters.splice(index, 1)
+      waiter.reject(new Error('弹出菜单前端就绪超时'))
+    }, timeoutMs)
+    popupWaiters.push(waiter)
+  })
+}
+
+/**
+ * 创建隐藏的常驻弹窗：只创建一次，右键时仅通过事件更新数据并 show/hide。
+ * 旧实现每次右键都新建 WebviewWindow，Windows 上 WebView2 冷启动 + 页面装载 +
+ * 多次 IPC 量尺寸/定位/显示会造成明显延迟；常驻窗口把这条冷路径从每次右键里拿掉。
+ */
+async function createPopupWindow(): Promise<WebviewWindow> {
+  await ensureReadyListener()
+  popupReady = false
   const popup = new WebviewWindow(MINI_POPUP_LABEL, {
     url: MINI_POPUP_URL,
-    x: anchorX - MINI_POPUP_SHADOW_PAD,
-    y: anchorY - MINI_POPUP_SHADOW_PAD,
+    x: 0,
+    y: 0,
     width: MINI_POPUP_WIDTH + MINI_POPUP_SHADOW_PAD * 2,
     height: 360,
     decorations: false,
@@ -62,43 +119,84 @@ async function createPopupWindow(anchorX: number, anchorY: number): Promise<Webv
     // 而不是一整块方形独立窗口
     transparent: true,
     visible: false,
-    focus: true,
+    // 预创建隐藏窗口绝不抢焦点，等右键更新事件到达后再 show + setFocus
+    focus: false,
     title: 'JlocalMusic',
   })
-
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('弹出菜单创建超时')), 4000)
-    popup.once('tauri://created', () => {
-      clearTimeout(timer)
-      resolve()
-    })
-    popup.once('tauri://error', (event) => {
-      clearTimeout(timer)
-      reject(new Error(String(event.payload)))
-    })
+  popupWindow = popup
+  popup.once('tauri://destroyed', () => {
+    if (popupWindow === popup) {
+      popupWindow = null
+      popupReady = false
+      creatingPopup = null
+    }
   })
-  return popup
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('弹出菜单创建超时')), 4000)
+      popup.once('tauri://created', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+      popup.once('tauri://error', (event) => {
+        clearTimeout(timer)
+        reject(new Error(String(event.payload)))
+      })
+    })
+    await waitForPopupReady()
+    return popup
+  } catch (err) {
+    popupWindow = null
+    popupReady = false
+    await popup.close().catch(() => {})
+    throw err
+  }
 }
 
-async function openPopupWindow(anchorX: number, anchorY: number): Promise<void> {
-  // 正常情况下弹窗失焦会自行关闭；这里防御快速再次右键时旧窗口还没销毁完
-  const existing = await WebviewWindow.getByLabel(MINI_POPUP_LABEL).catch(() => null)
-  if (existing) {
-    await existing.close().catch(() => {})
-    await wait(80)
-  }
+async function getOrCreatePopupWindow(): Promise<WebviewWindow> {
+  if (popupWindow && popupReady) return popupWindow
+  if (creatingPopup) return creatingPopup
+  creatingPopup = (async () => {
+    await ensureReadyListener()
+    // 防御较早版本或热重载遗留的 mini-popup 窗口；已就绪的当前实例直接复用
+    const existing = await WebviewWindow.getByLabel(MINI_POPUP_LABEL).catch(() => null)
+    if (existing) {
+      if (existing === popupWindow && popupReady) return existing
+      popupWindow = null
+      popupReady = false
+      await existing.close().catch(() => {})
+      await wait(60)
+    }
+    try {
+      return await createPopupWindow()
+    } catch {
+      // 偶发旧窗口销毁竞态：等一会儿再试一次
+      await wait(100)
+      const leftover = await WebviewWindow.getByLabel(MINI_POPUP_LABEL).catch(() => null)
+      if (leftover) await leftover.close().catch(() => {})
+      await wait(40)
+      return await createPopupWindow()
+    }
+  })().finally(() => {
+    creatingPopup = null
+  })
+  return creatingPopup
+}
+
+/** 进入 mini 模式后预创建隐藏弹窗，让第一次右键也走常驻窗口的快速路径 */
+export async function prewarmMiniPopup(): Promise<void> {
   try {
-    await createPopupWindow(anchorX, anchorY)
+    await getOrCreatePopupWindow()
   } catch (err) {
-    // 偶发旧窗口销毁竞态：等一会儿再试一次
-    await wait(120)
-    const leftover = await WebviewWindow.getByLabel(MINI_POPUP_LABEL).catch(() => null)
-    if (leftover) await leftover.close().catch(() => {})
-    await wait(60)
-    await createPopupWindow(anchorX, anchorY).catch(() => {
-      throw err
-    })
+    console.error('[mini] 预创建右键菜单窗口失败:', err)
   }
+}
+
+/** 退出 mini 模式时收起常驻弹窗（窗口保留，下次进入 mini 可继续复用） */
+export async function hideMiniPopup(): Promise<void> {
+  if (!popupWindow || !popupReady) return
+  await popupWindow.hide().catch(() => {})
 }
 
 function handlePopupAction(
@@ -193,19 +291,35 @@ function readRootCssVar(name: string, fallback: string): string {
 }
 
 /**
- * Windows mini 右键菜单：使用独立的无边框小窗口承载软件内样式的菜单，
- * 窗口直接贴在鼠标屏幕位置弹出，因此不被 320px 的 mini 窗口裁切；
+ * Windows mini 右键菜单：使用一个预创建的隐藏无边框小窗口承载软件内样式菜单，
+ * 右键时只更新数据并显示，不再每次新建窗口 / 装载 WebView2；
  * 点击「加入歌单」后在同一个弹窗内切换为更大的歌单选择面板。
  */
 export async function showMiniPopupSongMenu(
   song: Song | null,
   options: MiniPopupMenuOptions
 ): Promise<void> {
-  await ensureActionListener()
   const mainWindow = getCurrentWindow()
-  const [outer, scale] = await Promise.all([mainWindow.outerPosition(), mainWindow.scaleFactor()])
+  const popupPromise = getOrCreatePopupWindow()
+  const [outer, scale, monitor] = await Promise.all([
+    mainWindow.outerPosition(),
+    mainWindow.scaleFactor(),
+    currentMonitor().catch(() => null),
+    ensureActionListener(),
+    popupPromise,
+  ])
+  const popup = await popupPromise
   const anchorX = outer.x / scale + options.x
   const anchorY = outer.y / scale + options.y
+  const monitorScale = monitor?.scaleFactor || scale
+  const workArea = monitor
+    ? {
+        x: monitor.workArea.position.x / monitorScale,
+        y: monitor.workArea.position.y / monitorScale,
+        width: monitor.workArea.size.width / monitorScale,
+        height: monitor.workArea.size.height / monitorScale,
+      }
+    : null
 
   const payload: MiniPopupPayload = {
     song,
@@ -219,13 +333,19 @@ export async function showMiniPopupSongMenu(
     hairlineColor: readRootCssVar('--hairline', 'rgba(255, 255, 255, 0.08)'),
     anchorX,
     anchorY,
-  }
-  try {
-    localStorage.setItem(MINI_POPUP_STORAGE_KEY, JSON.stringify(payload))
-  } catch {
-    // localStorage 不可用时仍继续尝试打开（弹窗会自行关闭）
+    workArea,
   }
 
   actionHandler = (action) => handlePopupAction(action, song, options)
-  await openPopupWindow(anchorX, anchorY)
+  try {
+    await emitTo(MINI_POPUP_LABEL, MINI_POPUP_UPDATE_EVENT, payload)
+  } catch (err) {
+    console.error('[mini-popup] 更新常驻弹窗失败，重建后重试:', err)
+    popupWindow = null
+    popupReady = false
+    await popup.close().catch(() => {})
+    await wait(60)
+    await getOrCreatePopupWindow()
+    await emitTo(MINI_POPUP_LABEL, MINI_POPUP_UPDATE_EVENT, payload)
+  }
 }

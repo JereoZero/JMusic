@@ -28,6 +28,7 @@ import CrossfadeImage from '../components/CrossfadeImage'
 import PlayModeIcon from '../components/player/PlayModeIcon'
 import { isMacOS, isWindows } from '../utils/platform'
 import { showMiniSongMenu } from '../utils/miniContextMenu'
+import { prewarmMiniPopup, hideMiniPopup } from '../utils/miniPopup'
 import { getCachedMiniControlBlur, preblurMiniControlCover } from '../utils/miniControlBlur'
 import type { PlayMode } from '../types'
 
@@ -135,6 +136,15 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
 
   const { cover } = useRetainedSongCover(currentSong?.path, 'xlarge')
   const { startResize } = useMiniWindowResize()
+
+  // Windows mini 右键菜单常驻弹窗：进入 mini 就后台预创建，右键时只需事件更新并 show
+  useEffect(() => {
+    if (!isWindows) return
+    void prewarmMiniPopup()
+    return () => {
+      void hideMiniPopup()
+    }
+  }, [])
 
   // 右键不弹 WebView 原生菜单（另存为 / 复制图像等），改用可超出 mini 窗口的原生歌曲菜单；
   // Windows mini 标题栏隐藏后，「最小化」也收进这里。

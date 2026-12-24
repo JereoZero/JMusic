@@ -97,7 +97,7 @@ export default function LocalView() {
         isLoading={isLoading}
         onLocateCurrent={locateCurrent}
         locateTooltip="定位到正在播放的歌曲"
-        leadingActions={
+        actions={
           filteredAndSortedSongs.length > 0 ? (
             <PlayAllButton size="md" onPlayAll={handlePlayAll} ariaLabel="播放本地音乐全部歌曲" />
           ) : null

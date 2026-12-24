@@ -4,8 +4,10 @@ import type { Song } from '../types'
 export const MINI_POPUP_LABEL = 'mini-popup'
 /** 弹出窗口加载的前端入口（main.tsx 根据该查询参数渲染 MiniPopupView） */
 export const MINI_POPUP_URL = '/?miniPopup=1'
-/** 主窗口在创建弹窗前写入，弹窗读取的初始数据（localStorage 同源共享） */
-export const MINI_POPUP_STORAGE_KEY = 'jlocal:mini-popup-payload'
+/** 常驻弹窗完成前端监听注册后向主窗口发送的就绪事件（用于避免首条更新事件丢失） */
+export const MINI_POPUP_READY_EVENT = 'mini-popup-ready'
+/** 主窗口每次右键时把最新 payload 发给常驻弹窗的事件名 */
+export const MINI_POPUP_UPDATE_EVENT = 'mini-popup-update'
 /** 弹窗把用户动作发回主窗口的事件名 */
 export const MINI_POPUP_ACTION_EVENT = 'mini-popup-action'
 export const MINI_POPUP_WIDTH = 208
@@ -37,6 +39,13 @@ export interface MiniPopupPayload {
   /** 鼠标在屏幕上的逻辑坐标（弹窗据此贴边并避开屏幕边缘） */
   anchorX: number
   anchorY: number
+  /** 右键发生时所在显示器的工作区（逻辑像素）；弹窗直接用这份数据贴边，省去每次弹窗内的 currentMonitor IPC */
+  workArea: {
+    x: number
+    y: number
+    width: number
+    height: number
+  } | null
 }
 
 export type MiniPopupAction =

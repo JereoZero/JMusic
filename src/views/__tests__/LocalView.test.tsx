@@ -91,4 +91,13 @@ describe('LocalView 播放全部', () => {
     randomSpy.mockRestore()
     playSongSpy.mockRestore()
   })
+
+  it('播放全部位于顶栏右侧工具组，不再放在标题左侧', () => {
+    const { container } = render(<LocalView />)
+    const playAll = screen.getByRole('button', { name: '播放本地音乐全部歌曲' })
+    const header = container.querySelector('.view-header') as HTMLElement
+    const [, right] = Array.from(header.children) as HTMLElement[]
+    expect(screen.queryByTestId('view-header-leading-actions')).toBeNull()
+    expect(right).toContainElement(playAll)
+  })
 })

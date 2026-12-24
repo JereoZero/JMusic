@@ -7,13 +7,8 @@ import {
   type CSSProperties,
   type FormEvent,
 } from 'react'
-import {
-  currentMonitor,
-  getCurrentWindow,
-  LogicalPosition,
-  LogicalSize,
-} from '@tauri-apps/api/window'
-import { emitTo } from '@tauri-apps/api/event'
+import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
+import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { FolderOpen, Heart, ListMusic, Maximize2, MicVocal, Minus, Plus, X } from 'lucide-react'
 import api from '../api'
 import { useSongCover } from '../hooks/useSongCover'
@@ -24,8 +19,9 @@ import type { PlaylistSummary } from '../types'
 import {
   MINI_POPUP_ACTION_EVENT,
   MINI_POPUP_PLAYLIST_WIDTH,
+  MINI_POPUP_READY_EVENT,
   MINI_POPUP_SHADOW_PAD,
-  MINI_POPUP_STORAGE_KEY,
+  MINI_POPUP_UPDATE_EVENT,
   MINI_POPUP_WIDTH,
   type MiniPopupAction,
   type MiniPopupPayload,
@@ -41,16 +37,6 @@ const MENU_ITEM_CLASS =
 const ROW_CLASS = 'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[12px] text-left'
 const INPUT_CLASS =
   'w-full h-10 px-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[var(--primary-color)] transition-colors'
-
-function readPayload(): MiniPopupPayload | null {
-  try {
-    const raw = localStorage.getItem(MINI_POPUP_STORAGE_KEY)
-    if (!raw) return null
-    return JSON.parse(raw) as MiniPopupPayload
-  } catch {
-    return null
-  }
-}
 
 function PopupPlaylistCover({ coverPath }: { coverPath: string | null }) {
   const { cover } = useSongCover(coverPath ?? '', 'small')
@@ -71,14 +57,11 @@ function PopupPlaylistCover({ coverPath }: { coverPath: string | null }) {
   )
 }
 
-/** 交给主窗口执行的 Toast 文案由主窗口拥有；弹窗只负责选择并回传动作 */
+/** 交给主窗口执行的 Toast 文案由主窗口拥有；弹窗只负责选择并回传动作，随后隐藏自身等待下次右键 */
 async function sendAction(action: MiniPopupAction): Promise<void> {
   await emitTo('main', MINI_POPUP_ACTION_EVENT, action).catch((err) => {
     console.error('[mini-popup] 发送动作失败:', err)
   })
-  await getCurrentWindow()
-    .close()
-    .catch(() => {})
 }
 
 /**
@@ -89,7 +72,7 @@ async function sendAction(action: MiniPopupAction): Promise<void> {
  *   去掉内部固定高度滚动条，窗口按内容高度展开，右键后一次性展示所有歌单（超出屏幕时无滚动条滚轮兜底）。
  */
 export default function MiniPopupView() {
-  const [payload] = useState<MiniPopupPayload | null>(() => readPayload())
+  const [payload, setPayload] = useState<MiniPopupPayload | null>(null)
   const [mode, setMode] = useState<'menu' | 'playlist'>('menu')
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([])
   const [likedCount, setLikedCount] = useState(0)
@@ -103,37 +86,104 @@ export default function MiniPopupView() {
   const contentRef = useRef<HTMLDivElement>(null)
   const shownRef = useRef(false)
   const lastFrameRef = useRef('')
+  const lastSizeRef = useRef('')
+  const lastPosRef = useRef('')
   const fitSeqRef = useRef(0)
+  const dataLoadedRef = useRef(false)
   const lang = getLanguage()
   const t = (zh: string) => (lang === 'en' ? translateUiText(zh) : zh)
   const song = payload?.song ?? null
 
-  const closeSelf = useCallback(() => {
+  // 常驻隐藏弹窗：用完只隐藏，不销毁窗口，避免下次右键重新冷启动 WebView2
+  const hideSelf = useCallback(() => {
+    shownRef.current = false
+    lastFrameRef.current = ''
+    fitSeqRef.current += 1
     void getCurrentWindow()
-      .close()
-      .catch(() => {})
+      .hide()
+      .catch((err) => {
+        console.error('[mini-popup] 隐藏弹窗失败:', err)
+      })
   }, [])
+
+  const sendAndHide = useCallback(
+    (action: MiniPopupAction) => {
+      void sendAction(action).then(() => hideSelf())
+    },
+    [hideSelf]
+  )
+
+  // 预取歌单与「我喜欢」数量；已有缓存时不重新显示加载态，避免点开「加入歌单…」闪一下
+  const refreshData = useCallback(() => {
+    if (!dataLoadedRef.current) setLoading(true)
+    setLoadError(false)
+    void Promise.all([api.getPlaylists(), api.getLikedPaths()])
+      .then(([nextPlaylists, likedPaths]) => {
+        dataLoadedRef.current = true
+        setPlaylists(nextPlaylists)
+        setLikedCount(likedPaths.length)
+      })
+      .catch((err) => {
+        console.error('[mini-popup] 加载歌单失败:', err)
+        if (!dataLoadedRef.current) setLoadError(true)
+      })
+      .finally(() => {
+        setLoading(false)
+      })
+  }, [])
+
+  // 预创建时就开始预取；建立监听后向主窗口握手，之后每次右键由更新事件驱动显示
+  useEffect(() => {
+    let canceled = false
+    let unlisten: UnlistenFn | null = null
+    void refreshData()
+    void listen<MiniPopupPayload>(MINI_POPUP_UPDATE_EVENT, (event) => {
+      const next = event.payload
+      shownRef.current = false
+      lastFrameRef.current = ''
+      fitSeqRef.current += 1
+      setMode('menu')
+      setCreating(false)
+      setNewName('')
+      setBusy(false)
+      setMaxPanelHeight(null)
+      setPayload(next)
+      refreshData()
+    })
+      .then((fn) => {
+        if (canceled) {
+          fn()
+          return
+        }
+        unlisten = fn
+        return emitTo('main', MINI_POPUP_READY_EVENT)
+      })
+      .catch((err) => {
+        console.error('[mini-popup] 初始化常驻弹窗失败:', err)
+      })
+    return () => {
+      canceled = true
+      unlisten?.()
+    }
+  }, [refreshData])
 
   // 读取主窗口传入的强调色，让菜单与主界面右键菜单同源
   useEffect(() => {
-    if (!payload) {
-      closeSelf()
-      return
-    }
+    if (!payload) return
     document.documentElement.style.setProperty('--primary-color', payload.primaryColor)
-  }, [payload, closeSelf])
+  }, [payload])
 
-  // 失焦 / Esc 关闭：只占用一个临时小窗口，不留下常驻窗口
+  // 失焦 / Esc 关闭：只隐藏常驻窗口，不销毁，下次右键直接复用
   useEffect(() => {
     let armed = false
     const armTimer = setTimeout(() => {
       armed = true
     }, 150)
     const onBlur = () => {
-      if (armed) closeSelf()
+      if (armed) hideSelf()
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeSelf()
+      if (event.key === 'Escape') hideSelf()
     }
     window.addEventListener('blur', onBlur)
     window.addEventListener('keydown', onKeyDown)
@@ -142,57 +192,20 @@ export default function MiniPopupView() {
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [closeSelf])
+  }, [hideSelf])
 
-  // 弹窗一出现就预取歌单与「我喜欢」数量，点开「加入歌单…」时无需等待加载
-  useEffect(() => {
-    if (!payload) return
-    let canceled = false
-    setLoading(true)
-    setLoadError(false)
-    void Promise.all([api.getPlaylists(), api.getLikedPaths()])
-      .then(([nextPlaylists, likedPaths]) => {
-        if (canceled) return
-        setPlaylists(nextPlaylists)
-        setLikedCount(likedPaths.length)
-      })
-      .catch((err) => {
-        if (canceled) return
-        console.error('[mini-popup] 加载歌单失败:', err)
-        setLoadError(true)
-      })
-      .finally(() => {
-        if (!canceled) setLoading(false)
-      })
-    return () => {
-      canceled = true
-    }
-  }, [payload])
-
-  // 按当前内容量尺寸并把窗口夹在屏幕工作区内；首次测量完成后才显示，避免错位闪动
+  // 按当前内容量尺寸并把窗口夹在屏幕工作区内；工作区由主窗口随 payload 一并传入，无需再发 IPC
   const fitWindow = useCallback(async () => {
     const el = contentRef.current
-    if (!el) return
+    if (!el || !payload) return
     const seq = ++fitSeqRef.current
     const panelWidth = mode === 'playlist' ? MINI_POPUP_PLAYLIST_WIDTH : MINI_POPUP_WIDTH
 
-    let minX = 0
-    let minY = 0
-    let maxX = Number.MAX_SAFE_INTEGER
-    let maxY = Number.MAX_SAFE_INTEGER
-    try {
-      const monitor = await currentMonitor()
-      if (monitor) {
-        const s = monitor.scaleFactor || 1
-        minX = monitor.workArea.position.x / s
-        minY = monitor.workArea.position.y / s
-        maxX = minX + monitor.workArea.size.width / s
-        maxY = minY + monitor.workArea.size.height / s
-      }
-    } catch {
-      // 无法获取显示器工作区时退回左上角锚点，不做越界裁剪
-    }
-
+    const area = payload.workArea
+    const minX = area?.x ?? 0
+    const minY = area?.y ?? 0
+    const maxX = area ? area.x + area.width : Number.MAX_SAFE_INTEGER
+    const maxY = area ? area.y + area.height : Number.MAX_SAFE_INTEGER
     const workHeight = maxY - minY
     if (seq !== fitSeqRef.current) return
     const maxPanel =
@@ -216,21 +229,36 @@ export default function MiniPopupView() {
       Math.max(minY + EDGE, anchorY - SHADOW_PAD),
       Math.max(minY + EDGE, maxY - winHeight - EDGE)
     )
-    const key = `${winWidth}:${winHeight}:${Math.round(left)}:${Math.round(top)}`
+    const roundedLeft = Math.round(left)
+    const roundedTop = Math.round(top)
+    const key = `${winWidth}:${winHeight}:${roundedLeft}:${roundedTop}`
     if (lastFrameRef.current === key && shownRef.current) return
     if (seq !== fitSeqRef.current) return
 
     try {
-      await getCurrentWindow().setSize(new LogicalSize(winWidth, winHeight))
-      if (seq !== fitSeqRef.current) return
-      await getCurrentWindow().setPosition(new LogicalPosition(left, top))
+      const win = getCurrentWindow()
+      const sizeKey = `${winWidth}:${winHeight}`
+      const posKey = `${roundedLeft}:${roundedTop}`
+      const layoutOps: Promise<unknown>[] = []
+      if (lastSizeRef.current !== sizeKey) {
+        layoutOps.push(win.setSize(new LogicalSize(winWidth, winHeight)))
+      }
+      if (lastPosRef.current !== posKey) {
+        layoutOps.push(win.setPosition(new LogicalPosition(roundedLeft, roundedTop)))
+      }
+      if (layoutOps.length > 0) await Promise.all(layoutOps)
       if (seq !== fitSeqRef.current) return
       if (!shownRef.current) {
         shownRef.current = true
-        await getCurrentWindow().show()
-        await getCurrentWindow().setFocus()
+        await win.show()
+        if (seq !== fitSeqRef.current) return
+        await win.setFocus()
       }
-      if (seq === fitSeqRef.current) lastFrameRef.current = key
+      if (seq === fitSeqRef.current) {
+        lastSizeRef.current = sizeKey
+        lastPosRef.current = posKey
+        lastFrameRef.current = key
+      }
     } catch (err) {
       console.error('[mini-popup] 调整弹窗尺寸失败:', err)
     }
@@ -262,7 +290,7 @@ export default function MiniPopupView() {
     const name = newName.trim()
     if (!name || busy || !song) return
     setBusy(true)
-    void sendAction({ type: 'create-playlist-and-add', path: song.path, name })
+    sendAndHide({ type: 'create-playlist-and-add', path: song.path, name })
   }
 
   const countLabel = (count: number) =>
@@ -279,7 +307,7 @@ export default function MiniPopupView() {
       className="mini-popup-frame"
       onMouseDown={(e) => {
         // 点到透明阴影边距时与点到桌面一致：关闭弹窗
-        if (e.target === e.currentTarget) closeSelf()
+        if (e.target === e.currentTarget) hideSelf()
       }}
       style={
         {
@@ -304,7 +332,7 @@ export default function MiniPopupView() {
               type="button"
               role="menuitem"
               className={MENU_ITEM_CLASS}
-              onClick={() => void sendAction({ type: 'toggle-lyrics' })}
+              onClick={() => sendAndHide({ type: 'toggle-lyrics' })}
             >
               <MicVocal size={15} className="text-zinc-400 flex-shrink-0" />
               <span>{payload.lyricsOpen ? t('关闭歌词') : t('显示歌词')}</span>
@@ -313,7 +341,7 @@ export default function MiniPopupView() {
               type="button"
               role="menuitem"
               className={MENU_ITEM_CLASS}
-              onClick={() => void sendAction({ type: 'toggle-queue' })}
+              onClick={() => sendAndHide({ type: 'toggle-queue' })}
             >
               <ListMusic size={15} className="text-zinc-400 flex-shrink-0" />
               <span>{payload.queueOpen ? t('隐藏播放列表') : t('显示播放列表')}</span>
@@ -339,7 +367,7 @@ export default function MiniPopupView() {
                 type="button"
                 role="menuitem"
                 className={MENU_ITEM_CLASS}
-                onClick={() => void sendAction({ type: 'reveal' })}
+                onClick={() => sendAndHide({ type: 'reveal' })}
               >
                 <FolderOpen size={15} className="text-zinc-400 flex-shrink-0" />
                 <span>{t('在资源管理器中显示')}</span>
@@ -350,7 +378,7 @@ export default function MiniPopupView() {
                 type="button"
                 role="menuitem"
                 className={MENU_ITEM_CLASS}
-                onClick={() => void sendAction({ type: 'minimize' })}
+                onClick={() => sendAndHide({ type: 'minimize' })}
               >
                 <Minus size={15} className="text-zinc-400 flex-shrink-0" />
                 <span>{t('最小化')}</span>
@@ -361,7 +389,7 @@ export default function MiniPopupView() {
                 type="button"
                 role="menuitem"
                 className={MENU_ITEM_CLASS}
-                onClick={() => void sendAction({ type: 'back-to-main' })}
+                onClick={() => sendAndHide({ type: 'back-to-main' })}
               >
                 <Maximize2 size={15} className="text-zinc-400 flex-shrink-0" />
                 <span>{t('返回主界面')}</span>
@@ -376,7 +404,7 @@ export default function MiniPopupView() {
               </span>
               <button
                 type="button"
-                onClick={closeSelf}
+                onClick={hideSelf}
                 aria-label={t('关闭')}
                 className="m3-state p-1 rounded-full text-zinc-500 hover:text-white flex-shrink-0"
               >
@@ -438,7 +466,7 @@ export default function MiniPopupView() {
                     onClick={() => {
                       if (!song) return
                       setBusy(true)
-                      void sendAction({ type: 'add-liked', path: song.path })
+                      sendAndHide({ type: 'add-liked', path: song.path })
                     }}
                     className={ROW_CLASS}
                   >
@@ -480,7 +508,7 @@ export default function MiniPopupView() {
                         onClick={() => {
                           if (!song) return
                           setBusy(true)
-                          void sendAction({
+                          sendAndHide({
                             type: 'add-to-playlist',
                             path: song.path,
                             playlistId: playlist.id,
@@ -524,7 +552,7 @@ export default function MiniPopupView() {
                   </button>
                   <button
                     type="button"
-                    onClick={closeSelf}
+                    onClick={hideSelf}
                     className="m3-state h-8 px-3 rounded-full text-[12px] font-medium text-zinc-400 hover:text-white"
                   >
                     {t('取消')}

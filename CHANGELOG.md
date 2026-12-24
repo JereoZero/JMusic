@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.7.2 (2026-12-24)
+
+> 「我喜欢」与「本地」的「播放全部」按钮从标题左侧移回顶栏右侧工具组；优化 Windows mini 小窗右键菜单响应速度。
+
+### ◀️ 「播放全部」移回右侧
+- `LikedView` 与 `LocalView` 的 `PlayAllButton` 从 `ViewHeader.leadingActions` 改为 `actions`，与「正在播放」、刷新、搜索框同组排列；专辑 / 歌手详情与歌单详情的播放全部位置不变
+- 测试补充：`LikedView.test.tsx`、`LocalView.test.tsx` 断言播放全部位于顶栏右侧工具组且左侧 leadingActions 为空
+
+### ⚡ Windows mini 右键菜单提速
+- 原因：旧实现每次右键都 `new WebviewWindow` 新建独立透明窗口，Windows 上每次都要冷启动 WebView2、装载页面与动态导入弹窗组件，并在显示前串联 `currentMonitor` → `setSize` → `setPosition` → `show` → `setFocus` 多次 IPC，导致弹出明显延迟
+- 修复：进入 mini 模式后后台预创建隐藏的 `mini-popup` 窗口并常驻复用；右键时主窗口通过事件推送最新 payload（含显示器工作区），弹窗只做数据更新、尺寸/位置变化才调用对应 API，随后直接 `show + setFocus`；用完仅 `hide`，不再销毁重建
+- 弹窗建立监听后向主窗口发送就绪握手，避免首条更新事件丢失；进入 mini 时后台预取歌单与喜欢数量，已有缓存时再次打开不闪加载态
+- 权限与退出：补 `core:window:allow-hide`；关闭主窗口且非关闭到托盘时一并关闭常驻弹窗，避免隐藏窗口把进程留在后台
+- 测试补充：`MiniPopupView.test.tsx` 覆盖常驻隐藏、更新事件显示、操作后隐藏不销毁、第二次右键跳过重复 `setSize`；`MiniPlayerView.test.tsx` 同步桩掉预创建
+
+- 版本升级至 1.7.2
+
 ## v1.7.1.13 (2026-12-24)
 
 > 「我喜欢」「本地」等曲库页的刷新按钮改为重新扫描本地音乐文件夹并在右下角反馈本次新增/更新歌曲、封面与歌词数量；暂时移除全部 M3U 界面入口（代码保留）；「本地」每次进入默认按播放次数降序；歌单主页面改用末尾虚线加号占位卡新建歌单。

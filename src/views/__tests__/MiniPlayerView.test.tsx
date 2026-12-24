@@ -12,6 +12,10 @@ import type { Song } from '../../types'
 
 const windowMocks = vi.hoisted(() => ({ minimize: vi.fn() }))
 const menuMocks = vi.hoisted(() => ({ showMiniSongMenu: vi.fn() }))
+const popupMocks = vi.hoisted(() => ({
+  prewarmMiniPopup: vi.fn().mockResolvedValue(undefined),
+  hideMiniPopup: vi.fn().mockResolvedValue(undefined),
+}))
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => windowMocks,
@@ -20,6 +24,8 @@ vi.mock('@tauri-apps/api/window', () => ({
 vi.mock('../../utils/miniContextMenu', () => ({
   showMiniSongMenu: menuMocks.showMiniSongMenu,
 }))
+
+vi.mock('../../utils/miniPopup', () => popupMocks)
 
 // 模拟 Windows：mini 右键菜单才带「最小化」
 vi.mock('../../utils/platform', () => ({

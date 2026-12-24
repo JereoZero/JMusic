@@ -104,7 +104,12 @@ fn main() {
                     if state.close_to_tray() {
                         api.prevent_close();
                         let _ = window.hide();
+                        return;
                     }
+                }
+                // Windows mini 右键菜单的隐藏常驻弹窗也要一并关闭，避免主窗口关闭后进程被它留在后台
+                if let Some(popup) = app.get_webview_window("mini-popup") {
+                    let _ = popup.close();
                 }
             }
         })
