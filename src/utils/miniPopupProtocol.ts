@@ -10,8 +10,8 @@ export const MINI_POPUP_STORAGE_KEY = 'jlocal:mini-popup-payload'
 export const MINI_POPUP_ACTION_EVENT = 'mini-popup-action'
 export const MINI_POPUP_WIDTH = 208
 export const MINI_POPUP_PLAYLIST_WIDTH = 280
-/** 透明弹窗四周留给阴影 / 圆角的透明边距（逻辑像素） */
-export const MINI_POPUP_SHADOW_PAD = 8
+/** 透明弹窗四周留给阴影的透明边距（逻辑像素）：24px 足以容纳面板 48px 模糊 / -16px 扩散的外投影，避免投影被窗口边界裁出硬边 */
+export const MINI_POPUP_SHADOW_PAD = 24
 
 export interface MiniPopupMenuOptions {
   /** 点击处的 mini 窗口内坐标：用于把弹窗锚定在鼠标附近 */

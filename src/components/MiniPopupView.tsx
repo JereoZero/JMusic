@@ -278,7 +278,7 @@ export default function MiniPopupView() {
     <div
       className="mini-popup-frame"
       onMouseDown={(e) => {
-        // 点到 8px 透明阴影边距时与点到桌面一致：关闭弹窗
+        // 点到透明阴影边距时与点到桌面一致：关闭弹窗
         if (e.target === e.currentTarget) closeSelf()
       }}
       style={

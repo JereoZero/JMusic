@@ -55,7 +55,9 @@ async function createPopupWindow(anchorX: number, anchorY: number): Promise<Webv
     minimizable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    shadow: true,
+    // Windows 上无边框窗口开启原生 shadow 会被系统额外套一圈 1px 白边 + 圆角外框；
+    // 关闭原生阴影，只保留透明窗口内由 .mini-popup-panel 自绘的圆角与外投影
+    shadow: false,
     // 透明窗口让菜单以 16px 圆角 + 外投影的浮层形态出现，和主界面右键菜单一致，
     // 而不是一整块方形独立窗口
     transparent: true,

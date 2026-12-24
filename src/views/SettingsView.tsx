@@ -221,6 +221,14 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.2',
+    date: '2026-12-24',
+    changes: [
+      '修复 Windows mini 右键弹窗外围多出一圈系统边框的问题：关闭无边框透明窗口的原生 shadow（Windows 会给它额外画 1px 白边与圆角外框），只保留弹窗内部自绘的圆角面板与外投影',
+      '弹窗透明阴影留白从 8px 增至 24px，外投影不再被窗口边界裁出硬边',
+    ],
+  },
+  {
     version: 'v1.7.1.1',
     date: '2026-12-24',
     changes: [
@@ -1259,6 +1267,14 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.2',
+    date: '2026-12-24',
+    changes: [
+      'Fixed an extra system border wrapping the Windows mini context-menu popup: disabled the native shadow on the borderless transparent window (Windows adds a 1px white border and rounded outer frame for it) and kept only the panel-drawn rounded corners and shadow',
+      'Increased the transparent shadow padding from 8px to 24px so the outer shadow is no longer clipped with a hard edge at the window bounds',
+    ],
+  },
   {
     version: 'v1.7.1.1',
     date: '2026-12-24',
