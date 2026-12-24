@@ -1,0 +1,580 @@
+/* ============================================================
+   整屏背景主题（渐变 / 放大模糊专辑图）
+   - 背景层铺满整个正常界面：侧栏、底栏、歌词界面改为透明玻璃，让背景真正穿透
+   - 渐变档位额外加入轻量液态玻璃：半透明表面、折射模糊、顶部高光边与玻璃按钮
+   ============================================================ */
+.main-bg-theme-shell {
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 56%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 46%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 58%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 68%, transparent);
+  --hairline: rgba(255, 255, 255, 0.14);
+}
+
+.main-bg-theme-shell .sidebar-shell,
+.main-bg-theme-shell [data-player-bar] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 52%, transparent) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
+  backdrop-filter: blur(24px) saturate(130%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.main-bg-theme-shell .setting-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* 搜索框：毛玻璃放在外层容器，不再放在 input 上。
+   此前 input 的 backdrop-filter 会把先绘制的放大镜图标当成背景一起模糊掉；
+   同时把同一块模糊面积从子元素提升到容器，只保留一层合成表面。 */
+.view-search-surface {
+  border-radius: 9999px;
+}
+
+.main-bg-theme-shell .view-search-surface {
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 58%, transparent) !important;
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 70%, transparent) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
+}
+
+.main-bg-theme-shell .view-search-surface input {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* 传送到 body 的弹窗 / 菜单 / 搜索面板 / 播放队列：继承整屏主题表面并加毛玻璃，
+   不再沿用只按平面主题适配的不透明深色底 */
+.theme-overlay {
+  -webkit-backdrop-filter: blur(20px) saturate(128%);
+  backdrop-filter: blur(20px) saturate(128%);
+}
+.main-bg-theme-shell[data-main-background-kind='gradient'] .theme-overlay {
+  -webkit-backdrop-filter: blur(24px) saturate(132%);
+  backdrop-filter: blur(24px) saturate(132%);
+}
+.main-bg-theme-shell[data-main-background-kind='blur'] .theme-overlay {
+  -webkit-backdrop-filter: blur(28px) saturate(136%);
+  backdrop-filter: blur(28px) saturate(136%);
+}
+.main-bg-glass-shell[data-main-background-kind] .theme-overlay {
+  -webkit-backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.88);
+  backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.88);
+  background-image:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--primary-color) 12%, transparent) 0%,
+      transparent 40%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.1) 0%,
+      transparent 18%,
+      rgba(255, 255, 255, 0.04) 100%
+    );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.13),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+
+/* 歌词字号右键浮层：平面主题由内联底栏色覆盖，其余主题走统一表面变量 */
+.lyrics-font-menu {
+  background-color: var(--surface-2);
+}
+
+/* 「正在播放」定位按钮：平面主题保持底栏同源表面色；渐变 / 模糊 / 玻璃主题下改用主题表面 + 玻璃 */
+.now-playing-button {
+  background-color: var(--surface-2);
+}
+.main-bg-theme-shell .now-playing-button {
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.main-bg-glass-shell .now-playing-button {
+  -webkit-backdrop-filter: blur(24px) saturate(180%) contrast(1.05) brightness(0.9);
+  backdrop-filter: blur(24px) saturate(180%) contrast(1.05) brightness(0.9);
+  background-image:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--primary-color) 16%, transparent),
+      transparent 48%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 34%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 8px 20px -14px rgba(0, 0, 0, 0.7);
+}
+
+/* 液态玻璃颜色必须继续跟着主题色走：
+   原实现用很低的主题表面占比 + 大块白色高光，玻璃叠上去后会把主题色洗成灰白。
+   这里提高主题表面在玻璃里的占比、降低白色提亮与亮度，并用 saturate 保住色相纯度。 */
+.main-bg-glass-shell {
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 60%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 54%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 66%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 78%, transparent);
+  --hairline: rgba(255, 255, 255, 0.14);
+}
+
+.logo-liquid-glass {
+  overflow: hidden;
+  /* 只做玻璃边缘高光与玻璃壳阴影，不对 Logo 本体加 backdrop-filter / blur，避免把图形糊掉 */
+  background: linear-gradient(
+    150deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0.04) 24%,
+    rgba(255, 255, 255, 0) 46%,
+    rgba(255, 255, 255, 0) 74%,
+    rgba(255, 255, 255, 0.12) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 8px 20px -12px rgba(0, 0, 0, 0.52);
+}
+.logo-liquid-glass::after {
+  content: '';
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: 7%;
+  height: 10%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, transparent 100%);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.main-bg-glass-shell .sidebar-shell,
+.main-bg-glass-shell [data-player-bar] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 48%, transparent) !important;
+  background-image:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary-color) 15%, transparent) 0%,
+      transparent 36%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.095) 0%,
+      rgba(255, 255, 255, 0.012) 18%,
+      rgba(255, 255, 255, 0) 72%,
+      rgba(255, 255, 255, 0.05) 100%
+    );
+  -webkit-backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.9);
+  backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.9);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    0 12px 32px -22px rgba(0, 0, 0, 0.8);
+}
+
+html.platform-macos .main-bg-theme-shell [data-sidebar-lower-surface] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 52%, transparent) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
+  backdrop-filter: blur(24px) saturate(130%);
+}
+html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 48%, transparent) !important;
+  background-image:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary-color) 15%, transparent) 0%,
+      transparent 36%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.095) 0%,
+      rgba(255, 255, 255, 0.012) 18%,
+      rgba(255, 255, 255, 0) 72%,
+      rgba(255, 255, 255, 0.05) 100%
+    );
+  -webkit-backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.9);
+  backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.9);
+}
+
+.main-bg-glass-shell .setting-card {
+  background-image:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--primary-color) 11%, transparent) 0%,
+      transparent 40%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.11) 0%,
+      transparent 16%,
+      rgba(255, 255, 255, 0.03) 100%
+    );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.24),
+    0 24px 52px -30px rgba(0, 0, 0, 0.7);
+}
+
+.main-bg-glass-shell .view-search-surface {
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 58%, transparent) !important;
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 70%, transparent) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(175%) contrast(1.04) brightness(0.92);
+  backdrop-filter: blur(20px) saturate(175%) contrast(1.04) brightness(0.92);
+  background-image:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary-color) 13%, transparent) 0%,
+      transparent 42%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 30%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+.main-bg-glass-shell .view-search-surface input {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* 主操作按钮 / 底栏播放键 / 当前侧栏项：保留主题色原色，不再掺白提亮，避免玻璃模式下整体发粉发白 */
+.main-bg-glass-shell .play-all-pill,
+.main-bg-glass-shell .pb-btn-play {
+  background-color: var(--primary-color) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 12px 28px -16px color-mix(in srgb, var(--primary-color) 82%, transparent) !important;
+}
+
+.main-bg-glass-shell .sidebar-nav-item[aria-current='page'] {
+  background-color: var(--primary-color) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 10px 24px -12px color-mix(in srgb, var(--primary-color) 75%, transparent) !important;
+}
+
+.main-bg-glass-shell .m3-state:hover::before,
+.main-bg-glass-shell .pb-btn:hover::before {
+  backdrop-filter: blur(4px);
+}
+
+.main-bg-glass-shell .lyrics-normal-top-controls .m3-state {
+  color: rgba(255, 255, 255, 0.86);
+  background-color: color-mix(in srgb, var(--theme-surface-2, #17171b) 46%, transparent);
+  background-image: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--primary-color) 14%, transparent),
+    transparent 56%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+/* -------------------------------------------------------------------------- */
+/* 灰度文字提亮：常规模式也保证次要文字对比度；整屏主题按封面亮度再分档提亮   */
+/* -------------------------------------------------------------------------- */
+.text-zinc-700 {
+  color: rgba(255, 255, 255, 0.48);
+}
+.text-zinc-600 {
+  color: rgba(255, 255, 255, 0.62);
+}
+.text-zinc-500 {
+  color: rgba(255, 255, 255, 0.74);
+}
+.text-zinc-400 {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.main-bg-theme-shell .text-zinc-600 {
+  color: rgba(255, 255, 255, 0.64) !important;
+}
+.main-bg-theme-shell .text-zinc-500 {
+  color: rgba(255, 255, 255, 0.76) !important;
+}
+.main-bg-theme-shell .text-zinc-400 {
+  color: rgba(255, 255, 255, 0.86) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='mid'] .text-zinc-600 {
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='mid'] .text-zinc-500 {
+  color: rgba(255, 255, 255, 0.84) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='mid'] .text-zinc-400 {
+  color: rgba(255, 255, 255, 0.91) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='bright'] .text-zinc-600 {
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='bright'] .text-zinc-500 {
+  color: rgba(255, 255, 255, 0.89) !important;
+}
+.main-bg-theme-shell[data-main-bg-tone='bright'] .text-zinc-400 {
+  color: rgba(255, 255, 255, 0.95) !important;
+}
+
+/* 液态玻璃主题：统一最低文字对比度，避免亮专辑 / 亮主题色穿透玻璃后灰字发虚 */
+.main-bg-glass-shell .text-zinc-600 {
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+.main-bg-glass-shell .text-zinc-500 {
+  color: rgba(255, 255, 255, 0.82) !important;
+}
+.main-bg-glass-shell .text-zinc-400 {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+.main-bg-glass-shell .text-white\/60,
+.main-bg-glass-shell .text-white\/65 {
+  color: rgba(255, 255, 255, 0.78) !important;
+}
+
+/* 悬停提示 / 右键提示：保留主题表面色倾向，但整体压暗一大档，避免在亮专辑主题上看不清浮层边界 */
+.app-tooltip {
+  background-color: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 36%, #050506);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.85);
+}
+
+/* 歌词样式2：英文 / 数字用系统圆体（SF Pro Rounded），中文由随应用打包的站酷快乐体（圆润海报体）接管；
+   ZCOOL KuaiLe 只有 400 字重，允许合成加粗以匹配 600 的英文观感 */
+.lyrics-fx-hero {
+  font-family:
+    ui-rounded, 'SF Pro Rounded', 'JLocal Rounded CJK', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-weight: 600;
+  font-synthesis: weight;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.lyrics-fx-hero .lyrics-fx-ghost,
+.lyrics-fx-hero .lyrics-fx-main {
+  font-family: inherit;
+  font-weight: inherit;
+}
+/* Windows 端歌词样式2：不使用圆体 / 站酷快乐体，改用与界面一致的基础系统无衬线字体，
+   避免微软雅黑回退到随包展示字体显得怪异；macOS 样式2 保持上面的圆体字族不变。 */
+html.platform-windows .lyrics-fx-hero {
+  font-family:
+    'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+}
+
+/* 歌词样式4：左上 / 右下平面几何装饰，填补大色块留白 */
+.lyrics-wild-geo {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+}
+.lyrics-wild-geo-tl {
+  left: clamp(20px, 3.4vw, 56px);
+  top: clamp(118px, 22vh, 210px);
+  width: clamp(118px, 15vw, 220px);
+  height: clamp(118px, 15vw, 220px);
+  border: clamp(5px, 0.6vw, 10px) solid transparent;
+  border-radius: 14px;
+  transform: rotate(-11deg);
+}
+.lyrics-wild-geo-br {
+  right: clamp(16px, 3.5vw, 56px);
+  bottom: clamp(116px, 20vh, 196px);
+  width: clamp(128px, 16vw, 236px);
+  height: clamp(128px, 16vw, 236px);
+  border-radius: 9999px;
+  border: clamp(16px, 1.9vw, 30px) solid transparent;
+  transform: rotate(18deg);
+}
+
+/* 英文模式：导航按钮维持 128px 胶囊宽度，收紧图标间距与字号，避免 Playlists / Collapse 被裁切 */
+html[lang='en'] .sidebar-nav-item:not(.w-11) {
+  gap: 10px;
+  padding-right: 8px;
+  font-size: 13px;
+  letter-spacing: -0.015em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyrics-wild-play-icon {
+    animation: none;
+  }
+  .lyrics-pause-scale {
+    transition: none;
+  }
+}
+
+/* 窗口失焦 / 隐藏：只暂停常驻的无限循环装饰动画，不暂停一次性入场 / 模式切换动画
+   （入场动画 fill-mode 可能从 opacity:0 开始，全局暂停会让界面卡在不可见状态） */
+html[data-window-inactive='true'] .eq-bar,
+html[data-window-inactive='true'] .skeleton,
+html[data-window-inactive='true'] .m3-wave,
+html[data-window-inactive='true'] .lyrics-immersive-orb,
+html[data-window-inactive='true'] .lyrics-immersive-orb-b,
+html[data-window-inactive='true'] .lyrics-immersive-ring,
+html[data-window-inactive='true'] .lyrics-cover-sheen,
+html[data-window-inactive='true'] .lyrics-vinyl-disc,
+html[data-window-inactive='true'] .lyrics-top-dot-pulse,
+html[data-window-inactive='true'] .lyrics-flat-hero-main,
+html[data-window-inactive='true'] .lyrics-fx-slab,
+html[data-window-inactive='true'] .lyrics-fx-ghost-a,
+html[data-window-inactive='true'] .lyrics-fx-ghost-b,
+html[data-window-inactive='true'] .lyrics-fx-ring-spin,
+html[data-window-inactive='true'] .lg-blob-a,
+html[data-window-inactive='true'] .lg-blob-b,
+html[data-window-inactive='true'] .lg-blob-c,
+html[data-window-inactive='true'] .lg-droplet-drift,
+html[data-window-inactive='true'] .lg-droplet-drift-reverse,
+html[data-window-inactive='true'] .lg-droplet,
+html[data-window-inactive='true'] .lg-caustic,
+html[data-window-inactive='true'] .lg-ribbon,
+html[data-window-inactive='true'] .lg-prism-ring-spin,
+html[data-window-inactive='true'] .lg-cover-sheen,
+html[data-window-inactive='true'] .lg-live-dot,
+html[data-window-inactive='true'] .lyrics-style2-aurora-a,
+html[data-window-inactive='true'] .lyrics-style2-aurora-b,
+html[data-window-inactive='true'] .lyrics-style2-aurora-c,
+html[data-window-inactive='true'] .lyrics-style2-ring-a,
+html[data-window-inactive='true'] .lyrics-style2-ring-b,
+html[data-window-inactive='true'] .lyrics-style2-ring-c,
+html[data-window-inactive='true'] .lyrics-style2-beam-a,
+html[data-window-inactive='true'] .lyrics-style2-beam-b,
+html[data-window-inactive='true'] .lyrics-style2-beam-c,
+html[data-window-inactive='true'] .lyrics-style2-dots,
+html[data-window-inactive='true'] .lyrics-wild-slab-a,
+html[data-window-inactive='true'] .lyrics-wild-slab-b,
+html[data-window-inactive='true'] .lyrics-wild-block,
+html[data-window-inactive='true'] .lyrics-wild-ring {
+  animation-play-state: paused !important;
+}
+
+html[data-window-inactive='true'] .sidebar-shell,
+html[data-window-inactive='true'] [data-sidebar-lower-surface],
+html[data-window-inactive='true'] [data-player-bar],
+html[data-window-inactive='true'] .setting-card,
+html[data-window-inactive='true'] .view-search-surface,
+html[data-window-inactive='true'] .now-playing-button,
+html[data-window-inactive='true'] .theme-overlay,
+html[data-window-inactive='true'] [class*='lyrics-'],
+html[data-window-inactive='true'] [class*='lg-'] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* macOS 台前调度把 mini 窗口收到侧边缩略图后，窗口已失焦但 WebKit 仍可能把鼠标 hover 派发进来。
+   MiniPlayerView 在窗口失焦时挂 data-mini-hover-paused，这里把悬停浮层 / 就近模糊 / 进度线高亮与
+   缩放热区全部停掉，等窗口重新激活后再恢复，避免侧边缩略图跟着鼠标反应或误触隐藏按钮。 */
+html.platform-macos [data-mini-player-root][data-mini-hover-paused='true'] [data-mini-hover-layer],
+html.platform-macos
+  [data-mini-player-root][data-mini-hover-paused='true']
+  [data-mini-control-blur] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+html.platform-macos
+  [data-mini-player-root][data-mini-hover-paused='true']
+  [data-mini-hover-layer]
+  * {
+  pointer-events: none !important;
+}
+html.platform-macos
+  [data-mini-player-root][data-mini-hover-paused='true']
+  [data-mini-resize-handle] {
+  pointer-events: none !important;
+  cursor: default !important;
+}
+html.platform-macos [data-mini-player-root][data-mini-hover-paused='true'] [data-mini-progress] {
+  opacity: 0.4 !important;
+}
+html.platform-macos
+  [data-mini-player-root][data-mini-hover-paused='true']
+  [data-mini-progress]
+  > div {
+  background-color: rgb(255 255 255 / 0.75) !important;
+}
+html.platform-macos[data-window-inactive='true'] [role='tooltip'] {
+  opacity: 0 !important;
+}
+
+/* 歌手 / 专辑 / 歌单二级菜单（左侧封面栏）：细滚动条，避免抢占封面视觉 */
+.entity-rail-row {
+  /* 仅选中项切换时 top/height 会变化；平滑过渡让下方条目让位时不硬跳 20px */
+  transition:
+    top 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.entity-rail-item {
+  /* 只使用 2D translate：translate3d + backface-visibility 会把整行提升为 3D GPU 图层，
+     WebKit / Chromium 在封面尺寸逐帧变化时会复用旧栅格位图，出现忽糊忽清的中间档位。
+     2D 位移配合物理像素对齐可保持清晰，同时不改变原有滑动轨迹。 */
+  transform: translateY(var(--rail-shift-y, 0px));
+  transition: color 180ms ease-out;
+}
+
+.entity-rail-cover {
+  overflow: visible;
+}
+
+/* 封面视觉层按真实显示尺寸布局（不使用 transform 缩放位图）；
+   作为父级 flex 居中项自然向四周溢出，避免绝对定位 + translate3d 被提升为独立 GPU 图层后按旧尺寸栅格化 */
+.entity-rail-cover-visual {
+  width: var(--rail-cover-size, 52px);
+  height: var(--rail-cover-size, 52px);
+  transform: none;
+}
+
+.entity-rail-label {
+  transform: translateY(var(--rail-label-shift, 0px));
+  will-change: transform;
+}
+
+.entity-rail-playing-marker {
+  /* 尺寸由封面视觉层的布局尺寸决定，标记本身保持固定像素大小，不再用反向缩放抵消 */
+}
+
+html[data-mac-fullscreen='true'] [data-mac-traffic-pill] {
+  opacity: 0;
+}
+
+.entity-rail-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.entity-rail-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.entity-rail-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.entity-rail-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+
+.entity-rail-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* 静止状态未占满视口时：始终不显示滚动条、不占布局宽度。
+   悬停放大造成的临时溢出不会挤出滚动条或推动封面向左偏移；overflow-y-auto 仍可滚轮滚动。 */
+.entity-rail-scroll[data-rail-scrollbar='hidden'] {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.entity-rail-scroll[data-rail-scrollbar='hidden']::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}

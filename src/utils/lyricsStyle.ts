@@ -9,6 +9,17 @@ import { PLATFORM, type Platform } from './platform'
  */
 export type ImmersiveLyricsStyle = 'classic' | 'windows' | 'flat-fx' | 'wild'
 
+/** 放大歌词界面风格选项：统一在歌词右键菜单中切换，后续新增歌词格式只需往这里追加 */
+export const IMMERSIVE_STYLE_OPTIONS: Array<{
+  value: ImmersiveLyricsStyle
+  label: string
+}> = [
+  { value: 'classic', label: '1' },
+  { value: 'flat-fx', label: '2' },
+  { value: 'windows', label: '3' },
+  { value: 'wild', label: '4' },
+]
+
 export const IMMERSIVE_LYRICS_STYLE_KEY = 'jlocal:lyrics-immersive-style'
 
 /** 未手动选择时按平台给默认风格：Windows 用适配版，其余平台保持原版 */

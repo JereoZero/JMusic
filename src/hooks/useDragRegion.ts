@@ -1,9 +1,15 @@
 import { useEffect } from 'react'
-import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { isMacOS, isWindows } from '../utils/platform'
 import { MAC_FULLSCREEN_ATTR } from '../utils/fullscreenExit'
 import { isInteractiveDragTarget } from '../utils/windowDrag'
+import {
+  DRAG_START_THRESHOLD_PX,
+  TITLEBAR_CLICK_JITTER_PX,
+  TITLEBAR_DOUBLE_CLICK_MAX_Y,
+  canToggleTitlebarMaximize,
+  tryStartPlatformWindowDrag,
+  toggleTitlebarMaximized,
+} from '../utils/windowDragPlatform'
 
 /** 视口外沿之外不算拖动区，避免点到弹层遮罩时把窗口拖走 */
 function isScrollable(el: HTMLElement): boolean {
@@ -48,13 +54,6 @@ function findScrollableAncestor(target: HTMLElement, root: HTMLElement): HTMLEle
  * 这样窗口上方任何空白处都能拖动；交互元素与可滚动区域自动排除。
  * 个别元素若仍需排除，加 `data-no-drag`。
  */
-/** 拖动阈值：按下后先不启动系统拖动，移动超过该距离才真正拖窗口 */
-const DRAG_START_THRESHOLD_PX = 6
-/** 顶栏双击最大化只作用于视口最上方这一带（主界面顶栏 56–72px，留出缩放 / 侧栏余量） */
-const TITLEBAR_DOUBLE_CLICK_MAX_Y = 96
-/** 双击第二下按下到抬起允许的微小抖动，超过视为拖动 / 取消最大化 */
-const TITLEBAR_CLICK_JITTER_PX = 4
-
 export function useDragRegion() {
   useEffect(() => {
     let pending: { x: number; y: number; dragging: boolean } | null = null
@@ -90,7 +89,7 @@ export function useDragRegion() {
         if (
           e.clientY <= TITLEBAR_DOUBLE_CLICK_MAX_Y &&
           !target.closest('[data-mini-player-root]') &&
-          (isWindows || !isMacNativeFullscreen())
+          canToggleTitlebarMaximize(isMacNativeFullscreen())
         ) {
           e.preventDefault()
           pendingToggle = { x: e.clientX, y: e.clientY }
@@ -100,23 +99,8 @@ export function useDragRegion() {
       }
       if (e.detail > 2) return
 
-      if (!isWindows) {
-        // macOS 全屏时窗口不可拖动：跳过 startDragging()，把双击事件留给
-        // 「双击顶栏空白处退出全屏」，否则按下即拖动会吞掉双击。
-        if (isMacNativeFullscreen()) return
-        // macOS / Linux：系统拖动需要拿到 mouseDown 事件本身（macOS 的
-        // performWindowDragWithEvent 只在 mouseDown 上下文有效），保持按下即拖。
-        e.preventDefault()
-        getCurrentWindow()
-          .startDragging()
-          .catch((err) => {
-            console.error('[useDragRegion] startDragging failed:', err)
-          })
-        return
-      }
-
-      // Windows：按下即进入系统移动循环（WM_NCLBUTTONDOWN / HTCAPTION）会吞掉后续
-      // mouseup / dblclick，导致 mini 双击封面无法退出。等指针真正移动超过阈值再拖。
+      // macOS / Linux 非全屏按下即拖；Windows 延迟到移动超过阈值，避免吞掉双击。
+      if (tryStartPlatformWindowDrag(e, isMacNativeFullscreen())) return
       pending = { x: e.clientX, y: e.clientY, dragging: false }
     }
 
@@ -156,12 +140,7 @@ export function useDragRegion() {
       const dx = e.clientX - toggle.x
       const dy = e.clientY - toggle.y
       if (dx * dx + dy * dy > TITLEBAR_CLICK_JITTER_PX * TITLEBAR_CLICK_JITTER_PX) return
-      // macOS 走 Rust 无动画 setFrame，避免 AppKit zoom 动画导致顶栏双击慢半拍；
-      // Windows 保持系统最大化，响应已经很快。
-      const togglePromise = isMacOS
-        ? invoke('toggle_main_window_maximized_fast')
-        : getCurrentWindow().toggleMaximize()
-      togglePromise.catch((err) => {
+      toggleTitlebarMaximized().catch((err) => {
         console.error('[useDragRegion] toggleMaximize failed:', err)
       })
     }

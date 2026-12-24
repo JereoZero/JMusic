@@ -1,0 +1,32 @@
+/* ============================================================
+   随应用打包的展示字体（SIL OFL 1.1）：不依赖系统安装，跨电脑观感一致
+   - JLocal Smiley Sans：得意黑（斜体展示黑体），用于样式4 当前歌词
+   - JLocal ZCOOL KuaiLe：站酷快乐体（圆润海报体），用于 macOS 样式2 的中文圆体观感
+   ============================================================ */
+@font-face {
+  font-family: 'JLocal Smiley Sans';
+  src: url('../../assets/fonts/JLocalSmileySans-Oblique.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JLocal ZCOOL KuaiLe';
+  src: url('../../assets/fonts/JLocalZCOOLKuaiLe-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 歌词样式 2 中文歌词专用（macOS）：站酷快乐体的圆润字形与 SF Pro Rounded 搭配，只接管 CJK 字形，
+   英文与数字仍由排在前面的 ui-rounded / SF Pro Rounded 渲染；Windows 由下方平台规则换成基础系统字体 */
+@font-face {
+  font-family: 'JLocal Rounded CJK';
+  src: url('../../assets/fonts/JLocalZCOOLKuaiLe-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range:
+    U+2E80-2EFF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}

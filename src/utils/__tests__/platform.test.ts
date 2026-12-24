@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { detectPlatform, fileNameFromPath, applyPlatformClass } from '../platform'
+import {
+  detectPlatform,
+  fileNameFromPath,
+  applyPlatformClass,
+  revealInFileManagerLabel,
+  PLATFORM,
+} from '../platform'
 
 describe('platform 适配工具', () => {
   it('识别 Windows / macOS / 其他', () => {
@@ -29,5 +35,17 @@ describe('platform 适配工具', () => {
     const root = document.createElement('html')
     applyPlatformClass(root)
     expect(root.className).toMatch(/platform-(windows|macos|other)/)
+  })
+
+  it('revealInFileManagerLabel 按平台返回文件管理器文案', () => {
+    expect(revealInFileManagerLabel('macos')).toBe('在访达中显示')
+    expect(revealInFileManagerLabel('windows')).toBe('在资源管理器中显示')
+    expect(revealInFileManagerLabel('other')).toBe('在资源管理器中显示')
+  })
+
+  it('revealInFileManagerLabel 默认参数跟随当前平台', () => {
+    expect(revealInFileManagerLabel()).toBe(
+      PLATFORM === 'macos' ? '在访达中显示' : '在资源管理器中显示'
+    )
   })
 })

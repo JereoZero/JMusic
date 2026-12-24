@@ -1,0 +1,130 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
+import { useOperationLogStore } from '../stores/operationLogStore'
+import {
+  readImmersiveLyricsStyle,
+  writeImmersiveLyricsStyle,
+  type ImmersiveLyricsStyle,
+} from '../utils/lyricsStyle'
+
+interface UseLyricsImmersiveOptions {
+  agentStyleRequest?: { style: ImmersiveLyricsStyle; seq: number } | null
+  setFontMenu: Dispatch<SetStateAction<{ x: number; y: number } | null>>
+}
+
+export function useLyricsImmersive({ agentStyleRequest, setFontMenu }: UseLyricsImmersiveOptions) {
+  // 沉浸全屏歌词：独立内部状态，只影响本视图渲染方式，不改动 App 的侧栏 / 底栏状态
+  const [isImmersive, setIsImmersive] = useState(false)
+  const [immersiveLeaving, setImmersiveLeaving] = useState(false)
+  // 沉浸样式之间切换时屏蔽根节点的入场透明度动画，避免旧根卸载后主界面从透明中闪出来
+  const [suppressImmersiveEnter, setSuppressImmersiveEnter] = useState(false)
+  // 放大歌词界面风格：原版（macOS 玻璃舞台）/ Windows 适配版，默认按平台选择并持久化
+  const [immersiveStyle, setImmersiveStyle] =
+    useState<ImmersiveLyricsStyle>(readImmersiveLyricsStyle)
+  const agentStyleSeqRef = useRef<number | null>(null)
+  const immersiveTimerRef = useRef<number | null>(null)
+  const isImmersiveRef = useRef(false)
+  const immersiveLeavingRef = useRef(false)
+  const immersiveStyleRef = useRef<ImmersiveLyricsStyle>(immersiveStyle)
+  isImmersiveRef.current = isImmersive
+  immersiveLeavingRef.current = immersiveLeaving
+  immersiveStyleRef.current = immersiveStyle
+
+  // 进入沉浸模式：纯 CSS transform/opacity 入场
+  const handleEnterImmersive = useCallback(() => {
+    if (immersiveTimerRef.current) {
+      window.clearTimeout(immersiveTimerRef.current)
+      immersiveTimerRef.current = null
+    }
+    setFontMenu(null)
+    setImmersiveLeaving(false)
+    setSuppressImmersiveEnter(false)
+    setIsImmersive(true)
+    useOperationLogStore.getState().log('歌词模式', '进入沉浸全屏歌词')
+  }, [setFontMenu])
+
+  // 退出沉浸模式：先播 140ms 退场（只做 opacity，避免整页缩放重栅格化），再切回正常歌词页
+  // 切换放大歌词界面风格：只重渲染对应布局，不动播放状态；选择持久化
+  const changeImmersiveStyle = useCallback(
+    (style: ImmersiveLyricsStyle) => {
+      setFontMenu(null)
+      // 已经在沉浸模式下切换样式：新旧沉浸根节点瞬间交接，不播入场淡入
+      if (isImmersiveRef.current) setSuppressImmersiveEnter(true)
+      setImmersiveStyle(style)
+      writeImmersiveLyricsStyle(style)
+      useOperationLogStore
+        .getState()
+        .log(
+          '歌词模式',
+          `切换放大歌词界面：${
+            style === 'windows'
+              ? 'Windows 适配版 · 平面'
+              : style === 'flat-fx'
+                ? '平面特效版'
+                : style === 'wild'
+                  ? '狂野平面版'
+                  : '原版'
+          }`
+        )
+    },
+    [setFontMenu]
+  )
+
+  // Agent 指定样式：写入持久化偏好并直接进入沉浸全屏；seq 变化时再次触发
+  useEffect(() => {
+    if (!agentStyleRequest) return
+    if (agentStyleSeqRef.current === agentStyleRequest.seq) return
+    agentStyleSeqRef.current = agentStyleRequest.seq
+    changeImmersiveStyle(agentStyleRequest.style)
+    setFontMenu(null)
+    setImmersiveLeaving(false)
+    setIsImmersive(true)
+  }, [agentStyleRequest, changeImmersiveStyle, setFontMenu])
+
+  const handleExitImmersive = useCallback(() => {
+    if (immersiveTimerRef.current) {
+      window.clearTimeout(immersiveTimerRef.current)
+      immersiveTimerRef.current = null
+    }
+    setFontMenu(null)
+    const mediaQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null
+    const reduceMotion = mediaQuery?.matches === true
+    if (reduceMotion) {
+      setIsImmersive(false)
+      setImmersiveLeaving(false)
+    } else {
+      setImmersiveLeaving(true)
+      immersiveTimerRef.current = window.setTimeout(() => {
+        immersiveTimerRef.current = null
+        setIsImmersive(false)
+        setImmersiveLeaving(false)
+      }, 140)
+    }
+    useOperationLogStore.getState().log('歌词模式', '退出沉浸全屏歌词')
+  }, [setFontMenu])
+
+  useEffect(() => {
+    return () => {
+      if (immersiveTimerRef.current) {
+        window.clearTimeout(immersiveTimerRef.current)
+        immersiveTimerRef.current = null
+      }
+    }
+  }, [])
+
+  return {
+    isImmersive,
+    immersiveLeaving,
+    suppressImmersiveEnter,
+    immersiveStyle,
+    isImmersiveRef,
+    immersiveLeavingRef,
+    immersiveStyleRef,
+    handleEnterImmersive,
+    handleExitImmersive,
+    changeImmersiveStyle,
+  }
+}

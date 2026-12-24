@@ -1,0 +1,116 @@
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import * as api from '../api/modules'
+import { usePlayerStore } from '../stores/playerStore'
+import { handleError } from '../utils/errorHandler'
+
+export function useSettingsPlayback() {
+  const [gaplessEnabled, setGaplessEnabled] = useState(true)
+  const [replayGainMode, setReplayGainMode] = useState<'off' | 'track' | 'album'>('off')
+  const [outputDevice, setOutputDevice] = useState('')
+  const [outputDevices, setOutputDevices] = useState<api.OutputDeviceInfo[]>([])
+  const [playbackBusy, setPlaybackBusy] = useState(false)
+
+  // 加载播放选项与输出设备
+  useEffect(() => {
+    let cancelled = false
+    const loadDevices = async () => {
+      if (typeof api.listOutputDevices !== 'function') return
+      try {
+        const devices = await api.listOutputDevices()
+        if (!cancelled) setOutputDevices(Array.isArray(devices) ? devices : [])
+      } catch (error) {
+        // 没有可用音频设备 / 查询失败时只保留「系统默认」选项
+        if (!cancelled) console.warn('列出输出设备失败:', error)
+      }
+    }
+    const load = async () => {
+      if (typeof api.getPlaybackSettings !== 'function') return
+      try {
+        const playback = await api.getPlaybackSettings()
+        if (cancelled || !playback) return
+        setGaplessEnabled(Boolean(playback.gapless))
+        setReplayGainMode(playback.replay_gain_mode ?? 'off')
+        setOutputDevice(playback.output_device ?? '')
+      } catch (error) {
+        if (!cancelled) handleError(error, '加载播放设置')
+      }
+    }
+    void load()
+    void loadDevices()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const applyPlaybackOptions = async (
+    nextGapless: boolean,
+    nextMode: 'off' | 'track' | 'album'
+  ) => {
+    setPlaybackBusy(true)
+    try {
+      await api.setPlaybackOptions(nextGapless, nextMode)
+      setGaplessEnabled(nextGapless)
+      setReplayGainMode(nextMode)
+      // 让正在播放的 store 立刻同步 Gapless 开关并重新预解码下一首
+      void usePlayerStore.getState().refreshPlaybackSettings()
+      toast.success('播放设置已保存')
+    } catch (error) {
+      toast.error('保存播放设置失败')
+      handleError(error, '保存播放设置')
+    } finally {
+      setPlaybackBusy(false)
+    }
+  }
+
+  const handleToggleGapless = () => {
+    if (playbackBusy) return
+    void applyPlaybackOptions(!gaplessEnabled, replayGainMode)
+  }
+
+  const handleChangeReplayGain = (mode: 'off' | 'track' | 'album') => {
+    if (playbackBusy || mode === replayGainMode) return
+    void applyPlaybackOptions(gaplessEnabled, mode)
+  }
+
+  const handleChangeOutputDevice = async (value: string) => {
+    if (playbackBusy) return
+    const prev = outputDevice
+    setOutputDevice(value)
+    setPlaybackBusy(true)
+    try {
+      await api.setOutputDevice(value || null)
+      // 切换设备会重建后端预解码 / 调度状态，通知 playerStore 重新预解码下一首
+      void usePlayerStore.getState().refreshPlaybackSettings()
+      toast.success(value ? '已切换音频输出设备' : '已切换为系统默认输出设备')
+    } catch (error) {
+      setOutputDevice(prev)
+      toast.error('切换输出设备失败')
+      handleError(error, '切换输出设备')
+    } finally {
+      setPlaybackBusy(false)
+    }
+  }
+
+  const handleRefreshOutputDevices = async () => {
+    try {
+      const devices = await api.listOutputDevices()
+      setOutputDevices(devices)
+    } catch (error) {
+      toast.error('刷新输出设备失败')
+      handleError(error, '刷新输出设备')
+    }
+  }
+
+  return {
+    gaplessEnabled,
+    replayGainMode,
+    outputDevice,
+    outputDevices,
+    playbackBusy,
+    handleToggleGapless,
+    handleChangeReplayGain,
+    handleChangeOutputDevice,
+    handleRefreshOutputDevices,
+  }
+}

@@ -2,13 +2,13 @@ import { create } from 'zustand'
 import { listen } from '@tauri-apps/api/event'
 import type { Song } from '../types'
 import * as api from '../api/modules'
+import { usePlayQueueStore, usePlayerSettingsStore, QueueSource } from './playQueueStore'
 import {
-  usePlayQueueStore,
-  usePlayerSettingsStore,
   isSameTrackSet,
+  findGaplessNextIndex,
   isSameTrackOrder,
-  QueueSource,
-} from './playQueueStore'
+  pickRandomIndex,
+} from '../utils/playQueue'
 import { useLibraryStore } from './libraryStore'
 import { APP_CONFIG } from '../config'
 import { albumKeyOfSong } from '../utils/albums'
@@ -888,7 +888,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       return
     }
 
-    const randomIndex = Math.floor(Math.random() * songs.length)
+    const randomIndex = pickRandomIndex(songs.length)
     const song = songs[randomIndex]
 
     const snapshot = snapshotQueue()
@@ -974,16 +974,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       const { path, duration } = event.payload
       const queueStore = usePlayQueueStore.getState()
       const queue = queueStore.queue
-      const start = queueStore.currentIndex
-      let nextIndex = -1
-      for (let offset = 1; offset <= queue.length; offset++) {
-        const idx = (start + offset) % queue.length
-        if (queue[idx]?.path === path) {
-          nextIndex = idx
-          break
-        }
-      }
-      if (nextIndex < 0) nextIndex = queue.findIndex((s) => s.path === path)
+      const nextIndex = findGaplessNextIndex(queue, queueStore.currentIndex, path)
       const nextSong =
         nextIndex >= 0
           ? queue[nextIndex]

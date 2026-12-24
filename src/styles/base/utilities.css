@@ -1,0 +1,152 @@
+/* ================= 通用视觉工具类 ================= */
+
+/* ============================================================
+   底栏控制键（.pb-btn）：比通用 .m3-state 更强的按压反馈
+
+   为什么单独做一套：.m3-state 的状态层只有 8%~12% 的前景色叠加，
+   在「上一首 / 下一首」这类瞬间完成的操作上几乎看不出变化。
+   这里补三层反馈：
+     1. hover 放大到 1.12 + 状态层加到 12%
+     2. :active 压到 0.86 + 状态层 22%
+     3. 点击瞬间（JS 加 is-flash-a / is-flash-b）向外扩散的主题色脉冲环，
+        快速连点也能看清「确实按下去了」
+   a/b 两套完全相同的关键帧只是为了让连续点击重新触发动画
+   （同名动画在元素上不会重启）。
+   ============================================================ */
+.pb-btn {
+  position: relative;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 280ms var(--md-ease-gravity-snap),
+    color var(--md-dur-short) linear,
+    background-color var(--md-dur-short) linear;
+}
+
+.pb-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--md-dur-short) linear;
+  z-index: -1;
+}
+
+.pb-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 0 0 0 var(--primary-color);
+}
+
+.pb-btn:hover {
+  transform: scale(1.12);
+}
+
+.pb-btn:hover::before {
+  opacity: 0.12;
+}
+
+.pb-btn:active {
+  transform: scale(0.86);
+}
+
+.pb-btn:active::before {
+  opacity: 0.22;
+}
+
+.pb-btn:focus-visible::before {
+  opacity: 0.1;
+}
+
+.pb-btn:disabled {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.pb-btn.is-flash-a::after {
+  animation: pb-ring-a 420ms var(--md-ease-emphasized) forwards;
+}
+
+.pb-btn.is-flash-b::after {
+  animation: pb-ring-b 420ms var(--md-ease-emphasized) forwards;
+}
+
+/* 主播放键已有实心主题色底，缩放幅度收一点避免跳动感 */
+.pb-btn-play:hover {
+  transform: scale(1.07);
+}
+
+.pb-btn-play:active {
+  transform: scale(0.88);
+}
+
+/* 底栏左下角封面：Windows 上改为尺寸过渡（48 → 53.76px，等同 1.12 倍），不再对整个按钮做 transform 缩放。
+   WebView2 对 transform 动画会先拿 48px 的贴图整体放大、动画结束后再按目标尺寸重新栅格化，
+   在 100% 缩放的 Windows 屏幕上半途会明显发虚；直接过渡宽高让每一帧都按新尺寸重采样封面，
+   观感与 macOS 的 1.12 倍悬停放大一致且全程清晰。macOS 仍走上面的 transform 缩放。 */
+html.platform-windows .pb-btn-cover {
+  transition:
+    width 280ms var(--md-ease-gravity-snap),
+    height 280ms var(--md-ease-gravity-snap),
+    border-radius 280ms var(--md-ease-gravity-snap),
+    color var(--md-dur-short) linear,
+    background-color var(--md-dur-short) linear;
+}
+
+html.platform-windows .pb-cover-frame:hover .pb-btn-cover,
+html.platform-windows .pb-btn-cover:hover {
+  transform: none;
+  width: 53.76px;
+  height: 53.76px;
+  border-radius: 13.44px;
+}
+
+html.platform-windows .pb-cover-frame .pb-btn-cover:active {
+  transform: none;
+  width: 41.28px;
+  height: 41.28px;
+  border-radius: 10.32px;
+}
+
+@keyframes pb-ring-a {
+  0% {
+    opacity: 0.9;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 78%, transparent);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--primary-color) 0%, transparent);
+  }
+}
+
+@keyframes pb-ring-b {
+  0% {
+    opacity: 0.9;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 78%, transparent);
+  }
+  100% {
+    opacity: 0;
+    box-shadow: 0 0 0 14px color-mix(in srgb, var(--primary-color) 0%, transparent);
+  }
+}
+
+/* 微标签：全大写 + 宽字距，用于列表表头、版本号、分组标题等 */
+.eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* 水平实线分割：平面设计里用 1px 实线明确区块边界 */
+.hairline-b {
+  box-shadow: inset 0 -1px 0 var(--hairline);
+}

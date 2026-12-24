@@ -1,0 +1,250 @@
+/* ============================================================
+   M3 Expressive 动画
+   ============================================================ */
+
+/* 播放指示器均衡器条 — 纯 CSS 动画，零 JS 开销 */
+@keyframes equalizer-bar {
+  0%,
+  100% {
+    transform: scaleY(0.4);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar {
+  width: 2px;
+  height: 12px;
+  border-radius: 9999px;
+  transform-origin: center;
+  animation: equalizer-bar 0.6s ease-in-out infinite;
+}
+
+.eq-bar-delay-1 {
+  animation-duration: 0.5s;
+  animation-delay: 0.1s;
+}
+.eq-bar-delay-2 {
+  animation-duration: 0.7s;
+  animation-delay: 0.2s;
+}
+
+/* 设置卡片入场动画 — 纯 CSS，替代 motion.section 避免每张卡片注册 RAF 订阅 */
+/* 「正在播放」定位落点：只用 box-shadow / opacity，不触发布局 */
+@keyframes song-locate-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 60%, transparent);
+    background-color: color-mix(in srgb, var(--primary-color) 20%, transparent);
+  }
+  55% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 38%, transparent);
+    background-color: color-mix(in srgb, var(--primary-color) 15%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.song-locate-pulse {
+  animation: song-locate-pulse 1.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 入场动画结束后必须把元素交还给普通文档流：使用 backwards（只保留开始前的起始帧），
+   结束帧回到 transform:none。不要用 both + 永久 will-change/translateZ(0)，否则 Chromium /
+   WebView2 会把整块区域长期留在合成层，Windows 下 ClearType 亚像素抗锯齿会被禁用，2K 屏文字发虚、发细。 */
+@keyframes card-fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 卡片 / 空态入场：重力落定曲线（快起、缓慢减速落位） */
+.animate-card-in {
+  animation: card-fade-in-up 380ms var(--md-ease-gravity) backwards;
+}
+
+/* 右键菜单 / 小浮层入场：从指针处轻微「落下」+ 回弹，transform-origin 在左上角 */
+@keyframes menu-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-menu-in {
+  animation: menu-pop-in 260ms var(--md-ease-gravity-snap) backwards;
+  transform-origin: top left;
+}
+
+/* 视图切换入场：只做透明度淡入。
+   WebKit 里对包含 backdrop-filter / 大量文字与封面的整页做 transform+scale，
+   会逐帧重栅格化整层（玻璃主题还会逐帧重算背景模糊），这是切视图卡顿的主因。
+   控制时长在 180ms 内，视觉上仍是柔和淡入，但合成成本只有一层 opacity。 */
+@keyframes view-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes view-enter-right {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes view-enter-left {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.view-enter {
+  animation: view-enter 180ms ease-out backwards;
+}
+
+.view-enter-right {
+  animation-name: view-enter-right;
+}
+
+.view-enter-left {
+  animation-name: view-enter-left;
+}
+
+/* 懒加载视图仍在准备时（React transition pending）：旧视图轻微压暗，避免白屏 / 硬切；
+   同样不做 scale，防止待加载期间也触发整页重栅格化。 */
+.view-shell-pending {
+  opacity: 0.78;
+  transition: opacity 140ms ease-out;
+}
+
+/* mini 模式 ↔ 正常模式切换：mini 层做带回弹的非线性缩放 + 淡入，正常层做轻位移 + 淡入。
+   正常层不做整页 scale，避免 WebKit 逐帧重算 backdrop-filter 和大面积重栅格化；
+   换层时机交给 useMiniTransition 的 140ms 定时，保证窗口尺寸切换发生在旧层淡出后。 */
+@keyframes mode-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.mode-fade-out {
+  animation: mode-fade-out 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+/* 专辑图进 mini：窗口缩好后才挂载；scale 0.86 → 1 配合带过冲的贝塞尔产生弹性落位 */
+@keyframes mini-mode-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mini-mode-enter {
+  animation: mini-mode-enter 380ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+@keyframes mini-mode-leave {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.mini-mode-leave {
+  animation: mini-mode-leave 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+/* 正常界面回归：窗口恢复期间以 hidden 预热挂载；恢复完成后从下方向上非线性归位 */
+@keyframes normal-mode-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  65% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mode-enter-preparing {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.mode-enter-normal {
+  animation: normal-mode-enter 340ms cubic-bezier(0.22, 1.3, 0.36, 1) backwards;
+  will-change: transform, opacity;
+}
+
+/* 骨架屏微光扫过动画 */
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.08) 37%,
+    rgba(255, 255, 255, 0.04) 63%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+/* M3 Expressive 波形进度指示器（不确定进度）：波形沿水平方向连续流动 */
+@keyframes m3-wave-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-30px);
+  }
+}
+
+.m3-wave {
+  animation: m3-wave-drift 1.1s linear infinite;
+}

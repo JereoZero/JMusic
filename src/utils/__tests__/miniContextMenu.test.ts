@@ -20,7 +20,20 @@ const menuApi = vi.hoisted(() => ({
 }))
 
 vi.mock('@tauri-apps/api/menu', () => menuApi)
-const platformMock = vi.hoisted(() => ({ isMacOS: true, isWindows: false, isLinux: false }))
+const platformMock = vi.hoisted(() => {
+  const mock: {
+    isMacOS: boolean
+    isWindows: boolean
+    isLinux: boolean
+    revealInFileManagerLabel: () => string
+  } = {
+    isMacOS: true,
+    isWindows: false,
+    isLinux: false,
+    revealInFileManagerLabel: () => (mock.isMacOS ? '在访达中显示' : '在资源管理器中显示'),
+  }
+  return mock
+})
 vi.mock('../platform', () => platformMock)
 const miniPopupMock = vi.hoisted(() => ({ showMiniPopupSongMenu: vi.fn() }))
 vi.mock('../miniPopup', () => miniPopupMock)

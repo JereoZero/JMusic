@@ -1,0 +1,109 @@
+/* ============================================================
+   沉浸全屏歌词 · 平面特效（0.15.1.8）
+   在纯平面版式上叠印多层描边字号、半调网点、滑移色带与虚线轨道
+   ============================================================ */
+.lyrics-fx-halftone {
+  background-image: radial-gradient(var(--lyrics-accent) 1.25px, transparent 1.35px);
+  background-size: 13px 13px;
+  opacity: 0.24;
+}
+
+.lyrics-fx-slab {
+  background-color: var(--lyrics-accent);
+  opacity: 0.09;
+  transform: translateX(-110%) skewX(-12deg);
+  animation: lyrics-fx-slab 11s linear infinite;
+}
+
+@keyframes lyrics-fx-slab {
+  0% {
+    transform: translateX(-110%) skewX(-12deg);
+  }
+  100% {
+    transform: translateX(400%) skewX(-12deg);
+  }
+}
+
+.lyrics-fx-hero-line,
+.lyrics-fx-idle-line {
+  transition:
+    opacity 320ms ease,
+    color 320ms ease;
+}
+.lyrics-fx-hero-line {
+  transform-origin: left center;
+  animation: lyrics-fx-hero-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes lyrics-fx-hero-in {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.lyrics-fx-hero {
+  text-wrap: balance;
+}
+
+.lyrics-fx-ghost {
+  pointer-events: none;
+  user-select: none;
+}
+
+.lyrics-fx-ghost-a {
+  color: var(--lyrics-accent);
+  opacity: 0.78;
+  transform: translate(-0.05em, 0.035em);
+  animation: lyrics-fx-drift-a 4.8s ease-in-out infinite alternate;
+}
+
+.lyrics-fx-ghost-b {
+  color: transparent;
+  -webkit-text-stroke: 1px var(--lyrics-accent);
+  opacity: 0.78;
+  transform: translate(0.048em, -0.032em);
+  animation: lyrics-fx-drift-b 6.2s ease-in-out infinite alternate;
+}
+
+@keyframes lyrics-fx-drift-a {
+  0% {
+    transform: translate(-0.05em, 0.035em);
+  }
+  100% {
+    transform: translate(-0.026em, 0.062em);
+  }
+}
+
+@keyframes lyrics-fx-drift-b {
+  0% {
+    transform: translate(0.048em, -0.032em);
+  }
+  100% {
+    transform: translate(0.024em, -0.06em);
+  }
+}
+
+.lyrics-fx-hero-line[data-playing='false'] .lyrics-fx-ghost-a,
+.lyrics-fx-hero-line[data-playing='false'] .lyrics-fx-ghost-b {
+  animation-play-state: paused;
+}
+
+.lyrics-fx-ring-spin {
+  animation: lyrics-fx-ring-spin 46s linear infinite;
+}
+
+@keyframes lyrics-fx-ring-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}

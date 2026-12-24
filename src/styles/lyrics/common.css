@@ -1,0 +1,326 @@
+/* ============================================================
+   沉浸全屏歌词
+   动效原则：整屏入场 / 退场、光晕、玻璃带全部只改 transform / opacity
+   （合成器属性，不触发布局与重绘）；背景模糊是静态滤镜，切歌才重新成像。
+   ============================================================ */
+/* 沉浸歌词铺满整窗且含 72px 大面积模糊背景：入场 / 退场只做 opacity，
+   避免对整页 scale 触发 WebKit 对大图模糊层的逐帧重栅格化。 */
+@keyframes lyrics-immersive-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lyrics-immersive-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes lyrics-bg-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lyrics-orb-breathe {
+  0%,
+  100% {
+    opacity: 0.58;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.86;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes lyrics-orb-breathe-b {
+  0%,
+  100% {
+    opacity: 0.36;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.64;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes lyrics-vinyl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lyrics-top-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.3);
+  }
+}
+
+@keyframes lyrics-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lyrics-sheen-sweep {
+  0%,
+  72% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(20deg);
+  }
+  78% {
+    opacity: 0.75;
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: translate3d(460%, 0, 0) rotate(20deg);
+  }
+}
+
+.lyrics-immersive-enter {
+  animation: lyrics-immersive-in 180ms ease-out backwards;
+}
+
+.lyrics-immersive-leave {
+  animation: lyrics-immersive-out 140ms ease-in forwards;
+  pointer-events: none;
+}
+
+/* 专辑封面放大 + 模糊：静态一次成像，参与合成的只有 transform，不做 filter 动画 */
+.lyrics-immersive-bg {
+  filter: blur(72px) saturate(1.45) brightness(0.52) contrast(1.05);
+  transform: translateZ(0) scale(1.16);
+  animation: lyrics-bg-in 320ms ease-out backwards;
+}
+
+/* 胶片颗粒：静态噪点贴图，给大面积模糊背景一点质感 */
+.lyrics-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  opacity: 0.028;
+}
+
+.lyrics-immersive-orb {
+  animation: lyrics-orb-breathe 9s ease-in-out infinite;
+}
+
+.lyrics-immersive-orb-b {
+  animation: lyrics-orb-breathe-b 11s ease-in-out -3.5s infinite;
+}
+
+/* 玻璃材质统一使用轻量 backdrop blur：只用于小面积卡片 / 胶囊 / 底栏，不给整块歌词面板加模糊 */
+.lyrics-glass-chip,
+.lyrics-track-card,
+.lyrics-win-card,
+.lyrics-win-chip,
+.lyrics-immersive-dock,
+.lyrics-win-dock {
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  backdrop-filter: blur(18px) saturate(145%);
+}
+
+/* 通用玻璃胶囊底：顶部模式标签 / 退出按钮 / 字号加减都复用同一材质 */
+.lyrics-glass-chip {
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(255, 255, 255, 0.12) 0%, transparent 48%),
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.05) 52%,
+      rgba(255, 255, 255, 0.075) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.025),
+    0 18px 44px -24px rgba(0, 0, 0, 0.72);
+}
+
+.lyrics-track-card,
+.lyrics-win-card {
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+}
+
+.lyrics-win-chip {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.085) 0%,
+    rgba(17, 20, 27, 0.72) 52%,
+    rgba(17, 20, 27, 0.62) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 30px -18px rgba(0, 0, 0, 0.8);
+}
+
+.lyrics-immersive-ring {
+  animation: lyrics-ring-spin 70s linear infinite;
+}
+
+.lyrics-cover-sheen {
+  animation: lyrics-sheen-sweep 11s ease-in-out infinite;
+}
+
+/* 封面背后的错位玻璃方片 */
+.lyrics-cover-slab {
+  position: absolute;
+  inset: 7%;
+  border-radius: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.015) 55%,
+    rgba(255, 255, 255, 0.045) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* 黑胶外壳：暂停时用带轻微回弹的非线性曲线把唱片向右推出，播放时收回 */
+.lyrics-vinyl-shell {
+  transform: translate3d(0, 0, 0) scale(1);
+  /* 非线性缓出：先慢起再快速探出，末段柔和回弹；比线性 / 短弹簧更贴近真实唱片滑出 */
+  transition: transform 900ms cubic-bezier(0.16, 0.92, 0.24, 1.16);
+}
+
+.lyrics-vinyl-shell.is-paused {
+  /* 只在封面右侧多露出一小弯，避免被右侧歌词卡片挡住 */
+  transform: translate3d(3%, -0.6%, 0) scale(1.02) rotate(1deg);
+}
+
+/* 黑胶唱片：从专辑封面右侧露出一弯，极慢自转（仅 transform） */
+.lyrics-vinyl-disc {
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.28) 0%, transparent 28%),
+    conic-gradient(
+      from 210deg,
+      transparent 0deg,
+      rgba(255, 255, 255, 0.1) 28deg,
+      transparent 66deg,
+      transparent 184deg,
+      rgba(255, 255, 255, 0.06) 214deg,
+      transparent 254deg
+    ),
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      rgba(255, 255, 255, 0.105) 0 1px,
+      transparent 1px 7px
+    ),
+    radial-gradient(circle at 50% 50%, #1e1e24 0%, #0d0d12 56%, #040406 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 0 44px rgba(0, 0, 0, 0.58),
+    0 32px 74px -28px rgba(0, 0, 0, 0.92);
+  animation: lyrics-vinyl-spin 40s linear infinite;
+}
+
+.lyrics-top-dot-pulse {
+  animation: lyrics-top-dot-pulse 3.2s ease-in-out infinite;
+}
+
+/* 沉浸歌词视口上下渐隐：静态 mask，避免边缘歌词行"硬切" */
+.lyrics-immersive-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 9%,
+    #000 82%,
+    transparent 97%
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 9%, #000 82%, transparent 97%);
+}
+
+/* 普通歌词页：上下边缘轻渐隐，避免滚动/裁切处出现半截歌词硬边 */
+.lyrics-normal-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 10%,
+    #000 90%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+}
+
+.lyrics-immersive-panel {
+  isolation: isolate;
+}
+
+.lyrics-immersive-dock {
+  --track-bg: color-mix(in srgb, var(--lyrics-accent, #ffffff) 16%, rgba(255, 255, 255, 0.08));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--lyrics-accent, #ffffff) 10%, rgba(255, 255, 255, 0.08)) 0%,
+    color-mix(in srgb, var(--lyrics-accent, #ffffff) 5%, rgba(255, 255, 255, 0.035)) 46%,
+    color-mix(in srgb, var(--lyrics-accent, #ffffff) 8%, rgba(255, 255, 255, 0.05)) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 color-mix(in srgb, var(--lyrics-accent, #ffffff) 18%, transparent),
+    0 22px 54px -26px rgba(0, 0, 0, 0.62);
+}
+
+/* 歌词 1 / 3 进度条底托：玻璃边缘与主题色融合，避免生硬白边与过亮高光 */
+[data-lyrics-style='classic'] .lyrics-immersive-dock.lg-glass,
+[data-lyrics-style='flat-fx'] .lyrics-flat-dock.lg-glass {
+  background-color: color-mix(in srgb, var(--lyrics-accent, #ffffff) 10%, rgba(12, 14, 18, 0.42));
+  -webkit-backdrop-filter: blur(24px) saturate(160%) brightness(1);
+  backdrop-filter: blur(24px) saturate(160%) brightness(1);
+  border: 1px solid color-mix(in srgb, var(--lyrics-accent, #ffffff) 24%, rgba(255, 255, 255, 0.1));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 color-mix(in srgb, var(--lyrics-accent, #ffffff) 20%, transparent),
+    0 18px 42px -24px rgba(0, 0, 0, 0.58);
+}
+
+[data-lyrics-style='classic'] .lyrics-immersive-dock.lg-glass::before,
+[data-lyrics-style='flat-fx'] .lyrics-flat-dock.lg-glass::before {
+  background: linear-gradient(
+    140deg,
+    color-mix(in srgb, var(--lyrics-accent, #ffffff) 22%, rgba(255, 255, 255, 0.28)) 0%,
+    color-mix(in srgb, var(--lyrics-accent, #ffffff) 16%, rgba(255, 255, 255, 0.12)) 14%,
+    transparent 42%,
+    transparent 68%,
+    color-mix(in srgb, var(--lyrics-accent, #ffffff) 20%, rgba(255, 255, 255, 0.08)) 100%
+  );
+  opacity: 0.4;
+}
+
+[data-lyrics-style='classic'] .lyrics-progress-track,
+[data-lyrics-style='flat-fx'] .lyrics-progress-track {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.09),
+    rgba(255, 255, 255, 0.035)
+  ) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 0 0 1px color-mix(in srgb, var(--lyrics-accent, #ffffff) 22%, transparent);
+}
+
+[data-lyrics-style='classic'] .lyrics-progress-fill,
+[data-lyrics-style='flat-fx'] .lyrics-progress-fill {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 0 10px color-mix(in srgb, var(--lyrics-accent, #ffffff) 30%, transparent);
+}

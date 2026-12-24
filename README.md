@@ -307,6 +307,42 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.7.3.8 (2026-12-25)
+
+- Further platform decoupling: split mini context menu into Windows and native modules, extracted titlebar drag/double-click platform strategies, and moved macOS focus-hover and Windows popup lifecycle into dedicated hooks with no UI or behavior changes
+
+### v1.7.3.7 (2026-12-25)
+
+- Split platform-specific window controls into separate macOS and Windows components behind a shared dispatcher, reducing cross-platform coupling with no UI or behavior changes
+
+### v1.7.3.6 (2026-12-25)
+
+- Low-risk internal refactor: extracted mini-window geometry and persistence helpers into a dedicated utility module, and moved SongList presentational parts and shared styles into their own files with no UI or behavior changes
+
+### v1.7.3.5 (2026-12-25)
+
+- Continued internal structure work: split playback options, system integration / folder watching, and data protection logic from the Settings general hook into dedicated domain hooks, with no UI or behavior changes
+
+### v1.7.3.4 (2026-12-25)
+
+- Refined the Settings page structure by splitting the music folder / library prompt, library maintenance, and About / updates / data protection / version history cards into dedicated components with no UI or behavior changes
+
+### v1.7.3.3 (2026-12-25)
+
+- Continued internal structure work: extracted Settings general-tab and lyrics immersive-mode state logic into hooks, further simplifying both page entry files with no UI or behavior changes
+
+### v1.7.3.2 (2026-12-25)
+
+- Continued internal structure work: split the Settings general tab and the lyrics scroll/render pane into dedicated components while keeping the UI, playback behavior, and library data unchanged
+
+### v1.7.3.1 (2026-12-25)
+
+- Internal structure optimization: split the global stylesheet, pure play-queue logic, and large Settings, Lyrics, Albums, Playlists, and mini player views while keeping the UI, playback behavior, and library data unchanged
+
+### v1.7.3 (2026-12-25)
+
+- Split the Rust database layer into domain modules (songs, play history, cleanup, hidden songs, playlists, settings) with no changes to the database schema, SQL queries, or existing library data
+
 ### v1.7.2.3 (2026-12-24)
 
 - Albums, artists, and playlists left-rail covers now stay sharp while scrolling and magnifying, with a dedicated 256px thumbnail tier and device-pixel-aligned 2D layout

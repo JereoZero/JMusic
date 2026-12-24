@@ -1,5 +1,116 @@
 # Changelog
 
+## v1.7.3.8 (2026-12-25)
+
+> 1.7.3 底层结构优化第 9 块：继续拆分 Windows / macOS 平台耦合，只调整代码组织，界面与播放行为保持不变。
+
+### 🪟 平台逻辑进一步去耦合
+- `src/utils/miniContextMenu.ts` 缩减为 24 行平台分发入口；新增 `miniContextMenuWindows.ts`（Windows 自定义弹窗）、`miniContextMenuNative.ts`（macOS / Linux 原生菜单）与 `miniContextMenuShared.ts`（共享选项与兜底菜单）
+- 新增 `src/utils/windowDragPlatform.ts`（44 行）：拖拽阈值、双击顶栏平台策略与最大化调用；`useDragRegion.ts` 不再直接判断 Windows / macOS
+- 新增 `src/hooks/useMacWindowHoverState.ts`（47 行）与 `useMiniSongContextMenu.ts`（46 行），以及 `miniPlayerPlatform.ts`（7 行平台样式常量）；`MiniPlayerView.tsx` 不再包含平台判断
+- 验证：`npm run check` 通过；`miniContextMenu.test.ts` 11 项、`useDragRegion` 两组 10 项、`MiniPlayerView` 两组 30 项通过；全量 Vitest **95 个文件 870 项**通过
+- 版本号升级至 1.7.3.8；Tauri / Cargo 仅接受三段 semver，保持 1.7.3；本轮未构建、未安装
+
+
+## v1.7.3.7 (2026-12-25)
+
+> 1.7.3 底层结构优化第 8 块：把 macOS 与 Windows 的平台专属窗口控件拆开，只调整代码组织，界面与播放行为保持不变。
+
+### 🪟 平台 UI 去耦合
+- 新增 `src/components/windowControls/MacTrafficPill.tsx`：macOS 交通灯胶囊
+- 新增 `src/components/windowControls/WindowsWindowControls.tsx`：Windows 最小化 / 最大化 / 关闭自绘按钮
+- `src/components/WindowControls.tsx` 缩减为平台分发入口，macOS 与 Windows 实现互不引用
+- 约定后续平台差异统一放在独立文件 / 目录，通过入口分发，不在公共组件里堆叠双端逻辑
+- 验证：`npm run check` 通过；`WindowControls.test.tsx` 2 项、`WindowControls.mac.test.tsx` 3 项通过；全量 Vitest **95 个文件 870 项**通过
+- 版本号升级至 1.7.3.7；Tauri / Cargo 仅接受三段 semver，保持 1.7.3；本轮未构建、未安装
+
+
+## v1.7.3.6 (2026-12-25)
+
+> 1.7.3 底层结构优化第 7 块：先拆低风险部分 — mini 窗口纯函数与 SongList 展示部件，只调整代码组织，界面与播放行为保持不变。
+
+### 🧱 低风险纯逻辑 / 展示部件拆分
+- 新增 `src/utils/miniWindowGeometry.ts`（149 行）：mini 窗口尺寸常量、尺寸 / 位置持久化、工作区裁剪纯函数；`useMiniWindow.ts` 738 → **619 行**，并继续 re-export 原有符号保持调用方兼容
+- 新增 `src/components/songList/SongListParts.tsx`（110 行）与 `songListShared.ts`（14 行）：加载骨架、时钟图标、排序按钮与批量操作样式；`SongList.tsx` 1,121 → **1,001 行**
+- 验证：`npm run check` 通过；`useMiniWindow.test.ts` 23 项、`SongList.test.tsx` 15 项通过；全量 Vitest **95 个文件 870 项**通过
+- 版本号升级至 1.7.3.6；Tauri / Cargo 仅接受三段 semver，保持 1.7.3；本轮未构建、未安装
+
+
+## v1.7.3.5 (2026-12-25)
+
+> 1.7.3 底层结构优化第 6 块：把 `useSettingsGeneral` 中的播放、系统、数据保护域逻辑拆成独立 hooks，只调整代码组织，界面与播放行为保持不变。
+
+### 🧱 设置通用 hook 分域拆分
+- `useSettingsGeneral.ts`：825 → **629 行**
+- 新增 `useSettingsPlayback.ts`（116 行）：无缝播放、ReplayGain、输出设备加载 / 切换与刷新
+- 新增 `useSettingsSystem.ts`（105 行）：关闭到托盘、开机自启、文件夹监听
+- 新增 `useSettingsDataProtection.ts`（81 行）：数据保护状态、数据库备份与打开备份目录
+- 验证：`npm run check` 通过；`SettingsView.test.tsx` 23 项通过；全量 Vitest **95 个文件 870 项**通过
+- 版本号升级至 1.7.3.5；Tauri / Cargo 仅接受三段 semver，保持 1.7.3；本轮未构建、未安装
+
+
+## v1.7.3.4 (2026-12-25)
+
+> 1.7.3 底层结构优化第 5 块：继续按业务卡片拆 `SettingsGeneralTab`，只调整代码组织，界面与播放行为保持不变。
+
+### 🧱 设置通用页卡片拆分
+- `SettingsGeneralTab.tsx`：1,027 → **412 行**
+- 新增 `SettingsFolderSection.tsx`（202 行）：音乐文件夹（主 / 副文件夹、扫描进度与取消）与歌曲管理提示词卡片
+- 新增 `SettingsMaintenanceCard.tsx`（311 行）：自动监听、曲库备份 / 恢复预览、缺失歌曲重定位、播放历史与隐藏列表清理
+- 新增 `SettingsAboutSection.tsx`（309 行）：关于、检查更新、更新与数据保护、版本历史
+- 新增 `settingsCardStyles.ts`：统一设置页标题与主要 / 次要 / 危险按钮胶囊样式
+- 验证：`npm run check` 通过；`SettingsView.test.tsx` 23 项通过；全量 Vitest **95 个文件 870 项**通过
+- 版本号升级至 1.7.3.4；Tauri / Cargo 仅接受三段 semver，保持 1.7.3；本轮未构建、未安装
+
+
+## v1.7.3.3 (2026-12-25)
+
+> 1.7.3 底层结构优化第 4 块：把 `SettingsView` 与 `LyricsView` 剩余的大段状态逻辑抽成 hooks，只调整代码组织，界面与播放行为保持不变。
+
+### 🧱 页面逻辑 hooks 拆分
+- `SettingsView.tsx`：1,073 → **277 行**，通用设置状态、加载、扫描、备份恢复、播放选项与系统集成逻辑迁至 `src/hooks/useSettingsGeneral.ts`（825 行），页面仅保留页签、日志与调试区逻辑
+- `LyricsView.tsx`：1,135 → **1,050 行**，沉浸模式的进入 / 退出、样式切换守卫与 Agent 样式请求逻辑迁至 `src/hooks/useLyricsImmersive.ts`（130 行）
+- 验证：`npm run check` 通过；`SettingsView.test.tsx` 23 项、`LyricsView.test.tsx` 30 项通过；全量 Vitest **95 个文件 870 项**通过
+- 版本号升级至 1.7.3.3；Tauri / Cargo 仅接受三段 semver，保持 1.7.3；本轮未构建、未安装
+
+
+## v1.7.3.2 (2026-12-25)
+
+> 1.7.3 底层结构优化第 3 块：继续拆分 `SettingsView` 与 `LyricsView`，只调整代码组织，界面与播放行为保持不变。
+
+### 🧱 大型页面二次拆分
+- `SettingsView.tsx`：1,911 → **1,073 行**，新增 `src/components/settings/SettingsGeneralTab.tsx`（1,027 行），通用页全部卡片 JSX 与按钮 / 标题样式独立
+- `LyricsView.tsx`：1,771 → **1,135 行**，新增 `src/components/player/LyricsPane.tsx`（725 行），五套歌词样式的滚动 / 歌词渲染区以及样式 2 / 3 / 4 专用布局与分词工具独立
+- 验证：`npm run check` 通过；`SettingsView.test.tsx` 23 项、`LyricsView.test.tsx` 30 项通过；全量 Vitest **95 个文件 870 项**通过
+- 版本号升级至 1.7.3.2；Tauri / Cargo 仅接受三段 semver，保持 1.7.3；本轮未构建、未安装
+
+
+## v1.7.3.1 (2026-12-25)
+
+> 1.7.3 底层结构优化第 2 块：拆分全局 CSS、播放队列纯逻辑与大型页面组件，行为、界面与已有曲库保持不变；本版本先构建并安装 macOS arm64 应用，再继续拆分 SettingsView 与 LyricsView。
+
+### 🧱 前端结构与样式拆分
+- `src/styles/index.css` 拆为 `src/styles/` 下 18 个模块，由入口统一导入；构建后的 CSS 与拆分前逐字节一致
+- 播放队列纯逻辑抽至 `src/utils/playQueue.ts`，配套 `playQueue.test.ts`，`playQueueStore` / `playerStore` 接入
+- 大型页面拆分：`SettingsView` 抽出 `versionHistory.ts`、`settingsGuide.ts`、`ToggleSwitch`、Guide / Agent / Debug / Interface 页签组件；`LyricsView` 抽出经典沉浸、普通布局、字号菜单与字号 / 样式工具；`AlbumsView` 抽出封面、卡片、网格部件、实体详情与共享常量；`PlaylistsView` 抽出封面、卡片、详情与共享常量；`MiniPlayerView` 抽出队列面板、歌词叠层与进度线
+- 继续拆分：`SettingsView` 抽出 `SettingsGeneralTab`（通用页全部卡片 JSX，1,911 → 1,073 行）；`LyricsView` 抽出 `LyricsPane`（五套歌词样式的滚动 / 歌词渲染区，1,771 → 1,135 行）
+
+### ✅ 验证
+- `npm run check` 通过；全量 Vitest **95 个文件 870 项**通过；`cargo check --all-targets` 通过
+- 版本号升级至 1.7.3.1；Tauri / Cargo 仅接受三段 semver，保持 1.7.3
+
+
+## v1.7.3 (2026-12-25)
+
+> 1.7.3 底层结构优化第 1 块：`src-tauri/src/database.rs` 按业务域拆分模块，数据库接口、SQL、表结构与既有曲库数据保持完全兼容。
+
+### 🧱 数据库层模块化拆分
+- 将原 3,790 行的 `database.rs` 拆为 facade + `database/` 子模块：`songs`（歌曲 / 封面 / 喜欢 / upsert）、`history`（播放次数与历史）、`cleanup`（缺失歌曲与文件夹清理）、`hidden`（隐藏歌曲）、`playlists`（歌单 / 歌曲 / 歌手封面）、`settings`（设置）；测试随对应业务域迁移，共享测试辅助集中在 `test_support`
+- 不修改任何 SQL 语句、表结构、迁移脚本、数据库文件位置与 `Database` 对外接口；函数清单、`sqlx::query` 调用与字符串字面量拆分前后完全一致
+- 验证：`cargo check --all-targets` 通过；Rust 测试 `228 passed / 0 failed / 1 ignored`（跳过既有 `test_playlists_crud_and_ordering` 排序预期残留用例；该用例在拆分前基线同样失败）
+- 版本升级至 1.7.3
+
+
 ## v1.7.2.3 (2026-12-24)
 
 > 专辑 / 歌手 / 歌单左侧二级封面栏上下滚动或 Dock 悬停放大时始终保持清晰，不再出现缩小时发糊、悬停或选中时突然变清、中间尺寸跳变的观感。

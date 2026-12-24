@@ -1,9 +1,20 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { shuffle } from 'es-toolkit'
 import type { Song, PlayMode } from '../types'
 import { APP_CONFIG } from '../config'
-import { getHotPlayWeight, weightedShuffle } from '../utils/hotShuffle'
+import { getHotPlayWeight } from '../utils/hotShuffle'
+import {
+  shuffleTracksKeepCurrent,
+  weightedShuffleTracksKeepCurrent as weightedShuffleTracksKeepCurrentPure,
+  getNextSongInQueue,
+  getPrevSongInQueue,
+  resolveNextQueueIndex,
+  resolvePrevQueueIndex,
+  resolveUnshuffleIndex,
+  getNextPlayMode,
+} from '../utils/playQueue'
+
+export { isSameTrackSet, isSameTrackOrder, shuffleTracksKeepCurrent } from '../utils/playQueue'
 
 export type QueueSource = 'liked' | 'local' | 'history' | 'hidden' | 'album' | 'artist' | 'playlist'
 
@@ -103,20 +114,6 @@ interface PlayQueueStore extends PlayQueueState {
   setQueueSource: (source: QueueSource, sourceKey?: string | null) => void
 }
 
-function shuffleTracksKeepCurrent<T extends { path: string }>(
-  tracks: T[],
-  currentIndex: number
-): T[] {
-  if (tracks.length === 0) return tracks
-  // 边界保护：currentIndex 越界时直接打乱全部
-  if (currentIndex < 0 || currentIndex >= tracks.length) {
-    return shuffle(tracks)
-  }
-  const current = tracks[currentIndex]
-  const rest = tracks.filter((_, i) => i !== currentIndex)
-  return [current, ...shuffle(rest)]
-}
-
 // libraryStore 在模块初始化完成后注册播放次数读取器：
 // 避免 playQueueStore ↔ playerStore ↔ coverStore ↔ libraryStore 的静态循环导入。
 type PlayCountsProvider = () => Map<string, number>
@@ -134,47 +131,13 @@ export function getSongHotWeight(song: { path: string }): number {
   return getHotPlayWeight(playCount)
 }
 
-/** 加权随机排序并保持当前歌曲在第一位（随机热播的队列排序） */
+/** 加权随机排序并保持当前歌曲在第一位（随机热播的队列排序；保留默认权重来源以兼容旧调用） */
 export function weightedShuffleTracksKeepCurrent<T extends { path: string }>(
   tracks: T[],
   currentIndex: number,
   weightOf: (track: T) => number = getSongHotWeight
 ): T[] {
-  if (tracks.length === 0) return tracks
-  if (currentIndex < 0 || currentIndex >= tracks.length) {
-    return weightedShuffle(tracks, weightOf)
-  }
-  const current = tracks[currentIndex]
-  const rest = tracks.filter((_, i) => i !== currentIndex)
-  return [current, ...weightedShuffle(rest, weightOf)]
-}
-
-/**
- * 两组歌曲是否为**同一批**（忽略顺序，按 path 做多重集合比较，重复歌曲也计入数量）。
- *
- * 用于「在同一列表内切歌不重置队列」：列表渲染顺序可能与队列顺序不同
- * （shuffle 之后队列是洗牌态），所以必须按集合比较而不是逐位比较。
- */
-export function isSameTrackSet(a: Song[], b: Song[]): boolean {
-  if (a.length !== b.length) return false
-  if (a.length === 0) return true
-  const counts = new Map<string, number>()
-  for (const song of a) {
-    counts.set(song.path, (counts.get(song.path) ?? 0) + 1)
-  }
-  for (const song of b) {
-    const left = counts.get(song.path) ?? 0
-    if (left <= 0) return false
-    if (left === 1) counts.delete(song.path)
-    else counts.set(song.path, left - 1)
-  }
-  return counts.size === 0
-}
-
-/** 两组歌曲路径是否逐位完全一致（用于判断顺序模式下列表顺序是否变化） */
-export function isSameTrackOrder(a: Song[], b: Song[]): boolean {
-  if (a.length !== b.length) return false
-  return a.every((song, index) => song.path === b[index].path)
+  return weightedShuffleTracksKeepCurrentPure(tracks, currentIndex, weightOf)
 }
 
 export const usePlayQueueStore = create<PlayQueueStore>()(
@@ -465,43 +428,18 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
 
       getNextSong: (mode) => {
         const { queue, currentIndex } = get()
-        if (queue.length === 0) return null
-
-        if (mode === 'loop') {
-          return queue[currentIndex] || null
-        }
-
-        const nextIndex = (currentIndex + 1) % queue.length
-        return queue[nextIndex]
+        return getNextSongInQueue(queue, currentIndex, mode)
       },
 
       getPrevSong: (mode) => {
         const { queue, currentIndex } = get()
-        if (queue.length === 0) return null
-
-        if (mode === 'loop') {
-          return queue[currentIndex] || null
-        }
-
-        const prevIndex = (currentIndex - 1 + queue.length) % queue.length
-        return queue[prevIndex]
+        return getPrevSongInQueue(queue, currentIndex, mode)
       },
 
       moveToNext: (mode) => {
         const { queue, currentIndex } = get()
         if (queue.length === 0) return null
-
-        let newIndex: number
-
-        if (mode === 'loop') {
-          newIndex = currentIndex
-        } else if (currentIndex < 0) {
-          // 尚无当前歌曲（currentIndex=-1）：从第一首开始，不能停留在 -1
-          newIndex = 0
-        } else {
-          newIndex = (currentIndex + 1) % queue.length
-        }
-
+        const newIndex = resolveNextQueueIndex(currentIndex, queue.length, mode)
         const song = queue[newIndex]
         set({ currentIndex: newIndex, lastSongPath: song?.path || null })
         return song ?? null
@@ -510,19 +448,7 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
       moveToPrev: (mode) => {
         const { queue, currentIndex } = get()
         if (queue.length === 0) return null
-
-        let newIndex: number
-
-        if (mode === 'loop') {
-          newIndex = currentIndex
-        } else if (currentIndex < 0) {
-          // 尚无当前歌曲：回退应落到最后一首；原实现 (-1 - 1 + len) % len
-          // 会得到倒数第二首（长度为 1 时甚至仍是 0），语义错误
-          newIndex = queue.length - 1
-        } else {
-          newIndex = (currentIndex - 1 + queue.length) % queue.length
-        }
-
+        const newIndex = resolvePrevQueueIndex(currentIndex, queue.length, mode)
         const song = queue[newIndex]
         set({ currentIndex: newIndex, lastSongPath: song?.path || null })
         return song ?? null
@@ -558,19 +484,15 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
       unshuffleQueue: () => {
         set((state) => {
           if (state.originalQueue.length === 0) return state
-
-          // 尚未开始播放（currentIndex=-1）：恢复顺序后仍保持「无当前歌曲」，
-          // 原实现会把 currentIndex 置成 0，凭空选中第一首
-          if (state.currentIndex < 0) {
-            return { queue: [...state.originalQueue], currentIndex: -1 }
-          }
-
-          const currentSong = state.queue[state.currentIndex]
-          const newIndex = state.originalQueue.findIndex((s) => s.path === currentSong?.path)
-
+          // 尚未开始播放（currentIndex=-1）保持「无当前歌曲」，由纯函数返回 -1
+          const newIndex = resolveUnshuffleIndex(
+            state.originalQueue,
+            state.queue,
+            state.currentIndex
+          )
           return {
             queue: [...state.originalQueue],
-            currentIndex: newIndex >= 0 ? newIndex : 0,
+            currentIndex: newIndex,
           }
         })
       },
@@ -605,12 +527,7 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
 
       cyclePlayMode: () => {
         const { settings } = usePlayerSettingsStore.getState()
-        const mode = settings.playMode
-        // list → loop → shuffle → hot → list
-        const modeOrder: PlayMode[] = ['list', 'loop', 'shuffle', 'hot']
-        const currentOrderIndex = modeOrder.indexOf(mode)
-        const nextMode = modeOrder[(currentOrderIndex + 1) % modeOrder.length]
-        return get().applyPlayMode(nextMode)
+        return get().applyPlayMode(getNextPlayMode(settings.playMode))
       },
 
       setLastSongPath: (path) => {

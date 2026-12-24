@@ -1,0 +1,723 @@
+/* ============================================================
+   沉浸全屏歌词 · 液态玻璃（0.15.1.10）
+   三套界面统一使用可透视的玻璃片、镜面高光边、折射棱与缓慢流动的液体光斑；
+   全部动效只动 transform / opacity，暂停播放时自动冻结。
+   ============================================================ */
+@keyframes lg-blob-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(4vw, -3vh, 0) rotate(8deg) scale(1.06);
+  }
+  100% {
+    transform: translate3d(-2vw, 3vh, 0) rotate(-6deg) scale(0.96);
+  }
+}
+
+@keyframes lg-blob-drift-b {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1.04);
+  }
+  50% {
+    transform: translate3d(-3vw, 3vh, 0) rotate(-7deg) scale(0.97);
+  }
+  100% {
+    transform: translate3d(2vw, -2vh, 0) rotate(5deg) scale(1.08);
+  }
+}
+
+@keyframes lg-caustic-rotate {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes lg-ribbon-drift {
+  0% {
+    transform: translate3d(-8%, -4%, 0) rotate(-16deg);
+  }
+  100% {
+    transform: translate3d(8%, 4%, 0) rotate(-10deg);
+  }
+}
+
+@keyframes lg-ring-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes lg-sheen-slide {
+  0%,
+  58% {
+    opacity: 0;
+    transform: translate3d(-140%, 0, 0) rotate(18deg);
+  }
+  68% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(260%, 0, 0) rotate(18deg);
+  }
+}
+
+@keyframes lg-droplet-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) scale(1.05);
+  }
+}
+
+@keyframes lg-capsule-breathe {
+  0%,
+  100% {
+    opacity: 0.82;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.012);
+  }
+}
+
+@keyframes lg-live-dot {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.25);
+  }
+}
+
+/* 主玻璃材质（参考 Apple HIG Liquid Glass）：
+   1) 玻璃本体极薄，只保留顶部受光和底部回光，不再用大面积白色渐变洗掉底色；
+   2) 以主题色做 6% 自适应染色，让玻璃属于当前主题而不是一律发灰发白；
+   3) 1px 折射棱边 + 高饱和 / 略提对比的 backdrop-filter 塑造透镜感；
+   4) 前景默认给足白色对比度，避免亮背景上玻璃内图标和文字发虚。 */
+.lg-glass {
+  color: rgba(255, 255, 255, 0.94);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.105) 0%,
+      rgba(255, 255, 255, 0.032) 34%,
+      rgba(255, 255, 255, 0.016) 62%,
+      rgba(255, 255, 255, 0.055) 100%
+    ),
+    color-mix(in srgb, var(--primary-color, #00acff) 6%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(190%) contrast(1.06) brightness(1.03);
+  backdrop-filter: blur(30px) saturate(190%) contrast(1.06) brightness(1.03);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.68),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+    0 18px 46px -28px rgba(0, 0, 0, 0.56),
+    0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+/* 1px 折射棱边：左上来光处的高亮镜面弧 + 右下的柔和回光，不再整圈彩虹 */
+.lg-glass::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.46) 6%,
+    rgba(255, 255, 255, 0.1) 18%,
+    rgba(255, 255, 255, 0.015) 42%,
+    transparent 60%,
+    rgba(255, 255, 255, 0.07) 82%,
+    rgba(255, 255, 255, 0.52) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.58;
+  pointer-events: none;
+}
+
+/* 液态特效版仅保留一点棱彩色散在边角，不破坏清玻璃主体 */
+[data-lyrics-style='flat-fx'] .lg-glass::before {
+  background: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.42) 7%,
+    rgba(255, 255, 255, 0.06) 24%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.06) 76%,
+    var(--lyrics-accent-2, rgba(255, 255, 255, 0.45)) 90%,
+    rgba(255, 255, 255, 0.55) 100%
+  );
+  opacity: 0.56;
+}
+
+.lg-glass-soft {
+  background-color: color-mix(in srgb, var(--primary-color, #00acff) 5%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(180%) contrast(1.05) brightness(1.02);
+  backdrop-filter: blur(24px) saturate(180%) contrast(1.05) brightness(1.02);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
+    0 16px 40px -24px rgba(0, 0, 0, 0.5);
+}
+
+.lg-glass-pill {
+  border-radius: 9999px;
+}
+
+/* 液体光斑 / 透镜球：带折射边框与内部高光，缓慢漂移 */
+.lg-liquid-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 样式3（flat-fx）的静态柔光：用径向渐变代替强模糊焦散，减少切歌重绘成本 */
+.lg-fx-glow {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+/* 样式3 逐帧底色过渡时，大面积 backdrop-filter 会拖慢重绘：关闭光球/水珠的背景模糊，玻璃卡片降低模糊半径 */
+[data-lyrics-style='flat-fx'] .lg-blob,
+[data-lyrics-style='flat-fx'] .lg-droplet {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+[data-lyrics-style='flat-fx'] .lg-glass {
+  -webkit-backdrop-filter: blur(20px) saturate(175%) contrast(1.05) brightness(1.01);
+  backdrop-filter: blur(20px) saturate(175%) contrast(1.05) brightness(1.01);
+}
+
+[data-lyrics-style='flat-fx'] .lg-glass-soft {
+  -webkit-backdrop-filter: blur(14px) saturate(165%) contrast(1.04) brightness(1.01);
+  backdrop-filter: blur(14px) saturate(165%) contrast(1.04) brightness(1.01);
+}
+
+.lg-blob {
+  position: absolute;
+  border-radius: 46% 54% 58% 42% / 44% 48% 52% 56%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 10px rgba(255, 255, 255, 0.2),
+    inset 0 -24px 48px rgba(255, 255, 255, 0.04),
+    0 32px 76px -44px rgba(0, 0, 0, 0.34);
+  -webkit-backdrop-filter: blur(30px) saturate(185%);
+  backdrop-filter: blur(30px) saturate(185%);
+  opacity: 0.58;
+}
+
+.lg-blob-a {
+  animation: lg-blob-drift-a 22s ease-in-out infinite alternate;
+}
+
+.lg-blob-b {
+  animation: lg-blob-drift-b 27s ease-in-out -4s infinite alternate;
+}
+
+.lg-blob-c {
+  animation: lg-blob-drift-a 19s ease-in-out -7s infinite alternate-reverse;
+}
+
+[data-lyrics-style='flat-fx'] .lg-blob-c {
+  animation-duration: 10s;
+}
+
+@keyframes lg-droplet-drift {
+  0% {
+    transform: translate3d(-14px, 8px, 0) rotate(-6deg) scale(0.94);
+  }
+  50% {
+    transform: translate3d(12px, -16px, 0) rotate(10deg) scale(1.08);
+  }
+  100% {
+    transform: translate3d(18px, 12px, 0) rotate(-4deg) scale(0.98);
+  }
+}
+
+.lg-droplet-drift {
+  animation: lg-droplet-drift 6.5s ease-in-out infinite alternate;
+}
+
+.lg-droplet-drift-reverse {
+  animation: lg-droplet-drift 5.2s ease-in-out -2.4s infinite alternate-reverse;
+}
+
+.lg-droplet {
+  position: absolute;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background:
+    radial-gradient(
+      circle at 32% 26%,
+      rgba(255, 255, 255, 0.46) 0%,
+      rgba(255, 255, 255, 0.1) 20%,
+      transparent 44%
+    ),
+    linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.1),
+      rgba(255, 255, 255, 0.02) 64%,
+      rgba(255, 255, 255, 0.07)
+    );
+  box-shadow:
+    inset 0 1px 5px rgba(255, 255, 255, 0.28),
+    inset 0 -6px 14px rgba(255, 255, 255, 0.06),
+    0 14px 32px -18px rgba(0, 0, 0, 0.42);
+  -webkit-backdrop-filter: blur(18px) saturate(195%);
+  backdrop-filter: blur(18px) saturate(195%);
+  opacity: 0.62;
+  animation: lg-droplet-float 11s ease-in-out infinite;
+}
+
+/* 焦散光斑：大块旋转 conic 光被强模糊成流动的水下折射光 */
+.lg-caustic {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64vw;
+  height: 64vw;
+  border-radius: 46% 54% 60% 40%;
+  background: conic-gradient(
+    from 18deg,
+    transparent 0deg,
+    var(--lyrics-accent) 52deg,
+    rgba(255, 255, 255, 0.42) 92deg,
+    transparent 148deg,
+    rgba(150, 220, 255, 0.25) 216deg,
+    transparent 300deg
+  );
+  filter: blur(58px);
+  opacity: 0.13;
+  mix-blend-mode: screen;
+  animation: lg-caustic-rotate 42s linear infinite;
+}
+
+.lg-caustic-b {
+  width: 52vw;
+  height: 52vw;
+  opacity: 0.1;
+  animation-duration: 36s;
+  animation-direction: reverse;
+}
+
+.lg-caustic-soft {
+  opacity: 0.08;
+  filter: blur(74px);
+  animation-duration: 64s;
+}
+
+/* 流动棱彩玻璃带 */
+.lg-ribbon {
+  position: absolute;
+  width: 150%;
+  height: 16vh;
+  min-height: 110px;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.16) 24%,
+    var(--lyrics-accent) 44%,
+    rgba(170, 230, 255, 0.3) 58%,
+    rgba(255, 255, 255, 0.1) 72%,
+    transparent 100%
+  );
+  filter: blur(30px);
+  opacity: 0.14;
+  mix-blend-mode: screen;
+  animation: lg-ribbon-drift 22s ease-in-out infinite alternate;
+}
+
+.lg-ribbon-b {
+  height: 10vh;
+  opacity: 0.1;
+  filter: blur(24px);
+  animation-duration: 28s;
+  animation-direction: alternate-reverse;
+}
+
+.lg-light-streak {
+  position: absolute;
+  top: -15%;
+  width: 1px;
+  height: 130%;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgba(255, 255, 255, 0.42) 32%,
+    transparent 78%
+  );
+  transform: rotate(18deg);
+  opacity: 0.3;
+}
+
+/* 玻璃封面底座 / 棱镜环 */
+.lg-cover-lens {
+  border-radius: 38px;
+  padding: 6px;
+}
+
+.lg-cover-glass {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.5),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 28px 68px -26px rgba(0, 0, 0, 0.6),
+    0 0 54px -28px var(--lyrics-accent-glow, transparent);
+}
+
+.lg-prism-ring {
+  position: absolute;
+  border-radius: 9999px;
+  padding: 1.2px;
+  background: conic-gradient(
+    from 205deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.68) 26deg,
+    rgba(255, 255, 255, 0.16) 52deg,
+    transparent 98deg,
+    transparent 212deg,
+    rgba(255, 255, 255, 0.28) 256deg,
+    transparent 302deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+[data-lyrics-style='flat-fx'] .lg-prism-ring {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.72) 34deg,
+    var(--lyrics-accent) 74deg,
+    transparent 122deg,
+    rgba(255, 255, 255, 0.3) 224deg,
+    transparent 296deg
+  );
+  opacity: 0.58;
+}
+
+.lg-prism-ring-spin {
+  animation: lg-ring-spin 64s linear infinite;
+}
+
+.lg-orbit-soft {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 142%;
+  height: 142%;
+  transform: translate(-50%, -50%);
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 0 18px rgba(255, 255, 255, 0.05),
+    0 0 34px -20px var(--lyrics-accent-glow, transparent);
+  pointer-events: none;
+}
+
+/* 歌词当前行：玻璃胶囊 / 光晕 / 折射文字 */
+.lg-current-halo {
+  position: absolute;
+  inset: -24px -32px;
+  border-radius: 9999px;
+  filter: blur(24px);
+  opacity: 0.36;
+  pointer-events: none;
+}
+
+.lg-current-slab {
+  position: absolute;
+  inset: -8px -14px;
+  border-radius: 26px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(255, 255, 255, 0.042) 46%,
+    rgba(255, 255, 255, 0.065) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 18px 44px -26px rgba(0, 0, 0, 0.46);
+  -webkit-backdrop-filter: blur(28px) saturate(190%) brightness(1.05);
+  backdrop-filter: blur(28px) saturate(190%) brightness(1.05);
+  pointer-events: none;
+}
+
+.lg-hero-label {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.125),
+    rgba(255, 255, 255, 0.04) 58%,
+    rgba(255, 255, 255, 0.06)
+  );
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    0 8px 22px -16px rgba(0, 0, 0, 0.42);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  backdrop-filter: blur(26px) saturate(185%);
+}
+
+.lg-index-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.035));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 6px 16px -12px rgba(0, 0, 0, 0.42);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+.lg-lyric-capsule {
+  position: relative;
+  background-color: transparent;
+  backdrop-filter: blur(26px) saturate(190%) brightness(1.04);
+  -webkit-backdrop-filter: blur(26px) saturate(190%) brightness(1.04);
+}
+
+.lg-lyric-capsule::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    transparent 32%,
+    transparent 78%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  pointer-events: none;
+}
+
+.lg-cover-sheen {
+  animation: lg-sheen-slide 13s ease-in-out infinite;
+}
+
+.lg-live-dot {
+  animation: lg-live-dot 3s ease-in-out infinite;
+}
+
+/* 液态玻璃版歌词文字：白到专辑色的液态铬面扫光 */
+.lyrics-flat-hero {
+  position: relative;
+  z-index: 1;
+  text-wrap: balance;
+}
+
+.lyrics-flat-hero-echo {
+  color: var(--lyrics-accent);
+  opacity: 0.34;
+  -webkit-text-stroke: 1px rgba(255, 255, 255, 0.25);
+  filter: blur(0.7px);
+  transform: translate(0.026em, 0.048em);
+  pointer-events: none;
+  user-select: none;
+}
+
+.lyrics-flat-hero-main {
+  color: #ffffff;
+  background-image: linear-gradient(
+    104deg,
+    #ffffff 0%,
+    rgba(255, 255, 255, 0.94) 20%,
+    var(--lyrics-accent) 38%,
+    #ffffff 52%,
+    var(--lyrics-accent-2) 68%,
+    rgba(255, 255, 255, 0.92) 82%,
+    #ffffff 100%
+  );
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: lyrics-flat-sweep 5.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.34))
+    drop-shadow(0 0 26px rgba(255, 255, 255, 0.16));
+}
+
+.lyrics-flat-hero-line[data-playing='false'] .lyrics-flat-hero-main {
+  animation-play-state: paused;
+}
+
+/* 液态玻璃特效版：棱镜色散回声 + 液态铬面扫光 + 玻璃下划线 */
+.lyrics-fx-ghost {
+  pointer-events: none;
+  user-select: none;
+}
+
+.lyrics-fx-ghost-a {
+  /* 混入白色压低荧光感：高饱和封面下回声也只保留柔和色散 */
+  color: color-mix(in srgb, var(--lyrics-accent) 58%, #ffffff);
+  opacity: 0.56;
+  filter: blur(2.6px);
+  transform: translate(-0.058em, 0.032em);
+  animation: lyrics-fx-drift-a 5.2s ease-in-out infinite alternate;
+}
+
+.lyrics-fx-ghost-b {
+  color: transparent;
+  -webkit-text-stroke: 1.25px
+    color-mix(in srgb, var(--lyrics-accent-2, rgba(255, 255, 255, 0.78)) 52%, #ffffff);
+  opacity: 0.56;
+  filter: blur(0.3px);
+  transform: translate(0.06em, -0.036em);
+  animation: lyrics-fx-drift-b 6.6s ease-in-out infinite alternate;
+}
+
+.lyrics-fx-main {
+  /* 样式3 当前句保持纯白静态字面，去掉扫光/闪字动效（保留静态柔光与回声） */
+  color: #ffffff;
+  filter: drop-shadow(0 0 26px var(--lyrics-accent-glow, rgba(255, 255, 255, 0.2)))
+    drop-shadow(0 16px 32px rgba(0, 0, 0, 0.4));
+}
+
+.lyrics-fx-hero-line[data-playing='false'] .lyrics-fx-main,
+.lyrics-fx-hero-line[data-playing='false'] .lyrics-fx-ghost-a,
+.lyrics-fx-hero-line[data-playing='false'] .lyrics-fx-ghost-b {
+  animation-play-state: paused;
+}
+
+.lg-underline-seg {
+  border-radius: 9999px;
+}
+
+.lg-fx-pane-effect {
+  opacity: 0.8;
+}
+
+/* 暂停时冻结所有液态玻璃动效 */
+[data-lyrics-playing='false'] .lg-blob,
+[data-lyrics-playing='false'] .lg-caustic,
+[data-lyrics-playing='false'] .lg-ribbon,
+[data-lyrics-playing='false'] .lg-droplet,
+[data-lyrics-playing='false'] .lg-prism-ring-spin,
+[data-lyrics-playing='false'] .lg-cover-sheen,
+[data-lyrics-playing='false'] .lg-live-dot {
+  animation-play-state: paused;
+}
+
+/* ============================================================
+   歌手封面点击反馈（0.15.1 液态玻璃）：三套歌词界面共用
+   播放 / 暂停切换时外层舞台做一次弹性回弹，内层封面做持续缩放、旋转与色彩过渡；
+   暂停后封面降低饱和度并轻微倾斜，回到「放下唱片」的静止状态。
+   ============================================================ */
+@keyframes lg-cover-pop-play {
+  0% {
+    transform: scale(0.84) rotate(-2.4deg);
+    animation-timing-function: cubic-bezier(0.18, 0.82, 0.24, 1);
+  }
+  38% {
+    transform: scale(1.065) rotate(1.1deg);
+    animation-timing-function: cubic-bezier(0.3, 0.2, 0.2, 1);
+  }
+  64% {
+    transform: scale(0.972) rotate(-0.45deg);
+    animation-timing-function: cubic-bezier(0.25, 0.9, 0.32, 1.25);
+  }
+  84% {
+    transform: scale(1.018) rotate(0.2deg);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes lg-cover-pop-pause {
+  0% {
+    transform: scale(1.03) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.22, 0.68, 0.28, 1);
+  }
+  30% {
+    transform: scale(0.9) rotate(-2.6deg);
+    animation-timing-function: cubic-bezier(0.18, 1.38, 0.3, 1.12);
+  }
+  56% {
+    transform: scale(1.035) rotate(0.9deg);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.25, 1);
+  }
+  76% {
+    transform: scale(0.982) rotate(-0.35deg);
+    animation-timing-function: cubic-bezier(0.22, 1.12, 0.32, 1);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.lg-cover-pop-play {
+  animation: lg-cover-pop-play 760ms cubic-bezier(0.2, 0.9, 0.24, 1.08) both;
+}
+
+.lg-cover-pop-pause {
+  animation: lg-cover-pop-pause 780ms cubic-bezier(0.22, 0.78, 0.26, 1.06) both;
+}
+
+@media (max-height: 700px) and (min-width: 760px) {
+  .lyrics-classic-controls {
+    right: auto;
+    left: 5vw;
+    bottom: 20px;
+  }
+}
+
+/* 歌词切歌封面淡入：新封面在上层淡入，旧封面留在下层直到过渡结束，避免切歌瞬间空白闪烁 */
+@keyframes crossfade-image-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.crossfade-image-enter {
+  animation: crossfade-image-enter 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 尊重系统「减少动态效果」偏好 */

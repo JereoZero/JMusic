@@ -20,6 +20,11 @@ export const isWindows = PLATFORM === 'windows'
 export const MOD_KEY_LABEL = isMacOS ? '⌘' : 'Ctrl'
 export const SHIFT_KEY_LABEL = isMacOS ? '⇧' : 'Shift'
 
+/** 文件管理器文案：macOS 用访达，其余平台用系统文件管理器 */
+export function revealInFileManagerLabel(platform: Platform = PLATFORM): string {
+  return platform === 'macos' ? '在访达中显示' : '在资源管理器中显示'
+}
+
 /** 在 <html> 上挂平台类名，供样式做 Windows 字体 / 滚动条 / mini 背景适配 */
 export function applyPlatformClass(
   root: HTMLElement | null = typeof document !== 'undefined' ? document.documentElement : null

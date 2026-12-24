@@ -1,0 +1,46 @@
+import { useCallback, useEffect, type MouseEvent as ReactMouseEvent } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { isWindows } from '../utils/platform'
+import { showMiniSongMenu } from '../utils/miniContextMenu'
+import { prewarmMiniPopup, hideMiniPopup } from '../utils/miniPopup'
+import type { Song } from '../types'
+
+/**
+ * mini 视图的右键菜单与 Windows 弹窗生命周期。
+ * Windows：进入 mini 时后台预创建自定义菜单弹窗，并附带「最小化」；
+ * macOS / Linux：直接走原生菜单，不预创建弹窗。
+ */
+export function useMiniSongContextMenu(song: Song | null, onExit?: () => void) {
+  useEffect(() => {
+    if (!isWindows) return
+    void prewarmMiniPopup()
+    return () => {
+      void hideMiniPopup()
+    }
+  }, [])
+
+  const handleContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      void showMiniSongMenu(song, {
+        x: event.clientX,
+        y: event.clientY,
+        ...(onExit ? { onBackToMain: onExit } : {}),
+        ...(isWindows
+          ? {
+              onMinimize: () => {
+                void getCurrentWindow()
+                  .minimize()
+                  .catch((err) => {
+                    console.error('[mini] 最小化窗口失败:', err)
+                  })
+              },
+            }
+          : {}),
+      })
+    },
+    [song, onExit]
+  )
+
+  return { handleContextMenu }
+}

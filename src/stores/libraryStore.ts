@@ -8,6 +8,12 @@ import { useOperationLogStore } from './operationLogStore'
 import { getLanguage } from './languageStore'
 import { clearCoverStoreCache, reloadCurrentCover } from './coverStore'
 import { refreshLyricsCache } from '../utils/lyricsCache'
+import {
+  buildRefreshAllFeedback,
+  buildRefreshEmptyFeedback,
+  buildRefreshSongPathsFeedback,
+  buildRefreshLogSummary,
+} from '../utils/refreshFeedback'
 import { setHotPlayCountsProvider } from './playQueueStore'
 
 const log = (action: string, detail?: string, error?: string) => {
@@ -277,35 +283,18 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const addedCount = songs.filter((song) => !beforePaths.has(song.path)).length
       const updatedCount = Math.max(0, summary.saved - addedCount)
       const totalCount = songs.length
-      const parts: string[] = []
-      if (getLanguage() === 'en') {
-        if (addedCount > 0) parts.push(`Added ${addedCount} song${addedCount === 1 ? '' : 's'}`)
-        if (updatedCount > 0)
-          parts.push(`Updated ${updatedCount} song${updatedCount === 1 ? '' : 's'}`)
-        if (addedCount === 0 && updatedCount === 0) parts.push('No new or updated songs')
-        parts.push(
-          `${summary.covers} cover${summary.covers === 1 ? '' : 's'}`,
-          `${summary.lyrics} lyric set${summary.lyrics === 1 ? '' : 's'}`,
-          `${totalCount} songs in library`
-        )
-        toast.success('Local library refreshed', {
-          description: parts.join(' · '),
-          duration: 6000,
-        })
-      } else {
-        if (addedCount > 0) parts.push(`新增 ${addedCount} 首歌曲`)
-        if (updatedCount > 0) parts.push(`更新 ${updatedCount} 首歌曲`)
-        if (addedCount === 0 && updatedCount === 0) parts.push('未发现新增或更新')
-        parts.push(
-          `封面 ${summary.covers} 张`,
-          `歌词 ${summary.lyrics} 份`,
-          `曲库共 ${totalCount} 首`
-        )
-        toast.success('已刷新本地曲库', {
-          description: parts.join(' · '),
-          duration: 6000,
-        })
-      }
+      const feedback = buildRefreshAllFeedback({
+        addedCount,
+        updatedCount,
+        covers: summary.covers,
+        lyrics: summary.lyrics,
+        totalCount,
+        lang: getLanguage(),
+      })
+      toast.success(feedback.title, {
+        description: feedback.description,
+        duration: feedback.duration,
+      })
     } catch (error) {
       const message = error instanceof Error ? error.message : '刷新失败'
       set({ error: message })
@@ -320,17 +309,11 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     set({ isRefreshing: true, error: null })
     try {
       if (uniquePaths.length === 0) {
-        if (getLanguage() === 'en') {
-          toast.success(`Refreshed ${labels.en}`, {
-            description: 'No songs to refresh in this view',
-            duration: 4000,
-          })
-        } else {
-          toast.success(`已刷新${labels.zh}`, {
-            description: '当前列表没有可刷新的歌曲',
-            duration: 4000,
-          })
-        }
+        const feedback = buildRefreshEmptyFeedback(labels, getLanguage())
+        toast.success(feedback.title, {
+          description: feedback.description,
+          duration: feedback.duration,
+        })
         return
       }
 
@@ -346,34 +329,12 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       void get().fetchArtistCovers()
       reloadCurrentCover()
 
-      const failedPart = summary.failed > 0
-      if (getLanguage() === 'en') {
-        const parts = [
-          `Refreshed ${summary.refreshed} song${summary.refreshed === 1 ? '' : 's'}`,
-          `${summary.covers} cover${summary.covers === 1 ? '' : 's'}`,
-          `${summary.lyrics} lyric set${summary.lyrics === 1 ? '' : 's'}`,
-        ]
-        if (failedPart) parts.push(`${summary.failed} failed`)
-        toast.success(`Refreshed ${labels.en}`, {
-          description: parts.join(' · '),
-          duration: 6000,
-        })
-      } else {
-        const parts = [
-          `刷新 ${summary.refreshed} 首歌曲`,
-          `封面 ${summary.covers} 张`,
-          `歌词 ${summary.lyrics} 份`,
-        ]
-        if (failedPart) parts.push(`${summary.failed} 首失败`)
-        toast.success(`已刷新${labels.zh}`, {
-          description: parts.join(' · '),
-          duration: 6000,
-        })
-      }
-      log(
-        '刷新界面',
-        `${labels.zh}：刷新 ${summary.refreshed} 首，封面 ${summary.covers}，歌词 ${summary.lyrics}`
-      )
+      const feedback = buildRefreshSongPathsFeedback(summary, labels, getLanguage())
+      toast.success(feedback.title, {
+        description: feedback.description,
+        duration: feedback.duration,
+      })
+      log('刷新界面', buildRefreshLogSummary(labels, summary))
     } catch (error) {
       const message = error instanceof Error ? error.message : '刷新失败'
       set({ error: message })

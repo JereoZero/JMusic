@@ -1,0 +1,31 @@
+import { useSongMenuStore } from '../stores/songMenuStore'
+import { toggleMiniLyricsPanel, toggleMiniQueuePanel } from '../stores/miniPanels'
+import { useMiniLyricsStore } from '../stores/miniLyricsStore'
+import { useMiniQueueStore } from '../stores/miniQueueStore'
+import type { Song } from '../types'
+
+export interface MiniSongMenuOptions {
+  /** 点击处的窗口内坐标：用于 HTML 兜底菜单定位与「新建歌单…」浮层的锚点 */
+  x: number
+  y: number
+  /** 「返回主界面」动作（mini 模式下退出回正常主界面） */
+  onBackToMain?: () => void
+  /** Windows 标题栏隐藏后提供的「最小化」动作 */
+  onMinimize?: () => void
+}
+
+/** 原生菜单 / Windows 弹出窗口都失败时，退回窗口内 SongContextMenu */
+export function openMiniFallbackMenu(song: Song | null, options: MiniSongMenuOptions): void {
+  const { x, y, onBackToMain, onMinimize } = options
+  useSongMenuStore.getState().open({
+    songs: song ? [song] : [],
+    x,
+    y,
+    ...(onBackToMain ? { onBackToMain } : {}),
+    ...(onMinimize ? { onMinimize } : {}),
+    onShowMiniQueue: toggleMiniQueuePanel,
+    onToggleMiniLyrics: toggleMiniLyricsPanel,
+    miniLyricsOpen: useMiniLyricsStore.getState().open,
+    miniQueueOpen: useMiniQueueStore.getState().open,
+  })
+}

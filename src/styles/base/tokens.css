@@ -1,0 +1,84 @@
+:root {
+  color-scheme: dark;
+  --primary-color: #f97316;
+  --track-bg: rgba(255, 255, 255, 0.14);
+
+  /* ---- 平面化表面：靠明度差分层，不用渐变和投影 ---- */
+  /* --theme-surface-* 由 useAlbumSurfaceTheme 写到 html；默认值兜底 */
+  --surface-0: var(--theme-surface-0, #0b0b0d);
+  --surface-1: var(--theme-surface-1, #111114);
+  --surface-2: var(--theme-surface-2, #17171b);
+  --surface-3: var(--theme-surface-3, #1e1e23);
+
+  /* ---- 实线边界：平面设计里边界要「看得见」，但保持克制 ---- */
+  --hairline: rgba(255, 255, 255, 0.08);
+  /* ---- 弹窗 / 遮罩：由 useAlbumSurfaceTheme 跟随当前专辑色重写 ---- */
+  --scrim: rgba(9, 9, 12, 0.72);
+  --scrim-soft: rgba(9, 9, 12, 0.35);
+
+  /* ---- 微标签文字色 ---- */
+  --text-3: #71717a;
+
+  /* ============================================================
+     Material 3 / M3 Expressive 设计 token
+     - shape scale：只用这 5 档（8 / 12 / 16 / 24 / 28），不要再出现 14、18、20
+       这类「中间值」—— 尺寸相近的容器圆角却不同，是「圆角别扭」的主要来源
+     - 层级约定：按钮 / 胶囊 / 列表项交互态 = 全圆角；40-48px 缩略图 = 12；
+       网格卡片 = 16；详情头大封面 / 设置卡片 = 24；对话框 / 悬浮面板 / 底栏 = 28
+     - 嵌套约定：内层圆角 ≈ 外层圆角 − 内外间距（例：16px 的行里放 12px 的封面）
+     - motion：emphasized 曲线 + 弹簧回弹，统一转场节奏
+     - color roles：由主题色派生的 tonal container（secondary/primary container）
+     - state layer：hover / focus / pressed 用前景色 8% / 10% / 12% 叠加
+     ============================================================ */
+  --md-shape-xs: 8px;
+  --md-shape-sm: 12px;
+  --md-shape-md: 16px;
+  --md-shape-lg: 24px;
+  --md-shape-xl: 28px;
+
+  --md-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --md-ease-emphasized-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --md-ease-emphasized-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --md-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* 「重力」动效曲线：落体减速（快起慢停）+ 轻微回弹（落地）+ 加速下坠（退场/按下）
+     只作用于 transform / opacity 等合成器属性，不触发布局，几乎不占 CPU */
+  --md-ease-gravity: cubic-bezier(0.22, 1, 0.36, 1);
+  --md-ease-gravity-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  --md-ease-gravity-snap: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --md-ease-gravity-in: cubic-bezier(0.5, 0, 0.75, 0.4);
+
+  --md-dur-short: 150ms;
+  --md-dur-medium: 300ms;
+  --md-dur-long: 500ms;
+  --md-dur-gravity: 420ms;
+
+  /* 主题色 tonal 角色（随 --primary-color 动态变化） */
+  --primary-container: color-mix(in srgb, var(--primary-color) 16%, transparent);
+  --primary-container-strong: color-mix(in srgb, var(--primary-color) 24%, transparent);
+  --on-primary-container: color-mix(in srgb, var(--primary-color) 62%, white);
+
+  /* 状态层不透明度（M3 state layer） */
+  --state-hover: 0.08;
+  --state-focus: 0.1;
+  --state-press: 0.12;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  overscroll-behavior: none;
+}
+
+body {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: var(--surface-0);
+}

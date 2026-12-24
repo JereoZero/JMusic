@@ -1,93 +1,24 @@
 import { create } from 'zustand'
 import { LRUCache } from 'lru-cache'
 import { mutex } from 'async-mutex-lite'
-import { colord } from 'colord'
 import api from '../api'
 import { setSystemMediaArtwork, usePlayerStore } from './playerStore'
 import { useThemeStore } from './themeStore'
-import { vividAccent } from '../config/themes'
 import {
   getCachedCover,
   setCachedCover,
   clearCoverCache,
   getPendingCoverRequest,
 } from '../hooks/useSongCover'
+import { extractColors, NULL_COLORS } from '../utils/coverColors'
+import type { AlbumColors } from '../utils/coverColors'
 
-export interface AlbumColors {
-  lyrics: string | null
-  playerBar: string | null
-  main: string | null
-  sidebar: string | null
-  /** 「亮而纯」的强调色：供主题色的「随专辑」模式使用；灰阶封面为 null */
-  accent: string | null
-}
-
-const NULL_COLORS: AlbumColors = {
-  lyrics: null,
-  playerBar: null,
-  main: null,
-  sidebar: null,
-  accent: null,
-}
+// 保持既有 import 路径兼容：AlbumColors / NULL_COLORS 等从 coverStore 重新导出
+export type { AlbumColors } from '../utils/coverColors'
+export { NULL_COLORS, COLOR_SAMPLE_SIZE } from '../utils/coverColors'
 
 // 颜色缓存：max 30 → 200，减少频繁切歌时的重新提取
 const colorCache = new LRUCache<string, AlbumColors>({ max: 200 })
-
-/** 取色前先缩到 64×64：colorthief 的像素遍历/量化开销与像素数成正比，小图足够代表主色 */
-const COLOR_SAMPLE_SIZE = 64
-
-function buildColorSample(img: HTMLImageElement): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null
-  const width = img.naturalWidth || img.width
-  const height = img.naturalHeight || img.height
-  if (!width || !height) return null
-  try {
-    const canvas = document.createElement('canvas')
-    canvas.width = COLOR_SAMPLE_SIZE
-    canvas.height = COLOR_SAMPLE_SIZE
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return null
-    const crop = Math.min(width, height)
-    const sx = (width - crop) / 2
-    const sy = (height - crop) / 2
-    ctx.drawImage(img, sx, sy, crop, crop, 0, 0, COLOR_SAMPLE_SIZE, COLOR_SAMPLE_SIZE)
-    return canvas
-  } catch {
-    return null
-  }
-}
-
-async function extractColors(coverBase64: string): Promise<AlbumColors> {
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.onload = async () => {
-      try {
-        // colorthief（35.7KB）仅在这里用到，取色发生在**切歌之后**，
-        // 动态 import 让它不进首屏 main chunk
-        const { getColor } = await import('colorthief')
-        const color = await getColor(buildColorSample(img) ?? img)
-        if (!color) {
-          resolve(NULL_COLORS)
-          return
-        }
-        const { r, g, b } = color.rgb()
-        const { h, s } = colord({ r, g, b }).toHsl()
-        resolve({
-          lyrics: colord({ h, s, l: 12 }).toHex(),
-          playerBar: colord({ h, s, l: 7 }).toHex(),
-          main: colord({ h, s, l: 10 }).toHex(),
-          sidebar: colord({ h, s, l: 9 }).toHex(),
-          accent: vividAccent(h, s),
-        })
-      } catch {
-        resolve(NULL_COLORS)
-      }
-    }
-    img.onerror = () => resolve(NULL_COLORS)
-    img.crossOrigin = 'anonymous'
-    img.src = `data:image/jpeg;base64,${coverBase64}`
-  })
-}
 
 async function getColors(songPath: string, coverBase64: string): Promise<AlbumColors> {
   const result = await mutex(songPath, async () => {

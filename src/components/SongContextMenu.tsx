@@ -25,7 +25,7 @@ import { anchorFromElement } from '../utils/anchor'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { cn } from '../utils/cn'
-import { isMacOS } from '../utils/platform'
+import { revealInFileManagerLabel } from '../utils/platform'
 import api from '../api'
 import SongPropertiesDialog from './SongPropertiesDialog'
 
@@ -99,7 +99,7 @@ export default function SongContextMenu() {
     }
   }, [menu, close])
 
-  const revealLabel = isMacOS ? '在访达中显示' : '在资源管理器中显示'
+  const revealLabel = revealInFileManagerLabel()
 
   const menuNode = menu
     ? (() => {

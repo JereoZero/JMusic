@@ -34,6 +34,7 @@ import { createErrorHandler } from './utils/errorHandler'
 import { useDragRegion } from './hooks/useDragRegion'
 import { useBlankAreaContextHint } from './hooks/useBlankAreaContextHint'
 import { useCursorProbe } from './hooks/useCursorProbe'
+import { useFileDropImport } from './hooks/useFileDropImport'
 import { useMiniWindow } from './hooks/useMiniWindow'
 import { useMiniTransition } from './hooks/useMiniTransition'
 import { useEntityNavStore } from './stores/entityNavStore'
@@ -176,9 +177,6 @@ function AppContent() {
   // 视图切换用 transition：新 view chunk 还在加载时保留旧界面并轻微压暗，加载完再丝滑切入
   const [isViewPending, startViewTransition] = useTransition()
   const [viewEnterDir, setViewEnterDir] = useState<'left' | 'right'>('right')
-  const [osDragActive, setOsDragActive] = useState(false)
-  const dropImportQueueRef = useRef<string[]>([])
-  const dropImportRunningRef = useRef(false)
 
   useEffect(() => {
     currentViewRef.current = currentView
@@ -431,73 +429,7 @@ function AppContent() {
   }, [fetchSongsAfterScan])
 
   // 原生文件拖入：歌曲不在主目录时后端会自动将所在文件夹添加为副文件夹，再扫描并刷新曲库
-  const flushDroppedImports = useCallback(async () => {
-    if (dropImportRunningRef.current) return
-    dropImportRunningRef.current = true
-    const reportError = createErrorHandler('导入拖入的歌曲')
-    try {
-      while (dropImportQueueRef.current.length > 0) {
-        const paths = dropImportQueueRef.current.splice(0)
-        try {
-          const result = await api.importDroppedPaths(paths)
-          await fetchSongsAfterScan()
-          const secondary = result.added_secondary_folders.length
-          const ignored = result.ignored_paths.length
-          if (ignored >= paths.length) {
-            toast('没有可导入的音频文件', { description: `已忽略 ${ignored} 项` })
-            continue
-          }
-          const details: string[] = []
-          if (secondary > 0) details.push(`已自动添加 ${secondary} 个副文件夹`)
-          if (ignored > 0) details.push(`已忽略 ${ignored} 项`)
-          if (result.summary.metadata_errors > 0) {
-            details.push(`${result.summary.metadata_errors} 首元数据读取失败`)
-          }
-          toast.success('已导入拖入的内容并刷新曲库', {
-            description: details.length > 0 ? details.join('；') : undefined,
-          })
-        } catch (error) {
-          reportError(error)
-        }
-      }
-    } finally {
-      dropImportRunningRef.current = false
-    }
-  }, [fetchSongsAfterScan])
-
-  useEffect(() => {
-    let cancelled = false
-    let unlisten: (() => void) | null = null
-    const register = async () => {
-      try {
-        const fn = await getCurrentWebview().onDragDropEvent((event) => {
-          if (cancelled) return
-          const payload = event.payload
-          if (payload.type === 'enter' || payload.type === 'over') {
-            setOsDragActive(true)
-          } else if (payload.type === 'leave') {
-            setOsDragActive(false)
-          } else if (payload.type === 'drop') {
-            setOsDragActive(false)
-            if (payload.paths.length > 0) {
-              dropImportQueueRef.current.push(...payload.paths)
-              void flushDroppedImports()
-            }
-          }
-        })
-        if (cancelled) fn()
-        else unlisten = fn
-      } catch (error) {
-        console.error('注册文件拖入监听失败:', error)
-      }
-    }
-    void register()
-    return () => {
-      cancelled = true
-      unlisten?.()
-      setOsDragActive(false)
-    }
-  }, [flushDroppedImports])
+  const { osDragActive } = useFileDropImport({ fetchSongsAfterScan })
 
   useEffect(() => {
     let cancelled = false

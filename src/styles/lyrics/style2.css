@@ -1,0 +1,385 @@
+/* ============================================================
+   沉浸全屏歌词 · 样式2（平面海报版）
+   仅由 LyricsView 的样式2 分支使用；样式3 仍沿用 .lyrics-fx-* 液态特效规则
+   ============================================================ */
+.lyrics-style2-pane {
+  isolation: isolate;
+}
+
+/* 样式2 动态背景：全部只动画 transform/opacity，暂停时冻结，减少动态效果偏好下停用 */
+.lyrics-style2-bg {
+  z-index: 0;
+}
+.lyrics-style2-aurora {
+  position: absolute;
+  border-radius: 9999px;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.lyrics-style2-aurora-a {
+  right: -16vw;
+  top: -24vw;
+  width: 68vw;
+  height: 68vw;
+  animation: lyrics-style2-aurora-a 19s ease-in-out infinite alternate;
+}
+.lyrics-style2-aurora-b {
+  left: -22vw;
+  bottom: -34vw;
+  width: 68vw;
+  height: 68vw;
+  opacity: 0.85;
+  animation: lyrics-style2-aurora-b 24s ease-in-out infinite alternate;
+}
+.lyrics-style2-aurora-c {
+  left: 30vw;
+  top: 12vh;
+  width: 46vw;
+  height: 46vw;
+  opacity: 0.55;
+  animation: lyrics-style2-aurora-c 27s ease-in-out infinite alternate;
+}
+.lyrics-style2-ring {
+  position: absolute;
+  border-radius: 9999px;
+  border-width: 1px;
+  border-style: dashed;
+  pointer-events: none;
+}
+.lyrics-style2-ring-a {
+  right: -9vw;
+  top: 2vh;
+  width: 54vw;
+  height: 54vw;
+  animation: lyrics-style2-spin 78s linear infinite;
+}
+.lyrics-style2-ring-b {
+  right: 5vw;
+  top: 22vh;
+  width: 30vw;
+  height: 30vw;
+  border-style: solid;
+  animation: lyrics-style2-spin-rev 52s linear infinite;
+}
+.lyrics-style2-ring-c {
+  left: -12vw;
+  top: -16vw;
+  width: 34vw;
+  height: 34vw;
+  animation: lyrics-style2-spin 96s linear infinite reverse;
+}
+.lyrics-style2-beam {
+  position: absolute;
+  top: -34vh;
+  width: 11vw;
+  height: 168vh;
+  opacity: 0.1;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.lyrics-style2-beam-a {
+  left: 14vw;
+  animation: lyrics-style2-beam-a 17s ease-in-out infinite alternate;
+}
+.lyrics-style2-beam-b {
+  right: 12vw;
+  width: 8vw;
+  opacity: 0.08;
+  animation: lyrics-style2-beam-b 21s ease-in-out infinite alternate;
+}
+.lyrics-style2-beam-c {
+  left: 46vw;
+  width: 5vw;
+  opacity: 0.07;
+  animation: lyrics-style2-beam-c 25s ease-in-out infinite alternate;
+}
+.lyrics-style2-dots {
+  position: absolute;
+  inset: -8%;
+  opacity: 0.3;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.3) 1px, transparent 1.3px);
+  background-size: 26px 26px;
+  -webkit-mask-image: radial-gradient(66% 64% at 80% 20%, #000 0%, transparent 72%);
+  mask-image: radial-gradient(66% 64% at 80% 20%, #000 0%, transparent 72%);
+  animation: lyrics-style2-dots 26s linear infinite;
+}
+.lyrics-style2-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      112deg,
+      rgba(0, 0, 0, 0.36) 0%,
+      transparent 34%,
+      transparent 68%,
+      rgba(0, 0, 0, 0.3) 100%
+    ),
+    radial-gradient(86% 84% at 50% 50%, transparent 48%, rgba(0, 0, 0, 0.46) 100%);
+}
+[data-lyrics-playing='false'] .lyrics-style2-aurora,
+[data-lyrics-playing='false'] .lyrics-style2-ring,
+[data-lyrics-playing='false'] .lyrics-style2-beam,
+[data-lyrics-playing='false'] .lyrics-style2-dots {
+  animation-play-state: paused;
+}
+@keyframes lyrics-style2-aurora-a {
+  from {
+    transform: translate3d(-4%, -3%, 0) scale(1) rotate(0deg);
+  }
+  to {
+    transform: translate3d(7%, 8%, 0) scale(1.14) rotate(22deg);
+  }
+}
+@keyframes lyrics-style2-aurora-b {
+  from {
+    transform: translate3d(2%, 2%, 0) scale(1) rotate(0deg);
+  }
+  to {
+    transform: translate3d(-8%, -9%, 0) scale(1.18) rotate(-26deg);
+  }
+}
+@keyframes lyrics-style2-aurora-c {
+  from {
+    transform: translate3d(-6%, 4%, 0) scale(0.94);
+    opacity: 0.42;
+  }
+  to {
+    transform: translate3d(8%, -7%, 0) scale(1.16);
+    opacity: 0.68;
+  }
+}
+@keyframes lyrics-style2-spin {
+  from {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+}
+@keyframes lyrics-style2-spin-rev {
+  from {
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+  to {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+@keyframes lyrics-style2-beam-a {
+  from {
+    transform: translate3d(-5vw, -2vh, 0) rotate(22deg);
+  }
+  to {
+    transform: translate3d(9vw, 5vh, 0) rotate(32deg);
+  }
+}
+@keyframes lyrics-style2-beam-b {
+  from {
+    transform: translate3d(6vw, 3vh, 0) rotate(-28deg);
+  }
+  to {
+    transform: translate3d(-8vw, -4vh, 0) rotate(-18deg);
+  }
+}
+@keyframes lyrics-style2-beam-c {
+  from {
+    transform: translate3d(-4vw, 4vh, 0) rotate(11deg);
+  }
+  to {
+    transform: translate3d(6vw, -5vh, 0) rotate(19deg);
+  }
+}
+@keyframes lyrics-style2-dots {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-26px, 26px, 0);
+  }
+}
+
+.lyrics-style2-hero-line {
+  transform-origin: center center;
+  animation: lyrics-style2-hero-in 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes lyrics-style2-hero-in {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.lyrics-style2-hero {
+  display: inline-block;
+  max-width: 100%;
+  color: #ffffff;
+  font-family: var(
+    --hero-font,
+    -apple-system,
+    BlinkMacSystemFont,
+    'SF Pro Display',
+    'Segoe UI Variable Display',
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    sans-serif
+  );
+  font-weight: 400;
+  font-style: normal;
+  font-synthesis: none;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  transform: translateY(var(--hero-y, 0px)) rotate(var(--hero-rotate, 0deg));
+  transform-origin: center center;
+  -webkit-font-smoothing: antialiased;
+}
+
+.lyrics-style2-hero-backdrop {
+  position: absolute;
+  z-index: 0;
+  left: -0.1em;
+  right: -0.1em;
+  top: 0.06em;
+  bottom: 0.02em;
+  border-radius: 0.14em;
+  background: color-mix(in srgb, var(--lyrics-accent) 36%, #0c0c12);
+  pointer-events: none;
+}
+
+[data-hero-variant='b'] .lyrics-style2-hero-backdrop {
+  background: color-mix(in srgb, var(--lyrics-accent) 32%, #0c0c12);
+}
+
+[data-hero-variant='c'] .lyrics-style2-hero-backdrop {
+  background: color-mix(in srgb, var(--lyrics-accent) 28%, #0c0c12);
+}
+
+[data-hero-variant='d'] .lyrics-style2-hero-backdrop {
+  background: color-mix(in srgb, var(--lyrics-accent) 34%, #0c0c12);
+}
+
+.lyrics-style2-hero-echo {
+  z-index: 1;
+  color: transparent;
+  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--lyrics-accent) 72%, #ffffff);
+  opacity: 0.46;
+  transform: translate(-0.035em, 0.04em) rotate(-1deg);
+  transform-origin: center center;
+  pointer-events: none;
+  user-select: none;
+}
+
+[data-hero-variant='b'] .lyrics-style2-hero-echo {
+  -webkit-text-stroke-color: rgba(255, 255, 255, 0.55);
+  transform: translate(0.08em, -0.075em) rotate(1.5deg);
+  opacity: 0.5;
+}
+
+[data-hero-variant='c'] .lyrics-style2-hero-echo {
+  transform: translate(-0.025em, -0.035em) rotate(1.4deg);
+  opacity: 0.4;
+}
+
+[data-hero-variant='d'] .lyrics-style2-hero-echo {
+  -webkit-text-stroke-color: rgba(255, 255, 255, 0.62);
+  transform: translate(0.035em, 0.045em) rotate(-0.8deg);
+  opacity: 0.48;
+}
+
+.lyrics-style2-hero-main {
+  position: relative;
+  z-index: 2;
+  display: block;
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+  text-shadow: 0.055em 0.065em 0 var(--lyrics-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eq-bar,
+  .m3-wave,
+  .skeleton,
+  .animate-card-in,
+  .animate-menu-in,
+  .view-enter,
+  .view-enter-right,
+  .view-enter-left,
+  .lg-cover-pop-play,
+  .lg-cover-pop-pause,
+  .lyrics-style2-hero-line,
+  .mode-fade-out,
+  .mini-mode-enter,
+  .mini-mode-leave,
+  .mode-enter-normal,
+  .crossfade-image-enter,
+  .song-locate-pulse {
+    animation: none !important;
+  }
+  .m3-state,
+  .m3-state::before,
+  .pb-btn,
+  .pb-btn::before,
+  .lyrics-vinyl-shell {
+    transition: none;
+  }
+  .gravity-press,
+  .gravity-press-soft {
+    transition: none !important;
+  }
+  .gravity-press:active:not(:disabled),
+  .gravity-press-soft:active:not(:disabled) {
+    transform: none !important;
+  }
+  .pb-btn.is-flash-a::after,
+  .pb-btn.is-flash-b::after {
+    animation: none;
+  }
+  .lyrics-immersive-enter,
+  .lyrics-immersive-leave,
+  .lyrics-win-enter,
+  .lyrics-win-leave,
+  .lyrics-immersive-bg,
+  .lyrics-immersive-orb,
+  .lyrics-immersive-orb-b,
+  .lyrics-immersive-ring,
+  .lyrics-cover-sheen,
+  .lyrics-vinyl-disc,
+  .lyrics-top-dot-pulse,
+  .lyrics-flat-hero-main,
+  .lyrics-fx-slab,
+  .lyrics-fx-hero-line,
+  .lyrics-fx-ghost-a,
+  .lyrics-fx-ghost-b,
+  .lyrics-fx-ring-spin,
+  .lg-blob,
+  .lg-caustic,
+  .lg-ribbon,
+  .lg-droplet,
+  .lg-droplet-drift,
+  .lg-droplet-drift-reverse,
+  .lg-prism-ring-spin,
+  .lg-live-dot,
+  .lg-cover-sheen,
+  .lyrics-flat-hero-line,
+  .lyrics-style2-aurora,
+  .lyrics-style2-ring,
+  .lyrics-style2-beam,
+  .lyrics-style2-dots,
+  .main-bg-layer-enter {
+    animation: none !important;
+  }
+  .view-shell-pending {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .lyrics-cover-sheen {
+    opacity: 0;
+  }
+}

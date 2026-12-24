@@ -1,0 +1,33 @@
+/* ============================================================
+   低性能笔记本降载：背景模糊半径调低（JS 侧 getBlurPreset），
+   同时压小大面积毛玻璃的 blur 半径、关闭背景淡入动画，滚动时不再反复重绘高成本模糊。
+   ============================================================ */
+html.low-performance .main-bg-layer-enter {
+  animation: none !important;
+}
+
+html.low-performance .main-bg-theme-shell [data-player-bar],
+html.low-performance .main-bg-glass-shell [data-player-bar],
+html.low-performance .main-bg-theme-shell .sidebar-shell:not([data-sidebar-collapsed='true']),
+html.low-performance .main-bg-glass-shell .sidebar-shell:not([data-sidebar-collapsed='true']),
+html.low-performance .main-bg-theme-shell [data-sidebar-lower-surface],
+html.low-performance .main-bg-glass-shell [data-sidebar-lower-surface],
+html.low-performance .main-bg-theme-shell .setting-card,
+html.low-performance .main-bg-glass-shell .setting-card,
+html.low-performance .now-playing-button,
+html.low-performance .theme-overlay {
+  -webkit-backdrop-filter: blur(10px) saturate(125%) !important;
+  backdrop-filter: blur(10px) saturate(125%) !important;
+}
+
+html.low-performance .main-bg-theme-shell .view-search-surface,
+html.low-performance .main-bg-glass-shell .view-search-surface,
+html.low-performance .main-bg-glass-shell .m3-state:hover::before,
+html.low-performance .main-bg-glass-shell .pb-btn:hover::before {
+  -webkit-backdrop-filter: blur(6px) saturate(120%) !important;
+  backdrop-filter: blur(6px) saturate(120%) !important;
+}
+
+html.low-performance .main-background {
+  contain: paint;
+}

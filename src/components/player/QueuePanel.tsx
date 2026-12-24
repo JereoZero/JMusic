@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useShallow } from 'zustand/shallow'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Trash2, ListMusic, Play, Plus, MoreHorizontal, Search } from 'lucide-react'
+import { X, Trash2, ListMusic, Search } from 'lucide-react'
 import type { Song } from '../../types'
 import { usePlayQueueStore, type QueueSnapshot } from '../../stores/playQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -13,109 +13,16 @@ import { useSongMenuStore } from '../../stores/songMenuStore'
 import { anchorFromElement } from '../../utils/anchor'
 import { confirmDialog } from '../../stores/dialogStore'
 import { useEscapeLayer } from '../../hooks/useEscapeLayer'
-import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
 import { toast } from 'sonner'
+import { QueueItem, QUEUE_ROW_HEIGHT } from './QueueItem'
+import { QueueMoreMenu } from './QueueMoreMenu'
 
 interface QueuePanelProps {
   open: boolean
   onClose: () => void
 }
-
-interface QueueItemProps {
-  song: Song
-  index: number
-  isCurrent: boolean
-  primaryColor: string
-  onPlay: (index: number) => void
-  onRemove: (index: number) => void
-  onAddToPlaylist: (song: Song, anchorEl: HTMLElement) => void
-  onContextMenu: (song: Song, e: React.MouseEvent) => void
-}
-
-const QUEUE_ROW_HEIGHT = 62
-
-// 抽 QueueItem 组件并 memo；虚拟列表只渲染可视区，避免大队列全量重渲染
-const QueueItem = memo(function QueueItem({
-  song,
-  index,
-  isCurrent,
-  primaryColor,
-  onPlay,
-  onRemove,
-  onAddToPlaylist,
-  onContextMenu,
-}: QueueItemProps) {
-  return (
-    <div
-      onClick={() => onPlay(index)}
-      data-context-hint
-      onContextMenu={(e) => {
-        e.preventDefault()
-        onContextMenu(song, e)
-      }}
-      className={cn(
-        'm3-state group h-full w-full flex items-center gap-3 px-3 cursor-pointer rounded-[16px]',
-        isCurrent ? 'text-white' : 'hover:text-white'
-      )}
-      style={isCurrent ? { backgroundColor: 'var(--primary-container)' } : undefined}
-    >
-      {/* 序号/播放图标 */}
-      <div className="w-5 flex-shrink-0 flex items-center justify-center">
-        {isCurrent ? (
-          <div className="flex items-center justify-center gap-0.5" aria-hidden="true">
-            <div className="eq-bar" style={{ backgroundColor: primaryColor }} />
-            <div className="eq-bar eq-bar-delay-1" style={{ backgroundColor: primaryColor }} />
-            <div className="eq-bar eq-bar-delay-2" style={{ backgroundColor: primaryColor }} />
-          </div>
-        ) : (
-          <span className="text-xs text-zinc-600 group-hover:hidden tabular-nums">{index + 1}</span>
-        )}
-        {!isCurrent && <Play size={12} className="hidden group-hover:block text-zinc-400" />}
-      </div>
-
-      {/* 歌曲信息 */}
-      <div className="min-w-0 flex-1">
-        <p
-          className={cn('text-[13px] truncate', isCurrent ? 'font-semibold' : 'text-zinc-300')}
-          style={isCurrent ? { color: primaryColor } : undefined}
-        >
-          {song.title}
-        </p>
-        <p className="text-[11px] text-zinc-500 truncate mt-0.5">{song.artist}</p>
-      </div>
-
-      {/* 加入歌单（悬停/聚焦时出现） */}
-      <Tooltip label="加入歌单" align="right">
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            onAddToPlaylist(song, e.currentTarget as HTMLElement)
-          }}
-          className="hit-expand [--hit-expand:4px] m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex-shrink-0"
-          aria-label={`把「${song.title}」加入歌单`}
-        >
-          <Plus size={14} />
-        </button>
-      </Tooltip>
-
-      {/* 删除按钮 */}
-      <Tooltip label="从队列移除" align="right">
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            onRemove(index)
-          }}
-          className="hit-expand [--hit-expand:4px] m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-red-400 flex-shrink-0"
-          aria-label="从队列移除"
-        >
-          <X size={14} />
-        </button>
-      </Tooltip>
-    </div>
-  )
-})
 
 function QueuePanel({ open, onClose }: QueuePanelProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
@@ -309,46 +216,15 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
             </div>
             <div className="flex items-center gap-1">
               {queue.length > 0 && (
-                <div ref={moreRef} className="relative">
-                  <Tooltip label="更多队列操作" align="right">
-                    <button
-                      type="button"
-                      onClick={() => setMoreOpen((v) => !v)}
-                      aria-label="更多队列操作"
-                      aria-haspopup="menu"
-                      aria-expanded={moreOpen}
-                      className="hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-white"
-                    >
-                      <MoreHorizontal size={16} />
-                    </button>
-                  </Tooltip>
-                  {moreOpen && (
-                    <div
-                      role="menu"
-                      aria-label="队列操作"
-                      className="theme-overlay absolute right-0 top-[calc(100%+6px)] z-30 w-48 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={currentIndex < 0 || currentIndex >= queue.length - 1}
-                        onClick={handleClearUpcoming}
-                        className="m3-state w-full flex items-center h-9 px-3 rounded-full text-[13px] text-left text-zinc-200 hover:text-white disabled:opacity-35 disabled:pointer-events-none"
-                      >
-                        清空接下来
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={currentIndex < 0 || queue.length <= 1}
-                        onClick={handleKeepCurrentOnly}
-                        className="m3-state w-full flex items-center h-9 px-3 rounded-full text-[13px] text-left text-zinc-200 hover:text-white disabled:opacity-35 disabled:pointer-events-none"
-                      >
-                        仅保留当前播放
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <QueueMoreMenu
+                  open={moreOpen}
+                  containerRef={moreRef}
+                  onToggle={() => setMoreOpen((v) => !v)}
+                  onClearUpcoming={handleClearUpcoming}
+                  onKeepCurrentOnly={handleKeepCurrentOnly}
+                  disabledClearUpcoming={currentIndex < 0 || currentIndex >= queue.length - 1}
+                  disabledKeepCurrentOnly={currentIndex < 0 || queue.length <= 1}
+                />
               )}
               {queue.length > 0 && (
                 <Tooltip label="清空队列" align="right">

@@ -29,11 +29,13 @@ import type {
   PlayCountSortType,
   DurationSortType,
 } from '../hooks'
-import { APP_CONFIG } from '../config'
 import { RESET_SONG_LIST_SCROLL_EVENT } from '../hooks'
-import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { APP_CONFIG } from '../config'
 import { cn } from '../utils/cn'
 import { getSongListGridColumns, type SongListColumnConfig } from './songListColumns'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { BATCH_BTN_CLASS, BATCH_GRID_BTN_CLASS, getSortIcon } from './songList/songListShared'
+import { SongListSkeleton, ClockIcon, SortButton } from './songList/SongListParts'
 import SongItem from './SongItem'
 import Tooltip from './Tooltip'
 import { prefetchCovers } from '../hooks/useSongCover'
@@ -42,90 +44,6 @@ import { useUiStore } from '../stores/uiStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useSongMenuStore } from '../stores/songMenuStore'
 import { anchorFromElement, type AnchorRect } from '../utils/anchor'
-
-// 批量操作栏按钮：M3 Expressive 胶囊 chip + 状态层
-const BATCH_BTN_CLASS =
-  'm3-state gravity-press-soft flex h-6 items-center gap-1 px-2.5 rounded-full text-[11px] text-zinc-200 hover:text-white'
-
-// 两行操作列里的紧凑按钮：图标在上、短标签在下，宽度与表头 40px 操作列一致
-const BATCH_GRID_BTN_CLASS =
-  'm3-state gravity-press-soft flex h-6 w-full min-w-0 flex-col items-center justify-center gap-[1px] rounded-[8px] px-0 text-[9px] leading-none tracking-[-0.04em] text-zinc-200 hover:text-white whitespace-nowrap'
-
-const SKELETON_ROWS = 12
-
-// 加载骨架屏：首屏 IPC 拉取歌曲期间避免闪现“暂无歌曲”。
-// 用与真实行完全相同的网格（列宽 + mx-2 + song-item 内边距），加载完成时内容不会横向跳动。
-function SongListSkeleton({
-  showHeader,
-  columnConfig,
-}: {
-  showHeader?: boolean
-  columnConfig: SongListColumnConfig
-}) {
-  return (
-    <div className="h-full flex flex-col overflow-hidden">
-      {showHeader && <div className="h-10 border-b border-[color:var(--hairline)] flex-shrink-0" />}
-      <div className="flex-1 overflow-y-auto">
-        {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
-          <div
-            key={i}
-            className="song-item grid items-center mx-2"
-            style={{
-              height: APP_CONFIG.ui.songItemHeight,
-              gridTemplateColumns: getSongListGridColumns(columnConfig),
-              gap: '16px',
-            }}
-          >
-            <div className="flex justify-center">
-              <div className="skeleton w-4 h-3 rounded flex-shrink-0" />
-            </div>
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="skeleton w-10 h-10 rounded-[12px] flex-shrink-0" />
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="skeleton h-3 w-2/5 rounded" />
-                <div className="skeleton h-3 w-1/4 rounded" />
-              </div>
-            </div>
-            <div className="hidden md:block">
-              <div className="skeleton h-3 w-2/3 rounded" />
-            </div>
-            {columnConfig.showPlayCount && (
-              <div className="flex justify-center">
-                <div className="skeleton w-8 h-3 rounded" />
-              </div>
-            )}
-            {columnConfig.showAddToPlaylist && <div />}
-            {columnConfig.showLike && <div />}
-            {columnConfig.showHide && <div />}
-            {columnConfig.showRemove && <div />}
-            <div className="flex justify-center">
-              <div className="skeleton w-8 h-3 rounded" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function ClockIcon({ size }: { size: number }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="12" cy="12" r="10"></circle>
-      <polyline points="12 6 12 12 16 14"></polyline>
-    </svg>
-  )
-}
 
 export interface SongListHandle {
   /** 滚动到指定路径的歌曲（居中显示）并短暂高亮；不存在时返回 false */
@@ -182,44 +100,6 @@ interface SongListProps {
   searchQuery?: string
   /** 隐藏页：右键菜单只保留「恢复」 */
   restoreOnlyContextMenu?: boolean
-}
-
-function getSortIcon(sort?: string) {
-  if (!sort) return null
-  if (sort.includes('-asc')) return '↑'
-  if (sort.includes('-desc')) return '↓'
-  return null
-}
-
-function SortButton({
-  children,
-  onClick,
-  disabled,
-  className,
-  ariaLabel,
-}: {
-  children: React.ReactNode
-  onClick?: () => void
-  disabled?: boolean
-  className?: string
-  ariaLabel?: string
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      className={cn(
-        'flex items-center gap-1.5 text-left transition-colors duration-200 gravity-press-soft',
-        'hover:text-zinc-300',
-        disabled && 'cursor-default opacity-50',
-        className
-      )}
-      onClick={onClick}
-      disabled={disabled}
-    >
-      {children}
-    </button>
-  )
 }
 
 const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(

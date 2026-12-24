@@ -1,0 +1,122 @@
+/* ============================================================
+   M3 state layer：hover / focus-visible / pressed 用前景色叠加，
+   无需为每个控件单独写 hover 背景，过渡更克制统一
+   ============================================================ */
+.m3-state {
+  position: relative;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--md-dur-short) linear,
+    color var(--md-dur-short) linear,
+    border-color var(--md-dur-short) linear,
+    box-shadow var(--md-dur-short) var(--md-ease-emphasized),
+    transform 280ms var(--md-ease-gravity-snap);
+}
+
+.m3-state::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--md-dur-short) linear;
+  z-index: -1;
+}
+
+.m3-state:hover::before {
+  opacity: var(--state-hover);
+}
+
+.m3-state:focus-visible::before {
+  opacity: var(--state-focus);
+}
+
+.m3-state:active::before {
+  opacity: var(--state-press);
+}
+
+.m3-state:disabled {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+/* 小按钮点击热区扩展（029）：视觉尺寸与圆角完全不变，只把透明伪元素向四周外扩。
+   需要按钮本身已有定位（.m3-state / relative / absolute 均可），扩展半径由 --hit-expand 控制，
+   默认 6px；相邻按钮间距较小时按「间距 / 2」把 --hit-expand 调小，避免热区互相覆盖。
+   不要用于 overflow-hidden 或已占用 ::after 的 .pb-btn。
+   029 回归修复：未显式定位的按钮（如样式4字体控件、mini 控件）会让透明伪元素
+   以更外层定位容器为基准铺满整块区域，拦截点击/右键并错误触发悬停提示。
+   这里用零优先级 :where 兜底 position: relative，已有 absolute/fixed/relative 的元素仍以自身为准。 */
+:where(.hit-expand, .hit-expand-y) {
+  position: relative;
+}
+
+.hit-expand::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--hit-expand, 6px));
+  border-radius: inherit;
+}
+
+.hit-proxy {
+  position: absolute;
+  inset: calc(-1 * var(--hit-expand, 6px));
+  border-radius: inherit;
+}
+
+.hit-proxy-y {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(-1 * var(--hit-expand, 6px));
+  bottom: calc(-1 * var(--hit-expand, 6px));
+}
+
+.hit-expand-y::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--hit-expand, 6px)) 0;
+  border-radius: inherit;
+}
+
+/* 侧栏导航项：比通用 .m3-state 更强一点的悬停反馈（图标轻微放大 + 柔和光环），
+   收起 / 展开过程中按钮尺寸和内容都使用同一组过渡参数。 */
+.sidebar-nav-item:hover::before {
+  opacity: 0.14;
+}
+
+.sidebar-nav-item:active::before {
+  opacity: 0.22;
+}
+
+.sidebar-nav-item .sidebar-nav-icon {
+  transition:
+    transform 260ms var(--md-ease-gravity-snap),
+    color 200ms linear,
+    box-shadow 260ms var(--md-ease-emphasized);
+}
+
+.sidebar-nav-item:hover .sidebar-nav-icon {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.sidebar-nav-item:active .sidebar-nav-icon {
+  transform: scale(0.94);
+}
+
+/* 轻量按压反馈：只改 transform（合成器层），配合 .m3-state 的 280ms 回弹过渡；
+   用于图标按钮 / 菜单项 / 小胶囊按钮等没有单独按压态的基础操作。 */
+.gravity-press:not(.m3-state),
+.gravity-press-soft:not(.m3-state) {
+  transition: transform 280ms var(--md-ease-gravity-snap);
+}
+.gravity-press:active:not(:disabled) {
+  transform: scale(0.93);
+}
+.gravity-press-soft:active:not(:disabled) {
+  transform: scale(0.97);
+}

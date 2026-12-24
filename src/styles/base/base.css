@@ -1,0 +1,187 @@
+/* Windows 适配：优先 Segoe UI Variable Text / 微软雅黑，保留原生 ClearType 清晰度；
+   同时开启字偶距，2K / 125% 缩放下中英文混排更均匀。 */
+html.platform-windows body {
+  font-family:
+    'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+  text-rendering: optimizeLegibility;
+  font-kerning: normal;
+  /* 不合成系统不存在的字重，保证落到真实字面 */
+  font-synthesis: none;
+}
+
+/* 微软雅黑只有 Regular / Bold / Light，没有 SemiBold：Windows 下 font-semibold(600)
+   会回退到 Bold(700)，在 2K / 125% 屏幕的小字号中文（播放全部、侧栏选中项、底栏歌名）
+   上笔画挤在一起、边缘发虚。仅把小字号（≤14px）的 semibold 降到 500：中文落到
+   雅黑 Regular，西文落到 Segoe UI Medium；15px 以上的标题保留粗体层级。Mac 不变。 */
+html.platform-windows .font-semibold[class~='text-[9px]'],
+html.platform-windows .font-semibold[class~='text-[10px]'],
+html.platform-windows .font-semibold[class~='text-[11px]'],
+html.platform-windows .font-semibold[class~='text-[12px]'],
+html.platform-windows .font-semibold[class~='text-[13px]'],
+html.platform-windows .font-semibold[class~='text-[14px]'],
+html.platform-windows .font-semibold[class~='text-xs'],
+html.platform-windows .font-semibold[class~='text-sm'],
+html.platform-windows .eyebrow {
+  font-weight: 500;
+}
+
+/* Windows 原生窗口不透明：mini 模式用表面色兜底，避免圆角外出现白底 */
+html.platform-windows.mini-mode,
+html.platform-windows.mini-mode body {
+  background: var(--surface-2);
+}
+
+/* 各视图顶栏的搜索框右对齐：右边距与搜索框下边到顶栏底边的距离保持一致。
+   macOS 主顶栏高 72px、搜索框高 40px，上下各 16px → 右边距 16px。 */
+.view-header.window-controls-safe {
+  padding-right: 16px !important;
+}
+/* 专辑 / 歌单详情顶栏：搜索框高 36px 居中对齐 40px 返回键行（上下各多 2px），
+   底栏 padding-bottom 8px → 搜索框下边到顶栏底边 10px，右边距同为 10px。 */
+.view-subheader.window-controls-safe {
+  padding-right: 10px !important;
+}
+/* 搜索栏圆角 pill 在 Windows / macOS 上使用同一几何，右侧留白只跟随各自顶栏的垂直留白，
+   视觉上让「搜索框右边到窗口右边的距离」≈「搜索框下边到顶栏底边的距离」。 */
+
+/* Windows 去掉原生标题栏：右上角改为界面内自绘 - □ × 窗口按钮。
+   顶栏内容整体下移，空出顶部窗口按钮带；内容行已在按钮下方，不再需要 132px 右侧避让。
+   歌词页 / 沉浸歌词的右上角控件下移避免重叠。 */
+html.platform-windows .window-controls-safe {
+  padding-right: 24px !important;
+}
+/* Windows 顶栏高 92px：顶部 44px 留给右上角窗口按钮（top 4px + 32px 高 + 8px 呼吸），
+   内容行从 y=44px 开始、底部留 8px；40px 高搜索框刚好占满内容行 → 搜索框下边距 8px，
+   主顶栏右边距同步改为 8px（详情顶栏沿用下方 10px 规则）。 */
+html.platform-windows .view-header {
+  height: 92px;
+  padding-top: 44px;
+  padding-bottom: 8px;
+}
+/* Windows 主界面左侧页标题：比 macOS 的 26px Bold 更大一档并减重，
+   避免微软雅黑粗体在中文字符上笔画过厚；macOS 保持原样。 */
+html.platform-windows .view-header-title {
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+html.platform-windows .view-header.window-controls-safe {
+  padding-right: 8px !important;
+}
+html.platform-windows .view-subheader.window-controls-safe {
+  padding-right: 10px !important;
+}
+html.platform-windows .sidebar-shell {
+  padding-top: 12px;
+}
+html.platform-windows .sidebar-shell[data-sidebar-collapsed='true'] {
+  padding-top: 14px;
+}
+html.platform-windows .sidebar-logo-row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+html.platform-windows .sidebar-shell[data-sidebar-collapsed='true'] .sidebar-logo-row {
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-bottom: 12px;
+}
+/* Windows 展开侧栏：Logo 与「我喜欢」之间多留一点呼吸空间 */
+html.platform-windows .sidebar-shell[data-sidebar-collapsed='false'] .sidebar-nav-primary {
+  margin-top: 12px;
+}
+html.platform-windows .view-subheader {
+  padding-top: 44px;
+  padding-bottom: 8px;
+}
+html.platform-windows .view-settings-header {
+  padding-top: 44px;
+  padding-bottom: 8px;
+}
+html.platform-windows .lyrics-normal-top-controls {
+  top: 44px;
+  right: 44px;
+}
+html.platform-windows .lyrics-immersive-top-controls,
+html.platform-windows .lyrics-flat-top-controls {
+  top: 44px;
+}
+html.platform-windows .lyrics-immersive-top-controls.lyrics-fx-top-controls {
+  top: 44px;
+  right: 36px;
+}
+/* 样式3：退出按钮与歌词面板的右上圆角保持 16px 呼吸，不再压在圆角弧线上 */
+.lyrics-immersive-top-controls.lyrics-fx-top-controls {
+  top: 28px;
+  right: 36px;
+}
+html.platform-windows .lyrics-windows-header {
+  margin-top: 24px;
+}
+@media (max-width: 1100px) {
+  html.platform-windows .window-controls-safe input#search-input {
+    width: 12rem;
+  }
+}
+@media (max-width: 1000px) {
+  html.platform-windows .window-controls-safe input#search-input {
+    width: 11rem;
+  }
+}
+
+/* mini 模式：窗口是透明的，页面背景必须跟着透明，圆角之外才能透出桌面
+   （否则整块矩形都会被涂满，就不是「只有一张专辑图」了） */
+html.mini-mode,
+html.mini-mode body {
+  background: transparent;
+}
+
+/* 歌曲列表项 padding：左右 16px + 行外边距 8px = 24px，与表头 px-6 对齐 */
+.song-item {
+  padding: 0.5rem 1rem;
+}
+
+/* 自定义滚动条 —— 视觉细（4px）但热区大（10px），悬停才明显 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  background-clip: content-box;
+  border: 3px solid transparent;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+  background-clip: content-box;
+}
+
+/* Windows WebView2：隐藏经典滚动条两端的小箭头，保持与 macOS 一致的细条 */
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 文字选中 */
+::selection {
+  background: color-mix(in srgb, var(--primary-color) 30%, transparent);
+}
+
+/* 焦点样式 — 使用主题色，随主题切换变化（M3 focus indicator：清晰、不刺眼）
+   注意：不要在这里写 border-radius —— 那会在聚焦瞬间把胶囊/圆角元素压成 4px 方角。
+   现代浏览器的 outline 会自动跟随元素自身的 border-radius。 */
+*:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--primary-color) 85%, transparent);
+  outline-offset: 2px;
+}

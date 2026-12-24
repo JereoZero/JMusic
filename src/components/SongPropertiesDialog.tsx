@@ -8,7 +8,7 @@ import type { SongFileInfo } from '../types/generated/SongFileInfo'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { copyTextToClipboard } from '../utils/clipboard'
 import { formatDuration } from '../utils/format'
-import { isMacOS } from '../utils/platform'
+import { revealInFileManagerLabel } from '../utils/platform'
 
 interface SongPropertiesDialogProps {
   song: Song | null
@@ -86,7 +86,7 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
 
   if (!song) return null
 
-  const revealLabel = isMacOS ? '在访达中显示' : '在资源管理器中显示'
+  const revealLabel = revealInFileManagerLabel()
   const title = info?.title || song.title
   const artist = info?.artist || song.artist
   const album = info?.album || song.album
