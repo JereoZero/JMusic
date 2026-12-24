@@ -221,6 +221,30 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.0.3',
+    date: '2026-12-24',
+    changes: [
+      '修复 macOS 台前调度收起 mini 窗口后，侧边缩略图仍响应鼠标移动 / hover 的问题：窗口失焦时暂停悬停浮层、就近模糊、进度线高亮与提示，重新激活后恢复',
+    ],
+  },
+  {
+    version: 'v1.7.0.2',
+    date: '2026-12-24',
+    changes: [
+      'mini 暂停键与右上角返回键的玻璃边缘改为方向性内描边与受光高光，加深模糊并提高饱和度，更接近桌面小组件的液态玻璃质感',
+      '二级封面栏的放大影响范围放宽、最大尺寸调整为 110px，鼠标所在项两侧的相邻封面同步放大，过渡更柔和自然',
+    ],
+  },
+  {
+    version: 'v1.7.0.1',
+    date: '2026-12-24',
+    changes: [
+      'Windows mini 右键改用软件内样式的独立弹窗菜单，尺寸更大、跟随鼠标位置弹出且不再被 mini 窗口裁切；「加入歌单」在同一弹窗内展开为更大的歌单选择面板',
+      '修复二级封面栏（专辑 / 歌手 / 歌单）悬停放大时封面发虚：放大改为按真实显示尺寸绘制并改用 512px 封面源，Mac 与 Windows 两端均生效',
+      'Mac mini 暂停键 / 返回键补上无原生 Canvas 模糊时的软件高斯模糊兜底，对齐 Windows 端的毛玻璃质感',
+    ],
+  },
+  {
     version: 'v1.7.0',
     date: '2026-12-24',
     changes: [
@@ -1215,6 +1239,30 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.0.3',
+    date: '2026-12-24',
+    changes: [
+      'Fixed the macOS mini window still reacting to mouse hover after Stage Manager tucks it into the sidebar: hover overlays, proximity blur, progress highlight and tooltips are now paused while the window is inactive and resume when it is focused again',
+    ],
+  },
+  {
+    version: 'v1.7.0.2',
+    date: '2026-12-24',
+    changes: [
+      'Refined the glass edges of the mini pause and return buttons with directional inner rims and edge lighting, plus deeper, more saturated blur for a desktop-widget liquid-glass feel',
+      'Widened the hover influence in the entity rail and lowered the peak size to 110px so the covers next to the hovered item swell too, making the transition softer and more natural',
+    ],
+  },
+  {
+    version: 'v1.7.0.1',
+    date: '2026-12-24',
+    changes: [
+      'Windows mini right-click now opens an in-app styled popup menu in a separate frameless window: larger, anchored at the cursor, no longer clipped by the mini window, with Add to Playlist expanding into a larger playlist picker',
+      'Fixed blurry enlarged cover art in the entity rail (albums / artists / playlists) while hovering and scrolling: hover scaling now draws at the actual display size with 512px sources on both macOS and Windows',
+      'Added a software Gaussian blur fallback for the macOS mini play / return buttons when native Canvas filter is unavailable, matching the Windows frosted-glass look',
+    ],
+  },
   {
     version: 'v1.7.0',
     date: '2026-12-24',

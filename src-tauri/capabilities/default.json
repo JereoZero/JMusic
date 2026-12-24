@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "JlocalMusic 默认权限配置：仅允许核心 invoke/listen/emit，前端不直接使用 shell/dialog/fs 插件的 JS API",
   "windows": [
-    "main"
+    "main",
+    "mini-popup"
   ],
   "permissions": [
     "core:default",
@@ -22,6 +23,9 @@
     "core:webview:allow-set-webview-zoom",
     "core:window:allow-set-resizable",
     "core:window:allow-outer-position",
-    "core:window:allow-set-position"
+    "core:window:allow-set-position",
+    "core:webview:allow-create-webview-window",
+    "core:window:allow-show",
+    "core:window:allow-set-focus"
   ]
 }

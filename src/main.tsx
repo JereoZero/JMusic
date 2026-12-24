@@ -46,8 +46,18 @@ initDomTranslation()
 const root = document.getElementById('root')
 if (!root) throw new Error('Root element #root not found in DOM')
 
-ReactDOM.createRoot(root).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-)
+// Windows mini 的右键菜单 / 歌单选择器运行在独立的小弹窗里（?miniPopup=1）：
+// 只加载弹窗组件，不初始化主界面、播放器与庞大的 App 依赖。
+if (new URLSearchParams(window.location.search).has('miniPopup')) {
+  document.documentElement.style.background = '#17171b'
+  document.body.style.background = '#17171b'
+  void import('./components/MiniPopupView').then(({ default: MiniPopupView }) => {
+    ReactDOM.createRoot(root).render(<MiniPopupView />)
+  })
+} else {
+  ReactDOM.createRoot(root).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  )
+}

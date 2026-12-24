@@ -25,8 +25,11 @@ const ACTIVE_COVER_CENTER_OFFSET = 43
 const IDLE_LABEL_BELOW_COVER = 18
 const ACTIVE_LABEL_BELOW_COVER = 20
 /** 鼠标悬停时封面放大到的目标尺寸（Dock 式）；选中项静止尺寸明显小于它 */
-const MAX_HOVER_COVER = 120
-const HOVER_RADIUS = 96
+const MAX_HOVER_COVER = 110
+/** 影响半径放宽，让放大中心两侧的相邻封面也明显鼓起，缩小与中心项的落差 */
+const HOVER_RADIUS = 150
+/** 缩放 / 推开插值的时间常数：略放缓，指针跨条目时过渡更柔和 */
+const HOVER_SETTLE_MS = 60
 
 interface VisibleEntry {
   key: string
@@ -56,7 +59,8 @@ export interface EntityRailProps<T> {
  *
  * - 竖向条目：封面在上、名称在下，不加条目外框；未选中封面保持紧凑小尺寸，
  *   选中项略大并在封面边缘加一圈选中描边；
- * - 鼠标悬停附近时封面按 Dock 式平滑放大（rAF 逐帧插值，最大 120px），名称保持原字号；
+ * - 鼠标悬停附近时封面按 Dock 式平滑放大（rAF 逐帧插值，最大 110px），
+ *   相邻封面也会同步鼓起，形成更自然的连续过渡；名称保持原字号；
  * - 虚拟滚动，只挂载视口附近条目；选中项行高微调时按前缀偏移重新排布；
  * - 接收搜索框关键词过滤，用于在任意详情页定位其他歌手 / 专辑 / 歌单。
  */
@@ -183,7 +187,7 @@ export default function EntityRail<T>({
       const dt = lastTick === null ? 16.7 : Math.min(40, Math.max(4, now - lastTick))
       lastTickRef.current = now
       // 时间常数插值：60Hz / 120Hz 屏的手感一致，不因逐帧系数导致快慢不一
-      const alpha = 1 - Math.exp(-dt / 50)
+      const alpha = 1 - Math.exp(-dt / HOVER_SETTLE_MS)
 
       const states = entries.map((entry) => {
         const active = entry.key === selectedKeyRef.current
@@ -199,7 +203,8 @@ export default function EntityRail<T>({
         }
         let current = scalesRef.current.get(entry.key) ?? 1
         const prevBase = baseCoversRef.current.get(entry.key)
-        if (prevBase !== undefined && prevBase !== baseCover) {
+        const baseChanged = prevBase !== undefined && prevBase !== baseCover
+        if (baseChanged) {
           // 选中态切换导致基准封面尺寸变化时保持当前渲染尺寸连续
           current *= prevBase / baseCover
           current = Math.min(MAX_HOVER_COVER / baseCover, Math.max(1, current))
@@ -213,6 +218,7 @@ export default function EntityRail<T>({
           entry,
           active,
           baseCover,
+          baseChanged,
           current,
           value,
           centerBase,
@@ -277,13 +283,16 @@ export default function EntityRail<T>({
       }
 
       for (let i = 0; i < states.length; i += 1) {
-        const { entry, baseCover, current, value } = states[i]
+        const { entry, baseCover, baseChanged, current, value } = states[i]
         const el = itemElsRef.current.get(entry.key)
         if (!el) continue
-        if (value !== current) {
+        if (value !== current || baseChanged) {
           scalesRef.current.set(entry.key, value)
-          el.style.setProperty('--rail-scale', value.toFixed(4))
-          el.style.setProperty('--rail-scale-inv', (1 / value).toFixed(4))
+          // 直接用布局尺寸承载放大（而不是把 52/68px 的图层用 CSS transform 放大）：
+          // Chromium / WebKit 对带 will-change 的缩放图层可能沿用旧栅格位图放大，
+          // 导致悬停时封面发虚；按真实显示尺寸重排重绘，浏览器始终按当前大小绘制封面。
+          const coverSize = baseCover * value
+          el.style.setProperty('--rail-cover-size', `${coverSize.toFixed(2)}px`)
           el.style.setProperty(
             '--rail-label-shift',
             `${((baseCover * (value - 1)) / 2).toFixed(2)}px`
@@ -340,7 +349,7 @@ export default function EntityRail<T>({
     setScrollTop(0)
   }, [query])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     selectedKeyRef.current = selectedKey
     startScaleLoop()
   }, [selectedKey, startScaleLoop])
@@ -468,8 +477,14 @@ export default function EntityRail<T>({
                           scalesRef.current.set(key, 1)
                           baseCoversRef.current.delete(key)
                           lastShiftRef.current.set(key, '0px')
-                          el.style.setProperty('--rail-scale', '1')
-                          el.style.setProperty('--rail-scale-inv', '1')
+                          const initialCoverScale = active
+                            ? ACTIVE_COVER_SIZE / MAX_HOVER_COVER
+                            : IDLE_COVER_SIZE / MAX_HOVER_COVER
+                          el.style.setProperty('--rail-cover-scale', initialCoverScale.toFixed(4))
+                          el.style.setProperty(
+                            '--rail-scale-inv',
+                            (1 / initialCoverScale).toFixed(4)
+                          )
                           el.style.setProperty('--rail-label-shift', '0px')
                           el.style.setProperty('--rail-shift-y', '0px')
                           const wrapper = wrapperElsRef.current.get(key)
@@ -501,22 +516,24 @@ export default function EntityRail<T>({
                         active ? 'h-[68px] w-[68px]' : 'h-[52px] w-[52px]'
                       )}
                     >
-                      {renderCover(item, active)}
-                      {isPlaying && (
-                        <span
-                          aria-hidden="true"
-                          data-rail-playing-marker
-                          className={cn(
-                            'entity-rail-playing-marker absolute z-10 flex items-center justify-center rounded-full bg-[var(--surface-1)] shadow-[0_2px_6px_rgba(0,0,0,0.45)]',
-                            active ? '-right-1.5 -top-1.5 h-4 w-4' : '-right-1 -top-1 h-3 w-3'
-                          )}
-                        >
+                      <span className="entity-rail-cover-visual absolute left-1/2 top-1/2 flex items-center justify-center">
+                        {renderCover(item, active)}
+                        {isPlaying && (
                           <span
-                            className={cn('rounded-full', active ? 'h-2 w-2' : 'h-1.5 w-1.5')}
-                            style={{ backgroundColor: 'var(--primary-color, #fff)' }}
-                          />
-                        </span>
-                      )}
+                            aria-hidden="true"
+                            data-rail-playing-marker
+                            className={cn(
+                              'entity-rail-playing-marker absolute z-10 flex items-center justify-center rounded-full bg-[var(--surface-1)] shadow-[0_2px_6px_rgba(0,0,0,0.45)]',
+                              active ? '-right-1.5 -top-1.5 h-4 w-4' : '-right-1 -top-1 h-3 w-3'
+                            )}
+                          >
+                            <span
+                              className={cn('rounded-full', active ? 'h-2 w-2' : 'h-1.5 w-1.5')}
+                              style={{ backgroundColor: 'var(--primary-color, #fff)' }}
+                            />
+                          </span>
+                        )}
+                      </span>
                     </span>
                     <span
                       className={cn(

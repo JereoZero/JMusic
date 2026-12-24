@@ -154,7 +154,7 @@ const RailAlbumCover = memo(function RailAlbumCover({
   album: Album
   active: boolean
 }) {
-  const { cover } = useSongCover(album.coverSong.path, 'large', true)
+  const { cover } = useSongCover(album.coverSong.path, 'xlarge', true)
   return (
     <span
       className={cn(
@@ -194,8 +194,8 @@ const RailArtistCover = memo(function RailArtistCover({
   active: boolean
 }) {
   const hasCustomCover = Boolean(customCoverSongPath)
-  const { cover } = useSongCover(artist.coverSong.path, 'large', true)
-  const { cover: customCover } = useSongCover(customCoverSongPath, 'large', hasCustomCover)
+  const { cover } = useSongCover(artist.coverSong.path, 'xlarge', true)
+  const { cover: customCover } = useSongCover(customCoverSongPath, 'xlarge', hasCustomCover)
   const { avatar } = useArtistAvatar(artist.name, !hasCustomCover)
   const image = hasCustomCover ? (customCover ?? cover) : (avatar ?? cover)
   return (

@@ -3262,6 +3262,41 @@ html[data-window-inactive='true'] [class*='lg-'] {
   backdrop-filter: none !important;
 }
 
+/* macOS 台前调度把 mini 窗口收到侧边缩略图后，窗口已失焦但 WebKit 仍可能把鼠标 hover 派发进来。
+   MiniPlayerView 在窗口失焦时挂 data-mini-hover-paused，这里把悬停浮层 / 就近模糊 / 进度线高亮与
+   缩放热区全部停掉，等窗口重新激活后再恢复，避免侧边缩略图跟着鼠标反应或误触隐藏按钮。 */
+html.platform-macos [data-mini-player-root][data-mini-hover-paused='true'] [data-mini-hover-layer],
+html.platform-macos
+  [data-mini-player-root][data-mini-hover-paused='true']
+  [data-mini-control-blur] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+html.platform-macos
+  [data-mini-player-root][data-mini-hover-paused='true']
+  [data-mini-hover-layer]
+  * {
+  pointer-events: none !important;
+}
+html.platform-macos
+  [data-mini-player-root][data-mini-hover-paused='true']
+  [data-mini-resize-handle] {
+  pointer-events: none !important;
+  cursor: default !important;
+}
+html.platform-macos [data-mini-player-root][data-mini-hover-paused='true'] [data-mini-progress] {
+  opacity: 0.4 !important;
+}
+html.platform-macos
+  [data-mini-player-root][data-mini-hover-paused='true']
+  [data-mini-progress]
+  > div {
+  background-color: rgb(255 255 255 / 0.75) !important;
+}
+html.platform-macos[data-window-inactive='true'] [role='tooltip'] {
+  opacity: 0 !important;
+}
+
 /* 歌手 / 专辑 / 歌单二级菜单（左侧封面栏）：细滚动条，避免抢占封面视觉 */
 .entity-rail-row {
   /* 仅选中项切换时 top/height 会变化；平滑过渡让下方条目让位时不硬跳 20px */
@@ -3278,10 +3313,15 @@ html[data-window-inactive='true'] [class*='lg-'] {
 }
 
 .entity-rail-cover {
-  transform: translateZ(0) scale(var(--rail-scale, 1));
-  transform-origin: center center;
-  will-change: transform;
-  backface-visibility: hidden;
+  overflow: visible;
+}
+
+/* 封面视觉层按真实显示尺寸布局（不使用 scale 放大位图），
+   避免 WebView2 / WKWebView 在缩放时复用旧栅格位图导致悬停发糊 */
+.entity-rail-cover-visual {
+  width: var(--rail-cover-size, 52px);
+  height: var(--rail-cover-size, 52px);
+  transform: translate3d(-50%, -50%, 0);
 }
 
 .entity-rail-label {
@@ -3291,9 +3331,7 @@ html[data-window-inactive='true'] [class*='lg-'] {
 }
 
 .entity-rail-playing-marker {
-  transform: scale(var(--rail-scale-inv, 1));
-  transform-origin: center center;
-  will-change: transform;
+  /* 尺寸由封面视觉层的布局尺寸决定，标记本身保持固定像素大小，不再用反向缩放抵消 */
 }
 
 html[data-mac-fullscreen='true'] [data-mac-traffic-pill] {

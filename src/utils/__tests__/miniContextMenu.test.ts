@@ -20,8 +20,10 @@ const menuApi = vi.hoisted(() => ({
 }))
 
 vi.mock('@tauri-apps/api/menu', () => menuApi)
-const platformMock = vi.hoisted(() => ({ isMacOS: false, isWindows: true, isLinux: false }))
+const platformMock = vi.hoisted(() => ({ isMacOS: true, isWindows: false, isLinux: false }))
 vi.mock('../platform', () => platformMock)
+const miniPopupMock = vi.hoisted(() => ({ showMiniPopupSongMenu: vi.fn() }))
+vi.mock('../miniPopup', () => miniPopupMock)
 
 const SONG: Song = {
   id: '1',
@@ -55,8 +57,8 @@ function visibleTexts(items: MockMenuItem[]): string[] {
 describe('showMiniSongMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    platformMock.isMacOS = false
-    platformMock.isWindows = true
+    platformMock.isMacOS = true
+    platformMock.isWindows = false
     localStorage.clear()
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
     usePlayQueueStore.setState({ queue: [], originalQueue: [], currentIndex: -1 })
@@ -68,7 +70,7 @@ describe('showMiniSongMenu', () => {
       playlists: [],
       fetchPlaylists: vi.fn(async () => {}),
     })
-    popupMock.mockResolvedValue(undefined)
+    miniPopupMock.showMiniPopupSongMenu.mockResolvedValue(undefined)
     closeMock.mockResolvedValue(undefined)
     menuApi.MenuItem.new.mockImplementation(async (opts: Record<string, unknown>) => ({
       ...opts,
@@ -86,7 +88,7 @@ describe('showMiniSongMenu', () => {
     }))
   })
 
-  it('原生菜单顺序：显示歌词 / 播放列表 / 分割线 / 加入歌单 / 显示所在文件夹 / 最小化 / 返回主界面', async () => {
+  it('macOS 原生菜单顺序：显示歌词 / 播放列表 / 分割线 / 加入歌单 / 显示所在文件夹 / 最小化 / 返回主界面', async () => {
     const onMinimize = vi.fn()
     const onBackToMain = vi.fn()
 
@@ -101,7 +103,7 @@ describe('showMiniSongMenu', () => {
     expect(items[2]?.item).toBe('Separator')
     expect(visibleTexts(items.slice(3))).toEqual([
       '加入歌单',
-      '在资源管理器中显示',
+      '在访达中显示',
       '最小化',
       '返回主界面',
     ])
@@ -145,19 +147,44 @@ describe('showMiniSongMenu', () => {
     expect(items[items.length - 1]?.id).toBe('back-to-main')
   })
 
-  it('Windows mini 的「加入歌单」直接打开与主界面一致的歌单选择浮层，锚定在点击处', async () => {
-    const openAdd = vi
-      .spyOn(usePlaylistDialogStore.getState(), 'openAdd')
-      .mockImplementation(() => {})
-    await showMiniSongMenu(SONG, { x: 37, y: 91, onBackToMain: vi.fn() })
+  it('Windows mini 不使用系统原生菜单，改用独立弹窗承载软件内自定义菜单与歌单面板', async () => {
+    platformMock.isMacOS = false
+    platformMock.isWindows = true
+    const onBackToMain = vi.fn()
+    const onMinimize = vi.fn()
+    await showMiniSongMenu(SONG, { x: 37, y: 91, onBackToMain, onMinimize })
 
-    const addItem = lastMenuItems().find((item) => item.id === 'add-to-playlist')!
-    expect(addItem.text).toBe('加入歌单')
-    expect(addItem.items).toBeUndefined()
-    addItem.action!()
-    expect(openAdd).toHaveBeenCalledWith([SONG.path], { left: 37, top: 91, right: 37, bottom: 91 })
-    expect(menuApi.Submenu.new).not.toHaveBeenCalled()
-    openAdd.mockRestore()
+    expect(miniPopupMock.showMiniPopupSongMenu).toHaveBeenCalledTimes(1)
+    expect(miniPopupMock.showMiniPopupSongMenu).toHaveBeenCalledWith(SONG, {
+      x: 37,
+      y: 91,
+      onBackToMain,
+      onMinimize,
+    })
+    expect(menuApi.Menu.new).not.toHaveBeenCalled()
+    expect(useSongMenuStore.getState().menu).toBeNull()
+  })
+
+  it('Windows 自定义弹窗创建失败时退回窗口内 SongContextMenu', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    platformMock.isMacOS = false
+    platformMock.isWindows = true
+    miniPopupMock.showMiniPopupSongMenu.mockRejectedValueOnce(new Error('popup failed'))
+    const onMinimize = vi.fn()
+    const onBackToMain = vi.fn()
+    await showMiniSongMenu(SONG, { x: 12, y: 34, onBackToMain, onMinimize })
+
+    const menu = useSongMenuStore.getState().menu
+    expect(menu).not.toBeNull()
+    expect(menu?.songs).toEqual([SONG])
+    expect(menu?.x).toBe(12)
+    expect(menu?.y).toBe(34)
+    expect(menu?.onMinimize).toBe(onMinimize)
+    expect(menu?.onBackToMain).toBe(onBackToMain)
+    expect(typeof menu?.onShowMiniQueue).toBe('function')
+    expect(typeof menu?.onToggleMiniLyrics).toBe('function')
+    expect(menuApi.Menu.new).not.toHaveBeenCalled()
+    errorSpy.mockRestore()
   })
 
   it('macOS 的加入歌单保持原生子菜单：直接列出我喜欢与歌单', async () => {

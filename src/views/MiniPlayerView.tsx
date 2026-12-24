@@ -61,13 +61,22 @@ export const MINI_EXIT_HINT_DELAY_MS = 2500
 /** 鼠标在标题区域停留多久后，若歌名 / 歌手被截断则弹出完整信息 */
 export const MINI_TITLE_TIP_DELAY_MS = 300
 
+/** macOS 窗口当前是否处于可交互的前台状态（未被隐藏 / 失焦） */
+function isMacWindowActive(): boolean {
+  if (typeof document === 'undefined') return true
+  if (document.hidden) return false
+  if (document.documentElement.dataset.windowInactive === 'true') return false
+  return typeof document.hasFocus === 'function' ? document.hasFocus() : true
+}
+
 /** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
 const CONTROL_BTN =
   'm3-state gravity-press flex items-center justify-center rounded-full text-white/90 hover:text-white cursor-pointer'
 
 /**
- * 暂停 / 返回的玻璃叠层：不再加左上角白色高光块（容易显得发白、像贴纸），
- * 改用均匀低透明度的玻璃色 + 细边缘内描边，让预模糊底图自然透出封面颜色。
+ * 暂停 / 返回的玻璃叠层：不加左上角白色高光块（容易显得发白、像贴纸），
+ * 改用低透明度玻璃色 + 方向性边缘内描边（上亮、左次之、右下更弱），
+ * 模拟桌面小组件那种液态玻璃的受光边缘，让预模糊底图自然透出封面颜色。
  */
 function MiniGlassHighlights() {
   return (
@@ -76,9 +85,15 @@ function MiniGlassHighlights() {
       className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
       style={{
         background:
-          'linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.035) 45%, rgba(255,255,255,0.075) 100%)',
-        boxShadow:
-          'inset 0 1px 0 rgba(255,255,255,0.30), inset 0 -1px 0 rgba(255,255,255,0.10), inset 0 0 0 1px rgba(255,255,255,0.035)',
+          'linear-gradient(180deg, rgba(255,255,255,0.075) 0%, rgba(255,255,255,0.018) 46%, rgba(255,255,255,0.055) 100%)',
+        boxShadow: [
+          'inset 0 1px 0.5px rgba(255,255,255,0.52)',
+          'inset 1px 0 0.5px rgba(255,255,255,0.22)',
+          'inset 0 -1px 1px rgba(255,255,255,0.13)',
+          'inset -1px 0 1px rgba(255,255,255,0.08)',
+          'inset 0 0 0 1px rgba(255,255,255,0.045)',
+          'inset 0 -8px 14px rgba(0,0,0,0.12)',
+        ].join(', '),
       }}
     />
   )
@@ -181,30 +196,65 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   // 蒙版圆严格贴合按钮圆角（暂停 44px 半径 22px、返回 28px 半径 14px），不向外扩散模糊光晕。
   // 只在鼠标靠近对应按钮时才亮起该按钮的预模糊层，不再整张封面悬停就同时糊两块。
   const pauseCenterBottom = showLyricsOverlay ? 96 + 22 : 16 + 22
-  const pauseBlurMask = `radial-gradient(circle 22px at 50% calc(100% - ${pauseCenterBottom}px), rgba(0,0,0,1) 0%, rgba(0,0,0,1) 92%, rgba(0,0,0,0.6) 97%, transparent 100%)`
+  const pauseBlurMask = `radial-gradient(circle 22px at 50% calc(100% - ${pauseCenterBottom}px), rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)`
   const returnBlurMask =
-    'radial-gradient(circle 14px at calc(100% - 26px) 26px, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 90%, rgba(0,0,0,0.6) 97%, transparent 100%)'
+    'radial-gradient(circle 14px at calc(100% - 26px) 26px, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)'
   const pauseButtonRef = useRef<HTMLButtonElement>(null)
   const returnButtonRef = useRef<HTMLButtonElement>(null)
   const [nearPause, setNearPause] = useState(false)
   const [nearReturn, setNearReturn] = useState(false)
-  const handleFramePointerMove = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
-    const isNear = (el: HTMLButtonElement | null, extraRadius: number) => {
-      if (!el) return false
-      const rect = el.getBoundingClientRect()
-      if (rect.width <= 0 || rect.height <= 0) return false
-      const cx = rect.left + rect.width / 2
-      const cy = rect.top + rect.height / 2
-      const radius = Math.max(rect.width, rect.height) / 2 + extraRadius
-      const dx = event.clientX - cx
-      const dy = event.clientY - cy
-      return dx * dx + dy * dy <= radius * radius
-    }
-    const pauseNear = isNear(pauseButtonRef.current, 32)
-    const returnNear = isNear(returnButtonRef.current, 28)
-    setNearPause((prev) => (prev === pauseNear ? prev : pauseNear))
-    setNearReturn((prev) => (prev === returnNear ? prev : returnNear))
+  // macOS 台前调度把 mini 收到侧边缩略图后，WebKit 仍可能把鼠标移动 / hover 派发进来。
+  // 此时窗口已经不是 key window；暂停所有悬停反应，等重新激活窗口后再恢复，避免侧边缩略图里
+  // 还跟着鼠标亮控制条 / 触发就近模糊，也避免点击缩略图时误点到隐藏按钮。
+  const [macWindowInactive, setMacWindowInactive] = useState(
+    () => isMacOS && typeof document !== 'undefined' && !isMacWindowActive()
+  )
+  const syncWindowHoverActive = useCallback(() => {
+    if (!isMacOS) return true
+    const active = isMacWindowActive()
+    setMacWindowInactive((prev) => (prev === !active ? prev : !active))
+    return active
   }, [])
+  const handleFramePointerMove = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (!syncWindowHoverActive()) {
+        setNearPause(false)
+        setNearReturn(false)
+        return
+      }
+      const isNear = (el: HTMLButtonElement | null, extraRadius: number) => {
+        if (!el) return false
+        const rect = el.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) return false
+        const cx = rect.left + rect.width / 2
+        const cy = rect.top + rect.height / 2
+        const radius = Math.max(rect.width, rect.height) / 2 + extraRadius
+        const dx = event.clientX - cx
+        const dy = event.clientY - cy
+        return dx * dx + dy * dy <= radius * radius
+      }
+      const pauseNear = isNear(pauseButtonRef.current, 32)
+      const returnNear = isNear(returnButtonRef.current, 28)
+      setNearPause((prev) => (prev === pauseNear ? prev : pauseNear))
+      setNearReturn((prev) => (prev === returnNear ? prev : returnNear))
+    },
+    [syncWindowHoverActive]
+  )
+  useEffect(() => {
+    if (!isMacOS) return
+    const sync = () => {
+      syncWindowHoverActive()
+    }
+    sync()
+    window.addEventListener('focus', sync)
+    window.addEventListener('blur', sync)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.removeEventListener('focus', sync)
+      window.removeEventListener('blur', sync)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [syncWindowHoverActive])
 
   // 进度线走 ref 直接改 DOM：currentTime 每 250ms 由后端进度事件更新一次（不做 CSS 过渡，避免主线程逐帧重算），
   // 订阅进 state 会让整个 mini 视图反复重渲染
@@ -275,10 +325,11 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     setShowFullTitleTip(false)
   }, [clearTitleTipTimer])
   const handleTitleMouseEnter = useCallback(() => {
+    if (!syncWindowHoverActive()) return
     titleHoveredRef.current = true
     setShowFullTitleTip(false)
     scheduleTitleTipCheck()
-  }, [scheduleTitleTipCheck])
+  }, [scheduleTitleTipCheck, syncWindowHoverActive])
   useEffect(() => clearTitleTipTimer, [clearTitleTipTimer])
   // 指针仍停在歌名区域时切歌 / 歌名更新：重新检测截断并刷新完整信息提示，
   // 不能只隐藏提示，否则 mouseenter 不会再次触发，悬停显示会消失
@@ -301,6 +352,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     }
   }, [])
   const handleMiniMouseEnter = useCallback(() => {
+    if (!syncWindowHoverActive()) return
     clearExitHintTimer()
     setShowExitHint(false)
     if (!onExit) return
@@ -308,7 +360,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
       exitHintTimerRef.current = null
       setShowExitHint(true)
     }, MINI_EXIT_HINT_DELAY_MS)
-  }, [clearExitHintTimer, onExit])
+  }, [clearExitHintTimer, onExit, syncWindowHoverActive])
   const handleMiniMouseLeave = useCallback(() => {
     clearExitHintTimer()
     setShowExitHint(false)
@@ -317,11 +369,25 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     setNearReturn(false)
   }, [clearExitHintTimer, hideFullTitleTip])
   useEffect(() => clearExitHintTimer, [clearExitHintTimer])
+  // 窗口失焦 / 被台前调度收回时把所有悬停状态清空：恢复后必须重新移动鼠标才会触发，
+  // 不会残留上一次悬停时的控制条、就近模糊或「双击返回」提示。
+  useEffect(() => {
+    if (!macWindowInactive) return
+    clearExitHintTimer()
+    setShowExitHint(false)
+    setNearPause(false)
+    setNearReturn(false)
+    titleHoveredRef.current = false
+    clearTitleTipTimer()
+    setShowFullTitleTip(false)
+  }, [macWindowInactive, clearExitHintTimer, clearTitleTipTimer])
 
   return (
     <div
       className="relative h-screen w-screen select-none overflow-hidden bg-transparent"
       data-drag-region
+      data-mini-player-root
+      data-mini-hover-paused={macWindowInactive ? 'true' : undefined}
       onContextMenu={handleContextMenu}
     >
       {/* 专辑框：固定正方形，位于窗口顶部；悬浮控制 / 歌词 / 进度线都在框内 */}
@@ -421,6 +487,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
 
         {/* hover 才出现的浮层：上=歌名 + 展开，下=播放控制 */}
         <div
+          data-mini-hover-layer
           className={cn(
             'pointer-events-none absolute inset-0 z-10 flex flex-col justify-between',
             'bg-gradient-to-b from-black/60 via-black/10 to-black/70',
@@ -456,15 +523,20 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             </div>
             {onExit && (
               <div className="flex items-center gap-1.5">
-                <Tooltip label="返回正常模式" side="bottom" align="right">
+                <Tooltip
+                  label="返回正常模式"
+                  side="bottom"
+                  align="right"
+                  disabled={macWindowInactive}
+                >
                   <button
                     type="button"
                     onClick={onExit}
                     ref={returnButtonRef}
                     className={cn(
                       CONTROL_BTN,
-                      'hit-expand [--hit-expand:3px] pointer-events-auto relative h-7 w-7 border border-white/25 bg-white/[0.06]',
-                      'shadow-[0_8px_20px_rgba(0,0,0,0.34)]'
+                      'hit-expand [--hit-expand:3px] pointer-events-auto relative h-7 w-7 bg-black/10',
+                      'shadow-[0_10px_24px_rgba(0,0,0,0.44),0_2px_6px_rgba(0,0,0,0.30)]'
                     )}
                     aria-label="返回正常模式"
                   >
@@ -490,6 +562,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               description={modeMeta.description}
               descriptionDelay={500}
               side="top"
+              disabled={macWindowInactive}
             >
               <button
                 type="button"
@@ -509,7 +582,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 <PlayModeIcon mode={playMode} size={17} />
               </button>
             </Tooltip>
-            <Tooltip label="上一首" side="top">
+            <Tooltip label="上一首" side="top" disabled={macWindowInactive}>
               <button
                 type="button"
                 onClick={() => void playPrev()}
@@ -522,15 +595,15 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 <SkipBack size={18} fill="currentColor" />
               </button>
             </Tooltip>
-            <Tooltip label={isPlaying ? '暂停' : '播放'} side="top">
+            <Tooltip label={isPlaying ? '暂停' : '播放'} side="top" disabled={macWindowInactive}>
               <button
                 type="button"
                 ref={pauseButtonRef}
                 onClick={() => void togglePlay()}
                 className={cn(
                   CONTROL_BTN,
-                  'pointer-events-auto relative h-11 w-11 border border-white/25 bg-white/[0.05]',
-                  'shadow-[0_8px_22px_rgba(0,0,0,0.36)]'
+                  'pointer-events-auto relative h-11 w-11 bg-black/10',
+                  'shadow-[0_12px_28px_rgba(0,0,0,0.46),0_2px_6px_rgba(0,0,0,0.30)]'
                 )}
                 aria-label={isPlaying ? '暂停' : '播放'}
               >
@@ -542,7 +615,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 )}
               </button>
             </Tooltip>
-            <Tooltip label="下一首" side="top">
+            <Tooltip label="下一首" side="top" disabled={macWindowInactive}>
               <button
                 type="button"
                 onClick={() => void playNext()}
@@ -555,7 +628,11 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 <SkipForward size={18} fill="currentColor" />
               </button>
             </Tooltip>
-            <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'} side="top">
+            <Tooltip
+              label={isLiked ? '取消喜欢' : '添加到喜欢'}
+              side="top"
+              disabled={macWindowInactive}
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -635,6 +712,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
 
         {/* 细进度线：常驻，默认压低亮度避免抢封面；鼠标进入专辑框附近时恢复清晰 */}
         <div
+          data-mini-progress
           className={cn(
             'pointer-events-none absolute inset-x-3 bottom-2 z-20 h-[3px] overflow-hidden rounded-full bg-white/10',
             'opacity-40 transition-opacity duration-300 ease-out group-hover:opacity-100'
@@ -667,7 +745,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 {queue.length} 首
               </span>
             </div>
-            <Tooltip label="隐藏正在播放列表" side="top" align="right">
+            <Tooltip label="隐藏正在播放列表" side="top" align="right" disabled={macWindowInactive}>
               <button
                 type="button"
                 data-no-drag
