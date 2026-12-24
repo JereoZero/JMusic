@@ -22,7 +22,8 @@ export default function HiddenView() {
   const {
     songs,
     isLoading,
-    refreshAll,
+    isRefreshing,
+    refreshSongPaths,
     likedPaths,
     hiddenPaths,
     toggleLike,
@@ -32,9 +33,10 @@ export default function HiddenView() {
     useShallow((s) => ({
       songs: s.songs,
       isLoading: s.isLoading,
+      isRefreshing: s.isRefreshing,
       likedPaths: s.likedPaths,
       hiddenPaths: s.hiddenPaths,
-      refreshAll: s.refreshAll,
+      refreshSongPaths: s.refreshSongPaths,
       toggleLike: s.toggleLike,
       toggleHidden: s.toggleHidden,
       batchToggleHidden: s.batchToggleHidden,
@@ -71,6 +73,11 @@ export default function HiddenView() {
   // 稳定引用，避免破坏 SongItem 的 memo
   const handleToggleLike = useCallback((path: string) => toggleLike(path, true), [toggleLike])
 
+  const handleRefresh = useCallback(() => {
+    const paths = songs.filter((song) => hiddenPaths.has(song.path)).map((song) => song.path)
+    void refreshSongPaths(paths, { zh: '「已隐藏」', en: 'Hidden Songs' })
+  }, [songs, hiddenPaths, refreshSongPaths])
+
   return (
     <div className="h-full flex flex-col select-none">
       <ViewHeader
@@ -79,8 +86,8 @@ export default function HiddenView() {
         totalCount={hiddenSongs.length}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
-        onRefresh={refreshAll}
-        isLoading={isLoading}
+        onRefresh={handleRefresh}
+        isLoading={isLoading || isRefreshing}
         onLocateCurrent={locateCurrent}
         locateTooltip="定位到正在播放的歌曲"
       />

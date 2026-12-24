@@ -221,6 +221,15 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.2.1',
+    date: '2026-12-24',
+    changes: [
+      '刷新改为按当前界面各自范围刷新：我喜欢、已隐藏、播放历史、专辑、歌手、歌单及详情只重新提取当前范围内歌曲的标签、封面（专辑图）与歌词统计；「本地」仍重新扫描本地音乐文件夹',
+      '专辑 / 歌手 / 歌单详情页在搜索框左侧新增刷新按钮，右下角提示对应界面名称与刷新的歌曲、封面、歌词数量',
+      '歌单卡片悬停时不再显示右上角重命名 / 删除图标，统一通过右键菜单操作',
+    ],
+  },
+  {
     version: 'v1.7.2',
     date: '2026-12-24',
     changes: [
@@ -1362,6 +1371,15 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.2.1',
+    date: '2026-12-24',
+    changes: [
+      'Refresh now follows each view’s own scope: Liked, Hidden, Play History, Albums, Artists, and Playlists (including details) re-extract metadata, covers (album art), and lyric counts only for songs in that view; Local still rescans the local music folder',
+      'Added a refresh button left of the search box on album, artist, and playlist detail pages, with a bottom-right toast naming the refreshed view and the number of songs, covers, and lyrics',
+      'Playlist cards no longer show rename / delete icons on hover; use the right-click context menu instead',
+    ],
+  },
   {
     version: 'v1.7.2',
     date: '2026-12-24',

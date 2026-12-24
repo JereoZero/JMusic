@@ -289,6 +289,7 @@ fn main() {
             commands::toggle_like,
             commands::clear_liked_songs,
             commands::scan_folder,
+            commands::refresh_songs_metadata,
             // 播放控制
             commands::play_song,
             commands::pause_song,
@@ -327,6 +328,7 @@ fn main() {
             // 歌单
             commands::get_playlists,
             commands::get_playlist_songs,
+            commands::get_playlist_song_paths,
             commands::get_playlists_for_song,
             commands::create_playlist,
             commands::rename_playlist,

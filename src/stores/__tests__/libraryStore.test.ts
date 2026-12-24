@@ -492,6 +492,66 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     )
   })
 
+  it('refreshSongPaths 只刷新传入路径（去重），并提示对应界面刷新数量', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const { toast } = await import('sonner')
+    const invokeMock = vi.mocked(invoke)
+    const before = createMockSong({ id: '1', path: '/music/a.mp3', title: 'A' })
+    const updated = createMockSong({ id: '1', path: '/music/a.mp3', title: 'A Refreshed' })
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'refresh_songs_metadata') {
+        return {
+          success: true,
+          data: { requested: 2, refreshed: 2, failed: 0, covers: 1, lyrics: 1 },
+        } as never
+      }
+      if (cmd === 'get_songs') return { success: true, data: [updated] } as never
+      if (cmd === 'get_artist_covers') return { success: true, data: {} } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    useLibraryStore.setState({ songs: [before], isLoading: false })
+
+    await useLibraryStore
+      .getState()
+      .refreshSongPaths(['/music/a.mp3', '/music/a.mp3', '/music/b.mp3'], {
+        zh: '「我喜欢」',
+        en: 'Liked Songs',
+      })
+
+    expect(invokeMock).toHaveBeenCalledWith('refresh_songs_metadata', {
+      paths: ['/music/a.mp3', '/music/b.mp3'],
+    })
+    expect(invokeMock).not.toHaveBeenCalledWith('scan_folder', expect.anything())
+    expect(useLibraryStore.getState().songs.map((song) => song.title)).toEqual(['A Refreshed'])
+    expect(useLibraryStore.getState().isRefreshing).toBe(false)
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
+      '已刷新「我喜欢」',
+      expect.objectContaining({
+        description: '刷新 2 首歌曲 · 封面 1 张 · 歌词 1 份',
+      })
+    )
+  })
+
+  it('refreshSongPaths 空列表时不调用后端刷新，并提示没有可刷新的歌曲', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const { toast } = await import('sonner')
+    const invokeMock = vi.mocked(invoke)
+    invokeMock.mockClear()
+
+    const { useLibraryStore } = await import('../libraryStore')
+    useLibraryStore.setState({ isLoading: false })
+    await useLibraryStore.getState().refreshSongPaths([], { zh: '「歌单」', en: 'Playlists' })
+
+    expect(invokeMock).not.toHaveBeenCalled()
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
+      '已刷新「歌单」',
+      expect.objectContaining({ description: '当前列表没有可刷新的歌曲' })
+    )
+  })
+
   it('没有新增/更新时仍给出封面与歌词数量反馈', async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const { toast } = await import('sonner')

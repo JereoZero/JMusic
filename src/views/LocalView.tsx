@@ -18,6 +18,7 @@ export default function LocalView() {
   const {
     songs,
     isLoading,
+    isRefreshing,
     refreshAll,
     likedPaths,
     hiddenPaths,
@@ -30,6 +31,7 @@ export default function LocalView() {
     useShallow((s) => ({
       songs: s.songs,
       isLoading: s.isLoading,
+      isRefreshing: s.isRefreshing,
       likedPaths: s.likedPaths,
       hiddenPaths: s.hiddenPaths,
       playCounts: s.playCounts,
@@ -94,7 +96,7 @@ export default function LocalView() {
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         onRefresh={refreshAll}
-        isLoading={isLoading}
+        isLoading={isLoading || isRefreshing}
         onLocateCurrent={locateCurrent}
         locateTooltip="定位到正在播放的歌曲"
         actions={

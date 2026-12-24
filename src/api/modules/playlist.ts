@@ -12,6 +12,15 @@ export async function getPlaylistSongs(playlistId: string): Promise<Song[]> {
   return (await invokeApi<Song[]>('get_playlist_songs', { playlistId })) ?? []
 }
 
+/** 获取歌单歌曲路径（不传 playlistId 返回全部歌单去重后的歌曲路径；刷新歌单界面用） */
+export async function getPlaylistSongPaths(playlistId?: string): Promise<string[]> {
+  return (
+    (await invokeApi<string[]>('get_playlist_song_paths', {
+      playlistId: playlistId ?? null,
+    })) ?? []
+  )
+}
+
 /** 返回包含指定歌曲的歌单 ID 列表（按歌单最近更新排序） */
 export async function getPlaylistsForSong(path: string): Promise<string[]> {
   return (await invokeApi<string[]>('get_playlists_for_song', { path })) ?? []

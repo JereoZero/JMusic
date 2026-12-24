@@ -26,7 +26,8 @@ export default function LikedView() {
   const {
     songs,
     isLoading,
-    refreshAll,
+    isRefreshing,
+    refreshSongPaths,
     likedPaths,
     hiddenPaths,
     toggleLike,
@@ -37,9 +38,10 @@ export default function LikedView() {
     useShallow((s) => ({
       songs: s.songs,
       isLoading: s.isLoading,
+      isRefreshing: s.isRefreshing,
       likedPaths: s.likedPaths,
       hiddenPaths: s.hiddenPaths,
-      refreshAll: s.refreshAll,
+      refreshSongPaths: s.refreshSongPaths,
       toggleLike: s.toggleLike,
       toggleHidden: s.toggleHidden,
       batchToggleLike: s.batchToggleLike,
@@ -79,6 +81,12 @@ export default function LikedView() {
     if (startSong) playSong(startSong, filteredAndSortedSongs, 'liked')
   }, [playSong, filteredAndSortedSongs, playMode, currentSongPath])
 
+  // 「我喜欢」刷新：只刷新喜欢列表里这些歌曲的标签 / 封面 / 歌词，不重扫整个曲库
+  const handleRefresh = useCallback(() => {
+    const paths = songs.filter((song) => likedPaths.has(song.path)).map((song) => song.path)
+    void refreshSongPaths(paths, { zh: '「我喜欢」', en: 'Liked Songs' })
+  }, [songs, likedPaths, refreshSongPaths])
+
   return (
     <div className="h-full flex flex-col select-none">
       <ViewHeader
@@ -87,8 +95,8 @@ export default function LikedView() {
         totalCount={likedSongs.length}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
-        onRefresh={refreshAll}
-        isLoading={isLoading}
+        onRefresh={handleRefresh}
+        isLoading={isLoading || isRefreshing}
         onLocateCurrent={locateCurrent}
         locateTooltip="定位到正在播放的歌曲"
         actions={

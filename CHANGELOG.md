@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.7.2.1 (2026-12-24)
+
+> 刷新按界面各自范围执行并在右下角反馈歌曲 / 封面 / 歌词数量；专辑、歌手、歌单详情补充搜索左侧刷新按钮；歌单卡片悬停不再显示重命名 / 删除图标。
+
+### 🔄 按界面范围刷新
+- Rust 新增 `scanner::refresh_song_metadata` 与命令 `refresh_songs_metadata`：只对传入路径强制重新提取标签 / 内嵌封面（不按 mtime 跳过、不遍历文件夹、不清理库记录），写回 `songs` 并重新统计封面与 `get_lyrics` 可获取的歌词数，返回 `RefreshSummary { requested, refreshed, failed, covers, lyrics }`
+- 新增命令 `get_playlist_song_paths`（可按歌单 ID 限定）与前端 API `getPlaylistSongPaths`；`RefreshSummary` 类型生成至 `src/types/generated/RefreshSummary.ts`
+- `libraryStore.refreshSongPaths(paths, labels)`：去重后调用 `refresh_songs_metadata`，清空封面缓存并调用 `refreshLyricsCache()` 触发歌词页 / 底栏歌词重新读取，重新拉取 `get_songs`，右下角 toast 显示「已刷新{界面}」及「刷新 N 首歌曲 · 封面 X 张 · 歌词 Y 份」，英文界面同步英文提示；空列表不调用后端
+- 界面作用域：`LikedView` 刷新喜欢列表内歌曲；`HiddenView` 刷新隐藏歌曲；`HistoryView` 刷新历史歌曲后重载历史；`AlbumsView` 列表刷新当前模式可见歌曲，专辑 / 歌手详情只刷新该实体歌曲；`PlaylistsView` 列表刷新全部歌单歌曲，详情只刷新当前歌单并重载曲目；`LocalView` 保持 `refreshAll` 重新扫描本地文件夹
+- `AlbumsView` 的 `EntityDetail` 与 `PlaylistsView` 的 `PlaylistDetail` 在搜索框左侧新增刷新按钮（带旋转加载态与禁用），与主视图「刷新在搜索左侧」保持一致
+- `lyricsCache.refreshLyricsCache()` 递增刷新版本并通知订阅者，`useCurrentLyricLine` 与 `LyricsView` 重新加载当前歌曲歌词
+
+### 🧹 歌单卡片操作调整
+- 移除 `PlaylistCard` 悬停时右上角的重命名 / 删除图标及对应 `CARD_ACTION_BTN`、`handleDeletePlaylistClick`；卡片操作统一走右键菜单，歌单详情信息头内的重命名 / 删除按钮保留
+
+### ✅ 验证
+- `npm run check` 通过；`cargo check` 通过；类型重新生成通过
+- 新增 / 更新测试：`libraryStore.test.ts` 覆盖 `refreshSongPaths` 去重、toast 数量与空列表；`LikedView.test.tsx` 覆盖点击刷新只刷新喜欢歌曲；`PlaylistsView.test.tsx` 改为校验卡片无悬停操作图标、右键删除与详情刷新按钮
+- 版本升级至 1.7.2.1
+
 ## v1.7.2 (2026-12-24)
 
 > 「我喜欢」与「本地」的「播放全部」按钮从标题左侧移回顶栏右侧工具组；优化 Windows mini 小窗右键菜单响应速度。

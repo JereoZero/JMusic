@@ -613,6 +613,20 @@ pub async fn clear_liked_songs(db: State<'_, Database>) -> Result<ApiResponse<us
     }
 }
 
+/// 按路径子集强制刷新歌曲元数据 / 封面 / 歌词统计（各界面内「刷新」使用）。
+///
+/// 只刷新给定路径、不扫描整个文件夹，也不新增/删除曲库记录。
+#[tauri::command]
+pub async fn refresh_songs_metadata(
+    db: State<'_, Database>,
+    paths: Vec<String>,
+) -> Result<ApiResponse<crate::scanner::RefreshSummary>, String> {
+    match crate::scanner::refresh_song_metadata(&db, &paths).await {
+        Ok(summary) => Ok(ApiResponse::ok(summary)),
+        Err(e) => Ok(ApiResponse::err(e.to_string())),
+    }
+}
+
 /// 取消当前正在进行的扫描（协作式，扫描器会在下一个检查点尽快退出）。
 #[tauri::command]
 pub fn cancel_scan() -> ApiResponse<()> {

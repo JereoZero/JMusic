@@ -43,6 +43,18 @@ pub async fn get_playlist_songs(
     }
 }
 
+/// 获取歌单歌曲路径（刷新歌单界面时用；不传 playlist_id 返回全部歌单的去重路径）。
+#[tauri::command]
+pub async fn get_playlist_song_paths(
+    db: State<'_, Database>,
+    playlist_id: Option<String>,
+) -> Result<ApiResponse<Vec<String>>, String> {
+    match db.get_playlist_song_paths(playlist_id.as_deref()).await {
+        Ok(paths) => Ok(ApiResponse::ok(paths)),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
 /// 返回包含指定歌曲的歌单 ID 列表（用于「正在播放」快捷定位所在歌单）。
 #[tauri::command]
 pub async fn get_playlists_for_song(

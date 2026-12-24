@@ -1846,6 +1846,31 @@ impl Database {
         Ok(songs)
     }
 
+    /// 获取歌单内歌曲路径（可按 playlist_id 限定；None 返回全部歌单去重后的歌曲路径）。
+    pub async fn get_playlist_song_paths(
+        &self,
+        playlist_id: Option<&str>,
+    ) -> Result<Vec<String>, DatabaseError> {
+        let paths = if let Some(id) = playlist_id {
+            sqlx::query_scalar::<_, String>(
+                r#"
+                SELECT DISTINCT ps.path
+                FROM playlist_songs ps
+                JOIN playlists p ON p.id = ps.playlist_id
+                WHERE ps.playlist_id = ?
+                "#,
+            )
+            .bind(id)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_scalar::<_, String>("SELECT DISTINCT path FROM playlist_songs")
+                .fetch_all(&self.pool)
+                .await?
+        };
+        Ok(paths)
+    }
+
     /// 查询包含指定歌曲的歌单 ID 列表（按歌单最近更新排序），用于「正在播放」定位歌单。
     pub async fn get_playlists_containing_song(
         &self,

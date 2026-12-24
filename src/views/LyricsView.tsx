@@ -14,7 +14,7 @@ import {
   EyeOff,
   ListPlus,
 } from 'lucide-react'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { usePlayerStore } from '../stores/playerStore'
 import { useCoverStore } from '../stores/coverStore'
@@ -37,7 +37,12 @@ import { useEntityNavStore } from '../stores/entityNavStore'
 import { albumKeyOfSong } from '../utils/albums'
 import { artistKeyOfName, parseArtists } from '../utils/artists'
 import { ensureReadableAccent, getOnPrimary } from '../config/themes'
-import { getCachedLyricSource, loadLyricSource } from '../utils/lyricsCache'
+import {
+  getCachedLyricSource,
+  getLyricsRefreshRevision,
+  loadLyricSource,
+  subscribeLyricsRefresh,
+} from '../utils/lyricsCache'
 import LyricParser from 'lrc-file-parser'
 import { createErrorHandler } from '../utils/errorHandler'
 import { cn } from '../utils/cn'
@@ -160,6 +165,11 @@ interface LyricLine {
 
 export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewProps) {
   const currentSong = usePlayerStore((state) => state.currentSong)
+  const lyricsRevision = useSyncExternalStore(
+    subscribeLyricsRefresh,
+    getLyricsRefreshRevision,
+    getLyricsRefreshRevision
+  )
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const seek = usePlayerStore((state) => state.seek)
   const togglePlay = usePlayerStore((state) => state.togglePlay)
@@ -575,7 +585,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       })
 
     return cleanup
-  }, [currentSong?.path, currentSong?.title])
+  }, [currentSong?.path, currentSong?.title, lyricsRevision])
 
   // 直接操作 DOM 应用 transform，绕过 React state 渲染时序
   // 避免 setContentOffset 后 style 不立即生效导致 transition 动画丢失

@@ -106,4 +106,19 @@ describe('LikedView 播放全部', () => {
     expect(screen.queryByTestId('view-header-leading-actions')).toBeNull()
     expect(right).toContainElement(playAll)
   })
+
+  it('点击刷新只刷新喜欢列表里的歌曲路径', () => {
+    const original = useLibraryStore.getState().refreshSongPaths
+    const refreshSpy = vi.fn().mockResolvedValue(undefined)
+    useLibraryStore.setState({ refreshSongPaths: refreshSpy })
+
+    render(<LikedView />)
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+
+    expect(refreshSpy).toHaveBeenCalledWith([S1.path, S2.path], {
+      zh: '「我喜欢」',
+      en: 'Liked Songs',
+    })
+    useLibraryStore.setState({ refreshSongPaths: original })
+  })
 })

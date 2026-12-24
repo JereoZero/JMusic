@@ -49,8 +49,32 @@ export function prefetchLyrics(path: string | undefined): void {
   void loadLyricSource(path).catch(() => {})
 }
 
+let lyricsRevision = 0
+const refreshListeners = new Set<() => void>()
+
+/** 订阅「歌词缓存被整体刷新」事件（供歌词页 / 底栏歌词重新加载当前歌曲） */
+export function subscribeLyricsRefresh(listener: () => void): () => void {
+  refreshListeners.add(listener)
+  return () => {
+    refreshListeners.delete(listener)
+  }
+}
+
+export function getLyricsRefreshRevision(): number {
+  return lyricsRevision
+}
+
+/** 手动刷新后清空歌词缓存并通知所有歌词消费方重新读取（.lrc / 内嵌歌词变更后生效） */
+export function refreshLyricsCache(): void {
+  rawCache.clear()
+  inflight.clear()
+  lyricsRevision += 1
+  refreshListeners.forEach((listener) => listener())
+}
+
 /** 仅供测试重置缓存状态 */
 export function resetLyricsCacheForTests(): void {
   rawCache.clear()
   inflight.clear()
+  lyricsRevision = 0
 }

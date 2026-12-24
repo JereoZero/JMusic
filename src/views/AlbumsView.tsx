@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/shallow'
-import { ChevronLeft, ChevronRight, Disc3, Play, Search, Users, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Disc3, Play, RefreshCw, Search, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePlayerStore } from '../stores/playerStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
@@ -479,6 +479,9 @@ interface DetailProps {
   likedPaths: Set<string>
   hiddenPaths: Set<string>
   onBack: () => void
+  /** 刷新当前专辑 / 歌手的曲目信息与封面 */
+  onRefresh?: () => void
+  isRefreshing?: boolean
   onToggleLike: (path: string) => void
   onToggleHidden: (path: string) => void
   onBatchLike: (paths: string[], liked: boolean) => void
@@ -513,6 +516,8 @@ function EntityDetail({
   likedPaths,
   hiddenPaths,
   onBack,
+  onRefresh,
+  isRefreshing = false,
   onToggleLike,
   onToggleHidden,
   onBatchLike,
@@ -599,8 +604,21 @@ function EntityDetail({
         </Tooltip>
         <span className="eyebrow">{eyebrow}</span>
         <div className="ml-auto flex items-center gap-2 min-w-0">
-          {/* 与其他视图标题栏一致：非紧凑「正在播放」按钮放在搜索框左侧 */}
+          {/* 与其他视图标题栏一致：非紧凑「正在播放」按钮放在搜索框左侧，刷新在搜索框左侧 */}
           <NowPlayingButton onClick={onLocateCurrentClick ?? locateCurrent} />
+          {onRefresh && (
+            <Tooltip label="刷新" side="bottom">
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={isRefreshing}
+                className="m3-state gravity-press w-10 h-10 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
+                aria-label="刷新"
+              >
+                <RefreshCw size={18} className={cn(isRefreshing && 'animate-spin')} />
+              </button>
+            </Tooltip>
+          )}
           <div className="view-search-surface relative group min-w-0" style={searchSurfaceVars}>
             <Search
               className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
@@ -847,7 +865,8 @@ export default function AlbumsView() {
   const {
     songs,
     isLoading,
-    refreshAll,
+    isRefreshing,
+    refreshSongPaths,
     likedPaths,
     hiddenPaths,
     artistCovers,
@@ -859,7 +878,8 @@ export default function AlbumsView() {
     useShallow((s) => ({
       songs: s.songs,
       isLoading: s.isLoading,
-      refreshAll: s.refreshAll,
+      isRefreshing: s.isRefreshing,
+      refreshSongPaths: s.refreshSongPaths,
       likedPaths: s.likedPaths,
       hiddenPaths: s.hiddenPaths,
       artistCovers: s.artistCovers,
@@ -877,6 +897,15 @@ export default function AlbumsView() {
     () => songs.filter((song) => !hiddenPaths.has(song.path)),
     [songs, hiddenPaths]
   )
+
+  // 专辑 / 歌手列表刷新：刷新当前浏览模式下所有可见歌曲的标签、封面（专辑图）与歌词
+  const handleRefreshList = useCallback(() => {
+    const paths = visibleSongs.map((song) => song.path)
+    void refreshSongPaths(
+      paths,
+      mode === 'artists' ? { zh: '「歌手」', en: 'Artists' } : { zh: '「专辑」', en: 'Albums' }
+    )
+  }, [visibleSongs, mode, refreshSongPaths])
 
   const albums = useMemo(() => groupSongsByAlbum(visibleSongs), [visibleSongs])
   const artists = useMemo(() => groupSongsByArtist(visibleSongs), [visibleSongs])
@@ -1271,6 +1300,13 @@ export default function AlbumsView() {
             hiddenPaths={hiddenPaths}
             onArtistClick={handleOpenArtistByKey}
             onBack={() => setSelectedAlbumKey(null)}
+            onRefresh={() =>
+              void refreshSongPaths(
+                selectedAlbum.songs.map((song) => song.path),
+                { zh: `专辑「${selectedAlbum.name}」`, en: `Album ${selectedAlbum.name}` }
+              )
+            }
+            isRefreshing={isRefreshing}
             onToggleLike={toggleLike}
             onToggleHidden={toggleHidden}
             onBatchLike={batchToggleLike}
@@ -1331,6 +1367,13 @@ export default function AlbumsView() {
               likedPaths={likedPaths}
               hiddenPaths={hiddenPaths}
               onBack={() => setSelectedArtistKey(null)}
+              onRefresh={() =>
+                void refreshSongPaths(
+                  selectedArtist.songs.map((song) => song.path),
+                  { zh: `歌手「${selectedArtist.name}」`, en: `Artist ${selectedArtist.name}` }
+                )
+              }
+              isRefreshing={isRefreshing}
               onToggleLike={toggleLike}
               onToggleHidden={toggleHidden}
               onBatchLike={batchToggleLike}
@@ -1361,8 +1404,8 @@ export default function AlbumsView() {
           countUnit={isArtists ? '位' : '张'}
           searchValue={isArtists ? artistSearchInput : albumSearchInput}
           onSearchChange={isArtists ? setArtistSearchInput : setAlbumSearchInput}
-          onRefresh={refreshAll}
-          isLoading={isLoading}
+          onRefresh={handleRefreshList}
+          isLoading={isLoading || isRefreshing}
           searchPlaceholder={isArtists ? '搜索歌手...' : '搜索专辑、歌手...'}
           searchAriaLabel={isArtists ? '搜索歌手' : '搜索专辑或歌手'}
           onLocateCurrent={handleLocateCurrent}

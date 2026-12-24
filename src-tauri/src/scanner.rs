@@ -97,6 +97,26 @@ pub struct ScanSummary {
     pub lyrics: usize,
 }
 
+/// 按路径子集强制刷新歌曲元数据后的统计（界面内「刷新」用）。
+///
+/// 与 [`ScanSummary`] 不同：不遍历文件夹、不做 mtime 增量跳过，也不清理库中记录；
+/// 只对给定路径重新提取标签/封面并重新统计歌词，供「我喜欢」「专辑」「歌单」等
+/// 界面刷新各自范围内的歌曲信息与封面。
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[ts(export)]
+pub struct RefreshSummary {
+    /// 去重且通过路径校验后实际尝试刷新的歌曲数
+    pub requested: usize,
+    /// 成功写回数据库的歌曲数
+    pub refreshed: usize,
+    /// 刷新失败/文件缺失/元数据提取异常的数量
+    pub failed: usize,
+    /// 刷新歌曲中带封面的数量
+    pub covers: usize,
+    /// 刷新歌曲中带歌词（.lrc 或内嵌）的数量
+    pub lyrics: usize,
+}
+
 /// 扫描失败时广播给前端的负载
 #[derive(Debug, Clone, Serialize)]
 pub struct ScanErrorPayload {
@@ -377,6 +397,187 @@ pub async fn scan_and_persist(
     emit_scan_complete(app_handle, summary);
 
     Ok(summary)
+}
+
+/// 按路径子集强制刷新歌曲元数据（界面内「刷新」）。
+///
+/// 强制重新读取音频标签 / 内嵌封面（不按 mtime 跳过），写回 `songs` 表，
+/// 并重新统计封面与歌词数量。文件不存在或元数据解析失败时不会删除库中记录，
+/// 由既有 `upsert_songs` 的占位记录保护逻辑保留旧标签。
+pub async fn refresh_song_metadata(
+    db: &Database,
+    paths: &[String],
+) -> anyhow::Result<RefreshSummary> {
+    let _guard = SCAN_LOCK.lock().await;
+
+    let (music_folder, secondary_targets) =
+        crate::commands::common::get_music_folder_and_targets(db)
+            .await
+            .map_err(anyhow::Error::msg)?;
+
+    let mut seen = HashSet::new();
+    let unique_paths: Vec<String> = paths
+        .iter()
+        .filter(|path| seen.insert(path.as_str()))
+        .cloned()
+        .collect();
+    let valid_paths = crate::path_validator::filter_paths_in_music_folder(
+        &unique_paths,
+        &music_folder,
+        &secondary_targets,
+    );
+
+    let requested = valid_paths.len();
+    if requested == 0 {
+        return Ok(RefreshSummary {
+            requested: 0,
+            refreshed: 0,
+            failed: 0,
+            covers: 0,
+            lyrics: 0,
+        });
+    }
+
+    let music_root = db
+        .get_setting("music_folder")
+        .await
+        .ok()
+        .flatten()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| music_folder.clone());
+
+    let pool_paths = valid_paths.clone();
+    let (songs, metadata_errors, missing) = tokio::task::spawn_blocking(move || {
+        let missing = AtomicUsize::new(0);
+        let processed = AtomicUsize::new(0);
+        let total = pool_paths.len();
+        let collect = || -> Vec<(Song, Option<String>)> {
+            pool_paths
+                .par_iter()
+                .filter_map(|path_str| {
+                    let path = Path::new(path_str);
+                    let metadata = match std::fs::metadata(path) {
+                        Ok(m) if m.is_file() => m,
+                        _ => {
+                            missing.fetch_add(1, Ordering::Relaxed);
+                            processed.fetch_add(1, Ordering::Relaxed);
+                            return None;
+                        }
+                    };
+                    let file_mtime = metadata
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis() as i64)
+                        .unwrap_or(0);
+                    let file_size = Some(metadata.len() as i64);
+                    let ext = path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.to_lowercase())
+                        .unwrap_or_default();
+                    let is_supported = is_playable_extension(&ext)
+                        && !is_encrypted_extension(&ext);
+                    let result = if is_supported {
+                        Some(FolderScanner::process_normal_file(path, file_mtime, file_size))
+                    } else if is_encrypted_extension(&ext)
+                        || FolderScanner::is_unsupported_format(&ext)
+                    {
+                        FolderScanner::process_unsupported_file(
+                            path,
+                            &ext,
+                            Some(file_mtime),
+                            file_size,
+                        )
+                        .map(|song| (song, None))
+                    } else {
+                        None
+                    };
+                    let done = processed.fetch_add(1, Ordering::Relaxed) + 1;
+                    if done == total {
+                        debug!("Refreshing metadata finished: {} requested", total);
+                    }
+                    result
+                })
+                .collect()
+        };
+
+        let scan_threads = std::thread::available_parallelism()
+            .map(|n| n.get().min(6))
+            .unwrap_or(4);
+        let results = match rayon::ThreadPoolBuilder::new()
+            .num_threads(scan_threads)
+            .build()
+        {
+            Ok(pool) => pool.install(collect),
+            Err(_) => collect(),
+        };
+
+        let mut songs = Vec::with_capacity(results.len());
+        let mut metadata_errors = 0usize;
+        for (song, warn_msg) in results {
+            if warn_msg.is_some() {
+                metadata_errors += 1;
+            }
+            songs.push(song);
+        }
+        (songs, metadata_errors, missing.load(Ordering::Relaxed))
+    })
+    .await?;
+
+    let covers = songs.iter().filter(|song| song.cover.is_some()).count();
+    let lyric_paths: Vec<PathBuf> = songs
+        .iter()
+        .filter(|song| {
+            Path::new(&song.path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| {
+                    let ext = e.to_lowercase();
+                    is_playable_extension(&ext) && !is_encrypted_extension(&ext)
+                })
+                .unwrap_or(false)
+        })
+        .map(|song| PathBuf::from(&song.path))
+        .collect();
+    let lyrics = if lyric_paths.is_empty() {
+        0
+    } else {
+        let root = music_root;
+        tokio::task::spawn_blocking(move || {
+            let secondary = crate::path_validator::get_secondary_targets(&root);
+            lyric_paths
+                .par_iter()
+                .filter(|path| crate::lyrics::get_lyrics(path, &root, &secondary).is_some())
+                .count()
+        })
+        .await
+        .unwrap_or(0)
+    };
+
+    let mut saved = 0usize;
+    let mut save_failed = 0usize;
+    if !songs.is_empty() {
+        match db.upsert_songs(&songs).await {
+            Ok((success, errors)) => {
+                saved = success;
+                save_failed = errors;
+            }
+            Err(e) => {
+                save_failed = songs.len();
+                error!("Failed to save refreshed songs: {}", e);
+            }
+        }
+    }
+
+    let failed = missing + metadata_errors + save_failed;
+    Ok(RefreshSummary {
+        requested,
+        refreshed: saved,
+        failed,
+        covers,
+        lyrics,
+    })
 }
 
 /// 从文件名前缀解析曲目号（标签缺失时的兜底）：`01 - 晴天`、`1. 晴天`、`Track 03` 等。

@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import LyricParser from 'lrc-file-parser'
-import { loadLyricSource } from '../utils/lyricsCache'
+import {
+  getLyricsRefreshRevision,
+  loadLyricSource,
+  subscribeLyricsRefresh,
+} from '../utils/lyricsCache'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLyricOffsetValue } from './useLyricOffset'
 
@@ -27,6 +31,9 @@ export interface LyricWindow {
  */
 const LYRIC_CACHE_LIMIT = 100
 const lyricCache = new Map<string, LyricLine[]>()
+
+// 手动刷新歌词缓存后同步清掉已解析的行缓存，让当前歌曲重新解析新歌词
+subscribeLyricsRefresh(() => lyricCache.clear())
 
 function cacheLyrics(path: string, lines: LyricLine[]) {
   lyricCache.set(path, lines)
@@ -75,6 +82,11 @@ function useLyricPlaybackState(path: string | undefined): {
   const [lines, setLines] = useState<LyricLine[]>([])
   const [lineIndex, setLineIndex] = useState(-1)
   const lyricOffsetMs = useLyricOffsetValue(path)
+  const lyricsRevision = useSyncExternalStore(
+    subscribeLyricsRefresh,
+    getLyricsRefreshRevision,
+    getLyricsRefreshRevision
+  )
 
   // 加载当前歌曲的歌词（命中缓存则直接用）
   useEffect(() => {
@@ -112,7 +124,7 @@ function useLyricPlaybackState(path: string | undefined): {
     return () => {
       cancelled = true
     }
-  }, [path])
+  }, [path, lyricsRevision])
 
   useEffect(() => {
     let last = findLineIndex(lines, usePlayerStore.getState().currentTime, lyricOffsetMs)

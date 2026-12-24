@@ -10,6 +10,7 @@ export type { PlayHistory } from '../../types/generated/PlayHistory'
 export type { SongFileInfo } from '../../types/generated/SongFileInfo'
 export type { DropImportResult } from '../../types/generated/DropImportResult'
 export type { M3uImportResult } from '../../types/generated/M3uImportResult'
+export type { RefreshSummary } from '../../types/generated/RefreshSummary'
 
 // 扫描统计（后端 ScanSummary：只含计数，不再回传整库歌曲/封面）
 import type { ScanSummary } from '../../types/generated/ScanSummary'

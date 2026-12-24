@@ -7,6 +7,7 @@ import { mutex } from 'async-mutex-lite'
 import { useOperationLogStore } from './operationLogStore'
 import { getLanguage } from './languageStore'
 import { clearCoverStoreCache, reloadCurrentCover } from './coverStore'
+import { refreshLyricsCache } from '../utils/lyricsCache'
 import { setHotPlayCountsProvider } from './playQueueStore'
 
 const log = (action: string, detail?: string, error?: string) => {
@@ -32,6 +33,8 @@ interface LibraryStore {
   /** 自定义歌手头像封面：artistKey（小写）→ 选用的歌曲路径（用该曲专辑封面替换头像） */
   artistCovers: Record<string, string>
   isLoading: boolean
+  /** 界面内按范围刷新（refreshSongPaths）进行中；与全库 isLoading 区分，避免列表显示骨架屏 */
+  isRefreshing: boolean
   error: string | null
   fetchSongs: () => Promise<void>
   fetchSongsAfterScan: () => Promise<void>
@@ -44,6 +47,8 @@ interface LibraryStore {
   /** 播放成功后本地 +1，避免为一次计数再查后端 */
   incrementPlayCount: (path: string) => void
   refreshAll: () => Promise<void>
+  /** 按路径子集强制刷新歌曲元数据 / 封面 / 歌词，并给出对应界面的右下角反馈 */
+  refreshSongPaths: (paths: string[], labels: RefreshScopeLabels) => Promise<void>
   toggleLike: (path: string, unhideWhenLiked?: boolean) => Promise<void>
   toggleHidden: (path: string, shouldRemoveLike?: boolean) => Promise<void>
   batchToggleLike: (
@@ -57,6 +62,11 @@ interface LibraryStore {
   clearError: () => void
 }
 
+export interface RefreshScopeLabels {
+  zh: string
+  en: string
+}
+
 export const useLibraryStore = create<LibraryStore>((set, get) => ({
   songs: [],
   likedPaths: new Set(),
@@ -67,6 +77,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   // 初始即为加载中：App 启动 useEffect 会立即 fetchSongs，
   // 设为 true 避免首帧 songs=[] && isLoading=false 时 UI 闪现“暂无歌曲”空状态
   isLoading: true,
+  isRefreshing: false,
   error: null,
 
   clearError: () => set({ error: null }),
@@ -217,8 +228,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const likedOpId = ++fetchLikedOpId
       const hiddenOpId = ++fetchHiddenOpId
       const playCountsOpId = ++fetchPlayCountsOpId
-      // 扫描后封面可能已变化/新增：清空前端封面与颜色缓存，稍后重载当前歌曲封面
+      // 扫描后封面 / 歌词可能已变化或新增：清空前端封面、颜色与歌词缓存，稍后重载当前歌曲封面
       clearCoverStoreCache()
+      refreshLyricsCache()
       const [songs, likedPaths, hiddenPaths, playCounts] = await Promise.all([
         api.getSongs(),
         api.getLikedPaths(),
@@ -300,6 +312,74 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       toast.error(message)
     } finally {
       if (songsOpId === null || songsOpId === fetchOpId) set({ isLoading: false })
+    }
+  },
+
+  refreshSongPaths: async (paths: string[], labels: RefreshScopeLabels) => {
+    const uniquePaths = Array.from(new Set(paths))
+    set({ isRefreshing: true, error: null })
+    try {
+      if (uniquePaths.length === 0) {
+        if (getLanguage() === 'en') {
+          toast.success(`Refreshed ${labels.en}`, {
+            description: 'No songs to refresh in this view',
+            duration: 4000,
+          })
+        } else {
+          toast.success(`已刷新${labels.zh}`, {
+            description: '当前列表没有可刷新的歌曲',
+            duration: 4000,
+          })
+        }
+        return
+      }
+
+      const summary = await api.refreshSongsMetadata(uniquePaths)
+
+      // 元数据 / 封面 / 歌词可能已变化：清空前端封面与歌词缓存后重新拉取曲库
+      clearCoverStoreCache()
+      refreshLyricsCache()
+      const songsOpId = ++fetchOpId
+      const songs = await api.getSongs()
+      if (songsOpId === fetchOpId) set({ songs })
+      // 标签里的歌手名变化时同步自定义歌手封面映射（映射里可能引用已不存在的歌手键）
+      void get().fetchArtistCovers()
+      reloadCurrentCover()
+
+      const failedPart = summary.failed > 0
+      if (getLanguage() === 'en') {
+        const parts = [
+          `Refreshed ${summary.refreshed} song${summary.refreshed === 1 ? '' : 's'}`,
+          `${summary.covers} cover${summary.covers === 1 ? '' : 's'}`,
+          `${summary.lyrics} lyric set${summary.lyrics === 1 ? '' : 's'}`,
+        ]
+        if (failedPart) parts.push(`${summary.failed} failed`)
+        toast.success(`Refreshed ${labels.en}`, {
+          description: parts.join(' · '),
+          duration: 6000,
+        })
+      } else {
+        const parts = [
+          `刷新 ${summary.refreshed} 首歌曲`,
+          `封面 ${summary.covers} 张`,
+          `歌词 ${summary.lyrics} 份`,
+        ]
+        if (failedPart) parts.push(`${summary.failed} 首失败`)
+        toast.success(`已刷新${labels.zh}`, {
+          description: parts.join(' · '),
+          duration: 6000,
+        })
+      }
+      log(
+        '刷新界面',
+        `${labels.zh}：刷新 ${summary.refreshed} 首，封面 ${summary.covers}，歌词 ${summary.lyrics}`
+      )
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '刷新失败'
+      set({ error: message })
+      toast.error(message)
+    } finally {
+      set({ isRefreshing: false })
     }
   },
 

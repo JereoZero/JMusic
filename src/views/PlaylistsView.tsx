@@ -9,6 +9,7 @@ import {
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
@@ -50,9 +51,6 @@ import type { PlaylistSummary, Song } from '../types'
 import { matchesSearchQuery, prepareSearchQuery } from '../utils/pinyinMatch'
 
 const GRID_COLUMNS = 'repeat(auto-fill, minmax(150px, 1fr))'
-
-const CARD_ACTION_BTN =
-  'm3-state w-8 h-8 rounded-full flex items-center justify-center bg-[var(--scrim)] backdrop-blur-sm border border-white/10'
 
 /**
  * 歌单封面：首曲封面的 512px 高清图（卡片会涨到 200px 以上，200px 档会被放大发糊）；
@@ -143,8 +141,6 @@ interface PlaylistCardProps {
   isLocateTarget?: boolean
   preload?: boolean
   onOpen: (playlist: PlaylistSummary) => void
-  onRename: (playlist: PlaylistSummary) => void
-  onDelete: (playlist: PlaylistSummary) => void
   onContextMenu: (playlist: PlaylistSummary, x: number, y: number) => void
   reorderEnabled?: boolean
   /** 正在拖动排序：所有卡片暂停 hover / 指针交互，由网格的预览 transform 负责让位 */
@@ -159,8 +155,6 @@ const PlaylistCard = memo(function PlaylistCard({
   isLocateTarget = false,
   preload = false,
   onOpen,
-  onRename,
-  onDelete,
   onContextMenu,
   reorderEnabled = false,
   dragActive = false,
@@ -201,38 +195,6 @@ const PlaylistCard = memo(function PlaylistCard({
                 'group-active:scale-[0.98]'
               )}
             />
-
-            {/* 右上角：重命名 / 删除（悬停或键盘聚焦时出现） */}
-            <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 -translate-y-1 pointer-events-none transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto">
-              <Tooltip label="重命名">
-                <button
-                  type="button"
-                  data-card-action
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onRename(playlist)
-                  }}
-                  className={cn(CARD_ACTION_BTN, 'gravity-press text-zinc-200 hover:text-white')}
-                  aria-label={`重命名歌单 ${playlist.name}`}
-                >
-                  <Pencil size={14} />
-                </button>
-              </Tooltip>
-              <Tooltip label="删除">
-                <button
-                  type="button"
-                  data-card-action
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onDelete(playlist)
-                  }}
-                  className={cn(CARD_ACTION_BTN, 'gravity-press text-zinc-200 hover:text-red-300')}
-                  aria-label={`删除歌单 ${playlist.name}`}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </Tooltip>
-            </div>
 
             {/* 与专辑卡保持一致的悬停反馈：只放大封面，不叠播放按钮
                 （右下角那个圆形播放 FAB 会盖住封面一角，想播放整张歌单进详情用「播放全部」） */}
@@ -378,6 +340,8 @@ interface PlaylistDetailProps {
   likedPaths: Set<string>
   hiddenPaths: Set<string>
   onBack: () => void
+  /** 刷新当前歌单的曲目信息与封面 */
+  onRefresh?: () => Promise<void> | void
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
   onToggleLike: (path: string) => void
@@ -398,6 +362,7 @@ function PlaylistDetail({
   likedPaths,
   hiddenPaths,
   onBack,
+  onRefresh,
   onRename,
   onDelete,
   onToggleLike,
@@ -420,6 +385,7 @@ function PlaylistDetail({
 
   const [songs, setSongs] = useState<Song[]>([])
   const [loadingSongs, setLoadingSongs] = useState(true)
+  const [isRefreshing, setIsRefreshing] = useState(false)
 
   // 歌单曲目（playlist.id 变化或 store.songsVersion 递增时重新拉取）
   useEffect(() => {
@@ -441,6 +407,21 @@ function PlaylistDetail({
       cancelled = true
     }
   }, [playlist.id, songsVersion])
+
+  // 歌单详情刷新：刷新歌单内歌曲的标签 / 封面 / 歌词，再重载本歌单曲目
+  const handleRefresh = useCallback(async () => {
+    if (!onRefresh) return
+    setIsRefreshing(true)
+    try {
+      await onRefresh()
+      const list = await api.getPlaylistSongs(playlist.id)
+      setSongs(list)
+    } catch (error) {
+      handleError(error, '刷新歌单')
+    } finally {
+      setIsRefreshing(false)
+    }
+  }, [onRefresh, playlist.id])
 
   // 全局隐藏口径：歌单详情、歌曲数、时长与播放队列都不包含隐藏歌曲
   const visibleSongs = useMemo(
@@ -577,6 +558,19 @@ function PlaylistDetail({
         <span className="eyebrow">歌单</span>
         <div className="ml-auto flex items-center gap-2 min-w-0">
           <NowPlayingButton onClick={onLocateCurrentClick ?? locateCurrent} />
+          {onRefresh && (
+            <Tooltip label="刷新" side="bottom">
+              <button
+                type="button"
+                onClick={() => void handleRefresh()}
+                disabled={isRefreshing}
+                className="m3-state gravity-press w-10 h-10 rounded-full flex items-center justify-center text-zinc-400 hover:text-white"
+                aria-label="刷新"
+              >
+                <RefreshCw size={18} className={cn(isRefreshing && 'animate-spin')} />
+              </button>
+            </Tooltip>
+          )}
           <div className="view-search-surface relative group min-w-0" style={searchSurfaceVars}>
             <Search
               className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
@@ -780,6 +774,7 @@ export default function PlaylistsView() {
   const searchQuery = useDebouncedValue(searchInput, 300)
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null)
   const [railSearchQuery, setRailSearchQuery] = useState('')
+  const [refreshingList, setRefreshingList] = useState(false)
 
   const playlists = usePlaylistStore((s) => s.playlists)
   const isLoading = usePlaylistStore((s) => s.isLoading)
@@ -850,23 +845,64 @@ export default function PlaylistsView() {
     return set
   }, [playingPlaylistIds, queueSource, queueSourceKey])
 
-  const { likedPaths, hiddenPaths, toggleLike, toggleHidden, batchToggleLike, batchToggleHidden } =
-    useLibraryStore(
-      useShallow((s) => ({
-        likedPaths: s.likedPaths,
-        hiddenPaths: s.hiddenPaths,
-        toggleLike: s.toggleLike,
-        toggleHidden: s.toggleHidden,
-        batchToggleLike: s.batchToggleLike,
-        batchToggleHidden: s.batchToggleHidden,
-      }))
-    )
+  const {
+    likedPaths,
+    hiddenPaths,
+    isRefreshing,
+    refreshSongPaths,
+    toggleLike,
+    toggleHidden,
+    batchToggleLike,
+    batchToggleHidden,
+  } = useLibraryStore(
+    useShallow((s) => ({
+      likedPaths: s.likedPaths,
+      hiddenPaths: s.hiddenPaths,
+      isRefreshing: s.isRefreshing,
+      refreshSongPaths: s.refreshSongPaths,
+      toggleLike: s.toggleLike,
+      toggleHidden: s.toggleHidden,
+      batchToggleLike: s.batchToggleLike,
+      batchToggleHidden: s.batchToggleHidden,
+    }))
+  )
 
   const primaryColor = useThemeStore(selectPrimaryColor)
 
   useEffect(() => {
     void fetchPlaylists()
   }, [fetchPlaylists])
+
+  // 歌单列表刷新：刷新所有歌单内歌曲的标签 / 封面 / 歌词，再拉取歌单列表
+  const handleRefreshPlaylists = useCallback(async () => {
+    setRefreshingList(true)
+    try {
+      const paths = await api.getPlaylistSongPaths()
+      await refreshSongPaths(paths, { zh: '「歌单」', en: 'Playlists' })
+      await fetchPlaylists()
+    } catch (error) {
+      handleError(error, '刷新歌单')
+    } finally {
+      setRefreshingList(false)
+    }
+  }, [refreshSongPaths, fetchPlaylists])
+
+  // 歌单详情刷新：只刷新当前歌单内歌曲的信息与封面
+  const handleRefreshPlaylistDetail = useCallback(
+    async (playlist: PlaylistSummary) => {
+      try {
+        const paths = await api.getPlaylistSongPaths(playlist.id)
+        await refreshSongPaths(paths, {
+          zh: `歌单「${playlist.name}」`,
+          en: `Playlist ${playlist.name}`,
+        })
+        await fetchPlaylists()
+      } catch (error) {
+        handleError(error, '刷新歌单')
+      }
+    },
+    [refreshSongPaths, fetchPlaylists]
+  )
 
   const filteredPlaylists = useMemo(() => {
     const prepared = prepareSearchQuery(searchQuery)
@@ -1217,14 +1253,6 @@ export default function PlaylistsView() {
     [deletePlaylist]
   )
 
-  // 稳定引用，避免每次渲染都破坏 PlaylistCard 的 memo
-  const handleDeletePlaylistClick = useCallback(
-    (playlist: PlaylistSummary) => {
-      void handleDeletePlaylist(playlist)
-    },
-    [handleDeletePlaylist]
-  )
-
   const handleCardContextMenu = useCallback((playlist: PlaylistSummary, x: number, y: number) => {
     setContextMenu({ playlist, x, y })
   }, [])
@@ -1347,6 +1375,7 @@ export default function PlaylistsView() {
               setLocateRequest(null)
               setSelectedPlaylistId(null)
             }}
+            onRefresh={() => handleRefreshPlaylistDetail(selectedPlaylist)}
             onRename={openRename}
             onDelete={handleDeletePlaylist}
             onToggleLike={toggleLike}
@@ -1391,8 +1420,8 @@ export default function PlaylistsView() {
         countUnit="个"
         searchValue={searchInput}
         onSearchChange={setSearchInput}
-        onRefresh={() => void fetchPlaylists()}
-        isLoading={isLoading}
+        onRefresh={() => void handleRefreshPlaylists()}
+        isLoading={isLoading || isRefreshing || refreshingList}
         searchPlaceholder="搜索歌单..."
         searchAriaLabel="搜索歌单"
         onLocateCurrent={() => void locateCurrentPlaylist()}
@@ -1445,8 +1474,6 @@ export default function PlaylistsView() {
                 isLocateTarget={locatedPlaylistId === playlist.id}
                 preload={preload}
                 onOpen={handleOpenPlaylist}
-                onRename={openRename}
-                onDelete={handleDeletePlaylistClick}
                 onContextMenu={handleCardContextMenu}
                 reorderEnabled={canReorderPlaylists}
                 isPlaceholder={dragState?.playlist.id === playlist.id}

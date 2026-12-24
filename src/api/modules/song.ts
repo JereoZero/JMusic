@@ -1,5 +1,5 @@
 import { invokeApi } from './types'
-import type { ScanFolderResult, SongFileInfo, DropImportResult } from './types'
+import type { ScanFolderResult, RefreshSummary, SongFileInfo, DropImportResult } from './types'
 import type { Song } from '../../types'
 
 export async function getSongs(): Promise<Song[]> {
@@ -15,6 +15,17 @@ export async function scanFolder(path: string): Promise<ScanFolderResult> {
   // 扫描可能耗时较长（大音乐库 / NAS），且会与启动扫描串行排队；
   // 30 分钟超时只用于兜底，正常进度通过 scan_progress 事件反馈。
   return await invokeApi<ScanFolderResult>('scan_folder', { path }, 1_800_000)
+}
+
+/**
+ * 按路径子集强制刷新歌曲元数据 / 封面 / 歌词统计（各界面内「刷新」使用）。
+ * 不扫描整个文件夹，也不新增/删除曲库记录。
+ */
+export async function refreshSongsMetadata(paths: string[]): Promise<RefreshSummary> {
+  if (paths.length === 0) {
+    return { requested: 0, refreshed: 0, failed: 0, covers: 0, lyrics: 0 }
+  }
+  return await invokeApi<RefreshSummary>('refresh_songs_metadata', { paths }, 600_000)
 }
 
 /** 取消正在进行的扫描（协作式取消，scan_folder 会以「Scan cancelled」结束） */

@@ -223,6 +223,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     const searchWrap = search.parentElement as HTMLElement
     expect(searchWrap.nextElementSibling).toBeNull()
     expect(screen.getByRole('button', { name: '正在播放' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '刷新' })).toBeInTheDocument()
 
     // 导出已移除；重命名 / 删除保留在歌单信息头操作区
     expect(screen.queryByRole('button', { name: /导出歌单/ })).toBeNull()
@@ -350,11 +351,17 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(screen.queryByRole('button', { name: '播放歌单 夜跑' })).toBeNull()
   })
 
-  it('删除歌单需确认，确认后从列表移除', async () => {
+  it('歌单卡片不再显示悬停重命名 / 删除图标，删除改由右键菜单触发并需确认', async () => {
     vi.mocked(confirmDialog).mockResolvedValueOnce(true)
 
     render(<PlaylistsView />)
-    fireEvent.click(screen.getByRole('button', { name: '删除歌单 夜跑' }))
+    expect(screen.queryByRole('button', { name: '重命名歌单 夜跑' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '删除歌单 夜跑' })).toBeNull()
+
+    const card = screen.getByRole('button', { name: '查看歌单 夜跑' }).closest('[data-playlist-id]')
+    expect(card).not.toBeNull()
+    fireEvent.contextMenu(card as HTMLElement, { clientX: 120, clientY: 80 })
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除歌单' }))
 
     await waitFor(() => {
       expect(mockApi.deletePlaylist).toHaveBeenCalledWith('p2')
@@ -406,7 +413,10 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     vi.mocked(confirmDialog).mockResolvedValueOnce(false)
 
     render(<PlaylistsView />)
-    fireEvent.click(screen.getByRole('button', { name: '删除歌单 夜跑' }))
+    const card = screen.getByRole('button', { name: '查看歌单 夜跑' }).closest('[data-playlist-id]')
+    expect(card).not.toBeNull()
+    fireEvent.contextMenu(card as HTMLElement, { clientX: 120, clientY: 80 })
+    fireEvent.click(screen.getByRole('menuitem', { name: '删除歌单' }))
 
     await waitFor(() => {
       expect(confirmDialog).toHaveBeenCalled()

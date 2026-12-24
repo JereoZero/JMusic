@@ -27,17 +27,27 @@ export default function HistoryView() {
   const { listRef, currentSong, locateCurrent } = useLocateCurrentSong()
   const currentSongPath = currentSong?.path ?? null
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
-  const { likedPaths, hiddenPaths, toggleLike, toggleHidden, batchToggleLike, batchToggleHidden } =
-    useLibraryStore(
-      useShallow((s) => ({
-        likedPaths: s.likedPaths,
-        hiddenPaths: s.hiddenPaths,
-        toggleLike: s.toggleLike,
-        toggleHidden: s.toggleHidden,
-        batchToggleLike: s.batchToggleLike,
-        batchToggleHidden: s.batchToggleHidden,
-      }))
-    )
+  const {
+    likedPaths,
+    hiddenPaths,
+    isRefreshing,
+    refreshSongPaths,
+    toggleLike,
+    toggleHidden,
+    batchToggleLike,
+    batchToggleHidden,
+  } = useLibraryStore(
+    useShallow((s) => ({
+      likedPaths: s.likedPaths,
+      hiddenPaths: s.hiddenPaths,
+      isRefreshing: s.isRefreshing,
+      refreshSongPaths: s.refreshSongPaths,
+      toggleLike: s.toggleLike,
+      toggleHidden: s.toggleHidden,
+      batchToggleLike: s.batchToggleLike,
+      batchToggleHidden: s.batchToggleHidden,
+    }))
+  )
 
   // 统一的加载函数，带竞态保护（防止快速刷新或卸载后 setState）
   const loadPlayHistory = useCallback(async () => {
@@ -125,6 +135,13 @@ export default function HistoryView() {
     [playSong, displayedSongs]
   )
 
+  // 播放历史刷新：先刷新历史里歌曲的标签 / 封面 / 歌词，再重新拉取历史记录
+  const handleRefresh = useCallback(async () => {
+    const paths = Array.from(new Set(playHistory.map((item) => item.path)))
+    await refreshSongPaths(paths, { zh: '「播放历史」', en: 'Play History' })
+    await loadPlayHistory()
+  }, [playHistory, refreshSongPaths, loadPlayHistory])
+
   return (
     <div className="h-full flex flex-col select-none">
       <ViewHeader
@@ -133,8 +150,8 @@ export default function HistoryView() {
         totalCount={totalHistoryCount}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
-        onRefresh={loadPlayHistory}
-        isLoading={isLoading}
+        onRefresh={handleRefresh}
+        isLoading={isLoading || isRefreshing}
         onLocateCurrent={locateCurrent}
         locateTooltip="定位到正在播放的歌曲"
       />
