@@ -70,93 +70,137 @@ export function displayAlbumName(album: string | null | undefined): string {
   return normalizeAlbumName(trimmed) || UNKNOWN_ALBUM
 }
 
+/** 有效的显式专辑歌手标签（ALBUMARTIST）；缺失或占位值返回 null */
+function explicitAlbumArtistOfSong(song: AlbumIdentitySong): string | null {
+  const raw = (song.album_artist ?? '').trim()
+  if (!raw || /^unknown\s+artist$/i.test(raw)) return null
+  return raw
+}
+
 /**
- * 歌曲所属专辑的歌手：优先专辑歌手标签（ALBUMARTIST），缺失或未知时回退歌曲歌手。
+ * 歌曲所属专辑的歌手（展示用）：优先专辑歌手标签（ALBUMARTIST），缺失或未知时回退歌曲歌手。
  * 合作歌曲的 artist 可能是「周杰伦 & 费玉清」，但 album_artist 仍是「周杰伦」。
  */
 export function displayAlbumArtistName(song: AlbumIdentitySong): string {
-  const albumArtist = (song.album_artist ?? '').trim()
-  if (albumArtist && !/^unknown\s+artist$/i.test(albumArtist)) {
-    return albumArtist
-  }
+  const albumArtist = explicitAlbumArtistOfSong(song)
+  if (albumArtist) return albumArtist
   return displayArtistName(song.artist)
+}
+
+/**
+ * 专辑归属歌手（分组用）：取专辑歌手 / 曲目歌手中的第一位作为主歌手。
+ *
+ * 很多曲库把合作曲的 artist 写成「主歌手/合作歌手」（如「Justin Bieber/BEAM」），
+ * 而同一张专辑的独唱曲目 artist 只有「Justin Bieber」。若按完整歌手串分组，
+ * 一首合作曲就会把同一张专辑拆成多张同名专辑。以第一位歌手作为专辑归属键，
+ * 合作曲会回归主歌手的专辑；同名专辑的不同主歌手之间仍然分开。
+ */
+export function albumOwnerKeyOfSong(song: AlbumIdentitySong): string {
+  const source = explicitAlbumArtistOfSong(song) ?? song.artist
+  const primary = parseArtists(source)[0] ?? UNKNOWN_ARTIST
+  return artistKeyOfName(primary)
 }
 
 /**
  * 歌曲 → 专辑分组键（与 `groupSongsByAlbum` 内保持一致，供「正在播放」徽标比对）。
  * 用 `\u0000` 分隔避免「专辑 A / 歌手 BC」与「专辑 AB / 歌手 C」撞键。
- * 专辑名与歌手名做大小写归一化，避免仅大小写不同的标签被拆开。
+ * 专辑名做归一化；歌手部分使用主歌手键，保证合作曲与同专辑独唱曲命中同一张专辑。
  */
 export function albumKeyOfSong(song: AlbumIdentitySong): string {
-  return `${displayAlbumName(song.album).toLocaleLowerCase()}\u0000${displayAlbumArtistName(song).toLocaleLowerCase()}`
+  return `${displayAlbumName(song.album).toLocaleLowerCase()}\u0000${albumOwnerKeyOfSong(song)}`
+}
+
+interface AlbumGroupDraft {
+  album: Album
+  /** 唱目录入时的完整歌手写法（小写键）→ 出现次数 / 显式专辑歌手次数 / 参与歌手数 */
+  variants: Map<
+    string,
+    {
+      display: string
+      count: number
+      explicitCount: number
+      participants: number
+      firstIndex: number
+    }
+  >
 }
 
 /**
- * 把歌曲列表按「专辑 + 专辑歌手」聚合为专辑列表（保持首次出现的顺序）。
+ * 把歌曲列表按「专辑 + 主歌手」聚合为专辑列表（保持首次出现的顺序）。
  * 空专辑名 / Unknown Album 归为「未知专辑」，空歌手归为「未知歌手」。
- * 优先使用 album_artist（专辑歌手）分组，合作歌曲不会被拆成独立专辑。
+ *
+ * 分组归属歌手取专辑歌手标签（ALBUMARTIST）或曲目歌手的第一位：
+ * 同一张专辑的独唱曲目与合作曲（如「Justin Bieber」与「Justin Bieber/BEAM」）会归入同一张专辑；
+ * 专辑展示用的歌手名取组内出现最多的完整写法（并列时优先显式专辑歌手、再优先参与者更少者），
+ * 避免把某一首合作曲的完整歌手串当成整张专辑的歌手名。
+ *
+ * 每张专辑的 `artists` / `artistKeys` 仍收集全部参与歌手（主歌手、合作曲歌手、显式专辑歌手），
+ * 供搜索和歌手筛选使用。
  */
 export function groupSongsByAlbum(songs: Song[]): Album[] {
-  // 先收集每张专辑显式标注过的专辑歌手（album_artist）：
-  // 同一张专辑里有些曲目漏填 album_artist、但 artist 包含该专辑歌手时，
-  // 仍按这张专辑的专辑歌手归并，避免合作曲被拆成一张「同名独立专辑」。
-  const explicitAlbumArtists = new Map<string, Map<string, string>>()
-  for (const song of songs) {
-    const raw = (song.album_artist ?? '').trim()
-    if (!raw || /^unknown\s+artist$/i.test(raw)) continue
-    const albumLookup = displayAlbumName(song.album).toLocaleLowerCase()
-    let entries = explicitAlbumArtists.get(albumLookup)
-    if (!entries) {
-      entries = new Map<string, string>()
-      explicitAlbumArtists.set(albumLookup, entries)
-    }
-    const display = displayAlbumArtistName(song)
-    for (const name of parseArtists(raw)) {
-      const key = artistKeyOfName(name)
-      if (!entries.has(key)) entries.set(key, display)
-    }
-  }
-
-  const albumArtistFor = (song: Song): string => {
-    const raw = (song.album_artist ?? '').trim()
-    if (raw && !/^unknown\s+artist$/i.test(raw)) return displayAlbumArtistName(song)
-    const albumLookup = displayAlbumName(song.album).toLocaleLowerCase()
-    const entries = explicitAlbumArtists.get(albumLookup)
-    if (entries && entries.size > 0) {
-      const matchedDisplays = new Set<string>()
-      for (const name of parseArtists(song.artist)) {
-        const display = entries.get(artistKeyOfName(name))
-        if (display) matchedDisplays.add(display)
-      }
-      // 仅当能唯一确定这张专辑的显式专辑歌手时才归并，避免把不同歌手的同名专辑硬合并
-      if (matchedDisplays.size === 1) return Array.from(matchedDisplays)[0]
-    }
-    return displayAlbumArtistName(song)
-  }
-
-  const albums = new Map<string, Album>()
+  const drafts = new Map<string, AlbumGroupDraft>()
+  let order = 0
 
   for (const song of songs) {
     const name = displayAlbumName(song.album)
-    const artist = albumArtistFor(song)
-    const key = `${name.toLocaleLowerCase()}\u0000${artist.toLocaleLowerCase()}`
+    const ownerKey = albumOwnerKeyOfSong(song)
+    const key = `${name.toLocaleLowerCase()}\u0000${ownerKey}`
+    const explicitRaw = explicitAlbumArtistOfSong(song)
+    const displayVariant = explicitRaw ?? displayArtistName(song.artist)
+    const variantKey = displayVariant.toLocaleLowerCase()
 
-    let album = albums.get(key)
-    if (!album) {
-      album = {
+    let draft = drafts.get(key)
+    if (!draft) {
+      const album: Album = {
         key,
         name,
-        artist,
+        // 先占位为首次出现的写法，循环结束后按组内统计改写为主歌手展示名
+        artist: displayVariant,
         artists: [],
         artistKeys: [],
         songs: [],
         totalDuration: 0,
         coverSong: song,
       }
-      albums.set(key, album)
+      draft = { album, variants: new Map() }
+      drafts.set(key, draft)
     }
 
-    // 专辑歌手 + 曲目歌手 + 显式 album_artist 都算这张专辑的参与歌手：
+    draft.album.songs.push(song)
+    if (Number.isFinite(song.duration) && song.duration > 0) {
+      draft.album.totalDuration += song.duration
+    }
+
+    const existingVariant = draft.variants.get(variantKey)
+    if (existingVariant) {
+      existingVariant.count += 1
+      if (explicitRaw) existingVariant.explicitCount += 1
+    } else {
+      draft.variants.set(variantKey, {
+        display: displayVariant,
+        count: 1,
+        explicitCount: explicitRaw ? 1 : 0,
+        participants: parseArtists(explicitRaw ?? song.artist).length,
+        firstIndex: order,
+      })
+      order += 1
+    }
+  }
+
+  const albums: Album[] = []
+  for (const draft of drafts.values()) {
+    const { album } = draft
+    const variants = Array.from(draft.variants.values())
+    variants.sort(
+      (a, b) =>
+        b.count - a.count ||
+        b.explicitCount - a.explicitCount ||
+        a.participants - b.participants ||
+        a.firstIndex - b.firstIndex
+    )
+    album.artist = variants[0]?.display ?? album.artist
+
+    // 主歌手 + 每首歌的曲目歌手 + 显式 album_artist 都算这张专辑的参与歌手：
     // 搜索合作歌手或从歌手详情看「N 张专辑」时，都能命中合作专辑。
     const participantNames = new Set<string>(album.artistKeys)
     const addParticipant = (rawName: string | null | undefined, allowUnknown: boolean) => {
@@ -173,16 +217,15 @@ export function groupSongsByAlbum(songs: Song[]): Album[] {
       }
     }
     addParticipant(album.artist, true)
-    addParticipant(song.artist, true)
-    addParticipant(song.album_artist, false)
-
-    album.songs.push(song)
-    if (Number.isFinite(song.duration) && song.duration > 0) {
-      album.totalDuration += song.duration
+    for (const song of album.songs) {
+      addParticipant(song.artist, true)
+      addParticipant(song.album_artist, false)
     }
+
+    albums.push(album)
   }
 
-  return Array.from(albums.values())
+  return albums
 }
 
 /** 专辑是否涉及某位歌手：覆盖专辑歌手、合作曲目的参与歌手（按分组键比对） */

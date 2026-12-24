@@ -246,6 +246,102 @@ describe('album_artist 与专辑名归一化', () => {
     ])
     expect(albums).toHaveLength(1)
   })
+
+  it('合作曲的多种歌手写法按主歌手归入同一张专辑，不拆成多张同名专辑', () => {
+    const collabSongs = [
+      makeSong({
+        path: '/jb1.mp3',
+        title: 'Ghost',
+        artist: 'Justin Bieber',
+        album: 'Justice (The Complete Edition)',
+      }),
+      makeSong({
+        path: '/jb2.mp3',
+        title: 'Off My Face',
+        artist: 'Justin Bieber',
+        album: 'Justice (The Complete Edition)',
+      }),
+      makeSong({
+        path: '/jb3.mp3',
+        title: 'Love You Different',
+        artist: 'Justin Bieber/BEAM',
+        album: 'Justice (The Complete Edition)',
+      }),
+      makeSong({
+        path: '/jb4.mp3',
+        title: 'Lonely',
+        artist: 'Justin Bieber/Benny Blanco',
+        album: 'Justice (The Complete Edition)',
+      }),
+      makeSong({
+        path: '/jb5.mp3',
+        title: 'Deserve You',
+        artist: 'Justin Bieber, BEAM',
+        album: 'Justice (The Complete Edition)',
+      }),
+      // 同一批曲目的另一种大小写 / 符号写法也并入
+      makeSong({
+        path: '/jb6.mp3',
+        title: 'Peaches',
+        artist: 'justin bieber & Giveon',
+        album: 'JUSTICE (THE COMPLETE EDITION)',
+      }),
+    ]
+
+    const albums = groupSongsByAlbum(collabSongs)
+    expect(albums).toHaveLength(1)
+    expect(albums[0].name).toBe('Justice (The Complete Edition)')
+    expect(albums[0].artist).toBe('Justin Bieber')
+    expect(albums[0].songs).toHaveLength(6)
+    expect(albums[0].artists).toEqual(
+      expect.arrayContaining(['Justin Bieber', 'BEAM', 'Benny Blanco', 'Giveon'])
+    )
+    // 所有独唱 / 合作曲的「正在播放」定位键都与合并后的专辑一致
+    for (const song of collabSongs) {
+      expect(albumKeyOfSong(song)).toBe(albums[0].key)
+    }
+    expect(filterAlbums(albums, 'BEAM')).toHaveLength(1)
+    expect(albumBelongsToArtist(albums[0], 'benny blanco')).toBe(true)
+    expect(albumBelongsToArtist(albums[0], 'justin bieber')).toBe(true)
+  })
+
+  it('同名专辑的不同主歌手仍分开，各自收拢自己的合作曲', () => {
+    const albums = groupSongsByAlbum([
+      makeSong({ path: '/a1.mp3', album: '同名专辑', artist: '歌手甲' }),
+      makeSong({ path: '/a2.mp3', album: '同名专辑', artist: '歌手甲/歌手丙' }),
+      makeSong({ path: '/b1.mp3', album: '同名专辑', artist: '歌手乙' }),
+      makeSong({ path: '/b2.mp3', album: '同名专辑', artist: '歌手乙/歌手丁' }),
+    ])
+
+    expect(albums).toHaveLength(2)
+    const first = albums.find((a) => a.artist === '歌手甲')
+    const second = albums.find((a) => a.artist === '歌手乙')
+    expect(first?.songs.map((s) => s.title)).toEqual(['Song', 'Song'])
+    expect(first?.songs.some((s) => s.artist === '歌手甲/歌手丙')).toBe(true)
+    expect(second?.songs.some((s) => s.artist === '歌手乙/歌手丁')).toBe(true)
+    expect(albumKeyOfSong(first!.songs[1])).toBe(first!.key)
+    expect(albumKeyOfSong(second!.songs[1])).toBe(second!.key)
+  })
+
+  it('独唱与合作曲数量相同时，专辑展示名优先独唱 / 显式专辑歌手', () => {
+    const albums = groupSongsByAlbum([
+      makeSong({ path: '/t1.mp3', album: 'EP', artist: '主歌手/合作歌手' }),
+      makeSong({ path: '/t2.mp3', album: 'EP', artist: '主歌手' }),
+      makeSong({
+        path: '/t3.mp3',
+        album: 'EP2',
+        artist: '主歌手/合作歌手',
+      }),
+      makeSong({
+        path: '/t4.mp3',
+        album: 'EP2',
+        artist: '主歌手 & 合作歌手',
+        album_artist: '主歌手',
+      }),
+    ])
+    expect(albums.find((a) => a.name === 'EP')?.artist).toBe('主歌手')
+    expect(albums.find((a) => a.name === 'EP2')?.artist).toBe('主歌手')
+  })
 })
 
 describe('filterAlbums', () => {

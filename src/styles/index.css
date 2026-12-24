@@ -155,20 +155,38 @@ html.platform-windows.mini-mode body {
   background: var(--surface-2);
 }
 
+/* 各视图顶栏的搜索框右对齐：右边距与搜索框下边到顶栏底边的距离保持一致。
+   macOS 主顶栏高 72px、搜索框高 40px，上下各 16px → 右边距 16px。 */
+.view-header.window-controls-safe {
+  padding-right: 16px !important;
+}
+/* 专辑 / 歌单详情顶栏：搜索框高 36px 居中对齐 40px 返回键行（上下各多 2px），
+   底栏 padding-bottom 8px → 搜索框下边到顶栏底边 10px，右边距同为 10px。 */
+.view-subheader.window-controls-safe {
+  padding-right: 10px !important;
+}
+/* 搜索栏圆角 pill 在 Windows / macOS 上使用同一几何，右侧留白只跟随各自顶栏的垂直留白，
+   视觉上让「搜索框右边到窗口右边的距离」≈「搜索框下边到顶栏底边的距离」。 */
+
 /* Windows 去掉原生标题栏：右上角改为界面内自绘 - □ × 窗口按钮。
-   顶栏内容整体下移，空出顶部窗口按钮带；内容行已在按钮下方，不再需要 132px 右侧避让，
-   保持常规 24px 右边距，让搜索框能贴近窗口右侧。歌词页 / 沉浸歌词的右上角控件下移避免重叠。 */
+   顶栏内容整体下移，空出顶部窗口按钮带；内容行已在按钮下方，不再需要 132px 右侧避让。
+   歌词页 / 沉浸歌词的右上角控件下移避免重叠。 */
 html.platform-windows .window-controls-safe {
   padding-right: 24px !important;
 }
 /* Windows 顶栏高 92px：顶部 44px 留给右上角窗口按钮（top 4px + 32px 高 + 8px 呼吸），
-   内容行从 y=44px 开始，底部留 8px；侧栏 Logo 上下留白与左右内边距对齐：
-   展开态顶部 = 12 + 8 = 20px，与左侧 12 + 8 = 20px 对齐；
-   折叠态顶部 = 14px，与 68px 窄栏内 40px Logo 的左右留白 14px 对齐。 */
+   内容行从 y=44px 开始、底部留 8px；40px 高搜索框刚好占满内容行 → 搜索框下边距 8px，
+   主顶栏右边距同步改为 8px（详情顶栏沿用下方 10px 规则）。 */
 html.platform-windows .view-header {
   height: 92px;
   padding-top: 44px;
   padding-bottom: 8px;
+}
+html.platform-windows .view-header.window-controls-safe {
+  padding-right: 8px !important;
+}
+html.platform-windows .view-subheader.window-controls-safe {
+  padding-right: 10px !important;
 }
 html.platform-windows .sidebar-shell {
   padding-top: 12px;

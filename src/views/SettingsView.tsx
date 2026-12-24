@@ -221,6 +221,14 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.9',
+    date: '2026-12-24',
+    changes: [
+      '专辑聚合优化：同一张专辑的合作曲按主歌手归回所属专辑，不再把一张专辑拆成多张同名专辑',
+      '顶栏搜索框右移：右侧留白与搜索框下边距保持一致（Windows 8px / macOS 16px）',
+    ],
+  },
+  {
     version: 'v1.7.1.8',
     date: '2026-12-24',
     changes: [
@@ -1312,6 +1320,14 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.9',
+    date: '2026-12-24',
+    changes: [
+      'Improved album grouping: collaboration tracks now return to their primary artist’s album instead of splitting one album into several duplicates',
+      'Moved the top-bar search box right so its right gap matches the gap below it (Windows 8px / macOS 16px)',
+    ],
+  },
   {
     version: 'v1.7.1.8',
     date: '2026-12-24',
