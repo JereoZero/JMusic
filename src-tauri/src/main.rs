@@ -396,6 +396,8 @@ fn main() {
             window_health::prepare_mini_window,
             // mini 期间检测系统全屏 / 最大化，命中后前端自动切回正常模式
             window_health::is_window_fullscreen_or_maximized,
+            // 主界面顶栏双击最大化 / 还原（macOS 无动画快速切换）
+            window_health::toggle_main_window_maximized_fast,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

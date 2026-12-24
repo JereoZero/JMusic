@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 // 这组用例覆盖 Windows 行为：延迟到指针移动超过阈值才开始系统拖动
-vi.mock('../../utils/platform', () => ({ isWindows: true }))
+vi.mock('../../utils/platform', () => ({ isWindows: true, isMacOS: false }))
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({

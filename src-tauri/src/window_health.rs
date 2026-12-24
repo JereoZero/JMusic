@@ -15,6 +15,150 @@
 use std::time::Duration;
 use tauri::Manager;
 
+/// macOS 主界面快速最大化 / 还原。
+///
+/// `tao` 的 `set_maximized` 在 macOS 上调用 `NSWindow.zoom:`，会走 AppKit 的缩放动画，
+/// 在低功耗 Mac 上双击顶栏切换会显得慢半拍；这里直接 `setFrame:display:animate:NO`
+/// 瞬间切到屏幕可用区域，并记录最大化前的普通 frame 以便还原。
+#[cfg(target_os = "macos")]
+mod macos_fast_zoom {
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSRect;
+
+    #[derive(Clone, Copy)]
+    struct CustomZoom {
+        normal_frame: NSRect,
+        zoomed_frame: NSRect,
+    }
+
+    static CUSTOM_ZOOM: Mutex<Option<CustomZoom>> = Mutex::new(None);
+    /// 屏幕坐标 / 标题栏边缘可能有 1px 取整误差
+    const FRAME_TOLERANCE: f64 = 2.0;
+
+    pub(super) fn frames_close(a: NSRect, b: NSRect) -> bool {
+        (a.origin.x - b.origin.x).abs() <= FRAME_TOLERANCE
+            && (a.origin.y - b.origin.y).abs() <= FRAME_TOLERANCE
+            && (a.size.width - b.size.width).abs() <= FRAME_TOLERANCE
+            && (a.size.height - b.size.height).abs() <= FRAME_TOLERANCE
+    }
+
+    unsafe fn screen_visible_frame(ns_window: *mut AnyObject) -> Option<NSRect> {
+        let mut screen: *mut AnyObject = msg_send![ns_window, screen];
+        if screen.is_null() {
+            screen = msg_send![objc2::class!(NSScreen), mainScreen];
+        }
+        if screen.is_null() {
+            return None;
+        }
+        let visible: NSRect = msg_send![screen, visibleFrame];
+        Some(visible)
+    }
+
+    unsafe fn set_frame_without_animation(ns_window: *mut AnyObject, frame: NSRect) {
+        let _: () = msg_send![ns_window, setFrame: frame, display: true, animate: false];
+    }
+
+    fn take_custom_zoom() -> Option<CustomZoom> {
+        CUSTOM_ZOOM.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// 切换主窗口最大化 / 还原；macOS 不走原生 zoom 动画。
+    pub unsafe fn toggle_fast(ns_window: *mut c_void) -> Result<(), String> {
+        if ns_window.is_null() {
+            return Err("主窗口 NSWindow 为空".to_string());
+        }
+        let ns_window = ns_window as *mut AnyObject;
+        let Some(visible) = screen_visible_frame(ns_window) else {
+            return Err("无法读取当前屏幕可用区域".to_string());
+        };
+        let frame: NSRect = msg_send![ns_window, frame];
+        let native_zoomed: bool = msg_send![ns_window, isZoomed];
+
+        // 原生绿灯缩放（用户点了交通灯）：继续交给 AppKit 处理，保证系统缩放状态一致
+        if native_zoomed {
+            take_custom_zoom();
+            let nil: *mut AnyObject = std::ptr::null_mut();
+            let _: () = msg_send![ns_window, zoom: nil];
+            return Ok(());
+        }
+
+        // 上一次是快速最大化：直接还原到记录的普通 frame，不触发动画
+        if let Some(custom) = take_custom_zoom() {
+            if frames_close(frame, custom.zoomed_frame) {
+                set_frame_without_animation(ns_window, custom.normal_frame);
+                return Ok(());
+            }
+        }
+
+        // 没有自定义记录但窗口已铺满屏幕：回退原生 zoom 处理
+        if frames_close(frame, visible) {
+            let nil: *mut AnyObject = std::ptr::null_mut();
+            let _: () = msg_send![ns_window, zoom: nil];
+            return Ok(());
+        }
+
+        let custom = CustomZoom {
+            normal_frame: frame,
+            zoomed_frame: visible,
+        };
+        *CUSTOM_ZOOM.lock().unwrap_or_else(|e| e.into_inner()) = Some(custom);
+        set_frame_without_animation(ns_window, visible);
+        Ok(())
+    }
+
+    /// 当前是否处于「自定义快速最大化」状态（需要与原生 window.is_maximized 一起判断）。
+    pub unsafe fn is_custom_zoomed(ns_window: *mut c_void) -> bool {
+        if ns_window.is_null() {
+            return false;
+        }
+        let ns_window = ns_window as *mut AnyObject;
+        let frame: NSRect = msg_send![ns_window, frame];
+        let guard = CUSTOM_ZOOM.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .map(|custom| frames_close(frame, custom.zoomed_frame))
+            .unwrap_or(false)
+    }
+
+    /// 进入 mini 前还原自定义最大化窗口；返回是否实际还原过。
+    pub unsafe fn restore_custom_zoom(ns_window: *mut c_void) -> bool {
+        if ns_window.is_null() {
+            return false;
+        }
+        let ns_window = ns_window as *mut AnyObject;
+        let frame: NSRect = msg_send![ns_window, frame];
+        let mut guard = CUSTOM_ZOOM.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(custom) = guard.take() else {
+            return false;
+        };
+        if !frames_close(frame, custom.zoomed_frame) {
+            return false;
+        }
+        drop(guard);
+        set_frame_without_animation(ns_window, custom.normal_frame);
+        true
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn run_macos_window_main<T, F>(window: &tauri::WebviewWindow, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(*mut std::ffi::c_void) -> T + Send + 'static,
+{
+    let ns_window = window.ns_window().map_err(|e| e.to_string())? as usize;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            let result = f(ns_window as *mut std::ffi::c_void);
+            let _ = tx.send(result);
+        })
+        .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())
+}
+
 /// 判断 AppKit 的 resizeIncrements 是否已损坏（<= 0 或 NaN / Inf）。
 /// 正常窗口初始值为 (1, 1)；一旦变成 (0, 0)，系统拖拽缩放会算出 NaN frame。
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -107,6 +251,33 @@ const MAXIMIZE_EXIT_POLL_ATTEMPTS: u32 = 20;
 const MAXIMIZE_EXIT_POLL_MS: u64 = 30;
 const MAXIMIZE_EXIT_SETTLE_MS: u64 = 60;
 
+/// 主界面最大化 / 还原：macOS 走无动画 `setFrame` 路径，避免 AppKit `zoom:` 动画拖慢顶栏双击；
+/// 其他平台保持系统默认的最大化行为。
+#[tauri::command]
+pub async fn toggle_main_window_maximized_fast(app: tauri::AppHandle) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    #[cfg(target_os = "macos")]
+    {
+        if window.is_fullscreen().unwrap_or(false) {
+            return Ok(());
+        }
+        return run_macos_window_main(&window, |ptr| unsafe {
+            macos_fast_zoom::toggle_fast(ptr)
+        })
+        .await?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        if window.is_maximized().unwrap_or(false) {
+            window.unmaximize().map_err(|e| e.to_string())
+        } else {
+            window.maximize().map_err(|e| e.to_string())
+        }
+    }
+}
+
 /// 查询窗口当前是否处于系统全屏或最大化状态。
 /// mini 模式不支持全屏：前端在 mini 期间监测到 true 会立即切回正常模式。
 #[tauri::command]
@@ -114,7 +285,22 @@ pub async fn is_window_fullscreen_or_maximized(app: tauri::AppHandle) -> Result<
     let Some(window) = app.get_webview_window("main") else {
         return Ok(false);
     };
-    Ok(window.is_fullscreen().unwrap_or(false) || window.is_maximized().unwrap_or(false))
+    if window.is_fullscreen().unwrap_or(false) || window.is_maximized().unwrap_or(false) {
+        return Ok(true);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let custom_zoomed = run_macos_window_main(&window, |ptr| unsafe {
+            macos_fast_zoom::is_custom_zoomed(ptr)
+        })
+        .await
+        .unwrap_or(false);
+        return Ok(custom_zoomed);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(false)
+    }
 }
 
 /// 进入 mini 模式前准备窗口（macOS / Windows / Linux 通用）：
@@ -149,6 +335,20 @@ pub async fn prepare_mini_window(app: tauri::AppHandle) -> Result<bool, String> 
             tokio::time::sleep(Duration::from_millis(FULLSCREEN_EXIT_SETTLE_MS)).await;
         } else {
             tokio::time::sleep(Duration::from_millis(FULLSCREEN_EXIT_SETTLE_MS)).await;
+        }
+    }
+
+    // macOS 自定义快速最大化不改变 NSWindow.isZoomed，需要先按记录的普通 frame 还原
+    #[cfg(target_os = "macos")]
+    {
+        let restored_custom = run_macos_window_main(&window, |ptr| unsafe {
+            macos_fast_zoom::restore_custom_zoom(ptr)
+        })
+        .await
+        .unwrap_or(false);
+        if restored_custom {
+            changed = true;
+            tokio::time::sleep(Duration::from_millis(MAXIMIZE_EXIT_SETTLE_MS)).await;
         }
     }
 
@@ -189,6 +389,36 @@ mod tests {
             super::FULLSCREEN_EXIT_POLL_ATTEMPTS * super::FULLSCREEN_EXIT_POLL_MS as u32 <= 5000
         );
         assert!(super::MAXIMIZE_EXIT_POLL_ATTEMPTS * super::MAXIMIZE_EXIT_POLL_MS as u32 <= 1000);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn fast_zoom_frame_compare_tolerates_one_pixel_rounding() {
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+        let base = NSRect {
+            origin: NSPoint { x: 0.0, y: 0.0 },
+            size: NSSize {
+                width: 1200.0,
+                height: 800.0,
+            },
+        };
+        let rounded = NSRect {
+            origin: NSPoint { x: 1.0, y: 0.0 },
+            size: NSSize {
+                width: 1200.0,
+                height: 800.0,
+            },
+        };
+        let different = NSRect {
+            origin: NSPoint { x: 4.0, y: 0.0 },
+            size: NSSize {
+                width: 1200.0,
+                height: 800.0,
+            },
+        };
+        assert!(super::macos_fast_zoom::frames_close(base, rounded));
+        assert!(!super::macos_fast_zoom::frames_close(base, different));
     }
 
     #[test]

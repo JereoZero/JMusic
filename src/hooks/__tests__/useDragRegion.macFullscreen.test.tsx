@@ -6,9 +6,14 @@ import { MAC_FULLSCREEN_ATTR } from '../../utils/fullscreenExit'
 const mocks = vi.hoisted(() => ({
   startDragging: vi.fn(),
   toggleMaximize: vi.fn(),
+  invoke: vi.fn(),
 }))
 
 vi.mock('../../utils/platform', () => ({ isWindows: false, isMacOS: true }))
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (...args: unknown[]) => mocks.invoke(...args),
+}))
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
@@ -30,8 +35,10 @@ describe('useDragRegion macOS 全屏', () => {
   beforeEach(() => {
     mocks.startDragging.mockResolvedValue(undefined)
     mocks.toggleMaximize.mockResolvedValue(undefined)
+    mocks.invoke.mockResolvedValue(undefined)
     mocks.startDragging.mockClear()
     mocks.toggleMaximize.mockClear()
+    mocks.invoke.mockClear()
     delete document.documentElement.dataset[MAC_FULLSCREEN_ATTR]
   })
 
@@ -52,7 +59,7 @@ describe('useDragRegion macOS 全屏', () => {
     expect(mocks.startDragging).toHaveBeenCalledTimes(1)
   })
 
-  it('非全屏时双击顶栏第二下不拖动，抬起切换最大化', () => {
+  it('非全屏时双击顶栏第二下不拖动，抬起调用 macOS 无动画最大化命令', () => {
     render(<Harness />)
     const blank = screen.getByTestId('blank')
 
@@ -62,7 +69,8 @@ describe('useDragRegion macOS 全屏', () => {
     fireEvent.mouseUp(window, { button: 0, clientX: 100, clientY: 20 })
 
     expect(mocks.startDragging).toHaveBeenCalledTimes(1)
-    expect(mocks.toggleMaximize).toHaveBeenCalledTimes(1)
+    expect(mocks.invoke).toHaveBeenCalledWith('toggle_main_window_maximized_fast')
+    expect(mocks.toggleMaximize).not.toHaveBeenCalled()
   })
 
   it('原生全屏时双击顶栏不切换最大化，留给退出全屏逻辑', () => {
@@ -74,6 +82,7 @@ describe('useDragRegion macOS 全屏', () => {
     fireEvent.mouseUp(window, { button: 0, clientX: 100, clientY: 20 })
 
     expect(mocks.toggleMaximize).not.toHaveBeenCalled()
+    expect(mocks.invoke).not.toHaveBeenCalled()
     expect(mocks.startDragging).not.toHaveBeenCalled()
   })
 })

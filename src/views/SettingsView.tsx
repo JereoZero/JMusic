@@ -221,6 +221,13 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.2.2',
+    date: '2026-12-24',
+    changes: [
+      '优化 macOS 双击顶栏最大化 / 还原：改为直接设置窗口位置与尺寸、不再走 AppKit 缩放动画，切换响应与 Windows 一样即时；进入 mini 前也会正确还原自定义最大化窗口',
+    ],
+  },
+  {
     version: 'v1.7.2.1',
     date: '2026-12-24',
     changes: [
@@ -1371,6 +1378,13 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.2.2',
+    date: '2026-12-24',
+    changes: [
+      'Improved macOS top-bar double-click maximize / restore: the window frame is now applied directly without the AppKit zoom animation, so it feels as immediate as Windows; entering mini also restores the custom maximized window correctly',
+    ],
+  },
   {
     version: 'v1.7.2.1',
     date: '2026-12-24',

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { isWindows } from '../utils/platform'
+import { isMacOS, isWindows } from '../utils/platform'
 import { MAC_FULLSCREEN_ATTR } from '../utils/fullscreenExit'
 import { isInteractiveDragTarget } from '../utils/windowDrag'
 
@@ -155,11 +156,14 @@ export function useDragRegion() {
       const dx = e.clientX - toggle.x
       const dy = e.clientY - toggle.y
       if (dx * dx + dy * dy > TITLEBAR_CLICK_JITTER_PX * TITLEBAR_CLICK_JITTER_PX) return
-      getCurrentWindow()
-        .toggleMaximize()
-        .catch((err) => {
-          console.error('[useDragRegion] toggleMaximize failed:', err)
-        })
+      // macOS 走 Rust 无动画 setFrame，避免 AppKit zoom 动画导致顶栏双击慢半拍；
+      // Windows 保持系统最大化，响应已经很快。
+      const togglePromise = isMacOS
+        ? invoke('toggle_main_window_maximized_fast')
+        : getCurrentWindow().toggleMaximize()
+      togglePromise.catch((err) => {
+        console.error('[useDragRegion] toggleMaximize failed:', err)
+      })
     }
 
     window.addEventListener('mousedown', handleMouseDown)

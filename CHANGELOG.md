@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.7.2.2 (2026-12-24)
+
+> macOS 双击顶栏最大化 / 还原改为无动画直接设置窗口 frame，响应与 Windows 一样即时；Windows 不受影响。
+
+### ⚡ macOS 顶栏双击快速最大化
+- 原因：macOS 原生 `toggleMaximize` 走 `tao` 的 `NSWindow.zoom:`，会触发 AppKit 缩放动画，在 MacBook Neo 等低功耗设备上显得慢半拍
+- 新增 Rust 命令 `toggle_main_window_maximized_fast`：在主线程直接读取当前屏幕 `visibleFrame`，用 `setFrame:display:animate:NO` 立即最大化或还原，并记录最大化前的普通 frame
+- `useDragRegion`：macOS 顶栏双击抬起改调该命令；Windows 保持系统 `toggleMaximize` 不变
+- 自定义最大化状态同步：`is_window_fullscreen_or_maximized` 与 `prepare_mini_window` 均识别并还原自定义最大化；原生绿灯缩放仍交回 AppKit 保持系统状态一致
+
+### ✅ 验证
+- 新增 / 更新测试：`useDragRegion.macFullscreen.test.tsx` 校验 macOS 调用 `toggle_main_window_maximized_fast`；`window_health` 增加 frame 容差单测
+- 版本升级至 1.7.2.2
+
 ## v1.7.2.1 (2026-12-24)
 
 > 刷新按界面各自范围执行并在右下角反馈歌曲 / 封面 / 歌词数量；专辑、歌手、歌单详情补充搜索左侧刷新按钮；歌单卡片悬停不再显示重命名 / 删除图标。
