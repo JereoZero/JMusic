@@ -15,6 +15,77 @@ pub const TRAY_ID: &str = "main-tray";
 static NOW_PLAYING_TITLE: Mutex<String> = Mutex::new(String::new());
 /// 托盘里的歌名菜单项，切歌时直接更新文本，无需重建整个托盘
 static NOW_PLAYING_ITEM: OnceLock<Mutex<MenuItem<tauri::Wry>>> = OnceLock::new();
+/// Windows 托盘右键菜单的菜单句柄持有者，供自定义弹窗定位复用同一份菜单和事件链
+#[cfg(target_os = "windows")]
+static TRAY_MENU: OnceLock<Mutex<Menu<tauri::Wry>>> = OnceLock::new();
+
+/// Windows 托盘右键菜单：原生 TrackPopupMenu 以光标为基准且不带 `TPM_WORKAREA`，
+/// 光标位于任务栏托盘图标上时，菜单最下面几项会被任务栏盖住。
+/// 这里改为以光标所在显示器的工作区底边（任务栏上沿）作为菜单底边，
+/// 让整个菜单悬浮在任务栏上方。
+#[cfg(target_os = "windows")]
+mod windows_tray_menu {
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, PostMessageW, SetForegroundWindow, TrackPopupMenu, HMENU, TPM_BOTTOMALIGN,
+        TPM_LEFTALIGN, TPM_RIGHTBUTTON, TPM_WORKAREA, WM_NULL,
+    };
+
+    pub fn popup_above_taskbar(tray_hwnd: isize, hmenu: isize) {
+        unsafe {
+            let mut cursor = POINT::default();
+            if GetCursorPos(&mut cursor).is_err() {
+                return;
+            }
+            let monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let bottom = if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                info.rcWork.bottom
+            } else {
+                cursor.y
+            };
+            let hwnd = HWND(tray_hwnd as *mut core::ffi::c_void);
+            let hmenu = HMENU(hmenu as *mut core::ffi::c_void);
+            // 前台窗口 + WM_NULL 让菜单在点击别处时正常收起。
+            let _ = SetForegroundWindow(hwnd);
+            let _ = TrackPopupMenu(
+                hmenu,
+                TPM_BOTTOMALIGN | TPM_LEFTALIGN | TPM_WORKAREA | TPM_RIGHTBUTTON,
+                cursor.x,
+                bottom,
+                Some(0),
+                hwnd,
+                None,
+            );
+            let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// 用同一份托盘菜单在任务栏上方弹出；不传 `TPM_RETURNCMD`，菜单命令仍走
+/// muda 的菜单 subclass → Tauri `on_menu_event`，与系统原先的菜单事件链一致。
+#[cfg(target_os = "windows")]
+fn show_tray_menu_above_taskbar(tray: &tauri::tray::TrayIcon<tauri::Wry>) {
+    let Some(menu) = TRAY_MENU.get() else {
+        return;
+    };
+    let Ok(guard) = menu.lock() else {
+        return;
+    };
+    let Ok(hmenu) = tauri::menu::ContextMenu::hpopupmenu(&*guard) else {
+        return;
+    };
+    drop(guard);
+    let _ = tray.with_inner_tray_icon(move |inner| {
+        windows_tray_menu::popup_above_taskbar(inner.window_handle() as isize, hmenu);
+    });
+}
 
 /// 菜单里显示的正在播放文案；没有歌曲时给出明确占位
 pub fn now_playing_label() -> String {
@@ -132,6 +203,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             &quit_item,
         ],
     )?;
+    #[cfg(target_os = "windows")]
+    {
+        let _ = TRAY_MENU.set(Mutex::new(menu.clone()));
+    }
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
@@ -149,6 +224,19 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
             _ => {}
         });
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.on_tray_icon_event(|tray, event| {
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Right,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_tray_menu_above_taskbar(tray);
+            }
+        });
+    }
 
     // 托盘图标使用圆角透明底版本（64×64，适配 Retina 18pt 菜单栏高度）
     if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-rounded.png")) {
@@ -156,7 +244,18 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     }
 
     match builder.build(app) {
-        Ok(_) => Ok(()),
+        Ok(tray) => {
+            #[cfg(target_os = "windows")]
+            {
+                // 关闭 tray-icon 自带的右键弹菜单（无 TPM_WORKAREA），改由上面的回调定位。
+                let _ = tray.with_inner_tray_icon(|inner| {
+                    inner.set_show_menu_on_right_click(false);
+                });
+            }
+            #[cfg(not(target_os = "windows"))]
+            let _ = tray;
+            Ok(())
+        }
         Err(e) => {
             tracing::warn!("Tray icon init failed: {e}");
             Err(e)

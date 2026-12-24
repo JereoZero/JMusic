@@ -221,6 +221,14 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.3',
+    date: '2026-12-24',
+    changes: [
+      'Windows 托盘右键菜单改为整体显示在任务栏上方：以任务栏上沿为菜单底边弹出，最下面的「退出 JlocalMusic」不再被任务栏挡住',
+      'Windows 安装包（Setup.exe）文件图标改用 JlocalMusic 软件 logo',
+    ],
+  },
+  {
     version: 'v1.7.1.2',
     date: '2026-12-24',
     changes: [
@@ -1267,6 +1275,14 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.3',
+    date: '2026-12-24',
+    changes: [
+      'The Windows tray right-click menu now opens fully above the taskbar with its bottom edge at the taskbar top, so Quit JlocalMusic is no longer covered by the taskbar',
+      'The Windows installer (Setup.exe) file icon now uses the JlocalMusic app logo',
+    ],
+  },
   {
     version: 'v1.7.1.2',
     date: '2026-12-24',

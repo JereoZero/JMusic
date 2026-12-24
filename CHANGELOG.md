@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.7.1.3 (2026-12-24)
+
+> Windows 安装包改用软件 logo，托盘右键菜单整体显示在任务栏上方；本轮不向 Windows 同步，先在 macOS 继续开发。
+
+### 🪟 Windows 安装包与托盘菜单
+- `tauri.conf.json` 的 `bundle.windows.nsis.installerIcon` 指向 `icons/icon.ico`，`Setup.exe` 安装包文件图标由 NSIS 默认图标改为 JlocalMusic 软件 logo
+- Windows 托盘右键菜单改为自定义定位：关闭 tray-icon 默认的右键弹菜单，在右键抬起时用原生 `TrackPopupMenu` 以光标所在显示器工作区底边（任务栏上沿）作为菜单底边，菜单整体显示在任务栏上方，「退出 JlocalMusic」不再被任务栏遮挡
+- 菜单命令继续复用同一份 `Menu` 与 `on_menu_event` 事件链；左键菜单与 macOS 托盘行为不变
+- 版本升级至 1.7.1.3；本轮仅构建并安装 macOS app 本体，Windows 待用户明确指令后再同步构建
+
 ## v1.7.1.2 (2026-12-24)
 
 > 修复 Windows mini 右键弹窗被系统额外套一圈外框的问题。
