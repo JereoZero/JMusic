@@ -91,6 +91,10 @@ pub struct ScanSummary {
     pub saved: usize,
     /// 写库失败的歌曲数
     pub save_failed: usize,
+    /// 本次新增/更新歌曲中带封面的数量
+    pub covers: usize,
+    /// 本次新增/更新歌曲中带歌词（.lrc 或内嵌）的数量
+    pub lyrics: usize,
 }
 
 /// 扫描失败时广播给前端的负载
@@ -313,6 +317,51 @@ pub async fn scan_and_persist(
         );
     }
 
+    // 取消后不再广播完成事件：调用方会启动一次新扫描，由新扫描负责最终落库与通知。
+    if is_cancelled() {
+        anyhow::bail!("Scan cancelled");
+    }
+
+    // 曲库结构可能已变化（新增/移除了符号链接）→ 先让路径校验的白名单缓存失效，
+    // 否则新出现的链接在缓存过期前不被认可，其下的歌曲 / 歌词会返回 Access denied。
+    crate::path_validator::invalidate_secondary_targets_cache();
+
+    // 本次新增/更新歌曲中实际带封面、带歌词的数量，供手动刷新的右下角提示展示。
+    // 只统计本次真正重新提取过元数据的歌曲（增量扫描跳过的未变文件不计入）。
+    let covers = result
+        .normal_songs
+        .iter()
+        .chain(result.encrypted_songs.iter())
+        .filter(|song| song.cover.is_some())
+        .count();
+    let lyric_paths: Vec<PathBuf> = result
+        .normal_songs
+        .iter()
+        .map(|song| PathBuf::from(&song.path))
+        .collect();
+    let lyrics = if lyric_paths.is_empty() {
+        0
+    } else {
+        let music_root = db
+            .get_setting("music_folder")
+            .await
+            .ok()
+            .flatten()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| folder.to_string());
+        tokio::task::spawn_blocking(move || {
+            let secondary_targets = crate::path_validator::get_secondary_targets(&music_root);
+            lyric_paths
+                .par_iter()
+                .filter(|path| {
+                    crate::lyrics::get_lyrics(path, &music_root, &secondary_targets).is_some()
+                })
+                .count()
+        })
+        .await
+        .unwrap_or(0)
+    };
+
     let summary = ScanSummary {
         normal: result.normal_songs.len(),
         encrypted: result.encrypted_songs.len(),
@@ -320,19 +369,12 @@ pub async fn scan_and_persist(
         metadata_errors: result.metadata_errors.len(),
         saved,
         save_failed,
+        covers,
+        lyrics,
     };
 
-    // 取消后不再广播完成事件：调用方会启动一次新扫描，由新扫描负责最终落库与通知。
-    if is_cancelled() {
-        anyhow::bail!("Scan cancelled");
-    }
-
-    // 6. 通知前端重新拉取曲库 —— **必须在落库之后**，否则前端拉到的还是旧数据
+    // 6. 通知前端重新拉取曲库 —— **必须在落库之后**，否则前端拉到的仍是旧数据
     emit_scan_complete(app_handle, summary);
-
-    // 7. 曲库结构可能已变化（新增/移除了符号链接）→ 让路径校验的白名单缓存失效。
-    //    不失效的话，新出现的链接在缓存过期前不被认可，其下的歌曲会返回 Access denied。
-    crate::path_validator::invalidate_secondary_targets_cache();
 
     Ok(summary)
 }
@@ -575,6 +617,23 @@ impl FolderScanner {
                         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                         .map(|d| d.as_millis() as i64);
                     let file_size = metadata.len() as i64;
+
+                    // 加密 / 不支持格式同样按 mtime + size 增量跳过：此前每次扫描都会
+                    // 重新生成并 upsert 全部占位条目（NCM 还会重新解析封面），既浪费时间，
+                    // 又会让刷新反馈把未变化的加密文件误计为「更新」。
+                    if let Some(path_str) = path.to_str() {
+                        if let Some(&(existing_mtime, existing_size)) =
+                            existing_mtimes.get(path_str)
+                        {
+                            if existing_mtime == file_mtime.unwrap_or(0)
+                                && existing_size.is_some()
+                                && existing_size == Some(file_size)
+                            {
+                                skipped += 1;
+                                continue;
+                            }
+                        }
+                    }
                     encrypted_files.push((path.to_path_buf(), ext_lower, file_mtime, file_size));
                 }
             }
@@ -1021,6 +1080,8 @@ mod tests {
             metadata_errors: 1,
             saved: 3,
             save_failed: 1,
+            covers: 2,
+            lyrics: 1,
         };
         let value = serde_json::to_value(summary).expect("ScanSummary 应可序列化");
 
@@ -1030,6 +1091,8 @@ mod tests {
         assert_eq!(value["metadata_errors"], 1);
         assert_eq!(value["saved"], 3);
         assert_eq!(value["save_failed"], 1);
+        assert_eq!(value["covers"], 2);
+        assert_eq!(value["lyrics"], 1);
     }
 
     /// 真实 NCM fixture 由环境变量提供；无 fixture 时跳过（CI 不依赖本地文件）。

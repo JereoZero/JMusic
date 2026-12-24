@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { fileNameFromPath } from '../utils/platform'
 import { mutex } from 'async-mutex-lite'
 import { useOperationLogStore } from './operationLogStore'
+import { getLanguage } from './languageStore'
 import { clearCoverStoreCache, reloadCurrentCover } from './coverStore'
 import { setHotPlayCountsProvider } from './playQueueStore'
 
@@ -201,13 +202,23 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   },
 
   refreshAll: async () => {
-    // 各自独立 opId：避免单个 fetchSongs 调用（共享 fetchOpId）丢弃整个 refreshAll 的其它更新
-    const songsOpId = ++fetchOpId
-    const likedOpId = ++fetchLikedOpId
-    const hiddenOpId = ++fetchHiddenOpId
-    const playCountsOpId = ++fetchPlayCountsOpId
+    // 「刷新」= 重新扫描主音乐文件夹，再拉取曲库（与设置页「重新扫描」同一路径），
+    // 不只是重新查一次数据库；这样新放进文件夹的歌曲及变更后的封面 / 专辑 / 歌词才会进来。
+    const beforePaths = new Set(get().songs.map((song) => song.path))
+    let songsOpId: number | null = null
     set({ isLoading: true, error: null })
     try {
+      const folder = (await api.getPrimaryMusicFolder()).trim()
+      if (!folder) throw new Error('尚未设置音乐文件夹')
+      const summary = await api.scanFolder(folder)
+      // 扫描完成后 scan_complete 监听可能已触发 fetchSongs 并刷新了 fetchOpId，
+      // 所以这里等扫描结束再领取新的 opId，避免本次拉取结果被旧 opId 误丢弃。
+      songsOpId = ++fetchOpId
+      const likedOpId = ++fetchLikedOpId
+      const hiddenOpId = ++fetchHiddenOpId
+      const playCountsOpId = ++fetchPlayCountsOpId
+      // 扫描后封面可能已变化/新增：清空前端封面与颜色缓存，稍后重载当前歌曲封面
+      clearCoverStoreCache()
       const [songs, likedPaths, hiddenPaths, playCounts] = await Promise.all([
         api.getSongs(),
         api.getLikedPaths(),
@@ -249,13 +260,46 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
             : state.lastPlayedAt,
         artistCovers: artistCoverRecord ? artistCoverRecord : state.artistCovers,
       }))
-      toast.success('刷新成功')
+      reloadCurrentCover()
+
+      const addedCount = songs.filter((song) => !beforePaths.has(song.path)).length
+      const updatedCount = Math.max(0, summary.saved - addedCount)
+      const totalCount = songs.length
+      const parts: string[] = []
+      if (getLanguage() === 'en') {
+        if (addedCount > 0) parts.push(`Added ${addedCount} song${addedCount === 1 ? '' : 's'}`)
+        if (updatedCount > 0)
+          parts.push(`Updated ${updatedCount} song${updatedCount === 1 ? '' : 's'}`)
+        if (addedCount === 0 && updatedCount === 0) parts.push('No new or updated songs')
+        parts.push(
+          `${summary.covers} cover${summary.covers === 1 ? '' : 's'}`,
+          `${summary.lyrics} lyric set${summary.lyrics === 1 ? '' : 's'}`,
+          `${totalCount} songs in library`
+        )
+        toast.success('Local library refreshed', {
+          description: parts.join(' · '),
+          duration: 6000,
+        })
+      } else {
+        if (addedCount > 0) parts.push(`新增 ${addedCount} 首歌曲`)
+        if (updatedCount > 0) parts.push(`更新 ${updatedCount} 首歌曲`)
+        if (addedCount === 0 && updatedCount === 0) parts.push('未发现新增或更新')
+        parts.push(
+          `封面 ${summary.covers} 张`,
+          `歌词 ${summary.lyrics} 份`,
+          `曲库共 ${totalCount} 首`
+        )
+        toast.success('已刷新本地曲库', {
+          description: parts.join(' · '),
+          duration: 6000,
+        })
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : '刷新失败'
       set({ error: message })
       toast.error(message)
     } finally {
-      if (songsOpId === fetchOpId) set({ isLoading: false })
+      if (songsOpId === null || songsOpId === fetchOpId) set({ isLoading: false })
     }
   },
 

@@ -52,6 +52,8 @@ interface VirtualCoverGridProps<T> {
   ariaLabel?: string
   /** 手机 App 式拖动排序预览：非空时用 transform 平滑移动其余卡片，不改变虚拟列表原始顺序 */
   reorderPreview?: CoverGridReorderPreview | null
+  /** 可选：在全部 items 之后追加一个不参与拖动/定位的尾部项（如歌单页「新建歌单」虚线占位卡） */
+  trailingItem?: ReactNode
 }
 
 /**
@@ -75,6 +77,7 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       className,
       ariaLabel,
       reorderPreview = null,
+      trailingItem,
     },
     ref
   ) {
@@ -111,7 +114,10 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
         : minColumnWidth
     const rowHeight = Math.max(1, columnWidth + CARD_TEXT_HEIGHT)
     const rowStride = rowHeight + gapY
-    const rowCount = Math.ceil(items.length / columns)
+    const hasTrailingItem =
+      trailingItem !== undefined && trailingItem !== null && trailingItem !== false
+    const totalItemCount = items.length + (hasTrailingItem ? 1 : 0)
+    const rowCount = Math.ceil(totalItemCount / columns)
 
     const virtualizer = useVirtualizer({
       count: rowCount,
@@ -192,6 +198,9 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
           {virtualRows.map((row) => {
             const startIndex = row.index * columns
             const rowItems = items.slice(startIndex, startIndex + columns)
+            const trailingIndex = hasTrailingItem ? items.length : -1
+            const trailingInRow =
+              trailingIndex >= startIndex && trailingIndex < startIndex + columns
             // 当前可视行上下各预留一行提前加载封面，快速滚动时缩略图能及时补上
             const preload =
               row.start + rowHeight >= scrollOffset - rowStride &&
@@ -253,6 +262,16 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
                       </div>
                     )
                   })}
+                  {trailingInRow && (
+                    <div
+                      key="__virtual-grid-trailing__"
+                      data-grid-trailing
+                      data-grid-index={trailingIndex}
+                      className="relative min-w-0"
+                    >
+                      {trailingItem}
+                    </div>
+                  )}
                 </div>
               </div>
             )

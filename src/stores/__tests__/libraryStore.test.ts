@@ -6,6 +6,17 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
 }))
 
+vi.mock('sonner', () => {
+  const toast = Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  })
+  return { toast }
+})
+
 const createMockSong = (overrides?: Partial<Song>): Song => ({
   id: 'test-id-1',
   title: 'Test Song',
@@ -413,5 +424,116 @@ describe('libraryStore · 歌手自定义封面', () => {
       周杰伦: '/music/a.mp3',
       王嘉尔: '/music/w.mp3',
     })
+  })
+})
+
+describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    ;(window as any).__TAURI_INTERNALS__ = true
+  })
+
+  afterEach(() => {
+    delete (window as any).__TAURI_INTERNALS__
+    vi.restoreAllMocks()
+  })
+
+  it('refreshAll 先调用 scan_folder 扫主音乐文件夹，再拉取曲库并提示新增/更新/封面/歌词数量', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const { toast } = await import('sonner')
+    const invokeMock = vi.mocked(invoke)
+    const before = createMockSong({ id: 'old', path: '/music/old.mp3', title: 'Old' })
+    const updated = createMockSong({ id: 'old', path: '/music/old.mp3', title: 'Old Updated' })
+    const added = createMockSong({ id: 'new', path: '/music/new.mp3', title: 'New' })
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_primary_music_folder') return { success: true, data: '/music' } as never
+      if (cmd === 'scan_folder') {
+        return {
+          success: true,
+          data: {
+            normal: 2,
+            encrypted: 0,
+            skipped: 5,
+            metadata_errors: 0,
+            saved: 2,
+            save_failed: 0,
+            covers: 2,
+            lyrics: 1,
+          },
+        } as never
+      }
+      if (cmd === 'get_songs') return { success: true, data: [updated, added] } as never
+      if (cmd === 'get_liked_paths' || cmd === 'get_hidden_paths') {
+        return { success: true, data: [] } as never
+      }
+      if (cmd === 'get_play_counts' || cmd === 'get_play_last_played') {
+        return { success: true, data: {} } as never
+      }
+      if (cmd === 'get_artist_covers') return { success: true, data: {} } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    useLibraryStore.setState({ songs: [before], isLoading: false })
+
+    await useLibraryStore.getState().refreshAll()
+
+    expect(invokeMock).toHaveBeenCalledWith('scan_folder', { path: '/music' })
+    expect(useLibraryStore.getState().songs.map((song) => song.title)).toEqual([
+      'Old Updated',
+      'New',
+    ])
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
+      '已刷新本地曲库',
+      expect.objectContaining({
+        description: '新增 1 首歌曲 · 更新 1 首歌曲 · 封面 2 张 · 歌词 1 份 · 曲库共 2 首',
+      })
+    )
+  })
+
+  it('没有新增/更新时仍给出封面与歌词数量反馈', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const { toast } = await import('sonner')
+    const invokeMock = vi.mocked(invoke)
+    const existing = createMockSong({ id: 'old', path: '/music/old.mp3' })
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_primary_music_folder') return { success: true, data: '/music' } as never
+      if (cmd === 'scan_folder') {
+        return {
+          success: true,
+          data: {
+            normal: 0,
+            encrypted: 0,
+            skipped: 1,
+            metadata_errors: 0,
+            saved: 0,
+            save_failed: 0,
+            covers: 0,
+            lyrics: 0,
+          },
+        } as never
+      }
+      if (cmd === 'get_songs') return { success: true, data: [existing] } as never
+      if (cmd === 'get_liked_paths' || cmd === 'get_hidden_paths') {
+        return { success: true, data: [] } as never
+      }
+      if (cmd === 'get_play_counts' || cmd === 'get_play_last_played') {
+        return { success: true, data: {} } as never
+      }
+      if (cmd === 'get_artist_covers') return { success: true, data: {} } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    useLibraryStore.setState({ songs: [existing], isLoading: false })
+    await useLibraryStore.getState().refreshAll()
+
+    expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
+      '已刷新本地曲库',
+      expect.objectContaining({
+        description: '未发现新增或更新 · 封面 0 张 · 歌词 0 份 · 曲库共 1 首',
+      })
+    )
   })
 })

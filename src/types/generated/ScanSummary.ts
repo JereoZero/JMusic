@@ -36,4 +36,12 @@ saved: number,
 /**
  * 写库失败的歌曲数
  */
-save_failed: number, };
+save_failed: number, 
+/**
+ * 本次新增/更新歌曲中带封面的数量
+ */
+covers: number, 
+/**
+ * 本次新增/更新歌曲中带歌词（.lrc 或内嵌）的数量
+ */
+lyrics: number, };

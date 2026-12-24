@@ -221,6 +221,16 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.13',
+    date: '2026-12-24',
+    changes: [
+      '「我喜欢」「本地」等曲库页的刷新按钮改为重新扫描本地音乐文件夹（等同设置页「重新扫描」），并在右下角提示本次新增/更新的歌曲数、封面数与歌词数',
+      '暂时移除歌单右键菜单「导入 M3U」等全部 M3U 界面入口，相关代码保留',
+      '每次进入「本地」默认按播放次数从高到低排序；「我喜欢」「本地」的播放全部按钮高度与「正在播放」、搜索框保持一致，专辑详情保持原样',
+      '歌单页移除头部「新建歌单」按钮，在歌单列表末尾新增虚线封面占位卡，点击即可新建歌单',
+    ],
+  },
+  {
     version: 'v1.7.1.12',
     date: '2026-12-24',
     changes: [
@@ -1344,6 +1354,16 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.13',
+    date: '2026-12-24',
+    changes: [
+      'The refresh button on library pages such as Liked and Local now rescans the local music folder (same as Rescan in Settings) and shows a bottom-right toast with the number of added/updated songs, covers, and lyrics',
+      'Temporarily removed all M3U UI entries including “Import M3U” from the playlist context menu; the M3U code is kept',
+      'Local now opens sorted by play count from high to low every time; the Play All button on Liked and Local matches the height of Now Playing and the search box, while album details stay unchanged',
+      'Removed the header “New Playlist” button from Playlists and added a dashed cover placeholder with a plus at the end of the playlist grid to create a playlist',
+    ],
+  },
   {
     version: 'v1.7.1.12',
     date: '2026-12-24',

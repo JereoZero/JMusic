@@ -37,6 +37,8 @@ describe('song API', () => {
       metadata_errors: 0,
       saved: 4,
       save_failed: 0,
+      covers: 3,
+      lyrics: 2,
     }
     invokeApiMock.mockResolvedValueOnce(summary as never)
 

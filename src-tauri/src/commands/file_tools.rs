@@ -306,6 +306,8 @@ pub async fn import_dropped_paths(
             metadata_errors: 0,
             saved: 0,
             save_failed: 0,
+            covers: 0,
+            lyrics: 0,
         }
     };
 

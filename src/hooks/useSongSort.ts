@@ -6,6 +6,13 @@ export type LikeSortType = 'default' | 'liked-first' | 'unliked-first'
 export type PlayCountSortType = 'default' | 'count-desc' | 'count-asc'
 export type DurationSortType = 'default' | 'duration-asc' | 'duration-desc'
 
+export interface SongSortOptions {
+  /** 每次挂载时的播放次数排序初始值（需配合 resetSortOnMount） */
+  defaultPlayCountSort?: PlayCountSortType
+  /** 每次挂载忽略 sessionStorage 中保存的排序，全部恢复默认（播放次数采用 defaultPlayCountSort） */
+  resetSortOnMount?: boolean
+}
+
 interface SortableItem {
   title?: string
   artist?: string
@@ -113,10 +120,12 @@ export function useSongSort<T extends SortableItem>(
   items: T[],
   likedPaths?: Set<string>,
   viewKey?: string,
-  playCounts?: Map<string, number>
+  playCounts?: Map<string, number>,
+  options?: SongSortOptions
 ) {
+  const resetSortOnMount = options?.resetSortOnMount === true
   const [titleSort, setTitleSortState] = useState<TitleSortType>(() => {
-    if (!viewKey) return 'default'
+    if (!viewKey || resetSortOnMount) return 'default'
     const stored: string = readStoredSort(`${viewKey}_title`, 'default')
     // 旧值 artist-asc / artist-desc 已迁移到 artistSort，这里回退默认避免标题列显示歌手排序箭头
     return stored === 'artist-asc' || stored === 'artist-desc'
@@ -124,22 +133,23 @@ export function useSongSort<T extends SortableItem>(
       : (stored as TitleSortType)
   })
   const [artistSort, setArtistSortState] = useState<ArtistSortType>(() => {
-    if (!viewKey) return 'default'
+    if (!viewKey || resetSortOnMount) return 'default'
     const stored: string = readStoredSort(`${viewKey}_artist`, 'default')
     if (stored === 'artist-asc' || stored === 'artist-desc') return stored
     return readLegacyArtistSort(viewKey)
   })
   const [albumSort, setAlbumSortState] = useState<AlbumSortType>(() =>
-    viewKey ? readStoredSort(`${viewKey}_album`, 'default') : 'default'
+    viewKey && !resetSortOnMount ? readStoredSort(`${viewKey}_album`, 'default') : 'default'
   )
   const [likeSort, setLikeSortState] = useState<LikeSortType>(() =>
-    viewKey ? readStoredSort(`${viewKey}_like`, 'default') : 'default'
+    viewKey && !resetSortOnMount ? readStoredSort(`${viewKey}_like`, 'default') : 'default'
   )
-  const [playCountSort, setPlayCountSortState] = useState<PlayCountSortType>(() =>
-    viewKey ? readStoredSort(`${viewKey}_count`, 'default') : 'default'
-  )
+  const [playCountSort, setPlayCountSortState] = useState<PlayCountSortType>(() => {
+    if (resetSortOnMount) return options?.defaultPlayCountSort ?? 'default'
+    return viewKey ? readStoredSort(`${viewKey}_count`, 'default') : 'default'
+  })
   const [durationSort, setDurationSortState] = useState<DurationSortType>(() =>
-    viewKey ? readStoredSort(`${viewKey}_duration`, 'default') : 'default'
+    viewKey && !resetSortOnMount ? readStoredSort(`${viewKey}_duration`, 'default') : 'default'
   )
 
   const persistSort = useCallback(

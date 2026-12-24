@@ -159,12 +159,22 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(screen.getByText('0 首')).toBeInTheDocument()
   })
 
-  it('歌单页头部：新建歌单移到左侧 leadingActions，顶部不再有导入 M3U 按钮', () => {
+  it('歌单页头部不显示新建歌单按钮；列表末尾显示虚线加号新建占位卡，无 M3U 入口', () => {
     render(<PlaylistsView />)
 
-    const leading = screen.getByTestId('view-header-leading-actions')
-    expect(within(leading).getByRole('button', { name: '新建歌单' })).toBeInTheDocument()
+    // 头部不再保留「新建歌单」或「导入 M3U」按钮
+    expect(screen.queryByTestId('view-header-leading-actions')).toBeNull()
     expect(screen.queryByRole('button', { name: '导入 M3U' })).toBeNull()
+
+    // 列表末尾（最后一个歌单之后）有虚线占位卡，点击可打开新建歌单对话框
+    const grid = screen.getByRole('list', { name: '歌单列表' })
+    const trailing = grid.querySelector('[data-grid-trailing]') as HTMLElement | null
+    expect(trailing).not.toBeNull()
+    const placeholderButton = within(trailing as HTMLElement).getByRole('button', {
+      name: '新建歌单',
+    })
+    expect(placeholderButton).toBeInTheDocument()
+    expect(trailing?.previousElementSibling?.getAttribute('data-grid-index')).toBe('1')
   })
 
   it('无歌单时显示空状态与新建入口', async () => {
@@ -185,8 +195,8 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
       </>
     )
 
-    // 头部按钮（空状态未出现，只有头部一个「新建歌单」）
-    fireEvent.click(screen.getAllByRole('button', { name: '新建歌单' })[0])
+    // 非空列表：点击末尾虚线占位卡里的加号新建歌单
+    fireEvent.click(screen.getByRole('button', { name: '新建歌单' }))
     const input = await screen.findByLabelText('歌单名称')
     fireEvent.change(input, { target: { value: '  学习  ' } })
     fireEvent.click(screen.getByRole('button', { name: '创建' }))
@@ -353,27 +363,6 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(screen.getByText('1 个')).toBeInTheDocument()
   })
 
-  it('歌单卡片右键「导入 M3U」调用导入并打开新歌单', async () => {
-    mockApi.importPlaylistM3u.mockResolvedValue({
-      playlist: { id: 'p3', name: '导入歌单', song_count: 1, cover_path: null },
-      imported: 1,
-      total_entries: 1,
-      unmatched: 0,
-    })
-    render(<PlaylistsView />)
-
-    const card = screen.getByRole('button', { name: '查看歌单 通勤' }).closest('[data-playlist-id]')
-    fireEvent.contextMenu(card as HTMLElement, { clientX: 120, clientY: 80 })
-    fireEvent.click(screen.getByRole('menuitem', { name: /导入 M3U/ }))
-
-    await waitFor(() => {
-      expect(mockApi.importPlaylistM3u).toHaveBeenCalledTimes(1)
-    })
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: '导入歌单' })).toBeInTheDocument()
-    })
-  })
-
   it('歌单卡片右键可切换歌单封面：从歌单内选歌，支持恢复默认', async () => {
     render(
       <>
@@ -387,7 +376,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     fireEvent.contextMenu(card as HTMLElement, { clientX: 120, clientY: 80 })
     expect(screen.getByRole('menu', { name: '歌单操作' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /导出为 M3U/ })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: /导入 M3U/ })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /导入 M3U/ })).toBeNull()
 
     fireEvent.click(screen.getByRole('menuitem', { name: /切换歌单封面/ }))
     expect(await screen.findByRole('dialog', { name: '切换歌单封面' })).toBeInTheDocument()

@@ -268,6 +268,40 @@ const PlaylistCard = memo(function PlaylistCard({
   )
 })
 
+/** 歌单网格末尾的「新建歌单」占位卡：虚线画出一个封面位置，中间放加号，点击打开新建对话框 */
+const PlaylistCreatePlaceholder = memo(function PlaylistCreatePlaceholder({
+  onCreate,
+}: {
+  onCreate: () => void
+}) {
+  return (
+    <div className="group">
+      <button
+        type="button"
+        onClick={onCreate}
+        aria-label="新建歌单"
+        title="新建歌单"
+        className={cn(
+          'relative flex aspect-square w-full items-center justify-center rounded-[16px]',
+          'border-2 border-dashed border-white/20 bg-white/[0.025] text-zinc-500',
+          'transition-[border-color,background-color,color,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+          'hover:border-white/40 hover:bg-white/[0.06] hover:text-white active:scale-[0.98]',
+          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/50'
+        )}
+      >
+        <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/[0.05] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:scale-110">
+          <Plus size={22} strokeWidth={1.8} />
+        </span>
+      </button>
+      <div className="mt-2.5">
+        <p className="text-[13px] font-medium text-zinc-500 leading-snug line-clamp-2 break-words min-h-[36px] transition-colors duration-200 group-hover:text-zinc-300">
+          新建歌单
+        </p>
+      </div>
+    </div>
+  )
+})
+
 interface PlaylistDragPreviewProps {
   playlist: PlaylistSummary
   width: number
@@ -752,7 +786,6 @@ export default function PlaylistsView() {
   const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)
   const deletePlaylist = usePlaylistStore((s) => s.deletePlaylist)
   const duplicatePlaylist = usePlaylistStore((s) => s.duplicatePlaylist)
-  const importPlaylistM3u = usePlaylistStore((s) => s.importPlaylistM3u)
   const reorderPlaylists = usePlaylistStore((s) => s.reorderPlaylists)
   const entityNavRequest = useEntityNavStore((s) => s.request)
   const consumeEntityNav = useEntityNavStore((s) => s.consume)
@@ -1281,21 +1314,6 @@ export default function PlaylistsView() {
     [handleDuplicatePlaylist]
   )
 
-  const handleImportM3u = useCallback(async () => {
-    try {
-      const result = await importPlaylistM3u()
-      if (!result) return
-      const detail =
-        result.unmatched > 0
-          ? `共 ${result.total_entries} 条，${result.imported} 首已导入，${result.unmatched} 条未匹配`
-          : `共 ${result.total_entries} 条，${result.imported} 首已导入`
-      toast.success(`已导入歌单「${result.playlist.name}」`, { description: detail })
-      setSelectedPlaylistId(result.playlist.id)
-    } catch (error) {
-      handleError(error, '导入 M3U 歌单')
-    }
-  }, [importPlaylistM3u])
-
   const renderPlaylistRailCover = useCallback(
     (playlist: PlaylistSummary, active: boolean) => (
       <RailPlaylistCover playlist={playlist} active={active} />
@@ -1379,7 +1397,6 @@ export default function PlaylistsView() {
         searchAriaLabel="搜索歌单"
         onLocateCurrent={() => void locateCurrentPlaylist()}
         locateTooltip="定位到正在播放歌曲所在歌单"
-        leadingActions={newPlaylistButton}
       />
 
       {playlists.length === 0 ? (
@@ -1421,6 +1438,7 @@ export default function PlaylistsView() {
                 ? { draggingKey: dragState.playlist.id, order: dragState.previewOrder }
                 : null
             }
+            trailingItem={dragState ? null : <PlaylistCreatePlaceholder onCreate={openCreate} />}
             renderItem={(playlist, _index, preload) => (
               <PlaylistCard
                 playlist={playlist}
@@ -1454,7 +1472,6 @@ export default function PlaylistsView() {
         onRename={handleContextRename}
         onDelete={handleContextDelete}
         onDuplicate={handleContextDuplicate}
-        onImportM3u={() => void handleImportM3u()}
         onMoveBefore={canReorderPlaylists ? handleContextMoveBefore : undefined}
         onMoveAfter={canReorderPlaylists ? handleContextMoveAfter : undefined}
         canMoveBefore={canReorderPlaylists && contextMenuPlaylistIndex > 0}

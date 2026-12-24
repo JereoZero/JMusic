@@ -298,6 +298,53 @@ describe('useSongSort', () => {
     })
   })
 
+  describe('每次挂载默认按播放次数降序（本地音乐）', () => {
+    const songsWithCounts = [
+      createMockSong({ id: '1', path: '/music/1.mp3', title: 'Song A' }),
+      createMockSong({ id: '2', path: '/music/2.mp3', title: 'Song B' }),
+      createMockSong({ id: '3', path: '/music/3.mp3', title: 'Song C' }),
+    ]
+    const counts = new Map([
+      ['/music/1.mp3', 2],
+      ['/music/2.mp3', 9],
+      ['/music/3.mp3', 0],
+    ])
+    const options = {
+      resetSortOnMount: true,
+      defaultPlayCountSort: 'count-desc' as const,
+    }
+
+    it('忽略 sessionStorage 中保存的旧排序，初始即为 count-desc', () => {
+      sessionStorage.setItem('jlocal_sort_local_count', 'default')
+      const { result } = renderHook(() =>
+        useSongSort(songsWithCounts, undefined, 'local', counts, options)
+      )
+      expect(result.current.playCountSort).toBe('count-desc')
+      expect(result.current.sortedItems.map((s) => s.id)).toEqual(['2', '1', '3'])
+      sessionStorage.clear()
+    })
+
+    it('离开后再次进入仍回到 count-desc', async () => {
+      const first = renderHook(() =>
+        useSongSort(songsWithCounts, undefined, 'local', counts, options)
+      )
+      await act(async () => {
+        first.result.current.handleTitleSort()
+      })
+      expect(first.result.current.titleSort).toBe('title-asc')
+      expect(first.result.current.playCountSort).toBe('default')
+      first.unmount()
+
+      const second = renderHook(() =>
+        useSongSort(songsWithCounts, undefined, 'local', counts, options)
+      )
+      expect(second.result.current.titleSort).toBe('default')
+      expect(second.result.current.playCountSort).toBe('count-desc')
+      expect(second.result.current.sortedItems.map((s) => s.id)).toEqual(['2', '1', '3'])
+      sessionStorage.clear()
+    })
+  })
+
   describe('排序互斥', () => {
     it('标题排序应该重置专辑排序', async () => {
       const { result } = renderHook(() => useSongSort(mockSongs))

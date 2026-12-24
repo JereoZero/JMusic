@@ -70,7 +70,10 @@ export default function LocalView() {
     handleAlbumSort,
     handlePlayCountSort,
     handleDurationSort,
-  } = useSongSort(filteredSongs, likedPaths, 'local', playCounts)
+  } = useSongSort(filteredSongs, likedPaths, 'local', playCounts, {
+    resetSortOnMount: true,
+    defaultPlayCountSort: 'count-desc',
+  })
 
   const handlePlaySong = useCallback(
     (song: Song) => playSong(song, filteredAndSortedSongs, 'local'),
