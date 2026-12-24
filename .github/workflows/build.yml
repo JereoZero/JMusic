@@ -124,6 +124,18 @@ jobs:
       - name: Install frontend dependencies
         run: npm install --legacy-peer-deps
 
+      # Tauri's universal target only lipo's the main binary; the bundled CLI
+      # must be merged for both architectures before tauri-action runs.
+      - name: Prepare universal jlocal-cli
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml --release --bin jlocal-cli --target aarch64-apple-darwin
+          cargo build --manifest-path src-tauri/Cargo.toml --release --bin jlocal-cli --target x86_64-apple-darwin
+          mkdir -p src-tauri/target/universal-apple-darwin/release
+          lipo -create \
+            src-tauri/target/aarch64-apple-darwin/release/jlocal-cli \
+            src-tauri/target/x86_64-apple-darwin/release/jlocal-cli \
+            -output src-tauri/target/universal-apple-darwin/release/jlocal-cli
+
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v0
         env:
