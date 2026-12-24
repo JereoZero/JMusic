@@ -9,8 +9,8 @@ const BUTTON_CLASS =
 
 /**
  * Windows 去掉原生标题栏后，右上角的自绘窗口控制按钮（最小化 / 最大化还原 / 关闭）。
- * 不放在正常界面顶栏里，而是固定悬浮在窗口右上角，各视图顶栏通过
- * `.window-controls-safe` 留出安全间距；mini 模式不渲染本组件。
+ * 不放在正常界面顶栏里，而是固定悬浮在窗口右上角（贴近右上角，符合 Windows 标题栏直觉），
+ * 各视图顶栏通过 `.window-controls-safe` 留出安全间距；mini 模式不渲染本组件。
  */
 function WindowsWindowControls() {
   const [maximized, setMaximized] = useState(false)
@@ -52,7 +52,7 @@ function WindowsWindowControls() {
       role="group"
       aria-label="窗口控制"
       data-no-drag
-      className="fixed right-3 top-[14px] z-[110] flex items-center gap-1"
+      className="fixed right-1.5 top-1 z-[110] flex items-center gap-1"
     >
       <button
         type="button"

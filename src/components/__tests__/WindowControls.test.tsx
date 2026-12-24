@@ -35,8 +35,8 @@ describe('WindowControls', () => {
 
     const group = screen.getByRole('group', { name: '窗口控制' })
     expect(group).toBeInTheDocument()
-    // Windows 顶栏 60px，按钮改为 32×32 方块：top 14px 与左侧搜索栏垂直居中对齐
-    expect(group).toHaveClass('top-[14px]')
+    // 贴近窗口右上角（原 top 14px / right 12px 偏靠下）
+    expect(group).toHaveClass('top-1', 'right-1.5')
     expect(group).toHaveClass('gap-1')
     for (const button of screen.getAllByRole('button')) {
       expect(button).toHaveClass('h-8', 'w-8')

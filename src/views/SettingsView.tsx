@@ -221,6 +221,13 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.6',
+    date: '2026-12-24',
+    changes: [
+      'Windows 端右上角的最小化 / 最大化还原 / 关闭按钮整体向右上角移动，更贴近标题栏角落，符合 Windows 使用直觉；macOS 保持不变',
+    ],
+  },
+  {
     version: 'v1.7.1.5',
     date: '2026-12-24',
     changes: [
@@ -1291,6 +1298,13 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.6',
+    date: '2026-12-24',
+    changes: [
+      'Moved the Windows minimize / maximize-restore / close buttons further toward the top-right corner so they sit closer to the title-bar edge like native Windows apps; macOS is unchanged',
+    ],
+  },
   {
     version: 'v1.7.1.5',
     date: '2026-12-24',
