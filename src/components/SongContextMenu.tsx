@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowLeft,
   Eye,
   EyeOff,
   FolderOpen,
@@ -11,6 +10,7 @@ import {
   ListMusic,
   ListPlus,
   ListStart,
+  Maximize2,
   Minus,
   MicVocal,
   Plus,
@@ -249,7 +249,7 @@ export default function SongContextMenu() {
                   className={ITEM_CLASS}
                   onClick={() => run(() => menu.onBackToMain?.())}
                 >
-                  <ArrowLeft size={15} className="text-zinc-400 flex-shrink-0" />
+                  <Maximize2 size={15} className="text-zinc-400 flex-shrink-0" />
                   <span>返回主界面</span>
                 </button>
               )}

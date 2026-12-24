@@ -3373,6 +3373,34 @@ html[data-mac-fullscreen='true'] [data-mac-traffic-pill] {
   display: none;
 }
 
+/* Windows mini 右键弹出窗口（透明无边框小窗）：
+   圆角与投影由内部 .mini-popup-panel 提供，页面自身必须透明；
+   歌单面板按内容展开、不出现任何可见滚动条（超出屏幕时仍可无条滚轮滚动）。 */
+html:has(.mini-popup-frame),
+body:has(.mini-popup-frame) {
+  background: transparent !important;
+  overflow: hidden !important;
+}
+
+.mini-popup-frame {
+  box-sizing: border-box;
+}
+
+.mini-popup-panel {
+  background-clip: padding-box;
+}
+
+.mini-popup-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mini-popup-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
 /* ============================================================
    低性能笔记本降载：背景模糊半径调低（JS 侧 getBlurPreset），
    同时压小大面积毛玻璃的 blur 半径、关闭背景淡入动画，滚动时不再反复重绘高成本模糊。

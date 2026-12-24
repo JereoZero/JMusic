@@ -221,6 +221,16 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.1',
+    date: '2026-12-24',
+    changes: [
+      'Windows mini 右键菜单改用主界面右键菜单同款的 16px 圆角浮层与表面色（208px 菜单 / 280px 歌单面板），点击「加入歌单…」复用主界面「添加到歌单」面板样式',
+      'mini 右键歌单面板去掉内部滚动条，窗口按内容一次性完整展开；超出屏幕高度时保留无滚动条滚轮滚动',
+      'mini 右键「返回主界面」左侧图标由左箭头改为放大 / 全屏符号（Maximize2），点击即放大回正常主界面，返回逻辑更直观',
+      '右键弹窗打开时即预取歌单与「我喜欢」数量，展开歌单面板无需等待加载',
+    ],
+  },
+  {
     version: 'v1.7.1',
     date: '2026-12-24',
     changes: [
@@ -1249,6 +1259,16 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.1',
+    date: '2026-12-24',
+    changes: [
+      'The Windows mini context menu now uses the same 16px rounded overlay and surface colors as the in-app context menu (208px menu / 280px playlist panel); Add to playlist reuses the in-app picker styling',
+      'The mini context-menu playlist panel no longer shows an inner scrollbar and expands once to show every playlist; it still scrolls without a visible bar when taller than the screen',
+      'The Back to main view icon in the mini context menu changed from a left arrow to a maximize / fullscreen icon, making the action read as expanding back to the main window',
+      'The popup prefetches playlists and the Liked count as soon as it opens, so the playlist panel appears without waiting',
+    ],
+  },
   {
     version: 'v1.7.1',
     date: '2026-12-24',

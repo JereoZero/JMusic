@@ -8,8 +8,10 @@ export const MINI_POPUP_URL = '/?miniPopup=1'
 export const MINI_POPUP_STORAGE_KEY = 'jlocal:mini-popup-payload'
 /** 弹窗把用户动作发回主窗口的事件名 */
 export const MINI_POPUP_ACTION_EVENT = 'mini-popup-action'
-export const MINI_POPUP_WIDTH = 248
-export const MINI_POPUP_PLAYLIST_WIDTH = 328
+export const MINI_POPUP_WIDTH = 208
+export const MINI_POPUP_PLAYLIST_WIDTH = 280
+/** 透明弹窗四周留给阴影 / 圆角的透明边距（逻辑像素） */
+export const MINI_POPUP_SHADOW_PAD = 8
 
 export interface MiniPopupMenuOptions {
   /** 点击处的 mini 窗口内坐标：用于把弹窗锚定在鼠标附近 */
@@ -28,6 +30,10 @@ export interface MiniPopupPayload {
   lyricsOpen: boolean
   queueOpen: boolean
   primaryColor: string
+  /** 与主界面右键菜单同源的表面色 / 上抬表面色 / 发丝边，弹窗通过 CSS 变量复用同一套视觉 */
+  surfaceColor: string
+  surfaceRaised: string
+  hairlineColor: string
   /** 鼠标在屏幕上的逻辑坐标（弹窗据此贴边并避开屏幕边缘） */
   anchorX: number
   anchorY: number

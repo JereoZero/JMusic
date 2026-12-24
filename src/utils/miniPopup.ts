@@ -13,6 +13,7 @@ import type { Song } from '../types'
 import {
   MINI_POPUP_ACTION_EVENT,
   MINI_POPUP_LABEL,
+  MINI_POPUP_SHADOW_PAD,
   MINI_POPUP_STORAGE_KEY,
   MINI_POPUP_URL,
   MINI_POPUP_WIDTH,
@@ -44,9 +45,9 @@ function wait(ms: number): Promise<void> {
 async function createPopupWindow(anchorX: number, anchorY: number): Promise<WebviewWindow> {
   const popup = new WebviewWindow(MINI_POPUP_LABEL, {
     url: MINI_POPUP_URL,
-    x: anchorX,
-    y: anchorY,
-    width: MINI_POPUP_WIDTH,
+    x: anchorX - MINI_POPUP_SHADOW_PAD,
+    y: anchorY - MINI_POPUP_SHADOW_PAD,
+    width: MINI_POPUP_WIDTH + MINI_POPUP_SHADOW_PAD * 2,
     height: 360,
     decorations: false,
     resizable: false,
@@ -55,7 +56,9 @@ async function createPopupWindow(anchorX: number, anchorY: number): Promise<Webv
     alwaysOnTop: true,
     skipTaskbar: true,
     shadow: true,
-    transparent: false,
+    // 透明窗口让菜单以 16px 圆角 + 外投影的浮层形态出现，和主界面右键菜单一致，
+    // 而不是一整块方形独立窗口
+    transparent: true,
     visible: false,
     focus: true,
     title: 'JlocalMusic',
@@ -178,6 +181,15 @@ async function createPlaylistAndAdd(path: string, name: string): Promise<void> {
   }
 }
 
+function readRootCssVar(name: string, fallback: string): string {
+  try {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    return value || fallback
+  } catch {
+    return fallback
+  }
+}
+
 /**
  * Windows mini 右键菜单：使用独立的无边框小窗口承载软件内样式的菜单，
  * 窗口直接贴在鼠标屏幕位置弹出，因此不被 320px 的 mini 窗口裁切；
@@ -200,6 +212,9 @@ export async function showMiniPopupSongMenu(
     lyricsOpen: useMiniLyricsStore.getState().open,
     queueOpen: useMiniQueueStore.getState().open,
     primaryColor: getPrimaryColor(),
+    surfaceColor: readRootCssVar('--theme-surface-2', '#17171b'),
+    surfaceRaised: readRootCssVar('--theme-surface-3', '#1e1e23'),
+    hairlineColor: readRootCssVar('--hairline', 'rgba(255, 255, 255, 0.08)'),
     anchorX,
     anchorY,
   }

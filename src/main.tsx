@@ -49,8 +49,12 @@ if (!root) throw new Error('Root element #root not found in DOM')
 // Windows mini 的右键菜单 / 歌单选择器运行在独立的小弹窗里（?miniPopup=1）：
 // 只加载弹窗组件，不初始化主界面、播放器与庞大的 App 依赖。
 if (new URLSearchParams(window.location.search).has('miniPopup')) {
-  document.documentElement.style.background = '#17171b'
-  document.body.style.background = '#17171b'
+  // 透明弹窗：背景交给 MiniPopupView 内部带圆角与阴影的浮层面板，
+  // html / body 必须保持透明，避免圆角外出现一整块方形底色
+  document.documentElement.style.background = 'transparent'
+  document.body.style.background = 'transparent'
+  document.documentElement.style.overflow = 'hidden'
+  document.body.style.overflow = 'hidden'
   void import('./components/MiniPopupView').then(({ default: MiniPopupView }) => {
     ReactDOM.createRoot(root).render(<MiniPopupView />)
   })
