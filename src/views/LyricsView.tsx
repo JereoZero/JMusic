@@ -109,8 +109,10 @@ const LYRIC_FONT_SIZE_KEY = 'jlocal:lyrics-font-size'
 const DEFAULT_LYRIC_FONT_SIZE = 24
 const MIN_LYRIC_FONT_SIZE = 16
 const MAX_LYRIC_FONT_SIZE = 40
-/** 当前高亮行相对普通行的放大倍率（保持与原先 30/24 的视觉比例一致） */
+/** 全屏歌词当前高亮行相对普通行的放大倍率（保持与原先 30/24 的视觉比例一致） */
 const CURRENT_LINE_SCALE = 1.25
+/** 正常歌词页当前行相对普通行的放大倍率：与上下歌词接近、只略大一点即可 */
+const NORMAL_CURRENT_LINE_SCALE = 1.18
 /** 全屏歌词切歌：旧歌词淡出后延迟多久再换新歌词并淡入（ms） */
 const LYRICS_SONG_SWAP_FADE_MS = 240
 /** 样式 3 切歌：保留快速响应，但改为柔和的淡出 + 延迟换词 + 慢淡入，避免生硬跳变 */
@@ -1491,7 +1493,11 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                         style={{
                           fontSize: Math.round(
                             lyricFontSize *
-                              (isCurrent ? CURRENT_LINE_SCALE : 1) *
+                              (isCurrent
+                                ? immersive
+                                  ? CURRENT_LINE_SCALE
+                                  : NORMAL_CURRENT_LINE_SCALE
+                                : 1) *
                               (immersive ? 1.14 : 1)
                           ),
                           ...(opacity < 1 ? { opacity } : {}),
@@ -1515,7 +1521,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
                                   ? 'text-white/[0.42] group-hover:text-white/68 border border-transparent group-hover:border-white/[0.05]'
                                   : 'text-white/[0.7] group-hover:text-white/94 group-hover:bg-white/[0.045] border border-transparent'
                               : isCurrent
-                                ? 'text-white font-semibold scale-110'
+                                ? 'text-white font-medium scale-105'
                                 : isPast
                                   ? 'text-zinc-600 group-hover:text-zinc-400'
                                   : 'text-zinc-500 group-hover:text-zinc-300 group-hover:bg-white/[0.04]'

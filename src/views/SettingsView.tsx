@@ -221,6 +221,13 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.1.8',
+    date: '2026-12-24',
+    changes: [
+      '正常歌词页当前播放行减重：字号放大倍率与字重都收敛为只比上下歌词略大、轻微加粗，不再过粗',
+    ],
+  },
+  {
     version: 'v1.7.1.7',
     date: '2026-12-24',
     changes: [
@@ -1305,6 +1312,13 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.1.8',
+    date: '2026-12-24',
+    changes: [
+      'Reduced emphasis on the active line in the normal lyrics view: it is now only slightly larger and slightly bolder than the surrounding lines instead of overly bold',
+    ],
+  },
   {
     version: 'v1.7.1.7',
     date: '2026-12-24',
