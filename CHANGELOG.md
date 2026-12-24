@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.7.2.3 (2026-12-24)
+
+> 专辑 / 歌手 / 歌单左侧二级封面栏上下滚动或 Dock 悬停放大时始终保持清晰，不再出现缩小时发糊、悬停或选中时突然变清、中间尺寸跳变的观感。
+
+### 🖼️ 二级封面栏（EntityRail）清晰度
+- **移除 3D 图层提升**：`.entity-rail-item` 由 `translate3d` + `will-change` + `backface-visibility` 改为纯 2D `translateY`；`.entity-rail-cover-visual` 去掉 `translate3d(-50%, -50%, 0)`，改为父级 flex 居中项随真实尺寸向四周溢出；`.entity-rail-label` 同样改 2D 位移。避免 WebKit / Chromium 将整行提升为 3D GPU 图层后复用旧栅格位图导致中间档位发虚
+- **物理像素对齐**：`EntityRail.tsx` 的封面尺寸与标签位移按 `devicePixelRatio` 对齐物理像素；封面尺寸取偶数物理像素，保证 flex 居中时四边偏移落在整物理像素上；同步修正虚拟列表新挂载选中项初始 `--rail-cover-size`（直接写 68px / 52px，不再依赖首次 tick）
+- **专用 256px 缩略图档**：Rust 新增 `THUMBNAIL_RAIL_SIZE = 256`（Lanczos3、JPEG 88）与命令 `get_song_cover_rail`；前端 `useSongCover` 新增 `rail` 档、API `getSongCoverRail`；专辑 / 歌手 / 歌单左侧封面栏改用 `rail` 档（512px 档在 52-110px 显示区间缩小 4-5 倍，中间尺寸采样软硬跳变明显；256px 在全区间轻微超采样，解码像素只有 512px 的 1/4）
+
+### ✅ 验证
+- `npm run check` 通过；全量 Vitest 94 文件 855 用例通过；`cargo check` 通过；`thumbnail` Rust 单测 12 项通过
+- 新增 / 更新测试：`EntityRail.test.tsx` 校验初始封面尺寸 68px / 52px；`song.test.ts` 校验 `get_song_cover_rail` 命令；`thumbnail.rs` 校验 256 档清晰度质量与滤镜；各封面 API mock 补充 `getSongCoverRail`
+- 版本升级至 1.7.2.3
+
+
 ## v1.7.2.2 (2026-12-24)
 
 > macOS 双击顶栏最大化 / 还原改为无动画直接设置窗口 frame，响应与 Windows 一样即时；Windows 不受影响。

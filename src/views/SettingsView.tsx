@@ -221,6 +221,14 @@ interface BriefVersionEntry {
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.2.3',
+    date: '2026-12-24',
+    changes: [
+      '优化专辑、歌手、歌单左侧封面栏的清晰度：上下滚动与悬停放大时封面始终保持清晰，不再出现缩小发糊、悬停 / 选中时突然变清或中间尺寸跳变',
+      '左侧封面栏改用专用 256px 缩略图，滚轮浏览更清晰、更省内存',
+    ],
+  },
+  {
     version: 'v1.7.2.2',
     date: '2026-12-24',
     changes: [
@@ -1378,6 +1386,14 @@ const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.2.3',
+    date: '2026-12-24',
+    changes: [
+      'Improved cover clarity in the albums, artists, and playlists left rail: covers now stay sharp while scrolling and magnifying, without blurring when small or jumping in sharpness at intermediate sizes',
+      'The left rail now uses a dedicated 256px thumbnail tier for sharper browsing with lower memory use',
+    ],
+  },
   {
     version: 'v1.7.2.2',
     date: '2026-12-24',

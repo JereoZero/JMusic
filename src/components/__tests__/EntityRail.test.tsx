@@ -74,6 +74,26 @@ describe('EntityRail 二级菜单', () => {
     expect(scroll).toHaveAttribute('data-rail-scrollbar', 'visible')
   })
 
+  it('新挂载条目直接写入封面布局尺寸：选中 68px、未选中 52px', () => {
+    const { container } = render(
+      <EntityRail
+        items={ITEMS}
+        selectedKey="k0"
+        getKey={(item) => item.key}
+        getLabel={(item) => item.label}
+        onSelect={() => {}}
+        renderCover={() => <span />}
+        ariaLabel="测试二级菜单"
+        switchLabel="测试"
+      />
+    )
+
+    const active = container.querySelector('[data-rail-key="k0"]') as HTMLElement
+    const idle = container.querySelector('[data-rail-key="k1"]') as HTMLElement
+    expect(active.style.getPropertyValue('--rail-cover-size')).toBe('68px')
+    expect(idle.style.getPropertyValue('--rail-cover-size')).toBe('52px')
+  })
+
   it('点击条目触发切换回调', () => {
     const onSelect = vi.fn()
     render(

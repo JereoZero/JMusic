@@ -3380,28 +3380,28 @@ html.platform-macos[data-window-inactive='true'] [role='tooltip'] {
 }
 
 .entity-rail-item {
-  transform: translate3d(0, var(--rail-shift-y, 0px), 0);
+  /* 只使用 2D translate：translate3d + backface-visibility 会把整行提升为 3D GPU 图层，
+     WebKit / Chromium 在封面尺寸逐帧变化时会复用旧栅格位图，出现忽糊忽清的中间档位。
+     2D 位移配合物理像素对齐可保持清晰，同时不改变原有滑动轨迹。 */
+  transform: translateY(var(--rail-shift-y, 0px));
   transition: color 180ms ease-out;
-  will-change: transform;
-  backface-visibility: hidden;
 }
 
 .entity-rail-cover {
   overflow: visible;
 }
 
-/* 封面视觉层按真实显示尺寸布局（不使用 scale 放大位图），
-   避免 WebView2 / WKWebView 在缩放时复用旧栅格位图导致悬停发糊 */
+/* 封面视觉层按真实显示尺寸布局（不使用 transform 缩放位图）；
+   作为父级 flex 居中项自然向四周溢出，避免绝对定位 + translate3d 被提升为独立 GPU 图层后按旧尺寸栅格化 */
 .entity-rail-cover-visual {
   width: var(--rail-cover-size, 52px);
   height: var(--rail-cover-size, 52px);
-  transform: translate3d(-50%, -50%, 0);
+  transform: none;
 }
 
 .entity-rail-label {
-  transform: translate3d(0, var(--rail-label-shift, 0px), 0);
+  transform: translateY(var(--rail-label-shift, 0px));
   will-change: transform;
-  backface-visibility: hidden;
 }
 
 .entity-rail-playing-marker {

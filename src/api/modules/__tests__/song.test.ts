@@ -3,7 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('../types', () => ({ invokeApi: vi.fn() }))
 
 import { invokeApi } from '../types'
-import { getArtistAvatar, getSongCoversBatch, getSongCoverXLarge, scanFolder } from '../song'
+import {
+  getArtistAvatar,
+  getSongCoversBatch,
+  getSongCoverRail,
+  getSongCoverXLarge,
+  scanFolder,
+} from '../song'
 import type { ScanSummary } from '../../../types/generated/ScanSummary'
 
 const invokeApiMock = vi.mocked(invokeApi)
@@ -11,6 +17,13 @@ const invokeApiMock = vi.mocked(invokeApi)
 describe('song API', () => {
   beforeEach(() => {
     invokeApiMock.mockReset()
+  })
+
+  it('getSongCoverRail 走 256px 二级菜单命令', async () => {
+    invokeApiMock.mockResolvedValueOnce('cover-rail' as never)
+
+    await expect(getSongCoverRail('/music/a.flac')).resolves.toBe('cover-rail')
+    expect(invokeApiMock).toHaveBeenCalledWith('get_song_cover_rail', { path: '/music/a.flac' })
   })
 
   it('getSongCoverXLarge 走 512px 高清命令', async () => {

@@ -31,6 +31,18 @@ const HOVER_RADIUS = 150
 /** 缩放 / 推开插值的时间常数：略放缓，指针跨条目时过渡更柔和 */
 const HOVER_SETTLE_MS = 60
 
+/** 对齐到物理像素，避免非整数 CSS 像素在 WebKit / Chromium 合成时被重采样发虚 */
+function snapToDevicePixel(value: number, dpr: number): number {
+  const ratio = dpr > 0 ? dpr : 1
+  return Math.round(value * ratio) / ratio
+}
+
+/** 封面尺寸取偶数物理像素，保证在 flex 居中时左右 / 上下偏移落在整物理像素上 */
+function snapCoverSize(value: number, dpr: number): number {
+  const ratio = dpr > 0 ? dpr : 1
+  return Math.round((value * ratio) / 2) * (2 / ratio)
+}
+
 interface VisibleEntry {
   key: string
   top: number
@@ -186,6 +198,10 @@ export default function EntityRail<T>({
       const lastTick = lastTickRef.current
       const dt = lastTick === null ? 16.7 : Math.min(40, Math.max(4, now - lastTick))
       lastTickRef.current = now
+      const dpr =
+        typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+          ? window.devicePixelRatio || 1
+          : 1
       // 时间常数插值：60Hz / 120Hz 屏的手感一致，不因逐帧系数导致快慢不一
       const alpha = 1 - Math.exp(-dt / HOVER_SETTLE_MS)
 
@@ -289,13 +305,13 @@ export default function EntityRail<T>({
         if (value !== current || baseChanged) {
           scalesRef.current.set(entry.key, value)
           // 直接用布局尺寸承载放大（而不是把 52/68px 的图层用 CSS transform 放大）：
-          // Chromium / WebKit 对带 will-change 的缩放图层可能沿用旧栅格位图放大，
-          // 导致悬停时封面发虚；按真实显示尺寸重排重绘，浏览器始终按当前大小绘制封面。
-          const coverSize = baseCover * value
-          el.style.setProperty('--rail-cover-size', `${coverSize.toFixed(2)}px`)
+          // 按真实显示尺寸重排重绘，浏览器始终按当前大小绘制封面。
+          // 尺寸对齐物理像素，避免小数像素宽度触发引擎在中间档位重采样 / 切换栅格图导致忽糊忽清。
+          const coverSize = snapCoverSize(baseCover * value, dpr)
+          el.style.setProperty('--rail-cover-size', `${coverSize}px`)
           el.style.setProperty(
             '--rail-label-shift',
-            `${((baseCover * (value - 1)) / 2).toFixed(2)}px`
+            `${snapToDevicePixel((baseCover * (value - 1)) / 2, dpr)}px`
           )
         }
         const wrapper = wrapperElsRef.current.get(entry.key)
@@ -303,7 +319,7 @@ export default function EntityRail<T>({
           const nextZ = value > 1.015 ? String(30 + Math.round(value * 10)) : ''
           if (wrapper.style.zIndex !== nextZ) wrapper.style.zIndex = nextZ
         }
-        const shiftText = `${(cumulative[i] - anchorCumulative + groupShift).toFixed(2)}px`
+        const shiftText = `${snapToDevicePixel(cumulative[i] - anchorCumulative + groupShift, dpr)}px`
         if (lastShiftRef.current.get(entry.key) !== shiftText) {
           lastShiftRef.current.set(entry.key, shiftText)
           el.style.setProperty('--rail-shift-y', shiftText)
@@ -485,14 +501,14 @@ export default function EntityRail<T>({
                           scalesRef.current.set(key, 1)
                           baseCoversRef.current.delete(key)
                           lastShiftRef.current.set(key, '0px')
-                          const initialCoverScale = active
-                            ? ACTIVE_COVER_SIZE / MAX_HOVER_COVER
-                            : IDLE_COVER_SIZE / MAX_HOVER_COVER
-                          el.style.setProperty('--rail-cover-scale', initialCoverScale.toFixed(4))
+                          // 初始尺寸直接写入布局变量：新挂载的选中项也保持 68px，
+                          // 不再依赖第一次 tick 的 baseChanged（新节点 prevBase 为空，不会触发更新）
                           el.style.setProperty(
-                            '--rail-scale-inv',
-                            (1 / initialCoverScale).toFixed(4)
+                            '--rail-cover-size',
+                            `${active ? ACTIVE_COVER_SIZE : IDLE_COVER_SIZE}px`
                           )
+                          el.style.removeProperty('--rail-cover-scale')
+                          el.style.removeProperty('--rail-scale-inv')
                           el.style.setProperty('--rail-label-shift', '0px')
                           el.style.setProperty('--rail-shift-y', '0px')
                           const wrapper = wrapperElsRef.current.get(key)
@@ -524,7 +540,7 @@ export default function EntityRail<T>({
                         active ? 'h-[68px] w-[68px]' : 'h-[52px] w-[52px]'
                       )}
                     >
-                      <span className="entity-rail-cover-visual absolute left-1/2 top-1/2 flex items-center justify-center">
+                      <span className="entity-rail-cover-visual relative flex flex-shrink-0 items-center justify-center">
                         {renderCover(item, active)}
                         {isPlaying && (
                           <span

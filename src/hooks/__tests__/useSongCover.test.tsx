@@ -13,6 +13,7 @@ vi.mock('../../api', () => ({
   default: {
     getSongCover: vi.fn(),
     getSongCoverLarge: vi.fn(),
+    getSongCoverRail: vi.fn(),
     getSongCoverXLarge: vi.fn(),
     getSongCoversBatch: vi.fn(),
   },

@@ -95,6 +95,19 @@ pub async fn get_song_cover_large(
     get_cover_at_size(&db, &path, THUMBNAIL_LARGE_SIZE).await
 }
 
+/// 256px 二级菜单封面（专辑 / 歌手 / 歌单左侧 EntityRail）。
+///
+/// 52-110 CSS px 悬停放大区间的 Retina 最大物理尺寸是 220px：256px 在所有状态下轻微超采样，
+/// 避免 512px 被极端缩小后出现中间档位采样质量跳变，同时解码像素只有 512px 的 1/4。
+#[tauri::command]
+pub async fn get_song_cover_rail(
+    db: State<'_, Database>,
+    path: String,
+) -> Result<ApiResponse<Option<String>>, String> {
+    use crate::thumbnail::THUMBNAIL_RAIL_SIZE;
+    get_cover_at_size(&db, &path, THUMBNAIL_RAIL_SIZE).await
+}
+
 /// 512px 高清封面（专辑 / 歌单网格卡片与详情头）。
 ///
 /// 卡片在宽窗口下会涨到 200px 以上，200px 档会被放大显示而发糊，因此单独提供一档。

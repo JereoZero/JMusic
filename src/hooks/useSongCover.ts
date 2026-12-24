@@ -6,13 +6,14 @@ import { APP_CONFIG } from '../config'
 /**
  * 封面尺寸档位。
  *
- * 后端有三套缩略图：112px（`get_song_cover` / `get_song_covers_batch`）、
- * 200px（`get_song_cover_large`）和 512px（`get_song_cover_xlarge`）。
+ * 后端有四套缩略图：112px（`get_song_cover` / `get_song_covers_batch`）、
+ * 200px（`get_song_cover_large`）、256px（`get_song_cover_rail`，左侧封面栏专用）
+ * 和 512px（`get_song_cover_xlarge`）。
  * 列表行内图标是 40 CSS px（Retina 2x = 80 物理像素），用 200px 的图会多传 4-8 倍数据、
  * 多解码数倍像素；
  * 专辑 / 歌单卡片会涨到 200px 以上，用 200px 的图则会被放大而发糊。
  */
-export type CoverSize = 'small' | 'large' | 'xlarge'
+export type CoverSize = 'small' | 'large' | 'rail' | 'xlarge'
 
 /**
  * 封面缓存。**同一个 LRU 同时服务两种尺寸**，因此键必须带尺寸前缀
@@ -102,10 +103,16 @@ function trackPendingRequest(path: string, size: CoverSize, promise: Promise<str
 const MAX_CONCURRENT_REQUESTS: Record<CoverSize, number> = {
   small: 6,
   large: 3,
+  rail: 4,
   xlarge: 4,
 }
-const activeRequests: Record<CoverSize, number> = { small: 0, large: 0, xlarge: 0 }
-const requestQueues: Record<CoverSize, Array<() => void>> = { small: [], large: [], xlarge: [] }
+const activeRequests: Record<CoverSize, number> = { small: 0, large: 0, rail: 0, xlarge: 0 }
+const requestQueues: Record<CoverSize, Array<() => void>> = {
+  small: [],
+  large: [],
+  rail: [],
+  xlarge: [],
+}
 
 function pumpRequestQueue(size: CoverSize): void {
   while (activeRequests[size] < MAX_CONCURRENT_REQUESTS[size] && requestQueues[size].length > 0) {
@@ -125,7 +132,9 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
       ? api.getSongCover
       : size === 'large'
         ? api.getSongCoverLarge
-        : api.getSongCoverXLarge
+        : size === 'rail'
+          ? api.getSongCoverRail
+          : api.getSongCoverXLarge
 
   const promise = new Promise<string | null>((resolve) => {
     const run = () => {

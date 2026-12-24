@@ -107,7 +107,7 @@ const RailPlaylistCover = memo(function RailPlaylistCover({
   playlist: PlaylistSummary
   active: boolean
 }) {
-  const { cover } = useSongCover(playlist.cover_path ?? '', 'xlarge', true)
+  const { cover } = useSongCover(playlist.cover_path ?? '', 'rail', true)
   return (
     <span
       className={cn(

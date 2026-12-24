@@ -15,6 +15,13 @@ use uuid::Uuid;
 /// 原来的 56px 会被**放大**显示而发糊，112px 可覆盖到 2.8x 设备像素比。
 pub const THUMBNAIL_SMALL_SIZE: u32 = 112;
 pub const THUMBNAIL_LARGE_SIZE: u32 = 200;
+/// 专辑 / 歌手 / 歌单左侧二级菜单（EntityRail）使用的 256px 档。
+///
+/// 二级菜单封面在 52-110 CSS px 之间随 Dock 式悬停逐帧放大：Retina 2x 下最大
+/// 220 物理像素，256px 档在所有状态下都是轻微超采样（1.16x-2.46x），
+/// 不会像 512px 档那样被极端缩小（>4x）后在中间尺寸出现重采样软硬跳变，
+/// 同时单张解码像素数只有 512px 档的 1/4，滚动更省内存 / GPU。
+pub const THUMBNAIL_RAIL_SIZE: u32 = 256;
 /// 专辑 / 歌单网格卡片与详情头使用的 512px 高清档。
 ///
 /// 200px 档只适合播放器背景与 40-48px 的行内封面：专辑网格卡片在宽窗口下会涨到
@@ -28,8 +35,10 @@ pub const THUMBNAIL_XLARGE_SIZE: u32 = 512;
 fn jpeg_quality(size: u32) -> u8 {
     if size <= 64 {
         80
-    } else if size <= 256 {
+    } else if size <= 200 {
         86
+    } else if size <= 320 {
+        88
     } else {
         92
     }
@@ -39,7 +48,7 @@ fn jpeg_quality(size: u32) -> u8 {
 fn resize_filter(size: u32) -> image::imageops::FilterType {
     if size <= 64 {
         image::imageops::FilterType::Triangle
-    } else if size >= 400 {
+    } else if size >= 240 {
         image::imageops::FilterType::Lanczos3
     } else {
         image::imageops::FilterType::CatmullRom
@@ -537,6 +546,7 @@ mod tests {
         assert_eq!(jpeg_quality(64), 80);
         assert_eq!(jpeg_quality(THUMBNAIL_SMALL_SIZE), 86);
         assert_eq!(jpeg_quality(THUMBNAIL_LARGE_SIZE), 86);
+        assert_eq!(jpeg_quality(THUMBNAIL_RAIL_SIZE), 88);
         assert_eq!(jpeg_quality(THUMBNAIL_XLARGE_SIZE), 92);
         assert!(jpeg_quality(THUMBNAIL_XLARGE_SIZE) > jpeg_quality(THUMBNAIL_SMALL_SIZE));
 
@@ -547,6 +557,10 @@ mod tests {
         assert!(matches!(
             resize_filter(THUMBNAIL_SMALL_SIZE),
             image::imageops::FilterType::CatmullRom
+        ));
+        assert!(matches!(
+            resize_filter(THUMBNAIL_RAIL_SIZE),
+            image::imageops::FilterType::Lanczos3
         ));
         assert!(matches!(
             resize_filter(THUMBNAIL_XLARGE_SIZE),

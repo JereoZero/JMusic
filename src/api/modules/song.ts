@@ -38,6 +38,16 @@ export async function getSongCoverLarge(path: string): Promise<string | null> {
 }
 
 /**
+ * 获取 256px 二级菜单封面（专辑 / 歌手 / 歌单左侧封面栏）。
+ *
+ * 封面栏在 52-110 CSS px 间逐帧放大，Retina 最大 220 物理像素：256px 档全区间轻微超采样，
+ * 避免 512px 档被 4-5 倍缩小后在不同尺寸下的采样软硬跳变。
+ */
+export async function getSongCoverRail(path: string): Promise<string | null> {
+  return (await invokeApi<string | null>('get_song_cover_rail', { path })) ?? null
+}
+
+/**
  * 获取 512px 高清封面（专辑 / 歌单网格卡片与详情头）。
  *
  * 卡片在宽窗口下会涨到 200px 以上，200px 档会被放大显示而发糊，所以单独一档。

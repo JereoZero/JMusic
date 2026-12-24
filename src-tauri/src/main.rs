@@ -279,6 +279,7 @@ fn main() {
             commands::get_last_played_song,
             commands::get_song_cover,
             commands::get_song_cover_large,
+            commands::get_song_cover_rail,
             commands::get_song_cover_xlarge,
             commands::get_song_covers_batch,
             commands::get_artist_avatar,
