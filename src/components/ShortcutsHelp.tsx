@@ -108,7 +108,7 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
               transition: { duration: 0.18, ease: GRAVITY_IN_EASE },
             }}
             transition={{ duration: 0.36, ease: GRAVITY_EASE }}
-            className="w-full max-w-lg bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
+            className="theme-overlay w-full max-w-lg bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"

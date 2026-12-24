@@ -85,7 +85,7 @@ class ErrorBoundary extends Component<Props, State> {
             fullScreen ? 'min-h-screen bg-[var(--surface-0)]' : 'h-full w-full'
           )}
         >
-          <div className="bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[16px] p-6 max-w-md w-full text-center">
+          <div className="theme-overlay bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[16px] p-6 max-w-md w-full text-center">
             <div className="text-red-500 mb-4">
               <svg
                 className="w-16 h-16 mx-auto"

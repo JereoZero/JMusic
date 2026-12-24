@@ -97,6 +97,7 @@ fn parse_cli(args: &[String]) -> Result<Outcome, String> {
         "view" => parse_view(rest),
         "sidebar" => parse_sidebar(rest),
         "queue" => parse_queue(rest),
+        "current" => parse_current(rest),
         "locate" => {
             expect_no_args("locate", rest)?;
             Ok(request("locate_current", json!({})))
@@ -243,6 +244,39 @@ fn parse_queue(rest: &[String]) -> Result<Outcome, String> {
         (Some("close"), 1) => Ok(request("queue_set", json!({ "open": false }))),
         (Some("toggle"), 1) => Ok(request("queue_toggle", json!({}))),
         _ => Err("用法：jlocal-cli queue open | close | toggle".to_string()),
+    }
+}
+
+fn parse_current(rest: &[String]) -> Result<Outcome, String> {
+    match rest.first().map(String::as_str) {
+        Some("like") => {
+            expect_no_args("current like", &rest[1..])?;
+            Ok(request("current_like", json!({})))
+        }
+        Some("unlike") => {
+            expect_no_args("current unlike", &rest[1..])?;
+            Ok(request("current_unlike", json!({})))
+        }
+        Some("hide") => {
+            expect_no_args("current hide", &rest[1..])?;
+            Ok(request("current_hide", json!({})))
+        }
+        Some("unhide") => {
+            expect_no_args("current unhide", &rest[1..])?;
+            Ok(request("current_unhide", json!({})))
+        }
+        Some("add") => {
+            let usage = "用法：jlocal-cli current add <歌单ID或名称>";
+            let playlist = parse_plain_name(&rest[1..], usage)?;
+            Ok(request(
+                "current_add_to_playlist",
+                json!({ "playlist": playlist }),
+            ))
+        }
+        _ => Err(
+            "用法：jlocal-cli current like | unlike | hide | unhide | add <歌单ID或名称>"
+                .to_string(),
+        ),
     }
 }
 
@@ -639,8 +673,16 @@ fn parse_mini(rest: &[String]) -> Result<Outcome, String> {
             };
             Ok(request(command, json!({})))
         }
+        (Some("queue"), Some(action @ ("on" | "off" | "toggle")), 2) => {
+            let command = match action {
+                "on" => "mini_queue_open",
+                "off" => "mini_queue_close",
+                _ => "mini_queue_toggle",
+            };
+            Ok(request(command, json!({})))
+        }
         _ => Err(
-            "用法：jlocal-cli mini enter | mini exit | mini lyrics on | mini lyrics off"
+            "用法：jlocal-cli mini enter | mini exit | mini lyrics on | mini lyrics off | mini queue on | mini queue off | mini queue toggle"
                 .to_string(),
         ),
     }
@@ -1055,16 +1097,22 @@ JlocalMusic 未启动时，CLI 会自动唤起应用并等待界面与曲库就�
   jlocal-cli mode set <list|loop|shuffle|hot>   切换播放模式：顺序 / 单曲循环 / 随机 / 随机热播
   jlocal-cli mode next                          按 顺序→单曲循环→随机→随机热播 循环切换
 
+当前歌曲操作（仅作用于正在播放的单首歌曲；不操作本地文件）
+  jlocal-cli current like | unlike              喜欢 / 取消喜欢正在播放的歌曲
+  jlocal-cli current hide | unhide              在软件内隐藏 / 恢复正在播放的歌曲（不删除本地文件）
+  jlocal-cli current add <歌单ID或名称>         把正在播放的歌曲加入已有歌单
+
 界面模式
   jlocal-cli lyrics open | close                打开 / 关闭歌词界面（普通歌词页；mini 中作用于 mini 歌词，不退出 mini）
   jlocal-cli lyrics style <1|2|3|4>             打开全屏歌词界面并切到样式 1 / 2 / 3 / 4（会退出 mini）
   jlocal-cli mini enter | exit                  进入 / 退出 mini 模式
   jlocal-cli mini lyrics on | off               打开 / 关闭 mini 专辑底部歌词（on 会自动进入 mini）
+  jlocal-cli mini queue on | off | toggle       打开 / 关闭 / 切换 mini 专辑底部正在播放列表（on 会自动进入 mini；与 mini 歌词互斥）
 
   jlocal-cli help                               显示本帮助
   jlocal-cli version                            显示版本
 
-说明：JlocalMusic 在代码层只接受上述命令；任何删除、写入、修改设置、队列内容增删改、文件/代码访问或未列出的命令都会被拒绝。
+说明：JlocalMusic 在代码层只接受上述命令；任何删除歌单或本地歌曲文件、写入、修改设置、队列内容增删改、歌单增删改（加入正在播放歌曲除外）、文件/代码访问或未列出的命令都会被拒绝。
 ";
 
 #[cfg(test)]
@@ -1235,6 +1283,20 @@ mod tests {
         assert_request(&["queue", "close"], "queue_set", json!({"open": false}));
         assert_request(&["queue", "toggle"], "queue_toggle", json!({}));
         assert_request(&["locate"], "locate_current", json!({}));
+        assert_request(&["current", "like"], "current_like", json!({}));
+        assert_request(&["current", "unlike"], "current_unlike", json!({}));
+        assert_request(&["current", "hide"], "current_hide", json!({}));
+        assert_request(&["current", "unhide"], "current_unhide", json!({}));
+        assert_request(
+            &["current", "add", "通勤"],
+            "current_add_to_playlist",
+            json!({"playlist": "通勤"}),
+        );
+        assert_request(
+            &["current", "add", "我的", "歌单"],
+            "current_add_to_playlist",
+            json!({"playlist": "我的 歌单"}),
+        );
         assert_request(&["seek", "90"], "seek_abs", json!({"seconds": 90.0}));
         assert_request(&["seek", "1:30"], "seek_abs", json!({"seconds": 90.0}));
         assert_request(&["seek", "1:02:03"], "seek_abs", json!({"seconds": 3723.0}));
@@ -1271,6 +1333,9 @@ mod tests {
         assert_request(&["mini", "exit"], "mini_exit", json!({}));
         assert_request(&["mini", "lyrics", "on"], "mini_lyrics_open", json!({}));
         assert_request(&["mini", "lyrics", "off"], "mini_lyrics_close", json!({}));
+        assert_request(&["mini", "queue", "on"], "mini_queue_open", json!({}));
+        assert_request(&["mini", "queue", "off"], "mini_queue_close", json!({}));
+        assert_request(&["mini", "queue", "toggle"], "mini_queue_toggle", json!({}));
     }
 
     #[test]
@@ -1289,11 +1354,18 @@ mod tests {
         assert!(parse(&["lyrics", "style", "5"]).is_err());
         assert!(parse(&["mini", "lyrics"]).is_err());
         assert!(parse(&["mini", "lyrics", "toggle"]).is_err());
+        assert!(parse(&["mini", "queue"]).is_err());
+        assert!(parse(&["mini", "queue", "invalid"]).is_err());
         assert!(parse(&["sidebar", "hide"]).is_err());
         assert!(parse(&["sidebar", "toggle", "extra"]).is_err());
         assert!(parse(&["queue", "clear"]).is_err());
         assert!(parse(&["queue", "open", "extra"]).is_err());
         assert!(parse(&["locate", "extra"]).is_err());
+        assert!(parse(&["current"]).is_err());
+        assert!(parse(&["current", "delete"]).is_err());
+        assert!(parse(&["current", "like", "extra"]).is_err());
+        assert!(parse(&["current", "add"]).is_err());
+        assert!(parse(&["current", "add", "--name", "通勤"]).is_err());
         assert!(parse(&["volume", "mute", "extra"]).is_err());
         assert!(parse(&["play", "song"]).is_err());
         assert!(parse(&["status", "extra"]).is_err());

@@ -15,6 +15,15 @@ describe('平面歌词专辑色板', () => {
     expect(colord(palette.overlay).alpha()).toBeGreaterThan(0)
   })
 
+  it('高饱和专辑色传入 maxSaturation 后，画布与面板都压到指定饱和度以内', () => {
+    const palette = buildFlatLyricsPalette('#ff1616', '#ff2020', { maxSaturation: 0.34 })
+    for (const value of [palette.canvas, palette.panel, palette.band, palette.dock]) {
+      expect(colord(value).toHsl().s).toBeLessThanOrEqual(35)
+    }
+    const raw = buildFlatLyricsPalette('#ff1616', '#ff2020')
+    expect(colord(raw.panel).toHsl().s).toBeGreaterThan(60)
+  })
+
   it('非法颜色回退到有效色板，浅色专辑底会压低明度保证白字可读', () => {
     const invalid = buildFlatLyricsPalette('not-a-color', 'also-bad')
     expect(colord(invalid.canvas).isValid()).toBe(true)

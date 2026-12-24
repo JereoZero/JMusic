@@ -2,6 +2,8 @@ import type { CSSProperties } from 'react'
 import { colord } from 'colord'
 import { useCoverStore } from '../stores/coverStore'
 import { useSmoothedColor } from './useSmoothedColor'
+import { useBackgroundStore } from '../stores/backgroundStore'
+import { getMainBackgroundKind } from '../utils/mainBackground'
 
 /** 底边栏在无专辑色时的默认表面色（与 --surface-1 一致） */
 export const DEFAULT_PLAYER_BAR_SURFACE = '#111114'
@@ -38,6 +40,11 @@ export function raisedPlayerBarSurface(base: string, amount = 0.055, fallback = 
  */
 export function usePlayerBarSurfaceVars(duration = 320): CSSProperties {
   const surface = usePlayerBarSurface(duration)
+  const mode = useBackgroundStore((s) => s.mode)
+  const glass = useBackgroundStore((s) => s.glass)
+  // 平面 1 / 2（且未开玻璃）继续沿用旧版底栏同源表面；
+  // 渐变 / 模糊 / 玻璃主题把表面层交给 ThemeShellSync 挂到 html 的 CSS 变量统一派生。
+  if (getMainBackgroundKind(mode) !== 'plane' || glass) return {}
   return {
     '--surface-2': surface,
     '--surface-3': raisedPlayerBarSurface(surface),

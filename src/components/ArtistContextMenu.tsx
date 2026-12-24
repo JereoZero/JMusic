@@ -4,6 +4,7 @@ import { EyeOff, Image as ImageIcon, ListPlus, Play, Plus } from 'lucide-react'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import type { Artist } from '../utils/artists'
+import { anchorFromElement, type AnchorRect } from '../utils/anchor'
 
 export interface ArtistContextMenuState {
   artist: Artist
@@ -34,7 +35,7 @@ export default function ArtistContextMenu({
   onClose: () => void
   onPlayAll?: (artist: Artist) => void
   onAddToQueue?: (artist: Artist) => void
-  onAddToPlaylist?: (artist: Artist) => void
+  onAddToPlaylist?: (artist: Artist, anchor?: AnchorRect) => void
   onChooseCover: (artist: Artist) => void
   onHide?: (artist: Artist) => void
 }) {
@@ -94,7 +95,7 @@ export default function ArtistContextMenu({
         top: position?.top ?? menu.y,
         visibility: position ? 'visible' : 'hidden',
       }}
-      className="z-[120] w-60 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
+      className="theme-overlay z-[120] w-60 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
       onContextMenu={(e) => e.preventDefault()}
     >
       {onPlayAll && (
@@ -124,7 +125,9 @@ export default function ArtistContextMenu({
           type="button"
           role="menuitem"
           className={ITEM_CLASS}
-          onClick={() => run(() => onAddToPlaylist(menu.artist))}
+          onClick={(e) =>
+            run(() => onAddToPlaylist(menu.artist, anchorFromElement(e.currentTarget)))
+          }
         >
           <Plus size={15} className="text-zinc-400 flex-shrink-0" />
           <span>加入歌单…</span>

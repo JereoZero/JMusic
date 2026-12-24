@@ -3,7 +3,9 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import './styles/index.css'
 import { applyPlatformClass } from './utils/platform'
+import { applyPerformanceClass } from './utils/performance'
 import { installGlobalErrorReporting } from './utils/diagnostics'
+import { initDomTranslation } from './i18n/domTranslator'
 import {
   THEMES,
   DEFAULT_THEME_ID,
@@ -11,12 +13,16 @@ import {
   CUSTOM_THEME_ID,
   isThemeId,
   normalizeHex,
+  ensureReadableAccent,
 } from './config/themes'
 
-// 在首帧渲染前挂平台 class（Windows 字体 / 滚动条 / mini 模式背景适配）
+// 在首帧渲染前挂平台 class（Windows 字体 / 滚动条 / mini 模式背景适配）与低性能设备降载 class
 applyPlatformClass()
+applyPerformanceClass()
 // 全局 error / unhandledrejection 上报到持久化日志，方便本机排查崩溃
 installGlobalErrorReporting()
+// 英文模式：在首帧前挂 DOM 翻译观察器，并随语言切换实时恢复/翻译
+initDomTranslation()
 
 // 同步从 localStorage 读取主题，在 React 渲染前设置 CSS 变量，消除首帧主题闪烁（FOUC）
 ;(function applyInitialTheme() {
@@ -31,7 +37,7 @@ installGlobalErrorReporting()
     } else if (isThemeId(themeId)) {
       primary = THEMES[themeId].primary
     }
-    document.documentElement.style.setProperty('--primary-color', primary)
+    document.documentElement.style.setProperty('--primary-color', ensureReadableAccent(primary))
   } catch {
     // 解析失败时使用 :root 默认值，无需处理
   }

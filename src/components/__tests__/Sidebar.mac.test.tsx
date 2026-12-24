@@ -21,14 +21,18 @@ describe('Sidebar macOS 折叠态交通灯顶区', () => {
     useUiStore.setState({ sidebarCollapsed: false })
   })
 
-  it('展开态保持完整右边框，不渲染交通灯顶区', () => {
+  it('展开态保持完整右边框，交通灯顶区常驻但高度收为 0，避免收起时 Logo 跳动', () => {
     const { container } = render(<Sidebar {...defaultProps} />)
     const root = container.firstElementChild as HTMLElement
     expect(root.className).toContain('border-r')
-    expect(container.querySelector('[data-mac-traffic-zone]')).toBeNull()
+    const zone = container.querySelector('[data-mac-traffic-zone]') as HTMLElement
+    expect(zone).not.toBeNull()
+    expect(zone).toHaveClass('h-0', 'mb-0')
+    expect(container.querySelector('[data-mac-traffic-zone-divider]')).toBeNull()
+    expect(container.querySelector('[data-sidebar-lower-surface]')).toBeNull()
   })
 
-  it('折叠态给交通灯留出独立顶区：右侧竖线从 40px 以下开始，不再与绿色按钮重叠', () => {
+  it('折叠态使用整高侧栏表面与连续右边框，不再绘制顶部透明切口和独立竖线', () => {
     const { container } = render(<Sidebar {...defaultProps} />)
     const root = container.firstElementChild as HTMLElement
 
@@ -36,15 +40,16 @@ describe('Sidebar macOS 折叠态交通灯顶区', () => {
 
     expect(root).toHaveAttribute('data-sidebar-collapsed', 'true')
     expect(root.className).toContain('w-[68px]')
-    // 根节点不再画贯穿全高的右边框，改由内部竖线从交通灯顶区下方开始
-    expect(root.className).not.toContain('border-r ')
+    expect(root.className).toContain('bg-[var(--surface-1)]')
+    expect(root.className).toContain('border-r')
 
     const zone = container.querySelector('[data-mac-traffic-zone]') as HTMLElement
     expect(zone).not.toBeNull()
-    expect(zone).toHaveClass('h-10', 'border-b')
+    // 收起态 Logo 顶部到胶囊下边线 14px，与 68px 窄栏左右 14px 留白对齐
+    expect(zone).toHaveClass('h-10', 'mb-0.5')
 
-    const divider = container.querySelector('[data-mac-traffic-zone-divider]') as HTMLElement
-    expect(divider).not.toBeNull()
-    expect(divider).toHaveClass('top-10', 'right-0', 'bottom-0', 'w-px')
+    expect(container.querySelector('[data-sidebar-lower-surface]')).toBeNull()
+    expect(container.querySelector('[data-mac-traffic-zone-divider]')).toBeNull()
+    expect(container.querySelector('[data-mac-traffic-hairline]')).toBeNull()
   })
 })

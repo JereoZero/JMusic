@@ -3,7 +3,8 @@ import { render, screen, fireEvent, waitFor, cleanup } from '../../test/utils'
 import SettingsView from '../SettingsView'
 import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
-import { useBackgroundStore } from '../../stores/backgroundStore'
+import { useBackgroundStore, DEFAULT_HIDDEN_FEATURES } from '../../stores/backgroundStore'
+import { useUiStore } from '../../stores/uiStore'
 
 const { mockApi } = vi.hoisted(() => ({
   mockApi: {
@@ -97,6 +98,13 @@ vi.mock('../../hooks', async (importOriginal) => {
   }
 })
 
+async function goInterfaceTab() {
+  fireEvent.click(screen.getByRole('button', { name: '界面' }))
+  await waitFor(() =>
+    expect(screen.getByRole('group', { name: '界面主题设置' })).toBeInTheDocument()
+  )
+}
+
 describe('SettingsView · 音乐文件夹与主题色', () => {
   beforeEach(() => {
     cleanup()
@@ -155,11 +163,17 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     mockApi.cancelScan.mockResolvedValue(undefined)
     mockApi.getMissingSongs.mockResolvedValue([])
     useThemeStore.setState({
-      currentThemeId: 'blue',
+      currentThemeId: 'adaptive',
       customColor: DEFAULT_CUSTOM_COLOR,
       adaptiveColor: null,
     })
-    useBackgroundStore.setState({ mode: 'default' })
+    useBackgroundStore.setState({
+      mode: 'gradient-1',
+      glass: false,
+      logoFollowTheme: true,
+      hiddenFeatures: { ...DEFAULT_HIDDEN_FEATURES },
+    })
+    useUiStore.setState({ developerMode: false })
   })
 
   it('副文件夹与主文件夹合并在同一个「音乐文件夹」卡片里', async () => {
@@ -183,9 +197,20 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByRole('button', { name: /重新扫描/ })).toBeInTheDocument()
   })
 
-  it('主题色：三个预设 + 自定义，一行、无文字标签', async () => {
+  it('主题色：随专辑排首位，三个预设 + 自定义一行、无文字标签', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
+
+    const adaptive = screen.getByRole('button', { name: '随专辑变色' })
+    expect(adaptive).toHaveAttribute('aria-pressed', 'true')
+    const accentCard = adaptive.closest('div.p-6')!
+    const colorLabels = ['随专辑变色', '蓝色', '橙色', '青绿', '自定义主题色', '自由选色主题色']
+    const rowButtons = Array.from(accentCard.querySelectorAll('button')).filter((btn) =>
+      colorLabels.includes(btn.getAttribute('aria-label') ?? '')
+    )
+    expect(rowButtons.map((btn) => btn.getAttribute('aria-label'))).toEqual(colorLabels)
+    expect(rowButtons[0]).toBe(adaptive)
 
     for (const id of ['blue', 'orange', 'neonGreen'] as const) {
       const btn = screen.getByRole('button', { name: THEMES[id].name })
@@ -198,26 +223,45 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const customBtn = screen.getByRole('button', { name: '自定义主题色' })
     expect(customBtn).toHaveAttribute('aria-haspopup', 'dialog')
     expect(customBtn).toHaveAttribute('aria-expanded', 'false')
+    const freeBtn = screen.getByRole('button', { name: '自由选色主题色' })
+    expect(rowButtons[rowButtons.length - 2]).toBe(customBtn)
+    expect(rowButtons[rowButtons.length - 1]).toBe(freeBtn)
+    expect(freeBtn).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(freeBtn).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByLabelText('选择自定义主题色')).toBeNull()
+  })
+
+  it('已移除主题色亮度调节卡片', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
+
+    expect(screen.queryByRole('group', { name: '主题色亮度' })).toBeNull()
+    expect(screen.queryByText('主题色亮度')).toBeNull()
+    expect(screen.queryByRole('button', { name: '主题色亮度 1 档' })).toBeNull()
   })
 
   it('点击预设主题切换主色', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
 
-    fireEvent.click(screen.getByRole('button', { name: '荧光绿' }))
+    fireEvent.click(screen.getByRole('button', { name: '青绿' }))
     expect(useThemeStore.getState().currentThemeId).toBe('neonGreen')
   })
 
-  it('随专辑：排在自定义右边，点击切到 adaptive', async () => {
+  it('随专辑：排在第一位，点击切到 adaptive', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
 
     const adaptive = screen.getByRole('button', { name: '随专辑变色' })
     expect(adaptive).toBeInTheDocument()
     // 同样不渲染文字标签
     expect(adaptive.textContent).toBe('')
 
+    fireEvent.click(screen.getByRole('button', { name: '蓝色' }))
+    expect(useThemeStore.getState().currentThemeId).toBe('blue')
     fireEvent.click(adaptive)
     expect(useThemeStore.getState().currentThemeId).toBe('adaptive')
   })
@@ -225,6 +269,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   it('随专辑色块显示当前封面色，没有封面时显示默认蓝色', async () => {
     const { unmount } = render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
 
     // 没有封面 → 回退默认蓝色
     expect(screen.getByRole('button', { name: '随专辑变色' })).toHaveStyle({
@@ -235,6 +280,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     useThemeStore.setState({ adaptiveColor: '#ff3d81' })
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
 
     expect(screen.getByRole('button', { name: '随专辑变色' })).toHaveStyle({
       backgroundColor: '#ff3d81',
@@ -244,23 +290,24 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   it('主题色色块 hover 时有文字简介', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
 
     const hints = screen.getAllByRole('tooltip').map((el) => el.textContent)
     expect(hints).toContain('蓝色 · 默认配色，清爽耐看')
-    expect(hints).toContain('橙色 · 暖一点，长时间听不刺眼')
-    expect(hints).toContain('荧光绿 · 对比最强，晚上很跳')
+    expect(hints).toContain('珊瑚橙 · 更柔和的热烈感，白字清晰')
+    expect(hints).toContain('青绿 · 清爽通透，白字可读')
     expect(hints).toContain('自定义 · 点一下在按钮旁弹出配色盘，颜色随你选')
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
   })
 
-  it('「介绍」页展示基础使用与特色功能，标签按 通用 / Agent / 介绍 / 日志 / 调试 排列', async () => {
+  it('「介绍」页展示基础使用与特色功能，标签按 通用 / 界面 / Agent / 介绍 / 调试 排列', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     // 「通用」页的关于区块显示当前版本号
     expect(document.body.textContent).toContain('v1.2.1')
 
-    const tabs = screen.getAllByRole('button', { name: /^(通用|日志|调试|介绍|Agent)$/ })
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['通用', 'Agent', '介绍', '日志', '调试'])
+    const tabs = screen.getAllByRole('button', { name: /^(通用|界面|调试|介绍|Agent)$/ })
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['通用', '界面', 'Agent', '介绍', '调试'])
     expect(screen.queryByRole('button', { name: '关闭设置' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '介绍' }))
@@ -278,6 +325,42 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.queryByText('封面按用途分三档清晰度')).toBeNull()
   })
 
+  it('通用页音乐文件夹下方有歌曲管理卡片与常驻「初次使用」栏，可复制修复与功能提示词', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    expect(screen.getByText('歌曲管理')).toBeInTheDocument()
+    expect(screen.getByText('初次使用')).toBeInTheDocument()
+    const card = document.querySelector('[data-library-management-card]') as HTMLElement
+    expect(card).not.toBeNull()
+    expect(card.textContent).toContain('修复曲库')
+    expect(card.textContent).toContain('了解软件功能')
+    // 栏位始终存在，不依赖是否首次启动
+    expect(card.querySelector('[data-library-prompt-tab]')?.textContent).toBe('初次使用')
+
+    fireEvent.click(screen.getByRole('button', { name: '复制修复曲库提示词' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const repairPrompt = writeText.mock.calls[0][0] as string
+    expect(repairPrompt).toContain('请帮我修复 JlocalMusic')
+    expect(repairPrompt).toContain('缺少歌词')
+    expect(repairPrompt).toContain('缺少专辑封面')
+    expect(repairPrompt).toContain('缺少歌手头像')
+    expect(repairPrompt).toContain('不要手动改 .jlocal/music.db')
+
+    fireEvent.click(screen.getByRole('button', { name: '复制了解软件功能提示词' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2))
+    const featuresPrompt = writeText.mock.calls[1][0] as string
+    expect(featuresPrompt).toContain('JlocalMusic')
+    expect(featuresPrompt).toContain('支持的功能')
+    expect(featuresPrompt).toContain('明确不支持或有限制的功能')
+    expect(featuresPrompt).toContain('没有在线音乐流媒体曲库')
+  })
+
   it('Agent 页展示 Skill 权限边界，一键复制包含禁止删除约束的 Skill 文本', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
@@ -289,7 +372,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
 
-    await waitFor(() => expect(screen.getByText('Agent 控制')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Agent 控制（开发中）')).toBeInTheDocument())
     await waitFor(() => expect(mockApi.getAgentCliInfo).toHaveBeenCalled())
     const preview = document.querySelector('[data-agent-skill-preview]') as HTMLElement
     expect(preview).not.toBeNull()
@@ -316,6 +399,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(preview.textContent).toContain('jlocal-cli sidebar collapse')
     expect(preview.textContent).toContain('jlocal-cli queue open')
     expect(preview.textContent).toContain('jlocal-cli locate')
+    expect(preview.textContent).toContain('jlocal-cli current like')
+    expect(preview.textContent).toContain('jlocal-cli current add <歌单ID或名称>')
     expect(preview.textContent).toContain('jlocal-cli volume mute')
     expect(preview.textContent).toContain('ui.sidebar_collapsed')
     expect(screen.getByText('禁止删除与写入')).toBeInTheDocument()
@@ -391,14 +476,15 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   it('界面缩放使用与主题色同尺寸的紧凑圆形按钮', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
 
     const scaleButtons = screen.getAllByRole('button', { name: /^界面缩放 / })
-    expect(scaleButtons).toHaveLength(5)
+    expect(scaleButtons).toHaveLength(9)
     for (const btn of scaleButtons) {
-      expect(btn).toHaveClass('w-9', 'h-9', 'rounded-full')
+      expect(btn).toHaveClass('w-8', 'h-8', 'rounded-full')
     }
-    expect(screen.getByRole('button', { name: '界面缩放 较小' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '界面缩放 较大' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '界面缩放 最小' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '界面缩放 最大' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '界面缩放 标准' })).toHaveAttribute(
       'aria-pressed',
       'true'
@@ -449,6 +535,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   it('点自定义立刻切到 custom，色板浮层贴在按钮旁，选色或输入十六进制都会写入自定义色', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
 
     const customBtn = screen.getByRole('button', { name: '自定义主题色' })
     // 模拟按钮位于设置页中部：取色浮层应出现在按钮正下方并水平居中，而不是窗口左下角
@@ -501,14 +588,59 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
   })
 
+  it('第 6 个选项自由选色：拖动色盘或色相实时应用并自动显示色号', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
+
+    const freeBtn = screen.getByRole('button', { name: '自由选色主题色' })
+    fireEvent.click(freeBtn)
+    expect(useThemeStore.getState().currentThemeId).toBe('custom')
+    expect(freeBtn).toHaveAttribute('aria-expanded', 'true')
+
+    const dialog = screen.getByRole('dialog', { name: '自由选色主题色取色' })
+    expect(dialog).toBeInTheDocument()
+    const hexInput = screen.getByLabelText('自由选色色号') as HTMLInputElement
+    const initialHex = useThemeStore.getState().customColor.toUpperCase()
+    expect(hexInput.value).toBe(initialHex)
+
+    // 调整色相：实时写入主题色并刷新色号显示
+    const hue = screen.getByLabelText('自由选色色相') as HTMLInputElement
+    fireEvent.change(hue, { target: { value: '120' } })
+    const afterHue = useThemeStore.getState().customColor
+    expect(hexInput.value).toBe(afterHue.toUpperCase())
+
+    // 在色盘右上角按下（饱和度 100% / 明度 100%）→ 与 120° 色相得到 #00FF00
+    const area = screen.getByLabelText('自由选色饱和度与明度')
+    // jsdom 没有 PointerEvent，用继承 MouseEvent 的临时实现保留 clientX / clientY
+    const prevPointerEvent = window.PointerEvent
+    window.PointerEvent = class extends MouseEvent {} as unknown as typeof PointerEvent
+    try {
+      fireEvent.pointerDown(area, { clientX: 224, clientY: 0, pointerId: 1 })
+    } finally {
+      window.PointerEvent = prevPointerEvent
+    }
+    expect(hexInput.value).toBe('#00FF00')
+    expect(useThemeStore.getState().customColor).toBe('#00ff00')
+    expect(useThemeStore.getState().currentThemeId).toBe('custom')
+
+    // Esc 关闭浮层
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: '自由选色主题色取色' })).toBeNull()
+    expect(freeBtn).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('日志页「清空」按钮与其它操作按钮保持横向图标 + 文字布局，不被挤压换行', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: '日志' }))
-    // 标签页切换带退出动画：等通用页的「清空」按钮（播放历史 / 隐藏列表）卸载后再取日志页按钮
-    await waitFor(() => expect(screen.queryAllByRole('button', { name: '清空' })).toHaveLength(1))
-    const clearBtn = screen.getByRole('button', { name: '清空' })
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    // 标签页切换带退出动画：等调试页日志管理标题挂载后，在其卡片内取「清空」按钮
+    const logsHeading = await screen.findByRole('heading', { name: '日志管理' })
+    const logsCard = logsHeading.closest('.p-6') as HTMLElement
+    const clearBtn = Array.from(logsCard.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.trim() === '清空'
+    ) as HTMLElement
     // 与「导出诊断 / 复制 / 刷新」一致的横向 flex 盒模型，不收缩、不换行
     for (const cls of [
       'flex',
@@ -520,7 +652,9 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     ]) {
       expect(clearBtn).toHaveClass(cls)
     }
-    const exportBtn = screen.getByRole('button', { name: /导出诊断/ })
+    const exportBtn = Array.from(logsCard.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('导出诊断')
+    ) as HTMLElement
     expect(exportBtn).toHaveClass('flex-shrink-0')
     expect(exportBtn).toHaveClass('whitespace-nowrap')
   })
@@ -541,37 +675,154 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(mockApi.openDataBackupFolder).toHaveBeenCalled())
   })
 
-  it('通用页提供英语模式占位按钮，并在按钮附近停留后提示', async () => {
+  it('通用页提供中文 / English 切换按钮，点击后切换并记住语言', async () => {
+    localStorage.removeItem('jlocal-language')
+    const { useLanguageStore } = await import('../../stores/languageStore')
+    useLanguageStore.setState({ language: 'zh' })
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
-    const btn = screen.getByRole('button', { name: '英语模式（暂未开放）' })
-    expect(btn).toBeInTheDocument()
-    expect(btn).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText('English')).toBeInTheDocument()
-    expect(screen.getByText('即将推出')).toBeInTheDocument()
-    expect(screen.getByText('这么装 你也要学English？')).toBeInTheDocument()
+    const zhBtn = screen.getByRole('button', { name: '中文' })
+    const enBtn = screen.getByRole('button', { name: 'English' })
+    expect(zhBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(enBtn).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(enBtn)
+    expect(useLanguageStore.getState().language).toBe('en')
+    expect(enBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(localStorage.getItem('jlocal-language')).toBe('en')
+
+    fireEvent.click(zhBtn)
+    expect(useLanguageStore.getState().language).toBe('zh')
+    expect(localStorage.getItem('jlocal-language')).toBe('zh')
   })
 
-  it('通用页提供背景设置：默认 + 3 档渐变 + 4 档模糊封面，点击后切换并记住档位', async () => {
+  it('通用页提供快捷键设置入口，点击后打开快捷键帮助', async () => {
+    const onShowShortcuts = vi.fn()
+    render(<SettingsView onShowShortcuts={onShowShortcuts} />)
+    const btn = await screen.findByRole('button', { name: '查看快捷键' })
+    fireEvent.click(btn)
+    expect(onShowShortcuts).toHaveBeenCalledTimes(1)
+  })
+
+  it('界面页默认隐藏平面主题：渐变 / 模糊各 2 档 + 独立液态玻璃与主题色卡片内 Logo 开关', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
 
-    expect(screen.getByRole('heading', { name: '背景设置' })).toBeInTheDocument()
-    const group = screen.getByRole('group', { name: '主界面背景设置' })
-    expect(group.querySelectorAll('button')).toHaveLength(8)
-    expect(screen.getByRole('button', { name: '背景：当前模式 · 默认' })).toHaveAttribute(
+    expect(screen.getByRole('heading', { name: '主题设置' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '背景设置' })).toBeNull()
+    const group = screen.getByRole('group', { name: '界面主题设置' })
+    const themeButtons = group.querySelectorAll('button[aria-label^="主题："]')
+    expect(themeButtons).toHaveLength(4)
+    expect(screen.queryByRole('button', { name: '主题：平面 · 平面 1' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '主题：平面 · 平面 2' })).toBeNull()
+    expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 1' })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
-    const gradient3 = screen.getByRole('button', { name: '背景：专辑色渐变 · 渐变 3' })
-    fireEvent.click(gradient3)
-    expect(useBackgroundStore.getState().mode).toBe('gradient-3')
-    expect(gradient3).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '主题：模糊 · 模糊 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 2' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '主题：模糊 · 模糊 2' })).toBeInTheDocument()
 
-    const blur4 = screen.getByRole('button', { name: '背景：放大模糊专辑图 · 封面 4' })
-    fireEvent.click(blur4)
-    expect(useBackgroundStore.getState().mode).toBe('blur-4')
-    expect(blur4).toHaveAttribute('aria-pressed', 'true')
+    // 渐变 / 模糊卡片与液态玻璃开关不再展示说明介绍文字
+    expect(screen.queryByText('左上近黑，右下极淡专辑色')).toBeNull()
+    expect(screen.queryByText('左上暗，右下透出专辑色')).toBeNull()
+    expect(screen.queryByText('重模糊封面，暗调偏深')).toBeNull()
+    expect(screen.queryByText('深模糊封面，暗调柔和')).toBeNull()
+    expect(screen.queryByText(/开启后按钮、侧栏、底栏与设置卡片使用半透明玻璃高光/)).toBeNull()
+
+    const gradient2 = screen.getByRole('button', { name: '主题：渐变 · 渐变 2' })
+    fireEvent.click(gradient2)
+    expect(useBackgroundStore.getState().mode).toBe('gradient-2')
+    expect(gradient2).toHaveAttribute('aria-pressed', 'true')
+
+    const blur1 = screen.getByRole('button', { name: '主题：模糊 · 模糊 1' })
+    fireEvent.click(blur1)
+    expect(useBackgroundStore.getState().mode).toBe('blur-2')
+    expect(blur1).toHaveAttribute('aria-pressed', 'true')
+
+    const glassSwitch = screen.getByRole('switch', { name: '液态玻璃质感' })
+    expect(glassSwitch).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(glassSwitch)
+    expect(useBackgroundStore.getState().glass).toBe(true)
+    expect(glassSwitch).toHaveAttribute('aria-checked', 'true')
+
+    // Logo 跟随主题变色已从主题设置卡片移到主题色卡片
+    const logoSwitch = screen.getByRole('switch', { name: 'Logo 跟随主题变色' })
+    expect(group.contains(logoSwitch)).toBe(false)
+    expect(logoSwitch).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(logoSwitch)
+    expect(useBackgroundStore.getState().logoFollowTheme).toBe(false)
+    expect(logoSwitch).toHaveAttribute('aria-checked', 'false')
+
+    const tip = screen.getAllByRole('tooltip').find((el) => el.textContent?.includes('开发者推荐'))
+    expect(tip).toBeTruthy()
+    expect(tip!).toHaveTextContent('开发者推荐')
+    expect(tip!.className).toContain('opacity-0')
+    fireEvent.mouseOver(blur1)
+    await waitFor(() => expect(tip!.className).toContain('opacity-100'))
+  })
+
+  it('调试页开发者模式默认关闭，开启后用隐藏功能小开关控制平面主题，关闭时平面主题回退渐变 1', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    const devSwitch = await screen.findByRole('switch', { name: '开发者模式' })
+    expect(devSwitch).toHaveAttribute('aria-checked', 'false')
+    expect(useUiStore.getState().developerMode).toBe(false)
+    expect(screen.queryByRole('switch', { name: '平面 1 主题' })).toBeNull()
+
+    fireEvent.click(devSwitch)
+    expect(devSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(useUiStore.getState().developerMode).toBe(true)
+    const plane1Switch = screen.getByRole('switch', { name: '平面 1 主题' })
+    const plane2Switch = screen.getByRole('switch', { name: '平面 2 主题' })
+    expect(plane1Switch).toHaveAttribute('aria-checked', 'false')
+    expect(plane2Switch).toHaveAttribute('aria-checked', 'false')
+
+    // 只开开发者模式、小开关仍关：主题页仍只有 4 档
+    await goInterfaceTab()
+    let group = screen.getByRole('group', { name: '界面主题设置' })
+    expect(group.querySelectorAll('button[aria-label^="主题："]')).toHaveLength(4)
+
+    // 打开两个隐藏功能小开关后显示平面 1 / 2
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '平面 1 主题' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '平面 2 主题' }))
+    await goInterfaceTab()
+    group = screen.getByRole('group', { name: '界面主题设置' })
+    expect(group.querySelectorAll('button[aria-label^="主题："]')).toHaveLength(6)
+    const plane2 = screen.getByRole('button', { name: '主题：平面 · 平面 2' })
+    fireEvent.click(plane2)
+    expect(useBackgroundStore.getState().mode).toBe('plane-2')
+
+    // 开发者模式仍开启，直接关掉当前平面主题的小开关：该主题立即隐藏并回退渐变 1
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '平面 2 主题' }))
+    expect(useBackgroundStore.getState().mode).toBe('gradient-1')
+    await goInterfaceTab()
+    expect(screen.queryByRole('button', { name: '主题：平面 · 平面 2' })).toBeNull()
+    expect(screen.getByRole('button', { name: '主题：平面 · 平面 1' })).toBeInTheDocument()
+
+    // 再打开平面 2 后关闭开发者模式：回退渐变 1，平面主题全部隐藏
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '平面 2 主题' }))
+    await goInterfaceTab()
+    fireEvent.click(screen.getByRole('button', { name: '主题：平面 · 平面 2' }))
+    expect(useBackgroundStore.getState().mode).toBe('plane-2')
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    const devSwitchAgain = await screen.findByRole('switch', { name: '开发者模式' })
+    fireEvent.click(devSwitchAgain)
+    expect(useUiStore.getState().developerMode).toBe(false)
+    expect(useBackgroundStore.getState().mode).toBe('gradient-1')
+    expect(screen.queryByRole('switch', { name: '平面 1 主题' })).toBeNull()
+    await goInterfaceTab()
+    expect(
+      screen
+        .getByRole('group', { name: '界面主题设置' })
+        .querySelectorAll('button[aria-label^="主题："]')
+    ).toHaveLength(4)
   })
 })

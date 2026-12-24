@@ -63,6 +63,7 @@ export default function Tooltip({
   side = 'top',
   align = 'center',
   className,
+  disabled = false,
 }: {
   label: string
   /** 悬停 / 聚焦后延迟多少毫秒才显示提示；0 表示立即显示 */
@@ -76,6 +77,8 @@ export default function Tooltip({
   side?: 'top' | 'bottom' | 'right' | 'left'
   align?: 'left' | 'center' | 'right'
   className?: string
+  /** 禁用悬停提示（仍保留包裹结构，便于子元素在收起/展开间连续过渡） */
+  disabled?: boolean
 }) {
   const anchorRef = useRef<HTMLSpanElement>(null)
   const tipRef = useRef<HTMLSpanElement>(null)
@@ -92,6 +95,7 @@ export default function Tooltip({
   }, [])
 
   const show = useCallback(() => {
+    if (disabled) return
     clearShowTimer()
     const reveal = () => {
       const el = anchorRef.current
@@ -108,7 +112,7 @@ export default function Tooltip({
       return
     }
     reveal()
-  }, [side, align, delay, clearShowTimer])
+  }, [side, align, delay, clearShowTimer, disabled])
 
   const hide = useCallback(() => {
     clearShowTimer()
@@ -117,6 +121,14 @@ export default function Tooltip({
   }, [clearShowTimer])
 
   useEffect(() => clearShowTimer, [clearShowTimer])
+
+  // 变为禁用时立即收起，避免按钮状态切换后残留悬停提示
+  useEffect(() => {
+    if (!disabled) return
+    clearShowTimer()
+    setOpen(false)
+    setDescriptionVisible(false)
+  }, [disabled, clearShowTimer])
 
   // 第二行解释只有在悬停 / 聚焦持续超过 descriptionDelay 后才出现
   useEffect(() => {
@@ -129,8 +141,8 @@ export default function Tooltip({
     return () => clearTimeout(timer)
   }, [open, description, descriptionDelay])
 
-  // 内容渲染后量一次实际宽度，把超出窗口左右边缘的提示框拉回视口内
-  // （极端窄窗口/很长文案时 align 也挡不住，例如靠左按钮 + 长提示 + align=right）
+  // 内容渲染后（包括延迟出现的 description）重新量一次实际宽高，把提示框拉回视口内。
+  // 窄窗口（如 mini 播放器）里长说明会换行增高，若只在首次打开时校正，第二行出现后会再次被边缘裁切。
   useLayoutEffect(() => {
     if (!open || !position) return
     const tip = tipRef.current
@@ -138,13 +150,18 @@ export default function Tooltip({
     const rect = tip.getBoundingClientRect()
     // jsdom 里 rect 恒为 0：跳过，避免测试环境里反复 setPosition
     if (rect.width === 0 && rect.height === 0) return
-    let shift = 0
-    if (rect.left < EDGE) shift = EDGE - rect.left
-    else if (rect.right > window.innerWidth - EDGE) shift = window.innerWidth - EDGE - rect.right
-    if (Math.abs(shift) > 0.5) {
-      setPosition((prev) => (prev ? { ...prev, left: prev.left + shift } : prev))
+    let dx = 0
+    let dy = 0
+    if (rect.left < EDGE) dx = EDGE - rect.left
+    else if (rect.right > window.innerWidth - EDGE) dx = window.innerWidth - EDGE - rect.right
+    if (rect.top < EDGE) dy = EDGE - rect.top
+    else if (rect.bottom > window.innerHeight - EDGE) {
+      dy = window.innerHeight - EDGE - rect.bottom
     }
-  }, [open, position])
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+      setPosition((prev) => (prev ? { ...prev, left: prev.left + dx, top: prev.top + dy } : prev))
+    }
+  }, [open, position, descriptionVisible])
 
   // 打开期间页面滚动或窗口缩放会让锚点位移：直接收起，避免提示框悬在旧位置
   useEffect(() => {
@@ -169,39 +186,44 @@ export default function Tooltip({
       className={cn('group inline-flex', className)}
       onMouseEnter={show}
       onMouseLeave={hide}
+      onContextMenu={hide}
       onFocus={show}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hide()
       }}
     >
       {children}
-      {createPortal(
-        <span
-          ref={tipRef}
-          role="tooltip"
-          style={tooltipStyle}
-          className={cn(
-            // 最高层级 + fixed 定位：压在侧栏、弹层之上，不被任何 overflow 容器裁切
-            'pointer-events-none fixed z-[9999]',
-            'px-2 py-1 rounded-[8px] whitespace-nowrap',
-            'bg-[var(--surface-3)] border border-[color:var(--hairline)]',
-            'text-[11px] font-medium text-zinc-200',
-            'shadow-[0_8px_20px_-8px_rgba(0,0,0,0.8)]',
-            'transition-opacity duration-150',
-            open ? 'opacity-100' : 'opacity-0'
-          )}
-        >
-          <span className="inline-flex flex-col items-start gap-0.5">
-            <span>{label}</span>
-            {description && descriptionVisible && (
-              <span className="text-[10px] font-normal leading-snug text-zinc-400">
-                {description}
-              </span>
+      {!disabled &&
+        createPortal(
+          <span
+            ref={tipRef}
+            role="tooltip"
+            style={tooltipStyle}
+            className={cn(
+              // 最高层级 + fixed 定位：压在侧栏、弹层之上，不被任何 overflow 容器裁切
+              // w-max：fixed 元素靠近右边缘时，浏览器按右侧剩余宽度做 shrink-to-fit 会把
+              // 中文逐字挤成竖排；先按 max-content 撑开，再由 useLayoutEffect 夹回视口。
+              'pointer-events-none fixed z-[9999]',
+              'w-max max-w-[min(22rem,calc(100vw-16px))] whitespace-normal break-words',
+              'rounded-[10px] px-3 py-1.5 leading-snug',
+              'app-tooltip border',
+              'text-[11px] font-medium text-zinc-200',
+              'shadow-[0_8px_20px_-8px_rgba(0,0,0,0.8)]',
+              'transition-opacity duration-150',
+              open ? 'opacity-100' : 'opacity-0'
             )}
-          </span>
-        </span>,
-        document.body
-      )}
+          >
+            <span className="inline-flex max-w-full flex-col items-start gap-0.5">
+              <span className="max-w-full">{label}</span>
+              {description && descriptionVisible && (
+                <span className="max-w-full text-[10px] font-normal leading-snug text-zinc-400">
+                  {description}
+                </span>
+              )}
+            </span>
+          </span>,
+          document.body
+        )}
     </span>
   )
 }

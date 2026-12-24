@@ -1,5 +1,6 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties } from 'react'
 import { colord } from 'colord'
+import { ensureReadableAccent } from '../../config/themes'
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
@@ -8,8 +9,8 @@ import CrossfadeImage from '../CrossfadeImage'
 import type { LyricsFlatImmersiveProps } from './LyricsFlatImmersive'
 
 export interface LyricsWildImmersiveProps extends LyricsFlatImmersiveProps {
-  /** 由 LyricsView 统一渲染的右下角竖向样式切换点 */
-  styleDots?: ReactNode
+  /** 当前句对应的狂野版面编号：驱动背景色块构图随歌词变化 */
+  variantKey?: string
 }
 
 /**
@@ -24,11 +25,15 @@ export default function LyricsWildImmersive({
   accent,
   styleVars,
   coverSrc,
+  title,
+  artist,
   isPlaying,
   duration,
   leaving,
+  suppressEnter = false,
   closing,
   onExit,
+  onContextMenu,
   onCoverClick,
   onPrev,
   onNext,
@@ -36,29 +41,21 @@ export default function LyricsWildImmersive({
   lyricsPane,
   controls,
   topControls,
-  styleDots,
   fontMenuPortal,
+  variantKey = 'a',
 }: LyricsWildImmersiveProps) {
-  const playAccent = colord(accent).lighten(0.22).saturate(0.18).toHex()
+  const playAccent = ensureReadableAccent(colord(accent).lighten(0.22).saturate(0.18).toHex())
   const deepBlock = colord(palette.panel).lighten(0.06).toHex()
   const accentHsl = colord(accent).toHsl()
-  // 当前句偏移阴影层始终使用有辨识度的彩色：浅灰 / 近白封面也不会叠出三层白字
   const shadowHue = accentHsl.s < 12 ? 214 : accentHsl.h
-  // 三层叠字：白色主字 + 主题色偏移层 + 近黑偏移层；后两层用明确色差区分笔画
-  const shadowColor = colord({
-    h: shadowHue,
-    s: Math.max(66, Math.min(86, accentHsl.s)),
-    l: 42,
-  }).toHex()
   const shadowDeep = colord({
     h: shadowHue,
-    s: Math.max(18, Math.min(42, accentHsl.s * 0.5)),
-    l: 7,
+    s: Math.max(20, Math.min(46, accentHsl.s * 0.5)),
+    l: 5,
   }).toHex()
   const rootStyle = {
     ...styleVars,
     backgroundColor: palette.canvas,
-    '--wild-shadow': shadowColor,
     '--wild-shadow-deep': shadowDeep,
   } as CSSProperties
 
@@ -66,16 +63,19 @@ export default function LyricsWildImmersive({
     <div
       data-lyrics-mode="immersive"
       data-lyrics-style="wild"
+      data-wild-variant={variantKey}
       data-lyrics-playing={isPlaying ? 'true' : 'false'}
       data-drag-region
+      data-context-hint
+      onContextMenu={onContextMenu}
       className={cn(
         'fixed inset-0 z-[90] overflow-hidden select-none',
-        leaving ? 'lyrics-win-leave' : 'lyrics-win-enter',
+        leaving ? 'lyrics-win-leave' : suppressEnter ? undefined : 'lyrics-win-enter',
         closing && 'opacity-0 pointer-events-none'
       )}
       style={rootStyle}
     >
-      {/* 0. 狂野平面背景：斜切大色块 + 粗描边圆环 + 清晰角落三角 / 竖条，去掉细纹、点阵与右上糊团 */}
+      {/* 0. 狂野平面背景：斜切大色块 + 粗描边圆环，去掉右上锐角三角与细碎装饰 */}
       <div
         aria-hidden="true"
         className="lyrics-wild-bg pointer-events-none absolute inset-0 overflow-hidden"
@@ -93,39 +93,54 @@ export default function LyricsWildImmersive({
           className="lyrics-wild-ring"
           style={{ borderColor: colord(accent).alpha(0.5).toRgbString() }}
         />
+        {/* 只保留左上大方形与右下大圆环两块主图形，其余碎装饰移除 */}
         <div
-          className="lyrics-wild-tri"
-          style={{ backgroundColor: colord(accent).alpha(0.24).toRgbString() }}
+          className="lyrics-wild-geo lyrics-wild-geo-tl"
+          style={{
+            borderColor: colord(accent).alpha(0.55).toRgbString(),
+            boxShadow: `0.5rem 0.5rem 0 ${colord(playAccent).alpha(0.34).toRgbString()}`,
+          }}
         />
         <div
-          className="lyrics-wild-tri lyrics-wild-tri-deep"
-          style={{ backgroundColor: colord(playAccent).darken(0.42).alpha(0.42).toRgbString() }}
+          className="lyrics-wild-geo lyrics-wild-geo-br"
+          style={{
+            borderColor: colord(accent).alpha(0.42).toRgbString(),
+            backgroundColor: 'rgba(255,255,255,0.04)',
+          }}
         />
-        <div className="lyrics-wild-bars" aria-hidden="true">
-          <span
-            style={{ height: '34%', backgroundColor: colord(accent).alpha(0.42).toRgbString() }}
-          />
-          <span
-            style={{
-              height: '76%',
-              backgroundColor: colord(playAccent).darken(0.36).alpha(0.6).toRgbString(),
-            }}
-          />
-          <span style={{ height: '54%', backgroundColor: 'rgba(255,255,255,0.16)' }} />
-        </div>
       </div>
 
       <div className="relative z-10 flex h-full flex-col px-5 pb-3 pt-4">
         {topControls}
 
-        {/* 1. 歌词舞台：整块留给超大当前句 */}
-        <div className="min-h-0 min-w-0 flex-1">{lyricsPane}</div>
+        {/* 左上角海报式 NOW SINGING 标识 + 当前曲目信息，填补留白并避开 macOS 交通灯 */}
+        <div className="lyrics-wild-stamp" aria-hidden="true">
+          <span
+            className="lyrics-wild-stamp-mark"
+            style={{
+              backgroundColor: playAccent,
+              boxShadow: `0.16rem 0.16rem 0 ${shadowDeep}`,
+            }}
+          />
+          <div className="min-w-0 leading-none">
+            <p className="text-[13px] font-black uppercase tracking-[0.34em] text-white/92">
+              NOW SINGING
+            </p>
+            <p className="mt-2.5 max-w-[42vw] truncate text-[15px] font-semibold tracking-[0.02em] text-white/82">
+              {title}
+              <span className="mx-1.5 text-white/38">/</span>
+              {artist}
+            </p>
+          </div>
+        </div>
+
+        {/* 1. 歌词舞台：整块留给超大当前句；暂停时整体缩小 20% 并带过渡 */}
+        <div className={cn('lyrics-pause-scale min-h-0 min-w-0 flex-1', !isPlaying && 'is-paused')}>
+          {lyricsPane}
+        </div>
 
         {/* 2. 狂野底部控制条：无外边框的斜切色块，左侧封面/切歌/播放/进度，右侧字号控件 */}
-        <footer
-          data-no-drag
-          className="lyrics-wild-dock mt-3 flex h-24 flex-shrink-0 items-stretch gap-3"
-        >
+        <footer className="lyrics-wild-dock mt-3 flex h-24 flex-shrink-0 items-stretch gap-3">
           <div
             className="lyrics-wild-dock-main relative flex min-w-0 flex-1 items-center gap-3 pl-5 pr-9"
             style={{ backgroundColor: colord(palette.band).alpha(0.86).toRgbString() }}
@@ -141,8 +156,7 @@ export default function LyricsWildImmersive({
                 data-no-drag
                 onClick={onExit}
                 aria-label="退出全屏歌词，返回普通歌词页"
-                className="group relative flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden border-0 bg-white/[0.10] p-0 transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:opacity-70"
-                style={{ boxShadow: `0.2rem 0.2rem 0 ${colord(playAccent).darken(0.48).toHex()}` }}
+                className="group relative flex h-[68px] w-[68px] flex-shrink-0 items-center justify-center overflow-hidden border-0 bg-white/[0.10] p-0 transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:opacity-70"
               >
                 {coverSrc ? (
                   <CrossfadeImage
@@ -180,21 +194,25 @@ export default function LyricsWildImmersive({
                 <button
                   type="button"
                   data-no-drag
+                  data-playing={isPlaying ? 'true' : 'false'}
                   aria-label={isPlaying ? '暂停播放' : '继续播放'}
                   onClick={onCoverClick}
-                  className="lyrics-wild-play flex h-[72px] w-[72px] items-center justify-center transition-transform duration-150 hover:scale-[1.04] active:scale-[0.96]"
+                  className="lyrics-wild-play flex h-[72px] w-[72px] items-center justify-center transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-90"
                   style={{
-                    backgroundColor: playAccent,
                     color: '#ffffff',
-                    filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.28))',
-                    boxShadow: `0.22rem 0.22rem 0 ${colord(playAccent).darken(0.42).toHex()}`,
+                    filter: 'drop-shadow(0 2px 8px rgba(0,0,0,0.38))',
                   }}
                 >
-                  {isPlaying ? (
-                    <Pause size={32} fill="currentColor" strokeWidth={2} />
-                  ) : (
-                    <Play size={32} fill="currentColor" strokeWidth={2} className="ml-1" />
-                  )}
+                  <span
+                    key={isPlaying ? 'playing' : 'paused'}
+                    className="lyrics-wild-play-icon inline-flex items-center justify-center"
+                  >
+                    {isPlaying ? (
+                      <Pause size={46} fill="currentColor" strokeWidth={2} />
+                    ) : (
+                      <Play size={46} fill="currentColor" strokeWidth={2} className="ml-1.5" />
+                    )}
+                  </span>
                 </button>
               </Tooltip>
               <Tooltip label="下一首">
@@ -212,10 +230,10 @@ export default function LyricsWildImmersive({
             <span aria-hidden="true" className="mx-1 h-10 w-[3px] flex-shrink-0 bg-white/20" />
             <div className="lyrics-dock-progress min-w-0 flex-1">
               <ProgressBar
-                variant="minimal"
                 duration={duration}
                 onSeek={onSeek}
                 accentColor={playAccent}
+                tone="light"
               />
             </div>
           </div>
@@ -224,7 +242,6 @@ export default function LyricsWildImmersive({
         </footer>
       </div>
 
-      {styleDots}
       {fontMenuPortal}
     </div>
   )

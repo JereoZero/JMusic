@@ -21,19 +21,19 @@ describe('Sidebar', () => {
 
   it('应该正确渲染 Logo', () => {
     render(<Sidebar {...defaultProps} />)
-    expect(screen.getByText('JLocal')).toBeInTheDocument()
+    expect(screen.getByText('local').closest('[data-sidebar-brand]')).not.toBeNull()
     expect(screen.getByText(APP_CONFIG.version)).toBeInTheDocument()
   })
 
   it('应该渲染所有导航按钮', () => {
     render(<Sidebar {...defaultProps} />)
     // Sidebar 通过 aria-label 识别按钮（无障碍语义优先）
-    expect(screen.getByRole('button', { name: '我喜欢' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '播放历史' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '本地音乐' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '喜欢' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '历史' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '本地' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '专辑' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '歌单' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '已隐藏' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '隐藏' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '设置' })).toBeInTheDocument()
   })
 
@@ -49,15 +49,15 @@ describe('Sidebar', () => {
     expect(defaultProps.onViewChange).toHaveBeenCalledWith('playlists')
   })
 
-  it('点击我喜欢应该调用 onViewChange', () => {
+  it('点击喜欢应该调用 onViewChange', () => {
     render(<Sidebar {...defaultProps} />)
-    fireEvent.click(screen.getByRole('button', { name: '我喜欢' }))
+    fireEvent.click(screen.getByRole('button', { name: '喜欢' }))
     expect(defaultProps.onViewChange).toHaveBeenCalledWith('liked')
   })
 
-  it('点击本地音乐应该调用 onViewChange', () => {
+  it('点击本地应该调用 onViewChange', () => {
     render(<Sidebar {...defaultProps} />)
-    fireEvent.click(screen.getByRole('button', { name: '本地音乐' }))
+    fireEvent.click(screen.getByRole('button', { name: '本地' }))
     expect(defaultProps.onViewChange).toHaveBeenCalledWith('local')
   })
 
@@ -71,7 +71,7 @@ describe('Sidebar', () => {
     // 使用当前主题色构建期望，避免硬编码
     const primaryColor = getPrimaryColor()
     render(<Sidebar {...defaultProps} currentView="liked" />)
-    const likedButton = screen.getByRole('button', { name: '我喜欢' })
+    const likedButton = screen.getByRole('button', { name: '喜欢' })
     // 激活态：aria-current 标记当前页 + 实心主题色块 + 按亮度选择的前景色
     expect(likedButton).toHaveAttribute('aria-current', 'page')
     expect(likedButton).toHaveStyle({
@@ -89,7 +89,9 @@ describe('Sidebar', () => {
       const onLogoClick = vi.fn()
       render(<Sidebar {...defaultProps} onLogoClick={onLogoClick} />)
 
-      fireEvent.click(screen.getByRole('button', { name: '进入 mini 模式' }))
+      const logoButton = screen.getByRole('button', { name: '进入 mini 模式' })
+      expect(logoButton).toHaveClass('w-[108px]')
+      fireEvent.click(logoButton)
       expect(onLogoClick).toHaveBeenCalledTimes(1)
     })
 
@@ -100,7 +102,7 @@ describe('Sidebar', () => {
 
     it('未传 onLogoClick 时 Logo 保持为普通文本（仍是拖动区域）', () => {
       render(<Sidebar {...defaultProps} />)
-      expect(screen.getByText('JLocal')).toBeInTheDocument()
+      expect(screen.getByText('local')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: '进入 mini 模式' })).toBeNull()
     })
   })
@@ -127,7 +129,9 @@ describe('Sidebar', () => {
       const onLogoClick = vi.fn()
       render(<Sidebar {...defaultProps} onBlankClick={onBlankClick} onLogoClick={onLogoClick} />)
 
-      fireEvent.click(screen.getByRole('button', { name: '进入 mini 模式' }))
+      const logoButton = screen.getByRole('button', { name: '进入 mini 模式' })
+      expect(logoButton).toHaveClass('w-[108px]')
+      fireEvent.click(logoButton)
       expect(onLogoClick).toHaveBeenCalledTimes(1)
       expect(onBlankClick).not.toHaveBeenCalled()
     })
@@ -143,42 +147,57 @@ describe('Sidebar', () => {
       const { container } = render(<Sidebar {...defaultProps} />)
       const root = container.firstElementChild as HTMLElement
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
-      expect(root.className).toContain('w-48')
+      expect(root.className).toContain('w-[148px]')
+      // 展开态所有导航项（含未选中 / 选中 / 收起 / 设置）统一用户选定的 128px；148px 侧栏内左右留白各 10px
+      for (const name of ['喜欢', '历史', '本地', '专辑', '歌单', '隐藏', '收起', '设置']) {
+        const btn = screen.getByRole('button', { name })
+        expect(btn.className).toContain('w-[128px]')
+        expect(btn.className).toContain('h-12')
+        expect(btn.className).toContain('-ml-0.5')
+        expect(btn.className).toContain('pl-[18px]')
+        // 图标左对齐 + 只过渡 pl/pr（不再切换 justify-center / gap），避免收起瞬间图标跳位
+        expect(btn.className).not.toContain('justify-center')
+        expect(btn.className).not.toContain('gap-4')
+      }
 
       fireEvent.contextMenu(root)
       expect(useUiStore.getState().sidebarCollapsed).toBe(true)
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'true')
       expect(root.className).toContain('w-[68px]')
-      expect(screen.getByRole('button', { name: '专辑' }).className).toContain('h-11')
-      expect(screen.getByRole('button', { name: '专辑' }).className).toContain('w-11')
-      // 收起态 Logo 缩到 40px，避免在 68px 窄栏（含内边距后内容宽 47px）里被裁切，
-      // 圆角随尺寸缩小到 12px
-      const logoIcon = screen.getByAltText('JLocal') as HTMLElement
-      expect(logoIcon.className).toContain('h-10')
-      expect(logoIcon.className).toContain('w-10')
-      expect(logoIcon.className).toContain('rounded-[12px]')
+      const collapsedAlbumBtn = screen.getByRole('button', { name: '专辑' })
+      expect(collapsedAlbumBtn.className).toContain('h-11')
+      expect(collapsedAlbumBtn.className).toContain('w-11')
+      expect(collapsedAlbumBtn.className).toContain('pl-1.5')
+      // 收起态 Logo 用固定 48px 盒子 + scale 缩到 40px（圆角随 transform 等比缩到约 12px），
+      // 避免逐帧改宽高触发排版
+      const logoIcon = screen.getByAltText('Jlocal') as HTMLElement
+      expect(logoIcon.className).toContain('h-12')
+      expect(logoIcon.className).toContain('w-12')
+      expect(logoIcon.className).toContain('rounded-[14px]')
+      expect(logoIcon.className).toContain('scale-[0.8333]')
       expect(logoIcon.parentElement?.className).toContain('flex-shrink-0')
-      expect(screen.getByText('JLocal').closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(screen.getByText('local').closest('[aria-hidden="true"]')).not.toBeNull()
       expect(
-        screen.getByRole('button', { name: '本地音乐' }).querySelector('span[aria-hidden="true"]')
-      ).toHaveTextContent('本地音乐')
+        screen.getByRole('button', { name: '本地' }).querySelector('span[aria-hidden="true"]')
+      ).toHaveTextContent('本地')
 
       fireEvent.contextMenu(root)
       expect(useUiStore.getState().sidebarCollapsed).toBe(false)
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
     })
 
-    it('底部收起 / 快捷键 / 设置与主导航共用同一套收起结构与尺寸', () => {
-      const { container } = render(<Sidebar {...defaultProps} onShowShortcuts={vi.fn()} />)
+    it('底部收起 / 设置与主导航共用同一套收起结构与尺寸，快捷键已从侧栏移入设置', () => {
+      const { container } = render(<Sidebar {...defaultProps} />)
       const root = container.firstElementChild as HTMLElement
-      for (const name of ['收起侧栏', '键盘快捷键', '设置', '专辑']) {
+      expect(screen.queryByRole('button', { name: '键盘快捷键' })).not.toBeInTheDocument()
+      for (const name of ['收起', '设置', '专辑']) {
         const btn = screen.getByRole('button', { name })
         expect(btn).toHaveClass('sidebar-nav-item')
-        expect(btn).toHaveClass('h-11')
+        expect(btn).toHaveClass('h-12')
       }
 
       fireEvent.contextMenu(root)
-      for (const name of ['展开侧栏', '键盘快捷键', '设置', '专辑']) {
+      for (const name of ['展开', '设置', '专辑']) {
         const btn = screen.getByRole('button', { name })
         expect(btn).toHaveClass('sidebar-nav-item')
         expect(btn).toHaveClass('h-11')
@@ -186,6 +205,38 @@ describe('Sidebar', () => {
         // 统一由 Tooltip 的块级 flex 容器包裹，避免 inline-flex 基线造成间距不一致
         expect(btn.parentElement?.className).toContain('!flex')
       }
+    })
+
+    it('收起动画中导航与品牌文字只做 opacity / transform 淡出，不再逐帧收缩 max-width', () => {
+      const { container } = render(<Sidebar {...defaultProps} />)
+      const root = container.firstElementChild as HTMLElement
+      const localButton = screen.getByRole('button', { name: '本地' })
+      const localText = screen.getByText('本地')
+      expect(localText.className).toContain('transition-[opacity,transform]')
+      expect(localText.className).toContain('transition-[opacity,transform]')
+      expect(localText.className).not.toContain('max-w-0')
+      expect(localText.parentElement?.className).toContain('absolute left-[66px]')
+      const brand = screen.getByText('local').closest('[data-sidebar-brand]') as HTMLElement
+      expect(brand.className).toContain('transition-[opacity,transform]')
+      expect(brand.className).not.toContain('max-w-0')
+      // J 与 local 统一 15px，不再让首字母大一号；选中胶囊宽度保持 108px
+      const wordmark = brand.querySelector('span.whitespace-nowrap') as HTMLElement
+      expect(wordmark.className).toContain('text-[15px]')
+      expect(wordmark.querySelector('span')?.className).toContain('text-[15px]')
+
+      fireEvent.contextMenu(root)
+      // 按钮 DOM 必须保持同一个节点，宽度与文字才真正走 CSS 过渡而不是重挂载瞬切
+      expect(screen.getByRole('button', { name: '本地' })).toBe(localButton)
+      const collapsedLocalText = screen
+        .getByRole('button', { name: '本地' })
+        .querySelector('span[aria-hidden="true"]') as HTMLElement
+      const collapsedBrand = screen
+        .getByText('local')
+        .closest('[data-sidebar-brand]') as HTMLElement
+      expect(collapsedLocalText.className).toContain('-translate-x-2')
+      expect(collapsedLocalText.className).toContain('opacity-0')
+      expect(collapsedBrand.className).toContain('-translate-x-2')
+      expect(collapsedBrand.className).toContain('opacity-0')
     })
 
     it('悬停导航下方空白区提示「右键切换侧栏状态」，右键该区域切换收起状态', () => {

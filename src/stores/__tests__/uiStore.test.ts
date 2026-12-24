@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { UI_SCALE_CONFIG, UI_SCALE_ORDER, useUiStore } from '../uiStore'
+import { UI_SCALE_CONFIG, UI_SCALE_ORDER, migrateLegacyUiScale, useUiStore } from '../uiStore'
 
 describe('uiStore 界面缩放档位', () => {
   it('缩放范围限制在 0.7–1.3，且顺序递增', () => {
@@ -7,7 +7,18 @@ describe('uiStore 界面缩放档位', () => {
     expect(zooms[0]).toBe(0.7)
     expect(zooms[zooms.length - 1]).toBe(1.3)
     expect(zooms).toEqual([...zooms].sort((a, b) => a - b))
-    expect(zooms).toEqual([0.7, 0.85, 1, 1.15, 1.3])
+    expect(zooms).toEqual([0.7, 0.775, 0.85, 0.925, 1, 1.075, 1.15, 1.225, 1.3])
+    expect(UI_SCALE_ORDER).toHaveLength(9)
+  })
+
+  it('旧版 5 档值迁移后保持原缩放倍率', () => {
+    expect(migrateLegacyUiScale('xsmall')).toBe('xxsmall')
+    expect(UI_SCALE_CONFIG[migrateLegacyUiScale('xsmall')].zoom).toBe(0.7)
+    expect(migrateLegacyUiScale('xlarge')).toBe('xxlarge')
+    expect(UI_SCALE_CONFIG[migrateLegacyUiScale('xlarge')].zoom).toBe(1.3)
+    expect(migrateLegacyUiScale('small')).toBe('small')
+    expect(migrateLegacyUiScale('large')).toBe('large')
+    expect(migrateLegacyUiScale('bogus')).toBe('medium')
   })
 
   it('默认档位保持 1.0×', () => {
@@ -16,7 +27,11 @@ describe('uiStore 界面缩放档位', () => {
 })
 
 describe('uiStore 侧栏收起状态', () => {
-  it('默认展开，可切换为仅图标圆球侧栏并恢复', () => {
+  it('首次使用（无持久化记录）默认收起侧栏', () => {
+    expect(useUiStore.getInitialState().sidebarCollapsed).toBe(true)
+  })
+
+  it('可切换为仅图标圆球侧栏并恢复', () => {
     useUiStore.setState({ sidebarCollapsed: false })
     expect(useUiStore.getState().sidebarCollapsed).toBe(false)
     useUiStore.getState().toggleSidebarCollapsed()
@@ -50,12 +65,20 @@ describe('uiStore 主界面运行时状态', () => {
     useUiStore.getState().setVolumeMuted(false)
     useUiStore.getState().setPreMuteVolume(0.5)
 
-    const partialize = useUiStore.persist.getOptions().partialize as (
+    const partialize = useUiStore.persist.getOptions().partialize as unknown as (
       state: ReturnType<typeof useUiStore.getState>
     ) => Record<string, unknown>
     const persisted = partialize(useUiStore.getState())
-    expect(persisted).toEqual({ scale: 'medium', sidebarCollapsed: false })
+    expect(persisted).toEqual({ scale: 'medium', sidebarCollapsed: false, developerMode: false })
     expect(persisted).not.toHaveProperty('queuePanelOpen')
     expect(persisted).not.toHaveProperty('volumeMuted')
+  })
+
+  it('开发者模式默认关闭，可切换并持久化', () => {
+    useUiStore.setState({ developerMode: false })
+    expect(useUiStore.getState().developerMode).toBe(false)
+    useUiStore.getState().setDeveloperMode(true)
+    expect(useUiStore.getState().developerMode).toBe(true)
+    useUiStore.setState({ developerMode: false })
   })
 })

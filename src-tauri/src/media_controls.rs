@@ -21,6 +21,9 @@ pub struct MediaInfo {
     pub position: f64,
     #[serde(default)]
     pub is_playing: bool,
+    /// 当前专辑封面（base64，不带 data URI 前缀）；macOS 用来填充系统「正在播放」小组件
+    #[serde(default)]
+    pub artwork_base64: Option<String>,
 }
 
 pub fn init(app_handle: &AppHandle) {
@@ -38,16 +41,18 @@ pub fn clear(app_handle: &AppHandle) {
 #[cfg(target_os = "macos")]
 mod platform {
     use super::MediaInfo;
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send, sel};
-    use objc2_foundation::{NSMutableDictionary, NSNumber, NSString};
+    use objc2_foundation::{NSMutableDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString};
     use std::cell::RefCell;
     use std::sync::atomic::{AtomicBool, Ordering};
     use tauri::{AppHandle, Emitter};
 
     #[link(name = "MediaPlayer", kind = "framework")]
+    #[link(name = "AppKit", kind = "framework")]
     extern "C" {
         static MPMediaItemPropertyTitle: *mut AnyObject;
         static MPMediaItemPropertyArtist: *mut AnyObject;
@@ -55,7 +60,9 @@ mod platform {
         static MPMediaItemPropertyPlaybackDuration: *mut AnyObject;
         static MPNowPlayingInfoPropertyElapsedPlaybackTime: *mut AnyObject;
         static MPNowPlayingInfoPropertyPlaybackRate: *mut AnyObject;
+        static MPMediaItemPropertyArtwork: *mut AnyObject;
     }
+
 
     static INITIALIZED: AtomicBool = AtomicBool::new(false);
 
@@ -146,6 +153,145 @@ mod platform {
         let _: () = msg_send![&**dict, setObject: ptr, forKey: key];
     }
 
+    /// 把 base64 专辑封面转成 MPMediaItemArtwork 并写入正在播放字典。
+    /// 系统自带回退是固定小尺寸的 App 图标，只有提供 artwork 才能显示大专辑图。
+    unsafe fn set_dict_artwork(
+        dict: &NSMutableDictionary<AnyObject, AnyObject>,
+        artwork_base64: &str,
+    ) -> bool {
+        let trimmed = artwork_base64.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let payload = trimmed.split(',').next_back().unwrap_or(trimmed);
+        let bytes = match STANDARD.decode(payload) {
+            Ok(bytes) if !bytes.is_empty() => bytes,
+            _ => return false,
+        };
+        let data: *mut AnyObject = msg_send![
+            class!(NSData),
+            dataWithBytes: bytes.as_ptr(),
+            length: bytes.len()
+        ];
+        if data.is_null() {
+            return false;
+        }
+        let image_alloc: *mut AnyObject = msg_send![class!(NSImage), alloc];
+        if image_alloc.is_null() {
+            return false;
+        }
+        let image: *mut AnyObject = msg_send![image_alloc, initWithData: data];
+        let Some(image) = Retained::from_raw(image) else {
+            return false;
+        };
+        let artwork = make_artwork(image);
+        if artwork.is_null() {
+            return false;
+        }
+        let _: () = msg_send![&**dict, setObject: artwork, forKey: MPMediaItemPropertyArtwork];
+        true
+    }
+
+    /// 用 NSImage 构造 512x512 的 MPMediaItemArtwork（block 内保留图像，避免被提前释放）。
+    unsafe fn make_artwork(image: Retained<AnyObject>) -> *mut AnyObject {
+        let bounds = NSSize {
+            width: 512.0,
+            height: 512.0,
+        };
+        let image_for_block = image.clone();
+        let handler: RcBlock<dyn Fn(NSSize) -> *mut AnyObject> = RcBlock::new(
+            move |_size: NSSize| -> *mut AnyObject {
+                &*image_for_block as *const AnyObject as *mut AnyObject
+            },
+        );
+        let artwork_alloc: *mut AnyObject = msg_send![class!(MPMediaItemArtwork), alloc];
+        if artwork_alloc.is_null() {
+            return std::ptr::null_mut();
+        }
+        let artwork: *mut AnyObject = msg_send![
+            artwork_alloc,
+            initWithBoundsSize: bounds,
+            requestHandler: &*handler as *const _ as *mut AnyObject
+        ];
+        artwork
+    }
+
+    /// 新歌封面尚未加载时不再让系统回退成很小的默认图标：
+    /// 把 App 图标画在 512x512 深色画布中央（四周留 64px，整体小一圈）作为「正在播放」占位封面。
+    unsafe fn set_dict_fallback_artwork(dict: &NSMutableDictionary<AnyObject, AnyObject>) -> bool {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return false;
+        }
+        let icon: *mut AnyObject = msg_send![app, applicationIconImage];
+        if icon.is_null() {
+            return false;
+        }
+        let canvas_size = NSSize {
+            width: 512.0,
+            height: 512.0,
+        };
+        let canvas_alloc: *mut AnyObject = msg_send![class!(NSImage), alloc];
+        if canvas_alloc.is_null() {
+            return false;
+        }
+        let canvas: *mut AnyObject = msg_send![canvas_alloc, initWithSize: canvas_size];
+        let Some(canvas) = Retained::from_raw(canvas) else {
+            return false;
+        };
+
+        let _: () = msg_send![&*canvas, lockFocus];
+        let background: *mut AnyObject = msg_send![
+            class!(NSColor),
+            colorWithCalibratedRed: 0.075f64,
+            green: 0.078f64,
+            blue: 0.094f64,
+            alpha: 1.0f64
+        ];
+        if !background.is_null() {
+            let _: () = msg_send![background, setFill];
+            let full_rect = NSRect {
+                origin: NSPoint { x: 0.0, y: 0.0 },
+                size: canvas_size,
+            };
+            let _: () = msg_send![class!(NSBezierPath), fillRect: full_rect];
+        }
+        let inset = 64.0f64;
+        let icon_rect = NSRect {
+            origin: NSPoint {
+                x: inset,
+                y: inset,
+            },
+            size: NSSize {
+                width: canvas_size.width - inset * 2.0,
+                height: canvas_size.height - inset * 2.0,
+            },
+        };
+        let zero_rect = NSRect {
+            origin: NSPoint { x: 0.0, y: 0.0 },
+            size: NSSize {
+                width: 0.0,
+                height: 0.0,
+            },
+        };
+        // NSCompositingOperationSourceOver = 2
+        let _: () = msg_send![
+            icon,
+            drawInRect: icon_rect,
+            fromRect: zero_rect,
+            operation: 2usize,
+            fraction: 1.0f64
+        ];
+        let _: () = msg_send![&*canvas, unlockFocus];
+
+        let artwork = make_artwork(canvas);
+        if artwork.is_null() {
+            return false;
+        }
+        let _: () = msg_send![&**dict, setObject: artwork, forKey: MPMediaItemPropertyArtwork];
+        true
+    }
+
     fn update_on_main(info: &MediaInfo) {
         unsafe {
             let center: *mut AnyObject = msg_send![class!(MPNowPlayingInfoCenter), defaultCenter];
@@ -178,6 +324,14 @@ mod platform {
                 MPNowPlayingInfoPropertyPlaybackRate,
                 if info.is_playing { 1.0 } else { 0.0 },
             );
+            let mut has_artwork = false;
+            if let Some(artwork_base64) = info.artwork_base64.as_deref() {
+                has_artwork = set_dict_artwork(&dict, artwork_base64);
+            }
+            if !has_artwork {
+                // 无封面 / 解码失败：使用放大居中并小一圈的 App Logo 兜底
+                set_dict_fallback_artwork(&dict);
+            }
 
             let dict_ptr = &*dict as *const _ as *mut AnyObject;
             let _: () = msg_send![center, setNowPlayingInfo: dict_ptr];

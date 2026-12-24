@@ -49,4 +49,18 @@ describe('buildAgentSkillText', () => {
     expect(skill).toContain('`jlocal-cli help`')
     expect(skill).toContain('不要自行读取源码')
   })
+
+  it('包含当前歌曲喜欢 / 隐藏 / 加入歌单白名单，并明确禁止删除本地文件与歌单', () => {
+    const skill = buildAgentSkillText('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
+    const cliPath = '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli'
+
+    expect(skill).toContain(`\`${cliPath} current like\``)
+    expect(skill).toContain(`\`${cliPath} current unlike\``)
+    expect(skill).toContain(`\`${cliPath} current hide\``)
+    expect(skill).toContain(`\`${cliPath} current unhide\``)
+    expect(skill).toContain(`\`${cliPath} current add <歌单ID或名称>\``)
+    expect(skill).toContain('禁止直接操作本地歌曲文件')
+    expect(skill).toContain('禁止创建、重命名、删除、排序、清空或复制歌单')
+    expect(skill).toContain('当前歌曲操作')
+  })
 })

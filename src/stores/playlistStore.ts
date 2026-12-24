@@ -4,6 +4,7 @@ import api from '../api'
 import type { PlaylistSummary } from '../types'
 import type { M3uImportResult } from '../api'
 import { useOperationLogStore } from './operationLogStore'
+import { useLibraryStore } from './libraryStore'
 
 const log = (action: string, detail?: string, error?: string) => {
   useOperationLogStore.getState().log(action, detail, error)
@@ -29,6 +30,7 @@ interface PlaylistStore {
   removeSongFromPlaylist: (id: string, path: string) => Promise<void>
   removeSongsFromPlaylist: (id: string, paths: string[]) => Promise<number>
   reorderPlaylistSongs: (id: string, orderedPaths: string[]) => Promise<void>
+  reorderPlaylists: (orderedIds: string[]) => Promise<void>
   duplicatePlaylist: (id: string) => Promise<PlaylistSummary>
   importPlaylistM3u: () => Promise<M3uImportResult | null>
 }
@@ -99,6 +101,8 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
     }
     log('添加到歌单', `${added} 首`)
     set((s) => ({ songsVersion: s.songsVersion + 1 }))
+    // 隐藏歌曲一旦加入歌单即自动恢复正常显示（后续任何来源加入歌单都统一走这里）
+    if (added > 0) await useLibraryStore.getState().unhidePathsSilently(paths)
     void get().fetchPlaylists()
     return added
   },
@@ -128,6 +132,23 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
     log('调整歌单顺序', `${orderedPaths.length} 首`)
     set((s) => ({ songsVersion: s.songsVersion + 1 }))
     void get().fetchPlaylists()
+  },
+
+  reorderPlaylists: async (orderedIds) => {
+    const previous = get().playlists
+    const byId = new Map(previous.map((playlist) => [playlist.id, playlist]))
+    const next = orderedIds
+      .map((id) => byId.get(id))
+      .filter((p): p is PlaylistSummary => Boolean(p))
+    if (next.length !== previous.length) return
+    set({ playlists: next })
+    try {
+      await api.reorderPlaylists(orderedIds)
+      log('调整歌单顺序')
+    } catch (error) {
+      set({ playlists: previous })
+      throw error
+    }
   },
 
   duplicatePlaylist: async (id) => {

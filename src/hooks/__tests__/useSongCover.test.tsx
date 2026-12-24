@@ -6,6 +6,7 @@ import {
   useRetainedSongCover,
   getCachedCover,
   clearCoverCache,
+  prefetchCovers,
 } from '../useSongCover'
 
 vi.mock('../../api', () => ({
@@ -103,5 +104,20 @@ describe('useSongCover', () => {
     expect(result.current.cover).toBe('cover-a')
     await waitFor(() => expect(result.current.cover).toBeNull())
     expect(result.current.isSettled).toBe(true)
+  })
+
+  it('滚动预取入队即占位：可见行合并为一次批量请求，不再逐行发单张 IPC', async () => {
+    vi.mocked(api.getSongCoversBatch).mockResolvedValue({
+      '/music/a.mp3': 'cover-a',
+      '/music/b.mp3': 'cover-b',
+    } as never)
+    prefetchCovers(['/music/a.mp3', '/music/b.mp3'])
+    const { result } = renderHook(() => useSongCover('/music/a.mp3', 'small'))
+
+    await waitFor(() => expect(result.current.cover).toBe('cover-a'))
+    expect(api.getSongCoversBatch).toHaveBeenCalledTimes(1)
+    expect(api.getSongCoversBatch).toHaveBeenCalledWith(['/music/a.mp3', '/music/b.mp3'])
+    expect(api.getSongCover).not.toHaveBeenCalled()
+    expect(getCachedCover('/music/b.mp3', 'small')).toBe('cover-b')
   })
 })

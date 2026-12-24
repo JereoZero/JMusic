@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '../../test/utils'
+import { render, screen, fireEvent, act } from '../../test/utils'
 import SongList from '../SongList'
 import SongContextMenu from '../SongContextMenu'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { useCoverStore } from '../../stores/coverStore'
+import { useBackgroundStore } from '../../stores/backgroundStore'
 import type { Song } from '../../types'
 
 // 封面请求走 Tauri IPC，与菜单逻辑无关：桩掉以隔离异步噪音
@@ -99,6 +100,43 @@ describe('歌曲加入歌单入口', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('右键「加入歌单」浮层锚定被点击的菜单项而不是整个菜单矩形', () => {
+    renderList()
+    fireEvent.contextMenu(rowOf('歌曲 2'), { clientX: 120, clientY: 140 })
+    const menu = screen.getByRole('menu', { name: '歌曲操作' })
+    const item = screen.getByRole('menuitem', { name: '加入歌单…' })
+    vi.spyOn(menu, 'getBoundingClientRect').mockReturnValue({
+      left: 120,
+      top: 140,
+      right: 328,
+      bottom: 420,
+      width: 208,
+      height: 280,
+      x: 120,
+      y: 140,
+      toJSON: () => ({}),
+    } as DOMRect)
+    vi.spyOn(item, 'getBoundingClientRect').mockReturnValue({
+      left: 128,
+      top: 236,
+      right: 320,
+      bottom: 272,
+      width: 192,
+      height: 36,
+      x: 128,
+      y: 236,
+      toJSON: () => ({}),
+    } as DOMRect)
+
+    fireEvent.click(item)
+
+    expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
+      kind: 'add',
+      paths: ['/music/song-2.mp3'],
+      anchor: { left: 128, top: 236, right: 320, bottom: 272 },
+    })
+  })
+
   it('多选后右键：菜单操作作用于整个选区', () => {
     renderList()
 
@@ -137,24 +175,44 @@ describe('歌曲加入歌单入口', () => {
     useLibraryStore.setState({ batchToggleLike: prevLike, batchToggleHidden: prevHide })
   })
 
-  it('菜单表面变量与底边栏同源（跟随当前专辑色）', () => {
-    useCoverStore.setState({
-      path: '/music/song-0.mp3',
-      colorsPath: '/music/song-0.mp3',
-      colors: {
-        lyrics: null,
-        playerBar: '#231712',
-        main: '#2d1d17',
-        sidebar: '#281914',
-        accent: null,
-      },
+  it('平面主题下菜单表面变量与底边栏同源（跟随当前专辑色）', () => {
+    const prevMode = useBackgroundStore.getState().mode
+    const prevGlass = useBackgroundStore.getState().glass
+    act(() => {
+      useBackgroundStore.setState({ mode: 'plane-1', glass: false })
     })
-    renderList()
+    try {
+      useCoverStore.setState({
+        path: '/music/song-0.mp3',
+        colorsPath: '/music/song-0.mp3',
+        colors: {
+          lyrics: null,
+          playerBar: '#231712',
+          main: '#2d1d17',
+          sidebar: '#281914',
+          accent: null,
+        },
+      })
+      renderList()
 
+      fireEvent.contextMenu(rowOf('歌曲 1'), { clientX: 80, clientY: 90 })
+      const menu = screen.getByRole('menu', { name: '歌曲操作' })
+      expect(menu.className).toContain('theme-overlay')
+      expect(menu.style.getPropertyValue('--surface-2')).toBe('#231712')
+      expect(menu.style.getPropertyValue('--surface-3')).not.toBe('')
+    } finally {
+      act(() => {
+        useBackgroundStore.setState({ mode: prevMode, glass: prevGlass })
+      })
+    }
+  })
+
+  it('渐变 / 模糊主题下菜单不再写死平面内联色，交给全局主题表面变量', () => {
+    renderList()
     fireEvent.contextMenu(rowOf('歌曲 1'), { clientX: 80, clientY: 90 })
     const menu = screen.getByRole('menu', { name: '歌曲操作' })
-    expect(menu.style.getPropertyValue('--surface-2')).toBe('#231712')
-    expect(menu.style.getPropertyValue('--surface-3')).not.toBe('')
+    expect(menu.className).toContain('theme-overlay')
+    expect(menu.style.getPropertyValue('--surface-2')).toBe('')
   })
 
   it('Esc 关闭菜单且不误触发播放', () => {
@@ -192,5 +250,59 @@ describe('歌曲加入歌单入口', () => {
     expect(screen.getByRole('menu', { name: '歌曲操作' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /复制歌名/ })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: /复制文件路径/ })).toBeNull()
+  })
+
+  it('隐藏页右键菜单只保留「恢复」，多选时附带首数并批量取消隐藏', () => {
+    const batchToggleHidden = vi.fn().mockResolvedValue(undefined)
+    const prevHidden = useLibraryStore.getState().batchToggleHidden
+    useLibraryStore.setState({ batchToggleHidden })
+    try {
+      useSongMenuStore.setState({
+        menu: {
+          songs: [SONGS[0], SONGS[1]],
+          x: 20,
+          y: 30,
+          restoreOnly: true,
+        },
+      })
+      render(<SongContextMenu />)
+      const items = screen.getAllByRole('menuitem')
+      expect(items.map((el) => el.textContent)).toEqual(['恢复（2 首）'])
+      fireEvent.click(items[0])
+      expect(batchToggleHidden).toHaveBeenCalledWith(
+        ['/music/song-0.mp3', '/music/song-1.mp3'],
+        false
+      )
+      expect(useSongMenuStore.getState().menu).toBeNull()
+    } finally {
+      useLibraryStore.setState({ batchToggleHidden: prevHidden })
+    }
+  })
+
+  it('mini 兜底菜单：显示歌词置顶、播放列表第二、返回主界面置底并带分割线，按状态显示文案', () => {
+    const onToggleMiniLyrics = vi.fn()
+    usePlaylistDialogStore.setState({ dialog: null })
+    useSongMenuStore.setState({
+      menu: {
+        songs: [SONGS[0]],
+        x: 10,
+        y: 10,
+        onBackToMain: vi.fn(),
+        onShowMiniQueue: vi.fn(),
+        onToggleMiniLyrics,
+        miniLyricsOpen: true,
+      },
+    })
+    render(<SongContextMenu />)
+    expect(screen.getByRole('menu', { name: 'mini 播放器操作' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /隐藏|恢复/ })).toBeNull()
+    const menuItems = screen.getAllByRole('menuitem').map((el) => el.textContent)
+    expect(menuItems[0]).toBe('关闭歌词')
+    expect(menuItems[1]).toBe('显示播放列表')
+    expect(menuItems[menuItems.length - 1]).toBe('返回主界面')
+    expect(screen.getAllByRole('separator').length).toBeGreaterThan(0)
+    const toggle = screen.getByRole('menuitem', { name: '关闭歌词' })
+    fireEvent.click(toggle)
+    expect(onToggleMiniLyrics).toHaveBeenCalledTimes(1)
   })
 })

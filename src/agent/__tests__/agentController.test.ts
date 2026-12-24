@@ -8,6 +8,7 @@ import {
 } from '../agentController'
 import { registerAgentUiHandlers } from '../agentUiBridge'
 import { useLibraryStore } from '../../stores/libraryStore'
+import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useUiStore } from '../../stores/uiStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../../stores/playQueueStore'
@@ -16,8 +17,14 @@ import type { Song, PlaylistSummary } from '../../types'
 
 const { mockApi } = vi.hoisted(() => ({
   mockApi: {
-    getPlaylists: vi.fn(),
+    getPlaylists: vi.fn().mockResolvedValue([]),
     getPlaylistSongs: vi.fn(),
+    addSongsToPlaylist: vi.fn().mockResolvedValue(1),
+    toggleLike: vi.fn().mockResolvedValue(undefined),
+    hideSong: vi.fn().mockResolvedValue(undefined),
+    unhideSong: vi.fn().mockResolvedValue(undefined),
+    hideSongsBatch: vi.fn().mockResolvedValue(0),
+    unhideSongsBatch: vi.fn().mockResolvedValue(0),
     setVolume: vi.fn().mockResolvedValue(undefined),
     playSong: vi.fn().mockResolvedValue(undefined),
     pauseSong: vi.fn().mockResolvedValue(undefined),
@@ -88,7 +95,8 @@ beforeEach(() => {
     queueSource: 'local',
     queueSourceKey: null,
   })
-  useLibraryStore.setState({ songs: [], hiddenPaths: new Set() })
+  useLibraryStore.setState({ songs: [], likedPaths: new Set(), hiddenPaths: new Set() })
+  usePlaylistStore.setState({ playlists: [], isLoading: false, songsVersion: 0 })
   useUiStore.setState({
     sidebarCollapsed: false,
     queuePanelOpen: false,
@@ -139,6 +147,8 @@ describe('agentController - 白名单与状态查询', () => {
       setLyricsStyle: vi.fn(),
       openMiniLyrics: vi.fn(),
       closeMiniLyrics: vi.fn(),
+      openMiniQueue: vi.fn(),
+      closeMiniQueue: vi.fn(),
       enterMini: vi.fn(),
       exitMini: vi.fn(),
       openView: vi.fn(),
@@ -152,6 +162,7 @@ describe('agentController - 白名单与状态查询', () => {
         lyricsOpen: true,
         mini: false,
         miniLyricsOpen: false,
+        miniQueueOpen: false,
         currentView: 'liked',
         sidebarCollapsed: false,
         queuePanelOpen: false,
@@ -174,7 +185,8 @@ describe('agentController - 白名单与状态查询', () => {
     expect(data.ui).toEqual({
       lyrics_open: true,
       mini_lyrics_open: false,
-      lyrics_style: 2,
+      mini_queue_open: false,
+      lyrics_style: 3,
       mini: false,
       current_view: 'liked',
       sidebar_collapsed: false,
@@ -465,6 +477,7 @@ describe('agentController - 歌词与 mini 界面', () => {
       lyricsOpen: false,
       mini: false,
       miniLyricsOpen: false,
+      miniQueueOpen: false,
       currentView: 'liked',
       sidebarCollapsed: false,
       queuePanelOpen: false,
@@ -476,25 +489,37 @@ describe('agentController - 歌词与 mini 界面', () => {
       state.lyricsOpen = false
     })
     const setLyricsStyle = vi.fn((style: 1 | 2 | 3 | 4) => {
-      writeImmersiveLyricsStyle(style === 1 ? 'classic' : style === 2 ? 'windows' : 'flat-fx')
+      writeImmersiveLyricsStyle(
+        style === 1 ? 'classic' : style === 2 ? 'flat-fx' : style === 3 ? 'windows' : 'wild'
+      )
       state.lyricsOpen = true
       state.miniLyricsOpen = false
       state.mini = false
     })
     const openMiniLyrics = vi.fn(() => {
       state.miniLyricsOpen = true
+      state.miniQueueOpen = false
     })
     const closeMiniLyrics = vi.fn(() => {
       state.miniLyricsOpen = false
     })
+    const openMiniQueue = vi.fn(() => {
+      state.miniQueueOpen = true
+      state.miniLyricsOpen = false
+    })
+    const closeMiniQueue = vi.fn(() => {
+      state.miniQueueOpen = false
+    })
     const enterMini = vi.fn(() => {
       state.lyricsOpen = false
       state.miniLyricsOpen = false
+      state.miniQueueOpen = false
       state.mini = true
     })
     const exitMini = vi.fn(() => {
       state.mini = false
       state.miniLyricsOpen = false
+      state.miniQueueOpen = false
     })
     const openView = vi.fn((view: string) => {
       state.currentView = view === 'artists' || view === 'albums' ? 'albums' : view
@@ -522,6 +547,8 @@ describe('agentController - 歌词与 mini 界面', () => {
       setLyricsStyle,
       openMiniLyrics,
       closeMiniLyrics,
+      openMiniQueue,
+      closeMiniQueue,
       enterMini,
       exitMini,
       openView,
@@ -540,6 +567,8 @@ describe('agentController - 歌词与 mini 界面', () => {
       setLyricsStyle,
       openMiniLyrics,
       closeMiniLyrics,
+      openMiniQueue,
+      closeMiniQueue,
       enterMini,
       exitMini,
       openView,
@@ -587,6 +616,7 @@ describe('agentController - 歌词与 mini 界面', () => {
     expect(okData(await executeAgentCommand({ command: 'mini_enter' }))).toEqual({
       mini: true,
       mini_lyrics_open: false,
+      mini_queue_open: false,
     })
     expect(ui.enterMini).toHaveBeenCalledTimes(1)
 
@@ -604,6 +634,7 @@ describe('agentController - 歌词与 mini 界面', () => {
       lyricsOpen: false,
       mini: true,
       miniLyricsOpen: true,
+      miniQueueOpen: false,
       currentView: 'liked',
       sidebarCollapsed: false,
       queuePanelOpen: false,
@@ -613,6 +644,7 @@ describe('agentController - 歌词与 mini 界面', () => {
     expect(status.ui).toEqual({
       lyrics_open: false,
       mini_lyrics_open: true,
+      mini_queue_open: false,
       lyrics_style: 1,
       mini: true,
       current_view: 'liked',
@@ -649,6 +681,7 @@ describe('agentController - 歌词与 mini 界面', () => {
       lyricsOpen: false,
       mini: true,
       miniLyricsOpen: true,
+      miniQueueOpen: false,
       currentView: 'liked',
       sidebarCollapsed: false,
       queuePanelOpen: false,
@@ -678,6 +711,41 @@ describe('agentController - 歌词与 mini 界面', () => {
     ui.unregister()
   })
 
+  it('mini queue on / off / toggle 控制 mini 正在播放列表并与歌词互斥', async () => {
+    const ui = installUiBridge()
+    const opened = okData(await executeAgentCommand({ command: 'mini_queue_open' }))
+    expect(opened).toEqual({
+      lyrics_open: false,
+      mini_lyrics_open: false,
+      mini_queue_open: true,
+      mini: true,
+      lyrics_style: 1,
+    })
+    expect(ui.enterMini).toHaveBeenCalledTimes(1)
+    expect(ui.openMiniQueue).toHaveBeenCalledTimes(1)
+    expect(ui.state.miniQueueOpen).toBe(true)
+
+    // 打开 mini 歌词时队列收起（由 App 的 openMiniLyrics 保证互斥）
+    okData(await executeAgentCommand({ command: 'mini_lyrics_open' }))
+    expect(ui.state.miniLyricsOpen).toBe(true)
+    expect(ui.state.miniQueueOpen).toBe(false)
+
+    // toggle 未打开时打开，再次 toggle 关闭
+    const toggledOn = okData(await executeAgentCommand({ command: 'mini_queue_toggle' }))
+    expect(toggledOn).toMatchObject({ mini_queue_open: true, mini_lyrics_open: false, mini: true })
+    expect(ui.enterMini).toHaveBeenCalledTimes(1)
+    const status = okData(await executeAgentCommand({ command: 'status' }))
+    expect((status.ui as Record<string, unknown>).mini_queue_open).toBe(true)
+
+    const toggledOff = okData(await executeAgentCommand({ command: 'mini_queue_toggle' }))
+    expect(toggledOff).toMatchObject({ mini_queue_open: false, mini: true })
+    expect(ui.closeMiniQueue).toHaveBeenCalledTimes(1)
+
+    const closed = okData(await executeAgentCommand({ command: 'mini_queue_close' }))
+    expect(closed).toMatchObject({ mini_queue_open: false, mini: true })
+    ui.unregister()
+  })
+
   it('界面桥未注册时返回 UI_NOT_READY', async () => {
     expect(errorCode(await executeAgentCommand({ command: 'lyrics_open' }))).toBe('UI_NOT_READY')
     expect(errorCode(await executeAgentCommand({ command: 'mini_enter' }))).toBe('UI_NOT_READY')
@@ -685,6 +753,9 @@ describe('agentController - 歌词与 mini 界面', () => {
       'UI_NOT_READY'
     )
     expect(errorCode(await executeAgentCommand({ command: 'mini_lyrics_close' }))).toBe(
+      'UI_NOT_READY'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'mini_queue_open' }))).toBe(
       'UI_NOT_READY'
     )
   })
@@ -696,6 +767,7 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
       lyricsOpen: false,
       mini: false,
       miniLyricsOpen: false,
+      miniQueueOpen: false,
       currentView: 'liked',
       sidebarCollapsed: false,
       queuePanelOpen: false,
@@ -718,6 +790,8 @@ describe('agentController - 界面切换与歌手 / 专辑播放', () => {
       setLyricsStyle: vi.fn(),
       openMiniLyrics: vi.fn(),
       closeMiniLyrics: vi.fn(),
+      openMiniQueue: vi.fn(),
+      closeMiniQueue: vi.fn(),
       enterMini: vi.fn(),
       exitMini: vi.fn(),
       openView,
@@ -979,6 +1053,7 @@ describe('agentController - 主界面操作（侧栏 / 队列 / 静音 / 定位�
       lyricsOpen: overrides.lyricsOpen ?? false,
       mini: overrides.mini ?? false,
       miniLyricsOpen: false,
+      miniQueueOpen: false,
       currentView: overrides.currentView ?? 'liked',
       sidebarCollapsed: false,
       queuePanelOpen: false,
@@ -1000,6 +1075,8 @@ describe('agentController - 主界面操作（侧栏 / 队列 / 静音 / 定位�
       setLyricsStyle: vi.fn(),
       openMiniLyrics: vi.fn(),
       closeMiniLyrics: vi.fn(),
+      openMiniQueue: vi.fn(),
+      closeMiniQueue: vi.fn(),
       enterMini: vi.fn(),
       exitMini: vi.fn(() => {
         state.mini = false
@@ -1136,6 +1213,164 @@ describe('agentController - 主界面操作（侧栏 / 队列 / 静音 / 定位�
       'NO_CURRENT_SONG'
     )
     emptyUi.unregister()
+  })
+})
+
+describe('agentController - 当前歌曲喜欢 / 隐藏 / 加入歌单', () => {
+  it('current like / unlike 只操作正在播放歌曲，重复调用幂等', async () => {
+    const song = makeSong()
+    usePlayerStore.setState({ currentSong: song, isPlaying: true })
+
+    const liked = okData(await executeAgentCommand({ command: 'current_like' }))
+    expect(liked.liked).toBe(true)
+    expect(liked.changed).toBe(true)
+    expect((liked.song as Record<string, unknown>).song_id).toBe('song-1')
+    expect(JSON.stringify(liked)).not.toContain('/music/secret')
+    expect(useLibraryStore.getState().likedPaths.has(song.path)).toBe(true)
+    expect(mockApi.toggleLike).toHaveBeenCalledTimes(1)
+    expect(mockApi.toggleLike).toHaveBeenCalledWith(song.path, true)
+
+    const again = okData(await executeAgentCommand({ command: 'current_like' }))
+    expect(again.liked).toBe(true)
+    expect(again.changed).toBe(false)
+    expect(mockApi.toggleLike).toHaveBeenCalledTimes(1)
+
+    const unliked = okData(await executeAgentCommand({ command: 'current_unlike' }))
+    expect(unliked.liked).toBe(false)
+    expect(unliked.changed).toBe(true)
+    expect(useLibraryStore.getState().likedPaths.has(song.path)).toBe(false)
+    expect(mockApi.toggleLike).toHaveBeenLastCalledWith(song.path, false)
+
+    const untouched = okData(await executeAgentCommand({ command: 'current_unlike' }))
+    expect(untouched.changed).toBe(false)
+    expect(mockApi.toggleLike).toHaveBeenCalledTimes(2)
+  })
+
+  it('current like 失败时明确报错并保持状态不变', async () => {
+    const song = makeSong()
+    usePlayerStore.setState({ currentSong: song, isPlaying: false })
+    mockApi.toggleLike.mockRejectedValueOnce(new Error('网络错误'))
+
+    expect(errorCode(await executeAgentCommand({ command: 'current_like' }))).toBe('ACTION_FAILED')
+    expect(useLibraryStore.getState().likedPaths.has(song.path)).toBe(false)
+  })
+
+  it('current hide / unhide 只改软件内隐藏状态，并可通过喜欢自动恢复', async () => {
+    const song = makeSong()
+    usePlayerStore.setState({ currentSong: song, isPlaying: true })
+
+    const hidden = okData(await executeAgentCommand({ command: 'current_hide' }))
+    expect(hidden.hidden).toBe(true)
+    expect(hidden.changed).toBe(true)
+    expect(useLibraryStore.getState().hiddenPaths.has(song.path)).toBe(true)
+    expect(mockApi.hideSong).toHaveBeenCalledWith(song.path)
+    expect(JSON.stringify(hidden)).not.toContain('/music/secret')
+
+    const repeated = okData(await executeAgentCommand({ command: 'current_hide' }))
+    expect(repeated.changed).toBe(false)
+    expect(mockApi.hideSong).toHaveBeenCalledTimes(1)
+
+    const shown = okData(await executeAgentCommand({ command: 'current_unhide' }))
+    expect(shown.hidden).toBe(false)
+    expect(shown.changed).toBe(true)
+    expect(useLibraryStore.getState().hiddenPaths.has(song.path)).toBe(false)
+    expect(mockApi.unhideSong).toHaveBeenCalledWith(song.path)
+
+    // 隐藏后再喜欢：与界面一致，自动恢复显示并记录 restored_from_hidden
+    useLibraryStore.setState({ hiddenPaths: new Set([song.path]) })
+    const liked = okData(await executeAgentCommand({ command: 'current_like' }))
+    expect(liked.liked).toBe(true)
+    expect(liked.hidden).toBe(false)
+    expect(liked.restored_from_hidden).toBe(true)
+    expect(mockApi.unhideSong).toHaveBeenLastCalledWith(song.path)
+  })
+
+  it('current 命令没有正在播放歌曲时返回 NO_CURRENT_SONG', async () => {
+    for (const command of ['current_like', 'current_unlike', 'current_hide', 'current_unhide']) {
+      expect(errorCode(await executeAgentCommand({ command }))).toBe('NO_CURRENT_SONG')
+    }
+    expect(
+      errorCode(await executeAgentCommand({ command: 'current_add_to_playlist', playlist: '通勤' }))
+    ).toBe('NO_CURRENT_SONG')
+  })
+
+  it('current add 按名称或 ID 加入已有歌单，处理重复 / 歧义 / 找不到 / 我喜欢', async () => {
+    const song = makeSong()
+    usePlayerStore.setState({ currentSong: song, isPlaying: true })
+    const commute = makePlaylist({ id: 'pl-1', name: '通勤' })
+    const picks = makePlaylist({ id: 'pl-2', name: '通勤精选' })
+    mockApi.getPlaylists.mockResolvedValue([commute, picks])
+    mockApi.addSongsToPlaylist.mockResolvedValue(1)
+
+    const added = okData(
+      await executeAgentCommand({ command: 'current_add_to_playlist', playlist: '通勤' })
+    )
+    expect(added.playlist_id).toBe('pl-1')
+    expect(added.playlist_name).toBe('通勤')
+    expect(added.added).toBe(1)
+    expect(added.already_in_playlist).toBe(false)
+    expect(mockApi.addSongsToPlaylist).toHaveBeenCalledWith('pl-1', [song.path])
+
+    // 按歌单 ID 指定，重复加入由后端返回 0
+    mockApi.addSongsToPlaylist.mockResolvedValue(0)
+    const duplicate = okData(
+      await executeAgentCommand({ command: 'current_add_to_playlist', playlist: 'pl-2' })
+    )
+    expect(duplicate.playlist_id).toBe('pl-2')
+    expect(duplicate.added).toBe(0)
+    expect(duplicate.already_in_playlist).toBe(true)
+
+    expect(
+      errorCode(
+        await executeAgentCommand({ command: 'current_add_to_playlist', playlist: '不存在' })
+      )
+    ).toBe('NOT_FOUND')
+    expect(
+      errorCode(
+        await executeAgentCommand({ command: 'current_add_to_playlist', playlist: '完全不存在' })
+      )
+    ).toBe('NOT_FOUND')
+    // 精确名称优先于子串：同名唯一命中 pl-2
+    const exact = okData(
+      await executeAgentCommand({ command: 'current_add_to_playlist', playlist: '通勤精选' })
+    )
+    expect(exact.playlist_id).toBe('pl-2')
+
+    // 子串同时命中多个歌单
+    mockApi.getPlaylists.mockResolvedValue([
+      makePlaylist({ id: 'pl-3', name: '夜跑精选' }),
+      makePlaylist({ id: 'pl-4', name: '驾车精选' }),
+    ])
+    expect(
+      errorCode(await executeAgentCommand({ command: 'current_add_to_playlist', playlist: '精选' }))
+    ).toBe('AMBIGUOUS')
+
+    // 「我喜欢」必须走 current like，而不是加入虚拟歌单
+    for (const playlist of ['我喜欢', '我喜欢的音乐', 'liked']) {
+      expect(
+        errorCode(await executeAgentCommand({ command: 'current_add_to_playlist', playlist }))
+      ).toBe('INVALID_ARGUMENT')
+    }
+    expect(errorCode(await executeAgentCommand({ command: 'current_add_to_playlist' }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+  })
+
+  it('current add 成功时把隐藏歌曲自动恢复显示', async () => {
+    const song = makeSong()
+    usePlayerStore.setState({ currentSong: song, isPlaying: true })
+    useLibraryStore.setState({ hiddenPaths: new Set([song.path]) })
+    mockApi.getPlaylists.mockResolvedValue([makePlaylist({ id: 'pl-1', name: '通勤' })])
+    mockApi.addSongsToPlaylist.mockResolvedValue(1)
+    mockApi.unhideSongsBatch.mockResolvedValue(1)
+
+    const added = okData(
+      await executeAgentCommand({ command: 'current_add_to_playlist', playlist: 'pl-1' })
+    )
+    expect(added.restored_from_hidden).toBe(true)
+    expect(added.hidden).toBe(false)
+    expect(mockApi.unhideSongsBatch).toHaveBeenCalledWith([song.path])
+    expect(useLibraryStore.getState().hiddenPaths.has(song.path)).toBe(false)
   })
 })
 

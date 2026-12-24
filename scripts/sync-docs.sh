@@ -17,12 +17,12 @@ echo "Syncing docs to version $VERSION..."
 
 # 1. 更新 docs/DEVELOPMENT_LOG.md 的版本头
 if grep -q '\*\*当前版本\*\*' "$PROJECT_DIR/docs/DEVELOPMENT_LOG.md"; then
-  perl -i -pe "s/\\*\\*当前版本\\*\\*: v[0-9]+\\.[0-9]+\\.[0-9]+/**当前版本**: v$VERSION/" "$PROJECT_DIR/docs/DEVELOPMENT_LOG.md"
+  perl -i -pe "s/\\*\\*当前版本\\*\\*: v[0-9]+(\\.[0-9]+)+/**当前版本**: v$VERSION/" "$PROJECT_DIR/docs/DEVELOPMENT_LOG.md"
 fi
 
 # 2. 更新 docs/BUGS.md 顶部的 `> 版本：vX.X.X` 行
 if grep -q '^> 版本：v[0-9]' "$PROJECT_DIR/docs/BUGS.md"; then
-  perl -i -pe "s/^> 版本：v[0-9]+\\.[0-9]+\\.[0-9]+/> 版本：v$VERSION/" "$PROJECT_DIR/docs/BUGS.md"
+  perl -i -pe "s/^> 版本：v[0-9]+(\\.[0-9]+)+/> 版本：v$VERSION/" "$PROJECT_DIR/docs/BUGS.md"
 fi
 
 # 3. 更新 docs/BUGS.md 顶部的 `> 最后更新：YYYY-MM-DD` 行为今天

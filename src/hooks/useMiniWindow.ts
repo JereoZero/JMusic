@@ -316,6 +316,8 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
   useLayoutEffect(() => {
     if (miniMode) {
       setMiniReady(false)
+      // 进入 mini 时一并把 normalReady 置回 false，退出回到 normal 的首帧就不会误判为已就绪而提前播动画
+      setNormalReady(false)
     } else {
       setMiniReady(false)
       if (restoreRef.current) {
@@ -587,8 +589,9 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
         // 必须先退出全屏/最大化，否则直接 setSize 恢复尺寸不会生效
         await prepareWindowForMini()
         if (cancelled) return
-        // 恢复原生缩放与正常最小尺寸互不依赖，并行发出；各自 catch 避免一项失败阻塞另一项
-        await Promise.all([
+        // 恢复原生缩放 / 正常最小尺寸 / 移回主界面原位置互不依赖，并行发出：
+        // 先移回再放大（反过来 mini 在右侧时大窗口会被系统挤左），但约束与移动可同一轮完成。
+        const restoreConstraints = Promise.all([
           win.setResizable(true).catch((e) => {
             console.error('退出 mini 模式恢复原生窗口缩放失败:', e)
           }),
@@ -601,26 +604,23 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
             console.error('退出 mini 模式取消最大尺寸限制失败:', e)
           }),
         ])
-        // 若恢复途中用户又点了进入 mini，后续恢复步骤必须让位给新的进入流程
-        if (cancelled) return
-        // 先把迷你窗口移回主界面原来的停靠位置，再放大到原尺寸：
-        // 反过来会在 mini 位于右侧时把大窗口撑出屏幕，被系统整体挤到左边
-        if (
+        const restorePosition =
           isValidPosition({ x: safeRestore.x, y: safeRestore.y }) &&
           typeof win.setPosition === 'function'
-        ) {
-          try {
-            await win.setPosition(
-              new PhysicalPosition(
-                Math.round(Number(safeRestore.x)),
-                Math.round(Number(safeRestore.y))
-              )
-            )
-          } catch (e) {
-            console.error('退出 mini 模式恢复窗口位置失败:', e)
-          }
-          if (cancelled) return
-        }
+            ? win
+                .setPosition(
+                  new PhysicalPosition(
+                    Math.round(Number(safeRestore.x)),
+                    Math.round(Number(safeRestore.y))
+                  )
+                )
+                .catch((e) => {
+                  console.error('退出 mini 模式恢复窗口位置失败:', e)
+                })
+            : Promise.resolve()
+        await Promise.all([restoreConstraints, restorePosition])
+        // 若恢复途中用户又点了进入 mini，后续恢复步骤必须让位给新的进入流程
+        if (cancelled) return
         try {
           await win.setSize(
             new LogicalSize(Math.round(safeRestore.width), Math.round(safeRestore.height))
@@ -629,8 +629,18 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
           console.error('退出 mini 模式恢复窗口失败:', e)
         }
       } finally {
-        // 窗口尺寸恢复完成（或失败）后再放行正常界面入场动画，避免在 320px 小窗里先渲染再被拉大
-        if (!cancelled) setNormalReady(true)
+        // 窗口尺寸恢复完成（或失败）后，再等两帧让 WebKit 消化新视口尺寸，然后才放行正常界面入场：
+        // 正常层此时已经在 hidden 状态挂载好，避免在 320px 小窗里先布局一帧再被拉大。
+        if (!cancelled) {
+          await new Promise<void>((resolve) => {
+            if (typeof requestAnimationFrame !== 'function') {
+              resolve()
+              return
+            }
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          })
+          if (!cancelled) setNormalReady(true)
+        }
         // 退出 mini 后自检一次，确保窗口能继续自由缩放（macOS 上修复 resizeIncrements）
         void ensureWindowResizable()
       }

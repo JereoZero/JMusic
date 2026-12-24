@@ -61,7 +61,7 @@ export default function AlertDialog() {
               transition: { duration: 0.18, ease: GRAVITY_IN_EASE },
             }}
             transition={{ duration: 0.36, ease: GRAVITY_EASE }}
-            className="w-full max-w-[360px] bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
+            className="theme-overlay w-full max-w-[360px] bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             role="alertdialog"
             aria-modal="true"

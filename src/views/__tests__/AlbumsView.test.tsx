@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '../../test/utils'
+import { render, screen, fireEvent, act, waitFor } from '../../test/utils'
 import AlbumsView from '../AlbumsView'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -695,5 +695,117 @@ describe('AlbumsView 正在播放定位', () => {
     const pulsing = document.querySelector('[data-entity-key].song-locate-pulse')
     expect(pulsing).not.toBeNull()
     expect(pulsing).toHaveTextContent('魔杰座')
+  })
+})
+
+describe('AlbumsView 二级菜单', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    useLibraryStore.setState({
+      songs: SONGS,
+      likedPaths: new Set(),
+      hiddenPaths: new Set(),
+      artistCovers: {},
+      isLoading: false,
+      error: null,
+    })
+    usePlayerStore.setState({ currentSong: null, isPlaying: false })
+  })
+
+  it('歌手详情显示左侧封面二级菜单，点击可切换歌手并更新选中态', () => {
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' }))
+
+    const rail = screen.getByRole('navigation', { name: '歌手二级菜单' })
+    const jay = screen.getByRole('button', { name: '切换到歌手 周杰伦' })
+    const gem = screen.getByRole('button', { name: '切换到歌手 邓紫棋' })
+    expect(rail).toContainElement(jay)
+    expect(rail).toContainElement(gem)
+    expect(jay).toHaveAttribute('aria-current', 'true')
+
+    fireEvent.click(gem)
+    expect(screen.getByRole('heading', { name: '邓紫棋' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '切换到歌手 邓紫棋' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: '切换到歌手 周杰伦' })).not.toHaveAttribute(
+      'aria-current'
+    )
+  })
+
+  it('专辑详情显示左侧封面二级菜单，点击可切换专辑', () => {
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '专辑' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' }))
+
+    expect(screen.getByRole('navigation', { name: '专辑二级菜单' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '切换到专辑 叶惠美' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '切换到专辑 魔杰座' }))
+    expect(screen.getByRole('heading', { name: '魔杰座' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '切换到专辑 魔杰座' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+  })
+
+  it('播放其他歌手的歌曲时二级菜单标记该歌手，点击「正在播放」会切换并框住歌曲', async () => {
+    usePlayerStore.setState({ currentSong: SONGS[3], isPlaying: true })
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' }))
+    expect(screen.getByRole('heading', { name: '周杰伦' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '切换到歌手 邓紫棋' })).toHaveAttribute(
+        'data-rail-playing',
+        'true'
+      )
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '正在播放' }))
+    expect(screen.getByRole('heading', { name: '邓紫棋' })).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector('.song-locate-pulse')).not.toBeNull())
+    expect(screen.getByRole('button', { name: '切换到歌手 邓紫棋' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+  })
+
+  it('收到带定位标记的跨视图专辑跳转后，打开详情并框住当前歌曲', async () => {
+    usePlayerStore.setState({ currentSong: SONGS[0], isPlaying: true })
+    useEntityNavStore
+      .getState()
+      .navigate({ type: 'album', key: albumKeyOfSong(SONGS[0]), locateCurrent: true })
+    render(<AlbumsView />)
+
+    expect(screen.getByRole('heading', { name: '叶惠美' })).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector('.song-locate-pulse')).not.toBeNull())
+    expect(useEntityNavStore.getState().request).toBeNull()
+  })
+
+  it('详情页搜索词可过滤二级菜单并定位到其他歌手', async () => {
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' }))
+
+    const search = screen.getByRole('textbox', { name: '在歌手内搜索歌曲' })
+    fireEvent.change(search, { target: { value: '邓紫棋' } })
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: '切换到歌手 周杰伦' })).not.toBeInTheDocument()
+    })
+    const gem = screen.getByRole('button', { name: '切换到歌手 邓紫棋' })
+    expect(gem).toBeInTheDocument()
+    fireEvent.click(gem)
+    expect(screen.getByRole('heading', { name: '邓紫棋' })).toBeInTheDocument()
   })
 })

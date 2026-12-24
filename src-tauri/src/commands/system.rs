@@ -266,16 +266,24 @@ pub fn clear_media_controls(app: AppHandle) -> ApiResponse<()> {
     ApiResponse::ok(())
 }
 
+/// 同步当前歌曲名到系统托盘与 macOS Dock 菜单的「正在播放」标题项
+#[tauri::command]
+pub fn set_now_playing_title(title: String) -> ApiResponse<()> {
+    crate::tray::update_now_playing_title(&title);
+    ApiResponse::ok(())
+}
+
 // ==================== 托盘 / 自启 ====================
 
 #[tauri::command]
 pub async fn get_system_settings(
     db: State<'_, Database>,
 ) -> Result<ApiResponse<SystemSettings>, String> {
-    let close_to_tray = matches!(
-        db.get_setting(SETTING_CLOSE_TO_TRAY).await,
-        Ok(Some(value)) if value == "true" || value == "1"
-    );
+    let close_to_tray = db
+        .get_setting(SETTING_CLOSE_TO_TRAY)
+        .await
+        .map(|value| parse_close_to_tray_setting(value.as_deref()))
+        .unwrap_or(DEFAULT_CLOSE_TO_TRAY);
     let autostart_enabled =
         tokio::task::spawn_blocking(|| autostart::is_enabled().unwrap_or(false))
             .await
@@ -314,18 +322,41 @@ pub async fn set_autostart(enabled: bool) -> Result<ApiResponse<bool>, String> {
     Ok(ApiResponse::ok(actual))
 }
 
+/// 关闭窗口是否缩小到托盘：未保存过设置时默认开启，老用户显式关闭过则保持关闭。
+pub const DEFAULT_CLOSE_TO_TRAY: bool = true;
+
+fn parse_close_to_tray_setting(value: Option<&str>) -> bool {
+    match value {
+        None => DEFAULT_CLOSE_TO_TRAY,
+        Some("false") | Some("0") => false,
+        Some("true") | Some("1") => true,
+        Some(_) => DEFAULT_CLOSE_TO_TRAY,
+    }
+}
+
 pub fn load_close_to_tray(db: &Database) -> bool {
     tauri::async_runtime::block_on(async {
-        matches!(
-            db.get_setting(SETTING_CLOSE_TO_TRAY).await,
-            Ok(Some(value)) if value == "true" || value == "1"
-        )
+        db.get_setting(SETTING_CLOSE_TO_TRAY)
+            .await
+            .map(|value| parse_close_to_tray_setting(value.as_deref()))
+            .unwrap_or(DEFAULT_CLOSE_TO_TRAY)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn close_to_tray_defaults_on_and_respects_saved_off() {
+        assert!(DEFAULT_CLOSE_TO_TRAY);
+        assert!(parse_close_to_tray_setting(None));
+        assert!(parse_close_to_tray_setting(Some("true")));
+        assert!(parse_close_to_tray_setting(Some("1")));
+        assert!(!parse_close_to_tray_setting(Some("false")));
+        assert!(!parse_close_to_tray_setting(Some("0")));
+        assert!(parse_close_to_tray_setting(Some("unexpected")));
+    }
 
     #[test]
     fn filter_open_paths_keeps_only_existing_audio_files() {

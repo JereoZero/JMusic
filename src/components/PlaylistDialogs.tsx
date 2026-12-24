@@ -50,7 +50,7 @@ function DialogShell({
         }}
         transition={{ duration: 0.36, ease: GRAVITY_EASE }}
         className={cn(
-          'w-full bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden',
+          'theme-overlay w-full bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden',
           widthClassName
         )}
         onClick={(e) => e.stopPropagation()}

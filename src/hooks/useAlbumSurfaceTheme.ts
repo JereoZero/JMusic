@@ -44,11 +44,9 @@ export function deriveAlbumSurfaceVars(base: string): AlbumSurfaceVars {
   }
 }
 
+// 只写不透明的主题色备与遮罩；--surface-* 由 index.css 的 :root / 主题壳层规则
+// 从 --theme-surface-* 派生，这样 html 上的主题 / 玻璃类也能覆盖传送到 body 的弹层。
 const SURFACE_VAR_KEYS: Array<keyof AlbumSurfaceVars> = [
-  '--surface-0',
-  '--surface-1',
-  '--surface-2',
-  '--surface-3',
   '--scrim',
   '--scrim-soft',
   '--theme-surface-0',
@@ -58,8 +56,8 @@ const SURFACE_VAR_KEYS: Array<keyof AlbumSurfaceVars> = [
 ]
 
 /**
- * 把专辑表面色写到 documentElement，覆盖全应用（包括挂在 body 上的 portal 菜单 / 对话框）。
- * 使用 usePlayerBarSurface 自带的 320ms 平滑过渡，切歌时所有表面一起渐变，不跳色。
+ * 把专辑主题色备与遮罩写到 documentElement，覆盖全应用（包括挂在 body 上的 portal 菜单 / 对话框）。
+ * --surface-* 由 CSS 按当前主题从 --theme-surface-* 派生；切歌时所有颜色一起平滑过渡，不跳色。
  */
 export function useAlbumSurfaceTheme(duration = 320): void {
   const base = usePlayerBarSurface(duration)

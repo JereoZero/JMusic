@@ -23,6 +23,7 @@ const { mockApi } = vi.hoisted(() => ({
     addSongsToPlaylist: vi.fn(),
     removeSongFromPlaylist: vi.fn(),
     removeSongsFromPlaylist: vi.fn(),
+    reorderPlaylists: vi.fn(),
   },
 }))
 
@@ -60,6 +61,26 @@ const PLAYLISTS: PlaylistSummary[] = [
 
 const ANCHOR = { left: 400, top: 300, right: 432, bottom: 332 }
 
+/** jsdom 没有 PointerEvent 坐标，改用带 clientX/clientY 的 MouseEvent 派发原生 pointer 事件 */
+function dispatchPointer(
+  target: EventTarget,
+  type: 'pointerdown' | 'pointermove' | 'pointerup',
+  clientX: number,
+  clientY: number
+) {
+  act(() => {
+    target.dispatchEvent(
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        button: 0,
+      })
+    )
+  })
+}
+
 describe('PlaylistsView 与 PlaylistDialogs', () => {
   let mockSongs: Song[]
 
@@ -84,6 +105,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
       cover_path: null,
     }))
     mockApi.renamePlaylist.mockResolvedValue(undefined)
+    mockApi.reorderPlaylists.mockResolvedValue(undefined)
     mockApi.setPlaylistCover.mockResolvedValue(undefined)
     mockApi.deletePlaylist.mockImplementation(async (id: string) => {
       usePlaylistStore.setState((s) => ({
@@ -592,5 +614,219 @@ describe('PlaylistsView 正在播放定位歌单', () => {
     await waitFor(() => expect(mockApi.getPlaylistsForSong).toHaveBeenCalled())
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
     expect(document.querySelector('.song-locate-pulse')).toBeNull()
+  })
+})
+
+describe('PlaylistsView 二级菜单', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    Element.prototype.scrollIntoView = vi.fn()
+    mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
+    mockApi.getPlaylistSongs.mockResolvedValue([S1, S2])
+    usePlaylistStore.setState({ playlists: PLAYLISTS, isLoading: false, songsVersion: 0 })
+    useLibraryStore.setState({
+      songs: [S1, S2],
+      likedPaths: new Set(),
+      hiddenPaths: new Set(),
+      isLoading: false,
+    })
+    usePlayerStore.setState({ currentSong: null, isPlaying: false })
+  })
+
+  it('歌单详情显示左侧封面二级菜单，点击可切换歌单', async () => {
+    render(<PlaylistsView />)
+    await waitFor(() => expect(screen.getByText('通勤')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument())
+
+    expect(screen.getByRole('navigation', { name: '歌单二级菜单' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '切换到歌单 通勤' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '切换到歌单 夜跑' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '夜跑' })).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '切换到歌单 夜跑' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+  })
+
+  it('歌单卡片不再显示六点拖动按钮，按住卡片本身仍可调整顺序并持久化', async () => {
+    render(<PlaylistsView />)
+    await screen.findByText('通勤')
+    expect(document.querySelector('[data-playlist-drag-handle]')).toBeNull()
+    expect(screen.queryByRole('button', { name: /拖动调整歌单/ })).toBeNull()
+    const card = document.querySelector('[data-playlist-id="p2"]') as HTMLElement
+    const targetCard = document.querySelector('[data-playlist-id="p1"]') as HTMLElement
+    const originalElementsFromPoint = (document as Document & { elementsFromPoint?: unknown })
+      .elementsFromPoint
+    const elementsFromPoint = vi.fn().mockReturnValue([targetCard])
+    ;(document as Document & { elementsFromPoint: typeof elementsFromPoint }).elementsFromPoint =
+      elementsFromPoint
+
+    dispatchPointer(card, 'pointerdown', 10, 10)
+    dispatchPointer(window, 'pointermove', 30, 20)
+    dispatchPointer(window, 'pointerup', 30, 20)
+
+    await waitFor(() => {
+      expect(mockApi.reorderPlaylists).toHaveBeenCalledWith(['p2', 'p1'])
+    })
+    expect(usePlaylistStore.getState().playlists.map((p) => p.id)).toEqual(['p2', 'p1'])
+    ;(document as Document & { elementsFromPoint?: unknown }).elementsFromPoint =
+      originalElementsFromPoint
+  })
+
+  it('按住卡片任意位置拖动即可调整歌单顺序，松手后的 click 不会误打开详情', async () => {
+    render(<PlaylistsView />)
+    await screen.findByText('通勤')
+    const cardButton = screen.getByRole('button', { name: '查看歌单 夜跑' })
+    const targetCard = document.querySelector('[data-playlist-id="p1"]') as HTMLElement
+    const original = (document as Document & { elementsFromPoint?: unknown }).elementsFromPoint
+    ;(document as Document & { elementsFromPoint: unknown }).elementsFromPoint = vi
+      .fn()
+      .mockReturnValue([targetCard])
+
+    dispatchPointer(cardButton, 'pointerdown', 10, 10)
+    dispatchPointer(window, 'pointermove', 30, 20)
+    dispatchPointer(window, 'pointerup', 30, 20)
+    // 浏览器 pointerup 后会补发 click，应被拖动逻辑吞掉
+    fireEvent.click(cardButton)
+
+    await waitFor(() => {
+      expect(mockApi.reorderPlaylists).toHaveBeenCalledWith(['p2', 'p1'])
+    })
+    expect(screen.queryByRole('heading', { name: '夜跑' })).toBeNull()
+    ;(document as Document & { elementsFromPoint?: unknown }).elementsFromPoint = original
+  })
+
+  it('拖动时显示「拖动调整位置」提示与拿起悬浮卡，其他卡片实时平滑让位，松手后提示消失', async () => {
+    const four: PlaylistSummary[] = [
+      { id: 'p1', name: '通勤', song_count: 2, cover_path: S1.path },
+      { id: 'p2', name: '夜跑', song_count: 0, cover_path: null },
+      { id: 'p3', name: '学习', song_count: 1, cover_path: null },
+      { id: 'p4', name: '睡前', song_count: 3, cover_path: null },
+    ]
+    mockApi.getPlaylists.mockResolvedValue(four)
+    render(<PlaylistsView />)
+    await screen.findByText('学习')
+
+    const sourceButton = screen.getByRole('button', { name: '查看歌单 通勤' })
+    dispatchPointer(sourceButton, 'pointerdown', 10, 10)
+    dispatchPointer(window, 'pointermove', 20, 20)
+
+    expect(screen.getByText('拖动调整位置')).toBeInTheDocument()
+    expect(document.querySelector('[data-playlist-drag-ghost]')).not.toBeNull()
+    expect(document.querySelector('[data-playlist-dragging="true"]')).not.toBeNull()
+
+    // 拖到第 2 格（index 1）：p2 让位到第 0 格（原 DOM 顺序不变，只改 preview 索引 + transform）
+    dispatchPointer(window, 'pointermove', 203, 20)
+    const p2Wrapper = document.querySelector('[data-playlist-id="p2"]')
+      ?.parentElement as HTMLElement
+    expect(p2Wrapper.getAttribute('data-grid-index')).toBe('1')
+    expect(p2Wrapper.getAttribute('data-grid-preview-index')).toBe('0')
+    expect(p2Wrapper.style.transform).toMatch(/translate3d\(-/)
+
+    // 拖到第 3 格（index 2）：顺序应实时变为 [p2, p3, p1, p4]
+    dispatchPointer(window, 'pointermove', 382, 20)
+    const previewIndexByCard = (id: string) =>
+      document
+        .querySelector(`[data-playlist-id="${id}"]`)
+        ?.parentElement?.getAttribute('data-grid-preview-index')
+    expect(previewIndexByCard('p1')).toBe('2')
+    expect(previewIndexByCard('p2')).toBe('0')
+    expect(previewIndexByCard('p3')).toBe('1')
+    expect(previewIndexByCard('p4')).toBe('3')
+    // 悬浮卡跟随指针（直接改 transform，不依赖 React 重渲染）
+    const ghost = document.querySelector('[data-playlist-drag-ghost]') as HTMLElement
+    expect(ghost.style.transform).toContain('translate3d(362px')
+
+    dispatchPointer(window, 'pointerup', 382, 20)
+    await waitFor(() => {
+      expect(mockApi.reorderPlaylists).toHaveBeenCalledWith(['p2', 'p3', 'p1', 'p4'])
+    })
+    await waitFor(() => expect(screen.queryByText('拖动调整位置')).toBeNull())
+    expect(document.querySelector('[data-playlist-drag-ghost]')).toBeNull()
+    expect(document.querySelector('[data-playlist-dragging="true"]')).toBeNull()
+    expect(usePlaylistStore.getState().playlists.map((p) => p.id)).toEqual(['p2', 'p3', 'p1', 'p4'])
+  })
+
+  it('拖动中按 Esc 取消：不调用持久化接口，提示与悬浮卡收起', async () => {
+    const four: PlaylistSummary[] = [
+      { id: 'p1', name: '通勤', song_count: 2, cover_path: S1.path },
+      { id: 'p2', name: '夜跑', song_count: 0, cover_path: null },
+      { id: 'p3', name: '学习', song_count: 1, cover_path: null },
+      { id: 'p4', name: '睡前', song_count: 3, cover_path: null },
+    ]
+    mockApi.getPlaylists.mockResolvedValue(four)
+    render(<PlaylistsView />)
+    await screen.findByText('学习')
+
+    const sourceButton = screen.getByRole('button', { name: '查看歌单 通勤' })
+    dispatchPointer(sourceButton, 'pointerdown', 10, 10)
+    dispatchPointer(window, 'pointermove', 382, 20)
+    expect(screen.getByText('拖动调整位置')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByText('拖动调整位置')).toBeNull()
+    expect(document.querySelector('[data-playlist-drag-ghost]')).toBeNull()
+    expect(mockApi.reorderPlaylists).not.toHaveBeenCalled()
+  })
+
+  it('右键菜单可前移 / 后移歌单并持久化顺序', async () => {
+    render(<PlaylistsView />)
+    await screen.findByText('通勤')
+    const card = document.querySelector('[data-playlist-id="p2"]') as HTMLElement
+    fireEvent.contextMenu(card, { clientX: 100, clientY: 100 })
+    const moveBefore = await screen.findByRole('menuitem', { name: '前移一位' })
+    expect(screen.getByRole('menuitem', { name: '后移一位' })).toBeDisabled()
+    fireEvent.click(moveBefore)
+
+    await waitFor(() => {
+      expect(mockApi.reorderPlaylists).toHaveBeenCalledWith(['p2', 'p1'])
+    })
+    expect(usePlaylistStore.getState().playlists.map((p) => p.id)).toEqual(['p2', 'p1'])
+  })
+
+  it('播放其他歌单中的歌曲时二级菜单显示标记，点击「正在播放」切换歌单并框住歌曲', async () => {
+    usePlayerStore.setState({ currentSong: S1, isPlaying: true })
+    mockApi.getPlaylistsForSong.mockResolvedValue(['p1'])
+    render(<PlaylistsView />)
+    await waitFor(() => expect(screen.getByText('通勤')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 夜跑' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '夜跑' })).toBeInTheDocument())
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '切换到歌单 通勤' })).toHaveAttribute(
+        'data-rail-playing',
+        'true'
+      )
+    )
+    fireEvent.click(screen.getByRole('button', { name: '正在播放' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument())
+    await waitFor(() => expect(document.querySelector('.song-locate-pulse')).not.toBeNull())
+    expect(screen.getByRole('button', { name: '切换到歌单 通勤' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+  })
+
+  it('收到带定位标记的跨视图歌单跳转后，打开详情并框住当前歌曲', async () => {
+    usePlayerStore.setState({ currentSong: S1, isPlaying: true })
+    mockApi.getPlaylistsForSong.mockResolvedValue(['p1'])
+    useEntityNavStore.getState().navigate({ type: 'playlist', id: 'p1', locateCurrent: true })
+    render(<PlaylistsView />)
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument())
+    await waitFor(() => expect(document.querySelector('.song-locate-pulse')).not.toBeNull())
+    expect(useEntityNavStore.getState().request).toBeNull()
   })
 })

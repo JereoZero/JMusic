@@ -4,6 +4,7 @@ import { EyeOff, ListPlus, Play, Plus } from 'lucide-react'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import type { Album } from '../utils/albums'
+import { anchorFromElement, type AnchorRect } from '../utils/anchor'
 
 export interface AlbumContextMenuState {
   album: Album
@@ -32,7 +33,7 @@ export default function AlbumContextMenu({
   onClose: () => void
   onPlayAll: (album: Album) => void
   onAddToQueue: (album: Album) => void
-  onAddToPlaylist: (album: Album) => void
+  onAddToPlaylist: (album: Album, anchor?: AnchorRect) => void
   onHide: (album: Album) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -90,7 +91,7 @@ export default function AlbumContextMenu({
         top: position?.top ?? menu.y,
         visibility: position ? 'visible' : 'hidden',
       }}
-      className="z-[120] w-56 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
+      className="theme-overlay z-[120] w-56 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
       onContextMenu={(e) => e.preventDefault()}
     >
       <button
@@ -115,7 +116,7 @@ export default function AlbumContextMenu({
         type="button"
         role="menuitem"
         className={ITEM_CLASS}
-        onClick={() => run(() => onAddToPlaylist(menu.album))}
+        onClick={(e) => run(() => onAddToPlaylist(menu.album, anchorFromElement(e.currentTarget)))}
       >
         <Plus size={15} className="text-zinc-400 flex-shrink-0" />
         <span>加入歌单…</span>

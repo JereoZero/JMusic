@@ -5,6 +5,7 @@ import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { useCoverStore } from '../../stores/coverStore'
+import { useBackgroundStore } from '../../stores/backgroundStore'
 import type { PlaylistSummary, Song } from '../../types'
 
 const { mockApi, mockToast } = vi.hoisted(() => ({
@@ -152,9 +153,12 @@ describe('加入歌单浮层', () => {
     }
   })
 
-  it('浮层表面色参考底边栏深度（--surface-2 / --surface-3 来自底栏专辑色）', () => {
+  it('平面主题下浮层表面色参考底边栏深度（--surface-2 / --surface-3 来自底栏专辑色）', () => {
     const prevColors = useCoverStore.getState().colors
+    const prevMode = useBackgroundStore.getState().mode
+    const prevGlass = useBackgroundStore.getState().glass
     act(() => {
+      useBackgroundStore.setState({ mode: 'plane-1', glass: false })
       useCoverStore.setState({ colors: { ...prevColors, playerBar: '#1a0f0c' } })
     })
     try {
@@ -163,6 +167,7 @@ describe('加入歌单浮层', () => {
       })
       render(<PlaylistPickerPopover />)
       const popover = screen.getByRole('dialog', { name: '添加到歌单' })
+      expect(popover.className).toContain('theme-overlay')
       const base = popover.style.getPropertyValue('--surface-2')
       const raised = popover.style.getPropertyValue('--surface-3')
       expect(base).toMatch(/^#1a0f0c$/i)
@@ -170,6 +175,7 @@ describe('加入歌单浮层', () => {
       expect(raised).not.toBe(base)
     } finally {
       act(() => {
+        useBackgroundStore.setState({ mode: prevMode, glass: prevGlass })
         useCoverStore.setState({ colors: prevColors })
       })
     }

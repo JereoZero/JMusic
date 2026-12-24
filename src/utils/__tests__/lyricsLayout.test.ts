@@ -32,16 +32,16 @@ import {
 } from '../lyricsLayout'
 
 describe('lyricsLayout', () => {
-  it('样式2 锚定在视口中部偏上，样式3 保持 30%，其余模式居中', () => {
+  it('样式2 锚定在 30%，样式3 锚定在 47%，其余模式居中', () => {
     expect(WIN_LYRICS_FOCUS_RATIO).toBeCloseTo(0.3)
-    expect(STYLE2_LYRICS_FOCUS_RATIO).toBeCloseTo(0.42)
+    expect(STYLE2_LYRICS_FOCUS_RATIO).toBeCloseTo(0.47)
     expect(isWinLyricsStyle('windows')).toBe(true)
     expect(isWinLyricsStyle('flat-fx')).toBe(true)
     expect(isWinLyricsStyle('wild')).toBe(true)
     expect(isWinLyricsStyle('classic')).toBe(false)
 
-    // 600px 高的歌词视口：样式2 当前句落在 252px，样式3 落在 180px
-    expect(computeLyricsViewportAnchor(600, true, 'windows')).toBeCloseTo(252)
+    // 600px 高的歌词视口：样式3 当前句落在 282px，样式2 落在 180px
+    expect(computeLyricsViewportAnchor(600, true, 'windows')).toBeCloseTo(282)
     expect(computeLyricsViewportAnchor(600, true, 'flat-fx')).toBeCloseTo(180)
     expect(computeLyricsViewportAnchor(600, true, 'wild')).toBeCloseTo(
       600 * STYLE4_LYRICS_FOCUS_RATIO
@@ -51,14 +51,14 @@ describe('lyricsLayout', () => {
     expect(computeLyricsViewportAnchor(600, false, 'windows')).toBe(300)
   })
 
-  it('样式2 当前歌词的字体 / 倾斜随变体轮换，字体全部来自打包字族', () => {
+  it('样式2 当前歌词固定使用得意的黑字族，倾角仍随变体轮换', () => {
     expect(FLAT_HERO_VARIANTS.length).toBeGreaterThanOrEqual(4)
     const fonts = new Set(FLAT_HERO_VARIANTS.map((v) => v.font))
     const rotations = new Set(FLAT_HERO_VARIANTS.map((v) => v.rotate))
-    expect(fonts.size).toBe(2)
+    expect(fonts.size).toBe(1)
     expect(rotations.size).toBeGreaterThanOrEqual(3)
     for (const variant of FLAT_HERO_VARIANTS) {
-      expect(variant.font).toMatch(/^'JLocal (Smiley Sans|ZCOOL KuaiLe)'/)
+      expect(variant.font).toBe("'JLocal Smiley Sans', sans-serif")
     }
   })
 
@@ -125,13 +125,13 @@ describe('样式3 / 样式4 聚焦布局', () => {
     expect(getStyle3VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
   })
 
-  it('样式4 比样式2更聚焦：前 1 句 + 当前句 + 后 2 句，初始 6 行', () => {
-    expect(STYLE4_PREV_LINES).toBe(1)
+  it('样式4 比样式2更聚焦：不显示上一句 + 当前句 + 后 2 句，初始 6 行', () => {
+    expect(STYLE4_PREV_LINES).toBe(0)
     expect(STYLE4_NEXT_LINES).toBe(2)
     expect(STYLE4_IDLE_LINES).toBe(6)
-    expect(getStyle4VisibleRange(8, 20)).toEqual({ start: 7, end: 10 })
+    expect(getStyle4VisibleRange(8, 20)).toEqual({ start: 8, end: 10 })
     expect(getStyle4VisibleRange(0, 20)).toEqual({ start: 0, end: 2 })
-    expect(getStyle4VisibleRange(19, 20)).toEqual({ start: 18, end: 19 })
+    expect(getStyle4VisibleRange(19, 20)).toEqual({ start: 19, end: 19 })
     expect(getStyle4VisibleRange(-1, 20)).toEqual({ start: 0, end: 5 })
   })
 
@@ -173,8 +173,8 @@ describe('样式3 / 样式4 聚焦布局', () => {
     }
     const scales = Array.from('环太平洋四周').map((ch, i) => getWildCharScale(ch, i, 0))
     for (const scale of scales) {
-      expect(scale).toBeGreaterThanOrEqual(0.9)
-      expect(scale).toBeLessThanOrEqual(1.124)
+      expect(scale).toBeGreaterThanOrEqual(0.94)
+      expect(scale).toBeLessThanOrEqual(1.08)
     }
     expect(new Set(scales).size).toBeGreaterThan(1)
     expect(getWildCharScale(' ', 1, 0)).toBe(1)

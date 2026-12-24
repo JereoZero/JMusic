@@ -17,7 +17,7 @@ export type PlaylistDialogState =
   | { kind: 'create' }
   | { kind: 'rename'; playlist: PlaylistSummary }
   | { kind: 'cover'; playlist: PlaylistSummary }
-  | { kind: 'add'; paths: string[]; anchor?: AnchorRect }
+  | { kind: 'add'; paths: string[]; anchor?: AnchorRect; startCreating?: boolean }
   | { kind: 'addSongs'; playlistId: string; playlistName: string; anchor?: AnchorRect }
   | null
 
@@ -26,7 +26,7 @@ interface PlaylistDialogStore {
   openCreate: () => void
   openRename: (playlist: PlaylistSummary) => void
   openCover: (playlist: PlaylistSummary) => void
-  openAdd: (paths: string[], anchor?: AnchorRect) => void
+  openAdd: (paths: string[], anchor?: AnchorRect, startCreating?: boolean) => void
   openAddSongs: (playlistId: string, playlistName: string, anchor?: AnchorRect) => void
   close: () => void
 }
@@ -36,9 +36,11 @@ export const usePlaylistDialogStore = create<PlaylistDialogStore>((set) => ({
   openCreate: () => set({ dialog: { kind: 'create' } }),
   openRename: (playlist) => set({ dialog: { kind: 'rename', playlist } }),
   openCover: (playlist) => set({ dialog: { kind: 'cover', playlist } }),
-  openAdd: (paths, anchor) => {
+  openAdd: (paths, anchor, startCreating) => {
     if (paths.length === 0) return
-    set({ dialog: { kind: 'add', paths, anchor } })
+    set({
+      dialog: { kind: 'add', paths, anchor, ...(startCreating ? { startCreating: true } : {}) },
+    })
   },
   openAddSongs: (playlistId, playlistName, anchor) =>
     set({ dialog: { kind: 'addSongs', playlistId, playlistName, anchor } }),

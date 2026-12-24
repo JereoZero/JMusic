@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
+import { useLanguageStore } from '../stores/languageStore'
 
 /**
  * 空白区域右键的随机提示词池。
@@ -30,7 +31,7 @@ export const BLANK_AREA_CONTEXT_HINTS: readonly string[] = [
   '右键歌手或专辑，还能把整个歌手 / 专辑丢进歌单',
   '看哪首歌不顺眼？右键隐藏就行，文件还在',
   '右键歌手或专辑还能批量隐藏，背后的逻辑就是逐首隐藏',
-  '全屏歌词右下角 1 2 3 4 四种样式，固定位置随便切',
+  '右键歌词区就能切换 1 2 3 4 四种歌词样式，都在开发中',
   '歌词字号嫌小？右键歌词区就能调，别眯着眼听',
   '底栏专辑封面点一下，直接回到正在播放的歌',
   '按 Esc 退出全屏歌词，别对着屏幕干瞪眼',
@@ -69,6 +70,70 @@ export const BLANK_AREA_CONTEXT_HINTS: readonly string[] = [
   '我可是win mac双休选手！',
 ]
 
+/** 英文模式对应提示池：与 BLANK_AREA_CONTEXT_HINTS 逐条同序对齐 */
+export const BLANK_AREA_CONTEXT_HINTS_EN: readonly string[] = [
+  "JlocalMusic just wants to play some music—what's wrong with that?",
+  "I'm Chovy! Hand me a proper music player already",
+  "Holy crap! Why didn't anyone tell me about such a great app sooner?",
+  'Lyric album art looks off? Ask an AI to fix it for you',
+  "No music files? Don't come to me—I'm just a local app!",
+  'Right-clicking over and over... what are you trying to do???',
+  'Copy the Agent Skill from Settings into an AI and AI can control me for you!!',
+  'Click the logo to enter mini mode',
+  "Mom, I finally found a local player that isn't cursed",
+  'Try scrolling your mouse wheel near the progress bar and volume slider',
+  "Don't want to hear a song? Just hide it—the file isn't deleted",
+  "I can't download music for you—figure out your own way to get it!",
+  "I can't play encrypted formats—you can hide them",
+  'Something wrong with a song? Ask an AI to fix it!',
+  'J highly recommends picking the 5th theme color!',
+  'Stop dragging songs around—add a folder in Settings instead',
+  'Keep it simple: keep the way you play simple',
+  'Tired of a playlist? Right-click it and play the whole playlist in one click',
+  'On the Artists page, right-click an artist to play all of their songs',
+  'Want a whole album? Right-click the album—the first option plays it all',
+  'Right-click an artist or album to drop the whole thing into a playlist',
+  "Can't stand a song? Right-click and hide it—the file is still there",
+  'Right-click an artist or album to batch-hide; underneath it just hides songs one by one',
+  'Right-click the lyrics area to switch among 4 lyric styles 1 2 3 4—all in development',
+  "Lyrics look small? Right-click the lyrics area to adjust the size—don't squint",
+  'Click the album cover in the bottom bar to jump back to the current song',
+  "Press Esc to exit fullscreen lyrics—don't just glare at the screen",
+  'In macOS fullscreen, double-click the empty top bar to exit fullscreen',
+  "Mini mode's right-click menu opens outside the tiny window—no need to squeeze clicks inside",
+  'Want quiet listening? Click the top-left logo to shrink into mini mode',
+  "You can add multiple music folders in Settings—don't pile songs into one directory",
+  'Playlists can be imported and exported—no redoing them one by one on a new computer',
+  "Ugly cover? Ask an AI to fix the lyric album art—don't punish your eyes",
+  'Search finds songs, artists, and albums—no need to browse one by one',
+  'Scroll the progress bar to seek and the volume bar to change volume—remember?',
+  "Hidden isn't deleted—go look in Settings to get it back",
+  "The most feedback-friendly local player I've seen—and right-click has Easter eggs",
+  'So what if a local player is offline? As long as it makes sound',
+  "Right-click away—the menu won't bite, though the hint changes each time",
+  "Click a lyric line to jump straight to it—don't just watch it perform",
+  'Tired of a playlist cover? Right-click the playlist to swap it',
+  "You can right-click an artist avatar to change the cover too—don't leave them bare-faced",
+  "Open the play queue on the right of the bottom bar—know who's coming next",
+  'Click a header to sort; use Multi-select for batch work, and Shift for range selection',
+  "Lyrics too fast or slow? Right-click to adjust the offset—don't imagine the beat",
+  'First item in the immersive lyrics right-click menu takes you straight back—no need to rely only on Esc',
+  "Style 4 isn't broken rendering—it's just that wild by design",
+  "I remember mini mode's position, size, and whether lyrics are open for you",
+  "The mini window can be resized—don't treat it as a fixed little brick",
+  'Volume keeps jumping? Turn on ReplayGain in Settings—your ears will thank you',
+  "With gapless playback on, don't pause the album—let it finish in one breath",
+  'Switch headphones without restarting—change the output device in Settings',
+  'Moved a song folder? Relocate it in Settings—no need to rescan the whole library',
+  'Turn on folder watching for a music folder in Settings—new songs come in by themselves',
+  "Back up your library before switching computers—don't wait until it's lost",
+  'Closed the window without quitting? Find me in the tray; I know media keys too',
+  "Double-click an audio file to open it with me; jlocal-cli isn't just decoration either",
+  "Don't ask why there are no recommended playlists—I only play, I don't judge taste",
+  "Hot Shuffle isn't pure random—it really does pick songs",
+  "I'm a dual-platform Windows & Mac contender!",
+]
+
 /** 最早那句提示的兼容导出（现为提示词池第一条） */
 export const BLANK_AREA_CONTEXT_HINT = BLANK_AREA_CONTEXT_HINTS[0]
 
@@ -80,12 +145,16 @@ const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [c
 let lastHintIndex = -1
 
 /** 随机取一条提示，避免连续两次右键出现同一句 */
-export function pickBlankAreaContextHint(): string {
-  const length = BLANK_AREA_CONTEXT_HINTS.length
+export function pickBlankAreaContextHint(language?: 'zh' | 'en'): string {
+  const pool =
+    (language ?? useLanguageStore.getState().language) === 'en'
+      ? BLANK_AREA_CONTEXT_HINTS_EN
+      : BLANK_AREA_CONTEXT_HINTS
+  const length = pool.length
   let index = Math.floor(Math.random() * length)
   if (index === lastHintIndex) index = (index + 1) % length
   lastHintIndex = index
-  return BLANK_AREA_CONTEXT_HINTS[index]
+  return pool[index]
 }
 
 function shouldShowBlankAreaContextHint(event: MouseEvent): boolean {
@@ -103,17 +172,38 @@ function shouldShowBlankAreaContextHint(event: MouseEvent): boolean {
  * 复用同一个 sonner id，连续右键时在原位置替换文案而不是叠加多条。
  */
 export function useBlankAreaContextHint(): void {
+  // 自己兜底关闭计时：sonner 在同 id 反复更新时可能不重新计时，导致提示永久卡住。
+  // 每次右键重置定时器，到期由我们显式 dismiss，保证提示一定会消失。
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const language = useLanguageStore((s) => s.language)
+
   useEffect(() => {
+    const hintId = 'blank-area-context-hint'
+    const clearDismissTimer = () => {
+      if (dismissTimerRef.current !== null) {
+        clearTimeout(dismissTimerRef.current)
+        dismissTimerRef.current = null
+      }
+    }
     const handleContextMenu = (event: MouseEvent) => {
       if (!shouldShowBlankAreaContextHint(event)) return
       event.preventDefault()
-      toast(pickBlankAreaContextHint(), {
-        id: 'blank-area-context-hint',
+      clearDismissTimer()
+      toast(pickBlankAreaContextHint(language), {
+        id: hintId,
         duration: BLANK_AREA_CONTEXT_HINT_DURATION_MS,
       })
+      dismissTimerRef.current = setTimeout(() => {
+        dismissTimerRef.current = null
+        toast.dismiss(hintId)
+      }, BLANK_AREA_CONTEXT_HINT_DURATION_MS)
     }
 
     window.addEventListener('contextmenu', handleContextMenu)
-    return () => window.removeEventListener('contextmenu', handleContextMenu)
-  }, [])
+    return () => {
+      window.removeEventListener('contextmenu', handleContextMenu)
+      clearDismissTimer()
+      toast.dismiss(hintId)
+    }
+  }, [language])
 }

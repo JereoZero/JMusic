@@ -16,11 +16,14 @@ const VERSION_FILES = [
   },
   {
     path: 'src-tauri/tauri.conf.json',
+    // Tauri / Cargo 只接受三段 semver，四段版本号写入其前三段
+    semver: true,
     pattern: /"version":\s*"[\d.]+"/g,
     replacement: (v) => `"version": "${v}"`
   },
   {
     path: 'src-tauri/Cargo.toml',
+    semver: true,
     pattern: /^version\s*=\s*"[\d.]+"/m,
     replacement: (v) => `version = "${v}"`
   },
@@ -43,8 +46,14 @@ function parseVersion(version) {
   return {
     major: parts[0] || 0,
     minor: parts[1] || 0,
-    patch: parts[2] || 0
+    patch: parts[2] || 0,
+    revision: parts[3] || 0
   }
+}
+
+function toSemver(version) {
+  const v = parseVersion(version)
+  return `${v.major}.${v.minor}.${v.patch}`
 }
 
 function bumpVersion(currentVersion, type) {
@@ -57,16 +66,30 @@ function bumpVersion(currentVersion, type) {
       return `${v.major}.${v.minor + 1}.0`
     case 'patch':
       return `${v.major}.${v.minor}.${v.patch + 1}`
+    case 'rev':
+      return `${v.major}.${v.minor}.${v.patch}.${v.revision + 1}`
     default:
-      if (/^\d+\.\d+\.\d+$/.test(type)) {
+      if (/^\d+\.\d+\.\d+(\.\d+)?$/.test(type)) {
         return type
       }
       throw new Error(`Invalid version type: ${type}`)
   }
 }
 
+function updatePackageLock(newVersion) {
+  const fullPath = path.join(PROJECT_ROOT, 'package-lock.json')
+  if (!fs.existsSync(fullPath)) return
+  const lock = JSON.parse(fs.readFileSync(fullPath, 'utf8'))
+  lock.version = newVersion
+  if (lock.packages && lock.packages['']) lock.packages[''].version = newVersion
+  fs.writeFileSync(fullPath, `${JSON.stringify(lock, null, 2)}\n`)
+  console.log('✅ Updated: package-lock.json (root version only)')
+}
+
 function updateVersionFiles(newVersion) {
-  VERSION_FILES.forEach(({ path: filePath, pattern, replacement }) => {
+  const semver = toSemver(newVersion)
+  VERSION_FILES.forEach(({ path: filePath, semver: semverOnly, pattern, replacement }) => {
+    const targetVersion = semverOnly ? semver : newVersion
     const fullPath = path.join(PROJECT_ROOT, filePath)
     
     if (!fs.existsSync(fullPath)) {
@@ -75,7 +98,7 @@ function updateVersionFiles(newVersion) {
     }
     
     let content = fs.readFileSync(fullPath, 'utf8')
-    const newContent = content.replace(pattern, replacement(newVersion))
+    const newContent = content.replace(pattern, replacement(targetVersion))
     
     if (content === newContent) {
       console.log(`⚠️  No version pattern found in: ${filePath}`)
@@ -85,6 +108,7 @@ function updateVersionFiles(newVersion) {
     fs.writeFileSync(fullPath, newContent)
     console.log(`✅ Updated: ${filePath}`)
   })
+  updatePackageLock(newVersion)
 }
 
 function showHelp() {
@@ -97,9 +121,10 @@ Usage:
 Commands:
   current         Show current version
   patch           Bump patch version (0.0.x)
+  rev             Bump fourth version segment (0.0.0.x)
   minor           Bump minor version (0.x.0)
   major           Bump major version (x.0.0)
-  <version>       Set specific version (e.g., 1.0.0)
+  <version>       Set specific version (e.g., 1.0.0 or 1.6.1.1)
 
 Examples:
   node scripts/version.js current

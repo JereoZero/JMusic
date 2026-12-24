@@ -606,26 +606,46 @@ impl FolderScanner {
 
         // 阶段 2：rayon 并行提取元数据（CPU 密集，多核并行加速）
         // 用 AtomicUsize 计数，定期 emit 进度（AppHandle 是 Send + Sync，可安全传入 rayon 闭包）
+        // 线程数限制在 min(核数, 6)：机械硬盘 / 网络盘上全核并发随机读标签与封面会拖慢
+        // 播放线程和界面响应；6 路已足够压满普通 SSD 的元数据解析吞吐。
         let total = supported_files.len();
         let processed = AtomicUsize::new(0);
-        let results: Vec<(Song, Option<String>)> = supported_files
-            .par_iter()
-            .map(|(path, mtime, size)| {
-                let r = Self::process_normal_file(path, *mtime, *size);
-                let done = processed.fetch_add(1, Ordering::Relaxed) + 1;
-                if done.is_multiple_of(METADATA_EMIT_INTERVAL) || done == total {
-                    let _ = app_handle.emit(
-                        "scan_progress",
-                        serde_json::json!({
-                            "phase": "metadata",
-                            "processed": done,
-                            "total": total,
-                        }),
-                    );
-                }
-                r
-            })
-            .collect();
+        let collect_results = || -> Vec<(Song, Option<String>)> {
+            supported_files
+                .par_iter()
+                .map(|(path, mtime, size)| {
+                    let r = Self::process_normal_file(path, *mtime, *size);
+                    let done = processed.fetch_add(1, Ordering::Relaxed) + 1;
+                    if done.is_multiple_of(METADATA_EMIT_INTERVAL) || done == total {
+                        let _ = app_handle.emit(
+                            "scan_progress",
+                            serde_json::json!({
+                                "phase": "metadata",
+                                "processed": done,
+                                "total": total,
+                            }),
+                        );
+                    }
+                    r
+                })
+                .collect()
+        };
+        let scan_threads = std::thread::available_parallelism()
+            .map(|n| n.get().min(6))
+            .unwrap_or(4);
+        let results = match rayon::ThreadPoolBuilder::new()
+            .num_threads(scan_threads)
+            .build()
+        {
+            Ok(pool) => pool.install(collect_results),
+            Err(err) => {
+                tracing::warn!(
+                    "Failed to build bounded scan pool ({}), falling back to global rayon pool",
+                    err
+                );
+                collect_results()
+            }
+        };
 
         if is_cancelled() {
             anyhow::bail!("Scan cancelled");

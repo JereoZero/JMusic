@@ -17,6 +17,12 @@ export function toggleMiniQueuePanel(): void {
   if (next) useMiniLyricsStore.getState().setOpen(false)
 }
 
+/** mini 右键菜单「正在播放」：直接打开播放队列，并收起歌词浮层 */
+export function openMiniQueuePanel(): void {
+  useMiniQueueStore.getState().setOpen(true)
+  useMiniLyricsStore.getState().setOpen(false)
+}
+
 /** 进入 mini：恢复上次记住的歌词 / 正在播放列表开关 */
 export function restoreMiniPanels(): void {
   useMiniLyricsStore.getState().restore()

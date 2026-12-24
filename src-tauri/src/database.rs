@@ -575,11 +575,41 @@ impl Database {
 
     /// 获取歌曲封面
     pub async fn get_song_cover(&self, path: &str) -> Result<Option<String>, DatabaseError> {
-        let cover: Option<String> = sqlx::query_scalar("SELECT cover FROM songs WHERE path = ?")
-            .bind(path)
-            .fetch_optional(&self.pool)
-            .await?;
+        // 行存在但 cover 为 NULL 时，fetch_optional 仍返回 Some(row)；
+        // 必须按 Option<Option<String>> 解码再 flatten，否则会把合法的「无封面」
+        // 当成解码错误，导致上层永远走不到同专辑封面回退。
+        let cover: Option<Option<String>> =
+            sqlx::query_scalar("SELECT cover FROM songs WHERE path = ?")
+                .bind(path)
+                .fetch_optional(&self.pool)
+                .await?;
 
+        Ok(cover.flatten())
+    }
+
+    /// 同专辑封面回退：当前歌曲无封面时，复用同专辑其他歌曲已经提取好的封面 token。
+    /// 常见于专辑里只有部分曲目内嵌了封面（如 Live 版 FLAC 有图、MP3 无图）。
+    pub async fn get_album_cover_fallback(
+        &self,
+        path: &str,
+    ) -> Result<Option<String>, DatabaseError> {
+        let cover: Option<String> = sqlx::query_scalar(
+            "SELECT other.cover
+             FROM songs cur
+             JOIN songs other
+               ON other.album = cur.album
+              AND other.album != ''
+              AND other.path != cur.path
+             WHERE cur.path = ?
+               AND other.cover IS NOT NULL
+               AND other.cover != ''
+             ORDER BY (other.artist = cur.artist) DESC, other.rowid ASC
+             LIMIT 1",
+        )
+        .bind(path)
+        .fetch_optional(&self.pool)
+        .await?
+        .flatten();
         Ok(cover)
     }
 
@@ -1598,9 +1628,14 @@ impl Database {
     pub async fn create_playlist(&self, name: &str) -> Result<PlaylistSummary, DatabaseError> {
         let name = Self::normalize_playlist_name(name)?;
         let id = uuid::Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO playlists (id, name) VALUES (?, ?)")
+        let sort_order: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MIN(sort_order), 1) - 1 FROM playlists")
+                .fetch_one(&self.pool)
+                .await?;
+        sqlx::query("INSERT INTO playlists (id, name, sort_order) VALUES (?, ?, ?)")
             .bind(&id)
             .bind(&name)
+            .bind(sort_order)
             .execute(&self.pool)
             .await?;
         debug!("Created playlist: {} ({})", name, id);
@@ -1673,7 +1708,7 @@ impl Database {
                     LIMIT 1)
                 ) AS cover_path
             FROM playlists p
-            ORDER BY p.updated_at DESC, p.rowid DESC
+            ORDER BY p.sort_order ASC, p.updated_at DESC, p.rowid DESC
             "#,
         )
         .fetch_all(&self.pool)
@@ -2044,6 +2079,20 @@ impl Database {
         Ok(())
     }
 
+    /// 按给定顺序重排歌单列表（左侧歌单页拖拽排序）。
+    pub async fn reorder_playlists(&self, ordered_ids: &[String]) -> Result<(), DatabaseError> {
+        let mut tx = self.pool.begin().await?;
+        for (index, id) in ordered_ids.iter().enumerate() {
+            sqlx::query("UPDATE playlists SET sort_order = ? WHERE id = ?")
+                .bind(index as i64)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// 复制歌单（含曲目顺序与自定义封面），返回新歌单摘要。
     pub async fn duplicate_playlist(&self, id: &str) -> Result<PlaylistSummary, DatabaseError> {
         let source: Option<(String, Option<String>)> =
@@ -2069,9 +2118,14 @@ impl Database {
         let new_id = uuid::Uuid::new_v4().to_string();
 
         let mut tx = self.pool.begin().await?;
-        sqlx::query("INSERT INTO playlists (id, name) VALUES (?, ?)")
+        let sort_order: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MIN(sort_order), 1) - 1 FROM playlists")
+                .fetch_one(&mut *tx)
+                .await?;
+        sqlx::query("INSERT INTO playlists (id, name, sort_order) VALUES (?, ?, ?)")
             .bind(&new_id)
             .bind(&new_name)
+            .bind(sort_order)
             .execute(&mut *tx)
             .await?;
         for (index, path) in paths.iter().enumerate() {
@@ -2418,6 +2472,44 @@ mod tests {
 
         db.clear_song_cover("/music/cover.mp3").await.unwrap();
         assert!(db.get_all_cover_tokens().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_album_cover_fallback_reuses_same_album_cover() {
+        let (db, _tmp) = setup_db().await;
+        let mut with_cover = make_song("/music/live.flac", "Live");
+        with_cover.album = "同一张专辑".to_string();
+        with_cover.cover = Some("file:shared.jpg".to_string());
+        let mut without_cover = make_song("/music/studio.mp3", "Studio");
+        without_cover.album = "同一张专辑".to_string();
+        without_cover.cover = None;
+        db.upsert_songs(&[with_cover, without_cover]).await.unwrap();
+
+        assert_eq!(
+            db.get_album_cover_fallback("/music/studio.mp3").await.unwrap(),
+            Some("file:shared.jpg".to_string())
+        );
+        assert_eq!(
+            db.get_album_cover_fallback("/music/live.flac").await.unwrap(),
+            None,
+            "已有封面的歌曲不应再回退到其他曲目"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_get_song_cover_treats_null_cover_as_none() {
+        let (db, _tmp) = setup_db().await;
+        let mut song = make_song("/music/no-cover.mp3", "No Cover");
+        song.cover = None;
+        db.upsert_songs(&[song]).await.unwrap();
+
+        // 回归：歌曲行存在而 cover 为 NULL 时必须返回 Ok(None)，
+        // 不能因 Option 解码失败阻断后续的提取/同专辑封面回退。
+        assert_eq!(
+            db.get_song_cover("/music/no-cover.mp3").await.unwrap(),
+            None
+        );
+        assert_eq!(db.get_song_cover("/music/missing.mp3").await.unwrap(), None);
     }
 
     #[tokio::test]

@@ -1,14 +1,17 @@
-import { usePlayerStore } from '../stores/playerStore'
+import { useEffect, useState } from 'react'
 import { useCoverStore } from '../stores/coverStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
-import { useRetainedSongCover } from '../hooks/useSongCover'
 import {
   buildGradientBackground,
+  buildPlaneBackgroundColor,
+  PLANE2_TOP_RIGHT_SHADE,
   getBlurPreset,
   getMainBackgroundKind,
   NO_COVER_BACKGROUND_ACCENT,
   type MainBackgroundMode,
 } from '../utils/mainBackground'
+import { isLowPerformanceDevice } from '../utils/performance'
+import { getCachedPreblurredCover, preblurCover } from '../utils/coverPreblur'
 
 interface MainBackgroundProps {
   /** 当前专辑推导出的深色底色（无封面时由 root CSS 变量兜底） */
@@ -24,11 +27,34 @@ function BlurArtLayer({
   baseColor: string
   accent: string
 }) {
-  const currentPath = usePlayerStore((s) => s.currentSong?.path)
-  const { cover: xlargeCover } = useRetainedSongCover(currentPath, 'xlarge')
-  const fallbackCover = useCoverStore((s) => s.cover)
-  const cover = xlargeCover ?? fallbackCover
-  const preset = getBlurPreset(mode)
+  // 封面统一走 coverStore（512px 高清优先，未就绪时回退 200px），不再重复订阅 useSongCover
+  const cover = useCoverStore((s) => s.xlargeCover ?? s.cover)
+  const lowPerformance = isLowPerformanceDevice()
+  const preset = getBlurPreset(mode, lowPerformance)
+  const [preblurUrl, setPreblurUrl] = useState<string | null>(() =>
+    cover && preset ? getCachedPreblurredCover(cover, preset) : null
+  )
+
+  useEffect(() => {
+    if (!cover || !preset) {
+      setPreblurUrl(null)
+      return
+    }
+    const cached = getCachedPreblurredCover(cover, preset)
+    if (cached) {
+      setPreblurUrl(cached)
+      return
+    }
+    let cancelled = false
+    void preblurCover(cover, preset).then((url) => {
+      if (!cancelled) setPreblurUrl(url)
+    })
+    return () => {
+      cancelled = true
+    }
+    // preset 由固定常量表生成，用原始字段作为依赖避免对象引用变化反复触发
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cover, preset?.blur, preset?.scale, preset?.saturation, preset?.brightness])
 
   if (!preset) return null
 
@@ -38,7 +64,7 @@ function BlurArtLayer({
         className="absolute inset-0"
         style={{
           backgroundImage:
-            buildGradientBackground(accent, baseColor, 'gradient-3') ??
+            buildGradientBackground(accent, baseColor, 'gradient-2') ??
             `linear-gradient(135deg, ${baseColor}, var(--surface-2))`,
         }}
       />
@@ -47,16 +73,29 @@ function BlurArtLayer({
 
   return (
     <div className="absolute inset-0 overflow-hidden">
-      <div
-        className="absolute inset-0 bg-cover bg-center"
-        style={{
-          backgroundImage: `url(data:image/jpeg;base64,${cover})`,
-          filter: `blur(${preset.blur}px) saturate(${preset.saturation}) brightness(${preset.brightness})`,
-          transform: `scale(${preset.scale})`,
-          transformOrigin: 'center',
-          transition: 'filter 360ms ease, transform 360ms ease',
-        }}
-      />
+      {preblurUrl ? (
+        <div
+          data-background-preblurred
+          className="absolute inset-0 bg-cover bg-center"
+          style={{
+            backgroundImage: `url(${preblurUrl})`,
+            transform: `scale(${preset.scale})`,
+            transformOrigin: 'center',
+            transition: lowPerformance ? 'none' : 'transform 360ms ease',
+          }}
+        />
+      ) : (
+        <div
+          className="absolute inset-0 bg-cover bg-center"
+          style={{
+            backgroundImage: `url(data:image/jpeg;base64,${cover})`,
+            filter: `blur(${preset.blur}px) saturate(${preset.saturation}) brightness(${preset.brightness})`,
+            transform: `scale(${preset.scale})`,
+            transformOrigin: 'center',
+            transition: lowPerformance ? 'none' : 'filter 360ms ease, transform 360ms ease',
+          }}
+        />
+      )}
       <div
         className="absolute inset-0"
         style={{
@@ -69,10 +108,10 @@ function BlurArtLayer({
 }
 
 /**
- * 主界面内容区背景：
- * - default：沿用专辑色推导的纯色底（旧行为）
- * - gradient-1..3：在专辑底色上叠 3 档专辑色对角渐变
- * - blur-1..4：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
+ * 主界面内容区背景（6 档主题）：
+ * - plane-1 / plane-2：专辑色调纯色底，平面 2 混入少量强调色并整体提亮
+ * - gradient-1 / gradient-2：专辑色左上暗 → 右下亮的对角渐变
+ * - blur-1 / blur-2：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
  */
 export default function MainBackground({ baseColor }: MainBackgroundProps) {
   const mode = useBackgroundStore((s) => s.mode)
@@ -80,6 +119,8 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
   // 没有专辑封面（取不到封面色）时回退默认主题色 1 的 Logo 蓝
   const accent = coverAccent ?? NO_COVER_BACKGROUND_ACCENT
   const kind = getMainBackgroundKind(mode)
+  const planeColor =
+    kind === 'plane' ? buildPlaneBackgroundColor(accent, baseColor, mode) : undefined
 
   return (
     <div
@@ -94,6 +135,17 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
           transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
         }}
       />
+      {kind === 'plane' && planeColor && (
+        <div
+          key={mode}
+          data-background-mode={mode}
+          className="main-bg-layer-enter absolute inset-0"
+          style={{
+            backgroundColor: planeColor,
+            backgroundImage: mode === 'plane-2' ? PLANE2_TOP_RIGHT_SHADE : undefined,
+          }}
+        />
+      )}
       {kind === 'gradient' && (
         <div
           key={mode}

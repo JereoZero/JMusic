@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/shallow'
 import {
   ChevronLeft,
   Download,
+  GripVertical,
   ListMusic,
   ListPlus,
   Pencil,
@@ -27,19 +29,15 @@ import { getOnPrimary } from '../config/themes'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import Tooltip from '../components/Tooltip'
+import VirtualCoverGrid, { type VirtualCoverGridHandle } from '../components/VirtualCoverGrid'
 import PlaylistContextMenu, {
   type PlaylistContextMenuState,
 } from '../components/PlaylistContextMenu'
 import NowPlayingButton from '../components/NowPlayingButton'
 import PlayAllSplitButton from '../components/PlayAllSplitButton'
+import EntityRail from '../components/EntityRail'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
-import {
-  LOCATE_CURRENT_EVENT,
-  useDebouncedValue,
-  useInView,
-  usePersistedSearch,
-  useSongSort,
-} from '../hooks'
+import { LOCATE_CURRENT_EVENT, useDebouncedValue, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { formatDuration } from '../utils/format'
@@ -61,26 +59,28 @@ const CARD_ACTION_BTN =
  * 歌单封面：首曲封面的 512px 高清图（卡片会涨到 200px 以上，200px 档会被放大发糊）；
  * 空歌单或无封面时用主题色 tonal 渐变 + 列表图标占位。
  *
- * 网格卡片进入视口才请求，详情头只有一张直接加载（eager）。
+ * 虚拟网格只挂载视口附近行，视口附近时由 preload 调度请求；详情头只有一张直接加载（eager）。
  */
 const PlaylistCoverArt = memo(function PlaylistCoverArt({
   coverPath,
   className,
   eager = false,
+  preload = false,
 }: {
   coverPath: string | null
   className?: string
   eager?: boolean
+  preload?: boolean
 }) {
-  const { ref, inView } = useInView<HTMLDivElement>()
-  const { cover } = useSongCover(coverPath ?? '', 'xlarge', eager || inView)
+  const { cover } = useSongCover(coverPath ?? '', 'xlarge', eager || preload)
 
   return (
-    <div ref={ref} className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
+    <div className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
       {cover ? (
         <img
           src={`data:image/jpeg;base64,${cover}`}
           alt=""
+          decoding="async"
           className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
           draggable={false}
         />
@@ -99,28 +99,87 @@ const PlaylistCoverArt = memo(function PlaylistCoverArt({
   )
 })
 
+const railPlaylistKey = (playlist: PlaylistSummary) => playlist.id
+const railPlaylistLabel = (playlist: PlaylistSummary) => playlist.name
+
+/** 二级菜单（左侧封面栏）：歌单方图；外层容器决定小 / 大尺寸，选中时只在封面边缘加主色描边 */
+const RailPlaylistCover = memo(function RailPlaylistCover({
+  playlist,
+  active,
+}: {
+  playlist: PlaylistSummary
+  active: boolean
+}) {
+  const { cover } = useSongCover(playlist.cover_path ?? '', 'large', true)
+  return (
+    <span
+      className={cn(
+        'flex h-full w-full items-center justify-center overflow-hidden rounded-[22%] border border-[color:var(--hairline)] bg-[var(--surface-2)]',
+        active && 'border-transparent'
+      )}
+      style={active ? { boxShadow: '0 0 0 2px var(--primary-color, #fff)' } : undefined}
+    >
+      {cover ? (
+        <img
+          src={`data:image/jpeg;base64,${cover}`}
+          alt=""
+          decoding="async"
+          className="h-full w-full object-cover"
+          draggable={false}
+        />
+      ) : (
+        <ListMusic
+          className="h-[42%] w-[42%]"
+          strokeWidth={1.5}
+          style={{ color: 'var(--on-primary-container)' }}
+          aria-hidden="true"
+        />
+      )}
+    </span>
+  )
+})
+
 interface PlaylistCardProps {
   playlist: PlaylistSummary
   isLocateTarget?: boolean
+  preload?: boolean
   onOpen: (playlist: PlaylistSummary) => void
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
   onContextMenu: (playlist: PlaylistSummary, x: number, y: number) => void
+  reorderEnabled?: boolean
+  /** 正在拖动排序：所有卡片暂停 hover / 指针交互，由网格的预览 transform 负责让位 */
+  dragActive?: boolean
+  /** 拖动中的源卡片：在原位显示虚线占位框（实际位置由网格的预览 transform 平滑移动） */
+  isPlaceholder?: boolean
+  onReorderPointerDown?: (playlist: PlaylistSummary, e: React.PointerEvent<HTMLElement>) => void
 }
 
 const PlaylistCard = memo(function PlaylistCard({
   playlist,
   isLocateTarget = false,
+  preload = false,
   onOpen,
   onRename,
   onDelete,
   onContextMenu,
+  reorderEnabled = false,
+  dragActive = false,
+  isPlaceholder = false,
+  onReorderPointerDown,
 }: PlaylistCardProps) {
   return (
     <div
-      className={cn('group relative rounded-[16px]', isLocateTarget && 'song-locate-pulse')}
+      className={cn(
+        'group relative rounded-[16px] transition-[opacity,transform] duration-150 ease-out',
+        reorderEnabled && 'touch-none',
+        (dragActive || isPlaceholder) && 'pointer-events-none',
+        isLocateTarget && 'song-locate-pulse'
+      )}
       data-playlist-id={playlist.id}
+      data-playlist-dragging={isPlaceholder ? 'true' : undefined}
       data-context-hint
+      onPointerDown={reorderEnabled ? (e) => onReorderPointerDown?.(playlist, e) : undefined}
       onContextMenu={(e) => {
         e.preventDefault()
         e.stopPropagation()
@@ -128,54 +187,63 @@ const PlaylistCard = memo(function PlaylistCard({
       }}
     >
       <div className="relative">
-        <PlaylistCoverArt
-          coverPath={playlist.cover_path}
-          className={cn(
-            'aspect-square w-full rounded-[16px]',
-            'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
-            'transition-[transform,box-shadow,border-color] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-            'group-hover:-translate-y-1 group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]',
-            'group-active:scale-[0.98]'
-          )}
-        />
+        {isPlaceholder ? (
+          <div className="aspect-square w-full rounded-[16px] border-2 border-dashed border-white/25 bg-white/[0.04]" />
+        ) : (
+          <>
+            <PlaylistCoverArt
+              coverPath={playlist.cover_path}
+              preload={preload}
+              className={cn(
+                'aspect-square w-full rounded-[16px]',
+                'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
+                'transition-[transform,box-shadow,border-color] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                'group-hover:-translate-y-1 group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]',
+                'group-active:scale-[0.98]'
+              )}
+            />
 
-        {/* 右上角：重命名 / 删除（悬停或键盘聚焦时出现） */}
-        <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 -translate-y-1 pointer-events-none transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto">
-          <Tooltip label="重命名">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onRename(playlist)
-              }}
-              className={cn(CARD_ACTION_BTN, 'gravity-press text-zinc-200 hover:text-white')}
-              aria-label={`重命名歌单 ${playlist.name}`}
-            >
-              <Pencil size={14} />
-            </button>
-          </Tooltip>
-          <Tooltip label="删除">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onDelete(playlist)
-              }}
-              className={cn(CARD_ACTION_BTN, 'gravity-press text-zinc-200 hover:text-red-300')}
-              aria-label={`删除歌单 ${playlist.name}`}
-            >
-              <Trash2 size={14} />
-            </button>
-          </Tooltip>
-        </div>
+            {/* 右上角：重命名 / 删除（悬停或键盘聚焦时出现） */}
+            <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 -translate-y-1 pointer-events-none transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:opacity-100 group-hover:translate-y-0 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:pointer-events-auto">
+              <Tooltip label="重命名">
+                <button
+                  type="button"
+                  data-card-action
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onRename(playlist)
+                  }}
+                  className={cn(CARD_ACTION_BTN, 'gravity-press text-zinc-200 hover:text-white')}
+                  aria-label={`重命名歌单 ${playlist.name}`}
+                >
+                  <Pencil size={14} />
+                </button>
+              </Tooltip>
+              <Tooltip label="删除">
+                <button
+                  type="button"
+                  data-card-action
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onDelete(playlist)
+                  }}
+                  className={cn(CARD_ACTION_BTN, 'gravity-press text-zinc-200 hover:text-red-300')}
+                  aria-label={`删除歌单 ${playlist.name}`}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </Tooltip>
+            </div>
 
-        {/* 与专辑卡保持一致的悬停反馈：只放大封面，不叠播放按钮
-            （右下角那个圆形播放 FAB 会盖住封面一角，想播放整张歌单进详情用「播放全部」） */}
+            {/* 与专辑卡保持一致的悬停反馈：只放大封面，不叠播放按钮
+                （右下角那个圆形播放 FAB 会盖住封面一角，想播放整张歌单进详情用「播放全部」） */}
+          </>
+        )}
       </div>
 
-      <div className="mt-2.5">
+      <div className={cn('mt-2.5', isPlaceholder && 'opacity-0')}>
         <p
-          className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words"
+          className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words min-h-[36px]"
           title={playlist.name}
         >
           {playlist.name}
@@ -186,13 +254,65 @@ const PlaylistCard = memo(function PlaylistCard({
       </div>
 
       {/* 整卡点击打开歌单详情 */}
-      <button
-        type="button"
-        onClick={() => onOpen(playlist)}
-        className="absolute inset-0 z-0 rounded-[16px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
-        aria-label={`查看歌单 ${playlist.name}`}
-      />
+      {!isPlaceholder && (
+        <button
+          type="button"
+          onClick={() => onOpen(playlist)}
+          className={cn(
+            'absolute inset-0 z-0 rounded-[16px] focus-visible:outline-2 focus-visible:outline-offset-2',
+            reorderEnabled ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+          )}
+          aria-label={`查看歌单 ${playlist.name}`}
+        />
+      )}
     </div>
+  )
+})
+
+interface PlaylistDragPreviewProps {
+  playlist: PlaylistSummary
+  width: number
+  left: number
+  top: number
+  ghostRef: React.RefObject<HTMLDivElement | null>
+}
+
+/** 手机 App 式「拿起来」的悬浮预览卡：fixed 跟随指针，由 pointermove 直接改 transform，不触发 React 重渲染 */
+const PlaylistDragPreview = memo(function PlaylistDragPreview({
+  playlist,
+  width,
+  left,
+  top,
+  ghostRef,
+}: PlaylistDragPreviewProps) {
+  return createPortal(
+    <div
+      ref={ghostRef}
+      data-playlist-drag-ghost
+      aria-hidden="true"
+      className="pointer-events-none fixed left-0 top-0 z-[120]"
+      style={{
+        width,
+        transform: `translate3d(${left}px, ${top}px, 0)`,
+      }}
+    >
+      <div className="playlist-drag-lift origin-center will-change-transform">
+        <PlaylistCoverArt
+          coverPath={playlist.cover_path}
+          eager
+          className="aspect-square w-full rounded-[16px] border border-white/25 shadow-[0_28px_64px_-18px_rgba(0,0,0,0.92)]"
+        />
+        <div className="mt-2.5 px-0.5">
+          <p className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words min-h-[36px]">
+            {playlist.name}
+          </p>
+          <p className="text-[11px] text-zinc-400 truncate mt-1 tabular-nums">
+            {playlist.song_count} 首
+          </p>
+        </div>
+      </div>
+    </div>,
+    document.body
   )
 })
 
@@ -232,6 +352,12 @@ interface PlaylistDetailProps {
   onToggleHidden: (path: string) => void
   onBatchLike: (paths: string[], liked: boolean) => void
   onBatchHide: (paths: string[], hidden: boolean) => void
+  onSearchQueryChange?: (query: string) => void
+  /** 「正在播放」按钮点击：外层可切换包含当前歌曲的歌单后再定位 */
+  onLocateCurrentClick?: () => void
+  /** 跨视图跳转 / 切换歌单后延迟定位当前歌曲（等歌单曲目加载完成） */
+  locateRequest?: { seq: number; path: string } | null
+  onLocateHandled?: (seq: number) => void
 }
 
 function PlaylistDetail({
@@ -247,6 +373,10 @@ function PlaylistDetail({
   onToggleHidden,
   onBatchLike,
   onBatchHide,
+  onSearchQueryChange,
+  onLocateCurrentClick,
+  locateRequest,
+  onLocateHandled,
 }: PlaylistDetailProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const playSong = usePlayerStore((s) => s.playSong)
@@ -292,6 +422,10 @@ function PlaylistDetail({
     [visibleSongs, searchQuery]
   )
 
+  useEffect(() => {
+    onSearchQueryChange?.(searchQuery)
+  }, [searchQuery, onSearchQueryChange])
+
   const {
     sortedItems,
     titleSort,
@@ -304,6 +438,13 @@ function PlaylistDetail({
     handleDurationSort,
   } = useSongSort(searchedSongs, likedPaths, 'playlist-detail', undefined)
   const { listRef, locateCurrent } = useLocateCurrentSong('当前播放的歌曲不在该歌单中')
+
+  // 跨视图右键跳转 / 二级菜单自动切换：歌单曲目加载完成后再定位并高亮当前歌曲
+  useEffect(() => {
+    if (!locateRequest || loadingSongs) return
+    locateCurrent()
+    onLocateHandled?.(locateRequest.seq)
+  }, [locateRequest, loadingSongs, locateCurrent, onLocateHandled])
 
   const likedCount = useMemo(
     () => visibleSongs.filter((song) => likedPaths.has(song.path)).length,
@@ -411,7 +552,7 @@ function PlaylistDetail({
         </Tooltip>
         <span className="eyebrow">歌单</span>
         <div className="ml-auto flex items-center gap-2 min-w-0">
-          <NowPlayingButton onClick={locateCurrent} tooltip="定位到正在播放的歌曲" />
+          <NowPlayingButton onClick={onLocateCurrentClick ?? locateCurrent} />
           <div className="view-search-surface relative group min-w-0" style={searchSurfaceVars}>
             <Search
               className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
@@ -611,10 +752,23 @@ function PlaylistDetail({
   )
 }
 
+interface PlaylistDragState {
+  playlist: PlaylistSummary
+  /** 拖动中的预览顺序（歌单 id 列表），松手时按此顺序持久化 */
+  previewOrder: string[]
+  /** 悬浮预览卡的初始位置与宽度（fixed 坐标） */
+  left: number
+  top: number
+  width: number
+  grabOffsetX: number
+  grabOffsetY: number
+}
+
 export default function PlaylistsView() {
   const [searchInput, setSearchInput] = usePersistedSearch('playlists')
   const searchQuery = useDebouncedValue(searchInput, 300)
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null)
+  const [railSearchQuery, setRailSearchQuery] = useState('')
 
   const playlists = usePlaylistStore((s) => s.playlists)
   const isLoading = usePlaylistStore((s) => s.isLoading)
@@ -622,6 +776,7 @@ export default function PlaylistsView() {
   const deletePlaylist = usePlaylistStore((s) => s.deletePlaylist)
   const duplicatePlaylist = usePlaylistStore((s) => s.duplicatePlaylist)
   const importPlaylistM3u = usePlaylistStore((s) => s.importPlaylistM3u)
+  const reorderPlaylists = usePlaylistStore((s) => s.reorderPlaylists)
   const entityNavRequest = useEntityNavStore((s) => s.request)
   const consumeEntityNav = useEntityNavStore((s) => s.consume)
 
@@ -633,14 +788,57 @@ export default function PlaylistsView() {
   const currentSong = usePlayerStore((s) => s.currentSong)
   const playSong = usePlayerStore((s) => s.playSong)
   const [locatedPlaylistId, setLocatedPlaylistId] = useState<string | null>(null)
+  const [locateRequest, setLocateRequest] = useState<{ seq: number; path: string } | null>(null)
+  const locateRequestSeqRef = useRef(0)
+  const [playingPlaylistIds, setPlayingPlaylistIds] = useState<string[]>([])
+  const queueSource = usePlayQueueStore((s) => s.queueSource)
+  const queueSourceKey = usePlayQueueStore((s) => s.queueSourceKey)
+  const [dragState, setDragState] = useState<PlaylistDragState | null>(null)
+  const ghostRef = useRef<HTMLDivElement | null>(null)
+  const dragCleanupRef = useRef<(() => void) | null>(null)
   const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const gridRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<VirtualCoverGridHandle>(null)
 
   useEffect(() => {
     return () => {
       if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
+      dragCleanupRef.current?.()
+      dragCleanupRef.current = null
     }
   }, [])
+
+  const requestLocateCurrentSong = useCallback((path: string) => {
+    locateRequestSeqRef.current += 1
+    setLocateRequest({ seq: locateRequestSeqRef.current, path })
+  }, [])
+  const handleLocateHandled = useCallback((seq: number) => {
+    setLocateRequest((prev) => (prev?.seq === seq ? null : prev))
+  }, [])
+
+  // 二级菜单小标记：查询当前歌曲所在的全部歌单（含队列来源歌单，避免拉取期间闪烁）
+  useEffect(() => {
+    let cancelled = false
+    if (!currentSong) {
+      setPlayingPlaylistIds([])
+      return
+    }
+    Promise.resolve(api.getPlaylistsForSong(currentSong.path))
+      .then((ids) => {
+        if (!cancelled) setPlayingPlaylistIds(Array.isArray(ids) ? ids : [])
+      })
+      .catch(() => {
+        if (!cancelled) setPlayingPlaylistIds([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [currentSong])
+
+  const playingPlaylistKeys = useMemo(() => {
+    const set = new Set(playingPlaylistIds)
+    if (queueSource === 'playlist' && queueSourceKey) set.add(queueSourceKey)
+    return set
+  }, [playingPlaylistIds, queueSource, queueSourceKey])
 
   const { likedPaths, hiddenPaths, toggleLike, toggleHidden, batchToggleLike, batchToggleHidden } =
     useLibraryStore(
@@ -666,6 +864,224 @@ export default function PlaylistsView() {
     return playlists.filter((playlist) => matchesSearchQuery(playlist.name, prepared))
   }, [playlists, searchQuery])
 
+  // 非二级菜单状态（歌单网格）下允许拖动卡片调整歌单相对位置；搜索过滤时禁用避免顺序歧义
+  const canReorderPlaylists =
+    playlists.length > 1 && filteredPlaylists.length === playlists.length && !searchQuery.trim()
+
+  const handlePlaylistReorderPointerDown = useCallback(
+    (playlist: PlaylistSummary, e: React.PointerEvent<HTMLElement>) => {
+      if (!canReorderPlaylists || (e.button !== undefined && e.button !== 0)) return
+      const origin = e.target as HTMLElement | null
+      // 右上角重命名 / 删除按钮不触发卡片拖动
+      if (origin?.closest('[data-card-action]')) return
+      const cardEl = origin?.closest('[data-playlist-id]') as HTMLElement | null
+      const baseIds = playlists.map((item) => item.id)
+      const fromIndex = baseIds.indexOf(playlist.id)
+      if (!cardEl || fromIndex < 0) return
+
+      const startX = e.clientX
+      const startY = e.clientY
+      let lastX = startX
+      let lastY = startY
+      let active = false
+      let currentOverIndex = fromIndex
+      let currentOrder = baseIds.slice()
+      let grabOffsetX = 0
+      let grabOffsetY = 0
+      let autoScrollRaf: number | null = null
+      let suppressClickCleanup: (() => void) | null = null
+      let dispose = () => {}
+
+      // 拖动松手后浏览器还会补发一次 click；用捕获阶段吞掉它，避免误打开歌单详情
+      const suppressNextClick = (ev: MouseEvent) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+      }
+      const armClickSuppression = () => {
+        suppressClickCleanup?.()
+        window.addEventListener('click', suppressNextClick, true)
+        const timer = setTimeout(() => {
+          window.removeEventListener('click', suppressNextClick, true)
+          suppressClickCleanup = null
+        }, 0)
+        suppressClickCleanup = () => {
+          clearTimeout(timer)
+          window.removeEventListener('click', suppressNextClick, true)
+          suppressClickCleanup = null
+        }
+      }
+
+      const previousUserSelect = document.body.style.userSelect
+      const previousCursor = document.body.style.cursor
+
+      const stopAutoScroll = () => {
+        if (autoScrollRaf !== null) {
+          cancelAnimationFrame(autoScrollRaf)
+          autoScrollRaf = null
+        }
+      }
+
+      const positionGhost = (x: number, y: number) => {
+        const ghost = ghostRef.current
+        if (!ghost) return
+        ghost.style.transform = `translate3d(${x - grabOffsetX}px, ${y - grabOffsetY}px, 0)`
+      }
+
+      // 指针所在槽位 = 预览里的目标索引；只更新预览顺序，原网格 DOM 顺序保持不变
+      const updatePreviewFromPointer = () => {
+        const targetIndex = gridRef.current?.getSlotIndexAtPoint(lastX, lastY, baseIds.length)
+        if (typeof targetIndex !== 'number' || !Number.isFinite(targetIndex)) return
+        if (targetIndex === currentOverIndex) return
+        currentOverIndex = targetIndex
+        const next = baseIds.slice()
+        next.splice(fromIndex, 1)
+        next.splice(targetIndex, 0, playlist.id)
+        currentOrder = next
+        setDragState((prev) => (prev ? { ...prev, previewOrder: next } : prev))
+      }
+
+      const runAutoScroll = () => {
+        autoScrollRaf = null
+        if (!active) return
+        const scrollEl = gridRef.current?.getScrollElement()
+        if (!scrollEl) return
+        const rect = scrollEl.getBoundingClientRect()
+        // jsdom 等无布局环境下 rect 高度为 0，跳过自动滚动
+        if (rect.height <= 0) return
+        const edge = 64
+        let delta = 0
+        if (lastY < rect.top + edge) {
+          const strength = Math.min(1, (rect.top + edge - lastY) / edge)
+          delta = -Math.ceil(4 + strength * 14)
+        } else if (lastY > rect.bottom - edge) {
+          const strength = Math.min(1, (lastY - (rect.bottom - edge)) / edge)
+          delta = Math.ceil(4 + strength * 14)
+        }
+        if (delta === 0) return
+        const beforeTop = scrollEl.scrollTop
+        scrollEl.scrollBy(0, delta)
+        const scrolled = scrollEl.scrollTop !== beforeTop
+        if (scrolled) updatePreviewFromPointer()
+        const atBoundary =
+          (delta < 0 && scrollEl.scrollTop <= 0) ||
+          (delta > 0 && scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1)
+        if (active && !atBoundary) autoScrollRaf = requestAnimationFrame(runAutoScroll)
+      }
+
+      const ensureAutoScrollForPointer = () => {
+        const scrollEl = gridRef.current?.getScrollElement()
+        if (!scrollEl) return
+        const rect = scrollEl.getBoundingClientRect()
+        if (rect.height <= 0) return
+        const edge = 64
+        if (lastY < rect.top + edge || lastY > rect.bottom - edge) {
+          if (autoScrollRaf === null) autoScrollRaf = requestAnimationFrame(runAutoScroll)
+        } else {
+          stopAutoScroll()
+        }
+      }
+
+      const cleanup = () => {
+        stopAutoScroll()
+        document.body.style.userSelect = previousUserSelect
+        document.body.style.cursor = previousCursor
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onCancel)
+        window.removeEventListener('blur', onCancel)
+        window.removeEventListener('keydown', onKeyDown)
+        setDragState(null)
+        if (dragCleanupRef.current === dispose) dragCleanupRef.current = null
+      }
+
+      const onMove = (ev: PointerEvent) => {
+        if (!active) {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return
+          active = true
+          document.body.style.userSelect = 'none'
+          document.body.style.cursor = 'grabbing'
+          const rect = cardEl.getBoundingClientRect()
+          grabOffsetX = ev.clientX - rect.left
+          grabOffsetY = ev.clientY - rect.top
+          setDragState({
+            playlist,
+            previewOrder: baseIds.slice(),
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            grabOffsetX,
+            grabOffsetY,
+          })
+        }
+        ev.preventDefault()
+        lastX = ev.clientX
+        lastY = ev.clientY
+        positionGhost(lastX, lastY)
+        updatePreviewFromPointer()
+        ensureAutoScrollForPointer()
+      }
+
+      const onUp = () => {
+        const wasActive = active
+        const finalOrder = currentOrder.slice()
+        cleanup()
+        if (!wasActive) return
+        armClickSuppression()
+        const changed = finalOrder.some((id, index) => id !== baseIds[index])
+        if (!changed) return
+        void reorderPlaylists(finalOrder).catch((error) => handleError(error, '调整歌单顺序'))
+      }
+
+      const onCancel = () => {
+        const wasActive = active
+        cleanup()
+        if (wasActive) armClickSuppression()
+      }
+
+      const onKeyDown = (ev: KeyboardEvent) => {
+        if (ev.key !== 'Escape' || !active) return
+        ev.preventDefault()
+        cleanup()
+        // 用户还按着指针就取消了拖动：等这次 pointerup 后再吞掉可能补发的 click
+        const suppressUp = () => {
+          window.removeEventListener('pointerup', suppressUp, true)
+          armClickSuppression()
+        }
+        window.addEventListener('pointerup', suppressUp, true)
+      }
+
+      dispose = () => {
+        cleanup()
+        suppressClickCleanup?.()
+      }
+      dragCleanupRef.current = dispose
+
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onCancel)
+      window.addEventListener('blur', onCancel)
+      window.addEventListener('keydown', onKeyDown)
+    },
+    [canReorderPlaylists, playlists, reorderPlaylists]
+  )
+
+  const movePlaylistBy = useCallback(
+    async (playlist: PlaylistSummary, delta: number) => {
+      const ids = playlists.map((item) => item.id)
+      const from = ids.indexOf(playlist.id)
+      const to = from + delta
+      if (from < 0 || to < 0 || to >= ids.length) return
+      ids.splice(from, 1)
+      ids.splice(to, 0, playlist.id)
+      try {
+        await reorderPlaylists(ids)
+      } catch (error) {
+        handleError(error, '调整歌单顺序')
+      }
+    },
+    [playlists, reorderPlaylists]
+  )
+
   /** 定位到包含当前播放歌曲的歌单卡片（多个歌单时取当前列表里第一个可见的） */
   const locateCurrentPlaylist = useCallback(async () => {
     if (!currentSong) {
@@ -684,10 +1100,7 @@ export default function PlaylistsView() {
       setLocatedPlaylistId(target.id)
       if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
       locateTimerRef.current = setTimeout(() => setLocatedPlaylistId(null), 1600)
-      const el = Array.from(gridRef.current?.children ?? []).find(
-        (child) => (child as HTMLElement).dataset.playlistId === target.id
-      ) as HTMLElement | undefined
-      el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      gridRef.current?.scrollToKey(target.id, { align: 'center', behavior: 'smooth' })
     } catch (error) {
       handleError(error, '定位正在播放歌单')
     }
@@ -701,12 +1114,16 @@ export default function PlaylistsView() {
     return () => window.removeEventListener(LOCATE_CURRENT_EVENT, onLocate)
   }, [selectedPlaylistId, locateCurrentPlaylist])
 
-  // 全局搜索 / 外部跳转：直接打开发起的歌单详情
+  // 全局搜索 / 外部跳转 / 右键「正在播放」：打开目标歌单详情，必要时定位当前歌曲
   useEffect(() => {
     if (entityNavRequest?.type !== 'playlist') return
     setSelectedPlaylistId(entityNavRequest.id)
+    if (entityNavRequest.locateCurrent) {
+      const playing = usePlayerStore.getState().currentSong
+      if (playing) requestLocateCurrentSong(playing.path)
+    }
     consumeEntityNav()
-  }, [entityNavRequest, consumeEntityNav])
+  }, [entityNavRequest, consumeEntityNav, requestLocateCurrentSong])
 
   const selectedPlaylist = selectedPlaylistId
     ? (playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null)
@@ -734,8 +1151,42 @@ export default function PlaylistsView() {
   }, [selectedPlaylistId])
 
   const handleOpenPlaylist = useCallback((playlist: PlaylistSummary) => {
+    setLocateRequest(null)
     setSelectedPlaylistId(playlist.id)
   }, [])
+
+  const handleSelectRailPlaylist = useCallback((playlist: PlaylistSummary) => {
+    setLocateRequest(null)
+    setSelectedPlaylistId(playlist.id)
+  }, [])
+
+  /** 歌单详情页左键「正在播放」：切到包含当前歌曲的歌单，再框住当前歌曲 */
+  const handleLocatePlaylistCurrent = useCallback(async () => {
+    if (!currentSong) {
+      toast('当前没有正在播放的歌曲')
+      return
+    }
+    try {
+      const ids = await api.getPlaylistsForSong(currentSong.path)
+      if (!Array.isArray(ids) || ids.length === 0) {
+        toast('正在播放的歌曲不在任何歌单中')
+        return
+      }
+      if (selectedPlaylistId && ids.includes(selectedPlaylistId)) {
+        requestLocateCurrentSong(currentSong.path)
+        return
+      }
+      const target = playlists.find((playlist) => ids.includes(playlist.id))
+      if (!target) {
+        toast('正在播放的歌曲所在歌单不在当前列表中')
+        return
+      }
+      setSelectedPlaylistId(target.id)
+      requestLocateCurrentSong(currentSong.path)
+    } catch (error) {
+      handleError(error, '定位正在播放歌单')
+    }
+  }, [currentSong, selectedPlaylistId, playlists, requestLocateCurrentSong])
 
   const handleDeletePlaylist = useCallback(
     async (playlist: PlaylistSummary) => {
@@ -785,6 +1236,18 @@ export default function PlaylistsView() {
       void handleDeletePlaylist(playlist)
     },
     [handleDeletePlaylist]
+  )
+  const handleContextMoveBefore = useCallback(
+    (playlist: PlaylistSummary) => {
+      void movePlaylistBy(playlist, -1)
+    },
+    [movePlaylistBy]
+  )
+  const handleContextMoveAfter = useCallback(
+    (playlist: PlaylistSummary) => {
+      void movePlaylistBy(playlist, 1)
+    },
+    [movePlaylistBy]
   )
 
   // 右键「播放整个歌单」：拉取歌单曲目并按全局隐藏口径过滤后整单播放
@@ -867,27 +1330,59 @@ export default function PlaylistsView() {
     }
   }, [importPlaylistM3u])
 
+  const renderPlaylistRailCover = useCallback(
+    (playlist: PlaylistSummary, active: boolean) => (
+      <RailPlaylistCover playlist={playlist} active={active} />
+    ),
+    []
+  )
+
   if (selectedPlaylist) {
     return (
-      <div className="view-enter h-full">
-        <PlaylistDetail
-          key={selectedPlaylist.id}
-          playlist={selectedPlaylist}
-          currentSongPath={currentSong?.path ?? null}
-          likedPaths={likedPaths}
-          hiddenPaths={hiddenPaths}
-          onBack={() => setSelectedPlaylistId(null)}
-          onRename={openRename}
-          onDelete={handleDeletePlaylist}
-          onExport={handleExportPlaylist}
-          onToggleLike={toggleLike}
-          onToggleHidden={toggleHidden}
-          onBatchLike={batchToggleLike}
-          onBatchHide={batchToggleHidden}
+      <div className="h-full flex min-h-0">
+        <EntityRail
+          items={playlists}
+          selectedKey={selectedPlaylist.id}
+          getKey={railPlaylistKey}
+          getLabel={railPlaylistLabel}
+          query={railSearchQuery}
+          playingKeys={playingPlaylistKeys}
+          onSelect={handleSelectRailPlaylist}
+          renderCover={renderPlaylistRailCover}
+          ariaLabel="歌单二级菜单"
+          switchLabel="歌单"
         />
+        <div className="view-enter flex-1 min-w-0 h-full">
+          <PlaylistDetail
+            key={selectedPlaylist.id}
+            playlist={selectedPlaylist}
+            currentSongPath={currentSong?.path ?? null}
+            likedPaths={likedPaths}
+            hiddenPaths={hiddenPaths}
+            onBack={() => {
+              setLocateRequest(null)
+              setSelectedPlaylistId(null)
+            }}
+            onRename={openRename}
+            onDelete={handleDeletePlaylist}
+            onExport={handleExportPlaylist}
+            onToggleLike={toggleLike}
+            onToggleHidden={toggleHidden}
+            onBatchLike={batchToggleLike}
+            onBatchHide={batchToggleHidden}
+            onSearchQueryChange={setRailSearchQuery}
+            onLocateCurrentClick={() => void handleLocatePlaylistCurrent()}
+            locateRequest={locateRequest}
+            onLocateHandled={handleLocateHandled}
+          />
+        </div>
       </div>
     )
   }
+
+  const contextMenuPlaylistIndex = contextMenu
+    ? playlists.findIndex((playlist) => playlist.id === contextMenu.playlist.id)
+    : -1
 
   const newPlaylistButton = (
     <button
@@ -963,24 +1458,38 @@ export default function PlaylistsView() {
           icon={<ListMusic size={24} />}
         />
       ) : (
-        <div className="flex-1 overflow-y-auto px-6 py-5">
-          <div
+        <div className="relative flex-1 min-h-0 flex flex-col">
+          <VirtualCoverGrid
             ref={gridRef}
-            className="grid gap-x-4 gap-y-6"
-            style={{ gridTemplateColumns: GRID_COLUMNS }}
-          >
-            {filteredPlaylists.map((playlist) => (
+            items={filteredPlaylists}
+            itemKey={(playlist) => playlist.id}
+            ariaLabel="歌单列表"
+            reorderPreview={
+              dragState
+                ? { draggingKey: dragState.playlist.id, order: dragState.previewOrder }
+                : null
+            }
+            renderItem={(playlist, _index, preload) => (
               <PlaylistCard
-                key={playlist.id}
                 playlist={playlist}
                 isLocateTarget={locatedPlaylistId === playlist.id}
+                preload={preload}
                 onOpen={handleOpenPlaylist}
                 onRename={openRename}
                 onDelete={handleDeletePlaylistClick}
                 onContextMenu={handleCardContextMenu}
+                reorderEnabled={canReorderPlaylists}
+                isPlaceholder={dragState?.playlist.id === playlist.id}
+                onReorderPointerDown={handlePlaylistReorderPointerDown}
               />
-            ))}
-          </div>
+            )}
+          />
+          {dragState && (
+            <div className="playlist-drag-hint pointer-events-none absolute left-1/2 top-4 z-30 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/15 bg-[var(--scrim)] px-3 py-1.5 text-[12px] font-medium text-white shadow-[0_10px_30px_-12px_rgba(0,0,0,0.9)] backdrop-blur-md">
+              <GripVertical size={13} className="text-zinc-300" />
+              拖动调整位置
+            </div>
+          )}
         </div>
       )}
 
@@ -993,7 +1502,25 @@ export default function PlaylistsView() {
         onRename={handleContextRename}
         onDelete={handleContextDelete}
         onDuplicate={handleContextDuplicate}
+        onMoveBefore={canReorderPlaylists ? handleContextMoveBefore : undefined}
+        onMoveAfter={canReorderPlaylists ? handleContextMoveAfter : undefined}
+        canMoveBefore={canReorderPlaylists && contextMenuPlaylistIndex > 0}
+        canMoveAfter={
+          canReorderPlaylists &&
+          contextMenuPlaylistIndex >= 0 &&
+          contextMenuPlaylistIndex < playlists.length - 1
+        }
       />
+
+      {dragState && (
+        <PlaylistDragPreview
+          playlist={dragState.playlist}
+          width={dragState.width}
+          left={dragState.left}
+          top={dragState.top}
+          ghostRef={ghostRef}
+        />
+      )}
     </div>
   )
 }

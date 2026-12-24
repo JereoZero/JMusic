@@ -67,6 +67,9 @@ export default function PlayAllSplitButton({
           backgroundColor: disabled ? undefined : primaryColor,
           color: disabled ? undefined : getOnPrimary(primaryColor),
           boxShadow: disabled ? undefined : `0 10px 24px -12px ${primaryColor}`,
+          textShadow: disabled
+            ? undefined
+            : '0 1px 2px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.24)',
           opacity: disabled ? 0.4 : 1,
         }}
       >
@@ -112,7 +115,7 @@ export default function PlayAllSplitButton({
         <div
           role="menu"
           aria-label="播放方式"
-          className="absolute left-0 top-full z-50 mt-2 w-60 rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-2)] p-1.5 text-zinc-200 shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-menu-in"
+          className="theme-overlay absolute left-0 top-full z-50 mt-2 w-60 rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-2)] p-1.5 text-zinc-200 shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-menu-in"
         >
           <button
             type="button"

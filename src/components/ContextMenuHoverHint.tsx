@@ -23,9 +23,10 @@ function clampHintPosition(x: number, y: number): HintPosition {
 }
 
 /**
- * 给带有 `data-context-hint` 的元素提供统一的悬停提示：
- * 鼠标停留约 0.4 秒后在指针旁显示「试一下右键」，提醒这里支持右键菜单。
- * 通过 Portal 挂到 body，且 pointer-events-none，不会挡住鼠标事件。
+ * 只在会触发「空白处右键趣味提示」的区域显示悬停提示：
+ * 容器需标记 `data-fun-context-hint`；自带右键菜单的 `[data-context-hint]` 区域、
+ * 可编辑元素与按钮等交互控件都排除在外，避免到处提示「试一下右键」。
+ * 鼠标停留约 0.4 秒后在指针旁显示提示，通过 Portal 挂到 body，不挡鼠标事件。
  */
 export default function ContextMenuHoverHint() {
   const [position, setPosition] = useState<HintPosition | null>(null)
@@ -59,7 +60,12 @@ export default function ContextMenuHoverHint() {
       if (event.pointerType && event.pointerType !== 'mouse') return null
       const target = event.target
       if (!(target instanceof Element)) return null
-      return target.closest('[data-context-hint]')
+      // 自带右键菜单 / 按钮 / 输入等交互控件：右键结果不是趣味提示，直接排除
+      const ownMenuOrControl = target.closest(
+        '[data-context-hint], [data-no-context-hint], button, a, input, textarea, select, [role="button"], [role="switch"], [role="tab"], [role="slider"], [role="menuitem"], [role="option"], [contenteditable="true"]'
+      )
+      if (ownMenuOrControl) return null
+      return target.closest('[data-fun-context-hint]')
     }
     const schedulePositionUpdate = () => {
       if (!visibleRef.current) return
@@ -129,7 +135,7 @@ export default function ContextMenuHoverHint() {
     <div
       role="tooltip"
       aria-label="试一下右键"
-      className="pointer-events-none fixed z-[160] whitespace-nowrap rounded-full border border-white/15 bg-black/75 px-2.5 py-1 text-[10px] font-medium text-white/85 shadow-[0_8px_22px_-10px_rgba(0,0,0,0.9)] backdrop-blur-md animate-menu-in"
+      className="app-tooltip pointer-events-none fixed z-[160] whitespace-nowrap rounded-full border px-2.5 py-1 text-[10px] font-medium text-white/85 animate-menu-in"
       style={{ left: position.x, top: position.y }}
     >
       试一下右键

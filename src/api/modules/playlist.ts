@@ -60,6 +60,11 @@ export async function reorderPlaylistSongs(
   await invokeApi<void>('reorder_playlist_songs', { playlistId, orderedPaths })
 }
 
+/** 调整歌单列表顺序（orderedIds 为完整歌单 ID 顺序） */
+export async function reorderPlaylists(orderedIds: string[]): Promise<void> {
+  await invokeApi<void>('reorder_playlists', { orderedIds })
+}
+
 /** 复制歌单（含曲目顺序与自定义封面） */
 export async function duplicatePlaylist(id: string): Promise<PlaylistSummary> {
   return await invokeApi<PlaylistSummary>('duplicate_playlist', { id })

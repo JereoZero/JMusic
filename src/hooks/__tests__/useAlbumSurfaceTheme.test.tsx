@@ -47,7 +47,7 @@ describe('useAlbumSurfaceTheme', () => {
     expect(deriveAlbumSurfaceVars('not-a-color')['--surface-1']).toBe(DEFAULT_PLAYER_BAR_SURFACE)
   })
 
-  it('把当前专辑表面色同步到 documentElement，卸载时清理', () => {
+  it('把当前专辑主题色备同步到 documentElement，--surface-* 留给 CSS 按主题派生，卸载时清理', () => {
     useCoverStore.setState({
       path: '/music/a.flac',
       colorsPath: '/music/a.flac',
@@ -61,14 +61,18 @@ describe('useAlbumSurfaceTheme', () => {
     })
     const { unmount } = render(<AlbumSurfaceThemeSync />)
     const root = document.documentElement
-    expect(root.style.getPropertyValue('--surface-1')).toBe('#231712')
-    expect(root.style.getPropertyValue('--surface-2')).toBeTruthy()
+    // --surface-* 不能再写成 html 内联变量，否则会盖掉主题 / 玻璃类及 portal 继承
+    expect(root.style.getPropertyValue('--surface-1')).toBe('')
+    expect(root.style.getPropertyValue('--surface-2')).toBe('')
     expect(root.style.getPropertyValue('--scrim')).toContain('rgba(')
+    expect(root.style.getPropertyValue('--theme-surface-0')).toBeTruthy()
     expect(root.style.getPropertyValue('--theme-surface-1')).toBe('#231712')
+    expect(root.style.getPropertyValue('--theme-surface-2')).toBeTruthy()
+    expect(root.style.getPropertyValue('--theme-surface-3')).toBeTruthy()
 
     unmount()
-    expect(root.style.getPropertyValue('--surface-1')).toBe('')
     expect(root.style.getPropertyValue('--scrim')).toBe('')
     expect(root.style.getPropertyValue('--theme-surface-1')).toBe('')
+    expect(root.style.getPropertyValue('--theme-surface-3')).toBe('')
   })
 })

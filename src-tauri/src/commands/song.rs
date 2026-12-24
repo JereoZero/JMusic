@@ -209,6 +209,17 @@ async fn extract_cover_with_fallback(
         }
         return Some(cover);
     }
+
+    // 3. 同专辑回退：部分曲目没有内嵌封面，复用同专辑其他曲目已提取的封面
+    if let Ok(Some(token)) = db.get_album_cover_fallback(path).await {
+        if let Some(bytes) = crate::cover_store::read_cover_bytes(&token) {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            if let Err(e) = db.update_song_cover(path, &token).await {
+                tracing::warn!("Failed to persist album fallback cover: {}", e);
+            }
+            return Some(STANDARD.encode(bytes));
+        }
+    }
     None
 }
 
@@ -465,6 +476,43 @@ pub async fn get_song_covers_batch(
         .filter(|p| !created.contains_key(*p))
         .cloned()
         .collect();
+    let missing = {
+        // Step 3.6: 同专辑封面回退（在目录封面查找之前，优先复用已有专辑封面）
+        let mut still_missing = Vec::new();
+        let mut album_thumbs: HashMap<String, String> = HashMap::new();
+        let mut album_tokens: Vec<(String, String)> = Vec::new();
+        for path in &missing {
+            let fallback_token = db_ref.get_album_cover_fallback(path).await;
+            let Ok(Some(token)) = fallback_token else {
+                still_missing.push(path.clone());
+                continue;
+            };
+            let token_for_thumb = token.clone();
+            let path_for_thumb = path.clone();
+            let thumb = tokio::task::spawn_blocking(move || {
+                crate::cover_store::read_cover_bytes(&token_for_thumb).and_then(|bytes| {
+                    crate::thumbnail::create_thumbnail(&bytes, &path_for_thumb, THUMBNAIL_SMALL_SIZE)
+                        .ok()
+                })
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(thumb) = thumb {
+                album_thumbs.insert(path.clone(), thumb);
+                album_tokens.push((path.clone(), token));
+            } else {
+                still_missing.push(path.clone());
+            }
+        }
+        if !album_thumbs.is_empty() {
+            created.extend(album_thumbs);
+            if let Err(e) = db_ref.update_song_covers_batch(&album_tokens).await {
+                tracing::warn!("Failed to persist album fallback covers: {}", e);
+            }
+        }
+        still_missing
+    };
     if !missing.is_empty() {
         let folder = music_folder.clone();
         let targets = secondary_targets.clone();
@@ -610,3 +658,4 @@ pub async fn scan_folder(
         Err(e) => Ok(ApiResponse::err(e.to_string())),
     }
 }
+

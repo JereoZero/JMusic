@@ -95,7 +95,7 @@ export function setLyricOffsetMs(path: string | null | undefined, ms: number): v
 export function formatLyricOffset(ms: number): string {
   if (ms === 0) return '正常'
   const seconds = (Math.abs(ms) / 1000).toFixed(1).replace(/\.0$/, '')
-  return ms > 0 ? `延后 ${seconds}s` : `提前 ${seconds}s`
+  return ms > 0 ? `+${seconds}s` : `-${seconds}s`
 }
 
 function subscribe(listener: () => void): () => void {

@@ -157,6 +157,8 @@ interface SongListProps {
   onBatchRemoveFromPlaylist?: (paths: string[]) => void
   showLikeButton?: boolean
   showHiddenButton?: boolean
+  /** 是否显示每行「加入歌单」操作列（隐藏页只支持批量加入，不显示空列） */
+  showAddToPlaylist?: boolean
   /** 显示播放次数列（仅本地音乐传入） */
   playCounts?: Map<string, number>
   showPlayCount?: boolean
@@ -178,6 +180,8 @@ interface SongListProps {
   durationSort?: DurationSortType
   /** 搜索词：用于高亮歌名 / 歌手 / 专辑中的命中片段 */
   searchQuery?: string
+  /** 隐藏页：右键菜单只保留「恢复」 */
+  restoreOnlyContextMenu?: boolean
 }
 
 function getSortIcon(sort?: string) {
@@ -235,6 +239,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     onBatchRemoveFromPlaylist,
     showLikeButton = true,
     showHiddenButton = true,
+    showAddToPlaylist = true,
     playCounts,
     showPlayCount = false,
     isLoading = false,
@@ -254,6 +259,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     playCountSort = 'default',
     durationSort = 'default',
     searchQuery = '',
+    restoreOnlyContextMenu = false,
   }: SongListProps,
   ref
 ) {
@@ -302,11 +308,18 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     () => ({
       showLike: showLikeButton,
       showHide: showHiddenButton,
-      showAddToPlaylist: true,
+      showAddToPlaylist,
       showRemove: showRemoveFromPlaylist && Boolean(onRemoveFromPlaylist),
       showPlayCount,
     }),
-    [showLikeButton, showHiddenButton, showRemoveFromPlaylist, onRemoveFromPlaylist, showPlayCount]
+    [
+      showLikeButton,
+      showHiddenButton,
+      showAddToPlaylist,
+      showRemoveFromPlaylist,
+      onRemoveFromPlaylist,
+      showPlayCount,
+    ]
   )
 
   const virtualizer = useVirtualizer({
@@ -326,7 +339,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   // 可见区封面批量预取：把短时间内的可见行合并成一次 IPC
   // （逐行各自请求会为每一行发一次往返）。prefetchCovers 内部会跳过已缓存
   // 与已在请求中的路径，并做 60ms 合并，因此这里可以直接跟随 items 变化调用。
-  useEffect(() => {
+  useLayoutEffect(() => {
     const paths = items
       .map((item) => songs[item.index]?.path)
       .filter((p): p is string => Boolean(p))
@@ -546,9 +559,10 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
         x: e.clientX,
         y: e.clientY,
         onRemoveFromPlaylist: onBatchRemoveFromPlaylist,
+        restoreOnly: restoreOnlyContextMenu,
       })
     },
-    [openSongMenu, onBatchRemoveFromPlaylist]
+    [openSongMenu, onBatchRemoveFromPlaylist, restoreOnlyContextMenu]
   )
 
   const selectedList = useMemo(() => Array.from(selectedPaths), [selectedPaths])

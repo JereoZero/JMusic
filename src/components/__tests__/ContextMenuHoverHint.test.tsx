@@ -2,27 +2,33 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, fireEvent, act } from '../../test/utils'
 import ContextMenuHoverHint from '../ContextMenuHoverHint'
 
+function moveTo(target: Element, x = 120, y = 80) {
+  const move = new MouseEvent('pointermove', {
+    bubbles: true,
+    clientX: x,
+    clientY: y,
+  })
+  Object.defineProperty(move, 'pointerType', { value: 'mouse' })
+  act(() => {
+    target.dispatchEvent(move)
+  })
+}
+
 describe('ContextMenuHoverHint', () => {
   afterEach(() => {
     vi.useRealTimers()
   })
 
-  it('悬停在有 data-context-hint 的区域后在鼠标旁提示「试一下右键」，按下鼠标或右键即隐藏', () => {
+  it('只在会触发空白右键趣味提示的 data-fun-context-hint 区域显示「试一下右键」，按下鼠标即隐藏', () => {
     vi.useFakeTimers()
     render(<ContextMenuHoverHint />)
-    const target = document.createElement('div')
-    target.setAttribute('data-context-hint', '')
-    document.body.appendChild(target)
+    const funArea = document.createElement('div')
+    funArea.setAttribute('data-fun-context-hint', '')
+    const blank = document.createElement('div')
+    funArea.appendChild(blank)
+    document.body.appendChild(funArea)
 
-    const move = new MouseEvent('pointermove', {
-      bubbles: true,
-      clientX: 120,
-      clientY: 80,
-    })
-    Object.defineProperty(move, 'pointerType', { value: 'mouse' })
-    act(() => {
-      target.dispatchEvent(move)
-    })
+    moveTo(blank)
     expect(document.querySelector('[role="tooltip"]')).toBeNull()
 
     act(() => {
@@ -34,8 +40,31 @@ describe('ContextMenuHoverHint', () => {
     expect(hint.style.left).toBe('134px')
     expect(hint.style.top).toBe('98px')
 
-    fireEvent.pointerDown(target)
+    fireEvent.pointerDown(blank)
     expect(document.querySelector('[role="tooltip"]')).toBeNull()
-    target.remove()
+  })
+
+  it('自带右键菜单的 data-context-hint 区域和按钮不显示该提示', () => {
+    vi.useFakeTimers()
+    render(<ContextMenuHoverHint />)
+    const funArea = document.createElement('div')
+    funArea.setAttribute('data-fun-context-hint', '')
+    const menuArea = document.createElement('div')
+    menuArea.setAttribute('data-context-hint', '')
+    const button = document.createElement('button')
+    funArea.append(menuArea, button)
+    document.body.appendChild(funArea)
+
+    moveTo(menuArea)
+    act(() => {
+      vi.advanceTimersByTime(600)
+    })
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+
+    moveTo(button)
+    act(() => {
+      vi.advanceTimersByTime(600)
+    })
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
   })
 })

@@ -1,0 +1,540 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
+import { cn } from '../utils/cn'
+import { matchesSearchQuery, prepareSearchQuery } from '../utils/pinyinMatch'
+
+/** 未选中 / 选中的行高：选中项只比未选中略大并带边缘描边，鼠标悬停时 Dock 式放大到最大尺寸 */
+const SMALL_ITEM_HEIGHT = 86
+const BIG_ITEM_HEIGHT = 106
+const RAIL_PADDING = 8
+const OVERSCAN = 5
+const FALLBACK_VIEWPORT_HEIGHT = 600
+const IDLE_COVER_SIZE = 52
+const ACTIVE_COVER_SIZE = 68
+/** 按钮在各自行高内垂直居中；以下为封面中心 / 封面底到名称底的几何偏移（与 Tailwind 尺寸保持一致） */
+const IDLE_COVER_CENTER_OFFSET = 34
+const ACTIVE_COVER_CENTER_OFFSET = 43
+const IDLE_LABEL_BELOW_COVER = 18
+const ACTIVE_LABEL_BELOW_COVER = 20
+/** 鼠标悬停时封面放大到的目标尺寸（Dock 式）；选中项静止尺寸明显小于它 */
+const MAX_HOVER_COVER = 120
+const HOVER_RADIUS = 96
+
+interface VisibleEntry {
+  key: string
+  top: number
+  height: number
+}
+
+export interface EntityRailProps<T> {
+  items: T[]
+  selectedKey: string | null
+  getKey: (item: T) => string
+  getLabel: (item: T) => string
+  onSelect: (item: T) => void
+  renderCover: (item: T, active: boolean) => ReactNode
+  /** 顶部搜索框关键词：同时用于过滤二级菜单条目（支持中文 / 拼音 / 首字母） */
+  query?: string
+  /** 无障碍名称，如「专辑二级菜单」 */
+  ariaLabel: string
+  /** 切换按钮前缀，如「专辑」「歌手」「歌单」 */
+  switchLabel: string
+  /** 当前正在播放的歌曲所属实体键（歌手 / 专辑 / 歌单），在封面上显示小标记 */
+  playingKeys?: ReadonlySet<string> | string[]
+}
+
+/**
+ * 歌手 / 专辑 / 歌单详情页左侧的二级菜单。
+ *
+ * - 竖向条目：封面在上、名称在下，不加条目外框；未选中封面保持紧凑小尺寸，
+ *   选中项略大并在封面边缘加一圈选中描边；
+ * - 鼠标悬停附近时封面按 Dock 式平滑放大（rAF 逐帧插值，最大 120px），名称保持原字号；
+ * - 虚拟滚动，只挂载视口附近条目；选中项行高微调时按前缀偏移重新排布；
+ * - 接收搜索框关键词过滤，用于在任意详情页定位其他歌手 / 专辑 / 歌单。
+ */
+export default function EntityRail<T>({
+  items,
+  selectedKey,
+  getKey,
+  getLabel,
+  onSelect,
+  renderCover,
+  query = '',
+  ariaLabel,
+  switchLabel,
+  playingKeys,
+}: EntityRailProps<T>) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const rafRef = useRef<number | null>(null)
+  const scrollRafRef = useRef<number | null>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(FALLBACK_VIEWPORT_HEIGHT)
+
+  const itemElsRef = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const wrapperElsRef = useRef<Map<string, HTMLDivElement>>(new Map())
+  const scalesRef = useRef<Map<string, number>>(new Map())
+  const baseCoversRef = useRef<Map<string, number>>(new Map())
+  const lastShiftRef = useRef<Map<string, string>>(new Map())
+  const initializedElsRef = useRef<WeakSet<HTMLButtonElement>>(new WeakSet())
+  const pointerYRef = useRef<number | null>(null)
+  const lastPointerYRef = useRef<number | null>(null)
+  const pointerClientYRef = useRef<number | null>(null)
+  const selectedKeyRef = useRef<string | null>(selectedKey)
+  const viewportHeightRef = useRef(viewportHeight)
+  const visibleRef = useRef<VisibleEntry[]>([])
+  const visibleRangeRef = useRef('')
+  const lastTickRef = useRef<number | null>(null)
+  const lastQueryRef = useRef(query)
+
+  const filteredItems = useMemo(() => {
+    const prepared = prepareSearchQuery(query)
+    if (!prepared) return items
+    return items.filter((item) => matchesSearchQuery(getLabel(item), prepared))
+  }, [items, query, getLabel])
+
+  const playingSet = useMemo(
+    () => (playingKeys instanceof Set ? playingKeys : new Set(playingKeys ?? [])),
+    [playingKeys]
+  )
+
+  const selectedIndex = useMemo(() => {
+    if (!selectedKey) return -1
+    return filteredItems.findIndex((item) => getKey(item) === selectedKey)
+  }, [filteredItems, selectedKey, getKey])
+
+  const getItemTop = useCallback(
+    (index: number) =>
+      RAIL_PADDING +
+      index * SMALL_ITEM_HEIGHT +
+      (selectedIndex >= 0 && index > selectedIndex ? BIG_ITEM_HEIGHT - SMALL_ITEM_HEIGHT : 0),
+    [selectedIndex]
+  )
+
+  const getItemHeight = useCallback(
+    (index: number) => (index === selectedIndex ? BIG_ITEM_HEIGHT : SMALL_ITEM_HEIGHT),
+    [selectedIndex]
+  )
+
+  const totalHeight =
+    RAIL_PADDING * 2 +
+    filteredItems.length * SMALL_ITEM_HEIGHT +
+    (selectedIndex >= 0 ? BIG_ITEM_HEIGHT - SMALL_ITEM_HEIGHT : 0)
+
+  // 监听容器高度；测试 / 无布局环境中退回固定高度
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const measure = () => {
+      const next = el.clientHeight || FALLBACK_VIEWPORT_HEIGHT
+      viewportHeightRef.current = next
+      setViewportHeight(next)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current)
+    }
+  }, [])
+
+  // Dock 式放大动画：按指针距离计算附近条目目标倍率，逐帧插值；封面缩放、名称保持原字号并跟随下移。
+  // 同时把相邻条目上下推开，避免放大后的封面互相遮挡名称（类似 Dock 图标向两侧让位）。
+  const startScaleLoop = useCallback(() => {
+    if (rafRef.current !== null) return
+    const tick = () => {
+      rafRef.current = null
+      let moving = false
+      const scroller = scrollRef.current
+      const rect = scroller?.getBoundingClientRect()
+      const scrollNow = scroller?.scrollTop ?? 0
+      // 直接按当前 scrollTop / clientY 实时计算指针内容坐标：
+      // 滚轮滚动和鼠标移动在同一帧内保持同步，不依赖上一帧缓存的坐标
+      const activePointerY =
+        pointerClientYRef.current !== null && rect
+          ? pointerClientYRef.current - rect.top + scrollNow
+          : null
+      if (activePointerY !== null) {
+        pointerYRef.current = activePointerY
+        lastPointerYRef.current = activePointerY
+      }
+      // 指针离开后仍用最后的位置做布局锚点，让缩放和推开随倍率一起平滑收回
+      const pointerY = activePointerY
+      const layoutPointerY = activePointerY ?? lastPointerYRef.current
+      const entries = visibleRef.current
+      const viewTop = scrollNow + 4
+      const viewBottom = scrollNow + (viewportHeightRef.current || FALLBACK_VIEWPORT_HEIGHT) - 4
+
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      const lastTick = lastTickRef.current
+      const dt = lastTick === null ? 16.7 : Math.min(40, Math.max(4, now - lastTick))
+      lastTickRef.current = now
+      // 时间常数插值：60Hz / 120Hz 屏的手感一致，不因逐帧系数导致快慢不一
+      const alpha = 1 - Math.exp(-dt / 50)
+
+      const states = entries.map((entry) => {
+        const active = entry.key === selectedKeyRef.current
+        const baseCover = active ? ACTIVE_COVER_SIZE : IDLE_COVER_SIZE
+        const maxScale = MAX_HOVER_COVER / baseCover
+        const centerBase =
+          entry.top + (active ? ACTIVE_COVER_CENTER_OFFSET : IDLE_COVER_CENTER_OFFSET)
+        let target = 1
+        if (pointerY !== null) {
+          const dist = pointerY - centerBase
+          const influence = Math.exp(-(dist * dist) / (HOVER_RADIUS * HOVER_RADIUS))
+          target = 1 + (maxScale - 1) * influence
+        }
+        let current = scalesRef.current.get(entry.key) ?? 1
+        const prevBase = baseCoversRef.current.get(entry.key)
+        if (prevBase !== undefined && prevBase !== baseCover) {
+          // 选中态切换导致基准封面尺寸变化时保持当前渲染尺寸连续
+          current *= prevBase / baseCover
+          current = Math.min(MAX_HOVER_COVER / baseCover, Math.max(1, current))
+        }
+        baseCoversRef.current.set(entry.key, baseCover)
+        const next = current + (target - current) * alpha
+        const settled = Math.abs(target - next) < 0.0006
+        const value = settled ? target : next
+        if (!settled) moving = true
+        return {
+          entry,
+          active,
+          baseCover,
+          current,
+          value,
+          centerBase,
+          radius: (baseCover * value) / 2,
+          labelBelow: active ? ACTIVE_LABEL_BELOW_COVER : IDLE_LABEL_BELOW_COVER,
+        }
+      })
+
+      // 用累积额外间距计算推开位置：每个相邻对按所需最小间距补足差值，再按指针位置连续补偿整体偏移。
+      // 不指定离散锚点，指针跨过相邻封面时布局保持连续，不会整组上下跳一下。
+      const cumulative = new Array<number>(states.length)
+      cumulative[0] = 0
+      for (let i = 0; i < states.length - 1; i += 1) {
+        const cur = states[i]
+        const next = states[i + 1]
+        const required = cur.radius + next.radius + cur.labelBelow + 8
+        const baseGap = next.centerBase - cur.centerBase
+        const extra = Math.max(0, required - baseGap)
+        cumulative[i + 1] = cumulative[i] + extra
+      }
+
+      let anchorCumulative = 0
+      if (layoutPointerY !== null && states.length > 0) {
+        const lastIndex = states.length - 1
+        if (layoutPointerY <= states[0].centerBase) {
+          anchorCumulative = cumulative[0]
+        } else if (layoutPointerY >= states[lastIndex].centerBase) {
+          anchorCumulative = cumulative[lastIndex]
+        } else {
+          for (let i = 0; i < lastIndex; i += 1) {
+            const from = states[i].centerBase
+            const to = states[i + 1].centerBase
+            if (layoutPointerY <= to) {
+              const t = (layoutPointerY - from) / Math.max(1, to - from)
+              anchorCumulative = cumulative[i] + (cumulative[i + 1] - cumulative[i]) * t
+              break
+            }
+          }
+        }
+      }
+
+      // 整组平移：按指针到视口上下边缘的距离连续计算，避免接近边缘时跳变
+      let maxRadius = 0
+      let maxLabelBelow = 0
+      let hasHover = false
+      for (const state of states) {
+        if (state.value > 1.005) {
+          hasHover = true
+          if (state.radius > maxRadius) maxRadius = state.radius
+          if (state.labelBelow > maxLabelBelow) maxLabelBelow = state.labelBelow
+        }
+      }
+      let groupShift = 0
+      if (hasHover && layoutPointerY !== null) {
+        const reserveTop = maxRadius + 8
+        const reserveBottom = maxRadius + maxLabelBelow + 8
+        if (layoutPointerY < viewTop + reserveTop) {
+          groupShift = viewTop + reserveTop - layoutPointerY
+        } else if (layoutPointerY > viewBottom - reserveBottom) {
+          groupShift = viewBottom - reserveBottom - layoutPointerY
+        }
+      }
+
+      for (let i = 0; i < states.length; i += 1) {
+        const { entry, baseCover, current, value } = states[i]
+        const el = itemElsRef.current.get(entry.key)
+        if (!el) continue
+        if (value !== current) {
+          scalesRef.current.set(entry.key, value)
+          el.style.setProperty('--rail-scale', value.toFixed(4))
+          el.style.setProperty('--rail-scale-inv', (1 / value).toFixed(4))
+          el.style.setProperty(
+            '--rail-label-shift',
+            `${((baseCover * (value - 1)) / 2).toFixed(2)}px`
+          )
+        }
+        const wrapper = wrapperElsRef.current.get(entry.key)
+        if (wrapper) {
+          const nextZ = value > 1.015 ? String(30 + Math.round(value * 10)) : ''
+          if (wrapper.style.zIndex !== nextZ) wrapper.style.zIndex = nextZ
+        }
+        const shiftText = `${(cumulative[i] - anchorCumulative + groupShift).toFixed(2)}px`
+        if (lastShiftRef.current.get(entry.key) !== shiftText) {
+          lastShiftRef.current.set(entry.key, shiftText)
+          el.style.setProperty('--rail-shift-y', shiftText)
+        }
+      }
+      if (moving) {
+        rafRef.current = requestAnimationFrame(tick)
+      } else {
+        lastTickRef.current = null
+      }
+    }
+    lastTickRef.current = null
+    rafRef.current = requestAnimationFrame(tick)
+  }, [])
+
+  // 选中项滚动到视口内（打开详情 / 右侧切换时同步左侧位置）
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !selectedKey || selectedIndex < 0) return
+    const viewHeight = el.clientHeight || viewportHeight
+    const itemTop = getItemTop(selectedIndex)
+    const itemHeight = BIG_ITEM_HEIGHT
+    const itemBottom = itemTop + itemHeight
+    const viewTop = el.scrollTop
+    const viewBottom = viewTop + viewHeight
+    if (itemTop >= viewTop && itemBottom <= viewBottom) return
+    const target = Math.max(
+      0,
+      Math.min(itemTop - (viewHeight - itemHeight) / 2, Math.max(0, totalHeight - viewHeight))
+    )
+    // 直接定位（不做平滑滚动）：二级菜单在打开详情 / 跨列表切换时必须立刻把选中项带进视口
+    el.scrollTop = target
+    setScrollTop(target)
+  }, [selectedKey, selectedIndex, getItemTop, viewportHeight, totalHeight])
+
+  // 搜索词变化时回到列表顶部（首次挂载不重置，保留选中项定位）
+  useEffect(() => {
+    if (lastQueryRef.current === query) return
+    lastQueryRef.current = query
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTop = 0
+    setScrollTop(0)
+  }, [query])
+
+  useEffect(() => {
+    selectedKeyRef.current = selectedKey
+    startScaleLoop()
+  }, [selectedKey, startScaleLoop])
+
+  const handleScroll = () => {
+    // 滚动事件当下就排入下一帧的放大 tick，与浏览器滚动同帧执行，避免多等一帧
+    startScaleLoop()
+    if (scrollRafRef.current !== null) return
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null
+      const el = scrollRef.current
+      if (!el) return
+      const nextTop = el.scrollTop
+      if (pointerClientYRef.current !== null) {
+        const rect = el.getBoundingClientRect()
+        const nextPointerY = pointerClientYRef.current - rect.top + nextTop
+        pointerYRef.current = nextPointerY
+        lastPointerYRef.current = nextPointerY
+      }
+      // 虚拟列表只在可见范围跨过条目边界时更新 state，滚动过程不再逐帧重渲染整个 rail
+      const viewH = viewportHeightRef.current || FALLBACK_VIEWPORT_HEIGHT
+      const nextStart = Math.max(
+        0,
+        Math.floor(Math.max(0, nextTop - RAIL_PADDING) / SMALL_ITEM_HEIGHT) - OVERSCAN
+      )
+      const nextEnd = Math.min(
+        filteredItems.length,
+        Math.ceil(Math.max(0, nextTop + viewH - RAIL_PADDING) / SMALL_ITEM_HEIGHT) + OVERSCAN + 2
+      )
+      if (`${nextStart}:${nextEnd}` !== visibleRangeRef.current) {
+        setScrollTop(nextTop)
+      }
+      startScaleLoop()
+    })
+  }
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const el = scrollRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    pointerClientYRef.current = event.clientY
+    pointerYRef.current = event.clientY - rect.top + el.scrollTop
+    startScaleLoop()
+  }
+
+  const handlePointerLeave = () => {
+    pointerClientYRef.current = null
+    pointerYRef.current = null
+    startScaleLoop()
+  }
+
+  // 用最小行高估算视口范围：选中项略高只会让实际条目更少，不会漏挂载
+  const start = Math.max(
+    0,
+    Math.floor(Math.max(0, scrollTop - RAIL_PADDING) / SMALL_ITEM_HEIGHT) - OVERSCAN
+  )
+  const end = Math.min(
+    filteredItems.length,
+    Math.ceil(Math.max(0, scrollTop + viewportHeight - RAIL_PADDING) / SMALL_ITEM_HEIGHT) +
+      OVERSCAN +
+      2
+  )
+  visibleRangeRef.current = `${start}:${end}`
+  const visibleItems = filteredItems.slice(start, end)
+  const visibleEntries = visibleItems.map((item, offset) => {
+    const index = start + offset
+    const key = getKey(item)
+    return {
+      item,
+      index,
+      key,
+      top: getItemTop(index),
+      height: getItemHeight(index),
+    }
+  })
+  visibleRef.current = visibleEntries.map(({ key, top, height }) => ({ key, top, height }))
+
+  return (
+    <nav
+      aria-label={ariaLabel}
+      className="entity-rail h-full min-h-0 w-[184px] flex-shrink-0 border-r border-[color:var(--hairline)] bg-black/[0.12]"
+    >
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        className="entity-rail-scroll h-full overflow-y-auto overflow-x-hidden overscroll-contain"
+        data-entity-rail-scroll
+      >
+        {filteredItems.length === 0 ? (
+          <p className="px-4 py-6 text-center text-[12px] text-zinc-500">
+            未找到匹配的{switchLabel}
+          </p>
+        ) : (
+          <div className="relative w-full" style={{ height: totalHeight }}>
+            {visibleEntries.map(({ item, key, top, height }) => {
+              const label = getLabel(item)
+              const active = key === selectedKey
+              const isPlaying = playingSet.has(key)
+              return (
+                <div
+                  key={key}
+                  ref={(el) => {
+                    const map = wrapperElsRef.current
+                    if (el) map.set(key, el)
+                    else map.delete(key)
+                  }}
+                  className={cn(
+                    'entity-rail-row absolute inset-x-0 flex items-center justify-center hover:z-20',
+                    active && 'z-10'
+                  )}
+                  style={{ top, height }}
+                >
+                  <button
+                    type="button"
+                    ref={(el) => {
+                      const map = itemElsRef.current
+                      if (el) {
+                        map.set(key, el)
+                        // 内联回调 ref 每次重渲染都会先收到 null 再收到同一个节点；
+                        // 只在真正的全新 DOM 节点上初始化动画变量，避免滚动刷新范围时把缩放和位移清零
+                        if (!initializedElsRef.current.has(el)) {
+                          initializedElsRef.current.add(el)
+                          scalesRef.current.set(key, 1)
+                          baseCoversRef.current.delete(key)
+                          lastShiftRef.current.set(key, '0px')
+                          el.style.setProperty('--rail-scale', '1')
+                          el.style.setProperty('--rail-scale-inv', '1')
+                          el.style.setProperty('--rail-label-shift', '0px')
+                          el.style.setProperty('--rail-shift-y', '0px')
+                          const wrapper = wrapperElsRef.current.get(key)
+                          if (wrapper) wrapper.style.zIndex = ''
+                        }
+                      } else {
+                        map.delete(key)
+                      }
+                    }}
+                    data-rail-key={key}
+                    data-rail-playing={isPlaying ? 'true' : undefined}
+                    data-rail-active={active ? 'true' : undefined}
+                    aria-label={`切换到${switchLabel} ${label}`}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => onSelect(item)}
+                    className={cn(
+                      'entity-rail-item group relative flex flex-col items-center justify-start rounded-[28px] text-center',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
+                      active
+                        ? 'h-[96px] w-[148px] gap-1 px-1 pt-1 text-white'
+                        : 'h-[78px] w-[124px] gap-1 px-1 pt-1 text-zinc-400 hover:text-zinc-100'
+                    )}
+                  >
+                    <span
+                      data-rail-cover
+                      data-rail-size={active ? 'active' : 'idle'}
+                      className={cn(
+                        'entity-rail-cover relative flex flex-shrink-0 items-center justify-center',
+                        active ? 'h-[68px] w-[68px]' : 'h-[52px] w-[52px]'
+                      )}
+                    >
+                      {renderCover(item, active)}
+                      {isPlaying && (
+                        <span
+                          aria-hidden="true"
+                          data-rail-playing-marker
+                          className={cn(
+                            'entity-rail-playing-marker absolute z-10 flex items-center justify-center rounded-full bg-[var(--surface-1)] shadow-[0_2px_6px_rgba(0,0,0,0.45)]',
+                            active ? '-right-1.5 -top-1.5 h-4 w-4' : '-right-1 -top-1 h-3 w-3'
+                          )}
+                        >
+                          <span
+                            className={cn('rounded-full', active ? 'h-2 w-2' : 'h-1.5 w-1.5')}
+                            style={{ backgroundColor: 'var(--primary-color, #fff)' }}
+                          />
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className={cn(
+                        'entity-rail-label block w-full truncate',
+                        active
+                          ? 'text-[12px] font-semibold leading-[16px] text-white'
+                          : 'text-[11px] font-medium leading-[14px]'
+                      )}
+                    >
+                      {label}
+                    </span>
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </nav>
+  )
+}

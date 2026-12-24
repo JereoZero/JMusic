@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  ArrowLeft,
   Eye,
   EyeOff,
   FolderOpen,
@@ -10,8 +11,8 @@ import {
   ListMusic,
   ListPlus,
   ListStart,
-  ListX,
   Minus,
+  MicVocal,
   Plus,
   X,
 } from 'lucide-react'
@@ -115,6 +116,148 @@ export default function SongContextMenu() {
           action()
         }
 
+        // 隐藏页右键：按需求只保留「恢复」一项，不提供播放 / 队列 / 歌单 / 喜欢等其它操作
+        if (menu.restoreOnly && hasSongs) {
+          return createPortal(
+            <div
+              ref={ref}
+              role="menu"
+              aria-label="歌曲操作"
+              style={{
+                ...surfaceVars,
+                position: 'fixed',
+                left: position?.left ?? menu.x,
+                top: position?.top ?? menu.y,
+                maxHeight: 'calc(100vh - 16px)',
+                visibility: position ? 'visible' : 'hidden',
+              }}
+              className="theme-overlay z-[120] w-52 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none overflow-y-auto animate-menu-in"
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                className={ITEM_CLASS}
+                onClick={() => run(() => void batchToggleHidden(paths, false))}
+              >
+                <Eye size={15} className="text-zinc-400 flex-shrink-0" />
+                <span>恢复{suffix}</span>
+              </button>
+            </div>,
+            document.body
+          )
+        }
+
+        // mini 模式右键兜底菜单：与原生菜单保持同一顺序——
+        // 分割线上「显示歌词 / 播放列表」，线下「加入歌单 / 在文件夹中显示 / 最小化」，返回主界面固定最底
+        if (
+          menu.onShowMiniQueue ||
+          menu.onToggleMiniLyrics ||
+          menu.onBackToMain ||
+          menu.onMinimize
+        ) {
+          return createPortal(
+            <div
+              ref={ref}
+              role="menu"
+              aria-label="mini 播放器操作"
+              style={{
+                ...surfaceVars,
+                position: 'fixed',
+                left: position?.left ?? menu.x,
+                top: position?.top ?? menu.y,
+                maxHeight: 'calc(100vh - 16px)',
+                visibility: position ? 'visible' : 'hidden',
+              }}
+              className="theme-overlay z-[120] w-52 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none overflow-y-auto animate-menu-in"
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              {menu.onToggleMiniLyrics && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={ITEM_CLASS}
+                  onClick={() => run(() => menu.onToggleMiniLyrics?.())}
+                >
+                  <MicVocal size={15} className="text-zinc-400 flex-shrink-0" />
+                  <span>{menu.miniLyricsOpen ? '关闭歌词' : '显示歌词'}</span>
+                </button>
+              )}
+              {menu.onShowMiniQueue && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={ITEM_CLASS}
+                  onClick={() => run(() => menu.onShowMiniQueue?.())}
+                >
+                  <ListMusic size={15} className="text-zinc-400 flex-shrink-0" />
+                  <span>{menu.miniQueueOpen ? '隐藏播放列表' : '显示播放列表'}</span>
+                </button>
+              )}
+              {(menu.onShowMiniQueue || menu.onToggleMiniLyrics) && (
+                <div role="separator" className="my-1 h-px bg-[color:var(--hairline)]" />
+              )}
+              {hasSongs && (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={ITEM_CLASS}
+                    onClick={(e) => {
+                      const anchor = anchorFromElement(e.currentTarget)
+                      close()
+                      openAdd(paths, anchor)
+                    }}
+                  >
+                    <Plus size={15} className="text-zinc-400 flex-shrink-0" />
+                    <span>加入歌单</span>
+                  </button>
+                </>
+              )}
+              {hasSongs && count === 1 && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={ITEM_CLASS}
+                  onClick={() =>
+                    run(() => {
+                      void api.revealSongInFolder(paths[0]).catch((err) => {
+                        toast.error(err instanceof Error ? err.message : '无法打开所在文件夹')
+                      })
+                    })
+                  }
+                >
+                  <FolderOpen size={15} className="text-zinc-400 flex-shrink-0" />
+                  <span>{revealLabel}</span>
+                </button>
+              )}
+              {menu.onMinimize && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={ITEM_CLASS}
+                  onClick={() => run(() => menu.onMinimize?.())}
+                >
+                  <Minus size={15} className="text-zinc-400 flex-shrink-0" />
+                  <span>最小化</span>
+                </button>
+              )}
+              {menu.onBackToMain && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={ITEM_CLASS}
+                  onClick={() => run(() => menu.onBackToMain?.())}
+                >
+                  <ArrowLeft size={15} className="text-zinc-400 flex-shrink-0" />
+                  <span>返回主界面</span>
+                </button>
+              )}
+            </div>,
+            document.body
+          )
+        }
+
         return createPortal(
           <div
             ref={ref}
@@ -128,7 +271,7 @@ export default function SongContextMenu() {
               maxHeight: 'calc(100vh - 16px)',
               visibility: position ? 'visible' : 'hidden',
             }}
-            className="z-[120] w-52 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none overflow-y-auto animate-menu-in"
+            className="theme-overlay z-[120] w-52 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none overflow-y-auto animate-menu-in"
             onContextMenu={(e) => e.preventDefault()}
           >
             {hasSongs && (
@@ -159,9 +302,9 @@ export default function SongContextMenu() {
                   type="button"
                   role="menuitem"
                   className={ITEM_CLASS}
-                  onClick={() => {
-                    // 菜单自身即将卸载，先取它的位置，浮层贴着菜单弹出
-                    const anchor = anchorFromElement(ref.current)
+                  onClick={(e) => {
+                    // 浮层贴到被点击的「加入歌单」菜单项，而不是整个右键菜单的矩形（会离鼠标很远）
+                    const anchor = anchorFromElement(e.currentTarget)
                     close()
                     openAdd(paths, anchor)
                   }}
@@ -292,42 +435,6 @@ export default function SongContextMenu() {
                     </button>
                   </>
                 )}
-              </>
-            )}
-
-            {menu.onToggleMiniQueue && (
-              <>
-                {hasSongs && <div className={SEPARATOR_CLASS} role="separator" />}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={ITEM_CLASS}
-                  onClick={() => run(() => menu.onToggleMiniQueue?.())}
-                >
-                  {menu.miniQueueOpen ? (
-                    <ListX size={15} className="text-zinc-400 flex-shrink-0" />
-                  ) : (
-                    <ListMusic size={15} className="text-zinc-400 flex-shrink-0" />
-                  )}
-                  <span>{menu.miniQueueOpen ? '隐藏正在播放列表' : '显示正在播放列表'}</span>
-                </button>
-              </>
-            )}
-
-            {menu.onMinimize && (
-              <>
-                {hasSongs && !menu.onToggleMiniQueue && (
-                  <div className={SEPARATOR_CLASS} role="separator" />
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={ITEM_CLASS}
-                  onClick={() => run(() => menu.onMinimize?.())}
-                >
-                  <Minus size={15} className="text-zinc-400 flex-shrink-0" />
-                  <span>最小化</span>
-                </button>
               </>
             )}
           </div>,

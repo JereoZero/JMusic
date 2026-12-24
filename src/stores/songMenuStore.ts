@@ -15,9 +15,18 @@ export interface SongMenuState {
   onRemoveFromPlaylist?: (paths: string[]) => void
   /** mini 模式提供：标题栏隐藏后，在右键菜单底部追加「最小化」 */
   onMinimize?: () => void
-  /** mini 模式提供：显示 / 隐藏专辑底部的「正在播放」列表 */
-  onToggleMiniQueue?: () => void
+  /** mini 模式提供：返回主界面 */
+  onBackToMain?: () => void
+  /** mini 模式提供：显示专辑底部的「正在播放列表」 */
+  onShowMiniQueue?: () => void
+  /** mini 模式提供：切换专辑底部歌词浮层（显示歌词 / 关闭歌词） */
+  onToggleMiniLyrics?: () => void
+  /** mini 模式提供：当前歌词浮层是否已展开，用于决定菜单文案 */
+  miniLyricsOpen?: boolean
+  /** mini 模式提供：当前正在播放列表面板是否已展开，用于决定菜单文案 */
   miniQueueOpen?: boolean
+  /** 隐藏页右键：只保留「恢复」，不显示播放 / 队列 / 歌单 / 喜欢等完整菜单 */
+  restoreOnly?: boolean
 }
 
 interface SongMenuStore {
@@ -35,7 +44,8 @@ export const useSongMenuStore = create<SongMenuStore>((set) => ({
   propertiesSong: null,
   open: (menu) => {
     // 正常列表菜单必须有歌曲；mini 模式无歌曲时仍可弹出仅含「最小化 / 正在播放列表」的菜单
-    if (menu.songs.length === 0 && !menu.onMinimize && !menu.onToggleMiniQueue) return
+    if (menu.songs.length === 0 && !menu.onMinimize && !menu.onShowMiniQueue && !menu.onBackToMain)
+      return
     set({ menu })
   },
   close: () => set({ menu: null }),

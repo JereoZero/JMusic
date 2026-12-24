@@ -1,10 +1,12 @@
 import { create } from 'zustand'
+import type { ViewType } from '../types'
 
-/** 跨视图跳转目标：专辑详情 / 歌手详情 / 歌单详情 */
+/** 跨视图跳转目标：专辑详情 / 歌手详情 / 歌单详情 / 顶层视图 */
 export type EntityNavTarget =
-  | { type: 'album'; key: string }
-  | { type: 'artist'; key: string }
-  | { type: 'playlist'; id: string }
+  | { type: 'album'; key: string; locateCurrent?: boolean }
+  | { type: 'artist'; key: string; locateCurrent?: boolean }
+  | { type: 'playlist'; id: string; locateCurrent?: boolean }
+  | { type: 'view'; view: ViewType; locateCurrent?: boolean }
   | { type: 'browse'; mode: 'albums' | 'artists' }
 
 interface EntityNavState {

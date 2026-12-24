@@ -51,6 +51,8 @@ interface LibraryStore {
     options?: { silent?: boolean }
   ) => Promise<void>
   batchToggleHidden: (paths: string[], hidden: boolean) => Promise<void>
+  /** 静默取消隐藏指定路径（只处理确实处于隐藏状态的歌曲）；加入歌单等场景自动恢复显示 */
+  unhidePathsSilently: (paths: string[]) => Promise<number>
   clearError: () => void
 }
 
@@ -259,8 +261,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
 
   // `unhideWhenLiked`：喜欢列表会过滤掉隐藏歌曲，因此对隐藏歌曲点喜欢时
   // 必须同时取消隐藏，否则用户点了爱心却在「我喜欢」里看不到。
-  // 隐藏列表、播放底栏都传 true —— 对未隐藏的歌曲无任何影响。
-  toggleLike: async (path: string, unhideWhenLiked = false) => {
+  // 默认开启：任何入口喜欢隐藏歌曲都会自动恢复显示；对未隐藏的歌曲无任何影响。
+  toggleLike: async (path: string, unhideWhenLiked = true) => {
     // per-path 串行化：避免乐观更新+回滚在交叉执行时基于错误的当前值回滚
     return mutex(path, async () => {
       const { likedPaths, hiddenPaths } = get()
@@ -391,26 +393,52 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   batchToggleLike: async (paths, liked, options) => {
     if (paths.length === 0) return
     log('批量喜欢', `${liked ? '添加' : '取消'} ${paths.length} 首`)
-    // 乐观更新
+    // 乐观更新：喜欢隐藏歌曲时一并取消隐藏（否则「我喜欢」列表过滤后看不到它）
+    const currentHidden = get().hiddenPaths
+    const hiddenTargets = liked ? paths.filter((p) => currentHidden.has(p)) : []
     const newLikedPaths = new Set(get().likedPaths)
     paths.forEach((p) => {
       if (liked) newLikedPaths.add(p)
       else newLikedPaths.delete(p)
     })
-    set({ likedPaths: newLikedPaths })
+    const newHiddenPaths = new Set(currentHidden)
+    hiddenTargets.forEach((p) => newHiddenPaths.delete(p))
+    set(
+      hiddenTargets.length > 0
+        ? { likedPaths: newLikedPaths, hiddenPaths: newHiddenPaths }
+        : { likedPaths: newLikedPaths }
+    )
 
     // H1+M3 修复：用 per-path mutex 串行化避免与单首 toggleLike 竞态；
     // 用 allSettled 等所有请求完成后再决定回滚，避免 in-flight 请求与 fetchLikedPaths 竞态
-    const results = await Promise.allSettled(
-      paths.map((p) => mutex(p, () => api.toggleLike(p, liked)))
-    )
-    const failed = results.filter((r) => r.status === 'rejected')
+    let unhideFailed = false
+    const [likeResults, unhideResult] = await Promise.all([
+      Promise.allSettled(paths.map((p) => mutex(p, () => api.toggleLike(p, liked)))),
+      hiddenTargets.length > 0
+        ? mutex('__batch_unhide__', () => api.unhideSongsBatch(hiddenTargets)).then(
+            () => null,
+            () => new Error('unhide failed')
+          )
+        : Promise.resolve(null),
+    ])
+    if (unhideResult) {
+      unhideFailed = true
+      await get().fetchHiddenPaths()
+      log('批量喜欢自动恢复失败', `${hiddenTargets.length} 首`, unhideResult.message)
+    } else if (hiddenTargets.length > 0) {
+      log('喜欢隐藏歌曲自动恢复', `${hiddenTargets.length} 首`)
+    }
+    const failed = likeResults.filter((r) => r.status === 'rejected')
     if (failed.length > 0) {
       await get().fetchLikedPaths()
       log('批量喜欢部分失败', `${failed.length}/${paths.length}`)
       toast.error(`部分失败 ${failed.length}/${paths.length}`)
     } else if (!options?.silent) {
-      toast.success(`已${liked ? '添加' : '取消'}喜欢 ${paths.length} 首`)
+      toast.success(
+        hiddenTargets.length > 0 && !unhideFailed
+          ? `已${liked ? '添加' : '取消'}喜欢 ${paths.length} 首，并恢复 ${hiddenTargets.length} 首隐藏歌曲`
+          : `已${liked ? '添加' : '取消'}喜欢 ${paths.length} 首`
+      )
     }
   },
 
@@ -448,6 +476,29 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const message = error instanceof Error ? error.message : '批量操作失败'
       log('批量隐藏失败', message)
       toast.error(message)
+    }
+  },
+
+  unhidePathsSilently: async (paths) => {
+    const hidden = get().hiddenPaths
+    const targets = Array.from(new Set(paths.filter((p) => hidden.has(p))))
+    if (targets.length === 0) return 0
+    try {
+      await api.unhideSongsBatch(targets)
+      set((state) => {
+        const next = new Set(state.hiddenPaths)
+        targets.forEach((p) => next.delete(p))
+        return { hiddenPaths: next }
+      })
+      log('自动恢复隐藏歌曲', `${targets.length} 首`)
+      return targets.length
+    } catch (error) {
+      log(
+        '自动恢复隐藏歌曲失败',
+        `${targets.length} 首`,
+        error instanceof Error ? error.message : String(error)
+      )
+      return 0
     }
   },
 }))

@@ -31,6 +31,7 @@ const { mockApi } = vi.hoisted(() => ({
     getPlayHistory: vi.fn().mockResolvedValue([]),
     getLastPlayedSong: vi.fn().mockResolvedValue(null),
     updateMediaSession: vi.fn(),
+    setNowPlayingTitle: vi.fn(),
     // 新增：系统媒体控制 / Gapless / 外部文件
     updateMediaControls: vi.fn().mockResolvedValue(undefined),
     clearMediaControls: vi.fn().mockResolvedValue(undefined),
@@ -217,21 +218,8 @@ describe('playerStore - playSong', () => {
   })
 })
 
-describe('playerStore - 进度循环（0 时长曲目）', () => {
-  let frames: FrameRequestCallback[]
-
+describe('playerStore - 进度事件驱动（无 rAF 循环）', () => {
   beforeEach(() => {
-    // 手动驱动 rAF，便于断言「是否还在继续调度」
-    frames = []
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      frames.push(cb)
-      return frames.length
-    })
-    vi.stubGlobal('cancelAnimationFrame', () => {})
-
-    // animationFrameId 是模块级变量，会被前序测试遗留的非 null 值污染，
-    // 导致 startProgressTimer() 提前返回。destroy() 内部调用 resetModuleState()
-    // → stopProgressTimer() 将其置空，是唯一可用的公开重置入口。
     usePlayerStore.getState().destroy()
     usePlayerStore.setState({
       currentSong: null,
@@ -240,61 +228,37 @@ describe('playerStore - 进度循环（0 时长曲目）', () => {
       duration: 0,
     })
     vi.clearAllMocks()
-    frames = []
   })
 
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  /** 消费当前已排队的帧，返回实际执行的帧数 */
-  function flushFrames(max = 5) {
-    let ran = 0
-    while (frames.length && ran < max) {
-      const cb = frames.shift()!
-      cb(performance.now())
-      ran++
-    }
-    return ran
-  }
-
-  it('duration 为 0 时停止调度，不再 rAF 空转', async () => {
-    await usePlayerStore.getState().playSong(createMockSong({ duration: 0 }))
-    expect(frames.length).toBe(1) // playSong 启动了进度循环
-
-    flushFrames()
-    // 修复前：每帧都重新 requestAnimationFrame，会不断有新帧排队
-    expect(frames.length).toBe(0)
-  })
-
-  it('duration 正常时持续调度以推进进度', async () => {
+  it('playSong 不再启动 requestAnimationFrame 进度循环', async () => {
+    const raf = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', raf)
     await usePlayerStore.getState().playSong(createMockSong({ duration: 180 }))
-    expect(frames.length).toBe(1)
-
-    flushFrames()
-    expect(frames.length).toBe(1) // 仍在继续调度下一帧
+    expect(raf).not.toHaveBeenCalled()
   })
 
-  it('setState 节流期间进度仍按真实时间推进，而非每 100ms 只走一帧', async () => {
-    // 回归：旧实现每帧用「被 100ms 节流的 store.currentTime + 单帧 delta」计算，
-    // 进度每 100ms 只前进约 16ms（约 1/6 速度），只能靠后端 250ms 校准事件拉回
-    let fakeNow = 1000
-    vi.stubGlobal('performance', { now: () => fakeNow })
+  it('playback_progress 事件直接更新 currentTime 与 duration', async () => {
+    const listeners = new Map<string, (event: { payload: unknown }) => void>()
+    const { listen } = await import('@tauri-apps/api/event')
+    vi.mocked(listen).mockImplementation((event, cb) => {
+      listeners.set(event, cb as unknown as (e: { payload: unknown }) => void)
+      return Promise.resolve(() => {})
+    })
 
+    mockApi.takePendingOpenFiles.mockResolvedValue([])
+    usePlayerStore.getState().destroy()
+    usePlayerStore.getState().initEventListeners()
     await usePlayerStore.getState().playSong(createMockSong({ duration: 180 }))
-    expect(frames.length).toBe(1)
 
-    // 模拟 12 帧 × 20ms = 240ms 的真实时间流逝
-    for (let i = 0; i < 12; i++) {
-      fakeNow += 20
-      const cb = frames.shift()
-      expect(cb).toBeDefined()
-      cb!(fakeNow)
-    }
+    listeners.get('playback_progress')?.({ payload: { position: 12.5, duration: 180 } })
+    expect(usePlayerStore.getState().currentTime).toBe(12.5)
 
-    const time = usePlayerStore.getState().currentTime
-    expect(time).toBeGreaterThanOrEqual(0.2)
-    expect(time).toBeLessThanOrEqual(0.24)
+    // 暂停期间事件不覆盖当前位置
+    usePlayerStore.setState({ isPlaying: false })
+    listeners.get('playback_progress')?.({ payload: { position: 13, duration: 180 } })
+    expect(usePlayerStore.getState().currentTime).toBe(12.5)
+
+    usePlayerStore.getState().destroy()
   })
 })
 

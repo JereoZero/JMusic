@@ -157,6 +157,59 @@ describe('libraryStore', () => {
     })
   })
 
+  describe('隐藏歌曲被喜欢自动恢复显示', () => {
+    it('批量喜欢隐藏歌曲时同时取消隐藏并更新 hiddenPaths', async () => {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const invokeMock = vi.mocked(invoke)
+      const calls: Array<{ cmd: string; args?: unknown }> = []
+      invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+        calls.push({ cmd, args })
+        return { success: true, data: null } as never
+      })
+
+      const { useLibraryStore } = await import('../libraryStore')
+      const hiddenA = '/music/hidden-a.mp3'
+      const visibleB = '/music/visible-b.mp3'
+      useLibraryStore.setState({
+        hiddenPaths: new Set([hiddenA]),
+        likedPaths: new Set(),
+      })
+
+      await useLibraryStore.getState().batchToggleLike([hiddenA, visibleB], true, {
+        silent: true,
+      })
+
+      expect(calls.filter((c) => c.cmd === 'unhide_songs_batch')).toHaveLength(1)
+      expect(calls.find((c) => c.cmd === 'unhide_songs_batch')?.args).toEqual({
+        paths: [hiddenA],
+      })
+      expect(useLibraryStore.getState().hiddenPaths.has(hiddenA)).toBe(false)
+      expect(useLibraryStore.getState().likedPaths.has(hiddenA)).toBe(true)
+      expect(useLibraryStore.getState().likedPaths.has(visibleB)).toBe(true)
+    })
+
+    it('unhidePathsSilently 只恢复隐藏路径，未隐藏路径不触发请求', async () => {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const invokeMock = vi.mocked(invoke)
+      invokeMock.mockClear()
+      invokeMock.mockImplementation(async () => ({ success: true, data: 1 }) as never)
+
+      const { useLibraryStore } = await import('../libraryStore')
+      const hidden = '/music/hidden-playlist.mp3'
+      useLibraryStore.setState({ hiddenPaths: new Set([hidden]) })
+
+      const restored = await useLibraryStore
+        .getState()
+        .unhidePathsSilently([hidden, '/music/visible.mp3'])
+
+      expect(restored).toBe(1)
+      expect(invokeMock).toHaveBeenCalledWith('unhide_songs_batch', {
+        paths: [hidden],
+      })
+      expect(useLibraryStore.getState().hiddenPaths.has(hidden)).toBe(false)
+    })
+  })
+
   describe('per-path 串行化并发保护', () => {
     it('同一 path 连续 toggleLike 应串行切换（非竞态）', async () => {
       const { invoke } = await import('@tauri-apps/api/core')

@@ -68,6 +68,7 @@ function PlaybackControls({
           }}
           aria-label={meta.label}
         >
+          <span aria-hidden="true" className="hit-proxy [--hit-expand:2px]" />
           <PlayModeIcon mode={playMode} size={16} />
         </button>
       </Tooltip>
@@ -81,6 +82,7 @@ function PlaybackControls({
           className={cn(ICON_BTN, flashClass('prev'))}
           aria-label="上一首"
         >
+          <span aria-hidden="true" className="hit-proxy [--hit-expand:2px]" />
           <SkipBack size={19} />
         </button>
       </Tooltip>
@@ -121,6 +123,7 @@ function PlaybackControls({
           className={cn(ICON_BTN, flashClass('next'))}
           aria-label="下一首"
         >
+          <span aria-hidden="true" className="hit-proxy [--hit-expand:2px]" />
           <SkipForward size={19} />
         </button>
       </Tooltip>

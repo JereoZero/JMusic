@@ -189,7 +189,7 @@ export default function PlaylistPickerPopover() {
         maxHeight: `${position?.maxHeight ?? Math.max(120, (typeof window !== 'undefined' ? window.innerHeight : 800) - 16)}px`,
         visibility: position ? 'visible' : 'hidden',
       }}
-      className="z-[110] p-2.5 overflow-y-auto overscroll-contain rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-card-in"
+      className="theme-overlay z-[110] p-2.5 overflow-y-auto overscroll-contain rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-card-in"
       onContextMenu={(e) => e.preventDefault()}
     >
       <div className="flex items-center justify-between gap-3 px-1 pb-1.5">
@@ -200,7 +200,7 @@ export default function PlaylistPickerPopover() {
           <button
             type="button"
             onClick={close}
-            className="m3-state p-1 rounded-full text-zinc-500 hover:text-white flex-shrink-0"
+            className="hit-expand m3-state p-1 rounded-full text-zinc-500 hover:text-white flex-shrink-0"
             aria-label="关闭"
           >
             <X size={14} />
@@ -214,7 +214,11 @@ export default function PlaylistPickerPopover() {
           onClose={close}
         />
       ) : (
-        <AddToPlaylistPanel paths={dialog.paths} onClose={close} />
+        <AddToPlaylistPanel
+          paths={dialog.paths}
+          onClose={close}
+          initialCreating={Boolean(dialog.startCreating)}
+        />
       )}
     </div>,
     document.body

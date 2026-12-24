@@ -6,25 +6,22 @@ import { usePlayerStore } from '../stores/playerStore'
 import { usePlayQueueStore } from '../stores/playQueueStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import type { AnchorRect } from '../utils/anchor'
 import { useEntityNavStore } from '../stores/entityNavStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { getOnPrimary } from '../config/themes'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import Tooltip from '../components/Tooltip'
+import VirtualCoverGrid, { type VirtualCoverGridHandle } from '../components/VirtualCoverGrid'
 import NowPlayingButton from '../components/NowPlayingButton'
 import PlayAllSplitButton from '../components/PlayAllSplitButton'
+import EntityRail from '../components/EntityRail'
 import ArtistContextMenu, { type ArtistContextMenuState } from '../components/ArtistContextMenu'
 import AlbumContextMenu, { type AlbumContextMenuState } from '../components/AlbumContextMenu'
 import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
-import {
-  LOCATE_CURRENT_EVENT,
-  useDebouncedValue,
-  useInView,
-  usePersistedSearch,
-  useSongSort,
-} from '../hooks'
+import { LOCATE_CURRENT_EVENT, useDebouncedValue, usePersistedSearch, useSongSort } from '../hooks'
 import { useSongCover } from '../hooks/useSongCover'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { useArtistAvatar } from '../hooks/useArtistAvatar'
@@ -45,6 +42,7 @@ import {
   filterArtists,
   groupSongsByArtist,
   parseArtists,
+  songBelongsToArtist,
   sortArtists,
   type Artist,
   type ArtistSortKey,
@@ -80,6 +78,7 @@ const CoverArt = memo(function CoverArt({
   fallbackIcon,
   className,
   eager = false,
+  preload = false,
   artistName,
   customCoverSongPath,
 }: {
@@ -87,6 +86,8 @@ const CoverArt = memo(function CoverArt({
   fallbackIcon: React.ReactNode
   className?: string
   eager?: boolean
+  /** 虚拟网格中位于视口附近时提前加载封面 / 头像 */
+  preload?: boolean
   /**
    * 传入歌手名时优先加载歌手头像（在线歌手图 + 本地缓存）；
    * 在线图未匹配 / 离线 / 加载中时回退到之前的专辑封面，再没有才显示占位图标。
@@ -98,25 +99,30 @@ const CoverArt = memo(function CoverArt({
    */
   customCoverSongPath?: string
 }) {
-  const { ref, inView } = useInView<HTMLDivElement>()
-  const enabled = eager || inView
+  const enabled = eager || preload
   const hasCustomCover = Boolean(customCoverSongPath)
   // 专辑封面始终作为兜底加载：在线歌手图缺图时无缝沿用旧版专辑图，不出现空白/首字占位
   const { cover } = useSongCover(song.path, 'xlarge', enabled)
+  // 二级菜单已经缓存 200px 的 large 封面：详情 512px 还在加载时先用它兜底，避免切图先空一拍
+  const { cover: previewCover } = useSongCover(song.path, 'large', false)
+  const displayCover = cover ?? previewCover
   const { cover: customCover } = useSongCover(
     customCoverSongPath,
     'xlarge',
     enabled && hasCustomCover
   )
   const { avatar } = useArtistAvatar(artistName, enabled && !hasCustomCover)
-  const image = hasCustomCover ? (customCover ?? cover) : ((artistName ? avatar : null) ?? cover)
+  const image = hasCustomCover
+    ? (customCover ?? displayCover)
+    : ((artistName ? avatar : null) ?? displayCover)
 
   return (
-    <div ref={ref} className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
+    <div className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
       {image ? (
         <img
           src={`data:image/jpeg;base64,${image}`}
           alt=""
+          decoding="async"
           className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]"
           draggable={false}
         />
@@ -132,6 +138,91 @@ const CoverArt = memo(function CoverArt({
         </div>
       )}
     </div>
+  )
+})
+
+const railAlbumKey = (album: Album) => album.key
+const railAlbumLabel = (album: Album) => album.name
+const railArtistKey = (artist: Artist) => artist.key
+const railArtistLabel = (artist: Artist) => artist.name
+
+/** 二级菜单（左侧封面栏）：专辑方图；外层容器决定小 / 大尺寸，选中时只在封面边缘加主色描边 */
+const RailAlbumCover = memo(function RailAlbumCover({
+  album,
+  active,
+}: {
+  album: Album
+  active: boolean
+}) {
+  const { cover } = useSongCover(album.coverSong.path, 'large', true)
+  return (
+    <span
+      className={cn(
+        'flex h-full w-full items-center justify-center overflow-hidden rounded-[22%] border border-[color:var(--hairline)] bg-[var(--surface-2)]',
+        active && 'border-transparent'
+      )}
+      style={active ? { boxShadow: '0 0 0 2px var(--primary-color, #fff)' } : undefined}
+    >
+      {cover ? (
+        <img
+          src={`data:image/jpeg;base64,${cover}`}
+          alt=""
+          decoding="async"
+          className="h-full w-full object-cover"
+          draggable={false}
+        />
+      ) : (
+        <Disc3
+          className="h-[42%] w-[42%]"
+          strokeWidth={1.5}
+          style={{ color: 'var(--on-primary-container)' }}
+          aria-hidden="true"
+        />
+      )}
+    </span>
+  )
+})
+
+/** 二级菜单（左侧封面栏）：歌手圆形头像，自定义封面优先，缺图回退专辑封面 */
+const RailArtistCover = memo(function RailArtistCover({
+  artist,
+  customCoverSongPath,
+  active,
+}: {
+  artist: Artist
+  customCoverSongPath?: string
+  active: boolean
+}) {
+  const hasCustomCover = Boolean(customCoverSongPath)
+  const { cover } = useSongCover(artist.coverSong.path, 'large', true)
+  const { cover: customCover } = useSongCover(customCoverSongPath, 'large', hasCustomCover)
+  const { avatar } = useArtistAvatar(artist.name, !hasCustomCover)
+  const image = hasCustomCover ? (customCover ?? cover) : (avatar ?? cover)
+  return (
+    <span
+      className={cn(
+        'flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-[color:var(--hairline)] bg-[var(--surface-2)]',
+        active && 'border-transparent'
+      )}
+      style={active ? { boxShadow: '0 0 0 2px var(--primary-color, #fff)' } : undefined}
+    >
+      {image ? (
+        <img
+          src={`data:image/jpeg;base64,${image}`}
+          alt=""
+          decoding="async"
+          className="h-full w-full object-cover"
+          draggable={false}
+        />
+      ) : (
+        <Users
+          className="h-[42%] w-[42%]"
+          strokeWidth={1.5}
+          style={{ color: 'var(--on-primary-container)' }}
+          aria-hidden="true"
+        />
+      )}
+    </span>
   )
 })
 
@@ -152,6 +243,8 @@ interface CoverCardProps {
   artistName?: string
   /** 歌手自定义头像封面曲目路径（用专辑封面替换头像） */
   customCoverSongPath?: string
+  /** 虚拟网格中位于视口附近时提前加载封面 / 头像 */
+  preload?: boolean
   /** 卡片右键菜单（歌手 / 专辑） */
   onContextMenu?: (e: React.MouseEvent<HTMLDivElement>) => void
   /** 歌手卡用圆形头像，与专辑卡的圆角方图区分开 */
@@ -174,6 +267,7 @@ const CoverCard = memo(function CoverCard({
   fallbackIcon,
   artistName,
   customCoverSongPath,
+  preload = false,
   onContextMenu,
   round,
   isCurrent,
@@ -200,6 +294,7 @@ const CoverCard = memo(function CoverCard({
           fallbackIcon={fallbackIcon}
           artistName={artistName}
           customCoverSongPath={customCoverSongPath}
+          preload={preload}
           className={cn(
             'aspect-square w-full',
             shapeClass,
@@ -238,7 +333,7 @@ const CoverCard = memo(function CoverCard({
 
       <div className={cn('mt-2.5', round && 'text-center')}>
         <p
-          className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words"
+          className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words min-h-[36px]"
           title={title}
         >
           {title}
@@ -390,6 +485,13 @@ interface DetailProps {
   source: 'album' | 'artist'
   sourceKey: string
   emptyTitle: string
+  /** 搜索词变化时通知外层，让左侧二级菜单同步过滤（可搜到其他歌手 / 专辑） */
+  onSearchQueryChange?: (query: string) => void
+  /** 「正在播放」按钮点击：默认定位本详情曲目；外层传入后可按当前播放实体切换二级菜单 */
+  onLocateCurrentClick?: () => void
+  /** 跨视图跳转后延迟定位当前歌曲（等详情与列表挂载完成后执行） */
+  locateRequest?: { seq: number; path: string } | null
+  onLocateHandled?: (seq: number) => void
 }
 
 /** 专辑详情与歌手详情共用的版式：信息头 + 曲目列表 */
@@ -417,6 +519,10 @@ function EntityDetail({
   source,
   sourceKey,
   emptyTitle,
+  onSearchQueryChange,
+  onLocateCurrentClick,
+  locateRequest,
+  onLocateHandled,
 }: DetailProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const playSong = usePlayerStore((s) => s.playSong)
@@ -426,9 +532,20 @@ function EntityDetail({
     eyebrow === '专辑' ? '当前播放的歌曲不在该专辑中' : '当前播放的歌曲不在该歌手名下'
   )
 
+  // 跨视图右键「正在播放」跳转：详情挂载且列表渲染完成后执行定位
+  useEffect(() => {
+    if (!locateRequest) return
+    locateCurrent()
+    onLocateHandled?.(locateRequest.seq)
+  }, [locateRequest, locateCurrent, onLocateHandled])
+
   const [searchInput, setSearchInput] = usePersistedSearch(`entity-search:${source}:${sourceKey}`)
   const searchQuery = useDebouncedValue(searchInput, 300)
   const filteredSongs = useMemo(() => filterByQuery(songs, searchQuery), [songs, searchQuery])
+
+  useEffect(() => {
+    onSearchQueryChange?.(searchQuery)
+  }, [searchQuery, onSearchQueryChange])
 
   const {
     sortedItems,
@@ -488,7 +605,7 @@ function EntityDetail({
         <span className="eyebrow">{eyebrow}</span>
         <div className="ml-auto flex items-center gap-2 min-w-0">
           {/* 与其他视图标题栏一致：非紧凑「正在播放」按钮放在搜索框左侧 */}
-          <NowPlayingButton onClick={locateCurrent} tooltip="定位到正在播放的歌曲" />
+          <NowPlayingButton onClick={onLocateCurrentClick ?? locateCurrent} />
           <div className="view-search-surface relative group min-w-0" style={searchSurfaceVars}>
             <Search
               className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
@@ -704,6 +821,7 @@ export default function AlbumsView() {
   const [artistSort, setArtistSort] = useState<ArtistSortKey>('count')
   const [selectedAlbumKey, setSelectedAlbumKey] = useState<string | null>(null)
   const [selectedArtistKey, setSelectedArtistKey] = useState<string | null>(null)
+  const [railSearchQuery, setRailSearchQuery] = useState('')
   // 专辑浏览时按歌手筛选（由歌手详情「N 张专辑」进入）；null 表示显示全部专辑
   const [artistAlbumFilterKey, setArtistAlbumFilterKey] = useState<string | null>(null)
   const [artistMenu, setArtistMenu] = useState<ArtistContextMenuState | null>(null)
@@ -714,7 +832,17 @@ export default function AlbumsView() {
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const [locatedKey, setLocatedKey] = useState<string | null>(null)
   const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const gridRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<VirtualCoverGridHandle>(null)
+  const [locateRequest, setLocateRequest] = useState<{ seq: number; path: string } | null>(null)
+  const locateRequestSeqRef = useRef(0)
+
+  const requestLocateCurrentSong = useCallback((path: string) => {
+    locateRequestSeqRef.current += 1
+    setLocateRequest({ seq: locateRequestSeqRef.current, path })
+  }, [])
+  const handleLocateHandled = useCallback((seq: number) => {
+    setLocateRequest((prev) => (prev?.seq === seq ? null : prev))
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -772,6 +900,13 @@ export default function AlbumsView() {
     () => sortArtists(filterArtists(artists, artistSearchQuery), artistSort),
     [artists, artistSearchQuery, artistSort]
   )
+  // 二级菜单不受列表搜索词影响（搜索「周」后菜单仍可切到其他歌手 / 专辑）；
+  // 专辑菜单保留「按歌手筛选」上下文，进入某歌手专辑列表时只列该歌手的专辑。
+  const railAlbums = useMemo(
+    () => sortAlbums(albumCandidates, albumSort),
+    [albumCandidates, albumSort]
+  )
+  const railArtists = useMemo(() => sortArtists(artists, artistSort), [artists, artistSort])
 
   const selectedAlbum = selectedAlbumKey
     ? (albums.find((album) => album.key === selectedAlbumKey) ?? null)
@@ -793,6 +928,21 @@ export default function AlbumsView() {
     [artistCovers]
   )
   const selectedArtistCoverSongPath = selectedArtist ? customCoverSongOf(selectedArtist) : undefined
+  // 稳定 renderCover 引用，配合 memo 化的 RailAlbumCover / RailArtistCover，选中切换时不重渲染未变化行
+  const renderAlbumRailCover = useCallback(
+    (album: Album, active: boolean) => <RailAlbumCover album={album} active={active} />,
+    []
+  )
+  const renderArtistRailCover = useCallback(
+    (artist: Artist, active: boolean) => (
+      <RailArtistCover
+        artist={artist}
+        customCoverSongPath={customCoverSongOf(artist)}
+        active={active}
+      />
+    ),
+    [customCoverSongOf]
+  )
 
   const closeArtistMenu = useCallback(() => setArtistMenu(null), [])
   const openArtistMenu = useCallback((artist: Artist, e: React.MouseEvent) => {
@@ -826,9 +976,12 @@ export default function AlbumsView() {
     usePlayQueueStore.getState().addBatchToQueue(songs)
     toast.success(`已添加 ${songs.length} 首到播放队列`)
   }, [])
-  const handleAddSongsToPlaylist = useCallback((songs: Song[]) => {
+  const handleAddSongsToPlaylist = useCallback((songs: Song[], anchor?: AnchorRect) => {
     if (songs.length === 0) return
-    usePlaylistDialogStore.getState().openAdd(songs.map((song) => song.path))
+    usePlaylistDialogStore.getState().openAdd(
+      songs.map((song) => song.path),
+      anchor
+    )
   }, [])
   const handleHideSongs = useCallback(
     (songs: Song[]) => {
@@ -847,7 +1000,7 @@ export default function AlbumsView() {
       onClose={closeArtistMenu}
       onPlayAll={(artist) => handlePlayEntitySongs(artist.songs, 'artist', artist.key)}
       onAddToQueue={(artist) => handleAddSongsToQueue(artist.songs)}
-      onAddToPlaylist={(artist) => handleAddSongsToPlaylist(artist.songs)}
+      onAddToPlaylist={(artist, anchor) => handleAddSongsToPlaylist(artist.songs, anchor)}
       onChooseCover={handleChooseArtistCover}
       onHide={(artist) => handleHideSongs(artist.songs)}
     />
@@ -858,7 +1011,7 @@ export default function AlbumsView() {
       onClose={closeAlbumMenu}
       onPlayAll={(album) => handlePlayEntitySongs(album.songs, 'album', album.key)}
       onAddToQueue={(album) => handleAddSongsToQueue(album.songs)}
-      onAddToPlaylist={(album) => handleAddSongsToPlaylist(album.songs)}
+      onAddToPlaylist={(album, anchor) => handleAddSongsToPlaylist(album.songs, anchor)}
       onHide={(album) => handleHideSongs(album.songs)}
     />
   )
@@ -875,6 +1028,10 @@ export default function AlbumsView() {
   const currentArtistKeys = useMemo(
     () => (currentSong ? artistKeysOfSong(currentSong) : []),
     [currentSong]
+  )
+  const currentAlbumKeys = useMemo(
+    () => (currentAlbumKey ? [currentAlbumKey] : []),
+    [currentAlbumKey]
   )
 
   const handleModeChange = useCallback((next: BrowseMode) => {
@@ -895,10 +1052,18 @@ export default function AlbumsView() {
       setSelectedArtistKey(null)
       setSelectedAlbumKey(entityNavRequest.key)
       handleModeChange('albums')
+      if (entityNavRequest.locateCurrent) {
+        const playing = usePlayerStore.getState().currentSong
+        if (playing) requestLocateCurrentSong(playing.path)
+      }
     } else if (entityNavRequest.type === 'artist') {
       setSelectedAlbumKey(null)
       setSelectedArtistKey(entityNavRequest.key)
       handleModeChange('artists')
+      if (entityNavRequest.locateCurrent) {
+        const playing = usePlayerStore.getState().currentSong
+        if (playing) requestLocateCurrentSong(playing.path)
+      }
     } else if (entityNavRequest.type === 'browse') {
       setSelectedAlbumKey(null)
       setSelectedArtistKey(null)
@@ -907,7 +1072,7 @@ export default function AlbumsView() {
       return
     }
     consumeEntityNav()
-  }, [entityNavRequest, consumeEntityNav, handleModeChange])
+  }, [entityNavRequest, consumeEntityNav, handleModeChange, requestLocateCurrentSong])
 
   // 条目因隐藏/扫描变化消失时回到网格
   useEffect(() => {
@@ -928,6 +1093,7 @@ export default function AlbumsView() {
   const handleCloseDetail = useCallback(() => {
     setSelectedAlbumKey(null)
     setSelectedArtistKey(null)
+    setLocateRequest(null)
   }, [])
   useEscapeLayer(hasDetail, handleCloseDetail)
 
@@ -944,11 +1110,8 @@ export default function AlbumsView() {
 
   /** 网格视图中滚动到当前播放歌曲对应的歌手 / 专辑卡片并短暂高亮 */
   const scrollToGridEntity = useCallback((key: string) => {
-    const el = Array.from(gridRef.current?.children ?? []).find(
-      (child) => (child as HTMLElement).dataset.entityKey === key
-    ) as HTMLElement | undefined
-    if (!el) return false
-    el.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    const found = gridRef.current?.scrollToKey(key, { align: 'center', behavior: 'smooth' })
+    if (!found) return false
     setLocatedKey(key)
     if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
     locateTimerRef.current = setTimeout(() => setLocatedKey(null), 1600)
@@ -995,10 +1158,26 @@ export default function AlbumsView() {
   }, [selectedAlbumKey, selectedArtistKey, handleLocateCurrent])
 
   const handleOpenAlbum = useCallback((album: Album) => {
+    setLocateRequest(null)
     setSelectedAlbumKey(album.key)
   }, [])
 
   const handleOpenArtist = useCallback((artist: Artist) => {
+    setLocateRequest(null)
+    setSelectedArtistKey(artist.key)
+  }, [])
+
+  const handleSelectRailAlbum = useCallback((album: Album) => {
+    setArtistMenu(null)
+    setLocateRequest(null)
+    setSelectedArtistKey(null)
+    setSelectedAlbumKey(album.key)
+  }, [])
+
+  const handleSelectRailArtist = useCallback((artist: Artist) => {
+    setArtistMenu(null)
+    setLocateRequest(null)
+    setSelectedAlbumKey(null)
     setSelectedArtistKey(artist.key)
   }, [])
 
@@ -1022,34 +1201,95 @@ export default function AlbumsView() {
     [setAlbumSearchInput]
   )
 
+  /** 详情页左键「正在播放」：若当前歌曲属于二级菜单里的另一实体，先切过去再框住当前歌曲 */
+  const handleLocateAlbumCurrent = useCallback(() => {
+    if (!currentSong) {
+      toast('当前没有正在播放的歌曲')
+      return
+    }
+    const containsCurrent = (album: Album) =>
+      album.songs.some((song) => song.path === currentSong.path)
+    const target =
+      selectedAlbum && containsCurrent(selectedAlbum)
+        ? selectedAlbum
+        : railAlbums.find((album) => containsCurrent(album))
+    if (!target) {
+      toast('正在播放的歌曲所属专辑不在当前列表中')
+      return
+    }
+    if (!selectedAlbum || target.key !== selectedAlbum.key) {
+      setSelectedArtistKey(null)
+      setSelectedAlbumKey(target.key)
+    }
+    requestLocateCurrentSong(currentSong.path)
+  }, [currentSong, selectedAlbum, railAlbums, requestLocateCurrentSong])
+
+  const handleLocateArtistCurrent = useCallback(() => {
+    if (!currentSong) {
+      toast('当前没有正在播放的歌曲')
+      return
+    }
+    const target =
+      selectedArtist && songBelongsToArtist(currentSong, selectedArtist.key)
+        ? selectedArtist
+        : railArtists.find((artist) => songBelongsToArtist(currentSong, artist.key))
+    if (!target) {
+      toast('正在播放的歌曲所属歌手不在当前列表中')
+      return
+    }
+    if (!selectedArtist || target.key !== selectedArtist.key) {
+      setSelectedAlbumKey(null)
+      setSelectedArtistKey(target.key)
+    }
+    requestLocateCurrentSong(currentSong.path)
+  }, [currentSong, selectedArtist, railArtists, requestLocateCurrentSong])
+
   if (selectedAlbum) {
     return (
-      <div className="view-enter h-full">
-        <EntityDetail
-          key={`album:${selectedAlbum.key}`}
-          eyebrow="专辑"
-          title={selectedAlbum.name}
-          subtitle={selectedAlbum.artist}
-          coverSong={selectedAlbum.coverSong}
-          fallbackIcon={ALBUM_FALLBACK_ICON}
-          songs={selectedAlbum.songs}
-          stats={[
-            { label: 'count', value: `${selectedAlbum.songs.length} 首` },
-            { label: 'duration', value: `共 ${formatDuration(selectedAlbum.totalDuration)}` },
-          ]}
-          currentSongPath={currentSong?.path ?? null}
-          likedPaths={likedPaths}
-          hiddenPaths={hiddenPaths}
-          onArtistClick={handleOpenArtistByKey}
-          onBack={() => setSelectedAlbumKey(null)}
-          onToggleLike={toggleLike}
-          onToggleHidden={toggleHidden}
-          onBatchLike={batchToggleLike}
-          onBatchHide={batchToggleHidden}
-          source="album"
-          sourceKey={selectedAlbum.key}
-          emptyTitle="专辑暂无歌曲"
+      <div className="h-full flex min-h-0">
+        <EntityRail
+          items={railAlbums}
+          selectedKey={selectedAlbum.key}
+          getKey={railAlbumKey}
+          getLabel={railAlbumLabel}
+          query={railSearchQuery}
+          playingKeys={currentAlbumKeys}
+          onSelect={handleSelectRailAlbum}
+          renderCover={renderAlbumRailCover}
+          ariaLabel="专辑二级菜单"
+          switchLabel="专辑"
         />
+        <div className="view-enter flex-1 min-w-0 h-full">
+          <EntityDetail
+            key={`album:${selectedAlbum.key}`}
+            eyebrow="专辑"
+            title={selectedAlbum.name}
+            subtitle={selectedAlbum.artist}
+            coverSong={selectedAlbum.coverSong}
+            fallbackIcon={ALBUM_FALLBACK_ICON}
+            songs={selectedAlbum.songs}
+            stats={[
+              { label: 'count', value: `${selectedAlbum.songs.length} 首` },
+              { label: 'duration', value: `共 ${formatDuration(selectedAlbum.totalDuration)}` },
+            ]}
+            currentSongPath={currentSong?.path ?? null}
+            likedPaths={likedPaths}
+            hiddenPaths={hiddenPaths}
+            onArtistClick={handleOpenArtistByKey}
+            onBack={() => setSelectedAlbumKey(null)}
+            onToggleLike={toggleLike}
+            onToggleHidden={toggleHidden}
+            onBatchLike={batchToggleLike}
+            onBatchHide={batchToggleHidden}
+            source="album"
+            sourceKey={selectedAlbum.key}
+            emptyTitle="专辑暂无歌曲"
+            onSearchQueryChange={setRailSearchQuery}
+            onLocateCurrentClick={handleLocateAlbumCurrent}
+            locateRequest={locateRequest}
+            onLocateHandled={handleLocateHandled}
+          />
+        </div>
       </div>
     )
   }
@@ -1057,41 +1297,59 @@ export default function AlbumsView() {
   if (selectedArtist) {
     return (
       <>
-        <div className="view-enter h-full">
-          <EntityDetail
-            key={`artist:${selectedArtist.key}`}
-            eyebrow="歌手"
-            title={selectedArtist.name}
-            coverSong={selectedArtist.coverSong}
-            fallbackIcon={ARTIST_FALLBACK_ICON}
-            artistName={selectedArtist.name}
-            customCoverSongPath={selectedArtistCoverSongPath}
-            onAvatarContextMenu={(e) => openArtistMenu(selectedArtist, e)}
-            round
-            songs={selectedArtist.songs}
-            stats={[
-              { label: 'count', value: `${selectedArtist.songs.length} 首` },
-              {
-                label: 'albums',
-                value: `${selectedArtist.albumCount} 张专辑`,
-                onClick: () => handleOpenArtistAlbums(selectedArtist),
-                ariaLabel: `查看歌手 ${selectedArtist.name} 的 ${selectedArtist.albumCount} 张专辑`,
-                title: `在专辑页查看 ${selectedArtist.name} 的专辑`,
-              },
-              { label: 'duration', value: `共 ${formatDuration(selectedArtist.totalDuration)}` },
-            ]}
-            currentSongPath={currentSong?.path ?? null}
-            likedPaths={likedPaths}
-            hiddenPaths={hiddenPaths}
-            onBack={() => setSelectedArtistKey(null)}
-            onToggleLike={toggleLike}
-            onToggleHidden={toggleHidden}
-            onBatchLike={batchToggleLike}
-            onBatchHide={batchToggleHidden}
-            source="artist"
-            sourceKey={selectedArtist.key}
-            emptyTitle="该歌手暂无歌曲"
+        <div className="h-full flex min-h-0">
+          <EntityRail
+            items={railArtists}
+            selectedKey={selectedArtist.key}
+            getKey={railArtistKey}
+            getLabel={railArtistLabel}
+            query={railSearchQuery}
+            playingKeys={currentArtistKeys}
+            onSelect={handleSelectRailArtist}
+            renderCover={renderArtistRailCover}
+            ariaLabel="歌手二级菜单"
+            switchLabel="歌手"
           />
+          <div className="view-enter flex-1 min-w-0 h-full">
+            <EntityDetail
+              key={`artist:${selectedArtist.key}`}
+              eyebrow="歌手"
+              title={selectedArtist.name}
+              coverSong={selectedArtist.coverSong}
+              fallbackIcon={ARTIST_FALLBACK_ICON}
+              artistName={selectedArtist.name}
+              customCoverSongPath={selectedArtistCoverSongPath}
+              onAvatarContextMenu={(e) => openArtistMenu(selectedArtist, e)}
+              round
+              songs={selectedArtist.songs}
+              stats={[
+                { label: 'count', value: `${selectedArtist.songs.length} 首` },
+                {
+                  label: 'albums',
+                  value: `${selectedArtist.albumCount} 张专辑`,
+                  onClick: () => handleOpenArtistAlbums(selectedArtist),
+                  ariaLabel: `查看歌手 ${selectedArtist.name} 的 ${selectedArtist.albumCount} 张专辑`,
+                  title: `在专辑页查看 ${selectedArtist.name} 的专辑`,
+                },
+                { label: 'duration', value: `共 ${formatDuration(selectedArtist.totalDuration)}` },
+              ]}
+              currentSongPath={currentSong?.path ?? null}
+              likedPaths={likedPaths}
+              hiddenPaths={hiddenPaths}
+              onBack={() => setSelectedArtistKey(null)}
+              onToggleLike={toggleLike}
+              onToggleHidden={toggleHidden}
+              onBatchLike={batchToggleLike}
+              onBatchHide={batchToggleHidden}
+              source="artist"
+              sourceKey={selectedArtist.key}
+              emptyTitle="该歌手暂无歌曲"
+              onSearchQueryChange={setRailSearchQuery}
+              onLocateCurrentClick={handleLocateArtistCurrent}
+              locateRequest={locateRequest}
+              onLocateHandled={handleLocateHandled}
+            />
+          </div>
         </div>
         {artistContextMenuNode}
       </>
@@ -1186,34 +1444,33 @@ export default function AlbumsView() {
               icon={<Users size={24} />}
             />
           ) : (
-            <div className="flex-1 overflow-y-auto px-6 py-5">
-              <div
-                ref={gridRef}
-                className="grid gap-x-4 gap-y-6"
-                style={{ gridTemplateColumns: GRID_COLUMNS }}
-              >
-                {sortedArtists.map((artist) => (
-                  <CoverCard
-                    key={artist.key}
-                    locateKey={artist.key}
-                    isLocateTarget={locatedKey === artist.key}
-                    title={artist.name}
-                    subtitle={`${artist.songs.length} 首 · ${artist.albumCount} 张专辑`}
-                    ariaLabel={`查看歌手 ${artist.name} 的全部歌曲`}
-                    coverSong={artist.coverSong}
-                    fallbackIcon={ARTIST_FALLBACK_ICON}
-                    artistName={artist.name}
-                    customCoverSongPath={customCoverSongOf(artist)}
-                    onContextMenu={(e) => openArtistMenu(artist, e)}
-                    round
-                    isCurrent={currentArtistKeys.includes(artist.key)}
-                    isPlaying={isPlaying}
-                    primaryColor={primaryColor}
-                    onOpen={() => handleOpenArtist(artist)}
-                  />
-                ))}
-              </div>
-            </div>
+            <VirtualCoverGrid
+              key="artists"
+              ref={gridRef}
+              items={sortedArtists}
+              itemKey={(artist) => artist.key}
+              ariaLabel="歌手列表"
+              renderItem={(artist, _index, preload) => (
+                <CoverCard
+                  locateKey={artist.key}
+                  isLocateTarget={locatedKey === artist.key}
+                  title={artist.name}
+                  subtitle={`${artist.songs.length} 首 · ${artist.albumCount} 张专辑`}
+                  ariaLabel={`查看歌手 ${artist.name} 的全部歌曲`}
+                  coverSong={artist.coverSong}
+                  fallbackIcon={ARTIST_FALLBACK_ICON}
+                  artistName={artist.name}
+                  customCoverSongPath={customCoverSongOf(artist)}
+                  preload={preload}
+                  onContextMenu={(e) => openArtistMenu(artist, e)}
+                  round
+                  isCurrent={currentArtistKeys.includes(artist.key)}
+                  isPlaying={isPlaying}
+                  primaryColor={primaryColor}
+                  onOpen={() => handleOpenArtist(artist)}
+                />
+              )}
+            />
           )
         ) : albums.length === 0 ? (
           isLoading ? (
@@ -1232,32 +1489,31 @@ export default function AlbumsView() {
             icon={<Disc3 size={24} />}
           />
         ) : (
-          <div className="flex-1 overflow-y-auto px-6 py-5">
-            <div
-              ref={gridRef}
-              className="grid gap-x-4 gap-y-6"
-              style={{ gridTemplateColumns: GRID_COLUMNS }}
-            >
-              {sortedAlbums.map((album) => (
-                <CoverCard
-                  key={album.key}
-                  locateKey={album.key}
-                  isLocateTarget={locatedKey === album.key}
-                  title={album.name}
-                  subtitle={`${album.artist} · ${album.songs.length} 首`}
-                  ariaLabel={`查看专辑 ${album.name}（${album.artist}）`}
-                  coverSong={album.coverSong}
-                  fallbackIcon={ALBUM_FALLBACK_ICON}
-                  onContextMenu={(e) => openAlbumMenu(album, e)}
-                  round={false}
-                  isCurrent={album.key === currentAlbumKey}
-                  isPlaying={isPlaying}
-                  primaryColor={primaryColor}
-                  onOpen={() => handleOpenAlbum(album)}
-                />
-              ))}
-            </div>
-          </div>
+          <VirtualCoverGrid
+            key="albums"
+            ref={gridRef}
+            items={sortedAlbums}
+            itemKey={(album) => album.key}
+            ariaLabel="专辑列表"
+            renderItem={(album, _index, preload) => (
+              <CoverCard
+                locateKey={album.key}
+                isLocateTarget={locatedKey === album.key}
+                title={album.name}
+                subtitle={`${album.artist} · ${album.songs.length} 首`}
+                ariaLabel={`查看专辑 ${album.name}（${album.artist}）`}
+                coverSong={album.coverSong}
+                fallbackIcon={ALBUM_FALLBACK_ICON}
+                preload={preload}
+                onContextMenu={(e) => openAlbumMenu(album, e)}
+                round={false}
+                isCurrent={album.key === currentAlbumKey}
+                isPlaying={isPlaying}
+                primaryColor={primaryColor}
+                onOpen={() => handleOpenAlbum(album)}
+              />
+            )}
+          />
         )}
       </div>
       {artistContextMenuNode}

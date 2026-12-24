@@ -51,7 +51,8 @@ describe('GlobalCommandPalette', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(playSpy).toHaveBeenCalledWith(SONGS[0], [SONGS[0]], 'local')
     expect(onClose).toHaveBeenCalled()
-    expect(useRecentSearchStore.getState().items[0]).toBe('七里香')
+    expect(useRecentSearchStore.getState().items).toEqual([])
+    expect(window.localStorage.getItem('jlocal:recent-searches')).toBeNull()
   })
 
   it('隐藏歌曲不出现在结果中', () => {
@@ -73,11 +74,15 @@ describe('GlobalCommandPalette', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('空输入展示最近搜索并可回填', () => {
+  it('空输入不展示搜索历史，搜索后也不落盘', () => {
     useRecentSearchStore.setState({ items: ['梁博'] })
     render(<GlobalCommandPalette open onClose={vi.fn()} />)
-    expect(screen.getByText('最近搜索')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('option', { name: /梁博/ }))
-    expect(screen.getByRole('textbox', { name: '全局搜索' })).toHaveValue('梁博')
+    expect(screen.queryByText('最近搜索')).not.toBeInTheDocument()
+    expect(screen.getByText('全局搜索')).toBeInTheDocument()
+    const input = screen.getByRole('textbox', { name: '全局搜索' })
+    fireEvent.change(input, { target: { value: '通勤' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(useRecentSearchStore.getState().items).toEqual(['梁博'])
+    expect(window.localStorage.getItem('jlocal:recent-searches')).toBeNull()
   })
 })

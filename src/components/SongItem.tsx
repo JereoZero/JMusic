@@ -197,7 +197,7 @@ const SongItem = memo(function SongItem({
               e.stopPropagation()
               onToggleSelect(song, index, e)
             }}
-            className="relative flex h-5 w-5 items-center justify-center rounded-[6px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            className="hit-expand [--hit-expand:10px] relative flex h-5 w-5 items-center justify-center rounded-[6px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
           >
             {isSelected ? (
               <span
@@ -261,6 +261,7 @@ const SongItem = memo(function SongItem({
             <img
               src={`data:image/jpeg;base64,${cover}`}
               alt={song.title}
+              decoding="async"
               className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
               draggable={false}
             />
@@ -335,7 +336,7 @@ const SongItem = memo(function SongItem({
           <Tooltip label="加入歌单">
             <button
               onClick={handleAddToPlaylist}
-              className="m3-state gravity-press p-2 rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              className="hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
               aria-label={`把「${song.title}」加入歌单`}
             >
               <Plus size={16} className="text-zinc-500" />
@@ -350,7 +351,7 @@ const SongItem = memo(function SongItem({
             <button
               onClick={handleToggleLike}
               className={cn(
-                'm3-state gravity-press p-2 rounded-full',
+                'hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full',
                 'opacity-0 group-hover:opacity-100',
                 isLiked && 'opacity-100'
               )}
@@ -375,7 +376,7 @@ const SongItem = memo(function SongItem({
             <button
               onClick={handleToggleHidden}
               className={cn(
-                'm3-state gravity-press p-2 rounded-full',
+                'hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full',
                 'opacity-0 group-hover:opacity-100',
                 isHidden && 'opacity-100'
               )}
@@ -397,7 +398,7 @@ const SongItem = memo(function SongItem({
           <Tooltip label="从歌单移除">
             <button
               onClick={handleRemoveFromPlaylist}
-              className="m3-state gravity-press p-2 rounded-full text-zinc-500 hover:text-red-400"
+              className="hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full text-zinc-500 hover:text-red-400"
               aria-label="从歌单移除"
             >
               <X size={16} />

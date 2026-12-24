@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, createEvent } from '../../test/utils'
-import MiniPlayerView from '../MiniPlayerView'
+import { render, screen, fireEvent, createEvent, act } from '../../test/utils'
+import MiniPlayerView, { MINI_EXIT_HINT_DELAY_MS, MINI_TITLE_TIP_DELAY_MS } from '../MiniPlayerView'
 import { useMiniQueueStore } from '../../stores/miniQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
 import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
+import { toggleMiniLyricsPanel } from '../../stores/miniPanels'
 import { useSongMenuStore } from '../../stores/songMenuStore'
 import type { Song } from '../../types'
 
@@ -88,6 +89,111 @@ describe('MiniPlayerView', () => {
     expect(screen.queryByText('播放队列')).not.toBeInTheDocument()
   })
 
+  it('悬停先显示歌名与歌手，停留一段时间后才追加「双击返回」提示', () => {
+    vi.useFakeTimers()
+    try {
+      const onExit = vi.fn()
+      render(<MiniPlayerView onExit={onExit} />)
+      const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
+      const cover = screen.getByLabelText('双击专辑封面返回正常模式')
+      expect(cover).not.toHaveAttribute('title')
+      expect(screen.queryByText('双击返回')).not.toBeInTheDocument()
+
+      fireEvent.mouseEnter(frame)
+      expect(screen.getByText('晴天')).toBeInTheDocument()
+      expect(screen.getByText('周杰伦')).toBeInTheDocument()
+      expect(screen.queryByText('双击返回')).not.toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(MINI_EXIT_HINT_DELAY_MS - 1)
+      })
+      expect(screen.queryByText('双击返回')).not.toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(screen.getByText('双击返回')).toBeInTheDocument()
+
+      fireEvent.mouseLeave(frame)
+      expect(screen.queryByText('双击返回')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('标题或歌手被截断时，悬停标题区域停留后弹出完整歌名与歌手', () => {
+    vi.useFakeTimers()
+    try {
+      render(<MiniPlayerView />)
+      const titleArea = document.querySelector('[data-mini-title-area]') as HTMLElement
+      const titleEl = screen.getByText('晴天')
+      const artistEl = screen.getByText('周杰伦')
+      Object.defineProperty(titleEl, 'scrollWidth', { configurable: true, value: 180 })
+      Object.defineProperty(titleEl, 'clientWidth', { configurable: true, value: 60 })
+      Object.defineProperty(artistEl, 'scrollWidth', { configurable: true, value: 40 })
+      Object.defineProperty(artistEl, 'clientWidth', { configurable: true, value: 60 })
+
+      fireEvent.mouseEnter(titleArea)
+      expect(document.querySelector('[data-mini-full-title-tip]')).toBeNull()
+      act(() => {
+        vi.advanceTimersByTime(MINI_TITLE_TIP_DELAY_MS - 1)
+      })
+      expect(document.querySelector('[data-mini-full-title-tip]')).toBeNull()
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      const tip = document.querySelector('[data-mini-full-title-tip]') as HTMLElement
+      expect(tip).not.toBeNull()
+      expect(tip).toHaveTextContent('晴天')
+      expect(tip).toHaveTextContent('周杰伦')
+
+      fireEvent.mouseLeave(titleArea)
+      expect(document.querySelector('[data-mini-full-title-tip]')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('鼠标停在标题区域时切歌，歌名更新后仍会重新检测截断并显示完整信息', () => {
+    vi.useFakeTimers()
+    try {
+      render(<MiniPlayerView />)
+      const titleArea = document.querySelector('[data-mini-title-area]') as HTMLElement
+      const mockTruncated = (text: string) => {
+        const el = screen.getByText(text)
+        Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 200 })
+        Object.defineProperty(el, 'clientWidth', { configurable: true, value: 60 })
+      }
+      mockTruncated('晴天')
+      fireEvent.mouseEnter(titleArea)
+      act(() => {
+        vi.advanceTimersByTime(MINI_TITLE_TIP_DELAY_MS)
+      })
+      expect(document.querySelector('[data-mini-full-title-tip]')).toHaveTextContent('晴天')
+
+      // 指针没有离开标题区域时切歌：旧提示先隐藏，再按新歌名重新弹出
+      const nextSong = makeSong(
+        '2',
+        '这是一首名字很长很长会被截断的歌',
+        '周杰伦',
+        '叶惠美',
+        '/music/2.mp3'
+      )
+      act(() => {
+        usePlayerStore.setState({ currentSong: nextSong })
+      })
+      expect(document.querySelector('[data-mini-full-title-tip]')).toBeNull()
+      mockTruncated('这是一首名字很长很长会被截断的歌')
+      act(() => {
+        vi.advanceTimersByTime(MINI_TITLE_TIP_DELAY_MS)
+      })
+      expect(document.querySelector('[data-mini-full-title-tip]')).toHaveTextContent(
+        '这是一首名字很长很长会被截断的歌'
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('未在播放时显示占位标题', () => {
     usePlayerStore.setState({ currentSong: null })
     render(<MiniPlayerView />)
@@ -161,6 +267,55 @@ describe('MiniPlayerView', () => {
       expect(screen.getByRole('button', { name: '单曲循环' })).toBeInTheDocument()
     })
 
+    it('底部控制与顶部按钮统一使用 Tooltip，不再出现原生 title，且同区域提示方向一致', () => {
+      render(<MiniPlayerView onExit={() => {}} />)
+
+      const modeBtn = screen.getByRole('button', { name: '顺序播放' })
+      const prevBtn = screen.getByRole('button', { name: '上一首' })
+      const exitBtn = screen.getByRole('button', { name: '返回正常模式' })
+      expect(screen.queryByRole('button', { name: '歌词' })).not.toBeInTheDocument()
+      for (const btn of [modeBtn, prevBtn, exitBtn]) {
+        expect(btn).not.toHaveAttribute('title')
+      }
+
+      fireEvent.mouseEnter(modeBtn)
+      const modeTip = screen
+        .getAllByRole('tooltip')
+        .find((el) => el.textContent === '顺序播放') as HTMLElement
+      expect(modeTip.className).toContain('opacity-100')
+      fireEvent.mouseLeave(modeBtn)
+
+      fireEvent.mouseEnter(prevBtn)
+      const prevTip = screen
+        .getAllByRole('tooltip')
+        .find((el) => el.textContent === '上一首') as HTMLElement
+      expect(prevTip.className).toContain('opacity-100')
+      expect(prevTip.style.transform).toBe(modeTip.style.transform)
+      fireEvent.mouseLeave(prevBtn)
+
+      // 顶部只剩下返回主界面按钮，提示沿用右对齐不挤压
+      fireEvent.mouseEnter(exitBtn)
+      const exitTip = screen
+        .getAllByRole('tooltip')
+        .find((el) => el.textContent === '返回正常模式') as HTMLElement
+      expect(exitTip.className).toContain('opacity-100')
+      expect(exitTip.style.transform).toContain('-100%, 0')
+      expect(exitTip.style.transform).not.toBe(modeTip.style.transform)
+    })
+
+    it('开启歌词后底部控制行保持居中下移并给歌词留出空间', () => {
+      lyric.lines = ['上一句', '当前句', '下一句']
+      lyric.activeIndex = 1
+      lyric.hasLyrics = true
+      useMiniLyricsStore.setState({ open: true })
+      render(<MiniPlayerView />)
+
+      const controls = document.querySelector('[data-mini-controls]') as HTMLElement
+      expect(controls).not.toBeNull()
+      expect(controls.className).toContain('pb-24')
+      expect(controls.className).not.toContain('pb-[104px]')
+    })
+
     it('点击喜欢按钮对当前歌曲调用 toggleLike(path, true)', () => {
       const toggleLike = vi.spyOn(useLibraryStore.getState(), 'toggleLike').mockResolvedValue()
       render(<MiniPlayerView />)
@@ -183,18 +338,16 @@ describe('MiniPlayerView', () => {
   })
 
   describe('歌词', () => {
-    it('默认不显示；点击歌词键显示上下三行歌词，当前句高亮且可换行，再点隐藏', () => {
+    it('默认不显示；打开共享 store 后显示上下三行歌词，当前句高亮且可换行，关闭后隐藏', () => {
       lyric.lines = ['上一句歌词', '故事的小黄花，从出生那年就飘着', '下一句歌词']
       lyric.activeIndex = 1
       lyric.hasLyrics = true
       render(<MiniPlayerView />)
 
       expect(screen.queryByText('故事的小黄花，从出生那年就飘着')).not.toBeInTheDocument()
-      const btn = screen.getByRole('button', { name: '歌词' })
-      expect(btn).toHaveAttribute('aria-pressed', 'false')
-
-      fireEvent.click(btn)
-      expect(btn).toHaveAttribute('aria-pressed', 'true')
+      act(() => {
+        useMiniLyricsStore.getState().setOpen(true)
+      })
       expect(screen.getByText('上一句歌词')).toBeInTheDocument()
       expect(screen.getByText('下一句歌词')).toBeInTheDocument()
 
@@ -206,36 +359,36 @@ describe('MiniPlayerView', () => {
       expect(current).not.toHaveClass('truncate')
       expect(current).not.toHaveClass('whitespace-nowrap')
 
-      fireEvent.click(btn)
-      expect(btn).toHaveAttribute('aria-pressed', 'false')
+      act(() => {
+        useMiniLyricsStore.getState().setOpen(false)
+      })
       expect(screen.queryByText('故事的小黄花，从出生那年就飘着')).not.toBeInTheDocument()
     })
 
-    it('歌词开关由共享 store 驱动：Agent 打开后直接显示，点击按钮可关闭并同步 store', () => {
+    it('歌词开关由共享 store 驱动：Agent 打开后直接显示，不再渲染顶部歌词图标', () => {
       lyric.lines = ['上一句', '当前句', '下一句']
       lyric.activeIndex = 1
       lyric.hasLyrics = true
       useMiniLyricsStore.getState().setOpen(true)
-      render(<MiniPlayerView />)
+      render(<MiniPlayerView onExit={() => {}} />)
 
       expect(screen.getByText('当前句')).toBeInTheDocument()
-      const btn = screen.getByRole('button', { name: '歌词' })
-      expect(btn).toHaveAttribute('aria-pressed', 'true')
-
-      fireEvent.click(btn)
-      expect(useMiniLyricsStore.getState().open).toBe(false)
-      expect(screen.queryByText('当前句')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '歌词' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '返回正常模式' })).toBeInTheDocument()
     })
 
     it('开启歌词但没有歌词内容时显示占位', () => {
       render(<MiniPlayerView />)
-      fireEvent.click(screen.getByRole('button', { name: '歌词' }))
+      act(() => {
+        useMiniLyricsStore.getState().setOpen(true)
+      })
       expect(screen.getByText('暂无歌词')).toBeInTheDocument()
     })
 
-    it('不传 onExit 时歌词键仍然存在', () => {
+    it('不传 onExit 时顶部不渲染歌词图标或返回按钮', () => {
       render(<MiniPlayerView />)
-      expect(screen.getByRole('button', { name: '歌词' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '歌词' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '返回正常模式' })).not.toBeInTheDocument()
     })
   })
 
@@ -252,7 +405,8 @@ describe('MiniPlayerView', () => {
 
   describe('右键菜单', () => {
     it('右键调用系统原生菜单并带上歌曲与 Windows 最小化动作，同时阻止 WebView 原生菜单', () => {
-      render(<MiniPlayerView onExit={vi.fn()} />)
+      const onExit = vi.fn()
+      render(<MiniPlayerView onExit={onExit} />)
 
       const cover = screen.getByLabelText('双击专辑封面返回正常模式')
       const event = createEvent.contextMenu(cover, { clientX: 120, clientY: 80 })
@@ -264,9 +418,12 @@ describe('MiniPlayerView', () => {
       expect(song).toMatchObject({ path: '/music/1.mp3' })
       expect(options).toMatchObject({ x: 120, y: 80 })
       expect(typeof options.onMinimize).toBe('function')
+      expect(typeof options.onBackToMain).toBe('function')
 
       options.onMinimize()
       expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
+      options.onBackToMain()
+      expect(onExit).toHaveBeenCalledTimes(1)
       // 原生菜单不再生成窗口内 HTML 菜单
       expect(screen.queryByRole('menu')).toBeNull()
     })
@@ -303,7 +460,7 @@ describe('MiniPlayerView', () => {
 
       render(<MiniPlayerView />)
 
-      expect(screen.getByText('正在播放')).toBeInTheDocument()
+      expect(screen.getByText('正在播放列表')).toBeInTheDocument()
       expect(screen.getByText('2 首')).toBeInTheDocument()
       const list = screen.getByRole('list', { name: '正在播放列表' })
       expect(list).toHaveTextContent('晴天')
@@ -330,7 +487,7 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByRole('list', { name: '正在播放列表' })).not.toBeInTheDocument()
     })
 
-    it('打开正在播放列表会收起歌词，点击歌词会收起列表（互斥）', () => {
+    it('打开正在播放列表会收起歌词，切换歌词会收起列表（互斥）', () => {
       lyric.lines = ['上一句', '当前句', '下一句']
       lyric.activeIndex = 1
       lyric.hasLyrics = true
@@ -338,7 +495,9 @@ describe('MiniPlayerView', () => {
       render(<MiniPlayerView />)
 
       expect(screen.getByRole('list', { name: '正在播放列表' })).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: '歌词' }))
+      act(() => {
+        toggleMiniLyricsPanel()
+      })
       expect(useMiniLyricsStore.getState().open).toBe(true)
       expect(useMiniQueueStore.getState().open).toBe(false)
       expect(screen.getByText('当前句')).toBeInTheDocument()

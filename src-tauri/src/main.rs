@@ -18,6 +18,8 @@ mod folder_watch;
 mod hover_probe;
 mod library_backup;
 mod lyrics;
+#[cfg(target_os = "macos")]
+mod macos_dock;
 mod media_controls;
 mod metadata;
 mod path_validator;
@@ -183,6 +185,12 @@ fn main() {
             }
             media_controls::init(&app_handle);
 
+            // macOS Dock 右键菜单追加「显示主界面」，并配合 Reopen 事件唤回最小化窗口
+            #[cfg(target_os = "macos")]
+            if !macos_dock::install(&app_handle) {
+                warn!("Failed to install macOS dock menu item");
+            }
+
             // 可选文件夹监听（低频轮询，仅在设置开启时工作）
             folder_watch::spawn(app_handle.clone(), db.clone(), watcher_state);
 
@@ -323,6 +331,7 @@ fn main() {
             commands::remove_song_from_playlist,
             commands::remove_songs_from_playlist,
             commands::reorder_playlist_songs,
+            commands::reorder_playlists,
             commands::duplicate_playlist,
             commands::export_playlist_m3u,
             commands::import_playlist_m3u,
@@ -364,6 +373,7 @@ fn main() {
             // 系统媒体控制 / 托盘 / 自启
             commands::update_media_controls,
             commands::clear_media_controls,
+            commands::set_now_playing_title,
             commands::get_system_settings,
             commands::set_close_to_tray,
             commands::set_autostart,
@@ -385,6 +395,11 @@ fn main() {
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 agent_control::cleanup(app_handle);
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &event {
+                // 点 Dock 图标或系统「显示所有窗口」：取消最小化并聚焦主窗口
+                tray::show_main_window(app_handle);
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = event {

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useShallow } from 'zustand/shallow'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -63,7 +64,11 @@ const QueueItem = memo(function QueueItem({
       {/* 序号/播放图标 */}
       <div className="w-5 flex-shrink-0 flex items-center justify-center">
         {isCurrent ? (
-          <Play size={14} fill={primaryColor} style={{ color: primaryColor }} />
+          <div className="flex items-center justify-center gap-0.5" aria-hidden="true">
+            <div className="eq-bar" style={{ backgroundColor: primaryColor }} />
+            <div className="eq-bar eq-bar-delay-1" style={{ backgroundColor: primaryColor }} />
+            <div className="eq-bar eq-bar-delay-2" style={{ backgroundColor: primaryColor }} />
+          </div>
         ) : (
           <span className="text-xs text-zinc-600 group-hover:hidden tabular-nums">{index + 1}</span>
         )}
@@ -88,7 +93,7 @@ const QueueItem = memo(function QueueItem({
             e.stopPropagation()
             onAddToPlaylist(song, e.currentTarget as HTMLElement)
           }}
-          className="m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex-shrink-0"
+          className="hit-expand [--hit-expand:4px] m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex-shrink-0"
           aria-label={`把「${song.title}」加入歌单`}
         >
           <Plus size={14} />
@@ -102,7 +107,7 @@ const QueueItem = memo(function QueueItem({
             e.stopPropagation()
             onRemove(index)
           }}
-          className="m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-red-400 flex-shrink-0"
+          className="hit-expand [--hit-expand:4px] m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-red-400 flex-shrink-0"
           aria-label="从队列移除"
         >
           <X size={14} />
@@ -264,7 +269,9 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
       openSongMenu({ songs: [song], x: e.clientX, y: e.clientY }),
     [openSongMenu]
   )
-  return (
+  // 挂到 body：PlayerBar 在主题壳层内带 backdrop-filter，会成为 fixed 包含块，
+  // 把队列面板压成底栏高度；用 portal 脱离后恢复整窗右侧浮层。
+  return createPortal(
     <AnimatePresence>
       {/* 注意：遮罩与面板必须是两个带独立 key 的 motion 直接子节点。
           AnimatePresence 不接管 Fragment：此前包在 <>…</> 里时退出动画不执行，
@@ -290,7 +297,8 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: '100%', opacity: 0.5, transition: { duration: 0.22, ease: GRAVITY_IN_EASE } }}
           transition={{ duration: 0.42, ease: GRAVITY_EASE }}
-          className="fixed right-2 top-2 bottom-2 w-96 max-w-[calc(100vw-16px)] bg-[var(--surface-1)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.75)] z-50 flex flex-col overflow-hidden"
+          style={{ textShadow: '0 1px 2px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35)' }}
+          className="theme-overlay fixed right-2 top-2 bottom-2 w-96 max-w-[calc(100vw-16px)] bg-[var(--surface-1)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.75)] z-50 flex flex-col overflow-hidden"
         >
           {/* 头部 */}
           <div className="flex items-center justify-between px-5 py-4 hairline-b">
@@ -309,7 +317,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                       aria-label="更多队列操作"
                       aria-haspopup="menu"
                       aria-expanded={moreOpen}
-                      className="m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-white"
+                      className="hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-white"
                     >
                       <MoreHorizontal size={16} />
                     </button>
@@ -318,7 +326,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                     <div
                       role="menu"
                       aria-label="队列操作"
-                      className="absolute right-0 top-[calc(100%+6px)] z-30 w-48 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none"
+                      className="theme-overlay absolute right-0 top-[calc(100%+6px)] z-30 w-48 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none"
                     >
                       <button
                         type="button"
@@ -368,7 +376,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
               <Tooltip label="关闭播放队列 (Esc)" align="right">
                 <button
                   onClick={onClose}
-                  className="m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-white"
+                  className="hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-white"
                   aria-label="关闭"
                 >
                   <X size={16} />
@@ -398,7 +406,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                     type="button"
                     onClick={() => setFilterQuery('')}
                     aria-label="清空队列筛选"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+                    className="hit-expand absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
                   >
                     <X size={12} />
                   </button>
@@ -484,7 +492,8 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
           </div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   )
 }
 

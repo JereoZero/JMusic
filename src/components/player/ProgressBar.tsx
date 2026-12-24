@@ -1,4 +1,5 @@
-import { useRef, useState, useEffect, useCallback, useMemo, memo } from 'react'
+import { useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo, memo } from 'react'
+import { colord } from 'colord'
 import { formatDuration } from '../../utils/format'
 import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -17,6 +18,10 @@ interface ProgressBarProps {
   variant?: 'default' | 'minimal'
   /** light：歌词 / 玻璃底栏使用，提亮时间文字与终点圆点，避免深灰看不清 */
   tone?: 'default' | 'light'
+  /** 隐藏轨道末端 stop indicator 小圆点（样式 3 不需要最右侧白点） */
+  hideEndIndicator?: boolean
+  /** 悬停滑块附加玻璃高光与主题色光晕（样式 2 液态玻璃特效） */
+  thumbGlow?: boolean
 }
 
 function ProgressBar({
@@ -25,13 +30,20 @@ function ProgressBar({
   accentColor,
   variant = 'default',
   tone = 'default',
+  hideEndIndicator = false,
+  thumbGlow = false,
 }: ProgressBarProps) {
   const isMinimal = variant === 'minimal'
   const isLightTone = tone === 'light'
   const progressRef = useRef<HTMLDivElement>(null)
+  const fillRef = useRef<HTMLDivElement>(null)
+  const thumbRef = useRef<HTMLDivElement>(null)
+  const timeTextRef = useRef<HTMLSpanElement>(null)
+  const durationRef = useRef(duration)
+  durationRef.current = duration
   const [isDragging, setIsDragging] = useState(false)
-  const [displayTime, setDisplayTime] = useState(0)
-  const displayTimeRef = useRef(displayTime)
+  // 当前显示时间只保存在 ref 中：订阅回调直接更新 DOM，不触发 React 重渲染
+  const displayTimeRef = useRef(0)
   const isDraggingRef = useRef(false)
   // 按下→松开由 mouseup 统一 seek 一次；紧随其后的 click 事件不应再重复 seek
   const skipNextClickRef = useRef(false)
@@ -42,45 +54,78 @@ function ProgressBar({
   const themeColor = useThemeStore(selectPrimaryColor)
   const primaryColor = accentColor ?? themeColor
 
-  const progress = duration > 0 ? (displayTime / duration) * 100 : 0
+  const initialRatio =
+    duration > 0 ? Math.max(0, Math.min(1, displayTimeRef.current / duration)) : 0
 
-  // H2 修复：稳定的 style 对象，避免每帧创建新对象引发子组件无意义重渲染
-  const trackStyle = useMemo(
-    () => ({
-      backgroundColor: primaryColor,
-      transition: isDragging || isWheelPending ? 'none' : 'width 0.1s linear',
-    }),
-    [primaryColor, isDragging, isWheelPending]
+  // 直接写 DOM 更新进度条缩放、滑块位置、时间文字与 aria 数值。
+  // 播放中 currentTime 由后端每 250ms 推进；底栏本身带 backdrop-filter，
+  // 在其内部跑 CSS transform 过渡会迫使 WebKit 每帧走主线程样式重算，
+  // 因此这里不加过渡，直接按 4Hz 更新（3 分钟曲目每步不到 1px）。
+  const syncDom = useCallback((time: number) => {
+    const d = durationRef.current
+    const clamped = Math.max(0, Math.min(d > 0 ? d : Number.MAX_SAFE_INTEGER, time))
+    const ratio = d > 0 ? Math.max(0, Math.min(1, clamped / d)) : 0
+    if (fillRef.current) {
+      fillRef.current.style.transform = `scaleX(${ratio})`
+    }
+    if (thumbRef.current) {
+      thumbRef.current.style.left = `${ratio * 100}%`
+    }
+    if (timeTextRef.current) {
+      timeTextRef.current.textContent = formatDuration(clamped)
+    }
+    if (progressRef.current) {
+      progressRef.current.setAttribute('aria-valuenow', String(Math.floor(clamped)))
+      progressRef.current.setAttribute(
+        'aria-valuetext',
+        `${formatDuration(clamped)} / ${formatDuration(d)}`
+      )
+    }
+  }, [])
+  const updateDisplayTime = useCallback(
+    (time: number) => {
+      displayTimeRef.current = time
+      syncDom(time)
+    },
+    [syncDom]
   )
-  const thumbStyle = useMemo(() => ({ backgroundColor: primaryColor }), [primaryColor])
+  const thumbStyle = useMemo(() => {
+    if (!thumbGlow) return { backgroundColor: primaryColor }
+    const accent = colord(primaryColor)
+    const glow = accent.isValid() ? accent.alpha(0.6).toRgbString() : primaryColor
+    const halo = accent.isValid() ? accent.alpha(0.26).toRgbString() : primaryColor
+    return {
+      backgroundColor: primaryColor,
+      backgroundImage:
+        'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.32) 30%, rgba(255,255,255,0) 60%)',
+      boxShadow: `0 0 0 1px rgba(255,255,255,0.55), 0 0 10px 2px ${glow}, 0 0 20px 6px ${halo}, 0 2px 6px rgba(0,0,0,0.38)`,
+    }
+  }, [primaryColor, thumbGlow])
 
-  // 外部订阅 currentTime，节流到 10fps（100ms），配合 CSS transition 保证视觉平滑
-  // 避免直接订阅 currentTime 导致 60fps 重渲染
+  // 挂载 / duration 变化时同步一次 DOM（含切歌后的 duration 更新）
+  useLayoutEffect(() => {
+    syncDom(displayTimeRef.current)
+  }, [duration, syncDom])
+
+  // 外部订阅 currentTime：后端每 250ms 推进一次，直接写 DOM 而不是 setState
   useEffect(() => {
     isDraggingRef.current = isDragging
     // 拖拽结束后立即同步一次当前播放位置
     if (!isDragging) {
-      const t = usePlayerStore.getState().currentTime
-      setDisplayTime(t)
-      displayTimeRef.current = t
+      updateDisplayTime(usePlayerStore.getState().currentTime)
     }
-  }, [isDragging])
+  }, [isDragging, updateDisplayTime])
 
   useEffect(() => {
     // 挂载时同步当前播放位置，避免初始闪烁
-    const t = usePlayerStore.getState().currentTime
-    setDisplayTime(t)
-    displayTimeRef.current = t
+    updateDisplayTime(usePlayerStore.getState().currentTime)
 
-    let lastUpdate = 0
     let lastSongPath = usePlayerStore.getState().currentSong?.path
     const unsubscribe = usePlayerStore.subscribe((state) => {
-      // 切歌时立刻同步（绕过 100ms 节流）：否则新歌在节流窗口内会继续显示
-      // 上一首的进度位置，配合新歌更短的 duration 还会让进度条超出 100%
+      // 切歌时立刻同步：否则新歌会短暂残留上一首的进度位置
       const songPath = state.currentSong?.path
       if (songPath !== lastSongPath) {
         lastSongPath = songPath
-        lastUpdate = performance.now()
         // 切歌时丢弃上一首还没提交的滚轮延迟 seek，避免在新歌上执行旧位置
         if (wheelTimerRef.current) {
           clearTimeout(wheelTimerRef.current)
@@ -90,21 +135,15 @@ function ProgressBar({
           wheelPendingRef.current = false
           setIsWheelPending(false)
         }
-        setDisplayTime(state.currentTime)
-        displayTimeRef.current = state.currentTime
+        updateDisplayTime(state.currentTime)
         return
       }
       // 拖拽中或滚轮预览中：不要用后台旧的 currentTime 覆盖用户刚调好的位置
       if (isDraggingRef.current || wheelPendingRef.current) return
-      const now = performance.now()
-      if (now - lastUpdate < 100) return
-      lastUpdate = now
-      const t = state.currentTime
-      setDisplayTime(t)
-      displayTimeRef.current = t
+      updateDisplayTime(state.currentTime)
     })
     return unsubscribe
-  }, [])
+  }, [updateDisplayTime])
 
   // 卸载时清掉未触发的滚轮延迟 seek
   useEffect(() => {
@@ -133,11 +172,10 @@ function ProgressBar({
       // 点击 / 拖拽 / 键盘属于明确的即时 seek，取消尚未触发的滚轮延迟
       cancelWheelPending()
       const clampedTime = Math.max(0, Math.min(duration, newTime))
-      setDisplayTime(clampedTime)
-      displayTimeRef.current = clampedTime
+      updateDisplayTime(clampedTime)
       onSeek(clampedTime)
     },
-    [duration, onSeek, cancelWheelPending]
+    [duration, onSeek, cancelWheelPending, updateDisplayTime]
   )
 
   const handleClick = useCallback(
@@ -169,11 +207,10 @@ function ProgressBar({
       if (rect.width === 0) return
       const percentage = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
       const newTime = percentage * duration
-      setDisplayTime(newTime)
       // 同步 ref，否则 handleMouseUp 会使用拖拽前的旧值 seek
-      displayTimeRef.current = newTime
+      updateDisplayTime(newTime)
     },
-    [duration, cancelWheelPending]
+    [duration, cancelWheelPending, updateDisplayTime]
   )
 
   const onSeekRef = useRef(onSeek)
@@ -189,8 +226,7 @@ function ProgressBar({
         e.deltaY > 0 ? -APP_CONFIG.player.seekWheelStepSecs : APP_CONFIG.player.seekWheelStepSecs
       const newTime = Math.max(0, Math.min(duration, displayTimeRef.current + step))
       // 1. 立即只更新进度条（本地预览），不发任何后端 seek，音频继续正常播
-      displayTimeRef.current = newTime
-      setDisplayTime(newTime)
+      updateDisplayTime(newTime)
       if (!wheelPendingRef.current) {
         wheelPendingRef.current = true
         setIsWheelPending(true)
@@ -210,12 +246,11 @@ function ProgressBar({
             setIsWheelPending(false)
             // 以 store 的实际位置为准：正常时即 target；seek 失败/被切歌打断时回到真实进度
             const synced = usePlayerStore.getState().currentTime
-            displayTimeRef.current = synced
-            setDisplayTime(synced)
+            updateDisplayTime(synced)
           })
       }, WHEEL_SEEK_DELAY_MS)
     },
-    [duration]
+    [duration, updateDisplayTime]
   )
 
   // 键盘无障碍：←/→ ±5s，Ctrl+←/→ ±10%，Home/End 跳首尾
@@ -227,13 +262,15 @@ function ProgressBar({
         case 'ArrowLeft':
           e.preventDefault()
           handleSeek(
-            displayTime - (e.ctrlKey || e.metaKey ? bigStep : APP_CONFIG.player.seekStepSecs)
+            displayTimeRef.current -
+              (e.ctrlKey || e.metaKey ? bigStep : APP_CONFIG.player.seekStepSecs)
           )
           break
         case 'ArrowRight':
           e.preventDefault()
           handleSeek(
-            displayTime + (e.ctrlKey || e.metaKey ? bigStep : APP_CONFIG.player.seekStepSecs)
+            displayTimeRef.current +
+              (e.ctrlKey || e.metaKey ? bigStep : APP_CONFIG.player.seekStepSecs)
           )
           break
         case 'Home':
@@ -248,7 +285,7 @@ function ProgressBar({
           break
       }
     },
-    [duration, displayTime, handleSeek]
+    [duration, handleSeek]
   )
 
   // React onWheel 是 passive 监听器，preventDefault 无效且有 console warning
@@ -274,9 +311,8 @@ function ProgressBar({
         const rect = progressRef.current.getBoundingClientRect()
         const percentage = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
         const newTime = percentage * duration
-        setDisplayTime(newTime)
         // 同步 ref，否则 handleMouseUp 会使用拖拽前的旧值 seek
-        displayTimeRef.current = newTime
+        updateDisplayTime(newTime)
       }
     }
 
@@ -295,18 +331,19 @@ function ProgressBar({
       document.removeEventListener('mousemove', handleMouseMove)
       document.removeEventListener('mouseup', handleMouseUp)
     }
-  }, [isDragging, duration, handleSeek])
+  }, [isDragging, duration, handleSeek, updateDisplayTime])
 
   return (
     <div className={cn('w-full flex items-center', isMinimal ? 'gap-0' : 'gap-2')}>
       {!isMinimal && (
         <span
+          ref={timeTextRef}
           className={cn(
             'text-[11px] w-10 text-right select-none tabular-nums',
             isLightTone ? 'text-white/78 font-medium' : 'text-zinc-500'
           )}
         >
-          {formatDuration(displayTime)}
+          {formatDuration(displayTimeRef.current)}
         </span>
       )}
       <div
@@ -319,14 +356,14 @@ function ProgressBar({
         aria-label="播放进度"
         aria-valuemin={0}
         aria-valuemax={duration}
-        aria-valuenow={Math.floor(displayTime)}
-        aria-valuetext={`${formatDuration(displayTime)} / ${formatDuration(duration)}`}
+        aria-valuenow={Math.floor(displayTimeRef.current)}
+        aria-valuetext={`${formatDuration(displayTimeRef.current)} / ${formatDuration(duration)}`}
         aria-keyshortcuts="ArrowLeft ArrowRight Home End"
         tabIndex={0}
       >
         <div
           className={cn(
-            'w-full rounded-full relative transition-[height] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+            'lyrics-progress-track w-full rounded-full relative transition-[height] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
             isMinimal ? 'h-[2px]' : isDragging || isWheelPending ? 'h-1.5' : 'h-1 group-hover:h-1.5'
           )}
           style={{
@@ -335,26 +372,34 @@ function ProgressBar({
           }}
         >
           <div
-            className="h-full rounded-full relative"
-            style={{ ...trackStyle, width: `${progress}%` }}
-          >
-            {!isMinimal && (
-              <div
-                className={cn(
-                  'absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full',
-                  'shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
-                  'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                  isDragging || isWheelPending
-                    ? 'opacity-100 scale-110'
-                    : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'
-                )}
-                style={thumbStyle}
-              />
-            )}
-          </div>
-          {/* M3 Expressive 进度条的 stop indicator：轨道末端的小圆点（极简单线模式不显示） */}
+            ref={fillRef}
+            className="lyrics-progress-fill h-full rounded-full relative origin-left"
+            style={{
+              backgroundColor: primaryColor,
+              transform: `scaleX(${initialRatio})`,
+            }}
+          />
           {!isMinimal && (
             <div
+              ref={thumbRef}
+              data-progress-thumb={thumbGlow ? 'glow' : 'solid'}
+              className={cn(
+                'absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full',
+                thumbGlow ? 'w-3.5 h-3.5' : 'w-3 h-3 shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
+                'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                isDragging || isWheelPending
+                  ? 'opacity-100 scale-110'
+                  : thumbGlow
+                    ? 'opacity-0 group-hover:opacity-100 group-hover:scale-110'
+                    : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'
+              )}
+              style={{ ...thumbStyle, left: `${initialRatio * 100}%` }}
+            />
+          )}
+          {/* M3 Expressive 进度条的 stop indicator：轨道末端的小圆点（极简单线模式 / 可按需隐藏） */}
+          {!isMinimal && !hideEndIndicator && (
+            <div
+              data-progress-end-indicator=""
               className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full"
               style={{
                 backgroundColor: isLightTone ? 'rgba(255, 255, 255, 0.68)' : 'var(--surface-3)',

@@ -24,81 +24,132 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
+> Captured from the macOS build **v1.5.1**.
+
 <div align="center">
-  <p><b>🎵 Local Library</b></p>
+  <p><b>🎵 Main Views</b></p>
   <table>
     <tr>
-      <td><img src="screenshots/local-library.jpg" alt="Local music page with track list, multi-select, search, play counts and Now Playing locate" width="420"/></td>
-      <td><img src="screenshots/local-playing.jpg" alt="Local music page with the current track highlighted and synced lyrics in the bottom bar" width="420"/></td>
+      <td><img src="screenshots/liked-view.jpg" alt="Liked page with the current track highlighted, Play All and Now Playing locate, plus synced lyrics in the player bar" width="420"/></td>
+      <td><img src="screenshots/local-library.jpg" alt="Local music page with track list, play counts, multi-select and search" width="420"/></td>
     </tr>
     <tr>
-      <td align="center"><sub>Local library · search / multi-select / play counts</sub></td>
-      <td align="center"><sub>Current track highlight · synced lyric line in the player bar</sub></td>
+      <td align="center"><sub><b>Liked</b> — current track highlight · Play All · Now Playing locate</sub></td>
+      <td align="center"><sub><b>Local Music</b> — play counts · multi-select · search</sub></td>
+    </tr>
+    <tr>
+      <td><img src="screenshots/albums-view.jpg" alt="Albums page with album grid, artist / album switch, sorting and search" width="420"/></td>
+      <td><img src="screenshots/artists-view.jpg" alt="Artists page with artist avatar grid, song and album counts" width="420"/></td>
+    </tr>
+    <tr>
+      <td align="center"><sub><b>Albums</b> — album grid · artist / album switch · sorting &amp; search</sub></td>
+      <td align="center"><sub><b>Artists</b> — artist avatars · song / album counts · search</sub></td>
+    </tr>
+    <tr>
+      <td><img src="screenshots/playlists-view.jpg" alt="Playlists page with cover grid, song counts, new and import playlist" width="420"/></td>
+      <td><img src="screenshots/history-view.jpg" alt="Play history page with current track pinned and search" width="420"/></td>
+    </tr>
+    <tr>
+      <td align="center"><sub><b>Playlists</b> — cover grid · song counts · new / import</sub></td>
+      <td align="center"><sub><b>History</b> — current track pinned · play counts · search</sub></td>
+    </tr>
+    <tr>
+      <td><img src="screenshots/hidden-view.jpg" alt="Hidden page with hidden tracks managed in one place and easy restore" width="420"/></td>
+      <td><img src="screenshots/lyrics-page.jpg" alt="Lyrics page with cover, track info and synced lyrics, plus font-size controls" width="420"/></td>
+    </tr>
+    <tr>
+      <td align="center"><sub><b>Hidden</b> — manage hidden tracks · restore anytime</sub></td>
+      <td align="center"><sub><b>Lyrics page</b> — cover + synced lyrics · − / + font size</sub></td>
+    </tr>
+  </table>
+
+  <p><b>📀 Detail Pages</b></p>
+  <table>
+    <tr>
+      <td><img src="screenshots/album-detail.jpg" alt="Album detail page with cover, song count, total duration, liked count and track list" width="280"/></td>
+      <td><img src="screenshots/artist-detail.jpg" alt="Artist detail page with avatar, song count, album count, Play All and track list" width="280"/></td>
+      <td><img src="screenshots/playlist-detail.jpg" alt="Playlist detail page with add songs, export, rename, delete and track list" width="280"/></td>
+    </tr>
+    <tr>
+      <td align="center"><sub><b>Album detail</b> — Play All · track list</sub></td>
+      <td align="center"><sub><b>Artist detail</b> — album count · track list</sub></td>
+      <td align="center"><sub><b>Playlist detail</b> — add songs · export / manage</sub></td>
+    </tr>
+  </table>
+
+  <p><b>🎤 Full-screen Lyrics Styles 1–4</b></p>
+  <table>
+    <tr>
+      <td><img src="screenshots/lyrics-style-1.jpg" alt="Full-screen lyrics style 1: Original glass stage, vinyl, info card and lyric card" width="420"/></td>
+      <td><img src="screenshots/lyrics-style-2.jpg" alt="Full-screen lyrics style 2: full-screen flat layout with extra-large current line and album-color backdrop" width="420"/></td>
+    </tr>
+    <tr>
+      <td align="center"><sub><b>Style 1 · Original</b> — glass stage · vinyl · info card</sub></td>
+      <td align="center"><sub><b>Style 2 · Full-screen Flat</b> — extra-large current line · album-color backdrop</sub></td>
+    </tr>
+    <tr>
+      <td><img src="screenshots/lyrics-style-3.jpg" alt="Full-screen lyrics style 3: Flat FX with numbered lyrics, spotlight highlight and sweep effect" width="420"/></td>
+      <td><img src="screenshots/lyrics-style-4.jpg" alt="Full-screen lyrics style 4: Wild Flat with extra-large current line and fewer context lines" width="420"/></td>
+    </tr>
+    <tr>
+      <td align="center"><sub><b>Style 3 · Flat FX</b> — numbered lyrics · spotlight highlight</sub></td>
+      <td align="center"><sub><b>Style 4 · Wild Flat</b> — extra-large current line · fewer context lines</sub></td>
+    </tr>
+  </table>
+
+  <p>
+    <img src="screenshots/lyrics-queue-panel.jpg" alt="Play queue side panel overlaying the lyrics page" width="860"/><br/>
+    <sub><b>📋 Play Queue</b> — side panel with current track highlight, queue filter, clear and quick remove</sub>
+  </p>
+
+  <p><b>🎨 Six Themes (same track for comparison)</b></p>
+  <table>
+    <tr>
+      <td><img src="screenshots/theme-plane-1.jpg" alt="Plane 1 theme: solid album-color background" width="420"/></td>
+      <td><img src="screenshots/theme-plane-2.jpg" alt="Plane 2 theme: slightly brighter than Plane 1 with darkened top-right corner" width="420"/></td>
+    </tr>
+    <tr>
+      <td align="center"><sub><b>Plane 1</b> — solid album-color background</sub></td>
+      <td align="center"><sub><b>Plane 2</b> — slightly brighter · darkened top-right</sub></td>
+    </tr>
+    <tr>
+      <td><img src="screenshots/theme-gradient-1.jpg" alt="Gradient 1 theme: near-black top-left with very faint album color bottom-right" width="420"/></td>
+      <td><img src="screenshots/theme-gradient-2.jpg" alt="Gradient 2 theme: dark top-left with album color showing bottom-right" width="420"/></td>
+    </tr>
+    <tr>
+      <td align="center"><sub><b>Gradient 1</b> — near-black top-left · faint album color bottom-right (first-run default)</sub></td>
+      <td align="center"><sub><b>Gradient 2</b> — dark top-left · album color bottom-right</sub></td>
+    </tr>
+    <tr>
+      <td><img src="screenshots/theme-blur-1.jpg" alt="Blur 1 theme: heavily blurred cover with a deep dark tone" width="420"/></td>
+      <td><img src="screenshots/theme-blur-2.jpg" alt="Blur 2 theme: lightly blurred cover, bright and airy" width="420"/></td>
+    </tr>
+    <tr>
+      <td align="center"><sub><b>Blur 1</b> — heavily blurred cover · deep dark tone</sub></td>
+      <td align="center"><sub><b>Blur 2</b> — lightly blurred cover · bright and airy</sub></td>
     </tr>
   </table>
   <p>
-    <img src="screenshots/albums-view.jpg" alt="Albums page with album grid, sorting controls and search" width="860"/><br/>
-    <sub><b>💿 Albums</b> — artist / album switch, song-count &amp; name sorting, Now Playing locate and quick search</sub>
+    <img src="screenshots/theme-liquid-glass.jpg" alt="Liked page with liquid glass enabled: surfaces and controls keep the theme color with glass highlights" width="860"/><br/>
+    <sub><b>💧 Liquid Glass</b> — standalone toggle that layers over any theme and follows the theme color (marked “Beta” in Settings)</sub>
   </p>
+
   <p>
-    <img src="screenshots/playlists-view.jpg" alt="Playlists page with cover grid, song counts, new playlist and search" width="860"/><br/>
-    <sub><b>📚 Playlists</b> — cover grid, song counts, new playlist and quick search</sub>
+    <img src="screenshots/settings.jpg" alt="Settings → Interface: Theme Settings first with six theme previews and Liquid Glass marked Beta" width="860"/><br/>
+    <sub><b>⚙️ Settings · Interface</b> — Theme Settings first (six previews and Liquid Glass marked “Beta”), followed by accent color and UI scale; tabs for General / Interface / Agent / Guide / Debug</sub>
   </p>
-  <p><b>🎤 Standard Lyrics</b></p>
-  <table>
-    <tr>
-      <td><img src="screenshots/lyrics-standard-1.jpg" alt="Standard lyrics view with cover, track info and synced lyrics" width="420"/></td>
-      <td><img src="screenshots/lyrics-standard-2.jpg" alt="Standard lyrics view with lyrics highlighting and font controls" width="420"/></td>
-    </tr>
-    <tr>
-      <td align="center"><sub>Cover + synced lyrics</sub></td>
-      <td align="center"><sub>Clickable artists &amp; albums · − / + font size</sub></td>
-    </tr>
-    <tr>
-      <td><img src="screenshots/lyrics-standard-blue.jpg" alt="Standard lyrics view in a blue theme" width="420"/></td>
-      <td><img src="screenshots/lyrics-standard-3.jpg" alt="Standard lyrics view in a red album theme" width="420"/></td>
-    </tr>
-    <tr>
-      <td align="center"><sub>Blue theme · synced lyric highlighting</sub></td>
-      <td align="center"><sub>Album-tinted theme</sub></td>
-    </tr>
-  </table>
-  <p><b>🌌 Immersive Lyrics</b></p>
-  <table>
-    <tr>
-      <td><img src="screenshots/immersive-lyrics-1.jpg" alt="Original immersive lyrics layout with blurred cover backdrop, glass panels and red album theme" width="430"/></td>
-      <td><img src="screenshots/immersive-lyrics-2.jpg" alt="Original immersive lyrics layout with yellow album theme and glass lyric panel" width="430"/></td>
-    </tr>
-    <tr>
-      <td align="center"><sub>Original layout · blurred cover backdrop · glass panels</sub></td>
-      <td align="center"><sub>Original layout · album-color-reactive theme</sub></td>
-    </tr>
-  </table>
-  <p>
-    <img src="screenshots/immersive-lyrics-win.jpg" alt="Win immersive lyrics layout with cover, info card and compact lyric panel" width="760"/><br/>
-    <sub><b>Win layout</b> — compact lyric panel adapted to the native Windows title bar</sub>
-  </p>
-  <p>
-    <img src="screenshots/lyrics-queue-panel.jpg" alt="Play queue side panel overlaying the lyrics view" width="760"/><br/>
-    <sub><b>📋 Play Queue</b> — side panel with the current track highlighted, queue positions and quick remove</sub>
-  </p>
+
   <p><b>🪟 Mini Floating Mode</b></p>
   <table>
     <tr>
-      <td><img src="screenshots/mini-cover.png" alt="Mini mode showing only the album cover" width="220"/></td>
-      <td><img src="screenshots/mini-controls.png" alt="Mini mode with track title, playback controls and play mode" width="220"/></td>
-      <td><img src="screenshots/mini-lyrics.png" alt="Mini mode showing three lines of synced lyrics" width="220"/></td>
+      <td><img src="screenshots/mini-cover.png" alt="Mini mode showing only the album cover, hover reveals title and playback controls" width="240"/></td>
+      <td><img src="screenshots/mini-lyrics.png" alt="Mini mode showing three lines of synced lyrics" width="240"/></td>
     </tr>
     <tr>
-      <td align="center"><sub>Cover only</sub></td>
-      <td align="center"><sub>Title + playback controls</sub></td>
-      <td align="center"><sub>Three-line synced lyrics</sub></td>
+      <td align="center"><sub>Cover only (hover reveals title + playback controls)</sub></td>
+      <td align="center"><sub>Three-line synced lyrics (right-click to toggle lyrics / open queue)</sub></td>
     </tr>
   </table>
-  <p>
-    <img src="screenshots/settings.jpg" alt="Settings page with theme color, UI zoom, playback options and audio output device" width="760"/><br/>
-    <sub><b>⚙️ Settings</b> — theme color, UI scale, Gapless playback, ReplayGain and audio output device</sub>
-  </p>
 </div>
 
 ## ✨ Features
@@ -106,7 +157,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 - 🚀 **Lightweight & Fast** — Tauri 2 + React 19 + Rust, small bundle, quick startup, and a native dark UI on macOS and Windows
 - 🎵 **Wide Format Support** — MP3, FLAC, WAV, OGG, AAC, M4A, ALAC, DSF/DFF/DSD and more, with built-in NCM decryption
 - 🎤 **Lyrics Support** — LRC files and embedded lyrics, auto-scroll, click/drag to seek, ±5 s offset tuning, font-size − / + buttons, clickable artist / album names, and clicking anywhere in the bottom-left track info block (cover / title / artist / current lyric) opens the lyrics page
-- 🌌 **Standard & Immersive Lyrics** — a standard lyrics page with cover and synced lyrics; the top-right fullscreen button opens an immersive view over the sidebar and player bar with a blurred enlarged cover backdrop, album-color-reactive glass panels, and four switchable styles (**Original / Flat / Flat FX / Wild Flat**); the style dots sit vertically at the bottom-right, and the first item in the immersive right-click menu returns to the regular lyrics page
+- 🌌 **Lyrics Page & Full-screen Lyrics** — the regular lyrics page shows cover and synced lyrics; the top-right fullscreen button opens full-screen lyrics over the sidebar and player bar with four switchable styles (**Style 1 Original / Style 2 Full-screen Flat / Style 3 Flat FX / Style 4 Wild Flat**); four dots at the bottom-right switch styles, and the first item in the full-screen right-click menu returns to the regular lyrics page
 - 🪟 **Mini Floating Mode** — click the logo to shrink into a floating album-art card; hover reveals title and playback controls, three-line synced lyrics wrap instead of truncating, all four play modes match the main player, and entering / leaving mini mode uses a subtle transform-and-opacity transition
 - ▶️ **Playback Modes** — list playback, repeat-one, shuffle, and **Hot Shuffle** (weighted toward frequently played tracks: play count &gt;50 weighs 2×, &gt;200 weighs 3×, capped at 3×); hovering the Hot Shuffle button for 0.5 s explains the weighting
 - 🎚️ **Playback Quality** — Gapless playback (pre-decoded next track scheduled before the end), ReplayGain (Off / Track / Album), audio output device picker, scroll-to-seek and scroll-to-volume
@@ -117,11 +168,20 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 - ✅ **Batch Selection** — explicit multi-select mode, row checkboxes, Cmd/Ctrl-click and Shift-range; select all / invert / clear; batch like / unlike, hide / restore, add to queue, add to playlist, and remove from playlist
 - 🔍 **Search** — pinyin and initials matching, multi-keyword AND queries across title / artist / album / playlist, matched-text highlighting, and a "matched X / Y" count
 - 🗂️ **Data & Backup** — the library database and artist avatar cache live inside `<Music Folder>/.jlocal/`; cross-platform backup / restore (Windows ↔ macOS) includes secondary-folder links and keeps likes, hidden tracks, playlists, play counts and play history; missing songs can be relocated to a new folder
-- 🎨 **Theme & Interface** — Blue / Orange / Neon Green presets, custom color picker, Follow Album theme, UI scaling 0.7×–1.3×, Material 3 Expressive layout, header-icon tooltips, and a **Now Playing** locate button in list, album, artist and playlist views
+- 🌐 **Chinese / English UI** — switch instantly in Settings → General → Language; translations cover navigation, lists, menus, lyrics, mini mode, dialogs and settings, and persist across restarts
+- 🎨 **Theme & Interface** — Theme Settings offers six full-window themes (**Plane 1 / Plane 2 / Gradient 1 / Gradient 2 / Blur 1 / Blur 2**) plus a standalone **Liquid Glass** toggle (all marked “Beta”); Blue / Orange / Neon Green presets, custom color picker, Follow Album theme and a “Logo follows theme color” toggle, UI scaling 0.7×–1.3×, Material 3 Expressive layout, header-icon tooltips, and a **Now Playing** locate button in list, album, artist and playlist views
 - 🧩 **Independent Play Queues** — each view (Local / Albums / Playlists / Liked / Hidden / History) keeps its own queue; clicking a row updates the current index instead of reshuffling
-- 🖥️ **System Integration** — system media keys and Now Playing (macOS MediaPlayer / Windows SMTC), tray menu with optional close-to-tray, autostart switch, audio file association, and single-instance lock
+- 🖥️ **System Integration** — system media keys and Now Playing track switching on Windows / macOS (see the dedicated section below), a macOS Dock “Show Main Window” action, tray menu with optional close-to-tray, autostart switch, audio file association, and single-instance lock
 - 🩺 **Diagnostics** — persistent log file, crash and frontend error capture, one-click "Export Diagnostics", and "Copy error info" on the error screen
 - 🔒 **Privacy First** — library data, playlists, play counts and caches stay on your machine; no account is required. Online artist-avatar lookup only queries NetEase Cloud Music public search and caches the image locally
+
+## 🖥️ System Track Switching & Media Controls (Windows / macOS)
+
+JlocalMusic integrates with system-level media controls on both Windows and macOS. No extra setup is needed — playback appears in the system media panel automatically:
+
+- **macOS (MediaPlayer)** — play / pause, previous, next, stop and seek directly from Control Center, the Lock Screen, headset controls and keyboard media keys (F7 / F8 / F9); title, artist, album, playback state, progress and the current album artwork stay in sync.
+- **Windows (SMTC)** — connected to the taskbar / Lock Screen media panel and keyboard media keys through System Media Transport Controls; play / pause, previous, next and stop work directly, with title, artist, album and playback state kept in sync.
+- **System feedback on track changes** — skipping from the system panel or media keys immediately reflects back into the system Now Playing view; macOS also refreshes the album artwork.
 
 ## 🎼 Supported Formats
 
@@ -246,6 +306,168 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.6.1 (2026-12-23)
+
+- Fixed the mini full title/artist tooltip not reappearing after the track changes while the pointer stays on the title area
+- Reordered the mini context menu: Show Lyrics on top, Back to Main View at the bottom, two items above the divider (lyrics, playlist) and three below (Add to Playlist, Reveal in Finder, Back to Main View; Minimize kept on Windows)
+- Removed the lyrics icon from the mini hover header; lyrics are toggled from the context menu only
+
+### v1.6.0 (2026-12-23)
+
+- Mini player lyrics use no frosted panel: a deeper bottom fade plus layered text shadows keep white lyrics readable over bright covers; the top title/artist area is unchanged
+- Added `docs/PERFORMANCE_REVIEW_1.6.md` with prioritized performance optimization items for follow-up 1.6 releases (theme logo recoloring, fullscreen blur, cover color extraction, etc.)
+- Windows adaptation and metadata versions reviewed and synchronized; packed 1.6.0 for macOS and Windows
+
+### v1.5.3.4 (2026-12-23)
+
+- Small controls get larger invisible hit areas without changing their visible size: song row checkbox/actions, queue, search clear, theme swatches, UI scale, switches, lyrics font size/offset, and mini player controls
+- macOS Dock context menu no longer duplicates Hide — the custom item is removed while Show Main Window, Minimize, and Now Playing controls remain
+- Blur 2 theme is darker and blurrier (112px blur, 1.8× scale, deeper overlays)
+
+### v1.5.3.3 (2026-12-23)
+
+- Accent and adaptive colors now protect white text/icons: overly bright colors are automatically darkened while keeping hue and saturation; the 3-level brightness control is removed
+- Theme 3 orange is now `#fc554c`; theme 4 is now Teal `#3bb2bf`; Free Color keeps live hex readout
+- Fixed the main UI flashing when switching immersive lyrics styles; style 4 font controls use square press targets without the bright frame; Reset aligns with Normal
+- macOS tray and Dock menus add Hide plus a separated Now Playing row (title + play / previous / next); Windows tray adds Hide and the same controls
+- Bottom bar returns to 76px with 48px cover; controls shift slightly lower; sidebar J matches local at 15px with the 108px pill unchanged
+- Liquid glass restyled toward Apple HIG with unified panel contrast and legibility
+
+### v1.5.3.2 (2026-12-23)
+
+- Hidden-song context menu now only offers Restore; hidden songs are auto-restored when added to a playlist or liked
+- Sidebar defaults to collapsed on first launch; bottom bar grows to 88px with a 56px album cover and more vertical spacing
+- macOS Now Playing loads 512px artwork in parallel and falls back to a larger centered app logo (slightly smaller than full size) instead of the tiny system icon
+- Lyrics style 4 drops its outer frame and enlarges the album cover; style 3 album corners now match the main player bar (12px)
+- Theme color adds a 6th Free Color option with a full-spectrum picker, hue slider, and live hex readout
+
+### v1.5.3.1 (2026-12-23)
+
+- v1.5.3.1: macOS Dock menu replaces system Hide with Minimize below Show Main Window; tray menu adds Minimize as the second item
+
+### v1.5.2.10 (2026-12-23)
+
+- Lyrics context menu narrowed to 208px; offset buttons keep only arrows and 0.5s, with consistent reset/value alignment in normal and full-screen menus
+- Sidebar wordmark renamed to Jlocal with symmetric 20px insets on the hover pill; macOS Dock menu adds Show Main Window and restores minimized windows
+- Settings Guide and README add a dedicated Windows / macOS system media controls section; Agent moved to the v1.6 roadmap
+
+### v1.5.2.9 (2026-12-23)
+
+- Narrowed the lyrics context menu and strengthened hover / press feedback on Style 1 / 2 / 3 playback controls
+- Virtualized the Albums / Artists / Playlists grids and scheduled cover / avatar loads by visible rows with limited decode concurrency
+- Fast song-list scrolling now batches visible-row thumbnail prefetch; low-performance laptops automatically reduce background blur and glass cost
+- Added 3 accent brightness levels in Theme settings (level 3 default, levels 1–2 darker), affecting accent controls only
+
+### v1.5.2.8 (2026-12-23)
+
+- Mini player controls now share the same Tooltip behavior (bottom controls above, top buttons below) with native `title` hints removed
+- Style 2 progress thumb gained a glass highlight and accent glow on hover; normal lyrics fullscreen button is inset evenly from the top and right; lyrics style 1–4 menu buttons are small circles
+- Mini controls sit lower when lyrics are shown; sidebar collapsing text now fades smoothly via opacity / transform
+
+### v1.5.2.7 (2026-12-23)
+
+- Restored the hairline under the collapsed traffic-light zone so it meets the sidebar divider
+- Settings tab label is plain Agent again; only the Agent page heading shows In development
+
+### v1.5.2.6 (2026-12-23)
+
+- Blur 2 now matches the previous Blur 1 darkness, and Blur 1 is darkened further; removed the description copy under Gradient / Blur / Liquid Glass in Theme settings
+- On macOS collapsed sidebar, the traffic-light area shares the same background as the title bar instead of a separate block; bottom-left song info shifted right for cleaner spacing
+- Agent settings tab and page are marked In development (EN: In development)
+- Added text shadows to the Play All button and now playing list text for better readability
+
+### v1.5.2.5 (2026-12-23)
+
+- Foregrounds on theme-filled buttons, badges, and active states are now always white instead of switching to dark on bright accents
+- Blue theme and the custom blue swatch now use `#00ACFF`, matching the Logo blue after Display P3 → sRGB color management
+
+### v1.5.2.4 (2026-12-23)
+
+- Lyrics style 2 Chinese lyrics now use the bundled rounded ZCOOL KuaiLe font while English and digits stay on SF Pro Rounded
+- Registered a CJK-only `JLocal Rounded CJK` font face and allowed weight synthesis so the 400-weight Chinese face matches the 600-weight English look
+
+### v1.5.2.3 (2026-12-23)
+
+- Lyrics style 4 play/pause button now shows only a larger white icon (no outer color block); stronger hover, press, and toggle feedback
+- Lyrics styles 3 and 4 shrink the lyrics stage to 80% with a smooth transition when paused
+
+### v1.5.2.2 (2026-12-23)
+
+- Restored tooltip corner radius and padding after the v1.5.2.1 width fix accidentally dropped them
+- Lyrics context menu now marks “In development” on the section heading; the four style buttons show only 1 2 3 4
+
+### v1.5.2.1 (2026-12-23)
+
+- English mode now uses an aligned English pool for blank-area right-click hints; updated the stale lyric style switcher hint
+- Global tooltips size to max-content with a max width, fixing vertical character stacking near screen edges
+- Mini mode: shifted the macOS title area right to clear the traffic lights; hovering a truncated title or artist shows the full name
+- Lyrics style 3: moved the current lyric anchor down another 5% (42% → 47%)
+
+### v1.5.2 (2026-12-23)
+
+- Lyrics styles 1–4 are now labeled “In development” in the context menu; removed the persistent bottom-right style switcher so styles switch only from the lyrics context menu
+- Lyrics 4: removed the sharp top-right triangle decoration and moved the current lyric down by about 5%
+
+### v1.5.1.2 (2026-12-23)
+
+- Added Developer mode in Settings → Debug (off by default); Flat 1 / Flat 2 themes are hidden when off and fall back to Blur 1 if active
+- Moved “Follow Album” to the first accent option (default for new users) and moved the Logo accent-follow switch into the Accent color card
+- Replaced near-black foregrounds on bright themed surfaces with the dark surface token for better color integration across the UI
+- Swapped lyrics styles 2 and 3 positions (and synced Agent `lyrics style` numbering); made the bottom-left cover in lyrics style 3 circular
+- Mini mode: hovering shows title / artist first and appends “Double-click to return” after a short dwell; added English strings for new settings and hint
+
+### v1.5.1.1 (2026-12-23)
+
+- 9 UI scale steps (0.7×–1.3×) with legacy 5-step state migration
+- Lyrics 4: center light block removed, larger background motion; Lyrics 3: livelier top-right droplets, smaller style switch; Lyrics 1 / 3 progress glass blended with theme accent
+- Compact lyrics context menu with single-row offset controls; mini progress line dims by default and brightens on hover
+- Mini context menu: playlist toggle first, back to main second with separator, Add to Playlist submenu (incl. New playlist…)
+- Tooltip viewport clamping fix and remaining English-mode translations across Settings, menus, toasts and dialogs
+
+### v1.5.1 (2026-12-23)
+
+- Added full Chinese / English UI switching (Settings → General → Language)
+- Fixed lyrics styles 1–4 clipping, stacking, sheen block and transitions; hidden-page empty column and same-album cover fallback (including NULL-cover decoding fix); mini lyric contrast and progress capsule
+- Rebuilt six-theme previews, brightened Blur 1, strengthened theme-colored Liquid Glass, and switched the play-queue current row to equalizer bars
+- Re-captured all README screenshots for v1.5.1
+
+### v1.5.0.5 (2026-12-23)
+
+- 修复「试一下右键」提示卡住；边栏收起 Logo / 顶部边线平滑动画
+- macOS 系统正在播放显示专辑封面
+- 歌词切换按钮去数字、样式 4 去竖条、液态玻璃回归主题色、歌词 1/3 播放键更饱和
+- 修复右键「加入歌单」浮层远离鼠标（歌曲 / 专辑 / 歌手 / mini）
+
+### v1.5.0.4 (2026-12-23)
+
+- 歌词样式 3：取消字号过渡与二次校准，切歌词不再大幅上下移动
+- 歌词样式 4：背景固定持续，不再随歌词切换
+- 全屏歌词样式切换：改为 36px 数字圆按钮 1–4，四种界面更易点击
+
+### v1.5.0.3 (2026-12-23)
+- 💎 **Liquid-glass logo** — Removes the backdrop blur that softened the logo itself; keeps edge highlights, inner rim and glass-shell shadow so the logo stays crisp
+
+### v1.5.0.2 (2026-12-23)
+> ✍️ Style 4 true single-layer white and simplified, larger shapes + 🎤 Style 3 system rounded font and softer transitions + 🎨 Plane 2 top-right compressed + 🌫️ Blur 1 / Blur 2 renamed left-to-right + 💎 Glass logo no longer washes out the logo + 🖱️ "Try right-click" only on blank areas with fun hints
+- ✍️ **Lyrics style 4** — Disables synthetic 900 bold on 400-only bundled fonts and forces a single pure-white layer with no stroke/shadow; locks Smiley Sans, removes tiny ornaments, enlarges the stamp, bars and two main geometric shapes
+- 🎤 **Lyrics style 3** — Switches to system rounded fonts (SF Pro Rounded / PingFang SC 600); song swap now fades out 200 ms, swaps at 180 ms and fades in 480 ms, with 0.5 s-scale transitions for font size, opacity and lyric scrolling
+- 🎨 **Theme settings** — Plane 2 lightening halved with a top-right darkening shade; blur tiers renamed left-to-right as Blur 1 (deeper) / Blur 2 (brighter) with shorter current-state descriptions; glass logo uses low-opacity highlights and light blur
+- 🖱️ **Try right-click hint** — Now appears only on blank areas that actually show the fun right-click toast, not on regions with their own context menus
+
+### v1.5.0 (2026-12-23)
+> 🎨 All six themes now style dialogs, search, Now Playing and context menus + 🌫️ Blur 2 / Blur 1 reordered dark-to-light + 📐 Sidebar finalized to match the Settings button width and alignment
+- 🎨 **Six-theme UI coverage** — theme and glass state is synced to the root element; dialogs, command palette, search inputs and recent-search menu, Now Playing button, play queue, context menus, add-to-playlist popover, play-all menu, lyrics font menu and mini queue now inherit the active plane / gradient / blur surface variables with frosted glass on theme modes
+- 🌫️ **Blur order** — Blur 2 (darker) now sits on the left and Blur 1 (lighter) on the right, matching the dark-to-light order of Plane and Gradient rows
+- 📐 **Sidebar alignment** — expanded sidebar is 148 px; every nav item plus the bottom Collapse / Settings buttons is 108×48 px with 20 px left and right margins; Logo left edge stays at 20 px and the JLocal / nav text starts align at 76 px
+
+### v1.4.2 (2026-12-22)
+> 🎨 Theme settings reduced to 6 UI themes + independent liquid-glass switch + 🎤 style 3 calmer colors, brighter dots, no end dot, fast song cut + ✍️ style 4 spacing, top-left label, tighter offset layers + 🖱️ simplified mini context menu
+- 🎨 **Theme settings (6 themes)** — Plane 1 / Plane 2 (brighter), Gradient 1 / Gradient 2 (first two kept), Blur 1 (old Cover 1) / Blur 2 (old Cover 4); fresh installs default to Blur 2; legacy saved modes migrate automatically
+- 💎 **Independent glass toggle** — liquid-glass surfaces and buttons are now controlled by a separate switch instead of being tied to gradient themes
+- 🎤 **Lyrics style 3** — further lowers scene accent / palette saturation, brightens the bottom-right style dots, removes the white progress end dot, and cuts song changes with a 70 ms swap + 150 ms fade-in
+- ✍️ **Lyrics style 4** — more space between the current line and following lines, a NOW SINGING / track label at the top-left, tighter theme-color and near-black offset layers with a single white main glyph, and narrower per-character scale jitter
+- 🖱️ **Mini context menu** — simplified to Back to Main, Add to Playlist, Hide (Restore when hidden), Now Playing (opens the queue), and Reveal in Finder; Windows keeps Minimize
 
 ### v1.4.1 (2026-12-22)
 > 🪟 Sidebar logo + nav icon center aligned + ▶️ white play glyphs + 🎤 style 3 smoother song switch + 🎨 style 4 cleaner offset layers + 🌌 3 gradients + 4 covers with migration + 💎 brighter gradient theme buttons + 🍎 macOS fullscreen double-click exit

@@ -38,6 +38,12 @@ describe('Tooltip', () => {
     expect(tip.parentElement).toBe(document.body)
     expect(tip.className).toContain('fixed')
     expect(tip.className).toContain('z-[9999]')
+    // 以 max-content 撑开宽度，避免贴近右边缘时被挤出竖排
+    expect(tip.className).toContain('w-max')
+    // 保留圆角与内边距，避免出现紧贴文字的细黑条
+    expect(tip.className).toContain('rounded-[10px]')
+    expect(tip.className).toContain('px-3')
+    expect(tip.className).toContain('py-1.5')
     expect(tip.className).toContain('opacity-0')
     expect(tip.textContent).toBe('随专辑 · 主色跟着当前歌曲封面的主色变')
   })
@@ -211,5 +217,24 @@ describe('Tooltip', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('disabled 时不渲染提示层，也不会因悬停 / 聚焦显示', () => {
+    const { rerender } = render(
+      <Tooltip label="展开侧栏" side="right" align="center" disabled>
+        <button type="button">展开</button>
+      </Tooltip>
+    )
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.mouseEnter(screen.getByRole('button'))
+    fireEvent.focus(screen.getByRole('button'))
+    expect(screen.queryByRole('tooltip')).toBeNull()
+
+    rerender(
+      <Tooltip label="展开侧栏" side="right" align="center">
+        <button type="button">展开</button>
+      </Tooltip>
+    )
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
   })
 })

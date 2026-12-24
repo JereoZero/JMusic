@@ -65,6 +65,9 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     const { container } = render(<PlayerBar onToggleLyrics={vi.fn()} />)
     const bar = container.querySelector('[data-player-bar]') as HTMLElement
     expect(bar).not.toBeNull()
+    // 底栏恢复紧凑高度 76px，封面恢复 48px
+    expect(bar).toHaveClass('h-[76px]')
+    expect(bar).not.toHaveClass('h-[88px]')
     // 展开侧栏：pl-5 = 20px，与 Logo / 导航项左缘对齐
     expect(bar).toHaveClass('pl-5')
     expect(bar).not.toHaveClass('pl-2.5')
@@ -72,9 +75,12 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     act(() => {
       useUiStore.setState({ sidebarCollapsed: true })
     })
+    // 封面恢复 48px 后，收起态左内边距恢复 10px（48/2 + 10 = 34px，与 68px 图标栏中心对齐）
     expect(bar).toHaveClass('pl-2.5')
-    expect(bar).not.toHaveClass('pl-5')
+    expect(bar).not.toHaveClass('pl-1.5')
     expect(bar).toHaveClass('pr-4')
+    const coverBtn = screen.getByRole('button', { name: '打开歌词' })
+    expect(coverBtn).toHaveClass('w-12', 'h-12')
   })
 
   it('封面保留文字提示但不叠麦克风遮罩，右侧歌曲信息区保留歌词入口反馈', () => {

@@ -12,7 +12,7 @@ vi.mock('../../hooks/useSongCover', () => ({
 
 describe('MainBackground', () => {
   beforeEach(() => {
-    useBackgroundStore.setState({ mode: 'default' })
+    useBackgroundStore.setState({ mode: 'plane-1', glass: false })
     useCoverStore.setState({
       cover: 'QUJD',
       colors: {
@@ -24,19 +24,30 @@ describe('MainBackground', () => {
     })
   })
 
-  it('默认模式只渲染纯色底，不叠加渐变/模糊层', () => {
+  it('平面 1 只渲染纯色底，不叠加渐变/模糊层', () => {
     const { container } = render(<MainBackground baseColor="#121212" />)
     expect(container.querySelector('[data-background-mode]')).toBeNull()
     expect(container.querySelector('[data-main-background-kind]')).toHaveAttribute(
       'data-main-background-kind',
-      'default'
+      'plane'
     )
   })
 
-  it('渐变模式渲染专辑色渐变层', () => {
-    act(() => useBackgroundStore.setState({ mode: 'gradient-3' }))
+  it('平面 2 在纯色底上叠一层更亮的专辑色平面', () => {
+    act(() => useBackgroundStore.setState({ mode: 'plane-2' }))
     const { container } = render(<MainBackground baseColor="#121212" />)
-    const layer = container.querySelector('[data-background-mode="gradient-3"]') as HTMLElement
+    const layer = container.querySelector('[data-background-mode="plane-2"]') as HTMLElement
+    expect(layer).not.toBeNull()
+    expect(layer.style.backgroundColor).not.toBe('')
+    expect(layer.style.backgroundColor).not.toBe('rgb(18, 18, 18)')
+    // 右上角叠加压暗渐变，避免平面 2 上半屏过亮
+    expect(layer.style.backgroundImage).toContain('radial-gradient')
+  })
+
+  it('渐变模式渲染专辑色渐变层', () => {
+    act(() => useBackgroundStore.setState({ mode: 'gradient-2' }))
+    const { container } = render(<MainBackground baseColor="#121212" />)
+    const layer = container.querySelector('[data-background-mode="gradient-2"]') as HTMLElement
     expect(layer).not.toBeNull()
     expect(layer.style.backgroundImage).toContain('linear-gradient(135deg')
     expect(layer.style.backgroundImage).toContain('color-mix')
@@ -46,7 +57,7 @@ describe('MainBackground', () => {
     )
   })
 
-  it('模糊模式放大并模糊专辑图，按档位应用对应 blur 半径', () => {
+  it('模糊模式放大并模糊专辑图，模糊 2 使用 92px / 1.66', () => {
     act(() => useBackgroundStore.setState({ mode: 'blur-2' }))
     const { container } = render(<MainBackground baseColor="#121212" />)
     const layer = container.querySelector('[data-background-mode="blur-2"]') as HTMLElement

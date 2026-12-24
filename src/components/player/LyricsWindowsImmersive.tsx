@@ -1,5 +1,6 @@
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { colord } from 'colord'
+import { ensureReadableAccent } from '../../config/themes'
 import { Minimize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { cn } from '../../utils/cn'
 import { formatDuration } from '../../utils/format'
@@ -26,8 +27,12 @@ export interface LyricsWindowsImmersiveProps {
   isPlaying: boolean
   duration: number
   leaving: boolean
+  /** 沉浸样式互切时跳过根节点入场淡入，防止主界面闪现 */
+  suppressEnter?: boolean
   closing: boolean
   onExit: () => void
+  /** 整块沉浸歌词舞台右键（含底栏空白区）统一打开歌词字号菜单 */
+  onContextMenu?: (e: MouseEvent<HTMLDivElement>) => void
   onCoverClick: () => void
   onOpenAlbum: (e: MouseEvent) => void
   onOpenArtist: (name: string) => (e: MouseEvent) => void
@@ -40,8 +45,6 @@ export interface LyricsWindowsImmersiveProps {
   styleSwitcher?: ReactNode
   /** 由 LyricsView 统一渲染的右上角退出按钮，确保所有样式位置一致 */
   topControls?: ReactNode
-  /** 由 LyricsView 统一渲染的右下角竖向样式切换点 */
-  styleDots?: ReactNode
   fontMenuPortal: ReactNode
 }
 
@@ -69,8 +72,10 @@ export default function LyricsWindowsImmersive({
   isPlaying,
   duration,
   leaving,
+  suppressEnter = false,
   closing,
   onExit,
+  onContextMenu,
   onCoverClick,
   onOpenAlbum,
   onOpenArtist,
@@ -82,7 +87,6 @@ export default function LyricsWindowsImmersive({
   actions,
   styleSwitcher,
   topControls,
-  styleDots,
   fontMenuPortal,
 }: LyricsWindowsImmersiveProps) {
   const isFx = variant === 'fx'
@@ -93,7 +97,7 @@ export default function LyricsWindowsImmersive({
   const accentBorder = colord(accent).alpha(0.28).toRgbString()
   const accentText = colord(accent).lighten(0.34).saturate(0.06).toRgbString()
   // 播放主按钮在专辑色基础上再提亮一档，避免深色专辑下按钮发暗
-  const playAccent = colord(accent).lighten(0.26).saturate(0.12).toHex()
+  const playAccent = ensureReadableAccent(colord(accent).lighten(0.06).saturate(0.22).toHex())
   const panelGlass = colord(palette.panel)
     .alpha(isFx ? 0.2 : 0.16)
     .toRgbString()
@@ -105,9 +109,11 @@ export default function LyricsWindowsImmersive({
       data-lyrics-style={isFx ? 'flat-fx' : 'windows'}
       data-lyrics-playing={isPlaying ? 'true' : 'false'}
       data-drag-region
+      data-context-hint
+      onContextMenu={onContextMenu}
       className={cn(
         'fixed inset-0 z-[90] overflow-hidden select-none',
-        leaving ? 'lyrics-win-leave' : 'lyrics-win-enter',
+        leaving ? 'lyrics-win-leave' : suppressEnter ? undefined : 'lyrics-win-enter',
         closing && 'opacity-0 pointer-events-none'
       )}
       style={{
@@ -227,10 +233,21 @@ export default function LyricsWindowsImmersive({
           }}
         />
         {isFx && (
-          <div
-            className="lg-droplet"
-            style={{ left: '58%', bottom: '12%', width: 28, height: 28, animationDelay: '-6.5s' }}
-          />
+          <>
+            <div
+              className="lg-droplet"
+              style={{ left: '58%', bottom: '12%', width: 28, height: 28, animationDelay: '-6.5s' }}
+            />
+            {/* 样式3 右上角常驻漂浮水珠：比通用水珠位移更大，给歌词区右上留出活气 */}
+            <div
+              className="lg-droplet lg-droplet-drift"
+              style={{ right: '9%', top: '16%', width: 58, height: 58 }}
+            />
+            <div
+              className="lg-droplet lg-droplet-drift-reverse"
+              style={{ right: '17%', top: '29%', width: 24, height: 24, opacity: 0.5 }}
+            />
+          </>
         )}
         <div className="lg-light-streak" style={{ left: '33%' }} />
         <div className="lg-light-streak" style={{ left: '71%', opacity: 0.34 }} />
@@ -523,22 +540,18 @@ export default function LyricsWindowsImmersive({
         </div>
 
         {/* 4. 底部：液态玻璃胶囊播放条 + 右侧玻璃字号控制 */}
-        <footer data-no-drag className="mt-3 flex h-14 flex-shrink-0 items-center gap-3">
+        <footer className="mt-3 flex h-14 flex-shrink-0 items-center gap-3">
           <div
             className="lyrics-flat-dock lg-glass relative flex h-full min-w-0 flex-1 items-center gap-3 rounded-full pl-3 pr-5"
             style={{ backgroundColor: dockGlass }}
           >
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent"
-            />
             <Tooltip label="返回普通歌词页" side="top">
               <button
                 type="button"
                 data-no-drag
                 onClick={onExit}
                 aria-label="退出全屏歌词，返回普通歌词页"
-                className="group relative flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-[13px] border border-white/40 p-0 transition-[transform,border-color] duration-200 hover:scale-105 hover:border-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-95"
+                className="group relative flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/40 p-0 transition-[transform,border-color] duration-150 hover:scale-110 hover:border-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-[0.88]"
               >
                 {coverSrc ? (
                   <CrossfadeImage
@@ -567,7 +580,7 @@ export default function LyricsWindowsImmersive({
                   data-no-drag
                   aria-label="上一首"
                   onClick={onPrev}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-[color,background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-90"
+                  className="hit-expand [--hit-expand:2px] flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-[color,background-color,transform] duration-150 hover:scale-110 hover:bg-white/20 hover:text-white active:scale-[0.86] active:bg-white/25"
                 >
                   <SkipBack size={16} />
                 </button>
@@ -578,13 +591,13 @@ export default function LyricsWindowsImmersive({
                   data-no-drag
                   aria-label={isPlaying ? '暂停播放' : '继续播放'}
                   onClick={onCoverClick}
-                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/70 transition-transform duration-150 hover:scale-105 active:scale-95"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/35 transition-[transform,filter] duration-150 hover:scale-110 hover:brightness-110 active:scale-[0.88] active:brightness-95"
                   style={{
                     backgroundColor: playAccent,
                     backgroundImage:
-                      'linear-gradient(180deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.08) 52%, rgba(255,255,255,0) 100%)',
+                      'linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.04) 44%, rgba(255,255,255,0) 100%)',
                     color: '#ffffff',
-                    boxShadow: `inset 0 2px 0 rgba(255,255,255,0.8), 0 0 26px -4px ${accentGlow}, 0 10px 24px -8px rgba(0,0,0,0.5)`,
+                    boxShadow: `inset 0 1.5px 0 rgba(255,255,255,0.4), 0 0 24px -4px ${accentGlow}, 0 10px 24px -8px rgba(0,0,0,0.5)`,
                   }}
                 >
                   {isPlaying ? (
@@ -600,7 +613,7 @@ export default function LyricsWindowsImmersive({
                   data-no-drag
                   aria-label="下一首"
                   onClick={onNext}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-[color,background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-90"
+                  className="hit-expand [--hit-expand:2px] flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-[color,background-color,transform] duration-150 hover:scale-110 hover:bg-white/20 hover:text-white active:scale-[0.86] active:bg-white/25"
                 >
                   <SkipForward size={16} />
                 </button>
@@ -613,6 +626,8 @@ export default function LyricsWindowsImmersive({
                 onSeek={onSeek}
                 accentColor={playAccent}
                 tone="light"
+                hideEndIndicator={isFx}
+                thumbGlow={isFx}
               />
             </div>
           </div>
@@ -621,7 +636,6 @@ export default function LyricsWindowsImmersive({
         </footer>
       </div>
 
-      {styleDots}
       {fontMenuPortal}
     </div>
   )

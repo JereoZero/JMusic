@@ -7,7 +7,16 @@ import { persist } from 'zustand/middleware'
  * 整个页面——包括 rem 与 px（lucide 图标、封面尺寸、内联 gap）——等比缩放，
  * 无需再逐处维护 px 常量，也不会出现「文字变大、图标不变」的错位。
  */
-export type UiScale = 'xsmall' | 'small' | 'medium' | 'large' | 'xlarge'
+export type UiScale =
+  | 'xxsmall'
+  | 'xsmall'
+  | 'small'
+  | 'semismall'
+  | 'medium'
+  | 'semilarge'
+  | 'large'
+  | 'xlarge'
+  | 'xxlarge'
 
 export interface UiScaleConfig {
   label: string
@@ -17,14 +26,36 @@ export interface UiScaleConfig {
 }
 
 export const UI_SCALE_CONFIG: Record<UiScale, UiScaleConfig> = {
-  xsmall: { label: '较小', description: '0.7× 最小', zoom: 0.7 },
+  xxsmall: { label: '最小', description: '0.7× 最小', zoom: 0.7 },
+  xsmall: { label: '很小', description: '0.775× 很小', zoom: 0.775 },
   small: { label: '紧凑', description: '0.85× 紧凑', zoom: 0.85 },
+  semismall: { label: '稍小', description: '0.925× 稍小', zoom: 0.925 },
   medium: { label: '标准', description: '1.0× 默认', zoom: 1 },
+  semilarge: { label: '稍大', description: '1.075× 稍大', zoom: 1.075 },
   large: { label: '放大', description: '1.15× 放大', zoom: 1.15 },
-  xlarge: { label: '较大', description: '1.3× 最大', zoom: 1.3 },
+  xlarge: { label: '很大', description: '1.225× 很大', zoom: 1.225 },
+  xxlarge: { label: '最大', description: '1.3× 最大', zoom: 1.3 },
 }
 
-export const UI_SCALE_ORDER: UiScale[] = ['xsmall', 'small', 'medium', 'large', 'xlarge']
+export const UI_SCALE_ORDER: UiScale[] = [
+  'xxsmall',
+  'xsmall',
+  'small',
+  'semismall',
+  'medium',
+  'semilarge',
+  'large',
+  'xlarge',
+  'xxlarge',
+]
+
+/** 旧版 5 档持久化值迁移到新版 9 档：保持原先的缩放倍率不变 */
+export function migrateLegacyUiScale(scale: unknown): UiScale {
+  if (scale === 'xsmall') return 'xxsmall'
+  if (scale === 'xlarge') return 'xxlarge'
+  if (typeof scale === 'string' && scale in UI_SCALE_CONFIG) return scale as UiScale
+  return 'medium'
+}
 
 interface UiState {
   scale: UiScale
@@ -33,6 +64,9 @@ interface UiState {
   sidebarCollapsed: boolean
   setSidebarCollapsed: (collapsed: boolean) => void
   toggleSidebarCollapsed: () => void
+  /** 开发者模式：开启后在界面设置中显示「平面 1 / 平面 2」主题（默认关闭，持久化） */
+  developerMode: boolean
+  setDeveloperMode: (developerMode: boolean) => void
   /** 播放队列面板是否打开（仅运行时状态，不持久化） */
   queuePanelOpen: boolean
   setQueuePanelOpen: (open: boolean) => void
@@ -49,9 +83,12 @@ export const useUiStore = create<UiState>()(
     (set) => ({
       scale: 'medium',
       setScale: (scale) => set({ scale }),
-      sidebarCollapsed: false,
+      // 首次使用（尚无持久化记录）默认收起侧栏；老用户继续保留各自已保存的侧栏状态
+      sidebarCollapsed: true,
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       toggleSidebarCollapsed: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+      developerMode: false,
+      setDeveloperMode: (developerMode) => set({ developerMode }),
       queuePanelOpen: false,
       setQueuePanelOpen: (queuePanelOpen) => set({ queuePanelOpen }),
       toggleQueuePanelOpen: () => set((state) => ({ queuePanelOpen: !state.queuePanelOpen })),
@@ -63,10 +100,27 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'ui-scale-storage',
-      // 只持久化缩放与侧栏状态；队列面板与静音属于运行时界面状态，重开应用应恢复默认
+      version: 3,
+      migrate: (persisted, version) => {
+        const state = (persisted ?? {}) as {
+          scale?: unknown
+          sidebarCollapsed?: unknown
+          developerMode?: unknown
+        }
+        return {
+          scale:
+            version < 2
+              ? migrateLegacyUiScale(state.scale)
+              : migrateLegacyUiScale(state.scale ?? 'medium'),
+          sidebarCollapsed: Boolean(state.sidebarCollapsed),
+          developerMode: version >= 3 ? Boolean(state.developerMode) : false,
+        }
+      },
+      // 只持久化缩放、侧栏与开发者模式；队列面板与静音属于运行时界面状态，重开应用应恢复默认
       partialize: (state) => ({
         scale: state.scale,
         sidebarCollapsed: state.sidebarCollapsed,
+        developerMode: state.developerMode,
       }),
     }
   )

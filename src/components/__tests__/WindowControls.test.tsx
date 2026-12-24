@@ -18,6 +18,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 
 vi.mock('../../utils/platform', () => ({
   isWindows: true,
+  isMacOS: false,
 }))
 
 describe('WindowControls', () => {

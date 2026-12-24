@@ -1,4 +1,5 @@
 import { colord } from 'colord'
+import { calmLyricsAccent } from './lyricsAccent'
 
 /**
  * 平面歌词 / 平面特效歌词的专辑色板（0.15.1.8）
@@ -39,9 +40,16 @@ function isUsableColor(value: string): boolean {
  * - 专辑底色过暗时把 HSL 明度抬到至少 20%，确保底色是可辨认的专辑色
  * - 过亮时压低到 45%，避免白字歌词对比度不足
  */
-export function buildFlatLyricsPalette(bgColor: string, accent: string): FlatLyricsPalette {
-  const safeAccent = isUsableColor(accent) ? accent : '#4aa3b8'
-  let base = colord(isUsableColor(bgColor) ? bgColor : '#1c2d36')
+export function buildFlatLyricsPalette(
+  bgColor: string,
+  accent: string,
+  options?: { maxSaturation?: number }
+): FlatLyricsPalette {
+  const maxSaturation = options?.maxSaturation
+  const calm = (color: string) =>
+    typeof maxSaturation === 'number' ? calmLyricsAccent(color, maxSaturation) : color
+  const safeAccent = calm(isUsableColor(accent) ? accent : '#4aa3b8')
+  let base = colord(calm(isUsableColor(bgColor) ? bgColor : '#1c2d36'))
   const rawLightness = base.toHsl().l / 100
   if (rawLightness < 0.2) {
     base = base.lighten(0.2 - rawLightness)

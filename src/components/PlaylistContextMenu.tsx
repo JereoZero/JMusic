@@ -1,6 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, Image as ImageIcon, ListPlus, Pencil, Play, Trash2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Copy,
+  Image as ImageIcon,
+  ListPlus,
+  Pencil,
+  Play,
+  Trash2,
+} from 'lucide-react'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
 import { cn } from '../utils/cn'
@@ -30,6 +39,10 @@ export default function PlaylistContextMenu({
   onDuplicate,
   onPlayAll,
   onAddToQueue,
+  onMoveBefore,
+  onMoveAfter,
+  canMoveBefore = true,
+  canMoveAfter = true,
 }: {
   menu: PlaylistContextMenuState | null
   onClose: () => void
@@ -39,6 +52,10 @@ export default function PlaylistContextMenu({
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
   onDuplicate?: (playlist: PlaylistSummary) => void
+  onMoveBefore?: (playlist: PlaylistSummary) => void
+  onMoveAfter?: (playlist: PlaylistSummary) => void
+  canMoveBefore?: boolean
+  canMoveAfter?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
@@ -96,7 +113,7 @@ export default function PlaylistContextMenu({
         top: position?.top ?? menu.y,
         visibility: position ? 'visible' : 'hidden',
       }}
-      className="z-[120] w-48 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
+      className="theme-overlay z-[120] w-48 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
       onContextMenu={(e) => e.preventDefault()}
     >
       {onPlayAll && (
@@ -150,6 +167,35 @@ export default function PlaylistContextMenu({
           <Copy size={15} className="text-zinc-400 flex-shrink-0" />
           <span>复制歌单</span>
         </button>
+      )}
+      {(onMoveBefore || onMoveAfter) && (
+        <>
+          <div className={SEPARATOR_CLASS} role="separator" />
+          {onMoveBefore && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!canMoveBefore}
+              className={cn(ITEM_CLASS, 'disabled:pointer-events-none disabled:opacity-35')}
+              onClick={() => run(() => onMoveBefore(menu.playlist))}
+            >
+              <ArrowLeft size={15} className="text-zinc-400 flex-shrink-0" />
+              <span>前移一位</span>
+            </button>
+          )}
+          {onMoveAfter && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!canMoveAfter}
+              className={cn(ITEM_CLASS, 'disabled:pointer-events-none disabled:opacity-35')}
+              onClick={() => run(() => onMoveAfter(menu.playlist))}
+            >
+              <ArrowRight size={15} className="text-zinc-400 flex-shrink-0" />
+              <span>后移一位</span>
+            </button>
+          )}
+        </>
       )}
       <div className={SEPARATOR_CLASS} role="separator" />
       <button

@@ -73,9 +73,6 @@ interface PlayerStore {
   destroy: () => void
 }
 
-let animationFrameId: number | null = null
-let lastUpdateTime = 0
-let lastBackendSyncTime = 0
 let eventListenersInitialized = false
 let eventUnlistenPromises: Promise<() => void>[] = []
 let currentPlayPath: string | null = null
@@ -84,10 +81,6 @@ let playOperationId = 0
 // seek 操作专用 opId，避免并发 seek 互相不失效
 let seekOpId = 0
 let backendLoaded = false
-// 进度推进的本地锚点：每帧按真实时间累加，而不是从被 100ms 节流的 store.currentTime
-// 重新起算（那样每 100ms 只会前进一帧 delta，进度条以约 1/6 速度爬行）。
-// 外部改变播放位置（播放/seek/后端校准）时由 startProgressTimer 或监听器重新对齐。
-let progressAnchorTime = 0
 
 // 冷启动整库加载的共享 Promise：App 的初始 loadData 发起 fetchSongs 时登记，
 // restoreLastSong 需要整库数据时 await 同一个请求，避免「App 拉一遍 + 兜底再拉一遍」
@@ -118,12 +111,31 @@ function songFromExternalPath(path: string): Song {
   }
 }
 
+// 当前歌曲的系统「正在播放」封面（base64）。由 coverStore 加载完成后写入，
+// 只在路径与当前曲一致时随元信息一起发送，避免切歌瞬间沿用上一首封面。
+let systemMediaArtworkPath: string | null = null
+let systemMediaArtworkCover: string | null = null
+
+export function setSystemMediaArtwork(path: string | null, cover: string | null): void {
+  // 迟到的旧歌封面请求不能覆盖当前曲封面（快速切歌时 coverStore 仍可能有旧回调）
+  const currentPath = usePlayerStore.getState().currentSong?.path ?? null
+  if (path !== null && path !== currentPath) return
+  if (systemMediaArtworkPath === path && systemMediaArtworkCover === cover) return
+  systemMediaArtworkPath = path
+  systemMediaArtworkCover = cover
+  syncSystemMediaState()
+}
+
 /** 把当前播放状态同步给系统「正在播放」/ 锁屏控制中心（失败静默，不影响播放） */
 function syncSystemMediaState() {
   const update = api.updateMediaControls
-  if (typeof update !== 'function') return
+  const syncMenuTitle = api.setNowPlayingTitle
   const state = usePlayerStore.getState()
   const song = state.currentSong
+  if (typeof syncMenuTitle === 'function') {
+    void Promise.resolve(syncMenuTitle(song?.title ?? '')).catch(() => {})
+  }
+  if (typeof update !== 'function') return
   if (!song) {
     const clear = api.clearMediaControls
     if (typeof clear === 'function') {
@@ -132,6 +144,10 @@ function syncSystemMediaState() {
     return
   }
   const duration = state.duration > 0 ? state.duration : song.duration > 0 ? song.duration : null
+  const artwork =
+    systemMediaArtworkPath === song.path && systemMediaArtworkCover
+      ? systemMediaArtworkCover
+      : undefined
   void Promise.resolve(
     update({
       title: song.title,
@@ -140,6 +156,7 @@ function syncSystemMediaState() {
       duration,
       position: state.currentTime,
       is_playing: state.isPlaying,
+      artwork_base64: artwork,
     })
   ).catch(() => {})
 }
@@ -271,7 +288,6 @@ async function loadQueueSongsForSource(
 }
 
 function resetModuleState() {
-  stopProgressTimer()
   eventUnlistenPromises.forEach((p) => {
     p.then((fn) => fn()).catch(() => {})
   })
@@ -283,13 +299,11 @@ function resetModuleState() {
   seekOpId = 0
   backendLoaded = false
   libraryLoadPromise = null
-  lastUpdateTime = 0
-  lastBackendSyncTime = 0
-  lastSetStateTime = 0
-  progressAnchorTime = 0
   externalSongPaths.clear()
   gaplessPrepareSeq = 0
   gaplessPreparedKey = null
+  systemMediaArtworkPath = null
+  systemMediaArtworkCover = null
   debouncedSetVolume.cancel()
 }
 
@@ -312,74 +326,6 @@ async function finalizePlayHistory(completed: boolean) {
       handleError(e, '记录播放历史')
     }
   })
-}
-
-// M3 优化：setState 节流到 100ms（10fps），与 ProgressBar 内部节流对齐
-// rAF 仍保持 60fps 计算 accumulatedPlayedMs（播放历史精度），但 setState 频率降 6 倍
-let lastSetStateTime = 0
-const SET_STATE_INTERVAL_MS = 100
-
-function updateProgress() {
-  const store = usePlayerStore.getState()
-  if (!store.isPlaying || !store.currentSong) {
-    animationFrameId = null
-    return
-  }
-
-  const now = performance.now()
-  const delta = (now - lastUpdateTime) / 1000
-  lastUpdateTime = now
-
-  accumulatedPlayedMs += delta * 1000
-
-  // 以本地锚点累加真实时间。store.currentTime 每 100ms 才更新一次，
-  // 若每帧用 `store.currentTime + delta` 计算，两次 setState 之间的帧都在
-  // 重复「上次落盘值 + 一帧」，进度每 100ms 只前进约 16ms（约 1/6 速度），
-  // 只能靠后端每 250ms 的进度事件强行拉回，表现为进度条一顿一顿地跳。
-  progressAnchorTime += delta
-  const newTime = progressAnchorTime
-  // `||` 而非 `??`：duration 为 0 表示「未知」，应回退到歌曲元数据里的时长
-  const maxTime = store.duration || store.currentSong.duration || 0
-
-  if (maxTime <= 0) {
-    // 时长未知（元数据提取失败但文件可解码，duration 记为 0.0）：
-    // 此时推进 currentTime 无意义，必须停止调度而不是继续 rAF 自旋
-    // （原实现每帧重新 requestAnimationFrame 却从不 setState，导致 60fps 空转
-    //   且 accumulatedPlayedMs 无界累加）。
-    // 后端 playback_progress 事件仍会更新 currentTime，并在 duration 变为已知时
-    // 由监听器重新启动本循环，因此不会丢失进度与 track_finished。
-    animationFrameId = null
-    return
-  }
-
-  if (newTime >= maxTime) {
-    animationFrameId = null
-    progressAnchorTime = maxTime
-    usePlayerStore.setState({ currentTime: maxTime })
-  } else {
-    // 节流 setState：100ms 才通知订阅者，减少 83% 的 store 通知开销
-    if (now - lastSetStateTime >= SET_STATE_INTERVAL_MS) {
-      lastSetStateTime = now
-      usePlayerStore.setState({ currentTime: newTime })
-    }
-    animationFrameId = requestAnimationFrame(updateProgress)
-  }
-}
-
-function startProgressTimer() {
-  if (animationFrameId !== null) return
-
-  // 每次启动都以当前 state 为锚点：调用方（播放/seek/后端校准）刚更新过 currentTime
-  progressAnchorTime = usePlayerStore.getState().currentTime
-  lastUpdateTime = performance.now()
-  animationFrameId = requestAnimationFrame(updateProgress)
-}
-
-function stopProgressTimer() {
-  if (animationFrameId !== null) {
-    cancelAnimationFrame(animationFrameId)
-    animationFrameId = null
-  }
 }
 
 async function playSongInternal(song: Song, logAction: string): Promise<boolean | undefined> {
@@ -413,9 +359,8 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
       duration: song.duration,
     })
     usePlayQueueStore.getState().setLastSongPath(song.path)
-    lastUpdateTime = performance.now()
     currentPlayPath = song.path
-    startProgressTimer()
+    accumulatedPlayedMs = 0
 
     usePlayerStore.getState().updateMediaSession(song)
     resetGaplessPrepare()
@@ -589,7 +534,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         log('后台执行', 'pauseSong()')
         await api.pauseSong()
         if (opId !== playOperationId) return
-        stopProgressTimer()
         set({ isPlaying: false })
         resetGaplessPrepare()
         syncSystemMediaState()
@@ -602,8 +546,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
           log('后台执行', 'resumeSong()')
           await api.resumeSong()
           if (opId !== playOperationId) return
-          lastUpdateTime = performance.now()
-          startProgressTimer()
           set({ isPlaying: true })
           resetGaplessPrepare()
           syncSystemMediaState()
@@ -626,7 +568,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       await api.pauseSong()
       if (opId !== playOperationId) return
       log('后台执行', 'pauseSong()')
-      stopProgressTimer()
       set({ isPlaying: false })
       resetGaplessPrepare()
       syncSystemMediaState()
@@ -657,8 +598,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       await api.resumeSong()
       if (opId !== playOperationId) return
       log('后台执行', 'resumeSong()')
-      lastUpdateTime = performance.now()
-      startProgressTimer()
       set({ isPlaying: true })
       resetGaplessPrepare()
       syncSystemMediaState()
@@ -678,8 +617,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       await api.stopSong()
       backendLoaded = false
       log('后台执行', 'stopSong()')
-      stopProgressTimer()
-      progressAnchorTime = 0
       resetGaplessPrepare()
       set({ isPlaying: false, currentTime: 0 })
       syncSystemMediaState()
@@ -701,12 +638,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       // 切歌或更新的 seek 发生后放弃旧 seek 结果
       if (opId !== seekOpId || playOpId !== playOperationId) return
       log('后台执行', `seekSong(${time.toFixed(1)})`)
-      stopProgressTimer()
       set({ currentTime: time })
       // 重置累计播放时长为 seek 位置，避免 seek 期间的时间差被错误计入
       accumulatedPlayedMs = time * 1000
-      lastUpdateTime = performance.now()
-      startProgressTimer()
       resetGaplessPrepare()
       syncSystemMediaState()
       void prepareGaplessNext()
@@ -715,11 +649,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       log('跳转失败', String(error))
       // 回滚到跳转前的位置
       set({ currentTime: prevTime })
-      // seek 失败后若仍在播放，重启进度计时器
-      if (usePlayerStore.getState().isPlaying) {
-        lastUpdateTime = performance.now()
-        startProgressTimer()
-      }
     }
   },
 
@@ -977,31 +906,13 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       const store = usePlayerStore.getState()
 
       if (store.isPlaying && store.currentSong) {
-        const now = performance.now()
-        const gap = Math.abs(position - store.currentTime)
-        // rAF 是主要进度来源，后端仅作漂移校准：
-        // - gap > 0.3s：偏差过大，强制同步
-        // - 每 3s 定期校准一次，防止 rAF 累积漂移
-        const shouldSync = gap > 0.3 || now - lastBackendSyncTime > 3000
-
-        if (shouldSync) {
-          lastUpdateTime = now
-          lastBackendSyncTime = now
-          // 后端校准后同步本地锚点，否则下一帧会把旧锚点 + delta 写回，覆盖校准值
-          progressAnchorTime = position
-          if (duration > 0) {
-            set({ currentTime: position, duration })
-          } else {
-            set({ currentTime: position })
-          }
-        } else if (duration > 0 && duration !== store.duration) {
-          set({ duration })
-        }
-
-        // duration 由未知(0)变为已知时，恢复 rAF 平滑推进
-        // （updateProgress 在 maxTime<=0 时会停止调度，见其内注释）
+        // 后端每 250ms 推送一次真实播放位置；前端不再维护 60fps rAF 循环，
+        // currentTime 直接由该事件驱动，ProgressBar 用 CSS transform 过渡平滑显示。
+        accumulatedPlayedMs = Math.max(0, position * 1000)
         if (duration > 0) {
-          startProgressTimer()
+          set({ currentTime: position, duration })
+        } else {
+          set({ currentTime: position })
         }
 
         // 临近结尾兜底触发 Gapless 预解码（队列 / 播放模式中途变化时也能补上；
@@ -1024,7 +935,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       // 捕获 await 前的 opId，await 后若变化说明用户已主动切歌，放弃自动推进
       const playOpIdBeforeAwait = playOperationId
       log('歌曲播放完成')
-      stopProgressTimer()
       resetGaplessPrepare()
       // 立即标记为非播放状态：后端已重置 state，前端需同步，
       // 避免 playNext 失败/队列空时 UI 残留"播放中"
@@ -1047,7 +957,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     // 监听音频输出流故障，同步前端状态
     const unsubError = listen('playback_error', () => {
       log('音频输出流故障，重置播放状态')
-      stopProgressTimer()
       backendLoaded = false
       resetGaplessPrepare()
       // 记录出错歌曲的播放历史并重置 currentPlayPath/accumulatedPlayedMs，
@@ -1095,12 +1004,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       backendLoaded = true
       currentPlayPath = nextSong.path
       accumulatedPlayedMs = 0
-      progressAnchorTime = 0
-      lastUpdateTime = performance.now()
-      lastBackendSyncTime = lastUpdateTime
-      // 切歌瞬间重新计时进度节流窗口，避免上一首残留的 lastSetStateTime
-      // 让新曲在下一帧就写入非零 currentTime。
-      lastSetStateTime = lastUpdateTime
       resetGaplessPrepare()
       usePlayerStore.setState({
         currentSong: nextSong,
@@ -1110,7 +1013,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       })
       usePlayerStore.getState().updateMediaSession(nextSong)
       syncSystemMediaState()
-      startProgressTimer()
       void prepareGaplessNext()
       void historyDone
     })
@@ -1189,11 +1091,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     })
     eventUnlistenPromises = []
     eventListenersInitialized = false
-
-    if (animationFrameId !== null) {
-      cancelAnimationFrame(animationFrameId)
-      animationFrameId = null
-    }
 
     // 清理 mediaSession action handlers，避免销毁后仍持有 store 引用
     if ('mediaSession' in navigator && navigator.mediaSession) {

@@ -2,7 +2,7 @@
  * Settings → Agent 页面一键复制的 Skill 文本。
  *
  * 权限边界：只允许通过 `jlocal-cli` 执行 JlocalMusic 代码层白名单内的命令；
- * 任何删除 / 写入 / 文件 / 代码访问或白名单外命令都会被程序拒绝。
+ * 任何删除歌单 / 本地文件、写入 / 文件 / 代码访问或白名单外命令都会被程序拒绝。
  * 命令实现见 `src-tauri/src/agent_control.rs` 与 `src/agent/agentController.ts`。
  */
 export const AGENT_SKILL_TITLE = 'JlocalMusic Agent 控制 Skill'
@@ -42,7 +42,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 - \`jlocal-cli app open\`：打开 / 唤起 JlocalMusic 并等待界面就绪（已运行则直接返回，不重复启动，不关闭或重启应用）
 
 只读查询：
-- \`jlocal-cli status\`：查看播放状态、当前歌曲、进度、音量（含 \`is_muted\`）、播放模式、歌词与 mini 状态（\`ui.current_view\` 为当前界面，\`ui.lyrics_open\` 为歌词界面或全屏歌词界面是否已打开，\`ui.lyrics_style\` 为当前全屏歌词样式编号，\`ui.mini_lyrics_open\` 为 mini 歌词，\`ui.sidebar_collapsed\` 为侧栏是否收起，\`ui.queue_open\` 为播放队列面板是否打开）
+- \`jlocal-cli status\`：查看播放状态、当前歌曲、进度、音量（含 \`is_muted\`）、播放模式、歌词与 mini 状态（\`ui.current_view\` 为当前界面，\`ui.lyrics_open\` 为歌词界面或全屏歌词界面是否已打开，\`ui.lyrics_style\` 为当前全屏歌词样式编号，\`ui.mini_lyrics_open\` 为 mini 歌词，\`ui.mini_queue_open\` 为 mini 正在播放列表，\`ui.sidebar_collapsed\` 为侧栏是否收起，\`ui.queue_open\` 为播放队列面板是否打开）
 - \`jlocal-cli search <关键词> [--limit N]\`：搜索歌曲、歌手、专辑（只读，N 为 1-20，默认 10），返回候选的 \`song_id\`
 - \`jlocal-cli playlists list\`：查看歌单列表（包含内置歌单「我喜欢」，返回的 \`playlist_id\` 为 \`liked\`）
 - \`jlocal-cli playlists show <歌单ID> [--limit N]\`：查看歌单中的歌曲（默认最多 100 首；查看「我喜欢」用 \`jlocal-cli playlists show liked\`）
@@ -83,18 +83,27 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
   - \`list\` = 顺序播放，\`loop\` = 单曲循环，\`shuffle\` = 随机播放，\`hot\` = 随机热播（按播放次数加权）
 - \`jlocal-cli mode next\`：按 顺序 → 单曲循环 → 随机 → 随机热播 → 顺序 循环切换
 
+当前歌曲操作（只作用于正在播放的单首歌曲；不会操作本地文件）：
+- \`jlocal-cli current like\` / \`jlocal-cli current unlike\`：喜欢 / 取消喜欢正在播放的歌曲（重复执行幂等；喜欢隐藏歌曲会自动恢复显示）
+- \`jlocal-cli current hide\` / \`jlocal-cli current unhide\`：在软件内隐藏 / 恢复正在播放的歌曲（只改软件内隐藏状态，不删除、不移动本地歌曲文件）
+- \`jlocal-cli current add <歌单ID或名称>\`：把正在播放的歌曲加入已有歌单（已在歌单中不会重复添加；隐藏歌曲会随加入歌单自动恢复显示）；收藏请用 \`current like\`，不要尝试加入「我喜欢」
+
 界面模式：
 - \`jlocal-cli lyrics open\` / \`jlocal-cli lyrics close\`：打开 / 关闭「歌词界面」（普通歌词页，保留侧栏和底栏）；**mini 模式中作用于专辑底部的 mini 歌词且不退出 mini**
 - \`jlocal-cli lyrics style <1|2|3|4>\`：打开「全屏歌词界面」并切到样式 1 / 2 / 3 / 4（覆盖整个窗口；若当前在 mini 会先退出 mini）
 - \`jlocal-cli mini enter\` / \`jlocal-cli mini exit\`：进入 / 退出 mini 模式
 - \`jlocal-cli mini lyrics on\` / \`jlocal-cli mini lyrics off\`：打开 / 关闭 mini 模式专辑底部的三行歌词；\`on\` 时若尚未进入 mini 会自动进入 mini，全程不打开全屏歌词界面
   - 用户要求「mini 模式看歌词 / 打开 mini 歌词」时，执行 \`jlocal-cli mini lyrics on\`；用户说「进入 mini 并打开歌词」时，先 \`mini enter\` 再 \`mini lyrics on\`（或直接 \`mini lyrics on\`）
+- \`jlocal-cli mini queue on\` / \`off\` / \`toggle\`：打开 / 关闭 / 切换 mini 模式专辑底部的「正在播放」列表；\`on\` 时若尚未进入 mini 会自动进入 mini；打开列表会自动收起 mini 歌词，打开 mini 歌词也会收起列表（两者互斥）
+  - 用户要求「mini 模式看播放队列 / 打开正在播放列表」时，执行 \`jlocal-cli mini queue on\`
 
 ## 严格禁止（代码层强制拒绝）
-- 禁止任何删除：歌曲、歌单、喜欢、播放历史、已隐藏记录、歌词、设置、日志、备份、缓存等
-- 禁止创建、修改、重命名、排序、清空或复制歌单
+- 禁止任何删除：本地歌曲文件、歌单、播放历史、已隐藏记录、歌词、设置、日志、备份、缓存等（\`current unlike\` / \`current unhide\` 只是软件内状态切换，不属于删除）
+- 禁止直接操作本地歌曲文件（删除、移动、重命名、修改标签 / 封面等）；需要让歌曲不再出现在列表中时只用 \`current hide\`，不要用删除文件代替
+- 禁止创建、重命名、删除、排序、清空或复制歌单；禁止把歌曲移出歌单。歌单唯一允许的改动是把正在播放的歌曲加入已有歌单（\`current add\`）
 - 禁止修改歌曲信息、标签、封面、歌词内容、主题、缩放或其他设置（包括在设置界面内修改任何开关）
-- 禁止队列内容增删改（只允许打开 / 关闭播放队列面板）、禁止喜欢 / 隐藏 / 导入 / 导出 / 扫描 / 备份恢复
+- 禁止队列内容增删改（只允许打开 / 关闭播放队列面板）、禁止导入 / 导出 / 扫描 / 备份恢复
+- 喜欢、取消喜欢、隐藏、恢复只允许作用于正在播放的单首歌曲，禁止批量修改其他歌曲的状态
 - 禁止读写代码、配置文件、数据库、令牌文件、本地文件或任意路径
 - 禁止运行 \`jlocal-cli\` 以外的终端命令、脚本或系统命令；禁止用系统命令自行启动、关闭、重启或卸载应用（唤起应用由 \`jlocal-cli\` 自动完成）
 - 禁止尝试探测、猜测或绕过白名单；未列出的命令和多余参数都会被程序直接拒绝
@@ -104,7 +113,8 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 2. 先搜索再播放：使用 \`search\` / \`playlists show\` / \`artists list\` / \`albums list\` 返回的稳定 ID 或完整名称；候选不唯一时先列出候选让用户确认，不要猜第一首。
 3. 用户说「播放李荣浩的歌」时直接执行 \`jlocal-cli play artist 李荣浩\`（应用未打开也会自动唤起后播放，并停留在歌手详情）；若要逐步展示过程，可按 \`view artists\` → \`artists open 李荣浩\` → \`play artist 李荣浩\` 执行。
 4. 用户说「打开软件 / 启动 JlocalMusic」时执行 \`jlocal-cli app open\`；说「打开 / 进入 / 点某界面」时用 \`view\` / \`playlists open\` / \`artists open\` / \`albums open\`，界面会像点击一样进入并停留；说「收起 / 展开侧边栏」用 \`sidebar\`，说「打开 / 关闭播放队列」用 \`queue\`，说「定位正在播放 / 找到正在播的歌」用 \`locate\`。用户没有明确要求时不要执行任何操作；一次只控制当前 JlocalMusic 实例。
-5. 遇到 \`APP_NOT_RUNNING\`、\`APP_LAUNCH_FAILED\`、\`APP_LAUNCH_TIMEOUT\`、\`CONTROL_DISABLED\`、\`NOT_FOUND\`、\`AMBIGUOUS\`、\`UNSUPPORTED\` 等错误时如实告知用户，不要连续重试，不要尝试绕过限制。
+5. 用户说「喜欢这首歌 / 收藏正在播放的」「隐藏这首歌 / 恢复这首歌」「把这首歌加到某个歌单」时，使用 \`current ...\` 作用于正在播放的单曲；没有正在播放歌曲时会返回 \`NO_CURRENT_SONG\`，不要猜歌或改为播放其他歌曲。
+6. 遇到 \`APP_NOT_RUNNING\`、\`APP_LAUNCH_FAILED\`、\`APP_LAUNCH_TIMEOUT\`、\`CONTROL_DISABLED\`、\`NOT_FOUND\`、\`AMBIGUOUS\`、\`UNSUPPORTED\` 等错误时如实告知用户，不要连续重试，不要尝试绕过限制。
 `
 
 function shellSafeCliCommand(cliPath?: string | null): string {

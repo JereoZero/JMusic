@@ -1,5 +1,6 @@
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { colord } from 'colord'
+import { ensureReadableAccent } from '../../config/themes'
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
@@ -20,8 +21,12 @@ export interface LyricsFlatImmersiveProps {
   isPlaying: boolean
   duration: number
   leaving: boolean
+  /** 沉浸样式互切时跳过根节点入场淡入，防止主界面闪现 */
+  suppressEnter?: boolean
   closing: boolean
   onExit: () => void
+  /** 整块沉浸歌词舞台右键（含底栏空白区）统一打开歌词字号菜单 */
+  onContextMenu?: (e: MouseEvent<HTMLDivElement>) => void
   onCoverClick: () => void
   onOpenAlbum: (e: MouseEvent) => void
   onOpenArtist: (name: string) => (e: MouseEvent) => void
@@ -33,8 +38,6 @@ export interface LyricsFlatImmersiveProps {
   actions?: ReactNode
   /** 由 LyricsView 统一渲染的右上角退出按钮，确保所有样式位置一致 */
   topControls?: ReactNode
-  /** 由 LyricsView 统一渲染的右下角竖向样式切换点 */
-  styleDots?: ReactNode
   fontMenuPortal: ReactNode
 }
 
@@ -55,8 +58,10 @@ export default function LyricsFlatImmersive({
   isPlaying,
   duration,
   leaving,
+  suppressEnter = false,
   closing,
   onExit,
+  onContextMenu,
   onCoverClick,
   onPrev,
   onNext,
@@ -64,10 +69,9 @@ export default function LyricsFlatImmersive({
   lyricsPane,
   controls,
   topControls,
-  styleDots,
   fontMenuPortal,
 }: LyricsFlatImmersiveProps) {
-  const playAccent = colord(accent).lighten(0.26).saturate(0.12).toHex()
+  const playAccent = ensureReadableAccent(colord(accent).lighten(0.26).saturate(0.12).toHex())
 
   return (
     <div
@@ -75,9 +79,11 @@ export default function LyricsFlatImmersive({
       data-lyrics-style="windows"
       data-lyrics-playing={isPlaying ? 'true' : 'false'}
       data-drag-region
+      data-context-hint
+      onContextMenu={onContextMenu}
       className={cn(
         'fixed inset-0 z-[90] overflow-hidden select-none',
-        leaving ? 'lyrics-win-leave' : 'lyrics-win-enter',
+        leaving ? 'lyrics-win-leave' : suppressEnter ? undefined : 'lyrics-win-enter',
         closing && 'opacity-0 pointer-events-none'
       )}
       style={{
@@ -142,13 +148,12 @@ export default function LyricsFlatImmersive({
         {topControls}
 
         {/* 2. 全屏歌词舞台：无左侧信息栏、无上下边框，整块区域全部留给歌词 */}
-        <div className="min-h-0 min-w-0 flex-1">{lyricsPane}</div>
+        <div className={cn('lyrics-pause-scale min-h-0 min-w-0 flex-1', !isPlaying && 'is-paused')}>
+          {lyricsPane}
+        </div>
 
         {/* 3. 底部平面控制条：去掉玻璃底框、放大播放 / 暂停与专辑，进度条只留一条线 */}
-        <footer
-          data-no-drag
-          className="lyrics-flat-dock mt-2 flex h-16 flex-shrink-0 items-center gap-3"
-        >
+        <footer className="lyrics-flat-dock mt-2 flex h-16 flex-shrink-0 items-center gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <Tooltip label="返回普通歌词页" side="top">
               <button
@@ -156,7 +161,7 @@ export default function LyricsFlatImmersive({
                 data-no-drag
                 onClick={onExit}
                 aria-label="退出全屏歌词，返回普通歌词页"
-                className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-[4px] border-0 bg-white/[0.08] p-0 transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:opacity-70"
+                className="group relative flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-[12px] border-0 bg-white/[0.08] p-0 transition-[transform,opacity] duration-150 hover:scale-105 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-[0.9] active:opacity-70"
               >
                 {coverSrc ? (
                   <CrossfadeImage
@@ -185,7 +190,7 @@ export default function LyricsFlatImmersive({
                   data-no-drag
                   aria-label="上一首"
                   onClick={onPrev}
-                  className="flex h-10 w-10 items-center justify-center rounded-[6px] text-white/75 transition-colors duration-150 hover:bg-white/10 hover:text-white active:bg-white/15"
+                  className="flex h-10 w-10 items-center justify-center rounded-[6px] text-white/75 transition-[color,background-color,transform] duration-150 hover:scale-110 hover:bg-white/10 hover:text-white active:scale-[0.86] active:bg-white/20"
                 >
                   <SkipBack size={18} />
                 </button>
@@ -196,7 +201,7 @@ export default function LyricsFlatImmersive({
                   data-no-drag
                   aria-label={isPlaying ? '暂停播放' : '继续播放'}
                   onClick={onCoverClick}
-                  className="flex h-12 w-12 items-center justify-center rounded-[8px] transition-opacity duration-150 hover:opacity-90 active:opacity-75"
+                  className="flex h-12 w-12 items-center justify-center rounded-full transition-[transform,filter,opacity] duration-150 hover:scale-[1.08] hover:brightness-110 hover:opacity-95 active:scale-[0.88] active:brightness-95 active:opacity-80"
                   style={{
                     backgroundColor: playAccent,
                     color: '#ffffff',
@@ -215,7 +220,7 @@ export default function LyricsFlatImmersive({
                   data-no-drag
                   aria-label="下一首"
                   onClick={onNext}
-                  className="flex h-10 w-10 items-center justify-center rounded-[6px] text-white/75 transition-colors duration-150 hover:bg-white/10 hover:text-white active:bg-white/15"
+                  className="flex h-10 w-10 items-center justify-center rounded-[6px] text-white/75 transition-[color,background-color,transform] duration-150 hover:scale-110 hover:bg-white/10 hover:text-white active:scale-[0.86] active:bg-white/20"
                 >
                   <SkipForward size={18} />
                 </button>
@@ -224,10 +229,10 @@ export default function LyricsFlatImmersive({
             <span aria-hidden="true" className="mx-0.5 h-6 w-px flex-shrink-0 bg-white/12" />
             <div className="lyrics-dock-progress min-w-0 flex-1">
               <ProgressBar
-                variant="minimal"
                 duration={duration}
                 onSeek={onSeek}
                 accentColor={playAccent}
+                tone="light"
               />
             </div>
           </div>
@@ -236,7 +241,6 @@ export default function LyricsFlatImmersive({
         </footer>
       </div>
 
-      {styleDots}
       {fontMenuPortal}
     </div>
   )

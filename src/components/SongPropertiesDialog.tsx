@@ -116,7 +116,7 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
         role="dialog"
         aria-modal="true"
         aria-label={`歌曲属性：${song.title}`}
-        className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-[22px] border border-[color:var(--hairline)] bg-[var(--surface-2)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.8)]"
+        className="theme-overlay w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-[22px] border border-[color:var(--hairline)] bg-[var(--surface-2)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.8)]"
       >
         <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-[color:var(--hairline)]">
           <div className="min-w-0">

@@ -35,8 +35,9 @@ export function getCachedCover(path: string, size: CoverSize): string | undefine
 
 export function setCachedCover(path: string, size: CoverSize, data: string): void {
   coverCache.set(coverCacheKey(path, size), data)
-  // 通知所有订阅者重新读取缓存 —— 批量预取写入后，已挂载的列表项据此自动显示封面
-  notifyCoverSubscribers()
+  // 批量预取会在同一轮同步写入多张封面：合并到微任务里只通知一次，
+  // 避免 N 个已挂载列表项每写一张都触发一次全量订阅回调。
+  scheduleCoverNotification()
 }
 
 /** 清空封面缓存（扫描 / 换曲库后调用），并通知订阅者刷新 */
@@ -50,6 +51,17 @@ const coverSubscribers = new Set<() => void>()
 
 function notifyCoverSubscribers() {
   for (const cb of coverSubscribers) cb()
+}
+
+let coverNotifyScheduled = false
+
+function scheduleCoverNotification() {
+  if (coverNotifyScheduled) return
+  coverNotifyScheduled = true
+  queueMicrotask(() => {
+    coverNotifyScheduled = false
+    notifyCoverSubscribers()
+  })
 }
 
 function subscribeCoverCache(cb: () => void): () => void {
@@ -83,6 +95,25 @@ function trackPendingRequest(path: string, size: CoverSize, promise: Promise<str
   })
 }
 
+/**
+ * 单张封面请求并发上限：低性能笔记本上一次性并发过多 512px 解码会阻塞主线程，
+ * 限制在 4 路（网格虚拟化后本来也只挂载视口附近卡片）。
+ */
+const MAX_CONCURRENT_REQUESTS: Record<CoverSize, number> = {
+  small: 6,
+  large: 3,
+  xlarge: 4,
+}
+const activeRequests: Record<CoverSize, number> = { small: 0, large: 0, xlarge: 0 }
+const requestQueues: Record<CoverSize, Array<() => void>> = { small: [], large: [], xlarge: [] }
+
+function pumpRequestQueue(size: CoverSize): void {
+  while (activeRequests[size] < MAX_CONCURRENT_REQUESTS[size] && requestQueues[size].length > 0) {
+    const run = requestQueues[size].shift()
+    run?.()
+  }
+}
+
 /** 发起单张封面请求（尺寸对应不同后端命令），成功即写缓存 */
 function requestCover(path: string, size: CoverSize): Promise<string | null> {
   const key = coverCacheKey(path, size)
@@ -96,15 +127,27 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
         ? api.getSongCoverLarge
         : api.getSongCoverXLarge
 
-  const promise = fetcher(path)
-    .then((cover) => {
-      if (cover) setCachedCover(path, size, cover)
-      return cover
-    })
-    .catch((e) => {
-      console.error('Failed to load song cover:', path, e)
-      return null
-    })
+  const promise = new Promise<string | null>((resolve) => {
+    const run = () => {
+      activeRequests[size] += 1
+      Promise.resolve()
+        .then(() => fetcher(path))
+        .then((cover) => {
+          if (cover) setCachedCover(path, size, cover)
+          resolve(cover)
+        })
+        .catch((e) => {
+          console.error('Failed to load song cover:', path, e)
+          resolve(null)
+        })
+        .finally(() => {
+          activeRequests[size] -= 1
+          pumpRequestQueue(size)
+        })
+    }
+    if (activeRequests[size] < MAX_CONCURRENT_REQUESTS[size]) run()
+    else requestQueues[size].push(run)
+  })
 
   trackPendingRequest(path, size, promise)
   return promise
@@ -113,11 +156,12 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
 /** 后端批量接口的单次上限，与 `MAX_BATCH_SIZE` 保持一致 */
 const COVER_BATCH_SIZE = 100
 
-/** 预取调度的合并窗口：滚动过程中最多每 60ms 发一次批量请求 */
-const PREFETCH_DEBOUNCE_MS = 60
+/** 预取调度的合并窗口：滚动过程中最多每 40ms 发一次批量请求 */
+const PREFETCH_DEBOUNCE_MS = 40
 
 let prefetchTimer: ReturnType<typeof setTimeout> | null = null
-const prefetchQueue = new Set<string>()
+/** path -> 本批完成后兑现的 resolver；挂起期间让 SongItem 的单张请求复用它 */
+const prefetchQueue = new Map<string, (value: string | null) => void>()
 
 /**
  * 批量预取小缩略图（列表滚动时调用）。
@@ -125,25 +169,42 @@ const prefetchQueue = new Set<string>()
  * 逐行各自请求会为每一行发一次 IPC；这里把短时间内的可见行合并成一次
  * `get_song_covers_batch`，把「每屏 N 次往返」降到「1 次」。
  *
- * 已在缓存中、或已有 in-flight 请求的路径会被跳过 —— 因此 `SongItem` 里
- * 各自的单张请求也不会与预取重复发同一个文件。
+ * 关键：入队时立刻登记 pending promise。SongList 在 useLayoutEffect 里调用本函数，
+ * 早于 SongItem 的 useEffect 单张请求，因此刚滚入视口的行会直接等待合并后的批量结果，
+ * 而不是先发出 N 个单张请求把 IPC 队列堵住（快速滚动时缩略图迟迟不补齐的根因）。
  */
 export function prefetchCovers(paths: string[]): void {
+  let added = false
   for (const path of paths) {
     if (!path) continue
     if (coverCache.has(coverCacheKey(path, 'small'))) continue
     if (pendingRequests.has(coverCacheKey(path, 'small'))) continue
-    prefetchQueue.add(path)
+    if (prefetchQueue.has(path)) continue
+    let resolve!: (value: string | null) => void
+    const promise = new Promise<string | null>((r) => {
+      resolve = r
+    })
+    prefetchQueue.set(path, resolve)
+    trackPendingRequest(path, 'small', promise)
+    added = true
   }
 
-  if (prefetchQueue.size === 0 || prefetchTimer) return
+  if (!added || prefetchTimer) return
 
   prefetchTimer = setTimeout(() => {
     prefetchTimer = null
-    const batch = Array.from(prefetchQueue)
+    const entries = Array.from(prefetchQueue.entries())
     prefetchQueue.clear()
+    if (entries.length === 0) return
+    const batch = entries.map(([path]) => path)
     for (let i = 0; i < batch.length; i += COVER_BATCH_SIZE) {
-      void fetchCoverBatch(batch.slice(i, i + COVER_BATCH_SIZE))
+      const chunk = batch.slice(i, i + COVER_BATCH_SIZE)
+      const chunkEntries = entries.slice(i, i + COVER_BATCH_SIZE)
+      void fetchCoverBatch(chunk).finally(() => {
+        for (const [path, resolve] of chunkEntries) {
+          resolve(getCachedCover(path, 'small') ?? null)
+        }
+      })
     }
   }, PREFETCH_DEBOUNCE_MS)
 }
@@ -151,8 +212,6 @@ export function prefetchCovers(paths: string[]): void {
 async function fetchCoverBatch(paths: string[]): Promise<void> {
   if (paths.length === 0) return
 
-  // 先占位 pending：让这期间 SongItem 的单张请求直接复用这次批量结果，
-  // 而不是各自再发一次 IPC
   const batchPromise = api
     .getSongCoversBatch(paths)
     .then((covers) => {
@@ -166,8 +225,11 @@ async function fetchCoverBatch(paths: string[]): Promise<void> {
       return null
     })
 
+  // 批量请求在途期间，新挂载的行也直接等这批结果（已有占位 promise 不覆盖）
   for (const path of paths) {
-    trackPendingRequest(path, 'small', batchPromise)
+    if (!pendingRequests.has(coverCacheKey(path, 'small'))) {
+      trackPendingRequest(path, 'small', batchPromise)
+    }
   }
 
   await batchPromise

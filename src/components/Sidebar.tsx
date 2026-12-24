@@ -4,7 +4,6 @@ import {
   EyeOff,
   Settings,
   History,
-  Keyboard,
   Disc3,
   ListMusic,
   PanelLeftClose,
@@ -16,16 +15,17 @@ import { APP_CONFIG } from '../config'
 import { getOnPrimary } from '../config/themes'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useUpdateStore } from '../stores/updateStore'
+import { useBackgroundStore } from '../stores/backgroundStore'
+import { useThemedLogoSrc } from '../hooks/useThemedLogoSrc'
 import { useUiStore } from '../stores/uiStore'
 import { cn } from '../utils/cn'
-import { isMacOS, MOD_KEY_LABEL } from '../utils/platform'
+import { isMacOS } from '../utils/platform'
 import Tooltip from './Tooltip'
 
 interface SidebarProps {
   currentView: ViewType
   onViewChange: (view: ViewType) => void
   onToggleSettings: () => void
-  onShowShortcuts?: () => void
   /** 悬停 / 聚焦导航项时预加载对应视图 chunk，避免首次切换等待 */
   onPrefetchView?: (view: ViewType) => void
   /** 随专辑变化的底色（比内容区略暗）；不传则用默认表面色 */
@@ -64,7 +64,7 @@ interface NavItemProps {
 // M3 Expressive 导航：胶囊形交互态 + 选中项整块主题色（含柔和投影），
 // hover/focus/pressed 统一走 .m3-state 状态层叠加；收起后变成 44px 圆球图标按钮。
 const NAV_ITEM_BASE =
-  'sidebar-nav-item m3-state gravity-press-soft group flex h-11 items-center text-[14px] tracking-[-0.01em] select-none rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+  'sidebar-nav-item m3-state gravity-press-soft group flex items-center text-[14px] tracking-[-0.01em] select-none rounded-full transition-[width,height,margin-left,padding-left,padding-right,background-color,box-shadow,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
 
 const NavItem = memo(function NavItem({
   icon: Icon,
@@ -88,18 +88,27 @@ const NavItem = memo(function NavItem({
       onFocus={onPrefetch}
       className={cn(
         NAV_ITEM_BASE,
-        collapsed ? 'mx-auto w-11 justify-center p-0' : 'w-full gap-5 pl-4 pr-4',
+        // 文字改为绝对定位淡出，按钮宽度收缩时不再逐帧重排文本，收起动画更跟手
+        'relative overflow-hidden',
+        // 展开态 48px 高（半径 24）配 32px 图标圆（半径 16），左侧外圆弧与内部图标圆同心。
+        // 采用用户选定的 128px 胶囊宽度：侧栏 148px 内左右各留 10px，左侧内距 18px 使图标
+        // 仍从 28px 开始、中心仍在 44px，文字起点仍与 Logo 右侧文字对齐。
+        // 始终左对齐图标并只过渡宽度 / 左内距：收起时图标中心留在 34px 中轴，
+        // 不再像 justify-center 那样在切换瞬间先跳到按钮中央再缩回
+        collapsed
+          ? 'ml-[10px] h-11 w-11 py-0 pl-1.5 pr-1.5'
+          : '-ml-0.5 h-12 w-[128px] pl-[18px] pr-4',
         active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
       )}
-      style={
-        active
+      style={{
+        ...(active
           ? {
               backgroundColor: primaryColor,
               color: getOnPrimary(primaryColor),
               boxShadow: `0 8px 20px -10px ${primaryColor}`,
             }
-          : undefined
-      }
+          : {}),
+      }}
       aria-label={ariaLabel ?? label}
       aria-pressed={ariaPressed}
       aria-current={active ? 'page' : undefined}
@@ -120,25 +129,32 @@ const NavItem = memo(function NavItem({
           />
         )}
       </span>
-      <span
-        aria-hidden={collapsed || undefined}
-        className={cn(
-          'overflow-hidden whitespace-nowrap text-left transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-          collapsed ? 'max-w-0 opacity-0' : 'max-w-[140px] opacity-100'
-        )}
-      >
-        {label}
+      {/* 导航文字不参与收起时的逐帧布局：固定在图标右侧，仅用合成层 opacity / transform 淡出；
+          按钮自身 width 收缩时由 overflow-hidden 平滑裁切 */}
+      <span className="pointer-events-none absolute left-[66px] top-0 flex h-full items-center">
+        <span
+          aria-hidden={collapsed || undefined}
+          className={cn(
+            'whitespace-nowrap text-left transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)]',
+            collapsed
+              ? '-translate-x-2 opacity-0 duration-150 delay-0'
+              : 'translate-x-0 opacity-100 duration-200 delay-100'
+          )}
+        >
+          {label}
+        </span>
       </span>
     </button>
   )
 
-  if (!collapsed && !tooltipAlways) return button
+  // 始终保留 Tooltip 包裹结构：展开 ↔ 收起时按钮 DOM 不重建，宽度 / 圆角 / 文字淡出才能真正过渡
   return (
     <Tooltip
       label={tooltip ?? label}
       side={tooltipSide ?? 'bottom'}
       align="left"
-      className={cn('!flex w-full', collapsed && 'justify-center')}
+      className="!flex w-full"
+      disabled={!collapsed && !tooltipAlways}
     >
       {button}
     </Tooltip>
@@ -149,7 +165,6 @@ const Sidebar = memo(function Sidebar({
   currentView,
   onViewChange,
   onToggleSettings,
-  onShowShortcuts,
   onPrefetchView,
   backgroundColor,
   onLogoClick,
@@ -158,16 +173,19 @@ const Sidebar = memo(function Sidebar({
 }: SidebarProps) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const hasAvailableUpdate = useUpdateStore((s) => Boolean(s.updateInfo?.hasUpdate))
+  const logoFollowTheme = useBackgroundStore((s) => s.logoFollowTheme)
+  const glass = useBackgroundStore((s) => s.glass)
+  const logoSrc = useThemedLogoSrc(primaryColor, logoFollowTheme)
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
   const toggleSidebarCollapsed = useUiStore((s) => s.toggleSidebarCollapsed)
   const navItems = useMemo(
     () => [
-      { id: 'liked' as ViewType, icon: Heart, label: '我喜欢' },
-      { id: 'history' as ViewType, icon: History, label: '播放历史' },
-      { id: 'local' as ViewType, icon: Music, label: '本地音乐' },
-      { id: 'albums' as ViewType, icon: Disc3, label: '专辑' },
+      { id: 'liked' as ViewType, icon: Heart, label: '喜欢' },
       { id: 'playlists' as ViewType, icon: ListMusic, label: '歌单' },
-      { id: 'hidden' as ViewType, icon: EyeOff, label: '已隐藏' },
+      { id: 'local' as ViewType, icon: Music, label: '本地' },
+      { id: 'albums' as ViewType, icon: Disc3, label: '专辑' },
+      { id: 'history' as ViewType, icon: History, label: '历史' },
+      { id: 'hidden' as ViewType, icon: EyeOff, label: '隐藏' },
     ],
     []
   )
@@ -203,20 +221,36 @@ const Sidebar = memo(function Sidebar({
     [toggleSidebarCollapsed]
   )
 
-  // macOS 收起态只有 68px 宽，原生红黄绿交通灯固定在窗口左上角，会压到侧栏右边框。
-  // 此时给交通灯单独留出一块顶部区域（底部分隔线 + 右边框从该区域下方开始），
-  // 避免绿色按钮和侧栏竖线叠在一起。
+  // macOS 收起态与展开态统一使用整高侧栏表面 + 连续右边框：
+  // 不再给交通灯留顶部透明切口和圆角上边线，避免窗口左上角看起来被切掉一块。
   const macCollapsed = isMacOS && collapsed
   const logoLabel = miniMode ? '退出 mini 模式' : '进入 mini 模式'
   const brandClass = cn(
-    'flex flex-col overflow-hidden leading-tight transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-    collapsed ? 'max-w-0 opacity-0' : 'max-w-[120px] opacity-100'
+    'flex flex-col leading-tight transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)]',
+    collapsed
+      ? '-translate-x-2 opacity-0 duration-150 delay-0'
+      : 'translate-x-0 opacity-100 duration-200 delay-100'
   )
-  // 收起为 68px 窄栏时内容宽度只有 47px：Logo 缩到 40px 并留出左右空隙，
-  // 圆角按尺寸匹配；同时保持 flex-shrink-0 与上下内边距，避免上下被裁切。
+  // Logo 用固定 48px 盒子 + transform scale 缩到 40px（圆角随 transform 等比缩小），
+  // 收起 / 展开只走合成层，不再逐帧变更宽高触发排版。
   const logoIconClass = cn(
-    'flex-shrink-0 object-contain transition-[width,height,border-radius] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-    collapsed ? 'h-10 w-10 rounded-[12px]' : 'h-12 w-12 rounded-[14px]'
+    'h-12 w-12 flex-shrink-0 rounded-[14px] object-contain transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+    collapsed ? 'scale-[0.8333]' : 'scale-100'
+  )
+  const logoNode = (
+    // 固定 48px 锚点：收起时 Logo 在锚点中心缩小，不再跟随按钮宽度 / 居中方式切换而左右晃动
+    <span className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center">
+      <img src={logoSrc} alt="Jlocal" className={logoIconClass} draggable={false} />
+      {glass && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'logo-liquid-glass pointer-events-none absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-[14px] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            collapsed ? 'scale-[0.8333]' : 'scale-100'
+          )}
+        />
+      )}
+    </span>
   )
 
   return (
@@ -229,142 +263,148 @@ const Sidebar = memo(function Sidebar({
       // 其余空白处按下即可拖窗口（原先只有 Logo 那一小块能拖）
       data-drag-region
       className={cn(
-        'sidebar-shell relative flex h-full flex-col bg-[var(--surface-1)] select-none transition-[width,padding,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-        collapsed ? 'w-[68px] p-2.5' : 'w-48 p-3',
-        macCollapsed ? 'border-r-0' : 'border-r border-[color:var(--hairline)]'
+        'sidebar-shell relative flex h-full flex-col overflow-hidden select-none transition-[width,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'bg-[var(--surface-1)]',
+        collapsed ? 'w-[68px]' : 'w-[148px]',
+        'border-r border-[color:var(--hairline)]'
       )}
       style={backgroundColor ? { backgroundColor } : undefined}
     >
-      {/* macOS 收起态：交通灯独立顶区，右侧竖线从顶区下方开始，绿色按钮不再压线 */}
-      {macCollapsed && (
-        <>
+      {/* 固定 148px 内层 + 整体平移：宽度和所有横向位置由同一条 300ms 曲线驱动，
+          收起时内层平移 -10px，图标 / Logo / 分隔线共享同一路径，避免多属性各自过渡造成晃动 */}
+      <div
+        data-sidebar-inner
+        className={cn(
+          'sidebar-inner absolute inset-y-0 left-0 flex w-[148px] flex-col p-3 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          collapsed ? '-translate-x-[10px]' : 'translate-x-0'
+        )}
+      >
+        {/* macOS 收起态：交通灯独立顶区。展开态保持挂载并平滑收放到 0 高，上边线跟着同一条曲线移动 */}
+        {isMacOS && (
           <div
             aria-hidden="true"
             data-mac-traffic-zone
-            className="-mx-2.5 -mt-2.5 mb-2 h-10 flex-shrink-0 border-b border-[color:var(--hairline)]"
+            className={cn(
+              'relative -mx-3 -mt-3 flex-shrink-0 overflow-hidden transition-[height,margin-bottom] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+              // 收起态：交通灯胶囊高 32px，Logo 顶部留 14px（与 68px 窄栏左右 14px 留白一致）
+              // → 胶囊下边线到 Logo 顶 = 14px；mb 0.5(2px) + Logo 盒子内 4px 居中缩进 = 6px
+              collapsed ? 'mb-0.5 h-10' : 'mb-0 h-0'
+            )}
           />
-          <div
-            aria-hidden="true"
-            data-mac-traffic-zone-divider
-            className="pointer-events-none absolute bottom-0 right-0 top-10 w-px bg-[color:var(--hairline)]"
-          />
-        </>
-      )}
-      {/* Logo：外层是窗口拖动区域（macOS titleBarStyle=Overlay 时需要），
-          点在 Logo 本体上进入 / 退出 mini 模式；收起后只保留 Logo 图标 */}
-      <div
-        className={cn(
-          'sidebar-logo-row mb-4 flex flex-shrink-0 items-center overflow-visible transition-[padding,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-          collapsed ? 'justify-center gap-0 px-0' : 'gap-3 px-2',
-          isMacOS ? (macCollapsed ? 'py-0' : 'py-5') : 'py-3'
         )}
-        data-drag-region
-      >
-        {onLogoClick ? (
-          <Tooltip label={logoLabel} side="bottom" align="left" className="flex">
-            <button
-              type="button"
-              onClick={onLogoClick}
-              className={cn(
-                'm3-state gravity-press-soft flex flex-shrink-0 items-center rounded-[16px] p-0 text-left transition-[gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-                // 展开态右侧留出内边距：hover 胶囊的右边缘不会紧贴「JLocal」最后一个字母
-                collapsed ? 'gap-0' : 'gap-3 pr-3'
-              )}
-              aria-label={logoLabel}
-            >
-              <img src="/logo.png" alt="JLocal" className={logoIconClass} draggable={false} />
-              <span aria-hidden={collapsed || undefined} className={brandClass}>
-                <span className="whitespace-nowrap text-[17px] font-bold tracking-[-0.02em] text-white">
-                  JLocal
-                </span>
-                <span className="eyebrow mt-0.5 whitespace-nowrap">{APP_CONFIG.version}</span>
-              </span>
-            </button>
-          </Tooltip>
-        ) : (
-          <>
-            <img src="/logo.png" alt="JLocal" className={logoIconClass} draggable={false} />
-            <div aria-hidden={collapsed || undefined} className={brandClass}>
-              <span className="whitespace-nowrap text-[17px] font-bold tracking-[-0.02em] text-white">
-                JLocal
-              </span>
-              <span className="eyebrow mt-0.5 whitespace-nowrap">{APP_CONFIG.version}</span>
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* 主导航 */}
-      <nav className="sidebar-nav-primary space-y-1">
-        {navItems.map((item) => (
-          <NavItem
-            key={item.id}
-            icon={item.icon}
-            label={item.label}
-            active={currentView === item.id}
-            onClick={navClickHandlers[item.id]}
-            primaryColor={primaryColor}
-            collapsed={collapsed}
-            onPrefetch={onPrefetchView ? () => onPrefetchView(item.id) : undefined}
-          />
-        ))}
-      </nav>
-
-      {/* 导航与底部之间的空白区：悬停提示可以右键切换侧栏（收起 / 展开）状态。
-          右键事件冒泡到根节点统一处理；左侧点击仍走 onBlankClick（歌词页空白点击退出）。 */}
-      <div className="flex min-h-0 flex-1" data-sidebar-blank>
-        <Tooltip
-          key={collapsed ? 'rail-blank' : 'full-blank'}
-          label="右键切换侧栏状态"
-          side="right"
-          align="center"
-          // 用 flex-1 + self-stretch 吃满空白区，不依赖百分比高度；展开 / 收起两种侧栏都能整块悬停触发
-          className="!flex w-full flex-1 self-stretch"
+        {/* Logo：外层是窗口拖动区域（macOS titleBarStyle=Overlay 时需要），
+            点在 Logo 本体上进入 / 退出 mini 模式；收起后只保留 Logo 图标 */}
+        <div
+          className={cn(
+            'sidebar-logo-row relative mb-4 flex flex-shrink-0 items-center overflow-visible px-2 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            isMacOS ? (macCollapsed ? 'py-0' : 'pt-8 pb-2') : 'py-3'
+          )}
+          data-drag-region
         >
-          <span className="block w-full flex-1 self-stretch" aria-hidden="true" />
-        </Tooltip>
-      </div>
+          {onLogoClick ? (
+            <Tooltip label={logoLabel} side="bottom" align="left" className="flex">
+              <button
+                type="button"
+                onClick={onLogoClick}
+                className={cn(
+                  'm3-state gravity-press-soft relative flex flex-shrink-0 items-center overflow-hidden rounded-[16px] p-0 text-left transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  // 展开态 hover 胶囊宽 108px：侧栏 148px 内左右各留 20px，与 Logo 左缘留白对称；
+                  // 文字区可用宽度 52px，小写 local 略缩一号保证右缘不贴边
+                  collapsed ? 'w-12' : 'w-[108px]'
+                )}
+                aria-label={logoLabel}
+              >
+                {logoNode}
+                <span className="pointer-events-none absolute left-14 top-0 flex h-full items-center">
+                  <span
+                    aria-hidden={collapsed || undefined}
+                    data-sidebar-brand
+                    className={brandClass}
+                  >
+                    <span className="whitespace-nowrap text-[15px] font-bold tracking-[-0.02em] text-white">
+                      J<span className="text-[15px]">local</span>
+                    </span>
+                    <span className="eyebrow mt-0.5 whitespace-nowrap">{APP_CONFIG.version}</span>
+                  </span>
+                </span>
+              </button>
+            </Tooltip>
+          ) : (
+            <>
+              {logoNode}
+              <span className="pointer-events-none absolute left-[68px] top-0 flex h-full items-center">
+                <span
+                  aria-hidden={collapsed || undefined}
+                  data-sidebar-brand
+                  className={brandClass}
+                >
+                  <span className="whitespace-nowrap text-[15px] font-bold tracking-[-0.02em] text-white">
+                    J<span className="text-[15px]">local</span>
+                  </span>
+                  <span className="eyebrow mt-0.5 whitespace-nowrap">{APP_CONFIG.version}</span>
+                </span>
+              </span>
+            </>
+          )}
+        </div>
 
-      {/* 底部操作区：与主导航共用同一个 NavItem，收起动画（宽度 / 高度 / 文字收放）完全一致 */}
-      <div className="mt-3 space-y-1 border-t border-[color:var(--hairline)] pt-3">
-        <NavItem
-          icon={collapsed ? PanelLeftOpen : PanelLeftClose}
-          label={collapsed ? '展开侧栏' : '收起侧栏'}
-          active={false}
-          onClick={toggleSidebarCollapsed}
-          primaryColor={primaryColor}
-          collapsed={collapsed}
-          ariaLabel={collapsed ? '展开侧栏' : '收起侧栏'}
-          ariaPressed={collapsed}
-          tooltip={collapsed ? '展开侧栏' : '收起侧栏'}
-          tooltipAlways
-          tooltipSide="top"
-        />
-        {onShowShortcuts && (
+        {/* 主导航 */}
+        <nav className="sidebar-nav-primary space-y-1">
+          {navItems.map((item) => (
+            <NavItem
+              key={item.id}
+              icon={item.icon}
+              label={item.label}
+              active={currentView === item.id}
+              onClick={navClickHandlers[item.id]}
+              primaryColor={primaryColor}
+              collapsed={collapsed}
+              onPrefetch={onPrefetchView ? () => onPrefetchView(item.id) : undefined}
+            />
+          ))}
+        </nav>
+
+        {/* 导航与底部之间的空白区：悬停提示可以右键切换侧栏（收起 / 展开）状态。
+            右键事件冒泡到根节点统一处理；左侧点击仍走 onBlankClick（歌词页空白点击退出）。 */}
+        <div className="flex min-h-0 flex-1" data-sidebar-blank>
+          <Tooltip
+            key={collapsed ? 'rail-blank' : 'full-blank'}
+            label="右键切换侧栏状态"
+            side="right"
+            align="center"
+            // 用 flex-1 + self-stretch 吃满空白区，不依赖百分比高度；展开 / 收起两种侧栏都能整块悬停触发
+            className="!flex w-full flex-1 self-stretch"
+          >
+            <span className="block w-full flex-1 self-stretch" aria-hidden="true" />
+          </Tooltip>
+        </div>
+
+        {/* 底部操作区：与主导航共用同一个 NavItem，收起动画（宽度 / 高度 / 文字收放）完全一致 */}
+        <div className="mt-3 space-y-1 border-t border-[color:var(--hairline)] pt-3">
           <NavItem
-            icon={Keyboard}
-            label="快捷键"
+            icon={collapsed ? PanelLeftOpen : PanelLeftClose}
+            label={collapsed ? '展开' : '收起'}
             active={false}
-            onClick={onShowShortcuts}
+            onClick={toggleSidebarCollapsed}
             primaryColor={primaryColor}
             collapsed={collapsed}
-            ariaLabel="键盘快捷键"
-            tooltip={`键盘快捷键 (${MOD_KEY_LABEL}/)`}
+            ariaLabel={collapsed ? '展开' : '收起'}
+            ariaPressed={collapsed}
+            tooltip={collapsed ? '展开' : '收起'}
             tooltipAlways
             tooltipSide="top"
+          />
+          <NavItem
+            icon={Settings}
+            label="设置"
+            active={currentView === 'settings'}
+            onClick={onToggleSettings}
+            primaryColor={primaryColor}
+            collapsed={collapsed}
+            badge={hasAvailableUpdate}
             onPrefetch={onPrefetchView ? () => onPrefetchView('settings') : undefined}
           />
-        )}
-        <NavItem
-          icon={Settings}
-          label="设置"
-          active={currentView === 'settings'}
-          onClick={onToggleSettings}
-          primaryColor={primaryColor}
-          collapsed={collapsed}
-          badge={hasAvailableUpdate}
-          onPrefetch={onPrefetchView ? () => onPrefetchView('settings') : undefined}
-        />
+        </div>
       </div>
     </div>
   )

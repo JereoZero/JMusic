@@ -1,12 +1,16 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, act } from '../../test/utils'
+import { render, act, fireEvent } from '../../test/utils'
 import ViewHeader from '../ViewHeader'
 import { useCoverStore } from '../../stores/coverStore'
+import { useBackgroundStore } from '../../stores/backgroundStore'
 
 describe('ViewHeader', () => {
-  it('搜索框表面色通过局部 CSS 变量参考底边栏深度', () => {
+  it('平面主题下搜索框通过局部 CSS 变量参考底边栏深度', () => {
     const prevColors = useCoverStore.getState().colors
+    const prevMode = useBackgroundStore.getState().mode
+    const prevGlass = useBackgroundStore.getState().glass
     act(() => {
+      useBackgroundStore.setState({ mode: 'plane-1', glass: false })
       useCoverStore.setState({ colors: { ...prevColors, playerBar: '#18120f' } })
     })
     try {
@@ -18,6 +22,36 @@ describe('ViewHeader', () => {
       expect(wrapper.style.getPropertyValue('--surface-2')).toBe('#18120f')
       expect(wrapper.style.getPropertyValue('--surface-3')).not.toBe('')
       expect(wrapper.style.getPropertyValue('--surface-3')).not.toBe('#18120f')
+    } finally {
+      act(() => {
+        useBackgroundStore.setState({ mode: prevMode, glass: prevGlass })
+        useCoverStore.setState({ colors: prevColors })
+      })
+    }
+  })
+
+  it('聚焦空搜索框时不再弹出「最近搜索」浮层', () => {
+    const { getByLabelText, queryByRole } = render(
+      <ViewHeader title="歌曲" searchValue="" onSearchChange={vi.fn()} />
+    )
+    const input = getByLabelText('搜索歌曲')
+    fireEvent.focus(input)
+    expect(queryByRole('listbox', { name: '最近搜索' })).not.toBeInTheDocument()
+  })
+
+  it('渐变 / 模糊主题下不再写死平面内联色，由主题壳层 CSS 变量接管', () => {
+    const prevColors = useCoverStore.getState().colors
+    act(() => {
+      useBackgroundStore.setState({ mode: 'blur-2', glass: false })
+      useCoverStore.setState({ colors: { ...prevColors, playerBar: '#18120f' } })
+    })
+    try {
+      const { getByLabelText } = render(
+        <ViewHeader title="歌曲" searchValue="" onSearchChange={vi.fn()} />
+      )
+      const wrapper = getByLabelText('搜索歌曲').parentElement as HTMLElement
+      expect(wrapper.style.getPropertyValue('--surface-2')).toBe('')
+      expect(wrapper.style.getPropertyValue('--surface-3')).toBe('')
     } finally {
       act(() => {
         useCoverStore.setState({ colors: prevColors })

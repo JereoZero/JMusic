@@ -7,6 +7,7 @@ export interface AgentUiSnapshot {
   lyricsOpen: boolean
   mini: boolean
   miniLyricsOpen: boolean
+  miniQueueOpen: boolean
   currentView: string
   sidebarCollapsed: boolean
   queuePanelOpen: boolean
@@ -29,6 +30,9 @@ export interface AgentUiHandlers {
   setLyricsStyle: (style: 1 | 2 | 3 | 4) => void
   openMiniLyrics: () => void
   closeMiniLyrics: () => void
+  /** 打开 mini 正在播放列表（会收起 mini 歌词，打开队列时互斥） */
+  openMiniQueue: () => void
+  closeMiniQueue: () => void
   enterMini: () => void
   exitMini: () => void
   /** 切换到基础界面（点击侧栏同款效果）；albums / artists 会进入专辑视图并切到对应浏览方式 */

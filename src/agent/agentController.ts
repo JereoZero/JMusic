@@ -2,6 +2,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import * as api from '../api/modules'
 import { APP_CONFIG } from '../config'
 import { useLibraryStore } from '../stores/libraryStore'
+import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { useUiStore } from '../stores/uiStore'
@@ -44,8 +45,8 @@ const PLAY_MODE_LABELS: Record<PlayMode, string> = {
 
 const NUMBER_BY_STYLE: Record<ImmersiveLyricsStyle, 1 | 2 | 3 | 4> = {
   classic: 1,
-  windows: 2,
-  'flat-fx': 3,
+  'flat-fx': 2,
+  windows: 3,
   wild: 4,
 }
 
@@ -344,6 +345,107 @@ function requireCurrentSong() {
   return player
 }
 
+async function setCurrentSongLiked(desired: boolean) {
+  const song = requireCurrentSong().currentSong!
+  const before = useLibraryStore.getState()
+  const wasLiked = before.likedPaths.has(song.path)
+  const wasHidden = before.hiddenPaths.has(song.path)
+  if (wasLiked === desired) {
+    return {
+      song: songSummary(song),
+      liked: desired,
+      changed: false,
+      hidden: wasHidden,
+    }
+  }
+  // 走与界面爱心按钮相同的 store 逻辑：乐观更新、失败回滚、隐藏歌曲喜欢时自动恢复
+  await useLibraryStore.getState().toggleLike(song.path, true)
+  const after = useLibraryStore.getState()
+  if (after.likedPaths.has(song.path) !== desired) {
+    throw new AgentCommandError(
+      'ACTION_FAILED',
+      desired ? '喜欢当前歌曲失败' : '取消喜欢当前歌曲失败'
+    )
+  }
+  const hidden = after.hiddenPaths.has(song.path)
+  return {
+    song: songSummary(song),
+    liked: desired,
+    changed: true,
+    hidden,
+    restored_from_hidden: desired && wasHidden && !hidden,
+  }
+}
+
+async function setCurrentSongHidden(desiredHidden: boolean) {
+  const song = requireCurrentSong().currentSong!
+  const before = useLibraryStore.getState()
+  const wasHidden = before.hiddenPaths.has(song.path)
+  if (wasHidden === desiredHidden) {
+    return {
+      song: songSummary(song),
+      hidden: desiredHidden,
+      changed: false,
+      liked: before.likedPaths.has(song.path),
+    }
+  }
+  // 只修改软件内隐藏状态，不触碰本地歌曲文件
+  await useLibraryStore.getState().toggleHidden(song.path)
+  const after = useLibraryStore.getState()
+  if (after.hiddenPaths.has(song.path) !== desiredHidden) {
+    throw new AgentCommandError(
+      'ACTION_FAILED',
+      desiredHidden ? '隐藏当前歌曲失败' : '恢复当前歌曲失败'
+    )
+  }
+  return {
+    song: songSummary(song),
+    hidden: desiredHidden,
+    changed: true,
+    liked: after.likedPaths.has(song.path),
+  }
+}
+
+async function addCurrentSongToPlaylist(playlistInput: string) {
+  const song = requireCurrentSong().currentSong!
+  const resolved = await resolvePlaylist(playlistInput)
+  if (resolved.liked) {
+    throw new AgentCommandError(
+      'INVALID_ARGUMENT',
+      '「我喜欢」不是普通歌单，收藏正在播放的歌曲请使用 current like'
+    )
+  }
+  if (!resolved.playlist) {
+    if (resolved.matches.length === 0) {
+      throw new AgentCommandError('NOT_FOUND', `没有找到歌单「${playlistInput}」`)
+    }
+    const names = resolved.matches
+      .slice(0, 5)
+      .map((item) => `${item.name}（ID: ${item.playlist_id}）`)
+      .join('、')
+    throw new AgentCommandError('AMBIGUOUS', `匹配到多个歌单：${names}；请使用歌单 ID 指定`)
+  }
+  const wasHidden = useLibraryStore.getState().hiddenPaths.has(song.path)
+  let added: number
+  try {
+    added = await usePlaylistStore.getState().addSongsToPlaylist(resolved.playlist.id, [song.path])
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '加入歌单失败'
+    throw new AgentCommandError('ACTION_FAILED', `加入歌单失败：${message}`)
+  }
+  const after = useLibraryStore.getState()
+  const hidden = after.hiddenPaths.has(song.path)
+  return {
+    song: songSummary(song),
+    playlist_id: resolved.playlist.id,
+    playlist_name: resolved.playlist.name,
+    added,
+    already_in_playlist: added === 0,
+    hidden,
+    restored_from_hidden: added > 0 && wasHidden && !hidden,
+  }
+}
+
 function applyVolume(percent: number) {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)))
   usePlayerStore.getState().setVolume(clamped / 100)
@@ -375,6 +477,7 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
         ui: {
           lyrics_open: ui.lyricsOpen,
           mini_lyrics_open: ui.miniLyricsOpen,
+          mini_queue_open: ui.miniQueueOpen,
           lyrics_style: style,
           mini: ui.mini,
           current_view: ui.currentView,
@@ -724,6 +827,23 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
       }
     }
 
+    case 'current_like':
+      return setCurrentSongLiked(true)
+
+    case 'current_unlike':
+      return setCurrentSongLiked(false)
+
+    case 'current_hide':
+      return setCurrentSongHidden(true)
+
+    case 'current_unhide':
+      return setCurrentSongHidden(false)
+
+    case 'current_add_to_playlist': {
+      const playlist = requireString(raw.playlist, 'playlist', 1, 128)
+      return addCurrentSongToPlaylist(playlist)
+    }
+
     case 'pause': {
       const player = requireCurrentSong()
       await player.pause()
@@ -909,10 +1029,77 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
       }
     }
 
+    case 'mini_queue_open': {
+      const ui = requireUi()
+      // 不在 mini 时先进入 mini，再打开正在播放列表；打开列表会收起 mini 歌词
+      if (!ui.getUiState().mini) ui.enterMini()
+      ui.openMiniQueue()
+      return {
+        mini: true,
+        mini_queue_open: true,
+        mini_lyrics_open: false,
+        lyrics_open: false,
+        lyrics_style: getLyricsStyleNumber(),
+      }
+    }
+
+    case 'mini_queue_close': {
+      const ui = requireUi()
+      ui.closeMiniQueue()
+      const state = ui.getUiState()
+      return {
+        mini: state.mini,
+        mini_queue_open: false,
+        mini_lyrics_open: state.miniLyricsOpen,
+        lyrics_open: false,
+        lyrics_style: getLyricsStyleNumber(),
+      }
+    }
+
+    case 'mini_queue_toggle': {
+      const ui = requireUi()
+      const state = ui.getUiState()
+      if (!state.mini) {
+        ui.enterMini()
+        ui.openMiniQueue()
+        return {
+          mini: true,
+          mini_queue_open: true,
+          mini_lyrics_open: false,
+          lyrics_open: false,
+          lyrics_style: getLyricsStyleNumber(),
+        }
+      }
+      if (state.miniQueueOpen) {
+        ui.closeMiniQueue()
+        return {
+          mini: true,
+          mini_queue_open: false,
+          mini_lyrics_open: state.miniLyricsOpen,
+          lyrics_open: false,
+          lyrics_style: getLyricsStyleNumber(),
+        }
+      }
+      ui.openMiniQueue()
+      return {
+        mini: true,
+        mini_queue_open: true,
+        mini_lyrics_open: false,
+        lyrics_open: false,
+        lyrics_style: getLyricsStyleNumber(),
+      }
+    }
+
     case 'mini_enter': {
       const ui = requireUi()
       ui.enterMini()
-      return { mini: true, mini_lyrics_open: false }
+      // 进入 mini 会恢复用户上次的歌词 / 列表开关记忆，按真实状态返回
+      const state = ui.getUiState()
+      return {
+        mini: true,
+        mini_lyrics_open: state.miniLyricsOpen,
+        mini_queue_open: state.miniQueueOpen,
+      }
     }
 
     case 'mini_exit': {

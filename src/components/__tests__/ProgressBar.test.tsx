@@ -118,4 +118,34 @@ describe('ProgressBar', () => {
     })
     expect(onSeek).toHaveBeenCalledTimes(1)
   })
+
+  it('样式 3 可隐藏进度条末端 stop indicator，其余进度条仍保留', () => {
+    const { container, rerender } = render(
+      <ProgressBar duration={100} onSeek={vi.fn()} tone="light" />
+    )
+    expect(container.querySelector('[data-progress-end-indicator]')).not.toBeNull()
+    rerender(<ProgressBar duration={100} onSeek={vi.fn()} tone="light" hideEndIndicator />)
+    expect(container.querySelector('[data-progress-end-indicator]')).toBeNull()
+  })
+
+  it('样式 2 开启 thumbGlow 时悬停圆钮带玻璃高光与主题色光晕，其余进度条保持纯色', () => {
+    const { container, rerender } = render(
+      <ProgressBar duration={100} onSeek={vi.fn()} tone="light" />
+    )
+    const solidThumb = container.querySelector('[data-progress-thumb="solid"]') as HTMLElement
+    expect(solidThumb).not.toBeNull()
+    expect(solidThumb.style.backgroundImage).toBe('')
+    expect(solidThumb.style.boxShadow).toBe('')
+    expect(solidThumb.className).toContain('w-3')
+
+    rerender(
+      <ProgressBar duration={100} onSeek={vi.fn()} tone="light" hideEndIndicator thumbGlow />
+    )
+    const glowThumb = container.querySelector('[data-progress-thumb="glow"]') as HTMLElement
+    expect(glowThumb).not.toBeNull()
+    expect(glowThumb.style.backgroundImage).toContain('radial-gradient')
+    expect(glowThumb.style.boxShadow).toContain('rgba(249, 115, 22')
+    expect(glowThumb.className).toContain('w-3.5')
+    expect(glowThumb.className).toContain('group-hover:scale-110')
+  })
 })

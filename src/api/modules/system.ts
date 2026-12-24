@@ -98,6 +98,8 @@ export interface MediaInfoPayload {
   duration: number | null
   position: number
   is_playing: boolean
+  /** 当前专辑封面 base64（macOS 系统「正在播放」小组件直接显示专辑图） */
+  artwork_base64?: string | null
 }
 
 // 原生文件 / 文件夹对话框需要用户操作时间，给足超时
@@ -214,6 +216,11 @@ export async function updateMediaControls(info: MediaInfoPayload): Promise<void>
 
 export async function clearMediaControls(): Promise<void> {
   await invokeApi<void>('clear_media_controls')
+}
+
+/** 同步托盘 / Dock 菜单的「正在播放」歌名；空字符串表示未在播放 */
+export async function setNowPlayingTitle(title: string): Promise<void> {
+  await invokeApi<void>('set_now_playing_title', { title })
 }
 
 export async function getSystemSettings(): Promise<SystemSettings> {

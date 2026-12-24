@@ -1,10 +1,11 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::ImageReader;
 use md5::compute;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::Cursor;
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 use uuid::Uuid;
 
@@ -134,6 +135,83 @@ pub fn get_thumbnail_path(song_path: &str, size: u32) -> Result<Option<PathBuf>,
     Ok(Some(get_thumbnails_dir()?.join(filename)))
 }
 
+/// 进程内缩略图 base64 缓存上限：24 MB。前端已有一层 LRU（按条目数），
+/// 这里主要避免快速来回滚动 / 切换详情页时每次都重新读盘并 base64 编码。
+const MAX_MEMORY_CACHE_BYTES: usize = 24 * 1024 * 1024;
+
+struct ThumbnailMemoryCache {
+    entries: HashMap<PathBuf, String>,
+    order: VecDeque<PathBuf>,
+    bytes: usize,
+}
+
+impl ThumbnailMemoryCache {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+        }
+    }
+
+    fn get(&mut self, path: &Path) -> Option<String> {
+        self.entries.get(path).cloned()
+    }
+
+    fn insert(&mut self, path: PathBuf, value: String) {
+        let value_len = value.len();
+        if value_len >= MAX_MEMORY_CACHE_BYTES / 2 {
+            return;
+        }
+        if let Some(previous) = self.entries.insert(path.clone(), value) {
+            self.bytes = self
+                .bytes
+                .saturating_sub(previous.len())
+                .saturating_add(value_len);
+            return;
+        }
+        self.bytes = self.bytes.saturating_add(value_len);
+        self.order.push_back(path);
+        while self.bytes > MAX_MEMORY_CACHE_BYTES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.bytes = self.bytes.saturating_sub(removed.len());
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.bytes = 0;
+    }
+}
+
+static THUMBNAIL_MEMORY_CACHE: LazyLock<Mutex<ThumbnailMemoryCache>> =
+    LazyLock::new(|| Mutex::new(ThumbnailMemoryCache::new()));
+
+fn memory_cache_get(path: &Path) -> Option<String> {
+    THUMBNAIL_MEMORY_CACHE
+        .lock()
+        .ok()
+        .and_then(|mut cache| cache.get(path))
+}
+
+fn memory_cache_insert(path: PathBuf, value: String) {
+    if let Ok(mut cache) = THUMBNAIL_MEMORY_CACHE.lock() {
+        cache.insert(path, value);
+    }
+}
+
+/// 扫描清理 / 容量淘汰后清空进程内缓存，避免已删除文件继续占内存
+pub fn clear_thumbnail_memory_cache() {
+    if let Ok(mut cache) = THUMBNAIL_MEMORY_CACHE.lock() {
+        cache.clear();
+    }
+}
+
 pub fn get_thumbnail_base64(song_path: &str, size: u32) -> Option<String> {
     let thumbnail_path = match get_thumbnail_path(song_path, size) {
         Ok(Some(p)) => p,
@@ -146,9 +224,17 @@ pub fn get_thumbnail_base64(song_path: &str, size: u32) -> Option<String> {
         }
     };
 
+    if let Some(cached) = memory_cache_get(&thumbnail_path) {
+        return Some(cached);
+    }
+
     if thumbnail_path.exists() {
         match fs::read(&thumbnail_path) {
-            Ok(bytes) => Some(STANDARD.encode(&bytes)),
+            Ok(bytes) => {
+                let encoded = STANDARD.encode(&bytes);
+                memory_cache_insert(thumbnail_path, encoded.clone());
+                Some(encoded)
+            }
             Err(e) => {
                 tracing::debug!(
                     "get_thumbnail_base64: read error {:?}: {}",
@@ -231,7 +317,9 @@ pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result
         return Err(format!("Failed to commit thumbnail: {}", e));
     }
 
-    Ok(STANDARD.encode(&buffer))
+    let encoded = STANDARD.encode(&buffer);
+    memory_cache_insert(thumbnail_path, encoded.clone());
+    Ok(encoded)
 }
 
 /// 清理缩略图缓存，返回删除的文件数。
@@ -314,6 +402,7 @@ pub fn cleanup_orphan_thumbnails(valid_paths: &[String]) -> usize {
     }
 
     if removed > 0 {
+        clear_thumbnail_memory_cache();
         tracing::info!("Removed {} orphan/stale thumbnail(s)", removed);
     }
     removed
@@ -365,6 +454,7 @@ pub fn enforce_thumbnail_cache_limit() -> usize {
         Ok(dir) => {
             let removed = enforce_thumbnail_cache_limit_in_dir(&dir, MAX_THUMBNAIL_CACHE_BYTES);
             if removed > 0 {
+                clear_thumbnail_memory_cache();
                 tracing::info!(
                     "Thumbnail cache exceeded {} MB, evicted {} oldest file(s)",
                     MAX_THUMBNAIL_CACHE_BYTES / (1024 * 1024),

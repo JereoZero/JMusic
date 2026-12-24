@@ -31,6 +31,7 @@ import {
   Check,
   Bot,
   Languages,
+  Keyboard,
 } from 'lucide-react'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
@@ -41,7 +42,11 @@ import { confirmDialog } from '../stores/dialogStore'
 import { useOperationLogStore, type OperationLog } from '../stores/operationLogStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useUiStore, UI_SCALE_CONFIG, UI_SCALE_ORDER } from '../stores/uiStore'
+import { useBackgroundStore, HIDDEN_FEATURE_OPTIONS } from '../stores/backgroundStore'
+import { DEFAULT_MAIN_BACKGROUND_MODE } from '../utils/mainBackground'
 import { usePlayerStore } from '../stores/playerStore'
+import { useLanguageStore, getLanguage } from '../stores/languageStore'
+import { translateUiText } from '../i18n/translations'
 import {
   getOnPrimary,
   hexToRgba,
@@ -51,6 +56,7 @@ import {
   ADAPTIVE_THEME_ID,
   DEFAULT_THEME_ID,
   DEFAULT_CUSTOM_COLOR,
+  ensureReadableAccent,
   type ThemeId,
 } from '../config/themes'
 import { useUpdateCheck, useScanProgress } from '../hooks'
@@ -60,6 +66,7 @@ import { APP_CONFIG } from '../config'
 import { toast } from 'sonner'
 import { copyTextToClipboard } from '../utils/clipboard'
 import { buildAgentSkillText, AGENT_SKILL_TITLE } from '../config/agentSkill'
+import { LIBRARY_PROMPT_ITEMS, type LibraryPromptItem } from '../config/libraryPrompts'
 import { cn } from '../utils/cn'
 import { SettingCard, SettingRow, TabButton } from '../components/settings'
 import BackgroundSettingsCard from '../components/settings/BackgroundSettingsCard'
@@ -82,8 +89,8 @@ function formatBackupSize(bytes: number): string {
 /** 主题色块 hover 时的文字简介（色块本身不带文字标签） */
 const THEME_HINTS: Record<ThemeId, string> = {
   blue: '蓝色 · 默认配色，清爽耐看',
-  orange: '橙色 · 暖一点，长时间听不刺眼',
-  neonGreen: '荧光绿 · 对比最强，晚上很跳',
+  orange: '珊瑚橙 · 更柔和的热烈感，白字清晰',
+  neonGreen: '青绿 · 清爽通透，白字可读',
 }
 const CUSTOM_THEME_HINT = '自定义 · 点一下在按钮旁弹出配色盘，颜色随你选'
 const ADAPTIVE_THEME_HINT = '随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色'
@@ -108,7 +115,7 @@ const CUSTOM_COLOR_PRESETS: Array<{ value: string; name: string }> = [
   { value: '#14b8a6', name: '青色' },
   { value: '#06b6d4', name: '天青' },
   { value: '#0ea5e9', name: '天蓝' },
-  { value: '#3b82f6', name: '蓝色' },
+  { value: '#00acff', name: '蓝色' },
   { value: '#6366f1', name: '靛蓝' },
   { value: '#2563eb', name: '宝蓝' },
   { value: '#64748b', name: '石板灰' },
@@ -117,6 +124,11 @@ const CUSTOM_COLOR_PRESETS: Array<{ value: string; name: string }> = [
 ]
 const CUSTOM_PICKER_WIDTH = 264
 const CUSTOM_PICKER_EST_HEIGHT = 252
+const FREE_THEME_HINT = '自由选色 · 拖动色盘与色相，实时显示色号'
+const FREE_PICKER_WIDTH = 288
+const FREE_PICKER_EST_HEIGHT = 310
+const FREE_COLOR_RAINBOW =
+  'conic-gradient(from 210deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7ff, #007aff, #af52de, #ff2d55, #ff3b30)'
 
 /** 「介绍」页内容（模块级常量，避免每次渲染重建） */
 interface GuideItem {
@@ -178,8 +190,12 @@ const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
         desc: '设置 → 曲库维护可导出 / 恢复歌单、喜欢、隐藏、播放次数与历史；跨 Windows / macOS 恢复时支持预览并重新关联音乐文件夹位置；支持缺失歌曲重定位与自动监听音乐文件夹。',
       },
       {
+        title: '系统媒体控制（Windows / macOS）',
+        desc: 'Windows 与 macOS 均支持系统级切歌：macOS 通过控制中心、锁屏、耳机线控与键盘媒体键，Windows 通过任务栏 / 锁屏媒体面板与媒体键，可直接播放 / 暂停、上一首、下一首；歌名、歌手、专辑与播放状态自动同步，macOS 同时同步专辑封面与进度。',
+      },
+      {
         title: '播放增强与系统集成',
-        desc: '支持无缝播放（Gapless）、ReplayGain 响度对齐与音频输出设备切换；支持系统媒体键 / 正在播放、托盘菜单、开机自启与音频文件关联。',
+        desc: '支持无缝播放（Gapless）、ReplayGain 响度对齐与音频输出设备切换；支持托盘菜单、开机自启与音频文件关联。',
       },
       {
         title: '加密格式直接播',
@@ -204,6 +220,373 @@ interface BriefVersionEntry {
 // 发布约定：每次版本更新必须在此数组顶部追加/更新本版本条目，
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
 const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.6.1.20',
+    date: '2026-12-24',
+    changes: [
+      '移除歌单卡片左上角的六点拖动按钮（按住卡片任意位置仍可拖动排序）',
+      '修复歌单封面与下方标题间距过大的问题：拖动按钮此前被样式覆盖为占用文档流，把文字整体向下推了约 32px，现已恢复为紧凑的 10px 间距',
+    ],
+  },
+  {
+    version: 'v1.6.1.19',
+    date: '2026-12-24',
+    changes: [
+      'mini 播放键与右上角返回键的玻璃质感重调：去掉左上角发白的白色高光块，改为低透明度均匀玻璃色 + 细边缘内描边；预模糊蒙版收紧到按钮圆角，不再在按钮外扩散一圈模糊光晕',
+      '歌曲管理「修复曲库」「了解软件功能」提示词纳入长线维护：与 Agent Skill 一样随功能与默认设置变化定期统一迭代',
+    ],
+  },
+  {
+    version: 'v1.6.1.18',
+    date: '2026-12-24',
+    changes: [
+      '新用户默认值调整：主题改为「渐变 1」、Logo 跟随主题变色开启、关闭窗口默认缩小到托盘；开发者模式内的平面 1 / 平面 2 改为独立隐藏功能小开关',
+      '设置 → 通用 → 音乐文件夹下方新增「歌曲管理」卡片与常驻「初次使用」栏，可一键复制「修复曲库」和「了解软件功能」两段提示词给 AI',
+      '启动后按低优先级分步预热 mini / 歌词界面并预取当前歌曲歌词与 mini 玻璃素材，减少首次打开转圈；mini 播放与返回按钮补上玻璃高光',
+      '修正窄窗口歌单网格中「N 首」文字和下一行封面重叠的问题',
+    ],
+  },
+  {
+    version: 'v1.6.1.17',
+    date: '2026-12-24',
+    changes: [
+      'Agent 新增正在播放歌曲操作：喜欢 / 取消喜欢、隐藏 / 恢复、加入已有歌单；仍禁止删除歌单与直接操作本地歌曲文件',
+      '歌单拖动改为手机 App 式拿起卡片：悬浮预览跟随指针、其余卡片平滑让位、顶部提示「拖动调整位置」，拖动中按 Esc 可取消',
+    ],
+  },
+  {
+    version: 'v1.6.1.16',
+    date: '2026-12-24',
+    changes: [
+      '歌单页支持直接按住卡片任意位置拖动调整前后顺序，拖动时边缘自动滚动且松手不会误打开歌单；右键菜单新增「前移一位 / 后移一位」',
+    ],
+  },
+  {
+    version: 'v1.6.1.15',
+    date: '2026-12-24',
+    changes: [
+      'macOS 收起侧栏 Logo 上移，顶部到交通灯胶囊下边线与左右 14px 留白对齐；侧栏收起 / 展开时 Logo 改为缩放、导航图标不再跳位，文字延迟淡入，交通灯胶囊淡入淡出更顺滑',
+    ],
+  },
+  {
+    version: 'v1.6.1.14',
+    date: '2026-12-24',
+    changes: [
+      'mini 暂停 / 返回按钮毛玻璃改为就近独立触发，重做按钮玻璃描边与高光；mini ↔ 主界面加入带回弹的非线性入场 / 退出动画',
+      '二级菜单选中切换行高平滑让位，专辑 / 歌手 / 歌单详情封面异步解码，减轻切换选图时的顿挫感',
+      'Agent 新增 mini 正在播放列表控制（`mini queue on / off / toggle`），status 增加 `mini_queue_open`，与 mini 歌词互斥',
+    ],
+  },
+  {
+    version: 'v1.6.1.13',
+    date: '2026-12-24',
+    changes: [
+      'macOS 左上角交通灯圆角块缩小并居中对齐，左上 / 右下圆角、右上 / 左下直角，且仅在侧栏收起时包住左上角',
+      '二级菜单名称文字与条目位移改为独立合成层，修复悬停切换封面时文字重栅格化带来的顿挫；推开布局改为连续累积间距',
+    ],
+  },
+  {
+    version: 'v1.6.1.12',
+    date: '2026-12-24',
+    changes: [
+      'macOS 左上角交通灯遮罩扩大并贴合窗口左上角，圆角与界面圆角一致，遮住侧栏分割线',
+      '二级菜单 Dock 式悬停与滚动更跟手：修复滚动刷新时放大状态被重置导致的跳动和卡顿，边缘整组平移改为连续计算',
+    ],
+  },
+  {
+    version: 'v1.6.1.11',
+    date: '2026-12-24',
+    changes: [
+      'macOS 左上角三个交通灯按钮用圆角矩形框对称包住',
+      '二级菜单选中项只略大于未选中项并在封面边缘加主色描边；鼠标悬停时按 Dock 式放大到 120px，未选中项保持紧凑小封面',
+    ],
+  },
+  {
+    version: 'v1.6.1.9',
+    date: '2026-12-24',
+    changes: [
+      'mini 暂停与右上角返回按钮恢复毛玻璃：模糊封面改为后台预计算，鼠标移上去不再先黑后灰地闪一下',
+      '视图切换、主界面与歌词切换、mini 模式切换去掉整页缩放 / 位移，缩短淡入淡出并提前预热正常界面，切换更跟手',
+      'macOS 歌词界面收起侧栏左上角改为整高连通表面，取消顶部透明切口与圆角分割',
+    ],
+  },
+  {
+    version: 'v1.6.1.8',
+    date: '2026-12-24',
+    changes: [
+      '搜索框不再保存或展示最近搜索，移除聚焦时的历史浮层并修复遮挡卡住；全局搜索同样不再保留历史',
+      '「正在播放」悬停显示来源与播放模式，停留后提示右键跳转；右键可回到发起播放的界面并框住当前歌曲',
+      '歌手 / 专辑 / 歌单二级菜单标记正在播放的实体，左键「正在播放」会切到对应实体并框住歌曲；名称改回封面下方，选中封面放大更明显',
+    ],
+  },
+  {
+    version: 'v1.6.1',
+    date: '2026-12-23',
+    changes: [
+      '修复 mini 鼠标停在歌名区域时切歌 / 歌名更新后，完整歌名与歌手提示不再重新显示的问题；悬停截断检测会在指针仍停留时刷新',
+      'mini 右键菜单重排：显示歌词置顶、返回主界面置底，分割线上固定 2 项（歌词、播放列表），线下 3 项（加入歌单、在访达中显示、返回主界面；Windows 保留最小化）',
+      '移除 mini 悬停顶部的歌词图标，歌词开关统一收进右键菜单（顶部只保留返回正常模式按钮）',
+    ],
+  },
+  {
+    version: 'v1.6.0',
+    date: '2026-12-23',
+    changes: [
+      'mini 模式开启歌词后不加毛玻璃底框，只加深底部过渡阴影并为三行白字叠加双层黑色阴影，亮色封面上也清晰可读；顶部歌名 / 歌手与完整标题提示保持原样',
+      '完成全项目代码检查并输出性能优化清单（Logo 重着色、全屏模糊背景、封面取色与 IPC 等），作为 1.6 后续版本的重点方向',
+      '回归当前版本全部交互改动并核对 Windows 适配，统一 Tauri / Cargo 元数据版本；1.6.0 同步打包 macOS 与 Windows 安装包',
+    ],
+  },
+  {
+    version: 'v1.5.3.4',
+    date: '2026-12-23',
+    changes: [
+      '扩大各界面小按钮的点击热区：视觉尺寸与圆角不变，歌曲行多选与操作、播放队列、搜索清除、设置主题色 / 缩放 / 开关、歌词字号与偏移、mini 播放控制等小控件更容易点中',
+      'macOS Dock 右键菜单去除自定义重复的「隐藏」，保留「显示主界面」「最小化」与正在播放控制区，由系统项统一提供一个「隐藏」',
+      '主题「模糊 2」档位更暗、更模糊：模糊半径 92 → 112、放大 1.66 → 1.8，并同步加深遮罩与预览',
+    ],
+  },
+  {
+    version: 'v1.5.3.3',
+    date: '2026-12-23',
+    changes: [
+      '主题色选色与随专辑配色新增白字可读性保护：过亮的自定义色或封面色自动压暗一档，白色文字与图标始终清晰；移除主题色亮度三档调节',
+      '第 3 个橙色调整为 #fc554c，第 4 个青绿调整为 #3bb2bf（原荧光绿更名），自由选色继续保留并显示色号',
+      '修复切换放大歌词样式时闪一下主界面；样式 4 字号控件去掉外框并改为方形按压范围，歌词右键浮层「重置」与「正常」对齐',
+      'macOS 托盘与 Dock 菜单增加「隐藏」，并在分隔线后显示当前歌名及播放 / 上一首 / 下一首控制；Windows 托盘同步新增隐藏与正在播放控制区',
+      '侧栏 J 与 local 统一为相同字号，选中胶囊宽度保持不变；底边栏恢复之前的 76px 高度和 48px 封面，播放控制按钮略微下移',
+      '液态玻璃材质按 Apple HIG 方向重做，背景面板对比度与文字可读性统一提升',
+    ],
+  },
+  {
+    version: 'v1.5.3.2',
+    date: '2026-12-23',
+    changes: [
+      '隐藏歌曲：右键菜单只保留「恢复」；隐藏歌曲加入歌单或被喜欢后自动恢复正常显示',
+      '首次使用默认收起侧边栏；底边栏加高至 88px，左下专辑封面放大到 56px 并增加上下留白',
+      '系统切歌「正在播放」封面与 512px 高清图并行加载；等待期间用放大居中、小一圈的 App Logo 兜底，不再显示很小图标',
+      '歌词样式 4 去掉外框并放大专辑封面；样式 3 专辑圆角改为 12px，对齐主页底边栏',
+      '主题色新增第 6 个「自由选色」选项：全色域色盘 + 色相滑条，拖动时实时应用并自动显示十六进制色号',
+    ],
+  },
+  {
+    version: 'v1.5.3.2',
+    date: '2026-12-23',
+    changes: [
+      'Hidden songs: the context menu now only offers Restore; hidden songs are automatically restored when added to a playlist or liked',
+      'Sidebar is collapsed by default on first use; the bottom bar is taller (88px) with a larger 56px album cover and more vertical breathing room',
+      'System Now Playing artwork now loads the 512px image in parallel; while waiting, a larger centered app logo (one step smaller) replaces the tiny fallback icon',
+      'Lyrics style 4 drops its outer frame and enlarges the album cover; style 3 album cover now uses 12px corners like the main player bar',
+      'Theme color gains a 6th Free Color option: full-spectrum swatch + hue slider with live hex readout as you pick',
+    ],
+  },
+  {
+    version: 'v1.5.3.1',
+    date: '2026-12-23',
+    changes: [
+      'macOS Dock 右键菜单：移除系统「隐藏」，在「显示主界面」下方新增「最小化」',
+      '顶部菜单栏托盘菜单：「显示主窗口」下方第二项新增「最小化」',
+    ],
+  },
+  {
+    version: 'v1.5.2.10',
+    date: '2026-12-23',
+    changes: [
+      '歌词右键浮层进一步收窄：偏移按钮去掉「提前 / 延后」中文，只保留箭头与 0.5s；字号重置与偏移数值统一右对齐，普通 / 全屏浮层一致',
+      '侧边栏 Logo 字标改为 Jlocal，hover 胶囊宽 108px 与 Logo 左缘留白对称，小写 local 略缩一号避免贴边；macOS Dock 右键新增「显示主界面」并修复最小化后无法还原',
+      '设置 → 介绍与中英文 README 专门介绍 Windows / macOS 系统媒体控制与系统切歌支持',
+      '记录后续规划：Agent 功能并入 v1.6 版本开发（仅登记，本轮不实施）',
+    ],
+  },
+  {
+    version: 'v1.5.2.9',
+    date: '2026-12-23',
+    changes: [
+      '歌词右键浮层整体收窄，样式 1 / 2 / 3 的播放控制按钮加强悬停与按下反馈',
+      '专辑 / 歌手 / 歌单网格改为虚拟化，只挂载视口附近卡片并按可视行调度封面与头像加载',
+      '歌曲列表快滚缩略图改为先占位再合并批量预取，减少单张 IPC 拥堵；限制封面解码并发',
+      '低性能笔记本自动降低背景模糊与毛玻璃开销；主题色新增 3 档亮度（3 档为默认，1–2 档更暗）',
+    ],
+  },
+  {
+    version: 'v1.5.2.8',
+    date: '2026-12-23',
+    changes: [
+      'mini 控制提示统一为同一套 Tooltip 逻辑，底部按钮统一在上方显示，不再混用原生 title',
+      '样式 2 进度条悬停圆钮加入玻璃高光与主题色光晕',
+      '普通歌词右上角全屏按钮向内移动，与上边界保持等距；歌词右键菜单样式 1–4 改为圆形小按钮',
+      'mini 开启歌词时控制按钮下移更居中；侧边栏收起时文字改为淡出滑动，减少卡顿',
+    ],
+  },
+  {
+    version: 'v1.5.2.7',
+    date: '2026-12-23',
+    changes: [
+      '设置页 Agent 标签恢复为纯 Agent，仅 Agent 页面内标题保留「开发中」',
+      'macOS 收起侧栏恢复交通灯顶区底部横线，与侧栏右侧竖线衔接',
+    ],
+  },
+  {
+    version: 'v1.5.2.6',
+    date: '2026-12-23',
+    changes: [
+      '模糊 2 压暗到原模糊 1 的观感，模糊 1 在此基础上继续压暗一截',
+      '主题设置去掉渐变 1 / 2、模糊 1 / 2 与液态玻璃的介绍说明文字',
+      '底栏左下歌曲信息整体右移，避开侧栏竖线；设置页 Agent 标签与页面标记「开发中」',
+      'macOS 收起侧栏时交通灯顶区与右侧标题栏背景连通；「播放全部」与正在播放列表文字增加阴影',
+    ],
+  },
+  {
+    version: 'v1.5.2.5',
+    date: '2026-12-23',
+    changes: [
+      '主题色填充的按钮、角标与激活态前景统一为白色，不再按底色亮度变成深色',
+      '蓝色主题与自定义色板「蓝色」改为 #00ACFF，对齐 Logo 经色彩管理后的实际显示蓝',
+    ],
+  },
+  {
+    version: 'v1.5.2.4',
+    date: '2026-12-23',
+    changes: [
+      '歌词样式 2 中文歌词换用随应用打包的圆润中文字体（站酷快乐体），与英文 SF Pro Rounded 风格统一',
+    ],
+  },
+  {
+    version: 'v1.5.2.3',
+    date: '2026-12-23',
+    changes: [
+      '歌词样式 4 的播放 / 暂停按钮去掉外框色块，只保留放大的白色图标，并加强切换与按压反馈',
+      '歌词样式 3 / 4 暂停时歌词整体缩小 20%，带平滑过渡动画',
+    ],
+  },
+  {
+    version: 'v1.5.2.2',
+    date: '2026-12-23',
+    changes: [
+      '恢复全局悬停提示的圆角与内边距，不再显示为紧贴文字的细黑条',
+      '歌词右键菜单标题改为「切换歌词样式（开发中）」，四个选项仅保留 1 2 3 4',
+    ],
+  },
+  {
+    version: 'v1.5.2.1',
+    date: '2026-12-23',
+    changes: [
+      '英文模式空白区域右键随机提示改用英文提示池；同步更新歌词样式切换提示文案',
+      '全局悬停提示按内容横向展开并限制最大宽度，修复贴边时被挤成竖向逐字的问题',
+      'mini 模式 macOS 标题区右移避开系统交通灯；歌名或歌手被截断时，悬停标题区域显示完整信息',
+      '歌词样式 3 当前歌词锚点再下移 5%（42% → 47%）',
+    ],
+  },
+  {
+    version: 'v1.5.2',
+    date: '2026-12-23',
+    changes: [
+      '歌词样式 1–4 统一标注「开发中」，右下角常驻样式切换按钮全部移除，统一在歌词右键菜单切换',
+      '歌词 4 删除右上角锐角三角形装饰，当前歌词整体向下移动约 5%',
+    ],
+  },
+  {
+    version: 'v1.5.2',
+    date: '2026-12-23',
+    changes: [
+      '「调试」页新增开发者模式开关（默认关闭）：关闭时隐藏平面 1 / 平面 2 主题，正在使用平面主题自动回退模糊 1',
+      '主题色「随专辑」移到第一位并保持默认随专辑；Logo 跟随主题变色开关移入主题色卡片',
+      '亮色主题底上的近黑前景改用底层深色背景色，改善黑色与有色主题底不融合的问题',
+      '歌词 2 / 3 位置互换，Agent 数字编号同步；歌词 3 左下角专辑图改为圆形',
+      'mini 模式悬停先显示歌名 / 歌手，停留后追加「双击返回」提示；补齐新增设置与提示的英文翻译',
+    ],
+  },
+  {
+    version: 'v1.5.1.1',
+    date: '2026-12-23',
+    changes: [
+      '设置「界面缩放」扩展为 9 档（0.7× 到 1.3×），旧 5 档存档自动迁移并保持原缩放倍率',
+      '歌词样式 4 去掉中心浅色方块并加大背景几何漂浮幅度；歌词 3 右上增加漂浮水珠与更活跃的装饰动画',
+      '歌词 3 样式切换按钮尺寸收紧并优化玻璃；歌词 1 / 3 进度条与底栏玻璃混入主题色，降低过白边缘',
+      '歌词右键菜单精简为紧凑布局，提前 / 归零 / 延后改为单行；mini 进度条默认降低透明度并随悬停提亮',
+      'mini 右键菜单：显示播放列表置顶、返回主界面第二并加分割线、加入歌单改为子菜单（含新建歌单浮层）',
+      '修复 Tooltip 贴边被窗口裁切；英文模式补齐设置各页、右键菜单、加入歌单、提示与动态文案',
+    ],
+  },
+  {
+    version: 'v1.5.1',
+    date: '2026-12-23',
+    changes: [
+      '新增全界面中文 / English 切换；修复歌词样式 1–4 裁切、叠层与过渡，隐藏页空操作列与同专辑封面回退',
+      '重做六档主题预览、模糊 1 提亮、增强液态玻璃主题色、队列当前行改用均衡器柱',
+      'README 全部截图按 v1.5.1 重拍',
+    ],
+  },
+  {
+    version: 'v1.5.0.5',
+    date: '2026-12-23',
+    changes: [
+      '修复空白区右键「试一下右键」提示卡住不消失：改为手动计时到期强制关闭，连续右键重置计时',
+      '边栏收起动画重做：固定宽度内层整体平移，Logo / 导航图标 / 顶部边线共享同一条 300ms 曲线，Logo 不再晃动',
+      'macOS 系统「正在播放」小组件改用当前专辑封面（512px，切歌时清旧图再更新），不再显示小尺寸 App 图标',
+      '歌词 1–4 右下角样式切换按钮去掉数字，只保留四个大圆点按钮；歌词样式 4 去掉右下角方块竖条装饰',
+      '液态玻璃配色回归主题色：提高主题表面占比、降低白色提亮与亮度、提高饱和度，按钮不再掺白；歌词 1 / 3 播放键改为更饱和主题色',
+      '右键「加入歌单」浮层锚定被点击的菜单项 / 鼠标位置，覆盖歌曲、专辑、歌手及 mini 右键菜单',
+    ],
+  },
+  {
+    version: 'v1.5.0.4',
+    date: '2026-12-23',
+    changes: [
+      '歌词样式 3：取消字号过渡与二次对位校准，切歌词不再大幅上下移动，当前句基本定在原位仅轻微上浮淡入',
+      '歌词样式 4：背景固定为同一持续构图，不再随每句歌词切换变图',
+      '歌词样式切换按钮：四种全屏歌词右下角统一改为 36px 数字圆按钮（1-4），命中区与当前项高亮明显放大，更容易点击',
+    ],
+  },
+  {
+    version: 'v1.5.0.3',
+    date: '2026-12-23',
+    changes: [
+      '液态玻璃 Logo 去掉对 Logo 本体生效的 backdrop-filter 模糊，只保留边缘高光、内描边与玻璃壳阴影，Logo 图形恢复清晰锐利',
+    ],
+  },
+  {
+    version: 'v1.5.0.2',
+    date: '2026-12-23',
+    changes: [
+      '歌词样式 4 单层纯白定稿：打包字体仅有 400 字重，取消 900 伪粗体与字体合成，强制无描边、无阴影；固定得意黑单字族，移除零碎小装饰并放大左上标签、竖条与两块主几何图形',
+      '歌词样式 3 改用系统圆体（SF Pro Rounded / PingFang SC 600），切歌改为 200ms 淡出 + 180ms 替换 + 480ms 淡入，当前句与上下文行字号 0.54s、歌词流 0.56s 平滑过渡',
+      '主题设置：模糊档按从左到右改名「模糊 1（更深）/ 模糊 2（更亮）」，六档简介精简为当前状态；平面 2 提亮减半并在右上压暗；液态玻璃 Logo 改低透明高光与轻模糊，不再盖住 Logo',
+      '「试一下右键」悬停提示仅在会弹出空白右键趣味提示的区域显示，歌曲 / 专辑 / 歌单 / 侧栏 / 底栏 / 队列 / 歌词 / mini 等自带右键菜单区域不再提示',
+    ],
+  },
+  {
+    version: 'v1.5.0.1',
+    date: '2026-12-23',
+    changes: [
+      '侧栏选中胶囊按用户选定的「专辑」预览档统一为 128px（左右各留 10px，图标与文字位置不变）',
+      '设置新增「界面」标签页：主题设置置顶，其后为主题色、界面缩放；6 个主题与液态玻璃标注（调试中），主题介绍精简；日志管理并入「调试」页',
+      '修复切歌瞬间主题色回退默认蓝导致 Logo 闪蓝；开启液态玻璃时 Logo 同步叠加玻璃高光',
+      '歌词样式 2 固定使用得意黑字族、播放键改圆形；样式 3 主歌词改用圆体字族；样式 4 顶部不再渐隐、收缩字号避免右侧出界，并在左上 / 右下加入平面几何装饰；样式 1 暂停动画改为多段非线性回弹并收进黑胶露出量，避免被右侧歌词卡片遮挡',
+    ],
+  },
+  {
+    version: 'v1.5.0',
+    date: '2026-12-23',
+    changes: [
+      '主题设置中模糊档位顺序调整为「模糊 2、模糊 1」，与平面 / 渐变的左深右浅排序一致',
+      '弹窗、全局搜索、视图搜索框、正在播放按钮、播放队列、右键菜单、加入歌单浮层、播放全部下拉、歌词字号菜单与 mini 正在播放列表全部适配平面 / 渐变 / 模糊 6 档主题与独立玻璃开关；平面主题保持原专辑色表面，渐变 / 模糊 / 玻璃自动切换为对应半透明毛玻璃表面',
+      '侧栏宽度按「设置」按钮统一：展开态 148px，全部导航项与底部收起 / 设置按钮统一 108×48px，左右留白各 20px；Logo 左缘 20px、文字起点与导航文字统一 76px，整体对齐',
+      '在此基础上补齐：主题色 1 对齐 Logo 主蓝、平面 2 仅比平面 1 略亮、模糊 2 悬停显示「开发者推荐」、Logo 跟随主题变色开关（默认关闭）、歌词样式 4 单层纯白与英文整词、播放队列浮层修复、歌词样式 1 左上标识避开交通灯',
+    ],
+  },
+  {
+    version: 'v1.4.2',
+    date: '2026-12-22',
+    changes: [
+      '背景设置改名「主题设置」并收敛为 6 种界面主题：平面 1（原默认）/ 平面 2（更亮）、渐变 1 / 渐变 2（保留前两档）、模糊 1（原封面 1）/ 模糊 2（原封面 4）；首次使用默认模糊 2，旧档位自动迁移',
+      '按钮与面板的液态玻璃质感拆为独立开关，不再跟随主题档位；渐变 / 模糊主题壳与平面主题均可单独开关玻璃质感',
+      '歌词样式 3：整屏场景强调色与专辑色板饱和度再压一档，降低高饱和封面下的刺眼感；右下角样式切换点提亮并加清晰底托；进度条最右端不再显示白色终点圆点；切歌改为 70ms 快切，底色 180ms、歌词滚动 0.32s、当前句入场 220ms，避免长过渡显得卡顿',
+      '歌词样式 3 切歌改为极短快切（70ms 替换 + 150ms 淡入），不再使用 240ms 延迟 + 650ms 长淡入',
+      '歌词样式 4：当前句与后续未播放歌词拉开间距；左上角新增 NOW SINGING 与当前歌曲标签；只保留一层白色主字形，主题色 / 近黑偏移压紧并加深，逐字缩放收窄以提升可读性',
+      'mini 模式右键菜单精简为：返回主界面、加入歌单、隐藏（已隐藏时显示恢复）、正在播放（打开播放队列）、在访达中显示；Windows 端保留最小化',
+    ],
+  },
   {
     version: 'v1.4.1',
     date: '2026-12-22',
@@ -823,6 +1206,362 @@ const VERSION_HISTORY: VersionEntry[] = [
   },
 ]
 
+const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.6.1.20',
+    date: '2026-12-24',
+    changes: [
+      'Removed the six-dot drag handle button on playlist cards (dragging anywhere on a card still reorders playlists)',
+      'Fixed the oversized gap between playlist covers and titles: the drag button was taking document flow space and pushing the text down by about 32px; restored to a compact 10px spacing',
+    ],
+  },
+  {
+    version: 'v1.6.1.19',
+    date: '2026-12-24',
+    changes: [
+      'Rebalanced the mini play and top-right return button glass: removed the white top-left highlight patch in favor of a low-opacity uniform glass tint with fine inner rim; tightened pre-blur masks to the button radius so no blurred halo spills outside the buttons',
+      'Recorded the Song Management repair / features prompts as long-term maintenance content to be revised periodically alongside feature and default changes, like the Agent Skill',
+    ],
+  },
+  {
+    version: 'v1.6.1.18',
+    date: '2026-12-24',
+    changes: [
+      'Fresh-install defaults updated: Gradient 1 theme, logo follows theme color on, close window to tray on; Flat 1 / Flat 2 themes are now controlled by individual hidden-feature switches inside Developer mode',
+      'Added a Song Management card with a permanent Getting Started tab under Settings → General → Music Folders, offering one-click copy for the library repair prompt and the feature guide prompt',
+      'Staged low-priority startup warmup now preloads mini / lyrics views plus the current song lyrics and mini glass assets to reduce first-open spinners; mini play and return buttons gained stronger glass highlights',
+      'Fixed the track count overlapping the next row cover in narrow playlist grids',
+    ],
+  },
+  {
+    version: 'v1.6.1.17',
+    date: '2026-12-24',
+    changes: [
+      'Agent can now like / unlike, hide / unhide and add the currently playing song to an existing playlist; deleting playlists and touching local song files directly remain forbidden',
+      'Playlist reordering now picks up a floating card like a phone app: other cards glide out of the way, a “Drag to reorder” hint appears, and Esc cancels the drag',
+    ],
+  },
+  {
+    version: 'v1.6.1.16',
+    date: '2026-12-24',
+    changes: [
+      'Playlists can now be reordered by dragging anywhere on a card, with edge auto-scroll and click suppression after dropping; the context menu also adds Move earlier / Move later',
+    ],
+  },
+  {
+    version: 'v1.6.1.15',
+    date: '2026-12-24',
+    changes: [
+      'Aligned the collapsed macOS sidebar logo: equal 14px gap above it (to the traffic-light pill border) and on both sides; collapse / expand now scales the logo in place, keeps nav icons from jumping, staggers label fades, and fades the traffic-light pill smoothly',
+    ],
+  },
+  {
+    version: 'v1.6.1.14',
+    date: '2026-12-24',
+    changes: [
+      'Reworked mini pause / return button glass blur to activate independently near each button with glass border and highlight; added bounce-eased non-linear animations between mini and main views',
+      'Smoothly animate secondary rail row heights on selection and async-decode detail covers to reduce stutter when switching items',
+      'Added Agent control for the mini now-playing queue (`mini queue on / off / toggle`) with `mini_queue_open` in status, mutually exclusive with mini lyrics',
+    ],
+  },
+  {
+    version: 'v1.6.1.13',
+    date: '2026-12-24',
+    changes: [
+      'Shrunk and centered the macOS top-left traffic-light block; top-left and bottom-right corners are rounded while top-right and bottom-left stay square; shown only when the sidebar is collapsed',
+      'Composited rail labels and item shifts onto dedicated layers to avoid text re-rasterization stutter; replaced discrete anchor pushing with continuous cumulative spacing',
+    ],
+  },
+  {
+    version: 'v1.6.1.12',
+    date: '2026-12-24',
+    changes: [
+      'Enlarged the macOS top-left traffic-light cover so it hugs the window corner with the same corner radius and hides the sidebar divider',
+      'Made Dock-style hover and scrolling in the secondary rail responsive: fixed hover state resets on scroll re-renders and smoothed edge group shifting',
+    ],
+  },
+  {
+    version: 'v1.6.1.11',
+    date: '2026-12-24',
+    changes: [
+      'Enclosed the three macOS traffic-light buttons in a floating capsule at the top-left corner',
+      'The selected rail item is only slightly larger with a cover edge outline; hovering scales covers up to 120px with Dock-style motion while unselected items stay compact',
+    ],
+  },
+  {
+    version: 'v1.6.1.9',
+    date: '2026-12-24',
+    changes: [
+      'Restored frosted glass on the mini pause and top-right back buttons; blur is now precomputed in the background so hovering no longer flashes black then grey',
+      'Removed full-page scale / translate transitions for view, lyrics and mini mode switches, shortened fades, and pre-mounted the normal shell during window restore for snappier switching',
+      'On macOS, the collapsed sidebar in the lyrics view now uses a seamless full-height surface, removing the top notch and rounded split at the top-left corner',
+    ],
+  },
+  {
+    version: 'v1.6.1.8',
+    date: '2026-12-24',
+    changes: [
+      'Search boxes no longer save or show recent searches; the stuck history popover on focus is removed, and global search also keeps no history',
+      'Hovering Now Playing shows the playback source and mode, then reveals a right-click hint; right-click jumps back to the source view and highlights the song',
+      'Artist / album / playlist rails mark the playing entity, and left-clicking Now Playing switches to it and locates the song; labels return below covers with stronger active scaling',
+    ],
+  },
+  {
+    version: 'v1.6.1',
+    date: '2026-12-23',
+    changes: [
+      'Fixed the mini full song-title/artist tooltip not reappearing after the track changes while the pointer stays on the title area; truncation is now re-checked while hovered',
+      'Reordered the mini context menu: Show Lyrics on top and Back to Main View at the bottom, with two items above the divider (lyrics, playlist) and three below (Add to Playlist, Reveal in Finder, Back to Main View; Minimize is kept on Windows)',
+      'Removed the lyrics icon from the mini hover header; lyrics are toggled from the context menu only, leaving just the exit button at the top',
+    ],
+  },
+  {
+    version: 'v1.6.0',
+    date: '2026-12-23',
+    changes: [
+      'Mini player lyrics no longer use a frosted panel; a deeper bottom fade plus layered text shadows keep three white lyric lines readable over bright covers, while the top title/artist area stays unchanged',
+      'Completed a full-project code review and published a performance optimization list (theme logo recoloring, fullscreen blur background, cover color extraction and IPC) for follow-up 1.6 work',
+      'Regression-checked the current interaction changes and Windows adaptation, synchronized Tauri / Cargo metadata versions, and packaged 1.6.0 for macOS and Windows',
+    ],
+  },
+  {
+    version: 'v1.5.3.4',
+    date: '2026-12-23',
+    changes: [
+      'Expanded click hit areas for small controls without changing their visible size or corners: song row selection/actions, queue, search clear, theme swatches / UI scale / switches, lyrics font size & offset, and mini player controls are easier to hit',
+      'macOS Dock context menu drops the duplicate custom Hide item while keeping Show Main Window, Minimize, and Now Playing controls; the single system Hide remains',
+      'Blur 2 theme is darker and blurrier: blur radius 92 → 112, scale 1.66 → 1.8, with matching deeper overlays and preview',
+    ],
+  },
+  {
+    version: 'v1.5.3.3',
+    date: '2026-12-23',
+    changes: [
+      'Accent and adaptive (album-based) colors now keep white text and icons readable: overly bright custom or cover colors are automatically darkened just enough; the 3-level brightness control is removed',
+      'Theme 3 orange is now #fc554c and theme 4 is now Teal #3bb2bf (renamed from Neon Green); Free Color stays with live hex readout',
+      'Fixed the main UI flashing when switching immersive lyrics styles; style 4 font controls lose the outer frame and use square press targets; lyrics context-menu Reset aligns with Normal',
+      'macOS tray and Dock menus add Hide plus a separated Now Playing row with track title and play / previous / next controls; Windows tray adds Hide and the same Now Playing controls',
+      'Sidebar wordmark now uses one matching font size for J and local while keeping the selected pill width; the bottom bar returns to 76px with a 48px cover and controls shifted slightly lower',
+      'Liquid glass restyled toward Apple HIG guidance with unified panel contrast and improved text legibility',
+    ],
+  },
+  {
+    version: 'v1.5.3.2',
+    date: '2026-12-23',
+    changes: [
+      'Hidden-song context menu now only offers Restore; hidden songs are auto-restored when added to a playlist or liked',
+      'Sidebar defaults to collapsed on first launch; bottom bar was enlarged to 88px with a 56px album cover and more vertical spacing',
+      'macOS Now Playing loads 512px artwork in parallel and falls back to a larger centered app logo instead of the tiny system icon',
+      'Lyrics style 4 drops its outer frame and enlarges the album cover; style 3 album corners match the main player bar (12px)',
+      'Theme color adds a 6th Free Color option with a full-spectrum picker, hue slider, and live hex readout',
+    ],
+  },
+  {
+    version: 'v1.5.3.1',
+    date: '2026-12-23',
+    changes: [
+      'macOS Dock context menu: removes the system Hide item and adds Minimize below Show Main Window',
+      'Menu bar tray menu: adds Minimize as the second item below Show Main Window',
+    ],
+  },
+  {
+    version: 'v1.5.2.10',
+    date: '2026-12-23',
+    changes: [
+      'Narrowed the lyrics context menu further: offset buttons drop the 提前 / 延后 wording and keep only the arrow and 0.5s; font-size reset and offset value now align consistently in normal and full-screen menus',
+      'Sidebar wordmark is now Jlocal; the hover pill is 108px wide so right and left insets match, with slightly smaller lowercase letters to avoid clipping; macOS Dock context menu gains Show Main Window and restores minimized windows',
+      'Settings → Guide and the Chinese / English README now include a dedicated Windows / macOS system media controls section',
+      'Recorded the roadmap note that Agent features move to the v1.6 development cycle (not implemented in this batch)',
+    ],
+  },
+  {
+    version: 'v1.5.2.9',
+    date: '2026-12-23',
+    changes: [
+      'Narrowed the lyrics context menu and strengthened hover / press feedback on Style 1 / 2 / 3 playback controls',
+      'Virtualized the Albums / Artists / Playlists grids so only cards near the viewport mount, scheduling cover and avatar loads by visible rows',
+      'Song list covers now reserve pending entries before batch prefetch to avoid single-IPC congestion during fast scroll, with limited cover decode concurrency',
+      'Low-performance laptops automatically reduce background blur and glass cost; Theme color brightness adds 3 levels (level 3 default, levels 1–2 darker)',
+    ],
+  },
+  {
+    version: 'v1.5.2.8',
+    date: '2026-12-23',
+    changes: [
+      'Unified mini player tooltips with the same Tooltip behavior; bottom controls now all show above the button instead of mixing native title hints',
+      'Added a glass highlight and theme-colored glow to the Style 2 progress thumb on hover',
+      'Moved the normal lyrics fullscreen button inward to match the top inset; changed Style 1–4 buttons in the lyrics context menu to small round buttons',
+      'Shifted mini controls lower and closer to centered when lyrics are shown; sidebar labels now fade with transform instead of stuttering max-width animation',
+    ],
+  },
+  {
+    version: 'v1.5.2.7',
+    date: '2026-12-23',
+    changes: [
+      'The Settings Agent tab is back to plain Agent; only the Agent page heading keeps the In development label',
+      'Restored the hairline under the macOS collapsed traffic-light zone so it meets the sidebar divider',
+    ],
+  },
+  {
+    version: 'v1.5.2.6',
+    date: '2026-12-23',
+    changes: [
+      'Blur 2 now matches the previous Blur 1 darkness, and Blur 1 is darkened further',
+      'Removed the description copy under Gradient 1 / 2, Blur 1 / 2 and Liquid Glass in Theme settings',
+      'Shifted bottom-left song info right for better spacing from the sidebar divider; Agent settings tab and page marked In development',
+      'On macOS collapsed sidebar, the traffic-light area now shares the same background as the title bar; added text shadows to Play All and now playing list text',
+    ],
+  },
+  {
+    version: 'v1.5.2.5',
+    date: '2026-12-23',
+    changes: [
+      'Foregrounds on theme-filled buttons, badges and active states are now always white instead of switching to dark on bright accents',
+      'Blue theme and the custom blue swatch now use #00ACFF to match the Logo blue as actually displayed after color management',
+    ],
+  },
+  {
+    version: 'v1.5.2.4',
+    date: '2026-12-23',
+    changes: [
+      'Lyrics style 2 now renders Chinese lyrics with the bundled rounded Chinese font (ZCOOL KuaiLe), matching the SF Pro Rounded English look',
+    ],
+  },
+  {
+    version: 'v1.5.2.3',
+    date: '2026-12-23',
+    changes: [
+      'Lyrics style 4 play/pause button lost its outer frame, keeping a larger white icon with stronger toggle and press feedback',
+      'Lyrics styles 3 and 4 now shrink lyrics by 20% with a smooth transition when paused',
+    ],
+  },
+  {
+    version: 'v1.5.2.2',
+    date: '2026-12-23',
+    changes: [
+      'Restored tooltip corner radius and padding so hints no longer render as a tight thin black strip',
+      'Lyrics context menu now labels the section Switch lyric style (In development), with options showing only 1 2 3 4',
+    ],
+  },
+  {
+    version: 'v1.5.2.1',
+    date: '2026-12-23',
+    changes: [
+      'English mode now uses an English pool for blank-area right-click hints; updated the lyric style switching hint',
+      'Global tooltips now size to max-content with a max width, fixing vertical character stacking near screen edges',
+      'Mini mode: shifted the macOS title area right to clear the traffic lights; hovering a truncated title/artist shows the full text',
+      'Lyrics style 3: moved the current lyric anchor down another 5% (42% → 47%)',
+    ],
+  },
+  {
+    version: 'v1.5.2',
+    date: '2026-12-23',
+    changes: [
+      'Lyrics styles 1–4 are now marked In development; removed the persistent bottom-right style switcher in favor of the lyrics context menu',
+      'Lyrics 4: removed the top-right sharp triangle decoration and moved the current lyric down by about 5%',
+    ],
+  },
+  {
+    version: 'v1.5.2',
+    date: '2026-12-23',
+    changes: [
+      'Added Developer mode in Settings → Debug (off by default); hides Flat 1 / Flat 2 when off and falls back to Blur 1 if a Flat theme is active',
+      'Moved Follow Album to the first accent option (default for new users); moved Logo follows accent color into the Accent color card',
+      'Replaced near-black foregrounds on bright themed surfaces with the dark surface background token for better color integration',
+      'Swapped lyrics styles 2 and 3 positions with synced Agent numbering; made the bottom-left cover in lyrics style 3 circular',
+      'Mini hover now shows title / artist first and appends Double-click to return after a short dwell; added English strings for new settings and hint',
+    ],
+  },
+  {
+    version: 'v1.5.1.1',
+    date: '2026-12-23',
+    changes: [
+      'UI scale expanded to 9 steps (0.7×–1.3×) with automatic migration from the legacy 5-step state',
+      'Lyrics 4: removed the center light block and enlarged background drift; Lyrics 3: livelier top-right droplets and smaller style switch; Lyrics 1 / 3 progress glass blended with theme accent',
+      'Compact lyrics context menu with single-row offset controls; mini progress line dims by default and brightens on hover',
+      'Mini context menu: playlist toggle first, back to main second with separator, Add to Playlist submenu with New playlist… flow',
+      'Tooltip viewport clamping fix and remaining English translations across Settings, menus, toasts, and dialogs',
+    ],
+  },
+  {
+    version: 'v1.5.1',
+    date: '2026-12-23',
+    changes: [
+      'Full Chinese / English UI switching in Settings → General → Language',
+      'Fixed lyrics styles 1–4 clipping, stacking, sheen block and transitions; hidden-page empty column; same-album cover fallback (including NULL-cover decoding)',
+      'Rebuilt six-theme previews, brightened Blur 1, strengthened theme-colored Liquid Glass, and switched the queue current row to equalizer bars',
+    ],
+  },
+  {
+    version: 'v1.5.0.5',
+    date: '2026-12-23',
+    changes: [
+      'Fixed the stuck “Try right-click” hint; smoother sidebar collapse logo and top border animation',
+      'macOS Now Playing shows the album cover',
+      'Lyrics style switch dots without numbers, removed style 4 bars, theme-colored Liquid Glass, more saturated play buttons in Lyrics 1 / 3',
+      'Fixed Add to Playlist popover distance from the cursor across song / album / artist / mini menus',
+    ],
+  },
+  {
+    version: 'v1.5.0.4',
+    date: '2026-12-23',
+    changes: [
+      'Lyrics 3: removed font-size transition and re-alignment so lines no longer jump vertically on song change',
+      'Lyrics 4: background stays fixed and continuous across lyric changes',
+      'Fullscreen lyric style buttons: 36px numbered circles 1–4 for easier clicking',
+    ],
+  },
+  {
+    version: 'v1.5.0.3',
+    date: '2026-12-23',
+    changes: [
+      'Liquid Glass logo: removed backdrop blur from the logo itself; keeps edge highlight, inner rim and shell shadow so the mark stays crisp',
+    ],
+  },
+  {
+    version: 'v1.5.0.2',
+    date: '2026-12-23',
+    changes: [
+      'Lyrics 4: single pure-white layer, removed synthetic bold and tiny ornaments; larger stamp, bars and main shapes',
+      'Lyrics 3: system rounded font (SF Pro Rounded / PingFang SC 600) with softer 0.5s transitions',
+      'Theme settings: Plane 2 top-right darkened, Blur 1 / Blur 2 renamed left-to-right with shorter descriptions, glass logo no longer washes out the mark',
+      '“Try right-click” hint only appears on blank areas with fun toast hints',
+    ],
+  },
+  {
+    version: 'v1.5.0.1',
+    date: '2026-12-23',
+    changes: [
+      'Sidebar selection capsule unified to 128px (10px side margins, icon and label positions unchanged)',
+      'New Settings → Interface tab: Theme first, then Accent color and UI scale; six themes and Liquid Glass marked Beta; shorter theme descriptions; logs merged into Debug',
+      'Fixed Logo flashing blue on track change; glass highlight added to the Logo when Liquid Glass is on',
+      'Lyrics 2 locked to Smiley Sans with a circular play button; Lyrics 3 rounded font; Lyrics 4 no top fade, smaller glyphs, and geometric shapes',
+      'Lyrics 1 pause animation now uses multi-stage nonlinear bounce and keeps the vinyl inside the card',
+    ],
+  },
+  {
+    version: 'v1.5.0',
+    date: '2026-12-23',
+    changes: [
+      'Blur order changed to Blur 2 / Blur 1, matching dark-to-light ordering of Plane and Gradient themes',
+      'Dialogs, global search, view search inputs, Now Playing, queue, context menus, Add to Playlist, Play All menu, lyrics font menu and mini queue now follow all six themes and the independent glass switch',
+      'Sidebar aligned to the Settings button: 148px expanded width, 108×48px items, 20px margins, Logo and text starts aligned',
+      'Accent 1 aligned to Logo blue, Plane 2 slightly brighter, Blur 2 marked recommended, Logo-follows-theme toggle (default off), and style 4 single-layer white',
+    ],
+  },
+  {
+    version: 'v1.4.2',
+    date: '2026-12-22',
+    changes: [
+      'Theme settings simplified to 6 full-screen themes: Plane 1 / 2, Gradient 1 / 2, Blur 1 / 2; fresh installs default to Blur 2 with automatic legacy migration',
+      'Liquid Glass separated into an independent switch for gradient, blur and plane themes',
+      'Lyrics 3: calmer saturation, brighter style dots, no white progress end dot, fast 70ms song cut + 150ms fade-in',
+      'Lyrics 4: wider line spacing, NOW SINGING label, tighter offset layers and a single white main glyph',
+      'Mini context menu simplified to Back to Main, Add to Playlist, Hide / Restore, Now Playing (queue), and Reveal in Finder',
+    ],
+  },
+]
+
 const BRIEF_VERSION_HISTORY: BriefVersionEntry[] = [
   { version: 'v0.8.3', description: '首次播放无声修复，原生 macOS 深色标题栏，窗口拖拽修复' },
   { version: 'v0.8.2', description: 'SineWave 预热音频管线，窗口拖拽三重保障' },
@@ -868,12 +1607,22 @@ function ToggleSwitch({
   )
 }
 
-export default function SettingsView() {
+export default function SettingsView({
+  onShowShortcuts,
+}: {
+  onShowShortcuts?: () => void
+} = {}) {
   const [loading, setLoading] = useState(false)
-  const [activeTab, setActiveTab] = useState<'general' | 'logs' | 'debug' | 'guide' | 'agent'>(
+  const [activeTab, setActiveTab] = useState<'general' | 'interface' | 'debug' | 'guide' | 'agent'>(
     'general'
   )
+  const language = useLanguageStore((s) => s.language)
+  const setLanguage = useLanguageStore((s) => s.setLanguage)
+
   const [agentSkillCopied, setAgentSkillCopied] = useState(false)
+  const [copiedLibraryPromptId, setCopiedLibraryPromptId] = useState<
+    LibraryPromptItem['id'] | null
+  >(null)
   const [agentControlEnabled, setAgentControlEnabled] = useState(true)
   const [agentControlBusy, setAgentControlBusy] = useState(false)
   const [agentCliInfo, setAgentCliInfo] = useState<api.AgentCliInfo | null>(null)
@@ -889,7 +1638,8 @@ export default function SettingsView() {
   const [outputDevice, setOutputDevice] = useState('')
   const [outputDevices, setOutputDevices] = useState<api.OutputDeviceInfo[]>([])
   const [playbackBusy, setPlaybackBusy] = useState(false)
-  const [closeToTray, setCloseToTray] = useState(false)
+  // 新用户默认开启关闭窗口缩小到托盘；读取系统设置后以数据库值为准
+  const [closeToTray, setCloseToTray] = useState(true)
   const [autostart, setAutostart] = useState(false)
   const [systemBusy, setSystemBusy] = useState<string | null>(null)
   const [folderWatch, setFolderWatch] = useState(false)
@@ -906,6 +1656,22 @@ export default function SettingsView() {
   )
   const customPickerBtnRef = useRef<HTMLButtonElement>(null)
   const customPickerPanelRef = useRef<HTMLDivElement>(null)
+  // 第 6 个主题色选项：自由选色浮层（色相 + 饱和度/明度色盘，实时显示十六进制色号）
+  const [freePickerOpen, setFreePickerOpen] = useState(false)
+  const [freePickerPos, setFreePickerPos] = useState({ left: 0, top: 0 })
+  const [lastCustomEntry, setLastCustomEntry] = useState<'preset' | 'free'>('preset')
+  const [freeColorHex, setFreeColorHex] = useState(() => {
+    const parsed = colord(useThemeStore.getState().customColor || DEFAULT_CUSTOM_COLOR)
+    return (parsed.isValid() ? parsed.toHex() : DEFAULT_CUSTOM_COLOR).toLowerCase()
+  })
+  const [freeHsv, setFreeHsv] = useState(() => {
+    const parsed = colord(useThemeStore.getState().customColor || DEFAULT_CUSTOM_COLOR)
+    const hsv = parsed.isValid() ? parsed.toHsv() : colord(DEFAULT_CUSTOM_COLOR).toHsv()
+    return { h: hsv.h, s: hsv.s, v: hsv.v }
+  })
+  const freePickerBtnRef = useRef<HTMLButtonElement>(null)
+  const freePickerPanelRef = useRef<HTMLDivElement>(null)
+  const freeColorAreaRef = useRef<HTMLDivElement>(null)
   const [backupPreview, setBackupPreview] = useState<api.BackupRestorePreview | null>(null)
   const [restorePrimary, setRestorePrimary] = useState('')
   const [restoreSecondaries, setRestoreSecondaries] = useState<
@@ -932,8 +1698,20 @@ export default function SettingsView() {
   const setCustomColor = useThemeStore((s) => s.setCustomColor)
   const adaptiveColor = useThemeStore((s) => s.adaptiveColor)
   const primaryColor = useThemeStore(selectPrimaryColor)
+  const effectiveAdaptiveAccent = ensureReadableAccent(
+    adaptiveColor ?? THEMES[DEFAULT_THEME_ID].primary
+  )
+  const effectiveCustomAccent = ensureReadableAccent(customColor || DEFAULT_CUSTOM_COLOR)
   const uiScale = useUiStore((s) => s.scale)
   const setUiScale = useUiStore((s) => s.setScale)
+  const developerMode = useUiStore((s) => s.developerMode)
+  const setDeveloperMode = useUiStore((s) => s.setDeveloperMode)
+  const backgroundMode = useBackgroundStore((s) => s.mode)
+  const setBackgroundMode = useBackgroundStore((s) => s.setMode)
+  const logoFollowTheme = useBackgroundStore((s) => s.logoFollowTheme)
+  const setLogoFollowTheme = useBackgroundStore((s) => s.setLogoFollowTheme)
+  const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
+  const setHiddenFeature = useBackgroundStore((s) => s.setHiddenFeature)
   const {
     updateInfo,
     isChecking,
@@ -988,11 +1766,85 @@ export default function SettingsView() {
       return
     }
     // 与原行为保持一致：点自定义色块立刻切到 custom 并应用当前自定义色
+    setFreePickerOpen(false)
+    setLastCustomEntry('preset')
     setCustomColor(customColor || DEFAULT_CUSTOM_COLOR)
     setCustomHexDraft((customColor || DEFAULT_CUSTOM_COLOR).toUpperCase())
     positionCustomPicker()
     setCustomPickerOpen(true)
   }, [customPickerOpen, customColor, setCustomColor, positionCustomPicker])
+
+  // 第 6 个选项（自由选色）浮层：定位逻辑与自定义色板一致，贴在按钮正下方 / 正上方
+  const positionFreePicker = useCallback(() => {
+    const btn = freePickerBtnRef.current
+    if (!btn) return
+    const rect = btn.getBoundingClientRect()
+    const panel = freePickerPanelRef.current
+    const width = panel?.offsetWidth || FREE_PICKER_WIDTH
+    const height = panel?.offsetHeight || FREE_PICKER_EST_HEIGHT
+    const viewportW = window.innerWidth
+    const viewportH = window.innerHeight
+    const left = Math.max(
+      8,
+      Math.min(rect.left + rect.width / 2 - width / 2, viewportW - width - 8)
+    )
+    let top = rect.bottom + 10
+    if (top + height > viewportH - 8) {
+      const above = rect.top - height - 10
+      top = above >= 8 ? above : Math.max(8, viewportH - height - 8)
+    }
+    setFreePickerPos({ left: Math.round(left), top: Math.round(top) })
+  }, [])
+
+  useLayoutEffect(() => {
+    if (freePickerOpen) positionFreePicker()
+  }, [freePickerOpen, positionFreePicker])
+
+  const applyFreeHsv = useCallback(
+    (next: { h: number; s: number; v: number }) => {
+      const hex = colord({ h: next.h, s: next.s, v: next.v }).toHex()
+      setFreeHsv(next)
+      setFreeColorHex(hex)
+      applyCustomThemeColor(hex)
+    },
+    [applyCustomThemeColor]
+  )
+
+  const handleToggleFreePicker = useCallback(() => {
+    if (freePickerOpen) {
+      setFreePickerOpen(false)
+      return
+    }
+    setCustomPickerOpen(false)
+    setLastCustomEntry('free')
+    const current = useThemeStore.getState().customColor || DEFAULT_CUSTOM_COLOR
+    const parsed = colord(current)
+    const base = parsed.isValid() ? parsed : colord(DEFAULT_CUSTOM_COLOR)
+    const hsv = base.toHsv()
+    const exactHex = base.toHex()
+    setFreeHsv({ h: hsv.h, s: hsv.s, v: hsv.v })
+    setFreeColorHex(exactHex)
+    applyCustomThemeColor(exactHex)
+    positionFreePicker()
+    setFreePickerOpen(true)
+  }, [freePickerOpen, applyCustomThemeColor, positionFreePicker])
+
+  const updateFreeFromPointer = useCallback(
+    (clientX: number, clientY: number) => {
+      const area = freeColorAreaRef.current
+      const rect = area?.getBoundingClientRect()
+      const width = rect && rect.width > 0 ? rect.width : 224
+      const height = rect && rect.height > 0 ? rect.height : 144
+      const left = rect?.left ?? 0
+      const top = rect?.top ?? 0
+      const x = Number.isFinite(clientX) ? Math.max(0, Math.min(width, clientX - left)) : 0
+      const y = Number.isFinite(clientY) ? Math.max(0, Math.min(height, clientY - top)) : 0
+      const s = Math.round((x / width) * 100)
+      const v = Math.round((1 - y / height) * 100)
+      applyFreeHsv({ h: freeHsv.h, s, v })
+    },
+    [applyFreeHsv, freeHsv.h]
+  )
 
   // 取色浮层：点外部 / Esc / 滚动或窗口缩放时关闭，避免 fixed 浮层与按钮错位
   useEffect(() => {
@@ -1023,6 +1875,36 @@ export default function SettingsView() {
     }
   }, [customPickerOpen])
 
+  // 自由选色浮层：与色板浮层同一套点外部 / Esc / 滚动 / 缩放关闭逻辑
+  useEffect(() => {
+    if (!freePickerOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node
+      if (freePickerBtnRef.current?.contains(target)) return
+      if (freePickerPanelRef.current?.contains(target)) return
+      setFreePickerOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setFreePickerOpen(false)
+      freePickerBtnRef.current?.focus()
+    }
+    const onViewportChange = () => setFreePickerOpen(false)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('resize', onViewportChange)
+    window.addEventListener('scroll', onViewportChange, true)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('resize', onViewportChange)
+      window.removeEventListener('scroll', onViewportChange, true)
+    }
+  }, [freePickerOpen])
+
+  const freeHex = freeColorHex
   const customHexCandidate = customHexDraft.trim().startsWith('#')
     ? customHexDraft.trim()
     : `#${customHexDraft.trim()}`
@@ -1192,7 +2074,7 @@ export default function SettingsView() {
   )
 
   useEffect(() => {
-    if (activeTab !== 'logs') return
+    if (activeTab !== 'debug') return
     const controller = new AbortController()
     void loadLogs(controller.signal)
     void api
@@ -1251,6 +2133,16 @@ export default function SettingsView() {
     if (ok) {
       setAgentSkillCopied(true)
       toast.success('Agent Skill 已复制到剪贴板')
+    } else {
+      toast.error('复制失败')
+    }
+  }
+
+  const handleCopyLibraryPrompt = async (item: LibraryPromptItem) => {
+    const ok = await copyTextToClipboard(item.prompt)
+    if (ok) {
+      setCopiedLibraryPromptId(item.id)
+      toast.success(`${item.title}提示词已复制到剪贴板`)
     } else {
       toast.error('复制失败')
     }
@@ -1368,6 +2260,16 @@ export default function SettingsView() {
   ) => {
     const total = result.normal + result.encrypted
     const skipped = result.skipped || 0
+    if (getLanguage() === 'en') {
+      const enPrefix = translateUiText(prefix)
+      const parts =
+        skipped > 0
+          ? [`Found ${total} songs`, `Skipped ${skipped} unchanged`]
+          : [`Found ${total} songs`]
+      if (result.save_failed) parts.push(`${result.save_failed} failed to save`)
+      if (result.metadata_errors) parts.push(`${result.metadata_errors} metadata errors`)
+      return `${enPrefix}${parts.join(', ')}`
+    }
     const parts =
       skipped > 0 ? [`发现 ${total} 首`, `跳过 ${skipped} 首未变`] : [`发现 ${total} 首`]
     if (result.save_failed) parts.push(`${result.save_failed} 首写库失败`)
@@ -1897,6 +2799,13 @@ export default function SettingsView() {
               通用
             </TabButton>
             <TabButton
+              active={activeTab === 'interface'}
+              onClick={() => setActiveTab('interface')}
+              primaryColor={primaryColor}
+            >
+              界面
+            </TabButton>
+            <TabButton
               active={activeTab === 'agent'}
               onClick={() => setActiveTab('agent')}
               primaryColor={primaryColor}
@@ -1909,13 +2818,6 @@ export default function SettingsView() {
               primaryColor={primaryColor}
             >
               介绍
-            </TabButton>
-            <TabButton
-              active={activeTab === 'logs'}
-              onClick={() => setActiveTab('logs')}
-              primaryColor={primaryColor}
-            >
-              日志
             </TabButton>
             <TabButton
               active={activeTab === 'debug'}
@@ -2042,185 +2944,133 @@ export default function SettingsView() {
                   </div>
                 </SettingCard>
 
-                {/* 主题色 */}
+                {/* 歌曲管理：初次使用栏位常驻，提供可复制给 AI 的提示词 */}
                 <SettingCard>
-                  <div className="p-6">
+                  <div className="p-6" data-library-management-card>
                     <h3 className={sectionTitleClass}>
-                      <Palette size={20} style={{ color: primaryColor }} />
-                      主题色
+                      <Library size={20} style={{ color: primaryColor }} />
+                      歌曲管理
                     </h3>
-                    <div className="flex items-center gap-3">
-                      {THEME_ORDER.map((id: ThemeId, index) => {
-                        const theme = THEMES[id]
-                        const isSelected = currentThemeId === id
-                        return (
-                          <Tooltip
-                            key={id}
-                            label={THEME_HINTS[id]}
-                            side="bottom"
-                            // 第一个色块靠左，提示框比按钮宽，居中会溢出卡片被裁掉
-                            align={index === 0 ? 'left' : 'center'}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setTheme(id)}
-                              aria-label={theme.name}
-                              aria-pressed={isSelected}
-                              className={cn(
-                                'm3-state gravity-press-soft w-9 h-9 rounded-full transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                                'hover:scale-110 active:scale-95',
-                                isSelected
-                                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                                  : 'opacity-85 hover:opacity-100'
-                              )}
-                              style={{ backgroundColor: theme.primary }}
-                            />
-                          </Tooltip>
-                        )
-                      })}
-                      {/* 自定义：点一下立刻应用当前自定义色，并在按钮旁弹出内置色板浮层 */}
-                      <Tooltip label={CUSTOM_THEME_HINT} side="bottom">
-                        <button
-                          ref={customPickerBtnRef}
-                          type="button"
-                          onClick={handleToggleCustomPicker}
-                          aria-label="自定义主题色"
-                          aria-haspopup="dialog"
-                          aria-expanded={customPickerOpen}
-                          className={cn(
-                            'm3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                            'hover:scale-110 active:scale-95 flex items-center justify-center',
-                            currentThemeId === CUSTOM_THEME_ID
-                              ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                              : 'opacity-85 hover:opacity-100'
-                          )}
-                          style={{ backgroundColor: customColor || DEFAULT_CUSTOM_COLOR }}
-                        >
-                          <Pipette
-                            size={15}
-                            style={{ color: getOnPrimary(customColor || DEFAULT_CUSTOM_COLOR) }}
-                          />
-                        </button>
-                      </Tooltip>
-                      {/* 随专辑：主题色跟着当前歌曲封面的主色走，没有封面时回退蓝色 */}
-                      <Tooltip label={ADAPTIVE_THEME_HINT} side="bottom" align="right">
-                        {(() => {
-                          const accent = adaptiveColor ?? THEMES[DEFAULT_THEME_ID].primary
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => setTheme(ADAPTIVE_THEME_ID)}
-                              aria-label="随专辑变色"
-                              aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
-                              className={cn(
-                                'm3-state gravity-press-soft w-9 h-9 rounded-full transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                                'hover:scale-110 active:scale-95 flex items-center justify-center',
-                                currentThemeId === ADAPTIVE_THEME_ID
-                                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                                  : 'opacity-85 hover:opacity-100'
-                              )}
-                              style={{ backgroundColor: accent }}
-                            >
-                              <Sparkles size={15} style={{ color: getOnPrimary(accent) }} />
-                            </button>
-                          )
-                        })()}
-                      </Tooltip>
-                    </div>
-                  </div>
-                </SettingCard>
-
-                <BackgroundSettingsCard />
-
-                {/* 界面缩放 */}
-                <SettingCard>
-                  <div className="p-6">
-                    <h3 className={sectionTitleClass}>
-                      <Scaling size={20} style={{ color: primaryColor }} />
-                      界面缩放
-                    </h3>
-                    <div className="flex items-center gap-3">
-                      {UI_SCALE_ORDER.map((id, index) => {
-                        const cfg = UI_SCALE_CONFIG[id]
-                        const isSelected = uiScale === id
-                        return (
-                          <Tooltip
-                            key={id}
-                            label={`${cfg.label} · ${cfg.description}`}
-                            side="bottom"
-                            align={
-                              index === 0
-                                ? 'left'
-                                : index === UI_SCALE_ORDER.length - 1
-                                  ? 'right'
-                                  : 'center'
-                            }
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setUiScale(id)}
-                              aria-label={`界面缩放 ${cfg.label}`}
-                              aria-pressed={isSelected}
-                              className={cn(
-                                'm3-state gravity-press-soft w-9 h-9 rounded-full flex items-center justify-center',
-                                'bg-[var(--surface-2)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                                'hover:scale-110 active:scale-95',
-                                isSelected
-                                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                                  : 'opacity-85 hover:opacity-100'
-                              )}
-                            >
-                              <span
-                                className="font-bold leading-none"
-                                style={{
-                                  color: isSelected ? primaryColor : '#a1a1aa',
-                                  fontSize: `${Math.round(16 * cfg.zoom)}px`,
-                                }}
-                              >
-                                A
-                              </span>
-                            </button>
-                          </Tooltip>
-                        )
-                      })}
-                      <span className="ml-1 text-xs text-zinc-500">
-                        {UI_SCALE_CONFIG[uiScale].label} · {UI_SCALE_CONFIG[uiScale].description}
+                    <div className="mb-4 flex flex-wrap items-center gap-2">
+                      <span
+                        data-library-prompt-tab
+                        className="rounded-full px-3 py-1 text-[12px] font-semibold"
+                        style={{
+                          backgroundColor: hexToRgba(primaryColor, 0.18),
+                          color: primaryColor,
+                        }}
+                      >
+                        初次使用
+                      </span>
+                      <span className="text-[11px] text-zinc-500">
+                        常用提示词栏位，新老用户随时可以复制给 AI；后续会继续补充。
                       </span>
                     </div>
+                    <div className="space-y-3">
+                      {LIBRARY_PROMPT_ITEMS.map((item) => {
+                        const copied = copiedLibraryPromptId === item.id
+                        return (
+                          <div
+                            key={item.id}
+                            data-library-prompt={item.id}
+                            className="flex items-start justify-between gap-4 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-[13px] font-medium text-zinc-100">{item.title}</p>
+                              <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
+                                {item.description}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyLibraryPrompt(item)}
+                              aria-label={`复制${item.title}提示词`}
+                              data-library-prompt-copy={item.id}
+                              className={cn(
+                                buttonSecondaryClass,
+                                '!h-9 !px-3.5 flex-shrink-0',
+                                copied && 'text-emerald-300'
+                              )}
+                            >
+                              {copied ? <Check size={14} /> : <Copy size={14} />}
+                              {copied ? '已复制' : '复制'}
+                            </button>
+                          </div>
+                        )
+                      })}
+                    </div>
                   </div>
                 </SettingCard>
 
-                {/* 语言：英语模式先占位，功能尚未开发；悬停停留后给一句调侃提示 */}
+                {/* 语言：中文 / English，立即切换并记住选择 */}
                 <SettingCard>
                   <div className="p-6">
                     <h3 className={sectionTitleClass}>
                       <Languages size={20} style={{ color: primaryColor }} />
                       语言
                     </h3>
-                    <SettingRow title="英语模式" description="English mode · 暂未开放，先占个位">
-                      <Tooltip
-                        label="这么装 你也要学English？"
-                        side="top"
-                        align="right"
-                        delay={900}
-                        className="p-2 -m-2"
+                    <SettingRow title="界面语言" description="切换界面显示语言，立即生效并记住选择">
+                      <div
+                        data-i18n-ignore
+                        role="group"
+                        aria-label="界面语言"
+                        className="flex items-center gap-1 rounded-full border border-[color:var(--hairline)] bg-white/[0.04] p-1"
                       >
                         <button
                           type="button"
-                          aria-label="英语模式（暂未开放）"
-                          aria-disabled="true"
-                          onClick={() => toast('英语模式还没开发，先占个位')}
+                          aria-pressed={language === 'zh'}
+                          onClick={() => {
+                            if (language === 'zh') return
+                            setLanguage('zh')
+                            toast('已切换为中文界面')
+                          }}
                           className={cn(
-                            buttonSecondaryClass,
-                            '!h-9 !px-3.5 !text-xs opacity-75 hover:opacity-100'
+                            'h-8 rounded-full px-3 text-xs font-medium transition-colors',
+                            language === 'zh'
+                              ? 'bg-white text-black shadow'
+                              : 'text-zinc-300 hover:text-white'
                           )}
                         >
-                          <span className="font-semibold tracking-[0.02em]">English</span>
-                          <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] text-zinc-400">
-                            即将推出
-                          </span>
+                          中文
                         </button>
-                      </Tooltip>
+                        <button
+                          type="button"
+                          aria-pressed={language === 'en'}
+                          onClick={() => {
+                            if (language === 'en') return
+                            setLanguage('en')
+                            toast('已切换为英文界面')
+                          }}
+                          className={cn(
+                            'h-8 rounded-full px-3 text-xs font-semibold tracking-[0.02em] transition-colors',
+                            language === 'en'
+                              ? 'bg-white text-black shadow'
+                              : 'text-zinc-300 hover:text-white'
+                          )}
+                        >
+                          English
+                        </button>
+                      </div>
+                    </SettingRow>
+                  </div>
+                </SettingCard>
+
+                {/* 快捷键：从主界面侧栏移入设置，作为设置里的一个入口 */}
+                <SettingCard>
+                  <div className="p-6">
+                    <h3 className={sectionTitleClass}>
+                      <Keyboard size={20} style={{ color: primaryColor }} />
+                      快捷键
+                    </h3>
+                    <SettingRow title="键盘快捷键" description="查看全局快捷键与操作说明">
+                      <button
+                        type="button"
+                        onClick={() => onShowShortcuts?.()}
+                        className={buttonSecondaryClass}
+                      >
+                        <Keyboard size={15} />
+                        查看快捷键
+                      </button>
                     </SettingRow>
                   </div>
                 </SettingCard>
@@ -2425,12 +3275,13 @@ export default function SettingsView() {
                                 恢复备份 v{backupPreview.app_version}
                               </p>
                               <p className="text-[11px] text-zinc-500 mt-1 break-all">
-                                {backupPreview.total_songs} 首歌曲 · 歌单{' '}
-                                {backupPreview.playlist_count} 个 · 喜欢 {backupPreview.liked_count}{' '}
-                                首
-                                {backupPreview.exported_at
-                                  ? ` · 导出于 ${new Date(backupPreview.exported_at).toLocaleString('zh-CN')}`
-                                  : ''}
+                                {`${backupPreview.total_songs} 首歌曲 · 歌单 ${backupPreview.playlist_count} 个 · 喜欢 ${backupPreview.liked_count} 首${
+                                  backupPreview.exported_at
+                                    ? ` · 导出于 ${new Date(
+                                        backupPreview.exported_at
+                                      ).toLocaleString(getLanguage() === 'en' ? 'en-US' : 'zh-CN')}`
+                                    : ''
+                                }`}
                               </p>
                               <p
                                 className="text-[11px] text-zinc-600 mt-0.5 truncate"
@@ -2444,7 +3295,7 @@ export default function SettingsView() {
                               onClick={closeBackupPreview}
                               disabled={backupBusy}
                               aria-label="取消恢复"
-                              className="m3-state gravity-press w-7 h-7 rounded-full flex items-center justify-center text-zinc-500 hover:text-white bg-white/[0.06] flex-shrink-0"
+                              className="hit-expand [--hit-expand:4px] m3-state gravity-press w-7 h-7 rounded-full flex items-center justify-center text-zinc-500 hover:text-white bg-white/[0.06] flex-shrink-0"
                             >
                               <X size={14} />
                             </button>
@@ -2457,7 +3308,7 @@ export default function SettingsView() {
                                 type="button"
                                 onClick={() => void handlePickRestorePrimary()}
                                 disabled={backupBusy}
-                                className="m3-state gravity-press-soft px-2.5 h-7 rounded-full text-[11px] bg-white/[0.06] text-zinc-300 hover:text-white flex-shrink-0"
+                                className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft px-2.5 h-7 rounded-full text-[11px] bg-white/[0.06] text-zinc-300 hover:text-white flex-shrink-0"
                               >
                                 <Folder size={12} className="inline mr-1 -mt-0.5" />
                                 手动选择
@@ -2500,7 +3351,7 @@ export default function SettingsView() {
                                       type="button"
                                       onClick={() => void handlePickRestoreSecondary(index)}
                                       disabled={backupBusy}
-                                      className="m3-state gravity-press-soft px-2.5 h-7 rounded-full text-[11px] bg-white/[0.06] text-zinc-300 hover:text-white flex-shrink-0"
+                                      className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft px-2.5 h-7 rounded-full text-[11px] bg-white/[0.06] text-zinc-300 hover:text-white flex-shrink-0"
                                     >
                                       选择新位置
                                     </button>
@@ -2521,8 +3372,7 @@ export default function SettingsView() {
 
                           <div className="flex items-center justify-between gap-3">
                             <p className="text-[10px] text-zinc-600 leading-relaxed">
-                              恢复时会扫描所选文件夹，并按相对路径重新关联喜欢 / 歌单 / 播放次数 /
-                              历史；当前曲库数据会被覆盖。
+                              {`恢复时会扫描所选文件夹，并按相对路径重新关联喜欢 / 歌单 / 播放次数 / 历史；当前曲库数据会被覆盖。`}
                             </p>
                             <button
                               type="button"
@@ -2767,7 +3617,9 @@ export default function SettingsView() {
                         <span className="text-zinc-600 w-20 shrink-0">最近备份</span>
                         <span className="text-zinc-400 break-all">
                           {latestDataBackup
-                            ? `${latestDataBackup.file_name}（${formatBackupSize(latestDataBackup.size_bytes)}，${latestDataBackup.created_at}）`
+                            ? language === 'en'
+                              ? `${latestDataBackup.file_name} (${formatBackupSize(latestDataBackup.size_bytes)}, ${latestDataBackup.created_at})`
+                              : `${latestDataBackup.file_name}（${formatBackupSize(latestDataBackup.size_bytes)}，${latestDataBackup.created_at}）`
                             : '暂无备份'}
                         </span>
                       </div>
@@ -2806,39 +3658,49 @@ export default function SettingsView() {
                       版本历史
                     </h3>
                     <div className="space-y-4 text-sm max-h-80 overflow-y-auto">
-                      {VERSION_HISTORY.map((entry) => (
-                        <div
-                          key={entry.version}
-                          className="border-l-2 pl-4"
-                          style={{ borderLeftColor: primaryColor }}
-                        >
-                          <p className="text-white font-medium">{entry.version}</p>
-                          <p className="text-xs text-zinc-600 mb-2">{entry.date}</p>
-                          <ul className="space-y-1 text-zinc-500">
-                            {entry.changes.map((change, i) => (
-                              <li key={i}>{change}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
-                      {BRIEF_VERSION_HISTORY.map((entry) => (
-                        <div
-                          key={entry.version}
-                          className="border-l-2 border-[color:var(--hairline)] pl-3"
-                        >
-                          <span className="text-zinc-500 text-xs">{entry.version}</span>
-                          <span className="text-zinc-700 text-xs ml-2">— {entry.description}</span>
-                        </div>
-                      ))}
+                      {(language === 'en' ? VERSION_HISTORY_EN : VERSION_HISTORY).map(
+                        (entry, index) => (
+                          <div
+                            key={`${entry.version}-${index}`}
+                            className="border-l-2 pl-4"
+                            style={{ borderLeftColor: primaryColor }}
+                          >
+                            <p className="text-white font-medium">{entry.version}</p>
+                            <p className="text-xs text-zinc-600 mb-2">{entry.date}</p>
+                            <ul className="space-y-1 text-zinc-500">
+                              {entry.changes.map((change, i) => (
+                                <li key={i}>{change}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )
+                      )}
+                      {language === 'zh' &&
+                        BRIEF_VERSION_HISTORY.map((entry, index) => (
+                          <div
+                            key={`${entry.version}-${index}`}
+                            className="border-l-2 border-[color:var(--hairline)] pl-3"
+                          >
+                            <span className="text-zinc-500 text-xs">{entry.version}</span>
+                            <span className="text-zinc-700 text-xs ml-2">
+                              — {entry.description}
+                            </span>
+                          </div>
+                        ))}
+                      {language === 'en' && (
+                        <p className="text-[11px] text-zinc-600 leading-relaxed">
+                          Older release notes are documented in CHANGELOG.md and README.md.
+                        </p>
+                      )}
                     </div>
                   </div>
                 </SettingCard>
               </motion.div>
             )}
 
-            {activeTab === 'logs' && (
+            {activeTab === 'interface' && (
               <motion.div
-                key="logs"
+                key="interface"
                 initial={{ opacity: 0, y: 12, scale: 0.995 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{
@@ -2849,6 +3711,311 @@ export default function SettingsView() {
                 transition={{ duration: 0.34, ease: GRAVITY_EASE }}
                 className="space-y-6"
               >
+                {/* 主题设置放在界面页最前面 */}
+                <BackgroundSettingsCard />
+
+                {/* 主题色 */}
+                <SettingCard>
+                  <div className="p-6">
+                    <h3 className={sectionTitleClass}>
+                      <Palette size={20} style={{ color: primaryColor }} />
+                      主题色
+                    </h3>
+                    <div className="flex items-center gap-3">
+                      {/* 随专辑：默认主题，排在第一位 */}
+                      <Tooltip label={ADAPTIVE_THEME_HINT} side="bottom" align="left">
+                        {(() => {
+                          const accent = effectiveAdaptiveAccent
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setTheme(ADAPTIVE_THEME_ID)}
+                              aria-label="随专辑变色"
+                              aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
+                              className={cn(
+                                'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-9 h-9 rounded-full transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                                'hover:scale-110 active:scale-95 flex items-center justify-center',
+                                currentThemeId === ADAPTIVE_THEME_ID
+                                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                                  : 'opacity-85 hover:opacity-100'
+                              )}
+                              style={{ backgroundColor: accent }}
+                            >
+                              <Sparkles size={15} style={{ color: getOnPrimary(accent) }} />
+                            </button>
+                          )
+                        })()}
+                      </Tooltip>
+                      {THEME_ORDER.map((id: ThemeId) => {
+                        const theme = THEMES[id]
+                        const isSelected = currentThemeId === id
+                        return (
+                          <Tooltip key={id} label={THEME_HINTS[id]} side="bottom" align="center">
+                            <button
+                              type="button"
+                              onClick={() => setTheme(id)}
+                              aria-label={theme.name}
+                              aria-pressed={isSelected}
+                              className={cn(
+                                'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-9 h-9 rounded-full transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                                'hover:scale-110 active:scale-95',
+                                isSelected
+                                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                                  : 'opacity-85 hover:opacity-100'
+                              )}
+                              style={{ backgroundColor: ensureReadableAccent(theme.primary) }}
+                            />
+                          </Tooltip>
+                        )
+                      })}
+                      {/* 自定义：点一下立刻应用当前自定义色，并在按钮旁弹出内置色板浮层 */}
+                      <Tooltip label={CUSTOM_THEME_HINT} side="bottom" align="center">
+                        <button
+                          ref={customPickerBtnRef}
+                          type="button"
+                          onClick={handleToggleCustomPicker}
+                          aria-label="自定义主题色"
+                          aria-haspopup="dialog"
+                          aria-expanded={customPickerOpen}
+                          className={cn(
+                            'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                            'hover:scale-110 active:scale-95 flex items-center justify-center',
+                            currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'preset'
+                              ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                              : 'opacity-85 hover:opacity-100'
+                          )}
+                          style={{ backgroundColor: effectiveCustomAccent }}
+                        >
+                          <Pipette
+                            size={15}
+                            style={{ color: getOnPrimary(effectiveCustomAccent) }}
+                          />
+                        </button>
+                      </Tooltip>
+                      {/* 第 6 个选项：自由选色（全色域色盘 + 色相，实时显示十六进制色号） */}
+                      <Tooltip label={FREE_THEME_HINT} side="bottom" align="center">
+                        <button
+                          ref={freePickerBtnRef}
+                          type="button"
+                          onClick={handleToggleFreePicker}
+                          aria-label="自由选色主题色"
+                          aria-haspopup="dialog"
+                          aria-expanded={freePickerOpen}
+                          className={cn(
+                            'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                            'hover:scale-110 active:scale-95 flex items-center justify-center',
+                            currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'free'
+                              ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                              : 'opacity-85 hover:opacity-100'
+                          )}
+                          style={{ background: FREE_COLOR_RAINBOW }}
+                        >
+                          <Palette
+                            size={15}
+                            className="text-white"
+                            style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.45))' }}
+                          />
+                        </button>
+                      </Tooltip>
+                    </div>
+
+                    <div className="mt-4 flex items-start justify-between gap-4 border-t border-[color:var(--hairline)] pt-4">
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-semibold text-white/90">Logo 跟随主题变色</p>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                          默认关闭。开启后仅把 Logo
+                          的非白色主色区域替换为当前主题色，白色图形保持不变。
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={logoFollowTheme}
+                        aria-label="Logo 跟随主题变色"
+                        onClick={() => setLogoFollowTheme(!logoFollowTheme)}
+                        className={cn(
+                          'hit-expand-y [--hit-expand:8px] relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                          !logoFollowTheme && 'bg-[var(--surface-3)]'
+                        )}
+                        style={logoFollowTheme ? { backgroundColor: primaryColor } : undefined}
+                      >
+                        <span
+                          className={cn(
+                            'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                            logoFollowTheme && 'translate-x-5'
+                          )}
+                        />
+                      </button>
+                    </div>
+                  </div>
+                </SettingCard>
+
+                {/* 界面缩放 */}
+                <SettingCard>
+                  <div className="p-6">
+                    <h3 className={sectionTitleClass}>
+                      <Scaling size={20} style={{ color: primaryColor }} />
+                      界面缩放
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {UI_SCALE_ORDER.map((id, index) => {
+                        const cfg = UI_SCALE_CONFIG[id]
+                        const isSelected = uiScale === id
+                        return (
+                          <Tooltip
+                            key={id}
+                            label={`${cfg.label} · ${cfg.description}`}
+                            side="bottom"
+                            align={
+                              index === 0
+                                ? 'left'
+                                : index === UI_SCALE_ORDER.length - 1
+                                  ? 'right'
+                                  : 'center'
+                            }
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setUiScale(id)}
+                              aria-label={`界面缩放 ${cfg.label}`}
+                              aria-pressed={isSelected}
+                              className={cn(
+                                'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0',
+                                'bg-[var(--surface-2)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                                'hover:scale-110 active:scale-95',
+                                isSelected
+                                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                                  : 'opacity-85 hover:opacity-100'
+                              )}
+                            >
+                              <span
+                                className="font-bold leading-none"
+                                style={{
+                                  color: isSelected ? primaryColor : '#a1a1aa',
+                                  fontSize: `${Math.max(11, Math.round(15 * cfg.zoom))}px`,
+                                }}
+                              >
+                                A
+                              </span>
+                            </button>
+                          </Tooltip>
+                        )
+                      })}
+                      <span className="ml-1 text-xs text-zinc-500">
+                        {UI_SCALE_CONFIG[uiScale].label} · {UI_SCALE_CONFIG[uiScale].description}
+                      </span>
+                    </div>
+                  </div>
+                </SettingCard>
+              </motion.div>
+            )}
+
+            {activeTab === 'debug' && (
+              <motion.div
+                key="debug"
+                initial={{ opacity: 0, y: 12, scale: 0.995 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  y: -8,
+                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
+                }}
+                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
+                className="space-y-6"
+              >
+                <SettingCard>
+                  <div className="p-6">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <h3 className={cn(sectionTitleClass, '!mb-1')}>
+                          <Power size={20} className="text-amber-400" />
+                          开发者模式
+                        </h3>
+                        <p className="text-[11px] leading-relaxed text-zinc-400">
+                          {
+                            '默认关闭。开启后可在下方用独立小开关控制隐藏功能（例如平面 1 / 平面 2 主题）；关闭开发者模式时，若正在使用平面主题会自动切回「渐变 1」。'
+                          }
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={developerMode}
+                        aria-label="开发者模式"
+                        onClick={() => {
+                          const next = !developerMode
+                          setDeveloperMode(next)
+                          if (!next && backgroundMode.startsWith('plane-')) {
+                            setBackgroundMode(DEFAULT_MAIN_BACKGROUND_MODE)
+                          }
+                        }}
+                        className={cn(
+                          'hit-expand-y [--hit-expand:8px] relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                          !developerMode && 'bg-[var(--surface-3)]'
+                        )}
+                        style={developerMode ? { backgroundColor: primaryColor } : undefined}
+                      >
+                        <span
+                          className={cn(
+                            'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                            developerMode && 'translate-x-5'
+                          )}
+                        />
+                      </button>
+                    </div>
+                    {developerMode && (
+                      <div
+                        data-hidden-feature-switches
+                        className="mt-4 space-y-2 border-t border-[color:var(--hairline)] pt-4"
+                      >
+                        <p className="text-[11px] font-medium text-zinc-400">隐藏功能开关</p>
+                        {HIDDEN_FEATURE_OPTIONS.map((option) => {
+                          const enabled = hiddenFeatures[option.id]
+                          return (
+                            <div
+                              key={option.id}
+                              className="flex items-center justify-between gap-4 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-medium text-zinc-200">
+                                  {option.label}
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-zinc-500">
+                                  {option.description}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={enabled}
+                                aria-label={option.label}
+                                onClick={() => {
+                                  const next = !enabled
+                                  setHiddenFeature(option.id, next)
+                                  if (!next && backgroundMode === option.id) {
+                                    setBackgroundMode(DEFAULT_MAIN_BACKGROUND_MODE)
+                                  }
+                                }}
+                                className={cn(
+                                  'hit-expand-y [--hit-expand:8px] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                                  !enabled && 'bg-[var(--surface-3)]'
+                                )}
+                                style={enabled ? { backgroundColor: primaryColor } : undefined}
+                              >
+                                <span
+                                  className={cn(
+                                    'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                                    enabled && 'translate-x-5'
+                                  )}
+                                />
+                              </button>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </SettingCard>
                 <SettingCard>
                   <div className="p-6">
                     <div className="flex items-center justify-between mb-4">
@@ -2916,7 +4083,7 @@ export default function SettingsView() {
                     </div>
                     {logFilePath && (
                       <p className="text-[11px] text-zinc-500 mb-3 break-all">
-                        日志文件：{logFilePath}（重启/崩溃后仍保留，最多轮转一份 5MB 备份）
+                        {`日志文件：${logFilePath}（重启/崩溃后仍保留，最多轮转一份 5MB 备份）`}
                       </p>
                     )}
                     <div className="bg-[var(--surface-0)] rounded-lg p-4 max-h-96 overflow-y-auto border border-[color:var(--hairline)]">
@@ -2953,22 +4120,6 @@ export default function SettingsView() {
                     </div>
                   </div>
                 </SettingCard>
-              </motion.div>
-            )}
-
-            {activeTab === 'debug' && (
-              <motion.div
-                key="debug"
-                initial={{ opacity: 0, y: 12, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{
-                  opacity: 0,
-                  y: -8,
-                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
-                }}
-                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
-                className="space-y-6"
-              >
                 <SettingCard>
                   <div className="p-6">
                     <h3 className={sectionTitleClass}>
@@ -3022,15 +4173,15 @@ export default function SettingsView() {
                         <div className="flex gap-2">
                           <button
                             onClick={copyDebugLogs}
-                            className="m3-state text-xs px-3 h-7 rounded-full bg-white/[0.06] text-zinc-300"
+                            className="hit-expand-y [--hit-expand:6px] m3-state text-xs px-3 h-7 rounded-full bg-white/[0.06] text-zinc-300"
                           >
-                            复制
+                            复制记录
                           </button>
                           <button
                             onClick={clearDebugLogs}
-                            className="m3-state text-xs px-3 h-7 rounded-full bg-white/[0.06] text-zinc-300"
+                            className="hit-expand-y [--hit-expand:6px] m3-state text-xs px-3 h-7 rounded-full bg-white/[0.06] text-zinc-300"
                           >
-                            清空
+                            清空记录
                           </button>
                         </div>
                       </div>
@@ -3098,7 +4249,7 @@ export default function SettingsView() {
                 ))}
 
                 <p className="px-1 text-[12px] text-zinc-600">
-                  完整的键盘快捷键：按 {MOD_KEY_LABEL} / 打开快捷键帮助。
+                  {`完整的键盘快捷键：按 ${MOD_KEY_LABEL} / 打开快捷键帮助。`}
                 </p>
               </motion.div>
             )}
@@ -3122,7 +4273,7 @@ export default function SettingsView() {
                       <div className="min-w-0">
                         <h3 className={cn(sectionTitleClass, 'mb-1.5')}>
                           <Bot size={20} style={{ color: primaryColor }} />
-                          Agent 控制
+                          Agent 控制（开发中）
                         </h3>
                         <p className="text-[12px] text-zinc-500 leading-relaxed">
                           复制下方 Skill 交给 AI，让 AI 通过随软件提供的{' '}
@@ -3209,6 +4360,7 @@ export default function SettingsView() {
                         '音量 / 进度控制',
                         '播放模式切换',
                         '歌词 / mini 模式',
+                        '当前歌曲喜欢 / 隐藏 / 加歌单',
                         '禁止删除与写入',
                         '不触碰文件与代码',
                         '代码层白名单',
@@ -3239,14 +4391,7 @@ export default function SettingsView() {
                     </div>
 
                     <p className="mt-3 text-[11px] text-zinc-600 leading-relaxed">
-                      权限范围：只允许打开 / 唤起应用（不关闭、不重启）/
-                      查看歌单、搜索、查看歌手与专辑 /
-                      切换喜欢、播放历史、本地、专辑、歌手、歌单、已隐藏、设置界面 /
-                      进入歌单、歌手或专辑详情 / 播放指定歌曲、歌单、歌手全部歌曲、整张专辑 /
-                      播放暂停 / 切歌 / 音量与进度控制（含快进后退） /
-                      切换顺序、单曲循环、随机、随机热播模式 / 打开歌词与切换歌词1、歌词2、歌词3 /
-                      开关 mini 模式；进入设置界面仅作展示，不能修改任何设置；删除、写入、文件访问、
-                      系统命令及其他未列出的操作均在代码层直接拒绝。
+                      {`权限范围：只允许打开 / 唤起应用（不关闭、不重启）/ 查看歌单、搜索、查看歌手与专辑 / 切换喜欢、播放历史、本地、专辑、歌手、歌单、已隐藏、设置界面 / 进入歌单、歌手或专辑详情 / 播放指定歌曲、歌单、歌手全部歌曲、整张专辑 / 播放暂停 / 切歌 / 音量与进度控制（含快进后退）/ 切换顺序、单曲循环、随机、随机热播模式 / 打开歌词与切换歌词样式 1-4 / 开关 mini 模式 / 对正在播放的单首歌曲喜欢或取消喜欢、隐藏或恢复、加入已有歌单；进入设置界面仅作展示，不能修改任何设置；删除歌单、直接操作本地歌曲文件（删除 / 移动 / 重命名等）、写入、文件访问、系统命令及其他未列出的操作均在代码层直接拒绝。`}
                     </p>
                   </div>
                 </SettingCard>
@@ -3256,6 +4401,95 @@ export default function SettingsView() {
         </div>
       </div>
 
+      {/* 第 6 个选项 · 自由选色：全色域色盘 + 色相滑条，取色时实时显示十六进制色号 */}
+      {freePickerOpen &&
+        createPortal(
+          <div
+            ref={freePickerPanelRef}
+            role="dialog"
+            aria-label="自由选色主题色取色"
+            data-no-drag
+            className="theme-overlay fixed z-[140] w-[288px] rounded-[20px] border border-white/15 bg-[var(--surface-3)] p-3.5 text-white shadow-[0_24px_60px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl animate-menu-in"
+            style={{ left: freePickerPos.left, top: freePickerPos.top }}
+          >
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-white">自由选色</span>
+              <span className="text-[10px] text-zinc-400">拖动即实时应用</span>
+            </div>
+            <div
+              ref={freeColorAreaRef}
+              role="slider"
+              tabIndex={0}
+              aria-label="自由选色饱和度与明度"
+              aria-valuetext={`${freeHex.toUpperCase()}`}
+              className="free-color-area relative h-36 w-full cursor-crosshair touch-none overflow-hidden rounded-[12px] border border-white/10"
+              style={{
+                backgroundImage: `linear-gradient(to top, #000, rgba(0,0,0,0)), linear-gradient(to right, #fff, hsl(${Math.round(freeHsv.h)} 100% 50%))`,
+              }}
+              onPointerDown={(e) => {
+                if (typeof e.currentTarget.setPointerCapture === 'function') {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                  } catch {
+                    // jsdom / 旧环境不支持指针捕获时忽略，仍可响应单次点击
+                  }
+                }
+                updateFreeFromPointer(e.clientX, e.clientY)
+              }}
+              onPointerMove={(e) => {
+                if (
+                  typeof e.currentTarget.hasPointerCapture === 'function' &&
+                  e.currentTarget.hasPointerCapture(e.pointerId)
+                ) {
+                  updateFreeFromPointer(e.clientX, e.clientY)
+                }
+              }}
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.45),0_2px_8px_rgba(0,0,0,0.55)]"
+                style={{
+                  left: `${freeHsv.s}%`,
+                  top: `${100 - freeHsv.v}%`,
+                  backgroundColor: freeHex,
+                }}
+              />
+            </div>
+            <div className="mt-3">
+              <input
+                type="range"
+                min={0}
+                max={360}
+                step={1}
+                value={Math.round(freeHsv.h)}
+                aria-label="自由选色色相"
+                onChange={(e) => {
+                  const h = Number(e.target.value)
+                  applyFreeHsv({ ...freeHsv, h })
+                }}
+                className="free-color-hue w-full cursor-pointer"
+                style={{
+                  background:
+                    'linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)',
+                }}
+              />
+            </div>
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-white/12 bg-[var(--surface-2)] px-3 py-2">
+              <span className="text-[11px] text-zinc-400">当前色号</span>
+              <input
+                type="text"
+                readOnly
+                aria-label="自由选色色号"
+                value={freeHex.toUpperCase()}
+                onFocus={(e) => e.currentTarget.select()}
+                onClick={(e) => e.currentTarget.select()}
+                className="w-[92px] bg-transparent text-right text-[15px] font-semibold tracking-wide text-white tabular-nums outline-none select-text"
+              />
+            </div>
+          </div>,
+          document.body
+        )}
+
       {/* 自定义主题色备选色板：fixed 挂 body，位置紧贴自定义按钮（正下方居中，空间不足翻到正上方） */}
       {customPickerOpen &&
         createPortal(
@@ -3264,7 +4498,7 @@ export default function SettingsView() {
             role="dialog"
             aria-label="自定义主题色取色"
             data-no-drag
-            className="fixed z-[140] w-[264px] rounded-[20px] border border-white/15 bg-[var(--surface-3)] p-3.5 text-white shadow-[0_24px_60px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl animate-menu-in"
+            className="theme-overlay fixed z-[140] w-[264px] rounded-[20px] border border-white/15 bg-[var(--surface-3)] p-3.5 text-white shadow-[0_24px_60px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl animate-menu-in"
             style={{ left: customPickerPos.left, top: customPickerPos.top }}
           >
             <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -3273,7 +4507,7 @@ export default function SettingsView() {
                 <span
                   aria-hidden="true"
                   className="h-3 w-3 rounded-full border border-white/25"
-                  style={{ backgroundColor: customColor || DEFAULT_CUSTOM_COLOR }}
+                  style={{ backgroundColor: effectiveCustomAccent }}
                 />
                 {(customColor || DEFAULT_CUSTOM_COLOR).toUpperCase()}
               </span>
@@ -3290,16 +4524,16 @@ export default function SettingsView() {
                     title={`${preset.name} ${preset.value.toUpperCase()}`}
                     onClick={() => applyCustomThemeColor(preset.value)}
                     className={cn(
-                      'flex h-7 w-7 items-center justify-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-115 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+                      'hit-expand [--hit-expand:3px] flex h-7 w-7 items-center justify-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-115 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
                       selected && 'ring-2 ring-white ring-offset-2 ring-offset-[#1c1c22]'
                     )}
-                    style={{ backgroundColor: preset.value }}
+                    style={{ backgroundColor: ensureReadableAccent(preset.value) }}
                   >
                     {selected && (
                       <Check
                         size={13}
                         strokeWidth={3}
-                        style={{ color: getOnPrimary(preset.value) }}
+                        style={{ color: getOnPrimary(ensureReadableAccent(preset.value)) }}
                         aria-hidden="true"
                       />
                     )}

@@ -9,6 +9,7 @@ import PlaylistPickerPopover from './components/PlaylistPickerPopover'
 import WindowControls from './components/WindowControls'
 import ErrorBoundary from './components/ErrorBoundary'
 import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
+import ThemeShellSync from './components/ThemeShellSync'
 import MacFullscreenExitHint from './components/MacFullscreenExitHint'
 import MainBackground from './components/MainBackground'
 import ContextMenuHoverHint from './components/ContextMenuHoverHint'
@@ -43,9 +44,12 @@ import {
 } from './utils/keyboard'
 import { useUiStore, UI_SCALE_CONFIG } from './stores/uiStore'
 import { useMiniLyricsStore } from './stores/miniLyricsStore'
-import { restoreMiniPanels, suspendMiniPanels } from './stores/miniPanels'
+import { openMiniQueuePanel, restoreMiniPanels, suspendMiniPanels } from './stores/miniPanels'
 import { useMiniQueueStore } from './stores/miniQueueStore'
 import { useBackgroundStore } from './stores/backgroundStore'
+import { DEFAULT_MAIN_BACKGROUND_MODE } from './utils/mainBackground'
+import { prefetchLyrics } from './utils/lyricsCache'
+import { preblurMiniControlCover } from './utils/miniControlBlur'
 import {
   getBackgroundTone,
   getMainBackgroundKind,
@@ -120,15 +124,20 @@ const VIEW_LOADERS: Partial<Record<ViewType, () => Promise<unknown>>> = {
   settings: loadSettingsView,
 }
 
-const IDLE_PREFETCH_LOADERS: Array<() => Promise<unknown>> = [
+// 启动后第一批优先预热 mini 与歌词页：这两个界面首次进入最容易看到转圈
+const IDLE_PRIORITY_PREFETCH_LOADERS: Array<() => Promise<unknown>> = [
+  loadMiniPlayerView,
+  loadLyricsView,
+]
+
+// 其余视图 / 弹层 chunk 在第一批完成后按低优先级串行加载，避免 8G 内存机器启动期一次性抢占
+const IDLE_SECONDARY_PREFETCH_LOADERS: Array<() => Promise<unknown>> = [
   loadLocalView,
   loadAlbumsView,
   loadPlaylistsView,
   loadHiddenView,
   loadHistoryView,
   loadSettingsView,
-  loadLyricsView,
-  loadMiniPlayerView,
   loadAlertDialog,
   loadPlaylistDialogs,
   loadArtistCoverDialog,
@@ -175,14 +184,72 @@ function AppContent() {
     currentViewRef.current = currentView
   }, [currentView])
 
-  // 首屏绘制完成后的空闲时段预热所有懒加载视图 / 弹层 chunk，消除首次点击侧栏的等待
+  // 窗口失焦 / 隐藏时给 <html> 打标记：CSS 侧暂停装饰动画并撤掉大面毛玻璃，回到前台自动恢复
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      for (const loader of IDLE_PREFETCH_LOADERS) {
-        void loader().catch(() => {})
+    const syncWindowActive = () => {
+      const inactive = document.hidden || !document.hasFocus()
+      const root = document.documentElement
+      if (inactive) {
+        root.dataset.windowInactive = 'true'
+      } else {
+        delete root.dataset.windowInactive
       }
-    }, 700)
-    return () => window.clearTimeout(timer)
+    }
+    syncWindowActive()
+    window.addEventListener('focus', syncWindowActive)
+    window.addEventListener('blur', syncWindowActive)
+    document.addEventListener('visibilitychange', syncWindowActive)
+    return () => {
+      window.removeEventListener('focus', syncWindowActive)
+      window.removeEventListener('blur', syncWindowActive)
+      document.removeEventListener('visibilitychange', syncWindowActive)
+      delete document.documentElement.dataset.windowInactive
+    }
+  }, [])
+
+  // 首屏绘制完成后按低优先级分步预热：先 mini / 歌词，再预取当前歌曲歌词与 mini 玻璃素材，
+  // 最后才串行预热其它懒加载视图 / 弹层 chunk，避免启动期与曲库扫描、封面解码互相抢资源。
+  useEffect(() => {
+    let cancelled = false
+    let timer: number | null = null
+    const schedule = (fn: () => void, delay: number) => {
+      timer = window.setTimeout(() => {
+        timer = null
+        if (!cancelled) fn()
+      }, delay)
+    }
+    const runPriorityWarmup = async () => {
+      await Promise.allSettled(IDLE_PRIORITY_PREFETCH_LOADERS.map((loader) => loader()))
+      if (cancelled) return
+
+      // mini：封面一旦就绪就提前烘焙按钮玻璃底图，鼠标靠近前已可用
+      const coverState = useCoverStore.getState()
+      const cover = coverState.xlargeCover ?? coverState.cover
+      if (cover) void preblurMiniControlCover(cover)
+
+      // 歌词：启动阶段先缓存当前歌曲歌词，首次打开歌词页不再等待 IPC
+      const currentSong = usePlayerStore.getState().currentSong
+      prefetchLyrics(currentSong?.path)
+
+      // 剩余 chunk 串行加载，每个之间留出短间隔，让主线程优先响应用户操作
+      let index = 0
+      const loadNext = () => {
+        if (cancelled || index >= IDLE_SECONDARY_PREFETCH_LOADERS.length) return
+        const loader = IDLE_SECONDARY_PREFETCH_LOADERS[index]
+        index += 1
+        void loader()
+          .catch(() => {})
+          .finally(() => {
+            if (!cancelled) schedule(loadNext, 120)
+          })
+      }
+      schedule(loadNext, 220)
+    }
+    schedule(() => void runPriorityWarmup(), 800)
+    return () => {
+      cancelled = true
+      if (timer !== null) window.clearTimeout(timer)
+    }
   }, [])
 
   const prefetchView = useCallback((view: ViewType) => {
@@ -271,16 +338,31 @@ function AppContent() {
   const mainBgColor = useCoverStore((s) => s.colors.main) ?? NO_COVER_BACKGROUND_BASE
   // 边缘（侧栏 / 底栏）也跟着专辑变色，但亮度比内容区更低一档，避免和内容抢视线
   const sidebarBgColor = useCoverStore((s) => s.colors.sidebar) ?? undefined
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
   const playerBarBgColor = useCoverStore((s) => s.colors.playerBar) ?? undefined
-  // 背景设置是整屏主题：渐变 / 模糊档位下侧栏、底栏、歌词界面一起透出整屏背景
+  // 主题设置是整屏主题：渐变 / 模糊档位下侧栏、底栏、歌词界面一起透出整屏背景；玻璃质感由独立开关控制
   const backgroundMode = useBackgroundStore((s) => s.mode)
+  const setBackgroundMode = useBackgroundStore((s) => s.setMode)
+  const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
+  const developerMode = useUiStore((s) => s.developerMode)
   const backgroundKind = getMainBackgroundKind(backgroundMode)
-  const isThemeBackground = backgroundKind !== 'default'
+  const glassEnabled = useBackgroundStore((s) => s.glass)
+  // 平面主题（平面 1 / 平面 2）使用不透明专辑表面色；渐变 / 模糊主题让整屏背景穿透
+  const isThemeBackground = backgroundKind !== 'plane'
   // 随封面强调色亮度给整屏主题切换灰度文字提亮档位（避免亮背景上灰字看不见）
   const backgroundTone = getBackgroundTone(coverAccent ?? NO_COVER_BACKGROUND_ACCENT)
 
   // 初始化主题
   useTheme()
+
+  // 平面主题只有在开发者模式开启且对应隐藏功能开关打开时才可用；否则回落到默认主题
+  useEffect(() => {
+    if (!backgroundMode.startsWith('plane-')) return
+    const featureId = backgroundMode as 'plane-1' | 'plane-2'
+    if (!developerMode || !hiddenFeatures[featureId]) {
+      setBackgroundMode(DEFAULT_MAIN_BACKGROUND_MODE)
+    }
+  }, [backgroundMode, developerMode, hiddenFeatures, setBackgroundMode])
 
   // 初始化 coverStore（订阅 playerStore.currentSong 变化）
   useEffect(() => {
@@ -647,14 +729,29 @@ function AppContent() {
 
   // 列表行内点击「专辑名 / 歌手名」或全局搜索选择歌单：切到对应视图，详情由视图消费请求后打开
   const entityNavRequest = useEntityNavStore((s) => s.request)
+  const consumeEntityNav = useEntityNavStore((s) => s.consume)
+  const [pendingLocateView, setPendingLocateView] = useState<ViewType | null>(null)
   useEffect(() => {
     if (!entityNavRequest) return
+    if (entityNavRequest.type === 'view') {
+      handleViewChange(entityNavRequest.view)
+      if (entityNavRequest.locateCurrent) setPendingLocateView(entityNavRequest.view)
+      consumeEntityNav()
+      return
+    }
     if (entityNavRequest.type === 'playlist') {
       handleViewChange('playlists')
     } else {
       handleViewChange('albums')
     }
-  }, [entityNavRequest, handleViewChange])
+  }, [entityNavRequest, handleViewChange, consumeEntityNav])
+
+  // 顶层视图切换完成、列表组件挂载后再触发一次定位（子组件 effect 先于父组件 effect 注册监听）
+  useEffect(() => {
+    if (!pendingLocateView || currentView !== pendingLocateView) return
+    setPendingLocateView(null)
+    window.dispatchEvent(new Event(LOCATE_CURRENT_EVENT))
+  }, [pendingLocateView, currentView])
 
   // 进场动画结束会回调 finishNormalEnter；动画被跳过 / 页面不可见时用定时器兜底，避免状态卡住
   useEffect(() => {
@@ -784,15 +881,23 @@ function AppContent() {
     useMiniLyricsStore.getState().setOpen(false)
   }, [])
 
+  const handleAgentOpenMiniQueue = useCallback(() => {
+    openMiniQueuePanel()
+  }, [])
+
+  const handleAgentCloseMiniQueue = useCallback(() => {
+    useMiniQueueStore.getState().setOpen(false)
+  }, [])
+
   const handleAgentSetLyricsStyle = useCallback(
     (styleNumber: 1 | 2 | 3 | 4) => {
       const style: ImmersiveLyricsStyle =
         styleNumber === 1
           ? 'classic'
           : styleNumber === 2
-            ? 'windows'
+            ? 'flat-fx'
             : styleNumber === 3
-              ? 'flat-fx'
+              ? 'windows'
               : 'wild'
       useMiniLyricsStore.getState().suspend()
       if (miniModeRef.current) exitMini()
@@ -872,6 +977,8 @@ function AppContent() {
       setLyricsStyle: handleAgentSetLyricsStyle,
       openMiniLyrics: handleAgentOpenMiniLyrics,
       closeMiniLyrics: handleAgentCloseMiniLyrics,
+      openMiniQueue: handleAgentOpenMiniQueue,
+      closeMiniQueue: handleAgentCloseMiniQueue,
       enterMini: handleAgentEnterMini,
       exitMini: handleAgentExitMini,
       openView: handleAgentOpenView,
@@ -885,6 +992,7 @@ function AppContent() {
         lyricsOpen: showLyricsRef.current,
         mini: miniModeRef.current,
         miniLyricsOpen: useMiniLyricsStore.getState().open,
+        miniQueueOpen: useMiniQueueStore.getState().open,
         currentView: currentViewRef.current,
         sidebarCollapsed: useUiStore.getState().sidebarCollapsed,
         queuePanelOpen: useUiStore.getState().queuePanelOpen,
@@ -900,6 +1008,8 @@ function AppContent() {
     handleAgentSetLyricsStyle,
     handleAgentOpenMiniLyrics,
     handleAgentCloseMiniLyrics,
+    handleAgentOpenMiniQueue,
+    handleAgentCloseMiniQueue,
     handleAgentEnterMini,
     handleAgentExitMini,
     handleAgentOpenView,
@@ -1080,7 +1190,7 @@ function AppContent() {
       case 'hidden':
         return <HiddenView />
       case 'settings':
-        return <SettingsView />
+        return <SettingsView onShowShortcuts={handleShowShortcuts} />
       default:
         return <LikedView />
     }
@@ -1089,11 +1199,19 @@ function AppContent() {
   const inMiniPhase = miniPhase === 'mini' || miniPhase === 'exiting-mini'
   // mini 层只在窗口真的缩成正方形后挂载：避免先以旧大窗口尺寸显示超大专辑图再突然缩小
   const showMiniLayer = inMiniPhase && miniReady
-  // 正常层在退场完成后隐藏；退出 mini 时等窗口恢复完成（normalReady）再渲染并播放入场动画
-  const showNormalShell = !inMiniPhase && (!enteringNormal || normalReady)
+  // 正常层一回到 normal 阶段就先挂载：窗口还在恢复尺寸 / 正常界面 chunk 还在渲染时先以 hidden 预热，
+  // 避免旧实现等 normalReady 后才整页挂载导致的「黑一下 + 卡一下」；恢复完成再淡入。
+  const showNormalShell = !inMiniPhase
+  const normalShellPreparing = enteringNormal && !normalReady
 
   const normalShellMotion =
-    miniPhase === 'entering-mini' ? 'mode-fade-out' : enteringNormal ? 'mode-enter-normal' : ''
+    miniPhase === 'entering-mini'
+      ? 'mode-fade-out'
+      : normalShellPreparing
+        ? 'mode-enter-preparing'
+        : enteringNormal
+          ? 'mode-enter-normal'
+          : ''
 
   const handleNormalShellAnimationEnd = (event: AnimationEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget && event.animationName === 'normal-mode-enter') {
@@ -1104,6 +1222,7 @@ function AppContent() {
   return (
     <>
       <AlbumSurfaceThemeSync />
+      <ThemeShellSync />
       <MacFullscreenExitHint />
       <ContextMenuHoverHint />
       <div
@@ -1116,10 +1235,11 @@ function AppContent() {
           <div
             className={`relative flex-1 min-h-0 flex flex-col ${normalShellMotion} ${
               isThemeBackground ? 'main-bg-theme-shell' : ''
-            } ${backgroundKind === 'gradient' ? 'main-bg-gradient-shell' : ''}`}
+            } ${glassEnabled ? 'main-bg-glass-shell' : ''}`}
             data-main-background-kind={backgroundKind}
             data-main-background-mode={backgroundMode}
             data-main-bg-tone={isThemeBackground ? backgroundTone : undefined}
+            data-fun-context-hint
             onAnimationEnd={handleNormalShellAnimationEnd}
           >
             {/* 背景层放在正常模式层内：进入 mini 时跟界面一起淡出，mini 模式下不会涂满圆角外 */}
@@ -1129,7 +1249,6 @@ function AppContent() {
                 currentView={currentView}
                 onViewChange={handleViewChange}
                 onToggleSettings={handleToggleSettings}
-                onShowShortcuts={handleShowShortcuts}
                 onPrefetchView={prefetchView}
                 backgroundColor={sidebarBgColor}
                 onLogoClick={handleToggleMini}
@@ -1183,7 +1302,13 @@ function AppContent() {
         )}
 
         {/* Windows 去掉原生标题栏后：正常界面右上角自绘 - □ ×；mini 模式不显示 */}
-        {showNormalShell && !isMiniActive && <WindowControls />}
+        {showNormalShell && !isMiniActive && !normalShellPreparing && (
+          <WindowControls
+            backgroundColor={sidebarBgColor}
+            showMacTrafficPill={sidebarCollapsed}
+            keepMacTrafficPillMounted
+          />
+        )}
 
         {/* 弹层懒加载：fallback 用 null 而非 spinner，避免加载瞬间闪烁加载态 */}
         <Suspense fallback={null}>
@@ -1214,7 +1339,7 @@ function AppContent() {
 
         {osDragActive && (
           <div className="pointer-events-none fixed inset-3 z-[200] flex items-center justify-center rounded-[24px] border-2 border-dashed border-white/50 bg-[var(--scrim)]">
-            <div className="rounded-[20px] border border-[color:var(--hairline)] bg-[var(--surface-2)] px-6 py-4 text-center shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)]">
+            <div className="theme-overlay rounded-[20px] border border-[color:var(--hairline)] bg-[var(--surface-2)] px-6 py-4 text-center shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)]">
               <p className="text-[15px] font-semibold text-white">松开导入到曲库</p>
               <p className="mt-1 text-[12px] text-zinc-400">
                 歌曲不在主目录时会自动把所在文件夹添加为副文件夹
@@ -1228,9 +1353,10 @@ function AppContent() {
           offset={{ bottom: 96, right: 24 }}
           toastOptions={{
             style: {
-              background: 'var(--surface-2)',
+              // 右键空白区 / 操作提示：保留一点专辑主题色倾向，但整体压暗一大档
+              background: 'color-mix(in srgb, var(--theme-surface-2, #17171b) 34%, #050506)',
               color: '#fff',
-              border: '1px solid var(--hairline)',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
               borderRadius: '16px',
               fontSize: '13px',
               boxShadow: '0 16px 40px -14px rgba(0, 0, 0, 0.65)',

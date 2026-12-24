@@ -3,11 +3,11 @@ import type { ImmersiveLyricsStyle } from './lyricsStyle'
 /** 样式 3（平面特效）当前歌词锚点：位于歌词视口自上而下约 30% 处 */
 export const WIN_LYRICS_FOCUS_RATIO = 0.3
 
-/** 样式 2（全屏平面歌词）当前歌词锚点：中间偏上约 42%，给上下多句歌词留出空间 */
-export const STYLE2_LYRICS_FOCUS_RATIO = 0.42
+/** 样式 3（Windows 适配版）当前歌词锚点：中间偏上约 47%，在 42% 基础上下移 5% */
+export const STYLE2_LYRICS_FOCUS_RATIO = 0.47
 
-/** 样式4（狂野平面）当前歌词锚点：略高于正中，避免超大当前句被底部控制条遮挡 */
-export const STYLE4_LYRICS_FOCUS_RATIO = 0.46
+/** 样式4（狂野平面）当前歌词锚点：居中略偏下，避免超大当前句过于靠上 */
+export const STYLE4_LYRICS_FOCUS_RATIO = 0.51
 
 export function isWinLyricsStyle(style: ImmersiveLyricsStyle): boolean {
   return style === 'windows' || style === 'flat-fx' || style === 'wild'
@@ -15,7 +15,7 @@ export function isWinLyricsStyle(style: ImmersiveLyricsStyle): boolean {
 
 /**
  * 计算当前歌词行在视口中的目标纵向位置（px）。
- * - 样式 2 / 样式 3：上移到视口 30% 左右，减少视线向下找当前句的负担
+ * - 样式 2 / 样式 3：锚定在视口上部（30% / 47%），减少视线向下找当前句的负担
  * - 样式 1 与普通歌词页：保持垂直居中
  */
 export function computeLyricsViewportAnchor(
@@ -43,10 +43,11 @@ export interface FlatHeroVariant {
 
 /** 样式2 当前歌词的字体 / 微倾角随行号轮换；字号由字数与视口大小决定，不再随机乘倍数 */
 export const FLAT_HERO_VARIANTS: readonly FlatHeroVariant[] = [
+  // 样式2 固定使用「得意黑」字族，不再和圆体交替
   { key: 'a', font: "'JLocal Smiley Sans', sans-serif", rotate: -1.6 },
-  { key: 'b', font: "'JLocal ZCOOL KuaiLe', sans-serif", rotate: 1.2 },
+  { key: 'b', font: "'JLocal Smiley Sans', sans-serif", rotate: 1.2 },
   { key: 'c', font: "'JLocal Smiley Sans', sans-serif", rotate: 1.8 },
-  { key: 'd', font: "'JLocal ZCOOL KuaiLe', sans-serif", rotate: -1.1 },
+  { key: 'd', font: "'JLocal Smiley Sans', sans-serif", rotate: -1.1 },
 ]
 
 /** 样式2 当前歌词字号下限 / 上限（px） */
@@ -141,7 +142,7 @@ export function getStyle3VisibleRange(
 }
 
 /** 样式4（狂野平面）比样式2更聚焦：只保留前 1 句 + 当前句 + 后 2 句 */
-export const STYLE4_PREV_LINES = 1
+export const STYLE4_PREV_LINES = 0
 export const STYLE4_NEXT_LINES = 2
 export const STYLE4_IDLE_LINES = 6
 
@@ -165,10 +166,11 @@ export interface WildHeroVariant {
 
 /** 样式4 当前歌词的字体 / 倾角：比样式2更夸张，正负大角度交替 */
 export const WILD_HERO_VARIANTS: readonly WildHeroVariant[] = [
+  // 样式4 固定单字族（得意黑），避免中英文两种字体来回跳造成版面杂乱
   { key: 'a', font: "'JLocal Smiley Sans', sans-serif", rotate: -3.6 },
-  { key: 'b', font: "'JLocal ZCOOL KuaiLe', sans-serif", rotate: 2.8 },
+  { key: 'b', font: "'JLocal Smiley Sans', sans-serif", rotate: 2.8 },
   { key: 'c', font: "'JLocal Smiley Sans', sans-serif", rotate: 3.8 },
-  { key: 'd', font: "'JLocal ZCOOL KuaiLe', sans-serif", rotate: -2.6 },
+  { key: 'd', font: "'JLocal Smiley Sans', sans-serif", rotate: -2.6 },
 ]
 
 export const STYLE4_HERO_FONT_MIN = 46
@@ -197,8 +199,9 @@ export function computeStyle4HeroLayout(
   if (units > 2.6) lines = 2
   if (units > 7.5) lines = 3
   const perLine = Math.max(1, Math.ceil(units / lines))
-  // 横向给每行留约 10% 呼吸；0.9 预留逐字缩放造成的宽度波动
-  const byWidth = (Math.max(180, width - 32) * 0.9) / (perLine * 0.9)
+  // 横向预留两侧装饰与旋转溢出空间（96px），并预留逐字缩放造成的宽度波动，
+  // 避免样式4 的长英文 / 倾斜句在右侧被裁切出界
+  const byWidth = (Math.max(180, width - 96) * 0.84) / (perLine * 0.94)
   // 纵向占约 74% 舞台高度，给上下各留一行极小的上下文
   const byHeight = (height * 0.74) / (lines * 0.92)
   const size = Math.min(byWidth, byHeight)
@@ -219,10 +222,10 @@ export function computeStyle4HeroFontSize(
   return computeStyle4HeroLayout(text, viewportWidth, viewportHeight).fontSize
 }
 
-/** 样式4 逐字大小扰动范围比样式2更宽（约 0.90x – 1.124x） */
+/** 样式4 逐字大小扰动范围比样式2略宽（约 0.94x – 1.076x），保留错落感同时避免字形过大压住邻字 */
 export function getWildCharScale(char: string, charIndex: number, lineIndex: number): number {
   if (NO_SCALE_CHAR.test(char)) return 1
   const cp = char.codePointAt(0) ?? 0
   const bucket = (cp * 37 + charIndex * 19 + lineIndex * 17) % 17
-  return 0.9 + bucket * 0.014
+  return 0.94 + bucket * 0.0085
 }

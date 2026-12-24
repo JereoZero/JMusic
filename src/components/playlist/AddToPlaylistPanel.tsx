@@ -42,9 +42,11 @@ function PlaylistRowCover({ coverPath }: { coverPath: string | null }) {
 export default function AddToPlaylistPanel({
   paths,
   onClose,
+  initialCreating = false,
 }: {
   paths: string[]
   onClose: () => void
+  initialCreating?: boolean
 }) {
   const primaryColor = useThemeStore(selectPrimaryColor)
   const playlists = usePlaylistStore((s) => s.playlists)
@@ -55,7 +57,7 @@ export default function AddToPlaylistPanel({
   const likedPaths = useLibraryStore((s) => s.likedPaths)
   const batchToggleLike = useLibraryStore((s) => s.batchToggleLike)
 
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(initialCreating)
   const [newName, setNewName] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -63,6 +65,10 @@ export default function AddToPlaylistPanel({
   useEffect(() => {
     void fetchPlaylists()
   }, [fetchPlaylists])
+
+  useEffect(() => {
+    if (initialCreating) setCreating(true)
+  }, [initialCreating])
 
   const handlePick = async (playlist: PlaylistSummary) => {
     if (submitting) return
@@ -183,7 +189,7 @@ export default function AddToPlaylistPanel({
 
   return (
     <div>
-      <p className="px-1 pb-2 text-[11px] text-zinc-500">选择歌单 · 已选 {paths.length} 首</p>
+      <p className="px-1 pb-2 text-[11px] text-zinc-500">{`选择歌单 · 已选 ${paths.length} 首`}</p>
       <div
         className="max-h-56 overflow-y-auto overscroll-contain -mx-1 px-1 space-y-0.5"
         data-playlist-options
@@ -228,7 +234,7 @@ export default function AddToPlaylistPanel({
         )}
       </div>
       {error && <p className="px-1 pt-2 text-[12px] text-red-400">{error}</p>}
-      <div className="mt-2 pt-2 border-t border-[color:var(--hairline)] flex items-center justify-between gap-2">
+      <div className="mt-2 pt-2 border-t border-[color:var(--hairline)] flex flex-wrap items-center justify-between gap-1.5">
         <button
           type="button"
           onClick={() => {

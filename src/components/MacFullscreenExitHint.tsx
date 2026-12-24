@@ -143,7 +143,7 @@ export default function MacFullscreenExitHint() {
       role="tooltip"
       data-testid="mac-fullscreen-exit-hint"
       style={{ position: 'fixed', left, top }}
-      className="pointer-events-none fixed z-[9999] rounded-[8px] border border-[color:var(--hairline)] bg-[var(--surface-3)] px-2 py-1 text-[11px] font-medium whitespace-nowrap text-zinc-200 shadow-[0_8px_20px_-8px_rgba(0,0,0,0.8)]"
+      className="theme-overlay pointer-events-none fixed z-[9999] rounded-[8px] border border-[color:var(--hairline)] bg-[var(--surface-3)] px-2 py-1 text-[11px] font-medium whitespace-nowrap text-zinc-200 shadow-[0_8px_20px_-8px_rgba(0,0,0,0.8)]"
     >
       {MAC_FULLSCREEN_EXIT_HINT_TEXT}
     </span>,

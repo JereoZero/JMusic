@@ -11,6 +11,9 @@ import {
   DEFAULT_CUSTOM_COLOR,
   CUSTOM_THEME_ID,
   ADAPTIVE_THEME_ID,
+  ensureReadableAccent,
+  whiteContrastRatio,
+  MIN_WHITE_ACCENT_CONTRAST,
 } from '../../config/themes'
 
 // 模块加载完成时的初始选择：默认应为「随专辑」
@@ -48,6 +51,39 @@ describe('themeStore', () => {
       useThemeStore.getState().setTheme('orange')
       expect(getPrimaryColor()).toBe(THEMES.orange.primary)
       expect(useThemeStore.getState().customColor).toBe('#123456')
+    })
+  })
+
+  describe('白字可读性保护', () => {
+    it('已移除亮度档位，预设色保持原色不被额外压暗', () => {
+      expect('themeBrightness' in useThemeStore.getState()).toBe(false)
+      expect(getPrimaryColor()).toBe(THEMES.blue.primary)
+      useThemeStore.getState().setTheme('orange')
+      expect(getPrimaryColor()).toBe(THEMES.orange.primary)
+      useThemeStore.getState().setTheme('neonGreen')
+      expect(getPrimaryColor()).toBe(THEMES.neonGreen.primary)
+    })
+
+    it('过亮的自定义色只在实际应用时压暗，原始色号仍保留供展示', () => {
+      useThemeStore.getState().setCustomColor('#ffff00')
+      expect(useThemeStore.getState().customColor).toBe('#ffff00')
+      const applied = getPrimaryColor()
+      expect(applied).not.toBe('#ffff00')
+      expect(applied).toBe(ensureReadableAccent('#ffff00'))
+      expect(whiteContrastRatio(applied)).toBeGreaterThanOrEqual(MIN_WHITE_ACCENT_CONTRAST)
+    })
+
+    it('过亮的随专辑色同样自动压暗到可读基线', () => {
+      useThemeStore.getState().setTheme('adaptive')
+      useThemeStore.getState().setAdaptiveColor('#00ffff')
+      const applied = getPrimaryColor()
+      expect(applied).not.toBe('#00ffff')
+      expect(whiteContrastRatio(applied)).toBeGreaterThanOrEqual(MIN_WHITE_ACCENT_CONTRAST)
+    })
+
+    it('偏暗且正常的自定义色原样应用', () => {
+      useThemeStore.getState().setCustomColor('#123456')
+      expect(getPrimaryColor()).toBe('#123456')
     })
   })
 

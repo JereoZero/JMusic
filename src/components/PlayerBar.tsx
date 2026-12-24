@@ -103,7 +103,7 @@ export default function PlayerBar({
           'h-[76px] flex items-center justify-between bg-[var(--surface-1)] border-t border-[color:var(--hairline)] transition-[padding-left,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
           // 左侧封面与侧栏保持同一轴线：
           // - 侧栏收起（68px 图标栏）：封面 48px 居中 → 左右各 10px，中心与图标列中心 34px 重合
-          // - 侧栏展开（192px）：封面左缘对齐侧栏 Logo / 导航文字（12px 内边距 + 8px 内缩 = 20px）
+          // - 侧栏展开（148px）：封面左缘对齐侧栏 Logo / 导航文字（20px）
           sidebarCollapsed ? 'pl-2.5' : 'pl-5',
           'pr-4'
         )}
@@ -157,7 +157,7 @@ export default function PlayerBar({
               onClick={() => onToggleLyrics?.()}
               aria-label={`打开歌词：${currentSong?.title || '未在播放'}`}
               className={cn(
-                'group flex h-[56px] w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] px-2 -mx-2 text-left',
+                'group flex h-16 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] px-2 py-1.5 text-left',
                 'transition-[background-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
                 'hover:bg-white/[0.08] active:scale-[0.985]',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40'
@@ -186,9 +186,9 @@ export default function PlayerBar({
           </Tooltip>
         </div>
 
-        {/* 中间：播放控制 + 进度条。gap-1 + 44px 播放键让整列高度落在 72px，
-            76px 的底栏上下各留 2px，不再顶到边线 */}
-        <div className="w-1/3 flex flex-col items-center gap-1">
+        {/* 中间：播放控制 + 进度条。恢复 76px 底栏后整体向下轻移 3px，
+            避免 44px 播放键贴住顶边，进度条仍收在底栏内 */}
+        <div className="w-1/3 flex translate-y-[3px] flex-col items-center gap-1">
           <div className="flex items-center gap-2">
             <PlaybackControls
               isPlaying={isPlaying}
@@ -210,6 +210,7 @@ export default function PlayerBar({
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
                 aria-pressed={isLiked}
               >
+                <span aria-hidden="true" className="hit-proxy [--hit-expand:4px]" />
                 <Heart
                   size={18}
                   fill={isLiked ? primaryColor : 'none'}
@@ -233,6 +234,7 @@ export default function PlayerBar({
               aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
               aria-pressed={isHidden}
             >
+              <span aria-hidden="true" className="hit-proxy [--hit-expand:3px]" />
               {isHidden ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </Tooltip>
@@ -249,6 +251,7 @@ export default function PlayerBar({
               aria-label="把当前歌曲加入歌单"
               data-no-drag
             >
+              <span aria-hidden="true" className="hit-proxy [--hit-expand:3px]" />
               <Plus size={18} />
             </button>
           </Tooltip>
@@ -268,6 +271,7 @@ export default function PlayerBar({
               aria-expanded={showQueue}
               data-no-drag
             >
+              <span aria-hidden="true" className="hit-proxy [--hit-expand:3px]" />
               <ListMusic size={18} />
               {queueCount > 0 && (
                 <span

@@ -105,6 +105,8 @@ export default function HiddenView() {
         onBatchAddToPlaylist={openAddToPlaylist}
         showLikeButton={false}
         showHiddenButton
+        showAddToPlaylist={false}
+        restoreOnlyContextMenu
         showHeader
         onTitleSort={handleTitleSort}
         onArtistSort={handleArtistSort}

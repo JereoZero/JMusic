@@ -205,6 +205,16 @@ pub enum AgentCommand {
     MiniExit,
     MiniLyricsOpen,
     MiniLyricsClose,
+    MiniQueueOpen,
+    MiniQueueClose,
+    MiniQueueToggle,
+    CurrentLike,
+    CurrentUnlike,
+    CurrentHide,
+    CurrentUnhide,
+    CurrentAddToPlaylist {
+        playlist: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -764,6 +774,28 @@ pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentF
                 playlist: validate_id("playlist", &parsed.playlist)?,
             })
         }
+        "current_like" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::CurrentLike)
+        }
+        "current_unlike" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::CurrentUnlike)
+        }
+        "current_hide" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::CurrentHide)
+        }
+        "current_unhide" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::CurrentUnhide)
+        }
+        "current_add_to_playlist" => {
+            let parsed: PlaylistOpenArgs = parse_args(args)?;
+            Ok(AgentCommand::CurrentAddToPlaylist {
+                playlist: validate_id("playlist", &parsed.playlist)?,
+            })
+        }
         "view_open" => {
             let parsed: ViewOpenArgs = parse_args(args)?;
             Ok(AgentCommand::ViewOpen { view: parsed.view })
@@ -974,6 +1006,18 @@ pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentF
             ensure_empty_args(args)?;
             Ok(AgentCommand::MiniLyricsClose)
         }
+        "mini_queue_open" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::MiniQueueOpen)
+        }
+        "mini_queue_close" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::MiniQueueClose)
+        }
+        "mini_queue_toggle" => {
+            ensure_empty_args(args)?;
+            Ok(AgentCommand::MiniQueueToggle)
+        }
         _ => {
             let shown: String = name.chars().take(64).collect();
             Err(AgentFrontendResponse::error(
@@ -1124,10 +1168,17 @@ mod tests {
             ("mini_exit", AgentCommand::MiniExit),
             ("mini_lyrics_open", AgentCommand::MiniLyricsOpen),
             ("mini_lyrics_close", AgentCommand::MiniLyricsClose),
+            ("mini_queue_open", AgentCommand::MiniQueueOpen),
+            ("mini_queue_close", AgentCommand::MiniQueueClose),
+            ("mini_queue_toggle", AgentCommand::MiniQueueToggle),
             ("sidebar_toggle", AgentCommand::SidebarToggle),
             ("queue_toggle", AgentCommand::QueueToggle),
             ("locate_current", AgentCommand::LocateCurrent),
             ("mute_toggle", AgentCommand::MuteToggle),
+            ("current_like", AgentCommand::CurrentLike),
+            ("current_unlike", AgentCommand::CurrentUnlike),
+            ("current_hide", AgentCommand::CurrentHide),
+            ("current_unhide", AgentCommand::CurrentUnhide),
         ] {
             assert_eq!(parse_command(name, &json!({})).unwrap(), expected);
         }
@@ -1165,6 +1216,12 @@ mod tests {
             parse_command("mode_set", &json!({"mode": "shuffle"})).unwrap(),
             AgentCommand::ModeSet {
                 mode: AgentPlayMode::Shuffle
+            }
+        );
+        assert_eq!(
+            parse_command("current_add_to_playlist", &json!({"playlist": " 通勤 "})).unwrap(),
+            AgentCommand::CurrentAddToPlaylist {
+                playlist: "通勤".to_string()
             }
         );
         assert_eq!(
@@ -1212,6 +1269,22 @@ mod tests {
         assert_invalid("lyrics_style", json!({"style": 5}));
         assert_invalid("mini_lyrics_open", json!({"unexpected": true}));
         assert_invalid("mini_lyrics_close", json!({"unexpected": true}));
+        assert_invalid("mini_queue_open", json!({"unexpected": true}));
+        assert_invalid("mini_queue_close", json!({"unexpected": true}));
+        assert_invalid("mini_queue_toggle", json!({"unexpected": true}));
+        assert_invalid("current_like", json!({"unexpected": true}));
+        assert_invalid("current_unlike", json!({"unexpected": true}));
+        assert_invalid("current_hide", json!({"unexpected": true}));
+        assert_invalid("current_unhide", json!({"unexpected": true}));
+        assert_invalid("current_add_to_playlist", json!({"playlist": "   "}));
+        assert_invalid(
+            "current_add_to_playlist",
+            json!({"playlist": "通勤", "extra": true}),
+        );
+        assert_invalid(
+            "current_add_to_playlist",
+            json!({"playlist": "通勤", "path": "/tmp/a.mp3"}),
+        );
         assert_invalid("sidebar_set", json!({"collapsed": "yes"}));
         assert_invalid("sidebar_set", json!({"collapsed": true, "extra": 1}));
         assert_invalid("sidebar_toggle", json!({"unexpected": true}));

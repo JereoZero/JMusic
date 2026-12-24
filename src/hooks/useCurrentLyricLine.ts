@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import LyricParser from 'lrc-file-parser'
-import api from '../api'
+import { loadLyricSource } from '../utils/lyricsCache'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLyricOffsetValue } from './useLyricOffset'
 
@@ -90,8 +90,7 @@ function useLyricPlaybackState(path: string | undefined): {
     }
 
     let cancelled = false
-    api
-      .getLyrics(path)
+    loadLyricSource(path)
       .then((source) => {
         if (cancelled) return
         if (!source?.content) {

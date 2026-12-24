@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   Disc3,
   Heart,
   ListMusic,
   Maximize2,
-  MicVocal,
   Pause,
   Play,
   SkipBack,
@@ -18,7 +17,6 @@ import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueSt
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
-import { toggleMiniLyricsPanel } from '../stores/miniPanels'
 import { useRetainedSongCover } from '../hooks/useSongCover'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { MINI_QUEUE_GAP, MINI_QUEUE_PANEL_HEIGHT } from '../hooks/useMiniWindow'
@@ -30,6 +28,7 @@ import CrossfadeImage from '../components/CrossfadeImage'
 import PlayModeIcon from '../components/player/PlayModeIcon'
 import { isMacOS, isWindows } from '../utils/platform'
 import { showMiniSongMenu } from '../utils/miniContextMenu'
+import { getCachedMiniControlBlur, preblurMiniControlCover } from '../utils/miniControlBlur'
 import type { PlayMode } from '../types'
 
 /** 与底栏 PlaybackControls 完全一致的四档播放模式：顺序 → 单曲循环 → 随机 → 随机热播 */
@@ -56,9 +55,34 @@ interface MiniPlayerViewProps {
   onExit?: () => void
 }
 
+/** 鼠标停留多久后在歌名 / 歌手下方追加「双击返回」提示 */
+export const MINI_EXIT_HINT_DELAY_MS = 2500
+
+/** 鼠标在标题区域停留多久后，若歌名 / 歌手被截断则弹出完整信息 */
+export const MINI_TITLE_TIP_DELAY_MS = 300
+
 /** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
 const CONTROL_BTN =
   'm3-state gravity-press flex items-center justify-center rounded-full text-white/90 hover:text-white cursor-pointer'
+
+/**
+ * 暂停 / 返回的玻璃叠层：不再加左上角白色高光块（容易显得发白、像贴纸），
+ * 改用均匀低透明度的玻璃色 + 细边缘内描边，让预模糊底图自然透出封面颜色。
+ */
+function MiniGlassHighlights() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
+      style={{
+        background:
+          'linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.035) 45%, rgba(255,255,255,0.075) 100%)',
+        boxShadow:
+          'inset 0 1px 0 rgba(255,255,255,0.30), inset 0 -1px 0 rgba(255,255,255,0.10), inset 0 0 0 1px rgba(255,255,255,0.035)',
+      }}
+    />
+  )
+}
 
 /**
  * mini 模式：整个窗口只剩一张专辑图（网易云那种感觉）。
@@ -66,7 +90,7 @@ const CONTROL_BTN =
  * 平时只有封面本身；鼠标移上去才浮出歌名、播放控制与一条细进度线。
  * 双击封面或点右上角展开按钮退回正常模式。
  * 右键使用系统原生菜单，菜单可超出 mini 窗口边界；菜单里可切换专辑底部的
- * 「正在播放」列表，列表开关与歌词开关一样会被记住。
+ * 「正在播放列表」面板，列表开关与歌词开关一样会被记住。
  *
  * 窗口本身是透明的（见 useMiniWindow），圆角由这里的容器画，
  * 所以圆角之外能透出桌面 —— 看起来就是一张悬浮的专辑图。
@@ -105,6 +129,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
       void showMiniSongMenu(currentSong ?? null, {
         x: event.clientX,
         y: event.clientY,
+        ...(onExit ? { onBackToMain: onExit } : {}),
         ...(isWindows
           ? {
               onMinimize: () => {
@@ -118,7 +143,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           : {}),
       })
     },
-    [currentSong]
+    [currentSong, onExit]
   )
 
   // 歌词 / 正在播放列表开关（共享 store，进入 mini 时恢复上次记忆）
@@ -128,7 +153,60 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const showLyricsOverlay = showLyrics && !showQueue
   const lyricWindow = useCurrentLyricWindow(currentSong?.path, 1)
 
-  // 进度线走 ref 直接改 DOM：currentTime 每 100ms 更新一次，
+  // 暂停 / 右上角返回按钮的毛玻璃：不在 hover 时临时做 backdrop-filter（WebKit 首次会闪黑灰），
+  // 而是在封面就绪后立即把模糊封面预计算成小图；鼠标还没靠近按钮时素材就已备好，hover 只过渡 opacity。
+  const [controlBlur, setControlBlur] = useState<string | null>(() =>
+    cover ? getCachedMiniControlBlur(cover) : null
+  )
+  useEffect(() => {
+    if (!cover) {
+      setControlBlur(null)
+      return
+    }
+    const cached = getCachedMiniControlBlur(cover)
+    if (cached) {
+      setControlBlur(cached)
+      return
+    }
+    setControlBlur(null)
+    let cancelled = false
+    void preblurMiniControlCover(cover).then((url) => {
+      if (!cancelled && url) setControlBlur(url)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [cover])
+
+  // 蒙版圆严格贴合按钮圆角（暂停 44px 半径 22px、返回 28px 半径 14px），不向外扩散模糊光晕。
+  // 只在鼠标靠近对应按钮时才亮起该按钮的预模糊层，不再整张封面悬停就同时糊两块。
+  const pauseCenterBottom = showLyricsOverlay ? 96 + 22 : 16 + 22
+  const pauseBlurMask = `radial-gradient(circle 22px at 50% calc(100% - ${pauseCenterBottom}px), rgba(0,0,0,1) 0%, rgba(0,0,0,1) 92%, rgba(0,0,0,0.6) 97%, transparent 100%)`
+  const returnBlurMask =
+    'radial-gradient(circle 14px at calc(100% - 26px) 26px, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 90%, rgba(0,0,0,0.6) 97%, transparent 100%)'
+  const pauseButtonRef = useRef<HTMLButtonElement>(null)
+  const returnButtonRef = useRef<HTMLButtonElement>(null)
+  const [nearPause, setNearPause] = useState(false)
+  const [nearReturn, setNearReturn] = useState(false)
+  const handleFramePointerMove = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+    const isNear = (el: HTMLButtonElement | null, extraRadius: number) => {
+      if (!el) return false
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return false
+      const cx = rect.left + rect.width / 2
+      const cy = rect.top + rect.height / 2
+      const radius = Math.max(rect.width, rect.height) / 2 + extraRadius
+      const dx = event.clientX - cx
+      const dy = event.clientY - cy
+      return dx * dx + dy * dy <= radius * radius
+    }
+    const pauseNear = isNear(pauseButtonRef.current, 32)
+    const returnNear = isNear(returnButtonRef.current, 28)
+    setNearPause((prev) => (prev === pauseNear ? prev : pauseNear))
+    setNearReturn((prev) => (prev === returnNear ? prev : returnNear))
+  }, [])
+
+  // 进度线走 ref 直接改 DOM：currentTime 每 250ms 由后端进度事件更新一次（不做 CSS 过渡，避免主线程逐帧重算），
   // 订阅进 state 会让整个 mini 视图反复重渲染
   const progressRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -166,6 +244,80 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const title = currentSong?.title || '未在播放'
   const subtitle = currentSong?.artist || ''
 
+  // 标题区域被截断时，悬停停留一小会儿弹出完整歌名与歌手
+  const [showFullTitleTip, setShowFullTitleTip] = useState(false)
+  const titleRef = useRef<HTMLParagraphElement>(null)
+  const subtitleRef = useRef<HTMLParagraphElement>(null)
+  const titleHoveredRef = useRef(false)
+  const titleTipTimerRef = useRef<number | null>(null)
+  const clearTitleTipTimer = useCallback(() => {
+    if (titleTipTimerRef.current !== null) {
+      window.clearTimeout(titleTipTimerRef.current)
+      titleTipTimerRef.current = null
+    }
+  }, [])
+  const scheduleTitleTipCheck = useCallback(() => {
+    clearTitleTipTimer()
+    titleTipTimerRef.current = window.setTimeout(() => {
+      titleTipTimerRef.current = null
+      if (!titleHoveredRef.current) return
+      const titleEl = titleRef.current
+      const subtitleEl = subtitleRef.current
+      const truncated =
+        Boolean(titleEl && titleEl.scrollWidth > titleEl.clientWidth + 1) ||
+        Boolean(subtitleEl && subtitleEl.scrollWidth > subtitleEl.clientWidth + 1)
+      setShowFullTitleTip(truncated)
+    }, MINI_TITLE_TIP_DELAY_MS)
+  }, [clearTitleTipTimer])
+  const hideFullTitleTip = useCallback(() => {
+    titleHoveredRef.current = false
+    clearTitleTipTimer()
+    setShowFullTitleTip(false)
+  }, [clearTitleTipTimer])
+  const handleTitleMouseEnter = useCallback(() => {
+    titleHoveredRef.current = true
+    setShowFullTitleTip(false)
+    scheduleTitleTipCheck()
+  }, [scheduleTitleTipCheck])
+  useEffect(() => clearTitleTipTimer, [clearTitleTipTimer])
+  // 指针仍停在歌名区域时切歌 / 歌名更新：重新检测截断并刷新完整信息提示，
+  // 不能只隐藏提示，否则 mouseenter 不会再次触发，悬停显示会消失
+  useEffect(() => {
+    if (!titleHoveredRef.current) {
+      setShowFullTitleTip(false)
+      return
+    }
+    setShowFullTitleTip(false)
+    scheduleTitleTipCheck()
+  }, [title, subtitle, scheduleTitleTipCheck])
+
+  // 鼠标停留在 mini 上：先显示歌名 / 歌手，停留一段时间后再显示「双击返回」
+  const [showExitHint, setShowExitHint] = useState(false)
+  const exitHintTimerRef = useRef<number | null>(null)
+  const clearExitHintTimer = useCallback(() => {
+    if (exitHintTimerRef.current !== null) {
+      window.clearTimeout(exitHintTimerRef.current)
+      exitHintTimerRef.current = null
+    }
+  }, [])
+  const handleMiniMouseEnter = useCallback(() => {
+    clearExitHintTimer()
+    setShowExitHint(false)
+    if (!onExit) return
+    exitHintTimerRef.current = window.setTimeout(() => {
+      exitHintTimerRef.current = null
+      setShowExitHint(true)
+    }, MINI_EXIT_HINT_DELAY_MS)
+  }, [clearExitHintTimer, onExit])
+  const handleMiniMouseLeave = useCallback(() => {
+    clearExitHintTimer()
+    setShowExitHint(false)
+    hideFullTitleTip()
+    setNearPause(false)
+    setNearReturn(false)
+  }, [clearExitHintTimer, hideFullTitleTip])
+  useEffect(() => clearExitHintTimer, [clearExitHintTimer])
+
   return (
     <div
       className="relative h-screen w-screen select-none overflow-hidden bg-transparent"
@@ -181,12 +333,14 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         )}
         data-mini-album-frame
         data-context-hint
+        onMouseEnter={handleMiniMouseEnter}
+        onMouseLeave={handleMiniMouseLeave}
+        onMouseMove={handleFramePointerMove}
       >
         {/* 封面铺满整个专辑框；双击退回正常模式 */}
         <div
           className="relative h-full w-full cursor-pointer overflow-hidden"
           onDoubleClick={onExit}
-          title={onExit ? '双击返回正常模式' : undefined}
           aria-label={onExit ? '双击专辑封面返回正常模式' : undefined}
         >
           {cover ? (
@@ -226,6 +380,45 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           />
         ))}
 
+        {/* 后台预计算的悬浮按钮毛玻璃层：分别跟随暂停 / 右上角返回按钮的就近悬停；
+           只过渡 opacity（200ms），不在交互时触发 backdrop-filter，模糊由后台提前算好 */}
+        {controlBlur && (
+          <>
+            <div
+              aria-hidden="true"
+              data-mini-control-blur="pause"
+              className={cn(
+                'pointer-events-none absolute inset-0 z-[9] bg-cover bg-center transition-opacity duration-200 ease-out',
+                nearPause ? 'opacity-100' : 'opacity-0'
+              )}
+              style={{
+                backgroundImage: `url(${controlBlur})`,
+                WebkitMaskImage: pauseBlurMask,
+                maskImage: pauseBlurMask,
+                WebkitMaskRepeat: 'no-repeat',
+                maskRepeat: 'no-repeat',
+              }}
+            />
+            {onExit && (
+              <div
+                aria-hidden="true"
+                data-mini-control-blur="return"
+                className={cn(
+                  'pointer-events-none absolute inset-0 z-[9] bg-cover bg-center transition-opacity duration-200 ease-out',
+                  nearReturn ? 'opacity-100' : 'opacity-0'
+                )}
+                style={{
+                  backgroundImage: `url(${controlBlur})`,
+                  WebkitMaskImage: returnBlurMask,
+                  maskImage: returnBlurMask,
+                  WebkitMaskRepeat: 'no-repeat',
+                  maskRepeat: 'no-repeat',
+                }}
+              />
+            )}
+          </>
+        )}
+
         {/* hover 才出现的浮层：上=歌名 + 展开，下=播放控制 */}
         <div
           className={cn(
@@ -236,67 +429,74 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           )}
         >
           <div className="flex items-start gap-2 p-3">
-            {/* macOS 左侧留出交通灯位置；Windows 原生标题栏在窗口上方，不占内容区 */}
-            <div className={cn('min-w-0 flex-1', isMacOS && 'pl-16')}>
-              <p className="truncate text-[12px] font-semibold text-white" title={title}>
+            {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起 */}
+            <div
+              className={cn('pointer-events-auto min-w-0 flex-1', isMacOS && 'pl-20')}
+              data-mini-title-area
+              onMouseEnter={handleTitleMouseEnter}
+              onMouseLeave={hideFullTitleTip}
+              onDoubleClick={onExit}
+            >
+              <p ref={titleRef} className="truncate text-[12px] font-semibold text-white">
                 {title}
               </p>
               {subtitle && (
-                <p className="truncate text-[11px] text-white/70" title={subtitle}>
+                <p ref={subtitleRef} className="truncate text-[11px] text-white/70">
                   {subtitle}
                 </p>
               )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={toggleMiniLyricsPanel}
-                className={cn(
-                  CONTROL_BTN,
-                  'pointer-events-auto h-7 w-7 backdrop-blur-sm',
-                  showLyrics ? 'bg-white/35 text-white' : 'bg-black/35'
-                )}
-                aria-label="歌词"
-                aria-pressed={showLyrics}
-                title={showLyrics ? '隐藏歌词' : '显示歌词'}
-              >
-                <MicVocal size={14} />
-              </button>
-              {onExit && (
-                <button
-                  type="button"
-                  onClick={onExit}
-                  className={cn(
-                    CONTROL_BTN,
-                    'pointer-events-auto h-7 w-7 bg-black/35 backdrop-blur-sm'
-                  )}
-                  aria-label="返回正常模式"
-                  title="返回正常模式"
+              {showExitHint && onExit && (
+                <p
+                  data-mini-exit-hint
+                  className="mt-0.5 truncate text-[10px] font-medium text-white/72"
                 >
-                  <Maximize2 size={14} />
-                </button>
+                  双击返回
+                </p>
               )}
             </div>
+            {onExit && (
+              <div className="flex items-center gap-1.5">
+                <Tooltip label="返回正常模式" side="bottom" align="right">
+                  <button
+                    type="button"
+                    onClick={onExit}
+                    ref={returnButtonRef}
+                    className={cn(
+                      CONTROL_BTN,
+                      'hit-expand [--hit-expand:3px] pointer-events-auto relative h-7 w-7 border border-white/25 bg-white/[0.06]',
+                      'shadow-[0_8px_20px_rgba(0,0,0,0.34)]'
+                    )}
+                    aria-label="返回正常模式"
+                  >
+                    <MiniGlassHighlights />
+                    <Maximize2 size={14} className="relative z-[1]" />
+                  </button>
+                </Tooltip>
+              </div>
+            )}
           </div>
 
-          {/* 开启歌词时控制条上移，给底部三行歌词留出空间；正在播放列表已在框外，不再遮挡控制条 */}
+          {/* 开启歌词时控制条下移并居中于专辑框（pb-24 让按钮行中心贴近画框中心），底部仍给三行歌词留出空间；
+              所有底部控制统一使用上方 Tooltip；正在播放列表已在框外，不再遮挡控制条 */}
           <div
+            data-mini-controls
             className={cn(
               'flex items-center justify-center gap-2 transition-[padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-              showLyricsOverlay ? 'pb-[104px]' : 'pb-4'
+              showLyricsOverlay ? 'pb-24' : 'pb-4'
             )}
           >
             <Tooltip
               label={modeMeta.label}
               description={modeMeta.description}
               descriptionDelay={500}
+              side="top"
             >
               <button
                 type="button"
                 onClick={cyclePlayMode}
                 className={cn(
                   CONTROL_BTN,
-                  'pointer-events-auto h-9 w-9',
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9',
                   isModeActive && 'bg-white/20 text-white'
                 )}
                 style={
@@ -309,65 +509,103 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 <PlayModeIcon mode={playMode} size={17} />
               </button>
             </Tooltip>
-            <button
-              type="button"
-              onClick={() => void playPrev()}
-              className={cn(CONTROL_BTN, 'pointer-events-auto h-9 w-9')}
-              aria-label="上一首"
-              title="上一首"
-            >
-              <SkipBack size={18} fill="currentColor" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void togglePlay()}
-              className={cn(
-                CONTROL_BTN,
-                'pointer-events-auto h-11 w-11 bg-white/15 backdrop-blur-sm'
-              )}
-              aria-label={isPlaying ? '暂停' : '播放'}
-              title={isPlaying ? '暂停' : '播放'}
-            >
-              {isPlaying ? (
-                <Pause size={20} fill="currentColor" />
-              ) : (
-                <Play size={20} fill="currentColor" className="ml-0.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => void playNext()}
-              className={cn(CONTROL_BTN, 'pointer-events-auto h-9 w-9')}
-              aria-label="下一首"
-              title="下一首"
-            >
-              <SkipForward size={18} fill="currentColor" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (currentSong) void toggleLike(currentSong.path, true)
-              }}
-              className={cn(CONTROL_BTN, 'pointer-events-auto h-9 w-9', isLiked && 'bg-white/30')}
-              aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
-              aria-pressed={isLiked}
-              title={isLiked ? '取消喜欢' : '添加到喜欢'}
-            >
-              <Heart
-                size={18}
-                fill={isLiked ? primaryColor : 'none'}
-                style={isLiked ? { color: primaryColor } : undefined}
-              />
-            </button>
+            <Tooltip label="上一首" side="top">
+              <button
+                type="button"
+                onClick={() => void playPrev()}
+                className={cn(
+                  CONTROL_BTN,
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                )}
+                aria-label="上一首"
+              >
+                <SkipBack size={18} fill="currentColor" />
+              </button>
+            </Tooltip>
+            <Tooltip label={isPlaying ? '暂停' : '播放'} side="top">
+              <button
+                type="button"
+                ref={pauseButtonRef}
+                onClick={() => void togglePlay()}
+                className={cn(
+                  CONTROL_BTN,
+                  'pointer-events-auto relative h-11 w-11 border border-white/25 bg-white/[0.05]',
+                  'shadow-[0_8px_22px_rgba(0,0,0,0.36)]'
+                )}
+                aria-label={isPlaying ? '暂停' : '播放'}
+              >
+                <MiniGlassHighlights />
+                {isPlaying ? (
+                  <Pause size={20} fill="currentColor" className="relative z-[1]" />
+                ) : (
+                  <Play size={20} fill="currentColor" className="relative z-[1] ml-0.5" />
+                )}
+              </button>
+            </Tooltip>
+            <Tooltip label="下一首" side="top">
+              <button
+                type="button"
+                onClick={() => void playNext()}
+                className={cn(
+                  CONTROL_BTN,
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                )}
+                aria-label="下一首"
+              >
+                <SkipForward size={18} fill="currentColor" />
+              </button>
+            </Tooltip>
+            <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'} side="top">
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentSong) void toggleLike(currentSong.path, true)
+                }}
+                className={cn(
+                  CONTROL_BTN,
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9',
+                  isLiked && 'bg-white/30'
+                )}
+                aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
+                aria-pressed={isLiked}
+              >
+                <Heart
+                  size={18}
+                  fill={isLiked ? primaryColor : 'none'}
+                  style={isLiked ? { color: primaryColor } : undefined}
+                />
+              </button>
+            </Tooltip>
           </div>
         </div>
 
+        {/* 标题被折叠时悬停弹出的完整歌名 / 歌手 */}
+        {showFullTitleTip && (
+          <div
+            data-mini-full-title-tip
+            className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl border border-white/10 bg-black/80 px-2.5 py-2 shadow-[0_10px_24px_-12px_rgba(0,0,0,0.95)]"
+          >
+            <p className="whitespace-normal break-words text-[11px] font-semibold leading-snug text-white">
+              {title}
+            </p>
+            {subtitle && (
+              <p className="mt-0.5 whitespace-normal break-words text-[10px] leading-snug text-white/70">
+                {subtitle}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* 三行歌词：开启后常驻在专辑底部（不随 hover 显隐）。
-          当前句高亮并允许换行，避免长歌词被截断；上下句弱化显示 */}
+          不加毛玻璃或底框，只把底部过渡阴影加深并给文字叠两层黑色阴影，
+          保证亮色封面上白字清晰，同时保持封面干净；当前句高亮并允许换行 */}
         {showLyricsOverlay && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-5 pt-8 pb-3">
+          <div
+            data-mini-lyrics
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/95 via-black/62 via-40% to-transparent px-4 pt-14 pb-3.5"
+          >
             {lyricWindow.lines.length === 0 ? (
-              <p className="text-center text-[12px] font-medium text-white/80 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+              <p className="text-center text-[12px] font-medium text-white/92 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] drop-shadow-[0_0_10px_rgba(0,0,0,0.8)]">
                 暂无歌词
               </p>
             ) : (
@@ -379,10 +617,11 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                       key={`${i}-${line}`}
                       role="listitem"
                       className={cn(
-                        'max-w-full whitespace-normal break-words text-center leading-snug drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] [text-wrap:balance]',
+                        'max-w-full whitespace-normal break-words text-center leading-snug [text-wrap:balance]',
+                        'drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)] drop-shadow-[0_0_12px_rgba(0,0,0,0.85)]',
                         active
-                          ? 'text-[12px] font-semibold text-white'
-                          : 'text-[11px] font-medium text-white/55'
+                          ? 'text-[12.5px] font-semibold text-white'
+                          : 'text-[11.5px] font-medium text-white/85'
                       )}
                     >
                       {line}
@@ -394,11 +633,16 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           </div>
         )}
 
-        {/* 细进度线：常驻，不打扰 */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2px] bg-white/15">
+        {/* 细进度线：常驻，默认压低亮度避免抢封面；鼠标进入专辑框附近时恢复清晰 */}
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-3 bottom-2 z-20 h-[3px] overflow-hidden rounded-full bg-white/10',
+            'opacity-40 transition-opacity duration-300 ease-out group-hover:opacity-100'
+          )}
+        >
           <div
             ref={progressRef}
-            className="h-full w-full origin-left scale-x-0 bg-white/80 transition-transform duration-200 ease-linear"
+            className="h-full w-full origin-left scale-x-0 rounded-full bg-white/75 group-hover:bg-white/90"
           />
         </div>
       </div>
@@ -408,27 +652,32 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         <div
           data-no-drag
           data-mini-queue-panel
-          className="flex w-full flex-shrink-0 flex-col overflow-hidden rounded-[16px] border border-white/15 bg-[rgba(16,16,22,0.94)] shadow-[0_18px_40px_-20px_rgba(0,0,0,0.9)] backdrop-blur-xl"
-          style={{ height: MINI_QUEUE_PANEL_HEIGHT, marginTop: MINI_QUEUE_GAP }}
+          className="theme-overlay flex w-full flex-shrink-0 flex-col overflow-hidden rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-1)] shadow-[0_18px_40px_-20px_rgba(0,0,0,0.9)]"
+          style={{
+            height: MINI_QUEUE_PANEL_HEIGHT,
+            marginTop: MINI_QUEUE_GAP,
+            textShadow: '0 1px 2px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35)',
+          }}
         >
           <div className="flex h-9 flex-shrink-0 items-center justify-between gap-2 px-3">
             <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-white/85">
               <ListMusic size={13} className="flex-shrink-0 text-white/60" />
-              <span className="truncate">正在播放</span>
+              <span className="truncate">正在播放列表</span>
               <span className="flex-shrink-0 text-[10px] font-medium tabular-nums text-white/58">
                 {queue.length} 首
               </span>
             </div>
-            <button
-              type="button"
-              data-no-drag
-              onClick={() => useMiniQueueStore.getState().setOpen(false)}
-              aria-label="隐藏正在播放列表"
-              title="隐藏正在播放列表"
-              className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-            >
-              <X size={13} />
-            </button>
+            <Tooltip label="隐藏正在播放列表" side="top" align="right">
+              <button
+                type="button"
+                data-no-drag
+                onClick={() => useMiniQueueStore.getState().setOpen(false)}
+                aria-label="隐藏正在播放列表"
+                className="hit-expand [--hit-expand:4px] flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              >
+                <X size={13} />
+              </button>
+            </Tooltip>
           </div>
           <div
             ref={queueListRef}

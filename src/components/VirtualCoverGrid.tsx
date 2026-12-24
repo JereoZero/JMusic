@@ -1,0 +1,272 @@
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { cn } from '../utils/cn'
+
+/** 卡片封面下方文字区的固定占位高度（两行标题 + 一行副标题 + 间距），保证虚拟行等高 */
+// 封面下方文字区高度：需容纳 10px 间距 + 两行标题（36px）+ 曲目数/副标题下沿，
+// 68 时在 2 列窄窗口下「N 首」的字符下沿会被下一行封面圆角压住，这里留出 8px 余量。
+const CARD_TEXT_HEIGHT = 76
+
+export interface VirtualCoverGridHandle {
+  /** 将指定 key 的卡片滚动到视口内并返回是否找到 */
+  scrollToKey: (
+    key: string,
+    options?: { align?: 'start' | 'center' | 'end' | 'auto'; behavior?: ScrollBehavior }
+  ) => boolean
+  scrollToIndex: (
+    index: number,
+    options?: { align?: 'start' | 'center' | 'end' | 'auto'; behavior?: ScrollBehavior }
+  ) => void
+  getScrollElement: () => HTMLDivElement | null
+  /** 命中测试：返回屏幕坐标 (clientX, clientY) 对应的卡片槽位索引（0-based，越界自动钳制） */
+  getSlotIndexAtPoint: (clientX: number, clientY: number, itemCount: number) => number | null
+}
+
+export interface CoverGridReorderPreview {
+  /** 正在被拖起（用占位样式显示）的卡片 key */
+  draggingKey: string
+  /** 拖动中的预览顺序（卡片 key 列表）；原 DOM 顺序保持不变，仅用 transform 让位 */
+  order: string[]
+}
+
+interface VirtualCoverGridProps<T> {
+  items: T[]
+  itemKey: (item: T) => string
+  renderItem: (item: T, index: number, preload: boolean) => ReactNode
+  minColumnWidth?: number
+  gapX?: number
+  gapY?: number
+  paddingX?: number
+  paddingY?: number
+  overscan?: number
+  className?: string
+  ariaLabel?: string
+  /** 手机 App 式拖动排序预览：非空时用 transform 平滑移动其余卡片，不改变虚拟列表原始顺序 */
+  reorderPreview?: CoverGridReorderPreview | null
+}
+
+/**
+ * 专辑 / 歌手 / 歌单共用的虚拟化封面网格。
+ *
+ * 只挂载视口附近的行，显著减少大曲库下同时在 DOM 中的卡片与封面解码请求；
+ * `preload` 仅在当前可视行 ± 1 行内为 true，卡片据此调度封面 / 头像加载。
+ */
+const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGridProps<unknown>>(
+  function VirtualCoverGrid(
+    {
+      items,
+      itemKey,
+      renderItem,
+      minColumnWidth = 150,
+      gapX = 16,
+      gapY = 24,
+      paddingX = 24,
+      paddingY = 20,
+      overscan = 2,
+      className,
+      ariaLabel,
+      reorderPreview = null,
+    },
+    ref
+  ) {
+    const scrollRef = useRef<HTMLDivElement>(null)
+    const [viewport, setViewport] = useState({ width: 0, height: 0 })
+
+    useLayoutEffect(() => {
+      const el = scrollRef.current
+      if (!el) return
+      const measure = () => {
+        // clientWidth 排除滚动条；测试环境 clientWidth 为 0 时回退 offsetWidth
+        const width = el.clientWidth || el.offsetWidth
+        const height = el.clientHeight || el.offsetHeight
+        setViewport((prev) =>
+          prev.width === width && prev.height === height ? prev : { width, height }
+        )
+      }
+      measure()
+      if (typeof ResizeObserver === 'undefined') return
+      const observer = new ResizeObserver(measure)
+      if (typeof observer.observe !== 'function') return
+      observer.observe(el)
+      return () => observer.disconnect()
+    }, [])
+
+    const contentWidth = Math.max(0, viewport.width - paddingX * 2)
+    const columns = Math.max(
+      1,
+      contentWidth > 0 ? Math.floor((contentWidth + gapX) / (minColumnWidth + gapX)) : 1
+    )
+    const columnWidth =
+      contentWidth > 0 && columns > 0
+        ? (contentWidth - gapX * (columns - 1)) / columns
+        : minColumnWidth
+    const rowHeight = Math.max(1, columnWidth + CARD_TEXT_HEIGHT)
+    const rowStride = rowHeight + gapY
+    const rowCount = Math.ceil(items.length / columns)
+
+    const virtualizer = useVirtualizer({
+      count: rowCount,
+      getScrollElement: () => scrollRef.current,
+      estimateSize: () => rowStride,
+      overscan,
+    })
+
+    // 列数 / 卡片高度变化（窗口缩放、侧栏切换）时重新计算行高
+    useEffect(() => {
+      virtualizer.measure()
+    }, [columns, rowStride, virtualizer])
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        scrollToKey: (key, options) => {
+          const index = items.findIndex((item) => itemKey(item) === key)
+          if (index < 0) return false
+          const rowIndex = Math.floor(index / columns)
+          const behavior = options?.behavior ?? 'smooth'
+          // 目标行已挂载时直接滚入视口（小列表 / 目标就在附近）；目标很远时由虚拟化器定位
+          const mountedRow = scrollRef.current?.querySelector<HTMLElement>(
+            `[data-grid-row="${rowIndex}"]`
+          )
+          if (mountedRow && typeof mountedRow.scrollIntoView === 'function') {
+            mountedRow.scrollIntoView({ behavior, block: 'center' })
+            return true
+          }
+          virtualizer.scrollToIndex(rowIndex, { align: options?.align ?? 'center', behavior })
+          return true
+        },
+        scrollToIndex: (index, options) => {
+          if (index < 0 || index >= items.length) return
+          virtualizer.scrollToIndex(Math.floor(index / columns), {
+            align: options?.align ?? 'center',
+            behavior: options?.behavior ?? 'smooth',
+          })
+        },
+        getScrollElement: () => scrollRef.current,
+        getSlotIndexAtPoint: (clientX, clientY, itemCount) => {
+          const el = scrollRef.current
+          if (!el || itemCount <= 0 || columns <= 0 || columnWidth <= 0) return null
+          const rect = el.getBoundingClientRect()
+          // 转换到滚动内容坐标系，自动把 scrollTop / scrollLeft 计入
+          const contentX = clientX - rect.left + el.scrollLeft - paddingX
+          const contentY = clientY - rect.top + el.scrollTop - paddingY
+          const col = Math.min(
+            columns - 1,
+            Math.max(0, Math.floor(contentX / (columnWidth + gapX)))
+          )
+          const row = Math.max(0, Math.floor(contentY / rowStride))
+          return Math.min(itemCount - 1, row * columns + col)
+        },
+      }),
+      [items, itemKey, columns, columnWidth, gapX, rowStride, paddingX, paddingY, virtualizer]
+    )
+
+    const previewOrderIndex = new Map<string, number>()
+    if (reorderPreview) {
+      reorderPreview.order.forEach((key, index) => previewOrderIndex.set(key, index))
+    }
+
+    const virtualRows = virtualizer.getVirtualItems()
+    const scrollOffset = virtualizer.scrollOffset ?? 0
+    const viewportHeight = viewport.height > 0 ? viewport.height : 600
+    const totalHeight = virtualizer.getTotalSize() + paddingY * 2
+
+    return (
+      <div
+        ref={scrollRef}
+        role="list"
+        aria-label={ariaLabel}
+        data-virtual-cover-grid
+        className={cn('flex-1 overflow-y-auto overscroll-contain', className)}
+      >
+        <div className="relative w-full" style={{ height: totalHeight }}>
+          {virtualRows.map((row) => {
+            const startIndex = row.index * columns
+            const rowItems = items.slice(startIndex, startIndex + columns)
+            // 当前可视行上下各预留一行提前加载封面，快速滚动时缩略图能及时补上
+            const preload =
+              row.start + rowHeight >= scrollOffset - rowStride &&
+              row.start <= scrollOffset + viewportHeight + rowStride
+            return (
+              <div
+                key={row.key}
+                data-grid-row={row.index}
+                className="absolute left-0 right-0"
+                style={{
+                  top: 0,
+                  transform: `translateY(${paddingY + row.start}px)`,
+                  paddingLeft: paddingX,
+                  paddingRight: paddingX,
+                }}
+              >
+                <div
+                  className="grid"
+                  style={{
+                    gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                    columnGap: `${gapX}px`,
+                  }}
+                >
+                  {rowItems.map((item, offset) => {
+                    const index = startIndex + offset
+                    const key = itemKey(item)
+                    const previewIndex = reorderPreview ? previewOrderIndex.get(key) : undefined
+                    let wrapperStyle: CSSProperties | undefined
+                    if (
+                      reorderPreview &&
+                      previewIndex !== undefined &&
+                      previewIndex !== index &&
+                      columns > 0
+                    ) {
+                      const fromRow = Math.floor(index / columns)
+                      const fromCol = index % columns
+                      const toRow = Math.floor(previewIndex / columns)
+                      const toCol = previewIndex % columns
+                      const dx = (toCol - fromCol) * (columnWidth + gapX)
+                      const dy = (toRow - fromRow) * rowStride
+                      if (dx !== 0 || dy !== 0) {
+                        wrapperStyle = {
+                          transform: `translate3d(${dx}px, ${dy}px, 0)`,
+                          transition: 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+                          zIndex: key === reorderPreview.draggingKey ? 1 : 2,
+                          willChange: 'transform',
+                        }
+                      }
+                    }
+                    return (
+                      <div
+                        key={key}
+                        data-grid-index={index}
+                        data-grid-preview-index={previewIndex}
+                        className="relative min-w-0"
+                        style={wrapperStyle}
+                      >
+                        {renderItem(item, index, preload)}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+) as <T>(
+  props: VirtualCoverGridProps<T> & { ref?: React.Ref<VirtualCoverGridHandle> }
+) => React.ReactElement
+
+const VirtualCoverGrid = VirtualCoverGridInner as <T>(
+  props: VirtualCoverGridProps<T> & { ref?: React.Ref<VirtualCoverGridHandle> }
+) => React.ReactElement
+
+export default VirtualCoverGrid

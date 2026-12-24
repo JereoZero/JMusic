@@ -1,0 +1,69 @@
+import { describe, expect, it, beforeEach, afterEach } from 'vitest'
+import { translateUiText } from '../translations'
+import { initDomTranslation } from '../domTranslator'
+import { useLanguageStore } from '../../stores/languageStore'
+
+describe('English translation dictionary', () => {
+  it('translates core labels and preserves whitespace', () => {
+    expect(translateUiText('播放队列')).toBe('Play queue')
+    expect(translateUiText(' 本地音乐 ')).toBe(' Local Music ')
+    expect(translateUiText('Song title')).toBe('Song title')
+  })
+
+  it('handles dynamic counts and quoted names', () => {
+    expect(translateUiText('12 首')).toBe('12 songs')
+    expect(translateUiText('已将 3 首添加到歌单「通勤」')).toBe('Added 3 songs to playlist "通勤"')
+    expect(translateUiText('查看歌手「梁博」')).toBe('View artist 梁博')
+    expect(translateUiText('主题：模糊 · 模糊 1')).toBe('Theme: Blur · Blur 1')
+    expect(translateUiText('切换歌词样式（开发中）')).toBe('Switch lyric style (In development)')
+    expect(translateUiText('Agent 控制（开发中）')).toBe('Agent control (In development)')
+    expect(translateUiText('切换歌词样式 1')).toBe('Switch to lyric style 1')
+  })
+})
+
+describe('DOM translator', () => {
+  beforeEach(() => {
+    useLanguageStore.setState({ language: 'zh' })
+    document.body.innerHTML = ''
+    document.documentElement.lang = 'zh-CN'
+    delete document.documentElement.dataset.lang
+  })
+
+  afterEach(() => {
+    useLanguageStore.setState({ language: 'zh' })
+    document.body.innerHTML = ''
+  })
+
+  it('translates mounted text/attributes in English mode and restores Chinese', async () => {
+    const stop = initDomTranslation()
+    document.body.innerHTML = `
+      <nav><button aria-label="播放队列" title="播放队列">播放</button></nav>
+      <p>共 12 首</p>
+      <div data-i18n-ignore><button>中文</button><button>English</button></div>
+    `
+    useLanguageStore.setState({ language: 'en' })
+    await Promise.resolve()
+    expect(document.body.querySelector('button')?.textContent).toBe('Play')
+    expect(document.body.querySelector('button')?.getAttribute('aria-label')).toBe('Play queue')
+    expect(document.body.querySelector('p')?.textContent).toBe('12 songs')
+    expect(document.body.querySelector('[data-i18n-ignore] button')?.textContent).toBe('中文')
+
+    useLanguageStore.setState({ language: 'zh' })
+    expect(document.body.querySelector('button')?.textContent).toBe('播放')
+    expect(document.body.querySelector('button')?.getAttribute('aria-label')).toBe('播放队列')
+    expect(document.body.querySelector('p')?.textContent).toBe('共 12 首')
+    stop()
+  })
+
+  it('translates nodes inserted after English mode is active', async () => {
+    const stop = initDomTranslation()
+    useLanguageStore.setState({ language: 'en' })
+    const p = document.createElement('p')
+    p.textContent = '正在播放'
+    document.body.appendChild(p)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(p.textContent).toBe('Now playing')
+    stop()
+    useLanguageStore.setState({ language: 'zh' })
+  })
+})

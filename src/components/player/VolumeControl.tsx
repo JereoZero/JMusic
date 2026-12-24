@@ -202,6 +202,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
           aria-label={isMuted ? '取消静音' : '静音'}
           aria-pressed={isMuted}
         >
+          <span aria-hidden="true" className="hit-proxy-y [--hit-expand:6px]" />
           {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
         </button>
       </Tooltip>

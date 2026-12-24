@@ -190,6 +190,20 @@ pub async fn reorder_playlist_songs(
 }
 
 #[tauri::command]
+pub async fn reorder_playlists(
+    db: State<'_, Database>,
+    ordered_ids: Vec<String>,
+) -> Result<ApiResponse<()>, String> {
+    if ordered_ids.len() > 5000 {
+        return Ok(ApiResponse::err("歌单数量过多，无法一次重排"));
+    }
+    match db.reorder_playlists(&ordered_ids).await {
+        Ok(()) => Ok(ApiResponse::ok(())),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
+#[tauri::command]
 pub async fn duplicate_playlist(
     db: State<'_, Database>,
     id: String,

@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Disc3, History, ListMusic, Music, Search, User, X } from 'lucide-react'
+import { Disc3, ListMusic, Music, Search, User, X } from 'lucide-react'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { useEntityNavStore } from '../stores/entityNavStore'
-import { useRecentSearchStore } from '../stores/recentSearchStore'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { cn } from '../utils/cn'
 import { prepareSearchQuery, matchesSearchFields } from '../utils/pinyinMatch'
@@ -20,7 +19,6 @@ interface GlobalCommandPaletteProps {
 }
 
 type PaletteItem =
-  | { id: string; kind: 'recent'; query: string }
   | { id: string; kind: 'song'; song: Song }
   | { id: string; kind: 'album'; album: Album }
   | { id: string; kind: 'artist'; artist: Artist }
@@ -39,7 +37,6 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
   const songs = useLibraryStore((s) => s.songs)
   const hiddenPaths = useLibraryStore((s) => s.hiddenPaths)
   const playlists = usePlaylistStore((s) => s.playlists)
-  const recentSearches = useRecentSearchStore((s) => s.items)
 
   useEscapeLayer(open, onClose)
 
@@ -84,13 +81,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
   }, [prepared, trimmedQuery, visibleSongs, allAlbums, allArtists, playlists])
 
   const flatItems = useMemo<PaletteItem[]>(() => {
-    if (!trimmedQuery) {
-      return recentSearches.map((recent) => ({
-        id: `recent:${recent}`,
-        kind: 'recent' as const,
-        query: recent,
-      }))
-    }
+    if (!trimmedQuery) return []
     return [
       ...groups.songs.map((song) => ({
         id: `song:${song.path}`,
@@ -113,7 +104,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
         playlist,
       })),
     ]
-  }, [trimmedQuery, recentSearches, groups])
+  }, [trimmedQuery, groups])
 
   const indexById = useMemo(() => {
     const map = new Map<string, number>()
@@ -137,18 +128,6 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
   }, [activeIndex, open])
 
   const runItem = (item: PaletteItem) => {
-    const remember = () => {
-      if (trimmedQuery) {
-        useRecentSearchStore.getState().add(trimmedQuery)
-      }
-    }
-    if (item.kind === 'recent') {
-      setQuery(item.query)
-      useRecentSearchStore.getState().add(item.query)
-      inputRef.current?.focus()
-      return
-    }
-    remember()
     if (item.kind === 'song') {
       void usePlayerStore.getState().playSong(item.song, visibleSongs, 'local')
       onClose()
@@ -216,7 +195,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
       role="presentation"
     >
       <div
-        className="w-[600px] max-w-full max-h-[70vh] flex flex-col overflow-hidden rounded-[24px] bg-[var(--surface-1)] border border-[color:var(--hairline)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.85)]"
+        className="theme-overlay w-[600px] max-w-full max-h-[70vh] flex flex-col overflow-hidden rounded-[24px] bg-[var(--surface-1)] border border-[color:var(--hairline)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.85)]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -262,7 +241,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
                 setActiveIndex(0)
                 inputRef.current?.focus()
               }}
-              className="p-1.5 rounded-full text-zinc-500 hover:text-white"
+              className="hit-expand p-1.5 rounded-full text-zinc-500 hover:text-white"
             >
               <X size={14} />
             </button>
@@ -279,23 +258,12 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
           className="flex-1 overflow-y-auto p-2"
         >
           {!trimmedQuery ? (
-            recentSearches.length > 0 ? (
-              <>
-                {sectionTitle('最近搜索')}
-                {flatItems.map((item) =>
-                  item.kind === 'recent'
-                    ? renderRow(item, item.query, undefined, <History size={14} />)
-                    : null
-                )}
-              </>
-            ) : (
-              <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-                <p className="text-[13px] font-medium text-zinc-300">全局搜索</p>
-                <p className="mt-1 text-[11px] text-zinc-600">
-                  输入歌名、专辑、歌手或歌单名，回车播放或跳转；↑↓ 选择，Esc 关闭
-                </p>
-              </div>
-            )
+            <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+              <p className="text-[13px] font-medium text-zinc-300">全局搜索</p>
+              <p className="mt-1 text-[11px] text-zinc-600">
+                输入歌名、专辑、歌手或歌单名，回车播放或跳转；↑↓ 选择，Esc 关闭
+              </p>
+            </div>
           ) : flatItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
               <p className="text-[13px] font-medium text-zinc-300">未找到匹配结果</p>

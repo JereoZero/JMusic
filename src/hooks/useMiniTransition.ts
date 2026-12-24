@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 /** 正常模式与 mini 模式切换时的淡出 / 换层时长，需与 index.css 中的动画时长保持一致 */
-export const MINI_SWAP_MS = 160
+export const MINI_SWAP_MS = 140
 
 export type MiniPhase = 'normal' | 'entering-mini' | 'mini' | 'exiting-mini'
 
@@ -16,11 +16,11 @@ function prefersReducedMotion(): boolean {
 /**
  * mini 模式切换的小动画状态机：
  *
- * 进入 mini：正常界面先淡出缩小（entering-mini）→ 换层并缩窗口 → mini 专辑图弹性落位（mini）
- * 退出 mini：mini 专辑图淡出缩小（exiting-mini）→ 恢复窗口 → 正常界面淡入归位（normal + enteringNormal）
+ * 进入 mini：正常界面先淡出（entering-mini）→ 换层并缩窗口 → mini 专辑图以带回弹的非线性动画落位（mini）
+ * 退出 mini：mini 专辑图淡出（exiting-mini）→ 恢复窗口 → 正常界面以轻微上浮的非线性动画归位（normal + enteringNormal）
  *
  * 窗口尺寸切换只在「旧界面已经淡出」的中点上发生，避免露出半截被裁切的界面；
- * 动画本身全部走 CSS transform / opacity，JS 只负责两个 160ms 的换层定时器。
+ * 动画由 CSS 负责（mini 层弹性缩放 + 淡入，正常层轻位移 + 淡入），JS 只负责两个 140ms 的换层定时器。
  */
 export function useMiniTransition() {
   const [phase, setPhase] = useState<MiniPhase>('normal')

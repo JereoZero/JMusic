@@ -10,6 +10,7 @@ import {
   isThemeId,
   isThemeSelection,
   normalizeHex,
+  ensureReadableAccent,
 } from '../config/themes'
 
 interface ThemeState {
@@ -30,11 +31,8 @@ interface ThemeState {
   getPrimaryColor: () => string
 }
 
-/**
- * 统一的主色取值：预设走表、自定义走 customColor、随专辑走 adaptiveColor。
- * 未知 id（旧版本持久化下来的卡其色 / 雾霾蓝 / 橄榄绿）兜底为默认蓝色，避免抛错。
- */
-export function resolvePrimaryColor(
+/** 未做可读性换算的基础主题色：预设走表、自定义走 customColor、随专辑走 adaptiveColor */
+export function resolveBasePrimaryColor(
   state: Pick<ThemeState, 'currentThemeId' | 'customColor'> & { adaptiveColor?: string | null }
 ): string {
   if (state.currentThemeId === CUSTOM_THEME_ID) {
@@ -48,6 +46,19 @@ export function resolvePrimaryColor(
     return THEMES[state.currentThemeId].primary
   }
   return THEMES[DEFAULT_THEME_ID].primary
+}
+
+/**
+ * 统一的主色取值：过亮的自定义色 / 封面色会压暗到白字可读基线，
+ * 预设色本身满足基线，保持原色。
+ * 未知 id（旧版本持久化下来的卡其色 / 雾霾蓝 / 橄榄绿）兜底为默认蓝色，避免抛错。
+ */
+export function resolvePrimaryColor(
+  state: Pick<ThemeState, 'currentThemeId' | 'customColor'> & {
+    adaptiveColor?: string | null
+  }
+): string {
+  return ensureReadableAccent(resolveBasePrimaryColor(state))
 }
 
 /** 组件里统一用这个选择器订阅主色 */
@@ -84,12 +95,11 @@ export const useThemeStore = create<ThemeState>()(
         const currentThemeId: ThemeSelection = isThemeSelection(saved.currentThemeId)
           ? saved.currentThemeId
           : ADAPTIVE_THEME_ID
+        // 只恢复已知字段：旧版本持久化的 themeBrightness 等废弃字段不再进入状态
         return {
           ...current,
-          ...saved,
           currentThemeId,
           customColor: normalizeHex(saved.customColor) ?? DEFAULT_CUSTOM_COLOR,
-          // 持久化里没有这一项，merge 不能让它被 saved 覆盖成 undefined
           adaptiveColor: current.adaptiveColor,
         }
       },

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { usePlayerStore } from '../playerStore'
+import { setSystemMediaArtwork, usePlayerStore } from '../playerStore'
 import { usePlayQueueStore } from '../playQueueStore'
 import { useLibraryStore } from '../libraryStore'
 import type { Song } from '../../types'
@@ -38,6 +38,7 @@ const { mockApi, handlers, listenMock } = vi.hoisted(() => {
     getLikedSongs: vi.fn(),
     updateMediaControls: vi.fn(),
     clearMediaControls: vi.fn(),
+    setNowPlayingTitle: vi.fn(),
     prepareNextSong: vi.fn(),
     getPlaybackSettings: vi.fn(),
     takePendingOpenFiles: vi.fn(),
@@ -65,6 +66,7 @@ function resetApi() {
   mockApi.getLikedSongs.mockResolvedValue({ songs: [] })
   mockApi.updateMediaControls.mockResolvedValue(undefined)
   mockApi.clearMediaControls.mockResolvedValue(undefined)
+  mockApi.setNowPlayingTitle.mockResolvedValue(undefined)
   mockApi.prepareNextSong.mockResolvedValue(undefined)
   mockApi.getPlaybackSettings.mockResolvedValue({
     gapless: true,
@@ -204,6 +206,30 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     expect(usePlayQueueStore.getState().currentIndex).toBe(1)
     expect(mockApi.addPlayHistory).toHaveBeenCalledWith(a.path, expect.any(Number), true)
     expect(useLibraryStore.getState().playCounts.get(b.path)).toBe(1)
+  })
+
+  it('系统正在播放同步当前专辑封面，切歌不会沿用上一首封面', async () => {
+    const a = createSong()
+    const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3' })
+    await usePlayerStore.getState().playSong(a)
+    mockApi.updateMediaControls.mockClear()
+
+    setSystemMediaArtwork(a.path, 'QUJD')
+    expect(mockApi.updateMediaControls).toHaveBeenLastCalledWith(
+      expect.objectContaining({ artwork_base64: 'QUJD' })
+    )
+
+    await usePlayerStore.getState().playSong(b)
+    expect(mockApi.updateMediaControls.mock.lastCall?.[0].artwork_base64).toBeUndefined()
+
+    setSystemMediaArtwork(b.path, 'REVG')
+    expect(mockApi.updateMediaControls).toHaveBeenLastCalledWith(
+      expect.objectContaining({ artwork_base64: 'REVG' })
+    )
+
+    // 迟到的旧歌封面不得覆盖当前歌
+    setSystemMediaArtwork(a.path, 'QUJD')
+    expect(mockApi.updateMediaControls.mock.lastCall?.[0].artwork_base64).toBe('REVG')
   })
 
   it('open_audio_file 事件播放外部文件', async () => {
