@@ -103,6 +103,38 @@ impl GaplessState {
             scheduled.handle.stop(Tween::default());
         }
     }
+
+    /// 作废预解码/已调度下一首并推进 epoch；保留当前曲目的增益与播放路径。
+    ///
+    /// 用于 seek/ReplayGain 选项刷新/切设备提交等「当前曲目不变、只清下一首计划」
+    /// 的场景（S6-08/S6-13）：这些路径不能在清计划时把 current_gain_db 重置为 0，
+    /// 否则后续 set_volume 会用错误增益计算当前曲目音量。
+    fn clear_pending(&mut self, gapless_epoch: &AtomicU64) {
+        gapless_epoch.fetch_add(1, Ordering::AcqRel);
+        self.stop_scheduled();
+        self.prepared = None;
+        self.request_seq = 0;
+    }
+
+    /// 普通播放切到新曲 / stop 清理全部衔接状态并重置当前曲目增益与路径（S6-08）。
+    fn reset_for_track(
+        &mut self,
+        gapless_epoch: &AtomicU64,
+        playback_path: Option<String>,
+        gain_db: f64,
+    ) {
+        self.clear_pending(gapless_epoch);
+        self.current_gain_db = gain_db;
+        self.current_playback_path = playback_path;
+    }
+
+    /// gapless 已调度下一首提升为当前曲目：继承下一首自己的增益与路径，
+    /// 不能沿用上一首的 ReplayGain（S6-08）。
+    fn apply_promoted_track(&mut self, playback_path: String, gain_db: f64) {
+        self.current_gain_db = gain_db;
+        self.current_playback_path = Some(playback_path);
+        self.prepared = None;
+    }
 }
 
 /// play 提交点的去向判定（纯结果，便于在无音频设备的单测中驱动状态机）。
@@ -551,10 +583,15 @@ impl AudioPlayer {
                     let promoted = {
                         let mut g = gapless.lock().await;
                         g.scheduled.take().map(|scheduled| {
-                            g.current_gain_db = scheduled.gain_db;
-                            g.current_playback_path = Some(scheduled.playback_path);
-                            g.prepared = None;
-                            (scheduled.handle, scheduled.source_path, scheduled.duration)
+                            let ScheduledNext {
+                                source_path,
+                                playback_path,
+                                handle,
+                                duration,
+                                gain_db,
+                            } = scheduled;
+                            g.apply_promoted_track(playback_path, gain_db);
+                            (handle, source_path, duration)
                         })
                     };
                     if let Some((next_handle, source_path, duration)) = promoted {
@@ -681,8 +718,23 @@ impl AudioPlayer {
         })
     }
 
-    pub async fn play(&self, path: &str) -> Result<(), String> {
+    /// 播放新曲，并在领取代数后、等待 play_lock 前同步询问是否应以暂停态启动。
+    ///
+    /// S6-10：命令层解密期间收到 pause 时，把「取出准备态暂停位」的闭包传进来；
+    /// `begin_play()` 先置在途标记，再调用闭包，随后如为暂停立即登记暂停意图。
+    /// 这样 pause_song 无论在闭包前/后到达都有落点：之前置准备位由闭包消费，
+    /// 之后看到在途标记由 `pause()` 登记暂停（与 S6-07 衔接），不存在
+    /// “已取出暂停位但 play 尚未开始”的丢暂停窗口。句柄创建后保持暂停，可 resume。
+    pub(crate) async fn play<F>(&self, path: &str, take_start_paused: F) -> Result<(), String>
+    where
+        F: FnOnce() -> bool + Send,
+    {
         let request_generation = self.play_intent.begin_play();
+        if take_start_paused() {
+            // 同步登记，必须在第一个 await（play_lock）之前完成，避免解码/等待期间
+            // 的 pause/resume 语义与提交判定脱节。
+            self.play_intent.request_pause();
+        }
 
         // 串行化 play 操作，防止快速切歌时并发 play 导致旧音轨泄漏
         let _guard = self.play_lock.lock().await;
@@ -752,15 +804,10 @@ impl AudioPlayer {
         }
         *handle_guard = None;
 
-        // 清理 gapless 计划（旧曲目的预解码/已调度下一首全部作废）
+        // 清理 gapless 计划（旧曲目的预解码/已调度下一首全部作废）并写入新曲增益
         {
             let mut g = self.gapless.lock().await;
-            self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
-            g.stop_scheduled();
-            g.prepared = None;
-            g.request_seq = 0;
-            g.current_gain_db = gain_db;
-            g.current_playback_path = Some(path.to_string());
+            g.reset_for_track(&self.gapless_epoch, Some(path.to_string()), gain_db);
         }
 
         // 播放新音轨：启动时没有音频设备（声卡驱动未就绪 / 蓝牙耳机未连接）则懒初始化默认输出
@@ -1076,12 +1123,7 @@ impl AudioPlayer {
             *handle_guard = None;
 
             let mut g = self.gapless.lock().await;
-            self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
-            g.stop_scheduled();
-            g.prepared = None;
-            g.request_seq = 0;
-            g.current_gain_db = 0.0;
-            g.current_playback_path = None;
+            g.reset_for_track(&self.gapless_epoch, None, 0.0);
         }
 
         let mut st = self.state.write().await;
@@ -1094,20 +1136,21 @@ impl AudioPlayer {
     }
 
     pub async fn seek(&self, time: f64) -> Result<(), String> {
-        let mut handle_guard = self.handle.lock().await;
+        // S6-10：先等 play_lock（与 play/stop 相同的 play_lock → handle 加锁顺序），
+        // 避免解码新曲期间把 seek 落到底层旧 handle/旧进度上，随后被新曲提交覆盖；
+        // 等 play 提交后这里的 handle 就是新曲，seek 才会真正作用到目标曲目。
+        let (_play_guard, mut handle_guard) =
+            lock_play_and_handle(&self.play_lock, &self.handle).await;
         if let Some(ref mut h) = *handle_guard {
             h.seek_to(time);
-            // 进度基准改变，已调度/预解码的下一首时间不再准确 → 作废，由前端重新 prepare
+            // 进度基准改变，已调度/预解码的下一首时间不再准确 → 作废，由前端重新 prepare；
+            // 当前曲目的 ReplayGain 与路径保持不变。
             {
                 let mut g = self.gapless.lock().await;
-                self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
-                g.stop_scheduled();
-                g.prepared = None;
-                g.request_seq = 0;
+                g.clear_pending(&self.gapless_epoch);
             }
 
-            let mut st = self.state.write().await;
-            st.position = time;
+            self.state.write().await.position = time;
 
             info!("Seeked to {:.1}s", time);
         }
@@ -1267,8 +1310,6 @@ impl AudioPlayer {
                 &self.handle,
                 &self.gapless,
                 &self.state,
-                &self.play_intent,
-                &self.gapless_epoch,
                 |path| async move {
                     tokio::task::spawn_blocking(
                         move || -> Result<(StreamingSoundData<DsdDecoderError>, Option<f64>), String> {
@@ -1293,7 +1334,7 @@ impl AudioPlayer {
             let snapshot_path = prepared.as_ref().map(|(path, _)| path.clone());
             let _play_guard = self.play_lock.lock().await;
             let mut handle_guard = self.handle.lock().await;
-            let g = self.gapless.lock().await;
+            let mut g = self.gapless.lock().await;
 
             let (prev_state, volume, state_position) = {
                 let st = self.state.read().await;
@@ -1316,6 +1357,10 @@ impl AudioPlayer {
                 continue;
             }
 
+            // S6-10：解码成功且目标曲目未变化后才清理 gapless 计划并推进 epoch；
+            // 解码失败直接提前返回时，原曲目的预解码/已调度下一首保持有效。
+            self.play_intent.clear_pause_if_idle();
+            g.clear_pending(&self.gapless_epoch);
             let position = handle_guard
                 .as_ref()
                 .map(|h| h.position())
@@ -1401,10 +1446,7 @@ where
         let _play_guard = play_lock.lock().await;
         let _handle_guard = handle_lock.lock().await;
         let mut g = gapless.lock().await;
-        gapless_epoch.fetch_add(1, Ordering::AcqRel);
-        g.stop_scheduled();
-        g.prepared = None;
-        g.request_seq = 0;
+        g.clear_pending(gapless_epoch);
         g.current_playback_path.clone()
     };
 
@@ -1433,16 +1475,15 @@ where
     true
 }
 
-/// 切换输出设备前的快照与源曲目解码：清空 gapless、记录目标路径后释放全部播放锁，
-/// 在锁外执行 decode（S6-13）。
-#[allow(clippy::too_many_arguments)]
+/// 切换输出设备前的快照与源曲目解码：记录目标路径后释放全部播放锁，在锁外执行
+/// decode（S6-13）。此阶段**不修改** gapless 槽位与 epoch；只有解码成功且提交
+/// 目标仍一致时才在提交锁内清理，避免解码失败提前返回时把原 gapless 预排作废
+/// （S6-10）。
 async fn prepare_device_switch_playback<H, T, D, Fut>(
     play_lock: &Mutex<()>,
     handle_lock: &Mutex<Option<H>>,
     gapless: &Mutex<GaplessState>,
     state: &RwLock<PlayerState>,
-    play_intent: &PlayIntent,
-    gapless_epoch: &AtomicU64,
     decode: D,
 ) -> Result<Option<(String, T)>, String>
 where
@@ -1452,15 +1493,7 @@ where
     let target_path = {
         let _play_guard = play_lock.lock().await;
         let _handle_guard = handle_lock.lock().await;
-        let mut g = gapless.lock().await;
-        // 仅清除稳定态遗留的暂停意图；若已有新 play 领取代数并在排队等锁，
-        // 它的暂停意图属于新曲，必须保留（S6-07）。
-        play_intent.clear_pause_if_idle();
-        gapless_epoch.fetch_add(1, Ordering::AcqRel);
-        g.stop_scheduled();
-        g.prepared = None;
-        g.request_seq = 0;
-
+        let g = gapless.lock().await;
         let playback_state = state.read().await.state;
         if playback_state == PlaybackState::Stopped {
             None
@@ -1476,6 +1509,21 @@ where
         }
         None => Ok(None),
     }
+}
+
+/// seek 的统一加锁入口：固定 `play_lock → handle` 顺序（与 play/stop/选项刷新/
+/// 切设备一致），确保解码新曲期间到达的 seek 会等提交完成后再作用于新 handle，
+/// 而不是落到底层旧 handle 后被覆盖（S6-10）。
+async fn lock_play_and_handle<'a, H>(
+    play_lock: &'a Mutex<()>,
+    handle_lock: &'a Mutex<Option<H>>,
+) -> (
+    tokio::sync::MutexGuard<'a, ()>,
+    tokio::sync::MutexGuard<'a, Option<H>>,
+) {
+    let play_guard = play_lock.lock().await;
+    let handle_guard = handle_lock.lock().await;
+    (play_guard, handle_guard)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2136,9 +2184,10 @@ mod tests {
     async fn device_switch_decode_runs_outside_playback_locks() {
         let play_lock = Arc::new(Mutex::new(()));
         let handle = Arc::new(Mutex::new(Some(7u32)));
-        let gapless = Arc::new(Mutex::new(test_gapless_with_path(Some("current.flac"))));
+        let mut initial_gapless = test_gapless_with_path(Some("current.flac"));
+        initial_gapless.request_seq = 7;
+        let gapless = Arc::new(Mutex::new(initial_gapless));
         let state = Arc::new(RwLock::new(test_player_state(PlaybackState::Playing, 0.6)));
-        let intent = Arc::new(PlayIntent::default());
         let epoch = Arc::new(AtomicU64::new(3));
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
@@ -2147,16 +2196,12 @@ mod tests {
         let handle_t = handle.clone();
         let gapless_t = gapless.clone();
         let state_t = state.clone();
-        let intent_t = intent.clone();
-        let epoch_t = epoch.clone();
         let task = tokio::spawn(async move {
             prepare_device_switch_playback(
                 &play_lock_t,
                 &handle_t,
                 &gapless_t,
                 &state_t,
-                &intent_t,
-                &epoch_t,
                 move |path| async move {
                     assert_eq!(path, "current.flac");
                     let _ = started_tx.send(());
@@ -2185,15 +2230,20 @@ mod tests {
             gapless.try_lock().is_ok(),
             "gapless lock must not be held during device-switch decode"
         );
+        // S6-10：准备阶段不改 gapless；只有提交且目标未变时才清理/推进 epoch。
         let g = gapless.lock().await;
-        assert!(g.prepared.is_none());
+        assert_eq!(g.request_seq, 7);
         assert_eq!(g.current_playback_path.as_deref(), Some("current.flac"));
         drop(g);
+        assert_eq!(epoch.load(Ordering::Acquire), 3);
 
         release_tx.send(()).unwrap();
         let prepared = task.await.unwrap().unwrap();
         assert_eq!(prepared, Some(("current.flac".to_string(), 42u32)));
-        assert_eq!(epoch.load(Ordering::Acquire), 4);
+        let g = gapless.lock().await;
+        assert_eq!(g.request_seq, 7);
+        drop(g);
+        assert_eq!(epoch.load(Ordering::Acquire), 3);
     }
 
     #[tokio::test]
@@ -2202,21 +2252,176 @@ mod tests {
         let handle = Mutex::new(Some(7u32));
         let gapless = Mutex::new(test_gapless_with_path(Some("stale.flac")));
         let state = RwLock::new(test_player_state(PlaybackState::Stopped, 0.6));
-        let intent = PlayIntent::default();
-        let epoch = AtomicU64::new(9);
+        // 解码闭包不会被调用（调用即报错）；gapless 留到提交阶段再清理。
         let prepared = prepare_device_switch_playback(
             &play_lock,
             &handle,
             &gapless,
             &state,
-            &intent,
-            &epoch,
             |_path| async move { Err::<u32, String>("must not decode".to_string()) },
         )
         .await
         .unwrap();
         assert_eq!(prepared, None);
-        assert_eq!(epoch.load(Ordering::Acquire), 10);
-        assert!(gapless.lock().await.prepared.is_none());
+    }
+
+    /// 生成一个极小的有效 PCM WAV（8kHz/8-bit/mono，0.01s），用于构造
+    /// StreamingSoundData 以测试切设备解码失败时 gapless 预排不被破坏。
+    fn create_tiny_wav() -> tempfile::NamedTempFile {
+        use std::io::Write;
+        const SAMPLE_RATE: u32 = 8_000;
+        const DATA_LEN: u32 = 80; // 10ms
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"RIFF");
+        buf.extend_from_slice(&(36 + DATA_LEN).to_le_bytes());
+        buf.extend_from_slice(b"WAVE");
+        buf.extend_from_slice(b"fmt ");
+        buf.extend_from_slice(&16u32.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        buf.extend_from_slice(&1u16.to_le_bytes()); // mono
+        buf.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
+        buf.extend_from_slice(&SAMPLE_RATE.to_le_bytes()); // byte rate (8-bit mono)
+        buf.extend_from_slice(&1u16.to_le_bytes()); // block align
+        buf.extend_from_slice(&8u16.to_le_bytes()); // bits per sample
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&DATA_LEN.to_le_bytes());
+        buf.resize(buf.len() + DATA_LEN as usize, 0x80);
+        let mut tmp = tempfile::NamedTempFile::new().expect("create temp wav");
+        tmp.write_all(&buf).expect("write wav");
+        tmp.flush().expect("flush wav");
+        tmp
+    }
+
+    #[tokio::test]
+    async fn seek_lock_waits_for_inflight_play_without_holding_handle() {
+        // S6-10：seek 先等 play_lock；等待期间不能抢先用 handle 锁，
+        // 否则 pause/resume/进度轮询会被 seek 堵住，且 seek 会落到底层旧 handle。
+        let play_lock = Arc::new(Mutex::new(()));
+        let handle = Arc::new(Mutex::new(Some(5u32)));
+        let play_lock_t = play_lock.clone();
+        let handle_t = handle.clone();
+
+        let held_play = play_lock.lock().await; // 模拟 play 解码持有 play_lock
+        let task = tokio::spawn(async move {
+            let (_play_guard, handle_guard) = lock_play_and_handle(&play_lock_t, &handle_t).await;
+            let value = *handle_guard;
+            drop(handle_guard);
+            drop(_play_guard);
+            value
+        });
+        tokio::task::yield_now().await;
+
+        assert!(
+            handle.try_lock().is_ok(),
+            "seek must wait on play_lock before touching the handle lock"
+        );
+        assert!(!task.is_finished());
+        drop(held_play);
+        assert_eq!(task.await.unwrap(), Some(5));
+    }
+
+    #[tokio::test]
+    async fn device_switch_decode_failure_preserves_gapless_plan() {
+        // S6-10：切设备在锁外解码失败时，原曲目的 gapless 预解码、请求序号、
+        // epoch 与当前增益/路径都必须原样保留。
+        let wav = create_tiny_wav();
+        let decoder =
+            DsdDecoder::new(wav.path().to_str().expect("utf8 path")).expect("tiny wav decodes");
+        let sound = StreamingSoundData::from_decoder(decoder);
+        let mut initial = test_gapless_with_path(Some("current.flac"));
+        initial.request_seq = 7;
+        initial.current_gain_db = -2.5;
+        initial.prepared = Some(PreparedNext {
+            source_path: "next.flac".to_string(),
+            playback_path: "next.wav".to_string(),
+            sound,
+            duration: Some(0.01),
+            gain_db: -5.0,
+        });
+        let play_lock = Mutex::new(());
+        let handle = Mutex::new(Some(7u32));
+        let gapless = Mutex::new(initial);
+        let state = RwLock::new(test_player_state(PlaybackState::Playing, 0.6));
+        let epoch = AtomicU64::new(3);
+
+        let result = prepare_device_switch_playback(
+            &play_lock,
+            &handle,
+            &gapless,
+            &state,
+            |_path| async move { Err::<u32, String>("decode failed".to_string()) },
+        )
+        .await;
+        assert_eq!(result, Err("decode failed".to_string()));
+        let g = gapless.lock().await;
+        assert_eq!(g.request_seq, 7);
+        assert!(g.prepared.is_some());
+        assert_eq!(g.current_gain_db, -2.5);
+        assert_eq!(g.current_playback_path.as_deref(), Some("current.flac"));
+        assert_eq!(epoch.load(Ordering::Acquire), 3);
+    }
+
+    // ===== S6-08：ReplayGain / gapless / 普播衔接与切换边界 =====
+
+    #[test]
+    fn ordinary_play_clears_pending_gapless_and_sets_new_track_gain() {
+        let epoch = AtomicU64::new(4);
+        let mut g = test_gapless_with_path(Some("old.flac"));
+        g.current_gain_db = -9.0;
+        g.request_seq = 7;
+
+        g.reset_for_track(&epoch, Some("new.flac".to_string()), -6.5);
+
+        assert_eq!(g.request_seq, 0);
+        assert!(g.prepared.is_none());
+        assert_eq!(g.current_gain_db, -6.5);
+        assert_eq!(g.current_playback_path.as_deref(), Some("new.flac"));
+        assert_eq!(epoch.load(Ordering::Acquire), 5);
+    }
+
+    #[test]
+    fn stop_resets_current_gain_and_playback_path() {
+        let epoch = AtomicU64::new(2);
+        let mut g = test_gapless_with_path(Some("song.flac"));
+        g.current_gain_db = -7.25;
+        g.request_seq = 3;
+
+        g.reset_for_track(&epoch, None, 0.0);
+
+        assert_eq!(g.request_seq, 0);
+        assert!(g.prepared.is_none());
+        assert_eq!(g.current_gain_db, 0.0);
+        assert_eq!(g.current_playback_path, None);
+        assert_eq!(epoch.load(Ordering::Acquire), 3);
+    }
+
+    #[test]
+    fn seek_invalidation_keeps_current_gain_and_path() {
+        // seek/选项刷新只清下一首计划，不得把当前曲目 ReplayGain 清零，
+        // 否则 set_volume 会按 0 dB 错误计算当前曲目音量。
+        let epoch = AtomicU64::new(3);
+        let mut g = test_gapless_with_path(Some("song.flac"));
+        g.current_gain_db = -7.25;
+        g.request_seq = 5;
+
+        g.clear_pending(&epoch);
+
+        assert_eq!(g.request_seq, 0);
+        assert!(g.prepared.is_none());
+        assert_eq!(g.current_gain_db, -7.25);
+        assert_eq!(g.current_playback_path.as_deref(), Some("song.flac"));
+        assert_eq!(epoch.load(Ordering::Acquire), 4);
+    }
+
+    #[test]
+    fn gapless_promotion_inherits_scheduled_track_gain() {
+        let mut g = test_gapless_with_path(Some("song-a.flac"));
+        g.current_gain_db = -9.0;
+
+        g.apply_promoted_track("song-b.flac".to_string(), -2.5);
+
+        assert_eq!(g.current_gain_db, -2.5);
+        assert_eq!(g.current_playback_path.as_deref(), Some("song-b.flac"));
+        assert!(g.prepared.is_none());
     }
 }

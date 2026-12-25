@@ -608,6 +608,32 @@ mod tests {
     }
 
     #[test]
+    fn dsd_pcm_track_switch_and_seek_reset_state_independently() {
+        // S6-08：DSD ↔ 普通 PCM 切歌时两个解码器状态互不影响；DSD 解码后再
+        // seek 必须清空内部缓冲，再解码仍返回有效帧（不残留旧 packet）。
+        let dsf = create_test_dsf_with(4, 0xAA);
+        let mut dsd = DsdDecoder::new(dsf.path().to_str().expect("utf8 path")).expect("open dsf");
+        assert_eq!(dsd.sample_rate(), DSD_PCM_OUTPUT_RATE);
+        assert_eq!(dsd.num_frames(), 4096);
+
+        let first = dsd.decode().expect("first dsd decode failed");
+        assert_eq!(first.len(), 1024);
+
+        // 模拟切到普通 PCM 曲目：独立解码器，不影响 DSD 解码器状态。
+        let wav = create_test_wav(1);
+        let mut pcm =
+            DsdDecoder::new(wav.path().to_str().expect("utf8 path")).expect("open wav after dsd");
+        assert_eq!(pcm.sample_rate(), 44_100);
+        assert!(!pcm.decode().expect("pcm decode failed").is_empty());
+
+        // 切回 DSD 并 seek：帧索引按抽取比/声道/DSF 块大小换算，缓冲重置后可继续解码。
+        assert_eq!(dsd.seek(1024).expect("dsd seek after decode failed"), 1024);
+        assert_eq!(dsd.sample_rate(), DSD_PCM_OUTPUT_RATE);
+        let after_seek = dsd.decode().expect("decode after seek failed");
+        assert_eq!(after_seek.len(), 1024);
+    }
+
+    #[test]
     fn kira_streaming_sound_data_accepts_dsd_decoder() {
         use kira::sound::streaming::StreamingSoundData;
 
