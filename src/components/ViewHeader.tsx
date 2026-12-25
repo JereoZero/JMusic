@@ -68,14 +68,14 @@ function ViewHeader({
       className="view-header window-controls-safe px-6 h-[72px] flex items-center justify-between gap-4 hairline-b flex-shrink-0"
       data-drag-region
     >
-      <div className="flex items-center gap-4 min-w-0 flex-1">
-        <div className="flex items-baseline gap-3 min-w-0">
+      <div className="view-header-left flex items-center gap-4 min-w-0 flex-1">
+        <div className="view-header-title-group flex items-baseline gap-3 min-w-0">
           <h2 className="view-header-title text-[26px] font-bold text-white tracking-[-0.03em] leading-none truncate">
             {title}
           </h2>
           {count !== undefined && (
             <span
-              className="text-[12px] font-medium text-zinc-500 tabular-nums leading-none whitespace-nowrap"
+              className="view-header-count text-[12px] font-medium text-zinc-500 tabular-nums leading-none whitespace-nowrap"
               data-testid="view-header-count"
             >
               {searchValue.trim() && totalCount !== undefined
@@ -93,7 +93,7 @@ function ViewHeader({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="view-header-right flex items-center gap-2 flex-shrink-0">
         {actions}
         {onLocateCurrent && <NowPlayingButton onClick={onLocateCurrent} tooltip={locateTooltip} />}
         {onRefresh && (
