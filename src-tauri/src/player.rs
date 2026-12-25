@@ -120,47 +120,199 @@ pub(crate) enum PlayCommit {
 ///
 /// - `generation`：play / stop 递增，用于作废 decoder 创建期间过期的 play 请求；
 /// - `pause_pending`：play 加载 / 解码期间收到 pause 时登记暂停意图，commit 时按
-///   Paused 落定，避免在途 play 完成后把状态覆盖回 Playing（#213）。
+///   Paused 落定，避免在途 play 完成后把状态覆盖回 Playing（#213）；
+/// - `play_in_flight`：当前代数是否仍有 play 请求未完成提交/失败回滚。pause 在
+///   handle 为 None 且 state 已是 Stopped（首次播放）时，靠它判断是否需要登记
+///   暂停意图；输出设备切换也只清除 idle 时的遗留暂停位（S6-07）。
+///
+/// 三个字段打包在同一个 `AtomicU64` 里（高 62 位代数、bit1 在途标记、bit0 暂停
+/// 意图），这样「作废当前代数的等待中 play 并清暂停/在途位」可以由一次 CAS
+/// 原子完成，不会误清后来新 play / pause 登记的状态（#213 遗留，S6-05/S6-07）。
+const PAUSE_PENDING_BIT: u64 = 1;
+const PLAY_IN_FLIGHT_BIT: u64 = 2;
+const GENERATION_STEP: u64 = 4;
+const GENERATION_SHIFT: u32 = 2;
+
 #[derive(Default)]
 struct PlayIntent {
-    generation: AtomicU64,
-    pause_pending: AtomicBool,
+    packed: AtomicU64,
 }
 
 impl PlayIntent {
-    /// 新的主动播放请求：领取新代数，并清除上一轮遗留的暂停意图
+    /// 新的主动播放请求：领取新代数，标记在途，并清除上一轮遗留的暂停意图
     /// （用户明确选择播放，覆盖此前的暂停意图）。
     fn begin_play(&self) -> u64 {
-        self.pause_pending.store(false, Ordering::Release);
-        self.generation.fetch_add(1, Ordering::AcqRel) + 1
+        let previous = self
+            .packed
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+                Some(
+                    ((value & !PAUSE_PENDING_BIT) | PLAY_IN_FLIGHT_BIT)
+                        .wrapping_add(GENERATION_STEP),
+                )
+            })
+            .expect("update closure always returns Some");
+        (previous >> GENERATION_SHIFT) + 1
     }
 
-    /// 在无活动句柄时收到 pause：登记暂停意图，等待在途 play 提交时按 Paused 落定。
+    /// 在加载/旧 handle 仍在时收到 pause：登记暂停意图，等待在途 play 提交时按
+    /// Paused 落定。
     fn request_pause(&self) {
-        self.pause_pending.store(true, Ordering::Release);
+        self.packed.fetch_or(PAUSE_PENDING_BIT, Ordering::Release);
     }
 
-    /// 暂停意图已被消费（提交为 Paused）或被明确操作清除。
+    /// 暂停意图已被消费或被明确操作清除。
     fn clear_pause(&self) {
-        self.pause_pending.store(false, Ordering::Release);
+        self.packed.fetch_and(!PAUSE_PENDING_BIT, Ordering::Release);
     }
 
-    /// stop / 终态操作：作废所有在途 play 并清除暂停意图。
+    /// 仅在无在途 play 时清除遗留暂停意图。输出设备切换用：在途 play 的暂停意图
+    /// 属于新曲，不能被切设备流程误清（S6-07）。
+    fn clear_pause_if_idle(&self) {
+        let mut current = self.packed.load(Ordering::Acquire);
+        loop {
+            if current & PLAY_IN_FLIGHT_BIT != 0 {
+                return;
+            }
+            let next = current & !PAUSE_PENDING_BIT;
+            if next == current {
+                return;
+            }
+            match self.packed.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    fn is_in_flight(&self) -> bool {
+        self.packed.load(Ordering::Acquire) & PLAY_IN_FLIGHT_BIT != 0
+    }
+
+    /// stop / 终态操作：作废所有在途 play 并清除暂停意图与在途标记。
     fn supersede(&self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
-        self.pause_pending.store(false, Ordering::Release);
+        let _ = self
+            .packed
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+                Some(
+                    (value & !(PAUSE_PENDING_BIT | PLAY_IN_FLIGHT_BIT))
+                        .wrapping_add(GENERATION_STEP),
+                )
+            });
+    }
+
+    /// 提交前失败（解码失败 / join 失败 / 输出设备不可用等）时清理本请求的暂停
+    /// 意图与在途标记。
+    ///
+    /// 只清理**仍然属于该代数**的状态：若期间已有新 play 或 stop 推进代数，
+    /// 必须不碰新代数的状态，避免旧请求迟到返回时把新请求刚登记的状态抹掉。
+    fn abort_inflight(&self, generation: u64) {
+        let mut current = self.packed.load(Ordering::Acquire);
+        loop {
+            if (current >> GENERATION_SHIFT) != generation {
+                return;
+            }
+            let next = current & !(PAUSE_PENDING_BIT | PLAY_IN_FLIGHT_BIT);
+            match self.packed.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    /// Play 提交：原子确认代数未过期并清除在途标记；代数已过期返回 false。
+    fn finish_play(&self, generation: u64) -> bool {
+        let mut current = self.packed.load(Ordering::Acquire);
+        loop {
+            if (current >> GENERATION_SHIFT) != generation {
+                return false;
+            }
+            let next = current & !PLAY_IN_FLIGHT_BIT;
+            if next == current {
+                return true;
+            }
+            match self.packed.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return true,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    /// Paused 提交：原子确认代数未过期，并同时消费暂停意图与在途标记；
+    /// 代数已过期返回 false。不能拆成 superseded + clear_pause 两步，
+    /// 否则新 play 在这两步之间登记的暂停意图会被旧请求误清（S6-07）。
+    fn consume_paused(&self, generation: u64) -> bool {
+        let mut current = self.packed.load(Ordering::Acquire);
+        loop {
+            if (current >> GENERATION_SHIFT) != generation {
+                return false;
+            }
+            let next = current & !(PAUSE_PENDING_BIT | PLAY_IN_FLIGHT_BIT);
+            match self.packed.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return true,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    /// 在途 play 期间收到 resume：原子清除暂停意图（不结束在途标记），让 play
+    /// 继续按 Play 提交。没有在途 play 时返回 false，交由稳定态逻辑处理。
+    fn resume_inflight(&self) -> bool {
+        let mut current = self.packed.load(Ordering::Acquire);
+        loop {
+            if current & PLAY_IN_FLIGHT_BIT == 0 {
+                return false;
+            }
+            let next = current & !PAUSE_PENDING_BIT;
+            if next == current {
+                return true;
+            }
+            match self.packed.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return true,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    fn generation(&self) -> u64 {
+        self.packed.load(Ordering::Acquire) >> GENERATION_SHIFT
     }
 
     fn superseded(&self, generation: u64) -> bool {
-        self.generation.load(Ordering::Acquire) != generation
+        self.generation() != generation
     }
 
     /// 提交点判定：代数不符 → Abort；否则按暂停意图决定 Play / Paused。
     fn commit_decision(&self, generation: u64) -> PlayCommit {
+        let value = self.packed.load(Ordering::Acquire);
         decide_play_commit(
-            self.generation.load(Ordering::Acquire),
+            value >> GENERATION_SHIFT,
             generation,
-            self.pause_pending.load(Ordering::Acquire),
+            value & PAUSE_PENDING_BIT != 0,
         )
     }
 }
@@ -546,7 +698,7 @@ impl AudioPlayer {
         // 在阻塞线程中创建 decoder（文件 I/O + symphonia probe），同时读取 ReplayGain 标签
         let path_owned = path.to_string();
         let gain_mode = self.replay_gain_mode();
-        let (decoder, gain_db) = tokio::task::spawn_blocking(move || {
+        let decoded = tokio::task::spawn_blocking(move || {
             let decoder = DsdDecoder::new(&path_owned).map_err(|e| e.to_string())?;
             let gain = if gain_mode == ReplayGainMode::Off {
                 0.0
@@ -555,8 +707,22 @@ impl AudioPlayer {
             };
             Ok::<_, String>((decoder, gain))
         })
-        .await
-        .map_err(|e| format!("Join error: {}", e))??;
+        .await;
+        let (decoder, gain_db) = match decoded {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => {
+                // 解码失败发生在提交判定前：消费本请求可能登记的暂停意图，
+                // 避免 pause_pending 残留到后续流程（S6-05）。
+                self.play_intent.abort_inflight(request_generation);
+                self.revert_deferred_state_if_no_handle().await;
+                return Err(error);
+            }
+            Err(error) => {
+                self.play_intent.abort_inflight(request_generation);
+                self.revert_deferred_state_if_no_handle().await;
+                return Err(format!("Join error: {}", error));
+            }
+        };
 
         let sample_rate = decoder.sample_rate();
         let num_frames = decoder.num_frames();
@@ -616,6 +782,7 @@ impl AudioPlayer {
             match built {
                 Ok(manager) => *manager_guard = Some(manager),
                 Err(msg) => {
+                    self.play_intent.abort_inflight(request_generation);
                     drop(manager_guard);
                     drop(handle_guard);
                     {
@@ -641,11 +808,18 @@ impl AudioPlayer {
         }
         let play_result = match manager_guard.as_mut() {
             Some(manager) => manager.play(sound_data),
-            None => return Err("音频输出设备不可用".to_string()),
+            None => {
+                self.play_intent.abort_inflight(request_generation);
+                drop(manager_guard);
+                drop(handle_guard);
+                self.revert_deferred_state_if_no_handle().await;
+                return Err("音频输出设备不可用".to_string());
+            }
         };
         let mut new_handle = match play_result {
             Ok(handle) => handle,
             Err(e) => {
+                self.play_intent.abort_inflight(request_generation);
                 let msg = e.to_string();
                 // manager.play() 失败：上面已把 handle 清空，但 state 仍停留在上一首的
                 // Playing/Paused。必须显式回滚到终态 Stopped 并清空 position/duration，
@@ -686,15 +860,17 @@ impl AudioPlayer {
         }
         *handle_guard = Some(new_handle);
         drop(manager_guard);
-        drop(handle_guard);
 
+        // 提交判定与 state 落盘期间继续持有 handle 锁（S6-07）：否则 seek /
+        // resume / pause 可能插进「新 handle 已登记但 state 仍属于上一首」的窗口，
+        // 出现 seek 位置被旧请求写回 0、resume 被随后写入的 Paused 覆盖等问题。
         match commit {
             PlayCommit::Abort => {
-                let mut handle_guard = self.handle.lock().await;
                 if let Some(ref mut h) = *handle_guard {
                     h.stop(Tween::default());
                 }
                 *handle_guard = None;
+                drop(handle_guard);
                 info!(
                     "Play request cancelled before state update: {}",
                     file_name_for_log(path)
@@ -702,22 +878,27 @@ impl AudioPlayer {
                 Err("Play request cancelled".to_string())
             }
             PlayCommit::Paused => {
-                // 提交前再核对一次：stop / 切歌可能在取出决策句柄后并发介入。
-                if self.play_intent.superseded(request_generation) {
-                    let mut handle_guard = self.handle.lock().await;
+                // 原子核对代数并同时消费暂停意图/在途标记：新 play 若已抢先在
+                // 本请求提交前登记了自己的暂停意图，这里不能误清（S6-07）。
+                if !self.play_intent.consume_paused(request_generation) {
                     if let Some(ref mut h) = *handle_guard {
                         h.stop(Tween::default());
                     }
                     *handle_guard = None;
+                    drop(handle_guard);
+                    info!(
+                        "Play request cancelled before paused state update: {}",
+                        file_name_for_log(path)
+                    );
                     return Err("Play request cancelled".to_string());
                 }
-                self.play_intent.clear_pause();
                 {
                     let mut st = self.state.write().await;
                     st.state = PlaybackState::Paused;
                     st.position = 0.0;
                     st.duration = duration;
                 }
+                drop(handle_guard);
                 info!(
                     "Play committed as paused: {} (duration: {:?}s, replay_gain: {:.2}dB)",
                     file_name_for_log(path),
@@ -737,13 +918,27 @@ impl AudioPlayer {
                 Ok(())
             }
             PlayCommit::Play => {
-                // 更新 state
+                // 原子核对代数并清除在途标记；若 stop / 新 play 已在提交前推进
+                // 代数，丢弃本次句柄，避免短暂覆盖新请求的状态（S6-07）。
+                if !self.play_intent.finish_play(request_generation) {
+                    if let Some(ref mut h) = *handle_guard {
+                        h.stop(Tween::default());
+                    }
+                    *handle_guard = None;
+                    drop(handle_guard);
+                    info!(
+                        "Play request cancelled before playing state update: {}",
+                        file_name_for_log(path)
+                    );
+                    return Err("Play request cancelled".to_string());
+                }
                 {
                     let mut st = self.state.write().await;
                     st.state = PlaybackState::Playing;
                     st.position = 0.0;
                     st.duration = duration;
                 }
+                drop(handle_guard);
 
                 info!(
                     "Playing: {} (duration: {:?}s, replay_gain: {:.2}dB)",
@@ -768,9 +963,32 @@ impl AudioPlayer {
         }
     }
 
+    /// 在途 play 在登记新 handle 之前失败时，若 state 曾被延迟 pause/resume 写成
+    /// Paused/Playing 而当前仍无句柄，则回滚到 Stopped，避免留下无法 resume 的幽灵态。
+    async fn revert_deferred_state_if_no_handle(&self) {
+        let handle_guard = self.handle.lock().await;
+        if handle_guard.is_none() {
+            let mut st = self.state.write().await;
+            if st.state != PlaybackState::Stopped {
+                st.state = PlaybackState::Stopped;
+                st.position = 0.0;
+                st.duration = None;
+            }
+        }
+    }
+
     pub async fn pause(&self) -> Result<(), String> {
         let mut handle_guard = self.handle.lock().await;
         if let Some(ref mut h) = *handle_guard {
+            // #213 延伸（S6-07）：在途 play 解码新曲时旧 handle 仍然存在。
+            // 此处的 pause 可能是针对新曲加载的暂停请求，必须登记暂停意图；
+            // 若只暂停旧 handle 并清除意图，在途 play 会在提交点判定为 Play，
+            // 把这次暂停覆盖回 Playing。稳定态暂停则清除遗留意图，避免影响下次提交。
+            if self.play_intent.is_in_flight() {
+                self.play_intent.request_pause();
+            } else {
+                self.play_intent.clear_pause();
+            }
             h.pause(Tween::default());
             let position = h.position();
 
@@ -780,8 +998,6 @@ impl AudioPlayer {
                 let mut g = self.gapless.lock().await;
                 g.stop_scheduled();
             }
-
-            self.play_intent.clear_pause();
 
             let mut st = self.state.write().await;
             st.state = PlaybackState::Paused;
@@ -794,7 +1010,9 @@ impl AudioPlayer {
             // 最终处于可 resume 的暂停态，不会再被 play 覆盖回 Playing。
             // 若已是终态 Stopped（上一首自然结束），不登记暂停意图。
             let mut st = self.state.write().await;
-            if st.state != PlaybackState::Stopped {
+            // 首次播放加载期间 state 仍是 Stopped：必须结合在途标记判断，
+            // 否则 pause 被当作「上一首自然结束后的无效暂停」而忽略（S6-07）。
+            if st.state != PlaybackState::Stopped || self.play_intent.is_in_flight() {
                 self.play_intent.request_pause();
                 st.state = PlaybackState::Paused;
                 info!("Pause requested (no handle, deferred)");
@@ -827,6 +1045,14 @@ impl AudioPlayer {
             let current_state = self.state.read().await.state;
             if current_state == PlaybackState::Stopped {
                 info!("Resume: track already finished, ignoring");
+                return Ok(());
+            }
+            // 在途 play 加载期间先 pause 再 resume（尚未登记句柄）：
+            // 原子清除暂停意图，让本次 play 按 Play 提交（S6-07）。
+            if self.play_intent.resume_inflight() {
+                let mut st = self.state.write().await;
+                st.state = PlaybackState::Playing;
+                info!("Resume accepted while play in flight");
                 return Ok(());
             }
             // 真正的 handle 丢失（音频输出流故障）
@@ -1051,8 +1277,9 @@ impl AudioPlayer {
         let mut handle_guard = self.handle.lock().await;
         let mut g = self.gapless.lock().await;
 
-        // 切设备在 play_lock 内串行执行，无在途 play；清除遗留的暂停意图
-        self.play_intent.clear_pause();
+        // 仅清除稳定态遗留的暂停意图；若已有新 play 领取代数并在排队等锁，
+        // 它的暂停意图属于新曲，必须保留（S6-07）。
+        self.play_intent.clear_pause_if_idle();
         self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
         g.stop_scheduled();
         g.prepared = None;
@@ -1290,6 +1517,125 @@ mod tests {
         assert_eq!(decide_play_commit(2, 1, true), PlayCommit::Abort);
     }
 
+    #[test]
+    fn abort_inflight_consumes_pause_pending_for_same_generation() {
+        // 解码/设备初始化失败发生在提交判定前：本请求的暂停意图必须被消费，
+        // 不能残留到后续（S6-05）。
+        let intent = PlayIntent::default();
+        let gen = intent.begin_play();
+        intent.request_pause();
+        intent.abort_inflight(gen);
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Play);
+        // 重复清理幂等
+        intent.abort_inflight(gen);
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Play);
+    }
+
+    #[test]
+    fn abort_inflight_does_not_touch_newer_generation_pause_intent() {
+        // 旧请求迟到失败时，新 play 已领取新代数并登记了自己的暂停意图；
+        // 旧请求的清理必须不碰新代数的暂停意图（S6-05 并发边界）。
+        let intent = PlayIntent::default();
+        let gen_old = intent.begin_play();
+        let gen_new = intent.begin_play();
+        assert_ne!(gen_old, gen_new);
+        intent.request_pause();
+        intent.abort_inflight(gen_old);
+        assert_eq!(intent.commit_decision(gen_new), PlayCommit::Paused);
+        assert_eq!(intent.commit_decision(gen_old), PlayCommit::Abort);
+    }
+
+    // ===== S6-07：在途标记与 seek/stop/输出设备切换一致性 =====
+
+    #[test]
+    fn play_in_flight_bit_tracks_commit_and_generation() {
+        let intent = PlayIntent::default();
+        assert!(!intent.is_in_flight());
+        let gen = intent.begin_play();
+        assert!(intent.is_in_flight());
+        assert!(intent.finish_play(gen));
+        assert!(!intent.is_in_flight());
+        // 旧代数迟到调用 finish_play 不能动当前代数
+        let gen_next = intent.begin_play();
+        assert!(!intent.finish_play(gen));
+        assert!(intent.is_in_flight());
+        assert!(intent.finish_play(gen_next));
+    }
+
+    #[test]
+    fn first_load_pause_is_deferred_by_in_flight_marker() {
+        // 首次播放时 handle=None、state=Stopped，pause 需要靠 in_flight 判定
+        // 并登记暂停意图；提交为 Paused 后与在途标记一起被原子消费。
+        let intent = PlayIntent::default();
+        let gen = intent.begin_play();
+        assert!(intent.is_in_flight());
+        intent.request_pause();
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Paused);
+        assert!(intent.consume_paused(gen));
+        assert!(!intent.is_in_flight());
+    }
+
+    #[test]
+    fn resume_during_inflight_play_clears_deferred_pause() {
+        let intent = PlayIntent::default();
+        let gen = intent.begin_play();
+        intent.request_pause();
+        assert!(intent.resume_inflight());
+        assert!(intent.is_in_flight());
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Play);
+        assert!(intent.finish_play(gen));
+        assert!(!intent.is_in_flight());
+        // 稳定态下没有在途 play，resume_inflight 必须返回 false
+        assert!(!intent.resume_inflight());
+    }
+
+    #[test]
+    fn device_switch_clears_only_idle_stale_pause() {
+        // 稳定态遗留暂停位：无在途 play 时由切设备清除
+        let intent = PlayIntent::default();
+        intent.request_pause();
+        intent.clear_pause_if_idle();
+        assert_eq!(intent.commit_decision(0), PlayCommit::Play);
+
+        // 新 play 已在途并登记了暂停意图：切设备不得误清
+        let gen = intent.begin_play();
+        intent.request_pause();
+        intent.clear_pause_if_idle();
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Paused);
+    }
+
+    #[test]
+    fn stop_then_queued_play_survives_old_request_late_abort() {
+        // stop 先 supersede 再等 play_lock；排队的新 play 领取代数后，
+        // 旧请求迟到失败调用 abort_inflight 不能清新请求的在途/暂停状态。
+        let intent = PlayIntent::default();
+        let gen_old = intent.begin_play();
+        intent.supersede();
+        assert!(!intent.is_in_flight());
+        let gen_new = intent.begin_play();
+        intent.request_pause();
+        intent.abort_inflight(gen_old);
+        assert!(intent.is_in_flight());
+        assert_eq!(intent.commit_decision(gen_new), PlayCommit::Paused);
+        assert_eq!(intent.commit_decision(gen_old), PlayCommit::Abort);
+    }
+
+    #[test]
+    fn newer_play_before_paused_commit_keeps_its_pause_intent() {
+        // 旧请求已判定 Paused，但新 play 抢先领取代数并登记自己的暂停意图：
+        // 旧请求迟到的 consume_paused / finish_play 都不得误清或误判。
+        let intent = PlayIntent::default();
+        let gen_old = intent.begin_play();
+        intent.request_pause();
+        let gen_new = intent.begin_play();
+        intent.request_pause();
+        assert!(!intent.consume_paused(gen_old));
+        assert!(!intent.finish_play(gen_old));
+        assert!(intent.is_in_flight());
+        assert_eq!(intent.commit_decision(gen_new), PlayCommit::Paused);
+        assert_eq!(intent.commit_decision(gen_old), PlayCommit::Abort);
+    }
+
     // ===== Gapless scheduled 替换（#214） =====
 
     /// 纯逻辑镜像 GaplessState 的槽位（用身份字符串代表曲目，不含 kira 句柄），
@@ -1392,5 +1738,47 @@ mod tests {
         plan_register(&mut plan, 2, "song-a");
         assert_eq!(plan.scheduled, None);
         assert_eq!(plan.prepared, Some("song-a"));
+    }
+
+    #[test]
+    fn gapless_decision_precondition_priority_is_stable() {
+        // S6-06：把已折叠进锁内的前置条件优先级用测试钉死，后续新增条件时先看这里。
+        // 判定顺序：epoch → has_next → gapless_enabled/seq。
+        // 1) epoch 不符优先级最高：即使没有下一首也不清空，避免旧 epoch 损坏新状态。
+        assert_eq!(
+            decide_gapless_prepare(9, 1, 1, 5, true, false),
+            GaplessPrepareAction::Ignore
+        );
+        assert_eq!(
+            decide_gapless_prepare(9, 1, 99, 1, false, false),
+            GaplessPrepareAction::Ignore
+        );
+        // 2) 无下一首：即使 gapless 关闭或 seq 过期也清空（队列确实已空）。
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 1, 5, false, false),
+            GaplessPrepareAction::ClearAll
+        );
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 0, 5, false, false),
+            GaplessPrepareAction::ClearAll
+        );
+        // 3) 有下一首但 gapless 关闭：忽略且不清现有槽位。
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 99, 1, false, true),
+            GaplessPrepareAction::Ignore
+        );
+        // 4) seq 单调：等于或大于当前 seq 都允许登记；小于当前 seq 忽略。
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 1, 1, true, true),
+            GaplessPrepareAction::RegisterNew
+        );
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 7, 4, true, true),
+            GaplessPrepareAction::RegisterNew
+        );
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 3, 4, true, true),
+            GaplessPrepareAction::Ignore
+        );
     }
 }

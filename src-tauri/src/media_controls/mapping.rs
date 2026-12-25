@@ -61,6 +61,44 @@ pub(crate) fn playback_state_code(is_playing: bool) -> usize {
     }
 }
 
+/// Windows `Foundation.TimeSpan` 使用 100ns 为单位；秒 → ticks。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) const TICKS_PER_SECOND: f64 = 10_000_000.0;
+
+/// 秒 → 100ns ticks（负数/NaN/Inf → 0，饱和到 i64::MAX）。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn seconds_to_ticks(seconds: f64) -> i64 {
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return 0;
+    }
+    let ticks = (seconds * TICKS_PER_SECOND).round();
+    if ticks >= i64::MAX as f64 {
+        i64::MAX
+    } else {
+        ticks as i64
+    }
+}
+
+/// 100ns ticks → 秒（负数归零）。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn ticks_to_seconds(ticks: i64) -> f64 {
+    ticks.max(0) as f64 / TICKS_PER_SECOND
+}
+
+/// Windows SMTC 时间线：返回 `(end_ticks, position_ticks)`。
+///
+/// - 无有效时长时 end=0、position=0（避免进度条显示无意义位置）；
+/// - 有有效时长时 position 限制在 `[0, end]`，与 macOS 的 `clamp_position` 语义对齐。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn timeline_ticks(duration: Option<f64>, position: f64) -> (i64, i64) {
+    let Some(duration) = valid_duration(duration) else {
+        return (0, 0);
+    };
+    let end = seconds_to_ticks(duration);
+    let position = seconds_to_ticks(clamp_position(position).min(duration));
+    (end, position.min(end))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,5 +166,28 @@ mod tests {
         assert_eq!(playback_rate(false), 0.0);
         assert_eq!(playback_state_code(true), 1);
         assert_eq!(playback_state_code(false), 2);
+    }
+
+    #[test]
+    fn ticks_convert_seconds_and_saturate_invalid_values() {
+        assert_eq!(seconds_to_ticks(0.0), 0);
+        assert_eq!(seconds_to_ticks(-1.5), 0);
+        assert_eq!(seconds_to_ticks(f64::NAN), 0);
+        assert_eq!(seconds_to_ticks(f64::INFINITY), 0);
+        assert_eq!(seconds_to_ticks(1.0), 10_000_000);
+        assert_eq!(seconds_to_ticks(1.5), 15_000_000);
+        assert_eq!(seconds_to_ticks(1e20), i64::MAX);
+        assert_eq!(ticks_to_seconds(10_000_000), 1.0);
+        assert_eq!(ticks_to_seconds(-10), 0.0);
+    }
+
+    #[test]
+    fn timeline_ticks_clamps_position_and_handles_missing_duration() {
+        assert_eq!(timeline_ticks(None, 12.0), (0, 0));
+        assert_eq!(timeline_ticks(Some(0.0), 12.0), (0, 0));
+        assert_eq!(timeline_ticks(Some(10.0), 3.5), (100_000_000, 35_000_000));
+        // 负位置归零；超出时长夹到时長末端
+        assert_eq!(timeline_ticks(Some(10.0), -2.0), (100_000_000, 0));
+        assert_eq!(timeline_ticks(Some(10.0), 99.0), (100_000_000, 100_000_000));
     }
 }
