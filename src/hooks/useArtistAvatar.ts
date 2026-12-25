@@ -13,7 +13,11 @@ export const ARTIST_AVATAR_CACHE_LIMIT = 200
 const avatarCache = new Map<string, string | null>()
 const pendingRequests = new Map<string, Promise<string | null>>()
 const subscribers = new Set<() => void>()
-const waiting: Array<() => void> = []
+type AvatarWaiter = {
+  epoch: number
+  grant: (acquired: boolean) => void
+}
+const waiting: AvatarWaiter[] = []
 const MAX_CONCURRENT = 4
 let activeCount = 0
 /** 缓存代际：clearArtistAvatarCache 后递增，旧代际在途结果不得回写缓存/清理新请求登记。 */
@@ -50,23 +54,34 @@ function shouldSkip(artist: string): boolean {
   return !key || key === '未知歌手' || key === 'unknown artist'
 }
 
-async function acquireSlot(): Promise<void> {
+async function acquireSlot(epoch: number): Promise<boolean> {
+  if (epoch !== avatarEpoch) return false
   if (activeCount < MAX_CONCURRENT) {
     activeCount += 1
-    return
+    return true
   }
-  await new Promise<void>((resolve) => {
-    waiting.push(() => {
-      activeCount += 1
-      resolve()
+  return new Promise<boolean>((resolve) => {
+    waiting.push({
+      epoch,
+      grant: (acquired) => {
+        if (acquired) activeCount += 1
+        resolve(acquired)
+      },
     })
   })
 }
 
 function releaseSlot(): void {
   activeCount -= 1
-  const next = waiting.shift()
-  if (next) next()
+  while (waiting.length > 0) {
+    const next = waiting.shift()!
+    if (next.epoch !== avatarEpoch) {
+      next.grant(false)
+      continue
+    }
+    next.grant(true)
+    return
+  }
 }
 
 function requestArtistAvatar(artist: string): Promise<string | null> {
@@ -81,7 +96,13 @@ function requestArtistAvatar(artist: string): Promise<string | null> {
 
   const requestEpoch = avatarEpoch
   const promise = (async () => {
-    await acquireSlot()
+    const acquired = await acquireSlot(requestEpoch)
+    // 等槽位期间缓存被清空：旧代际排队请求直接丢弃，不再发起网络请求。
+    if (!acquired) return null
+    if (requestEpoch !== avatarEpoch) {
+      releaseSlot()
+      return null
+    }
     let avatar: string | null = null
     try {
       avatar = await api.getArtistAvatar(artist.trim())
@@ -108,6 +129,9 @@ export function clearArtistAvatarCache(): void {
   avatarEpoch += 1
   avatarCache.clear()
   pendingRequests.clear()
+  // 排空旧代际等待队列：唤回队列中的调用方并告知未拿到槽位，避免它们占槽或悬空。
+  const staleWaiters = waiting.splice(0, waiting.length)
+  for (const waiter of staleWaiters) waiter.grant(false)
   notifySubscribers()
 }
 
