@@ -33,6 +33,8 @@ interface LibraryStore {
   songs: Song[]
   likedPaths: Set<string>
   hiddenPaths: Set<string>
+  /** hiddenPaths 是否已完成至少一次后端同步（空集合也代表有效已加载，避免恢复队列时重复 IPC） */
+  hiddenPathsLoaded: boolean
   /** 每首歌的播放次数（path -> count）；后端 play_counts 是唯一真源，启动时一次性拉取 */
   playCounts: Map<string, number>
   /** 每首歌最近播放时间（path -> UNIX 毫秒），用于「最近播放」排序 */
@@ -78,6 +80,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   songs: [],
   likedPaths: new Set(),
   hiddenPaths: new Set(),
+  hiddenPathsLoaded: false,
   playCounts: new Map(),
   lastPlayedAt: new Map(),
   artistCovers: {},
@@ -134,7 +137,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     try {
       const paths = await api.getHiddenPaths()
       if (opId !== fetchHiddenOpId) return
-      set({ hiddenPaths: new Set(paths) })
+      set({ hiddenPaths: new Set(paths), hiddenPathsLoaded: true })
     } catch (error) {
       if (opId !== fetchHiddenOpId) return
       const message = error instanceof Error ? error.message : '获取隐藏列表失败'
@@ -262,6 +265,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         songs: songsOpId === fetchOpId ? songs : state.songs,
         likedPaths: likedOpId === fetchLikedOpId ? new Set(likedPaths) : state.likedPaths,
         hiddenPaths: hiddenOpId === fetchHiddenOpId ? new Set(hiddenPaths) : state.hiddenPaths,
+        hiddenPathsLoaded: hiddenOpId === fetchHiddenOpId ? true : state.hiddenPathsLoaded,
         playCounts:
           playCountsOpId === fetchPlayCountsOpId
             ? new Map(

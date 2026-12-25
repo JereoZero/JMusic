@@ -271,14 +271,26 @@ async function getSongsForRestore(): Promise<Song[]> {
 }
 
 async function getHiddenSetForQueue(): Promise<Set<string>> {
-  const cached = useLibraryStore.getState().hiddenPaths
-  if (cached.size > 0) return cached
-  if (typeof api.getHiddenPaths !== 'function') return cached
+  let state = useLibraryStore.getState()
+  // 已同步过就复用结果：空集合也是有效结果，不能用 size > 0 判断是否加载过
+  if (state.hiddenPathsLoaded) return state.hiddenPaths
+  // 冷启动 App 已登记整库加载（含 fetchHiddenPaths）；恢复队列时等同一个 Promise，
+  // 避免隐藏列表为空时在初始请求之外再发一次 get_hidden_paths
+  if (libraryLoadPromise) {
+    try {
+      await libraryLoadPromise
+    } catch (e) {
+      log('等待整库加载失败', e instanceof Error ? e.message : String(e))
+    }
+    state = useLibraryStore.getState()
+    if (state.hiddenPathsLoaded) return state.hiddenPaths
+  }
+  if (typeof api.getHiddenPaths !== 'function') return state.hiddenPaths
   try {
     return new Set(await api.getHiddenPaths())
   } catch (e) {
     log('读取隐藏列表失败', e instanceof Error ? e.message : String(e))
-    return cached
+    return state.hiddenPaths
   }
 }
 

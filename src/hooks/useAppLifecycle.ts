@@ -8,6 +8,7 @@ import { useUiStore } from '../stores/uiStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../utils/mainBackground'
 import { applyUiScale } from '../utils/uiScaleBootstrap'
+import { markStartupPhase } from '../utils/startupMetrics'
 import { createErrorHandler } from '../utils/errorHandler'
 import * as api from '../api/modules'
 import { useUpdateCheck } from './index'
@@ -113,6 +114,11 @@ export function useAppLifecycle() {
       const restoreDeps = Promise.all([songsLoad, hiddenLoad])
       // 保留原始 rejection 给 getSongsForRestore，同时避免无人等待时产生 unhandledrejection
       restoreDeps.catch(() => {})
+      // S5-21：标记关键数据就绪（成功/失败都结束等待，供启动耗时基线记录）
+      void restoreDeps.then(
+        () => markStartupPhase('critical-data-ready'),
+        () => markStartupPhase('critical-data-ready')
+      )
       trackInitialLibraryLoad(restoreDeps)
       try {
         await libraryLoad
@@ -142,6 +148,7 @@ export function useAppLifecycle() {
       initMediaSession()
       void refreshPlaybackSettings()
       await restoreLastSong()
+      markStartupPhase('playback-restored')
       if (cancelled) return
     }
     initPlayer()
