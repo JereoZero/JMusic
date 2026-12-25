@@ -829,7 +829,11 @@ mod tests {
             .join(token.strip_prefix(COVER_TOKEN_PREFIX).unwrap())
             .exists());
         assert_eq!(
-            cleanup_replaced_covers_in_dir(dir.path(), &[token.clone()], &[token2.clone()]),
+            cleanup_replaced_covers_in_dir(
+                dir.path(),
+                std::slice::from_ref(&token),
+                std::slice::from_ref(&token2),
+            ),
             1
         );
         assert!(!dir
@@ -851,7 +855,7 @@ mod tests {
         let removed = cleanup_replaced_covers_in_dir(
             dir.path(),
             &[a.clone(), b.clone(), unsafe_token],
-            &[b.clone()],
+            std::slice::from_ref(&b),
         );
         assert_eq!(removed, 1);
         assert!(!dir
