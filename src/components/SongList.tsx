@@ -201,7 +201,12 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     setSelectedPaths,
   } = selection
 
-  const scroll = useSongListScroll({ scrollerRef: scrollRef, songsRef, virtualizer })
+  const scroll = useSongListScroll({
+    scrollerRef: scrollRef,
+    songsRef,
+    virtualizer,
+    itemHeight: songItemHeight,
+  })
   const { locatedPath, scrollToIndex, scrollToPath } = scroll
 
   useImperativeHandle(ref, () => ({ scrollToPath, scrollToIndex }), [scrollToPath, scrollToIndex])
@@ -366,7 +371,9 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
                   width: '100%',
                   height: songItemHeight,
                   transform: `translateY(${virtualRow.start}px)`,
-                  willChange: 'transform',
+                  // 不再给每一行常驻 will-change: transform：虚拟列表同时挂载数十行，
+                  // 每行强制独立合成层会放大显存与合成开销，滚动更容易掉帧。
+                  contain: 'layout style',
                 }}
               >
                 <SongItem

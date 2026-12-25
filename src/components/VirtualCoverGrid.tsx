@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -10,6 +11,7 @@ import {
 } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { cn } from '../utils/cn'
+import { animateElasticScroll } from '../utils/elasticScroll'
 
 /** 卡片封面下方文字区的固定占位高度（两行标题 + 一行副标题 + 间距），保证虚拟行等高 */
 // 封面下方文字区高度：需容纳 10px 间距 + 两行标题（36px）+ 曲目数/副标题下沿，
@@ -131,31 +133,58 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       virtualizer.measure()
     }, [columns, rowStride, virtualizer])
 
+    // 专辑 / 歌手 / 歌单卡片定位：与列表、EntityRail 共用同一套弹性滚动曲线。
+    // 行高固定，可直接由行号算出目标 scrollTop；无布局尺寸的测试环境退回原逻辑。
+    const scrollToGridRow = useCallback(
+      (
+        rowIndex: number,
+        options?: { align?: 'start' | 'center' | 'end' | 'auto'; behavior?: ScrollBehavior }
+      ) => {
+        const scroller = scrollRef.current
+        if (!scroller) return
+        const align = options?.align ?? 'center'
+        const viewport = scroller.clientHeight
+        if (viewport <= 0 || scroller.scrollHeight <= 0) {
+          const mountedRow = scroller.querySelector<HTMLElement>(`[data-grid-row="${rowIndex}"]`)
+          const behavior = options?.behavior ?? 'smooth'
+          if (mountedRow && typeof mountedRow.scrollIntoView === 'function') {
+            mountedRow.scrollIntoView({ behavior, block: 'center' })
+            return
+          }
+          virtualizer.scrollToIndex(rowIndex, { align, behavior })
+          return
+        }
+        const rowTop = paddingY + rowIndex * rowStride
+        let target: number
+        if (align === 'start') {
+          target = rowTop - paddingY
+        } else if (align === 'end') {
+          target = rowTop + rowHeight - viewport + paddingY
+        } else if (align === 'auto') {
+          const current = scroller.scrollTop
+          if (rowTop >= current && rowTop + rowHeight <= current + viewport) target = current
+          else if (rowTop < current) target = rowTop
+          else target = rowTop + rowHeight - viewport
+        } else {
+          target = rowTop + rowHeight / 2 - viewport / 2
+        }
+        animateElasticScroll(scroller, Math.max(0, target), { preset: 'rail' })
+      },
+      [paddingY, rowHeight, rowStride, virtualizer]
+    )
+
     useImperativeHandle(
       ref,
       () => ({
         scrollToKey: (key, options) => {
           const index = items.findIndex((item) => itemKey(item) === key)
           if (index < 0) return false
-          const rowIndex = Math.floor(index / columns)
-          const behavior = options?.behavior ?? 'smooth'
-          // 目标行已挂载时直接滚入视口（小列表 / 目标就在附近）；目标很远时由虚拟化器定位
-          const mountedRow = scrollRef.current?.querySelector<HTMLElement>(
-            `[data-grid-row="${rowIndex}"]`
-          )
-          if (mountedRow && typeof mountedRow.scrollIntoView === 'function') {
-            mountedRow.scrollIntoView({ behavior, block: 'center' })
-            return true
-          }
-          virtualizer.scrollToIndex(rowIndex, { align: options?.align ?? 'center', behavior })
+          scrollToGridRow(Math.floor(index / columns), options)
           return true
         },
         scrollToIndex: (index, options) => {
           if (index < 0 || index >= items.length) return
-          virtualizer.scrollToIndex(Math.floor(index / columns), {
-            align: options?.align ?? 'center',
-            behavior: options?.behavior ?? 'smooth',
-          })
+          scrollToGridRow(Math.floor(index / columns), options)
         },
         getScrollElement: () => scrollRef.current,
         getSlotIndexAtPoint: (clientX, clientY, itemCount) => {
@@ -173,7 +202,7 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
           return Math.min(itemCount - 1, row * columns + col)
         },
       }),
-      [items, itemKey, columns, columnWidth, gapX, rowStride, paddingX, paddingY, virtualizer]
+      [items, itemKey, columns, columnWidth, gapX, rowStride, paddingX, paddingY, scrollToGridRow]
     )
 
     const previewOrderIndex = new Map<string, number>()

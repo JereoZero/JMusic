@@ -165,4 +165,24 @@ describe('EntityRail 二级菜单', () => {
     expect(idleCover.className).toContain('w-[52px]')
     expect(idleCover.querySelector('[data-cover-active]')).toBeNull()
   })
+
+  it('点击条目触发选中弹性反馈类，并调用切换回调', () => {
+    const onSelect = vi.fn()
+    render(
+      <EntityRail
+        items={ITEMS}
+        selectedKey="k0"
+        getKey={(item) => item.key}
+        getLabel={(item) => item.label}
+        onSelect={onSelect}
+        renderCover={() => <span />}
+        ariaLabel="测试二级菜单"
+        switchLabel="测试"
+      />
+    )
+    const target = screen.getByRole('button', { name: '切换到测试 条目 2' })
+    fireEvent.click(target)
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(target.className).toContain('entity-rail-item-selection-pop')
+  })
 })
