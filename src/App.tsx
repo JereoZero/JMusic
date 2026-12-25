@@ -47,6 +47,7 @@ import { useStartupWarmup } from './hooks/useStartupWarmup'
 import { useViewNavigation } from './hooks/useViewNavigation'
 import { useMiniShell } from './hooks/useMiniShell'
 import { useAppHotkeys } from './hooks/useAppHotkeys'
+import { useNativeMaterialControl } from './hooks/useNativeMaterialControl'
 import { pruneLyricOffsetsForLibrary } from './hooks/useLyricOffset'
 
 function AppContent() {
@@ -116,12 +117,15 @@ function AppContent() {
   // 平面主题（平面 1 / 平面 2）使用不透明专辑表面色；渐变 / 模糊主题让整屏背景穿透
   const isThemeBackground = backgroundKind !== 'plane'
   // 开发者模式开启且「macOS 原生材质」开关开启时（默认开启）改用系统原生材质；关闭开发者模式即回退旧 CSS 背景
-  const nativeMaterialActive = shouldUseNativeMaterial({
+  const nativeMaterialRequested = shouldUseNativeMaterial({
     isMacOS,
     developerMode,
     hiddenFeatureEnabled: nativeMaterialEnabled,
     mode: backgroundMode,
   })
+  // Rust 安装失败时降级 active=false，完整回退 CSS 背景/根遮罩（S2-13）
+  const { active: nativeMaterialActive, handleFailure: handleNativeMaterialFailure } =
+    useNativeMaterialControl(nativeMaterialRequested)
 
   const {
     currentView,
@@ -178,7 +182,10 @@ function AppContent() {
       <AlbumSurfaceThemeSync />
       <ThemeShellSync />
       <EffectDiagnosticsSync />
-      <NativeMaterialSync enabled={nativeMaterialActive && !showMiniLayer} />
+      <NativeMaterialSync
+        enabled={nativeMaterialActive && !showMiniLayer}
+        onFailure={handleNativeMaterialFailure}
+      />
       <MacFullscreenExitHint />
       <ContextMenuHoverHint />
       <div

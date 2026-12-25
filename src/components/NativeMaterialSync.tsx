@@ -11,7 +11,14 @@ export const NATIVE_MATERIAL_ROOT_ATTR = 'data-native-material'
  *   写入根属性并通知 Rust 在主窗口 WebView 后层安装 NSVisualEffectView；
  * - 否则移除根属性并通知 Rust 移除原生视图，回退原有 CSS 主题背景。
  */
-export default function NativeMaterialSync({ enabled }: { enabled: boolean }) {
+export default function NativeMaterialSync({
+  enabled,
+  onFailure,
+}: {
+  enabled: boolean
+  /** Rust 安装失败时通知上层完整回退 CSS 背景 */
+  onFailure?: () => void
+}) {
   useEffect(() => {
     if (!isMacOS) return
     const root = document.documentElement
@@ -22,14 +29,17 @@ export default function NativeMaterialSync({ enabled }: { enabled: boolean }) {
     let cancelled = false
     invokeRaw<boolean>('set_native_material', { enabled: active }).catch((err) => {
       console.warn('[native-material] 切换 macOS 原生材质失败，回退 CSS 主题背景', err)
-      if (!cancelled && active) root.removeAttribute(NATIVE_MATERIAL_ROOT_ATTR)
+      if (!cancelled && active) {
+        root.removeAttribute(NATIVE_MATERIAL_ROOT_ATTR)
+        onFailure?.()
+      }
     })
 
     return () => {
       cancelled = true
       if (active) root.removeAttribute(NATIVE_MATERIAL_ROOT_ATTR)
     }
-  }, [enabled])
+  }, [enabled, onFailure])
 
   return null
 }

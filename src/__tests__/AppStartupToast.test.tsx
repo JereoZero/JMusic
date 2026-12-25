@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, waitFor } from '../test/utils'
+import { act, render, screen, waitFor } from '../test/utils'
 import { createTauriCoreMock } from '../test/tauriMocks'
 import App from '../App'
 
@@ -15,6 +15,23 @@ const { toastMock, toastErrorMock, toastWarningMock, trackInitialLibraryLoadMock
     trackInitialLibraryLoadMock: vi.fn(),
   })
 )
+
+// 原生材质失败回退与相关 store 状态（可在单个用例中调整）
+const { uiState, backgroundState, coreInvokeMock } = vi.hoisted(() => ({
+  uiState: {
+    scale: 1,
+    sidebarCollapsed: false,
+    developerMode: false,
+    setQueuePanelOpen: vi.fn(),
+  },
+  backgroundState: {
+    mode: 'gradient-1',
+    setMode: vi.fn(),
+    hiddenFeatures: { 'native-material': true } as Record<string, boolean>,
+    glass: true,
+  },
+  coreInvokeMock: vi.fn((..._args: unknown[]) => Promise.resolve({ success: true, data: null })),
+}))
 
 // 曲库 store：启动加载用到的五个 fetch 动作由测试控制 resolve / reject
 const { libraryFetchFns } = vi.hoisted(() => ({
@@ -48,7 +65,9 @@ vi.mock('../components/AlbumSurfaceThemeSync', () => ({ default: () => null }))
 vi.mock('../components/ThemeShellSync', () => ({ default: () => null }))
 vi.mock('../components/settings/EffectDiagnosticsSync', () => ({ default: () => null }))
 vi.mock('../components/MacFullscreenExitHint', () => ({ default: () => null }))
-vi.mock('../components/MainBackground', () => ({ default: () => null }))
+vi.mock('../components/MainBackground', () => ({
+  default: () => <div data-testid="main-background" />,
+}))
 vi.mock('../components/ContextMenuHoverHint', () => ({ default: () => null }))
 vi.mock('../views/LikedView', () => ({ default: () => null }))
 
@@ -118,14 +137,8 @@ vi.mock('../stores/coverStore', () => {
 })
 
 vi.mock('../stores/uiStore', () => {
-  const state = {
-    scale: 1,
-    sidebarCollapsed: false,
-    developerMode: false,
-    setQueuePanelOpen: vi.fn(),
-  }
-  const useUiStore = (selector: (s: typeof state) => unknown) => selector(state)
-  useUiStore.getState = () => state
+  const useUiStore = (selector: (s: typeof uiState) => unknown) => selector(uiState)
+  useUiStore.getState = () => uiState
   return { useUiStore, UI_SCALE_CONFIG: { 1: { zoom: 1 } } }
 })
 
@@ -135,8 +148,8 @@ vi.mock('../stores/entityNavStore', () => ({
 }))
 
 vi.mock('../stores/backgroundStore', () => ({
-  useBackgroundStore: (selector: (s: Record<string, unknown>) => unknown) =>
-    selector({ mode: 'gradient-1', setMode: vi.fn(), hiddenFeatures: {}, glass: true }),
+  useBackgroundStore: (selector: (s: typeof backgroundState) => unknown) =>
+    selector(backgroundState),
 }))
 
 // Tauri 事件 / WebView / IPC 桩掉
@@ -147,14 +160,24 @@ vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: () => ({ setZoom: vi.fn().mockResolvedValue(undefined) }),
 }))
 vi.mock('@tauri-apps/api/core', () =>
-  createTauriCoreMock({ invoke: () => Promise.resolve({ success: true, data: null }) })
+  createTauriCoreMock({ invoke: (...args) => coreInvokeMock(...args) })
 )
+// 原生材质仅在 macOS 生效：本文件其余用例 developerMode=false 不触发，不影响启动测试
+vi.mock('../utils/platform', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/platform')>()
+  return { ...actual, isMacOS: true }
+})
 
 beforeEach(() => {
   toastMock.mockClear()
   toastErrorMock.mockClear()
   toastWarningMock.mockClear()
   trackInitialLibraryLoadMock.mockClear()
+  uiState.developerMode = false
+  backgroundState.mode = 'gradient-1'
+  backgroundState.hiddenFeatures = { 'native-material': true }
+  coreInvokeMock.mockReset()
+  coreInvokeMock.mockImplementation(() => Promise.resolve({ success: true, data: null }))
   Object.values(libraryFetchFns).forEach((value) => {
     if (vi.isMockFunction(value)) value.mockResolvedValue(undefined)
   })
@@ -231,5 +254,32 @@ describe('App 启动加载通知', () => {
       await Promise.resolve()
     })
     await waitFor(() => expect(restoredDependencyReady).toBe(true))
+  })
+
+  it('macOS 原生材质安装失败时 App 完整回退 CSS 背景并重新渲染 MainBackground（S2-13）', async () => {
+    uiState.developerMode = true
+    coreInvokeMock.mockImplementation((...args: unknown[]) => {
+      const [cmd, payload] = args
+      if (
+        cmd === 'set_native_material' &&
+        (payload as { enabled?: boolean } | undefined)?.enabled
+      ) {
+        return Promise.reject(new Error('native material unavailable'))
+      }
+      return Promise.resolve({ success: true, data: null })
+    })
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(<App />)
+      await waitFor(() => {
+        expect(screen.getByTestId('main-background')).toBeInTheDocument()
+      })
+      expect(screen.queryByTestId('main-background')).not.toBeNull()
+      expect(document.documentElement.hasAttribute('data-native-material')).toBe(false)
+      const root = document.querySelector('[data-mini-phase]') as HTMLElement
+      expect(root.style.backgroundColor).not.toContain('8, 10, 14')
+    } finally {
+      warnSpy.mockRestore()
+    }
   })
 })
