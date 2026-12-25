@@ -24,8 +24,8 @@ static PLAY_REQUEST_SEQ: AtomicU64 = AtomicU64::new(0);
 /// 加密歌曲解密期间 `player.play()` 尚未调用，`PlayIntent` 还不知道这次播放；
 /// 若此时用户点了暂停，`player.pause()` 看到的是 Stopped/无句柄而忽略，解密
 /// 完成后歌曲仍会直接起播（S6-10）。本状态把暂停意图挂在**当前**请求序号上，
-/// 解密完成后由 `play_song` 消费并调用 `play_paused`，让提交点按
-/// Paused 落定（与 S6-07 的在途暂停语义衔接）。
+/// 解密完成后由 `play_song` 在 `play_with_pause_probe` 领取代数后消费暂停位，
+/// 让提交点按 Paused 落定（与 S6-07 的在途暂停语义衔接）。
 static PENDING_PLAY: AtomicU64 = AtomicU64::new(0);
 
 /// 领取新的播放请求序号（供 play_song 与外部文件播放共用）。
@@ -221,17 +221,13 @@ pub async fn play_song(
         return Ok(ApiResponse::err("Play request superseded"));
     }
 
-    // 解密期间 pause_song 可能已登记启动暂停；原子取出并清除准备态，
-    // 交由 play_paused 在音频提交点落定为 Paused（S6-10）。
-    let start_paused = pending_guard.take_start_paused();
-    drop(pending_guard);
+    // 解密期间 pause_song 可能已登记启动暂停（S6-10）：把准备态的原子取出
+    // 交给 play 在 begin_play（已在途）之后同步执行，避免取出与登记之间丢暂停。
     let path_for_play = playback_path.to_string_lossy();
-    let play_result = if start_paused {
-        // 解密期间用户按了暂停：新句柄直接以暂停态提交。
-        player.play_paused(&path_for_play).await
-    } else {
-        player.play(&path_for_play).await
-    };
+    let play_result = player
+        .play_with_pause_probe(&path_for_play, || pending_guard.take_start_paused())
+        .await;
+    drop(pending_guard);
     match play_result {
         Ok(_) => {
             // 播放次数在 play 成功后递增（play 成功即证明可解码）
@@ -358,14 +354,11 @@ pub async fn play_external_file(
     if !is_current_play_request(request_seq) {
         return Ok(ApiResponse::err("Play request superseded"));
     }
-    let start_paused = pending_guard.take_start_paused();
-    drop(pending_guard);
     let path_for_play = playback_path.to_string_lossy();
-    let play_result = if start_paused {
-        player.play_paused(&path_for_play).await
-    } else {
-        player.play(&path_for_play).await
-    };
+    let play_result = player
+        .play_with_pause_probe(&path_for_play, || pending_guard.take_start_paused())
+        .await;
+    drop(pending_guard);
     match play_result {
         Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e.to_string())),

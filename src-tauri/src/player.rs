@@ -727,18 +727,26 @@ impl AudioPlayer {
     }
 
     pub async fn play(&self, path: &str) -> Result<(), String> {
-        self.play_with_start_paused(path, false).await
+        self.play_with_pause_probe(path, || false).await
     }
 
-    /// 播放新曲但以暂停态提交（S6-10：命令层在解密期间收到 pause 时走这里，
-    /// 与 S6-07 的在途暂停语义衔接）。句柄创建后先暂停、不开始出声，可 resume。
-    pub async fn play_paused(&self, path: &str) -> Result<(), String> {
-        self.play_with_start_paused(path, true).await
-    }
-
-    async fn play_with_start_paused(&self, path: &str, start_paused: bool) -> Result<(), String> {
+    /// 播放新曲，并在领取代数后、等待 play_lock 前同步询问是否应以暂停态启动。
+    ///
+    /// S6-10：命令层解密期间收到 pause 时，把「取出准备态暂停位」的闭包传进来；
+    /// `begin_play()` 先置在途标记，再调用闭包，随后如为暂停立即登记暂停意图。
+    /// 这样 pause_song 无论在闭包前/后到达都有落点：之前置准备位由闭包消费，
+    /// 之后看到在途标记由 `pause()` 登记暂停（与 S6-07 衔接），不存在
+    /// “已取出暂停位但 play 尚未开始”的丢暂停窗口。句柄创建后保持暂停，可 resume。
+    pub(crate) async fn play_with_pause_probe<F>(
+        &self,
+        path: &str,
+        take_start_paused: F,
+    ) -> Result<(), String>
+    where
+        F: FnOnce() -> bool + Send,
+    {
         let request_generation = self.play_intent.begin_play();
-        if start_paused {
+        if take_start_paused() {
             // 同步登记，必须在第一个 await（play_lock）之前完成，避免解码/等待期间
             // 的 pause/resume 语义与提交判定脱节。
             self.play_intent.request_pause();
