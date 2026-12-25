@@ -71,11 +71,11 @@
 }
 
 .pb-btn.is-flash-a::after {
-  animation: pb-ring-a 480ms var(--md-ease-emphasized) forwards;
+  animation: pb-ring-a var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
 .pb-btn.is-flash-b::after {
-  animation: pb-ring-b 480ms var(--md-ease-emphasized) forwards;
+  animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
 /* 主播放键已有实心主题色底，缩放幅度收一点避免跳动感 */
@@ -118,11 +118,11 @@
 }
 
 .play-all-pill.is-flash-a::after {
-  animation: pb-ring-a 480ms var(--md-ease-emphasized) forwards;
+  animation: pb-ring-a var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
 .play-all-pill.is-flash-b::after {
-  animation: pb-ring-b 480ms var(--md-ease-emphasized) forwards;
+  animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
 .play-cover-orb {
@@ -141,11 +141,11 @@
 }
 
 .play-cover-orb.is-flash-a::after {
-  animation: pb-ring-a 480ms var(--md-ease-emphasized) forwards;
+  animation: pb-ring-a var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
 .play-cover-orb.is-flash-b::after {
-  animation: pb-ring-b 480ms var(--md-ease-emphasized) forwards;
+  animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
 /* 底栏左下角封面：Windows 上改为尺寸过渡（48 → 53.76px，等同 1.12 倍），不再对整个按钮做 transform 缩放。
@@ -183,7 +183,8 @@ html.platform-windows .pb-cover-frame .pb-btn-cover:active {
   }
   100% {
     opacity: 0;
-    box-shadow: 0 0 0 18px color-mix(in srgb, var(--primary-color) 0%, transparent);
+    box-shadow: 0 0 0 var(--press-flash-ring-size, 18px)
+      color-mix(in srgb, var(--primary-color) 0%, transparent);
   }
 }
 
@@ -194,7 +195,8 @@ html.platform-windows .pb-cover-frame .pb-btn-cover:active {
   }
   100% {
     opacity: 0;
-    box-shadow: 0 0 0 18px color-mix(in srgb, var(--primary-color) 0%, transparent);
+    box-shadow: 0 0 0 var(--press-flash-ring-size, 18px)
+      color-mix(in srgb, var(--primary-color) 0%, transparent);
   }
 }
 
@@ -216,6 +218,7 @@ html.platform-windows .pb-cover-frame .pb-btn-cover:active {
 @media (prefers-reduced-motion: reduce) {
   .pb-btn,
   .play-all-pill,
+  .play-cover-trigger,
   .play-cover-orb {
     transition: none;
   }
@@ -224,23 +227,46 @@ html.platform-windows .pb-cover-frame .pb-btn-cover:active {
   .pb-btn-play:hover,
   .pb-btn-play:active,
   .play-all-pill:hover,
-  .play-all-pill:active {
-    transform: none;
+  .play-all-pill:active,
+  .play-cover-trigger:hover,
+  .play-cover-trigger:active,
+  .play-cover-trigger:focus-visible,
+  .play-cover-trigger:hover .play-cover-orb,
+  .play-cover-trigger:focus-visible .play-cover-orb,
+  .play-cover-trigger:active .play-cover-orb {
+    transform: none !important;
   }
   .pb-btn.is-flash-a::after,
   .pb-btn.is-flash-b::after,
   .play-all-pill.is-flash-a::after,
   .play-all-pill.is-flash-b::after,
+  .play-cover-trigger.is-flash-a::after,
+  .play-cover-trigger.is-flash-b::after,
   .play-cover-orb.is-flash-a::after,
   .play-cover-orb.is-flash-b::after {
     animation: none;
   }
 }
 
+html.low-performance .pb-btn:hover,
+html.low-performance .pb-btn:active,
+html.low-performance .play-all-pill:hover,
+html.low-performance .play-all-pill:active,
+html.low-performance .play-cover-trigger:hover,
+html.low-performance .play-cover-trigger:active,
+html.low-performance .play-cover-trigger:focus-visible,
+html.low-performance .play-cover-trigger:hover .play-cover-orb,
+html.low-performance .play-cover-trigger:focus-visible .play-cover-orb,
+html.low-performance .play-cover-trigger:active .play-cover-orb {
+  transform: none !important;
+}
+
 html.low-performance .pb-btn.is-flash-a::after,
 html.low-performance .pb-btn.is-flash-b::after,
 html.low-performance .play-all-pill.is-flash-a::after,
 html.low-performance .play-all-pill.is-flash-b::after,
+html.low-performance .play-cover-trigger.is-flash-a::after,
+html.low-performance .play-cover-trigger.is-flash-b::after,
 html.low-performance .play-cover-orb.is-flash-a::after,
 html.low-performance .play-cover-orb.is-flash-b::after {
   animation: none;

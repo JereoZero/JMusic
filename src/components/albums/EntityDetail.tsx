@@ -100,7 +100,7 @@ function EntityDetail({
   onLocateHandled,
 }: DetailProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const { flashClass, trigger } = usePressFlash()
+  const { flashClass, flashStyle, trigger } = usePressFlash()
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
@@ -241,7 +241,7 @@ function EntityDetail({
             onContextMenu={onAvatarContextMenu}
             data-context-hint={onAvatarContextMenu ? 'true' : undefined}
             className={cn(
-              'group relative flex-shrink-0 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.035] active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100',
+              'play-cover-trigger group relative flex-shrink-0 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.035] active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100',
               coverShapeClass
             )}
           >
@@ -271,6 +271,7 @@ function EntityDetail({
                 style={{
                   backgroundColor: primaryColor,
                   color: getOnPrimary(primaryColor),
+                  ...flashStyle,
                 }}
               >
                 <Play size={20} fill="currentColor" className="translate-x-[1px]" />
