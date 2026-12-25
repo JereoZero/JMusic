@@ -508,6 +508,93 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByRole('list', { name: '正在播放列表' })).not.toBeInTheDocument()
     })
 
+    it('主队列删除/重排/清空后，Mini 弹层队列面板即时保持同源同步', () => {
+      const SONG_THREE = makeSong('3', '星晴', '周杰伦', 'Jay', '/music/3.mp3')
+      usePlayerStore.setState({ currentSong: SONG, isPlaying: false })
+      usePlayQueueStore.setState({
+        queue: [SONG, SONG_TWO, SONG_THREE],
+        originalQueue: [SONG, SONG_TWO, SONG_THREE],
+        queueIds: ['q1', 'q2', 'q3'],
+        originalQueueIds: ['q1', 'q2', 'q3'],
+        currentIndex: 0,
+      })
+      useMiniQueueStore.setState({ open: true })
+      render(<MiniPlayerView />)
+
+      expect(screen.getByText('3 首')).toBeInTheDocument()
+
+      // 主队列删除中间项
+      act(() => {
+        usePlayQueueStore.getState().removeFromQueue(1)
+      })
+      expect(screen.getByText('2 首')).toBeInTheDocument()
+      expect(screen.queryByText('七里香')).not.toBeInTheDocument()
+      expect(
+        screen.getAllByRole('listitem').map((item) => item.getAttribute('aria-current'))
+      ).toEqual(['true', null])
+
+      // 主队列重排：当前歌曲索引随队列移动，Mini 高亮行同步变化
+      act(() => {
+        usePlayQueueStore.setState({
+          queue: [SONG, SONG_TWO, SONG_THREE],
+          originalQueue: [SONG, SONG_TWO, SONG_THREE],
+          queueIds: ['q1', 'q2', 'q3'],
+          originalQueueIds: ['q1', 'q2', 'q3'],
+          currentIndex: 0,
+        })
+        usePlayQueueStore.getState().moveInQueue(2, 0)
+      })
+      const reordered = screen.getAllByRole('listitem')
+      expect(reordered).toHaveLength(3)
+      expect(reordered[0]).toHaveTextContent('星晴')
+      expect(reordered[1]).toHaveTextContent('晴天')
+      expect(reordered[1]).toHaveAttribute('aria-current', 'true')
+
+      // 清空待播：仅保留当前及之前，Mini 列表与高亮同步收缩
+      act(() => {
+        usePlayQueueStore.getState().clearUpcoming()
+      })
+      expect(screen.getByText('2 首')).toBeInTheDocument()
+      expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+        expect.stringContaining('星晴'),
+        expect.stringContaining('晴天'),
+      ])
+      expect(screen.getAllByRole('listitem')[1]).toHaveAttribute('aria-current', 'true')
+
+      // 清空队列：Mini 面板显示空占位
+      act(() => {
+        usePlayerStore.setState({ currentSong: null })
+        usePlayQueueStore.getState().clearQueue()
+      })
+      expect(screen.getByText('播放队列为空')).toBeInTheDocument()
+      expect(screen.getByText('0 首')).toBeInTheDocument()
+      expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+    })
+
+    it('同 path 重复项在 Mini 队列中按条目位置独立删除，不串位', () => {
+      usePlayerStore.setState({ currentSong: SONG, isPlaying: false })
+      usePlayQueueStore.setState({
+        queue: [SONG, SONG, SONG_TWO],
+        originalQueue: [SONG, SONG, SONG_TWO],
+        queueIds: ['d1', 'd2', 'd3'],
+        originalQueueIds: ['d1', 'd2', 'd3'],
+        currentIndex: 1,
+      })
+      useMiniQueueStore.setState({ open: true })
+      render(<MiniPlayerView />)
+      expect(screen.getByText('3 首')).toBeInTheDocument()
+
+      act(() => {
+        usePlayQueueStore.getState().removeFromQueue(0)
+      })
+      const rows = screen.getAllByRole('listitem')
+      expect(screen.getByText('2 首')).toBeInTheDocument()
+      expect(rows).toHaveLength(2)
+      expect(rows[0]).toHaveTextContent('晴天')
+      expect(rows[0]).toHaveAttribute('aria-current', 'true')
+      expect(rows[1]).toHaveTextContent('七里香')
+    })
+
     it('打开正在播放列表会收起歌词，切换歌词会收起列表（互斥）', () => {
       lyric.lines = ['上一句', '当前句', '下一句']
       lyric.activeIndex = 1
