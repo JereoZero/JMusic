@@ -1,6 +1,4 @@
 use crate::constants::is_playable_extension;
-#[cfg(windows)]
-use std::path::Component;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -74,47 +72,140 @@ fn collect_secondary_targets(music_folder: &str) -> Vec<PathBuf> {
 
 /// 检查路径是否为系统敏感目录，禁止作为二级文件夹目标被登记/访问。
 ///
-/// 调用方传入的 path 应为 canonicalize 后的绝对路径。
-/// macOS 上 `/etc`、`/var`、`/tmp` 是 `/private/...` 的符号链接，
-/// canonicalize 后会变成 `/private/etc` 等形式，因此敏感前缀必须同时包含两种变体。
+/// 调用方传入的 path 应为 absolute/canonicalize 后的绝对路径；判定使用路径组件级
+/// 前缀比较（`/etcetera` 不会误判为 `/etc`，`C:\WindowsOld` 不会误判为 `C:\Windows`）。
+/// - Unix：`/etc`、`/var`、`/tmp` 在 macOS 上是 `/private/...` 的符号链接，
+///   canonicalize 后形如 `/private/etc`，因此两套前缀都要保留；大小写敏感。
+/// - Windows：文件系统大小写不敏感，并覆盖 `SystemRoot`、`ProgramFiles`、
+///   `ProgramFiles(x86)`、`ProgramData`、`APPDATA`、`LOCALAPPDATA` 以及用户主目录下
+///   的敏感目录；兼容 canonicalize 产生的 `\\?\` 逐字前缀。
 pub fn is_sensitive_path(path: &Path) -> bool {
-    let path_str = path.to_string_lossy();
-    let sensitive_prefixes: &[&str] = &[
-        "/etc",
-        "/private/etc",
-        "/var",
-        "/private/var",
-        "/tmp",
-        "/private/tmp",
-        "/System",
-        "/usr",
-        "/bin",
-        "/sbin",
-        "/dev",
-        "/proc",
-        "/sys",
-        "/boot",
-        "/lib",
-    ];
+    let roots = sensitive_path_roots();
+    is_sensitive_path_with_roots(path, &roots, cfg!(windows))
+}
 
-    for prefix in sensitive_prefixes {
-        if path_str == *prefix || path_str.starts_with(&format!("{}/", prefix)) {
-            return true;
+/// 收集当前平台的敏感路径根目录（系统目录 + 用户主目录下敏感目录）。
+fn sensitive_path_roots() -> Vec<PathBuf> {
+    let home = dirs::home_dir();
+    let mut roots: Vec<PathBuf> = Vec::new();
+
+    #[cfg(windows)]
+    {
+        for (var, fallback) in [
+            ("SystemRoot", Some(r"C:\Windows")),
+            ("ProgramFiles", Some(r"C:\Program Files")),
+            ("ProgramFiles(x86)", Some(r"C:\Program Files (x86)")),
+            ("ProgramData", Some(r"C:\ProgramData")),
+        ] {
+            match env_path(var) {
+                Some(path) => roots.push(path),
+                None => {
+                    if let Some(fallback) = fallback {
+                        roots.push(PathBuf::from(fallback));
+                    }
+                }
+            }
         }
-    }
-
-    if let Some(home) = dirs::home_dir() {
-        let home_str = home.to_string_lossy();
-        let sensitive_homes = [".ssh", ".gnupg", ".config", ".cache", "Library/Keychains"];
-        for s in &sensitive_homes {
-            let sensitive_path = format!("{}/{}", home_str, s);
-            if path_str == sensitive_path || path_str.starts_with(&format!("{}/", sensitive_path)) {
-                return true;
+        for (var, parent, child) in [
+            ("APPDATA", "AppData", "Roaming"),
+            ("LOCALAPPDATA", "AppData", "Local"),
+        ] {
+            match env_path(var) {
+                Some(path) => roots.push(path),
+                None => {
+                    if let Some(home) = &home {
+                        roots.push(home.join(parent).join(child));
+                    }
+                }
             }
         }
     }
 
-    false
+    #[cfg(not(windows))]
+    {
+        roots.extend(
+            [
+                "/etc",
+                "/private/etc",
+                "/var",
+                "/private/var",
+                "/tmp",
+                "/private/tmp",
+                "/System",
+                "/usr",
+                "/bin",
+                "/sbin",
+                "/dev",
+                "/proc",
+                "/sys",
+                "/boot",
+                "/lib",
+            ]
+            .into_iter()
+            .map(PathBuf::from),
+        );
+    }
+
+    if let Some(home) = &home {
+        for relative in [".ssh", ".gnupg", ".config", ".cache", "Library/Keychains"] {
+            roots.push(home.join(relative));
+        }
+    }
+
+    roots
+}
+
+#[cfg(windows)]
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// 纯函数版本：按给定敏感根集合判断路径是否命中，供跨平台单测直接验证 Windows 路径。
+fn is_sensitive_path_with_roots(path: &Path, roots: &[PathBuf], case_insensitive: bool) -> bool {
+    let path = path.to_string_lossy();
+    roots.iter().any(|root| {
+        let root = root.to_string_lossy();
+        path_has_prefix_components(&path, &root, case_insensitive)
+    })
+}
+
+/// 去掉 Windows canonicalize 常见的逐字设备前缀（`\\?\` / `\\.\`）。
+fn strip_verbatim_prefix(value: &str) -> &str {
+    value
+        .strip_prefix(r"\\?\")
+        .or_else(|| value.strip_prefix(r"\\.\"))
+        .unwrap_or(value)
+}
+
+fn path_components_lossy(value: &str) -> Vec<&str> {
+    strip_verbatim_prefix(value)
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// 按路径组件比较 `path` 是否位于 `base` 之下（含 `base` 本身）。
+///
+/// 不依赖宿主 OS 对 `Path` 的分隔符解析，因此可在 Unix 上直接验证 Windows 风格路径；
+/// 同时兼容 `/`、`\` 混用与 `\\?\` 前缀。组件比较避免字符串前缀误判。
+fn path_has_prefix_components(path: &str, base: &str, case_insensitive: bool) -> bool {
+    let path_components = path_components_lossy(path);
+    let base_components = path_components_lossy(base);
+    if base_components.is_empty() || path_components.len() < base_components.len() {
+        return false;
+    }
+    path_components[..base_components.len()]
+        .iter()
+        .zip(base_components.iter())
+        .all(|(path_part, base_part)| {
+            if case_insensitive {
+                path_part.to_lowercase() == base_part.to_lowercase()
+            } else {
+                path_part == base_part
+            }
+        })
 }
 
 /// 跨平台"路径前缀"比较：判断 path 是否位于 base 之下。
@@ -122,32 +213,15 @@ pub fn is_sensitive_path(path: &Path) -> bool {
 /// - Unix：直接使用 `Path::starts_with`（大小写敏感，符合文件系统语义）。
 /// - Windows：文件系统大小写不敏感，`Path::starts_with` 却按 OsStr 精确匹配，
 ///   会导致 `C:\Music` 与 `C:\music` 被判为不同前缀而拒绝合法路径。
-///   因此在 starts_with 失败时，回退到按 component 做大小写不敏感比较。
+///   因此在 starts_with 失败时，回退到组件级大小写不敏感比较（同时兼容 `\\?\` 前缀）。
 ///
-/// 安全性：按 component 比较，不会出现 `C:\Music` 误匹配 `C:\MusicOther` 的字符串前缀问题。
+/// 安全性：按组件比较，不会出现 `C:\Music` 误匹配 `C:\MusicOther` 的字符串前缀问题。
 fn path_starts_with_ci(path: &Path, base: &Path) -> bool {
     if path.starts_with(base) {
         return true;
     }
-    #[cfg(windows)]
-    {
-        let path_comps: Vec<Component> = path.components().collect();
-        let base_comps: Vec<Component> = base.components().collect();
-        if path_comps.len() < base_comps.len() {
-            return false;
-        }
-        path_comps[..base_comps.len()]
-            .iter()
-            .zip(base_comps.iter())
-            .all(|(p, b)| {
-                p.as_os_str().to_string_lossy().to_lowercase()
-                    == b.as_os_str().to_string_lossy().to_lowercase()
-            })
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
+    cfg!(windows)
+        && path_has_prefix_components(&path.to_string_lossy(), &base.to_string_lossy(), true)
 }
 
 /// 检查路径是否在音乐文件夹内（安全校验：canonicalize 后必须在 music_folder 或已注册的二级文件夹目标内）
@@ -520,6 +594,137 @@ mod tests {
         let music_canon = music.canonicalize().unwrap();
         let external_canon = external.canonicalize().unwrap();
         (dir, music_canon, external_canon)
+    }
+
+    // ===== is_sensitive_path =====
+
+    #[test]
+    fn sensitive_path_matches_unix_roots_by_component() {
+        let home = PathBuf::from("/home/alice");
+        let roots: Vec<PathBuf> = [
+            PathBuf::from("/etc"),
+            PathBuf::from("/private/etc"),
+            PathBuf::from("/var"),
+            PathBuf::from("/tmp"),
+            PathBuf::from("/System"),
+            home.join(".ssh"),
+            home.join(".config"),
+            home.join("Library").join("Keychains"),
+        ]
+        .into_iter()
+        .collect();
+
+        for path in [
+            "/etc",
+            "/etc/passwd",
+            "/private/etc/hosts",
+            "/var/folders/x",
+            "/tmp/song.mp3",
+            "/System/Library/CoreServices",
+            "/home/alice/.ssh/id_rsa",
+            "/home/alice/.config/app/config.json",
+            "/home/alice/Library/Keychains/login.keychain-db",
+        ] {
+            assert!(
+                is_sensitive_path_with_roots(Path::new(path), &roots, false),
+                "应命中敏感路径: {path}"
+            );
+        }
+        for path in [
+            "/etcetera/song.mp3",
+            "/private/etc-old/hosts",
+            "/System2/Library",
+            "/home/alice/.sshh/id_rsa",
+            "/home/alice/.configs/config.json",
+            "/home/alice/Library/KeychainsOld/login",
+            "/home/alice/Music/System/song.mp3",
+            "/Private/etc/hosts",
+        ] {
+            assert!(
+                !is_sensitive_path_with_roots(Path::new(path), &roots, false),
+                "不应误判敏感路径: {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn sensitive_path_matches_windows_roots_case_insensitively() {
+        let roots: Vec<PathBuf> = [
+            r"C:\Windows",
+            r"C:\Program Files",
+            r"C:\Program Files (x86)",
+            r"C:\ProgramData",
+            r"C:\Users\Alice\AppData\Roaming",
+            r"C:\Users\Alice\AppData\Local",
+            r"C:\Users\Alice\.ssh",
+            r"C:\Users\Alice\.gnupg",
+            r"C:\Users\Alice\.config",
+            r"C:\Users\Alice\.cache",
+            r"C:\Users\Alice\Library\Keychains",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+
+        for path in [
+            r"C:\Windows",
+            r"C:\Windows\System32\cmd.exe",
+            r"c:\windows\system32\cmd.exe",
+            r"C:\Program Files\App\app.exe",
+            r"C:\Program Files (x86)\App\app.exe",
+            r"C:\ProgramData\App\data.db",
+            r"C:\Users\Alice\AppData\Roaming\App\config.json",
+            r"C:\Users\Alice\AppData\Local\Temp\x",
+            r"C:\Users\Alice\.ssh\id_rsa",
+            r"C:\Users\Alice\.gnupg\pubring.kbx",
+            r"C:\Users\Alice\.config\app\config",
+            r"C:\Users\Alice\.cache\app\cache",
+            r"C:\Users\Alice\Library\Keychains\login.keychain-db",
+            r"\\?\C:\Windows\System32\drivers\etc\hosts",
+            r"C:/Windows/System32/cmd.exe",
+        ] {
+            assert!(
+                is_sensitive_path_with_roots(Path::new(path), &roots, true),
+                "应命中 Windows 敏感路径: {path}"
+            );
+        }
+        for path in [
+            r"C:\WindowsOld\app.exe",
+            r"C:\WindowsOld",
+            r"C:\Program FilesExtra\app.exe",
+            r"C:\ProgramDataOld\data.db",
+            r"C:\Users\Alice\AppData\Roaming2\x",
+            r"C:\Users\Alice\AppData\LocalOld\x",
+            r"C:\Users\Alice\.sshh\id_rsa",
+            r"C:\Users\Alice\.config2\x",
+            r"C:\Users\Alice\Library\KeychainsOld\login",
+            r"\\?\C:\WindowsOld\app.exe",
+            r"D:\Windows\System32\cmd.exe",
+        ] {
+            assert!(
+                !is_sensitive_path_with_roots(Path::new(path), &roots, true),
+                "不应误判 Windows 敏感路径: {path}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_sensitive_path_blocks_unix_system_and_home_secret_dirs() {
+        assert!(is_sensitive_path(Path::new("/etc/passwd")));
+        assert!(is_sensitive_path(Path::new("/private/etc/hosts")));
+        assert!(!is_sensitive_path(Path::new("/etcetera/song.mp3")));
+        if let Some(home) = dirs::home_dir() {
+            assert!(is_sensitive_path(&home.join(".ssh").join("id_rsa")));
+            assert!(is_sensitive_path(
+                &home
+                    .join("Library")
+                    .join("Keychains")
+                    .join("login.keychain-db")
+            ));
+            assert!(!is_sensitive_path(&home.join(".ssh_backup").join("id_rsa")));
+            assert!(!is_sensitive_path(&home.join("Music").join("song.mp3")));
+        }
     }
 
     // ===== is_safe_link_name =====
