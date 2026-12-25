@@ -24,7 +24,7 @@ static PLAY_REQUEST_SEQ: AtomicU64 = AtomicU64::new(0);
 /// 加密歌曲解密期间 `player.play()` 尚未调用，`PlayIntent` 还不知道这次播放；
 /// 若此时用户点了暂停，`player.pause()` 看到的是 Stopped/无句柄而忽略，解密
 /// 完成后歌曲仍会直接起播（S6-10）。本状态把暂停意图挂在**当前**请求序号上，
-/// 解密完成后由 `play_song` 在 `play_with_pause_probe` 领取代数后消费暂停位，
+/// 解密完成后由 `play_song` 在 `play` 领取代数后消费暂停位，
 /// 让提交点按 Paused 落定（与 S6-07 的在途暂停语义衔接）。
 static PENDING_PLAY: AtomicU64 = AtomicU64::new(0);
 
@@ -194,7 +194,7 @@ pub async fn play_song(
     let request_seq = claim_play_request_seq();
     let pending_guard = PendingPlayGuard::attach(request_seq);
 
-    // H3 优化：删除 probe_audio_file 预探测，直接调用 player.play()。
+    // H3 优化：删除 probe_audio_file 预探测，直接调用 player.play()（传入暂停探针）。
     // play() 内部 DsdDecoder::new 已含 symphonia probe，失败返回 Err，
     // 省去一次文件 I/O + format probe，切歌延迟降 30-50%。
     // 注意：用 canonical 路径打开音频；DB 仍用原始 path（二级文件夹歌曲在 DB 中
@@ -225,7 +225,7 @@ pub async fn play_song(
     // 交给 play 在 begin_play（已在途）之后同步执行，避免取出与登记之间丢暂停。
     let path_for_play = playback_path.to_string_lossy();
     let play_result = player
-        .play_with_pause_probe(&path_for_play, || pending_guard.take_start_paused())
+        .play(&path_for_play, || pending_guard.take_start_paused())
         .await;
     drop(pending_guard);
     match play_result {
@@ -356,7 +356,7 @@ pub async fn play_external_file(
     }
     let path_for_play = playback_path.to_string_lossy();
     let play_result = player
-        .play_with_pause_probe(&path_for_play, || pending_guard.take_start_paused())
+        .play(&path_for_play, || pending_guard.take_start_paused())
         .await;
     drop(pending_guard);
     match play_result {

@@ -726,10 +726,6 @@ impl AudioPlayer {
         })
     }
 
-    pub async fn play(&self, path: &str) -> Result<(), String> {
-        self.play_with_pause_probe(path, || false).await
-    }
-
     /// 播放新曲，并在领取代数后、等待 play_lock 前同步询问是否应以暂停态启动。
     ///
     /// S6-10：命令层解密期间收到 pause 时，把「取出准备态暂停位」的闭包传进来；
@@ -737,11 +733,7 @@ impl AudioPlayer {
     /// 这样 pause_song 无论在闭包前/后到达都有落点：之前置准备位由闭包消费，
     /// 之后看到在途标记由 `pause()` 登记暂停（与 S6-07 衔接），不存在
     /// “已取出暂停位但 play 尚未开始”的丢暂停窗口。句柄创建后保持暂停，可 resume。
-    pub(crate) async fn play_with_pause_probe<F>(
-        &self,
-        path: &str,
-        take_start_paused: F,
-    ) -> Result<(), String>
+    pub(crate) async fn play<F>(&self, path: &str, take_start_paused: F) -> Result<(), String>
     where
         F: FnOnce() -> bool + Send,
     {
