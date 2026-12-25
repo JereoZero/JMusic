@@ -49,6 +49,10 @@ pub const REMOVABLE_POLL_INTERVAL: Duration = Duration::from_secs(7200);
 /// 网络盘（SMB/AFP/NFS/WebDAV 等）轮询间隔。
 pub const NETWORK_POLL_INTERVAL: Duration = Duration::from_secs(14400);
 pub const DEBOUNCE_DELAY: Duration = Duration::from_millis(1500);
+/// debounce 第二次指纹仍变化时保留旧 baseline，短暂等待后重新观察，不直接扫描/提交基线。
+const DEBOUNCE_RETRY_DELAY: Duration = Duration::from_millis(500);
+/// 扫描失败后的短退避：baseline 未提交，稍后对同一变化重试，而不是等完整轮询周期。
+const SCAN_RETRY_DELAY: Duration = Duration::from_secs(5);
 const PRIMARY_SETTING_KEY: &str = "folder_watch";
 /// 已成功分类后的重新分类周期（防止换盘/挂载类型变化永久生效）。
 const STORAGE_RECLASSIFY_TTL: Duration = Duration::from_secs(6 * 3600);
@@ -407,6 +411,10 @@ fn query_windows_fixed_drive_seek_penalty(letter: u8) -> Option<StorageClass> {
 pub struct FolderWatcherState {
     enabled: Arc<AtomicBool>,
     notify: Arc<Notify>,
+    /// 启动自动扫描是否已经结束（成功、失败或因目录未挂载跳过都会置位）。
+    startup_scan_completed: Arc<AtomicBool>,
+    /// 启动自动扫描是否成功；只有成功时 watcher 首轮可达才可直接建立 baseline。
+    startup_scan_succeeded: Arc<AtomicBool>,
 }
 
 impl FolderWatcherState {
@@ -414,6 +422,8 @@ impl FolderWatcherState {
         Self {
             enabled: Arc::new(AtomicBool::new(enabled)),
             notify: Arc::new(Notify::new()),
+            startup_scan_completed: Arc::new(AtomicBool::new(false)),
+            startup_scan_succeeded: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -424,6 +434,25 @@ impl FolderWatcherState {
     pub fn set_enabled(&self, enabled: bool) {
         self.enabled.store(enabled, Ordering::SeqCst);
         self.notify.notify_one();
+    }
+
+    /// 由 `main.rs` 的启动自动扫描任务在全部出口调用。
+    ///
+    /// 先写成功标记再写完成标记（SeqCst），watcher 看到 `completed=true` 后
+    /// 读取到的 `succeeded` 一定是本次启动扫描的结果。
+    pub fn mark_startup_scan_completed(&self, succeeded: bool) {
+        self.startup_scan_succeeded
+            .store(succeeded, Ordering::SeqCst);
+        self.startup_scan_completed.store(true, Ordering::SeqCst);
+        self.notify.notify_one();
+    }
+
+    fn startup_scan_completed(&self) -> bool {
+        self.startup_scan_completed.load(Ordering::SeqCst)
+    }
+
+    fn startup_scan_succeeded(&self) -> bool {
+        self.startup_scan_succeeded.load(Ordering::SeqCst)
     }
 }
 
@@ -553,6 +582,76 @@ async fn wait_or_notify(notify: &Notify, delay: Duration) {
     }
 }
 
+/// 单次指纹观察后的纯决策结果，便于用单元测试锁定 baseline 状态机。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WatchDecision {
+    /// 与已提交 baseline 相同，不扫描。
+    Unchanged,
+    /// 没有 baseline，但启动自动扫描已经成功：直接接受当前指纹为 baseline。
+    EstablishBaseline(u64),
+    /// 没有 baseline 且启动自动扫描未成功/未执行：首轮可达必须扫描，成功后才写 baseline。
+    InitialScan(u64),
+    /// 指纹偏离已提交 baseline：先 debounce 确认稳定，稳定后再扫描。
+    Debounce(u64),
+}
+
+/// `folder_watch` 的 baseline 状态机。
+///
+/// 关键不变量：
+/// - `has_baseline` 只在启动扫描已成功（无变化建立）或一次真实扫描成功后置位；
+/// - `needs_initial_scan` 为真时，首轮可达必须先执行扫描，失败不得清除该标记；
+/// - 指纹变化/扫描失败/ debounce 不稳定都不得提前推进 `baseline`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WatchBaseline {
+    has_baseline: bool,
+    baseline: u64,
+    needs_initial_scan: bool,
+}
+
+impl WatchBaseline {
+    fn new(needs_initial_scan: bool) -> Self {
+        Self {
+            has_baseline: false,
+            baseline: 0,
+            needs_initial_scan,
+        }
+    }
+
+    fn decide(&self, fingerprint: u64) -> WatchDecision {
+        if !self.has_baseline {
+            if self.needs_initial_scan {
+                WatchDecision::InitialScan(fingerprint)
+            } else {
+                WatchDecision::EstablishBaseline(fingerprint)
+            }
+        } else if fingerprint != self.baseline {
+            WatchDecision::Debounce(fingerprint)
+        } else {
+            WatchDecision::Unchanged
+        }
+    }
+
+    fn record_scan_success(&mut self, fingerprint: u64) {
+        self.has_baseline = true;
+        self.baseline = fingerprint;
+        self.needs_initial_scan = false;
+    }
+
+    fn adopt_baseline_without_scan(&mut self, fingerprint: u64) {
+        debug_assert!(
+            !self.needs_initial_scan,
+            "未成功完成启动扫描时不得跳过首轮扫描"
+        );
+        self.has_baseline = true;
+        self.baseline = fingerprint;
+        self.needs_initial_scan = false;
+    }
+
+    fn reset(&mut self, needs_initial_scan: bool) {
+        *self = Self::new(needs_initial_scan);
+    }
+}
+
 pub fn spawn(app_handle: AppHandle, db: Database, state: FolderWatcherState) {
     tauri::async_runtime::spawn(async move {
         run_loop(app_handle, db, state).await;
@@ -560,20 +659,33 @@ pub fn spawn(app_handle: AppHandle, db: Database, state: FolderWatcherState) {
 }
 
 async fn run_loop(app_handle: AppHandle, db: Database, state: FolderWatcherState) {
-    let mut has_baseline = false;
-    let mut baseline = 0u64;
+    let mut baseline_state = WatchBaseline::new(true);
+    let mut startup_state_applied = false;
+    let mut scan_retry_delay = SCAN_RETRY_DELAY;
     let mut storage_cache: Option<StorageCache> = None;
     let mut last_interval = StorageClass::Unknown.poll_interval();
     let mut last_class: Option<StorageClass> = None;
 
     loop {
         if !state.enabled() {
-            has_baseline = false;
+            baseline_state.reset(!state.startup_scan_succeeded());
             storage_cache = None;
             last_class = None;
             last_interval = StorageClass::Unknown.poll_interval();
             state.notify.notified().await;
             continue;
+        }
+
+        // 启动自动扫描与 watcher 并发启动：必须先等结果，避免 watcher 在启动扫描
+        // 进行中抢先建立 baseline/重复扫描；若启动扫描被跳过或失败，首轮可达要补扫。
+        if !state.startup_scan_completed() {
+            debug!("Folder watcher: waiting for startup scan result before establishing baseline");
+            state.notify.notified().await;
+            continue;
+        }
+        if !startup_state_applied {
+            baseline_state.reset(!state.startup_scan_succeeded());
+            startup_state_applied = true;
         }
 
         let (primary, targets) =
@@ -642,60 +754,85 @@ async fn run_loop(app_handle: AppHandle, db: Database, state: FolderWatcherState
             continue;
         };
 
-        if !has_baseline {
-            baseline = fingerprint;
-            has_baseline = true;
-        } else if fingerprint != baseline {
-            // debounce：等待文件复制/移动稳定后再确认一次
-            wait_or_notify(&state.notify, DEBOUNCE_DELAY).await;
-            if !state.enabled() {
-                has_baseline = false;
+        let scan_fingerprint = match baseline_state.decide(fingerprint) {
+            WatchDecision::Unchanged => {
+                wait_or_notify(&state.notify, interval).await;
                 continue;
             }
-            let after = compute_fingerprint_with_timeout(
-                primary.clone(),
-                targets.clone(),
-                class.fingerprint_timeout(),
-            )
-            .await;
-            if let Some(after) = after {
-                if after != fingerprint {
-                    baseline = after;
-                } else {
-                    baseline = fingerprint;
-                    info!("Folder watcher detected change in {primary}, rescanning");
-                    match scanner::scan_and_persist(
-                        &db,
-                        &primary,
-                        CleanupScope::Global,
-                        &app_handle,
-                    )
-                    .await
-                    {
-                        Ok(summary) => {
-                            info!(
-                                "Folder watcher rescan complete: saved={} skipped={}",
-                                summary.saved, summary.skipped
-                            );
-                            let _ = app_handle.emit(
-                                "folder_watch_scan",
-                                serde_json::json!({
-                                    "saved": summary.saved,
-                                    "skipped": summary.skipped,
-                                    "normal": summary.normal,
-                                    "encrypted": summary.encrypted,
-                                }),
-                            );
-                        }
-                        Err(e) => {
-                            warn!("Folder watcher rescan failed: {e}");
-                        }
+            WatchDecision::EstablishBaseline(fp) => {
+                // 启动自动扫描已成功，当前指纹就是扫描后的库状态，直接接受为基线。
+                baseline_state.adopt_baseline_without_scan(fp);
+                debug!("Folder watcher baseline established after startup scan: {primary}");
+                wait_or_notify(&state.notify, interval).await;
+                continue;
+            }
+            WatchDecision::InitialScan(fp) => {
+                info!("Folder watcher initial scan required for {primary}");
+                fp
+            }
+            WatchDecision::Debounce(fp) => {
+                // debounce：等待文件复制/移动稳定后再确认一次
+                wait_or_notify(&state.notify, DEBOUNCE_DELAY).await;
+                if !state.enabled() {
+                    baseline_state.reset(!state.startup_scan_succeeded());
+                    continue;
+                }
+                let after = compute_fingerprint_with_timeout(
+                    primary.clone(),
+                    targets.clone(),
+                    class.fingerprint_timeout(),
+                )
+                .await;
+                match after {
+                    Some(after) if after == fp => fp,
+                    Some(_) => {
+                        // 仍在变化：保留旧 baseline，短延迟后重新观察；绝不写 baseline=after。
+                        debug!(
+                            "Folder watcher fingerprint still changing after debounce; preserving baseline for {primary}"
+                        );
+                        wait_or_notify(&state.notify, DEBOUNCE_RETRY_DELAY).await;
+                        continue;
+                    }
+                    None => {
+                        debug!("Folder watcher debounce fingerprint timed out for {primary}");
+                        wait_or_notify(&state.notify, interval).await;
+                        continue;
                     }
                 }
             }
-        }
+        };
 
-        wait_or_notify(&state.notify, interval).await;
+        info!("Folder watcher scanning {primary}");
+        match scanner::scan_and_persist(&db, &primary, CleanupScope::Global, &app_handle).await {
+            Ok(summary) => {
+                // 仅真实扫描成功后才提交新 baseline；扫描期间目录再变化会在下轮被指纹发现。
+                baseline_state.record_scan_success(scan_fingerprint);
+                scan_retry_delay = SCAN_RETRY_DELAY;
+                info!(
+                    "Folder watcher rescan complete: saved={} skipped={}",
+                    summary.saved, summary.skipped
+                );
+                let _ = app_handle.emit(
+                    "folder_watch_scan",
+                    serde_json::json!({
+                        "saved": summary.saved,
+                        "skipped": summary.skipped,
+                        "normal": summary.normal,
+                        "encrypted": summary.encrypted,
+                    }),
+                );
+                wait_or_notify(&state.notify, interval).await;
+                continue;
+            }
+            Err(e) => {
+                // 扫描失败不推进 baseline：下轮仍会判定为未初始化/指纹变化并重试。
+                // 短退避指数增长（上限为当前轮询档位），避免慢盘/空挂载点持续失败时高频重试。
+                warn!("Folder watcher rescan failed: {e}");
+                wait_or_notify(&state.notify, scan_retry_delay).await;
+                scan_retry_delay = scan_retry_delay.saturating_mul(2).min(interval);
+                continue;
+            }
+        }
     }
 }
 
@@ -1016,6 +1153,69 @@ mod tests {
             "关键字段缺失时降级 Unknown，不误判为 SSD"
         );
         assert_eq!(parse_macos_diskutil_storage_class("not a plist"), None);
+    }
+
+    #[test]
+    fn watch_baseline_initial_scan_retries_until_success() {
+        // 启动根不可达/启动扫描跳过 → 首轮可达必须扫描；扫描失败保持未初始化，
+        // 下一轮相同指纹继续重试，直到成功后才接受 baseline。
+        let mut state = WatchBaseline::new(true);
+        assert_eq!(state.decide(100), WatchDecision::InitialScan(100));
+        // 模拟扫描 Err：状态不变，下一轮同一指纹仍要求 InitialScan。
+        assert_eq!(state.decide(100), WatchDecision::InitialScan(100));
+        state.record_scan_success(100);
+        assert_eq!(state.decide(100), WatchDecision::Unchanged);
+        assert!(state.has_baseline);
+        assert!(!state.needs_initial_scan);
+    }
+
+    #[test]
+    fn watch_baseline_startup_scan_success_can_establish_without_rescan() {
+        let mut state = WatchBaseline::new(false);
+        assert_eq!(state.decide(42), WatchDecision::EstablishBaseline(42));
+        state.adopt_baseline_without_scan(42);
+        assert_eq!(state.decide(42), WatchDecision::Unchanged);
+        assert_eq!(state.decide(43), WatchDecision::Debounce(43));
+    }
+
+    #[test]
+    fn watch_baseline_debounce_unstable_keeps_old_baseline() {
+        let mut state = WatchBaseline::new(true);
+        state.record_scan_success(1);
+        assert_eq!(state.decide(2), WatchDecision::Debounce(2));
+        // debounce 第二次指纹变成 3：不能把 baseline 推进到 2 或 3。
+        assert_eq!(state.decide(3), WatchDecision::Debounce(3));
+        assert_eq!(state.baseline, 1);
+        assert_eq!(state.decide(1), WatchDecision::Unchanged);
+        // 变化稳定后扫描成功才接受新 baseline。
+        state.record_scan_success(3);
+        assert_eq!(state.decide(3), WatchDecision::Unchanged);
+    }
+
+    #[test]
+    fn watch_baseline_scan_failure_keeps_old_baseline_and_retries_same_fingerprint() {
+        let mut state = WatchBaseline::new(true);
+        state.record_scan_success(10);
+        assert_eq!(state.decide(20), WatchDecision::Debounce(20));
+        // 模拟 scan_and_persist Err：不调用 record_scan_success，状态不变。
+        assert_eq!(state.decide(20), WatchDecision::Debounce(20));
+        assert_eq!(state.baseline, 10);
+        state.record_scan_success(20);
+        assert_eq!(state.decide(20), WatchDecision::Unchanged);
+    }
+
+    #[test]
+    fn folder_watcher_state_records_startup_scan_result() {
+        let state = FolderWatcherState::new(true);
+        assert!(!state.startup_scan_completed());
+        state.mark_startup_scan_completed(false);
+        assert!(state.startup_scan_completed());
+        assert!(!state.startup_scan_succeeded());
+
+        let state = FolderWatcherState::new(true);
+        state.mark_startup_scan_completed(true);
+        assert!(state.startup_scan_completed());
+        assert!(state.startup_scan_succeeded());
     }
 
     #[tokio::test]

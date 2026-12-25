@@ -169,6 +169,7 @@ fn main() {
 
             let close_to_tray = commands::load_close_to_tray(&db);
             let watcher_state = folder_watch::FolderWatcherState::new(watcher_enabled);
+            let startup_watcher_state = watcher_state.clone();
 
             // 管理状态
             app.manage(db.clone());
@@ -221,47 +222,56 @@ fn main() {
 
             // 自动扫描默认音乐文件夹
             tauri::async_runtime::spawn(async move {
+                let mut scan_succeeded = false;
                 // 音乐文件夹唯一真源：DB 设置 `music_folder`，缺失时回退默认目录并写回 DB
-                let music_folder: String =
+                let music_folder: Option<String> =
                     match crate::paths::resolve_music_folder(&app_handle, &db).await {
-                        Ok(folder) => folder.to_string_lossy().to_string(),
+                        Ok(folder) => Some(folder.to_string_lossy().to_string()),
                         Err(e) => {
                             error!("Failed to resolve music folder: {}", e);
-                            return;
+                            None
                         }
                     };
 
-                if music_folder.is_empty() {
-                    info!("No music folder configured");
-                    return;
-                }
+                match music_folder.as_deref() {
+                    Some(folder) if !folder.is_empty() => {
+                        if std::path::Path::new(folder).exists() {
+                            info!("Auto-scanning music folder");
 
-                if std::path::Path::new(&music_folder).exists() {
-                    info!("Auto-scanning music folder");
-
-                    // 与设置页的「重新扫描」共用同一份实现（清理 → 扫描 → 落库 →
-                    // 回收缩略图 → 广播 scan_complete），避免两条路径再次分叉。
-                    match scanner::scan_and_persist(
-                        &db,
-                        &music_folder,
-                        scanner::CleanupScope::Global,
-                        &app_handle,
-                    )
-                    .await
-                    {
-                        Ok(summary) => info!(
-                            "Scan completed. Normal: {}, Encrypted: {}, Skipped: {}, Saved: {}, SaveFailed: {}",
-                            summary.normal,
-                            summary.encrypted,
-                            summary.skipped,
-                            summary.saved,
-                            summary.save_failed
-                        ),
-                        Err(e) => error!("Failed to scan default music folder: {}", e),
+                            // 与设置页的「重新扫描」共用同一份实现（清理 → 扫描 → 落库 →
+                            // 回收缩略图 → 广播 scan_complete），避免两条路径再次分叉。
+                            match scanner::scan_and_persist(
+                                &db,
+                                folder,
+                                scanner::CleanupScope::Global,
+                                &app_handle,
+                            )
+                            .await
+                            {
+                                Ok(summary) => {
+                                    info!(
+                                        "Scan completed. Normal: {}, Encrypted: {}, Skipped: {}, Saved: {}, SaveFailed: {}",
+                                        summary.normal,
+                                        summary.encrypted,
+                                        summary.skipped,
+                                        summary.saved,
+                                        summary.save_failed
+                                    );
+                                    scan_succeeded = true;
+                                }
+                                Err(e) => error!("Failed to scan default music folder: {}", e),
+                            }
+                        } else {
+                            warn!("Music folder does not exist");
+                        }
                     }
-                } else {
-                    warn!("Music folder does not exist");
+                    Some(_) => info!("No music folder configured"),
+                    None => {}
                 }
+
+                // 无论成功、跳过还是失败都必须通知 watcher：只有成功才允许直接建立
+                // baseline；未成功时 watcher 首轮可达会补扫，避免卷挂载恢复后漏扫。
+                startup_watcher_state.mark_startup_scan_completed(scan_succeeded);
             });
 
             info!("Application initialized successfully");
