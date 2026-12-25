@@ -7,7 +7,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, sel};
 use objc2_foundation::{NSMutableDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter};
 
@@ -29,6 +29,28 @@ static INITIALIZED: AtomicBool = AtomicBool::new(false);
 thread_local! {
     /// 保留 addTargetWithHandler 返回的 token，避免被释放后 handler 失效
     static COMMAND_TOKENS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
+    /// 上一次成功写入的 Now Playing 元信息与字典，用于跳过重复载荷并复用字典
+    static NOW_PLAYING_CACHE: RefCell<Option<NowPlayingCache>> = const { RefCell::new(None) };
+    /// 最近一次构建的封面对象（按规范化 base64 载荷缓存，含 App Logo 兜底）
+    static ARTWORK_CACHE: RefCell<Option<ArtworkCache>> = const { RefCell::new(None) };
+    /// 是否已清空系统 Now Playing（避免重复的 clear/空白标题调用重复操作）
+    static LAST_CLEARED: Cell<bool> = const { Cell::new(false) };
+}
+
+struct NowPlayingCache {
+    info: MediaInfo,
+    dict: Retained<NSMutableDictionary<AnyObject, AnyObject>>,
+}
+
+struct ArtworkCache {
+    key: Option<String>,
+    artwork: Option<Retained<AnyObject>>,
+}
+
+enum DictChoice {
+    Skip,
+    Reuse(Retained<NSMutableDictionary<AnyObject, AnyObject>>),
+    Rebuild,
 }
 
 pub fn init(app_handle: &AppHandle) {
@@ -112,44 +134,30 @@ unsafe fn set_dict_number(
     let _: () = msg_send![&**dict, setObject: ptr, forKey: key];
 }
 
-/// 把 base64 专辑封面转成 MPMediaItemArtwork 并写入正在播放字典。
+/// 把 base64 专辑封面转成 MPMediaItemArtwork；解码失败/空封面返回 None。
 /// 系统自带回退是固定小尺寸的 App 图标，只有提供 artwork 才能显示大专辑图。
-unsafe fn set_dict_artwork(
-    dict: &NSMutableDictionary<AnyObject, AnyObject>,
-    artwork_base64: &str,
-) -> bool {
-    let Some(payload) = mapping::artwork_payload(artwork_base64) else {
-        return false;
-    };
-    let Some(bytes) = mapping::decode_base64_payload(payload) else {
-        return false;
-    };
+unsafe fn build_data_artwork(artwork_base64: &str) -> Option<Retained<AnyObject>> {
+    let payload = mapping::artwork_payload(artwork_base64)?;
+    let bytes = mapping::decode_base64_payload(payload)?;
     let data: *mut AnyObject = msg_send![
         class!(NSData),
         dataWithBytes: bytes.as_ptr(),
         length: bytes.len()
     ];
     if data.is_null() {
-        return false;
+        return None;
     }
     let image_alloc: *mut AnyObject = msg_send![class!(NSImage), alloc];
     if image_alloc.is_null() {
-        return false;
+        return None;
     }
     let image: *mut AnyObject = msg_send![image_alloc, initWithData: data];
-    let Some(image) = Retained::from_raw(image) else {
-        return false;
-    };
-    let artwork = make_artwork(image);
-    if artwork.is_null() {
-        return false;
-    }
-    let _: () = msg_send![&**dict, setObject: artwork, forKey: MPMediaItemPropertyArtwork];
-    true
+    let image = Retained::from_raw(image)?;
+    make_artwork(image)
 }
 
 /// 用 NSImage 构造 512x512 的 MPMediaItemArtwork（block 内保留图像，避免被提前释放）。
-unsafe fn make_artwork(image: Retained<AnyObject>) -> *mut AnyObject {
+unsafe fn make_artwork(image: Retained<AnyObject>) -> Option<Retained<AnyObject>> {
     let bounds = NSSize {
         width: 512.0,
         height: 512.0,
@@ -161,26 +169,26 @@ unsafe fn make_artwork(image: Retained<AnyObject>) -> *mut AnyObject {
         });
     let artwork_alloc: *mut AnyObject = msg_send![class!(MPMediaItemArtwork), alloc];
     if artwork_alloc.is_null() {
-        return std::ptr::null_mut();
+        return None;
     }
     let artwork: *mut AnyObject = msg_send![
         artwork_alloc,
         initWithBoundsSize: bounds,
         requestHandler: &*handler as *const _ as *mut AnyObject
     ];
-    artwork
+    Retained::from_raw(artwork)
 }
 
 /// 新歌封面尚未加载时不再让系统回退成很小的默认图标：
 /// 把 App 图标画在 512x512 深色画布中央（四周留 64px，整体小一圈）作为「正在播放」占位封面。
-unsafe fn set_dict_fallback_artwork(dict: &NSMutableDictionary<AnyObject, AnyObject>) -> bool {
+unsafe fn build_fallback_artwork() -> Option<Retained<AnyObject>> {
     let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
     if app.is_null() {
-        return false;
+        return None;
     }
     let icon: *mut AnyObject = msg_send![app, applicationIconImage];
     if icon.is_null() {
-        return false;
+        return None;
     }
     let canvas_size = NSSize {
         width: 512.0,
@@ -188,12 +196,10 @@ unsafe fn set_dict_fallback_artwork(dict: &NSMutableDictionary<AnyObject, AnyObj
     };
     let canvas_alloc: *mut AnyObject = msg_send![class!(NSImage), alloc];
     if canvas_alloc.is_null() {
-        return false;
+        return None;
     }
     let canvas: *mut AnyObject = msg_send![canvas_alloc, initWithSize: canvas_size];
-    let Some(canvas) = Retained::from_raw(canvas) else {
-        return false;
-    };
+    let canvas = Retained::from_raw(canvas)?;
 
     let _: () = msg_send![&*canvas, lockFocus];
     let background: *mut AnyObject = msg_send![
@@ -236,76 +242,166 @@ unsafe fn set_dict_fallback_artwork(dict: &NSMutableDictionary<AnyObject, AnyObj
     ];
     let _: () = msg_send![&*canvas, unlockFocus];
 
-    let artwork = make_artwork(canvas);
-    if artwork.is_null() {
-        return false;
-    }
-    let _: () = msg_send![&**dict, setObject: artwork, forKey: MPMediaItemPropertyArtwork];
-    true
+    make_artwork(canvas)
 }
 
-fn update_on_main(info: &MediaInfo) {
+unsafe fn set_dict_artwork(
+    dict: &NSMutableDictionary<AnyObject, AnyObject>,
+    artwork: &Retained<AnyObject>,
+) {
+    let ptr = &**artwork as *const AnyObject as *mut AnyObject;
+    let _: () = msg_send![&**dict, setObject: ptr, forKey: MPMediaItemPropertyArtwork];
+}
+
+/// 按封面载荷缓存 artwork，重复更新（暂停/恢复/seek/仅元信息变化）不重复解码 base64 与构造 NSImage。
+unsafe fn resolve_artwork(artwork_base64: Option<&str>) -> Option<Retained<AnyObject>> {
+    let key = artwork_base64
+        .and_then(mapping::artwork_payload)
+        .map(str::to_owned);
+    let cached = ARTWORK_CACHE.with(|cell| {
+        let borrow = cell.borrow();
+        borrow
+            .as_ref()
+            .filter(|cache| cache.key == key)
+            .map(|cache| cache.artwork.clone())
+    });
+    if let Some(artwork) = cached {
+        return artwork;
+    }
+    let artwork = match artwork_base64 {
+        Some(raw) => build_data_artwork(raw).or_else(|| build_fallback_artwork()),
+        None => build_fallback_artwork(),
+    };
+    let artwork_for_cache = artwork.clone();
+    ARTWORK_CACHE.with(|cell| {
+        *cell.borrow_mut() = Some(ArtworkCache {
+            key,
+            artwork: artwork_for_cache,
+        });
+    });
+    artwork
+}
+
+fn clear_on_main() -> Result<(), String> {
     unsafe {
         let center: *mut AnyObject = msg_send![class!(MPNowPlayingInfoCenter), defaultCenter];
         if center.is_null() {
-            return;
+            return Err("MPNowPlayingInfoCenter unavailable".to_string());
         }
-        if mapping::is_blank(&info.title) {
-            let _: () = msg_send![center, setNowPlayingInfo: std::ptr::null_mut::<AnyObject>()];
-            let _: () = msg_send![center, setPlaybackState: 3usize];
-            return;
+        let already_cleared = LAST_CLEARED.with(|flag| flag.get())
+            && NOW_PLAYING_CACHE.with(|cell| cell.borrow().is_none());
+        if already_cleared {
+            return Ok(());
         }
-        let dict = NSMutableDictionary::<AnyObject, AnyObject>::new();
-        set_dict_string(&dict, MPMediaItemPropertyTitle, &info.title);
-        if !info.artist.is_empty() {
-            set_dict_string(&dict, MPMediaItemPropertyArtist, &info.artist);
+        let _: () = msg_send![center, setNowPlayingInfo: std::ptr::null_mut::<AnyObject>()];
+        let _: () = msg_send![center, setPlaybackState: 3usize];
+    }
+    NOW_PLAYING_CACHE.with(|cell| {
+        *cell.borrow_mut() = None;
+    });
+    LAST_CLEARED.with(|flag| flag.set(true));
+    Ok(())
+}
+
+fn update_on_main(info: &MediaInfo) -> Result<(), String> {
+    if mapping::is_blank(&info.title) {
+        return clear_on_main();
+    }
+    unsafe {
+        let center: *mut AnyObject = msg_send![class!(MPNowPlayingInfoCenter), defaultCenter];
+        if center.is_null() {
+            return Err("MPNowPlayingInfoCenter unavailable".to_string());
         }
-        if !info.album.is_empty() {
-            set_dict_string(&dict, MPMediaItemPropertyAlbumTitle, &info.album);
-        }
-        if let Some(duration) = mapping::valid_duration(info.duration) {
-            set_dict_number(&dict, MPMediaItemPropertyPlaybackDuration, duration);
-        }
-        set_dict_number(
-            &dict,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime,
-            mapping::clamp_position(info.position),
-        );
-        set_dict_number(
-            &dict,
-            MPNowPlayingInfoPropertyPlaybackRate,
-            mapping::playback_rate(info.is_playing),
-        );
-        let mut has_artwork = false;
-        if let Some(artwork_base64) = info.artwork_base64.as_deref() {
-            has_artwork = set_dict_artwork(&dict, artwork_base64);
-        }
-        if !has_artwork {
-            // 无封面 / 解码失败：使用放大居中并小一圈的 App Logo 兜底
-            set_dict_fallback_artwork(&dict);
-        }
+        let choice = NOW_PLAYING_CACHE.with(|cell| {
+            let borrow = cell.borrow();
+            match borrow.as_ref() {
+                Some(cache) if mapping::same_now_playing(&cache.info, info) => DictChoice::Skip,
+                Some(cache)
+                    if mapping::same_display_metadata(&cache.info, info)
+                        && mapping::same_duration(&cache.info, info) =>
+                {
+                    DictChoice::Reuse(cache.dict.clone())
+                }
+                _ => DictChoice::Rebuild,
+            }
+        });
+        let dict = match choice {
+            DictChoice::Skip => return Ok(()),
+            DictChoice::Reuse(dict) => {
+                set_dict_number(
+                    &dict,
+                    MPNowPlayingInfoPropertyElapsedPlaybackTime,
+                    mapping::clamp_position(info.position),
+                );
+                set_dict_number(
+                    &dict,
+                    MPNowPlayingInfoPropertyPlaybackRate,
+                    mapping::playback_rate(info.is_playing),
+                );
+                dict
+            }
+            DictChoice::Rebuild => {
+                let dict = NSMutableDictionary::<AnyObject, AnyObject>::new();
+                set_dict_string(&dict, MPMediaItemPropertyTitle, &info.title);
+                if !info.artist.is_empty() {
+                    set_dict_string(&dict, MPMediaItemPropertyArtist, &info.artist);
+                }
+                if !info.album.is_empty() {
+                    set_dict_string(&dict, MPMediaItemPropertyAlbumTitle, &info.album);
+                }
+                if let Some(duration) = mapping::valid_duration(info.duration) {
+                    set_dict_number(&dict, MPMediaItemPropertyPlaybackDuration, duration);
+                }
+                set_dict_number(
+                    &dict,
+                    MPNowPlayingInfoPropertyElapsedPlaybackTime,
+                    mapping::clamp_position(info.position),
+                );
+                set_dict_number(
+                    &dict,
+                    MPNowPlayingInfoPropertyPlaybackRate,
+                    mapping::playback_rate(info.is_playing),
+                );
+                if let Some(artwork) = resolve_artwork(info.artwork_base64.as_deref()) {
+                    set_dict_artwork(&dict, &artwork);
+                }
+                dict
+            }
+        };
 
         let dict_ptr = &*dict as *const _ as *mut AnyObject;
         let _: () = msg_send![center, setNowPlayingInfo: dict_ptr];
         // MPNowPlayingPlaybackState: 1 = Playing, 2 = Paused
         let state = mapping::playback_state_code(info.is_playing);
         let _: () = msg_send![center, setPlaybackState: state];
+        let cache_info = info.clone();
+        NOW_PLAYING_CACHE.with(|cell| {
+            *cell.borrow_mut() = Some(NowPlayingCache {
+                info: cache_info,
+                dict,
+            });
+        });
     }
+    LAST_CLEARED.with(|flag| flag.set(false));
+    Ok(())
 }
 
-pub fn update(app_handle: &AppHandle, info: MediaInfo) {
-    let _ = app_handle.run_on_main_thread(move || {
-        update_on_main(&info);
-    });
+pub fn update(app_handle: &AppHandle, info: MediaInfo) -> Result<(), String> {
+    app_handle
+        .run_on_main_thread(move || {
+            if let Err(error) = update_on_main(&info) {
+                tracing::warn!("macOS media controls update failed: {error}");
+            }
+        })
+        .map_err(|error| format!("dispatch media controls update failed: {error}"))
 }
 
-pub fn clear(app_handle: &AppHandle) {
-    let _ = app_handle.run_on_main_thread(|| unsafe {
-        let center: *mut AnyObject = msg_send![class!(MPNowPlayingInfoCenter), defaultCenter];
-        if center.is_null() {
-            return;
-        }
-        let _: () = msg_send![center, setNowPlayingInfo: std::ptr::null_mut::<AnyObject>()];
-        let _: () = msg_send![center, setPlaybackState: 3usize];
-    });
+pub fn clear(app_handle: &AppHandle) -> Result<(), String> {
+    app_handle
+        .run_on_main_thread(|| {
+            if let Err(error) = clear_on_main() {
+                tracing::warn!("macOS media controls clear failed: {error}");
+            }
+        })
+        .map_err(|error| format!("dispatch media controls clear failed: {error}"))
 }
