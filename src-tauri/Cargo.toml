@@ -73,6 +73,9 @@ image = "0.25"
 # MD5 哈希
 md5 = "0.7"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = "0.3"

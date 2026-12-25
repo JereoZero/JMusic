@@ -13,6 +13,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
@@ -25,17 +27,33 @@ pub const COVER_TOKEN_PREFIX: &str = "file:";
 /// 孤儿封面清理的最小存活时间：避免删除刚写入、DB 尚未更新的文件。
 const ORPHAN_MIN_AGE: Duration = Duration::from_secs(60 * 60);
 
-/// 封面原图磁盘缓存预算：超过后按最旧优先淘汰到预算内。
+/// 封面原图磁盘缓存默认预算（曲库很小 / 磁盘空间未知时回落值）。
 ///
-/// 384 MB 取 256–512 MB 中段：普通封面约 0.3–1 MB，可容纳约 400–1000 张；
-/// 缩略图走独立缓存目录，不计入此预算。
-const MAX_COVER_CACHE_BYTES: u64 = 384 * 1024 * 1024;
+/// 普通封面约 0.3–1 MB，384 MB 可容纳约 400–1000 张；缩略图走独立缓存目录，
+/// 不计入此预算。实际预算由 [`cover_cache_budget_for_library`] 按曲库歌曲数与
+/// 磁盘剩余空间自适应计算，最终限制在 [`MIN_COVER_CACHE_BYTES`] 与
+/// [`MAX_COVER_CACHE_BYTES`] 之间（磁盘吃紧时可低于下限）。
+const DEFAULT_COVER_CACHE_BYTES: u64 = 384 * 1024 * 1024;
+const MIN_COVER_CACHE_BYTES: u64 = 192 * 1024 * 1024;
+const MAX_COVER_CACHE_BYTES: u64 = 1536 * 1024 * 1024;
+/// 每首歌预留的封面原图空间（约等于一张 1000×1000 JPEG 的常见上限）。
+const COVER_CACHE_BYTES_PER_SONG: u64 = 384 * 1024;
+/// 磁盘自适应保护：最多使用剩余可用空间的 1/10，给数据库 / 日志 / 其他缓存留余量。
+const DISK_FREE_BUDGET_DIVISOR: u64 = 10;
+
+/// 当前生效的封面原图预算（进程内共享；扫描后按曲库规模 / 磁盘空间刷新）。
+static COVER_CACHE_BUDGET_BYTES: AtomicU64 = AtomicU64::new(DEFAULT_COVER_CACHE_BYTES);
+
+/// 当前 DB 仍引用的封面文件名快照：预算淘汰时跳过这些文件，避免删除正在使用的封面
+/// 导致读侧重提取。由扫描 / 迁移在成功读取 DB token 列表后刷新。
+static REFERENCED_COVERS: LazyLock<Mutex<HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
 
 /// 磁盘封面缓存统计（按文件大小估算，不查曲库）。
 ///
-/// 暂未挂 Tauri 命令：后续如需在设置页 / 诊断页展示缓存占用，再在命令层暴露。
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 经 `get_cover_cache_stats` 命令暴露给设置页调试面板展示。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CoverCacheStats {
     pub file_count: usize,
     pub total_bytes: u64,
@@ -44,6 +62,93 @@ pub struct CoverCacheStats {
 /// 原图封面落盘目录（本地数据目录下的 `covers/`），解析结果由共享缓存目录模块持有。
 fn get_covers_dir() -> Result<PathBuf, String> {
     crate::cover_cache_dir::resolve_data_subdir("covers")
+}
+
+/// 按曲库歌曲数与磁盘剩余空间计算封面原图预算（纯函数，便于单测）。
+///
+/// - 曲库规模：每首歌约 384 KB，低于 192 MB 时取下限、高于 1.5 GB 时取上限；
+/// - 磁盘保护：知道剩余空间时不超过剩余空间的 10%，磁盘极紧时可低于下限；
+/// - 空库 / 未知磁盘空间：使用默认 384 MB（或规模对应预算）。
+fn cover_cache_budget_for_library(song_count: usize, available_disk_bytes: Option<u64>) -> u64 {
+    let library_budget = if song_count == 0 {
+        DEFAULT_COVER_CACHE_BYTES
+    } else {
+        (song_count as u64)
+            .saturating_mul(COVER_CACHE_BYTES_PER_SONG)
+            .clamp(MIN_COVER_CACHE_BYTES, MAX_COVER_CACHE_BYTES)
+    };
+    match available_disk_bytes {
+        Some(free) => library_budget.min(free / DISK_FREE_BUDGET_DIVISOR),
+        None => library_budget,
+    }
+}
+
+/// 查询目录所在文件系统的可用字节数；非 Unix 平台 / 查询失败返回 None（退回仅按曲库规模）。
+#[cfg(unix)]
+fn available_disk_bytes(dir: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: c_path 是有效的 NUL 结尾路径；statvfs 成功时写入 stat。
+    if unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } != 0 {
+        return None;
+    }
+    Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+}
+
+#[cfg(not(unix))]
+fn available_disk_bytes(_dir: &Path) -> Option<u64> {
+    None
+}
+
+/// 按曲库歌曲数刷新进程内封面原图预算（磁盘剩余空间在 covers 目录所在分区上查询）。
+/// 返回刷新后的预算字节数。
+pub fn refresh_cover_cache_budget(song_count: usize) -> u64 {
+    let available = get_covers_dir()
+        .ok()
+        .as_deref()
+        .and_then(available_disk_bytes);
+    let budget = cover_cache_budget_for_library(song_count, available);
+    COVER_CACHE_BUDGET_BYTES.store(budget, Ordering::Relaxed);
+    debug!(
+        "Cover cache budget set to {} MB (songs={}, disk_free={:?})",
+        budget / (1024 * 1024),
+        song_count,
+        available.map(|b| b / (1024 * 1024))
+    );
+    budget
+}
+
+/// 把 DB 当前引用的 `file:` token 列表转成文件名集合快照（仅接受安全文件名）。
+fn referenced_names_from_tokens(tokens: &[String]) -> HashSet<String> {
+    tokens
+        .iter()
+        .filter_map(|token| token.strip_prefix(COVER_TOKEN_PREFIX))
+        .filter(|name| is_safe_filename(name))
+        .map(str::to_string)
+        .collect()
+}
+
+/// 用最新 DB token 快照替换引用保护集合。调用方必须确认 token 列表读取成功。
+pub fn set_referenced_cover_tokens(tokens: &[String]) {
+    let names = referenced_names_from_tokens(tokens);
+    if let Ok(mut guard) = REFERENCED_COVERS.lock() {
+        *guard = names;
+    }
+}
+
+/// 单条登记一个刚写入 DB 的封面 token，避免迁移批量写盘期间新旧引用短暂缺位被淘汰。
+fn add_referenced_cover_token(token: &str) {
+    let Some(name) = token
+        .strip_prefix(COVER_TOKEN_PREFIX)
+        .filter(|name| is_safe_filename(name))
+    else {
+        return;
+    };
+    if let Ok(mut guard) = REFERENCED_COVERS.lock() {
+        guard.insert(name.to_string());
+    }
 }
 
 fn path_hash(path: &str) -> String {
@@ -56,6 +161,26 @@ fn data_hash(data: &[u8]) -> String {
 
 fn is_safe_filename(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
+}
+
+/// 旧版封面文件命名：`{32位路径md5}_{源文件mtime毫秒}.jpg`。
+///
+/// 新版内容寻址命名是 `{32位路径md5}_{32位内容md5}.jpg` / `shared_{32位内容md5}.jpg`，
+/// 第二段是 32 位十六进制，不会与旧版的 10–16 位纯数字 mtime 混淆。
+/// 启动迁移只在文件名符合旧规则时触发，避免误改新 token。
+fn is_legacy_mtime_cover_filename(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".jpg") else {
+        return false;
+    };
+    let Some((hash, mtime)) = stem.split_once('_') else {
+        return false;
+    };
+    hash.len() == 32
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && (10..=16).contains(&mtime.len())
+        && mtime.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// 原子写入：先写临时文件再 rename，避免进程中断后留下截断的封面。
@@ -129,7 +254,6 @@ fn collect_cover_entries(dir: &Path) -> Vec<CoverEntry> {
 }
 
 /// 目录内封面文件统计（只按磁盘文件大小估算，不查曲库）。
-#[allow(dead_code)]
 fn stats_in_dir(dir: &Path) -> CoverCacheStats {
     let files = collect_cover_entries(dir);
     CoverCacheStats {
@@ -139,7 +263,6 @@ fn stats_in_dir(dir: &Path) -> CoverCacheStats {
 }
 
 /// 读取封面原图磁盘缓存统计。
-#[allow(dead_code)]
 pub fn cover_cache_stats() -> Result<CoverCacheStats, String> {
     let dir = get_covers_dir()?;
     Ok(stats_in_dir(&dir))
@@ -147,9 +270,21 @@ pub fn cover_cache_stats() -> Result<CoverCacheStats, String> {
 
 /// 预算淘汰：超预算时按 mtime 最旧优先删除。
 ///
-/// 保护策略：刚写入的文件（`protected`）与列表中最新的文件不删；临时文件 / 子目录 /
-/// 非 `.jpg` 条目不参与。mtime 取修改时间（macOS atime 不可靠，不作为淘汰依据）。
+/// 保护策略：刚写入的文件（`protected`）、列表中最新的文件、以及当前仍被 DB 引用的
+/// 封面（[`REFERENCED_COVERS`] 快照）都不删；临时文件 / 子目录 / 非 `.jpg` 条目不参与。
+/// 如果所有剩余文件都被保护而仍超预算，保留文件（宁可超出预算也不破坏正在使用的封面）。
+/// mtime 取修改时间（macOS atime 不可靠，不作为淘汰依据）。
 fn enforce_budget_in_dir(dir: &Path, budget: u64, protected: Option<&str>) -> usize {
+    let referenced: Option<HashSet<String>> = REFERENCED_COVERS.lock().ok().map(|g| g.clone());
+    enforce_budget_in_dir_with_protection(dir, budget, protected, referenced.as_ref())
+}
+
+fn enforce_budget_in_dir_with_protection(
+    dir: &Path,
+    budget: u64,
+    protected: Option<&str>,
+    referenced: Option<&HashSet<String>>,
+) -> usize {
     let mut files = collect_cover_entries(dir);
     if files.is_empty() {
         return 0;
@@ -168,10 +303,40 @@ fn enforce_budget_in_dir(dir: &Path, budget: u64, protected: Option<&str>) -> us
         if idx == newest || protected == Some(&entry.name) {
             continue;
         }
+        if referenced.is_some_and(|names| names.contains(&entry.name)) {
+            continue;
+        }
         if fs::remove_file(&entry.path).is_ok() {
             total = total.saturating_sub(entry.size);
             removed += 1;
         }
+    }
+    if total > budget {
+        debug!(
+            "Cover cache still above budget after eviction: {} > {} bytes (protected/referenced files kept)",
+            total, budget
+        );
+    }
+    removed
+}
+
+/// 对默认封面目录执行当前生效预算淘汰（扫描结束时在刷新预算 / 引用快照后调用）。
+pub fn enforce_cover_cache_budget() -> usize {
+    let dir = match get_covers_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            warn!("enforce_cover_cache_budget: {}", e);
+            return 0;
+        }
+    };
+    let budget = COVER_CACHE_BUDGET_BYTES.load(Ordering::Relaxed);
+    let removed = enforce_budget_in_dir(&dir, budget, None);
+    if removed > 0 {
+        info!(
+            "Cover cache exceeded budget {} MB, evicted {} unreferenced file(s)",
+            budget / (1024 * 1024),
+            removed
+        );
     }
     removed
 }
@@ -192,7 +357,8 @@ fn save_cover_for_song_in_dir(dir: &Path, song_path: &str, data: &[u8]) -> Resul
     }
     let filename = format!("{}_{}.jpg", path_hash(song_path), data_hash(data));
     write_atomic(dir, &filename, data)?;
-    let _ = enforce_budget_in_dir(dir, MAX_COVER_CACHE_BYTES, Some(&filename));
+    let budget = COVER_CACHE_BUDGET_BYTES.load(Ordering::Relaxed);
+    let _ = enforce_budget_in_dir(dir, budget, Some(&filename));
     Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
 
@@ -211,7 +377,8 @@ fn save_shared_cover_in_dir(dir: &Path, data: &[u8]) -> Result<String, String> {
     }
     let filename = format!("shared_{}.jpg", data_hash(data));
     write_atomic(dir, &filename, data)?;
-    let _ = enforce_budget_in_dir(dir, MAX_COVER_CACHE_BYTES, Some(&filename));
+    let budget = COVER_CACHE_BUDGET_BYTES.load(Ordering::Relaxed);
+    let _ = enforce_budget_in_dir(dir, budget, Some(&filename));
     Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
 
@@ -276,9 +443,14 @@ pub fn read_cover_base64(value: &str) -> Option<String> {
 
 /// 清理不再被任何歌曲引用的封面文件。
 ///
-/// `valid_tokens` 为空时直接跳过：调用方取数失败时不能把整个缓存清空。
-/// 只删除超过 [`ORPHAN_MIN_AGE`] 的文件，避免与「刚写入、DB 尚未更新」的并发路径竞争。
+/// **调用方必须只在成功读出曲库 token 列表后调用**：空列表表示曲库确实为空，
+/// 此时超过保护期的封面都应按孤儿回收；取数失败时调用方（`scanner`）已单独
+/// warn 跳过，不能用空列表冒充失败。只删除超过 [`ORPHAN_MIN_AGE`] 的文件，
+/// 避免与「刚写入、DB 尚未更新」的并发路径竞争。
 pub fn cleanup_orphan_covers(valid_tokens: &[String]) -> usize {
+    // 成功读到的 token 列表同时作为引用保护快照：即使清理尚未结束，后续预算淘汰
+    // 也不会删掉 DB 仍引用的封面。
+    set_referenced_cover_tokens(valid_tokens);
     let dir = match get_covers_dir() {
         Ok(d) => d,
         Err(e) => {
@@ -294,10 +466,6 @@ pub fn cleanup_orphan_covers(valid_tokens: &[String]) -> usize {
 }
 
 fn cleanup_orphan_covers_in_dir(dir: &Path, valid_tokens: &[String], min_age: Duration) -> usize {
-    if valid_tokens.is_empty() {
-        return 0;
-    }
-
     let valid: HashSet<&str> = valid_tokens
         .iter()
         .filter_map(|v| v.strip_prefix(COVER_TOKEN_PREFIX))
@@ -343,6 +511,7 @@ fn cleanup_orphan_covers_in_dir(dir: &Path, valid_tokens: &[String], min_age: Du
 /// 与 [`cleanup_orphan_covers`] 的 1 小时保护期不同，这里删除的是本次刷新
 /// 刚刚替换下来的旧 token，不存在「刚写入但 DB 尚未更新」的竞态。
 pub fn cleanup_replaced_covers(old_tokens: &[String], current_tokens: &[String]) -> usize {
+    set_referenced_cover_tokens(current_tokens);
     if old_tokens.is_empty() {
         return 0;
     }
@@ -397,6 +566,10 @@ pub async fn migrate_legacy_covers(db: &Database) {
 async fn migrate_legacy_covers_in_dir(db: &Database, dir: PathBuf) {
     let mut migrated = 0usize;
     let mut failed = 0usize;
+    // 迁移期间写盘同样会触发预算淘汰：先用当前 DB 引用做保护，避免误删历史封面。
+    if let Ok(tokens) = db.get_all_cover_tokens().await {
+        set_referenced_cover_tokens(&tokens);
+    }
 
     loop {
         let rows = match db.get_legacy_cover_rows(20).await {
@@ -436,7 +609,10 @@ async fn migrate_legacy_covers_in_dir(db: &Database, dir: PathBuf) {
 
             match saved {
                 Ok(Ok(token)) => match db.update_song_cover(&path, &token).await {
-                    Ok(()) => migrated += 1,
+                    Ok(()) => {
+                        add_referenced_cover_token(&token);
+                        migrated += 1;
+                    }
                     Err(e) => {
                         warn!("Failed to persist migrated cover token: {}", e);
                         db_failed = true;
@@ -467,12 +643,112 @@ async fn migrate_legacy_covers_in_dir(db: &Database, dir: PathBuf) {
         }
     }
 
-    if migrated > 0 || failed > 0 {
+    let (legacy_tokens_migrated, legacy_tokens_failed) =
+        migrate_legacy_cover_tokens_in_dir(db, &dir).await;
+
+    if migrated > 0 || failed > 0 || legacy_tokens_migrated > 0 || legacy_tokens_failed > 0 {
         info!(
-            "Cover storage migration finished: {} migrated, {} invalid cleared",
-            migrated, failed
+            "Cover storage migration finished: {} base64 migrated, {} invalid cleared, {} legacy file tokens migrated ({} failed)",
+            migrated, failed, legacy_tokens_migrated, legacy_tokens_failed
         );
     }
+}
+
+/// 把旧版按 mtime 命名的 `file:{路径md5}_{mtime}.jpg` token 迁移为内容寻址命名。
+///
+/// 旧文件本身可读，但命名不含内容哈希：封面内容变化后无法靠文件名区分新旧文件，
+/// 且旧 token 只要仍在 DB 中就不会被孤儿清理回收。迁移会按当前歌曲路径 + 封面内容
+/// 重新落盘为 `{路径md5}_{内容md5}.jpg`，更新 DB，再通过 `cleanup_replaced_covers`
+/// 删除已无任何歌曲引用的旧文件；读取/写盘失败时保留原 token 等待下次重试。
+async fn migrate_legacy_cover_tokens_in_dir(db: &Database, dir: &Path) -> (usize, usize) {
+    let rows = match db.get_file_cover_rows().await {
+        Ok(rows) => rows,
+        Err(e) => {
+            warn!("Failed to load file cover tokens for migration: {}", e);
+            return (0, 1);
+        }
+    };
+    set_referenced_cover_tokens(
+        &rows
+            .iter()
+            .map(|(_, token)| token.clone())
+            .collect::<Vec<_>>(),
+    );
+    let legacy_rows: Vec<(String, String)> = rows
+        .into_iter()
+        .filter(|(_, token)| {
+            token
+                .strip_prefix(COVER_TOKEN_PREFIX)
+                .is_some_and(is_legacy_mtime_cover_filename)
+        })
+        .collect();
+    if legacy_rows.is_empty() {
+        return (0, 0);
+    }
+
+    let mut migrated = 0usize;
+    let mut failed = 0usize;
+    let mut old_tokens: Vec<String> = Vec::new();
+
+    for (song_path, token) in legacy_rows {
+        let Some(old_name) = token.strip_prefix(COVER_TOKEN_PREFIX) else {
+            continue;
+        };
+        let old_path = dir.join(old_name);
+        let data = match fs::read(&old_path) {
+            Ok(data) if !data.is_empty() => data,
+            Ok(_) => {
+                debug!("Skipping empty legacy cover file: {}", old_name);
+                continue;
+            }
+            Err(e) => {
+                debug!("Skipping unreadable legacy cover file {}: {}", old_name, e);
+                continue;
+            }
+        };
+
+        let dir_for_save = dir.to_path_buf();
+        let path_for_save = song_path.clone();
+        let saved = tokio::task::spawn_blocking(move || {
+            save_cover_for_song_in_dir(&dir_for_save, &path_for_save, &data)
+        })
+        .await;
+        match saved {
+            Ok(Ok(new_token)) => match db.update_song_cover(&song_path, &new_token).await {
+                Ok(()) => {
+                    add_referenced_cover_token(&new_token);
+                    migrated += 1;
+                    old_tokens.push(token);
+                }
+                Err(e) => {
+                    warn!("Failed to persist migrated legacy cover token: {}", e);
+                    failed += 1;
+                }
+            },
+            Ok(Err(e)) => {
+                warn!("Failed to rewrite legacy cover file: {}", e);
+                failed += 1;
+            }
+            Err(e) => {
+                warn!("Legacy cover token migration task failed: {}", e);
+                failed += 1;
+            }
+        }
+    }
+
+    if !old_tokens.is_empty() {
+        if let Ok(current_tokens) = db.get_all_cover_tokens().await {
+            set_referenced_cover_tokens(&current_tokens);
+            let old_for_cleanup = old_tokens.clone();
+            let dir_for_cleanup = dir.to_path_buf();
+            let _ = tokio::task::spawn_blocking(move || {
+                cleanup_replaced_covers_in_dir(&dir_for_cleanup, &old_for_cleanup, &current_tokens)
+            })
+            .await;
+        }
+    }
+
+    (migrated, failed)
 }
 
 #[cfg(test)]
@@ -730,12 +1006,26 @@ mod tests {
         assert!(dir.path().join("keep.jpg").exists());
         assert!(!dir.path().join("drop.jpg").exists());
 
-        // 空 valid 列表必须跳过，避免调用方取数失败时清空缓存
+        // 空曲库（成功取到 0 个 token）应回收所有超过保护期的孤儿封面，
+        // 不能因为 empty 直接跳过；调用方取数失败由 scanner 分支保证不调用。
         assert_eq!(
             cleanup_orphan_covers_in_dir(dir.path(), &[], Duration::ZERO),
+            1
+        );
+        assert!(!dir.path().join("keep.jpg").exists());
+    }
+
+    #[test]
+    fn cleanup_empty_library_keeps_fresh_files_within_min_age() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let fresh = dir.path().join("fresh.jpg");
+        fs::write(&fresh, b"new").unwrap();
+        // 刚写入的封面还未超过保护期，空曲库清理也不得删除
+        assert_eq!(
+            cleanup_orphan_covers_in_dir(dir.path(), &[], Duration::from_secs(3600)),
             0
         );
-        assert!(dir.path().join("keep.jpg").exists());
+        assert!(fresh.exists());
     }
 
     fn set_mtime_minute(path: &Path, minute: u32) {
@@ -743,6 +1033,17 @@ mod tests {
             .args(["-t", &format!("1970010100{:02}", minute)])
             .arg(path)
             .status();
+    }
+
+    #[test]
+    fn cover_cache_stats_serializes_camel_case_for_frontend() {
+        let value = serde_json::to_value(CoverCacheStats {
+            file_count: 3,
+            total_bytes: 2048,
+        })
+        .unwrap();
+        assert_eq!(value["fileCount"], 3);
+        assert_eq!(value["totalBytes"], 2048);
     }
 
     #[test]
@@ -816,5 +1117,172 @@ mod tests {
         fs::write(dir.path().join("cover.jpg"), b"").unwrap();
         write_atomic(dir.path(), "cover.jpg", b"fresh").unwrap();
         assert_eq!(fs::read(dir.path().join("cover.jpg")).unwrap(), b"fresh");
+    }
+
+    #[test]
+    fn identifies_only_legacy_mtime_cover_filenames() {
+        let hash = "a".repeat(32);
+        let old_ms = format!("{hash}_1700000000000.jpg");
+        let old_secs = format!("{hash}_1700000000.jpg");
+        assert!(is_legacy_mtime_cover_filename(&old_ms));
+        assert!(is_legacy_mtime_cover_filename(&old_secs));
+        // 新版内容寻址命名（第二段 32 位十六进制）不能被当成旧格式
+        let new_song = format!("{hash}_{}.jpg", "b".repeat(32));
+        let shared = format!("shared_{}.jpg", "c".repeat(32));
+        assert!(!is_legacy_mtime_cover_filename(&new_song));
+        assert!(!is_legacy_mtime_cover_filename(&shared));
+        assert!(!is_legacy_mtime_cover_filename(&format!(
+            "{hash}_12345.jpg"
+        )));
+        assert!(!is_legacy_mtime_cover_filename(&format!(
+            "{hash}_1700000000000_extra.jpg"
+        )));
+        assert!(!is_legacy_mtime_cover_filename("not-a-cover.jpg"));
+    }
+
+    #[tokio::test]
+    async fn migrates_legacy_mtime_token_to_content_addressed_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .expect("failed to init test db");
+        let covers_dir = tmp.path().join("covers");
+        fs::create_dir_all(&covers_dir).unwrap();
+
+        let song_path = tmp.path().join("song.mp3");
+        fs::write(&song_path, b"audio").unwrap();
+        let song_path = song_path.to_string_lossy().to_string();
+        let old_name = format!("{}_1700000000000.jpg", "d".repeat(32));
+        let data = b"legacy-mtime-cover-bytes";
+        fs::write(covers_dir.join(&old_name), data).unwrap();
+        let old_token = format!("file:{old_name}");
+
+        let song = crate::database::Song {
+            id: "song-legacy-token".to_string(),
+            title: "Song".to_string(),
+            artist: "Artist".to_string(),
+            album: "Album".to_string(),
+            album_artist: None,
+            duration: 180.0,
+            path: song_path.clone(),
+            cover: Some(old_token.clone()),
+            created_at: chrono::Utc::now(),
+            file_mtime: None,
+            file_size: None,
+            track_number: None,
+            is_placeholder: false,
+        };
+        db.upsert_songs(&[song]).await.unwrap();
+
+        let (migrated, failed) = migrate_legacy_cover_tokens_in_dir(&db, &covers_dir).await;
+        assert_eq!((migrated, failed), (1, 0));
+
+        let tokens = db.get_all_cover_tokens().await.unwrap();
+        assert_eq!(tokens.len(), 1);
+        let new_token = &tokens[0];
+        assert_ne!(new_token, &old_token);
+        let new_name = new_token.strip_prefix(COVER_TOKEN_PREFIX).unwrap();
+        assert_eq!(
+            new_name,
+            format!("{}_{}.jpg", path_hash(&song_path), data_hash(data))
+        );
+        assert_eq!(fs::read(covers_dir.join(new_name)).unwrap(), data);
+        assert!(
+            !covers_dir.join(&old_name).exists(),
+            "旧 mtime 文件在 DB 更新后应被回收，不能永久残留"
+        );
+
+        // 再次执行应为幂等空操作
+        let (migrated_again, failed_again) =
+            migrate_legacy_cover_tokens_in_dir(&db, &covers_dir).await;
+        assert_eq!((migrated_again, failed_again), (0, 0));
+    }
+
+    #[test]
+    fn budget_scales_with_library_size_and_disk_free() {
+        assert_eq!(
+            cover_cache_budget_for_library(100, None),
+            MIN_COVER_CACHE_BYTES
+        );
+        assert_eq!(
+            cover_cache_budget_for_library(1024, None),
+            384 * 1024 * 1024
+        );
+        assert_eq!(
+            cover_cache_budget_for_library(10_000, None),
+            MAX_COVER_CACHE_BYTES
+        );
+        assert_eq!(
+            cover_cache_budget_for_library(0, None),
+            DEFAULT_COVER_CACHE_BYTES
+        );
+
+        // 剩余空间 1 GB：最多使用 10%，低于曲库规模预算时以磁盘保护为准
+        let one_gb = 1024 * 1024 * 1024;
+        assert_eq!(
+            cover_cache_budget_for_library(1024, Some(one_gb)),
+            one_gb / DISK_FREE_BUDGET_DIVISOR
+        );
+        // 剩余空间充足时不放大上限，仍按曲库规模 / 硬上限
+        assert_eq!(
+            cover_cache_budget_for_library(1024, Some(100 * one_gb)),
+            384 * 1024 * 1024
+        );
+        // 磁盘几乎占满时不强行保底到 192 MB
+        assert_eq!(cover_cache_budget_for_library(1000, Some(0)), 0);
+    }
+
+    #[test]
+    fn budget_eviction_preserves_referenced_covers() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let referenced = dir.path().join("referenced.jpg");
+        let unreferenced = dir.path().join("unreferenced.jpg");
+        let newest = dir.path().join("newest.jpg");
+        for path in [&referenced, &unreferenced, &newest] {
+            fs::write(path, vec![0u8; 100]).unwrap();
+        }
+        set_mtime_minute(&referenced, 1);
+        set_mtime_minute(&unreferenced, 2);
+        set_mtime_minute(&newest, 3);
+
+        let mut refs = HashSet::new();
+        refs.insert("referenced.jpg".to_string());
+        // 最旧的 referenced 受保护，应跳过它淘汰更晚的 unreferenced；
+        // 淘汰后仍超预算（refs + newest 共 200 > 150）也不删被保护文件。
+        let removed =
+            enforce_budget_in_dir_with_protection(dir.path(), 150, Some("newest.jpg"), Some(&refs));
+        assert_eq!(removed, 1);
+        assert!(referenced.exists(), "DB 仍引用的封面不能被淘汰");
+        assert!(!unreferenced.exists());
+        assert!(newest.exists());
+    }
+
+    #[test]
+    fn budget_eviction_keeps_all_when_every_cover_is_referenced() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let a = dir.path().join("a.jpg");
+        let b = dir.path().join("b.jpg");
+        fs::write(&a, vec![0u8; 100]).unwrap();
+        fs::write(&b, vec![0u8; 100]).unwrap();
+        set_mtime_minute(&a, 1);
+        set_mtime_minute(&b, 2);
+        let refs: HashSet<String> = ["a.jpg", "b.jpg"].into_iter().map(str::to_string).collect();
+        let removed = enforce_budget_in_dir_with_protection(dir.path(), 50, None, Some(&refs));
+        assert_eq!(removed, 0);
+        assert!(a.exists());
+        assert!(b.exists());
+    }
+
+    #[test]
+    fn referenced_token_snapshot_only_accepts_safe_file_names() {
+        let tokens = vec![
+            "file:a.jpg".to_string(),
+            "file:../escape.jpg".to_string(),
+            "not-a-token".to_string(),
+        ];
+        let names = referenced_names_from_tokens(&tokens);
+        assert!(names.contains("a.jpg"));
+        assert!(!names.contains("../escape.jpg"));
+        assert_eq!(names.len(), 1);
     }
 }

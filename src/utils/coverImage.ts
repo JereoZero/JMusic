@@ -71,7 +71,7 @@ export function decodeCoverImage(coverBase64: string): Promise<HTMLImageElement 
       resolve(null)
     }
     img.crossOrigin = 'anonymous'
-    img.src = `data:image/jpeg;base64,${coverBase64}`
+    img.src = coverDataUrl(coverBase64) ?? ''
   })
 
   inFlight.set(key, task)

@@ -12,6 +12,7 @@ const { mockApi } = vi.hoisted(() => ({
     getSecondaryFolders: vi.fn(),
     getLogs: vi.fn(),
     getLogFilePath: vi.fn(),
+    getCoverCacheStats: vi.fn(),
     selectFolder: vi.fn(),
     addSecondaryFolder: vi.fn(),
     removeSecondaryFolder: vi.fn(),
@@ -115,6 +116,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     ])
     mockApi.getLogs.mockResolvedValue([])
     mockApi.getLogFilePath.mockResolvedValue('/tmp/jlocal.log')
+    mockApi.getCoverCacheStats.mockResolvedValue({ fileCount: 12, totalBytes: 3 * 1024 * 1024 })
     mockApi.getPlaybackSettings.mockResolvedValue({
       gapless: true,
       replay_gain_mode: 'off',
@@ -580,6 +582,17 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     ) as HTMLElement
     expect(exportBtn).toHaveClass('flex-shrink-0')
     expect(exportBtn).toHaveClass('whitespace-nowrap')
+  })
+
+  it('调试页展示封面原图缓存占用（文件数与空间）', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByRole('heading', { name: '封面原图缓存' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('3.00 MB')).toBeInTheDocument())
+    expect(screen.getByText('12 个文件')).toBeInTheDocument()
+    expect(mockApi.getCoverCacheStats).toHaveBeenCalled()
   })
 
   it('关于页展示数据保护状态，可立即备份并打开备份目录', async () => {

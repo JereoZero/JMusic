@@ -1,4 +1,5 @@
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
+import { coverDataUrl } from '../../utils/coverImage'
 import { colord } from 'colord'
 import { ensureReadableAccent } from '../../config/themes'
 import { Minimize2, Pause, Play } from 'lucide-react'
@@ -129,7 +130,7 @@ export default function LyricsWindowsImmersive({
       {!isFx && coverSrc && (
         <CrossfadeImage
           aria-hidden="true"
-          src={`data:image/jpeg;base64,${coverSrc}`}
+          src={coverDataUrl(coverSrc) ?? ''}
           alt=""
           draggable={false}
           className="pointer-events-none absolute inset-[-18%] h-[136%] w-[136%] object-cover opacity-[0.46] blur-[78px] saturate-[1.35]"
@@ -367,7 +368,7 @@ export default function LyricsWindowsImmersive({
                 >
                   {coverSrc ? (
                     <CrossfadeImage
-                      src={`data:image/jpeg;base64,${coverSrc}`}
+                      src={coverDataUrl(coverSrc) ?? ''}
                       alt={title}
                       className="absolute inset-0 h-full w-full object-cover"
                       draggable={false}

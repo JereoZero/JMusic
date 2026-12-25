@@ -3,10 +3,10 @@ use image::ImageReader;
 use md5::compute;
 use std::collections::{HashMap, VecDeque};
 use std::fs;
-use std::io::Cursor;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 /// 列表行内封面档位。
@@ -127,26 +127,45 @@ const MAX_MEMORY_CACHE_BYTES: usize = 24 * 1024 * 1024;
 
 struct ThumbnailMemoryCache {
     entries: HashMap<PathBuf, String>,
+    /// 从旧到新的访问顺序：队尾是最近访问的条目，淘汰时从队首移除（真正 LRU）。
     order: VecDeque<PathBuf>,
     bytes: usize,
+    max_bytes: usize,
 }
 
 impl ThumbnailMemoryCache {
     fn new() -> Self {
+        Self::with_limit(MAX_MEMORY_CACHE_BYTES)
+    }
+
+    fn with_limit(max_bytes: usize) -> Self {
         Self {
             entries: HashMap::new(),
             order: VecDeque::new(),
             bytes: 0,
+            max_bytes,
         }
     }
 
+    /// 把条目移到访问顺序队尾（不存在于 order 时补入）。
+    fn touch(&mut self, path: &Path) {
+        if let Some(pos) = self.order.iter().position(|p| p == path) {
+            self.order.remove(pos);
+        }
+        self.order.push_back(path.to_path_buf());
+    }
+
     fn get(&mut self, path: &Path) -> Option<String> {
-        self.entries.get(path).cloned()
+        let value = self.entries.get(path).cloned()?;
+        // 命中即刷新访问顺序，否则缓存退化为 FIFO，反复访问的旧缩略图仍会被优先淘汰。
+        self.touch(path);
+        Some(value)
     }
 
     fn insert(&mut self, path: PathBuf, value: String) {
         let value_len = value.len();
-        if value_len >= MAX_MEMORY_CACHE_BYTES / 2 {
+        // 单条过大直接拒绝，避免刚插入就把整个缓存清空。
+        if value_len >= self.max_bytes / 2 {
             return;
         }
         if let Some(previous) = self.entries.insert(path.clone(), value) {
@@ -154,11 +173,13 @@ impl ThumbnailMemoryCache {
                 .bytes
                 .saturating_sub(previous.len())
                 .saturating_add(value_len);
-            return;
+            // 覆盖已有 key 也视为一次最新访问，必须刷新顺序。
+            self.touch(&path);
+        } else {
+            self.bytes = self.bytes.saturating_add(value_len);
+            self.order.push_back(path);
         }
-        self.bytes = self.bytes.saturating_add(value_len);
-        self.order.push_back(path);
-        while self.bytes > MAX_MEMORY_CACHE_BYTES {
+        while self.bytes > self.max_bytes {
             let Some(oldest) = self.order.pop_front() else {
                 break;
             };
@@ -198,6 +219,34 @@ pub fn clear_thumbnail_memory_cache() {
     }
 }
 
+/// 轻量 JPEG 完整性校验：非空、以 SOI (`FF D8`) 开头、以 EOI (`FF D9`) 结尾。
+///
+/// 缓存读取路径只需拦截空文件 / 截断 / 明显损坏的文件，让它回退到重新生成；
+/// 完整解码既昂贵，也把「解不出像素」和「文件系统损坏」混成一类，因此这里只做
+/// 结构边界检查。真正生成时始终由 [`encode_jpeg`] 产出标准 JPEG。
+fn is_valid_jpeg_bytes(bytes: &[u8]) -> bool {
+    bytes.len() >= 4 && bytes.starts_with(&[0xFF, 0xD8]) && bytes.ends_with(&[0xFF, 0xD9])
+}
+
+/// 读取缩略图文件；空文件 / 截断 / 损坏时删除并返回 None，让上层重新生成。
+fn read_valid_thumbnail_file(path: &Path) -> Option<Vec<u8>> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                tracing::debug!("get_thumbnail_base64: read error {:?}: {}", path, e);
+            }
+            return None;
+        }
+    };
+    if is_valid_jpeg_bytes(&bytes) {
+        return Some(bytes);
+    }
+    tracing::debug!("get_thumbnail_base64: invalid cached thumbnail {:?}", path);
+    let _ = fs::remove_file(path);
+    None
+}
+
 pub fn get_thumbnail_base64(song_path: &str, size: u32) -> Option<String> {
     let thumbnail_path = match get_thumbnail_path(song_path, size) {
         Ok(Some(p)) => p,
@@ -214,25 +263,10 @@ pub fn get_thumbnail_base64(song_path: &str, size: u32) -> Option<String> {
         return Some(cached);
     }
 
-    if thumbnail_path.exists() {
-        match fs::read(&thumbnail_path) {
-            Ok(bytes) => {
-                let encoded = STANDARD.encode(&bytes);
-                memory_cache_insert(thumbnail_path, encoded.clone());
-                Some(encoded)
-            }
-            Err(e) => {
-                tracing::debug!(
-                    "get_thumbnail_base64: read error {:?}: {}",
-                    thumbnail_path,
-                    e
-                );
-                None
-            }
-        }
-    } else {
-        None
-    }
+    let bytes = read_valid_thumbnail_file(&thumbnail_path)?;
+    let encoded = STANDARD.encode(&bytes);
+    memory_cache_insert(thumbnail_path, encoded.clone());
+    Some(encoded)
 }
 
 /// 把 RGB8 像素编码成 JPEG 字节（纯内存操作，不碰磁盘，便于单测）。
@@ -250,7 +284,48 @@ pub(crate) fn encode_jpeg(rgb: &image::RgbImage, quality: u8) -> Result<Vec<u8>,
     Ok(buffer)
 }
 
+/// 原子写入缩略图：临时文件 `write_all` + `sync_all` 后再 rename。
+///
+/// 直接 `fs::write` 不保证数据已刷到磁盘，断电 / 崩溃时 rename 后的目标文件可能
+/// 变成 0 字节或截断 JPEG；显式 `sync_all` 后再提交，配合读取侧校验可保证损坏
+/// 缓存不会永久驻留。
+fn write_thumbnail_atomic(thumbnail_path: &Path, buffer: &[u8]) -> Result<(), String> {
+    let tmp_name = format!(
+        ".{}.{}.tmp",
+        thumbnail_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("thumbnail"),
+        Uuid::new_v4()
+    );
+    let tmp_path = thumbnail_path.with_file_name(tmp_name);
+    let result = (|| -> Result<(), String> {
+        let mut file =
+            fs::File::create(&tmp_path).map_err(|e| format!("Failed to write thumbnail: {}", e))?;
+        file.write_all(buffer)
+            .map_err(|e| format!("Failed to write thumbnail: {}", e))?;
+        file.sync_all()
+            .map_err(|e| format!("Failed to sync thumbnail: {}", e))?;
+        fs::rename(&tmp_path, thumbnail_path)
+            .map_err(|e| format!("Failed to commit thumbnail: {}", e))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    result
+}
+
 pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result<String, String> {
+    let dir = get_thumbnails_dir()?;
+    create_thumbnail_in_dir(&dir, cover_data, song_path, size)
+}
+
+fn create_thumbnail_in_dir(
+    dir: &Path,
+    cover_data: &[u8],
+    song_path: &str,
+    size: u32,
+) -> Result<String, String> {
     // 封面来自用户本地文件，属于不可信输入：限制解码尺寸/内存，避免
     // 「几 KB 的压缩图解出几十 GB 像素」的 decompression bomb 拖垮进程。
     let mut reader = ImageReader::new(Cursor::new(cover_data))
@@ -273,7 +348,7 @@ pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result
     let hash = path_to_hash(song_path);
     let mtime =
         get_source_mtime(song_path).ok_or_else(|| "Failed to get source file mtime".to_string())?;
-    let thumbnail_path = get_thumbnails_dir()?.join(thumbnail_filename(&hash, mtime, size));
+    let thumbnail_path = dir.join(thumbnail_filename(&hash, mtime, size));
 
     // 这里**不做**旧 mtime 文件的清理：文件名里的 mtime 未知，只能枚举整个缓存
     // 目录才能找到，而批量生成 N 张就会变成 N 次全目录扫描（O(n²)）。
@@ -283,25 +358,7 @@ pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result
     // 显式转 RGB8 再编码：JPEG 不支持 alpha，且要按尺寸给质量（默认 75 会糊）。
     let buffer = encode_jpeg(&thumbnail.to_rgb8(), jpeg_quality(size))?;
 
-    // 原子写入：先写同目录临时文件再 rename。直接 File::create + write 在进程
-    // 中途退出时会留下截断的 JPEG，而 get_thumbnail_base64 只判断 exists()，
-    // 之后会一直返回损坏图片。
-    let tmp_path = thumbnail_path.with_file_name(format!(
-        ".{}.{}.tmp",
-        thumbnail_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("thumbnail"),
-        Uuid::new_v4()
-    ));
-    if let Err(e) = fs::write(&tmp_path, &buffer) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(format!("Failed to write thumbnail: {}", e));
-    }
-    if let Err(e) = fs::rename(&tmp_path, &thumbnail_path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(format!("Failed to commit thumbnail: {}", e));
-    }
+    write_thumbnail_atomic(&thumbnail_path, &buffer)?;
 
     let encoded = STANDARD.encode(&buffer);
     memory_cache_insert(thumbnail_path, encoded.clone());
@@ -317,12 +374,10 @@ pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result
 ///    源文件被替换过。新缩略图会以新 mtime 命名，旧文件不会被读取，只占磁盘。
 ///
 /// 安全性：源文件取不到 mtime 时（未挂载 / 已删除 / 权限不足）保留该文件，
-/// 不做判定；`valid_paths` 为空时直接跳过，避免因调用方取数失败而清空整个缓存。
+/// 不做判定。**调用方必须只在成功读出曲库路径列表后调用**：空列表表示曲库确实
+/// 为空，此时所有可解析的缩略图都是孤儿，应全部回收；取数失败时调用方在
+/// `scanner` 中已单独跳过，不要用空列表冒充失败。
 pub fn cleanup_orphan_thumbnails(valid_paths: &[String]) -> usize {
-    if valid_paths.is_empty() {
-        return 0;
-    }
-
     let thumbnails_dir = match get_thumbnails_dir() {
         Ok(d) => d,
         Err(e) => {
@@ -330,12 +385,15 @@ pub fn cleanup_orphan_thumbnails(valid_paths: &[String]) -> usize {
             return 0;
         }
     };
+    cleanup_orphan_thumbnails_in_dir(&thumbnails_dir, valid_paths)
+}
 
+fn cleanup_orphan_thumbnails_in_dir(thumbnails_dir: &Path, valid_paths: &[String]) -> usize {
     // hash -> 源路径，用于判断文件名中的 mtime 是否已失效
     let path_by_hash: std::collections::HashMap<String, &String> =
         valid_paths.iter().map(|p| (path_to_hash(p), p)).collect();
 
-    let entries = match fs::read_dir(&thumbnails_dir) {
+    let entries = match fs::read_dir(thumbnails_dir) {
         Ok(e) => e,
         Err(e) => {
             tracing::warn!("cleanup_orphan_thumbnails: {}", e);
@@ -357,7 +415,7 @@ pub fn cleanup_orphan_thumbnails(valid_paths: &[String]) -> usize {
         };
 
         let should_remove = match path_by_hash.get(hash) {
-            // 源路径已不在曲库 → 孤儿
+            // 源路径已不在曲库 → 孤儿（空曲库时所有可解析缩略图都走这里）
             None => true,
             Some(source_path) => {
                 let current_mtime = *mtime_cache
@@ -399,23 +457,28 @@ pub fn cleanup_orphan_thumbnails(valid_paths: &[String]) -> usize {
 pub const MAX_THUMBNAIL_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// 把指定缓存目录控制在 `max_bytes` 以内，返回被淘汰的文件数（仅删除缩略图文件）。
-pub fn enforce_thumbnail_cache_limit_in_dir(dir: &std::path::Path, max_bytes: u64) -> usize {
+pub fn enforce_thumbnail_cache_limit_in_dir(dir: &Path, max_bytes: u64) -> usize {
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
     };
-    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
     let mut total: u64 = 0;
     for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        // 只统计 / 淘汰本程序生成的缩略图：非本程序文件、`.tmp` 临时文件、目录
+        // 一律跳过，避免把用户手动放进缓存目录的文件删掉，或误删正在写入的临时文件。
+        if parse_thumbnail_filename(&name).is_none() {
             continue;
         }
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+        if !meta.is_file() {
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
         total = total.saturating_add(meta.len());
-        files.push((path, meta.len(), modified));
+        files.push((entry.path(), meta.len(), modified));
     }
     if total <= max_bytes {
         return 0;
@@ -628,19 +691,239 @@ mod tests {
         let _ = fs::remove_file(&temp_file);
     }
 
+    fn set_mtime_secs(path: &Path, secs: u64) {
+        let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_modified(UNIX_EPOCH + std::time::Duration::from_secs(secs))
+            .unwrap();
+    }
+
+    fn thumb_name(index: u32) -> String {
+        thumbnail_filename(
+            &format!("{:032x}", index),
+            1_700_000_000 + index as u64,
+            THUMBNAIL_SMALL_SIZE,
+        )
+    }
+
     #[test]
     fn test_enforce_thumbnail_cache_limit_evicts_oldest() {
         let dir = tempfile::TempDir::new().unwrap();
         for i in 0..5 {
-            fs::write(dir.path().join(format!("thumb_{i}.jpg")), vec![0u8; 100]).unwrap();
+            let path = dir.path().join(thumb_name(i));
+            fs::write(&path, vec![0u8; 100]).unwrap();
+            set_mtime_secs(&path, 100 + i as u64);
         }
         let removed = enforce_thumbnail_cache_limit_in_dir(dir.path(), 250);
-        assert!(removed >= 3, "应至少淘汰 3 个文件，实际 {removed}");
+        assert_eq!(removed, 3, "应淘汰最旧的 3 个缩略图");
+        // 只剩最新的两个（索引 3、4），总占用 200 字节
+        assert!(!dir.path().join(thumb_name(0)).exists());
+        assert!(!dir.path().join(thumb_name(2)).exists());
+        assert!(dir.path().join(thumb_name(3)).exists());
+        assert!(dir.path().join(thumb_name(4)).exists());
         let remaining: u64 = fs::read_dir(dir.path())
             .unwrap()
             .flatten()
             .map(|e| e.metadata().unwrap().len())
             .sum();
         assert!(remaining <= 250);
+    }
+
+    #[test]
+    fn enforce_limit_only_touches_parseable_thumbnails() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let old = dir.path().join(thumb_name(1));
+        let new = dir.path().join(thumb_name(2));
+        fs::write(&old, vec![0u8; 100]).unwrap();
+        fs::write(&new, vec![0u8; 100]).unwrap();
+        set_mtime_secs(&old, 10);
+        set_mtime_secs(&new, 20);
+        // 非本程序文件与临时文件即使更旧、更大也不能被统计或删除
+        let foreign = dir.path().join("manual-cover.jpg");
+        let tmp = dir.path().join(".writing.tmp");
+        fs::write(&foreign, vec![0u8; 500]).unwrap();
+        fs::write(&tmp, vec![0u8; 500]).unwrap();
+        set_mtime_secs(&foreign, 1);
+        set_mtime_secs(&tmp, 1);
+        fs::create_dir(dir.path().join("sub")).unwrap();
+
+        let removed = enforce_thumbnail_cache_limit_in_dir(dir.path(), 150);
+        assert_eq!(removed, 1);
+        assert!(!old.exists(), "最旧的合法缩略图被淘汰");
+        assert!(new.exists());
+        assert!(foreign.exists(), "外部文件不得被删除");
+        assert!(tmp.exists(), "临时文件不得被删除");
+
+        // 目录里只有非缩略图文件时，预算为 0 也不删任何文件
+        let foreign_only = tempfile::TempDir::new().unwrap();
+        fs::write(foreign_only.path().join("note.jpg"), vec![0u8; 100]).unwrap();
+        fs::write(foreign_only.path().join(".x.tmp"), b"tmp").unwrap();
+        assert_eq!(
+            enforce_thumbnail_cache_limit_in_dir(foreign_only.path(), 0),
+            0
+        );
+        assert!(foreign_only.path().join("note.jpg").exists());
+    }
+
+    #[test]
+    fn memory_cache_uses_lru_not_fifo() {
+        let mut cache = ThumbnailMemoryCache::with_limit(10);
+        cache.insert(PathBuf::from("a"), "aaa".to_string());
+        cache.insert(PathBuf::from("b"), "bbb".to_string());
+        // a 被访问后成为最近使用；随后插入 c 达到 9 字节，再插入 d 超预算
+        assert_eq!(cache.get(Path::new("a")).as_deref(), Some("aaa"));
+        cache.insert(PathBuf::from("c"), "ccc".to_string());
+        cache.insert(PathBuf::from("d"), "ddd".to_string());
+        assert_eq!(cache.get(Path::new("b")), None, "最久未访问的 b 应被淘汰");
+        assert!(cache.get(Path::new("a")).is_some());
+        assert!(cache.get(Path::new("c")).is_some());
+        assert!(cache.get(Path::new("d")).is_some());
+        assert!(cache.bytes <= 10);
+    }
+
+    #[test]
+    fn memory_cache_update_refreshes_recency_and_rejects_oversized() {
+        let mut cache = ThumbnailMemoryCache::with_limit(10);
+        cache.insert(PathBuf::from("a"), "aaa".to_string());
+        cache.insert(PathBuf::from("b"), "bbb".to_string());
+        // 覆盖已有 key 也必须刷新 recency
+        cache.insert(PathBuf::from("a"), "aa2".to_string());
+        cache.insert(PathBuf::from("c"), "ccc".to_string());
+        cache.insert(PathBuf::from("d"), "ddd".to_string());
+        assert_eq!(cache.get(Path::new("b")), None);
+        assert_eq!(cache.get(Path::new("a")).as_deref(), Some("aa2"));
+        assert_eq!(
+            cache.order.len(),
+            cache.entries.len(),
+            "顺序队列不能有重复项"
+        );
+
+        // 单条 >= limit/2 直接拒绝
+        let mut small = ThumbnailMemoryCache::with_limit(10);
+        small.insert(PathBuf::from("big"), "12345".to_string());
+        assert!(small.entries.is_empty());
+        assert_eq!(small.bytes, 0);
+    }
+
+    #[test]
+    fn read_valid_thumbnail_file_rejects_and_removes_broken_cache() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let valid = dir.path().join("valid.jpg");
+        fs::write(&valid, [0xFF, 0xD8, 0x00, 0x01, 0xFF, 0xD9]).unwrap();
+        assert_eq!(read_valid_thumbnail_file(&valid).unwrap().len(), 6);
+        assert!(valid.exists());
+
+        let cases: Vec<(&str, Vec<u8>)> = vec![
+            ("empty.jpg", Vec::new()),
+            ("truncated.jpg", vec![0xFF, 0xD8, 0x01, 0x02]),
+            ("garbage.jpg", b"not-a-jpeg".to_vec()),
+            ("no-eoi.jpg", vec![0xFF, 0xD8, 0x00, 0x01, 0x02]),
+        ];
+        for (name, bytes) in cases {
+            let path = dir.path().join(name);
+            fs::write(&path, &bytes).unwrap();
+            assert_eq!(read_valid_thumbnail_file(&path), None, "{name} 应判为损坏");
+            assert!(!path.exists(), "{name} 应被删除以便重新生成");
+        }
+        assert_eq!(
+            read_valid_thumbnail_file(&dir.path().join("missing.jpg")),
+            None
+        );
+    }
+
+    #[test]
+    fn create_thumbnail_writes_synced_valid_jpeg_without_tmp_leftovers() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cache_dir = dir.path().join("thumbs");
+        fs::create_dir_all(&cache_dir).unwrap();
+        let song = dir.path().join("song.mp3");
+        fs::write(&song, b"audio").unwrap();
+
+        let img = image::RgbImage::from_fn(32, 32, |x, y| {
+            image::Rgb([(x * 8) as u8, (y * 8) as u8, 128])
+        });
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+
+        let encoded = create_thumbnail_in_dir(
+            &cache_dir,
+            &png,
+            song.to_str().unwrap(),
+            THUMBNAIL_SMALL_SIZE,
+        )
+        .unwrap();
+        let bytes = STANDARD.decode(&encoded).unwrap();
+        assert!(is_valid_jpeg_bytes(&bytes));
+        let names: Vec<String> = fs::read_dir(&cache_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names.len(), 1, "不应残留 .tmp 文件: {names:?}");
+        let written = fs::read(cache_dir.join(&names[0])).unwrap();
+        assert_eq!(written, bytes);
+        assert_eq!(
+            read_valid_thumbnail_file(&cache_dir.join(&names[0])).as_deref(),
+            Some(bytes.as_slice())
+        );
+    }
+
+    #[test]
+    fn cleanup_empty_library_removes_parseable_thumbnails_only() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let thumb_a = dir.path().join(thumb_name(1));
+        let thumb_b = dir.path().join(thumb_name(2));
+        fs::write(&thumb_a, b"a").unwrap();
+        fs::write(&thumb_b, b"b").unwrap();
+        let foreign = dir.path().join("manual.jpg");
+        let tmp = dir.path().join(".tmp.tmp");
+        fs::write(&foreign, b"keep").unwrap();
+        fs::write(&tmp, b"tmp").unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+
+        // 空曲库（成功读到 0 首歌）应清理所有可解析缩略图，不能直接跳过；
+        // 非本程序文件 / 临时文件 / 子目录仍然保留。
+        let removed = cleanup_orphan_thumbnails_in_dir(dir.path(), &[]);
+        assert_eq!(removed, 2);
+        assert!(!thumb_a.exists());
+        assert!(!thumb_b.exists());
+        assert!(foreign.exists());
+        assert!(tmp.exists());
+        assert!(dir.path().join("sub").exists());
+    }
+
+    #[test]
+    fn cleanup_keeps_valid_thumbnail_when_source_mtime_matches() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let song = dir.path().join("song.mp3");
+        fs::write(&song, b"audio").unwrap();
+        let mtime = get_source_mtime(song.to_str().unwrap()).unwrap();
+        let name = thumbnail_filename(
+            &path_to_hash(song.to_str().unwrap()),
+            mtime,
+            THUMBNAIL_SMALL_SIZE,
+        );
+        let thumb = dir.path().join(&name);
+        fs::write(&thumb, b"x").unwrap();
+
+        let removed =
+            cleanup_orphan_thumbnails_in_dir(dir.path(), &[song.to_string_lossy().to_string()]);
+        assert_eq!(removed, 0);
+        assert!(thumb.exists());
+
+        // 源文件 mtime 变化后旧缩略图应判失效并删除
+        let stale_name = thumbnail_filename(
+            &path_to_hash(song.to_str().unwrap()),
+            mtime.wrapping_add(1),
+            THUMBNAIL_SMALL_SIZE,
+        );
+        let stale = dir.path().join(stale_name);
+        fs::write(&stale, b"x").unwrap();
+        let removed =
+            cleanup_orphan_thumbnails_in_dir(dir.path(), &[song.to_string_lossy().to_string()]);
+        assert_eq!(removed, 1);
+        assert!(!stale.exists());
+        assert!(thumb.exists());
     }
 }

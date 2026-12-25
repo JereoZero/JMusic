@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { coverDataUrl } from '../../utils/coverImage'
 import { toast } from 'sonner'
 import { Heart, ListMusic, Plus } from 'lucide-react'
 import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
@@ -20,7 +21,7 @@ function PlaylistRowCover({ coverPath }: { coverPath: string | null }) {
     <div className="w-9 h-9 rounded-[8px] flex-shrink-0 overflow-hidden bg-[var(--surface-3)] flex items-center justify-center">
       {cover ? (
         <img
-          src={`data:image/jpeg;base64,${cover}`}
+          src={coverDataUrl(cover) ?? ''}
           alt=""
           aria-hidden="true"
           draggable={false}

@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react'
+import { coverDataUrl } from '../../utils/coverImage'
 import { Maximize2, Pause, Play } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { cn } from '../../utils/cn'
@@ -141,7 +142,7 @@ export default function LyricsNormalLayout({
             >
               {coverSrc ? (
                 <CrossfadeImage
-                  src={`data:image/jpeg;base64,${coverSrc}`}
+                  src={coverDataUrl(coverSrc) ?? ''}
                   alt={title}
                   className="absolute inset-0 h-full w-full object-cover"
                   draggable={false}

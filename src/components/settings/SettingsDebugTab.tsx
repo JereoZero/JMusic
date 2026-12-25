@@ -9,7 +9,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { AppLog } from '../../api/modules/types'
+import type { AppLog, CoverCacheStats } from '../../api/modules/types'
 import { getOnPrimary } from '../../config/themes'
 import { useBackgroundStore, HIDDEN_FEATURE_OPTIONS } from '../../stores/backgroundStore'
 import { useOperationLogStore } from '../../stores/operationLogStore'
@@ -31,6 +31,19 @@ const buttonDangerClass = cn(
   'm3-state gravity-press-soft flex flex-shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
 )
 
+function formatCacheBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let value = bytes / 1024
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unit]}`
+}
+
 interface SettingsDebugTabProps {
   loading: boolean
   primaryColor: string
@@ -38,6 +51,8 @@ interface SettingsDebugTabProps {
   logFilter: 'all' | 'info' | 'error'
   logFilePath: string
   exportingDiagnostics: boolean
+  coverCacheStats: CoverCacheStats | null
+  coverCacheStatsError: boolean
   onLogFilterChange: (filter: 'all' | 'info' | 'error') => void
   onRefreshLogs: () => void
   onCopyLogs: () => void
@@ -54,6 +69,8 @@ export default function SettingsDebugTab({
   logFilter,
   logFilePath,
   exportingDiagnostics,
+  coverCacheStats,
+  coverCacheStatsError,
   onLogFilterChange,
   onRefreshLogs,
   onCopyLogs,
@@ -194,6 +211,39 @@ export default function SettingsDebugTab({
             </div>
           )}
           {developerMode && <EffectDiagnosticsPanel />}
+        </div>
+      </SettingCard>
+      <SettingCard>
+        <div className="p-6">
+          <h3 className={sectionTitleClass}>
+            <Trash2 size={20} className="text-emerald-400" />
+            封面原图缓存
+          </h3>
+          <p className="text-xs text-zinc-600 mb-4">
+            原图封面按内容哈希缓存在本地数据目录的 covers/ 下，缩略图走独立目录，不计入此处。
+          </p>
+          <div className="rounded-lg border border-[color:var(--hairline)] bg-[var(--surface-0)] p-4">
+            {coverCacheStats ? (
+              <div className="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm">
+                <div>
+                  <span className="text-zinc-500">占用空间：</span>
+                  <span className="font-medium text-zinc-200">
+                    {formatCacheBytes(coverCacheStats.totalBytes)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-zinc-500">文件数量：</span>
+                  <span className="font-medium text-zinc-200">
+                    {coverCacheStats.fileCount} 个文件
+                  </span>
+                </div>
+              </div>
+            ) : coverCacheStatsError ? (
+              <p className="text-sm text-red-400">读取封面缓存占用失败</p>
+            ) : (
+              <p className="text-sm text-zinc-500">正在统计缓存占用...</p>
+            )}
+          </div>
         </div>
       </SettingCard>
       <SettingCard>
