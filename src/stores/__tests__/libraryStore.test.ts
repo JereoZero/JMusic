@@ -1,21 +1,15 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
+import {
+  createSonnerMock,
+  createTauriCoreMock,
+  setTauriInternalsEnabled,
+} from '../../test/tauriMocks'
 import type { Song } from '../../types'
 
 // mock 底层 invoke，使 invokeApi 在 jsdom 环境下可被追踪
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(),
-}))
+vi.mock('@tauri-apps/api/core', () => createTauriCoreMock())
 
-vi.mock('sonner', () => {
-  const toast = Object.assign(vi.fn(), {
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn(),
-    dismiss: vi.fn(),
-  })
-  return { toast }
-})
+vi.mock('sonner', () => createSonnerMock())
 
 const createMockSong = (overrides?: Partial<Song>): Song => ({
   id: 'test-id-1',
@@ -32,11 +26,11 @@ describe('libraryStore', () => {
   beforeEach(async () => {
     vi.resetModules()
     // 与 src/api/index.ts 的检测方式保持一致（__TAURI_INTERNALS__）
-    ;(window as any).__TAURI_INTERNALS__ = true
+    setTauriInternalsEnabled(true)
   })
 
   afterEach(() => {
-    delete (window as any).__TAURI_INTERNALS__
+    setTauriInternalsEnabled(false)
     vi.restoreAllMocks()
   })
 
@@ -329,11 +323,11 @@ describe('libraryStore', () => {
 describe('libraryStore · 播放次数', () => {
   beforeEach(() => {
     vi.resetModules()
-    ;(window as any).__TAURI_INTERNALS__ = true
+    setTauriInternalsEnabled(true)
   })
 
   afterEach(() => {
-    delete (window as any).__TAURI_INTERNALS__
+    setTauriInternalsEnabled(false)
     vi.restoreAllMocks()
   })
 
@@ -364,11 +358,11 @@ describe('libraryStore · 播放次数', () => {
 describe('libraryStore · 歌手自定义封面', () => {
   beforeEach(() => {
     vi.resetModules()
-    ;(window as any).__TAURI_INTERNALS__ = true
+    setTauriInternalsEnabled(true)
   })
 
   afterEach(() => {
-    delete (window as any).__TAURI_INTERNALS__
+    setTauriInternalsEnabled(false)
     vi.restoreAllMocks()
   })
 
@@ -430,11 +424,11 @@ describe('libraryStore · 歌手自定义封面', () => {
 describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
   beforeEach(() => {
     vi.resetModules()
-    ;(window as any).__TAURI_INTERNALS__ = true
+    setTauriInternalsEnabled(true)
   })
 
   afterEach(() => {
-    delete (window as any).__TAURI_INTERNALS__
+    setTauriInternalsEnabled(false)
     vi.restoreAllMocks()
   })
 
@@ -601,11 +595,11 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
 describe('libraryStore · 多步操作失败补偿与后端一致（#210）', () => {
   beforeEach(() => {
     vi.resetModules()
-    ;(window as any).__TAURI_INTERNALS__ = true
+    setTauriInternalsEnabled(true)
   })
 
   afterEach(() => {
-    delete (window as any).__TAURI_INTERNALS__
+    setTauriInternalsEnabled(false)
     vi.restoreAllMocks()
   })
 

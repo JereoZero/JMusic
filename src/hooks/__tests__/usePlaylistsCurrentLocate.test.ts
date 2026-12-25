@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { RefObject } from 'react'
+import { createSonnerMock } from '../../test/tauriMocks'
 import { toast } from 'sonner'
 import { usePlayQueueStore } from '../../stores/playQueueStore'
 import { LOCATE_CURRENT_EVENT } from '../../hooks'
@@ -14,9 +15,7 @@ const { mockApi } = vi.hoisted(() => ({
 
 vi.mock('../../api', () => ({ default: mockApi }))
 
-vi.mock('sonner', () => ({
-  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
-}))
+vi.mock('sonner', () => createSonnerMock())
 
 function makeSong(id: string, title: string, path: string): Song {
   return {

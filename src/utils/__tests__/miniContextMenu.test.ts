@@ -222,7 +222,7 @@ describe('showMiniSongMenu', () => {
     const childTexts = visibleTexts(submenu.items ?? [])
     expect(childTexts).toEqual(['我喜欢', '通勤', '新建歌单…'])
 
-    const playlistItem = submenu.items?.find((item) => item.id === 'mini-add-playlist-p1')!
+    const playlistItem = (submenu.items ?? []).find((item) => item.id === 'mini-add-playlist-p1')!
     playlistItem.action!()
     expect(addSongsToPlaylist).toHaveBeenCalledWith('p1', [SONG.path])
   })
@@ -236,7 +236,7 @@ describe('showMiniSongMenu', () => {
     await showMiniSongMenu(SONG, { x: 10, y: 20, onBackToMain: vi.fn() })
 
     const submenu = lastMenuItems().find((item) => item.id === 'add-to-playlist')!
-    const newItem = submenu.items?.find((item) => item.id === 'mini-new-playlist')!
+    const newItem = (submenu.items ?? []).find((item) => item.id === 'mini-new-playlist')!
     newItem.action!()
     expect(openAdd).toHaveBeenCalledWith(
       [SONG.path],

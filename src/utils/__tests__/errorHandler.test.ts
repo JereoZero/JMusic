@@ -1,13 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { createSonnerMock } from '../../test/tauriMocks'
 import { handleError, createErrorHandler, AppError } from '../errorHandler'
 
-vi.mock('sonner', () => ({
-  toast: {
-    error: vi.fn(),
-    success: vi.fn(),
-    info: vi.fn(),
-  },
-}))
+vi.mock('sonner', () => createSonnerMock())
 
 import { toast } from 'sonner'
 

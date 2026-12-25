@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
-import * as api from '../../api/modules'
 import { useFileDropImport } from '../useFileDropImport'
 
 const mocks = vi.hoisted(() => ({

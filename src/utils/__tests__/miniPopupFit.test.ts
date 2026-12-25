@@ -11,7 +11,6 @@ import {
   type MiniPopupWorkArea,
 } from '../miniPopupFit'
 
-const SHADOW_PAD = 24
 const DESKTOP: MiniPopupWorkArea = { x: 0, y: 0, width: 1920, height: 1080 }
 
 describe('resolveWorkAreaBounds', () => {

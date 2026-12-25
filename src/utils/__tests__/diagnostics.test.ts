@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createTauriCoreMock } from '../../test/tauriMocks'
 
 const invokeMock = vi.fn((..._args: unknown[]) => Promise.resolve(undefined))
 let tauri = true
 
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: (...args: unknown[]) => invokeMock(...args),
-  isTauri: () => tauri,
-}))
+vi.mock('@tauri-apps/api/core', () =>
+  createTauriCoreMock({
+    invoke: (...args: unknown[]) => invokeMock(...args),
+    isTauri: () => tauri,
+  })
+)
 
 import {
   formatUnknownError,

@@ -52,6 +52,16 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn().mockResolvedValue(vi.fn()),
 }))
 
+interface MockMediaSession {
+  metadata: { title: string; artist: string; album: string } | null
+  setActionHandler: ReturnType<typeof vi.fn>
+  setPositionState: ReturnType<typeof vi.fn>
+}
+
+function getMockMediaSession(): MockMediaSession {
+  return (window.navigator as unknown as { mediaSession: MockMediaSession }).mediaSession
+}
+
 function mockMediaSession() {
   Object.defineProperty(window, 'navigator', {
     value: {
@@ -563,7 +573,7 @@ describe('playerStore - MediaSession', () => {
     const song = createMockSong({ title: 'My Song', artist: 'My Artist', album: 'My Album' })
     usePlayerStore.getState().updateMediaSession(song)
 
-    const ms = (window.navigator as any).mediaSession
+    const ms = getMockMediaSession()
     if (ms.metadata) {
       expect(ms.metadata.title).toBe('My Song')
       expect(ms.metadata.artist).toBe('My Artist')
@@ -592,8 +602,8 @@ describe('playerStore - MediaSession', () => {
     const song = createMockSong({ duration: 0 })
     usePlayerStore.getState().updateMediaSession(song)
 
-    const ms = (window.navigator as any).mediaSession
-    expect(ms.metadata.title).toBe('Test Song')
+    const ms = getMockMediaSession()
+    expect(ms.metadata?.title).toBe('Test Song')
     expect(ms.setPositionState).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })

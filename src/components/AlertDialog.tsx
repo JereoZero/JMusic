@@ -15,7 +15,7 @@ import { isEditableElement, isImeComposing } from '../utils/keyboard'
  * 胶囊按钮）重做，进入/退出使用 emphasized 缓动。
  */
 export default function AlertDialog() {
-const { open, options, resolve, restoreFocus } = useDialogStore()
+  const { open, options, resolve, restoreFocus } = useDialogStore()
   const primaryColor = PRIMARY_COLOR_CSS_VAR
   const isDanger = options?.variant === 'danger'
   const accent = isDanger ? '#dc2626' : primaryColor

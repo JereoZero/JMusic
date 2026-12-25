@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '../../test/utils'
+import { createTauriCoreMock } from '../../test/tauriMocks'
 import { useDragRegion } from '../useDragRegion'
 import { MAC_FULLSCREEN_ATTR } from '../../utils/fullscreenExit'
 
@@ -11,9 +12,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../utils/platform', () => ({ isWindows: false, isMacOS: true }))
 
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: (...args: unknown[]) => mocks.invoke(...args),
-}))
+vi.mock('@tauri-apps/api/core', () =>
+  createTauriCoreMock({ invoke: (...args: unknown[]) => mocks.invoke(...args) })
+)
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({

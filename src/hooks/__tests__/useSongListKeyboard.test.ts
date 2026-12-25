@@ -90,7 +90,7 @@ describe('useSongListKeyboard 方向导航', () => {
 describe('useSongListKeyboard 播放与全选', () => {
   it('Enter 播放当前活动行歌曲', () => {
     const songs = makeSongs(3)
-    const { sel, kb, onPlay } = setup(songs)
+    const { kb, onPlay } = setup(songs)
     act(() => kb.current.handleListKeyDown(keyEvent('ArrowDown')))
     act(() => kb.current.handleListKeyDown(keyEvent('Enter')))
     expect(onPlay).toHaveBeenCalledWith(songs[0])

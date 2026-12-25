@@ -1,10 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import {
-  useThemeStore,
-  selectPrimaryColor,
-  getPrimaryColor,
-  resolvePrimaryColor,
-} from '../themeStore'
+import { useThemeStore, getPrimaryColor, resolvePrimaryColor } from '../themeStore'
 import {
   THEMES,
   DEFAULT_THEME_ID,

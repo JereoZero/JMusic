@@ -10,6 +10,7 @@ use crate::constants::{
 use crate::database::Song;
 use crate::metadata::MetadataExtractor;
 use crate::scanner::types::ScanResult;
+use crate::scanner::ScanEmitter;
 use chrono::Utc;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -17,7 +18,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
-use tauri::{AppHandle, Emitter};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 use walkdir::WalkDir;
@@ -77,12 +77,15 @@ impl FolderScanner {
     ///
     /// existing_mtimes 按值接收：内部要把它移进 spawn_blocking 的闭包，按值接收
     /// 让调用方直接移交所有权，省掉一次全量 HashMap 克隆（约 1MB / 10k 首）。
-    pub async fn scan(
+    pub async fn scan<E>(
         &self,
         folder_path: &str,
         existing_mtimes: HashMap<String, (i64, Option<i64>)>,
-        app_handle: AppHandle,
-    ) -> anyhow::Result<ScanResult> {
+        app_handle: E,
+    ) -> anyhow::Result<ScanResult>
+    where
+        E: ScanEmitter + Clone + 'static,
+    {
         let folder_path = folder_path.to_string();
         let existing_mtimes = Arc::new(existing_mtimes);
         let app_handle_clone = app_handle.clone();
@@ -92,10 +95,10 @@ impl FolderScanner {
         .await?
     }
 
-    fn scan_blocking(
+    fn scan_blocking<E: ScanEmitter + ?Sized>(
         folder_path: &str,
         existing_mtimes: &HashMap<String, (i64, Option<i64>)>,
-        app_handle: &AppHandle,
+        app_handle: &E,
     ) -> anyhow::Result<ScanResult> {
         let scan_path = Path::new(folder_path);
         if !scan_path.exists() {
@@ -176,15 +179,12 @@ impl FolderScanner {
 
             // 阶段 1 进度反馈：每 WALK_EMIT_INTERVAL 个文件 emit 一次
             if scanned.is_multiple_of(WALK_EMIT_INTERVAL) {
-                let _ = app_handle.emit(
-                    "scan_progress",
-                    serde_json::json!({
-                        "phase": "walking",
-                        "scanned": scanned,
-                        "supported": supported_files.len(),
-                        "skipped": skipped,
-                    }),
-                );
+                app_handle.emit_progress(serde_json::json!({
+                    "phase": "walking",
+                    "scanned": scanned,
+                    "supported": supported_files.len(),
+                    "skipped": skipped,
+                }));
             }
 
             if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
@@ -270,16 +270,13 @@ impl FolderScanner {
         );
 
         // 阶段 1 完成：emit 汇总
-        let _ = app_handle.emit(
-            "scan_progress",
-            serde_json::json!({
-                "phase": "walking_done",
-                "scanned": scanned,
-                "supported": supported_files.len(),
-                "encrypted": encrypted_files.len(),
-                "skipped": skipped,
-            }),
-        );
+        app_handle.emit_progress(serde_json::json!({
+            "phase": "walking_done",
+            "scanned": scanned,
+            "supported": supported_files.len(),
+            "encrypted": encrypted_files.len(),
+            "skipped": skipped,
+        }));
 
         if crate::scanner::is_cancelled() {
             anyhow::bail!("Scan cancelled");
@@ -298,14 +295,11 @@ impl FolderScanner {
                     let r = Self::process_normal_file(path, *mtime, *size);
                     let done = processed.fetch_add(1, Ordering::Relaxed) + 1;
                     if done.is_multiple_of(METADATA_EMIT_INTERVAL) || done == total {
-                        let _ = app_handle.emit(
-                            "scan_progress",
-                            serde_json::json!({
-                                "phase": "metadata",
-                                "processed": done,
-                                "total": total,
-                            }),
-                        );
+                        app_handle.emit_progress(serde_json::json!({
+                            "phase": "metadata",
+                            "processed": done,
+                            "total": total,
+                        }));
                     }
                     r
                 })
