@@ -243,7 +243,8 @@ html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
 }
 
 /* 主操作按钮 / 底栏播放键 / 当前侧栏项：保留主题色原色，不再掺白提亮，避免玻璃模式下整体发粉发白 */
-.main-bg-glass-shell .play-all-pill,
+/* 玻璃模式只给可用态胶囊补主题底色；禁用态由组件统一透明底，避免两模式不一致 */
+.main-bg-glass-shell .play-all-pill:not(:disabled),
 .main-bg-glass-shell .pb-btn-play {
   background-color: var(--primary-color) !important;
   -webkit-backdrop-filter: none;

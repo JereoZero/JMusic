@@ -226,6 +226,57 @@ describe('ProgressBar', () => {
     expect(slider).toHaveAttribute('aria-valuenow', '70')
   })
 
+  it('拖拽在进度条外松手后，不会残留 skip 标记吞掉下一次点击（#S4-18）', () => {
+    const onSeek = vi.fn((t: number) => {
+      playerState.currentTime = t
+    })
+    render(<ProgressBar duration={100} onSeek={onSeek} />)
+    const slider = screen.getByRole('slider', { name: '播放进度' })
+    mockSliderRect(slider)
+
+    fireEvent.mouseDown(slider, { clientX: 50 })
+    fireEvent.mouseMove(document, { clientX: 70 })
+    act(() => {
+      vi.advanceTimersByTime(20)
+    })
+    // 松手发生在进度条外：mouseup 已提交 70s，但不会有紧随其后的 click 来消费 skip 标记
+    fireEvent.mouseUp(document)
+    expect(onSeek).toHaveBeenCalledTimes(1)
+    expect(onSeek).toHaveBeenCalledWith(70)
+
+    onSeek.mockClear()
+    fireEvent.click(slider, { clientX: 25 })
+    expect(onSeek).toHaveBeenCalledTimes(1)
+    expect(onSeek).toHaveBeenCalledWith(25)
+    expect(slider).toHaveAttribute('aria-valuenow', '25')
+  })
+
+  it('拖拽在进度条内松手只跳过紧随其后的那一次 click，事件循环结束后恢复正常点击（#S4-18）', () => {
+    const onSeek = vi.fn((t: number) => {
+      playerState.currentTime = t
+    })
+    render(<ProgressBar duration={100} onSeek={onSeek} />)
+    const slider = screen.getByRole('slider', { name: '播放进度' })
+    mockSliderRect(slider)
+
+    fireEvent.mouseDown(slider, { clientX: 50 })
+    fireEvent.mouseUp(slider)
+    expect(onSeek).toHaveBeenCalledTimes(1)
+    expect(onSeek).toHaveBeenCalledWith(50)
+
+    // 浏览器在 mouseup 后补发的同一次交互 click 不应重复 seek
+    fireEvent.click(slider, { clientX: 20 })
+    expect(onSeek).toHaveBeenCalledTimes(1)
+
+    // 即使没有补发 click，跳过窗口也会在下一个事件循环自动失效，不吞后续点击
+    act(() => {
+      vi.advanceTimersByTime(0)
+    })
+    fireEvent.click(slider, { clientX: 30 })
+    expect(onSeek).toHaveBeenCalledTimes(2)
+    expect(onSeek).toHaveBeenNthCalledWith(2, 30)
+  })
+
   it('即时 seek 失败/回滚时回到 store 真实进度，旧 seek 晚到不覆盖新点击', async () => {
     let resolveFirst!: () => void
     let rejectSecond!: (error: Error) => void

@@ -81,6 +81,24 @@ describe('PlayAllButton', () => {
     expect(button.textContent).toBe('播放全部')
 
     rerender(<PlayAllButton onPlayAll={onPlayAll} disabled />)
-    expect(screen.getByRole('button', { name: '播放全部' })).toBeDisabled()
+    const disabledButton = screen.getByRole('button', { name: '播放全部' })
+    expect(disabledButton).toBeDisabled()
+    expect(disabledButton.style.backgroundColor).toBe('transparent')
+    expect(disabledButton.style.color).toBe('inherit')
+    expect(disabledButton.style.textShadow).toBe('')
+    expect(disabledButton.style.boxShadow).toBe('')
+    expect(disabledButton.style.opacity).toBe('0.4')
+    fireEvent.click(disabledButton)
+    expect(onPlayAll).not.toHaveBeenCalled()
+  })
+
+  it('玻璃模式只在可用态给播放全部胶囊补主题色背景，禁用态与普通模式一致保持透明（#S4-17）', async () => {
+    // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取 CSS 做静态契约断言
+    const fs = await import(/* @vite-ignore */ 'node:fs')
+    const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
+    const css = fs.readFileSync(`${cwd}/src/styles/background-theme.css`, 'utf8') as string
+    expect(css).toMatch(/\.main-bg-glass-shell \.play-all-pill:not\(:disabled\)/)
+    expect(css).not.toMatch(/\.main-bg-glass-shell \.play-all-pill\s*,/)
+    expect(css).not.toMatch(/\.main-bg-glass-shell \.play-all-pill\s*\{/)
   })
 })

@@ -51,8 +51,9 @@ export default function PlayAllButton({
           className
         )}
         style={{
-          backgroundColor: disabled ? undefined : primaryColor,
-          color: disabled ? undefined : getOnPrimary(primaryColor),
+          // 禁用态显式透明/继承文字色，避免玻璃模式背景主题规则给禁用胶囊补上主题色底
+          backgroundColor: disabled ? 'transparent' : primaryColor,
+          color: disabled ? 'inherit' : getOnPrimary(primaryColor),
           // 文字阴影更大更模糊，形成文字下方的柔和暗底而不是描边；外阴影由 --play-primary-shadow 统一提供
           textShadow: disabled
             ? undefined
