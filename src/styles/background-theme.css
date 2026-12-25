@@ -579,6 +579,31 @@ html[data-mac-fullscreen='true'] [data-mac-traffic-pill] {
   display: none;
 }
 
+/* macOS 原生材质（开发者模式隐藏功能）：Rust 侧在 WebView 后层放 NSVisualEffectView，
+   根节点用半透明暗色遮罩透出系统毛玻璃；这里把主题表面再调薄一点，避免把材质盖死。 */
+html[data-native-material='on'].main-bg-theme-shell,
+html[data-native-material='on'] .main-bg-theme-shell {
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 48%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 38%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 50%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 62%, transparent);
+}
+
+html[data-native-material='on'] .main-bg-theme-shell .sidebar-shell,
+html[data-native-material='on'] .main-bg-theme-shell [data-player-bar] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 38%, transparent) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(140%);
+  backdrop-filter: blur(26px) saturate(140%);
+}
+
+html[data-native-material='on'].main-bg-glass-shell,
+html[data-native-material='on'] .main-bg-glass-shell {
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 44%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 36%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 48%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 60%, transparent);
+}
+
 /* 模糊背景切歌：旧预模糊图保留在底层，新图就绪后淡入叠上（与主题/表面过渡同节奏 320ms） */
 @keyframes bg-preblur-crossfade-in {
   from {

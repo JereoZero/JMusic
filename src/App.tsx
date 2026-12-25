@@ -9,6 +9,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
 import ThemeShellSync from './components/ThemeShellSync'
 import EffectDiagnosticsSync from './components/settings/EffectDiagnosticsSync'
+import NativeMaterialSync from './components/NativeMaterialSync'
 import MacFullscreenExitHint from './components/MacFullscreenExitHint'
 import MainBackground from './components/MainBackground'
 import ContextMenuHoverHint from './components/ContextMenuHoverHint'
@@ -34,6 +35,8 @@ import { useCoverStore } from './stores/coverStore'
 import { useUiStore } from './stores/uiStore'
 import { useBackgroundStore } from './stores/backgroundStore'
 import { getMainBackgroundKind, NO_COVER_BACKGROUND_BASE } from './utils/mainBackground'
+import { NATIVE_MATERIAL_ROOT_SCRIM, shouldUseNativeMaterial } from './utils/nativeMaterial'
+import { isMacOS } from './utils/platform'
 import { useTheme } from './hooks/useTheme'
 import { useDragRegion } from './hooks/useDragRegion'
 import { useBlankAreaContextHint } from './hooks/useBlankAreaContextHint'
@@ -108,8 +111,17 @@ function AppContent() {
   const backgroundMode = useBackgroundStore((s) => s.mode)
   const backgroundKind = getMainBackgroundKind(backgroundMode)
   const glassEnabled = useBackgroundStore((s) => s.glass)
+  const developerMode = useUiStore((s) => s.developerMode)
+  const nativeMaterialEnabled = useBackgroundStore((s) => s.hiddenFeatures['native-material'])
   // 平面主题（平面 1 / 平面 2）使用不透明专辑表面色；渐变 / 模糊主题让整屏背景穿透
   const isThemeBackground = backgroundKind !== 'plane'
+  // 开发者模式开启且「macOS 原生材质」开关开启时（默认开启）改用系统原生材质；关闭开发者模式即回退旧 CSS 背景
+  const nativeMaterialActive = shouldUseNativeMaterial({
+    isMacOS,
+    developerMode,
+    hiddenFeatureEnabled: nativeMaterialEnabled,
+    mode: backgroundMode,
+  })
 
   const {
     currentView,
@@ -166,11 +178,18 @@ function AppContent() {
       <AlbumSurfaceThemeSync />
       <ThemeShellSync />
       <EffectDiagnosticsSync />
+      <NativeMaterialSync enabled={nativeMaterialActive && !showMiniLayer} />
       <MacFullscreenExitHint />
       <ContextMenuHoverHint />
       <div
         className="relative h-screen flex flex-col text-white overflow-hidden select-none"
-        style={{ backgroundColor: showMiniLayer ? 'transparent' : mainBgColor }}
+        style={{
+          backgroundColor: showMiniLayer
+            ? 'transparent'
+            : nativeMaterialActive
+              ? NATIVE_MATERIAL_ROOT_SCRIM
+              : mainBgColor,
+        }}
         data-mini-phase={miniPhase}
       >
         {/* 正常模式整层：进入 mini 时先淡出缩小，退出 mini 后等窗口恢复完成再弹性入场 */}
@@ -184,8 +203,9 @@ function AppContent() {
             data-fun-context-hint
             onAnimationEnd={handleNormalShellAnimationEnd}
           >
-            {/* 背景层放在正常模式层内：进入 mini 时跟界面一起淡出，mini 模式下不会涂满圆角外 */}
-            <MainBackground baseColor={mainBgColor} />
+            {/* 背景层放在正常模式层内：进入 mini 时跟界面一起淡出，mini 模式下不会涂满圆角外；
+                原生材质激活时由 NSVisualEffectView 透出，不再绘制 CSS 整屏背景层 */}
+            {!nativeMaterialActive && <MainBackground baseColor={mainBgColor} />}
             <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
               <Sidebar
                 currentView={currentView}

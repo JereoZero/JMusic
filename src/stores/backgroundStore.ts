@@ -19,20 +19,31 @@ export {
   DEFAULT_LOGO_FOLLOW_THEME,
 }
 
-export type HiddenFeatureId = 'plane-1' | 'plane-2'
+export type HiddenFeatureId = 'plane-1' | 'plane-2' | 'native-material'
 
 export const HIDDEN_FEATURE_OPTIONS: ReadonlyArray<{
   id: HiddenFeatureId
   label: string
   description: string
+  /** 仅 macOS 有意义的隐藏功能在 Windows 设置页不显示 */
+  macOSOnly?: boolean
 }> = [
   { id: 'plane-1', label: '平面 1 主题', description: '专辑底色纯色平面，默认隐藏' },
   { id: 'plane-2', label: '平面 2 主题', description: '比平面 1 略亮，右上压暗，默认隐藏' },
+  {
+    id: 'native-material',
+    label: 'macOS 原生材质',
+    description:
+      '使用系统原生毛玻璃材质（实验）；关闭后回退现有 CSS 主题背景，开发者模式关闭时自动回退',
+    macOSOnly: true,
+  },
 ]
 
 export const DEFAULT_HIDDEN_FEATURES: Record<HiddenFeatureId, boolean> = {
   'plane-1': false,
   'plane-2': false,
+  // 开发者模式默认开启时使用 macOS 原生材质；开发者模式关闭会由同步组件强制回退旧材质
+  'native-material': true,
 }
 
 interface BackgroundState {
@@ -41,7 +52,7 @@ interface BackgroundState {
   glass: boolean
   /** Logo 跟随主题色：默认开启；开启后仅把 Logo 的非白色主色区域替换为当前主题色 */
   logoFollowTheme: boolean
-  /** 开发者模式里的隐藏功能小开关：目前控制平面 1 / 平面 2 主题是否在主题设置中显示 */
+  /** 开发者模式里的隐藏功能小开关：平面 1 / 平面 2 主题显示、macOS 原生材质 */
   hiddenFeatures: Record<HiddenFeatureId, boolean>
   setMode: (mode: MainBackgroundMode) => void
   setGlass: (glass: boolean) => void
@@ -56,6 +67,10 @@ function normalizeHiddenFeatures(
   return {
     'plane-1': typeof saved?.['plane-1'] === 'boolean' ? saved['plane-1'] : fallback['plane-1'],
     'plane-2': typeof saved?.['plane-2'] === 'boolean' ? saved['plane-2'] : fallback['plane-2'],
+    'native-material':
+      typeof saved?.['native-material'] === 'boolean'
+        ? saved['native-material']
+        : fallback['native-material'],
   }
 }
 

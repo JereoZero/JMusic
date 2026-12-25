@@ -21,6 +21,7 @@ mod lyrics;
 mod macos_dock;
 mod media_controls;
 mod metadata;
+mod native_material;
 mod path_validator;
 mod paths;
 mod player;
@@ -388,6 +389,8 @@ fn main() {
             window_health::is_window_fullscreen_or_maximized,
             // 主界面顶栏双击最大化 / 还原（macOS 无动画快速切换）
             window_health::toggle_main_window_maximized_fast,
+            // macOS 原生材质（开发者模式隐藏功能，非 macOS 空操作）
+            native_material::set_native_material,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
