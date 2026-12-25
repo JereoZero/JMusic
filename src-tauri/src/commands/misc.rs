@@ -161,12 +161,26 @@ pub async fn add_secondary_folder(
 
 /// 在主目录下创建指向 `target` 的副文件夹链接（Unix 符号链接 / Windows junction）。
 ///
-/// 返回实际创建的链接路径。调用方负责在成功后调用
+/// 语义统一在 [`crate::secondary_folders`]：
+/// - 目标等于/位于主目录内或为主目录上级 → 拒绝；
+/// - 已有链接指向同一目标 → 复用，返回已有链接路径；
+/// - 目标位于已有链接目标内部 → 不新建，返回已有父链接下的相对路径（`link/rel`）；
+/// - 目标包含已有链接目标 → 拒绝（保留用户已有入口，避免父子重叠与路径迁移风险）；
+/// - 无关系 → 在主目录根创建；同级名称被占用（普通文件/目录/链接，含悬空链接）
+///   时依次尝试 `name_1`、`name_2`…。
+///
+/// 返回该目标在主目录内可用的词法路径（新建/复用时为链接路径，被父链接覆盖时为
+/// 父链接内的子路径）。调用方负责在成功后调用
 /// [`crate::path_validator::invalidate_secondary_targets_cache`]。
 pub(crate) fn create_secondary_folder_link(
     primary_folder: &std::path::Path,
     target: &std::path::Path,
 ) -> Result<String, String> {
+    use crate::secondary_folders::{
+        classify_target_coverage, collect_managed_links, validate_target_outside_primary,
+        TargetCoverage,
+    };
+
     if !target.exists() {
         return Err("目标路径不存在".to_string());
     }
@@ -180,25 +194,35 @@ pub(crate) fn create_secondary_folder_link(
     if crate::path_validator::is_sensitive_path(&absolute_target) {
         return Err("禁止链接到系统敏感目录".to_string());
     }
+    let canonical_primary = primary_folder
+        .canonicalize()
+        .map_err(|e| format!("无法解析主目录: {}", e))?;
+    validate_target_outside_primary(&canonical_primary, &absolute_target)?;
+
+    let links = collect_managed_links(primary_folder);
+    match classify_target_coverage(&absolute_target, &links) {
+        TargetCoverage::Exact { link_path } => {
+            return Ok(link_path.to_string_lossy().to_string());
+        }
+        TargetCoverage::Inside {
+            link_path,
+            relative,
+        } => {
+            return Ok(link_path.join(relative).to_string_lossy().to_string());
+        }
+        TargetCoverage::ContainsExisting { links } => {
+            return Err(format!(
+                "目标文件夹包含已有副文件夹链接（{}），请先移除后再添加",
+                links.join("、")
+            ));
+        }
+        TargetCoverage::None => {}
+    }
+
     let target_name = absolute_target
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| "无法获取目标文件夹名称".to_string())?;
-
-    // 如果主目录下已有指向同一目标的链接，直接复用（重定位 / 重复添加副文件夹时避免产生 _1 副本）
-    for (_, target_str) in collect_secondary_folders(primary_folder) {
-        if let Ok(existing) = std::path::Path::new(&target_str).canonicalize() {
-            if existing == absolute_target {
-                // 找出现有链接的路径
-                for (rel, t) in collect_secondary_folders(primary_folder) {
-                    if t == target_str {
-                        return Ok(primary_folder.join(rel).to_string_lossy().to_string());
-                    }
-                }
-            }
-        }
-    }
-
     let mut link_name = target_name.to_string();
     let mut counter = 1;
     loop {
@@ -300,6 +324,10 @@ fn remove_secondary_link(primary_folder: &std::path::Path, link_name: &str) -> R
         if !crate::path_validator::is_safe_link_name(component) {
             return Err("无效的链接名称".to_string());
         }
+        // 隐藏目录 / @eaDir 下的链接不属于受管理链接（列表不展示），也不允许移除
+        if !crate::secondary_folders::is_managed_entry_name(component) {
+            return Err("指定的路径不是受管理的副文件夹链接".to_string());
+        }
         link_path.push(component);
         let Ok(meta) = std::fs::symlink_metadata(&link_path) else {
             return Err("指定的路径不存在".to_string());
@@ -313,6 +341,9 @@ fn remove_secondary_link(primary_folder: &std::path::Path, link_name: &str) -> R
 
     if !crate::path_validator::is_safe_link_name(last) {
         return Err("无效的链接名称".to_string());
+    }
+    if !crate::secondary_folders::is_managed_entry_name(last) {
+        return Err("指定的路径不是受管理的副文件夹链接".to_string());
     }
     link_path.push(last);
 
@@ -358,81 +389,22 @@ fn remove_secondary_link(primary_folder: &std::path::Path, link_name: &str) -> R
     Ok(())
 }
 
-/// 递归收集主目录下真正的符号链接 / Windows junction（相对主目录的组件路径, 目标）。
+/// 收集主目录真实目录树内的受管理副文件夹（相对主目录的组件路径, 目标），按相对路径排序。
+///
+/// 统一模型见 [`crate::secondary_folders::collect_managed_links`]：
+/// - 只列主目录真实目录树内的符号链接 / Windows junction，不跟进链接目标；
+///   链接目标内部的嵌套链接不属于受管理链接（不可经界面单独移除）；
+/// - 隐藏条目（`.` 开头）与 `@eaDir` 与扫描器一致忽略；
+/// - 悬空链接仍列出（`canonical_target = None`），可正常移除；
+/// - 深度上限与扫描器 / 白名单共用 [`crate::path_validator::MAX_SECONDARY_SCAN_DEPTH`]。
 ///
 /// 注意：Windows 上 junction 的 `FileType::is_symlink()` 为 true、`is_dir()` 为 false，
-/// 因此统一用 `is_symlink()` 判断即可；**不能**把 `is_dir()` 当作链接条件，否则所有普通
-/// 目录（如 `.jlocal`、`转换ncm`）都会被误判成副文件夹并以 `unknown` 显示。
+/// 统一模型用 `is_symlink()` 判断，普通目录不会被误判为副文件夹。
 pub(crate) fn collect_secondary_folders(primary_folder: &std::path::Path) -> Vec<(String, String)> {
-    let mut folders = Vec::new();
-    if !primary_folder.exists() {
-        return folders;
-    }
-
-    // (目录, 相对主目录的组件路径, 深度)。深度上限必须与白名单
-    // (path_validator::MAX_SECONDARY_SCAN_DEPTH) 一致 —— 界面列得出、
-    // 白名单却没登记的链接，其下歌曲会校验失败（幽灵歌）。
-    let mut stack = vec![(primary_folder.to_path_buf(), String::new(), 0usize)];
-
-    // 递归收集任意深度的符号链接，与路径校验白名单（get_secondary_targets）
-    // 的范围保持一致：白名单认得到的链接，界面就必须列得出来、删得掉，
-    // 否则会出现「深层链接下的歌曲能播放，但没有界面入口移除这个链接」。
-    // `relative` 是相对主目录的组件路径（如 "Artist/link"），作为删除时的标识 ——
-    // 只有它才能让 `remove_secondary_link` 精确定位到某个深层链接。
-    while let Some((dir, rel, depth)) = stack.pop() {
-        if depth >= crate::path_validator::MAX_SECONDARY_SCAN_DEPTH {
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(metadata) = std::fs::symlink_metadata(&path) else {
-                continue;
-            };
-            let file_type = metadata.file_type();
-
-            if file_type.is_symlink() {
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("unknown")
-                    .to_string();
-                let relative = if rel.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{}/{}", rel, name)
-                };
-                let target = std::fs::read_link(&path)
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_else(|_| "unknown".to_string());
-
-                folders.push((relative, target));
-                continue;
-            }
-
-            if !file_type.is_dir() {
-                continue;
-            }
-            // 与扫描/白名单收集保持一致的过滤：隐藏目录与 NAS 元数据目录不跟进
-            let name = entry.file_name();
-            let name_lossy = name.to_string_lossy();
-            if name_lossy.starts_with('.') || name_lossy == "@eaDir" {
-                continue;
-            }
-
-            let relative = if rel.is_empty() {
-                name_lossy.to_string()
-            } else {
-                format!("{}/{}", rel, name_lossy)
-            };
-            stack.push((path, relative, depth + 1));
-        }
-    }
-
-    folders
+    crate::secondary_folders::collect_managed_links(primary_folder)
+        .into_iter()
+        .map(|link| (link.rel, link.target))
+        .collect()
 }
 
 #[tauri::command]
@@ -688,5 +660,267 @@ mod tests {
         for dir in [".jlocal", "转换ncm", "普通目录"] {
             assert!(primary.join(dir).is_dir(), "普通目录 {} 不得被删除", dir);
         }
+    }
+
+    fn safe_tempdir() -> tempfile::TempDir {
+        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("test-tmp");
+        std::fs::create_dir_all(&base).unwrap();
+        tempfile::Builder::new()
+            .prefix("misc-secondary-")
+            .tempdir_in(base)
+            .unwrap()
+    }
+
+    #[test]
+    fn create_link_reuses_duplicate_and_returns_relative_path_for_covered_nested_target() {
+        let tmp = safe_tempdir();
+        let root = tmp.path().canonicalize().unwrap();
+        let primary = root.join("music");
+        let ext_parent = root.join("ext-parent");
+        let ext_child = ext_parent.join("Child");
+        let ext_other = root.join("other");
+        std::fs::create_dir_all(&primary).unwrap();
+        std::fs::create_dir_all(&ext_child).unwrap();
+        std::fs::create_dir_all(&ext_other).unwrap();
+
+        // 首次新建挂在主目录根，名称取目标 basename
+        let parent_link = create_secondary_folder_link(&primary, &ext_parent).unwrap();
+        assert_eq!(
+            std::path::PathBuf::from(&parent_link),
+            primary.join("ext-parent")
+        );
+        // 同一目标重复添加 → 复用已有链接，不产生 _1
+        assert_eq!(
+            create_secondary_folder_link(&primary, &ext_parent).unwrap(),
+            parent_link
+        );
+        // 父目录目标内的子目录 → 不新建链接，返回父链接下的子路径
+        let child_link = create_secondary_folder_link(&primary, &ext_child).unwrap();
+        assert_eq!(
+            std::path::PathBuf::from(&child_link),
+            primary.join("ext-parent").join("Child")
+        );
+        assert_eq!(collect_secondary_folders(&primary).len(), 1);
+
+        // 另一外部目标新建；列表按相对路径稳定排序
+        let other_link = create_secondary_folder_link(&primary, &ext_other).unwrap();
+        assert_eq!(std::path::PathBuf::from(other_link), primary.join("other"));
+        let rels: Vec<String> = collect_secondary_folders(&primary)
+            .into_iter()
+            .map(|(rel, _)| rel)
+            .collect();
+        assert_eq!(rels, vec!["ext-parent", "other"]);
+
+        // 移除父链接：只删链接本身；被覆盖的子目录重新成为独立目标
+        remove_secondary_link(&primary, "ext-parent").unwrap();
+        assert!(ext_child.is_dir(), "移除链接不得删除目标内容");
+        let child_link_after = create_secondary_folder_link(&primary, &ext_child).unwrap();
+        assert_eq!(
+            std::path::PathBuf::from(child_link_after),
+            primary.join("Child")
+        );
+        let rels: Vec<String> = collect_secondary_folders(&primary)
+            .into_iter()
+            .map(|(rel, _)| rel)
+            .collect();
+        assert_eq!(rels, vec!["Child", "other"]);
+    }
+
+    #[test]
+    fn create_link_rejects_parent_of_existing_link_until_child_removed() {
+        let tmp = safe_tempdir();
+        let root = tmp.path().canonicalize().unwrap();
+        let primary = root.join("music");
+        let ext_parent = root.join("ext-parent");
+        let ext_child = ext_parent.join("Child");
+        std::fs::create_dir_all(&primary).unwrap();
+        std::fs::create_dir_all(&ext_child).unwrap();
+
+        let child_link = create_secondary_folder_link(&primary, &ext_child).unwrap();
+        assert_eq!(std::path::PathBuf::from(child_link), primary.join("Child"));
+
+        let err = create_secondary_folder_link(&primary, &ext_parent).unwrap_err();
+        assert!(
+            err.contains("包含已有副文件夹链接") && err.contains("Child") && err.contains("先移除"),
+            "父目录重叠错误应明确指出已有链接: {err}"
+        );
+        assert!(
+            std::fs::symlink_metadata(primary.join("ext-parent")).is_err(),
+            "拒绝时不得留下半成品链接"
+        );
+        assert_eq!(collect_secondary_folders(&primary).len(), 1);
+
+        // 移除子链接后可正常添加父目录
+        remove_secondary_link(&primary, "Child").unwrap();
+        let parent_link = create_secondary_folder_link(&primary, &ext_parent).unwrap();
+        assert_eq!(
+            std::path::PathBuf::from(parent_link),
+            primary.join("ext-parent")
+        );
+    }
+
+    #[test]
+    fn create_link_rejects_target_inside_primary_or_ancestor_of_primary() {
+        let tmp = safe_tempdir();
+        let root = tmp.path().canonicalize().unwrap();
+        let primary = root.join("music");
+        let inside = primary.join("sub");
+        std::fs::create_dir_all(&inside).unwrap();
+
+        for (target, expected) in [
+            (inside.as_path(), "主目录内"),
+            (primary.as_path(), "主目录内"),
+            (root.as_path(), "上级文件夹"),
+        ] {
+            let err = create_secondary_folder_link(&primary, target).unwrap_err();
+            assert!(
+                err.contains(expected),
+                "目标 {} 应报含「{}」的错误，实际: {err}",
+                target.display(),
+                expected
+            );
+        }
+        assert!(collect_secondary_folders(&primary).is_empty());
+        assert!(
+            std::fs::symlink_metadata(primary.join("sub_1")).is_err(),
+            "被拒绝的目标不得生成链接"
+        );
+    }
+
+    #[test]
+    fn create_link_suffixes_same_basename_and_reuses_freed_names() {
+        let tmp = safe_tempdir();
+        let root = tmp.path().canonicalize().unwrap();
+        let primary = root.join("music");
+        std::fs::create_dir_all(&primary).unwrap();
+        let disk_a = root.join("a").join("Music");
+        let disk_b = root.join("b").join("Music");
+        let disk_c = root.join("c").join("Music");
+        for dir in [&disk_a, &disk_b, &disk_c] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+
+        let link_a = create_secondary_folder_link(&primary, &disk_a).unwrap();
+        assert_eq!(std::path::PathBuf::from(&link_a), primary.join("Music"));
+        let link_b = create_secondary_folder_link(&primary, &disk_b).unwrap();
+        assert_eq!(
+            std::path::PathBuf::from(&link_b),
+            primary.join("Music_1"),
+            "不同目标同名时应追加 _1"
+        );
+        // 重复添加已有目标仍复用各自链接（不因产生 _1 而重复建副本）
+        assert_eq!(
+            create_secondary_folder_link(&primary, &disk_a).unwrap(),
+            link_a
+        );
+        assert_eq!(
+            create_secondary_folder_link(&primary, &disk_b).unwrap(),
+            link_b
+        );
+
+        // 移除顶层 Music 后，新目标可复用释放出来的根名称
+        remove_secondary_link(&primary, "Music").unwrap();
+        let link_c = create_secondary_folder_link(&primary, &disk_c).unwrap();
+        assert_eq!(std::path::PathBuf::from(&link_c), primary.join("Music"));
+        assert_eq!(
+            std::path::PathBuf::from(&link_b),
+            primary.join("Music_1"),
+            "已有 _1 链接不受影响"
+        );
+
+        // 同级普通文件占位也要避开
+        let notes_target = root.join("d").join("Notes");
+        std::fs::create_dir_all(&notes_target).unwrap();
+        std::fs::write(primary.join("Notes"), b"keep").unwrap();
+        let link_notes = create_secondary_folder_link(&primary, &notes_target).unwrap();
+        assert_eq!(
+            std::path::PathBuf::from(link_notes),
+            primary.join("Notes_1")
+        );
+        assert_eq!(std::fs::read(primary.join("Notes")).unwrap(), b"keep");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hidden_and_metadata_links_are_not_managed_or_removable() {
+        let tmp = safe_tempdir();
+        let root = tmp.path().canonicalize().unwrap();
+        let primary = root.join("music");
+        let external = root.join("external");
+        std::fs::create_dir_all(primary.join(".hidden")).unwrap();
+        std::fs::create_dir_all(primary.join("@eaDir")).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+
+        let hidden_links = [
+            primary.join(".secret"),
+            primary.join(".hidden").join("inner"),
+            primary.join("@eaDir").join("nas-link"),
+        ];
+        for link in &hidden_links {
+            std::os::unix::fs::symlink(&external, link).unwrap();
+        }
+
+        assert!(
+            collect_secondary_folders(&primary).is_empty(),
+            "隐藏条目 / @eaDir 内的链接不属于受管理链接"
+        );
+        for rel in [".secret", ".hidden/inner", "@eaDir/nas-link"] {
+            assert!(
+                remove_secondary_link(&primary, rel).is_err(),
+                "{rel} 不在受管理列表中，移除入口也必须拒绝"
+            );
+        }
+        for link in &hidden_links {
+            assert!(
+                std::fs::symlink_metadata(link).is_ok(),
+                "被拒绝的隐藏链接不得被删除"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nested_link_inside_secondary_target_is_whitelisted_but_not_managed() {
+        let tmp = safe_tempdir();
+        let root = tmp.path().canonicalize().unwrap();
+        let primary = root.join("music");
+        let ext_a = root.join("ext-a");
+        let ext_b = root.join("ext-b");
+        std::fs::create_dir_all(&primary).unwrap();
+        std::fs::create_dir_all(&ext_a).unwrap();
+        std::fs::create_dir_all(&ext_b).unwrap();
+        std::os::unix::fs::symlink(&ext_b, ext_a.join("nested")).unwrap();
+
+        let link_a = create_secondary_folder_link(&primary, &ext_a).unwrap();
+        assert_eq!(std::path::PathBuf::from(link_a), primary.join("ext-a"));
+        // 目标内部的嵌套链接不在界面列表、不能经父链接单独移除
+        assert_eq!(
+            collect_secondary_folders(&primary)
+                .into_iter()
+                .map(|(rel, _)| rel)
+                .collect::<Vec<_>>(),
+            vec!["ext-a".to_string()]
+        );
+        assert!(
+            remove_secondary_link(&primary, "ext-a/nested").is_err(),
+            "中间组件是符号链接时必须拒绝（不能操作目标内部内容）"
+        );
+        assert!(
+            ext_b.is_dir() && std::fs::symlink_metadata(ext_a.join("nested")).is_ok(),
+            "嵌套链接不得受影响"
+        );
+
+        // 但扫描器会跟进它，白名单必须包含 ext-b，否则其下歌曲会 Access denied
+        let folder = primary.to_string_lossy().to_string();
+        crate::path_validator::invalidate_secondary_targets_cache();
+        let targets = crate::path_validator::get_secondary_targets(&folder);
+        assert!(targets.contains(&ext_a.canonicalize().unwrap()));
+        assert!(
+            targets.contains(&ext_b.canonicalize().unwrap()),
+            "扫描目标集合应递归覆盖链接目标内部的嵌套链接"
+        );
+        crate::path_validator::invalidate_secondary_targets_cache();
     }
 }
