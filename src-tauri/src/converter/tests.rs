@@ -104,6 +104,45 @@ fn collects_only_unsupported_files() {
     assert!(files[0].ends_with("song.wma"));
 }
 
+fn make_deep_dir(root: &Path, depth: usize) -> PathBuf {
+    let mut dir = root.to_path_buf();
+    for _ in 0..depth {
+        dir.push("d");
+    }
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn collects_deep_unsupported_and_conversion_sources_to_scan_depth() {
+    // S7-15：旧实现 max_depth(50) 会漏掉 51+ 层目录；扫描器/白名单上限为 512。
+    let tmp = tempfile::TempDir::new().unwrap();
+    let deep51 = make_deep_dir(tmp.path(), 51);
+    let deep64 = make_deep_dir(tmp.path(), 64);
+    fs::write(deep51.join("deep51.wma"), b"x").unwrap();
+    fs::write(deep51.join("deep51.ncm"), b"x").unwrap();
+    fs::write(deep64.join("deep64.wma"), b"x").unwrap();
+    fs::write(deep64.join("deep64.ncm"), b"x").unwrap();
+
+    let root = tmp.path().to_str().unwrap();
+    let mut unsupported: Vec<String> = collect_unsupported_files(root)
+        .into_iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
+        .collect();
+    unsupported.sort();
+    assert_eq!(unsupported, vec!["deep51.wma", "deep64.wma"]);
+
+    let mut sources: Vec<String> = collect_conversion_source_files(root)
+        .into_iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
+        .collect();
+    sources.sort();
+    assert_eq!(
+        sources,
+        vec!["deep51.ncm", "deep51.wma", "deep64.ncm", "deep64.wma"]
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn resolves_configured_executable() {

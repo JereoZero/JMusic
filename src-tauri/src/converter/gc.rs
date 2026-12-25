@@ -12,7 +12,9 @@ use crate::constants::{
 use crate::database::Database;
 
 use super::cache::source_cache_dir_name;
-use super::tool::{filter_encrypted_paths, output_folder, output_parent_for};
+use super::tool::{
+    collect_audio_files_matching, filter_encrypted_paths, output_folder, output_parent_for,
+};
 
 /// 转换输出 GC 结果统计（仅统计本次清理动作，便于测试与日志观察）。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -66,36 +68,9 @@ pub(super) fn is_gc_candidate_file(name: &str) -> bool {
 /// 递归收集音乐文件夹中可能产生转换输出的现存源文件（加密格式 + 不支持格式）。
 /// 过滤规则与 `collect_unsupported_files` 一致；仅用于 GC 判定当前仍有效的身份目录。
 pub(super) fn collect_conversion_source_files(music_folder: &str) -> Vec<PathBuf> {
-    let mut result: Vec<PathBuf> = WalkDir::new(music_folder)
-        .follow_links(true)
-        .max_depth(50)
-        .into_iter()
-        .filter_entry(|entry| {
-            if entry.depth() == 0 {
-                return true;
-            }
-            let name = entry.file_name();
-            !name.to_string_lossy().starts_with('.') && name != "@eaDir"
-        })
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_file())
-        .filter(|entry| {
-            entry
-                .path()
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .map(|ext| {
-                    let ext = ext.to_lowercase();
-                    is_encrypted_extension(&ext)
-                        || UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext.as_str())
-                })
-                .unwrap_or(false)
-        })
-        .map(|entry| entry.into_path())
-        .collect();
-    result.sort();
-    result.dedup();
-    result
+    collect_audio_files_matching(music_folder, |ext| {
+        is_encrypted_extension(ext) || UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext)
+    })
 }
 
 /// 计算当前仍然有效的转换输出身份目录：
