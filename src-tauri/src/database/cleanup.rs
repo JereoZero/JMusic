@@ -1,5 +1,6 @@
 use super::*;
 use rayon::prelude::*;
+use std::collections::HashSet;
 
 /// 沿祖先链向上找到第一个**真实存在**的目录。
 fn nearest_existing_ancestor(path: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -136,10 +137,28 @@ impl Database {
     /// 临时不可达），说明整片区域处于临时不可判定状态，此时 `!exists()` 是因为
     /// 挂载点消失而非文件真正被删除。直接删除会级联清掉整盘歌曲的喜欢/播放历史/
     /// 播放次数，且文件既未真正删、记录不可恢复。故一律跳过，待下次可达时再判定。
-    pub async fn cleanup_nonexistent_songs(&self) -> Result<usize, DatabaseError> {
+    /// 清理磁盘上已不存在的歌曲记录。
+    ///
+    /// 跳过本次扫描遍历已确认仍在磁盘上的路径（`known_present`），避免对全库每首歌
+    /// 再做一遍 `exists()`。只有「DB 有、本次遍历没见到」的候选路径才进入存在性/
+    /// 数据安全护栏判定；大幅降低大曲库刷新时的重复 stat（#250）。安全性不降低：
+    /// 未在本次遍历出现的路径仍逐个走 [`is_path_confirmably_deleted`] 的父目录/
+    /// 悬空链接护栏。无扫描结果时传空集合即可退回全量校验。
+    pub async fn cleanup_nonexistent_songs(
+        &self,
+        known_present: &HashSet<String>,
+    ) -> Result<usize, DatabaseError> {
         let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM songs")
             .fetch_all(&self.pool)
             .await?;
+
+        let candidates: Vec<String> = paths
+            .into_iter()
+            .filter(|path| !known_present.contains(path))
+            .collect();
+        if candidates.is_empty() {
+            return Ok(0);
+        }
 
         // 曲库根：用于判定「整个专辑目录被删」这类父目录也不存在的场景
         // （见 is_path_confirmably_deleted）。读不到设置时退回最保守的判定。
@@ -148,7 +167,7 @@ impl Database {
             _ => None,
         };
 
-        let non_existent = filter_confirmably_deleted(paths, music_root).await?;
+        let non_existent = filter_confirmably_deleted(candidates, music_root).await?;
 
         let removed_count = self.delete_songs_by_paths(&non_existent).await?;
 
@@ -160,9 +179,12 @@ impl Database {
     }
 
     /// 清理指定文件夹下不存在的歌曲（限定范围，避免扫描子文件夹时误删其他文件夹的歌曲）
+    /// 限定文件夹范围的 [`Self::cleanup_nonexistent_songs`] 版本：
+    /// 只清理 `folder_path` 下未出现在 `known_present` 的缺失歌曲。
     pub async fn cleanup_nonexistent_songs_in_folder(
         &self,
         folder_path: &str,
+        known_present: &HashSet<String>,
     ) -> Result<usize, DatabaseError> {
         // 空文件夹路径防御：避免 pattern="%" 匹配全表
         if folder_path.trim().is_empty() {
@@ -183,6 +205,10 @@ impl Database {
                 .bind(&pattern)
                 .fetch_all(&self.pool)
                 .await?;
+        let paths: Vec<String> = paths
+            .into_iter()
+            .filter(|path| !known_present.contains(path))
+            .collect();
 
         if paths.is_empty() {
             return Ok(0);
@@ -341,7 +367,7 @@ mod tests {
         // 删除文件，保留父目录
         std::fs::remove_file(&song_path).unwrap();
 
-        let removed = db.cleanup_nonexistent_songs().await.unwrap();
+        let removed = db.cleanup_nonexistent_songs(&HashSet::new()).await.unwrap();
         assert_eq!(removed, 1, "父目录存在时缺失文件应被清理");
         assert!(db.get_songs().await.unwrap().is_empty());
     }
@@ -365,7 +391,7 @@ mod tests {
             .unwrap();
 
         // 整个挂载点都不存在
-        let removed = db.cleanup_nonexistent_songs().await.unwrap();
+        let removed = db.cleanup_nonexistent_songs(&HashSet::new()).await.unwrap();
 
         assert_eq!(removed, 0, "整片区域不可达时不得清理");
         assert_eq!(db.get_songs().await.unwrap().len(), 1, "歌曲记录应保留");
@@ -404,7 +430,7 @@ mod tests {
         // 删除整个专辑目录（连同文件），曲库根仍在
         std::fs::remove_dir_all(&album).unwrap();
 
-        let removed = db.cleanup_nonexistent_songs().await.unwrap();
+        let removed = db.cleanup_nonexistent_songs(&HashSet::new()).await.unwrap();
 
         assert_eq!(removed, 1, "曲库根可达时，整目录被删的歌曲应被清理");
         assert!(db.get_songs().await.unwrap().is_empty(), "记录应被清理");
@@ -441,7 +467,7 @@ mod tests {
             .await
             .unwrap();
 
-        let removed = db.cleanup_nonexistent_songs().await.unwrap();
+        let removed = db.cleanup_nonexistent_songs(&HashSet::new()).await.unwrap();
 
         assert_eq!(removed, 0, "悬空符号链接下的歌曲不得被清理");
         assert_eq!(db.get_songs().await.unwrap().len(), 1, "记录应保留");
@@ -694,5 +720,31 @@ mod tests {
         assert_eq!(db.cleanup_songs_outside_folder("").await.unwrap(), 0);
         assert_eq!(db.cleanup_songs_outside_folder("   ").await.unwrap(), 0);
         assert_eq!(db.get_songs().await.unwrap().len(), 1);
+    }
+    #[tokio::test]
+    async fn test_cleanup_excluding_known_present_skips_restat_and_keeps_record() {
+        let (db, tmp) = setup_db().await;
+        let album = tmp.path().join("album");
+        std::fs::create_dir_all(&album).unwrap();
+        let song_path = album.join("seen.mp3");
+        std::fs::write(&song_path, b"fake").unwrap();
+        let path_str = song_path.to_string_lossy().to_string();
+        db.upsert_songs(&[make_song(&path_str, "Seen")])
+            .await
+            .unwrap();
+
+        // 文件实际已被删除，但本次扫描声称见过它（模拟 WalkDir 已 stat 过）：
+        // cleanup 不应再做存在性判断/误删。
+        std::fs::remove_file(&song_path).unwrap();
+        let mut seen = HashSet::new();
+        seen.insert(path_str.clone());
+        let removed = db.cleanup_nonexistent_songs(&seen).await.unwrap();
+        assert_eq!(removed, 0);
+        assert_eq!(db.get_songs().await.unwrap().len(), 1);
+
+        // 不传 seen 时仍按原护栏清理，证明不是护栏失效
+        let removed = db.cleanup_nonexistent_songs(&HashSet::new()).await.unwrap();
+        assert_eq!(removed, 1);
+        assert!(db.get_songs().await.unwrap().is_empty());
     }
 }

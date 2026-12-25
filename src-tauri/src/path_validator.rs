@@ -365,6 +365,204 @@ pub fn validate_audio_extension(path: &str) -> bool {
     }
 }
 
+// ===== 曲库卷 / 挂载状态探测（D7 #253） =====
+
+/// 曲库卷标识：用于区分「卷已挂载」与「挂载点仍在但卷未挂载 / 被换盘」。
+///
+/// `volume_id` 来自音乐根目录下 `.jlocal/volume-id` 标记文件；标记文件只在
+/// 确认根目录可用（含音频或已有标记）时创建，因此空挂载点上不会凭空生成标记。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryVolumeInfo {
+    pub root: PathBuf,
+    pub device_id: Option<u64>,
+    pub file_system: String,
+    pub is_network: bool,
+    pub volume_id: Option<String>,
+}
+
+/// `.jlocal/volume-id` 标记文件名（位于音乐根目录内，随卷一起挂载/卸载）。
+pub const LIBRARY_VOLUME_MARKER: &str = "volume-id";
+
+pub fn library_volume_marker_path(root: &Path) -> PathBuf {
+    root.join(crate::paths::LIBRARY_DIR_NAME)
+        .join(LIBRARY_VOLUME_MARKER)
+}
+
+#[cfg(unix)]
+fn read_device_id(metadata: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(metadata.dev())
+}
+
+#[cfg(not(unix))]
+fn read_device_id(_metadata: &std::fs::Metadata) -> Option<u64> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn read_filesystem_type(root: &Path) -> String {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c_path) = CString::new(root.as_os_str().as_bytes()) else {
+        return "unknown".to_string();
+    };
+    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: c_path 是有效 NUL 结尾路径；statfs 成功时填充 stat。
+    if unsafe { libc::statfs(c_path.as_ptr(), &mut stat) } != 0 {
+        return "unknown".to_string();
+    }
+    let bytes: Vec<u8> = stat
+        .f_fstypename
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
+    String::from_utf8_lossy(&bytes).to_ascii_lowercase()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn read_filesystem_type(_root: &Path) -> String {
+    "unknown".to_string()
+}
+
+fn filesystem_is_network(fs_type: &str) -> bool {
+    matches!(
+        fs_type,
+        "smbfs" | "afpfs" | "nfs" | "webdav" | "cifs" | "ftp" | "ftpfs"
+    ) || fs_type.contains("nfs")
+        || fs_type.contains("smb")
+        || fs_type.contains("afp")
+}
+
+fn read_volume_marker(root: &Path) -> Option<String> {
+    let marker = library_volume_marker_path(root);
+    let content = std::fs::read_to_string(marker).ok()?;
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn ensure_volume_marker(root: &Path) -> Result<String, String> {
+    let marker = library_volume_marker_path(root);
+    if let Some(existing) = read_volume_marker(root) {
+        return Ok(existing);
+    }
+    let dir = root.join(crate::paths::LIBRARY_DIR_NAME);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建曲库标记目录失败: {e}"))?;
+    let id = uuid::Uuid::new_v4().to_string();
+    std::fs::write(&marker, &id).map_err(|e| format!("写入卷标记失败: {e}"))?;
+    Ok(id)
+}
+
+/// 只读探测音乐根目录的卷状态（不写标记、不清理任何数据）。
+///
+/// 关键安全判定：DB 中仍有该根目录下的歌曲记录，但根目录下既找不到任何可播放
+/// 音频、也没有 `.jlocal/volume-id` 标记时，说明根目录很可能只是一个「存在但为空」
+/// 的挂载点（外置盘/NAS 未挂载或共享掉线），或卷被换成了另一块盘。此时返回错误，
+/// 调用方必须跳过扫描与清理，保留 DB 记录，等卷恢复后重试。
+pub fn probe_library_volume(
+    root: &Path,
+    marker_root: &Path,
+    has_db_songs_under_root: bool,
+    has_existing_db_file: bool,
+) -> Result<LibraryVolumeInfo, String> {
+    let metadata = std::fs::metadata(root).map_err(|e| {
+        format!(
+            "音乐文件夹不可用（外置盘未挂载或网络盘离线？） {}: {e}",
+            root.display()
+        )
+    })?;
+    if !metadata.is_dir() {
+        return Err(format!("音乐文件夹路径不是目录: {}", root.display()));
+    }
+
+    let marker = read_volume_marker(marker_root);
+    let has_audio = crate::paths::folder_contains_audio(root);
+    if has_db_songs_under_root && !has_audio && marker.is_none() && !has_existing_db_file {
+        return Err(format!(
+            "音乐文件夹为空且缺少卷标记，疑似外置盘/NAS 未挂载或卷已切换；已跳过扫描与清理以保护曲库记录: {}",
+            root.display()
+        ));
+    }
+
+    // 只读探测发现根目录有音频但还没有标记时，再补写标记（首次迁移/老曲库）。
+    let volume_id = if has_audio || has_existing_db_file {
+        match ensure_volume_marker(marker_root) {
+            Ok(id) => Some(id),
+            Err(e) => {
+                tracing::warn!("Failed to persist library volume marker: {e}");
+                marker
+            }
+        }
+    } else {
+        marker
+    };
+
+    let fs_type = read_filesystem_type(root);
+    let is_network = filesystem_is_network(&fs_type);
+    Ok(LibraryVolumeInfo {
+        root: root.to_path_buf(),
+        device_id: read_device_id(&metadata),
+        file_system: fs_type,
+        is_network,
+        volume_id,
+    })
+}
+
+/// 在 blocking 线程池执行可能阻塞的文件系统操作，并施加总超时。
+///
+/// 超时只返回错误、不杀后台线程（std 阻塞 IO 无法安全中断），但调用方据此
+/// 跳过清理/落库；对于扫描器内部还会通过 `SCAN_CANCEL` 协作式尽快退出。
+pub async fn run_blocking_with_timeout<T, F>(
+    label: &str,
+    timeout: std::time::Duration,
+    task: F,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    match tokio::time::timeout(timeout, tokio::task::spawn_blocking(task)).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(e)) => Err(format!("{label}任务异常: {e}")),
+        Err(_) => Err(format!(
+            "{label}超时（{}ms），外置盘/NAS 可能响应缓慢或已离线",
+            timeout.as_millis()
+        )),
+    }
+}
+
+/// 曲库根探测的默认超时：环境变量 `JLOCAL_LIBRARY_PROBE_TIMEOUT_MS`，默认 5 秒。
+pub fn library_probe_timeout() -> std::time::Duration {
+    std::env::var("JLOCAL_LIBRARY_PROBE_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(std::time::Duration::from_millis)
+        .unwrap_or_else(|| std::time::Duration::from_secs(5))
+}
+
+pub async fn probe_library_volume_with_timeout(
+    root: PathBuf,
+    marker_root: PathBuf,
+    has_db_songs_under_root: bool,
+    has_existing_db_file: bool,
+    timeout: std::time::Duration,
+) -> Result<LibraryVolumeInfo, String> {
+    run_blocking_with_timeout("曲库卷探测", timeout, move || {
+        probe_library_volume(
+            &root,
+            &marker_root,
+            has_db_songs_under_root,
+            has_existing_db_file,
+        )
+    })
+    .await?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -887,5 +1085,62 @@ mod tests {
             let paths = vec!["/music/a.mp3".to_string()];
             assert!(filter_paths_in_music_folder(&paths, "/no-such-folder-xyz", &[]).is_empty());
         }
+    }
+    #[tokio::test]
+    async fn probe_volume_rejects_empty_mountpoint_when_db_has_songs_then_recovers() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("nas-mount");
+        fs::create_dir_all(&root).unwrap();
+
+        let err = probe_library_volume(&root, &root, true, false).unwrap_err();
+        assert!(err.contains("未挂载") || err.contains("为空"), "err={err}");
+        assert!(
+            !library_volume_marker_path(&root).exists(),
+            "空挂载点不能被写入卷标记"
+        );
+
+        // 卷恢复（有音频文件）后应探测成功并写入标记
+        fs::write(root.join("a.mp3"), b"x").unwrap();
+        let info = probe_library_volume(&root, &root, true, false).unwrap();
+        assert!(info.volume_id.is_some());
+        assert!(library_volume_marker_path(&root).is_file());
+
+        // 标记存在后，即使用户真的删空音频也必须允许扫描清理（否则永远无法清空曲库）
+        fs::remove_file(root.join("a.mp3")).unwrap();
+        let info = probe_library_volume(&root, &root, true, false).unwrap();
+        assert!(info.volume_id.is_some());
+    }
+
+    #[test]
+    fn probe_volume_missing_root_reports_offline() {
+        let dir = tempdir().unwrap();
+        let missing = dir.path().join("unmounted");
+        let err = probe_library_volume(&missing, &missing, false, false).unwrap_err();
+        assert!(
+            err.contains("未挂载") || err.contains("不可用"),
+            "err={err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn blocking_io_timeout_returns_error_and_does_not_block_recovery() {
+        let err = run_blocking_with_timeout(
+            "慢 IO 模拟",
+            std::time::Duration::from_millis(20),
+            || {
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                42usize
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("超时"), "err={err}");
+
+        // 超时是一次性的：后续本地 IO 仍能正常完成
+        let ok =
+            run_blocking_with_timeout("恢复探测", std::time::Duration::from_millis(500), || 7usize)
+                .await
+                .unwrap();
+        assert_eq!(ok, 7);
     }
 }

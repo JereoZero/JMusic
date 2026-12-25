@@ -11,6 +11,9 @@ pub struct ScanResult {
     pub metadata_errors: Vec<String>,
     /// 增量扫描跳过的未变文件数（mtime 匹配，无需重新提取元数据）
     pub skipped: usize,
+    /// 本次 WalkDir 实际见到的全部文件路径（含增量跳过/不支持格式）。
+    /// 供扫描后清理直接复用，避免对全库再 stat 一遍（#250）。
+    pub seen_paths: Vec<String>,
 }
 
 /// 扫描**并写库**完成后广播给前端、同时作为 `scan_folder` 返回值的统计。

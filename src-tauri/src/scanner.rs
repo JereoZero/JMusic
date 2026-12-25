@@ -117,12 +117,9 @@ where
     let _guard = SCAN_LOCK.lock().await;
     SCAN_CANCEL.store(false, Ordering::SeqCst);
 
-    // 0. 扫描根必须可达 —— 必须在任何清理之前判定。
+    // 0. 扫描根必须可达 —— 必须在任何清理/探测之前判定。
     //    若根目录不存在（外接盘未挂载 / 路径失效），下面按路径前缀判定的清理
-    //    会把整个曲库都视为「不在根下」而删光；即便不清范围外记录，
-    //    cleanup_nonexistent_songs 也会因所有文件 exists()==false 而误删
-    //    （其内部虽有父目录护栏，但根目录消失时父目录同样不存在，护栏会拦住 ——
-    //    这里的前置检查是第二道防线，也避免无意义的遍历）。
+    //    会把整个曲库都视为「不在根下」而删光。
     let scan_path = std::path::Path::new(folder);
     if !scan_path.exists() {
         anyhow::bail!("Directory does not exist: {}", folder);
@@ -134,42 +131,57 @@ where
         anyhow::bail!("Scan cancelled");
     }
 
-    // 1. 清理已不存在的歌曲记录
-    let cleanup_result = match cleanup_scope {
-        CleanupScope::Global => db.cleanup_nonexistent_songs().await,
-        CleanupScope::Folder => db.cleanup_nonexistent_songs_in_folder(folder).await,
+    // 0.5 卷/挂载探测（#253）：在遍历与清理之前判断根目录是否只是空挂载点。
+    //     DB 里仍有记录但目录里既无音频、也无卷标记（且抽查记录文件都不存在）时，
+    //     视为外置盘/NAS 离线，直接报错返回，保留全部 DB 记录等卷恢复。
+    //     探测本身走 blocking timeout，慢 IO 不会无限卡死。
+    let db_paths_snapshot = db.get_all_song_paths().await.unwrap_or_default();
+    let canonical_scan_path = scan_path.canonicalize().ok();
+    let path_under_scan_root = |p: &str| {
+        let path = std::path::Path::new(p);
+        path.starts_with(scan_path)
+            || canonical_scan_path
+                .as_deref()
+                .is_some_and(|root| path.starts_with(root))
     };
-    match cleanup_result {
-        Ok(removed) => info!("Removed {} non-existent songs", removed),
-        Err(e) => error!("Failed to cleanup non-existent songs: {}", e),
-    }
-
-    // 2. 全局清理时，同时清掉「不在当前曲库根下」的记录。
-    //
-    //    换过音乐文件夹（旧版本遗留、或本次未走 set_setting 的路径）后，旧目录的
-    //    歌曲记录仍在库里，但路径校验会因路径不在新目录内而全部拒绝 ——
-    //    列表里可见、播放/收藏/删除却都返回 Access denied。
-    //    旧文件通常仍在磁盘上，所以上一步的 cleanup_nonexistent_songs 不会清理它们。
-    //
-    //    ⚠️ 只在 Global 范围执行：扫描子文件夹时 folder 是子路径，用它当基准
-    //    会把主目录下的其他歌曲全部误判为「范围外」。调用方保证 Global 时
-    //    folder 就是当前 music_folder 的原值。
-    if matches!(cleanup_scope, CleanupScope::Global) {
-        match db.cleanup_songs_outside_folder(folder).await {
-            Ok(removed) => {
-                if removed > 0 {
-                    info!("Removed {} song(s) outside the music folder", removed);
-                }
-            }
-            Err(e) => error!("Failed to cleanup songs outside music folder: {}", e),
-        }
+    let has_db_songs_under_root = match cleanup_scope {
+        CleanupScope::Global => !db_paths_snapshot.is_empty(),
+        CleanupScope::Folder => db_paths_snapshot.iter().any(|p| path_under_scan_root(p)),
+    };
+    // 只在扫描根范围内的记录里抽查，避免切换曲库后旧目录文件存在被误当作新卷可用。
+    let has_existing_db_file = db_paths_snapshot
+        .iter()
+        .filter(|p| path_under_scan_root(p))
+        .take(16)
+        .any(|p| std::path::Path::new(p).exists());
+    let marker_root = db
+        .get_setting("music_folder")
+        .await
+        .ok()
+        .flatten()
+        .filter(|value| !value.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| scan_path.to_path_buf());
+    if let Err(message) = crate::path_validator::probe_library_volume_with_timeout(
+        scan_path.to_path_buf(),
+        marker_root,
+        has_db_songs_under_root,
+        has_existing_db_file,
+        crate::path_validator::library_probe_timeout(),
+    )
+    .await
+    {
+        emit_scan_error(app_handle, message.clone());
+        anyhow::bail!(message);
     }
 
     if is_cancelled() {
         anyhow::bail!("Scan cancelled");
     }
 
-    // 3. 扫描（增量：mtime + size 均未变的文件跳过元数据提取）
+    // 1. 先扫描（增量：mtime + size 均未变的文件跳过元数据提取）。
+    //    清理移到扫描之后：只有「扫描完整成功」才动 DB，且直接复用本次 WalkDir
+    //    见到的 seen_paths，不再对全库每首歌曲重复 stat（#250）。
     let existing_mtimes = db.get_all_song_mtimes().await.unwrap_or_else(|e| {
         warn!(
             "Failed to load existing mtimes, falling back to full scan: {}",
@@ -190,6 +202,41 @@ where
             return Err(e);
         }
     };
+
+    if is_cancelled() {
+        anyhow::bail!("Scan cancelled");
+    }
+
+    // 2. 清理已不存在的歌曲记录：仅处理「DB 有、本次遍历没见到」的候选路径，
+    //    这些路径仍逐个走数据安全护栏（父目录/悬空链接）判定。
+    let seen_paths: std::collections::HashSet<String> = result.seen_paths.iter().cloned().collect();
+    app_handle.emit_progress(serde_json::json!({ "phase": "cleanup" }));
+    let cleanup_result = match cleanup_scope {
+        CleanupScope::Global => db.cleanup_nonexistent_songs(&seen_paths).await,
+        CleanupScope::Folder => {
+            db.cleanup_nonexistent_songs_in_folder(folder, &seen_paths)
+                .await
+        }
+    };
+    match cleanup_result {
+        Ok(removed) => info!("Removed {} non-existent songs", removed),
+        Err(e) => error!("Failed to cleanup non-existent songs: {}", e),
+    }
+
+    // 3. 全局清理时，同时清掉「不在当前曲库根下」的记录。
+    //    ⚠️ 只在 Global 范围执行：扫描子文件夹时 folder 是子路径，用它当基准
+    //    会把主目录下的其他歌曲全部误判为「范围外」。调用方保证 Global 时
+    //    folder 就是当前 music_folder 的原值。
+    if matches!(cleanup_scope, CleanupScope::Global) {
+        match db.cleanup_songs_outside_folder(folder).await {
+            Ok(removed) => {
+                if removed > 0 {
+                    info!("Removed {} song(s) outside the music folder", removed);
+                }
+            }
+            Err(e) => error!("Failed to cleanup songs outside music folder: {}", e),
+        }
+    }
 
     if is_cancelled() {
         anyhow::bail!("Scan cancelled");
@@ -383,5 +430,69 @@ mod tests {
         assert_eq!(value["save_failed"], 1);
         assert_eq!(value["covers"], 2);
         assert_eq!(value["lyrics"], 1);
+    }
+    #[derive(Clone)]
+    struct NoopScanEmitter;
+    impl ScanEmitter for NoopScanEmitter {
+        fn emit_progress(&self, _payload: serde_json::Value) {}
+        fn emit_scan_complete(&self, _summary: ScanSummary) {}
+        fn emit_scan_error(&self, _message: String) {}
+    }
+
+    #[tokio::test]
+    async fn empty_mountpoint_scan_preserves_db_and_recovers_when_volume_returns() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("mount");
+        std::fs::create_dir_all(&root).unwrap();
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        let old_path = root.join("old.mp3").to_string_lossy().to_string();
+        let old_song = crate::database::Song {
+            id: "old".into(),
+            title: "Old".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            album_artist: None,
+            duration: 1.0,
+            path: old_path.clone(),
+            cover: None,
+            created_at: chrono::Utc::now(),
+            file_mtime: Some(1),
+            file_size: None,
+            track_number: None,
+            is_placeholder: false,
+        };
+        db.upsert_songs(&[old_song]).await.unwrap();
+
+        // 挂载点目录存在但为空（外置盘/NAS 未挂载）：必须报错且不删 DB 记录
+        let err = scan_and_persist(
+            &db,
+            root.to_str().unwrap(),
+            CleanupScope::Global,
+            &NoopScanEmitter,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("未挂载") || err.to_string().contains("为空"),
+            "err={err}"
+        );
+        assert_eq!(db.get_songs().await.unwrap().len(), 1);
+
+        // 卷恢复后再次扫描：应写入新曲并清理掉旧记录
+        std::fs::write(root.join("new.mp3"), b"not audio").unwrap();
+        let summary = scan_and_persist(
+            &db,
+            root.to_str().unwrap(),
+            CleanupScope::Global,
+            &NoopScanEmitter,
+        )
+        .await
+        .unwrap();
+        assert_eq!(summary.saved, 1);
+        let songs = db.get_songs().await.unwrap();
+        assert_eq!(songs.len(), 1);
+        assert!(songs[0].path.ends_with("new.mp3"));
     }
 }

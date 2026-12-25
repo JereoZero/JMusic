@@ -8,8 +8,8 @@ use crate::scanner::types::RefreshSummary;
 use rayon::prelude::*;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::UNIX_EPOCH;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Instant, UNIX_EPOCH};
 use tracing::{debug, error, warn};
 
 /// 按路径子集强制刷新歌曲元数据（界面内「刷新」）。
@@ -60,14 +60,24 @@ pub async fn refresh_song_metadata(
         .unwrap_or_else(|| music_folder.clone());
 
     let pool_paths = valid_paths.clone();
-    let (songs, metadata_errors, missing) = tokio::task::spawn_blocking(move || {
+    let (songs, metadata_errors, missing, aborted) = tokio::task::spawn_blocking(move || {
         let missing = AtomicUsize::new(0);
         let processed = AtomicUsize::new(0);
+        let aborted_by_timeout = AtomicBool::new(false);
+        let started = Instant::now();
+        let timeout = crate::scanner::folder::default_scan_timeout();
         let total = pool_paths.len();
         let collect = || -> Vec<(Song, Option<String>)> {
             pool_paths
                 .par_iter()
                 .filter_map(|path_str| {
+                    if crate::scanner::is_cancelled() {
+                        return None;
+                    }
+                    if started.elapsed() > timeout {
+                        aborted_by_timeout.store(true, Ordering::Relaxed);
+                        return None;
+                    }
                     let path = Path::new(path_str);
                     let metadata = match std::fs::metadata(path) {
                         Ok(m) if m.is_file() => m,
@@ -135,9 +145,27 @@ pub async fn refresh_song_metadata(
             }
             songs.push(song);
         }
-        (songs, metadata_errors, missing.load(Ordering::Relaxed))
+        let aborted = aborted_by_timeout.load(Ordering::Relaxed)
+            || crate::scanner::is_cancelled()
+            || started.elapsed() > timeout;
+        (
+            songs,
+            metadata_errors,
+            missing.load(Ordering::Relaxed),
+            aborted,
+        )
     })
     .await?;
+
+    if aborted {
+        if crate::scanner::is_cancelled() {
+            anyhow::bail!("Scan cancelled");
+        }
+        anyhow::bail!(
+            "Scan timed out after {}ms (slow I/O or offline volume)",
+            crate::scanner::folder::default_scan_timeout().as_millis()
+        );
+    }
 
     let covers = songs.iter().filter(|song| song.cover.is_some()).count();
     let lyric_paths: Vec<PathBuf> = songs
