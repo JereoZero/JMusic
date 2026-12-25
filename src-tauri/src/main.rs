@@ -27,6 +27,7 @@ mod paths;
 mod player;
 mod replay_gain;
 mod scanner;
+mod secondary_folders;
 mod thumbnail;
 mod tray;
 mod window_health;

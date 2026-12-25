@@ -75,7 +75,7 @@ export default function SettingsMaintenanceCard({
           <div className="space-y-3">
             <SettingRow
               title="自动监听音乐文件夹"
-              description="每 10 秒轻量检查文件夹变化，新增或删除音频后自动刷新曲库（不常驻全量扫描）"
+              description="默认每 30 分钟检查一次文件夹变化（网络盘、外置盘与机械硬盘会自动延长间隔），新增或删除音频后刷新曲库；启动和手动刷新不受影响"
             >
               <ToggleSwitch
                 checked={folderWatch}

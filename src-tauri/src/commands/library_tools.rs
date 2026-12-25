@@ -492,8 +492,20 @@ pub async fn restore_library_backup_from_file(
                 item.name, target
             ));
         }
-        chosen_secondaries.push((item.name, target_path));
+        let canonical_target = target_path
+            .canonicalize()
+            .map_err(|e| format!("无法解析副文件夹「{}」: {e}", item.name))?;
+        chosen_secondaries.push((item.name, target_path, canonical_target));
     }
+
+    // 父目录目标先建链接、子目录目标后建（统一模型会把子目录识别为被父链接覆盖，
+    // 返回父链接下的相对路径作为重定位根）；同深度按备份中的名称稳定排序。
+    chosen_secondaries.sort_by(|a, b| {
+        a.2.components()
+            .count()
+            .cmp(&b.2.components().count())
+            .then_with(|| a.0.cmp(&b.0))
+    });
 
     let db = app.state::<Database>();
     let primary_str = primary_path.to_string_lossy().to_string();
@@ -531,11 +543,10 @@ pub async fn restore_library_backup_from_file(
     }
 
     let mut roots = vec![(backup.music_folder.clone(), primary_path.clone())];
-    for (name, target_path) in chosen_secondaries {
-        let canonical_target = target_path
-            .canonicalize()
-            .map_err(|e| format!("无法解析副文件夹「{}」: {e}", name))?;
-        let new_root = if canonical_target.starts_with(&canonical_primary) {
+    for (name, target_path, canonical_target) in chosen_secondaries {
+        let new_root = if canonical_target == canonical_primary
+            || canonical_target.starts_with(&canonical_primary)
+        {
             // 新副文件夹就在新主文件夹内部：扫描主目录时已能覆盖，无需再建链接
             target_path.clone()
         } else {

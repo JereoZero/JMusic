@@ -1,5 +1,4 @@
 use crate::constants::is_playable_extension;
-use std::collections::HashSet;
 #[cfg(windows)]
 use std::path::Component;
 use std::path::{Path, PathBuf};
@@ -37,7 +36,8 @@ pub fn invalidate_secondary_targets_cache() {
 /// 获取音乐文件夹内所有符号链接的 canonicalize 目标（二级文件夹白名单）
 /// 用于安全校验：只允许通过已注册的二级文件夹符号链接访问外部目录
 ///
-/// 递归收集**任意深度**的符号链接，理由见 [`collect_symlink_targets`]。
+/// 递归收集**任意深度**的符号链接目标，遍历实现统一在
+/// [`crate::secondary_folders::collect_scan_targets`]（与受管理链接列表、扫描器过滤一致）。
 /// 结果带进程内缓存；返回的是克隆（通常只有几个元素，成本可忽略），
 /// 真正的开销（遍历目录树）已被省掉。
 pub fn get_secondary_targets(music_folder: &str) -> Vec<PathBuf> {
@@ -67,91 +67,9 @@ pub fn get_secondary_targets_cached(music_folder: &str) -> Option<Vec<PathBuf>> 
     }
 }
 
-/// 无缓存地收集白名单（真正的遍历实现在 [`collect_symlink_targets`]）
+/// 无缓存地收集白名单：委托给副文件夹统一关系模型的扫描目标收集。
 fn collect_secondary_targets(music_folder: &str) -> Vec<PathBuf> {
-    let music_path = match Path::new(music_folder).canonicalize() {
-        Ok(p) => p,
-        Err(_) => return Vec::new(),
-    };
-
-    let mut targets = Vec::new();
-    let mut visited = HashSet::new();
-    visited.insert(music_path.clone());
-    collect_symlink_targets(&music_path, 0, &mut targets, &mut visited);
-    targets
-}
-
-/// 递归收集 `dir` 子树内所有符号链接的 canonicalize 目标。
-///
-/// # 为什么要递归（而不是只看一级子项）
-///
-/// scanner 用 `follow_links(true)` 跟进**任意深度**的符号链接，并把「链接路径」形式
-/// 入库；而校验时 [`is_path_in_music_folder`] 会 canonicalize 该路径得到真实目标，
-/// 再要求它在白名单内。若白名单只登记一级子项，深层链接下的歌曲就会以链接路径入库、
-/// 却在 canonicalize 后被判越权 —— 它们在列表里可见，但播放 / 取歌词 / 收藏 / 删除
-/// **全部返回 Access denied**（即「幽灵歌」）。递归收集后，这类歌曲的校验能正常通过，
-/// 且不改变扫描行为（不会误删已入库的歌曲）。
-///
-/// # 为什么链接目标内部也要递归
-///
-/// 扫描器使用 `follow_links(true)`，会跟进链接目标内部**任意层级**的符号链接。
-/// 如果白名单只登记第一层目标，那么「副文件夹里再放一个链接」的歌曲会以链接路径
-/// 入库，canonicalize 后落在白名单之外 → 播放/歌词/收藏全部 Access denied。
-///
-/// # 不会无限递归
-///
-/// 用 canonical 目录集合去重（链接成环时直接跳过），并受
-/// [`MAX_SECONDARY_SCAN_DEPTH`] 限制；隐藏目录 / `@eaDir` 与扫描阶段过滤一致。
-/// 敏感目录过滤只在创建链接的 `add_secondary_folder` 入口执行：这里是
-/// 「扫描器已经跟进过的链接」的镜像，若与扫描范围不一致会产生幽灵歌。
-fn collect_symlink_targets(
-    dir: &Path,
-    depth: usize,
-    out: &mut Vec<PathBuf>,
-    visited: &mut HashSet<PathBuf>,
-) {
-    if depth >= MAX_SECONDARY_SCAN_DEPTH {
-        return;
-    }
-
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(metadata) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        let file_type = metadata.file_type();
-
-        // Windows 上 junction 的 `FileType::is_symlink()` 同样为 true（且 `is_dir()`
-        // 为 false），因此 Unix symlink 与 Windows junction 都走这个分支登记目标。
-        if file_type.is_symlink() {
-            // 悬空链接（目标盘未挂载 / 目标已删）canonicalize 失败，静默跳过
-            let Ok(target) = path.canonicalize() else {
-                continue;
-            };
-            out.push(target.clone());
-            if target.is_dir() && visited.insert(target.clone()) {
-                collect_symlink_targets(&target, depth + 1, out, visited);
-            }
-        } else if file_type.is_dir() {
-            // 与扫描阶段的过滤规则保持一致：隐藏目录与 NAS 元数据目录本就
-            // 不会被扫描跟进，其中的链接无需登记
-            let name = entry.file_name();
-            let name_lossy = name.to_string_lossy();
-            if name_lossy.starts_with('.') || name_lossy == "@eaDir" {
-                continue;
-            }
-            if let Ok(canon) = path.canonicalize() {
-                if !visited.insert(canon) {
-                    continue;
-                }
-            }
-            collect_symlink_targets(&path, depth + 1, out, visited);
-        }
-    }
+    crate::secondary_folders::collect_scan_targets(Path::new(music_folder))
 }
 
 /// 检查路径是否为系统敏感目录，禁止作为二级文件夹目标被登记/访问。
@@ -432,6 +350,15 @@ fn filesystem_is_network(fs_type: &str) -> bool {
     ) || fs_type.contains("nfs")
         || fs_type.contains("smb")
         || fs_type.contains("afp")
+}
+
+/// 只读探测路径所在文件系统类型与是否网络文件系统（供文件夹监听降频策略复用）。
+///
+/// 非 macOS 平台目前返回 `("unknown", false)`；网络盘判定可由调用方补充路径启发式。
+pub fn probe_filesystem_kind(root: &Path) -> (String, bool) {
+    let fs_type = read_filesystem_type(root);
+    let is_network = filesystem_is_network(&fs_type);
+    (fs_type, is_network)
 }
 
 fn read_volume_marker(root: &Path) -> Option<String> {

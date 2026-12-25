@@ -687,8 +687,8 @@ export const EN_TEXT: Record<string, string> = {
   开机自动启动: 'Launch at login',
   开机自启: 'Launch at login',
   自动监听音乐文件夹: 'Watch music folders',
-  '每 10 秒轻量检查文件夹变化，新增或删除音频后自动刷新曲库（不常驻全量扫描）':
-    'Lightweight check every 10s; refreshes the library when audio files are added or removed (no full scan)',
+  '默认每 30 分钟检查一次文件夹变化（网络盘、外置盘与机械硬盘会自动延长间隔），新增或删除音频后刷新曲库；启动和手动刷新不受影响':
+    'Lightweight check every 30 min by default (longer intervals on external, mechanical, and network drives); refreshes the library when audio files are added or removed. Startup and manual refresh still work.',
   曲库维护: 'Library maintenance',
   曲库数据与备份: 'Library data & backups',
   '曲库备份 / 恢复': 'Library backup / restore',

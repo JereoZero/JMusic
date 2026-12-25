@@ -2,11 +2,28 @@
 //!
 //! 不引入 `notify`/inotify 依赖，也不 stat 每个音频文件：只遍历目录并哈希
 //! 「目录路径 + 目录 mtime」。新增 / 删除 / 重命名文件或子目录都会改变父目录
-//! mtime 或目录集合，因此能触发扫描；仅修改已有文件内容不会自动重扫（用
-//! 增量扫描判断文件是否变化需要额外 stat，按低算力取舍）。
+//! mtime 或目录集合，因此能触发扫描。
 //!
-//! 变化后 debounce 1.5s 再调用 [`scanner::scan_and_persist`]，复用扫描单飞锁、
-//! `scan_complete` 事件与前端自动刷新逻辑。
+//! # 策略结论（#231：原地修改已有文件）
+//!
+//! **只按目录 mtime 指纹，不感知已有文件原地内容改写**：改写文件内容不改变父目录
+//! mtime / 目录集合，因此不会触发自动重扫。这是低算力取舍——若感知它就必须在每次
+//! 轮询 stat 所有音频文件，与降低网络盘/HDD 轮询开销的目标（#254）直接冲突。
+//! 覆盖方式：用户手动「刷新/扫描曲库」、增删/重命名同目录文件触发 mtime 变化、
+//! 或重启应用后的扫描。若未来要感知原地修改，应作为显式策略（目录 mtime + 低频
+//! 文件 stat/哈希抽查）单独立项，而不是恢复每轮全量 stat。
+//!
+//! # 自适应降频（#254）
+//!
+//! **全局基线为每 30 分钟（1800s）轮询一次**（不再每 10 秒全树遍历）；启动扫描与
+//! 手动「刷新/扫描曲库」始终即时可用。在此基础上按曲库涉及的存储类型自适应延长：
+//! 本地 SSD/未知 30 分钟、本地 HDD 60 分钟、可移动盘 120 分钟、网络盘 240 分钟；
+//! 多个根目录（主目录 + 副文件夹目标）取最慢的一档。
+//! 存储类型只做一次/低频分类（macOS 用 `diskutil info -plist`，Windows 用 drive type
+//! 与 seek penalty IOCTL），不参与轮询；根路径离线或指纹超时时按当前档位等待，
+//! 不反复触碰不可达路径。变化后 debounce 1.5s 再调用
+//! [`scanner::scan_and_persist`]，复用扫描单飞锁、`scan_complete` 事件与前端自动
+//! 刷新逻辑。
 
 use crate::database::Database;
 use crate::scanner::{self, CleanupScope};
@@ -15,15 +32,376 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 use walkdir::WalkDir;
 
-pub const POLL_INTERVAL: Duration = Duration::from_secs(10);
+/// 全局基线轮询间隔：本地 SSD（保持历史常量名；默认从每 10 秒改为每 30 分钟）。
+pub const POLL_INTERVAL: Duration = Duration::from_secs(1800);
+/// 无法识别存储类型时回落到全局基线。
+pub const UNKNOWN_POLL_INTERVAL: Duration = Duration::from_secs(1800);
+/// 机械硬盘（HDD）轮询间隔：在全局基线之上翻倍。
+pub const HDD_POLL_INTERVAL: Duration = Duration::from_secs(3600);
+/// 可移动盘（外置盘/U 盘/移动硬盘）轮询间隔。
+pub const REMOVABLE_POLL_INTERVAL: Duration = Duration::from_secs(7200);
+/// 网络盘（SMB/AFP/NFS/WebDAV 等）轮询间隔。
+pub const NETWORK_POLL_INTERVAL: Duration = Duration::from_secs(14400);
 pub const DEBOUNCE_DELAY: Duration = Duration::from_millis(1500);
 const PRIMARY_SETTING_KEY: &str = "folder_watch";
+/// 已成功分类后的重新分类周期（防止换盘/挂载类型变化永久生效）。
+const STORAGE_RECLASSIFY_TTL: Duration = Duration::from_secs(6 * 3600);
+
+/// 曲库根目录的存储类型（按轮询优先级从快到慢排列，`Ord` 可直接取最慢档）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StorageClass {
+    LocalSsd,
+    Unknown,
+    LocalHdd,
+    Removable,
+    Network,
+}
+
+impl StorageClass {
+    /// 该存储类型对应的轮询间隔。
+    pub fn poll_interval(self) -> Duration {
+        match self {
+            StorageClass::LocalSsd => POLL_INTERVAL,
+            StorageClass::Unknown => UNKNOWN_POLL_INTERVAL,
+            StorageClass::LocalHdd => HDD_POLL_INTERVAL,
+            StorageClass::Removable => REMOVABLE_POLL_INTERVAL,
+            StorageClass::Network => NETWORK_POLL_INTERVAL,
+        }
+    }
+
+    /// 单次目录指纹遍历的超时上限：慢盘/网络盘给更宽裕的时间，避免慢而正常的大曲库
+    /// 被误判超时，同时不让离线网络路径无限阻塞轮询循环。
+    pub fn fingerprint_timeout(self) -> Duration {
+        match self {
+            StorageClass::LocalSsd | StorageClass::Unknown => Duration::from_secs(15),
+            StorageClass::LocalHdd | StorageClass::Removable => Duration::from_secs(30),
+            StorageClass::Network => Duration::from_secs(60),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            StorageClass::LocalSsd => "local-ssd",
+            StorageClass::Unknown => "unknown",
+            StorageClass::LocalHdd => "local-hdd",
+            StorageClass::Removable => "removable",
+            StorageClass::Network => "network",
+        }
+    }
+}
+
+/// 曲库存储分类结果。`all_reachable = false` 时调用方可保留上一次的较慢档位，
+/// 避免离线网络盘在重新分类时被降级回较快轮询。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StorageProfile {
+    pub class: StorageClass,
+    pub all_reachable: bool,
+}
+
+/// 多档位合并：返回最慢（枚举值最大）的一档；空集合返回 `None`。
+pub fn worst_storage_class<I>(classes: I) -> Option<StorageClass>
+where
+    I: IntoIterator<Item = StorageClass>,
+{
+    classes.into_iter().max()
+}
+
+fn library_storage_roots(primary: &Path, secondary_targets: &[PathBuf]) -> Vec<PathBuf> {
+    let mut roots = Vec::with_capacity(1 + secondary_targets.len());
+    roots.push(primary.to_path_buf());
+    for target in secondary_targets {
+        if !roots.contains(target) {
+            roots.push(target.clone());
+        }
+    }
+    roots
+}
+
+/// 分类主目录与副文件夹目标目录：任意一个根不可达都会标记 `all_reachable = false`
+/// 并按 `Unknown` 计入（至少全局基线 30 分钟轮询，离线路径不被反复触碰）。
+pub fn classify_library_storage(primary: &Path, secondary_targets: &[PathBuf]) -> StorageProfile {
+    let mut all_reachable = true;
+    let classes = library_storage_roots(primary, secondary_targets)
+        .into_iter()
+        .map(|root| {
+            if root.is_dir() {
+                classify_root_storage(&root)
+            } else {
+                all_reachable = false;
+                // 不可达的根按 Unknown 参与取最慢档，但不得把已识别出的网络盘/HDD
+                // 等更慢档位降级
+                StorageClass::Unknown
+            }
+        });
+    StorageProfile {
+        class: worst_storage_class(classes).unwrap_or(StorageClass::Unknown),
+        all_reachable,
+    }
+}
+
+/// 不可达/分类失败时保留上一次较慢档位，只在当前结果完全可达时接受新分类。
+pub fn preserve_previous_on_unreachable(
+    previous: Option<StorageClass>,
+    current: StorageProfile,
+) -> StorageProfile {
+    if current.all_reachable {
+        return current;
+    }
+    match previous {
+        Some(prev) => StorageProfile {
+            class: current.class.max(prev),
+            all_reachable: false,
+        },
+        None => current,
+    }
+}
+
+fn classify_root_storage(root: &Path) -> StorageClass {
+    if path_is_network_path(root) {
+        return StorageClass::Network;
+    }
+    let (_fs_type, is_network) = crate::path_validator::probe_filesystem_kind(root);
+    if is_network {
+        return StorageClass::Network;
+    }
+    platform_storage_class(root).unwrap_or(StorageClass::Unknown)
+}
+
+#[cfg(windows)]
+fn path_is_network_path(root: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    matches!(
+        root.components().next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..))
+    )
+}
+
+#[cfg(not(windows))]
+fn path_is_network_path(_root: &Path) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn platform_storage_class(root: &Path) -> Option<StorageClass> {
+    detect_macos_storage_class(root)
+}
+
+#[cfg(windows)]
+fn platform_storage_class(root: &Path) -> Option<StorageClass> {
+    detect_windows_storage_class(root)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn platform_storage_class(_root: &Path) -> Option<StorageClass> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn macos_mount_point(root: &Path) -> Option<PathBuf> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = CString::new(root.as_os_str().as_bytes()).ok()?;
+    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: c_path 是有效 NUL 结尾路径；statfs 成功时填充 stat。
+    if unsafe { libc::statfs(c_path.as_ptr(), &mut stat) } != 0 {
+        return None;
+    }
+    let bytes: Vec<u8> = stat
+        .f_mntonname
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
+    if bytes.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf8_lossy(&bytes).to_string()))
+}
+
+#[cfg(target_os = "macos")]
+fn parse_plist_bool(plist: &str, key: &str) -> Option<bool> {
+    let tag = format!("<key>{key}</key>");
+    let start = plist.find(&tag)? + tag.len();
+    let rest = plist[start..].trim_start();
+    if rest.starts_with("<true/>") {
+        Some(true)
+    } else if rest.starts_with("<false/>") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// 解析 `diskutil info -plist <mount>` 的关键字段得到存储类型。
+///
+/// 优先级：外置/可弹出/可移动介质 → `Removable`（外置 SSD/HDD 都按外置盘长间隔）；
+/// 内置且 `SolidState=false` → `LocalHdd`；内置且 `SolidState=true` → `LocalSsd`；
+/// 关键字段缺失 → `None`（降级为 Unknown，不做激进快轮询）。
+#[cfg(target_os = "macos")]
+fn parse_macos_diskutil_storage_class(plist: &str) -> Option<StorageClass> {
+    let internal = parse_plist_bool(plist, "Internal");
+    let ejectable = parse_plist_bool(plist, "Ejectable").unwrap_or(false);
+    let removable_media = parse_plist_bool(plist, "RemovableMedia").unwrap_or(false);
+    let removable_or_external =
+        parse_plist_bool(plist, "RemovableMediaOrExternalDevice").unwrap_or(false);
+    if ejectable || removable_media || removable_or_external || internal == Some(false) {
+        return Some(StorageClass::Removable);
+    }
+    match parse_plist_bool(plist, "SolidState")? {
+        true => Some(StorageClass::LocalSsd),
+        false => Some(StorageClass::LocalHdd),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn detect_macos_storage_class(root: &Path) -> Option<StorageClass> {
+    let mount_point = macos_mount_point(root)?;
+    let output = std::process::Command::new("/usr/sbin/diskutil")
+        .args(["info", "-plist"])
+        .arg(&mount_point)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let xml = String::from_utf8_lossy(&output.stdout);
+    parse_macos_diskutil_storage_class(&xml)
+}
+
+#[cfg(windows)]
+fn detect_windows_storage_class(root: &Path) -> Option<StorageClass> {
+    use std::path::{Component, Prefix};
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDriveTypeW(lp_root_path_name: *const u16) -> u32;
+    }
+    let Some(Component::Prefix(prefix)) = root.components().next() else {
+        return None;
+    };
+    let letter = match prefix.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) => return Some(StorageClass::Network),
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => letter,
+        _ => return None,
+    };
+    let root_path: Vec<u16> = format!("{}:\\", letter as char)
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: root_path 为 NUL 结尾的驱动器根路径（如 "C:\\"）。
+    let drive_type = unsafe { GetDriveTypeW(root_path.as_ptr()) };
+    match drive_type {
+        2 => Some(StorageClass::Removable),
+        4 => Some(StorageClass::Network),
+        3 => query_windows_fixed_drive_seek_penalty(letter),
+        _ => None,
+    }
+}
+
+/// 固定盘用 IOCTL_STORAGE_QUERY_PROPERTY(StorageDeviceSeekPenaltyProperty) 判断
+/// SSD（无寻道惩罚）/ HDD（有寻道惩罚）；打开设备或 IOCTL 失败时返回 `None`
+/// （降级 Unknown，不阻塞降频策略）。
+#[cfg(windows)]
+fn query_windows_fixed_drive_seek_penalty(letter: u8) -> Option<StorageClass> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct StoragePropertyQuery {
+        property_id: u32,
+        query_type: u32,
+        additional_parameters: [u8; 1],
+    }
+    #[repr(C)]
+    struct DeviceSeekPenaltyDescriptor {
+        version: u32,
+        size: u32,
+        incurs_seek_penalty: u8,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateFileW(
+            lp_file_name: *const u16,
+            desired_access: u32,
+            share_mode: u32,
+            security_attributes: *mut c_void,
+            creation_disposition: u32,
+            flags_and_attributes: u32,
+            template_file: *mut c_void,
+        ) -> *mut c_void;
+        fn DeviceIoControl(
+            device: *mut c_void,
+            io_control_code: u32,
+            in_buffer: *mut c_void,
+            in_buffer_size: u32,
+            out_buffer: *mut c_void,
+            out_buffer_size: u32,
+            bytes_returned: *mut u32,
+            overlapped: *mut c_void,
+        ) -> i32;
+        fn CloseHandle(object: *mut c_void) -> i32;
+    }
+    const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
+    const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
+    const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY: u32 = 7;
+
+    let device_path: Vec<u16> = format!("\\\\.\\{}:", letter as char)
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: device_path 为 NUL 结尾的 `\\.\X:` 设备路径；失败返回 INVALID_HANDLE_VALUE。
+    let handle = unsafe {
+        CreateFileW(
+            device_path.as_ptr(),
+            0,
+            0x0000_0003, // FILE_SHARE_READ | FILE_SHARE_WRITE
+            std::ptr::null_mut(),
+            3, // OPEN_EXISTING
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    let query = StoragePropertyQuery {
+        property_id: STORAGE_DEVICE_SEEK_PENALTY_PROPERTY,
+        query_type: 0, // PropertyStandardQuery
+        additional_parameters: [0],
+    };
+    // SAFETY: 输出缓冲区为 POD 零初始化结构。
+    let mut descriptor: DeviceSeekPenaltyDescriptor = unsafe { std::mem::zeroed() };
+    let mut returned: u32 = 0;
+    // SAFETY: 句柄有效，输入/输出指针与长度均匹配。
+    let ok = unsafe {
+        DeviceIoControl(
+            handle,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            &query as *const _ as *mut c_void,
+            std::mem::size_of::<StoragePropertyQuery>() as u32,
+            &mut descriptor as *mut _ as *mut c_void,
+            std::mem::size_of::<DeviceSeekPenaltyDescriptor>() as u32,
+            &mut returned,
+            std::ptr::null_mut(),
+        )
+    };
+    // SAFETY: handle 由 CreateFileW 返回且尚未关闭。
+    unsafe {
+        CloseHandle(handle);
+    }
+    if ok == 0 || returned < 9 {
+        return None;
+    }
+    Some(if descriptor.incurs_seek_penalty != 0 {
+        StorageClass::LocalHdd
+    } else {
+        StorageClass::LocalSsd
+    })
+}
 
 #[derive(Clone)]
 pub struct FolderWatcherState {
@@ -50,6 +428,9 @@ impl FolderWatcherState {
 }
 
 /// 计算曲库的目录指纹。遍历失败（目录暂时不可达）时忽略该条目。
+///
+/// 只哈希目录路径与目录 mtime，不 stat 音频文件：已有文件原地改写内容/大小不会
+/// 改变目录 mtime，指纹保持不变（策略结论见模块文档 #231）。
 pub fn compute_folder_fingerprint(primary: &Path, secondary_targets: &[PathBuf]) -> u64 {
     let mut hasher = DefaultHasher::new();
     let mut roots: Vec<PathBuf> = Vec::with_capacity(1 + secondary_targets.len());
@@ -89,10 +470,80 @@ pub fn compute_folder_fingerprint(primary: &Path, secondary_targets: &[PathBuf])
     hasher.finish()
 }
 
-async fn compute_fingerprint_async(primary: String, targets: Vec<PathBuf>) -> u64 {
-    tokio::task::spawn_blocking(move || compute_folder_fingerprint(Path::new(&primary), &targets))
-        .await
-        .unwrap_or(0)
+async fn compute_fingerprint_with_timeout(
+    primary: String,
+    targets: Vec<PathBuf>,
+    timeout: Duration,
+) -> Option<u64> {
+    match tokio::time::timeout(
+        timeout,
+        tokio::task::spawn_blocking(move || {
+            compute_folder_fingerprint(Path::new(&primary), &targets)
+        }),
+    )
+    .await
+    {
+        Ok(Ok(hash)) => Some(hash),
+        _ => None,
+    }
+}
+
+async fn path_is_dir_with_timeout(path: &Path, timeout: Duration) -> bool {
+    let path = path.to_path_buf();
+    matches!(
+        tokio::time::timeout(timeout, tokio::task::spawn_blocking(move || path.is_dir()),).await,
+        Ok(Ok(true))
+    )
+}
+
+#[derive(Debug, Clone)]
+struct StorageCache {
+    roots: Vec<PathBuf>,
+    profile: StorageProfile,
+    checked_at: Instant,
+}
+
+fn storage_cache_needs_refresh(
+    cache: &Option<StorageCache>,
+    roots: &[PathBuf],
+    now: Instant,
+) -> bool {
+    let Some(cache) = cache else {
+        return true;
+    };
+    if cache.roots != roots {
+        return true;
+    }
+    let ttl = if cache.profile.all_reachable && cache.profile.class != StorageClass::Unknown {
+        STORAGE_RECLASSIFY_TTL
+    } else {
+        // 不可达/未识别时在下一次轮询重试分类，挂载恢复/卷变慢能升级到正确档位
+        StorageClass::Unknown.poll_interval()
+    };
+    now.saturating_duration_since(cache.checked_at) >= ttl
+}
+
+async fn classify_storage_with_timeout(
+    primary: String,
+    targets: Vec<PathBuf>,
+    previous: Option<StorageClass>,
+) -> StorageProfile {
+    let timeout = crate::path_validator::library_probe_timeout();
+    let current = match tokio::time::timeout(
+        timeout,
+        tokio::task::spawn_blocking(move || {
+            classify_library_storage(Path::new(&primary), &targets)
+        }),
+    )
+    .await
+    {
+        Ok(Ok(profile)) => profile,
+        _ => StorageProfile {
+            class: StorageClass::Unknown,
+            all_reachable: false,
+        },
+    };
+    preserve_previous_on_unreachable(previous, current)
 }
 
 async fn wait_or_notify(notify: &Notify, delay: Duration) {
@@ -111,10 +562,16 @@ pub fn spawn(app_handle: AppHandle, db: Database, state: FolderWatcherState) {
 async fn run_loop(app_handle: AppHandle, db: Database, state: FolderWatcherState) {
     let mut has_baseline = false;
     let mut baseline = 0u64;
+    let mut storage_cache: Option<StorageCache> = None;
+    let mut last_interval = StorageClass::Unknown.poll_interval();
+    let mut last_class: Option<StorageClass> = None;
 
     loop {
         if !state.enabled() {
             has_baseline = false;
+            storage_cache = None;
+            last_class = None;
+            last_interval = StorageClass::Unknown.poll_interval();
             state.notify.notified().await;
             continue;
         }
@@ -124,18 +581,67 @@ async fn run_loop(app_handle: AppHandle, db: Database, state: FolderWatcherState
                 Ok(pair) => pair,
                 Err(e) => {
                     debug!("Folder watcher: music folder unavailable ({e})");
-                    wait_or_notify(&state.notify, POLL_INTERVAL).await;
+                    wait_or_notify(&state.notify, last_interval).await;
                     continue;
                 }
             };
 
-        if !Path::new(&primary).is_dir() {
+        let roots = library_storage_roots(Path::new(&primary), &targets);
+        let now = Instant::now();
+        if storage_cache_needs_refresh(&storage_cache, &roots, now) {
+            let previous = storage_cache
+                .as_ref()
+                .filter(|cache| cache.roots == roots)
+                .map(|cache| cache.profile.class);
+            let profile =
+                classify_storage_with_timeout(primary.clone(), targets.clone(), previous).await;
+            if last_class != Some(profile.class) {
+                info!(
+                    "Folder watcher storage class: {} ({}, all_reachable={}), poll every {}s",
+                    profile.class.label(),
+                    roots
+                        .iter()
+                        .map(|root| root.to_string_lossy().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    profile.all_reachable,
+                    profile.class.poll_interval().as_secs()
+                );
+                last_class = Some(profile.class);
+            }
+            storage_cache = Some(StorageCache {
+                roots,
+                profile,
+                checked_at: now,
+            });
+        }
+
+        let class = storage_cache
+            .as_ref()
+            .map(|cache| cache.profile.class)
+            .unwrap_or(StorageClass::Unknown);
+        let interval = class.poll_interval();
+        last_interval = interval;
+
+        let probe_timeout = crate::path_validator::library_probe_timeout();
+        if !path_is_dir_with_timeout(Path::new(&primary), probe_timeout).await {
             debug!("Folder watcher: music folder not reachable: {primary}");
-            wait_or_notify(&state.notify, POLL_INTERVAL).await;
+            wait_or_notify(&state.notify, interval).await;
             continue;
         }
 
-        let fingerprint = compute_fingerprint_async(primary.clone(), targets.clone()).await;
+        let Some(fingerprint) = compute_fingerprint_with_timeout(
+            primary.clone(),
+            targets.clone(),
+            class.fingerprint_timeout(),
+        )
+        .await
+        else {
+            debug!("Folder watcher: fingerprint timed out or aborted for {primary}");
+            wait_or_notify(&state.notify, interval).await;
+            continue;
+        };
+
         if !has_baseline {
             baseline = fingerprint;
             has_baseline = true;
@@ -146,38 +652,50 @@ async fn run_loop(app_handle: AppHandle, db: Database, state: FolderWatcherState
                 has_baseline = false;
                 continue;
             }
-            let after = compute_fingerprint_async(primary.clone(), targets.clone()).await;
-            if after != fingerprint {
-                baseline = after;
-            } else {
-                baseline = fingerprint;
-                info!("Folder watcher detected change in {primary}, rescanning");
-                match scanner::scan_and_persist(&db, &primary, CleanupScope::Global, &app_handle)
+            let after = compute_fingerprint_with_timeout(
+                primary.clone(),
+                targets.clone(),
+                class.fingerprint_timeout(),
+            )
+            .await;
+            if let Some(after) = after {
+                if after != fingerprint {
+                    baseline = after;
+                } else {
+                    baseline = fingerprint;
+                    info!("Folder watcher detected change in {primary}, rescanning");
+                    match scanner::scan_and_persist(
+                        &db,
+                        &primary,
+                        CleanupScope::Global,
+                        &app_handle,
+                    )
                     .await
-                {
-                    Ok(summary) => {
-                        info!(
-                            "Folder watcher rescan complete: saved={} skipped={}",
-                            summary.saved, summary.skipped
-                        );
-                        let _ = app_handle.emit(
-                            "folder_watch_scan",
-                            serde_json::json!({
-                                "saved": summary.saved,
-                                "skipped": summary.skipped,
-                                "normal": summary.normal,
-                                "encrypted": summary.encrypted,
-                            }),
-                        );
-                    }
-                    Err(e) => {
-                        warn!("Folder watcher rescan failed: {e}");
+                    {
+                        Ok(summary) => {
+                            info!(
+                                "Folder watcher rescan complete: saved={} skipped={}",
+                                summary.saved, summary.skipped
+                            );
+                            let _ = app_handle.emit(
+                                "folder_watch_scan",
+                                serde_json::json!({
+                                    "saved": summary.saved,
+                                    "skipped": summary.skipped,
+                                    "normal": summary.normal,
+                                    "encrypted": summary.encrypted,
+                                }),
+                            );
+                        }
+                        Err(e) => {
+                            warn!("Folder watcher rescan failed: {e}");
+                        }
                     }
                 }
             }
         }
 
-        wait_or_notify(&state.notify, POLL_INTERVAL).await;
+        wait_or_notify(&state.notify, interval).await;
     }
 }
 
@@ -238,6 +756,266 @@ mod tests {
         std::fs::create_dir(secondary.path().join("Sub")).unwrap();
         let fp2 = compute_folder_fingerprint(root.path(), &[secondary.path().to_path_buf()]);
         assert_ne!(fp1, fp2);
+    }
+
+    /// #231 策略守护：只按目录 mtime 指纹，已有文件原地改写内容/大小不会触发重扫。
+    #[test]
+    fn fingerprint_ignores_in_place_file_content_edit() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        let file = root.join("song.mp3");
+        std::fs::write(&file, b"original").unwrap();
+        let fp1 = compute_folder_fingerprint(root, &[]);
+
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&file, b"rewritten content with different length").unwrap();
+        let fp2 = compute_folder_fingerprint(root, &[]);
+        assert_eq!(
+            fp1, fp2,
+            "原地修改已有文件不应改变目录指纹（策略取舍：需手动刷新/重启扫描感知）"
+        );
+    }
+
+    /// #231 守护：新增、重命名、删除文件属于目录项变化，目录 mtime/集合变化必须触发重扫。
+    #[test]
+    fn fingerprint_changes_on_file_rename_and_removal() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.mp3"), b"a").unwrap();
+        std::fs::write(root.join("b.mp3"), b"b").unwrap();
+        let fp1 = compute_folder_fingerprint(root, &[]);
+
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::rename(root.join("a.mp3"), root.join("renamed.mp3")).unwrap();
+        let fp2 = compute_folder_fingerprint(root, &[]);
+        assert_ne!(fp1, fp2, "重命名文件应改变父目录 mtime");
+
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::remove_file(root.join("b.mp3")).unwrap();
+        let fp3 = compute_folder_fingerprint(root, &[]);
+        assert_ne!(fp2, fp3, "删除文件应改变父目录 mtime");
+    }
+
+    /// #254 降频策略：存储越慢轮询间隔越长，多根取最慢档位，超时上限随档位放宽。
+    #[test]
+    fn storage_class_poll_intervals_are_tiered() {
+        assert_eq!(StorageClass::LocalSsd.poll_interval(), POLL_INTERVAL);
+        assert_eq!(StorageClass::Unknown.poll_interval(), UNKNOWN_POLL_INTERVAL);
+        assert_eq!(StorageClass::LocalHdd.poll_interval(), HDD_POLL_INTERVAL);
+        assert_eq!(
+            StorageClass::Removable.poll_interval(),
+            REMOVABLE_POLL_INTERVAL
+        );
+        assert_eq!(StorageClass::Network.poll_interval(), NETWORK_POLL_INTERVAL);
+
+        assert_eq!(
+            POLL_INTERVAL,
+            Duration::from_secs(30 * 60),
+            "全局基线必须是每 30 分钟，不再保留默认每 10 秒轮询"
+        );
+        assert!(UNKNOWN_POLL_INTERVAL >= POLL_INTERVAL);
+        assert!(HDD_POLL_INTERVAL > POLL_INTERVAL);
+        assert!(UNKNOWN_POLL_INTERVAL < HDD_POLL_INTERVAL);
+        assert!(HDD_POLL_INTERVAL < REMOVABLE_POLL_INTERVAL);
+        assert!(REMOVABLE_POLL_INTERVAL < NETWORK_POLL_INTERVAL);
+        assert!(
+            NETWORK_POLL_INTERVAL >= POLL_INTERVAL * 4,
+            "网络盘在 30 分钟基线上继续降频，避免定时全树 WalkDir/stat"
+        );
+
+        assert_eq!(
+            worst_storage_class([StorageClass::LocalSsd, StorageClass::Network]),
+            Some(StorageClass::Network)
+        );
+        assert_eq!(
+            worst_storage_class([
+                StorageClass::LocalSsd,
+                StorageClass::LocalHdd,
+                StorageClass::Removable
+            ]),
+            Some(StorageClass::Removable),
+            "主目录 SSD + 可移动副文件夹时必须按最慢的可移动盘间隔"
+        );
+        assert_eq!(
+            worst_storage_class([StorageClass::Unknown, StorageClass::Network]),
+            Some(StorageClass::Network),
+            "Unknown 与已识别的网络盘/HDD 合并时取更慢档位"
+        );
+        assert_eq!(worst_storage_class([]), None);
+
+        assert!(
+            StorageClass::Network.fingerprint_timeout()
+                > StorageClass::LocalSsd.fingerprint_timeout()
+        );
+        assert!(StorageClass::LocalHdd.fingerprint_timeout() > Duration::ZERO);
+    }
+
+    #[test]
+    fn unreachable_classification_preserves_previous_slow_profile() {
+        let unreachable_unknown = StorageProfile {
+            class: StorageClass::Unknown,
+            all_reachable: false,
+        };
+        let preserved =
+            preserve_previous_on_unreachable(Some(StorageClass::Network), unreachable_unknown);
+        assert_eq!(
+            preserved,
+            StorageProfile {
+                class: StorageClass::Network,
+                all_reachable: false
+            },
+            "离线网络盘重新分类失败时不能从 240 分钟降级回 30 分钟基线"
+        );
+
+        let reachable_ssd = StorageProfile {
+            class: StorageClass::LocalSsd,
+            all_reachable: true,
+        };
+        assert_eq!(
+            preserve_previous_on_unreachable(Some(StorageClass::Network), reachable_ssd),
+            reachable_ssd,
+            "根全部可达时接受新分类"
+        );
+
+        assert_eq!(
+            preserve_previous_on_unreachable(None, unreachable_unknown),
+            unreachable_unknown,
+            "首次分类不可达且无历史档位时保持 Unknown（30 分钟基线）"
+        );
+    }
+
+    #[test]
+    fn storage_cache_refreshes_on_root_change_ttl_or_unreachable() {
+        let now = Instant::now();
+        let roots = vec![PathBuf::from("/library")];
+        let reachable = StorageCache {
+            roots: roots.clone(),
+            profile: StorageProfile {
+                class: StorageClass::LocalSsd,
+                all_reachable: true,
+            },
+            checked_at: now - Duration::from_secs(6 * 3600 - 1),
+        };
+        assert!(!storage_cache_needs_refresh(
+            &Some(reachable.clone()),
+            &roots,
+            now
+        ));
+        assert!(storage_cache_needs_refresh(
+            &Some(reachable.clone()),
+            &[PathBuf::from("/other")],
+            now
+        ));
+        let mut expired = reachable.clone();
+        expired.checked_at = now - Duration::from_secs(6 * 3600 + 1);
+        assert!(storage_cache_needs_refresh(&Some(expired), &roots, now));
+
+        let unreachable = StorageCache {
+            roots: roots.clone(),
+            profile: StorageProfile {
+                class: StorageClass::Network,
+                all_reachable: false,
+            },
+            checked_at: now - Duration::from_secs(30 * 60 + 1),
+        };
+        assert!(
+            storage_cache_needs_refresh(&Some(unreachable), &roots, now),
+            "不可达时在下一次轮询（30 分钟基线）重试分类，挂载恢复后可升级"
+        );
+        assert!(storage_cache_needs_refresh(&None, &roots, now));
+    }
+
+    #[test]
+    fn missing_root_marks_profile_unreachable_and_at_least_unknown() {
+        let dir = TempDir::new().unwrap();
+        let reachable = classify_library_storage(dir.path(), &[]);
+        assert!(reachable.all_reachable);
+        assert_ne!(
+            reachable.class,
+            StorageClass::Network,
+            "本地临时目录不应被识别为网络盘"
+        );
+
+        let missing = dir.path().join("not-mounted");
+        let profile = classify_library_storage(dir.path(), &[missing]);
+        assert!(!profile.all_reachable);
+        assert_eq!(profile.class, StorageClass::Unknown);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn parse_macos_diskutil_storage_class_matrix() {
+        let internal_ssd = r#"
+            <key>Internal</key>
+            <true/>
+            <key>Ejectable</key>
+            <false/>
+            <key>RemovableMedia</key>
+            <false/>
+            <key>SolidState</key>
+            <true/>
+        "#;
+        assert_eq!(
+            parse_macos_diskutil_storage_class(internal_ssd),
+            Some(StorageClass::LocalSsd)
+        );
+
+        let internal_hdd = r#"
+            <key>Internal</key>
+            <true/>
+            <key>Ejectable</key>
+            <false/>
+            <key>RemovableMedia</key>
+            <false/>
+            <key>SolidState</key>
+            <false/>
+        "#;
+        assert_eq!(
+            parse_macos_diskutil_storage_class(internal_hdd),
+            Some(StorageClass::LocalHdd)
+        );
+
+        let external_ssd = r#"
+            <key>Internal</key>
+            <false/>
+            <key>Ejectable</key>
+            <true/>
+            <key>RemovableMedia</key>
+            <false/>
+            <key>SolidState</key>
+            <true/>
+        "#;
+        assert_eq!(
+            parse_macos_diskutil_storage_class(external_ssd),
+            Some(StorageClass::Removable),
+            "外置盘优先按可移动盘长间隔，即使介质是 SSD"
+        );
+
+        let removable_media = r#"
+            <key>Internal</key>
+            <true/>
+            <key>RemovableMedia</key>
+            <true/>
+            <key>SolidState</key>
+            <true/>
+        "#;
+        assert_eq!(
+            parse_macos_diskutil_storage_class(removable_media),
+            Some(StorageClass::Removable)
+        );
+
+        let missing_solid_state = r#"
+            <key>Internal</key>
+            <true/>
+            <key>Ejectable</key>
+            <false/>
+        "#;
+        assert_eq!(
+            parse_macos_diskutil_storage_class(missing_solid_state),
+            None,
+            "关键字段缺失时降级 Unknown，不误判为 SSD"
+        );
+        assert_eq!(parse_macos_diskutil_storage_class("not a plist"), None);
     }
 
     #[tokio::test]

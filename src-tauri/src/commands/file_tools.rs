@@ -12,6 +12,10 @@ use super::common::{validate_path_in_music_folder, ApiResponse};
 use crate::constants::is_playable_extension;
 use crate::database::Database;
 use crate::scanner::{scan_and_persist, CleanupScope, ScanSummary};
+use crate::secondary_folders::{
+    classify_target_coverage, collect_managed_links, map_canonical_to_library_path, SecondaryLink,
+    TargetCoverage,
+};
 
 /// 单首歌曲的文件与音频属性（右键「歌曲属性」使用）。
 #[derive(Debug, Clone, Serialize, TS)]
@@ -197,48 +201,6 @@ fn merge_scan_summary(total: &mut ScanSummary, part: ScanSummary) {
     total.lyrics += part.lyrics;
 }
 
-/// 已有副文件夹的「主目录内链接路径 → 磁盘真实目标」映射。
-///
-/// DB 中副文件夹歌曲存的是主目录下的链接路径（`{music_folder}/link/...`），
-/// 而 Finder/资源管理器拖入的是真实目标路径；反向映射后才能只扫描对应子范围，
-/// 并沿用既有链接路径，避免同一首歌被登记成两份不同路径。
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SecondaryTargetMap {
-    link_path: PathBuf,
-    canonical_target: PathBuf,
-}
-
-fn collect_secondary_target_maps(primary: &Path) -> Vec<SecondaryTargetMap> {
-    super::misc::collect_secondary_folders(primary)
-        .into_iter()
-        .filter_map(|(rel, target)| {
-            let canonical_target = Path::new(&target).canonicalize().ok()?;
-            Some(SecondaryTargetMap {
-                link_path: primary.join(rel),
-                canonical_target,
-            })
-        })
-        .collect()
-}
-
-/// 把已 canonicalize 的输入路径反向映射回主目录内的词法路径。
-fn map_canonical_to_library_path(
-    canonical: &Path,
-    primary: &Path,
-    primary_canon: &Path,
-    existing: &[SecondaryTargetMap],
-) -> Option<PathBuf> {
-    if let Ok(rel) = canonical.strip_prefix(primary_canon) {
-        return Some(primary.join(rel));
-    }
-    existing.iter().find_map(|target| {
-        canonical
-            .strip_prefix(&target.canonical_target)
-            .ok()
-            .map(|rel| target.link_path.join(rel))
-    })
-}
-
 /// 输入路径是否与曲库现有范围构成无法安全导入的父子重叠。
 ///
 /// - 新候选是主目录或某个已有副文件夹目标的严格父目录：会给同一批文件同时
@@ -248,14 +210,15 @@ fn map_canonical_to_library_path(
 fn overlaps_existing_forest(
     candidate: &Path,
     primary_canon: &Path,
-    existing: &[SecondaryTargetMap],
+    existing: &[SecondaryLink],
 ) -> bool {
     let is_strict_ancestor =
         |ancestor: &Path, child: &Path| ancestor != child && child.starts_with(ancestor);
     is_strict_ancestor(candidate, primary_canon)
-        || existing
-            .iter()
-            .any(|target| is_strict_ancestor(candidate, &target.canonical_target))
+        || matches!(
+            classify_target_coverage(candidate, existing),
+            TargetCoverage::ContainsExisting { .. }
+        )
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -274,7 +237,7 @@ struct ImportPlan {
 /// - 与主目录/已有副文件夹目标构成父子重叠的候选忽略（不制造重复入口）。
 fn plan_import_paths(
     primary: &Path,
-    existing: &[SecondaryTargetMap],
+    existing: &[SecondaryLink],
     input_paths: &[String],
 ) -> ImportPlan {
     let primary_canon = canonical_or_original(primary);
@@ -441,7 +404,7 @@ where
 {
     let primary_for_blocking = PathBuf::from(primary_folder);
     let outcome = tokio::task::spawn_blocking(move || {
-        let existing = collect_secondary_target_maps(&primary_for_blocking);
+        let existing = collect_managed_links(&primary_for_blocking);
         let plan = plan_import_paths(&primary_for_blocking, &existing, &paths);
         apply_import_plan(&primary_for_blocking, plan)
     })
