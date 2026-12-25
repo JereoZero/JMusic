@@ -179,7 +179,8 @@ where
         anyhow::bail!("Scan cancelled");
     }
 
-    // 1. 先扫描（增量：mtime + size 均未变的文件跳过元数据提取）。
+    // 1. 先扫描（增量：mtime + size 均未变的文件跳过元数据提取；同 mtime 同 size 的内容
+    //    改写按 #230 策略不做哈希/抽查，见 scanner::folder 模块文档）。
     //    清理移到扫描之后：只有「扫描完整成功」才动 DB，且直接复用本次 WalkDir
     //    见到的 seen_paths，不再对全库每首歌曲重复 stat（#250）。
     let existing_mtimes = db.get_all_song_mtimes().await.unwrap_or_else(|e| {
