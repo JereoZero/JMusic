@@ -407,6 +407,10 @@ pub fn is_file_token(value: &str) -> bool {
 }
 
 /// 读取 DB 中的封面值（`file:` token 或旧 base64）为原始字节。
+///
+/// `file:` token 读取时校验非空与 JPEG 结构（SOI+EOI）；空/截断/损坏的缓存文件
+/// 会删除并返回 None，让上层重新提取封面并写回新 token，而不是一直返回坏数据。
+/// 旧 base64 路径保持兼容不校验（由迁移流程处理）。
 pub fn read_cover_bytes(value: &str) -> Option<Vec<u8>> {
     // 旧 base64 不需要访问缓存目录；只有 file: token 才解析目录，
     // 避免数据目录不可用时连历史封面也读不出来。
@@ -424,13 +428,28 @@ fn read_cover_bytes_in_dir(value: &str, dir: &Path) -> Option<Vec<u8>> {
             debug!("Rejected unsafe cover token: {}", name);
             return None;
         }
-        match fs::read(dir.join(name)) {
-            Ok(bytes) => Some(bytes),
+        let path = dir.join(name);
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
             Err(e) => {
                 debug!("Failed to read cover file {}: {}", name, e);
-                None
+                return None;
+            }
+        };
+        if crate::thumbnail::is_valid_jpeg_bytes(&bytes) {
+            return Some(bytes);
+        }
+        debug!(
+            "Invalid cached cover {} (len={}), removing for re-extraction",
+            name,
+            bytes.len()
+        );
+        if let Err(e) = fs::remove_file(&path) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                warn!("Failed to remove invalid cover file {}: {}", name, e);
             }
         }
+        None
     } else {
         STANDARD.decode(value).ok()
     }
@@ -762,6 +781,11 @@ async fn migrate_legacy_cover_tokens_in_dir(db: &Database, dir: &Path) -> (usize
 mod tests {
     use super::*;
 
+    /// 满足 SOI+EOI 结构校验的最小封面字节（仅用于缓存读取测试，不参与真实解码）。
+    fn valid_cover_bytes(tag: u8) -> Vec<u8> {
+        vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, tag, 0xFF, 0xD9]
+    }
+
     #[test]
     fn legacy_base64_roundtrip() {
         let data = b"fake-cover-bytes";
@@ -806,28 +830,30 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let song = dir.path().join("song.mp3");
         fs::write(&song, b"audio").unwrap();
+        let cover1 = valid_cover_bytes(1);
+        let cover2 = valid_cover_bytes(2);
 
         let token =
-            save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), b"cover").unwrap();
+            save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), &cover1).unwrap();
         assert!(is_file_token(&token));
         assert_eq!(
             read_cover_bytes_in_dir(&token, dir.path()).as_deref(),
-            Some(b"cover".as_slice())
+            Some(cover1.as_slice())
         );
 
         // 同一张封面重复保存复用同一个内容寻址文件
         let token_same =
-            save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), b"cover").unwrap();
+            save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), &cover1).unwrap();
         assert_eq!(token, token_same);
 
         // 源文件 mtime 未变但封面内容变化：必须生成新 token 并写入新内容，
         // 不能被 write_atomic 的「已存在即 Ok」挡住而继续显示旧封面。
         let token2 =
-            save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), b"cover2").unwrap();
+            save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), &cover2).unwrap();
         assert_ne!(token, token2);
         assert_eq!(
             read_cover_bytes_in_dir(&token2, dir.path()).as_deref(),
-            Some(b"cover2".as_slice())
+            Some(cover2.as_slice())
         );
 
         // 刷新路径用新旧 token 快照回收被替换的旧封面
@@ -878,14 +904,69 @@ mod tests {
     #[test]
     fn shared_cover_dedupes_by_content() {
         let dir = tempfile::TempDir::new().unwrap();
-        let a = save_shared_cover_in_dir(dir.path(), b"same-image").unwrap();
-        let b = save_shared_cover_in_dir(dir.path(), b"same-image").unwrap();
+        let data = valid_cover_bytes(3);
+        let a = save_shared_cover_in_dir(dir.path(), &data).unwrap();
+        let b = save_shared_cover_in_dir(dir.path(), &data).unwrap();
         assert_eq!(a, b);
         assert_eq!(
             read_cover_bytes_in_dir(&a, dir.path()).as_deref(),
-            Some(b"same-image".as_slice())
+            Some(data.as_slice())
         );
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn corrupt_cached_cover_is_removed_and_reextracted() {
+        let dir = tempfile::TempDir::new().unwrap();
+
+        // 0 字节、截断、明显非 JPEG：读取都返回 None，且坏文件被删除以触发重新提取。
+        for (name, bytes) in [
+            ("zero.jpg", &b""[..]),
+            ("truncated.jpg", &[0xFF, 0xD8, 0xFF, 0xE0][..]),
+            ("bad.jpg", &b"not-a-jpeg"[..]),
+        ] {
+            let path = dir.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            let token = format!("{COVER_TOKEN_PREFIX}{name}");
+            assert!(
+                read_cover_bytes_in_dir(&token, dir.path()).is_none(),
+                "{name} 不应再返回坏数据"
+            );
+            assert!(!path.exists(), "{name} 损坏缓存应被删除");
+            assert!(
+                read_cover_bytes_in_dir(&token, dir.path()).is_none(),
+                "{name} 删除后再次读取仍应为 None"
+            );
+        }
+
+        // 合法 JPEG 结构缓存保留并正常返回。
+        let valid = valid_cover_bytes(7);
+        let valid_path = dir.path().join("valid.jpg");
+        fs::write(&valid_path, &valid).unwrap();
+        assert_eq!(
+            read_cover_bytes_in_dir("file:valid.jpg", dir.path()).as_deref(),
+            Some(valid.as_slice())
+        );
+        assert!(valid_path.exists());
+
+        // 模拟封面提取/写回链路：保存后被截断的缓存删除，重新提取新封面后恢复正常。
+        let song = dir.path().join("song.mp3");
+        fs::write(&song, b"audio").unwrap();
+        let first = valid_cover_bytes(1);
+        let first_token =
+            save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), &first).unwrap();
+        let first_name = first_token.strip_prefix(COVER_TOKEN_PREFIX).unwrap();
+        fs::write(dir.path().join(first_name), [0xFF, 0xD8]).unwrap();
+        assert!(read_cover_bytes_in_dir(&first_token, dir.path()).is_none());
+        assert!(!dir.path().join(first_name).exists());
+
+        let replacement = valid_cover_bytes(2);
+        let second_token =
+            save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), &replacement).unwrap();
+        assert_eq!(
+            read_cover_bytes_in_dir(&second_token, dir.path()).as_deref(),
+            Some(replacement.as_slice())
+        );
     }
 
     #[tokio::test]
