@@ -7,7 +7,6 @@
 //! - 转换完成后只扫描输出目录（`CleanupScope::Folder`），复用现有扫描/入库链路；
 //! - 全部通过 `Command` 直接传参，不经过 shell，避免注入。
 
-use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -717,13 +716,55 @@ fn truncate_error(error: &str) -> String {
     result
 }
 
-async fn run_um(tool: &Path, input: &Path, out_parent: &Path, stem: &str) -> Result<(), String> {
-    let before = snapshot_dir(out_parent).await?;
+/// 递归收集 staging 目录下的普通音频文件（外部 um 可能保留子目录）。
+fn collect_staged_audio_files(staging: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    for entry in WalkDir::new(staging).min_depth(1).into_iter() {
+        let entry = entry.map_err(|e| format!("读取临时输出目录失败: {}", e))?;
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy();
+        if is_normal_audio_file(&name) {
+            files.push(entry.into_path());
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// 调用外部 `um` 解密：先写入同目录的隔离 staging 目录，确认进程成功、文件非空后
+/// 再原子 rename 到 `out_parent`。
+///
+/// 旧实现直接让 `um` 写 `out_parent` 并用 before/after 文件列表 diff 判断输出：
+/// ① `um` 失败/崩溃留下的非空半截文件会留在缓存目录，下次 `find_existing_output`
+/// 仅凭「非空」把它当有效缓存，永久命中坏文件且不再重试；② 覆盖同名输出时 diff
+/// 为空，只能靠 stem 回退，无法区分「成功覆盖」与「旧残留」。staging 后失败或
+/// 空文件都不会污染 `out_parent`，重试时能重新调用工具。
+async fn run_um(tool: &Path, input: &Path, out_parent: &Path, _stem: &str) -> Result<(), String> {
+    let staging = out_parent.join(format!(".um-staging-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&staging)
+        .await
+        .map_err(|e| format!("创建临时输出目录失败: {}", e))?;
+
+    let result = run_um_in_staging(tool, input, out_parent, &staging).await;
+    if let Err(e) = tokio::fs::remove_dir_all(&staging).await {
+        tracing::debug!("Failed to clean um staging dir {:?}: {}", staging, e);
+    }
+    result
+}
+
+async fn run_um_in_staging(
+    tool: &Path,
+    input: &Path,
+    out_parent: &Path,
+    staging: &Path,
+) -> Result<(), String> {
     let output = run_command(
         tool,
         vec![
             "-o".into(),
-            out_parent.as_os_str().to_owned(),
+            staging.as_os_str().to_owned(),
             input.as_os_str().to_owned(),
         ],
     )
@@ -731,19 +772,46 @@ async fn run_um(tool: &Path, input: &Path, out_parent: &Path, stem: &str) -> Res
     if !output.status.success() {
         return Err(command_error(&output));
     }
-    let after = snapshot_dir(out_parent).await?;
-    let mut created: Vec<String> = after
-        .difference(&before)
-        .filter(|name| is_normal_audio_file(name))
-        .cloned()
-        .collect();
-    created.sort();
-    if created.is_empty() {
-        // 部分工具会覆盖同名输出，diff 为空；按 stem 再找一次
-        if find_existing_output(out_parent, stem).await.is_some() {
-            return Ok(());
-        }
+
+    let staging_path = staging.to_path_buf();
+    let files = tokio::task::spawn_blocking(move || collect_staged_audio_files(&staging_path))
+        .await
+        .map_err(|e| format!("读取临时输出目录任务失败: {}", e))??;
+    if files.is_empty() {
         return Err("转换完成但未找到输出文件".to_string());
+    }
+
+    // 校验全部产物非空后再统一搬运，避免把半截/空文件落成有效缓存。
+    for src in &files {
+        let meta = tokio::fs::metadata(src)
+            .await
+            .map_err(|e| format!("读取转换输出信息失败: {}", e))?;
+        if meta.len() == 0 {
+            return Err("转换输出为空文件".to_string());
+        }
+    }
+
+    let mut moved: Vec<PathBuf> = Vec::with_capacity(files.len());
+    for src in files {
+        let Some(file_name) = src.file_name().map(|name| name.to_os_string()) else {
+            return Err("转换输出文件名无效".to_string());
+        };
+        let dest = out_parent.join(&file_name);
+        if tokio::fs::metadata(&dest).await.is_ok() {
+            if let Err(e) = tokio::fs::remove_file(&dest).await {
+                for path in moved {
+                    let _ = tokio::fs::remove_file(path).await;
+                }
+                return Err(format!("替换旧输出文件失败: {}", e));
+            }
+        }
+        if let Err(e) = tokio::fs::rename(&src, &dest).await {
+            for path in moved {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+            return Err(format!("移动转换输出文件失败: {}", e));
+        }
+        moved.push(dest);
     }
     Ok(())
 }
@@ -925,28 +993,6 @@ fn is_normal_audio_file(name: &str) -> bool {
         .and_then(|ext| ext.to_str())
         .map(|ext| ext.to_lowercase())
         .is_some_and(|ext| NORMAL_AUDIO_EXTENSIONS.contains(&ext.as_str()))
-}
-
-async fn snapshot_dir(dir: &Path) -> Result<HashSet<String>, String> {
-    let mut result = HashSet::new();
-    let mut entries = tokio::fs::read_dir(dir)
-        .await
-        .map_err(|e| format!("读取输出目录失败: {}", e))?;
-    while let Some(entry) = entries
-        .next_entry()
-        .await
-        .map_err(|e| format!("读取输出目录失败: {}", e))?
-    {
-        let is_file = entry
-            .file_type()
-            .await
-            .map(|file_type| file_type.is_file())
-            .unwrap_or(false);
-        if is_file {
-            result.insert(entry.file_name().to_string_lossy().to_string());
-        }
-    }
-    Ok(result)
 }
 
 /// 输出目录中是否已有同名的可播放文件（大小写不敏感，避免重复转换）。
@@ -1493,6 +1539,73 @@ mod tests {
 
         run_um(&tool, &input, &out_dir, "song").await.unwrap();
         assert_eq!(fs::read(out_dir.join("song.flac")).unwrap(), b"fLaC");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn um_failure_does_not_leave_partial_output_and_retry_succeeds() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tool = tmp.path().join("fake-um");
+        let input = tmp.path().join("song.ncm");
+        fs::write(&input, b"encrypted").unwrap();
+        let out_dir = tmp.path().join("Unlocked");
+        fs::create_dir_all(&out_dir).unwrap();
+
+        // 外部工具写出非空半截文件后失败
+        fs::write(
+            &tool,
+            b"#!/bin/sh\nout=\"$2\"; printf 'fLaCpartial' > \"$out/song.flac\"; exit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(run_um(&tool, &input, &out_dir, "song").await.is_err());
+        assert!(
+            !out_dir.join("song.flac").exists(),
+            "失败产物不得出现在真实输出目录"
+        );
+        assert_eq!(collect_output_files(out_dir.clone()).len(), 0);
+        assert!(
+            !fs::read_dir(&out_dir).unwrap().any(|e| e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".um-staging-")),
+            "staging 临时目录应被清理"
+        );
+
+        // 工具修复/重试成功：同一输出可正常落盘
+        fs::write(
+            &tool,
+            b"#!/bin/sh\nout=\"$2\"; printf 'fLaCgood' > \"$out/song.flac\"\n",
+        )
+        .unwrap();
+        run_um(&tool, &input, &out_dir, "song").await.unwrap();
+        assert_eq!(fs::read(out_dir.join("song.flac")).unwrap(), b"fLaCgood");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn um_output_replaces_existing_same_name_after_staging() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tool = tmp.path().join("fake-um");
+        let input = tmp.path().join("song.ncm");
+        fs::write(&input, b"encrypted").unwrap();
+        let out_dir = tmp.path().join("Unlocked");
+        fs::create_dir_all(&out_dir).unwrap();
+        fs::write(out_dir.join("song.flac"), b"stale").unwrap();
+        fs::write(
+            &tool,
+            b"#!/bin/sh\nout=\"$2\"; printf 'fLaCnew' > \"$out/song.flac\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+
+        run_um(&tool, &input, &out_dir, "song").await.unwrap();
+        assert_eq!(fs::read(out_dir.join("song.flac")).unwrap(), b"fLaCnew");
     }
 
     #[tokio::test]
