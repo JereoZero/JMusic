@@ -8,6 +8,18 @@ import {
 import { useLibraryStore } from '../libraryStore'
 import type { Song } from '../../types'
 
+// libraryStore → coverStore → playerStore 会在本套件中注册队列播放桥；
+// 删除/清空当前曲时只覆写停止收尾 / gapless 监听会触发的后端命令，避免真实 invoke 噪声。
+vi.mock('../../api/modules', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/modules')>()
+  return {
+    ...actual,
+    stopSong: vi.fn().mockResolvedValue(undefined),
+    addPlayHistory: vi.fn().mockResolvedValue(undefined),
+    prepareNextSong: vi.fn().mockResolvedValue(undefined),
+  }
+})
+
 const createMockSong = (overrides?: Partial<Song>): Song => ({
   id: 'test-id',
   title: 'Test Song',

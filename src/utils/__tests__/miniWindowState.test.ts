@@ -12,11 +12,22 @@ import {
   clampSavedPosition,
   deriveReadyFlags,
   FALLBACK_RESTORE_SIZE,
+  MINI_SQUARE_QUIET_MS,
+  MINI_MOVE_SAVE_THROTTLE_MS,
+  createResizeEnforcerState,
+  requestResizeEnforcement,
+  releaseResizeEnforcer,
+  resetResizeEnforcerState,
+  createMoveSaveState,
+  queueMovedPosition,
+  flushMovedPosition,
+  resetMoveSaveState,
 } from '../miniWindowState'
 import {
   MINI_MIN_WINDOW_SIZE,
   MINI_MAX_WINDOW_SIZE,
   MINI_QUEUE_EXTENT,
+  clampExpandedWindowToWorkAreas,
 } from '../miniWindowGeometry'
 
 const AREA_1920_1080 = [{ position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } }]
@@ -286,6 +297,233 @@ describe('clampSavedPosition', () => {
     expect(shifted.x).toBe(1600)
     expect(shifted.y).toBe(1040 - targetHeight)
     expect(shifted.y + targetHeight).toBe(1040)
+  })
+})
+
+describe('resize 静默期状态机（S4-06）', () => {
+  it('空闲时收到有效尺寸立即进入 enforcing 并清空待处理值', () => {
+    const next = requestResizeEnforcement(createResizeEnforcerState(), {
+      width: 800,
+      height: 1200,
+    })
+    expect(next.shouldApply).toBe(true)
+    expect(next.state).toEqual({ enforcing: true, lastPayload: null })
+  })
+
+  it('enforcing 期间只排队最新 payload，非法尺寸忽略且不覆盖已排队值', () => {
+    let state = requestResizeEnforcement(createResizeEnforcerState(), {
+      width: 800,
+      height: 1200,
+    }).state
+    const queued1 = requestResizeEnforcement(state, { width: 1000, height: 600 })
+    expect(queued1.shouldApply).toBe(false)
+    state = queued1.state
+    expect(state.lastPayload).toEqual({ width: 1000, height: 600 })
+
+    const invalid = requestResizeEnforcement(state, { width: NaN, height: 600 })
+    expect(invalid.shouldApply).toBe(false)
+    expect(invalid.state.lastPayload).toEqual({ width: 1000, height: 600 })
+
+    const queued2 = requestResizeEnforcement(invalid.state, { width: 900, height: 900 })
+    expect(queued2.state.lastPayload).toEqual({ width: 900, height: 900 })
+  })
+
+  it('静默期结束返回最新排队 payload 并复位；没有排队或 reset 时清空', () => {
+    const queued = requestResizeEnforcement(
+      requestResizeEnforcement(createResizeEnforcerState(), { width: 800, height: 800 }).state,
+      { width: 500, height: 500 }
+    ).state
+    const released = releaseResizeEnforcer(queued)
+    expect(released.state).toEqual({ enforcing: false, lastPayload: null })
+    expect(released.nextPayload).toEqual({ width: 500, height: 500 })
+
+    const empty = releaseResizeEnforcer(createResizeEnforcerState())
+    expect(empty.nextPayload).toBeNull()
+    expect(resetResizeEnforcerState()).toEqual({ enforcing: false, lastPayload: null })
+    expect(MINI_SQUARE_QUIET_MS).toBe(60)
+  })
+})
+
+describe('mini 拖动位置节流状态（S4-06）', () => {
+  it('有效拖动位置取整并覆盖 pending；非法位置忽略且不重排定时器', () => {
+    const initial = createMoveSaveState()
+    const bad = queueMovedPosition(initial, { x: NaN, y: 20 })
+    expect(bad.shouldReschedule).toBe(false)
+    expect(bad.state.pending).toBeNull()
+
+    const first = queueMovedPosition(initial, { x: 880.6, y: 420.2 })
+    expect(first.shouldReschedule).toBe(true)
+    expect(first.state.pending).toEqual({ x: 881, y: 420 })
+
+    const second = queueMovedPosition(first.state, { x: -2560, y: 120 })
+    expect(second.state.pending).toEqual({ x: -2560, y: 120 })
+  })
+
+  it('定时器到点取走最新位置并清空；重复 flush 返回 null；reset 丢弃未写值', () => {
+    const queued = queueMovedPosition(createMoveSaveState(), { x: 10, y: 20 }).state
+    const flushed = flushMovedPosition(queued)
+    expect(flushed.position).toEqual({ x: 10, y: 20 })
+    expect(flushed.state.pending).toBeNull()
+    expect(flushMovedPosition(flushed.state).position).toBeNull()
+
+    const pending = queueMovedPosition(createMoveSaveState(), { x: 30, y: 40 }).state
+    expect(resetMoveSaveState()).toEqual({ pending: null })
+    expect(pending.pending).toEqual({ x: 30, y: 40 })
+    expect(MINI_MOVE_SAVE_THROTTLE_MS).toBe(120)
+  })
+})
+
+describe('多显示器 / 混合 DPI / 全屏边界（S4-09）', () => {
+  const primary = {
+    position: { x: 0, y: 0 },
+    size: { width: 1920, height: 1080 },
+    scaleFactor: 2,
+  }
+  const leftVertical = {
+    position: { x: -2560, y: -200 },
+    size: { width: 2560, height: 1440 },
+    scaleFactor: 1.5,
+  }
+  const rightSecondary = {
+    position: { x: 1920, y: 0 },
+    size: { width: 2560, height: 1440 },
+    scaleFactor: 1.5,
+  }
+
+  it('clampSavedPosition：保存位置在副屏时按副屏自身 DPI 换算物理尺寸，不沿用主屏 scaleFactor', () => {
+    // 主屏 Retina 2x，副屏 1.5x；320 逻辑边在副屏为 480 物理像素，最大 x = 1920 + 2560 - 480 = 4000
+    const position = clampSavedPosition({
+      position: { x: 4450, y: 100 },
+      sideLogical: 320,
+      scaleFactor: 2,
+      extraHeightLogical: 0,
+      workAreas: [primary, rightSecondary],
+    })
+    expect(position).toEqual({ x: 4000, y: 100 })
+
+    // 展开队列时物理高度 = (320 + 268) * 1.5 = 882；底部最大 y = 1440 - 882 = 558
+    const expanded = clampSavedPosition({
+      position: { x: 4300, y: 1400 },
+      sideLogical: 320,
+      scaleFactor: 2,
+      extraHeightLogical: MINI_QUEUE_EXTENT,
+      workAreas: [primary, rightSecondary],
+    })
+    expect(expanded).toEqual({ x: 4000, y: 558 })
+  })
+
+  it('clampSavedPosition：副屏位于负坐标（左侧/上方）时可见位置保持不动，外接屏断开后夹回主屏', () => {
+    const visible = clampSavedPosition({
+      position: { x: -2000, y: 100 },
+      sideLogical: 320,
+      scaleFactor: 2,
+      extraHeightLogical: 0,
+      workAreas: [primary, leftVertical],
+    })
+    expect(visible).toEqual({ x: -2000, y: 100 })
+
+    // 副屏已断开，仅剩主屏：按主屏 2x 宽 640 夹回 (0, 100)
+    const disconnected = clampSavedPosition({
+      position: { x: -2000, y: 100 },
+      sideLogical: 320,
+      scaleFactor: 2,
+      extraHeightLogical: 0,
+      workAreas: [primary],
+    })
+    expect(disconnected).toEqual({ x: 0, y: 100 })
+  })
+
+  it('clampExpandedWindowToWorkAreas：完全离屏时选择最近的显示器，而不是固定第一个工作区', () => {
+    const width = 640
+    const height = 588
+    // 窗口在左侧显示器外侧更近；工作区顺序把主屏放第一位，仍应夹到左侧屏
+    const leftOffscreen = clampExpandedWindowToWorkAreas({ x: -4200, y: 1200 }, width, height, [
+      primary,
+      leftVertical,
+    ])
+    expect(leftOffscreen.x).toBe(-2560)
+    expect(leftOffscreen.y).toBe(1440 - 200 - height)
+
+    // 多屏均可见时保持原位
+    expect(
+      clampExpandedWindowToWorkAreas({ x: -2000, y: 100 }, width, height, [primary, leftVertical])
+    ).toEqual({ x: -2000, y: 100 })
+  })
+
+  it('混合 DPI 物理/逻辑换算：scale 1.25 / 1.5 / 2 下 800 逻辑边界正确分类', () => {
+    const at125 = toLogicalSize({ width: 1000, height: 1000 }, 1.25)
+    expect(at125).toEqual({ width: 800, height: 800 })
+    expect(
+      classifyMiniResize({
+        logicalWidth: at125!.width,
+        logicalHeight: at125!.height,
+        queueOpen: false,
+      })
+    ).toMatchObject({
+      looksFullscreen: false,
+      shouldEnforce: false,
+      persistSide: 800,
+    })
+
+    const at15 = toLogicalSize({ width: 1200, height: 1200 }, 1.5)
+    expect(at15).toEqual({ width: 800, height: 800 })
+    expect(
+      classifyMiniResize({
+        logicalWidth: at15!.width,
+        logicalHeight: at15!.height,
+        queueOpen: false,
+      }).looksFullscreen
+    ).toBe(false)
+
+    // 1202 / 1.5 ≈ 801.33 超过上限，判定疑似全屏/需要校正
+    const aboveMax = toLogicalSize({ width: 1202, height: 1202 }, 1.5)!
+    const decision = classifyMiniResize({
+      logicalWidth: aboveMax.width,
+      logicalHeight: aboveMax.height,
+      queueOpen: false,
+    })
+    expect(decision.looksFullscreen).toBe(true)
+    expect(decision.shouldEnforce).toBe(true)
+    expect(decision.targetSide).toBe(800)
+  })
+
+  it('deriveQueueResizeTarget：各 DPI 下物理边长换算与队列面板高度正确', () => {
+    expect(
+      deriveQueueResizeTarget({
+        physicalWidth: 1000,
+        physicalHeight: 1000,
+        scale: 1.25,
+        queueOpen: false,
+      })
+    ).toEqual({ side: 800, targetHeight: 800 })
+    expect(
+      deriveQueueResizeTarget({
+        physicalWidth: 480,
+        physicalHeight: 882,
+        scale: 1.5,
+        queueOpen: true,
+      })
+    ).toEqual({ side: 320, targetHeight: 320 + MINI_QUEUE_EXTENT })
+    expect(
+      deriveQueueResizeTarget({
+        physicalWidth: 640,
+        physicalHeight: 640,
+        scale: 2,
+        queueOpen: false,
+      })
+    ).toEqual({ side: 320, targetHeight: 320 })
+  })
+
+  it('副屏高 DPI 全屏尺寸（2560×1440 @1.5x → 1706×960 逻辑）判为疑似全屏', () => {
+    const logical = toLogicalSize({ width: 2560, height: 1440 }, 1.5)!
+    const d = classifyMiniResize({
+      logicalWidth: logical.width,
+      logicalHeight: logical.height,
+      queueOpen: false,
+    })
+    expect(d.looksFullscreen).toBe(true)
+    expect(d.shouldEnforce).toBe(true)
+    expect(d.targetSide).toBe(800)
   })
 })
 

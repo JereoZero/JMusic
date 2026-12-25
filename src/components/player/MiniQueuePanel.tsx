@@ -2,7 +2,7 @@ import type { RefObject } from 'react'
 import { ListMusic, Play, X } from 'lucide-react'
 import type { Song } from '../../types'
 import { useMiniQueueStore } from '../../stores/miniQueueStore'
-import { MINI_QUEUE_GAP, MINI_QUEUE_PANEL_HEIGHT } from '../../hooks/useMiniWindow'
+import { MINI_QUEUE_GAP, MINI_QUEUE_PANEL_HEIGHT } from '../../utils/miniWindowGeometry'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
 

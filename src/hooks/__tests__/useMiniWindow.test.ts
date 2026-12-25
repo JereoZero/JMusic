@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createTauriCoreMock } from '../../test/tauriMocks'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
+import { useMiniWindow } from '../useMiniWindow'
 import {
-  useMiniWindow,
   MINI_WINDOW_SIZE,
   MINI_MIN_WINDOW_SIZE,
   MINI_MAX_WINDOW_SIZE,
@@ -12,11 +12,12 @@ import {
   MINI_QUEUE_EXTENT,
   clampPositionToWorkAreas,
   clampExpandedWindowToWorkAreas,
-} from '../useMiniWindow'
+} from '../../utils/miniWindowGeometry'
 import { useMiniQueueStore } from '../../stores/miniQueueStore'
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
+  availableMonitors: vi.fn(),
   win: {
     innerSize: vi.fn(),
     scaleFactor: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('@tauri-apps/api/core', () =>
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => mocks.win,
+  availableMonitors: (...args: unknown[]) => mocks.availableMonitors(...args),
 }))
 
 describe('useMiniWindow', () => {
@@ -53,6 +55,7 @@ describe('useMiniWindow', () => {
     mocks.win.outerPosition.mockResolvedValue({ x: 2000, y: 300 })
     mocks.win.setPosition.mockResolvedValue(undefined)
     mocks.win.onMoved.mockResolvedValue(vi.fn())
+    mocks.availableMonitors.mockResolvedValue([])
     document.documentElement.classList.remove('mini-mode')
     localStorage.clear()
     useMiniQueueStore.setState({ open: false })
@@ -521,6 +524,51 @@ describe('useMiniWindow', () => {
       () => expect(localStorage.getItem(MINI_POSITION_STORAGE_KEY)).toBe('{"x":880,"y":420}'),
       { timeout: 800 }
     )
+  })
+
+  it('进入 mini 恢复保存位置时按多显示器工作区与目标副屏 DPI 夹回', async () => {
+    mocks.win.scaleFactor.mockResolvedValue(2)
+    mocks.availableMonitors.mockResolvedValue([
+      {
+        workArea: { position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } },
+        scaleFactor: 2,
+      },
+      {
+        workArea: { position: { x: 1920, y: 0 }, size: { width: 2560, height: 1440 } },
+        scaleFactor: 1.5,
+      },
+    ])
+    localStorage.setItem(MINI_POSITION_STORAGE_KEY, JSON.stringify({ x: 4450, y: 100 }))
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    await waitFor(() => expect(mocks.win.setPosition).toHaveBeenCalledTimes(1))
+
+    // 副屏 1.5x：320 逻辑边 = 480 物理像素，x 最大 1920 + 2560 - 480 = 4000
+    const pos = mocks.win.setPosition.mock.calls[0][0] as PhysicalPosition
+    expect({ x: pos.x, y: pos.y }).toEqual({ x: 4000, y: 100 })
+  })
+
+  it('副屏高 DPI 全屏尺寸（2560×1440 @1.5x）会调用自动退出，且不再强行改回正方形', async () => {
+    mocks.win.scaleFactor.mockResolvedValue(1.5)
+    const onAutoExit = vi.fn()
+    mocks.invoke.mockImplementation(
+      async (cmd: string) => cmd === 'is_window_fullscreen_or_maximized'
+    )
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini, onAutoExit), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+
+    const handler = mocks.win.onResized.mock.calls[0][0] as (e: {
+      payload: { width: number; height: number }
+    }) => void
+    handler({ payload: { width: 2560, height: 1440 } })
+    await waitFor(() => expect(onAutoExit).toHaveBeenCalledTimes(1))
+    expect(mocks.win.setSize).toHaveBeenCalledTimes(1)
   })
 
   it('退出 mini 先把大窗口移回主界面原位置再放大，避免 mini 在右侧时大窗口被系统挤左', async () => {

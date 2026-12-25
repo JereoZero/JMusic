@@ -305,6 +305,27 @@ function notifyQueueEdit() {
   })
 }
 
+/**
+ * 队列删除/清空当前曲时联动播放器的桥。
+ * playerStore 在模块初始化后注册，playQueueStore 无需动态 import playerStore，
+ * 避免删除当前曲到 releaseCurrent/playSongAtIndex 之间出现微任务窗口。
+ */
+export interface QueuePlayerBridge {
+  getIsPlaying: () => boolean
+  getCurrentSong: () => Song | null
+  playSongAtIndex: (index: number) => void | Promise<void>
+  releaseCurrent: (nextSong: Song | null) => void
+}
+
+let queuePlayerBridge: QueuePlayerBridge | null = null
+
+export function registerQueuePlayerBridge(bridge: QueuePlayerBridge): () => void {
+  queuePlayerBridge = bridge
+  return () => {
+    if (queuePlayerBridge === bridge) queuePlayerBridge = null
+  }
+}
+
 export const usePlayQueueStore = create<PlayQueueStore>()(
   persist(
     (set, get) => ({
@@ -478,6 +499,11 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
       },
 
       removeFromQueue: (index) => {
+        type RemovedCurrentAction =
+          | { kind: 'clear' }
+          | { kind: 'switch'; index: number; song: Song }
+        const removedAction: { current: RemovedCurrentAction | null } = { current: null }
+
         set((state) => {
           if (index < 0 || index >= state.queue.length) return state
 
@@ -504,25 +530,10 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             newIndex = state.currentIndex - 1
           } else if (index === state.currentIndex) {
             newIndex = Math.min(state.currentIndex, newQueue.length - 1)
-            // 删除当前播放歌曲时联动 playerStore，避免 UI 残留被删除歌曲
-            // 动态 import 避免循环依赖（playQueueStore ↔ playerStore）
-            void import('./playerStore').then(({ usePlayerStore }) => {
-              const playerState = usePlayerStore.getState()
-              if (newQueue.length === 0) {
-                // C2 修复：队列空时停止后端并清空当前歌曲；releaseCurrent 同步落定未加载态
-                playerState.releaseCurrent(null)
-              } else {
-                const newSong = newQueue[newIndex]
-                if (playerState.isPlaying) {
-                  // 播放中：切到新位置的歌并继续播放
-                  void playerState.playSongAtIndex(newIndex)
-                } else {
-                  // 暂停态：同步落定未加载后端，避免窗口内 togglePlay/resume 走 resumeSong
-                  // 恢复已删除旧曲；旧 stop 回写由 opId 代际守卫丢弃
-                  playerState.releaseCurrent(newSong)
-                }
-              }
-            })
+            removedAction.current =
+              newQueue.length === 0
+                ? { kind: 'clear' }
+                : { kind: 'switch', index: newIndex, song: newQueue[newIndex] }
           }
 
           const nextCurrentSong =
@@ -538,6 +549,24 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
               index === state.currentIndex ? (nextCurrentSong?.path ?? null) : state.lastSongPath,
           }
         })
+
+        // 队列 state 更新完成后再同步联动 playerStore：不再经过动态 import 的微任务窗口；
+        // 暂停态删除当前曲时 currentSong 在当前调用栈内即落定为下一首，窗口内 togglePlay 走 playSong。
+        const action = removedAction.current
+        const bridge = queuePlayerBridge
+        if (action && bridge) {
+          if (action.kind === 'clear') {
+            // C2 修复：队列空时停止后端并清空当前歌曲；releaseCurrent 同步落定未加载态
+            bridge.releaseCurrent(null)
+          } else if (bridge.getIsPlaying()) {
+            // 播放中：切到新位置的歌并继续播放
+            void bridge.playSongAtIndex(action.index)
+          } else {
+            // 暂停态：同步落定未加载后端，避免窗口内 togglePlay/resume 走 resumeSong
+            // 恢复已删除旧曲；旧 stop 回写由 opId 代际守卫丢弃
+            bridge.releaseCurrent(action.song)
+          }
+        }
         notifyQueueEdit()
       },
 
@@ -554,12 +583,11 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
         })
         // 与 removeFromQueue 删除最后一首保持一致：队列清空后同步停止播放并清空
         // 当前歌曲。否则会出现「队列为空但音乐还在响」、且下一首/上一首全部失效
-        // 的状态分裂。动态 import 避免与 playerStore 循环依赖。
-        void import('./playerStore').then(({ usePlayerStore }) => {
-          if (!usePlayerStore.getState().currentSong) return
+        // 的状态分裂。通过已注册桥同步联动，不经过动态 import 的微任务窗口。
+        if (queuePlayerBridge?.getCurrentSong()) {
           // releaseCurrent 同步落定未加载态 + currentSong=null，再异步停止后端
-          usePlayerStore.getState().releaseCurrent(null)
-        })
+          queuePlayerBridge.releaseCurrent(null)
+        }
         notifyQueueEdit()
       },
 
