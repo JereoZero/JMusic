@@ -3,6 +3,7 @@ import { act, fireEvent, renderHook } from '../../test/utils'
 import { useAppHotkeys } from '../useAppHotkeys'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useDialogStore } from '../../stores/dialogStore'
+import { useOverlayStore } from '../../stores/overlayStore'
 
 type HotkeyProps = Parameters<typeof useAppHotkeys>[0]
 
@@ -35,11 +36,13 @@ describe('useAppHotkeys 模态确认框隔离', () => {
     originalTogglePlay = usePlayerStore.getState().togglePlay
     usePlayerStore.setState({ togglePlay: togglePlay as never })
     useDialogStore.setState({ open: false, options: null, resolver: null })
+    useOverlayStore.setState({ blockers: {} })
   })
 
   afterEach(() => {
     usePlayerStore.setState({ togglePlay: originalTogglePlay })
     useDialogStore.setState({ open: false, options: null, resolver: null })
+    useOverlayStore.setState({ blockers: {} })
   })
 
   it('确认框打开期间抑制 Cmd+K / 空格播放 / Cmd+,，关闭后恢复', () => {
@@ -76,6 +79,7 @@ describe('useAppHotkeys 模态确认框隔离', () => {
 
     act(() => {
       useDialogStore.setState({ open: false, options: null, resolver: null })
+      useOverlayStore.setState({ blockers: {} })
     })
     firePalette()
     expect(props.setShowCommandPalette).toHaveBeenCalledTimes(2)
@@ -89,5 +93,73 @@ describe('useAppHotkeys 模态确认框隔离', () => {
     expect(setShowLyrics).not.toHaveBeenCalled()
     fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
     expect(setShowLyrics).toHaveBeenCalledWith(false)
+  })
+})
+
+describe('useAppHotkeys 非确认框浮层与设置页隔离（S1-04）', () => {
+  let originalTogglePlay: ReturnType<typeof usePlayerStore.getState>['togglePlay']
+  let togglePlay: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    togglePlay = vi.fn()
+    originalTogglePlay = usePlayerStore.getState().togglePlay
+    usePlayerStore.setState({ togglePlay: togglePlay as never })
+    useDialogStore.setState({ open: false, options: null, resolver: null, restoreFocus: null })
+    useOverlayStore.setState({ blockers: {} })
+  })
+
+  afterEach(() => {
+    usePlayerStore.setState({ togglePlay: originalTogglePlay })
+    useOverlayStore.setState({ blockers: {} })
+  })
+
+  const firePalette = () =>
+    fireEvent.keyDown(document, { key: 'k', code: 'KeyK', metaKey: true, ctrlKey: true })
+  const fireSpace = () => fireEvent.keyDown(document, { key: ' ', code: 'Space' })
+  const fireCtrl1 = () => fireEvent.keyDown(document, { key: '1', code: 'Digit1', ctrlKey: true })
+  const fireSettings = () =>
+    fireEvent.keyDown(document, { key: ',', code: 'Comma', metaKey: true, ctrlKey: true })
+
+  it('阻塞型浮层登记期间暂停播放/命令面板/设置热键，注销后恢复', () => {
+    const props = makeProps()
+    renderHook((p: HotkeyProps) => useAppHotkeys(p), { initialProps: props })
+
+    act(() => {
+      useOverlayStore.setState({ blockers: { 'test-overlay': true } })
+    })
+    firePalette()
+    fireSpace()
+    fireCtrl1()
+    fireSettings()
+    expect(props.setShowCommandPalette).not.toHaveBeenCalled()
+    expect(togglePlay).not.toHaveBeenCalled()
+    expect(props.handleToggleSettings).not.toHaveBeenCalled()
+    expect(props.handleViewChange).not.toHaveBeenCalled()
+
+    act(() => {
+      useOverlayStore.setState({ blockers: {} })
+    })
+    firePalette()
+    expect(props.setShowCommandPalette).toHaveBeenCalledTimes(1)
+  })
+
+  it('设置整页打开时抑制播放/切页/设置热键，但 Esc 仍可退出设置', () => {
+    const props = makeProps({
+      currentView: 'settings',
+      previousViewRef: { current: 'albums' },
+    })
+    renderHook((p: HotkeyProps) => useAppHotkeys(p), { initialProps: props })
+
+    firePalette()
+    fireSpace()
+    fireCtrl1()
+    fireSettings()
+    expect(props.setShowCommandPalette).not.toHaveBeenCalled()
+    expect(togglePlay).not.toHaveBeenCalled()
+    expect(props.handleToggleSettings).not.toHaveBeenCalled()
+    expect(props.handleViewChange).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
+    expect(props.handleViewChange).toHaveBeenCalledWith('albums')
   })
 })

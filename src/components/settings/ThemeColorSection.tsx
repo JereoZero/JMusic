@@ -17,6 +17,7 @@ import { useBackgroundStore } from '../../stores/backgroundStore'
 import { useThemeStore, selectPrimaryColor, getPrimaryColor } from '../../stores/themeStore'
 import { cn } from '../../utils/cn'
 import { useEscapeLayer } from '../../hooks/useEscapeLayer'
+import { useBlockingOverlay } from '../../stores/overlayStore'
 import { writePrimaryColorToRoot } from '../../utils/themeRootWriter'
 import { SettingCard } from './index'
 import Tooltip from '../Tooltip'
@@ -141,6 +142,8 @@ export default function ThemeColorSection() {
   // Esc 统一走全局分层栈：取色浮层只响应栈顶自己的关闭，不抢上层弹窗/菜单的 Esc
   useEscapeLayer(customPickerOpen, closeCustomPicker)
   useEscapeLayer(freePickerOpen, closeFreePicker)
+  // 取色浮层打开时同样暂停全局热键，避免输入十六进制/拖动取色时触发播放或切页
+  useBlockingOverlay(customPickerOpen || freePickerOpen)
 
   // 把取色浮层贴在自定义按钮旁边：优先正下方居中，底部空间不够就翻到正上方，左右夹在视口内
   const positionCustomPicker = useCallback(() => {

@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '../../test/utils'
+import { render, screen, fireEvent, waitFor } from '../../test/utils'
 import GlobalCommandPalette from '../GlobalCommandPalette'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useEntityNavStore } from '../../stores/entityNavStore'
 import { useRecentSearchStore } from '../../stores/recentSearchStore'
+import { hasBlockingOverlay } from '../../stores/overlayStore'
 import type { Song } from '../../types'
 
 const SONGS: Song[] = [
@@ -102,5 +103,52 @@ describe('GlobalCommandPalette', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(useRecentSearchStore.getState().items).toEqual(['梁博'])
     expect(window.localStorage.getItem('jlocal:recent-searches')).toBeNull()
+  })
+})
+
+describe('GlobalCommandPalette 焦点约束与热键阻塞（S1-04 / S1-05）', () => {
+  beforeEach(() => {
+    useLibraryStore.setState({ songs: [], hiddenPaths: new Set() })
+    usePlaylistStore.setState({
+      playlists: [],
+      fetchPlaylists: vi.fn().mockResolvedValue(undefined),
+    })
+    useEntityNavStore.setState({ request: null })
+  })
+
+  it('打开后聚焦搜索框、Tab 在内部循环、外部焦点拉回，关闭后恢复到触发元素并注销阻塞', async () => {
+    const trigger = document.createElement('button')
+    trigger.textContent = '触发命令面板'
+    document.body.appendChild(trigger)
+    trigger.focus()
+
+    const { rerender, unmount } = render(<GlobalCommandPalette open onClose={vi.fn()} />)
+    const input = screen.getByRole('textbox', { name: '全局搜索' })
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(hasBlockingOverlay()).toBe(true)
+
+    // 输入内容后出现「清空」按钮，作为最后一个可聚焦元素验证 Tab 首尾循环
+    fireEvent.change(input, { target: { value: '七里香' } })
+    const clearButton = screen.getByRole('button', { name: '清空全局搜索' })
+    clearButton.focus()
+    fireEvent.keyDown(window, { key: 'Tab', code: 'Tab' })
+    expect(input).toHaveFocus()
+
+    input.focus()
+    fireEvent.keyDown(window, { key: 'Tab', code: 'Tab', shiftKey: true })
+    expect(clearButton).toHaveFocus()
+
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    outside.focus()
+    expect(input).toHaveFocus()
+    outside.remove()
+
+    rerender(<GlobalCommandPalette open={false} onClose={vi.fn()} />)
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(hasBlockingOverlay()).toBe(false)
+
+    unmount()
+    trigger.remove()
   })
 })

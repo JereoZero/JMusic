@@ -3,26 +3,12 @@ import { AlertTriangle } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { useDialogStore } from '../stores/dialogStore'
+import { useBlockingOverlay } from '../stores/overlayStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { getOnPrimary } from '../config/themes'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
 import { isEditableElement, isImeComposing } from '../utils/keyboard'
-
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled])',
-  '[href]',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(',')
-
-function getFocusableElements(dialog: HTMLElement | null): HTMLElement[] {
-  if (!dialog) return []
-  return Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.getAttribute('aria-hidden') !== 'true' && !el.hasAttribute('hidden')
-  )
-}
 
 /**
  * 全局确认对话框组件。挂载一次即可，通过 confirmDialog() 编程式触发。
@@ -30,7 +16,7 @@ function getFocusableElements(dialog: HTMLElement | null): HTMLElement[] {
  * 胶囊按钮）重做，进入/退出使用 emphasized 缓动。
  */
 export default function AlertDialog() {
-  const { open, options, resolve } = useDialogStore()
+  const { open, options, resolve, restoreFocus } = useDialogStore()
   const primaryColor = useThemeStore(selectPrimaryColor)
   const isDanger = options?.variant === 'danger'
   const accent = isDanger ? '#dc2626' : primaryColor
@@ -39,59 +25,15 @@ export default function AlertDialog() {
 
   // ESC 走全局分层栈（确认框永远在队列面板 / 详情页之上）
   useEscapeLayer(open, () => resolve(false))
-
-  // 模态焦点陷阱：Tab/Shift+Tab 只在对话框内循环，外部焦点强制拉回；关闭后恢复触发元素焦点
-  useEffect(() => {
-    if (!open) return
-    const dialog = dialogRef.current
-    if (!dialog) return
-
-    const previous = useDialogStore.getState().restoreFocus
-    if (!dialog.contains(document.activeElement)) {
-      ;(confirmButtonRef.current ?? dialog).focus({ preventScroll: true })
-    }
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return
-      const currentDialog = dialogRef.current
-      if (!currentDialog) return
-      const focusables = getFocusableElements(currentDialog)
-      if (focusables.length === 0) {
-        e.preventDefault()
-        currentDialog.focus({ preventScroll: true })
-        return
-      }
-      const first = focusables[0]
-      const last = focusables[focusables.length - 1]
-      const active = document.activeElement
-      if (e.shiftKey) {
-        if (active === first || !(active instanceof Node) || !currentDialog.contains(active)) {
-          e.preventDefault()
-          last.focus({ preventScroll: true })
-        }
-      } else if (active === last || !(active instanceof Node) || !currentDialog.contains(active)) {
-        e.preventDefault()
-        first.focus({ preventScroll: true })
-      }
-    }
-
-    const onFocusIn = (e: FocusEvent) => {
-      const currentDialog = dialogRef.current
-      if (!currentDialog) return
-      const target = e.target
-      if (target instanceof Node && currentDialog.contains(target)) return
-      const focusables = getFocusableElements(currentDialog)
-      ;(focusables[0] ?? currentDialog).focus({ preventScroll: true })
-    }
-
-    window.addEventListener('keydown', onKeyDown, true)
-    document.addEventListener('focusin', onFocusIn)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true)
-      document.removeEventListener('focusin', onFocusIn)
-      if (previous?.isConnected) previous.focus({ preventScroll: true })
-    }
-  }, [open])
+  // 阻塞型浮层登记：打开期间暂停全部全局热键
+  useBlockingOverlay(open)
+  // 模态焦点陷阱与关闭后焦点恢复（统一 hook；显式使用 dialogStore 在 show() 时捕获的触发元素）
+  useModalFocusTrap({
+    active: open,
+    containerRef: dialogRef,
+    initialFocusRef: confirmButtonRef,
+    restoreFocusElement: restoreFocus,
+  })
 
   // Enter 确认（焦点在按钮上时让浏览器原生 click 触发，避免双重 resolve）
   useEffect(() => {

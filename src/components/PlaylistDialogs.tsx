@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -12,6 +12,8 @@ import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
+import { useBlockingOverlay } from '../stores/overlayStore'
 
 const INPUT_CLASS = PLAYLIST_INPUT_CLASS
 
@@ -27,7 +29,10 @@ function DialogShell({
   children: ReactNode
   widthClassName?: string
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null)
   useEscapeLayer(true, onClose)
+  useBlockingOverlay(true)
+  useModalFocusTrap({ active: true, containerRef: dialogRef })
 
   return (
     <motion.div
@@ -49,6 +54,8 @@ function DialogShell({
           transition: { duration: 0.18, ease: GRAVITY_IN_EASE },
         }}
         transition={{ duration: 0.36, ease: GRAVITY_EASE }}
+        ref={dialogRef}
+        tabIndex={-1}
         className={cn(
           'theme-overlay w-full bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden',
           widthClassName

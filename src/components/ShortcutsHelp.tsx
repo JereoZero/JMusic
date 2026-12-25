@@ -1,6 +1,9 @@
+import { useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
+import { useBlockingOverlay } from '../stores/overlayStore'
 import Tooltip from './Tooltip'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { MOD_KEY_LABEL, SHIFT_KEY_LABEL } from '../utils/platform'
@@ -84,7 +87,11 @@ interface ShortcutsHelpProps {
 }
 
 export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
   useEscapeLayer(open, onClose)
+  useBlockingOverlay(open)
+  useModalFocusTrap({ active: open, containerRef: dialogRef, initialFocusRef: closeButtonRef })
 
   return (
     <AnimatePresence>
@@ -108,6 +115,8 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
               transition: { duration: 0.18, ease: GRAVITY_IN_EASE },
             }}
             transition={{ duration: 0.36, ease: GRAVITY_EASE }}
+            ref={dialogRef}
+            tabIndex={-1}
             className="theme-overlay w-full max-w-lg bg-[var(--surface-2)] border border-[color:var(--hairline)] rounded-[28px] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.7)] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
@@ -120,6 +129,7 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
               </h3>
               <Tooltip label="关闭" side="bottom" align="right">
                 <button
+                  ref={closeButtonRef}
                   onClick={onClose}
                   className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
                   aria-label="关闭"

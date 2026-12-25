@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FolderOpen, Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -6,6 +6,8 @@ import api from '../api'
 import type { Song } from '../types'
 import type { SongFileInfo } from '../types/generated/SongFileInfo'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
+import { useBlockingOverlay } from '../stores/overlayStore'
 import { copyTextToClipboard } from '../utils/clipboard'
 import { formatDuration } from '../utils/format'
 import { revealInFileManagerLabel } from '../utils/platform'
@@ -60,7 +62,11 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
-  useEscapeLayer(Boolean(song), onClose)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const open = Boolean(song)
+  useEscapeLayer(open, onClose)
+  useBlockingOverlay(open)
+  useModalFocusTrap({ active: open, containerRef: dialogRef })
 
   useEffect(() => {
     if (!song) return
@@ -113,6 +119,8 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={`歌曲属性：${song.title}`}

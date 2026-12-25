@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { TabButton } from '../components/settings'
 import * as api from '../api/modules'
 import { confirmDialog } from '../stores/dialogStore'
@@ -25,6 +25,13 @@ export default function SettingsView({
   const [activeTab, setActiveTab] = useState<'general' | 'interface' | 'agent' | 'guide' | 'debug'>(
     'general'
   )
+  const headingRef = useRef<HTMLHeadingElement>(null)
+
+  // 设置是主内容区的整页视图（侧栏仍可操作），不设焦点陷阱；进入时把焦点移到标题，
+  // 给键盘/读屏用户明确落点，全局热键由 useAppHotkeys 按 currentView==='settings' 隔离。
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true })
+  }, [])
   const {
     tabProps: generalTabProps,
     loading,
@@ -113,14 +120,23 @@ export default function SettingsView({
   }
 
   return (
-    <div className="h-full flex flex-col select-none">
+    <div
+      className="h-full flex flex-col select-none"
+      role="region"
+      aria-labelledby="settings-heading"
+    >
       {/* 头部 */}
       <div
         className="view-settings-header window-controls-safe px-6 py-5 flex items-center justify-between hairline-b"
         data-drag-region
       >
         <div className="flex items-center gap-5">
-          <h2 className="view-header-title text-2xl font-bold text-white tracking-[-0.03em]">
+          <h2
+            ref={headingRef}
+            id="settings-heading"
+            tabIndex={-1}
+            className="view-header-title text-2xl font-bold text-white tracking-[-0.03em] outline-none"
+          >
             设置
           </h2>
           <div className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)]">

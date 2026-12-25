@@ -5,6 +5,7 @@ import { useThemeStore, getPrimaryColor } from '../../../stores/themeStore'
 import { ensureReadableAccent } from '../../../config/themes'
 import { useBackgroundStore } from '../../../stores/backgroundStore'
 import { pushEscapeHandler } from '../../../hooks/useEscapeLayer'
+import { hasBlockingOverlay, useOverlayStore } from '../../../stores/overlayStore'
 
 describe('ThemeColorSection', () => {
   beforeEach(() => {
@@ -185,6 +186,7 @@ describe('ThemeColorSection 自由选色拖动（#200）', () => {
 
 describe('ThemeColorSection 取色浮层 Esc 分层栈（#224）', () => {
   beforeEach(() => {
+    useOverlayStore.setState({ blockers: {} })
     useThemeStore.setState({
       currentThemeId: 'custom',
       customColor: '#8b5cf6',
@@ -195,12 +197,15 @@ describe('ThemeColorSection 取色浮层 Esc 分层栈（#224）', () => {
   it('按 Esc 关闭自定义色板浮层并把焦点还给入口按钮', () => {
     render(<ThemeColorSection />)
     const trigger = screen.getByRole('button', { name: '自定义主题色' })
+    expect(hasBlockingOverlay()).toBe(false)
     fireEvent.click(trigger)
     expect(screen.getByRole('dialog', { name: '自定义主题色取色' })).toBeInTheDocument()
+    expect(hasBlockingOverlay()).toBe(true)
 
     fireEvent.keyDown(window, { key: 'Escape' })
 
     expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+    expect(hasBlockingOverlay()).toBe(false)
     expect(trigger).toHaveFocus()
   })
 

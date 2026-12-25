@@ -754,4 +754,15 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
         .querySelectorAll('button[aria-label^="主题："]')
     ).toHaveLength(4)
   })
+
+  it('设置整页进入时聚焦标题并标注 region 语义（S1-05）', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    const heading = screen.getByRole('heading', { name: '设置' })
+    expect(heading).toHaveFocus()
+    const region = screen.getByRole('region', { name: '设置' })
+    expect(region).toBeInTheDocument()
+    expect(region).not.toHaveAttribute('aria-modal')
+  })
 })
