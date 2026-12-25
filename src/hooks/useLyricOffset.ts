@@ -63,6 +63,40 @@ function persistOffsets(): void {
   writeStorageJSON('local', LYRIC_OFFSETS_KEY, offsets)
 }
 
+/** 歌曲路径重定位映射（与后端 `RelocatedSong` 报告字段一致） */
+export interface LyricOffsetRelocation {
+  old_path: string
+  new_path: string
+}
+
+/**
+ * 歌曲路径重定位后把旧路径的歌词偏移迁移到新路径。
+ *
+ * 调用时机必须在刷新曲库（App 的 `pruneLyricOffsetsForLibrary`）之前，
+ * 否则旧路径条目会先被当作失效记录清理掉。迁移后的偏移移到插入序末尾按最近使用保留，
+ * 并沿用 `MAX_LYRIC_OFFSET_ENTRIES` 上限；返回实际迁移的条目数。
+ */
+export function migrateLyricOffsets(relocations: ReadonlyArray<LyricOffsetRelocation>): number {
+  if (relocations.length === 0) return 0
+  const next = { ...offsets }
+  let migrated = 0
+  for (const { old_path: oldPath, new_path: newPath } of relocations) {
+    if (!oldPath || !newPath || oldPath === newPath) continue
+    const ms = next[oldPath]
+    if (ms === undefined) continue
+    delete next[oldPath]
+    // 先删后加：迁移后的记录视作最近一次写入，避免上限淘汰时被优先清掉
+    delete next[newPath]
+    next[newPath] = ms
+    migrated += 1
+  }
+  if (migrated === 0) return 0
+  offsets = trimOffsets(next)
+  persistOffsets()
+  listeners.forEach((listener) => listener())
+  return migrated
+}
+
 /** 按当前曲库路径清理已不存在的歌曲偏移；返回清理的条目数（库为空时调用方应跳过，避免误清） */
 export function pruneLyricOffsets(validPaths: Iterable<string>): number {
   const valid = validPaths instanceof Set ? validPaths : new Set(validPaths)

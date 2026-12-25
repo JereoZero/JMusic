@@ -41,6 +41,44 @@ describe('lyricsParser parseLrc', () => {
     ])
   })
 
+  it('同时间戳多行翻译行全部保留并按换行连接', () => {
+    const lines = parseLrc(
+      '[00:10.000]Hello world\n[00:10.000]你好世界\n[00:10.000]こんにちは世界\n[00:20.500]Second line'
+    )
+    expect(lines).toEqual([
+      { time: 10000, text: 'Hello world', translation: '你好世界\nこんにちは世界' },
+      { time: 20500, text: 'Second line' },
+    ])
+  })
+
+  it('外挂翻译文件按时间戳合并，同时间戳多行译文全部保留', () => {
+    const main = '[00:01.000]第一句\n[00:02.000]第二句\n[00:03.000]第三句'
+    const translation = '[00:02.000]译第二句\n[00:02.000]译第二句补充\n[00:01.000]译第一句'
+    expect(parseLrc(main, translation)).toEqual([
+      { time: 1000, text: '第一句', translation: '译第一句' },
+      { time: 2000, text: '第二句', translation: '译第二句\n译第二句补充' },
+      { time: 3000, text: '第三句' },
+    ])
+  })
+
+  it('外挂翻译文件命中时间戳时覆盖内嵌翻译，未命中行保留内嵌翻译', () => {
+    const main = '[00:01.000]第一句\n[00:01.000]内嵌译文\n[00:02.000]第二句\n[00:02.000]内嵌译文2'
+    const translation = '[00:01.000]外挂译文'
+    expect(parseLrc(main, translation)).toEqual([
+      { time: 1000, text: '第一句', translation: '外挂译文' },
+      { time: 2000, text: '第二句', translation: '内嵌译文2' },
+    ])
+  })
+
+  it('[offset] 只作用于主歌词时间，外挂翻译仍按原始时间戳对齐', () => {
+    const main = '[offset:200]\n[00:02.000]第一句\n[00:03.000]第二句'
+    const translation = '[00:02.000]译第一句\n[00:03.000]译第二句'
+    expect(parseLrc(main, translation)).toEqual([
+      { time: 1800, text: '第一句', translation: '译第一句' },
+      { time: 2800, text: '第二句', translation: '译第二句' },
+    ])
+  })
+
   it('行内多时间戳展开为各自文本的行，不残留时间戳', () => {
     const lines = parseLrc('[00:10.000]A [00:20.000]B\n[00:30.000]C')
     expect(lines).toEqual([

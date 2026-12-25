@@ -68,6 +68,52 @@ describe('useLyricOffset 单曲歌词偏移', () => {
     expect(mod.getLyricOffsetMs('/music/b.mp3')).toBe(1000)
   })
 
+  it('歌曲路径重定位后偏移迁移到新路径并删除旧记录', async () => {
+    const mod = await import('../useLyricOffset')
+    mod.setLyricOffsetMs('/music/old.mp3', 1000)
+    mod.setLyricOffsetMs('/music/other.mp3', -500)
+
+    const migrated = mod.migrateLyricOffsets([
+      { old_path: '/music/old.mp3', new_path: '/music/new.mp3' },
+      { old_path: '/music/unchanged.mp3', new_path: '/music/should-not-exist.mp3' },
+    ])
+    expect(migrated).toBe(1)
+    expect(mod.getLyricOffsetMs('/music/old.mp3')).toBe(0)
+    expect(mod.getLyricOffsetMs('/music/new.mp3')).toBe(1000)
+    expect(mod.getLyricOffsetMs('/music/other.mp3')).toBe(-500)
+    expect(mod.getLyricOffsetMs('/music/should-not-exist.mp3')).toBe(0)
+    expect(JSON.parse(localStorage.getItem('jlocal:lyrics-offset-by-song') || '{}')).toEqual({
+      '/music/other.mp3': -500,
+      '/music/new.mp3': 1000,
+    })
+  })
+
+  it('路径迁移忽略无效映射并保留未涉及歌曲，重复迁移不重复计数', async () => {
+    const mod = await import('../useLyricOffset')
+    mod.setLyricOffsetMs('/music/a.mp3', 500)
+    mod.setLyricOffsetMs('/music/b.mp3', -1000)
+
+    expect(mod.migrateLyricOffsets([])).toBe(0)
+    expect(
+      mod.migrateLyricOffsets([
+        { old_path: '', new_path: '/music/x.mp3' },
+        { old_path: '/music/a.mp3', new_path: '' },
+        { old_path: '/music/a.mp3', new_path: '/music/a.mp3' },
+        { old_path: '/music/missing.mp3', new_path: '/music/y.mp3' },
+      ])
+    ).toBe(0)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(500)
+
+    expect(
+      mod.migrateLyricOffsets([{ old_path: '/music/a.mp3', new_path: '/music/new-a.mp3' }])
+    ).toBe(1)
+    expect(mod.getLyricOffsetMs('/music/new-a.mp3')).toBe(500)
+    expect(mod.getLyricOffsetMs('/music/b.mp3')).toBe(-1000)
+    expect(
+      mod.migrateLyricOffsets([{ old_path: '/music/a.mp3', new_path: '/music/new-a.mp3' }])
+    ).toBe(0)
+  })
+
   it('旧版全局偏移只迁移给首次访问的歌曲，后续其他歌曲保持 0', async () => {
     localStorage.setItem('jlocal:lyrics-offset-ms', '-500')
     const mod = await import('../useLyricOffset')

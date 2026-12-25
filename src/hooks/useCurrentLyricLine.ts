@@ -88,7 +88,7 @@ function useLyricPlaybackState(path: string | undefined): {
           setState({ path, lines: EMPTY_LINES })
           return
         }
-        const parsed = parseLrc(source.content)
+        const parsed = parseLrc(source.content, source.translation)
         cacheParsedLyrics(path, parsed)
         setState({ path, lines: parsed })
       })

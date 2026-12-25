@@ -122,12 +122,15 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     // 同一首歌的手动刷新保留当前行直到新歌词应用（applyLyrics 里统一复位）。
     if (previousPath !== songPath) resetPlaybackFocus()
 
-    const applyLyrics = (source: { content?: string } | null | undefined) => {
+    const applyLyrics = (
+      source: { content?: string; translation?: string | null } | null | undefined
+    ) => {
       if (cancelled) return
       resetPlaybackFocus()
       if (source?.content) {
         const cachedParsed = getCachedParsedLyrics(songPath)
-        const parsed = cachedParsed !== undefined ? cachedParsed : parseLrc(source.content)
+        const parsed =
+          cachedParsed !== undefined ? cachedParsed : parseLrc(source.content, source.translation)
         if (cachedParsed === undefined) cacheParsedLyrics(songPath, parsed)
         if (!cancelled) setLyricLines(parsed)
         log('歌词加载', `${songTitle || '未知'} - ${source.content.length} 字符`)
@@ -151,7 +154,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
       }
     }
     const scheduleApply = (
-      source: { content?: string } | null | undefined,
+      source: { content?: string; translation?: string | null } | null | undefined,
       fadeStartedAt?: number
     ) => {
       if (!isSongSwitch) {

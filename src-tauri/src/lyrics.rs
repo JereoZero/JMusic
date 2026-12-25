@@ -13,9 +13,33 @@ const MAX_LYRICS_BYTES: u64 = 1024 * 1024;
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct LyricSource {
     pub content: String,
+    /// 外挂翻译文件原文（按时间戳由前端解析合并）；无翻译文件时省略字段
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub translation: Option<String>,
     #[serde(rename = "type")]
     pub source: String,
 }
+
+/// 外挂翻译文件候选后缀（按优先级）：`<音频同名>.trans.lrc`、`<音频同名>.zh.lrc` 等。
+/// 支持常见中/英/日/韩语标签，均在同一目录下按与主歌词相同的边界校验加载。
+const TRANSLATION_LRC_SUFFIXES: &[&str] = &[
+    "trans",
+    "translation",
+    "bilingual",
+    "zh",
+    "zh-cn",
+    "zh-tw",
+    "zh-hans",
+    "zh-hant",
+    "zh_cn",
+    "zh_tw",
+    "cn",
+    "chs",
+    "cht",
+    "en",
+    "ja",
+    "ko",
+];
 
 /// 解码 .lrc 文件字节流。
 ///
@@ -113,14 +137,17 @@ pub fn load_lrc_file(
             continue;
         };
 
-        if let Some(lyrics) = load_lrc_from_path(&safe_path) {
+        if let Some(mut lyrics) = load_lrc_from_path(&safe_path) {
+            lyrics.translation =
+                load_translation_lrc_file(audio_path, music_folder, secondary_targets);
             return Some(lyrics);
         }
     }
     None
 }
 
-fn load_lrc_from_path(lrc_path: &Path) -> Option<LyricSource> {
+/// 读取并解码单个 .lrc 文件；超大/空文件/读失败返回 None。
+fn load_lrc_content_from_path(lrc_path: &Path) -> Option<String> {
     if let Ok(meta) = fs::metadata(lrc_path) {
         if meta.len() > MAX_LYRICS_BYTES {
             debug!(
@@ -143,11 +170,45 @@ fn load_lrc_from_path(lrc_path: &Path) -> Option<LyricSource> {
     if content.trim().is_empty() {
         return None;
     }
+    Some(content)
+}
 
+fn load_lrc_from_path(lrc_path: &Path) -> Option<LyricSource> {
+    let content = load_lrc_content_from_path(lrc_path)?;
     Some(LyricSource {
         content,
+        translation: None,
         source: "external".to_string(),
     })
+}
+
+/// 加载与音频同目录的外挂翻译文件（如 `song.trans.lrc` / `song.zh.lrc`）。
+///
+/// 与主 `.lrc` 一样对每个候选路径独立做音乐文件夹边界校验，
+/// 防止同目录下指向音乐文件夹外的翻译文件符号链接被读取；空文件/超大文件跳过并尝试下一候选。
+fn load_translation_lrc_file(
+    audio_path: &Path,
+    music_folder: &str,
+    secondary_targets: &[PathBuf],
+) -> Option<String> {
+    let parent = audio_path.parent()?;
+    let stem = audio_path.file_stem()?.to_str()?;
+    for suffix in TRANSLATION_LRC_SUFFIXES {
+        for ext in ["lrc", "LRC"] {
+            let candidate = parent.join(format!("{stem}.{suffix}.{ext}"));
+            let Some(safe_path) = crate::path_validator::resolve_path_in_music_folder(
+                &candidate.to_string_lossy(),
+                music_folder,
+                secondary_targets,
+            ) else {
+                continue;
+            };
+            if let Some(content) = load_lrc_content_from_path(&safe_path) {
+                return Some(content);
+            }
+        }
+    }
+    None
 }
 
 pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
@@ -185,6 +246,7 @@ pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
         if !content.trim().is_empty() {
             return Some(LyricSource {
                 content,
+                translation: None,
                 source: "embedded".to_string(),
             });
         }
@@ -202,7 +264,9 @@ pub fn get_lyrics(
         return Some(lrc_lyrics);
     }
 
-    extract_embedded_lyrics(audio_path)
+    let mut embedded = extract_embedded_lyrics(audio_path)?;
+    embedded.translation = load_translation_lrc_file(audio_path, music_folder, secondary_targets);
+    Some(embedded)
 }
 
 #[cfg(test)]
@@ -301,5 +365,106 @@ mod tests {
         let parsed = load_lrc_from_path(&lrc).expect("正常歌词应能读取");
         assert_eq!(parsed.source, "external");
         assert!(parsed.content.contains("hello"));
+    }
+    fn write_song_files(
+        dir: &Path,
+        audio_name: &str,
+        lrc: &str,
+        translation: Option<(&str, &str)>,
+    ) -> PathBuf {
+        let audio = dir.join(audio_name);
+        fs::write(&audio, b"").unwrap();
+        fs::write(
+            dir.join(format!(
+                "{}.lrc",
+                Path::new(audio_name).file_stem().unwrap().to_string_lossy()
+            )),
+            lrc,
+        )
+        .unwrap();
+        if let Some((name, content)) = translation {
+            fs::write(dir.join(name), content).unwrap();
+        }
+        audio
+    }
+
+    #[test]
+    fn test_load_lrc_file_attaches_external_translation() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = write_song_files(
+            dir.path(),
+            "song.mp3",
+            "[00:01.00]Hello\n[00:02.00]World",
+            Some(("song.trans.lrc", "[00:02.00]世界\n[00:01.00]你好")),
+        );
+        let folder = dir.path().to_string_lossy().to_string();
+        let parsed = load_lrc_file(&audio, &folder, &[]).expect("主歌词应能读取");
+        assert_eq!(parsed.source, "external");
+        assert_eq!(
+            parsed.translation.as_deref(),
+            Some("[00:02.00]世界\n[00:01.00]你好")
+        );
+    }
+
+    #[test]
+    fn test_load_lrc_file_prefers_trans_then_language_translation() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = write_song_files(
+            dir.path(),
+            "song.mp3",
+            "[00:01.00]Hello",
+            Some(("song.zh.lrc", "[00:01.00]你好")),
+        );
+        let folder = dir.path().to_string_lossy().to_string();
+        let parsed = load_lrc_file(&audio, &folder, &[]).expect("主歌词应能读取");
+        assert_eq!(parsed.translation.as_deref(), Some("[00:01.00]你好"));
+
+        fs::write(dir.path().join("song.trans.lrc"), "[00:01.00]你好（trans）").unwrap();
+        let parsed = load_lrc_file(&audio, &folder, &[]).expect("主歌词应能读取");
+        assert_eq!(
+            parsed.translation.as_deref(),
+            Some("[00:01.00]你好（trans）")
+        );
+    }
+
+    #[test]
+    fn test_load_lrc_file_ignores_empty_translation_and_falls_back() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = write_song_files(
+            dir.path(),
+            "song.mp3",
+            "[00:01.00]Hello",
+            Some(("song.trans.lrc", "   \n")),
+        );
+        fs::write(dir.path().join("song.zh.lrc"), "[00:01.00]你好").unwrap();
+        let folder = dir.path().to_string_lossy().to_string();
+        let parsed = load_lrc_file(&audio, &folder, &[]).expect("主歌词应能读取");
+        assert_eq!(parsed.translation.as_deref(), Some("[00:01.00]你好"));
+    }
+
+    #[test]
+    fn test_load_lrc_file_without_translation_keeps_none() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = write_song_files(dir.path(), "song.mp3", "[00:01.00]Hello", None);
+        let folder = dir.path().to_string_lossy().to_string();
+        let parsed = load_lrc_file(&audio, &folder, &[]).expect("主歌词应能读取");
+        assert!(parsed.translation.is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_translation_lrc_symlink_outside_music_folder_rejected() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let outside = tempfile::TempDir::new().unwrap();
+        let audio = write_song_files(dir.path(), "song.mp3", "[00:01.00]Hello", None);
+        let secret = outside.path().join("secret.lrc");
+        fs::write(&secret, "[00:01.00]SECRET").unwrap();
+        std::os::unix::fs::symlink(&secret, dir.path().join("song.trans.lrc")).unwrap();
+        let folder = dir.path().to_string_lossy().to_string();
+        let parsed = load_lrc_file(&audio, &folder, &[]).expect("主歌词应能读取");
+        assert!(
+            parsed.translation.is_none(),
+            "越界翻译文件符号链接不应被读取"
+        );
     }
 }

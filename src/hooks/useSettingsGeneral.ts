@@ -13,6 +13,7 @@ import { usePlaylistStore } from '../stores/playlistStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import { copyTextToClipboard } from '../utils/clipboard'
 import { resetPlayHistoryCache } from '../utils/playHistoryCache'
+import { migrateLyricOffsets } from './useLyricOffset'
 import { handleError } from '../utils/errorHandler'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import { toast } from 'sonner'
@@ -414,6 +415,8 @@ export function useSettingsGeneral() {
       const folder = await api.pickRelocationFolder()
       if (!folder) return
       const report = await api.relocateMissingSongs(folder)
+      // 先迁移旧路径的歌词偏移，再刷新曲库；否则 App 的 prune 会先把旧路径记录清理掉
+      migrateLyricOffsets(report.relocated)
       await refreshLibraryAfterRestore()
       const remaining = await api.getMissingSongs()
       setMissingSongs(remaining)

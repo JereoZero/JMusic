@@ -26,6 +26,8 @@ export interface ApiResponse<T> {
 export interface LyricSource {
   type: 'embedded' | 'external'
   content: string
+  /** 外挂翻译文件原文（如 song.trans.lrc / song.zh.lrc）；无翻译文件时缺省/为 null */
+  translation?: string | null
 }
 
 /** 封面原图磁盘缓存占用（后端 CoverCacheStats，camelCase 序列化） */
