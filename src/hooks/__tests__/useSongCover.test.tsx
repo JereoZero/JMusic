@@ -17,6 +17,7 @@ vi.mock('../../api', () => ({
     getSongCoverRail: vi.fn(),
     getSongCoverXLarge: vi.fn(),
     getSongCoversBatch: vi.fn(),
+    getSongCoversBatchAtSize: vi.fn(),
   },
 }))
 
@@ -226,6 +227,29 @@ describe('useSongCover', () => {
     expect(result.current.cover).toBe('cover-a')
     await waitFor(() => expect(result.current.cover).toBeNull())
     expect(result.current.isSettled).toBe(true)
+  })
+
+  it('网格尺寸预取走按尺寸批量接口并写入对应尺寸缓存', async () => {
+    vi.mocked(api.getSongCoversBatchAtSize).mockResolvedValue({
+      '/music/a.mp3': 'cover-x-a',
+      '/music/b.mp3': 'cover-x-b',
+    } as never)
+    prefetchCovers(['/music/a.mp3', '/music/b.mp3'], {
+      replacePending: true,
+      size: 'xlarge',
+    })
+
+    await waitFor(
+      () =>
+        expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith(
+          ['/music/a.mp3', '/music/b.mp3'],
+          'xlarge'
+        ),
+      { timeout: 500 }
+    )
+    await waitFor(() => expect(getCachedCover('/music/a.mp3', 'xlarge')).toBe('cover-x-a'))
+    expect(getCachedCover('/music/b.mp3', 'small')).toBeUndefined()
+    expect(api.getSongCoversBatch).not.toHaveBeenCalled()
   })
 
   it('滚动预取入队即占位：可见行合并为一次批量请求，不再逐行发单张 IPC', async () => {

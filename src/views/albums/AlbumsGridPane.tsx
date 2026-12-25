@@ -1,4 +1,4 @@
-import { useEffect, type RefObject, type ReactNode } from 'react'
+import { useCallback, useEffect, type RefObject, type ReactNode } from 'react'
 import { Disc3, Users, X } from 'lucide-react'
 import ViewHeader from '../../components/ViewHeader'
 import Tooltip from '../../components/Tooltip'
@@ -12,6 +12,7 @@ import {
 import { ALBUM_FALLBACK_ICON, ARTIST_FALLBACK_ICON } from '../../components/albums/albumShared'
 import { MODE_OPTIONS, type BrowseMode } from '../../hooks/useAlbumsBrowse'
 import { prefetchArtistAvatars } from '../../hooks/useArtistAvatar'
+import { prefetchCovers } from '../../hooks/useSongCover'
 import { ALBUM_SORT_OPTIONS, type Album, type AlbumSortKey } from '../../utils/albums'
 import { ARTIST_SORT_OPTIONS, type Artist, type ArtistSortKey } from '../../utils/artists'
 
@@ -94,6 +95,31 @@ export function AlbumsGridPane({
     if (!isArtists || sortedArtists.length === 0) return
     prefetchArtistAvatars(sortedArtists.map((artist) => artist.name))
   }, [isArtists, sortedArtists])
+
+  // 当前可见窗口（含前后预取行）批量预取 512px 封面：后端 rayon 并行生成，
+  // 快速滚到新位置时卡片挂载即可命中缓存；歌手页同时把窗口内头像提到队首。
+  const handlePrefetchWindow = useCallback(
+    (startIndex: number, endIndex: number) => {
+      if (isArtists) {
+        const windowArtists = sortedArtists.slice(startIndex, endIndex)
+        prefetchCovers(
+          windowArtists.map((artist) => artist.coverSong.path),
+          { replacePending: true, size: 'xlarge' }
+        )
+        prefetchArtistAvatars(
+          windowArtists.map((artist) => artist.name),
+          { prioritize: true }
+        )
+      } else {
+        const windowAlbums = sortedAlbums.slice(startIndex, endIndex)
+        prefetchCovers(
+          windowAlbums.map((album) => album.coverSong.path),
+          { replacePending: true, size: 'xlarge' }
+        )
+      }
+    },
+    [isArtists, sortedAlbums, sortedArtists]
+  )
 
   return (
     <>
@@ -188,6 +214,7 @@ export function AlbumsGridPane({
               items={sortedArtists}
               itemKey={(artist) => artist.key}
               ariaLabel="歌手列表"
+              onPrefetchWindowChange={handlePrefetchWindow}
               renderItem={(artist, _index, preload) => (
                 <CoverCard
                   locateKey={artist.key}
@@ -233,6 +260,7 @@ export function AlbumsGridPane({
             items={sortedAlbums}
             itemKey={(album) => album.key}
             ariaLabel="专辑列表"
+            onPrefetchWindowChange={handlePrefetchWindow}
             renderItem={(album, _index, preload) => (
               <CoverCard
                 locateKey={album.key}

@@ -15,6 +15,17 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.0.3',
+    date: '2026-12-26',
+    changes: [
+      '播放反馈：播放键与「播放全部」的内部播放/暂停图标点击只做居中放大、不再倾斜旋转；外圈圆钮与长条同步轻量放大并回弹，减少动效模式下保持关闭',
+      '封面与滚动加载：新增按尺寸批量封面接口，专辑/歌手网格按可见窗口（含前方 6 行）批量并行生成 512px 封面，快速滚动时封面更快出现；歌手头像预取改为 4 路流水线并优先当前可见歌手，缓存上限提升',
+      '提示条定位：强化 Toast 固定右下角与底栏上方 96px 定位，彻底抵消窄窗媒体查询，长提示不再贴底挤成一行',
+      '歌词样式 1：预模糊改为低分辨率降采样+像素调色，移除耗时 Canvas 滤镜；大幅装饰层改用静态取色并降低 macOS 玻璃模糊开销，暴力切歌更跟手',
+      'Windows 与版本：随 Windows 构建交付托盘左键唤出主窗口与右键菜单定位；版本号升级至 1.8.0.3（Tauri/Cargo 三段 semver 保持 1.8.0），Mac arm64 构建交付桌面，Windows 安装包归档并安装',
+    ],
+  },
+  {
     version: 'v1.8.0.2',
     date: '2026-12-25',
     changes: [
@@ -1342,6 +1353,17 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.8.0.3',
+    date: '2026-12-26',
+    changes: [
+      'Playback feedback: the inner play/pause icon now scales only from the center on click with no tilt/rotation, while the outer circle button and Play All pill gently enlarge and spring back; reduced-motion mode keeps these animations off',
+      'Cover and scroll loading: a new size-aware batch cover command generates 512px thumbnails in parallel for the album/artist grid prefetch window (visible rows plus 6 rows ahead); artist avatar prefetch becomes a 4-way pipeline prioritizing visible artists with a larger cache',
+      'Toast positioning: hardened fixed bottom-right placement 96px above the player bar so narrow-window media queries can no longer stretch long hints into a bottom line',
+      'Lyrics style 1: pre-blur now uses tiny-canvas downsampling plus per-pixel saturation/brightness instead of the costly Canvas filter, decorative layers use a static accent during transitions and macOS glass blur cost is reduced for smoother rapid track switching',
+      'Windows and version: Windows build ships left-click tray show and above-taskbar right-click menu; version bumped to 1.8.0.3 (Tauri/Cargo semver stays 1.8.0), Mac arm64 app delivered to Desktop and Windows installer archived and installed',
+    ],
+  },
   {
     version: 'v1.8.0.2',
     date: '2026-12-25',

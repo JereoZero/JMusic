@@ -6,6 +6,7 @@ import { invokeApi, invokeWriteApi } from '../types'
 import {
   getArtistAvatar,
   getSongCoversBatch,
+  getSongCoversBatchAtSize,
   getSongCoverRail,
   getSongCoverXLarge,
   scanFolder,
@@ -66,6 +67,18 @@ describe('song API', () => {
 
     await expect(getSongCoversBatch(['/a.mp3', '/b.mp3'])).resolves.toEqual({
       '/a.mp3': 'cover-a',
+    })
+  })
+
+  it('getSongCoversBatchAtSize 按尺寸映射像素值并过滤 null 占位', async () => {
+    invokeApiMock.mockResolvedValueOnce({ '/a.mp3': 'cover-a', '/b.mp3': null } as never)
+
+    await expect(getSongCoversBatchAtSize(['/a.mp3', '/b.mp3'], 'xlarge')).resolves.toEqual({
+      '/a.mp3': 'cover-a',
+    })
+    expect(invokeApiMock).toHaveBeenCalledWith('get_song_covers_batch_at_size', {
+      paths: ['/a.mp3', '/b.mp3'],
+      size: 512,
     })
   })
 

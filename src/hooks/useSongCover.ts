@@ -73,10 +73,10 @@ export function clearCoverCache(): void {
   }
 
   // 预取定时器与队列：清缓存后不再触发旧路径的批量请求，挂起的预取承诺兑现 null。
-  if (prefetchTimer !== null) {
-    clearTimeout(prefetchTimer)
-    prefetchTimer = null
+  for (const timer of Object.values(prefetchTimers)) {
+    if (timer) clearTimeout(timer)
   }
+  prefetchTimers = {}
   for (const entry of prefetchQueue.values()) entry.resolve(null)
   prefetchQueue.clear()
 
@@ -138,10 +138,10 @@ function trackPendingRequest(path: string, size: CoverSize, promise: Promise<str
  * 限制在 4 路（网格虚拟化后本来也只挂载视口附近卡片）。
  */
 const MAX_CONCURRENT_REQUESTS: Record<CoverSize, number> = {
-  small: 6,
+  small: 8,
   large: 3,
   rail: 4,
-  xlarge: 4,
+  xlarge: 8,
 }
 const activeRequests: Record<CoverSize, number> = { small: 0, large: 0, rail: 0, xlarge: 0 }
 interface QueuedCoverRequest {
@@ -222,35 +222,42 @@ const COVER_BATCH_SIZE = 100
 
 /** 预取调度的收尾防抖窗口：滚动停顿约 70ms 后只为最终可见行发一次批量请求 */
 const PREFETCH_DEBOUNCE_MS = 70
+/** 专辑 / 歌手网格 xlarge 预取窗口更短，快速滚到新位置后尽快补齐封面 */
+const GRID_PREFETCH_DEBOUNCE_MS = 32
 
-let prefetchTimer: ReturnType<typeof setTimeout> | null = null
-/** path -> 挂起 promise 与 resolver；挂起期间让 SongItem 的单张请求复用它 */
+let prefetchTimers: Partial<Record<CoverSize, ReturnType<typeof setTimeout>>> = {}
+/** `${size}:${path}` -> 挂起 promise 与 resolver；挂起期间让卡片的单张请求复用它 */
 interface PrefetchEntry {
+  size: CoverSize
+  path: string
   promise: Promise<string | null>
   resolve: (value: string | null) => void
 }
 const prefetchQueue = new Map<string, PrefetchEntry>()
 
 /**
- * 批量预取小缩略图（列表滚动时调用）。
+ * 批量预取封面（歌曲列表小缩略图 / 专辑与歌手网格 xlarge 封面共用）。
  *
  * 逐行各自请求会为每一行发一次 IPC；这里把短时间内的可见行合并成一次
- * `get_song_covers_batch`，把「每屏 N 次往返」降到「1 次」。
+ * `get_song_covers_batch` / `get_song_covers_batch_at_size`，把「每屏 N 次往返」
+ * 降到「1 次」，并在后端用 rayon 并行生成缺失缩略图。
  *
- * 关键：入队时立刻登记 pending promise。SongList 在 useLayoutEffect 里调用本函数，
- * 早于 SongItem 的 useEffect 单张请求，因此刚滚入视口的行会直接等待合并后的批量结果，
- * 而不是先发出 N 个单张请求把 IPC 队列堵住（快速滚动时缩略图迟迟不补齐的根因）。
+ * 关键：入队时立刻登记 pending promise。SongList / 网格卡片在渲染后发起单张请求时，
+ * 会直接等待合并后的批量结果，而不是先发出 N 个单张请求把 IPC 队列堵住。
  */
-export function prefetchCovers(paths: string[], options?: { replacePending?: boolean }): void {
+export function prefetchCovers(
+  paths: string[],
+  options?: { replacePending?: boolean; size?: CoverSize }
+): void {
+  const size = options?.size ?? 'small'
   const wanted = options?.replacePending ? new Set(paths.filter(Boolean)) : null
-  // 列表快速滚动：新一次可见集合到达时，丢弃上一次尚未发出的陈旧路径，
+  // 快速滚动：新一次可见集合到达时，丢弃上一次尚未发出的陈旧路径，
   // 避免把拖拽途中扫过的几百首歌全部送给后端批量生成缩略图。
   if (wanted) {
-    for (const [path, entry] of prefetchQueue) {
-      if (wanted.has(path)) continue
-      prefetchQueue.delete(path)
-      const pendingKey = coverCacheKey(path, 'small')
-      if (pendingRequests.get(pendingKey) === entry.promise) pendingRequests.delete(pendingKey)
+    for (const [key, entry] of prefetchQueue) {
+      if (entry.size !== size || wanted.has(entry.path)) continue
+      prefetchQueue.delete(key)
+      if (pendingRequests.get(key) === entry.promise) pendingRequests.delete(key)
       entry.resolve(null)
     }
   }
@@ -258,51 +265,56 @@ export function prefetchCovers(paths: string[], options?: { replacePending?: boo
   let added = false
   for (const path of paths) {
     if (!path) continue
-    if (coverCache.has(coverCacheKey(path, 'small'))) continue
-    if (pendingRequests.has(coverCacheKey(path, 'small'))) continue
-    if (prefetchQueue.has(path)) continue
+    const key = coverCacheKey(path, size)
+    if (coverCache.has(key)) continue
+    if (pendingRequests.has(key)) continue
+    if (prefetchQueue.has(key)) continue
     let resolve!: (value: string | null) => void
     const promise = new Promise<string | null>((r) => {
       resolve = r
     })
-    prefetchQueue.set(path, { promise, resolve })
-    trackPendingRequest(path, 'small', promise)
+    prefetchQueue.set(key, { size, path, promise, resolve })
+    trackPendingRequest(path, size, promise)
     added = true
   }
 
   if (!added) return
   // 纯 trailing 防抖：每次新的可见集合都重置计时器，滚动停下后才发请求；
   // 若持续滚动，prefetchQueue 已被 replacePending 裁剪为最新可见集合，不会积压。
-  if (prefetchTimer !== null) clearTimeout(prefetchTimer)
-  prefetchTimer = setTimeout(() => {
-    prefetchTimer = null
-    const entries = Array.from(prefetchQueue.entries())
-    prefetchQueue.clear()
+  const existingTimer = prefetchTimers[size]
+  if (existingTimer) clearTimeout(existingTimer)
+  const debounceMs = size === 'small' ? PREFETCH_DEBOUNCE_MS : GRID_PREFETCH_DEBOUNCE_MS
+  prefetchTimers[size] = setTimeout(() => {
+    prefetchTimers[size] = undefined
+    const entries = Array.from(prefetchQueue.values()).filter((entry) => entry.size === size)
+    for (const entry of entries) {
+      prefetchQueue.delete(coverCacheKey(entry.path, entry.size))
+    }
     if (entries.length === 0) return
-    const batch = entries.map(([path]) => path)
-    for (let i = 0; i < batch.length; i += COVER_BATCH_SIZE) {
-      const chunk = batch.slice(i, i + COVER_BATCH_SIZE)
+    for (let i = 0; i < entries.length; i += COVER_BATCH_SIZE) {
       const chunkEntries = entries.slice(i, i + COVER_BATCH_SIZE)
-      void fetchCoverBatch(chunk).finally(() => {
-        for (const [path, entry] of chunkEntries) {
-          entry.resolve(getCachedCover(path, 'small') ?? null)
+      const chunk = chunkEntries.map((entry) => entry.path)
+      void fetchCoverBatch(chunk, size).finally(() => {
+        for (const entry of chunkEntries) {
+          entry.resolve(getCachedCover(entry.path, size) ?? null)
         }
       })
     }
-  }, PREFETCH_DEBOUNCE_MS)
+  }, debounceMs)
 }
 
-async function fetchCoverBatch(paths: string[]): Promise<void> {
+async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Promise<void> {
   if (paths.length === 0) return
 
   // 批量请求发起时记录代际：清缓存后旧批次晚到结果不写缓存
   const batchEpoch = epoch
-  const batchPromise = api
-    .getSongCoversBatch(paths)
+  const request =
+    size === 'small' ? api.getSongCoversBatch(paths) : api.getSongCoversBatchAtSize(paths, size)
+  const batchPromise = request
     .then((covers) => {
       if (epoch === batchEpoch) {
         for (const [path, cover] of Object.entries(covers)) {
-          setCachedCover(path, 'small', cover)
+          setCachedCover(path, size, cover)
         }
       }
       return null
@@ -312,10 +324,11 @@ async function fetchCoverBatch(paths: string[]): Promise<void> {
       return null
     })
 
-  // 批量请求在途期间，新挂载的行也直接等这批结果（已有占位 promise 不覆盖）
+  // 批量请求在途期间，新挂载的卡片也直接等这批结果（已有占位 promise 不覆盖）
   for (const path of paths) {
-    if (!pendingRequests.has(coverCacheKey(path, 'small'))) {
-      trackPendingRequest(path, 'small', batchPromise)
+    const key = coverCacheKey(path, size)
+    if (!pendingRequests.has(key)) {
+      trackPendingRequest(path, size, batchPromise)
     }
   }
 
@@ -392,14 +405,22 @@ export function useSongCover(path: string | undefined, size: CoverSize = 'small'
     }
 
     let cancelled = false
+    // 如果复用的是批量预取挂起的 promise，它可能因快速滚动裁剪队列而返回 null（不代表真的没有封面），
+    // 此时兜底改走单张请求，避免已挂载卡片被永久判成“无封面”。
+    const adoptedPrefetch = getPendingCoverRequest(path, size) != null
     setIsLoading(true)
-    void requestCover(path, size).finally(() => {
+    void (async () => {
+      const first = await requestCover(path, size)
+      if (cancelled || generation !== revision) return
+      if (first == null && adoptedPrefetch && !getCachedCover(path, size)) {
+        await requestCover(path, size)
+      }
       // 旧代际晚到结果不提交新代际状态（避免清缓存后旧请求把 isLoading/isSettled 写成旧结论）
       if (!cancelled && generation === revision) {
         setIsLoading(false)
         setSettledKey(key)
       }
-    })
+    })()
 
     return () => {
       cancelled = true

@@ -201,17 +201,22 @@ html.mini-mode body {
    toaster 强行拉成整屏宽贴底（right:16px; left:16px; width:100%），
    Windows 窄窗下导致长提示整行铺底并向上堆挤；这里用 !important 固定
    桌面端定位，抵消该移动端媒体查询。 */
-[data-sonner-toaster][data-x-position='right'][data-y-position='bottom'] {
+[data-sonner-toaster] {
+  position: fixed !important;
   left: auto !important;
-  right: var(--offset-right, 24px) !important;
-  bottom: var(--offset-bottom, 96px) !important;
+  right: 24px !important;
+  bottom: 96px !important;
   top: auto !important;
-  width: var(--width, 356px) !important;
+  width: 356px !important;
   max-width: calc(100vw - 48px) !important;
   transform: none !important;
+  overflow: visible !important;
 }
-[data-sonner-toaster][data-x-position='right'] [data-sonner-toast] {
+[data-sonner-toaster] [data-sonner-toast] {
+  position: absolute !important;
   left: auto !important;
   right: 0 !important;
+  top: auto !important;
+  bottom: 0 !important;
   width: 100% !important;
 }

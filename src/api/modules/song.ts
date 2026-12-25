@@ -115,6 +115,31 @@ export async function getSongCoversBatch(paths: string[]): Promise<Record<string
 }
 
 /**
+ * 批量按指定尺寸获取封面：一次 IPC 生成/读取多张，供专辑/歌手网格预取窗口使用。
+ *
+ * 后端单次上限 100，这里按 100 分片；返回只包含成功生成的路径。
+ */
+export async function getSongCoversBatchAtSize(
+  paths: string[],
+  size: SongCoverSize
+): Promise<Record<string, string>> {
+  if (paths.length === 0) return {}
+  const result: Record<string, string> = {}
+  for (let i = 0; i < paths.length; i += 100) {
+    const chunk = paths.slice(i, i + 100)
+    const data =
+      (await invokeApi<Record<string, string | null>>('get_song_covers_batch_at_size', {
+        paths: chunk,
+        size: COVER_SIZE_PX[size],
+      })) ?? {}
+    for (const [path, cover] of Object.entries(data)) {
+      if (cover) result[path] = cover
+    }
+  }
+  return result
+}
+
+/**
  * 获取歌手头像（300×300 JPEG base64）。
  * 后端按歌手名匹配网易云音乐公开歌手图并缓存到本地；未匹配 / 离线时返回 null。
  */

@@ -56,6 +56,8 @@ interface VirtualCoverGridProps<T> {
   reorderPreview?: CoverGridReorderPreview | null
   /** 可选：在全部 items 之后追加一个不参与拖动/定位的尾部项（如歌单页「新建歌单」虚线占位卡） */
   trailingItem?: ReactNode
+  /** 可选：滚动时通知当前应预取的 items 下标区间 [startIndex, endIndex)，供上层批量预取封面 */
+  onPrefetchWindowChange?: (startIndex: number, endIndex: number) => void
 }
 
 /**
@@ -80,6 +82,7 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       ariaLabel,
       reorderPreview = null,
       trailingItem,
+      onPrefetchWindowChange,
     },
     ref
   ) {
@@ -214,6 +217,19 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
     const scrollOffset = virtualizer.scrollOffset ?? 0
     const viewportHeight = viewport.height > 0 ? viewport.height : 600
     const totalHeight = virtualizer.getTotalSize() + paddingY * 2
+
+    // 预取窗口：当前视口行 + 后方 1 行 + 前方 6 行（快速滚动时提前让后端并行生成 512px 封面）
+    const firstVisibleRow = Math.max(0, Math.floor((scrollOffset - paddingY) / rowStride))
+    const lastVisibleRow = Math.min(
+      Math.max(0, rowCount - 1),
+      Math.floor((scrollOffset + viewportHeight - paddingY) / rowStride)
+    )
+    const prefetchStartIndex = Math.min(items.length, firstVisibleRow * columns)
+    const prefetchEndIndex = Math.min(items.length, (lastVisibleRow + 6) * columns)
+    useEffect(() => {
+      if (!onPrefetchWindowChange || items.length === 0) return
+      onPrefetchWindowChange(prefetchStartIndex, prefetchEndIndex)
+    }, [onPrefetchWindowChange, items.length, prefetchStartIndex, prefetchEndIndex])
 
     return (
       <div

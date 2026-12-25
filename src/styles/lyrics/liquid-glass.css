@@ -219,6 +219,25 @@
   backdrop-filter: blur(14px) saturate(165%) contrast(1.04) brightness(1.01);
 }
 
+/* 样式 1（classic）在 macOS WKWebView 上切歌时：装饰光球/水珠的 backdrop-filter 与大面积 blur
+   会和封面淡入 / 取色过渡叠加造成掉帧。装饰层本身自带渐变高光，去掉其背景模糊视觉几乎无差；
+   玻璃面板同步降低模糊半径，保留玻璃质感但显著减少每帧合成开销。 */
+html.platform-macos [data-lyrics-style='classic'] .lg-blob,
+html.platform-macos [data-lyrics-style='classic'] .lg-droplet {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html.platform-macos [data-lyrics-style='classic'] .lg-glass {
+  -webkit-backdrop-filter: blur(16px) saturate(165%) contrast(1.04) brightness(1.02);
+  backdrop-filter: blur(16px) saturate(165%) contrast(1.04) brightness(1.02);
+}
+
+html.platform-macos [data-lyrics-style='classic'] .lg-glass-soft {
+  -webkit-backdrop-filter: blur(12px) saturate(155%) contrast(1.03) brightness(1.01);
+  backdrop-filter: blur(12px) saturate(155%) contrast(1.03) brightness(1.01);
+}
+
 .lg-blob {
   position: absolute;
   border-radius: 46% 54% 58% 42% / 44% 48% 52% 56%;
@@ -306,7 +325,7 @@
   background: conic-gradient(
     from 18deg,
     transparent 0deg,
-    var(--lyrics-accent) 52deg,
+    var(--lyrics-accent-decor, var(--lyrics-accent)) 52deg,
     rgba(255, 255, 255, 0.42) 92deg,
     transparent 148deg,
     rgba(150, 220, 255, 0.25) 216deg,
@@ -342,7 +361,7 @@
     100deg,
     transparent 0%,
     rgba(255, 255, 255, 0.16) 24%,
-    var(--lyrics-accent) 44%,
+    var(--lyrics-accent-decor, var(--lyrics-accent)) 44%,
     rgba(170, 230, 255, 0.3) 58%,
     rgba(255, 255, 255, 0.1) 72%,
     transparent 100%

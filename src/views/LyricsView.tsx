@@ -161,6 +161,20 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   immersiveAccent = calmLyricsAccent(immersiveAccent, isFxScene ? 0.36 : 0.6)
   const immersiveAccentSoft = colord(immersiveAccent).alpha(0.14).toRgbString()
   const immersiveAccentGlow = colord(immersiveAccent).alpha(0.3).toRgbString()
+  // 大尺寸装饰层（焦散 / 玻璃带 / 液态光球）不做逐帧取色：直接用新封面解析出的静态强调色，
+  // 避免 25fps 颜色过渡持续重绘大面积 blur / backdrop-filter 层导致 Mac WKWebView 切歌卡顿。
+  let decorAccent = primaryColor
+  try {
+    const decorBase = colord(colorTarget ?? bgColor)
+    if (decorBase.isValid() && decorBase.toHsl().s >= 6) {
+      decorAccent = decorBase.lighten(0.28).saturate(0.22).toHex()
+    }
+  } catch {
+    decorAccent = primaryColor
+  }
+  decorAccent = calmLyricsAccent(decorAccent, 0.6)
+  const decorAccentSoft = colord(decorAccent).alpha(0.14).toRgbString()
+  const decorAccentGlow = colord(decorAccent).alpha(0.3).toRgbString()
   // 平面 / 平面特效歌词的专辑色板：所有底色从专辑主色提亮并混入强调色，避免纯黑面板
   // useMemo 保持色板引用稳定，避免无关重渲染把新对象透传给 memo 化的歌词面板
   const flatPalette = useMemo(
@@ -189,6 +203,9 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   )
   const immersiveVars = {
     '--lyrics-accent': immersiveAccent,
+    '--lyrics-accent-decor': decorAccent,
+    '--lyrics-accent-soft-decor': decorAccentSoft,
+    '--lyrics-accent-glow-decor': decorAccentGlow,
     '--lyrics-accent-2': immersiveAccent2,
     '--lyrics-accent-3': immersiveAccent3,
     '--lyrics-accent-soft': immersiveAccentSoft,

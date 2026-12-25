@@ -9,7 +9,7 @@ import api from '../api'
  * 本次会话里只请求一次（失败也记为 null，避免反复重试；调用方回退到专辑封面）。
  */
 /** 头像 base64 内存缓存上限：最多保留 200 位歌手，避免长时间浏览大曲库时只增不减 */
-export const ARTIST_AVATAR_CACHE_LIMIT = 200
+export const ARTIST_AVATAR_CACHE_LIMIT = 400
 const avatarCache = new Map<string, string | null>()
 const pendingRequests = new Map<string, Promise<string | null>>()
 const subscribers = new Set<() => void>()
@@ -20,7 +20,8 @@ type AvatarWaiter = {
 const waiting: AvatarWaiter[] = []
 const MAX_CONCURRENT = 4
 let activeCount = 0
-/** 后台预取队列：每次只维持 2 个在途请求，避免抢占前台可见卡片名额与网络带宽 */
+/** 后台预取队列：流水线维持 4 个在途请求；命中磁盘缓存的歌手立即完成，不阻塞后续请求 */
+const PREFETCH_CONCURRENT = 4
 const prefetchQueue: string[] = []
 const prefetchQueued = new Set<string>()
 let prefetchRunning = false
@@ -128,28 +129,57 @@ function requestArtistAvatar(artist: string): Promise<string | null> {
   return promise
 }
 
-/**
- * 歌手页后台预取：进入歌手网格后按顺序低并发预热所有缺缓存头像，
- * 滚到下方歌手时多数已命中内存缓存，避免逐位等待在线抓取。
- */
-export function prefetchArtistAvatars(artists: string[]): void {
-  for (const artist of artists) {
-    if (shouldSkip(artist)) continue
-    const key = keyOf(artist)
-    if (avatarCache.has(key) || pendingRequests.has(key) || prefetchQueued.has(key)) continue
-    prefetchQueued.add(key)
-    prefetchQueue.push(artist)
-  }
+function startAvatarPrefetch(): void {
   if (prefetchRunning || prefetchQueue.length === 0) return
   prefetchRunning = true
   void (async () => {
-    while (prefetchQueue.length > 0) {
-      const batch = prefetchQueue.splice(0, 2)
-      for (const artist of batch) prefetchQueued.delete(keyOf(artist))
-      await Promise.allSettled(batch.map((artist) => requestArtistAvatar(artist)))
+    const worker = async () => {
+      while (prefetchQueue.length > 0) {
+        const artist = prefetchQueue.shift()
+        if (!artist) continue
+        prefetchQueued.delete(keyOf(artist))
+        await requestArtistAvatar(artist).catch(() => null)
+      }
     }
+    await Promise.all(Array.from({ length: PREFETCH_CONCURRENT }, () => worker()))
     prefetchRunning = false
+    // 收尾瞬间可能又有新歌手入队：交给下一轮 worker 接着处理
+    if (prefetchQueue.length > 0) startAvatarPrefetch()
   })()
+}
+
+/**
+ * 歌手页后台预取：进入歌手网格后低并发预热缺缓存头像。
+ *
+ * `prioritize: true` 时把当前可见窗口的歌手移到队首（滚动到下方时优先级最高），
+ * 命中内存/磁盘缓存的请求会立刻完成，不会阻断窗口内其他歌手的请求。
+ */
+export function prefetchArtistAvatars(artists: string[], options?: { prioritize?: boolean }): void {
+  if (options?.prioritize) {
+    const wanted: string[] = []
+    for (const artist of artists) {
+      if (shouldSkip(artist)) continue
+      const key = keyOf(artist)
+      if (avatarCache.has(key) || pendingRequests.has(key)) continue
+      wanted.push(artist)
+    }
+    if (wanted.length > 0) {
+      const wantedKeys = new Set(wanted.map(keyOf))
+      const remaining = prefetchQueue.filter((artist) => !wantedKeys.has(keyOf(artist)))
+      prefetchQueue.length = 0
+      prefetchQueue.push(...wanted, ...remaining)
+      for (const artist of wanted) prefetchQueued.add(keyOf(artist))
+    }
+  } else {
+    for (const artist of artists) {
+      if (shouldSkip(artist)) continue
+      const key = keyOf(artist)
+      if (avatarCache.has(key) || pendingRequests.has(key) || prefetchQueued.has(key)) continue
+      prefetchQueued.add(key)
+      prefetchQueue.push(artist)
+    }
+  }
+  startAvatarPrefetch()
 }
 
 /** 清空内存里的歌手头像缓存（测试 / 换曲库时使用） */

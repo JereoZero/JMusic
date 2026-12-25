@@ -172,7 +172,7 @@ export default function LyricsClassicImmersive({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
         style={{
-          background: `radial-gradient(72% 84% at 72% 24%, ${accentSoft} 0%, transparent 62%), linear-gradient(116deg, rgba(4,8,16,0.56) 0%, rgba(5,9,17,0.18) 42%, rgba(4,8,16,0.48) 100%)`,
+          background: `radial-gradient(72% 84% at 72% 24%, var(--lyrics-accent-soft-decor, ${accentSoft}) 0%, transparent 62%), linear-gradient(116deg, rgba(4,8,16,0.56) 0%, rgba(5,9,17,0.18) 42%, rgba(4,8,16,0.48) 100%)`,
         }}
       />
       <div
@@ -189,14 +189,14 @@ export default function LyricsClassicImmersive({
         aria-hidden="true"
         className="lyrics-immersive-orb pointer-events-none absolute -left-[10%] bottom-[-22%] w-[52vw] h-[52vw] rounded-full"
         style={{
-          background: `radial-gradient(circle, ${accentGlow} 0%, transparent 64%)`,
+          background: `radial-gradient(circle, var(--lyrics-accent-glow-decor, ${accentGlow}) 0%, transparent 64%)`,
         }}
       />
       <div
         aria-hidden="true"
         className="lyrics-immersive-orb-b pointer-events-none absolute right-[-14%] top-[-24%] w-[46vw] h-[46vw] rounded-full"
         style={{
-          background: `radial-gradient(circle, ${accentGlow} 0%, transparent 66%)`,
+          background: `radial-gradient(circle, var(--lyrics-accent-glow-decor, ${accentGlow}) 0%, transparent 66%)`,
         }}
       />
 
@@ -234,7 +234,8 @@ export default function LyricsClassicImmersive({
             top: '10%',
             width: '30vw',
             height: '30vw',
-            background: `radial-gradient(circle at 32% 26%, rgba(255,255,255,0.2), ${colord(accent).alpha(0.2).toRgbString()} 44%, transparent 72%)`,
+            background:
+              'radial-gradient(circle at 32% 26%, rgba(255,255,255,0.2), color-mix(in srgb, var(--lyrics-accent-decor, var(--lyrics-accent)) 20%, transparent) 44%, transparent 72%)',
           }}
         />
         <div
@@ -244,7 +245,8 @@ export default function LyricsClassicImmersive({
             bottom: '-12%',
             width: '36vw',
             height: '36vw',
-            background: `radial-gradient(circle at 36% 28%, rgba(255,255,255,0.16), ${colord(accent).alpha(0.16).toRgbString()} 46%, transparent 73%)`,
+            background:
+              'radial-gradient(circle at 36% 28%, rgba(255,255,255,0.16), color-mix(in srgb, var(--lyrics-accent-decor, var(--lyrics-accent)) 16%, transparent) 46%, transparent 73%)',
           }}
         />
         <div
@@ -255,7 +257,8 @@ export default function LyricsClassicImmersive({
             width: '15vw',
             height: '15vw',
             opacity: 0.4,
-            background: `radial-gradient(circle at 34% 28%, rgba(255,255,255,0.26), ${colord(accent).alpha(0.16).toRgbString()} 46%, transparent 72%)`,
+            background:
+              'radial-gradient(circle at 34% 28%, rgba(255,255,255,0.26), color-mix(in srgb, var(--lyrics-accent-decor, var(--lyrics-accent)) 16%, transparent) 46%, transparent 72%)',
           }}
         />
         <div className="lg-droplet" style={{ left: '38%', top: '17%', width: 88, height: 88 }} />

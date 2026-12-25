@@ -726,6 +726,105 @@ pub async fn get_song_covers_batch(
     Ok(ApiResponse::ok(result))
 }
 
+/// 批量按指定尺寸获取封面（目前用于专辑/歌手网格的 512px 封面预取）。
+///
+/// 与 `get_song_covers_batch` 的差异：只做「缓存命中 → DB 批量封面 → rayon 并行建缩略图」，
+/// 不在批量接口里做文件夹/同专辑 fallback（未命中的路径由可见卡片的单请求链路补全），
+/// 避免预取窗口把大量磁盘 fallback 工作提前放大。
+#[tauri::command]
+pub async fn get_song_covers_batch_at_size(
+    db: State<'_, Database>,
+    paths: Vec<String>,
+    size: u32,
+) -> Result<ApiResponse<HashMap<String, Option<String>>>, String> {
+    let Some(size) = known_thumbnail_size(size) else {
+        return Ok(ApiResponse::err(format!("Unknown cover size: {}", size)));
+    };
+    if paths.len() > MAX_BATCH_SIZE {
+        return Ok(ApiResponse::err(format!(
+            "Too many paths (max {})",
+            MAX_BATCH_SIZE
+        )));
+    }
+    if paths.is_empty() {
+        return Ok(ApiResponse::ok(HashMap::new()));
+    }
+
+    let db_ref = db.inner().clone();
+    let (music_folder, secondary_targets) =
+        super::common::get_music_folder_and_targets(&db).await?;
+
+    let music_folder_clone = music_folder.clone();
+    let secondary_targets_clone = secondary_targets.clone();
+    let paths_for_check = paths.clone();
+    let (valid_paths, cached) = tokio::task::spawn_blocking(move || {
+        let mut cached: HashMap<String, String> = HashMap::new();
+        let valid = crate::path_validator::filter_paths_in_music_folder(
+            &paths_for_check,
+            &music_folder_clone,
+            &secondary_targets_clone,
+        );
+        for path in &valid {
+            if let Some(b64) = crate::thumbnail::get_thumbnail_base64(path, size) {
+                cached.insert(path.clone(), b64);
+            }
+        }
+        (valid, cached)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let uncached: Vec<String> = valid_paths
+        .iter()
+        .filter(|p| !cached.contains_key(*p))
+        .cloned()
+        .collect();
+    let db_covers = if uncached.is_empty() {
+        HashMap::new()
+    } else {
+        db_ref
+            .get_song_covers_batch(&uncached)
+            .await
+            .map_err(|e| e.to_string())?
+    };
+
+    let covers_for_thumbnail: Vec<(String, String)> = db_covers
+        .iter()
+        .filter_map(|(p, c)| c.as_ref().map(|c| (p.clone(), c.clone())))
+        .collect();
+    let created: HashMap<String, String> = if covers_for_thumbnail.is_empty() {
+        HashMap::new()
+    } else {
+        tokio::task::spawn_blocking(move || {
+            use rayon::prelude::*;
+            covers_for_thumbnail
+                .into_par_iter()
+                .filter_map(|(path, cover)| {
+                    let thumbnail =
+                        crate::cover_store::read_cover_bytes(&cover).and_then(|bytes| {
+                            crate::thumbnail::create_thumbnail(&bytes, &path, size).ok()
+                        })?;
+                    Some((path, thumbnail))
+                })
+                .collect()
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    };
+
+    let mut result: HashMap<String, Option<String>> = HashMap::with_capacity(paths.len());
+    for path in &paths {
+        if let Some(b64) = cached.get(path) {
+            result.insert(path.clone(), Some(b64.clone()));
+        } else if let Some(thumbnail) = created.get(path) {
+            result.insert(path.clone(), Some(thumbnail.clone()));
+        } else {
+            result.insert(path.clone(), None);
+        }
+    }
+    Ok(ApiResponse::ok(result))
+}
+
 #[tauri::command]
 pub async fn get_liked_paths(db: State<'_, Database>) -> Result<ApiResponse<Vec<String>>, String> {
     match db.get_liked_paths().await {

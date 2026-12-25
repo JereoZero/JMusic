@@ -78,12 +78,55 @@
   animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
-/* 主播放键 / 「播放全部」：外圈不再整体缩放或做扩散脉冲，反馈集中在内部播放/暂停图标。 */
+/* 主播放键 / 「播放全部」：不做扩散脉冲，反馈由内部播放/暂停图标（居中放大）+ 外层圆钮/长条轻量缩放组成。 */
 .pb-btn-play:hover,
+.play-all-pill:hover:not(:disabled) {
+  transform: scale(1.045);
+}
+
 .pb-btn-play:active,
-.play-all-pill:hover:not(:disabled),
 .play-all-pill:active:not(:disabled) {
-  transform: none;
+  transform: scale(0.96);
+}
+
+.pb-btn-play.is-flash-a,
+.pb-btn-play.is-flash-b {
+  animation: pb-btn-pop-a 460ms var(--md-ease-emphasized);
+}
+
+.play-all-pill.is-flash-a,
+.play-all-pill.is-flash-b {
+  animation: play-all-pill-pop-a 460ms var(--md-ease-emphasized);
+}
+
+@keyframes pb-btn-pop-a {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.09);
+  }
+  68% {
+    transform: scale(0.98);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes play-all-pill-pop-a {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.06);
+  }
+  68% {
+    transform: scale(0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .pb-btn-play.is-flash-a::after,
@@ -135,31 +178,31 @@
 
 @keyframes pb-icon-pop-a {
   0% {
-    transform: scale(1) rotate(0deg);
+    transform: scale(1);
   }
   38% {
-    transform: scale(1.42) rotate(-7deg);
+    transform: scale(1.42);
   }
   68% {
-    transform: scale(0.94) rotate(2deg);
+    transform: scale(0.94);
   }
   100% {
-    transform: scale(1) rotate(0deg);
+    transform: scale(1);
   }
 }
 
 @keyframes pb-icon-pop-b {
   0% {
-    transform: scale(1) rotate(0deg);
+    transform: scale(1);
   }
   38% {
-    transform: scale(1.42) rotate(-7deg);
+    transform: scale(1.42);
   }
   68% {
-    transform: scale(0.94) rotate(2deg);
+    transform: scale(0.94);
   }
   100% {
-    transform: scale(1) rotate(0deg);
+    transform: scale(1);
   }
 }
 
@@ -295,6 +338,10 @@ html.platform-windows .pb-cover-frame .pb-btn-cover:active {
   }
   .pb-btn.is-flash-a::after,
   .pb-btn.is-flash-b::after,
+  .pb-btn-play.is-flash-a,
+  .pb-btn-play.is-flash-b,
+  .play-all-pill.is-flash-a,
+  .play-all-pill.is-flash-b,
   .pb-btn-play.is-flash-a .play-icon-pop,
   .pb-btn-play.is-flash-b .play-icon-pop,
   .play-all-pill.is-flash-a .play-icon-pop,
@@ -322,6 +369,10 @@ html.low-performance .play-cover-trigger:active .play-cover-orb {
 
 html.low-performance .pb-btn.is-flash-a::after,
 html.low-performance .pb-btn.is-flash-b::after,
+html.low-performance .pb-btn-play.is-flash-a,
+html.low-performance .pb-btn-play.is-flash-b,
+html.low-performance .play-all-pill.is-flash-a,
+html.low-performance .play-all-pill.is-flash-b,
 html.low-performance .play-all-pill.is-flash-a::after,
 html.low-performance .play-all-pill.is-flash-b::after,
 html.low-performance .play-cover-trigger.is-flash-a::after,

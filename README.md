@@ -334,6 +334,12 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.0.3 (2026-12-26)
+- Playback feedback: inner play/pause icon centers and enlarges without tilt; outer circle and Play All pill scale with click bounce
+- Covers: size-aware batch cover prefetch for album/artist grid windows; pipelined artist avatar prefetch prioritizing visible artists
+- Toast stays fixed bottom-right above the player bar; Lyrics style 1 fast switching optimized without slow Canvas filters or heavy backdrop repaints
+- Version bumped to 1.8.0.3; Mac arm64 app delivered to Desktop; Windows installer archived and installed
+
 ### v1.8.0.2 (2026-12-25)
 - Windows: toast notifications restored to bottom-right above the player bar; Liked / Playlist headers aligned and tuned; left-click tray icon shows the main window
 - Performance: JPEG/PNG cover cache self-healing, visible-first cover queue with debounced prefetch, background artist-avatar prefetch, faster thumbnails, throttled theme-color sampling, pre-baked blurred background for Lyrics style 1
