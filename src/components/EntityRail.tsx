@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { cn } from '../utils/cn'
 import { searchByLabel } from '../utils/searchService'
+import { animateElasticScroll, shouldAnimateElasticScroll } from '../utils/elasticScroll'
 
 /** 未选中 / 选中的行高：选中项只比未选中略大并带边缘描边，鼠标悬停时 Dock 式放大到最大尺寸 */
 const SMALL_ITEM_HEIGHT = 86
@@ -93,6 +94,8 @@ export default function EntityRail<T>({
   const scrollRafRef = useRef<number | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(FALLBACK_VIEWPORT_HEIGHT)
+  const [selectionPulseKey, setSelectionPulseKey] = useState<string | null>(null)
+  const selectPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const itemElsRef = useRef<Map<string, HTMLButtonElement>>(new Map())
   const wrapperElsRef = useRef<Map<string, HTMLDivElement>>(new Map())
@@ -163,6 +166,7 @@ export default function EntityRail<T>({
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
       if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current)
+      if (selectPulseTimerRef.current) clearTimeout(selectPulseTimerRef.current)
     }
   }, [])
 
@@ -349,9 +353,11 @@ export default function EntityRail<T>({
       0,
       Math.min(itemTop - (viewHeight - itemHeight) / 2, Math.max(0, totalHeight - viewHeight))
     )
-    // 直接定位（不做平滑滚动）：二级菜单在打开详情 / 跨列表切换时必须立刻把选中项带进视口
-    el.scrollTop = target
-    setScrollTop(target)
+    // 与列表「正在播放」定位共用同一套弹性滚动：先减速、轻微过冲再回弹，
+    // 不再让选中项“瞬间蹦到”鼠标位置；用户手动滚动/点击会立即中断。
+    animateElasticScroll(el, target, { preset: 'rail' })
+    // 立即落位（降级 / 测试环境）时同步虚拟范围，避免不派发 scroll 事件导致目标项未挂载
+    if (!shouldAnimateElasticScroll(el)) setScrollTop(target)
   }, [selectedKey, selectedIndex, getItemTop, viewportHeight, totalHeight])
 
   // 搜索词变化时回到列表顶部（首次挂载不重置，保留选中项定位）
@@ -415,6 +421,18 @@ export default function EntityRail<T>({
     pointerYRef.current = null
     startScaleLoop()
   }
+
+  const handleSelectItem = useCallback(
+    (item: T) => {
+      // 点击选中反馈：给选中项一个短促的弹性放大回弹，避免只有“瞬间换位”没有点击感
+      const key = getKey(item)
+      setSelectionPulseKey(key)
+      if (selectPulseTimerRef.current) clearTimeout(selectPulseTimerRef.current)
+      selectPulseTimerRef.current = setTimeout(() => setSelectionPulseKey(null), 460)
+      onSelect(item)
+    },
+    [getKey, onSelect]
+  )
 
   // 用最小行高估算视口范围：选中项略高只会让实际条目更少，不会漏挂载
   // 条目在未悬停的静止状态下没有占满视口时，整个列表生命周期内都不显示滚动条占位：
@@ -522,9 +540,10 @@ export default function EntityRail<T>({
                     data-rail-active={active ? 'true' : undefined}
                     aria-label={`切换到${switchLabel} ${label}`}
                     aria-current={active ? 'true' : undefined}
-                    onClick={() => onSelect(item)}
+                    onClick={() => handleSelectItem(item)}
                     className={cn(
                       'entity-rail-item group relative flex flex-col items-center justify-start rounded-[28px] text-center',
+                      selectionPulseKey === key && 'entity-rail-item-selection-pop',
                       'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
                       active
                         ? 'h-[96px] w-[148px] gap-1 px-1 pt-1 text-white'

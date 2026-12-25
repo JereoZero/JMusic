@@ -47,6 +47,10 @@ function ProgressBar({
   const isDraggingRef = useRef(false)
   // 按下→松开由 mouseup 统一 seek 一次；紧随其后的 click 事件不应再重复 seek
   const skipNextClickRef = useRef(false)
+  // 拖拽开始时缓存进度条 rect，mousemove 不再逐次触发布局读取；mousemove 按帧合并
+  const dragRectRef = useRef<DOMRect | null>(null)
+  const dragRafRef = useRef<number | null>(null)
+  const pendingDragClientXRef = useRef<number | null>(null)
   // 滚轮调进度：只先移动进度条预览，停下 200ms 后才真正 seek 一次，避免连续 seek 卡碟
   const wheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 每次滚轮/取消都会递增：旧 seek 的 Promise 晚到 settle 时不得解锁新一轮预览
@@ -213,6 +217,7 @@ function ProgressBar({
       cancelWheelPending()
       setIsDragging(true)
       const rect = progressRef.current.getBoundingClientRect()
+      dragRectRef.current = rect
       if (rect.width === 0) return
       const percentage = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
       const newTime = percentage * duration
@@ -315,22 +320,44 @@ function ProgressBar({
 
   useEffect(() => {
     if (!isDragging) return
+    const requestFrame = (cb: FrameRequestCallback): number =>
+      typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame(cb)
+        : (setTimeout(() => cb(performance.now()), 16) as unknown as number)
+    const cancelDragFrame = (id: number) => {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id)
+      else clearTimeout(id)
+    }
+
+    const flushDrag = () => {
+      dragRafRef.current = null
+      const clientX = pendingDragClientXRef.current
+      const rect = dragRectRef.current
+      if (clientX === null || !rect || rect.width === 0 || duration <= 0) return
+      const percentage = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+      // 同步 ref，否则 handleMouseUp 会使用拖拽前的旧值 seek
+      updateDisplayTime(percentage * duration)
+    }
 
     const handleMouseMove = (e: MouseEvent) => {
-      if (progressRef.current && duration > 0) {
-        const rect = progressRef.current.getBoundingClientRect()
-        const percentage = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-        const newTime = percentage * duration
-        // 同步 ref，否则 handleMouseUp 会使用拖拽前的旧值 seek
-        updateDisplayTime(newTime)
+      pendingDragClientXRef.current = e.clientX
+      // 合并到每帧一次 DOM 写入：进度条拖拽期间不反复读布局 / 触发同步重排
+      if (dragRafRef.current === null) {
+        dragRafRef.current = requestFrame(flushDrag)
       }
     }
 
     const handleMouseUp = () => {
+      if (dragRafRef.current !== null) {
+        cancelDragFrame(dragRafRef.current)
+        flushDrag()
+      }
       if (duration > 0) {
         handleSeek(displayTimeRef.current)
         skipNextClickRef.current = true
       }
+      dragRectRef.current = null
+      pendingDragClientXRef.current = null
       setIsDragging(false)
     }
 
@@ -338,6 +365,10 @@ function ProgressBar({
     document.addEventListener('mouseup', handleMouseUp)
 
     return () => {
+      if (dragRafRef.current !== null) {
+        cancelDragFrame(dragRafRef.current)
+        dragRafRef.current = null
+      }
       document.removeEventListener('mousemove', handleMouseMove)
       document.removeEventListener('mouseup', handleMouseUp)
     }

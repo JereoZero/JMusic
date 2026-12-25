@@ -98,6 +98,9 @@ export default function Tooltip({
   const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const descriptionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const unregisterActiveRef = useRef<(() => void) | null>(null)
+  // 记录指针是否仍在触发区：用于在 disabled 解除或瞬时事件把提示隐藏后，
+  // 只要鼠标还停在按钮上，下一次移动就能恢复悬停提示，不再“时有时无”。
+  const isHoveringRef = useRef(false)
 
   const clearShowTimer = useCallback(() => {
     if (showTimerRef.current !== null) {
@@ -125,7 +128,13 @@ export default function Tooltip({
   const reveal = useCallback(() => {
     const el = anchorRef.current
     if (!el) return
-    const anchorRect = el.getBoundingClientRect()
+    // 优先用实际子元素（按钮 / 图标）的矩形作为锚点：侧栏收起后外层触发区仍可能是
+    // 展开态宽度，直接按外层算会把“设置”等提示偏到侧栏右侧；子元素无布局尺寸时回退外层。
+    const rawRect = el.getBoundingClientRect()
+    const child = el.firstElementChild as HTMLElement | null
+    const childRect = child?.getBoundingClientRect()
+    const anchorRect =
+      childRect && (childRect.width > 0 || childRect.height > 0) ? childRect : rawRect
     // 提示层虽不可见但已挂载，可先量出实际尺寸再决定是否需要翻转方向
     const tipRect = tipRef.current?.getBoundingClientRect()
     const resolvedSide = resolveTooltipSide(
@@ -143,15 +152,32 @@ export default function Tooltip({
     setOpen(true)
   }, [side, align, hide])
 
-  // 鼠标进入：延迟 350ms 再显示；聚焦立即显示（focus 路径直接调用 reveal）
+  // 鼠标进入 / 移动：延迟 350ms 再显示；聚焦立即显示（focus 路径直接调用 reveal）。
+  // 已有关闭定时器或已打开时不重置：指针在按钮内移动不会把 350ms 倒计时无限续命。
   const scheduleHoverShow = useCallback(() => {
-    if (disabled) return
-    clearShowTimer()
+    if (disabled || open || showTimerRef.current !== null) return
     showTimerRef.current = setTimeout(() => {
       showTimerRef.current = null
       reveal()
     }, HOVER_HINT_SHOW_DELAY_MS)
-  }, [disabled, clearShowTimer, reveal])
+  }, [disabled, open, reveal])
+
+  const handleMouseEnter = useCallback(() => {
+    isHoveringRef.current = true
+    scheduleHoverShow()
+  }, [scheduleHoverShow])
+
+  const handleMouseMove = useCallback(() => {
+    // 瞬时事件（窗口失焦恢复、合成悬停清理、滚动隐藏）后指针可能没离开仍停在按钮上，
+    // 浏览器不会再次派发 mouseenter；移动时补一次调度，悬停提示即可恢复。
+    isHoveringRef.current = true
+    scheduleHoverShow()
+  }, [scheduleHoverShow])
+
+  const handleMouseLeave = useCallback(() => {
+    isHoveringRef.current = false
+    hide()
+  }, [hide])
 
   const showOnFocus = useCallback(() => {
     if (disabled) return
@@ -168,15 +194,19 @@ export default function Tooltip({
     [clearShowTimer, clearDescriptionTimer]
   )
 
-  // 变为禁用时立即收起，避免按钮状态切换后残留悬停提示
+  // 变为禁用时立即收起，避免按钮状态切换后残留悬停提示；
+  // 禁用解除时若鼠标仍停在触发区（如右键收起侧栏那一刻），补一次悬停显示调度。
   useEffect(() => {
-    if (!disabled) return
-    clearShowTimer()
-    clearDescriptionTimer()
-    unregisterActiveRef.current?.()
-    setOpen(false)
-    setDescriptionVisible(false)
-  }, [disabled, clearShowTimer, clearDescriptionTimer])
+    if (disabled) {
+      clearShowTimer()
+      clearDescriptionTimer()
+      unregisterActiveRef.current?.()
+      setOpen(false)
+      setDescriptionVisible(false)
+      return
+    }
+    if (isHoveringRef.current) scheduleHoverShow()
+  }, [disabled, scheduleHoverShow, clearShowTimer, clearDescriptionTimer])
 
   // 第二行说明只有在主提示持续停留超过 600ms 后才出现
   useEffect(() => {
@@ -253,8 +283,9 @@ export default function Tooltip({
     <span
       ref={anchorRef}
       className={cn('group inline-flex', className)}
-      onMouseEnter={scheduleHoverShow}
-      onMouseLeave={hide}
+      onMouseEnter={handleMouseEnter}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
       onContextMenu={hide}
       onFocus={showOnFocus}
       onBlur={(e) => {

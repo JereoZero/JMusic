@@ -317,3 +317,76 @@ describe('Tooltip', () => {
     expect(screen.getByRole('tooltip')).toBeInTheDocument()
   })
 })
+
+describe('Tooltip 悬停恢复回归', () => {
+  it('指针在按钮内移动不会重置 350ms 倒计时', () => {
+    vi.useFakeTimers()
+    mockAnchorRect({ left: 200, top: 100, right: 240, bottom: 136, width: 40, height: 36 })
+    render(
+      <Tooltip label="悬停恢复">
+        <button>按钮</button>
+      </Tooltip>
+    )
+    const tip = screen.getByRole('tooltip')
+    const btn = screen.getByRole('button')
+    fireEvent.mouseEnter(btn)
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
+    fireEvent.mouseMove(btn)
+    act(() => {
+      vi.advanceTimersByTime(150)
+    })
+    expect(tip.className).toContain('opacity-100')
+  })
+
+  it('提示被瞬时滚动隐藏后，鼠标仍停在按钮上时移动即可恢复', () => {
+    vi.useFakeTimers()
+    mockAnchorRect({ left: 200, top: 100, right: 240, bottom: 136, width: 40, height: 36 })
+    render(
+      <Tooltip label="滚动后恢复">
+        <button>按钮</button>
+      </Tooltip>
+    )
+    const tip = screen.getByRole('tooltip')
+    const btn = screen.getByRole('button')
+    fireEvent.mouseEnter(btn)
+    act(() => {
+      vi.advanceTimersByTime(HOVER_HINT_SHOW_DELAY_MS)
+    })
+    expect(tip.className).toContain('opacity-100')
+
+    // 任意滚动事件会收起提示；指针没有离开按钮
+    act(() => {
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(tip.className).toContain('opacity-0')
+
+    fireEvent.mouseMove(btn)
+    act(() => {
+      vi.advanceTimersByTime(HOVER_HINT_SHOW_DELAY_MS)
+    })
+    expect(tip.className).toContain('opacity-100')
+  })
+
+  it('禁用解除时若鼠标仍在按钮上，补一次悬停显示调度', () => {
+    vi.useFakeTimers()
+    mockAnchorRect({ left: 200, top: 100, right: 240, bottom: 136, width: 40, height: 36 })
+    const { rerender } = render(
+      <Tooltip label="解除禁用恢复" disabled>
+        <button>按钮</button>
+      </Tooltip>
+    )
+    const btn = screen.getByRole('button')
+    fireEvent.mouseEnter(btn)
+    rerender(
+      <Tooltip label="解除禁用恢复">
+        <button>按钮</button>
+      </Tooltip>
+    )
+    act(() => {
+      vi.advanceTimersByTime(HOVER_HINT_SHOW_DELAY_MS)
+    })
+    expect(screen.getByRole('tooltip').className).toContain('opacity-100')
+  })
+})

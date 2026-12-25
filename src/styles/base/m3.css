@@ -120,3 +120,30 @@
 .gravity-press-soft:active:not(:disabled) {
   transform: scale(0.97);
 }
+
+/* 二级菜单点击选中的短促弹性反馈：配合选中项滚动定位，让点击有明确“落定”动感。
+   使用独立 scale 属性，不覆盖条目用于虚拟滚动的 translateY transform。 */
+@keyframes entity-rail-select-pop {
+  0% {
+    scale: 0.9;
+    filter: brightness(1.35);
+  }
+  55% {
+    scale: 1.045;
+    filter: brightness(1.16);
+  }
+  100% {
+    scale: 1;
+    filter: brightness(1);
+  }
+}
+
+.entity-rail-item-selection-pop {
+  animation: entity-rail-select-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entity-rail-item-selection-pop {
+    animation: none;
+  }
+}

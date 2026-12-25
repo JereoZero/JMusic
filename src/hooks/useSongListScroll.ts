@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Song } from '../types'
 import type { ReactVirtualizer } from '@tanstack/react-virtual'
+import { animateElasticScroll } from '../utils/elasticScroll'
 
 export interface SongListLocateOptions {
   align?: 'start' | 'center' | 'end' | 'auto'
@@ -11,6 +12,7 @@ interface UseSongListScrollOptions {
   scrollerRef: RefObject<HTMLDivElement | null>
   songsRef: RefObject<Song[]>
   virtualizer: ReactVirtualizer<HTMLDivElement, Element>
+  itemHeight: number
 }
 
 /**
@@ -21,6 +23,7 @@ export function useSongListScroll({
   scrollerRef,
   songsRef,
   virtualizer,
+  itemHeight,
 }: UseSongListScrollOptions) {
   // 点击「正在播放」定位后短暂高亮目标行，给用户明确落点反馈
   const [locatedPath, setLocatedPath] = useState<string | null>(null)
@@ -41,10 +44,39 @@ export function useSongListScroll({
   const scrollToIndex = useCallback(
     (index: number, options?: SongListLocateOptions): boolean => {
       if (index < 0 || index >= songsRef.current.length) return false
-      virtualizer.scrollToIndex(index, {
-        align: options?.align ?? 'center',
-        behavior: 'smooth',
-      })
+      const scroller = scrollerRef.current
+      if (scroller && itemHeight > 0) {
+        // 固定行高虚拟列表直接计算目标 scrollTop：复用共享弹簧曲线，接近目标先减速、
+        // 轻微过冲再回弹；不交给浏览器原生 smooth（速度不可控且不同平台手感不一致）。
+        const total = virtualizer.getTotalSize()
+        const viewport = scroller.clientHeight || 0
+        const itemTop = index * itemHeight
+        const align = options?.align ?? 'center'
+        let target: number
+        if (align === 'start') {
+          target = itemTop
+        } else if (align === 'end') {
+          target = itemTop + itemHeight - viewport
+        } else if (align === 'auto') {
+          const current = scroller.scrollTop
+          if (itemTop >= current && itemTop + itemHeight <= current + viewport) {
+            target = current
+          } else if (itemTop < current) {
+            target = itemTop
+          } else {
+            target = itemTop + itemHeight - viewport
+          }
+        } else {
+          target = itemTop + itemHeight / 2 - viewport / 2
+        }
+        const max = Math.max(0, total - viewport)
+        animateElasticScroll(scroller, Math.max(0, Math.min(target, max)), { preset: 'rail' })
+      } else {
+        virtualizer.scrollToIndex(index, {
+          align: options?.align ?? 'center',
+          behavior: 'smooth',
+        })
+      }
       if (options?.pulse !== false) {
         const path = songsRef.current[index]?.path ?? null
         if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
@@ -53,7 +85,7 @@ export function useSongListScroll({
       }
       return true
     },
-    [virtualizer, songsRef]
+    [itemHeight, scrollerRef, virtualizer, songsRef]
   )
 
   const scrollToPath = useCallback(
