@@ -802,4 +802,76 @@ describe('playQueueStore - 同 path 重复条目身份', () => {
     // 仅有一个重复项能与原始队列里的同指纹条目共享 id；孤条目与多余重复项各自独立
     expect(state.queueIds.filter((id) => state.originalQueueIds.includes(id))).toHaveLength(1)
   })
+
+  it('weightedShuffleQueue / unshuffle 保留重复条目 id 并回到正确原始索引', () => {
+    const a = aSong()
+    const b = bSong()
+    usePlayQueueStore.getState().setQueue([a, dupSong(), dupSong(), b], 2)
+    const originalIds = [...usePlayQueueStore.getState().queueIds]
+    expect(new Set(originalIds).size).toBe(4)
+
+    usePlayQueueStore.getState().weightedShuffleQueue()
+    let state = usePlayQueueStore.getState()
+    expect(state.queue[0].path).toBe('/music/dup.mp3')
+    expect(countPath(state.queue, '/music/dup.mp3')).toBe(2)
+    expect(new Set(state.queueIds).size).toBe(4)
+    expect([...state.queueIds].sort()).toEqual([...originalIds].sort())
+
+    usePlayQueueStore.getState().unshuffleQueue()
+    state = usePlayQueueStore.getState()
+    expect(paths(state.queue)).toEqual([
+      '/music/a.mp3',
+      '/music/dup.mp3',
+      '/music/dup.mp3',
+      '/music/b.mp3',
+    ])
+    expect(state.queueIds).toEqual(originalIds)
+    expect(state.currentIndex).toBe(2)
+  })
+
+  it('随机队列中删除重复项后退出随机：按条目 id 更新 originalQueue，当前索引映射正确', () => {
+    const a = aSong()
+    const b = bSong()
+    usePlayQueueStore.getState().setQueue([a, dupSong(), dupSong(), dupSong(), b], 2)
+    const originalIds = [...usePlayQueueStore.getState().queueIds]
+    usePlayQueueStore.getState().shuffleQueue()
+
+    let state = usePlayQueueStore.getState()
+    const currentId = state.queueIds[state.currentIndex]
+    const removeIndex = state.queue.findIndex(
+      (song, i) => i !== state.currentIndex && song.path === '/music/dup.mp3'
+    )
+    expect(removeIndex).toBeGreaterThanOrEqual(0)
+    const removedId = state.queueIds[removeIndex]
+
+    usePlayQueueStore.getState().removeFromQueue(removeIndex)
+    state = usePlayQueueStore.getState()
+    const expectedOriginalIds = originalIds.filter((id) => id !== removedId)
+    expect(state.queueIds).not.toContain(removedId)
+    expect(state.originalQueueIds).toEqual(expectedOriginalIds)
+    expect(new Set(state.queueIds)).toEqual(new Set(expectedOriginalIds))
+
+    usePlayQueueStore.getState().unshuffleQueue()
+    state = usePlayQueueStore.getState()
+    expect(state.queueIds).toEqual(expectedOriginalIds)
+    expect(state.originalQueueIds).toEqual(expectedOriginalIds)
+    expect(state.currentIndex).toBe(expectedOriginalIds.indexOf(currentId))
+    expect(state.queue[state.currentIndex].path).toBe('/music/dup.mp3')
+    expect(countPath(state.queue, '/music/dup.mp3')).toBe(2)
+  })
+
+  it('删除当前重复项：切到新索引并保持剩余条目 id 对应', () => {
+    const a = aSong()
+    const b = bSong()
+    usePlayQueueStore.getState().setQueue([a, dupSong(), dupSong(), b], 1)
+    const originalIds = [...usePlayQueueStore.getState().queueIds]
+    const removedId = originalIds[1]
+
+    usePlayQueueStore.getState().removeFromQueue(1)
+    const state = usePlayQueueStore.getState()
+    expect(state.currentIndex).toBe(1)
+    expect(state.queue[1].path).toBe('/music/dup.mp3')
+    expect(state.queueIds).toEqual(originalIds.filter((id) => id !== removedId))
+    expect(state.originalQueueIds).toEqual(state.queueIds)
+  })
 })

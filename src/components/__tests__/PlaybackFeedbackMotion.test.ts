@@ -8,16 +8,23 @@ async function readProjectFile(relativePath: string): Promise<string> {
 }
 
 describe('封面播放触发器动效降级（S4-12）', () => {
-  it('专辑/歌手详情与歌单详情的封面父按钮接入 play-cover-trigger 且脉冲样式接入控件变量', async () => {
+  it('封面播放触发器由共享 CoverPlayButton 提供，两处详情均复用并接入脉冲变量', async () => {
     const entity = await readProjectFile('src/components/albums/EntityDetail.tsx')
     const playlist = await readProjectFile('src/components/playlist/PlaylistDetail.tsx')
+    const coverPlayButton = await readProjectFile('src/components/player/CoverPlayButton.tsx')
 
-    expect(entity).toContain('play-cover-trigger')
-    expect(entity).toContain('play-cover-orb')
-    expect(entity).toContain('flashStyle')
-    expect(playlist).toContain('play-cover-trigger')
-    expect(playlist).toContain('play-cover-orb')
-    expect(playlist).toContain('flashStyle')
+    expect(coverPlayButton).toContain('play-cover-trigger')
+    expect(coverPlayButton).toContain('play-cover-orb')
+    expect(coverPlayButton).toContain('usePressFlash')
+    expect(coverPlayButton).toContain("trigger('cover-play')")
+    expect(coverPlayButton).toContain('flashStyle')
+
+    for (const source of [entity, playlist]) {
+      expect(source).toContain("import CoverPlayButton from '../player/CoverPlayButton'")
+      expect(source).toContain('<CoverPlayButton')
+      expect(source).not.toContain('play-cover-trigger')
+      expect(source).not.toContain('flashStyle')
+    }
   })
 
   it('reduced-motion 下覆盖父按钮 hover/active/focus 缩放与内圆 group-* 缩放', async () => {

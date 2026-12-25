@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo } from 'react'
-import { ChevronLeft, ChevronRight, Disc3, Play, RefreshCw, Search, X } from 'lucide-react'
-import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../../config/themes'
+import { ChevronLeft, ChevronRight, Disc3, RefreshCw, Search, X } from 'lucide-react'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
-import { usePressFlash } from '../../hooks/usePressFlash'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
 import { cn } from '../../utils/cn'
 import { pickPlayAllStartSong } from '../../utils/playAll'
@@ -16,6 +15,7 @@ import SongList from '../SongList'
 import Tooltip from '../Tooltip'
 import NowPlayingButton from '../NowPlayingButton'
 import PlayAllButton from '../PlayAllButton'
+import CoverPlayButton from '../player/CoverPlayButton'
 import { CoverArt } from './AlbumCovers'
 import type { Song } from '../../types'
 
@@ -100,7 +100,6 @@ function EntityDetail({
   onLocateHandled,
 }: DetailProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const { flashClass, flashStyle, trigger } = usePressFlash()
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
@@ -225,60 +224,28 @@ function EntityDetail({
 
       {/* 信息头 */}
       <div className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0">
-        <Tooltip
-          label={eyebrow === '专辑' ? '点击封面随机播放整张专辑' : '点击封面随机播放全部歌曲'}
-          side="bottom"
-          align="left"
+        <CoverPlayButton
+          tooltipLabel={
+            eyebrow === '专辑' ? '点击封面随机播放整张专辑' : '点击封面随机播放全部歌曲'
+          }
+          ariaLabel={`播放${eyebrow} ${title}（封面）`}
+          onPlay={handlePlayAll}
+          disabled={sortedItems.length === 0}
+          onContextMenu={onAvatarContextMenu}
+          shapeClassName={coverShapeClass}
         >
-          <button
-            type="button"
-            onClick={() => {
-              trigger('cover-play')
-              handlePlayAll()
-            }}
-            disabled={sortedItems.length === 0}
-            aria-label={`播放${eyebrow} ${title}（封面）`}
-            onContextMenu={onAvatarContextMenu}
-            data-context-hint={onAvatarContextMenu ? 'true' : undefined}
+          <CoverArt
+            song={coverSong}
+            fallbackIcon={fallbackIcon}
+            artistName={artistName}
+            customCoverSongPath={customCoverSongPath}
+            eager
             className={cn(
-              'play-cover-trigger group relative flex-shrink-0 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.035] active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100',
+              'w-32 h-32 sm:w-40 sm:h-40 border border-[color:var(--hairline)] shadow-[0_20px_44px_-20px_rgba(0,0,0,0.85)]',
               coverShapeClass
             )}
-          >
-            <CoverArt
-              song={coverSong}
-              fallbackIcon={fallbackIcon}
-              artistName={artistName}
-              customCoverSongPath={customCoverSongPath}
-              eager
-              className={cn(
-                'w-32 h-32 sm:w-40 sm:h-40 border border-[color:var(--hairline)] shadow-[0_20px_44px_-20px_rgba(0,0,0,0.85)]',
-                coverShapeClass
-              )}
-            />
-            <span
-              aria-hidden="true"
-              className={cn(
-                'pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors duration-300 group-hover:bg-black/30 group-focus-visible:bg-black/30 group-active:bg-black/40',
-                coverShapeClass
-              )}
-            >
-              <span
-                className={cn(
-                  'play-cover-orb flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full opacity-0 shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-[1.04] group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-[1.04] group-focus-visible:opacity-100 group-active:scale-[0.88]',
-                  flashClass('cover-play')
-                )}
-                style={{
-                  backgroundColor: primaryColor,
-                  color: getOnPrimary(primaryColor),
-                  ...flashStyle,
-                }}
-              >
-                <Play size={20} fill="currentColor" className="translate-x-[1px]" />
-              </span>
-            </span>
-          </button>
-        </Tooltip>
+          />
+        </CoverPlayButton>
         <div className="min-w-0 flex-1 pb-0.5">
           <h2
             className="text-[24px] sm:text-[30px] font-bold text-white leading-tight tracking-[-0.02em] line-clamp-2 break-words"

@@ -1059,6 +1059,55 @@ describe('playerStore - 队列变更撤销旧 gapless 准备（#211）', () => {
     const newCalls = mockApi.prepareNextSong.mock.calls.slice(before)
     expect(newCalls.some(([p]) => p === null)).toBe(true)
   })
+
+  it('addToQueueNext 插入新下一首：取消旧准备并按插入歌曲重新 prepare', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3')]
+    await playQueue(songs, 0)
+    const before = mockApi.prepareNextSong.mock.calls.length
+
+    usePlayQueueStore.getState().addToQueueNext(song('3', '/c.mp3'))
+
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(before)
+    })
+    const newCalls = mockApi.prepareNextSong.mock.calls.slice(before)
+    expect(newCalls.some(([p]) => p === null)).toBe(true)
+    expect(newCalls.some(([p]) => p === '/c.mp3')).toBe(true)
+    const seqs = newCalls.map(([, seq]) => seq as number)
+    for (let i = 1; i < seqs.length; i++) expect(seqs[i]).toBeGreaterThan(seqs[i - 1])
+  })
+
+  it('moveInQueue 移动当前曲：按移动后的索引重新准备下一首', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3'), song('3', '/c.mp3')]
+    await playQueue(songs, 0)
+    const before = mockApi.prepareNextSong.mock.calls.length
+
+    // 当前曲 a 从 0 移到末尾：队列 b, c, a，当前索引 2，下一首回绕到 b
+    usePlayQueueStore.getState().moveInQueue(0, 2)
+    expect(usePlayQueueStore.getState().currentIndex).toBe(2)
+
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(before)
+    })
+    const newCalls = mockApi.prepareNextSong.mock.calls.slice(before)
+    expect(newCalls.some(([p]) => p === null)).toBe(true)
+    expect(newCalls.some(([p]) => p === '/b.mp3')).toBe(true)
+  })
+
+  it('cyclePlayMode 切 list→loop：取消旧准备并准备当前曲循环', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3')]
+    await playQueue(songs, 0)
+    const before = mockApi.prepareNextSong.mock.calls.length
+
+    usePlayQueueStore.getState().cyclePlayMode()
+
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(before)
+    })
+    const newCalls = mockApi.prepareNextSong.mock.calls.slice(before)
+    expect(newCalls.some(([p]) => p === null)).toBe(true)
+    expect(newCalls.some(([p]) => p === '/a.mp3')).toBe(true)
+  })
 })
 
 describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', () => {
@@ -1220,6 +1269,66 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
 
     const st = usePlayerStore.getState()
     expect(st.currentSong?.path).toBe('/b.mp3')
+    expect(st.isPlaying).toBe(true)
+  })
+
+  it('暂停态删除当前曲后窗口内调用 resume：走 playSong 加载新歌，不走 resumeSong', async () => {
+    const songs = [s('1', '/a.mp3'), s('2', '/b.mp3')]
+    await loadAndPause(songs, 0)
+
+    let resolveStop!: () => void
+    const stopPromise = new Promise<void>((r) => {
+      resolveStop = r
+    })
+    mockApi.stopSong.mockReturnValueOnce(stopPromise)
+
+    usePlayQueueStore.getState().removeFromQueue(0)
+    expect(usePlayerStore.getState().currentSong?.path).toBe('/b.mp3')
+    await flush()
+
+    mockApi.playSong.mockClear()
+    mockApi.resumeSong.mockClear()
+    await usePlayerStore.getState().resume()
+
+    expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3')
+    expect(mockApi.resumeSong).not.toHaveBeenCalled()
+
+    resolveStop()
+    await stopPromise
+    await flush()
+    const st = usePlayerStore.getState()
+    expect(st.currentSong?.path).toBe('/b.mp3')
+    expect(st.isPlaying).toBe(true)
+  })
+
+  it('暂停态删除末尾当前曲后立即点播放（不等待旧 stop 发出）：仍加载上一首且旧 stop 不回写', async () => {
+    const songs = [s('1', '/a.mp3'), s('2', '/b.mp3')]
+    await loadAndPause(songs, 1)
+
+    let resolveStop!: () => void
+    const stopPromise = new Promise<void>((r) => {
+      resolveStop = r
+    })
+    mockApi.stopSong.mockReturnValueOnce(stopPromise)
+
+    usePlayQueueStore.getState().removeFromQueue(1)
+    expect(usePlayQueueStore.getState().currentIndex).toBe(0)
+    expect(usePlayerStore.getState().currentSong?.path).toBe('/a.mp3')
+
+    mockApi.playSong.mockClear()
+    mockApi.resumeSong.mockClear()
+    // 不先 flush：模拟用户在旧 stop 请求尚未发出/完成时就点播放
+    await usePlayerStore.getState().togglePlay()
+
+    expect(mockApi.playSong).toHaveBeenCalledWith('/a.mp3')
+    expect(mockApi.resumeSong).not.toHaveBeenCalled()
+
+    await vi.waitFor(() => expect(mockApi.stopSong).toHaveBeenCalledTimes(1))
+    resolveStop()
+    await stopPromise
+    await flush()
+    const st = usePlayerStore.getState()
+    expect(st.currentSong?.path).toBe('/a.mp3')
     expect(st.isPlaying).toBe(true)
   })
 })
