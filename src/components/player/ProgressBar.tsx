@@ -47,6 +47,8 @@ function ProgressBar({
   const isDraggingRef = useRef(false)
   // 按下→松开由 mouseup 统一 seek 一次；紧随其后的 click 事件不应再重复 seek
   const skipNextClickRef = useRef(false)
+  // 仅在鼠标在进度条内松开时保留一次跳过窗口，并在当前事件循环结束后自动失效，避免条外松手残留吞点击
+  const skipClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 拖拽开始时缓存进度条 rect，mousemove 不再逐次触发布局读取；mousemove 按帧合并
   const dragRectRef = useRef<DOMRect | null>(null)
   const dragRafRef = useRef<number | null>(null)
@@ -222,6 +224,10 @@ function ProgressBar({
       // 拖拽/点击松手后的那次 click 已由 mouseup 处理过 seek，避免重复调用
       if (skipNextClickRef.current) {
         skipNextClickRef.current = false
+        if (skipClickTimerRef.current !== null) {
+          clearTimeout(skipClickTimerRef.current)
+          skipClickTimerRef.current = null
+        }
         return
       }
       if (!progressRef.current || duration <= 0) return
@@ -240,6 +246,10 @@ function ProgressBar({
       if (!progressRef.current || duration <= 0) return
 
       skipNextClickRef.current = false
+      if (skipClickTimerRef.current !== null) {
+        clearTimeout(skipClickTimerRef.current)
+        skipClickTimerRef.current = null
+      }
       cancelWheelPending()
       seekRequestIdRef.current += 1
       seekPendingRef.current = false
@@ -350,6 +360,16 @@ function ProgressBar({
     return () => el.removeEventListener('wheel', handler)
   }, [])
 
+  useEffect(
+    () => () => {
+      if (skipClickTimerRef.current !== null) {
+        clearTimeout(skipClickTimerRef.current)
+        skipClickTimerRef.current = null
+      }
+    },
+    []
+  )
+
   useEffect(() => {
     if (!isDragging) return
     const requestFrame = (cb: FrameRequestCallback): number =>
@@ -379,14 +399,30 @@ function ProgressBar({
       }
     }
 
-    const handleMouseUp = () => {
+    const handleMouseUp = (e: MouseEvent) => {
       if (dragRafRef.current !== null) {
         cancelDragFrame(dragRafRef.current)
         flushDrag()
       }
+      if (skipClickTimerRef.current !== null) {
+        clearTimeout(skipClickTimerRef.current)
+        skipClickTimerRef.current = null
+      }
       if (duration > 0) {
         handleSeek(displayTimeRef.current)
-        skipNextClickRef.current = true
+        // 只有松手落在进度条内时，浏览器紧随 mouseup 派发的 click 才会冒泡到进度条；
+        // 条外松手没有这次 click 可消费，不能残留 skip 标记吞掉下一次正常点击
+        const releasedInside =
+          e.target instanceof Node && progressRef.current?.contains(e.target) === true
+        skipNextClickRef.current = releasedInside
+        if (releasedInside) {
+          skipClickTimerRef.current = setTimeout(() => {
+            skipClickTimerRef.current = null
+            skipNextClickRef.current = false
+          }, 0)
+        }
+      } else {
+        skipNextClickRef.current = false
       }
       dragRectRef.current = null
       pendingDragClientXRef.current = null
