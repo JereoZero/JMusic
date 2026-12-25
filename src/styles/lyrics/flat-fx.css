@@ -35,16 +35,15 @@
   animation: lyrics-fx-hero-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* 仅 transform / opacity：去掉大字号上的 blur 过渡，避免样式 2 滚动切行时整行重绘掉帧 */
 @keyframes lyrics-fx-hero-in {
   0% {
     opacity: 0;
     transform: translateY(4px);
-    filter: blur(4px);
   }
   100% {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 }
 

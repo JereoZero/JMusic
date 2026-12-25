@@ -338,3 +338,10 @@ html.platform-windows .lyrics-classic-badge {
     animation: none;
   }
 }
+
+/* 样式4 手动滚动时暂停大面积背景色块动画 */
+[data-lyrics-style='wild']:has([data-lyrics-scrolling='true']) .lyrics-wild-slab,
+[data-lyrics-style='wild']:has([data-lyrics-scrolling='true']) .lyrics-wild-ring,
+[data-lyrics-style='wild']:has([data-lyrics-scrolling='true']) .lyrics-wild-block {
+  animation-play-state: paused;
+}

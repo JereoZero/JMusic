@@ -192,9 +192,12 @@ describe('LyricsView', () => {
     expect(resumeBtn.parentElement).toBe(scrollArea)
 
     fireEvent.click(resumeBtn)
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull()
-    })
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull()
+      },
+      { timeout: 3000 }
+    )
   })
 
   it('滚轮越过边界后停止，橡皮筋回弹到边界位置且仍保持手动浏览态', async () => {
@@ -247,12 +250,20 @@ describe('LyricsView', () => {
     await waitFor(() => expect(translateY()).toBeGreaterThan(400))
 
     const resumeBtn = await screen.findByRole('button', { name: '回到当前播放' })
+    expect(document.querySelector('[data-lyrics-scrolling="true"]')).not.toBeNull()
     fireEvent.click(resumeBtn)
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull()
-    })
-    // 手动偏移归零，位移回到自动定位位置
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull()
+      },
+      { timeout: 3000 }
+    )
+    // 手动偏移归零，位移回到自动定位位置；定位使用带减速过冲的弹簧过渡而非瞬间跳转
     expect(translateY()).toBe(300)
+    await waitFor(() => {
+      expect(content.style.transition).toContain('cubic-bezier(0.2, 1.32, 0.32, 1)')
+    })
+    expect(document.querySelector('[data-lyrics-scrolling="false"]')).not.toBeNull()
   })
 
   it('切歌封面加载中保留上一张封面（不闪空白），取色未完成时保留旧颜色', async () => {
