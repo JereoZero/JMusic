@@ -5,6 +5,10 @@ use tauri::AppHandle;
 
 pub fn init(_app_handle: &AppHandle) {}
 
-pub fn update(_app_handle: &AppHandle, _info: MediaInfo) {}
+pub fn update(_app_handle: &AppHandle, _info: MediaInfo) -> Result<(), String> {
+    Ok(())
+}
 
-pub fn clear(_app_handle: &AppHandle) {}
+pub fn clear(_app_handle: &AppHandle) -> Result<(), String> {
+    Ok(())
+}

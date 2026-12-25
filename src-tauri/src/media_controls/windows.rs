@@ -44,6 +44,12 @@ struct WindowsMedia {
     controls: SystemMediaTransportControls,
     _token: Option<i64>,
     _seek_token: Option<i64>,
+    /// 上一次成功提交的载荷，用于跳过完全重复的更新。
+    last_info: Option<MediaInfo>,
+    /// 上一次解码封面的规范化 base64 载荷（`None` 表示无封面），避免仅进度/状态变化时重复解码。
+    cached_artwork_key: Option<String>,
+    /// 与 `cached_artwork_key` 对应的缩略图引用；解码失败时保持 `None`，重复载荷不再重试。
+    cached_thumbnail: Option<RandomAccessStreamReference>,
 }
 
 // SystemMediaTransportControls 是 agile WinRT 对象，可跨线程调用
@@ -188,32 +194,34 @@ pub fn init(app_handle: &AppHandle) {
             controls,
             _token: Some(token),
             _seek_token: Some(seek_token),
+            last_info: None,
+            cached_artwork_key: None,
+            cached_thumbnail: None,
         })
     })();
 
     match result {
-        Ok(media) => {
-            if let Ok(mut guard) = MEDIA.lock() {
-                *guard = Some(media);
-            }
-        }
+        Ok(media) => match MEDIA.lock() {
+            Ok(mut guard) => *guard = Some(media),
+            Err(_) => tracing::warn!("Windows media controls init failed: MEDIA lock poisoned"),
+        },
         Err(e) => tracing::warn!("Windows media controls init failed: {e}"),
     }
 }
 
-pub fn update(_app_handle: &AppHandle, info: MediaInfo) {
-    let Ok(guard) = MEDIA.lock() else {
-        return;
-    };
-    let Some(media) = guard.as_ref() else {
-        return;
-    };
-    let controls = &media.controls;
-    let result = (|| -> windows::core::Result<()> {
-        if mapping::is_blank(&info.title) {
-            clear_display(controls)?;
-            return Ok(());
-        }
+/// 按需更新 SMTC：仅元信息/封面变化时重建 `DisplayUpdater` 与缩略图，
+/// 仅播放状态或时间线变化时走轻量路径。
+#[allow(clippy::too_many_arguments)]
+fn apply_update(
+    controls: &SystemMediaTransportControls,
+    metadata_changed: bool,
+    playback_changed: bool,
+    timeline_changed: bool,
+    info: &MediaInfo,
+    cached_artwork_key: &mut Option<String>,
+    cached_thumbnail: &mut Option<RandomAccessStreamReference>,
+) -> windows::core::Result<()> {
+    if metadata_changed {
         let updater = controls.DisplayUpdater()?;
         // 先清空上一首的元信息/封面，再写入当前曲目，避免无封面新歌沿用旧缩略图。
         updater.ClearAll()?;
@@ -226,33 +234,110 @@ pub fn update(_app_handle: &AppHandle, info: MediaInfo) {
         if !info.album.is_empty() {
             props.SetAlbumTitle(&HSTRING::from(info.album.as_str()))?;
         }
-        if let Some(artwork_base64) = info.artwork_base64.as_deref() {
-            if let Some(thumbnail) = thumbnail_from_base64(artwork_base64) {
-                updater.SetThumbnail(&thumbnail)?;
+        match info
+            .artwork_base64
+            .as_deref()
+            .and_then(mapping::artwork_payload)
+        {
+            Some(payload) => {
+                let cache_hit = cached_artwork_key.as_deref() == Some(payload);
+                if !cache_hit {
+                    let thumbnail = info
+                        .artwork_base64
+                        .as_deref()
+                        .and_then(thumbnail_from_base64);
+                    *cached_artwork_key = Some(payload.to_string());
+                    *cached_thumbnail = thumbnail;
+                }
+                if let Some(thumbnail) = cached_thumbnail.as_ref() {
+                    updater.SetThumbnail(thumbnail)?;
+                }
+            }
+            None => {
+                *cached_artwork_key = None;
+                *cached_thumbnail = None;
             }
         }
         updater.Update()?;
+    }
+    if metadata_changed || playback_changed {
         controls.SetPlaybackStatus(if info.is_playing {
             MediaPlaybackStatus::Playing
         } else {
             MediaPlaybackStatus::Paused
         })?;
+    }
+    if metadata_changed || timeline_changed {
         apply_timeline(controls, info.duration, info.position)?;
-        Ok(())
-    })();
-    if let Err(e) = result {
-        tracing::debug!("Windows media controls update failed: {e}");
+    }
+    Ok(())
+}
+
+pub fn update(_app_handle: &AppHandle, info: MediaInfo) -> Result<(), String> {
+    let mut guard = MEDIA
+        .lock()
+        .map_err(|_| "Windows media controls lock poisoned".to_string())?;
+    let Some(media) = guard.as_mut() else {
+        return Err("Windows SMTC not initialized".to_string());
+    };
+    if mapping::is_blank(&info.title) {
+        clear_display(&media.controls)
+            .map_err(|e| format!("Windows media controls clear failed: {e}"))?;
+        media.last_info = None;
+        media.cached_artwork_key = None;
+        media.cached_thumbnail = None;
+        return Ok(());
+    }
+    if media
+        .last_info
+        .as_ref()
+        .is_some_and(|prev| mapping::same_now_playing(prev, &info))
+    {
+        return Ok(());
+    }
+    let (metadata_changed, playback_changed, timeline_changed) = match media.last_info.as_ref() {
+        Some(prev) => (
+            !mapping::same_display_metadata(prev, &info),
+            prev.is_playing != info.is_playing,
+            mapping::timeline_ticks(prev.duration, prev.position)
+                != mapping::timeline_ticks(info.duration, info.position),
+        ),
+        None => (true, true, true),
+    };
+    if !metadata_changed && !playback_changed && !timeline_changed {
+        // 差异仅在 100ns ticks 量化精度以下：没有平台侧有效变化，记录载荷避免重复计算。
+        media.last_info = Some(info);
+        return Ok(());
+    }
+    let result = apply_update(
+        &media.controls,
+        metadata_changed,
+        playback_changed,
+        timeline_changed,
+        &info,
+        &mut media.cached_artwork_key,
+        &mut media.cached_thumbnail,
+    );
+    match result {
+        Ok(()) => {
+            media.last_info = Some(info);
+            Ok(())
+        }
+        Err(e) => Err(format!("Windows media controls update failed: {e}")),
     }
 }
 
-pub fn clear(_app_handle: &AppHandle) {
-    let Ok(guard) = MEDIA.lock() else {
-        return;
+pub fn clear(_app_handle: &AppHandle) -> Result<(), String> {
+    let mut guard = MEDIA
+        .lock()
+        .map_err(|_| "Windows media controls lock poisoned".to_string())?;
+    let Some(media) = guard.as_mut() else {
+        return Err("Windows SMTC not initialized".to_string());
     };
-    let Some(media) = guard.as_ref() else {
-        return;
-    };
-    if let Err(e) = clear_display(&media.controls) {
-        tracing::debug!("Windows media controls clear failed: {e}");
-    }
+    clear_display(&media.controls)
+        .map_err(|e| format!("Windows media controls clear failed: {e}"))?;
+    media.last_info = None;
+    media.cached_artwork_key = None;
+    media.cached_thumbnail = None;
+    Ok(())
 }

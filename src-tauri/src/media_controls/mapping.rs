@@ -2,6 +2,8 @@
 //!
 //! 不调用任何系统 Now Playing / SMTC API，可在无音频设备、无权限条件下做单测。
 
+use super::MediaInfo;
+
 /// 字符串是否为空（忽略首尾空白）。
 pub(crate) fn is_blank(s: &str) -> bool {
     s.trim().is_empty()
@@ -20,6 +22,37 @@ pub(crate) fn artwork_payload(artwork_base64: &str) -> Option<&str> {
     } else {
         Some(payload)
     }
+}
+
+/// 两份封面载荷是否等价：都为空，或去掉 data URI 前缀后的 base64 载荷一致。
+fn same_artwork(a: &MediaInfo, b: &MediaInfo) -> bool {
+    let left = a.artwork_base64.as_deref().and_then(artwork_payload);
+    let right = b.artwork_base64.as_deref().and_then(artwork_payload);
+    left == right
+}
+
+/// 展示元信息（标题/歌手/专辑/封面）是否一致。
+///
+/// 平台层用于判断是否需要重建 `DisplayUpdater`（Windows）或 Now Playing 字典（macOS）；
+/// 只有进度/播放状态变化时可跳过高开销的元信息与封面重编码。
+pub(crate) fn same_display_metadata(a: &MediaInfo, b: &MediaInfo) -> bool {
+    a.title == b.title && a.artist == b.artist && a.album == b.album && same_artwork(a, b)
+}
+
+/// 有效时长是否等价（None/0/负数/NaN 都视为无有效时长）。
+pub(crate) fn same_duration(a: &MediaInfo, b: &MediaInfo) -> bool {
+    valid_duration(a.duration) == valid_duration(b.duration)
+}
+
+/// 完整系统媒体控制载荷是否等价（用于跳过完全重复的更新）。
+///
+/// 位置按 `clamp_position` 归一化（负数/NaN 归零），时长按 `valid_duration` 归一化；
+/// 封面按去掉 data URI 前缀后的载荷比较，避免同一张封面因前缀差异重复解码。
+pub(crate) fn same_now_playing(a: &MediaInfo, b: &MediaInfo) -> bool {
+    same_display_metadata(a, b)
+        && same_duration(a, b)
+        && clamp_position(a.position) == clamp_position(b.position)
+        && a.is_playing == b.is_playing
 }
 
 /// 解码 base64 封面；解码失败或字节为空返回 None（不区分错误原因，与原语义一致）。
@@ -189,5 +222,76 @@ mod tests {
         // 负位置归零；超出时长夹到时長末端
         assert_eq!(timeline_ticks(Some(10.0), -2.0), (100_000_000, 0));
         assert_eq!(timeline_ticks(Some(10.0), 99.0), (100_000_000, 100_000_000));
+    }
+
+    fn sample_media() -> MediaInfo {
+        MediaInfo {
+            title: "Song A".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            duration: Some(120.0),
+            position: 12.5,
+            is_playing: true,
+            artwork_base64: Some("QUJD".into()),
+        }
+    }
+
+    #[test]
+    fn same_display_metadata_ignores_playback_and_duration_changes() {
+        let a = sample_media();
+        let mut b = sample_media();
+        b.position = 99.0;
+        b.is_playing = false;
+        b.duration = Some(240.0);
+        assert!(same_display_metadata(&a, &b));
+
+        let mut c = sample_media();
+        c.artist = "Other".into();
+        assert!(!same_display_metadata(&a, &c));
+
+        let mut d = sample_media();
+        d.artwork_base64 = Some("data:image/png;base64,QUJD".into());
+        assert!(same_display_metadata(&a, &d));
+
+        let mut e = sample_media();
+        e.artwork_base64 = Some("REVG".into());
+        assert!(!same_display_metadata(&a, &e));
+    }
+
+    #[test]
+    fn same_duration_normalizes_missing_or_invalid_values() {
+        let mut a = sample_media();
+        let mut b = sample_media();
+        a.duration = Some(0.0);
+        b.duration = None;
+        assert!(same_duration(&a, &b));
+        b.duration = Some(f64::NAN);
+        assert!(same_duration(&a, &b));
+        b.duration = Some(120.0);
+        a.duration = Some(120.0);
+        assert!(same_duration(&a, &b));
+        b.duration = Some(121.0);
+        assert!(!same_duration(&a, &b));
+    }
+
+    #[test]
+    fn same_now_playing_skips_exact_duplicate_payloads() {
+        let a = sample_media();
+        assert!(same_now_playing(&a, &sample_media()));
+
+        let mut b = sample_media();
+        b.artwork_base64 = Some("data:image/png;base64,QUJD".into());
+        assert!(same_now_playing(&a, &b));
+
+        let mut clamped = sample_media();
+        clamped.position = -5.0;
+        let mut zero = sample_media();
+        zero.position = 0.0;
+        assert!(same_now_playing(&clamped, &zero));
+        assert!(!same_now_playing(&a, &zero));
+
+        let mut paused = sample_media();
+        paused.is_playing = false;
+        assert!(!same_now_playing(&a, &paused));
     }
 }

@@ -262,16 +262,61 @@ async fn read_gapless_gain_db(playback_path: &Path, gain_mode: ReplayGainMode) -
 
 // ==================== 系统媒体控制 ====================
 
+/// 记住上一条媒体控制错误：默认 `jlocal=info` 过滤下，首次/变化后的失败用 warn 进日志面板，
+/// 连续相同的失败降为 debug，避免平台未初始化或持续失败时刷屏冲掉其他日志。
+static LAST_MEDIA_CONTROL_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn report_media_control_error(command: &str, error: String) {
+    let repeated = {
+        let mut last = match LAST_MEDIA_CONTROL_ERROR.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let repeated = last.as_deref() == Some(error.as_str());
+        if !repeated {
+            *last = Some(error.clone());
+        }
+        repeated
+    };
+    if repeated {
+        tracing::debug!("{command} failed: {error}");
+    } else {
+        tracing::warn!("{command} failed: {error}");
+    }
+}
+
+fn clear_media_control_error() {
+    if let Ok(mut last) = LAST_MEDIA_CONTROL_ERROR.lock() {
+        *last = None;
+    }
+}
+
 #[tauri::command]
 pub fn update_media_controls(app: AppHandle, info: MediaInfo) -> ApiResponse<()> {
-    media_controls::update(&app, info);
-    ApiResponse::ok(())
+    match media_controls::update(&app, info) {
+        Ok(()) => {
+            clear_media_control_error();
+            ApiResponse::ok(())
+        }
+        Err(error) => {
+            report_media_control_error("update_media_controls", error.clone());
+            ApiResponse::err(error)
+        }
+    }
 }
 
 #[tauri::command]
 pub fn clear_media_controls(app: AppHandle) -> ApiResponse<()> {
-    media_controls::clear(&app);
-    ApiResponse::ok(())
+    match media_controls::clear(&app) {
+        Ok(()) => {
+            clear_media_control_error();
+            ApiResponse::ok(())
+        }
+        Err(error) => {
+            report_media_control_error("clear_media_controls", error.clone());
+            ApiResponse::err(error)
+        }
+    }
 }
 
 /// 同步当前歌曲名到系统托盘与 macOS Dock 菜单的「正在播放」标题项
