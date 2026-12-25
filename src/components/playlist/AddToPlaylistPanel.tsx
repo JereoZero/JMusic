@@ -51,6 +51,7 @@ export default function AddToPlaylistPanel({
   const primaryColor = PRIMARY_COLOR_CSS_VAR
   const playlists = usePlaylistStore((s) => s.playlists)
   const isLoading = usePlaylistStore((s) => s.isLoading)
+  const hasLoaded = usePlaylistStore((s) => s.hasLoaded)
   const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)
   const addSongsToPlaylist = usePlaylistStore((s) => s.addSongsToPlaylist)
   const createPlaylist = usePlaylistStore((s) => s.createPlaylist)
@@ -63,8 +64,9 @@ export default function AddToPlaylistPanel({
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    void fetchPlaylists()
-  }, [fetchPlaylists])
+    // 已成功加载过（含空列表）时直接复用 store，避免每次打开面板都重复请求；首次失败保持未加载，重开时重试
+    if (!hasLoaded) void fetchPlaylists()
+  }, [fetchPlaylists, hasLoaded])
 
   useEffect(() => {
     if (initialCreating) setCreating(true)

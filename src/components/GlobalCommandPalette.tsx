@@ -41,6 +41,8 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
   const songs = useLibraryStore((s) => s.songs)
   const hiddenPaths = useLibraryStore((s) => s.hiddenPaths)
   const playlists = usePlaylistStore((s) => s.playlists)
+  const playlistsLoaded = usePlaylistStore((s) => s.hasLoaded)
+  const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)
 
   useEscapeLayer(open, onClose)
   useBlockingOverlay(open)
@@ -50,10 +52,15 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
     if (!open) return
     setQuery('')
     setActiveIndex(0)
-    void usePlaylistStore.getState().fetchPlaylists()
     const frame = requestAnimationFrame(() => inputRef.current?.focus())
     return () => cancelAnimationFrame(frame)
   }, [open])
+
+  useEffect(() => {
+    // 歌单已成功加载过（含空列表）时直接复用 store；首次失败/缓存清理后在下一次打开或当前打开状态自动拉取
+    if (!open || playlistsLoaded) return
+    void fetchPlaylists()
+  }, [fetchPlaylists, open, playlistsLoaded])
 
   const visibleSongs = useMemo(
     () => songs.filter((song) => !hiddenPaths.has(song.path)),
