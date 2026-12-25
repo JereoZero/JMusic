@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '../../../test/utils'
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
+import { act, render, screen, fireEvent, within } from '../../../test/utils'
 import ThemeColorSection from '../ThemeColorSection'
-import { useThemeStore } from '../../../stores/themeStore'
+import { useThemeStore, getPrimaryColor } from '../../../stores/themeStore'
+import { ensureReadableAccent } from '../../../config/themes'
 
 describe('ThemeColorSection', () => {
   beforeEach(() => {
@@ -44,5 +45,133 @@ describe('ThemeColorSection', () => {
     expect(useThemeStore.getState().currentThemeId).toBe('custom')
     expect(screen.getByRole('dialog', { name: '自由选色主题色取色' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+  })
+})
+
+describe('ThemeColorSection 自由选色拖动（#200）', () => {
+  beforeAll(() => {
+    if (typeof window.PointerEvent === 'undefined') {
+      class PointerEventPolyfill extends MouseEvent {
+        pointerId: number
+        constructor(type: string, params: PointerEventInit = {}) {
+          super(type, params)
+          this.pointerId = params.pointerId ?? 0
+        }
+      }
+      Object.defineProperty(window, 'PointerEvent', {
+        value: PointerEventPolyfill,
+        configurable: true,
+      })
+    }
+  })
+
+  beforeEach(() => {
+    localStorage.clear()
+    document.documentElement.style.removeProperty('--primary-color')
+    useThemeStore.setState({
+      currentThemeId: 'custom',
+      customColor: '#8b5cf6',
+      adaptiveColor: null,
+    })
+  })
+
+  async function openFreePicker() {
+    render(<ThemeColorSection />)
+    fireEvent.click(screen.getByRole('button', { name: '自由选色主题色' }))
+    const dialog = screen.getByRole('dialog', { name: '自由选色主题色取色' })
+    const area = within(dialog).getByRole('slider', { name: '自由选色饱和度与明度' })
+    vi.spyOn(area, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 100,
+      right: 200,
+      bottom: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect)
+    Object.defineProperty(area, 'setPointerCapture', {
+      value: vi.fn(),
+      configurable: true,
+    })
+    Object.defineProperty(area, 'hasPointerCapture', {
+      value: vi.fn(() => true),
+      configurable: true,
+    })
+    localStorage.clear()
+    return { dialog, area }
+  }
+
+  it('拖动色盘只预览根变量，不写 store/localStorage，松手才提交一次', async () => {
+    const { dialog, area } = await openFreePicker()
+    const hexInput = within(dialog).getByRole('textbox', {
+      name: '自由选色色号',
+    }) as HTMLInputElement
+
+    fireEvent.pointerDown(area, { pointerId: 7, clientX: 40, clientY: 30 })
+    const previewHex = hexInput.value.toLowerCase()
+    expect(previewHex).not.toBe('#8b5cf6')
+    expect(useThemeStore.getState().customColor).toBe('#8b5cf6')
+    expect(localStorage.getItem('theme-storage')).toBeNull()
+    expect(document.documentElement.style.getPropertyValue('--primary-color')).toBe(
+      ensureReadableAccent(previewHex)
+    )
+
+    fireEvent.pointerMove(area, { pointerId: 7, clientX: 160, clientY: 20 })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    const movedHex = hexInput.value.toLowerCase()
+    expect(movedHex).not.toBe(previewHex)
+    expect(useThemeStore.getState().customColor).toBe('#8b5cf6')
+    expect(localStorage.getItem('theme-storage')).toBeNull()
+
+    fireEvent.pointerUp(area, { pointerId: 7, clientX: 160, clientY: 20 })
+    expect(useThemeStore.getState().customColor).toBe(movedHex)
+    expect(useThemeStore.getState().currentThemeId).toBe('custom')
+    const stored = JSON.parse(localStorage.getItem('theme-storage') || '{}')
+    expect(stored.state.customColor).toBe(movedHex)
+  })
+
+  it('pointercancel 回退草稿并恢复根变量到已提交色', async () => {
+    const { dialog, area } = await openFreePicker()
+    const hexInput = within(dialog).getByRole('textbox', {
+      name: '自由选色色号',
+    }) as HTMLInputElement
+
+    fireEvent.pointerDown(area, { pointerId: 9, clientX: 180, clientY: 80 })
+    expect(hexInput.value.toLowerCase()).not.toBe('#8b5cf6')
+    fireEvent.pointerCancel(area, { pointerId: 9 })
+
+    expect(useThemeStore.getState().customColor).toBe('#8b5cf6')
+    expect(hexInput.value.toLowerCase()).toBe('#8b5cf6')
+    expect(document.documentElement.style.getPropertyValue('--primary-color')).toBe(
+      getPrimaryColor()
+    )
+    expect(localStorage.getItem('theme-storage')).toBeNull()
+  })
+
+  it('色相滑条拖动同样只预览，松手提交', async () => {
+    const { dialog } = await openFreePicker()
+    const hue = within(dialog).getByRole('slider', { name: '自由选色色相' })
+    const hexInput = within(dialog).getByRole('textbox', {
+      name: '自由选色色号',
+    }) as HTMLInputElement
+
+    fireEvent.pointerDown(hue, { pointerId: 3 })
+    fireEvent.change(hue, { target: { value: '120' } })
+    const previewHex = hexInput.value.toLowerCase()
+    expect(useThemeStore.getState().customColor).toBe('#8b5cf6')
+    expect(localStorage.getItem('theme-storage')).toBeNull()
+    expect(document.documentElement.style.getPropertyValue('--primary-color')).toBe(
+      ensureReadableAccent(previewHex)
+    )
+
+    fireEvent.pointerUp(hue, { pointerId: 3 })
+    expect(useThemeStore.getState().customColor).toBe(previewHex)
+    expect(JSON.parse(localStorage.getItem('theme-storage') || '{}').state.customColor).toBe(
+      previewHex
+    )
   })
 })

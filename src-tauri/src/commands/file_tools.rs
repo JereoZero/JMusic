@@ -122,7 +122,7 @@ fn spawn_reveal(path: &Path) -> Result<(), String> {
             .arg(path)
             .spawn()
             .map_err(|e| format!("无法在访达中显示: {e}"))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "windows")]

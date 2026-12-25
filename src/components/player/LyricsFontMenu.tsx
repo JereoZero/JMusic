@@ -1,6 +1,7 @@
 import type { CSSProperties, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronUp, Maximize2, Minimize2, Minus, Plus } from 'lucide-react'
+import Tooltip from '../Tooltip'
 import { cn } from '../../utils/cn'
 import { getOnPrimary } from '../../config/themes'
 import {
@@ -99,31 +100,36 @@ export default function LyricsFontMenu({
               {IMMERSIVE_STYLE_OPTIONS.map((option) => {
                 const active = immersiveStyle === option.value
                 return (
-                  <button
+                  <Tooltip
                     key={option.value}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={active}
-                    aria-label={`切换歌词样式 ${option.label}`}
-                    title={`切换歌词样式 ${option.label}`}
-                    onClick={() => onChangeStyle(option.value)}
-                    className={cn(
-                      'm3-state gravity-press-soft flex h-7 w-7 items-center justify-center whitespace-nowrap rounded-full p-0 text-[11px] font-semibold transition-colors duration-150',
-                      active
-                        ? 'text-white'
-                        : 'bg-white/[0.06] text-white/68 hover:bg-white/[0.12] hover:text-white'
-                    )}
-                    style={
-                      active
-                        ? {
-                            backgroundColor: playBg,
-                            color: getOnPrimary(playBg),
-                          }
-                        : undefined
-                    }
+                    label={`切换歌词样式 ${option.label}`}
+                    side="top"
+                    className="contents"
                   >
-                    {option.label}
-                  </button>
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      aria-label={`切换歌词样式 ${option.label}`}
+                      onClick={() => onChangeStyle(option.value)}
+                      className={cn(
+                        'm3-state gravity-press-soft flex h-7 w-7 items-center justify-center whitespace-nowrap rounded-full p-0 text-[11px] font-semibold transition-colors duration-150',
+                        active
+                          ? 'text-white'
+                          : 'bg-white/[0.06] text-white/68 hover:bg-white/[0.12] hover:text-white'
+                      )}
+                      style={
+                        active
+                          ? {
+                              backgroundColor: playBg,
+                              color: getOnPrimary(playBg),
+                            }
+                          : undefined
+                      }
+                    >
+                      {option.label}
+                    </button>
+                  </Tooltip>
                 )
               })}
             </div>
@@ -160,15 +166,17 @@ export default function LyricsFontMenu({
         </div>
       </div>
       <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => onChangeFontSize(lyricFontSize - 2)}
-          disabled={lyricFontSize <= MIN_LYRIC_FONT_SIZE}
-          className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
-          aria-label="减小歌词字号"
-        >
-          <Minus size={13} />
-        </button>
+        <Tooltip label="减小歌词字号" side="top" className="contents">
+          <button
+            type="button"
+            onClick={() => onChangeFontSize(lyricFontSize - 2)}
+            disabled={lyricFontSize <= MIN_LYRIC_FONT_SIZE}
+            className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            aria-label="减小歌词字号"
+          >
+            <Minus size={13} />
+          </button>
+        </Tooltip>
         <input
           type="range"
           min={MIN_LYRIC_FONT_SIZE}
@@ -181,15 +189,17 @@ export default function LyricsFontMenu({
           aria-label="歌词字号"
           aria-valuetext={`${lyricFontSize}px`}
         />
-        <button
-          type="button"
-          onClick={() => onChangeFontSize(lyricFontSize + 2)}
-          disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
-          className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
-          aria-label="增大歌词字号"
-        >
-          <Plus size={13} />
-        </button>
+        <Tooltip label="增大歌词字号" side="top" className="contents">
+          <button
+            type="button"
+            onClick={() => onChangeFontSize(lyricFontSize + 2)}
+            disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
+            className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            aria-label="增大歌词字号"
+          >
+            <Plus size={13} />
+          </button>
+        </Tooltip>
       </div>
 
       <div className="my-1.5 h-px bg-white/10" />
@@ -200,17 +210,18 @@ export default function LyricsFontMenu({
         </span>
       </div>
       <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs - LYRIC_OFFSET_STEP_MS)}
-          disabled={lyricOffsetMs <= MIN_LYRIC_OFFSET_MS}
-          className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.10] text-[10.5px] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
-          aria-label="歌词提前 0.5 秒"
-          title="提前：歌词整体向上移"
-        >
-          <ChevronUp size={12} />
-          0.5s
-        </button>
+        <Tooltip label="提前：歌词整体向上移" side="top" className="contents">
+          <button
+            type="button"
+            onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs - LYRIC_OFFSET_STEP_MS)}
+            disabled={lyricOffsetMs <= MIN_LYRIC_OFFSET_MS}
+            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.10] text-[10.5px] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            aria-label="歌词提前 0.5 秒"
+          >
+            <ChevronUp size={12} />
+            0.5s
+          </button>
+        </Tooltip>
         <button
           type="button"
           onClick={() => changeLyricOffsetMs(songPath, 0)}
@@ -220,17 +231,18 @@ export default function LyricsFontMenu({
         >
           归零
         </button>
-        <button
-          type="button"
-          onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs + LYRIC_OFFSET_STEP_MS)}
-          disabled={lyricOffsetMs >= MAX_LYRIC_OFFSET_MS}
-          className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.10] text-[10.5px] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
-          aria-label="歌词延后 0.5 秒"
-          title="延后：歌词整体向下移"
-        >
-          <ChevronDown size={12} />
-          0.5s
-        </button>
+        <Tooltip label="延后：歌词整体向下移" side="top" className="contents">
+          <button
+            type="button"
+            onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs + LYRIC_OFFSET_STEP_MS)}
+            disabled={lyricOffsetMs >= MAX_LYRIC_OFFSET_MS}
+            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.10] text-[10.5px] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            aria-label="歌词延后 0.5 秒"
+          >
+            <ChevronDown size={12} />
+            0.5s
+          </button>
+        </Tooltip>
       </div>
     </div>,
     document.body

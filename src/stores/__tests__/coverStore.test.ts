@@ -7,9 +7,25 @@ import {
   initCoverStore,
   clearCoverStoreCache,
   reloadCurrentCover,
+  NULL_COLORS,
 } from '../coverStore'
-import { clearCoverCache } from '../../hooks/useSongCover'
+import { clearCoverCache, getCachedCover } from '../../hooks/useSongCover'
+import type { AlbumColors } from '../../utils/coverColors'
 import type { Song } from '../../types'
+
+const systemArtworkSpy = vi.hoisted(() => vi.fn())
+const extractColorsSpy = vi.hoisted(() => vi.fn())
+
+vi.mock('../playerStore', async () => {
+  const actual = await vi.importActual<typeof import('../playerStore')>('../playerStore')
+  return { ...actual, setSystemMediaArtwork: systemArtworkSpy }
+})
+
+vi.mock('../../utils/coverColors', async () => {
+  const actual =
+    await vi.importActual<typeof import('../../utils/coverColors')>('../../utils/coverColors')
+  return { ...actual, extractColors: extractColorsSpy }
+})
 
 vi.mock('../../api', () => ({
   default: {
@@ -31,12 +47,28 @@ const makeSong = (id: string): Song => ({
   created_at: '2026-01-01T00:00:00Z',
 })
 
+const COLOR_OLD: AlbumColors = {
+  lyrics: '#111111',
+  playerBar: '#222222',
+  main: '#333333',
+  sidebar: '#444444',
+  accent: '#555555',
+}
+const COLOR_NEW: AlbumColors = {
+  lyrics: '#666666',
+  playerBar: '#777777',
+  main: '#888888',
+  sidebar: '#999999',
+  accent: '#aaaaaa',
+}
+
 describe('coverStore 切歌封面过渡', () => {
   beforeEach(() => {
     usePlayerStore.setState({ currentSong: null })
     clearCoverStoreCache()
     clearCoverCache()
     vi.clearAllMocks()
+    extractColorsSpy.mockResolvedValue(COLOR_NEW)
     initCoverStore()
   })
 
@@ -107,5 +139,126 @@ describe('coverStore 切歌封面过渡', () => {
     expect(useCoverStore.getState().cover).toBeNull()
     reloadCurrentCover()
     await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-a'))
+  })
+
+  it('clear 时在途的 large/xlarge 旧封面晚到：不写 state、缓存或系统封面', async () => {
+    let resolveLarge: ((value: string | null) => void) | null = null
+    let resolveXlarge: ((value: string | null) => void) | null = null
+    vi.mocked(api.getSongCoverLarge).mockImplementationOnce(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveLarge = resolve
+        })
+    )
+    vi.mocked(api.getSongCoverXLarge).mockImplementationOnce(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveXlarge = resolve
+        })
+    )
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('a') })
+    })
+    await waitFor(() => expect(resolveLarge).not.toBeNull())
+
+    act(() => clearCoverStoreCache())
+
+    act(() => resolveLarge?.('cover-old-large'))
+    act(() => resolveXlarge?.('cover-old-xl'))
+    await waitFor(() => expect(api.getSongCoverLarge).toHaveBeenCalledTimes(1))
+
+    expect(useCoverStore.getState().cover).toBeNull()
+    expect(useCoverStore.getState().xlargeCover).toBeNull()
+    expect(getCachedCover('/music/a.mp3', 'large')).toBeUndefined()
+    expect(getCachedCover('/music/a.mp3', 'xlarge')).toBeUndefined()
+    expect(systemArtworkSpy).not.toHaveBeenCalledWith('/music/a.mp3', 'cover-old-large')
+    expect(systemArtworkSpy).not.toHaveBeenCalledWith('/music/a.mp3', 'cover-old-xl')
+  })
+
+  it('clear 时在途的取色旧结果晚到：不写 colors/colorsPath/colorCache', async () => {
+    let resolveColors: ((value: AlbumColors) => void) | null = null
+    vi.mocked(api.getSongCoverLarge).mockResolvedValue('cover-a')
+    extractColorsSpy.mockImplementationOnce(
+      () =>
+        new Promise<AlbumColors>((resolve) => {
+          resolveColors = resolve
+        })
+    )
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('a') })
+    })
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-a'))
+    await waitFor(() => expect(resolveColors).not.toBeNull())
+
+    act(() => clearCoverStoreCache())
+    act(() => resolveColors?.(COLOR_OLD))
+    await waitFor(() => expect(extractColorsSpy).toHaveBeenCalledTimes(1))
+
+    expect(useCoverStore.getState().colorsPath).toBeNull()
+    expect(useCoverStore.getState().colors).toEqual(NULL_COLORS)
+  })
+
+  it('clear → reload 同 path：旧代际晚到结果不覆盖新代际结果', async () => {
+    let resolveOld: ((value: string | null) => void) | null = null
+    let resolveNew: ((value: string | null) => void) | null = null
+    vi.mocked(api.getSongCoverLarge)
+      .mockImplementationOnce(
+        () =>
+          new Promise<string | null>((resolve) => {
+            resolveOld = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<string | null>((resolve) => {
+            resolveNew = resolve
+          })
+      )
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('a') })
+    })
+    await waitFor(() => expect(resolveOld).not.toBeNull())
+
+    act(() => clearCoverStoreCache())
+    reloadCurrentCover()
+    await waitFor(() => expect(resolveNew).not.toBeNull())
+
+    act(() => resolveOld?.('cover-old'))
+    act(() => resolveNew?.('cover-new'))
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-new'))
+  })
+
+  it('旧代际取色不污染新代际 colorCache：reload 后重新取色', async () => {
+    vi.mocked(api.getSongCoverLarge).mockResolvedValue('cover-a')
+    extractColorsSpy.mockResolvedValueOnce(COLOR_OLD)
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('a') })
+    })
+    await waitFor(() => expect(useCoverStore.getState().colorsPath).toBe('/music/a.mp3'))
+
+    act(() => clearCoverStoreCache())
+    reloadCurrentCover()
+    // 旧色未入缓存：新代际重新走了一次 extractColors
+    await waitFor(() => expect(extractColorsSpy).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(useCoverStore.getState().colors).toEqual(COLOR_NEW))
+  })
+
+  it('同一首歌重复进入订阅不重复请求；缓存命中不再发 IPC', async () => {
+    vi.mocked(api.getSongCoverLarge).mockResolvedValue('cover-a')
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('a') })
+    })
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-a'))
+
+    const calls = vi.mocked(api.getSongCoverLarge).mock.calls.length
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('a') })
+    })
+    expect(vi.mocked(api.getSongCoverLarge)).toHaveBeenCalledTimes(calls)
   })
 })

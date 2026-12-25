@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, createEvent, act } from '../../test/utils'
 import MiniPlayerView, { MINI_EXIT_HINT_DELAY_MS, MINI_TITLE_TIP_DELAY_MS } from '../MiniPlayerView'
+import { HOVER_HINT_SHOW_DELAY_MS } from '../../components/Tooltip'
 import { useMiniQueueStore } from '../../stores/miniQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useLibraryStore } from '../../stores/libraryStore'
@@ -274,39 +275,53 @@ describe('MiniPlayerView', () => {
     })
 
     it('底部控制与顶部按钮统一使用 Tooltip，不再出现原生 title，且同区域提示方向一致', () => {
-      render(<MiniPlayerView onExit={() => {}} />)
+      vi.useFakeTimers()
+      try {
+        render(<MiniPlayerView onExit={() => {}} />)
 
-      const modeBtn = screen.getByRole('button', { name: '顺序播放' })
-      const prevBtn = screen.getByRole('button', { name: '上一首' })
-      const exitBtn = screen.getByRole('button', { name: '返回正常模式' })
-      expect(screen.queryByRole('button', { name: '歌词' })).not.toBeInTheDocument()
-      for (const btn of [modeBtn, prevBtn, exitBtn]) {
-        expect(btn).not.toHaveAttribute('title')
+        const modeBtn = screen.getByRole('button', { name: '顺序播放' })
+        const prevBtn = screen.getByRole('button', { name: '上一首' })
+        const exitBtn = screen.getByRole('button', { name: '返回正常模式' })
+        expect(screen.queryByRole('button', { name: '歌词' })).not.toBeInTheDocument()
+        for (const btn of [modeBtn, prevBtn, exitBtn]) {
+          expect(btn).not.toHaveAttribute('title')
+        }
+
+        fireEvent.mouseEnter(modeBtn)
+        act(() => {
+          vi.advanceTimersByTime(HOVER_HINT_SHOW_DELAY_MS)
+        })
+        const modeTip = screen
+          .getAllByRole('tooltip')
+          .find((el) => el.textContent === '顺序播放') as HTMLElement
+        expect(modeTip.className).toContain('opacity-100')
+        fireEvent.mouseLeave(modeBtn)
+
+        fireEvent.mouseEnter(prevBtn)
+        act(() => {
+          vi.advanceTimersByTime(HOVER_HINT_SHOW_DELAY_MS)
+        })
+        const prevTip = screen
+          .getAllByRole('tooltip')
+          .find((el) => el.textContent === '上一首') as HTMLElement
+        expect(prevTip.className).toContain('opacity-100')
+        expect(prevTip.style.transform).toBe(modeTip.style.transform)
+        fireEvent.mouseLeave(prevBtn)
+
+        // 顶部只剩下返回主界面按钮，提示沿用右对齐不挤压
+        fireEvent.mouseEnter(exitBtn)
+        act(() => {
+          vi.advanceTimersByTime(HOVER_HINT_SHOW_DELAY_MS)
+        })
+        const exitTip = screen
+          .getAllByRole('tooltip')
+          .find((el) => el.textContent === '返回正常模式') as HTMLElement
+        expect(exitTip.className).toContain('opacity-100')
+        expect(exitTip.style.transform).toContain('-100%, 0')
+        expect(exitTip.style.transform).not.toBe(modeTip.style.transform)
+      } finally {
+        vi.useRealTimers()
       }
-
-      fireEvent.mouseEnter(modeBtn)
-      const modeTip = screen
-        .getAllByRole('tooltip')
-        .find((el) => el.textContent === '顺序播放') as HTMLElement
-      expect(modeTip.className).toContain('opacity-100')
-      fireEvent.mouseLeave(modeBtn)
-
-      fireEvent.mouseEnter(prevBtn)
-      const prevTip = screen
-        .getAllByRole('tooltip')
-        .find((el) => el.textContent === '上一首') as HTMLElement
-      expect(prevTip.className).toContain('opacity-100')
-      expect(prevTip.style.transform).toBe(modeTip.style.transform)
-      fireEvent.mouseLeave(prevBtn)
-
-      // 顶部只剩下返回主界面按钮，提示沿用右对齐不挤压
-      fireEvent.mouseEnter(exitBtn)
-      const exitTip = screen
-        .getAllByRole('tooltip')
-        .find((el) => el.textContent === '返回正常模式') as HTMLElement
-      expect(exitTip.className).toContain('opacity-100')
-      expect(exitTip.style.transform).toContain('-100%, 0')
-      expect(exitTip.style.transform).not.toBe(modeTip.style.transform)
     })
 
     it('开启歌词后底部控制行保持居中下移并给歌词留出空间', () => {

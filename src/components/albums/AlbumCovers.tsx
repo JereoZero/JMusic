@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { Disc3, Users } from 'lucide-react'
 import { useSongCover } from '../../hooks/useSongCover'
 import { useArtistAvatar } from '../../hooks/useArtistAvatar'
+import { coverDataUrl } from '../../utils/coverImage'
 import { cn } from '../../utils/cn'
 import type { Song } from '../../types'
 import type { Album } from '../../utils/albums'
@@ -62,7 +63,7 @@ export const CoverArt = memo(function CoverArt({
     <div className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
       {image ? (
         <img
-          src={`data:image/jpeg;base64,${image}`}
+          src={coverDataUrl(image) ?? undefined}
           alt=""
           decoding="async"
           className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]"
@@ -102,7 +103,7 @@ export const RailAlbumCover = memo(function RailAlbumCover({
     >
       {cover ? (
         <img
-          src={`data:image/jpeg;base64,${cover}`}
+          src={coverDataUrl(cover) ?? undefined}
           alt=""
           decoding="async"
           className="h-full w-full object-cover"
@@ -145,7 +146,7 @@ export const RailArtistCover = memo(function RailArtistCover({
     >
       {image ? (
         <img
-          src={`data:image/jpeg;base64,${image}`}
+          src={coverDataUrl(image) ?? undefined}
           alt=""
           decoding="async"
           className="h-full w-full object-cover"

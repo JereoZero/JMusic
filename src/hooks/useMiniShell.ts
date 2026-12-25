@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useRef } from 'react'
+import type { AnimationEvent } from 'react'
+import { useMiniTransition } from './useMiniTransition'
+import { useMiniWindow } from './useMiniWindow'
+import { restoreMiniPanels, suspendMiniPanels } from '../stores/miniPanels'
+import { useUiStore } from '../stores/uiStore'
+import { loadMiniPlayerView } from '../app/viewLoaders'
+
+interface MiniShellProps {
+  /** 进入 mini 前收起歌词页（歌词状态由 useViewNavigation 持有） */
+  closeLyrics: () => void
+}
+
+/**
+ * 正常 / mini 双层外壳的状态机与派生渲染标记：复用 useMiniTransition（动画相位）
+ * 与 useMiniWindow（窗口尺寸），负责 mini 面板挂起 / 队列面板关闭、进入 mini 预热、
+ * 退场兜底定时器与正常层入场动画回调。
+ *
+ * 行为与原 App.tsx 保持一致。
+ */
+export function useMiniShell({ closeLyrics }: MiniShellProps) {
+  const {
+    phase: miniPhase,
+    enteringNormal,
+    windowMini,
+    isMiniActive,
+    enterMini,
+    exitMini,
+    cancelToNormal,
+    finishNormalEnter,
+  } = useMiniTransition()
+
+  const miniModeRef = useRef(isMiniActive)
+  miniModeRef.current = isMiniActive
+
+  // 退出 mini 后收起 mini 歌词 / 正在播放列表面板，但保留用户上次的开关记忆；
+  // 下次进入 mini 时由 restoreMiniPanels() 恢复，不再被主界面状态牵制
+  useEffect(() => {
+    if (miniPhase === 'normal') suspendMiniPanels()
+  }, [miniPhase])
+
+  // mini 模式没有底栏与播放队列面板：进入 mini 时一并关闭队列面板（运行时状态）
+  useEffect(() => {
+    if (miniPhase === 'entering-mini' || miniPhase === 'mini') {
+      useUiStore.getState().setQueuePanelOpen(false)
+    }
+  }, [miniPhase])
+
+  // mini 模式：窗口缩成一张专辑图大小，页面背景转透明（圆角外透出桌面）
+  // 传 windowMini 而不是逻辑状态：等旧界面淡出后才缩窗口 / 退出时等 mini 淡出才恢复
+  // miniReady / normalReady 保证 mini 专辑图只在窗口缩好后挂载、正常界面只在窗口恢复后入场
+  const { miniReady, normalReady } = useMiniWindow(windowMini, exitMini)
+
+  // 进场动画结束会回调 finishNormalEnter；动画被跳过 / 页面不可见时用定时器兜底，避免状态卡住
+  useEffect(() => {
+    if (!enteringNormal || !normalReady) return
+    const timer = window.setTimeout(() => finishNormalEnter(), 900)
+    return () => window.clearTimeout(timer)
+  }, [enteringNormal, normalReady, finishNormalEnter])
+
+  // 点击 Logo：进入 / 退出 mini 模式。进入时收起歌词页，避免两张卡片叠在主内容区。
+  const handleToggleMini = useCallback(() => {
+    if (miniModeRef.current) {
+      exitMini()
+      return
+    }
+    closeLyrics()
+    useUiStore.getState().setQueuePanelOpen(false)
+    restoreMiniPanels()
+    // 先把 MiniPlayerView 的懒加载 chunk 预热起来，配合 160ms 淡出窗口期隐藏首次加载耗时
+    void loadMiniPlayerView().catch(() => {})
+    enterMini()
+  }, [enterMini, exitMini, closeLyrics])
+
+  // mini 模式下双击专辑封面：只退出，不做进入
+  const handleExitMini = useCallback(() => {
+    exitMini()
+  }, [exitMini])
+
+  // mini 层只在窗口真的缩成正方形后挂载：避免先以旧大窗口尺寸显示超大专辑图再突然缩小
+  const inMiniPhase = miniPhase === 'mini' || miniPhase === 'exiting-mini'
+  const showMiniLayer = inMiniPhase && miniReady
+  // 正常层一回到 normal 阶段就先挂载：窗口还在恢复尺寸 / 正常界面 chunk 还在渲染时先以 hidden 预热，
+  // 避免旧实现等 normalReady 后才整页挂载导致的「黑一下 + 卡一下」；恢复完成再淡入。
+  const showNormalShell = !inMiniPhase
+  const normalShellPreparing = enteringNormal && !normalReady
+
+  const normalShellMotion =
+    miniPhase === 'entering-mini'
+      ? 'mode-fade-out'
+      : normalShellPreparing
+        ? 'mode-enter-preparing'
+        : enteringNormal
+          ? 'mode-enter-normal'
+          : ''
+
+  const handleNormalShellAnimationEnd = (event: AnimationEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget && event.animationName === 'normal-mode-enter') {
+      finishNormalEnter()
+    }
+  }
+
+  return {
+    miniPhase,
+    isMiniActive,
+    enteringNormal,
+    miniReady,
+    normalReady,
+    exitMini,
+    cancelToNormal,
+    handleToggleMini,
+    handleExitMini,
+    showMiniLayer,
+    showNormalShell,
+    normalShellPreparing,
+    normalShellMotion,
+    handleNormalShellAnimationEnd,
+    miniModeRef,
+  }
+}
+
+export type MiniShell = ReturnType<typeof useMiniShell>

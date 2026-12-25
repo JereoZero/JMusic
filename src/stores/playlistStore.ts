@@ -95,15 +95,38 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
   },
 
   addSongsToPlaylist: async (id, paths) => {
+    if (paths.length === 0) return 0
+    const addedPaths: string[] = []
+    const failures: string[] = []
     let added = 0
+
+    // 继续尝试后续分片并汇总：已成功的分片必须落本地状态，失败分片路径不取消隐藏
     for (let i = 0; i < paths.length; i += PLAYLIST_BATCH_CHUNK) {
-      added += await api.addSongsToPlaylist(id, paths.slice(i, i + PLAYLIST_BATCH_CHUNK))
+      const chunk = paths.slice(i, i + PLAYLIST_BATCH_CHUNK)
+      try {
+        const n = await api.addSongsToPlaylist(id, chunk)
+        added += n
+        addedPaths.push(...chunk.slice(0, n))
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : String(error))
+      }
     }
-    log('添加到歌单', `${added} 首`)
-    set((s) => ({ songsVersion: s.songsVersion + 1 }))
-    // 隐藏歌曲一旦加入歌单即自动恢复正常显示（后续任何来源加入歌单都统一走这里）
-    if (added > 0) await useLibraryStore.getState().unhidePathsSilently(paths)
-    void get().fetchPlaylists()
+
+    if (added > 0) {
+      log('添加到歌单', `${added} 首`)
+      set((s) => ({ songsVersion: s.songsVersion + 1 }))
+      // 隐藏歌曲一旦加入歌单即自动恢复正常显示（仅对实际成功加入的路径）
+      if (addedPaths.length > 0) {
+        await useLibraryStore.getState().unhidePathsSilently(addedPaths)
+      }
+      void get().fetchPlaylists()
+    }
+
+    if (failures.length > 0) {
+      const message = `添加到歌单失败：成功 ${added} 首，失败 ${failures.length} 片（${failures.join('；')}）`
+      log('添加到歌单失败', `成功 ${added} 首 / 失败 ${failures.length} 片`, failures.join('；'))
+      throw new Error(message)
+    }
     return added
   },
 
@@ -115,14 +138,34 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
   },
 
   removeSongsFromPlaylist: async (id, paths) => {
+    if (paths.length === 0) return 0
+    const failures: string[] = []
     let removed = 0
+
+    // 继续尝试后续分片并汇总：已成功的分片必须落本地状态
     for (let i = 0; i < paths.length; i += PLAYLIST_BATCH_CHUNK) {
-      removed += await api.removeSongsFromPlaylist(id, paths.slice(i, i + PLAYLIST_BATCH_CHUNK))
+      const chunk = paths.slice(i, i + PLAYLIST_BATCH_CHUNK)
+      try {
+        removed += await api.removeSongsFromPlaylist(id, chunk)
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : String(error))
+      }
     }
-    log('批量移出歌单', `${removed} 首`)
+
     if (removed > 0) {
+      log('批量移出歌单', `${removed} 首`)
       set((s) => ({ songsVersion: s.songsVersion + 1 }))
       void get().fetchPlaylists()
+    }
+
+    if (failures.length > 0) {
+      const message = `移出歌单失败：成功 ${removed} 首，失败 ${failures.length} 片（${failures.join('；')}）`
+      log(
+        '批量移出歌单失败',
+        `成功 ${removed} 首 / 失败 ${failures.length} 片`,
+        failures.join('；')
+      )
+      throw new Error(message)
     }
     return removed
   },

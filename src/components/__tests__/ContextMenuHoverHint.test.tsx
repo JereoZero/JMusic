@@ -32,13 +32,17 @@ describe('ContextMenuHoverHint', () => {
     expect(document.querySelector('[role="tooltip"]')).toBeNull()
 
     act(() => {
-      vi.advanceTimersByTime(420)
+      vi.advanceTimersByTime(350)
     })
     const hint = document.querySelector('[role="tooltip"]') as HTMLElement
     expect(hint).not.toBeNull()
     expect(hint.textContent).toBe('试一下右键')
     expect(hint.style.left).toBe('134px')
     expect(hint.style.top).toBe('98px')
+    // 复用标准 Tooltip 的基类 / 圆角 / 层级，不再保留独立样式
+    expect(hint.className).toContain('app-tooltip')
+    expect(hint.className).toContain('z-[9999]')
+    expect(hint.className).toContain('rounded-[10px]')
 
     fireEvent.pointerDown(blank)
     expect(document.querySelector('[role="tooltip"]')).toBeNull()

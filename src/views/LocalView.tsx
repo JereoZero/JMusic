@@ -10,7 +10,7 @@ import ViewHeader from '../components/ViewHeader'
 import PlayAllButton from '../components/PlayAllButton'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
-import { filterSongs } from '../utils/songUtils'
+import { searchSongs } from '../utils/searchService'
 import { pickPlayAllStartSong } from '../utils/playAll'
 import type { Song } from '../types'
 
@@ -56,7 +56,7 @@ export default function LocalView() {
     [songs, hiddenPaths]
   )
   const filteredSongs = useMemo(
-    () => filterSongs(visibleSongs, searchQuery),
+    () => searchSongs(visibleSongs, searchQuery),
     [visibleSongs, searchQuery]
   )
 

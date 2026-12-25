@@ -18,6 +18,7 @@ import { usePressFlash } from '../hooks/usePressFlash'
 import { anchorFromElement } from '../utils/anchor'
 import Tooltip from './Tooltip'
 import { cn } from '../utils/cn'
+import { toggleSongLike, toggleSongHidden } from '../utils/songActions'
 
 // QueuePanel 是 framer-motion 在首屏的消费者之一，首次打开播放队列才加载；
 // 加载后保持挂载，AnimatePresence 的退出动画依赖组件存活
@@ -45,8 +46,6 @@ export default function PlayerBar({
   const queueCount = usePlayQueueStore((s) => s.queue.length)
 
   // 仅订阅当前歌曲的喜欢/隐藏布尔切片，避免任意歌曲状态变更都触发重渲染
-  const toggleLike = useLibraryStore((s) => s.toggleLike)
-  const toggleHidden = useLibraryStore((s) => s.toggleHidden)
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
   const isHidden = useLibraryStore((s) =>
     currentSong ? s.hiddenPaths.has(currentSong.path) : false
@@ -206,7 +205,7 @@ export default function PlayerBar({
                 // 否则「我喜欢」列表（过滤隐藏歌）里看不到它
                 onClick={() => {
                   trigger('like')
-                  if (currentSong) void toggleLike(currentSong.path, true)
+                  if (currentSong) void toggleSongLike(currentSong.path)
                 }}
                 className={cn('pb-btn p-2 rounded-full', flashClass('like'))}
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
@@ -230,7 +229,7 @@ export default function PlayerBar({
             <button
               onClick={() => {
                 trigger('hide')
-                if (currentSong) void toggleHidden(currentSong.path)
+                if (currentSong) void toggleSongHidden(currentSong.path)
               }}
               className={cn('pb-btn p-2 rounded-full text-zinc-400', flashClass('hide'))}
               aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}

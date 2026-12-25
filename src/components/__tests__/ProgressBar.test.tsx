@@ -87,6 +87,52 @@ describe('ProgressBar', () => {
     expect(slider).toHaveAttribute('aria-valuenow', '11')
   })
 
+  it('旧 seek 的 Promise 晚到结算时不会解锁新滚轮预览或回写旧位置（#249）', async () => {
+    let resolveFirst!: () => void
+    const firstSeek = new Promise<void>((resolve) => {
+      resolveFirst = resolve
+    })
+    const onSeek = vi
+      .fn()
+      .mockReturnValueOnce(firstSeek)
+      .mockImplementationOnce((t: number) => {
+        playerState.currentTime = t
+      })
+
+    render(<ProgressBar duration={100} onSeek={onSeek} />)
+    const slider = screen.getByRole('slider', { name: '播放进度' })
+
+    // 第一次滚轮：200ms 后发起 seek(10.5)，Promise 挂起
+    dispatchWheel(slider, -100)
+    await act(async () => {
+      vi.advanceTimersByTime(200)
+      await Promise.resolve()
+    })
+    expect(onSeek).toHaveBeenCalledTimes(1)
+    expect(onSeek).toHaveBeenNthCalledWith(1, 10.5)
+
+    // 旧 seek 未结算时再次滚动：预览推进到 11，并开启新一轮请求
+    dispatchWheel(slider, -100)
+    expect(slider).toHaveAttribute('aria-valuenow', '11')
+
+    // 旧 Promise 此时才结算：不得解锁 pending，也不得把预览从 11 拽回旧值
+    await act(async () => {
+      resolveFirst()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(slider).toHaveAttribute('aria-valuenow', '11')
+
+    // 新的 200ms 定时器仍正常提交最新目标，只 seek 一次
+    await act(async () => {
+      vi.advanceTimersByTime(200)
+      await Promise.resolve()
+    })
+    expect(onSeek).toHaveBeenCalledTimes(2)
+    expect(onSeek).toHaveBeenNthCalledWith(2, 11)
+    expect(slider).toHaveAttribute('aria-valuenow', '11')
+  })
+
   it('滚轮后立即点击进度条会取消延迟 seek，只按点击位置 seek 一次', async () => {
     const onSeek = vi.fn((t: number) => {
       playerState.currentTime = t

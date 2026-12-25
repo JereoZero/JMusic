@@ -122,7 +122,7 @@ function ViewHeader({
             value={searchValue}
             onChange={(e) => onSearchChange(e.target.value)}
             aria-label={searchAriaLabel}
-            title="支持中文、拼音全拼或首字母搜索"
+            aria-description="支持中文、拼音全拼或首字母搜索"
             className={cn(
               'pl-10 h-10 rounded-full text-[13px] w-64',
               searchValue ? 'pr-9' : 'pr-4',
@@ -135,19 +135,20 @@ function ViewHeader({
             onBlur={handleSearchBlur}
           />
           {searchValue && (
-            <button
-              type="button"
-              aria-label="清空搜索"
-              title="清空搜索"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                onSearchChange('')
-                inputRef.current?.focus()
-              }}
-              className="hit-expand absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
-            >
-              <X size={14} />
-            </button>
+            <Tooltip label="清空搜索" side="bottom" className="contents">
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onSearchChange('')
+                  inputRef.current?.focus()
+                }}
+                className="hit-expand absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+              >
+                <X size={14} />
+              </button>
+            </Tooltip>
           )}
         </div>
       </div>

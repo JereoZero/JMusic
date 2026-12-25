@@ -1,5 +1,5 @@
 import type { Song } from '../types'
-import { matchesSearchFields, prepareSearchQuery } from './pinyinMatch'
+import { searchByQuery, searchSongs } from './searchService'
 
 interface Searchable {
   title: string | null
@@ -7,21 +7,17 @@ interface Searchable {
   album: string | null
 }
 
+/**
+ * 兼容出口：歌曲三字段过滤，行为与 `searchSongs` 完全一致。
+ * 旧调用方（如 HiddenView）继续从本模块导入，无需改动。
+ */
 export function filterSongs(songs: Song[], query: string): Song[] {
-  // 首尾空白不参与匹配：输入框里误敲/为分词键入的首尾空格不应让结果变成 0 首
-  const prepared = prepareSearchQuery(query)
-  if (!prepared) return songs
-
-  return songs.filter((song) =>
-    matchesSearchFields([song.title, song.artist, song.album], prepared)
-  )
+  return searchSongs(songs, query)
 }
 
+/**
+ * 兼容出口：通用 title / artist / album 三字段过滤，行为与 `searchByQuery` 完全一致。
+ */
 export function filterByQuery<T extends Searchable>(items: T[], query: string): T[] {
-  const prepared = prepareSearchQuery(query)
-  if (!prepared) return items
-
-  return items.filter((item) =>
-    matchesSearchFields([item.title, item.artist, item.album], prepared)
-  )
+  return searchByQuery(items, query)
 }

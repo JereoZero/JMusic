@@ -350,13 +350,16 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   toggleLike: async (path: string, unhideWhenLiked = true) => {
     // per-path 串行化：避免乐观更新+回滚在交叉执行时基于错误的当前值回滚
     return mutex(path, async () => {
-      const { likedPaths, hiddenPaths } = get()
-      const newLiked = !likedPaths.has(path)
+      const prev = get()
+      const newLiked = !prev.likedPaths.has(path)
+      const prevLiked = new Set(prev.likedPaths)
+      const prevHidden = new Set(prev.hiddenPaths)
+      const shouldUnhide = unhideWhenLiked && prevHidden.has(path) && newLiked
 
       log('点击喜欢', `${newLiked ? '添加' : '取消'}: ${fileNameFromPath(path)}`)
 
       // 乐观更新：先更新 UI 状态
-      const newLikedPaths = new Set(likedPaths)
+      const newLikedPaths = new Set(prev.likedPaths)
       if (newLiked) {
         newLikedPaths.add(path)
       } else {
@@ -364,11 +367,15 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       }
       set({ likedPaths: newLikedPaths })
 
+      // unhideSong 是否已在后端成功（决定补偿对象与回滚范围）
+      let unhid = false
+
       try {
         // 隐藏歌曲被加入喜欢时同时取消隐藏（仅当它确实处于隐藏状态）
-        if (unhideWhenLiked && hiddenPaths.has(path) && newLiked) {
+        if (shouldUnhide) {
           await api.unhideSong(path)
-          const newHiddenPaths = new Set(hiddenPaths)
+          unhid = true
+          const newHiddenPaths = new Set(prevHidden)
           newHiddenPaths.delete(path)
           set({ hiddenPaths: newHiddenPaths })
           toast.success('已恢复歌曲到本地音乐')
@@ -383,20 +390,29 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
           toast.info('已从喜欢列表移除')
         }
       } catch (error) {
-        // 回滚乐观更新：likedPaths
-        const rollbackPaths = new Set(get().likedPaths)
-        if (newLiked) {
-          rollbackPaths.delete(path)
-        } else {
-          rollbackPaths.add(path)
+        let compensated = false
+        // 补偿：unhide 已在后端成功、toggleLike 失败 → 反向 hideSong 把后端恢复为隐藏，
+        // 使后端回到操作前状态；补偿成功后本地整体回滚即与后端一致。
+        if (unhid) {
+          try {
+            await api.hideSong(path)
+            compensated = true
+          } catch (compError) {
+            const compMsg = compError instanceof Error ? compError.message : '隐藏补偿失败'
+            log('喜欢操作补偿失败', compMsg)
+          }
+          if (!compensated) {
+            // 补偿也失败：后端实际状态不可知，重新拉取以后端为准覆盖本地
+            await Promise.allSettled([get().fetchLikedPaths(), get().fetchHiddenPaths()])
+          }
         }
-        set({ likedPaths: rollbackPaths })
-        // 回滚 hiddenPaths（若已取消隐藏但 toggleLike 失败）
-        if (unhideWhenLiked && hiddenPaths.has(path) && newLiked) {
-          const rollbackHidden = new Set(get().hiddenPaths)
-          rollbackHidden.add(path)
-          set({ hiddenPaths: rollbackHidden })
+
+        // 仅在无需补偿或补偿成功时回滚本地乐观更新；补偿失败后的重同步已覆盖本地
+        if (!unhid || compensated) {
+          set({ likedPaths: prevLiked })
+          if (unhid) set({ hiddenPaths: prevHidden })
         }
+
         const message = error instanceof Error ? error.message : '操作失败'
         log('喜欢操作失败', message)
         toast.error(message)
@@ -407,13 +423,15 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   toggleHidden: async (path: string, shouldRemoveLike: boolean = false) => {
     // per-path 串行化：避免乐观更新+回滚在交叉执行时基于错误的当前值回滚
     return mutex(path, async () => {
-      const { hiddenPaths, likedPaths } = get()
-      const newHidden = !hiddenPaths.has(path)
+      const prev = get()
+      const newHidden = !prev.hiddenPaths.has(path)
+      const prevHidden = new Set(prev.hiddenPaths)
+      const prevLiked = new Set(prev.likedPaths)
 
       log('点击隐藏', `${newHidden ? '隐藏' : '显示'}: ${fileNameFromPath(path)}`)
 
       // 乐观更新：先更新 UI 状态
-      const newHiddenPaths = new Set(hiddenPaths)
+      const newHiddenPaths = new Set(prev.hiddenPaths)
       if (newHidden) {
         newHiddenPaths.add(path)
       } else {
@@ -422,13 +440,16 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       set({ hiddenPaths: newHiddenPaths })
 
       let likeRemoved = false
+      // 是否已发起取消喜欢请求（不论成功与否）：用于失败时判断补偿对象
+      let unlikeAttempted = false
       try {
         if (newHidden) {
           await api.hideSong(path)
           log('后台执行', `hideSong(${path})`)
 
           // 如果需要同时取消喜欢
-          if (shouldRemoveLike && likedPaths.has(path)) {
+          if (shouldRemoveLike && prevLiked.has(path)) {
+            unlikeAttempted = true
             await api.toggleLike(path, false)
             const newLikedPaths = new Set(get().likedPaths)
             newLikedPaths.delete(path)
@@ -454,20 +475,33 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
           toast.success('已恢复歌曲')
         }
       } catch (error) {
-        // 回滚乐观更新：hiddenPaths
-        const rollbackPaths = new Set(get().hiddenPaths)
-        if (newHidden) {
-          rollbackPaths.delete(path)
-        } else {
-          rollbackPaths.add(path)
+        let compensated = false
+        // 补偿：hideSong 已在后端成功、取消喜欢失败 → 反向 toggleLike(true) 把后端恢复为喜欢。
+        // 此时后端仍处于隐藏状态，本地保留隐藏、仅恢复喜欢，避免与后端分叉。
+        if (newHidden && unlikeAttempted) {
+          try {
+            await api.toggleLike(path, true)
+            compensated = true
+          } catch (compError) {
+            const compMsg = compError instanceof Error ? compError.message : '恢复喜欢补偿失败'
+            log('隐藏操作补偿失败', compMsg)
+          }
+          if (!compensated) {
+            // 补偿也失败：后端实际状态不可知，重新拉取以后端为准覆盖本地
+            await Promise.allSettled([get().fetchLikedPaths(), get().fetchHiddenPaths()])
+          }
         }
-        set({ hiddenPaths: rollbackPaths })
-        // 回滚 likedPaths（若已取消喜欢但后续操作失败）
-        if (likeRemoved && likedPaths.has(path)) {
-          const rollbackLiked = new Set(get().likedPaths)
-          rollbackLiked.add(path)
-          set({ likedPaths: rollbackLiked })
+
+        if (compensated) {
+          // 补偿成功：后端 hidden=true、liked=true；本地保留隐藏，恢复原喜欢状态
+          set({ likedPaths: prevLiked })
+        } else if (!(newHidden && unlikeAttempted)) {
+          // hideSong 自身失败 / 取消隐藏失败：后端未变，整体回滚本地
+          set({ hiddenPaths: prevHidden })
+          if (likeRemoved) set({ likedPaths: prevLiked })
         }
+        // 补偿失败分支：重同步已覆盖本地，不再回滚
+
         const message = error instanceof Error ? error.message : '操作失败'
         log('隐藏操作失败', message)
         toast.error(message)

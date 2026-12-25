@@ -1,8 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { EyeOff, ListPlus, Play, Plus } from 'lucide-react'
-import { useEscapeLayer } from '../hooks/useEscapeLayer'
-import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
+import { useAnchoredOverlay } from '../hooks/useAnchoredOverlay'
+import OverlayShell from './OverlayShell'
 import type { Album } from '../utils/albums'
 import { anchorFromElement, type AnchorRect } from '../utils/anchor'
 
@@ -16,6 +14,9 @@ const ITEM_CLASS =
   'm3-state gravity-press-soft w-full flex items-center gap-2.5 px-3 h-9 rounded-full text-[13px] text-left text-zinc-200 hover:text-white'
 
 const SEPARATOR_CLASS = 'my-1 h-px bg-[color:var(--hairline)]'
+
+const MENU_CLASS =
+  'theme-overlay z-[120] w-56 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in'
 
 /**
  * 专辑卡片右键菜单：播放整个专辑 / 添加到播放列表（队列）/ 加入歌单 / 隐藏整张专辑。
@@ -36,41 +37,12 @@ export default function AlbumContextMenu({
   onAddToPlaylist: (album: Album, anchor?: AnchorRect) => void
   onHide: (album: Album) => void
 }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  const surfaceVars = usePlayerBarSurfaceVars()
-
-  useLayoutEffect(() => {
-    if (!menu) {
-      setPosition(null)
-      return
-    }
-    const el = ref.current
-    const width = el?.offsetWidth || 216
-    const height = el?.offsetHeight || 168
-    const left = Math.max(8, Math.min(menu.x, window.innerWidth - width - 8))
-    const top = Math.max(8, Math.min(menu.y, window.innerHeight - height - 8))
-    setPosition({ left, top })
-  }, [menu])
-
-  useEscapeLayer(Boolean(menu), onClose)
-
-  useEffect(() => {
-    if (!menu) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (ref.current?.contains(e.target as Node)) return
-      onClose()
-    }
-    const onDismiss = () => onClose()
-    window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('scroll', onDismiss, true)
-    window.addEventListener('resize', onDismiss)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('scroll', onDismiss, true)
-      window.removeEventListener('resize', onDismiss)
-    }
-  }, [menu, onClose])
+  const { ref, position } = useAnchoredOverlay({
+    open: Boolean(menu),
+    point: menu,
+    onClose,
+    estimate: { width: 216, height: 168 },
+  })
 
   if (!menu) return null
 
@@ -79,20 +51,17 @@ export default function AlbumContextMenu({
     action()
   }
 
-  return createPortal(
-    <div
+  return (
+    <OverlayShell
       ref={ref}
       role="menu"
-      aria-label="专辑操作"
+      ariaLabel="专辑操作"
+      className={MENU_CLASS}
       style={{
-        ...surfaceVars,
-        position: 'fixed',
         left: position?.left ?? menu.x,
         top: position?.top ?? menu.y,
         visibility: position ? 'visible' : 'hidden',
       }}
-      className="theme-overlay z-[120] w-56 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
-      onContextMenu={(e) => e.preventDefault()}
     >
       <button
         type="button"
@@ -131,7 +100,6 @@ export default function AlbumContextMenu({
         <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
         <span>隐藏该专辑的全部歌曲</span>
       </button>
-    </div>,
-    document.body
+    </OverlayShell>
   )
 }

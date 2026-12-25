@@ -20,17 +20,18 @@ export { NULL_COLORS, COLOR_SAMPLE_SIZE } from '../utils/coverColors'
 // 颜色缓存：max 30 → 200，减少频繁切歌时的重新提取
 const colorCache = new LRUCache<string, AlbumColors>({ max: 200 })
 
-async function getColors(songPath: string, coverBase64: string): Promise<AlbumColors> {
+async function getColors(
+  songPath: string,
+  coverBase64: string,
+  isValid: () => boolean
+): Promise<AlbumColors> {
   const result = await mutex(songPath, async () => {
     const cached = colorCache.get(songPath)
     if (cached) return cached
-    try {
-      const colors = await extractColors(coverBase64)
-      colorCache.set(songPath, colors)
-      return colors
-    } catch {
-      return NULL_COLORS
-    }
+    const colors = await extractColors(coverBase64)
+    // 代际已失效（清缓存 / 切歌）：旧结果不写 colorCache，避免污染新代际
+    if (isValid()) colorCache.set(songPath, colors)
+    return colors
   })
   return result ?? NULL_COLORS
 }
@@ -70,15 +71,25 @@ useCoverStore.subscribe((state, prev) => {
 })
 
 let loadingPath: string | null = null
+/**
+ * 封面/取色加载代际：每次 `loadCoverAndColors` 入口递增。clear 或切歌后，
+ * 旧代际在途的封面 / 取色结果一律静默放弃，不回写 state、缓存或系统封面。
+ */
+let coverLoadGeneration = 0
 
 /**
  * 加载指定歌曲的封面和颜色，路径变化时取消旧请求。
- * 内部用 loadingPath 串行化，避免快速切歌时旧请求覆盖新状态。
+ * 内部用 loadingPath + 代际串行化，避免快速切歌时旧请求覆盖新状态。
  */
 async function loadCoverAndColors(path: string | null) {
   // 路径未变则不处理
   if (useCoverStore.getState().path === path) return
+  coverLoadGeneration += 1
+  const generation = coverLoadGeneration
   loadingPath = path
+
+  // 代际未变且仍是当前路径：本次结果才允许回写
+  const isValid = () => coverLoadGeneration === generation && loadingPath === path
 
   if (!path) {
     setSystemMediaArtwork(null, null)
@@ -130,12 +141,11 @@ async function loadCoverAndColors(path: string | null) {
       ? Promise.resolve()
           .then(() => api.getSongCoverXLarge(path))
           .then((xlarge) => {
+            if (!isValid()) return xlarge
             if (xlarge) setCachedCover(path, 'xlarge', xlarge)
-            if (loadingPath === path) {
-              xlargeCover = xlarge
-              useCoverStore.setState({ xlargeCover: xlarge })
-              if (xlarge) setSystemMediaArtwork(path, xlarge)
-            }
+            xlargeCover = xlarge
+            useCoverStore.setState({ xlargeCover: xlarge })
+            if (xlarge) setSystemMediaArtwork(path, xlarge)
             return xlarge
           })
           .catch(() => null)
@@ -151,10 +161,9 @@ async function loadCoverAndColors(path: string | null) {
     } catch {
       cover = null
     }
-    // #5 修复：先入缓存再判断是否丢弃，避免 A→B→A 时重复请求
+    // 代际已失效：旧结果不写缓存 / state / 系统封面，直接放弃
+    if (!isValid()) return
     if (cover) setCachedCover(path, 'large', cover)
-    // 路径已变化，放弃结果（不 setState，但封面已入缓存供下次命中）
-    if (loadingPath !== path) return
     useCoverStore.setState({ cover, isLoading: false })
     // 若 512px 已先到，不要退回 200px 覆盖；否则立即用 200px 让系统小组件先显示专辑图
     setSystemMediaArtwork(path, xlargeCover ?? cover)
@@ -163,10 +172,10 @@ async function loadCoverAndColors(path: string | null) {
 
   // 提取颜色（若未命中缓存）；没有封面时也标记已解析，让展示层可以平滑回到默认底色
   if (cover && !cachedColorsEntry) {
-    const colors = await getColors(path, cover)
-    if (loadingPath !== path) return
+    const colors = await getColors(path, cover, isValid)
+    if (!isValid()) return
     useCoverStore.setState({ colors, colorsPath: path })
-  } else if (!cover && loadingPath === path) {
+  } else if (!cover && isValid()) {
     useCoverStore.setState({ colorsPath: path })
   }
 }
@@ -191,12 +200,16 @@ export function initCoverStore() {
 }
 
 export function clearCoverStoreCache() {
+  // 递增代际并重置 loadingPath：清缓存前发出的旧在途请求随后到达时一律放弃
+  coverLoadGeneration += 1
+  loadingPath = null
   clearCoverCache()
   colorCache.clear()
   // #2 修复：重置 path，否则 loadCoverAndColors 开头的 path===path 检查会跳过重载
   useCoverStore.setState({
     path: null,
     cover: null,
+    xlargeCover: null,
     colors: NULL_COLORS,
     colorsPath: null,
     isLoading: false,

@@ -10,7 +10,7 @@ import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
 import { cn } from '../../utils/cn'
 import { pickPlayAllStartSong } from '../../utils/playAll'
-import { filterByQuery } from '../../utils/songUtils'
+import { searchByQuery } from '../../utils/searchService'
 import { artistKeyOfName, parseArtists } from '../../utils/artists'
 import SongList from '../SongList'
 import Tooltip from '../Tooltip'
@@ -117,7 +117,7 @@ function EntityDetail({
 
   const [searchInput, setSearchInput] = usePersistedSearch(`entity-search:${source}:${sourceKey}`)
   const searchQuery = useDebouncedValue(searchInput, 300)
-  const filteredSongs = useMemo(() => filterByQuery(songs, searchQuery), [songs, searchQuery])
+  const filteredSongs = useMemo(() => searchByQuery(songs, searchQuery), [songs, searchQuery])
 
   useEffect(() => {
     onSearchQueryChange?.(searchQuery)
@@ -200,21 +200,23 @@ function EntityDetail({
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               aria-label={`在${eyebrow}内搜索歌曲`}
-              title="支持中文、拼音全拼或首字母搜索"
+              aria-description="支持中文、拼音全拼或首字母搜索"
               className={cn(
                 'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
                 searchInput ? 'pr-8' : 'pr-3'
               )}
             />
             {searchInput && (
-              <button
-                type="button"
-                aria-label="清空搜索"
-                onClick={() => setSearchInput('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
-              >
-                <X size={12} />
-              </button>
+              <Tooltip label="清空搜索" side="bottom" className="contents">
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  onClick={() => setSearchInput('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+                >
+                  <X size={12} />
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -286,15 +288,16 @@ function EntityDetail({
                         /
                       </span>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onArtistClick(artistKeyOfName(name))}
-                      title={`查看歌手「${name}」`}
-                      aria-label={`查看歌手 ${name}`}
-                      className="rounded-md text-zinc-400 underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 cursor-pointer"
-                    >
-                      {name}
-                    </button>
+                    <Tooltip label={`查看歌手 ${name}`} side="top" className="contents">
+                      <button
+                        type="button"
+                        onClick={() => onArtistClick(artistKeyOfName(name))}
+                        aria-label={`查看歌手 ${name}`}
+                        className="rounded-md text-zinc-400 underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 cursor-pointer"
+                      >
+                        {name}
+                      </button>
+                    </Tooltip>
                   </span>
                 ))}
               </p>
@@ -315,20 +318,25 @@ function EntityDetail({
                 )
               }
               return (
-                <button
+                <Tooltip
                   key={stat.label}
-                  type="button"
-                  onClick={stat.onClick}
-                  aria-label={stat.ariaLabel ?? stat.value}
-                  title={stat.title}
-                  className={cn(
-                    pillClass,
-                    'gap-0.5 pr-2 cursor-pointer transition-[background-color,border-color,color,transform] duration-200 hover:bg-white/[0.12] hover:border-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50'
-                  )}
+                  label={stat.title ?? stat.ariaLabel ?? stat.value}
+                  side="top"
+                  className="contents"
                 >
-                  {stat.value}
-                  <ChevronRight size={12} aria-hidden="true" className="-mr-0.5 opacity-70" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={stat.onClick}
+                    aria-label={stat.ariaLabel ?? stat.value}
+                    className={cn(
+                      pillClass,
+                      'gap-0.5 pr-2 cursor-pointer transition-[background-color,border-color,color,transform] duration-200 hover:bg-white/[0.12] hover:border-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50'
+                    )}
+                  >
+                    {stat.value}
+                    <ChevronRight size={12} aria-hidden="true" className="-mr-0.5 opacity-70" />
+                  </button>
+                </Tooltip>
               )
             })}
             {searchQuery.trim() && (

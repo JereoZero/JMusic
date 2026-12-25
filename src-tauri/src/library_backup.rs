@@ -582,6 +582,27 @@ impl Database {
                 .await?;
         }
 
+        // 歌单封面曲目是逻辑引用（无外键）：迁到新路径，否则封面 JOIN 失效回退首曲。
+        // cover_song_path 无唯一约束，多首/多歌单指向同一路径不构成冲突。
+        sqlx::query(
+            "UPDATE playlists SET cover_song_path = ?, \
+             updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') \
+             WHERE cover_song_path = ?",
+        )
+        .bind(new_path)
+        .bind(old_path)
+        .execute(&mut *tx)
+        .await?;
+
+        // 歌手自定义封面有 FK ON DELETE CASCADE：必须在删除旧 songs 行前把 song_path
+        // 迁到新路径，否则旧行被级联删除、歌手封面映射丢失。artist_key 为主键，不存在
+        // 重复键冲突；song_path 无唯一约束，UPDATE 不会触发 UNIQUE 冲突。
+        sqlx::query("UPDATE artist_covers SET song_path = ? WHERE song_path = ?")
+            .bind(new_path)
+            .bind(old_path)
+            .execute(&mut *tx)
+            .await?;
+
         // hidden_songs 没有外键；若新旧路径都被标记隐藏，保留新路径并删除旧行
         sqlx::query(
             "DELETE FROM hidden_songs WHERE path = ? AND EXISTS (SELECT 1 FROM hidden_songs WHERE path = ?)",
@@ -916,5 +937,78 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("已存在"));
         assert_eq!(db.get_songs().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn relocate_migrates_playlist_cover_and_artist_cover() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::new_test(&dir.path().join("test.db"))
+            .await
+            .unwrap();
+        let old = "/lib/old/song.mp3";
+        let new = "/new/location/song.mp3";
+        db.upsert_songs(&[song("1", old)]).await.unwrap();
+
+        let playlist = db.create_playlist("P").await.unwrap();
+        db.add_songs_to_playlist(&playlist.id, &[old.to_string()])
+            .await
+            .unwrap();
+        db.set_playlist_cover(&playlist.id, Some(old))
+            .await
+            .unwrap();
+        db.set_artist_cover("Artist A", Some(old)).await.unwrap();
+
+        db.relocate_song_path(old, new).await.unwrap();
+
+        // 歌单封面跟随迁移，JOIN 仍能取到新路径（未失效回退首曲）
+        let playlists = db.get_playlists().await.unwrap();
+        assert_eq!(playlists.len(), 1);
+        assert_eq!(playlists[0].cover_path.as_deref(), Some(new));
+
+        // 歌手封面未被 FK CASCADE 删除，且指向新路径
+        let covers = db.get_artist_covers().await.unwrap();
+        assert_eq!(covers.len(), 1);
+        assert_eq!(covers.get("artist a").map(String::as_str), Some(new));
+
+        // 旧路径在封面引用中不再残留
+        let leftover_artist: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM artist_covers WHERE song_path = ?")
+                .bind(old)
+                .fetch_optional(&db.pool)
+                .await
+                .unwrap();
+        assert!(leftover_artist.is_none());
+        let leftover_playlist: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM playlists WHERE cover_song_path = ?")
+                .bind(old)
+                .fetch_optional(&db.pool)
+                .await
+                .unwrap();
+        assert!(leftover_playlist.is_none());
+    }
+
+    #[tokio::test]
+    async fn relocate_keeps_other_artist_cover_and_migrates_existing_mapping() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::new_test(&dir.path().join("test.db"))
+            .await
+            .unwrap();
+        let old1 = "/lib/old/one.mp3";
+        let new1 = "/new/one.mp3";
+        let other = "/lib/other.mp3";
+        db.upsert_songs(&[song("1", old1), song("2", other)])
+            .await
+            .unwrap();
+        // B 已映射到另一首已存在歌曲；A 映射到待迁移歌曲
+        db.set_artist_cover("B", Some(other)).await.unwrap();
+        db.set_artist_cover("A", Some(old1)).await.unwrap();
+
+        db.relocate_song_path(old1, new1).await.unwrap();
+
+        let covers = db.get_artist_covers().await.unwrap();
+        // 原有 B→other 保留；A→old1 迁到 new1；不丢数据、不报唯一冲突
+        assert_eq!(covers.len(), 2);
+        assert_eq!(covers.get("b").map(String::as_str), Some(other));
+        assert_eq!(covers.get("a").map(String::as_str), Some(new1));
     }
 }

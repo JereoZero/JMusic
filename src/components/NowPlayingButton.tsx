@@ -80,7 +80,6 @@ export default function NowPlayingButton({
     <Tooltip
       label={disabled ? '当前没有正在播放的歌曲' : sourceTooltip}
       description={disabled ? undefined : '右键跳转'}
-      descriptionDelay={700}
       side="bottom"
       align="right"
     >

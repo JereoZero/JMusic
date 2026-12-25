@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '../../test/utils'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import MacFullscreenExitHint from '../MacFullscreenExitHint'
 import { MAC_FULLSCREEN_ATTR } from '../../utils/fullscreenExit'
 
@@ -41,9 +41,18 @@ async function flushEffects() {
   })
 }
 
+function movePointer(target: Element, x = 120, y = 28) {
+  const move = new MouseEvent('pointermove', { bubbles: true, clientX: x, clientY: y })
+  Object.defineProperty(move, 'pointerType', { value: 'mouse' })
+  act(() => {
+    target.dispatchEvent(move)
+  })
+}
+
 describe('MacFullscreenExitHint', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.useRealTimers()
     mocks.fullscreen = true
     mocks.isFullscreen.mockImplementation(async () => mocks.fullscreen)
     mocks.setFullscreen.mockImplementation(async (value: boolean) => {
@@ -53,15 +62,28 @@ describe('MacFullscreenExitHint', () => {
     delete document.documentElement.dataset[MAC_FULLSCREEN_ATTR]
   })
 
-  it('全屏时悬停顶栏空白显示「双击退出全屏」，双击调用 setFullscreen(false)', async () => {
+  it('全屏时停在顶栏空白 350ms 后显示「双击退出全屏」，双击调用 setFullscreen(false)', async () => {
     render(<Harness />)
     await flushEffects()
 
     expect(document.documentElement.dataset[MAC_FULLSCREEN_ATTR]).toBe('true')
 
+    vi.useFakeTimers()
     const blank = screen.getByTestId('blank')
-    fireEvent.mouseMove(blank, { clientX: 120, clientY: 28 })
-    expect(screen.getByRole('tooltip')).toHaveTextContent('双击退出全屏')
+    movePointer(blank)
+    // 未到 350ms 不显示
+    act(() => {
+      vi.advanceTimersByTime(349)
+    })
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    const hint = screen.getByRole('tooltip')
+    expect(hint).toHaveTextContent('双击退出全屏')
+    expect(hint.className).toContain('app-tooltip')
+    expect(hint.className).toContain('z-[9999]')
 
     fireEvent.doubleClick(blank, { clientX: 120, clientY: 28 })
     await flushEffects()
@@ -74,13 +96,17 @@ describe('MacFullscreenExitHint', () => {
   it('交互元素和顶栏以外的区域不显示提示，也不触发退出', async () => {
     render(<Harness />)
     await flushEffects()
+    vi.useFakeTimers()
 
     const button = screen.getByTestId('button')
     const outside = screen.getByTestId('outside')
 
-    fireEvent.mouseMove(button, { clientX: 120, clientY: 28 })
-    fireEvent.mouseMove(outside, { clientX: 120, clientY: 28 })
-    fireEvent.mouseMove(screen.getByTestId('blank'), { clientX: 120, clientY: 120 })
+    movePointer(button)
+    movePointer(outside)
+    movePointer(screen.getByTestId('blank'), 120, 120)
+    act(() => {
+      vi.advanceTimersByTime(350)
+    })
 
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
 
@@ -93,8 +119,12 @@ describe('MacFullscreenExitHint', () => {
     mocks.fullscreen = false
     render(<Harness />)
     await flushEffects()
+    vi.useFakeTimers()
 
-    fireEvent.mouseMove(screen.getByTestId('blank'), { clientX: 120, clientY: 28 })
+    movePointer(screen.getByTestId('blank'))
+    act(() => {
+      vi.advanceTimersByTime(350)
+    })
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
 
     fireEvent.doubleClick(screen.getByTestId('blank'), { clientX: 120, clientY: 28 })

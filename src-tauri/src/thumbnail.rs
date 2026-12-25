@@ -55,37 +55,14 @@ fn resize_filter(size: u32) -> image::imageops::FilterType {
     }
 }
 
-/// 缩略图目录（进程内缓存一次解析结果）。
+/// 缩略图目录（进程内缓存解析结果，由共享缓存目录模块持有）。
 ///
 /// 原实现每次调用都做「读环境变量 + `exists()` stat + 可能的 `create_dir_all`」，
 /// 而它在**批量取封面的循环里每张图调一次**（100 张/批 = 100 次重复解析）。
 /// 路径在进程生命周期内不会变（JLOCAL_DATA_DIR 仅启动时有意义），
 /// 故首次解析后直接缓存；缓存失败结果同样缓存，避免每次失败重试 create_dir。
-static THUMBNAILS_DIR: Mutex<Option<Result<PathBuf, String>>> = Mutex::new(None);
-
 fn get_thumbnails_dir() -> Result<PathBuf, String> {
-    if let Ok(mut cache) = THUMBNAILS_DIR.lock() {
-        if let Some(cached) = cache.as_ref() {
-            return cached.clone();
-        }
-        let resolved = resolve_thumbnails_dir();
-        *cache = Some(resolved.clone());
-        return resolved;
-    }
-    // 锁中毒（其他线程 panic）：降级为直接解析，不走缓存但功能正常
-    resolve_thumbnails_dir()
-}
-
-fn resolve_thumbnails_dir() -> Result<PathBuf, String> {
-    // 与封面缓存共用 paths::get_local_data_dir，避免两处各自解析环境变量
-    let thumbnails_dir = crate::paths::get_local_data_dir()?.join("thumbnails");
-
-    if !thumbnails_dir.exists() {
-        fs::create_dir_all(&thumbnails_dir)
-            .map_err(|e| format!("Failed to create thumbnails directory: {}", e))?;
-    }
-
-    Ok(thumbnails_dir)
+    crate::cover_cache_dir::resolve_data_subdir("thumbnails")
 }
 
 fn path_to_hash(path: &str) -> String {

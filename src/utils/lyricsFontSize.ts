@@ -1,3 +1,5 @@
+import { readStorageString } from './storage'
+
 const LYRIC_FONT_SIZE_KEY = 'jlocal:lyrics-font-size'
 const DEFAULT_LYRIC_FONT_SIZE = 24
 const MIN_LYRIC_FONT_SIZE = 16
@@ -11,11 +13,7 @@ export function clampLyricFontSize(size: number): number {
 }
 
 export function readLyricFontSize(): number {
-  try {
-    const raw = localStorage.getItem(LYRIC_FONT_SIZE_KEY)
-    if (!raw) return DEFAULT_LYRIC_FONT_SIZE
-    return clampLyricFontSize(Number(raw))
-  } catch {
-    return DEFAULT_LYRIC_FONT_SIZE
-  }
+  const raw = readStorageString('local', LYRIC_FONT_SIZE_KEY)
+  if (!raw) return DEFAULT_LYRIC_FONT_SIZE
+  return clampLyricFontSize(Number(raw))
 }

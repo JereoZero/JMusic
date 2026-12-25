@@ -96,13 +96,14 @@ fn window_server_metrics(ns_window: *mut AnyObject) -> Option<(f64, f64, bool)> 
     let list = copy_window_info(kCGWindowListOptionIncludingWindow, window_number as u32)?;
     let entry_ptr = *list.get(0)?;
     let entry = unsafe { CFType::wrap_under_get_rule(entry_ptr as *const _) };
-    let info = entry.downcast::<CFDictionary<*const std::ffi::c_void, *const std::ffi::c_void>>()?;
+    let info =
+        entry.downcast::<CFDictionary<*const std::ffi::c_void, *const std::ffi::c_void>>()?;
 
     let bounds_key = CFString::new("kCGWindowBounds");
     let bounds_ptr = *info.find(bounds_key.as_CFTypeRef())?;
     let bounds_obj = unsafe { CFType::wrap_under_get_rule(bounds_ptr as *const _) };
-    let bounds = bounds_obj
-        .downcast::<CFDictionary<*const std::ffi::c_void, *const std::ffi::c_void>>()?;
+    let bounds =
+        bounds_obj.downcast::<CFDictionary<*const std::ffi::c_void, *const std::ffi::c_void>>()?;
 
     let read_f64 = |key: &str| -> Option<f64> {
         let cf_key = CFString::new(key);
@@ -154,13 +155,7 @@ fn window_geometry_matches(ns_window: *mut AnyObject, frame: NSRect) -> bool {
     let Some((width, height, onscreen)) = window_server_metrics(ns_window) else {
         return true;
     };
-    geometry_matches(
-        width,
-        height,
-        onscreen,
-        frame.size.width,
-        frame.size.height,
-    )
+    geometry_matches(width, height, onscreen, frame.size.width, frame.size.height)
 }
 
 fn probe_once(app: &AppHandle) {

@@ -8,7 +8,7 @@ import {
   saveMiniPosition,
   MINI_QUEUE_EXTENT,
   saveMiniSize,
-} from './useMiniWindow'
+} from '../utils/miniWindowGeometry'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import {
   computeMiniResizeFrame,

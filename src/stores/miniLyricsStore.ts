@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { readStorageString, writeStorageString } from '../utils/storage'
 
 /**
  * mini 模式专辑底部歌词的开关。
@@ -10,19 +11,11 @@ import { create } from 'zustand'
 export const MINI_LYRICS_STORAGE_KEY = 'jlocal:mini-lyrics-open'
 
 export function readMiniLyricsPreference(): boolean {
-  try {
-    return localStorage.getItem(MINI_LYRICS_STORAGE_KEY) === 'true'
-  } catch {
-    return false
-  }
+  return readStorageString('local', MINI_LYRICS_STORAGE_KEY) === 'true'
 }
 
 function writeMiniLyricsPreference(open: boolean): void {
-  try {
-    localStorage.setItem(MINI_LYRICS_STORAGE_KEY, open ? 'true' : 'false')
-  } catch {
-    // localStorage 不可用时忽略，仅影响下次进入 mini 的默认开关
-  }
+  writeStorageString('local', MINI_LYRICS_STORAGE_KEY, open ? 'true' : 'false')
 }
 
 interface MiniLyricsState {

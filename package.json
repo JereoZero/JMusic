@@ -1,6 +1,6 @@
 {
   "name": "jlocal",
-  "version": "1.7.3.8",
+  "version": "1.7.8",
   "description": "本地音乐播放器 - Rust + Tauri 2",
   "type": "module",
   "scripts": {
@@ -19,6 +19,9 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\"",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run lint && npm run format:check",
+    "check:workflows": "bash scripts/check-workflows.sh",
+    "check:rust": "bash scripts/check-rust.sh",
+    "check:all": "npm run check && npm run check:workflows && npm run check:rust",
     "gen:types": "node scripts/generate-types.mjs",
     "sync-docs": "bash scripts/sync-docs.sh",
     "version": "npm run sync-docs",

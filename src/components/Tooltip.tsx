@@ -7,19 +7,28 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { isImeComposing } from '../utils/keyboard'
 import { createPortal } from 'react-dom'
 import { cn } from '../utils/cn'
+import {
+  HOVER_HINT_SHOW_DELAY_MS,
+  HOVER_HINT_DESCRIPTION_DELAY_MS,
+  HOVER_HINT_EDGE_GAP,
+  TOOLTIP_GAP,
+  resolveTooltipSide,
+  registerActiveHoverHint,
+  type TooltipSide,
+} from './hoverHintShared'
 
-/** 提示框与触发元素之间的间距（px） */
-const GAP = 6
-/** 提示框与窗口左右边缘的最小留白（px） */
-const EDGE = 8
+export { HOVER_HINT_SHOW_DELAY_MS, HOVER_HINT_DESCRIPTION_DELAY_MS }
 
 type TooltipPosition = { left: number; top: number; transform: string }
 
+const GAP = TOOLTIP_GAP
+
 function computePosition(
   rect: DOMRect,
-  side: 'top' | 'bottom' | 'right' | 'left',
+  side: TooltipSide,
   align: 'left' | 'center' | 'right'
 ): TooltipPosition {
   if (side === 'left') {
@@ -45,33 +54,10 @@ function computePosition(
   return { left, top, transform: `translate(${tx}, ${ty})` }
 }
 
-/**
- * 悬停 / 键盘聚焦时在按钮附近显示的文字提示。
- *
- * 通过 Portal 挂到 document.body、用 fixed 定位并给最高层级：
- * 提示框不会被子元素的 overflow 容器裁切（例如设置页靠近侧栏的提示），
- * 也不会被侧栏、弹层等其他层遮住。
- *
- * `align` 用来处理靠边的情况：提示框比按钮宽时，靠左的用 `left`、靠右的用 `right`。
- */
-export default function Tooltip({
-  label,
-  description,
-  descriptionDelay = 0,
-  delay = 0,
-  children,
-  side = 'top',
-  align = 'center',
-  className,
-  disabled = false,
-}: {
+export interface TooltipProps {
   label: string
-  /** 悬停 / 聚焦后延迟多少毫秒才显示提示；0 表示立即显示 */
-  delay?: number
   /** 悬停时追加显示的第二行说明（例如「随机热播」的解释） */
   description?: string
-  /** description 延迟多少毫秒出现；0 表示与 label 同时出现 */
-  descriptionDelay?: number
   children: ReactNode
   /** top / bottom 使用 align 控制横向对齐；right 使用 align 控制纵向对齐（左=顶边） */
   side?: 'top' | 'bottom' | 'right' | 'left'
@@ -79,13 +65,39 @@ export default function Tooltip({
   className?: string
   /** 禁用悬停提示（仍保留包裹结构，便于子元素在收起/展开间连续过渡） */
   disabled?: boolean
-}) {
+  /** @deprecated 时序已统一为 350ms / 600ms，不再支持调用点自由覆盖；保留仅为兼容旧调用 */
+  delay?: number
+  /** @deprecated 第二行延迟已统一为 600ms，不再支持调用点自由覆盖；保留仅为兼容旧调用 */
+  descriptionDelay?: number
+}
+
+/**
+ * 悬停 / 键盘聚焦时在按钮附近显示的文字提示（标准锚定 Tooltip，唯一入口）。
+ *
+ * 通过 Portal 挂到 document.body、用 fixed 定位并给最高层级：
+ * 提示框不会被子元素的 overflow 容器裁切（例如设置页靠近侧栏的提示），
+ * 也不会被侧栏、弹层等其他层遮住。
+ *
+ * 时序：鼠标悬停 350ms 后显示；键盘聚焦立即显示；鼠标离开 / 失焦立即隐藏。
+ * 同一时间全局只显示一个悬停提示，新提示出现时旧提示立即关闭。
+ */
+export default function Tooltip({
+  label,
+  description,
+  children,
+  side = 'top',
+  align = 'center',
+  className,
+  disabled = false,
+}: TooltipProps) {
   const anchorRef = useRef<HTMLSpanElement>(null)
   const tipRef = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
   const [descriptionVisible, setDescriptionVisible] = useState(false)
   const [position, setPosition] = useState<TooltipPosition | null>(null)
   const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const descriptionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const unregisterActiveRef = useRef<(() => void) | null>(null)
 
   const clearShowTimer = useCallback(() => {
     if (showTimerRef.current !== null) {
@@ -94,52 +106,87 @@ export default function Tooltip({
     }
   }, [])
 
-  const show = useCallback(() => {
-    if (disabled) return
-    clearShowTimer()
-    const reveal = () => {
-      const el = anchorRef.current
-      if (!el) return
-      setPosition(computePosition(el.getBoundingClientRect(), side, align))
-      setDescriptionVisible(false)
-      setOpen(true)
+  const clearDescriptionTimer = useCallback(() => {
+    if (descriptionTimerRef.current !== null) {
+      clearTimeout(descriptionTimerRef.current)
+      descriptionTimerRef.current = null
     }
-    if (delay > 0) {
-      showTimerRef.current = setTimeout(() => {
-        showTimerRef.current = null
-        reveal()
-      }, delay)
-      return
-    }
-    reveal()
-  }, [side, align, delay, clearShowTimer, disabled])
+  }, [])
 
   const hide = useCallback(() => {
     clearShowTimer()
+    clearDescriptionTimer()
+    unregisterActiveRef.current?.()
+    unregisterActiveRef.current = null
     setOpen(false)
     setDescriptionVisible(false)
-  }, [clearShowTimer])
+  }, [clearShowTimer, clearDescriptionTimer])
 
-  useEffect(() => clearShowTimer, [clearShowTimer])
+  const reveal = useCallback(() => {
+    const el = anchorRef.current
+    if (!el) return
+    const anchorRect = el.getBoundingClientRect()
+    // 提示层虽不可见但已挂载，可先量出实际尺寸再决定是否需要翻转方向
+    const tipRect = tipRef.current?.getBoundingClientRect()
+    const resolvedSide = resolveTooltipSide(
+      side,
+      anchorRect,
+      tipRect?.width ?? 0,
+      tipRect?.height ?? 0,
+      window.innerWidth,
+      window.innerHeight
+    )
+    setPosition(computePosition(anchorRect, resolvedSide, align))
+    setDescriptionVisible(false)
+    unregisterActiveRef.current?.()
+    unregisterActiveRef.current = registerActiveHoverHint(hide)
+    setOpen(true)
+  }, [side, align, hide])
+
+  // 鼠标进入：延迟 350ms 再显示；聚焦立即显示（focus 路径直接调用 reveal）
+  const scheduleHoverShow = useCallback(() => {
+    if (disabled) return
+    clearShowTimer()
+    showTimerRef.current = setTimeout(() => {
+      showTimerRef.current = null
+      reveal()
+    }, HOVER_HINT_SHOW_DELAY_MS)
+  }, [disabled, clearShowTimer, reveal])
+
+  const showOnFocus = useCallback(() => {
+    if (disabled) return
+    clearShowTimer()
+    reveal()
+  }, [disabled, clearShowTimer, reveal])
+
+  useEffect(
+    () => () => {
+      clearShowTimer()
+      clearDescriptionTimer()
+      unregisterActiveRef.current?.()
+    },
+    [clearShowTimer, clearDescriptionTimer]
+  )
 
   // 变为禁用时立即收起，避免按钮状态切换后残留悬停提示
   useEffect(() => {
     if (!disabled) return
     clearShowTimer()
+    clearDescriptionTimer()
+    unregisterActiveRef.current?.()
     setOpen(false)
     setDescriptionVisible(false)
-  }, [disabled, clearShowTimer])
+  }, [disabled, clearShowTimer, clearDescriptionTimer])
 
-  // 第二行解释只有在悬停 / 聚焦持续超过 descriptionDelay 后才出现
+  // 第二行说明只有在主提示持续停留超过 600ms 后才出现
   useEffect(() => {
     if (!open || !description) return
-    if (descriptionDelay <= 0) {
-      setDescriptionVisible(true)
-      return
-    }
-    const timer = setTimeout(() => setDescriptionVisible(true), descriptionDelay)
-    return () => clearTimeout(timer)
-  }, [open, description, descriptionDelay])
+    descriptionTimerRef.current = setTimeout(
+      () => setDescriptionVisible(true),
+      HOVER_HINT_DESCRIPTION_DELAY_MS
+    )
+    return () => clearDescriptionTimer()
+  }, [open, description, clearDescriptionTimer])
 
   // 内容渲染后（包括延迟出现的 description）重新量一次实际宽高，把提示框拉回视口内。
   // 窄窗口（如 mini 播放器）里长说明会换行增高，若只在首次打开时校正，第二行出现后会再次被边缘裁切。
@@ -152,25 +199,47 @@ export default function Tooltip({
     if (rect.width === 0 && rect.height === 0) return
     let dx = 0
     let dy = 0
-    if (rect.left < EDGE) dx = EDGE - rect.left
-    else if (rect.right > window.innerWidth - EDGE) dx = window.innerWidth - EDGE - rect.right
-    if (rect.top < EDGE) dy = EDGE - rect.top
-    else if (rect.bottom > window.innerHeight - EDGE) {
-      dy = window.innerHeight - EDGE - rect.bottom
+    if (rect.left < HOVER_HINT_EDGE_GAP) dx = HOVER_HINT_EDGE_GAP - rect.left
+    else if (rect.right > window.innerWidth - HOVER_HINT_EDGE_GAP)
+      dx = window.innerWidth - HOVER_HINT_EDGE_GAP - rect.right
+    if (rect.top < HOVER_HINT_EDGE_GAP) dy = HOVER_HINT_EDGE_GAP - rect.top
+    else if (rect.bottom > window.innerHeight - HOVER_HINT_EDGE_GAP) {
+      dy = window.innerHeight - HOVER_HINT_EDGE_GAP - rect.bottom
     }
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
       setPosition((prev) => (prev ? { ...prev, left: prev.left + dx, top: prev.top + dy } : prev))
     }
   }, [open, position, descriptionVisible])
 
-  // 打开期间页面滚动或窗口缩放会让锚点位移：直接收起，避免提示框悬在旧位置
+  // 打开期间：滚动 / 缩放 / 右键 / 按下 / 滚轮 / Esc / 窗口失焦都直接收起，
+  // 避免提示框悬在旧位置或抢在操作反馈前残留。
   useEffect(() => {
     if (!open) return
-    window.addEventListener('scroll', hide, true)
-    window.addEventListener('resize', hide)
+    const onPointerDown = () => hide()
+    const onWheel = () => hide()
+    const onScroll = () => hide()
+    const onResize = () => hide()
+    const onContextMenu = () => hide()
+    const onBlur = () => hide()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return
+      if (event.key === 'Escape') hide()
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('wheel', onWheel, { passive: true, capture: true })
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onResize)
+    window.addEventListener('contextmenu', onContextMenu, true)
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('keydown', onKeyDown)
     return () => {
-      window.removeEventListener('scroll', hide, true)
-      window.removeEventListener('resize', hide)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('wheel', onWheel, true)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('contextmenu', onContextMenu, true)
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('keydown', onKeyDown)
     }
   }, [open, hide])
 
@@ -184,10 +253,10 @@ export default function Tooltip({
     <span
       ref={anchorRef}
       className={cn('group inline-flex', className)}
-      onMouseEnter={show}
+      onMouseEnter={scheduleHoverShow}
       onMouseLeave={hide}
       onContextMenu={hide}
-      onFocus={show}
+      onFocus={showOnFocus}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hide()
       }}
@@ -205,11 +274,11 @@ export default function Tooltip({
               // 中文逐字挤成竖排；先按 max-content 撑开，再由 useLayoutEffect 夹回视口。
               'pointer-events-none fixed z-[9999]',
               'w-max max-w-[min(22rem,calc(100vw-16px))] whitespace-normal break-words',
-              'rounded-[10px] px-3 py-1.5 leading-snug',
+              'rounded-[10px] px-3 py-2 leading-snug',
               'app-tooltip border',
               'text-[11px] font-medium text-zinc-200',
               'shadow-[0_8px_20px_-8px_rgba(0,0,0,0.8)]',
-              'transition-opacity duration-150',
+              'transition-opacity duration-150 motion-reduce:transition-none',
               open ? 'opacity-100' : 'opacity-0'
             )}
           >

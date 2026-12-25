@@ -17,6 +17,7 @@ import {
 import { MINI_RESIZE_HANDLES, type MiniResizeHandle } from '../utils/miniWindowResize'
 import { useCurrentLyricWindow } from '../hooks/useCurrentLyricLine'
 import { cn } from '../utils/cn'
+import { toggleSongLike } from '../utils/songActions'
 import Tooltip from '../components/Tooltip'
 import MiniLyricsOverlay from '../components/player/MiniLyricsOverlay'
 import MiniProgressBar from '../components/player/MiniProgressBar'
@@ -116,7 +117,6 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const queueIndex = usePlayQueueStore((s) => s.currentIndex)
 
   // 喜欢：与底栏一致，对隐藏歌曲点喜欢时一并取消隐藏（unhideWhenLiked=true）
-  const toggleLike = useLibraryStore((s) => s.toggleLike)
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
   const primaryColor = useThemeStore(selectPrimaryColor)
 
@@ -498,7 +498,6 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             <Tooltip
               label={modeMeta.label}
               description={modeMeta.description}
-              descriptionDelay={500}
               side="top"
               disabled={macWindowInactive}
             >
@@ -574,7 +573,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               <button
                 type="button"
                 onClick={() => {
-                  if (currentSong) void toggleLike(currentSong.path, true)
+                  if (currentSong) void toggleSongLike(currentSong.path)
                 }}
                 className={cn(
                   CONTROL_BTN,

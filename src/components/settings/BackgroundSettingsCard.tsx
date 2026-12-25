@@ -117,7 +117,6 @@ export default function BackgroundSettingsCard() {
         onClick={() => setMode(option.id)}
         aria-pressed={selected}
         aria-label={`主题：${option.groupLabel} · ${option.label}`}
-        title={option.group === 'plane' ? option.description : undefined}
         className={cn(
           'm3-state gravity-press-soft group relative h-full w-full overflow-hidden rounded-[14px] border p-1.5 text-left transition-[border-color,transform] duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
           selected

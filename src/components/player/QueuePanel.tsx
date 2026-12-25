@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useShallow } from 'zustand/shallow'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Trash2, ListMusic, Search } from 'lucide-react'
+import { X, ListMusic } from 'lucide-react'
 import type { Song } from '../../types'
 import { usePlayQueueStore, type QueueSnapshot } from '../../stores/playQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -18,6 +18,10 @@ import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
 import { toast } from 'sonner'
 import { QueueItem, QUEUE_ROW_HEIGHT } from './QueueItem'
 import { QueueMoreMenu } from './QueueMoreMenu'
+import QueueEmptyGuide from './QueueEmptyGuide'
+import QueueNoMatchState from './QueueNoMatchState'
+import QueueFilterBar from './QueueFilterBar'
+import QueueClearButton from './QueueClearButton'
 
 interface QueuePanelProps {
   open: boolean
@@ -63,6 +67,11 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
     if (currentIndex < 0) return -1
     return filteredEntries.findIndex((entry) => entry.index === currentIndex)
   }, [filteredEntries, currentIndex])
+
+  // 菜单操作禁用条件：无当前曲，或已处于队列最后一首/仅剩一首
+  const hasCurrentSong = currentIndex >= 0
+  const disabledClearUpcoming = !hasCurrentSong || currentIndex >= queue.length - 1
+  const disabledKeepCurrentOnly = !hasCurrentSong || queue.length <= 1
 
   const virtualizer = useVirtualizer({
     count: filteredEntries.length,
@@ -165,6 +174,20 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
     showQueueUndo(`已仅保留当前歌曲（移除 ${removed} 首）`, captured)
   }, [captureQueue, showQueueUndo])
 
+  const handleClearQueue = useCallback(async () => {
+    if (
+      await confirmDialog({
+        title: '清空播放队列？',
+        variant: 'danger',
+        confirmText: '清空',
+      })
+    ) {
+      const captured = captureQueue()
+      clearQueue()
+      showQueueUndo('已清空播放队列', captured)
+    }
+  }, [captureQueue, clearQueue, showQueueUndo])
+
   // 稳定引用，避免破坏 QueueItem 的 memo
   const handleAddToPlaylist = useCallback(
     (song: Song, anchorEl: HTMLElement) =>
@@ -222,33 +245,11 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
                   onToggle={() => setMoreOpen((v) => !v)}
                   onClearUpcoming={handleClearUpcoming}
                   onKeepCurrentOnly={handleKeepCurrentOnly}
-                  disabledClearUpcoming={currentIndex < 0 || currentIndex >= queue.length - 1}
-                  disabledKeepCurrentOnly={currentIndex < 0 || queue.length <= 1}
+                  disabledClearUpcoming={disabledClearUpcoming}
+                  disabledKeepCurrentOnly={disabledKeepCurrentOnly}
                 />
               )}
-              {queue.length > 0 && (
-                <Tooltip label="清空队列" align="right">
-                  <button
-                    onClick={async () => {
-                      if (
-                        await confirmDialog({
-                          title: '清空播放队列？',
-                          variant: 'danger',
-                          confirmText: '清空',
-                        })
-                      ) {
-                        const captured = captureQueue()
-                        clearQueue()
-                        showQueueUndo('已清空播放队列', captured)
-                      }
-                    }}
-                    className="m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-red-400"
-                    aria-label="清空队列"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </Tooltip>
-              )}
+              {queue.length > 0 && <QueueClearButton onClear={handleClearQueue} />}
               <Tooltip label="关闭播放队列 (Esc)" align="right">
                 <button
                   onClick={onClose}
@@ -263,32 +264,11 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
 
           {/* 队列筛选 */}
           {queue.length > 0 && (
-            <div className="px-4 pt-3">
-              <div className="relative">
-                <Search
-                  size={14}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
-                />
-                <input
-                  type="text"
-                  value={filterQuery}
-                  onChange={(e) => setFilterQuery(e.target.value)}
-                  placeholder="筛选队列中的歌曲"
-                  aria-label="筛选播放队列"
-                  className="w-full h-9 pl-9 pr-8 rounded-full bg-white/[0.05] border border-[color:var(--hairline)] text-[12px] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-white/25"
-                />
-                {filterQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setFilterQuery('')}
-                    aria-label="清空队列筛选"
-                    className="hit-expand absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
-                  >
-                    <X size={12} />
-                  </button>
-                )}
-              </div>
-            </div>
+            <QueueFilterBar
+              value={filterQuery}
+              onChange={setFilterQuery}
+              onClear={() => setFilterQuery('')}
+            />
           )}
 
           {/* 队列列表：虚拟滚动，不再限制 200 首 */}
@@ -298,32 +278,12 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
             className="flex-1 overflow-y-auto overscroll-contain"
           >
             {queue.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full">
-                <div className="w-14 h-14 rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-2)] flex items-center justify-center text-zinc-500 mb-4">
-                  <ListMusic size={22} />
-                </div>
-                <p className="text-[13px] font-medium text-zinc-300">队列为空</p>
-                <p className="text-[11px] mt-1 text-zinc-600 text-center px-6">
-                  右键歌曲选择「加入播放队列」或「下一首播放」
-                </p>
-                <p className="text-[11px] mt-1 text-zinc-600 text-center px-6">
-                  也可以在歌曲列表使用「加入队列」批量添加
-                </p>
-              </div>
+              <QueueEmptyGuide />
             ) : filteredEntries.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full px-6 text-center">
-                <p className="text-[13px] font-medium text-zinc-300">没有匹配的队列歌曲</p>
-                <p className="text-[11px] mt-1 text-zinc-600">
-                  未找到包含「{filterQuery.trim()}」的歌曲
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setFilterQuery('')}
-                  className="m3-state mt-3 px-4 h-8 rounded-full text-[12px] bg-white/[0.06] text-zinc-200 hover:text-white"
-                >
-                  清空筛选
-                </button>
-              </div>
+              <QueueNoMatchState
+                filterQuery={filterQuery}
+                onClearFilter={() => setFilterQuery('')}
+              />
             ) : (
               <div
                 style={{

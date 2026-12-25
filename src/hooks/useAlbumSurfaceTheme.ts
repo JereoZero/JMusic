@@ -1,6 +1,11 @@
 import { useEffect } from 'react'
 import { colord } from 'colord'
-import { usePlayerBarSurface, DEFAULT_PLAYER_BAR_SURFACE } from './usePlayerBarSurface'
+import { DEFAULT_PLAYER_BAR_SURFACE } from './usePlayerBarSurface'
+import { useAlbumSurfaceBase } from './albumSurfaceChannel'
+import {
+  clearAlbumSurfaceVarsFromRoot,
+  writeAlbumSurfaceVarsToRoot,
+} from '../utils/themeRootWriter'
 
 export interface AlbumSurfaceVars {
   '--surface-0': string
@@ -44,38 +49,23 @@ export function deriveAlbumSurfaceVars(base: string): AlbumSurfaceVars {
   }
 }
 
-// 只写不透明的主题色备与遮罩；--surface-* 由 index.css 的 :root / 主题壳层规则
-// 从 --theme-surface-* 派生，这样 html 上的主题 / 玻璃类也能覆盖传送到 body 的弹层。
-const SURFACE_VAR_KEYS: Array<keyof AlbumSurfaceVars> = [
-  '--scrim',
-  '--scrim-soft',
-  '--theme-surface-0',
-  '--theme-surface-1',
-  '--theme-surface-2',
-  '--theme-surface-3',
-]
-
 /**
  * 把专辑主题色备与遮罩写到 documentElement，覆盖全应用（包括挂在 body 上的 portal 菜单 / 对话框）。
  * --surface-* 由 CSS 按当前主题从 --theme-surface-* 派生；切歌时所有颜色一起平滑过渡，不跳色。
+ *
+ * 颜色基准由全局单例驱动器（`useAlbumSurfaceBase`）提供，写入统一走 themeRootWriter，
+ * 与 ThemeShellSync 的主题类 / dataset 写入收口到同一套入口。
  */
 export function useAlbumSurfaceTheme(duration = 320): void {
-  const base = usePlayerBarSurface(duration)
+  // 基准色由全局单例驱动器提供（整应用一份 RAF），写入统一走 themeRootWriter
+  const base = useAlbumSurfaceBase(duration)
 
   useEffect(() => {
     const vars = deriveAlbumSurfaceVars(base)
-    const root = document.documentElement
-    for (const key of SURFACE_VAR_KEYS) {
-      root.style.setProperty(key, vars[key])
-    }
+    writeAlbumSurfaceVarsToRoot(document.documentElement, vars)
   }, [base])
 
   useEffect(() => {
-    return () => {
-      const root = document.documentElement
-      for (const key of SURFACE_VAR_KEYS) {
-        root.style.removeProperty(key)
-      }
-    }
+    return () => clearAlbumSurfaceVarsFromRoot(document.documentElement)
   }, [])
 }

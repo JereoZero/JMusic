@@ -12,7 +12,41 @@ export interface BriefVersionEntry {
 
 // 发布约定：每次版本更新必须在此数组顶部追加/更新本版本条目，
 // 同步写入用户可见的更新内容；pre-push 钩子会校验当前版本条目是否存在。
+// 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: 'v1.7.8',
+    date: '2026-12-25',
+    changes: [
+      '播放队列正确性：同一文件重复加入或从历史带入时不再产生多条重复队列项；删除、上移下移、随机热播、清空即将播放等操作按正确条目匹配，避免删错、清错或插错',
+      '无缝播放联动：删歌、重排、清空即将播放或切换播放模式后，统一重置后端下一首准备并取消旧的待播项，避免旧的无缝下一首继续播放、新准备被丢弃',
+      '播放竞态修复：解码未完成时暂停可正确落为「加载后暂停」；删除暂停中的当前曲时先停止再重置状态并加操作代际守卫，避免停止未完成时点播放又恢复旧曲、旧停止把播放状态清零',
+      '曲库状态一致性：隐藏曲再喜欢、喜欢曲隐藏等两步操作失败时按最终状态重新同步后端；分片添加 / 移除歌单在部分失败时汇总成功项并刷新列表，避免界面与数据库不一致',
+      '曲库迁移与格式转换：歌曲路径迁移时同步迁移歌单自定义封面与歌手封面关联；转换先写临时文件再原子更名并校验，中断或崩溃不留半截损坏文件，也不会把同名不同源误判为已转换',
+      '封面缓存治理：清除缓存时一并清理在途请求与队列并做代际校验，旧请求返回不会重写缓存、不回写旧封面旧颜色；原图磁盘缓存补充总量预算与淘汰策略，避免无限增长',
+      '兼容与结构：本地持久化偏好入口统一，系统媒体控制与扫描器按模块拆分；界面与播放行为保持兼容，曲库数据与既有设置不受影响',
+    ],
+  },
+  {
+    version: 'v1.7.6',
+    date: '2026-12-25',
+    changes: [
+      '交互提示一致性：统一悬停提示的显示时机、位置与外观，键盘聚焦可立即查看说明；清理按钮与输入框的系统原生提示，避免同类控件出现两套提示方式',
+      '主题与封面体验：主题色和背景表面色的过渡更稳定统一；封面取图、取色与模糊处理走同一套链路，减少切歌与浏览时封面显示不同步、重复加载的问题',
+      '菜单、浮层与列表操作：右键菜单与歌单选择浮层的行为更一致；喜欢、隐藏、加入歌单统一入口，曲库分组与搜索过滤规则统一，减少入口分散带来的操作差异',
+      '歌词浏览与滚动体验：歌词页与四套全屏歌词布局统一播放控制、封面、进度条和操作结构；保留滚轮越界弹性回弹、样式 2/3/4 固定外壳滚动与点击歌词定位，滚动和定位更稳定',
+      '细节与兼容：启动不再弹出「加载完成」通知；本版本以结构统一和体验一致性为主，不引入新功能，曲库数据、播放行为与既有设置保持兼容',
+    ],
+  },
+  {
+    version: 'v1.7.4',
+    date: '2026-12-25',
+    changes: [
+      '播放与歌词流畅度：整理播放队列、歌单页与 mini 窗口的页面结构，降低后续性能优化成本；歌词滚轮引入按帧合并更新，减少高频滚动时的重复渲染与卡顿；补齐相关回归测试并修复设置页测试时序不稳定',
+      '性能问题排查：开发者模式新增效果诊断面板，可逐项关闭毛玻璃、封面模糊、阴影 / 光效 / 滤镜和非必要过渡动画，便于定位切换主题、滚动或动画时的卡顿来源',
+      '功能边界：设置页 Agent 标签与 jlocal-cli 暂时关闭，避免结构大改期间继续维护旧接口；旧实现保留，待 1.8 之后按大版本节奏重新评估',
+    ],
+  },
   {
     version: 'v1.7.3.8',
     date: '2026-12-25',
@@ -1251,6 +1285,39 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.8',
+    date: '2026-12-25',
+    changes: [
+      'Queue correctness: the same file added repeatedly or brought in from history no longer produces duplicate queue entries; removal, move up/down, hot shuffle and clearing upcoming items match the correct entry, avoiding wrong deletes, clears or inserts',
+      'Gapless playback sync: after removing, reordering, clearing upcoming or switching play modes, the backend next-track preparation is reset and the old pending track cancelled, so a stale gapless track does not keep playing and the new preparation is not dropped',
+      'Playback race fixes: pausing while still decoding correctly lands as "paused after load"; removing the paused current track stops first, resets state and adds an operation-generation guard, so a play tap before stop finishes cannot resume the old track and the old stop cannot clear playback state',
+      'Library state consistency: two-step operations such as liking a hidden song or hiding a liked song re-sync the backend to the final state on failure; batched playlist add/remove collects successes and refreshes the list on partial failure, keeping UI and database consistent',
+      'Relocation and conversion: song path relocation migrates playlist custom covers and artist-cover associations; conversion writes a temporary file then atomically renames and validates it, leaving no half-written corrupt file on interrupt, and a same-named different source is not mistaken for already converted',
+      'Cover cache governance: clearing cache also clears in-flight requests and queues with generation checks, so stale responses do not rewrite the cache or write back old covers/colors; the on-disk cover cache adds a total budget and eviction policy to avoid unbounded growth',
+      'Compatibility and structure: local persisted-preference entries are unified, and system media controls and the scanner are split into modules; UI and playback behavior stay compatible, and library data and existing preferences are unaffected',
+    ],
+  },
+  {
+    version: 'v1.7.6',
+    date: '2026-12-25',
+    changes: [
+      'Hover-hint consistency: hover tips now use consistent timing, positioning and appearance, and keyboard focus shows descriptions immediately; native system title tooltips are removed from buttons and inputs so controls no longer present two different hint styles',
+      'Theme and cover experience: theme-color and background surface transitions are more stable and consistent; cover loading, color extraction and blur now follow one shared pipeline, reducing out-of-sync or duplicate cover loading while switching tracks and browsing',
+      'Menus, overlays and list actions: context menus and playlist pickers behave more consistently; like / hide / add-to-playlist share one entry, and library grouping and search-filtering rules are unified to reduce differences between entries',
+      'Lyrics browsing and scrolling: the lyrics page and four full-screen lyrics layouts share playback controls, cover, progress bar and action layout; wheel overscroll bounce, fixed-shell scrolling and click-to-locate in styles 2/3/4 are retained, making scrolling and locating more stable',
+      'Details and compatibility: the startup "loading complete" toast is removed; this version focuses on structure unification and experience consistency with no new features, while keeping library data, playback behavior and existing preferences compatible',
+    ],
+  },
+  {
+    version: 'v1.7.4',
+    date: '2026-12-25',
+    changes: [
+      'Playback and lyrics smoothness: reorganized the queue, playlist and mini-window page structure to lower the cost of later performance work; lyrics-wheel updates are batched per animation frame to reduce repeated rendering and stutter during high-frequency scrolling, with regression tests added and Settings test timing fixed',
+      'Performance diagnostics: a developer-only effect diagnostics panel lets you toggle glass blur, cover blur, shadows/effects/filters and non-essential transitions individually, making it easier to locate performance problems during theme switches, scrolling or animations',
+      'Feature scope: the Settings Agent tab and jlocal-cli build are temporarily disabled so legacy interfaces are not maintained during the structural overhaul; legacy sources remain for reconsideration after 1.8 / major-version transitions',
+    ],
+  },
   {
     version: 'v1.7.3.8',
     date: '2026-12-25',

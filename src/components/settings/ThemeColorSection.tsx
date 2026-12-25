@@ -14,8 +14,10 @@ import {
   type ThemeId,
 } from '../../config/themes'
 import { useBackgroundStore } from '../../stores/backgroundStore'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
+import { useThemeStore, selectPrimaryColor, getPrimaryColor } from '../../stores/themeStore'
 import { cn } from '../../utils/cn'
+import { isImeComposing } from '../../utils/keyboard'
+import { writePrimaryColorToRoot } from '../../utils/themeRootWriter'
 import { SettingCard } from './index'
 import Tooltip from '../Tooltip'
 
@@ -63,6 +65,21 @@ const FREE_PICKER_EST_HEIGHT = 310
 const FREE_COLOR_RAINBOW =
   'conic-gradient(from 210deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7ff, #007aff, #af52de, #ff2d55, #ff3b30)'
 
+function requestFrame(callback: FrameRequestCallback): number {
+  if (typeof window.requestAnimationFrame === 'function') {
+    return window.requestAnimationFrame(callback)
+  }
+  return window.setTimeout(() => callback(performance.now()), 16) as unknown as number
+}
+
+function cancelFrame(id: number): void {
+  if (typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(id)
+  } else {
+    window.clearTimeout(id)
+  }
+}
+
 export default function ThemeColorSection() {
   const currentThemeId = useThemeStore((s) => s.currentThemeId)
   const setTheme = useThemeStore((s) => s.setTheme)
@@ -101,6 +118,16 @@ export default function ThemeColorSection() {
   const freePickerBtnRef = useRef<HTMLButtonElement>(null)
   const freePickerPanelRef = useRef<HTMLDivElement>(null)
   const freeColorAreaRef = useRef<HTMLDivElement>(null)
+  // 自由选色草稿：拖动期间只更新本地草稿与根变量预览，不进 themeStore / localStorage
+  const freeHsvRef = useRef(freeHsv)
+  const freeColorHexRef = useRef(freeColorHex)
+  const freeFrameRef = useRef<number | null>(null)
+  const freePointerPendingRef = useRef<{ x: number; y: number } | null>(null)
+  const freePointerIdRef = useRef<number | null>(null)
+  const freePreviewActiveRef = useRef(false)
+  const freeHueDraggingRef = useRef(false)
+  freeHsvRef.current = freeHsv
+  freeColorHexRef.current = freeColorHex
 
   // 把取色浮层贴在自定义按钮旁边：优先正下方居中，底部空间不够就翻到正上方，左右夹在视口内
   const positionCustomPicker = useCallback(() => {
@@ -181,18 +208,77 @@ export default function ThemeColorSection() {
     if (freePickerOpen) positionFreePicker()
   }, [freePickerOpen, positionFreePicker])
 
+  const cancelFreeFrame = useCallback(() => {
+    if (freeFrameRef.current !== null) {
+      cancelFrame(freeFrameRef.current)
+      freeFrameRef.current = null
+    }
+    freePointerPendingRef.current = null
+  }, [])
+
+  // 预览只直写根变量（与 useTheme 相同口径走 ensureReadableAccent），不触发 store 订阅方重渲染
+  const previewFreeHex = useCallback((hex: string) => {
+    freePreviewActiveRef.current = true
+    writePrimaryColorToRoot(document.documentElement, ensureReadableAccent(hex))
+  }, [])
+
   const applyFreeHsv = useCallback(
-    (next: { h: number; s: number; v: number }) => {
-      const hex = colord({ h: next.h, s: next.s, v: next.v }).toHex()
-      setFreeHsv(next)
+    (next: { h: number; s: number; v: number }, mode: 'preview' | 'commit' = 'commit') => {
+      const normalized = { h: next.h, s: next.s, v: next.v }
+      const hex = colord({ h: normalized.h, s: normalized.s, v: normalized.v }).toHex()
+      freeHsvRef.current = normalized
+      freeColorHexRef.current = hex
+      setFreeHsv(normalized)
       setFreeColorHex(hex)
-      applyCustomThemeColor(hex)
+      if (mode === 'preview') {
+        previewFreeHex(hex)
+      } else {
+        freePreviewActiveRef.current = false
+        applyCustomThemeColor(hex)
+      }
+    },
+    [applyCustomThemeColor, previewFreeHex]
+  )
+
+  const commitFreeHex = useCallback(
+    (hex: string) => {
+      const parsed = colord(hex)
+      if (!parsed.isValid()) return
+      const normalized = parsed.toHex()
+      freeColorHexRef.current = normalized
+      setFreeColorHex(normalized)
+      freePreviewActiveRef.current = false
+      applyCustomThemeColor(normalized)
     },
     [applyCustomThemeColor]
   )
 
+  // 取消拖动（pointercancel / 关闭浮层）：草稿回退到已提交色，并恢复根变量
+  const cancelFreePreview = useCallback(() => {
+    cancelFreeFrame()
+    freeHueDraggingRef.current = false
+    freePointerIdRef.current = null
+    const committed = useThemeStore.getState().customColor || DEFAULT_CUSTOM_COLOR
+    const parsed = colord(committed)
+    const base = parsed.isValid() ? parsed : colord(DEFAULT_CUSTOM_COLOR)
+    const hsv = base.toHsv()
+    const exactHex = base.toHex()
+    const normalized = { h: hsv.h, s: hsv.s, v: hsv.v }
+    freeHsvRef.current = normalized
+    freeColorHexRef.current = exactHex
+    setFreeHsv(normalized)
+    setFreeColorHex(exactHex)
+    if (freePreviewActiveRef.current) {
+      freePreviewActiveRef.current = false
+      writePrimaryColorToRoot(document.documentElement, getPrimaryColor())
+    }
+  }, [cancelFreeFrame])
+
   const handleToggleFreePicker = useCallback(() => {
     if (freePickerOpen) {
+      if (freePreviewActiveRef.current || freePointerIdRef.current !== null) {
+        cancelFreePreview()
+      }
       setFreePickerOpen(false)
       return
     }
@@ -203,28 +289,66 @@ export default function ThemeColorSection() {
     const base = parsed.isValid() ? parsed : colord(DEFAULT_CUSTOM_COLOR)
     const hsv = base.toHsv()
     const exactHex = base.toHex()
-    setFreeHsv({ h: hsv.h, s: hsv.s, v: hsv.v })
+    const normalized = { h: hsv.h, s: hsv.s, v: hsv.v }
+    cancelFreeFrame()
+    freeHsvRef.current = normalized
+    freeColorHexRef.current = exactHex
+    freePreviewActiveRef.current = false
+    setFreeHsv(normalized)
     setFreeColorHex(exactHex)
     applyCustomThemeColor(exactHex)
     positionFreePicker()
     setFreePickerOpen(true)
-  }, [freePickerOpen, applyCustomThemeColor, positionFreePicker])
+  }, [
+    freePickerOpen,
+    applyCustomThemeColor,
+    cancelFreeFrame,
+    cancelFreePreview,
+    positionFreePicker,
+  ])
 
-  const updateFreeFromPointer = useCallback(
+  const resolveFreeHsvFromPointer = useCallback((clientX: number, clientY: number, hue: number) => {
+    const area = freeColorAreaRef.current
+    const rect = area?.getBoundingClientRect()
+    const width = rect && rect.width > 0 ? rect.width : 224
+    const height = rect && rect.height > 0 ? rect.height : 144
+    const left = rect?.left ?? 0
+    const top = rect?.top ?? 0
+    const x = Number.isFinite(clientX) ? Math.max(0, Math.min(width, clientX - left)) : 0
+    const y = Number.isFinite(clientY) ? Math.max(0, Math.min(height, clientY - top)) : 0
+    const s = Math.round((x / width) * 100)
+    const v = Math.round((1 - y / height) * 100)
+    return { h: hue, s, v }
+  }, [])
+
+  // 拖动中每个 pointermove 只记录最新坐标，rAF 合帧更新草稿与根变量预览
+  const scheduleFreePointerPreview = useCallback(
     (clientX: number, clientY: number) => {
-      const area = freeColorAreaRef.current
-      const rect = area?.getBoundingClientRect()
-      const width = rect && rect.width > 0 ? rect.width : 224
-      const height = rect && rect.height > 0 ? rect.height : 144
-      const left = rect?.left ?? 0
-      const top = rect?.top ?? 0
-      const x = Number.isFinite(clientX) ? Math.max(0, Math.min(width, clientX - left)) : 0
-      const y = Number.isFinite(clientY) ? Math.max(0, Math.min(height, clientY - top)) : 0
-      const s = Math.round((x / width) * 100)
-      const v = Math.round((1 - y / height) * 100)
-      applyFreeHsv({ h: freeHsv.h, s, v })
+      freePointerPendingRef.current = { x: clientX, y: clientY }
+      if (freeFrameRef.current !== null) return
+      freeFrameRef.current = requestFrame(() => {
+        freeFrameRef.current = null
+        const pending = freePointerPendingRef.current
+        freePointerPendingRef.current = null
+        if (!pending) return
+        const next = resolveFreeHsvFromPointer(pending.x, pending.y, freeHsvRef.current.h)
+        applyFreeHsv(next, 'preview')
+      })
     },
-    [applyFreeHsv, freeHsv.h]
+    [applyFreeHsv, resolveFreeHsvFromPointer]
+  )
+
+  const finishFreePointerDrag = useCallback(
+    (clientX: number, clientY: number, hue: number) => {
+      cancelFreeFrame()
+      const next = resolveFreeHsvFromPointer(clientX, clientY, hue)
+      const hex = colord({ h: next.h, s: next.s, v: next.v }).toHex()
+      freeHsvRef.current = next
+      freeColorHexRef.current = hex
+      setFreeHsv(next)
+      commitFreeHex(hex)
+    },
+    [cancelFreeFrame, commitFreeHex, resolveFreeHsvFromPointer]
   )
 
   // 取色浮层：点外部 / Esc / 滚动或窗口缩放时关闭，避免 fixed 浮层与按钮错位
@@ -237,6 +361,7 @@ export default function ThemeColorSection() {
       setCustomPickerOpen(false)
     }
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
@@ -266,6 +391,7 @@ export default function ThemeColorSection() {
       setFreePickerOpen(false)
     }
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
@@ -284,6 +410,22 @@ export default function ThemeColorSection() {
       window.removeEventListener('scroll', onViewportChange, true)
     }
   }, [freePickerOpen])
+
+  // 关闭自由选色浮层时清理未完成的 rAF / 拖动，并将未提交的预览根变量恢复到已提交色
+  useEffect(() => {
+    if (freePickerOpen) return
+    if (
+      freePreviewActiveRef.current ||
+      freePointerIdRef.current !== null ||
+      freeHueDraggingRef.current
+    ) {
+      cancelFreePreview()
+    } else {
+      cancelFreeFrame()
+    }
+  }, [freePickerOpen, cancelFreePreview, cancelFreeFrame])
+
+  useEffect(() => () => cancelFreeFrame(), [cancelFreeFrame])
 
   const freeHex = freeColorHex
   const customHexCandidate = customHexDraft.trim().startsWith('#')
@@ -462,15 +604,29 @@ export default function ThemeColorSection() {
                     // jsdom / 旧环境不支持指针捕获时忽略，仍可响应单次点击
                   }
                 }
-                updateFreeFromPointer(e.clientX, e.clientY)
+                cancelFreeFrame()
+                freePointerIdRef.current = e.pointerId
+                const next = resolveFreeHsvFromPointer(e.clientX, e.clientY, freeHsvRef.current.h)
+                applyFreeHsv(next, 'preview')
               }}
               onPointerMove={(e) => {
+                if (freePointerIdRef.current !== e.pointerId) return
                 if (
                   typeof e.currentTarget.hasPointerCapture === 'function' &&
-                  e.currentTarget.hasPointerCapture(e.pointerId)
+                  !e.currentTarget.hasPointerCapture(e.pointerId)
                 ) {
-                  updateFreeFromPointer(e.clientX, e.clientY)
+                  return
                 }
+                scheduleFreePointerPreview(e.clientX, e.clientY)
+              }}
+              onPointerUp={(e) => {
+                if (freePointerIdRef.current !== e.pointerId) return
+                freePointerIdRef.current = null
+                finishFreePointerDrag(e.clientX, e.clientY, freeHsvRef.current.h)
+              }}
+              onPointerCancel={(e) => {
+                if (freePointerIdRef.current !== e.pointerId) return
+                cancelFreePreview()
               }}
             >
               <span
@@ -491,9 +647,28 @@ export default function ThemeColorSection() {
                 step={1}
                 value={Math.round(freeHsv.h)}
                 aria-label="自由选色色相"
+                onPointerDown={() => {
+                  freeHueDraggingRef.current = true
+                }}
                 onChange={(e) => {
                   const h = Number(e.target.value)
-                  applyFreeHsv({ ...freeHsv, h })
+                  applyFreeHsv(
+                    { ...freeHsvRef.current, h },
+                    freeHueDraggingRef.current ? 'preview' : 'commit'
+                  )
+                }}
+                onPointerUp={() => {
+                  if (!freeHueDraggingRef.current) return
+                  freeHueDraggingRef.current = false
+                  commitFreeHex(freeColorHexRef.current)
+                }}
+                onPointerCancel={() => {
+                  if (freeHueDraggingRef.current) cancelFreePreview()
+                }}
+                onBlur={() => {
+                  if (!freeHueDraggingRef.current) return
+                  freeHueDraggingRef.current = false
+                  commitFreeHex(freeColorHexRef.current)
                 }}
                 className="free-color-hue w-full cursor-pointer"
                 style={{
@@ -544,28 +719,32 @@ export default function ThemeColorSection() {
               {CUSTOM_COLOR_PRESETS.map((preset) => {
                 const selected = activeCustomColor === preset.value.toLowerCase()
                 return (
-                  <button
+                  <Tooltip
                     key={preset.value}
-                    type="button"
-                    aria-label={`${preset.name} ${preset.value.toUpperCase()}`}
-                    aria-pressed={selected}
-                    title={`${preset.name} ${preset.value.toUpperCase()}`}
-                    onClick={() => applyCustomThemeColor(preset.value)}
-                    className={cn(
-                      'hit-expand [--hit-expand:3px] flex h-7 w-7 items-center justify-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-115 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
-                      selected && 'ring-2 ring-white ring-offset-2 ring-offset-[#1c1c22]'
-                    )}
-                    style={{ backgroundColor: ensureReadableAccent(preset.value) }}
+                    label={`${preset.name} ${preset.value.toUpperCase()}`}
+                    side="top"
                   >
-                    {selected && (
-                      <Check
-                        size={13}
-                        strokeWidth={3}
-                        style={{ color: getOnPrimary(ensureReadableAccent(preset.value)) }}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </button>
+                    <button
+                      type="button"
+                      aria-label={`${preset.name} ${preset.value.toUpperCase()}`}
+                      aria-pressed={selected}
+                      onClick={() => applyCustomThemeColor(preset.value)}
+                      className={cn(
+                        'hit-expand [--hit-expand:3px] flex h-7 w-7 items-center justify-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-115 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+                        selected && 'ring-2 ring-white ring-offset-2 ring-offset-[#1c1c22]'
+                      )}
+                      style={{ backgroundColor: ensureReadableAccent(preset.value) }}
+                    >
+                      {selected && (
+                        <Check
+                          size={13}
+                          strokeWidth={3}
+                          style={{ color: getOnPrimary(ensureReadableAccent(preset.value)) }}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  </Tooltip>
                 )
               })}
             </div>

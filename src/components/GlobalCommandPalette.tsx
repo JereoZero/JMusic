@@ -1,3 +1,4 @@
+import { isImeComposing } from '../utils/keyboard'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Disc3, ListMusic, Music, Search, User, X } from 'lucide-react'
@@ -7,9 +8,9 @@ import { usePlayerStore } from '../stores/playerStore'
 import { useEntityNavStore } from '../stores/entityNavStore'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { cn } from '../utils/cn'
-import { prepareSearchQuery, matchesSearchFields } from '../utils/pinyinMatch'
-import { groupSongsByAlbum, filterAlbums, type Album } from '../utils/albums'
-import { groupSongsByArtist, filterArtists, type Artist } from '../utils/artists'
+import { prepareSearchQuery } from '../utils/searchService'
+import { buildLibraryIndex, type Album, type Artist } from '../utils/librarySelectors'
+import { searchAlbums, searchArtists, searchByLabel, searchSongs } from '../utils/searchService'
 import type { Song } from '../types'
 import type { PlaylistSummary } from '../types'
 
@@ -53,8 +54,10 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
     () => songs.filter((song) => !hiddenPaths.has(song.path)),
     [songs, hiddenPaths]
   )
-  const allAlbums = useMemo(() => groupSongsByAlbum(visibleSongs), [visibleSongs])
-  const allArtists = useMemo(() => groupSongsByArtist(visibleSongs), [visibleSongs])
+  const { albums: allAlbums, artists: allArtists } = useMemo(
+    () => buildLibraryIndex(visibleSongs),
+    [visibleSongs]
+  )
 
   const trimmedQuery = query.trim()
   const prepared = useMemo(() => prepareSearchQuery(trimmedQuery), [trimmedQuery])
@@ -69,14 +72,13 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
       }
     }
     return {
-      songs: visibleSongs
-        .filter((song) => matchesSearchFields([song.title, song.artist, song.album], prepared))
-        .slice(0, MAX_SONGS),
-      albums: filterAlbums(allAlbums, trimmedQuery).slice(0, MAX_ENTITIES),
-      artists: filterArtists(allArtists, trimmedQuery).slice(0, MAX_ENTITIES),
-      playlists: playlists
-        .filter((playlist) => matchesSearchFields([playlist.name], prepared))
-        .slice(0, MAX_PLAYLISTS),
+      songs: searchSongs(visibleSongs, trimmedQuery).slice(0, MAX_SONGS),
+      albums: searchAlbums(allAlbums, trimmedQuery).slice(0, MAX_ENTITIES),
+      artists: searchArtists(allArtists, trimmedQuery).slice(0, MAX_ENTITIES),
+      playlists: searchByLabel(playlists, trimmedQuery, (playlist) => playlist.name).slice(
+        0,
+        MAX_PLAYLISTS
+      ),
     }
   }, [prepared, trimmedQuery, visibleSongs, allAlbums, allArtists, playlists])
 
@@ -212,6 +214,8 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
               setActiveIndex(0)
             }}
             onKeyDown={(e) => {
+              // 输入法组合期间 Enter/方向键用于确认或切换候选，不能执行结果或移动列表
+              if (isImeComposing(e)) return
               if (e.key === 'ArrowDown') {
                 e.preventDefault()
                 if (flatItems.length > 0) {

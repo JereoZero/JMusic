@@ -587,3 +587,153 @@ describe('playQueueStore - 队列快照与 lastSongPath', () => {
     expect(saved.currentIndex).toBe(0)
   })
 })
+
+describe('playQueueStore - 同 path 重复条目身份', () => {
+  const dupSong = () => createMockSong({ id: 'dup', title: 'Dup', path: '/music/dup.mp3' })
+  const aSong = () => createMockSong({ id: 'a', title: 'A', path: '/music/a.mp3' })
+  const bSong = () => createMockSong({ id: 'b', title: 'B', path: '/music/b.mp3' })
+  const cSong = () => createMockSong({ id: 'c', title: 'C', path: '/music/c.mp3' })
+
+  const paths = (list: Song[]) => list.map((s) => s.path)
+  const countPath = (list: Song[], path: string) => list.filter((s) => s.path === path).length
+
+  beforeEach(() => {
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'local',
+      lastSongPath: null,
+    })
+  })
+
+  it('removeFromQueue 删除中间重复项：只删该项，originalQueue 对应不错位', () => {
+    const a = aSong()
+    const b = bSong()
+    resetQueue([a, dupSong(), dupSong(), dupSong(), b], 0)
+    usePlayQueueStore.getState().removeFromQueue(2)
+    const state = usePlayQueueStore.getState()
+    expect(paths(state.queue)).toEqual([
+      '/music/a.mp3',
+      '/music/dup.mp3',
+      '/music/dup.mp3',
+      '/music/b.mp3',
+    ])
+    expect(paths(state.originalQueue)).toEqual(paths(state.queue))
+    expect(countPath(state.originalQueue, '/music/dup.mp3')).toBe(2)
+    expect(state.currentIndex).toBe(0)
+  })
+
+  it('clearUpcoming 只保留当前及历史，与当前同 path 的待播重复项一并删除', () => {
+    const a = aSong()
+    const b = bSong()
+    resetQueue([a, dupSong(), dupSong(), dupSong(), b], 1)
+    usePlayQueueStore.getState().clearUpcoming()
+    const state = usePlayQueueStore.getState()
+    expect(paths(state.queue)).toEqual(['/music/a.mp3', '/music/dup.mp3'])
+    expect(paths(state.originalQueue)).toEqual(paths(state.queue))
+    expect(countPath(state.originalQueue, '/music/dup.mp3')).toBe(1)
+  })
+
+  it('addToQueueNext 插到当前重复项之后，queue 与 originalQueue 位置一致', () => {
+    const a = aSong()
+    const b = bSong()
+    resetQueue([a, dupSong(), dupSong(), b], 1)
+    usePlayQueueStore.getState().addToQueueNext(cSong())
+    const state = usePlayQueueStore.getState()
+    expect(paths(state.queue)).toEqual([
+      '/music/a.mp3',
+      '/music/dup.mp3',
+      '/music/c.mp3',
+      '/music/dup.mp3',
+      '/music/b.mp3',
+    ])
+    expect(paths(state.originalQueue)).toEqual(paths(state.queue))
+  })
+
+  it('addBatchToQueueNext 批量插到当前重复项之后', () => {
+    const a = aSong()
+    const b = bSong()
+    resetQueue([a, dupSong(), dupSong(), b], 1)
+    usePlayQueueStore.getState().addBatchToQueueNext([cSong(), cSong()])
+    const state = usePlayQueueStore.getState()
+    expect(paths(state.queue)).toEqual([
+      '/music/a.mp3',
+      '/music/dup.mp3',
+      '/music/c.mp3',
+      '/music/c.mp3',
+      '/music/dup.mp3',
+      '/music/b.mp3',
+    ])
+    expect(paths(state.originalQueue)).toEqual(paths(state.queue))
+  })
+
+  it('moveInQueue 移动重复项：queue 与 originalQueue 同步，currentIndex 正确', () => {
+    const a = aSong()
+    const b = bSong()
+    resetQueue([a, dupSong(), dupSong(), b], 0)
+    usePlayQueueStore.getState().moveInQueue(3, 1)
+    const state = usePlayQueueStore.getState()
+    expect(paths(state.queue)).toEqual([
+      '/music/a.mp3',
+      '/music/b.mp3',
+      '/music/dup.mp3',
+      '/music/dup.mp3',
+    ])
+    expect(paths(state.originalQueue)).toEqual(paths(state.queue))
+    expect(state.currentIndex).toBe(0)
+  })
+
+  it('moveToNext / moveToPrev 在重复项下索引与当前歌曲正确', () => {
+    const a = aSong()
+    const b = bSong()
+    resetQueue([a, dupSong(), dupSong(), b], 1)
+    const next = usePlayQueueStore.getState().moveToNext('list')
+    expect(next?.path).toBe('/music/dup.mp3')
+    expect(usePlayQueueStore.getState().currentIndex).toBe(2)
+    const prev = usePlayQueueStore.getState().moveToPrev('list')
+    expect(prev?.path).toBe('/music/dup.mp3')
+    expect(usePlayQueueStore.getState().currentIndex).toBe(1)
+  })
+
+  it('shuffle/unshuffle 保留重复项，退出随机后当前歌曲回到正确原始索引', () => {
+    const a = aSong()
+    const b = bSong()
+    resetQueue([a, dupSong(), dupSong(), dupSong(), b], 2)
+    usePlayQueueStore.getState().shuffleQueue()
+    let state = usePlayQueueStore.getState()
+    expect(state.queue).toHaveLength(5)
+    expect(countPath(state.queue, '/music/dup.mp3')).toBe(3)
+    expect(state.queue[state.currentIndex].path).toBe('/music/dup.mp3')
+    usePlayQueueStore.getState().unshuffleQueue()
+    state = usePlayQueueStore.getState()
+    expect(paths(state.queue)).toEqual([
+      '/music/a.mp3',
+      '/music/dup.mp3',
+      '/music/dup.mp3',
+      '/music/dup.mp3',
+      '/music/b.mp3',
+    ])
+    expect(state.currentIndex).toBe(2)
+  })
+
+  it('快照保存与恢复在重复项下保持条目对应', () => {
+    const a = aSong()
+    const b = bSong()
+    resetQueue([a, dupSong(), dupSong(), b], 1)
+    const snapshot = usePlayQueueStore.getState().getQueueSnapshot()
+    usePlayQueueStore.getState().clearQueue()
+    expect(usePlayQueueStore.getState().queue).toHaveLength(0)
+    usePlayQueueStore.getState().restoreQueueSnapshot(snapshot)
+    const state = usePlayQueueStore.getState()
+    expect(paths(state.queue)).toEqual([
+      '/music/a.mp3',
+      '/music/dup.mp3',
+      '/music/dup.mp3',
+      '/music/b.mp3',
+    ])
+    expect(paths(state.originalQueue)).toEqual(paths(state.queue))
+    expect(state.currentIndex).toBe(1)
+  })
+})

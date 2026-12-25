@@ -1,5 +1,6 @@
 import { colord } from 'colord'
 import { vividAccent } from '../config/themes'
+import { decodeCoverImage } from './coverImage'
 
 export interface AlbumColors {
   lyrics: string | null
@@ -8,6 +9,11 @@ export interface AlbumColors {
   sidebar: string | null
   /** 「亮而纯」的强调色：供主题色的「随专辑」模式使用；灰阶封面为 null */
   accent: string | null
+  /**
+   * 64×64 采样图的平均感知亮度（0–100，Rec.709 权重）。
+   * 只在真实 Canvas 可读取像素时提供；用于按真实背景估算文字提亮档位。
+   */
+  coverLuma?: number
 }
 
 export const NULL_COLORS: AlbumColors = {
@@ -70,26 +76,45 @@ export function buildColorSample(img: HTMLImageElement): HTMLCanvasElement | nul
  * 从封面 base64 提取主色并构建色板。
  * colorthief（约 35.7KB）仅在这里用到，取色发生在切歌之后，
  * 动态 import 让它不进首屏 main chunk。加载失败 / 取色异常 / 无可用主色时回退 NULL_COLORS。
+ *
+ * 封面解码走共享层（[`decodeCoverImage`]）：与主背景 / mini 预模糊复用同一份已解码位图，
+ * 同一张封面在同批次内不再重复解码。
  */
-export async function extractColors(coverBase64: string): Promise<AlbumColors> {
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.onload = async () => {
-      try {
-        const { getColor } = await import('colorthief')
-        const color = await getColor(buildColorSample(img) ?? img)
-        if (!color) {
-          resolve(NULL_COLORS)
-          return
-        }
-        const { r, g, b } = color.rgb()
-        resolve(colorsFromRgb(r, g, b))
-      } catch {
-        resolve(NULL_COLORS)
-      }
+/**
+ * 读取 64×64 采样画布的平均感知亮度（0–100）。
+ * document / 2d context / getImageData 不可用或跨域污染抛错时返回 undefined。
+ */
+export function measureCoverLuma(canvas: HTMLCanvasElement | null): number | undefined {
+  if (!canvas) return undefined
+  try {
+    const ctx = canvas.getContext('2d')
+    if (!ctx || typeof ctx.getImageData !== 'function') return undefined
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    let total = 0
+    let count = 0
+    for (let i = 0; i + 3 < data.length; i += 4) {
+      total += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]
+      count += 1
     }
-    img.onerror = () => resolve(NULL_COLORS)
-    img.crossOrigin = 'anonymous'
-    img.src = `data:image/jpeg;base64,${coverBase64}`
-  })
+    return count > 0 ? (total / count / 255) * 100 : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export async function extractColors(coverBase64: string): Promise<AlbumColors> {
+  const img = await decodeCoverImage(coverBase64)
+  if (!img) return NULL_COLORS
+  try {
+    const { getColor } = await import('colorthief')
+    const sample = buildColorSample(img)
+    const color = await getColor(sample ?? img)
+    if (!color) return NULL_COLORS
+    const { r, g, b } = color.rgb()
+    const colors = colorsFromRgb(r, g, b)
+    const coverLuma = measureCoverLuma(sample)
+    return coverLuma === undefined ? colors : { ...colors, coverLuma }
+  } catch {
+    return NULL_COLORS
+  }
 }

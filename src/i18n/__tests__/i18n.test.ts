@@ -17,6 +17,9 @@ describe('English translation dictionary', () => {
     expect(translateUiText('主题：模糊 · 模糊 1')).toBe('Theme: Blur · Blur 1')
     expect(translateUiText('切换歌词样式（开发中）')).toBe('Switch lyric style (In development)')
     expect(translateUiText('Agent 控制（开发中）')).toBe('Agent control (In development)')
+    expect(translateUiText('Agent（开发中，暂时停用）')).toBe(
+      'Agent (In development, temporarily disabled)'
+    )
     expect(translateUiText('切换歌词样式 1')).toBe('Switch to lyric style 1')
   })
 })

@@ -1,12 +1,23 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { DEFAULT_MAIN_BACKGROUND_MODE, type MainBackgroundMode } from '../utils/mainBackground'
 import {
-  DEFAULT_MAIN_BACKGROUND_MODE,
-  isLegacyGradientBackgroundMode,
-  isMainBackgroundMode,
-  migrateLegacyMainBackgroundMode,
-  type MainBackgroundMode,
-} from '../utils/mainBackground'
+  MAIN_BACKGROUND_STORAGE_KEY,
+  MAIN_BACKGROUND_STORAGE_VERSION,
+  DEFAULT_MAIN_BACKGROUND_GLASS,
+  DEFAULT_LOGO_FOLLOW_THEME,
+  resolveLegacyBackgroundMode,
+  resolveValidatedBackgroundMode,
+  resolvePersistedBackgroundGlass,
+} from '../utils/themeBootstrap'
+
+// 常量与持久化裁决统一在 themeBootstrap，这里保持 store 侧既有导出兼容
+export {
+  MAIN_BACKGROUND_STORAGE_KEY,
+  MAIN_BACKGROUND_STORAGE_VERSION,
+  DEFAULT_MAIN_BACKGROUND_GLASS,
+  DEFAULT_LOGO_FOLLOW_THEME,
+}
 
 export type HiddenFeatureId = 'plane-1' | 'plane-2'
 
@@ -38,16 +49,15 @@ interface BackgroundState {
   setHiddenFeature: (feature: HiddenFeatureId, enabled: boolean) => void
 }
 
-export const MAIN_BACKGROUND_STORAGE_KEY = 'main-background-storage'
-
-/** 持久化结构版本：3 起为 6 档主题（平面 / 渐变 / 模糊各 2 档）+ 独立玻璃开关 */
-export const MAIN_BACKGROUND_STORAGE_VERSION = 4
-
-/** 首次使用默认关闭玻璃质感，保持 6 种主题本身的平面 / 渐变 / 模糊区分 */
-export const DEFAULT_MAIN_BACKGROUND_GLASS = false
-
-/** Logo 跟随主题色默认开启：Logo 主色跟随当前主题色 */
-export const DEFAULT_LOGO_FOLLOW_THEME = true
+function normalizeHiddenFeatures(
+  saved: Partial<Record<HiddenFeatureId, boolean>> | undefined,
+  fallback: Record<HiddenFeatureId, boolean>
+): Record<HiddenFeatureId, boolean> {
+  return {
+    'plane-1': typeof saved?.['plane-1'] === 'boolean' ? saved['plane-1'] : fallback['plane-1'],
+    'plane-2': typeof saved?.['plane-2'] === 'boolean' ? saved['plane-2'] : fallback['plane-2'],
+  }
+}
 
 export const useBackgroundStore = create<BackgroundState>()(
   persist(
@@ -74,18 +84,15 @@ export const useBackgroundStore = create<BackgroundState>()(
         hiddenFeatures: state.hiddenFeatures,
       }),
       migrate: (persisted, version) => {
-        const saved = (persisted ?? {}) as Partial<BackgroundState>
-        const mode = migrateLegacyMainBackgroundMode(saved.mode)
-        // 旧版只有渐变档自动带液态玻璃；迁移时保留原观感，之后由独立开关控制
-        const glass =
-          typeof saved.glass === 'boolean'
-            ? saved.glass
-            : version < 3
-              ? isLegacyGradientBackgroundMode(saved.mode)
-              : DEFAULT_MAIN_BACKGROUND_GLASS
-        const savedFeatures = (saved.hiddenFeatures ?? {}) as Partial<
-          Record<HiddenFeatureId, boolean>
-        >
+        const saved = (persisted ?? {}) as {
+          mode?: unknown
+          glass?: unknown
+          logoFollowTheme?: unknown
+          hiddenFeatures?: Partial<Record<HiddenFeatureId, boolean>>
+        }
+        // 与原实现一致：migrate 始终走旧档映射（含旧 default/渐变/封面档位收拢）
+        const mode = resolveLegacyBackgroundMode(saved.mode)
+        const glass = resolvePersistedBackgroundGlass(saved, version, DEFAULT_MAIN_BACKGROUND_GLASS)
         return {
           mode,
           glass,
@@ -93,41 +100,25 @@ export const useBackgroundStore = create<BackgroundState>()(
             typeof saved.logoFollowTheme === 'boolean'
               ? saved.logoFollowTheme
               : DEFAULT_LOGO_FOLLOW_THEME,
-          hiddenFeatures: {
-            'plane-1':
-              typeof savedFeatures['plane-1'] === 'boolean'
-                ? savedFeatures['plane-1']
-                : DEFAULT_HIDDEN_FEATURES['plane-1'],
-            'plane-2':
-              typeof savedFeatures['plane-2'] === 'boolean'
-                ? savedFeatures['plane-2']
-                : DEFAULT_HIDDEN_FEATURES['plane-2'],
-          },
+          hiddenFeatures: normalizeHiddenFeatures(saved.hiddenFeatures, DEFAULT_HIDDEN_FEATURES),
         }
       },
       merge: (persisted, current) => {
-        const saved = (persisted ?? {}) as Partial<BackgroundState>
-        const savedFeatures = (saved.hiddenFeatures ?? {}) as Partial<
-          Record<HiddenFeatureId, boolean>
-        >
+        const saved = (persisted ?? {}) as {
+          mode?: unknown
+          glass?: unknown
+          logoFollowTheme?: unknown
+          hiddenFeatures?: Partial<Record<HiddenFeatureId, boolean>>
+        }
         return {
           ...current,
-          mode: isMainBackgroundMode(saved.mode) ? saved.mode : DEFAULT_MAIN_BACKGROUND_MODE,
+          mode: resolveValidatedBackgroundMode(saved.mode),
           glass: typeof saved.glass === 'boolean' ? saved.glass : current.glass,
           logoFollowTheme:
             typeof saved.logoFollowTheme === 'boolean'
               ? saved.logoFollowTheme
               : current.logoFollowTheme,
-          hiddenFeatures: {
-            'plane-1':
-              typeof savedFeatures['plane-1'] === 'boolean'
-                ? savedFeatures['plane-1']
-                : current.hiddenFeatures['plane-1'],
-            'plane-2':
-              typeof savedFeatures['plane-2'] === 'boolean'
-                ? savedFeatures['plane-2']
-                : current.hiddenFeatures['plane-2'],
-          },
+          hiddenFeatures: normalizeHiddenFeatures(saved.hiddenFeatures, current.hiddenFeatures),
         }
       },
     }

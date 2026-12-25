@@ -1,4 +1,10 @@
 import { useSyncExternalStore } from 'react'
+import {
+  readStorageJSON,
+  readStorageString,
+  removeStorageItem,
+  writeStorageJSON,
+} from '../utils/storage'
 
 /** 歌词时间偏移：正值 = 歌词延后显示，负值 = 提前显示；步进 0.5 秒，最多 ±5 秒 */
 export const LYRIC_OFFSET_KEY = 'jlocal:lyrics-offset-ms'
@@ -7,6 +13,8 @@ export const LYRIC_OFFSETS_KEY = 'jlocal:lyrics-offset-by-song'
 export const LYRIC_OFFSET_STEP_MS = 500
 export const MIN_LYRIC_OFFSET_MS = -5000
 export const MAX_LYRIC_OFFSET_MS = 5000
+/** 单曲偏移表容量上限：超出时淘汰最久未写入的歌曲，避免 localStorage 无上限增长 */
+export const MAX_LYRIC_OFFSET_ENTRIES = 200
 
 export function clampLyricOffset(ms: number): number {
   if (!Number.isFinite(ms)) return 0
@@ -15,34 +23,24 @@ export function clampLyricOffset(ms: number): number {
 }
 
 function readOffsetMap(): Record<string, number> {
-  try {
-    const raw = localStorage.getItem(LYRIC_OFFSETS_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as Record<string, unknown> | null
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const next: Record<string, number> = {}
-    for (const [path, value] of Object.entries(parsed)) {
-      if (!path) continue
-      const numeric = Number(value)
-      if (!Number.isFinite(numeric)) continue
-      const clamped = clampLyricOffset(numeric)
-      if (clamped !== 0) next[path] = clamped
-    }
-    return next
-  } catch {
-    return {}
+  const parsed = readStorageJSON<Record<string, unknown> | null>('local', LYRIC_OFFSETS_KEY, null)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  const next: Record<string, number> = {}
+  for (const [path, value] of Object.entries(parsed)) {
+    if (!path) continue
+    const numeric = Number(value)
+    if (!Number.isFinite(numeric)) continue
+    const clamped = clampLyricOffset(numeric)
+    if (clamped !== 0) next[path] = clamped
   }
+  return next
 }
 
 function readLegacyOffset(): number | null {
-  try {
-    const raw = localStorage.getItem(LYRIC_OFFSET_KEY)
-    if (!raw) return null
-    const numeric = Number(raw)
-    return Number.isFinite(numeric) ? clampLyricOffset(numeric) : null
-  } catch {
-    return null
-  }
+  const raw = readStorageString('local', LYRIC_OFFSET_KEY)
+  if (!raw) return null
+  const numeric = Number(raw)
+  return Number.isFinite(numeric) ? clampLyricOffset(numeric) : null
 }
 
 let offsets: Record<string, number> = readOffsetMap()
@@ -50,25 +48,44 @@ let offsets: Record<string, number> = readOffsetMap()
 let legacyPending: number | null = readLegacyOffset()
 const listeners = new Set<() => void>()
 
-function persistOffsets(): void {
-  try {
-    localStorage.setItem(LYRIC_OFFSETS_KEY, JSON.stringify(offsets))
-  } catch {
-    // localStorage 不可用时静默忽略
+function trimOffsets(map: Record<string, number>): Record<string, number> {
+  const keys = Object.keys(map)
+  if (keys.length <= MAX_LYRIC_OFFSET_ENTRIES) return map
+  const next: Record<string, number> = {}
+  for (const key of keys.slice(keys.length - MAX_LYRIC_OFFSET_ENTRIES)) {
+    next[key] = map[key]
   }
+  return next
+}
+
+function persistOffsets(): void {
+  offsets = trimOffsets(offsets)
+  writeStorageJSON('local', LYRIC_OFFSETS_KEY, offsets)
+}
+
+/** 按当前曲库路径清理已不存在的歌曲偏移；返回清理的条目数（库为空时调用方应跳过，避免误清） */
+export function pruneLyricOffsets(validPaths: Iterable<string>): number {
+  const valid = validPaths instanceof Set ? validPaths : new Set(validPaths)
+  let removed = 0
+  const next: Record<string, number> = {}
+  for (const [path, ms] of Object.entries(offsets)) {
+    if (valid.has(path)) next[path] = ms
+    else removed += 1
+  }
+  if (removed === 0) return 0
+  offsets = next
+  persistOffsets()
+  listeners.forEach((listener) => listener())
+  return removed
 }
 
 function migrateLegacyForPath(path: string): void {
   if (legacyPending === null) return
   const legacy = legacyPending
   legacyPending = null
-  try {
-    localStorage.removeItem(LYRIC_OFFSET_KEY)
-  } catch {
-    // ignore
-  }
+  removeStorageItem('local', LYRIC_OFFSET_KEY)
   if (legacy !== 0 && !(path in offsets)) {
-    offsets = { ...offsets, [path]: legacy }
+    offsets = trimOffsets({ ...offsets, [path]: legacy })
     persistOffsets()
   }
 }
@@ -85,9 +102,14 @@ export function setLyricOffsetMs(path: string | null | undefined, ms: number): v
   const clamped = clampLyricOffset(ms)
   if ((offsets[path] ?? 0) === clamped) return
   const next = { ...offsets }
-  if (clamped === 0) delete next[path]
-  else next[path] = clamped
-  offsets = next
+  if (clamped === 0) {
+    delete next[path]
+  } else {
+    // 先删后加：把本次写入的歌曲移到插入序末尾，作为最近使用项保留
+    delete next[path]
+    next[path] = clamped
+  }
+  offsets = trimOffsets(next)
   persistOffsets()
   listeners.forEach((listener) => listener())
 }
@@ -107,4 +129,13 @@ function subscribe(listener: () => void): () => void {
 export function useLyricOffsetValue(path?: string | null): number {
   const getSnapshot = () => getLyricOffsetMs(path)
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+/**
+ * 曲库加载/变更后按当前曲库路径清理失效偏移。
+ * 曲库尚未加载完成或为空时跳过，避免启动首帧空数组误清全部记录。
+ */
+export function pruneLyricOffsetsForLibrary(songs: ReadonlyArray<{ path: string }>): number {
+  if (songs.length === 0) return 0
+  return pruneLyricOffsets(songs.map((song) => song.path))
 }

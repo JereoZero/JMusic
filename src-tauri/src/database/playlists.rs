@@ -631,14 +631,48 @@ mod tests {
         let p2 = db.create_playlist("通勤").await.unwrap();
         let list = db.get_playlists().await.unwrap();
         assert_eq!(list.len(), 2);
-        // 最近创建/更新的在前（同一秒内由 rowid / 毫秒时间戳兜底）
+        // 列表排序：sort_order ASC 为主键（新建/复制取 MIN(sort_order)-1，出现在最前）；
+        // sort_order 相同时再按 updated_at DESC、rowid DESC 兜底。
         assert_eq!(list[0].id, p2.id);
         assert_eq!(list[1].id, p1.id);
 
+        // 重命名只刷新 updated_at，不改 sort_order；在 sort_order 不同的分组之间不会换位
         db.rename_playlist(&p1.id, "夜跑").await.unwrap();
         let list = db.get_playlists().await.unwrap();
-        assert_eq!(list[0].id, p1.id, "重命名会刷新 updated_at，最近更新在前");
-        assert_eq!(list[0].name, "夜跑");
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            list[0].id, p2.id,
+            "重命名不改变 sort_order，不会把 p1 提到 p2 之前"
+        );
+        assert_eq!(list[1].id, p1.id);
+        assert_eq!(list[1].name, "夜跑");
+
+        // 同 sort_order 分组内：updated_at 较新者在前。用固定时间戳消除毫秒级竞争。
+        sqlx::query(
+            "UPDATE playlists SET sort_order = 0, updated_at = '2026-01-01 00:00:00' WHERE id = ?",
+        )
+        .bind(&p1.id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE playlists SET sort_order = 0, updated_at = '2026-01-01 00:00:05' WHERE id = ?",
+        )
+        .bind(&p2.id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        let list = db.get_playlists().await.unwrap();
+        assert_eq!(list[0].id, p2.id, "同 sort_order 下 updated_at 较新者在前");
+        assert_eq!(list[1].id, p1.id);
+
+        // 手动拖拽排序：reorder_playlists 显式写入 sort_order，列表顺序随之确定
+        db.reorder_playlists(&[p1.id.clone(), p2.id.clone()])
+            .await
+            .unwrap();
+        let list = db.get_playlists().await.unwrap();
+        assert_eq!(list[0].id, p1.id);
+        assert_eq!(list[1].id, p2.id);
 
         db.delete_playlist(&p2.id).await.unwrap();
         let list = db.get_playlists().await.unwrap();

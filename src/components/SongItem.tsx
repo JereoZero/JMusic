@@ -292,15 +292,16 @@ const SongItem = memo(function SongItem({
             {artistNames.map((name, i) => (
               <span key={name} className="inline-flex items-center gap-x-1 min-w-0">
                 {i > 0 && <span className="text-zinc-600 flex-shrink-0">、</span>}
-                <button
-                  type="button"
-                  onClick={handleOpenArtist(name)}
-                  className={ENTITY_LINK_CLASS}
-                  title={`查看歌手 ${name} 的全部歌曲`}
-                  aria-label={`查看歌手 ${name} 的全部歌曲`}
-                >
-                  <HighlightText text={name} query={searchQuery} />
-                </button>
+                <Tooltip label={`查看歌手 ${name}`} side="top" className="contents">
+                  <button
+                    type="button"
+                    onClick={handleOpenArtist(name)}
+                    className={ENTITY_LINK_CLASS}
+                    aria-label={`查看歌手 ${name} 的全部歌曲`}
+                  >
+                    <HighlightText text={name} query={searchQuery} />
+                  </button>
+                </Tooltip>
               </span>
             ))}
           </div>
@@ -309,15 +310,16 @@ const SongItem = memo(function SongItem({
 
       <div className="hidden md:block overflow-hidden">
         {albumName ? (
-          <button
-            type="button"
-            onClick={handleOpenAlbum}
-            className={cn(ENTITY_LINK_CLASS, 'text-[11px] text-zinc-600 block max-w-full')}
-            title={`查看专辑 ${albumName}`}
-            aria-label={`查看专辑 ${albumName}`}
-          >
-            <HighlightText text={albumName} query={searchQuery} />
-          </button>
+          <Tooltip label={`查看专辑 ${albumName}`} side="top" className="contents">
+            <button
+              type="button"
+              onClick={handleOpenAlbum}
+              className={cn(ENTITY_LINK_CLASS, 'text-[11px] text-zinc-600 block max-w-full')}
+              aria-label={`查看专辑 ${albumName}`}
+            >
+              <HighlightText text={albumName} query={searchQuery} />
+            </button>
+          </Tooltip>
         ) : (
           <span className="text-[11px] text-zinc-600 truncate block">-</span>
         )}

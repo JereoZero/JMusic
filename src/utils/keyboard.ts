@@ -25,3 +25,22 @@ export function isEditableElement(target: EventTarget | null): boolean {
 export function isSongListKeyboardTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest('[data-song-list]'))
 }
+
+type KeyboardLike = {
+  isComposing?: boolean
+  keyCode?: number
+  nativeEvent?: { isComposing?: boolean; keyCode?: number }
+}
+
+/**
+ * 是否处于输入法组合输入（IME composition）阶段。
+ *
+ * 兼容原生 KeyboardEvent 与 React SyntheticEvent：Chrome/Safari 组合期间通常
+ * `isComposing=true` 或 `keyCode=229`，两者任一命中都视为组合态。
+ * 组合态的 Enter / 方向键 / Esc 应交给输入法处理，业务键盘逻辑必须让路。
+ */
+export function isImeComposing(event: KeyboardLike | null | undefined): boolean {
+  if (!event) return false
+  const native = event.nativeEvent ?? event
+  return native.isComposing === true || native.keyCode === 229 || event.isComposing === true
+}

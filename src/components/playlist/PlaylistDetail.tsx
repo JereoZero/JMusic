@@ -25,7 +25,7 @@ import { pickPlayAllStartSong } from '../../utils/playAll'
 import { formatDuration } from '../../utils/format'
 import { anchorFromElement } from '../../utils/anchor'
 import { handleError } from '../../utils/errorHandler'
-import { filterByQuery } from '../../utils/songUtils'
+import { searchByQuery } from '../../utils/searchService'
 import { cn } from '../../utils/cn'
 import SongList from '../SongList'
 import Tooltip from '../Tooltip'
@@ -131,7 +131,7 @@ function PlaylistDetail({
   const [searchInput, setSearchInput] = usePersistedSearch(`playlist-detail:${playlist.id}`)
   const searchQuery = useDebouncedValue(searchInput, 300)
   const searchedSongs = useMemo(
-    () => filterByQuery(visibleSongs, searchQuery),
+    () => searchByQuery(visibleSongs, searchQuery),
     [visibleSongs, searchQuery]
   )
 
@@ -283,21 +283,23 @@ function PlaylistDetail({
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               aria-label="在歌单内搜索歌曲"
-              title="支持中文、拼音全拼或首字母搜索"
+              aria-description="支持中文、拼音全拼或首字母搜索"
               className={cn(
                 'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
                 searchInput ? 'pr-8' : 'pr-3'
               )}
             />
             {searchInput && (
-              <button
-                type="button"
-                aria-label="清空搜索"
-                onClick={() => setSearchInput('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
-              >
-                <X size={12} />
-              </button>
+              <Tooltip label="清空搜索" side="bottom" className="contents">
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  onClick={() => setSearchInput('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+                >
+                  <X size={12} />
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>

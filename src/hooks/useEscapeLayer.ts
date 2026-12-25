@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { isImeComposing } from '../utils/keyboard'
 
 /**
  * 全局 Esc 分层栈。
@@ -23,6 +24,8 @@ function ensureListener() {
     'keydown',
     (e) => {
       if (e.key !== 'Escape' || escapeStack.length === 0) return
+      // 输入法组合输入中的 Esc 用于取消候选，交给 IME，不关闭浮层
+      if (isImeComposing(e)) return
       e.preventDefault()
       // capture 阶段吞掉：阻止后续 window capture / document 冒泡上的全局热键
       e.stopImmediatePropagation()

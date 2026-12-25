@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import api from '../../api'
 import {
@@ -6,6 +6,7 @@ import {
   useRetainedSongCover,
   getCachedCover,
   clearCoverCache,
+  evictCoverForTests,
   prefetchCovers,
 } from '../useSongCover'
 
@@ -23,6 +24,11 @@ describe('useSongCover', () => {
   beforeEach(() => {
     clearCoverCache()
     vi.clearAllMocks()
+    vi.useRealTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('加载后写入缓存，卸载重挂不再重复请求', async () => {
@@ -38,20 +44,101 @@ describe('useSongCover', () => {
     expect(api.getSongCoverXLarge).toHaveBeenCalledTimes(1)
   })
 
-  it('缓存中的封面被淘汰 / 清空后，已挂载卡片仍保留当前封面且不重复请求', async () => {
+  it('LRU 单条淘汰后，已挂载卡片仍保留当前封面且不重复请求', async () => {
     vi.mocked(api.getSongCoverXLarge).mockResolvedValue('cover-a')
 
     const { result } = renderHook(() => useSongCover('/music/a.mp3', 'xlarge'))
     await waitFor(() => expect(result.current.cover).toBe('cover-a'))
 
-    // 模拟 LRU 淘汰（遍历大量专辑时全局缓存会丢掉更早的条目）
+    // 模拟 LRU 容量淘汰（单条移除，不走整体清缓存代际）
     act(() => {
-      clearCoverCache()
+      evictCoverForTests('/music/a.mp3', 'xlarge')
     })
 
     expect(getCachedCover('/music/a.mp3', 'xlarge')).toBeUndefined()
     expect(result.current.cover).toBe('cover-a')
     expect(api.getSongCoverXLarge).toHaveBeenCalledTimes(1)
+  })
+
+  it('整体清缓存后挂载项丢弃旧图并重新请求，新封面到达后更新', async () => {
+    let resolveFirst: ((value: string | null) => void) | null = null
+    let resolveSecond: ((value: string | null) => void) | null = null
+    vi.mocked(api.getSongCoverXLarge)
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveFirst = r
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveSecond = r
+          })
+      )
+
+    const { result } = renderHook(() => useSongCover('/music/a.mp3', 'xlarge'))
+    await waitFor(() => expect(resolveFirst).not.toBeNull())
+    act(() => resolveFirst?.('cover-a'))
+    await waitFor(() => expect(result.current.cover).toBe('cover-a'))
+
+    act(() => {
+      clearCoverCache()
+    })
+    // 清缓存后旧图不再保留，新图到达前为占位 / 空
+    expect(result.current.cover).toBeNull()
+    expect(getCachedCover('/music/a.mp3', 'xlarge')).toBeUndefined()
+    // 已重新发起当前 key 请求
+    await waitFor(() => expect(resolveSecond).not.toBeNull())
+
+    act(() => resolveSecond?.('cover-new'))
+    await waitFor(() => expect(result.current.cover).toBe('cover-new'))
+  })
+
+  it('清缓存时在途旧请求返回旧图：不写缓存、不更新新代际订阅', async () => {
+    let resolveFirst: ((value: string | null) => void) | null = null
+    let resolveSecond: ((value: string | null) => void) | null = null
+    vi.mocked(api.getSongCoverXLarge)
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveFirst = r
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveSecond = r
+          })
+      )
+
+    const { result } = renderHook(() => useSongCover('/music/a.mp3', 'xlarge'))
+    await waitFor(() => expect(resolveFirst).not.toBeNull())
+
+    act(() => {
+      clearCoverCache()
+    })
+    // 旧代际晚到旧图
+    act(() => resolveFirst?.('cover-old'))
+    await waitFor(() => expect(api.getSongCoverXLarge).toHaveBeenCalledTimes(2))
+    expect(getCachedCover('/music/a.mp3', 'xlarge')).toBeUndefined()
+    expect(result.current.cover).toBeNull()
+
+    act(() => resolveSecond?.('cover-new'))
+    await waitFor(() => expect(result.current.cover).toBe('cover-new'))
+    expect(getCachedCover('/music/a.mp3', 'xlarge')).toBe('cover-new')
+  })
+
+  it('清缓存清空预取队列与定时器，不再触发旧路径批量请求', () => {
+    vi.useFakeTimers()
+    vi.mocked(api.getSongCoversBatch).mockResolvedValue({} as never)
+
+    prefetchCovers(['/music/a.mp3', '/music/b.mp3'])
+    act(() => {
+      clearCoverCache()
+    })
+    vi.advanceTimersByTime(200)
+    expect(api.getSongCoversBatch).not.toHaveBeenCalled()
   })
 
   it('切换歌曲时立即切换为新歌封面，不沿用上一首', async () => {
@@ -67,6 +154,7 @@ describe('useSongCover', () => {
     rerender({ path: '/music/b.mp3' })
     await waitFor(() => expect(result.current.cover).toBe('cover-b'))
   })
+
   it('useRetainedSongCover 切歌加载期间保留上一张，新封面到达后切换', async () => {
     let resolveB: ((value: string | null) => void) | null = null
     vi.mocked(api.getSongCoverXLarge).mockImplementation((path: string) => {
@@ -89,6 +177,39 @@ describe('useSongCover', () => {
     act(() => resolveB?.('cover-b'))
     await waitFor(() => expect(result.current.cover).toBe('cover-b'))
     expect(result.current.isSettled).toBe(true)
+  })
+
+  it('useRetainedSongCover 清缓存后不卡旧图，重新请求并切换为新封面', async () => {
+    let resolveFirst: ((value: string | null) => void) | null = null
+    let resolveSecond: ((value: string | null) => void) | null = null
+    vi.mocked(api.getSongCoverXLarge)
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveFirst = r
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveSecond = r
+          })
+      )
+
+    const { result } = renderHook(() => useRetainedSongCover('/music/a.mp3', 'xlarge'))
+    await waitFor(() => expect(resolveFirst).not.toBeNull())
+    act(() => resolveFirst?.('cover-a'))
+    await waitFor(() => expect(result.current.cover).toBe('cover-a'))
+
+    act(() => {
+      clearCoverCache()
+    })
+    // 清缓存后 retained 旧图一并丢弃
+    expect(result.current.cover).toBeNull()
+
+    await waitFor(() => expect(resolveSecond).not.toBeNull())
+    act(() => resolveSecond?.('cover-new'))
+    await waitFor(() => expect(result.current.cover).toBe('cover-new'))
   })
 
   it('useRetainedSongCover 在新歌确认无封面后才清空，不长期保留旧图', async () => {

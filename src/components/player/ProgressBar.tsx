@@ -11,7 +11,7 @@ const WHEEL_SEEK_DELAY_MS = 200
 
 interface ProgressBarProps {
   duration: number
-  onSeek: (time: number) => void
+  onSeek: (time: number) => void | Promise<void>
   /** 可选进度条强调色；不传时沿用主题色（沉浸歌词播放条传专辑强调色以保持配色统一） */
   accentColor?: string
   /** minimal：只显示一条细线（样式2 平面歌词用），隐藏时间文字、滑块与终点圆点 */
@@ -49,6 +49,8 @@ function ProgressBar({
   const skipNextClickRef = useRef(false)
   // 滚轮调进度：只先移动进度条预览，停下 200ms 后才真正 seek 一次，避免连续 seek 卡碟
   const wheelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 每次滚轮/取消都会递增：旧 seek 的 Promise 晚到 settle 时不得解锁新一轮预览
+  const wheelRequestIdRef = useRef(0)
   const wheelPendingRef = useRef(false)
   const [isWheelPending, setIsWheelPending] = useState(false)
   const themeColor = useThemeStore(selectPrimaryColor)
@@ -156,6 +158,7 @@ function ProgressBar({
   }, [])
 
   const cancelWheelPending = useCallback(() => {
+    wheelRequestIdRef.current += 1
     if (wheelTimerRef.current) {
       clearTimeout(wheelTimerRef.current)
       wheelTimerRef.current = null
@@ -233,6 +236,7 @@ function ProgressBar({
       }
       // 2. 每次滚轮都重置 200ms 防抖：等滚轮停下 200ms 后只 seek 一次
       if (wheelTimerRef.current) clearTimeout(wheelTimerRef.current)
+      const requestId = ++wheelRequestIdRef.current
       wheelTimerRef.current = setTimeout(() => {
         wheelTimerRef.current = null
         const target = displayTimeRef.current
@@ -240,8 +244,8 @@ function ProgressBar({
         Promise.resolve(onSeekRef.current(target))
           .catch(() => {})
           .finally(() => {
-            // 期间又有新的滚轮操作时，由新的延迟定时器负责收尾
-            if (wheelTimerRef.current) return
+            // 期间又有新的滚轮操作时由新的请求收尾；旧 Promise 晚到不得解锁/回写新预览
+            if (wheelTimerRef.current || requestId !== wheelRequestIdRef.current) return
             wheelPendingRef.current = false
             setIsWheelPending(false)
             // 以 store 的实际位置为准：正常时即 target；seek 失败/被切歌打断时回到真实进度

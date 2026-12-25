@@ -5,6 +5,8 @@ import {
   MAIN_BACKGROUND_OPTIONS,
   buildGradientBackground,
   buildPlaneBackgroundColor,
+  estimateBackgroundLightness,
+  getBackgroundTone,
   getBlurPreset,
   getMainBackgroundKind,
   isMainBackgroundMode,
@@ -103,5 +105,31 @@ describe('mainBackground', () => {
     expect(migrateLegacyMainBackgroundMode('blur-5')).toBe('blur-2')
     expect(migrateLegacyMainBackgroundMode('unknown')).toBe('gradient-1')
     expect(migrateLegacyMainBackgroundMode(null)).toBe('gradient-1')
+  })
+
+  it('文字提亮档位按背景档位与真实表面亮度估算，bright 可达', () => {
+    const base = '#1a1512'
+    const accent = '#ffd400'
+
+    const g1 = estimateBackgroundLightness({ mode: 'gradient-1', base, accent })!
+    const g2 = estimateBackgroundLightness({ mode: 'gradient-2', base, accent })!
+    expect(g2).toBeGreaterThan(g1)
+    expect(getBackgroundTone({ mode: 'gradient-2', base, accent })).toBe('mid')
+
+    expect(getBackgroundTone({ mode: 'blur-1', base, accent, coverLuma: 100 })).toBe('bright')
+    expect(getBackgroundTone({ mode: 'blur-1', base, accent, coverLuma: 45 })).toBe('mid')
+    expect(getBackgroundTone({ mode: 'blur-1', base, accent, coverLuma: 5 })).toBe('dark')
+
+    // 平面主题本身透出深色纯底：固定 dark
+    expect(getBackgroundTone({ mode: 'plane-1', base, accent })).toBe('dark')
+
+    // 无封面 / 采样不可用的模糊主题走 gradient-2 兜底估算，不因缺值抛错
+    expect(getBackgroundTone({ mode: 'blur-1', base, accent })).toBe(
+      getBackgroundTone({ mode: 'gradient-2', base, accent })
+    )
+    // 非法颜色回退无封面兜底色
+    expect(['bright', 'mid', 'dark']).toContain(
+      getBackgroundTone({ mode: 'gradient-1', base: 'not-a-color', accent: 'bad' })
+    )
   })
 })

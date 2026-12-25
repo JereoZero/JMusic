@@ -18,6 +18,7 @@ import { handleError } from '../../utils/errorHandler'
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
+import EffectDiagnosticsPanel from './EffectDiagnosticsPanel'
 import { SettingCard, SettingRow } from './index'
 
 const sectionTitleClass =
@@ -192,6 +193,7 @@ export default function SettingsDebugTab({
               })}
             </div>
           )}
+          {developerMode && <EffectDiagnosticsPanel />}
         </div>
       </SettingCard>
       <SettingCard>

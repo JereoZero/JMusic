@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { cn } from '../utils/cn'
-import { matchesSearchQuery, prepareSearchQuery } from '../utils/pinyinMatch'
+import { searchByLabel } from '../utils/searchService'
 
 /** 未选中 / 选中的行高：选中项只比未选中略大并带边缘描边，鼠标悬停时 Dock 式放大到最大尺寸 */
 const SMALL_ITEM_HEIGHT = 86
@@ -110,11 +110,10 @@ export default function EntityRail<T>({
   const lastTickRef = useRef<number | null>(null)
   const lastQueryRef = useRef(query)
 
-  const filteredItems = useMemo(() => {
-    const prepared = prepareSearchQuery(query)
-    if (!prepared) return items
-    return items.filter((item) => matchesSearchQuery(getLabel(item), prepared))
-  }, [items, query, getLabel])
+  const filteredItems = useMemo(
+    () => searchByLabel(items, query, getLabel),
+    [items, query, getLabel]
+  )
 
   const playingSet = useMemo(
     () => (playingKeys instanceof Set ? playingKeys : new Set(playingKeys ?? [])),

@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type FormEvent,
 } from 'react'
+import { isImeComposing } from '../utils/keyboard'
 import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
 import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import api from '../api'
@@ -21,6 +22,13 @@ import {
   type MiniPopupAction,
   type MiniPopupPayload,
 } from '../utils/miniPopupProtocol'
+import {
+  clampPopupPosition,
+  computeMaxPanelHeight,
+  computePanelHeight,
+  computeWindowSize,
+  resolveWorkAreaBounds,
+} from '../utils/miniPopupFit'
 import { MiniPopupMenuPanel } from './miniPopup/MiniPopupMenuPanel'
 import { MiniPopupPlaylistPanel } from './miniPopup/MiniPopupPlaylistPanel'
 import { EDGE, SHADOW_PAD } from './miniPopup/miniPopupStyles'
@@ -145,6 +153,7 @@ export default function MiniPopupView() {
       if (armed) hideSelf()
     }
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return
       if (event.key === 'Escape') hideSelf()
     }
     window.addEventListener('blur', onBlur)
@@ -163,33 +172,24 @@ export default function MiniPopupView() {
     const seq = ++fitSeqRef.current
     const panelWidth = mode === 'playlist' ? MINI_POPUP_PLAYLIST_WIDTH : MINI_POPUP_WIDTH
 
-    const area = payload.workArea
-    const minX = area?.x ?? 0
-    const minY = area?.y ?? 0
-    const maxX = area ? area.x + area.width : Number.MAX_SAFE_INTEGER
-    const maxY = area ? area.y + area.height : Number.MAX_SAFE_INTEGER
-    const workHeight = maxY - minY
+    const bounds = resolveWorkAreaBounds(payload.workArea)
     if (seq !== fitSeqRef.current) return
-    const maxPanel =
-      Number.isFinite(workHeight) && workHeight < Number.MAX_SAFE_INTEGER / 2
-        ? Math.max(120, workHeight - EDGE * 2 - SHADOW_PAD * 2)
-        : 100000
+    const maxPanel = computeMaxPanelHeight(bounds, EDGE, SHADOW_PAD)
     const naturalHeight = Math.max(el.scrollHeight, el.offsetHeight) + 2
-    const panelHeight = Math.min(naturalHeight, maxPanel)
+    const panelHeight = computePanelHeight(naturalHeight, maxPanel)
     setMaxPanelHeight((prev) => (prev !== null && Math.abs(prev - maxPanel) < 1 ? prev : maxPanel))
 
-    const winWidth = panelWidth + SHADOW_PAD * 2
-    const winHeight = panelHeight + SHADOW_PAD * 2
+    const { winWidth, winHeight } = computeWindowSize(panelWidth, panelHeight, SHADOW_PAD)
     const anchorX = payload?.anchorX ?? 0
     const anchorY = payload?.anchorY ?? 0
     // 面板左上角对齐鼠标位置，透明边距只负责投影展示
-    const left = Math.min(
-      Math.max(minX + EDGE, anchorX - SHADOW_PAD),
-      Math.max(minX + EDGE, maxX - winWidth - EDGE)
-    )
-    const top = Math.min(
-      Math.max(minY + EDGE, anchorY - SHADOW_PAD),
-      Math.max(minY + EDGE, maxY - winHeight - EDGE)
+    const { left, top } = clampPopupPosition(
+      anchorX,
+      anchorY,
+      { winWidth, winHeight },
+      bounds,
+      EDGE,
+      SHADOW_PAD
     )
     const roundedLeft = Math.round(left)
     const roundedTop = Math.round(top)
@@ -320,7 +320,6 @@ export default function MiniPopupView() {
             creating={creating}
             newName={newName}
             busy={busy}
-            lang={lang}
             t={t}
             onClose={hideSelf}
             onSubmitCreate={handleCreateAndAdd}

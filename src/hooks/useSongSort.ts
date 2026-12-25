@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback } from 'react'
+import { readStorageString, writeStorageString } from '../utils/storage'
 import {
   SORT_STORAGE_KEY_PREFIX,
   isValidSort,
@@ -33,32 +34,20 @@ export interface SongSortOptions {
 const SORT_KEY = SORT_STORAGE_KEY_PREFIX
 
 function readStoredSort<T extends string>(key: string, fallback: T): T {
-  try {
-    const stored = sessionStorage.getItem(SORT_KEY + key)
-    if (isValidSort(stored)) return stored as T
-    return fallback
-  } catch {
-    return fallback
-  }
+  const stored = readStorageString('session', SORT_KEY + key)
+  if (isValidSort(stored)) return stored as T
+  return fallback
 }
 
 function writeStoredSort(key: string, value: string) {
-  try {
-    sessionStorage.setItem(SORT_KEY + key, value)
-  } catch {
-    /* noop */
-  }
+  writeStorageString('session', SORT_KEY + key, value)
 }
 
 /** 旧版本把歌手排序混在标题排序里（artist-asc / artist-desc），读取时迁移到独立的歌手排序 */
 function readLegacyArtistSort(viewKey?: string): ArtistSortType {
   if (!viewKey) return 'default'
-  try {
-    const legacyTitle = sessionStorage.getItem(SORT_KEY + `${viewKey}_title`)
-    if (isLegacyArtistSort(legacyTitle)) return legacyTitle
-  } catch {
-    /* noop */
-  }
+  const legacyTitle = readStorageString('session', SORT_KEY + `${viewKey}_title`)
+  if (isLegacyArtistSort(legacyTitle)) return legacyTitle
   return 'default'
 }
 

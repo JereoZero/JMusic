@@ -12,6 +12,7 @@ import {
 } from '../utils/mainBackground'
 import { isLowPerformanceDevice } from '../utils/performance'
 import { getCachedPreblurredCover, preblurCover } from '../utils/coverPreblur'
+import { coverDataUrl } from '../utils/coverImage'
 
 interface MainBackgroundProps {
   /** 当前专辑推导出的深色底色（无封面时由 root CSS 变量兜底） */
@@ -76,6 +77,7 @@ function BlurArtLayer({
       {preblurUrl ? (
         <div
           data-background-preblurred
+          data-background-art
           className="absolute inset-0 bg-cover bg-center"
           style={{
             backgroundImage: `url(${preblurUrl})`,
@@ -86,9 +88,10 @@ function BlurArtLayer({
         />
       ) : (
         <div
+          data-background-art
           className="absolute inset-0 bg-cover bg-center"
           style={{
-            backgroundImage: `url(data:image/jpeg;base64,${cover})`,
+            backgroundImage: `url(${coverDataUrl(cover) ?? ''})`,
             filter: `blur(${preset.blur}px) saturate(${preset.saturation}) brightness(${preset.brightness})`,
             transform: `scale(${preset.scale})`,
             transformOrigin: 'center',

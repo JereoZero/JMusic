@@ -74,6 +74,24 @@ describe('GlobalCommandPalette', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('IME 组合输入期间 Enter/方向键不执行结果或关闭面板', () => {
+    const playSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue()
+    const onClose = vi.fn()
+    render(<GlobalCommandPalette open onClose={onClose} />)
+    const input = screen.getByRole('textbox', { name: '全局搜索' })
+    fireEvent.change(input, { target: { value: '七里香' } })
+
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })
+    fireEvent.keyDown(input, { key: 'ArrowDown', isComposing: true })
+    expect(playSpy).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(playSpy).toHaveBeenCalledWith(SONGS[0], [SONGS[0]], 'local')
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('空输入不展示搜索历史，搜索后也不落盘', () => {
     useRecentSearchStore.setState({ items: ['梁博'] })
     render(<GlobalCommandPalette open onClose={vi.fn()} />)

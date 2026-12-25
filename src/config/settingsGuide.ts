@@ -44,10 +44,6 @@ export const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
     title: '特色功能',
     items: [
       {
-        title: 'AI 控制',
-        desc: '在「Agent」页开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换界面、控制播放队列与 mini / 歌词，以及给正在播放的歌曲点喜欢 / 隐藏 / 加入已有歌单；应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放删除歌单、修改设置、直接操作本地歌曲文件、文件或系统命令。',
-      },
-      {
         title: '主题色随专辑变',
         desc: '主题色选「随专辑」后，主色跟着当前歌曲封面的主色走，切歌自动换色；没有封面时回退蓝色。',
       },

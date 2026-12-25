@@ -1,3 +1,5 @@
+import { readStorageJSON, readStorageString, writeStorageJSON, writeStorageString } from './storage'
+
 /** mini 模式窗口边长（逻辑像素）：一整张专辑图的大小 */
 export const MINI_WINDOW_SIZE = 320
 
@@ -21,27 +23,20 @@ export function getMiniWindowHeight(side: number, queueOpen: boolean): number {
 }
 
 export function readSavedMiniSize(): number {
-  try {
-    const raw = localStorage.getItem(MINI_SIZE_STORAGE_KEY)
-    if (!raw) return MINI_WINDOW_SIZE
-    const value = Number(raw)
-    if (!Number.isFinite(value) || value <= 0) return MINI_WINDOW_SIZE
-    return Math.min(MINI_MAX_WINDOW_SIZE, Math.max(MINI_MIN_WINDOW_SIZE, Math.round(value)))
-  } catch {
-    return MINI_WINDOW_SIZE
-  }
+  const raw = readStorageString('local', MINI_SIZE_STORAGE_KEY)
+  if (!raw) return MINI_WINDOW_SIZE
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value <= 0) return MINI_WINDOW_SIZE
+  return Math.min(MINI_MAX_WINDOW_SIZE, Math.max(MINI_MIN_WINDOW_SIZE, Math.round(value)))
 }
 
 export function saveMiniSize(side: number): void {
   if (!Number.isFinite(side) || side <= 0) return
-  try {
-    localStorage.setItem(
-      MINI_SIZE_STORAGE_KEY,
-      String(Math.min(MINI_MAX_WINDOW_SIZE, Math.max(MINI_MIN_WINDOW_SIZE, Math.round(side))))
-    )
-  } catch {
-    // localStorage 不可用时忽略，仅影响下次进入 mini 的默认边长
-  }
+  writeStorageString(
+    'local',
+    MINI_SIZE_STORAGE_KEY,
+    String(Math.min(MINI_MAX_WINDOW_SIZE, Math.max(MINI_MIN_WINDOW_SIZE, Math.round(side))))
+  )
 }
 
 /** 记住 mini 窗口上次停靠的左上角（物理像素，跨显示器/DPI 用物理坐标更准确） */
@@ -53,30 +48,24 @@ export interface MiniWindowPosition {
 }
 
 export function readSavedMiniPosition(): MiniWindowPosition | null {
-  try {
-    const raw = localStorage.getItem(MINI_POSITION_STORAGE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown } | null
-    if (!parsed) return null
-    const x = Number(parsed.x)
-    const y = Number(parsed.y)
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null
-    return { x: Math.round(x), y: Math.round(y) }
-  } catch {
-    return null
-  }
+  const parsed = readStorageJSON<{ x?: unknown; y?: unknown } | null>(
+    'local',
+    MINI_POSITION_STORAGE_KEY,
+    null
+  )
+  if (!parsed) return null
+  const x = Number(parsed.x)
+  const y = Number(parsed.y)
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return { x: Math.round(x), y: Math.round(y) }
 }
 
 export function saveMiniPosition(position: MiniWindowPosition): void {
   if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) return
-  try {
-    localStorage.setItem(
-      MINI_POSITION_STORAGE_KEY,
-      JSON.stringify({ x: Math.round(position.x), y: Math.round(position.y) })
-    )
-  } catch {
-    // localStorage 不可用时忽略，仅影响下次进入 mini 的初始位置
-  }
+  writeStorageJSON('local', MINI_POSITION_STORAGE_KEY, {
+    x: Math.round(position.x),
+    y: Math.round(position.y),
+  })
 }
 
 export interface WorkAreaRect {

@@ -22,11 +22,11 @@ use tauri::Manager;
 /// 瞬间切到屏幕可用区域，并记录最大化前的普通 frame 以便还原。
 #[cfg(target_os = "macos")]
 mod macos_fast_zoom {
-    use std::ffi::c_void;
-    use std::sync::Mutex;
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
     use objc2_foundation::NSRect;
+    use std::ffi::c_void;
+    use std::sync::Mutex;
 
     #[derive(Clone, Copy)]
     struct CustomZoom {
@@ -263,10 +263,8 @@ pub async fn toggle_main_window_maximized_fast(app: tauri::AppHandle) -> Result<
         if window.is_fullscreen().unwrap_or(false) {
             return Ok(());
         }
-        return run_macos_window_main(&window, |ptr| unsafe {
-            macos_fast_zoom::toggle_fast(ptr)
-        })
-        .await?;
+        return run_macos_window_main(&window, |ptr| unsafe { macos_fast_zoom::toggle_fast(ptr) })
+            .await?;
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -295,7 +293,7 @@ pub async fn is_window_fullscreen_or_maximized(app: tauri::AppHandle) -> Result<
         })
         .await
         .unwrap_or(false);
-        return Ok(custom_zoomed);
+        Ok(custom_zoomed)
     }
     #[cfg(not(target_os = "macos"))]
     {

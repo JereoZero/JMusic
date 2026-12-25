@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isEditableElement, isInteractiveHotkeyTarget } from '../keyboard'
+import { isEditableElement, isImeComposing, isInteractiveHotkeyTarget } from '../keyboard'
 
 describe('keyboard helpers', () => {
   it('按钮、链接、菜单项及其子元素视为交互控件（Space 热键让路）', () => {
@@ -36,5 +36,18 @@ describe('keyboard helpers', () => {
     expect(isEditableElement(child)).toBe(true)
     expect(isEditableElement(div)).toBe(false)
     expect(isEditableElement(null)).toBe(false)
+  })
+})
+
+describe('isImeComposing', () => {
+  it('原生事件与 React 合成事件的组合态都能识别', () => {
+    expect(isImeComposing(null)).toBe(false)
+    expect(isImeComposing(new KeyboardEvent('keydown', { key: 'Enter' }))).toBe(false)
+    expect(isImeComposing(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))).toBe(
+      true
+    )
+    expect(isImeComposing({ keyCode: 229 })).toBe(true)
+    expect(isImeComposing({ nativeEvent: { isComposing: true } })).toBe(true)
+    expect(isImeComposing({ nativeEvent: { keyCode: 229 } })).toBe(true)
   })
 })

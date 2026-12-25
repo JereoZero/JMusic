@@ -1,4 +1,5 @@
 import { LRUCache } from 'lru-cache'
+import { coverIdentity, decodeCoverImage } from './coverImage'
 
 /**
  * mini 模式悬停控制按钮（暂停 / 返回正常模式）的「后台预模糊」封面。
@@ -177,10 +178,6 @@ function renderSoftwareBlur(
   }
 }
 
-function coverIdentity(coverBase64: string): string {
-  return `${coverBase64.length}:${coverBase64.slice(0, 32)}:${coverBase64.slice(-32)}`
-}
-
 export function getCachedMiniControlBlur(coverBase64: string): string | null {
   return cache.get(coverIdentity(coverBase64)) ?? null
 }
@@ -192,34 +189,23 @@ export function preblurMiniControlCover(coverBase64: string): Promise<string | n
   const existing = inflight.get(key)
   if (existing) return existing
 
-  const task = new Promise<string | null>((resolve) => {
-    if (typeof document === 'undefined' || typeof Image === 'undefined') {
-      resolve(null)
-      return
-    }
-    const img = new Image()
-    img.onload = () => {
+  const task = decodeCoverImage(coverBase64)
+    .then((img) => {
+      if (!img) return null
       try {
         const naturalWidth = img.naturalWidth || img.width
         const naturalHeight = img.naturalHeight || img.height
-        if (!naturalWidth || !naturalHeight) {
-          resolve(null)
-          return
-        }
+        if (!naturalWidth || !naturalHeight) return null
 
         if (!supportsNativeCanvasFilter()) {
-          resolve(renderSoftwareBlur(img, naturalWidth, naturalHeight))
-          return
+          return renderSoftwareBlur(img, naturalWidth, naturalHeight)
         }
 
         const canvas = document.createElement('canvas')
         canvas.width = BLUR_CANVAS_SIZE
         canvas.height = BLUR_CANVAS_SIZE
         const ctx = canvas.getContext('2d')
-        if (!ctx) {
-          resolve(null)
-          return
-        }
+        if (!ctx) return null
         // 与 mini 专辑框一致：正方形 object-cover 居中裁剪，蒙版只落在按钮圆形范围内，
         // 离画布边缘还有足够留白，模糊采样不会露出透明边缘。
         const scale = Math.max(BLUR_CANVAS_SIZE / naturalWidth, BLUR_CANVAS_SIZE / naturalHeight)
@@ -233,18 +219,16 @@ export function preblurMiniControlCover(coverBase64: string): Promise<string | n
           drawWidth,
           drawHeight
         )
-        resolve(canvas.toDataURL('image/jpeg', 0.78))
+        return canvas.toDataURL('image/jpeg', 0.78)
       } catch {
-        resolve(null)
+        return null
       }
-    }
-    img.onerror = () => resolve(null)
-    img.src = `data:image/jpeg;base64,${coverBase64}`
-  }).then((url) => {
-    if (url) cache.set(key, url)
-    inflight.delete(key)
-    return url
-  })
+    })
+    .then((url) => {
+      if (url) cache.set(key, url)
+      inflight.delete(key)
+      return url
+    })
 
   inflight.set(key, task)
   return task

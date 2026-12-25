@@ -1,12 +1,9 @@
 import type { CSSProperties } from 'react'
 import { colord } from 'colord'
 import { ensureReadableAccent } from '../../config/themes'
-import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { cn } from '../../utils/cn'
-import Tooltip from '../Tooltip'
-import ProgressBar from './ProgressBar'
-import CrossfadeImage from '../CrossfadeImage'
 import type { LyricsFlatImmersiveProps } from './LyricsFlatImmersive'
+import LyricsDockControls from './lyrics/LyricsDockControls'
 
 export interface LyricsWildImmersiveProps extends LyricsFlatImmersiveProps {
   /** 当前句对应的狂野版面编号：驱动背景色块构图随歌词变化 */
@@ -150,92 +147,19 @@ export default function LyricsWildImmersive({
               className="pointer-events-none absolute inset-y-0 left-0 w-1.5"
               style={{ backgroundColor: playAccent }}
             />
-            <Tooltip label="返回普通歌词页" side="top">
-              <button
-                type="button"
-                data-no-drag
-                onClick={onExit}
-                aria-label="退出全屏歌词，返回普通歌词页"
-                className="group relative flex h-[68px] w-[68px] flex-shrink-0 items-center justify-center overflow-hidden border-0 bg-white/[0.10] p-0 transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:opacity-70"
-              >
-                {coverSrc ? (
-                  <CrossfadeImage
-                    src={`data:image/jpeg;base64,${coverSrc}`}
-                    alt=""
-                    aria-hidden="true"
-                    draggable={false}
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className="flex h-full w-full items-center justify-center bg-white/[0.10]"
-                  >
-                    <svg className="h-6 w-6 text-white/50" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                    </svg>
-                  </span>
-                )}
-              </button>
-            </Tooltip>
-            <div className="flex flex-shrink-0 items-center gap-1">
-              <Tooltip label="上一首">
-                <button
-                  type="button"
-                  data-no-drag
-                  aria-label="上一首"
-                  onClick={onPrev}
-                  className="flex h-11 w-11 items-center justify-center text-white/75 transition-colors duration-150 hover:bg-white/12 hover:text-white active:bg-white/20"
-                >
-                  <SkipBack size={24} />
-                </button>
-              </Tooltip>
-              <Tooltip label={isPlaying ? '暂停' : '播放'}>
-                <button
-                  type="button"
-                  data-no-drag
-                  data-playing={isPlaying ? 'true' : 'false'}
-                  aria-label={isPlaying ? '暂停播放' : '继续播放'}
-                  onClick={onCoverClick}
-                  className="lyrics-wild-play flex h-[72px] w-[72px] items-center justify-center transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-110 active:scale-90"
-                  style={{
-                    color: '#ffffff',
-                    filter: 'drop-shadow(0 2px 8px rgba(0,0,0,0.38))',
-                  }}
-                >
-                  <span
-                    key={isPlaying ? 'playing' : 'paused'}
-                    className="lyrics-wild-play-icon inline-flex items-center justify-center"
-                  >
-                    {isPlaying ? (
-                      <Pause size={46} fill="currentColor" strokeWidth={2} />
-                    ) : (
-                      <Play size={46} fill="currentColor" strokeWidth={2} className="ml-1.5" />
-                    )}
-                  </span>
-                </button>
-              </Tooltip>
-              <Tooltip label="下一首">
-                <button
-                  type="button"
-                  data-no-drag
-                  aria-label="下一首"
-                  onClick={onNext}
-                  className="flex h-11 w-11 items-center justify-center text-white/75 transition-colors duration-150 hover:bg-white/12 hover:text-white active:bg-white/20"
-                >
-                  <SkipForward size={24} />
-                </button>
-              </Tooltip>
-            </div>
-            <span aria-hidden="true" className="mx-1 h-10 w-[3px] flex-shrink-0 bg-white/20" />
-            <div className="lyrics-dock-progress min-w-0 flex-1">
-              <ProgressBar
-                duration={duration}
-                onSeek={onSeek}
-                accentColor={playAccent}
-                tone="light"
-              />
-            </div>
+            <LyricsDockControls
+              variant="wild"
+              coverSrc={coverSrc}
+              isPlaying={isPlaying}
+              duration={duration}
+              playBg={playAccent}
+              onExit={onExit}
+              onPrev={onPrev}
+              onNext={onNext}
+              onTogglePlay={onCoverClick}
+              onSeek={onSeek}
+              tone="light"
+            />
           </div>
 
           <div className="flex flex-shrink-0 items-center justify-end">{controls}</div>

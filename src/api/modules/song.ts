@@ -33,6 +33,36 @@ export async function cancelScan(): Promise<void> {
   await invokeApi<void>('cancel_scan')
 }
 
+/**
+ * 封面尺寸档位（与后端 `thumbnail.rs` 的 THUMBNAIL_*_SIZE 常量一一对应）。
+ *
+ * 前端 hook / 组件只引用档位名，不直接传像素值，避免档位尺寸在前后端各自漂移。
+ */
+export type SongCoverSize = 'small' | 'large' | 'rail' | 'xlarge'
+
+const COVER_SIZE_PX: Record<SongCoverSize, number> = {
+  small: 112,
+  large: 200,
+  rail: 256,
+  xlarge: 512,
+}
+
+/**
+ * 通用按尺寸取封面入口：后端单命令 `get_song_cover_at_size`，只接受已知档位。
+ * 旧的四档命令（`get_song_cover*`）仍保留为薄包装，外部调用方契约不变。
+ */
+export async function getSongCoverAtSize(
+  path: string,
+  size: SongCoverSize
+): Promise<string | null> {
+  return (
+    (await invokeApi<string | null>('get_song_cover_at_size', {
+      path,
+      size: COVER_SIZE_PX[size],
+    })) ?? null
+  )
+}
+
 export async function getSongCoverLarge(path: string): Promise<string | null> {
   return (await invokeApi<string | null>('get_song_cover_large', { path })) ?? null
 }

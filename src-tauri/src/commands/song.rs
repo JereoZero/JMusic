@@ -28,7 +28,24 @@ pub async fn get_last_played_song(
     }
 }
 
-/// 按指定尺寸取封面，三个尺寸档（56 / 200 / 512）共用同一条链路：
+/// 已知封面尺寸档白名单。
+///
+/// 通用命令 [`get_song_cover_at_size`] 只接受这里列出的档位，避免前端传入任意
+/// `size` 生成一条没有缓存复用的新缩略图；旧的四档命令仍是各自档位的薄包装。
+fn known_thumbnail_size(size: u32) -> Option<u32> {
+    use crate::thumbnail::{
+        THUMBNAIL_LARGE_SIZE, THUMBNAIL_RAIL_SIZE, THUMBNAIL_SMALL_SIZE, THUMBNAIL_XLARGE_SIZE,
+    };
+    match size {
+        THUMBNAIL_SMALL_SIZE
+        | THUMBNAIL_LARGE_SIZE
+        | THUMBNAIL_RAIL_SIZE
+        | THUMBNAIL_XLARGE_SIZE => Some(size),
+        _ => None,
+    }
+}
+
+/// 按指定尺寸取封面，四个尺寸档（112 / 200 / 256 / 512）共用同一条链路：
 /// 缩略图缓存 → DB 封面 → 音频内嵌封面或同目录 cover.jpg fallback。
 async fn get_cover_at_size(
     db: &Database,
@@ -73,6 +90,20 @@ async fn get_cover_at_size(
     }
 
     Ok(ApiResponse::ok(None))
+}
+
+/// 通用按尺寸取封面入口：`size` 必须是已知档位之一（见 [`known_thumbnail_size`]），
+/// 其余链路与旧的单档命令完全一致。旧命令名保留为薄包装，前端契约不变。
+#[tauri::command]
+pub async fn get_song_cover_at_size(
+    db: State<'_, Database>,
+    path: String,
+    size: u32,
+) -> Result<ApiResponse<Option<String>>, String> {
+    match known_thumbnail_size(size) {
+        Some(size) => get_cover_at_size(&db, &path, size).await,
+        None => Ok(ApiResponse::err(format!("Unknown cover size: {}", size))),
+    }
 }
 
 /// 列表行内封面缩略图（112px：行内 40 CSS px，Retina 2x 屏需要 80 物理像素）。
@@ -504,8 +535,12 @@ pub async fn get_song_covers_batch(
             let path_for_thumb = path.clone();
             let thumb = tokio::task::spawn_blocking(move || {
                 crate::cover_store::read_cover_bytes(&token_for_thumb).and_then(|bytes| {
-                    crate::thumbnail::create_thumbnail(&bytes, &path_for_thumb, THUMBNAIL_SMALL_SIZE)
-                        .ok()
+                    crate::thumbnail::create_thumbnail(
+                        &bytes,
+                        &path_for_thumb,
+                        THUMBNAIL_SMALL_SIZE,
+                    )
+                    .ok()
                 })
             })
             .await
@@ -686,3 +721,32 @@ pub async fn scan_folder(
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::thumbnail::{
+        THUMBNAIL_LARGE_SIZE, THUMBNAIL_RAIL_SIZE, THUMBNAIL_SMALL_SIZE, THUMBNAIL_XLARGE_SIZE,
+    };
+
+    #[test]
+    fn known_thumbnail_size_accepts_only_registered_tiers() {
+        assert_eq!(
+            known_thumbnail_size(THUMBNAIL_SMALL_SIZE),
+            Some(THUMBNAIL_SMALL_SIZE)
+        );
+        assert_eq!(
+            known_thumbnail_size(THUMBNAIL_LARGE_SIZE),
+            Some(THUMBNAIL_LARGE_SIZE)
+        );
+        assert_eq!(
+            known_thumbnail_size(THUMBNAIL_RAIL_SIZE),
+            Some(THUMBNAIL_RAIL_SIZE)
+        );
+        assert_eq!(
+            known_thumbnail_size(THUMBNAIL_XLARGE_SIZE),
+            Some(THUMBNAIL_XLARGE_SIZE)
+        );
+        assert_eq!(known_thumbnail_size(0), None);
+        assert_eq!(known_thumbnail_size(999), None);
+    }
+}

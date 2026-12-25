@@ -1,15 +1,12 @@
 import { create } from 'zustand'
+import { readStorageString, writeStorageString } from '../utils/storage'
 
 export type Language = 'zh' | 'en'
 
 export const LANGUAGE_STORAGE_KEY = 'jlocal-language'
 
 function readInitialLanguage(): Language {
-  try {
-    return localStorage.getItem(LANGUAGE_STORAGE_KEY) === 'en' ? 'en' : 'zh'
-  } catch {
-    return 'zh'
-  }
+  return readStorageString('local', LANGUAGE_STORAGE_KEY) === 'en' ? 'en' : 'zh'
 }
 
 interface LanguageState {
@@ -21,11 +18,7 @@ export const useLanguageStore = create<LanguageState>((set) => ({
   language: readInitialLanguage(),
   setLanguage: (language) => {
     set({ language })
-    try {
-      localStorage.setItem(LANGUAGE_STORAGE_KEY, language)
-    } catch {
-      // localStorage 不可用时只在本次会话生效
-    }
+    writeStorageString('local', LANGUAGE_STORAGE_KEY, language)
   },
 }))
 

@@ -307,6 +307,18 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.7.8 (2026-12-25)
+
+- Correctness and consistency checkpoint: unique queue identity, gapless-prep reset on queue changes, playback race guards, like/hide state resync, atomic conversion with temp-file validation, relocation migrating playlist/artist covers, and cover-cache budget/eviction with in-flight request cleanup; no new features, library data and playback behavior remain compatible
+
+### v1.7.6 (2026-12-25)
+
+- Structure and consistency checkpoint: single driver for theme-color transitions and global CSS variables; unified size-based cover command with shared decoding, color extraction and pre-blur; shared menu/popover shell and anchor positioning; App.tsx lifecycle, navigation, pre-warming and hotkeys split into dedicated hooks; lyrics page and four immersive layouts share playback controls, cover, progress bar and action buttons; unified hover-hint timing and shared action/filter entries; no new features, library data and playback behavior remain compatible
+
+### v1.7.4 (2026-12-25)
+
+- Structure checkpoint: split queue, playlist, and mini-window geometry modules, introduced lyrics-wheel frame batching, and added developer-mode effect diagnostics toggles; temporarily disabled the Settings Agent tab and jlocal-cli build, with Agent work deferred until after 1.8 / major-version transitions
+
 ### v1.7.3.8 (2026-12-25)
 
 - Further platform decoupling: split mini context menu into Windows and native modules, extracted titlebar drag/double-click platform strategies, and moved macOS focus-hover and Windows popup lifecycle into dedicated hooks with no UI or behavior changes

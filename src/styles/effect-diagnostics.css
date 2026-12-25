@@ -1,0 +1,126 @@
+/* ============================================================
+   渲染效果诊断层（仅开发者模式内生效）
+
+   接入方式：
+   - 根节点 <html> 上的 `data-effect-diagnostics="on"` 由 EffectDiagnosticsSync 写入；
+   - 每被关闭一项效果，再追加对应的 `data-effect-*="off"` 属性；
+   - 开发者模式关闭时根标记与全部子属性被剥离，以下规则失去作用域，
+     默认观感与改动前完全一致。
+
+   本层只把对应效果「降级为无」，不删除任何功能；选择器尽量复用现有
+   主题 / 玻璃 / 歌词类名，避免新增视觉分支。
+   ============================================================ */
+
+/* ------------------------------------------------------------
+   1) 毛玻璃 / backdrop-filter：关闭后移除各玻璃表面的背景模糊与饱和叠加
+   ------------------------------------------------------------ */
+html[data-effect-diagnostics='on'][data-effect-backdrop-glass='off']
+  :where(
+    .main-bg-theme-shell .sidebar-shell,
+    .main-bg-theme-shell [data-player-bar],
+    .main-bg-theme-shell .view-search-surface,
+    .main-bg-theme-shell .now-playing-button,
+    .main-bg-glass-shell .sidebar-shell,
+    .main-bg-glass-shell [data-player-bar],
+    .main-bg-glass-shell .view-search-surface,
+    .main-bg-glass-shell .now-playing-button,
+    .theme-overlay,
+    [data-sidebar-lower-surface],
+    .lg-glass,
+    .lg-glass-soft,
+    .lg-current-slab,
+    .lg-hero-label,
+    .lg-lyric-capsule,
+    .lyrics-glass-chip,
+    .lyrics-track-card,
+    .lyrics-win-card,
+    .lyrics-win-chip,
+    .lyrics-immersive-dock,
+    .lyrics-win-dock,
+    .lg-blob,
+    .lg-droplet
+  ) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ------------------------------------------------------------
+   2) 封面模糊 / 动态背景：关闭主背景封面层的装饰滤镜
+   ------------------------------------------------------------ */
+html[data-effect-diagnostics='on'][data-effect-cover-blur='off']
+  .main-background
+  [data-background-art] {
+  filter: none !important;
+}
+
+/* ------------------------------------------------------------
+   3) 阴影 / 光效 / 滤镜：移除投影、高光渐变、发光环与装饰性 filter
+   ------------------------------------------------------------ */
+html[data-effect-diagnostics='on'][data-effect-shadow-glow='off']
+  :where(
+    .main-bg-theme-shell .sidebar-shell,
+    .main-bg-theme-shell [data-player-bar],
+    .main-bg-theme-shell .setting-card,
+    .main-bg-theme-shell .view-search-surface,
+    .main-bg-theme-shell .now-playing-button,
+    .main-bg-glass-shell .sidebar-shell,
+    .main-bg-glass-shell [data-player-bar],
+    .main-bg-glass-shell .setting-card,
+    .main-bg-glass-shell .view-search-surface,
+    .main-bg-glass-shell .now-playing-button,
+    .theme-overlay,
+    .app-tooltip,
+    .setting-card,
+    .view-search-surface,
+    .now-playing-button,
+    .logo-liquid-glass,
+    .lg-glass,
+    .lg-glass-soft,
+    .lg-cover-glass,
+    .lg-orbit-soft,
+    .lg-current-slab,
+    .lg-hero-label,
+    .lg-index-pill,
+    .pb-btn,
+    .sidebar-nav-item,
+    .song-locate-pulse
+  ) {
+  box-shadow: none !important;
+  background-image: none !important;
+}
+
+html[data-effect-diagnostics='on'][data-effect-shadow-glow='off']
+  :where(.lg-caustic, .lg-ribbon, .lg-current-halo, .lyrics-flat-hero-main, .lyrics-fx-main) {
+  filter: none !important;
+}
+
+/* ------------------------------------------------------------
+   4) 非必要动画 / 过渡：暂停全部动画并移除过渡（诊断整体合成开销）
+   ------------------------------------------------------------ */
+html[data-effect-diagnostics='on'][data-effect-animation='off'] *,
+html[data-effect-diagnostics='on'][data-effect-animation='off'] *::before,
+html[data-effect-diagnostics='on'][data-effect-animation='off'] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ------------------------------------------------------------
+   5) 悬停玻璃：关闭悬停状态层、悬停背景模糊与悬停放大 / 光环
+   ------------------------------------------------------------ */
+html[data-effect-diagnostics='on'][data-effect-hover-glass='off']
+  :where(.m3-state:hover::before, .pb-btn:hover::before, .sidebar-nav-item:hover::before) {
+  opacity: 0 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-effect-diagnostics='on'][data-effect-hover-glass='off']
+  :where(.pb-btn:hover, .pb-btn-play:hover, .sidebar-nav-item:hover .sidebar-nav-icon) {
+  transform: none !important;
+}
+
+html[data-effect-diagnostics='on'][data-effect-hover-glass='off']
+  .sidebar-nav-item:hover
+  .sidebar-nav-icon {
+  box-shadow: none !important;
+}

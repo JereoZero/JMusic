@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, act } from '../../../test/utils'
 import PlaybackControls from '../PlaybackControls'
+import {
+  HOVER_HINT_SHOW_DELAY_MS,
+  HOVER_HINT_DESCRIPTION_DELAY_MS,
+} from '../../../components/Tooltip'
 
 const baseProps = {
   isPlaying: false,
@@ -23,7 +27,7 @@ describe('PlaybackControls 随机热播', () => {
     expect(baseProps.onCycleMode).toHaveBeenCalledTimes(1)
   })
 
-  it('悬停超过 0.5 秒后追加权重解释', () => {
+  it('悬停 350ms 显示标签，再停留 600ms 追加权重解释', () => {
     vi.useFakeTimers()
     try {
       render(<PlaybackControls {...baseProps} playMode="hot" />)
@@ -31,9 +35,12 @@ describe('PlaybackControls 随机热播', () => {
       fireEvent.mouseEnter(btn)
       // 控件组里有多个 Tooltip，第一个是播放模式按钮
       const tip = screen.getAllByRole('tooltip')[0]
+      act(() => {
+        vi.advanceTimersByTime(HOVER_HINT_SHOW_DELAY_MS)
+      })
       expect(tip.textContent).toBe('随机热播')
       act(() => {
-        vi.advanceTimersByTime(500)
+        vi.advanceTimersByTime(HOVER_HINT_DESCRIPTION_DELAY_MS)
       })
       expect(tip.textContent).toBe('随机热播增加高播放次数歌曲的权重')
     } finally {

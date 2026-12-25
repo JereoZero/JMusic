@@ -1,14 +1,13 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod agent_cli;
-mod agent_control;
 mod app_log;
 mod artist_avatar;
 mod autostart;
 mod commands;
 mod constants;
 mod converter;
+mod cover_cache_dir;
 mod cover_store;
 mod data_protection;
 mod database;
@@ -176,13 +175,7 @@ fn main() {
             app.manage(watcher_state.clone());
             app.manage(commands::PendingOpenFiles::default());
 
-            // 本机 Agent 白名单控制服务（仅 127.0.0.1，随机令牌；命令白名单在代码层校验）
-            match agent_control::init(&app_handle, &db) {
-                Ok(state) => {
-                    app.manage(state);
-                }
-                Err(e) => warn!("Failed to start Agent control service: {e}"),
-            }
+            // Agent / CLI 在结构重构期间临时停用：不启动本机控制服务、不注册 CLI PATH。
 
             // 托盘 + 系统媒体控制（失败只记录日志，不影响主流程）
             if let Err(e) = tray::setup(&app_handle) {
@@ -278,6 +271,7 @@ fn main() {
             commands::get_songs,
             commands::get_last_played_song,
             commands::get_song_cover,
+            commands::get_song_cover_at_size,
             commands::get_song_cover_large,
             commands::get_song_cover_rail,
             commands::get_song_cover_xlarge,
@@ -385,12 +379,6 @@ fn main() {
             commands::get_system_settings,
             commands::set_close_to_tray,
             commands::set_autostart,
-            // 本机 Agent 白名单控制
-            commands::get_agent_control_status,
-            commands::get_agent_cli_info,
-            commands::set_agent_control_enabled,
-            commands::agent_control_ready,
-            commands::agent_control_respond,
             // 窗口状态自检（修复 macOS resizeIncrements 损坏导致的无法缩放）
             window_health::ensure_window_resizable_state,
             // 进入 mini 前退出全屏 / 最大化，等待窗口 frame 稳定（macOS / Windows 通用）
@@ -403,9 +391,6 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
-            if matches!(event, tauri::RunEvent::Exit) {
-                agent_control::cleanup(app_handle);
-            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = &event {
                 // 点 Dock 图标或系统「显示所有窗口」：取消最小化并聚焦主窗口

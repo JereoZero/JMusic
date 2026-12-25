@@ -13,7 +13,6 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
@@ -26,27 +25,25 @@ pub const COVER_TOKEN_PREFIX: &str = "file:";
 /// 孤儿封面清理的最小存活时间：避免删除刚写入、DB 尚未更新的文件。
 const ORPHAN_MIN_AGE: Duration = Duration::from_secs(60 * 60);
 
-static COVERS_DIR: Mutex<Option<Result<PathBuf, String>>> = Mutex::new(None);
+/// 封面原图磁盘缓存预算：超过后按最旧优先淘汰到预算内。
+///
+/// 384 MB 取 256–512 MB 中段：普通封面约 0.3–1 MB，可容纳约 400–1000 张；
+/// 缩略图走独立缓存目录，不计入此预算。
+const MAX_COVER_CACHE_BYTES: u64 = 384 * 1024 * 1024;
 
-fn get_covers_dir() -> Result<PathBuf, String> {
-    if let Ok(mut cache) = COVERS_DIR.lock() {
-        if let Some(cached) = cache.as_ref() {
-            return cached.clone();
-        }
-        let resolved = resolve_covers_dir();
-        *cache = Some(resolved.clone());
-        return resolved;
-    }
-    resolve_covers_dir()
+/// 磁盘封面缓存统计（按文件大小估算，不查曲库）。
+///
+/// 暂未挂 Tauri 命令：后续如需在设置页 / 诊断页展示缓存占用，再在命令层暴露。
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoverCacheStats {
+    pub file_count: usize,
+    pub total_bytes: u64,
 }
 
-fn resolve_covers_dir() -> Result<PathBuf, String> {
-    let dir = crate::paths::get_local_data_dir()?.join("covers");
-    if !dir.exists() {
-        fs::create_dir_all(&dir)
-            .map_err(|e| format!("Failed to create covers directory: {}", e))?;
-    }
-    Ok(dir)
+/// 原图封面落盘目录（本地数据目录下的 `covers/`），解析结果由共享缓存目录模块持有。
+fn get_covers_dir() -> Result<PathBuf, String> {
+    crate::cover_cache_dir::resolve_data_subdir("covers")
 }
 
 fn path_hash(path: &str) -> String {
@@ -55,14 +52,6 @@ fn path_hash(path: &str) -> String {
 
 fn data_hash(data: &[u8]) -> String {
     format!("{:x}", md5_compute(data))
-}
-
-fn source_mtime(song_path: &str) -> Option<u64> {
-    fs::metadata(song_path)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as u64)
 }
 
 fn is_safe_filename(name: &str) -> bool {
@@ -76,7 +65,13 @@ fn write_atomic(dir: &Path, filename: &str, data: &[u8]) -> Result<(), String> {
     }
     let final_path = dir.join(filename);
     if final_path.exists() {
-        return Ok(());
+        // 只有「内容完整且与本次数据一致」才复用；0 字节截断或内容损坏/不一致都重写，
+        // 避免坏封面按文件名永久复用（内容寻址下同名正常应完全一致）。
+        if let Ok(existing) = fs::read(&final_path) {
+            if !existing.is_empty() && existing == data {
+                return Ok(());
+            }
+        }
     }
 
     let tmp_path = dir.join(format!(".{}.{}.tmp", filename, Uuid::new_v4()));
@@ -96,9 +91,96 @@ fn write_atomic(dir: &Path, filename: &str, data: &[u8]) -> Result<(), String> {
     result
 }
 
-/// 把嵌入封面存为「随歌曲文件版本变化」的缓存文件。
+struct CoverEntry {
+    path: PathBuf,
+    name: String,
+    size: u64,
+    mtime: SystemTime,
+}
+
+/// 枚举目录下可由本缓存管理的普通封面文件：`.jpg` 普通文件，跳过点开头的临时文件与子目录。
+fn collect_cover_entries(dir: &Path) -> Vec<CoverEntry> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || !name.ends_with(".jpg") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(mtime) = meta.modified() else {
+            continue;
+        };
+        out.push(CoverEntry {
+            path: entry.path(),
+            name,
+            size: meta.len(),
+            mtime,
+        });
+    }
+    out
+}
+
+/// 目录内封面文件统计（只按磁盘文件大小估算，不查曲库）。
+#[allow(dead_code)]
+fn stats_in_dir(dir: &Path) -> CoverCacheStats {
+    let files = collect_cover_entries(dir);
+    CoverCacheStats {
+        file_count: files.len(),
+        total_bytes: files.iter().map(|f| f.size).sum(),
+    }
+}
+
+/// 读取封面原图磁盘缓存统计。
+#[allow(dead_code)]
+pub fn cover_cache_stats() -> Result<CoverCacheStats, String> {
+    let dir = get_covers_dir()?;
+    Ok(stats_in_dir(&dir))
+}
+
+/// 预算淘汰：超预算时按 mtime 最旧优先删除。
 ///
-/// 文件名携带源文件 mtime：源文件被替换后 token 自然失效，与缩略图策略一致。
+/// 保护策略：刚写入的文件（`protected`）与列表中最新的文件不删；临时文件 / 子目录 /
+/// 非 `.jpg` 条目不参与。mtime 取修改时间（macOS atime 不可靠，不作为淘汰依据）。
+fn enforce_budget_in_dir(dir: &Path, budget: u64, protected: Option<&str>) -> usize {
+    let mut files = collect_cover_entries(dir);
+    if files.is_empty() {
+        return 0;
+    }
+    let mut total: u64 = files.iter().map(|f| f.size).sum();
+    if total <= budget {
+        return 0;
+    }
+    files.sort_by_key(|f| f.mtime);
+    let newest = files.len() - 1;
+    let mut removed = 0usize;
+    for (idx, entry) in files.iter().enumerate() {
+        if total <= budget {
+            break;
+        }
+        if idx == newest || protected == Some(&entry.name) {
+            continue;
+        }
+        if fs::remove_file(&entry.path).is_ok() {
+            total = total.saturating_sub(entry.size);
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// 把嵌入封面存为按「歌曲路径 + 图片内容」命名的缓存文件。
+///
+/// 文件名携带内容哈希（不再使用源文件 mtime）：即使音频文件 mtime 未变，
+/// 只修改内嵌封面（例如重新打标签后刷新元数据）也会得到新的 token，避免
+/// `write_atomic` 复用旧文件导致刷新后仍显示旧封面。旧 token 由刷新路径回收。
 pub fn save_cover_for_song(song_path: &str, data: &[u8]) -> Result<String, String> {
     let dir = get_covers_dir()?;
     save_cover_for_song_in_dir(&dir, song_path, data)
@@ -108,9 +190,9 @@ fn save_cover_for_song_in_dir(dir: &Path, song_path: &str, data: &[u8]) -> Resul
     if data.is_empty() {
         return Err("Empty cover data".to_string());
     }
-    let mtime = source_mtime(song_path).ok_or_else(|| "Failed to get source mtime".to_string())?;
-    let filename = format!("{}_{}.jpg", path_hash(song_path), mtime);
+    let filename = format!("{}_{}.jpg", path_hash(song_path), data_hash(data));
     write_atomic(dir, &filename, data)?;
+    let _ = enforce_budget_in_dir(dir, MAX_COVER_CACHE_BYTES, Some(&filename));
     Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
 
@@ -129,6 +211,7 @@ fn save_shared_cover_in_dir(dir: &Path, data: &[u8]) -> Result<String, String> {
     }
     let filename = format!("shared_{}.jpg", data_hash(data));
     write_atomic(dir, &filename, data)?;
+    let _ = enforce_budget_in_dir(dir, MAX_COVER_CACHE_BYTES, Some(&filename));
     Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
 
@@ -254,6 +337,47 @@ fn cleanup_orphan_covers_in_dir(dir: &Path, valid_tokens: &[String], min_age: Du
     removed
 }
 
+/// 刷新元数据后立即回收「被替换掉的旧封面文件」。
+///
+/// 只删除出现在刷新前快照里、刷新后已不再被任何歌曲引用的 `file:` token；
+/// 与 [`cleanup_orphan_covers`] 的 1 小时保护期不同，这里删除的是本次刷新
+/// 刚刚替换下来的旧 token，不存在「刚写入但 DB 尚未更新」的竞态。
+pub fn cleanup_replaced_covers(old_tokens: &[String], current_tokens: &[String]) -> usize {
+    if old_tokens.is_empty() {
+        return 0;
+    }
+    let Ok(dir) = get_covers_dir() else {
+        return 0;
+    };
+    cleanup_replaced_covers_in_dir(&dir, old_tokens, current_tokens)
+}
+
+fn cleanup_replaced_covers_in_dir(
+    dir: &Path,
+    old_tokens: &[String],
+    current_tokens: &[String],
+) -> usize {
+    let current: HashSet<&str> = current_tokens.iter().map(String::as_str).collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut removed = 0usize;
+    for token in old_tokens {
+        let token = token.as_str();
+        if current.contains(token) || !seen.insert(token) {
+            continue;
+        }
+        let Some(name) = token.strip_prefix(COVER_TOKEN_PREFIX) else {
+            continue;
+        };
+        if !is_safe_filename(name) || !name.ends_with(".jpg") || name.starts_with('.') {
+            continue;
+        }
+        if fs::remove_file(dir.join(name)).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// 把历史遗留的 base64 封面逐批迁移为文件 token。
 ///
 /// 分批（每批 20 条）避免一次性把大量 base64 读进内存；迁移按内容哈希落盘，
@@ -371,13 +495,27 @@ mod tests {
     }
 
     #[test]
-    fn atomic_write_creates_and_reuses_file() {
+    fn atomic_write_reuses_identical_and_rewrites_different_content() {
         let dir = tempfile::TempDir::new().unwrap();
         write_atomic(dir.path(), "cover.jpg", b"one").unwrap();
         assert_eq!(fs::read(dir.path().join("cover.jpg")).unwrap(), b"one");
-        // 已存在时保持原内容（按内容/版本命名的文件不会变化）
-        write_atomic(dir.path(), "cover.jpg", b"two").unwrap();
+        // 同名同内容复用：不产生额外临时文件
+        write_atomic(dir.path(), "cover.jpg", b"one").unwrap();
         assert_eq!(fs::read(dir.path().join("cover.jpg")).unwrap(), b"one");
+        // 同名但内容不一致（损坏 / 旧内容）：覆盖重写，不能永久复用坏文件
+        write_atomic(dir.path(), "cover.jpg", b"two").unwrap();
+        assert_eq!(fs::read(dir.path().join("cover.jpg")).unwrap(), b"two");
+    }
+
+    #[test]
+    fn corrupt_existing_cover_is_rewritten() {
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::write(dir.path().join("cover.jpg"), b"not-a-valid-jpeg").unwrap();
+        write_atomic(dir.path(), "cover.jpg", b"good-cover-bytes").unwrap();
+        assert_eq!(
+            fs::read(dir.path().join("cover.jpg")).unwrap(),
+            b"good-cover-bytes"
+        );
     }
 
     #[test]
@@ -394,10 +532,60 @@ mod tests {
             Some(b"cover".as_slice())
         );
 
-        // 同一歌曲重复保存（mtime 未变）应复用同一个文件
+        // 同一张封面重复保存复用同一个内容寻址文件
+        let token_same =
+            save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), b"cover").unwrap();
+        assert_eq!(token, token_same);
+
+        // 源文件 mtime 未变但封面内容变化：必须生成新 token 并写入新内容，
+        // 不能被 write_atomic 的「已存在即 Ok」挡住而继续显示旧封面。
         let token2 =
             save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), b"cover2").unwrap();
-        assert_eq!(token, token2);
+        assert_ne!(token, token2);
+        assert_eq!(
+            read_cover_bytes_in_dir(&token2, dir.path()).as_deref(),
+            Some(b"cover2".as_slice())
+        );
+
+        // 刷新路径用新旧 token 快照回收被替换的旧封面
+        assert!(dir
+            .path()
+            .join(token.strip_prefix(COVER_TOKEN_PREFIX).unwrap())
+            .exists());
+        assert_eq!(
+            cleanup_replaced_covers_in_dir(dir.path(), &[token.clone()], &[token2.clone()]),
+            1
+        );
+        assert!(!dir
+            .path()
+            .join(token.strip_prefix(COVER_TOKEN_PREFIX).unwrap())
+            .exists());
+        assert!(dir
+            .path()
+            .join(token2.strip_prefix(COVER_TOKEN_PREFIX).unwrap())
+            .exists());
+    }
+
+    #[test]
+    fn cleanup_replaced_covers_keeps_still_referenced_and_unsafe_tokens() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let a = save_shared_cover_in_dir(dir.path(), b"a").unwrap();
+        let b = save_shared_cover_in_dir(dir.path(), b"b").unwrap();
+        let unsafe_token = "file:../escape.jpg".to_string();
+        let removed = cleanup_replaced_covers_in_dir(
+            dir.path(),
+            &[a.clone(), b.clone(), unsafe_token],
+            &[b.clone()],
+        );
+        assert_eq!(removed, 1);
+        assert!(!dir
+            .path()
+            .join(a.strip_prefix(COVER_TOKEN_PREFIX).unwrap())
+            .exists());
+        assert!(dir
+            .path()
+            .join(b.strip_prefix(COVER_TOKEN_PREFIX).unwrap())
+            .exists());
     }
 
     #[test]
@@ -548,5 +736,85 @@ mod tests {
             0
         );
         assert!(dir.path().join("keep.jpg").exists());
+    }
+
+    fn set_mtime_minute(path: &Path, minute: u32) {
+        let _ = std::process::Command::new("touch")
+            .args(["-t", &format!("1970010100{:02}", minute)])
+            .arg(path)
+            .status();
+    }
+
+    #[test]
+    fn cover_cache_stats_count_and_bytes() {
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::write(dir.path().join("a.jpg"), vec![0u8; 10]).unwrap();
+        fs::write(dir.path().join("b.jpg"), vec![0u8; 20]).unwrap();
+        fs::write(dir.path().join("note.txt"), b"x").unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+
+        let stats = stats_in_dir(dir.path());
+        assert_eq!(stats.file_count, 2);
+        assert_eq!(stats.total_bytes, 30);
+    }
+
+    #[test]
+    fn budget_evicts_oldest_keeps_newest_and_protected() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let old = dir.path().join("old.jpg");
+        let mid = dir.path().join("mid.jpg");
+        let new = dir.path().join("new.jpg");
+        fs::write(&old, vec![0u8; 100]).unwrap();
+        fs::write(&mid, vec![0u8; 100]).unwrap();
+        fs::write(&new, vec![0u8; 100]).unwrap();
+        set_mtime_minute(&old, 1);
+        set_mtime_minute(&mid, 2);
+        set_mtime_minute(&new, 3);
+
+        let removed = enforce_budget_in_dir(dir.path(), 200, Some("new.jpg"));
+        assert_eq!(removed, 1);
+        assert!(!old.exists());
+        assert!(mid.exists());
+        assert!(new.exists());
+    }
+
+    #[test]
+    fn keeps_newest_even_when_over_budget() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let old = dir.path().join("old.jpg");
+        let big = dir.path().join("big.jpg");
+        fs::write(&old, vec![0u8; 10]).unwrap();
+        fs::write(&big, vec![0u8; 1000]).unwrap();
+        set_mtime_minute(&old, 1);
+        set_mtime_minute(&big, 2);
+
+        let _ = enforce_budget_in_dir(dir.path(), 500, Some("big.jpg"));
+        assert!(big.exists());
+    }
+
+    #[test]
+    fn ignores_temp_files_subdirs_and_non_jpg() {
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::write(dir.path().join("a.jpg"), vec![0u8; 10]).unwrap();
+        fs::write(dir.path().join(".abc.tmp"), b"tmp").unwrap();
+        fs::write(dir.path().join("note.txt"), b"x").unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        fs::write(dir.path().join("sub/deep.jpg"), b"x").unwrap();
+
+        let stats = stats_in_dir(dir.path());
+        assert_eq!(stats.file_count, 1);
+        assert_eq!(stats.total_bytes, 10);
+
+        let removed = enforce_budget_in_dir(dir.path(), 0, None);
+        assert_eq!(removed, 0);
+        assert!(dir.path().join("a.jpg").exists());
+    }
+
+    #[test]
+    fn empty_existing_cover_is_rewritten() {
+        let dir = tempfile::TempDir::new().unwrap();
+        fs::write(dir.path().join("cover.jpg"), b"").unwrap();
+        write_atomic(dir.path(), "cover.jpg", b"fresh").unwrap();
+        assert_eq!(fs::read(dir.path().join("cover.jpg")).unwrap(), b"fresh");
     }
 }

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { APP_CONFIG } from '../config'
 import { fetchLatestUpdate, type UpdateInfo } from '../utils/updateChecker'
+import { readStorageJSON, writeStorageJSON } from '../utils/storage'
 
 /** localStorage 缓存：5 分钟内复用，避免频繁请求 GitHub API 触发 60 次/小时限流 */
 export const UPDATE_CACHE_KEY = 'jlocal-update-check'
@@ -13,38 +14,28 @@ interface CachedUpdateInfo extends UpdateInfo {
 }
 
 export function getCachedUpdateInfo(now: number = Date.now()): UpdateInfo | null {
-  try {
-    const raw = localStorage.getItem(UPDATE_CACHE_KEY)
-    if (!raw) return null
-    const cached = JSON.parse(raw) as Partial<CachedUpdateInfo>
-    if (!cached || typeof cached.cachedAt !== 'number') return null
-    if (now - cached.cachedAt > UPDATE_CACHE_TTL) return null
-    if (cached.currentVersion !== APP_CONFIG.version) return null
-    if (typeof cached.latestVersion !== 'string' || !cached.latestVersion) return null
-    if (typeof cached.hasUpdate !== 'boolean') return null
-    // 兼容 0.15.1 之前缓存缺少 source/isPrerelease 字段的情况
-    return {
-      hasUpdate: cached.hasUpdate,
-      latestVersion: cached.latestVersion,
-      currentVersion: cached.currentVersion,
-      releaseUrl: cached.releaseUrl || APP_CONFIG.releasesUrl,
-      releaseNotes: typeof cached.releaseNotes === 'string' ? cached.releaseNotes : '',
-      publishedAt: typeof cached.publishedAt === 'string' ? cached.publishedAt : '',
-      source: cached.source === 'tag' ? 'tag' : 'release',
-      isPrerelease: Boolean(cached.isPrerelease),
-    }
-  } catch {
-    return null
+  const cached = readStorageJSON<Partial<CachedUpdateInfo> | null>('local', UPDATE_CACHE_KEY, null)
+  if (!cached || typeof cached.cachedAt !== 'number') return null
+  if (now - cached.cachedAt > UPDATE_CACHE_TTL) return null
+  if (cached.currentVersion !== APP_CONFIG.version) return null
+  if (typeof cached.latestVersion !== 'string' || !cached.latestVersion) return null
+  if (typeof cached.hasUpdate !== 'boolean') return null
+  // 兼容 0.15.1 之前缓存缺少 source/isPrerelease 字段的情况
+  return {
+    hasUpdate: cached.hasUpdate,
+    latestVersion: cached.latestVersion,
+    currentVersion: cached.currentVersion,
+    releaseUrl: cached.releaseUrl || APP_CONFIG.releasesUrl,
+    releaseNotes: typeof cached.releaseNotes === 'string' ? cached.releaseNotes : '',
+    publishedAt: typeof cached.publishedAt === 'string' ? cached.publishedAt : '',
+    source: cached.source === 'tag' ? 'tag' : 'release',
+    isPrerelease: Boolean(cached.isPrerelease),
   }
 }
 
 export function setCachedUpdateInfo(info: UpdateInfo, now: number = Date.now()): void {
-  try {
-    const cached: CachedUpdateInfo = { ...info, cachedAt: now }
-    localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify(cached))
-  } catch {
-    // localStorage 不可用时静默忽略
-  }
+  const cached: CachedUpdateInfo = { ...info, cachedAt: now }
+  writeStorageJSON('local', UPDATE_CACHE_KEY, cached)
 }
 
 interface UpdateState {

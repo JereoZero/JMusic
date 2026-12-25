@@ -96,10 +96,7 @@ export default tseslint.config(
       'react/prop-types': 'off',
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
-      'react-refresh/only-export-components': [
-        'warn',
-        { allowConstantExport: true },
-      ],
+      'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/explicit-function-return-type': 'off',
@@ -115,7 +112,18 @@ export default tseslint.config(
     },
   },
   {
-    ignores: ['dist/', 'node_modules/', 'src-tauri/', 'src/test/', 'scripts/', '**/*.test.ts', '**/*.spec.ts'],
+    ignores: [
+      'dist/',
+      'node_modules/',
+      'src-tauri/',
+      'src/test/',
+      'scripts/',
+      '**/*.test.ts',
+      '**/*.spec.ts',
+      // Agent / CLI 在结构重构期间临时冻结，不参与当前开发与检查
+      'src/agent/**',
+      'src/config/agentSkill.ts',
+    ],
   },
   prettier
 )

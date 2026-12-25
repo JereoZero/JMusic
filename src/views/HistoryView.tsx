@@ -9,16 +9,19 @@ import type { PlayHistory } from '../api'
 import type { Song } from '../types'
 import { APP_CONFIG } from '../config'
 import { playHistoryToSong } from '../utils/adapters'
-import { filterByQuery } from '../utils/songUtils'
+import { searchByQuery } from '../utils/searchService'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useSongSort, useDebouncedValue, usePersistedSearch } from '../hooks'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { handleError } from '../utils/errorHandler'
 
+// 播放历史缓存：切走再切回时先用上次结果渲染，后台静默刷新，避免每次挂载都闪骨架/加载态
+let cachedPlayHistory: PlayHistory[] | null = null
+
 export default function HistoryView() {
-  const [playHistory, setPlayHistory] = useState<PlayHistory[]>([])
-  const [isLoading, setIsLoading] = useState(false)
+  const [playHistory, setPlayHistory] = useState<PlayHistory[]>(() => cachedPlayHistory ?? [])
+  const [isLoading, setIsLoading] = useState(() => cachedPlayHistory === null)
   const [searchInput, setSearchInput] = usePersistedSearch('history')
   const searchQuery = useDebouncedValue(searchInput, 300)
   const loadOpIdRef = useRef(0)
@@ -52,10 +55,12 @@ export default function HistoryView() {
   // 统一的加载函数，带竞态保护（防止快速刷新或卸载后 setState）
   const loadPlayHistory = useCallback(async () => {
     const opId = ++loadOpIdRef.current
-    setIsLoading(true)
+    // 已有缓存时静默刷新，不再重复进入骨架态
+    if (cachedPlayHistory === null) setIsLoading(true)
     try {
       const data = await api.getPlayHistory(APP_CONFIG.ui.historyFetchLimit)
       if (opId !== loadOpIdRef.current) return
+      cachedPlayHistory = data
       setPlayHistory(data)
     } catch (error) {
       if (opId !== loadOpIdRef.current) return
@@ -100,11 +105,11 @@ export default function HistoryView() {
   const pinnedCurrentSong = useMemo(() => {
     if (!currentSong) return null
     if (hiddenPaths.has(currentSong.path)) return null
-    return filterByQuery([currentSong], searchQuery).length > 0 ? currentSong : null
+    return searchByQuery([currentSong], searchQuery).length > 0 ? currentSong : null
   }, [currentSong, hiddenPaths, searchQuery])
 
   const filteredHistory = useMemo(() => {
-    const base = filterByQuery(visibleHistory, searchQuery).map(playHistoryToSong)
+    const base = searchByQuery(visibleHistory, searchQuery).map(playHistoryToSong)
     if (!pinnedCurrentSong) return base
     return base.filter((song) => song.path !== pinnedCurrentSong.path)
   }, [visibleHistory, searchQuery, pinnedCurrentSong])

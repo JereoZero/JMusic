@@ -10,9 +10,9 @@ import { APP_CONFIG } from '../config'
 import { toast } from 'sonner'
 import SettingsGeneralTab from '../components/settings/SettingsGeneralTab'
 import SettingsInterfaceTab from '../components/settings/SettingsInterfaceTab'
+import SettingsAgentTab from '../components/settings/SettingsAgentTab'
 import SettingsDebugTab from '../components/settings/SettingsDebugTab'
 import SettingsGuideTab from '../components/settings/SettingsGuideTab'
-import SettingsAgentTab from '../components/settings/SettingsAgentTab'
 import { motion, AnimatePresence } from 'framer-motion'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { useSettingsGeneral } from '../hooks/useSettingsGeneral'
@@ -22,7 +22,7 @@ export default function SettingsView({
 }: {
   onShowShortcuts?: () => void
 } = {}) {
-  const [activeTab, setActiveTab] = useState<'general' | 'interface' | 'debug' | 'guide' | 'agent'>(
+  const [activeTab, setActiveTab] = useState<'general' | 'interface' | 'agent' | 'guide' | 'debug'>(
     'general'
   )
   const {
@@ -205,6 +205,23 @@ export default function SettingsView({
               </motion.div>
             )}
 
+            {activeTab === 'agent' && (
+              <motion.div
+                key="agent"
+                initial={{ opacity: 0, y: 12, scale: 0.995 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{
+                  opacity: 0,
+                  y: -8,
+                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
+                }}
+                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
+                className="space-y-6"
+              >
+                <SettingsAgentTab primaryColor={primaryColor} />
+              </motion.div>
+            )}
+
             {activeTab === 'debug' && (
               <motion.div
                 key="debug"
@@ -250,23 +267,6 @@ export default function SettingsView({
                 className="space-y-6"
               >
                 <SettingsGuideTab primaryColor={primaryColor} />
-              </motion.div>
-            )}
-
-            {activeTab === 'agent' && (
-              <motion.div
-                key="agent"
-                initial={{ opacity: 0, y: 12, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{
-                  opacity: 0,
-                  y: -8,
-                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
-                }}
-                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
-                className="space-y-6"
-              >
-                <SettingsAgentTab primaryColor={primaryColor} />
               </motion.div>
             )}
           </AnimatePresence>

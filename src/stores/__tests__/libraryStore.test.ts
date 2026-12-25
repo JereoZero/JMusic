@@ -597,3 +597,136 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     )
   })
 })
+
+describe('libraryStore · 多步操作失败补偿与后端一致（#210）', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    ;(window as any).__TAURI_INTERNALS__ = true
+  })
+
+  afterEach(() => {
+    delete (window as any).__TAURI_INTERNALS__
+    vi.restoreAllMocks()
+  })
+
+  const ok = { success: true, data: null } as never
+
+  it('unhideSong 成功后 toggleLike 失败，补偿 hideSong 成功 → 本地回滚为隐藏、喜欢保持原值', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const calls: Array<{ cmd: string; args?: unknown }> = []
+    invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+      calls.push({ cmd, args })
+      if (cmd === 'toggle_like') throw new Error('toggle like fail')
+      return ok
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const path = '/music/comp-like.mp3'
+    useLibraryStore.setState({ hiddenPaths: new Set([path]), likedPaths: new Set() })
+
+    await useLibraryStore.getState().toggleLike(path, true)
+
+    // 补偿：hide_song 被反向调用以恢复后端隐藏
+    expect(calls.filter((c) => c.cmd === 'hide_song')).toHaveLength(1)
+    expect(useLibraryStore.getState().hiddenPaths.has(path)).toBe(true)
+    expect(useLibraryStore.getState().likedPaths.has(path)).toBe(false)
+  })
+
+  it('补偿 hideSong 也失败 → 重新拉取以后端真实状态为准', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'toggle_like') throw new Error('toggle like fail')
+      if (cmd === 'hide_song') throw new Error('comp fail')
+      if (cmd === 'get_liked_paths') return { success: true, data: [] } as never
+      if (cmd === 'get_hidden_paths') return { success: true, data: [] } as never
+      return ok
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const path = '/music/comp-like-resync.mp3'
+    useLibraryStore.setState({ hiddenPaths: new Set([path]), likedPaths: new Set() })
+
+    await useLibraryStore.getState().toggleLike(path, true)
+
+    // 后端实际：未隐藏、未喜欢
+    expect(useLibraryStore.getState().hiddenPaths.has(path)).toBe(false)
+    expect(useLibraryStore.getState().likedPaths.has(path)).toBe(false)
+  })
+
+  it('hideSong 成功后取消喜欢失败，补偿 toggleLike(true) 成功 → 本地保留隐藏、恢复喜欢', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const likedArgs: boolean[] = []
+    invokeMock.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === 'toggle_like') {
+        likedArgs.push((args as { liked: boolean }).liked)
+        if (likedArgs.length === 1) throw new Error('unlike fail')
+      }
+      return ok
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const path = '/music/comp-hidden.mp3'
+    useLibraryStore.setState({ hiddenPaths: new Set(), likedPaths: new Set([path]) })
+
+    await useLibraryStore.getState().toggleHidden(path, true)
+
+    // 第二次 toggle_like(true) 为补偿调用
+    expect(likedArgs).toEqual([false, true])
+    expect(useLibraryStore.getState().hiddenPaths.has(path)).toBe(true)
+    expect(useLibraryStore.getState().likedPaths.has(path)).toBe(true)
+  })
+
+  it('hide 后取消喜欢的补偿也失败 → 重同步到后端真实状态', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const path = '/music/comp-hidden-resync.mp3'
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'toggle_like') throw new Error('fail')
+      if (cmd === 'get_hidden_paths') return { success: true, data: [path] } as never
+      if (cmd === 'get_liked_paths') return { success: true, data: [] } as never
+      return ok
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    useLibraryStore.setState({ hiddenPaths: new Set(), likedPaths: new Set([path]) })
+
+    await useLibraryStore.getState().toggleHidden(path, true)
+
+    // 后端实际：已隐藏、未喜欢
+    expect(useLibraryStore.getState().hiddenPaths.has(path)).toBe(true)
+    expect(useLibraryStore.getState().likedPaths.has(path)).toBe(false)
+  })
+
+  it('正常路径：隐藏歌曲点喜欢保持原行为（取消隐藏 + 喜欢）', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    invokeMock.mockResolvedValue(ok)
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const path = '/music/normal-like.mp3'
+    useLibraryStore.setState({ hiddenPaths: new Set([path]), likedPaths: new Set() })
+
+    await useLibraryStore.getState().toggleLike(path, true)
+
+    expect(useLibraryStore.getState().hiddenPaths.has(path)).toBe(false)
+    expect(useLibraryStore.getState().likedPaths.has(path)).toBe(true)
+  })
+
+  it('正常路径：隐藏并取消喜欢成功 → 隐藏且未喜欢', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    invokeMock.mockResolvedValue(ok)
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const path = '/music/normal-hide.mp3'
+    useLibraryStore.setState({ hiddenPaths: new Set(), likedPaths: new Set([path]) })
+
+    await useLibraryStore.getState().toggleHidden(path, true)
+
+    expect(useLibraryStore.getState().hiddenPaths.has(path)).toBe(true)
+    expect(useLibraryStore.getState().likedPaths.has(path)).toBe(false)
+  })
+})

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Copy, Minus, Square, X } from 'lucide-react'
 import { cn } from '../../utils/cn'
+import Tooltip from '../Tooltip'
 
 const BUTTON_CLASS =
   'flex h-8 w-8 items-center justify-center rounded-[8px] text-zinc-300 transition-colors duration-150 hover:bg-white/10 hover:text-white active:bg-white/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40'
@@ -54,36 +55,43 @@ export default function WindowsWindowControls() {
       data-no-drag
       className="fixed right-1.5 top-1 z-[110] flex items-center gap-1"
     >
-      <button
-        type="button"
-        aria-label="最小化"
-        title="最小化"
-        onClick={() => run(() => getCurrentWindow().minimize(), '最小化窗口')}
-        className={BUTTON_CLASS}
-      >
-        <Minus size={15} strokeWidth={1.8} />
-      </button>
-      <button
-        type="button"
-        aria-label={maximized ? '还原窗口' : '最大化'}
-        title={maximized ? '还原' : '最大化'}
-        onClick={() => run(() => getCurrentWindow().toggleMaximize(), '最大化 / 还原窗口')}
-        className={BUTTON_CLASS}
-      >
-        {maximized ? <Copy size={12} strokeWidth={1.8} /> : <Square size={11} strokeWidth={1.8} />}
-      </button>
-      <button
-        type="button"
-        aria-label="关闭窗口"
-        title="关闭"
-        onClick={() => run(() => getCurrentWindow().close(), '关闭窗口')}
-        className={cn(
-          BUTTON_CLASS,
-          'hover:bg-[#c42b1c] hover:text-white active:bg-[#b0261a] focus-visible:bg-[#c42b1c]'
-        )}
-      >
-        <X size={16} strokeWidth={1.9} />
-      </button>
+      <Tooltip label="最小化" side="bottom" align="right">
+        <button
+          type="button"
+          aria-label="最小化"
+          onClick={() => run(() => getCurrentWindow().minimize(), '最小化窗口')}
+          className={BUTTON_CLASS}
+        >
+          <Minus size={15} strokeWidth={1.8} />
+        </button>
+      </Tooltip>
+      <Tooltip label={maximized ? '还原窗口' : '最大化'} side="bottom" align="right">
+        <button
+          type="button"
+          aria-label={maximized ? '还原窗口' : '最大化'}
+          onClick={() => run(() => getCurrentWindow().toggleMaximize(), '最大化 / 还原窗口')}
+          className={BUTTON_CLASS}
+        >
+          {maximized ? (
+            <Copy size={12} strokeWidth={1.8} />
+          ) : (
+            <Square size={11} strokeWidth={1.8} />
+          )}
+        </button>
+      </Tooltip>
+      <Tooltip label="关闭窗口" side="bottom" align="right">
+        <button
+          type="button"
+          aria-label="关闭窗口"
+          onClick={() => run(() => getCurrentWindow().close(), '关闭窗口')}
+          className={cn(
+            BUTTON_CLASS,
+            'hover:bg-[#c42b1c] hover:text-white active:bg-[#b0261a] focus-visible:bg-[#c42b1c]'
+          )}
+        >
+          <X size={16} strokeWidth={1.9} />
+        </button>
+      </Tooltip>
     </div>
   )
 }

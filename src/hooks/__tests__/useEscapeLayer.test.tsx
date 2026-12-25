@@ -60,6 +60,16 @@ describe('useEscapeLayer', () => {
     unmount()
   })
 
+  it('IME 组合输入中的 Escape 不关闭浮层', () => {
+    const handler = vi.fn()
+    const { unmount } = renderHook(() => useEscapeLayer(true, handler))
+    fireEvent.keyDown(window, { key: 'Escape', isComposing: true })
+    expect(handler).not.toHaveBeenCalled()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(handler).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
   it('pushEscapeHandler 返回的注销函数可手动移除', () => {
     const handler = vi.fn()
     const off = pushEscapeHandler(handler)

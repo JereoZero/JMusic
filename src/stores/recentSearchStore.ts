@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { removeStorageItem } from '../utils/storage'
 
 /**
  * 搜索历史已停用：用户要求不再保存任何最近搜索。
@@ -6,13 +7,7 @@ import { create } from 'zustand'
  */
 const LEGACY_STORAGE_KEY = 'jlocal:recent-searches'
 
-if (typeof window !== 'undefined') {
-  try {
-    window.localStorage.removeItem(LEGACY_STORAGE_KEY)
-  } catch {
-    // 无痕 / 配额满时忽略
-  }
-}
+removeStorageItem('local', LEGACY_STORAGE_KEY)
 
 interface RecentSearchStore {
   items: string[]

@@ -426,7 +426,7 @@ pub async fn create_manual_backup(db: &Database) -> Result<DataBackupRecord, Str
     .await?;
     let record = list_backup_files(&backup_dir_for_db(&db.db_path))
         .into_iter()
-        .find(|r| PathBuf::from(&r.path) == path)
+        .find(|r| path.as_path() == Path::new(&r.path))
         .ok_or_else(|| "备份已生成但读取摘要失败".to_string())?;
     Ok(record)
 }

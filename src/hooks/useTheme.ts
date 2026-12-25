@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
+import { writePrimaryColorToRoot } from '../utils/themeRootWriter'
 
 export function useTheme() {
   const currentThemeId = useThemeStore((s) => s.currentThemeId)
@@ -9,9 +10,7 @@ export function useTheme() {
   const primaryColor = useThemeStore(selectPrimaryColor)
 
   useEffect(() => {
-    // 更新 CSS 变量
-    const root = document.documentElement
-    root.style.setProperty('--primary-color', primaryColor)
+    writePrimaryColorToRoot(document.documentElement, primaryColor)
   }, [primaryColor])
 
   return {

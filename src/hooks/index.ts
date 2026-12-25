@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { debounce } from 'es-toolkit'
+import { readStorageString, writeStorageString } from '../utils/storage'
 
 export function useDebouncedValue<T>(value: T, delay: number): T {
   const [debouncedValue, setDebouncedValue] = useState(value)
@@ -48,19 +49,11 @@ export const RESET_SONG_LIST_SCROLL_EVENT = 'jlocal:reset-song-list-scroll'
  */
 export function usePersistedSearch(viewKey: string): [string, (value: string) => void] {
   const [value, setValue] = useState(() => {
-    try {
-      return sessionStorage.getItem(`search:${viewKey}`) ?? ''
-    } catch {
-      return ''
-    }
+    return readStorageString('session', `search:${viewKey}`) ?? ''
   })
 
   useEffect(() => {
-    try {
-      sessionStorage.setItem(`search:${viewKey}`, value)
-    } catch {
-      // sessionStorage 不可用时静默降级
-    }
+    writeStorageString('session', `search:${viewKey}`, value)
   }, [viewKey, value])
 
   // ESC 清空搜索：App 统一派发事件，当前挂载的视图自行响应
@@ -83,6 +76,8 @@ export type {
   DurationSortType,
 } from './useSongSort'
 export { useInView } from './useInView'
+export { usePointerHint } from './usePointerHint'
+export type { PointerHintPosition } from './usePointerHint'
 export { useCurrentLyricLine, useCurrentLyricWindow } from './useCurrentLyricLine'
 export type { LyricWindow } from './useCurrentLyricLine'
 export { useUpdateCheck } from './useUpdateCheck'

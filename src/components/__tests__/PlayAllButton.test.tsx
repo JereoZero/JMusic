@@ -1,8 +1,48 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '../../test/utils'
 import PlayAllButton from '../PlayAllButton'
 
 describe('PlayAllButton', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('顶部按钮的悬停提示默认显示在下方，不盖住按钮文字（#242）', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.getAttribute('role') === 'tooltip') {
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+          toJSON: () => ({}),
+        } as DOMRect
+      }
+      return {
+        x: 100,
+        y: 24,
+        top: 24,
+        left: 100,
+        right: 220,
+        bottom: 68,
+        width: 120,
+        height: 44,
+        toJSON: () => ({}),
+      } as DOMRect
+    })
+    render(<PlayAllButton onPlayAll={vi.fn()} />)
+    fireEvent.focus(screen.getByRole('button', { name: '播放全部' }))
+    const tip = screen.getByRole('tooltip')
+    expect(tip.style.top).toBe('74px')
+    expect(tip.style.transform).toBe('translate(-50%, 0)')
+  })
+
   it('是单个按钮：没有下拉菜单按钮，点击只触发一次 onPlayAll', () => {
     const onPlayAll = vi.fn()
     render(<PlayAllButton onPlayAll={onPlayAll} />)

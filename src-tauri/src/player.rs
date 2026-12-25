@@ -105,6 +105,109 @@ impl GaplessState {
     }
 }
 
+/// play 提交点的去向判定（纯结果，便于在无音频设备的单测中驱动状态机）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PlayCommit {
+    /// 正常提交为播放中。
+    Play,
+    /// 暂停意图胜出：句柄已创建但立即暂停，最终落定为 Paused，可 resume。
+    Paused,
+    /// 请求已被后续 play / stop 取代，丢弃本次提交（不保留新句柄）。
+    Abort,
+}
+
+/// play 与 pause 之间的竞态判定状态机：
+///
+/// - `generation`：play / stop 递增，用于作废 decoder 创建期间过期的 play 请求；
+/// - `pause_pending`：play 加载 / 解码期间收到 pause 时登记暂停意图，commit 时按
+///   Paused 落定，避免在途 play 完成后把状态覆盖回 Playing（#213）。
+#[derive(Default)]
+struct PlayIntent {
+    generation: AtomicU64,
+    pause_pending: AtomicBool,
+}
+
+impl PlayIntent {
+    /// 新的主动播放请求：领取新代数，并清除上一轮遗留的暂停意图
+    /// （用户明确选择播放，覆盖此前的暂停意图）。
+    fn begin_play(&self) -> u64 {
+        self.pause_pending.store(false, Ordering::Release);
+        self.generation.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// 在无活动句柄时收到 pause：登记暂停意图，等待在途 play 提交时按 Paused 落定。
+    fn request_pause(&self) {
+        self.pause_pending.store(true, Ordering::Release);
+    }
+
+    /// 暂停意图已被消费（提交为 Paused）或被明确操作清除。
+    fn clear_pause(&self) {
+        self.pause_pending.store(false, Ordering::Release);
+    }
+
+    /// stop / 终态操作：作废所有在途 play 并清除暂停意图。
+    fn supersede(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.pause_pending.store(false, Ordering::Release);
+    }
+
+    fn superseded(&self, generation: u64) -> bool {
+        self.generation.load(Ordering::Acquire) != generation
+    }
+
+    /// 提交点判定：代数不符 → Abort；否则按暂停意图决定 Play / Paused。
+    fn commit_decision(&self, generation: u64) -> PlayCommit {
+        decide_play_commit(
+            self.generation.load(Ordering::Acquire),
+            generation,
+            self.pause_pending.load(Ordering::Acquire),
+        )
+    }
+}
+
+/// 纯函数判定：代数不符时暂停意图也不生效（请求已被取代）。
+fn decide_play_commit(generation: u64, request_generation: u64, pause_pending: bool) -> PlayCommit {
+    if generation != request_generation {
+        PlayCommit::Abort
+    } else if pause_pending {
+        PlayCommit::Paused
+    } else {
+        PlayCommit::Play
+    }
+}
+
+/// prepare_next_track 的判定结果（纯判定，便于单测；不含 kira 句柄）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GaplessPrepareAction {
+    /// 登记新 prepared；登记前撤销旧 scheduled（#214）。
+    RegisterNew,
+    /// 队列无下一首：清空 prepared 与 scheduled。
+    ClearAll,
+    /// 过期 epoch/seq、gapless 关闭或缺少播放路径：忽略，不动现有 scheduled/prepared。
+    Ignore,
+}
+
+/// 纯函数判定：与 `prepare_next_track` 的过期忽略/清空/登记规则保持一致。
+fn decide_gapless_prepare(
+    epoch: u64,
+    current_epoch: u64,
+    request_seq: u64,
+    current_seq: u64,
+    gapless_enabled: bool,
+    has_next: bool,
+) -> GaplessPrepareAction {
+    if epoch != current_epoch {
+        return GaplessPrepareAction::Ignore;
+    }
+    if !has_next {
+        return GaplessPrepareAction::ClearAll;
+    }
+    if !gapless_enabled || request_seq < current_seq {
+        return GaplessPrepareAction::Ignore;
+    }
+    GaplessPrepareAction::RegisterNew
+}
+
 pub struct AudioPlayer {
     /// 音频后端管理器；启动时没有可用音频设备时为 None（应用仍可正常打开，
     /// 首次播放或切换设备时再尝试初始化默认输出，避免无声卡 / 蓝牙未连接时启动崩溃）。
@@ -116,8 +219,8 @@ pub struct AudioPlayer {
     progress_task: tauri::async_runtime::JoinHandle<()>,
     /// 串行化 play 操作，防止快速切歌时并发 play 导致旧音轨泄漏
     play_lock: Arc<Mutex<()>>,
-    /// 播放请求代数。play/stop 都会递增，用于取消 decoder 创建期间过期的 play 请求。
-    play_generation: Arc<AtomicU64>,
+    /// play / stop 代数与暂停意图状态机，用于作废过期请求并让暂停意图胜出（#213）。
+    play_intent: Arc<PlayIntent>,
     gapless: Arc<Mutex<GaplessState>>,
     gapless_enabled: Arc<AtomicBool>,
     replay_gain_mode: Arc<AtomicU8>,
@@ -229,7 +332,7 @@ impl AudioPlayer {
         let gapless_enabled = Arc::new(AtomicBool::new(true));
         let replay_gain_mode = Arc::new(AtomicU8::new(ReplayGainMode::Off.to_u8()));
         let gapless_epoch = Arc::new(AtomicU64::new(0));
-        let play_generation = Arc::new(AtomicU64::new(0));
+        let play_intent = Arc::new(PlayIntent::default());
 
         // 启动进度轮询 task：检测播放完成 + 定期 emit playback_progress + gapless 调度/衔接
         let progress_task = Self::start_progress_loop(
@@ -250,7 +353,7 @@ impl AudioPlayer {
             app_handle,
             progress_task,
             play_lock: Arc::new(Mutex::new(())),
-            play_generation,
+            play_intent,
             gapless,
             gapless_enabled,
             replay_gain_mode,
@@ -435,7 +538,7 @@ impl AudioPlayer {
     }
 
     pub async fn play(&self, path: &str) -> Result<(), String> {
-        let request_generation = self.play_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let request_generation = self.play_intent.begin_play();
 
         // 串行化 play 操作，防止快速切歌时并发 play 导致旧音轨泄漏
         let _guard = self.play_lock.lock().await;
@@ -465,7 +568,7 @@ impl AudioPlayer {
 
         let sound_data = StreamingSoundData::from_decoder(decoder);
 
-        if self.play_generation.load(Ordering::Acquire) != request_generation {
+        if self.play_intent.commit_decision(request_generation) == PlayCommit::Abort {
             info!(
                 "Play request superseded before audio start: {}",
                 file_name_for_log(path)
@@ -475,7 +578,7 @@ impl AudioPlayer {
 
         // 停止当前播放
         let mut handle_guard = self.handle.lock().await;
-        if self.play_generation.load(Ordering::Acquire) != request_generation {
+        if self.play_intent.commit_decision(request_generation) == PlayCommit::Abort {
             info!(
                 "Play request cancelled before replacing handle: {}",
                 file_name_for_log(path)
@@ -529,7 +632,7 @@ impl AudioPlayer {
                 }
             }
         }
-        if self.play_generation.load(Ordering::Acquire) != request_generation {
+        if self.play_intent.commit_decision(request_generation) == PlayCommit::Abort {
             info!(
                 "Play request cancelled before manager play: {}",
                 file_name_for_log(path)
@@ -575,50 +678,94 @@ impl AudioPlayer {
         // 立即设置音量（play 与 set_volume 之间无 await，窗口为亚微秒级）
         new_handle.set_volume(effective_decibels(volume, gain_db), Tween::default());
 
+        let commit = self.play_intent.commit_decision(request_generation);
+        if commit == PlayCommit::Paused {
+            // 暂停意图胜出（#213）：新句柄先暂停再登记，不开始出声，
+            // 最终落定为 Paused 且保留句柄，可直接 resume。
+            new_handle.pause(Tween::default());
+        }
         *handle_guard = Some(new_handle);
         drop(manager_guard);
         drop(handle_guard);
 
-        if self.play_generation.load(Ordering::Acquire) != request_generation {
-            let mut handle_guard = self.handle.lock().await;
-            if let Some(ref mut h) = *handle_guard {
-                h.stop(Tween::default());
+        match commit {
+            PlayCommit::Abort => {
+                let mut handle_guard = self.handle.lock().await;
+                if let Some(ref mut h) = *handle_guard {
+                    h.stop(Tween::default());
+                }
+                *handle_guard = None;
+                info!(
+                    "Play request cancelled before state update: {}",
+                    file_name_for_log(path)
+                );
+                Err("Play request cancelled".to_string())
             }
-            *handle_guard = None;
-            info!(
-                "Play request cancelled before state update: {}",
-                file_name_for_log(path)
-            );
-            return Err("Play request cancelled".to_string());
+            PlayCommit::Paused => {
+                // 提交前再核对一次：stop / 切歌可能在取出决策句柄后并发介入。
+                if self.play_intent.superseded(request_generation) {
+                    let mut handle_guard = self.handle.lock().await;
+                    if let Some(ref mut h) = *handle_guard {
+                        h.stop(Tween::default());
+                    }
+                    *handle_guard = None;
+                    return Err("Play request cancelled".to_string());
+                }
+                self.play_intent.clear_pause();
+                {
+                    let mut st = self.state.write().await;
+                    st.state = PlaybackState::Paused;
+                    st.position = 0.0;
+                    st.duration = duration;
+                }
+                info!(
+                    "Play committed as paused: {} (duration: {:?}s, replay_gain: {:.2}dB)",
+                    file_name_for_log(path),
+                    duration,
+                    gain_db
+                );
+                // 与 Play 分支保持一致的初始进度事件序列
+                if let Err(e) = self.app_handle.emit(
+                    "playback_progress",
+                    serde_json::json!({
+                        "position": 0.0,
+                        "duration": duration.unwrap_or(0.0)
+                    }),
+                ) {
+                    debug!("Failed to emit playback_progress: {}", e);
+                }
+                Ok(())
+            }
+            PlayCommit::Play => {
+                // 更新 state
+                {
+                    let mut st = self.state.write().await;
+                    st.state = PlaybackState::Playing;
+                    st.position = 0.0;
+                    st.duration = duration;
+                }
+
+                info!(
+                    "Playing: {} (duration: {:?}s, replay_gain: {:.2}dB)",
+                    file_name_for_log(path),
+                    duration,
+                    gain_db
+                );
+
+                // emit 初始进度
+                if let Err(e) = self.app_handle.emit(
+                    "playback_progress",
+                    serde_json::json!({
+                        "position": 0.0,
+                        "duration": duration.unwrap_or(0.0)
+                    }),
+                ) {
+                    debug!("Failed to emit playback_progress: {}", e);
+                }
+
+                Ok(())
+            }
         }
-
-        // 更新 state
-        {
-            let mut st = self.state.write().await;
-            st.state = PlaybackState::Playing;
-            st.position = 0.0;
-            st.duration = duration;
-        }
-
-        info!(
-            "Playing: {} (duration: {:?}s, replay_gain: {:.2}dB)",
-            file_name_for_log(path),
-            duration,
-            gain_db
-        );
-
-        // emit 初始进度
-        if let Err(e) = self.app_handle.emit(
-            "playback_progress",
-            serde_json::json!({
-                "position": 0.0,
-                "duration": duration.unwrap_or(0.0)
-            }),
-        ) {
-            debug!("Failed to emit playback_progress: {}", e);
-        }
-
-        Ok(())
     }
 
     pub async fn pause(&self) -> Result<(), String> {
@@ -634,18 +781,21 @@ impl AudioPlayer {
                 g.stop_scheduled();
             }
 
+            self.play_intent.clear_pause();
+
             let mut st = self.state.write().await;
             st.state = PlaybackState::Paused;
             st.position = position;
 
             info!("Paused at {:.1}s", position);
         } else {
-            // handle 为 None（play 进行中或歌曲已结束）：记录 Paused 意图。
-            // 注意：若 play() 正在创建 decoder，play() 完成后会设置 state=Playing 覆盖此 Paused。
-            // 这是预期行为——用户主动选了新歌应该播放。如需"加载后暂停"语义，
-            // 需在 play() 的 state 更新前检查当前 state 是否为 Paused。
+            // handle 为 None（play 进行中或歌曲已结束）：登记暂停意图（#213）。
+            // 在途 play 完成加载后，commit 判定为 Paused：句柄创建即暂停、不开始出声，
+            // 最终处于可 resume 的暂停态，不会再被 play 覆盖回 Playing。
+            // 若已是终态 Stopped（上一首自然结束），不登记暂停意图。
             let mut st = self.state.write().await;
             if st.state != PlaybackState::Stopped {
+                self.play_intent.request_pause();
                 st.state = PlaybackState::Paused;
                 info!("Pause requested (no handle, deferred)");
             }
@@ -664,6 +814,7 @@ impl AudioPlayer {
         let mut handle_guard = self.handle.lock().await;
         if let Some(ref mut h) = *handle_guard {
             h.resume(Tween::default());
+            self.play_intent.clear_pause();
 
             let mut st = self.state.write().await;
             st.state = PlaybackState::Playing;
@@ -693,7 +844,7 @@ impl AudioPlayer {
     }
 
     pub async fn stop(&self) -> Result<(), String> {
-        self.play_generation.fetch_add(1, Ordering::AcqRel);
+        self.play_intent.supersede();
 
         // 与 play() 串行化：否则 play 可能在 stop 清空 handle 后仍把 state
         // 写成 Playing，出现「界面在播放、实际无音频」的卡死态。
@@ -855,19 +1006,25 @@ impl AudioPlayer {
         .await
         .map_err(|e| format!("Join error: {e}"))??;
 
-        if epoch != self.gapless_epoch.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        if !self.gapless_enabled.load(Ordering::Acquire) {
-            return Ok(());
-        }
-
         let (decoder, duration) = decoded;
         let sound = StreamingSoundData::from_decoder(decoder);
         let mut g = self.gapless.lock().await;
-        if epoch != self.gapless_epoch.load(Ordering::Acquire) || request_seq < g.request_seq {
+        let action = decide_gapless_prepare(
+            epoch,
+            self.gapless_epoch.load(Ordering::Acquire),
+            request_seq,
+            g.request_seq,
+            self.gapless_enabled.load(Ordering::Acquire),
+            true,
+        );
+        if action != GaplessPrepareAction::RegisterNew {
             return Ok(());
         }
+        // 登记新 prepared 前先撤销旧的已调度下一首（#214）：
+        // 若此前已有 scheduled（旧下一首已排队延迟启动），只替换 prepared 而不
+        // stop_scheduled 会让旧曲继续接上、新 prepared 因 scheduled.is_some() 永不调度。
+        // scheduled.handle 是下一首的延迟句柄，不影响当前正在播放的 handle。
+        g.stop_scheduled();
         g.request_seq = request_seq;
         g.prepared = Some(PreparedNext {
             source_path,
@@ -894,6 +1051,8 @@ impl AudioPlayer {
         let mut handle_guard = self.handle.lock().await;
         let mut g = self.gapless.lock().await;
 
+        // 切设备在 play_lock 内串行执行，无在途 play；清除遗留的暂停意图
+        self.play_intent.clear_pause();
         self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
         g.stop_scheduled();
         g.prepared = None;
@@ -1069,5 +1228,169 @@ mod tests {
         assert!((effective_volume(1.0, 100.0) - max_gain).abs() < 1e-4);
         assert!((effective_volume(1.0, 12.0) - max_gain).abs() < 1e-4);
         assert!((effective_volume(1.0, -100.0) - 10f64.powf(-24.0 / 20.0) as f32).abs() < 1e-4);
+    }
+
+    // ===== PlayIntent 状态机（#213：加载中 pause → 最终暂停，不开始播放） =====
+
+    #[test]
+    fn play_without_pause_intent_commits_play() {
+        let intent = PlayIntent::default();
+        let gen = intent.begin_play();
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Play);
+    }
+
+    #[test]
+    fn pause_during_load_commits_paused_instead_of_playing() {
+        // 复现 #213：play 解码期间收到 pause，提交点必须落定为 Paused，
+        // 而不是被在途 play 覆盖回 Playing。
+        let intent = PlayIntent::default();
+        let gen = intent.begin_play();
+        intent.request_pause();
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Paused);
+        // 暂停意图被消费后清除，后续提交恢复正常 Play 判定
+        intent.clear_pause();
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Play);
+    }
+
+    #[test]
+    fn later_play_supersedes_pending_pause_and_old_request() {
+        // 快速连续 play(A) → pause → play(B)：新的主动播放覆盖暂停意图，
+        // 旧请求 A 过期 Abort，B 正常 Play。
+        let intent = PlayIntent::default();
+        let gen_a = intent.begin_play();
+        intent.request_pause();
+        let gen_b = intent.begin_play();
+        assert_ne!(gen_a, gen_b);
+        assert_eq!(intent.commit_decision(gen_a), PlayCommit::Abort);
+        assert_eq!(intent.commit_decision(gen_b), PlayCommit::Play);
+    }
+
+    #[test]
+    fn stop_supersedes_inflight_play() {
+        let intent = PlayIntent::default();
+        let gen = intent.begin_play();
+        intent.supersede();
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Abort);
+    }
+
+    #[test]
+    fn pause_pending_is_cleared_by_new_play() {
+        let intent = PlayIntent::default();
+        intent.request_pause();
+        let gen = intent.begin_play();
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Play);
+    }
+
+    #[test]
+    fn decide_play_commit_pure_function_cases() {
+        // 纯函数判定：代数一致 → 按暂停意图；代数不符 → Abort（暂停意图也不生效）
+        assert_eq!(decide_play_commit(1, 1, false), PlayCommit::Play);
+        assert_eq!(decide_play_commit(1, 1, true), PlayCommit::Paused);
+        assert_eq!(decide_play_commit(2, 1, false), PlayCommit::Abort);
+        assert_eq!(decide_play_commit(2, 1, true), PlayCommit::Abort);
+    }
+
+    // ===== Gapless scheduled 替换（#214） =====
+
+    /// 纯逻辑镜像 GaplessState 的槽位（用身份字符串代表曲目，不含 kira 句柄），
+    /// 转换规则与 `prepare_next_track` 生产路径一致。
+    #[derive(Default, Debug, PartialEq)]
+    struct GaplessSlotPlan {
+        request_seq: u64,
+        prepared: Option<&'static str>,
+        scheduled: Option<&'static str>,
+    }
+
+    fn plan_register(plan: &mut GaplessSlotPlan, seq: u64, identity: &'static str) {
+        plan.request_seq = seq;
+        plan.scheduled = None; // 撤销旧 scheduled（对应 stop_scheduled）
+        plan.prepared = Some(identity);
+    }
+
+    fn plan_clear(plan: &mut GaplessSlotPlan, seq: u64) {
+        plan.request_seq = seq;
+        plan.prepared = None;
+        plan.scheduled = None;
+    }
+
+    #[test]
+    fn gapless_decision_rules() {
+        // 有效请求 → 登记新 prepared
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 2, 1, true, true),
+            GaplessPrepareAction::RegisterNew
+        );
+        // 无下一首 → 清空
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 1, 1, true, false),
+            GaplessPrepareAction::ClearAll
+        );
+        // epoch 过期 / gapless 关闭 / 过期 seq → 忽略
+        assert_eq!(
+            decide_gapless_prepare(2, 1, 2, 1, true, true),
+            GaplessPrepareAction::Ignore
+        );
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 2, 1, false, true),
+            GaplessPrepareAction::Ignore
+        );
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 0, 1, true, true),
+            GaplessPrepareAction::Ignore
+        );
+    }
+
+    #[test]
+    fn replacing_prepared_stops_old_scheduled_and_keeps_new() {
+        // ① scheduled Some + 新 prepared → 旧被 stop、新 prepared 生效
+        let mut plan = GaplessSlotPlan {
+            request_seq: 1,
+            prepared: Some("old-prep"),
+            scheduled: Some("old-next"),
+        };
+        plan_register(&mut plan, 2, "new-next");
+        assert_eq!(plan.scheduled, None);
+        assert_eq!(plan.prepared, Some("new-next"));
+        assert_eq!(plan.request_seq, 2);
+    }
+
+    #[test]
+    fn clear_branch_clears_scheduled_and_prepared() {
+        // ② None 分支仍清空 scheduled 与 prepared（回归）
+        let mut plan = GaplessSlotPlan {
+            request_seq: 2,
+            prepared: Some("p"),
+            scheduled: Some("s"),
+        };
+        plan_clear(&mut plan, 3);
+        assert_eq!(plan.prepared, None);
+        assert_eq!(plan.scheduled, None);
+    }
+
+    #[test]
+    fn stale_request_leaves_existing_slots_untouched() {
+        // ③ 过期 epoch/seq 判定为 Ignore，现有 scheduled/prepared 不动
+        let plan = GaplessSlotPlan {
+            request_seq: 5,
+            prepared: Some("p"),
+            scheduled: Some("s"),
+        };
+        let action = decide_gapless_prepare(9, 1, 4, 5, true, true);
+        assert_eq!(action, GaplessPrepareAction::Ignore);
+        assert_eq!(plan.prepared, Some("p"));
+        assert_eq!(plan.scheduled, Some("s"));
+    }
+
+    #[test]
+    fn repeat_prepare_after_scheduled_has_no_residual_scheduled() {
+        // ④ 同曲重复 prepare：旧 scheduled 不残留，新 prepared 正常登记
+        let mut plan = GaplessSlotPlan::default();
+        plan_register(&mut plan, 1, "song-a");
+        // progress loop 调度：prepared 提升为 scheduled，prepared 清空
+        plan.scheduled = plan.prepared.take();
+        assert_eq!(plan.scheduled, Some("song-a"));
+        plan_register(&mut plan, 2, "song-a");
+        assert_eq!(plan.scheduled, None);
+        assert_eq!(plan.prepared, Some("song-a"));
     }
 }

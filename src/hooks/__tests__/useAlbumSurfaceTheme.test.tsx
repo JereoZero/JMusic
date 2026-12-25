@@ -4,6 +4,7 @@ import AlbumSurfaceThemeSync from '../../components/AlbumSurfaceThemeSync'
 import { useCoverStore } from '../../stores/coverStore'
 import { deriveAlbumSurfaceVars } from '../useAlbumSurfaceTheme'
 import { DEFAULT_PLAYER_BAR_SURFACE } from '../usePlayerBarSurface'
+import { __resetAlbumSurfaceChannelForTests } from '../albumSurfaceChannel'
 
 const INITIAL_COVER_STATE = {
   path: null,
@@ -21,6 +22,7 @@ const INITIAL_COVER_STATE = {
 
 afterEach(() => {
   useCoverStore.setState(INITIAL_COVER_STATE)
+  __resetAlbumSurfaceChannelForTests()
 })
 
 describe('useAlbumSurfaceTheme', () => {

@@ -1,0 +1,146 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import {
+  parseLrc,
+  findLyricLineIndex,
+  getCachedParsedLyrics,
+  cacheParsedLyrics,
+  resetParsedLyricsCacheForTests,
+  type LyricLine,
+} from '../lyricsParser'
+import { refreshLyricsCache, resetLyricsCacheForTests } from '../lyricsCache'
+
+const LRC = `[00:05.500]第二句
+[00:01.000]第一句
+[00:03.200]第三句
+[00:02.000]
+[ti:标题]`
+
+const LINES: LyricLine[] = [
+  { time: 1000, text: '第一句' },
+  { time: 3200, text: '第三句' },
+  { time: 5500, text: '第二句' },
+]
+
+describe('lyricsParser parseLrc', () => {
+  beforeEach(() => resetParsedLyricsCacheForTests())
+
+  it('解析结果按时间升序排序并过滤空行 / 标签行', () => {
+    const lines = parseLrc(LRC)
+    expect(lines.map((line) => ({ time: line.time, text: line.text }))).toEqual(LINES)
+  })
+
+  it('空内容返回空数组', () => {
+    expect(parseLrc('')).toEqual([])
+  })
+
+  it('同时间戳翻译行保留到 translation 字段', () => {
+    const lines = parseLrc('[00:10.000]Hello world\n[00:10.000]你好世界\n[00:20.500]Second line')
+    expect(lines).toEqual([
+      { time: 10000, text: 'Hello world', translation: '你好世界' },
+      { time: 20500, text: 'Second line' },
+    ])
+  })
+
+  it('行内多时间戳展开为各自文本的行，不残留时间戳', () => {
+    const lines = parseLrc('[00:10.000]A [00:20.000]B\n[00:30.000]C')
+    expect(lines).toEqual([
+      { time: 10000, text: 'A' },
+      { time: 20000, text: 'B' },
+      { time: 30000, text: 'C' },
+    ])
+  })
+
+  it('行首连续时间戳展开为多行相同文本', () => {
+    const lines = parseLrc('[00:10][00:20]Chorus')
+    expect(lines).toEqual([
+      { time: 10000, text: 'Chorus' },
+      { time: 20000, text: 'Chorus' },
+    ])
+  })
+
+  it('[offset] 正负值按要求平移行时间，并做 0 下限与重排序', () => {
+    expect(parseLrc('[offset:200]\n[00:10.000]A\n[00:20.000]B')).toEqual([
+      { time: 9800, text: 'A' },
+      { time: 19800, text: 'B' },
+    ])
+    expect(parseLrc('[offset:-200]\n[00:10.000]A\n[00:20.000]B')).toEqual([
+      { time: 10200, text: 'A' },
+      { time: 20200, text: 'B' },
+    ])
+    expect(parseLrc('[offset:5000]\n[00:01.000]A\n[00:02.000]B')).toEqual([
+      { time: 0, text: 'A' },
+      { time: 0, text: 'B' },
+    ])
+  })
+
+  it('两位毫秒按标准 LRC 语义解析（.05 = 50ms）', () => {
+    expect(parseLrc('[00:01.05]A')).toEqual([{ time: 1050, text: 'A' }])
+  })
+})
+
+describe('lyricsParser findLyricLineIndex', () => {
+  it('空数组返回 -1', () => {
+    expect(findLyricLineIndex([], 5, 0)).toBe(-1)
+  })
+
+  it('第一句时间戳之前返回 -1', () => {
+    expect(findLyricLineIndex(LINES, 0.5, 0)).toBe(-1)
+  })
+
+  it('边界时间点恰好等于行时间戳时命中该行', () => {
+    expect(findLyricLineIndex(LINES, 1.0, 0)).toBe(0)
+    expect(findLyricLineIndex(LINES, 3.2, 0)).toBe(1)
+    expect(findLyricLineIndex(LINES, 5.5, 0)).toBe(2)
+  })
+
+  it('落在两行之间返回上一行', () => {
+    expect(findLyricLineIndex(LINES, 2.0, 0)).toBe(0)
+    expect(findLyricLineIndex(LINES, 4.0, 0)).toBe(1)
+  })
+
+  it('超过最后一行返回末行', () => {
+    expect(findLyricLineIndex(LINES, 99, 0)).toBe(2)
+  })
+
+  it('正偏移（歌词延后显示）用更早的音频时间查行', () => {
+    // 1.0s - 500ms = 500ms，仍在第一句之前
+    expect(findLyricLineIndex(LINES, 1.0, 500)).toBe(-1)
+    // 3.7s - 500ms = 3200ms，命中第三句（index 1）
+    expect(findLyricLineIndex(LINES, 3.7, 500)).toBe(1)
+  })
+
+  it('负偏移（歌词提前）用更晚的音频时间查行', () => {
+    // 0.5s - (-500ms) = 1000ms，命中第一句
+    expect(findLyricLineIndex(LINES, 0.5, -500)).toBe(0)
+  })
+})
+
+describe('lyricsParser 解析结果缓存', () => {
+  beforeEach(() => {
+    resetParsedLyricsCacheForTests()
+    resetLyricsCacheForTests()
+  })
+
+  it('未命中返回 undefined，命中返回缓存行', () => {
+    expect(getCachedParsedLyrics('/a.mp3')).toBeUndefined()
+    cacheParsedLyrics('/a.mp3', LINES)
+    expect(getCachedParsedLyrics('/a.mp3')).toBe(LINES)
+  })
+
+  it('空数组也是合法缓存值', () => {
+    cacheParsedLyrics('/b.mp3', [])
+    expect(getCachedParsedLyrics('/b.mp3')).toEqual([])
+  })
+
+  it('refreshLyricsCache 清空解析缓存', () => {
+    cacheParsedLyrics('/a.mp3', LINES)
+    refreshLyricsCache()
+    expect(getCachedParsedLyrics('/a.mp3')).toBeUndefined()
+  })
+
+  it('超过 100 条淘汰最早写入的一条', () => {
+    for (let i = 0; i < 101; i++) cacheParsedLyrics(`/song-${i}.mp3`, [])
+    expect(getCachedParsedLyrics('/song-0.mp3')).toBeUndefined()
+    expect(getCachedParsedLyrics('/song-1.mp3')).toEqual([])
+  })
+})

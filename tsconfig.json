@@ -26,5 +26,6 @@
     }
   },
   "include": ["src"],
+  "exclude": ["src/agent", "src/config/agentSkill.ts", "src/config/__tests__/agentSkill.test.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

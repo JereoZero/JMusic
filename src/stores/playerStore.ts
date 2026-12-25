@@ -2,7 +2,12 @@ import { create } from 'zustand'
 import { listen } from '@tauri-apps/api/event'
 import type { Song } from '../types'
 import * as api from '../api/modules'
-import { usePlayQueueStore, usePlayerSettingsStore, QueueSource } from './playQueueStore'
+import {
+  usePlayQueueStore,
+  usePlayerSettingsStore,
+  onQueueEdit,
+  QueueSource,
+} from './playQueueStore'
 import {
   isSameTrackSet,
   findGaplessNextIndex,
@@ -60,6 +65,8 @@ interface PlayerStore {
   pause: () => Promise<void>
   resume: () => Promise<void>
   stop: () => Promise<void>
+  /** 删除/清空当前曲：同步落定为未加载后端（避免窗口内走 resumeSong 恢复旧曲），再异步停止后端；旧回写受 opId 代际守卫 */
+  releaseCurrent: (nextSong: Song | null) => void
   seek: (time: number) => Promise<void>
   setVolume: (volume: number) => Promise<void>
   playNext: () => Promise<void>
@@ -80,6 +87,10 @@ let accumulatedPlayedMs = 0
 let playOperationId = 0
 // seek 操作专用 opId，避免并发 seek 互相不失效
 let seekOpId = 0
+// seek 成功后的短窗口：丢弃后端在 seek 生效前采集、但晚于 seek 返回的旧位置进度事件，
+// 避免进度条先跳到目标位置又被旧事件拽回，出现“滚轮预览回弹”。
+const SEEK_PROGRESS_GUARD_MS = 400
+let seekProgressGuardUntil = 0
 let backendLoaded = false
 
 // 冷启动整库加载的共享 Promise：App 的初始 loadData 发起 fetchSongs 时登记，
@@ -92,9 +103,46 @@ const externalSongPaths = new Set<string>()
 // Gapless 前端预解码状态：key 避免重复请求，seq 单调递增（后端按 seq 丢弃过期请求）
 let gaplessPrepareSeq = 0
 let gaplessPreparedKey: string | null = null
+// 队列变更订阅去重签名
+let lastQueueSignature: string | null = null
 
 function resetGaplessPrepare() {
   gaplessPreparedKey = null
+}
+
+/** 队列内容 / 播放模式的派生签名：路径序列 + 模式，用于去重连续触发的队列变更 */
+function queueChangeSignature(): string {
+  const q = usePlayQueueStore.getState()
+  const mode = usePlayerSettingsStore.getState().settings.playMode
+  return `${q.queue.map((s) => s.path).join('\u0001')}\u0001${mode}`
+}
+
+/**
+ * 作废前端 gapless 准备状态并通知后端撤销已 prepare/scheduled 的下一首。
+ * seq 单调递增：旧在途请求晚到时后端按 seq 忽略，不会覆盖新准备（衔接 D6 #214）。
+ */
+function invalidateGaplessBackend() {
+  gaplessPreparedKey = null
+  const prepare = api.prepareNextSong
+  if (typeof prepare !== 'function') return
+  const seq = ++gaplessPrepareSeq
+  void Promise.resolve(prepare(null, seq)).catch(() => {})
+}
+
+/**
+ * 队列编辑 / 模式切换后的统一同步：先撤销后端旧准备；
+ * 若仍在播放且新队列有下一首，再按新 next 重新预解码。
+ * 签名未变化（无效操作 / 重复触发）时直接返回，避免 IPC 风暴。
+ */
+function syncGaplessAfterQueueChange() {
+  const sig = queueChangeSignature()
+  if (sig === lastQueueSignature) return
+  lastQueueSignature = sig
+  invalidateGaplessBackend()
+  const state = usePlayerStore.getState()
+  if (state.gaplessEnabled && state.isPlaying && state.currentSong && backendLoaded) {
+    void prepareGaplessNext()
+  }
 }
 
 function songFromExternalPath(path: string): Song {
@@ -297,11 +345,13 @@ function resetModuleState() {
   accumulatedPlayedMs = 0
   playOperationId = 0
   seekOpId = 0
+  seekProgressGuardUntil = 0
   backendLoaded = false
   libraryLoadPromise = null
   externalSongPaths.clear()
   gaplessPrepareSeq = 0
   gaplessPreparedKey = null
+  lastQueueSignature = null
   systemMediaArtworkPath = null
   systemMediaArtworkCover = null
   debouncedSetVolume.cancel()
@@ -611,10 +661,12 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
 
   stop: async () => {
     log('停止播放')
-    ++playOperationId
+    const opId = ++playOperationId
     await finalizePlayHistory(false)
     try {
       await api.stopSong()
+      // 已有更新的 play/pause/resume/seek/切歌操作时，丢弃旧 stop 的状态回写
+      if (opId !== playOperationId) return
       backendLoaded = false
       log('后台执行', 'stopSong()')
       resetGaplessPrepare()
@@ -624,6 +676,34 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       log('停止失败', String(error))
       handleError(error, '停止')
     }
+  },
+
+  releaseCurrent: (nextSong) => {
+    // 同步落定：后端视为未加载，窗口内 togglePlay/resume 会走 playSong 加载新歌，
+    // 而不是 resumeSong 恢复已被删除的旧曲。
+    const opId = ++playOperationId
+    backendLoaded = false
+    resetGaplessPrepare()
+    set({
+      currentSong: nextSong,
+      duration: nextSong?.duration ?? 0,
+      isPlaying: false,
+      currentTime: 0,
+    })
+    // 异步停止后端并结算历史；完成后若已有更新操作则丢弃回写，不覆盖新状态/backendLoaded
+    void (async () => {
+      await finalizePlayHistory(false)
+      try {
+        await api.stopSong()
+        if (opId !== playOperationId) return
+        backendLoaded = false
+        resetGaplessPrepare()
+        set({ isPlaying: false, currentTime: 0 })
+        syncSystemMediaState()
+      } catch (error) {
+        handleError(error, '停止')
+      }
+    })()
   },
 
   seek: async (time) => {
@@ -638,6 +718,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       // 切歌或更新的 seek 发生后放弃旧 seek 结果
       if (opId !== seekOpId || playOpId !== playOperationId) return
       log('后台执行', `seekSong(${time.toFixed(1)})`)
+      seekProgressGuardUntil = Date.now() + SEEK_PROGRESS_GUARD_MS
       set({ currentTime: time })
       // 重置累计播放时长为 seek 位置，避免 seek 期间的时间差被错误计入
       accumulatedPlayedMs = time * 1000
@@ -647,6 +728,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     } catch (error) {
       if (opId !== seekOpId || playOpId !== playOperationId) return
       log('跳转失败', String(error))
+      seekProgressGuardUntil = 0
       // 回滚到跳转前的位置
       set({ currentTime: prevTime })
     }
@@ -906,6 +988,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       const store = usePlayerStore.getState()
 
       if (store.isPlaying && store.currentSong) {
+        // seek 成功后短时间内忽略旧位置的进度事件（后端 250ms 推送可能早于 seek 生效采集），
+        // 防止进度条回弹；窗口结束后恢复正常事件驱动。
+        if (Date.now() < seekProgressGuardUntil) return
         // 后端每 250ms 推送一次真实播放位置；前端不再维护 60fps rAF 循环，
         // currentTime 直接由该事件驱动，ProgressBar 用 CSS transform 过渡平滑显示。
         accumulatedPlayedMs = Math.max(0, position * 1000)
@@ -1111,6 +1196,11 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     log('播放器已销毁')
   },
 }))
+
+// 注册队列编辑变更监听（模块加载一次）：删除 / 重排 / 清空 / 插入 / 洗牌 / 切模式时
+// 撤销后端旧的 gapless 准备并按新队列按需重准备。回调注册表避免静态循环依赖。
+lastQueueSignature = queueChangeSignature()
+onQueueEdit(syncGaplessAfterQueueChange)
 
 // Vite HMR 热更新时重置模块级状态，避免旧状态泄漏
 if ((import.meta as unknown as { hot?: { dispose: (cb: () => void) => void } }).hot) {

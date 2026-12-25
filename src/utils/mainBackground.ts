@@ -252,12 +252,79 @@ export function getBlurPreset(
   }
 }
 
-/** 依据封面强调色的亮度给整屏主题选择灰度文字的提亮档位 */
-export function getBackgroundTone(accent: string): 'bright' | 'mid' | 'dark' {
-  const parsed = colord(accent)
-  if (!parsed.isValid()) return 'dark'
-  const lightness = parsed.toHsl().l
-  if (lightness >= 58) return 'bright'
-  if (lightness >= 38) return 'mid'
+export type BackgroundTone = 'bright' | 'mid' | 'dark'
+
+export interface BackgroundToneInput {
+  mode: MainBackgroundMode
+  /** 专辑深色底色（colors.main / 无封面兜底） */
+  base?: string | null
+  /** 封面强调色（colors.accent / 无封面兜底），用于估算渐变右下亮部 */
+  accent?: string | null
+  /** 64×64 封面采样的平均感知亮度 0–100；模糊背景用真实封面亮度估算 */
+  coverLuma?: number | null
+}
+
+/** 代表背景色亮度分档阈值（HSL L，按 6 档背景实际渲染后的深色区间校准） */
+const TONE_BRIGHT_LIGHTNESS = 17
+const TONE_MID_LIGHTNESS = 11
+const OVERLAY_DARK_LIGHTNESS = colord('#06080c').toHsl().l
+
+function mixSrgb(a: string, b: string, weight: number): string {
+  const from = colord(a).toRgb()
+  const to = colord(b).toRgb()
+  const w = Math.min(1, Math.max(0, weight))
+  return colord({
+    r: from.r + (to.r - from.r) * w,
+    g: from.g + (to.g - from.g) * w,
+    b: from.b + (to.b - from.b) * w,
+  }).toHex()
+}
+
+/**
+ * 估算当前背景档位「最亮区域」的实际背景亮度（HSL L，0–100）。
+ * - 平面：真实底色（平面 2 含 lighten 0.02）
+ * - 渐变：右下端按预设 accentEnd + glow 混色后的颜色
+ * - 模糊：按封面平均亮度 × 预设 brightness，再叠深色遮罩平均 alpha 与 base tint
+ *   无封面 / 采样不可用时按 MainBackground 的 gradient-2 兜底背景估算
+ */
+export function estimateBackgroundLightness(input: BackgroundToneInput): number | null {
+  const base = input.base && colord(input.base).isValid() ? input.base : NO_COVER_BACKGROUND_BASE
+  const accent =
+    input.accent && colord(input.accent).isValid() ? input.accent : NO_COVER_BACKGROUND_ACCENT
+  const kind = getMainBackgroundKind(input.mode)
+
+  if (kind === 'plane') {
+    const plane = buildPlaneBackgroundColor(accent, base, input.mode) ?? base
+    return colord(plane).toHsl().l
+  }
+
+  if (kind === 'gradient') {
+    const preset = GRADIENT_PRESETS[input.mode as GradientBackgroundMode]
+    if (!preset) return null
+    const sample = mixSrgb(base, accent, (preset.accentEnd + preset.glow) / 100)
+    return colord(sample).toHsl().l
+  }
+
+  const preset = getBlurPreset(input.mode)
+  if (!preset) return null
+  const luma = input.coverLuma
+  if (typeof luma === 'number' && Number.isFinite(luma)) {
+    const sharp = Math.min(100, Math.max(0, luma)) * preset.brightness
+    const overlayAlpha = (preset.overlayTop + preset.overlayBottom) / 2
+    const overlaid = sharp * (1 - overlayAlpha) + OVERLAY_DARK_LIGHTNESS * overlayAlpha
+    const baseLightness = colord(base).toHsl().l
+    return overlaid * (1 - preset.tint / 100) + baseLightness * (preset.tint / 100)
+  }
+  const fallback = GRADIENT_PRESETS['gradient-2']
+  const sample = mixSrgb(base, accent, (fallback.accentEnd + fallback.glow) / 100)
+  return colord(sample).toHsl().l
+}
+
+/** 依据当前背景档位与真实表面亮度给整屏主题选择灰度文字的提亮档位 */
+export function getBackgroundTone(input: BackgroundToneInput): BackgroundTone {
+  const lightness = estimateBackgroundLightness(input)
+  if (lightness === null) return 'dark'
+  if (lightness >= TONE_BRIGHT_LIGHTNESS) return 'bright'
+  if (lightness >= TONE_MID_LIGHTNESS) return 'mid'
   return 'dark'
 }

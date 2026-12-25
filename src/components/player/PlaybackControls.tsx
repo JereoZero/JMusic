@@ -52,7 +52,7 @@ function PlaybackControls({
   return (
     <div className="flex items-center gap-1">
       {/* 模式切换：只留图标，文字说明放在悬停提示里 */}
-      <Tooltip label={meta.label} description={meta.description} descriptionDelay={500}>
+      <Tooltip label={meta.label} description={meta.description}>
         <button
           onClick={() => {
             trigger('mode')

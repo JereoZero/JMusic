@@ -34,6 +34,11 @@ export function getCachedCover(path: string, size: CoverSize): string | undefine
   return coverCache.get(coverCacheKey(path, size))
 }
 
+/** 仅供测试：模拟 LRU 单条淘汰（不走整体清缓存代际），验证 retained 保留逻辑。 */
+export function evictCoverForTests(path: string, size: CoverSize): void {
+  coverCache.delete(coverCacheKey(path, size))
+}
+
 export function setCachedCover(path: string, size: CoverSize, data: string): void {
   coverCache.set(coverCacheKey(path, size), data)
   // 批量预取会在同一轮同步写入多张封面：合并到微任务里只通知一次，
@@ -41,9 +46,41 @@ export function setCachedCover(path: string, size: CoverSize, data: string): voi
   scheduleCoverNotification()
 }
 
+/**
+ * 封面缓存代际：每次整体清缓存递增。旧代际的在途请求返回后不得写缓存、
+ * 不得通知订阅、不得覆盖新代际的 fetched/settled 状态。
+ */
+let epoch = 0
+
+/** 订阅侧读取的代际修订号：clear 后递增，供 hook 检测「缓存被整体重置」并重取当前封面。 */
+let coverRevision = 0
+
+export function getCoverRevision(): number {
+  return coverRevision
+}
+
 /** 清空封面缓存（扫描 / 换曲库后调用），并通知订阅者刷新 */
 export function clearCoverCache(): void {
+  epoch += 1
   coverCache.clear()
+
+  // 在途单请求：移除登记（旧 promise 继续自然回落，结果按代际丢弃）；
+  // 尚未启动的排队任务直接兑现 null，避免清缓存后 promise 永久悬挂。
+  pendingRequests.clear()
+  for (const size of Object.keys(requestQueues) as CoverSize[]) {
+    for (const queued of requestQueues[size]) queued.resolve(null)
+    requestQueues[size] = []
+  }
+
+  // 预取定时器与队列：清缓存后不再触发旧路径的批量请求，挂起的预取承诺兑现 null。
+  if (prefetchTimer !== null) {
+    clearTimeout(prefetchTimer)
+    prefetchTimer = null
+  }
+  for (const resolve of prefetchQueue.values()) resolve(null)
+  prefetchQueue.clear()
+
+  coverRevision += 1
   notifyCoverSubscribers()
 }
 
@@ -107,7 +144,11 @@ const MAX_CONCURRENT_REQUESTS: Record<CoverSize, number> = {
   xlarge: 4,
 }
 const activeRequests: Record<CoverSize, number> = { small: 0, large: 0, rail: 0, xlarge: 0 }
-const requestQueues: Record<CoverSize, Array<() => void>> = {
+interface QueuedCoverRequest {
+  run: () => void
+  resolve: (value: string | null) => void
+}
+const requestQueues: Record<CoverSize, QueuedCoverRequest[]> = {
   small: [],
   large: [],
   rail: [],
@@ -116,8 +157,8 @@ const requestQueues: Record<CoverSize, Array<() => void>> = {
 
 function pumpRequestQueue(size: CoverSize): void {
   while (activeRequests[size] < MAX_CONCURRENT_REQUESTS[size] && requestQueues[size].length > 0) {
-    const run = requestQueues[size].shift()
-    run?.()
+    const queued = requestQueues[size].shift()
+    queued?.run()
   }
 }
 
@@ -136,13 +177,17 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
           ? api.getSongCoverRail
           : api.getSongCoverXLarge
 
+  // 发起时记录代际：清缓存后旧代际晚到结果不写缓存、不覆盖新代际状态
+  const requestEpoch = epoch
   const promise = new Promise<string | null>((resolve) => {
     const run = () => {
       activeRequests[size] += 1
       Promise.resolve()
         .then(() => fetcher(path))
         .then((cover) => {
-          if (cover) setCachedCover(path, size, cover)
+          if (epoch === requestEpoch) {
+            if (cover) setCachedCover(path, size, cover)
+          }
           resolve(cover)
         })
         .catch((e) => {
@@ -155,7 +200,7 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
         })
     }
     if (activeRequests[size] < MAX_CONCURRENT_REQUESTS[size]) run()
-    else requestQueues[size].push(run)
+    else requestQueues[size].push({ run, resolve })
   })
 
   trackPendingRequest(path, size, promise)
@@ -221,11 +266,15 @@ export function prefetchCovers(paths: string[]): void {
 async function fetchCoverBatch(paths: string[]): Promise<void> {
   if (paths.length === 0) return
 
+  // 批量请求发起时记录代际：清缓存后旧批次晚到结果不写缓存
+  const batchEpoch = epoch
   const batchPromise = api
     .getSongCoversBatch(paths)
     .then((covers) => {
-      for (const [path, cover] of Object.entries(covers)) {
-        setCachedCover(path, 'small', cover)
+      if (epoch === batchEpoch) {
+        for (const [path, cover] of Object.entries(covers)) {
+          setCachedCover(path, 'small', cover)
+        }
       }
       return null
     })
@@ -258,6 +307,8 @@ async function fetchCoverBatch(paths: string[]): Promise<void> {
  */
 export function useSongCover(path: string | undefined, size: CoverSize = 'small', enabled = true) {
   const cacheKey = path ? coverCacheKey(path, size) : null
+  // 代际修订号：clearCoverCache 后递增，用来判断「缓存被整体重置」并丢弃 retained 旧图重取
+  const revision = useSyncExternalStore(subscribeCoverCache, getCoverRevision)
   const cachedCover = useSyncExternalStore(subscribeCoverCache, () =>
     path ? getCachedCover(path, size) : undefined
   )
@@ -268,6 +319,12 @@ export function useSongCover(path: string | undefined, size: CoverSize = 'small'
   // 保留最近一次成功拿到的同 path+size 封面，缓存淘汰不影响显示；重新挂载
   // 时仍会正常回源请求。
   const retainedRef = useRef<{ key: string; cover: string } | null>(null)
+  const generationRef = useRef(revision)
+  // 代际变化（整体清缓存 / 换曲库）：丢弃 retained 旧图，不把上一代封面继续当最终结果
+  if (generationRef.current !== revision) {
+    generationRef.current = revision
+    retainedRef.current = null
+  }
   if (cacheKey && cachedCover) {
     retainedRef.current = { key: cacheKey, cover: cachedCover }
   }
@@ -281,6 +338,15 @@ export function useSongCover(path: string | undefined, size: CoverSize = 'small'
   const [settledKey, setSettledKey] = useState<string | null>(() =>
     cacheKey && cover ? cacheKey : null
   )
+  const [generation, setGeneration] = useState(revision)
+
+  // 代际变化：清掉旧的 settled 结论，触发下面的加载 effect 按新代际重新请求
+  useEffect(() => {
+    if (generation !== revision) {
+      setGeneration(revision)
+      setSettledKey(null)
+    }
+  }, [revision, generation])
 
   useEffect(() => {
     if (!path || !enabled) {
@@ -299,7 +365,8 @@ export function useSongCover(path: string | undefined, size: CoverSize = 'small'
     let cancelled = false
     setIsLoading(true)
     void requestCover(path, size).finally(() => {
-      if (!cancelled) {
+      // 旧代际晚到结果不提交新代际状态（避免清缓存后旧请求把 isLoading/isSettled 写成旧结论）
+      if (!cancelled && generation === revision) {
         setIsLoading(false)
         setSettledKey(key)
       }
@@ -308,9 +375,14 @@ export function useSongCover(path: string | undefined, size: CoverSize = 'small'
     return () => {
       cancelled = true
     }
-  }, [path, size, enabled])
+  }, [path, size, enabled, generation, revision])
 
-  return { cover: cover ?? null, isLoading, isSettled: cacheKey != null && settledKey === cacheKey }
+  return {
+    cover: cover ?? null,
+    isLoading,
+    isSettled: cacheKey != null && settledKey === cacheKey,
+    revision,
+  }
 }
 
 /**
@@ -323,8 +395,14 @@ export function useRetainedSongCover(
   size: CoverSize = 'small',
   enabled = true
 ) {
-  const { cover, isLoading, isSettled } = useSongCover(path, size, enabled)
+  const { cover, isLoading, isSettled, revision } = useSongCover(path, size, enabled)
   const lastCoverRef = useRef<string | null>(null)
+  const revisionRef = useRef(revision)
+  // 代际变化（整体清缓存）：同样丢弃保留的上一张，不卡住旧图
+  if (revisionRef.current !== revision) {
+    revisionRef.current = revision
+    lastCoverRef.current = null
+  }
   const currentPath = path ?? null
 
   if (!currentPath) {

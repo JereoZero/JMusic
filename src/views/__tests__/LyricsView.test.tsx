@@ -11,6 +11,7 @@ import { albumKeyOfSong } from '../../utils/albums'
 import { artistKeyOfName } from '../../utils/artists'
 import type { Song } from '../../types'
 import { loadLyricSource, resetLyricsCacheForTests } from '../../utils/lyricsCache'
+import { resetParsedLyricsCacheForTests } from '../../utils/lyricsParser'
 
 const { mockSong, mockTogglePlay } = vi.hoisted(() => ({
   mockTogglePlay: vi.fn(),
@@ -79,6 +80,7 @@ function switchStyleViaContextMenu(label: string): void {
 describe('LyricsView', () => {
   beforeEach(() => {
     resetLyricsCacheForTests()
+    resetParsedLyricsCacheForTests()
   })
 
   it('启动预加载命中共享歌词缓存时，首次打开不显示「加载歌词中...」', async () => {
@@ -191,6 +193,64 @@ describe('LyricsView', () => {
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull()
     })
+  })
+
+  it('滚轮越过边界后停止，橡皮筋回弹到边界位置且仍保持手动浏览态', async () => {
+    render(<LyricsView onClose={() => {}} />)
+    await screen.findByText('这是第一句歌词')
+    const scrollArea = document.querySelector('[data-lyrics-scroll]') as HTMLElement
+    const content = document.querySelector('[data-lyrics-content]') as HTMLElement
+    Object.defineProperty(scrollArea, 'clientHeight', { configurable: true, value: 600 })
+    Object.defineProperty(content, 'offsetHeight', { configurable: true, value: 200 })
+
+    // 触发一次重新居中对齐，让 autoOffset 按 mock 出的视口 / 内容尺寸计算
+    fireEvent.click(screen.getByRole('button', { name: '放大歌词' }))
+    await waitFor(() => expect(content.style.transform).not.toBe(''))
+
+    const translateY = () => {
+      const match = /translateY\((-?[\d.]+)px\)/.exec(content.style.transform)
+      return match ? Number(match[1]) : NaN
+    }
+
+    // 连续向上滚两次：第二次越过末行边界（手动偏移阻尼后约 154px）
+    fireEvent.wheel(scrollArea, { deltaY: -100 })
+    fireEvent.wheel(scrollArea, { deltaY: -100 })
+
+    // 越界态：位移越过边界对应位置
+    await waitFor(() => expect(translateY()).toBeGreaterThan(400))
+    // 回弹后回到边界：手动偏移归 0，位移回到 autoOffset 边界值
+    await waitFor(() => expect(translateY()).toBe(400), { timeout: 800 })
+    // 回弹不退出手动浏览，「回到当前播放」按钮仍在
+    expect(screen.getByRole('button', { name: '回到当前播放' })).toBeInTheDocument()
+  })
+
+  it('越界状态下点「回到当前播放」取消回弹定时器并归零手动偏移', async () => {
+    render(<LyricsView onClose={() => {}} />)
+    await screen.findByText('这是第一句歌词')
+    const scrollArea = document.querySelector('[data-lyrics-scroll]') as HTMLElement
+    const content = document.querySelector('[data-lyrics-content]') as HTMLElement
+    Object.defineProperty(scrollArea, 'clientHeight', { configurable: true, value: 600 })
+    Object.defineProperty(content, 'offsetHeight', { configurable: true, value: 200 })
+
+    fireEvent.click(screen.getByRole('button', { name: '放大歌词' }))
+    await waitFor(() => expect(content.style.transform).not.toBe(''))
+
+    const translateY = () => {
+      const match = /translateY\((-?[\d.]+)px\)/.exec(content.style.transform)
+      return match ? Number(match[1]) : NaN
+    }
+
+    fireEvent.wheel(scrollArea, { deltaY: -100 })
+    fireEvent.wheel(scrollArea, { deltaY: -100 })
+    await waitFor(() => expect(translateY()).toBeGreaterThan(400))
+
+    const resumeBtn = await screen.findByRole('button', { name: '回到当前播放' })
+    fireEvent.click(resumeBtn)
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull()
+    })
+    // 手动偏移归零，位移回到自动定位位置
+    expect(translateY()).toBe(300)
   })
 
   it('切歌封面加载中保留上一张封面（不闪空白），取色未完成时保留旧颜色', async () => {
@@ -582,10 +642,11 @@ describe('LyricsView', () => {
       for (const btn of styleButtons) {
         expect(btn).toHaveClass('h-7', 'w-7', 'rounded-full')
       }
-      expect(styleButtons[0].parentElement).toHaveClass('flex')
-      expect(styleButtons[0].parentElement).not.toHaveClass('grid-cols-2')
+      const styleGroup = styleButtons[0].parentElement?.parentElement
+      expect(styleGroup).toHaveClass('flex')
+      expect(styleGroup).not.toHaveClass('grid-cols-2')
       expect(dialog.textContent).toContain('切换歌词样式（开发中）')
-      expect(styleButtons.map((btn) => btn.getAttribute('title'))).toEqual([
+      expect(styleButtons.map((btn) => btn.getAttribute('aria-label'))).toEqual([
         '切换歌词样式 1',
         '切换歌词样式 2',
         '切换歌词样式 3',

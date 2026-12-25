@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react'
 import { Heart, Plus, X } from 'lucide-react'
 import { getOnPrimary } from '../../config/themes'
+import { getLanguage } from '../../stores/languageStore'
 import type { PlaylistSummary, Song } from '../../types'
 import type { MiniPopupPayload } from '../../utils/miniPopupProtocol'
 import { INPUT_CLASS, ROW_CLASS } from './miniPopupStyles'
@@ -16,7 +17,6 @@ interface MiniPopupPlaylistPanelProps {
   creating: boolean
   newName: string
   busy: boolean
-  lang: string
   t: (zh: string) => string
   onClose: () => void
   onSubmitCreate: (event: FormEvent) => void
@@ -37,7 +37,6 @@ export function MiniPopupPlaylistPanel({
   creating,
   newName,
   busy,
-  lang,
   t,
   onClose,
   onSubmitCreate,
@@ -47,6 +46,8 @@ export function MiniPopupPlaylistPanel({
   onAddLiked,
   onAddToPlaylist,
 }: MiniPopupPlaylistPanelProps) {
+  // 语言直接走既有 i18n store 读取，不再由上层把 lang 一路透传进来
+  const lang = getLanguage()
   const countLabel = (count: number) =>
     lang === 'en' ? (count === 1 ? '1 song' : `${count} songs`) : `${count} 首`
 

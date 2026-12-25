@@ -111,7 +111,6 @@ const PlaylistCreatePlaceholder = memo(function PlaylistCreatePlaceholder({
         type="button"
         onClick={onCreate}
         aria-label="新建歌单"
-        title="新建歌单"
         className={cn(
           'relative flex aspect-square w-full items-center justify-center rounded-[16px]',
           'border-2 border-dashed border-white/20 bg-white/[0.025] text-zinc-500',

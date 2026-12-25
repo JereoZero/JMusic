@@ -7,8 +7,10 @@ import {
   colorsFromHsl,
   colorsFromRgb,
   buildColorSample,
+  measureCoverLuma,
   extractColors,
 } from '../coverColors'
+import { clearDecodedImageCache } from '../coverImage'
 import { vividAccent } from '../../config/themes'
 
 vi.mock('colorthief', () => ({
@@ -119,6 +121,7 @@ describe('extractColors', () => {
 
   beforeEach(() => {
     images = []
+    clearDecodedImageCache()
     vi.stubGlobal(
       'Image',
       class {
@@ -165,5 +168,37 @@ describe('extractColors', () => {
     const p = extractColors('data')
     await images[0].onload!()
     await expect(p).resolves.toEqual(NULL_COLORS)
+  })
+})
+
+describe('measureCoverLuma', () => {
+  it('按 Rec.709 权重计算采样平均亮度（0–100）并忽略 alpha 之外的尾部数据', () => {
+    const data = new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255])
+    const canvas = {
+      width: 2,
+      height: 1,
+      getContext: () => ({ getImageData: () => ({ data }) }),
+    } as unknown as HTMLCanvasElement
+    expect(measureCoverLuma(canvas)).toBeCloseTo(50, 5)
+  })
+
+  it('无画布 / 无 getImageData / getImageData 抛错时返回 undefined', () => {
+    expect(measureCoverLuma(null)).toBeUndefined()
+    const noMethod = {
+      width: 1,
+      height: 1,
+      getContext: () => ({}),
+    } as unknown as HTMLCanvasElement
+    expect(measureCoverLuma(noMethod)).toBeUndefined()
+    const throwing = {
+      width: 1,
+      height: 1,
+      getContext: () => ({
+        getImageData: () => {
+          throw new Error('tainted')
+        },
+      }),
+    } as unknown as HTMLCanvasElement
+    expect(measureCoverLuma(throwing)).toBeUndefined()
   })
 })

@@ -1,0 +1,118 @@
+import { useCallback, useState } from 'react'
+import { toast } from 'sonner'
+import type { AnchorRect } from '../utils/anchor'
+import { usePlayerStore } from '../stores/playerStore'
+import { usePlayQueueStore } from '../stores/playQueueStore'
+import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { useLibraryStore } from '../stores/libraryStore'
+import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
+import type { Song } from '../types'
+import type { Album } from '../utils/albums'
+import type { Artist } from '../utils/artists'
+import ArtistContextMenu, { type ArtistContextMenuState } from '../components/ArtistContextMenu'
+import AlbumContextMenu, { type AlbumContextMenuState } from '../components/AlbumContextMenu'
+
+/**
+ * 专辑 / 歌手右键菜单状态与实体批量动作：
+ * 菜单开合、整组播放 / 入队 / 加歌单 / 隐藏 / 更换歌手头像封面。
+ * 菜单项回调逐首复用单曲同款逻辑（隐藏新添歌曲不会被自动隐藏，恢复也从隐藏页逐首恢复）。
+ */
+export function useAlbumsMenus() {
+  const playSong = usePlayerStore((s) => s.playSong)
+  const batchToggleHidden = useLibraryStore((s) => s.batchToggleHidden)
+
+  const [artistMenu, setArtistMenu] = useState<ArtistContextMenuState | null>(null)
+  const [albumMenu, setAlbumMenu] = useState<AlbumContextMenuState | null>(null)
+
+  const closeArtistMenu = useCallback(() => setArtistMenu(null), [])
+  const closeAlbumMenu = useCallback(() => setAlbumMenu(null), [])
+  const closeBoth = useCallback(() => {
+    setArtistMenu(null)
+    setAlbumMenu(null)
+  }, [])
+
+  const openArtistMenu = useCallback((artist: Artist, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setAlbumMenu(null)
+    setArtistMenu({ artist, x: e.clientX, y: e.clientY })
+  }, [])
+  const openAlbumMenu = useCallback((album: Album, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setArtistMenu(null)
+    setAlbumMenu({ album, x: e.clientX, y: e.clientY })
+  }, [])
+
+  const handleChooseArtistCover = useCallback((artist: Artist) => {
+    useArtistCoverDialogStore.getState().open(artist)
+  }, [])
+
+  const handlePlayEntitySongs = useCallback(
+    (songs: Song[], source: 'album' | 'artist', sourceKey: string) => {
+      if (songs.length === 0) return
+      void playSong(songs[0], songs, source, sourceKey)
+    },
+    [playSong]
+  )
+
+  const handleAddSongsToQueue = useCallback((songs: Song[]) => {
+    if (songs.length === 0) return
+    usePlayQueueStore.getState().addBatchToQueue(songs)
+    toast.success(`已添加 ${songs.length} 首到播放队列`)
+  }, [])
+
+  const handleAddSongsToPlaylist = useCallback((songs: Song[], anchor?: AnchorRect) => {
+    if (songs.length === 0) return
+    usePlaylistDialogStore.getState().openAdd(
+      songs.map((song) => song.path),
+      anchor
+    )
+  }, [])
+
+  const handleHideSongs = useCallback(
+    (songs: Song[]) => {
+      if (songs.length === 0) return
+      void batchToggleHidden(
+        songs.map((song) => song.path),
+        true
+      )
+    },
+    [batchToggleHidden]
+  )
+
+  const artistContextMenuNode = (
+    <ArtistContextMenu
+      menu={artistMenu}
+      onClose={closeArtistMenu}
+      onPlayAll={(artist) => handlePlayEntitySongs(artist.songs, 'artist', artist.key)}
+      onAddToQueue={(artist) => handleAddSongsToQueue(artist.songs)}
+      onAddToPlaylist={(artist, anchor) => handleAddSongsToPlaylist(artist.songs, anchor)}
+      onChooseCover={handleChooseArtistCover}
+      onHide={(artist) => handleHideSongs(artist.songs)}
+    />
+  )
+  const albumContextMenuNode = (
+    <AlbumContextMenu
+      menu={albumMenu}
+      onClose={closeAlbumMenu}
+      onPlayAll={(album) => handlePlayEntitySongs(album.songs, 'album', album.key)}
+      onAddToQueue={(album) => handleAddSongsToQueue(album.songs)}
+      onAddToPlaylist={(album, anchor) => handleAddSongsToPlaylist(album.songs, anchor)}
+      onHide={(album) => handleHideSongs(album.songs)}
+    />
+  )
+
+  return {
+    artistMenu,
+    albumMenu,
+    openArtistMenu,
+    closeArtistMenu,
+    openAlbumMenu,
+    closeAlbumMenu,
+    closeBoth,
+    handleChooseArtistCover,
+    artistContextMenuNode,
+    albumContextMenuNode,
+  }
+}

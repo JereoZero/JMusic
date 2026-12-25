@@ -9,6 +9,7 @@ import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { filterSongs } from '../utils/songUtils'
+import { toggleSongLike, toggleSongHidden } from '../utils/songActions'
 import type { Song } from '../types'
 
 export default function HiddenView() {
@@ -26,8 +27,6 @@ export default function HiddenView() {
     refreshSongPaths,
     likedPaths,
     hiddenPaths,
-    toggleLike,
-    toggleHidden,
     batchToggleHidden,
   } = useLibraryStore(
     useShallow((s) => ({
@@ -37,8 +36,6 @@ export default function HiddenView() {
       likedPaths: s.likedPaths,
       hiddenPaths: s.hiddenPaths,
       refreshSongPaths: s.refreshSongPaths,
-      toggleLike: s.toggleLike,
-      toggleHidden: s.toggleHidden,
       batchToggleHidden: s.batchToggleHidden,
     }))
   )
@@ -71,7 +68,13 @@ export default function HiddenView() {
   )
 
   // 稳定引用，避免破坏 SongItem 的 memo
-  const handleToggleLike = useCallback((path: string) => toggleLike(path, true), [toggleLike])
+  const handleToggleLike = useCallback((path: string) => {
+    void toggleSongLike(path)
+  }, [])
+
+  const handleToggleHidden = useCallback((path: string) => {
+    void toggleSongHidden(path)
+  }, [])
 
   const handleRefresh = useCallback(() => {
     const paths = songs.filter((song) => hiddenPaths.has(song.path)).map((song) => song.path)
@@ -107,7 +110,7 @@ export default function HiddenView() {
         hiddenPaths={hiddenPaths}
         onPlay={handlePlaySong}
         onToggleLike={handleToggleLike}
-        onToggleHidden={toggleHidden}
+        onToggleHidden={handleToggleHidden}
         onBatchHide={batchToggleHidden}
         onBatchAddToPlaylist={openAddToPlaylist}
         showLikeButton={false}

@@ -86,7 +86,6 @@ describe('MiniPopupPlaylistPanel', () => {
     creating: false,
     newName: '',
     busy: false,
-    lang: 'zh',
     t,
     onClose: vi.fn(),
     onSubmitCreate: vi.fn(),

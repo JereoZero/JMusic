@@ -10,7 +10,7 @@ import ViewHeader from '../components/ViewHeader'
 import PlayAllButton from '../components/PlayAllButton'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
-import { filterSongs } from '../utils/songUtils'
+import { searchSongs } from '../utils/searchService'
 import { pickPlayAllStartSong } from '../utils/playAll'
 import type { Song } from '../types'
 
@@ -54,7 +54,7 @@ export default function LikedView() {
   }, [songs, likedPaths, hiddenPaths])
 
   const filteredSongs = useMemo(() => {
-    return filterSongs(likedSongs, searchQuery)
+    return searchSongs(likedSongs, searchQuery)
   }, [likedSongs, searchQuery])
 
   const {

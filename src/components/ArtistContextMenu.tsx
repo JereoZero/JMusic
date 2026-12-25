@@ -1,8 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { EyeOff, Image as ImageIcon, ListPlus, Play, Plus } from 'lucide-react'
-import { useEscapeLayer } from '../hooks/useEscapeLayer'
-import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
+import { useAnchoredOverlay } from '../hooks/useAnchoredOverlay'
+import OverlayShell from './OverlayShell'
 import type { Artist } from '../utils/artists'
 import { anchorFromElement, type AnchorRect } from '../utils/anchor'
 
@@ -16,6 +14,9 @@ const ITEM_CLASS =
   'm3-state gravity-press-soft w-full flex items-center gap-2.5 px-3 h-9 rounded-full text-[13px] text-left text-zinc-200 hover:text-white'
 
 const SEPARATOR_CLASS = 'my-1 h-px bg-[color:var(--hairline)]'
+
+const MENU_CLASS =
+  'theme-overlay z-[120] w-60 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in'
 
 /**
  * 歌手卡片 / 歌手详情头像右键菜单：
@@ -39,42 +40,12 @@ export default function ArtistContextMenu({
   onChooseCover: (artist: Artist) => void
   onHide?: (artist: Artist) => void
 }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  // 与歌曲右键菜单一致：表面色对齐底边栏的专辑色深度
-  const surfaceVars = usePlayerBarSurfaceVars()
-
-  useLayoutEffect(() => {
-    if (!menu) {
-      setPosition(null)
-      return
-    }
-    const el = ref.current
-    const width = el?.offsetWidth || 232
-    const height = el?.offsetHeight || 224
-    const left = Math.max(8, Math.min(menu.x, window.innerWidth - width - 8))
-    const top = Math.max(8, Math.min(menu.y, window.innerHeight - height - 8))
-    setPosition({ left, top })
-  }, [menu])
-
-  useEscapeLayer(Boolean(menu), onClose)
-
-  useEffect(() => {
-    if (!menu) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (ref.current?.contains(e.target as Node)) return
-      onClose()
-    }
-    const onDismiss = () => onClose()
-    window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('scroll', onDismiss, true)
-    window.addEventListener('resize', onDismiss)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('scroll', onDismiss, true)
-      window.removeEventListener('resize', onDismiss)
-    }
-  }, [menu, onClose])
+  const { ref, position } = useAnchoredOverlay({
+    open: Boolean(menu),
+    point: menu,
+    onClose,
+    estimate: { width: 232, height: 224 },
+  })
 
   if (!menu) return null
 
@@ -83,20 +54,17 @@ export default function ArtistContextMenu({
     action()
   }
 
-  return createPortal(
-    <div
+  return (
+    <OverlayShell
       ref={ref}
       role="menu"
-      aria-label="歌手操作"
+      ariaLabel="歌手操作"
+      className={MENU_CLASS}
       style={{
-        ...surfaceVars,
-        position: 'fixed',
         left: position?.left ?? menu.x,
         top: position?.top ?? menu.y,
         visibility: position ? 'visible' : 'hidden',
       }}
-      className="theme-overlay z-[120] w-60 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none animate-menu-in"
-      onContextMenu={(e) => e.preventDefault()}
     >
       {onPlayAll && (
         <button
@@ -157,7 +125,6 @@ export default function ArtistContextMenu({
           </button>
         </>
       )}
-    </div>,
-    document.body
+    </OverlayShell>
   )
 }

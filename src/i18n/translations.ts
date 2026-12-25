@@ -881,6 +881,15 @@ export const EN_TEXT: Record<string, string> = {
   // ---- Settings: agent ----
   'Agent 控制': 'Agent control',
   'Agent 控制（开发中）': 'Agent control (In development)',
+  'Agent（开发中，暂时停用）': 'Agent (In development, temporarily disabled)',
+  '本机 Agent 控制正在开发中，当前版本暂时停用；此页面仅保留设置入口，暂不提供复制 Skill 或控制开关。后续会在升级到 1.8 之后按大版本节奏重新评估。':
+    'Local Agent control is in development and temporarily disabled in this version. This page is kept as a settings entry only; copying the Skill and the control switch are unavailable until the feature is reconsidered after 1.8.',
+  '当前版本暂时停用，开关不生效。':
+    'Temporarily disabled in this version; this switch has no effect.',
+  已停用: 'Disabled',
+  '复制 Agent Skill（暂时停用）': 'Copy Agent Skill (temporarily disabled)',
+  '界面入口保留；功能暂时停用，不影响现有歌单、播放与曲库数据。':
+    'The settings entry is kept; the feature is temporarily disabled and does not affect playlists, playback, or library data.',
   '开启后仅接受代码层白名单内的 jlocal-cli 命令；关闭后所有控制请求直接拒绝。':
     'When enabled, only whitelisted jlocal-cli commands are accepted. When disabled, all control requests are rejected.',
   '允许本机 Agent 控制': 'Allow local Agent control',

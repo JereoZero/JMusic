@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { ListMusic } from 'lucide-react'
 import { useSongCover } from '../../hooks/useSongCover'
+import { coverDataUrl } from '../../utils/coverImage'
 import { cn } from '../../utils/cn'
 import type { PlaylistSummary } from '../../types'
 
@@ -27,7 +28,7 @@ const _PlaylistCoverArt = memo(function PlaylistCoverArt({
     <div className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
       {cover ? (
         <img
-          src={`data:image/jpeg;base64,${cover}`}
+          src={coverDataUrl(cover) ?? undefined}
           alt=""
           decoding="async"
           className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
@@ -67,7 +68,7 @@ const _RailPlaylistCover = memo(function RailPlaylistCover({
     >
       {cover ? (
         <img
-          src={`data:image/jpeg;base64,${cover}`}
+          src={coverDataUrl(cover) ?? undefined}
           alt=""
           decoding="async"
           className="h-full w-full object-cover"

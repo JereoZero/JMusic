@@ -348,6 +348,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::assertions_on_constants)]
     fn close_to_tray_defaults_on_and_respects_saved_off() {
         assert!(DEFAULT_CLOSE_TO_TRAY);
         assert!(parse_close_to_tray_setting(None));

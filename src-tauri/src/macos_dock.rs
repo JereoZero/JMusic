@@ -44,8 +44,11 @@ pub fn install(app: &AppHandle) -> bool {
 
         let dock_imp: Imp = std::mem::transmute(
             application_dock_menu
-                as unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject)
-                    -> *mut AnyObject,
+                as unsafe extern "C-unwind" fn(
+                    *mut AnyObject,
+                    Sel,
+                    *mut AnyObject,
+                ) -> *mut AnyObject,
         );
         let show_imp: Imp = std::mem::transmute(
             show_main_window_action
@@ -64,50 +67,49 @@ pub fn install(app: &AppHandle) -> bool {
                 as unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject),
         );
         let next_imp: Imp = std::mem::transmute(
-            next_track_action
-                as unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject),
+            next_track_action as unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject),
         );
 
         let added_dock = class_addMethod(
             cls,
             sel!(applicationDockMenu:),
             dock_imp,
-            b"@@:@\0".as_ptr() as *const _,
+            c"@@:@".as_ptr() as *const _,
         )
         .as_bool();
         let added_show = class_addMethod(
             cls,
             sel!(jlocalShowMainWindow:),
             show_imp,
-            b"v@:@\0".as_ptr() as *const _,
+            c"v@:@".as_ptr() as *const _,
         )
         .as_bool();
         let added_minimize = class_addMethod(
             cls,
             sel!(jlocalMinimizeMainWindow:),
             minimize_imp,
-            b"v@:@\0".as_ptr() as *const _,
+            c"v@:@".as_ptr() as *const _,
         )
         .as_bool();
         let added_toggle = class_addMethod(
             cls,
             sel!(jlocalTogglePlayback:),
             toggle_imp,
-            b"v@:@\0".as_ptr() as *const _,
+            c"v@:@".as_ptr() as *const _,
         )
         .as_bool();
         let added_previous = class_addMethod(
             cls,
             sel!(jlocalPreviousTrack:),
             previous_imp,
-            b"v@:@\0".as_ptr() as *const _,
+            c"v@:@".as_ptr() as *const _,
         )
         .as_bool();
         let added_next = class_addMethod(
             cls,
             sel!(jlocalNextTrack:),
             next_imp,
-            b"v@:@\0".as_ptr() as *const _,
+            c"v@:@".as_ptr() as *const _,
         )
         .as_bool();
 
@@ -115,12 +117,7 @@ pub fn install(app: &AppHandle) -> bool {
     }
 }
 
-unsafe fn add_menu_item_enabled(
-    menu: *mut AnyObject,
-    title: &str,
-    action: Sel,
-    enabled: bool,
-) {
+unsafe fn add_menu_item_enabled(menu: *mut AnyObject, title: &str, action: Sel, enabled: bool) {
     let ns_title = NSString::from_str(title);
     let empty = NSString::from_str("");
     let item_alloc: *mut AnyObject = msg_send![class!(NSMenuItem), alloc];
@@ -175,12 +172,7 @@ unsafe extern "C-unwind" fn application_dock_menu(
     add_menu_separator(menu);
     // 禁用的标题项只做「正在播放」信息展示；复用已注册的 selector 但保持 enabled=false
     let now_playing = crate::tray::now_playing_label();
-    add_menu_item_enabled(
-        menu,
-        &now_playing,
-        sel!(jlocalShowMainWindow:),
-        false,
-    );
+    add_menu_item_enabled(menu, &now_playing, sel!(jlocalShowMainWindow:), false);
     add_menu_item(menu, "播放 / 暂停", sel!(jlocalTogglePlayback:));
     add_menu_item(menu, "上一首", sel!(jlocalPreviousTrack:));
     add_menu_item(menu, "下一首", sel!(jlocalNextTrack:));

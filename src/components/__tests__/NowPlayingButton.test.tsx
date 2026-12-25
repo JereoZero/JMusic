@@ -94,12 +94,13 @@ describe('NowPlayingButton', () => {
     }
   })
 
-  it('有正在播放歌曲时悬停提示播放来源与模式，停留后追加右键跳转', async () => {
+  it('有正在播放歌曲时悬停提示播放来源与模式，停留后追加右键跳转', () => {
     usePlayerStore.setState({ currentSong: SONG, isPlaying: true })
     usePlayQueueStore.setState({ queueSource: 'playlist', queueSourceKey: 'p1' })
     usePlayerSettingsStore.setState({
       settings: { ...usePlayerSettingsStore.getState().settings, playMode: 'shuffle' },
     })
+    vi.useFakeTimers()
     const onClick = vi.fn()
     render(<NowPlayingButton onClick={onClick} />)
     const btn = screen.getByRole('button', { name: '正在播放' })
@@ -109,13 +110,19 @@ describe('NowPlayingButton', () => {
     expect(tooltip).not.toHaveTextContent('右键跳转')
 
     fireEvent.mouseEnter(btn.parentElement as HTMLElement)
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 760))
+    // 统一时序：悬停 350ms 后主提示出现，再停留 600ms 追加第二行
+    act(() => {
+      vi.advanceTimersByTime(350)
+    })
+    expect(tooltip).toHaveTextContent('正在播放 歌单 歌单2（随机播放）')
+    act(() => {
+      vi.advanceTimersByTime(600)
     })
     expect(tooltip).toHaveTextContent('右键跳转')
 
     fireEvent.click(btn)
     expect(onClick).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
   })
 
   it('右键跳转到发起播放的来源界面并请求锁定当前歌曲', () => {

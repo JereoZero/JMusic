@@ -402,6 +402,7 @@ const Sidebar = memo(function Sidebar({
             primaryColor={primaryColor}
             collapsed={collapsed}
             badge={hasAvailableUpdate}
+            tooltipSide="top"
             onPrefetch={onPrefetchView ? () => onPrefetchView('settings') : undefined}
           />
         </div>

@@ -300,7 +300,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
   })
 
-  it('「介绍」页展示基础使用与特色功能，标签按 通用 / 界面 / Agent / 介绍 / 调试 排列', async () => {
+  it('「介绍」页展示基础使用与特色功能，标签按 通用 / 界面 / Agent / 介绍 / 调试 排列，Agent 页保留并标注开发中暂时停用', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     // 「通用」页的关于区块显示当前版本号
@@ -309,6 +309,13 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const tabs = screen.getAllByRole('button', { name: /^(通用|界面|调试|介绍|Agent)$/ })
     expect(tabs.map((tab) => tab.textContent)).toEqual(['通用', '界面', 'Agent', '介绍', '调试'])
     expect(screen.queryByRole('button', { name: '关闭设置' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Agent（开发中，暂时停用）' })).toBeInTheDocument()
+    )
+    expect(screen.getByText('已停用')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制 Agent Skill（暂时停用）' })).toBeDisabled()
 
     fireEvent.click(screen.getByRole('button', { name: '介绍' }))
 
@@ -319,8 +326,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByText(/窗口最大 800×800/)).toBeInTheDocument()
     expect(screen.getByText('主题色随专辑变')).toBeInTheDocument()
     expect(screen.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
-    expect(screen.getByText('AI 控制')).toBeInTheDocument()
-    expect(screen.getByText(/代码层白名单/)).toBeInTheDocument()
+    expect(screen.queryByText('AI 控制')).toBeNull()
+    expect(screen.queryByText(/代码层白名单/)).toBeNull()
     expect(screen.queryByText('整窗可拖')).toBeNull()
     expect(screen.queryByText('封面按用途分三档清晰度')).toBeNull()
   })
@@ -359,90 +366,6 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(featuresPrompt).toContain('支持的功能')
     expect(featuresPrompt).toContain('明确不支持或有限制的功能')
     expect(featuresPrompt).toContain('没有在线音乐流媒体曲库')
-  })
-
-  it('Agent 页展示 Skill 权限边界，一键复制包含禁止删除约束的 Skill 文本', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    })
-    render(<SettingsView />)
-    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
-
-    fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
-
-    await waitFor(() => expect(screen.getByText('Agent 控制（开发中）')).toBeInTheDocument())
-    await waitFor(() => expect(mockApi.getAgentCliInfo).toHaveBeenCalled())
-    const preview = document.querySelector('[data-agent-skill-preview]') as HTMLElement
-    expect(preview).not.toBeNull()
-    expect(preview.textContent).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
-    expect(preview.textContent).toContain(
-      '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli help'
-    )
-    expect(preview.textContent).toContain('完整路径')
-    expect(document.querySelector('[data-agent-cli-path]')?.textContent).toBe(
-      '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli'
-    )
-    expect(screen.getByText('已注册到 PATH')).toBeInTheDocument()
-    expect(preview.textContent).toContain('查看歌单列表')
-    expect(preview.textContent).toContain('打开「全屏歌词界面」并切到样式 1 / 2 / 3 / 4')
-    expect(preview.textContent).toContain('回复风格')
-    expect(preview.textContent).toContain('不要复述系统信息')
-    expect(preview.textContent).toContain('禁止任何删除')
-    expect(preview.textContent).toContain('禁止读写代码')
-    expect(preview.textContent).toContain('forward [秒]')
-    expect(preview.textContent).toContain('mode set <list|loop|shuffle|hot>')
-    expect(preview.textContent).toContain('jlocal-cli play artist')
-    expect(preview.textContent).toContain('jlocal-cli play album')
-    expect(preview.textContent).toContain('jlocal-cli view')
-    expect(preview.textContent).toContain('jlocal-cli sidebar collapse')
-    expect(preview.textContent).toContain('jlocal-cli queue open')
-    expect(preview.textContent).toContain('jlocal-cli locate')
-    expect(preview.textContent).toContain('jlocal-cli current like')
-    expect(preview.textContent).toContain('jlocal-cli current add <歌单ID或名称>')
-    expect(preview.textContent).toContain('jlocal-cli volume mute')
-    expect(preview.textContent).toContain('ui.sidebar_collapsed')
-    expect(screen.getByText('禁止删除与写入')).toBeInTheDocument()
-    expect(screen.getByText('代码层白名单')).toBeInTheDocument()
-    expect(screen.getByText('侧栏 / 队列 / 静音 / 定位')).toBeInTheDocument()
-
-    await waitFor(() => expect(mockApi.getAgentControlStatus).toHaveBeenCalled())
-    expect(screen.getByText('已开启')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('switch', { name: '允许本机 Agent 控制' }))
-    await waitFor(() => expect(mockApi.setAgentControlEnabled).toHaveBeenCalledWith(false))
-    expect(screen.getByText('已关闭')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '复制 Agent Skill' }))
-    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
-    const copied = writeText.mock.calls[0][0] as string
-    expect(copied).toContain('禁止任何删除')
-    expect(copied).toContain('搜索歌曲、歌手、专辑')
-    expect(copied).toContain('jlocal-cli mode set')
-    expect(copied).toContain('jlocal-cli play playlist liked')
-    expect(copied).toContain('jlocal-cli mini lyrics on')
-    expect(copied).toContain('mini_lyrics_open')
-    expect(copied).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
-    expect(copied).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli help')
-    expect(copied).toContain('jlocal-cli play artist')
-    expect(copied).toContain('jlocal-cli play album')
-    expect(copied).toContain(
-      'jlocal-cli view <liked|history|local|albums|artists|playlists|hidden|settings>'
-    )
-    expect(copied).toContain('jlocal-cli artists list')
-    expect(copied).toContain('jlocal-cli albums open')
-    expect(copied).toContain('jlocal-cli playlists open')
-    expect(copied).toContain('jlocal-cli app open')
-    expect(copied).toContain('jlocal-cli sidebar collapse')
-    expect(copied).toContain('jlocal-cli queue open')
-    expect(copied).toContain('jlocal-cli locate')
-    expect(copied).toContain('jlocal-cli volume mute')
-    expect(copied).toContain('ui.sidebar_collapsed')
-    expect(copied).toContain('ui.queue_open')
-    expect(copied).toContain('自动唤起 JlocalMusic')
-    expect(copied).toContain('不是模拟鼠标点击')
-    expect(screen.getByText('自动唤起应用')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '复制 Agent Skill' })).toHaveTextContent('已复制')
   })
 
   it('播放设置：切换 Gapless 与 ReplayGain 调用后端保存', async () => {

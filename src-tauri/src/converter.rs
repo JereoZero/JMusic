@@ -182,6 +182,33 @@ pub fn output_parent_for(music_folder: &Path, out_dir: &Path, input: &Path) -> P
     out_dir.join(relative)
 }
 
+/// 源文件身份原始标识：完整路径 + 大小 + 修改时间。
+/// 路径、大小或 mtime 任一变化即视为不同源，避免不同文件串用转换缓存。
+fn source_identity(input: &Path, meta: &std::fs::Metadata) -> String {
+    let modified_ms = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    format!(
+        "{}\u{0}{}\u{0}{}",
+        input.to_string_lossy(),
+        meta.len(),
+        modified_ms
+    )
+}
+
+/// 批次转换输出子目录名：身份键 md5 的前 8 字节（16 hex）。
+/// 同 stem 的不同源落到不同子目录互不命中；同源二次转换仍落到同一目录，保留跳过行为。
+fn source_cache_dir_name(input: &Path, meta: &std::fs::Metadata) -> String {
+    let digest = md5_compute(source_identity(input, meta).as_bytes());
+    digest[..8]
+        .iter()
+        .map(|byte| format!("{:02x}", byte))
+        .collect()
+}
+
 /// 从数据库路径中筛出加密歌曲（保持稳定排序，便于进度展示与测试）。
 pub fn filter_encrypted_paths(paths: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
     let mut result: Vec<PathBuf> = paths
@@ -312,19 +339,10 @@ async fn prepare_playback_path_in(
     let metadata = tokio::fs::metadata(input)
         .await
         .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
-    let modified_ms = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
-        .map(|duration| duration.as_millis())
-        .unwrap_or(0);
-    let cache_key = format!(
-        "{}\u{0}{}\u{0}{}",
-        input.to_string_lossy(),
-        metadata.len(),
-        modified_ms
-    );
-    let cache_dir = cache_root.join(format!("{:x}", md5_compute(cache_key.as_bytes())));
+    let cache_dir = cache_root.join(format!(
+        "{:x}",
+        md5_compute(source_identity(input, &metadata).as_bytes())
+    ));
     tokio::fs::create_dir_all(&cache_dir)
         .await
         .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
@@ -629,7 +647,18 @@ where
         }
 
         let out_parent = output_parent_for(&music_path, &out_dir, input);
-        if let Err(e) = tokio::fs::create_dir_all(&out_parent).await {
+        let meta = match tokio::fs::metadata(input).await {
+            Ok(meta) => meta,
+            Err(e) => {
+                let error = format!("读取文件信息失败: {}", e);
+                record_failure(&mut summary, input, &error);
+                report(index + 1, &display, "failed", Some(error));
+                continue;
+            }
+        };
+        // 同一源文件的输出落在身份键子目录；同 stem 不同源互不串用缓存。
+        let source_dir = out_parent.join(source_cache_dir_name(input, &meta));
+        if let Err(e) = tokio::fs::create_dir_all(&source_dir).await {
             let error = format!("创建输出目录失败: {}", e);
             record_failure(&mut summary, input, &error);
             report(index + 1, &display, "failed", Some(error));
@@ -641,16 +670,16 @@ where
             .and_then(|name| name.to_str())
             .unwrap_or("audio");
 
-        if find_existing_output(&out_parent, stem).await.is_some() {
+        if find_existing_output(&source_dir, stem).await.is_some() {
             summary.skipped += 1;
             report(index + 1, &display, "done", None);
             continue;
         }
 
         let result = match kind {
-            ConvertKind::Encrypted => run_um(&tool, input, &out_parent, stem).await,
+            ConvertKind::Encrypted => run_um(&tool, input, &source_dir, stem).await,
             ConvertKind::Unsupported => {
-                let output = out_parent.join(format!("{}.flac", stem));
+                let output = source_dir.join(format!("{}.flac", stem));
                 run_ffmpeg(&tool, input, &output).await
             }
         };
@@ -719,8 +748,46 @@ async fn run_um(tool: &Path, input: &Path, out_parent: &Path, stem: &str) -> Res
     Ok(())
 }
 
+/// 最终输出对应的半成品临时文件：同目录、`.part` 后缀，扩展名不属于任何可播放格式，
+/// 因此不会被 `find_existing_output` 误判为有效缓存。
+fn part_path(output: &Path) -> PathBuf {
+    let mut name = output
+        .file_name()
+        .map(|name| name.to_os_string())
+        .unwrap_or_default();
+    name.push(".part");
+    output.with_file_name(name)
+}
+
+async fn remove_temp_file(path: &Path) {
+    let _ = tokio::fs::remove_file(path).await;
+}
+
+/// 读取产物前 4 字节，校验 FLAC 魔数 `fLaC`（ffmpeg flac 编码器的固定容器头）。
+async fn looks_like_flac(path: &Path) -> bool {
+    use tokio::io::AsyncReadExt;
+    let Ok(mut file) = tokio::fs::File::open(path).await else {
+        return false;
+    };
+    let mut header = [0u8; 4];
+    file.read_exact(&mut header).await.is_ok() && header == *b"fLaC"
+}
+
 async fn run_ffmpeg(tool: &Path, input: &Path, output: &Path) -> Result<(), String> {
-    let result = run_command(
+    run_ffmpeg_with_timeout(tool, input, output, PROCESS_TIMEOUT).await
+}
+
+async fn run_ffmpeg_with_timeout(
+    tool: &Path,
+    input: &Path,
+    output: &Path,
+    timeout: Duration,
+) -> Result<(), String> {
+    let tmp = part_path(output);
+    // 清掉上次崩溃遗留的同名半成品，避免旧半截内容被本次续写或干扰校验。
+    remove_temp_file(&tmp).await;
+
+    let exec = match run_command_with_timeout(
         tool,
         vec![
             "-hide_banner".into(),
@@ -736,15 +803,48 @@ async fn run_ffmpeg(tool: &Path, input: &Path, output: &Path) -> Result<(), Stri
             "0".into(),
             "-c:a".into(),
             "flac".into(),
-            output.as_os_str().to_owned(),
+            // 临时文件用 `.part` 后缀，muxer 必须显式指定，不能靠扩展名推断
+            "-f".into(),
+            "flac".into(),
+            tmp.as_os_str().to_owned(),
         ],
+        timeout,
     )
-    .await?;
-    if !result.status.success() {
-        return Err(command_error(&result));
+    .await
+    {
+        Ok(exec) => exec,
+        Err(e) => {
+            remove_temp_file(&tmp).await;
+            return Err(e);
+        }
+    };
+
+    if !exec.status.success() {
+        remove_temp_file(&tmp).await;
+        return Err(command_error(&exec));
     }
-    if !output.is_file() {
-        return Err("转码完成但未找到输出文件".to_string());
+
+    // 校验临时产物：存在、非空、FLAC 魔数；任一不通过都不得落成有效缓存。
+    let meta = match tokio::fs::metadata(&tmp).await {
+        Ok(meta) => meta,
+        Err(_) => {
+            remove_temp_file(&tmp).await;
+            return Err("转码完成但未找到输出文件".to_string());
+        }
+    };
+    if meta.len() == 0 {
+        remove_temp_file(&tmp).await;
+        return Err("转码输出为空".to_string());
+    }
+    if !looks_like_flac(&tmp).await {
+        remove_temp_file(&tmp).await;
+        return Err("转码输出格式校验失败".to_string());
+    }
+
+    // 同目录 rename 是原子操作：只有校验通过的完整产物才会出现在最终路径上。
+    if let Err(e) = tokio::fs::rename(&tmp, output).await {
+        remove_temp_file(&tmp).await;
+        return Err(format!("写入输出文件失败: {}", e));
     }
     Ok(())
 }
@@ -753,6 +853,14 @@ async fn run_ffmpeg(tool: &Path, input: &Path, output: &Path) -> Result<(), Stri
 async fn run_command(
     tool: &Path,
     args: Vec<std::ffi::OsString>,
+) -> Result<std::process::Output, String> {
+    run_command_with_timeout(tool, args, PROCESS_TIMEOUT).await
+}
+
+async fn run_command_with_timeout(
+    tool: &Path,
+    args: Vec<std::ffi::OsString>,
+    timeout: Duration,
 ) -> Result<std::process::Output, String> {
     let mut command = Command::new(tool);
     command
@@ -767,10 +875,40 @@ async fn run_command(
         command.creation_flags(CREATE_NO_WINDOW);
     }
 
-    tokio::time::timeout(PROCESS_TIMEOUT, command.output())
-        .await
-        .map_err(|_| "转换超时（超过 10 分钟）".to_string())?
-        .map_err(|e| format!("启动转换工具失败: {}", e))
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("启动转换工具失败: {}", e))?;
+    let mut stdout = child.stdout.take().ok_or("启动转换工具失败: 缺少 stdout")?;
+    let mut stderr = child.stderr.take().ok_or("启动转换工具失败: 缺少 stderr")?;
+
+    match tokio::time::timeout(timeout, child.wait()).await {
+        Ok(Ok(status)) => {
+            use tokio::io::AsyncReadExt;
+            let mut out = Vec::new();
+            stdout
+                .read_to_end(&mut out)
+                .await
+                .map_err(|e| format!("读取转换工具输出失败: {}", e))?;
+            let mut err = Vec::new();
+            stderr
+                .read_to_end(&mut err)
+                .await
+                .map_err(|e| format!("读取转换工具输出失败: {}", e))?;
+            Ok(std::process::Output {
+                status,
+                stdout: out,
+                stderr: err,
+            })
+        }
+        Ok(Err(e)) => Err(format!("启动转换工具失败: {}", e)),
+        Err(_) => {
+            // 超时：显式 kill 子进程并 wait 回收，避免留下僵尸/泄露进程；
+            // 半成品临时文件由调用方清理。
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            Err("转换超时（超过 10 分钟）".to_string())
+        }
+    }
 }
 
 fn command_error(output: &std::process::Output) -> String {
@@ -846,6 +984,45 @@ async fn find_existing_output(dir: &Path, stem: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// 递归收集目录下的可播放音频文件（输出按身份 hash 子目录存放，不能直接按裸文件名找）。
+    fn collect_output_files(dir: PathBuf) -> Vec<PathBuf> {
+        let mut result = Vec::new();
+        let Ok(entries) = fs::read_dir(dir) else {
+            return result;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                result.extend(collect_output_files(path));
+            } else if is_normal_audio_file(&entry.file_name().to_string_lossy()) {
+                result.push(path);
+            }
+        }
+        result.sort();
+        result
+    }
+
+    /// 递归统计目录下残留的 `.part` 半成品临时文件。
+    fn count_part_files(dir: &Path) -> usize {
+        let mut count = 0;
+        let Ok(entries) = fs::read_dir(dir) else {
+            return 0;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                count += count_part_files(&path);
+            } else if path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext == "part")
+            {
+                count += 1;
+            }
+        }
+        count
+    }
 
     #[test]
     fn output_parent_keeps_relative_subdirectory() {
@@ -1033,10 +1210,9 @@ mod tests {
             .unwrap();
         assert_eq!(summary.total, 1);
         assert_eq!(summary.converted, 1);
-        assert_eq!(
-            fs::read(music.join("Unlocked").join("song.flac")).unwrap(),
-            b"fLaC"
-        );
+        let outputs = collect_output_files(music.join("Unlocked"));
+        assert_eq!(outputs.len(), 1);
+        assert_eq!(fs::read(&outputs[0]).unwrap(), b"fLaC");
         assert!(input.is_file(), "原加密文件不得删除");
 
         let again = convert_targets(&db, ConvertKind::Encrypted, |_| {})
@@ -1044,6 +1220,160 @@ mod tests {
             .unwrap();
         assert_eq!(again.converted, 0);
         assert_eq!(again.skipped, 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unsupported_same_stem_different_sources_isolated_and_second_run_skips() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let music = tmp.path().join("music");
+        fs::create_dir_all(&music).unwrap();
+        let tool = tmp.path().join("fake-ffmpeg");
+        // 参数约定：-i <输入> ... <输出>；产物内容带上输入basename，便于区分两个源
+        fs::write(
+            &tool,
+            b"#!/bin/sh\ninput=\"\"; out=\"\"; prev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"-i\" ]; then input=\"$a\"; fi\n  prev=\"$a\"; out=\"$a\"\ndone\nprintf 'fLaC-%s' \"$(basename \"$input\")\" > \"$out\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .expect("failed to init test db");
+        db.set_setting("music_folder", music.to_str().unwrap())
+            .await
+            .unwrap();
+        db.set_setting("ffmpeg_path", tool.to_str().unwrap())
+            .await
+            .unwrap();
+
+        // 同 stem、不同源扩展名，位于同一源目录
+        fs::write(music.join("same.wma"), b"wma-source").unwrap();
+        fs::write(music.join("same.ape"), b"ape-source").unwrap();
+
+        let summary = convert_targets(&db, ConvertKind::Unsupported, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(summary.total, 2);
+        assert_eq!(summary.converted, 2);
+        assert_eq!(summary.failed, 0);
+
+        let outputs = collect_output_files(music.join("Unlocked"));
+        assert_eq!(outputs.len(), 2, "两个源都应产出独立输出");
+        let contents: Vec<String> = outputs
+            .iter()
+            .map(|p| fs::read_to_string(p).unwrap())
+            .collect();
+        assert!(contents.contains(&"fLaC-same.wma".to_string()));
+        assert!(contents.contains(&"fLaC-same.ape".to_string()));
+        // 两个输出必须落在不同身份子目录，互不串用
+        assert_ne!(
+            outputs[0].parent(),
+            outputs[1].parent(),
+            "同 stem 不同源不得落在同一缓存目录"
+        );
+        assert_eq!(count_part_files(&music.join("Unlocked")), 0);
+
+        // 同源第二次运行直接命中缓存，不再启动转换工具
+        let again = convert_targets(&db, ConvertKind::Unsupported, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(again.converted, 0);
+        assert_eq!(again.skipped, 2);
+        assert_eq!(collect_output_files(music.join("Unlocked")).len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ffmpeg_failure_leaves_no_valid_cache_and_cleans_temp() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tool = tmp.path().join("fake-ffmpeg");
+        fs::write(
+            &tool,
+            b"#!/bin/sh\nout=\"\"; for a in \"$@\"; do out=\"$a\"; done\nprintf 'partial' > \"$out\"\nexit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let input = tmp.path().join("song.wma");
+        fs::write(&input, b"x").unwrap();
+        let out_dir = tmp.path().join("Unlocked");
+        fs::create_dir_all(&out_dir).unwrap();
+        let output = out_dir.join("song.flac");
+
+        let err = run_ffmpeg(&tool, &input, &output).await.unwrap_err();
+        assert!(!err.is_empty());
+        assert!(!output.exists(), "失败后不得留下最终产物");
+        assert!(!part_path(&output).exists(), "半成品临时文件必须被清理");
+        assert_eq!(collect_output_files(out_dir.clone()).len(), 0);
+        assert_eq!(count_part_files(&out_dir), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ffmpeg_non_flac_output_rejected_and_temp_cleaned() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tool = tmp.path().join("fake-ffmpeg");
+        // 退出码 0 但产物不是 FLAC 容器头，校验必须拒绝且不落最终文件
+        fs::write(
+            &tool,
+            b"#!/bin/sh\nout=\"\"; for a in \"$@\"; do out=\"$a\"; done\nprintf 'notflac' > \"$out\"\nexit 0\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let input = tmp.path().join("song.wma");
+        fs::write(&input, b"x").unwrap();
+        let output = tmp.path().join("song.flac");
+
+        let err = run_ffmpeg(&tool, &input, &output).await.unwrap_err();
+        assert!(err.contains("格式校验失败"));
+        assert!(!output.exists(), "校验失败不得留下最终产物");
+        assert!(!part_path(&output).exists(), "半成品临时文件必须被清理");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ffmpeg_timeout_kills_child_and_cleans_temp() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let tool = tmp.path().join("slow-ffmpeg");
+        // 写出半成品后挂起；pid 记录到临时文件旁，用于校验子进程已被终止回收
+        fs::write(
+            &tool,
+            b"#!/bin/sh\nout=\"\"; for a in \"$@\"; do out=\"$a\"; done\nprintf 'partial' > \"$out\"\necho $$ > \"$out.pid\"\nexec sleep 30\n",
+        )
+        .unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let input = tmp.path().join("song.wma");
+        fs::write(&input, b"x").unwrap();
+        let output = tmp.path().join("song.flac");
+
+        let err = run_ffmpeg_with_timeout(&tool, &input, &output, Duration::from_millis(150))
+            .await
+            .unwrap_err();
+        assert!(err.contains("超时"));
+        assert!(!output.exists(), "超时后不得留下最终产物");
+        assert!(!part_path(&output).exists(), "半成品临时文件必须被清理");
+
+        let pid_file = tmp.path().join("song.flac.part.pid");
+        if let Ok(pid_text) = fs::read_to_string(&pid_file) {
+            let pid = pid_text.trim().parse::<i32>().unwrap();
+            let alive = std::process::Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false);
+            assert!(!alive, "超时后子进程必须被终止并回收");
+        }
     }
 
     #[cfg(unix)]

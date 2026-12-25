@@ -260,6 +260,36 @@ describe('playerStore - 进度事件驱动（无 rAF 循环）', () => {
 
     usePlayerStore.getState().destroy()
   })
+
+  it('seek 成功后短窗口内丢弃旧位置 playback_progress，窗口外恢复事件驱动（#249）', async () => {
+    const listeners = new Map<string, (event: { payload: unknown }) => void>()
+    const { listen } = await import('@tauri-apps/api/event')
+    vi.mocked(listen).mockImplementation((event, cb) => {
+      listeners.set(event, cb as unknown as (e: { payload: unknown }) => void)
+      return Promise.resolve(() => {})
+    })
+
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    mockApi.takePendingOpenFiles.mockResolvedValue([])
+    usePlayerStore.getState().destroy()
+    usePlayerStore.getState().initEventListeners()
+    await usePlayerStore.getState().playSong(createMockSong({ duration: 180 }))
+
+    await usePlayerStore.getState().seek(30)
+    expect(usePlayerStore.getState().currentTime).toBe(30)
+
+    // 模拟 seek 返回后才到达的旧位置事件：应被丢弃，不能把进度拽回
+    listeners.get('playback_progress')?.({ payload: { position: 10.2, duration: 180 } })
+    expect(usePlayerStore.getState().currentTime).toBe(30)
+
+    // 守卫窗口过后，新位置事件恢复正常更新
+    nowSpy.mockReturnValue(1_000_500)
+    listeners.get('playback_progress')?.({ payload: { position: 30.6, duration: 180 } })
+    expect(usePlayerStore.getState().currentTime).toBe(30.6)
+
+    nowSpy.mockRestore()
+    usePlayerStore.getState().destroy()
+  })
 })
 
 describe('playerStore - togglePlay', () => {
@@ -801,5 +831,267 @@ describe('playerStore - 队列优先、快照恢复与重排', () => {
     expect(q.queue.map((s) => s.path)).toEqual(shuffledQueue)
     expect(q.originalQueue.map((s) => s.id)).toEqual(['3', '2', '1'])
     expect(usePlayerStore.getState().currentSong?.id).toBe('1')
+  })
+})
+
+describe('playerStore - 队列变更撤销旧 gapless 准备（#211）', () => {
+  beforeEach(() => {
+    usePlayerStore.setState({
+      currentSong: null,
+      isPlaying: false,
+      currentTime: 0,
+      duration: 0,
+      gaplessEnabled: true,
+    })
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'local',
+      queueSourceKey: null,
+      lastSongPath: null,
+    })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+    vi.clearAllMocks()
+  })
+
+  const song = (id: string, path: string): Song => createMockSong({ id, title: `Song ${id}`, path })
+
+  async function playQueue(songs: Song[], index: number) {
+    await usePlayerStore.getState().playSong(songs[index], songs, 'local')
+  }
+
+  it('正常播放一首不触发后端取消（prepareNextSong 不出现 null 路径）', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3')]
+    await playQueue(songs, 0)
+    const calls = mockApi.prepareNextSong.mock.calls
+    expect(calls.some(([p]) => p === null)).toBe(false)
+    expect(calls.some(([p]) => p === '/b.mp3')).toBe(true)
+  })
+
+  it('播放中删除即将播放的下一首：后端收到 prepare(null, 递增 seq)，旧在途请求不会覆盖', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3'), song('3', '/c.mp3')]
+    await playQueue(songs, 0)
+    const before = mockApi.prepareNextSong.mock.calls.length
+
+    usePlayQueueStore.getState().removeFromQueue(1)
+
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(before)
+    })
+    const newCalls = mockApi.prepareNextSong.mock.calls.slice(before)
+    expect(newCalls.some(([p]) => p === null)).toBe(true)
+    const seqs = newCalls.map(([, seq]) => seq as number)
+    for (let i = 1; i < seqs.length; i++) expect(seqs[i]).toBeGreaterThan(seqs[i - 1])
+  })
+
+  it('clearUpcoming / clearQueue 撤销后端旧准备；无下一首时只发 null 取消', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3'), song('3', '/c.mp3')]
+    await playQueue(songs, 1)
+
+    let before = mockApi.prepareNextSong.mock.calls.length
+    usePlayQueueStore.getState().clearUpcoming()
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(before)
+    })
+    let newCalls = mockApi.prepareNextSong.mock.calls.slice(before)
+    expect(newCalls.some(([p]) => p === null)).toBe(true)
+
+    before = mockApi.prepareNextSong.mock.calls.length
+    usePlayQueueStore.getState().clearQueue()
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(before)
+    })
+    newCalls = mockApi.prepareNextSong.mock.calls.slice(before)
+    // 队列已空、无下一首：只发 null 取消，不再为新 next 发 prepare
+    expect(newCalls.some(([p]) => p === null)).toBe(true)
+    expect(newCalls.every(([p]) => p === null)).toBe(true)
+  })
+
+  it('moveInQueue 改变下一首：取消旧准备并按新下一首重新 prepare', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3'), song('3', '/c.mp3')]
+    await playQueue(songs, 0)
+    const before = mockApi.prepareNextSong.mock.calls.length
+
+    // 末尾 c 移到 index 1：新顺序 a, c, b，下一首变为 c
+    usePlayQueueStore.getState().moveInQueue(2, 1)
+
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(before)
+    })
+    const newCalls = mockApi.prepareNextSong.mock.calls.slice(before)
+    expect(newCalls.some(([p]) => p === null)).toBe(true)
+    expect(newCalls.some(([p]) => p === '/c.mp3')).toBe(true)
+  })
+
+  it('applyPlayMode 切 shuffle/list：撤销旧准备并按新队列重新准备', async () => {
+    const songs = [
+      song('1', '/a.mp3'),
+      song('2', '/b.mp3'),
+      song('3', '/c.mp3'),
+      song('4', '/d.mp3'),
+    ]
+    await playQueue(songs, 0)
+    const beforeShuffle = mockApi.prepareNextSong.mock.calls.length
+
+    usePlayQueueStore.getState().applyPlayMode('shuffle')
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(beforeShuffle)
+    })
+    expect(mockApi.prepareNextSong.mock.calls.slice(beforeShuffle).some(([p]) => p === null)).toBe(
+      true
+    )
+
+    const beforeList = mockApi.prepareNextSong.mock.calls.length
+    usePlayQueueStore.getState().applyPlayMode('list')
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(beforeList)
+    })
+    expect(mockApi.prepareNextSong.mock.calls.slice(beforeList).some(([p]) => p === null)).toBe(
+      true
+    )
+  })
+
+  it('keepCurrentOnly 后无下一首：后端旧准备被撤销', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3'), song('3', '/c.mp3')]
+    await playQueue(songs, 1)
+    const before = mockApi.prepareNextSong.mock.calls.length
+
+    usePlayQueueStore.getState().keepCurrentOnly()
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong.mock.calls.length).toBeGreaterThan(before)
+    })
+    const newCalls = mockApi.prepareNextSong.mock.calls.slice(before)
+    expect(newCalls.some(([p]) => p === null)).toBe(true)
+  })
+})
+
+describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', () => {
+  const s = (id: string, path: string): Song => createMockSong({ id, title: `Song ${id}`, path })
+
+  beforeEach(() => {
+    usePlayerStore.setState({
+      currentSong: null,
+      isPlaying: false,
+      currentTime: 0,
+      duration: 0,
+    })
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'local',
+      queueSourceKey: null,
+      lastSongPath: null,
+    })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    // 还原 stopSong 为已 resolve，避免挂起 Promise 残留影响后续用例
+    mockApi.stopSong = vi.fn().mockResolvedValue(undefined)
+  })
+
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+
+  async function loadAndPause(songs: Song[], index: number) {
+    await usePlayerStore.getState().playSong(songs[index], songs, 'local')
+    await usePlayerStore.getState().pause()
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
+  }
+
+  it('暂停态删除当前曲：窗口内播放走 playSong 加载新歌，旧 stop 完成不覆盖状态', async () => {
+    const songs = [s('1', '/a.mp3'), s('2', '/b.mp3')]
+    await loadAndPause(songs, 0)
+
+    let resolveStop!: () => void
+    const stopPromise = new Promise<void>((r) => {
+      resolveStop = r
+    })
+    mockApi.stopSong = vi.fn().mockReturnValue(stopPromise)
+
+    usePlayQueueStore.getState().removeFromQueue(0)
+    await flush() // 等动态 import 回调与 releaseCurrent 同步落定
+
+    mockApi.playSong.mockClear()
+    mockApi.resumeSong.mockClear()
+    await usePlayerStore.getState().togglePlay()
+
+    // 必须走 playSong 加载新位置的歌，不得 resumeSong 恢复已删除旧曲
+    expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3')
+    expect(mockApi.resumeSong).not.toHaveBeenCalled()
+
+    // 旧 stopSong 随后 resolve，不得把新播放状态/backendLoaded 回写清零
+    resolveStop()
+    await stopPromise
+    await flush()
+    const st = usePlayerStore.getState()
+    expect(st.currentSong?.path).toBe('/b.mp3')
+    expect(st.isPlaying).toBe(true)
+  })
+
+  it('clearQueue 暂停态：currentSong=null，不恢复旧曲，旧 stop 不回写', async () => {
+    const songs = [s('1', '/a.mp3')]
+    await loadAndPause(songs, 0)
+
+    let resolveStop!: () => void
+    const stopPromise = new Promise<void>((r) => {
+      resolveStop = r
+    })
+    mockApi.stopSong = vi.fn().mockReturnValue(stopPromise)
+
+    mockApi.resumeSong.mockClear()
+    usePlayQueueStore.getState().clearQueue()
+    await flush()
+
+    expect(usePlayerStore.getState().currentSong).toBeNull()
+    // 清空后不允许走 resumeSong 恢复已删除旧曲
+    expect(mockApi.resumeSong).not.toHaveBeenCalled()
+
+    resolveStop()
+    await stopPromise
+    await flush()
+    expect(usePlayerStore.getState().currentSong).toBeNull()
+  })
+
+  it('播放中删除当前曲：切到新位置的歌并继续播放', async () => {
+    const songs = [s('1', '/a.mp3'), s('2', '/b.mp3')]
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    expect(usePlayerStore.getState().isPlaying).toBe(true)
+
+    mockApi.playSong.mockClear()
+    usePlayQueueStore.getState().removeFromQueue(0)
+    await vi.waitFor(() => {
+      expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3')
+    })
+
+    const st = usePlayerStore.getState()
+    expect(st.currentSong?.path).toBe('/b.mp3')
+    expect(st.isPlaying).toBe(true)
+  })
+
+  it('stop 被新 play 取代后，旧 stop 完成不产生状态回写', async () => {
+    const songs = [s('1', '/a.mp3'), s('2', '/b.mp3')]
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+
+    let resolveStop!: () => void
+    const stopPromise = new Promise<void>((r) => {
+      resolveStop = r
+    })
+    mockApi.stopSong = vi.fn().mockReturnValue(stopPromise)
+
+    const stopP = usePlayerStore.getState().stop()
+
+    mockApi.playSong.mockClear()
+    await usePlayerStore.getState().playSong(songs[1], songs, 'local')
+
+    resolveStop()
+    await stopP
+    await flush()
+
+    const st = usePlayerStore.getState()
+    expect(st.currentSong?.path).toBe('/b.mp3')
+    expect(st.isPlaying).toBe(true)
   })
 })

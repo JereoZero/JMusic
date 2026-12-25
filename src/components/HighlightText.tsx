@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { getHighlightRanges } from '../utils/pinyinMatch'
+import { highlightRanges } from '../utils/searchService'
 
 interface HighlightTextProps {
   text: string
@@ -14,7 +14,7 @@ interface HighlightTextProps {
 export default function HighlightText({ text, query, className }: HighlightTextProps) {
   if (!query || !query.trim()) return <>{text}</>
 
-  const ranges = getHighlightRanges(text, query)
+  const ranges = highlightRanges(text, query)
   if (ranges.length === 0) return <>{text}</>
 
   const nodes: ReactNode[] = []

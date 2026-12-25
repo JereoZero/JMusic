@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { VirtualCoverGridHandle } from '../components/VirtualCoverGrid'
 import { handleError } from '../utils/errorHandler'
 import type { PlaylistSummary } from '../types'
+import { isImeComposing } from '../utils/keyboard'
 
 export interface PlaylistDragState {
   playlist: PlaylistSummary
@@ -227,6 +228,7 @@ export function usePlaylistReorder({
       }
 
       const onKeyDown = (ev: KeyboardEvent) => {
+        if (isImeComposing(ev)) return
         if (ev.key !== 'Escape' || !active) return
         ev.preventDefault()
         cleanup()

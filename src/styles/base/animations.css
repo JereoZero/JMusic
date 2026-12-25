@@ -86,10 +86,9 @@
   transform-origin: top left;
 }
 
-/* 视图切换入场：只做透明度淡入。
-   WebKit 里对包含 backdrop-filter / 大量文字与封面的整页做 transform+scale，
-   会逐帧重栅格化整层（玻璃主题还会逐帧重算背景模糊），这是切视图卡顿的主因。
-   控制时长在 180ms 内，视觉上仍是柔和淡入，但合成成本只有一层 opacity。 */
+/* 视图切换：#258 移除整页 opacity 入场动画与 pending 压暗。
+   含 backdrop-filter / 大量文字与封面的整页每帧合成/重绘仍会造成切页卡顿与“重新加载”观感；
+   切页现在直接显示目标视图，视图内部保留各自的局部过渡。 */
 @keyframes view-enter {
   from {
     opacity: 0;
@@ -117,23 +116,16 @@
   }
 }
 
-.view-enter {
-  animation: view-enter 180ms ease-out backwards;
-}
-
-.view-enter-right {
-  animation-name: view-enter-right;
-}
-
+.view-enter,
+.view-enter-right,
 .view-enter-left {
-  animation-name: view-enter-left;
+  animation: none;
 }
 
-/* 懒加载视图仍在准备时（React transition pending）：旧视图轻微压暗，避免白屏 / 硬切；
-   同样不做 scale，防止待加载期间也触发整页重栅格化。 */
+/* 懒加载视图仍在准备时（React transition pending）：保留旧视图原样等待，不压暗不闪烁 */
 .view-shell-pending {
-  opacity: 0.78;
-  transition: opacity 140ms ease-out;
+  opacity: 1;
+  transition: none;
 }
 
 /* mini 模式 ↔ 正常模式切换：mini 层做带回弹的非线性缩放 + 淡入，正常层做轻位移 + 淡入。

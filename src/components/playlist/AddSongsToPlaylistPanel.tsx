@@ -7,7 +7,7 @@ import { getOnPrimary } from '../../config/themes'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { useDebouncedValue } from '../../hooks'
-import { filterSongs } from '../../utils/songUtils'
+import { searchSongs } from '../../utils/searchService'
 import { formatDuration } from '../../utils/format'
 
 /**
@@ -58,7 +58,7 @@ export default function AddSongsToPlaylistPanel({
     const available = allSongs.filter(
       (song) => !existing.has(song.path) && !hiddenPaths.has(song.path)
     )
-    return filterSongs(available, debouncedQuery)
+    return searchSongs(available, debouncedQuery)
   }, [allSongs, existing, hiddenPaths, debouncedQuery])
 
   const allVisibleSelected =

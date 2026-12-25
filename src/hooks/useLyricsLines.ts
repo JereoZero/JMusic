@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { usePlayerStore } from '../stores/playerStore'
+import { useOperationLogStore } from '../stores/operationLogStore'
+import {
+  getCachedLyricSource,
+  getLyricsRefreshRevision,
+  loadLyricSource,
+  subscribeLyricsRefresh,
+} from '../utils/lyricsCache'
+import {
+  cacheParsedLyrics,
+  findLyricLineIndex,
+  getCachedParsedLyrics,
+  parseLrc,
+  type LyricLine,
+} from '../utils/lyricsParser'
+import { useLyricOffsetValue } from './useLyricOffset'
+import type { ImmersiveLyricsStyle } from '../utils/lyricsStyle'
+
+/** 切歌时旧歌词淡出再换新词的过渡时长（ms）；样式 3 用更短的快切 */
+const LYRICS_SONG_SWAP_FADE_MS = 240
+const FX_SONG_SWAP_FADE_MS = 180
+
+interface UseLyricsLinesOptions {
+  songPath: string | null
+  songTitle?: string
+  immersiveStyleRef: React.RefObject<ImmersiveLyricsStyle>
+}
+
+/**
+ * 歌词文本状态：当前歌曲歌词加载 / 解析缓存、播放行索引、样式 2/3/4 浏览焦点行与锁定态、
+ * 加载中与切歌淡出状态。订阅 currentTime 仅在跨行时触发重渲染，避免 60fps 重渲染。
+ */
+export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLyricsLinesOptions) {
+  const lyricOffsetMs = useLyricOffsetValue(songPath)
+  const lyricsRevision = useSyncExternalStore(
+    subscribeLyricsRefresh,
+    getLyricsRefreshRevision,
+    getLyricsRefreshRevision
+  )
+
+  const [lyricLines, setLyricLines] = useState<LyricLine[]>([])
+  const [lineIndex, setLineIndex] = useState(-1)
+  const [focusLineIndex, setFocusLineIndex] = useState(-1)
+  const [focusLocked, setFocusLocked] = useState(false)
+  const [isLoading, setIsLoading] = useState(false)
+  const [lyricsFading, setLyricsFading] = useState(false)
+
+  const lyricLinesRef = useRef<LyricLine[]>([])
+  const lineIndexRef = useRef(lineIndex)
+  const focusLineIndexRef = useRef(focusLineIndex)
+  const focusLockedRef = useRef(focusLocked)
+  const loadedLyricPathRef = useRef<string | null>(null)
+  lyricLinesRef.current = lyricLines
+  lineIndexRef.current = lineIndex
+  focusLineIndexRef.current = focusLineIndex
+  focusLockedRef.current = focusLocked
+
+  // 样式 2/3/4：锁定浏览时焦点行由点击 / 滚轮决定，否则跟随播放行；样式 1 / 主界面始终用 lineIndex
+  const activeFocusIndex = focusLocked ? focusLineIndex : lineIndex
+
+  // 解除浏览锁定：焦点回到播放行（恢复自动跟随前调用）
+  const releaseFocusLock = useCallback(() => {
+    focusLockedRef.current = false
+    setFocusLocked(false)
+    focusLineIndexRef.current = lineIndexRef.current
+    setFocusLineIndex(lineIndexRef.current)
+  }, [])
+
+  // 外部订阅 currentTime，仅在歌词行变化时触发 React 重渲染
+  useEffect(() => {
+    let lastLineIdx = -1
+    const initialIdx = findLyricLineIndex(
+      lyricLinesRef.current,
+      usePlayerStore.getState().currentTime,
+      lyricOffsetMs
+    )
+    if (initialIdx !== lastLineIdx) {
+      lastLineIdx = initialIdx
+      setLineIndex(initialIdx)
+    }
+
+    const unsubscribe = usePlayerStore.subscribe((state) => {
+      const newIdx = findLyricLineIndex(lyricLinesRef.current, state.currentTime, lyricOffsetMs)
+      if (newIdx !== lastLineIdx) {
+        lastLineIdx = newIdx
+        setLineIndex(newIdx)
+      }
+    })
+    return unsubscribe
+  }, [lyricLines, lyricOffsetMs])
+
+  useEffect(() => {
+    if (!songPath) {
+      setLyricLines([])
+      setLineIndex(-1)
+      setFocusLocked(false)
+      setFocusLineIndex(-1)
+      setIsLoading(false)
+      setLyricsFading(false)
+      loadedLyricPathRef.current = null
+      return
+    }
+
+    let cancelled = false
+    let fadeTimer: ReturnType<typeof setTimeout> | null = null
+    const log = useOperationLogStore.getState().log
+    const previousPath = loadedLyricPathRef.current
+    const isSongSwitch =
+      previousPath !== null && previousPath !== songPath && lyricLinesRef.current.length > 0
+
+    const applyLyrics = (source: { content?: string } | null | undefined) => {
+      if (cancelled) return
+      if (source?.content) {
+        const cachedParsed = getCachedParsedLyrics(songPath)
+        const parsed = cachedParsed !== undefined ? cachedParsed : parseLrc(source.content)
+        if (cachedParsed === undefined) cacheParsedLyrics(songPath, parsed)
+        if (!cancelled) setLyricLines(parsed)
+        log('歌词加载', `${songTitle || '未知'} - ${source.content.length} 字符`)
+      } else {
+        cacheParsedLyrics(songPath, [])
+        setLyricLines([])
+        log('歌词加载', `${songTitle || '未知'} - 无歌词`)
+      }
+      loadedLyricPathRef.current = songPath
+      setFocusLocked(false)
+      setFocusLineIndex(-1)
+      setLyricsFading(false)
+      setIsLoading(false)
+    }
+
+    // 切歌时旧歌词淡出再换新词：样式 3 用极短快切，其余全屏样式保留 240ms 平滑过渡
+    const isFxFastSwap = immersiveStyleRef.current === 'flat-fx'
+    const swapFadeMs = isFxFastSwap ? FX_SONG_SWAP_FADE_MS : LYRICS_SONG_SWAP_FADE_MS
+    const scheduleApply = (source: { content?: string } | null | undefined) => {
+      if (isSongSwitch) {
+        setLyricsFading(true)
+        fadeTimer = setTimeout(() => {
+          fadeTimer = null
+          applyLyrics(source)
+        }, swapFadeMs)
+      } else {
+        applyLyrics(source)
+      }
+    }
+    const cleanup = () => {
+      cancelled = true
+      if (fadeTimer) clearTimeout(fadeTimer)
+    }
+
+    // 底栏 / 启动预加载通常已经把当前歌曲歌词放进共享缓存：命中时同步渲染
+    const cachedSource = getCachedLyricSource(songPath)
+    if (cachedSource !== undefined) {
+      scheduleApply(cachedSource)
+      return cleanup
+    }
+
+    setIsLoading(true)
+    loadLyricSource(songPath)
+      .then((source) => {
+        if (cancelled) return
+        scheduleApply(source)
+      })
+      .catch((e) => {
+        console.error('Failed to load lyrics:', e)
+        if (cancelled) return
+        setLyricLines([])
+        loadedLyricPathRef.current = songPath
+        log('歌词加载', songTitle, e instanceof Error ? e.message : String(e))
+        setLyricsFading(false)
+        setIsLoading(false)
+      })
+
+    return cleanup
+  }, [songPath, songTitle, lyricsRevision, immersiveStyleRef])
+
+  return {
+    lyricLines,
+    lineIndex,
+    focusLineIndex,
+    focusLocked,
+    isLoading,
+    lyricsFading,
+    lyricOffsetMs,
+    lyricLinesRef,
+    lineIndexRef,
+    focusLineIndexRef,
+    focusLockedRef,
+    activeFocusIndex,
+    releaseFocusLock,
+    setFocusLineIndex,
+    setFocusLocked,
+  }
+}

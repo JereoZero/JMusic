@@ -10,7 +10,6 @@ import {
   getPrevSongInQueue,
   resolveNextQueueIndex,
   resolvePrevQueueIndex,
-  resolveUnshuffleIndex,
   getNextPlayMode,
 } from '../utils/playQueue'
 
@@ -59,6 +58,10 @@ interface PlayQueueState {
   /** 队列来源的具体上下文键（playlistId / albumKey / artistKey），其它来源为 null */
   queueSourceKey: string | null
   lastSongPath: string | null
+  /** 队列条目唯一 id（与 queue 一一对应）；同 path 的重复条目互不相同，内部使用 */
+  queueIds: string[]
+  /** 原始队列条目唯一 id（与 originalQueue 一一对应）；内部使用 */
+  originalQueueIds: string[]
 }
 
 export interface QueueSnapshot {
@@ -68,6 +71,8 @@ export interface QueueSnapshot {
   queueSource: QueueSource
   queueSourceKey: string | null
   lastSongPath: string | null
+  queueIds?: string[]
+  originalQueueIds?: string[]
 }
 
 interface PlayQueueStore extends PlayQueueState {
@@ -140,6 +145,102 @@ export function weightedShuffleTracksKeepCurrent<T extends { path: string }>(
   return weightedShuffleTracksKeepCurrentPure(tracks, currentIndex, weightOf)
 }
 
+let queueItemCounter = 0
+
+/** 生成队列条目唯一 id（同 path 重复加入的条目也互不相同） */
+function genQueueItemId(): string {
+  queueItemCounter += 1
+  return `q${queueItemCounter}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+/**
+ * 对齐 queue / originalQueue 两侧条目 id：
+ * - 已有且未重复的 id 保留（本 store 自身的编辑在两数组间保持同一 id）；
+ * - 缺失/越界/重复则生成新 id；
+ * - 同索引为同一对象引用（镜像队列）时两侧复用同一 id，保证两数组条目可对应，
+ *   兼容外部直接 setState（测试、playerStore 恢复/同步）只写 queue/originalQueue、未带 id 的场景。
+ */
+function reconcileQueueIds(
+  queueSongs: Song[],
+  queueIds: Array<string | undefined> | null | undefined,
+  originalSongs: Song[],
+  originalIds: Array<string | undefined> | null | undefined
+): { queueIds: string[]; originalIds: string[] } {
+  const usedQ = new Set<string>()
+  const usedO = new Set<string>()
+  const qOut: string[] = []
+  const oOut: string[] = []
+
+  for (let i = 0; i < queueSongs.length; i++) {
+    const existing = queueIds?.[i]
+    const id =
+      typeof existing === 'string' && existing.length > 0 && !usedQ.has(existing)
+        ? existing
+        : genQueueItemId()
+    usedQ.add(id)
+    qOut.push(id)
+  }
+
+  for (let i = 0; i < originalSongs.length; i++) {
+    let id: string
+    if (originalSongs[i] === queueSongs[i]) {
+      // 镜像队列：与队列侧同一对象引用，复用共享 id
+      id = qOut[i]
+    } else {
+      const existing = originalIds?.[i]
+      id =
+        typeof existing === 'string' && existing.length > 0 && !usedO.has(existing)
+          ? existing
+          : genQueueItemId()
+    }
+    usedO.add(id)
+    oOut.push(id)
+  }
+
+  return { queueIds: qOut, originalIds: oOut }
+}
+
+/** 单数组对齐 id（用于新建队列等不涉及两侧对应的场景） */
+function alignQueueIds(songs: Song[], ids: Array<string | undefined> | null | undefined): string[] {
+  const { queueIds } = reconcileQueueIds(songs, ids, songs, ids)
+  return queueIds
+}
+
+/** 洗牌用的条目：携带歌曲、条目 id 与 path（供纯洗牌/权重函数读取 path） */
+interface QueueItem {
+  song: Song
+  id: string
+  path: string
+}
+
+function toItems(songs: Song[], ids: string[]): QueueItem[] {
+  return songs.map((song, i) => ({ song, id: ids[i], path: song.path }))
+}
+
+/** 队列编辑（删除 / 重排 / 清空 / 插入 / 洗牌 / 切模式）监听回调；playerStore 注册以撤销旧 gapless 准备 */
+type QueueEditListener = () => void
+const queueEditListeners = new Set<QueueEditListener>()
+
+/**
+ * 订阅队列编辑变更，返回取消订阅函数。
+ * 用回调注册表而非静态 import 反向引用 playerStore，避免 playQueueStore ↔ playerStore 循环依赖。
+ */
+export function onQueueEdit(listener: QueueEditListener): () => void {
+  queueEditListeners.add(listener)
+  return () => queueEditListeners.delete(listener)
+}
+
+function notifyQueueEdit() {
+  queueEditListeners.forEach((listener) => {
+    try {
+      listener()
+    } catch (e) {
+      // 监听回调失败不阻断队列操作本身
+      console.error('队列变更监听回调失败:', e)
+    }
+  })
+}
+
 export const usePlayQueueStore = create<PlayQueueStore>()(
   persist(
     (set, get) => ({
@@ -149,18 +250,24 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
       queueSource: 'local',
       queueSourceKey: null,
       lastSongPath: null,
+      queueIds: [],
+      originalQueueIds: [],
 
       setQueue: (songs, startIndex = 0, source = 'local', sourceKey = null) => {
         const { settings } = usePlayerSettingsStore.getState()
         const isRandomMode = settings.playMode === 'shuffle' || settings.playMode === 'hot'
+        const baseIds = alignQueueIds(songs, null)
         if (isRandomMode && songs.length > 1) {
-          const shuffled =
+          const items = toItems(songs, baseIds)
+          const shuffledItems =
             settings.playMode === 'hot'
-              ? weightedShuffleTracksKeepCurrent(songs, startIndex)
-              : shuffleTracksKeepCurrent(songs, startIndex)
+              ? weightedShuffleTracksKeepCurrent(items, startIndex)
+              : shuffleTracksKeepCurrent(items, startIndex)
           set({
-            queue: shuffled,
+            queue: shuffledItems.map((it) => it.song),
             originalQueue: songs,
+            queueIds: shuffledItems.map((it) => it.id),
+            originalQueueIds: baseIds,
             currentIndex: 0,
             queueSource: source,
             queueSourceKey: sourceKey,
@@ -169,6 +276,8 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           set({
             queue: songs,
             originalQueue: songs,
+            queueIds: baseIds,
+            originalQueueIds: [...baseIds],
             currentIndex: startIndex,
             queueSource: source,
             queueSourceKey: sourceKey,
@@ -177,82 +286,154 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
       },
 
       addToQueue: (song) => {
-        set((state) => ({
-          queue: [...state.queue, song],
-          originalQueue: [...state.originalQueue, song],
-        }))
+        set((state) => {
+          const { queueIds, originalIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
+          const id = genQueueItemId()
+          return {
+            queue: [...state.queue, song],
+            originalQueue: [...state.originalQueue, song],
+            queueIds: [...queueIds, id],
+            originalQueueIds: [...originalIds, id],
+          }
+        })
+        notifyQueueEdit()
       },
 
       addBatchToQueue: (songs) => {
         if (songs.length === 0) return
-        set((state) => ({
-          queue: [...state.queue, ...songs],
-          originalQueue: [...state.originalQueue, ...songs],
-        }))
+        set((state) => {
+          const { queueIds, originalIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
+          const batchIds = songs.map(() => genQueueItemId())
+          return {
+            queue: [...state.queue, ...songs],
+            originalQueue: [...state.originalQueue, ...songs],
+            queueIds: [...queueIds, ...batchIds],
+            originalQueueIds: [...originalIds, ...batchIds],
+          }
+        })
+        notifyQueueEdit()
       },
 
       addToQueueNext: (song) => {
         set((state) => {
+          const { queueIds: qIds, originalIds: oIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
           // 空队列或未播放时，queue 和 originalQueue 都追加到尾部，保持一致
           if (state.currentIndex < 0) {
+            const id = genQueueItemId()
             return {
               queue: [...state.queue, song],
               originalQueue: [...state.originalQueue, song],
+              queueIds: [...qIds, id],
+              originalQueueIds: [...oIds, id],
             }
           }
 
-          const newQueue = [...state.queue]
           const insertIndex = state.currentIndex + 1
+          const entryId = genQueueItemId()
+          const newQueue = [...state.queue]
+          const newQueueIds = [...qIds]
           newQueue.splice(insertIndex, 0, song)
+          newQueueIds.splice(insertIndex, 0, entryId)
 
           const newOriginalQueue = [...state.originalQueue]
-          const currentSong = state.queue[state.currentIndex]
-          const origCurrentIndex = currentSong
-            ? newOriginalQueue.findIndex((s) => s.path === currentSong.path)
-            : -1
+          const newOriginalIds = [...oIds]
+          // 按条目 id 定位当前歌曲在 originalQueue 中的位置（同 path 重复项不再错位）
+          const currentId = qIds[state.currentIndex]
+          const origCurrentIndex = currentId ? oIds.indexOf(currentId) : -1
           // 当前歌曲不在 originalQueue 中（异常状态）时追加到尾部，
           // 不能把新歌插到队列最前面（原实现 splice(0, 0, song) 的 -1+1=0）
           const insertPos = origCurrentIndex >= 0 ? origCurrentIndex + 1 : newOriginalQueue.length
           newOriginalQueue.splice(insertPos, 0, song)
+          newOriginalIds.splice(insertPos, 0, entryId)
 
           return {
             queue: newQueue,
             originalQueue: newOriginalQueue,
+            queueIds: newQueueIds,
+            originalQueueIds: newOriginalIds,
           }
         })
+        notifyQueueEdit()
       },
 
       addBatchToQueueNext: (songs) => {
         if (songs.length === 0) return
         set((state) => {
+          const { queueIds: qIds, originalIds: oIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
           if (state.currentIndex < 0) {
+            const batchIds = songs.map(() => genQueueItemId())
             return {
               queue: [...state.queue, ...songs],
               originalQueue: [...state.originalQueue, ...songs],
+              queueIds: [...qIds, ...batchIds],
+              originalQueueIds: [...oIds, ...batchIds],
             }
           }
+          const insertIndex = state.currentIndex + 1
+          const batchIds = songs.map(() => genQueueItemId())
           const newQueue = [...state.queue]
-          newQueue.splice(state.currentIndex + 1, 0, ...songs)
+          const newQueueIds = [...qIds]
+          newQueue.splice(insertIndex, 0, ...songs)
+          newQueueIds.splice(insertIndex, 0, ...batchIds)
+
           const newOriginalQueue = [...state.originalQueue]
-          const currentSong = state.queue[state.currentIndex]
-          const origCurrentIndex = currentSong
-            ? newOriginalQueue.findIndex((s) => s.path === currentSong.path)
-            : -1
+          const newOriginalIds = [...oIds]
+          const currentId = qIds[state.currentIndex]
+          const origCurrentIndex = currentId ? oIds.indexOf(currentId) : -1
           const insertPos = origCurrentIndex >= 0 ? origCurrentIndex + 1 : newOriginalQueue.length
           newOriginalQueue.splice(insertPos, 0, ...songs)
-          return { queue: newQueue, originalQueue: newOriginalQueue }
+          newOriginalIds.splice(insertPos, 0, ...batchIds)
+          return {
+            queue: newQueue,
+            originalQueue: newOriginalQueue,
+            queueIds: newQueueIds,
+            originalQueueIds: newOriginalIds,
+          }
         })
+        notifyQueueEdit()
       },
 
       removeFromQueue: (index) => {
         set((state) => {
           if (index < 0 || index >= state.queue.length) return state
 
-          const removedPath = state.queue[index].path
+          const { queueIds: qIds, originalIds: oIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
+          // 按条目 id 定位要删除的原始队列条目，避免同 path 重复项删错
+          const removedId = qIds[index]
           const newQueue = state.queue.filter((_, i) => i !== index)
-          const origIndex = state.originalQueue.findIndex((s) => s.path === removedPath)
+          const newQueueIds = qIds.filter((_, i) => i !== index)
+          const origIndex = oIds.indexOf(removedId)
           const newOriginalQueue = [...state.originalQueue]
-          if (origIndex >= 0) newOriginalQueue.splice(origIndex, 1)
+          const newOriginalIds = [...oIds]
+          if (origIndex >= 0) {
+            newOriginalQueue.splice(origIndex, 1)
+            newOriginalIds.splice(origIndex, 1)
+          }
           let newIndex = state.currentIndex
 
           if (index < state.currentIndex) {
@@ -264,19 +445,17 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             void import('./playerStore').then(({ usePlayerStore }) => {
               const playerState = usePlayerStore.getState()
               if (newQueue.length === 0) {
-                // C2 修复：队列空时必须停止后端，否则音频继续播放但 UI 显示无歌
-                void playerState.stop()
-                usePlayerStore.setState({ currentSong: null, duration: 0 })
+                // C2 修复：队列空时停止后端并清空当前歌曲；releaseCurrent 同步落定未加载态
+                playerState.releaseCurrent(null)
               } else {
                 const newSong = newQueue[newIndex]
                 if (playerState.isPlaying) {
                   // 播放中：切到新位置的歌并继续播放
                   void playerState.playSongAtIndex(newIndex)
                 } else {
-                  // C1 修复：暂停态下也必须停止后端并重置 backendLoaded，
-                  // 否则下次 togglePlay 会走 resume 分支恢复已删除歌曲
-                  void playerState.stop()
-                  usePlayerStore.setState({ currentSong: newSong, duration: newSong.duration })
+                  // 暂停态：同步落定未加载后端，避免窗口内 togglePlay/resume 走 resumeSong
+                  // 恢复已删除旧曲；旧 stop 回写由 opId 代际守卫丢弃
+                  playerState.releaseCurrent(newSong)
                 }
               }
             })
@@ -287,18 +466,23 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           return {
             queue: newQueue,
             originalQueue: newOriginalQueue,
+            queueIds: newQueueIds,
+            originalQueueIds: newOriginalIds,
             currentIndex: newIndex,
             // 删除当前曲（尤其是暂停态）时同步 lastSongPath，避免退出后恢复已删除歌曲
             lastSongPath:
               index === state.currentIndex ? (nextCurrentSong?.path ?? null) : state.lastSongPath,
           }
         })
+        notifyQueueEdit()
       },
 
       clearQueue: () => {
         set({
           queue: [],
           originalQueue: [],
+          queueIds: [],
+          originalQueueIds: [],
           currentIndex: -1,
           lastSongPath: null,
           queueSource: 'local',
@@ -309,36 +493,63 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
         // 的状态分裂。动态 import 避免与 playerStore 循环依赖。
         void import('./playerStore').then(({ usePlayerStore }) => {
           if (!usePlayerStore.getState().currentSong) return
-          void usePlayerStore.getState().stop()
-          usePlayerStore.setState({ currentSong: null, duration: 0 })
+          // releaseCurrent 同步落定未加载态 + currentSong=null，再异步停止后端
+          usePlayerStore.getState().releaseCurrent(null)
         })
+        notifyQueueEdit()
       },
 
       clearUpcoming: () => {
         set((state) => {
           if (state.currentIndex < 0 || state.currentIndex >= state.queue.length - 1) return state
+          const { queueIds: qIds, originalIds: oIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
           const keptQueue = state.queue.slice(0, state.currentIndex + 1)
-          const keptPathSet = new Set(keptQueue.map((s) => s.path))
-          const removedPathSet = new Set(
-            state.queue.slice(state.currentIndex + 1).map((s) => s.path)
-          )
-          const keptOriginalQueue = state.originalQueue.filter(
-            (s) => !removedPathSet.has(s.path) || keptPathSet.has(s.path)
-          )
-          return { queue: keptQueue, originalQueue: keptOriginalQueue }
+          const keptQueueIds = qIds.slice(0, state.currentIndex + 1)
+          const keptIdSet = new Set(keptQueueIds)
+          // 原始队列只保留仍在保留段内的条目（按 id）；与保留段同 path 但属于被清空段的重复项一并删除
+          const keptOriginalQueue: Song[] = []
+          const keptOriginalIds: string[] = []
+          state.originalQueue.forEach((song, i) => {
+            if (keptIdSet.has(oIds[i])) {
+              keptOriginalQueue.push(song)
+              keptOriginalIds.push(oIds[i])
+            }
+          })
+          return {
+            queue: keptQueue,
+            originalQueue: keptOriginalQueue,
+            queueIds: keptQueueIds,
+            originalQueueIds: keptOriginalIds,
+          }
         })
+        notifyQueueEdit()
       },
 
       keepCurrentOnly: () => {
         set((state) => {
           if (state.currentIndex < 0 || state.currentIndex >= state.queue.length) return state
+          const { queueIds: qIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
           const current = state.queue[state.currentIndex]
+          const currentId = qIds[state.currentIndex]
           return {
             queue: [current],
             originalQueue: [current],
+            queueIds: [currentId],
+            originalQueueIds: [currentId],
             currentIndex: 0,
           }
         })
+        notifyQueueEdit()
       },
 
       getQueueSnapshot: () => {
@@ -350,10 +561,18 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           queueSource: state.queueSource,
           queueSourceKey: state.queueSourceKey,
           lastSongPath: state.lastSongPath,
+          queueIds: [...state.queueIds],
+          originalQueueIds: [...state.originalQueueIds],
         }
       },
 
       restoreQueueSnapshot: (snapshot) => {
+        const { queueIds, originalIds } = reconcileQueueIds(
+          snapshot.queue,
+          snapshot.queueIds,
+          snapshot.originalQueue,
+          snapshot.originalQueueIds
+        )
         set({
           queue: [...snapshot.queue],
           currentIndex: snapshot.currentIndex,
@@ -361,6 +580,8 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           queueSource: snapshot.queueSource,
           queueSourceKey: snapshot.queueSourceKey,
           lastSongPath: snapshot.lastSongPath,
+          queueIds,
+          originalQueueIds: originalIds,
         })
       },
 
@@ -377,19 +598,30 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             return state
           }
 
-          const newQueue = [...state.queue]
-          const [removed] = newQueue.splice(fromIndex, 1)
-          newQueue.splice(toIndex, 0, removed)
+          const { queueIds: qIds, originalIds: oIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
+          const movedId = qIds[fromIndex]
+          const targetId = qIds[toIndex]
 
-          const movedSong = state.queue[fromIndex]
-          const origFromIndex = state.originalQueue.findIndex((s) => s.path === movedSong.path)
+          const newQueue = [...state.queue]
+          const newQueueIds = [...qIds]
+          const [removed] = newQueue.splice(fromIndex, 1)
+          const [removedId] = newQueueIds.splice(fromIndex, 1)
+          newQueue.splice(toIndex, 0, removed)
+          newQueueIds.splice(toIndex, 0, removedId)
+
           const newOriginalQueue = [...state.originalQueue]
+          const newOriginalIds = [...oIds]
+          const origFromIndex = oIds.indexOf(movedId)
           if (origFromIndex >= 0) {
             const [origRemoved] = newOriginalQueue.splice(origFromIndex, 1)
-            const targetSong = state.queue[toIndex]
-            const origToIndex = targetSong
-              ? newOriginalQueue.findIndex((s) => s.path === targetSong.path)
-              : -1
+            const [origRemovedId] = newOriginalIds.splice(origFromIndex, 1)
+            // 按条目 id 定位目标歌曲在原始队列中的位置
+            const origToIndex = targetId ? newOriginalIds.indexOf(targetId) : -1
             // fromIndex < toIndex 时，目标歌曲在 newOriginalQueue 中已左移，
             // 移动歌曲应插入到目标歌曲之后（origToIndex + 1）以保持与 queue 一致的相对顺序
             const insertPos =
@@ -399,6 +631,7 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
                   : origToIndex
                 : newOriginalQueue.length
             newOriginalQueue.splice(insertPos, 0, origRemoved)
+            newOriginalIds.splice(insertPos, 0, origRemovedId)
           }
 
           let newIndex = state.currentIndex
@@ -413,9 +646,12 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           return {
             queue: newQueue,
             originalQueue: newOriginalQueue,
+            queueIds: newQueueIds,
+            originalQueueIds: newOriginalIds,
             currentIndex: newIndex,
           }
         })
+        notifyQueueEdit()
       },
 
       getCurrentSong: () => {
@@ -457,44 +693,75 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
       shuffleQueue: () => {
         set((state) => {
           if (state.queue.length <= 1) return state
-
-          const shuffled = shuffleTracksKeepCurrent(state.queue, state.currentIndex)
-
+          const { queueIds: qIds, originalIds: oIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
+          const shuffledItems = shuffleTracksKeepCurrent(
+            toItems(state.queue, qIds),
+            state.currentIndex
+          )
           return {
-            queue: shuffled,
+            queue: shuffledItems.map((it) => it.song),
+            queueIds: shuffledItems.map((it) => it.id),
+            // 原始队列顺序与条目 id 在洗牌期间保持不变，供退出随机时还原
+            originalQueue: state.originalQueue,
+            originalQueueIds: oIds,
             // currentIndex < 0（未播放）时保持 -1，避免 shuffle 后错误选中第一首
             currentIndex: state.currentIndex < 0 ? -1 : 0,
           }
         })
+        notifyQueueEdit()
       },
 
       weightedShuffleQueue: () => {
         set((state) => {
           if (state.queue.length <= 1) return state
-
-          const shuffled = weightedShuffleTracksKeepCurrent(state.queue, state.currentIndex)
-
+          const { queueIds: qIds, originalIds: oIds } = reconcileQueueIds(
+            state.queue,
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
+          )
+          const shuffledItems = weightedShuffleTracksKeepCurrent(
+            toItems(state.queue, qIds),
+            state.currentIndex
+          )
           return {
-            queue: shuffled,
+            queue: shuffledItems.map((it) => it.song),
+            queueIds: shuffledItems.map((it) => it.id),
+            originalQueue: state.originalQueue,
+            originalQueueIds: oIds,
             currentIndex: state.currentIndex < 0 ? -1 : 0,
           }
         })
+        notifyQueueEdit()
       },
 
       unshuffleQueue: () => {
         set((state) => {
           if (state.originalQueue.length === 0) return state
-          // 尚未开始播放（currentIndex=-1）保持「无当前歌曲」，由纯函数返回 -1
-          const newIndex = resolveUnshuffleIndex(
-            state.originalQueue,
+          const { queueIds: qIds, originalIds: oIds } = reconcileQueueIds(
             state.queue,
-            state.currentIndex
+            state.queueIds,
+            state.originalQueue,
+            state.originalQueueIds
           )
+          // 尚未开始播放（currentIndex=-1）保持「无当前歌曲」，由下方规则返回 -1
+          const currentId = state.currentIndex >= 0 ? qIds[state.currentIndex] : undefined
+          const origIndex = currentId ? oIds.indexOf(currentId) : -1
+          const newIndex = state.currentIndex < 0 ? -1 : origIndex >= 0 ? origIndex : 0
           return {
             queue: [...state.originalQueue],
+            originalQueue: [...state.originalQueue],
+            queueIds: [...oIds],
+            originalQueueIds: [...oIds],
             currentIndex: newIndex,
           }
         })
+        notifyQueueEdit()
       },
 
       toggleShuffle: () => {
@@ -522,6 +789,8 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           get().unshuffleQueue()
         }
         usePlayerSettingsStore.getState().setPlayMode(mode)
+        // 播放模式变化（含 list/loop/shuffle/hot 切换）也可能改变下一首，统一通知撤销旧准备
+        notifyQueueEdit()
         return mode
       },
 
@@ -551,6 +820,8 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
         queue: state.queue,
         originalQueue: state.originalQueue,
         currentIndex: state.currentIndex,
+        queueIds: state.queueIds,
+        originalQueueIds: state.originalQueueIds,
       }),
     }
   )

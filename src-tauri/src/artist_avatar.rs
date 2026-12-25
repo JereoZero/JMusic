@@ -399,7 +399,10 @@ mod tests {
         assert_eq!(avatar_cache_path(tmp.path(), "gem邓紫棋").unwrap(), path);
     }
 
-    /// 需要联网的手动验收：`cargo test --offline artist_avatar::tests::live_fetch -- --ignored`
+    /// 手动验收用：真实联网请求网易云搜索接口与头像 CDN（music.163.com），依赖网络可达性、
+    /// 接口可用性、地域与限流，在离线环境 / CI 上天然不稳定（flaky），故默认 `#[ignore]`，
+    /// 不参与常规 `cargo test`。离线可覆盖的归一化 / 匹配 / 缩放 / 缓存逻辑已由上方单元测试覆盖。
+    /// 手动运行：`cargo test artist_avatar::tests::live_fetch -- --ignored`
     #[tokio::test]
     #[ignore]
     async fn live_fetch_returns_jpeg_avatar() {

@@ -1,7 +1,6 @@
 import { Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu'
 import { toast } from 'sonner'
 import api from '../api'
-import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useSongMenuStore } from '../stores/songMenuStore'
@@ -13,6 +12,7 @@ import { translateUiText } from '../i18n/translations'
 import { revealInFileManagerLabel } from './platform'
 import { openMiniFallbackMenu, type MiniSongMenuOptions } from './miniContextMenuShared'
 import { anchorFromPoint } from './anchor'
+import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from './songActions'
 import type { PlaylistSummary, Song } from '../types'
 
 type NativeMenuEntry = MenuItem | Submenu | PredefinedMenuItem
@@ -86,9 +86,7 @@ export async function showMiniSongMenuNative(
               toast('这些歌曲已在「我喜欢」中', { duration: 1800 })
               return
             }
-            void useLibraryStore
-              .getState()
-              .batchToggleLike([path], true, { silent: true })
+            void setSongsLiked([path], true, { silent: true })
               .then(() => {
                 toast.success('已添加到「我喜欢」')
               })
@@ -131,7 +129,7 @@ export async function showMiniSongMenuNative(
           action: () => {
             useSongMenuStore.getState().close()
             // 新建表单本身很窄可容纳；只在 mini 里避开狭小的歌单选择列表
-            usePlaylistDialogStore.getState().openAdd([path], anchorFromPoint(x, y), true)
+            openAddSongsDialog([path], anchorFromPoint(x, y), true)
           },
         })
       )
@@ -181,8 +179,7 @@ export async function showMiniSongMenuNative(
 
 async function addSongToPlaylist(path: string, playlist: PlaylistSummary): Promise<void> {
   try {
-    const store = usePlaylistStore.getState()
-    const added = await store.addSongsToPlaylist(playlist.id, [path])
+    const added = await addSongsToPlaylist(playlist.id, [path])
     if (added === 0) {
       toast(`这些歌曲已在歌单「${playlist.name}」中`, { duration: 1800 })
       return

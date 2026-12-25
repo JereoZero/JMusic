@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '../../test/utils'
+import { act } from '@testing-library/react'
 import Sidebar from '../Sidebar'
 import type { ViewType } from '../../types'
 import { APP_CONFIG } from '../../config'
@@ -252,7 +253,11 @@ describe('Sidebar', () => {
       expect(hoverTarget.className).toContain('flex-1')
       expect(hoverTarget.className).toContain('self-stretch')
 
+      vi.useFakeTimers()
       fireEvent.mouseEnter(hoverTarget)
+      act(() => {
+        vi.advanceTimersByTime(350)
+      })
       const tip = screen.getAllByRole('tooltip').find((el) => el.textContent === '右键切换侧栏状态')
       expect(tip).toBeDefined()
       expect(tip?.className).toContain('opacity-100')
@@ -267,12 +272,57 @@ describe('Sidebar', () => {
         'span[aria-hidden="true"]'
       ) as HTMLElement
       fireEvent.mouseEnter(collapsedTarget)
+      act(() => {
+        vi.advanceTimersByTime(350)
+      })
       const collapsedTip = screen
         .getAllByRole('tooltip')
         .find((el) => el.textContent === '右键切换侧栏状态')
       expect(collapsedTip?.className).toContain('opacity-100')
       fireEvent.contextMenu(collapsedTarget)
       expect(useUiStore.getState().sidebarCollapsed).toBe(false)
+      vi.useRealTimers()
+    })
+
+    it('收起的底部设置按钮提示朝上，不落到窗口外（#242）', () => {
+      const rectSpy = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          // Tooltip 定位读取的是包裹按钮的锚点 span，不是按钮自身
+          if (this.querySelector?.('button[aria-label="设置"]')) {
+            return {
+              x: 10,
+              y: 690,
+              top: 690,
+              left: 10,
+              right: 54,
+              bottom: 734,
+              width: 44,
+              height: 44,
+              toJSON: () => ({}),
+            } as DOMRect
+          }
+          return {
+            x: 0,
+            y: 0,
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: 0,
+            height: 0,
+            toJSON: () => ({}),
+          } as DOMRect
+        })
+      const { container } = render(<Sidebar {...defaultProps} />)
+      const root = container.firstElementChild as HTMLElement
+      fireEvent.contextMenu(root)
+      fireEvent.focus(screen.getByRole('button', { name: '设置' }))
+      const tip = screen.getAllByRole('tooltip').find((el) => el.textContent === '设置')
+      expect(tip).toBeDefined()
+      expect(tip?.style.top).toBe('684px')
+      expect(tip?.style.transform).toBe('translate(0, -100%)')
+      rectSpy.mockRestore()
     })
 
     it('悬停 / 聚焦导航项会触发对应视图预加载', () => {

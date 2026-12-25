@@ -1,9 +1,14 @@
 [package]
 name = "jlocal"
-version = "1.7.3"
+version = "1.7.8"
 edition = "2021"
-# 存在 src/bin/jlocal-cli.rs 时告诉 cargo / Tauri CLI 主程序是哪一个，避免打包把 CLI 当成 app 可执行文件
+# Agent / CLI 在结构重构期间临时停用：仅构建主程序，不自动发现 src/bin/jlocal-cli.rs
+autobins = false
 default-run = "jlocal"
+
+[[bin]]
+name = "jlocal"
+path = "src/main.rs"
 
 [dependencies]
 # Tauri 框架

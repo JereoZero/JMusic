@@ -4,7 +4,6 @@ import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { toast } from 'sonner'
 import api from '../api'
 import { useLibraryStore } from '../stores/libraryStore'
-import { usePlaylistStore } from '../stores/playlistStore'
 import { toggleMiniLyricsPanel, toggleMiniQueuePanel } from '../stores/miniPanels'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
@@ -22,6 +21,7 @@ import {
   type MiniPopupMenuOptions,
   type MiniPopupPayload,
 } from './miniPopupProtocol'
+import { setSongsLiked, addSongsToPlaylist, createPlaylistAndAddSongs } from './songActions'
 
 let actionHandler: ((action: MiniPopupAction) => void) | null = null
 let actionListenerReady: Promise<UnlistenFn | null> | null = null
@@ -242,7 +242,7 @@ async function addLikedSong(path: string): Promise<void> {
       toast('这首歌已在「我喜欢」中', { duration: 1800 })
       return
     }
-    await useLibraryStore.getState().batchToggleLike([path], true, { silent: true })
+    await setSongsLiked([path], true, { silent: true })
     toast.success('已添加到「我喜欢」')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
@@ -255,7 +255,7 @@ async function addSongToPlaylistById(
   playlistName: string
 ): Promise<void> {
   try {
-    const added = await usePlaylistStore.getState().addSongsToPlaylist(playlistId, [path])
+    const added = await addSongsToPlaylist(playlistId, [path])
     if (added === 0) {
       toast(`这首歌已在歌单「${playlistName}」中`, { duration: 1800 })
       return
@@ -268,9 +268,7 @@ async function addSongToPlaylistById(
 
 async function createPlaylistAndAdd(path: string, name: string): Promise<void> {
   try {
-    const store = usePlaylistStore.getState()
-    const created = await store.createPlaylist(name)
-    const added = await store.addSongsToPlaylist(created.id, [path])
+    const { added } = await createPlaylistAndAddSongs(name, [path])
     if (added === 0) {
       toast(`这首歌已在歌单「${name}」中`, { duration: 1800 })
       return

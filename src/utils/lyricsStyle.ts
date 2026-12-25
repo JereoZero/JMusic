@@ -1,4 +1,5 @@
 import { PLATFORM, type Platform } from './platform'
+import { readStorageString, writeStorageString } from './storage'
 
 /**
  * 放大歌词（沉浸）界面的三套视觉风格：
@@ -33,19 +34,11 @@ export function isImmersiveLyricsStyle(value: unknown): value is ImmersiveLyrics
 
 /** 读取持久化的风格偏好；无记录 / 非法值 / localStorage 不可用时回退平台默认 */
 export function readImmersiveLyricsStyle(): ImmersiveLyricsStyle {
-  try {
-    const saved = localStorage.getItem(IMMERSIVE_LYRICS_STYLE_KEY)
-    if (isImmersiveLyricsStyle(saved)) return saved
-  } catch {
-    // localStorage 不可用时静默忽略
-  }
+  const saved = readStorageString('local', IMMERSIVE_LYRICS_STYLE_KEY)
+  if (isImmersiveLyricsStyle(saved)) return saved
   return defaultImmersiveLyricsStyle()
 }
 
 export function writeImmersiveLyricsStyle(style: ImmersiveLyricsStyle): void {
-  try {
-    localStorage.setItem(IMMERSIVE_LYRICS_STYLE_KEY, style)
-  } catch {
-    // localStorage 不可用时静默忽略
-  }
+  writeStorageString('local', IMMERSIVE_LYRICS_STYLE_KEY, style)
 }
