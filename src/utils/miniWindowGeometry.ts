@@ -71,6 +71,62 @@ export function saveMiniPosition(position: MiniWindowPosition): void {
 export interface WorkAreaRect {
   position: { x: number; y: number }
   size: { width: number; height: number }
+  /** 该显示器自身的缩放系数（多显示器混合 DPI 时用于换算目标物理尺寸）；缺省沿用当前窗口缩放系数 */
+  scaleFactor?: number
+}
+
+/** 点到工作区矩形的最近距离平方（用于离屏窗口选择最近显示器） */
+function pointToWorkAreaDistanceSq(x: number, y: number, area: WorkAreaRect): number {
+  const clampedX = Math.min(Math.max(x, area.position.x), area.position.x + area.size.width)
+  const clampedY = Math.min(Math.max(y, area.position.y), area.position.y + area.size.height)
+  const dx = x - clampedX
+  const dy = y - clampedY
+  return dx * dx + dy * dy
+}
+
+/** 按窗口中心距离选最近工作区（保持既有 clampPositionToWorkAreas 的最近显示器行为） */
+function nearestWorkAreaByCenter(
+  centerX: number,
+  centerY: number,
+  workAreas: WorkAreaRect[]
+): WorkAreaRect {
+  let nearest = workAreas[0]
+  let nearestDistance = Infinity
+  for (const area of workAreas) {
+    const dx = centerX - (area.position.x + area.size.width / 2)
+    const dy = centerY - (area.position.y + area.size.height / 2)
+    const distance = dx * dx + dy * dy
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearest = area
+    }
+  }
+  return nearest
+}
+
+/** 找到包含指定点的显示器；都不包含时退到点距离最近的工作区 */
+export function findWorkAreaForPoint(
+  point: MiniWindowPosition,
+  workAreas: WorkAreaRect[]
+): WorkAreaRect {
+  const containing = workAreas.find(
+    (area) =>
+      point.x >= area.position.x &&
+      point.x < area.position.x + area.size.width &&
+      point.y >= area.position.y &&
+      point.y < area.position.y + area.size.height
+  )
+  if (containing) return containing
+  let nearest = workAreas[0]
+  let nearestDistance = Infinity
+  for (const area of workAreas) {
+    const distance = pointToWorkAreaDistanceSq(point.x, point.y, area)
+    if (distance < nearestDistance) {
+      nearestDistance = distance
+      nearest = area
+    }
+  }
+  return nearest
 }
 
 export function clampPositionToWorkAreas(
@@ -92,17 +148,7 @@ export function clampPositionToWorkAreas(
 
   const centerX = position.x + windowWidth / 2
   const centerY = position.y + windowHeight / 2
-  let nearest = workAreas[0]
-  let nearestDistance = Infinity
-  for (const area of workAreas) {
-    const dx = centerX - (area.position.x + area.size.width / 2)
-    const dy = centerY - (area.position.y + area.size.height / 2)
-    const distance = dx * dx + dy * dy
-    if (distance < nearestDistance) {
-      nearestDistance = distance
-      nearest = area
-    }
-  }
+  const nearest = nearestWorkAreaByCenter(centerX, centerY, workAreas)
   const maxX =
     nearest.position.x + Math.max(0, nearest.size.width - Math.min(windowWidth, nearest.size.width))
   const maxY =
@@ -121,6 +167,8 @@ export function clampExpandedWindowToWorkAreas(
   workAreas: WorkAreaRect[]
 ): MiniWindowPosition {
   if (workAreas.length === 0) return position
+  // 优先取包含窗口左上角的显示器；完全离屏（如外接屏已断开）时退到最近显示器，
+  // 避免工作区顺序变化时被错误夹到 first area。
   const area =
     workAreas.find(
       (item) =>
@@ -128,7 +176,12 @@ export function clampExpandedWindowToWorkAreas(
         position.x < item.position.x + item.size.width &&
         position.y >= item.position.y &&
         position.y < item.position.y + item.size.height
-    ) ?? workAreas[0]
+    ) ??
+    nearestWorkAreaByCenter(
+      position.x + widthPhysical / 2,
+      position.y + heightPhysical / 2,
+      workAreas
+    )
   const maxX = area.position.x + Math.max(0, area.size.width - widthPhysical)
   const maxY = area.position.y + Math.max(0, area.size.height - heightPhysical)
   return {

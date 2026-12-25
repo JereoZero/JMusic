@@ -13,6 +13,7 @@ import {
   getMiniWindowHeight,
   clampPositionToWorkAreas,
   clampExpandedWindowToWorkAreas,
+  findWorkAreaForPoint,
   type MiniWindowPosition,
   type WorkAreaRect,
 } from './miniWindowGeometry'
@@ -193,13 +194,113 @@ export function clampSavedPosition(input: {
 }): MiniWindowPosition {
   const { position, sideLogical, scaleFactor, extraHeightLogical, workAreas } = input
   if (workAreas.length === 0) return position
-  const scale = scaleFactor > 0 && Number.isFinite(scaleFactor) ? scaleFactor : 1
+  // 多显示器混合 DPI：保存的位置可能停在外接屏上，物理窗口大小必须按
+  // 目标显示器自身缩放系数换算，不能沿用当前窗口（主屏）的 scaleFactor。
+  const targetArea = findWorkAreaForPoint(position, workAreas)
+  const targetScale =
+    typeof targetArea.scaleFactor === 'number' &&
+    targetArea.scaleFactor > 0 &&
+    Number.isFinite(targetArea.scaleFactor)
+      ? targetArea.scaleFactor
+      : scaleFactor
+  const scale = targetScale > 0 && Number.isFinite(targetScale) ? targetScale : 1
   const sidePhysical = Math.max(1, Math.round(sideLogical * scale))
   if (extraHeightLogical > 0) {
     const heightPhysical = Math.max(1, Math.round((sideLogical + extraHeightLogical) * scale))
     return clampExpandedWindowToWorkAreas(position, sidePhysical, heightPhysical, workAreas)
   }
   return clampPositionToWorkAreas(position, sidePhysical, sidePhysical, workAreas)
+}
+
+/** 强制拉回 1:1 后留给系统消化 resize 事件的静默期（ms） */
+export const MINI_SQUARE_QUIET_MS = 60
+
+/** mini 拖动位置写入 localStorage 的尾部节流窗口（ms） */
+export const MINI_MOVE_SAVE_THROTTLE_MS = 120
+
+export interface MiniResizePayload {
+  width: number
+  height: number
+}
+
+/** 正方形校正的静默期状态机：enforcing 期间只保留最新 payload，静默期结束后再处理 */
+export interface ResizeEnforcerState {
+  enforcing: boolean
+  lastPayload: MiniResizePayload | null
+}
+
+export function createResizeEnforcerState(): ResizeEnforcerState {
+  return { enforcing: false, lastPayload: null }
+}
+
+/** 收到 resize 事件：非法尺寸忽略；正在校正时只排队最新值；空闲时标记进入校正并立即处理 */
+export function requestResizeEnforcement(
+  state: ResizeEnforcerState,
+  payload: MiniResizePayload
+): { state: ResizeEnforcerState; shouldApply: boolean } {
+  if (!isValidSize(payload.width, payload.height)) return { state, shouldApply: false }
+  if (state.enforcing) {
+    return { state: { ...state, lastPayload: payload }, shouldApply: false }
+  }
+  return { state: { enforcing: true, lastPayload: null }, shouldApply: true }
+}
+
+/** 静默期结束：退出 enforcing，返回排队的最新 payload 供下一次校正 */
+export function releaseResizeEnforcer(state: ResizeEnforcerState): {
+  state: ResizeEnforcerState
+  nextPayload: MiniResizePayload | null
+} {
+  return {
+    state: { enforcing: false, lastPayload: null },
+    nextPayload: state.lastPayload,
+  }
+}
+
+/** 退出 / 取消时清空静默期状态机 */
+export function resetResizeEnforcerState(): ResizeEnforcerState {
+  return { enforcing: false, lastPayload: null }
+}
+
+/** mini 拖动位置节流状态：pending 保存最新待写位置 */
+export interface MoveSaveState {
+  pending: MiniWindowPosition | null
+}
+
+export function createMoveSaveState(): MoveSaveState {
+  return { pending: null }
+}
+
+/** 收到窗口移动事件：非法位置忽略；有效位置四舍五入后覆盖 pending，并提示重置节流定时器 */
+export function queueMovedPosition(
+  state: MoveSaveState,
+  payload: { x?: unknown; y?: unknown } | null | undefined
+): { state: MoveSaveState; shouldReschedule: boolean } {
+  if (!isValidPosition(payload)) return { state, shouldReschedule: false }
+  return {
+    state: {
+      pending: {
+        x: Math.round(Number(payload?.x)),
+        y: Math.round(Number(payload?.y)),
+      },
+    },
+    shouldReschedule: true,
+  }
+}
+
+/** 节流定时器到点：取走并清空 pending 位置 */
+export function flushMovedPosition(state: MoveSaveState): {
+  state: MoveSaveState
+  position: MiniWindowPosition | null
+} {
+  return {
+    state: { pending: null },
+    position: state.pending,
+  }
+}
+
+/** 退出 / 取消时清空未写入的位置 */
+export function resetMoveSaveState(): MoveSaveState {
+  return { pending: null }
 }
 
 /** 换态帧的就绪标记派生：进入 mini 两者先置 false；退出 mini 仅在有待恢复记录时置 false */

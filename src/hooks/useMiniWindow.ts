@@ -4,21 +4,14 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import {
-  MINI_WINDOW_SIZE,
   MINI_MIN_WINDOW_SIZE,
   MINI_MAX_WINDOW_SIZE,
-  MINI_SIZE_STORAGE_KEY,
-  MINI_QUEUE_PANEL_HEIGHT,
-  MINI_QUEUE_GAP,
   MINI_QUEUE_EXTENT,
-  MINI_POSITION_STORAGE_KEY,
   getMiniWindowHeight,
   readSavedMiniSize,
   saveMiniSize,
   readSavedMiniPosition,
   saveMiniPosition,
-  clampPositionToWorkAreas,
-  clampExpandedWindowToWorkAreas,
   type MiniWindowPosition,
   type WorkAreaRect,
 } from '../utils/miniWindowGeometry'
@@ -34,52 +27,50 @@ import {
   shouldRestoreAfterCollapse,
   clampSavedPosition,
   deriveReadyFlags,
+  MINI_SQUARE_QUIET_MS,
+  MINI_MOVE_SAVE_THROTTLE_MS,
+  createResizeEnforcerState,
+  requestResizeEnforcement,
+  releaseResizeEnforcer,
+  resetResizeEnforcerState,
+  createMoveSaveState,
+  queueMovedPosition,
+  flushMovedPosition,
+  resetMoveSaveState,
   type RestoreRecord,
+  type MiniResizePayload,
 } from '../utils/miniWindowState'
-
-export {
-  MINI_WINDOW_SIZE,
-  MINI_MIN_WINDOW_SIZE,
-  MINI_MAX_WINDOW_SIZE,
-  MINI_SIZE_STORAGE_KEY,
-  MINI_QUEUE_PANEL_HEIGHT,
-  MINI_QUEUE_GAP,
-  MINI_QUEUE_EXTENT,
-  MINI_POSITION_STORAGE_KEY,
-  getMiniWindowHeight,
-  readSavedMiniSize,
-  saveMiniSize,
-  readSavedMiniPosition,
-  saveMiniPosition,
-  clampPositionToWorkAreas,
-  clampExpandedWindowToWorkAreas,
-}
-export type { MiniWindowPosition, WorkAreaRect }
 
 /** 正常模式的最小尺寸，需与 tauri.conf.json 保持一致 */
 const NORMAL_MIN_SIZE = { width: 900, height: 600 }
 
-/** 强制拉回 1:1 后留给系统消化 resize 事件的静默期（ms），避免和拖拽反馈循环打架 */
-const SQUARE_ENFORCE_QUIET_MS = 60
-
 async function readMonitorWorkAreas(): Promise<WorkAreaRect[]> {
   try {
     const mod = (await import('@tauri-apps/api/window')) as unknown as {
-      availableMonitors?: () => Promise<Array<{ workArea?: WorkAreaRect }>>
+      availableMonitors?: () => Promise<Array<{ workArea?: WorkAreaRect; scaleFactor?: number }>>
     }
     if (typeof mod.availableMonitors !== 'function') return []
     const monitors = await mod.availableMonitors()
     return (monitors ?? [])
-      .map((monitor) => monitor?.workArea)
-      .filter((area): area is WorkAreaRect =>
-        Boolean(
-          area &&
-          Number.isFinite(area.position?.x) &&
-          Number.isFinite(area.position?.y) &&
-          Number.isFinite(area.size?.width) &&
-          Number.isFinite(area.size?.height)
-        )
-      )
+      .map((monitor): WorkAreaRect | null => {
+        const area = monitor?.workArea
+        if (
+          !area ||
+          !Number.isFinite(area.position?.x) ||
+          !Number.isFinite(area.position?.y) ||
+          !Number.isFinite(area.size?.width) ||
+          !Number.isFinite(area.size?.height)
+        ) {
+          return null
+        }
+        const scaleFactor = Number((monitor as { scaleFactor?: unknown })?.scaleFactor)
+        return {
+          position: { x: area.position.x, y: area.position.y },
+          size: { width: area.size.width, height: area.size.height },
+          ...(Number.isFinite(scaleFactor) && scaleFactor > 0 ? { scaleFactor } : {}),
+        }
+      })
+      .filter((area): area is WorkAreaRect => Boolean(area))
   } catch {
     return []
   }
@@ -285,15 +276,11 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
           void ensureWindowResizable()
 
           if (typeof win.onResized !== 'function') return
-          let enforcing = false
-          let lastPayload: { width: number; height: number } | null = null
+          let enforcerState = createResizeEnforcerState()
           let quietTimer: number | null = null
 
-          const applySquare = async (payload: { width: number; height: number }) => {
-            if (cancelled || enforcing || !isValidSize(payload.width, payload.height)) return
-            // 当前这次 resize 已开始处理，清空排队值；静默期里新到的 resize 会重新写入 lastPayload
-            lastPayload = null
-            enforcing = true
+          const applySquare = async (payload: MiniResizePayload) => {
+            if (cancelled || !isValidSize(payload.width, payload.height)) return
             let autoExited = false
             try {
               const scale = await win.scaleFactor()
@@ -312,7 +299,7 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
                 if (cancelled) return
                 if (fullscreenOrMaximized) {
                   autoExited = true
-                  lastPayload = null
+                  enforcerState = resetResizeEnforcerState()
                   autoExitRef.current?.()
                   return
                 }
@@ -333,20 +320,24 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
                 // 既不会陷入「setSize → resize → 再 setSize」的抖动，也不会丢掉最后一次拖拽
                 quietTimer = window.setTimeout(() => {
                   quietTimer = null
-                  enforcing = false
-                  const next = lastPayload
-                  lastPayload = null
-                  if (!cancelled && next) void applySquare(next)
-                }, SQUARE_ENFORCE_QUIET_MS)
+                  const released = releaseResizeEnforcer(enforcerState)
+                  enforcerState = released.state
+                  const next = released.nextPayload
+                  if (cancelled || !next) return
+                  const transition = requestResizeEnforcement(enforcerState, next)
+                  enforcerState = transition.state
+                  if (transition.shouldApply) void applySquare(next)
+                }, MINI_SQUARE_QUIET_MS)
               } else {
-                enforcing = false
+                enforcerState = resetResizeEnforcerState()
               }
             }
           }
 
           const unlisten = await win.onResized((event) => {
-            lastPayload = event.payload
-            void applySquare(event.payload)
+            const transition = requestResizeEnforcement(enforcerState, event.payload)
+            enforcerState = transition.state
+            if (transition.shouldApply) void applySquare(event.payload)
           })
           if (cancelled) {
             void unlisten()
@@ -357,31 +348,30 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
               window.clearTimeout(quietTimer)
               quietTimer = null
             }
-            lastPayload = null
-            enforcing = false
+            enforcerState = resetResizeEnforcerState()
             void unlisten()
           }
 
           // 用户拖动 mini（或边缘缩放带动位置变化）时，把停靠位置记下来，下次进入 mini 延续
           if (typeof win.onMoved === 'function') {
-            let pendingPos: MiniWindowPosition | null = null
+            let moveSaveState = createMoveSaveState()
             let moveSaveTimer: number | null = null
             const flushMoved = () => {
               if (moveSaveTimer !== null) {
                 window.clearTimeout(moveSaveTimer)
                 moveSaveTimer = null
               }
-              if (!pendingPos) return
-              saveMiniPosition(pendingPos)
-              pendingPos = null
+              const flushed = flushMovedPosition(moveSaveState)
+              moveSaveState = flushed.state
+              if (flushed.position) saveMiniPosition(flushed.position)
             }
             const unlistenMoved = await win.onMoved((event) => {
               if (cancelled) return
-              const payload = event?.payload
-              if (!isValidPosition(payload)) return
-              pendingPos = { x: Math.round(Number(payload?.x)), y: Math.round(Number(payload?.y)) }
+              const queued = queueMovedPosition(moveSaveState, event?.payload)
+              moveSaveState = queued.state
+              if (!queued.shouldReschedule) return
               if (moveSaveTimer !== null) window.clearTimeout(moveSaveTimer)
-              moveSaveTimer = window.setTimeout(flushMoved, 120)
+              moveSaveTimer = window.setTimeout(flushMoved, MINI_MOVE_SAVE_THROTTLE_MS)
             })
             if (cancelled) {
               void unlistenMoved()
@@ -389,6 +379,7 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
             }
             cleanupMoved = () => {
               flushMoved()
+              moveSaveState = resetMoveSaveState()
               void unlistenMoved()
             }
           }
