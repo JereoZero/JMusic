@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   getLyricsRefreshRevision,
   loadLyricSource,
@@ -23,13 +23,27 @@ export interface LyricWindow {
   hasLyrics: boolean
 }
 
+const EMPTY_LINES: LyricLine[] = []
+
+interface LyricLinesState {
+  /** 当前 lines 对应的歌曲路径；切歌时用于在首帧立即隔断旧歌结果 */
+  path: string | undefined
+  lines: LyricLine[]
+}
+
 /** 加载当前歌曲歌词并订阅「当前行索引」；仅跨行时 setState，避免 60fps 重渲染 */
 function useLyricPlaybackState(path: string | undefined): {
   lines: LyricLine[]
   lineIndex: number
 } {
-  const [lines, setLines] = useState<LyricLine[]>([])
+  const [state, setState] = useState<LyricLinesState>(() => {
+    if (!path) return { path: undefined, lines: EMPTY_LINES }
+    const cached = getCachedParsedLyrics(path)
+    return { path, lines: cached ?? EMPTY_LINES }
+  })
   const [lineIndex, setLineIndex] = useState(-1)
+  const currentPathRef = useRef(path)
+  currentPathRef.current = path
   const lyricOffsetMs = useLyricOffsetValue(path)
   const lyricsRevision = useSyncExternalStore(
     subscribeLyricsRefresh,
@@ -37,35 +51,52 @@ function useLyricPlaybackState(path: string | undefined): {
     getLyricsRefreshRevision
   )
 
+  // 只暴露属于当前 path 的歌词：切歌首帧旧 state 立即失效；若新歌已命中解析缓存则同步取缓存。
+  const lines = !path
+    ? EMPTY_LINES
+    : state.path === path
+      ? state.lines
+      : (getCachedParsedLyrics(path) ?? EMPTY_LINES)
+  const validLineIndex = state.path === path ? lineIndex : -1
+
   // 加载当前歌曲的歌词（命中缓存则直接用）
   useEffect(() => {
     if (!path) {
-      setLines([])
+      setState({ path: undefined, lines: EMPTY_LINES })
+      setLineIndex(-1)
       return
     }
 
     const cached = getCachedParsedLyrics(path)
     if (cached !== undefined) {
-      setLines(cached)
+      setState((prev) =>
+        prev.path === path && prev.lines === cached ? prev : { path, lines: cached }
+      )
       return
     }
 
     let cancelled = false
+    setState((prev) =>
+      prev.path === path && prev.lines.length === 0 ? prev : { path, lines: EMPTY_LINES }
+    )
+    setLineIndex(-1)
     loadLyricSource(path)
       .then((source) => {
-        if (cancelled) return
+        if (cancelled || currentPathRef.current !== path) return
         if (!source?.content) {
           cacheParsedLyrics(path, [])
-          setLines([])
+          setState({ path, lines: EMPTY_LINES })
           return
         }
         const parsed = parseLrc(source.content)
         cacheParsedLyrics(path, parsed)
-        setLines(parsed)
+        setState({ path, lines: parsed })
       })
       .catch(() => {
         // 歌词读取失败不影响播放，静默降级为「不显示歌词」
-        if (!cancelled) setLines([])
+        if (!cancelled && currentPathRef.current === path) {
+          setState({ path, lines: EMPTY_LINES })
+        }
       })
 
     return () => {
@@ -74,20 +105,25 @@ function useLyricPlaybackState(path: string | undefined): {
   }, [path, lyricsRevision])
 
   useEffect(() => {
+    if (!path || lines.length === 0) {
+      setLineIndex(-1)
+      return
+    }
+
     let last = findLyricLineIndex(lines, usePlayerStore.getState().currentTime, lyricOffsetMs)
     setLineIndex(last)
 
-    const unsubscribe = usePlayerStore.subscribe((state) => {
-      const idx = findLyricLineIndex(lines, state.currentTime, lyricOffsetMs)
+    const unsubscribe = usePlayerStore.subscribe((playerState) => {
+      const idx = findLyricLineIndex(lines, playerState.currentTime, lyricOffsetMs)
       if (idx !== last) {
         last = idx
         setLineIndex(idx)
       }
     })
     return unsubscribe
-  }, [lines, lyricOffsetMs])
+  }, [path, lines, lyricOffsetMs])
 
-  return { lines, lineIndex }
+  return { lines, lineIndex: validLineIndex }
 }
 
 /**

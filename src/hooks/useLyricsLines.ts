@@ -144,20 +144,40 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     // 切歌时旧歌词淡出再换新词：样式 3 用极短快切，其余全屏样式保留 240ms 平滑过渡
     const isFxFastSwap = immersiveStyleRef.current === 'flat-fx'
     const swapFadeMs = isFxFastSwap ? FX_SONG_SWAP_FADE_MS : LYRICS_SONG_SWAP_FADE_MS
-    const scheduleApply = (source: { content?: string } | null | undefined) => {
-      if (isSongSwitch) {
-        setLyricsFading(true)
+    const clearFadeTimer = () => {
+      if (fadeTimer) {
+        clearTimeout(fadeTimer)
+        fadeTimer = null
+      }
+    }
+    const scheduleApply = (
+      source: { content?: string } | null | undefined,
+      fadeStartedAt?: number
+    ) => {
+      if (!isSongSwitch) {
+        applyLyrics(source)
+        return
+      }
+      // 缓存命中时从当前时刻开始完整淡出；未缓存切歌已在切换当下开始淡出，这里只补足剩余时长
+      if (fadeStartedAt === undefined) setLyricsFading(true)
+      const delay =
+        fadeStartedAt === undefined
+          ? swapFadeMs
+          : Math.max(0, swapFadeMs - (Date.now() - fadeStartedAt))
+      if (delay > 0) {
         fadeTimer = setTimeout(() => {
           fadeTimer = null
           applyLyrics(source)
-        }, swapFadeMs)
+        }, delay)
       } else {
         applyLyrics(source)
       }
     }
     const cleanup = () => {
       cancelled = true
-      if (fadeTimer) clearTimeout(fadeTimer)
+      clearFadeTimer()
+      setLyricsFading(false)
+      setIsLoading(false)
     }
 
     // 底栏 / 启动预加载通常已经把当前歌曲歌词放进共享缓存：命中时同步渲染
@@ -168,14 +188,17 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     }
 
     setIsLoading(true)
+    const fadeStartedAt = isSongSwitch ? Date.now() : undefined
+    if (fadeStartedAt !== undefined) setLyricsFading(true)
     loadLyricSource(songPath)
       .then((source) => {
         if (cancelled) return
-        scheduleApply(source)
+        scheduleApply(source, fadeStartedAt)
       })
       .catch((e) => {
         console.error('Failed to load lyrics:', e)
         if (cancelled) return
+        clearFadeTimer()
         setLyricLines([])
         loadedLyricPathRef.current = songPath
         log('歌词加载', songTitle, e instanceof Error ? e.message : String(e))
