@@ -17,20 +17,32 @@ vi.mock('../../components/ArtistCoverDialog', () => ({ default: () => null }))
 vi.mock('../../components/ShortcutsHelp', () => ({ default: () => null }))
 vi.mock('../../components/GlobalCommandPalette', () => ({ default: () => null }))
 
-const { prefetchCoversMock, loadLyricSourceMock, parseLrcMock, cacheParsedLyricsMock } = vi.hoisted(
-  () => ({
-    prefetchCoversMock: vi.fn(),
-    loadLyricSourceMock: vi.fn().mockResolvedValue(null),
-    parseLrcMock: vi.fn(),
-    cacheParsedLyricsMock: vi.fn(),
-  })
-)
+const {
+  prefetchCoversMock,
+  loadLyricSourceMock,
+  parseLrcMock,
+  cacheParsedLyricsMock,
+  playlistStateMock,
+} = vi.hoisted(() => ({
+  prefetchCoversMock: vi.fn(),
+  loadLyricSourceMock: vi.fn().mockResolvedValue(null),
+  parseLrcMock: vi.fn(),
+  cacheParsedLyricsMock: vi.fn(),
+  playlistStateMock: {
+    playlists: [] as unknown[],
+    isLoading: false,
+    fetchPlaylists: vi.fn(),
+  },
+}))
 
 vi.mock('../../hooks/useSongCover', () => ({ prefetchCovers: prefetchCoversMock }))
 vi.mock('../../utils/lyricsCache', () => ({ loadLyricSource: loadLyricSourceMock }))
 vi.mock('../../utils/lyricsParser', () => ({
   parseLrc: parseLrcMock,
   cacheParsedLyrics: cacheParsedLyricsMock,
+}))
+vi.mock('../../stores/playlistStore', () => ({
+  usePlaylistStore: { getState: () => playlistStateMock },
 }))
 
 import { useStartupWarmup } from '../useStartupWarmup'
@@ -59,6 +71,14 @@ const S2: Song = {
   created_at: '2026-01-01T00:00:00Z',
 }
 
+async function flushMicrotasks() {
+  await act(async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+}
+
 describe('useStartupWarmup', () => {
   beforeEach(() => {
     prefetchCoversMock.mockClear()
@@ -67,6 +87,9 @@ describe('useStartupWarmup', () => {
     parseLrcMock.mockReset()
     parseLrcMock.mockReturnValue([])
     cacheParsedLyricsMock.mockClear()
+    playlistStateMock.playlists = []
+    playlistStateMock.isLoading = false
+    playlistStateMock.fetchPlaylists.mockReset().mockResolvedValue(undefined)
     useLibraryStore.setState({ songs: [S1, S2] })
     usePlayerStore.setState({ currentSong: S1 })
   })
@@ -90,31 +113,28 @@ describe('useStartupWarmup', () => {
     unmount()
   })
 
-  it('首批完成后预取当前歌词原文并写入解析缓存，随后分批预取专辑 / 歌手封面', async () => {
+  it('挂载后不等定时器即并行启动预热：歌词解析缓存入队、歌单摘要预取，封面延后到 coverStartDelay', async () => {
     loadLyricSourceMock.mockResolvedValue({ content: '[00:01.00] 晴天' })
     parseLrcMock.mockReturnValue([{ time: 1000, text: '晴天' }])
-
     vi.useFakeTimers()
     const { unmount } = renderHook(() => useStartupWarmup())
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(800)
-    })
-
-    // 歌词原文预取命中当前歌曲路径
+    // 不再等待旧版 120ms 定时器，挂载 effect 后立即发出预热请求
+    await flushMicrotasks()
     expect(loadLyricSourceMock).toHaveBeenCalledWith(S1.path)
-
-    await act(async () => {
-      await Promise.resolve()
-    })
     expect(parseLrcMock).toHaveBeenCalledWith('[00:01.00] 晴天')
     expect(cacheParsedLyricsMock).toHaveBeenCalledWith(S1.path, [{ time: 1000, text: '晴天' }])
+    expect(playlistStateMock.fetchPlaylists).toHaveBeenCalledTimes(1)
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
 
-    // 推进足够长时间覆盖常用 / 冷门 chunk 与封面分批调度
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay - 1)
     })
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
 
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
     expect(prefetchCoversMock).toHaveBeenCalled()
     const fedPaths = prefetchCoversMock.mock.calls.flat().flat()
     expect(fedPaths).toContain(S1.path)
@@ -123,35 +143,22 @@ describe('useStartupWarmup', () => {
     unmount()
   })
 
-  it('首屏后很快完成视图 chunk 预热，封面预取延后到视图预热之后（#258）', async () => {
-    loadLyricSourceMock.mockResolvedValue({ content: '[00:01.00] 晴天' })
-    parseLrcMock.mockReturnValue([{ time: 1000, text: '晴天' }])
-    vi.useFakeTimers()
+  it('已有歌单数据或正在加载时不重复预取', async () => {
+    playlistStateMock.playlists = [{ id: 'p1' }]
     const { unmount } = renderHook(() => useStartupWarmup())
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100)
-    })
-    // 优先级批次（mini / 歌词）在 120ms 才启动
-    expect(loadLyricSourceMock).not.toHaveBeenCalled()
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(70)
-    })
-    expect(loadLyricSourceMock).toHaveBeenCalled()
-
-    // 视图 chunk 预热窗口内不应先跑封面预取
-    expect(prefetchCoversMock).not.toHaveBeenCalled()
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1200)
-    })
-    expect(prefetchCoversMock).toHaveBeenCalled()
-
+    await flushMicrotasks()
+    expect(playlistStateMock.fetchPlaylists).not.toHaveBeenCalled()
     unmount()
+
+    playlistStateMock.playlists = []
+    playlistStateMock.isLoading = true
+    const second = renderHook(() => useStartupWarmup())
+    await flushMicrotasks()
+    expect(playlistStateMock.fetchPlaylists).not.toHaveBeenCalled()
+    second.unmount()
   })
 
-  it('常用视图 chunk 慢于旧固定延迟时，封面预取等待其真正完成（S5-09）', async () => {
+  it('常用视图 chunk 慢时，歌单预取与封面都等它真正完成（S5-09）', async () => {
     let resolveCommon!: () => void
     IDLE_COMMON_PREFETCH_LOADERS.splice(
       0,
@@ -164,22 +171,21 @@ describe('useStartupWarmup', () => {
     vi.useFakeTimers()
     const { unmount } = renderHook(() => useStartupWarmup())
 
-    // 优先级 120ms + 常用启动 40ms 后 common 已开始，但故意不 resolve
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(170)
-    })
-    // 超过旧版 priority 完成后 700ms 固定延迟 2 秒，也不能抢跑封面预取
+    await flushMicrotasks()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000)
     })
     expect(prefetchCoversMock).not.toHaveBeenCalled()
+    expect(playlistStateMock.fetchPlaylists).not.toHaveBeenCalled()
 
     await act(async () => {
       resolveCommon()
       await Promise.resolve()
     })
-    // 完成后仍按 coverStartDelay 延后，而不是立刻抢占
+    await flushMicrotasks()
+    expect(playlistStateMock.fetchPlaylists).toHaveBeenCalledTimes(1)
     expect(prefetchCoversMock).not.toHaveBeenCalled()
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay - 1)
     })
@@ -198,9 +204,7 @@ describe('useStartupWarmup', () => {
     vi.useFakeTimers()
     const { unmount } = renderHook(() => useStartupWarmup())
 
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(800)
-    })
+    await flushMicrotasks()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000)
     })

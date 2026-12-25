@@ -5,6 +5,8 @@ import {
   setTauriInternalsEnabled,
 } from '../../test/tauriMocks'
 import type { Song } from '../../types'
+import { InvokeTimeoutError } from '../../api/modules/types'
+import { toast } from 'sonner'
 
 // mock 底层 invoke，使 invokeApi 在 jsdom 环境下可被追踪
 vi.mock('@tauri-apps/api/core', () => createTauriCoreMock())
@@ -722,5 +724,104 @@ describe('libraryStore · 多步操作失败补偿与后端一致（#210）', ()
 
     expect(useLibraryStore.getState().hiddenPaths.has(path)).toBe(true)
     expect(useLibraryStore.getState().likedPaths.has(path)).toBe(false)
+  })
+})
+
+describe('libraryStore · 写超时未知与启动并行读取（S5-10 / S5-15）', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    setTauriInternalsEnabled(true)
+    vi.mocked(toast.warning).mockClear()
+    vi.mocked(toast.error).mockClear()
+  })
+
+  afterEach(() => {
+    setTauriInternalsEnabled(false)
+    vi.restoreAllMocks()
+  })
+
+  it('refreshAll 扫描超时结果未知：不报确定失败，按真源重新拉取曲库并弹 warning', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const song = createMockSong({ path: '/music/after-scan.mp3' })
+    let songsPulled = 0
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_primary_music_folder') return { success: true, data: '/music' } as never
+      if (cmd === 'scan_folder') {
+        throw new InvokeTimeoutError('scan_folder', 1_800_000, 'write')
+      }
+      if (cmd === 'get_songs') {
+        songsPulled += 1
+        return { success: true, data: [song] } as never
+      }
+      if (cmd === 'get_liked_paths' || cmd === 'get_hidden_paths') {
+        return { success: true, data: [] } as never
+      }
+      if (cmd === 'get_play_counts' || cmd === 'get_play_last_played') {
+        return { success: true, data: {} } as never
+      }
+      if (cmd === 'get_artist_covers') return { success: true, data: {} } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    await useLibraryStore.getState().refreshAll()
+
+    expect(songsPulled).toBe(1)
+    expect(useLibraryStore.getState().songs.map((item) => item.path)).toContain(song.path)
+    expect(toast.warning).toHaveBeenCalledWith('刷新曲库结果未确认', {
+      description: '操作可能已生效，已刷新最新数据，请核对。',
+      duration: 7000,
+    })
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('fetchPlayCounts 并行请求播放次数与最近播放时间，不互相等待', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    let resolveCounts!: (value: unknown) => void
+    const commands: string[] = []
+    invokeMock.mockImplementation((cmd: string) => {
+      commands.push(cmd)
+      if (cmd === 'get_play_counts') {
+        return new Promise((resolve) => {
+          resolveCounts = resolve
+        }) as never
+      }
+      if (cmd === 'get_play_last_played') {
+        return Promise.resolve({ success: true, data: { '/music/a.mp3': 12345 } }) as never
+      }
+      return Promise.resolve({ success: true, data: null }) as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const pending = useLibraryStore.getState().fetchPlayCounts()
+    await Promise.resolve()
+    // get_play_counts 还没返回时，get_play_last_played 已被并行发出
+    expect([...commands].sort()).toEqual(['get_play_counts', 'get_play_last_played'])
+
+    resolveCounts({ success: true, data: { '/music/a.mp3': 3, '/music/zero.mp3': 0 } })
+    await pending
+
+    expect(useLibraryStore.getState().playCounts.get('/music/a.mp3')).toBe(3)
+    expect(useLibraryStore.getState().playCounts.has('/music/zero.mp3')).toBe(false)
+    expect(useLibraryStore.getState().lastPlayedAt.get('/music/a.mp3')).toBe(12345)
+  })
+
+  it('最近播放时间接口失败不影响播放次数提交，并保留已有最近播放时间', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_play_counts') return { success: true, data: { '/music/a.mp3': 4 } } as never
+      if (cmd === 'get_play_last_played') throw new Error('last played down')
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    useLibraryStore.setState({ lastPlayedAt: new Map([['/music/old.mp3', 999]]) })
+    await useLibraryStore.getState().fetchPlayCounts()
+
+    expect(useLibraryStore.getState().playCounts.get('/music/a.mp3')).toBe(4)
+    expect(useLibraryStore.getState().lastPlayedAt.get('/music/old.mp3')).toBe(999)
   })
 })

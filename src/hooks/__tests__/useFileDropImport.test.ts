@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
 import { useFileDropImport } from '../useFileDropImport'
+import { InvokeTimeoutError } from '../../api/modules/types'
 
 const mocks = vi.hoisted(() => ({
   onDragDropEvent: vi.fn(),
@@ -185,5 +186,23 @@ describe('useFileDropImport', () => {
     await waitFor(() => expect(consoleSpy).toHaveBeenCalled())
     expect(consoleSpy).toHaveBeenCalledWith('注册文件拖入监听失败:', expect.any(Error))
     consoleSpy.mockRestore()
+  })
+
+  it('导入写命令超时结果未知：刷新曲库并提示未确认，不再报确定失败（S5-10）', async () => {
+    mocks.importDroppedPaths.mockRejectedValue(
+      new InvokeTimeoutError('import_dropped_paths', 1_800_000, 'write')
+    )
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const { handler } = await setupHook()
+    emit(handler, { type: 'drop', paths: ['/a.mp3'] })
+
+    await waitFor(() => expect(mocks.importDroppedPaths).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mocks.fetchSongsAfterScan).toHaveBeenCalledTimes(1))
+    expect(toast.warning).toHaveBeenCalledWith('导入拖入的歌曲结果未确认', {
+      description: '操作可能已生效，已刷新最新数据，请核对。',
+      duration: 7000,
+    })
+    expect(errorSpy).not.toHaveBeenCalled()
   })
 })

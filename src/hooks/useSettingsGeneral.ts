@@ -9,9 +9,11 @@ import { useSettingsDataProtection } from './useSettingsDataProtection'
 import { confirmDialog } from '../stores/dialogStore'
 import { useLanguageStore, getLanguage } from '../stores/languageStore'
 import { useLibraryStore } from '../stores/libraryStore'
+import { usePlaylistStore } from '../stores/playlistStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import { copyTextToClipboard } from '../utils/clipboard'
 import { handleError } from '../utils/errorHandler'
+import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import { toast } from 'sonner'
 import type { SettingsGeneralTabProps } from '../components/settings/SettingsGeneralTab'
 
@@ -202,6 +204,7 @@ export function useSettingsGeneral() {
       fetchLikedPaths(),
       fetchHiddenPaths(),
       fetchPlayCounts(),
+      usePlaylistStore.getState().fetchPlaylists({ force: true }),
     ])
   }
 
@@ -213,6 +216,7 @@ export function useSettingsGeneral() {
         toast.success('曲库备份已导出', { description: path, duration: 6000 })
       }
     } catch (error) {
+      if (await handleUnknownWriteOutcome(error, { action: '导出曲库备份' })) return
       toast.error('导出备份失败')
       handleError(error, '导出曲库备份')
     } finally {
@@ -331,6 +335,14 @@ export function useSettingsGeneral() {
         }
       )
     } catch (error) {
+      if (
+        await handleUnknownWriteOutcome(error, {
+          action: '恢复曲库备份',
+          resync: refreshLibraryAfterRestore,
+        })
+      ) {
+        return
+      }
       toast.error('恢复备份失败')
       handleError(error, '恢复曲库备份')
     } finally {
@@ -359,6 +371,15 @@ export function useSettingsGeneral() {
       toast('已取消扫描')
       resetScanProgress()
       await fetchSongsAfterScan()
+      return
+    }
+    if (
+      await handleUnknownWriteOutcome(error, {
+        action,
+        resync: refreshLibraryAfterRestore,
+      })
+    ) {
+      resetScanProgress()
       return
     }
     toast.error(fallback)
@@ -405,6 +426,21 @@ export function useSettingsGeneral() {
         })
       }
     } catch (error) {
+      if (
+        await handleUnknownWriteOutcome(error, {
+          action: '重新定位缺失歌曲',
+          resync: async () => {
+            await refreshLibraryAfterRestore()
+            try {
+              setMissingSongs(await api.getMissingSongs())
+            } catch {
+              // 重新同步后读取缺失列表失败不覆盖核心结果提示
+            }
+          },
+        })
+      ) {
+        return
+      }
       toast.error('重新定位缺失歌曲失败')
       handleError(error, '重新定位缺失歌曲')
     } finally {

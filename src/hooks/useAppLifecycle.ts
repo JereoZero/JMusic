@@ -99,16 +99,21 @@ export function useAppLifecycle() {
   useEffect(() => {
     let cancelled = false
     const loadData = async () => {
-      // 登记整库加载 Promise：restoreLastSong 需要整库数据时会 await 同一个请求，
-      // 避免冷启动时与这里并发、把全量歌曲拉两遍（库越大越明显）。
+      // 歌曲与隐藏列表是 restoreLastSong 恢复队列/当前曲的硬依赖；
+      // 播放次数、最近播放时间与歌手封面只是列表/头像增强，不能拖慢当前曲恢复。
+      const songsLoad = fetchSongs()
+      const hiddenLoad = fetchHiddenPaths()
       const libraryLoad = Promise.all([
-        fetchSongs(),
+        songsLoad,
         fetchLikedPaths(),
-        fetchHiddenPaths(),
+        hiddenLoad,
         fetchPlayCounts(),
         fetchArtistCovers(),
       ])
-      trackInitialLibraryLoad(libraryLoad)
+      const restoreDeps = Promise.all([songsLoad, hiddenLoad])
+      // 保留原始 rejection 给 getSongsForRestore，同时避免无人等待时产生 unhandledrejection
+      restoreDeps.catch(() => {})
+      trackInitialLibraryLoad(restoreDeps)
       try {
         await libraryLoad
       } catch (error) {
