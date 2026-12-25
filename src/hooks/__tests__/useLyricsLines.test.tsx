@@ -62,6 +62,10 @@ const SOURCE_B = {
   type: 'embedded' as const,
   content: '[00:00.00]B1\n[00:05.00]B2',
 }
+const SOURCE_C = {
+  type: 'embedded' as const,
+  content: '[00:00.00]C1\n[00:05.00]C2',
+}
 
 function styleRef(style: ImmersiveLyricsStyle): RefObject<ImmersiveLyricsStyle> {
   return { current: style }
@@ -186,5 +190,139 @@ describe('useLyricsLines 切歌淡出与失败/刷新清空复位（#229）', ()
     expect(result.current.focusLineIndex).toBe(-1)
     expect(result.current.focusLineIndexRef.current).toBe(-1)
     expect(consoleError).toHaveBeenCalled()
+  })
+
+  it('未缓存切歌：切换当下旧歌词即进入淡出，resolve 后按剩余淡出时长应用新歌词（S3-16）', async () => {
+    vi.useFakeTimers()
+    let resolveB!: (source: typeof SOURCE_B) => void
+    const pendingB = new Promise<typeof SOURCE_B>((resolve) => {
+      resolveB = resolve
+    })
+    lyricsCacheMock.getCachedLyricSource.mockImplementation((path: string) =>
+      path === '/c.mp3' ? SOURCE_C : undefined
+    )
+    lyricsCacheMock.loadLyricSource.mockImplementation((path: string) =>
+      path === '/b.mp3' ? pendingB : Promise.resolve(null)
+    )
+    const ref = styleRef('windows')
+    const { result, rerender } = renderHook(
+      ({ songPath }) => useLyricsLines({ songPath, songTitle: songPath, immersiveStyleRef: ref }),
+      { initialProps: { songPath: '/c.mp3' } }
+    )
+
+    expect(result.current.lyricLines.map((line) => line.text)).toEqual(['C1', 'C2'])
+    expect(result.current.lyricsFading).toBe(false)
+
+    // 切到未缓存的 B：首个渲染就淡出/隐藏旧词并进入加载态
+    rerender({ songPath: '/b.mp3' })
+    expect(result.current.lyricsFading).toBe(true)
+    expect(result.current.isLoading).toBe(true)
+    expect(result.current.lyricLines.map((line) => line.text)).toEqual(['C1', 'C2'])
+    expect(result.current.lineIndex).toBe(-1)
+
+    // 淡出 100ms 后 B 才 resolve，只能补足剩余 140ms，不能立刻换词
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    await act(async () => {
+      resolveB(SOURCE_B)
+      await pendingB
+    })
+    expect(result.current.lyricsFading).toBe(true)
+    expect(result.current.lyricLines.map((line) => line.text)).toEqual(['C1', 'C2'])
+
+    act(() => {
+      vi.advanceTimersByTime(139)
+    })
+    expect(result.current.lyricsFading).toBe(true)
+    expect(result.current.lyricLines.map((line) => line.text)).toEqual(['C1', 'C2'])
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(result.current.lyricsFading).toBe(false)
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.lyricLines.map((line) => line.text)).toEqual(['B1', 'B2'])
+    expect(result.current.lineIndex).toBe(0)
+  })
+
+  it('未缓存切歌加载失败：清空旧歌词并复位 lyricsFading/isLoading 与焦点（S3-16）', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let rejectB!: (reason: unknown) => void
+    const pendingB = new Promise<never>((_, reject) => {
+      rejectB = reject
+    })
+    lyricsCacheMock.getCachedLyricSource.mockImplementation((path: string) =>
+      path === '/c.mp3' ? SOURCE_C : undefined
+    )
+    lyricsCacheMock.loadLyricSource.mockImplementation((path: string) =>
+      path === '/b.mp3' ? pendingB : Promise.resolve(null)
+    )
+    const ref = styleRef('windows')
+    const { result, rerender } = renderHook(
+      ({ songPath }) => useLyricsLines({ songPath, songTitle: songPath, immersiveStyleRef: ref }),
+      { initialProps: { songPath: '/c.mp3' } }
+    )
+    await waitFor(() => expect(result.current.lyricLines).toHaveLength(2))
+    act(() => {
+      result.current.setFocusLocked(true)
+      result.current.setFocusLineIndex(1)
+    })
+
+    rerender({ songPath: '/b.mp3' })
+    expect(result.current.lyricsFading).toBe(true)
+    expect(result.current.isLoading).toBe(true)
+
+    await act(async () => {
+      rejectB(new Error('ipc fail'))
+      await pendingB.catch(() => {})
+    })
+
+    expect(result.current.lyricLines).toEqual([])
+    expect(result.current.lyricsFading).toBe(false)
+    expect(result.current.isLoading).toBe(false)
+    expect(result.current.lineIndex).toBe(-1)
+    expect(result.current.lineIndexRef.current).toBe(-1)
+    expect(result.current.focusLocked).toBe(false)
+    expect(result.current.focusLineIndex).toBe(-1)
+    expect(consoleError).toHaveBeenCalled()
+  })
+
+  it('快速连续切歌：清理旧歌淡出定时器，旧歌不会在后续 tick 覆盖当前歌（S3-16）', () => {
+    vi.useFakeTimers()
+    lyricsCacheMock.getCachedLyricSource.mockImplementation((path: string) => {
+      if (path === '/a.mp3') return SOURCE_A
+      if (path === '/b.mp3') return SOURCE_B
+      if (path === '/c.mp3') return SOURCE_C
+      return undefined
+    })
+    const ref = styleRef('windows')
+    const { result, rerender } = renderHook(
+      ({ songPath }) => useLyricsLines({ songPath, songTitle: songPath, immersiveStyleRef: ref }),
+      { initialProps: { songPath: '/a.mp3' } }
+    )
+    expect(result.current.lyricLines.map((line) => line.text)).toEqual(['A1', 'A2'])
+
+    rerender({ songPath: '/b.mp3' })
+    expect(result.current.lyricsFading).toBe(true)
+    act(() => {
+      vi.advanceTimersByTime(50)
+    })
+    expect(result.current.lyricLines.map((line) => line.text)).toEqual(['A1', 'A2'])
+
+    // B 的淡出定时器原定在 t=240 触发；切到 C 后必须被清理，C 的定时器从 t=50 起算到 t=290
+    rerender({ songPath: '/c.mp3' })
+    expect(result.current.lyricsFading).toBe(true)
+    act(() => {
+      vi.advanceTimersByTime(190)
+    })
+    expect(result.current.lyricLines.map((line) => line.text)).toEqual(['A1', 'A2'])
+    expect(result.current.lyricsFading).toBe(true)
+
+    act(() => {
+      vi.advanceTimersByTime(50)
+    })
+    expect(result.current.lyricsFading).toBe(false)
+    expect(result.current.lyricLines.map((line) => line.text)).toEqual(['C1', 'C2'])
   })
 })
