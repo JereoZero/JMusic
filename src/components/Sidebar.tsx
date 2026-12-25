@@ -297,7 +297,7 @@ const Sidebar = memo(function Sidebar({
         <div
           className={cn(
             'sidebar-logo-row relative mb-4 flex flex-shrink-0 items-center overflow-visible px-2 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-            isMacOS ? (macCollapsed ? 'py-0' : 'pt-8 pb-2') : 'py-3'
+            isMacOS ? (macCollapsed ? 'py-0' : 'pt-12 pb-2') : 'py-3'
           )}
           data-drag-region
         >

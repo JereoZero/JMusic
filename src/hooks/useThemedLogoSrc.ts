@@ -69,7 +69,7 @@ function loadThemedLogo(primaryColor: string): Promise<string> {
   return task
 }
 
-/** 开启后把 Logo 非白色区域替换为主题色；默认关闭时继续使用原图 */
+/** 开启后把 Logo 非白色区域替换为主题色；关闭时继续使用原图 */
 export function useThemedLogoSrc(primaryColor: string, enabled: boolean): string {
   const [src, setSrc] = useState(() =>
     enabled ? (themedLogoCache.get(primaryColor) ?? LOGO_SRC) : LOGO_SRC

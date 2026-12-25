@@ -3,9 +3,13 @@ import { act, render, screen, fireEvent, within } from '../../../test/utils'
 import ThemeColorSection from '../ThemeColorSection'
 import { useThemeStore, getPrimaryColor } from '../../../stores/themeStore'
 import { ensureReadableAccent } from '../../../config/themes'
+import { useBackgroundStore } from '../../../stores/backgroundStore'
+import { pushEscapeHandler } from '../../../hooks/useEscapeLayer'
+import { hasBlockingOverlay, useOverlayStore } from '../../../stores/overlayStore'
 
 describe('ThemeColorSection', () => {
   beforeEach(() => {
+    useBackgroundStore.setState({ logoFollowTheme: true })
     useThemeStore.setState({
       currentThemeId: 'adaptive',
       customColor: '#8b5cf6',
@@ -21,7 +25,11 @@ describe('ThemeColorSection', () => {
     for (const label of labels) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
     }
-    expect(screen.getByRole('switch', { name: 'Logo 跟随主题变色' })).toBeInTheDocument()
+    const logoSwitch = screen.getByRole('switch', { name: 'Logo 跟随主题变色' })
+    expect(logoSwitch).toBeInTheDocument()
+    expect(logoSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText(/默认开启/)).toBeInTheDocument()
+    expect(screen.queryByText(/默认关闭/)).toBeNull()
 
     expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
     expect(screen.queryByRole('dialog', { name: '自由选色主题色取色' })).toBeNull()
@@ -173,5 +181,52 @@ describe('ThemeColorSection 自由选色拖动（#200）', () => {
     expect(JSON.parse(localStorage.getItem('theme-storage') || '{}').state.customColor).toBe(
       previewHex
     )
+  })
+})
+
+describe('ThemeColorSection 取色浮层 Esc 分层栈（#224）', () => {
+  beforeEach(() => {
+    useOverlayStore.setState({ blockers: {} })
+    useThemeStore.setState({
+      currentThemeId: 'custom',
+      customColor: '#8b5cf6',
+      adaptiveColor: null,
+    })
+  })
+
+  it('按 Esc 关闭自定义色板浮层并把焦点还给入口按钮', () => {
+    render(<ThemeColorSection />)
+    const trigger = screen.getByRole('button', { name: '自定义主题色' })
+    expect(hasBlockingOverlay()).toBe(false)
+    fireEvent.click(trigger)
+    expect(screen.getByRole('dialog', { name: '自定义主题色取色' })).toBeInTheDocument()
+    expect(hasBlockingOverlay()).toBe(true)
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+    expect(hasBlockingOverlay()).toBe(false)
+    expect(trigger).toHaveFocus()
+  })
+
+  it('后登记的高层先消费 Esc，顶层关闭后再次 Esc 才关闭取色浮层', () => {
+    render(<ThemeColorSection />)
+    const trigger = screen.getByRole('button', { name: '自由选色主题色' })
+    fireEvent.click(trigger)
+    expect(screen.getByRole('dialog', { name: '自由选色主题色取色' })).toBeInTheDocument()
+
+    const upper = vi.fn()
+    const remove = pushEscapeHandler(upper)
+    try {
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(upper).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('dialog', { name: '自由选色主题色取色' })).toBeInTheDocument()
+    } finally {
+      remove()
+    }
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: '自由选色主题色取色' })).toBeNull()
+    expect(trigger).toHaveFocus()
   })
 })

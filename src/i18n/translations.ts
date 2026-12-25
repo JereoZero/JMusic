@@ -815,8 +815,8 @@ export const EN_TEXT: Record<string, string> = {
   '开启后按钮、侧栏、底栏与设置卡片使用半透明玻璃高光；关闭为实色平面。独立于 6 档主题，随时可切换。':
     'Adds translucent glass highlights to buttons, sidebar, player bar, and settings cards while keeping theme colors pure. Independent of the 6 themes.',
   'Logo 跟随主题变色': 'Logo follows accent color',
-  '默认关闭。开启后仅把 Logo 的非白色主色区域替换为当前主题色，白色图形保持不变。':
-    'Off by default. Recolors the non-white part of the logo to the current accent; white shapes stay unchanged.',
+  '默认开启。开启后仅把 Logo 的非白色主色区域替换为当前主题色，白色图形保持不变。':
+    'On by default. Recolors the non-white part of the logo to the current accent; white shapes stay unchanged.',
   蓝色: 'Blue',
   橙色: 'Orange',
   荧光绿: 'Neon Green',

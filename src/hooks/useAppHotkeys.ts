@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useHotkeys } from 'react-hotkeys-hook'
 import { toast } from 'sonner'
 import { usePlayerStore } from '../stores/playerStore'
 import { useDialogStore } from '../stores/dialogStore'
+import { hasBlockingOverlay, useHasBlockingOverlay } from '../stores/overlayStore'
 import { isImeComposing } from '../utils/keyboard'
 import { HOTKEYS } from '../config/hotkeys'
 import { APP_CONFIG } from '../config'
@@ -60,8 +61,17 @@ export function useAppHotkeys({
   const playPrev = usePlayerStore((s) => s.playPrev)
   const setVolume = usePlayerStore((s) => s.setVolume)
   const seek = usePlayerStore((s) => s.seek)
-  // 确认框是模态层：打开期间停用全部全局热键，避免 Cmd+K/设置/播放控制穿透到下层
+  // 模态层打开期间停用全局热键，避免 Cmd+K/设置/播放控制/切页穿透到下层：
+  // 确认框（dialogStore）、命令面板/快捷键帮助/取色浮层/其他模态弹窗（overlayStore）、设置整页（currentView）
   const dialogOpen = useDialogStore((s) => s.open)
+  const overlayBlocked = useHasBlockingOverlay()
+  const settingsOpen = currentView === 'settings'
+  const hotkeysBlocked = dialogOpen || overlayBlocked || settingsOpen
+  // Esc 保持可用：设置整页没有 useEscapeLayer，需要全局 Esc 兜底退出；
+  // 其余浮层自身会在 escape 栈顶层 stopImmediatePropagation，轮不到全局热键
+  const escapeHotkeyEnabled = !dialogOpen && !overlayBlocked
+  const currentViewRef = useRef(currentView)
+  currentViewRef.current = currentView
 
   useHotkeys(
     HOTKEYS.playPause,
@@ -73,7 +83,7 @@ export function useAppHotkeys({
       e.preventDefault()
       togglePlay()
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [togglePlay]
   )
 
@@ -83,7 +93,7 @@ export function useAppHotkeys({
     {
       preventDefault: true,
       enableOnFormTags: false,
-      enabled: !dialogOpen,
+      enabled: !hotkeysBlocked,
       ignoreEventWhen: isImeComposing,
     },
     [playPrev]
@@ -94,7 +104,7 @@ export function useAppHotkeys({
     {
       preventDefault: true,
       enableOnFormTags: false,
-      enabled: !dialogOpen,
+      enabled: !hotkeysBlocked,
       ignoreEventWhen: isImeComposing,
     },
     [playNext]
@@ -113,7 +123,7 @@ export function useAppHotkeys({
       searchInput.focus()
       searchInput.select()
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing }
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing }
   )
 
   // Cmd+? 或 Cmd+/ 打开快捷键帮助（表单中也应可用，macOS 系统约定）
@@ -123,7 +133,7 @@ export function useAppHotkeys({
       e.preventDefault()
       setShowShortcuts((v) => !v)
     },
-    { enableOnFormTags: true, enabled: !dialogOpen, ignoreEventWhen: isImeComposing }
+    { enableOnFormTags: true, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing }
   )
 
   // C24 修复：热键回调内读 store，依赖数组只保留 setter，避免切歌/调音量重绑监听
@@ -136,7 +146,7 @@ export function useAppHotkeys({
     {
       preventDefault: true,
       enableOnFormTags: false,
-      enabled: !dialogOpen,
+      enabled: !hotkeysBlocked,
       ignoreEventWhen: isImeComposing,
     },
     [seek]
@@ -158,7 +168,7 @@ export function useAppHotkeys({
     {
       preventDefault: true,
       enableOnFormTags: false,
-      enabled: !dialogOpen,
+      enabled: !hotkeysBlocked,
       ignoreEventWhen: isImeComposing,
     },
     [seek]
@@ -172,7 +182,7 @@ export function useAppHotkeys({
       const v = usePlayerStore.getState().volume
       setVolume(Math.min(1, v + APP_CONFIG.player.volumeStep))
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [setVolume]
   )
   useHotkeys(
@@ -183,7 +193,7 @@ export function useAppHotkeys({
       const v = usePlayerStore.getState().volume
       setVolume(Math.max(0, v - APP_CONFIG.player.volumeStep))
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [setVolume]
   )
 
@@ -194,7 +204,7 @@ export function useAppHotkeys({
       e.preventDefault()
       setShowCommandPalette((v) => !v)
     },
-    { enableOnFormTags: true, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: true, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     []
   )
   useHotkeys(
@@ -203,7 +213,7 @@ export function useAppHotkeys({
       e.preventDefault()
       handleToggleSettings()
     },
-    { enableOnFormTags: true, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: true, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [handleToggleSettings]
   )
   useHotkeys(
@@ -213,7 +223,7 @@ export function useAppHotkeys({
       if (miniModeRef.current) exitMini()
       handleToggleLyrics()
     },
-    { enableOnFormTags: true, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: true, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [exitMini, handleToggleLyrics]
   )
   useHotkeys(
@@ -222,7 +232,7 @@ export function useAppHotkeys({
       e.preventDefault()
       handleToggleMini()
     },
-    { enableOnFormTags: true, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: true, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [handleToggleMini]
   )
 
@@ -233,7 +243,7 @@ export function useAppHotkeys({
       e.preventDefault()
       handleViewChange('liked')
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [handleViewChange]
   )
   useHotkeys(
@@ -242,7 +252,7 @@ export function useAppHotkeys({
       e.preventDefault()
       handleViewChange('history')
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [handleViewChange]
   )
   useHotkeys(
@@ -251,7 +261,7 @@ export function useAppHotkeys({
       e.preventDefault()
       handleViewChange('local')
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [handleViewChange]
   )
   useHotkeys(
@@ -260,7 +270,7 @@ export function useAppHotkeys({
       e.preventDefault()
       handleViewChange('albums')
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [handleViewChange]
   )
   useHotkeys(
@@ -269,7 +279,7 @@ export function useAppHotkeys({
       e.preventDefault()
       handleViewChange('playlists')
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [handleViewChange]
   )
   useHotkeys(
@@ -278,7 +288,7 @@ export function useAppHotkeys({
       e.preventDefault()
       handleViewChange('hidden')
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [handleViewChange]
   )
 
@@ -312,7 +322,7 @@ export function useAppHotkeys({
         searchInput.blur()
       }
     },
-    { enableOnFormTags: true, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: true, enabled: escapeHotkeyEnabled, ignoreEventWhen: isImeComposing },
     [showLyrics, miniPhase, exitMini, currentView, handleViewChange]
   )
 
@@ -323,7 +333,7 @@ export function useAppHotkeys({
       e.preventDefault()
       navigateViewHistory(-1)
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [navigateViewHistory]
   )
   useHotkeys(
@@ -332,13 +342,19 @@ export function useAppHotkeys({
       e.preventDefault()
       navigateViewHistory(1)
     },
-    { enableOnFormTags: false, enabled: !dialogOpen, ignoreEventWhen: isImeComposing },
+    { enableOnFormTags: false, enabled: !hotkeysBlocked, ignoreEventWhen: isImeComposing },
     [navigateViewHistory]
   )
 
   useEffect(() => {
     const onMouseUp = (e: MouseEvent) => {
-      if (useDialogStore.getState().open) return
+      if (
+        useDialogStore.getState().open ||
+        hasBlockingOverlay() ||
+        currentViewRef.current === 'settings'
+      ) {
+        return
+      }
       if (e.button === 3) {
         e.preventDefault()
         navigateViewHistory(-1)

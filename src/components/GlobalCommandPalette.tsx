@@ -7,6 +7,8 @@ import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { useEntityNavStore } from '../stores/entityNavStore'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
+import { useBlockingOverlay } from '../stores/overlayStore'
 import { cn } from '../utils/cn'
 import { prepareSearchQuery } from '../utils/searchService'
 import { buildLibraryIndex, type Album, type Artist } from '../utils/librarySelectors'
@@ -34,12 +36,15 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
 
   const songs = useLibraryStore((s) => s.songs)
   const hiddenPaths = useLibraryStore((s) => s.hiddenPaths)
   const playlists = usePlaylistStore((s) => s.playlists)
 
   useEscapeLayer(open, onClose)
+  useBlockingOverlay(open)
+  useModalFocusTrap({ active: open, containerRef: dialogRef, initialFocusRef: inputRef })
 
   useEffect(() => {
     if (!open) return
@@ -197,6 +202,8 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
       role="presentation"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="theme-overlay w-[600px] max-w-full max-h-[70vh] flex flex-col overflow-hidden rounded-[24px] bg-[var(--surface-1)] border border-[color:var(--hairline)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.85)]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"

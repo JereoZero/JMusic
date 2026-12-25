@@ -1,7 +1,10 @@
+import { useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
+import { useBlockingOverlay } from '../stores/overlayStore'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import Tooltip from './Tooltip'
 import ArtistCoverPicker from './artist/ArtistCoverPicker'
@@ -11,7 +14,11 @@ export default function ArtistCoverDialog() {
   const artist = useArtistCoverDialogStore((s) => s.artist)
   const close = useArtistCoverDialogStore((s) => s.close)
 
-  useEscapeLayer(Boolean(artist), close)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const open = Boolean(artist)
+  useEscapeLayer(open, close)
+  useBlockingOverlay(open)
+  useModalFocusTrap({ active: open, containerRef: dialogRef })
 
   return (
     <AnimatePresence>
@@ -27,6 +34,8 @@ export default function ArtistCoverDialog() {
           onClick={close}
         >
           <motion.div
+            ref={dialogRef}
+            tabIndex={-1}
             initial={{ scale: 0.94, opacity: 0, y: 14 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{

@@ -83,4 +83,36 @@ describe('useViewNavigation', () => {
     act(() => result.current.handleToggleLyrics())
     expect(result.current.showLyrics).toBe(false)
   })
+
+  it('pending 期间快速连点按最新意图切换（先同步更新 showLyricsRef）', () => {
+    const { result } = setup()
+
+    act(() => {
+      // 同一 act 内 state 尚未提交，模拟 transition pending 期间连续点击
+      result.current.handleToggleLyrics()
+      expect(result.current.showLyricsRef.current).toBe(true)
+      result.current.handleToggleLyrics()
+      expect(result.current.showLyricsRef.current).toBe(false)
+      result.current.handleToggleLyrics()
+      expect(result.current.showLyricsRef.current).toBe(true)
+    })
+    expect(result.current.showLyrics).toBe(true)
+
+    act(() => {
+      result.current.handleLyricsClosed()
+      expect(result.current.showLyricsRef.current).toBe(false)
+    })
+    expect(result.current.showLyrics).toBe(false)
+  })
+
+  it('setShowLyrics 同步维护 showLyricsRef，不依赖已提交 state', () => {
+    const { result } = setup()
+    act(() => {
+      result.current.setShowLyrics(true)
+      expect(result.current.showLyricsRef.current).toBe(true)
+      result.current.setShowLyrics((v) => !v)
+      expect(result.current.showLyricsRef.current).toBe(false)
+    })
+    expect(result.current.showLyrics).toBe(false)
+  })
 })

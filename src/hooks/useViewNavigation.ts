@@ -21,7 +21,7 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
   const [currentView, setCurrentView] = useState<ViewType>('liked')
   const currentViewRef = useRef<ViewType>('liked')
   const previousViewRef = useRef<ViewType>('liked')
-  const [showLyrics, setShowLyrics] = useState(false)
+  const [showLyrics, setShowLyricsState] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
   const [showCommandPalette, setShowCommandPalette] = useState(false)
   const viewHistoryRef = useRef<{ entries: ViewType[]; index: number }>({
@@ -33,9 +33,15 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
   const [viewEnterDir, setViewEnterDir] = useState<'left' | 'right'>('right')
 
   // 热键 / 事件回调里需要读最新的 showLyrics，但不希望它进依赖数组
-  // （那样每次开关都会重建回调、破坏 Sidebar 的 memo）
-  const showLyricsRef = useRef(showLyrics)
-  showLyricsRef.current = showLyrics
+  // （那样每次开关都会重建回调、破坏 Sidebar 的 memo）。
+  // #258 遗留：transition pending 期间 showLyrics 状态可能还没提交；ref 必须由 setter 同步维护，
+  // 不能在 render 顶层用已提交的 state 覆盖，否则连续快速切换歌词会读到旧值。
+  const showLyricsRef = useRef(false)
+  const setShowLyrics = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof value === 'function' ? value(showLyricsRef.current) : value
+    showLyricsRef.current = next
+    setShowLyricsState(next)
+  }, [])
 
   useEffect(() => {
     currentViewRef.current = currentView
@@ -70,7 +76,7 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
         setCurrentView(view)
       })
     },
-    [cancelToNormal, pushViewHistory]
+    [cancelToNormal, pushViewHistory, setShowLyrics]
   )
 
   // 视图返回 / 前进：先让当前视图的详情页消费，否则按视图历史切换
@@ -103,7 +109,7 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
         setCurrentView(target)
       })
     },
-    [cancelToNormal]
+    [cancelToNormal, setShowLyrics]
   )
 
   // 点击侧栏空白处：歌词模式下退出歌词页。
@@ -163,18 +169,20 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
       setShowLyrics(false)
       setCurrentView(target)
     })
-  }, [cancelToNormal, pushViewHistory])
+  }, [cancelToNormal, pushViewHistory, setShowLyrics])
 
   const handleToggleLyrics = useCallback(() => {
+    // 先同步更新 ref 再排 transition：pending 期间连续点击也能按最新意图切换
     const next = !showLyricsRef.current
+    showLyricsRef.current = next
     // #258：歌词页同样是懒加载视图，走 transition 保留旧画面直到 chunk/内容就绪，
     // 不再直接切出空白或 spinner；预热已在首屏后提前加载歌词 chunk。
-    startViewTransition(() => setShowLyrics(next))
+    startViewTransition(() => setShowLyricsState(next))
   }, [startViewTransition])
 
   const handleLyricsClosed = useCallback(() => {
     setShowLyrics(false)
-  }, [])
+  }, [setShowLyrics])
 
   // #8 修复：useCallback 稳定引用，避免破坏 Sidebar memo
   const handleShowShortcuts = useCallback(() => {
