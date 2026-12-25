@@ -6,6 +6,7 @@ import { confirmDialog } from '../stores/dialogStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import type { AppLog, CoverCacheStats } from '../api/modules/types'
 import { handleError } from '../utils/errorHandler'
+import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import { APP_CONFIG } from '../config'
 import { toast } from 'sonner'
 import SettingsGeneralTab from '../components/settings/SettingsGeneralTab'
@@ -158,6 +159,8 @@ export default function SettingsView({
       const filePath = await api.exportDiagnostics(operationLogs)
       toast.success('诊断信息已导出到桌面', { description: filePath, duration: 6000 })
     } catch (error) {
+      // 导出是写命令：20s 超时后端可能已把文件写到桌面，不能按普通失败误导用户重试
+      if (await handleUnknownWriteOutcome(error, { action: '导出诊断信息' })) return
       toast.error('导出诊断信息失败')
       handleError(error, '导出诊断信息')
     } finally {

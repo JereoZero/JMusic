@@ -7,6 +7,17 @@ import { useBackgroundStore, DEFAULT_HIDDEN_FEATURES } from '../../stores/backgr
 import { useUiStore } from '../../stores/uiStore'
 import { useDialogStore } from '../../stores/dialogStore'
 import { resetSettingsViewCache } from '../settingsViewCache'
+vi.mock('sonner', () => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+}))
+
+import { toast } from 'sonner'
 
 const { mockApi } = vi.hoisted(() => ({
   mockApi: {
@@ -28,6 +39,7 @@ const { mockApi } = vi.hoisted(() => ({
     clearHiddenSongs: vi.fn(),
     clearLogs: vi.fn(),
     getLogsAsText: vi.fn(),
+    exportDiagnostics: vi.fn(),
     // 新增：播放选项 / 系统集成 / 曲库维护
     getPlaybackSettings: vi.fn().mockResolvedValue({
       gapless: true,
@@ -127,6 +139,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     mockApi.getLogs.mockResolvedValue([])
     mockApi.getLogFilePath.mockResolvedValue('/tmp/jlocal.log')
     mockApi.getCoverCacheStats.mockResolvedValue({ fileCount: 12, totalBytes: 3 * 1024 * 1024 })
+    mockApi.exportDiagnostics.mockResolvedValue('/Users/jz/Desktop/jlocal-diagnostics.zip')
     mockApi.getPlaybackSettings.mockResolvedValue({
       gapless: true,
       replay_gain_mode: 'off',
@@ -962,4 +975,47 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(region).toBeInTheDocument()
     expect(region).not.toHaveAttribute('aria-modal')
   })
+
+  it('导出诊断 20s 超时结果未知时提示结果未确认，不按普通失败报错（S1-13）', async () => {
+    const { InvokeTimeoutError } = await import('../../api/modules/types')
+    mockApi.exportDiagnostics.mockRejectedValueOnce(
+      new InvokeTimeoutError('export_diagnostics', 20_000, 'write')
+    )
+    vi.mocked(toast.warning).mockClear()
+    vi.mocked(toast.error).mockClear()
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    const exportBtn = await screen.findByRole('button', { name: /导出诊断/ })
+    fireEvent.click(exportBtn)
+
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith('导出诊断信息结果未确认', {
+        description: '操作可能已生效，请刷新后核对。',
+        duration: 7000,
+      })
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+    // 无论结果如何都结束导出中状态
+    await waitFor(() => expect(exportBtn).not.toBeDisabled())
+  }, 15_000)
+
+  it('导出诊断普通失败仍按失败提示并调用 handleError（S1-13）', async () => {
+    mockApi.exportDiagnostics.mockRejectedValueOnce(new Error('磁盘已满'))
+    vi.mocked(toast.warning).mockClear()
+    vi.mocked(toast.error).mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    const exportBtn = await screen.findByRole('button', { name: /导出诊断/ })
+    fireEvent.click(exportBtn)
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('导出诊断信息失败'))
+    expect(toast.error).toHaveBeenCalledWith('磁盘已满')
+    expect(toast.warning).not.toHaveBeenCalled()
+    await waitFor(() => expect(exportBtn).not.toBeDisabled())
+  }, 15_000)
 })

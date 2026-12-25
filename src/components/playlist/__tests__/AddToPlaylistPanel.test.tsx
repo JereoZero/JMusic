@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '../../../test/utils'
+import { act, render, screen, fireEvent, waitFor } from '../../../test/utils'
 import AddToPlaylistPanel from '../AddToPlaylistPanel'
 import { usePlaylistStore } from '../../../stores/playlistStore'
 import { useLibraryStore } from '../../../stores/libraryStore'
@@ -78,5 +78,63 @@ describe('AddToPlaylistPanel 反馈', () => {
     })
     expect(batchToggleLike).toHaveBeenCalledWith(['/a.mp3', '/b.mp3'], true, { silent: true })
     expect(onClose).toHaveBeenCalled()
+  })
+})
+
+describe('AddToPlaylistPanel 歌单加载门控（S1-15）', () => {
+  const fetchPlaylists = vi.fn()
+
+  beforeEach(() => {
+    fetchPlaylists.mockReset()
+    fetchPlaylists.mockResolvedValue(undefined)
+    usePlaylistStore.setState({
+      playlists: [PLAYLIST],
+      isLoading: false,
+      hasLoaded: false,
+      fetchPlaylists,
+      addSongsToPlaylist: vi.fn(),
+      createPlaylist: vi.fn(),
+    })
+  })
+
+  it('hasLoaded 为 true 时打开及重开面板不再调用 fetchPlaylists', () => {
+    usePlaylistStore.setState({ hasLoaded: true })
+    const first = render(<AddToPlaylistPanel paths={['/a.mp3']} onClose={vi.fn()} />)
+    first.unmount()
+    render(<AddToPlaylistPanel paths={['/a.mp3']} onClose={vi.fn()} />)
+
+    expect(fetchPlaylists).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /通勤/ })).toBeInTheDocument()
+  })
+
+  it('首次进入未加载会拉取；失败保持未加载时重开重试；成功后重开不再请求', async () => {
+    const first = render(<AddToPlaylistPanel paths={['/a.mp3']} onClose={vi.fn()} />)
+    expect(fetchPlaylists).toHaveBeenCalledTimes(1)
+    expect(usePlaylistStore.getState().hasLoaded).toBe(false)
+    first.unmount()
+
+    // 模拟首次失败后的再次打开：这次拉取成功并标记 hasLoaded
+    fetchPlaylists.mockImplementationOnce(() => {
+      usePlaylistStore.setState({ hasLoaded: true })
+      return Promise.resolve()
+    })
+    const second = render(<AddToPlaylistPanel paths={['/a.mp3']} onClose={vi.fn()} />)
+    expect(fetchPlaylists).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(usePlaylistStore.getState().hasLoaded).toBe(true))
+    second.unmount()
+
+    render(<AddToPlaylistPanel paths={['/a.mp3']} onClose={vi.fn()} />)
+    expect(fetchPlaylists).toHaveBeenCalledTimes(2)
+  })
+
+  it('缓存清理（hasLoaded 置回 false）后当前面板自动重新拉取歌单', () => {
+    usePlaylistStore.setState({ hasLoaded: true })
+    render(<AddToPlaylistPanel paths={['/a.mp3']} onClose={vi.fn()} />)
+    expect(fetchPlaylists).not.toHaveBeenCalled()
+
+    act(() => {
+      usePlaylistStore.setState({ hasLoaded: false })
+    })
+    expect(fetchPlaylists).toHaveBeenCalledTimes(1)
   })
 })

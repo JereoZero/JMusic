@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '../../test/utils'
+import { act, render, screen, fireEvent, waitFor } from '../../test/utils'
 import GlobalCommandPalette from '../GlobalCommandPalette'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
@@ -35,6 +35,7 @@ describe('GlobalCommandPalette', () => {
     useLibraryStore.setState({ songs: SONGS, hiddenPaths: new Set(['/music/hidden.mp3']) })
     usePlaylistStore.setState({
       playlists: [{ id: 'p1', name: '通勤歌单', song_count: 3, cover_path: null }],
+      hasLoaded: false,
       fetchPlaylists: vi.fn().mockResolvedValue(undefined),
     })
     useEntityNavStore.setState({ request: null })
@@ -111,6 +112,7 @@ describe('GlobalCommandPalette 焦点约束与热键阻塞（S1-04 / S1-05）', 
     useLibraryStore.setState({ songs: [], hiddenPaths: new Set() })
     usePlaylistStore.setState({
       playlists: [],
+      hasLoaded: false,
       fetchPlaylists: vi.fn().mockResolvedValue(undefined),
     })
     useEntityNavStore.setState({ request: null })
@@ -150,5 +152,60 @@ describe('GlobalCommandPalette 焦点约束与热键阻塞（S1-04 / S1-05）', 
 
     unmount()
     trigger.remove()
+  })
+})
+
+describe('GlobalCommandPalette 歌单加载门控（S1-15）', () => {
+  const fetchPlaylists = vi.fn()
+
+  beforeEach(() => {
+    fetchPlaylists.mockReset()
+    fetchPlaylists.mockResolvedValue(undefined)
+    useLibraryStore.setState({ songs: SONGS, hiddenPaths: new Set() })
+    usePlaylistStore.setState({
+      playlists: [{ id: 'p1', name: '通勤歌单', song_count: 3, cover_path: null }],
+      hasLoaded: false,
+      fetchPlaylists,
+    })
+    useEntityNavStore.setState({ request: null })
+  })
+
+  it('hasLoaded 为 true 时打开、关闭再打开都不调用 fetchPlaylists', () => {
+    usePlaylistStore.setState({ hasLoaded: true })
+    const { rerender } = render(<GlobalCommandPalette open onClose={vi.fn()} />)
+    expect(fetchPlaylists).not.toHaveBeenCalled()
+    rerender(<GlobalCommandPalette open={false} onClose={vi.fn()} />)
+    rerender(<GlobalCommandPalette open onClose={vi.fn()} />)
+    expect(fetchPlaylists).not.toHaveBeenCalled()
+    expect(screen.getByRole('textbox', { name: '全局搜索' })).toBeInTheDocument()
+  })
+
+  it('首次打开未加载会拉取；失败保持未加载时重开重试；成功后重开不再请求', async () => {
+    const { rerender } = render(<GlobalCommandPalette open onClose={vi.fn()} />)
+    expect(fetchPlaylists).toHaveBeenCalledTimes(1)
+    expect(usePlaylistStore.getState().hasLoaded).toBe(false)
+    rerender(<GlobalCommandPalette open={false} onClose={vi.fn()} />)
+
+    fetchPlaylists.mockImplementationOnce(() => {
+      usePlaylistStore.setState({ hasLoaded: true })
+      return Promise.resolve()
+    })
+    rerender(<GlobalCommandPalette open onClose={vi.fn()} />)
+    expect(fetchPlaylists).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(usePlaylistStore.getState().hasLoaded).toBe(true))
+    rerender(<GlobalCommandPalette open={false} onClose={vi.fn()} />)
+    rerender(<GlobalCommandPalette open onClose={vi.fn()} />)
+    expect(fetchPlaylists).toHaveBeenCalledTimes(2)
+  })
+
+  it('缓存清理（hasLoaded 置回 false）后当前面板自动重新拉取歌单', () => {
+    usePlaylistStore.setState({ hasLoaded: true })
+    render(<GlobalCommandPalette open onClose={vi.fn()} />)
+    expect(fetchPlaylists).not.toHaveBeenCalled()
+
+    act(() => {
+      usePlaylistStore.setState({ hasLoaded: false })
+    })
+    expect(fetchPlaylists).toHaveBeenCalledTimes(1)
   })
 })
