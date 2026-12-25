@@ -12,10 +12,12 @@ import { cn } from '../../utils/cn'
 import { getOnPrimary } from '../../config/themes'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
 import {
+  computeLyricTranslationFontSize,
   computeStyle2HeroFontSize,
   computeStyle4HeroLayout,
   FLAT_HERO_VARIANTS,
   getHeroCharScale,
+  getLyricTranslationClampLines,
   getWildCharScale,
   WILD_HERO_VARIANTS,
 } from '../../utils/lyricsLayout'
@@ -196,7 +198,13 @@ function LyricsPane({
         data-lyrics-scroll=""
         className={cn(
           'flex-1 min-h-0 overflow-hidden relative',
-          fxStyle ? 'px-3' : winStyle ? 'px-0' : immersive ? 'px-[4.5vw]' : 'px-8'
+          fxStyle
+            ? 'px-2 sm:px-3'
+            : winStyle
+              ? 'px-0'
+              : immersive
+                ? 'px-4 sm:px-[4.5vw]'
+                : 'px-4 sm:px-8'
         )}
         onWheel={handleWheel}
       >
@@ -258,11 +266,11 @@ function LyricsPane({
               style={{ willChange: 'transform' }}
               className={
                 wildStyle
-                  ? 'pl-8 pr-20 py-6 text-center'
+                  ? 'px-4 py-6 text-center sm:pl-8 sm:pr-20'
                   : winStyle
                     ? fxStyle
-                      ? 'pl-5 pr-14 pt-8 pb-6 text-left'
-                      : 'pl-8 pr-16 py-10 text-center'
+                      ? 'pl-3 pr-6 pt-6 pb-6 text-left sm:pl-5 sm:pr-14 sm:pt-8'
+                      : 'px-4 py-8 text-center sm:pl-8 sm:pr-16 sm:py-10'
                     : immersive
                       ? 'py-24 text-center'
                       : 'py-32 text-center'
@@ -271,6 +279,17 @@ function LyricsPane({
               {lyricLines.map((line, index) => {
                 const isCurrent = index === heroIndex
                 const isPast = index < heroIndex
+                const translationClampLines = line.translation
+                  ? getLyricTranslationClampLines(
+                      line.translation,
+                      style2Viewport.width,
+                      isCurrent ? 'hero' : 'idle'
+                    )
+                  : 0
+                const translationClampedClass =
+                  translationClampLines > 0 ? 'lyrics-translation-clamped' : undefined
+                const translationClampAttr = translationClampLines || undefined
+                const translationTitle = translationClampLines > 0 ? line.translation : undefined
 
                 // 样式3：平面特效，正在播放的歌词是绝对核心；下方保留 7 句上下文填满舞台空白
                 if (fxStyle) {
@@ -341,8 +360,19 @@ function LyricsPane({
                           </span>
                           {line.translation && (
                             <span
-                              className="relative z-10 mt-3 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/72"
-                              style={{ fontSize: Math.max(14, Math.round(heroSize * 0.24)) }}
+                              title={translationTitle}
+                              data-clamp-lines={translationClampAttr}
+                              className={cn(
+                                'lyrics-translation relative z-10 mt-3 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/72',
+                                translationClampedClass
+                              )}
+                              style={{
+                                fontSize: computeLyricTranslationFontSize(
+                                  heroSize,
+                                  style2Viewport.width,
+                                  0.24
+                                ),
+                              }}
                             >
                               {line.translation}
                             </span>
@@ -386,7 +416,12 @@ function LyricsPane({
                             </span>
                             {line.translation && (
                               <span
-                                className="mt-0.5 inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-snug text-white/50"
+                                title={translationTitle}
+                                data-clamp-lines={translationClampAttr}
+                                className={cn(
+                                  'lyrics-translation mt-0.5 inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-snug text-white/50',
+                                  translationClampedClass
+                                )}
                                 style={{ fontSize: '0.55em' }}
                               >
                                 {line.translation}
@@ -444,7 +479,7 @@ function LyricsPane({
                                 '--hero-rotate': `${wildVariant.rotate}deg`,
                                 // 双重约束：既按行数控制宽度，也绝不超过视口两侧留白，避免旋转后右侧出界
                                 maxWidth: heroLayout
-                                  ? `min(${heroLayout.maxWidthEm}em, calc(100vw - 9rem))`
+                                  ? `min(${heroLayout.maxWidthEm}em, calc(100vw - 2.5rem))`
                                   : undefined,
                               } as CSSProperties
                             }
@@ -494,8 +529,19 @@ function LyricsPane({
                           </span>
                           {line.translation && (
                             <span
-                              className="relative z-10 mt-2 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/72"
-                              style={{ fontSize: Math.max(14, Math.round(heroSize * 0.26)) }}
+                              title={translationTitle}
+                              data-clamp-lines={translationClampAttr}
+                              className={cn(
+                                'lyrics-translation relative z-10 mt-2 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/72',
+                                translationClampedClass
+                              )}
+                              style={{
+                                fontSize: computeLyricTranslationFontSize(
+                                  heroSize,
+                                  style2Viewport.width,
+                                  0.26
+                                ),
+                              }}
                             >
                               {line.translation}
                             </span>
@@ -515,7 +561,12 @@ function LyricsPane({
                           </span>
                           {line.translation && (
                             <span
-                              className="inline-block max-w-full whitespace-pre-wrap break-normal text-center font-normal leading-snug tracking-normal text-white/45"
+                              title={translationTitle}
+                              data-clamp-lines={translationClampAttr}
+                              className={cn(
+                                'lyrics-translation inline-block max-w-full whitespace-pre-wrap break-words text-center font-normal leading-snug tracking-normal text-white/45',
+                                translationClampedClass
+                              )}
                               style={{ fontSize: '0.62em' }}
                             >
                               {line.translation}
@@ -528,7 +579,8 @@ function LyricsPane({
                 }
 
                 // 样式2：全屏平面歌词。当前句按字数与可用空间自适应超大字号 + 逐字大小微扰；
-                // 其余显示前 3 句 + 后 5 句，弱化颜色突出当前句，并给当前句下方留出呼吸间距
+                // 为保证滚轮手滚全曲与点击任意行，这里与样式3/4一样全量渲染所有行（不启用 VisibleRange 裁剪），
+                // 其余行只弱化颜色突出当前句，并给当前句下方留出呼吸间距
                 if (variant === 'windows') {
                   const idleSize = Math.max(14, Math.round(lyricFontSize * 0.72))
                   const flatVariant = FLAT_HERO_VARIANTS[index % FLAT_HERO_VARIANTS.length]
@@ -605,8 +657,19 @@ function LyricsPane({
                           </span>
                           {line.translation && (
                             <span
-                              className="relative z-10 mt-2.5 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/72"
-                              style={{ fontSize: Math.max(13, Math.round(heroSize * 0.25)) }}
+                              title={translationTitle}
+                              data-clamp-lines={translationClampAttr}
+                              className={cn(
+                                'lyrics-translation relative z-10 mt-2.5 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/72',
+                                translationClampedClass
+                              )}
+                              style={{
+                                fontSize: computeLyricTranslationFontSize(
+                                  heroSize,
+                                  style2Viewport.width,
+                                  0.25
+                                ),
+                              }}
                             >
                               {line.translation}
                             </span>
@@ -626,7 +689,12 @@ function LyricsPane({
                           </span>
                           {line.translation && (
                             <span
-                              className="inline-block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/50"
+                              title={translationTitle}
+                              data-clamp-lines={translationClampAttr}
+                              className={cn(
+                                'lyrics-translation inline-block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/50',
+                                translationClampedClass
+                              )}
                               style={{ fontSize: '0.62em' }}
                             >
                               {line.translation}
@@ -640,6 +708,11 @@ function LyricsPane({
 
                 // C1 修复：motion.div 改 div + CSS transition，避免长歌词每个 motion 注册订阅
                 // H14 修复：移除 filter: blur，仅保留 opacity 渐变，减少 GPU 合成层
+                const lineFontSize = Math.round(
+                  lyricFontSize *
+                    (isCurrent ? (immersive ? CURRENT_LINE_SCALE : NORMAL_CURRENT_LINE_SCALE) : 1) *
+                    (immersive ? 1.14 : 1)
+                )
                 return (
                   <div
                     key={`${line.time}-${index}`}
@@ -650,19 +723,11 @@ function LyricsPane({
                     data-no-drag
                     className={cn(
                       'relative mb-1 py-1.5 cursor-pointer group',
-                      // 沉浸模式左右留出内边距，当前胶囊 scale 放大后边框不会被视口裁掉
-                      immersive ? 'px-7' : 'px-2'
+                      // 沉浸模式左右留出内边距，当前胶囊 scale 放大后边框不会被视口裁掉；窄窗口收窄
+                      immersive ? 'px-3 sm:px-7' : 'px-2'
                     )}
                     style={{
-                      fontSize: Math.round(
-                        lyricFontSize *
-                          (isCurrent
-                            ? immersive
-                              ? CURRENT_LINE_SCALE
-                              : NORMAL_CURRENT_LINE_SCALE
-                            : 1) *
-                          (immersive ? 1.14 : 1)
-                      ),
+                      fontSize: lineFontSize,
                     }}
                   >
                     {/* 高亮胶囊贴合歌词文字宽度，而不是整行铺满；文字太长时仍会自动换行 */}
@@ -704,8 +769,10 @@ function LyricsPane({
                         <span>{line.text}</span>
                         {line.translation && (
                           <span
+                            title={translationTitle}
+                            data-clamp-lines={translationClampAttr}
                             className={cn(
-                              'mt-1 max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal',
+                              'lyrics-translation mt-1 max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal',
                               immersive
                                 ? isCurrent
                                   ? 'text-white/75'
@@ -714,9 +781,16 @@ function LyricsPane({
                                     : 'text-white/55'
                                 : isCurrent
                                   ? 'text-zinc-400'
-                                  : 'text-zinc-500/80'
+                                  : 'text-zinc-500/80',
+                              translationClampedClass
                             )}
-                            style={{ fontSize: '0.58em' }}
+                            style={{
+                              fontSize: computeLyricTranslationFontSize(
+                                lineFontSize,
+                                style2Viewport.width,
+                                0.58
+                              ),
+                            }}
                           >
                             {line.translation}
                           </span>

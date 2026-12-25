@@ -109,6 +109,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     setFocusLineIndex: lines.setFocusLineIndex,
     setFocusLocked: lines.setFocusLocked,
     lyricLines: lines.lyricLines,
+    lyricsRevision: lines.lyricsRevision,
     lineIndex: lines.lineIndex,
     lyricOffsetMs: lines.lyricOffsetMs,
     immersiveStyleRef,

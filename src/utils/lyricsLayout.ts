@@ -116,7 +116,11 @@ export const STYLE2_NEXT_LINES = 5
 /** 样式2 尚无当前行（未开始播放 / 首句时间戳之前）时的初始同屏行数 */
 export const STYLE2_IDLE_LINES = 12
 
-/** 样式2 只渲染当前句附近的有限行，避免整首歌词参与布局 */
+/**
+ * 样式2 的「焦点附近窗口」定义（前 3 句 + 当前句 + 后 5 句）。
+ * 说明：当前 LyricsPane 为支持滚轮手滚全曲与点击任意行，样式 2/3/4 均全量渲染所有行，
+ * 本函数未被运行时消费；保留用于窗口语义/测试基准，未来若做虚拟列表须保证全行可达。
+ */
 export function getStyle2VisibleRange(
   lineIndex: number,
   total: number
@@ -135,7 +139,10 @@ export const STYLE3_NEXT_LINES = 7
 /** 样式3 初始无当前行时的同屏行数 */
 export const STYLE3_IDLE_LINES = 8
 
-/** 样式3 只渲染当前句附近的有限行，把高度尽量留给正在播放的歌词 */
+/**
+ * 样式3 的「焦点附近窗口」定义（上一句 + 当前句 + 后 7 句）。
+ * 说明：当前未启用窗口裁剪，样式 2/3/4 全量渲染以保留手滚全行浏览，见 LyricsPane。
+ */
 export function getStyle3VisibleRange(
   lineIndex: number,
   total: number
@@ -148,11 +155,18 @@ export function getStyle3VisibleRange(
   }
 }
 
-/** 样式4（狂野平面）比样式2更聚焦：只保留前 1 句 + 当前句 + 后 2 句 */
+/**
+ * 样式4（狂野平面）比样式2更聚焦：不保留上一句，只保留当前句 + 后 2 句。
+ * 同 getStyle4VisibleRange 当前仅作为窗口语义/测试基准，运行时未做裁剪。
+ */
 export const STYLE4_PREV_LINES = 0
 export const STYLE4_NEXT_LINES = 2
 export const STYLE4_IDLE_LINES = 6
 
+/**
+ * 样式4 的焦点窗口范围（当前句 + 后 2 句）。
+ * 说明：当前未启用窗口裁剪，样式 2/3/4 全量渲染所有行以支持手滚全曲与点击任意行。
+ */
 export function getStyle4VisibleRange(
   lineIndex: number,
   total: number
@@ -163,6 +177,59 @@ export function getStyle4VisibleRange(
     start: Math.max(0, lineIndex - STYLE4_PREV_LINES),
     end: Math.min(total - 1, lineIndex + STYLE4_NEXT_LINES),
   }
+}
+
+/** 翻译行字号上下限（px）：窄窗口按视口宽度收缩，避免挤压主歌词行 */
+export const LYRIC_TRANSLATION_FONT_MIN = 12
+export const LYRIC_TRANSLATION_FONT_MAX = 28
+/** 低于该视口宽度（px）视为窄窗口：翻译行限制行数并省略，hover title 保留全文 */
+export const LYRIC_TRANSLATION_NARROW_WIDTH = 720
+/** 当前句翻译最多 3 行、上下文翻译最多 2 行 */
+export const LYRIC_TRANSLATION_HERO_MAX_LINES = 3
+export const LYRIC_TRANSLATION_IDLE_MAX_LINES = 2
+const LYRIC_TRANSLATION_HERO_LONG_CHARS = 72
+const LYRIC_TRANSLATION_IDLE_LONG_CHARS = 48
+
+/**
+ * 计算翻译行字号：随主歌词字号按比例缩放，并受 [12, 28]px 与视口宽度（约 3.2vw）三重约束。
+ * viewportWidth <= 0 时（如尚未测量/测试默认）不启用宽度上限，只保留固定上下限。
+ */
+export function computeLyricTranslationFontSize(
+  baseFontSize: number,
+  viewportWidth: number,
+  ratio: number
+): number {
+  const scaled = Math.round(baseFontSize * ratio)
+  const widthCap =
+    viewportWidth > 0
+      ? Math.max(LYRIC_TRANSLATION_FONT_MIN, Math.floor(viewportWidth * 0.032))
+      : LYRIC_TRANSLATION_FONT_MAX
+  return Math.max(
+    LYRIC_TRANSLATION_FONT_MIN,
+    Math.min(scaled, LYRIC_TRANSLATION_FONT_MAX, widthCap)
+  )
+}
+
+/**
+ * 返回翻译行应截断到的行数；0 表示完整展示（仅普通换行）。
+ * 触发条件：窄窗口（<720px）、超长文本（当前句 >72 字符 / 上下文 >48 字符）或显式换行超限。
+ */
+export function getLyricTranslationClampLines(
+  text: string,
+  viewportWidth: number,
+  role: 'hero' | 'idle'
+): number {
+  const compact = text.replace(/\s+/g, ' ').trim()
+  if (!compact) return 0
+  const explicitLines = text.split(/\r\n|\n|\r/).filter((line) => line.trim().length > 0).length
+  const maxLines =
+    role === 'hero' ? LYRIC_TRANSLATION_HERO_MAX_LINES : LYRIC_TRANSLATION_IDLE_MAX_LINES
+  const longChars =
+    role === 'hero' ? LYRIC_TRANSLATION_HERO_LONG_CHARS : LYRIC_TRANSLATION_IDLE_LONG_CHARS
+  const narrow = viewportWidth > 0 && viewportWidth < LYRIC_TRANSLATION_NARROW_WIDTH
+  const tooLong = Array.from(compact).length > longChars
+  if (!narrow && !tooLong && explicitLines <= maxLines) return 0
+  return maxLines
 }
 
 export interface WildHeroVariant {

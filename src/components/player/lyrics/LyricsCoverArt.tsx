@@ -23,6 +23,7 @@ export default function LyricsCoverArt({
   if (coverSrc) {
     return (
       <CrossfadeImage
+        data-lyrics-cover-art="image"
         src={coverDataUrl(coverSrc) ?? ''}
         alt={title}
         className={imageClassName}
@@ -31,7 +32,10 @@ export default function LyricsCoverArt({
     )
   }
   return (
-    <div className="flex h-full w-full items-center justify-center">
+    <div
+      data-lyrics-cover-art="placeholder"
+      className="flex h-full w-full items-center justify-center"
+    >
       <svg
         className={placeholderIconClassName ?? 'w-20 h-20 text-white/20'}
         fill="currentColor"

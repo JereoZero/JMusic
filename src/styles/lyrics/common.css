@@ -336,3 +336,28 @@
 [data-lyrics-scrolling='true'] .lyrics-fx-ghost-b {
   animation-play-state: paused;
 }
+
+/* 歌词翻译行：长英文 / URL 可在任意位置断行，避免窄窗口下把行盒撑宽溢出 */
+.lyrics-translation {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* 窄窗口或超长翻译：当前句最多 3 行、上下文最多 2 行，超出省略；完整原文保留在 title */
+.lyrics-translation-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.lyrics-translation-clamped[data-clamp-lines='2'] {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.lyrics-translation-clamped[data-clamp-lines='3'] {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}

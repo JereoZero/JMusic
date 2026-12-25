@@ -1,11 +1,12 @@
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { coverDataUrl } from '../../utils/coverImage'
-import { Pause, Play } from 'lucide-react'
 import { colord } from 'colord'
 import { cn } from '../../utils/cn'
 import { formatDuration } from '../../utils/format'
 import CrossfadeImage from '../CrossfadeImage'
 import LyricsDockControls from './lyrics/LyricsDockControls'
+import LyricsCoverArt from './lyrics/LyricsCoverArt'
+import LyricsCoverHoverBadge from './lyrics/LyricsCoverHoverBadge'
 
 export interface LyricsClassicImmersiveProps {
   accent: string
@@ -315,24 +316,12 @@ export default function LyricsClassicImmersive({
                     'transform 640ms cubic-bezier(0.22, 1.6, 0.36, 1), box-shadow 560ms cubic-bezier(0.22, 1, 0.36, 1), filter 460ms cubic-bezier(0.25, 1, 0.3, 1)',
                 }}
               >
-                {coverSrc ? (
-                  <CrossfadeImage
-                    src={coverDataUrl(coverSrc) ?? ''}
-                    alt={title}
-                    className="absolute inset-0 h-full w-full object-cover"
-                    draggable={false}
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center">
-                    <svg
-                      className="w-20 h-20 text-white/20"
-                      fill="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                    </svg>
-                  </div>
-                )}
+                <LyricsCoverArt
+                  coverSrc={coverSrc}
+                  title={title}
+                  imageClassName="absolute inset-0 h-full w-full object-cover"
+                  placeholderIconClassName="w-20 h-20 text-white/20"
+                />
                 {/* 玻璃白高光 + 缓慢扫过的细光带（transform / opacity） */}
                 <span
                   aria-hidden="true"
@@ -347,22 +336,7 @@ export default function LyricsClassicImmersive({
                   className="pointer-events-none absolute inset-0 rounded-[36px] shadow-[inset_0_1px_0_rgba(255,255,255,0.55),inset_0_0_0_1px_rgba(255,255,255,0.16)]"
                 />
                 {/* 悬停 / 键盘聚焦时浮出播放/暂停图标 */}
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'pointer-events-none absolute inset-0 flex items-center justify-center',
-                    'bg-black/25 opacity-0 transition-opacity duration-300 ease-out',
-                    'group-hover:opacity-100 group-focus-visible:opacity-100'
-                  )}
-                >
-                  <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white shadow-lg backdrop-blur-md">
-                    {isPaused ? (
-                      <Play size={24} fill="currentColor" className="ml-0.5" />
-                    ) : (
-                      <Pause size={24} />
-                    )}
-                  </span>
-                </span>
+                <LyricsCoverHoverBadge isPaused={isPaused} iconSize={24} />
               </button>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  computeLyricTranslationFontSize,
   computeLyricsViewportAnchor,
   computeStyle2HeroFontSize,
   computeStyle4HeroFontSize,
@@ -7,11 +8,15 @@ import {
   estimateLyricUnits,
   FLAT_HERO_VARIANTS,
   getHeroCharScale,
+  getLyricTranslationClampLines,
   getStyle2VisibleRange,
   getStyle3VisibleRange,
   getStyle4VisibleRange,
   getWildCharScale,
   isWinLyricsStyle,
+  LYRIC_TRANSLATION_FONT_MAX,
+  LYRIC_TRANSLATION_FONT_MIN,
+  LYRIC_TRANSLATION_NARROW_WIDTH,
   STYLE2_HERO_FONT_MAX,
   STYLE2_HERO_FONT_MIN,
   STYLE2_IDLE_LINES,
@@ -180,5 +185,44 @@ describe('样式3 / 样式4 聚焦布局', () => {
     }
     expect(new Set(scales).size).toBeGreaterThan(1)
     expect(getWildCharScale(' ', 1, 0)).toBe(1)
+  })
+})
+
+describe('翻译行字号与截断策略（S3-06）', () => {
+  it('翻译字号随主行比例缩放，受 12–28px 与视口宽度上限约束', () => {
+    expect(LYRIC_TRANSLATION_FONT_MIN).toBe(12)
+    expect(LYRIC_TRANSLATION_FONT_MAX).toBe(28)
+    expect(LYRIC_TRANSLATION_NARROW_WIDTH).toBe(720)
+    // 窄窗口 360px：3.2vw≈11.5 → 下限 12px
+    expect(computeLyricTranslationFontSize(132, 360, 0.25)).toBe(12)
+    expect(computeLyricTranslationFontSize(220, 360, 0.25)).toBe(12)
+    // 500px：上限 16px，阻止超大主句把翻译撑大
+    expect(computeLyricTranslationFontSize(132, 500, 0.25)).toBe(16)
+    // 宽窗口 1200px：按比例后受 28px 上限约束
+    expect(computeLyricTranslationFontSize(132, 1200, 0.25)).toBe(28)
+    expect(computeLyricTranslationFontSize(40, 1200, 0.58)).toBe(23)
+    // 未测量（0）时不启用宽度上限，仍保证下限与上限
+    expect(computeLyricTranslationFontSize(132, 0, 0.25)).toBe(28)
+    expect(computeLyricTranslationFontSize(10, 0, 0.25)).toBe(12)
+  })
+
+  it('窄窗口、超长文本或显式多行超限时截断（主句 3 行 / 上下文 2 行），否则完整展示', () => {
+    const short = '翻译一句'
+    // 宽窗口 + 短文本 → 不截断，支持完整换行
+    expect(getLyricTranslationClampLines(short, 1200, 'hero')).toBe(0)
+    expect(getLyricTranslationClampLines(short, 1200, 'idle')).toBe(0)
+    // 窄窗口 → 当前句 3 行、上下文 2 行
+    expect(getLyricTranslationClampLines(short, 360, 'hero')).toBe(3)
+    expect(getLyricTranslationClampLines(short, 360, 'idle')).toBe(2)
+    // 宽窗口 + 超长单行文本
+    expect(getLyricTranslationClampLines('长'.repeat(73), 1200, 'hero')).toBe(3)
+    expect(getLyricTranslationClampLines('长'.repeat(49), 1200, 'idle')).toBe(2)
+    expect(getLyricTranslationClampLines('长'.repeat(72), 1200, 'hero')).toBe(0)
+    // 显式多行：当前句 4 行截断、3 行不截断；上下文 3 行截断
+    expect(getLyricTranslationClampLines('一\n二\n三', 1200, 'hero')).toBe(0)
+    expect(getLyricTranslationClampLines('一\n二\n三\n四', 1200, 'hero')).toBe(3)
+    expect(getLyricTranslationClampLines('一\n二\n三', 1200, 'idle')).toBe(2)
+    // 空文本不截断
+    expect(getLyricTranslationClampLines('   ', 360, 'hero')).toBe(0)
   })
 })
