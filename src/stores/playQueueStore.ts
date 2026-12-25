@@ -153,12 +153,21 @@ function genQueueItemId(): string {
   return `q${queueItemCounter}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+/** 队列条目的稳定指纹：恢复/重建 Song 引用后仍能认出同一首歌（含同 path 不同元数据的极端场景） */
+function queueEntryFingerprint(song: Song): string {
+  return [song.path, song.title, song.artist, song.album, song.duration]
+    .map((part) => String(part))
+    .join('\u0000')
+}
+
 /**
  * 对齐 queue / originalQueue 两侧条目 id：
- * - 已有且未重复的 id 保留（本 store 自身的编辑在两数组间保持同一 id）；
- * - 缺失/越界/重复则生成新 id；
- * - 同索引为同一对象引用（镜像队列）时两侧复用同一 id，保证两数组条目可对应，
- *   兼容外部直接 setState（测试、playerStore 恢复/同步）只写 queue/originalQueue、未带 id 的场景。
+ * - 已有且未重复、且仍指向同一条目的 id 保留（本 store 自身的编辑与持久化恢复保持身份）；
+ * - 缺失/越界/重复/指纹不匹配时，按稳定指纹（path + 标题/歌手/专辑/时长）优先配对，
+ *   同索引命中优先、其次按指纹找未认领的队列条目；重复项按未认领次数一一配对；
+ * - 仍无法配对（异常增删/跨队列孤条目）才生成新 id；
+ * - 兼容外部直接 setState（测试、playerStore 恢复/同步）只写 queue/originalQueue、未带 id 的场景，
+ *   包括两数组 Song 引用已重建且顺序不同（洗牌后恢复）的重复项。
  */
 function reconcileQueueIds(
   queueSongs: Song[],
@@ -169,7 +178,7 @@ function reconcileQueueIds(
   const usedQ = new Set<string>()
   const usedO = new Set<string>()
   const qOut: string[] = []
-  const oOut: string[] = []
+  const oOut: string[] = new Array<string>(originalSongs.length)
 
   for (let i = 0; i < queueSongs.length; i++) {
     const existing = queueIds?.[i]
@@ -181,20 +190,75 @@ function reconcileQueueIds(
     qOut.push(id)
   }
 
+  const queueFingerprints = queueSongs.map(queueEntryFingerprint)
+  const queueIndexById = new Map<string, number>()
+  const queueIndicesByFingerprint = new Map<string, number[]>()
+  qOut.forEach((id, i) => {
+    if (!queueIndexById.has(id)) queueIndexById.set(id, i)
+    const fingerprint = queueFingerprints[i]
+    const indices = queueIndicesByFingerprint.get(fingerprint)
+    if (indices) indices.push(i)
+    else queueIndicesByFingerprint.set(fingerprint, [i])
+  })
+  const claimedQueueIndex = new Set<number>()
+  const pendingOriginal: Array<{ index: number; fallbackId?: string }> = []
+
+  // 第一轮：保留 original 侧已有且与队列条目指纹一致的 id（完整持久化快照走这里）
   for (let i = 0; i < originalSongs.length; i++) {
-    let id: string
-    if (originalSongs[i] === queueSongs[i]) {
-      // 镜像队列：与队列侧同一对象引用，复用共享 id
-      id = qOut[i]
-    } else {
-      const existing = originalIds?.[i]
-      id =
-        typeof existing === 'string' && existing.length > 0 && !usedO.has(existing)
-          ? existing
-          : genQueueItemId()
+    const existing = originalIds?.[i]
+    if (typeof existing !== 'string' || existing.length === 0 || usedO.has(existing)) {
+      pendingOriginal.push({ index: i })
+      continue
     }
+    const qi = queueIndexById.get(existing)
+    if (
+      qi !== undefined &&
+      queueFingerprints[qi] === queueEntryFingerprint(originalSongs[i]) &&
+      !claimedQueueIndex.has(qi)
+    ) {
+      oOut[i] = existing
+      usedO.add(existing)
+      claimedQueueIndex.add(qi)
+      continue
+    }
+    // 队列无此 id、id 指向的条目指纹不符或重复认领：交给指纹配对；仍未配对时再退回原 id
+    pendingOriginal.push({ index: i, fallbackId: existing })
+  }
+
+  // 第二轮：缺失/失效 id 按稳定指纹配对未认领队列条目，配对不到才退回孤条目 id 或生成新 id
+  for (const { index: i, fallbackId } of pendingOriginal) {
+    const fingerprint = queueEntryFingerprint(originalSongs[i])
+    let matchedIndex = -1
+    if (
+      i < queueSongs.length &&
+      !claimedQueueIndex.has(i) &&
+      queueFingerprints[i] === fingerprint
+    ) {
+      matchedIndex = i
+    } else {
+      const candidates = queueIndicesByFingerprint.get(fingerprint)
+      if (candidates) {
+        matchedIndex = candidates.find((idx) => !claimedQueueIndex.has(idx)) ?? -1
+      }
+    }
+    if (matchedIndex >= 0) {
+      const id = qOut[matchedIndex]
+      if (!usedO.has(id)) {
+        claimedQueueIndex.add(matchedIndex)
+        oOut[i] = id
+        usedO.add(id)
+        continue
+      }
+    }
+    if (fallbackId && !usedO.has(fallbackId)) {
+      oOut[i] = fallbackId
+      usedO.add(fallbackId)
+      continue
+    }
+    let id = genQueueItemId()
+    while (usedQ.has(id) || usedO.has(id)) id = genQueueItemId()
+    oOut[i] = id
     usedO.add(id)
-    oOut.push(id)
   }
 
   return { queueIds: qOut, originalIds: oOut }

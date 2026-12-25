@@ -814,6 +814,59 @@ describe('playerStore - 队列优先、快照恢复与重排', () => {
     expect(usePlayerStore.getState().isPlaying).toBe(false)
   })
 
+  it('restoreLastSong 重建持久化队列时保留重复项/洗牌后的条目 id，缺失歌曲与其 id 同步丢弃', async () => {
+    const a = createMockSong({ id: 'a', title: 'A', path: '/music/a.mp3' })
+    const dup = createMockSong({ id: 'dup', title: 'Dup', path: '/music/dup.mp3' })
+    const b = createMockSong({ id: 'b', title: 'B', path: '/music/b.mp3' })
+    const missing = createMockSong({ id: 'missing', title: 'Missing', path: '/music/missing.mp3' })
+    // 曲库返回的是全新 Song 引用（按 path 重建），且不含已移除的 missing
+    mockApi.getSongs.mockResolvedValue([{ ...a }, { ...b }, { ...dup }])
+    usePlayQueueStore.setState({
+      queue: [dup, missing, b, a, dup],
+      originalQueue: [a, dup, missing, dup, b],
+      queueIds: ['q-dup1', 'q-missing', 'q-b', 'q-a', 'q-dup2'],
+      originalQueueIds: ['q-a', 'q-dup1', 'q-missing', 'q-dup2', 'q-b'],
+      currentIndex: 2,
+      queueSource: 'album',
+      queueSourceKey: '周杰伦|叶惠美',
+      lastSongPath: b.path,
+    })
+
+    await usePlayerStore.getState().restoreLastSong()
+
+    const q = usePlayQueueStore.getState()
+    expect(q.queue.map((s) => s.path)).toEqual([
+      '/music/dup.mp3',
+      '/music/b.mp3',
+      '/music/a.mp3',
+      '/music/dup.mp3',
+    ])
+    expect(q.queueIds).toEqual(['q-dup1', 'q-b', 'q-a', 'q-dup2'])
+    expect(q.originalQueue.map((s) => s.path)).toEqual([
+      '/music/a.mp3',
+      '/music/dup.mp3',
+      '/music/dup.mp3',
+      '/music/b.mp3',
+    ])
+    expect(q.originalQueueIds).toEqual(['q-a', 'q-dup1', 'q-dup2', 'q-b'])
+    expect(q.currentIndex).toBe(1)
+    expect(q.queueSource).toBe('album')
+    expect(q.queueSourceKey).toBe('周杰伦|叶惠美')
+    expect(usePlayerStore.getState().currentSong?.path).toBe('/music/b.mp3')
+    expect(mockApi.playSong).not.toHaveBeenCalled()
+
+    // 删除队列第一个重复项：originalQueue 按 id 只删除对应的 q-dup1，保留另一个重复项
+    usePlayQueueStore.getState().removeFromQueue(0)
+    const after = usePlayQueueStore.getState()
+    expect(after.queueIds).toEqual(['q-b', 'q-a', 'q-dup2'])
+    expect(after.originalQueueIds).toEqual(['q-a', 'q-dup2', 'q-b'])
+    expect(after.originalQueue.map((s) => s.path)).toEqual([
+      '/music/a.mp3',
+      '/music/dup.mp3',
+      '/music/b.mp3',
+    ])
+  })
+
   it('顺序模式下列表重新排序后，点击同一批歌曲会同步最新队列顺序', async () => {
     const songs = makeQueue(3)
     await usePlayerStore.getState().playSong(songs[0], songs, 'local')

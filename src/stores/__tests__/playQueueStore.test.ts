@@ -736,4 +736,58 @@ describe('playQueueStore - 同 path 重复条目身份', () => {
     expect(paths(state.originalQueue)).toEqual(paths(state.queue))
     expect(state.currentIndex).toBe(1)
   })
+
+  it('快照恢复时 Song 引用已重建且缺失 queueIds：按稳定指纹对齐洗牌重复项身份', () => {
+    const a = aSong()
+    const b = bSong()
+    const originalOrder = [a, dupSong(), dupSong(), b]
+    const queueOrder = [dupSong(), b, a, dupSong()]
+    const cloneSongs = (list: Song[]) => JSON.parse(JSON.stringify(list)) as Song[]
+
+    usePlayQueueStore.getState().restoreQueueSnapshot({
+      queue: cloneSongs(queueOrder),
+      originalQueue: cloneSongs(originalOrder),
+      currentIndex: 1,
+      queueSource: 'local',
+      queueSourceKey: null,
+      lastSongPath: '/music/b.mp3',
+    })
+
+    let state = usePlayQueueStore.getState()
+    expect(new Set(state.queueIds).size).toBe(state.queue.length)
+    expect(new Set(state.originalQueueIds).size).toBe(state.originalQueue.length)
+    expect([...state.queueIds].sort()).toEqual([...state.originalQueueIds].sort())
+    const dupIds = state.queueIds.filter((_, i) => state.queue[i].path === '/music/dup.mp3')
+    expect(dupIds).toHaveLength(2)
+    expect(dupIds.every((id) => state.originalQueueIds.includes(id))).toBe(true)
+
+    // 删除队列第一个重复项：只应删掉 originalQueue 中对应 id 的一个重复项
+    usePlayQueueStore.getState().removeFromQueue(0)
+    state = usePlayQueueStore.getState()
+    expect(countPath(state.queue, '/music/dup.mp3')).toBe(1)
+    expect(countPath(state.originalQueue, '/music/dup.mp3')).toBe(1)
+    expect(paths(state.queue)).toEqual(['/music/b.mp3', '/music/a.mp3', '/music/dup.mp3'])
+    expect(paths(state.originalQueue)).toEqual(['/music/a.mp3', '/music/dup.mp3', '/music/b.mp3'])
+    expect(state.queueIds).toHaveLength(3)
+    expect(state.originalQueueIds).toHaveLength(3)
+    expect(new Set(state.queueIds)).toEqual(new Set(state.originalQueueIds))
+  })
+
+  it('极端不一致队列（队列重复项更多、原始队列含孤条目）仍生成唯一且不冲突的 id', () => {
+    const cloneSongs = (list: Song[]) => JSON.parse(JSON.stringify(list)) as Song[]
+    usePlayQueueStore.getState().restoreQueueSnapshot({
+      queue: cloneSongs([dupSong(), dupSong(), dupSong(), aSong()]),
+      originalQueue: cloneSongs([dupSong(), bSong()]),
+      currentIndex: 0,
+      queueSource: 'local',
+      queueSourceKey: null,
+      lastSongPath: null,
+    })
+    const state = usePlayQueueStore.getState()
+    expect(state.queueIds.every((id) => id.length > 0)).toBe(true)
+    expect(new Set(state.queueIds).size).toBe(4)
+    expect(new Set(state.originalQueueIds).size).toBe(2)
+    // 仅有一个重复项能与原始队列里的同指纹条目共享 id；孤条目与多余重复项各自独立
+    expect(state.queueIds.filter((id) => state.originalQueueIds.includes(id))).toHaveLength(1)
+  })
 })
