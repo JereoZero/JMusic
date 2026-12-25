@@ -1296,11 +1296,9 @@ mod tests {
 
         // 模拟扫描/批量补封面：同一批写入多张新封面时，DB 引用快照还是上一轮，
         // 此时保存链路不能立即按预算淘汰，否则前面的新封面会被当孤儿删掉。
-        let saved_a =
-            save_cover_for_song_in_dir(dir.path(), "/music/a.mp3", &vec![1u8; 100]).unwrap();
-        let saved_b =
-            save_cover_for_song_in_dir(dir.path(), "/music/b.mp3", &vec![2u8; 100]).unwrap();
-        let saved_shared = save_shared_cover_in_dir(dir.path(), &vec![3u8; 100]).unwrap();
+        let saved_a = save_cover_for_song_in_dir(dir.path(), "/music/a.mp3", &[1u8; 100]).unwrap();
+        let saved_b = save_cover_for_song_in_dir(dir.path(), "/music/b.mp3", &[2u8; 100]).unwrap();
+        let saved_shared = save_shared_cover_in_dir(dir.path(), &[3u8; 100]).unwrap();
         let new_names: Vec<String> = [saved_a.clone(), saved_b.clone(), saved_shared.clone()]
             .iter()
             .map(|token| token.strip_prefix(COVER_TOKEN_PREFIX).unwrap().to_string())

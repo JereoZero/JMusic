@@ -298,14 +298,6 @@ impl PlayIntent {
         }
     }
 
-    fn generation(&self) -> u64 {
-        self.packed.load(Ordering::Acquire) >> GENERATION_SHIFT
-    }
-
-    fn superseded(&self, generation: u64) -> bool {
-        self.generation() != generation
-    }
-
     /// 提交点判定：代数不符 → Abort；否则按暂停意图决定 Play / Paused。
     fn commit_decision(&self, generation: u64) -> PlayCommit {
         let value = self.packed.load(Ordering::Acquire);
