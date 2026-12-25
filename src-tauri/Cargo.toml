@@ -1,6 +1,6 @@
 [package]
 name = "jlocal"
-version = "1.7.8"
+version = "1.7.9"
 edition = "2021"
 # Agent / CLI 在结构重构期间临时停用：仅构建主程序，不自动发现 src/bin/jlocal-cli.rs
 autobins = false

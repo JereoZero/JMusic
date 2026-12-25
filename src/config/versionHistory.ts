@@ -15,6 +15,18 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.9',
+    date: '2026-12-25',
+    changes: [
+      '界面交互与可访问性：命令面板、快捷键帮助、取色浮层、模态弹窗与设置整页打开期间暂停全局热键与切页；统一模态焦点陷阱与关闭焦点恢复；歌词开关连续切换按最新意图执行；Mac 侧栏 Logo 间距、取色浮层 Esc 与 Logo 跟随主题说明统一',
+      '启动与主题动效：非默认界面缩放启动首帧不再闪跳；主题色切换平滑渐变并统一主色 CSS 变量，自由选色拖动即时预览；色相滑条拖动按帧合帧、松手提交；模糊背景切歌交叉淡入；播放条表面色收敛到共享过渡通道，背景文字提亮收敛为根节点单一来源',
+      '前端数据与启动：IPC 写命令默认不设前端超时并区分读写超时策略；歌单重排并发回滚受请求代际保护；本地存储写入失败给出日志与限流提示；启动预热等待公共 chunk 后再预取封面，减少首次切页闪动',
+      '封面与缩略图缓存：缩略图容量淘汰只处理缩略图并改为真正 LRU，原子落盘并校验损坏文件；空曲库正常清理孤儿封面与缩略图；旧 mtime 封面自动迁移为内容寻址；封面缓存预算按曲库规模与磁盘剩余空间自适应并保护数据库引用封面；歌手头像并入统一缓存目录；调试页展示封面原图缓存占用与文件数',
+      '工程与测试：发版同步脚本与 pre-push 对齐；ESLint 覆盖测试文件；单次运行测试并纳入统一检查；类型导出增加输入哈希缓存；共享 Tauri / sonner 测试桩；新增扫描、刷新、导入性能基准；CI 与 Release 统一 macOS arm64 与 Rust 校验',
+      '兼容性：本版本以交互体验、缓存治理与工程校验为主，不引入新功能；曲库数据、播放行为与既有设置保持兼容',
+    ],
+  },
+  {
     version: 'v1.7.8',
     date: '2026-12-25',
     changes: [
@@ -1285,6 +1297,18 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.9',
+    date: '2026-12-25',
+    changes: [
+      'Interaction and accessibility: global hotkeys pause while the command palette, shortcuts help, color pickers, modal dialogs or Settings are open; a shared modal focus trap and focus restore; consecutive lyrics toggles follow the latest intent; Mac sidebar logo spacing, picker Esc handling and logo-follow-theme copy are aligned',
+      'Startup and theme motion: non-default UI scale no longer flashes on the first startup frame; smooth theme-color transitions with CSS-variable based instant preview; hue slider input batched per frame and committed on release; blurred background crossfade between tracks; player-bar surface color shares the shared transition channel and background text tone has a single root source',
+      'Frontend data and startup: read/write IPC timeout split with no default timeout for writes; playlist reorder rollback guarded by request generation; storage write failures surface logs and rate-limited feedback; startup warm-up waits for the common chunk before prefetching covers',
+      'Cover and thumbnail cache: thumbnail eviction only touches thumbnails and the memory cache is a real LRU; atomic validated thumbnail writes; empty libraries clean orphan covers and thumbnails; legacy mtime covers migrate to content-addressed files; adaptive cover-cache budget protects referenced covers; artist avatars share the unified cache directory; debug settings show cover cache usage and file count',
+      'Engineering and tests: release sync scripts and pre-push checks aligned; ESLint covers test files; tests run once and are included in the unified check; type generation caches inputs; shared Tauri / sonner test mocks; new scan, refresh and import benchmark; CI and Release unified on macOS arm64 and Rust checks',
+      'Compatibility: this checkpoint focuses on interaction polish, cache governance and engineering checks without new features; library data, playback behavior and existing preferences remain compatible',
+    ],
+  },
   {
     version: 'v1.7.8',
     date: '2026-12-25',

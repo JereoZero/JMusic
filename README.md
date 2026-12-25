@@ -307,6 +307,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.7.9 (2026-12-25)
+
+- Interaction, accessibility & motion checkpoint: global hotkeys pause while overlays/settings are open; unified modal focus trap and focus restore; lyrics toggle and theme picker details fixed; non-default UI scale startup no longer flashes; smooth theme-color transition and CSS-variable based instant preview; rAF-batched hue slider; blurred background crossfade; single root background tone source
+- Data, cache & engineering: read/write IPC timeout split, playlist reorder rollback guard, storage write failure feedback, startup warm-up scheduling; thumbnail LRU and validated atomic writes, empty-library orphan cleanup, legacy cover migration, adaptive cover-cache budget with reference protection, unified artist avatar cache; unified test mocks, type-generation cache, scan benchmark, and CI/Rust check alignment
+
 ### v1.7.8 (2026-12-25)
 
 - Correctness and consistency checkpoint: unique queue identity, gapless-prep reset on queue changes, playback race guards, like/hide state resync, atomic conversion with temp-file validation, relocation migrating playlist/artist covers, and cover-cache budget/eviction with in-flight request cleanup; no new features, library data and playback behavior remain compatible
