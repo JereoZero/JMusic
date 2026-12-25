@@ -5,6 +5,8 @@ import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
 import { useBackgroundStore, DEFAULT_HIDDEN_FEATURES } from '../../stores/backgroundStore'
 import { useUiStore } from '../../stores/uiStore'
+import { useDialogStore } from '../../stores/dialogStore'
+import { resetSettingsViewCache } from '../settingsViewCache'
 
 const { mockApi } = vi.hoisted(() => ({
   mockApi: {
@@ -116,6 +118,7 @@ async function goInterfaceTab() {
 describe('SettingsView · 音乐文件夹与主题色', () => {
   beforeEach(() => {
     cleanup()
+    resetSettingsViewCache()
     mockApi.getPrimaryMusicFolder.mockResolvedValue('/music/main')
     mockApi.getSecondaryFolders.mockResolvedValue([
       { name: 'link-a', target: '/music/extra-a' },
@@ -330,8 +333,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     useThemeStore.setState({ adaptiveColor: '#ff3d81' })
     render(<SettingsView />)
-    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
-    await goInterfaceTab()
+    // 重新进入设置页会恢复上次停留的「界面」标签（S1-09），无需再等通用页
+    await screen.findByRole('group', { name: '界面主题设置' })
 
     expect(screen.getByRole('button', { name: '随专辑变色' })).toHaveStyle({
       backgroundColor: '#ff3d81',
@@ -831,6 +834,122 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
         .getByRole('group', { name: '界面主题设置' })
         .querySelectorAll('button[aria-label^="主题："]')
     ).toHaveLength(4)
+  }, 15_000)
+
+  it('调试页切走再返回复用已缓存日志/筛选/缓存统计，不重复请求也不重置状态（S1-09）', async () => {
+    mockApi.getLogs.mockResolvedValue([
+      {
+        id: 1,
+        level: 'ERROR',
+        message: '扫描失败示例',
+        target: 'scan',
+        created_at: '2026-12-25 12:00:00',
+      },
+    ])
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByText('扫描失败示例')).toBeInTheDocument()
+    await waitFor(() => expect(mockApi.getCoverCacheStats).toHaveBeenCalledTimes(1))
+    expect(mockApi.getLogs).toHaveBeenCalledTimes(1)
+    expect(mockApi.getLogs).toHaveBeenLastCalledWith(undefined, 100)
+    expect(mockApi.getLogFilePath).toHaveBeenCalledTimes(1)
+
+    // 切到「错误」筛选会按该条件拉取一次
+    fireEvent.click(screen.getByRole('button', { name: '错误' }))
+    await waitFor(() => expect(mockApi.getLogs).toHaveBeenCalledTimes(2))
+    expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 100)
+    expect(screen.getByRole('button', { name: '错误' })).toHaveAttribute('aria-pressed', 'true')
+
+    // 切到界面再切回调试：保留「错误」筛选与日志，不重新调用任何调试接口
+    await goInterfaceTab()
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByText('扫描失败示例')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '错误' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(screen.getByText('3.00 MB')).toBeInTheDocument())
+    expect(mockApi.getLogs).toHaveBeenCalledTimes(2)
+    expect(mockApi.getLogFilePath).toHaveBeenCalledTimes(1)
+    expect(mockApi.getCoverCacheStats).toHaveBeenCalledTimes(1)
+
+    // 手动「刷新」仍会重新拉取日志
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    await waitFor(() => expect(mockApi.getLogs).toHaveBeenCalledTimes(3))
+    expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 100)
+  }, 15_000)
+
+  it('离开设置页再返回时恢复上次标签与调试页缓存数据，不重新 getLogs（S1-09）', async () => {
+    mockApi.getLogs.mockResolvedValue([
+      {
+        id: 2,
+        level: 'INFO',
+        message: '已恢复的日志条目',
+        target: null,
+        created_at: '2026-12-25 12:01:00',
+      },
+    ])
+    const first = render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByText('已恢复的日志条目')).toBeInTheDocument()
+    await waitFor(() => expect(mockApi.getCoverCacheStats).toHaveBeenCalledTimes(1))
+    first.unmount()
+
+    render(<SettingsView />)
+    // 直接回到调试标签并展示缓存内容，不再发请求
+    expect(await screen.findByText('已恢复的日志条目')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '日志管理' })).toBeInTheDocument()
+    expect(screen.getByText('3.00 MB')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(mockApi.getLogs).toHaveBeenCalledTimes(1)
+      expect(mockApi.getLogFilePath).toHaveBeenCalledTimes(1)
+      expect(mockApi.getCoverCacheStats).toHaveBeenCalledTimes(1)
+    })
+  }, 15_000)
+
+  it('调试页清空日志后先清旧缓存再按当前筛选重拉（S1-09）', async () => {
+    mockApi.clearLogs.mockResolvedValue(3)
+    mockApi.getLogs
+      .mockResolvedValueOnce([
+        {
+          id: 3,
+          level: 'INFO',
+          message: '全部日志',
+          target: null,
+          created_at: '2026-12-25 12:00:00',
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 4,
+          level: 'ERROR',
+          message: '错误日志',
+          target: null,
+          created_at: '2026-12-25 12:00:01',
+        },
+      ])
+      .mockResolvedValueOnce([])
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByText('全部日志')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '错误' }))
+    expect(await screen.findByText('错误日志')).toBeInTheDocument()
+
+    const logsHeading = screen.getByRole('heading', { name: '日志管理' })
+    const logsCard = logsHeading.closest('.p-6') as HTMLElement
+    const clearBtn = Array.from(logsCard.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.trim() === '清空'
+    ) as HTMLElement
+    fireEvent.click(clearBtn)
+    await waitFor(() => expect(useDialogStore.getState().open).toBe(true))
+    useDialogStore.getState().resolve(true)
+    await waitFor(() => expect(mockApi.clearLogs).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByText('暂无日志')).toBeInTheDocument())
+    await waitFor(() => expect(mockApi.getLogs).toHaveBeenCalledTimes(3))
+    expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 100)
   }, 15_000)
 
   it('设置整页进入时聚焦标题并标注 region 语义（S1-05）', async () => {
