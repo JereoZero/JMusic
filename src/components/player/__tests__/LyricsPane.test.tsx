@@ -168,3 +168,177 @@ describe('LyricsPane 翻译行渲染（#199）', () => {
     }
   })
 })
+
+describe('LyricsPane 长歌词渲染范围（S3-13）', () => {
+  it('样式 2/3/4 对 150 行长歌词仍全量渲染：手滚全曲与远处行成为 hero 均可达', () => {
+    const longLines = Array.from({ length: 150 }, (_, i) => ({
+      time: i * 1000,
+      text: `第 ${i + 1} 句长歌词`,
+    }))
+    const heroSelectors: Record<'windows' | 'flat-fx' | 'wild', string> = {
+      windows: '.lyrics-style2-hero-line',
+      'flat-fx': '.lyrics-fx-hero-line',
+      wild: '.lyrics-wild-hero-line',
+    }
+    for (const variant of ['windows', 'flat-fx', 'wild'] as const) {
+      const { unmount } = render(
+        // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+        <LyricsPane
+          {...baseProps({
+            variant,
+            lyricLines: longLines,
+            lineIndex: 0,
+            focusLineIndex: 0,
+            style2Viewport: { width: 480, height: 720 },
+          })}
+        />
+      )
+      expect(document.querySelectorAll('[data-line-index]')).toHaveLength(150)
+      expect(heroRow(heroSelectors[variant])?.dataset.lineIndex).toBe('0')
+      unmount()
+    }
+
+    // 焦点切到远处第 121 行：仍全量渲染且 hero 正确切换，不因焦点窗口被裁掉
+    const { rerender, unmount } = render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'wild',
+          lyricLines: longLines,
+          lineIndex: 0,
+          focusLineIndex: 120,
+        })}
+      />
+    )
+    expect(document.querySelectorAll('[data-line-index]')).toHaveLength(150)
+    expect(heroRow('.lyrics-wild-hero-line')?.dataset.lineIndex).toBe('120')
+    rerender(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'windows',
+          lyricLines: longLines,
+          lineIndex: 0,
+          focusLineIndex: 120,
+        })}
+      />
+    )
+    expect(document.querySelectorAll('[data-line-index]')).toHaveLength(150)
+    expect(heroRow('.lyrics-style2-hero-line')?.dataset.lineIndex).toBe('120')
+    unmount()
+  })
+})
+
+describe('LyricsPane 四套沉浸布局翻译行窄窗/超长文本策略（S3-06）', () => {
+  const LONG_HERO_TRANSLATION =
+    'This is a very long translation line that should be clamped to three lines on narrow windows without breaking the hero lyric layout even when it contains an unbroken token https://example.com/a-very-long-unbroken-translation-token'
+  const LONG_IDLE_TRANSLATION =
+    '这是一段很长的上下文翻译行，用于验证窄窗口下最多显示两行并在超出时截断，完整文本仍保留在悬停提示中'
+  const translatedLines = lines.map((line, index) =>
+    index === 0
+      ? { ...line, translation: LONG_HERO_TRANSLATION }
+      : index === 1
+        ? { ...line, translation: LONG_IDLE_TRANSLATION }
+        : line
+  )
+
+  it('四套沉浸布局在 360px 窄窗口：翻译行应用断词类、主行截断 3 行、上下文截断 2 行并保留 title 全文', () => {
+    for (const variant of ['classic', 'windows', 'flat-fx', 'wild'] as const) {
+      const { unmount } = render(
+        // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+        <LyricsPane
+          {...baseProps({
+            variant,
+            lyricLines: translatedLines,
+            lineIndex: 0,
+            focusLineIndex: 0,
+            style2Viewport: { width: 360, height: 640 },
+          })}
+        />
+      )
+      const heroRowEl = document.querySelector('[data-line-index="0"]') as HTMLElement
+      const heroTranslation = Array.from(heroRowEl.querySelectorAll('span')).find(
+        (span) => span.textContent === LONG_HERO_TRANSLATION
+      ) as HTMLElement
+      expect(heroTranslation).toBeTruthy()
+      expect(heroTranslation).toHaveClass('lyrics-translation', 'lyrics-translation-clamped')
+      expect(heroTranslation).toHaveAttribute('data-clamp-lines', '3')
+      expect(heroTranslation).toHaveAttribute('title', LONG_HERO_TRANSLATION)
+      expect(heroTranslation.style.fontSize).toBe('12px')
+
+      const idleRowEl = document.querySelector('[data-line-index="1"]') as HTMLElement
+      const idleTranslation = Array.from(idleRowEl.querySelectorAll('span')).find(
+        (span) => span.textContent === LONG_IDLE_TRANSLATION
+      ) as HTMLElement
+      expect(idleTranslation).toBeTruthy()
+      expect(idleTranslation).toHaveClass('lyrics-translation', 'lyrics-translation-clamped')
+      expect(idleTranslation).toHaveAttribute('data-clamp-lines', '2')
+      expect(idleTranslation).toHaveAttribute('title', LONG_IDLE_TRANSLATION)
+      unmount()
+    }
+  })
+
+  it('宽窗口 + 短翻译不截断且保留完整换行；宽窗口超长/多行翻译仍按 3 行截断', () => {
+    const multiLineShort = '第一行翻译\n第二行翻译\n第三行翻译'
+    const multiLineLong = '第一行翻译\n第二行翻译\n第三行翻译\n第四行翻译'
+    const wideLines = lines.map((line, index) => {
+      if (index === 0) return { ...line, translation: multiLineShort }
+      if (index === 1) return { ...line, translation: multiLineLong }
+      return line
+    })
+    const { rerender } = render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'windows',
+          lyricLines: wideLines,
+          lineIndex: 0,
+          focusLineIndex: 0,
+          style2Viewport: { width: 1200, height: 720 },
+        })}
+      />
+    )
+    const heroTranslation = Array.from(
+      (document.querySelector('[data-line-index="0"]') as HTMLElement).querySelectorAll('span')
+    ).find((span) => span.textContent === multiLineShort) as HTMLElement
+    expect(heroTranslation).toHaveClass('lyrics-translation')
+    expect(heroTranslation).not.toHaveClass('lyrics-translation-clamped')
+    expect(heroTranslation).not.toHaveAttribute('data-clamp-lines')
+    expect(heroTranslation).not.toHaveAttribute('title')
+
+    const idleTranslation = Array.from(
+      (document.querySelector('[data-line-index="1"]') as HTMLElement).querySelectorAll('span')
+    ).find((span) => span.textContent === multiLineLong) as HTMLElement
+    expect(idleTranslation).toHaveClass('lyrics-translation', 'lyrics-translation-clamped')
+    expect(idleTranslation).toHaveAttribute('data-clamp-lines', '2')
+    expect(idleTranslation).toHaveAttribute('title', multiLineLong)
+
+    // 宽窗口下的主句翻译字号不超过 28px
+    const heroFontSize = Number.parseFloat(heroTranslation.style.fontSize)
+    expect(heroFontSize).toBeGreaterThan(12)
+    expect(heroFontSize).toBeLessThanOrEqual(28)
+
+    rerender(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'flat-fx',
+          lyricLines: wideLines,
+          lineIndex: 0,
+          focusLineIndex: 0,
+          style2Viewport: { width: 1200, height: 720 },
+        })}
+      />
+    )
+    expect(
+      Array.from(
+        (document.querySelector('[data-line-index="0"]') as HTMLElement).querySelectorAll('span')
+      ).some(
+        (span) =>
+          span.textContent === multiLineShort &&
+          span.classList.contains('lyrics-translation') &&
+          !span.classList.contains('lyrics-translation-clamped')
+      )
+    ).toBe(true)
+  })
+})

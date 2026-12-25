@@ -195,6 +195,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     isLoading,
     lyricsFading,
     lyricOffsetMs,
+    lyricsRevision,
     lyricLinesRef,
     lineIndexRef,
     focusLineIndexRef,

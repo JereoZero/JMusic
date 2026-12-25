@@ -37,6 +37,7 @@ function buildOptions(currentSong: Song) {
     setFocusLineIndex,
     setFocusLocked,
     lyricLines,
+    lyricsRevision: 0,
     lineIndex: 0,
     lyricOffsetMs: 0,
     immersiveStyleRef: { current: 'windows' } as RefObject<'windows'>,
@@ -202,5 +203,67 @@ describe('useLyricsScroll 样式 2/3/4 滚轮焦点同步（S3-12）', () => {
     expect(result.current.isUserScrolling).toBe(true)
     expect(options.setFocusLineIndex).toHaveBeenCalledWith(1)
     expect(options.__refs.focusLineIndexRef.current).toBe(1)
+  })
+})
+
+describe('useLyricsScroll 非空歌词刷新复位（S3-14）', () => {
+  it('同一歌曲刷新返回非空歌词：复位手动浏览/焦点锁定并取消恢复定时器，待新歌词到达后正常跟随', () => {
+    vi.useFakeTimers()
+    const options = buildOptions(songA)
+    const { result, rerender } = renderHook(() => useLyricsScroll(options))
+    const { container, content } = attachScrollDom(result, [
+      { index: 0, center: 50 },
+      { index: 1, center: 150 },
+    ])
+    Object.defineProperty(container, 'clientHeight', { value: 300, configurable: true })
+
+    // 手动滚轮浏览并锁定第 1 行
+    act(() => {
+      result.current.handleWheel({ deltaY: -80 } as ReactWheelEvent)
+    })
+    options.__refs.focusLockedRef.current = true
+    options.__refs.focusLineIndexRef.current = 1
+    content.style.transform = 'translateY(-80px)'
+    expect(result.current.isUserScrolling).toBe(true)
+    options.releaseFocusLock.mockClear()
+    options.setFocusLocked.mockClear()
+    options.setFocusLineIndex.mockClear()
+
+    // 同一歌曲手动刷新歌词（缓存代际递增），本次提交歌词仍为旧数据（非空）
+    options.lyricsRevision = 1
+    rerender()
+
+    expect(result.current.isUserScrolling).toBe(false)
+    expect(options.__refs.focusLockedRef.current).toBe(false)
+    expect(options.__refs.focusLineIndexRef.current).toBe(-1)
+    expect(options.releaseFocusLock).toHaveBeenCalledTimes(1)
+    expect(options.setFocusLocked).toHaveBeenCalledWith(false)
+    expect(options.setFocusLineIndex).toHaveBeenCalledWith(-1)
+    expect(content.style.transition).toBe('none')
+    expect(content.style.transform).toBe('translateY(0px)')
+
+    // 刷新后的恢复定时器已取消
+    options.releaseFocusLock.mockClear()
+    act(() => {
+      vi.advanceTimersByTime(7000)
+    })
+    expect(options.releaseFocusLock).not.toHaveBeenCalled()
+
+    // 新歌词到达（非空、换新数组）后继续按正常自动跟随对齐，不再保持旧手动状态
+    const nextLines = [
+      { time: 0, text: '刷新后的第一句' },
+      { time: 1000, text: '刷新后的第二句' },
+    ]
+    options.lyricLines = nextLines
+    options.lyricLinesRef.current = nextLines
+    options.lineIndexRef.current = 1
+    options.lineIndex = 1
+    rerender()
+    act(() => {
+      vi.advanceTimersByTime(32)
+    })
+    expect(result.current.isUserScrolling).toBe(false)
+    // 300px 高视口样式2 锚点 47%：141px - 第 2 行中心 150px = -9px
+    expect(content.style.transform).toBe('translateY(-9px)')
   })
 })

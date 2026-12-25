@@ -35,6 +35,8 @@ interface UseLyricsScrollOptions {
   setFocusLineIndex: (idx: number) => void
   setFocusLocked: (locked: boolean) => void
   lyricLines: LyricLine[]
+  /** 歌词缓存刷新代际：同一歌曲刷新为非空歌词时也需复位手动浏览/焦点锁定 */
+  lyricsRevision: number
   lineIndex: number
   lyricOffsetMs: number
   immersiveStyleRef: RefObject<ImmersiveLyricsStyle>
@@ -64,6 +66,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     setFocusLineIndex,
     setFocusLocked,
     lyricLines,
+    lyricsRevision,
     lineIndex,
     lyricOffsetMs,
     immersiveStyleRef,
@@ -89,6 +92,10 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
   // 视口 / 内容高度缓存：滚轮高频事件不每次读 DOM 触发布局抖动，尺寸在同步定位时刷新
   const sizeCacheRef = useRef({ containerHeight: 0, contentHeight: 0 })
   const lastSyncedSongPathRef = useRef<string | null>(null)
+  // 歌词刷新代际：初值取挂载时的 revision，避免首次提交被误判为刷新
+  const lastSyncedLyricsRevisionRef = useRef(lyricsRevision)
+  // 刷新代际变化后，旧歌词数组在异步重载完成前不再重新对齐；等新数组到达再恢复自动跟随
+  const pendingReloadLyricLinesRef = useRef<LyricLine[] | null>(null)
   // 用户点击「回到当前播放 / 点击正在播放」时暂存定位过渡，等焦点解锁后的 React 提交再一次性应用
   const locateTransitionRef = useRef<string | null>(null)
   // 行中心点缓存：滚轮每帧只算最近行，不再对全部歌词行读取 offsetTop/offsetHeight 触发布局抖动
@@ -385,6 +392,8 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
   useEffect(() => {
     const currentPath = currentSong?.path ?? null
     const songChanged = lastSyncedSongPathRef.current !== currentPath
+    const lyricsReloaded = lastSyncedLyricsRevisionRef.current !== lyricsRevision
+    if (lyricsReloaded) lastSyncedLyricsRevisionRef.current = lyricsRevision
     // 更慢、无回弹的平滑滑动：切行 / 调字号 / 切歌后歌词流顺滑归位；
     // 样式 3 走短过渡，切歌和切行都接近快切，不再被长动画拖住
     const transition =
@@ -395,11 +404,23 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     // 旧的手动偏移 / 恢复跟随定时器 / 焦点锁定不能带到新歌上。
     if (songChanged) {
       lastSyncedSongPathRef.current = currentPath
+      pendingReloadLyricLinesRef.current = null
       resetScrollSession()
       const rafId = requestAnimationFrame(() => {
         syncCurrentLineTransform(transition, true)
       })
       return () => cancelAnimationFrame(rafId)
+    }
+    // 同一歌曲手动刷新歌词并返回非空歌词时，旧的手动偏移 / 焦点锁定 / 恢复定时器同样不能残留；
+    // 新歌词异步到达前先完整复位并冻结对齐，避免旧歌词先被重新居中再跳一次。
+    if (lyricsReloaded) {
+      pendingReloadLyricLinesRef.current = lyricLines
+      resetScrollSession()
+      return
+    }
+    if (pendingReloadLyricLinesRef.current !== null) {
+      if (lyricLines === pendingReloadLyricLinesRef.current) return
+      pendingReloadLyricLinesRef.current = null
     }
     // 歌词加载失败 / 刷新清空（或切换到无歌词歌曲）时同样复位滚动状态；
     // 必须先于 isUserScrolling 判断，否则手动浏览中的旧偏移与定时器会残留。
@@ -421,6 +442,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     lineIndex,
     isUserScrolling,
     lyricLines,
+    lyricsRevision,
     lyricFontSize,
     isImmersive,
     immersiveStyle,
@@ -431,9 +453,9 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     resetScrollSession,
   ])
 
-  // 样式2：监听歌词可用视口尺寸，用于按字数估算当前行字号（只在尺寸变化时更新）
+  // 监听歌词可用视口尺寸：样式2/4 用于按字数估算 hero 字号，所有布局用于翻译行字号/截断策略
+  //（仅在尺寸变化时更新 state，普通歌词页与经典布局不参与 hero 字号计算）
   useEffect(() => {
-    if (!isImmersive || (immersiveStyle !== 'windows' && immersiveStyle !== 'wild')) return
     const el = lyricsContainerRef.current
     if (!el) return
     const update = () => {
