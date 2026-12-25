@@ -210,7 +210,12 @@ describe('playlistStore 歌单排序并发保护（#233）', () => {
 describe('playlistStore 并发请求与写超时处理（S5-14 / S5-10）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    usePlaylistStore.setState({ playlists: [], isLoading: false, songsVersion: 0 })
+    usePlaylistStore.setState({
+      playlists: [],
+      isLoading: false,
+      hasLoaded: false,
+      songsVersion: 0,
+    })
   })
 
   it('fetchPlaylists 并发调用复用同一在途 Promise，只发一次 IPC；完成后可再次刷新', async () => {
@@ -236,6 +241,19 @@ describe('playlistStore 并发请求与写超时处理（S5-14 / S5-10）', () =
     getPlaylistsMock.mockResolvedValueOnce([])
     await usePlaylistStore.getState().fetchPlaylists()
     expect(getPlaylistsMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('fetchPlaylists 成功后标记 hasLoaded；首次失败保持未加载以便下次重试', async () => {
+    const getPlaylistsMock = vi.mocked(api.getPlaylists)
+    getPlaylistsMock.mockResolvedValueOnce([])
+    await usePlaylistStore.getState().fetchPlaylists()
+    expect(usePlaylistStore.getState().hasLoaded).toBe(true)
+
+    usePlaylistStore.setState({ hasLoaded: false })
+    getPlaylistsMock.mockRejectedValueOnce(new Error('offline'))
+    await usePlaylistStore.getState().fetchPlaylists()
+    expect(usePlaylistStore.getState().hasLoaded).toBe(false)
+    expect(usePlaylistStore.getState().isLoading).toBe(false)
   })
 
   it('force 刷新跳过旧在途请求并丢弃旧响应，写后不被旧状态覆盖', async () => {

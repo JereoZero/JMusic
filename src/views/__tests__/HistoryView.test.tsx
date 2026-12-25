@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '../../test/utils'
+import { act, fireEvent, render, screen, waitFor } from '../../test/utils'
 import HistoryView from '../HistoryView'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useLibraryStore } from '../../stores/libraryStore'
+import { getCachedPlayHistory, resetPlayHistoryCache } from '../../utils/playHistoryCache'
 import type { PlayHistory } from '../../api/modules/types'
 import type { Song } from '../../types'
 
@@ -52,9 +53,19 @@ const HISTORY: PlayHistory[] = [
   },
 ]
 
+function createDeferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
 describe('HistoryView 正在播放置顶', () => {
   beforeEach(() => {
     sessionStorage.clear()
+    resetPlayHistoryCache()
+    mockApi.getPlayHistory.mockReset()
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}
@@ -66,6 +77,7 @@ describe('HistoryView 正在播放置顶', () => {
       likedPaths: new Set(),
       hiddenPaths: new Set(),
       lastPlayedAt: new Map(),
+      refreshSongPaths: vi.fn().mockResolvedValue(undefined),
     })
     usePlayerStore.setState({ currentSong: null, isPlaying: false })
     mockApi.getPlayHistory.mockResolvedValue(HISTORY)
@@ -88,5 +100,91 @@ describe('HistoryView 正在播放置顶', () => {
     const rows = container.querySelectorAll('.song-item')
     expect(rows[0]).toHaveTextContent('旧歌')
     expect(rows[1]).toHaveTextContent('正在播放的歌')
+  })
+
+  it('缓存命中时切回先用旧列表渲染，并在后台静默刷新', async () => {
+    const first = render(<HistoryView />)
+    await waitFor(() => expect(screen.getByText('旧歌')).toBeInTheDocument())
+    first.unmount()
+
+    const deferred = createDeferred<PlayHistory[]>()
+    mockApi.getPlayHistory.mockReturnValueOnce(deferred.promise)
+    render(<HistoryView />)
+
+    // 请求尚未返回也先显示缓存，不进入空白/骨架态
+    expect(screen.getByText('旧歌')).toBeInTheDocument()
+    expect(mockApi.getPlayHistory).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      deferred.resolve([])
+    })
+    await waitFor(() => expect(screen.queryByText('旧歌')).not.toBeInTheDocument())
+  })
+
+  it('缓存重置后重新进入不读取旧历史，并重新拉取空列表', async () => {
+    const first = render(<HistoryView />)
+    await waitFor(() => expect(screen.getByText('旧歌')).toBeInTheDocument())
+    first.unmount()
+    expect(getCachedPlayHistory()).toHaveLength(2)
+
+    resetPlayHistoryCache()
+    const deferred = createDeferred<PlayHistory[]>()
+    mockApi.getPlayHistory.mockReturnValueOnce(deferred.promise)
+    const second = render(<HistoryView />)
+
+    expect(screen.queryByText('旧歌')).not.toBeInTheDocument()
+    expect(mockApi.getPlayHistory).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      deferred.resolve([])
+    })
+    await waitFor(() => expect(second.container.querySelectorAll('.song-item')).toHaveLength(0))
+    expect(getCachedPlayHistory()).toEqual([])
+  })
+
+  it('请求在途期间缓存被重置：丢弃旧响应并按新代际重新拉取', async () => {
+    const firstRequest = createDeferred<PlayHistory[]>()
+    mockApi.getPlayHistory.mockReturnValueOnce(firstRequest.promise).mockResolvedValueOnce([])
+    const { container } = render(<HistoryView />)
+    await waitFor(() => expect(mockApi.getPlayHistory).toHaveBeenCalledTimes(1))
+
+    resetPlayHistoryCache()
+    await act(async () => {
+      firstRequest.resolve(HISTORY)
+    })
+
+    await waitFor(() => expect(mockApi.getPlayHistory).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(container.querySelectorAll('.song-item')).toHaveLength(0))
+    expect(screen.queryByText('旧歌')).not.toBeInTheDocument()
+    expect(getCachedPlayHistory()).toEqual([])
+  })
+
+  it('手动刷新重新拉取历史并更新缓存', async () => {
+    const refreshMock = useLibraryStore.getState().refreshSongPaths as ReturnType<typeof vi.fn>
+    const FRESH: PlayHistory[] = [
+      {
+        id: 3,
+        path: '/music/new.mp3',
+        played_at: '2026-12-21T00:00:00Z',
+        duration: 200,
+        completed: 1,
+        title: '新歌',
+        artist: '歌手乙',
+        album: '专辑乙',
+      },
+    ]
+    render(<HistoryView />)
+    await waitFor(() => expect(screen.getByText('旧歌')).toBeInTheDocument())
+
+    mockApi.getPlayHistory.mockResolvedValueOnce(FRESH)
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+
+    await waitFor(() => expect(screen.getByText('新歌')).toBeInTheDocument())
+    expect(screen.queryByText('旧歌')).not.toBeInTheDocument()
+    expect(refreshMock).toHaveBeenCalledWith(
+      expect.arrayContaining(['/music/old.mp3', '/music/current.mp3']),
+      expect.anything()
+    )
+    expect(getCachedPlayHistory()).toEqual(FRESH)
   })
 })

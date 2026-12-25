@@ -15,6 +15,7 @@ import type { PlaylistSummary, Song } from '../../types'
 const { mockApi } = vi.hoisted(() => ({
   mockApi: {
     getPlaylistSongs: vi.fn(),
+    getPlaylistSongPaths: vi.fn(),
     getPlaylistsForSong: vi.fn(),
     getPlaylists: vi.fn(),
     createPlaylist: vi.fn(),
@@ -99,6 +100,8 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
 
     mockSongs = [S1, S2]
     mockApi.getPlaylistSongs.mockImplementation(async () => mockSongs)
+    mockApi.getPlaylistSongPaths.mockResolvedValue([])
+    mockApi.getPlaylists.mockClear()
     mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
     mockApi.createPlaylist.mockImplementation(async (name: string) => ({
       id: `new-${name}`,
@@ -134,6 +137,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     usePlaylistStore.setState({
       playlists: PLAYLISTS,
       isLoading: false,
+      hasLoaded: true,
       songsVersion: 0,
     })
     usePlaylistDialogStore.setState({ dialog: null })
@@ -179,12 +183,91 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
 
   it('无歌单时显示空状态与新建入口', async () => {
     mockApi.getPlaylists.mockResolvedValue([])
-    usePlaylistStore.setState({ playlists: [] })
+    usePlaylistStore.setState({ playlists: [], hasLoaded: true })
     render(<PlaylistsView />)
 
     await waitFor(() => {
       expect(screen.getByText('暂无歌单')).toBeInTheDocument()
     })
+  })
+
+  it('首次挂载加载歌单；已加载后切页重新挂载不重复请求 getPlaylists', async () => {
+    usePlaylistStore.setState({
+      playlists: [],
+      isLoading: false,
+      hasLoaded: false,
+      songsVersion: 0,
+    })
+    const first = render(<PlaylistsView />)
+    await waitFor(() => expect(usePlaylistStore.getState().hasLoaded).toBe(true))
+    expect(mockApi.getPlaylists).toHaveBeenCalledTimes(1)
+
+    first.unmount()
+    mockApi.getPlaylists.mockClear()
+    render(<PlaylistsView />)
+
+    expect(screen.getByText('通勤')).toBeInTheDocument()
+    expect(mockApi.getPlaylists).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '刷新' })).not.toBeDisabled()
+  })
+
+  it('首次加载为空列表后重新挂载也不重复请求 getPlaylists', async () => {
+    mockApi.getPlaylists.mockResolvedValue([])
+    usePlaylistStore.setState({ playlists: [], isLoading: false, hasLoaded: false })
+    const first = render(<PlaylistsView />)
+    await waitFor(() => expect(usePlaylistStore.getState().hasLoaded).toBe(true))
+    expect(mockApi.getPlaylists).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByText('暂无歌单')).toBeInTheDocument())
+
+    first.unmount()
+    mockApi.getPlaylists.mockClear()
+    render(<PlaylistsView />)
+
+    expect(screen.getByText('暂无歌单')).toBeInTheDocument()
+    expect(mockApi.getPlaylists).not.toHaveBeenCalled()
+  })
+
+  it('上次加载失败时下一次挂载仍会重试 getPlaylists', async () => {
+    mockApi.getPlaylists
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(PLAYLISTS)
+    usePlaylistStore.setState({
+      playlists: [],
+      isLoading: false,
+      hasLoaded: false,
+      songsVersion: 0,
+    })
+    const first = render(<PlaylistsView />)
+    await waitFor(() => expect(usePlaylistStore.getState().isLoading).toBe(false))
+    expect(usePlaylistStore.getState().hasLoaded).toBe(false)
+    expect(mockApi.getPlaylists).toHaveBeenCalledTimes(1)
+
+    first.unmount()
+    mockApi.getPlaylists.mockClear()
+    render(<PlaylistsView />)
+
+    await waitFor(() => expect(mockApi.getPlaylists).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(usePlaylistStore.getState().hasLoaded).toBe(true))
+  })
+
+  it('手动刷新歌单仍会重新拉取 getPlaylists', async () => {
+    const prevRefreshSongPaths = useLibraryStore.getState().refreshSongPaths
+    const refreshSongPaths = vi.fn().mockResolvedValue(undefined)
+    useLibraryStore.setState({ refreshSongPaths })
+    try {
+      render(<PlaylistsView />)
+      expect(mockApi.getPlaylists).not.toHaveBeenCalled()
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+      })
+
+      await waitFor(() => expect(mockApi.getPlaylists).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(screen.getByRole('button', { name: '刷新' })).not.toBeDisabled())
+      expect(refreshSongPaths).toHaveBeenCalledTimes(1)
+    } finally {
+      useLibraryStore.setState({ refreshSongPaths: prevRefreshSongPaths })
+    }
   })
 
   it('通过对话框新建歌单并出现在列表中', async () => {
@@ -564,7 +647,12 @@ describe('PlaylistsView · 行内跳转', () => {
     mockApi.getPlaylistSongs.mockImplementation(async () => [S1, S2])
     mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
 
-    usePlaylistStore.setState({ playlists: PLAYLISTS, isLoading: false, songsVersion: 0 })
+    usePlaylistStore.setState({
+      playlists: PLAYLISTS,
+      isLoading: false,
+      hasLoaded: true,
+      songsVersion: 0,
+    })
     usePlaylistDialogStore.setState({ dialog: null })
     useLibraryStore.setState({
       songs: [S1, S2],
@@ -632,7 +720,7 @@ describe('PlaylistsView 正在播放定位歌单', () => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
     Element.prototype.scrollIntoView = vi.fn()
     mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
-    usePlaylistStore.setState({ playlists: PLAYLISTS })
+    usePlaylistStore.setState({ playlists: PLAYLISTS, isLoading: false, hasLoaded: true })
     useLibraryStore.setState({
       songs: [],
       likedPaths: new Set(),
@@ -679,7 +767,12 @@ describe('PlaylistsView 二级菜单', () => {
     Element.prototype.scrollIntoView = vi.fn()
     mockApi.getPlaylists.mockResolvedValue(PLAYLISTS)
     mockApi.getPlaylistSongs.mockResolvedValue([S1, S2])
-    usePlaylistStore.setState({ playlists: PLAYLISTS, isLoading: false, songsVersion: 0 })
+    usePlaylistStore.setState({
+      playlists: PLAYLISTS,
+      isLoading: false,
+      hasLoaded: true,
+      songsVersion: 0,
+    })
     useLibraryStore.setState({
       songs: [S1, S2],
       likedPaths: new Set(),
@@ -765,6 +858,12 @@ describe('PlaylistsView 二级菜单', () => {
       { id: 'p4', name: '睡前', song_count: 3, cover_path: null },
     ]
     mockApi.getPlaylists.mockResolvedValue(four)
+    usePlaylistStore.setState({
+      playlists: four,
+      isLoading: false,
+      hasLoaded: true,
+      songsVersion: 0,
+    })
     render(<PlaylistsView />)
     await screen.findByText('学习')
 
@@ -816,6 +915,12 @@ describe('PlaylistsView 二级菜单', () => {
       { id: 'p4', name: '睡前', song_count: 3, cover_path: null },
     ]
     mockApi.getPlaylists.mockResolvedValue(four)
+    usePlaylistStore.setState({
+      playlists: four,
+      isLoading: false,
+      hasLoaded: true,
+      songsVersion: 0,
+    })
     render(<PlaylistsView />)
     await screen.findByText('学习')
 
