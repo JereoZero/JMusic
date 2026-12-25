@@ -25,54 +25,54 @@ fi
 cd - >/dev/null
 
 # ===== 2. 文档版本同步检查 =====
-echo "🔍 Checking documentation version consistency (v$VERSION)..."
+echo "🔍 Checking documentation version consistency (v${VERSION})..."
 
 # 检查 docs/DEVELOPMENT_LOG.md
 if grep -q "当前版本" "$PROJECT_DIR/docs/DEVELOPMENT_LOG.md" 2>/dev/null; then
-  if ! grep -q "当前版本.*v$VERSION" "$PROJECT_DIR/docs/DEVELOPMENT_LOG.md"; then
-    echo "❌ docs/DEVELOPMENT_LOG.md 版本号不是 v$VERSION"
+  if ! grep -q "当前版本.*v${VERSION}" "$PROJECT_DIR/docs/DEVELOPMENT_LOG.md"; then
+    echo "❌ docs/DEVELOPMENT_LOG.md 版本号不是 v${VERSION}"
     EXIT_CODE=1
   fi
 fi
 if grep -q '^> 文档版本：' "$PROJECT_DIR/docs/DEVELOPMENT_LOG.md" 2>/dev/null; then
-  if ! grep -q "^> 文档版本：v$VERSION" "$PROJECT_DIR/docs/DEVELOPMENT_LOG.md"; then
-    echo "❌ docs/DEVELOPMENT_LOG.md 文档版本头不是 v$VERSION"
+  if ! grep -q "^> 文档版本：v${VERSION}" "$PROJECT_DIR/docs/DEVELOPMENT_LOG.md"; then
+    echo "❌ docs/DEVELOPMENT_LOG.md 文档版本头不是 v${VERSION}"
     EXIT_CODE=1
   fi
 fi
 
 # 检查 README 版本历史条目（与 sync-docs.sh 提示的手动范围对齐）
 for readme in README.md README-zh.md; do
-  if ! grep -q "### v$VERSION" "$PROJECT_DIR/$readme" 2>/dev/null; then
-    echo "❌ $readme 版本历史缺少 v$VERSION 条目"
+  if ! grep -q "### v${VERSION}" "$PROJECT_DIR/$readme" 2>/dev/null; then
+    echo "❌ $readme 版本历史缺少 v${VERSION} 条目"
     EXIT_CODE=1
   fi
 done
 
 # 检查根目录 DEVELOPMENT_LOG.md
 if [ -f "$PROJECT_DIR/DEVELOPMENT_LOG.md" ]; then
-  if ! grep -q "v$VERSION" "$PROJECT_DIR/DEVELOPMENT_LOG.md" 2>/dev/null; then
-    echo "❌ DEVELOPMENT_LOG.md 未包含 v$VERSION 条目"
+  if ! grep -q "v${VERSION}" "$PROJECT_DIR/DEVELOPMENT_LOG.md" 2>/dev/null; then
+    echo "❌ DEVELOPMENT_LOG.md 未包含 v${VERSION} 条目"
     EXIT_CODE=1
   fi
 fi
 
 # 检查 CHANGELOG.md
-if ! grep -q "## v$VERSION" "$PROJECT_DIR/CHANGELOG.md" 2>/dev/null; then
-  echo "❌ CHANGELOG.md 缺少 v$VERSION 条目"
+if ! grep -q "## v${VERSION}" "$PROJECT_DIR/CHANGELOG.md" 2>/dev/null; then
+  echo "❌ CHANGELOG.md 缺少 v${VERSION} 条目"
   EXIT_CODE=1
 fi
 
 # 检查软件版本日志 — 每次更新必须写入用户可见的 VERSION_HISTORY
-if ! grep -Eq "version: ['\"]v$VERSION['\"]" "$PROJECT_DIR/src/config/versionHistory.ts" 2>/dev/null; then
-  echo "❌ src/config/versionHistory.ts 的 VERSION_HISTORY 缺少 v$VERSION 条目"
+if ! grep -Eq "version: ['\"]v${VERSION}['\"]" "$PROJECT_DIR/src/config/versionHistory.ts" 2>/dev/null; then
+  echo "❌ src/config/versionHistory.ts 的 VERSION_HISTORY 缺少 v${VERSION} 条目"
   EXIT_CODE=1
 fi
 
 # 检查 BUGS_HISTORY.md — 必须有对应版本条目
 if [ -f "$PROJECT_DIR/docs/BUGS_HISTORY.md" ]; then
-  if ! grep -q "v$VERSION" "$PROJECT_DIR/docs/BUGS_HISTORY.md" 2>/dev/null; then
-    echo "❌ docs/BUGS_HISTORY.md 未包含 v$VERSION 条目"
+  if ! grep -q "v${VERSION}" "$PROJECT_DIR/docs/BUGS_HISTORY.md" 2>/dev/null; then
+    echo "❌ docs/BUGS_HISTORY.md 未包含 v${VERSION} 条目"
     EXIT_CODE=1
   fi
 fi
@@ -85,13 +85,13 @@ if [ $EXIT_CODE -ne 0 ]; then
     bash scripts/sync-docs.sh
 
 sync-docs.sh 仅同步 docs/DEVELOPMENT_LOG.md 的文档版本头/当前版本，以及 docs/BUGS.md 的版本与最后更新（若存在）；
-然后手动更新以下文件中的 v$VERSION 内容条目：
-  1. CHANGELOG.md               — 添加「## v$VERSION」更新日志
-  2. README.md                  — 版本历史中添加「### v$VERSION」
-  3. README-zh.md               — 版本历史中添加「### v$VERSION」
-  4. src/config/versionHistory.ts — 在 VERSION_HISTORY（及英文列表，若有）顶部添加「v$VERSION」条目
-  5. docs/DEVELOPMENT_LOG.md    — 添加 v$VERSION 开发记录正文
-  6. docs/BUGS_HISTORY.md       — 若存在，添加 v$VERSION 修复记录
+然后手动更新以下文件中的 v${VERSION} 内容条目：
+  1. CHANGELOG.md               — 添加「## v${VERSION}」更新日志
+  2. README.md                  — 版本历史中添加「### v${VERSION}」
+  3. README-zh.md               — 版本历史中添加「### v${VERSION}」
+  4. src/config/versionHistory.ts — 在 VERSION_HISTORY（及英文列表，若有）顶部添加「v${VERSION}」条目
+  5. docs/DEVELOPMENT_LOG.md    — 添加 v${VERSION} 开发记录正文
+  6. docs/BUGS_HISTORY.md       — 若存在，添加 v${VERSION} 修复记录
   7. DEVELOPMENT_LOG.md         — 若存在，更新当前版本状态
 
 提交文档更新后再推送。
@@ -100,4 +100,4 @@ EOH
   exit 1
 fi
 
-echo "✅ All docs in sync with v$VERSION"
+echo "✅ All docs in sync with v${VERSION}"
