@@ -169,6 +169,20 @@ pub fn emit_action(app: &AppHandle, action: &str) {
     let _ = app.emit("tray_action", serde_json::json!({ "action": action }));
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn is_tray_left_click_release(
+    button: tauri::tray::MouseButton,
+    button_state: tauri::tray::MouseButtonState,
+) -> bool {
+    matches!(
+        (button, button_state),
+        (
+            tauri::tray::MouseButton::Left,
+            tauri::tray::MouseButtonState::Up
+        )
+    )
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let show_item = MenuItem::with_id(app, "tray-show", "显示主窗口", true, None::<&str>)?;
     let minimize_item = MenuItem::with_id(app, "tray-minimize", "最小化", true, None::<&str>)?;
@@ -211,8 +225,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("JlocalMusic")
-        // Windows 左键点击托盘图标直接显示主窗口（右键仍弹自定义菜单位置）；
-        // 如果开启左键弹菜单，用户左键点图标只会看到菜单而不会唤出窗口。
+        // 左键不弹菜单，直接显示主窗口（由下方事件回调处理）；右键菜单保持：
+        // macOS 走 tray-icon 默认菜单，Windows 走自定义定位弹出。
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray-show" => show_main_window(app),
@@ -226,20 +240,31 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
             _ => {}
         });
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         builder = builder.on_tray_icon_event(|tray, event| {
             if let tauri::tray::TrayIconEvent::Click {
                 button,
-                button_state: tauri::tray::MouseButtonState::Up,
+                button_state,
                 ..
             } = event
             {
-                match button {
-                    tauri::tray::MouseButton::Left => show_main_window(tray.app_handle()),
-                    tauri::tray::MouseButton::Right => show_tray_menu_above_taskbar(tray),
-                    _ => {}
+                if is_tray_left_click_release(button, button_state) {
+                    show_main_window(tray.app_handle());
+                    return;
                 }
+                #[cfg(target_os = "windows")]
+                if matches!(
+                    (button, button_state),
+                    (
+                        tauri::tray::MouseButton::Right,
+                        tauri::tray::MouseButtonState::Up
+                    )
+                ) {
+                    show_tray_menu_above_taskbar(tray);
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = (button, button_state);
             }
         });
     }
@@ -271,6 +296,24 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[test]
+    fn tray_left_click_release_only_shows_window_on_left_up() {
+        use tauri::tray::{MouseButton, MouseButtonState};
+
+        assert!(super::is_tray_left_click_release(
+            MouseButton::Left,
+            MouseButtonState::Up
+        ));
+        assert!(!super::is_tray_left_click_release(
+            MouseButton::Left,
+            MouseButtonState::Down
+        ));
+        assert!(!super::is_tray_left_click_release(
+            MouseButton::Right,
+            MouseButtonState::Up
+        ));
+    }
 
     #[test]
     fn tray_icon_asset_is_valid_rounded_png() {
