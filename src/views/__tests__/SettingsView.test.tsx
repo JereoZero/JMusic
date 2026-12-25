@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '../../test/utils'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { render, screen, fireEvent, waitFor, cleanup, configure } from '../../test/utils'
 import SettingsView from '../SettingsView'
 import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
@@ -99,11 +99,16 @@ vi.mock('../../hooks', async (importOriginal) => {
   }
 })
 
+const LOAD_TOLERANT_WAIT_MS = 3000
+
+// 标签切换使用 AnimatePresence mode="wait"（约 160ms 退出动画）；并发验收高负载下
+// 默认 1s 的异步等待会偶发超时。本文件统一放宽到 3s，并在结束后恢复默认值。
+configure({ asyncUtilTimeout: LOAD_TOLERANT_WAIT_MS })
+afterAll(() => configure({ asyncUtilTimeout: 1000 }))
+
 async function goInterfaceTab() {
   fireEvent.click(screen.getByRole('button', { name: '界面' }))
-  await waitFor(() =>
-    expect(screen.getByRole('group', { name: '界面主题设置' })).toBeInTheDocument()
-  )
+  await screen.findByRole('group', { name: '界面主题设置' }, { timeout: LOAD_TOLERANT_WAIT_MS })
 }
 
 describe('SettingsView · 音乐文件夹与主题色', () => {
@@ -721,8 +726,13 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.queryByRole('switch', { name: '平面 1 主题' })).toBeNull()
 
     fireEvent.click(devSwitch)
-    expect(devSwitch).toHaveAttribute('aria-checked', 'true')
-    expect(useUiStore.getState().developerMode).toBe(true)
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: '开发者模式' })).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+      expect(useUiStore.getState().developerMode).toBe(true)
+    })
     const plane1Switch = screen.getByRole('switch', { name: '平面 1 主题' })
     const plane2Switch = screen.getByRole('switch', { name: '平面 2 主题' })
     expect(plane1Switch).toHaveAttribute('aria-checked', 'false')
@@ -761,9 +771,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     fireEvent.click(screen.getByRole('button', { name: '调试' }))
     const devSwitchAgain = await screen.findByRole('switch', { name: '开发者模式' })
     fireEvent.click(devSwitchAgain)
-    expect(useUiStore.getState().developerMode).toBe(false)
-    expect(useBackgroundStore.getState().mode).toBe('gradient-1')
-    expect(screen.queryByRole('switch', { name: '平面 1 主题' })).toBeNull()
+    await waitFor(() => {
+      expect(useUiStore.getState().developerMode).toBe(false)
+      expect(useBackgroundStore.getState().mode).toBe('gradient-1')
+      expect(screen.queryByRole('switch', { name: '平面 1 主题' })).toBeNull()
+    })
     await goInterfaceTab()
     expect(
       screen

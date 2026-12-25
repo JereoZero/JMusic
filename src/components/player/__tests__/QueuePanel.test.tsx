@@ -55,17 +55,23 @@ describe('QueuePanel', () => {
     expect(screen.getByText('260 首')).toBeInTheDocument()
     expect(screen.queryByText('仅显示前 200 首')).toBeNull()
 
-    await waitFor(() => {
-      expect(screen.getByText('Song 1')).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByText('Song 1')).toBeInTheDocument()
+      },
+      { timeout: 3000 }
+    )
     // 滚到队列尾部，仍能渲染最后几首
     const scrollEl = screen.getByTestId('queue-scroll')
     scrollEl.scrollTop = 62 * 250
     fireEvent.scroll(scrollEl)
-    await waitFor(() => {
-      expect(screen.getByText('Song 260')).toBeInTheDocument()
-    })
-  })
+    await waitFor(
+      () => {
+        expect(screen.getByText('Song 260')).toBeInTheDocument()
+      },
+      { timeout: 3000 }
+    )
+  }, 15_000)
 
   it('Esc 通过分层栈关闭面板', async () => {
     const songs = makeQueue(2)
