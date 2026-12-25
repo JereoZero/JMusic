@@ -67,35 +67,44 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     setFocusLineIndex(lineIndexRef.current)
   }, [])
 
-  // 外部订阅 currentTime，仅在歌词行变化时触发 React 重渲染
+  // 外部订阅 currentTime，仅在歌词行变化时触发 React 重渲染。
+  // 切歌淡出期间 / 新歌歌词尚未加载完成时，旧歌词只负责淡出视觉，不能再按新歌时间计算行号。
   useEffect(() => {
-    let lastLineIdx = -1
+    if (!songPath || lyricsFading || loadedLyricPathRef.current !== songPath) return
     const initialIdx = findLyricLineIndex(
       lyricLinesRef.current,
       usePlayerStore.getState().currentTime,
       lyricOffsetMs
     )
-    if (initialIdx !== lastLineIdx) {
-      lastLineIdx = initialIdx
-      setLineIndex(initialIdx)
-    }
+    let lastLineIdx = initialIdx
+    lineIndexRef.current = initialIdx
+    setLineIndex(initialIdx)
 
     const unsubscribe = usePlayerStore.subscribe((state) => {
       const newIdx = findLyricLineIndex(lyricLinesRef.current, state.currentTime, lyricOffsetMs)
       if (newIdx !== lastLineIdx) {
         lastLineIdx = newIdx
+        lineIndexRef.current = newIdx
         setLineIndex(newIdx)
       }
     })
     return unsubscribe
-  }, [lyricLines, lyricOffsetMs])
+  }, [lyricLines, lyricOffsetMs, songPath, lyricsFading])
 
   useEffect(() => {
-    if (!songPath) {
-      setLyricLines([])
+    // 复位播放行与焦点锁定：反写 ref 让滚动引擎在同一次提交里立即读到 -1
+    const resetPlaybackFocus = () => {
+      lineIndexRef.current = -1
       setLineIndex(-1)
+      focusLockedRef.current = false
       setFocusLocked(false)
+      focusLineIndexRef.current = -1
       setFocusLineIndex(-1)
+    }
+
+    if (!songPath) {
+      resetPlaybackFocus()
+      setLyricLines([])
       setIsLoading(false)
       setLyricsFading(false)
       loadedLyricPathRef.current = null
@@ -109,8 +118,13 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     const isSongSwitch =
       previousPath !== null && previousPath !== songPath && lyricLinesRef.current.length > 0
 
+    // 切歌时先退出旧歌的播放行/焦点状态；淡出期间旧歌词保留用于视觉淡出，但行号与焦点已清空。
+    // 同一首歌的手动刷新保留当前行直到新歌词应用（applyLyrics 里统一复位）。
+    if (previousPath !== songPath) resetPlaybackFocus()
+
     const applyLyrics = (source: { content?: string } | null | undefined) => {
       if (cancelled) return
+      resetPlaybackFocus()
       if (source?.content) {
         const cachedParsed = getCachedParsedLyrics(songPath)
         const parsed = cachedParsed !== undefined ? cachedParsed : parseLrc(source.content)
@@ -123,8 +137,6 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
         log('歌词加载', `${songTitle || '未知'} - 无歌词`)
       }
       loadedLyricPathRef.current = songPath
-      setFocusLocked(false)
-      setFocusLineIndex(-1)
       setLyricsFading(false)
       setIsLoading(false)
     }
@@ -167,6 +179,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
         setLyricLines([])
         loadedLyricPathRef.current = songPath
         log('歌词加载', songTitle, e instanceof Error ? e.message : String(e))
+        resetPlaybackFocus()
         setLyricsFading(false)
         setIsLoading(false)
       })

@@ -222,9 +222,10 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     }, RUBBER_BAND_REBOUND_DELAY_MS)
   }, [applyTransform, clearReboundTimer, readManualLimits])
 
-  // 滚轮浏览帧内：读取锚点附近的真实行，把浏览焦点对齐到锚点行（仅样式 2/3/4）
+  // 滚轮浏览帧内：读取锚点附近的真实行，把浏览焦点对齐到锚点行（仅样式 2/3/4）。
+  // 未锁定浏览时高亮仍跟随播放行 lineIndex，更新隐藏的 focusLineIndex 只会触发无效重渲染。
   const syncFocusFromDom = useCallback(() => {
-    if (!isWinLyricsStyle(immersiveStyleRef.current)) return
+    if (!isWinLyricsStyle(immersiveStyleRef.current) || !focusLockedRef.current) return
     const container = lyricsContainerRef.current
     if (!container) return
     const anchorY = computeLyricsViewportAnchor(
@@ -253,7 +254,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       focusLineIndexRef.current = best
       setFocusLineIndex(best)
     }
-  }, [focusLineIndexRef, immersiveStyleRef, measureLineMetrics, setFocusLineIndex])
+  }, [focusLockedRef, focusLineIndexRef, immersiveStyleRef, measureLineMetrics, setFocusLineIndex])
 
   // 滚轮手动浏览调度：rAF 合帧写 transform + 恢复跟随防抖；
   // 高频 wheel 事件只累计偏移，DOM 写入合并到下一帧，避免每事件主线程写 style / 重建定时器
@@ -278,6 +279,40 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       },
     })
   }
+
+  // 复位滚动引擎的临时状态：切歌 / 歌词清空或加载失败时，手动偏移、滚轮回弹调度、
+  // 焦点锁定与行中心测量缓存都必须清空，不能带到下一份歌词。
+  const resetScrollSession = useCallback(() => {
+    locateTransitionRef.current = null
+    wheelSchedulerRef.current?.cancel()
+    clearReboundTimer()
+    autoOffsetRef.current = 0
+    manualOffsetRef.current = 0
+    overscrollRef.current = 'none'
+    isUserScrollingRef.current = false
+    setIsUserScrolling(false)
+    releaseFocusLock()
+    focusLockedRef.current = false
+    setFocusLocked(false)
+    focusLineIndexRef.current = -1
+    setFocusLineIndex(-1)
+    lineMetricsRef.current = []
+    prevRenderedFocusRef.current = -1
+    sizeCacheRef.current = { containerHeight: 0, contentHeight: 0 }
+    // 切歌 / 清空后先把位移清掉，避免从上一份歌词的滚动位置滑到新歌词当前位置
+    const content = contentRef.current
+    if (content) {
+      content.style.transition = 'none'
+      content.style.transform = 'translateY(0px)'
+    }
+  }, [
+    clearReboundTimer,
+    focusLineIndexRef,
+    focusLockedRef,
+    releaseFocusLock,
+    setFocusLineIndex,
+    setFocusLocked,
+  ])
 
   // 把焦点行重新对齐到视口锚点，并应用到内容容器
   const syncCurrentLineTransform = useCallback(
@@ -360,32 +395,19 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     // 旧的手动偏移 / 恢复跟随定时器 / 焦点锁定不能带到新歌上。
     if (songChanged) {
       lastSyncedSongPathRef.current = currentPath
-      locateTransitionRef.current = null
-      wheelSchedulerRef.current?.cancel()
-      // 切歌后先把位移清掉，避免从上一首的滚动位置滑到新歌当前位置
-      const content = contentRef.current
-      if (content) {
-        content.style.transition = 'none'
-        content.style.transform = 'translateY(0px)'
-      }
-      clearReboundTimer()
-      autoOffsetRef.current = 0
-      manualOffsetRef.current = 0
-      overscrollRef.current = 'none'
-      isUserScrollingRef.current = false
-      setIsUserScrolling(false)
-      releaseFocusLock()
-      focusLockedRef.current = false
-      setFocusLocked(false)
-      focusLineIndexRef.current = -1
-      setFocusLineIndex(-1)
+      resetScrollSession()
       const rafId = requestAnimationFrame(() => {
         syncCurrentLineTransform(transition, true)
       })
       return () => cancelAnimationFrame(rafId)
     }
+    // 歌词加载失败 / 刷新清空（或切换到无歌词歌曲）时同样复位滚动状态；
+    // 必须先于 isUserScrolling 判断，否则手动浏览中的旧偏移与定时器会残留。
+    if (lyricLines.length === 0) {
+      resetScrollSession()
+      return
+    }
     if (isUserScrolling) return
-    if (lyricLines.length === 0) return
     // 「回到当前播放 / 点击正在播放」：先消费用户动作请求的弹簧定位过渡，
     // 避免被随后的自动跟随 effect 用默认 0.95s 过渡覆盖
     const pendingLocateTransition = locateTransitionRef.current
@@ -406,12 +428,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     style2Viewport.height,
     currentSong?.path,
     syncCurrentLineTransform,
-    clearReboundTimer,
-    releaseFocusLock,
-    focusLockedRef,
-    focusLineIndexRef,
-    setFocusLocked,
-    setFocusLineIndex,
+    resetScrollSession,
   ])
 
   // 样式2：监听歌词可用视口尺寸，用于按字数估算当前行字号（只在尺寸变化时更新）
