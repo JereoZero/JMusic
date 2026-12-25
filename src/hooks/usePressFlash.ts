@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-/** 脉冲环动画时长（与 index.css 的 pb-ring-* 保持一致） */
-const FLASH_MS = 420
+/** 脉冲环动画时长（与 styles/base/utilities.css 的 pb-ring-* 保持一致） */
+const FLASH_MS = 480
 
 interface FlashState {
   key: string

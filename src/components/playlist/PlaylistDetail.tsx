@@ -18,6 +18,7 @@ import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
+import { usePressFlash } from '../../hooks/usePressFlash'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
 import { pickPlayAllStartSong } from '../../utils/playAll'
@@ -74,6 +75,7 @@ function PlaylistDetail({
   onLocateHandled,
 }: PlaylistDetailProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
+  const { flashClass, trigger } = usePressFlash()
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
@@ -309,11 +311,14 @@ function PlaylistDetail({
         <Tooltip label="点击封面播放全部歌曲" side="bottom" align="left">
           <button
             type="button"
-            onClick={handlePlayAll}
+            onClick={() => {
+              trigger('cover-play')
+              handlePlayAll()
+            }}
             disabled={sortedItems.length === 0 || loadingSongs}
             aria-label={`播放歌单 ${playlist.name}（封面）`}
             className={cn(
-              'group relative block flex-shrink-0 cursor-pointer rounded-[24px] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.02] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100'
+              'group relative block flex-shrink-0 cursor-pointer rounded-[24px] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.035] active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100'
             )}
           >
             <PlaylistCoverArt
@@ -326,7 +331,10 @@ function PlaylistDetail({
               className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[24px] bg-black/0 transition-colors duration-300 group-hover:bg-black/30 group-focus-visible:bg-black/30 group-active:bg-black/40"
             >
               <span
-                className="flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full opacity-0 shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 group-focus-visible:opacity-100"
+                className={cn(
+                  'play-cover-orb flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full opacity-0 shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-[1.04] group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-[1.04] group-focus-visible:opacity-100 group-active:scale-[0.88]',
+                  flashClass('cover-play')
+                )}
                 style={{
                   backgroundColor: primaryColor,
                   color: getOnPrimary(primaryColor),

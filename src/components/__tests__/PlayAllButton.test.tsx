@@ -60,6 +60,19 @@ describe('PlayAllButton', () => {
     expect(onPlayAll).toHaveBeenCalledTimes(1)
   })
 
+  it('点击触发脉冲反馈，并采用均衡外阴影与更柔和的文字阴影', () => {
+    const onPlayAll = vi.fn()
+    render(<PlayAllButton onPlayAll={onPlayAll} />)
+    const button = screen.getByRole('button', { name: '播放全部' })
+    expect(button.style.boxShadow).toContain('0 14px 30px -18px')
+    expect(button.style.boxShadow).not.toContain('0 10px 24px -12px')
+    expect(button.style.textShadow).toContain('0 5px 14px')
+    expect(button.style.textShadow).not.toContain('0 1px 2px')
+    fireEvent.click(button)
+    expect(button.className).toMatch(/is-flash-[ab]/)
+    expect(onPlayAll).toHaveBeenCalledTimes(1)
+  })
+
   it('保持常亮主题色主按钮样式，禁用时仍可正确禁用', () => {
     const onPlayAll = vi.fn()
     const { rerender } = render(<PlayAllButton onPlayAll={onPlayAll} />)
