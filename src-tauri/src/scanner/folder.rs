@@ -2,6 +2,23 @@
 //! 正常/加密/不支持格式的单曲处理，以及 NCM 头部解析。
 //!
 //! 本模块只负责扫描与元数据提取，**不写库**；落库与事件广播由根模块编排。
+//!
+//! ## 增量扫描策略（#230）
+//!
+//! 默认只用 `file_mtime + file_size` 判定文件未变并跳过元数据提取，**不做内容哈希，
+//! 也不做随机抽查**。原因是：全量哈希或头尾小块采样哈希都需要对每首未变歌曲执行
+//! `open + read`（在 NAS/HDD 上会抵消 #250 的增量扫描收益与 #254 的降频目标），
+//! 若要持久化基线还需新增 DB 指纹列、迁移并为旧库一次性补齐；而「mtime 与 size
+//! 都不变的内容改写」（恢复备份、`rsync -t` 后同尺寸重打标签）属于极边缘场景。
+//!
+//! 因此保留 mtime + size 快路径，并明确接受该漏判：
+//! - 任一 `mtime` 或 `size` 变化仍会触发重扫（覆盖绝大多数替换/编辑场景）；
+//! - 已在库歌曲可通过专辑/歌手/歌单/喜欢等视图的「刷新」强制重读元数据
+//!   （走 `refresh_song_metadata`，不做 mtime 增量跳过）；
+//! - 用户也可让文件 mtime 变化（如 `touch`）后重新扫描。
+//!
+//! 若未来需要自动发现「同 mtime 同 size」改写，应单独立项：DB 保存内容指纹 +
+//! 有上限的低频抽查预算，不能让默认扫描重新变成全量读文件。
 
 use crate::constants::{
     is_encrypted_extension, is_playable_extension, ENCRYPTED_AUDIO_EXTENSIONS, MAX_SCAN_DEPTH,
@@ -27,6 +44,21 @@ const WALK_EMIT_INTERVAL: usize = 200;
 const METADATA_EMIT_INTERVAL: usize = 50;
 /// NCM 内嵌封面上限（20 MB），与普通音频嵌入封面保持一致。
 const MAX_NCM_COVER_BYTES: usize = 20 * 1024 * 1024;
+
+/// 增量扫描跳过判定（#230 策略）：仅当 `mtime` 与 `size` 都已知且完全一致时跳过。
+///
+/// 不读取文件内容；`size` 为 `None`（历史记录尚未回填）时保守重扫一次。
+pub(crate) fn should_skip_unchanged(
+    existing: Option<&(i64, Option<i64>)>,
+    mtime: i64,
+    size: Option<i64>,
+) -> bool {
+    matches!(
+        existing,
+        Some(&(existing_mtime, Some(existing_size)))
+            if existing_mtime == mtime && size == Some(existing_size)
+    )
+}
 
 pub struct FolderScanner {
     /// 单次遍历+元数据提取的总时限。超时在阶段边界返回错误且不写库/不清理，
@@ -255,18 +287,12 @@ impl FolderScanner {
                         .unwrap_or(0);
                     let size = Some(metadata.len() as i64);
 
-                    // 增量扫描：mtime 与 size 均未变才跳过。
-                    // 仅比 mtime 会漏判「内容变但 mtime 不变」的情况——cp -p / rsync -t /
-                    // 恢复备份都会保留原 mtime，导致 DB 元数据永久陈旧。
-                    // size 为 None（历史记录尚未回填）时保守重扫一次。
-                    if let Some(&(existing_mtime, existing_size)) = existing_mtimes.get(&path_str) {
-                        if existing_mtime == mtime
-                            && existing_size.is_some()
-                            && existing_size == size
-                        {
-                            skipped += 1;
-                            continue;
-                        }
+                    // 增量扫描（#230 策略）：仅 mtime + size 都未变才跳过，不做内容哈希/抽查。
+                    // 同 mtime 同 size 的原地改写（恢复备份 / 同尺寸重打标签）不会触发重扫；
+                    // 可用视图「刷新」强制重读元数据，或改变 mtime 后重新扫描。详见模块文档。
+                    if should_skip_unchanged(existing_mtimes.get(&path_str), mtime, size) {
+                        skipped += 1;
+                        continue;
                     }
 
                     supported_files.push((path.to_path_buf(), mtime, size));
@@ -280,20 +306,17 @@ impl FolderScanner {
                         .map(|d| d.as_millis() as i64);
                     let file_size = metadata.len() as i64;
 
-                    // 加密 / 不支持格式同样按 mtime + size 增量跳过：此前每次扫描都会
+                    // 加密 / 不支持格式同样按 #230 策略以 mtime + size 增量跳过：此前每次扫描都会
                     // 重新生成并 upsert 全部占位条目（NCM 还会重新解析封面），既浪费时间，
                     // 又会让刷新反馈把未变化的加密文件误计为「更新」。
                     if let Some(path_str) = path.to_str() {
-                        if let Some(&(existing_mtime, existing_size)) =
-                            existing_mtimes.get(path_str)
-                        {
-                            if existing_mtime == file_mtime.unwrap_or(0)
-                                && existing_size.is_some()
-                                && existing_size == Some(file_size)
-                            {
-                                skipped += 1;
-                                continue;
-                            }
+                        if should_skip_unchanged(
+                            existing_mtimes.get(path_str),
+                            file_mtime.unwrap_or(0),
+                            Some(file_size),
+                        ) {
+                            skipped += 1;
+                            continue;
                         }
                     }
                     encrypted_files.push((path.to_path_buf(), ext_lower, file_mtime, file_size));
@@ -850,5 +873,171 @@ mod tests {
             .unwrap();
         assert_eq!(result.skipped, 1, "mtime/size 相同应走增量跳过");
         assert_eq!(result.seen_paths, vec![path_str]);
+    }
+
+    fn mtime_ms(metadata: &std::fs::Metadata) -> i64 {
+        metadata
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+    }
+
+    fn existing_entry(file: &Path) -> (String, (i64, Option<i64>)) {
+        let meta = std::fs::metadata(file).unwrap();
+        (
+            file.to_str().unwrap().to_string(),
+            (mtime_ms(&meta), Some(meta.len() as i64)),
+        )
+    }
+
+    fn restore_mtime(file: &Path, modified: std::time::SystemTime) {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(modified))
+            .unwrap();
+    }
+
+    #[test]
+    fn incremental_skip_policy_only_judges_mtime_and_size() {
+        let existing = (1_000_i64, Some(4_i64));
+        assert!(should_skip_unchanged(Some(&existing), 1_000, Some(4)));
+        assert!(!should_skip_unchanged(Some(&existing), 1_001, Some(4)));
+        assert!(!should_skip_unchanged(Some(&existing), 1_000, Some(5)));
+        assert!(!should_skip_unchanged(Some(&(1_000, None)), 1_000, Some(4)));
+        assert!(!should_skip_unchanged(Some(&existing), 1_000, None));
+        assert!(!should_skip_unchanged(None, 1_000, Some(4)));
+    }
+
+    #[tokio::test]
+    async fn incremental_scan_skips_same_mtime_size_rewrite_by_policy() {
+        // #230 策略结论：不做内容哈希/抽查，同 mtime 同 size 的原地改写会被跳过。
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("rewritten.mp3");
+        std::fs::write(&file, b"AAAA").unwrap();
+        let (path_str, entry) = existing_entry(&file);
+        let original_modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+
+        // 改内容但保持 4 字节，并把 mtime 恢复为原值（等价于恢复备份/同尺寸重打标签）。
+        std::fs::write(&file, b"BBBB").unwrap();
+        restore_mtime(&file, original_modified);
+        let after = std::fs::metadata(&file).unwrap();
+        assert_eq!(
+            (mtime_ms(&after), Some(after.len() as i64)),
+            entry,
+            "构造前提：mtime 与 size 都必须未变"
+        );
+
+        let mut existing = HashMap::new();
+        existing.insert(path_str.clone(), entry);
+        let result = FolderScanner::with_timeout(Duration::from_secs(10))
+            .scan(tmp.path().to_str().unwrap(), existing, TestEmitter)
+            .await
+            .unwrap();
+        assert_eq!(result.skipped, 1, "同 mtime 同 size 应按策略跳过");
+        assert!(result.normal_songs.is_empty());
+        assert_eq!(result.seen_paths, vec![path_str]);
+    }
+
+    #[tokio::test]
+    async fn incremental_scan_detects_size_change_with_preserved_mtime() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("resized.mp3");
+        std::fs::write(&file, b"AAAA").unwrap();
+        let (path_str, entry) = existing_entry(&file);
+        let original_modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+
+        std::fs::write(&file, b"BBBBBB").unwrap();
+        restore_mtime(&file, original_modified);
+
+        let mut existing = HashMap::new();
+        existing.insert(path_str.clone(), entry);
+        let result = FolderScanner::with_timeout(Duration::from_secs(10))
+            .scan(tmp.path().to_str().unwrap(), existing, TestEmitter)
+            .await
+            .unwrap();
+        assert_eq!(result.skipped, 0, "size 变化必须绕过增量跳过");
+        assert_eq!(result.normal_songs.len(), 1);
+        assert_eq!(result.normal_songs[0].path, path_str);
+    }
+
+    #[tokio::test]
+    async fn incremental_scan_detects_mtime_change_with_same_size() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("touched.mp3");
+        std::fs::write(&file, b"AAAA").unwrap();
+        let (path_str, entry) = existing_entry(&file);
+        let original_modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+
+        std::fs::write(&file, b"BBBB").unwrap();
+        restore_mtime(&file, original_modified + Duration::from_secs(2));
+
+        let mut existing = HashMap::new();
+        existing.insert(path_str.clone(), entry);
+        let result = FolderScanner::with_timeout(Duration::from_secs(10))
+            .scan(tmp.path().to_str().unwrap(), existing, TestEmitter)
+            .await
+            .unwrap();
+        assert_eq!(result.skipped, 0, "mtime 变化必须绕过增量跳过");
+        assert_eq!(result.normal_songs.len(), 1);
+        assert_eq!(result.normal_songs[0].path, path_str);
+    }
+
+    #[tokio::test]
+    async fn forced_refresh_metadata_bypasses_incremental_skip() {
+        // 兜底验证：同 mtime 同 size 改写后，强制刷新元数据不做增量跳过。
+        use crate::database::{Database, Song};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("music");
+        std::fs::create_dir_all(&root).unwrap();
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        db.set_setting("music_folder", root.to_str().unwrap())
+            .await
+            .unwrap();
+
+        let file = root.join("same-size.mp3");
+        std::fs::write(&file, b"AAAA").unwrap();
+        let (path_str, entry) = existing_entry(&file);
+        let original_modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let stale = Song {
+            id: "old".into(),
+            title: "Old".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            album_artist: None,
+            duration: 1.0,
+            path: path_str.clone(),
+            cover: None,
+            created_at: Utc::now(),
+            file_mtime: Some(1),
+            file_size: Some(4),
+            track_number: None,
+            is_placeholder: false,
+        };
+        db.upsert_songs(&[stale]).await.unwrap();
+
+        std::fs::write(&file, b"BBBB").unwrap();
+        restore_mtime(&file, original_modified);
+        let after = std::fs::metadata(&file).unwrap();
+        assert_eq!(
+            (mtime_ms(&after), Some(after.len() as i64)),
+            entry,
+            "构造前提：mtime 与 size 都必须未变"
+        );
+
+        let summary = crate::scanner::refresh_song_metadata(&db, std::slice::from_ref(&path_str))
+            .await
+            .unwrap();
+        assert_eq!(summary.requested, 1);
+        assert_eq!(summary.refreshed, 1, "强制刷新不应被 mtime+size 跳过");
+        let stored = db.get_all_song_mtimes().await.unwrap();
+        let (stored_mtime, stored_size) = stored.get(&path_str).copied().unwrap();
+        assert_eq!(stored_mtime, mtime_ms(&after));
+        assert_eq!(stored_size, Some(4));
     }
 }

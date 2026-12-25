@@ -389,7 +389,8 @@ impl Database {
     /// 获取所有歌曲的 file_mtime 与 file_size，用于增量扫描。
     ///
     /// 返回 `path -> (mtime, size)`；两者都参与「文件是否变更」的判定：
-    /// 仅比 mtime 会在 cp -p / rsync -t / 恢复备份等「内容变但 mtime 不变」的场景漏判。
+    /// 仅比 mtime 会在 cp -p / rsync -t / 恢复备份等「内容变但 mtime 不变」的场景漏判；
+    /// 但按 #230 策略，mtime 与 size 同时不变的内容改写仍会被跳过（不做内容哈希/抽查）。
     pub async fn get_all_song_mtimes(
         &self,
     ) -> Result<std::collections::HashMap<String, (i64, Option<i64>)>, DatabaseError> {
