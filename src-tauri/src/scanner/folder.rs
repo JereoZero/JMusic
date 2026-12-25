@@ -15,9 +15,9 @@ use chrono::Utc;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 use walkdir::WalkDir;
@@ -28,7 +28,20 @@ const METADATA_EMIT_INTERVAL: usize = 50;
 /// NCM 内嵌封面上限（20 MB），与普通音频嵌入封面保持一致。
 const MAX_NCM_COVER_BYTES: usize = 20 * 1024 * 1024;
 
-pub struct FolderScanner;
+pub struct FolderScanner {
+    /// 单次遍历+元数据提取的总时限。超时在阶段边界返回错误且不写库/不清理，
+    /// 避免 NAS/外置盘慢 IO 长时间卡死扫描（#253）。
+    timeout: Duration,
+}
+
+pub(crate) fn default_scan_timeout() -> Duration {
+    std::env::var("JLOCAL_SCAN_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or_else(|| Duration::from_secs(30 * 60))
+}
 
 /// 文件身份标识，用于扫描去重。
 ///
@@ -63,7 +76,14 @@ fn file_id(path: &Path, _metadata: &std::fs::Metadata) -> FileId {
 
 impl FolderScanner {
     pub fn new() -> Self {
-        Self
+        Self {
+            timeout: default_scan_timeout(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn with_timeout(timeout: Duration) -> Self {
+        Self { timeout }
     }
 
     /// 扫描文件夹，提取音频元数据
@@ -89,8 +109,9 @@ impl FolderScanner {
         let folder_path = folder_path.to_string();
         let existing_mtimes = Arc::new(existing_mtimes);
         let app_handle_clone = app_handle.clone();
+        let timeout = self.timeout;
         tokio::task::spawn_blocking(move || {
-            Self::scan_blocking(&folder_path, &existing_mtimes, &app_handle_clone)
+            Self::scan_blocking(&folder_path, &existing_mtimes, &app_handle_clone, timeout)
         })
         .await?
     }
@@ -99,7 +120,9 @@ impl FolderScanner {
         folder_path: &str,
         existing_mtimes: &HashMap<String, (i64, Option<i64>)>,
         app_handle: &E,
+        timeout: Duration,
     ) -> anyhow::Result<ScanResult> {
+        let scan_started = Instant::now();
         let scan_path = Path::new(folder_path);
         if !scan_path.exists() {
             anyhow::bail!("Directory does not exist: {}", folder_path);
@@ -116,6 +139,7 @@ impl FolderScanner {
         // 阶段 1：WalkDir 遍历收集候选文件路径 + mtime + size（IO 密集，单线程足够）
         let mut supported_files: Vec<(PathBuf, i64, Option<i64>)> = Vec::with_capacity(500);
         let mut encrypted_files: Vec<(PathBuf, String, Option<i64>, i64)> = Vec::with_capacity(50);
+        let mut seen_paths: Vec<String> = Vec::with_capacity(500);
         let mut visited: HashSet<FileId> = HashSet::new();
         let mut scanned = 0usize;
         let mut skipped = 0usize;
@@ -147,6 +171,16 @@ impl FolderScanner {
                 }
             })
         {
+            if scan_started.elapsed() > timeout {
+                anyhow::bail!(
+                    "Scan timed out after {}ms (slow I/O or offline volume)",
+                    timeout.as_millis()
+                );
+            }
+            if crate::scanner::is_cancelled() {
+                anyhow::bail!("Scan cancelled");
+            }
+
             let path = entry.path();
 
             // 一次 stat 同时拿到：是否为文件、去重标识、mtime、size。
@@ -168,6 +202,12 @@ impl FolderScanner {
 
             if !visited.insert(file_id(path, &metadata)) {
                 continue;
+            }
+
+            // 记录本次实际见到的文件路径（含后续增量跳过/不支持格式），
+            // 后面清理缺失记录时可跳过这些路径，免去全库二次 stat。
+            if let Some(path_str) = path.to_str() {
+                seen_paths.push(path_str.to_string());
             }
 
             scanned += 1;
@@ -288,10 +328,18 @@ impl FolderScanner {
         // 播放线程和界面响应；6 路已足够压满普通 SSD 的元数据解析吞吐。
         let total = supported_files.len();
         let processed = AtomicUsize::new(0);
+        let aborted_by_timeout = AtomicBool::new(false);
         let collect_results = || -> Vec<(Song, Option<String>)> {
             supported_files
                 .par_iter()
-                .map(|(path, mtime, size)| {
+                .filter_map(|(path, mtime, size)| {
+                    if crate::scanner::is_cancelled() {
+                        return None;
+                    }
+                    if scan_started.elapsed() > timeout {
+                        aborted_by_timeout.store(true, Ordering::Relaxed);
+                        return None;
+                    }
                     let r = Self::process_normal_file(path, *mtime, *size);
                     let done = processed.fetch_add(1, Ordering::Relaxed) + 1;
                     if done.is_multiple_of(METADATA_EMIT_INTERVAL) || done == total {
@@ -301,7 +349,7 @@ impl FolderScanner {
                             "total": total,
                         }));
                     }
-                    r
+                    Some(r)
                 })
                 .collect()
         };
@@ -324,6 +372,12 @@ impl FolderScanner {
 
         if crate::scanner::is_cancelled() {
             anyhow::bail!("Scan cancelled");
+        }
+        if aborted_by_timeout.load(Ordering::Relaxed) || scan_started.elapsed() > timeout {
+            anyhow::bail!(
+                "Scan timed out after {}ms (slow I/O or offline volume)",
+                timeout.as_millis()
+            );
         }
 
         let mut normal_songs = Vec::with_capacity(results.len());
@@ -360,6 +414,7 @@ impl FolderScanner {
             encrypted_songs,
             metadata_errors,
             skipped,
+            seen_paths,
         })
     }
 
@@ -751,5 +806,49 @@ mod tests {
             song.duration,
             song.cover.is_some()
         );
+    }
+    #[derive(Clone)]
+    struct TestEmitter;
+    impl crate::scanner::ScanEmitter for TestEmitter {
+        fn emit_progress(&self, _payload: serde_json::Value) {}
+        fn emit_scan_complete(&self, _summary: crate::scanner::ScanSummary) {}
+        fn emit_scan_error(&self, _message: String) {}
+    }
+
+    #[tokio::test]
+    async fn scan_with_expired_timeout_fails_fast_without_panicking() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("a.mp3"), b"not audio").unwrap();
+        let err = match FolderScanner::with_timeout(Duration::ZERO)
+            .scan(tmp.path().to_str().unwrap(), HashMap::new(), TestEmitter)
+            .await
+        {
+            Ok(_) => panic!("expected scan timeout error"),
+            Err(e) => e,
+        };
+        assert!(err.to_string().contains("timed out"), "err={err}");
+    }
+
+    #[tokio::test]
+    async fn scan_result_records_seen_paths_including_incremental_skips() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("a.mp3");
+        std::fs::write(&file, b"not audio").unwrap();
+        let path_str = file.to_string_lossy().to_string();
+        let meta = std::fs::metadata(&file).unwrap();
+        let mtime = meta
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let mut existing = HashMap::new();
+        existing.insert(path_str.clone(), (mtime, Some(meta.len() as i64)));
+        let result = FolderScanner::with_timeout(Duration::from_secs(10))
+            .scan(tmp.path().to_str().unwrap(), existing, TestEmitter)
+            .await
+            .unwrap();
+        assert_eq!(result.skipped, 1, "mtime/size 相同应走增量跳过");
+        assert_eq!(result.seen_paths, vec![path_str]);
     }
 }

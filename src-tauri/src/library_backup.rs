@@ -17,7 +17,7 @@ use sqlx::Row;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-pub const BACKUP_SCHEMA_VERSION: u32 = 2;
+pub const BACKUP_SCHEMA_VERSION: u32 = 3;
 
 /// 旧版（v1）备份没有副文件夹清单，但路径结构兼容，应继续支持恢复。
 pub fn is_supported_backup_schema(schema: u32) -> bool {
@@ -52,6 +52,16 @@ pub struct BackupPlaylist {
     pub name: String,
     #[serde(default)]
     pub songs: Vec<String>,
+    /// 用户自定义歌单封面所选歌曲路径（旧版备份无此字段）
+    #[serde(default)]
+    pub cover_song_path: Option<String>,
+}
+
+/// 自定义歌手头像所选歌曲路径映射（旧版备份无此列表）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BackupArtistCover {
+    pub artist_key: String,
+    pub song_path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -96,6 +106,8 @@ pub struct LibraryBackup {
     pub play_counts: Vec<BackupPlayCount>,
     #[serde(default)]
     pub play_history: Vec<BackupPlayHistory>,
+    #[serde(default)]
+    pub artist_covers: Vec<BackupArtistCover>,
 }
 
 #[derive(Debug, Clone, Serialize, Default, PartialEq)]
@@ -108,6 +120,8 @@ pub struct RestoreStats {
     pub unhidden_overrides: usize,
     pub playlists: usize,
     pub playlist_songs: usize,
+    pub playlist_covers: usize,
+    pub artist_covers: usize,
     pub play_counts: usize,
     pub play_history: usize,
 }
@@ -323,11 +337,34 @@ impl Database {
         let mut playlists = Vec::new();
         for summary in self.get_playlists().await? {
             let playlist_songs = self.get_playlist_songs(&summary.id).await?;
+            // summary.cover_path 是「自定义封面或首曲回退」后的展示口径，不能区分用户是否
+            // 真的自定义过封面；备份必须记录原始的 cover_song_path。
+            let cover_song_path: Option<String> =
+                sqlx::query_scalar("SELECT cover_song_path FROM playlists WHERE id = ?")
+                    .bind(&summary.id)
+                    .fetch_optional(&self.pool)
+                    .await?
+                    .flatten()
+                    .filter(|path: &String| !path.trim().is_empty());
             playlists.push(BackupPlaylist {
                 name: summary.name,
                 songs: playlist_songs.into_iter().map(|s| s.path).collect(),
+                cover_song_path,
             });
         }
+
+        let artist_covers =
+            sqlx::query("SELECT artist_key, song_path FROM artist_covers ORDER BY artist_key")
+                .fetch_all(&self.pool)
+                .await?
+                .into_iter()
+                .map(|row| {
+                    Ok(BackupArtistCover {
+                        artist_key: row.try_get::<String, _>("artist_key")?,
+                        song_path: row.try_get::<String, _>("song_path")?,
+                    })
+                })
+                .collect::<Result<Vec<_>, sqlx::Error>>()?;
 
         let count_rows = sqlx::query(
             "SELECT path, count, CAST(last_played AS TEXT) AS last_played FROM play_counts ORDER BY path",
@@ -382,6 +419,7 @@ impl Database {
             playlists,
             play_counts,
             play_history,
+            artist_covers,
         })
     }
 
@@ -398,6 +436,7 @@ impl Database {
         for table in [
             "playlist_songs",
             "playlists",
+            "artist_covers",
             "liked_songs",
             "hidden_songs",
             "unhidden_overrides",
@@ -449,6 +488,7 @@ impl Database {
             stats.playlists += 1;
 
             let mut seen = HashSet::new();
+            let mut restored_paths: HashSet<&str> = HashSet::new();
             let mut position = 0i64;
             for old in &playlist.songs {
                 let Some(path) = mapping.get(old) else {
@@ -466,10 +506,46 @@ impl Database {
                 .execute(&mut *tx)
                 .await?;
                 if res.rows_affected() > 0 {
+                    restored_paths.insert(path.as_str());
                     stats.playlist_songs += 1;
                     position += 1;
                 }
             }
+
+            // 自定义歌单封面必须仍属于恢复后的这个歌单；映射丢失或曲目不在歌单时
+            // 留 NULL，读侧自然回退到首曲封面（绝不写入悬空路径）。
+            if let Some(old_cover) = playlist.cover_song_path.as_deref() {
+                if let Some(cover_path) = mapping.get(old_cover) {
+                    if restored_paths.contains(cover_path.as_str()) {
+                        sqlx::query("UPDATE playlists SET cover_song_path = ? WHERE id = ?")
+                            .bind(cover_path)
+                            .bind(&id)
+                            .execute(&mut *tx)
+                            .await?;
+                        stats.playlist_covers += 1;
+                    }
+                }
+            }
+        }
+
+        for cover in &backup.artist_covers {
+            let key = cover.artist_key.trim().to_lowercase();
+            if key.is_empty() {
+                continue;
+            }
+            let Some(path) = mapping.get(&cover.song_path) else {
+                continue;
+            };
+            // 仅当映射目标确实存在当前 songs 表时才写入，避免违反 artist_covers 外键。
+            let res = sqlx::query(
+                "INSERT OR REPLACE INTO artist_covers (artist_key, song_path)                  SELECT ?, ? WHERE EXISTS (SELECT 1 FROM songs WHERE path = ?)",
+            )
+            .bind(&key)
+            .bind(path)
+            .bind(path)
+            .execute(&mut *tx)
+            .await?;
+            stats.artist_covers += res.rows_affected() as usize;
         }
 
         for count in &backup.play_counts {
@@ -676,6 +752,7 @@ mod tests {
                     r"E:\Music\AlbumA\one.mp3".into(),
                     r"E:\Music\AlbumB\two.mp3".into(),
                 ],
+                cover_song_path: Some(r"E:\Music\AlbumB\two.mp3".into()),
             }],
             play_counts: vec![BackupPlayCount {
                 path: r"E:\Music\AlbumA\one.mp3".into(),
@@ -688,6 +765,7 @@ mod tests {
                 completed: true,
                 played_at: None,
             }],
+            artist_covers: vec![],
         }
     }
 
@@ -843,6 +921,8 @@ mod tests {
         assert_eq!(stats.unhidden_overrides, 1);
         assert_eq!(stats.playlists, 1);
         assert_eq!(stats.playlist_songs, 2);
+        assert_eq!(stats.playlist_covers, 1);
+        assert_eq!(stats.artist_covers, 0);
         assert_eq!(stats.play_counts, 1);
         assert_eq!(stats.play_history, 1);
 
@@ -876,6 +956,133 @@ mod tests {
         assert_eq!(exported.playlists.len(), 1);
         assert_eq!(exported.liked.len(), 1);
         assert_eq!(exported.play_history.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn backup_exports_playlist_cover_and_artist_cover_and_restores_mapped_paths() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::new_test(&dir.path().join("test.db"))
+            .await
+            .unwrap();
+        let p1 = "/lib/p1.mp3";
+        let cover = "/lib/cover.mp3";
+        db.upsert_songs(&[song("1", p1), song("2", cover)])
+            .await
+            .unwrap();
+        let playlist = db.create_playlist("带封面歌单").await.unwrap();
+        db.add_songs_to_playlist(&playlist.id, &[p1.to_string(), cover.to_string()])
+            .await
+            .unwrap();
+        db.set_playlist_cover(&playlist.id, Some(cover))
+            .await
+            .unwrap();
+        db.set_artist_cover("Artist A", Some(cover)).await.unwrap();
+
+        let backup = db.backup_library("/lib").await.unwrap();
+        assert_eq!(backup.schema, BACKUP_SCHEMA_VERSION);
+        assert_eq!(backup.schema, 3);
+        assert_eq!(backup.playlists.len(), 1);
+        assert_eq!(backup.playlists[0].cover_song_path.as_deref(), Some(cover));
+        assert_eq!(
+            backup.artist_covers,
+            vec![BackupArtistCover {
+                artist_key: "artist a".into(),
+                song_path: cover.into(),
+            }]
+        );
+
+        // 模拟备份来自旧机器，映射到当前曲库的新路径
+        let new_p1 = "/current/p1.mp3";
+        let new_cover = "/current/cover.mp3";
+        let db2 = Database::new_test(&dir.path().join("test2.db"))
+            .await
+            .unwrap();
+        db2.upsert_songs(&[song("a", new_p1), song("b", new_cover)])
+            .await
+            .unwrap();
+        let mut mapping = HashMap::new();
+        mapping.insert(p1.to_string(), new_p1.to_string());
+        mapping.insert(cover.to_string(), new_cover.to_string());
+        let stats = db2
+            .restore_library_metadata(&backup, &mapping)
+            .await
+            .unwrap();
+        assert_eq!(stats.playlists, 1);
+        assert_eq!(stats.playlist_covers, 1);
+        assert_eq!(stats.artist_covers, 1);
+
+        let playlists = db2.get_playlists().await.unwrap();
+        assert_eq!(playlists.len(), 1);
+        assert_eq!(playlists[0].cover_path.as_deref(), Some(new_cover));
+        let covers = db2.get_artist_covers().await.unwrap();
+        assert_eq!(covers.get("artist a").map(String::as_str), Some(new_cover));
+    }
+
+    #[tokio::test]
+    async fn restore_skips_cover_mappings_outside_playlist_or_missing_song() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::new_test(&dir.path().join("test.db"))
+            .await
+            .unwrap();
+        let a = "/new/root/AlbumA/one.mp3";
+        let b = "/new/root/AlbumB/two.mp3";
+        db.upsert_songs(&[song("1", a), song("2", b)])
+            .await
+            .unwrap();
+
+        let mut backup = sample_backup();
+        // 歌单只含 one.mp3，但封面指向 two.mp3（映射后不在该歌单内）→ 应回退 NULL
+        backup.playlists[0].songs = vec![r"E:\Music\AlbumA\one.mp3".into()];
+        backup.playlists[0].cover_song_path = Some(r"E:\Music\AlbumB\two.mp3".into());
+        backup.artist_covers = vec![
+            BackupArtistCover {
+                artist_key: "Singer".into(),
+                song_path: r"E:\Music\AlbumA\one.mp3".into(),
+            },
+            BackupArtistCover {
+                artist_key: "Missing".into(),
+                song_path: r"E:\Music\AlbumB\missing.mp3".into(),
+            },
+        ];
+        let existing = vec![a.to_string(), b.to_string()];
+        let (mapping, _, _) = resolve_backup_paths(&backup, &existing, Path::new("/new/root"));
+        let stats = db
+            .restore_library_metadata(&backup, &mapping)
+            .await
+            .unwrap();
+        assert_eq!(stats.playlist_covers, 0);
+        assert_eq!(stats.artist_covers, 1);
+
+        let cover: Option<Option<String>> =
+            sqlx::query_scalar("SELECT cover_song_path FROM playlists LIMIT 1")
+                .fetch_optional(&db.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            cover.flatten(),
+            None,
+            "封面曲不在歌单内时应保持 NULL 回退首曲"
+        );
+        let covers = db.get_artist_covers().await.unwrap();
+        assert_eq!(covers.len(), 1);
+        assert_eq!(covers.get("singer").map(String::as_str), Some(a));
+    }
+
+    #[test]
+    fn old_schema_two_backup_without_cover_fields_deserializes() {
+        let raw = r#"{
+            "schema": 2,
+            "exported_at": "2026-01-01T00:00:00Z",
+            "app_version": "1.7.8",
+            "music_folder": "/music",
+            "songs": [],
+            "playlists": [{"name": "旧歌单", "songs": []}]
+        }"#;
+        let backup: LibraryBackup = serde_json::from_str(raw).unwrap();
+        assert_eq!(backup.schema, 2);
+        assert!(is_supported_backup_schema(backup.schema));
+        assert_eq!(backup.playlists[0].cover_song_path, None);
+        assert!(backup.artist_covers.is_empty());
     }
 
     #[tokio::test]
