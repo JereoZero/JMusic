@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invokeRaw } from '../api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isMacOS, isWindows } from './platform'
 
@@ -38,7 +38,7 @@ export function tryStartPlatformWindowDrag(
 export function toggleTitlebarMaximized(): Promise<void> {
   return (
     isMacOS
-      ? invoke<void>('toggle_main_window_maximized_fast')
+      ? invokeRaw<void>('toggle_main_window_maximized_fast')
       : getCurrentWindow().toggleMaximize()
   ) as Promise<void>
 }

@@ -1,4 +1,5 @@
-import { invoke, isTauri } from '@tauri-apps/api/core'
+import { isTauri } from '@tauri-apps/api/core'
+import { invokeRaw } from '../api/core'
 
 /**
  * 前端故障诊断上报：
@@ -61,7 +62,7 @@ export function reportFrontendLog(level: FrontendLogLevel, message: string, deta
     }
     windowCount += 1
 
-    void invoke('log_frontend', {
+    void invokeRaw('log_frontend', {
       level,
       message: clip(message, MAX_MESSAGE_CHARS),
       detail: detail ? clip(detail, MAX_DETAIL_CHARS) : undefined,

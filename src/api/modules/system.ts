@@ -1,4 +1,4 @@
-import { invokeApi } from './types'
+import { invokeApi, invokeWriteApi } from './types'
 
 // 曲库工具 / 播放选项 / 系统集成相关命令。
 // Tauri 命令参数在 JS 侧按 camelCase 传入。
@@ -109,7 +109,7 @@ const LONG_TASK_TIMEOUT_MS = 5 * 60 * 1000
 // ==================== 外部文件 ====================
 
 export async function playExternalFile(path: string): Promise<void> {
-  await invokeApi<void>('play_external_file', { path })
+  await invokeWriteApi<void>('play_external_file', { path })
 }
 
 export async function takePendingOpenFiles(): Promise<string[]> {
@@ -123,19 +123,23 @@ export async function getDataProtectionStatus(): Promise<DataProtectionStatus> {
 }
 
 export async function backupDatabaseNow(): Promise<DataBackupRecord> {
-  return invokeApi<DataBackupRecord>('backup_database_now', undefined, LONG_TASK_TIMEOUT_MS)
+  return invokeWriteApi<DataBackupRecord>('backup_database_now', undefined, LONG_TASK_TIMEOUT_MS)
 }
 
 export async function openDataBackupFolder(): Promise<string> {
-  return invokeApi<string>('open_data_backup_folder')
+  return invokeWriteApi<string>('open_data_backup_folder')
 }
 
 export async function exportLibraryBackup(): Promise<string | null> {
-  return invokeApi<string | null>('export_library_backup', undefined, DIALOG_TIMEOUT_MS)
+  return invokeWriteApi<string | null>('export_library_backup', undefined, DIALOG_TIMEOUT_MS)
 }
 
 export async function importLibraryBackup(): Promise<RestoreStats | null> {
-  return invokeApi<RestoreStats | null>('import_library_backup', undefined, LONG_TASK_TIMEOUT_MS)
+  return invokeWriteApi<RestoreStats | null>(
+    'import_library_backup',
+    undefined,
+    LONG_TASK_TIMEOUT_MS
+  )
 }
 
 /** 选择备份文件并返回预览（只读取，不修改曲库） */
@@ -156,7 +160,7 @@ export async function restoreLibraryBackupFromFile(
   primaryFolder: string,
   secondaryFolders: BackupSecondaryFolder[]
 ): Promise<RestoreStats> {
-  return invokeApi<RestoreStats>(
+  return invokeWriteApi<RestoreStats>(
     'restore_library_backup_from_file',
     { filePath, primaryFolder, secondaryFolders },
     LONG_TASK_TIMEOUT_MS
@@ -172,7 +176,7 @@ export async function pickRelocationFolder(): Promise<string | null> {
 }
 
 export async function relocateMissingSongs(newRoot: string): Promise<RelocateReport> {
-  return invokeApi<RelocateReport>('relocate_missing_songs', { newRoot }, LONG_TASK_TIMEOUT_MS)
+  return invokeWriteApi<RelocateReport>('relocate_missing_songs', { newRoot }, LONG_TASK_TIMEOUT_MS)
 }
 
 export async function getFolderWatchEnabled(): Promise<boolean> {
@@ -180,7 +184,7 @@ export async function getFolderWatchEnabled(): Promise<boolean> {
 }
 
 export async function setFolderWatchEnabled(enabled: boolean): Promise<void> {
-  await invokeApi<void>('set_folder_watch_enabled', { enabled })
+  await invokeWriteApi<void>('set_folder_watch_enabled', { enabled })
 }
 
 // ==================== 播放选项 ====================
@@ -193,7 +197,7 @@ export async function setPlaybackOptions(
   gapless: boolean,
   replayGainMode: 'off' | 'track' | 'album'
 ): Promise<void> {
-  await invokeApi<void>('set_playback_options', { gapless, replayGainMode })
+  await invokeWriteApi<void>('set_playback_options', { gapless, replayGainMode })
 }
 
 export async function listOutputDevices(): Promise<OutputDeviceInfo[]> {
@@ -201,26 +205,26 @@ export async function listOutputDevices(): Promise<OutputDeviceInfo[]> {
 }
 
 export async function setOutputDevice(deviceId: string | null): Promise<void> {
-  await invokeApi<void>('set_output_device', { deviceId })
+  await invokeWriteApi<void>('set_output_device', { deviceId })
 }
 
 export async function prepareNextSong(path: string | null, seq: number): Promise<void> {
-  await invokeApi<void>('prepare_next_song', { path, seq })
+  await invokeWriteApi<void>('prepare_next_song', { path, seq })
 }
 
 // ==================== 系统媒体控制 / 托盘 / 自启 ====================
 
 export async function updateMediaControls(info: MediaInfoPayload): Promise<void> {
-  await invokeApi<void>('update_media_controls', { info })
+  await invokeWriteApi<void>('update_media_controls', { info })
 }
 
 export async function clearMediaControls(): Promise<void> {
-  await invokeApi<void>('clear_media_controls')
+  await invokeWriteApi<void>('clear_media_controls')
 }
 
 /** 同步托盘 / Dock 菜单的「正在播放」歌名；空字符串表示未在播放 */
 export async function setNowPlayingTitle(title: string): Promise<void> {
-  await invokeApi<void>('set_now_playing_title', { title })
+  await invokeWriteApi<void>('set_now_playing_title', { title })
 }
 
 export async function getSystemSettings(): Promise<SystemSettings> {
@@ -228,11 +232,11 @@ export async function getSystemSettings(): Promise<SystemSettings> {
 }
 
 export async function setCloseToTray(enabled: boolean): Promise<void> {
-  await invokeApi<void>('set_close_to_tray', { enabled })
+  await invokeWriteApi<void>('set_close_to_tray', { enabled })
 }
 
 export async function setAutostart(enabled: boolean): Promise<boolean> {
-  return invokeApi<boolean>('set_autostart', { enabled })
+  return invokeWriteApi<boolean>('set_autostart', { enabled })
 }
 
 // ==================== 本机 Agent 控制 ====================
@@ -260,13 +264,13 @@ export async function getAgentCliInfo(): Promise<AgentCliInfo> {
 }
 
 export async function setAgentControlEnabled(enabled: boolean): Promise<void> {
-  await invokeApi<void>('set_agent_control_enabled', { enabled })
+  await invokeWriteApi<void>('set_agent_control_enabled', { enabled })
 }
 
 export async function agentControlReady(): Promise<void> {
-  await invokeApi<void>('agent_control_ready')
+  await invokeWriteApi<void>('agent_control_ready')
 }
 
 export async function agentControlRespond(requestId: string, response: unknown): Promise<void> {
-  await invokeApi<void>('agent_control_respond', { requestId, response })
+  await invokeWriteApi<void>('agent_control_respond', { requestId, response })
 }

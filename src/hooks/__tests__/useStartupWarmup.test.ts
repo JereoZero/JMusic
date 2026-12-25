@@ -36,6 +36,9 @@ vi.mock('../../utils/lyricsParser', () => ({
 import { useStartupWarmup } from '../useStartupWarmup'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
+import { IDLE_COMMON_PREFETCH_LOADERS, WARMUP_TIMING } from '../../app/viewLoaders'
+
+const ORIGINAL_COMMON_LOADERS = [...IDLE_COMMON_PREFETCH_LOADERS]
 
 const S1: Song = {
   id: '1',
@@ -59,8 +62,10 @@ const S2: Song = {
 describe('useStartupWarmup', () => {
   beforeEach(() => {
     prefetchCoversMock.mockClear()
-    loadLyricSourceMock.mockClear()
-    parseLrcMock.mockClear()
+    loadLyricSourceMock.mockReset()
+    loadLyricSourceMock.mockResolvedValue(null)
+    parseLrcMock.mockReset()
+    parseLrcMock.mockReturnValue([])
     cacheParsedLyricsMock.mockClear()
     useLibraryStore.setState({ songs: [S1, S2] })
     usePlayerStore.setState({ currentSong: S1 })
@@ -68,6 +73,11 @@ describe('useStartupWarmup', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    IDLE_COMMON_PREFETCH_LOADERS.splice(
+      0,
+      IDLE_COMMON_PREFETCH_LOADERS.length,
+      ...ORIGINAL_COMMON_LOADERS
+    )
   })
 
   it('返回稳定的 prefetchView 回调，按视图预取 chunk 不抛错', () => {
@@ -135,6 +145,47 @@ describe('useStartupWarmup', () => {
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1200)
+    })
+    expect(prefetchCoversMock).toHaveBeenCalled()
+
+    unmount()
+  })
+
+  it('常用视图 chunk 慢于旧固定延迟时，封面预取等待其真正完成（S5-09）', async () => {
+    let resolveCommon!: () => void
+    IDLE_COMMON_PREFETCH_LOADERS.splice(
+      0,
+      IDLE_COMMON_PREFETCH_LOADERS.length,
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCommon = resolve
+        })
+    )
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+
+    // 优先级 120ms + 常用启动 40ms 后 common 已开始，但故意不 resolve
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(170)
+    })
+    // 超过旧版 priority 完成后 700ms 固定延迟 2 秒，也不能抢跑封面预取
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveCommon()
+      await Promise.resolve()
+    })
+    // 完成后仍按 coverStartDelay 延后，而不是立刻抢占
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay - 1)
+    })
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
     })
     expect(prefetchCoversMock).toHaveBeenCalled()
 

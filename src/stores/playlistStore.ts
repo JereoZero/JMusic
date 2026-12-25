@@ -15,6 +15,15 @@ const PLAYLIST_BATCH_CHUNK = 200
 
 let fetchOpId = 0
 
+// 歌单排序并发保护（#233）：写请求串行提交、按代际只允许最新请求回滚。
+// 一批并发拖拽共享初始快照 base；任一成功提交则推进 confirmed；最新请求失败时回到
+// confirmed（若前序成功）或 base（若前序都失败），避免慢请求覆盖新顺序或回滚到已失败快照。
+let reorderSeq = 0
+let reorderInFlight = 0
+let reorderBatchBase: PlaylistSummary[] | null = null
+let reorderBatchConfirmed: PlaylistSummary[] | null = null
+let reorderWriteQueue: Promise<void> = Promise.resolve()
+
 interface PlaylistStore {
   playlists: PlaylistSummary[]
   isLoading: boolean
@@ -184,13 +193,33 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
       .map((id) => byId.get(id))
       .filter((p): p is PlaylistSummary => Boolean(p))
     if (next.length !== previous.length) return
+    const opId = ++reorderSeq
+    if (reorderInFlight === 0) {
+      reorderBatchBase = previous
+      reorderBatchConfirmed = null
+    }
+    reorderInFlight += 1
     set({ playlists: next })
     try {
-      await api.reorderPlaylists(orderedIds)
+      // 串行提交：批内第一条立即发出，后续请求排队等待前序完成，保证后端接收顺序与拖拽顺序一致
+      const startWrite = () => Promise.resolve(api.reorderPlaylists(orderedIds))
+      const write = reorderInFlight === 1 ? startWrite() : reorderWriteQueue.then(startWrite)
+      reorderWriteQueue = write.catch(() => undefined)
+      await write
+      // 串行执行，因此成功结果按顺序推进已确认快照（即使已有更新的拖拽在等待）
+      reorderBatchConfirmed = next
       log('调整歌单顺序')
     } catch (error) {
-      set({ playlists: previous })
+      if (opId === reorderSeq) {
+        set({ playlists: reorderBatchConfirmed ?? reorderBatchBase ?? previous })
+      }
       throw error
+    } finally {
+      reorderInFlight -= 1
+      if (reorderInFlight === 0) {
+        reorderBatchBase = null
+        reorderBatchConfirmed = null
+      }
     }
   },
 

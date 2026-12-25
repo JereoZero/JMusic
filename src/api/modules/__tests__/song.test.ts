@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('../types', () => ({ invokeApi: vi.fn() }))
+vi.mock('../types', () => ({ invokeApi: vi.fn(), invokeWriteApi: vi.fn() }))
 
-import { invokeApi } from '../types'
+import { invokeApi, invokeWriteApi } from '../types'
 import {
   getArtistAvatar,
   getSongCoversBatch,
@@ -13,10 +13,12 @@ import {
 import type { ScanSummary } from '../../../types/generated/ScanSummary'
 
 const invokeApiMock = vi.mocked(invokeApi)
+const invokeWriteApiMock = vi.mocked(invokeWriteApi)
 
 describe('song API', () => {
   beforeEach(() => {
     invokeApiMock.mockReset()
+    invokeWriteApiMock.mockReset()
   })
 
   it('getSongCoverRail 走 256px 二级菜单命令', async () => {
@@ -53,10 +55,10 @@ describe('song API', () => {
       covers: 3,
       lyrics: 2,
     }
-    invokeApiMock.mockResolvedValueOnce(summary as never)
+    invokeWriteApiMock.mockResolvedValueOnce(summary as never)
 
     await expect(scanFolder('/music')).resolves.toEqual(summary)
-    expect(invokeApiMock).toHaveBeenCalledWith('scan_folder', { path: '/music' }, 1_800_000)
+    expect(invokeWriteApiMock).toHaveBeenCalledWith('scan_folder', { path: '/music' }, 1_800_000)
   })
 
   it('getSongCoversBatch 过滤后端返回的 null 占位', async () => {

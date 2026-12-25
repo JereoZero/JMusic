@@ -1,4 +1,4 @@
-import { invokeApi } from './types'
+import { invokeApi, invokeWriteApi } from './types'
 import type { Song } from '../../types'
 
 export async function getLikedPaths(): Promise<string[]> {
@@ -11,20 +11,20 @@ export async function getLikedSongs(): Promise<{ songs: Song[] }> {
 }
 
 export async function toggleLike(path: string, liked: boolean): Promise<void> {
-  await invokeApi<void>('toggle_like', { path, liked })
+  await invokeWriteApi<void>('toggle_like', { path, liked })
 }
 
 export async function clearLikedSongs(): Promise<number> {
-  return (await invokeApi<number>('clear_liked_songs')) ?? 0
+  return (await invokeWriteApi<number>('clear_liked_songs')) ?? 0
 }
 
 // 隐藏
 export async function hideSong(path: string, isAuto?: boolean): Promise<void> {
-  await invokeApi<void>('hide_song', { path, isAuto })
+  await invokeWriteApi<void>('hide_song', { path, isAuto })
 }
 
 export async function unhideSong(path: string): Promise<void> {
-  await invokeApi<void>('unhide_song', { path })
+  await invokeWriteApi<void>('unhide_song', { path })
 }
 
 export async function getHiddenPaths(): Promise<string[]> {
@@ -32,13 +32,13 @@ export async function getHiddenPaths(): Promise<string[]> {
 }
 
 export async function hideSongsBatch(paths: string[], isAuto?: boolean): Promise<number> {
-  return (await invokeApi<number>('hide_songs_batch', { paths, isAuto })) ?? 0
+  return (await invokeWriteApi<number>('hide_songs_batch', { paths, isAuto })) ?? 0
 }
 
 export async function unhideSongsBatch(paths: string[]): Promise<number> {
-  return (await invokeApi<number>('unhide_songs_batch', { paths })) ?? 0
+  return (await invokeWriteApi<number>('unhide_songs_batch', { paths })) ?? 0
 }
 
 export async function clearHiddenSongs(): Promise<number> {
-  return (await invokeApi<number>('clear_hidden_songs')) ?? 0
+  return (await invokeWriteApi<number>('clear_hidden_songs')) ?? 0
 }
