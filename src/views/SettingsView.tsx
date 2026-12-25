@@ -16,16 +16,27 @@ import SettingsGuideTab from '../components/settings/SettingsGuideTab'
 import { motion, AnimatePresence } from 'framer-motion'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { useSettingsGeneral } from '../hooks/useSettingsGeneral'
+import {
+  getSettingsViewCache,
+  updateSettingsViewCache,
+  type SettingsLogFilter,
+  type SettingsTab,
+} from './settingsViewCache'
 
 export default function SettingsView({
   onShowShortcuts,
 }: {
   onShowShortcuts?: () => void
 } = {}) {
-  const [activeTab, setActiveTab] = useState<'general' | 'interface' | 'agent' | 'guide' | 'debug'>(
-    'general'
-  )
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => getSettingsViewCache().activeTab)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const logRequestSeq = useRef(0)
+
+  // 标签与调试页数据在切页/返回设置时恢复，避免每次进入都重置并重新拉取
+  const handleTabChange = (tab: SettingsTab) => {
+    setActiveTab(tab)
+    updateSettingsViewCache({ activeTab: tab })
+  }
 
   // 设置是主内容区的整页视图（侧栏仍可操作），不设焦点陷阱；进入时把焦点移到标题，
   // 给键盘/读屏用户明确落点，全局热键由 useAppHotkeys 按 currentView==='settings' 隔离。
@@ -41,55 +52,93 @@ export default function SettingsView({
     handleClearPlayHistory,
   } = useSettingsGeneral()
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const [logs, setLogs] = useState<AppLog[]>([])
-  const [logFilter, setLogFilter] = useState<'all' | 'info' | 'error'>('all')
-  const [logFilePath, setLogFilePath] = useState('')
+  const [logs, setLogs] = useState<AppLog[]>(() => getSettingsViewCache().logs)
+  const [logFilter, setLogFilter] = useState<SettingsLogFilter>(
+    () => getSettingsViewCache().logFilter
+  )
+  const [logFilePath, setLogFilePath] = useState(() => getSettingsViewCache().logFilePath)
   const [exportingDiagnostics, setExportingDiagnostics] = useState(false)
-  const [coverCacheStats, setCoverCacheStats] = useState<CoverCacheStats | null>(null)
-  const [coverCacheStatsError, setCoverCacheStatsError] = useState(false)
+  const [coverCacheStats, setCoverCacheStats] = useState<CoverCacheStats | null>(
+    () => getSettingsViewCache().coverCacheStats
+  )
+  const [coverCacheStatsError, setCoverCacheStatsError] = useState(
+    () => getSettingsViewCache().coverCacheStatsError
+  )
 
-  // 统一的日志加载函数：刷新按钮和 useEffect 共用
-  // signal 用于在 useEffect cleanup 时丢弃过期响应
+  const handleLogFilterChange = (filter: SettingsLogFilter) => {
+    setLogFilter(filter)
+    updateSettingsViewCache({ logFilter: filter })
+  }
+
+  // 统一的日志加载函数：刷新按钮、筛选切换与清空后共用
+  // signal 用于在 useEffect cleanup 时丢弃过期响应；请求序号避免手动刷新覆盖新筛选结果
   const loadLogs = useCallback(
     async (signal?: AbortSignal) => {
+      const requestId = ++logRequestSeq.current
+      const filter = logFilter
       try {
-        const level = logFilter === 'all' ? undefined : logFilter.toUpperCase()
+        const level = filter === 'all' ? undefined : filter.toUpperCase()
         const data = await api.getLogs(level, APP_CONFIG.ui.logFetchLimit)
-        if (signal?.aborted) return
+        if (signal?.aborted || requestId !== logRequestSeq.current) return
         setLogs(data)
+        updateSettingsViewCache({ logs: data, logsFilter: filter })
       } catch (error) {
-        if (signal?.aborted) return
+        if (signal?.aborted || requestId !== logRequestSeq.current) return
         handleError(error, '加载日志')
       }
     },
     [logFilter]
   )
 
+  // 已缓存当前筛选的日志时直接复用，不再每次进入调试标签都调用 getLogs（手动刷新仍会请求）
   useEffect(() => {
     if (activeTab !== 'debug') return
+    if (getSettingsViewCache().logsFilter === logFilter) return
     const controller = new AbortController()
     void loadLogs(controller.signal)
-    void api
-      .getLogFilePath()
-      .then((path) => {
-        if (!controller.signal.aborted) setLogFilePath(path)
-      })
-      .catch(() => {})
-    void api
-      .getCoverCacheStats()
-      .then((stats) => {
-        if (!controller.signal.aborted) {
-          setCoverCacheStats(stats)
-          setCoverCacheStatsError(false)
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setCoverCacheStatsError(true)
-      })
     return () => {
       controller.abort()
     }
-  }, [activeTab, loadLogs])
+  }, [activeTab, loadLogs, logFilter])
+
+  // 日志文件路径与封面缓存统计只在首次成功读取后缓存，失败时下次进入重试
+  useEffect(() => {
+    if (activeTab !== 'debug') return
+    const controller = new AbortController()
+    const cached = getSettingsViewCache()
+    if (!cached.logFilePathLoaded) {
+      void api
+        .getLogFilePath()
+        .then((path) => {
+          if (controller.signal.aborted) return
+          setLogFilePath(path)
+          updateSettingsViewCache({ logFilePath: path, logFilePathLoaded: true })
+        })
+        .catch(() => {})
+    }
+    if (!cached.coverCacheStatsLoaded) {
+      void api
+        .getCoverCacheStats()
+        .then((stats) => {
+          if (controller.signal.aborted) return
+          setCoverCacheStats(stats)
+          setCoverCacheStatsError(false)
+          updateSettingsViewCache({
+            coverCacheStats: stats,
+            coverCacheStatsError: false,
+            coverCacheStatsLoaded: true,
+          })
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return
+          setCoverCacheStatsError(true)
+          updateSettingsViewCache({ coverCacheStatsError: true, coverCacheStatsLoaded: false })
+        })
+    }
+    return () => {
+      controller.abort()
+    }
+  }, [activeTab])
 
   const handleCopyLogs = async () => {
     try {
@@ -123,6 +172,9 @@ export default function SettingsView({
     try {
       const count = await api.clearLogs()
       toast.success(`已清空 ${count} 条日志`)
+      // 先清掉页内与缓存中的旧日志，再按当前筛选重拉；重拉失败时下次进入会自动重试
+      setLogs([])
+      updateSettingsViewCache({ logs: [], logsFilter: null })
       await loadLogs()
     } catch (error) {
       toast.error('清空失败')
@@ -155,35 +207,35 @@ export default function SettingsView({
           <div className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)]">
             <TabButton
               active={activeTab === 'general'}
-              onClick={() => setActiveTab('general')}
+              onClick={() => handleTabChange('general')}
               primaryColor={primaryColor}
             >
               通用
             </TabButton>
             <TabButton
               active={activeTab === 'interface'}
-              onClick={() => setActiveTab('interface')}
+              onClick={() => handleTabChange('interface')}
               primaryColor={primaryColor}
             >
               界面
             </TabButton>
             <TabButton
               active={activeTab === 'agent'}
-              onClick={() => setActiveTab('agent')}
+              onClick={() => handleTabChange('agent')}
               primaryColor={primaryColor}
             >
               Agent
             </TabButton>
             <TabButton
               active={activeTab === 'guide'}
-              onClick={() => setActiveTab('guide')}
+              onClick={() => handleTabChange('guide')}
               primaryColor={primaryColor}
             >
               介绍
             </TabButton>
             <TabButton
               active={activeTab === 'debug'}
-              onClick={() => setActiveTab('debug')}
+              onClick={() => handleTabChange('debug')}
               primaryColor={primaryColor}
             >
               调试
@@ -273,7 +325,7 @@ export default function SettingsView({
                   exportingDiagnostics={exportingDiagnostics}
                   coverCacheStats={coverCacheStats}
                   coverCacheStatsError={coverCacheStatsError}
-                  onLogFilterChange={setLogFilter}
+                  onLogFilterChange={handleLogFilterChange}
                   onRefreshLogs={() => void loadLogs()}
                   onCopyLogs={() => void handleCopyLogs()}
                   onClearLogs={() => void handleClearLogs()}
