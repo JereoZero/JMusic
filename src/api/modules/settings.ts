@@ -9,6 +9,12 @@ export async function selectFolder(): Promise<string | null> {
   return await invokeApi<string | null>('select_folder')
 }
 
+/** 多选文件夹（设置页「添加副文件夹」）；取消时返回空数组 */
+export async function selectFolders(): Promise<string[]> {
+  const result = await invokeApi<string[] | null>('select_folders')
+  return Array.isArray(result) ? result : []
+}
+
 export async function getPrimaryMusicFolder(): Promise<string> {
   return await invokeApi<string>('get_primary_music_folder')
 }

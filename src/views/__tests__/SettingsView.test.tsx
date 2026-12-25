@@ -14,7 +14,9 @@ const { mockApi } = vi.hoisted(() => ({
     getLogFilePath: vi.fn(),
     getCoverCacheStats: vi.fn(),
     selectFolder: vi.fn(),
+    selectFolders: vi.fn(),
     addSecondaryFolder: vi.fn(),
+    importDroppedPaths: vi.fn(),
     removeSecondaryFolder: vi.fn(),
     scanFolder: vi.fn(),
     setSetting: vi.fn(),
@@ -202,6 +204,48 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByRole('button', { name: /添加副文件夹/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /更改主文件夹/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /重新扫描/ })).toBeInTheDocument()
+  })
+
+  it('添加副文件夹支持多选批量导入，并只走导入链路刷新列表与曲库', async () => {
+    mockApi.selectFolders.mockResolvedValue(['/music/new-a', '/music/new-b'])
+    mockApi.importDroppedPaths.mockResolvedValue({
+      added_secondary_folders: ['/music/new-a', '/music/new-b'],
+      ignored_paths: [],
+      summary: {
+        normal: 2,
+        encrypted: 0,
+        skipped: 0,
+        metadata_errors: 0,
+        saved: 2,
+        save_failed: 0,
+        covers: 0,
+        lyrics: 0,
+      },
+    })
+    mockApi.getSecondaryFolders
+      .mockResolvedValueOnce([
+        { name: 'link-a', target: '/music/extra-a' },
+        { name: 'link-b', target: '/music/extra-b' },
+      ])
+      .mockResolvedValueOnce([
+        { name: 'link-a', target: '/music/extra-a' },
+        { name: 'link-b', target: '/music/extra-b' },
+        { name: 'new-a', target: '/music/new-a' },
+        { name: 'new-b', target: '/music/new-b' },
+      ])
+
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: /添加副文件夹/ }))
+
+    await waitFor(() =>
+      expect(mockApi.importDroppedPaths).toHaveBeenCalledWith(['/music/new-a', '/music/new-b'])
+    )
+    expect(mockApi.selectFolders).toHaveBeenCalledTimes(1)
+    expect(mockApi.scanFolder).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByText('/music/new-a')).toBeInTheDocument())
+    expect(screen.getByText('/music/new-b')).toBeInTheDocument()
   })
 
   it('主题色：随专辑排首位，三个预设 + 自定义一行、无文字标签', async () => {

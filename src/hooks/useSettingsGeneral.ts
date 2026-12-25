@@ -534,14 +534,21 @@ export function useSettingsGeneral() {
   const handleAddSecondaryFolder = async () => {
     setLoading(true)
     try {
-      const selected = await api.selectFolder()
-      if (selected) {
-        await api.addSecondaryFolder(selected)
+      const selected = await api.selectFolders()
+      if (selected.length > 0) {
+        // 与拖入导入共用同一导入链路：批量建副文件夹、父子重叠去重，且只扫描新增范围
+        const result = await api.importDroppedPaths(selected)
         // 重新拉取完整链接列表，拿到后端生成的真实链接名（重名时会加 _1 后缀）
         setSecondaryFolders(await api.getSecondaryFolders())
-        toast.success('已添加副文件夹')
-        const result = await api.scanFolder(musicFolder)
-        toast.success(formatScanMessage('扫描完成！', result))
+        const added = result.added_secondary_folders.length
+        if (added > 0) {
+          toast.success(`已添加 ${added} 个副文件夹`)
+        } else {
+          toast('所选文件夹已在曲库内或与现有副文件夹重叠')
+        }
+        if (result.ignored_paths.length > 0) {
+          toast(`已忽略 ${result.ignored_paths.length} 项`)
+        }
         await fetchSongsAfterScan()
       }
     } catch (error) {

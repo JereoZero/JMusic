@@ -347,6 +347,7 @@ fn main() {
             commands::get_lyrics,
             // 文件夹选择
             commands::select_folder,
+            commands::select_folders,
             // 符号链接管理
             commands::get_primary_music_folder,
             commands::add_secondary_folder,

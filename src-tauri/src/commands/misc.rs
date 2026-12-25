@@ -19,6 +19,32 @@ pub async fn select_folder(app: AppHandle) -> Result<ApiResponse<Option<String>>
     Ok(ApiResponse::ok(folder_path.map(dialog_file_path_to_string)))
 }
 
+/// 选择多个音乐文件夹（设置页「添加副文件夹」多选）。
+///
+/// 返回空数组表示用户取消或未选中；调用方直接交给 `import_dropped_paths`
+/// 批量建副文件夹并只扫描新增范围。
+#[tauri::command]
+pub async fn select_folders(app: AppHandle) -> Result<ApiResponse<Vec<String>>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let folder_paths: Vec<tauri_plugin_dialog::FilePath> = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("选择音乐文件夹（可多选）")
+            .blocking_pick_folders()
+            .unwrap_or_default()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    Ok(ApiResponse::ok(
+        folder_paths
+            .into_iter()
+            .map(dialog_file_path_to_string)
+            .collect(),
+    ))
+}
+
 /// 选择外部工具的可执行文件（um / ffmpeg）。
 #[tauri::command]
 pub async fn select_executable(app: AppHandle) -> Result<ApiResponse<Option<String>>, String> {
