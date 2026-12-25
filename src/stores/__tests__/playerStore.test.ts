@@ -711,7 +711,8 @@ describe('playerStore - 播放失败回滚与清空队列', () => {
     vi.clearAllMocks()
 
     usePlayQueueStore.getState().clearQueue()
-    // clearQueue 内部动态 import playerStore 后异步停止播放
+    // 通过已注册桥同步联动：不等待微任务，currentSong 立即清空
+    expect(usePlayerStore.getState().currentSong).toBeNull()
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(mockApi.stopSong).toHaveBeenCalled()
@@ -1053,7 +1054,8 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
 
   afterEach(() => {
     // 还原 stopSong 为已 resolve，避免挂起 Promise 残留影响后续用例
-    mockApi.stopSong = vi.fn().mockResolvedValue(undefined)
+    mockApi.stopSong.mockReset()
+    mockApi.stopSong.mockResolvedValue(undefined)
   })
 
   const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -1072,10 +1074,12 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     const stopPromise = new Promise<void>((r) => {
       resolveStop = r
     })
-    mockApi.stopSong = vi.fn().mockReturnValue(stopPromise)
+    mockApi.stopSong.mockReturnValueOnce(stopPromise)
 
     usePlayQueueStore.getState().removeFromQueue(0)
-    await flush() // 等动态 import 回调与 releaseCurrent 同步落定
+    // 删除当前曲同步联动 playerStore（不再经过动态 import 微任务窗口）
+    expect(usePlayerStore.getState().currentSong?.path).toBe('/b.mp3')
+    await flush() // 等异步 stopSong 发出
 
     mockApi.playSong.mockClear()
     mockApi.resumeSong.mockClear()
@@ -1102,10 +1106,11 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     const stopPromise = new Promise<void>((r) => {
       resolveStop = r
     })
-    mockApi.stopSong = vi.fn().mockReturnValue(stopPromise)
+    mockApi.stopSong.mockReturnValueOnce(stopPromise)
 
     mockApi.resumeSong.mockClear()
     usePlayQueueStore.getState().clearQueue()
+    expect(usePlayerStore.getState().currentSong).toBeNull()
     await flush()
 
     expect(usePlayerStore.getState().currentSong).toBeNull()
@@ -1118,6 +1123,33 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     expect(usePlayerStore.getState().currentSong).toBeNull()
   })
 
+  it('releaseCurrent 的旧 stop 晚到不覆盖随后开始的新播放（与 stop 共用 opId 收尾守卫）', async () => {
+    const songs = [s('1', '/a.mp3'), s('2', '/b.mp3')]
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+
+    let resolveStop!: () => void
+    const stopPromise = new Promise<void>((r) => {
+      resolveStop = r
+    })
+    mockApi.stopSong.mockReturnValueOnce(stopPromise)
+
+    usePlayerStore.getState().releaseCurrent(null)
+    await vi.waitFor(() => expect(mockApi.stopSong).toHaveBeenCalledTimes(1))
+    expect(usePlayerStore.getState().currentSong).toBeNull()
+
+    mockApi.playSong.mockClear()
+    await usePlayerStore.getState().playSong(songs[1], songs, 'local')
+    expect(usePlayerStore.getState().currentSong?.path).toBe('/b.mp3')
+    expect(usePlayerStore.getState().isPlaying).toBe(true)
+
+    resolveStop()
+    await stopPromise
+    await flush()
+    const st = usePlayerStore.getState()
+    expect(st.currentSong?.path).toBe('/b.mp3')
+    expect(st.isPlaying).toBe(true)
+  })
+
   it('播放中删除当前曲：切到新位置的歌并继续播放', async () => {
     const songs = [s('1', '/a.mp3'), s('2', '/b.mp3')]
     await usePlayerStore.getState().playSong(songs[0], songs, 'local')
@@ -1127,6 +1159,7 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     usePlayQueueStore.getState().removeFromQueue(0)
     await vi.waitFor(() => {
       expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3')
+      expect(usePlayerStore.getState().currentSong?.path).toBe('/b.mp3')
     })
 
     const st = usePlayerStore.getState()
@@ -1142,9 +1175,10 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     const stopPromise = new Promise<void>((r) => {
       resolveStop = r
     })
-    mockApi.stopSong = vi.fn().mockReturnValue(stopPromise)
+    mockApi.stopSong.mockReturnValueOnce(stopPromise)
 
     const stopP = usePlayerStore.getState().stop()
+    await vi.waitFor(() => expect(mockApi.stopSong).toHaveBeenCalledTimes(1))
 
     mockApi.playSong.mockClear()
     await usePlayerStore.getState().playSong(songs[1], songs, 'local')

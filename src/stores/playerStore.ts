@@ -6,6 +6,7 @@ import {
   usePlayQueueStore,
   usePlayerSettingsStore,
   onQueueEdit,
+  registerQueuePlayerBridge,
   QueueSource,
 } from './playQueueStore'
 import {
@@ -378,6 +379,27 @@ async function finalizePlayHistory(completed: boolean) {
   })
 }
 
+/**
+ * stop / releaseCurrent 共用的后端停止收尾：
+ * 结算播放历史 → 调用 stopSong → 仅当本次 opId 仍是最新播放操作时回写未播放态。
+ * 调用方负责先递增 playOperationId 并按需同步落定 currentSong / backendLoaded，
+ * 确保等待期间的新播放/切歌不会被旧停止流程覆盖。
+ */
+async function stopBackendForOp(opId: number): Promise<void> {
+  await finalizePlayHistory(false)
+  try {
+    await api.stopSong()
+    if (opId !== playOperationId) return
+    backendLoaded = false
+    resetGaplessPrepare()
+    usePlayerStore.setState({ isPlaying: false, currentTime: 0 })
+    syncSystemMediaState()
+  } catch (error) {
+    log('停止失败', String(error))
+    handleError(error, '停止')
+  }
+}
+
 async function playSongInternal(song: Song, logAction: string): Promise<boolean | undefined> {
   const opId = ++playOperationId
   log(logAction, song.title)
@@ -662,20 +684,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   stop: async () => {
     log('停止播放')
     const opId = ++playOperationId
-    await finalizePlayHistory(false)
-    try {
-      await api.stopSong()
-      // 已有更新的 play/pause/resume/seek/切歌操作时，丢弃旧 stop 的状态回写
-      if (opId !== playOperationId) return
-      backendLoaded = false
-      log('后台执行', 'stopSong()')
-      resetGaplessPrepare()
-      set({ isPlaying: false, currentTime: 0 })
-      syncSystemMediaState()
-    } catch (error) {
-      log('停止失败', String(error))
-      handleError(error, '停止')
-    }
+    // 已有更新的 play/pause/resume/seek/切歌操作时，旧 stop 的状态回写由 stopBackendForOp 丢弃
+    await stopBackendForOp(opId)
   },
 
   releaseCurrent: (nextSong) => {
@@ -690,20 +700,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       isPlaying: false,
       currentTime: 0,
     })
-    // 异步停止后端并结算历史；完成后若已有更新操作则丢弃回写，不覆盖新状态/backendLoaded
-    void (async () => {
-      await finalizePlayHistory(false)
-      try {
-        await api.stopSong()
-        if (opId !== playOperationId) return
-        backendLoaded = false
-        resetGaplessPrepare()
-        set({ isPlaying: false, currentTime: 0 })
-        syncSystemMediaState()
-      } catch (error) {
-        handleError(error, '停止')
-      }
-    })()
+    // 与 stop 共用后端停止收尾；完成后若已有更新操作则丢弃回写，不覆盖新状态/backendLoaded
+    void stopBackendForOp(opId)
   },
 
   seek: async (time) => {
@@ -1218,6 +1216,13 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
 // 撤销后端旧的 gapless 准备并按新队列按需重准备。回调注册表避免静态循环依赖。
 lastQueueSignature = queueChangeSignature()
 onQueueEdit(syncGaplessAfterQueueChange)
+// 队列删除/清空当前曲时同步联动播放器（替代 playQueueStore 侧动态 import，消除微任务窗口）
+registerQueuePlayerBridge({
+  getIsPlaying: () => usePlayerStore.getState().isPlaying,
+  getCurrentSong: () => usePlayerStore.getState().currentSong,
+  playSongAtIndex: (index) => usePlayerStore.getState().playSongAtIndex(index),
+  releaseCurrent: (nextSong) => usePlayerStore.getState().releaseCurrent(nextSong),
+})
 
 // Vite HMR 热更新时重置模块级状态，避免旧状态泄漏
 if ((import.meta as unknown as { hot?: { dispose: (cb: () => void) => void } }).hot) {
