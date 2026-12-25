@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use walkdir::WalkDir;
 
-use crate::constants::{is_encrypted_extension, UNSUPPORTED_AUDIO_EXTENSIONS};
+use crate::constants::{is_encrypted_extension, MAX_SCAN_DEPTH, UNSUPPORTED_AUDIO_EXTENSIONS};
 use crate::database::Database;
 
 use super::{ConvertKind, ConverterStatus};
@@ -114,12 +114,17 @@ pub fn filter_encrypted_paths(paths: impl IntoIterator<Item = String>) -> Vec<Pa
     result
 }
 
-/// 递归收集音乐文件夹中「已知但不支持」的音频文件。
-/// 过滤规则与扫描器一致：跳过隐藏目录与 NAS 元数据目录，限制递归深度。
-pub fn collect_unsupported_files(music_folder: &str) -> Vec<PathBuf> {
+/// 递归遍历音乐文件夹中的音频候选文件，供转换状态/批量转换与 GC live 源集合共用。
+///
+/// 过滤规则与扫描器一致：跳过隐藏目录与 `@eaDir`，递归深度使用
+/// [`crate::constants::MAX_SCAN_DEPTH`]（512），避免深层目录与扫描器口径不一致。
+pub(super) fn collect_audio_files_matching(
+    music_folder: &str,
+    extension_matches: impl Fn(&str) -> bool,
+) -> Vec<PathBuf> {
     let mut result: Vec<PathBuf> = WalkDir::new(music_folder)
         .follow_links(true)
-        .max_depth(50)
+        .max_depth(MAX_SCAN_DEPTH)
         .into_iter()
         .filter_entry(|entry| {
             if entry.depth() == 0 {
@@ -136,13 +141,21 @@ pub fn collect_unsupported_files(music_folder: &str) -> Vec<PathBuf> {
                 .extension()
                 .and_then(|ext| ext.to_str())
                 .map(|ext| ext.to_lowercase())
-                .is_some_and(|ext| UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext.as_str()))
+                .is_some_and(|ext| extension_matches(&ext))
         })
         .map(|entry| entry.into_path())
         .collect();
     result.sort();
     result.dedup();
     result
+}
+
+/// 递归收集音乐文件夹中「已知但不支持」的音频文件。
+/// 过滤规则与扫描器一致：跳过隐藏目录与 NAS 元数据目录，限制递归深度。
+pub fn collect_unsupported_files(music_folder: &str) -> Vec<PathBuf> {
+    collect_audio_files_matching(music_folder, |ext| {
+        UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext)
+    })
 }
 
 /// 读取转换工具的配置并解析出可执行文件路径。
