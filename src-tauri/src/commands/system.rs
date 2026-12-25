@@ -223,23 +223,15 @@ pub async fn prepare_next_song(
         return Ok(ApiResponse::err("File not found or outside music folder"));
     };
 
-    let gain_mode = player.replay_gain_mode();
-    let gain_db = if gain_mode == ReplayGainMode::Off {
-        0.0
-    } else {
-        let path_for_gain = path.clone();
-        tokio::task::spawn_blocking(move || {
-            replay_gain::read_replay_gain_db(&path_for_gain, gain_mode).unwrap_or(0.0)
-        })
-        .await
-        .unwrap_or(0.0)
-    };
-
     let playback_path = match crate::converter::prepare_playback_path(db.inner(), &safe_path).await
     {
         Ok(p) => p,
         Err(e) => return Ok(ApiResponse::err(e)),
     };
+    // ReplayGain 标签位于解密后的可播放文件上；加密源路径（如 .ncm）不含原始标签，
+    // 必须在 prepare_playback_path 之后从 playback_path 读取（S6-12）。
+    let gain_mode = player.replay_gain_mode();
+    let gain_db = read_gapless_gain_db(&playback_path, gain_mode).await;
     player
         .prepare_next_track(
             epoch,
@@ -250,6 +242,22 @@ pub async fn prepare_next_song(
         )
         .await?;
     Ok(ApiResponse::ok(()))
+}
+
+/// 读取 gapless 下一首的 ReplayGain 增益（dB）。
+///
+/// 传入的必须是解密后的可播放路径（`prepare_playback_path` 的返回值）；
+/// Off 或读取失败/缺失标签时返回 0.0。
+async fn read_gapless_gain_db(playback_path: &Path, gain_mode: ReplayGainMode) -> f64 {
+    if gain_mode == ReplayGainMode::Off {
+        return 0.0;
+    }
+    let path_for_gain = playback_path.to_string_lossy().to_string();
+    tokio::task::spawn_blocking(move || {
+        replay_gain::read_replay_gain_db(&path_for_gain, gain_mode).unwrap_or(0.0)
+    })
+    .await
+    .unwrap_or(0.0)
 }
 
 // ==================== 系统媒体控制 ====================
@@ -391,5 +399,70 @@ mod tests {
         state.push(vec!["/a.mp3".into(), "/c.wav".into()]);
         assert_eq!(state.take(), vec!["/a.mp3", "/b.flac", "/c.wav"]);
         assert!(state.take().is_empty());
+    }
+
+    /// 构造一个带 ReplayGain 标签的最小 WAV 文件（1 个静音采样）。
+    fn write_tagged_wav(path: &Path, track_gain: &str) {
+        use lofty::file::{AudioFile, TaggedFileExt};
+        let mut wav = Vec::new();
+        let data_len = 2u32;
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&44_100u32.to_le_bytes());
+        wav.extend_from_slice(&(44_100u32 * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
+        wav.extend_from_slice(&[0u8; 2]);
+        std::fs::write(path, wav).unwrap();
+
+        let mut tagged = lofty::read_from_path(path).unwrap();
+        let mut tag = lofty::tag::Tag::new(lofty::tag::TagType::Id3v2);
+        assert!(tag.insert_text(
+            lofty::tag::ItemKey::ReplayGainTrackGain,
+            track_gain.to_string()
+        ));
+        tagged.insert_tag(tag);
+        tagged
+            .save_to_path(path, lofty::config::WriteOptions::default())
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn gapless_gain_reads_decrypted_playback_path_not_encrypted_source() {
+        let test_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("gapless-gain-tests");
+        std::fs::create_dir_all(&test_root).unwrap();
+        let dir = tempfile::Builder::new().tempdir_in(&test_root).unwrap();
+        // 原始加密源路径（无 ReplayGain 标签）与解密后的可播放文件（带标签）
+        let encrypted_source = dir.path().join("song.ncm");
+        let playback_path = dir.path().join("song.wav");
+        std::fs::write(&encrypted_source, b"not a real ncm container").unwrap();
+        write_tagged_wav(&playback_path, "-6.5 dB");
+
+        assert_eq!(
+            replay_gain::read_replay_gain_db(
+                &encrypted_source.to_string_lossy(),
+                ReplayGainMode::Track
+            ),
+            None
+        );
+        assert_eq!(
+            read_gapless_gain_db(&encrypted_source, ReplayGainMode::Track).await,
+            0.0
+        );
+        let gain = read_gapless_gain_db(&playback_path, ReplayGainMode::Track).await;
+        assert!((gain + 6.5).abs() < 1e-9, "unexpected gain: {gain}");
+        assert_eq!(
+            read_gapless_gain_db(&playback_path, ReplayGainMode::Off).await,
+            0.0
+        );
     }
 }
