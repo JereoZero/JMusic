@@ -324,3 +324,15 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
     0 0 10px color-mix(in srgb, var(--lyrics-accent, #ffffff) 30%, transparent);
 }
+
+/* 手动滚轮浏览期间：样式 2/3/4 当前句不播放入场动画（避免快速切焦点时新 hero 从 opacity:0
+   开始造成“空一块”），同时暂停本句回声层的漂移，降低滚动时的合成开销。 */
+[data-lyrics-scrolling='true'] .lyrics-fx-hero-line,
+[data-lyrics-scrolling='true'] .lyrics-wild-hero-line,
+[data-lyrics-scrolling='true'] .lyrics-style2-hero-line {
+  animation: none;
+}
+[data-lyrics-scrolling='true'] .lyrics-fx-ghost-a,
+[data-lyrics-scrolling='true'] .lyrics-fx-ghost-b {
+  animation-play-state: paused;
+}

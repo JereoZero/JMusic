@@ -383,3 +383,11 @@
     opacity: 0;
   }
 }
+
+/* 样式3 手动滚动时暂停全景背景动画，减少滚动时的持续重绘 */
+[data-lyrics-style='windows']:has([data-lyrics-scrolling='true']) .lyrics-style2-aurora,
+[data-lyrics-style='windows']:has([data-lyrics-scrolling='true']) .lyrics-style2-ring,
+[data-lyrics-style='windows']:has([data-lyrics-scrolling='true']) .lyrics-style2-beam,
+[data-lyrics-style='windows']:has([data-lyrics-scrolling='true']) .lyrics-style2-dots {
+  animation-play-state: paused;
+}

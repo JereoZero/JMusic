@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import { createErrorHandler } from '../utils/errorHandler'
@@ -15,6 +15,7 @@ import {
   type ManualOffsetLimits,
   type OverscrollSide,
 } from '../utils/lyricsWheel'
+import { getLyricsLocateTransition, prefersReducedLyricsMotion } from '../utils/lyricsLocateMotion'
 import type { LyricLine } from '../utils/lyricsParser'
 import type { ImmersiveLyricsStyle } from '../utils/lyricsStyle'
 import type { Song } from '../types'
@@ -84,9 +85,15 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
   const manualOffsetRef = useRef(0) // 用户滚轮手动偏移（临时浏览）
   const overscrollRef = useRef<OverscrollSide>('none') // 当前是否处于橡皮筋越界状态
   const reboundTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null) // 越界回弹定时器
+  const reboundRafRef = useRef<number | null>(null) // 越界回弹 transition 写入帧（需与定时器一起取消）
   // 视口 / 内容高度缓存：滚轮高频事件不每次读 DOM 触发布局抖动，尺寸在同步定位时刷新
   const sizeCacheRef = useRef({ containerHeight: 0, contentHeight: 0 })
   const lastSyncedSongPathRef = useRef<string | null>(null)
+  // 用户点击「回到当前播放 / 点击正在播放」时暂存定位过渡，等焦点解锁后的 React 提交再一次性应用
+  const locateTransitionRef = useRef<string | null>(null)
+  // 行中心点缓存：滚轮每帧只算最近行，不再对全部歌词行读取 offsetTop/offsetHeight 触发布局抖动
+  const lineMetricsRef = useRef<Array<{ index: number; center: number }>>([])
+  const prevRenderedFocusRef = useRef(-1)
   // 滚轮浏览状态的 ref 镜像：wheel 回调只在 false→true 时 setState，避免高频事件重复入队渲染
   const isUserScrollingRef = useRef(false)
 
@@ -112,10 +119,75 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     }
   }, [])
 
+  // 仅在 DOM 提交/布局变化时测量一次每行中心；滚轮合帧里改用缓存，避免每帧强制同步布局
+  const measureLineMetrics = useCallback(() => {
+    const container = lyricsContainerRef.current
+    if (!container) {
+      lineMetricsRef.current = []
+      return
+    }
+    const rows = container.querySelectorAll<HTMLElement>('[data-line-index]')
+    const metrics: Array<{ index: number; center: number }> = []
+    rows.forEach((el) => {
+      const index = Number(el.dataset.lineIndex)
+      if (!Number.isFinite(index)) return
+      metrics.push({ index, center: el.offsetTop + el.offsetHeight / 2 })
+    })
+    metrics.sort((a, b) => a.index - b.index)
+    lineMetricsRef.current = metrics
+  }, [])
+
+  // 歌词行 DOM / 字号 / 焦点改变后统一重测行中心与内容高度（每次提交一次，替代滚轮每帧读取）。
+  // 样式 2/3/4 点击锁定后继续滚动时，焦点行切换会改变 hero 行高：在绘制前补偿 manualOffset，
+  // 保持被聚焦行在屏幕上的视觉位置不跳，避免手动浏览时出现“空一块”/顶跳。
+  useLayoutEffect(() => {
+    const previousFocus = prevRenderedFocusRef.current
+    const oldMetrics = lineMetricsRef.current
+    const oldCenter =
+      previousFocus !== activeFocusIndex
+        ? oldMetrics.find((metric) => metric.index === activeFocusIndex)?.center
+        : undefined
+    measureLineMetrics()
+    refreshSizeCache()
+    if (
+      previousFocus !== -1 &&
+      activeFocusIndex !== previousFocus &&
+      isUserScrollingRef.current &&
+      oldCenter !== undefined
+    ) {
+      const newCenter = lineMetricsRef.current.find(
+        (metric) => metric.index === activeFocusIndex
+      )?.center
+      if (newCenter !== undefined) {
+        const layoutShift = oldCenter - newCenter
+        if (Math.abs(layoutShift) > 0.5) {
+          manualOffsetRef.current += layoutShift
+          applyTransform('none')
+        }
+      }
+    }
+    prevRenderedFocusRef.current = activeFocusIndex
+  }, [
+    measureLineMetrics,
+    refreshSizeCache,
+    applyTransform,
+    lyricLines,
+    lyricFontSize,
+    activeFocusIndex,
+    immersiveStyle,
+    isImmersive,
+    style2Viewport.width,
+    style2Viewport.height,
+  ])
+
   const clearReboundTimer = useCallback(() => {
     if (reboundTimerRef.current !== null) {
       clearTimeout(reboundTimerRef.current)
       reboundTimerRef.current = null
+    }
+    if (reboundRafRef.current !== null) {
+      cancelAnimationFrame(reboundRafRef.current)
+      reboundRafRef.current = null
     }
   }, [])
 
@@ -141,8 +213,12 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       if (target === null) return
       manualOffsetRef.current = target
       overscrollRef.current = 'none'
-      // 下一帧写入回弹过渡 + transform，避免与当前帧的越界过渡冲突
-      requestAnimationFrame(() => applyTransform(RUBBER_BAND_REBOUND_TRANSITION))
+      // 下一帧写入回弹过渡 + transform，避免与当前帧的越界过度冲突；
+      // 保存 rAF 以便用户点击「回到当前播放」时一起取消，避免旧回弹覆盖弹簧定位
+      reboundRafRef.current = requestAnimationFrame(() => {
+        reboundRafRef.current = null
+        applyTransform(RUBBER_BAND_REBOUND_TRANSITION)
+      })
     }, RUBBER_BAND_REBOUND_DELAY_MS)
   }, [applyTransform, clearReboundTimer, readManualLimits])
 
@@ -156,25 +232,28 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       true,
       immersiveStyleRef.current
     )
-    // 流内位置 = 视觉位置 - autoOffset - manualOffset；找中心最接近锚点的行
+    // 流内位置 = 视觉位置 - autoOffset - manualOffset；用缓存行中心找最接近锚点的行
+    let metrics = lineMetricsRef.current
+    if (metrics.length === 0) {
+      measureLineMetrics()
+      metrics = lineMetricsRef.current
+    }
+    if (metrics.length === 0) return
     const targetFlow = anchorY - autoOffsetRef.current - manualOffsetRef.current
-    const rows = container.querySelectorAll('[data-line-index]')
     let best = focusLineIndexRef.current ?? -1
     let bestDist = Infinity
-    rows.forEach((node) => {
-      const el = node as HTMLElement
-      const center = el.offsetTop + el.offsetHeight / 2
-      const d = Math.abs(center - targetFlow)
+    for (const metric of metrics) {
+      const d = Math.abs(metric.center - targetFlow)
       if (d < bestDist) {
         bestDist = d
-        best = Number(el.dataset.lineIndex)
+        best = metric.index
       }
-    })
+    }
     if (best !== focusLineIndexRef.current) {
       focusLineIndexRef.current = best
       setFocusLineIndex(best)
     }
-  }, [focusLineIndexRef, immersiveStyleRef, setFocusLineIndex])
+  }, [focusLineIndexRef, immersiveStyleRef, measureLineMetrics, setFocusLineIndex])
 
   // 滚轮手动浏览调度：rAF 合帧写 transform + 恢复跟随防抖；
   // 高频 wheel 事件只累计偏移，DOM 写入合并到下一帧，避免每事件主线程写 style / 重建定时器
@@ -207,7 +286,12 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       if (!container) return
       refreshSizeCache()
 
-      const anchorIdx = isWinLyricsStyle(immersiveStyle) ? activeFocusIndex : lineIndex
+      // 优先用 ref 读取最新焦点（点击/回到当前播放的同步调用可能早于 React 状态提交）
+      const anchorIdx = isWinLyricsStyle(immersiveStyle)
+        ? focusLockedRef.current
+          ? focusLineIndexRef.current
+          : lineIndexRef.current
+        : lineIndexRef.current
 
       // 还没有当前行（未开始播放 / 第一句时间戳之前）：把已渲染歌词整块居中，
       // 避免残留上一首的位移把开头几行顶出可视区。
@@ -223,16 +307,21 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
         return
       }
 
-      // ref 可能因 motion.div 设置时机问题为 null，用 querySelector 兜底
-      let line: HTMLElement | null = currentLineRef.current
-      if (!line) {
-        line = container.querySelector(`[data-line-index="${anchorIdx}"]`)
+      // 优先用已缓存行中心；缓存缺失时再读 DOM，避免每次自动跟随都触发布局读取
+      const cachedMetric = lineMetricsRef.current.find((metric) => metric.index === anchorIdx)
+      let lineCenter: number
+      if (cachedMetric) {
+        lineCenter = cachedMetric.center
+      } else {
+        // ref 可能因 motion.div 设置时机问题为 null，用 querySelector 兜底
+        let line: HTMLElement | null = currentLineRef.current
+        if (!line) {
+          line = container.querySelector(`[data-line-index="${anchorIdx}"]`)
+        }
+        if (!line) return
+        // offsetTop 是布局位置，不受 transform 影响（transform 是视觉变换）
+        lineCenter = line.offsetTop + line.offsetHeight / 2
       }
-      if (!line) return
-
-      // offsetTop 是布局位置，不受 transform 影响（transform 是视觉变换）
-      // container 是 offsetParent（有 position: relative）
-      const lineCenter = line.offsetTop + line.offsetHeight / 2
       // 样式2 / 样式3 当前句上移到视口约 30% 处；其余模式保持垂直居中
       const anchorY = computeLyricsViewportAnchor(
         container.clientHeight,
@@ -246,7 +335,15 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       }
       applyTransform(transition)
     },
-    [applyTransform, refreshSizeCache, lineIndex, activeFocusIndex, immersiveStyle, isImmersiveRef]
+    [
+      applyTransform,
+      refreshSizeCache,
+      immersiveStyle,
+      isImmersiveRef,
+      focusLockedRef,
+      focusLineIndexRef,
+      lineIndexRef,
+    ]
   )
 
   // 自动平移歌词内容：让当前行固定在上方约 30% 处（高亮不动，内容流动）
@@ -263,6 +360,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     // 旧的手动偏移 / 恢复跟随定时器 / 焦点锁定不能带到新歌上。
     if (songChanged) {
       lastSyncedSongPathRef.current = currentPath
+      locateTransitionRef.current = null
       wheelSchedulerRef.current?.cancel()
       // 切歌后先把位移清掉，避免从上一首的滚动位置滑到新歌当前位置
       const content = contentRef.current
@@ -288,6 +386,14 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     }
     if (isUserScrolling) return
     if (lyricLines.length === 0) return
+    // 「回到当前播放 / 点击正在播放」：先消费用户动作请求的弹簧定位过渡，
+    // 避免被随后的自动跟随 effect 用默认 0.95s 过渡覆盖
+    const pendingLocateTransition = locateTransitionRef.current
+    if (pendingLocateTransition) {
+      locateTransitionRef.current = null
+      syncCurrentLineTransform(pendingLocateTransition, true)
+      return
+    }
     syncCurrentLineTransform(transition, true)
   }, [
     lineIndex,
@@ -337,6 +443,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       if (isUserScrolling || lyricLinesRef.current.length === 0) return
       cancelAnimationFrame(rafId)
       rafId = requestAnimationFrame(() => {
+        measureLineMetrics()
         syncCurrentLineTransform('transform 0.2s ease-out', false)
       })
     })
@@ -355,6 +462,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     lyricFontSize,
     syncCurrentLineTransform,
     lyricLinesRef,
+    measureLineMetrics,
   ])
 
   // 事件委托：单一 onClick 处理所有歌词行点击
@@ -378,8 +486,13 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
         setFocusLineIndex(clickedIndex)
         isUserScrollingRef.current = true
         setIsUserScrolling(true)
+        locateTransitionRef.current = null
+        const locateMotion = getLyricsLocateTransition(
+          manualOffsetRef.current,
+          prefersReducedLyricsMotion()
+        )
         requestAnimationFrame(() => {
-          syncCurrentLineTransform(WHEEL_SCROLL_TRANSITION, true)
+          syncCurrentLineTransform(locateMotion.transition, true)
         })
         wheelSchedulerRef.current?.scheduleResume()
       }
@@ -412,6 +525,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
   // 用户滚轮：临时手动浏览歌词（调整 manualOffset），6 秒后恢复自动跟随
   const handleWheel = useCallback(
     (e: React.WheelEvent) => {
+      locateTransitionRef.current = null
       const limits = readManualLimits()
       const result = applyWheelWithRubberBand(manualOffsetRef.current, e.deltaY, limits)
       manualOffsetRef.current = result.offset
@@ -431,10 +545,16 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     [readManualLimits, scheduleRebound, lineIndexRef]
   )
 
-  // 手动回到当前播放行：清除手动偏移，取消回弹/帧/恢复定时器，立即恢复自动跟随
+  // 手动回到当前播放行：清除手动偏移，取消回弹/帧/恢复定时器，恢复自动跟随；
+  // 按当前手动偏移距离生成的弹簧过渡（减速刹车 + 轻微过冲回弹）由自动跟随 effect 消费
   const handleResumeFollow = useCallback(() => {
+    const distance = manualOffsetRef.current
     wheelSchedulerRef.current?.cancel()
     clearReboundTimer()
+    locateTransitionRef.current = getLyricsLocateTransition(
+      distance,
+      prefersReducedLyricsMotion()
+    ).transition
     manualOffsetRef.current = 0
     overscrollRef.current = 'none'
     releaseFocusLock()

@@ -142,6 +142,7 @@ function LyricsPane({
       }
       onContextMenu={handleLyricsContextMenu}
       data-context-hint
+      data-lyrics-scrolling={isUserScrolling ? 'true' : 'false'}
     >
       {fxStyle && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">

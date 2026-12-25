@@ -721,3 +721,11 @@
 }
 
 /* 尊重系统「减少动态效果」偏好 */
+
+/* 样式2 手动滚动时暂停全屏背景动画，把合成器预算让给歌词 transform */
+[data-lyrics-style='flat-fx']:has([data-lyrics-scrolling='true']) .lg-blob,
+[data-lyrics-style='flat-fx']:has([data-lyrics-scrolling='true']) .lg-caustic,
+[data-lyrics-style='flat-fx']:has([data-lyrics-scrolling='true']) .lg-ribbon,
+[data-lyrics-style='flat-fx']:has([data-lyrics-scrolling='true']) .lg-droplet {
+  animation-play-state: paused;
+}

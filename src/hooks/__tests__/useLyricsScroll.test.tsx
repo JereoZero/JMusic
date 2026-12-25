@@ -32,6 +32,7 @@ function buildOptions(currentSong: Song) {
     focusLineIndexRef: focusLineIndexRef as RefObject<number>,
     focusLockedRef: focusLockedRef as RefObject<boolean>,
     activeFocusIndex: 0,
+    focusLineIndex: 0,
     releaseFocusLock,
     setFocusLineIndex,
     setFocusLocked,
