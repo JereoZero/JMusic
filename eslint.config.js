@@ -116,10 +116,7 @@ export default tseslint.config(
       'dist/',
       'node_modules/',
       'src-tauri/',
-      'src/test/',
       'scripts/',
-      '**/*.test.ts',
-      '**/*.spec.ts',
       // Agent / CLI 在结构重构期间临时冻结，不参与当前开发与检查
       'src/agent/**',
       'src/config/agentSkill.ts',

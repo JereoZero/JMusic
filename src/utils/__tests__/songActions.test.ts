@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createSonnerMock, createTauriCoreMock } from '../../test/tauriMocks'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
@@ -7,23 +8,13 @@ import {
   setSongsLiked,
   toggleSongHidden,
   setSongsHidden,
-  addSongsToPlaylist,
   openAddSongsDialog,
   createPlaylistAndAddSongs,
 } from '../songActions'
 
 // 与 store 测试保持一致：桩掉 Tauri IPC 与 toast，隔离异步噪音
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
-vi.mock('sonner', () => {
-  const toast = Object.assign(vi.fn(), {
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn(),
-    dismiss: vi.fn(),
-  })
-  return { toast }
-})
+vi.mock('@tauri-apps/api/core', () => createTauriCoreMock())
+vi.mock('sonner', () => createSonnerMock())
 
 describe('songActions · 喜欢 / 取消喜欢', () => {
   const original = {

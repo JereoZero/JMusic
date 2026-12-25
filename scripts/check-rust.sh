@@ -7,7 +7,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CARGO_MANIFEST="$SCRIPT_DIR/../src-tauri/Cargo.toml"
-export CARGO_NET_OFFLINE=true
+export CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-true}"
 
 fail=0
 
@@ -20,8 +20,8 @@ else
   echo "✅ fmt 通过"
 fi
 
-echo "==> [2/3] cargo clippy --offline --all-targets -- -D warnings"
-cargo clippy --offline --manifest-path "$CARGO_MANIFEST" --all-targets -- -D warnings
+echo "==> [2/3] cargo clippy --all-targets -- -D warnings (offline=$CARGO_NET_OFFLINE)"
+cargo clippy --manifest-path "$CARGO_MANIFEST" --all-targets -- -D warnings
 if [ $? -ne 0 ]; then
   fail=1
   echo "❌ clippy 未通过"
@@ -29,8 +29,8 @@ else
   echo "✅ clippy 通过"
 fi
 
-echo "==> [3/3] cargo test --offline --bin jlocal"
-cargo test --offline --manifest-path "$CARGO_MANIFEST" --bin jlocal
+echo "==> [3/3] cargo test --bin jlocal (offline=$CARGO_NET_OFFLINE)"
+cargo test --manifest-path "$CARGO_MANIFEST" --bin jlocal
 if [ $? -ne 0 ]; then
   fail=1
   echo "❌ Rust 测试未通过"

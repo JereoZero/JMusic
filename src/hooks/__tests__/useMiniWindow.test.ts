@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { createTauriCoreMock } from '../../test/tauriMocks'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
 import {
   useMiniWindow,
@@ -30,9 +31,9 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: (...args: unknown[]) => mocks.invoke(...args),
-}))
+vi.mock('@tauri-apps/api/core', () =>
+  createTauriCoreMock({ invoke: (...args: unknown[]) => mocks.invoke(...args) })
+)
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => mocks.win,

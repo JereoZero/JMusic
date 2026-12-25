@@ -43,6 +43,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Check workflow configuration
+        run: npm run check:workflows
+
       # 必须先产出 dist/：tauri::generate_context!() 在编译期校验
       # tauri.conf.json 的 frontendDist("../dist") 是否存在，缺失会让
       # `cargo test`（gen:types / Rust check / Rust tests 都走它）直接 panic。
@@ -73,11 +76,11 @@ jobs:
       - name: Frontend tests
         run: npx vitest run
 
-      - name: Rust check
-        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
-
-      - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Rust checks (fmt, clippy, tests)
+        env:
+          # check-rust.sh 默认离线运行以便本地/预检；CI 首次拉依赖需允许联网
+          CARGO_NET_OFFLINE: 'false'
+        run: npm run check:rust
 
   # ===== 构建：仅 tag push 触发，依赖 CI 通过 =====
   build:
@@ -88,14 +91,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Universal binary covers both Apple Silicon and Intel Macs in one dmg.
+          # 默认只发布 macOS arm64（Apple Silicon）；Intel x86_64 / Universal
+          # 仅在用户明确要求时本地临时导出，不进入 Release。
           - os: macos-latest
-            target: universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            artifact-name: jlocal-macos-universal
+            target: aarch64-apple-darwin
+            rust-targets: aarch64-apple-darwin
+            artifact-name: jlocal-macos-arm64
             artifact-glob: |
-              src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-              src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app
+              src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+              src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app
 
     steps:
       - name: Checkout repository

@@ -25,7 +25,7 @@ use crate::database::Database;
 use rayon::prelude::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Runtime};
 use tokio::sync::Mutex;
 use tracing::{error, info, warn};
 
@@ -61,22 +61,38 @@ where
     f().await
 }
 
+/// 扫描事件发射器抽象：生产环境由 Tauri AppHandle 实现；性能基准测试可注入空实现。
+pub trait ScanEmitter: Send + Sync {
+    fn emit_progress(&self, payload: serde_json::Value);
+    fn emit_scan_complete(&self, summary: ScanSummary);
+    fn emit_scan_error(&self, message: String);
+}
+
+impl<R: Runtime> ScanEmitter for AppHandle<R> {
+    fn emit_progress(&self, payload: serde_json::Value) {
+        let _ = self.emit("scan_progress", payload);
+    }
+
+    fn emit_scan_complete(&self, summary: ScanSummary) {
+        let _ = self.emit("scan_complete", summary);
+    }
+
+    fn emit_scan_error(&self, message: String) {
+        let _ = self.emit("scan_error", ScanErrorPayload { message });
+    }
+}
+
 /// 广播「扫描并写库完成」事件。
 ///
 /// ⚠️ 必须在调用方**写库完成之后**调用：前端收到事件会立即重新拉取曲库，
 /// 若在写库前发出，拉到的仍是旧数据（等于没修）。
-pub fn emit_scan_complete(app_handle: &AppHandle, summary: ScanSummary) {
-    let _ = app_handle.emit("scan_complete", summary);
+pub fn emit_scan_complete<E: ScanEmitter + ?Sized>(emitter: &E, summary: ScanSummary) {
+    emitter.emit_scan_complete(summary);
 }
 
 /// 广播「扫描失败」事件。
-pub fn emit_scan_error(app_handle: &AppHandle, message: impl Into<String>) {
-    let _ = app_handle.emit(
-        "scan_error",
-        ScanErrorPayload {
-            message: message.into(),
-        },
-    );
+pub fn emit_scan_error<E: ScanEmitter + ?Sized>(emitter: &E, message: impl Into<String>) {
+    emitter.emit_scan_error(message.into());
 }
 
 /// 扫描音乐文件夹并把结果写入数据库，返回**统计摘要**。
@@ -87,12 +103,15 @@ pub fn emit_scan_error(app_handle: &AppHandle, message: impl Into<String>) {
 ///
 /// 返回摘要而不是完整歌曲列表：`Song` 含 base64 封面，整库回传会让 IPC/内存
 /// 随曲库规模线性膨胀，而前端只需要计数。
-pub async fn scan_and_persist(
+pub async fn scan_and_persist<E>(
     db: &Database,
     folder: &str,
     cleanup_scope: CleanupScope,
-    app_handle: &AppHandle,
-) -> anyhow::Result<ScanSummary> {
+    app_handle: &E,
+) -> anyhow::Result<ScanSummary>
+where
+    E: ScanEmitter + Clone + 'static,
+{
     // 单飞：启动扫描与手动扫描串行执行。换音乐文件夹时 set_setting 会先
     // request_cancel()，旧扫描在阶段边界退出并释放锁，新扫描随后开始。
     let _guard = SCAN_LOCK.lock().await;
@@ -327,6 +346,9 @@ pub async fn scan_and_persist(
 
     Ok(summary)
 }
+
+#[cfg(test)]
+mod bench;
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
+import { createSonnerMock } from '../../test/tauriMocks'
 import { toast } from 'sonner'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
@@ -21,9 +22,7 @@ vi.mock('../../stores/dialogStore', async (importOriginal) => {
   return { ...actual, confirmDialog: vi.fn() }
 })
 
-vi.mock('sonner', () => ({
-  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
-}))
+vi.mock('sonner', () => createSonnerMock())
 
 function makeSong(id: string, title: string, path: string): Song {
   return {

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, waitFor } from '../test/utils'
+import { createTauriCoreMock } from '../test/tauriMocks'
 import App from '../App'
 
 // ---------------------------------------------------------------------------
@@ -15,6 +16,8 @@ const { toastMock, toastErrorMock, toastWarningMock } = vi.hoisted(() => ({
 // 曲库 store：启动加载用到的五个 fetch 动作由测试控制 resolve / reject
 const { libraryFetchFns } = vi.hoisted(() => ({
   libraryFetchFns: {
+    songs: [],
+    isLoading: false,
     fetchSongs: vi.fn(),
     fetchSongsAfterScan: vi.fn(),
     fetchLikedPaths: vi.fn(),
@@ -140,16 +143,17 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: () => ({ setZoom: vi.fn().mockResolvedValue(undefined) }),
 }))
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn().mockResolvedValue({ success: true, data: null }),
-  isTauri: () => true,
-}))
+vi.mock('@tauri-apps/api/core', () =>
+  createTauriCoreMock({ invoke: () => Promise.resolve({ success: true, data: null }) })
+)
 
 beforeEach(() => {
   toastMock.mockClear()
   toastErrorMock.mockClear()
   toastWarningMock.mockClear()
-  Object.values(libraryFetchFns).forEach((fn) => fn.mockResolvedValue(undefined))
+  Object.values(libraryFetchFns).forEach((value) => {
+    if (vi.isMockFunction(value)) value.mockResolvedValue(undefined)
+  })
 })
 
 describe('App 启动加载通知', () => {
