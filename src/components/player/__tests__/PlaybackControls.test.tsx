@@ -27,6 +27,14 @@ describe('PlaybackControls 随机热播', () => {
     expect(baseProps.onCycleMode).toHaveBeenCalledTimes(1)
   })
 
+  it('主播放键外阴影由共享 token 提供，不在内联 style 写旧单侧阴影', () => {
+    render(<PlaybackControls {...baseProps} playMode="hot" />)
+    const play = screen.getByRole('button', { name: '播放' })
+    expect(play.className).toContain('pb-btn-play')
+    expect(play.style.boxShadow).toBe('')
+    expect(play.style.backgroundColor).toBe('var(--primary-color)')
+  })
+
   it('悬停 350ms 显示标签，再停留 600ms 追加权重解释', () => {
     vi.useFakeTimers()
     try {

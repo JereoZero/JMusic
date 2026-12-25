@@ -87,6 +87,12 @@
   transform: scale(0.83);
 }
 
+/* 主播放键与「播放全部」共用同一套双层对称主题色阴影 token（禁用时不投阴影） */
+.pb-btn-play:not(:disabled),
+.play-all-pill:not(:disabled) {
+  box-shadow: var(--play-primary-shadow);
+}
+
 /* 「播放全部」与封面播放箭头：和底栏播放键同源的悬停 / 按压 / 脉冲反馈。
    播放键 > 播放全部 > 封面箭头按面积递减缩放幅度，但共用同一组时长与脉冲环。 */
 .play-all-pill {

@@ -60,12 +60,12 @@ describe('PlayAllButton', () => {
     expect(onPlayAll).toHaveBeenCalledTimes(1)
   })
 
-  it('点击触发脉冲反馈，并采用均衡外阴影与更柔和的文字阴影', () => {
+  it('外阴影交由共享 token 提供，文字阴影保持更柔和的暗底', () => {
     const onPlayAll = vi.fn()
     render(<PlayAllButton onPlayAll={onPlayAll} />)
     const button = screen.getByRole('button', { name: '播放全部' })
-    expect(button.style.boxShadow).toContain('0 14px 30px -18px')
-    expect(button.style.boxShadow).not.toContain('0 10px 24px -12px')
+    expect(button.className).toContain('play-all-pill')
+    expect(button.style.boxShadow).toBe('')
     expect(button.style.textShadow).toContain('0 5px 14px')
     expect(button.style.textShadow).not.toContain('0 1px 2px')
     fireEvent.click(button)

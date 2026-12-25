@@ -862,6 +862,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       queueSourceKey,
       queue: persistedQueue,
       originalQueue: persistedOriginalQueue,
+      queueIds: persistedQueueIds,
+      originalQueueIds: persistedOriginalQueueIds,
     } = queueStore
 
     if (!lastSongPath) {
@@ -901,17 +903,32 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         const librarySongs = await getSongsForRestore()
         if (!isStillInitial()) return
         const byPath = new Map(librarySongs.map((s) => [s.path, s]))
-        const restoredQueue = persistedQueue
-          .map((s) => byPath.get(s.path))
-          .filter((s): s is Song => Boolean(s))
-        const restoredOriginal = persistedOriginalQueue
-          .map((s) => byPath.get(s.path))
-          .filter((s): s is Song => Boolean(s))
+        // 重建 Song 引用时同步按下标搬运持久化条目 id，缺失歌曲与其 id 一起丢弃；
+        // 两侧 ids 全部带齐后交给 restoreQueueSnapshot，在引用重建后仍能对齐重复项身份。
+        const restoredQueue: Song[] = []
+        const restoredQueueIds: string[] = []
+        persistedQueue.forEach((s, i) => {
+          const song = byPath.get(s.path)
+          if (!song) return
+          restoredQueue.push(song)
+          restoredQueueIds.push(persistedQueueIds?.[i] ?? '')
+        })
+        const restoredOriginal: Song[] = []
+        const restoredOriginalIds: string[] = []
+        persistedOriginalQueue.forEach((s, i) => {
+          const song = byPath.get(s.path)
+          if (!song) return
+          restoredOriginal.push(song)
+          restoredOriginalIds.push(persistedOriginalQueueIds?.[i] ?? '')
+        })
         const restoredIndex = restoredQueue.findIndex((s) => s.path === lastSongPath)
         if (restoredIndex >= 0) {
-          usePlayQueueStore.setState({
+          const hasRestoredOriginal = restoredOriginal.length > 0
+          queueStore.restoreQueueSnapshot({
             queue: restoredQueue,
-            originalQueue: restoredOriginal.length > 0 ? restoredOriginal : restoredQueue,
+            queueIds: restoredQueueIds,
+            originalQueue: hasRestoredOriginal ? restoredOriginal : restoredQueue,
+            originalQueueIds: hasRestoredOriginal ? restoredOriginalIds : restoredQueueIds,
             currentIndex: restoredIndex,
             queueSource,
             queueSourceKey,
