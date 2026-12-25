@@ -77,7 +77,7 @@ export function clearCoverCache(): void {
     clearTimeout(prefetchTimer)
     prefetchTimer = null
   }
-  for (const resolve of prefetchQueue.values()) resolve(null)
+  for (const entry of prefetchQueue.values()) entry.resolve(null)
   prefetchQueue.clear()
 
   coverRevision += 1
@@ -148,6 +148,8 @@ interface QueuedCoverRequest {
   run: () => void
   resolve: (value: string | null) => void
 }
+/** 单尺寸排队上限：快速滚过大量卡片时丢弃最旧的未开始请求，避免陈旧任务堆积 */
+const MAX_QUEUED_REQUESTS = 32
 const requestQueues: Record<CoverSize, QueuedCoverRequest[]> = {
   small: [],
   large: [],
@@ -157,7 +159,8 @@ const requestQueues: Record<CoverSize, QueuedCoverRequest[]> = {
 
 function pumpRequestQueue(size: CoverSize): void {
   while (activeRequests[size] < MAX_CONCURRENT_REQUESTS[size] && requestQueues[size].length > 0) {
-    const queued = requestQueues[size].shift()
+    // 后进先出：快速滚动时优先服务当前视口最新挂载的卡片，旧卡片排队任务随后被上限淘汰
+    const queued = requestQueues[size].pop()
     queued?.run()
   }
 }
@@ -200,7 +203,14 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
         })
     }
     if (activeRequests[size] < MAX_CONCURRENT_REQUESTS[size]) run()
-    else requestQueues[size].push({ run, resolve })
+    else {
+      const queue = requestQueues[size]
+      if (queue.length >= MAX_QUEUED_REQUESTS) {
+        const dropped = queue.shift()
+        dropped?.resolve(null)
+      }
+      queue.push({ run, resolve })
+    }
   })
 
   trackPendingRequest(path, size, promise)
@@ -210,12 +220,16 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
 /** 后端批量接口的单次上限，与 `MAX_BATCH_SIZE` 保持一致 */
 const COVER_BATCH_SIZE = 100
 
-/** 预取调度的合并窗口：滚动过程中最多每 40ms 发一次批量请求 */
-const PREFETCH_DEBOUNCE_MS = 40
+/** 预取调度的收尾防抖窗口：滚动停顿约 70ms 后只为最终可见行发一次批量请求 */
+const PREFETCH_DEBOUNCE_MS = 70
 
 let prefetchTimer: ReturnType<typeof setTimeout> | null = null
-/** path -> 本批完成后兑现的 resolver；挂起期间让 SongItem 的单张请求复用它 */
-const prefetchQueue = new Map<string, (value: string | null) => void>()
+/** path -> 挂起 promise 与 resolver；挂起期间让 SongItem 的单张请求复用它 */
+interface PrefetchEntry {
+  promise: Promise<string | null>
+  resolve: (value: string | null) => void
+}
+const prefetchQueue = new Map<string, PrefetchEntry>()
 
 /**
  * 批量预取小缩略图（列表滚动时调用）。
@@ -227,7 +241,20 @@ const prefetchQueue = new Map<string, (value: string | null) => void>()
  * 早于 SongItem 的 useEffect 单张请求，因此刚滚入视口的行会直接等待合并后的批量结果，
  * 而不是先发出 N 个单张请求把 IPC 队列堵住（快速滚动时缩略图迟迟不补齐的根因）。
  */
-export function prefetchCovers(paths: string[]): void {
+export function prefetchCovers(paths: string[], options?: { replacePending?: boolean }): void {
+  const wanted = options?.replacePending ? new Set(paths.filter(Boolean)) : null
+  // 列表快速滚动：新一次可见集合到达时，丢弃上一次尚未发出的陈旧路径，
+  // 避免把拖拽途中扫过的几百首歌全部送给后端批量生成缩略图。
+  if (wanted) {
+    for (const [path, entry] of prefetchQueue) {
+      if (wanted.has(path)) continue
+      prefetchQueue.delete(path)
+      const pendingKey = coverCacheKey(path, 'small')
+      if (pendingRequests.get(pendingKey) === entry.promise) pendingRequests.delete(pendingKey)
+      entry.resolve(null)
+    }
+  }
+
   let added = false
   for (const path of paths) {
     if (!path) continue
@@ -238,13 +265,15 @@ export function prefetchCovers(paths: string[]): void {
     const promise = new Promise<string | null>((r) => {
       resolve = r
     })
-    prefetchQueue.set(path, resolve)
+    prefetchQueue.set(path, { promise, resolve })
     trackPendingRequest(path, 'small', promise)
     added = true
   }
 
-  if (!added || prefetchTimer) return
-
+  if (!added) return
+  // 纯 trailing 防抖：每次新的可见集合都重置计时器，滚动停下后才发请求；
+  // 若持续滚动，prefetchQueue 已被 replacePending 裁剪为最新可见集合，不会积压。
+  if (prefetchTimer !== null) clearTimeout(prefetchTimer)
   prefetchTimer = setTimeout(() => {
     prefetchTimer = null
     const entries = Array.from(prefetchQueue.entries())
@@ -255,8 +284,8 @@ export function prefetchCovers(paths: string[]): void {
       const chunk = batch.slice(i, i + COVER_BATCH_SIZE)
       const chunkEntries = entries.slice(i, i + COVER_BATCH_SIZE)
       void fetchCoverBatch(chunk).finally(() => {
-        for (const [path, resolve] of chunkEntries) {
-          resolve(getCachedCover(path, 'small') ?? null)
+        for (const [path, entry] of chunkEntries) {
+          entry.resolve(getCachedCover(path, 'small') ?? null)
         }
       })
     }

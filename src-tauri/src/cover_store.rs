@@ -11,7 +11,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use md5::compute as md5_compute;
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -184,6 +184,8 @@ fn is_legacy_mtime_cover_filename(name: &str) -> bool {
 }
 
 /// 原子写入：先写临时文件再 rename，避免进程中断后留下截断的封面。
+/// 封面原图同样是可重新提取的派生缓存，写入不做逐文件 fsync（macOS 上
+/// `sync_all` 会走 `F_FULLFSYNC`，每张 10–30ms）；读取侧校验损坏文件并自愈。
 fn write_atomic(dir: &Path, filename: &str, data: &[u8]) -> Result<(), String> {
     if !is_safe_filename(filename) {
         return Err("Invalid cover filename".to_string());
@@ -205,8 +207,7 @@ fn write_atomic(dir: &Path, filename: &str, data: &[u8]) -> Result<(), String> {
             .map_err(|e| format!("Failed to create cover file: {}", e))?;
         file.write_all(data)
             .map_err(|e| format!("Failed to write cover: {}", e))?;
-        file.sync_all()
-            .map_err(|e| format!("Failed to sync cover: {}", e))?;
+        drop(file);
         fs::rename(&tmp_path, &final_path).map_err(|e| format!("Failed to commit cover: {}", e))
     })();
 
@@ -334,6 +335,18 @@ fn enforce_budget_for_dir(dir: &Path) -> usize {
     removed
 }
 
+/// 单张封面落库后的轻量预算检查：每写入 64 张才执行一次目录扫描淘汰。
+///
+/// 逐张提取（专辑/歌手网格按需补封面）时，每次都对整个 covers 目录 read_dir +
+/// 统计会拖慢首屏；预算在扫描/刷新/批量命令收尾仍会完整执行，这里只做低频兜底。
+pub fn note_cover_cache_write() {
+    static COVER_BUDGET_WRITE_COUNTER: AtomicU64 = AtomicU64::new(0);
+    let count = COVER_BUDGET_WRITE_COUNTER.fetch_add(1, Ordering::Relaxed) + 1;
+    if count.is_multiple_of(64) {
+        enforce_cover_cache_budget();
+    }
+}
+
 /// 对默认封面目录执行当前生效预算淘汰（扫描结束 / 入库后刷新引用快照再调用）。
 pub fn enforce_cover_cache_budget() -> usize {
     let dir = match get_covers_dir() {
@@ -346,11 +359,47 @@ pub fn enforce_cover_cache_budget() -> usize {
     enforce_budget_for_dir(&dir)
 }
 
+/// 合法缓存封面允许 JPEG 与 PNG：历史版本曾把内嵌/同目录 PNG 原样存成 `.jpg`，
+/// 读取侧必须继续接受它们，否则会被当成坏文件删除并触发「提取→写盘→再删除」循环。
+fn is_valid_png_bytes(bytes: &[u8]) -> bool {
+    const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    const PNG_IEND: [u8; 12] = [
+        0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    bytes.len() >= 20 && bytes.starts_with(&PNG_SIGNATURE) && bytes.ends_with(&PNG_IEND)
+}
+
+fn is_valid_cover_bytes(bytes: &[u8]) -> bool {
+    crate::thumbnail::is_valid_jpeg_bytes(bytes) || is_valid_png_bytes(bytes)
+}
+
+/// 新写入的封面统一规范化为 JPEG：PNG 先解码转码成 JPEG（质量 90），
+/// 其余非 PNG 字节（测试桩 / 未知格式）保持原样，交由读取侧校验处理。
+fn normalize_cover_bytes(data: &[u8]) -> Vec<u8> {
+    if crate::thumbnail::is_valid_jpeg_bytes(data) || !is_valid_png_bytes(data) {
+        return data.to_vec();
+    }
+    let mut reader = match image::ImageReader::new(Cursor::new(data)).with_guessed_format() {
+        Ok(reader) => reader,
+        Err(_) => return data.to_vec(),
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let Ok(img) = reader.decode() else {
+        return data.to_vec();
+    };
+    crate::thumbnail::encode_jpeg(&img.to_rgb8(), 90).unwrap_or_else(|_| data.to_vec())
+}
+
 /// 把嵌入封面存为按「歌曲路径 + 图片内容」命名的缓存文件。
 ///
 /// 文件名携带内容哈希（不再使用源文件 mtime）：即使音频文件 mtime 未变，
 /// 只修改内嵌封面（例如重新打标签后刷新元数据）也会得到新的 token，避免
 /// `write_atomic` 复用旧文件导致刷新后仍显示旧封面。旧 token 由刷新路径回收。
+/// 写入前统一把 PNG 转码为 JPEG，避免 `.jpg` 缓存里混入 PNG 触发读取侧校验删除循环。
 pub fn save_cover_for_song(song_path: &str, data: &[u8]) -> Result<String, String> {
     let dir = get_covers_dir()?;
     save_cover_for_song_in_dir(&dir, song_path, data)
@@ -360,8 +409,9 @@ fn save_cover_for_song_in_dir(dir: &Path, song_path: &str, data: &[u8]) -> Resul
     if data.is_empty() {
         return Err("Empty cover data".to_string());
     }
-    let filename = format!("{}_{}.jpg", path_hash(song_path), data_hash(data));
-    write_atomic(dir, &filename, data)?;
+    let normalized = normalize_cover_bytes(data);
+    let filename = format!("{}_{}.jpg", path_hash(song_path), data_hash(&normalized));
+    write_atomic(dir, &filename, &normalized)?;
     // 不在保存瞬间做预算淘汰：扫描/刷新/批量补封面时，DB 引用快照尚未包含本批新
     // token，立即淘汰会把同批刚写入的封面当孤儿删掉。预算淘汰统一放到 DB 入库并刷新
     // 引用快照之后（scan_and_persist / refresh / 命令 / 迁移收尾）执行。
@@ -381,8 +431,9 @@ fn save_shared_cover_in_dir(dir: &Path, data: &[u8]) -> Result<String, String> {
     if data.is_empty() {
         return Err("Empty cover data".to_string());
     }
-    let filename = format!("shared_{}.jpg", data_hash(data));
-    write_atomic(dir, &filename, data)?;
+    let normalized = normalize_cover_bytes(data);
+    let filename = format!("shared_{}.jpg", data_hash(&normalized));
+    write_atomic(dir, &filename, &normalized)?;
     // 同 save_cover_for_song_in_dir：延迟到 DB 入库后统一做预算淘汰。
     Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
@@ -408,8 +459,8 @@ pub fn is_file_token(value: &str) -> bool {
 
 /// 读取 DB 中的封面值（`file:` token 或旧 base64）为原始字节。
 ///
-/// `file:` token 读取时校验非空与 JPEG 结构（SOI+EOI）；空/截断/损坏的缓存文件
-/// 会删除并返回 None，让上层重新提取封面并写回新 token，而不是一直返回坏数据。
+/// `file:` token 读取时校验非空与 JPEG（SOI+EOI）或 PNG 结构；空/截断/损坏的缓存
+/// 文件会删除并返回 None，让上层重新提取封面并写回新 token，而不是一直返回坏数据。
 /// 旧 base64 路径保持兼容不校验（由迁移流程处理）。
 pub fn read_cover_bytes(value: &str) -> Option<Vec<u8>> {
     // 旧 base64 不需要访问缓存目录；只有 file: token 才解析目录，
@@ -436,7 +487,7 @@ fn read_cover_bytes_in_dir(value: &str, dir: &Path) -> Option<Vec<u8>> {
                 return None;
             }
         };
-        if crate::thumbnail::is_valid_jpeg_bytes(&bytes) {
+        if is_valid_cover_bytes(&bytes) {
             return Some(bytes);
         }
         debug!(
@@ -913,6 +964,33 @@ mod tests {
             Some(data.as_slice())
         );
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn png_cached_cover_is_accepted_and_new_png_is_saved_as_jpeg() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let img = image::RgbImage::from_fn(16, 16, |x, y| {
+            image::Rgb([(x * 16) as u8, (y * 16) as u8, 90])
+        });
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+
+        // 历史遗留：`.jpg` 文件中实际是合法 PNG，读取侧应保留并返回而非删除。
+        let legacy_path = dir.path().join("legacy.png.jpg");
+        fs::write(&legacy_path, &png).unwrap();
+        assert_eq!(
+            read_cover_bytes_in_dir("file:legacy.png.jpg", dir.path()).as_deref(),
+            Some(png.as_slice())
+        );
+        assert!(legacy_path.exists());
+
+        // 新写入的 PNG 封面应转码为 JPEG 落盘（文件名仍以 .jpg 结尾且校验通过）。
+        let saved = save_shared_cover_in_dir(dir.path(), &png).unwrap();
+        let saved_bytes = read_cover_bytes_in_dir(&saved, dir.path()).unwrap();
+        assert!(crate::thumbnail::is_valid_jpeg_bytes(&saved_bytes));
+        assert!(!is_valid_png_bytes(&saved_bytes));
     }
 
     #[test]

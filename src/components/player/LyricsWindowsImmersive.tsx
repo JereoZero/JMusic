@@ -544,7 +544,6 @@ export default function LyricsWindowsImmersive({
               onTogglePlay={onCoverClick}
               onSeek={onSeek}
               tone="light"
-              hideEndIndicator={isFx}
               thumbGlow={isFx}
             />
           </div>

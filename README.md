@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="logo/Jlogo.PNG" alt="JlocalMusic Logo" width="120"/>
+  <img src="src-tauri/icons/icon.png" alt="JlocalMusic Logo" width="120"/>
   <h1>JlocalMusic Music Player</h1>
 </div>
 
@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1**.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.8.0** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -46,11 +46,11 @@ Local release builds are collected in the git-ignored `out/` directory at the re
       <td align="center"><sub><b>Artists</b> — artist avatars · song / album counts · search</sub></td>
     </tr>
     <tr>
-      <td><img src="screenshots/playlists-view.jpg" alt="Playlists page with cover grid, song counts, new and import playlist" width="420"/></td>
+      <td><img src="screenshots/playlists-view.jpg" alt="Playlists page with cover grid, song counts and new playlist" width="420"/></td>
       <td><img src="screenshots/history-view.jpg" alt="Play history page with current track pinned and search" width="420"/></td>
     </tr>
     <tr>
-      <td align="center"><sub><b>Playlists</b> — cover grid · song counts · new / import</sub></td>
+      <td align="center"><sub><b>Playlists</b> — cover grid · song counts · create / reorder</sub></td>
       <td align="center"><sub><b>History</b> — current track pinned · play counts · search</sub></td>
     </tr>
     <tr>
@@ -158,18 +158,19 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 - 🎵 **Wide Format Support** — MP3, FLAC, WAV, OGG, AAC, M4A, ALAC, DSF/DFF/DSD and more, with built-in NCM decryption
 - 🎤 **Lyrics Support** — LRC files and embedded lyrics, auto-scroll, click/drag to seek, ±5 s offset tuning, font-size − / + buttons, clickable artist / album names, and clicking anywhere in the bottom-left track info block (cover / title / artist / current lyric) opens the lyrics page
 - 🌌 **Lyrics Page & Full-screen Lyrics** — the regular lyrics page shows cover and synced lyrics; the top-right fullscreen button opens full-screen lyrics over the sidebar and player bar with four switchable styles (**Style 1 Original / Style 2 Full-screen Flat / Style 3 Flat FX / Style 4 Wild Flat**); four dots at the bottom-right switch styles, and the first item in the full-screen right-click menu returns to the regular lyrics page
-- 🪟 **Mini Floating Mode** — click the logo to shrink into a floating album-art card; hover reveals title and playback controls, three-line synced lyrics wrap instead of truncating, all four play modes match the main player, and entering / leaving mini mode uses a subtle transform-and-opacity transition
+- 🪟 **Mini Floating Mode** — click the logo to shrink into a floating album-art card (max 800×800); hover reveals title and playback controls, three-line synced lyrics wrap instead of truncating, all four play modes match the main player, entering / leaving mini mode uses a subtle transform-and-opacity transition, and maximizing / going full-screen returns to the main window
 - ▶️ **Playback Modes** — list playback, repeat-one, shuffle, and **Hot Shuffle** (weighted toward frequently played tracks: play count &gt;50 weighs 2×, &gt;200 weighs 3×, capped at 3×); hovering the Hot Shuffle button for 0.5 s explains the weighting
 - 🎚️ **Playback Quality** — Gapless playback (pre-decoded next track scheduled before the end), ReplayGain (Off / Track / Album), audio output device picker, scroll-to-seek and scroll-to-volume
-- ❤️ **Library Management** — Liked songs, play history (current track pinned at the top), hidden songs, play counts shown in Local Music, multi-folder and secondary-folder links, incremental scanning with progress and cancel, optional folder watch, and automatic cleanup
+- ❤️ **Library Management** — Liked songs, play history (current track pinned at the top), hidden songs, play counts shown in Local Music, multi-folder and secondary-folder links, drag-and-drop import (files or folders outside the main library are linked as secondary folders automatically), incremental scanning with progress and cancel, optional adaptive folder watch, and automatic cleanup
 - 💿 **Albums & Artists** — the Artists view opens first on the Albums page; grouped by album + artist, sortable by song count or name with search; open a detail page to browse tracks, locate the current song, and play the whole album or artist
 - 🧑‍🎤 **Artist Avatars** — matched by normalized artist name / alias from the NetEase Cloud Music public search and cached in `<Music Folder>/.jlocal/artist_avatars/`; when no artist image is available (offline / unmatched / unknown), the card falls back to the previous album cover, then to a tonal placeholder icon; right-click an artist card or artist detail avatar → "Change artist avatar cover…" to pick one of that artist's album covers (or reset to default), persisted in the library database
-- 📚 **Playlists** — persistent create / rename / delete; the add-to-playlist popover lists **Liked** first and keeps wheel scrolling inside the playlist options; search the library to add songs, remove tracks individually or in bulk, and **Play All** starts from a random song instead of always the first row
+- 📚 **Playlists** — persistent create / rename / duplicate / delete, reorder by dragging cards or using the context menu, and set custom covers; the add-to-playlist popover lists **Liked** first and keeps wheel scrolling inside the playlist options; search the library to add songs, remove tracks individually or in bulk, and **Play All** follows the current play mode (list mode starts from the first track when the current track is in the list; shuffle / hot shuffle / repeat-one start from a random track)
 - ✅ **Batch Selection** — explicit multi-select mode, row checkboxes, Cmd/Ctrl-click and Shift-range; select all / invert / clear; batch like / unlike, hide / restore, add to queue, add to playlist, and remove from playlist
 - 🔍 **Search** — pinyin and initials matching, multi-keyword AND queries across title / artist / album / playlist, matched-text highlighting, and a "matched X / Y" count
-- 🗂️ **Data & Backup** — the library database and artist avatar cache live inside `<Music Folder>/.jlocal/`; cross-platform backup / restore (Windows ↔ macOS) includes secondary-folder links and keeps likes, hidden tracks, playlists, play counts and play history; missing songs can be relocated to a new folder
+- ⌨️ **Command Palette & Shortcuts** — Cmd/Ctrl+K opens the command palette, Cmd/Ctrl+/ shows the keyboard-shortcut reference, and global hotkeys cover playback, search, lyrics, mini mode and settings; the Settings → Guide tab summarizes common workflows
+- 🗂️ **Data & Backup** — the library database and artist avatar cache live inside `<Music Folder>/.jlocal/`; cross-platform backup / restore (Windows ↔ macOS) includes secondary-folder links and keeps likes, hidden tracks, playlists, play counts and play history; missing songs can be relocated to a new folder; automatic pre-upgrade database backups keep the most recent 8 copies, and manual backups can be created from Settings
 - 🌐 **Chinese / English UI** — switch instantly in Settings → General → Language; translations cover navigation, lists, menus, lyrics, mini mode, dialogs and settings, and persist across restarts
-- 🎨 **Theme & Interface** — Theme Settings offers six full-window themes (**Plane 1 / Plane 2 / Gradient 1 / Gradient 2 / Blur 1 / Blur 2**) plus a standalone **Liquid Glass** toggle (all marked “Beta”); Blue / Orange / Neon Green presets, custom color picker, Follow Album theme and a “Logo follows theme color” toggle, UI scaling 0.7×–1.3×, Material 3 Expressive layout, header-icon tooltips, and a **Now Playing** locate button in list, album, artist and playlist views
+- 🎨 **Theme & Interface** — Theme Settings offers six full-window themes (**Plane 1 / Plane 2 / Gradient 1 / Gradient 2 / Blur 1 / Blur 2**) plus a standalone **Liquid Glass** toggle (all marked “Beta”); Blue / Orange / Neon Green presets, custom color picker, Follow Album theme and a “Logo follows theme color” toggle, UI scaling 0.7×–1.3×, Material 3 Expressive layout, header-icon tooltips, an optional macOS native material background (Developer mode, with fallback), and a **Now Playing** locate button in list, album, artist and playlist views
 - 🧩 **Independent Play Queues** — each view (Local / Albums / Playlists / Liked / Hidden / History) keeps its own queue; clicking a row updates the current index instead of reshuffling
 - 🖥️ **System Integration** — system media keys and Now Playing track switching on Windows / macOS (see the dedicated section below), a macOS Dock “Show Main Window” action, tray menu with optional close-to-tray, autostart switch, audio file association, and single-instance lock
 - 🩺 **Diagnostics** — persistent log file, crash and frontend error capture, one-click "Export Diagnostics", and "Copy error info" on the error screen
@@ -204,38 +205,51 @@ JlocalMusic integrates with system-level media controls on both Windows and macO
 
 ```
 Jlocal/
-├── src/                    # Frontend code (React 19 + TypeScript)
-│   ├── api/                # API wrappers (Tauri invoke)
-│   ├── components/         # Reusable UI components
-│   ├── stores/             # State management (Zustand)
-│   ├── views/              # Page views (Local / Liked / Albums / Playlists / Lyrics / Settings…)
-│   └── hooks/              # Custom hooks (covers, lyrics, sorting, play counts…)
-├── src-tauri/              # Backend code (Rust)
+├── src/                    # Frontend (React 19 + TypeScript)
+│   ├── api/                # Typed Tauri invoke wrappers
+│   ├── app/                # Lazy view loading and app-level view helpers
+│   ├── components/         # Reusable UI components (player, settings, song list, …)
+│   ├── config/             # App config, themes, hotkeys, guide & in-app version history
+│   ├── hooks/              # Playback, cover, lyrics, navigation & mini-window hooks
+│   ├── i18n/               # Chinese / English translations
+│   ├── stores/             # Zustand state stores
+│   ├── styles/             # Global and lyrics styles
+│   ├── types/              # TypeScript types (generated/ synced from Rust by ts-rs)
+│   ├── utils/              # Search, sorting, platform & DOM helpers
+│   └── views/              # Local / Liked / Albums / Playlists / Lyrics / Mini / Settings…
+├── src-tauri/              # Backend (Rust)
 │   ├── src/
-│   │   ├── commands/       # Tauri commands
-│   │   ├── database.rs     # SQLite operations & migrations
-│   │   ├── player.rs       # Audio player (kira)
-│   │   ├── scanner.rs      # Incremental folder scanning
-│   │   ├── metadata.rs     # Metadata & embedded cover extraction
+│   │   ├── commands/       # Tauri commands grouped by domain
+│   │   ├── database.rs     # SQLite (sqlx) facade + database/ domain modules
+│   │   ├── player.rs       # kira playback: gapless, ReplayGain, DSD, output devices
+│   │   ├── scanner.rs      # Incremental scanning & folder-watch integration
+│   │   ├── metadata.rs     # Tags, embedded lyrics / covers & ReplayGain metadata
+│   │   ├── thumbnail.rs    # Cover thumbnails & cache eviction
 │   │   ├── cover_store.rs  # Cover file cache
-│   │   ├── artist_avatar.rs# Online artist avatar lookup + cache
+│   │   ├── artist_avatar.rs# Online artist-avatar lookup + cache
 │   │   ├── library_backup.rs # Cross-platform library backup / restore
-│   │   ├── media_controls.rs # System media keys & Now Playing
+│   │   ├── media_controls.rs # System media controls (macOS MediaPlayer / Windows SMTC)
+│   │   ├── folder_watch.rs # Adaptive folder-watch polling
 │   │   ├── tray.rs         # System tray
 │   │   ├── app_log.rs      # Persistent logs & crash capture
+│   │   ├── native_material.rs # macOS native material background
 │   │   └── window_health.rs# Window resize safety
-│   └── icons/              # App icons
+│   ├── icons/              # App icons
+│   └── Cargo.toml
 ├── public/                 # Static assets
 ├── screenshots/            # README screenshots
+├── scripts/                # Type generation, version sync, diagnostics & check scripts
 ├── out/                    # Local release installers (git-ignored)
-└── docs/                   # Feature, logic and development documentation
+└── docs/                   # Local architecture / feature / troubleshooting notes (git-ignored)
 ```
+
 ## 🚀 Development
 
 ### Prerequisites
-- Node.js 18+ (CI uses Node.js 22)
+- Node.js 18+ (CI uses Node.js 22) and npm
 - Rust stable
-- macOS (Apple Silicon) or Windows 10/11
+- macOS (Apple Silicon): Xcode Command Line Tools
+- Windows 10/11: Visual Studio Build Tools 2022 with the "Desktop development with C++" workload + WebView2
 
 ### Local Setup
 
@@ -264,17 +278,21 @@ Release installers are collected in the repository-root `out/` directory, which 
 - `out/JlocalMusic_<version>_aarch64.dmg`
 - `out/JlocalMusic_<version>_x64-setup.exe`
 
-Tauri installers must be built on their target OS. The current GitHub Actions workflow only builds the macOS arm64 installer and creates a draft release when a `v<version>` tag is pushed; the Windows installer must be built locally on Windows with `npm run tauri:build` and copied into `out/`. See [CONTRIBUTING.md](CONTRIBUTING.md#-version-release-maintainers) for the full release flow.
+Tauri installers must be built on their target OS. The current GitHub Actions workflow only builds the macOS arm64 installer and creates a draft release when a `v<version>` tag is pushed; the Windows installer must be built locally on Windows with `npm run tauri:build` and copied into `out/`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full release flow.
 
 ### Common Commands
 
 ```bash
 npm run dev          # Frontend development
 npm run typecheck    # Type checking
-npm test             # Run tests in watch mode
-npx vitest run       # Run full test suite once
+npm test             # Run the Vitest suite once
+npm run test:watch   # Run tests in watch mode
 npm run lint         # Linting
-npm run check        # typecheck + lint + format:check
+npm run format:check # Prettier check
+npm run check        # typecheck + lint + format:check + tests
+npm run check:rust   # Rust fmt / clippy / tests
+npm run gen:types    # Regenerate TypeScript types from Rust
+npm run check:all    # Frontend + workflow + Rust checks
 ```
 
 ## 🛠️ Built With
@@ -290,6 +308,10 @@ This project uses the following open source libraries:
 - [sonner](https://sonner.emilkowal.ski) - Toast Notifications (MIT)
 - [colorthief](https://github.com/lokesh/color-thief) - Color Extraction (MIT)
 - [react-hotkeys-hook](https://github.com/JohannesKlauss/react-hotkeys-hook) - Keyboard Shortcuts (MIT)
+- [@tanstack/react-virtual](https://tanstack.com/virtual) - Virtualized Lists & Grids (MIT)
+- [framer-motion](https://www.framer.com/motion/) - Motion & Transitions (MIT)
+- [lrc-file-parser](https://github.com/zhongshangwu/lrc-file-parser) - Lyrics Parsing (MIT)
+- [pinyin-pro](https://github.com/zh-lx/pinyin-pro) - Pinyin Matching (MIT)
 - [es-toolkit](https://es-toolkit.slash.page) - Utilities (MIT)
 - [Vite](https://vitejs.dev) - Build Tool (MIT)
 - [Vitest](https://vitest.dev) - Testing Framework (MIT)
@@ -298,20 +320,38 @@ This project uses the following open source libraries:
 - [Tauri](https://tauri.app) - Desktop Framework (MIT/APACHE-2.0)
 - [Rust](https://www.rust-lang.org) - Programming Language (MIT/APACHE-2.0)
 - [kira](https://docs.rs/kira/) - Audio Playback (MIT)
-- [Symphonia](https://github.com/pcherten/Symphonia) - Audio Decoding (MPL 2.0)
+- [Symphonia](https://github.com/M0Rf30/Symphonia) - Audio Decoding, DSD fork (MPL 2.0)
+- [cpal](https://github.com/RustAudio/cpal) - Audio Output & Device Enumeration (Apache-2.0)
 - [ncm2mp3-core](https://docs.rs/ncm2mp3-core/) - NCM Decryption (Apache-2.0)
 - [lofty](https://docs.rs/lofty/) - Audio Metadata (MIT)
 - [sqlx](https://github.com/launchbadge/sqlx) - Database (MIT/APACHE-2.0)
 - [tokio](https://tokio.rs) - Async Runtime (MIT)
-- [chardetng](https://docs.rs/chardetng) - Encoding Detection (MIT/APACHE-2.0)
+- [walkdir](https://github.com/BurntSushi/walkdir) - File Traversal (Unlicense/MIT)
+- [rayon](https://github.com/rayon-rs/rayon) - Parallel Iteration (MIT/Apache-2.0)
+- [image](https://github.com/image-rs/image) - Image Processing (MIT/Apache-2.0)
+- [tracing](https://github.com/tokio-rs/tracing) - Logging (MIT)
+- [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.8.0.2 (2026-12-25)
+- Windows: toast notifications restored to bottom-right above the player bar; Liked / Playlist headers aligned and tuned; left-click tray icon shows the main window
+- Performance: JPEG/PNG cover cache self-healing, visible-first cover queue with debounced prefetch, background artist-avatar prefetch, faster thumbnails, throttled theme-color sampling, pre-baked blurred background for Lyrics style 1
+- Playback feel: Play / Play All feedback moved to the inner play/pause icon (hover enlarge + click bounce); fixed macOS false low-performance detection that removed play feedback and Now Playing elastic scroll
+- Also includes accepted 9号 tasks: external translation files / multi-line lyrics with offset migration on relocation; event-driven playback progress and stale-play cancellation; converter traversal depth and component-level Windows sensitive-folder blocking
+- Version bumped to 1.8.0.2 (Tauri / Cargo semver stays 1.8.0); local commit and tag only, no push; Mac arm64 build delivered to Desktop
+
+### v1.8.0.1 (2026-12-25)
+- Lyrics state reset on refresh/switch and old-lyric isolation; low-performance motion fallback; corrupt cover and avatar cache epoch stability; queue regression tests
+- First-frame startup shell and parallel timing, single IPC for empty hidden list, playlist lazy-load gate; folder-watch baseline and Windows cleanup fixes; Rust player/converter module splits
+- Version bumped to 1.8.0.1 (Tauri / Cargo semver stays 1.8.0); local commit and tag only, no push and no build
 
 ### v1.8.0 (2026-12-25)
 - Windows top-bar alignment, progress-bar drag ghost-jump fix, Settings cache reuse and queue entry identity reconciliation
 - Lyrics reset on switch/refresh; automatic folder watching moved to a 30-minute baseline with adaptive slowdown on external/network drives
 - Secondary-folder hierarchy model, album cover batch fallback and Rust playback boundary fixes (SMTC audit / ReplayGain / seek / lock-free reads)
 - Local commit and tag only; no push and no build; follow-up patch versions use 1.8.0.1
+- Post-tag fixes on main (still 1.8.0): progress-bar release click guard and Play All disabled-state styling; system media-control update deduplication, failure logging and command error feedback
 
 ### v1.7.9.1 (2026-12-25)
 

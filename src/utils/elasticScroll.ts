@@ -1,5 +1,4 @@
 import { cancelFrame, prefersReducedMotion, scheduleFrame } from '../hooks/colorTransition'
-import { isLowPerformanceDevice } from './performance'
 import { resolveScrollMotion, type ScrollMotionPresetName } from './scrollMotion'
 
 /**
@@ -8,7 +7,8 @@ import { resolveScrollMotion, type ScrollMotionPresetName } from './scrollMotion
  * 复用 S2-10 的共享弹簧求解器，把「正在播放 / 回到正在播放 / 二级菜单选中项」
  * 从瞬间跳转或原生 smooth 改为：接近目标先减速、轻微过冲再回弹落定。
  * - 用户滚轮 / 触摸 / 按下滚动条或列表项时立刻中断，不跟用户抢滚动权
- * - prefers-reduced-motion / 低性能设备直接落位
+ * - prefers-reduced-motion 或无声明的元素直接落位；
+ *   低性能设备仍保留弹性定位（纯 scrollTop 动画开销极低，且避免 Mac/Win 手感分叉）
  * - 同一元素同时只保留一个动画，连续点击新目标会从当前位置续接
  */
 export interface ElasticScrollOptions {
@@ -45,12 +45,7 @@ function writeScrollTop(el: HTMLElement, top: number): void {
 
 export function shouldAnimateElasticScroll(el: HTMLElement | null | undefined): boolean {
   if (!el) return false
-  return (
-    (el.clientHeight || 0) > 0 &&
-    (el.scrollHeight || 0) > 0 &&
-    !prefersReducedMotion() &&
-    !isLowPerformanceDevice()
-  )
+  return (el.clientHeight || 0) > 0 && (el.scrollHeight || 0) > 0 && !prefersReducedMotion()
 }
 
 export function animateElasticScroll(

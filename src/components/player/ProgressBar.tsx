@@ -14,12 +14,10 @@ interface ProgressBarProps {
   onSeek: (time: number) => void | Promise<void>
   /** 可选进度条强调色；不传时沿用主题色（沉浸歌词播放条传专辑强调色以保持配色统一） */
   accentColor?: string
-  /** minimal：只显示一条细线（样式2 平面歌词用），隐藏时间文字、滑块与终点圆点 */
+  /** minimal：只显示一条细线（样式2 平面歌词用），隐藏时间文字与滑块 */
   variant?: 'default' | 'minimal'
-  /** light：歌词 / 玻璃底栏使用，提亮时间文字与终点圆点，避免深灰看不清 */
+  /** light：歌词 / 玻璃底栏使用，提亮时间文字，避免深灰看不清 */
   tone?: 'default' | 'light'
-  /** 隐藏轨道末端 stop indicator 小圆点（样式 3 不需要最右侧白点） */
-  hideEndIndicator?: boolean
   /** 悬停滑块附加玻璃高光与主题色光晕（样式 2 液态玻璃特效） */
   thumbGlow?: boolean
 }
@@ -30,7 +28,6 @@ function ProgressBar({
   accentColor,
   variant = 'default',
   tone = 'default',
-  hideEndIndicator = false,
   thumbGlow = false,
 }: ProgressBarProps) {
   const isMinimal = variant === 'minimal'
@@ -503,16 +500,6 @@ function ProgressBar({
                     : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'
               )}
               style={{ ...thumbStyle, left: `${initialRatio * 100}%` }}
-            />
-          )}
-          {/* M3 Expressive 进度条的 stop indicator：轨道末端的小圆点（极简单线模式 / 可按需隐藏） */}
-          {!isMinimal && !hideEndIndicator && (
-            <div
-              data-progress-end-indicator=""
-              className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full"
-              style={{
-                backgroundColor: isLightTone ? 'rgba(255, 255, 255, 0.68)' : 'var(--surface-3)',
-              }}
             />
           )}
         </div>

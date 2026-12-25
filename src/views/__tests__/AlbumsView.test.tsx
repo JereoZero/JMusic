@@ -29,6 +29,7 @@ vi.mock('../../hooks/useSongCover', () => ({
 vi.mock('../../hooks/useArtistAvatar', () => ({
   useArtistAvatar: () => ({ avatar: mockAvatar.value, isLoading: false }),
   clearArtistAvatarCache: vi.fn(),
+  prefetchArtistAvatars: vi.fn(),
 }))
 
 function makeSong(

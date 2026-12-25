@@ -274,7 +274,8 @@ fn read_valid_avatar_file(path: &Path) -> Option<Vec<u8>> {
     None
 }
 
-/// 原子写头像缓存：临时文件 `write_all` + `sync_all` 后 rename，失败清理临时文件。
+/// 原子写头像缓存：临时文件 `write_all` 后 rename，失败清理临时文件。
+/// 头像属于可重新抓取的派生缓存，不做逐文件 fsync；读取侧仍校验 JPEG 完整性。
 fn write_avatar_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create avatar dir: {}", e))?;
@@ -289,8 +290,7 @@ fn write_avatar_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
             fs::File::create(&tmp_path).map_err(|e| format!("Failed to write avatar: {}", e))?;
         file.write_all(bytes)
             .map_err(|e| format!("Failed to write avatar: {}", e))?;
-        file.sync_all()
-            .map_err(|e| format!("Failed to sync avatar: {}", e))?;
+        drop(file);
         fs::rename(&tmp_path, path).map_err(|e| format!("Failed to commit avatar: {}", e))
     })();
     if result.is_err() {

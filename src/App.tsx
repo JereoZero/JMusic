@@ -329,6 +329,7 @@ function AppContent() {
         <Toaster
           position="bottom-right"
           offset={{ bottom: 96, right: 24 }}
+          mobileOffset={{ bottom: 96, right: 24 }}
           toastOptions={{
             style: {
               // 右键空白区 / 操作提示：保留一点专辑主题色倾向，但整体压暗一大档

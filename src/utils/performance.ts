@@ -30,9 +30,12 @@ export function getDevicePerformanceProfile(): DevicePerformanceProfile {
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-transparency: reduce)')?.matches === true
-  // 4 核及以下、4GB 及以下内存，或系统明确要求降低透明度的设备视为低性能设备
+  // 仅把真正低配的设备视为低性能：≤2 核（或 4GB 及以下内存），或系统明确要求降低透明度。
+  // 注意：macOS WKWebView 在部分 Apple Silicon 机器上把 navigator.hardwareConcurrency
+  // 上报为 4（实测 6 核本机返回 4）；若按 <=4 判定会导致 Mac 单端被降级，
+  // 关闭播放键 hover 缩放与「正在播放」弹性定位，而 Windows 正常，形成平台分叉。
   const lowPerformance =
-    (cores != null && cores > 0 && cores <= 4) ||
+    (cores != null && cores > 0 && cores <= 2) ||
     (memoryGb != null && memoryGb <= 4) ||
     reducedTransparency
   cachedProfile = { lowPerformance, cores, memoryGb, reducedTransparency }

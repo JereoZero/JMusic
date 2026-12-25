@@ -20,6 +20,10 @@ type AvatarWaiter = {
 const waiting: AvatarWaiter[] = []
 const MAX_CONCURRENT = 4
 let activeCount = 0
+/** 后台预取队列：每次只维持 2 个在途请求，避免抢占前台可见卡片名额与网络带宽 */
+const prefetchQueue: string[] = []
+const prefetchQueued = new Set<string>()
+let prefetchRunning = false
 /** 缓存代际：clearArtistAvatarCache 后递增，旧代际在途结果不得回写缓存/清理新请求登记。 */
 let avatarEpoch = 0
 
@@ -124,11 +128,37 @@ function requestArtistAvatar(artist: string): Promise<string | null> {
   return promise
 }
 
+/**
+ * 歌手页后台预取：进入歌手网格后按顺序低并发预热所有缺缓存头像，
+ * 滚到下方歌手时多数已命中内存缓存，避免逐位等待在线抓取。
+ */
+export function prefetchArtistAvatars(artists: string[]): void {
+  for (const artist of artists) {
+    if (shouldSkip(artist)) continue
+    const key = keyOf(artist)
+    if (avatarCache.has(key) || pendingRequests.has(key) || prefetchQueued.has(key)) continue
+    prefetchQueued.add(key)
+    prefetchQueue.push(artist)
+  }
+  if (prefetchRunning || prefetchQueue.length === 0) return
+  prefetchRunning = true
+  void (async () => {
+    while (prefetchQueue.length > 0) {
+      const batch = prefetchQueue.splice(0, 2)
+      for (const artist of batch) prefetchQueued.delete(keyOf(artist))
+      await Promise.allSettled(batch.map((artist) => requestArtistAvatar(artist)))
+    }
+    prefetchRunning = false
+  })()
+}
+
 /** 清空内存里的歌手头像缓存（测试 / 换曲库时使用） */
 export function clearArtistAvatarCache(): void {
   avatarEpoch += 1
   avatarCache.clear()
   pendingRequests.clear()
+  prefetchQueue.length = 0
+  prefetchQueued.clear()
   // 排空旧代际等待队列：唤回队列中的调用方并告知未拿到槽位，避免它们占槽或悬空。
   const staleWaiters = waiting.splice(0, waiting.length)
   for (const waiter of staleWaiters) waiter.grant(false)

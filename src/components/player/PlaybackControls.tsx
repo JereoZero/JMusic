@@ -108,11 +108,15 @@ function PlaybackControls({
           }}
           aria-label={isPlaying ? '暂停' : '播放'}
         >
-          {isPlaying ? (
-            <Pause size={18} fill="currentColor" />
-          ) : (
-            <Play size={18} fill="currentColor" className="ml-0.5" />
-          )}
+          <span className="play-icon-hover" aria-hidden="true">
+            <span className="play-icon-pop">
+              {isPlaying ? (
+                <Pause size={18} fill="currentColor" />
+              ) : (
+                <Play size={18} fill="currentColor" className="ml-0.5" />
+              )}
+            </span>
+          </span>
         </button>
       </Tooltip>
 

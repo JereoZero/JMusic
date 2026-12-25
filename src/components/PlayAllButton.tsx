@@ -62,7 +62,11 @@ export default function PlayAllButton({
           ...flashStyle,
         }}
       >
-        <Play size={16} fill="currentColor" className="flex-shrink-0" />
+        <span className="play-icon-hover" aria-hidden="true">
+          <span className="play-icon-pop">
+            <Play size={16} fill="currentColor" className="flex-shrink-0" />
+          </span>
+        </span>
         <span>{label}</span>
       </button>
     </Tooltip>

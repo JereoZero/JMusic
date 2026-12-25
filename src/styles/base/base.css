@@ -52,18 +52,21 @@ html.platform-windows.mini-mode body {
 html.platform-windows .window-controls-safe {
   padding-right: 24px !important;
 }
-/* Windows 顶栏高 90px：顶部 44px 留给右上角窗口按钮（top 4px + 32px 高 + 8px 呼吸），
-   内容行 40px（搜索框 / 正在播放 / 刷新按钮占满），底边统一留 6px 到分隔线；
-   标题、计数小字、搜索框与右侧按钮底部对齐（视觉下边同一基线）。
-   主顶栏右边距同步收紧为 6px，与搜索框下边留白一致。 */
+/* Windows 顶栏高 94px：顶部 44px 留给右上角窗口按钮（top 4px + 32px 高 + 8px 呼吸），
+   内容行 40px（搜索框 / 正在播放 / 刷新按钮占满），底边统一留 10px 到分隔线；
+   标题组与右侧操作行垂直居中（大标题与搜索框中心对齐），计数小字与大标题底部对齐。
+   主顶栏左内边距加宽到 32px，避免左上角标题过于贴边；右边距收紧为 6px。 */
 html.platform-windows .view-header {
-  height: 90px;
+  height: 94px;
   padding-top: 44px;
-  padding-bottom: 6px;
-  align-items: flex-end;
+  padding-bottom: 10px;
+  padding-left: 32px !important;
+  align-items: center;
 }
 html.platform-windows .view-header-left,
-html.platform-windows .view-header-right,
+html.platform-windows .view-header-right {
+  align-items: center;
+}
 html.platform-windows .view-header-title-group {
   align-items: flex-end;
 }
@@ -191,4 +194,24 @@ html.mini-mode body {
 *:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--primary-color) 85%, transparent);
   outline-offset: 2px;
+}
+
+/* Toast 固定在右下角（播放器底栏上方音量条上侧），宽度与桌面端一致。
+   Sonner 自带 @media (max-width:600px) 会在窗口较窄 / UI 缩放较大时把
+   toaster 强行拉成整屏宽贴底（right:16px; left:16px; width:100%），
+   Windows 窄窗下导致长提示整行铺底并向上堆挤；这里用 !important 固定
+   桌面端定位，抵消该移动端媒体查询。 */
+[data-sonner-toaster][data-x-position='right'][data-y-position='bottom'] {
+  left: auto !important;
+  right: var(--offset-right, 24px) !important;
+  bottom: var(--offset-bottom, 96px) !important;
+  top: auto !important;
+  width: var(--width, 356px) !important;
+  max-width: calc(100vw - 48px) !important;
+  transform: none !important;
+}
+[data-sonner-toaster][data-x-position='right'] [data-sonner-toast] {
+  left: auto !important;
+  right: 0 !important;
+  width: 100% !important;
 }

@@ -55,8 +55,13 @@ export function useSmoothedColor(
 
     let rafId: number | null = null
     const start = performance.now()
+    let lastPaint = start
+    // 颜色过渡约 1s，没必要 60fps 每帧 setState 触发整棵歌词树重渲染；
+    // 约 25fps 的采样节奏对缓慢渐变足够平滑，同时显著降低切歌/换背景时的渲染压力。
+    const MIN_PAINT_INTERVAL_MS = 40
     const tick = () => {
-      const t = Math.min(1, Math.max(0, (performance.now() - start) / duration))
+      const now = performance.now()
+      const t = Math.min(1, Math.max(0, (now - start) / duration))
       const eased = easeInOutCubic(t)
       if (t >= 1) {
         displayRef.current = target
@@ -64,8 +69,11 @@ export function useSmoothedColor(
         rafId = null
         return
       }
-      displayRef.current = mixColor(from.toHex(), to.toHex(), eased)
-      setDisplay(displayRef.current)
+      if (now - lastPaint >= MIN_PAINT_INTERVAL_MS) {
+        lastPaint = now
+        displayRef.current = mixColor(from.toHex(), to.toHex(), eased)
+        setDisplay(displayRef.current)
+      }
       rafId = scheduleFrame(tick)
     }
     rafId = scheduleFrame(tick)

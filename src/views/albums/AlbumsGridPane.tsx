@@ -1,4 +1,4 @@
-import type { RefObject, ReactNode } from 'react'
+import { useEffect, type RefObject, type ReactNode } from 'react'
 import { Disc3, Users, X } from 'lucide-react'
 import ViewHeader from '../../components/ViewHeader'
 import Tooltip from '../../components/Tooltip'
@@ -11,6 +11,7 @@ import {
 } from '../../components/albums/AlbumsGridParts'
 import { ALBUM_FALLBACK_ICON, ARTIST_FALLBACK_ICON } from '../../components/albums/albumShared'
 import { MODE_OPTIONS, type BrowseMode } from '../../hooks/useAlbumsBrowse'
+import { prefetchArtistAvatars } from '../../hooks/useArtistAvatar'
 import { ALBUM_SORT_OPTIONS, type Album, type AlbumSortKey } from '../../utils/albums'
 import { ARTIST_SORT_OPTIONS, type Artist, type ArtistSortKey } from '../../utils/artists'
 
@@ -87,6 +88,12 @@ export function AlbumsGridPane({
   albumContextMenuNode,
 }: AlbumsGridPaneProps) {
   const isArtists = mode === 'artists'
+
+  // 歌手页打开后后台低并发预热缺失头像（磁盘已有缓存的仅走一次快速 IPC）
+  useEffect(() => {
+    if (!isArtists || sortedArtists.length === 0) return
+    prefetchArtistAvatars(sortedArtists.map((artist) => artist.name))
+  }, [isArtists, sortedArtists])
 
   return (
     <>

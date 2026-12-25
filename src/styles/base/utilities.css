@@ -78,13 +78,89 @@
   animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
-/* 主播放键已有实心主题色底，缩放幅度收一点避免跳动感 */
-.pb-btn-play:hover {
-  transform: scale(1.12);
+/* 主播放键 / 「播放全部」：外圈不再整体缩放或做扩散脉冲，反馈集中在内部播放/暂停图标。 */
+.pb-btn-play:hover,
+.pb-btn-play:active,
+.play-all-pill:hover:not(:disabled),
+.play-all-pill:active:not(:disabled) {
+  transform: none;
 }
 
-.pb-btn-play:active {
-  transform: scale(0.83);
+.pb-btn-play.is-flash-a::after,
+.pb-btn-play.is-flash-b::after {
+  animation: none;
+  opacity: 0;
+}
+
+.play-icon-hover {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center;
+  transition:
+    transform 360ms var(--md-ease-gravity-snap),
+    filter 280ms var(--md-ease-emphasized);
+  will-change: transform;
+}
+
+.play-icon-pop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center;
+}
+
+.pb-btn-play:hover .play-icon-hover,
+.play-all-pill:hover:not(:disabled) .play-icon-hover {
+  transform: scale(1.28);
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.35));
+}
+
+.pb-btn-play:active .play-icon-hover,
+.play-all-pill:active:not(:disabled) .play-icon-hover {
+  transform: scale(1.04);
+  transition-duration: 90ms;
+}
+
+/* 点击瞬间：内层图标在悬停放大基础上再明显弹一下，随后回弹落定 */
+.pb-btn-play.is-flash-a .play-icon-pop,
+.play-all-pill.is-flash-a .play-icon-pop {
+  animation: pb-icon-pop-a 520ms var(--md-ease-emphasized);
+}
+
+.pb-btn-play.is-flash-b .play-icon-pop,
+.play-all-pill.is-flash-b .play-icon-pop {
+  animation: pb-icon-pop-b 520ms var(--md-ease-emphasized);
+}
+
+@keyframes pb-icon-pop-a {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  38% {
+    transform: scale(1.42) rotate(-7deg);
+  }
+  68% {
+    transform: scale(0.94) rotate(2deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes pb-icon-pop-b {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  38% {
+    transform: scale(1.42) rotate(-7deg);
+  }
+  68% {
+    transform: scale(0.94) rotate(2deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
 }
 
 /* 主播放键与「播放全部」共用同一套双层对称主题色阴影 token（禁用时不投阴影） */
@@ -97,32 +173,6 @@
    播放键 > 播放全部 > 封面箭头按面积递减缩放幅度，但共用同一组时长与脉冲环。 */
 .play-all-pill {
   position: relative;
-}
-
-.play-all-pill:hover:not(:disabled) {
-  transform: scale(1.045);
-}
-
-.play-all-pill:active:not(:disabled) {
-  transform: scale(0.93);
-}
-
-.play-all-pill::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  box-shadow: 0 0 0 0 var(--primary-color);
-}
-
-.play-all-pill.is-flash-a::after {
-  animation: pb-ring-a var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
-}
-
-.play-all-pill.is-flash-b::after {
-  animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
 .play-cover-orb {
@@ -236,10 +286,19 @@ html.platform-windows .pb-cover-frame .pb-btn-cover:active {
   .play-cover-trigger:active .play-cover-orb {
     transform: none !important;
   }
+  .pb-btn-play:hover .play-icon-hover,
+  .pb-btn-play:active .play-icon-hover,
+  .play-all-pill:hover .play-icon-hover,
+  .play-all-pill:active .play-icon-hover {
+    transform: none !important;
+    filter: none;
+  }
   .pb-btn.is-flash-a::after,
   .pb-btn.is-flash-b::after,
-  .play-all-pill.is-flash-a::after,
-  .play-all-pill.is-flash-b::after,
+  .pb-btn-play.is-flash-a .play-icon-pop,
+  .pb-btn-play.is-flash-b .play-icon-pop,
+  .play-all-pill.is-flash-a .play-icon-pop,
+  .play-all-pill.is-flash-b .play-icon-pop,
   .play-cover-trigger.is-flash-a::after,
   .play-cover-trigger.is-flash-b::after,
   .play-cover-orb.is-flash-a::after,

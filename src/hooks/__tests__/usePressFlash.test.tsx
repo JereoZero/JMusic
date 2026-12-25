@@ -101,8 +101,10 @@ describe('usePressFlash 按控件参数隔离（S4-13）', () => {
 
   it('utilities.css 的脉冲动画与扩散半径通过 CSS 变量读取参数并保留 480ms/18px fallback', async () => {
     const css = await readProjectFile('src/styles/base/utilities.css')
-    expect(css.match(/var\(--press-flash-duration, 480ms\)/g)).toHaveLength(6)
+    // 主播放键与封面播放按钮保留外圈脉冲（各 a/b 两条）；「播放全部」改为内部图标反馈，不再扩散外圈
+    expect(css.match(/var\(--press-flash-duration, 480ms\)/g)).toHaveLength(4)
     expect(css).not.toMatch(/animation:\s*pb-ring-[ab]\s+480ms/)
+    expect(css).not.toMatch(/\.play-all-pill\.is-flash-[ab]::after\s*\{[^}]*animation/s)
     expect(css).not.toMatch(/box-shadow:\s*0 0 0 18px/)
     expect(css).toMatch(
       /@keyframes pb-ring-a[\s\S]*?100%\s*\{[^}]*box-shadow:\s*0 0 0 var\(--press-flash-ring-size, 18px\)/

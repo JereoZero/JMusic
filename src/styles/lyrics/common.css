@@ -112,6 +112,12 @@
   animation: lyrics-bg-in 320ms ease-out backwards;
 }
 
+/* 预烘焙的 192×108 小图：模糊/饱和/亮度已烘焙，切歌只需普通 img 淡入，不做整屏实时高斯模糊 */
+.lyrics-immersive-bg-preblur {
+  transform: translateZ(0) scale(1.16);
+  animation: lyrics-bg-in 320ms ease-out backwards;
+}
+
 /* 胶片颗粒：静态噪点贴图，给大面积模糊背景一点质感 */
 .lyrics-grain {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");

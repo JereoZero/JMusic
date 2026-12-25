@@ -18,7 +18,7 @@ export const PREBLUR_HEIGHT = 108
 /** 约等于常见主内容区宽度（1100px）：把屏幕级 blur 半径换算成小画布像素 */
 const REFERENCE_SCREEN_WIDTH = 1100
 
-const preblurCache = new LRUCache<string, string>({ max: 10 })
+const preblurCache = new LRUCache<string, string>({ max: 30 })
 const preblurInflight = new Map<string, Promise<string | null>>()
 
 function presetCacheKey(coverBase64: string, preset: BlurBackgroundPreset): string {

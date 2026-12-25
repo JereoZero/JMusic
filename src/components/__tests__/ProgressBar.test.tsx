@@ -347,12 +347,12 @@ describe('ProgressBar', () => {
     expect(slider).toHaveAttribute('aria-valuenow', '5')
   })
 
-  it('样式 3 可隐藏进度条末端 stop indicator，其余进度条仍保留', () => {
+  it('进度条末端不渲染多余的小圆点（正常界面 / 各歌词样式统一）', () => {
     const { container, rerender } = render(
       <ProgressBar duration={100} onSeek={vi.fn()} tone="light" />
     )
-    expect(container.querySelector('[data-progress-end-indicator]')).not.toBeNull()
-    rerender(<ProgressBar duration={100} onSeek={vi.fn()} tone="light" hideEndIndicator />)
+    expect(container.querySelector('[data-progress-end-indicator]')).toBeNull()
+    rerender(<ProgressBar duration={100} onSeek={vi.fn()} tone="light" thumbGlow />)
     expect(container.querySelector('[data-progress-end-indicator]')).toBeNull()
   })
 
@@ -366,9 +366,7 @@ describe('ProgressBar', () => {
     expect(solidThumb.style.boxShadow).toBe('')
     expect(solidThumb.className).toContain('w-3')
 
-    rerender(
-      <ProgressBar duration={100} onSeek={vi.fn()} tone="light" hideEndIndicator thumbGlow />
-    )
+    rerender(<ProgressBar duration={100} onSeek={vi.fn()} tone="light" thumbGlow />)
     const glowThumb = container.querySelector('[data-progress-thumb="glow"]') as HTMLElement
     expect(glowThumb).not.toBeNull()
     expect(glowThumb.style.backgroundImage).toContain('radial-gradient')
@@ -381,14 +379,7 @@ describe('ProgressBar', () => {
 
     // 显式传入 hex 强调色（沉浸歌词播放条）仍计算精确 rgba 光晕
     rerender(
-      <ProgressBar
-        duration={100}
-        onSeek={vi.fn()}
-        tone="light"
-        hideEndIndicator
-        thumbGlow
-        accentColor="#f97316"
-      />
+      <ProgressBar duration={100} onSeek={vi.fn()} tone="light" thumbGlow accentColor="#f97316" />
     )
     const hexGlowThumb = container.querySelector('[data-progress-thumb="glow"]') as HTMLElement
     expect(hexGlowThumb.style.boxShadow).toContain('rgba(249, 115, 22')

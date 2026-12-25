@@ -1,11 +1,11 @@
 export const APP_CONFIG = {
-  version: '1.8.0.1',
+  version: '1.8.0.2',
   repository: 'https://github.com/JereoZero/JMusic',
   releasesUrl: 'https://github.com/JereoZero/JMusic/releases',
 
   player: {
     defaultVolume: 0.8,
-    coverCacheSize: 200,
+    coverCacheSize: 500,
     coverCacheTTL: 1000 * 60 * 60,
     volumeStep: 0.1,
     volumeWheelStep: 0.005,

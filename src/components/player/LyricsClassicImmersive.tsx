@@ -1,5 +1,7 @@
-import type { CSSProperties, MouseEvent, ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { coverDataUrl } from '../../utils/coverImage'
+import { getCachedPreblurredCover, preblurCover } from '../../utils/coverPreblur'
+import type { BlurBackgroundPreset } from '../../utils/mainBackground'
 import { colord } from 'colord'
 import { cn } from '../../utils/cn'
 import { formatDuration } from '../../utils/format'
@@ -42,6 +44,20 @@ export interface LyricsClassicImmersiveProps {
   fontMenuPortal: ReactNode
 }
 
+/**
+ * 样式 1 的背景视觉参数：与原整屏 CSS `filter: blur(72px) saturate(1.45) brightness(0.52)` 对应。
+ * 通过 coverPreblur 预先烘焙成 192×108 小图，切歌时不再对整屏双图层做实时高斯模糊。
+ */
+const CLASSIC_BG_PREBLUR_PRESET: BlurBackgroundPreset = {
+  scale: 1.16,
+  blur: 72,
+  saturation: 1.45,
+  brightness: 0.52,
+  overlayTop: 0,
+  overlayBottom: 0,
+  tint: 0,
+}
+
 /** 沉浸歌词 · 样式 1（经典液态玻璃全屏） */
 export default function LyricsClassicImmersive({
   accent,
@@ -77,6 +93,38 @@ export default function LyricsClassicImmersive({
   fontMenuPortal,
 }: LyricsClassicImmersiveProps) {
   const coverSize = 'clamp(220px, 37vh, 360px)'
+  const [preblur, setPreblur] = useState<{ cover: string; url: string } | null>(() => {
+    if (!coverSrc) return null
+    const cached = getCachedPreblurredCover(coverSrc, CLASSIC_BG_PREBLUR_PRESET)
+    return cached ? { cover: coverSrc, url: cached } : null
+  })
+  const [preblurFailedFor, setPreblurFailedFor] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!coverSrc) return
+    const cached = getCachedPreblurredCover(coverSrc, CLASSIC_BG_PREBLUR_PRESET)
+    if (cached) {
+      setPreblur({ cover: coverSrc, url: cached })
+      setPreblurFailedFor(null)
+      return
+    }
+    let cancelled = false
+    void preblurCover(coverSrc, CLASSIC_BG_PREBLUR_PRESET).then((url) => {
+      if (cancelled) return
+      if (url) {
+        setPreblur({ cover: coverSrc, url })
+        setPreblurFailedFor(null)
+      } else {
+        // 预烘焙不可用时保留原整屏 CSS 模糊兜底
+        setPreblurFailedFor(coverSrc)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [coverSrc])
+
+  const showPreblur = Boolean(preblur && preblurFailedFor !== coverSrc)
 
   return (
     <div
@@ -98,16 +146,26 @@ export default function LyricsClassicImmersive({
       {/* 1. 专辑主色底：颜色已由 useSmoothedColor 逐帧插值，这里不再叠 CSS transition 造成二次滞后 */}
       <div className="absolute inset-0" style={{ backgroundColor: bgColor }} />
 
-      {/* 2. 专辑封面放大 + 模糊：静态滤镜一次成像，不参与动画、不逐帧重绘；切歌时新旧封面淡入过渡 */}
-      {coverSrc && (
-        <CrossfadeImage
-          src={coverDataUrl(coverSrc) ?? ''}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className="lyrics-immersive-bg pointer-events-none absolute inset-[-12%] w-[124%] h-[124%] object-cover"
-        />
-      )}
+      {/* 2. 专辑封面放大 + 模糊：优先使用预烘焙小图（普通 img 淡入，零实时高斯模糊）；
+             预烘焙尚未完成/不可用时才回退到原整屏 CSS blur。 */}
+      {coverSrc &&
+        (showPreblur && preblur ? (
+          <CrossfadeImage
+            src={preblur.url}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="lyrics-immersive-bg-preblur pointer-events-none absolute inset-[-12%] w-[124%] h-[124%] object-cover"
+          />
+        ) : (
+          <CrossfadeImage
+            src={coverDataUrl(coverSrc) ?? ''}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="lyrics-immersive-bg pointer-events-none absolute inset-[-12%] w-[124%] h-[124%] object-cover"
+          />
+        ))}
 
       {/* 3. 压暗 + 专辑色氛围光：压暗遮罩保证歌词对比度，柔光让画面更通透 */}
       <div

@@ -238,7 +238,7 @@ async fn extract_cover_with_fallback(
                     tracing::warn!("Failed to update song cover: {}", e);
                 } else if value.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
                     crate::cover_store::add_referenced_cover_token(&value);
-                    crate::cover_store::enforce_cover_cache_budget();
+                    crate::cover_store::note_cover_cache_write();
                 }
                 return Some(cover);
             }
@@ -260,7 +260,7 @@ async fn extract_cover_with_fallback(
                 tracing::warn!("Failed to persist fallback cover: {}", e);
             } else if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
                 crate::cover_store::add_referenced_cover_token(&token);
-                crate::cover_store::enforce_cover_cache_budget();
+                crate::cover_store::note_cover_cache_write();
             }
         }
         return Some(cover);

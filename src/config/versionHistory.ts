@@ -15,6 +15,17 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.0.2',
+    date: '2026-12-25',
+    changes: [
+      'Windows 回归修复：提示条恢复固定右下角、不再整行贴底；「我喜欢」「歌单」等页头标题与搜索栏/按钮居中对齐、计数小字下对齐并微调间距（仅 Windows）；托盘左键显示并聚焦主窗口',
+      '性能恢复：封面缓存兼容 JPEG/PNG 并转码落盘，消除缓存反复删除重提取；封面加载优先可见项、预取防抖并裁剪过期请求；歌手头像后台预取；缩略图生成更快、主题取色限频；歌词样式 1 使用预烘焙模糊背景，暴力切歌更顺滑',
+      '播放手感与平台一致：播放键与「播放全部」外圈脉冲改为内部图标悬停放大、点击弹性回弹；修复 Mac 因 WKWebView 上报 4 核被误判低性能导致播放反馈和「正在播放」惯性消失的问题；移除进度条最右端多余的小圆点',
+      '9 号验收任务同步纳入：支持外挂翻译文件与多行译文并在路径重定位时迁移歌词偏移；播放进度循环事件驱动、过期播放请求提前放弃；转换器遍历深度对齐扫描上限、Windows 敏感目录改为组件级拦截',
+      '验证与版本：版本号升级至 1.8.0.2（Tauri/Cargo 三段 semver 保持 1.8.0）；前端 167 文件/1499 用例、typecheck/lint、Rust fmt/clippy/384 passed 通过；本地提交与 tag，未 push，构建并交付 Mac arm64 桌面试用包',
+    ],
+  },
+  {
     version: 'v1.8.0.1',
     date: '2026-12-25',
     changes: [
@@ -1331,6 +1342,17 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.8.0.2',
+    date: '2026-12-25',
+    changes: [
+      'Windows regressions: toast notifications return to a fixed bottom-right position above the player bar instead of stretching full-width along the bottom; Liked / Playlist headers center titles with the search box and action buttons, align the count caption to the title baseline and tune spacing (Windows only); left-clicking the tray icon now shows and focuses the main window',
+      'Performance recovery: cover cache accepts both JPEG and PNG and transcodes new PNGs to JPEG, ending the repeated delete-and-reextract loop; cover requests prioritize visible items, debounce prefetch and trim stale queued paths; artist avatars prefetch in the background; thumbnails generate faster and theme-color sampling is throttled; Lyrics style 1 uses a pre-baked blurred background for smoother fast track switching',
+      'Play feedback and platform parity: Play and Play All drop the outer ring pulse in favor of an inner play/pause icon that enlarges on hover and bounces more strongly on click; fixes macOS being misclassified as a low-performance device (WKWebView reports 4 cores), which had disabled play feedback and elastic Now Playing locate scrolling; removes the stray end dot on the progress bar',
+      'Accepted tasks folded in: external translation files and multi-line translations with lyric-offset migration on path relocation; event-driven progress loop and early abandonment of stale play requests; converter traversal depth aligned with scan limits and component-level Windows sensitive-directory blocking',
+      'Verification and version: version bumped to 1.8.0.2 (Tauri/Cargo semver stays 1.8.0); 167 frontend files / 1499 tests, typecheck/lint and Rust fmt/clippy/384 passed; local commit and tag only, no push; built and delivered a Mac arm64 app to the Desktop',
+    ],
+  },
   {
     version: 'v1.8.0.1',
     date: '2026-12-25',

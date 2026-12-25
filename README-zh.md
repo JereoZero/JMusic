@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="logo/Jlogo.PNG" alt="JlocalMusic Logo" width="120"/>
+  <img src="src-tauri/icons/icon.png" alt="JlocalMusic Logo" width="120"/>
   <h1>JlocalMusic 音乐播放器</h1>
 </div>
 
@@ -24,7 +24,7 @@
 
 ## 📸 界面预览
 
-> 以下截图来自 macOS 版 **v1.5.1**。
+> 以下截图来自 macOS 版 **v1.5.1**，保留作界面布局参考；部分界面细节与当前 **v1.8.0** 版本不同。
 
 <div align="center">
   <p><b>🎵 主界面</b></p>
@@ -46,11 +46,11 @@
       <td align="center"><sub><b>歌手</b> — 歌手头像 · 歌曲 / 专辑数 · 快捷搜索</sub></td>
     </tr>
     <tr>
-      <td><img src="screenshots/playlists-view.jpg" alt="歌单页：歌单封面网格、歌曲数量、新建与导入歌单" width="420"/></td>
+      <td><img src="screenshots/playlists-view.jpg" alt="歌单页：歌单封面网格、歌曲数量与新建歌单" width="420"/></td>
       <td><img src="screenshots/history-view.jpg" alt="播放历史页：当前歌曲置顶、播放历史列表与搜索" width="420"/></td>
     </tr>
     <tr>
-      <td align="center"><sub><b>歌单</b> — 封面网格 · 歌曲数量 · 新建 / 导入</sub></td>
+      <td align="center"><sub><b>歌单</b> — 封面网格 · 歌曲数量 · 新建 / 排序</sub></td>
       <td align="center"><sub><b>播放历史</b> — 当前歌曲置顶 · 播放次数 · 搜索</sub></td>
     </tr>
     <tr>
@@ -158,18 +158,19 @@
 - 🎵 **格式丰富** — 支持 MP3、FLAC、WAV、OGG、AAC、M4A、ALAC、DSF/DFF/DSD 等，内置 NCM 解密播放
 - 🎤 **歌词支持** — 支持 LRC 歌词文件与内嵌歌词，自动同步滚动、点击 / 拖动定位、±5 秒偏移微调、字号减 / 加按钮，歌手与专辑名可点击跳转；点击底栏左下整块歌曲信息区域（封面 / 歌名 / 歌手 / 当前歌词）即可进入歌词页
 - 🌌 **歌词界面 & 全屏歌词** — 常规歌词页展示封面与同步歌词；右上角全屏键展开全屏歌词，隐藏侧栏与底栏，支持 **样式 1 原版 / 样式 2 全屏平面 / 样式 3 平面特效 / 样式 4 狂野平面** 四套布局切换；右下角 4 个圆点切换样式，全屏歌词右键第一项可直接返回常规界面
-- 🪟 **mini 悬浮模式** — 点击左上角 Logo 缩成悬浮专辑图卡片；鼠标悬停浮出歌名与播放控制，三行同步歌词自动换行不截断，播放模式与正常模式一致，进出 mini 模式带轻量缩放淡入动效
+- 🪟 **mini 悬浮模式** — 点击左上角 Logo 缩成悬浮专辑图卡片（窗口最大 800×800）；鼠标悬停浮出歌名与播放控制，三行同步歌词自动换行不截断，播放模式与正常模式一致，进出 mini 模式带轻量缩放淡入动效，最大化或全屏时自动退回主界面
 - ▶️ **播放模式** — 顺序播放、单曲循环、随机播放、**随机热播**（播放次数 &gt;50 权重 ×2，&gt;200 权重 ×3 封顶）；随机热播按钮悬停 0.5 秒会显示权重说明
 - 🎚️ **播放质量** — Gapless 无缝播放（提前预解码下一首并在结尾前精确调度）、ReplayGain 响度对齐（关闭 / 按曲目 / 按专辑）、音频输出设备选择、滚轮调节进度与音量
-- ❤️ **曲库管理** — 我喜欢、播放历史（当前歌曲置顶）、隐藏歌曲、本地列表显示播放次数、多文件夹与副文件夹链接、可取消的增量扫描、可选文件夹监听与自动清理
+- ❤️ **曲库管理** — 我喜欢、播放历史（当前歌曲置顶）、隐藏歌曲、本地列表显示播放次数、多文件夹与副文件夹链接、把音频文件或文件夹拖入窗口即可导入（主文件夹外的自动加入副文件夹）、可取消的增量扫描、可选的自适应文件夹监听与自动清理
 - 💿 **专辑与歌手** — 专辑页默认优先显示歌手；按「专辑 + 歌手」聚合，支持按歌曲数 / 名称排序与搜索；进入详情可查看曲目、定位正在播放、一键播放整张专辑或该歌手全部歌曲
 - 🧑‍🎤 **歌手头像** — 按归一化歌手名 / 别名匹配网易云音乐公开搜索的歌手图，缓存到 `<主音乐文件夹>/.jlocal/artist_avatars/`；在线图缺失（离线 / 未匹配 / 未知歌手）时优先回退到之前的专辑封面，再没有才显示主题色占位图标；支持右键歌手卡片或歌手详情头像「更换歌手头像封面…」，按该歌手的专辑选封面替换头像，并可恢复默认，选择结果保存在曲库数据库
-- 📚 **歌单** — 自建持久化歌单：新建 / 重命名 / 删除；加入歌单浮层第一项固定为「我喜欢」，滚轮只滚动歌单选项；歌单内可搜索曲库添加歌曲、单曲或批量移出，**播放全部**从歌单中随机选一首作为起点
+- 📚 **歌单** — 自建持久化歌单：新建 / 重命名 / 复制 / 删除，可拖动卡片或右键前移 / 后移调整顺序、右键更换封面；加入歌单浮层第一项固定为「我喜欢」，滚轮只滚动歌单选项；歌单内可搜索曲库添加歌曲、单曲或批量移出，**播放全部**按当前播放模式决定起点（顺序播放且当前歌曲在列表内时从第一首开始；随机 / 随机热播 / 单曲循环时随机选起点）
 - ✅ **批量选择** — 独立多选模式、行首复选框、⌘/Ctrl 点选与 Shift 连选；支持全选 / 反选 / 清空选择，以及批量喜欢、隐藏、加入队列、加入歌单、移出歌单
 - 🔍 **搜索** — 支持拼音与首字母匹配、空格分词多关键词 AND（可跨歌名 / 歌手 / 专辑 / 歌单命中）、命中文字高亮与「匹配 X / 共 Y」计数
-- 🗂️ **数据与备份** — 曲库数据库与歌手头像缓存存放在 `<主音乐文件夹>/.jlocal/`；支持跨平台（Windows ↔ macOS）备份 / 恢复，包含副文件夹链接，保留喜欢、隐藏、歌单、播放次数与播放历史；支持缺失歌曲重定位到新目录
+- ⌨️ **命令面板与快捷键** — `⌘/Ctrl+K` 打开命令面板，`⌘/Ctrl+/` 查看快捷键帮助；播放、搜索、歌词、mini 模式与设置均有全局快捷键，设置中的「介绍」页汇总常用流程
+- 🗂️ **数据与备份** — 曲库数据库与歌手头像缓存存放在 `<主音乐文件夹>/.jlocal/`；支持跨平台（Windows ↔ macOS）备份 / 恢复，包含副文件夹链接，保留喜欢、隐藏、歌单、播放次数与播放历史；支持缺失歌曲重定位到新目录；升级前自动备份数据库并默认保留最近 8 份，也可在设置中手动备份
 - 🌐 **中文 / English 界面** — 设置 → 通用 → 语言可即时切换，覆盖导航、列表、菜单、歌词、mini、弹窗与设置，重启后保持选择
-- 🎨 **主题与界面** — 主题设置提供 **平面 1 / 平面 2 / 渐变 1 / 渐变 2 / 模糊 1 / 模糊 2** 6 档整屏主题与独立 **液态玻璃** 开关（均标注「调试中」）；蓝 / 橙 / 荧光绿预设、自定义取色、随专辑主题与「Logo 跟随主题色」开关，界面缩放 0.7×–1.3×，Material 3 Expressive 风格，表头图标悬停提示，以及列表 / 专辑 / 歌手 / 歌单页的「正在播放」快捷定位按钮
+- 🎨 **主题与界面** — 主题设置提供 **平面 1 / 平面 2 / 渐变 1 / 渐变 2 / 模糊 1 / 模糊 2** 6 档整屏主题与独立 **液态玻璃** 开关（均标注「调试中」）；蓝 / 橙 / 荧光绿预设、自定义取色、随专辑主题与「Logo 跟随主题色」开关，界面缩放 0.7×–1.3×，Material 3 Expressive 风格，表头图标悬停提示，macOS 原生材质背景（开发者模式可选，异常自动回退），以及列表 / 专辑 / 歌手 / 歌单页的「正在播放」快捷定位按钮
 - 🧩 **独立播放队列** — 每个视图（本地 / 专辑 / 歌单 / 我喜欢 / 已隐藏 / 历史）维护自己的队列；点击歌曲行只更新当前索引，不会重新打乱队列
 - 🖥️ **系统集成** — Windows / macOS 系统媒体键与「正在播放」系统切歌（详见下方专门说明）、macOS Dock 右键「显示主界面」、系统托盘与可选关闭到托盘、开机自启开关、音频文件关联、单实例锁
 - 🩺 **故障排查** — 持久化日志文件、崩溃与前端错误留痕、一键「导出诊断」、错误页「复制错误信息」
@@ -200,6 +201,49 @@ JlocalMusic 在 Windows 与 macOS 上都接入了系统级媒体控制，不需�
 > 💡 主要在 macOS Apple Silicon 平台开发测试，同时支持 Windows 10/11（自绘无边框窗口控制、SMTC 媒体控制、单实例锁、NSIS 安装包）；不支持 Linux。
 > 🔒 加密格式能力只在底层处理，界面不提供解锁入口；NCM 无需外部工具。
 
+## 📦 项目结构
+
+```
+Jlocal/
+├── src/                    # 前端（React 19 + TypeScript）
+│   ├── api/                # 类型化 Tauri invoke 封装
+│   ├── app/                # 视图懒加载与应用级视图辅助
+│   ├── components/         # 可复用 UI 组件（播放器、设置、歌曲列表等）
+│   ├── config/             # 应用配置、主题、快捷键、介绍页与内置版本历史
+│   ├── hooks/              # 播放、封面、歌词、导航与 mini 窗口 hooks
+│   ├── i18n/               # 中文 / 英文文案
+│   ├── stores/             # Zustand 状态管理
+│   ├── styles/             # 全局与歌词样式
+│   ├── types/              # TypeScript 类型（generated/ 由 ts-rs 从 Rust 同步）
+│   ├── utils/              # 搜索、排序、平台与 DOM 工具
+│   └── views/              # 本地 / 我喜欢 / 专辑 / 歌单 / 歌词 / mini / 设置等视图
+├── src-tauri/              # 后端（Rust）
+│   ├── src/
+│   │   ├── commands/       # 按领域拆分的 Tauri 命令
+│   │   ├── database.rs     # SQLite（sqlx）门面 + database/ 领域模块
+│   │   ├── player.rs       # kira 播放：无缝播放、ReplayGain、DSD 与输出设备
+│   │   ├── scanner.rs      # 增量扫描与文件夹监听接入
+│   │   ├── metadata.rs     # 标签、内嵌歌词 / 封面与 ReplayGain 元数据
+│   │   ├── thumbnail.rs    # 封面缩略图与缓存淘汰
+│   │   ├── cover_store.rs  # 封面文件缓存
+│   │   ├── artist_avatar.rs# 在线歌手头像查找与缓存
+│   │   ├── library_backup.rs # 跨平台曲库备份 / 恢复
+│   │   ├── media_controls.rs # 系统媒体控制（macOS MediaPlayer / Windows SMTC）
+│   │   ├── folder_watch.rs # 自适应文件夹监听轮询
+│   │   ├── tray.rs         # 系统托盘
+│   │   ├── app_log.rs      # 持久化日志与崩溃留痕
+│   │   ├── native_material.rs # macOS 原生材质背景
+│   │   └── window_health.rs# 窗口缩放安全
+│   ├── icons/              # 应用图标
+│   └── Cargo.toml
+├── public/                 # 静态资源
+├── screenshots/            # README 截图
+├── scripts/                # 类型生成、版本同步、诊断与检查脚本
+├── out/                    # 本地发布安装包（已加入 .gitignore）
+└── docs/                   # 本地架构 / 功能 / 故障排查文档（已加入 .gitignore）
+```
+
+
 ## 🛠️ 技术栈
 
 本项目使用以下开源库：
@@ -210,30 +254,40 @@ JlocalMusic 在 Windows 与 macOS 上都接入了系统级媒体控制，不需�
 - [Tailwind CSS](https://tailwindcss.com) - CSS 框架 (MIT)
 - [Zustand](https://zustand-demo.pmnd.rs) - 状态管理 (MIT)
 - [Lucide React](https://lucide.dev) - 图标库 (ISC)
-- [Vite](https://vitejs.dev) - 构建工具 (MIT)
-- [Vitest](https://vitest.dev) - 测试框架 (MIT)
 - [sonner](https://sonner.emilkowal.ski/) - 通知组件 (MIT)
 - [colorthief](https://lokeshdhakar.com/projects/color-thief/) - 专辑封面颜色提取 (MIT)
 - [react-hotkeys-hook](https://github.com/JohannesKlauss/react-hotkeys-hook) - 键盘快捷键 (MIT)
-- [es-toolkit](https://es-toolkit.slash.page/) - 防抖/节流工具 (MIT)
+- [@tanstack/react-virtual](https://tanstack.com/virtual) - 虚拟列表与网格 (MIT)
+- [framer-motion](https://www.framer.com/motion/) - 动效与过渡 (MIT)
+- [lrc-file-parser](https://github.com/zhongshangwu/lrc-file-parser) - 歌词解析 (MIT)
+- [pinyin-pro](https://github.com/zh-lx/pinyin-pro) - 拼音匹配 (MIT)
+- [es-toolkit](https://es-toolkit.slash.page/) - 通用工具 (MIT)
+- [Vite](https://vitejs.dev) - 构建工具 (MIT)
+- [Vitest](https://vitest.dev) - 测试框架 (MIT)
 
 ### 后端
 - [Tauri](https://tauri.app) - 桌面应用框架 (MIT/APACHE-2.0)
 - [Rust](https://www.rust-lang.org) - 编程语言 (MIT/APACHE-2.0)
 - [kira](https://docs.rs/kira/) - 音频播放引擎 (MIT)
-- [Symphonia](https://github.com/pcherten/Symphonia) - 音频解码 (MPL 2.0)
+- [Symphonia](https://github.com/M0Rf30/Symphonia) - 音频解码（支持 DSD 的 fork）(MPL 2.0)
+- [cpal](https://github.com/RustAudio/cpal) - 音频输出与设备枚举 (Apache-2.0)
 - [ncm2mp3-core](https://docs.rs/ncm2mp3-core/) - NCM 解密 (Apache-2.0)
 - [lofty](https://docs.rs/lofty/) - 音频元数据 (MIT)
 - [sqlx](https://github.com/launchbadge/sqlx) - 数据库 (MIT/APACHE-2.0)
 - [tokio](https://tokio.rs) - 异步运行时 (MIT)
-- [chardetng](https://docs.rs/chardetng) - 编码自动检测 (MIT/APACHE-2.0)
+- [walkdir](https://github.com/BurntSushi/walkdir) - 目录遍历 (Unlicense/MIT)
+- [rayon](https://github.com/rayon-rs/rayon) - 并行迭代 (MIT/Apache-2.0)
+- [image](https://github.com/image-rs/image) - 图片处理 (MIT/Apache-2.0)
+- [tracing](https://github.com/tokio-rs/tracing) - 日志 (MIT)
+- [chardetng](https://docs.rs/chardetng/) - 编码自动检测 (MIT/APACHE-2.0)
 
 ## 🚀 开发
 
 ### 前置要求
-- Node.js 18+（CI 使用 Node.js 22）
+- Node.js 18+（CI 使用 Node.js 22）与 npm
 - Rust stable
-- macOS (Apple Silicon) 或 Windows 10/11
+- macOS（Apple Silicon）：Xcode Command Line Tools
+- Windows 10/11：Visual Studio Build Tools 2022（勾选「使用 C++ 的桌面开发」）+ WebView2
 
 ### 本地运行
 
@@ -269,19 +323,36 @@ Tauri 的 macOS 与 Windows 安装包需要在对应系统上分别构建。当�
 ```bash
 npm run dev          # 前端开发
 npm run typecheck    # 类型检查
-npm test             # 交互式运行测试
-npx vitest run       # 运行全部测试
+npm test             # 单次运行全部 Vitest 测试
+npm run test:watch   # 交互式监听测试
 npm run lint         # 代码检查
-npm run check        # typecheck + lint + format:check
+npm run format:check # Prettier 格式检查
+npm run check        # typecheck + lint + format:check + 测试
+npm run check:rust   # Rust fmt / clippy / 测试
+npm run gen:types    # 从 Rust 重新生成 TypeScript 类型
+npm run check:all    # 前端 + 工作流 + Rust 全量检查
 ```
 
 ## 📝 版本历史
+
+### v1.8.0.2 (2026-12-25)
+- Windows：提示条恢复固定在右下角、底栏上方；「我喜欢」「歌单」等页头对齐与间距调整；托盘左键点击显示主窗口
+- 性能：封面缓存兼容 JPEG/PNG 并自愈，封面队列优先可见项并防抖预取，歌手头像后台预取，缩略图生成更快，主题取色限频，歌词样式 1 改用预烘焙模糊背景
+- 播放手感：播放键与「播放全部」反馈改为内部播放/暂停图标悬停放大、点击回弹；修复 Mac 被误判低性能导致播放反馈和「正在播放」惯性消失
+- 同步纳入 9 号验收任务：外挂翻译文件/多行译文与路径重定位歌词偏移迁移；播放进度事件驱动与过期播放请求提前放弃；转换器遍历深度与 Windows 敏感目录组件级拦截
+- 版本 1.8.0.2（Tauri / Cargo 三段 semver 保持 1.8.0）；仅本地提交与 tag，未 push；构建并交付 Mac arm64 桌面试用包
+
+### v1.8.0.1 (2026-12-25)
+- 歌词切换/刷新状态复位与旧词隔离；低性能动效降级；损坏封面与头像缓存代际稳定性；队列回归用例补齐
+- 启动首帧启动壳与并行计时、空隐藏列表单次 IPC、歌单懒加载；文件夹监听 baseline 与 Windows 清理修复；Rust player/converter 模块拆分
+- 版本 1.8.0.1（Tauri / Cargo 三段 semver 保持 1.8.0）；仅本地提交与 tag，未 push、未构建
 
 ### v1.8.0 (2026-12-25)
 - Windows 顶栏对齐、进度条拖动虚影修复、设置页缓存与队列条目身份校准
 - 歌词刷新/切歌状态复位；文件夹自动监听改为 30 分钟基线并对外置/网络盘自适应降频
 - 副文件夹层级模型、专辑封面批量回退与 Rust 播放边界收敛（SMTC 静态复核 / ReplayGain / seek / 锁外读取）
 - 仅本地提交与 tag，未 push、未构建；后续小版本按 1.8.0.1 递增
+- tag 后的 main 修复（版本仍为 1.8.0）：进度条条外松手吞点击与播放全部禁用态背景统一；系统媒体控制高频更新去重、失败日志与命令错误反馈
 
 ### v1.7.9.1 (2026-12-25)
 

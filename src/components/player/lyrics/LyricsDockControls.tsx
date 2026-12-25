@@ -208,7 +208,6 @@ interface LyricsDockControlsProps {
   onTogglePlay: () => void
   onSeek: (time: number) => void | Promise<void>
   tone?: 'default' | 'light'
-  hideEndIndicator?: boolean
   thumbGlow?: boolean
   onContextMenu?: MouseEventHandler<HTMLButtonElement>
 }
@@ -231,7 +230,6 @@ export default function LyricsDockControls({
   onTogglePlay,
   onSeek,
   tone = 'default',
-  hideEndIndicator = false,
   thumbGlow = false,
   onContextMenu,
 }: LyricsDockControlsProps) {
@@ -392,7 +390,6 @@ export default function LyricsDockControls({
           onSeek={onSeek}
           accentColor={playBg}
           tone={tone}
-          hideEndIndicator={hideEndIndicator}
           thumbGlow={thumbGlow}
         />
       </div>

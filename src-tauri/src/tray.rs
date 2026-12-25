@@ -211,7 +211,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("JlocalMusic")
-        .show_menu_on_left_click(true)
+        // Windows 左键点击托盘图标直接显示主窗口（右键仍弹自定义菜单位置）；
+        // 如果开启左键弹菜单，用户左键点图标只会看到菜单而不会唤出窗口。
+        .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray-show" => show_main_window(app),
             "tray-minimize" => minimize_main_window(app),
@@ -228,12 +230,16 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     {
         builder = builder.on_tray_icon_event(|tray, event| {
             if let tauri::tray::TrayIconEvent::Click {
-                button: tauri::tray::MouseButton::Right,
+                button,
                 button_state: tauri::tray::MouseButtonState::Up,
                 ..
             } = event
             {
-                show_tray_menu_above_taskbar(tray);
+                match button {
+                    tauri::tray::MouseButton::Left => show_main_window(tray.app_handle()),
+                    tauri::tray::MouseButton::Right => show_tray_menu_above_taskbar(tray),
+                    _ => {}
+                }
             }
         });
     }

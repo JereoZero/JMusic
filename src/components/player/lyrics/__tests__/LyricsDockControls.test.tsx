@@ -49,8 +49,8 @@ describe('LyricsDockControls', () => {
     expect(play.getAttribute('data-playing')).toBe('true')
   })
 
-  it('进度条接收 tone / 终点圆点 / 滑块光晕参数', () => {
-    render(<LyricsDockControls variant="windows" {...baseProps} hideEndIndicator thumbGlow />)
+  it('进度条接收 tone / 滑块光晕参数', () => {
+    render(<LyricsDockControls variant="windows" {...baseProps} thumbGlow />)
     expect(document.querySelector('.lyrics-dock-progress')).toBeInTheDocument()
   })
 })

@@ -44,12 +44,12 @@ fn jpeg_quality(size: u32) -> u8 {
     }
 }
 
-/// 缩放滤镜：小图用 Triangle（快 3-5 倍且肉眼无差），大图用 Lanczos3 保证锐度。
+/// 缩放滤镜：小图用 Triangle（快 3-5 倍且肉眼无差），中大图用 CatmullRom。
+/// 512 档也用 CatmullRom：三次卷积锐度足够，且比 Lanczos3 快约一倍，
+/// 冷缓存大量生成时明显降低滚动/切页卡顿。
 fn resize_filter(size: u32) -> image::imageops::FilterType {
     if size <= 64 {
         image::imageops::FilterType::Triangle
-    } else if size >= 240 {
-        image::imageops::FilterType::Lanczos3
     } else {
         image::imageops::FilterType::CatmullRom
     }
@@ -284,11 +284,12 @@ pub(crate) fn encode_jpeg(rgb: &image::RgbImage, quality: u8) -> Result<Vec<u8>,
     Ok(buffer)
 }
 
-/// 原子写入缩略图：临时文件 `write_all` + `sync_all` 后再 rename。
+/// 原子写入缩略图：临时文件 `write_all` 后 rename，失败清理临时文件。
 ///
-/// 直接 `fs::write` 不保证数据已刷到磁盘，断电 / 崩溃时 rename 后的目标文件可能
-/// 变成 0 字节或截断 JPEG；显式 `sync_all` 后再提交，配合读取侧校验可保证损坏
-/// 缓存不会永久驻留。
+/// 缩略图是**可再生的派生缓存**：不再对每个文件调用 `sync_all`（macOS 上会走
+/// `F_FULLFSYNC`，每张缩略图额外 10–30ms，冷缓存批量生成时把滚动/切页拖卡）。
+/// 临时文件 + rename 保证不会读到半写文件；即使断电后留下异常文件，读取侧的
+/// JPEG 完整性校验也会删除并在下次请求时重新生成。
 fn write_thumbnail_atomic(thumbnail_path: &Path, buffer: &[u8]) -> Result<(), String> {
     let tmp_name = format!(
         ".{}.{}.tmp",
@@ -304,8 +305,7 @@ fn write_thumbnail_atomic(thumbnail_path: &Path, buffer: &[u8]) -> Result<(), St
             fs::File::create(&tmp_path).map_err(|e| format!("Failed to write thumbnail: {}", e))?;
         file.write_all(buffer)
             .map_err(|e| format!("Failed to write thumbnail: {}", e))?;
-        file.sync_all()
-            .map_err(|e| format!("Failed to sync thumbnail: {}", e))?;
+        drop(file);
         fs::rename(&tmp_path, thumbnail_path)
             .map_err(|e| format!("Failed to commit thumbnail: {}", e))
     })();
@@ -340,7 +340,7 @@ fn create_thumbnail_in_dir(
     let img = reader.decode().map_err(|e| e.to_string())?;
 
     // 小尺寸缩略图用 Triangle 滤镜（线性插值），比 Lanczos3 快 3-5 倍且质量足够
-    // 大尺寸用 CatmullRom / Lanczos3（三次卷积），质量与性能平衡
+    // 中大图用 CatmullRom（三次卷积），质量与性能平衡
     let filter = resize_filter(size);
 
     let thumbnail = img.resize_to_fill(size, size, filter);
@@ -600,11 +600,11 @@ mod tests {
         ));
         assert!(matches!(
             resize_filter(THUMBNAIL_RAIL_SIZE),
-            image::imageops::FilterType::Lanczos3
+            image::imageops::FilterType::CatmullRom
         ));
         assert!(matches!(
             resize_filter(THUMBNAIL_XLARGE_SIZE),
-            image::imageops::FilterType::Lanczos3
+            image::imageops::FilterType::CatmullRom
         ));
     }
 
@@ -831,7 +831,7 @@ mod tests {
     }
 
     #[test]
-    fn create_thumbnail_writes_synced_valid_jpeg_without_tmp_leftovers() {
+    fn create_thumbnail_writes_valid_jpeg_without_tmp_leftovers() {
         let dir = tempfile::TempDir::new().unwrap();
         let cache_dir = dir.path().join("thumbs");
         fs::create_dir_all(&cache_dir).unwrap();
