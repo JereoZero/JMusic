@@ -194,6 +194,8 @@ pub async fn refresh_song_metadata(
                 let old = old_cover_tokens.clone();
                 if let Err(e) = tokio::task::spawn_blocking(move || {
                     crate::cover_store::cleanup_replaced_covers(&old, &current_cover_tokens);
+                    // 刷新入库后引用快照已更新，此时再做预算淘汰，避免误删本轮新封面。
+                    crate::cover_store::enforce_cover_cache_budget();
                 })
                 .await
                 {

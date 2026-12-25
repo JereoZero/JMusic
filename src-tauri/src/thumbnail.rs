@@ -224,7 +224,7 @@ pub fn clear_thumbnail_memory_cache() {
 /// 缓存读取路径只需拦截空文件 / 截断 / 明显损坏的文件，让它回退到重新生成；
 /// 完整解码既昂贵，也把「解不出像素」和「文件系统损坏」混成一类，因此这里只做
 /// 结构边界检查。真正生成时始终由 [`encode_jpeg`] 产出标准 JPEG。
-fn is_valid_jpeg_bytes(bytes: &[u8]) -> bool {
+pub(crate) fn is_valid_jpeg_bytes(bytes: &[u8]) -> bool {
     bytes.len() >= 4 && bytes.starts_with(&[0xFF, 0xD8]) && bytes.ends_with(&[0xFF, 0xD9])
 }
 

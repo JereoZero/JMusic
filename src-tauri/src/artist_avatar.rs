@@ -13,7 +13,10 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
 
 const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 const AVATAR_SIZE: u32 = 300;
@@ -21,6 +24,9 @@ const AVATAR_QUALITY: u8 = 86;
 const MAX_JSON_BYTES: usize = 2_000_000;
 const MAX_IMAGE_BYTES: usize = 5_000_000;
 const AVATAR_CACHE_DIR_NAME: &str = "artist_avatars";
+/// 歌手头像磁盘缓存上限：300×300 JPEG 通常几十 KB，64 MB 可容纳大量歌手；
+/// 超限后按 mtime 从旧到新淘汰，避免长期浏览大曲库后缓存无限增长。
+const MAX_ARTIST_AVATAR_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 struct SearchResponse {
@@ -250,29 +256,117 @@ fn legacy_avatar_cache_path(music_folder: &Path, artist: &str) -> PathBuf {
     )
 }
 
-/// 先读新缓存；未命中时尝试从旧音乐目录迁移（写新缓存并删除旧副本）。
-/// 任何 IO 失败都静默回落，让调用方继续走在线抓取或占位头像。
-fn read_cached_or_migrate_avatar(cache_path: &Path, legacy_path: Option<&Path>) -> Option<Vec<u8>> {
-    if let Ok(bytes) = fs::read(cache_path) {
-        if !bytes.is_empty() {
-            return Some(bytes);
+fn is_avatar_cache_filename(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".jpg") else {
+        return false;
+    };
+    stem.len() == 32 && stem.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// 读取缓存头像并做 JPEG 结构校验；空文件/截断/损坏会清理，让上层重新抓取。
+fn read_valid_avatar_file(path: &Path) -> Option<Vec<u8>> {
+    let bytes = fs::read(path).ok()?;
+    if crate::thumbnail::is_valid_jpeg_bytes(&bytes) {
+        return Some(bytes);
+    }
+    tracing::debug!("artist avatar cache invalid, removing: {:?}", path);
+    let _ = fs::remove_file(path);
+    None
+}
+
+/// 原子写头像缓存：临时文件 `write_all` + `sync_all` 后 rename，失败清理临时文件。
+fn write_avatar_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create avatar dir: {}", e))?;
+    }
+    let base = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("avatar.jpg");
+    let tmp_path = path.with_file_name(format!(".{}.{}.tmp", base, Uuid::new_v4()));
+    let result = (|| -> Result<(), String> {
+        let mut file =
+            fs::File::create(&tmp_path).map_err(|e| format!("Failed to write avatar: {}", e))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("Failed to write avatar: {}", e))?;
+        file.sync_all()
+            .map_err(|e| format!("Failed to sync avatar: {}", e))?;
+        fs::rename(&tmp_path, path).map_err(|e| format!("Failed to commit avatar: {}", e))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    result
+}
+
+/// 按 mtime 最旧优先把歌手头像缓存目录压到预算内；仅处理本程序 32 位 hex 命名的
+/// `.jpg`，跳过临时文件 / 外来文件 / 目录；当前写入文件与最新文件始终保留。
+fn enforce_avatar_cache_budget_in_dir(
+    dir: &Path,
+    max_bytes: u64,
+    protected: Option<&str>,
+) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
+    let mut total: u64 = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !is_avatar_cache_filename(&name) {
+            continue;
         }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+        total = total.saturating_add(meta.len());
+        files.push((entry.path(), meta.len(), modified));
+    }
+    if total <= max_bytes || files.is_empty() {
+        return 0;
+    }
+    files.sort_by_key(|(_, _, modified)| *modified);
+    let newest = files.len() - 1;
+    let mut removed = 0usize;
+    for (idx, (path, size, _)) in files.iter().enumerate() {
+        if total <= max_bytes {
+            break;
+        }
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if idx == newest || protected == Some(name) {
+            continue;
+        }
+        if fs::remove_file(path).is_ok() {
+            total = total.saturating_sub(*size);
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// 先读新缓存；未命中时尝试从旧音乐目录迁移（写新缓存并删除旧副本）。
+/// 任何 IO 失败或缓存损坏都静默回落，让调用方继续走在线抓取或占位头像。
+fn read_cached_or_migrate_avatar(cache_path: &Path, legacy_path: Option<&Path>) -> Option<Vec<u8>> {
+    if let Some(bytes) = read_valid_avatar_file(cache_path) {
+        return Some(bytes);
     }
     let legacy_path = legacy_path?;
-    let bytes = fs::read(legacy_path).ok()?;
-    if bytes.is_empty() {
-        return None;
-    }
-    if let Some(parent) = cache_path.parent() {
-        if let Err(error) = fs::create_dir_all(parent) {
-            tracing::debug!("artist avatar legacy cache dir create failed: {}", error);
-            return Some(bytes);
-        }
-    }
-    if let Err(error) = fs::write(cache_path, &bytes) {
+    let bytes = read_valid_avatar_file(legacy_path)?;
+    if let Err(error) = write_avatar_atomic(cache_path, &bytes) {
         tracing::debug!("artist avatar legacy cache migrate failed: {}", error);
     } else {
         let _ = fs::remove_file(legacy_path);
+        if let Some(dir) = cache_path.parent() {
+            let _ = enforce_avatar_cache_budget_in_dir(
+                dir,
+                MAX_ARTIST_AVATAR_CACHE_BYTES,
+                cache_path.file_name().and_then(|n| n.to_str()),
+            );
+        }
     }
     Some(bytes)
 }
@@ -300,8 +394,19 @@ pub async fn get_artist_avatar(artist: &str, music_folder: Option<&Path>) -> Opt
 
     match fetch_remote_avatar(trimmed).await {
         Ok(Some(bytes)) => {
-            if let Err(error) = fs::write(&cache_path, &bytes) {
-                tracing::debug!("artist avatar cache write failed: {}", error);
+            match write_avatar_atomic(&cache_path, &bytes) {
+                Ok(()) => {
+                    if let Some(dir) = cache_path.parent() {
+                        let _ = enforce_avatar_cache_budget_in_dir(
+                            dir,
+                            MAX_ARTIST_AVATAR_CACHE_BYTES,
+                            cache_path.file_name().and_then(|n| n.to_str()),
+                        );
+                    }
+                }
+                Err(error) => {
+                    tracing::debug!("artist avatar cache write failed: {}", error);
+                }
             }
             Some(STANDARD.encode(bytes))
         }
@@ -417,6 +522,20 @@ mod tests {
         assert_eq!(avatar_cache_path_in(tmp.path(), "gem邓紫棋"), path);
     }
 
+    fn valid_jpeg_fixture() -> Vec<u8> {
+        vec![
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01, 0x01, 0x00,
+            0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9,
+        ]
+    }
+
+    fn set_mtime_minute(path: &Path, minute: u32) {
+        let _ = std::process::Command::new("touch")
+            .args(["-t", &format!("1970010100{:02}", minute)])
+            .arg(path)
+            .status();
+    }
+
     #[test]
     fn reads_and_migrates_legacy_music_folder_avatar() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -427,17 +546,24 @@ mod tests {
         let cache_path = avatar_cache_path_in(&new_dir, "周杰伦");
         let legacy_path = legacy_avatar_cache_path(&music_dir, "周杰伦");
         assert_eq!(legacy_path, avatar_cache_path_in(&legacy_dir, "周杰伦"));
-        fs::write(&legacy_path, b"legacy-avatar").unwrap();
+        let legacy_bytes = valid_jpeg_fixture();
+        fs::write(&legacy_path, &legacy_bytes).unwrap();
 
         let loaded = read_cached_or_migrate_avatar(&cache_path, Some(&legacy_path)).unwrap();
-        assert_eq!(loaded, b"legacy-avatar");
-        assert_eq!(fs::read(&cache_path).unwrap(), b"legacy-avatar");
+        assert_eq!(loaded, legacy_bytes);
+        assert_eq!(fs::read(&cache_path).unwrap(), legacy_bytes);
         assert!(!legacy_path.exists(), "迁移成功后应清理旧目录副本");
+        let leftovers: Vec<_> = fs::read_dir(&new_dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "原子写完成后不应残留 .tmp 文件");
 
         // 新缓存命中后无需旧路径，继续返回同一头像
         assert_eq!(
             read_cached_or_migrate_avatar(&cache_path, None).as_deref(),
-            Some(b"legacy-avatar".as_slice())
+            Some(legacy_bytes.as_slice())
         );
 
         // 空文件不迁移
@@ -447,6 +573,58 @@ mod tests {
         fs::write(&empty_legacy, b"").unwrap();
         assert!(read_cached_or_migrate_avatar(&empty_cache, Some(&empty_legacy)).is_none());
         assert!(!empty_cache.exists());
+    }
+
+    #[test]
+    fn corrupt_cached_avatar_is_removed_and_not_reused() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache_path = tmp.path().join("corrupt.jpg");
+        for bad in [b"not-a-jpeg".as_slice(), &[0xFF, 0xD8, 0xFF], &[]] {
+            fs::write(&cache_path, bad).unwrap();
+            assert!(read_cached_or_migrate_avatar(&cache_path, None).is_none());
+            assert!(!cache_path.exists(), "损坏/截断头像缓存应被删除: {bad:?}");
+        }
+
+        // 损坏缓存 + 有效旧缓存：丢弃损坏新缓存，从旧位置迁移有效头像
+        fs::write(&cache_path, b"broken").unwrap();
+        let legacy = tmp.path().join("legacy.jpg");
+        let valid = valid_jpeg_fixture();
+        fs::write(&legacy, &valid).unwrap();
+        assert_eq!(
+            read_cached_or_migrate_avatar(&cache_path, Some(&legacy)).as_deref(),
+            Some(valid.as_slice())
+        );
+        assert_eq!(fs::read(&cache_path).unwrap(), valid);
+        assert!(!legacy.exists());
+    }
+
+    #[test]
+    fn avatar_cache_budget_evicts_oldest_and_keeps_protected_and_foreign_files() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let names: Vec<String> = (0..3).map(|i| format!("{:032x}.jpg", i + 1)).collect();
+        for name in &names {
+            fs::write(dir.path().join(name), vec![0u8; 100]).unwrap();
+        }
+        set_mtime_minute(&dir.path().join(&names[0]), 1);
+        set_mtime_minute(&dir.path().join(&names[1]), 2);
+        set_mtime_minute(&dir.path().join(&names[2]), 3);
+        let foreign = dir.path().join("note.txt");
+        fs::write(&foreign, b"keep me").unwrap();
+        let hidden_tmp = dir.path().join(".tmp-file.jpg");
+        fs::write(&hidden_tmp, b"tmp").unwrap();
+
+        let removed = enforce_avatar_cache_budget_in_dir(dir.path(), 200, Some(names[2].as_str()));
+        assert_eq!(removed, 1, "只应淘汰最旧的一张头像");
+        assert!(!dir.path().join(&names[0]).exists());
+        assert!(dir.path().join(&names[1]).exists());
+        assert!(dir.path().join(&names[2]).exists());
+        assert!(foreign.exists(), "外来文件不能被头像淘汰误删");
+        assert!(hidden_tmp.exists(), "非本程序命名文件不能被头像淘汰误删");
+
+        // 只有被保护文件会超预算时保留（宁可略超也不删当前刚写入的头像）
+        let removed = enforce_avatar_cache_budget_in_dir(dir.path(), 50, None);
+        assert_eq!(removed, 1);
+        assert!(dir.path().join(&names[2]).exists(), "最新文件必须保留");
     }
 
     /// 手动验收用：真实联网请求网易云搜索接口与头像 CDN（music.163.com），依赖网络可达性、

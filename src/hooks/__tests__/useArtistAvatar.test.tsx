@@ -49,6 +49,29 @@ describe('useArtistAvatar', () => {
     })
   })
 
+  it('清空缓存后旧代际在途请求晚到不写回缓存', async () => {
+    let resolveOld: (value: string | null) => void = () => {}
+    vi.mocked(api.getArtistAvatar).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOld = resolve
+      })
+    )
+    const stale = renderHook(() => useArtistAvatar('周杰伦'))
+    await waitFor(() => expect(api.getArtistAvatar).toHaveBeenCalledTimes(1))
+
+    act(() => {
+      clearArtistAvatarCache()
+    })
+    resolveOld('old-avatar')
+    await waitFor(() => expect(stale.result.current.isLoading).toBe(false))
+    stale.unmount()
+
+    vi.mocked(api.getArtistAvatar).mockResolvedValueOnce('fresh-avatar')
+    const fresh = renderHook(() => useArtistAvatar('周杰伦'))
+    await waitFor(() => expect(fresh.result.current.avatar).toBe('fresh-avatar'))
+    expect(api.getArtistAvatar).toHaveBeenCalledTimes(2)
+  })
+
   it('请求失败或未知歌手降级为 null，不抛异常', async () => {
     vi.mocked(api.getArtistAvatar).mockRejectedValue(new Error('offline'))
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})

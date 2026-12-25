@@ -16,6 +16,8 @@ const subscribers = new Set<() => void>()
 const waiting: Array<() => void> = []
 const MAX_CONCURRENT = 4
 let activeCount = 0
+/** 缓存代际：clearArtistAvatarCache 后递增，旧代际在途结果不得回写缓存/清理新请求登记。 */
+let avatarEpoch = 0
 
 function cacheAvatar(key: string, avatar: string | null) {
   if (avatarCache.has(key)) avatarCache.delete(key)
@@ -77,6 +79,7 @@ function requestArtistAvatar(artist: string): Promise<string | null> {
   const existing = pendingRequests.get(key)
   if (existing) return existing
 
+  const requestEpoch = avatarEpoch
   const promise = (async () => {
     await acquireSlot()
     let avatar: string | null = null
@@ -87,9 +90,12 @@ function requestArtistAvatar(artist: string): Promise<string | null> {
     } finally {
       releaseSlot()
     }
-    cacheAvatar(key, avatar)
-    pendingRequests.delete(key)
-    notifySubscribers()
+    // 清空缓存后，旧代际晚到的结果不写回、不通知，也不删除新代际的 in-flight 登记。
+    if (requestEpoch === avatarEpoch) {
+      cacheAvatar(key, avatar)
+      pendingRequests.delete(key)
+      notifySubscribers()
+    }
     return avatar
   })()
 
@@ -99,6 +105,7 @@ function requestArtistAvatar(artist: string): Promise<string | null> {
 
 /** 清空内存里的歌手头像缓存（测试 / 换曲库时使用） */
 export function clearArtistAvatarCache(): void {
+  avatarEpoch += 1
   avatarCache.clear()
   pendingRequests.clear()
   notifySubscribers()
