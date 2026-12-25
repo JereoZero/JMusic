@@ -29,6 +29,17 @@ pub(crate) fn is_current_play_request(request_seq: u64) -> bool {
     PLAY_REQUEST_SEQ.load(Ordering::Acquire) == request_seq
 }
 
+/// 作废所有尚未进入 `player.play()` 的播放请求（路径校验/解密等准备阶段）。
+///
+/// `stop_song` 必须调用：否则点播加密歌曲（NCM/QMC 解密可能耗时数秒）后按下
+/// 停止，`player.stop()` 只推进播放代数（此时还没有在途 `player.play`），
+/// 解密完成后旧请求仍通过 `is_current_play_request` 检查并开始播放。
+/// 推进序号后，旧请求在 `player.play()` 前检查到过期直接放弃；之后的新播放
+/// 会重新领号，不受影响。
+pub(crate) fn invalidate_pending_play_requests() {
+    PLAY_REQUEST_SEQ.fetch_add(1, Ordering::AcqRel);
+}
+
 #[tauri::command]
 pub async fn play_song(
     player: State<'_, AudioPlayer>,
@@ -135,6 +146,9 @@ pub async fn resume_song(player: State<'_, AudioPlayer>) -> Result<ApiResponse<(
 
 #[tauri::command]
 pub async fn stop_song(player: State<'_, AudioPlayer>) -> Result<ApiResponse<()>, String> {
+    // 先作废仍在解密/校验中的待播请求，再停止当前播放；两步之间到达的新播放
+    // 会领到新序号并正常排队，不会被误作废。
+    invalidate_pending_play_requests();
     match player.stop().await {
         Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e.to_string())),
@@ -222,5 +236,24 @@ pub async fn play_external_file(
     match player.play(&playback_path.to_string_lossy()).await {
         Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e.to_string())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_invalidates_pending_play_request_but_not_newer_play() {
+        // S6-11：解密/准备阶段领号后按停止，旧请求必须过期，不能随后起播。
+        let pending = claim_play_request_seq();
+        assert!(is_current_play_request(pending));
+        invalidate_pending_play_requests();
+        assert!(!is_current_play_request(pending));
+
+        // 停止之后的新播放正常领取新序号，旧请求依然过期。
+        let next_play = claim_play_request_seq();
+        assert!(is_current_play_request(next_play));
+        assert!(!is_current_play_request(pending));
     }
 }
