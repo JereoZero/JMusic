@@ -401,7 +401,8 @@ describe('多显示器 / 混合 DPI / 全屏边界（S4-09）', () => {
     })
     expect(position).toEqual({ x: 4000, y: 100 })
 
-    // 展开队列时物理高度 = (320 + 268) * 1.5 = 882；底部最大 y = 1440 - 882 = 558
+    // 展开队列时按当前平台间距计算物理高度（间距 8/12 随平台变化），底部贴住工作区下沿
+    const expandedHeight = Math.round((320 + MINI_QUEUE_EXTENT) * 1.5)
     const expanded = clampSavedPosition({
       position: { x: 4300, y: 1400 },
       sideLogical: 320,
@@ -409,7 +410,7 @@ describe('多显示器 / 混合 DPI / 全屏边界（S4-09）', () => {
       extraHeightLogical: MINI_QUEUE_EXTENT,
       workAreas: [primary, rightSecondary],
     })
-    expect(expanded).toEqual({ x: 4000, y: 558 })
+    expect(expanded).toEqual({ x: 4000, y: 1440 - expandedHeight })
   })
 
   it('clampSavedPosition：副屏位于负坐标（左侧/上方）时可见位置保持不动，外接屏断开后夹回主屏', () => {

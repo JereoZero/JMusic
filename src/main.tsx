@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import 'sonner/dist/styles.css'
 import './styles/index.css'
 import { applyPlatformClass } from './utils/platform'
 import { applyPerformanceClass } from './utils/performance'

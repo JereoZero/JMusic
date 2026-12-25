@@ -1,3 +1,4 @@
+import { isMacOS } from './platform'
 import { readStorageJSON, readStorageString, writeStorageJSON, writeStorageString } from './storage'
 
 /** mini 模式窗口边长（逻辑像素）：一整张专辑图的大小 */
@@ -12,9 +13,9 @@ export const MINI_MAX_WINDOW_SIZE = 800
 /** 记住用户上次调整后的 mini 正方形边长（逻辑像素），下次进入 mini 直接沿用 */
 export const MINI_SIZE_STORAGE_KEY = 'jlocal:mini-window-size'
 
-/** mini「正在播放」列表面板固定在专辑框下方：面板高 260 + 间距 8 = 窗口额外高度 268（逻辑像素） */
+/** mini「正在播放」列表面板固定在专辑框下方：面板高 260 + 间距（Mac 8 / Windows 12）= 额外高度（逻辑像素） */
 export const MINI_QUEUE_PANEL_HEIGHT = 260
-export const MINI_QUEUE_GAP = 8
+export const MINI_QUEUE_GAP = isMacOS ? 8 : 12
 export const MINI_QUEUE_EXTENT = MINI_QUEUE_PANEL_HEIGHT + MINI_QUEUE_GAP
 
 /** 队列打开时窗口不是正方形，而是「正方形专辑框 + 下方列表面板」 */

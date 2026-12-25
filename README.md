@@ -334,6 +334,12 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.0.6 (2026-12-26)
+- Bottom-right toasts: Sonner base styles bundled into the app CSS, fixing missing padding, row bleed-through and low stacking order; pinned above the volume bar with a clearer border
+- macOS: left click on the menu-bar icon shows the main window directly; right click keeps the original menu
+- Windows mini: 12px gap between album card and queue panel, frosted queue panel and translucent scrollbar (kept, not built)
+- Version bumped to 1.8.0.6; Mac arm64 app built and delivered; Windows build deferred
+
 ### v1.8.0.5 (2026-12-26)
 - Pointer hint bubble made thicker (px-4 py-2, 12px text, 12px radius)
 - Version bumped to 1.8.0.5; Mac arm64 app delivered to Desktop; Windows build deferred

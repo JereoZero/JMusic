@@ -15,6 +15,16 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.0.6',
+    date: '2026-12-26',
+    changes: [
+      '右下角 Sonner 通知：基础样式随构建 CSS 显式引入，修复 Toast 失去内边距、被歌曲行穿透和层级过低的问题；固定音量条上方并加强边框与内高光',
+      'macOS 菜单栏图标左键点击直接显示并聚焦主窗口，右键保留原有菜单',
+      'Windows mini（保留改动，暂不构建）：专辑框圆角卡片与播放列表间距 12px；播放列表雾面玻璃质感与半透明白色滚动条',
+      '版本号升级至 1.8.0.6；仅构建并交付 Mac arm64，Windows 构建按用户要求暂缓',
+    ],
+  },
+  {
     version: 'v1.8.0.5',
     date: '2026-12-26',
     changes: [
@@ -1372,6 +1382,16 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.8.0.6',
+    date: '2026-12-26',
+    changes: [
+      'Bottom-right Sonner toasts: base styles are now bundled into the app CSS, fixing missing padding, low stacking order and song-row bleed-through; pinned above the volume bar with a clearer border and inner highlight',
+      'macOS menu-bar icon: left click now shows and focuses the main window directly while right click keeps the original menu',
+      'Windows mini (kept, not built): rounded album card with a 12px gap above the frosted queue panel and translucent rounded scrollbar',
+      'Version bumped to 1.8.0.6; Mac arm64 app built and delivered; Windows build deferred at user request',
+    ],
+  },
   {
     version: 'v1.8.0.5',
     date: '2026-12-26',

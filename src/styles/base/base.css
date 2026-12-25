@@ -27,10 +27,56 @@ html.platform-windows .eyebrow {
   font-weight: 500;
 }
 
-/* Windows 原生窗口不透明：mini 模式用表面色兜底，避免圆角外出现白底 */
+/* Windows 原生窗口不透明：mini 模式用深色渐变底兜底，既避免圆角外白底，
+   也让专辑卡片与下方播放列表卡片之间留出可辨认的断开间隙。 */
 html.platform-windows.mini-mode,
 html.platform-windows.mini-mode body {
-  background: var(--surface-2);
+  background: radial-gradient(
+    120% 65% at 50% 100%,
+    color-mix(in srgb, var(--primary-color) 24%, #0b0b0d) 0%,
+    #09090b 72%
+  );
+}
+
+/* Windows mini 播放列表：模拟 macOS 的雾面玻璃卡片（半透明表面 + 模糊 + 顶部高光），
+   滚动条改为细的半透明白色滑块，不再使用系统默认灰色滚动条。 */
+html.platform-windows [data-mini-queue-panel] {
+  background:
+    linear-gradient(
+      155deg,
+      rgba(255, 255, 255, 0.12) 0%,
+      rgba(255, 255, 255, 0.03) 38%,
+      rgba(255, 255, 255, 0.05) 100%
+    ),
+    color-mix(in srgb, var(--surface-1) 52%, transparent) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(140%);
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 40px -20px rgba(0, 0, 0, 0.9) !important;
+}
+
+html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar {
+  width: 8px;
+}
+
+html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  background-clip: content-box;
+  border: 2px solid transparent;
+  border-radius: 9999px;
+}
+
+html.platform-windows
+  [data-mini-queue-panel]
+  [data-mini-queue-list]::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+  background-clip: content-box;
 }
 
 /* 各视图顶栏的搜索框右对齐：右边距与搜索框下边到顶栏底边的距离保持一致。
@@ -211,6 +257,8 @@ html.mini-mode body {
   max-width: calc(100vw - 48px) !important;
   transform: none !important;
   overflow: visible !important;
+  z-index: 2147483000 !important;
+  isolation: isolate;
 }
 [data-sonner-toaster] [data-sonner-toast] {
   position: absolute !important;
