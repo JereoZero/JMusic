@@ -15,6 +15,17 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.0.1',
+    date: '2026-12-25',
+    changes: [
+      '歌词与动效：歌词刷新/重载复位滚动焦点，翻译行窄窗与长歌词渲染策略修正，切歌淡出期间隔离旧歌词；低性能模式禁用 EntityRail 选中弹跳，封面播放按钮统一并按控件隔离脉冲参数',
+      '启动与曲库：启动首帧加入启动壳并并行计时启动链路，空隐藏列表合并为单次 IPC，歌单面板懒加载门控；文件夹监听仅在扫描成功后提交 baseline 并补首轮恢复扫描，修复 Windows 文件夹清理 LIKE 分隔符',
+      '封面与队列稳定性：损坏封面原图缓存校验删除并自愈，头像缓存清理丢弃旧代际等待队列；补齐队列重复项、gapless 与暂停删除竞态回归用例；player.rs / converter.rs 职责拆分',
+      '验证与版本：版本号升级至 1.8.0.1（Tauri/Cargo 三段 semver 保持 1.8.0）；版本前大测试前端 166 文件/1489 用例全过、Rust 369 passed/2 ignored；仅本地提交与 tag，未 push、未构建',
+    ],
+  },
+
+  {
     version: 'v1.8.0',
     date: '2026-12-25',
     changes: [
@@ -1320,6 +1331,17 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.8.0.1',
+    date: '2026-12-25',
+    changes: [
+      'Lyrics and motion: lyrics refresh/reload resets scroll and focus; translation-line narrow-window and long-lyric rendering strategies are corrected; old lyrics stay isolated during switch fade-out; low-performance mode disables EntityRail selection bounce and cover play buttons share one component with per-control pulse params',
+      'Startup and library: first-frame startup shell with parallel startup timing, empty hidden list merged into a single IPC call, lazy-load gate for playlist panel; folder watching commits its baseline only after a successful scan and adds first-pass recovery scan; Windows folder cleanup LIKE separator fixed',
+      'Cover and queue stability: corrupt original cover cache entries are validated, removed and self-healed; stale avatar-request epochs are dropped on cache cleanup; regression tests cover duplicate queue entries, gapless edits and pause-delete races; player.rs / converter.rs are split by responsibility',
+      'Verification and version: version bumped to 1.8.0.1 (Tauri/Cargo semver stays 1.8.0); pre-release full checks pass with 166 frontend files / 1489 tests and Rust 369 passed / 2 ignored; local commit and tag only, no push and no build',
+    ],
+  },
+
   {
     version: 'v1.8.0',
     date: '2026-12-25',
