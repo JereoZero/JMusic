@@ -1150,30 +1150,22 @@ impl AudioPlayer {
         self.replay_gain_mode
             .store(replay_gain_mode.to_u8(), Ordering::SeqCst);
 
-        let _play_guard = self.play_lock.lock().await;
-        let mut handle_guard = self.handle.lock().await;
-        let mut g = self.gapless.lock().await;
-        self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
-        g.stop_scheduled();
-        g.prepared = None;
-        g.request_seq = 0;
-
-        let current_path = g.current_playback_path.clone();
-        let new_gain = match current_path {
-            Some(path) if replay_gain_mode != ReplayGainMode::Off => {
-                tokio::task::spawn_blocking(move || {
-                    replay_gain::read_replay_gain_db(&path, replay_gain_mode).unwrap_or(0.0)
-                })
-                .await
-                .unwrap_or(0.0)
-            }
-            _ => 0.0,
-        };
-        g.current_gain_db = new_gain;
-        if let Some(h) = handle_guard.as_mut() {
-            let volume = self.state.read().await.volume;
-            h.set_volume(effective_decibels(volume, new_gain), Tween::default());
-        }
+        // S6-13：ReplayGain 标签读取在锁外进行；快照路径/模式下锁仅用于清空
+        // gapless 与回写前复核，不再阻塞 pause/seek/resume 与进度轮询。
+        refresh_current_gain_outside_locks(
+            &self.play_lock,
+            &self.handle,
+            &self.gapless,
+            &self.state,
+            &self.gapless_epoch,
+            &self.replay_gain_mode,
+            replay_gain_mode,
+            |h, volume, gain| {
+                h.set_volume(effective_decibels(volume, gain), Tween::default());
+            },
+            |path, mode| replay_gain::read_replay_gain_db(&path, mode).unwrap_or(0.0),
+        )
+        .await;
         Ok(())
     }
 
@@ -1264,90 +1256,118 @@ impl AudioPlayer {
         })
         .await
         .map_err(|e| format!("Join error: {e}"))??;
+        let mut new_manager = Some(new_manager);
 
-        let _play_guard = self.play_lock.lock().await;
-        let mut handle_guard = self.handle.lock().await;
-        let mut g = self.gapless.lock().await;
+        loop {
+            // S6-13：快照当前曲目并在锁外解码；解码期间 pause/seek/resume 与进度轮询
+            // 不再被 handle/gapless/play_lock 阻塞。解码完成后在提交锁内复核目标曲目，
+            // 若被切歌/停止改变则丢弃本次解码并重试，避免用旧曲目覆盖新状态。
+            let prepared = prepare_device_switch_playback(
+                &self.play_lock,
+                &self.handle,
+                &self.gapless,
+                &self.state,
+                &self.play_intent,
+                &self.gapless_epoch,
+                |path| async move {
+                    tokio::task::spawn_blocking(
+                        move || -> Result<(StreamingSoundData<DsdDecoderError>, Option<f64>), String> {
+                            let decoder = DsdDecoder::new(&path)
+                                .map_err(|e| format!("无法解码当前曲目: {e}"))?;
+                            let sample_rate = decoder.sample_rate();
+                            let num_frames = decoder.num_frames();
+                            let duration = if sample_rate > 0 {
+                                Some(num_frames as f64 / sample_rate as f64)
+                            } else {
+                                None
+                            };
+                            Ok((StreamingSoundData::from_decoder(decoder), duration))
+                        },
+                    )
+                    .await
+                    .map_err(|e| format!("Join error: {e}"))?
+                },
+            )
+            .await?;
 
-        // 仅清除稳定态遗留的暂停意图；若已有新 play 领取代数并在排队等锁，
-        // 它的暂停意图属于新曲，必须保留（S6-07）。
-        self.play_intent.clear_pause_if_idle();
-        self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
-        g.stop_scheduled();
-        g.prepared = None;
-        g.request_seq = 0;
+            let snapshot_path = prepared.as_ref().map(|(path, _)| path.clone());
+            let _play_guard = self.play_lock.lock().await;
+            let mut handle_guard = self.handle.lock().await;
+            let g = self.gapless.lock().await;
 
-        let prev_state = self.state.read().await.state;
-        let volume = state_volume(&self.state).await;
-        let position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
-        let current_path = g.current_playback_path.clone();
-        let gain_db = g.current_gain_db;
-
-        // 先解码要恢复的曲目；失败时直接返回，旧设备上的播放不受影响
-        let resume = if let Some(path) =
-            current_path.filter(|_| prev_state != PlaybackState::Stopped)
-        {
-            let decoder = tokio::task::spawn_blocking(move || DsdDecoder::new(&path))
-                .await
-                .map_err(|e| format!("Join error: {e}"))?
-                .map_err(|e| format!("无法解码当前曲目: {e}"))?;
-            let sample_rate = decoder.sample_rate();
-            let num_frames = decoder.num_frames();
-            let duration = if sample_rate > 0 {
-                Some(num_frames as f64 / sample_rate as f64)
-            } else {
-                None
+            let (prev_state, volume, state_position) = {
+                let st = self.state.read().await;
+                (st.state, st.volume, st.position)
             };
-            let sound = StreamingSoundData::from_decoder(decoder).start_position(position.max(0.0));
-            Some((sound, duration))
-        } else {
-            None
-        };
+            let current_path = if prev_state == PlaybackState::Stopped {
+                None
+            } else {
+                g.current_playback_path.clone()
+            };
+            if decide_device_switch_commit(
+                snapshot_path.as_deref(),
+                prev_state,
+                current_path.as_deref(),
+            ) == DeviceSwitchCommitDecision::Retry
+            {
+                drop(g);
+                drop(handle_guard);
+                drop(_play_guard);
+                continue;
+            }
 
-        if let Some(mut old_handle) = handle_guard.take() {
-            old_handle.stop(Tween::default());
-        }
-        {
+            let position = handle_guard
+                .as_ref()
+                .map(|h| h.position())
+                .unwrap_or(state_position);
+            let gain_db = g.current_gain_db;
+
+            if let Some(mut old_handle) = handle_guard.take() {
+                old_handle.stop(Tween::default());
+            }
+            {
+                let mut manager_guard = self.manager.lock().await;
+                *manager_guard = new_manager.take();
+            }
+
+            let Some((_, (sound, duration))) = prepared else {
+                return Ok(());
+            };
             let mut manager_guard = self.manager.lock().await;
-            *manager_guard = Some(new_manager);
-        }
-
-        let Some((sound, duration)) = resume else {
-            return Ok(());
-        };
-        let mut manager_guard = self.manager.lock().await;
-        let Some(manager) = manager_guard.as_mut() else {
-            return Err("音频输出设备不可用".to_string());
-        };
-        match manager.play(sound) {
-            Ok(mut new_handle) => {
-                new_handle.set_volume(effective_decibels(volume, gain_db), Tween::default());
-                if prev_state == PlaybackState::Paused {
-                    new_handle.pause(Tween::default());
+            let Some(manager) = manager_guard.as_mut() else {
+                return Err("音频输出设备不可用".to_string());
+            };
+            let sound = sound.start_position(position.max(0.0));
+            return match manager.play(sound) {
+                Ok(mut new_handle) => {
+                    new_handle.set_volume(effective_decibels(volume, gain_db), Tween::default());
+                    if prev_state == PlaybackState::Paused {
+                        new_handle.pause(Tween::default());
+                    }
+                    *handle_guard = Some(new_handle);
+                    let mut st = self.state.write().await;
+                    st.position = position;
+                    st.duration = duration;
+                    info!(
+                        "Output device switched; restored at {:.1}s ({:?})",
+                        position, prev_state
+                    );
+                    Ok(())
                 }
-                *handle_guard = Some(new_handle);
-                let mut st = self.state.write().await;
-                st.position = position;
-                st.duration = duration;
-                info!(
-                    "Output device switched; restored at {:.1}s ({:?})",
-                    position, prev_state
-                );
-                Ok(())
-            }
-            Err(e) => {
-                drop(manager_guard);
-                let mut st = self.state.write().await;
-                st.state = PlaybackState::Stopped;
-                st.position = 0.0;
-                st.duration = None;
-                drop(st);
-                let message = format!("恢复播放失败: {e}");
-                let _ = self
-                    .app_handle
-                    .emit("playback_error", serde_json::json!({ "error": message }));
-                Err(message)
-            }
+                Err(e) => {
+                    drop(manager_guard);
+                    let mut st = self.state.write().await;
+                    st.state = PlaybackState::Stopped;
+                    st.position = 0.0;
+                    st.duration = None;
+                    drop(st);
+                    let message = format!("恢复播放失败: {e}");
+                    let _ = self
+                        .app_handle
+                        .emit("playback_error", serde_json::json!({ "error": message }));
+                    Err(message)
+                }
+            };
         }
     }
 
@@ -1358,8 +1378,128 @@ impl AudioPlayer {
     }
 }
 
-async fn state_volume(state: &Arc<RwLock<PlayerState>>) -> f32 {
-    state.read().await.volume
+/// 读取当前曲目的 ReplayGain 并在锁外计算；只清空 gapless 与回写结果时短暂持锁（S6-13）。
+///
+/// 返回 true 表示结果已回写；若读取期间曲目路径或 ReplayGain 模式已变化则丢弃结果。
+#[allow(clippy::too_many_arguments)]
+async fn refresh_current_gain_outside_locks<H, SetGain, ReadGain>(
+    play_lock: &Mutex<()>,
+    handle_lock: &Mutex<Option<H>>,
+    gapless: &Mutex<GaplessState>,
+    state: &RwLock<PlayerState>,
+    gapless_epoch: &AtomicU64,
+    replay_gain_mode: &AtomicU8,
+    gain_mode: ReplayGainMode,
+    mut set_handle_gain: SetGain,
+    read_gain: ReadGain,
+) -> bool
+where
+    SetGain: FnMut(&mut H, f32, f64),
+    ReadGain: FnOnce(String, ReplayGainMode) -> f64 + Send + 'static,
+{
+    let snapshot_path = {
+        let _play_guard = play_lock.lock().await;
+        let _handle_guard = handle_lock.lock().await;
+        let mut g = gapless.lock().await;
+        gapless_epoch.fetch_add(1, Ordering::AcqRel);
+        g.stop_scheduled();
+        g.prepared = None;
+        g.request_seq = 0;
+        g.current_playback_path.clone()
+    };
+
+    let new_gain = match snapshot_path.clone() {
+        Some(path) if gain_mode != ReplayGainMode::Off => {
+            tokio::task::spawn_blocking(move || read_gain(path, gain_mode))
+                .await
+                .unwrap_or(0.0)
+        }
+        _ => 0.0,
+    };
+
+    let _play_guard = play_lock.lock().await;
+    let mut handle_guard = handle_lock.lock().await;
+    let mut g = gapless.lock().await;
+    if g.current_playback_path != snapshot_path
+        || ReplayGainMode::from_u8(replay_gain_mode.load(Ordering::Acquire)) != gain_mode
+    {
+        return false;
+    }
+    g.current_gain_db = new_gain;
+    let volume = state.read().await.volume;
+    if let Some(h) = handle_guard.as_mut() {
+        set_handle_gain(h, volume, new_gain);
+    }
+    true
+}
+
+/// 切换输出设备前的快照与源曲目解码：清空 gapless、记录目标路径后释放全部播放锁，
+/// 在锁外执行 decode（S6-13）。
+#[allow(clippy::too_many_arguments)]
+async fn prepare_device_switch_playback<H, T, D, Fut>(
+    play_lock: &Mutex<()>,
+    handle_lock: &Mutex<Option<H>>,
+    gapless: &Mutex<GaplessState>,
+    state: &RwLock<PlayerState>,
+    play_intent: &PlayIntent,
+    gapless_epoch: &AtomicU64,
+    decode: D,
+) -> Result<Option<(String, T)>, String>
+where
+    D: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<T, String>>,
+{
+    let target_path = {
+        let _play_guard = play_lock.lock().await;
+        let _handle_guard = handle_lock.lock().await;
+        let mut g = gapless.lock().await;
+        // 仅清除稳定态遗留的暂停意图；若已有新 play 领取代数并在排队等锁，
+        // 它的暂停意图属于新曲，必须保留（S6-07）。
+        play_intent.clear_pause_if_idle();
+        gapless_epoch.fetch_add(1, Ordering::AcqRel);
+        g.stop_scheduled();
+        g.prepared = None;
+        g.request_seq = 0;
+
+        let playback_state = state.read().await.state;
+        if playback_state == PlaybackState::Stopped {
+            None
+        } else {
+            g.current_playback_path.clone()
+        }
+    };
+
+    match target_path {
+        Some(path) => {
+            let decoded = decode(path.clone()).await?;
+            Ok(Some((path, decoded)))
+        }
+        None => Ok(None),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeviceSwitchCommitDecision {
+    Commit,
+    Retry,
+}
+
+/// 切换输出设备解码完成后复核目标是否仍是当前曲目（纯判定，便于无音频设备单测）。
+fn decide_device_switch_commit(
+    snapshot_path: Option<&str>,
+    current_state: PlaybackState,
+    current_path: Option<&str>,
+) -> DeviceSwitchCommitDecision {
+    let current = if current_state == PlaybackState::Stopped {
+        None
+    } else {
+        current_path
+    };
+    if snapshot_path == current {
+        DeviceSwitchCommitDecision::Commit
+    } else {
+        DeviceSwitchCommitDecision::Retry
+    }
 }
 
 impl Drop for AudioPlayer {
@@ -1772,5 +1912,311 @@ mod tests {
             decide_gapless_prepare(1, 1, 3, 4, true, true),
             GaplessPrepareAction::Ignore
         );
+    }
+    // ===== S6-13：锁外读取/解码与并发回写保护 =====
+
+    #[test]
+    fn device_switch_commit_decision_requires_same_target() {
+        assert_eq!(
+            decide_device_switch_commit(Some("a.flac"), PlaybackState::Playing, Some("a.flac")),
+            DeviceSwitchCommitDecision::Commit
+        );
+        assert_eq!(
+            decide_device_switch_commit(Some("a.flac"), PlaybackState::Paused, Some("a.flac")),
+            DeviceSwitchCommitDecision::Commit
+        );
+        // 解码期间切歌：旧路径不能覆盖新播放
+        assert_eq!(
+            decide_device_switch_commit(Some("a.flac"), PlaybackState::Playing, Some("b.flac")),
+            DeviceSwitchCommitDecision::Retry
+        );
+        // 解码期间停止：不能复活已停止的旧曲目
+        assert_eq!(
+            decide_device_switch_commit(Some("a.flac"), PlaybackState::Stopped, Some("a.flac")),
+            DeviceSwitchCommitDecision::Retry
+        );
+        // 解码期间从停止态开始新播放：需要重新解码新路径
+        assert_eq!(
+            decide_device_switch_commit(None, PlaybackState::Playing, Some("b.flac")),
+            DeviceSwitchCommitDecision::Retry
+        );
+        // 无曲目可恢复：只要仍处于停止态就允许只切换设备
+        assert_eq!(
+            decide_device_switch_commit(None, PlaybackState::Stopped, Some("stale.flac")),
+            DeviceSwitchCommitDecision::Commit
+        );
+        assert_eq!(
+            decide_device_switch_commit(None, PlaybackState::Stopped, None),
+            DeviceSwitchCommitDecision::Commit
+        );
+    }
+
+    fn test_player_state(state: PlaybackState, volume: f32) -> PlayerState {
+        PlayerState {
+            state,
+            volume,
+            position: 0.0,
+            duration: Some(10.0),
+        }
+    }
+
+    fn test_gapless_with_path(path: Option<&str>) -> GaplessState {
+        GaplessState {
+            current_playback_path: path.map(str::to_string),
+            ..GaplessState::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn gain_refresh_releases_locks_during_tag_read() {
+        let play_lock = Arc::new(Mutex::new(()));
+        let handle = Arc::new(Mutex::new(Some(0.0f32)));
+        let gapless = Arc::new(Mutex::new(test_gapless_with_path(Some("song.flac"))));
+        let state = Arc::new(RwLock::new(test_player_state(PlaybackState::Playing, 0.5)));
+        let epoch = Arc::new(AtomicU64::new(0));
+        let mode = Arc::new(AtomicU8::new(ReplayGainMode::Track.to_u8()));
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+
+        let play_lock_t = play_lock.clone();
+        let handle_t = handle.clone();
+        let gapless_t = gapless.clone();
+        let state_t = state.clone();
+        let epoch_t = epoch.clone();
+        let mode_t = mode.clone();
+        let task = tokio::spawn(async move {
+            refresh_current_gain_outside_locks(
+                &play_lock_t,
+                &handle_t,
+                &gapless_t,
+                &state_t,
+                &epoch_t,
+                &mode_t,
+                ReplayGainMode::Track,
+                |h: &mut f32, volume, gain| {
+                    *h = effective_volume(volume, gain);
+                },
+                move |path, gain_mode| {
+                    assert_eq!(path, "song.flac");
+                    assert_eq!(gain_mode, ReplayGainMode::Track);
+                    let _ = started_tx.send(());
+                    let _ = release_rx.recv();
+                    -6.5
+                },
+            )
+            .await
+        });
+
+        started_rx.await.unwrap();
+        // 标签读取阻塞期间，pause/seek/resume 与进度轮询所需的三把锁都必须可获取。
+        assert!(
+            play_lock.try_lock().is_ok(),
+            "play_lock must not be held during ReplayGain read"
+        );
+        assert!(
+            handle.try_lock().is_ok(),
+            "handle lock must not be held during ReplayGain read"
+        );
+        assert!(
+            gapless.try_lock().is_ok(),
+            "gapless lock must not be held during ReplayGain read"
+        );
+
+        release_tx.send(()).unwrap();
+        assert!(task.await.unwrap());
+        assert_eq!(epoch.load(Ordering::Acquire), 1);
+        let g = gapless.lock().await;
+        assert_eq!(g.current_gain_db, -6.5);
+        assert_eq!(g.current_playback_path.as_deref(), Some("song.flac"));
+        drop(g);
+        let expected = effective_volume(0.5, -6.5);
+        assert!((handle.lock().await.unwrap() - expected).abs() < 1e-6);
+    }
+
+    #[tokio::test]
+    async fn gain_refresh_discards_stale_track_result() {
+        let play_lock = Arc::new(Mutex::new(()));
+        let handle = Arc::new(Mutex::new(Some(0.25f32)));
+        let mut initial_gapless = test_gapless_with_path(Some("song.flac"));
+        initial_gapless.current_gain_db = 1.5;
+        let gapless = Arc::new(Mutex::new(initial_gapless));
+        let state = Arc::new(RwLock::new(test_player_state(PlaybackState::Playing, 0.8)));
+        let epoch = Arc::new(AtomicU64::new(0));
+        let mode = Arc::new(AtomicU8::new(ReplayGainMode::Track.to_u8()));
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+
+        let play_lock_t = play_lock.clone();
+        let handle_t = handle.clone();
+        let gapless_t = gapless.clone();
+        let state_t = state.clone();
+        let epoch_t = epoch.clone();
+        let mode_t = mode.clone();
+        let task = tokio::spawn(async move {
+            refresh_current_gain_outside_locks(
+                &play_lock_t,
+                &handle_t,
+                &gapless_t,
+                &state_t,
+                &epoch_t,
+                &mode_t,
+                ReplayGainMode::Track,
+                |h: &mut f32, volume, gain| {
+                    *h = effective_volume(volume, gain);
+                },
+                move |_path, _gain_mode| {
+                    let _ = started_tx.send(());
+                    let _ = release_rx.recv();
+                    -9.0
+                },
+            )
+            .await
+        });
+
+        started_rx.await.unwrap();
+        // 模拟读取期间切歌：旧曲目的增益结果必须丢弃。
+        gapless.lock().await.current_playback_path = Some("other.flac".to_string());
+        release_tx.send(()).unwrap();
+        assert!(!task.await.unwrap());
+        let g = gapless.lock().await;
+        assert_eq!(g.current_gain_db, 1.5);
+        assert_eq!(g.current_playback_path.as_deref(), Some("other.flac"));
+        drop(g);
+        assert_eq!(handle.lock().await.unwrap(), 0.25);
+    }
+
+    #[tokio::test]
+    async fn gain_refresh_discards_result_when_mode_changes() {
+        let play_lock = Arc::new(Mutex::new(()));
+        let handle = Arc::new(Mutex::new(Some(0.25f32)));
+        let gapless = Arc::new(Mutex::new(test_gapless_with_path(Some("song.flac"))));
+        let state = Arc::new(RwLock::new(test_player_state(PlaybackState::Playing, 0.8)));
+        let epoch = Arc::new(AtomicU64::new(0));
+        let mode = Arc::new(AtomicU8::new(ReplayGainMode::Track.to_u8()));
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+
+        let play_lock_t = play_lock.clone();
+        let handle_t = handle.clone();
+        let gapless_t = gapless.clone();
+        let state_t = state.clone();
+        let epoch_t = epoch.clone();
+        let mode_t = mode.clone();
+        let task = tokio::spawn(async move {
+            refresh_current_gain_outside_locks(
+                &play_lock_t,
+                &handle_t,
+                &gapless_t,
+                &state_t,
+                &epoch_t,
+                &mode_t,
+                ReplayGainMode::Track,
+                |h: &mut f32, volume, gain| {
+                    *h = effective_volume(volume, gain);
+                },
+                move |_path, _gain_mode| {
+                    let _ = started_tx.send(());
+                    let _ = release_rx.recv();
+                    -9.0
+                },
+            )
+            .await
+        });
+
+        started_rx.await.unwrap();
+        // 读取期间用户切到 Album：旧的 Track 结果不得覆盖当前模式。
+        mode.store(ReplayGainMode::Album.to_u8(), Ordering::SeqCst);
+        release_tx.send(()).unwrap();
+        assert!(!task.await.unwrap());
+        assert_eq!(gapless.lock().await.current_gain_db, 0.0);
+        assert_eq!(handle.lock().await.unwrap(), 0.25);
+    }
+
+    #[tokio::test]
+    async fn device_switch_decode_runs_outside_playback_locks() {
+        let play_lock = Arc::new(Mutex::new(()));
+        let handle = Arc::new(Mutex::new(Some(7u32)));
+        let gapless = Arc::new(Mutex::new(test_gapless_with_path(Some("current.flac"))));
+        let state = Arc::new(RwLock::new(test_player_state(PlaybackState::Playing, 0.6)));
+        let intent = Arc::new(PlayIntent::default());
+        let epoch = Arc::new(AtomicU64::new(3));
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+
+        let play_lock_t = play_lock.clone();
+        let handle_t = handle.clone();
+        let gapless_t = gapless.clone();
+        let state_t = state.clone();
+        let intent_t = intent.clone();
+        let epoch_t = epoch.clone();
+        let task = tokio::spawn(async move {
+            prepare_device_switch_playback(
+                &play_lock_t,
+                &handle_t,
+                &gapless_t,
+                &state_t,
+                &intent_t,
+                &epoch_t,
+                move |path| async move {
+                    assert_eq!(path, "current.flac");
+                    let _ = started_tx.send(());
+                    tokio::task::spawn_blocking(move || {
+                        let _ = release_rx.recv();
+                    })
+                    .await
+                    .unwrap();
+                    Ok::<u32, String>(42)
+                },
+            )
+            .await
+        });
+
+        started_rx.await.unwrap();
+        // 解码阻塞期间，play_lock/handle/gapless 都必须可获取。
+        assert!(
+            play_lock.try_lock().is_ok(),
+            "play_lock must not be held during device-switch decode"
+        );
+        assert!(
+            handle.try_lock().is_ok(),
+            "handle lock must not be held during device-switch decode"
+        );
+        assert!(
+            gapless.try_lock().is_ok(),
+            "gapless lock must not be held during device-switch decode"
+        );
+        let g = gapless.lock().await;
+        assert!(g.prepared.is_none());
+        assert_eq!(g.current_playback_path.as_deref(), Some("current.flac"));
+        drop(g);
+
+        release_tx.send(()).unwrap();
+        let prepared = task.await.unwrap().unwrap();
+        assert_eq!(prepared, Some(("current.flac".to_string(), 42u32)));
+        assert_eq!(epoch.load(Ordering::Acquire), 4);
+    }
+
+    #[tokio::test]
+    async fn device_switch_stopped_state_skips_decode() {
+        let play_lock = Mutex::new(());
+        let handle = Mutex::new(Some(7u32));
+        let gapless = Mutex::new(test_gapless_with_path(Some("stale.flac")));
+        let state = RwLock::new(test_player_state(PlaybackState::Stopped, 0.6));
+        let intent = PlayIntent::default();
+        let epoch = AtomicU64::new(9);
+        let prepared = prepare_device_switch_playback(
+            &play_lock,
+            &handle,
+            &gapless,
+            &state,
+            &intent,
+            &epoch,
+            |_path| async move { Err::<u32, String>("must not decode".to_string()) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(prepared, None);
+        assert_eq!(epoch.load(Ordering::Acquire), 10);
+        assert!(gapless.lock().await.prepared.is_none());
     }
 }
