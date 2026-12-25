@@ -132,14 +132,14 @@ describe('useSongCover', () => {
 
   it('清缓存清空预取队列与定时器，不再触发旧路径批量请求', () => {
     vi.useFakeTimers()
-    vi.mocked(api.getSongCoversBatch).mockResolvedValue({} as never)
+    vi.mocked(api.getSongCoversBatchAtSize).mockResolvedValue({} as never)
 
     prefetchCovers(['/music/a.mp3', '/music/b.mp3'])
     act(() => {
       clearCoverCache()
     })
     vi.advanceTimersByTime(200)
-    expect(api.getSongCoversBatch).not.toHaveBeenCalled()
+    expect(api.getSongCoversBatchAtSize).not.toHaveBeenCalled()
   })
 
   it('切换歌曲时立即切换为新歌封面，不沿用上一首', async () => {
@@ -252,8 +252,8 @@ describe('useSongCover', () => {
     expect(api.getSongCoversBatch).not.toHaveBeenCalled()
   })
 
-  it('滚动预取入队即占位：可见行合并为一次批量请求，不再逐行发单张 IPC', async () => {
-    vi.mocked(api.getSongCoversBatch).mockResolvedValue({
+  it('滚动预取入队即占位：可见行合并为一次按尺寸批量请求，不再逐行发单张 IPC', async () => {
+    vi.mocked(api.getSongCoversBatchAtSize).mockResolvedValue({
       '/music/a.mp3': 'cover-a',
       '/music/b.mp3': 'cover-b',
     } as never)
@@ -261,8 +261,11 @@ describe('useSongCover', () => {
     const { result } = renderHook(() => useSongCover('/music/a.mp3', 'small'))
 
     await waitFor(() => expect(result.current.cover).toBe('cover-a'))
-    expect(api.getSongCoversBatch).toHaveBeenCalledTimes(1)
-    expect(api.getSongCoversBatch).toHaveBeenCalledWith(['/music/a.mp3', '/music/b.mp3'])
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledTimes(1)
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith(
+      ['/music/a.mp3', '/music/b.mp3'],
+      'small'
+    )
     expect(api.getSongCover).not.toHaveBeenCalled()
     expect(getCachedCover('/music/b.mp3', 'small')).toBe('cover-b')
   })

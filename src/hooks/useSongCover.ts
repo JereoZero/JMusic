@@ -221,7 +221,7 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
 const COVER_BATCH_SIZE = 100
 
 /** 预取调度的收尾防抖窗口：滚动停顿约 70ms 后只为最终可见行发一次批量请求 */
-const PREFETCH_DEBOUNCE_MS = 70
+const PREFETCH_DEBOUNCE_MS = 32
 /** 专辑 / 歌手网格 xlarge 预取窗口更短，快速滚到新位置后尽快补齐封面 */
 const GRID_PREFETCH_DEBOUNCE_MS = 32
 
@@ -279,10 +279,9 @@ export function prefetchCovers(
   }
 
   if (!added) return
-  // 纯 trailing 防抖：每次新的可见集合都重置计时器，滚动停下后才发请求；
-  // 若持续滚动，prefetchQueue 已被 replacePending 裁剪为最新可见集合，不会积压。
-  const existingTimer = prefetchTimers[size]
-  if (existingTimer) clearTimeout(existingTimer)
+  // 节流式合批（固定间隔）：滚动期间不清计时器，每隔约 32ms 就把当前最新可见集合发一批，
+  // 而不是等滚动完全停下才发；持续滚动时 prefetchQueue 已被 replacePending 裁剪为最新集合，不会积压。
+  if (prefetchTimers[size]) return
   const debounceMs = size === 'small' ? PREFETCH_DEBOUNCE_MS : GRID_PREFETCH_DEBOUNCE_MS
   prefetchTimers[size] = setTimeout(() => {
     prefetchTimers[size] = undefined
@@ -308,8 +307,9 @@ async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Prom
 
   // 批量请求发起时记录代际：清缓存后旧批次晚到结果不写缓存
   const batchEpoch = epoch
-  const request =
-    size === 'small' ? api.getSongCoversBatch(paths) : api.getSongCoversBatchAtSize(paths, size)
+  // 统一走按尺寸批量接口：只做缓存 / DB 封面 + 并行生成缩略图，不做耗时的专辑/文件夹 fallback；
+  // 缺失项的 fallback 由可见行单张请求（见 useSongCover 的兜底重试）渐进补全，避免整批被慢路径拖住。
+  const request = api.getSongCoversBatchAtSize(paths, size)
   const batchPromise = request
     .then((covers) => {
       if (epoch === batchEpoch) {

@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.8.0.4 (2026-12-26)
+
+> 1.8.0.4 Mac 调优版：按实机反馈收敛播放图标放大尺寸，并让歌曲列表（歌单/曲库）滚动时的封面与行信息更快呈现。
+
+### 🎮 播放反馈
+- 播放键 / 「播放全部」内部图标缩放收小：悬停 1.28→1.10，点击峰值 1.42→1.18，保留居中放大与轻微回弹
+
+### 🖼️ 歌曲列表滚动加载
+- 封面批量预取由纯停顿防抖改为约 32ms 间隔的节流合批：持续/快速滚动期间也分批请求当前可见集合，不再等滚动完全停下
+- 歌曲列表预取窗口在虚拟列表 overscan 之外再向下前瞻约 8 行、向上 2 行，普通滚动时下一屏封面提前入缓存
+- 小缩略图预取统一走快速按尺寸批量接口（缓存 / DB 封面 + rayon 并行生成），不再让整批被专辑/文件夹 fallback 拖住；缺失项由可见行单张请求渐进补全
+
+### ✅ 验证与版本
+- 版本 1.8.0.4（package.json / package-lock / src/config/index.ts；Tauri/Cargo 三段 semver 保持 1.8.0）
+- 仅构建并交付 Mac arm64 到桌面；Windows 构建按用户要求暂缓
+
 ## v1.8.0.3 (2026-12-26)
 
 > 1.8.0.3 验收修复版：按 1.8.0.2 实机反馈修正播放键反馈、专辑/歌手封面快速滚动加载、右键提示位置与 Mac 歌词样式 1 切歌卡顿，并完成 Mac 与 Windows 双端打包交付。
@@ -27,7 +43,7 @@
 ### ✅ 验证与版本
 - 版本 1.8.0.3（package.json / package-lock / src/config/index.ts；Tauri/Cargo 三段 semver 保持 1.8.0）
 - 前端 167 文件 / 1501 用例通过；typecheck、lint、format 通过；Rust fmt/clippy 通过 + 384 passed / 2 ignored
-- 构建 Mac arm64 交付桌面 `/Users/jz/Desktop/JlocalMusic.app`；Windows NSIS 安装包归档到 `E:\AI-dev-app\JLocal` 并静默安装
+- 构建 Mac arm64 交付桌面 `/Users/jz/Desktop/JlocalMusic.app`；Windows 版按用户要求暂缓构建（源码已同步，未生成安装包）
 
 
 ## v1.8.0.2 (2026-12-25)

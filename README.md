@@ -334,6 +334,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.0.4 (2026-12-26)
+- Playback: smaller inner icon scaling on hover/click while keeping centered bounce
+- Song list: throttled ~32ms cover batch prefetch during scrolling, ~8-row lookahead; fast size-aware batch path with progressive per-row fallback
+- Version bumped to 1.8.0.4; Mac arm64 app delivered to Desktop; Windows build deferred
+
 ### v1.8.0.3 (2026-12-26)
 - Playback feedback: inner play/pause icon centers and enlarges without tilt; outer circle and Play All pill scale with click bounce
 - Covers: size-aware batch cover prefetch for album/artist grid windows; pipelined artist avatar prefetch prioritizing visible artists

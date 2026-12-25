@@ -155,8 +155,8 @@
 
 .pb-btn-play:hover .play-icon-hover,
 .play-all-pill:hover:not(:disabled) .play-icon-hover {
-  transform: scale(1.28);
-  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.35));
+  transform: scale(1.1);
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.28));
 }
 
 .pb-btn-play:active .play-icon-hover,
@@ -181,10 +181,10 @@
     transform: scale(1);
   }
   38% {
-    transform: scale(1.42);
+    transform: scale(1.18);
   }
   68% {
-    transform: scale(0.94);
+    transform: scale(0.97);
   }
   100% {
     transform: scale(1);
@@ -196,10 +196,10 @@
     transform: scale(1);
   }
   38% {
-    transform: scale(1.42);
+    transform: scale(1.18);
   }
   68% {
-    transform: scale(0.94);
+    transform: scale(0.97);
   }
   100% {
     transform: scale(1);

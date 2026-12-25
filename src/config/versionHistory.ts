@@ -15,6 +15,16 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.0.4',
+    date: '2026-12-26',
+    changes: [
+      '播放反馈：播放键与「播放全部」内部图标放大收小（悬停 1.10、点击峰值 1.18），保留居中放大与轻微回弹，不再显得过大',
+      '歌曲列表滚动：封面预取改为约 32ms 节流合批，持续滚动期间也分批加载当前可见歌曲；预取窗口向下一屏前瞻约 8 行，普通滚动时封面提前就绪',
+      '歌曲列表封面：小缩略图批量预取改走快速按尺寸接口，先返回缓存与数据库已有封面，缺失项由可见行单张补全，避免整批被慢路径拖住；行信息随行渲染即时出现',
+      '验证与版本：版本号升级至 1.8.0.4（Tauri/Cargo 三段 semver 保持 1.8.0）；仅构建并交付 Mac arm64 桌面试用包，Windows 构建按用户要求暂缓',
+    ],
+  },
+  {
     version: 'v1.8.0.3',
     date: '2026-12-26',
     changes: [
@@ -22,7 +32,7 @@ export const VERSION_HISTORY: VersionEntry[] = [
       '封面与滚动加载：新增按尺寸批量封面接口，专辑/歌手网格按可见窗口（含前方 6 行）批量并行生成 512px 封面，快速滚动时封面更快出现；歌手头像预取改为 4 路流水线并优先当前可见歌手，缓存上限提升',
       '提示条定位：强化 Toast 固定右下角与底栏上方 96px 定位，彻底抵消窄窗媒体查询，长提示不再贴底挤成一行',
       '歌词样式 1：预模糊改为低分辨率降采样+像素调色，移除耗时 Canvas 滤镜；大幅装饰层改用静态取色并降低 macOS 玻璃模糊开销，暴力切歌更跟手',
-      'Windows 与版本：随 Windows 构建交付托盘左键唤出主窗口与右键菜单定位；版本号升级至 1.8.0.3（Tauri/Cargo 三段 semver 保持 1.8.0），Mac arm64 构建交付桌面，Windows 安装包归档并安装',
+      'Windows 与版本：随 Windows 构建交付托盘左键唤出主窗口与右键菜单定位；版本号升级至 1.8.0.3（Tauri/Cargo 三段 semver 保持 1.8.0），Mac arm64 构建交付桌面，Windows 版暂缓构建',
     ],
   },
   {
@@ -1354,6 +1364,16 @@ export const VERSION_HISTORY: VersionEntry[] = [
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
   {
+    version: 'v1.8.0.4',
+    date: '2026-12-26',
+    changes: [
+      'Playback feedback: reduced inner play/pause icon scaling (hover 1.10, click peak 1.18) while keeping centered enlargement and a gentle bounce',
+      'Song list scrolling: cover prefetch now batches on a ~32ms throttle, so covers keep loading while scrolling continuously; the prefetch window extends about 8 rows ahead so the next screen is ready earlier',
+      'Song list covers: small thumbnails prefetch through the fast size-aware batch command (cache/database covers first); missing items are filled progressively by visible rows, avoiding slow fallbacks blocking the whole batch',
+      'Verification and version: version bumped to 1.8.0.4 (Tauri/Cargo semver stays 1.8.0); only the Mac arm64 app was built and delivered to the Desktop, Windows build deferred at user request',
+    ],
+  },
+  {
     version: 'v1.8.0.3',
     date: '2026-12-26',
     changes: [
@@ -1361,7 +1381,7 @@ export const VERSION_HISTORY_EN: VersionEntry[] = [
       'Cover and scroll loading: a new size-aware batch cover command generates 512px thumbnails in parallel for the album/artist grid prefetch window (visible rows plus 6 rows ahead); artist avatar prefetch becomes a 4-way pipeline prioritizing visible artists with a larger cache',
       'Toast positioning: hardened fixed bottom-right placement 96px above the player bar so narrow-window media queries can no longer stretch long hints into a bottom line',
       'Lyrics style 1: pre-blur now uses tiny-canvas downsampling plus per-pixel saturation/brightness instead of the costly Canvas filter, decorative layers use a static accent during transitions and macOS glass blur cost is reduced for smoother rapid track switching',
-      'Windows and version: Windows build ships left-click tray show and above-taskbar right-click menu; version bumped to 1.8.0.3 (Tauri/Cargo semver stays 1.8.0), Mac arm64 app delivered to Desktop and Windows installer archived and installed',
+      'Windows and version: Windows build ships left-click tray show and above-taskbar right-click menu; version bumped to 1.8.0.3 (Tauri/Cargo semver stays 1.8.0), Mac arm64 app delivered to Desktop; Windows build deferred',
     ],
   },
   {
