@@ -352,6 +352,15 @@ fn filesystem_is_network(fs_type: &str) -> bool {
         || fs_type.contains("afp")
 }
 
+/// 只读探测路径所在文件系统类型与是否网络文件系统（供文件夹监听降频策略复用）。
+///
+/// 非 macOS 平台目前返回 `("unknown", false)`；网络盘判定可由调用方补充路径启发式。
+pub fn probe_filesystem_kind(root: &Path) -> (String, bool) {
+    let fs_type = read_filesystem_type(root);
+    let is_network = filesystem_is_network(&fs_type);
+    (fs_type, is_network)
+}
+
 fn read_volume_marker(root: &Path) -> Option<String> {
     let marker = library_volume_marker_path(root);
     let content = std::fs::read_to_string(marker).ok()?;
