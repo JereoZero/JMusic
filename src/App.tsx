@@ -33,12 +33,7 @@ import { useLibraryStore } from './stores/libraryStore'
 import { useCoverStore } from './stores/coverStore'
 import { useUiStore } from './stores/uiStore'
 import { useBackgroundStore } from './stores/backgroundStore'
-import {
-  getBackgroundTone,
-  getMainBackgroundKind,
-  NO_COVER_BACKGROUND_ACCENT,
-  NO_COVER_BACKGROUND_BASE,
-} from './utils/mainBackground'
+import { getMainBackgroundKind, NO_COVER_BACKGROUND_BASE } from './utils/mainBackground'
 import { useTheme } from './hooks/useTheme'
 import { useDragRegion } from './hooks/useDragRegion'
 import { useBlankAreaContextHint } from './hooks/useBlankAreaContextHint'
@@ -104,8 +99,6 @@ function AppContent() {
   })
 
   // C8 修复：订阅全局 coverStore 获取背景色，避免 4 处独立调用 useSongCover+useAlbumColor
-  const coverAccent = useCoverStore((s) => s.colors.accent)
-  const coverLuma = useCoverStore((s) => s.colors.coverLuma)
   const mainBgColor = useCoverStore((s) => s.colors.main) ?? NO_COVER_BACKGROUND_BASE
   // 边缘（侧栏 / 底栏）也跟着专辑变色，但亮度比内容区更低一档，避免和内容抢视线
   const sidebarBgColor = useCoverStore((s) => s.colors.sidebar) ?? undefined
@@ -117,13 +110,6 @@ function AppContent() {
   const glassEnabled = useBackgroundStore((s) => s.glass)
   // 平面主题（平面 1 / 平面 2）使用不透明专辑表面色；渐变 / 模糊主题让整屏背景穿透
   const isThemeBackground = backgroundKind !== 'plane'
-  // 按当前背景档位与估计的真实表面亮度切换整屏主题灰度文字提亮档位（避免亮背景上灰字看不见）
-  const backgroundTone = getBackgroundTone({
-    mode: backgroundMode,
-    base: mainBgColor,
-    accent: coverAccent ?? NO_COVER_BACKGROUND_ACCENT,
-    coverLuma,
-  })
 
   const {
     currentView,
@@ -195,7 +181,6 @@ function AppContent() {
             } ${glassEnabled ? 'main-bg-glass-shell' : ''}`}
             data-main-background-kind={backgroundKind}
             data-main-background-mode={backgroundMode}
-            data-main-bg-tone={isThemeBackground ? backgroundTone : undefined}
             data-fun-context-hint
             onAnimationEnd={handleNormalShellAnimationEnd}
           >

@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { listen } from '@tauri-apps/api/event'
-import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { usePlayerStore, trackInitialLibraryLoad } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { initCoverStore } from '../stores/coverStore'
-import { useUiStore, UI_SCALE_CONFIG } from '../stores/uiStore'
+import { useUiStore } from '../stores/uiStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../utils/mainBackground'
+import { applyUiScale } from '../utils/uiScaleBootstrap'
 import { createErrorHandler } from '../utils/errorHandler'
 import * as api from '../api/modules'
 import { useUpdateCheck } from './index'
@@ -191,11 +191,10 @@ export function useAppLifecycle() {
     }
   }, [backgroundMode, developerMode, hiddenFeatures, setBackgroundMode])
 
-  // 界面缩放：webview 原生缩放，px/rem 全部等比跟随（等价浏览器 Ctrl +/-）
+  // 界面缩放：webview 原生缩放，px/rem 全部等比跟随（等价浏览器 Ctrl +/-）。
+  // 首帧引导已在 main.tsx 中按同一档位应用并缓存，同档位会跳过重复 IPC。
   const uiScale = useUiStore((s) => s.scale)
   useEffect(() => {
-    getCurrentWebview()
-      .setZoom(UI_SCALE_CONFIG[uiScale].zoom)
-      .catch((e) => console.error('Failed to apply UI scale:', e))
+    void applyUiScale(uiScale)
   }, [uiScale])
 }

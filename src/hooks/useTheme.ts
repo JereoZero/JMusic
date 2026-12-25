@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
-import { writePrimaryColorToRoot } from '../utils/themeRootWriter'
+import { setPrimaryColorTarget } from './primaryColorChannel'
 
 export function useTheme() {
   const currentThemeId = useThemeStore((s) => s.currentThemeId)
@@ -10,7 +10,8 @@ export function useTheme() {
   const primaryColor = useThemeStore(selectPrimaryColor)
 
   useEffect(() => {
-    writePrimaryColorToRoot(document.documentElement, primaryColor)
+    // 主色切换走全局单例 rAF（320ms，与背景 / 表面过渡同节奏）；首次挂载直接落值
+    setPrimaryColorTarget(primaryColor)
   }, [primaryColor])
 
   return {

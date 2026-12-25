@@ -5,9 +5,8 @@ import { toast } from 'sonner'
 import api from '../../api'
 import { useSongCover } from '../../hooks/useSongCover'
 import { useInView } from '../../hooks/useInView'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
-import { getOnPrimary } from '../../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../../config/themes'
 import { handleError } from '../../utils/errorHandler'
 import { cn } from '../../utils/cn'
 import type { PlaylistSummary, Song } from '../../types'
@@ -47,7 +46,7 @@ export default function PlaylistCoverPicker({
   playlist: PlaylistSummary
   onClose: () => void
 }) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const setPlaylistCover = usePlaylistStore((s) => s.setPlaylistCover)
   const [songs, setSongs] = useState<Song[]>([])
   const [loading, setLoading] = useState(true)

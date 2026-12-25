@@ -15,7 +15,7 @@ import { useBackgroundStore } from '../stores/backgroundStore'
 import { getMainBackgroundKind } from '../utils/mainBackground'
 import { albumKeyOfSong } from '../utils/albums'
 import { artistKeyOfName } from '../utils/artists'
-import { ensureReadableAccent } from '../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, ensureReadableAccent } from '../config/themes'
 import { cn } from '../utils/cn'
 import Tooltip from '../components/Tooltip'
 import { motion } from 'framer-motion'
@@ -127,6 +127,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const storeLyricsColor = useCoverStore((s) => s.colors.lyrics)
   const colorsPath = useCoverStore((s) => s.colorsPath)
   const primaryColor = useThemeStore(selectPrimaryColor)
+  const displayPrimaryColor = PRIMARY_COLOR_CSS_VAR
   // 切歌瞬间封面/取色是异步的：新颜色未解析完成前传 null，保留当前显示色（不闪回默认黑），
   // 新颜色到达后再用 useSmoothedColor 在约 1s 内缓入缓出插值；所有派生强调色 / 玻璃底色随它连续变化。
   const colorTarget = storeLyricsColor ?? (colorsPath === songPath ? '#181818' : null)
@@ -135,8 +136,9 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     '#181818',
     immersiveStyle === 'flat-fx' ? FX_COLOR_TRANSITION_MS : DEFAULT_COLOR_TRANSITION_MS
   )
-  // 基础歌词右键菜单位于 body 传送门内：平面主题对齐底边栏深度，其余主题跟随全局表面与毛玻璃
-  const playerBarSurface = usePlayerBarSurface(DEFAULT_COLOR_TRANSITION_MS)
+  // 基础歌词右键菜单位于 body 传送门内：复用全局 mainBackground 表面通道（320ms 同节奏），
+  // 不再让歌词页额外的局部 useSmoothedColor 状态环拖慢或分叉全局表面过渡
+  const playerBarSurface = usePlayerBarSurface()
   const fontMenuBgMode = useBackgroundStore((s) => s.mode)
   const fontMenuGlass = useBackgroundStore((s) => s.glass)
   const useFlatFontMenuBg = getMainBackgroundKind(fontMenuBgMode) === 'plane' && !fontMenuGlass
@@ -452,7 +454,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       immersiveAccent={immersiveAccent}
       immersiveAccentGlow={immersiveAccentGlow}
       immersiveAccentText={immersiveAccentText}
-      primaryColor={primaryColor}
+      primaryColor={displayPrimaryColor}
       onContextMenu={handleLyricsContextMenu}
       onWheel={scroll.handleWheel}
       onLyricClick={scroll.handleLyricClick}
@@ -617,7 +619,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       albumRaw={meta.albumRaw}
       artist={meta.artist}
       artistNames={meta.artistNames}
-      primaryColor={primaryColor}
+      primaryColor={displayPrimaryColor}
       lyricsPane={renderLyricsPane('normal')}
       fontSizeControls={renderFontSizeControls('normal')}
       fontMenuPortal={fontMenuPortal}

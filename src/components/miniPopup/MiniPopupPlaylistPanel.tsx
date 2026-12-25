@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { Heart, Plus, X } from 'lucide-react'
 import { getOnPrimary } from '../../config/themes'
 import { getLanguage } from '../../stores/languageStore'
@@ -94,7 +95,7 @@ export function MiniPopupPlaylistPanel({
               disabled={!newName.trim() || busy}
               className="m3-state px-4 h-9 rounded-full text-[13px] font-semibold active:scale-[0.98]"
               style={{
-                backgroundColor: payload.primaryColor,
+                backgroundColor: PRIMARY_COLOR_CSS_VAR,
                 color: getOnPrimary(payload.primaryColor),
               }}
             >
@@ -115,7 +116,7 @@ export function MiniPopupPlaylistPanel({
               className={ROW_CLASS}
             >
               <div className="w-9 h-9 rounded-[8px] flex-shrink-0 flex items-center justify-center bg-[var(--surface-3)]">
-                <Heart size={16} fill="currentColor" style={{ color: payload.primaryColor }} />
+                <Heart size={16} fill="currentColor" style={{ color: PRIMARY_COLOR_CSS_VAR }} />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-medium text-white truncate">{t('我喜欢')}</p>

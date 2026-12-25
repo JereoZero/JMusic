@@ -1,10 +1,10 @@
 import { memo, useCallback, useMemo } from 'react'
 import { coverDataUrl } from '../utils/coverImage'
+import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { Heart, Eye, EyeOff, AlertCircle, Play, Check, X, Plus } from 'lucide-react'
 import type { Song } from '../types'
 import { formatDuration } from '../utils/format'
 import { useSongCover } from '../hooks/useSongCover'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useEntityNavStore } from '../stores/entityNavStore'
 import { APP_CONFIG } from '../config'
 import { AUDIO_FORMATS } from '../constants'
@@ -85,7 +85,7 @@ const SongItem = memo(function SongItem({
 }: SongItemProps) {
   const { cover } = useSongCover(song.path)
   const isPlayable = isSupportedFormat(song.path)
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const navigate = useEntityNavStore((s) => s.navigate)
 
   // 合唱歌曲拆成多位歌手，行内每段各自可点，跳到对应歌手的歌曲列表

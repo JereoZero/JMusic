@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { ChevronLeft, ChevronRight, Disc3, Play, RefreshCw, Search, X } from 'lucide-react'
-import { getOnPrimary } from '../../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../../config/themes'
 import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
@@ -99,7 +98,7 @@ function EntityDetail({
   locateRequest,
   onLocateHandled,
 }: DetailProps) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()

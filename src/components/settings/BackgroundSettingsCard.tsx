@@ -1,8 +1,8 @@
 import { Check, Layers } from 'lucide-react'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { useUiStore } from '../../stores/uiStore'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import {
   MAIN_BACKGROUND_OPTIONS,
   PLANE2_TOP_RIGHT_SHADE,
@@ -91,7 +91,7 @@ export default function BackgroundSettingsCard() {
   const setGlass = useBackgroundStore((s) => s.setGlass)
   const developerMode = useUiStore((s) => s.developerMode)
   const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const coverAccent = useCoverStore((s) => s.colors.accent)
   // 没有专辑封面时，主题预览与整屏背景统一回退到默认主题色 1（Logo 蓝）
   const accent = coverAccent ?? NO_COVER_BACKGROUND_ACCENT

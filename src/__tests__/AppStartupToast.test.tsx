@@ -15,6 +15,8 @@ const { toastMock, toastErrorMock, toastWarningMock } = vi.hoisted(() => ({
 // 曲库 store：启动加载用到的五个 fetch 动作由测试控制 resolve / reject
 const { libraryFetchFns } = vi.hoisted(() => ({
   libraryFetchFns: {
+    songs: [] as unknown[],
+    isLoading: false,
     fetchSongs: vi.fn(),
     fetchSongsAfterScan: vi.fn(),
     fetchLikedPaths: vi.fn(),
@@ -149,7 +151,14 @@ beforeEach(() => {
   toastMock.mockClear()
   toastErrorMock.mockClear()
   toastWarningMock.mockClear()
-  Object.values(libraryFetchFns).forEach((fn) => fn.mockResolvedValue(undefined))
+  ;[
+    libraryFetchFns.fetchSongs,
+    libraryFetchFns.fetchSongsAfterScan,
+    libraryFetchFns.fetchLikedPaths,
+    libraryFetchFns.fetchHiddenPaths,
+    libraryFetchFns.fetchPlayCounts,
+    libraryFetchFns.fetchArtistCovers,
+  ].forEach((fn) => fn.mockResolvedValue(undefined))
 })
 
 describe('App 启动加载通知', () => {

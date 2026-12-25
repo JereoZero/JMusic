@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { useCoverStore } from '../../stores/coverStore'
+import { __resetAlbumSurfaceChannelForTests } from '../albumSurfaceChannel'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import {
   usePlayerBarSurface,
@@ -8,6 +9,12 @@ import {
   raisedPlayerBarSurface,
   DEFAULT_PLAYER_BAR_SURFACE,
 } from '../usePlayerBarSurface'
+
+afterEach(() => {
+  act(() => {
+    __resetAlbumSurfaceChannelForTests()
+  })
+})
 
 describe('usePlayerBarSurface', () => {
   it('读取底边栏同源的 colors.playerBar，并随切歌平滑过渡', async () => {

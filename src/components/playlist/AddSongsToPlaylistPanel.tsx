@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Search } from 'lucide-react'
 import api from '../../api'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
-import { getOnPrimary } from '../../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../../config/themes'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { useDebouncedValue } from '../../hooks'
@@ -24,7 +23,7 @@ export default function AddSongsToPlaylistPanel({
   playlistName: string
   onClose: () => void
 }) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const allSongs = useLibraryStore((s) => s.songs)
   const hiddenPaths = useLibraryStore((s) => s.hiddenPaths)
   const addSongsToPlaylist = usePlaylistStore((s) => s.addSongsToPlaylist)

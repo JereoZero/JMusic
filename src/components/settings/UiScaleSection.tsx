@@ -1,5 +1,5 @@
 import { Scaling } from 'lucide-react'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { UI_SCALE_CONFIG, UI_SCALE_ORDER, useUiStore } from '../../stores/uiStore'
 import { cn } from '../../utils/cn'
 import { SettingCard } from './index'
@@ -8,7 +8,7 @@ import Tooltip from '../Tooltip'
 export default function UiScaleSection() {
   const uiScale = useUiStore((s) => s.scale)
   const setUiScale = useUiStore((s) => s.setScale)
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   const sectionTitleClass =
     'text-[16px] font-semibold text-white mb-4 flex items-center gap-2 tracking-[-0.01em]'

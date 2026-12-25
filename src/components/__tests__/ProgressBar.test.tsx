@@ -190,8 +190,25 @@ describe('ProgressBar', () => {
     const glowThumb = container.querySelector('[data-progress-thumb="glow"]') as HTMLElement
     expect(glowThumb).not.toBeNull()
     expect(glowThumb.style.backgroundImage).toContain('radial-gradient')
-    expect(glowThumb.style.boxShadow).toContain('rgba(249, 115, 22')
+    // 主题色走 CSS 变量时用 color-mix 派生光晕，避免为取 hex 反订阅 store
+    expect(glowThumb.style.boxShadow).toContain(
+      'color-mix(in srgb, var(--primary-color) 60%, transparent)'
+    )
     expect(glowThumb.className).toContain('w-3.5')
     expect(glowThumb.className).toContain('group-hover:scale-110')
+
+    // 显式传入 hex 强调色（沉浸歌词播放条）仍计算精确 rgba 光晕
+    rerender(
+      <ProgressBar
+        duration={100}
+        onSeek={vi.fn()}
+        tone="light"
+        hideEndIndicator
+        thumbGlow
+        accentColor="#f97316"
+      />
+    )
+    const hexGlowThumb = container.querySelector('[data-progress-thumb="glow"]') as HTMLElement
+    expect(hexGlowThumb.style.boxShadow).toContain('rgba(249, 115, 22')
   })
 })

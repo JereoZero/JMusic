@@ -2,8 +2,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
-import { getOnPrimary } from '../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { PLAYLIST_INPUT_CLASS } from './playlist/AddToPlaylistPanel'
@@ -95,7 +94,7 @@ interface PlaylistNameFormProps {
 
 /** 新建 / 重命名歌单共用的名称表单（原生 form 提交：Enter 即可确认） */
 function PlaylistNameForm({ initialName, confirmText, onSubmit, onCancel }: PlaylistNameFormProps) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const [name, setName] = useState(initialName)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)

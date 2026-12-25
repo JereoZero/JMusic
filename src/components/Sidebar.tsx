@@ -12,7 +12,7 @@ import {
 import { memo, useCallback, useMemo } from 'react'
 import type { ViewType } from '../types'
 import { APP_CONFIG } from '../config'
-import { getOnPrimary } from '../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useUpdateStore } from '../stores/updateStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
@@ -171,11 +171,12 @@ const Sidebar = memo(function Sidebar({
   miniMode = false,
   onBlankClick,
 }: SidebarProps) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const themeColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const hasAvailableUpdate = useUpdateStore((s) => Boolean(s.updateInfo?.hasUpdate))
   const logoFollowTheme = useBackgroundStore((s) => s.logoFollowTheme)
   const glass = useBackgroundStore((s) => s.glass)
-  const logoSrc = useThemedLogoSrc(primaryColor, logoFollowTheme)
+  const logoSrc = useThemedLogoSrc(themeColor, logoFollowTheme)
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
   const toggleSidebarCollapsed = useUiStore((s) => s.toggleSidebarCollapsed)
   const navItems = useMemo(

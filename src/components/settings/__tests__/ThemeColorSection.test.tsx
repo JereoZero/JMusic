@@ -1,3 +1,4 @@
+import { colord } from 'colord'
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { act, render, screen, fireEvent, within } from '../../../test/utils'
 import ThemeColorSection from '../ThemeColorSection'
@@ -160,16 +161,28 @@ describe('ThemeColorSection 自由选色拖动（#200）', () => {
     expect(localStorage.getItem('theme-storage')).toBeNull()
   })
 
-  it('色相滑条拖动同样只预览，松手提交', async () => {
+  it('色相滑条拖动按 rAF 合帧预览、只保留最新色相，松手提交', async () => {
     const { dialog } = await openFreePicker()
     const hue = within(dialog).getByRole('slider', { name: '自由选色色相' })
     const hexInput = within(dialog).getByRole('textbox', {
       name: '自由选色色号',
     }) as HTMLInputElement
+    const initialPrimary = document.documentElement.style.getPropertyValue('--primary-color')
 
     fireEvent.pointerDown(hue, { pointerId: 3 })
+    fireEvent.change(hue, { target: { value: '60' } })
     fireEvent.change(hue, { target: { value: '120' } })
+    fireEvent.change(hue, { target: { value: '200' } })
+    // 同一帧内多次 input 只会在下一帧合帧成最终值，不会每个事件都 setState/写根变量
+    expect(document.documentElement.style.getPropertyValue('--primary-color')).toBe(initialPrimary)
+    expect(hexInput.value.toLowerCase()).toBe('#8b5cf6')
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    })
+    const baseHsv = colord('#8b5cf6').toHsv()
     const previewHex = hexInput.value.toLowerCase()
+    expect(previewHex).toBe(colord({ h: 200, s: baseHsv.s, v: baseHsv.v }).toHex())
     expect(useThemeStore.getState().customColor).toBe('#8b5cf6')
     expect(localStorage.getItem('theme-storage')).toBeNull()
     expect(document.documentElement.style.getPropertyValue('--primary-color')).toBe(
@@ -181,6 +194,22 @@ describe('ThemeColorSection 自由选色拖动（#200）', () => {
     expect(JSON.parse(localStorage.getItem('theme-storage') || '{}').state.customColor).toBe(
       previewHex
     )
+  })
+
+  it('色相滑条松手时同步提交尚未合帧的最后一个色相值', async () => {
+    const { dialog } = await openFreePicker()
+    const hue = within(dialog).getByRole('slider', { name: '自由选色色相' })
+    const hexInput = within(dialog).getByRole('textbox', {
+      name: '自由选色色号',
+    }) as HTMLInputElement
+
+    fireEvent.pointerDown(hue, { pointerId: 4 })
+    fireEvent.change(hue, { target: { value: '120' } })
+    fireEvent.pointerUp(hue, { pointerId: 4 })
+    const baseHsv = colord('#8b5cf6').toHsv()
+    const expected = colord({ h: 120, s: baseHsv.s, v: baseHsv.v }).toHex()
+    expect(hexInput.value.toLowerCase()).toBe(expected)
+    expect(useThemeStore.getState().customColor).toBe(expected)
   })
 })
 

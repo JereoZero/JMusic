@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { coverDataUrl } from '../utils/coverImage'
+import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { Disc3, Heart, Maximize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import { useRetainedSongCover } from '../hooks/useSongCover'
@@ -119,7 +119,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
 
   // 喜欢：与底栏一致，对隐藏歌曲点喜欢时一并取消隐藏（unhideWhenLiked=true）
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   const { cover } = useRetainedSongCover(currentSong?.path, 'xlarge')
   const { startResize } = useMiniWindowResize()
@@ -586,7 +586,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               >
                 <Heart
                   size={18}
-                  fill={isLiked ? primaryColor : 'none'}
+                  fill={isLiked ? 'currentColor' : 'none'}
                   style={isLiked ? { color: primaryColor } : undefined}
                 />
               </button>

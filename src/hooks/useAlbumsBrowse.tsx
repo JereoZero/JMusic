@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { useShallow } from 'zustand/shallow'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { useEntityNavStore } from '../stores/entityNavStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { usePersistedSearch, useDebouncedValue } from './index'
 import { useEscapeLayer } from './useEscapeLayer'
 import { NAV_BACK_EVENT } from '../utils/navigationEvents'
@@ -59,7 +59,7 @@ export function useAlbumsBrowse({ onCloseMenus }: UseAlbumsBrowseOptions) {
 
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   const {
     songs,

@@ -1,9 +1,8 @@
 import type { CSSProperties } from 'react'
 import { colord } from 'colord'
-import { useCoverStore } from '../stores/coverStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
 import { getMainBackgroundKind } from '../utils/mainBackground'
-import { useSmoothedColor } from './useSmoothedColor'
+import { useAlbumSurfaceBase } from './albumSurfaceChannel'
 
 /** 底边栏在无专辑色时的默认表面色（与 --surface-1 一致） */
 export const DEFAULT_PLAYER_BAR_SURFACE = '#111114'
@@ -11,22 +10,17 @@ export const DEFAULT_PLAYER_BAR_SURFACE = '#111114'
 /**
  * 与底边栏（PlayerBar）同源、同深度的专辑色表面。
  *
- * 直接读取 coverStore 里给底栏用的 colors.playerBar（从封面主色推导的深色阶），
- * 并用兼容型平滑 hook 过渡：
+ * 直接复用全局单例驱动器（albumSurfaceChannel）——与根节点 `--theme-surface-*` / `--scrim*`
+ * 同源、同节奏：
  * - 新歌取色还没完成时保持上一首的颜色，不闪回默认灰
  * - 最终确认没有可用颜色时回到与底栏一致的默认表面色
  * - 组件首次挂载时直接使用当前目标色（保留旧的首帧直跳语义）
  *
- * 全局根节点的 `--theme-surface-*` / `--scrim*` 由单例驱动器（albumSurfaceChannel）
- * 统一写入；这里的本地平滑只服务组件内联表面变量。
+ * 不再为每个调用方各自创建 useSmoothedColor 的 RAF + 逐帧 setState 状态环；
+ * 所有订阅者共享同一份 driver 快照（切歌时仍逐帧重渲染，但只有一份插值与调度）。
  */
 export function usePlayerBarSurface(duration = 320): string {
-  const playerBar = useCoverStore((s) => s.colors.playerBar)
-  const colorsPath = useCoverStore((s) => s.colorsPath)
-  const path = useCoverStore((s) => s.path)
-  const resolved =
-    playerBar ?? (path !== null && colorsPath === path ? DEFAULT_PLAYER_BAR_SURFACE : null)
-  return useSmoothedColor(resolved, DEFAULT_PLAYER_BAR_SURFACE, duration)
+  return useAlbumSurfaceBase(duration)
 }
 
 /**

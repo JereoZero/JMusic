@@ -1,6 +1,6 @@
 import { memo, useCallback, useRef, ReactNode } from 'react'
+import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { RefreshCw, Search, X } from 'lucide-react'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 import NowPlayingButton from './NowPlayingButton'
@@ -45,7 +45,7 @@ function ViewHeader({
   onLocateCurrent,
   locateTooltip,
 }: ViewHeaderProps) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   // 搜索框与「正在播放」都对齐底边栏的专辑色深度
   const searchSurfaceVars = usePlayerBarSurfaceVars()
   const inputRef = useRef<HTMLInputElement>(null)

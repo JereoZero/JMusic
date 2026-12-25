@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { createPortal } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useShallow } from 'zustand/shallow'
@@ -7,7 +8,6 @@ import { X, ListMusic } from 'lucide-react'
 import type { Song } from '../../types'
 import { usePlayQueueStore, type QueueSnapshot } from '../../stores/playQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
 import { anchorFromElement } from '../../utils/anchor'
@@ -29,7 +29,7 @@ interface QueuePanelProps {
 }
 
 function QueuePanel({ open, onClose }: QueuePanelProps) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   const { queue, currentIndex, removeFromQueue, clearQueue } = usePlayQueueStore(
     useShallow((s) => ({

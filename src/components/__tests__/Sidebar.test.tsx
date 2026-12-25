@@ -76,7 +76,7 @@ describe('Sidebar', () => {
     // 激活态：aria-current 标记当前页 + 实心主题色块 + 按亮度选择的前景色
     expect(likedButton).toHaveAttribute('aria-current', 'page')
     expect(likedButton).toHaveStyle({
-      backgroundColor: primaryColor,
+      backgroundColor: 'var(--primary-color)',
       color: getOnPrimary(primaryColor),
     })
     // 激活项内部不再垫深色圆底，整块按钮保持同一主题色

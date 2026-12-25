@@ -1,6 +1,5 @@
 import { Play } from 'lucide-react'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
-import { getOnPrimary } from '../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 
@@ -29,7 +28,7 @@ export default function PlayAllButton({
   size = 'lg',
   className,
 }: PlayAllButtonProps) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   const sizeClass = size === 'lg' ? 'h-11 px-5' : 'h-10 px-4'
 

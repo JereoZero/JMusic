@@ -578,3 +578,27 @@ html[data-mac-fullscreen='true'] [data-mac-traffic-pill] {
   height: 0;
   display: none;
 }
+
+/* 模糊背景切歌：旧预模糊图保留在底层，新图就绪后淡入叠上（与主题/表面过渡同节奏 320ms） */
+@keyframes bg-preblur-crossfade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bg-preblur-crossfade-enter {
+  animation: bg-preblur-crossfade-in 320ms ease both;
+}
+
+html.low-performance .bg-preblur-crossfade-enter {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-preblur-crossfade-enter {
+    animation: none !important;
+  }
+}

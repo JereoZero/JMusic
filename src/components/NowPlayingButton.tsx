@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { LocateFixed } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistStore } from '../stores/playlistStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 import { usePlayerBarSurface } from '../hooks/usePlayerBarSurface'
@@ -40,7 +40,7 @@ export default function NowPlayingButton({
   const playlists = usePlaylistStore((s) => s.playlists)
   const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)
   const attemptedPlaylistFetchRef = useRef<string | null>(null)
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   // 平面 1 / 2（且未开玻璃）沿用底边栏同源专辑色；渐变 / 模糊 / 玻璃主题交给主题表面 + 毛玻璃
   const playerBarSurface = usePlayerBarSurface()
   const backgroundMode = useBackgroundStore((s) => s.mode)

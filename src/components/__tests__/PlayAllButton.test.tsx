@@ -64,7 +64,7 @@ describe('PlayAllButton', () => {
     const onPlayAll = vi.fn()
     const { rerender } = render(<PlayAllButton onPlayAll={onPlayAll} />)
     const button = screen.getByRole('button', { name: '播放全部' })
-    expect(button.style.backgroundColor).not.toBe('')
+    expect(button.style.backgroundColor).toBe('var(--primary-color)')
     expect(button.textContent).toBe('播放全部')
 
     rerender(<PlayAllButton onPlayAll={onPlayAll} disabled />)

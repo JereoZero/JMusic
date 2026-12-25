@@ -4,8 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { useDialogStore } from '../stores/dialogStore'
 import { useBlockingOverlay } from '../stores/overlayStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
-import { getOnPrimary } from '../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
 import { isEditableElement, isImeComposing } from '../utils/keyboard'
@@ -16,8 +15,8 @@ import { isEditableElement, isImeComposing } from '../utils/keyboard'
  * 胶囊按钮）重做，进入/退出使用 emphasized 缓动。
  */
 export default function AlertDialog() {
-  const { open, options, resolve, restoreFocus } = useDialogStore()
-  const primaryColor = useThemeStore(selectPrimaryColor)
+const { open, options, resolve, restoreFocus } = useDialogStore()
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const isDanger = options?.variant === 'danger'
   const accent = isDanger ? '#dc2626' : primaryColor
   const dialogRef = useRef<HTMLDivElement>(null)
