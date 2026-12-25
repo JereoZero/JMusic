@@ -7,11 +7,14 @@ import App from '../App'
 // ---------------------------------------------------------------------------
 // Mock 声明（vi.mock 会被提升到文件顶部，工厂内只能引用 vi.hoisted 的变量）
 // ---------------------------------------------------------------------------
-const { toastMock, toastErrorMock, toastWarningMock } = vi.hoisted(() => ({
-  toastMock: vi.fn(),
-  toastErrorMock: vi.fn(),
-  toastWarningMock: vi.fn(),
-}))
+const { toastMock, toastErrorMock, toastWarningMock, trackInitialLibraryLoadMock } = vi.hoisted(
+  () => ({
+    toastMock: vi.fn(),
+    toastErrorMock: vi.fn(),
+    toastWarningMock: vi.fn(),
+    trackInitialLibraryLoadMock: vi.fn(),
+  })
+)
 
 // 曲库 store：启动加载用到的五个 fetch 动作由测试控制 resolve / reject
 const { libraryFetchFns } = vi.hoisted(() => ({
@@ -104,7 +107,7 @@ vi.mock('../stores/playerStore', () => {
   }
   const usePlayerStore = (selector: (s: typeof state) => unknown) => selector(state)
   usePlayerStore.getState = () => state
-  return { usePlayerStore, trackInitialLibraryLoad: vi.fn() }
+  return { usePlayerStore, trackInitialLibraryLoad: trackInitialLibraryLoadMock }
 })
 
 vi.mock('../stores/coverStore', () => {
@@ -151,6 +154,7 @@ beforeEach(() => {
   toastMock.mockClear()
   toastErrorMock.mockClear()
   toastWarningMock.mockClear()
+  trackInitialLibraryLoadMock.mockClear()
   Object.values(libraryFetchFns).forEach((value) => {
     if (vi.isMockFunction(value)) value.mockResolvedValue(undefined)
   })
@@ -193,5 +197,39 @@ describe('App 启动加载通知', () => {
       expect(toastErrorMock).toHaveBeenCalledWith('初始化数据失败')
     })
     expect(toastMock).not.toHaveBeenCalledWith('加载完成')
+  })
+
+  it('整库加载登记 Promise 只等歌曲与隐藏列表，不被慢的播放次数/歌手封面拖住（S5-15）', async () => {
+    let resolveSongs!: (v: unknown) => void
+    let resolveHidden!: (v: unknown) => void
+    libraryFetchFns.fetchSongs.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSongs = resolve
+      })
+    )
+    libraryFetchFns.fetchHiddenPaths.mockReturnValue(
+      new Promise((resolve) => {
+        resolveHidden = resolve
+      })
+    )
+    // 慢增强读取永不 resolve：恢复当前曲不应等待它们
+    libraryFetchFns.fetchPlayCounts.mockReturnValue(new Promise(() => {}))
+    libraryFetchFns.fetchArtistCovers.mockReturnValue(new Promise(() => {}))
+
+    render(<App />)
+    await waitFor(() => expect(trackInitialLibraryLoadMock).toHaveBeenCalled())
+    const calls = trackInitialLibraryLoadMock.mock.calls
+    const tracked = calls[calls.length - 1][0] as Promise<unknown>
+    let restoredDependencyReady = false
+    void tracked.then(() => {
+      restoredDependencyReady = true
+    })
+
+    await act(async () => {
+      resolveSongs(undefined)
+      resolveHidden(undefined)
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(restoredDependencyReady).toBe(true))
   })
 })

@@ -74,15 +74,11 @@ export const IDLE_COLD_PREFETCH_LOADERS: Array<() => Promise<unknown>> = [
   loadCommandPalette,
 ]
 
-// 预热调度时序（ms）：首屏后尽快并行加载各视图 chunk，封面预取排在其后。
-// #258：旧版 800ms 延迟 + 串行 gap 会让启动后立即切页仍等待 chunk，出现加载态/卡顿。
+// 预热调度时序（ms）：首屏 effect 挂载后立即并行请求全部视图 chunk，
+// 先用上已缓存/正在加载的模块，避免启动后马上切页仍等待动态 import。
+// 封面预取仍排在常用视图 chunk 之后，避免与切页/解码抢资源。
+// #258 / S5-14：旧版 120/40/200ms 分段延迟会让冷启动后 0.2~0.5 秒内的切页白等 chunk。
 export const WARMUP_TIMING = {
-  /** 首批（mini / 歌词 chunk）启动延迟 */
-  priorityStartDelay: 120,
-  /** 常用视图在首批完成后并行预热的启动延迟 */
-  commonStartDelay: 40,
-  /** 冷门视图 / 弹层在首批完成后并行预热的启动延迟 */
-  coldStartDelay: 200,
   /** 常用视图 chunk 加载完成后的延迟，再启动封面首屏预取，避免抢占切页资源（S5-09） */
   coverStartDelay: 700,
   /** 封面首屏预取：每批路径数 */

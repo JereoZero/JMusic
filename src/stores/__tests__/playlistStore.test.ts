@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import api from '../../api'
 import { usePlaylistStore } from '../playlistStore'
+import { InvokeTimeoutError } from '../../api/modules/types'
 
 const unhideSpy = vi.fn().mockResolvedValue(0)
 
@@ -11,6 +12,7 @@ vi.mock('../../api', () => ({
     removeSongsFromPlaylist: vi.fn(),
     removeSongFromPlaylist: vi.fn(),
     reorderPlaylists: vi.fn(),
+    importPlaylistM3u: vi.fn(),
   },
 }))
 
@@ -202,5 +204,82 @@ describe('playlistStore 歌单排序并发保护（#233）', () => {
       'fail'
     )
     expect(idsOf()).toEqual(['p1', 'p2', 'p3'])
+  })
+})
+
+describe('playlistStore 并发请求与写超时处理（S5-14 / S5-10）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    usePlaylistStore.setState({ playlists: [], isLoading: false, songsVersion: 0 })
+  })
+
+  it('fetchPlaylists 并发调用复用同一在途 Promise，只发一次 IPC；完成后可再次刷新', async () => {
+    let resolveFetch!: (value: unknown[]) => void
+    const getPlaylistsMock = vi.mocked(api.getPlaylists)
+    getPlaylistsMock.mockImplementationOnce(
+      () =>
+        new Promise<unknown[]>((resolve) => {
+          resolveFetch = resolve
+        }) as never
+    )
+    const p1 = usePlaylistStore.getState().fetchPlaylists()
+    const p2 = usePlaylistStore.getState().fetchPlaylists()
+    expect(p2).toBe(p1)
+    expect(getPlaylistsMock).toHaveBeenCalledTimes(1)
+    expect(usePlaylistStore.getState().isLoading).toBe(true)
+
+    resolveFetch([{ id: 'p1', name: '歌单', song_count: 0, cover_path: null }])
+    await p1
+    expect(usePlaylistStore.getState().isLoading).toBe(false)
+    expect(usePlaylistStore.getState().playlists).toHaveLength(1)
+
+    getPlaylistsMock.mockResolvedValueOnce([])
+    await usePlaylistStore.getState().fetchPlaylists()
+    expect(getPlaylistsMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('force 刷新跳过旧在途请求并丢弃旧响应，写后不被旧状态覆盖', async () => {
+    let resolveOld!: (value: unknown[]) => void
+    let resolveNew!: (value: unknown[]) => void
+    const getPlaylistsMock = vi.mocked(api.getPlaylists)
+    getPlaylistsMock
+      .mockImplementationOnce(
+        () =>
+          new Promise<unknown[]>((resolve) => {
+            resolveOld = resolve
+          }) as never
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<unknown[]>((resolve) => {
+            resolveNew = resolve
+          }) as never
+      )
+
+    const oldTask = usePlaylistStore.getState().fetchPlaylists()
+    const newTask = usePlaylistStore.getState().fetchPlaylists({ force: true })
+    expect(getPlaylistsMock).toHaveBeenCalledTimes(2)
+
+    resolveOld([{ id: 'stale', name: '旧快照', song_count: 0, cover_path: null }])
+    await oldTask
+    expect(usePlaylistStore.getState().playlists).toEqual([])
+
+    resolveNew([{ id: 'fresh', name: '新快照', song_count: 1, cover_path: null }])
+    await newTask
+    expect(usePlaylistStore.getState().playlists.map((p) => p.id)).toEqual(['fresh'])
+  })
+
+  it('importPlaylistM3u 超时结果未知时刷新歌单真源并返回 null，而不是抛确定失败', async () => {
+    const getPlaylistsMock = vi.mocked(api.getPlaylists)
+    getPlaylistsMock.mockResolvedValueOnce([
+      { id: 'p-new', name: '已导入歌单', song_count: 1, cover_path: null },
+    ] as never)
+    vi.mocked(api.importPlaylistM3u).mockRejectedValueOnce(
+      new InvokeTimeoutError('import_playlist_m3u', 1_800_000, 'write')
+    )
+
+    await expect(usePlaylistStore.getState().importPlaylistM3u()).resolves.toBeNull()
+    expect(getPlaylistsMock).toHaveBeenCalledTimes(1)
+    expect(usePlaylistStore.getState().playlists.map((p) => p.id)).toEqual(['p-new'])
   })
 })

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import * as api from '../api/modules'
 import { handleError } from '../utils/errorHandler'
+import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 
 function formatBackupSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—'
@@ -48,6 +49,14 @@ export function useSettingsDataProtection() {
       })
       await loadDataProtectionStatus()
     } catch (error) {
+      if (
+        await handleUnknownWriteOutcome(error, {
+          action: '备份数据库',
+          resync: loadDataProtectionStatus,
+        })
+      ) {
+        return
+      }
       toast.error('备份数据库失败')
       handleError(error, '备份数据库')
     } finally {

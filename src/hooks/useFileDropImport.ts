@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import * as api from '../api/modules'
 import { createErrorHandler } from '../utils/errorHandler'
+import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import type { DropImportResult } from '../types/generated/DropImportResult'
 
 /** 可替换的导入 API 子集：便于单测依赖注入 */
@@ -57,6 +58,14 @@ export function useFileDropImport({
             description: details.length > 0 ? details.join('；') : undefined,
           })
         } catch (error) {
+          if (
+            await handleUnknownWriteOutcome(error, {
+              action: '导入拖入的歌曲',
+              resync: fetchSongsAfterScan,
+            })
+          ) {
+            continue
+          }
           reportError(error)
         }
       }

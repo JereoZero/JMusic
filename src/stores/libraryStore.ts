@@ -15,6 +15,7 @@ import {
   buildRefreshLogSummary,
 } from '../utils/refreshFeedback'
 import { setHotPlayCountsProvider } from './playQueueStore'
+import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 
 const log = (action: string, detail?: string, error?: string) => {
   useOperationLogStore.getState().log(action, detail, error)
@@ -144,27 +145,24 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   fetchPlayCounts: async () => {
     const opId = ++fetchPlayCountsOpId
     try {
-      const counts = await api.getPlayCounts()
+      // 两个读取互不依赖：并行发出，避免最近播放时间接口慢时阻塞播放次数展示/启动恢复
+      const lastPlayedPromise =
+        typeof api.getPlayLastPlayed === 'function'
+          ? api.getPlayLastPlayed().catch(() => null)
+          : Promise.resolve(null)
+      const [counts, timestamps] = await Promise.all([api.getPlayCounts(), lastPlayedPromise])
       if (opId !== fetchPlayCountsOpId) return
       const map = new Map<string, number>()
       for (const [path, count] of Object.entries(counts)) {
         if (count > 0) map.set(path, count)
       }
       let lastMap: Map<string, number> = get().lastPlayedAt
-      if (typeof api.getPlayLastPlayed === 'function') {
-        try {
-          const timestamps = await api.getPlayLastPlayed()
-          if (opId === fetchPlayCountsOpId) {
-            lastMap = new Map<string, number>()
-            for (const [path, ts] of Object.entries(timestamps)) {
-              if (ts > 0) lastMap.set(path, ts)
-            }
-          }
-        } catch {
-          // 「最近播放」排序是增强功能，接口失败不影响播放次数展示
+      if (timestamps) {
+        lastMap = new Map<string, number>()
+        for (const [path, ts] of Object.entries(timestamps)) {
+          if (ts > 0) lastMap.set(path, ts)
         }
       }
-      if (opId !== fetchPlayCountsOpId) return
       set({ playCounts: map, lastPlayedAt: lastMap })
     } catch (error) {
       if (opId !== fetchPlayCountsOpId) return
@@ -296,6 +294,14 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         duration: feedback.duration,
       })
     } catch (error) {
+      if (
+        await handleUnknownWriteOutcome(error, {
+          action: '刷新曲库',
+          resync: () => get().fetchSongsAfterScan(),
+        })
+      ) {
+        return
+      }
       const message = error instanceof Error ? error.message : '刷新失败'
       set({ error: message })
       toast.error(message)
@@ -336,6 +342,14 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       })
       log('刷新界面', buildRefreshLogSummary(labels, summary))
     } catch (error) {
+      if (
+        await handleUnknownWriteOutcome(error, {
+          action: '刷新歌曲信息',
+          resync: () => get().fetchSongsAfterScan(),
+        })
+      ) {
+        return
+      }
       const message = error instanceof Error ? error.message : '刷新失败'
       set({ error: message })
       toast.error(message)

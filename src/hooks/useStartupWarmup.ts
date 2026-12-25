@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import { useCoverStore } from '../stores/coverStore'
 import { usePlayerStore } from '../stores/playerStore'
+import { usePlaylistStore } from '../stores/playlistStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { loadLyricSource } from '../utils/lyricsCache'
 import { parseLrc, cacheParsedLyrics } from '../utils/lyricsParser'
@@ -21,12 +22,12 @@ const COVER_RETRY_ATTEMPTS = 10
 const COVER_RETRY_GAP_MS = 1000
 
 /**
- * 首屏绘制完成后的低优先级分步预热（#178 / #258）：
+ * 首屏绘制完成后的低优先级预热（#178 / #258 / S5-14）：
  *
- * 1. 首屏后 120ms 并行加载 mini / 歌词 chunk；
- * 2. 完成后并行预热常用视图（本地 / 专辑 / 歌单）与冷门视图 / 弹层；
- * 3. 视图 chunk 预热之后再分批预取专辑 / 歌手首屏封面，避免把封面 IO 抢在切页之前；
- * 4. 首批完成后顺带烘焙 mini 玻璃底图、预取当前歌曲歌词原文并完成解析入缓存。
+ * 1. effect 挂载后立即并行请求 mini / 歌词、常用视图、冷门视图与弹层 chunk，
+ *    避免冷启动后马上切页还要等动态 import 返回；
+ * 2. 常用 chunk 完成后立即预取歌单摘要数据；封面预取仍延后，避免把封面 IO 抢在切页之前；
+ * 3. 首批完成后顺带烘焙 mini 玻璃底图、预取当前歌曲歌词原文并完成解析入缓存。
  *
  * loader 幂等，重复调用不会重复加载；可被卸载中断。
  */
@@ -74,8 +75,22 @@ export function useStartupWarmup() {
       feedNext()
     }
 
-    const runPriorityWarmup = async () => {
-      await loadParallel(IDLE_PRIORITY_PREFETCH_LOADERS)
+    const runWarmup = async () => {
+      // 所有 chunk 立即并行请求：动态 import 只触发模块加载，不阻塞首屏渲染；
+      // 用户启动后立刻点任意视图也能复用正在进行的同一 chunk 请求。
+      const priorityTask = loadParallel(IDLE_PRIORITY_PREFETCH_LOADERS)
+      const commonTask = loadParallel(IDLE_COMMON_PREFETCH_LOADERS).then(() => {
+        if (cancelled) return
+        // 歌单摘要预热：首次打开歌单页直接有数据，不再先闪骨架等 getPlaylists
+        const playlistState = usePlaylistStore.getState()
+        if (playlistState.playlists.length === 0 && !playlistState.isLoading) {
+          void playlistState.fetchPlaylists()
+        }
+        schedule(prefetchCoverBatch, WARMUP_TIMING.coverStartDelay)
+      })
+      const coldTask = loadParallel(IDLE_COLD_PREFETCH_LOADERS)
+
+      await priorityTask
       if (cancelled) return
 
       // mini：封面一旦就绪就提前烘焙按钮玻璃底图，鼠标靠近前已可用
@@ -95,22 +110,10 @@ export function useStartupWarmup() {
           .catch(() => {})
       }
 
-      // 常用视图 / 冷门视图与弹层并行预热，用户启动后马上切页也不再等 chunk；
-      // 封面预取等常用视图 chunk 真正加载完成后再延后启动，避免 chunk 下载慢于固定
-      // 延迟时与封面 IO 抢 IPC / 解码 / 布局资源（#178 / #258 / S5-09）。
-      schedule(() => {
-        void loadParallel(IDLE_COMMON_PREFETCH_LOADERS).then(() => {
-          if (cancelled) return
-          schedule(prefetchCoverBatch, WARMUP_TIMING.coverStartDelay)
-        })
-      }, WARMUP_TIMING.commonStartDelay)
-
-      schedule(() => {
-        void loadParallel(IDLE_COLD_PREFETCH_LOADERS)
-      }, WARMUP_TIMING.coldStartDelay)
+      await Promise.allSettled([commonTask, coldTask])
     }
 
-    schedule(() => void runPriorityWarmup(), WARMUP_TIMING.priorityStartDelay)
+    void runWarmup()
 
     return () => {
       cancelled = true

@@ -5,6 +5,7 @@ import type { PlaylistSummary } from '../types'
 import type { M3uImportResult } from '../api'
 import { useOperationLogStore } from './operationLogStore'
 import { useLibraryStore } from './libraryStore'
+import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 
 const log = (action: string, detail?: string, error?: string) => {
   useOperationLogStore.getState().log(action, detail, error)
@@ -14,6 +15,7 @@ const log = (action: string, detail?: string, error?: string) => {
 const PLAYLIST_BATCH_CHUNK = 200
 
 let fetchOpId = 0
+let fetchPlaylistsPromise: Promise<void> | null = null
 
 // 歌单排序并发保护（#233）：写请求串行提交、按代际只允许最新请求回滚。
 // 一批并发拖拽共享初始快照 base；任一成功提交则推进 confirmed；最新请求失败时回到
@@ -30,7 +32,7 @@ interface PlaylistStore {
   /** 歌单曲目变更版本号：详情页据此重新拉取曲目（增删歌曲后同步） */
   songsVersion: number
 
-  fetchPlaylists: () => Promise<void>
+  fetchPlaylists: (options?: { force?: boolean }) => Promise<void>
   createPlaylist: (name: string) => Promise<PlaylistSummary>
   renamePlaylist: (id: string, name: string) => Promise<void>
   setPlaylistCover: (id: string, path: string | null) => Promise<void>
@@ -49,19 +51,29 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
   isLoading: false,
   songsVersion: 0,
 
-  fetchPlaylists: async () => {
-    const opId = ++fetchOpId
-    set({ isLoading: true })
-    try {
-      const playlists = await api.getPlaylists()
-      if (opId !== fetchOpId) return
-      set({ playlists })
-    } catch (error) {
-      if (opId !== fetchOpId) return
-      log('加载歌单失败', undefined, error instanceof Error ? error.message : String(error))
-    } finally {
-      if (opId === fetchOpId) set({ isLoading: false })
-    }
+  fetchPlaylists: (options) => {
+    // 并发去重：启动预热与视图挂载/多处入口可能同时请求，复用同一在途 Promise；
+    // 写操作后的强制刷新传 force，跳过旧在途请求并发起新代际，避免旧响应覆盖写后状态。
+    if (fetchPlaylistsPromise && !options?.force) return fetchPlaylistsPromise
+    const task = (async () => {
+      const opId = ++fetchOpId
+      set({ isLoading: true })
+      try {
+        const playlists = await api.getPlaylists()
+        if (opId !== fetchOpId) return
+        set({ playlists })
+      } catch (error) {
+        if (opId !== fetchOpId) return
+        log('加载歌单失败', undefined, error instanceof Error ? error.message : String(error))
+      } finally {
+        if (opId === fetchOpId) set({ isLoading: false })
+      }
+    })()
+    fetchPlaylistsPromise = task
+    void task.finally(() => {
+      if (fetchPlaylistsPromise === task) fetchPlaylistsPromise = null
+    })
+    return task
   },
 
   createPlaylist: async (name) => {
@@ -79,7 +91,7 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
     set((s) => ({
       playlists: s.playlists.map((p) => (p.id === id ? { ...p, name } : p)),
     }))
-    void get().fetchPlaylists()
+    void get().fetchPlaylists({ force: true })
   },
 
   setPlaylistCover: async (id, path) => {
@@ -91,7 +103,7 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
         playlists: s.playlists.map((p) => (p.id === id ? { ...p, cover_path: path } : p)),
       }))
     }
-    await get().fetchPlaylists()
+    await get().fetchPlaylists({ force: true })
   },
 
   deletePlaylist: async (id) => {
@@ -128,7 +140,7 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
       if (addedPaths.length > 0) {
         await useLibraryStore.getState().unhidePathsSilently(addedPaths)
       }
-      void get().fetchPlaylists()
+      void get().fetchPlaylists({ force: true })
     }
 
     if (failures.length > 0) {
@@ -143,7 +155,7 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
     await api.removeSongFromPlaylist(id, path)
     log('移出歌单', fileNameFromPath(path))
     set((s) => ({ songsVersion: s.songsVersion + 1 }))
-    void get().fetchPlaylists()
+    void get().fetchPlaylists({ force: true })
   },
 
   removeSongsFromPlaylist: async (id, paths) => {
@@ -164,7 +176,7 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
     if (removed > 0) {
       log('批量移出歌单', `${removed} 首`)
       set((s) => ({ songsVersion: s.songsVersion + 1 }))
-      void get().fetchPlaylists()
+      void get().fetchPlaylists({ force: true })
     }
 
     if (failures.length > 0) {
@@ -183,7 +195,7 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
     await api.reorderPlaylistSongs(id, orderedPaths)
     log('调整歌单顺序', `${orderedPaths.length} 首`)
     set((s) => ({ songsVersion: s.songsVersion + 1 }))
-    void get().fetchPlaylists()
+    void get().fetchPlaylists({ force: true })
   },
 
   reorderPlaylists: async (orderedIds) => {
@@ -231,13 +243,26 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
   },
 
   importPlaylistM3u: async () => {
-    const result = await api.importPlaylistM3u()
-    if (!result) return null
-    log('导入 M3U 歌单', `${result.playlist.name}（${result.imported} 首）`)
-    set((s) => ({
-      playlists: [result.playlist, ...s.playlists.filter((p) => p.id !== result.playlist.id)],
-      songsVersion: s.songsVersion + 1,
-    }))
-    return result
+    try {
+      const result = await api.importPlaylistM3u()
+      if (!result) return null
+      log('导入 M3U 歌单', `${result.playlist.name}（${result.imported} 首）`)
+      set((s) => ({
+        playlists: [result.playlist, ...s.playlists.filter((p) => p.id !== result.playlist.id)],
+        songsVersion: s.songsVersion + 1,
+      }))
+      return result
+    } catch (error) {
+      // 导入 M3U 的超时可能只是前端兜底超时，后端仍可能已建好歌单：按真源刷新后再提示未确认
+      if (
+        await handleUnknownWriteOutcome(error, {
+          action: '导入 M3U 歌单',
+          resync: () => get().fetchPlaylists({ force: true }),
+        })
+      ) {
+        return null
+      }
+      throw error
+    }
   },
 }))
