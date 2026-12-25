@@ -342,7 +342,7 @@ describe('libraryStore · 播放次数', () => {
     const { useLibraryStore } = await import('../libraryStore')
     await useLibraryStore.getState().fetchPlayCounts()
 
-    expect(invokeMock).toHaveBeenCalledWith('get_play_counts', undefined)
+    expect(invokeMock).toHaveBeenCalledWith('get_play_counts')
     expect(useLibraryStore.getState().playCounts.get('/music/a.mp3')).toBe(2)
     expect(useLibraryStore.getState().playCounts.get('/music/b.mp3')).toBe(5)
     expect(useLibraryStore.getState().playCounts.has('/music/zero.mp3')).toBe(false)
@@ -376,7 +376,7 @@ describe('libraryStore · 歌手自定义封面', () => {
 
     const { useLibraryStore } = await import('../libraryStore')
     await useLibraryStore.getState().fetchArtistCovers()
-    expect(invokeMock).toHaveBeenCalledWith('get_artist_covers', undefined)
+    expect(invokeMock).toHaveBeenCalledWith('get_artist_covers')
     expect(useLibraryStore.getState().artistCovers).toEqual({ 周杰伦: '/music/a.mp3' })
 
     invokeMock.mockRejectedValueOnce(new Error('offline'))
