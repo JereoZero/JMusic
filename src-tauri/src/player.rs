@@ -121,47 +121,85 @@ pub(crate) enum PlayCommit {
 /// - `generation`：play / stop 递增，用于作废 decoder 创建期间过期的 play 请求；
 /// - `pause_pending`：play 加载 / 解码期间收到 pause 时登记暂停意图，commit 时按
 ///   Paused 落定，避免在途 play 完成后把状态覆盖回 Playing（#213）。
+///
+/// 两个字段打包在同一个 `AtomicU64` 里（高 63 位代数、最低位暂停意图），
+/// 这样「作废当前代数的等待中 play 并清暂停意图」可以由一次 CAS 原子完成，
+/// 不会误清后来新 play / pause 登记的意图（#213 遗留，S6-05）。
+const PAUSE_PENDING_BIT: u64 = 1;
+const GENERATION_STEP: u64 = 2;
+
 #[derive(Default)]
 struct PlayIntent {
-    generation: AtomicU64,
-    pause_pending: AtomicBool,
+    packed: AtomicU64,
 }
 
 impl PlayIntent {
     /// 新的主动播放请求：领取新代数，并清除上一轮遗留的暂停意图
     /// （用户明确选择播放，覆盖此前的暂停意图）。
     fn begin_play(&self) -> u64 {
-        self.pause_pending.store(false, Ordering::Release);
-        self.generation.fetch_add(1, Ordering::AcqRel) + 1
+        let previous = self
+            .packed
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+                Some((value & !PAUSE_PENDING_BIT).wrapping_add(GENERATION_STEP))
+            })
+            .expect("update closure always returns Some");
+        (previous >> 1) + 1
     }
 
     /// 在无活动句柄时收到 pause：登记暂停意图，等待在途 play 提交时按 Paused 落定。
     fn request_pause(&self) {
-        self.pause_pending.store(true, Ordering::Release);
+        self.packed.fetch_or(PAUSE_PENDING_BIT, Ordering::Release);
     }
 
     /// 暂停意图已被消费（提交为 Paused）或被明确操作清除。
     fn clear_pause(&self) {
-        self.pause_pending.store(false, Ordering::Release);
+        self.packed.fetch_and(!PAUSE_PENDING_BIT, Ordering::Release);
     }
 
     /// stop / 终态操作：作废所有在途 play 并清除暂停意图。
     fn supersede(&self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
-        self.pause_pending.store(false, Ordering::Release);
+        let _ = self
+            .packed
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+                Some((value & !PAUSE_PENDING_BIT).wrapping_add(GENERATION_STEP))
+            });
+    }
+
+    /// 提交前失败（解码失败 / join 失败 / 输出设备不可用等）时清理本请求的暂停意图。
+    ///
+    /// 只清理**仍然属于该代数**的暂停意图：若期间已有新 play 或 stop 推进代数，
+    /// 必须不碰新代数的状态，避免旧请求迟到返回时把新请求刚登记的暂停意图抹掉。
+    fn abort_inflight(&self, generation: u64) {
+        let mut current = self.packed.load(Ordering::Acquire);
+        loop {
+            if (current >> 1) != generation {
+                return;
+            }
+            let next = current & !PAUSE_PENDING_BIT;
+            match self.packed.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    fn generation(&self) -> u64 {
+        self.packed.load(Ordering::Acquire) >> 1
     }
 
     fn superseded(&self, generation: u64) -> bool {
-        self.generation.load(Ordering::Acquire) != generation
+        self.generation() != generation
     }
 
     /// 提交点判定：代数不符 → Abort；否则按暂停意图决定 Play / Paused。
     fn commit_decision(&self, generation: u64) -> PlayCommit {
-        decide_play_commit(
-            self.generation.load(Ordering::Acquire),
-            generation,
-            self.pause_pending.load(Ordering::Acquire),
-        )
+        let value = self.packed.load(Ordering::Acquire);
+        decide_play_commit(value >> 1, generation, value & PAUSE_PENDING_BIT != 0)
     }
 }
 
@@ -546,7 +584,7 @@ impl AudioPlayer {
         // 在阻塞线程中创建 decoder（文件 I/O + symphonia probe），同时读取 ReplayGain 标签
         let path_owned = path.to_string();
         let gain_mode = self.replay_gain_mode();
-        let (decoder, gain_db) = tokio::task::spawn_blocking(move || {
+        let decoded = tokio::task::spawn_blocking(move || {
             let decoder = DsdDecoder::new(&path_owned).map_err(|e| e.to_string())?;
             let gain = if gain_mode == ReplayGainMode::Off {
                 0.0
@@ -555,8 +593,20 @@ impl AudioPlayer {
             };
             Ok::<_, String>((decoder, gain))
         })
-        .await
-        .map_err(|e| format!("Join error: {}", e))??;
+        .await;
+        let (decoder, gain_db) = match decoded {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => {
+                // 解码失败发生在提交判定前：消费本请求可能登记的暂停意图，
+                // 避免 pause_pending 残留到后续流程（S6-05）。
+                self.play_intent.abort_inflight(request_generation);
+                return Err(error);
+            }
+            Err(error) => {
+                self.play_intent.abort_inflight(request_generation);
+                return Err(format!("Join error: {}", error));
+            }
+        };
 
         let sample_rate = decoder.sample_rate();
         let num_frames = decoder.num_frames();
@@ -616,6 +666,7 @@ impl AudioPlayer {
             match built {
                 Ok(manager) => *manager_guard = Some(manager),
                 Err(msg) => {
+                    self.play_intent.abort_inflight(request_generation);
                     drop(manager_guard);
                     drop(handle_guard);
                     {
@@ -641,11 +692,15 @@ impl AudioPlayer {
         }
         let play_result = match manager_guard.as_mut() {
             Some(manager) => manager.play(sound_data),
-            None => return Err("音频输出设备不可用".to_string()),
+            None => {
+                self.play_intent.abort_inflight(request_generation);
+                return Err("音频输出设备不可用".to_string());
+            }
         };
         let mut new_handle = match play_result {
             Ok(handle) => handle,
             Err(e) => {
+                self.play_intent.abort_inflight(request_generation);
                 let msg = e.to_string();
                 // manager.play() 失败：上面已把 handle 清空，但 state 仍停留在上一首的
                 // Playing/Paused。必须显式回滚到终态 Stopped 并清空 position/duration，
@@ -1290,6 +1345,34 @@ mod tests {
         assert_eq!(decide_play_commit(2, 1, true), PlayCommit::Abort);
     }
 
+    #[test]
+    fn abort_inflight_consumes_pause_pending_for_same_generation() {
+        // 解码/设备初始化失败发生在提交判定前：本请求的暂停意图必须被消费，
+        // 不能残留到后续（S6-05）。
+        let intent = PlayIntent::default();
+        let gen = intent.begin_play();
+        intent.request_pause();
+        intent.abort_inflight(gen);
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Play);
+        // 重复清理幂等
+        intent.abort_inflight(gen);
+        assert_eq!(intent.commit_decision(gen), PlayCommit::Play);
+    }
+
+    #[test]
+    fn abort_inflight_does_not_touch_newer_generation_pause_intent() {
+        // 旧请求迟到失败时，新 play 已领取新代数并登记了自己的暂停意图；
+        // 旧请求的清理必须不碰新代数的暂停意图（S6-05 并发边界）。
+        let intent = PlayIntent::default();
+        let gen_old = intent.begin_play();
+        let gen_new = intent.begin_play();
+        assert_ne!(gen_old, gen_new);
+        intent.request_pause();
+        intent.abort_inflight(gen_old);
+        assert_eq!(intent.commit_decision(gen_new), PlayCommit::Paused);
+        assert_eq!(intent.commit_decision(gen_old), PlayCommit::Abort);
+    }
+
     // ===== Gapless scheduled 替换（#214） =====
 
     /// 纯逻辑镜像 GaplessState 的槽位（用身份字符串代表曲目，不含 kira 句柄），
@@ -1392,5 +1475,47 @@ mod tests {
         plan_register(&mut plan, 2, "song-a");
         assert_eq!(plan.scheduled, None);
         assert_eq!(plan.prepared, Some("song-a"));
+    }
+
+    #[test]
+    fn gapless_decision_precondition_priority_is_stable() {
+        // S6-06：把已折叠进锁内的前置条件优先级用测试钉死，后续新增条件时先看这里。
+        // 判定顺序：epoch → has_next → gapless_enabled/seq。
+        // 1) epoch 不符优先级最高：即使没有下一首也不清空，避免旧 epoch 损坏新状态。
+        assert_eq!(
+            decide_gapless_prepare(9, 1, 1, 5, true, false),
+            GaplessPrepareAction::Ignore
+        );
+        assert_eq!(
+            decide_gapless_prepare(9, 1, 99, 1, false, false),
+            GaplessPrepareAction::Ignore
+        );
+        // 2) 无下一首：即使 gapless 关闭或 seq 过期也清空（队列确实已空）。
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 1, 5, false, false),
+            GaplessPrepareAction::ClearAll
+        );
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 0, 5, false, false),
+            GaplessPrepareAction::ClearAll
+        );
+        // 3) 有下一首但 gapless 关闭：忽略且不清现有槽位。
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 99, 1, false, true),
+            GaplessPrepareAction::Ignore
+        );
+        // 4) seq 单调：等于或大于当前 seq 都允许登记；小于当前 seq 忽略。
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 1, 1, true, true),
+            GaplessPrepareAction::RegisterNew
+        );
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 7, 4, true, true),
+            GaplessPrepareAction::RegisterNew
+        );
+        assert_eq!(
+            decide_gapless_prepare(1, 1, 3, 4, true, true),
+            GaplessPrepareAction::Ignore
+        );
     }
 }
