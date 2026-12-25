@@ -811,6 +811,11 @@ export const EN_TEXT: Record<string, string> = {
   '深模糊封面，暗调柔和': 'Deep cover blur, softer dark tones',
   '（调试中）': ' (Beta)',
   '液态玻璃质感（调试中）': 'Liquid glass (Beta)',
+  'macOS 原生材质': 'macOS native material',
+  '使用系统原生毛玻璃材质（实验）；关闭后回退现有 CSS 主题背景，开发者模式关闭时自动回退':
+    'Uses system native vibrancy (beta). Turn off to fall back to the CSS theme background; disabling developer mode also falls back automatically.',
+  '默认关闭。开启后可在下方用独立小开关控制隐藏功能（平面 1 / 平面 2 主题、macOS 原生材质）；关闭开发者模式时，若正在使用平面主题会自动切回「渐变 1」，并回退旧材质。':
+    'Off by default. When enabled, hidden feature switches appear below (Flat 1 / Flat 2 themes, macOS native material); disabling developer mode falls back from Flat themes to Gradient 1 and restores the old material.',
   液态玻璃质感: 'Liquid glass',
   '开启后按钮、侧栏、底栏与设置卡片使用半透明玻璃高光；关闭为实色平面。独立于 6 档主题，随时可切换。':
     'Adds translucent glass highlights to buttons, sidebar, player bar, and settings cards while keeping theme colors pure. Independent of the 6 themes.',

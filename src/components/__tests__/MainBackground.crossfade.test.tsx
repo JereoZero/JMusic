@@ -71,4 +71,35 @@ describe('MainBackground blur 切歌交叉淡入', () => {
     expect(layers[1]).toHaveAttribute('data-background-preblurred', 'true')
     unmount()
   })
+
+  it('reduced-motion 下切歌直接替换封面层，不保留旧层也不加淡入动画类', async () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockReturnValue({
+      matches: true,
+      media: '(prefers-reduced-motion: reduce)',
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })
+    preblurMocks.cache.set('QUFB', 'data:image/jpeg;base64,OLD')
+    const { container, unmount } = render(<MainBackground baseColor="#121212" />)
+
+    act(() => {
+      useCoverStore.setState({ cover: 'QkJC' })
+    })
+    const resolveNew = preblurMocks.resolvers.get('QkJC')
+    expect(resolveNew).toBeTypeOf('function')
+    await act(async () => {
+      resolveNew!('data:image/jpeg;base64,NEW')
+    })
+
+    const layers = container.querySelectorAll('[data-background-art]')
+    expect(layers).toHaveLength(1)
+    expect((layers[0] as HTMLElement).style.backgroundImage).toContain('NEW')
+    expect(layers[0]).not.toHaveClass('bg-preblur-crossfade-enter')
+    unmount()
+    matchMediaSpy.mockRestore()
+  })
 })

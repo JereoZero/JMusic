@@ -17,6 +17,7 @@ import { useUiStore } from '../../stores/uiStore'
 import { handleError } from '../../utils/errorHandler'
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
+import { isMacOS } from '../../utils/platform'
 import Tooltip from '../Tooltip'
 import EffectDiagnosticsPanel from './EffectDiagnosticsPanel'
 import { SettingCard, SettingRow } from './index'
@@ -87,6 +88,10 @@ export default function SettingsDebugTab({
   const setHiddenFeature = useBackgroundStore((s) => s.setHiddenFeature)
   const operationLogs = useOperationLogStore((s) => s.logs)
   const clearOperationLogs = useOperationLogStore((s) => s.clear)
+  // 「macOS 原生材质」只在 macOS 显示；其他平台不暴露无意义开关
+  const hiddenFeatureOptions = HIDDEN_FEATURE_OPTIONS.filter(
+    (option) => !option.macOSOnly || isMacOS
+  )
 
   const getLogIcon = (level: string) => {
     switch (level.toLowerCase()) {
@@ -133,7 +138,7 @@ export default function SettingsDebugTab({
               </h3>
               <p className="text-[11px] leading-relaxed text-zinc-400">
                 {
-                  '默认关闭。开启后可在下方用独立小开关控制隐藏功能（例如平面 1 / 平面 2 主题）；关闭开发者模式时，若正在使用平面主题会自动切回「渐变 1」。'
+                  '默认关闭。开启后可在下方用独立小开关控制隐藏功能（平面 1 / 平面 2 主题、macOS 原生材质）；关闭开发者模式时，若正在使用平面主题会自动切回「渐变 1」，并回退旧材质。'
                 }
               </p>
             </div>
@@ -169,7 +174,7 @@ export default function SettingsDebugTab({
               className="mt-4 space-y-2 border-t border-[color:var(--hairline)] pt-4"
             >
               <p className="text-[11px] font-medium text-zinc-400">隐藏功能开关</p>
-              {HIDDEN_FEATURE_OPTIONS.map((option) => {
+              {hiddenFeatureOptions.map((option) => {
                 const enabled = hiddenFeatures[option.id]
                 return (
                   <div

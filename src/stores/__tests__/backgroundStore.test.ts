@@ -2,13 +2,14 @@ import { describe, it, expect } from 'vitest'
 import {
   DEFAULT_LOGO_FOLLOW_THEME,
   DEFAULT_MAIN_BACKGROUND_GLASS,
+  HIDDEN_FEATURE_OPTIONS,
   MAIN_BACKGROUND_STORAGE_VERSION,
   useBackgroundStore,
 } from '../backgroundStore'
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 
 describe('backgroundStore', () => {
-  it('首次使用默认主题为渐变 1，玻璃默认关闭，Logo 跟随主题默认开启，平面主题小开关默认关闭', () => {
+  it('首次使用默认主题为渐变 1，玻璃默认关闭，Logo 跟随主题默认开启，平面主题小开关默认关闭，macOS 原生材质默认开启', () => {
     expect(MAIN_BACKGROUND_STORAGE_VERSION).toBe(4)
     expect(DEFAULT_MAIN_BACKGROUND_MODE).toBe('gradient-1')
     expect(DEFAULT_MAIN_BACKGROUND_GLASS).toBe(false)
@@ -19,7 +20,10 @@ describe('backgroundStore', () => {
     expect(useBackgroundStore.getInitialState().hiddenFeatures).toEqual({
       'plane-1': false,
       'plane-2': false,
+      'native-material': true,
     })
+    const nativeOption = HIDDEN_FEATURE_OPTIONS.find((option) => option.id === 'native-material')
+    expect(nativeOption?.macOSOnly).toBe(true)
   })
 
   it('旧版持久化迁移：保留 6 档映射，并按旧渐变是否自动带玻璃保留观感', async () => {
@@ -29,7 +33,7 @@ describe('backgroundStore', () => {
 
     const migratedDefaults = {
       logoFollowTheme: true,
-      hiddenFeatures: { 'plane-1': false, 'plane-2': false },
+      hiddenFeatures: { 'plane-1': false, 'plane-2': false, 'native-material': true },
     }
     expect(await run({ mode: 'default' }, 2)).toEqual({
       mode: 'plane-1',
@@ -81,7 +85,23 @@ describe('backgroundStore', () => {
       mode: 'gradient-1',
       glass: false,
       logoFollowTheme: false,
-      hiddenFeatures: { 'plane-1': true, 'plane-2': false },
+      hiddenFeatures: { 'plane-1': true, 'plane-2': false, 'native-material': true },
+    })
+    // 已保存的原生材质开关迁移时保留用户关闭选择
+    expect(
+      await run(
+        {
+          mode: 'gradient-1',
+          glass: false,
+          hiddenFeatures: { 'native-material': false },
+        },
+        3
+      )
+    ).toEqual({
+      mode: 'gradient-1',
+      glass: false,
+      logoFollowTheme: true,
+      hiddenFeatures: { 'plane-1': false, 'plane-2': false, 'native-material': false },
     })
   })
 })
