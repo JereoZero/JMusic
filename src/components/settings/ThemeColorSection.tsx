@@ -16,7 +16,7 @@ import {
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { useThemeStore, selectPrimaryColor, getPrimaryColor } from '../../stores/themeStore'
 import { cn } from '../../utils/cn'
-import { isImeComposing } from '../../utils/keyboard'
+import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import { writePrimaryColorToRoot } from '../../utils/themeRootWriter'
 import { SettingCard } from './index'
 import Tooltip from '../Tooltip'
@@ -128,6 +128,19 @@ export default function ThemeColorSection() {
   const freeHueDraggingRef = useRef(false)
   freeHsvRef.current = freeHsv
   freeColorHexRef.current = freeColorHex
+
+  const closeCustomPicker = useCallback(() => {
+    setCustomPickerOpen(false)
+    customPickerBtnRef.current?.focus()
+  }, [])
+  const closeFreePicker = useCallback(() => {
+    setFreePickerOpen(false)
+    freePickerBtnRef.current?.focus()
+  }, [])
+
+  // Esc 统一走全局分层栈：取色浮层只响应栈顶自己的关闭，不抢上层弹窗/菜单的 Esc
+  useEscapeLayer(customPickerOpen, closeCustomPicker)
+  useEscapeLayer(freePickerOpen, closeFreePicker)
 
   // 把取色浮层贴在自定义按钮旁边：优先正下方居中，底部空间不够就翻到正上方，左右夹在视口内
   const positionCustomPicker = useCallback(() => {
@@ -360,22 +373,12 @@ export default function ThemeColorSection() {
       if (customPickerPanelRef.current?.contains(target)) return
       setCustomPickerOpen(false)
     }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isImeComposing(e)) return
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      e.stopPropagation()
-      setCustomPickerOpen(false)
-      customPickerBtnRef.current?.focus()
-    }
     const onViewportChange = () => setCustomPickerOpen(false)
     window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('resize', onViewportChange)
     window.addEventListener('scroll', onViewportChange, true)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('resize', onViewportChange)
       window.removeEventListener('scroll', onViewportChange, true)
     }
@@ -390,22 +393,12 @@ export default function ThemeColorSection() {
       if (freePickerPanelRef.current?.contains(target)) return
       setFreePickerOpen(false)
     }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isImeComposing(e)) return
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      e.stopPropagation()
-      setFreePickerOpen(false)
-      freePickerBtnRef.current?.focus()
-    }
     const onViewportChange = () => setFreePickerOpen(false)
     window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('resize', onViewportChange)
     window.addEventListener('scroll', onViewportChange, true)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('resize', onViewportChange)
       window.removeEventListener('scroll', onViewportChange, true)
     }
@@ -545,7 +538,7 @@ export default function ThemeColorSection() {
             <div className="min-w-0">
               <p className="text-[12px] font-semibold text-white/90">Logo 跟随主题变色</p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
-                默认关闭。开启后仅把 Logo 的非白色主色区域替换为当前主题色，白色图形保持不变。
+                默认开启。开启后仅把 Logo 的非白色主色区域替换为当前主题色，白色图形保持不变。
               </p>
             </div>
             <button

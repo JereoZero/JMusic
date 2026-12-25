@@ -28,6 +28,8 @@ describe('Sidebar macOS 折叠态交通灯顶区', () => {
     const zone = container.querySelector('[data-mac-traffic-zone]') as HTMLElement
     expect(zone).not.toBeNull()
     expect(zone).toHaveClass('h-0', 'mb-0')
+    const logoRow = container.querySelector('.sidebar-logo-row') as HTMLElement
+    expect(logoRow).toHaveClass('pt-12', 'pb-2')
     expect(container.querySelector('[data-mac-traffic-zone-divider]')).toBeNull()
     expect(container.querySelector('[data-sidebar-lower-surface]')).toBeNull()
   })
@@ -47,6 +49,8 @@ describe('Sidebar macOS 折叠态交通灯顶区', () => {
     expect(zone).not.toBeNull()
     // 收起态 Logo 顶部到胶囊下边线 14px，与 68px 窄栏左右 14px 留白对齐
     expect(zone).toHaveClass('h-10', 'mb-0.5')
+    const logoRow = container.querySelector('.sidebar-logo-row') as HTMLElement
+    expect(logoRow).toHaveClass('py-0')
 
     expect(container.querySelector('[data-sidebar-lower-surface]')).toBeNull()
     expect(container.querySelector('[data-mac-traffic-zone-divider]')).toBeNull()
