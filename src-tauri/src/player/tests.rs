@@ -872,3 +872,171 @@ fn abort_inflight_clears_inflight_marker_only_for_current_generation() {
     intent.abort_inflight(gen_new);
     assert!(!intent.is_in_flight());
 }
+
+// ===== S6-14：进度循环事件驱动 + 暂停态无周期 emit =====
+
+#[test]
+fn paused_state_never_emits_periodic_progress() {
+    // 模拟暂停期间连续 25 个 tick（约 5 秒）：即使 250ms emit 节流早已到期，
+    // 状态机也必须全部返回 WaitForWake，不能进入 Tick/emit。
+    for kira_state in [
+        KiraPlaybackState::Playing,
+        KiraPlaybackState::Pausing,
+        KiraPlaybackState::Paused,
+        KiraPlaybackState::WaitingToResume,
+        KiraPlaybackState::Resuming,
+        KiraPlaybackState::Stopping,
+    ] {
+        for _ in 0..25 {
+            assert_eq!(
+                progress_loop_step(PlaybackState::Paused, kira_state, true),
+                ProgressLoopStep::WaitForWake,
+                "app paused + kira {kira_state:?} must not emit periodic progress"
+            );
+        }
+    }
+    // 仅应用层 Playing 才按 250ms 节流周期 tick；kira 过渡态不能卡死进度循环。
+    for kira_state in [
+        KiraPlaybackState::Playing,
+        KiraPlaybackState::Pausing,
+        KiraPlaybackState::Paused,
+        KiraPlaybackState::WaitingToResume,
+        KiraPlaybackState::Resuming,
+    ] {
+        assert_eq!(
+            progress_loop_step(PlaybackState::Playing, kira_state, true),
+            ProgressLoopStep::Tick { emit: true },
+            "app playing + kira {kira_state:?} must keep progress loop alive"
+        );
+        assert_eq!(
+            progress_loop_step(PlaybackState::Playing, kira_state, false),
+            ProgressLoopStep::Tick { emit: false }
+        );
+    }
+    // kira 句柄停止时优先进入收尾/gapless 衔接。
+    assert_eq!(
+        progress_loop_step(PlaybackState::Playing, KiraPlaybackState::Stopped, true),
+        ProgressLoopStep::HandleFinished
+    );
+    assert_eq!(
+        progress_loop_step(PlaybackState::Paused, KiraPlaybackState::Stopped, false),
+        ProgressLoopStep::HandleFinished
+    );
+}
+
+// ===== S6-15：过期 play 提前放弃与跳过解码/标签读 =====
+
+#[test]
+fn stale_play_preparation_skips_decode_and_gain_read_without_touching_newer_request() {
+    let intent = PlayIntent::default();
+    let gen_a = intent.begin_play();
+    let gen_b = intent.begin_play();
+
+    let mut decoded = false;
+    let mut gain_read = false;
+    let stale = prepare_play_track(
+        &intent,
+        gen_a,
+        ReplayGainMode::Track,
+        || {
+            decoded = true;
+            Ok::<u32, String>(1)
+        },
+        || {
+            gain_read = true;
+            -6.0
+        },
+    );
+    assert!(matches!(stale, Ok(PlayPreparation::Superseded)));
+    assert!(!decoded, "过期请求不得开始解码");
+    assert!(!gain_read, "过期请求不得读取 ReplayGain 标签");
+    // 旧请求的放弃不能破坏新请求的有效性。
+    assert_eq!(intent.commit_decision(gen_a), PlayCommit::Abort);
+    assert_eq!(intent.commit_decision(gen_b), PlayCommit::Play);
+
+    let current = prepare_play_track(
+        &intent,
+        gen_b,
+        ReplayGainMode::Track,
+        || Ok::<u32, String>(2),
+        || -3.5,
+    );
+    assert!(matches!(
+        current,
+        Ok(PlayPreparation::Ready { decoder: 2, gain_db }) if (gain_db + 3.5).abs() < 1e-9
+    ));
+}
+
+#[test]
+fn play_superseded_after_decode_skips_replay_gain_read() {
+    let intent = PlayIntent::default();
+    let gen_a = intent.begin_play();
+    let mut gain_read = false;
+
+    let result = prepare_play_track(
+        &intent,
+        gen_a,
+        ReplayGainMode::Track,
+        || {
+            // 模拟解码较慢期间用户又点了一首：新 play 领取代数。
+            let _gen_b = intent.begin_play();
+            Ok::<u32, String>(7)
+        },
+        || {
+            gain_read = true;
+            -6.0
+        },
+    );
+    assert!(matches!(result, Ok(PlayPreparation::Superseded)));
+    assert!(
+        !gain_read,
+        "解码完成后发现请求过期，应跳过 ReplayGain 标签读"
+    );
+}
+
+#[test]
+fn play_superseded_during_gain_read_is_discarded() {
+    let intent = PlayIntent::default();
+    let gen_a = intent.begin_play();
+
+    let result = prepare_play_track(
+        &intent,
+        gen_a,
+        ReplayGainMode::Track,
+        || Ok::<u32, String>(7),
+        || {
+            // 模拟读标签期间 stop/新 play 推进代数。
+            intent.supersede();
+            -6.0
+        },
+    );
+    assert!(matches!(result, Ok(PlayPreparation::Superseded)));
+    assert_eq!(intent.commit_decision(gen_a), PlayCommit::Abort);
+}
+
+#[test]
+fn play_preparation_skips_gain_read_when_off_and_propagates_decode_error() {
+    let intent = PlayIntent::default();
+    let gen = intent.begin_play();
+
+    let ready = prepare_play_track(
+        &intent,
+        gen,
+        ReplayGainMode::Off,
+        || Ok::<u32, String>(3),
+        || panic!("ReplayGain Off 不应读取标签"),
+    );
+    assert!(matches!(
+        ready,
+        Ok(PlayPreparation::Ready { decoder: 3, gain_db }) if gain_db == 0.0
+    ));
+
+    let error = prepare_play_track::<u32, _, _>(
+        &intent,
+        gen,
+        ReplayGainMode::Track,
+        || Err("bad audio".to_string()),
+        || panic!("解码失败不应读取标签"),
+    );
+    assert!(matches!(error, Err(ref msg) if msg == "bad audio"));
+}

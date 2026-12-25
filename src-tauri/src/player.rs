@@ -4,7 +4,7 @@ use std::sync::{
 };
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, Notify, RwLock};
 use tracing::{debug, info, warn};
 
 use crate::constants::PROGRESS_EMIT_INTERVAL_MS;
@@ -41,6 +41,86 @@ pub use state::{PlaybackState, PlayerState};
 
 const GAPLESS_SCHEDULE_LEAD_SECS: f64 = 0.8;
 
+/// 进度循环的一步决策（S6-14）：
+/// - `WaitForWake`：无句柄或应用层非 Playing（含暂停），等待状态变化唤醒，不轮询也不 emit；
+/// - `HandleFinished`：kira 句柄已停止，做 gapless 衔接或收尾；
+/// - `Tick { emit }`：仅 Playing 态按 200ms 节奏检查衔接/结束，并按 250ms 节流 emit。
+///
+/// 注意：活跃判断以应用层 `PlayerState` 为准，kira 的 `Pausing`/`Resuming`/
+/// `WaitingToResume` 等过渡态仍归入 Tick，否则 resume 后的瞬时过渡态会因等不到
+/// 下一次 notify 而让进度循环永久停在 WaitForWake。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProgressLoopStep {
+    WaitForWake,
+    HandleFinished,
+    Tick { emit: bool },
+}
+
+fn progress_loop_step(
+    app_state: PlaybackState,
+    kira_state: KiraPlaybackState,
+    emit_due: bool,
+) -> ProgressLoopStep {
+    if kira_state == KiraPlaybackState::Stopped {
+        ProgressLoopStep::HandleFinished
+    } else if app_state == PlaybackState::Playing {
+        ProgressLoopStep::Tick { emit: emit_due }
+    } else {
+        ProgressLoopStep::WaitForWake
+    }
+}
+
+/// S6-15：解码阶段对 play 请求有效性的检查点。
+///
+/// 在解码前、解码后（读 ReplayGain 前）各检查一次代数；过期请求返回
+/// `Superseded`，既不等于解码失败，也不得触碰新请求的播放状态。
+#[derive(Debug)]
+enum PlayPreparation<D> {
+    Ready { decoder: D, gain_db: f64 },
+    Superseded,
+}
+
+fn prepare_play_track<D, Decode, ReadGain>(
+    intent: &PlayIntent,
+    request_generation: u64,
+    gain_mode: ReplayGainMode,
+    decode: Decode,
+    read_gain: ReadGain,
+) -> Result<PlayPreparation<D>, String>
+where
+    Decode: FnOnce() -> Result<D, String>,
+    ReadGain: FnOnce() -> f64,
+{
+    if intent.commit_decision(request_generation) == PlayCommit::Abort {
+        return Ok(PlayPreparation::Superseded);
+    }
+    let decoder = decode()?;
+    if intent.commit_decision(request_generation) == PlayCommit::Abort {
+        return Ok(PlayPreparation::Superseded);
+    }
+    let gain_db = if gain_mode == ReplayGainMode::Off {
+        0.0
+    } else {
+        read_gain()
+    };
+    if intent.commit_decision(request_generation) == PlayCommit::Abort {
+        return Ok(PlayPreparation::Superseded);
+    }
+    Ok(PlayPreparation::Ready { decoder, gain_db })
+}
+
+fn emit_playback_progress(app_handle: &AppHandle, position: f64, duration: Option<f64>) {
+    if let Err(e) = app_handle.emit(
+        "playback_progress",
+        serde_json::json!({
+            "position": position,
+            "duration": duration.unwrap_or(0.0)
+        }),
+    ) {
+        debug!("Failed to emit playback_progress: {}", e);
+    }
+}
+
 pub struct AudioPlayer {
     /// 音频后端管理器；启动时没有可用音频设备时为 None（应用仍可正常打开，
     /// 首次播放或切换设备时再尝试初始化默认输出，避免无声卡 / 蓝牙未连接时启动崩溃）。
@@ -59,6 +139,9 @@ pub struct AudioPlayer {
     replay_gain_mode: Arc<AtomicU8>,
     /// 曲目/队列代数：切歌、停止、seek、切设备、切设置后递增，用于丢弃过期的 prepare 请求。
     gapless_epoch: Arc<AtomicU64>,
+    /// 进度循环唤醒信号（S6-14）：play/pause/resume/seek/stop/切设备等状态变化时通知，
+    /// 空闲与暂停态等待该信号而不是定时轮询。
+    progress_wake: Arc<Notify>,
 }
 
 impl AudioPlayer {
@@ -92,8 +175,9 @@ impl AudioPlayer {
         let replay_gain_mode = Arc::new(AtomicU8::new(ReplayGainMode::Off.to_u8()));
         let gapless_epoch = Arc::new(AtomicU64::new(0));
         let play_intent = Arc::new(PlayIntent::default());
+        let progress_wake = Arc::new(Notify::new());
 
-        // 启动进度轮询 task：检测播放完成 + 定期 emit playback_progress + gapless 调度/衔接
+        // 启动进度循环 task：事件驱动唤醒 + 检测播放完成 + 仅 Playing 定期 emit + gapless 调度/衔接
         let progress_task = Self::start_progress_loop(
             handle.clone(),
             state.clone(),
@@ -102,6 +186,7 @@ impl AudioPlayer {
             manager.clone(),
             gapless_enabled.clone(),
             gapless_epoch.clone(),
+            progress_wake.clone(),
         );
 
         info!("Audio player initialized (kira backend)");
@@ -117,6 +202,7 @@ impl AudioPlayer {
             gapless_enabled,
             replay_gain_mode,
             gapless_epoch,
+            progress_wake,
         }
     }
 
@@ -137,164 +223,174 @@ impl AudioPlayer {
         manager: Arc<Mutex<Option<AudioManager<DefaultBackend>>>>,
         gapless_enabled: Arc<AtomicBool>,
         gapless_epoch: Arc<AtomicU64>,
+        wake: Arc<Notify>,
     ) -> tauri::async_runtime::JoinHandle<()> {
         // 用 tauri::async_runtime::spawn 而非 tokio::spawn：
         // AudioPlayer::new 在 Tauri setup 闭包中调用，此时主线程不在 Tokio runtime 上下文，
         // tokio::spawn 会 panic；tauri::async_runtime 内部使用 Tauri 管理的 Tokio runtime
         tauri::async_runtime::spawn(async move {
             let mut last_emit = tokio::time::Instant::now();
-            // H1 优化：轮询间隔与 emit 间隔(250ms)对齐，减少 80% 空轮询加锁
             let poll_interval = Duration::from_millis(200);
-            // 空闲时(handle=None)用更长间隔，减少后台 CPU 占用
-            let idle_interval = Duration::from_secs(1);
 
             loop {
-                tokio::time::sleep(poll_interval).await;
-
                 let mut handle_guard = handle.lock().await;
                 let Some(sound_handle) = handle_guard.as_ref() else {
+                    // 空闲态：无句柄时不轮询，等待 play/设备恢复等事件唤醒（S6-14）。
                     drop(handle_guard);
-                    tokio::time::sleep(idle_interval).await;
+                    wake.notified().await;
                     continue;
                 };
 
                 let kira_state = sound_handle.state();
+                let app_state = state.read().await.state;
+                let emit_due = last_emit.elapsed().as_millis() >= PROGRESS_EMIT_INTERVAL_MS as u128;
 
-                // 播放完成检测
-                if kira_state == KiraPlaybackState::Stopped {
-                    // 若已调度下一首（gapless），直接无缝切换为当前 handle
-                    let promoted = {
-                        let mut g = gapless.lock().await;
-                        g.scheduled.take().map(|scheduled| {
-                            let ScheduledNext {
-                                source_path,
-                                playback_path,
-                                handle,
-                                duration,
-                                gain_db,
-                            } = scheduled;
-                            g.apply_promoted_track(playback_path, gain_db);
-                            (handle, source_path, duration)
-                        })
-                    };
-                    if let Some((next_handle, source_path, duration)) = promoted {
-                        *handle_guard = Some(next_handle);
+                match progress_loop_step(app_state, kira_state, emit_due) {
+                    ProgressLoopStep::WaitForWake => {
+                        // 暂停/过渡态：不轮询、不 emit 周期进度，等 pause/resume/seek/切歌唤醒。
                         drop(handle_guard);
-                        gapless_epoch.fetch_add(1, Ordering::AcqRel);
-                        {
-                            let mut st = state.write().await;
-                            st.state = PlaybackState::Playing;
-                            st.position = 0.0;
-                            st.duration = duration;
-                        }
-                        let _ = app_handle.emit(
-                            "gapless_advanced",
-                            serde_json::json!({
-                                "path": source_path,
-                                "duration": duration.unwrap_or(0.0)
-                            }),
-                        );
-                        let _ = app_handle.emit(
-                            "playback_progress",
-                            serde_json::json!({
-                                "position": 0.0,
-                                "duration": duration.unwrap_or(0.0)
-                            }),
-                        );
-                        info!("Gapless advanced to next track");
+                        wake.notified().await;
                         continue;
                     }
-
-                    let finished_duration = state.read().await.duration;
-                    *handle_guard = None;
-
-                    // 持有 handle 锁直到 state 更新完成，防止 play() 在此期间插入并覆写 state
-                    {
-                        let mut st = state.write().await;
-                        st.state = PlaybackState::Stopped;
-                        st.position = 0.0;
-                        st.duration = None;
-                    }
-                    drop(handle_guard);
-
-                    if let Err(e) = app_handle.emit(
-                        "track_finished",
-                        serde_json::json!({
-                            "duration": finished_duration.unwrap_or(0.0)
-                        }),
-                    ) {
-                        debug!("Failed to emit track_finished: {}", e);
-                    }
-                    info!("Track finished (duration: {:?})", finished_duration);
-                    continue;
-                }
-
-                // Gapless 调度：播放中且接近结尾时，把预解码好的下一首按剩余时长延迟启动
-                if kira_state == KiraPlaybackState::Playing
-                    && gapless_enabled.load(Ordering::Acquire)
-                {
-                    let position = sound_handle.position();
-                    let duration = state.read().await.duration;
-                    if let Some(duration) = duration.filter(|d| *d > 0.0) {
-                        let remaining = duration - position;
-                        if remaining <= GAPLESS_SCHEDULE_LEAD_SECS {
+                    ProgressLoopStep::HandleFinished => {
+                        // 播放完成检测：若已调度下一首（gapless），直接无缝切换为当前 handle
+                        let promoted = {
                             let mut g = gapless.lock().await;
-                            if g.scheduled.is_none() && g.prepared.is_some() {
-                                let prepared = g.prepared.take().expect("checked is_some");
-                                let delay = Duration::from_secs_f64(remaining.max(0.0));
-                                let sound = prepared.sound.start_time(StartTime::Delayed(delay));
-                                let volume = state.read().await.volume;
-                                let mut mgr_guard = manager.lock().await;
-                                if let Some(mgr) = mgr_guard.as_mut() {
-                                    match mgr.play(sound) {
-                                        Ok(mut next_handle) => {
-                                            next_handle.set_volume(
-                                                effective_decibels(volume, prepared.gain_db),
-                                                Tween::default(),
+                            g.scheduled.take().map(|scheduled| {
+                                let ScheduledNext {
+                                    source_path,
+                                    playback_path,
+                                    handle,
+                                    duration,
+                                    gain_db,
+                                } = scheduled;
+                                g.apply_promoted_track(playback_path, gain_db);
+                                (handle, source_path, duration)
+                            })
+                        };
+                        if let Some((next_handle, source_path, duration)) = promoted {
+                            *handle_guard = Some(next_handle);
+                            drop(handle_guard);
+                            last_emit = tokio::time::Instant::now();
+                            gapless_epoch.fetch_add(1, Ordering::AcqRel);
+                            {
+                                let mut st = state.write().await;
+                                st.state = PlaybackState::Playing;
+                                st.position = 0.0;
+                                st.duration = duration;
+                            }
+                            let _ = app_handle.emit(
+                                "gapless_advanced",
+                                serde_json::json!({
+                                    "path": source_path,
+                                    "duration": duration.unwrap_or(0.0)
+                                }),
+                            );
+                            emit_playback_progress(&app_handle, 0.0, duration);
+                            info!("Gapless advanced to next track");
+                            continue;
+                        }
+
+                        let finished_duration = state.read().await.duration;
+                        *handle_guard = None;
+
+                        // 持有 handle 锁直到 state 更新完成，防止 play() 在此期间插入并覆写 state
+                        {
+                            let mut st = state.write().await;
+                            st.state = PlaybackState::Stopped;
+                            st.position = 0.0;
+                            st.duration = None;
+                        }
+                        drop(handle_guard);
+
+                        if let Err(e) = app_handle.emit(
+                            "track_finished",
+                            serde_json::json!({
+                                "duration": finished_duration.unwrap_or(0.0)
+                            }),
+                        ) {
+                            debug!("Failed to emit track_finished: {}", e);
+                        }
+                        info!("Track finished (duration: {:?})", finished_duration);
+                        continue;
+                    }
+                    ProgressLoopStep::Tick { emit } => {
+                        // Gapless 调度：真正处于 kira Playing（非暂停/恢复过渡态）且接近结尾时，
+                        // 把预解码好的下一首按剩余时长延迟启动。
+                        if kira_state == KiraPlaybackState::Playing
+                            && gapless_enabled.load(Ordering::Acquire)
+                        {
+                            let position = sound_handle.position();
+                            let duration = state.read().await.duration;
+                            if let Some(duration) = duration.filter(|d| *d > 0.0) {
+                                let remaining = duration - position;
+                                if remaining <= GAPLESS_SCHEDULE_LEAD_SECS {
+                                    let mut g = gapless.lock().await;
+                                    if g.scheduled.is_none() && g.prepared.is_some() {
+                                        let prepared = g.prepared.take().expect("checked is_some");
+                                        let delay = Duration::from_secs_f64(remaining.max(0.0));
+                                        let sound =
+                                            prepared.sound.start_time(StartTime::Delayed(delay));
+                                        let volume = state.read().await.volume;
+                                        let mut mgr_guard = manager.lock().await;
+                                        if let Some(mgr) = mgr_guard.as_mut() {
+                                            match mgr.play(sound) {
+                                                Ok(mut next_handle) => {
+                                                    next_handle.set_volume(
+                                                        effective_decibels(
+                                                            volume,
+                                                            prepared.gain_db,
+                                                        ),
+                                                        Tween::default(),
+                                                    );
+                                                    g.scheduled = Some(ScheduledNext {
+                                                        source_path: prepared.source_path,
+                                                        playback_path: prepared.playback_path,
+                                                        handle: next_handle,
+                                                        duration: prepared.duration,
+                                                        gain_db: prepared.gain_db,
+                                                    });
+                                                    debug!(
+                                                        "Gapless next track scheduled (delay {:.3}s)",
+                                                        delay.as_secs_f64()
+                                                    );
+                                                }
+                                                Err(e) => {
+                                                    warn!(
+                                                        "Failed to schedule gapless next track: {e}"
+                                                    );
+                                                }
+                                            }
+                                        } else {
+                                            warn!(
+                                                "Gapless scheduling skipped: no audio output manager"
                                             );
-                                            g.scheduled = Some(ScheduledNext {
-                                                source_path: prepared.source_path,
-                                                playback_path: prepared.playback_path,
-                                                handle: next_handle,
-                                                duration: prepared.duration,
-                                                gain_db: prepared.gain_db,
-                                            });
-                                            debug!(
-                                                "Gapless next track scheduled (delay {:.3}s)",
-                                                delay.as_secs_f64()
-                                            );
-                                        }
-                                        Err(e) => {
-                                            warn!("Failed to schedule gapless next track: {e}");
                                         }
                                     }
-                                } else {
-                                    warn!("Gapless scheduling skipped: no audio output manager");
                                 }
                             }
                         }
-                    }
-                }
 
-                // 定期 emit 进度
-                if last_emit.elapsed().as_millis() >= PROGRESS_EMIT_INTERVAL_MS as u128 {
-                    last_emit = tokio::time::Instant::now();
-                    let position = sound_handle.position();
+                        // 仅 Playing 周期 emit；先释放 handle 锁再 emit，避免持锁 IPC 拉长 pause/seek 等待
+                        if emit {
+                            last_emit = tokio::time::Instant::now();
+                            let position = sound_handle.position();
+                            {
+                                let mut st = state.write().await;
+                                st.position = position;
+                            }
+                            let duration = state.read().await.duration;
+                            drop(handle_guard);
+                            emit_playback_progress(&app_handle, position, duration);
+                        } else {
+                            drop(handle_guard);
+                        }
 
-                    {
-                        let mut st = state.write().await;
-                        st.position = position;
-                    }
-
-                    let duration = state.read().await.duration;
-                    if let Err(e) = app_handle.emit(
-                        "playback_progress",
-                        serde_json::json!({
-                            "position": position,
-                            "duration": duration.unwrap_or(0.0)
-                        }),
-                    ) {
-                        debug!("Failed to emit playback_progress: {}", e);
+                        // 等待下一个 200ms 检查点，或被 play/pause/resume/seek/stop 等事件提前唤醒
+                        tokio::select! {
+                            _ = tokio::time::sleep(poll_interval) => {}
+                            _ = wake.notified() => {}
+                        }
                     }
                 }
             }
@@ -319,32 +415,74 @@ impl AudioPlayer {
             self.play_intent.request_pause();
         }
 
+        // S6-15：在排队等 play_lock 之前就检查代数，已被新 play/stop 取代的请求
+        // 不再排队、解码或读标签。
+        if self.play_intent.commit_decision(request_generation) == PlayCommit::Abort {
+            info!(
+                "Play request superseded before waiting for play lock: {}",
+                file_name_for_log(path)
+            );
+            return Err("Play request superseded".to_string());
+        }
+
         // 串行化 play 操作，防止快速切歌时并发 play 导致旧音轨泄漏
         let _guard = self.play_lock.lock().await;
 
-        // 在阻塞线程中创建 decoder（文件 I/O + symphonia probe），同时读取 ReplayGain 标签
+        // 排队期间可能已有新 play/stop 到来；拿到锁后再判一次，过期请求跳过解码。
+        if self.play_intent.commit_decision(request_generation) == PlayCommit::Abort {
+            info!(
+                "Play request superseded while waiting for play lock: {}",
+                file_name_for_log(path)
+            );
+            return Err("Play request superseded".to_string());
+        }
+
+        // 在阻塞线程中创建 decoder（文件 I/O + symphonia probe），同时读取 ReplayGain 标签。
+        // S6-15：解码前/解码后/读标签后都检查请求代数；过期请求跳过后续标签读与解码。
         let path_owned = path.to_string();
         let gain_mode = self.replay_gain_mode();
+        let intent = self.play_intent.clone();
         let decoded = tokio::task::spawn_blocking(move || {
-            let decoder = DsdDecoder::new(&path_owned).map_err(|e| e.to_string())?;
-            let gain = if gain_mode == ReplayGainMode::Off {
-                0.0
-            } else {
-                replay_gain::read_replay_gain_db(&path_owned, gain_mode).unwrap_or(0.0)
-            };
-            Ok::<_, String>((decoder, gain))
+            prepare_play_track(
+                &intent,
+                request_generation,
+                gain_mode,
+                || DsdDecoder::new(&path_owned).map_err(|e| e.to_string()),
+                || replay_gain::read_replay_gain_db(&path_owned, gain_mode).unwrap_or(0.0),
+            )
         })
         .await;
         let (decoder, gain_db) = match decoded {
-            Ok(Ok(value)) => value,
+            Ok(Ok(PlayPreparation::Ready { decoder, gain_db })) => (decoder, gain_db),
+            Ok(Ok(PlayPreparation::Superseded)) => {
+                info!(
+                    "Play request superseded during preparation: {}",
+                    file_name_for_log(path)
+                );
+                return Err("Play request superseded".to_string());
+            }
             Ok(Err(error)) => {
-                // 解码失败发生在提交判定前：消费本请求可能登记的暂停意图，
-                // 避免 pause_pending 残留到后续流程（S6-05）。
+                // 解码失败发生在提交判定前：若请求仍有效，消费本请求可能登记的暂停意图，
+                // 避免 pause_pending 残留到后续流程（S6-05）；若已过期则不得触碰新请求状态。
+                if self.play_intent.commit_decision(request_generation) == PlayCommit::Abort {
+                    info!(
+                        "Play request superseded after preparation failure: {}",
+                        file_name_for_log(path)
+                    );
+                    return Err("Play request superseded".to_string());
+                }
                 self.play_intent.abort_inflight(request_generation);
                 self.revert_deferred_state_if_no_handle().await;
                 return Err(error);
             }
             Err(error) => {
+                if self.play_intent.commit_decision(request_generation) == PlayCommit::Abort {
+                    info!(
+                        "Play request superseded after preparation join error: {}",
+                        file_name_for_log(path)
+                    );
+                    return Err("Play request superseded".to_string());
+                }
                 self.play_intent.abort_inflight(request_generation);
                 self.revert_deferred_state_if_no_handle().await;
                 return Err(format!("Join error: {}", error));
@@ -528,15 +666,9 @@ impl AudioPlayer {
                     gain_db
                 );
                 // 与 Play 分支保持一致的初始进度事件序列
-                if let Err(e) = self.app_handle.emit(
-                    "playback_progress",
-                    serde_json::json!({
-                        "position": 0.0,
-                        "duration": duration.unwrap_or(0.0)
-                    }),
-                ) {
-                    debug!("Failed to emit playback_progress: {}", e);
-                }
+                emit_playback_progress(&self.app_handle, 0.0, duration);
+                // S6-14：唤醒进度循环识别新状态（Paused 态会直接等待下一次事件）。
+                self.progress_wake.notify_one();
                 Ok(())
             }
             PlayCommit::Play => {
@@ -570,15 +702,9 @@ impl AudioPlayer {
                 );
 
                 // emit 初始进度
-                if let Err(e) = self.app_handle.emit(
-                    "playback_progress",
-                    serde_json::json!({
-                        "position": 0.0,
-                        "duration": duration.unwrap_or(0.0)
-                    }),
-                ) {
-                    debug!("Failed to emit playback_progress: {}", e);
-                }
+                emit_playback_progress(&self.app_handle, 0.0, duration);
+                // S6-14：唤醒空闲/暂停中等待的进度循环，立即进入 Playing 节奏。
+                self.progress_wake.notify_one();
 
                 Ok(())
             }
@@ -621,9 +747,16 @@ impl AudioPlayer {
                 g.stop_scheduled();
             }
 
-            let mut st = self.state.write().await;
-            st.state = PlaybackState::Paused;
-            st.position = position;
+            let duration = {
+                let mut st = self.state.write().await;
+                st.state = PlaybackState::Paused;
+                st.position = position;
+                st.duration
+            };
+            // S6-14：暂停瞬间发一次终态位置；在释放 handle 锁前 emit，避免紧接着的
+            // resume/seek 进度事件先于暂停终态到达。之后进度循环进入 WaitForWake，
+            // 不再周期 emit。
+            emit_playback_progress(&self.app_handle, position, duration);
 
             info!("Paused at {:.1}s", position);
         } else {
@@ -640,6 +773,9 @@ impl AudioPlayer {
                 info!("Pause requested (no handle, deferred)");
             }
         }
+        drop(handle_guard);
+        // 唤醒进度循环重新判定：Playing → 立即停下等待事件。
+        self.progress_wake.notify_one();
         Ok(())
     }
 
@@ -656,8 +792,13 @@ impl AudioPlayer {
             h.resume(Tween::default());
             self.play_intent.clear_pause();
 
-            let mut st = self.state.write().await;
-            st.state = PlaybackState::Playing;
+            {
+                let mut st = self.state.write().await;
+                st.state = PlaybackState::Playing;
+            }
+            drop(handle_guard);
+            // S6-14：立即唤醒进度循环恢复 Playing 周期 tick，无需等待固定轮询。
+            self.progress_wake.notify_one();
 
             info!("Resumed");
             Ok(())
@@ -672,8 +813,12 @@ impl AudioPlayer {
             // 在途 play 加载期间先 pause 再 resume（尚未登记句柄）：
             // 原子清除暂停意图，让本次 play 按 Play 提交（S6-07）。
             if self.play_intent.resume_inflight() {
-                let mut st = self.state.write().await;
-                st.state = PlaybackState::Playing;
+                {
+                    let mut st = self.state.write().await;
+                    st.state = PlaybackState::Playing;
+                }
+                drop(handle_guard);
+                self.progress_wake.notify_one();
                 info!("Resume accepted while play in flight");
                 return Ok(());
             }
@@ -713,6 +858,9 @@ impl AudioPlayer {
         st.state = PlaybackState::Stopped;
         st.position = 0.0;
         st.duration = None;
+        drop(st);
+        // S6-14：唤醒进度循环立刻看到 handle=None 并进入空闲等待，不再空转轮询。
+        self.progress_wake.notify_one();
 
         info!("Stopped");
         Ok(())
@@ -733,9 +881,21 @@ impl AudioPlayer {
                 g.clear_pending(&self.gapless_epoch);
             }
 
-            self.state.write().await.position = time;
+            let duration = {
+                let mut st = self.state.write().await;
+                st.position = time;
+                st.duration
+            };
+            // S6-14：seek 后立即发一次终态位置（暂停态同样适用）；在释放 handle 锁前
+            // emit，保证与紧随其后的 play/pause 事件顺序一致。
+            emit_playback_progress(&self.app_handle, time, duration);
 
             info!("Seeked to {:.1}s", time);
+            drop(handle_guard);
+            drop(_play_guard);
+            // 唤醒循环重新判定状态：暂停态会继续 WaitForWake，不产生周期 emit。
+            self.progress_wake.notify_one();
+            return Ok(());
         }
         Ok(())
     }
@@ -959,6 +1119,7 @@ impl AudioPlayer {
             }
 
             let Some((_, (sound, duration))) = prepared else {
+                self.progress_wake.notify_one();
                 return Ok(());
             };
             let mut manager_guard = self.manager.lock().await;
@@ -973,9 +1134,14 @@ impl AudioPlayer {
                         new_handle.pause(Tween::default());
                     }
                     *handle_guard = Some(new_handle);
-                    let mut st = self.state.write().await;
-                    st.position = position;
-                    st.duration = duration;
+                    {
+                        let mut st = self.state.write().await;
+                        st.position = position;
+                        st.duration = duration;
+                    }
+                    emit_playback_progress(&self.app_handle, position, duration);
+                    // S6-14：切设备恢复后唤醒进度循环（Playing 恢复 tick，Paused 保持等待）。
+                    self.progress_wake.notify_one();
                     info!(
                         "Output device switched; restored at {:.1}s ({:?})",
                         position, prev_state
@@ -984,11 +1150,13 @@ impl AudioPlayer {
                 }
                 Err(e) => {
                     drop(manager_guard);
-                    let mut st = self.state.write().await;
-                    st.state = PlaybackState::Stopped;
-                    st.position = 0.0;
-                    st.duration = None;
-                    drop(st);
+                    {
+                        let mut st = self.state.write().await;
+                        st.state = PlaybackState::Stopped;
+                        st.position = 0.0;
+                        st.duration = None;
+                    }
+                    self.progress_wake.notify_one();
                     let message = format!("恢复播放失败: {e}");
                     let _ = self
                         .app_handle
