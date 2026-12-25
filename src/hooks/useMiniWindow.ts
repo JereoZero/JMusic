@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { invoke } from '@tauri-apps/api/core'
+import { invokeRaw } from '../api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
@@ -96,7 +96,7 @@ async function readMonitorWorkAreas(): Promise<WorkAreaRect[]> {
  */
 async function ensureWindowResizable(): Promise<void> {
   try {
-    await invoke<boolean>('ensure_window_resizable_state')
+    await invokeRaw<boolean>('ensure_window_resizable_state')
   } catch (e) {
     console.error('窗口缩放状态自检失败:', e)
   }
@@ -111,7 +111,7 @@ async function ensureWindowResizable(): Promise<void> {
  */
 async function prepareWindowForMini(): Promise<void> {
   try {
-    await invoke<boolean>('prepare_mini_window')
+    await invokeRaw<boolean>('prepare_mini_window')
   } catch (e) {
     console.error('进入 mini 前退出全屏/最大化失败:', e)
   }
@@ -123,7 +123,7 @@ async function prepareWindowForMini(): Promise<void> {
  */
 async function isWindowFullscreenOrMaximized(): Promise<boolean> {
   try {
-    return await invoke<boolean>('is_window_fullscreen_or_maximized')
+    return await invokeRaw<boolean>('is_window_fullscreen_or_maximized')
   } catch (e) {
     console.error('检测窗口全屏/最大化状态失败:', e)
     return false

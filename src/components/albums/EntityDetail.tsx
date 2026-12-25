@@ -6,6 +6,7 @@ import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
+import { usePressFlash } from '../../hooks/usePressFlash'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
 import { cn } from '../../utils/cn'
 import { pickPlayAllStartSong } from '../../utils/playAll'
@@ -99,6 +100,7 @@ function EntityDetail({
   onLocateHandled,
 }: DetailProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
+  const { flashClass, trigger } = usePressFlash()
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
@@ -230,13 +232,16 @@ function EntityDetail({
         >
           <button
             type="button"
-            onClick={handlePlayAll}
+            onClick={() => {
+              trigger('cover-play')
+              handlePlayAll()
+            }}
             disabled={sortedItems.length === 0}
             aria-label={`播放${eyebrow} ${title}（封面）`}
             onContextMenu={onAvatarContextMenu}
             data-context-hint={onAvatarContextMenu ? 'true' : undefined}
             className={cn(
-              'group relative flex-shrink-0 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.02] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100',
+              'group relative flex-shrink-0 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.035] active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100',
               coverShapeClass
             )}
           >
@@ -259,7 +264,10 @@ function EntityDetail({
               )}
             >
               <span
-                className="flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full opacity-0 shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-100 group-focus-visible:opacity-100"
+                className={cn(
+                  'play-cover-orb flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full opacity-0 shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-[1.04] group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-[1.04] group-focus-visible:opacity-100 group-active:scale-[0.88]',
+                  flashClass('cover-play')
+                )}
                 style={{
                   backgroundColor: primaryColor,
                   color: getOnPrimary(primaryColor),
