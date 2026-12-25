@@ -6,6 +6,7 @@ import { usePlaylistStore } from '../../stores/playlistStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
+import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
 import type { PlaylistSummary, Song } from '../../types'
 
 const { mockApi, mockToast } = vi.hoisted(() => ({
@@ -46,6 +47,7 @@ const ANCHOR = { left: 400, top: 300, right: 432, bottom: 332 }
 
 describe('加入歌单浮层', () => {
   beforeEach(() => {
+    __resetAlbumSurfaceChannelForTests()
     usePlaylistDialogStore.setState({ dialog: null })
     usePlaylistStore.setState({ playlists: PLAYLISTS, isLoading: false, songsVersion: 0 })
     useLibraryStore.setState({

@@ -7,6 +7,7 @@ import { useSongMenuStore } from '../../stores/songMenuStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
+import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
 import type { Song } from '../../types'
 
 // 封面请求走 Tauri IPC，与菜单逻辑无关：桩掉以隔离异步噪音
@@ -70,6 +71,7 @@ describe('歌曲加入歌单入口', () => {
       colorsPath: null,
       isLoading: false,
     })
+    __resetAlbumSurfaceChannelForTests()
   })
 
   it('行内按钮：只把这一首加入歌单', () => {

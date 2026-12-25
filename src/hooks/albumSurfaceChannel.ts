@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { colord } from 'colord'
 import { useCoverStore } from '../stores/coverStore'
-import { DEFAULT_PLAYER_BAR_SURFACE } from './usePlayerBarSurface'
+import { DEFAULT_PLAYER_BAR_SURFACE } from './playerBarSurfaceDefaults'
 import {
   cancelFrame,
   easeInOutCubic,

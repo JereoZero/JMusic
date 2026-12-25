@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { colord } from 'colord'
-import { DEFAULT_PLAYER_BAR_SURFACE } from './usePlayerBarSurface'
+import { DEFAULT_PLAYER_BAR_SURFACE } from './playerBarSurfaceDefaults'
 import { useAlbumSurfaceBase } from './albumSurfaceChannel'
 import {
   clearAlbumSurfaceVarsFromRoot,

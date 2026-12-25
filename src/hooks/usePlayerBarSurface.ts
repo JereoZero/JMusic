@@ -4,8 +4,7 @@ import { useBackgroundStore } from '../stores/backgroundStore'
 import { getMainBackgroundKind } from '../utils/mainBackground'
 import { useAlbumSurfaceBase } from './albumSurfaceChannel'
 
-/** 底边栏在无专辑色时的默认表面色（与 --surface-1 一致） */
-export const DEFAULT_PLAYER_BAR_SURFACE = '#111114'
+export { DEFAULT_PLAYER_BAR_SURFACE } from './playerBarSurfaceDefaults'
 
 /**
  * 与底边栏（PlayerBar）同源、同深度的专辑色表面。
