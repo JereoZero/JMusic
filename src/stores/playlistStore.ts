@@ -29,6 +29,8 @@ let reorderWriteQueue: Promise<void> = Promise.resolve()
 interface PlaylistStore {
   playlists: PlaylistSummary[]
   isLoading: boolean
+  /** 是否至少成功拉取过一次歌单列表（空列表也算已加载；供视图挂载时避免重复请求） */
+  hasLoaded: boolean
   /** 歌单曲目变更版本号：详情页据此重新拉取曲目（增删歌曲后同步） */
   songsVersion: number
 
@@ -49,6 +51,7 @@ interface PlaylistStore {
 export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
   playlists: [],
   isLoading: false,
+  hasLoaded: false,
   songsVersion: 0,
 
   fetchPlaylists: (options) => {
@@ -61,7 +64,7 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
       try {
         const playlists = await api.getPlaylists()
         if (opId !== fetchOpId) return
-        set({ playlists })
+        set({ playlists, hasLoaded: true })
       } catch (error) {
         if (opId !== fetchOpId) return
         log('加载歌单失败', undefined, error instanceof Error ? error.message : String(error))

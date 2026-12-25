@@ -41,6 +41,7 @@ export default function PlaylistsView() {
 
   const playlists = usePlaylistStore((s) => s.playlists)
   const isLoading = usePlaylistStore((s) => s.isLoading)
+  const hasLoaded = usePlaylistStore((s) => s.hasLoaded)
   const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)
   const reorderPlaylists = usePlaylistStore((s) => s.reorderPlaylists)
 
@@ -112,8 +113,9 @@ export default function PlaylistsView() {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   useEffect(() => {
-    void fetchPlaylists()
-  }, [fetchPlaylists])
+    // 仅首次或上次加载失败时拉取；已加载过（含空列表）后切页重挂直接用 store 数据，避免重复请求/闪旧数据
+    if (!hasLoaded) void fetchPlaylists()
+  }, [fetchPlaylists, hasLoaded])
 
   // 歌单列表刷新：刷新所有歌单内歌曲的标签 / 封面 / 歌词，再拉取歌单列表
   const handleRefreshPlaylists = useCallback(async () => {
