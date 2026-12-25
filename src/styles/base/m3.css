@@ -147,3 +147,8 @@
     animation: none;
   }
 }
+
+/* 低性能降载：点选条目仍立即选中并定位，但不再播放 420ms 缩放/亮度弹跳 */
+html.low-performance .entity-rail-item-selection-pop {
+  animation: none;
+}
