@@ -11,6 +11,7 @@ import {
   type MainBackgroundMode,
 } from '../utils/mainBackground'
 import { isLowPerformanceDevice } from '../utils/performance'
+import { prefersReducedMotion } from '../hooks/colorTransition'
 import { getCachedPreblurredCover, preblurCover } from '../utils/coverPreblur'
 import { coverDataUrl } from '../utils/coverImage'
 
@@ -40,6 +41,8 @@ function BlurArtLayer({
   // 封面统一走 coverStore（512px 高清优先，未就绪时回退 200px），不再重复订阅 useSongCover
   const cover = useCoverStore((s) => s.xlargeCover ?? s.cover)
   const lowPerformance = isLowPerformanceDevice()
+  // reduced-motion 与低性能一样跳过交叉淡入与滤镜过渡（系统级无障碍要求）
+  const skipMotion = lowPerformance || prefersReducedMotion()
   const preset = getBlurPreset(mode, lowPerformance)
 
   const [active, setActive] = useState<ArtLayer | null>(() => {
@@ -68,7 +71,7 @@ function BlurArtLayer({
       if (current && current.url === url && current.preblur === preblur) return
       const next: ArtLayer = { key: layerKeyRef.current++, url, preblur }
       activeRef.current = next
-      if (!current || lowPerformance) {
+      if (!current || skipMotion) {
         clearFadeTimer()
         setPrevious(null)
         setActive(next)
@@ -77,7 +80,7 @@ function BlurArtLayer({
       setPrevious(current)
       setActive(next)
       clearFadeTimer()
-      // 低性能设备直切，不做交叉过渡；普通设备等新层淡入完成后移除旧层
+      // 低性能 / reduced-motion 直切，不做交叉过渡；普通设备等新层淡入完成后移除旧层
       fadeTimerRef.current = window.setTimeout(() => {
         fadeTimerRef.current = null
         setPrevious(null)
@@ -118,7 +121,7 @@ function BlurArtLayer({
     }
     // preset 由固定常量表生成，用原始字段作为依赖避免对象引用变化反复触发
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cover, preset?.blur, preset?.scale, preset?.saturation, preset?.brightness, lowPerformance])
+  }, [cover, preset?.blur, preset?.scale, preset?.saturation, preset?.brightness, skipMotion])
 
   useEffect(
     () => () => {
@@ -151,7 +154,7 @@ function BlurArtLayer({
       data-background-preblurred={layer.preblur ? 'true' : undefined}
       data-background-art
       className={`absolute inset-0 bg-cover bg-center ${
-        entering && !lowPerformance ? 'bg-preblur-crossfade-enter' : ''
+        entering && !skipMotion ? 'bg-preblur-crossfade-enter' : ''
       }`}
       style={{
         backgroundImage: `url(${layer.url})`,
@@ -160,7 +163,7 @@ function BlurArtLayer({
           : `blur(${preset.blur}px) saturate(${preset.saturation}) brightness(${preset.brightness})`,
         transform: `scale(${preset.scale})`,
         transformOrigin: 'center',
-        transition: lowPerformance
+        transition: skipMotion
           ? 'none'
           : layer.preblur
             ? 'transform 360ms ease'
@@ -185,7 +188,7 @@ function BlurArtLayer({
                 filter: `blur(${preset.blur}px) saturate(${preset.saturation}) brightness(${preset.brightness})`,
                 transform: `scale(${preset.scale})`,
                 transformOrigin: 'center',
-                transition: lowPerformance ? 'none' : 'filter 360ms ease, transform 360ms ease',
+                transition: skipMotion ? 'none' : 'filter 360ms ease, transform 360ms ease',
               }}
             />
           )}

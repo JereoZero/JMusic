@@ -601,4 +601,10 @@ html.low-performance .bg-preblur-crossfade-enter {
   .bg-preblur-crossfade-enter {
     animation: none !important;
   }
+  /* 主背景层（底色渐变 / 平面过渡 / 封面模糊尺度过渡）在减少动态效果下全部直切 */
+  .main-background,
+  .main-background * {
+    animation: none !important;
+    transition: none !important;
+  }
 }
