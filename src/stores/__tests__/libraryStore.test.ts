@@ -45,6 +45,7 @@ describe('libraryStore', () => {
       expect(state.likedPaths.size).toBe(0)
       expect(state.hiddenPaths).toBeInstanceOf(Set)
       expect(state.hiddenPaths.size).toBe(0)
+      expect(state.hiddenPathsLoaded).toBe(false)
       // 初始即为加载中（App 启动即 fetchSongs），避免首帧闪现空状态
       expect(state.isLoading).toBe(true)
     })
@@ -76,6 +77,30 @@ describe('libraryStore', () => {
       useLibraryStore.setState({ hiddenPaths: paths })
 
       expect(useLibraryStore.getState().hiddenPaths).toEqual(paths)
+    })
+
+    it('fetchHiddenPaths 空结果也标记 hiddenPathsLoaded=true（S5-16）', async () => {
+      const { invoke } = await import('@tauri-apps/api/core')
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === 'get_hidden_paths') return { success: true, data: [] } as never
+        return { success: true, data: null } as never
+      })
+      const { useLibraryStore } = await import('../libraryStore')
+
+      await useLibraryStore.getState().fetchHiddenPaths()
+
+      expect(useLibraryStore.getState().hiddenPaths.size).toBe(0)
+      expect(useLibraryStore.getState().hiddenPathsLoaded).toBe(true)
+    })
+
+    it('fetchHiddenPaths 失败时不标记已加载，保留后续重试机会（S5-16）', async () => {
+      const { invoke } = await import('@tauri-apps/api/core')
+      vi.mocked(invoke).mockRejectedValueOnce(new Error('ipc down'))
+      const { useLibraryStore } = await import('../libraryStore')
+
+      await useLibraryStore.getState().fetchHiddenPaths()
+
+      expect(useLibraryStore.getState().hiddenPathsLoaded).toBe(false)
     })
 
     it('应该能够设置 isLoading', async () => {
@@ -480,6 +505,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
       'Old Updated',
       'New',
     ])
+    expect(useLibraryStore.getState().hiddenPathsLoaded).toBe(true)
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
       '已刷新本地曲库',
       expect.objectContaining({

@@ -49,10 +49,16 @@ import { useMiniShell } from './hooks/useMiniShell'
 import { useAppHotkeys } from './hooks/useAppHotkeys'
 import { useNativeMaterialControl } from './hooks/useNativeMaterialControl'
 import { pruneLyricOffsetsForLibrary } from './hooks/useLyricOffset'
+import { notifyAppInteractive } from './utils/startupShell'
 
 function AppContent() {
   // 初始化主题
   useTheme()
+
+  // S5-21：React 首帧已提交 → 记录启动耗时；启动壳等 UI 缩放落定后在此后安全退场
+  useEffect(() => {
+    notifyAppInteractive()
+  }, [])
 
   // 曲库变更后清理已失效路径的歌词偏移，避免旧歌曲记录永久堆积
   const librarySongs = useLibraryStore((s) => s.songs)

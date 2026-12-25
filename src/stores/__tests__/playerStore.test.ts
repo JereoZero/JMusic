@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { usePlayerStore } from '../playerStore'
+import { usePlayerStore, trackInitialLibraryLoad } from '../playerStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../playQueueStore'
 import { useLibraryStore } from '../libraryStore'
 import type { Song } from '../../types'
@@ -733,7 +733,7 @@ describe('playerStore - 队列优先、快照恢复与重排', () => {
     mockApi.getPlayHistory.mockResolvedValue([])
     mockApi.getLastPlayedSong.mockResolvedValue(null)
     usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
-    useLibraryStore.setState({ songs: [], hiddenPaths: new Set() })
+    useLibraryStore.setState({ songs: [], hiddenPaths: new Set(), hiddenPathsLoaded: false })
     usePlayerStore.setState({ currentSong: null, isPlaying: false, currentTime: 0, duration: 0 })
     usePlayQueueStore.setState({
       queue: [],
@@ -866,6 +866,37 @@ describe('playerStore - 队列优先、快照恢复与重排', () => {
       '/music/dup.mp3',
       '/music/b.mp3',
     ])
+  })
+
+  it('空隐藏列表冷启动复用初始 hidden 加载，恢复队列只请求一次 get_hidden_paths（S5-16）', async () => {
+    const songs = makeQueue(3)
+    mockApi.getSongs.mockResolvedValue(songs)
+    mockApi.getHiddenPaths.mockResolvedValue([])
+    mockApi.getPlaylistSongs.mockResolvedValue(songs)
+    useLibraryStore.setState({ songs: [], hiddenPaths: new Set(), hiddenPathsLoaded: false })
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'playlist',
+      queueSourceKey: 'p1',
+      lastSongPath: '/music/3.mp3',
+    })
+
+    // 模拟 App 启动：初始 loadData 已发起 songs + hidden 并登记为共享 Promise
+    const initialLoad = Promise.all([
+      useLibraryStore.getState().fetchSongs(),
+      useLibraryStore.getState().fetchHiddenPaths(),
+    ])
+    trackInitialLibraryLoad(initialLoad)
+
+    await usePlayerStore.getState().restoreLastSong()
+
+    expect(mockApi.getHiddenPaths).toHaveBeenCalledTimes(1)
+    expect(useLibraryStore.getState().hiddenPathsLoaded).toBe(true)
+    expect(usePlayQueueStore.getState().queue.map((s) => s.id)).toEqual(['1', '2', '3'])
+    expect(usePlayerStore.getState().currentSong?.id).toBe('3')
+    usePlayerStore.getState().destroy()
   })
 
   it('顺序模式下列表重新排序后，点击同一批歌曲会同步最新队列顺序', async () => {

@@ -7,8 +7,8 @@ import { readStorageString } from './storage'
  *
  * 之前缩放只在 React 挂载后的 `useAppLifecycle` effect 中通过 `Webview.setZoom` 异步应用：
  * 非默认缩放的窗口会先按 1.0× 绘制一帧再跳变。这里把持久化状态裁决成纯函数，
- * 在 `main.tsx` 创建 React root 之前先等待一次 `setZoom`，首帧直接按目标缩放绘制；
- * 同时记住已应用的档位，避免 `useAppLifecycle` 首次挂载重复下发 IPC。
+ * `main.tsx` 启动时先发出 `setZoom`（S5-21 起与 React 挂载并行，由启动壳遮住过渡帧）；
+ * 同档位在途请求会复用同一个 Promise，避免 `useAppLifecycle` 首次 effect 重复下发 IPC。
  */
 
 export const UI_SCALE_STORAGE_KEY = 'ui-scale-storage'
@@ -21,6 +21,9 @@ export interface PersistedUiScaleState {
 
 /** 单测 / 极端异常恢复用：清空已记住的已应用档位 */
 let lastAppliedScale: UiScale | null = null
+
+/** 在途的 setZoom 请求：同档位非强制调用复用同一 Promise，避免首帧引导与生命周期 effect 重复 IPC */
+let pendingScale: { scale: UiScale; promise: Promise<boolean> } | null = null
 
 /** 与 uiStore persist migrate 同源的裁决：旧版 5 档映射到新版 9 档，非法 / 缺失回退标准 */
 export function resolvePersistedUiScale(
@@ -62,23 +65,47 @@ export async function applyUiScale(
   scale: UiScale,
   options?: { force?: boolean }
 ): Promise<boolean> {
-  if (!options?.force && lastAppliedScale === scale) return true
-  const zoom = getUiScaleZoom(scale)
-  try {
-    await getCurrentWebview().setZoom(zoom)
-    lastAppliedScale = scale
-    return true
-  } catch (error) {
-    lastAppliedScale = null
-    console.error('Failed to apply UI scale:', error)
-    return false
+  if (!options?.force) {
+    if (lastAppliedScale === scale) return true
+    if (pendingScale?.scale === scale) return pendingScale.promise
   }
+  const zoom = getUiScaleZoom(scale)
+  let resolveTask!: (applied: boolean) => void
+  const promise = new Promise<boolean>((resolve) => {
+    resolveTask = resolve
+  })
+  const entry = { scale, promise }
+  pendingScale = entry
+  try {
+    // 保留同步调用 setZoom 的时序（首帧引导期望立刻发出 IPC），异常同样落到 catch
+    const zoomResult = getCurrentWebview().setZoom(zoom)
+    void Promise.resolve(zoomResult).then(
+      () => {
+        lastAppliedScale = scale
+        if (pendingScale === entry) pendingScale = null
+        resolveTask(true)
+      },
+      (error) => {
+        if (lastAppliedScale === scale) lastAppliedScale = null
+        console.error('Failed to apply UI scale:', error)
+        if (pendingScale === entry) pendingScale = null
+        resolveTask(false)
+      }
+    )
+  } catch (error) {
+    if (lastAppliedScale === scale) lastAppliedScale = null
+    console.error('Failed to apply UI scale:', error)
+    if (pendingScale === entry) pendingScale = null
+    resolveTask(false)
+  }
+  return promise
 }
 
 /**
- * 首帧引导：读取持久化档位并在 React 挂载前应用。
- * 标准档（zoom=1）是 webview 默认值，无需等待 IPC；非默认档等待 setZoom 落定后再渲染，
- * 避免先以 1.0× 绘制再跳变。应用失败不阻塞启动，后续生命周期 effect 仍会重试。
+ * 首帧引导：读取持久化档位并立即尝试应用。
+ * 标准档（zoom=1）是 webview 默认值，无需等待 IPC；非默认档返回在途 Promise，
+ * 由启动壳（startupShell）决定何时露出界面，避免以 1.0× 露出首帧。应用失败不阻塞启动，
+ * 后续生命周期 effect 仍会重试。
  */
 export async function applyInitialUiScale(): Promise<void> {
   const scale = readStoredUiScale()
@@ -92,4 +119,5 @@ export async function applyInitialUiScale(): Promise<void> {
 /** 仅供测试重置模块状态 */
 export function __resetUiScaleBootstrapForTests(): void {
   lastAppliedScale = null
+  pendingScale = null
 }

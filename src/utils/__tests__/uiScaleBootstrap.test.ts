@@ -73,6 +73,25 @@ describe('uiScaleBootstrap', () => {
     expect(setZoomMock).toHaveBeenCalledTimes(1)
   })
 
+  it('首帧缩放在途时，生命周期同档位调用复用同一 Promise，不重复 setZoom（S5-21）', async () => {
+    persistScale('large')
+    let resolveZoom!: () => void
+    setZoomMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveZoom = resolve
+      })
+    )
+    const initial = applyInitialUiScale()
+    const lifecycle = applyUiScale('large')
+
+    expect(getCurrentWebviewMock).toHaveBeenCalledTimes(1)
+    expect(setZoomMock).toHaveBeenCalledTimes(1)
+    resolveZoom()
+    await initial
+    await expect(lifecycle).resolves.toBe(true)
+    expect(setZoomMock).toHaveBeenCalledTimes(1)
+  })
+
   it('标准档不需要等待 IPC；切换档位会再次下发 setZoom', async () => {
     await applyInitialUiScale()
     expect(setZoomMock).not.toHaveBeenCalled()

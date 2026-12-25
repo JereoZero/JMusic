@@ -8,6 +8,12 @@ import { installGlobalErrorReporting } from './utils/diagnostics'
 import { initDomTranslation } from './i18n/domTranslator'
 import { applyInitialThemeAndShell } from './utils/themeBootstrap'
 import { applyInitialUiScale } from './utils/uiScaleBootstrap'
+import { markStartupPhase } from './utils/startupMetrics'
+import { hideStartupSplashForMiniPopup, setStartupScaleTask } from './utils/startupShell'
+
+// 起点优先用 public/startup-bootstrap.js 在模块脚本求值前的打点（含模块加载/求值耗时）
+const earlyStartupAt = (window as Window & { __jlocalStartupT0?: number }).__jlocalStartupT0
+markStartupPhase('script-start', typeof earlyStartupAt === 'number' ? earlyStartupAt : undefined)
 
 // 在首帧渲染前挂平台 class（Windows 字体 / 滚动条 / mini 模式背景适配）与低性能设备降载 class
 applyPlatformClass()
@@ -26,13 +32,15 @@ const isMiniPopup = new URLSearchParams(window.location.search).has('miniPopup')
 // 解析规则与 themeStore / backgroundStore 的 persist merge/migrate 完全同源。
 // miniPopup 为透明弹窗：只写主色，背景壳层交给 MiniPopupView 自管。
 applyInitialThemeAndShell(document.documentElement, { applyShell: !isMiniPopup })
+markStartupPhase('theme-applied')
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Root element #root not found in DOM')
 
 if (isMiniPopup) {
-  // 透明弹窗：背景交给 MiniPopupView 内部带圆角与阴影的浮层面板，
+  // 透明弹窗：先移除首帧启动壳/深色兜底，背景交给 MiniPopupView 内部带圆角与阴影的浮层面板，
   // html / body 必须保持透明，避免圆角外出现一整块方形底色
+  hideStartupSplashForMiniPopup()
   document.documentElement.style.background = 'transparent'
   document.body.style.background = 'transparent'
   document.documentElement.style.overflow = 'hidden'
@@ -41,14 +49,16 @@ if (isMiniPopup) {
     ReactDOM.createRoot(root).render(<MiniPopupView />)
   })
 } else {
-  // 非默认 UI 缩放要在首帧绘制前应用，否则会先按 1.0× 绘制再跳变；
-  // 等待 setZoom 落定（失败不阻塞）后再挂载 React。
-  void (async () => {
-    await applyInitialUiScale()
-    ReactDOM.createRoot(root).render(
-      <React.StrictMode>
-        <App />
-      </React.StrictMode>
-    )
-  })()
+  // S5-21：UI 缩放与 React 首帧并行——缩放 IPC 不再阻塞 React 挂载/初始数据请求；
+  // Windows 启动壳（index.html）盖在上层，等 React 首帧已提交且缩放到目标档位后再退场，
+  // 既缩短可交互等待，又不会先按 1.0× 露出一帧再跳变。
+  markStartupPhase('scale-start')
+  const scaleTask = applyInitialUiScale()
+  setStartupScaleTask(scaleTask)
+  markStartupPhase('render-called')
+  ReactDOM.createRoot(root).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  )
 }
