@@ -114,7 +114,10 @@ describe('useStartupWarmup', () => {
   })
 
   it('挂载后不等定时器即并行启动预热：歌词解析缓存入队、歌单摘要预取，封面延后到 coverStartDelay', async () => {
-    loadLyricSourceMock.mockResolvedValue({ content: '[00:01.00] 晴天' })
+    loadLyricSourceMock.mockResolvedValue({
+      content: '[00:01.00] 晴天',
+      translation: '[00:01.00] Sunny',
+    })
     parseLrcMock.mockReturnValue([{ time: 1000, text: '晴天' }])
     vi.useFakeTimers()
     const { unmount } = renderHook(() => useStartupWarmup())
@@ -122,7 +125,7 @@ describe('useStartupWarmup', () => {
     // 不再等待旧版 120ms 定时器，挂载 effect 后立即发出预热请求
     await flushMicrotasks()
     expect(loadLyricSourceMock).toHaveBeenCalledWith(S1.path)
-    expect(parseLrcMock).toHaveBeenCalledWith('[00:01.00] 晴天')
+    expect(parseLrcMock).toHaveBeenCalledWith('[00:01.00] 晴天', '[00:01.00] Sunny')
     expect(cacheParsedLyricsMock).toHaveBeenCalledWith(S1.path, [{ time: 1000, text: '晴天' }])
     expect(playlistStateMock.fetchPlaylists).toHaveBeenCalledTimes(1)
     expect(prefetchCoversMock).not.toHaveBeenCalled()

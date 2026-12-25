@@ -105,7 +105,10 @@ export function useStartupWarmup() {
         void loadLyricSource(path)
           .then((source) => {
             if (cancelled) return
-            cacheParsedLyrics(path, source?.content ? parseLrc(source.content) : [])
+            cacheParsedLyrics(
+              path,
+              source?.content ? parseLrc(source.content, source.translation) : []
+            )
           })
           .catch(() => {})
       }
