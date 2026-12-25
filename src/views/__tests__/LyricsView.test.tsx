@@ -6,6 +6,7 @@ import { useEntityNavStore } from '../../stores/entityNavStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useCoverStore } from '../../stores/coverStore'
+import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { albumKeyOfSong } from '../../utils/albums'
 import { artistKeyOfName } from '../../utils/artists'
@@ -81,6 +82,7 @@ describe('LyricsView', () => {
   beforeEach(() => {
     resetLyricsCacheForTests()
     resetParsedLyricsCacheForTests()
+    __resetAlbumSurfaceChannelForTests()
   })
 
   it('启动预加载命中共享歌词缓存时，首次打开不显示「加载歌词中...」', async () => {
@@ -462,8 +464,8 @@ describe('LyricsView', () => {
   it('普通歌词当前行只比普通行略大并轻微加粗，不再使用过粗字重', async () => {
     render(<LyricsView onClose={() => {}} />)
     const inner = await screen.findByText('这是第一句歌词')
-    const capsule = inner.parentElement as HTMLElement
-    const line = capsule.parentElement as HTMLElement
+    const line = inner.closest('[data-line-index]') as HTMLElement
+    const capsule = line.querySelector('span.relative.inline-block') as HTMLElement
 
     // 24px * 1.18 ≈ 28px，外加 1.05 的轻微高亮缩放；字重从 semibold 降为 medium
     await waitFor(() => expect(line.style.fontSize).toBe('28px'))

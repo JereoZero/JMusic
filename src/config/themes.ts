@@ -3,6 +3,9 @@ import { colord } from 'colord'
 /**
  * 预设主题色。顺序即设置页里的展示顺序：蓝色 → 橙色 → 青绿 → 自定义。
  */
+/** 全局主色 CSS 变量：组件内联样式统一消费它，随根节点平滑过渡与自由选色预览即时变化 */
+export const PRIMARY_COLOR_CSS_VAR = 'var(--primary-color)'
+
 export const THEMES = {
   blue: {
     id: 'blue',

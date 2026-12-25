@@ -3,9 +3,8 @@ import { Check, Disc3, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { useSongCover } from '../../hooks/useSongCover'
 import { useInView } from '../../hooks/useInView'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { useLibraryStore } from '../../stores/libraryStore'
-import { getOnPrimary } from '../../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../../config/themes'
 import { buildArtistAlbumCoverRows, type AlbumCoverRow } from '../../utils/artistCovers'
 import { cn } from '../../utils/cn'
 import type { Artist } from '../../utils/artists'
@@ -45,7 +44,7 @@ export default function ArtistCoverPicker({
   artist: Artist
   onClose: () => void
 }) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const currentPath = useLibraryStore((s) => s.artistCovers[artist.key] ?? null)
   const setArtistCover = useLibraryStore((s) => s.setArtistCover)
   const [submittingName, setSubmittingName] = useState<string | null>(null)

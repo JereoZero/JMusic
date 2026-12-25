@@ -540,6 +540,10 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     window.PointerEvent = class extends MouseEvent {} as unknown as typeof PointerEvent
     try {
       fireEvent.pointerDown(area, { clientX: 224, clientY: 0, pointerId: 1 })
+      // 拖动期间只做预览，松手才提交到 store
+      expect(hexInput.value).toBe('#00FF00')
+      expect(useThemeStore.getState().customColor).not.toBe('#00ff00')
+      fireEvent.pointerUp(area, { clientX: 224, clientY: 0, pointerId: 1 })
     } finally {
       window.PointerEvent = prevPointerEvent
     }

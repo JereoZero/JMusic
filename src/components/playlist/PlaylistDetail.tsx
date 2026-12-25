@@ -12,12 +12,11 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import api from '../../api'
-import { getOnPrimary } from '../../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../../config/themes'
 import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
@@ -74,7 +73,7 @@ function PlaylistDetail({
   locateRequest,
   onLocateHandled,
 }: PlaylistDetailProps) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()

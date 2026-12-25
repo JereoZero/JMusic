@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo, memo } from 'react'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { colord } from 'colord'
 import { formatDuration } from '../../utils/format'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { APP_CONFIG } from '../../config'
 import { cn } from '../../utils/cn'
@@ -53,8 +53,7 @@ function ProgressBar({
   const wheelRequestIdRef = useRef(0)
   const wheelPendingRef = useRef(false)
   const [isWheelPending, setIsWheelPending] = useState(false)
-  const themeColor = useThemeStore(selectPrimaryColor)
-  const primaryColor = accentColor ?? themeColor
+  const primaryColor = accentColor ?? PRIMARY_COLOR_CSS_VAR
 
   const initialRatio =
     duration > 0 ? Math.max(0, Math.min(1, displayTimeRef.current / duration)) : 0
@@ -93,16 +92,23 @@ function ProgressBar({
   )
   const thumbStyle = useMemo(() => {
     if (!thumbGlow) return { backgroundColor: primaryColor }
-    const accent = colord(primaryColor)
-    const glow = accent.isValid() ? accent.alpha(0.6).toRgbString() : primaryColor
-    const halo = accent.isValid() ? accent.alpha(0.26).toRgbString() : primaryColor
+    // 自定义强调色仍是 hex，可算透明光晕；主题色走 CSS 变量时用 color-mix 派生，避免为取 hex 反订阅 store
+    const accent = accentColor ? colord(accentColor) : null
+    const glow =
+      accent?.isValid() === true
+        ? accent.alpha(0.6).toRgbString()
+        : `color-mix(in srgb, ${primaryColor} 60%, transparent)`
+    const halo =
+      accent?.isValid() === true
+        ? accent.alpha(0.26).toRgbString()
+        : `color-mix(in srgb, ${primaryColor} 26%, transparent)`
     return {
       backgroundColor: primaryColor,
       backgroundImage:
         'radial-gradient(circle at 32% 28%, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.32) 30%, rgba(255,255,255,0) 60%)',
       boxShadow: `0 0 0 1px rgba(255,255,255,0.55), 0 0 10px 2px ${glow}, 0 0 20px 6px ${halo}, 0 2px 6px rgba(0,0,0,0.38)`,
     }
-  }, [primaryColor, thumbGlow])
+  }, [accentColor, primaryColor, thumbGlow])
 
   // 挂载 / duration 变化时同步一次 DOM（含切歌后的 duration 更新）
   useLayoutEffect(() => {

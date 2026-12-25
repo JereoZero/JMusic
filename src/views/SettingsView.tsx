@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
+import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { TabButton } from '../components/settings'
 import * as api from '../api/modules'
 import { confirmDialog } from '../stores/dialogStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import type { AppLog } from '../api/modules/types'
 import { handleError } from '../utils/errorHandler'
 import { APP_CONFIG } from '../config'
@@ -33,7 +33,7 @@ export default function SettingsView({
     handleClearAllData,
     handleClearPlayHistory,
   } = useSettingsGeneral()
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const [logs, setLogs] = useState<AppLog[]>([])
   const [logFilter, setLogFilter] = useState<'all' | 'info' | 'error'>('all')
   const [logFilePath, setLogFilePath] = useState('')

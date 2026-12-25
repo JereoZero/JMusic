@@ -26,13 +26,18 @@ const POLL_INTERVAL: Duration = Duration::from_millis(32);
 
 const EVENT_NAME: &str = "cursor-probe";
 
-/// 上一帧的状态，用来去重——坐标没变就不重复发事件。
+/// 上一帧的状态，用来去重——坐标和窗口尺寸都没变就不重复发事件。
+///
+/// 窗口尺寸必须计入去重键：前端用 `view_width / window.innerWidth` 换算页面缩放，
+/// 窗口缩放后即使光标相对位置恰好相同，也要重新推送让前端重算 zoom 与命中元素。
 #[derive(Clone, Copy, PartialEq)]
 struct LastState {
     active: bool,
     x: f64,
     y: f64,
     inside: bool,
+    view_width: f64,
+    view_height: f64,
 }
 
 static LAST: Mutex<Option<LastState>> = Mutex::new(None);
@@ -185,9 +190,9 @@ fn probe_once(app: &AppHandle) {
                     x: 0.0,
                     y: 0.0,
                     inside: false,
+                    view_width: 0.0,
+                    view_height: 0.0,
                 },
-                0.0,
-                0.0,
             );
             return;
         }
@@ -220,9 +225,9 @@ fn probe_once(app: &AppHandle) {
                     x: 0.0,
                     y: 0.0,
                     inside: false,
+                    view_width,
+                    view_height,
                 },
-                view_width,
-                view_height,
             );
             return;
         }
@@ -240,9 +245,9 @@ fn probe_once(app: &AppHandle) {
                     x: 0.0,
                     y: 0.0,
                     inside: false,
+                    view_width,
+                    view_height,
                 },
-                view_width,
-                view_height,
             );
             return;
         }
@@ -268,19 +273,23 @@ fn probe_once(app: &AppHandle) {
                 x,
                 y,
                 inside,
+                view_width,
+                view_height,
             },
-            view_width,
-            view_height,
         );
     }
 }
 
-fn emit_if_changed(app: &AppHandle, state: LastState, view_width: f64, view_height: f64) {
+fn state_changed(previous: Option<&LastState>, next: &LastState) -> bool {
+    previous != Some(next)
+}
+
+fn emit_if_changed(app: &AppHandle, state: LastState) {
     let mut last = match LAST.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
     };
-    if *last == Some(state) {
+    if !state_changed(last.as_ref(), &state) {
         return;
     }
     *last = Some(state);
@@ -291,8 +300,8 @@ fn emit_if_changed(app: &AppHandle, state: LastState, view_width: f64, view_heig
         y: state.y,
         inside: state.inside,
         active: state.active,
-        view_width,
-        view_height,
+        view_width: state.view_width,
+        view_height: state.view_height,
     };
     if let Err(e) = app.emit(EVENT_NAME, payload) {
         tracing::warn!("failed to emit cursor probe: {e}");
@@ -301,7 +310,7 @@ fn emit_if_changed(app: &AppHandle, state: LastState, view_width: f64, view_heig
 
 #[cfg(test)]
 mod tests {
-    use super::geometry_matches;
+    use super::{geometry_matches, state_changed, LastState};
 
     #[test]
     fn normal_visible_window_matches_appkit_frame() {
@@ -318,5 +327,30 @@ mod tests {
     #[test]
     fn offscreen_window_never_matches() {
         assert!(!geometry_matches(1197.0, 750.0, false, 1197.0, 750.0));
+    }
+
+    #[test]
+    fn dedupe_key_includes_view_dimensions() {
+        let base = LastState {
+            active: false,
+            x: 120.5,
+            y: 80.25,
+            inside: true,
+            view_width: 1197.0,
+            view_height: 750.0,
+        };
+        assert!(!state_changed(Some(&base), &base));
+        // 光标坐标不变、仅窗口尺寸变化（缩放窗口）时必须重新推送，前端才能重算缩放与命中元素
+        let resized = LastState {
+            view_width: 1000.0,
+            ..base
+        };
+        assert!(state_changed(Some(&base), &resized));
+        let resized_height = LastState {
+            view_height: 640.0,
+            ..base
+        };
+        assert!(state_changed(Some(&base), &resized_height));
+        assert!(state_changed(None, &base));
     }
 }

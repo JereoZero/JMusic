@@ -1,7 +1,7 @@
 import { memo } from 'react'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { Play, Pause, SkipBack, SkipForward } from 'lucide-react'
 import type { PlayMode } from '../../types'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePressFlash } from '../../hooks/usePressFlash'
 import Tooltip from '../Tooltip'
 import PlayModeIcon from './PlayModeIcon'
@@ -43,7 +43,7 @@ function PlaybackControls({
   onPlayNext,
   onCycleMode,
 }: PlaybackControlsProps) {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   // 顺序播放是默认档，不需要高亮；只有用户主动切到单曲循环/随机才强调
   const isActive = playMode !== 'list'
   const meta = MODE_META[playMode]

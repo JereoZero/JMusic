@@ -1,9 +1,9 @@
 import { useRef, useState, useEffect, useCallback, memo } from 'react'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { Volume2, VolumeX } from 'lucide-react'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useUiStore } from '../../stores/uiStore'
 import { muteVolume, unmuteVolume } from '../../utils/volumeMute'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
 import { usePressFlash } from '../../hooks/usePressFlash'
 import { APP_CONFIG } from '../../config'
 import { cn } from '../../utils/cn'
@@ -19,7 +19,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
   const volumeRef = useRef<HTMLDivElement>(null)
   const [isDragging, setIsDragging] = useState(false)
   const isMuted = useUiStore((s) => s.volumeMuted)
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const { flashClass, trigger } = usePressFlash()
 
   const toggleMute = useCallback(() => {

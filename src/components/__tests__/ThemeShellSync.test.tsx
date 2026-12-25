@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { act, render } from '../../test/utils'
+import { createPortal } from 'react-dom'
 import ThemeShellSync from '../ThemeShellSync'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { useCoverStore } from '../../stores/coverStore'
@@ -48,6 +49,30 @@ describe('ThemeShellSync', () => {
     unmount()
     expect(root).not.toHaveClass('main-bg-theme-shell', 'main-bg-glass-shell')
     expect(root.dataset.mainBackgroundKind).toBeUndefined()
+  })
+
+  it('文字提亮 tone 只写在根 html，body 下的 portal 弹窗同样处于选择器作用范围', () => {
+    const portalHost = document.createElement('div')
+    portalHost.setAttribute('data-test-portal', 'true')
+    document.body.appendChild(portalHost)
+    const { unmount } = render(
+      <>
+        <ThemeShellSync />
+        {createPortal(
+          <div data-test-portal-content="true" className="text-zinc-400" />,
+          portalHost
+        )}
+      </>
+    )
+    const root = document.documentElement
+    expect(root).toHaveClass('main-bg-theme-shell')
+    expect(root.dataset.mainBgTone).toBeTruthy()
+    // portal 挂在 body 下，但仍是 html 的后代，能继承根 html 的主题壳层与 tone 选择器
+    const portalContent = portalHost.querySelector('[data-test-portal-content]')
+    expect(portalContent).not.toBeNull()
+    expect(root.contains(portalContent)).toBe(true)
+    unmount()
+    portalHost.remove()
   })
 
   it('文字提亮档位随背景档位与封面平均亮度更新（bright 可达）', () => {

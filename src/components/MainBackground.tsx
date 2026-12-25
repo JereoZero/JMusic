@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCoverStore } from '../stores/coverStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
 import {
@@ -19,6 +19,15 @@ interface MainBackgroundProps {
   baseColor: string
 }
 
+const BLUR_CROSSFADE_MS = 320
+
+interface ArtLayer {
+  key: number
+  url: string
+  /** true 表示已烘焙的预模糊小图；false 表示尚未预模糊时的 CSS filter 兜底 */
+  preblur: boolean
+}
+
 function BlurArtLayer({
   mode,
   baseColor,
@@ -32,30 +41,94 @@ function BlurArtLayer({
   const cover = useCoverStore((s) => s.xlargeCover ?? s.cover)
   const lowPerformance = isLowPerformanceDevice()
   const preset = getBlurPreset(mode, lowPerformance)
-  const [preblurUrl, setPreblurUrl] = useState<string | null>(() =>
-    cover && preset ? getCachedPreblurredCover(cover, preset) : null
-  )
+
+  const [active, setActive] = useState<ArtLayer | null>(() => {
+    if (!cover || !preset) return null
+    const cached = getCachedPreblurredCover(cover, preset)
+    if (cached) return { key: 0, url: cached, preblur: true }
+    const raw = coverDataUrl(cover)
+    return raw ? { key: 0, url: raw, preblur: false } : null
+  })
+  // 切歌时旧预模糊图保留在底层，新图就绪后以 opacity 交叉淡入，再移除旧层，避免白闪/跳变
+  const [previous, setPrevious] = useState<ArtLayer | null>(null)
+  const activeRef = useRef<ArtLayer | null>(active)
+  activeRef.current = active
+  const layerKeyRef = useRef(1)
+  const fadeTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
+    const clearFadeTimer = () => {
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current)
+        fadeTimerRef.current = null
+      }
+    }
+    const showLayer = (url: string, preblur: boolean) => {
+      const current = activeRef.current
+      if (current && current.url === url && current.preblur === preblur) return
+      const next: ArtLayer = { key: layerKeyRef.current++, url, preblur }
+      activeRef.current = next
+      if (!current || lowPerformance) {
+        clearFadeTimer()
+        setPrevious(null)
+        setActive(next)
+        return
+      }
+      setPrevious(current)
+      setActive(next)
+      clearFadeTimer()
+      // 低性能设备直切，不做交叉过渡；普通设备等新层淡入完成后移除旧层
+      fadeTimerRef.current = window.setTimeout(() => {
+        fadeTimerRef.current = null
+        setPrevious(null)
+      }, BLUR_CROSSFADE_MS + 40)
+    }
+
     if (!cover || !preset) {
-      setPreblurUrl(null)
+      clearFadeTimer()
+      activeRef.current = null
+      setPrevious(null)
+      setActive(null)
       return
     }
+
     const cached = getCachedPreblurredCover(cover, preset)
     if (cached) {
-      setPreblurUrl(cached)
-      return
+      showLayer(cached, true)
+      return () => clearFadeTimer()
     }
+
+    const raw = coverDataUrl(cover)
+    // 首次进入且无旧图可保留：先用当前封面的 CSS filter 兜底，随后与预模糊图交叉淡入
+    if (!activeRef.current && raw) showLayer(raw, false)
+
     let cancelled = false
     void preblurCover(cover, preset).then((url) => {
-      if (!cancelled) setPreblurUrl(url)
+      if (cancelled) return
+      if (url) {
+        showLayer(url, true)
+      } else if (raw) {
+        // 预模糊失败：切到当前封面的 CSS filter 兜底；若已显示当前封面则无操作
+        showLayer(raw, false)
+      }
     })
     return () => {
       cancelled = true
+      clearFadeTimer()
     }
     // preset 由固定常量表生成，用原始字段作为依赖避免对象引用变化反复触发
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cover, preset?.blur, preset?.scale, preset?.saturation, preset?.brightness])
+  }, [cover, preset?.blur, preset?.scale, preset?.saturation, preset?.brightness, lowPerformance])
+
+  useEffect(
+    () => () => {
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current)
+        fadeTimerRef.current = null
+      }
+    },
+    []
+  )
 
   if (!preset) return null
 
@@ -72,33 +145,50 @@ function BlurArtLayer({
     )
   }
 
+  const renderArtLayer = (layer: ArtLayer, entering: boolean) => (
+    <div
+      key={layer.key}
+      data-background-preblurred={layer.preblur ? 'true' : undefined}
+      data-background-art
+      className={`absolute inset-0 bg-cover bg-center ${
+        entering && !lowPerformance ? 'bg-preblur-crossfade-enter' : ''
+      }`}
+      style={{
+        backgroundImage: `url(${layer.url})`,
+        filter: layer.preblur
+          ? undefined
+          : `blur(${preset.blur}px) saturate(${preset.saturation}) brightness(${preset.brightness})`,
+        transform: `scale(${preset.scale})`,
+        transformOrigin: 'center',
+        transition: lowPerformance
+          ? 'none'
+          : layer.preblur
+            ? 'transform 360ms ease'
+            : 'filter 360ms ease, transform 360ms ease',
+      }}
+    />
+  )
+
+  const rawFallback = coverDataUrl(cover)
+
   return (
     <div className="absolute inset-0 overflow-hidden">
-      {preblurUrl ? (
-        <div
-          data-background-preblurred
-          data-background-art
-          className="absolute inset-0 bg-cover bg-center"
-          style={{
-            backgroundImage: `url(${preblurUrl})`,
-            transform: `scale(${preset.scale})`,
-            transformOrigin: 'center',
-            transition: lowPerformance ? 'none' : 'transform 360ms ease',
-          }}
-        />
-      ) : (
-        <div
-          data-background-art
-          className="absolute inset-0 bg-cover bg-center"
-          style={{
-            backgroundImage: `url(${coverDataUrl(cover) ?? ''})`,
-            filter: `blur(${preset.blur}px) saturate(${preset.saturation}) brightness(${preset.brightness})`,
-            transform: `scale(${preset.scale})`,
-            transformOrigin: 'center',
-            transition: lowPerformance ? 'none' : 'filter 360ms ease, transform 360ms ease',
-          }}
-        />
-      )}
+      {previous && renderArtLayer(previous, false)}
+      {active
+        ? renderArtLayer(active, previous !== null)
+        : rawFallback && (
+            <div
+              data-background-art
+              className="absolute inset-0 bg-cover bg-center"
+              style={{
+                backgroundImage: `url(${rawFallback})`,
+                filter: `blur(${preset.blur}px) saturate(${preset.saturation}) brightness(${preset.brightness})`,
+                transform: `scale(${preset.scale})`,
+                transformOrigin: 'center',
+                transition: lowPerformance ? 'none' : 'filter 360ms ease, transform 360ms ease',
+              }}
+            />
+          )}
       <div
         className="absolute inset-0"
         style={{

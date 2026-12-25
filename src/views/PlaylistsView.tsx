@@ -4,10 +4,9 @@ import { GripVertical, ListMusic, Plus } from 'lucide-react'
 import api from '../api'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
-import { getOnPrimary } from '../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import ViewHeader from '../components/ViewHeader'
 import VirtualCoverGrid, { type VirtualCoverGridHandle } from '../components/VirtualCoverGrid'
 import PlaylistContextMenu from '../components/PlaylistContextMenu'
@@ -110,7 +109,7 @@ export default function PlaylistsView() {
     }))
   )
 
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   useEffect(() => {
     void fetchPlaylists()

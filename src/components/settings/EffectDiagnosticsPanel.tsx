@@ -1,5 +1,5 @@
 import { Activity, EyeOff, RotateCcw } from 'lucide-react'
-import { useThemeStore, selectPrimaryColor } from '../../stores/themeStore'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { useEffectDiagnosticsStore } from '../../stores/effectDiagnosticsStore'
 import {
   EFFECT_DIAGNOSTIC_OPTIONS,
@@ -21,7 +21,7 @@ const actionButtonClass = cn(
  * 默认全部开启，开关状态持久化，开发者模式关闭后诊断自动失效。
  */
 export default function EffectDiagnosticsPanel() {
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const effects = useEffectDiagnosticsStore((s) => s.effects)
   const setEffect = useEffectDiagnosticsStore((s) => s.setEffect)
   const disableAll = useEffectDiagnosticsStore((s) => s.disableAll)

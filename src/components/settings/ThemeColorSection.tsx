@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Check, Palette, Pipette, Sparkles } from 'lucide-react'
 import { colord } from 'colord'
 import {
+  PRIMARY_COLOR_CSS_VAR,
   ADAPTIVE_THEME_ID,
   CUSTOM_THEME_ID,
   DEFAULT_CUSTOM_COLOR,
@@ -14,10 +15,10 @@ import {
   type ThemeId,
 } from '../../config/themes'
 import { useBackgroundStore } from '../../stores/backgroundStore'
-import { useThemeStore, selectPrimaryColor, getPrimaryColor } from '../../stores/themeStore'
+import { useThemeStore, getPrimaryColor } from '../../stores/themeStore'
 import { cn } from '../../utils/cn'
 import { isImeComposing } from '../../utils/keyboard'
-import { writePrimaryColorToRoot } from '../../utils/themeRootWriter'
+import { applyPrimaryColorImmediate } from '../../hooks/primaryColorChannel'
 import { SettingCard } from './index'
 import Tooltip from '../Tooltip'
 
@@ -86,7 +87,7 @@ export default function ThemeColorSection() {
   const customColor = useThemeStore((s) => s.customColor)
   const setCustomColor = useThemeStore((s) => s.setCustomColor)
   const adaptiveColor = useThemeStore((s) => s.adaptiveColor)
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const effectiveAdaptiveAccent = ensureReadableAccent(
     adaptiveColor ?? THEMES[DEFAULT_THEME_ID].primary
   )
@@ -123,6 +124,8 @@ export default function ThemeColorSection() {
   const freeColorHexRef = useRef(freeColorHex)
   const freeFrameRef = useRef<number | null>(null)
   const freePointerPendingRef = useRef<{ x: number; y: number } | null>(null)
+  const freeHueFrameRef = useRef<number | null>(null)
+  const freeHuePendingRef = useRef<number | null>(null)
   const freePointerIdRef = useRef<number | null>(null)
   const freePreviewActiveRef = useRef(false)
   const freeHueDraggingRef = useRef(false)
@@ -208,18 +211,28 @@ export default function ThemeColorSection() {
     if (freePickerOpen) positionFreePicker()
   }, [freePickerOpen, positionFreePicker])
 
+  const cancelFreeHueFrame = useCallback(() => {
+    if (freeHueFrameRef.current !== null) {
+      cancelFrame(freeHueFrameRef.current)
+      freeHueFrameRef.current = null
+    }
+    freeHuePendingRef.current = null
+  }, [])
+
   const cancelFreeFrame = useCallback(() => {
     if (freeFrameRef.current !== null) {
       cancelFrame(freeFrameRef.current)
       freeFrameRef.current = null
     }
     freePointerPendingRef.current = null
-  }, [])
+    cancelFreeHueFrame()
+  }, [cancelFreeHueFrame])
 
-  // 预览只直写根变量（与 useTheme 相同口径走 ensureReadableAccent），不触发 store 订阅方重渲染
+  // 预览只直写根变量（与 useTheme 相同口径走 ensureReadableAccent），并同步主色通道当前色，
+  // 不触发 store 订阅方重渲染；拖动期间不走 320ms 过渡，保证即时跟手
   const previewFreeHex = useCallback((hex: string) => {
     freePreviewActiveRef.current = true
-    writePrimaryColorToRoot(document.documentElement, ensureReadableAccent(hex))
+    applyPrimaryColorImmediate(ensureReadableAccent(hex))
   }, [])
 
   const applyFreeHsv = useCallback(
@@ -253,6 +266,44 @@ export default function ThemeColorSection() {
     [applyCustomThemeColor]
   )
 
+  // 色相滑条松手提交：先同步吃掉尚未合帧的最后一个色相值，避免提交落在旧颜色上
+  const commitFreeHue = useCallback(
+    (hue?: number) => {
+      if (freeHueFrameRef.current !== null) {
+        cancelFrame(freeHueFrameRef.current)
+        freeHueFrameRef.current = null
+      }
+      const pendingHue = freeHuePendingRef.current
+      freeHuePendingRef.current = null
+      const h = hue ?? pendingHue ?? freeHsvRef.current.h
+      const next = { ...freeHsvRef.current, h }
+      const hex = colord({ h: next.h, s: next.s, v: next.v }).toHex()
+      freeHsvRef.current = next
+      freeColorHexRef.current = hex
+      setFreeHsv(next)
+      setFreeColorHex(hex)
+      freePreviewActiveRef.current = false
+      applyCustomThemeColor(hex)
+    },
+    [applyCustomThemeColor]
+  )
+
+  // 拖动色相时每个 input 事件只记最新色相，rAF 合帧后更新草稿与根变量预览
+  const scheduleFreeHuePreview = useCallback(
+    (h: number) => {
+      freeHuePendingRef.current = h
+      if (freeHueFrameRef.current !== null) return
+      freeHueFrameRef.current = requestFrame(() => {
+        freeHueFrameRef.current = null
+        const pending = freeHuePendingRef.current
+        freeHuePendingRef.current = null
+        if (pending === null) return
+        applyFreeHsv({ ...freeHsvRef.current, h: pending }, 'preview')
+      })
+    },
+    [applyFreeHsv]
+  )
+
   // 取消拖动（pointercancel / 关闭浮层）：草稿回退到已提交色，并恢复根变量
   const cancelFreePreview = useCallback(() => {
     cancelFreeFrame()
@@ -270,7 +321,7 @@ export default function ThemeColorSection() {
     setFreeColorHex(exactHex)
     if (freePreviewActiveRef.current) {
       freePreviewActiveRef.current = false
-      writePrimaryColorToRoot(document.documentElement, getPrimaryColor())
+      applyPrimaryColorImmediate(getPrimaryColor())
     }
   }, [cancelFreeFrame])
 
@@ -652,15 +703,14 @@ export default function ThemeColorSection() {
                 }}
                 onChange={(e) => {
                   const h = Number(e.target.value)
-                  applyFreeHsv(
-                    { ...freeHsvRef.current, h },
-                    freeHueDraggingRef.current ? 'preview' : 'commit'
-                  )
+                  if (!Number.isFinite(h)) return
+                  if (freeHueDraggingRef.current) scheduleFreeHuePreview(h)
+                  else applyFreeHsv({ ...freeHsvRef.current, h }, 'commit')
                 }}
                 onPointerUp={() => {
                   if (!freeHueDraggingRef.current) return
                   freeHueDraggingRef.current = false
-                  commitFreeHex(freeColorHexRef.current)
+                  commitFreeHue()
                 }}
                 onPointerCancel={() => {
                   if (freeHueDraggingRef.current) cancelFreePreview()
@@ -668,7 +718,7 @@ export default function ThemeColorSection() {
                 onBlur={() => {
                   if (!freeHueDraggingRef.current) return
                   freeHueDraggingRef.current = false
-                  commitFreeHex(freeColorHexRef.current)
+                  commitFreeHue()
                 }}
                 className="free-color-hue w-full cursor-pointer"
                 style={{

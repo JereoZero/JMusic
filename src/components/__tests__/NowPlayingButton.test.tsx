@@ -8,6 +8,7 @@ import { usePlayQueueStore, usePlayerSettingsStore } from '../../stores/playQueu
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { useEntityNavStore } from '../../stores/entityNavStore'
+import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
 import { artistKeyOfName } from '../../utils/artists'
 import type { Song } from '../../types'
 
@@ -23,6 +24,7 @@ const SONG: Song = {
 
 describe('NowPlayingButton', () => {
   beforeEach(() => {
+    __resetAlbumSurfaceChannelForTests()
     usePlayerStore.setState({ currentSong: null, isPlaying: false })
     usePlayQueueStore.setState({ queueSource: 'local', queueSourceKey: null })
     usePlayerSettingsStore.setState({

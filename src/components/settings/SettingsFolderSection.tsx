@@ -1,7 +1,7 @@
 import { Check, Copy, Edit2, Folder, Library, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { LibraryPromptItem } from '../../config/libraryPrompts'
 import { LIBRARY_PROMPT_ITEMS } from '../../config/libraryPrompts'
-import { getOnPrimary, hexToRgba } from '../../config/themes'
+import { getOnPrimary } from '../../config/themes'
 import { cn } from '../../utils/cn'
 import ExpressiveProgress from '../ExpressiveProgress'
 import Tooltip from '../Tooltip'
@@ -64,7 +64,7 @@ export default function SettingsFolderSection({
               <span
                 className="text-xs px-2 py-1 rounded-md font-medium"
                 style={{
-                  backgroundColor: hexToRgba(primaryColor, 0.15),
+                  backgroundColor: `color-mix(in srgb, ${primaryColor} 15%, transparent)`,
                   color: primaryColor,
                 }}
               >
@@ -152,7 +152,7 @@ export default function SettingsFolderSection({
               data-library-prompt-tab
               className="rounded-full px-3 py-1 text-[12px] font-semibold"
               style={{
-                backgroundColor: hexToRgba(primaryColor, 0.18),
+                backgroundColor: `color-mix(in srgb, ${primaryColor} 18%, transparent)`,
                 color: primaryColor,
               }}
             >

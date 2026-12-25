@@ -5,8 +5,7 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import CrossfadeImage from './CrossfadeImage'
 import { useCoverStore } from '../stores/coverStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
-import { getOnPrimary } from '../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { APP_CONFIG } from '../config'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
 import { Heart, Eye, EyeOff, ListMusic, Plus, MicVocal } from 'lucide-react'
@@ -54,7 +53,7 @@ export default function PlayerBar({
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const openSongMenu = useSongMenuStore((s) => s.open)
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
   const songDuration = duration > 0 ? duration : (currentSong?.duration ?? 0)
 
@@ -214,7 +213,7 @@ export default function PlayerBar({
                 <span aria-hidden="true" className="hit-proxy [--hit-expand:4px]" />
                 <Heart
                   size={18}
-                  fill={isLiked ? primaryColor : 'none'}
+                  fill={isLiked ? 'currentColor' : 'none'}
                   style={{ color: isLiked ? primaryColor : APP_CONFIG.theme.iconInactive }}
                 />
               </button>

@@ -7,6 +7,7 @@ import { applyPerformanceClass } from './utils/performance'
 import { installGlobalErrorReporting } from './utils/diagnostics'
 import { initDomTranslation } from './i18n/domTranslator'
 import { applyInitialThemeAndShell } from './utils/themeBootstrap'
+import { applyInitialUiScale } from './utils/uiScaleBootstrap'
 
 // 在首帧渲染前挂平台 class（Windows 字体 / 滚动条 / mini 模式背景适配）与低性能设备降载 class
 applyPlatformClass()
@@ -40,9 +41,14 @@ if (isMiniPopup) {
     ReactDOM.createRoot(root).render(<MiniPopupView />)
   })
 } else {
-  ReactDOM.createRoot(root).render(
-    <React.StrictMode>
-      <App />
-    </React.StrictMode>
-  )
+  // 非默认 UI 缩放要在首帧绘制前应用，否则会先按 1.0× 绘制再跳变；
+  // 等待 setZoom 落定（失败不阻塞）后再挂载 React。
+  void (async () => {
+    await applyInitialUiScale()
+    ReactDOM.createRoot(root).render(
+      <React.StrictMode>
+        <App />
+      </React.StrictMode>
+    )
+  })()
 }

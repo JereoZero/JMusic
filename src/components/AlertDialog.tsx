@@ -3,8 +3,7 @@ import { AlertTriangle } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { useDialogStore } from '../stores/dialogStore'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
-import { getOnPrimary } from '../config/themes'
+import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { isEditableElement, isImeComposing } from '../utils/keyboard'
 
@@ -31,7 +30,7 @@ function getFocusableElements(dialog: HTMLElement | null): HTMLElement[] {
  */
 export default function AlertDialog() {
   const { open, options, resolve } = useDialogStore()
-  const primaryColor = useThemeStore(selectPrimaryColor)
+  const primaryColor = PRIMARY_COLOR_CSS_VAR
   const isDanger = options?.variant === 'danger'
   const accent = isDanger ? '#dc2626' : primaryColor
   const dialogRef = useRef<HTMLDivElement>(null)
