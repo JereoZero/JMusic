@@ -1,16 +1,23 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+const { toastWarning } = vi.hoisted(() => ({ toastWarning: vi.fn() }))
+vi.mock('sonner', () => ({ toast: { warning: toastWarning } }))
+
 import {
   readStorageString,
   writeStorageString,
   readStorageJSON,
   writeStorageJSON,
   removeStorageItem,
+  resetStorageFailureNotificationForTests,
 } from '../storage'
 
 describe('storage helper（#189）', () => {
   beforeEach(() => {
     window.localStorage.clear()
     window.sessionStorage.clear()
+    toastWarning.mockClear()
+    resetStorageFailureNotificationForTests()
   })
 
   afterEach(() => {
@@ -69,11 +76,48 @@ describe('storage helper（#189）', () => {
     })
 
     try {
-      expect(() => writeStorageString('local', 'k', 'v')).not.toThrow()
+      expect(writeStorageString('local', 'k', 'v')).toBe(false)
       expect(readStorageString('local', 'k')).toBeNull()
-      expect(() => writeStorageJSON('local', 'j', { a: 1 })).not.toThrow()
+      expect(writeStorageJSON('local', 'j', { a: 1 })).toBe(false)
       expect(readStorageJSON<unknown>('local', 'j', null)).toBeNull()
       expect(() => removeStorageItem('local', 'k')).not.toThrow()
+    } finally {
+      Object.defineProperty(window, 'localStorage', descriptor)
+    }
+  })
+
+  it('写入成功返回 true', () => {
+    expect(writeStorageString('local', 'k', 'v')).toBe(true)
+    expect(writeStorageJSON('local', 'j', { a: 1 })).toBe(true)
+  })
+
+  it('JSON 不可序列化时返回 false、不写入并提示', () => {
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+
+    expect(writeStorageJSON('local', 'bad', circular)).toBe(false)
+    expect(readStorageString('local', 'bad')).toBeNull()
+    expect(writeStorageJSON('local', 'undef', undefined)).toBe(false)
+    expect(readStorageString('local', 'undef')).toBeNull()
+    expect(toastWarning).toHaveBeenCalledTimes(1)
+    expect(toastWarning.mock.calls[0][1]).toMatchObject({ id: 'storage-write-failure' })
+  })
+
+  it('连续写入失败时限流提示，避免设置页/拖动触发提示风暴', () => {
+    const broken = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+      removeItem: () => {},
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage')!
+    Object.defineProperty(window, 'localStorage', { value: broken, configurable: true })
+    try {
+      expect(writeStorageJSON('local', 'a', 1)).toBe(false)
+      expect(writeStorageJSON('local', 'b', 2)).toBe(false)
+      expect(writeStorageString('local', 'c', 'x')).toBe(false)
+      expect(toastWarning).toHaveBeenCalledTimes(1)
     } finally {
       Object.defineProperty(window, 'localStorage', descriptor)
     }

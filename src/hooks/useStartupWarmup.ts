@@ -96,16 +96,18 @@ export function useStartupWarmup() {
       }
 
       // 常用视图 / 冷门视图与弹层并行预热，用户启动后马上切页也不再等 chunk；
-      // 封面预取独立延后，不与视图切换抢 IPC / 解码 / 布局资源。
+      // 封面预取等常用视图 chunk 真正加载完成后再延后启动，避免 chunk 下载慢于固定
+      // 延迟时与封面 IO 抢 IPC / 解码 / 布局资源（#178 / #258 / S5-09）。
       schedule(() => {
-        void loadParallel(IDLE_COMMON_PREFETCH_LOADERS)
+        void loadParallel(IDLE_COMMON_PREFETCH_LOADERS).then(() => {
+          if (cancelled) return
+          schedule(prefetchCoverBatch, WARMUP_TIMING.coverStartDelay)
+        })
       }, WARMUP_TIMING.commonStartDelay)
 
       schedule(() => {
         void loadParallel(IDLE_COLD_PREFETCH_LOADERS)
       }, WARMUP_TIMING.coldStartDelay)
-
-      schedule(prefetchCoverBatch, WARMUP_TIMING.coverStartDelay)
     }
 
     schedule(() => void runPriorityWarmup(), WARMUP_TIMING.priorityStartDelay)

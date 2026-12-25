@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invokeRaw } from '../core'
 import type { Song } from '../../types'
 
 export type { Song }
@@ -31,27 +31,81 @@ export interface LyricSource {
 /**
  * 统一的 invoke 封装：自动处理 ApiResponse 的 success 校验和错误抛出。
  * 消除各模块中重复的 `if (!response.success) throw new Error(response.error)` 模式。
- * 内置 15 秒超时，防止后端卡住时前端永久等待。长耗时操作可传入更大 timeout。
+ *
+ * 超时策略区分读写（#209）：
+ * - 读命令：默认 15 秒超时（长耗时读操作可传更大 timeout）。
+ * - 写命令：默认不设前端超时，等待后端真实完成/失败，避免前端先拒绝而本地回滚、
+ *   后端继续提交造成状态分叉；只有显式传入 timeoutMs 时才兜底超时，且抛出的
+ *   `InvokeTimeoutError.outcomeUnknown = true` 提示调用方结果可能已提交。
  */
-const DEFAULT_INVOKE_TIMEOUT_MS = 15_000
+export const DEFAULT_INVOKE_TIMEOUT_MS = 15_000
+
+export interface InvokeApiOptions {
+  /** 未传时：读命令用 DEFAULT_INVOKE_TIMEOUT_MS，写命令不设前端超时 */
+  timeoutMs?: number
+  /** 命令语义：读（默认）或写（不设默认超时） */
+  mode?: 'read' | 'write'
+}
+
+export class InvokeTimeoutError extends Error {
+  readonly command: string
+  readonly timeoutMs: number
+  readonly mode: 'read' | 'write'
+  /** 写命令超时时，后端可能已经完成提交，调用方应重新拉取真源而不是直接回滚 */
+  readonly outcomeUnknown: boolean
+
+  constructor(command: string, timeoutMs: number, mode: 'read' | 'write') {
+    super(
+      mode === 'write'
+        ? `操作超时（结果可能已提交，请刷新确认）: ${command} (${timeoutMs / 1000}s)`
+        : `操作超时: ${command} (${timeoutMs / 1000}s)`
+    )
+    this.name = 'InvokeTimeoutError'
+    this.command = command
+    this.timeoutMs = timeoutMs
+    this.mode = mode
+    this.outcomeUnknown = mode === 'write'
+  }
+}
+
+function normalizeInvokeOptions(timeoutOrOptions?: number | InvokeApiOptions): {
+  timeoutMs: number | undefined
+  mode: 'read' | 'write'
+} {
+  if (typeof timeoutOrOptions === 'number') {
+    return { timeoutMs: timeoutOrOptions, mode: 'read' }
+  }
+  return {
+    timeoutMs: timeoutOrOptions?.timeoutMs,
+    mode: timeoutOrOptions?.mode ?? 'read',
+  }
+}
 
 export async function invokeApi<T>(
   cmd: string,
   args?: Record<string, unknown>,
-  timeoutMs: number = DEFAULT_INVOKE_TIMEOUT_MS
+  timeoutOrOptions?: number | InvokeApiOptions
 ): Promise<T> {
+  const { timeoutMs, mode } = normalizeInvokeOptions(timeoutOrOptions)
+  // 写命令默认不设前端超时：等待后端真实结果，避免“前端已回滚、后端已提交”
+  const effectiveTimeout = timeoutMs ?? (mode === 'read' ? DEFAULT_INVOKE_TIMEOUT_MS : undefined)
+
   // 保存 timer id，Promise resolve 后 clearTimeout 清理，避免每次成功调用残留定时器
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const response = await Promise.race([
-      invoke<ApiResponse<T>>(cmd, args),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`操作超时: ${cmd} (${timeoutMs / 1000}s)`)),
-          timeoutMs
-        )
-      }),
-    ])
+    const request = invokeRaw<ApiResponse<T>>(cmd, args)
+    const response =
+      effectiveTimeout === undefined
+        ? await request
+        : await Promise.race([
+            request,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new InvokeTimeoutError(cmd, effectiveTimeout, mode)),
+                effectiveTimeout
+              )
+            }),
+          ])
     if (!response.success) {
       throw new Error(response.error || `操作失败: ${cmd} 返回未知错误`)
     }
@@ -62,4 +116,13 @@ export async function invokeApi<T>(
   } finally {
     if (timer) clearTimeout(timer)
   }
+}
+
+/** 写命令入口：默认等待后端完成（不设前端超时）；传入 timeoutMs 时超时会标记 outcomeUnknown */
+export function invokeWriteApi<T>(
+  cmd: string,
+  args?: Record<string, unknown>,
+  timeoutMs?: number
+): Promise<T> {
+  return invokeApi<T>(cmd, args, { mode: 'write', timeoutMs })
 }

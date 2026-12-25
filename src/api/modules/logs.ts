@@ -1,4 +1,4 @@
-import { invokeApi } from './types'
+import { invokeApi, invokeWriteApi } from './types'
 import type { AppLog, PlayHistory, LyricSource } from './types'
 
 // 日志
@@ -7,7 +7,7 @@ export async function getLogs(level?: string, limit?: number): Promise<AppLog[]>
 }
 
 export async function clearLogs(): Promise<number> {
-  return (await invokeApi<number>('clear_logs')) ?? 0
+  return (await invokeWriteApi<number>('clear_logs')) ?? 0
 }
 
 export async function getLogsAsText(): Promise<string> {
@@ -16,7 +16,7 @@ export async function getLogsAsText(): Promise<string> {
 
 /** 前端主动上报日志（写内存 + 持久化文件） */
 export async function logFrontend(level: string, message: string, detail?: string): Promise<void> {
-  await invokeApi<void>('log_frontend', { level, message, detail })
+  await invokeWriteApi<void>('log_frontend', { level, message, detail })
 }
 
 /** 持久化日志文件路径（未启用时为空字符串） */
@@ -26,7 +26,7 @@ export async function getLogFilePath(): Promise<string> {
 
 /** 导出诊断信息（日志 + 失败操作 + 崩溃报告）到桌面，返回文件路径 */
 export async function exportDiagnostics(operationLogs: string[]): Promise<string> {
-  return (await invokeApi<string>('export_diagnostics', { operationLogs }, 20_000)) ?? ''
+  return (await invokeWriteApi<string>('export_diagnostics', { operationLogs }, 20_000)) ?? ''
 }
 
 // 播放历史
@@ -35,7 +35,7 @@ export async function addPlayHistory(
   duration: number,
   completed: boolean
 ): Promise<void> {
-  await invokeApi<void>('add_play_history', { path, duration, completed })
+  await invokeWriteApi<void>('add_play_history', { path, duration, completed })
 }
 
 export async function getPlayHistory(limit?: number): Promise<PlayHistory[]> {
@@ -43,7 +43,7 @@ export async function getPlayHistory(limit?: number): Promise<PlayHistory[]> {
 }
 
 export async function clearPlayHistory(): Promise<void> {
-  await invokeApi<void>('clear_play_history')
+  await invokeWriteApi<void>('clear_play_history')
 }
 
 /** 一次性获取每首歌最近播放时间（path -> UNIX 毫秒） */

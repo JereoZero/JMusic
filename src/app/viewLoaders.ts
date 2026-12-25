@@ -83,7 +83,7 @@ export const WARMUP_TIMING = {
   commonStartDelay: 40,
   /** 冷门视图 / 弹层在首批完成后并行预热的启动延迟 */
   coldStartDelay: 200,
-  /** 封面首屏预取（等视图 chunk 预热之后再开始，避免抢占切页资源） */
+  /** 常用视图 chunk 加载完成后的延迟，再启动封面首屏预取，避免抢占切页资源（S5-09） */
   coverStartDelay: 700,
   /** 封面首屏预取：每批路径数 */
   coverBatchSize: 15,

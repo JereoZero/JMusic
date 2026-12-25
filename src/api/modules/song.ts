@@ -1,4 +1,4 @@
-import { invokeApi } from './types'
+import { invokeApi, invokeWriteApi } from './types'
 import type { ScanFolderResult, RefreshSummary, SongFileInfo, DropImportResult } from './types'
 import type { Song } from '../../types'
 
@@ -14,7 +14,7 @@ export async function getLastPlayedSong(): Promise<Song | null> {
 export async function scanFolder(path: string): Promise<ScanFolderResult> {
   // 扫描可能耗时较长（大音乐库 / NAS），且会与启动扫描串行排队；
   // 30 分钟超时只用于兜底，正常进度通过 scan_progress 事件反馈。
-  return await invokeApi<ScanFolderResult>('scan_folder', { path }, 1_800_000)
+  return await invokeWriteApi<ScanFolderResult>('scan_folder', { path }, 1_800_000)
 }
 
 /**
@@ -25,12 +25,12 @@ export async function refreshSongsMetadata(paths: string[]): Promise<RefreshSumm
   if (paths.length === 0) {
     return { requested: 0, refreshed: 0, failed: 0, covers: 0, lyrics: 0 }
   }
-  return await invokeApi<RefreshSummary>('refresh_songs_metadata', { paths }, 600_000)
+  return await invokeWriteApi<RefreshSummary>('refresh_songs_metadata', { paths }, 600_000)
 }
 
 /** 取消正在进行的扫描（协作式取消，scan_folder 会以「Scan cancelled」结束） */
 export async function cancelScan(): Promise<void> {
-  await invokeApi<void>('cancel_scan')
+  await invokeWriteApi<void>('cancel_scan')
 }
 
 /**
@@ -129,7 +129,7 @@ export async function getArtistCovers(): Promise<Record<string, string>> {
 
 /** 设置 / 重置歌手头像封面：传该歌手的一首歌曲路径；传 null 恢复默认头像 */
 export async function setArtistCover(artistKey: string, songPath: string | null): Promise<void> {
-  await invokeApi<void>('set_artist_cover', { artistKey, songPath })
+  await invokeWriteApi<void>('set_artist_cover', { artistKey, songPath })
 }
 
 // ==================== 歌曲文件工具 / 拖入导入 ====================
@@ -141,7 +141,7 @@ export async function getSongFileInfo(path: string): Promise<SongFileInfo> {
 
 /** 在访达 / 资源管理器中选中并显示歌曲文件 */
 export async function revealSongInFolder(path: string): Promise<void> {
-  await invokeApi<void>('reveal_song_in_folder', { path })
+  await invokeWriteApi<void>('reveal_song_in_folder', { path })
 }
 
 /**
@@ -149,5 +149,5 @@ export async function revealSongInFolder(path: string): Promise<void> {
  * 位于主目录之外的歌曲会自动把歌曲所在目录添加为副文件夹后扫描。
  */
 export async function importDroppedPaths(paths: string[]): Promise<DropImportResult> {
-  return await invokeApi<DropImportResult>('import_dropped_paths', { paths }, 1_800_000)
+  return await invokeWriteApi<DropImportResult>('import_dropped_paths', { paths }, 1_800_000)
 }

@@ -10,6 +10,7 @@ vi.mock('../../api', () => ({
     addSongsToPlaylist: vi.fn(),
     removeSongsFromPlaylist: vi.fn(),
     removeSongFromPlaylist: vi.fn(),
+    reorderPlaylists: vi.fn(),
   },
 }))
 
@@ -126,5 +127,80 @@ describe('playlistStore 分片批量一致性（#208）', () => {
     expect(usePlaylistStore.getState().songsVersion).toBe(before)
     expect(vi.mocked(api.getPlaylists)).not.toHaveBeenCalled()
     expect(unhideSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('playlistStore 歌单排序并发保护（#233）', () => {
+  const mkPlaylists = (ids: string[]) =>
+    ids.map((id) => ({ id, name: id, song_count: 0, cover_path: null }))
+  const idsOf = () => usePlaylistStore.getState().playlists.map((p) => p.id)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(api.reorderPlaylists).mockReset()
+    usePlaylistStore.setState({ playlists: mkPlaylists(['p1', 'p2', 'p3']) as never })
+  })
+
+  it('慢请求 A 失败时 B 已成功：不回滚覆盖 B 的新顺序，且写请求按调用顺序串行提交', async () => {
+    let rejectA!: (error: Error) => void
+    const reorderMock = vi.mocked(api.reorderPlaylists)
+    reorderMock
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectA = reject
+          })
+      )
+      .mockResolvedValueOnce(undefined)
+
+    const callA = usePlaylistStore.getState().reorderPlaylists(['p2', 'p1', 'p3'])
+    const callB = usePlaylistStore.getState().reorderPlaylists(['p3', 'p1', 'p2'])
+
+    // 乐观更新立即采用最新一次拖拽顺序；B 的写请求要等 A 结束后才提交
+    expect(idsOf()).toEqual(['p3', 'p1', 'p2'])
+    expect(reorderMock).toHaveBeenCalledTimes(1)
+    expect(reorderMock).toHaveBeenNthCalledWith(1, ['p2', 'p1', 'p3'])
+
+    rejectA(new Error('A slow fail'))
+    await expect(callA).rejects.toThrow('A slow fail')
+    await expect(callB).resolves.toBeUndefined()
+
+    expect(reorderMock).toHaveBeenCalledTimes(2)
+    expect(reorderMock).toHaveBeenNthCalledWith(2, ['p3', 'p1', 'p2'])
+    expect(idsOf()).toEqual(['p3', 'p1', 'p2'])
+  })
+
+  it('A、B 都失败：最新请求回滚到批开始前的初始顺序，而非已失败的 A 快照', async () => {
+    const reorderMock = vi.mocked(api.reorderPlaylists)
+    reorderMock
+      .mockRejectedValueOnce(new Error('A fail'))
+      .mockRejectedValueOnce(new Error('B fail'))
+
+    const callA = usePlaylistStore.getState().reorderPlaylists(['p2', 'p1', 'p3'])
+    const callB = usePlaylistStore.getState().reorderPlaylists(['p3', 'p1', 'p2'])
+
+    await expect(callA).rejects.toThrow('A fail')
+    await expect(callB).rejects.toThrow('B fail')
+    expect(idsOf()).toEqual(['p1', 'p2', 'p3'])
+  })
+
+  it('A 成功、B 失败：最新请求回滚到 A 已确认的顺序', async () => {
+    const reorderMock = vi.mocked(api.reorderPlaylists)
+    reorderMock.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('B fail'))
+
+    const callA = usePlaylistStore.getState().reorderPlaylists(['p2', 'p1', 'p3'])
+    const callB = usePlaylistStore.getState().reorderPlaylists(['p3', 'p1', 'p2'])
+
+    await expect(callA).resolves.toBeUndefined()
+    await expect(callB).rejects.toThrow('B fail')
+    expect(idsOf()).toEqual(['p2', 'p1', 'p3'])
+  })
+
+  it('单次失败回滚到原顺序', async () => {
+    vi.mocked(api.reorderPlaylists).mockRejectedValueOnce(new Error('fail'))
+    await expect(usePlaylistStore.getState().reorderPlaylists(['p3', 'p2', 'p1'])).rejects.toThrow(
+      'fail'
+    )
+    expect(idsOf()).toEqual(['p1', 'p2', 'p3'])
   })
 })

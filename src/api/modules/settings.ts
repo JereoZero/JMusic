@@ -1,7 +1,7 @@
-import { invokeApi } from './types'
+import { invokeApi, invokeWriteApi } from './types'
 
 export async function setSetting(key: string, value: string): Promise<void> {
-  await invokeApi<void>('set_setting', { key, value })
+  await invokeWriteApi<void>('set_setting', { key, value })
 }
 
 export async function selectFolder(): Promise<string | null> {
@@ -13,11 +13,11 @@ export async function getPrimaryMusicFolder(): Promise<string> {
 }
 
 export async function addSecondaryFolder(targetPath: string): Promise<string> {
-  return await invokeApi<string>('add_secondary_folder', { targetPath })
+  return await invokeWriteApi<string>('add_secondary_folder', { targetPath })
 }
 
 export async function removeSecondaryFolder(linkName: string): Promise<void> {
-  await invokeApi<void>('remove_secondary_folder', { linkName })
+  await invokeWriteApi<void>('remove_secondary_folder', { linkName })
 }
 
 export async function getSecondaryFolders(): Promise<Array<{ name: string; target: string }>> {
