@@ -10,18 +10,22 @@ import type { Song } from '../types'
 import { APP_CONFIG } from '../config'
 import { playHistoryToSong } from '../utils/adapters'
 import { searchByQuery } from '../utils/searchService'
+import {
+  getCachedPlayHistory,
+  getPlayHistoryCacheRevision,
+  writePlayHistoryCache,
+} from '../utils/playHistoryCache'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useSongSort, useDebouncedValue, usePersistedSearch } from '../hooks'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { handleError } from '../utils/errorHandler'
 
-// 播放历史缓存：切走再切回时先用上次结果渲染，后台静默刷新，避免每次挂载都闪骨架/加载态
-let cachedPlayHistory: PlayHistory[] | null = null
-
 export default function HistoryView() {
-  const [playHistory, setPlayHistory] = useState<PlayHistory[]>(() => cachedPlayHistory ?? [])
-  const [isLoading, setIsLoading] = useState(() => cachedPlayHistory === null)
+  // 播放历史缓存：切走再切回时先用上次结果渲染，后台静默刷新，避免每次挂载都闪骨架/加载态
+  const [initialCachedHistory] = useState<PlayHistory[] | null>(() => getCachedPlayHistory())
+  const [playHistory, setPlayHistory] = useState<PlayHistory[]>(() => initialCachedHistory ?? [])
+  const [isLoading, setIsLoading] = useState(() => initialCachedHistory === null)
   const [searchInput, setSearchInput] = usePersistedSearch('history')
   const searchQuery = useDebouncedValue(searchInput, 300)
   const loadOpIdRef = useRef(0)
@@ -56,12 +60,19 @@ export default function HistoryView() {
   const loadPlayHistory = useCallback(async () => {
     const opId = ++loadOpIdRef.current
     // 已有缓存时静默刷新，不再重复进入骨架态
-    if (cachedPlayHistory === null) setIsLoading(true)
+    if (getCachedPlayHistory() === null) setIsLoading(true)
     try {
-      const data = await api.getPlayHistory(APP_CONFIG.ui.historyFetchLimit)
-      if (opId !== loadOpIdRef.current) return
-      cachedPlayHistory = data
-      setPlayHistory(data)
+      while (opId === loadOpIdRef.current) {
+        const cacheRevision = getPlayHistoryCacheRevision()
+        const data = await api.getPlayHistory(APP_CONFIG.ui.historyFetchLimit)
+        if (opId !== loadOpIdRef.current) return
+        if (writePlayHistoryCache(data, cacheRevision)) {
+          setPlayHistory(data)
+          return
+        }
+        // 请求期间缓存被清空/恢复备份重置：丢弃旧响应，按新代际重新拉取
+        setIsLoading(true)
+      }
     } catch (error) {
       if (opId !== loadOpIdRef.current) return
       handleError(error, '加载播放历史')

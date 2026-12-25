@@ -12,6 +12,7 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import { copyTextToClipboard } from '../utils/clipboard'
+import { resetPlayHistoryCache } from '../utils/playHistoryCache'
 import { handleError } from '../utils/errorHandler'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import { toast } from 'sonner'
@@ -155,6 +156,7 @@ export function useSettingsGeneral() {
     setLoading(true)
     try {
       await api.clearPlayHistory()
+      resetPlayHistoryCache()
       // 清空历史会同时清掉 play_counts，前端次数同步归零，避免本地列表残留旧次数
       await fetchPlayCounts()
       toast.success('已清空播放历史')
@@ -199,6 +201,7 @@ export function useSettingsGeneral() {
   // ==================== 播放选项 / 系统集成 / 曲库维护 ====================
 
   const refreshLibraryAfterRestore = async () => {
+    resetPlayHistoryCache()
     await Promise.all([
       fetchSongsAfterScan(),
       fetchLikedPaths(),
@@ -461,6 +464,7 @@ export function useSettingsGeneral() {
     setLoading(true)
     try {
       await api.clearPlayHistory()
+      resetPlayHistoryCache()
       await api.clearLikedSongs()
       await api.clearHiddenSongs()
       clearOperationLogs()
