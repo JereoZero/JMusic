@@ -21,6 +21,13 @@ describe('English translation dictionary', () => {
       'Agent (In development, temporarily disabled)'
     )
     expect(translateUiText('切换歌词样式 1')).toBe('Switch to lyric style 1')
+    expect(
+      translateUiText(
+        '默认每 30 分钟检查一次文件夹变化（网络盘、外置盘与机械硬盘会自动延长间隔），新增或删除音频后刷新曲库；启动和手动刷新不受影响'
+      )
+    ).toBe(
+      'Lightweight check every 30 min by default (longer intervals on external, mechanical, and network drives); refreshes the library when audio files are added or removed. Startup and manual refresh still work.'
+    )
   })
 })
 

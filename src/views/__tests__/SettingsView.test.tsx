@@ -466,6 +466,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     expect(screen.queryByRole('heading', { name: '数据管理' })).not.toBeInTheDocument()
     expect(screen.getByText('曲库维护')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        '默认每 30 分钟检查一次文件夹变化（网络盘、外置盘与机械硬盘会自动延长间隔），新增或删除音频后刷新曲库；启动和手动刷新不受影响'
+      )
+    ).toBeInTheDocument()
     expect(screen.getByText('清空所有播放记录')).toBeInTheDocument()
     expect(screen.getByText('恢复所有隐藏的歌曲')).toBeInTheDocument()
   })

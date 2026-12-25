@@ -15,11 +15,13 @@
 //!
 //! # 自适应降频（#254）
 //!
-//! 轮询间隔按曲库涉及的存储类型自适应：本地 SSD 10s、未知 30s、本地 HDD 60s、
-//! 可移动盘 120s、网络盘 300s；多个根目录（主目录 + 副文件夹目标）取最慢的一档。
+//! **全局基线为每 30 分钟（1800s）轮询一次**（不再每 10 秒全树遍历）；启动扫描与
+//! 手动「刷新/扫描曲库」始终即时可用。在此基础上按曲库涉及的存储类型自适应延长：
+//! 本地 SSD/未知 30 分钟、本地 HDD 60 分钟、可移动盘 120 分钟、网络盘 240 分钟；
+//! 多个根目录（主目录 + 副文件夹目标）取最慢的一档。
 //! 存储类型只做一次/低频分类（macOS 用 `diskutil info -plist`，Windows 用 drive type
 //! 与 seek penalty IOCTL），不参与轮询；根路径离线或指纹超时时按当前档位等待，
-//! 不再每 10s 触碰不可达路径。变化后 debounce 1.5s 再调用
+//! 不反复触碰不可达路径。变化后 debounce 1.5s 再调用
 //! [`scanner::scan_and_persist`]，复用扫描单飞锁、`scan_complete` 事件与前端自动
 //! 刷新逻辑。
 
@@ -36,20 +38,20 @@ use tokio::sync::Notify;
 use tracing::{debug, info, warn};
 use walkdir::WalkDir;
 
-/// 本地 SSD 的基准轮询间隔（保持历史常量名/语义）。
-pub const POLL_INTERVAL: Duration = Duration::from_secs(10);
-/// 无法识别存储类型时的保守轮询间隔。
-pub const UNKNOWN_POLL_INTERVAL: Duration = Duration::from_secs(30);
-/// 机械硬盘（HDD）轮询间隔。
-pub const HDD_POLL_INTERVAL: Duration = Duration::from_secs(60);
+/// 全局基线轮询间隔：本地 SSD（保持历史常量名；默认从每 10 秒改为每 30 分钟）。
+pub const POLL_INTERVAL: Duration = Duration::from_secs(1800);
+/// 无法识别存储类型时回落到全局基线。
+pub const UNKNOWN_POLL_INTERVAL: Duration = Duration::from_secs(1800);
+/// 机械硬盘（HDD）轮询间隔：在全局基线之上翻倍。
+pub const HDD_POLL_INTERVAL: Duration = Duration::from_secs(3600);
 /// 可移动盘（外置盘/U 盘/移动硬盘）轮询间隔。
-pub const REMOVABLE_POLL_INTERVAL: Duration = Duration::from_secs(120);
+pub const REMOVABLE_POLL_INTERVAL: Duration = Duration::from_secs(7200);
 /// 网络盘（SMB/AFP/NFS/WebDAV 等）轮询间隔。
-pub const NETWORK_POLL_INTERVAL: Duration = Duration::from_secs(300);
+pub const NETWORK_POLL_INTERVAL: Duration = Duration::from_secs(14400);
 pub const DEBOUNCE_DELAY: Duration = Duration::from_millis(1500);
 const PRIMARY_SETTING_KEY: &str = "folder_watch";
 /// 已成功分类后的重新分类周期（防止换盘/挂载类型变化永久生效）。
-const STORAGE_RECLASSIFY_TTL: Duration = Duration::from_secs(300);
+const STORAGE_RECLASSIFY_TTL: Duration = Duration::from_secs(6 * 3600);
 
 /// 曲库根目录的存储类型（按轮询优先级从快到慢排列，`Ord` 可直接取最慢档）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -122,7 +124,7 @@ fn library_storage_roots(primary: &Path, secondary_targets: &[PathBuf]) -> Vec<P
 }
 
 /// 分类主目录与副文件夹目标目录：任意一个根不可达都会标记 `all_reachable = false`
-/// 并按 `Unknown` 计入（至少 30s 轮询，离线路径不被每 10s 触碰）。
+/// 并按 `Unknown` 计入（至少全局基线 30 分钟轮询，离线路径不被反复触碰）。
 pub fn classify_library_storage(primary: &Path, secondary_targets: &[PathBuf]) -> StorageProfile {
     let mut all_reachable = true;
     let classes = library_storage_roots(primary, secondary_targets)
@@ -515,7 +517,7 @@ fn storage_cache_needs_refresh(
     let ttl = if cache.profile.all_reachable && cache.profile.class != StorageClass::Unknown {
         STORAGE_RECLASSIFY_TTL
     } else {
-        // 不可达/未识别时低频重试分类，挂载恢复/卷变慢能及时升级到正确档位
+        // 不可达/未识别时在下一次轮询重试分类，挂载恢复/卷变慢能升级到正确档位
         StorageClass::Unknown.poll_interval()
     };
     now.saturating_duration_since(cache.checked_at) >= ttl
@@ -806,13 +808,19 @@ mod tests {
         );
         assert_eq!(StorageClass::Network.poll_interval(), NETWORK_POLL_INTERVAL);
 
-        assert!(POLL_INTERVAL < UNKNOWN_POLL_INTERVAL);
+        assert_eq!(
+            POLL_INTERVAL,
+            Duration::from_secs(30 * 60),
+            "全局基线必须是每 30 分钟，不再保留默认每 10 秒轮询"
+        );
+        assert!(UNKNOWN_POLL_INTERVAL >= POLL_INTERVAL);
+        assert!(HDD_POLL_INTERVAL > POLL_INTERVAL);
         assert!(UNKNOWN_POLL_INTERVAL < HDD_POLL_INTERVAL);
         assert!(HDD_POLL_INTERVAL < REMOVABLE_POLL_INTERVAL);
         assert!(REMOVABLE_POLL_INTERVAL < NETWORK_POLL_INTERVAL);
         assert!(
-            NETWORK_POLL_INTERVAL >= POLL_INTERVAL * 30,
-            "网络盘轮询应至少降频 30 倍，避免每 10s 全树 WalkDir/stat"
+            NETWORK_POLL_INTERVAL >= POLL_INTERVAL * 4,
+            "网络盘在 30 分钟基线上继续降频，避免定时全树 WalkDir/stat"
         );
 
         assert_eq!(
@@ -856,7 +864,7 @@ mod tests {
                 class: StorageClass::Network,
                 all_reachable: false
             },
-            "离线网络盘重新分类失败时不能从 300s 降级到 30s"
+            "离线网络盘重新分类失败时不能从 240 分钟降级回 30 分钟基线"
         );
 
         let reachable_ssd = StorageProfile {
@@ -872,7 +880,7 @@ mod tests {
         assert_eq!(
             preserve_previous_on_unreachable(None, unreachable_unknown),
             unreachable_unknown,
-            "首次分类不可达且无历史档位时保持 Unknown（30s）"
+            "首次分类不可达且无历史档位时保持 Unknown（30 分钟基线）"
         );
     }
 
@@ -886,7 +894,7 @@ mod tests {
                 class: StorageClass::LocalSsd,
                 all_reachable: true,
             },
-            checked_at: now - Duration::from_secs(299),
+            checked_at: now - Duration::from_secs(6 * 3600 - 1),
         };
         assert!(!storage_cache_needs_refresh(
             &Some(reachable.clone()),
@@ -899,7 +907,7 @@ mod tests {
             now
         ));
         let mut expired = reachable.clone();
-        expired.checked_at = now - Duration::from_secs(301);
+        expired.checked_at = now - Duration::from_secs(6 * 3600 + 1);
         assert!(storage_cache_needs_refresh(&Some(expired), &roots, now));
 
         let unreachable = StorageCache {
@@ -908,11 +916,11 @@ mod tests {
                 class: StorageClass::Network,
                 all_reachable: false,
             },
-            checked_at: now - Duration::from_secs(31),
+            checked_at: now - Duration::from_secs(30 * 60 + 1),
         };
         assert!(
             storage_cache_needs_refresh(&Some(unreachable), &roots, now),
-            "不可达时按 Unknown 档位（30s）低频重试分类，挂载恢复后可升级"
+            "不可达时在下一次轮询（30 分钟基线）重试分类，挂载恢复后可升级"
         );
         assert!(storage_cache_needs_refresh(&None, &roots, now));
     }
