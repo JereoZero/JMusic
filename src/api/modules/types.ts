@@ -28,6 +28,12 @@ export interface LyricSource {
   content: string
 }
 
+/** 封面原图磁盘缓存占用（后端 CoverCacheStats，camelCase 序列化） */
+export interface CoverCacheStats {
+  fileCount: number
+  totalBytes: number
+}
+
 /**
  * 统一的 invoke 封装：自动处理 ApiResponse 的 success 校验和错误抛出。
  * 消除各模块中重复的 `if (!response.success) throw new Error(response.error)` 模式。

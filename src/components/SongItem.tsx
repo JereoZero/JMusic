@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo } from 'react'
+import { coverDataUrl } from '../utils/coverImage'
 import { Heart, Eye, EyeOff, AlertCircle, Play, Check, X, Plus } from 'lucide-react'
 import type { Song } from '../types'
 import { formatDuration } from '../utils/format'
@@ -259,7 +260,7 @@ const SongItem = memo(function SongItem({
         <div className="relative w-10 h-10 rounded-[12px] flex-shrink-0 overflow-hidden bg-white/5 border border-white/10 transition-colors duration-150 group-hover:border-white/25">
           {cover ? (
             <img
-              src={`data:image/jpeg;base64,${cover}`}
+              src={coverDataUrl(cover) ?? ''}
               alt={song.title}
               decoding="async"
               className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"

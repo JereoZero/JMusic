@@ -2505,6 +2505,7 @@ dependencies = [
  "encoding_rs",
  "image",
  "kira",
+ "libc",
  "lofty",
  "md5",
  "ncm2mp3-core",

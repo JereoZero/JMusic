@@ -1,4 +1,5 @@
 import { memo, useEffect, useState } from 'react'
+import { coverDataUrl } from '../../utils/coverImage'
 import { Check, ListMusic, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import api from '../../api'
@@ -23,7 +24,7 @@ const CoverThumb = memo(function CoverThumb({ path }: { path: string }) {
     >
       {cover ? (
         <img
-          src={`data:image/jpeg;base64,${cover}`}
+          src={coverDataUrl(cover) ?? ''}
           alt=""
           draggable={false}
           className="w-full h-full object-cover"

@@ -276,6 +276,7 @@ fn main() {
             commands::get_song_cover_rail,
             commands::get_song_cover_xlarge,
             commands::get_song_covers_batch,
+            commands::get_cover_cache_stats,
             commands::get_artist_avatar,
             commands::get_artist_covers,
             commands::set_artist_cover,

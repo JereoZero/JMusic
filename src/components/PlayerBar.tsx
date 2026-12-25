@@ -1,4 +1,5 @@
 import { useCallback, lazy, Suspense } from 'react'
+import { coverDataUrl } from '../utils/coverImage'
 import type { MouseEvent } from 'react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -136,7 +137,7 @@ export default function PlayerBar({
               >
                 {cover ? (
                   <CrossfadeImage
-                    src={`data:image/jpeg;base64,${cover}`}
+                    src={coverDataUrl(cover) ?? ''}
                     alt={currentSong?.title || ''}
                     className="absolute inset-0 w-full h-full object-cover"
                     draggable={false}

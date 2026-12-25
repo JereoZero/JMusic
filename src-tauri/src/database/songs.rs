@@ -176,6 +176,16 @@ impl Database {
         Ok(rows)
     }
 
+    /// 读取所有已落盘的 `file:` 封面 token 及其歌曲路径（供旧命名 token 迁移使用）。
+    pub async fn get_file_cover_rows(&self) -> Result<Vec<(String, String)>, DatabaseError> {
+        let rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT path, cover FROM songs WHERE cover LIKE 'file:%'",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
     /// 当前库中所有已落盘的封面 token（供孤儿封面清理使用）。
     pub async fn get_all_cover_tokens(&self) -> Result<Vec<String>, DatabaseError> {
         let tokens =

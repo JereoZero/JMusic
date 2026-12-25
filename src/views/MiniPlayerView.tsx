@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { coverDataUrl } from '../utils/coverImage'
 import { Disc3, Heart, Maximize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -349,7 +350,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         >
           {cover ? (
             <CrossfadeImage
-              src={`data:image/jpeg;base64,${cover}`}
+              src={coverDataUrl(cover) ?? ''}
               alt={title}
               className="absolute inset-0 h-full w-full object-cover"
               draggable={false}

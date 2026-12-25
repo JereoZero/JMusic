@@ -227,16 +227,20 @@ pub async fn scan_and_persist(
     }
 
     // 5. 回收孤儿/失效缩略图与封面文件：歌曲被移出曲库后，缓存没有任何清理
-    //    路径，会随每次库变更持续累积占用磁盘。取数失败时跳过，避免误删整个缓存。
+    //    路径，会随每次库变更持续累积占用磁盘。取数失败时跳过，避免误删整个缓存；
+    //    成功取到空列表表示曲库确实为空，此时清理函数会回收全部孤儿（不会跳过）。
     //
     //    用 get_all_song_paths（无 WHERE 过滤）而不是 get_all_song_mtimes：
     //    后者带 `WHERE file_mtime IS NOT NULL`，会把 mtime 为 NULL 的历史记录
     //    误判为「不在曲库」而删掉它们的缩略图。这里也只需 path 一列，更省。
     match db.get_all_song_paths().await {
         Ok(valid_paths) => {
+            let song_count = valid_paths.len();
             if let Err(e) = tokio::task::spawn_blocking(move || {
                 crate::thumbnail::cleanup_orphan_thumbnails(&valid_paths);
                 crate::thumbnail::enforce_thumbnail_cache_limit();
+                // 曲库规模变化后同步刷新封面预算（结合磁盘剩余空间）
+                crate::cover_store::refresh_cover_cache_budget(song_count);
             })
             .await
             {
@@ -249,7 +253,9 @@ pub async fn scan_and_persist(
     match db.get_all_cover_tokens().await {
         Ok(tokens) => {
             if let Err(e) = tokio::task::spawn_blocking(move || {
-                crate::cover_store::cleanup_orphan_covers(&tokens)
+                // cleanup_orphan_covers 内会先同步 DB 引用快照，再执行孤儿清理与预算淘汰
+                crate::cover_store::cleanup_orphan_covers(&tokens);
+                crate::cover_store::enforce_cover_cache_budget();
             })
             .await
             {

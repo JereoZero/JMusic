@@ -151,9 +151,19 @@ pub async fn get_song_cover_xlarge(
     get_cover_at_size(&db, &path, THUMBNAIL_XLARGE_SIZE).await
 }
 
+/// 获取封面原图磁盘缓存占用（文件数 / 总字节），供设置页调试面板展示。
+#[tauri::command]
+pub fn get_cover_cache_stats() -> Result<ApiResponse<crate::cover_store::CoverCacheStats>, String> {
+    match crate::cover_store::cover_cache_stats() {
+        Ok(stats) => Ok(ApiResponse::ok(stats)),
+        Err(e) => Ok(ApiResponse::err(e)),
+    }
+}
+
 /// 获取歌手头像（网易云音乐公开搜索结果，300×300 JPEG base64，带本地缓存）。
-/// 缓存目录固定在主音乐文件夹下的 `.jlocal/artist_avatars/`，与曲库数据放在一起；
-/// 未配置主音乐文件夹时沿用旧应用数据目录兜底，不影响正常显示。
+/// 缓存统一落在 `cover_cache_dir` 管理的本地数据目录 `artist_avatars/`；
+/// 主音乐文件夹仅用于定位旧版 `.jlocal/artist_avatars/` 做首次读取迁移，
+/// 未配置主音乐文件夹时仍可正常使用统一缓存目录。
 /// 失败 / 未匹配时返回 None，由前端显示歌手首字占位头像。
 #[tauri::command]
 pub async fn get_artist_avatar(
@@ -161,20 +171,16 @@ pub async fn get_artist_avatar(
     artist: String,
 ) -> Result<ApiResponse<Option<String>>, String> {
     let music_folder = match get_music_folder_and_targets(&db).await {
-        Ok((folder, _)) => std::path::PathBuf::from(folder),
+        Ok((folder, _)) => Some(std::path::PathBuf::from(folder)),
         Err(e) => {
-            tracing::debug!("artist avatar fallback cache dir (music folder unavailable): {e}");
-            match crate::paths::get_local_data_dir() {
-                Ok(dir) => dir,
-                Err(path_err) => {
-                    tracing::warn!("artist avatar cache path error: {path_err}");
-                    return Ok(ApiResponse::ok(None));
-                }
-            }
+            tracing::debug!(
+                "artist avatar legacy migration skipped (music folder unavailable): {e}"
+            );
+            None
         }
     };
     Ok(ApiResponse::ok(
-        crate::artist_avatar::get_artist_avatar(&artist, &music_folder).await,
+        crate::artist_avatar::get_artist_avatar(&artist, music_folder.as_deref()).await,
     ))
 }
 

@@ -1,10 +1,10 @@
 //! 歌手头像抓取与本地缓存。
 //!
 //! 歌手头像不再复用专辑封面：按歌手名在网易云音乐公开搜索接口里匹配同名歌手，
-//! 下载头像（300×300）并转成 JPEG 缓存到主音乐文件夹下的 `.jlocal/artist_avatars/`，
-//! 与曲库数据库放在一起，方便随音乐文件夹一起备份 / 迁移；旧版应用数据目录里的
-//! 缓存会在首次读取时按需复制过来。离线、未匹配或网络失败时返回 None，由前端显示
-//! 歌手首字渐变占位头像，不影响正常使用。
+//! 下载头像（300×300）并转成 JPEG，缓存目录统一并入 `cover_cache_dir` 管理的
+//! 本地数据目录 `artist_avatars/`（与封面原图 / 缩略图同级治理）；旧版放在主音乐
+//! 文件夹 `.jlocal/artist_avatars/` 的头像会在首次读取时按需迁移过来并删除旧副本。
+//! 离线、未匹配或网络失败时返回 None，由前端显示歌手首字渐变占位头像，不影响正常使用。
 //!
 //! 网络请求通过系统自带的 `curl` 执行（macOS / Windows 10+ / 常见 Linux 均自带），
 //! 避免为一个可选的头像功能给安装包引入整套 TLS 依赖；URL 由本模块手动 percent-encode，
@@ -220,14 +220,10 @@ async fn fetch_remote_avatar(artist: &str) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(processed))
 }
 
-/// 歌手头像缓存目录：`<主音乐文件夹>/.jlocal/artist_avatars/`。
-///
-/// 与 `music.db` 同处 `.jlocal`（隐藏目录，扫描器会跳过），这样歌手头像跟着
-/// 主音乐文件夹走，换电脑 / 迁移曲库时不会散落在系统应用数据目录里。
-pub fn artist_avatar_cache_dir(music_folder: &Path) -> PathBuf {
-    music_folder
-        .join(crate::paths::LIBRARY_DIR_NAME)
-        .join(AVATAR_CACHE_DIR_NAME)
+/// 歌手头像缓存目录：本地数据目录下的 `artist_avatars/`，由 `cover_cache_dir`
+/// 统一解析并进程内缓存（与 `covers/`、`thumbnails/` 同一治理层）。
+pub fn artist_avatar_cache_dir() -> Result<PathBuf, String> {
+    crate::cover_cache_dir::resolve_data_subdir(AVATAR_CACHE_DIR_NAME)
 }
 
 fn avatar_file_name(artist: &str) -> String {
@@ -235,28 +231,61 @@ fn avatar_file_name(artist: &str) -> String {
     format!("{hash:x}.jpg")
 }
 
-fn avatar_cache_path(music_folder: &Path, artist: &str) -> Result<PathBuf, String> {
-    let dir = artist_avatar_cache_dir(music_folder);
-    fs::create_dir_all(&dir).map_err(|e| format!("创建歌手头像缓存目录失败: {e}"))?;
-    Ok(dir.join(avatar_file_name(artist)))
+fn avatar_cache_path_in(dir: &Path, artist: &str) -> PathBuf {
+    dir.join(avatar_file_name(artist))
 }
 
-/// 旧版缓存位置（`%LOCAL_DATA_DIR%/artist_avatars/`），仅用于一次性迁移读取。
-fn legacy_avatar_cache_path(artist: &str) -> Option<PathBuf> {
-    crate::paths::get_local_data_dir().ok().map(|dir| {
-        dir.join(AVATAR_CACHE_DIR_NAME)
-            .join(avatar_file_name(artist))
-    })
+fn avatar_cache_path(artist: &str) -> Result<PathBuf, String> {
+    let dir = artist_avatar_cache_dir()?;
+    Ok(avatar_cache_path_in(&dir, artist))
+}
+
+/// 旧版缓存位置（`<主音乐文件夹>/.jlocal/artist_avatars/`），仅用于读取迁移。
+fn legacy_avatar_cache_path(music_folder: &Path, artist: &str) -> PathBuf {
+    avatar_cache_path_in(
+        &music_folder
+            .join(crate::paths::LIBRARY_DIR_NAME)
+            .join(AVATAR_CACHE_DIR_NAME),
+        artist,
+    )
+}
+
+/// 先读新缓存；未命中时尝试从旧音乐目录迁移（写新缓存并删除旧副本）。
+/// 任何 IO 失败都静默回落，让调用方继续走在线抓取或占位头像。
+fn read_cached_or_migrate_avatar(cache_path: &Path, legacy_path: Option<&Path>) -> Option<Vec<u8>> {
+    if let Ok(bytes) = fs::read(cache_path) {
+        if !bytes.is_empty() {
+            return Some(bytes);
+        }
+    }
+    let legacy_path = legacy_path?;
+    let bytes = fs::read(legacy_path).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    if let Some(parent) = cache_path.parent() {
+        if let Err(error) = fs::create_dir_all(parent) {
+            tracing::debug!("artist avatar legacy cache dir create failed: {}", error);
+            return Some(bytes);
+        }
+    }
+    if let Err(error) = fs::write(cache_path, &bytes) {
+        tracing::debug!("artist avatar legacy cache migrate failed: {}", error);
+    } else {
+        let _ = fs::remove_file(legacy_path);
+    }
+    Some(bytes)
 }
 
 /// 获取歌手头像（JPEG base64）。命中磁盘缓存直接返回；未命中时在线抓取并缓存。
+/// `music_folder` 仅用于定位旧版 `.jlocal/artist_avatars/` 做一次性迁移。
 /// 任何失败都返回 None，由前端降级为歌手首字头像。
-pub async fn get_artist_avatar(artist: &str, music_folder: &Path) -> Option<String> {
+pub async fn get_artist_avatar(artist: &str, music_folder: Option<&Path>) -> Option<String> {
     let trimmed = artist.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let cache_path = match avatar_cache_path(music_folder, trimmed) {
+    let cache_path = match avatar_cache_path(trimmed) {
         Ok(path) => path,
         Err(error) => {
             tracing::warn!("artist avatar cache path error: {}", error);
@@ -264,23 +293,9 @@ pub async fn get_artist_avatar(artist: &str, music_folder: &Path) -> Option<Stri
         }
     };
 
-    if let Ok(bytes) = fs::read(&cache_path) {
-        if !bytes.is_empty() {
-            return Some(STANDARD.encode(bytes));
-        }
-    }
-
-    // 旧版把头像存在应用数据目录；升级后首次读取时复制到音乐文件夹的缓存目录，
-    // 避免已有头像在离线时丢失（复制失败仍可先把旧头像返回给前端）。
-    if let Some(legacy_path) = legacy_avatar_cache_path(trimmed) {
-        if let Ok(bytes) = fs::read(&legacy_path) {
-            if !bytes.is_empty() {
-                if let Err(error) = fs::write(&cache_path, &bytes) {
-                    tracing::debug!("artist avatar legacy cache migrate failed: {}", error);
-                }
-                return Some(STANDARD.encode(bytes));
-            }
-        }
+    let legacy_path = music_folder.map(|folder| legacy_avatar_cache_path(folder, trimmed));
+    if let Some(bytes) = read_cached_or_migrate_avatar(&cache_path, legacy_path.as_deref()) {
+        return Some(STANDARD.encode(bytes));
     }
 
     match fetch_remote_avatar(trimmed).await {
@@ -382,21 +397,56 @@ mod tests {
     }
 
     #[test]
-    fn cache_dir_lives_inside_music_folder_jlocal() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let expected_dir = tmp.path().join(".jlocal").join("artist_avatars");
-        assert_eq!(artist_avatar_cache_dir(tmp.path()), expected_dir);
+    fn cache_dir_uses_shared_cover_cache_root() {
+        let dir = artist_avatar_cache_dir().unwrap();
+        let expected = crate::cover_cache_dir::resolve_data_subdir(AVATAR_CACHE_DIR_NAME).unwrap();
+        assert_eq!(dir, expected);
+        assert!(dir.ends_with(AVATAR_CACHE_DIR_NAME));
+        // 统一缓存目录位于本地数据目录，不再放在音乐文件夹 `.jlocal` 下
+        let local_data = crate::paths::get_local_data_dir().unwrap();
+        assert_eq!(dir, local_data.join(AVATAR_CACHE_DIR_NAME));
 
-        let path = avatar_cache_path(tmp.path(), "G.E.M. 邓紫棋").unwrap();
-        assert!(expected_dir.is_dir());
-        assert_eq!(path.parent().unwrap(), expected_dir);
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = avatar_cache_path_in(tmp.path(), "G.E.M. 邓紫棋");
         let hash = md5::compute(normalize_artist_name("G.E.M. 邓紫棋").as_bytes());
         assert_eq!(
             path.file_name().unwrap().to_string_lossy(),
             format!("{hash:x}.jpg")
         );
         // 同一歌手的别名写法（大小写 / 空格 / 标点不同）必须命中同一缓存文件
-        assert_eq!(avatar_cache_path(tmp.path(), "gem邓紫棋").unwrap(), path);
+        assert_eq!(avatar_cache_path_in(tmp.path(), "gem邓紫棋"), path);
+    }
+
+    #[test]
+    fn reads_and_migrates_legacy_music_folder_avatar() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let new_dir = tmp.path().join("appdata/artist_avatars");
+        let music_dir = tmp.path().join("music");
+        let legacy_dir = music_dir.join(".jlocal").join("artist_avatars");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        let cache_path = avatar_cache_path_in(&new_dir, "周杰伦");
+        let legacy_path = legacy_avatar_cache_path(&music_dir, "周杰伦");
+        assert_eq!(legacy_path, avatar_cache_path_in(&legacy_dir, "周杰伦"));
+        fs::write(&legacy_path, b"legacy-avatar").unwrap();
+
+        let loaded = read_cached_or_migrate_avatar(&cache_path, Some(&legacy_path)).unwrap();
+        assert_eq!(loaded, b"legacy-avatar");
+        assert_eq!(fs::read(&cache_path).unwrap(), b"legacy-avatar");
+        assert!(!legacy_path.exists(), "迁移成功后应清理旧目录副本");
+
+        // 新缓存命中后无需旧路径，继续返回同一头像
+        assert_eq!(
+            read_cached_or_migrate_avatar(&cache_path, None).as_deref(),
+            Some(b"legacy-avatar".as_slice())
+        );
+
+        // 空文件不迁移
+        let empty_cache = tmp.path().join("empty-cache").join("a.jpg");
+        let empty_legacy = tmp.path().join("empty-legacy").join("a.jpg");
+        fs::create_dir_all(empty_legacy.parent().unwrap()).unwrap();
+        fs::write(&empty_legacy, b"").unwrap();
+        assert!(read_cached_or_migrate_avatar(&empty_cache, Some(&empty_legacy)).is_none());
+        assert!(!empty_cache.exists());
     }
 
     /// 手动验收用：真实联网请求网易云搜索接口与头像 CDN（music.163.com），依赖网络可达性、

@@ -1,4 +1,5 @@
 import { invokeApi } from './types'
+import type { CoverCacheStats } from './types'
 
 export async function setSetting(key: string, value: string): Promise<void> {
   await invokeApi<void>('set_setting', { key, value })
@@ -23,4 +24,9 @@ export async function removeSecondaryFolder(linkName: string): Promise<void> {
 export async function getSecondaryFolders(): Promise<Array<{ name: string; target: string }>> {
   const data = (await invokeApi<Array<[string, string]>>('get_secondary_folders')) ?? []
   return data.map(([name, target]) => ({ name, target }))
+}
+
+/** 封面原图磁盘缓存占用（文件数 / 总字节） */
+export async function getCoverCacheStats(): Promise<CoverCacheStats> {
+  return await invokeApi<CoverCacheStats>('get_cover_cache_stats')
 }

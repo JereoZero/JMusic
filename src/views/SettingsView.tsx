@@ -4,7 +4,7 @@ import * as api from '../api/modules'
 import { confirmDialog } from '../stores/dialogStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
-import type { AppLog } from '../api/modules/types'
+import type { AppLog, CoverCacheStats } from '../api/modules/types'
 import { handleError } from '../utils/errorHandler'
 import { APP_CONFIG } from '../config'
 import { toast } from 'sonner'
@@ -38,6 +38,8 @@ export default function SettingsView({
   const [logFilter, setLogFilter] = useState<'all' | 'info' | 'error'>('all')
   const [logFilePath, setLogFilePath] = useState('')
   const [exportingDiagnostics, setExportingDiagnostics] = useState(false)
+  const [coverCacheStats, setCoverCacheStats] = useState<CoverCacheStats | null>(null)
+  const [coverCacheStatsError, setCoverCacheStatsError] = useState(false)
 
   // 统一的日志加载函数：刷新按钮和 useEffect 共用
   // signal 用于在 useEffect cleanup 时丢弃过期响应
@@ -66,6 +68,17 @@ export default function SettingsView({
         if (!controller.signal.aborted) setLogFilePath(path)
       })
       .catch(() => {})
+    void api
+      .getCoverCacheStats()
+      .then((stats) => {
+        if (!controller.signal.aborted) {
+          setCoverCacheStats(stats)
+          setCoverCacheStatsError(false)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCoverCacheStatsError(true)
+      })
     return () => {
       controller.abort()
     }
@@ -242,6 +255,8 @@ export default function SettingsView({
                   logFilter={logFilter}
                   logFilePath={logFilePath}
                   exportingDiagnostics={exportingDiagnostics}
+                  coverCacheStats={coverCacheStats}
+                  coverCacheStatsError={coverCacheStatsError}
                   onLogFilterChange={setLogFilter}
                   onRefreshLogs={() => void loadLogs()}
                   onCopyLogs={() => void handleCopyLogs()}

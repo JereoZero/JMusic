@@ -1,4 +1,5 @@
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
+import { coverDataUrl } from '../../utils/coverImage'
 import { Pause, Play } from 'lucide-react'
 import { colord } from 'colord'
 import { cn } from '../../utils/cn'
@@ -99,7 +100,7 @@ export default function LyricsClassicImmersive({
       {/* 2. 专辑封面放大 + 模糊：静态滤镜一次成像，不参与动画、不逐帧重绘；切歌时新旧封面淡入过渡 */}
       {coverSrc && (
         <CrossfadeImage
-          src={`data:image/jpeg;base64,${coverSrc}`}
+          src={coverDataUrl(coverSrc) ?? ''}
           alt=""
           aria-hidden="true"
           draggable={false}
@@ -316,7 +317,7 @@ export default function LyricsClassicImmersive({
               >
                 {coverSrc ? (
                   <CrossfadeImage
-                    src={`data:image/jpeg;base64,${coverSrc}`}
+                    src={coverDataUrl(coverSrc) ?? ''}
                     alt={title}
                     className="absolute inset-0 h-full w-full object-cover"
                     draggable={false}

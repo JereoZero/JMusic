@@ -1,4 +1,5 @@
 import CrossfadeImage from '../../CrossfadeImage'
+import { coverDataUrl } from '../../../utils/coverImage'
 
 interface LyricsCoverArtProps {
   coverSrc: string | null
@@ -22,7 +23,7 @@ export default function LyricsCoverArt({
   if (coverSrc) {
     return (
       <CrossfadeImage
-        src={`data:image/jpeg;base64,${coverSrc}`}
+        src={coverDataUrl(coverSrc) ?? ''}
         alt={title}
         className={imageClassName}
         draggable={false}
