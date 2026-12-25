@@ -4,7 +4,6 @@ import {
   ListMusic,
   ListPlus,
   Pencil,
-  Play,
   RefreshCw,
   Search,
   Trash2,
@@ -12,13 +11,12 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import api from '../../api'
-import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../../config/themes'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
-import { usePressFlash } from '../../hooks/usePressFlash'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
 import { pickPlayAllStartSong } from '../../utils/playAll'
@@ -31,6 +29,7 @@ import SongList from '../SongList'
 import Tooltip from '../Tooltip'
 import NowPlayingButton from '../NowPlayingButton'
 import PlayAllButton from '../PlayAllButton'
+import CoverPlayButton from '../player/CoverPlayButton'
 import { PlaylistCoverArt } from './PlaylistCovers'
 import type { PlaylistSummary, Song } from '../../types'
 
@@ -75,7 +74,6 @@ function PlaylistDetail({
   onLocateHandled,
 }: PlaylistDetailProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const { flashClass, flashStyle, trigger } = usePressFlash()
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
@@ -308,44 +306,18 @@ function PlaylistDetail({
 
       {/* 歌单信息头 */}
       <div className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0">
-        <Tooltip label="点击封面播放全部歌曲" side="bottom" align="left">
-          <button
-            type="button"
-            onClick={() => {
-              trigger('cover-play')
-              handlePlayAll()
-            }}
-            disabled={sortedItems.length === 0 || loadingSongs}
-            aria-label={`播放歌单 ${playlist.name}（封面）`}
-            className={cn(
-              'play-cover-trigger group relative block flex-shrink-0 cursor-pointer rounded-[24px] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.035] active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100'
-            )}
-          >
-            <PlaylistCoverArt
-              coverPath={playlist.cover_path}
-              eager
-              className="w-32 h-32 sm:w-40 sm:h-40 rounded-[24px] border border-[color:var(--hairline)] shadow-[0_20px_44px_-20px_rgba(0,0,0,0.85)]"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[24px] bg-black/0 transition-colors duration-300 group-hover:bg-black/30 group-focus-visible:bg-black/30 group-active:bg-black/40"
-            >
-              <span
-                className={cn(
-                  'play-cover-orb flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full opacity-0 shadow-[0_10px_26px_-8px_rgba(0,0,0,0.65)] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-[1.04] group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-[1.04] group-focus-visible:opacity-100 group-active:scale-[0.88]',
-                  flashClass('cover-play')
-                )}
-                style={{
-                  backgroundColor: primaryColor,
-                  color: getOnPrimary(primaryColor),
-                  ...flashStyle,
-                }}
-              >
-                <Play size={20} fill="currentColor" className="translate-x-[1px]" />
-              </span>
-            </span>
-          </button>
-        </Tooltip>
+        <CoverPlayButton
+          tooltipLabel="点击封面播放全部歌曲"
+          ariaLabel={`播放歌单 ${playlist.name}（封面）`}
+          onPlay={handlePlayAll}
+          disabled={sortedItems.length === 0 || loadingSongs}
+        >
+          <PlaylistCoverArt
+            coverPath={playlist.cover_path}
+            eager
+            className="w-32 h-32 sm:w-40 sm:h-40 rounded-[24px] border border-[color:var(--hairline)] shadow-[0_20px_44px_-20px_rgba(0,0,0,0.85)]"
+          />
+        </CoverPlayButton>
         <div className="min-w-0 flex-1 pb-0.5">
           <h2
             className="text-[24px] sm:text-[30px] font-bold text-white leading-tight tracking-[-0.02em] line-clamp-2 break-words"

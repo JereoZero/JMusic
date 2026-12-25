@@ -118,8 +118,7 @@ describe('usePressFlash 按控件参数隔离（S4-13）', () => {
       'src/components/player/PlaybackControls.tsx',
       'src/components/player/VolumeControl.tsx',
       'src/components/PlayAllButton.tsx',
-      'src/components/albums/EntityDetail.tsx',
-      'src/components/playlist/PlaylistDetail.tsx',
+      'src/components/player/CoverPlayButton.tsx',
     ]
     for (const file of callers) {
       const source = await readProjectFile(file)
