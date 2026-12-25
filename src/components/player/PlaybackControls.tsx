@@ -102,7 +102,6 @@ function PlaybackControls({
           style={{
             backgroundColor: primaryColor,
             color: '#ffffff',
-            boxShadow: `0 10px 24px -10px ${primaryColor}`,
           }}
           aria-label={isPlaying ? '暂停' : '播放'}
         >

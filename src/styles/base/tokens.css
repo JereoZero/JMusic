@@ -3,6 +3,12 @@
   --primary-color: #f97316;
   --track-bg: rgba(255, 255, 255, 0.14);
 
+  /* 播放主按钮（底栏播放键 / 「播放全部」）共用的双层对称主题色阴影：
+     避免单侧下坠与玻璃/非玻璃模式各自维护一套值 */
+  --play-primary-shadow:
+    0 6px 16px -8px color-mix(in srgb, var(--primary-color) 48%, transparent),
+    0 14px 30px -18px color-mix(in srgb, var(--primary-color) 34%, transparent);
+
   /* ---- 平面化表面：靠明度差分层，不用渐变和投影 ---- */
   /* --theme-surface-* 由 useAlbumSurfaceTheme 写到 html；默认值兜底 */
   --surface-0: var(--theme-surface-0, #0b0b0d);

@@ -53,10 +53,7 @@ export default function PlayAllButton({
         style={{
           backgroundColor: disabled ? undefined : primaryColor,
           color: disabled ? undefined : getOnPrimary(primaryColor),
-          // 对称扩散的两层主题色阴影，避免单侧下坠造成“眼花”；文字阴影更大更模糊，形成文字下方的柔和暗底而不是描边。
-          boxShadow: disabled
-            ? undefined
-            : `0 6px 16px -8px color-mix(in srgb, ${primaryColor} 48%, transparent), 0 14px 30px -18px color-mix(in srgb, ${primaryColor} 34%, transparent)`,
+          // 文字阴影更大更模糊，形成文字下方的柔和暗底而不是描边；外阴影由 --play-primary-shadow 统一提供
           textShadow: disabled
             ? undefined
             : '0 2px 6px rgba(0, 0, 0, 0.32), 0 5px 14px rgba(0, 0, 0, 0.26)',
