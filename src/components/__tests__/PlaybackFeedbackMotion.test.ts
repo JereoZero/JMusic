@@ -1,0 +1,67 @@
+import { describe, it, expect } from 'vitest'
+
+async function readProjectFile(relativePath: string): Promise<string> {
+  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做样式契约断言
+  const fs = await import(/* @vite-ignore */ 'node:fs')
+  const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
+  return fs.readFileSync(`${cwd}/${relativePath}`, 'utf8') as string
+}
+
+describe('封面播放触发器动效降级（S4-12）', () => {
+  it('专辑/歌手详情与歌单详情的封面父按钮接入 play-cover-trigger 且脉冲样式接入控件变量', async () => {
+    const entity = await readProjectFile('src/components/albums/EntityDetail.tsx')
+    const playlist = await readProjectFile('src/components/playlist/PlaylistDetail.tsx')
+
+    expect(entity).toContain('play-cover-trigger')
+    expect(entity).toContain('play-cover-orb')
+    expect(entity).toContain('flashStyle')
+    expect(playlist).toContain('play-cover-trigger')
+    expect(playlist).toContain('play-cover-orb')
+    expect(playlist).toContain('flashStyle')
+  })
+
+  it('reduced-motion 下覆盖父按钮 hover/active/focus 缩放与内圆 group-* 缩放', async () => {
+    const css = await readProjectFile('src/styles/base/utilities.css')
+    const reducedStart = css.indexOf('@media (prefers-reduced-motion: reduce)')
+    const lowStart = css.indexOf('html.low-performance', reducedStart)
+    expect(reducedStart).toBeGreaterThan(-1)
+    expect(lowStart).toBeGreaterThan(reducedStart)
+    const reduced = css.slice(reducedStart, lowStart)
+
+    expect(reduced).toMatch(
+      /\.pb-btn,\s*\.play-all-pill,\s*\.play-cover-trigger,\s*\.play-cover-orb\s*\{[^}]*transition:\s*none/
+    )
+    for (const selector of [
+      '.play-cover-trigger:hover',
+      '.play-cover-trigger:active',
+      '.play-cover-trigger:focus-visible',
+      '.play-cover-trigger:hover .play-cover-orb',
+      '.play-cover-trigger:focus-visible .play-cover-orb',
+      '.play-cover-trigger:active .play-cover-orb',
+    ]) {
+      expect(reduced).toContain(selector)
+    }
+    expect(reduced).toContain('transform: none !important')
+  })
+
+  it('低性能模式同样关闭封面父按钮/内圆缩放与脉冲动画', async () => {
+    const css = await readProjectFile('src/styles/base/utilities.css')
+    const lowStart = css.indexOf('html.low-performance')
+    expect(lowStart).toBeGreaterThan(-1)
+    const low = css.slice(lowStart)
+
+    for (const selector of [
+      'html.low-performance .play-cover-trigger:hover',
+      'html.low-performance .play-cover-trigger:active',
+      'html.low-performance .play-cover-trigger:focus-visible',
+      'html.low-performance .play-cover-trigger:hover .play-cover-orb',
+      'html.low-performance .play-cover-trigger:focus-visible .play-cover-orb',
+      'html.low-performance .play-cover-trigger:active .play-cover-orb',
+    ]) {
+      expect(low).toContain(selector)
+    }
+    expect(low).toContain('transform: none !important')
+    expect(low).toContain('html.low-performance .play-cover-orb.is-flash-a::after')
+    expect(low).toContain('html.low-performance .play-cover-orb.is-flash-b::after')
+  })
+})

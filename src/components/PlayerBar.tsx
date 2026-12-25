@@ -86,7 +86,7 @@ export default function PlayerBar({
   )
 
   // 底栏按钮的点击脉冲环（比 .m3-state 的背景色变化更明确）
-  const { flashClass, trigger } = usePressFlash()
+  const { flashClass, flashStyle, trigger } = usePressFlash()
 
   // H1 修复：稳定引用，避免破坏 QueuePanel memo
   const handleCloseQueue = useCallback(() => setQueuePanelOpen(false), [setQueuePanelOpen])
@@ -133,6 +133,7 @@ export default function PlayerBar({
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
                   flashClass('cover')
                 )}
+                style={flashStyle}
               >
                 {cover ? (
                   <CrossfadeImage
@@ -208,6 +209,7 @@ export default function PlayerBar({
                   if (currentSong) void toggleSongLike(currentSong.path)
                 }}
                 className={cn('pb-btn p-2 rounded-full', flashClass('like'))}
+                style={flashStyle}
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
                 aria-pressed={isLiked}
               >
@@ -232,6 +234,7 @@ export default function PlayerBar({
                 if (currentSong) void toggleSongHidden(currentSong.path)
               }}
               className={cn('pb-btn p-2 rounded-full text-zinc-400', flashClass('hide'))}
+              style={flashStyle}
               aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}
               aria-pressed={isHidden}
             >
@@ -249,6 +252,7 @@ export default function PlayerBar({
               }}
               disabled={!currentSong}
               className={cn('pb-btn p-2 rounded-full text-zinc-400', flashClass('add'))}
+              style={flashStyle}
               aria-label="把当前歌曲加入歌单"
               data-no-drag
             >
@@ -267,7 +271,10 @@ export default function PlayerBar({
                 showQueue ? 'text-white' : 'text-zinc-400',
                 flashClass('queue')
               )}
-              style={showQueue ? { backgroundColor: 'var(--primary-container)' } : undefined}
+              style={{
+                ...(showQueue ? { backgroundColor: 'var(--primary-container)' } : {}),
+                ...flashStyle,
+              }}
               aria-label="播放队列"
               aria-expanded={showQueue}
               data-no-drag

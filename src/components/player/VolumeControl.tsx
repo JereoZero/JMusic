@@ -20,7 +20,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
   const [isDragging, setIsDragging] = useState(false)
   const isMuted = useUiStore((s) => s.volumeMuted)
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const { flashClass, trigger } = usePressFlash()
+  const { flashClass, flashStyle, trigger } = usePressFlash()
 
   const toggleMute = useCallback(() => {
     // 与 Agent 的 volume mute / unmute / toggle 共用同一套状态
@@ -199,6 +199,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
             toggleMute()
           }}
           className={cn('pb-btn p-2 rounded-full text-zinc-400', flashClass('mute'))}
+          style={flashStyle}
           aria-label={isMuted ? '取消静音' : '静音'}
           aria-pressed={isMuted}
         >

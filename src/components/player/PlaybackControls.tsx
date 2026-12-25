@@ -47,7 +47,7 @@ function PlaybackControls({
   // 顺序播放是默认档，不需要高亮；只有用户主动切到单曲循环/随机才强调
   const isActive = playMode !== 'list'
   const meta = MODE_META[playMode]
-  const { flashClass, trigger } = usePressFlash()
+  const { flashClass, flashStyle, trigger } = usePressFlash()
 
   return (
     <div className="flex items-center gap-1">
@@ -65,6 +65,7 @@ function PlaybackControls({
           style={{
             backgroundColor: isActive ? 'var(--primary-container)' : 'transparent',
             color: isActive ? primaryColor : '#a1a1aa',
+            ...flashStyle,
           }}
           aria-label={meta.label}
         >
@@ -80,6 +81,7 @@ function PlaybackControls({
             onPlayPrev()
           }}
           className={cn(ICON_BTN, flashClass('prev'))}
+          style={flashStyle}
           aria-label="上一首"
         >
           <span aria-hidden="true" className="hit-proxy [--hit-expand:2px]" />
@@ -102,6 +104,7 @@ function PlaybackControls({
           style={{
             backgroundColor: primaryColor,
             color: '#ffffff',
+            ...flashStyle,
           }}
           aria-label={isPlaying ? '暂停' : '播放'}
         >
@@ -120,6 +123,7 @@ function PlaybackControls({
             onPlayNext()
           }}
           className={cn(ICON_BTN, flashClass('next'))}
+          style={flashStyle}
           aria-label="下一首"
         >
           <span aria-hidden="true" className="hit-proxy [--hit-expand:2px]" />

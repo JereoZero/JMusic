@@ -75,7 +75,7 @@ function PlaylistDetail({
   onLocateHandled,
 }: PlaylistDetailProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const { flashClass, trigger } = usePressFlash()
+  const { flashClass, flashStyle, trigger } = usePressFlash()
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
@@ -318,7 +318,7 @@ function PlaylistDetail({
             disabled={sortedItems.length === 0 || loadingSongs}
             aria-label={`播放歌单 ${playlist.name}（封面）`}
             className={cn(
-              'group relative block flex-shrink-0 cursor-pointer rounded-[24px] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.035] active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100'
+              'play-cover-trigger group relative block flex-shrink-0 cursor-pointer rounded-[24px] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-[1.035] active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default disabled:hover:scale-100'
             )}
           >
             <PlaylistCoverArt
@@ -338,6 +338,7 @@ function PlaylistDetail({
                 style={{
                   backgroundColor: primaryColor,
                   color: getOnPrimary(primaryColor),
+                  ...flashStyle,
                 }}
               >
                 <Play size={20} fill="currentColor" className="translate-x-[1px]" />

@@ -30,7 +30,7 @@ export default function PlayAllButton({
   className,
 }: PlayAllButtonProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const { flashClass, trigger } = usePressFlash()
+  const { flashClass, flashStyle, trigger } = usePressFlash()
 
   const sizeClass = size === 'lg' ? 'h-11 px-5' : 'h-10 px-4'
 
@@ -59,6 +59,7 @@ export default function PlayAllButton({
             ? undefined
             : '0 2px 6px rgba(0, 0, 0, 0.32), 0 5px 14px rgba(0, 0, 0, 0.26)',
           opacity: disabled ? 0.4 : 1,
+          ...flashStyle,
         }}
       >
         <Play size={16} fill="currentColor" className="flex-shrink-0" />
