@@ -307,6 +307,12 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.0 (2026-12-25)
+- Windows top-bar alignment, progress-bar drag ghost-jump fix, Settings cache reuse and queue entry identity reconciliation
+- Lyrics reset on switch/refresh; automatic folder watching moved to a 30-minute baseline with adaptive slowdown on external/network drives
+- Secondary-folder hierarchy model, album cover batch fallback and Rust playback boundary fixes (SMTC audit / ReplayGain / seek / lock-free reads)
+- Local commit and tag only; no push and no build; follow-up patch versions use 1.8.0.1
+
 ### v1.7.9.1 (2026-12-25)
 
 - Interface, theme, startup and cache checkpoint: smoother list scrolling and progress-bar dragging; steadier hover hints and unified elastic locate scrolling; play/cover hover feedback with reduced-motion support; macOS native material background sync with settings toggle and fallback; startup restore prioritizes current-song and queue data with parallel play-count loading; unified write-outcome diagnostics and resync; cover-cache eviction protects newly scanned covers; artist avatars gain validation, atomic writes and epoch guards

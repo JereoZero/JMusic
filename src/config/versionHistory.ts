@@ -15,6 +15,18 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.0',
+    date: '2026-12-25',
+    changes: [
+      '界面与交互：Windows「我喜欢」「歌单」等视图顶栏的大标题、计数小字、搜索框与「正在播放」按钮底边对齐到同一基线；设置页切页复用标签与调试数据缓存，减少重复请求；播放队列条目身份改用指纹校准，重复歌曲的编辑/定位不再错位；Mini 窗口几何校正状态机与多屏 DPI 边界收敛；主播放按钮阴影与玻璃态统一',
+      '进度条修复：拖拽松手后不再用旧 currentTime 回写进度，即时 seek 未落定期间也不会被旧进度事件覆盖，修复“之前虚影还会跳一下”的问题；条外松手后的点击守卫残留已登记 S4-18 后续处理',
+      '歌词与曲库：切歌淡出期间旧歌词不再参与新歌行号计算，歌词刷新失败或重载时滚动/焦点状态复位；自动监听音乐文件夹由每 10 秒改为 30 分钟基线（外置/网络盘按存储类型自适应降频）；副文件夹层级模型与导入去重收敛；专辑封面批量回退与文件夹回退落盘顺序优化',
+      'Rust 播放与系统集成：Windows SMTC 回调/元信息链路静态复核；ReplayGain/DSD 切换与 gapless/普通播放的增益重置和预排统一；解密期暂停、解码期 seek、切设备失败等命令层边界收敛；播放器增益与输出设备切换改为锁外读取/解码并复核提交',
+      '验证与版本：版本号升级至 1.8.0（package.json / package-lock.json / src/config/index.ts，Tauri/Cargo 同步 1.8.0）；合并后全量检查通过（前端 158 文件/1423 用例，tsc/eslint/prettier/工作流校验；Rust fmt/clippy/349 passed/2 ignored）；本版本仅做本地 Git 提交与 tag，未 push、未构建',
+    ],
+  },
+
+  {
     version: 'v1.7.9.1',
     date: '2026-12-25',
     changes: [
@@ -1308,6 +1320,18 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.8.0',
+    date: '2026-12-25',
+    changes: [
+      'Interface and interaction: Windows top bars for Liked / Playlists align the title, count caption, search box and Now Playing button to the same baseline; Settings keeps its selected tab and diagnostics data cached across page switches to avoid repeated requests; queue entries now use fingerprint-based identity so duplicate songs edit and locate correctly; Mini window geometry-correction state machine and multi-display DPI boundaries are consolidated; primary play button shadow and glass treatment are unified',
+      'Progress bar fix: releasing a drag no longer writes back the stale currentTime, and an unresolved immediate seek cannot be overwritten by old progress events, fixing the ghost jump users reported; the lingering skip-next-click guard after releasing outside the bar is tracked as follow-up S4-18',
+      'Lyrics and library: old lyrics no longer participate in the new song line calculation during fade-out, and scroll/focus state resets on failed or reloaded lyrics; music-folder watching moves from every 10 seconds to a 30-minute baseline with adaptive slowdown for external/network drives; secondary-folder hierarchy model and import dedupe are consolidated; album cover batch fallback and folder-fallback write ordering are improved',
+      'Rust playback and system integration: Windows SMTC callback/metadata path is statically re-audited; ReplayGain/DSD and gapless/normal transitions share gain reset and pending-track rules; decrypt-time pause, decode-time seek and device-switch failure boundaries are tightened; gain and output-device switches read/decode outside the playback lock and verify before commit',
+      'Verification and version: version bumped to 1.8.0 (package.json / package-lock.json / src/config/index.ts, Tauri/Cargo updated to 1.8.0); post-merge full checks pass (frontend 158 files/1423 tests, tsc/eslint/prettier/workflows; Rust fmt/clippy/349 passed/2 ignored); this release only commits and tags locally, with no push and no build',
+    ],
+  },
+
   {
     version: 'v1.7.9.1',
     date: '2026-12-25',
