@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { SCROLL_SPRING_PRESETS, resolveScrollMotion, type ScrollMotionPlan } from '../scrollMotion'
+import {
+  SCROLL_SPRING_CSS_EASE,
+  SCROLL_SPRING_PRESETS,
+  resolveScrollMotion,
+  resolveScrollMotionTransition,
+  type ScrollMotionPlan,
+} from '../scrollMotion'
 
 function samplePeak(plan: ScrollMotionPlan): number {
   let peak = plan.from
@@ -111,5 +117,28 @@ describe('scrollMotion 共享弹性滚动规范', () => {
     expect(plan.durationMs).toBeLessThanOrEqual(SCROLL_SPRING_PRESETS.rail.maxDurationMs)
     expect(plan.positionAt(plan.durationMs)).toBe(300)
     expect(samplePeak(plan)).toBeGreaterThan(300)
+  })
+
+  it('CSS transition 适配器沿用同一弹簧时长与减速过冲曲线', () => {
+    const css = resolveScrollMotionTransition(0, 600, 'lyrics')
+    const plan = resolveScrollMotion(0, 600, 'lyrics')
+    expect(css.animated).toBe(true)
+    expect(css.durationMs).toBe(plan.durationMs)
+    expect(css.transition).toBe(`transform ${plan.durationMs}ms ${SCROLL_SPRING_CSS_EASE}`)
+    expect(css.transition).toContain('cubic-bezier')
+    expect(resolveScrollMotionTransition(0, 600, 'lyrics', { reducedMotion: true })).toEqual({
+      transition: 'none',
+      durationMs: 0,
+      animated: false,
+    })
+    expect(resolveScrollMotionTransition(0, 600, 'lyrics', { lowPerformance: true }).animated).toBe(
+      false
+    )
+    expect(resolveScrollMotionTransition(0, 0, 'lyrics').animated).toBe(false)
+    expect(
+      resolveScrollMotionTransition(0, 200, 'lyrics', { property: 'opacity' }).transition
+    ).toBe(
+      `opacity ${resolveScrollMotion(0, 200, 'lyrics').durationMs}ms ${SCROLL_SPRING_CSS_EASE}`
+    )
   })
 })

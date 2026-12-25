@@ -60,6 +60,9 @@ export const SCROLL_SPRING_PRESETS: Record<ScrollMotionPresetName, ScrollSpringP
   },
 }
 
+/** 供必须走 CSS transition 的调用方（如歌词内容层 transform）复用的减速过冲曲线 */
+export const SCROLL_SPRING_CSS_EASE = 'cubic-bezier(0.2, 1.32, 0.32, 1)'
+
 export interface ScrollMotionOptions {
   /** 系统开启「减少动态效果」 */
   reducedMotion?: boolean
@@ -82,6 +85,40 @@ export interface ScrollMotionPlan {
   positionAt: (elapsedMs: number) => number
   /** 是否已经落定 */
   isDone: (elapsedMs: number) => boolean
+}
+
+export interface ScrollMotionCssTransition {
+  /** 可直接写入 el.style.transition 的值；不播放动画时为 'none' */
+  transition: string
+  durationMs: number
+  animated: boolean
+}
+
+export interface ScrollMotionCssOptions extends ScrollMotionOptions {
+  /** CSS transition 属性，默认 transform */
+  property?: string
+}
+
+/**
+ * 用共享弹簧计划生成 CSS transition（供歌词内容层等不适合 rAF 改 scrollTop 的场景）。
+ * 时长来自 `resolveScrollMotion`，因此 reduced-motion / 低性能 / 距离自适应与列表定位同源。
+ */
+export function resolveScrollMotionTransition(
+  from: number,
+  to: number,
+  presetName: ScrollMotionPresetName = 'lyrics',
+  options: ScrollMotionCssOptions = {}
+): ScrollMotionCssTransition {
+  const plan = resolveScrollMotion(from, to, presetName, options)
+  if (plan.durationMs <= 0) {
+    return { transition: 'none', durationMs: 0, animated: false }
+  }
+  const property = options.property ?? 'transform'
+  return {
+    transition: `${property} ${plan.durationMs}ms ${SCROLL_SPRING_CSS_EASE}`,
+    durationMs: plan.durationMs,
+    animated: true,
+  }
 }
 
 function instantPlan(from: number, to: number): ScrollMotionPlan {

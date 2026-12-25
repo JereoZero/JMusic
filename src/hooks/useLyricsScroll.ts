@@ -16,6 +16,7 @@ import {
   type OverscrollSide,
 } from '../utils/lyricsWheel'
 import { getLyricsLocateTransition, prefersReducedLyricsMotion } from '../utils/lyricsLocateMotion'
+import { isLowPerformanceDevice } from '../utils/performance'
 import type { LyricLine } from '../utils/lyricsParser'
 import type { ImmersiveLyricsStyle } from '../utils/lyricsStyle'
 import type { Song } from '../types'
@@ -489,7 +490,8 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
         locateTransitionRef.current = null
         const locateMotion = getLyricsLocateTransition(
           manualOffsetRef.current,
-          prefersReducedLyricsMotion()
+          prefersReducedLyricsMotion(),
+          isLowPerformanceDevice()
         )
         requestAnimationFrame(() => {
           syncCurrentLineTransform(locateMotion.transition, true)
@@ -553,7 +555,8 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     clearReboundTimer()
     locateTransitionRef.current = getLyricsLocateTransition(
       distance,
-      prefersReducedLyricsMotion()
+      prefersReducedLyricsMotion(),
+      isLowPerformanceDevice()
     ).transition
     manualOffsetRef.current = 0
     overscrollRef.current = 'none'

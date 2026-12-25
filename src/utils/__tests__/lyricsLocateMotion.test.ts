@@ -2,11 +2,15 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   LYRICS_LOCATE_EASE,
   LYRICS_LOCATE_MAX_DURATION_MS,
-  LYRICS_LOCATE_MIN_DURATION_MS,
   getLyricsLocateDurationMs,
   getLyricsLocateTransition,
   prefersReducedLyricsMotion,
 } from '../lyricsLocateMotion'
+import {
+  SCROLL_SPRING_CSS_EASE,
+  SCROLL_SPRING_PRESETS,
+  resolveScrollMotionTransition,
+} from '../scrollMotion'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -24,11 +28,11 @@ describe('lyricsLocateMotion', () => {
     })
   })
 
-  it('距离越远时长越长，并夹在最小/最大区间内', () => {
+  it('距离越远时长越长，并受共享预设上限约束', () => {
     const near = getLyricsLocateDurationMs(40)
     const mid = getLyricsLocateDurationMs(400)
     const far = getLyricsLocateDurationMs(5000)
-    expect(near).toBeGreaterThanOrEqual(LYRICS_LOCATE_MIN_DURATION_MS)
+    expect(near).toBeGreaterThan(0)
     expect(mid).toBeGreaterThan(near)
     expect(far).toBe(LYRICS_LOCATE_MAX_DURATION_MS)
     expect(getLyricsLocateDurationMs(-300)).toBe(getLyricsLocateDurationMs(300))
@@ -41,8 +45,22 @@ describe('lyricsLocateMotion', () => {
     expect(motion.transition).toContain('cubic-bezier')
   })
 
-  it('prefers-reduced-motion 下直接定位，不生成过渡', () => {
+  it('prefers-reduced-motion 与低性能模式下直接定位，不生成过渡', () => {
     expect(getLyricsLocateTransition(600, true)).toEqual({
+      transition: 'none',
+      durationMs: 0,
+      animated: false,
+    })
+    expect(getLyricsLocateDurationMs(600, true)).toBe(0)
+  })
+
+  it('与 scrollMotion 共享参数源，不再维护独立时长曲线', () => {
+    expect(LYRICS_LOCATE_MAX_DURATION_MS).toBe(SCROLL_SPRING_PRESETS.lyrics.maxDurationMs)
+    expect(LYRICS_LOCATE_EASE).toBe(SCROLL_SPRING_CSS_EASE)
+    expect(getLyricsLocateTransition(400, false)).toEqual(
+      resolveScrollMotionTransition(0, 400, 'lyrics')
+    )
+    expect(getLyricsLocateTransition(400, false, true)).toEqual({
       transition: 'none',
       durationMs: 0,
       animated: false,
