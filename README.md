@@ -307,6 +307,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.7.9.1 (2026-12-25)
+
+- Interface, theme, startup and cache checkpoint: smoother list scrolling and progress-bar dragging; steadier hover hints and unified elastic locate scrolling; play/cover hover feedback with reduced-motion support; macOS native material background sync with settings toggle and fallback; startup restore prioritizes current-song and queue data with parallel play-count loading; unified write-outcome diagnostics and resync; cover-cache eviction protects newly scanned covers; artist avatars gain validation, atomic writes and epoch guards
+- Only the version number is bumped to 1.7.9.1 (Tauri / Cargo semver stays 1.7.9); no build or installer is produced in this checkpoint
+
 ### v1.7.9 (2026-12-25)
 
 - Interaction, accessibility & motion checkpoint: global hotkeys pause while overlays/settings are open; unified modal focus trap and focus restore; lyrics toggle and theme picker details fixed; non-default UI scale startup no longer flashes; smooth theme-color transition and CSS-variable based instant preview; rAF-batched hue slider; blurred background crossfade; single root background tone source

@@ -15,6 +15,17 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.7.9.1',
+    date: '2026-12-25',
+    changes: [
+      '界面与交互：列表滚动和进度条拖拽更顺滑；悬停提示更稳定；列表 / 专辑 / 歌单点击定位与回到当前播放使用统一弹性滚动参数；播放键与封面播放按钮增加弹性反馈并遵循减少动效；玻璃与文字阴影统一',
+      '主题与背景：macOS 原生材质背景同步接入并支持设置开关与回退；模糊背景在低性能或减少动效模式下直接切换',
+      '启动与数据：启动恢复优先加载当前歌曲与队列数据，播放次数与最近播放并行读取；启动预热并行加载公共 chunk 并预取歌单摘要；写操作结果未知或失败时统一诊断、提示并重新同步；Mini 窗口 IPC 调用入口统一',
+      '封面与头像：封面缓存按引用快照淘汰并保护新扫描封面，原图缓存预算自适应；歌手头像 JPEG 校验、损坏清理、原子写入与容量淘汰；旧头像请求按代际守卫不回写、不串图',
+      '兼容与版本：版本号升级至 1.7.9.1（package.json / package-lock.json / src/config/index.ts），Tauri / Cargo 三段 semver 保持 1.7.9；本版本仅推进版本号并提交，不构建、不生成安装包',
+    ],
+  },
+  {
     version: 'v1.7.9',
     date: '2026-12-25',
     changes: [
@@ -1297,6 +1308,17 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.7.9.1',
+    date: '2026-12-25',
+    changes: [
+      'Interface and interaction: smoother list scrolling and progress-bar dragging via fewer persistent compositing layers, deduplicated cover prefetch and rAF-batched drag updates; steadier hover hints; unified elastic scroll parameters for list / album / playlist locate and back-to-now-playing; hover / press feedback on play and cover play buttons with reduced-motion support; unified glass and text shadows',
+      'Theme and background: macOS native material background sync with a settings toggle and fallback to the existing background; blurred background switches directly under low-performance or reduced-motion modes',
+      'Startup and data: startup restore loads current-song and queue-critical data first while play counts and last-played load in parallel; startup warm-up loads common chunks in parallel and prefetches playlist summaries; unknown or failed write outcomes use unified diagnostics, feedback and resync; Mini window IPC calls use the unified entry',
+      'Covers and avatars: cover-cache eviction runs after referenced snapshots to protect newly scanned covers; adaptive original-cover cache budget; artist avatars gain JPEG validation, corrupt-file cleanup, atomic writes and capacity eviction; stale avatar requests are guarded by epoch',
+      'Compatibility and verification: version bumped to 1.7.9.1 (package.json / package-lock.json / src/config/index.ts) while Tauri / Cargo semver stays 1.7.9; this checkpoint only bumps the version and commits locally, without building or packaging',
+    ],
+  },
   {
     version: 'v1.7.9',
     date: '2026-12-25',
