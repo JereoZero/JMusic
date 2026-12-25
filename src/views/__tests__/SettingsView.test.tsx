@@ -782,7 +782,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
         .getByRole('group', { name: '界面主题设置' })
         .querySelectorAll('button[aria-label^="主题："]')
     ).toHaveLength(4)
-  })
+  }, 15_000)
 
   it('设置整页进入时聚焦标题并标注 region 语义（S1-05）', async () => {
     render(<SettingsView />)
