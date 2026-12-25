@@ -2,13 +2,15 @@ import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { coverDataUrl } from '../../utils/coverImage'
 import { colord } from 'colord'
 import { ensureReadableAccent } from '../../config/themes'
-import { Minimize2, Pause, Play } from 'lucide-react'
+import { Minimize2 } from 'lucide-react'
 import { cn } from '../../utils/cn'
 import { formatDuration } from '../../utils/format'
 import Tooltip from '../Tooltip'
 import type { FlatLyricsPalette } from '../../utils/lyricsPalette'
 import CrossfadeImage from '../CrossfadeImage'
 import LyricsDockControls from './lyrics/LyricsDockControls'
+import LyricsCoverArt from './lyrics/LyricsCoverArt'
+import LyricsCoverHoverBadge from './lyrics/LyricsCoverHoverBadge'
 
 export type FlatLyricsVariant = 'flat' | 'fx'
 
@@ -366,22 +368,12 @@ export default function LyricsWindowsImmersive({
                       'transform 480ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 380ms ease-out',
                   }}
                 >
-                  {coverSrc ? (
-                    <CrossfadeImage
-                      src={coverDataUrl(coverSrc) ?? ''}
-                      alt={title}
-                      className="absolute inset-0 h-full w-full object-cover"
-                      draggable={false}
-                    />
-                  ) : (
-                    <svg
-                      className="h-16 w-16 text-white/20"
-                      fill="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                    </svg>
-                  )}
+                  <LyricsCoverArt
+                    coverSrc={coverSrc}
+                    title={title}
+                    imageClassName="absolute inset-0 h-full w-full object-cover"
+                    placeholderIconClassName="h-16 w-16 text-white/20"
+                  />
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 rounded-[32px] bg-[linear-gradient(140deg,rgba(255,255,255,0.34),rgba(255,255,255,0.04)_32%,transparent_58%,rgba(255,255,255,0.14)_100%)]"
@@ -390,22 +382,15 @@ export default function LyricsWindowsImmersive({
                     aria-hidden="true"
                     className="lg-cover-sheen pointer-events-none absolute -inset-y-12 left-[-45%] w-[36%] bg-white/[0.2]"
                   />
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 ease-out',
-                      'group-hover:opacity-100 group-focus-visible:opacity-100'
-                    )}
-                    style={{ backgroundColor: colord(palette.band).alpha(0.42).toRgbString() }}
-                  >
-                    <span className="lg-glass relative flex h-12 w-12 items-center justify-center rounded-full text-white">
-                      {isPaused ? (
-                        <Play size={20} fill="currentColor" className="ml-0.5" />
-                      ) : (
-                        <Pause size={20} />
-                      )}
-                    </span>
-                  </span>
+                  <LyricsCoverHoverBadge
+                    isPaused={isPaused}
+                    iconSize={20}
+                    overlayClassName="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 ease-out group-hover:opacity-100 group-focus-visible:opacity-100"
+                    overlayStyle={{
+                      backgroundColor: colord(palette.band).alpha(0.42).toRgbString(),
+                    }}
+                    badgeClassName="lg-glass relative flex h-12 w-12 items-center justify-center rounded-full text-white"
+                  />
                 </button>
               </div>
               <span

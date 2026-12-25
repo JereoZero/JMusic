@@ -1,10 +1,10 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { coverDataUrl } from '../../utils/coverImage'
-import { Maximize2, Pause, Play } from 'lucide-react'
+import { Maximize2 } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
-import CrossfadeImage from '../CrossfadeImage'
+import LyricsCoverArt from './lyrics/LyricsCoverArt'
+import LyricsCoverHoverBadge from './lyrics/LyricsCoverHoverBadge'
 import {
   buildPlaneBackgroundColor,
   PLANE2_TOP_RIGHT_SHADE,
@@ -140,37 +140,18 @@ export default function LyricsNormalLayout({
                   'transform 520ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 520ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
-              {coverSrc ? (
-                <CrossfadeImage
-                  src={coverDataUrl(coverSrc) ?? ''}
-                  alt={title}
-                  className="absolute inset-0 h-full w-full object-cover"
-                  draggable={false}
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center">
-                  <svg className="w-20 h-20 text-zinc-700" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-                  </svg>
-                </div>
-              )}
+              <LyricsCoverArt
+                coverSrc={coverSrc}
+                title={title}
+                imageClassName="absolute inset-0 h-full w-full object-cover"
+                placeholderIconClassName="w-20 h-20 text-zinc-700"
+              />
               {/* 悬停 / 键盘聚焦时浮出播放/暂停图标，提示封面可点击 */}
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none absolute inset-0 flex items-center justify-center',
-                  'bg-black/25 opacity-0 transition-opacity duration-300 ease-out',
-                  'group-hover:opacity-100 group-focus-visible:opacity-100'
-                )}
-              >
-                <span className="w-12 h-12 rounded-full bg-black/45 backdrop-blur-sm flex items-center justify-center text-white shadow-lg">
-                  {isPaused ? (
-                    <Play size={22} fill="currentColor" className="ml-0.5" />
-                  ) : (
-                    <Pause size={22} />
-                  )}
-                </span>
-              </span>
+              <LyricsCoverHoverBadge
+                isPaused={isPaused}
+                iconSize={22}
+                badgeClassName="w-12 h-12 rounded-full bg-black/45 backdrop-blur-sm flex items-center justify-center text-white shadow-lg"
+              />
             </button>
 
             {/* 歌曲信息（歌手 / 专辑可点击跳转对应详情） */}
