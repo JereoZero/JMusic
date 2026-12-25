@@ -127,6 +127,34 @@ async fn filter_confirmably_deleted(
     .map_err(|e| DatabaseError::Io(std::io::Error::other(e.to_string())))
 }
 
+/// 按 SQLite `LIKE ... ESCAPE '\'` 规则转义字面量中的 `\`、`%`、`_`。
+fn escape_like_literal(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    escaped
+}
+
+/// 构造 `cleanup_nonexistent_songs_in_folder` 的范围前缀模式。
+///
+/// 旧实现固定拼 `{normalized}/%`，在 Windows DB 存原生 `C:\Music\...` 路径时
+/// 除以 `/` 之外的分隔符不匹配，导致 `CleanupScope::Folder` 清理永远查不到记录。
+/// 这里按调用方平台分隔符构造：
+/// - 目录本身与分隔符分别做 LIKE 转义（Windows 字面 `\` 在 ESCAPE `\` 下写成 `\\`）；
+/// - trim 尾部 `/` 与 `\`，避免尾部分隔符拼出双分隔符；
+/// - 末尾保留未转义的 `%`，匹配该目录下任意深度子路径。
+fn build_folder_like_pattern(folder_path: &str, separator: char) -> String {
+    let normalized = folder_path.trim_end_matches(['/', '\\']);
+    let mut pattern = escape_like_literal(normalized);
+    pattern.push_str(&escape_like_literal(&separator.to_string()));
+    pattern.push('%');
+    pattern
+}
+
 impl Database {
     /// 清理不存在的歌曲 - 分批处理，只查path避免全量加载
     /// 利用 FK ON DELETE CASCADE：删除 songs 时自动清理 play_counts/play_history/liked_songs；
@@ -191,15 +219,10 @@ impl Database {
             return Ok(0);
         }
 
-        // 只查询该文件夹下的歌曲路径
-        // 规范化：去掉尾部路径分隔符，确保 pattern 以 "/%" 结尾，
-        // 避免 "/music/foo%" 误匹配 "/music/foobar" 等兄弟文件夹
-        let normalized = folder_path.trim_end_matches('/');
-        let escaped = normalized
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        let pattern = format!("{}/%", escaped);
+        // 只查询该文件夹下的歌曲路径。模式按平台分隔符构造并转义字面量，避免 Windows
+        // DB 路径 `C:\Music\...` 与固定 `/` 前缀不匹配；同时 trim 尾部 `/`/`\`，
+        // 避免 `/music/foo/%` 或 `C:\Music\\%` 拼出双分隔符。
+        let pattern = build_folder_like_pattern(folder_path, std::path::MAIN_SEPARATOR);
         let paths: Vec<String> =
             sqlx::query_scalar("SELECT path FROM songs WHERE path LIKE ?1 ESCAPE '\\'")
                 .bind(&pattern)
@@ -216,8 +239,9 @@ impl Database {
 
         // 扫描根即本次清理的判定基准：根下的子目录被整体删除时，
         // 最近存在的祖先就是这个根，可确认为真实删除（见 is_path_confirmably_deleted）。
+        // 用原始 folder_path 保留根盘符/根目录语义（不能把 `C:\` trim 成 `C:`）。
         let non_existent =
-            filter_confirmably_deleted(paths, Some(std::path::PathBuf::from(normalized))).await?;
+            filter_confirmably_deleted(paths, Some(std::path::PathBuf::from(folder_path))).await?;
 
         let removed_count = self.delete_songs_by_paths(&non_existent).await?;
 
@@ -746,5 +770,119 @@ mod tests {
         let removed = db.cleanup_nonexistent_songs(&HashSet::new()).await.unwrap();
         assert_eq!(removed, 1);
         assert!(db.get_songs().await.unwrap().is_empty());
+    }
+
+    // ===== folder 范围清理 LIKE 前缀（S7-14）=====
+
+    #[test]
+    fn test_build_folder_like_pattern_unix_and_windows() {
+        assert_eq!(build_folder_like_pattern("/Music", '/'), "/Music/%");
+        assert_eq!(build_folder_like_pattern("/Music/", '/'), "/Music/%");
+        assert_eq!(
+            build_folder_like_pattern("/Mu%sic_x", '/'),
+            r"/Mu\%sic\_x/%"
+        );
+
+        // Windows 下 `\` 既是路径分隔符又是 LIKE ESCAPE 字符，必须以 `\\` 出现。
+        assert_eq!(
+            build_folder_like_pattern(r"C:\Music", '\\'),
+            r"C:\\Music\\%"
+        );
+        assert_eq!(
+            build_folder_like_pattern("C:\\Music\\", '\\'),
+            r"C:\\Music\\%"
+        );
+        assert_eq!(
+            build_folder_like_pattern(r"C:\Mu%sic_x", '\\'),
+            r"C:\\Mu\%sic\_x\\%"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_windows_folder_like_pattern_matches_only_folder_scope() {
+        let (db, _tmp) = setup_db().await;
+        insert_song(&db, r"C:\Music\a.mp3", "A", "X", "Y").await;
+        insert_song(&db, r"C:\Music\sub\b.mp3", "B", "X", "Y").await;
+        insert_song(&db, r"C:\Music2\c.mp3", "C", "X", "Y").await;
+        insert_song(&db, r"C:\Music%_x\d.mp3", "D", "X", "Y").await;
+
+        let pattern = build_folder_like_pattern(r"C:\Music", '\\');
+        let mut paths: Vec<String> = sqlx::query_scalar(
+            "SELECT path FROM songs WHERE path LIKE ?1 ESCAPE '\\' ORDER BY path",
+        )
+        .bind(&pattern)
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![
+                r"C:\Music\a.mp3".to_string(),
+                r"C:\Music\sub\b.mp3".to_string()
+            ],
+            "Windows 前缀应匹配目标目录及子目录，不匹配 C:\\Music2 兄弟目录"
+        );
+
+        let special_pattern = build_folder_like_pattern(r"C:\Music%_x", '\\');
+        let paths: Vec<String> = sqlx::query_scalar(
+            "SELECT path FROM songs WHERE path LIKE ?1 ESCAPE '\\' ORDER BY path",
+        )
+        .bind(&special_pattern)
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            paths,
+            vec![r"C:\Music%_x\d.mp3".to_string()],
+            "目录名中的 % 与 _ 必须按字面匹配，不能当通配符"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_cleanup_nonexistent_songs_in_folder_only_removes_missing_in_scope() {
+        let (db, tmp) = setup_db().await;
+        let music = tmp.path().join("Music");
+        let album = music.join("Album");
+        let sibling = tmp.path().join("Music2");
+        std::fs::create_dir_all(&album).unwrap();
+        std::fs::create_dir_all(&sibling).unwrap();
+
+        let missing_in_scope = album.join("gone.mp3");
+        let existing_in_scope = music.join("keep.mp3");
+        let missing_sibling = sibling.join("gone2.mp3");
+        for path in [&missing_in_scope, &existing_in_scope, &missing_sibling] {
+            std::fs::write(path, b"fake").unwrap();
+        }
+        let missing_in_scope_str = missing_in_scope.to_string_lossy().to_string();
+        let existing_in_scope_str = existing_in_scope.to_string_lossy().to_string();
+        let missing_sibling_str = missing_sibling.to_string_lossy().to_string();
+        insert_song(&db, &missing_in_scope_str, "Gone", "X", "Y").await;
+        insert_song(&db, &existing_in_scope_str, "Keep", "X", "Y").await;
+        insert_song(&db, &missing_sibling_str, "Sibling", "X", "Y").await;
+
+        // 删除目标目录内文件与兄弟目录文件；目标目录保留一个存在文件。
+        std::fs::remove_file(&missing_in_scope).unwrap();
+        std::fs::remove_file(&missing_sibling).unwrap();
+
+        // 带尾部分隔符传入，验证 pattern trim 与根判定均正确。
+        let folder_arg = format!("{}/", music.to_string_lossy());
+        let removed = db
+            .cleanup_nonexistent_songs_in_folder(&folder_arg, &HashSet::new())
+            .await
+            .unwrap();
+
+        assert_eq!(removed, 1, "只应清理目标目录内已删除文件的记录");
+        let mut paths: Vec<String> = db
+            .get_songs()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|song| song.path)
+            .collect();
+        paths.sort();
+        let mut expected = vec![existing_in_scope_str, missing_sibling_str];
+        expected.sort();
+        assert_eq!(paths, expected, "兄弟目录 Music2 的记录不得被误清理");
     }
 }
