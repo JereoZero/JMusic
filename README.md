@@ -334,6 +334,10 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.0.5 (2026-12-26)
+- Pointer hint bubble made thicker (px-4 py-2, 12px text, 12px radius)
+- Version bumped to 1.8.0.5; Mac arm64 app delivered to Desktop; Windows build deferred
+
 ### v1.8.0.4 (2026-12-26)
 - Playback: smaller inner icon scaling on hover/click while keeping centered bounce
 - Song list: throttled ~32ms cover batch prefetch during scrolling, ~8-row lookahead; fast size-aware batch path with progressive per-row fallback

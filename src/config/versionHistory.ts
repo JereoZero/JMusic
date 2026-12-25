@@ -15,6 +15,15 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.0.5',
+    date: '2026-12-26',
+    changes: [
+      '指针提示框（「试一下右键」及全屏退出提示）加厚：内边距 px-4 py-2、字号 12px、圆角 12px，不再显得过细过扁',
+      '专辑/歌手网格快速滑动封面：预取改在卡片单张请求前登记批量队列，滑动到新位置只等待一次批量结果；窗口补上后方一行，合批间隔缩短到 24ms',
+      '版本号升级至 1.8.0.5；仅构建并交付 Mac arm64 到桌面，Windows 构建继续暂缓',
+    ],
+  },
+  {
     version: 'v1.8.0.4',
     date: '2026-12-26',
     changes: [
@@ -1363,6 +1372,15 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.8.0.5',
+    date: '2026-12-26',
+    changes: [
+      'Pointer hint bubble (Try right-click and fullscreen exit hint) made thicker: px-4 py-2 padding, 12px text, 12px radius',
+      'Album/artist grid fast dragging: prefetch window now registers before card requests so a new position waits on one batch; window includes one row behind and batches every 24ms',
+      'Version bumped to 1.8.0.5; only the Mac arm64 app was built and delivered to the Desktop; Windows build remains deferred',
+    ],
+  },
   {
     version: 'v1.8.0.4',
     date: '2026-12-26',

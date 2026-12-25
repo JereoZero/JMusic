@@ -21,7 +21,7 @@ export default function PointerHint({ position, label, testId }: PointerHintProp
       style={{ position: 'fixed', left: position.x, top: position.y }}
       className={
         'app-tooltip pointer-events-none fixed z-[9999] whitespace-nowrap ' +
-        'rounded-[10px] border px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 ' +
+        'rounded-xl border px-4 py-2 text-xs font-medium leading-4 text-zinc-200 ' +
         'shadow-[0_8px_20px_-8px_rgba(0,0,0,0.8)] transition-opacity duration-150 motion-reduce:transition-none'
       }
     >

@@ -42,7 +42,8 @@ describe('ContextMenuHoverHint', () => {
     // 复用标准 Tooltip 的基类 / 圆角 / 层级，不再保留独立样式
     expect(hint.className).toContain('app-tooltip')
     expect(hint.className).toContain('z-[9999]')
-    expect(hint.className).toContain('rounded-[10px]')
+    expect(hint.className).toContain('rounded-xl')
+    expect(hint.className).toContain('px-4 py-2')
 
     fireEvent.pointerDown(blank)
     expect(document.querySelector('[role="tooltip"]')).toBeNull()

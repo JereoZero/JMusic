@@ -221,9 +221,9 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
 const COVER_BATCH_SIZE = 100
 
 /** 预取调度的收尾防抖窗口：滚动停顿约 70ms 后只为最终可见行发一次批量请求 */
-const PREFETCH_DEBOUNCE_MS = 32
+const PREFETCH_DEBOUNCE_MS = 24
 /** 专辑 / 歌手网格 xlarge 预取窗口更短，快速滚到新位置后尽快补齐封面 */
-const GRID_PREFETCH_DEBOUNCE_MS = 32
+const GRID_PREFETCH_DEBOUNCE_MS = 24
 
 let prefetchTimers: Partial<Record<CoverSize, ReturnType<typeof setTimeout>>> = {}
 /** `${size}:${path}` -> 挂起 promise 与 resolver；挂起期间让卡片的单张请求复用它 */

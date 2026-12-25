@@ -224,9 +224,11 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       Math.max(0, rowCount - 1),
       Math.floor((scrollOffset + viewportHeight - paddingY) / rowStride)
     )
-    const prefetchStartIndex = Math.min(items.length, firstVisibleRow * columns)
+    const prefetchStartIndex = Math.min(items.length, Math.max(0, firstVisibleRow - 1) * columns)
     const prefetchEndIndex = Math.min(items.length, (lastVisibleRow + 6) * columns)
-    useEffect(() => {
+    // 用 layout effect：必须在卡片自己的 useEffect 单张请求之前登记批量 pending promise，
+    // 否则快速滚动到新位置时卡片先各发一张单请求，批量合并失效、封面明显慢一拍。
+    useLayoutEffect(() => {
       if (!onPrefetchWindowChange || items.length === 0) return
       onPrefetchWindowChange(prefetchStartIndex, prefetchEndIndex)
     }, [onPrefetchWindowChange, items.length, prefetchStartIndex, prefetchEndIndex])
