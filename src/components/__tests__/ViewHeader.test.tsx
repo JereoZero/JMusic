@@ -80,4 +80,26 @@ describe('ViewHeader', () => {
     expect(right).not.toContainElement(playAll)
     expect(getByRole('heading', { name: '我喜欢' })).toHaveClass('view-header-title')
   })
+
+  it('标题、计数与左右工具组提供 Windows 顶栏底部基线样式所需的类名', () => {
+    const { getByTestId, container } = render(
+      <ViewHeader
+        title="歌单"
+        count={4}
+        countUnit="个"
+        searchValue=""
+        onSearchChange={vi.fn()}
+        onLocateCurrent={vi.fn()}
+      />
+    )
+    const header = container.querySelector('.view-header') as HTMLElement
+    const left = header.querySelector('.view-header-left') as HTMLElement
+    const right = header.querySelector('.view-header-right') as HTMLElement
+    const titleGroup = header.querySelector('.view-header-title-group') as HTMLElement
+    const count = getByTestId('view-header-count')
+    expect(left).not.toBeNull()
+    expect(right).not.toBeNull()
+    expect(titleGroup).toContainElement(count)
+    expect(count).toHaveClass('view-header-count')
+  })
 })

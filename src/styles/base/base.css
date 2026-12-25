@@ -52,13 +52,20 @@ html.platform-windows.mini-mode body {
 html.platform-windows .window-controls-safe {
   padding-right: 24px !important;
 }
-/* Windows 顶栏高 92px：顶部 44px 留给右上角窗口按钮（top 4px + 32px 高 + 8px 呼吸），
-   内容行从 y=44px 开始、底部留 8px；40px 高搜索框刚好占满内容行 → 搜索框下边距 8px，
-   主顶栏右边距同步改为 8px（详情顶栏沿用下方 10px 规则）。 */
+/* Windows 顶栏高 90px：顶部 44px 留给右上角窗口按钮（top 4px + 32px 高 + 8px 呼吸），
+   内容行 40px（搜索框 / 正在播放 / 刷新按钮占满），底边统一留 6px 到分隔线；
+   标题、计数小字、搜索框与右侧按钮底部对齐（视觉下边同一基线）。
+   主顶栏右边距同步收紧为 6px，与搜索框下边留白一致。 */
 html.platform-windows .view-header {
-  height: 92px;
+  height: 90px;
   padding-top: 44px;
-  padding-bottom: 8px;
+  padding-bottom: 6px;
+  align-items: flex-end;
+}
+html.platform-windows .view-header-left,
+html.platform-windows .view-header-right,
+html.platform-windows .view-header-title-group {
+  align-items: flex-end;
 }
 /* Windows 主界面左侧页标题：比 macOS 的 26px Bold 更大一档并减重，
    避免微软雅黑粗体在中文字符上笔画过厚；macOS 保持原样。 */
@@ -68,7 +75,7 @@ html.platform-windows .view-header-title {
   letter-spacing: -0.02em;
 }
 html.platform-windows .view-header.window-controls-safe {
-  padding-right: 8px !important;
+  padding-right: 6px !important;
 }
 html.platform-windows .view-subheader.window-controls-safe {
   padding-right: 10px !important;
