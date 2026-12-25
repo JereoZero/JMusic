@@ -96,44 +96,91 @@ function expandMultiTimestampLines(content: string): string {
     .join('\n')
 }
 
+interface RawParsedLyricLine {
+  time: number
+  text: string
+  extendedLyrics: string[]
+}
+
 /**
- * 解析 LRC 原文为按时间排序的歌词行。
+ * 用 lrc-file-parser 解析出原始行（不应用 `[offset]`）。
  * 参数与历史实现逐项一致：offset 100、isRemoveBlankLine true、onPlay 空回调。
  * 解析器在 setLyric 内同步回调 onSetLyric，这里直接同步返回结果。
- *
- * 保真处理：
- * - 同时间戳附加行（翻译行）保留到 `translation`；
- * - 预处理展开单行多时间戳，避免第二段时间戳残留在文本里；
- * - `[offset:±ms]` 按 LRC 约定作用于行时间（正值 = 歌词提前显示，行时间减 offset，
- *   与 lrc-file-parser 运行时把 offset 加在播放时钟上的语义一致）。
  */
-export function parseLrc(content: string): LyricLine[] {
-  const offsetMatch = content.match(LRC_OFFSET_RE)
-  const parsedOffset = offsetMatch ? parseInt(offsetMatch[1], 10) : 0
-  const offsetMs = Number.isFinite(parsedOffset) ? parsedOffset : 0
-
-  let result: LyricLine[] = []
+function parseRawLrc(content: string): RawParsedLyricLine[] {
+  let result: RawParsedLyricLine[] = []
   new LyricParser({
     onPlay: () => {},
     onSetLyric: (lines) => {
-      result = lines.map((line) => {
-        const mapped: LyricLine = { time: line.time, text: line.text }
-        const translation = line.extendedLyrics?.find((text) => text.trim().length > 0)
-        if (translation) mapped.translation = translation.trim()
-        return mapped
-      })
+      result = lines.map((line) => ({
+        time: line.time,
+        text: line.text,
+        extendedLyrics: line.extendedLyrics ?? [],
+      }))
     },
     offset: 100,
     isRemoveBlankLine: true,
   }).setLyric(expandMultiTimestampLines(content))
+  return result
+}
 
+function normalizeTranslationTexts(texts: readonly string[]): string[] {
+  return texts.map((text) => text.trim()).filter((text) => text.length > 0)
+}
+
+function applyLrcOffset(lines: LyricLine[], content: string): LyricLine[] {
+  const offsetMatch = content.match(LRC_OFFSET_RE)
+  const parsedOffset = offsetMatch ? parseInt(offsetMatch[1], 10) : 0
+  const offsetMs = Number.isFinite(parsedOffset) ? parsedOffset : 0
   if (offsetMs !== 0) {
-    for (const line of result) {
+    for (const line of lines) {
       line.time = Math.max(0, line.time - offsetMs)
     }
-    result.sort((a, b) => a.time - b.time)
+    lines.sort((a, b) => a.time - b.time)
   }
-  return result
+  return lines
+}
+
+/**
+ * 解析 LRC 原文为按时间排序的歌词行，并合并同时间戳翻译。
+ *
+ * 翻译来源（后者按时间戳覆盖主文件内嵌翻译，未命中的行仍保留内嵌翻译）：
+ * 1. 主 LRC 同时间戳重复行 / 多行（historical `extendedLyrics`）：全部保留，按 `\n` 连接；
+ * 2. 外挂翻译文件（如 `song.trans.lrc` / `song.zh.lrc`）：解析全部译文行后按时间戳精确匹配主行，
+ *    同一时间戳的多行译文同样全部保留。
+ *
+ * 其余保真处理：
+ * - 预处理展开单行多时间戳，避免第二段时间戳残留在文本里；
+ * - `[offset:±ms]` 按 LRC 约定作用于行时间（正值 = 歌词提前显示，行时间减 offset，
+ *   与 lrc-file-parser 运行时把 offset 加在播放时钟上的语义一致）；
+ *   外挂翻译文件按原始时间戳与主行对齐，统一沿用主文件的 offset。
+ */
+export function parseLrc(content: string, translationContent?: string | null): LyricLine[] {
+  const mainLines: LyricLine[] = parseRawLrc(content).map((line) => {
+    const mapped: LyricLine = { time: line.time, text: line.text }
+    const inlineTranslations = normalizeTranslationTexts(line.extendedLyrics)
+    if (inlineTranslations.length > 0) mapped.translation = inlineTranslations.join('\n')
+    return mapped
+  })
+
+  if (translationContent?.trim()) {
+    const translationsByTime = new Map<number, string[]>()
+    for (const line of parseRawLrc(translationContent)) {
+      const texts = normalizeTranslationTexts([line.text, ...line.extendedLyrics])
+      if (texts.length === 0) continue
+      const bucket = translationsByTime.get(line.time)
+      if (bucket) bucket.push(...texts)
+      else translationsByTime.set(line.time, texts)
+    }
+    if (translationsByTime.size > 0) {
+      for (const line of mainLines) {
+        const external = translationsByTime.get(line.time)
+        if (external && external.length > 0) line.translation = external.join('\n')
+      }
+    }
+  }
+
+  return applyLrcOffset(mainLines, content)
 }
 
 /**

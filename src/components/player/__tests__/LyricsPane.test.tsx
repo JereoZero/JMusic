@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render } from '../../../test/utils'
 import LyricsPane from '../LyricsPane'
+import { parseLrc } from '../../../utils/lyricsParser'
 
 const lines = Array.from({ length: 20 }, (_, i) => ({
   time: i * 1000,
@@ -166,6 +167,23 @@ describe('LyricsPane 翻译行渲染（#199）', () => {
       expect(row.textContent).toContain('第 1 句歌词')
       unmount()
     }
+  })
+
+  it('外挂翻译文件解析出的多行译文在同一时间戳下完整渲染', () => {
+    const parsed = parseLrc(
+      '[00:01.000]Hello world\n[00:02.000]Second line',
+      '[00:01.000]你好世界\n[00:01.000]こんにちは世界'
+    )
+    render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({ variant: 'windows', lyricLines: parsed, lineIndex: 0, focusLineIndex: 0 })}
+      />
+    )
+    const row = document.querySelector('[data-line-index="0"]') as HTMLElement
+    expect(row.textContent).toContain('Hello world')
+    expect(row.textContent).toContain('你好世界\nこんにちは世界')
+    expect(row.querySelectorAll('.lyrics-translation')).toHaveLength(1)
   })
 })
 

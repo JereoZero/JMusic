@@ -134,6 +134,29 @@ describe('useLyricsLines 切歌淡出与失败/刷新清空复位（#229）', ()
     }
   )
 
+  it('外挂翻译文件内容随 LyricSource.translation 传入解析并保留多行译文（S3-04）', async () => {
+    lyricsCacheMock.getCachedLyricSource.mockReturnValue({
+      type: 'external' as const,
+      content: '[00:00.00]Hello\n[00:05.00]World',
+      translation: '[00:00.00]你好\n[00:00.00]こんにちは\n[00:05.00]世界',
+    })
+    const ref = styleRef('windows')
+    const { result } = renderHook(() =>
+      useLyricsLines({ songPath: '/a.mp3', songTitle: 'A', immersiveStyleRef: ref })
+    )
+    await waitFor(() => expect(result.current.lyricLines).toHaveLength(2))
+    expect(result.current.lyricLines[0]).toEqual({
+      time: 0,
+      text: 'Hello',
+      translation: '你好\nこんにちは',
+    })
+    expect(result.current.lyricLines[1]).toEqual({
+      time: 5000,
+      text: 'World',
+      translation: '世界',
+    })
+  })
+
   it('同一首歌刷新后无歌词：清空播放行与焦点锁定', async () => {
     lyricsCacheMock.getCachedLyricSource.mockReturnValue(SOURCE_A)
     const ref = styleRef('windows')
