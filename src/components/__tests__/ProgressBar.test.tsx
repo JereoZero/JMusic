@@ -165,6 +165,137 @@ describe('ProgressBar', () => {
     expect(onSeek).toHaveBeenCalledTimes(1)
   })
 
+  function mockSliderRect(slider: HTMLElement) {
+    vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 100,
+      bottom: 24,
+      width: 100,
+      height: 24,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect)
+  }
+
+  function emitPlayerState() {
+    act(() => {
+      listeners.forEach((fn) => fn(playerState))
+    })
+  }
+
+  it('拖拽松手 seek 未落定前忽略旧 store/进度回写，不出现回弹虚影（#S4-16）', async () => {
+    let resolveSeek!: () => void
+    const onSeek = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSeek = resolve
+        })
+    )
+    render(<ProgressBar duration={100} onSeek={onSeek} />)
+    const slider = screen.getByRole('slider', { name: '播放进度' })
+    mockSliderRect(slider)
+
+    fireEvent.mouseDown(slider, { clientX: 50 })
+    expect(slider).toHaveAttribute('aria-valuenow', '50')
+
+    fireEvent.mouseMove(document, { clientX: 70 })
+    act(() => {
+      vi.advanceTimersByTime(20)
+    })
+    expect(slider).toHaveAttribute('aria-valuenow', '70')
+
+    fireEvent.mouseUp(document)
+    expect(onSeek).toHaveBeenCalledWith(70)
+    expect(slider).toHaveAttribute('aria-valuenow', '70')
+
+    // 松手后、后端 seek 尚未返回时，旧的 currentTime=10 不能把进度条拉回去
+    expect(slider).toHaveAttribute('aria-valuenow', '70')
+    playerState.currentTime = 10.4
+    emitPlayerState()
+    expect(slider).toHaveAttribute('aria-valuenow', '70')
+
+    // seek 落定且 store 更新到目标位置后才同步
+    playerState.currentTime = 70
+    await act(async () => {
+      resolveSeek()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(slider).toHaveAttribute('aria-valuenow', '70')
+  })
+
+  it('即时 seek 失败/回滚时回到 store 真实进度，旧 seek 晚到不覆盖新点击', async () => {
+    let resolveFirst!: () => void
+    let rejectSecond!: (error: Error) => void
+    const onSeek = vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveFirst = resolve
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          rejectSecond = reject
+        })
+      )
+    render(<ProgressBar duration={100} onSeek={onSeek} />)
+    const slider = screen.getByRole('slider', { name: '播放进度' })
+    mockSliderRect(slider)
+
+    fireEvent.click(slider, { clientX: 40 })
+    expect(slider).toHaveAttribute('aria-valuenow', '40')
+    fireEvent.click(slider, { clientX: 80 })
+    expect(onSeek).toHaveBeenNthCalledWith(2, 80)
+    expect(slider).toHaveAttribute('aria-valuenow', '80')
+
+    // 第一次 seek 的 Promise 晚到且 store 仍是旧值：不得覆盖第二次点击预览
+    await act(async () => {
+      resolveFirst()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(slider).toHaveAttribute('aria-valuenow', '80')
+
+    // 第二次 seek 失败（Promise reject）→ 回到 store 里真实位置 10
+    await act(async () => {
+      rejectSecond(new Error('seek failed'))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(slider).toHaveAttribute('aria-valuenow', '10')
+  })
+
+  it('即时 seek 待结算或拖拽中切歌：立即对齐新歌进度，旧 seek 落定不得写回', async () => {
+    let resolveSeek!: () => void
+    const onSeek = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSeek = resolve
+        })
+    )
+    render(<ProgressBar duration={100} onSeek={onSeek} />)
+    const slider = screen.getByRole('slider', { name: '播放进度' })
+    mockSliderRect(slider)
+
+    fireEvent.click(slider, { clientX: 50 })
+    expect(slider).toHaveAttribute('aria-valuenow', '50')
+
+    playerState.currentSong = { path: '/song-b.mp3' }
+    playerState.currentTime = 5
+    emitPlayerState()
+    expect(slider).toHaveAttribute('aria-valuenow', '5')
+
+    await act(async () => {
+      resolveSeek()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(slider).toHaveAttribute('aria-valuenow', '5')
+  })
+
   it('样式 3 可隐藏进度条末端 stop indicator，其余进度条仍保留', () => {
     const { container, rerender } = render(
       <ProgressBar duration={100} onSeek={vi.fn()} tone="light" />

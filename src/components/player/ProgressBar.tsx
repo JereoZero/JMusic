@@ -56,6 +56,10 @@ function ProgressBar({
   // 每次滚轮/取消都会递增：旧 seek 的 Promise 晚到 settle 时不得解锁新一轮预览
   const wheelRequestIdRef = useRef(0)
   const wheelPendingRef = useRef(false)
+  // 拖拽/点击/键盘等即时 seek 的待结算守卫：onSeek Promise 落定前忽略旧的 currentTime / 进度事件，
+  // 避免松手后立刻被 store 里的旧位置覆盖出「回弹虚影」
+  const seekRequestIdRef = useRef(0)
+  const seekPendingRef = useRef(false)
   const [isWheelPending, setIsWheelPending] = useState(false)
   const primaryColor = accentColor ?? PRIMARY_COLOR_CSS_VAR
 
@@ -122,11 +126,12 @@ function ProgressBar({
   // 外部订阅 currentTime：后端每 250ms 推进一次，直接写 DOM 而不是 setState
   useEffect(() => {
     isDraggingRef.current = isDragging
-    // 拖拽结束后立即同步一次当前播放位置
-    if (!isDragging) {
-      updateDisplayTime(usePlayerStore.getState().currentTime)
+    if (isDragging) {
+      // 新一轮拖拽接管预览位置，作废上一笔尚未结算的即时 seek 守卫
+      seekRequestIdRef.current += 1
+      seekPendingRef.current = false
     }
-  }, [isDragging, updateDisplayTime])
+  }, [isDragging])
 
   useEffect(() => {
     // 挂载时同步当前播放位置，避免初始闪烁
@@ -147,11 +152,14 @@ function ProgressBar({
           wheelPendingRef.current = false
           setIsWheelPending(false)
         }
+        // 切歌时作废旧歌的即时 seek 守卫，避免旧 Promise 在歌曲切换后回写位置
+        seekRequestIdRef.current += 1
+        seekPendingRef.current = false
         updateDisplayTime(state.currentTime)
         return
       }
-      // 拖拽中或滚轮预览中：不要用后台旧的 currentTime 覆盖用户刚调好的位置
-      if (isDraggingRef.current || wheelPendingRef.current) return
+      // 拖拽中、滚轮预览中或即时 seek 待结算：不要用后台旧的 currentTime 覆盖用户刚调好的位置
+      if (isDraggingRef.current || wheelPendingRef.current || seekPendingRef.current) return
       updateDisplayTime(state.currentTime)
     })
     return unsubscribe
@@ -185,8 +193,26 @@ function ProgressBar({
       // 点击 / 拖拽 / 键盘属于明确的即时 seek，取消尚未触发的滚轮延迟
       cancelWheelPending()
       const clampedTime = Math.max(0, Math.min(duration, newTime))
+      const requestId = ++seekRequestIdRef.current
+      seekPendingRef.current = true
       updateDisplayTime(clampedTime)
-      onSeek(clampedTime)
+      let pending: void | Promise<void>
+      try {
+        pending = onSeek(clampedTime)
+      } catch (e) {
+        pending = Promise.reject(e)
+      }
+      // seek 返回 Promise（playerStore.seek）时保持预览，直到后端落定/回滚再对齐 store；
+      // 旧请求晚到不得解锁新的拖拽或滚轮预览。同步 mock / 同步抛错也走同一落定路径。
+      Promise.resolve(pending)
+        .catch(() => {})
+        .finally(() => {
+          if (requestId !== seekRequestIdRef.current) return
+          seekPendingRef.current = false
+          if (!isDraggingRef.current && !wheelPendingRef.current) {
+            updateDisplayTime(usePlayerStore.getState().currentTime)
+          }
+        })
     },
     [duration, onSeek, cancelWheelPending, updateDisplayTime]
   )
@@ -215,6 +241,9 @@ function ProgressBar({
 
       skipNextClickRef.current = false
       cancelWheelPending()
+      seekRequestIdRef.current += 1
+      seekPendingRef.current = false
+      isDraggingRef.current = true
       setIsDragging(true)
       const rect = progressRef.current.getBoundingClientRect()
       dragRectRef.current = rect
@@ -239,6 +268,9 @@ function ProgressBar({
       const step =
         e.deltaY > 0 ? -APP_CONFIG.player.seekWheelStepSecs : APP_CONFIG.player.seekWheelStepSecs
       const newTime = Math.max(0, Math.min(duration, displayTimeRef.current + step))
+      // 滚轮接管预览，作废尚未结算的即时 seek 守卫，避免旧 Promise 晚到把滚轮预览拉回
+      seekRequestIdRef.current += 1
+      seekPendingRef.current = false
       // 1. 立即只更新进度条（本地预览），不发任何后端 seek，音频继续正常播
       updateDisplayTime(newTime)
       if (!wheelPendingRef.current) {
