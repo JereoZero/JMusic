@@ -138,8 +138,8 @@ pub fn set_referenced_cover_tokens(tokens: &[String]) {
     }
 }
 
-/// 单条登记一个刚写入 DB 的封面 token，避免迁移批量写盘期间新旧引用短暂缺位被淘汰。
-fn add_referenced_cover_token(token: &str) {
+/// 单条登记一个刚写入 DB 的封面 token，避免迁移/命令写盘与 DB 引用快照之间短暂缺位被淘汰。
+pub(crate) fn add_referenced_cover_token(token: &str) {
     let Some(name) = token
         .strip_prefix(COVER_TOKEN_PREFIX)
         .filter(|name| is_safe_filename(name))
@@ -320,17 +320,10 @@ fn enforce_budget_in_dir_with_protection(
     removed
 }
 
-/// 对默认封面目录执行当前生效预算淘汰（扫描结束时在刷新预算 / 引用快照后调用）。
-pub fn enforce_cover_cache_budget() -> usize {
-    let dir = match get_covers_dir() {
-        Ok(dir) => dir,
-        Err(e) => {
-            warn!("enforce_cover_cache_budget: {}", e);
-            return 0;
-        }
-    };
+/// 对指定封面目录执行当前生效预算淘汰（调用方必须已刷新引用快照或刚登记新 token）。
+fn enforce_budget_for_dir(dir: &Path) -> usize {
     let budget = COVER_CACHE_BUDGET_BYTES.load(Ordering::Relaxed);
-    let removed = enforce_budget_in_dir(&dir, budget, None);
+    let removed = enforce_budget_in_dir(dir, budget, None);
     if removed > 0 {
         info!(
             "Cover cache exceeded budget {} MB, evicted {} unreferenced file(s)",
@@ -339,6 +332,18 @@ pub fn enforce_cover_cache_budget() -> usize {
         );
     }
     removed
+}
+
+/// 对默认封面目录执行当前生效预算淘汰（扫描结束 / 入库后刷新引用快照再调用）。
+pub fn enforce_cover_cache_budget() -> usize {
+    let dir = match get_covers_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            warn!("enforce_cover_cache_budget: {}", e);
+            return 0;
+        }
+    };
+    enforce_budget_for_dir(&dir)
 }
 
 /// 把嵌入封面存为按「歌曲路径 + 图片内容」命名的缓存文件。
@@ -357,8 +362,9 @@ fn save_cover_for_song_in_dir(dir: &Path, song_path: &str, data: &[u8]) -> Resul
     }
     let filename = format!("{}_{}.jpg", path_hash(song_path), data_hash(data));
     write_atomic(dir, &filename, data)?;
-    let budget = COVER_CACHE_BUDGET_BYTES.load(Ordering::Relaxed);
-    let _ = enforce_budget_in_dir(dir, budget, Some(&filename));
+    // 不在保存瞬间做预算淘汰：扫描/刷新/批量补封面时，DB 引用快照尚未包含本批新
+    // token，立即淘汰会把同批刚写入的封面当孤儿删掉。预算淘汰统一放到 DB 入库并刷新
+    // 引用快照之后（scan_and_persist / refresh / 命令 / 迁移收尾）执行。
     Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
 
@@ -377,8 +383,7 @@ fn save_shared_cover_in_dir(dir: &Path, data: &[u8]) -> Result<String, String> {
     }
     let filename = format!("shared_{}.jpg", data_hash(data));
     write_atomic(dir, &filename, data)?;
-    let budget = COVER_CACHE_BUDGET_BYTES.load(Ordering::Relaxed);
-    let _ = enforce_budget_in_dir(dir, budget, Some(&filename));
+    // 同 save_cover_for_song_in_dir：延迟到 DB 入库后统一做预算淘汰。
     Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
 
@@ -645,6 +650,8 @@ async fn migrate_legacy_covers_in_dir(db: &Database, dir: PathBuf) {
 
     let (legacy_tokens_migrated, legacy_tokens_failed) =
         migrate_legacy_cover_tokens_in_dir(db, &dir).await;
+    // 迁移链路保存封面时不再即时淘汰；等 DB 引用快照已刷新（迁移函数内完成）后收尾。
+    let _ = enforce_budget_for_dir(&dir);
 
     if migrated > 0 || failed > 0 || legacy_tokens_migrated > 0 || legacy_tokens_failed > 0 {
         info!(
@@ -1275,6 +1282,50 @@ mod tests {
         assert_eq!(removed, 0);
         assert!(a.exists());
         assert!(b.exists());
+    }
+
+    #[test]
+    fn scan_batch_keeps_new_covers_until_referenced_snapshot_then_evicts_old_orphans() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let old_a = dir.path().join("old_a.jpg");
+        let old_b = dir.path().join("old_b.jpg");
+        fs::write(&old_a, vec![0u8; 100]).unwrap();
+        fs::write(&old_b, vec![0u8; 100]).unwrap();
+        set_mtime_minute(&old_a, 1);
+        set_mtime_minute(&old_b, 2);
+
+        // 模拟扫描/批量补封面：同一批写入多张新封面时，DB 引用快照还是上一轮，
+        // 此时保存链路不能立即按预算淘汰，否则前面的新封面会被当孤儿删掉。
+        let saved_a =
+            save_cover_for_song_in_dir(dir.path(), "/music/a.mp3", &vec![1u8; 100]).unwrap();
+        let saved_b =
+            save_cover_for_song_in_dir(dir.path(), "/music/b.mp3", &vec![2u8; 100]).unwrap();
+        let saved_shared = save_shared_cover_in_dir(dir.path(), &vec![3u8; 100]).unwrap();
+        let new_names: Vec<String> = [saved_a.clone(), saved_b.clone(), saved_shared.clone()]
+            .iter()
+            .map(|token| token.strip_prefix(COVER_TOKEN_PREFIX).unwrap().to_string())
+            .collect();
+        for name in &new_names {
+            assert!(
+                dir.path().join(name).exists(),
+                "同批写入的封面不应在入库前被预算淘汰: {}",
+                name
+            );
+        }
+
+        // 模拟 scan_and_persist 收尾：入库后读取完整 token 列表刷新引用保护，再做预算淘汰。
+        let refs = referenced_names_from_tokens(&[saved_a, saved_b, saved_shared]);
+        let removed = enforce_budget_in_dir_with_protection(dir.path(), 250, None, Some(&refs));
+        assert_eq!(removed, 2, "应只淘汰两条旧孤儿封面");
+        assert!(!old_a.exists());
+        assert!(!old_b.exists());
+        for name in &new_names {
+            assert!(
+                dir.path().join(name).exists(),
+                "已被 DB 引用的本轮新封面必须保留: {}",
+                name
+            );
+        }
     }
 
     #[test]

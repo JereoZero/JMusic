@@ -236,6 +236,9 @@ async fn extract_cover_with_fallback(
                 };
                 if let Err(e) = db.update_song_cover(path, &value).await {
                     tracing::warn!("Failed to update song cover: {}", e);
+                } else if value.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
+                    crate::cover_store::add_referenced_cover_token(&value);
+                    crate::cover_store::enforce_cover_cache_budget();
                 }
                 return Some(cover);
             }
@@ -255,6 +258,9 @@ async fn extract_cover_with_fallback(
         if let Ok(Ok(token)) = saved {
             if let Err(e) = db.update_song_cover(path, &token).await {
                 tracing::warn!("Failed to persist fallback cover: {}", e);
+            } else if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
+                crate::cover_store::add_referenced_cover_token(&token);
+                crate::cover_store::enforce_cover_cache_budget();
             }
         }
         return Some(cover);
@@ -606,8 +612,17 @@ pub async fn get_song_covers_batch(
 
         created.extend(fallback_created);
         if !covers_to_persist.is_empty() {
-            if let Err(e) = db_ref.update_song_covers_batch(&covers_to_persist).await {
-                tracing::warn!("Failed to persist fallback covers: {}", e);
+            match db_ref.update_song_covers_batch(&covers_to_persist).await {
+                Ok(()) => {
+                    // 批量补封面在入库前不淘汰；先登记本批新 token，再统一做预算淘汰。
+                    for (_, token) in &covers_to_persist {
+                        if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
+                            crate::cover_store::add_referenced_cover_token(token);
+                        }
+                    }
+                    crate::cover_store::enforce_cover_cache_budget();
+                }
+                Err(e) => tracing::warn!("Failed to persist fallback covers: {}", e),
             }
         }
     }
