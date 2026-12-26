@@ -160,7 +160,7 @@ fn main() {
             });
 
             // 初始化播放器（保存的输出设备不可用时回退系统默认，不阻塞启动）
-            let player = player::init(app_handle.clone(), saved_output_device).map_err(|e| {
+            let player = player::init(app_handle.clone(), saved_output_device, db.clone()).map_err(|e| {
                 tracing::error!("Failed to initialize player: {}", e);
                 e
             })?;
@@ -222,15 +222,6 @@ fn main() {
             // mousemove，这里把光标位置推给前端合成 hover（详见 hover_probe.rs）
             #[cfg(target_os = "macos")]
             hover_probe::spawn(app.handle().clone());
-
-            // 后台迁移历史 base64 封面到文件缓存（分批、可中断续跑）。
-            // 不阻塞启动；旧数据在迁移完成前仍可按 base64 正常读取。
-            {
-                let db_for_covers = db.clone();
-                tauri::async_runtime::spawn(async move {
-                    cover_store::migrate_legacy_covers(&db_for_covers).await;
-                });
-            }
 
             // 自动扫描默认音乐文件夹
             tauri::async_runtime::spawn(async move {
@@ -338,6 +329,7 @@ fn main() {
             commands::get_logs_as_text,
             commands::log_frontend,
             commands::get_log_file_path,
+            commands::get_persistent_logs,
             commands::export_diagnostics,
             // 播放历史
             commands::add_play_history,
@@ -434,6 +426,10 @@ fn main() {
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 agent_control::cleanup(app_handle);
+                // S9-17：退出前结算当前播放会话并等待历史/计数落盘。
+                if let Some(player) = app_handle.try_state::<player::AudioPlayer>() {
+                    tauri::async_runtime::block_on(player.settle_on_exit());
+                }
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = &event {

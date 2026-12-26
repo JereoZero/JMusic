@@ -7,7 +7,6 @@ import {
   resolvePersistedThemeState,
   resolvePrimaryColor,
   readStoredThemeState,
-  resolveLegacyBackgroundMode,
   resolveValidatedBackgroundMode,
   resolvePersistedBackgroundGlass,
   readStoredBackgroundShell,
@@ -55,10 +54,10 @@ describe('主题持久化裁决（与 themeStore persist merge 同源）', () =>
     ).toBe(DEFAULT_CUSTOM_COLOR)
   })
 
-  it('未知 / 已下线的旧主题 id 回退「随专辑」，而非默认预设', () => {
-    for (const legacy of ['khaki', 'grayBlue', 'oliveGreen', 'nope']) {
+  it('未知主题 id 回退「随专辑」，而非默认预设', () => {
+    for (const unknown of ['khaki', 'grayBlue', 'oliveGreen', 'nope']) {
       expect(
-        resolvePersistedThemeState({ currentThemeId: legacy, customColor: DEFAULT_CUSTOM_COLOR })
+        resolvePersistedThemeState({ currentThemeId: unknown, customColor: DEFAULT_CUSTOM_COLOR })
           .currentThemeId
       ).toBe(ADAPTIVE_THEME_ID)
     }
@@ -125,24 +124,25 @@ describe('背景壳层持久化裁决（与 backgroundStore persist migrate/merg
     expect(resolveValidatedBackgroundMode('unknown')).toBe(DEFAULT_MAIN_BACKGROUND_MODE)
   })
 
-  it('旧档位迁移：default/渐变/模糊收拢到新 6 档', () => {
-    expect(resolveLegacyBackgroundMode('default')).toBe('plane-1')
-    expect(resolveLegacyBackgroundMode('gradient-3')).toBe('gradient-2')
-    expect(resolveLegacyBackgroundMode('blur-3')).toBe('blur-2')
-    expect(resolveLegacyBackgroundMode(undefined)).toBe(DEFAULT_MAIN_BACKGROUND_MODE)
+  it('玻璃开关：显式布尔优先，缺失走 fallback', () => {
+    expect(resolvePersistedBackgroundGlass({ glass: true }, false)).toBe(true)
+    expect(resolvePersistedBackgroundGlass({ glass: false }, true)).toBe(false)
+    expect(resolvePersistedBackgroundGlass({ mode: 'unknown' }, false)).toBe(false)
+    expect(resolvePersistedBackgroundGlass({ mode: 'plane-1' }, true)).toBe(true)
   })
 
-  it('玻璃开关：显式布尔优先；旧版本旧渐变自动玻璃；新版本未存走 fallback', () => {
-    expect(resolvePersistedBackgroundGlass({ glass: true }, 2, false)).toBe(true)
-    expect(resolvePersistedBackgroundGlass({ mode: 'gradient-2' }, 2, false)).toBe(true)
-    expect(resolvePersistedBackgroundGlass({ mode: 'blur-1' }, 2, false)).toBe(false)
-    expect(resolvePersistedBackgroundGlass({ mode: 'unknown' }, 4, false)).toBe(false)
-    expect(resolvePersistedBackgroundGlass({ mode: 'plane-1' }, 4, true)).toBe(true)
-  })
-
-  it('readStoredBackgroundShell：旧版本迁移 + 新版本校验 + 坏 JSON / 未知值回退', () => {
+  it('readStoredBackgroundShell：只接受当前存储版本，坏 JSON / 旧版本 / 未知值回退默认', () => {
     persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'gradient-2' }, 2)
-    expect(readStoredBackgroundShell()).toEqual({ mode: 'gradient-2', glass: true })
+    expect(readStoredBackgroundShell()).toEqual({
+      mode: DEFAULT_MAIN_BACKGROUND_MODE,
+      glass: false,
+    })
+
+    persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'default' }, 2)
+    expect(readStoredBackgroundShell()).toEqual({
+      mode: DEFAULT_MAIN_BACKGROUND_MODE,
+      glass: false,
+    })
 
     persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'plane-1', glass: false }, 4)
     expect(readStoredBackgroundShell()).toEqual({ mode: 'plane-1', glass: false })

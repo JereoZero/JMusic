@@ -257,7 +257,6 @@ export default function PlaylistsView() {
         searchPlaceholder="搜索歌单..."
         searchAriaLabel="搜索歌单"
         onLocateCurrent={() => void locateCurrentPlaylist()}
-        locateTooltip="定位到正在播放歌曲所在歌单"
       />
 
       {playlists.length === 0 ? (

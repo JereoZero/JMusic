@@ -176,7 +176,7 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     expect(usePlayerStore.getState().currentSong?.path).toBe(b.path)
   })
 
-  it('gapless_advanced 无缝切换当前曲目并结算上一首历史', async () => {
+  it('gapless_advanced 无缝切换当前曲目，播放次数由后端 play_counted 事件更新', async () => {
     const a = createSong()
     const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3', duration: 200 })
     usePlayQueueStore.setState({
@@ -204,7 +204,11 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     expect(state.currentTime).toBe(0)
     expect(state.duration).toBe(199.5)
     expect(usePlayQueueStore.getState().currentIndex).toBe(1)
-    expect(mockApi.addPlayHistory).toHaveBeenCalledWith(a.path, expect.any(Number), true)
+    // 前端不直接写历史/本地加计数，等待后端结算事件
+    expect(mockApi.addPlayHistory).not.toHaveBeenCalled()
+    expect(useLibraryStore.getState().playCounts.get(b.path)).toBeUndefined()
+
+    handlers.get('play_counted')?.({ payload: { sessionId: 2, path: b.path } })
     expect(useLibraryStore.getState().playCounts.get(b.path)).toBe(1)
   })
 

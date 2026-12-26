@@ -66,7 +66,7 @@ fn thumbnail_from_base64(artwork_base64: &str) -> Option<RandomAccessStreamRefer
     let stream = InMemoryRandomAccessStream::new().ok()?;
     let writer = DataWriter::CreateDataWriter(&stream).ok()?;
     writer.WriteBytes(&bytes).ok()?;
-    writer.StoreAsync().ok()?.get().ok()?;
+    writer.StoreAsync().ok()?.join().ok()?;
     // 先解除 writer 与流的绑定，避免关闭 writer 时连带关闭内存流；随后回到流起始位置。
     let _ = writer.DetachStream();
     let _ = writer.Close();
@@ -77,7 +77,7 @@ fn thumbnail_from_base64(artwork_base64: &str) -> Option<RandomAccessStreamRefer
 /// 清零时间线（停止/无曲目时使用）；无有效时长时避免系统保留旧曲目的进度条。
 fn reset_timeline(controls: &SystemMediaTransportControls) -> windows::core::Result<()> {
     let timeline = SystemMediaTransportControlsTimelineProperties::new()?;
-    let zero = TimeSpan { Duration: 0 };
+    let zero = TimeSpan::ZERO;
     timeline.SetStartTime(zero)?;
     timeline.SetEndTime(zero)?;
     timeline.SetMinSeekTime(zero)?;
@@ -94,17 +94,13 @@ fn apply_timeline(
 ) -> windows::core::Result<()> {
     let (end_ticks, position_ticks) = mapping::timeline_ticks(duration, position);
     let timeline = SystemMediaTransportControlsTimelineProperties::new()?;
-    let zero = TimeSpan { Duration: 0 };
-    let end = TimeSpan {
-        Duration: end_ticks,
-    };
+    let zero = TimeSpan::ZERO;
+    let end = TimeSpan::from_ticks(end_ticks);
     timeline.SetStartTime(zero)?;
     timeline.SetEndTime(end)?;
     timeline.SetMinSeekTime(zero)?;
     timeline.SetMaxSeekTime(end)?;
-    timeline.SetPosition(TimeSpan {
-        Duration: position_ticks,
-    })?;
+    timeline.SetPosition(TimeSpan::from_ticks(position_ticks))?;
     controls.UpdateTimelineProperties(&timeline)
 }
 
@@ -179,7 +175,7 @@ pub fn init(app_handle: &AppHandle) {
                     return Ok(());
                 };
                 if let Ok(requested) = args.RequestedPlaybackPosition() {
-                    let position = mapping::ticks_to_seconds(requested.Duration);
+                    let position = mapping::ticks_to_seconds(requested.duration);
                     let _ = seek_app.emit(
                         "media_control",
                         serde_json::json!({ "action": "seek", "position": position }),

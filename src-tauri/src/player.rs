@@ -8,6 +8,7 @@ use tokio::sync::{Mutex, Notify, RwLock};
 use tracing::{debug, info, warn};
 
 use crate::constants::PROGRESS_EMIT_INTERVAL_MS;
+use crate::database::Database;
 use crate::dsd_decoder::{DsdDecoder, DsdDecoderError};
 use crate::replay_gain::{self, ReplayGainMode};
 use kira::{
@@ -20,6 +21,7 @@ mod coordination;
 mod gapless;
 mod intent;
 mod output;
+mod settlement;
 mod state;
 
 #[cfg(test)]
@@ -34,6 +36,7 @@ use gapless::{
 };
 use intent::{PlayCommit, PlayIntent};
 use output::{build_audio_manager, resolve_output_device};
+use settlement::PlaySettlement;
 use state::{effective_decibels, file_name_for_log};
 
 pub use output::{list_output_devices, OutputDeviceInfo};
@@ -142,26 +145,33 @@ pub struct AudioPlayer {
     /// 进度循环唤醒信号（S6-14）：play/pause/resume/seek/stop/切设备等状态变化时通知，
     /// 空闲与暂停态等待该信号而不是定时轮询。
     progress_wake: Arc<Notify>,
+    /// 播放结算后端唯一权威入口（S9-17）：统一写播放次数/最近播放/播放历史。
+    settlement: PlaySettlement,
 }
 
 impl AudioPlayer {
     pub fn new(
         app_handle: AppHandle,
         output_device: Option<String>,
+        db: Database,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let device = resolve_output_device(output_device.as_deref())
             .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
         let manager =
             build_audio_manager(device).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
-        Ok(Self::with_manager(app_handle, Some(manager)))
+        Ok(Self::with_manager(app_handle, Some(manager), db))
     }
 
     /// 无音频设备时仍创建可用的播放器外壳：所有控制命令正常返回，首次播放时再懒初始化。
-    fn without_audio_device(app_handle: AppHandle) -> Self {
-        Self::with_manager(app_handle, None)
+    fn without_audio_device(app_handle: AppHandle, db: Database) -> Self {
+        Self::with_manager(app_handle, None, db)
     }
 
-    fn with_manager(app_handle: AppHandle, manager: Option<AudioManager<DefaultBackend>>) -> Self {
+    fn with_manager(
+        app_handle: AppHandle,
+        manager: Option<AudioManager<DefaultBackend>>,
+        db: Database,
+    ) -> Self {
         let manager = Arc::new(Mutex::new(manager));
         let state = Arc::new(RwLock::new(PlayerState {
             state: PlaybackState::Stopped,
@@ -176,6 +186,7 @@ impl AudioPlayer {
         let gapless_epoch = Arc::new(AtomicU64::new(0));
         let play_intent = Arc::new(PlayIntent::default());
         let progress_wake = Arc::new(Notify::new());
+        let settlement = PlaySettlement::new(db, app_handle.clone());
 
         // 启动进度循环 task：事件驱动唤醒 + 检测播放完成 + 仅 Playing 定期 emit + gapless 调度/衔接
         let progress_task = Self::start_progress_loop(
@@ -187,6 +198,7 @@ impl AudioPlayer {
             gapless_enabled.clone(),
             gapless_epoch.clone(),
             progress_wake.clone(),
+            settlement.clone(),
         );
 
         info!("Audio player initialized (kira backend)");
@@ -203,6 +215,7 @@ impl AudioPlayer {
             replay_gain_mode,
             gapless_epoch,
             progress_wake,
+            settlement,
         }
     }
 
@@ -224,6 +237,7 @@ impl AudioPlayer {
         gapless_enabled: Arc<AtomicBool>,
         gapless_epoch: Arc<AtomicU64>,
         wake: Arc<Notify>,
+        settlement: PlaySettlement,
     ) -> tauri::async_runtime::JoinHandle<()> {
         // 用 tauri::async_runtime::spawn 而非 tokio::spawn：
         // AudioPlayer::new 在 Tauri setup 闭包中调用，此时主线程不在 Tokio runtime 上下文，
@@ -269,6 +283,16 @@ impl AudioPlayer {
                             })
                         };
                         if let Some((next_handle, source_path, duration)) = promoted {
+                            // S9-17：在 handle 锁内原子结算上一首（completed=true）并为下一首开启新会话计数，
+                            // 避免与并发 play/stop 交错造成历史或计数重复/丢失。
+                            let (previous_position, previous_duration) = {
+                                let st = state.read().await;
+                                (st.position, st.duration)
+                            };
+                            settlement.advance_session(
+                                previous_duration.unwrap_or(previous_position),
+                                &source_path,
+                            );
                             *handle_guard = Some(next_handle);
                             drop(handle_guard);
                             last_emit = tokio::time::Instant::now();
@@ -291,7 +315,12 @@ impl AudioPlayer {
                             continue;
                         }
 
-                        let finished_duration = state.read().await.duration;
+                        let (finished_duration, last_position) = {
+                            let st = state.read().await;
+                            (st.duration, st.position)
+                        };
+                        // S9-17：自然结束在释放 handle 锁前结算当前会话，completed=true。
+                        settlement.settle_active(finished_duration.unwrap_or(last_position), true);
                         *handle_guard = None;
 
                         // 持有 handle 锁直到 state 更新完成，防止 play() 在此期间插入并覆写 state
@@ -404,7 +433,14 @@ impl AudioPlayer {
     /// 这样 pause_song 无论在闭包前/后到达都有落点：之前置准备位由闭包消费，
     /// 之后看到在途标记由 `pause()` 登记暂停（与 S6-07 衔接），不存在
     /// “已取出暂停位但 play 尚未开始”的丢暂停窗口。句柄创建后保持暂停，可 resume。
-    pub(crate) async fn play<F>(&self, path: &str, take_start_paused: F) -> Result<(), String>
+    /// - `path`：实际用于解码播放的路径（加密曲为解密缓存路径）
+    /// - `source_path`：曲库原始路径，仅用于 S9-17 播放结算；外部文件传 `None`（不写库）
+    pub(crate) async fn play<F>(
+        &self,
+        path: &str,
+        source_path: Option<&str>,
+        take_start_paused: F,
+    ) -> Result<(), String>
     where
         F: FnOnce() -> bool + Send,
     {
@@ -520,8 +556,16 @@ impl AudioPlayer {
         // 若在锁外读取，并发 set_volume 可能落在「读取音量」与「写入新 handle」之间，
         // 导致新音轨仍以旧音量开始播放（UI 显示的音量与实际输出不一致）。
         let volume = self.state.read().await.volume;
+        let previous_position = self.state.read().await.position;
         if let Some(ref mut h) = *handle_guard {
+            // 旧 handle 一旦真正停止，旧会话就应结算一次（completed=false）；
+            // 若本次新播放最终失败，旧曲也不会再继续，因此这里立即结算。
+            let position = h.position();
             h.stop(Tween::default());
+            self.settlement.settle_active(position, false);
+        } else {
+            // 正常情况下无旧 handle 时也无活跃会话；若存在则兜底结算，避免泄漏。
+            self.settlement.settle_active(previous_position, false);
         }
         *handle_guard = None;
 
@@ -543,6 +587,7 @@ impl AudioPlayer {
                 Ok(manager) => *manager_guard = Some(manager),
                 Err(msg) => {
                     self.play_intent.abort_inflight(request_generation);
+                    self.settlement.settle_active(previous_position, false);
                     drop(manager_guard);
                     drop(handle_guard);
                     {
@@ -580,6 +625,7 @@ impl AudioPlayer {
             Ok(handle) => handle,
             Err(e) => {
                 self.play_intent.abort_inflight(request_generation);
+                self.settlement.settle_active(previous_position, false);
                 let msg = e.to_string();
                 // manager.play() 失败：上面已把 handle 清空，但 state 仍停留在上一首的
                 // Playing/Paused。必须显式回滚到终态 Stopped 并清空 position/duration，
@@ -658,6 +704,9 @@ impl AudioPlayer {
                     st.position = 0.0;
                     st.duration = duration;
                 }
+                if let Some(source_path) = source_path {
+                    self.settlement.start_session(source_path);
+                }
                 drop(handle_guard);
                 info!(
                     "Play committed as paused: {} (duration: {:?}s, replay_gain: {:.2}dB)",
@@ -691,6 +740,9 @@ impl AudioPlayer {
                     st.state = PlaybackState::Playing;
                     st.position = 0.0;
                     st.duration = duration;
+                }
+                if let Some(source_path) = source_path {
+                    self.settlement.start_session(source_path);
                 }
                 drop(handle_guard);
 
@@ -824,6 +876,10 @@ impl AudioPlayer {
             }
             // 真正的 handle 丢失（音频输出流故障）
             warn!("Resume failed: no active sound handle");
+            {
+                let position = self.state.read().await.position;
+                self.settlement.settle_active(position, false);
+            }
             if let Err(e) = self.app_handle.emit(
                 "playback_error",
                 serde_json::json!({
@@ -843,16 +899,22 @@ impl AudioPlayer {
         // 写成 Playing，出现「界面在播放、实际无音频」的卡死态。
         let _play_guard = self.play_lock.lock().await;
 
-        {
+        let stop_position = {
             let mut handle_guard = self.handle.lock().await;
-            if let Some(ref mut h) = *handle_guard {
+            let position = if let Some(ref mut h) = *handle_guard {
+                let position = h.position();
                 h.stop(Tween::default());
-            }
+                position
+            } else {
+                self.state.read().await.position
+            };
             *handle_guard = None;
 
             let mut g = self.gapless.lock().await;
             g.reset_for_track(&self.gapless_epoch, None, 0.0);
-        }
+            position
+        };
+        self.settlement.settle_active(stop_position, false);
 
         let mut st = self.state.write().await;
         st.state = PlaybackState::Stopped;
@@ -1150,6 +1212,7 @@ impl AudioPlayer {
                 }
                 Err(e) => {
                     drop(manager_guard);
+                    self.settlement.settle_active(position, false);
                     {
                         let mut st = self.state.write().await;
                         st.state = PlaybackState::Stopped;
@@ -1172,6 +1235,13 @@ impl AudioPlayer {
     pub async fn get_duration(&self) -> Option<f64> {
         self.state.read().await.duration
     }
+
+    /// 应用退出前结算当前活跃会话并等待已投递的数据库写入完成（S9-17）。
+    pub async fn settle_on_exit(&self) {
+        let position = self.state.read().await.position;
+        self.settlement.settle_active(position, false);
+        self.settlement.flush().await;
+    }
 }
 
 impl Drop for AudioPlayer {
@@ -1185,6 +1255,7 @@ impl Drop for AudioPlayer {
 pub fn init(
     app_handle: AppHandle,
     output_device: Option<String>,
+    db: Database,
 ) -> Result<AudioPlayer, Box<dyn std::error::Error>> {
     info!("Initializing audio player...");
     let had_saved_device = output_device
@@ -1193,23 +1264,23 @@ pub fn init(
     if had_saved_device {
         info!("Using saved audio output device setting");
     }
-    match AudioPlayer::new(app_handle.clone(), output_device) {
+    match AudioPlayer::new(app_handle.clone(), output_device, db.clone()) {
         Ok(player) => Ok(player),
         Err(e) if had_saved_device => {
             warn!("Saved audio output device unavailable ({e}); falling back to system default");
-            match AudioPlayer::new(app_handle.clone(), None) {
+            match AudioPlayer::new(app_handle.clone(), None, db.clone()) {
                 Ok(player) => Ok(player),
                 Err(default_err) => {
                     // 没有任何可用输出设备时也不能让 setup 失败退出：保留播放器外壳，
                     // 首次播放 / 切换输出设备时再重试打开音频后端。
                     warn!("No audio output available at startup ({default_err}); starting in silent mode");
-                    Ok(AudioPlayer::without_audio_device(app_handle))
+                    Ok(AudioPlayer::without_audio_device(app_handle, db))
                 }
             }
         }
         Err(e) => {
             warn!("No audio output available at startup ({e}); starting in silent mode");
-            Ok(AudioPlayer::without_audio_device(app_handle))
+            Ok(AudioPlayer::without_audio_device(app_handle, db))
         }
     }
 }

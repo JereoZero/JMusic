@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useOperationLogStore } from './operationLogStore'
 import { persist } from 'zustand/middleware'
 import { DEFAULT_MAIN_BACKGROUND_MODE, type MainBackgroundMode } from '../utils/mainBackground'
 import {
@@ -6,9 +7,7 @@ import {
   MAIN_BACKGROUND_STORAGE_VERSION,
   DEFAULT_MAIN_BACKGROUND_GLASS,
   DEFAULT_LOGO_FOLLOW_THEME,
-  resolveLegacyBackgroundMode,
   resolveValidatedBackgroundMode,
-  resolvePersistedBackgroundGlass,
 } from '../utils/themeBootstrap'
 
 // 常量与持久化裁决统一在 themeBootstrap，这里保持 store 侧既有导出兼容
@@ -85,18 +84,55 @@ function normalizeHiddenFeatures(
 
 export const useBackgroundStore = create<BackgroundState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       mode: DEFAULT_MAIN_BACKGROUND_MODE,
       glass: DEFAULT_MAIN_BACKGROUND_GLASS,
       logoFollowTheme: DEFAULT_LOGO_FOLLOW_THEME,
       hiddenFeatures: { ...DEFAULT_HIDDEN_FEATURES },
-      setMode: (mode) => set({ mode }),
-      setGlass: (glass) => set({ glass }),
-      setLogoFollowTheme: (logoFollowTheme) => set({ logoFollowTheme }),
-      setHiddenFeature: (feature, enabled) =>
+      setMode: (mode) => {
+        const previous = get().mode
+        set({ mode })
+        if (previous !== mode) {
+          useOperationLogStore.getState().log('切换背景主题', `${previous} → ${mode}`, undefined, {
+            fields: { from: previous, to: mode },
+          })
+        }
+      },
+      setGlass: (glass) => {
+        const previous = get().glass
+        set({ glass })
+        if (previous !== glass) {
+          useOperationLogStore
+            .getState()
+            .log('切换液态玻璃质感', glass ? '开启' : '关闭', undefined, {
+              fields: { from: previous, to: glass },
+            })
+        }
+      },
+      setLogoFollowTheme: (logoFollowTheme) => {
+        const previous = get().logoFollowTheme
+        set({ logoFollowTheme })
+        if (previous !== logoFollowTheme) {
+          useOperationLogStore
+            .getState()
+            .log('Logo 跟随主题色', logoFollowTheme ? '开启' : '关闭', undefined, {
+              fields: { from: previous, to: logoFollowTheme },
+            })
+        }
+      },
+      setHiddenFeature: (feature, enabled) => {
+        const previous = get().hiddenFeatures[feature]
         set((state) => ({
           hiddenFeatures: { ...state.hiddenFeatures, [feature]: enabled },
-        })),
+        }))
+        if (previous !== enabled) {
+          useOperationLogStore
+            .getState()
+            .log('隐藏功能开关', `${feature}: ${previous} → ${enabled}`, undefined, {
+              fields: { feature, from: previous, to: enabled },
+            })
+        }
+      },
     }),
     {
       name: MAIN_BACKGROUND_STORAGE_KEY,
@@ -107,26 +143,6 @@ export const useBackgroundStore = create<BackgroundState>()(
         logoFollowTheme: state.logoFollowTheme,
         hiddenFeatures: state.hiddenFeatures,
       }),
-      migrate: (persisted, version) => {
-        const saved = (persisted ?? {}) as {
-          mode?: unknown
-          glass?: unknown
-          logoFollowTheme?: unknown
-          hiddenFeatures?: Partial<Record<HiddenFeatureId, boolean>>
-        }
-        // 与原实现一致：migrate 始终走旧档映射（含旧 default/渐变/封面档位收拢）
-        const mode = resolveLegacyBackgroundMode(saved.mode)
-        const glass = resolvePersistedBackgroundGlass(saved, version, DEFAULT_MAIN_BACKGROUND_GLASS)
-        return {
-          mode,
-          glass,
-          logoFollowTheme:
-            typeof saved.logoFollowTheme === 'boolean'
-              ? saved.logoFollowTheme
-              : DEFAULT_LOGO_FOLLOW_THEME,
-          hiddenFeatures: normalizeHiddenFeatures(saved.hiddenFeatures, DEFAULT_HIDDEN_FEATURES),
-        }
-      },
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as {
           mode?: unknown

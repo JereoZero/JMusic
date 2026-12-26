@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import * as api from '../api/modules'
 import { usePlayerStore } from '../stores/playerStore'
+import { useOperationLogStore } from '../stores/operationLogStore'
 import { handleError } from '../utils/errorHandler'
 
 export function useSettingsPlayback() {
@@ -47,15 +48,42 @@ export function useSettingsPlayback() {
     nextGapless: boolean,
     nextMode: 'off' | 'track' | 'album'
   ) => {
+    const startedAt = Date.now()
+    const previousGapless = gaplessEnabled
+    const previousMode = replayGainMode
     setPlaybackBusy(true)
     try {
       await api.setPlaybackOptions(nextGapless, nextMode)
       setGaplessEnabled(nextGapless)
       setReplayGainMode(nextMode)
+      useOperationLogStore
+        .getState()
+        .log(
+          '修改播放设置',
+          `Gapless ${previousGapless} → ${nextGapless}，ReplayGain ${previousMode} → ${nextMode}`,
+          undefined,
+          {
+            fields: {
+              gaplessFrom: previousGapless,
+              gaplessTo: nextGapless,
+              replayGainFrom: previousMode,
+              replayGainTo: nextMode,
+            },
+            durationMs: Date.now() - startedAt,
+          }
+        )
       // 让正在播放的 store 立刻同步 Gapless 开关并重新预解码下一首
       void usePlayerStore.getState().refreshPlaybackSettings()
       toast.success('播放设置已保存')
     } catch (error) {
+      useOperationLogStore
+        .getState()
+        .log(
+          '保存播放设置失败',
+          `Gapless ${nextGapless}，ReplayGain ${nextMode}`,
+          error instanceof Error ? error.message : String(error),
+          { fields: { gapless: nextGapless, replayGain: nextMode } }
+        )
       toast.error('保存播放设置失败')
       handleError(error, '保存播放设置')
     } finally {
@@ -76,15 +104,30 @@ export function useSettingsPlayback() {
   const handleChangeOutputDevice = async (value: string) => {
     if (playbackBusy) return
     const prev = outputDevice
+    const startedAt = Date.now()
     setOutputDevice(value)
     setPlaybackBusy(true)
     try {
       await api.setOutputDevice(value || null)
+      useOperationLogStore
+        .getState()
+        .log('切换音频输出设备', `${prev || '系统默认'} → ${value || '系统默认'}`, undefined, {
+          fields: { from: prev || '系统默认', to: value || '系统默认' },
+          durationMs: Date.now() - startedAt,
+        })
       // 切换设备会重建后端预解码 / 调度状态，通知 playerStore 重新预解码下一首
       void usePlayerStore.getState().refreshPlaybackSettings()
       toast.success(value ? '已切换音频输出设备' : '已切换为系统默认输出设备')
     } catch (error) {
       setOutputDevice(prev)
+      useOperationLogStore
+        .getState()
+        .log(
+          '切换输出设备失败',
+          `${prev || '系统默认'} → ${value || '系统默认'}`,
+          error instanceof Error ? error.message : String(error),
+          { fields: { from: prev || '系统默认', to: value || '系统默认' } }
+        )
       toast.error('切换输出设备失败')
       handleError(error, '切换输出设备')
     } finally {

@@ -4,6 +4,7 @@ import { useMiniTransition } from './useMiniTransition'
 import { useMiniWindow } from './useMiniWindow'
 import { restoreMiniPanels, suspendMiniPanels } from '../stores/miniPanels'
 import { useUiStore } from '../stores/uiStore'
+import { useOperationLogStore } from '../stores/operationLogStore'
 import { loadMiniPlayerView } from '../app/viewLoaders'
 
 interface MiniShellProps {
@@ -41,6 +42,23 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
   const nativeModeLatchRef = useRef(nativeMiniMode)
   if (!isMiniActive) nativeModeLatchRef.current = nativeMiniMode
   const effectiveNativeMiniMode = nativeMiniMode && (!isMiniActive || nativeModeLatchRef.current)
+
+  // 记录稳定相位切换：正常 → mini / mini → 正常（中间过渡相位不重复记）
+  const previousMiniPhaseRef = useRef(miniPhase)
+  useEffect(() => {
+    const previous = previousMiniPhaseRef.current
+    if (previous === miniPhase) return
+    if (miniPhase === 'mini' && previous !== 'exiting-mini') {
+      useOperationLogStore.getState().log('切换窗口模式', '正常 → Mini', undefined, {
+        fields: { from: 'normal', to: 'mini' },
+      })
+    } else if (miniPhase === 'normal' && previous !== 'entering-mini') {
+      useOperationLogStore.getState().log('切换窗口模式', 'Mini → 正常', undefined, {
+        fields: { from: 'mini', to: 'normal' },
+      })
+    }
+    previousMiniPhaseRef.current = miniPhase
+  }, [miniPhase])
 
   // 退出 mini 后收起 mini 歌词 / 正在播放列表面板，但保留用户上次的开关记忆；
   // 下次进入 mini 时由 restoreMiniPanels() 恢复，不再被主界面状态牵制

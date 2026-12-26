@@ -32,124 +32,34 @@ describe('backgroundStore', () => {
     expect(nativeMiniOption?.label).toBe('macOS 原生 Mini 播放器（SwiftUI）')
   })
 
-  it('旧版持久化迁移：保留当前主题映射，并按旧渐变是否自动带玻璃保留观感', async () => {
-    const migrate = useBackgroundStore.persist.getOptions().migrate
-    expect(migrate).toBeTruthy()
-    const run = async (state: unknown, version: number) => await migrate!(state, version)
+  it('当前格式字段校验：有效值保留，未知档位回退默认，旧版本 migrate 已移除', () => {
+    const options = useBackgroundStore.persist.getOptions()
+    expect(options.migrate).toBeUndefined()
+    const merge = options.merge
+    expect(merge).toBeTruthy()
+    const current = useBackgroundStore.getState()
 
-    const migratedDefaults = {
-      logoFollowTheme: true,
-      hiddenFeatures: {
-        'plane-1': false,
-        'plane-2': false,
-        'native-material': true,
-        'native-mini': true,
+    const merged = merge!(
+      {
+        mode: 'plane-2',
+        glass: true,
+        logoFollowTheme: false,
+        hiddenFeatures: { 'native-material': false, 'native-mini': false },
       },
-    }
-    expect(await run({ mode: 'default' }, 2)).toEqual({
-      mode: 'plane-1',
-      glass: false,
-      ...migratedDefaults,
-    })
-    expect(await run({ mode: 'gradient-2' }, 2)).toEqual({
-      mode: 'gradient-2',
-      glass: true,
-      ...migratedDefaults,
-    })
-    expect(await run({ mode: 'gradient-3' }, 2)).toEqual({
-      mode: 'gradient-2',
-      glass: true,
-      ...migratedDefaults,
-    })
-    expect(await run({ mode: 'blur-1' }, 2)).toEqual({
-      mode: 'blur-1',
-      glass: false,
-      ...migratedDefaults,
-    })
-    expect(await run({ mode: 'blur-3' }, 2)).toEqual({
-      mode: 'blur-2',
-      glass: false,
-      ...migratedDefaults,
-    })
-    expect(await run({ mode: 'blur-4' }, 2)).toEqual({
-      mode: 'blur-2',
-      glass: false,
-      ...migratedDefaults,
-    })
-    expect(await run({ mode: 'plane-2', glass: true }, 3)).toEqual({
-      mode: 'plane-2',
-      glass: true,
-      ...migratedDefaults,
-    })
-    expect(await run({ mode: 'liquid-glass', glass: false }, 4)).toEqual({
-      mode: 'liquid-glass',
-      glass: false,
-      ...migratedDefaults,
-    })
-    // 已保存的 Logo 开关与隐藏功能开关迁移时保留用户选择
-    expect(
-      await run(
-        {
-          mode: 'gradient-1',
-          glass: false,
-          logoFollowTheme: false,
-          hiddenFeatures: { 'plane-1': true, 'plane-2': false },
-        },
-        3
-      )
-    ).toEqual({
-      mode: 'gradient-1',
-      glass: false,
-      logoFollowTheme: false,
-      hiddenFeatures: {
-        'plane-1': true,
-        'plane-2': false,
-        'native-material': true,
-        'native-mini': true,
-      },
-    })
-    // 已保存的原生材质开关迁移时保留用户关闭选择
-    expect(
-      await run(
-        {
-          mode: 'gradient-1',
-          glass: false,
-          hiddenFeatures: { 'native-material': false },
-        },
-        3
-      )
-    ).toEqual({
-      mode: 'gradient-1',
-      glass: false,
-      logoFollowTheme: true,
-      hiddenFeatures: {
-        'plane-1': false,
-        'plane-2': false,
-        'native-material': false,
-        'native-mini': true,
-      },
+      current
+    )
+    expect(merged.mode).toBe('plane-2')
+    expect(merged.glass).toBe(true)
+    expect(merged.logoFollowTheme).toBe(false)
+    expect(merged.hiddenFeatures).toEqual({
+      'plane-1': false,
+      'plane-2': false,
+      'native-material': false,
+      'native-mini': false,
     })
 
-    // 已保存的原生 Mini 开关迁移时保留用户关闭选择
-    expect(
-      await run(
-        {
-          mode: 'gradient-1',
-          glass: false,
-          hiddenFeatures: { 'native-mini': false },
-        },
-        3
-      )
-    ).toEqual({
-      mode: 'gradient-1',
-      glass: false,
-      logoFollowTheme: true,
-      hiddenFeatures: {
-        'plane-1': false,
-        'plane-2': false,
-        'native-material': true,
-        'native-mini': false,
-      },
-    })
+    const invalid = merge!({ mode: 'default', glass: 'bad' }, current)
+    expect(invalid.mode).toBe(DEFAULT_MAIN_BACKGROUND_MODE)
+    expect(invalid.glass).toBe(current.glass)
   })
 })

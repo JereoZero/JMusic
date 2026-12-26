@@ -143,7 +143,7 @@ impl Database {
                     "DELETE FROM unhidden_overrides WHERE path IN ({})",
                     placeholders
                 );
-                let mut query = sqlx::query(&sql);
+                let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
                 for path in chunk {
                     query = query.bind(path);
                 }
@@ -162,7 +162,7 @@ impl Database {
         for chunk in paths.chunks(400) {
             let placeholders = vec!["?"; chunk.len()].join(",");
             let sql = format!("SELECT path FROM songs WHERE path IN ({})", placeholders);
-            let mut query = sqlx::query_scalar::<_, String>(&sql);
+            let mut query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql));
             for path in chunk {
                 query = query.bind(path);
             }
@@ -185,7 +185,7 @@ impl Database {
                 "INSERT OR IGNORE INTO hidden_songs (path) VALUES {}",
                 placeholders
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             for path in chunk {
                 query = query.bind(path);
             }
@@ -219,14 +219,14 @@ impl Database {
                  SELECT path FROM songs WHERE path IN ({})",
                 placeholders
             );
-            let mut query = sqlx::query(&sql_override);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql_override));
             for path in chunk {
                 query = query.bind(path);
             }
             query.execute(&mut *tx).await?;
 
             let sql = format!("DELETE FROM hidden_songs WHERE path IN ({})", placeholders);
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             for path in chunk {
                 query = query.bind(path);
             }

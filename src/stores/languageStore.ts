@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { readStorageString, writeStorageString } from '../utils/storage'
+import { useOperationLogStore } from './operationLogStore'
 
 export type Language = 'zh' | 'en'
 
@@ -14,11 +15,17 @@ interface LanguageState {
   setLanguage: (language: Language) => void
 }
 
-export const useLanguageStore = create<LanguageState>((set) => ({
+export const useLanguageStore = create<LanguageState>((set, get) => ({
   language: readInitialLanguage(),
   setLanguage: (language) => {
+    const previous = get().language
     set({ language })
     writeStorageString('local', LANGUAGE_STORAGE_KEY, language)
+    if (previous !== language) {
+      useOperationLogStore.getState().log('切换界面语言', `${previous} → ${language}`, undefined, {
+        fields: { from: previous, to: language },
+      })
+    }
   },
 }))
 

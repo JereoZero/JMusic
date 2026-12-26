@@ -135,7 +135,6 @@ export function AlbumsGridPane({
           searchPlaceholder={isArtists ? '搜索歌手...' : '搜索专辑、歌手...'}
           searchAriaLabel={isArtists ? '搜索歌手' : '搜索专辑或歌手'}
           onLocateCurrent={onLocateCurrent}
-          locateTooltip={isArtists ? '定位到正在播放的歌手' : '定位到正在播放的专辑'}
           actions={
             <div className="flex items-center gap-2">
               <SegmentedControl

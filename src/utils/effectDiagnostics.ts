@@ -8,11 +8,7 @@
  */
 
 export type EffectDiagnosticId =
-  | 'backdropGlass'
-  | 'coverBlur'
-  | 'shadowGlow'
-  | 'animation'
-  | 'hoverGlass'
+  'backdropGlass' | 'coverBlur' | 'shadowGlow' | 'animation' | 'hoverGlass'
 
 export interface EffectDiagnosticOption {
   id: EffectDiagnosticId

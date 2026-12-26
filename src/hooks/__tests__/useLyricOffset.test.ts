@@ -113,15 +113,13 @@ describe('useLyricOffset 单曲歌词偏移', () => {
       mod.migrateLyricOffsets([{ old_path: '/music/a.mp3', new_path: '/music/new-a.mp3' }])
     ).toBe(0)
   })
+})
 
-  it('旧版全局偏移只迁移给首次访问的歌曲，后续其他歌曲保持 0', async () => {
+describe('旧格式不再迁移', () => {
+  it('旧版全局偏移存储不再影响当前单曲偏移', async () => {
     localStorage.setItem('jlocal:lyrics-offset-ms', '-500')
     const mod = await import('../useLyricOffset')
-    expect(mod.getLyricOffsetMs('/music/current.mp3')).toBe(-500)
+    expect(mod.getLyricOffsetMs('/music/current.mp3')).toBe(0)
     expect(mod.getLyricOffsetMs('/music/other.mp3')).toBe(0)
-    expect(localStorage.getItem('jlocal:lyrics-offset-ms')).toBeNull()
-    expect(JSON.parse(localStorage.getItem('jlocal:lyrics-offset-by-song') || '{}')).toEqual({
-      '/music/current.mp3': -500,
-    })
   })
 })

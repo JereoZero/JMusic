@@ -72,7 +72,7 @@ mod playlists;
 mod settings;
 mod songs;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 /// 歌曲数据结构
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, TS)]

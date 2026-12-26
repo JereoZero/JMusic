@@ -1,12 +1,14 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle,
   Copy,
   Download,
   FileText,
+  History,
   Power,
   RefreshCw,
+  Search,
   Trash2,
 } from 'lucide-react'
 import type { AppLog, CoverCacheStats } from '../../api/modules/types'
@@ -17,7 +19,12 @@ import { useUiStore } from '../../stores/uiStore'
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
 import { isMacOS } from '../../utils/platform'
-import { formatLogDateTime, mergeLogTimeline } from '../../utils/logFormat'
+import {
+  filterUnifiedLogs,
+  formatLogDateTime,
+  formatLogDuration,
+  mergeLogTimeline,
+} from '../../utils/logFormat'
 import Tooltip from '../Tooltip'
 import EffectDiagnosticsPanel from './EffectDiagnosticsPanel'
 import { SettingCard, SettingRow } from './index'
@@ -32,15 +39,17 @@ const buttonDangerClass = cn(
   'm3-state gravity-press-soft flex flex-shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
 )
 
-const LOG_LEVEL_FILTERS = ['all', 'info', 'warn', 'error'] as const
+const LOG_LEVEL_FILTERS = ['all', 'info', 'debug', 'warn', 'error'] as const
 const LOG_SOURCE_FILTERS = ['all', 'system', 'operation'] as const
 
 const LOG_LEVEL_LABELS: Record<(typeof LOG_LEVEL_FILTERS)[number], string> = {
   all: '全部级别',
   info: '信息',
+  debug: '调试',
   warn: '警告',
   error: '错误',
 }
+type DebugLogLevelFilter = (typeof LOG_LEVEL_FILTERS)[number]
 const LOG_SOURCE_LABELS: Record<(typeof LOG_SOURCE_FILTERS)[number], string> = {
   all: '全部来源',
   system: '系统',
@@ -87,15 +96,19 @@ interface SettingsDebugTabProps {
   loading: boolean
   primaryColor: string
   logs: AppLog[]
-  logFilter: 'all' | 'info' | 'warn' | 'error'
+  logFilter: DebugLogLevelFilter
   logSourceFilter: 'all' | 'system' | 'operation'
   logFilePath: string
   exportingDiagnostics: boolean
   coverCacheStats: CoverCacheStats | null
   coverCacheStatsError: boolean
-  onLogFilterChange: (filter: 'all' | 'info' | 'warn' | 'error') => void
+  logHistoryText: string
+  logHistoryLoading: boolean
+  showLogHistory: boolean
+  onLogFilterChange: (filter: DebugLogLevelFilter) => void
   onLogSourceFilterChange: (filter: 'all' | 'system' | 'operation') => void
   onRefreshLogs: () => void
+  onToggleLogHistory: () => void
   onCopyLogs: () => void
   onClearLogs: () => void
   onExportDiagnostics: () => void
@@ -113,9 +126,13 @@ export default function SettingsDebugTab({
   exportingDiagnostics,
   coverCacheStats,
   coverCacheStatsError,
+  logHistoryText,
+  logHistoryLoading,
+  showLogHistory,
   onLogFilterChange,
   onLogSourceFilterChange,
   onRefreshLogs,
+  onToggleLogHistory,
   onCopyLogs,
   onClearLogs,
   onExportDiagnostics,
@@ -135,9 +152,14 @@ export default function SettingsDebugTab({
   const hiddenFeatureOptions = HIDDEN_FEATURE_OPTIONS.filter(
     (option) => !option.macOSOnly || isMacOS
   )
+  const [logSearch, setLogSearch] = useState('')
   const unifiedLogs = useMemo(
     () => mergeLogTimeline(logs, operationLogs, logSourceFilter, logFilter),
     [logs, operationLogs, logSourceFilter, logFilter]
+  )
+  const visibleLogs = useMemo(
+    () => filterUnifiedLogs(unifiedLogs, logSearch),
+    [unifiedLogs, logSearch]
   )
 
   const renderFilterPills = <T extends string>(
@@ -373,6 +395,14 @@ export default function SettingsDebugTab({
                 <Copy size={14} />
                 复制
               </button>
+              <button
+                onClick={onToggleLogHistory}
+                disabled={logHistoryLoading}
+                className={buttonSecondaryClass}
+              >
+                <History size={14} />
+                {logHistoryLoading ? '读取中...' : showLogHistory ? '收起历史' : '历史日志'}
+              </button>
               <button onClick={onRefreshLogs} className={buttonSecondaryClass}>
                 <RefreshCw size={14} />
                 刷新
@@ -399,6 +429,25 @@ export default function SettingsDebugTab({
               '日志级别筛选'
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
+              />
+              <input
+                type="search"
+                value={logSearch}
+                onChange={(event) => setLogSearch(event.target.value)}
+                placeholder="搜索动作、目标、字段、错误..."
+                aria-label="搜索日志"
+                className="w-full h-9 pl-9 pr-3 rounded-full bg-[var(--surface-0)] border border-[color:var(--hairline)] text-xs text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-white/25 select-text"
+              />
+            </div>
+            <span className="text-[11px] text-zinc-500 whitespace-nowrap">
+              {`显示 ${visibleLogs.length} / ${unifiedLogs.length} 条 · 每 3 秒自动刷新`}
+            </span>
+          </div>
           {logFilePath && (
             <p className="text-[11px] text-zinc-500 mb-3 break-all">
               {`日志文件：${logFilePath}（重启/崩溃后仍保留，最多轮转一份 5MB 备份）`}
@@ -406,13 +455,15 @@ export default function SettingsDebugTab({
           )}
           <div
             data-testid="unified-log-timeline"
-            className="bg-[var(--surface-0)] rounded-lg p-4 max-h-96 overflow-y-auto border border-[color:var(--hairline)]"
+            className="bg-[var(--surface-0)] rounded-lg p-4 max-h-[32rem] overflow-y-auto border border-[color:var(--hairline)]"
           >
             {unifiedLogs.length === 0 ? (
               <div className="text-center py-8 text-zinc-600">暂无日志</div>
+            ) : visibleLogs.length === 0 ? (
+              <div className="text-center py-8 text-zinc-600">没有匹配的日志</div>
             ) : (
               <div className="space-y-2">
-                {unifiedLogs.map((entry) => {
+                {visibleLogs.map((entry) => {
                   const isError = entry.level === 'ERROR' || entry.level === 'PANIC'
                   return (
                     <div
@@ -459,6 +510,26 @@ export default function SettingsDebugTab({
                             {entry.message}
                           </p>
                         )}
+                        {(entry.fields || typeof entry.durationMs === 'number') && (
+                          <div className="flex flex-wrap gap-1.5 mt-1.5">
+                            {entry.fields &&
+                              Object.entries(entry.fields).map(([key, value]) => (
+                                <span
+                                  key={key}
+                                  data-log-field={key}
+                                  className="max-w-full break-all text-[11px] px-2 py-0.5 rounded bg-white/[0.04] border border-[color:var(--hairline)] text-zinc-400"
+                                >
+                                  <span className="text-zinc-500">{key}=</span>
+                                  {value}
+                                </span>
+                              ))}
+                            {typeof entry.durationMs === 'number' && (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-white/[0.04] border border-[color:var(--hairline)] text-zinc-400">
+                                耗时 {formatLogDuration(entry.durationMs)}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {entry.error && (
                           <p className="text-xs text-red-400 break-words whitespace-pre-wrap mt-1">
                             错误: {entry.error}
@@ -471,6 +542,27 @@ export default function SettingsDebugTab({
               </div>
             )}
           </div>
+          {showLogHistory && (
+            <div
+              data-testid="persistent-log-panel"
+              className="mt-4 rounded-lg border border-[color:var(--hairline)] bg-[var(--surface-0)] p-4"
+            >
+              <div className="flex items-center justify-between gap-3 mb-2">
+                <p className="text-xs text-zinc-400">
+                  持久化日志（末尾约 1000 行，含上一轮轮转备份；不会因重启丢失）
+                </p>
+              </div>
+              {logHistoryLoading ? (
+                <div className="py-6 text-center text-sm text-zinc-600">正在读取历史日志...</div>
+              ) : logHistoryText ? (
+                <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-zinc-400 font-mono select-text">
+                  {logHistoryText}
+                </pre>
+              ) : (
+                <div className="py-6 text-center text-sm text-zinc-600">暂无持久化日志</div>
+              )}
+            </div>
+          )}
         </div>
       </SettingCard>
       <SettingCard>

@@ -26,6 +26,7 @@ const { mockApi } = vi.hoisted(() => ({
     getSecondaryFolders: vi.fn(),
     getLogs: vi.fn(),
     getLogFilePath: vi.fn(),
+    getPersistentLogs: vi.fn(),
     getCoverCacheStats: vi.fn(),
     selectFolder: vi.fn(),
     selectFolders: vi.fn(),
@@ -139,6 +140,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     ])
     mockApi.getLogs.mockResolvedValue([])
     mockApi.getLogFilePath.mockResolvedValue('/tmp/jlocal.log')
+    mockApi.getPersistentLogs.mockResolvedValue('[历史] [INFO] [jlocal::old] 历史日志示例')
     mockApi.getCoverCacheStats.mockResolvedValue({ fileCount: 12, totalBytes: 3 * 1024 * 1024 })
     mockApi.exportDiagnostics.mockResolvedValue('/Users/jz/Desktop/jlocal-diagnostics.zip')
     mockApi.getPlaybackSettings.mockResolvedValue({
@@ -991,13 +993,13 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(await screen.findByText('扫描失败示例')).toBeInTheDocument()
     await waitFor(() => expect(mockApi.getCoverCacheStats).toHaveBeenCalledTimes(1))
     expect(mockApi.getLogs).toHaveBeenCalledTimes(1)
-    expect(mockApi.getLogs).toHaveBeenLastCalledWith(undefined, 100)
+    expect(mockApi.getLogs).toHaveBeenLastCalledWith(undefined, 500)
     expect(mockApi.getLogFilePath).toHaveBeenCalledTimes(1)
 
     // 切到「错误」筛选会按该条件拉取一次
     fireEvent.click(screen.getByRole('button', { name: '错误' }))
     await waitFor(() => expect(mockApi.getLogs).toHaveBeenCalledTimes(2))
-    expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 100)
+    expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 500)
     expect(screen.getByRole('button', { name: '错误' })).toHaveAttribute('aria-pressed', 'true')
 
     // 切到界面再切回调试：保留「错误」筛选与日志，不重新调用任何调试接口
@@ -1013,7 +1015,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     // 手动「刷新」仍会重新拉取日志
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
     await waitFor(() => expect(mockApi.getLogs).toHaveBeenCalledTimes(3))
-    expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 100)
+    expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 500)
   }, 15_000)
 
   it('离开设置页再返回时恢复上次标签与调试页缓存数据，不重新 getLogs（S1-09）', async () => {
@@ -1099,7 +1101,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(useOperationLogStore.getState().logs).toHaveLength(0)
     await waitFor(() => expect(screen.getByText('暂无日志')).toBeInTheDocument())
     await waitFor(() => expect(mockApi.getLogs).toHaveBeenCalledTimes(3))
-    expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 100)
+    expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 500)
   }, 15_000)
 
   it('调试页统一时间线合并系统与操作日志，支持来源筛选并高亮错误', async () => {
@@ -1149,6 +1151,44 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(timeline.querySelectorAll('[data-log-source="system"]')).toHaveLength(1)
   }, 15_000)
 
+  it('调试页支持搜索日志、展示结构化字段并加载持久化历史日志', async () => {
+    mockApi.getLogs.mockResolvedValue([
+      {
+        id: 20,
+        level: 'INFO',
+        message: '切换主题',
+        target: 'jlocal::theme',
+        created_at: '2026-12-26 12:00:00.123',
+        fields: { from: 'adaptive', to: 'dark' },
+      },
+      {
+        id: 21,
+        level: 'ERROR',
+        message: '扫描失败示例',
+        target: 'jlocal::scan',
+        created_at: '2026-12-26 12:00:01.456',
+      },
+    ])
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByText('切换主题')).toBeInTheDocument()
+    const timeline = screen.getByTestId('unified-log-timeline')
+    expect(timeline.querySelector('[data-log-field="from"]')).toHaveTextContent('from=adaptive')
+    expect(screen.getByText(/12:00:00\.123/)).toBeInTheDocument()
+
+    const search = screen.getByRole('searchbox', { name: '搜索日志' })
+    fireEvent.change(search, { target: { value: 'dark' } })
+    expect(screen.getByText('切换主题')).toBeInTheDocument()
+    expect(screen.queryByText('扫描失败示例')).not.toBeInTheDocument()
+    expect(screen.getByText(/显示 1 \/ 2 条/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '历史日志' }))
+    await waitFor(() => expect(mockApi.getPersistentLogs).toHaveBeenCalledWith(1000))
+    expect(await screen.findByTestId('persistent-log-panel')).toHaveTextContent('历史日志示例')
+  }, 15_000)
+
   it('调试页复制统一时间线包含系统与操作日志及完整日期时间', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
@@ -1186,7 +1226,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const copied = writeText.mock.calls[0][0] as string
     expect(copied).toContain('[系统] [INFO] [jlocal::test] 系统日志示例')
     expect(copied).toContain('[操作] [INFO] [播放歌曲] 起风了')
-    expect(copied).toMatch(/\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]/)
+    expect(copied).toMatch(/\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\]/)
   }, 15_000)
 
   it('设置整页进入时聚焦标题并标注 region 语义（S1-05）', async () => {

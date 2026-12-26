@@ -50,12 +50,12 @@ impl MetadataExtractor {
         // 多位歌手拼接，但 ALBUMARTIST 仍是专辑主歌手，不能让合唱曲被拆成独立专辑。
         let album_artist = tagged_file
             .primary_tag()
-            .and_then(|tag| tag.get_string(&ItemKey::AlbumArtist))
+            .and_then(|tag| tag.get_string(ItemKey::AlbumArtist))
             .or_else(|| {
                 tagged_file
                     .tags()
                     .iter()
-                    .find_map(|tag| tag.get_string(&ItemKey::AlbumArtist))
+                    .find_map(|tag| tag.get_string(ItemKey::AlbumArtist))
             })
             .map(|s| s.to_string())
             .filter(|s| !s.trim().is_empty());
