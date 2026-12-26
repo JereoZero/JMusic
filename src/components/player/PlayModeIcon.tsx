@@ -23,26 +23,11 @@ function ListBulletIcon({ size }: { size: number }) {
       style={{ display: 'block', flexShrink: 0 }}
     >
       <circle cx="4.5" cy="5.3" r="1.8" fill="currentColor" />
-      <path
-        d="M9.2 5.3h11.5"
-        stroke="currentColor"
-        strokeWidth="2.9"
-        strokeLinecap="round"
-      />
+      <path d="M9.2 5.3h11.5" stroke="currentColor" strokeWidth="2.9" strokeLinecap="round" />
       <circle cx="4.5" cy="12" r="1.8" fill="currentColor" />
-      <path
-        d="M9.2 12h11.5"
-        stroke="currentColor"
-        strokeWidth="2.9"
-        strokeLinecap="round"
-      />
+      <path d="M9.2 12h11.5" stroke="currentColor" strokeWidth="2.9" strokeLinecap="round" />
       <circle cx="4.5" cy="18.7" r="1.8" fill="currentColor" />
-      <path
-        d="M9.2 18.7h11.5"
-        stroke="currentColor"
-        strokeWidth="2.9"
-        strokeLinecap="round"
-      />
+      <path d="M9.2 18.7h11.5" stroke="currentColor" strokeWidth="2.9" strokeLinecap="round" />
     </svg>
   )
 }
