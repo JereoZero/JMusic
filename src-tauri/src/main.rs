@@ -219,15 +219,6 @@ fn main() {
             #[cfg(target_os = "macos")]
             hover_probe::spawn(app.handle().clone());
 
-            // 后台迁移历史 base64 封面到文件缓存（分批、可中断续跑）。
-            // 不阻塞启动；旧数据在迁移完成前仍可按 base64 正常读取。
-            {
-                let db_for_covers = db.clone();
-                tauri::async_runtime::spawn(async move {
-                    cover_store::migrate_legacy_covers(&db_for_covers).await;
-                });
-            }
-
             // 自动扫描默认音乐文件夹
             tauri::async_runtime::spawn(async move {
                 let mut scan_succeeded = false;
@@ -334,6 +325,7 @@ fn main() {
             commands::get_logs_as_text,
             commands::log_frontend,
             commands::get_log_file_path,
+            commands::get_persistent_logs,
             commands::export_diagnostics,
             // 播放历史
             commands::add_play_history,

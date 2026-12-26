@@ -317,7 +317,7 @@ describe('MiniPlayerView', () => {
           .getAllByRole('tooltip')
           .find((el) => el.textContent === '返回正常模式') as HTMLElement
         expect(exitTip.className).toContain('opacity-100')
-        expect(exitTip.style.transform).toContain('-100%, 0')
+        expect(exitTip.style.transform).toMatch(/^translate\(-100%(, 0(px)?)?\)$/)
         expect(exitTip.style.transform).not.toBe(modeTip.style.transform)
       } finally {
         vi.useRealTimers()

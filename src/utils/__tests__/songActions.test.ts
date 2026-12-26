@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest'
 import { createSonnerMock, createTauriCoreMock } from '../../test/tauriMocks'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
@@ -11,6 +11,8 @@ import {
   openAddSongsDialog,
   createPlaylistAndAddSongs,
 } from '../songActions'
+import type { AnchorRect } from '../anchor'
+import type { PlaylistSummary } from '../../types'
 
 // 与 store 测试保持一致：桩掉 Tauri IPC 与 toast，隔离异步噪音
 vi.mock('@tauri-apps/api/core', () => createTauriCoreMock())
@@ -21,8 +23,10 @@ describe('songActions · 喜欢 / 取消喜欢', () => {
     toggleLike: useLibraryStore.getState().toggleLike,
     batchToggleLike: useLibraryStore.getState().batchToggleLike,
   }
-  let toggleLike: ReturnType<typeof vi.fn>
-  let batchToggleLike: ReturnType<typeof vi.fn>
+  let toggleLike: Mock<(path: string, unhideWhenLiked?: boolean) => Promise<void>>
+  let batchToggleLike: Mock<
+    (paths: string[], liked: boolean, options?: { silent?: boolean }) => Promise<void>
+  >
 
   beforeEach(() => {
     toggleLike = vi.fn().mockResolvedValue(undefined)
@@ -70,8 +74,8 @@ describe('songActions · 隐藏 / 恢复', () => {
     toggleHidden: useLibraryStore.getState().toggleHidden,
     batchToggleHidden: useLibraryStore.getState().batchToggleHidden,
   }
-  let toggleHidden: ReturnType<typeof vi.fn>
-  let batchToggleHidden: ReturnType<typeof vi.fn>
+  let toggleHidden: Mock<(path: string, shouldRemoveLike?: boolean) => Promise<void>>
+  let batchToggleHidden: Mock<(paths: string[], hidden: boolean) => Promise<void>>
 
   beforeEach(() => {
     toggleHidden = vi.fn().mockResolvedValue(undefined)
@@ -116,9 +120,9 @@ describe('songActions · 加入歌单', () => {
     createPlaylist: usePlaylistStore.getState().createPlaylist,
     openAdd: usePlaylistDialogStore.getState().openAdd,
   }
-  let addSongsToPlaylist: ReturnType<typeof vi.fn>
-  let createPlaylist: ReturnType<typeof vi.fn>
-  let openAdd: ReturnType<typeof vi.fn>
+  let addSongsToPlaylist: Mock<(id: string, paths: string[]) => Promise<number>>
+  let createPlaylist: Mock<(name: string) => Promise<PlaylistSummary>>
+  let openAdd: Mock<(paths: string[], anchor?: AnchorRect, startCreating?: boolean) => void>
 
   beforeEach(() => {
     addSongsToPlaylist = vi.fn().mockResolvedValue(1)

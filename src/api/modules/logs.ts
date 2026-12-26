@@ -19,6 +19,11 @@ export async function logFrontend(level: string, message: string, detail?: strin
   await invokeWriteApi<void>('log_frontend', { level, message, detail })
 }
 
+/** 读取持久化日志末尾若干行（含上一轮轮转备份），默认 500 行 */
+export async function getPersistentLogs(limit = 500): Promise<string> {
+  return (await invokeApi<string>('get_persistent_logs', { limit })) ?? ''
+}
+
 /** 持久化日志文件路径（未启用时为空字符串） */
 export async function getLogFilePath(): Promise<string> {
   return (await invokeApi<string>('get_log_file_path')) ?? ''

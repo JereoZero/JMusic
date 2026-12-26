@@ -109,18 +109,14 @@ pub async fn get_or_create_thumbnail(
         return Ok(cached);
     }
 
-    // 从 DB 获取封面（async）。cover 可能是 `file:{文件名}`（新格式）
-    // 或历史遗留的 base64，统一交给 cover_store 解析。
+    // 从 DB 获取当前格式封面 token：只接受 `file:` token，旧格式一律不再解析。
     match db.get_song_cover(path).await {
         Ok(Some(cover)) => {
             // 创建缩略图（CPU 密集：解码 + Lanczos3 缩放 + JPEG 编码 + 同步文件写入）
             let thumbnail = tokio::task::spawn_blocking(move || {
-                let bytes = crate::cover_store::read_cover_bytes(&cover);
-                let created = bytes.and_then(|bytes| {
+                crate::cover_store::read_cover_bytes(&cover).and_then(|bytes| {
                     crate::thumbnail::create_thumbnail(&bytes, &path_owned, size).ok()
-                });
-                // 缩略图生成失败时回退到原图（base64），至少保证能显示
-                created.or_else(|| crate::cover_store::read_cover_base64(&cover))
+                })
             })
             .await
             .map_err(|e| e.to_string())?;

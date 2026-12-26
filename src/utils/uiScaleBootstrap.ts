@@ -1,5 +1,10 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { UI_SCALE_CONFIG, migrateLegacyUiScale, type UiScale } from '../stores/uiStore'
+import {
+  UI_SCALE_CONFIG,
+  UI_SCALE_STORAGE_VERSION,
+  resolveValidatedUiScale,
+  type UiScale,
+} from '../stores/uiStore'
 import { readStorageString } from './storage'
 
 /**
@@ -12,7 +17,6 @@ import { readStorageString } from './storage'
  */
 
 export const UI_SCALE_STORAGE_KEY = 'ui-scale-storage'
-export const UI_SCALE_STORAGE_VERSION = 3
 export const DEFAULT_UI_SCALE: UiScale = 'medium'
 
 export interface PersistedUiScaleState {
@@ -25,20 +29,13 @@ let lastAppliedScale: UiScale | null = null
 /** 在途的 setZoom 请求：同档位非强制调用复用同一 Promise，避免首帧引导与生命周期 effect 重复 IPC */
 let pendingScale: { scale: UiScale; promise: Promise<boolean> } | null = null
 
-/** 与 uiStore persist migrate 同源的裁决：旧版 5 档映射到新版 9 档，非法 / 缺失回退标准 */
-export function resolvePersistedUiScale(
-  persisted: unknown,
-  version: number
-): PersistedUiScaleState {
+/** 与 uiStore persist merge 同源的裁决：只校验当前 9 档，非法 / 缺失回退标准 */
+export function resolvePersistedUiScale(persisted: unknown): PersistedUiScaleState {
   const state = (persisted ?? {}) as { scale?: unknown }
-  const scale =
-    version < 2
-      ? migrateLegacyUiScale(state.scale)
-      : migrateLegacyUiScale(state.scale ?? DEFAULT_UI_SCALE)
-  return { scale }
+  return { scale: resolveValidatedUiScale(state.scale ?? DEFAULT_UI_SCALE) }
 }
 
-/** 从 localStorage 读取并裁决 UI 缩放；坏 JSON / 缺失 / 非法值回退标准档 */
+/** 从 localStorage 读取并裁决 UI 缩放；只接受当前存储版本，坏 JSON / 缺失 / 非法值回退标准档 */
 export function readStoredUiScale(): UiScale {
   const raw = readStorageString('local', UI_SCALE_STORAGE_KEY)
   if (!raw) return DEFAULT_UI_SCALE
@@ -49,8 +46,8 @@ export function readStoredUiScale(): UiScale {
     return DEFAULT_UI_SCALE
   }
   if (!parsed || typeof parsed !== 'object') return DEFAULT_UI_SCALE
-  const version = typeof parsed.version === 'number' ? parsed.version : 0
-  return resolvePersistedUiScale(parsed.state ?? parsed, version).scale
+  if (parsed.version !== UI_SCALE_STORAGE_VERSION) return DEFAULT_UI_SCALE
+  return resolvePersistedUiScale(parsed.state ?? parsed).scale
 }
 
 export function getUiScaleZoom(scale: UiScale): number {

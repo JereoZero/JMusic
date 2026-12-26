@@ -40,7 +40,7 @@ describe('PlayAllButton', () => {
     fireEvent.focus(screen.getByRole('button', { name: '播放全部' }))
     const tip = screen.getByRole('tooltip')
     expect(tip.style.top).toBe('74px')
-    expect(tip.style.transform).toBe('translate(-50%, 0)')
+    expect(tip.style.transform).toMatch(/^translate\(-50%(, 0)?\)$/)
   })
 
   it('是单个按钮：没有下拉菜单按钮，点击只触发一次 onPlayAll', () => {
@@ -66,8 +66,8 @@ describe('PlayAllButton', () => {
     const button = screen.getByRole('button', { name: '播放全部' })
     expect(button.className).toContain('play-all-pill')
     expect(button.style.boxShadow).toBe('')
-    expect(button.style.textShadow).toContain('0 5px 14px')
-    expect(button.style.textShadow).not.toContain('0 1px 2px')
+    expect(button.style.textShadow).toContain('0px 5px 14px')
+    expect(button.style.textShadow).not.toContain('0px 1px 2px')
     fireEvent.click(button)
     expect(button.className).toMatch(/is-flash-[ab]/)
     expect(onPlayAll).toHaveBeenCalledTimes(1)

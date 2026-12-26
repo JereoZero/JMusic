@@ -8,8 +8,8 @@ use crate::data_protection::{DataBackupRecord, DataProtectionStatus};
 use crate::database::Database;
 use crate::folder_watch::{self, FolderWatcherState};
 use crate::library_backup::{
-    is_supported_backup_schema, BackupSecondaryFolder, LibraryBackup, MissingSong, RelocateReport,
-    RelocatedSong, RestoreStats, SkippedSong,
+    parse_backup, BackupSecondaryFolder, MissingSong, RelocateReport, RelocatedSong, RestoreStats,
+    SkippedSong,
 };
 use crate::scanner::{self, CleanupScope};
 use serde::{Deserialize, Serialize};
@@ -307,15 +307,7 @@ pub async fn import_library_backup(
     let raw = tokio::fs::read_to_string(&path)
         .await
         .map_err(|e| format!("读取备份文件失败: {e}"))?;
-    let backup: crate::library_backup::LibraryBackup =
-        serde_json::from_str(&raw).map_err(|e| format!("备份文件格式无效: {e}"))?;
-    if !is_supported_backup_schema(backup.schema) {
-        return Err(format!(
-            "不支持的备份版本（schema={}，当前支持 1–{}）",
-            backup.schema,
-            crate::library_backup::BACKUP_SCHEMA_VERSION
-        ));
-    }
+    let backup = parse_backup(&raw)?;
 
     let db = app.state::<Database>();
     let folder = crate::paths::resolve_music_folder(&app, &db).await?;
@@ -402,15 +394,7 @@ pub async fn pick_library_backup_file(
     let raw = tokio::fs::read_to_string(&path)
         .await
         .map_err(|e| format!("读取备份文件失败: {e}"))?;
-    let backup: LibraryBackup =
-        serde_json::from_str(&raw).map_err(|e| format!("备份文件格式无效: {e}"))?;
-    if !is_supported_backup_schema(backup.schema) {
-        return Err(format!(
-            "不支持的备份版本（schema={}，当前支持 1–{}）",
-            backup.schema,
-            crate::library_backup::BACKUP_SCHEMA_VERSION
-        ));
-    }
+    let backup = parse_backup(&raw)?;
 
     let db = app.state::<Database>();
     let current_primary = crate::paths::resolve_music_folder(&app, &db)
@@ -460,15 +444,7 @@ pub async fn restore_library_backup_from_file(
     let raw = tokio::fs::read_to_string(&file_path)
         .await
         .map_err(|e| format!("读取备份文件失败: {e}"))?;
-    let backup: LibraryBackup =
-        serde_json::from_str(&raw).map_err(|e| format!("备份文件格式无效: {e}"))?;
-    if !is_supported_backup_schema(backup.schema) {
-        return Err(format!(
-            "不支持的备份版本（schema={}，当前支持 1–{}）",
-            backup.schema,
-            crate::library_backup::BACKUP_SCHEMA_VERSION
-        ));
-    }
+    let backup = parse_backup(&raw)?;
 
     let primary_path = PathBuf::from(primary_folder.trim());
     if !primary_path.is_dir() {

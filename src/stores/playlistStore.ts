@@ -3,12 +3,12 @@ import { create } from 'zustand'
 import api from '../api'
 import type { PlaylistSummary } from '../types'
 import type { M3uImportResult } from '../api'
-import { useOperationLogStore } from './operationLogStore'
+import { useOperationLogStore, type OperationLogMeta } from './operationLogStore'
 import { useLibraryStore } from './libraryStore'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 
-const log = (action: string, detail?: string, error?: string) => {
-  useOperationLogStore.getState().log(action, detail, error)
+const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
+  useOperationLogStore.getState().log(action, detail, error, meta)
 }
 
 /** 后端单次 add/remove 接口的路径上限是 500；这里分片调用避免大选择集触发拒绝 */
@@ -81,15 +81,20 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
 
   createPlaylist: async (name) => {
     const playlist = await api.createPlaylist(name)
-    log('新建歌单', playlist.name)
+    log('新建歌单', playlist.name, undefined, {
+      fields: { id: playlist.id, name: playlist.name },
+    })
     // 新建的歌单最近更新，放在列表最前（与后端 updated_at DESC 排序一致）
     set((s) => ({ playlists: [playlist, ...s.playlists] }))
     return playlist
   },
 
   renamePlaylist: async (id, name) => {
+    const previousName = get().playlists.find((p) => p.id === id)?.name ?? ''
     await api.renamePlaylist(id, name)
-    log('重命名歌单', name)
+    log('重命名歌单', `${previousName} → ${name}`, undefined, {
+      fields: { id, from: previousName, to: name },
+    })
     // 先本地更新名称（详情页标题立即生效），再由后端刷新排序/摘要
     set((s) => ({
       playlists: s.playlists.map((p) => (p.id === id ? { ...p, name } : p)),
@@ -99,7 +104,9 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
 
   setPlaylistCover: async (id, path) => {
     await api.setPlaylistCover(id, path)
-    log('切换歌单封面', path ? fileNameFromPath(path) : '恢复默认封面')
+    log('切换歌单封面', path ? fileNameFromPath(path) : '恢复默认封面', undefined, {
+      fields: { id, cover: path ?? '(默认)' },
+    })
     // 非空先本地更新封面立即生效，再由后端摘要刷新（恢复默认时由摘要给出首曲）
     if (path) {
       set((s) => ({
@@ -110,8 +117,9 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
   },
 
   deletePlaylist: async (id) => {
+    const name = get().playlists.find((p) => p.id === id)?.name ?? ''
     await api.deletePlaylist(id)
-    log('删除歌单', id)
+    log('删除歌单', name || id, undefined, { fields: { id, name } })
     set((s) => ({
       playlists: s.playlists.filter((p) => p.id !== id),
       songsVersion: s.songsVersion + 1,
@@ -137,7 +145,9 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
     }
 
     if (added > 0) {
-      log('添加到歌单', `${added} 首`)
+      log('添加到歌单', `${added} 首`, undefined, {
+        fields: { id, added, requested: paths.length },
+      })
       set((s) => ({ songsVersion: s.songsVersion + 1 }))
       // 隐藏歌曲一旦加入歌单即自动恢复正常显示（仅对实际成功加入的路径）
       if (addedPaths.length > 0) {
@@ -148,7 +158,9 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
 
     if (failures.length > 0) {
       const message = `添加到歌单失败：成功 ${added} 首，失败 ${failures.length} 片（${failures.join('；')}）`
-      log('添加到歌单失败', `成功 ${added} 首 / 失败 ${failures.length} 片`, failures.join('；'))
+      log('添加到歌单失败', `成功 ${added} 首 / 失败 ${failures.length} 片`, failures.join('；'), {
+        fields: { id, added, requested: paths.length, failedChunks: failures.length },
+      })
       throw new Error(message)
     }
     return added
@@ -156,7 +168,7 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
 
   removeSongFromPlaylist: async (id, path) => {
     await api.removeSongFromPlaylist(id, path)
-    log('移出歌单', fileNameFromPath(path))
+    log('移出歌单', fileNameFromPath(path), undefined, { fields: { id, path } })
     set((s) => ({ songsVersion: s.songsVersion + 1 }))
     void get().fetchPlaylists({ force: true })
   },
@@ -177,7 +189,9 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
     }
 
     if (removed > 0) {
-      log('批量移出歌单', `${removed} 首`)
+      log('批量移出歌单', `${removed} 首`, undefined, {
+        fields: { id, removed, requested: paths.length },
+      })
       set((s) => ({ songsVersion: s.songsVersion + 1 }))
       void get().fetchPlaylists({ force: true })
     }
@@ -187,7 +201,8 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
       log(
         '批量移出歌单失败',
         `成功 ${removed} 首 / 失败 ${failures.length} 片`,
-        failures.join('；')
+        failures.join('；'),
+        { fields: { id, removed, requested: paths.length, failedChunks: failures.length } }
       )
       throw new Error(message)
     }
@@ -196,7 +211,9 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
 
   reorderPlaylistSongs: async (id, orderedPaths) => {
     await api.reorderPlaylistSongs(id, orderedPaths)
-    log('调整歌单顺序', `${orderedPaths.length} 首`)
+    log('调整歌单内歌曲顺序', `${orderedPaths.length} 首`, undefined, {
+      fields: { id, count: orderedPaths.length },
+    })
     set((s) => ({ songsVersion: s.songsVersion + 1 }))
     void get().fetchPlaylists({ force: true })
   },
@@ -223,7 +240,9 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
       await write
       // 串行执行，因此成功结果按顺序推进已确认快照（即使已有更新的拖拽在等待）
       reorderBatchConfirmed = next
-      log('调整歌单顺序')
+      log('调整歌单顺序', `${orderedIds.length} 个`, undefined, {
+        fields: { count: orderedIds.length },
+      })
     } catch (error) {
       if (opId === reorderSeq) {
         set({ playlists: reorderBatchConfirmed ?? reorderBatchBase ?? previous })
@@ -239,8 +258,11 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
   },
 
   duplicatePlaylist: async (id) => {
+    const sourceName = get().playlists.find((p) => p.id === id)?.name ?? ''
     const playlist = await api.duplicatePlaylist(id)
-    log('复制歌单', playlist.name)
+    log('复制歌单', `${sourceName || id} → ${playlist.name}`, undefined, {
+      fields: { sourceId: id, newId: playlist.id, name: playlist.name },
+    })
     set((s) => ({ playlists: [playlist, ...s.playlists] }))
     return playlist
   },
@@ -249,7 +271,9 @@ export const usePlaylistStore = create<PlaylistStore>((set, get) => ({
     try {
       const result = await api.importPlaylistM3u()
       if (!result) return null
-      log('导入 M3U 歌单', `${result.playlist.name}（${result.imported} 首）`)
+      log('导入 M3U 歌单', `${result.playlist.name}（${result.imported} 首）`, undefined, {
+        fields: { id: result.playlist.id, name: result.playlist.name, imported: result.imported },
+      })
       set((s) => ({
         playlists: [result.playlist, ...s.playlists.filter((p) => p.id !== result.playlist.id)],
         songsVersion: s.songsVersion + 1,

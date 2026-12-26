@@ -1,5 +1,5 @@
 export const APP_CONFIG = {
-  version: '1.8.2',
+  version: '1.9.0',
   repository: 'https://github.com/JereoZero/JMusic',
   releasesUrl: 'https://github.com/JereoZero/JMusic/releases',
 
@@ -14,7 +14,7 @@ export const APP_CONFIG = {
   },
 
   ui: {
-    logFetchLimit: 100,
+    logFetchLimit: 500,
     historyFetchLimit: 100,
     songItemHeight: 56,
     virtualizerOverscan: 8,

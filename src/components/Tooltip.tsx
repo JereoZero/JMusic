@@ -65,10 +65,6 @@ export interface TooltipProps {
   className?: string
   /** 禁用悬停提示（仍保留包裹结构，便于子元素在收起/展开间连续过渡） */
   disabled?: boolean
-  /** @deprecated 时序已统一为 350ms / 600ms，不再支持调用点自由覆盖；保留仅为兼容旧调用 */
-  delay?: number
-  /** @deprecated 第二行延迟已统一为 600ms，不再支持调用点自由覆盖；保留仅为兼容旧调用 */
-  descriptionDelay?: number
 }
 
 /**

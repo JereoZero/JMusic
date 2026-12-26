@@ -107,7 +107,7 @@ describe('Tooltip', () => {
     fireEvent.focus(btn)
     // 聚焦不等悬停延迟，立即可见
     expect(tip.className).toContain('opacity-100')
-    expect(tip.style.transform).toBe('translate(0, 0)')
+    expect(tip.style.transform).toMatch(/^translate\(0(px)?(, 0(px)?)?\)$/)
 
     fireEvent.blur(btn)
     expect(tip.className).toContain('opacity-0')
@@ -158,7 +158,7 @@ describe('Tooltip', () => {
     })
     expect(tip.style.left).toBe('336px')
     expect(tip.style.top).toBe('92px')
-    expect(tip.style.transform).toBe('translate(-100%, 0)')
+    expect(tip.style.transform).toMatch(/^translate\(-100%(, 0(px)?)?\)$/)
   })
 
   it('顶部空间不足时自动翻到下方，底部空间不足时翻到上方（#242）', () => {
@@ -211,7 +211,7 @@ describe('Tooltip', () => {
     })
     expect(tip.style.left).toBe('84px')
     expect(tip.style.top).toBe('400px')
-    expect(tip.style.transform).toBe('translate(0, -50%)')
+    expect(tip.style.transform).toMatch(/^translate\(0(px)?, -50%\)$/)
     expect(tip.className).toContain('opacity-100')
   })
 

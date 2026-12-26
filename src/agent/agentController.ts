@@ -8,7 +8,7 @@ import { usePlayerStore } from '../stores/playerStore'
 import { useUiStore } from '../stores/uiStore'
 import { muteVolume, toggleVolumeMute, unmuteVolume } from '../utils/volumeMute'
 import type { Song, PlayMode } from '../types'
-import { filterSongs } from '../utils/songUtils'
+import { searchSongs } from '../utils/searchService'
 import { readImmersiveLyricsStyle, type ImmersiveLyricsStyle } from '../utils/lyricsStyle'
 import { getAgentUiHandlers, type AgentUiSnapshot, type AgentViewTarget } from './agentUiBridge'
 import {
@@ -28,8 +28,7 @@ export interface AgentErrorPayload {
 }
 
 export type AgentControlResponse =
-  | { ok: true; data: unknown }
-  | { ok: false; error: AgentErrorPayload }
+  { ok: true; data: unknown } | { ok: false; error: AgentErrorPayload }
 
 export interface AgentControlRequestEvent {
   request_id: string
@@ -492,7 +491,7 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
       const limit = requireInt(raw.limit, 'limit', 1, 20)
       const library = useLibraryStore.getState()
       const visible = library.songs.filter((song) => !library.hiddenPaths.has(song.path))
-      const matches = filterSongs(visible, query)
+      const matches = searchSongs(visible, query)
       return {
         query,
         total: matches.length,

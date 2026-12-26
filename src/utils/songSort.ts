@@ -54,11 +54,6 @@ export function normalizeStoredSort<T extends string>(
   return fallback
 }
 
-/** 旧版本把歌手排序混在标题排序里（artist-asc / artist-desc），识别这类遗留值 */
-export function isLegacyArtistSort(value: string | null | undefined): value is ArtistSortType {
-  return value === 'artist-asc' || value === 'artist-desc'
-}
-
 function titleOf(song: SortableItem): string {
   return (song.title || '').toLowerCase()
 }

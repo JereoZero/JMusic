@@ -3,7 +3,6 @@ import { readStorageString, writeStorageString } from '../utils/storage'
 import {
   SORT_STORAGE_KEY_PREFIX,
   isValidSort,
-  isLegacyArtistSort,
   sortSongs,
   type TitleSortType,
   type ArtistSortType,
@@ -43,14 +42,6 @@ function writeStoredSort(key: string, value: string) {
   writeStorageString('session', SORT_KEY + key, value)
 }
 
-/** 旧版本把歌手排序混在标题排序里（artist-asc / artist-desc），读取时迁移到独立的歌手排序 */
-function readLegacyArtistSort(viewKey?: string): ArtistSortType {
-  if (!viewKey) return 'default'
-  const legacyTitle = readStorageString('session', SORT_KEY + `${viewKey}_title`)
-  if (isLegacyArtistSort(legacyTitle)) return legacyTitle
-  return 'default'
-}
-
 export function useSongSort<T extends SortableItem>(
   items: T[],
   likedPaths?: Set<string>,
@@ -61,15 +52,13 @@ export function useSongSort<T extends SortableItem>(
   const resetSortOnMount = options?.resetSortOnMount === true
   const [titleSort, setTitleSortState] = useState<TitleSortType>(() => {
     if (!viewKey || resetSortOnMount) return 'default'
-    const stored: string = readStoredSort(`${viewKey}_title`, 'default')
-    // 旧值 artist-asc / artist-desc 已迁移到 artistSort，这里回退默认避免标题列显示歌手排序箭头
-    return isLegacyArtistSort(stored) ? 'default' : (stored as TitleSortType)
+    const stored = readStoredSort<string>(`${viewKey}_title`, 'default')
+    return stored === 'title-asc' || stored === 'title-desc' ? stored : 'default'
   })
   const [artistSort, setArtistSortState] = useState<ArtistSortType>(() => {
     if (!viewKey || resetSortOnMount) return 'default'
-    const stored: string = readStoredSort(`${viewKey}_artist`, 'default')
-    if (isLegacyArtistSort(stored)) return stored
-    return readLegacyArtistSort(viewKey)
+    const stored = readStoredSort<string>(`${viewKey}_artist`, 'default')
+    return stored === 'artist-asc' || stored === 'artist-desc' ? stored : 'default'
   })
   const [albumSort, setAlbumSortState] = useState<AlbumSortType>(() =>
     viewKey && !resetSortOnMount ? readStoredSort(`${viewKey}_album`, 'default') : 'default'
