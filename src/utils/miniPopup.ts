@@ -198,10 +198,7 @@ export async function hideMiniPopup(): Promise<void> {
   await popupWindow.hide().catch(() => {})
 }
 
-function handlePopupAction(
-  action: MiniPopupAction,
-  options: MiniPopupMenuOptions
-): void {
+function handlePopupAction(action: MiniPopupAction, options: MiniPopupMenuOptions): void {
   switch (action.type) {
     case 'toggle-lyrics':
       toggleMiniLyricsPanel()
