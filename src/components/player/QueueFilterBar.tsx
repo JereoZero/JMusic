@@ -24,7 +24,7 @@ export default function QueueFilterBar({ value, onChange, onClear }: QueueFilter
           onChange={(e) => onChange(e.target.value)}
           placeholder="筛选队列中的歌曲"
           aria-label="筛选播放队列"
-          className="w-full h-9 pl-9 pr-8 rounded-full bg-white/[0.05] border border-[color:var(--hairline)] text-[12px] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-white/25"
+          className="w-full h-9 pl-9 pr-8 rounded-full bg-white/[0.05] border border-[color:var(--hairline)] text-[12px] text-zinc-200 placeholder:text-zinc-600 outline-hidden focus:border-white/25"
         />
         {value && (
           <button

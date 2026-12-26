@@ -222,7 +222,7 @@ export default function SettingsDebugTab({
               aria-label="开发者模式"
               onClick={() => setDeveloperMode(!developerMode)}
               className={cn(
-                'hit-expand-y [--hit-expand:8px] relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                'hit-expand-y [--hit-expand:8px] relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                 !developerMode && 'bg-[var(--surface-3)]'
               )}
               style={developerMode ? { backgroundColor: primaryColor } : undefined}
@@ -254,7 +254,7 @@ export default function SettingsDebugTab({
                   aria-label="高级开关"
                   onClick={() => setAdvancedSwitch(!advancedSwitch)}
                   className={cn(
-                    'hit-expand-y [--hit-expand:8px] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                    'hit-expand-y [--hit-expand:8px] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                     !advancedSwitch && 'bg-[var(--surface-3)]'
                   )}
                   style={advancedSwitch ? { backgroundColor: primaryColor } : undefined}
@@ -310,7 +310,7 @@ export default function SettingsDebugTab({
                           }
                         }}
                         className={cn(
-                          'hit-expand-y [--hit-expand:8px] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed',
+                          'hit-expand-y [--hit-expand:8px] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed',
                           !enabled && 'bg-[var(--surface-3)]'
                         )}
                         style={enabled ? { backgroundColor: primaryColor } : undefined}
@@ -441,7 +441,7 @@ export default function SettingsDebugTab({
                 onChange={(event) => setLogSearch(event.target.value)}
                 placeholder="搜索动作、目标、字段、错误..."
                 aria-label="搜索日志"
-                className="w-full h-9 pl-9 pr-3 rounded-full bg-[var(--surface-0)] border border-[color:var(--hairline)] text-xs text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-white/25 select-text"
+                className="w-full h-9 pl-9 pr-3 rounded-full bg-[var(--surface-0)] border border-[color:var(--hairline)] text-xs text-zinc-200 placeholder:text-zinc-600 outline-hidden focus:border-white/25 select-text"
               />
             </div>
             <span className="text-[11px] text-zinc-500 whitespace-nowrap">

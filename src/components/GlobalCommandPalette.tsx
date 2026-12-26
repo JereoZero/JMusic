@@ -260,7 +260,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
             }}
             placeholder="搜索歌曲、专辑、歌手或歌单…"
             aria-label="全局搜索"
-            className="h-14 flex-1 bg-transparent text-[14px] text-white placeholder:text-zinc-600 outline-none"
+            className="h-14 flex-1 bg-transparent text-[14px] text-white placeholder:text-zinc-600 outline-hidden"
           />
           {query && (
             <button

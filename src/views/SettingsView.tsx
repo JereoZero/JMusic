@@ -315,7 +315,7 @@ export default function SettingsView({
             ref={headingRef}
             id="settings-heading"
             tabIndex={-1}
-            className="view-header-title text-2xl font-bold text-white tracking-[-0.03em] outline-none"
+            className="view-header-title text-2xl font-bold text-white tracking-[-0.03em] outline-hidden"
           >
             设置
           </h2>

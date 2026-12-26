@@ -256,7 +256,7 @@ export default function LyricsDockControls({
           aria-label="退出全屏歌词，返回普通歌词页"
           onContextMenu={onContextMenu}
           className={cn(
-            'group relative flex flex-shrink-0 items-center justify-center overflow-hidden p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+            'group relative flex flex-shrink-0 items-center justify-center overflow-hidden p-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
             cfg.exit.sizeClass,
             cfg.exit.extraClass,
             cfg.exit.borderClass,

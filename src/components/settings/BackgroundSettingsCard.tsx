@@ -73,7 +73,7 @@ function ThemePreview({
               'linear-gradient(140deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.04) 34%, transparent 56%), linear-gradient(160deg, rgba(4,7,12,0.28), rgba(4,7,12,0.58))',
           }}
         />
-        <div className="absolute bottom-1.5 right-1.5 h-4 w-8 rounded-md border border-white/30 bg-white/15 backdrop-blur-sm" />
+        <div className="absolute bottom-1.5 right-1.5 h-4 w-8 rounded-md border border-white/30 bg-white/15 backdrop-blur-xs" />
       </div>
     )
   }
@@ -137,7 +137,7 @@ export default function BackgroundSettingsCard() {
         aria-pressed={selected}
         aria-label={`主题：${option.groupLabel} · ${option.label}`}
         className={cn(
-          'm3-state gravity-press-soft group relative h-full w-full overflow-hidden rounded-[14px] border p-1.5 text-left transition-[border-color,transform] duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+          'm3-state gravity-press-soft group relative h-full w-full overflow-hidden rounded-[14px] border p-1.5 text-left transition-[border-color,transform] duration-200 hover:-translate-y-0.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
           selected
             ? 'border-white/60 bg-white/[0.08]'
             : 'border-[color:var(--hairline)] bg-white/[0.025] hover:border-white/25'
@@ -206,7 +206,7 @@ export default function BackgroundSettingsCard() {
               aria-label="液态玻璃质感"
               onClick={() => setGlass(!glass)}
               className={cn(
-                'relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                'relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                 !glass && 'bg-[var(--surface-3)]'
               )}
               style={glass ? { backgroundColor: primaryColor } : undefined}

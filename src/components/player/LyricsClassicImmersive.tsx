@@ -363,7 +363,7 @@ export default function LyricsClassicImmersive({
                 className={cn(
                   'lg-cover-glass group relative h-full w-full rounded-[36px] overflow-hidden bg-white/[0.06]',
                   'flex items-center justify-center cursor-pointer select-none p-0',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70'
+                  'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70'
                 )}
                 style={{
                   transform: `scale(${isPaused ? 0.85 : 1}) rotate(${isPaused ? -2.2 : 0}deg)`,
@@ -440,7 +440,7 @@ export default function LyricsClassicImmersive({
                       onClick={onOpenArtist(name)}
                       aria-label={`查看歌手 ${name}`}
                       title={`查看歌手「${name}」`}
-                      className="max-w-[180px] truncate rounded-sm transition-colors duration-200 cursor-pointer hover:text-white hover:underline underline-offset-2 decoration-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                      className="max-w-[180px] truncate rounded-xs transition-colors duration-200 cursor-pointer hover:text-white hover:underline underline-offset-2 decoration-white/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
                     >
                       {name}
                     </button>
@@ -467,7 +467,7 @@ export default function LyricsClassicImmersive({
                     onClick={onOpenAlbum}
                     aria-label={`查看专辑 ${album}`}
                     title={`查看专辑「${album}」`}
-                    className="max-w-[220px] truncate rounded-sm transition-colors duration-200 cursor-pointer hover:text-white hover:underline underline-offset-2 decoration-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                    className="max-w-[220px] truncate rounded-xs transition-colors duration-200 cursor-pointer hover:text-white hover:underline underline-offset-2 decoration-white/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
                   >
                     {album}
                   </button>

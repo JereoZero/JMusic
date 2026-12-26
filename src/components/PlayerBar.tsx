@@ -130,7 +130,7 @@ export default function PlayerBar({
                 className={cn(
                   'pb-btn pb-btn-cover group relative w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer',
                   'bg-white/5 border border-white/10 hover:border-white/30',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
+                  'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/40',
                   flashClass('cover')
                 )}
                 style={flashStyle}
@@ -162,7 +162,7 @@ export default function PlayerBar({
                 'group flex h-16 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] px-2 py-1.5 text-left',
                 'transition-[background-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
                 'hover:bg-white/[0.08] active:scale-[0.985]',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40'
+                'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/40'
               )}
             >
               <span className="min-w-0 flex-1">

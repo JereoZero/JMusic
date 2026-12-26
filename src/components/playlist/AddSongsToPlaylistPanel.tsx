@@ -107,7 +107,7 @@ export default function AddSongsToPlaylistPanel({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="搜索歌曲、歌手、专辑..."
           aria-label="搜索歌曲"
-          className="w-full h-10 pl-10 pr-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[var(--primary-color)] transition-colors"
+          className="w-full h-10 pl-10 pr-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder-zinc-600 focus:outline-hidden focus:border-[var(--primary-color)] transition-colors"
         />
       </div>
 

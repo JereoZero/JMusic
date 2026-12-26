@@ -125,7 +125,7 @@ export default function LyricsNormalLayout({
               className={cn(
                 'group relative rounded-[24px] overflow-hidden bg-white/5 border border-white/10',
                 'flex items-center justify-center cursor-pointer select-none p-0',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70'
+                'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70'
               )}
               style={{
                 width: 280,
@@ -150,7 +150,7 @@ export default function LyricsNormalLayout({
               <LyricsCoverHoverBadge
                 isPaused={isPaused}
                 iconSize={22}
-                badgeClassName="w-12 h-12 rounded-full bg-black/45 backdrop-blur-sm flex items-center justify-center text-white shadow-lg"
+                badgeClassName="w-12 h-12 rounded-full bg-black/45 backdrop-blur-xs flex items-center justify-center text-white shadow-lg"
               />
             </button>
 
@@ -166,7 +166,7 @@ export default function LyricsNormalLayout({
                     onClick={onOpenAlbum}
                     aria-label={`查看专辑 ${album}`}
                     title={`查看专辑「${album}」`}
-                    className="truncate hover:text-white hover:underline underline-offset-2 decoration-white/40 transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-sm"
+                    className="truncate hover:text-white hover:underline underline-offset-2 decoration-white/40 transition-colors duration-200 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 rounded-xs"
                   >
                     {album}
                   </button>
@@ -189,7 +189,7 @@ export default function LyricsNormalLayout({
                           onClick={onOpenArtist(name)}
                           aria-label={`查看歌手 ${name}`}
                           title={`查看歌手「${name}」`}
-                          className="max-w-[160px] truncate hover:text-white hover:underline underline-offset-2 decoration-white/40 transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-sm"
+                          className="max-w-[160px] truncate hover:text-white hover:underline underline-offset-2 decoration-white/40 transition-colors duration-200 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 rounded-xs"
                         >
                           {name}
                         </button>

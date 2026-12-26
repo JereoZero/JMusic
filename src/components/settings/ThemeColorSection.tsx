@@ -602,7 +602,7 @@ export default function ThemeColorSection() {
               aria-label="Logo 跟随主题变色"
               onClick={() => setLogoFollowTheme(!logoFollowTheme)}
               className={cn(
-                'hit-expand-y [--hit-expand:8px] relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                'hit-expand-y [--hit-expand:8px] relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                 !logoFollowTheme && 'bg-[var(--surface-3)]'
               )}
               style={logoFollowTheme ? { backgroundColor: primaryColor } : undefined}
@@ -732,7 +732,7 @@ export default function ThemeColorSection() {
                 value={freeHex.toUpperCase()}
                 onFocus={(e) => e.currentTarget.select()}
                 onClick={(e) => e.currentTarget.select()}
-                className="w-[92px] bg-transparent text-right text-[15px] font-semibold tracking-wide text-white tabular-nums outline-none select-text"
+                className="w-[92px] bg-transparent text-right text-[15px] font-semibold tracking-wide text-white tabular-nums outline-hidden select-text"
               />
             </div>
           </div>,
@@ -776,7 +776,7 @@ export default function ThemeColorSection() {
                       aria-pressed={selected}
                       onClick={() => applyCustomThemeColor(preset.value)}
                       className={cn(
-                        'hit-expand [--hit-expand:3px] flex h-7 w-7 items-center justify-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-115 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+                        'hit-expand [--hit-expand:3px] flex h-7 w-7 items-center justify-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-115 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
                         selected && 'ring-2 ring-white ring-offset-2 ring-offset-[#1c1c22]'
                       )}
                       style={{ backgroundColor: ensureReadableAccent(preset.value) }}
@@ -811,7 +811,7 @@ export default function ThemeColorSection() {
                 aria-invalid={!customHexValid}
                 placeholder="#8B5CF6"
                 className={cn(
-                  'h-9 min-w-0 flex-1 rounded-xl border bg-[var(--surface-2)] px-3 text-xs tabular-nums text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-white/50',
+                  'h-9 min-w-0 flex-1 rounded-xl border bg-[var(--surface-2)] px-3 text-xs tabular-nums text-white outline-hidden transition-colors placeholder:text-zinc-600 focus:border-white/50',
                   customHexValid ? 'border-white/15' : 'border-red-400/60'
                 )}
               />

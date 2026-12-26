@@ -438,7 +438,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={handleExitImmersive}
             aria-label="退出全屏歌词"
             className={cn(
-              'flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-white/85 transition-[background-color,border-color,transform] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+              'flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-white/85 transition-[background-color,border-color,transform] duration-150 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
               flat
                 ? 'border border-white/15 bg-black/20 hover:bg-white/12 hover:text-white'
                 : 'lg-glass border border-white/20 hover:bg-white/12 hover:text-white'

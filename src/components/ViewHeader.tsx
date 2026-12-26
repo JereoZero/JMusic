@@ -125,7 +125,7 @@ function ViewHeader({
               searchValue ? 'pr-9' : 'pr-4',
               'bg-[var(--surface-2)] text-white placeholder-zinc-600',
               'border border-[color:var(--hairline)]',
-              'focus:outline-none focus:bg-[var(--surface-3)]',
+              'focus:outline-hidden focus:bg-[var(--surface-3)]',
               'transition-[border-color,box-shadow] duration-200'
             )}
             onFocus={handleSearchFocus}

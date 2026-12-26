@@ -544,7 +544,7 @@ export default function EntityRail<T>({
                     className={cn(
                       'entity-rail-item group relative flex flex-col items-center justify-start rounded-[28px] text-center',
                       selectionPulseKey === key && 'entity-rail-item-selection-pop',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50',
+                      'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/50',
                       active
                         ? 'h-[96px] w-[148px] gap-1 px-1 pt-1 text-white'
                         : 'h-[78px] w-[124px] gap-1 px-1 pt-1 text-zinc-400 hover:text-zinc-100'

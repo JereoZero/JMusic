@@ -198,7 +198,7 @@ const SongItem = memo(function SongItem({
               e.stopPropagation()
               onToggleSelect(song, index, e)
             }}
-            className="hit-expand [--hit-expand:10px] relative flex h-5 w-5 items-center justify-center rounded-[6px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            className="hit-expand [--hit-expand:10px] relative flex h-5 w-5 items-center justify-center rounded-[6px] cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/40"
           >
             {isSelected ? (
               <span

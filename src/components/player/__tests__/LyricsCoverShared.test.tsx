@@ -136,7 +136,7 @@ describe('Classic / Windows / Normal 大封面复用共享组件与样式回归�
     expect(document.querySelectorAll('[data-lyrics-cover-art="image"]')).toHaveLength(1)
     const badge = document.querySelector('[data-lyrics-cover-badge]') as HTMLElement
     expect(badge).toHaveAttribute('data-lyrics-cover-badge', 'pause')
-    expect(badge.querySelector('span')).toHaveClass('w-12', 'h-12', 'backdrop-blur-sm')
+    expect(badge.querySelector('span')).toHaveClass('w-12', 'h-12', 'backdrop-blur-xs')
     expect(badge.querySelector('svg')).toHaveAttribute('width', '22')
     const coverBtn = screen.getByRole('button', { name: '暂停' })
     expect(coverBtn).toContainElement(badge)
@@ -152,7 +152,7 @@ describe('Classic / Windows / Normal 大封面复用共享组件与样式回归�
     )
     const pausedBadge = document.querySelector('[data-lyrics-cover-badge]') as HTMLElement
     expect(pausedBadge).toHaveAttribute('data-lyrics-cover-badge', 'play')
-    expect(pausedBadge.querySelector('span')).toHaveClass('w-12', 'h-12', 'backdrop-blur-sm')
+    expect(pausedBadge.querySelector('span')).toHaveClass('w-12', 'h-12', 'backdrop-blur-xs')
   })
 
   it('经典沉浸：大封面与默认徽章复用共享组件，封面/徽章样式保持', () => {

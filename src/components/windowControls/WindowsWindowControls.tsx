@@ -5,7 +5,7 @@ import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
 
 const BUTTON_CLASS =
-  'flex h-8 w-8 items-center justify-center rounded-[8px] text-zinc-300 transition-colors duration-150 hover:bg-white/10 hover:text-white active:bg-white/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40'
+  'flex h-8 w-8 items-center justify-center rounded-[8px] text-zinc-300 transition-colors duration-150 hover:bg-white/10 hover:text-white active:bg-white/[0.14] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40'
 
 /**
  * Windows 去掉原生标题栏后，右上角的自绘窗口控制按钮（最小化 / 最大化还原 / 关闭）。

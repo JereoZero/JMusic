@@ -12,4 +12,4 @@ export const MENU_ITEM_CLASS =
 export const ROW_CLASS =
   'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[12px] text-left'
 export const INPUT_CLASS =
-  'w-full h-10 px-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[var(--primary-color)] transition-colors'
+  'w-full h-10 px-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder-zinc-600 focus:outline-hidden focus:border-[var(--primary-color)] transition-colors'

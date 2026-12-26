@@ -284,7 +284,7 @@ function PlaylistDetail({
               aria-label="在歌单内搜索歌曲"
               aria-description="支持中文、拼音全拼或首字母搜索"
               className={cn(
-                'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-none focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
+                'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-hidden focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
                 searchInput ? 'pr-8' : 'pr-3'
               )}
             />

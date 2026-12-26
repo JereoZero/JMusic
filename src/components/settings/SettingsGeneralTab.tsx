@@ -298,7 +298,7 @@ export default function SettingsGeneralTab({
                   value={outputDevice}
                   disabled={playbackBusy}
                   onChange={(e) => void handleChangeOutputDevice(e.target.value)}
-                  className="bg-[var(--surface-1)] text-white text-xs rounded-[10px] border border-[color:var(--hairline)] px-2.5 py-1.5 max-w-[190px] outline-none focus:border-white/30 disabled:opacity-50"
+                  className="bg-[var(--surface-1)] text-white text-xs rounded-[10px] border border-[color:var(--hairline)] px-2.5 py-1.5 max-w-[190px] outline-hidden focus:border-white/30 disabled:opacity-50"
                 >
                   <option value="">系统默认</option>
                   {outputDevices.map((device) => (

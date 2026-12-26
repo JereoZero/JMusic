@@ -296,7 +296,7 @@ export default function LyricsWindowsImmersive({
                   data-no-drag
                   onClick={onExit}
                   aria-label="退出全屏歌词"
-                  className="flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 transition-[background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                  className="flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 transition-[background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
                 >
                   <Minimize2 size={14} />
                   退出
@@ -355,7 +355,7 @@ export default function LyricsWindowsImmersive({
                   aria-label={isPaused ? '播放' : '暂停'}
                   className={cn(
                     'group relative flex h-full w-full cursor-pointer select-none items-center justify-center overflow-hidden rounded-[32px] bg-white/[0.04] p-0',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70'
+                    'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70'
                   )}
                   style={{
                     transform: `scale(${isPaused ? 0.82 : 1}) rotate(${isPaused ? -2.2 : 0}deg)`,
@@ -451,7 +451,7 @@ export default function LyricsWindowsImmersive({
                         onClick={onOpenArtist(name)}
                         aria-label={`查看歌手 ${name}`}
                         title={`查看歌手「${name}」`}
-                        className="max-w-[160px] truncate rounded-full underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                        className="max-w-[160px] truncate rounded-full underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
                       >
                         {name}
                       </button>
@@ -478,7 +478,7 @@ export default function LyricsWindowsImmersive({
                       onClick={onOpenAlbum}
                       aria-label={`查看专辑 ${album}`}
                       title={`查看专辑「${album}」`}
-                      className="max-w-[200px] truncate text-left underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                      className="max-w-[200px] truncate text-left underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
                     >
                       {album}
                     </button>

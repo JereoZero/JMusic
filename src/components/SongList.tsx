@@ -344,7 +344,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
         data-song-list
         aria-label="歌曲列表"
         onKeyDown={handleListKeyDown}
-        className="flex-1 overflow-y-auto outline-none"
+        className="flex-1 overflow-y-auto outline-hidden"
       >
         <div
           style={{
