@@ -291,32 +291,45 @@ fn clear_media_control_error() {
     }
 }
 
-#[tauri::command]
-pub fn update_media_controls(app: AppHandle, info: MediaInfo) -> ApiResponse<()> {
-    match media_controls::update(&app, info) {
+fn media_control_response(command: &str, result: Result<(), String>) -> ApiResponse<()> {
+    match result {
         Ok(()) => {
             clear_media_control_error();
             ApiResponse::ok(())
         }
         Err(error) => {
-            report_media_control_error("update_media_controls", error.clone());
+            report_media_control_error(command, error.clone());
             ApiResponse::err(error)
         }
     }
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn update_media_controls(app: AppHandle, info: MediaInfo) -> ApiResponse<()> {
+    let result = media_controls::update(&app, info).await;
+    media_control_response("update_media_controls", result)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn update_media_controls(app: AppHandle, info: MediaInfo) -> ApiResponse<()> {
+    let result = media_controls::update(&app, info);
+    media_control_response("update_media_controls", result)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn clear_media_controls(app: AppHandle) -> ApiResponse<()> {
+    let result = media_controls::clear(&app).await;
+    media_control_response("clear_media_controls", result)
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn clear_media_controls(app: AppHandle) -> ApiResponse<()> {
-    match media_controls::clear(&app) {
-        Ok(()) => {
-            clear_media_control_error();
-            ApiResponse::ok(())
-        }
-        Err(error) => {
-            report_media_control_error("clear_media_controls", error.clone());
-            ApiResponse::err(error)
-        }
-    }
+    let result = media_controls::clear(&app);
+    media_control_response("clear_media_controls", result)
 }
 
 /// 同步当前歌曲名到系统托盘与 macOS Dock 菜单的「正在播放」标题项

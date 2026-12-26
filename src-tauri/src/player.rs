@@ -112,6 +112,19 @@ where
     Ok(PlayPreparation::Ready { decoder, gain_db })
 }
 
+/// S6-19：seek 时间校验（在 play_lock + handle 临界区内调用，duration 必须来自当前曲目）。
+fn validate_seek_time(time: f64, duration: Option<f64>) -> Result<(), String> {
+    if !time.is_finite() || time < 0.0 {
+        return Err("Invalid seek time".to_string());
+    }
+    if let Some(duration) = duration {
+        if duration > 0.0 && time > duration {
+            return Err("Seek time exceeds duration".to_string());
+        }
+    }
+    Ok(())
+}
+
 fn emit_playback_progress(app_handle: &AppHandle, position: f64, duration: Option<f64>) {
     if let Err(e) = app_handle.emit(
         "playback_progress",
@@ -934,6 +947,10 @@ impl AudioPlayer {
         // 等 play 提交后这里的 handle 就是新曲，seek 才会真正作用到目标曲目。
         let (_play_guard, mut handle_guard) =
             lock_play_and_handle(&self.play_lock, &self.handle).await;
+        // S6-19：上界校验必须在同一 play_lock + handle 临界区内读取当前曲目 duration，
+        // 命令层锁外读取旧/新曲时长会误拒或误判；无效时间也在锁内统一拒绝。
+        let current_duration = self.state.read().await.duration;
+        validate_seek_time(time, current_duration)?;
         if let Some(ref mut h) = *handle_guard {
             h.seek_to(time);
             // 进度基准改变，已调度/预解码的下一首时间不再准确 → 作废，由前端重新 prepare；
@@ -1228,12 +1245,6 @@ impl AudioPlayer {
                 }
             };
         }
-    }
-
-    /// 轻量获取 duration，仅读 state 不同步 kira、不 clone PlayerState
-    /// 用于 seek 校验等只需 duration 的场景，避免 handle lock + write + clone 开销
-    pub async fn get_duration(&self) -> Option<f64> {
-        self.state.read().await.duration
     }
 
     /// 应用退出前结算当前活跃会话并等待已投递的数据库写入完成（S9-17）。
