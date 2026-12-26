@@ -8,7 +8,7 @@ import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
-import { filterSongs } from '../utils/songUtils'
+import { searchSongs } from '../utils/searchService'
 import { toggleSongLike, toggleSongHidden } from '../utils/songActions'
 import type { Song } from '../types'
 
@@ -45,7 +45,7 @@ export default function HiddenView() {
   }, [songs, hiddenPaths])
 
   const filteredSongs = useMemo(() => {
-    return filterSongs(hiddenSongs, searchQuery)
+    return searchSongs(hiddenSongs, searchQuery)
   }, [hiddenSongs, searchQuery])
 
   const {
@@ -92,7 +92,6 @@ export default function HiddenView() {
         onRefresh={handleRefresh}
         isLoading={isLoading || isRefreshing}
         onLocateCurrent={locateCurrent}
-        locateTooltip="定位到正在播放的歌曲"
       />
 
       <div className="px-6 py-3 border-b border-[color:var(--hairline)] bg-[var(--surface-1)] transition-colors duration-300">

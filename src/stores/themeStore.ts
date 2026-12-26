@@ -62,12 +62,9 @@ export const useThemeStore = create<ThemeState>()(
         currentThemeId: state.currentThemeId,
         customColor: state.customColor,
       }),
-      // 旧版本可能存了已下线的预设 id（卡其色 / 雾霾蓝 / 橄榄绿）。
-      // 用 merge 而不是 migrate：migrate 只在持久化 version 变化时才跑，
-      // 而旧数据根本没有 version 字段，兜底必须放在每次 rehydrate 都会走的 merge 里。
+      // 每次 rehydrate 都校验当前字段：未知主题 id 回退「随专辑」。
       merge: (persisted, current) => {
         const { currentThemeId, customColor } = resolvePersistedThemeState(persisted)
-        // 只恢复已知字段：旧版本持久化的 themeBrightness 等废弃字段不再进入状态
         return {
           ...current,
           currentThemeId,

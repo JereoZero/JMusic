@@ -150,42 +150,6 @@ impl Database {
         Ok(())
     }
 
-    /// 清空歌曲封面（旧 base64 损坏、无法迁移时使用）
-    pub async fn clear_song_cover(&self, path: &str) -> Result<(), DatabaseError> {
-        sqlx::query("UPDATE songs SET cover = NULL WHERE path = ?")
-            .bind(path)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
-    /// 读取仍需迁移的历史 base64 封面（`file:` token 已是新格式）。
-    pub async fn get_legacy_cover_rows(
-        &self,
-        limit: i64,
-    ) -> Result<Vec<(String, String)>, DatabaseError> {
-        let limit = limit.clamp(1, 100);
-        let rows = sqlx::query_as::<_, (String, String)>(
-            "SELECT path, cover FROM songs \
-             WHERE cover IS NOT NULL AND cover != '' AND cover NOT LIKE 'file:%' \
-             LIMIT ?",
-        )
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows)
-    }
-
-    /// 读取所有已落盘的 `file:` 封面 token 及其歌曲路径（供旧命名 token 迁移使用）。
-    pub async fn get_file_cover_rows(&self) -> Result<Vec<(String, String)>, DatabaseError> {
-        let rows = sqlx::query_as::<_, (String, String)>(
-            "SELECT path, cover FROM songs WHERE cover LIKE 'file:%'",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows)
-    }
-
     /// 当前库中所有已落盘的封面 token（供孤儿封面清理使用）。
     pub async fn get_all_cover_tokens(&self) -> Result<Vec<String>, DatabaseError> {
         let tokens =
@@ -551,21 +515,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_legacy_cover_queries() {
-        // 新封面格式是 `file:` token；旧库里的 base64 需要能被单独筛出并迁移。
+    async fn test_cover_token_queries() {
         let (db, _tmp) = setup_db().await;
         let mut song = make_song("/music/cover.mp3", "Cover");
-        song.cover = Some("bGVnYWN5".to_string());
+        song.cover = Some("file:new.jpg".to_string());
         db.upsert_songs(&[song]).await.unwrap();
 
-        let legacy = db.get_legacy_cover_rows(10).await.unwrap();
-        assert_eq!(legacy.len(), 1);
-        assert_eq!(legacy[0].1, "bGVnYWN5");
-
-        db.update_song_cover("/music/cover.mp3", "file:new.jpg")
-            .await
-            .unwrap();
-        assert!(db.get_legacy_cover_rows(10).await.unwrap().is_empty());
         assert_eq!(
             db.get_all_cover_tokens().await.unwrap(),
             vec!["file:new.jpg"]
@@ -581,9 +536,6 @@ mod tests {
             db.get_all_cover_tokens().await.unwrap(),
             vec!["file:batch.jpg"]
         );
-
-        db.clear_song_cover("/music/cover.mp3").await.unwrap();
-        assert!(db.get_all_cover_tokens().await.unwrap().is_empty());
     }
 
     #[tokio::test]

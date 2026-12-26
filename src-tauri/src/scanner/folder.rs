@@ -479,17 +479,17 @@ impl FolderScanner {
             .unwrap_or("Unknown")
             .to_string();
 
-        // 封面落盘：DB 只存 `file:{文件名}` 短 token，避免 base64 让 SQLite 膨胀。
-        // 落盘失败时回退到旧格式（宁可这条记录大一点，也不要丢封面）。
+        // 封面落盘：DB 只存 `file:{文件名}` 短 token，落盘失败则不写封面，
+        // 由后续按需提取/刷新补齐。
         let cover = metadata
             .as_ref()
             .and_then(|m| m.cover.as_deref())
-            .map(|cover_base64| {
+            .and_then(|cover_base64| {
                 match crate::cover_store::save_cover_from_base64(&path_str, cover_base64) {
-                    Ok(token) => token,
+                    Ok(token) => Some(token),
                     Err(e) => {
                         debug!("Failed to persist cover for {:?}: {}", path.file_name(), e);
-                        cover_base64.to_string()
+                        None
                     }
                 }
             });

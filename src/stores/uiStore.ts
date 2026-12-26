@@ -49,12 +49,11 @@ export const UI_SCALE_ORDER: UiScale[] = [
   'xxlarge',
 ]
 
-/** 旧版 5 档持久化值迁移到新版 9 档：保持原先的缩放倍率不变 */
-export function migrateLegacyUiScale(scale: unknown): UiScale {
-  if (scale === 'xsmall') return 'xxsmall'
-  if (scale === 'xlarge') return 'xxlarge'
-  if (typeof scale === 'string' && scale in UI_SCALE_CONFIG) return scale as UiScale
-  return 'medium'
+export const UI_SCALE_STORAGE_VERSION = 4
+
+/** 当前格式档位校验：未知 / 缺失值回退标准档 */
+export function resolveValidatedUiScale(scale: unknown): UiScale {
+  return typeof scale === 'string' && scale in UI_SCALE_CONFIG ? (scale as UiScale) : 'medium'
 }
 
 interface UiState {
@@ -105,23 +104,27 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'ui-scale-storage',
-      version: 4,
-      migrate: (persisted, version) => {
-        const state = (persisted ?? {}) as {
+      version: UI_SCALE_STORAGE_VERSION,
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as {
           scale?: unknown
           sidebarCollapsed?: unknown
           developerMode?: unknown
           advancedSwitch?: unknown
         }
         return {
-          scale:
-            version < 2
-              ? migrateLegacyUiScale(state.scale)
-              : migrateLegacyUiScale(state.scale ?? 'medium'),
-          sidebarCollapsed: Boolean(state.sidebarCollapsed),
-          developerMode: version >= 3 ? Boolean(state.developerMode) : false,
-          // 高级开关默认开启（解锁）；旧版本无该字段时迁移为默认值
-          advancedSwitch: typeof state.advancedSwitch === 'boolean' ? state.advancedSwitch : true,
+          ...current,
+          scale: resolveValidatedUiScale(saved.scale ?? current.scale),
+          sidebarCollapsed:
+            typeof saved.sidebarCollapsed === 'boolean'
+              ? saved.sidebarCollapsed
+              : current.sidebarCollapsed,
+          developerMode:
+            typeof saved.developerMode === 'boolean' ? saved.developerMode : current.developerMode,
+          advancedSwitch:
+            typeof saved.advancedSwitch === 'boolean'
+              ? saved.advancedSwitch
+              : current.advancedSwitch,
         }
       },
       // 只持久化缩放、侧栏、开发者模式与高级开关；队列面板与静音属于运行时界面状态，重开应用应恢复默认

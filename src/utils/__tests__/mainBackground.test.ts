@@ -10,7 +10,6 @@ import {
   getBlurPreset,
   getMainBackgroundKind,
   isMainBackgroundMode,
-  migrateLegacyMainBackgroundMode,
 } from '../mainBackground'
 
 describe('mainBackground', () => {
@@ -90,25 +89,6 @@ describe('mainBackground', () => {
     expect(low.overlayTop).toBe(normal.overlayTop)
     expect(low.overlayBottom).toBe(normal.overlayBottom)
     expect(low.tint).toBe(normal.tint)
-  })
-
-  it('旧版档位迁移到当前主题集合', () => {
-    expect(migrateLegacyMainBackgroundMode('default')).toBe('plane-1')
-    expect(migrateLegacyMainBackgroundMode('plane-1')).toBe('plane-1')
-    expect(migrateLegacyMainBackgroundMode('plane-2')).toBe('plane-2')
-    expect(migrateLegacyMainBackgroundMode('gradient-1')).toBe('gradient-1')
-    expect(migrateLegacyMainBackgroundMode('gradient-2')).toBe('gradient-2')
-    expect(migrateLegacyMainBackgroundMode('gradient-3')).toBe('gradient-2')
-    expect(migrateLegacyMainBackgroundMode('gradient-4')).toBe('gradient-2')
-    expect(migrateLegacyMainBackgroundMode('gradient-5')).toBe('gradient-2')
-    expect(migrateLegacyMainBackgroundMode('blur-1')).toBe('blur-1')
-    expect(migrateLegacyMainBackgroundMode('blur-2')).toBe('blur-1')
-    expect(migrateLegacyMainBackgroundMode('blur-3')).toBe('blur-2')
-    expect(migrateLegacyMainBackgroundMode('blur-4')).toBe('blur-2')
-    expect(migrateLegacyMainBackgroundMode('blur-5')).toBe('blur-2')
-    expect(migrateLegacyMainBackgroundMode('liquid-glass')).toBe('liquid-glass')
-    expect(migrateLegacyMainBackgroundMode('unknown')).toBe('gradient-1')
-    expect(migrateLegacyMainBackgroundMode(null)).toBe('gradient-1')
   })
 
   it('文字提亮档位按背景档位与真实表面亮度估算，bright 可达', () => {

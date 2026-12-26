@@ -6,9 +6,7 @@ import {
   MAIN_BACKGROUND_STORAGE_VERSION,
   DEFAULT_MAIN_BACKGROUND_GLASS,
   DEFAULT_LOGO_FOLLOW_THEME,
-  resolveLegacyBackgroundMode,
   resolveValidatedBackgroundMode,
-  resolvePersistedBackgroundGlass,
 } from '../utils/themeBootstrap'
 
 // 常量与持久化裁决统一在 themeBootstrap，这里保持 store 侧既有导出兼容
@@ -97,26 +95,6 @@ export const useBackgroundStore = create<BackgroundState>()(
         logoFollowTheme: state.logoFollowTheme,
         hiddenFeatures: state.hiddenFeatures,
       }),
-      migrate: (persisted, version) => {
-        const saved = (persisted ?? {}) as {
-          mode?: unknown
-          glass?: unknown
-          logoFollowTheme?: unknown
-          hiddenFeatures?: Partial<Record<HiddenFeatureId, boolean>>
-        }
-        // 与原实现一致：migrate 始终走旧档映射（含旧 default/渐变/封面档位收拢）
-        const mode = resolveLegacyBackgroundMode(saved.mode)
-        const glass = resolvePersistedBackgroundGlass(saved, version, DEFAULT_MAIN_BACKGROUND_GLASS)
-        return {
-          mode,
-          glass,
-          logoFollowTheme:
-            typeof saved.logoFollowTheme === 'boolean'
-              ? saved.logoFollowTheme
-              : DEFAULT_LOGO_FOLLOW_THEME,
-          hiddenFeatures: normalizeHiddenFeatures(saved.hiddenFeatures, DEFAULT_HIDDEN_FEATURES),
-        }
-      },
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as {
           mode?: unknown

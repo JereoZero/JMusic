@@ -20,16 +20,19 @@ export function getCachedUpdateInfo(now: number = Date.now()): UpdateInfo | null
   if (cached.currentVersion !== APP_CONFIG.version) return null
   if (typeof cached.latestVersion !== 'string' || !cached.latestVersion) return null
   if (typeof cached.hasUpdate !== 'boolean') return null
-  // 兼容 0.15.1 之前缓存缺少 source/isPrerelease 字段的情况
+  if (cached.source !== 'release' && cached.source !== 'tag') return null
+  if (typeof cached.isPrerelease !== 'boolean') return null
+  if (typeof cached.releaseUrl !== 'string' || typeof cached.releaseNotes !== 'string') return null
+  if (typeof cached.publishedAt !== 'string') return null
   return {
     hasUpdate: cached.hasUpdate,
     latestVersion: cached.latestVersion,
     currentVersion: cached.currentVersion,
-    releaseUrl: cached.releaseUrl || APP_CONFIG.releasesUrl,
-    releaseNotes: typeof cached.releaseNotes === 'string' ? cached.releaseNotes : '',
-    publishedAt: typeof cached.publishedAt === 'string' ? cached.publishedAt : '',
-    source: cached.source === 'tag' ? 'tag' : 'release',
-    isPrerelease: Boolean(cached.isPrerelease),
+    releaseUrl: cached.releaseUrl,
+    releaseNotes: cached.releaseNotes,
+    publishedAt: cached.publishedAt,
+    source: cached.source,
+    isPrerelease: cached.isPrerelease,
   }
 }
 

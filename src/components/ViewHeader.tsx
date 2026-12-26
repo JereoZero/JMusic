@@ -25,8 +25,6 @@ interface ViewHeaderProps {
   leadingActions?: ReactNode
   /** 点击标题栏「正在播放」按钮：定位到当前播放的歌曲 / 专辑 / 歌手 */
   onLocateCurrent?: () => void
-  /** 「正在播放」按钮悬停提示 */
-  locateTooltip?: string
 }
 
 function ViewHeader({
@@ -43,7 +41,6 @@ function ViewHeader({
   actions,
   leadingActions,
   onLocateCurrent,
-  locateTooltip,
 }: ViewHeaderProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
   // 搜索框与「正在播放」都对齐底边栏的专辑色深度
@@ -95,7 +92,7 @@ function ViewHeader({
       </div>
       <div className="view-header-right flex items-center gap-2 flex-shrink-0">
         {actions}
-        {onLocateCurrent && <NowPlayingButton onClick={onLocateCurrent} tooltip={locateTooltip} />}
+        {onLocateCurrent && <NowPlayingButton onClick={onLocateCurrent} />}
         {onRefresh && (
           <Tooltip label="刷新" side="bottom">
             <button

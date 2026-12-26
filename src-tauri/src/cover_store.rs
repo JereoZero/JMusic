@@ -1,11 +1,7 @@
 //! 封面文件缓存。
 //!
-//! 历史实现把每首歌的封面以 base64 存在 `songs.cover` 列里，大曲库下会让
-//! SQLite 膨胀到数 GB，批量取封面时还会把整张原图读进内存。
-//!
-//! 现在改为：封面写入本地 `covers/` 目录，DB 的 `cover` 列只存 `file:{文件名}`
-//! 这样的短 token。读取侧兼容旧数据（不以 `file:` 开头的值仍按 base64 解码），
-//! 启动后由 [`migrate_legacy_covers`] 在后台把旧记录逐批迁移到文件。
+//! 封面写入本地 `covers/` 目录，DB 的 `cover` 列只存 `file:{文件名}`
+//! 这样的短 token；读取侧只认这一种格式。
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use md5::compute as md5_compute;
@@ -19,9 +15,7 @@ use std::time::{Duration, SystemTime};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-use crate::database::Database;
-
-/// DB 中「封面已落盘」的 token 前缀。旧数据是纯 base64，不带该前缀。
+/// DB 中「封面已落盘」的 token 前缀。
 pub const COVER_TOKEN_PREFIX: &str = "file:";
 
 /// 孤儿封面清理的最小存活时间：避免删除刚写入、DB 尚未更新的文件。
@@ -161,26 +155,6 @@ fn data_hash(data: &[u8]) -> String {
 
 fn is_safe_filename(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
-}
-
-/// 旧版封面文件命名：`{32位路径md5}_{源文件mtime毫秒}.jpg`。
-///
-/// 新版内容寻址命名是 `{32位路径md5}_{32位内容md5}.jpg` / `shared_{32位内容md5}.jpg`，
-/// 第二段是 32 位十六进制，不会与旧版的 10–16 位纯数字 mtime 混淆。
-/// 启动迁移只在文件名符合旧规则时触发，避免误改新 token。
-fn is_legacy_mtime_cover_filename(name: &str) -> bool {
-    let Some(stem) = name.strip_suffix(".jpg") else {
-        return false;
-    };
-    let Some((hash, mtime)) = stem.split_once('_') else {
-        return false;
-    };
-    hash.len() == 32
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        && (10..=16).contains(&mtime.len())
-        && mtime.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// 原子写入：先写临时文件再 rename，避免进程中断后留下截断的封面。
@@ -453,67 +427,43 @@ pub fn save_shared_cover_from_base64(cover_base64: &str) -> Result<String, Strin
     save_shared_cover(&data)
 }
 
-pub fn is_file_token(value: &str) -> bool {
-    value.starts_with(COVER_TOKEN_PREFIX)
-}
-
-/// 读取 DB 中的封面值（`file:` token 或旧 base64）为原始字节。
+/// 读取 DB 中的封面值（只接受 `file:` token）为原始字节。
 ///
 /// `file:` token 读取时校验非空与 JPEG（SOI+EOI）或 PNG 结构；空/截断/损坏的缓存
-/// 文件会删除并返回 None，让上层重新提取封面并写回新 token，而不是一直返回坏数据。
-/// 旧 base64 路径保持兼容不校验（由迁移流程处理）。
+/// 文件会删除并返回 None，让上层重新提取封面并写回新 token。
 pub fn read_cover_bytes(value: &str) -> Option<Vec<u8>> {
-    // 旧 base64 不需要访问缓存目录；只有 file: token 才解析目录，
-    // 避免数据目录不可用时连历史封面也读不出来。
-    if is_file_token(value) {
-        let dir = get_covers_dir().ok()?;
-        read_cover_bytes_in_dir(value, &dir)
-    } else {
-        STANDARD.decode(value).ok()
-    }
+    let dir = get_covers_dir().ok()?;
+    read_cover_bytes_in_dir(value, &dir)
 }
 
 fn read_cover_bytes_in_dir(value: &str, dir: &Path) -> Option<Vec<u8>> {
-    if let Some(name) = value.strip_prefix(COVER_TOKEN_PREFIX) {
-        if !is_safe_filename(name) {
-            debug!("Rejected unsafe cover token: {}", name);
+    let name = value.strip_prefix(COVER_TOKEN_PREFIX)?;
+    if !is_safe_filename(name) {
+        debug!("Rejected unsafe cover token: {}", name);
+        return None;
+    }
+    let path = dir.join(name);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            debug!("Failed to read cover file {}: {}", name, e);
             return None;
         }
-        let path = dir.join(name);
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                debug!("Failed to read cover file {}: {}", name, e);
-                return None;
-            }
-        };
-        if is_valid_cover_bytes(&bytes) {
-            return Some(bytes);
-        }
-        debug!(
-            "Invalid cached cover {} (len={}), removing for re-extraction",
-            name,
-            bytes.len()
-        );
-        if let Err(e) = fs::remove_file(&path) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                warn!("Failed to remove invalid cover file {}: {}", name, e);
-            }
-        }
-        None
-    } else {
-        STANDARD.decode(value).ok()
+    };
+    if is_valid_cover_bytes(&bytes) {
+        return Some(bytes);
     }
-}
-
-/// 读取封面并重新编码为 base64（兼容需要直接展示原图的调用方）。
-pub fn read_cover_base64(value: &str) -> Option<String> {
-    if is_file_token(value) {
-        let bytes = read_cover_bytes(value)?;
-        Some(STANDARD.encode(bytes))
-    } else {
-        Some(value.to_string())
+    debug!(
+        "Invalid cached cover {} (len={}), removing for re-extraction",
+        name,
+        bytes.len()
+    );
+    if let Err(e) = fs::remove_file(&path) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            warn!("Failed to remove invalid cover file {}: {}", name, e);
+        }
     }
+    None
 }
 
 /// 清理不再被任何歌曲引用的封面文件。
@@ -622,212 +572,6 @@ fn cleanup_replaced_covers_in_dir(
     removed
 }
 
-/// 把历史遗留的 base64 封面逐批迁移为文件 token。
-///
-/// 分批（每批 20 条）避免一次性把大量 base64 读进内存；迁移按内容哈希落盘，
-/// 不依赖源文件是否存在（外置盘未挂载时也能保留封面）。只有 base64 本身损坏
-/// 的记录会被清空封面。
-pub async fn migrate_legacy_covers(db: &Database) {
-    let dir = match get_covers_dir() {
-        Ok(dir) => dir,
-        Err(e) => {
-            warn!("Skipping cover migration: {}", e);
-            return;
-        }
-    };
-    migrate_legacy_covers_in_dir(db, dir).await;
-}
-
-async fn migrate_legacy_covers_in_dir(db: &Database, dir: PathBuf) {
-    let mut migrated = 0usize;
-    let mut failed = 0usize;
-    // 迁移期间写盘同样会触发预算淘汰：先用当前 DB 引用做保护，避免误删历史封面。
-    if let Ok(tokens) = db.get_all_cover_tokens().await {
-        set_referenced_cover_tokens(&tokens);
-    }
-
-    loop {
-        let rows = match db.get_legacy_cover_rows(20).await {
-            Ok(rows) => rows,
-            Err(e) => {
-                warn!("Failed to load legacy covers: {}", e);
-                break;
-            }
-        };
-        if rows.is_empty() {
-            break;
-        }
-
-        let mut db_failed = false;
-        for (path, cover) in rows {
-            // 仅「base64 损坏 / 空数据」才清空该条旧封面（无法恢复的无效值）。
-            // 写盘失败（磁盘满、目录不可写、任务 join 失败）属于瞬时 IO 问题，
-            // 必须保留原 base64 等下次启动重试 —— 此前用 `_ =>` 一并清空，
-            // 一次磁盘故障就会把所有尚未迁移的历史封面永久抹掉。
-            let data = match STANDARD.decode(&cover) {
-                Ok(data) if !data.is_empty() => data,
-                _ => {
-                    failed += 1;
-                    if let Err(e) = db.clear_song_cover(&path).await {
-                        warn!("Failed to clear invalid cover: {}", e);
-                        db_failed = true;
-                        break;
-                    }
-                    continue;
-                }
-            };
-
-            let dir_for_save = dir.clone();
-            let saved =
-                tokio::task::spawn_blocking(move || save_shared_cover_in_dir(&dir_for_save, &data))
-                    .await;
-
-            match saved {
-                Ok(Ok(token)) => match db.update_song_cover(&path, &token).await {
-                    Ok(()) => {
-                        add_referenced_cover_token(&token);
-                        migrated += 1;
-                    }
-                    Err(e) => {
-                        warn!("Failed to persist migrated cover token: {}", e);
-                        db_failed = true;
-                        break;
-                    }
-                },
-                Ok(Err(e)) => {
-                    warn!(
-                        "Failed to write migrated cover (legacy cover kept for retry): {}",
-                        e
-                    );
-                    db_failed = true;
-                    break;
-                }
-                Err(e) => {
-                    warn!(
-                        "Cover migration task failed (legacy cover kept for retry): {}",
-                        e
-                    );
-                    db_failed = true;
-                    break;
-                }
-            }
-        }
-
-        if db_failed {
-            break;
-        }
-    }
-
-    let (legacy_tokens_migrated, legacy_tokens_failed) =
-        migrate_legacy_cover_tokens_in_dir(db, &dir).await;
-    // 迁移链路保存封面时不再即时淘汰；等 DB 引用快照已刷新（迁移函数内完成）后收尾。
-    let _ = enforce_budget_for_dir(&dir);
-
-    if migrated > 0 || failed > 0 || legacy_tokens_migrated > 0 || legacy_tokens_failed > 0 {
-        info!(
-            "Cover storage migration finished: {} base64 migrated, {} invalid cleared, {} legacy file tokens migrated ({} failed)",
-            migrated, failed, legacy_tokens_migrated, legacy_tokens_failed
-        );
-    }
-}
-
-/// 把旧版按 mtime 命名的 `file:{路径md5}_{mtime}.jpg` token 迁移为内容寻址命名。
-///
-/// 旧文件本身可读，但命名不含内容哈希：封面内容变化后无法靠文件名区分新旧文件，
-/// 且旧 token 只要仍在 DB 中就不会被孤儿清理回收。迁移会按当前歌曲路径 + 封面内容
-/// 重新落盘为 `{路径md5}_{内容md5}.jpg`，更新 DB，再通过 `cleanup_replaced_covers`
-/// 删除已无任何歌曲引用的旧文件；读取/写盘失败时保留原 token 等待下次重试。
-async fn migrate_legacy_cover_tokens_in_dir(db: &Database, dir: &Path) -> (usize, usize) {
-    let rows = match db.get_file_cover_rows().await {
-        Ok(rows) => rows,
-        Err(e) => {
-            warn!("Failed to load file cover tokens for migration: {}", e);
-            return (0, 1);
-        }
-    };
-    set_referenced_cover_tokens(
-        &rows
-            .iter()
-            .map(|(_, token)| token.clone())
-            .collect::<Vec<_>>(),
-    );
-    let legacy_rows: Vec<(String, String)> = rows
-        .into_iter()
-        .filter(|(_, token)| {
-            token
-                .strip_prefix(COVER_TOKEN_PREFIX)
-                .is_some_and(is_legacy_mtime_cover_filename)
-        })
-        .collect();
-    if legacy_rows.is_empty() {
-        return (0, 0);
-    }
-
-    let mut migrated = 0usize;
-    let mut failed = 0usize;
-    let mut old_tokens: Vec<String> = Vec::new();
-
-    for (song_path, token) in legacy_rows {
-        let Some(old_name) = token.strip_prefix(COVER_TOKEN_PREFIX) else {
-            continue;
-        };
-        let old_path = dir.join(old_name);
-        let data = match fs::read(&old_path) {
-            Ok(data) if !data.is_empty() => data,
-            Ok(_) => {
-                debug!("Skipping empty legacy cover file: {}", old_name);
-                continue;
-            }
-            Err(e) => {
-                debug!("Skipping unreadable legacy cover file {}: {}", old_name, e);
-                continue;
-            }
-        };
-
-        let dir_for_save = dir.to_path_buf();
-        let path_for_save = song_path.clone();
-        let saved = tokio::task::spawn_blocking(move || {
-            save_cover_for_song_in_dir(&dir_for_save, &path_for_save, &data)
-        })
-        .await;
-        match saved {
-            Ok(Ok(new_token)) => match db.update_song_cover(&song_path, &new_token).await {
-                Ok(()) => {
-                    add_referenced_cover_token(&new_token);
-                    migrated += 1;
-                    old_tokens.push(token);
-                }
-                Err(e) => {
-                    warn!("Failed to persist migrated legacy cover token: {}", e);
-                    failed += 1;
-                }
-            },
-            Ok(Err(e)) => {
-                warn!("Failed to rewrite legacy cover file: {}", e);
-                failed += 1;
-            }
-            Err(e) => {
-                warn!("Legacy cover token migration task failed: {}", e);
-                failed += 1;
-            }
-        }
-    }
-
-    if !old_tokens.is_empty() {
-        if let Ok(current_tokens) = db.get_all_cover_tokens().await {
-            set_referenced_cover_tokens(&current_tokens);
-            let old_for_cleanup = old_tokens.clone();
-            let dir_for_cleanup = dir.to_path_buf();
-            let _ = tokio::task::spawn_blocking(move || {
-                cleanup_replaced_covers_in_dir(&dir_for_cleanup, &old_for_cleanup, &current_tokens)
-            })
-            .await;
-        }
-    }
-
-    (migrated, failed)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -835,15 +579,6 @@ mod tests {
     /// 满足 SOI+EOI 结构校验的最小封面字节（仅用于缓存读取测试，不参与真实解码）。
     fn valid_cover_bytes(tag: u8) -> Vec<u8> {
         vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, tag, 0xFF, 0xD9]
-    }
-
-    #[test]
-    fn legacy_base64_roundtrip() {
-        let data = b"fake-cover-bytes";
-        let b64 = STANDARD.encode(data);
-        assert!(!is_file_token(&b64));
-        assert_eq!(read_cover_bytes(&b64).as_deref(), Some(data.as_slice()));
-        assert_eq!(read_cover_base64(&b64).as_deref(), Some(b64.as_str()));
     }
 
     #[test]
@@ -886,7 +621,7 @@ mod tests {
 
         let token =
             save_cover_for_song_in_dir(dir.path(), song.to_str().unwrap(), &cover1).unwrap();
-        assert!(is_file_token(&token));
+        assert!(token.starts_with(COVER_TOKEN_PREFIX));
         assert_eq!(
             read_cover_bytes_in_dir(&token, dir.path()).as_deref(),
             Some(cover1.as_slice())
@@ -967,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn png_cached_cover_is_accepted_and_new_png_is_saved_as_jpeg() {
+    fn new_png_cover_is_saved_as_jpeg() {
         let dir = tempfile::TempDir::new().unwrap();
         let img = image::RgbImage::from_fn(16, 16, |x, y| {
             image::Rgb([(x * 16) as u8, (y * 16) as u8, 90])
@@ -976,15 +711,6 @@ mod tests {
         image::DynamicImage::ImageRgb8(img)
             .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
-
-        // 历史遗留：`.jpg` 文件中实际是合法 PNG，读取侧应保留并返回而非删除。
-        let legacy_path = dir.path().join("legacy.png.jpg");
-        fs::write(&legacy_path, &png).unwrap();
-        assert_eq!(
-            read_cover_bytes_in_dir("file:legacy.png.jpg", dir.path()).as_deref(),
-            Some(png.as_slice())
-        );
-        assert!(legacy_path.exists());
 
         // 新写入的 PNG 封面应转码为 JPEG 落盘（文件名仍以 .jpg 结尾且校验通过）。
         let saved = save_shared_cover_in_dir(dir.path(), &png).unwrap();
@@ -1045,122 +771,6 @@ mod tests {
             read_cover_bytes_in_dir(&second_token, dir.path()).as_deref(),
             Some(replacement.as_slice())
         );
-    }
-
-    #[tokio::test]
-    async fn migrates_legacy_base64_to_file_token() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let db = Database::new_test(&tmp.path().join("test.db"))
-            .await
-            .expect("failed to init test db");
-
-        let song_path = tmp.path().join("song.mp3");
-        fs::write(&song_path, b"audio").unwrap();
-        let cover = b"legacy-cover-bytes";
-        let song = crate::database::Song {
-            id: "song-1".to_string(),
-            title: "Song".to_string(),
-            artist: "Artist".to_string(),
-            album: "Album".to_string(),
-            album_artist: None,
-            duration: 180.0,
-            path: song_path.to_string_lossy().to_string(),
-            cover: Some(STANDARD.encode(cover)),
-            created_at: chrono::Utc::now(),
-            file_mtime: None,
-            file_size: None,
-            track_number: None,
-            is_placeholder: false,
-        };
-        db.upsert_songs(&[song]).await.unwrap();
-
-        let covers_dir = tmp.path().join("covers");
-        fs::create_dir_all(&covers_dir).unwrap();
-        migrate_legacy_covers_in_dir(&db, covers_dir.clone()).await;
-
-        assert!(db.get_legacy_cover_rows(10).await.unwrap().is_empty());
-        let tokens = db.get_all_cover_tokens().await.unwrap();
-        assert_eq!(tokens.len(), 1);
-        let name = tokens[0].strip_prefix(COVER_TOKEN_PREFIX).unwrap();
-        assert_eq!(fs::read(covers_dir.join(name)).unwrap(), cover);
-    }
-
-    #[tokio::test]
-    async fn migrates_legacy_base64_without_source_file() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let db = Database::new_test(&tmp.path().join("test.db"))
-            .await
-            .expect("failed to init test db");
-
-        let cover = b"offline-cover-bytes";
-        let song = crate::database::Song {
-            id: "song-offline".to_string(),
-            title: "Offline".to_string(),
-            artist: "Artist".to_string(),
-            album: "Album".to_string(),
-            album_artist: None,
-            duration: 180.0,
-            // 模拟外置盘未挂载：源文件不存在
-            path: tmp
-                .path()
-                .join("missing-song.mp3")
-                .to_string_lossy()
-                .to_string(),
-            cover: Some(STANDARD.encode(cover)),
-            created_at: chrono::Utc::now(),
-            file_mtime: None,
-            file_size: None,
-            track_number: None,
-            is_placeholder: false,
-        };
-        db.upsert_songs(&[song]).await.unwrap();
-
-        let covers_dir = tmp.path().join("covers");
-        fs::create_dir_all(&covers_dir).unwrap();
-        migrate_legacy_covers_in_dir(&db, covers_dir.clone()).await;
-
-        assert!(db.get_legacy_cover_rows(10).await.unwrap().is_empty());
-        let tokens = db.get_all_cover_tokens().await.unwrap();
-        assert_eq!(tokens.len(), 1);
-        let name = tokens[0].strip_prefix(COVER_TOKEN_PREFIX).unwrap();
-        assert_eq!(fs::read(covers_dir.join(name)).unwrap(), cover);
-    }
-
-    #[tokio::test]
-    async fn migration_keeps_legacy_cover_when_write_fails() {
-        // 回归：写盘失败（磁盘满 / 目录不可写）曾被当成「封面无效」清空旧 base64，
-        // 瞬时 IO 故障会永久丢失尚未迁移的封面。应保留原值待下次启动重试。
-        let tmp = tempfile::TempDir::new().unwrap();
-        let db = Database::new_test(&tmp.path().join("test.db"))
-            .await
-            .expect("failed to init test db");
-
-        let cover = b"valid-legacy-cover";
-        let song = crate::database::Song {
-            id: "song-keep".to_string(),
-            title: "Keep".to_string(),
-            artist: "Artist".to_string(),
-            album: "Album".to_string(),
-            album_artist: None,
-            duration: 120.0,
-            path: tmp.path().join("keep.mp3").to_string_lossy().to_string(),
-            cover: Some(STANDARD.encode(cover)),
-            created_at: chrono::Utc::now(),
-            file_mtime: None,
-            file_size: None,
-            track_number: None,
-            is_placeholder: false,
-        };
-        db.upsert_songs(&[song]).await.unwrap();
-
-        // 用一个「普通文件」充当 covers 目录 → 其下无法创建文件，必然写盘失败
-        let broken_dir = tmp.path().join("not-a-directory");
-        fs::write(&broken_dir, b"file").unwrap();
-        migrate_legacy_covers_in_dir(&db, broken_dir).await;
-
-        let rows = db.get_legacy_cover_rows(10).await.unwrap();
-        assert_eq!(rows.len(), 1, "写盘失败时不得清空旧封面记录");
-        assert_eq!(rows[0].1, STANDARD.encode(cover), "原 base64 应原样保留");
     }
 
     #[test]
@@ -1287,85 +897,6 @@ mod tests {
         fs::write(dir.path().join("cover.jpg"), b"").unwrap();
         write_atomic(dir.path(), "cover.jpg", b"fresh").unwrap();
         assert_eq!(fs::read(dir.path().join("cover.jpg")).unwrap(), b"fresh");
-    }
-
-    #[test]
-    fn identifies_only_legacy_mtime_cover_filenames() {
-        let hash = "a".repeat(32);
-        let old_ms = format!("{hash}_1700000000000.jpg");
-        let old_secs = format!("{hash}_1700000000.jpg");
-        assert!(is_legacy_mtime_cover_filename(&old_ms));
-        assert!(is_legacy_mtime_cover_filename(&old_secs));
-        // 新版内容寻址命名（第二段 32 位十六进制）不能被当成旧格式
-        let new_song = format!("{hash}_{}.jpg", "b".repeat(32));
-        let shared = format!("shared_{}.jpg", "c".repeat(32));
-        assert!(!is_legacy_mtime_cover_filename(&new_song));
-        assert!(!is_legacy_mtime_cover_filename(&shared));
-        assert!(!is_legacy_mtime_cover_filename(&format!(
-            "{hash}_12345.jpg"
-        )));
-        assert!(!is_legacy_mtime_cover_filename(&format!(
-            "{hash}_1700000000000_extra.jpg"
-        )));
-        assert!(!is_legacy_mtime_cover_filename("not-a-cover.jpg"));
-    }
-
-    #[tokio::test]
-    async fn migrates_legacy_mtime_token_to_content_addressed_file() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let db = Database::new_test(&tmp.path().join("test.db"))
-            .await
-            .expect("failed to init test db");
-        let covers_dir = tmp.path().join("covers");
-        fs::create_dir_all(&covers_dir).unwrap();
-
-        let song_path = tmp.path().join("song.mp3");
-        fs::write(&song_path, b"audio").unwrap();
-        let song_path = song_path.to_string_lossy().to_string();
-        let old_name = format!("{}_1700000000000.jpg", "d".repeat(32));
-        let data = b"legacy-mtime-cover-bytes";
-        fs::write(covers_dir.join(&old_name), data).unwrap();
-        let old_token = format!("file:{old_name}");
-
-        let song = crate::database::Song {
-            id: "song-legacy-token".to_string(),
-            title: "Song".to_string(),
-            artist: "Artist".to_string(),
-            album: "Album".to_string(),
-            album_artist: None,
-            duration: 180.0,
-            path: song_path.clone(),
-            cover: Some(old_token.clone()),
-            created_at: chrono::Utc::now(),
-            file_mtime: None,
-            file_size: None,
-            track_number: None,
-            is_placeholder: false,
-        };
-        db.upsert_songs(&[song]).await.unwrap();
-
-        let (migrated, failed) = migrate_legacy_cover_tokens_in_dir(&db, &covers_dir).await;
-        assert_eq!((migrated, failed), (1, 0));
-
-        let tokens = db.get_all_cover_tokens().await.unwrap();
-        assert_eq!(tokens.len(), 1);
-        let new_token = &tokens[0];
-        assert_ne!(new_token, &old_token);
-        let new_name = new_token.strip_prefix(COVER_TOKEN_PREFIX).unwrap();
-        assert_eq!(
-            new_name,
-            format!("{}_{}.jpg", path_hash(&song_path), data_hash(data))
-        );
-        assert_eq!(fs::read(covers_dir.join(new_name)).unwrap(), data);
-        assert!(
-            !covers_dir.join(&old_name).exists(),
-            "旧 mtime 文件在 DB 更新后应被回收，不能永久残留"
-        );
-
-        // 再次执行应为幂等空操作
-        let (migrated_again, failed_again) =
-            migrate_legacy_cover_tokens_in_dir(&db, &covers_dir).await;
-        assert_eq!((migrated_again, failed_again), (0, 0));
     }
 
     #[test]

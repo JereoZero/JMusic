@@ -334,6 +334,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.2.1 (2026-12-26)
+- Removed legacy-version compatibility code: covers and avatars now use only the current cache format, library backups accept only schema v3, and old theme/UI-scale/lyric-offset/sort migrations plus obsolete compatibility exits were removed
+- Core user data remains intact: likes, playlists, hidden state, play history/counts, basic settings, and the library database
+- Version bumped to 1.8.2.1; macOS arm64 desktop built and installed; no Windows build performed
+
 ### v1.8.2 (2026-12-26)
 - Now Playing button: the left icon switches to the animated playing bars while playing; paused and disabled states keep the locate icon, and the trailing animation bars were removed so the button size no longer changes
 - Conversion cache now keys by output profile and tool fingerprint with exact expected-extension matching, preventing stale cross-format cache reuse

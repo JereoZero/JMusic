@@ -15,6 +15,15 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.2.1',
+    date: '2026-12-26',
+    changes: [
+      '清理旧版兼容代码：封面与头像只保留当前缓存格式，曲库备份仅接受当前 schema v3，移除旧主题/缩放/歌词偏移/标题排序迁移及废弃兼容出口',
+      '核心用户数据不受影响：喜欢、歌单、隐藏状态、播放历史与次数、基础设置与曲库数据库继续完整保留',
+      '验证与版本：前端 168 文件 / 1535 用例、typecheck / lint 通过；Rust 400 passed / 2 ignored、jlocal-cli 6 passed；版本号升级至 1.8.2.1（Tauri / Cargo 1.8.2）；Mac arm64 桌面已构建安装',
+    ],
+  },
+  {
     version: 'v1.8.2',
     date: '2026-12-26',
     changes: [

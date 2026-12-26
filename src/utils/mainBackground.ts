@@ -90,39 +90,6 @@ const GRADIENT_MODES: readonly GradientBackgroundMode[] = ['gradient-1', 'gradie
 const BLUR_MODES: readonly BlurBackgroundMode[] = ['blur-1', 'blur-2']
 const GLASS_MODES: readonly GlassBackgroundMode[] = ['liquid-glass']
 
-/**
- * 旧版背景档位迁移到 6 档主题：
- * - 旧 default → 平面 1
- * - 旧渐变 1 / 2 → 新渐变 1 / 2；旧渐变 3+ 收拢到渐变 2
- * - 旧封面 1 → blur-1（界面「模糊 2」）；旧封面 4 / 5 与中间档收拢到 blur-2（界面「模糊 1」）
- */
-const LEGACY_MODE_MIGRATION: Record<string, MainBackgroundMode> = {
-  default: 'plane-1',
-  'plane-1': 'plane-1',
-  'plane-2': 'plane-2',
-  'gradient-1': 'gradient-1',
-  'gradient-2': 'gradient-2',
-  'gradient-3': 'gradient-2',
-  'gradient-4': 'gradient-2',
-  'gradient-5': 'gradient-2',
-  'blur-1': 'blur-1',
-  'blur-2': 'blur-1',
-  'blur-3': 'blur-2',
-  'blur-4': 'blur-2',
-  'blur-5': 'blur-2',
-  'liquid-glass': 'liquid-glass',
-}
-
-export function migrateLegacyMainBackgroundMode(value: unknown): MainBackgroundMode {
-  if (typeof value !== 'string') return DEFAULT_MAIN_BACKGROUND_MODE
-  return LEGACY_MODE_MIGRATION[value] ?? DEFAULT_MAIN_BACKGROUND_MODE
-}
-
-/** 旧版保存值是否是自动带液态玻璃质感的渐变档（迁移时用来保留原有观感） */
-export function isLegacyGradientBackgroundMode(value: unknown): boolean {
-  return typeof value === 'string' && value.startsWith('gradient-')
-}
-
 export function isMainBackgroundMode(value: unknown): value is MainBackgroundMode {
   return MAIN_BACKGROUND_OPTIONS.some((option) => option.id === value)
 }

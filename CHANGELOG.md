@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.8.2.1 (2026-12-26)
+
+> 1.8.2.1 旧版兼容清理：移除面向旧版本的迁移与回退代码，只保留当前最新格式；核心用户数据（喜欢、歌单、隐藏、播放历史与次数、基础设置、曲库数据库）保持完整。本版本仅本地提交与 tag，Mac arm64 桌面已构建并安装到桌面；未 push、未构建 Windows。
+
+### 🧹 旧版兼容清理
+- 封面与头像只使用当前 `file:` 封面 token、内容寻址缓存与统一缓存目录；删除旧 base64 / 旧 mtime 封面读取、旧头像目录迁移及启动后台迁移任务
+- 曲库备份仅接受当前 schema v3：严格校验当前格式全部字段，旧 schema 与缺字段备份明确拒绝；保留当前备份恢复、路径映射与核心数据保护
+- 移除旧背景/主题档位、旧 UI 缩放 5 档、旧歌词全局偏移 key 与旧标题排序迁移；旧值不再迁移，按当前字段校验回退默认
+- 删除废弃兼容出口与参数：最近搜索 store、`songUtils` 兼容出口、`Tooltip` / `NowPlayingButton` / `ViewHeader` 废弃属性、`scanner` 旧重导出、`jlocal-cli` 缺失 `ready` 字段回退
+
+### ✅ 验证与版本
+- 前端 168 个文件 / 1535 用例全部通过，`npm run typecheck`、`npm run lint` 通过；Rust 400 passed / 2 ignored，`jlocal-cli` 6 passed；`cargo fmt` 通过
+- 版本 1.8.2.1（package.json / package-lock / src/config/index.ts；Tauri / Cargo 三段 semver 保持 1.8.2）；Mac arm64 桌面已构建并安装到桌面；未 push、未构建 Windows
+
 ## v1.8.2 (2026-12-26)
 
 > 1.8.2 播放与主题优化：正在播放按钮图标随播放态切换，转换缓存按输出配置精确命中，并新增 Mac 液态玻璃第 5 主题与开发者高级开关。本版本仅本地提交与 tag，未 push、未构建。

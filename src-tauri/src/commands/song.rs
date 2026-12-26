@@ -161,26 +161,12 @@ pub fn get_cover_cache_stats() -> Result<ApiResponse<crate::cover_store::CoverCa
 }
 
 /// 获取歌手头像（网易云音乐公开搜索结果，300×300 JPEG base64，带本地缓存）。
-/// 缓存统一落在 `cover_cache_dir` 管理的本地数据目录 `artist_avatars/`；
-/// 主音乐文件夹仅用于定位旧版 `.jlocal/artist_avatars/` 做首次读取迁移，
-/// 未配置主音乐文件夹时仍可正常使用统一缓存目录。
+/// 缓存统一落在 `cover_cache_dir` 管理的本地数据目录 `artist_avatars/`。
 /// 失败 / 未匹配时返回 None，由前端显示歌手首字占位头像。
 #[tauri::command]
-pub async fn get_artist_avatar(
-    db: State<'_, Database>,
-    artist: String,
-) -> Result<ApiResponse<Option<String>>, String> {
-    let music_folder = match get_music_folder_and_targets(&db).await {
-        Ok((folder, _)) => Some(std::path::PathBuf::from(folder)),
-        Err(e) => {
-            tracing::debug!(
-                "artist avatar legacy migration skipped (music folder unavailable): {e}"
-            );
-            None
-        }
-    };
+pub async fn get_artist_avatar(artist: String) -> Result<ApiResponse<Option<String>>, String> {
     Ok(ApiResponse::ok(
-        crate::artist_avatar::get_artist_avatar(&artist, music_folder.as_deref()).await,
+        crate::artist_avatar::get_artist_avatar(&artist).await,
     ))
 }
 
@@ -222,23 +208,28 @@ async fn extract_cover_with_fallback(
     match extractor.extract(path).await {
         Ok(metadata) => {
             if let Some(cover) = metadata.cover {
-                // 封面落盘后再写 DB，避免重新引入 base64 大字段。
-                // 落盘失败时退回旧格式，至少保证封面能展示。
+                // 封面只以 `file:` token 写回 DB；写盘失败仍返回本次原图供展示，但不落旧格式。
                 let path_for_save = path.to_string();
                 let cover_for_save = cover.clone();
                 let saved = tokio::task::spawn_blocking(move || {
                     crate::cover_store::save_cover_from_base64(&path_for_save, &cover_for_save)
                 })
                 .await;
-                let value = match saved {
-                    Ok(Ok(token)) => token,
-                    _ => cover.clone(),
-                };
-                if let Err(e) = db.update_song_cover(path, &value).await {
-                    tracing::warn!("Failed to update song cover: {}", e);
-                } else if value.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
-                    crate::cover_store::add_referenced_cover_token(&value);
-                    crate::cover_store::note_cover_cache_write();
+                match saved {
+                    Ok(Ok(token)) => {
+                        if let Err(e) = db.update_song_cover(path, &token).await {
+                            tracing::warn!("Failed to update song cover: {}", e);
+                        } else {
+                            crate::cover_store::add_referenced_cover_token(&token);
+                            crate::cover_store::note_cover_cache_write();
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        tracing::warn!("Failed to save extracted cover, skip DB persist: {}", e)
+                    }
+                    Err(e) => {
+                        tracing::warn!("Cover save task failed, skip DB persist: {}", e)
+                    }
                 }
                 return Some(cover);
             }
