@@ -3,13 +3,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use kira::sound::streaming::{StreamingSoundData, StreamingSoundHandle};
 use kira::Tween;
 
-use crate::dsd_decoder::DsdDecoderError;
+use crate::audio_decoder::AudioDecoderError;
 
 /// 预解码完成、等待排入队列的下一首。
 pub(super) struct PreparedNext {
     pub(super) source_path: String,
     pub(super) playback_path: String,
-    pub(super) sound: StreamingSoundData<DsdDecoderError>,
+    pub(super) sound: StreamingSoundData<AudioDecoderError>,
     pub(super) duration: Option<f64>,
     pub(super) gain_db: f64,
 }
@@ -18,7 +18,7 @@ pub(super) struct PreparedNext {
 pub(super) struct ScheduledNext {
     pub(super) source_path: String,
     pub(super) playback_path: String,
-    pub(super) handle: StreamingSoundHandle<DsdDecoderError>,
+    pub(super) handle: StreamingSoundHandle<AudioDecoderError>,
     pub(super) duration: Option<f64>,
     pub(super) gain_db: f64,
 }

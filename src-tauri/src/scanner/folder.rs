@@ -21,7 +21,7 @@
 //! 有上限的低频抽查预算，不能让默认扫描重新变成全量读文件。
 
 use crate::constants::{
-    is_encrypted_extension, is_playable_extension, ENCRYPTED_AUDIO_EXTENSIONS, MAX_SCAN_DEPTH,
+    is_encrypted_extension, is_library_audio_extension, ENCRYPTED_AUDIO_EXTENSIONS, MAX_SCAN_DEPTH,
     UNSUPPORTED_AUDIO_EXTENSIONS,
 };
 use crate::database::Song;
@@ -269,8 +269,7 @@ impl FolderScanner {
             if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
                 let ext_lower = ext.to_lowercase();
 
-                let is_supported =
-                    is_playable_extension(&ext_lower) && !is_encrypted_extension(&ext_lower);
+                let is_supported = is_library_audio_extension(&ext_lower);
                 let is_encrypted = is_encrypted_extension(&ext_lower);
 
                 if is_supported {

@@ -5,6 +5,7 @@ mod agent_cli;
 mod agent_control;
 mod app_log;
 mod artist_avatar;
+mod audio_decoder;
 mod autostart;
 mod commands;
 mod constants;

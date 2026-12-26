@@ -737,7 +737,7 @@ async fn device_switch_decode_failure_preserves_gapless_plan() {
     // epoch 与当前增益/路径都必须原样保留。
     let wav = create_tiny_wav();
     let decoder =
-        DsdDecoder::new(wav.path().to_str().expect("utf8 path")).expect("tiny wav decodes");
+        AudioDecoder::open(wav.path().to_str().expect("utf8 path")).expect("tiny wav decodes");
     let sound = StreamingSoundData::from_decoder(decoder);
     let mut initial = test_gapless_with_path(Some("current.flac"));
     initial.request_seq = 7;

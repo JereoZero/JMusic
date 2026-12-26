@@ -13,16 +13,41 @@ pub const ENCRYPTED_AUDIO_EXTENSIONS: &[&str] = &[
 
 pub const UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] = &["wma", "ape", "wv", "wvc", "tta"];
 
-/// 仅判断是否为可播放格式（NORMAL + ENCRYPTED），排除 wma/ape 等不支持格式。
-/// 用于播放入口校验和扫描时的 supported 判定，避免不支持的格式进入库中导致播放失败。
+/// 仅由播放后端支持、暂不纳入曲库扫描的扩展名。
+///
+/// 播放格式分支只往这里放行并验证“能出声”，扫描/元数据收口时再迁入
+/// `NORMAL_AUDIO_EXTENSIONS`，避免解码分支影响曲库扫描结果。
+pub const PLAYBACK_ONLY_AUDIO_EXTENSIONS: &[&str] = &[];
+
+/// 曲库扫描与正常歌曲处理认可的音频扩展名（不含仅播放格式与加密格式）。
+pub fn is_library_audio_extension(ext: &str) -> bool {
+    NORMAL_AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
+}
+
+/// 播放入口校验：正常格式 + 加密格式 + 仅播放格式。
 pub fn is_playable_extension(ext: &str) -> bool {
     let ext_lower = ext.to_lowercase();
     NORMAL_AUDIO_EXTENSIONS.contains(&ext_lower.as_str())
         || ENCRYPTED_AUDIO_EXTENSIONS.contains(&ext_lower.as_str())
+        || PLAYBACK_ONLY_AUDIO_EXTENSIONS.contains(&ext_lower.as_str())
 }
 
 pub fn is_encrypted_extension(ext: &str) -> bool {
     ENCRYPTED_AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_and_playback_extensions_are_checked_separately() {
+        assert!(is_library_audio_extension("FLAC"));
+        assert!(is_playable_extension("flac"));
+        assert!(is_playable_extension("ncm"));
+        assert!(!is_library_audio_extension("ncm"));
+        assert!(!is_library_audio_extension("wma"));
+    }
 }
 
 // 播放器配置

@@ -7,12 +7,12 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex, Notify, RwLock};
 use tracing::{debug, info, warn};
 
+use crate::audio_decoder::{AudioDecoder, AudioDecoderError};
 use crate::constants::PROGRESS_EMIT_INTERVAL_MS;
 use crate::database::Database;
-use crate::dsd_decoder::{DsdDecoder, DsdDecoderError};
 use crate::replay_gain::{self, ReplayGainMode};
 use kira::{
-    sound::streaming::{Decoder as _, StreamingSoundData, StreamingSoundHandle},
+    sound::streaming::{StreamingSoundData, StreamingSoundHandle},
     sound::PlaybackState as KiraPlaybackState,
     AudioManager, DefaultBackend, StartTime, Tween,
 };
@@ -141,7 +141,7 @@ pub struct AudioPlayer {
     /// 音频后端管理器；启动时没有可用音频设备时为 None（应用仍可正常打开，
     /// 首次播放或切换设备时再尝试初始化默认输出，避免无声卡 / 蓝牙未连接时启动崩溃）。
     manager: Arc<Mutex<Option<AudioManager<DefaultBackend>>>>,
-    handle: Arc<Mutex<Option<StreamingSoundHandle<DsdDecoderError>>>>,
+    handle: Arc<Mutex<Option<StreamingSoundHandle<AudioDecoderError>>>>,
     state: Arc<RwLock<PlayerState>>,
     app_handle: AppHandle,
     /// 进度轮询 task，AudioPlayer drop 时 abort 以避免泄漏
@@ -242,7 +242,7 @@ impl AudioPlayer {
 
     #[allow(clippy::too_many_arguments)]
     fn start_progress_loop(
-        handle: Arc<Mutex<Option<StreamingSoundHandle<DsdDecoderError>>>>,
+        handle: Arc<Mutex<Option<StreamingSoundHandle<AudioDecoderError>>>>,
         state: Arc<RwLock<PlayerState>>,
         app_handle: AppHandle,
         gapless: Arc<Mutex<GaplessState>>,
@@ -496,7 +496,7 @@ impl AudioPlayer {
                 &intent,
                 request_generation,
                 gain_mode,
-                || DsdDecoder::new(&path_owned).map_err(|e| e.to_string()),
+                || AudioDecoder::open(&path_owned).map_err(|e| e.to_string()),
                 || replay_gain::read_replay_gain_db(&path_owned, gain_mode).unwrap_or(0.0),
             )
         })
@@ -1068,7 +1068,8 @@ impl AudioPlayer {
         let playback_path_for_decode = playback_path.clone();
 
         let decoded = tokio::task::spawn_blocking(move || {
-            let decoder = DsdDecoder::new(&playback_path_for_decode).map_err(|e| e.to_string())?;
+            let decoder =
+                AudioDecoder::open(&playback_path_for_decode).map_err(|e| e.to_string())?;
             let sample_rate = decoder.sample_rate();
             let num_frames = decoder.num_frames();
             let duration = if sample_rate > 0 {
@@ -1134,8 +1135,8 @@ impl AudioPlayer {
                 &self.state,
                 |path| async move {
                     tokio::task::spawn_blocking(
-                        move || -> Result<(StreamingSoundData<DsdDecoderError>, Option<f64>), String> {
-                            let decoder = DsdDecoder::new(&path)
+                        move || -> Result<(StreamingSoundData<AudioDecoderError>, Option<f64>), String> {
+                            let decoder = AudioDecoder::open(&path)
                                 .map_err(|e| format!("无法解码当前曲目: {e}"))?;
                             let sample_rate = decoder.sample_rate();
                             let num_frames = decoder.num_frames();

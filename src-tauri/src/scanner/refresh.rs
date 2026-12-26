@@ -1,7 +1,7 @@
 //! 按路径子集强制刷新歌曲元数据（界面内「刷新」）：不遍历文件夹、不做 mtime 增量
 //! 跳过，也不清理库中记录；只对给定路径重新提取标签/封面并重新统计歌词。
 
-use crate::constants::{is_encrypted_extension, is_playable_extension};
+use crate::constants::{is_encrypted_extension, is_library_audio_extension};
 use crate::database::{Database, Song};
 use crate::scanner::folder::FolderScanner;
 use crate::scanner::types::RefreshSummary;
@@ -99,7 +99,7 @@ pub async fn refresh_song_metadata(
                         .and_then(|e| e.to_str())
                         .map(|e| e.to_lowercase())
                         .unwrap_or_default();
-                    let is_supported = is_playable_extension(&ext) && !is_encrypted_extension(&ext);
+                    let is_supported = is_library_audio_extension(&ext);
                     let result = if is_supported {
                         Some(FolderScanner::process_normal_file(
                             path, file_mtime, file_size,
@@ -176,7 +176,7 @@ pub async fn refresh_song_metadata(
                 .and_then(|e| e.to_str())
                 .map(|e| {
                     let ext = e.to_lowercase();
-                    is_playable_extension(&ext) && !is_encrypted_extension(&ext)
+                    is_library_audio_extension(&ext)
                 })
                 .unwrap_or(false)
         })
