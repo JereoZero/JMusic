@@ -785,7 +785,7 @@ async fn run_ncm_decrypt_cancellable(
 /// 递归收集 staging 目录下的普通音频文件（外部 um 可能保留子目录）。
 fn collect_staged_audio_files(staging: &Path) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
-    for entry in WalkDir::new(staging).min_depth(1).into_iter() {
+    for entry in WalkDir::new(staging).min_depth(1).max_open(32).into_iter() {
         let entry = entry.map_err(|e| format!("读取临时输出目录失败: {}", e))?;
         if !entry.file_type().is_file() {
             continue;

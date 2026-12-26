@@ -336,6 +336,7 @@ pub(super) fn cleanup_orphan_outputs_blocking(
     for entry in WalkDir::new(out_dir)
         .min_depth(1)
         .follow_links(false)
+        .max_open(32)
         .into_iter()
         .filter_map(Result::ok)
     {
