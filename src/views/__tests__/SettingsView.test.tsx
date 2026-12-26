@@ -367,7 +367,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
   })
 
-  it('「介绍」页展示基础使用与特色功能，标签按 通用 / 界面 / Agent / 介绍 / 调试 排列，Agent 页保留并标注开发中暂时停用', async () => {
+  it('「介绍」页展示基础使用与特色功能，标签按 通用 / 界面 / Agent / 介绍 / 调试 排列，Agent 页已恢复可用', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     // 「通用」页的关于区块显示当前版本号
@@ -379,10 +379,14 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Agent（开发中，暂时停用）' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Agent 控制' })).toBeInTheDocument()
     )
-    expect(screen.getByText('已停用')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '复制 Agent Skill（暂时停用）' })).toBeDisabled()
+    await waitFor(() => expect(mockApi.getAgentCliInfo).toHaveBeenCalled())
+    expect(document.querySelector('[data-agent-cli-path]')?.textContent).toBe(
+      '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli'
+    )
+    expect(screen.getByText('已开启')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制 Agent Skill' })).toBeEnabled()
 
     fireEvent.click(screen.getByRole('button', { name: '介绍' }))
 
@@ -393,10 +397,49 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByText(/窗口最大 800×800/)).toBeInTheDocument()
     expect(screen.getByText('主题色随专辑变')).toBeInTheDocument()
     expect(screen.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
-    expect(screen.queryByText('AI 控制')).toBeNull()
-    expect(screen.queryByText(/代码层白名单/)).toBeNull()
+    expect(screen.getByText('AI 控制')).toBeInTheDocument()
+    expect(screen.getByText(/代码层白名单/)).toBeInTheDocument()
     expect(screen.queryByText('整窗可拖')).toBeNull()
     expect(screen.queryByText('封面按用途分三档清晰度')).toBeNull()
+  })
+
+  it('Agent 页可预览并复制当前界面 Skill，也可切换本机 Agent 控制开关', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
+    await waitFor(() => expect(mockApi.getAgentCliInfo).toHaveBeenCalled())
+    await waitFor(() => expect(mockApi.getAgentControlStatus).toHaveBeenCalled())
+
+    const preview = document.querySelector('[data-agent-skill-preview]') as HTMLElement
+    expect(preview.textContent).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
+    expect(preview.textContent).toContain(
+      '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli help'
+    )
+    expect(preview.textContent).toContain('当前是 1.8 版本')
+    expect(preview.textContent).toContain('侧栏主页面为「喜欢 / 歌单 / 本地 / 专辑 / 历史 / 隐藏」')
+    expect(preview.textContent).toContain('mini 模式专辑下方的「正在播放列表」')
+    expect(preview.textContent).toContain('禁止任何删除')
+    expect(preview.textContent).toContain('jlocal-cli mini queue on')
+
+    fireEvent.click(screen.getByRole('switch', { name: '允许本机 Agent 控制' }))
+    await waitFor(() => expect(mockApi.setAgentControlEnabled).toHaveBeenCalledWith(false))
+    expect(screen.getByText('已关闭')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '复制 Agent Skill' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const copied = writeText.mock.calls[0][0] as string
+    expect(copied).toContain('当前是 1.8 版本')
+    expect(copied).toContain(
+      'jlocal-cli view <liked|history|local|albums|artists|playlists|hidden|settings>'
+    )
+    expect(copied).toContain('jlocal-cli mini queue on')
+    expect(copied).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
   })
 
   it('通用页音乐文件夹下方有歌曲管理卡片与常驻「初次使用」栏，可复制修复与功能提示词', async () => {

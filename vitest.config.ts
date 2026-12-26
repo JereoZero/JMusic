@@ -15,9 +15,6 @@ export default defineConfig({
       '.idea/**',
       '.git/**',
       '.cache/**',
-      // Agent / CLI 在结构重构期间临时冻结，不参与当前测试
-      'src/agent/**',
-      'src/config/__tests__/agentSkill.test.ts',
     ],
     coverage: {
       provider: 'v8',

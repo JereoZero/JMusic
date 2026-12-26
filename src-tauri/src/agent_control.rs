@@ -56,6 +56,7 @@ pub struct AgentFrontendResponse {
 }
 
 impl AgentFrontendResponse {
+    #[cfg(test)]
     pub fn ok(data: Value) -> Self {
         Self {
             ok: true,

@@ -814,13 +814,6 @@ fn tcp_reachable(port: u16) -> bool {
     TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
 }
 
-fn current_app_reachable() -> bool {
-    try_read_runtime_endpoint()
-        .map(|endpoint| tcp_reachable(endpoint.port))
-        .unwrap_or(false)
-}
-
-/// 显式指定运行文件（测试 / 自定义调试）或设置 JLOCAL_AGENT_NO_AUTOLAUNCH 时不做自动唤起。
 fn auto_launch_enabled() -> bool {
     let explicit_runtime = env::var("JLOCAL_AGENT_RUNTIME_FILE")
         .map(|value| !value.trim().is_empty())

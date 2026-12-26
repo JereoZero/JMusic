@@ -565,8 +565,8 @@ export const EN_TEXT: Record<string, string> = {
   'PATH 入口：': 'PATH entry:',
   '复制下方 Skill 交给 AI，让 AI 通过随软件提供的':
     'Copy the Skill below to your AI so it can control JlocalMusic via the bundled',
-  '控制 JlocalMusic。Skill 已写入本机 CLI 完整路径，应用启动时会自动把 CLI 注册到用户 PATH；应用未启动时 CLI 会自动唤起并等待界面就绪后再执行命令，代码层只接受固定白名单命令。':
-    'The Skill includes the full CLI path. On launch, JlocalMusic registers the CLI in the user PATH; if the app is not running, the CLI wakes it and waits until the UI is ready. Only fixed whitelisted commands are accepted in code.',
+  ' 在当前界面中切换页面、控制播放、歌词、mini 模式与正在播放列表。Skill 已写入本机 CLI 完整路径，应用启动时会自动把 CLI 注册到用户 PATH；应用未启动时 CLI 会自动唤起并等待界面就绪后再执行命令，代码层只接受固定白名单命令。':
+    ' jlocal-cli: switch current views, control playback, lyrics, mini mode, and the now-playing list. The Skill includes the full CLI path. On launch, JlocalMusic registers the CLI in the user PATH; if the app is not running, the CLI wakes it and waits until the UI is ready. Only fixed whitelisted commands are accepted in code.',
   应用: 'Apply',
   '完整的键盘快捷键：按 ': 'Keyboard shortcuts: press ',
   ' / 打开快捷键帮助。': ' / to open the shortcut help.',
@@ -575,8 +575,8 @@ export const EN_TEXT: Record<string, string> = {
     ' (kept after restart/crash, one 5MB rotated backup)',
   '恢复时会扫描所选文件夹，并按相对路径重新关联喜欢 / 歌单 / 播放次数 / 历史；当前曲库数据会被覆盖。':
     'The selected folders will be scanned and likes / playlists / play counts / history re-linked by relative path. Current library data will be overwritten.',
-  '权限范围：只允许打开 / 唤起应用（不关闭、不重启）/ 查看歌单、搜索、查看歌手与专辑 / 切换喜欢、播放历史、本地、专辑、歌手、歌单、已隐藏、设置界面 / 进入歌单、歌手或专辑详情 / 播放指定歌曲、歌单、歌手全部歌曲、整张专辑 / 播放暂停 / 切歌 / 音量与进度控制（含快进后退）/ 切换顺序、单曲循环、随机、随机热播模式 / 打开歌词与切换歌词1、歌词2、歌词3 / 开关 mini 模式；进入设置界面仅作展示，不能修改任何设置；删除、写入、文件访问、系统命令及其他未列出的操作均在代码层直接拒绝。':
-    'Scope: open / wake the app (no close or restart) / view playlists, search, view artists and albums / switch Liked, History, Local, Albums, Artists, Playlists, Hidden, Settings / open playlist, artist, or album details / play selected songs, playlists, artist catalogs, or albums / play-pause / skip / volume and seek (including ±5s) / cycle list, repeat-one, shuffle, hot shuffle / open lyrics and switch lyric styles / toggle mini mode. Settings is view-only; delete, write, file access, system commands, and anything not listed are rejected in code.',
+  '权限范围：只允许打开 / 唤起应用（不关闭、不重启）/ 查看歌单、搜索、查看歌手与专辑 / 切换喜欢、播放历史、本地、专辑、歌手、歌单、已隐藏、设置界面 / 进入歌单、歌手或专辑详情 / 播放指定歌曲、歌单、歌手全部歌曲、整张专辑 / 播放暂停 / 切歌 / 音量与进度控制（含快进后退）/ 切换顺序、单曲循环、随机、随机热播模式 / 打开歌词界面、切换全屏歌词样式 1-4、开关 mini 歌词与 mini 正在播放列表 / 开关 mini 模式 / 展开或收起侧栏、开关播放队列面板、定位正在播放 / 对正在播放的单首歌曲喜欢或取消喜欢、隐藏或恢复、加入已有歌单；进入设置界面仅作展示，不能修改任何设置；删除歌单、直接操作本地歌曲文件（删除 / 移动 / 重命名等）、写入、文件访问、系统命令及其他未列出的操作均在代码层直接拒绝。':
+    'Scope: open / wake the app (no close or restart) / view playlists, search, view artists and albums / switch Liked, History, Local, Albums, Artists, Playlists, Hidden, Settings / open playlist, artist, or album details / play selected songs, playlists, artist catalogs, or albums / play-pause / skip / volume and seek (including ±5s) / cycle list, repeat-one, shuffle, hot shuffle / open lyrics, switch full-screen lyric styles 1-4, toggle mini lyrics and the mini now-playing list / toggle mini mode / collapse or expand the sidebar, toggle the play queue panel, locate now playing / like, unlike, hide, unhide, or add the current song to a playlist. Settings is view-only; deleting playlists, direct local file operations (delete / move / rename), writes, file access, system commands, and anything not listed are rejected in code.',
 
   扫描失败: 'Scan failed',
   'JlocalMusic Agent 控制 Skill': 'JlocalMusic Agent Control Skill',
@@ -631,8 +631,8 @@ export const EN_TEXT: Record<string, string> = {
     'Switch between artist and album browsing on the Albums page; click a cover for details, or click artist/album names to jump directly.',
   特色功能: 'Highlights',
   'AI 控制': 'AI control',
-  '在「Agent」页开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换界面、控制播放队列与 mini / 歌词，应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放删除、写入、修改设置、文件或系统命令。':
-    'Enable local Agent control and copy the Skill to your AI. It can play, search, skip, change volume, switch views, and control the queue, mini mode, and lyrics via jlocal-cli. All actions are whitelisted; deletion, writes, settings changes, files, and system commands are never exposed.',
+  '在「Agent」页开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换界面、控制播放队列、歌词与 mini / 正在播放列表，以及对正在播放的歌曲点喜欢 / 隐藏 / 加入已有歌单；应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放删除歌单、修改设置、直接操作本地歌曲文件、文件或系统命令。':
+    'Enable local Agent control and copy the Skill to your AI. It can play, search, skip, change volume, switch views, control the queue, lyrics, mini mode, and the now-playing list, and like / hide / add the current song to a playlist via jlocal-cli. The app wakes automatically when not running. All actions are whitelisted; deleting playlists, changing settings, touching local files, or running system commands is never exposed.',
   主题色随专辑变: 'Accent follows album',
   '主题色选「随专辑」后，主色跟着当前歌曲封面的主色走，切歌自动换色；没有封面时回退蓝色。':
     'With Follow Album selected, the accent follows the current cover and changes on every track; falls back to blue without a cover.',
@@ -885,16 +885,6 @@ export const EN_TEXT: Record<string, string> = {
 
   // ---- Settings: agent ----
   'Agent 控制': 'Agent control',
-  'Agent 控制（开发中）': 'Agent control (In development)',
-  'Agent（开发中，暂时停用）': 'Agent (In development, temporarily disabled)',
-  '本机 Agent 控制正在开发中，当前版本暂时停用；此页面仅保留设置入口，暂不提供复制 Skill 或控制开关。后续会在升级到 1.8 之后按大版本节奏重新评估。':
-    'Local Agent control is in development and temporarily disabled in this version. This page is kept as a settings entry only; copying the Skill and the control switch are unavailable until the feature is reconsidered after 1.8.',
-  '当前版本暂时停用，开关不生效。':
-    'Temporarily disabled in this version; this switch has no effect.',
-  已停用: 'Disabled',
-  '复制 Agent Skill（暂时停用）': 'Copy Agent Skill (temporarily disabled)',
-  '界面入口保留；功能暂时停用，不影响现有歌单、播放与曲库数据。':
-    'The settings entry is kept; the feature is temporarily disabled and does not affect playlists, playback, or library data.',
   '开启后仅接受代码层白名单内的 jlocal-cli 命令；关闭后所有控制请求直接拒绝。':
     'When enabled, only whitelisted jlocal-cli commands are accepted. When disabled, all control requests are rejected.',
   '允许本机 Agent 控制': 'Allow local Agent control',
@@ -913,7 +903,8 @@ export const EN_TEXT: Record<string, string> = {
   基础播放控制: 'Basic playback control',
   '音量 / 进度控制': 'Volume / seek control',
   播放模式切换: 'Playback mode switching',
-  '歌词 / mini 模式': 'Lyrics / mini mode',
+  '歌词 / mini / 正在播放列表': 'Lyrics / mini / now-playing list',
+  '当前歌曲喜欢 / 隐藏 / 加歌单': 'Like / hide / add current song to playlist',
   禁止删除与写入: 'No deleting or writing',
   不触碰文件与代码: 'No file or code changes',
   代码层白名单: 'Code-level whitelist',

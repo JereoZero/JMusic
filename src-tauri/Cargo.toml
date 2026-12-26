@@ -2,13 +2,8 @@
 name = "jlocal"
 version = "1.8.0"
 edition = "2021"
-# Agent / CLI 在结构重构期间临时停用：仅构建主程序；CLI 源码保留在 src-tauri/suspended/jlocal-cli.rs（移出 src/bin，避免 Tauri CLI 将其当作待打包二进制）
-autobins = false
+# 存在 src/bin/jlocal-cli.rs 时告诉 cargo / Tauri CLI 主程序是哪一个，避免打包把 CLI 当成 app 可执行文件
 default-run = "jlocal"
-
-[[bin]]
-name = "jlocal"
-path = "src/main.rs"
 
 [dependencies]
 # Tauri 框架

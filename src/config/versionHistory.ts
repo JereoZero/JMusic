@@ -15,6 +15,16 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.0.7',
+    date: '2026-12-26',
+    changes: [
+      '设置 → Agent 恢复：可复制含本机 jlocal-cli 完整路径的 Skill、切换本机 Agent 控制开关，并查看 CLI 路径、PATH 注册状态与 Skill 预览',
+      'Agent 界面桥接与 Rust 控制服务恢复：页面、歌词、全屏歌词样式 1–4、mini 模式、mini 歌词与正在播放列表、侧栏、播放队列与定位当前歌曲控制重新可用；jlocal-cli 恢复随 app 构建分发并在启动时注册 PATH',
+      'Skill 文案、介绍页「AI 控制」卡片与英文翻译同步到当前 1.8 界面（侧栏喜欢 / 歌单 / 本地 / 专辑 / 历史 / 隐藏、专辑 / 歌手切换、mini 正在播放列表）',
+      '验证与版本：前端 169 文件 / 1540 用例、typecheck / lint / prettier 通过；Rust fmt / clippy / 395 passed（2 ignored）、jlocal-cli 6 passed；版本号升级至 1.8.0.7（Tauri / Cargo 三段 semver 保持 1.8.0）；仅构建并交付 Mac arm64 到桌面，Windows 构建暂缓',
+    ],
+  },
+  {
     version: 'v1.8.0.6',
     date: '2026-12-26',
     changes: [
@@ -1382,6 +1392,16 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.8.0.7',
+    date: '2026-12-26',
+    changes: [
+      'Settings → Agent restored: copy the Skill with the full bundled jlocal-cli path, toggle local Agent control, and inspect CLI path, PATH status and the Skill preview',
+      'Agent UI bridge and Rust control service restored: views, lyrics, full-screen lyric styles 1–4, mini mode, mini lyrics and now-playing list, sidebar, playback queue and locate-current controls work again; jlocal-cli builds and ships inside the app and registers in PATH on launch',
+      'Skill copy, Guide "AI control" card and English translations updated for the current 1.8 UI (Liked / Playlists / Local / Albums / History / Hidden, Album / Artist switch, mini now-playing list)',
+      'Verification and version: 169 frontend files / 1540 tests, typecheck / lint / prettier passed; Rust fmt / clippy / 395 passed (2 ignored) and jlocal-cli 6 passed; version bumped to 1.8.0.7 (Tauri / Cargo semver stays 1.8.0); only the Mac arm64 app was built and delivered to the Desktop, Windows build deferred',
+    ],
+  },
   {
     version: 'v1.8.0.6',
     date: '2026-12-26',

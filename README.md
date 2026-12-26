@@ -334,6 +334,12 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.0.7 (2026-12-26)
+- Settings → Agent restored: copy the Skill with the full bundled jlocal-cli path, toggle local Agent control, inspect CLI path / PATH status and preview the Skill
+- Agent UI bridge and Rust control service restored: views, lyrics, full-screen lyric styles 1–4, mini mode, mini lyrics and now-playing list, sidebar, queue and locate-current controls; jlocal-cli builds and ships inside the app and registers in PATH on launch
+- Skill, Guide "AI control" card and English translations updated for the current 1.8 UI; two unused helpers removed to keep strict Clippy clean
+- Version bumped to 1.8.0.7; Mac arm64 app built and delivered; Windows build deferred
+
 ### v1.8.0.6 (2026-12-26)
 - Bottom-right toasts: Sonner base styles bundled into the app CSS, fixing missing padding, row bleed-through and low stacking order; pinned above the volume bar with a clearer border
 - macOS: left click on the menu-bar icon shows the main window directly; right click keeps the original menu

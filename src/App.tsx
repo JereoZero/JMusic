@@ -47,6 +47,7 @@ import { useStartupWarmup } from './hooks/useStartupWarmup'
 import { useViewNavigation } from './hooks/useViewNavigation'
 import { useMiniShell } from './hooks/useMiniShell'
 import { useAppHotkeys } from './hooks/useAppHotkeys'
+import { useAgentBridge } from './hooks/useAgentBridge'
 import { useNativeMaterialControl } from './hooks/useNativeMaterialControl'
 import { pruneLyricOffsetsForLibrary } from './hooks/useLyricOffset'
 import { notifyAppInteractive } from './utils/startupShell'
@@ -107,6 +108,17 @@ function AppContent() {
     setShowShortcuts: nav.setShowShortcuts,
     setShowCommandPalette: nav.setShowCommandPalette,
   })
+  // 本机 Agent 白名单控制：界面动作桥接、状态上报与歌词样式请求
+  const { agentLyricsRequest } = useAgentBridge({
+    currentViewRef: nav.currentViewRef,
+    showLyrics: nav.showLyrics,
+    showLyricsRef: nav.showLyricsRef,
+    setShowLyrics: nav.setShowLyrics,
+    handleViewChange: nav.handleViewChange,
+    miniModeRef: miniShell.miniModeRef,
+    handleToggleMini: miniShell.handleToggleMini,
+    exitMini: miniShell.exitMini,
+  })
 
   // C8 修复：订阅全局 coverStore 获取背景色，避免 4 处独立调用 useSongCover+useAlbumColor
   const mainBgColor = useCoverStore((s) => s.colors.main) ?? NO_COVER_BACKGROUND_BASE
@@ -160,7 +172,7 @@ function AppContent() {
 
   const renderView = () => {
     if (showLyrics) {
-      return <LyricsView onClose={handleLyricsClosed} />
+      return <LyricsView onClose={handleLyricsClosed} agentStyleRequest={agentLyricsRequest} />
     }
 
     switch (currentView) {

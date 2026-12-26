@@ -30,7 +30,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
   - 禁止把普通歌词页说成「全屏歌词已打开，样式 2，正常界面」这类混淆表述。
 
 ## 软件功能速览（仅用于回答功能问题）
-- 当前是 1.7 性能优化基线版本，Agent 能力仍以本 Skill 与 \`jlocal-cli help\` 列出的白名单为准；未列出的功能不要声称可以通过 CLI 操作。
+- 当前是 1.8 版本：侧栏主页面为「喜欢 / 歌单 / 本地 / 专辑 / 历史 / 隐藏」，底部为「设置」；「专辑」页内含「专辑 / 歌手」切换；mini 模式专辑下方可打开「正在播放列表」或三行歌词。Agent 能力仍以本 Skill 与 \`jlocal-cli help\` 列出的白名单为准；未列出的功能不要声称可以通过 CLI 操作。
 - 用户询问软件本身能做什么时，可简要说明播放、歌单（界面支持按住卡片拖动排序）、歌词页面 / 全屏歌词样式 1–4、mini 模式、主题与歌曲管理等界面能力；需要完整清单时建议用户在「设置 → 通用 → 歌曲管理 → 初次使用」复制「了解软件功能」提示词给普通 AI。
 
 ## 调用方式
@@ -56,7 +56,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 - \`jlocal-cli albums show <专辑> [--artist 歌手] [--limit N]\`：查看专辑信息与歌曲
 
 界面切换（效果等同鼠标点击侧栏 / 顶部分段切换 / 卡片，界面停留到对应位置）：
-- \`jlocal-cli view <liked|history|local|albums|artists|playlists|hidden|settings>\`：进入喜欢 / 播放历史 / 本地音乐 / 专辑页（专辑 tab）/ 歌手页（歌手 tab）/ 歌单页 / 已隐藏页 / 设置界面
+- \`jlocal-cli view <liked|history|local|albums|artists|playlists|hidden|settings>\`：进入喜欢（侧栏「喜欢」，页面标题「我喜欢」）/ 播放历史 / 本地 / 专辑（专辑 tab）/ 歌手（歌手 tab）/ 歌单 / 已隐藏 / 设置界面
   - 用户说「点专辑 / 切到专辑」→ \`view albums\`；说「点歌手 / 切到歌手」→ \`view artists\`
   - 用户说「点喜欢 / 喜欢界面」→ \`view liked\`；「播放历史」→ \`view history\`；「本地音乐」→ \`view local\`；「歌单界面」→ \`view playlists\`；「已隐藏」→ \`view hidden\`
   - \`view settings\` 只进入设置界面展示，不能修改任何设置项
@@ -98,7 +98,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 - \`jlocal-cli mini enter\` / \`jlocal-cli mini exit\`：进入 / 退出 mini 模式
 - \`jlocal-cli mini lyrics on\` / \`jlocal-cli mini lyrics off\`：打开 / 关闭 mini 模式专辑底部的三行歌词；\`on\` 时若尚未进入 mini 会自动进入 mini，全程不打开全屏歌词界面
   - 用户要求「mini 模式看歌词 / 打开 mini 歌词」时，执行 \`jlocal-cli mini lyrics on\`；用户说「进入 mini 并打开歌词」时，先 \`mini enter\` 再 \`mini lyrics on\`（或直接 \`mini lyrics on\`）
-- \`jlocal-cli mini queue on\` / \`off\` / \`toggle\`：打开 / 关闭 / 切换 mini 模式专辑底部的「正在播放」列表；\`on\` 时若尚未进入 mini 会自动进入 mini；打开列表会自动收起 mini 歌词，打开 mini 歌词也会收起列表（两者互斥）
+- \`jlocal-cli mini queue on\` / \`off\` / \`toggle\`：打开 / 关闭 / 切换 mini 模式专辑下方的「正在播放列表」面板；\`on\` 时若尚未进入 mini 会自动进入 mini；打开列表会自动收起 mini 歌词，打开 mini 歌词也会收起列表（两者互斥）
   - 用户要求「mini 模式看播放队列 / 打开正在播放列表」时，执行 \`jlocal-cli mini queue on\`
 
 ## 严格禁止（代码层强制拒绝）

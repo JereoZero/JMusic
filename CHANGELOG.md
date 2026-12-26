@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.8.0.7 (2026-12-26)
+
+> 1.8.0.7 功能恢复版：按当前 1.8 界面恢复「设置 → Agent」与随软件提供的 `jlocal-cli` 本机白名单控制，同步更新 Skill、介绍页「AI 控制」与英文翻译，并交付 Mac arm64 试装包（Windows 暂缓构建）。
+
+### 🤖 Agent 控制与 Skill
+- 设置页 Agent 标签恢复可用：读取控制开关状态、一键复制含本机 `jlocal-cli` 完整路径的 Skill、展示 CLI 路径与 PATH 注册状态、预览 Skill 内容
+- 恢复 `App.tsx` 的 Agent 界面桥接（抽为 `useAgentBridge`）：页面切换、歌词打开 / 关闭、全屏歌词样式 1–4、mini 模式、mini 歌词与正在播放列表、侧栏、播放队列与定位当前歌曲
+- Skill 文案与「设置 → 介绍」的「AI 控制」卡片同步到当前 1.8 界面（侧栏喜欢 / 歌单 / 本地 / 专辑 / 历史 / 隐藏，专辑 / 歌手切换，mini 正在播放列表），补齐英文翻译与测试
+
+### 🛠️ 本机 CLI 与控制服务
+- `jlocal-cli` 源码从 `src-tauri/suspended/` 迁回 `src-tauri/src/bin/jlocal-cli.rs`，恢复与主程序的 Cargo 双 bin 构建并随 app 分发
+- 恢复 Rust 侧 Agent 控制服务启动、5 个 Agent 命令注册、应用退出清理与 CLI 自动注册用户 PATH
+- 清理 2 处未使用代码（`current_app_reachable`、仅测试使用的 `AgentFrontendResponse::ok`），`clippy --all-targets -- -D warnings` 恢复通过
+
+### ✅ 验证与版本
+- 前端 `npm run check` 通过：169 个测试文件 / 1540 用例；`npm run check:rust` 通过：fmt、clippy、395 passed / 2 ignored；`jlocal-cli` 单测 6 passed
+- 版本 1.8.0.7（Tauri / Cargo 三段 semver 保持 1.8.0）；仅构建并交付 Mac arm64 到桌面，Windows 构建按用户要求暂缓
+
 ## v1.8.0.6 (2026-12-26)
 
 > 1.8.0.6 Mac 修复版：修复右下角所有 Sonner 通知样式与层级（被歌曲行穿透、无内边距过细、外圈发虚），macOS 菜单栏图标左键直接显示主窗口；同时保留 Windows mini 的界面调整（Windows 暂不构建）。
