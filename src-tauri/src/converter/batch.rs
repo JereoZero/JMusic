@@ -8,7 +8,7 @@ use tracing::{info, warn};
 
 use crate::database::Database;
 
-use super::cache::{find_existing_output, run_um, source_cache_dir_name};
+use super::cache::{batch_cache_profile_key, find_existing_output, run_um, source_cache_dir_name};
 use super::gc::cleanup_orphan_converted_outputs;
 use super::process::{command_error, run_command_with_timeout, truncate_error, PROCESS_TIMEOUT};
 use super::tool::{
@@ -81,6 +81,12 @@ where
     let tool = resolve_tool_from_db(db, kind)
         .await?
         .ok_or_else(|| format!("未找到 {}，请在设置中选择可执行文件", tool_name))?;
+    let profile_key =
+        batch_cache_profile_key(kind, &tool).map_err(|e| format!("计算转换缓存指纹失败: {}", e))?;
+    let expected_extension = match kind {
+        ConvertKind::Encrypted => None,
+        ConvertKind::Unsupported => Some("flac"),
+    };
 
     let inputs = match kind {
         ConvertKind::Encrypted => {
@@ -154,8 +160,9 @@ where
                 continue;
             }
         };
-        // 同一源文件的输出落在身份键子目录；同 stem 不同源互不串用缓存。
-        let source_dir = out_parent.join(source_cache_dir_name(input, &meta));
+        // 同一源文件的输出落在「源身份 + 输出 profile」子目录；同 stem 不同源、
+        // 同源但不同工具/输出格式互不串用缓存。
+        let source_dir = out_parent.join(source_cache_dir_name(input, &meta, &profile_key));
         if let Err(e) = tokio::fs::create_dir_all(&source_dir).await {
             let error = format!("创建输出目录失败: {}", e);
             record_failure(&mut summary, input, &error);
@@ -168,7 +175,10 @@ where
             .and_then(|name| name.to_str())
             .unwrap_or("audio");
 
-        if find_existing_output(&source_dir, stem).await.is_some() {
+        if find_existing_output(&source_dir, stem, expected_extension)
+            .await
+            .is_some()
+        {
             summary.skipped += 1;
             report(index + 1, &display, "done", None);
             continue;
