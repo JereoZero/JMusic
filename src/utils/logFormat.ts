@@ -84,6 +84,17 @@ function hasFields(
   return !!fields && Object.keys(fields).length > 0
 }
 
+/** 过滤 ts-rs 生成的可选值映射中的 undefined，统一为 Record<string, string> */
+function compactOptionalFields(
+  fields: Record<string, string | undefined> | null | undefined
+): Record<string, string> | undefined {
+  if (!fields) return undefined
+  const entries = Object.entries(fields).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string'
+  )
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined
+}
+
 function formatFieldsText(fields: Record<string, string>): string {
   return Object.entries(fields)
     .map(([key, value]) => `${key}=${value}`)
@@ -104,7 +115,7 @@ export function systemLogToUnified(log: AppLog): UnifiedLogEntry {
     level: normalizeLogLevel(log.level),
     context: log.target ?? '',
     message: log.message,
-    fields: hasFields(log.fields) ? log.fields : undefined,
+    fields: compactOptionalFields(log.fields),
   }
 }
 
@@ -118,7 +129,7 @@ export function operationLogToUnified(log: OperationLog): UnifiedLogEntry {
     context: log.action,
     message: log.detail ?? '',
     error: log.error,
-    fields: hasFields(log.fields) ? log.fields : undefined,
+    fields: compactOptionalFields(log.fields),
     durationMs: log.durationMs,
   }
 }
