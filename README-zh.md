@@ -335,6 +335,10 @@ npm run check:all    # 前端 + 工作流 + Rust 全量检查
 
 ## 📝 版本历史
 
+### v1.9.0.1 (2026-12-26)
+- 1.9 依赖升级后的首批兼容与分支收口：合并分支 1/2/5/6/7 已提交修复，覆盖设置与歌单失败态、Windows 按钮玻璃与 Tailwind v4 层叠、macOS SwiftUI 原生 Mini 与 Liquid Glass、媒体控制错误回传 / seek 校验 / 加密曲预取取消、转换缓存 manifest 与 lofty 0.26 歌词兼容
+- 版本号推进至 1.9.0.1（Tauri / Cargo 保持 1.9.0）；未构建桌面或 Windows，未 push
+
 ### v1.9.0 (2026-12-26)
 - 1.9 版本线起点：纳入 Tauri 与前后端依赖升级基线（Tauri 2.13.1 / tauri-build 2.8.1、React 19.3.1、Vite 8.4.6、Tailwind CSS 4.3.5、TypeScript 6.0.3、Vitest 5.1.2、ESLint 10.17.0、lofty 0.26、sqlx 0.9 等），并合并 main 的 v1.8.2.2 日志增强；后续 1.9 系列主要处理升级后的兼容性问题及其他问题
 - 版本号推进至 1.9.0（Tauri / Cargo 1.9.0）；未构建桌面或 Windows，未 push

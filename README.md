@@ -334,6 +334,10 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.9.0.1 (2026-12-26)
+- Post-upgrade compatibility and branch integration: merged branch 1/2/5/6/7 fixes covering settings/playlist failure states, Windows glass tuning and Tailwind v4 layering, the native SwiftUI Mini player with Liquid Glass on macOS 26+, media-control errors / seek validation / cancellable encrypted prefetch, converter cache manifests and lofty 0.26 embedded-lyrics compatibility
+- Version bumped to 1.9.0.1 (Tauri / Cargo stays 1.9.0); no desktop build, no Windows build, not pushed
+
 ### v1.9.0 (2026-12-26)
 - Start of the 1.9 line on top of the Tauri 2.13.1 / frontend dependency upgrade baseline (React 19.3.1, Vite 8.4.6, Tailwind CSS 4.3.5, TypeScript 6.0.3, Vitest 5.1.2, ESLint 10.17.0, lofty 0.26, sqlx 0.9); the 1.9 series focuses on compatibility fixes after the upgrade
 - Version bumped to 1.9.0 (Tauri / Cargo 1.9.0); no desktop build, no Windows build, not pushed

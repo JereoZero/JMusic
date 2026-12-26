@@ -15,6 +15,16 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.9.0.1',
+    date: '2026-12-26',
+    changes: [
+      '1.9 依赖升级后的首批兼容与分支收口：合并分支 1/2/5/6/7 的已提交修复，涉及设置与歌单失败重试、错误提示去重、Windows 按钮玻璃与 Tailwind v4 层叠、macOS SwiftUI 原生 Mini 与 Liquid Glass、媒体控制与加密曲预取、转换缓存 manifest 及 lofty 0.26 歌词兼容',
+      '转换缓存与曲库兼容性增强：缓存按 manifest 精确命中并清理被取代旧产物，工具缺失时可回退已有播放缓存；lofty 0.26 下 MP3 USLT 与 Vorbis UNSYNCEDLYRICS 内嵌歌词不再丢失',
+      'macOS 原生 Mini 阶段 1/2：支持拖动/缩放与位置记忆、悬停完整歌名、播放控制/进度/歌词/队列、右键菜单与快捷键，macOS 26+ 控件与面板使用原生 Liquid Glass；Windows 小窗暂未调整',
+      '推进与版本：按用户要求先收口已提交分支并推进小版本，完整整体检查留待所有领域提交后统一进行；版本号升级至 1.9.0.1（Tauri / Cargo 保持 1.9.0）；未构建桌面或 Windows',
+    ],
+  },
+  {
     version: 'v1.9.0',
     date: '2026-12-26',
     changes: [

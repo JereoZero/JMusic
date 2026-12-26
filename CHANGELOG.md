@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.9.0.1 (2026-12-26)
+
+> 1.9 依赖升级后的首批兼容与分支收口：合并分支 1/2/5/6/7 已提交修复，覆盖设置与歌单失败态、Windows 按钮玻璃与 Tailwind v4 层叠、macOS SwiftUI 原生 Mini、播放/媒体控制与加密曲预取、转换缓存 manifest 与 lofty 0.26 歌词兼容。本版本仅本地提交与 tag，未构建桌面/Windows、未 push。
+
+### 🧩 分支收口
+- 分支1（S1-16~S1-19 / C-02 / C-07 / C-08）：歌单加载失败重试与加入幂等；诊断/备份导出未知结果提示；设置操作错误提示去重并保留结构化失败日志；日志筛选失败恢复原筛选；调试缓存 30 秒 TTL 与手动刷新
+- 分支2：Windows 按钮玻璃通透度与高光描边校准；恢复 Tailwind CSS v4 utilities 层叠语义并补齐按钮/占位符兼容
+- 分支5：macOS SwiftUI 原生 Mini 阶段 1/2（拖动/缩放、悬停完整歌名、播放控制/进度/歌词/队列/右键菜单/快捷键与日志）及 macOS 26+ 原生 Liquid Glass 控件/面板
+- 分支6（S6-17/S6-19/S6-20）：macOS 媒体控制错误回传；seek 上界随当前曲目同步校验；加密曲预取可取消且前台解密优先；`AppLog.fields` 兼容 ts-rs 12 固定生成类型
+- 分支7（S7-19 + v1.9 兼容）：转换缓存 manifest 精确命中与旧 profile 产物替换清理、um 实际产物校验与缺失回退、旧播放缓存回收；lofty 0.26 支持 `Lyrics` / `UnsyncLyrics` 内嵌歌词键并限制 WalkDir 句柄
+
+### ✅ 验证与版本
+- 按用户要求先收口各领域已提交分支并推进小版本：已通过 `typecheck` / `lint` / `format:check`、Rust `fmt` / `clippy`，分支自带定向测试通过；完整整体回归留待所有领域提交后统一进行
+- 版本 1.9.0.1（package.json / package-lock / src/config/index.ts；Tauri / Cargo semver 保持 1.9.0）；未构建桌面或 Windows，未 push
+
 ## v1.9.0 (2026-12-26)
 
 > 1.9 版本线起点：纳入 Tauri 与前后端依赖升级基线（Tauri 2.13.1 / tauri-build 2.8.1、React 19.3.1、Vite 8.4.6、Tailwind CSS 4.3.5、TypeScript 6.0.3、Vitest 5.1.2、ESLint 10.17.0、lofty 0.26、sqlx 0.9 等），并合并 main 的 v1.8.2.2 日志增强。后续 1.9 系列主要处理升级后的兼容性问题及其他问题。本版本仅推进版本号并打本地 tag，未构建桌面/Windows、未 push。
