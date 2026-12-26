@@ -77,7 +77,7 @@ export function useSettingsPlayback() {
       void usePlayerStore.getState().refreshPlaybackSettings()
       toast.success('播放设置已保存')
     } catch (error) {
-useOperationLogStore
+      useOperationLogStore
         .getState()
         .log(
           '保存播放设置失败',
@@ -120,7 +120,7 @@ useOperationLogStore
       toast.success(value ? '已切换音频输出设备' : '已切换为系统默认输出设备')
     } catch (error) {
       setOutputDevice(prev)
-useOperationLogStore
+      useOperationLogStore
         .getState()
         .log(
           '切换输出设备失败',

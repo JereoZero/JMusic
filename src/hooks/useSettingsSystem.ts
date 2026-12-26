@@ -59,7 +59,7 @@ export function useSettingsSystem() {
         })
       toast.success(next ? '已开启：关闭窗口时最小化到托盘' : '已关闭：关闭窗口直接退出')
     } catch (error) {
-useOperationLogStore
+      useOperationLogStore
         .getState()
         .log(
           '保存托盘设置失败',
@@ -99,7 +99,7 @@ useOperationLogStore
         toast.warning('开机自启状态未能按预期修改，请检查系统权限')
       }
     } catch (error) {
-useOperationLogStore
+      useOperationLogStore
         .getState()
         .log(
           '设置开机自启失败',
@@ -127,7 +127,7 @@ useOperationLogStore
       })
       toast.success(next ? '已开启音乐文件夹自动监听' : '已关闭音乐文件夹自动监听')
     } catch (error) {
-useOperationLogStore
+      useOperationLogStore
         .getState()
         .log(
           '保存文件夹监听设置失败',

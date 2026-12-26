@@ -375,7 +375,7 @@ export function useSettingsGeneral() {
       ) {
         return
       }
-useOperationLogStore
+      useOperationLogStore
         .getState()
         .log(
           '恢复曲库备份失败',
@@ -425,7 +425,7 @@ useOperationLogStore
       resetScanProgress()
       return
     }
-useOperationLogStore
+    useOperationLogStore
       .getState()
       .log(`${action}失败`, undefined, error instanceof Error ? error.message : String(error), {
         fields: { action },

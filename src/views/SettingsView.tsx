@@ -107,7 +107,7 @@ export default function SettingsView({
         updateSettingsViewCache({ logs: data, logsFilter: filter, logsCachedAt: Date.now() })
       } catch (error) {
         if (signal?.aborted || requestId !== logRequestSeq.current) return
-const previousFilter = pendingLogFilterRef.current
+        const previousFilter = pendingLogFilterRef.current
         if (previousFilter && getSettingsViewCache().logsFilter !== filter) {
           pendingLogFilterRef.current = null
           setLogFilter(previousFilter)
@@ -176,7 +176,7 @@ const previousFilter = pendingLogFilterRef.current
       })
     } catch {
       if (signal?.aborted) return
-setCoverCacheStats(null)
+      setCoverCacheStats(null)
       setCoverCacheStatsError(true)
       updateSettingsViewCache({
         coverCacheStats: null,
@@ -198,7 +198,7 @@ setCoverCacheStats(null)
     }
   }, [activeTab, loadLogFilePath, loadCoverCacheStats])
 
-// 调试页停留期间定时静默刷新 + 切回窗口/标签页时立即刷新，操作后无需手动点刷新
+  // 调试页停留期间定时静默刷新 + 切回窗口/标签页时立即刷新，操作后无需手动点刷新
   useEffect(() => {
     if (activeTab !== 'debug') return
     const refreshSilently = () => {
@@ -219,7 +219,7 @@ setCoverCacheStats(null)
     void loadLogs()
     void loadLogFilePath(true)
     void loadCoverCacheStats(true)
-if (showLogHistory) void loadPersistentLogs()
+    if (showLogHistory) void loadPersistentLogs()
   }
 
   const loadPersistentLogs = useCallback(async () => {
