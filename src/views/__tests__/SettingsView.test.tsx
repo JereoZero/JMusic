@@ -379,7 +379,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Agent 控制' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Agent 控制（调试中）' })).toBeInTheDocument()
     )
     await waitFor(() => expect(mockApi.getAgentCliInfo).toHaveBeenCalled())
     expect(document.querySelector('[data-agent-cli-path]')?.textContent).toBe(
@@ -394,10 +394,13 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.getByText('特色功能')).toBeInTheDocument()
     expect(screen.getByText('把歌放进来')).toBeInTheDocument()
     expect(screen.getByText('mini 模式')).toBeInTheDocument()
-    expect(screen.getByText(/窗口最大 800×800/)).toBeInTheDocument()
+    expect(screen.getByText(/240–800/)).toBeInTheDocument()
+    expect(screen.getByText('播放队列')).toBeInTheDocument()
     expect(screen.getByText('主题色随专辑变')).toBeInTheDocument()
     expect(screen.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
+    expect(screen.getByText(/\.jlocal\/music\.db/)).toBeInTheDocument()
     expect(screen.getByText('AI 控制')).toBeInTheDocument()
+    expect(screen.getByText(/对正在播放的单曲喜欢/)).toBeInTheDocument()
     expect(screen.getByText(/代码层白名单/)).toBeInTheDocument()
     expect(screen.queryByText('整窗可拖')).toBeNull()
     expect(screen.queryByText('封面按用途分三档清晰度')).toBeNull()
@@ -464,10 +467,14 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
     const repairPrompt = writeText.mock.calls[0][0] as string
     expect(repairPrompt).toContain('请帮我修复 JlocalMusic')
+    expect(repairPrompt).toContain('先只读检查')
+    expect(repairPrompt).toContain('等我明确同意后再执行')
     expect(repairPrompt).toContain('缺少歌词')
     expect(repairPrompt).toContain('缺少专辑封面')
+    expect(repairPrompt).toContain('cover.jpg')
     expect(repairPrompt).toContain('缺少歌手头像')
     expect(repairPrompt).toContain('不要手动改 .jlocal/music.db')
+    expect(repairPrompt).not.toContain('明确的修复直接执行')
 
     fireEvent.click(screen.getByRole('button', { name: '复制了解软件功能提示词' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2))
@@ -476,6 +483,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(featuresPrompt).toContain('支持的功能')
     expect(featuresPrompt).toContain('明确不支持或有限制的功能')
     expect(featuresPrompt).toContain('没有在线音乐流媒体曲库')
+    expect(featuresPrompt).toContain('统一的播放队列')
+    expect(featuresPrompt).toContain('设置 → Agent')
+    expect(featuresPrompt).toContain('240–800')
+    expect(featuresPrompt).toContain('.jlocal/music.db')
+    expect(featuresPrompt).not.toContain('不同界面各自独立的播放队列')
   })
 
   it('播放设置：切换 Gapless 与 ReplayGain 调用后端保存', async () => {

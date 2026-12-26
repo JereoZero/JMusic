@@ -334,6 +334,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.0.8 (2026-12-26)
+- Settings → Agent page heading now displays "Agent control (Beta)"; the settings tab label stays "Agent"
+- Guide tab and song-management prompts updated for the current 1.8 UI, including the report-first-confirm repair workflow and the 1.8.0.8 feature list
+- Version bumped to 1.8.0.8; no desktop build or Windows build performed
+
 ### v1.8.0.7 (2026-12-26)
 - Settings → Agent restored: copy the Skill with the full bundled jlocal-cli path, toggle local Agent control, inspect CLI path / PATH status and preview the Skill
 - Agent UI bridge and Rust control service restored: views, lyrics, full-screen lyric styles 1–4, mini mode, mini lyrics and now-playing list, sidebar, queue and locate-current controls; jlocal-cli builds and ships inside the app and registers in PATH on launch

@@ -159,7 +159,7 @@ export default function SettingsFolderSection({
               初次使用
             </span>
             <span className="text-[11px] text-zinc-500">
-              常用提示词栏位，新老用户随时可以复制给 AI；后续会继续补充。
+              常用提示词，点击右侧按钮复制给 AI；后续会继续补充。
             </span>
           </div>
           <div className="space-y-3">

@@ -618,33 +618,56 @@ export const EN_TEXT: Record<string, string> = {
   新建歌单并添加: 'Create playlist & add',
   基础使用: 'Basics',
   把歌放进来: 'Add your music',
-  '在「通用 → 音乐文件夹」选择主文件夹，可再添加多个副文件夹；点「重新扫描」把歌曲读入曲库。':
-    'Choose a main folder in General → Music folders; add secondary folders if needed, then click Rescan to load songs.',
-  '单击列表里的歌曲即可播放；空格播放 / 暂停，Cmd/Ctrl + ← / → 切歌，← → 快退 / 快进 5 秒，↑ ↓ 调音量。各列表搜索框支持中文、英文与拼音全拼 / 首字母匹配。':
-    'Click a song to play; Space toggles playback, Cmd/Ctrl + ← / → changes tracks, ← / → seeks 5s, ↑ / ↓ adjusts volume. Search supports Chinese, English, and pinyin.',
+  '在「设置 → 通用 → 音乐文件夹」选择主文件夹，可继续添加多个副文件夹并重新扫描；「曲库维护」里可开启音乐文件夹自动监听。':
+    'Choose a main folder in Settings → General → Music folders; add secondary folders and rescan if needed, and enable folder watching under Library maintenance.',
+  '播放、搜索与快捷键': 'Playback, search & shortcuts',
+  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；⌘K 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；⌘/ 查看全部快捷键。':
+    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. ⌘K opens global search; page search supports Chinese, English, pinyin and multiple keywords; ⌘/ shows all shortcuts.',
+  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；CtrlK 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；Ctrl/ 查看全部快捷键。':
+    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. Ctrl+K opens global search; page search supports Chinese, English, pinyin and multiple keywords; Ctrl+/ shows all shortcuts.',
   '喜欢 / 隐藏': 'Liked / Hidden',
-  歌单与批量操作: 'Playlists & bulk actions',
-  '「歌单」里可新建歌单，并通过行内加号或右键菜单添加歌曲；列表左上角「多选」支持批量喜欢、隐藏、加入歌单与播放队列。':
-    'Create playlists and add songs via the + button or context menu; Multi-select supports bulk like, hide, playlist, and queue actions.',
+  '行内红心收藏到「我喜欢」，眼睛图标把歌曲从曲库各处过滤，可在「隐藏」页随时恢复。':
+    'The inline heart adds a song to Liked, while the eye icon filters it out everywhere in the library; restore hidden songs anytime on the Hidden page.',
+  歌单与多选: 'Playlists & multi-select',
+  '「歌单」页末尾的虚线卡可新建歌单，卡片支持拖动排序、重命名、复制、自定义封面与 M3U 导入 / 导出；右键或「加入歌单」可添加歌曲，表头「多选」或 Shift / ⌘ 点击可批量喜欢、隐藏、加入歌单与播放队列。':
+    'The dashed card at the end of Playlists creates a playlist; cards support drag sorting, rename, duplicate, custom covers and M3U import / export. Add songs via the context menu or Add to playlist; the header Multi-select or Shift / ⌘ click enables bulk like, hide, playlist and queue actions.',
+  '「歌单」页末尾的虚线卡可新建歌单，卡片支持拖动排序、重命名、复制、自定义封面与 M3U 导入 / 导出；右键或「加入歌单」可添加歌曲，表头「多选」或 Shift / Ctrl 点击可批量喜欢、隐藏、加入歌单与播放队列。':
+    'The dashed card at the end of Playlists creates a playlist; cards support drag sorting, rename, duplicate, custom covers and M3U import / export. Add songs via the context menu or Add to playlist; the header Multi-select or Shift / Ctrl click enables bulk like, hide, playlist and queue actions.',
   专辑与歌手: 'Albums & artists',
-  '「专辑」页可在歌手 / 专辑浏览方式间切换，点封面进入详情；详情里点歌手名、专辑名可直接跳转，歌手详情的专辑数量可点击查看该歌手的全部专辑。':
-    'Switch between artist and album browsing on the Albums page; click a cover for details, or click artist/album names to jump directly.',
+  '侧栏「专辑」默认展示「歌手」，可在顶部切换到「专辑」；支持搜索、排序、进入详情，详情里点歌手名或专辑名可直接跳转。':
+    'The sidebar Albums page opens on Artists by default and can switch to Albums at the top; it supports search, sorting and details, and artist or album names in details jump directly.',
+  '底栏右侧的队列按钮打开「播放队列」，支持筛选、移除、调整顺序、清空撤销与仅保留当前；歌曲右键可选择「下一首播放」或「加入播放队列」。':
+    'The queue button on the right of the player bar opens Play queue, with filtering, removal, reordering, undo clear and keep-current-only actions; a song context menu offers Play next or Add to queue.',
+  '点底栏左侧封面或按 ⌘L 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–4、调整字号与偏移（每次 0.5 秒，最多 ±5 秒，按歌曲记忆）。':
+    'Click the cover area on the left of the player bar or press ⌘L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–4 and adjust font size and offset in 0.5s steps up to ±5s, remembered per song.',
+  '点底栏左侧封面或按 CtrlL 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–4、调整字号与偏移（每次 0.5 秒，最多 ±5 秒，按歌曲记忆）。':
+    'Click the cover area on the left of the player bar or press Ctrl+L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–4 and adjust font size and offset in 0.5s steps up to ±5s, remembered per song.',
+  '点左上角 Logo 或按 ⌘Shift+M 收成悬浮专辑卡片；右键可显示三行歌词或「正在播放列表」（选择会记住），窗口可在 240–800 范围缩放；双击封面或点右上角按钮返回主界面。':
+    'Click the top-left logo or press ⌘Shift+M to collapse into a floating album card; right-click to show three-line lyrics or the Now Playing list (choice remembered). The window resizes from 240–800 and remembers its size; double-click the cover or click the top-right button to return.',
+  '点左上角 Logo 或按 CtrlShift+M 收成悬浮专辑卡片；右键可显示三行歌词或「正在播放列表」（选择会记住），窗口可在 240–800 范围缩放；双击封面或点右上角按钮返回主界面。':
+    'Click the top-left logo or press Ctrl+Shift+M to collapse into a floating album card; right-click to show three-line lyrics or the Now Playing list (choice remembered). The window resizes from 240–800 and remembers its size; double-click the cover or click the top-right button to return.',
   特色功能: 'Highlights',
   'AI 控制': 'AI control',
-  '在「Agent」页开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换界面、控制播放队列、歌词与 mini / 正在播放列表，以及对正在播放的歌曲点喜欢 / 隐藏 / 加入已有歌单；应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放删除歌单、修改设置、直接操作本地歌曲文件、文件或系统命令。':
-    'Enable local Agent control and copy the Skill to your AI. It can play, search, skip, change volume, switch views, control the queue, lyrics, mini mode, and the now-playing list, and like / hide / add the current song to a playlist via jlocal-cli. The app wakes automatically when not running. All actions are whitelisted; deleting playlists, changing settings, touching local files, or running system commands is never exposed.',
+  '在「设置 → Agent」开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换页面与详情、控制播放队列、歌词与全屏歌词样式 1–4、mini 与「正在播放列表」，以及对正在播放的单曲喜欢 / 取消喜欢 / 隐藏 / 恢复 / 加入已有歌单；应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放修改设置、删除歌单、直接操作本地歌曲文件或系统命令。':
+    'Enable local Agent control and copy the Skill on Settings → Agent. The AI can play, search, skip, change volume, switch views and details, control the queue, lyrics and full-screen lyric styles 1–4, mini mode and the Now Playing list, and like / unlike / hide / restore / add the current song to a playlist via the bundled jlocal-cli. The app wakes automatically when not running. All actions are whitelisted; changing settings, deleting playlists, touching local files, or running system commands is never exposed.',
   主题色随专辑变: 'Accent follows album',
-  '主题色选「随专辑」后，主色跟着当前歌曲封面的主色走，切歌自动换色；没有封面时回退蓝色。':
-    'With Follow Album selected, the accent follows the current cover and changes on every track; falls back to blue without a cover.',
+  '主题色选「随专辑」时主色跟着当前封面变化，无封面回退蓝色；外观支持 6 档背景与独立液态玻璃开关，主题色可选预设 / 自定义 / 自由选色，界面缩放 0.7×–1.3×；平面主题与 macOS 原生材质在开发者模式的隐藏功能开关中开启。':
+    'With Follow Album selected, the accent follows the current cover and falls back to blue without one. Appearance offers six backgrounds and an independent liquid-glass switch, preset / custom / free-pick accents and 0.7×–1.3× UI scaling; flat themes and the macOS native material are enabled under hidden feature switches in Developer mode.',
   数据存在音乐文件夹里: 'Data lives with your music',
-  '设置、歌单、喜欢都写在音乐文件夹下的 .jlocal 目录里，软件更新或重装后照样读得到。':
-    'Settings, playlists, and likes are stored in the .jlocal folder inside your music folder, so they survive updates and reinstalls.',
+  '曲库数据库存放在主音乐文件夹的 .jlocal/music.db，设置、歌单、喜欢、隐藏、播放次数与历史都随音乐文件夹迁移；封面与歌手头像缓存放在系统应用数据目录。':
+    'The library database lives at .jlocal/music.db inside the main music folder, so settings, playlists, likes, hidden songs, play counts and history move with that folder; cover and artist avatar caches live in the app data directory.',
   曲库备份与迁移: 'Backup & migration',
-  '设置 → 曲库维护可导出 / 恢复歌单、喜欢、隐藏、播放次数与历史；跨 Windows / macOS 恢复时支持预览并重新关联音乐文件夹位置；支持缺失歌曲重定位与自动监听音乐文件夹。':
-    'Export or restore playlists, likes, hidden songs, play counts, and history from Settings → Library maintenance, with cross-platform relocation and folder watching.',
+  '设置 → 通用 → 曲库维护可导出 / 恢复歌单、喜欢、隐藏、播放次数与历史；跨 Windows / macOS 恢复时支持预览并重新关联音乐文件夹位置；支持缺失歌曲重定位与自动监听音乐文件夹。':
+    'Settings → General → Library maintenance exports or restores playlists, likes, hidden songs, play counts and history, with preview and music-folder relinking across Windows / macOS, plus missing-song relocation and folder watching.',
+  '支持无缝播放（Gapless）、ReplayGain 响度对齐、音频输出设备切换，以及托盘菜单、关闭到托盘、开机自启与音频文件关联。':
+    'Supports Gapless playback, ReplayGain loudness normalization, audio output device switching, tray menu, close-to-tray, launch at login and audio file associations.',
   加密格式直接播: 'Encrypted formats play directly',
   '网易云 NCM 不用先转换，内置解密后直接播放并正常读取封面与标签。':
     'NetEase NCM files play directly without conversion, with covers and tags read normally.',
+  '常用提示词，点击右侧按钮复制给 AI；后续会继续补充。':
+    'Common prompts; click the copy button on the right to send them to an AI. More will be added over time.',
+  '复制给普通 AI：了解 JlocalMusic 当前 1.8 的功能、用法与限制。':
+    'Copy to a general AI to learn the current 1.8 features, usage and limits of JlocalMusic.',
 
   当前语言: 'Current language',
   中文: '中文',

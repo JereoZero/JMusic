@@ -15,6 +15,16 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.8.0.8',
+    date: '2026-12-26',
+    changes: [
+      '设置 → Agent 页内标题标注「Agent 控制（调试中）」，设置标签栏保持「Agent」不变；英文界面同步显示 Agent control (Beta)',
+      '设置「介绍」页按当前界面重写基础使用与特色功能；「了解软件功能」提示词更新为 1.8.0.8 功能与限制清单，「修复曲库」改为先只读检查并报告、经用户明确同意后再修改',
+      '歌曲管理提示词卡片说明与英文翻译同步，功能提示词中的当前版本更新为 1.8.0.8',
+      '验证与版本：前端 169 文件 / 1540 用例、typecheck / lint / format 通过；版本号升级至 1.8.0.8（Tauri / Cargo 三段 semver 保持 1.8.0）；未构建桌面或 Windows',
+    ],
+  },
+  {
     version: 'v1.8.0.7',
     date: '2026-12-26',
     changes: [
@@ -1392,6 +1402,16 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.8.0.8',
+    date: '2026-12-26',
+    changes: [
+      'Settings → Agent page heading now shows "Agent control (Beta)" while the settings tab label stays "Agent"; the English UI follows the existing suffix translation',
+      'Guide tab rewritten for the current UI; the "Learn features" prompt now covers the 1.8.0.8 feature and limitation list, and the "Repair library" prompt now requires a read-only report and explicit user approval before any changes',
+      'Song-management prompt card copy and English translations synced; the current version in the feature prompt updated to 1.8.0.8',
+      'Verification and version: 169 frontend files / 1540 tests, typecheck / lint / format passed; version bumped to 1.8.0.8 (Tauri / Cargo semver stays 1.8.0); no desktop or Windows build performed',
+    ],
+  },
   {
     version: 'v1.8.0.7',
     date: '2026-12-26',

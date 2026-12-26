@@ -95,7 +95,7 @@ export default function SettingsAgentTab({ primaryColor }: { primaryColor: strin
             <div className="min-w-0">
               <h3 className={cn(sectionTitleClass, 'mb-1.5')}>
                 <Bot size={20} style={{ color: primaryColor }} />
-                Agent 控制
+                Agent 控制（调试中）
               </h3>
               <p className="text-[12px] text-zinc-500 leading-relaxed">
                 复制下方 Skill 交给 AI，让 AI 通过随软件提供的{' '}

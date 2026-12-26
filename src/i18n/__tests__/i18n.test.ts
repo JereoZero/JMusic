@@ -17,6 +17,7 @@ describe('English translation dictionary', () => {
     expect(translateUiText('主题：模糊 · 模糊 1')).toBe('Theme: Blur · Blur 1')
     expect(translateUiText('切换歌词样式（开发中）')).toBe('Switch lyric style (In development)')
     expect(translateUiText('Agent 控制')).toBe('Agent control')
+    expect(translateUiText('Agent 控制（调试中）')).toBe('Agent control (Beta)')
     expect(translateUiText('歌词 / mini / 正在播放列表')).toBe('Lyrics / mini / now-playing list')
     expect(translateUiText('当前歌曲喜欢 / 隐藏 / 加歌单')).toBe(
       'Like / hide / add current song to playlist'
