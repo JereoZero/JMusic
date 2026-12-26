@@ -14,6 +14,10 @@ export const MAX_LYRIC_OFFSET_ENTRIES = 200
 const LIBRARY_OFFSET_SYNC_FLAG_KEY = 'jlocal:lyrics-offset-library-sync-v1'
 
 let libraryOffsetSyncInFlight: Promise<void> | null = null
+/** 按歌曲串行写入侧车，避免首同步迁移 / 连续调整时旧值后落盘覆盖新值 */
+const libraryWriteChains = new Map<string, Promise<boolean>>()
+/** 最近一次写入失败的值：同步时不能用旧侧车覆盖用户的新选择，等待下次重试 */
+const failedLibraryWrites = new Map<string, number>()
 
 function hasTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -38,15 +42,34 @@ function markLibraryOffsetSyncDone(): void {
   }
 }
 
-/** 把单曲偏移写入资料目录侧车（Tauri 环境异步落盘，非 Tauri 测试环境跳过） */
-function persistLyricOffsetToLibrary(path: string, ms: number): void {
-  if (!hasTauriRuntime() || typeof api.setLyricOffset !== 'function') return
-  try {
-    void api.setLyricOffset(path, ms).catch((error) => {
+/** 把单曲偏移写入资料目录侧车（Tauri 环境异步落盘，非 Tauri 测试环境跳过）；返回是否写入成功 */
+function persistLyricOffsetToLibrary(path: string, ms: number): Promise<boolean> {
+  if (!hasTauriRuntime() || typeof api.setLyricOffset !== 'function') {
+    return Promise.resolve(true)
+  }
+  const previous = libraryWriteChains.get(path) ?? Promise.resolve(true)
+  const next = previous.then(async () => {
+    try {
+      await api.setLyricOffset(path, ms)
+      failedLibraryWrites.delete(path)
+      return true
+    } catch (error) {
       console.warn('写入资料目录歌词偏移失败:', error)
-    })
-  } catch (error) {
-    console.warn('写入资料目录歌词偏移失败:', error)
+      failedLibraryWrites.set(path, ms)
+      return false
+    }
+  })
+  libraryWriteChains.set(path, next)
+  void next.finally(() => {
+    if (libraryWriteChains.get(path) === next) libraryWriteChains.delete(path)
+  })
+  return next
+}
+
+/** 等待所有进行中的侧车写入队列落盘（写入失败会在内部记录，不会 reject） */
+async function flushLibraryWrites(): Promise<void> {
+  while (libraryWriteChains.size > 0) {
+    await Promise.all(Array.from(libraryWriteChains.values()))
   }
 }
 
@@ -185,18 +208,25 @@ export async function syncLyricOffsetsWithLibrary(
   const validPaths = new Set(songs.map((song) => song.path))
   const allowImport = !isLibraryOffsetSyncDone()
   const startSnapshot = { ...offsets }
-  const localForCurrent: Record<string, number> = {}
-  for (const [path, ms] of Object.entries(startSnapshot)) {
-    if (validPaths.has(path) && ms !== 0) localForCurrent[path] = ms
-  }
   libraryOffsetSyncInFlight = (async () => {
     try {
-      const libraryOffsets = await api.syncLyricOffsets(localForCurrent, allowImport)
-      if (allowImport) markLibraryOffsetSyncDone()
+      // 先等待进行中的用户写入落盘，再读取侧车；同步本身不再由后端写旧本地偏移
+      await flushLibraryWrites()
+      const libraryOffsets = await api.syncLyricOffsets({}, false)
       const next = { ...offsets }
+      const importCandidates = new Set<string>()
       for (const path of validPaths) {
         // 同步请求期间用户若刚调整过该曲偏移，保留用户最新操作，避免被旧响应覆盖
         if ((offsets[path] ?? 0) !== (startSnapshot[path] ?? 0)) continue
+        const hasLibraryValue = Object.prototype.hasOwnProperty.call(libraryOffsets, path)
+        const localValue = startSnapshot[path] ?? 0
+        if (allowImport && localValue !== 0 && !hasLibraryValue) {
+          // 首次迁移且侧车缺失：保留本地值，改用失败的 setLyricOffset 可感知并重试，
+          // 避免旧同步接口在只读曲库 / 权限 / 磁盘错误时静默清空本地偏移
+          importCandidates.add(path)
+          continue
+        }
+        if (failedLibraryWrites.has(path)) continue
         const raw = Number(libraryOffsets[path])
         const clamped = Number.isFinite(raw) ? clampLyricOffset(raw) : 0
         if (clamped === 0) delete next[path]
@@ -205,6 +235,25 @@ export async function syncLyricOffsetsWithLibrary(
       offsets = trimOffsets(next)
       persistOffsets()
       listeners.forEach((listener) => listener())
+
+      if (allowImport) {
+        let migrationOk = true
+        for (const path of importCandidates) {
+          const latest = offsets[path] ?? 0
+          if (latest === 0) continue
+          if (!(await persistLyricOffsetToLibrary(path, latest))) migrationOk = false
+        }
+        await flushLibraryWrites()
+        for (const path of validPaths) {
+          if (failedLibraryWrites.has(path)) migrationOk = false
+        }
+        if (migrationOk) markLibraryOffsetSyncDone()
+      }
+      // 之前失败的写入（例如曲库只读 / 临时磁盘错误）用当前本地值重试，不覆盖用户新选择
+      for (const path of validPaths) {
+        if (importCandidates.has(path) || !failedLibraryWrites.has(path)) continue
+        await persistLyricOffsetToLibrary(path, offsets[path] ?? 0)
+      }
     } catch (error) {
       console.warn('同步资料目录歌词偏移失败:', error)
     } finally {
