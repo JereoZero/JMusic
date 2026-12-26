@@ -2,6 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { usePlayerStore, trackInitialLibraryLoad } from '../playerStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../playQueueStore'
 import { useLibraryStore } from '../libraryStore'
+import {
+  getCachedPlayHistory,
+  getPlayHistoryCacheRevision,
+  writePlayHistoryCache,
+} from '../../utils/playHistoryCache'
 import type { Song } from '../../types'
 
 const createMockSong = (overrides?: Partial<Song>): Song => ({
@@ -106,20 +111,35 @@ describe('playerStore - initial state', () => {
   })
 })
 
-describe('playerStore - 播放次数', () => {
-  it('播放成功后本地计数 +1，播放失败不增加', async () => {
-    useLibraryStore.setState({ playCounts: new Map() })
+describe('playerStore - 播放次数（后端结算事件驱动）', () => {
+  it('playSong 不本地加计数；收到 play_counted 事件才更新次数与最近播放', async () => {
+    const listeners = new Map<string, (event: { payload: unknown }) => void>()
+    const { listen } = await import('@tauri-apps/api/event')
+    vi.mocked(listen).mockImplementation((event, cb) => {
+      listeners.set(event, cb as unknown as (e: { payload: unknown }) => void)
+      return Promise.resolve(() => {})
+    })
+    mockApi.takePendingOpenFiles.mockResolvedValue([])
+    useLibraryStore.setState({ playCounts: new Map(), lastPlayedAt: new Map() })
+    usePlayerStore.getState().destroy()
+    usePlayerStore.getState().initEventListeners()
     const song = createMockSong({ path: '/music/count-test.mp3' })
 
     await usePlayerStore.getState().playSong(song)
+    expect(useLibraryStore.getState().playCounts.get(song.path)).toBeUndefined()
+    expect(mockApi.addPlayHistory).not.toHaveBeenCalled()
+
+    listeners.get('play_counted')?.({ payload: { sessionId: 1, path: song.path } })
     expect(useLibraryStore.getState().playCounts.get(song.path)).toBe(1)
+    expect(useLibraryStore.getState().lastPlayedAt.has(song.path)).toBe(true)
 
-    await usePlayerStore.getState().playSong(song)
+    listeners.get('play_counted')?.({ payload: { sessionId: 2, path: song.path } })
     expect(useLibraryStore.getState().playCounts.get(song.path)).toBe(2)
 
-    mockApi.playSong.mockRejectedValueOnce(new Error('device error'))
-    await usePlayerStore.getState().playSong(song)
-    expect(useLibraryStore.getState().playCounts.get(song.path)).toBe(2)
+    // 事件对缺失/非法 path 容错
+    listeners.get('play_counted')?.({ payload: { sessionId: 3, path: '' } })
+    expect(useLibraryStore.getState().playCounts.get('')).toBeUndefined()
+    usePlayerStore.getState().destroy()
   })
 })
 
@@ -178,7 +198,7 @@ describe('playerStore - playSong', () => {
     expect(qState.queue).toBe(queueBefore)
   })
 
-  it('should finalize previous play history before new song', async () => {
+  it('切换歌曲不从前端写播放历史（由后端统一结算）', async () => {
     const prevSong = createMockSong({ id: 'prev', path: '/prev.mp3' })
     await usePlayerStore.getState().playSong(prevSong)
     vi.clearAllMocks()
@@ -186,35 +206,8 @@ describe('playerStore - playSong', () => {
     const newSong = createMockSong({ id: 'new', path: '/new.mp3' })
     await usePlayerStore.getState().playSong(newSong)
 
-    expect(mockApi.addPlayHistory).toHaveBeenCalledWith(prevSong.path, expect.any(Number), false)
-  })
-
-  it('addPlayHistory 慢时连续 playSong 不并发调用 addPlayHistory', async () => {
-    const songA = createMockSong({ id: 'a', path: '/a.mp3' })
-    const songB = createMockSong({ id: 'b', path: '/b.mp3' })
-
-    // 先播放 A，设置 currentPlayPath=A
-    await usePlayerStore.getState().playSong(songA)
-    vi.clearAllMocks()
-
-    let activeCount = 0
-    let maxActive = 0
-    mockApi.addPlayHistory.mockImplementation(async () => {
-      activeCount++
-      maxActive = Math.max(maxActive, activeCount)
-      await Promise.resolve()
-      await Promise.resolve()
-      activeCount--
-    })
-
-    // playSong(B) 触发 finalize(A, false)，currentPlayPath 清空
-    // 后续 finalize 会 early return（currentPlayPath=null），不会并发
-    await usePlayerStore.getState().playSong(songB)
-
-    // 只应有 1 次 addPlayHistory（A 的 finalize），不并发
-    expect(maxActive).toBe(1)
-    expect(mockApi.addPlayHistory).toHaveBeenCalledTimes(1)
-    expect(mockApi.addPlayHistory).toHaveBeenCalledWith(songA.path, expect.any(Number), false)
+    expect(mockApi.playSong).toHaveBeenCalledWith(newSong.path)
+    expect(mockApi.addPlayHistory).not.toHaveBeenCalled()
   })
 
   it('should handle API errors gracefully', async () => {
@@ -364,7 +357,7 @@ describe('playerStore - pause / resume / stop', () => {
     expect(usePlayerStore.getState().isPlaying).toBe(true)
   })
 
-  it('stop should call API, finalize history, and reset', async () => {
+  it('stop should call API and reset (history settled by backend)', async () => {
     usePlayerStore.setState({
       currentSong: createMockSong({ path: '/playing.mp3' }),
       isPlaying: true,
@@ -375,6 +368,7 @@ describe('playerStore - pause / resume / stop', () => {
     await usePlayerStore.getState().stop()
 
     expect(mockApi.stopSong).toHaveBeenCalled()
+    expect(mockApi.addPlayHistory).not.toHaveBeenCalled()
     expect(usePlayerStore.getState().isPlaying).toBe(false)
     expect(usePlayerStore.getState().currentTime).toBe(0)
   })
@@ -615,9 +609,20 @@ function makeQueue(count: number): Song[] {
   )
 }
 
-describe('playerStore - finalizePlayHistory', () => {
-  beforeEach(() => {
+describe('playerStore - 后端结算事件消费', () => {
+  let listeners: Map<string, (event: { payload: unknown }) => void>
+
+  beforeEach(async () => {
     vi.clearAllMocks()
+    listeners = new Map()
+    const { listen } = await import('@tauri-apps/api/event')
+    vi.mocked(listen).mockImplementation((event, cb) => {
+      listeners.set(event, cb as unknown as (e: { payload: unknown }) => void)
+      return Promise.resolve(() => {})
+    })
+    mockApi.takePendingOpenFiles.mockResolvedValue([])
+    usePlayerStore.getState().destroy()
+    usePlayerStore.getState().initEventListeners()
     usePlayerStore.setState({
       currentSong: null,
       isPlaying: false,
@@ -629,28 +634,40 @@ describe('playerStore - finalizePlayHistory', () => {
     })
   })
 
-  it('should record play history when stopping playback', async () => {
+  it('停止/切歌不再由前端写历史（统一等待后端结算）', async () => {
     const song = createMockSong({ path: '/some/song.mp3' })
     await usePlayerStore.getState().playSong(song)
-
     vi.clearAllMocks()
 
-    usePlayerStore.setState({ currentTime: 45 })
     await usePlayerStore.getState().stop()
-
-    expect(mockApi.addPlayHistory).toHaveBeenCalledWith('/some/song.mp3', expect.any(Number), false)
+    expect(mockApi.addPlayHistory).not.toHaveBeenCalled()
   })
 
-  it('should record play history when playing new song', async () => {
-    const song1 = createMockSong({ id: '1', path: '/1.mp3' })
-    const song2 = createMockSong({ id: '2', path: '/2.mp3' })
+  it('play_history_settled 事件失效播放历史缓存', () => {
+    writePlayHistoryCache([])
+    expect(getCachedPlayHistory()).not.toBeNull()
+    const revisionBefore = getPlayHistoryCacheRevision()
 
-    await usePlayerStore.getState().playSong(song1)
-    vi.clearAllMocks()
+    listeners.get('play_history_settled')?.({
+      payload: {
+        sessionId: 1,
+        path: '/some/song.mp3',
+        duration: 45,
+        completed: false,
+      },
+    })
 
-    await usePlayerStore.getState().playSong(song2)
+    expect(getCachedPlayHistory()).toBeNull()
+    expect(getPlayHistoryCacheRevision()).toBe(revisionBefore + 1)
+  })
 
-    expect(mockApi.addPlayHistory).toHaveBeenCalledWith('/1.mp3', expect.any(Number), false)
+  it('play_counted 忽略外部文件路径', async () => {
+    useLibraryStore.setState({ playCounts: new Map(), lastPlayedAt: new Map() })
+    await usePlayerStore.getState().playExternalPaths(['/outside/test.mp3'])
+    listeners.get('play_counted')?.({
+      payload: { sessionId: 1, path: '/outside/test.mp3' },
+    })
+    expect(useLibraryStore.getState().playCounts.has('/outside/test.mp3')).toBe(false)
   })
 })
 

@@ -224,19 +224,16 @@ pub async fn play_song(
     // 解密期间 pause_song 可能已登记启动暂停（S6-10）：把准备态的原子取出
     // 交给 play 在 begin_play（已在途）之后同步执行，避免取出与登记之间丢暂停。
     let path_for_play = playback_path.to_string_lossy();
+    // S9-17：播放次数/历史统一由后端播放会话结算（传曲库原始 path 作为 DB 键）；
+    // 这里的 db 仍用于解密缓存路径与曲库校验。
     let play_result = player
-        .play(&path_for_play, || pending_guard.take_start_paused())
+        .play(&path_for_play, Some(&path), || {
+            pending_guard.take_start_paused()
+        })
         .await;
     drop(pending_guard);
     match play_result {
-        Ok(_) => {
-            // 播放次数在 play 成功后递增（play 成功即证明可解码）
-            // 语义为"用户尝试播放的次数"，而非"完整播放次数"
-            if let Err(e) = db.increment_play_count(&path).await {
-                tracing::warn!("Failed to increment play count: {}", e);
-            }
-            Ok(ApiResponse::ok(()))
-        }
+        Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e.to_string())),
     }
 }
@@ -356,7 +353,7 @@ pub async fn play_external_file(
     }
     let path_for_play = playback_path.to_string_lossy();
     let play_result = player
-        .play(&path_for_play, || pending_guard.take_start_paused())
+        .play(&path_for_play, None, || pending_guard.take_start_paused())
         .await;
     drop(pending_guard);
     match play_result {

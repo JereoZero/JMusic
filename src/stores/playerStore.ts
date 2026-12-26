@@ -20,8 +20,8 @@ import { APP_CONFIG } from '../config'
 import { albumKeyOfSong } from '../utils/albums'
 import { songBelongsToArtist } from '../utils/artists'
 import { playHistoryToSong } from '../utils/adapters'
+import { resetPlayHistoryCache } from '../utils/playHistoryCache'
 import { debounce } from 'es-toolkit'
-import { mutex } from 'async-mutex-lite'
 import { useOperationLogStore } from './operationLogStore'
 import { handleError } from '../utils/errorHandler'
 import { toast } from 'sonner'
@@ -83,8 +83,6 @@ interface PlayerStore {
 
 let eventListenersInitialized = false
 let eventUnlistenPromises: Promise<() => void>[] = []
-let currentPlayPath: string | null = null
-let accumulatedPlayedMs = 0
 let playOperationId = 0
 // seek 操作专用 opId，避免并发 seek 互相不失效
 let seekOpId = 0
@@ -354,8 +352,6 @@ function resetModuleState() {
   })
   eventUnlistenPromises = []
   eventListenersInitialized = false
-  currentPlayPath = null
-  accumulatedPlayedMs = 0
   playOperationId = 0
   seekOpId = 0
   seekProgressGuardUntil = 0
@@ -370,35 +366,13 @@ function resetModuleState() {
   debouncedSetVolume.cancel()
 }
 
-async function finalizePlayHistory(completed: boolean) {
-  const path = currentPlayPath
-  if (!path) return
-  // 立即快照并清空，避免并发调用（如 playSongInternal 连续触发）重复记录同一首歌
-  const elapsed = Math.floor(accumulatedPlayedMs / 1000)
-  currentPlayPath = null
-  accumulatedPlayedMs = 0
-  // 外部打开的文件不在曲库中，跳过历史写入（后端无对应歌曲外键）
-  if (externalSongPaths.has(path)) return
-  const addHistory = api.addPlayHistory
-  if (typeof addHistory !== 'function') return
-  // addPlayHistory 串行执行，保证历史记录写入顺序
-  await mutex('play-history', async () => {
-    try {
-      await addHistory(path, elapsed, completed)
-    } catch (e) {
-      handleError(e, '记录播放历史')
-    }
-  })
-}
-
 /**
  * stop / releaseCurrent 共用的后端停止收尾：
- * 结算播放历史 → 调用 stopSong → 仅当本次 opId 仍是最新播放操作时回写未播放态。
+ * 调用 stopSong（S9-17：历史由后端播放会话统一结算）→ 仅当本次 opId 仍是最新播放操作时回写未播放态。
  * 调用方负责先递增 playOperationId 并按需同步落定 currentSong / backendLoaded，
  * 确保等待期间的新播放/切歌不会被旧停止流程覆盖。
  */
 async function stopBackendForOp(opId: number): Promise<void> {
-  await finalizePlayHistory(false)
   try {
     await api.stopSong()
     if (opId !== playOperationId) return
@@ -425,13 +399,7 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
     } else {
       await api.playSong(song.path)
     }
-    // 后端 play_song 成功时已递增 play_counts；这里只同步内存里的次数，不做额外查询
-    if (!isExternal) useLibraryStore.getState().incrementPlayCount(song.path)
-    if (opId !== playOperationId) return
-    // 切歌成功后再结算上一首的播放历史。此前在调用 api.playSong 之前就结算，
-    // 而解码失败/越权时后端会保留上一首继续播放（旧 handle 未被动过）——
-    // 提前结算会把上一首的累计时长截断，后续继续播放的时段也不再计入历史。
-    await finalizePlayHistory(false)
+    // S9-17：播放次数与历史统一由后端结算并通过事件更新，前端不再直接写库/加内存计数。
     if (opId !== playOperationId) return
     backendLoaded = true
 
@@ -443,8 +411,6 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
       duration: song.duration,
     })
     usePlayQueueStore.getState().setLastSongPath(song.path)
-    currentPlayPath = song.path
-    accumulatedPlayedMs = 0
 
     usePlayerStore.getState().updateMediaSession(song)
     resetGaplessPrepare()
@@ -730,8 +696,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       log('后台执行', `seekSong(${time.toFixed(1)})`)
       seekProgressGuardUntil = Date.now() + SEEK_PROGRESS_GUARD_MS
       set({ currentTime: time })
-      // 重置累计播放时长为 seek 位置，避免 seek 期间的时间差被错误计入
-      accumulatedPlayedMs = time * 1000
       resetGaplessPrepare()
       syncSystemMediaState()
       void prepareGaplessNext()
@@ -1020,7 +984,6 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         if (Date.now() < seekProgressGuardUntil) return
         // 后端每 250ms 推送一次真实播放位置；前端不再维护 60fps rAF 循环，
         // currentTime 直接由该事件驱动，ProgressBar 用 CSS transform 过渡平滑显示。
-        accumulatedPlayedMs = Math.max(0, position * 1000)
         if (duration > 0) {
           set({ currentTime: position, duration })
         } else {
@@ -1042,10 +1005,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     })
     eventUnlistenPromises.push(unsubProgress)
 
-    const unsubFinished = listen('track_finished', async () => {
+    const unsubFinished = listen('track_finished', () => {
       const pathToFinish = usePlayerStore.getState().currentSong?.path
-      // 捕获 await 前的 opId，await 后若变化说明用户已主动切歌，放弃自动推进
-      const playOpIdBeforeAwait = playOperationId
+      const playOpIdBefore = playOperationId
       log('歌曲播放完成')
       resetGaplessPrepare()
       // 立即标记为非播放状态：后端已重置 state，前端需同步，
@@ -1056,10 +1018,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       // 若不重置，playNext 失败后用户点 togglePlay 会走 resume 分支，
       // 后端 resume() 在 Stopped 态静默返回 Ok 但不播放，导致 UI 显示"播放中"但无声音
       backendLoaded = false
-      await finalizePlayHistory(true)
-      // 仅当当前歌曲未在 finalize 期间被用户主动切换时才自动推进
+      // S9-17：自然结束的历史已由后端结算；仅当当前歌曲未被用户主动切换时才自动推进
       const curPath = usePlayerStore.getState().currentSong?.path
-      if (curPath === pathToFinish && playOpIdBeforeAwait === playOperationId) {
+      if (curPath === pathToFinish && playOpIdBefore === playOperationId) {
         ++playOperationId
         usePlayerStore.getState().playNext()
       }
@@ -1071,9 +1032,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       log('音频输出流故障，重置播放状态')
       backendLoaded = false
       resetGaplessPrepare()
-      // 记录出错歌曲的播放历史并重置 currentPlayPath/accumulatedPlayedMs，
-      // 避免残留时长污染下一首的历史记录
-      void finalizePlayHistory(false)
+      // S9-17：异常结束的播放历史已由后端按未完成结算。
       // 重置 currentSong 避免播放失败后 UI 残留失败歌曲，
       // 防止用户点击播放重复触发同一首歌的失败循环
       set({ isPlaying: false, currentTime: 0, currentSong: null, duration: 0 })
@@ -1096,17 +1055,12 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         return
       }
       log('Gapless 无缝切歌', nextSong.title)
-      // 上一首按完整播放结算（finalizePlayHistory 同步快照并清空当前路径）
-      const historyDone = finalizePlayHistory(true)
+      // S9-17：后端 advance_session 已统一结算上一首历史并为下一首计数；
+      // 前端只消费后端结算事件（play_counted）更新内存，不再本地写历史/加计数。
       if (nextIndex >= 0) queueStore.setCurrentIndex(nextIndex)
-      if (!externalSongPaths.has(nextSong.path)) {
-        useLibraryStore.getState().incrementPlayCount(nextSong.path)
-      }
       usePlayQueueStore.getState().setLastSongPath(nextSong.path)
       const nextDuration = duration > 0 ? duration : nextSong.duration
       backendLoaded = true
-      currentPlayPath = nextSong.path
-      accumulatedPlayedMs = 0
       resetGaplessPrepare()
       usePlayerStore.setState({
         currentSong: nextSong,
@@ -1117,9 +1071,33 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       usePlayerStore.getState().updateMediaSession(nextSong)
       syncSystemMediaState()
       void prepareGaplessNext()
-      void historyDone
     })
     eventUnlistenPromises.push(unsubGapless)
+
+    // S9-17：后端播放次数落库成功后的事件，前端只更新内存计数/最近播放。
+    const unsubPlayCounted = listen<{ sessionId: number; path: string }>(
+      'play_counted',
+      (event) => {
+        const { path } = event.payload
+        if (typeof path !== 'string' || !path) return
+        if (externalSongPaths.has(path)) return
+        useLibraryStore.getState().incrementPlayCount(path)
+      }
+    )
+    eventUnlistenPromises.push(unsubPlayCounted)
+
+    // S9-17：后端播放历史落库成功后的事件，失效缓存让历史视图下次读取最新数据。
+    const unsubPlayHistorySettled = listen<{
+      sessionId: number
+      path: string
+      duration: number
+      completed: boolean
+    }>('play_history_settled', (event) => {
+      const { path } = event.payload
+      if (typeof path !== 'string' || !path) return
+      resetPlayHistoryCache()
+    })
+    eventUnlistenPromises.push(unsubPlayHistorySettled)
 
     // 系统媒体键 / 控制中心 / 锁屏
     const unsubMediaControl = listen<{ action: string; position?: number }>(
@@ -1208,9 +1186,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   destroy: () => {
-    // 销毁前尝试保存播放历史（fire-and-forget，HMR/app关闭时无法 await）
-    // finalizePlayHistory 内部已捕获 path/elapsed 快照，即使 currentPlayPath 随后被重置也能正确记录
-    finalizePlayHistory(false)
+    // S9-17：播放历史由后端播放会话结算（应用退出由后端 RunEvent::Exit 结算并落盘），
+    // 前端销毁不再写库，只清理本地状态并 flush 音量。
     // flush 待发送的音量到后端，避免 destroy 时丢失最后一次调节
     debouncedSetVolume.flush()
     resetModuleState()
