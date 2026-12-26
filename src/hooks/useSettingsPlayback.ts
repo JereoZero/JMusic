@@ -4,6 +4,7 @@ import * as api from '../api/modules'
 import { usePlayerStore } from '../stores/playerStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import { handleError } from '../utils/errorHandler'
+import { handleSettingsError } from '../components/settings/settingsError'
 
 export function useSettingsPlayback() {
   const [gaplessEnabled, setGaplessEnabled] = useState(true)
@@ -76,7 +77,7 @@ export function useSettingsPlayback() {
       void usePlayerStore.getState().refreshPlaybackSettings()
       toast.success('播放设置已保存')
     } catch (error) {
-      useOperationLogStore
+useOperationLogStore
         .getState()
         .log(
           '保存播放设置失败',
@@ -84,8 +85,7 @@ export function useSettingsPlayback() {
           error instanceof Error ? error.message : String(error),
           { fields: { gapless: nextGapless, replayGain: nextMode } }
         )
-      toast.error('保存播放设置失败')
-      handleError(error, '保存播放设置')
+      handleSettingsError(error, '保存播放设置', '保存播放设置失败')
     } finally {
       setPlaybackBusy(false)
     }
@@ -120,7 +120,7 @@ export function useSettingsPlayback() {
       toast.success(value ? '已切换音频输出设备' : '已切换为系统默认输出设备')
     } catch (error) {
       setOutputDevice(prev)
-      useOperationLogStore
+useOperationLogStore
         .getState()
         .log(
           '切换输出设备失败',
@@ -128,8 +128,7 @@ export function useSettingsPlayback() {
           error instanceof Error ? error.message : String(error),
           { fields: { from: prev || '系统默认', to: value || '系统默认' } }
         )
-      toast.error('切换输出设备失败')
-      handleError(error, '切换输出设备')
+      handleSettingsError(error, '切换输出设备', '切换输出设备失败')
     } finally {
       setPlaybackBusy(false)
     }
@@ -140,8 +139,7 @@ export function useSettingsPlayback() {
       const devices = await api.listOutputDevices()
       setOutputDevices(devices)
     } catch (error) {
-      toast.error('刷新输出设备失败')
-      handleError(error, '刷新输出设备')
+      handleSettingsError(error, '刷新输出设备', '刷新输出设备失败')
     }
   }
 

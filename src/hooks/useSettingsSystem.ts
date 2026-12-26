@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import * as api from '../api/modules'
 import { handleError } from '../utils/errorHandler'
 import { useOperationLogStore } from '../stores/operationLogStore'
+import { handleSettingsError } from '../components/settings/settingsError'
 
 export function useSettingsSystem() {
   // 新用户默认开启关闭窗口缩小到托盘；读取系统设置后以数据库值为准
@@ -58,7 +59,7 @@ export function useSettingsSystem() {
         })
       toast.success(next ? '已开启：关闭窗口时最小化到托盘' : '已关闭：关闭窗口直接退出')
     } catch (error) {
-      useOperationLogStore
+useOperationLogStore
         .getState()
         .log(
           '保存托盘设置失败',
@@ -66,8 +67,7 @@ export function useSettingsSystem() {
           error instanceof Error ? error.message : String(error),
           { fields: { requested: next } }
         )
-      toast.error('保存托盘设置失败')
-      handleError(error, '保存托盘设置')
+      handleSettingsError(error, '保存托盘设置', '保存托盘设置失败')
     } finally {
       setSystemBusy(null)
     }
@@ -99,7 +99,7 @@ export function useSettingsSystem() {
         toast.warning('开机自启状态未能按预期修改，请检查系统权限')
       }
     } catch (error) {
-      useOperationLogStore
+useOperationLogStore
         .getState()
         .log(
           '设置开机自启失败',
@@ -107,8 +107,7 @@ export function useSettingsSystem() {
           error instanceof Error ? error.message : String(error),
           { fields: { requested: next } }
         )
-      toast.error('设置开机自启失败')
-      handleError(error, '设置开机自启')
+      handleSettingsError(error, '设置开机自启', '设置开机自启失败')
     } finally {
       setSystemBusy(null)
     }
@@ -128,7 +127,7 @@ export function useSettingsSystem() {
       })
       toast.success(next ? '已开启音乐文件夹自动监听' : '已关闭音乐文件夹自动监听')
     } catch (error) {
-      useOperationLogStore
+useOperationLogStore
         .getState()
         .log(
           '保存文件夹监听设置失败',
@@ -136,8 +135,7 @@ export function useSettingsSystem() {
           error instanceof Error ? error.message : String(error),
           { fields: { requested: next } }
         )
-      toast.error('保存文件夹监听设置失败')
-      handleError(error, '保存文件夹监听设置')
+      handleSettingsError(error, '保存文件夹监听设置', '保存文件夹监听设置失败')
     } finally {
       setSystemBusy(null)
     }

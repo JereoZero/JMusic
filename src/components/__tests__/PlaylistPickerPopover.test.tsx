@@ -49,7 +49,12 @@ describe('加入歌单浮层', () => {
   beforeEach(() => {
     __resetAlbumSurfaceChannelForTests()
     usePlaylistDialogStore.setState({ dialog: null })
-    usePlaylistStore.setState({ playlists: PLAYLISTS, isLoading: false, songsVersion: 0 })
+    usePlaylistStore.setState({
+      playlists: PLAYLISTS,
+      isLoading: false,
+      hasLoaded: false,
+      songsVersion: 0,
+    })
     useLibraryStore.setState({
       songs: [SONG],
       likedPaths: new Set(),
@@ -69,6 +74,7 @@ describe('加入歌单浮层', () => {
     usePlaylistStore.setState({
       playlists: withCover,
       isLoading: false,
+      hasLoaded: false,
       songsVersion: 0,
     })
     mockApi.getSongCover.mockResolvedValue('BASE64COVER')
