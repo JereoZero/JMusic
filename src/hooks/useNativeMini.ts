@@ -3,7 +3,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { invokeRaw } from '../api/core'
 import { usePlayerStore } from '../stores/playerStore'
-import { useCoverStore } from '../stores/coverStore'
+import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
@@ -138,7 +138,7 @@ export function useNativeMiniBridge({
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const cover = useRetainedSongCover(currentSong?.path, 'xlarge', enabled)
-  const accentColor = useCoverStore((s) => s.colors.main)
+  const accentColor = useThemeStore(selectPrimaryColor)
   const isLiked = useLibraryStore((s) =>
     currentSong?.path ? s.likedPaths.has(currentSong.path) : false
   )

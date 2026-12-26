@@ -3,15 +3,15 @@
 //! Tauri / tao 默认没有实现 `applicationDockMenu:`，Dock 右键只有系统自带的
 //! 「显示所有窗口 / 隐藏 / 退出」，窗口最小化后点「显示所有窗口」也不会把主窗口唤回。
 //! 这里在启动时给 NSApp delegate 动态补上：
-//! - `applicationDockMenu:`：在 Dock 菜单顶部追加「显示主界面」「最小化」、
+//! - `applicationDockMenu:`：在 Dock 菜单顶部追加「显示界面」「最小化」、
 //!   分隔线，以及正在播放歌名 / 播放暂停 / 上一首 / 下一首；
-//! - 各 `jlocal...:` 菜单动作：唤起、最小化与播放控制。
+//! - 各 `jlocal...:` 菜单动作：按当前界面模式唤起、最小化与播放控制。
 //!
 //! macOS 会在应用返回的菜单末尾追加系统项（选项 / 显示所有窗口 / 隐藏 / 退出），公开 API
 //! 无法删除这些系统项；因此 Dock 菜单不再重复放自定义「隐藏」，由系统项统一提供。
 //! 顶部菜单栏托盘里的「隐藏」仍由 `tray.rs` 独立维护。
 //!
-//! 另外 `RunEvent::Reopen` 也会调用同一个 `show_main_window`，覆盖直接点 Dock 图标的情况。
+//! 另外 `RunEvent::Reopen` 也会调用同一个 `show_interface`，覆盖直接点 Dock 图标的情况。
 
 use std::sync::OnceLock;
 
@@ -167,7 +167,7 @@ unsafe extern "C-unwind" fn application_dock_menu(
         return std::ptr::null_mut();
     }
 
-    add_menu_item(menu, "显示主界面", sel!(jlocalShowMainWindow:));
+    add_menu_item(menu, "显示界面", sel!(jlocalShowMainWindow:));
     add_menu_item(menu, "最小化", sel!(jlocalMinimizeMainWindow:));
     add_menu_separator(menu);
     // 禁用的标题项只做「正在播放」信息展示；复用已注册的 selector 但保持 enabled=false
@@ -203,7 +203,7 @@ unsafe extern "C-unwind" fn show_main_window_action(
     _sender: *mut AnyObject,
 ) {
     if let Some(app) = APP_HANDLE.get() {
-        crate::tray::show_main_window(app);
+        crate::tray::show_interface(app);
     }
 }
 

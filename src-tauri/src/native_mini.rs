@@ -51,6 +51,10 @@ mod platform {
     pub async fn progress(_app: AppHandle, _position: f64, _duration: f64) -> Result<bool, String> {
         Ok(false)
     }
+
+    pub fn present_sync() -> bool {
+        false
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -66,7 +70,7 @@ mod platform {
     type HideFn = unsafe extern "C" fn() -> c_int;
     type ProgressFn = unsafe extern "C" fn(f64, f64) -> c_int;
 
-    const ABI_VERSION: i32 = 2;
+    const ABI_VERSION: i32 = 3;
 
     struct LoadedLib {
         _handle: usize,
@@ -75,6 +79,7 @@ mod platform {
         update: JsonFn,
         progress: ProgressFn,
         hide: HideFn,
+        present: HideFn,
     }
 
     // dlopen 句柄与 C 函数指针只在主线程调用；静态共享是安全的。
@@ -193,6 +198,7 @@ mod platform {
             let progress: ProgressFn =
                 unsafe { load_symbol(handle, b"jlocal_native_mini_progress\0")? };
             let hide: HideFn = unsafe { load_symbol(handle, b"jlocal_native_mini_hide\0")? };
+            let present: HideFn = unsafe { load_symbol(handle, b"jlocal_native_mini_present\0")? };
             let init_rc = unsafe { init(Some(action_callback)) };
             if init_rc != 1 {
                 return Err(format!("原生 Mini 初始化失败（返回 {init_rc}）"));
@@ -204,6 +210,7 @@ mod platform {
                 update,
                 progress,
                 hide,
+                present,
             })
         };
 
@@ -315,6 +322,14 @@ mod platform {
         .await
     }
 
+    /// 当前主线程上下文中直接恢复已创建的原生 Mini 面板（托盘 / Dock / Reopen 同步调用）
+    pub fn present_sync() -> bool {
+        match LIB.get() {
+            Some(Ok(lib)) => unsafe { (lib.present)() == 1 },
+            _ => false,
+        }
+    }
+
     pub async fn progress(app: AppHandle, position: f64, duration: f64) -> Result<bool, String> {
         if !matches!(LIB.get(), Some(Ok(_))) {
             return Ok(false);
@@ -331,7 +346,7 @@ mod platform {
     }
 }
 
-pub use platform::{hide, init, progress, show, status, update};
+pub use platform::{hide, init, present_sync, progress, show, status, update};
 
 fn snapshot_summary(snapshot: &serde_json::Value) -> String {
     let field = |key: &str| {

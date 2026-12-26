@@ -72,9 +72,10 @@ vi.mock('../useSongCover', () => ({
 vi.mock('../useCurrentLyricLine', () => ({
   useCurrentLyricWindow: () => mocks.lyricWindow,
 }))
-vi.mock('../../stores/coverStore', () => ({
-  useCoverStore: (selector: (state: { colors: { main: string } }) => unknown) =>
-    selector({ colors: { main: '#336699' } }),
+vi.mock('../../stores/themeStore', () => ({
+  useThemeStore: (selector: (state: { primary: string }) => unknown) =>
+    selector({ primary: '#336699' }),
+  selectPrimaryColor: (state: { primary: string }) => state.primary,
 }))
 vi.mock('../../stores/libraryStore', () => ({
   useLibraryStore: (selector: (state: { likedPaths: Set<string> }) => unknown) =>

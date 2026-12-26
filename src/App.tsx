@@ -53,6 +53,7 @@ import { useNativeMiniBridge, useNativeMiniCapability } from './hooks/useNativeM
 import { shouldUseNativeMini } from './utils/nativeMini'
 import { pruneLyricOffsetsForLibrary } from './hooks/useLyricOffset'
 import { notifyAppInteractive } from './utils/startupShell'
+import { invokeRaw } from './api/core'
 
 function AppContent() {
   // 初始化主题
@@ -184,6 +185,18 @@ function AppContent() {
     normalShellMotion,
     handleNormalShellAnimationEnd,
   } = miniShell
+
+  // 把当前界面模式同步给 Rust：托盘 / Dock「显示界面」、左键托盘与点 Dock 图标据此恢复
+  // Mini（原生面板）/ 主界面 / 全屏歌词；避免原生 Mini 激活时误显示隐藏的空白主窗口。
+  useEffect(() => {
+    const mode = isMiniActive ? 'mini' : showLyrics ? 'lyrics' : 'main'
+    void invokeRaw<void>('set_interface_mode', {
+      mode,
+      nativeMini: isMiniActive && nativeMiniModeActive,
+    }).catch((err) => {
+      console.warn('[interface-mode] 同步界面模式失败:', err)
+    })
+  }, [isMiniActive, showLyrics, nativeMiniModeActive])
 
   // macOS SwiftUI 原生 Mini：展示时隐藏主窗口并推送快照；关闭开关 / 加载失败自动回退 React Mini
   const handleNativeMiniFailure = (message: string) => {

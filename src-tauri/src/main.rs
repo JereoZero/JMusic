@@ -91,12 +91,12 @@ fn main() {
 
     tauri::Builder::default()
         // 单实例锁必须最先注册：Windows 上再次双击图标时，新进程把启动事件转交
-        // 给已运行的实例后立刻退出；回调里把已有主窗口从最小化/后台唤回前台。
+        // 给已运行的实例后立刻退出；回调里按当前界面模式把 Mini / 主窗口唤回前台。
         // （此前 Windows 没有该锁，同一时间能开出多个互相独立的窗口。）
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            crate::tray::show_main_window(app);
+            crate::tray::show_interface(app);
             commands::handle_open_args(app, args, Some(std::path::Path::new(&cwd)));
-            info!("Second instance detected; focused existing main window");
+            info!("Second instance detected; focused existing interface");
         }))
         // 关闭到托盘：仅当用户在设置里开启 close_to_tray 时拦截主窗口关闭
         .on_window_event(|window, event| {
@@ -196,7 +196,7 @@ fn main() {
             }
             media_controls::init(&app_handle);
 
-            // macOS Dock 右键菜单追加「显示主界面」，并配合 Reopen 事件唤回最小化窗口
+            // macOS Dock 右键菜单追加「显示界面」，并配合 Reopen 事件按当前界面模式唤回
             #[cfg(target_os = "macos")]
             if !macos_dock::install(&app_handle) {
                 warn!("Failed to install macOS dock menu item");
@@ -423,6 +423,8 @@ fn main() {
             native_mini::native_mini_update,
             native_mini::native_mini_progress,
             native_mini::native_mini_hide,
+            // 前端同步当前界面模式，供托盘 / Dock「显示界面」按模式恢复
+            tray::set_interface_mode,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -436,8 +438,8 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = &event {
-                // 点 Dock 图标或系统「显示所有窗口」：取消最小化并聚焦主窗口
-                tray::show_main_window(app_handle);
+                // 点 Dock 图标或系统「显示所有窗口」：按当前界面模式恢复 Mini / 主窗口
+                tray::show_interface(app_handle);
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = event {
