@@ -773,8 +773,15 @@ mod tests {
             &walked,
         );
         assert_eq!(relocated.len(), 2);
-        assert_eq!(relocated[0].new_path, "/new/AlbumA/one.mp3");
-        assert_eq!(relocated[1].new_path, "/new/MovedDisc/two.mp3");
+        let new_root = Path::new("/new");
+        assert_eq!(
+            relocated[0].new_path,
+            new_root.join("AlbumA/one.mp3").to_string_lossy()
+        );
+        assert_eq!(
+            relocated[1].new_path,
+            new_root.join("MovedDisc/two.mp3").to_string_lossy()
+        );
         assert_eq!(skipped.len(), 1);
         assert_eq!(skipped[0].old_path, "/lib/AlbumC/not_there.mp3");
     }
@@ -801,7 +808,10 @@ mod tests {
             &walked,
         );
         assert_eq!(relocated.len(), 1);
-        assert_eq!(relocated[0].new_path, "/new/AlbumB/same.mp3");
+        assert_eq!(
+            relocated[0].new_path,
+            Path::new("/new").join("AlbumB/same.mp3").to_string_lossy()
+        );
         assert!(skipped.is_empty());
 
         // 无可区分信息时跳过，而不是乱配

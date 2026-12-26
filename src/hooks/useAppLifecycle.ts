@@ -51,6 +51,7 @@ export function useAppLifecycle() {
   const fetchPlayCounts = useLibraryStore((s) => s.fetchPlayCounts)
   const fetchArtistCovers = useLibraryStore((s) => s.fetchArtistCovers)
   const fetchHiddenPaths = useLibraryStore((s) => s.fetchHiddenPaths)
+  const fetchSupportedFormats = useLibraryStore((s) => s.fetchSupportedFormats)
 
   // 扫描完成通知：后端（启动时的自动扫描）在**写库完成后**广播 scan_complete。
   //
@@ -104,10 +105,13 @@ export function useAppLifecycle() {
       // 播放次数、最近播放时间与歌手封面只是列表/头像增强，不能拖慢当前曲恢复。
       const songsLoad = fetchSongs()
       const hiddenLoad = fetchHiddenPaths()
+      const formatLoad =
+        typeof fetchSupportedFormats === 'function' ? fetchSupportedFormats() : Promise.resolve()
       const libraryLoad = Promise.all([
         songsLoad,
         fetchLikedPaths(),
         hiddenLoad,
+        formatLoad,
         fetchPlayCounts(),
         fetchArtistCovers(),
       ])
@@ -133,7 +137,14 @@ export function useAppLifecycle() {
     return () => {
       cancelled = true
     }
-  }, [fetchSongs, fetchLikedPaths, fetchHiddenPaths, fetchPlayCounts, fetchArtistCovers])
+  }, [
+    fetchSongs,
+    fetchLikedPaths,
+    fetchHiddenPaths,
+    fetchSupportedFormats,
+    fetchPlayCounts,
+    fetchArtistCovers,
+  ])
 
   const initEventListeners = usePlayerStore((s) => s.initEventListeners)
   const initMediaSession = usePlayerStore((s) => s.initMediaSession)

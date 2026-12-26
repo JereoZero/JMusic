@@ -1,7 +1,7 @@
 // 音频格式配置
 pub const NORMAL_AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "wav", "ogg", "m4a", "aac", "alac", "dsd", "dsf", "dff", "aif", "aiff", "opus",
-    "caf",
+    "caf", "oga",
 ];
 
 /// 加密格式扩展名（NCM / QQ 音乐 QMC 系列）。
@@ -11,25 +11,48 @@ pub const ENCRYPTED_AUDIO_EXTENSIONS: &[&str] = &[
     "mflac0", "mgg", "mgg0", "mgg1", "mggl", "mmp4", "tkm",
 ];
 
+/// 需要外部转码处理的历史不支持格式列表（批量转码工具使用）。
+///
+/// 注意：播放/曲库扫描是否支持应以 `is_library_audio_extension` 为准；
+/// Pro 构建会把 WMA / WavPack / TTA 纳入正常曲库格式，不再自动隐藏。
 pub const UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] = &["wma", "ape", "wv", "wvc", "tta"];
 
-/// 仅由播放后端支持、暂不纳入曲库扫描的扩展名。
-///
-/// 播放格式分支只往这里放行并验证“能出声”，扫描/元数据收口时再迁入
-/// `NORMAL_AUDIO_EXTENSIONS`，避免解码分支影响曲库扫描结果。
-pub const PLAYBACK_ONLY_AUDIO_EXTENSIONS: &[&str] = &[];
+/// 不支持格式占位记录的固定字段值（扫描写入与升级迁移识别共用）。
+pub const UNSUPPORTED_PLACEHOLDER_ARTIST: &str = "无法播放";
+pub const UNSUPPORTED_PLACEHOLDER_ALBUM: &str = "不支持的格式";
 
-/// 曲库扫描与正常歌曲处理认可的音频扩展名（不含仅播放格式与加密格式）。
+/// Pro 构建（`pro-formats`）额外纳入曲库扫描与播放的格式。
+///
+/// 标准构建不编译 FFmpeg 后端，也不能在曲库/入口接受这些文件，仍按不支持处理。
+#[cfg(feature = "pro-formats")]
+pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = &["wma", "wv", "tta"];
+
+#[cfg(not(feature = "pro-formats"))]
+pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = &[];
+
+/// 当前构建下曲库扫描与正常歌曲处理认可的音频扩展名（不含加密格式）。
 pub fn is_library_audio_extension(ext: &str) -> bool {
-    NORMAL_AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
+    let ext_lower = ext.to_lowercase();
+    let ext = ext_lower.as_str();
+    NORMAL_AUDIO_EXTENSIONS.contains(&ext) || PRO_LIBRARY_AUDIO_EXTENSIONS.contains(&ext)
 }
 
-/// 播放入口校验：正常格式 + 加密格式 + 仅播放格式。
+/// 播放入口校验：正常/曲库格式 + 加密格式。
 pub fn is_playable_extension(ext: &str) -> bool {
-    let ext_lower = ext.to_lowercase();
-    NORMAL_AUDIO_EXTENSIONS.contains(&ext_lower.as_str())
-        || ENCRYPTED_AUDIO_EXTENSIONS.contains(&ext_lower.as_str())
-        || PLAYBACK_ONLY_AUDIO_EXTENSIONS.contains(&ext_lower.as_str())
+    is_library_audio_extension(ext) || is_encrypted_extension(ext)
+}
+
+/// 当前构建下前端应视为“可播放”的扩展名集合（小写）。
+///
+/// 供前端能力查询使用，保证标准版与 Pro 版共用同一套前端资源时，
+/// 歌曲行的可播放状态、隐藏列表的“格式不支持”标记与后端白名单一致。
+pub fn supported_playback_extensions() -> Vec<&'static str> {
+    NORMAL_AUDIO_EXTENSIONS
+        .iter()
+        .chain(PRO_LIBRARY_AUDIO_EXTENSIONS.iter())
+        .chain(ENCRYPTED_AUDIO_EXTENSIONS.iter())
+        .copied()
+        .collect()
 }
 
 pub fn is_encrypted_extension(ext: &str) -> bool {
@@ -60,9 +83,49 @@ mod tests {
     #[test]
     fn library_and_playback_extensions_are_checked_separately() {
         assert!(is_library_audio_extension("FLAC"));
+        assert!(is_library_audio_extension("OGA"));
         assert!(is_playable_extension("flac"));
+        assert!(is_playable_extension("oga"));
         assert!(is_playable_extension("ncm"));
         assert!(!is_library_audio_extension("ncm"));
-        assert!(!is_library_audio_extension("wma"));
+        assert_eq!(
+            is_library_audio_extension("wma"),
+            cfg!(feature = "pro-formats")
+        );
+    }
+
+    #[test]
+    fn pro_formats_are_library_supported_only_with_feature() {
+        for ext in ["wma", "wv", "tta", "WMA"] {
+            assert_eq!(
+                is_library_audio_extension(ext),
+                cfg!(feature = "pro-formats"),
+                "{ext} library support should follow pro-formats feature"
+            );
+            assert_eq!(
+                is_playable_extension(ext),
+                cfg!(feature = "pro-formats"),
+                "{ext} playability should follow pro-formats feature"
+            );
+        }
+        assert!(!is_playable_extension("ape"));
+        assert!(!is_playable_extension("wvc"));
+    }
+
+    #[test]
+    fn supported_playback_extensions_match_build_capabilities() {
+        let supported = supported_playback_extensions();
+        assert!(supported.contains(&"oga"));
+        assert!(supported.contains(&"opus"));
+        assert!(supported.contains(&"ncm"));
+        for ext in ["wma", "wv", "tta"] {
+            assert_eq!(
+                supported.contains(&ext),
+                cfg!(feature = "pro-formats"),
+                "{ext} capability should follow pro-formats feature"
+            );
+        }
+        assert!(!supported.contains(&"ape"));
+        assert!(!supported.contains(&"wvc"));
     }
 }

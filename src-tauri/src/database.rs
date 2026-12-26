@@ -4,7 +4,6 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
     Pool, Sqlite,
 };
-use std::str::FromStr;
 use tauri::AppHandle;
 use tracing::{debug, error, info, warn};
 use ts_rs::TS;
@@ -157,8 +156,6 @@ impl Database {
         crate::paths::ensure_db_dir_exists(db_path)
             .map_err(|e| DatabaseError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, e)))?;
 
-        // 创建连接字符串
-        let db_url = format!("sqlite:{}?mode=rwc", db_path.to_string_lossy());
         // 只记录文件名而非完整 URL：完整路径会原样进日志/控制台
         // （用户可能直接复制日志到反馈渠道，路径含用户名等敏感信息）
         info!(
@@ -169,12 +166,16 @@ impl Database {
                 .unwrap_or_else(|| "music.db".to_string())
         );
 
+        // 直接用路径构造连接选项，不走 `sqlite:...?mode=rwc` 字符串解析：
+        // Windows 上 canonicalize 得到的 `\\?\` 前缀含 `?`，会被 sqlx 误当成
+        // 查询参数起点而报 unknown query parameter。
         // 配置连接选项：启用外键约束（确保 ON DELETE CASCADE 生效）+ WAL 模式
         // busy_timeout: 遇到锁时等待 5s 而非立即报错
         // synchronous=Normal: WAL 模式下推荐配置，性能与安全兼顾
         // cache_size: 负值=KB，-65536=64MB 内存缓存
-        let connect_options = SqliteConnectOptions::from_str(&db_url)
-            .map_err(DatabaseError::from)?
+        let connect_options = SqliteConnectOptions::new()
+            .filename(db_path)
+            .create_if_missing(true)
             .foreign_keys(true)
             .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
             .busy_timeout(std::time::Duration::from_secs(5))
@@ -393,9 +394,9 @@ impl Database {
     /// 仅在 cfg(test) 下编译，不影响生产代码
     #[cfg(test)]
     pub async fn new_test(db_path: &std::path::Path) -> Result<Self, DatabaseError> {
-        let db_url = format!("sqlite:{}?mode=rwc", db_path.to_string_lossy());
-        let connect_options = SqliteConnectOptions::from_str(&db_url)
-            .map_err(DatabaseError::from)?
+        let connect_options = SqliteConnectOptions::new()
+            .filename(db_path)
+            .create_if_missing(true)
             .foreign_keys(true)
             .busy_timeout(std::time::Duration::from_secs(5));
 

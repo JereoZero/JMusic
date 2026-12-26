@@ -30,6 +30,7 @@ mod metadata;
 mod native_glass;
 mod native_material;
 mod native_mini;
+mod ogg_opus;
 mod path_validator;
 mod paths;
 mod player;
@@ -315,6 +316,7 @@ fn main() {
             commands::clear_liked_songs,
             commands::scan_folder,
             commands::refresh_songs_metadata,
+            commands::get_audio_format_capabilities,
             // 播放控制
             commands::play_song,
             commands::pause_song,

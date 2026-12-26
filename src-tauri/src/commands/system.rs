@@ -31,6 +31,24 @@ pub struct SystemSettings {
     pub autostart: bool,
 }
 
+/// 当前构建的音频格式能力（供前端判断歌曲是否可播放、隐藏列表是否标注“格式不支持”）。
+#[derive(Debug, Clone, Serialize)]
+pub struct AudioFormatCapabilities {
+    pub supported_extensions: Vec<String>,
+    pub pro_formats: bool,
+}
+
+#[tauri::command]
+pub fn get_audio_format_capabilities() -> ApiResponse<AudioFormatCapabilities> {
+    ApiResponse::ok(AudioFormatCapabilities {
+        supported_extensions: crate::constants::supported_playback_extensions()
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        pro_formats: cfg!(feature = "pro-formats"),
+    })
+}
+
 /// 启动 / 单实例转交时尚未被前端取走的待打开文件。
 #[derive(Default)]
 pub struct PendingOpenFiles {
@@ -467,6 +485,45 @@ mod tests {
         ];
         let filtered = filter_open_paths(args, Some(dir.path()));
         assert_eq!(filtered, vec![audio.to_string_lossy().to_string()]);
+    }
+
+    #[test]
+    fn audio_format_capabilities_follow_build_feature() {
+        let response = get_audio_format_capabilities();
+        assert!(response.success);
+        let data = response.data.expect("capabilities payload");
+        assert_eq!(data.pro_formats, cfg!(feature = "pro-formats"));
+        assert!(data.supported_extensions.iter().any(|ext| ext == "oga"));
+        for ext in ["wma", "wv", "tta"] {
+            assert_eq!(
+                data.supported_extensions.iter().any(|item| item == ext),
+                cfg!(feature = "pro-formats"),
+                "{ext} capability should follow pro-formats feature"
+            );
+        }
+        assert!(!data.supported_extensions.iter().any(|ext| ext == "ape"));
+    }
+
+    #[test]
+    fn filter_open_paths_feature_gates_pro_playback_formats() {
+        let test_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("open-path-tests");
+        std::fs::create_dir_all(&test_root).unwrap();
+        let dir = tempfile::Builder::new().tempdir_in(&test_root).unwrap();
+        let mut args = Vec::new();
+        for name in ["song.wma", "song.wv", "song.tta"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"x").unwrap();
+            args.push(path.to_string_lossy().to_string());
+        }
+
+        let filtered = filter_open_paths(args, Some(dir.path()));
+        if cfg!(feature = "pro-formats") {
+            assert_eq!(filtered.len(), 3);
+        } else {
+            assert!(filtered.is_empty());
+        }
     }
 
     #[test]

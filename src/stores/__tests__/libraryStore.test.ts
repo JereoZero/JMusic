@@ -103,6 +103,56 @@ describe('libraryStore', () => {
       expect(useLibraryStore.getState().hiddenPathsLoaded).toBe(false)
     })
 
+    it('初始 supportedFormats 使用支持 OGA/Opus/NCM 的标准兜底集合', async () => {
+      const { useLibraryStore } = await import('../libraryStore')
+      const supported = useLibraryStore.getState().supportedFormats
+
+      expect(supported.has('oga')).toBe(true)
+      expect(supported.has('opus')).toBe(true)
+      expect(supported.has('ncm')).toBe(true)
+      expect(supported.has('wma')).toBe(false)
+    })
+
+    it('fetchSupportedFormats 同步后端能力并规范化扩展名', async () => {
+      const { invoke } = await import('@tauri-apps/api/core')
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === 'get_audio_format_capabilities') {
+          return {
+            success: true,
+            data: {
+              supported_extensions: ['mp3', 'oga', '.WMA', 'wv', 'tta', 'mp3', ''],
+              pro_formats: true,
+            },
+          } as never
+        }
+        return { success: true, data: null } as never
+      })
+      const { useLibraryStore } = await import('../libraryStore')
+
+      await useLibraryStore.getState().fetchSupportedFormats()
+
+      const supported = useLibraryStore.getState().supportedFormats
+      expect(supported.has('wma')).toBe(true)
+      expect(supported.has('wv')).toBe(true)
+      expect(supported.has('tta')).toBe(true)
+      expect(supported.has('oga')).toBe(true)
+      expect(supported.has('')).toBe(false)
+    })
+
+    it('能力查询失败时保留静态兜底集合且不弹错', async () => {
+      const { invoke } = await import('@tauri-apps/api/core')
+      vi.mocked(invoke).mockRejectedValueOnce(new Error('ipc down'))
+      const { useLibraryStore } = await import('../libraryStore')
+
+      await useLibraryStore.getState().fetchSupportedFormats()
+
+      const supported = useLibraryStore.getState().supportedFormats
+      expect(supported.has('mp3')).toBe(true)
+      expect(supported.has('oga')).toBe(true)
+      expect(supported.has('wma')).toBe(false)
+      expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
+    })
+
     it('应该能够设置 isLoading', async () => {
       const { useLibraryStore } = await import('../libraryStore')
 

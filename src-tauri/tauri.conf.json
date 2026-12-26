@@ -58,8 +58,13 @@
           "wav",
           "m4a",
           "aac",
+          "alac",
           "ogg",
+          "oga",
           "opus",
+          "aif",
+          "aiff",
+          "caf",
           "dff",
           "dsf"
         ],

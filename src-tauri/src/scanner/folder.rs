@@ -22,7 +22,7 @@
 
 use crate::constants::{
     is_encrypted_extension, is_library_audio_extension, ENCRYPTED_AUDIO_EXTENSIONS, MAX_SCAN_DEPTH,
-    UNSUPPORTED_AUDIO_EXTENSIONS,
+    UNSUPPORTED_AUDIO_EXTENSIONS, UNSUPPORTED_PLACEHOLDER_ALBUM, UNSUPPORTED_PLACEHOLDER_ARTIST,
 };
 use crate::database::Song;
 use crate::metadata::MetadataExtractor;
@@ -607,7 +607,9 @@ impl FolderScanner {
     }
 
     pub(crate) fn is_unsupported_format(ext: &str) -> bool {
-        UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext)
+        let ext_lower = ext.to_lowercase();
+        let ext = ext_lower.as_str();
+        (UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext) && !is_library_audio_extension(ext))
             || ENCRYPTED_AUDIO_EXTENSIONS.contains(&ext)
             || matches!(ext, "kgm" | "mgg" | "vpr" | "kwm")
     }
@@ -654,8 +656,8 @@ impl FolderScanner {
         let song = Song {
             id: Uuid::new_v4().to_string(),
             title: format!("{} [{}]", filename, format_note),
-            artist: "无法播放".to_string(),
-            album: "不支持的格式".to_string(),
+            artist: UNSUPPORTED_PLACEHOLDER_ARTIST.to_string(),
+            album: UNSUPPORTED_PLACEHOLDER_ALBUM.to_string(),
             album_artist: None,
             duration: 0.0,
             path: path_str,

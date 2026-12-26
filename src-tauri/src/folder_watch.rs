@@ -487,7 +487,9 @@ pub fn compute_folder_fingerprint(primary: &Path, secondary_targets: &[PathBuf])
                 continue;
             }
             entry.path().hash(&mut hasher);
-            if let Ok(meta) = entry.metadata() {
+            // walkdir 在 Windows 上返回枚举目录时的缓存元数据，刚创建/写入子项后
+            // 目录 mtime 可能仍是旧值；直接 stat 路径取最新状态（不跟随符号链接）。
+            if let Ok(meta) = std::fs::symlink_metadata(entry.path()) {
                 if let Ok(modified) = meta.modified() {
                     modified
                         .duration_since(UNIX_EPOCH)

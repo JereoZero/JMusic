@@ -390,28 +390,52 @@ mod tests {
         );
     }
 
-    #[test]
-    fn decoder_spawns_reads_pcm_and_seeks() {
+    fn assert_fixture_decodes_and_seeks(name: &str, expected_rate: u32) {
         let Some(ffmpeg) = require_ffmpeg() else {
             return;
         };
-        let path = fixture_path("wma.wma");
-        let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg).expect("open wma");
-        assert_eq!(decoder.sample_rate(), 22_050);
-        assert!(decoder.num_frames() > 0);
+        let path = fixture_path(name);
+        let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg)
+            .unwrap_or_else(|e| panic!("open {name}: {e}"));
+        assert_eq!(decoder.sample_rate(), expected_rate, "fixture {name}");
+        assert!(decoder.num_frames() > 0, "fixture {name}");
 
-        let frames = decoder.decode().expect("decode first chunk");
-        assert!(!frames.is_empty());
+        let frames = decoder
+            .decode()
+            .unwrap_or_else(|e| panic!("decode {name}: {e}"));
+        assert!(!frames.is_empty(), "fixture {name}");
         let peak = frames
             .iter()
             .map(|frame| frame.left.abs().max(frame.right.abs()))
             .fold(0.0f32, f32::max);
-        assert!(peak > 0.001, "decoded silent PCM (peak {peak})");
+        assert!(
+            peak > 0.001,
+            "fixture {name} decoded silent PCM (peak {peak})"
+        );
 
         let target = decoder.num_frames() / 2;
-        let actual = decoder.seek(target).expect("seek");
-        assert_eq!(actual, target);
-        let frames_after_seek = decoder.decode().expect("decode after seek");
-        assert!(!frames_after_seek.is_empty());
+        let actual = decoder
+            .seek(target)
+            .unwrap_or_else(|e| panic!("seek {name}: {e}"));
+        assert_eq!(actual, target, "fixture {name}");
+        let frames_after_seek = decoder
+            .decode()
+            .unwrap_or_else(|e| panic!("decode after seek {name}: {e}"));
+        assert!(!frames_after_seek.is_empty(), "fixture {name}");
+    }
+
+    #[test]
+    fn decoder_spawns_reads_pcm_and_seeks() {
+        assert_fixture_decodes_and_seeks("wma.wma", 22_050);
+    }
+
+    #[test]
+    fn decoder_handles_wavpack_fixture() {
+        assert_fixture_decodes_and_seeks("pcm.wv", 22_050);
+    }
+
+    #[test]
+    fn decoder_handles_tta_fixture() {
+        assert_fixture_decodes_and_seeks("pcm.tta", 22_050);
     }
 }
