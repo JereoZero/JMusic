@@ -356,13 +356,11 @@ html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
   box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.85);
 }
 
-/* 歌词样式2：英文 / 数字用系统圆体（SF Pro Rounded），中文由随应用打包的站酷快乐体（圆润海报体）接管；
-   ZCOOL KuaiLe 只有 400 字重，允许合成加粗以匹配 600 的英文观感 */
+/* 歌词样式2：高亮当前句与普通歌词行统一使用应用默认字体（继承 body；
+   Windows 下由 html.platform-windows body 的 Segoe UI + 微软雅黑覆盖） */
 .lyrics-fx-hero {
-  font-family:
-    ui-rounded, 'SF Pro Rounded', 'JLocal Rounded CJK', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: inherit;
   font-weight: 600;
-  font-synthesis: weight;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -370,12 +368,6 @@ html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
 .lyrics-fx-hero .lyrics-fx-main {
   font-family: inherit;
   font-weight: inherit;
-}
-/* Windows 端歌词样式2：不使用圆体 / 站酷快乐体，改用与界面一致的基础系统无衬线字体，
-   避免微软雅黑回退到随包展示字体显得怪异；macOS 样式2 保持上面的圆体字族不变。 */
-html.platform-windows .lyrics-fx-hero {
-  font-family:
-    'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
 }
 
 /* 歌词样式4：左上 / 右下平面几何装饰，填补大色块留白 */
