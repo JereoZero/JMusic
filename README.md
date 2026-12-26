@@ -334,6 +334,12 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.2 (2026-12-26)
+- Now Playing button: the left icon switches to the animated playing bars while playing; paused and disabled states keep the locate icon, and the trailing animation bars were removed so the button size no longer changes
+- Conversion cache now keys by output profile and tool fingerprint with exact expected-extension matching, preventing stale cross-format cache reuse
+- New 5th theme "Mac Liquid Glass (Beta)": background material and control glass switches are independent; developer mode is a pure visibility gate with a new advanced-switch lock (default unlocked)
+- Version bumped to 1.8.2; no desktop build or Windows build performed
+
 ### v1.8.1 (2026-12-26)
 - Settings → Debug: merged Logs and Operation Log into a unified Logs & Diagnostics panel with a single timeline, source/level filters and error highlighting; clearing now also truncates persisted log files; operation logs are structured with unified copy/export
 - Library refresh now invalidates cover and color caches per path, prevents stale in-flight results from overwriting, and preserves unaffected covers and colors across refresh, delete, and path relocation
