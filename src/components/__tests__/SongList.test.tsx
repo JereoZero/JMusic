@@ -403,6 +403,13 @@ describe('SongList 正在播放定位与表头提示', () => {
     // 定位后请求滚动，并给目标行加上脉冲高亮
     expect(Element.prototype.scrollTo).toHaveBeenCalled()
     expect(container.querySelector('.song-locate-pulse')).not.toBeNull()
+    expect(container.querySelector('.song-locate-pulse-alt')).not.toBeNull()
+    // 连续定位同一首歌时切换高亮动画变体，确保脉冲能再次触发
+    act(() => {
+      expect(ref.current?.scrollToPath('/music/song-1.mp3')).toBe(true)
+    })
+    expect(container.querySelector('.song-locate-pulse')).not.toBeNull()
+    expect(container.querySelector('.song-locate-pulse-alt')).toBeNull()
   })
 
   it('点击表头最右侧时长图标可触发时长排序，且不再显示更多排序栏', () => {

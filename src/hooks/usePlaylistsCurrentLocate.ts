@@ -6,6 +6,7 @@ import { usePlayQueueStore } from '../stores/playQueueStore'
 import type { VirtualCoverGridHandle } from '../components/VirtualCoverGrid'
 import { handleError } from '../utils/errorHandler'
 import { LOCATE_CURRENT_EVENT } from './index'
+import { APP_CONFIG } from '../config'
 import type { PlaylistSummary, Song } from '../types'
 
 interface UsePlaylistsCurrentLocateOptions {
@@ -41,6 +42,8 @@ export function usePlaylistsCurrentLocate({
   onOpenPlaylist,
 }: UsePlaylistsCurrentLocateOptions) {
   const [locatedPlaylistId, setLocatedPlaylistId] = useState<string | null>(null)
+  // 递增序号让连续点击同一歌单卡片也能重启高亮动画
+  const [locatePulseSeq, setLocatePulseSeq] = useState(0)
   const [locateRequest, setLocateRequest] = useState<{ seq: number; path: string } | null>(null)
   const locateRequestSeqRef = useRef(0)
   const [playingPlaylistIds, setPlayingPlaylistIds] = useState<string[]>([])
@@ -107,8 +110,12 @@ export function usePlaylistsCurrentLocate({
         return
       }
       setLocatedPlaylistId(target.id)
+      setLocatePulseSeq((seq) => seq + 1)
       if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
-      locateTimerRef.current = setTimeout(() => setLocatedPlaylistId(null), 1600)
+      locateTimerRef.current = setTimeout(
+        () => setLocatedPlaylistId(null),
+        APP_CONFIG.ui.locateHighlightMs
+      )
       gridRef.current?.scrollToKey(target.id, { align: 'center', behavior: 'smooth' })
     } catch (error) {
       handleError(error, '定位正在播放歌单')
@@ -153,6 +160,7 @@ export function usePlaylistsCurrentLocate({
 
   return {
     locatedPlaylistId,
+    locatePulseSeq,
     locateRequest,
     requestLocateCurrentSong,
     handleLocateHandled,

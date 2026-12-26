@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { VirtualCoverGridHandle } from '../components/VirtualCoverGrid'
 import { LOCATE_CURRENT_EVENT } from './index'
+import { APP_CONFIG } from '../config'
 import { songBelongsToArtist } from '../utils/artists'
 import type { useAlbumsBrowse } from './useAlbumsBrowse'
 
@@ -31,6 +32,8 @@ export function useAlbumsLocate(browse: ReturnType<typeof useAlbumsBrowse>) {
 
   const gridRef = useRef<VirtualCoverGridHandle>(null)
   const [locatedKey, setLocatedKey] = useState<string | null>(null)
+  // 递增序号让连续点击同一张专辑 / 歌手卡片也能重启高亮动画
+  const [locatePulseSeq, setLocatePulseSeq] = useState(0)
   const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -51,8 +54,9 @@ export function useAlbumsLocate(browse: ReturnType<typeof useAlbumsBrowse>) {
     const found = gridRef.current?.scrollToKey(key, { align: 'center', behavior: 'smooth' })
     if (!found) return false
     setLocatedKey(key)
+    setLocatePulseSeq((seq) => seq + 1)
     if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
-    locateTimerRef.current = setTimeout(() => setLocatedKey(null), 1600)
+    locateTimerRef.current = setTimeout(() => setLocatedKey(null), APP_CONFIG.ui.locateHighlightMs)
     return true
   }, [])
 
@@ -155,6 +159,7 @@ export function useAlbumsLocate(browse: ReturnType<typeof useAlbumsBrowse>) {
   return {
     gridRef,
     locatedKey,
+    locatePulseSeq,
     handleLocateHandled,
     scrollToGridEntity,
     handleLocateCurrent,

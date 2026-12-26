@@ -42,6 +42,8 @@ export interface SongItemProps {
   isSelected?: boolean
   /** 刚通过「正在播放」定位到这一行：短暂脉冲高亮 */
   isLocateTarget?: boolean
+  /** 高亮动画变体：连续定位同一行时在 A/B 动画间切换以重启脉冲 */
+  locatePulseAlt?: boolean
   /** 播放次数（仅本地音乐列表传入并显示；未传时不渲染这一列） */
   playCount?: number
   /** 多选模式：整行点击 = 勾选/取消勾选，行首显示复选框 */
@@ -71,6 +73,7 @@ const SongItem = memo(function SongItem({
   isHidden,
   isSelected = false,
   isLocateTarget = false,
+  locatePulseAlt = false,
   playCount,
   selectionMode = false,
   onToggleSelect,
@@ -164,7 +167,7 @@ const SongItem = memo(function SongItem({
         'song-item m3-state group grid items-center mx-2 rounded-[16px]',
         'cursor-pointer',
         isCurrent && 'bg-white/[0.06]',
-        isLocateTarget && 'song-locate-pulse',
+        isLocateTarget && cn('song-locate-pulse', locatePulseAlt && 'song-locate-pulse-alt'),
         isActive && !isSelected && 'ring-1 ring-inset ring-white/15',
         !isPlayable && 'opacity-50'
       )}

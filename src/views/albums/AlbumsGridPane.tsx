@@ -35,6 +35,7 @@ interface AlbumsGridPaneProps {
   onClearArtistFilter: () => void
   gridRef: RefObject<VirtualCoverGridHandle | null>
   locatedKey: string | null
+  locatePulseSeq: number
   customCoverSongOf: (artist: Artist) => string | undefined
   currentAlbumKey: string | null
   currentArtistKeys: string[]
@@ -72,6 +73,7 @@ export function AlbumsGridPane({
   onClearArtistFilter,
   gridRef,
   locatedKey,
+  locatePulseSeq,
   customCoverSongOf,
   currentAlbumKey,
   currentArtistKeys,
@@ -218,6 +220,7 @@ export function AlbumsGridPane({
                 <CoverCard
                   locateKey={artist.key}
                   isLocateTarget={locatedKey === artist.key}
+                  locatePulseAlt={locatePulseSeq % 2 === 1}
                   title={artist.name}
                   subtitle={`${artist.songs.length} 首 · ${artist.albumCount} 张专辑`}
                   ariaLabel={`查看歌手 ${artist.name} 的全部歌曲`}
@@ -264,6 +267,7 @@ export function AlbumsGridPane({
               <CoverCard
                 locateKey={album.key}
                 isLocateTarget={locatedKey === album.key}
+                locatePulseAlt={locatePulseSeq % 2 === 1}
                 title={album.name}
                 subtitle={`${album.artist} · ${album.songs.length} 首`}
                 ariaLabel={`查看专辑 ${album.name}（${album.artist}）`}

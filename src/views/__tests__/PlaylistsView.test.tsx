@@ -739,7 +739,26 @@ describe('PlaylistsView 正在播放定位歌单', () => {
     await waitFor(() =>
       expect(document.querySelector('[data-playlist-id="p1"].song-locate-pulse')).not.toBeNull()
     )
+    expect(screen.getByText('通勤').parentElement).toHaveClass('px-2', 'pb-1.5')
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+  })
+
+  it('连续点击「正在播放」同一歌单，每次都会重启高亮动画变体', async () => {
+    usePlayerStore.setState({ currentSong: S1, isPlaying: true })
+    mockApi.getPlaylistsForSong.mockResolvedValue(['p1'])
+    render(<PlaylistsView />)
+    await waitFor(() => expect(screen.getByText('通勤')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '正在播放' }))
+    await waitFor(() => {
+      const card = document.querySelector('[data-playlist-id="p1"]')
+      expect(card).toHaveClass('song-locate-pulse', 'song-locate-pulse-alt')
+    })
+    fireEvent.click(screen.getByRole('button', { name: '正在播放' }))
+    await waitFor(() => {
+      const card = document.querySelector('[data-playlist-id="p1"]')
+      expect(card).toHaveClass('song-locate-pulse')
+      expect(card).not.toHaveClass('song-locate-pulse-alt')
+    })
   })
 
   it('当前歌曲不在任何歌单时不滚动', async () => {

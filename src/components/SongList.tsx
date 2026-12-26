@@ -207,7 +207,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     virtualizer,
     itemHeight: songItemHeight,
   })
-  const { locatedPath, scrollToIndex, scrollToPath } = scroll
+  const { locatedPath, locatePulseSeq, scrollToIndex, scrollToPath } = scroll
 
   useImperativeHandle(ref, () => ({ scrollToPath, scrollToIndex }), [scrollToPath, scrollToIndex])
 
@@ -384,6 +384,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
                   isHidden={isHidden}
                   isSelected={isSelected}
                   isLocateTarget={locatedPath === song.path}
+                  locatePulseAlt={locatePulseSeq % 2 === 1}
                   playCount={
                     columnConfig.showPlayCount ? (playCounts?.get(song.path) ?? 0) : undefined
                   }

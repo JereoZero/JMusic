@@ -28,6 +28,8 @@ interface CoverCardProps {
   locateKey?: string
   /** 被「正在播放」定位后短暂高亮 */
   isLocateTarget?: boolean
+  /** 高亮动画变体：连续定位同一卡片时在 A/B 动画间切换以重启脉冲 */
+  locatePulseAlt?: boolean
   onOpen: () => void
 }
 
@@ -47,13 +49,17 @@ const CoverCard = memo(function CoverCard({
   primaryColor,
   locateKey,
   isLocateTarget = false,
+  locatePulseAlt = false,
   onOpen,
 }: CoverCardProps) {
   const shapeClass = round ? 'rounded-full' : 'rounded-[16px]'
 
   return (
     <div
-      className={cn('group relative rounded-[18px]', isLocateTarget && 'song-locate-pulse')}
+      className={cn(
+        'group relative rounded-[18px]',
+        isLocateTarget && cn('song-locate-pulse', locatePulseAlt && 'song-locate-pulse-alt')
+      )}
       data-entity-key={locateKey}
       data-context-hint={onContextMenu ? 'true' : undefined}
       onContextMenu={onContextMenu}
@@ -103,7 +109,7 @@ const CoverCard = memo(function CoverCard({
         )}
       </div>
 
-      <div className={cn('mt-2.5', round && 'text-center')}>
+      <div className={cn('mt-2.5 px-2 pb-1.5', round && 'text-center')}>
         <p
           className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words min-h-[36px]"
           title={title}

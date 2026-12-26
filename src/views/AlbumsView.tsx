@@ -106,6 +106,7 @@ export default function AlbumsView() {
       onClearArtistFilter={() => browse.setArtistAlbumFilterKey(null)}
       gridRef={locate.gridRef}
       locatedKey={locate.locatedKey}
+      locatePulseSeq={locate.locatePulseSeq}
       customCoverSongOf={browse.customCoverSongOf}
       currentAlbumKey={browse.currentAlbumKey}
       currentArtistKeys={browse.currentArtistKeys}

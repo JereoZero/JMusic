@@ -685,6 +685,10 @@ describe('AlbumsView 正在播放定位', () => {
     const pulsing = document.querySelector('[data-entity-key].song-locate-pulse')
     expect(pulsing).not.toBeNull()
     expect(pulsing).toHaveTextContent('周杰伦')
+    expect(pulsing).toHaveClass('song-locate-pulse-alt')
+    fireEvent.click(screen.getByRole('button', { name: '正在播放' }))
+    expect(pulsing).toHaveClass('song-locate-pulse')
+    expect(pulsing).not.toHaveClass('song-locate-pulse-alt')
   })
 
   it('专辑浏览时点击「正在播放」滚动到当前歌曲所属专辑卡片', () => {

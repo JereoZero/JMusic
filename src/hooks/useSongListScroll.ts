@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import type { Song } from '../types'
 import type { ReactVirtualizer } from '@tanstack/react-virtual'
 import { animateElasticScroll } from '../utils/elasticScroll'
+import { APP_CONFIG } from '../config'
 
 export interface SongListLocateOptions {
   align?: 'start' | 'center' | 'end' | 'auto'
@@ -27,6 +28,8 @@ export function useSongListScroll({
 }: UseSongListScrollOptions) {
   // 点击「正在播放」定位后短暂高亮目标行，给用户明确落点反馈
   const [locatedPath, setLocatedPath] = useState<string | null>(null)
+  // 递增序号驱动高亮类名在 A/B 两套动画间切换：重复点击同一首歌也能重播脉冲
+  const [locatePulseSeq, setLocatePulseSeq] = useState(0)
   const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // 列表重新挂载时回到顶部，避免 WebView 恢复上一次滚动位置造成「自动锁定当前歌曲」的错觉
@@ -81,7 +84,11 @@ export function useSongListScroll({
         const path = songsRef.current[index]?.path ?? null
         if (locateTimerRef.current) clearTimeout(locateTimerRef.current)
         setLocatedPath(path)
-        locateTimerRef.current = setTimeout(() => setLocatedPath(null), 1600)
+        setLocatePulseSeq((seq) => seq + 1)
+        locateTimerRef.current = setTimeout(
+          () => setLocatedPath(null),
+          APP_CONFIG.ui.locateHighlightMs
+        )
       }
       return true
     },
@@ -102,5 +109,5 @@ export function useSongListScroll({
     if (el) el.scrollTop = 0
   }, [scrollerRef])
 
-  return { locatedPath, scrollToIndex, scrollToPath, resetScroll }
+  return { locatedPath, locatePulseSeq, scrollToIndex, scrollToPath, resetScroll }
 }

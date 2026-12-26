@@ -1,5 +1,5 @@
 export const APP_CONFIG = {
-  version: '1.10.2.4',
+  version: '1.10.2.5',
   repository: 'https://github.com/JereoZero/JMusic',
   releasesUrl: 'https://github.com/JereoZero/JMusic/releases',
 
@@ -18,6 +18,8 @@ export const APP_CONFIG = {
     historyFetchLimit: 100,
     songItemHeight: 64,
     virtualizerOverscan: 8,
+    /** 「正在播放」定位高亮持续时长（需略长于 CSS 定位动画） */
+    locateHighlightMs: 2400,
   },
 
   theme: {

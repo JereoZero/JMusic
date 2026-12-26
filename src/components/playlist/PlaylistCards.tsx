@@ -8,6 +8,8 @@ import { PlaylistCoverArt } from './PlaylistCovers'
 interface PlaylistCardProps {
   playlist: PlaylistSummary
   isLocateTarget?: boolean
+  /** 高亮动画变体：连续定位同一卡片时在 A/B 动画间切换以重启脉冲 */
+  locatePulseAlt?: boolean
   preload?: boolean
   onOpen: (playlist: PlaylistSummary) => void
   onContextMenu: (playlist: PlaylistSummary, x: number, y: number) => void
@@ -22,6 +24,7 @@ interface PlaylistCardProps {
 const PlaylistCard = memo(function PlaylistCard({
   playlist,
   isLocateTarget = false,
+  locatePulseAlt = false,
   preload = false,
   onOpen,
   onContextMenu,
@@ -36,7 +39,7 @@ const PlaylistCard = memo(function PlaylistCard({
         'group relative rounded-[16px] transition-[opacity,transform] duration-150 ease-out',
         reorderEnabled && 'touch-none',
         (dragActive || isPlaceholder) && 'pointer-events-none',
-        isLocateTarget && 'song-locate-pulse'
+        isLocateTarget && cn('song-locate-pulse', locatePulseAlt && 'song-locate-pulse-alt')
       )}
       data-playlist-id={playlist.id}
       data-playlist-dragging={isPlaceholder ? 'true' : undefined}
@@ -71,7 +74,7 @@ const PlaylistCard = memo(function PlaylistCard({
         )}
       </div>
 
-      <div className={cn('mt-2.5', isPlaceholder && 'opacity-0')}>
+      <div className={cn('mt-2.5 px-2 pb-1.5', isPlaceholder && 'opacity-0')}>
         <p
           className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words min-h-[36px]"
           title={playlist.name}

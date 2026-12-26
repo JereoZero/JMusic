@@ -83,6 +83,7 @@ export default function PlaylistsView() {
 
   const {
     locatedPlaylistId,
+    locatePulseSeq,
     locateRequest,
     handleLocateHandled,
     playingPlaylistKeys,
@@ -305,6 +306,7 @@ export default function PlaylistsView() {
               <PlaylistCard
                 playlist={playlist}
                 isLocateTarget={locatedPlaylistId === playlist.id}
+                locatePulseAlt={locatePulseSeq % 2 === 1}
                 preload={preload}
                 onOpen={openPlaylist}
                 onContextMenu={handleCardContextMenu}
