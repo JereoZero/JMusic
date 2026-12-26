@@ -472,8 +472,11 @@ pub fn compute_folder_fingerprint(primary: &Path, secondary_targets: &[PathBuf])
         }
         // 不跟随符号链接：主目录下的副文件夹链接指向 secondary_targets，
         // 后者会被单独遍历，避免同一批目录被计算两次。
+        // walkdir 3 默认不限制打开目录句柄数；macOS 默认 256 fd 软限制下，
+        // 极深目录可能触发 EMFILE，限制同时打开的目录层级上限。
         let walker = WalkDir::new(&root)
             .follow_links(false)
+            .max_open(32)
             .into_iter()
             .filter_entry(|entry| {
                 !(entry.file_type().is_dir()

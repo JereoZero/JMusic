@@ -44,6 +44,12 @@ const WALK_EMIT_INTERVAL: usize = 200;
 const METADATA_EMIT_INTERVAL: usize = 50;
 /// NCM 内嵌封面上限（20 MB），与普通音频嵌入封面保持一致。
 const MAX_NCM_COVER_BYTES: usize = 20 * 1024 * 1024;
+/// 单次遍历允许同时保持打开的目录句柄上限。
+///
+/// walkdir 3 默认不限制（跟随符号链接时每层最多占 2 个 fd）；macOS 默认
+/// 256 fd 软限制下，极深目录可能触发 EMFILE。超出后 walkdir 会缓冲目录项
+/// 并改用完整路径继续遍历，不影响正常音乐目录。
+const WALK_MAX_OPEN: usize = 32;
 
 /// 增量扫描跳过判定（#230 策略）：仅当 `mtime` 与 `size` 都已知且完全一致时跳过。
 ///
@@ -181,6 +187,7 @@ impl FolderScanner {
         for entry in WalkDir::new(folder_path)
             .follow_links(true)
             .max_depth(MAX_SCAN_DEPTH)
+            .max_open(WALK_MAX_OPEN)
             .into_iter()
             .filter_entry(|e| {
                 // depth 0 是扫描根自身，必须无条件放行：

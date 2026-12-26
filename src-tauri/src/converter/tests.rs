@@ -1472,3 +1472,20 @@ async fn conversion_gc_cleans_manifest_orphan_even_when_other_tool_missing() {
         "无法归类的旧目录在 um 缺失时仍保守保留"
     );
 }
+
+#[test]
+fn collect_audio_files_keeps_deep_tree_beyond_max_open_limit() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let mut deep = tmp.path().to_path_buf();
+    // 40 层、follow_links(true) 需要约 80 个目录句柄，超过 max_open(32) 的快速路径上限；
+    // walkdir 3 应缓冲目录项后继续遍历，不能因句柄上限漏掉最深处的文件。
+    for i in 0..40 {
+        deep.push(format!("d{i}"));
+        fs::create_dir(&deep).unwrap();
+    }
+    let deep_audio = deep.join("deep.mp3");
+    fs::write(&deep_audio, b"").unwrap();
+
+    let files = collect_audio_files_matching(tmp.path().to_str().unwrap(), |ext| ext == "mp3");
+    assert_eq!(files, vec![deep_audio]);
+}

@@ -33,6 +33,7 @@ pub fn folder_contains_audio(folder: &std::path::Path) -> bool {
     for entry in WalkDir::new(folder)
         .max_depth(AUDIO_SEARCH_MAX_DEPTH)
         .follow_links(false)
+        .max_open(32)
         .into_iter()
         .filter_entry(|e| {
             if e.depth() == 0 {
