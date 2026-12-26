@@ -29,6 +29,7 @@ export const APP_CONFIG = {
   },
 
   theme: {
-    iconInactive: '#71717a',
+    // 未激活图标：比原 #71717a 更亮一档（zinc-400），避免底栏爱心等图标显得过灰
+    iconInactive: '#a1a1aa',
   },
 } as const

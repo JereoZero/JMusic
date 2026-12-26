@@ -216,9 +216,45 @@ pub fn show_interface(app: &AppHandle) {
     show_main_window_force(app);
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MinimizeTarget {
+    NativeMini,
+    MainWindow,
+}
+
+fn minimize_target(mode: u8) -> MinimizeTarget {
+    if mode == INTERFACE_NATIVE_MINI {
+        MinimizeTarget::NativeMini
+    } else {
+        MinimizeTarget::MainWindow
+    }
+}
+
 pub fn minimize_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.minimize();
+    }
+}
+
+/// 「最小化」：与「显示界面」对称，按当前界面模式操作当前界面而不是固定最小化隐藏的主窗口。
+/// - 原生 Mini：最小化 SwiftUI NSPanel；
+/// - 其他模式：最小化主窗口。
+pub fn minimize_interface(app: &AppHandle) {
+    match minimize_target(INTERFACE_MODE.load(Ordering::SeqCst)) {
+        MinimizeTarget::NativeMini => {
+            let app_for_fallback = app.clone();
+            if let Err(err) = app.run_on_main_thread(move || {
+                if crate::native_mini::minimize_sync() {
+                    tracing::info!("最小化：最小化原生 Mini");
+                } else {
+                    tracing::warn!("最小化：原生 Mini 面板尚未创建，回退最小化主窗口");
+                    minimize_main_window(&app_for_fallback);
+                }
+            }) {
+                tracing::warn!("最小化：调度原生 Mini 最小化失败: {err}");
+            }
+        }
+        MinimizeTarget::MainWindow => minimize_main_window(app),
     }
 }
 
@@ -301,7 +337,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray-show" => show_interface(app),
-            "tray-minimize" => minimize_main_window(app),
+            "tray-minimize" => minimize_interface(app),
             "tray-hide" => hide_main_window(app),
             "tray-toggle" => emit_action(app, "toggle"),
             "tray-previous" => emit_action(app, "previous"),
@@ -407,6 +443,26 @@ mod tests {
         assert_eq!(
             super::normalize_interface_mode("unknown", false),
             super::INTERFACE_MAIN
+        );
+    }
+
+    #[test]
+    fn minimize_target_routes_native_mini_only_when_native_mode() {
+        assert_eq!(
+            super::minimize_target(super::INTERFACE_NATIVE_MINI),
+            super::MinimizeTarget::NativeMini
+        );
+        assert_eq!(
+            super::minimize_target(super::INTERFACE_MAIN),
+            super::MinimizeTarget::MainWindow
+        );
+        assert_eq!(
+            super::minimize_target(super::INTERFACE_MINI),
+            super::MinimizeTarget::MainWindow
+        );
+        assert_eq!(
+            super::minimize_target(super::INTERFACE_LYRICS),
+            super::MinimizeTarget::MainWindow
         );
     }
 

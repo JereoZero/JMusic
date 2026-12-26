@@ -213,7 +213,7 @@ unsafe extern "C-unwind" fn minimize_main_window_action(
     _sender: *mut AnyObject,
 ) {
     if let Some(app) = APP_HANDLE.get() {
-        crate::tray::minimize_main_window(app);
+        crate::tray::minimize_interface(app);
     }
 }
 unsafe extern "C-unwind" fn toggle_playback_action(

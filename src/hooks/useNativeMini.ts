@@ -95,8 +95,11 @@ interface NativeMiniBridgeOptions {
 
 async function restoreMainWindow(): Promise<void> {
   const win = getCurrentWindow()
+  // 并行发起 show / unminimize，减少 Mini → 正常切换的串行 IPC 延迟；
+  // 若进入原生 Mini 前主窗口被最小化，unminimize 仍可保证它不停留在 Dock。
+  const unminimize = win.unminimize().catch(() => {})
   try {
-    await win.show()
+    await Promise.all([win.show(), unminimize])
     await win.setFocus()
   } catch (err) {
     const message = errorMessage(err)
@@ -218,11 +221,23 @@ export function useNativeMiniBridge({
   const mainHiddenRef = useRef(false)
   const showRequestSeqRef = useRef(0)
   const failureReportedRef = useRef(false)
+  const disposedRef = useRef(false)
+
+  // 从原生面板返回主界面时立即发起主窗口恢复，不等待隐藏 WebView 里的 React 过渡 effect；
+  // 原生面板自身负责淡出，主窗口在其下方直接出现。
+  const exitToMainRef = useRef<() => void>(() => {})
+  exitToMainRef.current = () => {
+    if (mainHiddenRef.current) {
+      mainHiddenRef.current = false
+      void restoreMainWindow()
+    }
+    onExitRef.current()
+  }
 
   // 失败回退统一入口：落持久日志、收起原生面板、恢复主窗口、通知上层切回 React Mini
   const failRef = useRef<(stage: string, err: unknown) => void>(() => {})
   failRef.current = (stage: string, err: unknown) => {
-    if (failureReportedRef.current) return
+    if (failureReportedRef.current || disposedRef.current) return
     failureReportedRef.current = true
     const message = errorMessage(err)
     reportFrontendLog('WARN', `native-mini ${stage}失败，回退 React Mini`, message)
@@ -259,7 +274,7 @@ export function useNativeMiniBridge({
           void Promise.resolve(player.playPrev()).catch((err) => reportActionFailure(action, err))
           break
         case 'exit':
-          onExitRef.current()
+          exitToMainRef.current()
           break
         case 'cycle_play_mode':
           try {
@@ -315,7 +330,7 @@ export function useNativeMiniBridge({
           void showMiniSongMenu(currentSongNow, {
             x,
             y,
-            onBackToMain: () => onExitRef.current(),
+            onBackToMain: () => exitToMainRef.current(),
             onMinimize: () => {
               void invokeRaw<boolean>('native_mini_minimize')
                 .then((ok) => {
@@ -328,7 +343,7 @@ export function useNativeMiniBridge({
               ? {
                   onCreatePlaylist: () => {
                     openAddSongsDialog([currentSongNow.path], anchorFromPoint(x, y), true)
-                    onExitRef.current()
+                    exitToMainRef.current()
                   },
                 }
               : {}),
@@ -383,8 +398,12 @@ export function useNativeMiniBridge({
         })
         if (!ok) throw new Error('SwiftUI Mini 显示未返回成功')
 
-        // show 过程中用户可能已经退出 mini，先检查再继续
-        if (seq !== showRequestSeqRef.current || !(enabledRef.current && visibleRef.current)) {
+        // show 过程中用户可能已经退出 mini 或卸载组件，先检查再继续
+        if (
+          disposedRef.current ||
+          seq !== showRequestSeqRef.current ||
+          !(enabledRef.current && visibleRef.current)
+        ) {
           await invokeRaw<boolean>('native_mini_hide').catch(() => {})
           return
         }
@@ -395,7 +414,11 @@ export function useNativeMiniBridge({
         })
         if (!updated) throw new Error('SwiftUI Mini 初始快照更新未返回成功')
 
-        if (seq !== showRequestSeqRef.current || !(enabledRef.current && visibleRef.current)) {
+        if (
+          disposedRef.current ||
+          seq !== showRequestSeqRef.current ||
+          !(enabledRef.current && visibleRef.current)
+        ) {
           await invokeRaw<boolean>('native_mini_hide').catch(() => {})
           return
         }
@@ -405,6 +428,12 @@ export function useNativeMiniBridge({
         if (!mainHiddenRef.current) {
           try {
             await getCurrentWindow().hide()
+            if (disposedRef.current) {
+              shownRef.current = false
+              await invokeRaw<boolean>('native_mini_hide').catch(() => {})
+              void restoreMainWindow()
+              return
+            }
             mainHiddenRef.current = true
             if (seq !== showRequestSeqRef.current || !(enabledRef.current && visibleRef.current)) {
               mainHiddenRef.current = false
@@ -417,7 +446,7 @@ export function useNativeMiniBridge({
           }
         }
       } catch (err) {
-        if (seq !== showRequestSeqRef.current) return
+        if (disposedRef.current || seq !== showRequestSeqRef.current) return
         failRef.current('显示', err)
       }
     })()
@@ -442,7 +471,9 @@ export function useNativeMiniBridge({
     let lastDuration = Number.NaN
 
     const pushProgress = (force: boolean) => {
-      if (cancelled || !shownRef.current || failureReportedRef.current) return
+      if (cancelled || disposedRef.current || !shownRef.current || failureReportedRef.current) {
+        return
+      }
       const state = usePlayerStore.getState()
       const position = Number.isFinite(state.currentTime) ? state.currentTime : 0
       const durationValue =
@@ -488,12 +519,19 @@ export function useNativeMiniBridge({
     }
   }, [enabled, visible])
 
-  // 应用卸载时清理已显示的原生面板
+  // 应用卸载时清理已显示的原生面板，并取消在途 show 的后续动作
   useEffect(() => {
+    disposedRef.current = false
     return () => {
+      disposedRef.current = true
+      showRequestSeqRef.current += 1
       if (shownRef.current) {
         shownRef.current = false
         hideNativePanel('unmount')
+      }
+      if (mainHiddenRef.current) {
+        mainHiddenRef.current = false
+        void restoreMainWindow()
       }
     }
   }, [])

@@ -261,12 +261,14 @@ describe('MiniPlayerView', () => {
       expect(screen.getByRole('button', { name: '顺序播放' })).toBeInTheDocument()
     })
 
-    it('随机播放 / 单曲循环开启时按钮显示对应模式并带激活底色', () => {
+    it('随机播放 / 单曲循环开启时显示鲜亮激活色，但不默认带背景圆；悬停才出现背景', () => {
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
       const { unmount } = render(<MiniPlayerView />)
       const shuffleBtn = screen.getByRole('button', { name: '随机播放' })
       expect(shuffleBtn.style.color).not.toBe('')
-      expect(shuffleBtn.style.backgroundColor).not.toBe('')
+      expect(shuffleBtn.style.backgroundColor).toBe('')
+      expect(shuffleBtn.className).not.toContain('bg-white/20')
+      expect(shuffleBtn.className).toContain('hover:bg-white/15')
 
       unmount()
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'loop' } })
@@ -347,14 +349,41 @@ describe('MiniPlayerView', () => {
       expect(toggleLike).toHaveBeenCalledWith('/music/1.mp3', true)
     })
 
-    it('已喜欢的歌曲显示「取消喜欢」且为按下态', () => {
+    it('已喜欢的歌曲显示「取消喜欢」且为按下态，不默认带背景圆', () => {
       useLibraryStore.setState({ likedPaths: new Set(['/music/1.mp3']) })
       render(<MiniPlayerView />)
 
-      expect(screen.getByRole('button', { name: '取消喜欢' })).toHaveAttribute(
-        'aria-pressed',
-        'true'
-      )
+      const likeBtn = screen.getByRole('button', { name: '取消喜欢' })
+      expect(likeBtn).toHaveAttribute('aria-pressed', 'true')
+      expect(likeBtn.className).not.toContain('bg-white/30')
+      expect(likeBtn.className).toContain('hover:bg-white/15')
+    })
+
+    it('右上角返回键与喜欢键同为 36px 圆角热区', () => {
+      render(<MiniPlayerView onExit={() => {}} />)
+      const exitBtn = screen.getByRole('button', { name: '返回正常模式' })
+      expect(exitBtn).toHaveClass('h-9')
+      expect(exitBtn).toHaveClass('w-9')
+    })
+
+    it('播放列表当前行的左侧播放图标与「播放中」都用白色，仅底色用主题色', () => {
+      const second = makeSong('2', '七里香', '周杰伦', '七里香', '/music/2.mp3')
+      usePlayQueueStore.setState({
+        queue: [SONG, second],
+        originalQueue: [SONG, second],
+        currentIndex: 0,
+      })
+      useMiniQueueStore.setState({ open: true })
+      const { container } = render(<MiniPlayerView />)
+
+      const activeLabel = screen.getByText('播放中')
+      expect(activeLabel).toHaveClass('text-white')
+      expect(activeLabel.style.color).toBe('')
+      const currentRow = container.querySelector('[data-queue-current="true"]') as HTMLElement
+      expect(currentRow.style.backgroundColor).not.toBe('')
+      const playIcon = currentRow.querySelector('svg') as SVGElement
+      expect(playIcon).toHaveClass('text-white')
+      expect(playIcon.style.color).toBe('')
     })
   })
 

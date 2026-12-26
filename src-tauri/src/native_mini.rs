@@ -56,6 +56,10 @@ mod platform {
         false
     }
 
+    pub fn minimize_sync() -> bool {
+        false
+    }
+
     pub async fn minimize(_app: AppHandle) -> Result<bool, String> {
         Ok(false)
     }
@@ -338,6 +342,14 @@ mod platform {
         }
     }
 
+    /// 当前主线程上下文中直接最小化已创建的原生 Mini 面板（托盘 / Dock 菜单同步调用）
+    pub fn minimize_sync() -> bool {
+        match LIB.get() {
+            Some(Ok(lib)) => unsafe { (lib.minimize)() == 1 },
+            _ => false,
+        }
+    }
+
     pub async fn progress(app: AppHandle, position: f64, duration: f64) -> Result<bool, String> {
         if !matches!(LIB.get(), Some(Ok(_))) {
             return Ok(false);
@@ -370,7 +382,9 @@ mod platform {
     }
 }
 
-pub use platform::{hide, init, minimize, present_sync, progress, show, status, update};
+pub use platform::{
+    hide, init, minimize, minimize_sync, present_sync, progress, show, status, update,
+};
 
 fn snapshot_summary(snapshot: &serde_json::Value) -> String {
     let field = |key: &str| {
@@ -503,5 +517,11 @@ mod tests {
         assert!(status.supported);
         #[cfg(not(target_os = "macos"))]
         assert!(!status.supported);
+    }
+
+    #[test]
+    fn sync_present_and_minimize_before_init_are_false() {
+        assert!(!present_sync());
+        assert!(!minimize_sync());
     }
 }

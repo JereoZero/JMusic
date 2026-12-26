@@ -50,11 +50,11 @@ describe('useDragRegion', () => {
 
     // 两次按下 / 抬起之间仅有 3px 抖动，低于 6px 拖动阈值
     for (let i = 0; i < 2; i += 1) {
-      fireEvent.mouseDown(cover, { button: 0, clientX: 100, clientY: 100 })
-      fireEvent.mouseMove(window, { buttons: 1, clientX: 103, clientY: 100 })
+      fireEvent.mouseDown(cover, { button: 0, clientX: 100, clientY: 150 })
+      fireEvent.mouseMove(window, { buttons: 1, clientX: 103, clientY: 150 })
       fireEvent.mouseUp(window)
     }
-    fireEvent.doubleClick(cover)
+    fireEvent.doubleClick(cover, { clientY: 150 })
 
     expect(mocks.startDragging).not.toHaveBeenCalled()
     expect(onDoubleClick).toHaveBeenCalledTimes(1)
@@ -99,6 +99,45 @@ describe('useDragRegion', () => {
 
     expect(mocks.toggleMaximize).toHaveBeenCalledTimes(1)
     expect(mocks.startDragging).not.toHaveBeenCalled()
+  })
+
+  it('不依赖 detail=2：两次按下时间相近、位移在手抖容差内也能触发最大化', () => {
+    render(<Harness />)
+    const region = screen.getByTestId('region')
+
+    fireEvent.mouseDown(region, { button: 0, detail: 1, clientX: 300, clientY: 36 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 36 })
+    // 第二下偏移 8px / 6px（总位移 10px，在 12px 双击半径内），WebView 可能不给 detail=2
+    fireEvent.mouseDown(region, { button: 0, detail: 1, clientX: 308, clientY: 42 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 308, clientY: 42 })
+
+    expect(mocks.toggleMaximize).toHaveBeenCalledTimes(1)
+  })
+
+  it('顶栏双击区域向下放宽到 120px 内、且第二下抬起有 8px 内抖动仍生效', () => {
+    render(<Harness />)
+    const region = screen.getByTestId('region')
+
+    fireEvent.mouseDown(region, { button: 0, detail: 1, clientX: 300, clientY: 110 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 110 })
+    fireEvent.mouseDown(region, { button: 0, detail: 1, clientX: 300, clientY: 110 })
+    fireEvent.mouseMove(window, { buttons: 1, clientX: 300, clientY: 116 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 116 })
+
+    expect(mocks.toggleMaximize).toHaveBeenCalledTimes(1)
+  })
+
+  it('浏览器原生 dblclick 作为兜底可触发一次最大化，不与 mouseup 路径重复', () => {
+    render(<Harness />)
+    const region = screen.getByTestId('region')
+
+    fireEvent.mouseDown(region, { button: 0, detail: 1, clientX: 300, clientY: 30 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 30 })
+    fireEvent.mouseDown(region, { button: 0, detail: 2, clientX: 300, clientY: 30 })
+    fireEvent.mouseUp(window, { button: 0, clientX: 300, clientY: 30 })
+    fireEvent.doubleClick(region, { button: 0, clientX: 300, clientY: 30 })
+
+    expect(mocks.toggleMaximize).toHaveBeenCalledTimes(1)
   })
 
   it('顶栏交互按钮、下方区域和 mini 窗口不触发顶栏双击最大化', () => {

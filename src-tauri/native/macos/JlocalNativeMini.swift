@@ -15,10 +15,14 @@ import Foundation
 
 public typealias JlocalActionCallback = @convention(c) (UnsafePointer<CChar>?) -> Void
 
-private let kMiniDefaultSide: CGFloat = 320
 private let kMiniMinSide: CGFloat = 240
+/// 每次进入 Mini 模式的默认尺寸：直接从最小形态开始，用户可再自行向右下角拉大。
+private let kMiniDefaultSide: CGFloat = kMiniMinSide
 private let kMiniMaxSide: CGFloat = 800
 private let kMiniCornerRadius: CGFloat = 18
+/// 视觉内容外圈的无形命中缓冲：窗口实际 frame 比可见卡片每边大 10px，
+/// 用来接住贴着边缘 / 圆角 / 阴影的点击与缩放，避免落空点穿到后面的窗口。
+private let kMiniHitSlop: CGFloat = 10
 private let kMiniQueuePanelHeight: CGFloat = 260
 private let kMiniQueueGap: CGFloat = 8
 private let kMiniQueueExtent: CGFloat = kMiniQueuePanelHeight + kMiniQueueGap
@@ -89,7 +93,7 @@ private struct MiniHexColor {
         channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
     }
 
-    /// sRGB 相对亮度（WCAG 定义），用于判断强调色在深色玻璃上是否偏暗。
+    /// sRGB 相对亮度（WCAG 定义），用于判断强调色在深色玻璃上是否需要提亮。
     var relativeLuminance: Double {
         let lr = Self.linearize(r)
         let lg = Self.linearize(g)
@@ -97,29 +101,51 @@ private struct MiniHexColor {
         return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
     }
 
-    /// 对深色背景做最小亮度提升：偏暗的强调色（例如珊瑚橙 #fc554c）与白色混合，
-    /// 直到达到最低相对亮度；本身足够亮的颜色保持原值不变。
-    func liftedForDarkSurface(minLuminance: Double = 0.365) -> MiniHexColor {
-        if relativeLuminance >= minLuminance { return self }
-        func mixed(_ t: Double) -> MiniHexColor {
+    /// 封面 / 深色表面上的前景强调色：与主界面使用同一主题强调色，只向白色轻微混合 12%，
+    /// 比主界面稍微亮一点、白一点，但不明显漂白或发灰。
+    /// 仅对接近纯黑的极暗强调色兜底：若相对亮度仍低于 0.18，继续混白到约 0.24，避免黑投影下看不清。
+    func vividForDarkSurface(minLuminance: Double = 0.46) -> MiniHexColor {
+        func mixedWhite(_ base: MiniHexColor, _ t: Double) -> MiniHexColor {
             MiniHexColor(
-                r: r + (1 - r) * t,
-                g: g + (1 - g) * t,
-                b: b + (1 - b) * t,
-                a: a
+                r: base.r + (1 - base.r) * t,
+                g: base.g + (1 - base.g) * t,
+                b: base.b + (1 - base.b) * t,
+                a: base.a
             )
         }
-        var low = 0.0
-        var high = 0.5
+        let slightlyWhiter = mixedWhite(self, 0.12)
+        guard slightlyWhiter.relativeLuminance < 0.18 else { return slightlyWhiter }
+        var low = 0.12
+        var high = 0.70
         for _ in 0..<14 {
             let mid = (low + high) / 2
-            if mixed(mid).relativeLuminance < minLuminance {
+            if mixedWhite(self, mid).relativeLuminance < 0.24 {
                 low = mid
             } else {
                 high = mid
             }
         }
-        return mixed(high)
+        return mixedWhite(self, high)
+    }
+
+    private init(hue: Double, saturation: Double, value: Double, alpha: Double) {
+        let normalizedHue = ((hue.truncatingRemainder(dividingBy: 1)) + 1)
+            .truncatingRemainder(dividingBy: 1)
+        let scaled = normalizedHue * 6
+        let sector = Int(floor(scaled)) % 6
+        let fraction = scaled - floor(scaled)
+        let p = value * (1 - saturation)
+        let q = value * (1 - fraction * saturation)
+        let t = value * (1 - (1 - fraction) * saturation)
+        switch sector {
+        case 0: r = value; g = t; b = p
+        case 1: r = q; g = value; b = p
+        case 2: r = p; g = value; b = t
+        case 3: r = p; g = q; b = value
+        case 4: r = t; g = p; b = value
+        default: r = value; g = p; b = q
+        }
+        a = alpha
     }
 
     private init(r: Double, g: Double, b: Double, a: Double) {
@@ -143,7 +169,7 @@ private final class NativeMiniModel: ObservableObject {
     @Published var isPlaying: Bool = false
     @Published var coverImage: NSImage?
     @Published var accentColor: Color = Color(red: 0.27, green: 0.52, blue: 0.98)
-    /// 前景强调色：对偏暗的强调色做最小亮度提升，避免“播放中”和激活图标在深色玻璃上发暗。
+    /// 前景强调色：保留主题色色相并提升明度与饱和度，避免“播放中”和激活图标在深色玻璃上发暗、发灰。
     @Published var accentForegroundColor: Color = Color(red: 0.27, green: 0.52, blue: 0.98)
     @Published var isLiked: Bool = false
     @Published var playMode: String = "list"
@@ -157,6 +183,8 @@ private final class NativeMiniModel: ObservableObject {
     @Published var duration: Double = 0
     @Published var position: Double = 0
     @Published var side: CGFloat = kMiniDefaultSide
+    /// 正在拖动缩放窗口：封面改用中档插值，避免每一帧高成本重采样拖慢跟手手感。
+    @Published var isResizing: Bool = false
     /// 播放列表自绘滚动条状态，独立于主 UIState，滚动时只刷新滚动条本身。
     let queueScroll = QueueScrollModel()
 
@@ -180,8 +208,8 @@ private final class NativeMiniModel: ObservableObject {
         if let parsed = Color(hex: snapshot.accentColor) {
             accentColor = parsed
         }
-        if let readable = MiniHexColor(hex: snapshot.accentColor)?.liftedForDarkSurface().color {
-            accentForegroundColor = readable
+        if let vivid = MiniHexColor(hex: snapshot.accentColor)?.vividForDarkSurface().color {
+            accentForegroundColor = vivid
         }
         isLiked = snapshot.isLiked ?? false
         playMode = snapshot.playMode ?? "list"
@@ -215,6 +243,12 @@ private final class NativeMiniModel: ObservableObject {
         }
     }
 
+    func setResizing(_ next: Bool) {
+        if isResizing != next {
+            isResizing = next
+        }
+    }
+
     func setSide(_ next: CGFloat) {
         let clamped = min(kMiniMaxSide, max(kMiniMinSide, next.rounded()))
         if abs(side - clamped) >= 0.5 {
@@ -240,7 +274,7 @@ private final class MiniUIState: ObservableObject {
 
     private var exitHintWorkItem: DispatchWorkItem?
     private var titleTipWorkItem: DispatchWorkItem?
-    private var titleHovered = false
+    private var titleTruncated = false
 
     func setHover(_ inside: Bool, delay: TimeInterval) {
         hovering = inside
@@ -256,27 +290,22 @@ private final class MiniUIState: ObservableObject {
             }
             exitHintWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+            if titleTruncated {
+                scheduleTitleTip()
+            }
         } else {
             showExitHint = false
             clearTitleTip()
         }
     }
 
-    func setTitleHover(_ inside: Bool, truncated: Bool) {
-        titleHovered = inside
-        titleTipWorkItem?.cancel()
-        titleTipWorkItem = nil
-        if inside && truncated {
-            scheduleTitleTip()
-        } else {
-            showFullTitleTip = false
-        }
-    }
-
+    /// 标题文字不再接收鼠标事件（把点按 / 拖动交还给底层窗口拖动视图），
+    /// 截断提示改为只要悬停在小窗内且标题确实被截断就延迟弹出。
     func refreshTitleTruncation(_ truncated: Bool) {
+        titleTruncated = truncated
         titleTipWorkItem?.cancel()
         titleTipWorkItem = nil
-        if titleHovered && truncated {
+        if hovering && truncated {
             if !showFullTitleTip {
                 scheduleTitleTip()
             }
@@ -296,7 +325,7 @@ private final class MiniUIState: ObservableObject {
     func reset() {
         hovering = false
         showExitHint = false
-        titleHovered = false
+        titleTruncated = false
         hoveredControl = nil
         exitHintWorkItem?.cancel()
         exitHintWorkItem = nil
@@ -304,8 +333,9 @@ private final class MiniUIState: ObservableObject {
     }
 
     private func scheduleTitleTip() {
+        titleTipWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
-            guard let self, self.hovering, self.titleHovered else { return }
+            guard let self, self.hovering, self.titleTruncated else { return }
             self.showFullTitleTip = true
         }
         titleTipWorkItem = item
@@ -313,7 +343,6 @@ private final class MiniUIState: ObservableObject {
     }
 
     private func clearTitleTip() {
-        titleHovered = false
         titleTipWorkItem?.cancel()
         titleTipWorkItem = nil
         showFullTitleTip = false
@@ -408,7 +437,7 @@ private struct MiniActions {
     let onQueueSelect: (Int) -> Void
     let onHideQueue: () -> Void
     let onDragEnded: () -> Void
-    let onResizeChanged: (MiniResizeHandle) -> Void
+    let onResizeChanged: (MiniResizeHandle, NSPoint) -> Void
     let onResizeEnded: () -> Void
 }
 
@@ -572,28 +601,8 @@ private struct ShuffleShape: Shape {
     }
 }
 
-/// Lucide Flame 路径（主界面为 fill + stroke 2.2）。
-private struct FlameIcon: View {
-    var size: CGFloat = 17
-
-    var body: some View {
-        ZStack {
-            FlameShape()
-                .fill()
-            FlameShape()
-                .stroke(
-                    style: StrokeStyle(
-                        lineWidth: max(1.15, size * 2.2 / 24.0),
-                        lineCap: .round,
-                        lineJoin: .round
-                    )
-                )
-        }
-        .frame(width: size, height: size)
-    }
-}
-
-private struct FlameShape: Shape {
+/// 与主界面 Lucide `Flame` 相同的 24 网格火焰轮廓（fill + 同色描边，得到主界面同款实心火焰）。
+private struct LucideFlameShape: Shape {
     func path(in rect: CGRect) -> Path {
         let scale = min(rect.width, rect.height) / 24
         let origin = CGPoint(x: rect.midX - 12 * scale, y: rect.midY - 12 * scale)
@@ -602,23 +611,44 @@ private struct FlameShape: Shape {
         }
 
         var path = Path()
-        // M12 3 q1 4 4 6.5 t3 5.5
         path.move(to: p(12, 3))
         path.addQuadCurve(to: p(16, 9.5), control: p(13, 7))
         path.addQuadCurve(to: p(19, 15), control: p(19, 12))
-        // a1 1 0 0 1 -14 0（半径按 SVG 规则放大为 7，底部半圆）
-        appendIconArc(to: &path, center: p(12, 15), radius: 7 * scale, startDegrees: 0, endDegrees: 180, segments: 28)
-        // a5 5 0 0 1 1 -3（中心 (10,15)，5 半径小圆弧）
-        path.addLine(to: p(5, 15))
-        appendIconArc(to: &path, center: p(10, 15), radius: 5 * scale, startDegrees: 180, endDegrees: 216.87, segments: 12)
-        // a1 1 0 0 0 5 0（半径放大为 2.5，朝下的内凹小弧）
-        path.addLine(to: p(6, 12))
-        appendIconArc(to: &path, center: p(8.5, 12), radius: 2.5 * scale, startDegrees: 180, endDegrees: 0, segments: 14)
-        // c0 -2 -1.5 -3 -1.5 -5 q0 -2 2.5 -4
+        // 底部圆弧 (19,15) -> (5,15)，向下鼓出到 (12,22)
+        path.addCurve(to: p(12, 22), control1: p(19, 18.866), control2: p(15.866, 22))
+        path.addCurve(to: p(5, 15), control1: p(8.134, 22), control2: p(5, 18.866))
+        // 左侧外弧 (5,15) -> (6,12)
+        path.addCurve(to: p(6, 12), control1: p(5, 13.918), control2: p(5.351, 12.866))
+        // 中间内焰凹口 (6,12) -> (8.5,14.5) -> (11,12)
+        path.addCurve(to: p(8.5, 14.5), control1: p(6, 13.381), control2: p(7.119, 14.5))
+        path.addCurve(to: p(11, 12), control1: p(9.881, 14.5), control2: p(11, 13.381))
+        // 内焰向右上收尖
         path.addCurve(to: p(9.5, 7), control1: p(11, 10), control2: p(9.5, 9))
         path.addQuadCurve(to: p(12, 3), control: p(9.5, 5))
         path.closeSubpath()
         return path
+    }
+}
+
+private struct LucideFlameIcon: View {
+    var size: CGFloat = 17
+
+    var body: some View {
+        // 用 Canvas 一次画完「先描边、再填充」：填充与描边在同一个即时绘制层里完成，
+        // 不会出现两个 SwiftUI Shape 在悬停切换/快速移出时某一帧只渲染出描边、中间发空。
+        Canvas { context, canvasSize in
+            let rect = CGRect(origin: .zero, size: canvasSize)
+            let path = LucideFlameShape().path(in: rect)
+            let stroke = StrokeStyle(
+                lineWidth: max(1.1, canvasSize.width * 2.2 / 24.0),
+                lineCap: .round,
+                lineJoin: .round
+            )
+            context.stroke(path, with: .foreground, style: stroke)
+            context.fill(path, with: .foreground)
+        }
+        .frame(width: size, height: size)
+        .compositingGroup()
     }
 }
 
@@ -633,10 +663,12 @@ private struct PlayModeGlyph: View {
             case "shuffle":
                 ShuffleIcon(size: 17)
             case "hot":
-                FlameIcon(size: 17)
+                // 与主界面相同的 Lucide Flame 轮廓，实心填充。
+                LucideFlameIcon(size: 17)
             default:
+                // 顺序播放的 SF list.bullet 视觉偏宽大，单独收一点，与随机/单曲/热播图标观感齐平。
                 Image(systemName: "list.bullet")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
             }
         }
         .frame(width: 17, height: 17)
@@ -658,14 +690,37 @@ private struct MiniPressButtonStyle: ButtonStyle {
     }
 }
 
-/// Mini 控制键：未激活时保持克制（纯图标），鼠标悬停立即出现原生玻璃圆底；
-/// 激活态常驻带主题色的玻璃圆底。所有按钮点击都有轻微按压反馈。
+/// 控制键悬停反馈：未激活键同时浮现玻璃圆底；常驻玻璃的键（播放 / 返回）与
+/// 悬停态键都通过非线性弹性放大给出明确反馈；按下时再缩回。
+private struct MiniControlButtonStyle: ButtonStyle {
+    let hovered: Bool
+    let hoverScale: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.88 : (hovered ? hoverScale : 1))
+            .brightness(configuration.isPressed ? -0.04 : (hovered ? 0.05 : 0))
+            .animation(
+                .spring(response: 0.26, dampingFraction: 0.62),
+                value: configuration.isPressed
+            )
+            .animation(
+                .spring(response: 0.26, dampingFraction: 0.62),
+                value: hovered
+            )
+    }
+}
+
+/// Mini 控制键：只有播放 / 返回键常驻玻璃圆底；播放模式、喜欢等键无论是否激活，
+/// 默认都只显示纯图标（激活图标用鲜亮强调色 + 暗色投影保证封面上可读），
+/// 鼠标悬停才浮现玻璃圆底并弹性放大；所有按钮点击都有轻微按压反馈。
 private struct MiniControlButton<Content: View>: View {
     @ObservedObject var ui: MiniUIState
     let hoverId: String
     let help: String
     let accessibilityLabel: String
     let size: CGFloat
+    let hoverScale: CGFloat
     let activeColor: Color?
     let alwaysGlass: Bool
     let action: () -> Void
@@ -677,6 +732,7 @@ private struct MiniControlButton<Content: View>: View {
         help: String,
         accessibilityLabel: String,
         size: CGFloat = 36,
+        hoverScale: CGFloat = 1.07,
         activeColor: Color? = nil,
         alwaysGlass: Bool = false,
         action: @escaping () -> Void,
@@ -687,6 +743,7 @@ private struct MiniControlButton<Content: View>: View {
         self.help = help
         self.accessibilityLabel = accessibilityLabel
         self.size = size
+        self.hoverScale = hoverScale
         self.activeColor = activeColor
         self.alwaysGlass = alwaysGlass
         self.action = action
@@ -698,7 +755,7 @@ private struct MiniControlButton<Content: View>: View {
     }
 
     private var showsGlass: Bool {
-        alwaysGlass || activeColor != nil || isHovered
+        alwaysGlass || isHovered
     }
 
     private var foregroundColor: Color {
@@ -708,24 +765,39 @@ private struct MiniControlButton<Content: View>: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                if showsGlass {
-                    content
-                        .foregroundColor(foregroundColor)
-                        .modifier(GlassCircle(size: size, activeColor: activeColor))
-                        .transition(.scale(scale: 0.84).combined(with: .opacity))
-                } else {
-                    content
-                        .foregroundColor(.white)
-                        .frame(width: size, height: size)
-                        .contentShape(Circle())
-                        .transition(.opacity)
-                }
+                // 玻璃圆底始终保留在视图树里，只用 opacity / scale 控制显隐：
+                // 以前按 hover 条件插入/移除 .glassEffect 并叠加 transition，会偶发只剩阴影、
+                // 液态玻璃晚出现或不显示；常驻后 NSGlassEffectView 只创建一次，显隐稳定。
+                // 隐藏态保留 0.001 透明度而不是 0：避免系统把常驻的 NSGlassEffectView
+                // 从合成树里裁掉，首次 hover 时再去重建底层玻璃。
+                GlassCircleBackground(size: size, activeColor: activeColor)
+                    .opacity(showsGlass ? 1 : 0.001)
+                    .scaleEffect(showsGlass ? 1 : 0.84)
+                    .allowsHitTesting(false)
+
+                // 图标内容只保留一份：不要在 showsGlass 分支里各放一份 content，
+                // 否则快速移出时 SwiftUI 会销毁重建整棵图标树，火焰等自绘图标可能闪一帧空芯。
+                // 只让阴影参数随悬停变化，保持同一视图 identity。
+                content
+                    .foregroundColor(foregroundColor)
+                    .shadow(
+                        color: Color.black.opacity(showsGlass ? 0.42 : 0.72),
+                        radius: showsGlass ? 2 : 1.5,
+                        x: 0,
+                        y: 1
+                    )
+                    .shadow(
+                        color: showsGlass ? Color.clear : Color.black.opacity(0.38),
+                        radius: showsGlass ? 0 : 5,
+                        x: 0,
+                        y: 1
+                    )
             }
             .frame(width: size, height: size)
             .contentShape(Circle())
             .animation(.easeOut(duration: 0.12), value: showsGlass)
         }
-        .buttonStyle(MiniPressButtonStyle())
+        .buttonStyle(MiniControlButtonStyle(hovered: isHovered, hoverScale: hoverScale))
         .onHover { inside in
             ui.setControlHover(hoverId, inside: inside)
         }
@@ -734,47 +806,45 @@ private struct MiniControlButton<Content: View>: View {
     }
 }
 
-private struct GlassCircle: ViewModifier {
+/// 圆形玻璃底（macOS 26+ 系统 Liquid Glass，旧系统退回 ultraThinMaterial + 描边 + 投影）。
+/// 始终作为独立底图层挂在按钮里，避免条件插入/转场导致 glassEffect 偶发不渲染。
+private struct GlassCircleBackground: View {
     let size: CGFloat
     var activeColor: Color? = nil
 
-    @ViewBuilder
-    func body(content: Content) -> some View {
+    var body: some View {
         if #available(macOS 26.0, *) {
             let glass: Glass = {
                 if let activeColor {
-                    return Glass.regular.tint(activeColor.opacity(0.30)).interactive()
+                    return Glass.regular.tint(activeColor.opacity(0.36)).interactive()
                 }
                 return Glass.regular.interactive()
             }()
-            content
+            Color.clear
                 .frame(width: size, height: size)
                 .glassEffect(glass, in: Circle())
                 .contentShape(Circle())
         } else {
-            content
-                .frame(width: size, height: size)
-                .background(
-                    ZStack {
-                        Circle().fill(.ultraThinMaterial)
-                        if let activeColor {
-                            Circle().fill(activeColor.opacity(0.30))
-                        }
-                    }
-                )
-                .overlay(
-                    Circle()
-                        .stroke(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1
-                        )
-                )
-                .shadow(color: Color.black.opacity(0.38), radius: 10, x: 0, y: 5)
-                .contentShape(Circle())
+            ZStack {
+                Circle().fill(.ultraThinMaterial)
+                if let activeColor {
+                    Circle().fill(activeColor.opacity(0.36))
+                }
+            }
+            .frame(width: size, height: size)
+            .overlay(
+                Circle()
+                    .stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
+            )
+            .shadow(color: Color.black.opacity(0.38), radius: 10, x: 0, y: 5)
+            .contentShape(Circle())
         }
     }
 }
@@ -818,31 +888,30 @@ private struct MiniGlassPanel: ViewModifier {
 }
 
 private enum MiniResizeHandle: String, CaseIterable {
-    case n, s, e, w, ne, nw, se, sw
-
-    var usesWest: Bool { rawValue.contains("w") }
-    var usesNorth: Bool { rawValue.contains("n") }
+    case e, se
 
     func cursor() -> NSCursor {
+        if #available(macOS 15.0, *) {
+            switch self {
+            case .e:
+                return .frameResize(position: .right, directions: .all)
+            case .se:
+                return .frameResize(position: .bottomRight, directions: .all)
+            }
+        }
         switch self {
-        case .n, .s:
-            return .resizeUpDown
-        case .e, .w:
+        case .e, .se:
             return .resizeLeftRight
-        case .ne, .nw, .se, .sw:
-            return .crosshair
         }
     }
 }
 
 private final class ResizeHandleNSView: NSView {
-    var handle: MiniResizeHandle = .n
-    var onDrag: (() -> Void)?
+    var handle: MiniResizeHandle = .e
+    var onDrag: ((NSPoint) -> Void)?
     var onEnd: (() -> Void)?
     private var trackingArea: NSTrackingArea?
-    private var hovering = false {
-        didSet { updateHighlight() }
-    }
+    private var isDragging = false
 
     override var acceptsFirstResponder: Bool { false }
 
@@ -855,7 +924,7 @@ private final class ResizeHandleNSView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -868,41 +937,47 @@ private final class ResizeHandleNSView: NSView {
         addCursorRect(bounds, cursor: handle.cursor())
     }
 
+    override func cursorUpdate(with event: NSEvent) {
+        handle.cursor().set()
+    }
+
     override func mouseEntered(with event: NSEvent) {
-        hovering = true
         handle.cursor().set()
     }
 
     override func mouseExited(with event: NSEvent) {
-        hovering = false
+        // 光标由窗口级命中判定统一接管，避免移出内侧手柄到外侧缓冲时被强制改回箭头。
+    }
+
+    private func screenPoint(for event: NSEvent) -> NSPoint {
+        if let window {
+            return window.convertPoint(toScreen: event.locationInWindow)
+        }
+        return NSEvent.mouseLocation
     }
 
     override func mouseDown(with event: NSEvent) {
         guard event.buttonNumber == 0 else { return }
-        hovering = true
-        onDrag?()
+        isDragging = true
+        handle.cursor().set()
+        onDrag?(screenPoint(for: event))
     }
 
     override func mouseDragged(with event: NSEvent) {
-        onDrag?()
+        guard isDragging else { return }
+        onDrag?(screenPoint(for: event))
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard isDragging else { return }
+        isDragging = false
         onEnd?()
-    }
-
-    private func updateHighlight() {
-        wantsLayer = true
-        layer?.backgroundColor = hovering
-            ? NSColor.white.withAlphaComponent(0.16).cgColor
-            : NSColor.clear.cgColor
-        layer?.cornerRadius = 4
     }
 }
 
 private struct ResizeHandleView: NSViewRepresentable {
     let handle: MiniResizeHandle
-    let onDrag: () -> Void
+    let onDrag: (NSPoint) -> Void
     let onEnd: () -> Void
 
     func makeNSView(context: Context) -> ResizeHandleNSView {
@@ -910,7 +985,6 @@ private struct ResizeHandleView: NSViewRepresentable {
         view.handle = handle
         view.onDrag = onDrag
         view.onEnd = onEnd
-        view.wantsLayer = true
         return view
     }
 
@@ -918,54 +992,157 @@ private struct ResizeHandleView: NSViewRepresentable {
         nsView.handle = handle
         nsView.onDrag = onDrag
         nsView.onEnd = onEnd
+        nsView.window?.invalidateCursorRects(for: nsView)
     }
+}
+
+/// 缩放热区尺寸：贴合可见右边缘，从内向外靠近时更精确（320 下 24px、240 下 18px）；
+/// 右下角 48px / 36px，同时窗口外侧还有 10px 命中缓冲，实际可抓范围继续向外延伸。
+private func miniResizeEdgeSize(_ side: CGFloat) -> CGFloat { max(18, min(24, side * 0.075)) }
+private func miniResizeCornerSize(_ side: CGFloat) -> CGFloat { max(36, min(48, side * 0.15)) }
+
+/// 控制条底边距：尽量贴近底边（与版本2最小态观感一致），仅在很窄窗口里轻微让开右下角缩放区；
+/// 240 下取 24（喜欢键圆形按钮实际底边 28，仍在右下角缩放区中心下方，右下角主区域可正常抓取）。
+private func miniControlsBottomPadding(side: CGFloat, showLyrics: Bool) -> CGFloat {
+    if showLyrics { return 96 }
+    // 最小 240 下由 24 再降到 20（与版本2最小态一致）；更大尺寸也保持统一贴底 20。
+    return 20
 }
 
 private struct ResizeHandlesOverlay: View {
     let side: CGFloat
-    let onDrag: (MiniResizeHandle) -> Void
+    let onDrag: (MiniResizeHandle, NSPoint) -> Void
     let onEnd: () -> Void
 
-    private var edgeSize: CGFloat { max(10, min(12, side * 0.035)) }
-    private var cornerSize: CGFloat { max(16, min(18, side * 0.05)) }
-
+    /// 只保留右侧整条与右下角，均位于悬浮控制层之下：返回键 / 底栏按钮永远优先；
+    /// 圆角最外沿的透明区域由外层 CornerOverflowResizeHandleView 补命中。
     var body: some View {
+        let cornerSize = miniResizeCornerSize(side)
         ZStack {
-            handle(.n)
-                .frame(width: max(0, side - cornerSize * 2), height: edgeSize)
-                .position(x: side / 2, y: edgeSize / 2)
-            handle(.s)
-                .frame(width: max(0, side - cornerSize * 2), height: edgeSize)
-                .position(x: side / 2, y: side - edgeSize / 2)
-            handle(.w)
-                .frame(width: edgeSize, height: max(0, side - cornerSize * 2))
-                .position(x: edgeSize / 2, y: side / 2)
-            handle(.e)
-                .frame(width: edgeSize, height: max(0, side - cornerSize * 2))
-                .position(x: side - edgeSize / 2, y: side / 2)
-            handle(.nw)
-                .frame(width: cornerSize, height: cornerSize)
-                .position(x: cornerSize / 2, y: cornerSize / 2)
-            handle(.ne)
-                .frame(width: cornerSize, height: cornerSize)
-                .position(x: side - cornerSize / 2, y: cornerSize / 2)
-            handle(.sw)
-                .frame(width: cornerSize, height: cornerSize)
-                .position(x: cornerSize / 2, y: side - cornerSize / 2)
-            handle(.se)
-                .frame(width: cornerSize, height: cornerSize)
-                .position(x: side - cornerSize / 2, y: side - cornerSize / 2)
+            ResizeHandleView(
+                handle: .e,
+                onDrag: { point in onDrag(.e, point) },
+                onEnd: onEnd
+            )
+            .frame(width: miniResizeEdgeSize(side), height: side)
+            .position(x: side - miniResizeEdgeSize(side) / 2, y: side / 2)
+            ResizeHandleView(
+                handle: .se,
+                onDrag: { point in onDrag(.se, point) },
+                onEnd: onEnd
+            )
+            .frame(width: cornerSize, height: cornerSize)
+            .position(x: side - cornerSize / 2, y: side - cornerSize / 2)
         }
         .frame(width: side, height: side)
     }
+}
 
-    private func handle(_ handle: MiniResizeHandle) -> some View {
-        ResizeHandleView(
-            handle: handle,
-            onDrag: { onDrag(handle) },
-            onEnd: onEnd
-        )
+/// 外层命中缓冲几何：视觉内容在窗口内四边各留 kMiniHitSlop，窗口坐标原点在左下角。
+private struct MiniSlopGeometry {
+    let side: CGFloat
+    let totalHeight: CGFloat
+    let showQueue: Bool
+    let showLyrics: Bool
+}
+
+private func miniRoundedContains(_ point: NSPoint, in rect: CGRect, radius: CGFloat) -> Bool {
+    guard rect.contains(point) else { return false }
+    let r = min(radius, rect.width / 2, rect.height / 2)
+    guard r > 0 else { return true }
+    if point.x < rect.minX + r && point.y < rect.minY + r {
+        let dx = point.x - (rect.minX + r)
+        let dy = point.y - (rect.minY + r)
+        return dx * dx + dy * dy <= r * r
     }
+    if point.x > rect.maxX - r && point.y < rect.minY + r {
+        let dx = point.x - (rect.maxX - r)
+        let dy = point.y - (rect.minY + r)
+        return dx * dx + dy * dy <= r * r
+    }
+    if point.x < rect.minX + r && point.y > rect.maxY - r {
+        let dx = point.x - (rect.minX + r)
+        let dy = point.y - (rect.maxY - r)
+        return dx * dx + dy * dy <= r * r
+    }
+    if point.x > rect.maxX - r && point.y > rect.maxY - r {
+        let dx = point.x - (rect.maxX - r)
+        let dy = point.y - (rect.maxY - r)
+        return dx * dx + dy * dy <= r * r
+    }
+    return true
+}
+
+private func miniWindowAlbumRect(_ geometry: MiniSlopGeometry) -> CGRect {
+    CGRect(
+        x: kMiniHitSlop,
+        y: kMiniHitSlop + geometry.totalHeight - geometry.side,
+        width: geometry.side,
+        height: geometry.side
+    )
+}
+
+private func miniWindowQueueRect(_ geometry: MiniSlopGeometry) -> CGRect {
+    CGRect(x: kMiniHitSlop, y: kMiniHitSlop, width: geometry.side, height: kMiniQueuePanelHeight)
+}
+
+/// 视觉内容之外（外围缓冲、圆角楔形、播放列表上方间隙）的缩放判定：
+/// 右侧整条（含外侧缓冲）→ .e；右下角（含右侧与底部缓冲）→ .se；最下边栏其他位置不缩放。
+private func miniSlopResizeHandle(at point: NSPoint, geometry: MiniSlopGeometry) -> MiniResizeHandle? {
+    let album = miniWindowAlbumRect(geometry)
+    let edge = miniResizeEdgeSize(geometry.side)
+    let corner = miniResizeCornerSize(geometry.side)
+    let cornerBottomLimit: CGFloat = geometry.showQueue ? album.minY - kMiniQueueGap : 0
+    if point.x >= album.maxX - corner,
+       point.y <= album.minY + corner,
+       point.y >= cornerBottomLimit {
+        return .se
+    }
+    if point.x >= album.maxX - edge, point.y >= album.minY + corner {
+        return .e
+    }
+    return nil
+}
+
+/// 窗口级缩放光标判定：与真实命中逐项对齐（视觉内右侧/右下角 + 视觉外缓冲 + 圆角楔形），
+/// 并排除返回键与喜欢键所在位置，避免光标显示缩放但点击落到按钮上。
+private func miniCursorResizeHandle(at point: NSPoint, geometry: MiniSlopGeometry) -> MiniResizeHandle? {
+    let album = miniWindowAlbumRect(geometry)
+    let insideAlbum = miniRoundedContains(point, in: album, radius: kMiniCornerRadius)
+    if !insideAlbum {
+        if geometry.showQueue {
+            let queue = miniWindowQueueRect(geometry)
+            if miniRoundedContains(point, in: queue, radius: 16) { return nil }
+        }
+        return miniSlopResizeHandle(at: point, geometry: geometry)
+    }
+    let edge = miniResizeEdgeSize(geometry.side)
+    let corner = miniResizeCornerSize(geometry.side)
+    // 右上返回键：36×36，距上/右各 12px。
+    let returnRect = CGRect(
+        x: album.maxX - 12 - 36,
+        y: album.maxY - 12 - 36,
+        width: 36,
+        height: 36
+    ).insetBy(dx: -1, dy: -1)
+    if returnRect.contains(point) { return nil }
+    // 喜欢键：36px 圆形按钮垂直居中在 44px 控制行里（底部内缩 4px）；排除矩形按按钮实际位置计算，
+    // 避免底边距收紧后把右下角缩放区顶部也误判成喜欢键热区。
+    let bottomPad = miniControlsBottomPadding(side: geometry.side, showLyrics: geometry.showLyrics)
+    let likeRect = CGRect(
+        x: album.minX + geometry.side / 2 + 74,
+        y: album.minY + bottomPad + 4,
+        width: 36,
+        height: 36
+    ).insetBy(dx: -2, dy: -2)
+    if likeRect.contains(point) { return nil }
+    if point.x >= album.maxX - corner, point.y <= album.minY + corner {
+        return .se
+    }
+    if point.x >= album.maxX - edge {
+        return .e
+    }
+    return nil
 }
 
 private struct TitleHoverArea: View {
@@ -974,7 +1151,7 @@ private struct TitleHoverArea: View {
     let onExit: () -> Void
 
     private var maxTextWidth: CGFloat {
-        max(40, model.side - 60)
+        max(40, model.side - 72)
     }
 
     private var isTruncated: Bool {
@@ -1016,11 +1193,9 @@ private struct TitleHoverArea: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // 只保留悬停截断提示（用于完整歌名浮层），不拦截点击/拖动：
-        // 单击拖动与双击返回统一交给底层 MiniWindowDragArea，标题区域也能顺畅拖动窗口。
-        .onHover { inside in
-            ui.setTitleHover(inside, truncated: isTruncated)
-        }
+        // 不让标题文字参与命中测试：否则悬浮层出现后点到歌名/歌手上会被 SwiftUI 吞掉，
+        // 表现为「点空」且无法拖动/双击返回。悬停截断提示由窗口级 hover 状态驱动。
+        .allowsHitTesting(false)
         .onChange(of: isTruncated) { newValue in
             ui.refreshTitleTruncation(newValue)
         }
@@ -1044,8 +1219,8 @@ private struct MiniLyricsOverlay: View {
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     let active = index == activeIndex
                     Text(line)
-                        .font(.system(size: active ? 12.5 : 11.5, weight: active ? .semibold : .medium))
-                        .foregroundColor(active ? .white : Color.white.opacity(0.85))
+                        .font(.system(size: active ? 12.5 : 11.5, weight: active ? .semibold : .regular))
+                        .foregroundColor(active ? .white : Color.white.opacity(0.42))
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1291,7 +1466,7 @@ private struct MiniQueuePanelView: View {
                     if active {
                         Image(systemName: "play.fill")
                             .font(.system(size: 8, weight: .semibold))
-                            .foregroundColor(model.accentForegroundColor)
+                            .foregroundColor(.white)
                     } else {
                         Text("\(index + 1)")
                             .font(.system(size: 10, weight: .semibold))
@@ -1321,7 +1496,7 @@ private struct MiniQueuePanelView: View {
                 if active {
                     Text("播放中")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(model.accentForegroundColor)
+                        .foregroundColor(.white)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
@@ -1353,24 +1528,66 @@ private struct MiniQueuePanelView: View {
     }
 }
 
-/// 原生 AppKit 拖动区域：用 NSWindow.performDrag(with:) 接管封面空白区域拖动，
-/// 不再依赖 SwiftUI DragGesture，窗口跟随光标移动时不会因坐标系变化而失步卡顿。
-private final class MiniWindowDragNSView: NSView {
+/// 原生 AppKit 拖动区域：自己跟踪屏幕坐标移动窗口，而不是调用系统 NSWindow.performDrag。
+/// 系统窗口拖动会在桌面小组件、窗口边缘或 macOS 窗口平铺/吸附区域附近出现磁吸占位、弹回或避让；
+/// 手动 setFrameOrigin 是 1:1 跟手移动，不与桌面小组件/其他窗口抢位置，也不触发系统平铺。
+private class MiniWindowDragNSView: NSView {
     var onDoubleClick: (() -> Void)?
     var onDragEnded: (() -> Void)?
+
+    private var dragStartScreen: NSPoint?
+    private var dragStartOrigin: NSPoint?
+    private var didMove = false
 
     override var acceptsFirstResponder: Bool { false }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    func screenPoint(for event: NSEvent) -> NSPoint {
+        if let window {
+            return window.convertPoint(toScreen: event.locationInWindow)
+        }
+        return NSEvent.mouseLocation
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard event.buttonNumber == 0 else { return }
         if event.clickCount >= 2 {
+            dragStartScreen = nil
+            dragStartOrigin = nil
+            didMove = false
             onDoubleClick?()
             return
         }
-        window?.performDrag(with: event)
-        onDragEnded?()
+        guard let window else { return }
+        dragStartScreen = screenPoint(for: event)
+        dragStartOrigin = window.frame.origin
+        didMove = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window, let startScreen = dragStartScreen, let startOrigin = dragStartOrigin else { return }
+        let current = screenPoint(for: event)
+        let dx = current.x - startScreen.x
+        let dy = current.y - startScreen.y
+        if !didMove {
+            guard abs(dx) + abs(dy) >= 1.5 else { return }
+            didMove = true
+        }
+        window.setFrameOrigin(NSPoint(
+            x: (startOrigin.x + dx).rounded(),
+            y: (startOrigin.y + dy).rounded()
+        ))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let moved = didMove
+        dragStartScreen = nil
+        dragStartOrigin = nil
+        didMove = false
+        if moved {
+            onDragEnded?()
+        }
     }
 }
 
@@ -1388,6 +1605,75 @@ private struct MiniWindowDragArea: NSViewRepresentable {
     func updateNSView(_ nsView: MiniWindowDragNSView, context: Context) {
         nsView.onDoubleClick = onDoubleClick
         nsView.onDragEnded = onDragEnded
+    }
+}
+
+/// 外层命中缓冲层：盖在宿主视图之上，只认领可见圆角卡片之外的点（四边 10px 缓冲、
+/// 圆角外楔形、播放列表上方间隙与右侧缓冲），内部仍全部交给 SwiftUI 与内部缩放手柄。
+/// 这些点之前会落到根宿主视图无响应区域甚至窗口外，表现为「点空 / 点穿到背面」。
+private final class MiniHitSlopNSView: MiniWindowDragNSView {
+    var geometryProvider: (() -> MiniSlopGeometry)?
+    var onResizeChanged: ((MiniResizeHandle, NSPoint) -> Void)?
+    var onResizeEnded: (() -> Void)?
+    private var activeHandle: MiniResizeHandle?
+
+    private func geometry() -> MiniSlopGeometry? {
+        geometryProvider?()
+    }
+
+    private func insideVisual(_ local: NSPoint) -> Bool {
+        guard let geometry = geometry() else { return true }
+        if miniRoundedContains(local, in: miniWindowAlbumRect(geometry), radius: kMiniCornerRadius) {
+            return true
+        }
+        if geometry.showQueue,
+           miniRoundedContains(local, in: miniWindowQueueRect(geometry), radius: 16) {
+            return true
+        }
+        return false
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local: NSPoint
+        if let superview {
+            local = convert(point, from: superview)
+        } else {
+            local = point
+        }
+        guard bounds.contains(local), !insideVisual(local) else { return nil }
+        return self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard event.buttonNumber == 0 else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        if let geometry = geometry(),
+           let handle = miniSlopResizeHandle(at: local, geometry: geometry) {
+            activeHandle = handle
+            handle.cursor().set()
+            onResizeChanged?(handle, screenPoint(for: event))
+            return
+        }
+        activeHandle = nil
+        NSCursor.arrow.set()
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let handle = activeHandle {
+            onResizeChanged?(handle, screenPoint(for: event))
+            return
+        }
+        super.mouseDragged(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if activeHandle != nil {
+            activeHandle = nil
+            onResizeEnded?()
+            return
+        }
+        super.mouseUp(with: event)
     }
 }
 
@@ -1410,7 +1696,8 @@ private struct NativeMiniRootView: View {
             }
         }
         .frame(width: model.side, height: model.totalHeight, alignment: .top)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(kMiniHitSlop)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .background(Color.clear)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
@@ -1440,16 +1727,18 @@ private struct NativeMiniRootView: View {
                 hovering: ui.hovering,
                 onSeek: actions.onSeek
             )
-            if ui.hovering {
-                hoverOverlay
-                    .transition(.opacity)
-            }
-            // 缩放热区必须位于悬浮控制层与进度条之上，边缘/角落永远优先响应缩放。
+            // 缩放热区放在悬浮控制层之下：右侧空白边仍优先缩放，
+            // 但右上角返回键 / 底部控制键位于更上层，永远不会被缩放热区截走点击。
             ResizeHandlesOverlay(
                 side: model.side,
                 onDrag: actions.onResizeChanged,
                 onEnd: actions.onResizeEnded
             )
+            // 悬浮控制层常驻、只切 opacity / hitTesting：玻璃按钮不随 hover 反复销毁重建。
+            hoverOverlay
+                .opacity(ui.hovering ? 1 : 0.001)
+                .allowsHitTesting(ui.hovering)
+                .accessibilityHidden(!ui.hovering)
         }
         .frame(width: model.side, height: model.side)
         .background(Color.clear)
@@ -1468,7 +1757,7 @@ private struct NativeMiniRootView: View {
             if let cover = model.coverImage {
                 Image(nsImage: cover)
                     .resizable()
-                    .interpolation(.high)
+                    .interpolation(model.isResizing ? .medium : .high)
                     .aspectRatio(contentMode: .fill)
                     .frame(width: model.side, height: model.side)
                     .clipped()
@@ -1520,32 +1809,34 @@ private struct NativeMiniRootView: View {
                         hoverId: "return",
                         help: "返回正常模式",
                         accessibilityLabel: "返回正常模式",
-                        size: 28,
+                        size: 36,
+                        hoverScale: 1.07,
                         alwaysGlass: true,
                         action: actions.onExit
                     ) {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 16, weight: .semibold))
                     }
                 }
-                .padding(12)
+                // 返回键与喜欢键同为 36px 圆，距上边与右边都严格保持 12px
+                .padding(.top, 12)
+                .padding(.leading, 12)
+                .padding(.trailing, 12)
 
                 Spacer()
 
                 controlsRow
-                    .padding(.bottom, model.showLyrics ? 96 : 16)
+                    .padding(.bottom, controlsBottomPadding)
             }
 
-            if ui.showFullTitleTip {
-                VStack(spacing: 0) {
-                    fullTitleTip
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.top, 56)
-                .allowsHitTesting(false)
-                .transition(.opacity)
+            VStack(spacing: 0) {
+                fullTitleTip
+                Spacer()
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, 56)
+            .opacity(ui.showFullTitleTip ? 1 : 0.001)
+            .allowsHitTesting(false)
         }
     }
 
@@ -1580,6 +1871,12 @@ private struct NativeMiniRootView: View {
         )
     }
 
+    /// 小尺寸下控制条会横跨到右下角缩放区的正上方，此时把控制条整体抬高到缩放手柄之上，
+    /// 保证右下角留出一块完全不被喜欢键遮挡的缩放区域；默认 320 及以上保持底边距 20。
+    private var controlsBottomPadding: CGFloat {
+        miniControlsBottomPadding(side: model.side, showLyrics: model.showLyrics)
+    }
+
     private var controlsRow: some View {
         HStack(spacing: 8) {
             MiniControlButton(
@@ -1588,7 +1885,6 @@ private struct NativeMiniRootView: View {
                 help: playModeLabel(model.playMode),
                 accessibilityLabel: playModeLabel(model.playMode),
                 activeColor: model.playMode == "list" ? nil : model.accentForegroundColor,
-                alwaysGlass: model.playMode != "list",
                 action: actions.onCyclePlayMode
             ) {
                 PlayModeGlyph(mode: model.playMode)
@@ -1602,7 +1898,7 @@ private struct NativeMiniRootView: View {
                 action: actions.onPlayPrev
             ) {
                 Image(systemName: "backward.end.fill")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
             }
 
             MiniControlButton(
@@ -1611,6 +1907,7 @@ private struct NativeMiniRootView: View {
                 help: model.isPlaying ? "暂停" : "播放",
                 accessibilityLabel: model.isPlaying ? "暂停" : "播放",
                 size: 44,
+                hoverScale: 1.08,
                 alwaysGlass: true,
                 action: actions.onTogglePlay
             ) {
@@ -1627,7 +1924,7 @@ private struct NativeMiniRootView: View {
                 action: actions.onPlayNext
             ) {
                 Image(systemName: "forward.end.fill")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
             }
 
             MiniControlButton(
@@ -1636,7 +1933,6 @@ private struct NativeMiniRootView: View {
                 help: model.isLiked ? "取消喜欢" : "添加到喜欢",
                 accessibilityLabel: model.isLiked ? "取消喜欢" : "添加到喜欢",
                 activeColor: model.isLiked ? model.accentForegroundColor : nil,
-                alwaysGlass: model.isLiked,
                 action: actions.onToggleLike
             ) {
                 Image(systemName: model.isLiked ? "heart.fill" : "heart")
@@ -1660,8 +1956,59 @@ private struct NativeMiniRootView: View {
 }
 
 private final class MiniPanelWindow: NSWindow {
+    var onMouseMoved: ((NSPoint) -> Void)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        super.sendEvent(event)
+        if event.type == .mouseMoved {
+            onMouseMoved?(event.locationInWindow)
+        }
+    }
+}
+
+/// 宿主视图在非激活窗口下也接受第一下点击，避免切到别的 App 后第一下点按钮被吞掉。
+private final class MiniHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// 窗口内容容器：用覆盖整窗的 NSTrackingArea 接管鼠标移动 / 进出，
+/// 保证贴着窗口最右、最下边缘时也能稳定切到缩放光标。
+private final class MiniCursorContainerView: NSView {
+    var onPointerMove: ((NSPoint?) -> Void)?
+    private var pointerTrackingArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerTrackingArea {
+            removeTrackingArea(pointerTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect, .enabledDuringMouseDrag],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        pointerTrackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        onPointerMove?(event.locationInWindow)
+        super.mouseMoved(with: event)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onPointerMove?(event.locationInWindow)
+        super.mouseEntered(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onPointerMove?(nil)
+        super.mouseExited(with: event)
+    }
 }
 
 /// 只拦截右键的透明覆盖层：左键/滚轮/悬停仍交给 SwiftUI，右键直接回传前端复用现有歌曲菜单。
@@ -1699,10 +2046,11 @@ private final class NativeMiniController {
     private var resizeStartFrame: NSRect?
     private var resizeStartSide: CGFloat?
     private var activeResizeHandle: MiniResizeHandle?
+    private var cursorResizeHandle: MiniResizeHandle?
     private var keyMonitor: Any?
-    /// 无边框面板调用 miniaturize 后若系统未真正进入最小化（部分窗口状态/系统版本），
-    /// 延迟退化为隐藏面板，仍可通过托盘 / Dock「显示界面」恢复。
-    private var minimizeFallbackWorkItem: DispatchWorkItem?
+    /// 面板显示 / 淡出动画的令牌：新的 show / present 会取消旧的淡出收尾，避免误 orderOut。
+    private var visibilityToken = 0
+    private var isFadeOutInProgress = false
 
     private init() {
         model.setSide(loadSide())
@@ -1719,16 +2067,66 @@ private final class NativeMiniController {
         callback = cb
     }
 
+    /// 窗口 frame 比可见内容每边大 kMiniHitSlop；模型 side / totalHeight 始终是可见尺寸。
+    private var windowSize: NSSize {
+        NSSize(
+            width: model.side + kMiniHitSlop * 2,
+            height: model.totalHeight + kMiniHitSlop * 2
+        )
+    }
+
+    private func slopGeometry() -> MiniSlopGeometry {
+        MiniSlopGeometry(
+            side: model.side,
+            totalHeight: model.totalHeight,
+            showQueue: model.showQueue,
+            showLyrics: model.showLyrics
+        )
+    }
+
+    private func visualTopLeft(of frame: NSRect) -> (x: CGFloat, top: CGFloat) {
+        (frame.minX + kMiniHitSlop, frame.maxY - kMiniHitSlop)
+    }
+
+    private func resetCursorState() {
+        cursorResizeHandle = nil
+        NSCursor.arrow.set()
+    }
+
+    private func updateCursor(at windowPoint: NSPoint?) {
+        guard let panel = window, panel.isVisible, panel.alphaValue > 0.05 else {
+            if cursorResizeHandle != nil {
+                resetCursorState()
+            }
+            return
+        }
+        guard let windowPoint else {
+            if cursorResizeHandle != nil {
+                resetCursorState()
+            }
+            return
+        }
+        let handle = miniCursorResizeHandle(at: windowPoint, geometry: slopGeometry())
+        guard handle != cursorResizeHandle else { return }
+        cursorResizeHandle = handle
+        if let handle {
+            handle.cursor().set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
     func show(json: String) -> Int32 {
         guard let snapshot = decode(json) else { return 0 }
         model.apply(snapshot)
+        // 每次重新打开 Mini 都从最小形态开始；本次会话里用户拉大后的尺寸在窗口存续期间保留。
+        if model.side != kMiniDefaultSide {
+            model.setSide(kMiniDefaultSide)
+            saveSide(kMiniDefaultSide)
+        }
         ui.reset()
         clearResizeState()
-        cancelMinimizeFallback()
         let panel = ensureWindow()
-        if panel.isMiniaturized {
-            panel.deminiaturize(nil)
-        }
         if !didPlaceWindow {
             didPlaceWindow = true
             placeWindowInitially(panel)
@@ -1740,15 +2138,7 @@ private final class NativeMiniController {
                 saveTopLeft(adjusted)
             }
         }
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        activateApp()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
-        }
+        showPanel(panel)
         miniLog("show side=\(Int(model.side)) queue=\(model.showQueue) lyrics=\(model.showLyrics) title=\(model.title)")
         return 1
     }
@@ -1772,87 +2162,118 @@ private final class NativeMiniController {
     /// 不重建面板、不重置状态，只把现有面板置前并聚焦。
     func present() -> Int32 {
         guard let panel = window else { return 0 }
-        cancelMinimizeFallback()
-        if panel.isMiniaturized {
-            panel.deminiaturize(nil)
-        }
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        activateApp()
+        showPanel(panel)
         miniLog("present")
         return 1
     }
 
-    /// 右键菜单「最小化」：优先把面板真正最小化到 Dock；若系统未接受（无边框窗口
-    /// 在部分状态下不会进入最小化），短暂后改为 orderOut 隐藏，由托盘 / Dock
-    /// 「显示界面」或点 Dock 图标经 present() 恢复。
+    /// 右键菜单 / Dock「最小化」：不调用系统 miniaturize（避免台前调度先把面板收进左侧），
+    /// 直接淡出并 orderOut 隐藏；托盘 / Dock「显示界面」经 present() 恢复。
     func minimize() -> Int32 {
         guard let panel = window else { return 0 }
         saveTopLeft(panel.frame)
         clearResizeState()
+        resetCursorState()
         ui.reset()
-        cancelMinimizeFallback()
-        panel.miniaturize(nil)
-        let fallback = DispatchWorkItem { [weak self, weak panel] in
-            guard let self, let panel, self.window === panel else { return }
-            self.minimizeFallbackWorkItem = nil
-            if !panel.isMiniaturized && panel.isVisible {
-                panel.orderOut(nil)
-                miniLog("minimize fallback-hide")
-            }
-        }
-        minimizeFallbackWorkItem = fallback
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: fallback)
-        miniLog("minimize requested")
+        _ = fadeOutPanel(panel, duration: 0.16)
+        miniLog("minimize fade-hide")
         return 1
-    }
-
-    private func cancelMinimizeFallback() {
-        minimizeFallbackWorkItem?.cancel()
-        minimizeFallbackWorkItem = nil
     }
 
     func hide() -> Int32 {
         guard let panel = window else { return 1 }
-        cancelMinimizeFallback()
         ui.reset()
         clearResizeState()
-        if panel.isMiniaturized {
-            panel.deminiaturize(nil)
-        }
+        resetCursorState()
         if panel.isVisible {
             saveTopLeft(panel.frame)
             miniLog("hide")
+            _ = fadeOutPanel(panel, duration: 0.12)
+        } else {
+            visibilityToken += 1
+            isFadeOutInProgress = false
+            panel.alphaValue = 1
+            panel.orderOut(nil)
         }
-        panel.orderOut(nil)
-        panel.alphaValue = 1
         return 1
+    }
+
+    /// 显示并聚焦面板：隐藏状态下淡入；从淡出中途唤回时从当前透明度平滑恢复。
+    private func showPanel(_ panel: NSWindow) {
+        visibilityToken += 1
+        isFadeOutInProgress = false
+        cursorResizeHandle = nil
+        if panel.isMiniaturized {
+            panel.deminiaturize(nil)
+        }
+        if panel.isVisible && panel.alphaValue >= 0.99 {
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+            panel.makeKey()
+            activateApp()
+            return
+        }
+        if !panel.isVisible || panel.alphaValue <= 0.01 {
+            panel.alphaValue = 0
+        }
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        activateApp()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.16
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+        }
+    }
+
+    /// 淡出后隐藏面板；不触发系统最小化动画与台前调度缩略图。
+    @discardableResult
+    private func fadeOutPanel(_ panel: NSWindow, duration: TimeInterval) -> Bool {
+        if !panel.isVisible {
+            visibilityToken += 1
+            isFadeOutInProgress = false
+            panel.alphaValue = 1
+            return false
+        }
+        if isFadeOutInProgress { return true }
+        visibilityToken += 1
+        let token = visibilityToken
+        isFadeOutInProgress = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = duration
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self, weak panel] in
+            guard let self, let panel, self.window === panel else { return }
+            guard self.visibilityToken == token else { return }
+            panel.orderOut(nil)
+            panel.alphaValue = 1
+            self.isFadeOutInProgress = false
+            self.resetCursorState()
+        })
+        return true
     }
 
     func isVisible() -> Int32 {
         (window?.isVisible == true) ? 1 : 0
     }
 
-    /// 原生 NSWindow.performDrag 结束后的收尾：把窗口拉回可触达范围并记住新位置。
+    /// 手动拖动结束后的收尾：只记住位置，不再把窗口拉回/弹到屏幕中央。
     func endWindowDrag() {
         guard let panel = window else { return }
-        let adjusted = keepFrameReachable(panel.frame)
-        if adjusted != panel.frame {
-            panel.setFrame(adjusted, display: true)
-        }
         saveTopLeft(panel.frame)
-        sendDebugLog("dragEnd x=\(Int(panel.frame.minX.rounded())) top=\(Int(panel.frame.maxY.rounded())) side=\(Int(model.side)) queue=\(model.showQueue)")
+        let visual = visualTopLeft(of: panel.frame)
+        sendDebugLog("dragEnd x=\(Int(visual.x.rounded())) top=\(Int(visual.top.rounded())) side=\(Int(model.side)) queue=\(model.showQueue)")
     }
 
-    func resizeWindow(handle: MiniResizeHandle) {
+    func resizeWindow(handle: MiniResizeHandle, mouse: NSPoint) {
         guard let panel = window else { return }
-        let mouse = NSEvent.mouseLocation
         if resizeStartMouse == nil {
             activeResizeHandle = handle
             resizeStartMouse = mouse
             resizeStartFrame = panel.frame
             resizeStartSide = model.side
+            model.setResizing(true)
         }
         guard let activeHandle = activeResizeHandle,
               let startMouse = resizeStartMouse,
@@ -1867,34 +2288,17 @@ private final class NativeMiniController {
             max(kMiniMinSide, (startSide + rawDelta).rounded())
         )
         let extent: CGFloat = model.showQueue ? kMiniQueueExtent : 0
-        let startLeft = startFrame.minX
-        let startRight = startLeft + startSide
-        let startAlbumTop = startFrame.maxY
-
-        let newOriginX: CGFloat
-        if activeHandle.usesWest {
-            newOriginX = startRight - newSide
-        } else {
-            newOriginX = startLeft
-        }
-
-        let newOriginY: CGFloat
-        if activeHandle.usesNorth {
-            // 顶边拖动：专辑底边与列表保持不动，窗口向上长高
-            newOriginY = startFrame.minY
-        } else {
-            // 底边/左右边：专辑顶边固定，向下/侧边伸缩
-            let newAlbumBottom = startAlbumTop - newSide
-            newOriginY = newAlbumBottom - extent
-        }
-
+        // 仅右侧 / 右下角可缩放：可见卡片左上角固定，窗口 frame 含四边命中缓冲。
+        let newWindowWidth = newSide + kMiniHitSlop * 2
+        let newWindowHeight = newSide + extent + kMiniHitSlop * 2
         let newFrame = NSRect(
-            x: newOriginX,
-            y: newOriginY,
-            width: newSide,
-            height: newSide + extent
+            x: startFrame.minX,
+            y: startFrame.maxY - newWindowHeight,
+            width: newWindowWidth,
+            height: newWindowHeight
         )
         model.setSide(newSide)
+        // display: true —— 拖动过程中每帧即时重绘，避免 display:false 导致窗口卡住、松手才跳变。
         panel.setFrame(newFrame, display: true)
     }
 
@@ -1902,34 +2306,24 @@ private final class NativeMiniController {
         guard resizeStartMouse != nil || activeResizeHandle != nil else { return }
         clearResizeState()
         guard let panel = window else { return }
-        let adjusted = keepFrameReachable(panel.frame)
-        if adjusted != panel.frame {
-            panel.setFrame(adjusted, display: true)
-        }
+        panel.displayIfNeeded()
         saveSide(model.side)
         saveTopLeft(panel.frame)
         miniLog("resize side=\(Int(model.side))")
-        sendDebugLog("resizeEnd side=\(Int(model.side)) queue=\(model.showQueue) x=\(Int(panel.frame.minX.rounded())) top=\(Int(panel.frame.maxY.rounded()))")
+        let visual = visualTopLeft(of: panel.frame)
+        sendDebugLog("resizeEnd side=\(Int(model.side)) queue=\(model.showQueue) x=\(Int(visual.x.rounded())) top=\(Int(visual.top.rounded()))")
     }
 
     private func rawSideDelta(handle: MiniResizeHandle, dx: CGFloat, dy: CGFloat) -> CGFloat {
         switch handle {
         case .e:
             return dx
-        case .w:
-            return -dx
-        case .s:
-            return -dy
-        case .n:
-            return dy
         case .se:
-            return abs(dx) >= abs(dy) ? dx : -dy
-        case .sw:
-            return abs(dx) >= abs(dy) ? -dx : -dy
-        case .ne:
-            return abs(dx) >= abs(dy) ? dx : dy
-        case .nw:
-            return abs(dx) >= abs(dy) ? -dx : dy
+            // 右下角：只要有一个分量朝外（向右 / 向下）就按较大的朝外分量放大，
+            // 只有两个分量都朝内才收缩；避免贴着右边向右拖时稍微上飘就反向缩小。
+            let grow = max(dx, -dy)
+            if grow >= 0 { return grow }
+            return min(dx, -dy)
         }
     }
 
@@ -1938,6 +2332,7 @@ private final class NativeMiniController {
         resizeStartFrame = nil
         resizeStartSide = nil
         activeResizeHandle = nil
+        model.setResizing(false)
     }
 
     private func decode(_ json: String) -> MiniSnapshot? {
@@ -1961,7 +2356,7 @@ private final class NativeMiniController {
             },
             onHideQueue: { [weak self] in self?.sendAction("hide_queue") },
             onDragEnded: { [weak self] in self?.endWindowDrag() },
-            onResizeChanged: { [weak self] handle in self?.resizeWindow(handle: handle) },
+            onResizeChanged: { [weak self] handle, point in self?.resizeWindow(handle: handle, mouse: point) },
             onResizeEnded: { [weak self] in self?.endWindowResize() }
         )
     }
@@ -1969,11 +2364,11 @@ private final class NativeMiniController {
     private func ensureWindow() -> MiniPanelWindow {
         if let existing = window { return existing }
 
-        let initialSize = NSSize(width: model.side, height: model.totalHeight)
+        let initialSize = windowSize
         let panel = MiniPanelWindow(
             contentRect: NSRect(origin: .zero, size: initialSize),
-            // 保留无边框外观，同时允许右键「最小化」把面板收进 Dock
-            styleMask: [.borderless, .miniaturizable],
+            // 无边框面板；最小化走自身的淡出隐藏，不进入系统最小化 / 台前调度
+            styleMask: [.borderless],
             backing: .buffered,
             defer: false
         )
@@ -1984,21 +2379,43 @@ private final class NativeMiniController {
         panel.isReleasedWhenClosed = false
         panel.acceptsMouseMovedEvents = true
         panel.hidesOnDeactivate = false
-        panel.level = .normal
-        panel.collectionBehavior = [.fullScreenAuxiliary]
+        // 作为独立常驻小窗盖在普通窗口与桌面小组件之上，不参与 Cmd+` 循环；
+        // 关闭系统默认帧动画，手动拖动/缩放时直接跟手。
+        panel.animationBehavior = .none
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
 
-        let container = NSView(frame: NSRect(origin: .zero, size: initialSize))
+        let container = MiniCursorContainerView(frame: NSRect(origin: .zero, size: initialSize))
         container.autoresizingMask = [.width, .height]
         container.wantsLayer = true
         container.layer?.backgroundColor = NSColor.clear.cgColor
 
         let root = NativeMiniRootView(model: model, ui: ui, actions: makeActions())
-        let host = NSHostingView(rootView: root)
+        let host = MiniHostingView(rootView: root)
         host.frame = container.bounds
         host.autoresizingMask = [.width, .height]
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
         container.addSubview(host)
+
+        // 外层命中缓冲层：位于宿主之上、右键层之下，只认领可见圆角卡片之外的点。
+        let slop = MiniHitSlopNSView(frame: container.bounds)
+        slop.autoresizingMask = [.width, .height]
+        slop.geometryProvider = { [weak self] in
+            self?.slopGeometry() ?? MiniSlopGeometry(
+                side: kMiniDefaultSide,
+                totalHeight: kMiniDefaultSide,
+                showQueue: false,
+                showLyrics: false
+            )
+        }
+        slop.onDoubleClick = { [weak self] in self?.sendExit() }
+        slop.onDragEnded = { [weak self] in self?.endWindowDrag() }
+        slop.onResizeChanged = { [weak self] handle, point in
+            self?.resizeWindow(handle: handle, mouse: point)
+        }
+        slop.onResizeEnded = { [weak self] in self?.endWindowResize() }
+        container.addSubview(slop)
 
         let rightClick = RightClickOverlayView(frame: container.bounds)
         rightClick.autoresizingMask = [.width, .height]
@@ -2006,6 +2423,13 @@ private final class NativeMiniController {
             self?.handleRightClick(point)
         }
         container.addSubview(rightClick)
+
+        container.onPointerMove = { [weak self] point in
+            self?.updateCursor(at: point)
+        }
+        panel.onMouseMoved = { [weak self] point in
+            self?.updateCursor(at: point)
+        }
 
         panel.contentView = container
         window = panel
@@ -2017,11 +2441,12 @@ private final class NativeMiniController {
     }
 
     private func placeWindowInitially(_ panel: NSWindow) {
-        let size = NSSize(width: model.side, height: model.totalHeight)
+        let size = windowSize
         if let saved = loadSavedTopLeft() {
+            // 保存的是可见卡片左上角；窗口 frame 向外多出 kMiniHitSlop。
             let frame = NSRect(
-                x: saved.x,
-                y: saved.top - size.height,
+                x: saved.x - kMiniHitSlop,
+                y: saved.top + kMiniHitSlop - size.height,
                 width: size.width,
                 height: size.height
             )
@@ -2038,7 +2463,7 @@ private final class NativeMiniController {
     }
 
     private func resizeWindowToContent(_ panel: NSWindow, animated: Bool) {
-        let size = NSSize(width: model.side, height: model.totalHeight)
+        let size = windowSize
         if panel.frame.size == size { return }
         let top = panel.frame.maxY
         let x = panel.frame.minX
@@ -2054,15 +2479,22 @@ private final class NativeMiniController {
 
     private func keepFrameReachable(_ frame: NSRect) -> NSRect {
         if isFrameReachable(frame) { return frame }
-        let size = frame.size
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screen = screenForFrame(frame) ?? NSScreen.main ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        return NSRect(
-            x: (visible.midX - size.width / 2).rounded(),
-            y: (visible.midY - size.height / 2).rounded(),
-            width: size.width,
-            height: size.height
-        )
+        let minVisible: CGFloat = 48
+        var x = frame.minX
+        var y = frame.minY
+        if frame.maxX < visible.minX + minVisible {
+            x = visible.minX + minVisible - frame.width
+        } else if frame.minX > visible.maxX - minVisible {
+            x = visible.maxX - minVisible
+        }
+        if frame.maxY < visible.minY + minVisible {
+            y = visible.minY + minVisible - frame.height
+        } else if frame.minY > visible.maxY - minVisible {
+            y = visible.maxY - minVisible
+        }
+        return NSRect(x: x, y: y, width: frame.width, height: frame.height)
     }
 
     private func isFrameReachable(_ frame: NSRect) -> Bool {
@@ -2127,9 +2559,10 @@ private final class NativeMiniController {
     }
 
     private func saveTopLeft(_ frame: NSRect) {
+        let visual = visualTopLeft(of: frame)
         let defaults = UserDefaults.standard
-        defaults.set(Double(frame.minX.rounded()), forKey: kPositionXDefaultsKey)
-        defaults.set(Double(frame.maxY.rounded()), forKey: kPositionTopDefaultsKey)
+        defaults.set(Double(visual.x.rounded()), forKey: kPositionXDefaultsKey)
+        defaults.set(Double(visual.top.rounded()), forKey: kPositionTopDefaultsKey)
     }
 
     private func installKeyMonitor() {
@@ -2177,23 +2610,16 @@ private final class NativeMiniController {
     }
 
     private func sendExit() {
-        cancelMinimizeFallback()
         ui.reset()
         clearResizeState()
+        resetCursorState()
         guard let panel = window else {
             sendAction("exit")
             return
         }
         saveTopLeft(panel.frame)
         miniLog("exit")
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.14
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            panel.animator().alphaValue = 0
-        }, completionHandler: {
-            panel.orderOut(nil)
-            panel.alphaValue = 1
-        })
+        _ = fadeOutPanel(panel, duration: 0.14)
         sendAction("exit")
     }
 

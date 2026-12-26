@@ -99,4 +99,28 @@ describe('useMiniTransition', () => {
     expect(result.current.phase).toBe('normal')
     expect(result.current.enteringNormal).toBe(false)
   })
+
+  it('原生模式立即进入 / 退出：跳过 CSS 换层定时器并清除旧定时器', () => {
+    const { result } = renderHook(() => useMiniTransition())
+
+    act(() => result.current.enterMiniImmediate())
+    expect(result.current.phase).toBe('mini')
+    expect(result.current.showMini).toBe(true)
+    expect(result.current.enteringNormal).toBe(false)
+
+    act(() => result.current.exitMiniImmediate())
+    expect(result.current.phase).toBe('normal')
+    expect(result.current.showMini).toBe(false)
+    expect(result.current.enteringNormal).toBe(false)
+
+    // 若在普通进入淡出途中切到原生立即进入，旧定时器不能再触发额外状态变化
+    act(() => result.current.enterMini())
+    expect(result.current.phase).toBe('entering-mini')
+    act(() => result.current.enterMiniImmediate())
+    expect(result.current.phase).toBe('mini')
+    act(() => {
+      vi.advanceTimersByTime(MINI_SWAP_MS * 2)
+    })
+    expect(result.current.phase).toBe('mini')
+  })
 })

@@ -60,7 +60,7 @@ export const MINI_TITLE_TIP_DELAY_MS = 300
 
 /** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
 const CONTROL_BTN =
-  'm3-state gravity-press flex items-center justify-center rounded-full text-white/90 hover:text-white cursor-pointer'
+  'm3-state gravity-press flex items-center justify-center rounded-full text-white/90 hover:bg-white/15 hover:text-white cursor-pointer'
 
 /**
  * 暂停 / 返回的玻璃叠层：不加左上角白色高光块（容易显得发白、像贴纸），
@@ -159,12 +159,12 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     }
   }, [cover])
 
-  // 蒙版圆严格贴合按钮圆角（暂停 44px 半径 22px、返回 28px 半径 14px），不向外扩散模糊光晕。
-  // 只在鼠标靠近对应按钮时才亮起该按钮的预模糊层，不再整张封面悬停就同时糊两块。
+  // 蒙版圆严格贴合按钮圆角（暂停 44px 半径 22px；返回 36px 半径 18px，距上/右各 12px），
+  // 不向外扩散模糊光晕。只在鼠标靠近对应按钮时才亮起该按钮的预模糊层，不再整张封面悬停就同时糊两块。
   const pauseCenterBottom = showLyricsOverlay ? 96 + 22 : 16 + 22
   const pauseBlurMask = `radial-gradient(circle 22px at 50% calc(100% - ${pauseCenterBottom}px), rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)`
   const returnBlurMask =
-    'radial-gradient(circle 14px at calc(100% - 26px) 26px, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)'
+    'radial-gradient(circle 18px at calc(100% - 30px) 30px, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)'
   const pauseButtonRef = useRef<HTMLButtonElement>(null)
   const returnButtonRef = useRef<HTMLButtonElement>(null)
   const [nearPause, setNearPause] = useState(false)
@@ -189,7 +189,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         return dx * dx + dy * dy <= radius * radius
       }
       const pauseNear = isNear(pauseButtonRef.current, 32)
-      const returnNear = isNear(returnButtonRef.current, 28)
+      const returnNear = isNear(returnButtonRef.current, 30)
       setNearPause((prev) => (prev === pauseNear ? prev : pauseNear))
       setNearReturn((prev) => (prev === returnNear ? prev : returnNear))
     },
@@ -474,13 +474,13 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                     ref={returnButtonRef}
                     className={cn(
                       CONTROL_BTN,
-                      'hit-expand [--hit-expand:3px] pointer-events-auto relative h-7 w-7 bg-black/10',
+                      'hit-expand [--hit-expand:3px] pointer-events-auto relative h-9 w-9 bg-black/10',
                       'shadow-[0_10px_24px_rgba(0,0,0,0.44),0_2px_6px_rgba(0,0,0,0.30)]'
                     )}
                     aria-label="返回正常模式"
                   >
                     <MiniGlassHighlights />
-                    <Maximize2 size={14} className="relative z-[1]" />
+                    <Maximize2 size={16} className="relative z-[1]" />
                   </button>
                 </Tooltip>
               </div>
@@ -507,17 +507,18 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={cyclePlayMode}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9',
-                  isModeActive && 'bg-white/20 text-white'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
                 )}
                 style={
                   isModeActive
-                    ? { backgroundColor: 'var(--primary-container-strong)', color: primaryColor }
+                    ? { color: primaryColor, filter: 'saturate(1.25) brightness(1.12)' }
                     : undefined
                 }
                 aria-label={modeMeta.label}
               >
-                <PlayModeIcon mode={playMode} size={17} />
+                <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
+                  <PlayModeIcon mode={playMode} size={17} />
+                </span>
               </button>
             </Tooltip>
             <Tooltip label="上一首" side="top" disabled={macWindowInactive}>
@@ -578,8 +579,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 }}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9',
-                  isLiked && 'bg-white/30'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
                 )}
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
                 aria-pressed={isLiked}
@@ -587,7 +587,12 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 <Heart
                   size={18}
                   fill={isLiked ? 'currentColor' : 'none'}
-                  style={isLiked ? { color: primaryColor } : undefined}
+                  className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]"
+                  style={
+                    isLiked
+                      ? { color: primaryColor, filter: 'saturate(1.25) brightness(1.12)' }
+                      : undefined
+                  }
                 />
               </button>
             </Tooltip>
@@ -627,7 +632,6 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           queue={queue}
           queueIndex={queueIndex}
           currentSong={currentSong}
-          primaryColor={primaryColor}
           macWindowInactive={macWindowInactive}
           listRef={queueListRef}
           onPlayIndex={(index) => void playSongAtIndex(index)}

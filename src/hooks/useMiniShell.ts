@@ -27,8 +27,10 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
     enteringNormal,
     windowMini,
     isMiniActive,
-    enterMini,
-    exitMini,
+    enterMini: enterMiniTransition,
+    exitMini: exitMiniTransition,
+    enterMiniImmediate,
+    exitMiniImmediate,
     cancelToNormal,
     finishNormalEnter,
   } = useMiniTransition()
@@ -42,6 +44,18 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
   const nativeModeLatchRef = useRef(nativeMiniMode)
   if (!isMiniActive) nativeModeLatchRef.current = nativeMiniMode
   const effectiveNativeMiniMode = nativeMiniMode && (!isMiniActive || nativeModeLatchRef.current)
+
+  // 原生 SwiftUI Mini 的显隐由独立面板负责：跳过 CSS 换层等待与整页入场动画，
+  // 避免主窗口隐藏时 WebView 定时器节流 + 整页重挂载造成切换卡顿。
+  const enterMini = useCallback(() => {
+    if (effectiveNativeMiniMode) enterMiniImmediate()
+    else enterMiniTransition()
+  }, [effectiveNativeMiniMode, enterMiniImmediate, enterMiniTransition])
+
+  const exitMini = useCallback(() => {
+    if (effectiveNativeMiniMode) exitMiniImmediate()
+    else exitMiniTransition()
+  }, [effectiveNativeMiniMode, exitMiniImmediate, exitMiniTransition])
 
   // 记录稳定相位切换：正常 → mini / mini → 正常（中间过渡相位不重复记）
   const previousMiniPhaseRef = useRef(miniPhase)
@@ -112,11 +126,13 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
   const showMiniLayer = inMiniPhase && miniReady
   // 正常层一回到 normal 阶段就先挂载：窗口还在恢复尺寸 / 正常界面 chunk 还在渲染时先以 hidden 预热，
   // 避免旧实现等 normalReady 后才整页挂载导致的「黑一下 + 卡一下」；恢复完成再淡入。
-  const showNormalShell = !inMiniPhase
+  // 原生 Mini 下主窗口只是隐藏，正常层保持挂载，避免返回时整页重挂载与材质/玻璃重建。
+  const showNormalShell = effectiveNativeMiniMode || !inMiniPhase
   const normalShellPreparing = enteringNormal && !normalReady
 
-  const normalShellMotion =
-    miniPhase === 'entering-mini'
+  const normalShellMotion = effectiveNativeMiniMode
+    ? ''
+    : miniPhase === 'entering-mini'
       ? 'mode-fade-out'
       : normalShellPreparing
         ? 'mode-enter-preparing'

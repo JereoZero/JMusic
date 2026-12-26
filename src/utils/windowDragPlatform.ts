@@ -4,10 +4,14 @@ import { isMacOS, isWindows } from './platform'
 
 /** 拖动阈值：按下后先不启动系统拖动，移动超过该距离才真正拖窗口 */
 export const DRAG_START_THRESHOLD_PX = 6
-/** 顶栏双击最大化只作用于视口最上方这一带（主界面顶栏 56–72px，留出缩放 / 侧栏余量） */
-export const TITLEBAR_DOUBLE_CLICK_MAX_Y = 96
+/** 顶栏双击最大化作用于视口最上方这一带（macOS 顶栏 72px / Windows 顶栏 94px，再留出余量） */
+export const TITLEBAR_DOUBLE_CLICK_MAX_Y = 120
+/** 双击两次按下之间允许的位移，手抖略大也算同一次双击 */
+export const TITLEBAR_DOUBLE_CLICK_RADIUS_PX = 12
+/** 两次按下之间允许的最长时间间隔：比系统默认双击间隔略宽松 */
+export const TITLEBAR_DOUBLE_CLICK_INTERVAL_MS = 600
 /** 双击第二下按下到抬起允许的微小抖动，超过视为拖动 / 取消最大化 */
-export const TITLEBAR_CLICK_JITTER_PX = 4
+export const TITLEBAR_CLICK_JITTER_PX = 8
 
 /** 顶栏双击是否允许切换最大化：Windows 始终允许，macOS 全屏时留给退出全屏 */
 export function canToggleTitlebarMaximize(isMacNativeFullscreen: boolean): boolean {

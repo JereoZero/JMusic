@@ -84,6 +84,21 @@ export function useMiniTransition() {
     applyPhase('normal')
   }, [applyPhase, clearTimer])
 
+  // macOS 原生 SwiftUI Mini：主窗口与原生面板各自承担显隐，不等待隐藏 WebView 里的 CSS 换层定时器
+  const enterMiniImmediate = useCallback(() => {
+    clearTimer()
+    setEnteringNormal(false)
+    if (phaseRef.current === 'mini') return
+    applyPhase('mini')
+  }, [applyPhase, clearTimer])
+
+  const exitMiniImmediate = useCallback(() => {
+    clearTimer()
+    setEnteringNormal(false)
+    if (phaseRef.current === 'normal') return
+    applyPhase('normal')
+  }, [applyPhase, clearTimer])
+
   const finishNormalEnter = useCallback(() => {
     setEnteringNormal(false)
   }, [])
@@ -101,6 +116,8 @@ export function useMiniTransition() {
     isMiniActive,
     enterMini,
     exitMini,
+    enterMiniImmediate,
+    exitMiniImmediate,
     cancelToNormal,
     finishNormalEnter,
   }

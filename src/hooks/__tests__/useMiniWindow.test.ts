@@ -713,6 +713,29 @@ describe('useMiniWindow', () => {
     })
   })
 
+  it('原生 Mini 不缩主窗口；运行期回退到 React Mini 时才接管窗口尺寸', async () => {
+    const { result, rerender } = renderHook(
+      ({ mini, nativeMode }) => useMiniWindow(mini, undefined, { nativeMode }),
+      { initialProps: { mini: true, nativeMode: true } }
+    )
+
+    await waitFor(() => expect(result.current.miniReady).toBe(true))
+    expect(mocks.win.setSize).not.toHaveBeenCalled()
+    expect(mocks.win.setResizable).not.toHaveBeenCalled()
+    expect(mocks.invoke).not.toHaveBeenCalledWith('prepare_mini_window')
+    expect(document.documentElement).not.toHaveClass('mini-mode')
+
+    rerender({ mini: true, nativeMode: false })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalled())
+    const size = mocks.win.setSize.mock.calls[0][0] as LogicalSize
+    expect({ width: size.width, height: size.height }).toEqual({
+      width: MINI_WINDOW_SIZE,
+      height: MINI_WINDOW_SIZE,
+    })
+    await waitFor(() => expect(document.documentElement).toHaveClass('mini-mode'))
+    expect(mocks.invoke).toHaveBeenCalledWith('prepare_mini_window')
+  })
+
   it('展开的队列窗口探出工作区底部时向上夹回，宽度保持在工作区内', () => {
     const area = { position: { x: 0, y: 0 }, size: { width: 1920, height: 1040 } }
     const totalHeight = 640 + MINI_QUEUE_EXTENT

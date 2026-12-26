@@ -5,7 +5,9 @@ import { isInteractiveDragTarget } from '../utils/windowDrag'
 import {
   DRAG_START_THRESHOLD_PX,
   TITLEBAR_CLICK_JITTER_PX,
+  TITLEBAR_DOUBLE_CLICK_INTERVAL_MS,
   TITLEBAR_DOUBLE_CLICK_MAX_Y,
+  TITLEBAR_DOUBLE_CLICK_RADIUS_PX,
   canToggleTitlebarMaximize,
   tryStartPlatformWindowDrag,
   toggleTitlebarMaximized,
@@ -58,53 +60,105 @@ export function useDragRegion() {
   useEffect(() => {
     let pending: { x: number; y: number; dragging: boolean } | null = null
     let pendingToggle: { x: number; y: number } | null = null
+    let lastTitlebarDown: { x: number; y: number; at: number } | null = null
+    let lastToggleAt = 0
 
     const clearPending = () => {
       pending = null
       pendingToggle = null
+      lastTitlebarDown = null
     }
 
     const isMacNativeFullscreen = () =>
       document.documentElement.dataset[MAC_FULLSCREEN_ATTR] === 'true'
 
+    const isTitlebarDoubleClickTarget = (
+      target: HTMLElement,
+      dragRegion: HTMLElement
+    ): boolean =>
+      target.closest('[data-mini-player-root]') === null &&
+      !isInteractiveDragTarget(target) &&
+      !findScrollableAncestor(target, dragRegion) &&
+      canToggleTitlebarMaximize(isMacNativeFullscreen())
+
     const handleMouseDown = (e: MouseEvent) => {
       pending = null
       pendingToggle = null
       // 只响应左键
-      if (e.button !== 0) return
+      if (e.button !== 0) {
+        lastTitlebarDown = null
+        return
+      }
 
       const target = e.target as HTMLElement | null
       if (!target) return
 
       const dragRegion = target.closest('[data-drag-region]') as HTMLElement | null
-      if (!dragRegion) return
-
-      if (isInteractiveDragTarget(target)) return
-
-      if (findScrollableAncestor(target, dragRegion)) return
-
-      // 双击顶栏（主界面 / 全屏歌词共用）：与系统标题栏一致，第一次点击不触发拖动，
-      // 第二次按下记录坐标，抬起时未移动才切换最大化 / 还原。
-      if (e.detail === 2) {
-        if (
-          e.clientY <= TITLEBAR_DOUBLE_CLICK_MAX_Y &&
-          !target.closest('[data-mini-player-root]') &&
-          canToggleTitlebarMaximize(isMacNativeFullscreen())
-        ) {
-          e.preventDefault()
-          pendingToggle = { x: e.clientX, y: e.clientY }
-        }
-        // 第二下不再启动拖动；其他双击交给元素自己的 onDoubleClick（如 mini 封面）
+      if (!dragRegion) {
+        lastTitlebarDown = null
         return
       }
-      if (e.detail > 2) return
 
-      // macOS / Linux 非全屏按下即拖；Windows 延迟到移动超过阈值，避免吞掉双击。
+      if (isInteractiveDragTarget(target)) {
+        lastTitlebarDown = null
+        return
+      }
+
+      if (findScrollableAncestor(target, dragRegion)) {
+        lastTitlebarDown = null
+        return
+      }
+
+      const inTitlebarZone =
+        e.clientY <= TITLEBAR_DOUBLE_CLICK_MAX_Y &&
+        isTitlebarDoubleClickTarget(target, dragRegion)
+
+      if (inTitlebarZone) {
+        const now = Date.now()
+        const prev = lastTitlebarDown
+        const isDoubleClick =
+          e.detail === 2 ||
+          (prev !== null &&
+            now - prev.at <= TITLEBAR_DOUBLE_CLICK_INTERVAL_MS &&
+            (e.clientX - prev.x) ** 2 + (e.clientY - prev.y) ** 2 <=
+              TITLEBAR_DOUBLE_CLICK_RADIUS_PX * TITLEBAR_DOUBLE_CLICK_RADIUS_PX)
+
+        if (isDoubleClick) {
+          e.preventDefault()
+          pendingToggle = { x: e.clientX, y: e.clientY }
+          lastTitlebarDown = null
+          return
+        }
+        if (e.detail > 2) {
+          lastTitlebarDown = null
+          return
+        }
+        // 不依赖 WebView 的 e.detail 计数：自己记录第一次按下的位置与时间，
+        // 第二下在时间 / 位移容差内即可触发，Windows 与 macOS 行为一致。
+        lastTitlebarDown = { x: e.clientX, y: e.clientY, at: now }
+      } else {
+        // 顶栏之外保留元素自身的双击行为（如 mini 封面），第二下不启动拖动。
+        if (e.detail >= 2) {
+          lastTitlebarDown = null
+          return
+        }
+        lastTitlebarDown = null
+      }
+
+      // Windows 延迟到移动超过阈值才拖窗口，避免吞掉双击。
+      // macOS / Linux 非全屏保留按下即拖（系统要求 mouseDown 上下文）。
       if (tryStartPlatformWindowDrag(e, isMacNativeFullscreen())) return
       pending = { x: e.clientX, y: e.clientY, dragging: false }
     }
 
     const handleMouseMove = (e: MouseEvent) => {
+      if ((e.buttons & 1) !== 0 && lastTitlebarDown) {
+        const dx = e.clientX - lastTitlebarDown.x
+        const dy = e.clientY - lastTitlebarDown.y
+        if (dx * dx + dy * dy > TITLEBAR_DOUBLE_CLICK_RADIUS_PX * TITLEBAR_DOUBLE_CLICK_RADIUS_PX) {
+          lastTitlebarDown = null
+        }
+      }
       if (pendingToggle) {
         const dx = e.clientX - pendingToggle.x
         const dy = e.clientY - pendingToggle.y
@@ -122,6 +176,7 @@ export function useDragRegion() {
       if (dx * dx + dy * dy < DRAG_START_THRESHOLD_PX * DRAG_START_THRESHOLD_PX) return
 
       pending.dragging = true
+      lastTitlebarDown = null
       // 阻止默认的文本选中 / 原生拖拽，避免它们和窗口拖动打架（表现为「拖不稳」）
       e.preventDefault()
       getCurrentWindow()
@@ -140,6 +195,24 @@ export function useDragRegion() {
       const dx = e.clientX - toggle.x
       const dy = e.clientY - toggle.y
       if (dx * dx + dy * dy > TITLEBAR_CLICK_JITTER_PX * TITLEBAR_CLICK_JITTER_PX) return
+      lastToggleAt = Date.now()
+      toggleTitlebarMaximized().catch((err) => {
+        console.error('[useDragRegion] toggleMaximize failed:', err)
+      })
+    }
+
+    // 兜底：某些 WebView 在拖动手势后不会给第二下 mousedown 标 detail=2，
+    // 仍可由浏览器原生 dblclick 触发；与上面的 mouseup 路径用时间戳去重。
+    const handleDoubleClick = (e: MouseEvent) => {
+      if (e.button !== 0) return
+      const target = e.target as HTMLElement | null
+      if (!target) return
+      const dragRegion = target.closest('[data-drag-region]') as HTMLElement | null
+      if (!dragRegion) return
+      if (e.clientY > TITLEBAR_DOUBLE_CLICK_MAX_Y) return
+      if (!isTitlebarDoubleClickTarget(target, dragRegion)) return
+      if (Date.now() - lastToggleAt < 400) return
+      lastToggleAt = Date.now()
       toggleTitlebarMaximized().catch((err) => {
         console.error('[useDragRegion] toggleMaximize failed:', err)
       })
@@ -148,11 +221,13 @@ export function useDragRegion() {
     window.addEventListener('mousedown', handleMouseDown)
     window.addEventListener('mousemove', handleMouseMove)
     window.addEventListener('mouseup', handleMouseUp)
+    window.addEventListener('dblclick', handleDoubleClick, true)
     window.addEventListener('blur', clearPending)
     return () => {
       window.removeEventListener('mousedown', handleMouseDown)
       window.removeEventListener('mousemove', handleMouseMove)
       window.removeEventListener('mouseup', handleMouseUp)
+      window.removeEventListener('dblclick', handleDoubleClick, true)
       window.removeEventListener('blur', clearPending)
     }
   }, [])

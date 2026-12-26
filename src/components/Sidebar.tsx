@@ -239,8 +239,9 @@ const Sidebar = memo(function Sidebar({
     collapsed ? 'scale-[0.8333]' : 'scale-100'
   )
   const logoNode = (
-    // 固定 48px 锚点：收起时 Logo 在锚点中心缩小，不再跟随按钮宽度 / 居中方式切换而左右晃动
-    <span className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center">
+    // 固定 48px 锚点：收起时 Logo 在锚点中心缩小，不再跟随按钮宽度 / 居中方式切换而左右晃动；
+    // 悬停时用带轻微回弹的缓动放大整块 Logo（与左下角封面悬停反馈同一观感）。
+    <span className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] will-change-transform group-hover/logo:scale-[1.09]">
       <img src={logoSrc} alt="Jlocal" className={logoIconClass} draggable={false} />
       {glass && (
         <span
@@ -308,7 +309,7 @@ const Sidebar = memo(function Sidebar({
                 type="button"
                 onClick={onLogoClick}
                 className={cn(
-                  'm3-state gravity-press-soft relative flex flex-shrink-0 items-center overflow-hidden rounded-[16px] p-0 text-left transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  'group/logo m3-state gravity-press-soft relative flex flex-shrink-0 items-center rounded-[16px] p-0 text-left transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
                   // 展开态 hover 胶囊宽 108px：侧栏 148px 内左右各留 20px，与 Logo 左缘留白对称；
                   // 文字区可用宽度 52px，小写 local 略缩一号保证右缘不贴边
                   collapsed ? 'w-12' : 'w-[108px]'

@@ -93,8 +93,12 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       const el = scrollRef.current
       if (!el) return
       const measure = () => {
-        // clientWidth 排除滚动条；测试环境 clientWidth 为 0 时回退 offsetWidth
-        const width = el.clientWidth || el.offsetWidth
+        // 始终用「外宽 - 固定滚动条槽 10px」计算可用宽度（与 base.css 的
+        // ::-webkit-scrollbar width: 10px 对齐），不要用 clientWidth：
+        // clientWidth 会随滚动条出现/消失变化 10px，进而改变列宽与行高，
+        // 内容总高度一旦在视口阈值附近来回跨越，右侧滚动条就会无限闪烁抖动。
+        const outerWidth = el.offsetWidth || el.clientWidth
+        const width = Math.max(0, outerWidth - 10)
         const height = el.clientHeight || el.offsetHeight
         setViewport((prev) =>
           prev.width === width && prev.height === height ? prev : { width, height }
@@ -239,7 +243,10 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
         role="list"
         aria-label={ariaLabel}
         data-virtual-cover-grid
-        className={cn('flex-1 overflow-y-auto overscroll-contain', className)}
+        className={cn(
+          'flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]',
+          className
+        )}
       >
         <div className="relative w-full" style={{ height: totalHeight }}>
           {virtualRows.map((row) => {

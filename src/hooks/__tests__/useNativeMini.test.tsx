@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     hide: vi.fn(),
     show: vi.fn(),
     setFocus: vi.fn(),
+    unminimize: vi.fn(),
   },
   listen: vi.fn(),
   handlers: new Map<string, (event: { payload: unknown }) => void>(),
@@ -154,6 +155,7 @@ function resetMocks() {
   mocks.win.hide.mockResolvedValue(undefined)
   mocks.win.show.mockResolvedValue(undefined)
   mocks.win.setFocus.mockResolvedValue(undefined)
+  mocks.win.unminimize.mockResolvedValue(undefined)
   mocks.invokeRaw.mockResolvedValue(true)
 }
 
@@ -236,6 +238,7 @@ describe('useNativeMiniBridge', () => {
     rerender({ enabled: true, visible: false })
     await waitFor(() => expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_hide'))
     await waitFor(() => expect(mocks.win.show).toHaveBeenCalled())
+    expect(mocks.win.unminimize).toHaveBeenCalled()
     expect(mocks.win.setFocus).toHaveBeenCalled()
     unmount()
   })
@@ -362,6 +365,82 @@ describe('useNativeMiniBridge', () => {
       expect.stringContaining('显示未返回成功')
     )
     warnSpy.mockRestore()
+    unmount()
+  })
+
+  it('运行期状态更新失败时隐藏面板、恢复并聚焦主窗口并触发回退回调', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onFailure = vi.fn()
+    let updateCalls = 0
+    mocks.invokeRaw.mockImplementation((cmd: string) => {
+      if (cmd === 'native_mini_update') {
+        updateCalls += 1
+        return Promise.resolve(updateCalls === 1)
+      }
+      return Promise.resolve(true)
+    })
+    const { rerender, unmount } = renderHook(
+      ({ enabled, visible }) =>
+        useNativeMiniBridge({ enabled, visible, onExit: vi.fn(), onFailure }),
+      { initialProps: { enabled: true, visible: true } }
+    )
+    await waitFor(() => expect(mocks.win.hide).toHaveBeenCalledTimes(1))
+
+    mocks.miniQueue.open = true
+    rerender({ enabled: true, visible: true })
+    await waitFor(() => expect(onFailure).toHaveBeenCalledTimes(1))
+
+    expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_hide')
+    await waitFor(() => expect(mocks.win.show).toHaveBeenCalled())
+    expect(mocks.win.unminimize).toHaveBeenCalled()
+    expect(mocks.win.setFocus).toHaveBeenCalled()
+    expect(mocks.reportFrontendLog).toHaveBeenCalledWith(
+      'WARN',
+      'native-mini 状态更新失败，回退 React Mini',
+      expect.stringContaining('更新未返回成功')
+    )
+    warnSpy.mockRestore()
+    unmount()
+  })
+
+  it('show 在途时卸载会取消后续流程并隐藏已创建的原生面板，不隐藏主窗口', async () => {
+    const deferred: { resolve: ((ok: boolean) => void) | null } = { resolve: null }
+    mocks.invokeRaw.mockImplementation((cmd: string) => {
+      if (cmd === 'native_mini_show') {
+        return new Promise<boolean>((resolve) => {
+          deferred.resolve = resolve
+        })
+      }
+      return Promise.resolve(true)
+    })
+    const { unmount } = renderHook(() =>
+      useNativeMiniBridge({ enabled: true, visible: true, onExit: vi.fn(), onFailure: vi.fn() })
+    )
+    await waitFor(() => expect(deferred.resolve).not.toBeNull())
+    unmount()
+    deferred.resolve?.(true)
+    await waitFor(() => expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_hide'))
+    expect(mocks.win.hide).not.toHaveBeenCalled()
+  })
+
+  it('原生面板回传 exit 时立即恢复主窗口并回调退出，不等 React 过渡完成', async () => {
+    const onExit = vi.fn()
+    const { unmount } = renderHook(() =>
+      useNativeMiniBridge({ enabled: true, visible: true, onExit, onFailure: vi.fn() })
+    )
+    await waitFor(() => expect(mocks.win.hide).toHaveBeenCalledTimes(1))
+    expect(mocks.handlers.has('native_mini_action')).toBe(true)
+    const handler = mocks.handlers.get('native_mini_action')!
+
+    mocks.win.show.mockClear()
+    mocks.win.unminimize.mockClear()
+    mocks.win.setFocus.mockClear()
+
+    act(() => handler({ payload: { action: 'exit' } }))
+    expect(onExit).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(mocks.win.show).toHaveBeenCalledTimes(1))
+    expect(mocks.win.unminimize).toHaveBeenCalledTimes(1)
+    expect(mocks.win.setFocus).toHaveBeenCalled()
     unmount()
   })
 })

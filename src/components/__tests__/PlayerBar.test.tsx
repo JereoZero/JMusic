@@ -5,6 +5,7 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayQueueStore } from '../../stores/playQueueStore'
 import { useUiStore } from '../../stores/uiStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
+import { useLibraryStore } from '../../stores/libraryStore'
 import type { Song } from '../../types'
 
 const { mockLyricState } = vi.hoisted(() => ({ mockLyricState: { line: '' } }))
@@ -30,6 +31,14 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     usePlayQueueStore.setState({ queue: [SONG], currentIndex: 0 })
     useUiStore.setState({ sidebarCollapsed: false, queuePanelOpen: false })
     useSongMenuStore.setState({ menu: null })
+    useLibraryStore.setState({ likedPaths: new Set() })
+  })
+
+  it('未喜欢时底栏爱心使用更亮的浅灰而非暗灰', () => {
+    render(<PlayerBar onToggleLyrics={vi.fn()} />)
+    const likeBtn = screen.getByRole('button', { name: '添加到喜欢' })
+    const heart = likeBtn.querySelector('svg')
+    expect(heart).toHaveStyle({ color: '#a1a1aa' })
   })
 
   it('点击播放队列按钮切换共享的 uiStore 状态（Agent queue 命令同源）', () => {

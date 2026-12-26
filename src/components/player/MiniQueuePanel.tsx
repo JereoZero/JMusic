@@ -10,7 +10,6 @@ interface MiniQueuePanelProps {
   queue: Song[]
   queueIndex: number
   currentSong: Song | null
-  primaryColor: string
   macWindowInactive: boolean
   listRef: RefObject<HTMLDivElement | null>
   onPlayIndex: (index: number) => void
@@ -20,7 +19,6 @@ export default function MiniQueuePanel({
   queue,
   queueIndex,
   currentSong,
-  primaryColor,
   macWindowInactive,
   listRef: queueListRef,
   onPlayIndex: playSongAtIndex,
@@ -96,7 +94,7 @@ export default function MiniQueuePanel({
                     <Play
                       size={9}
                       fill="currentColor"
-                      style={{ color: primaryColor }}
+                      className="text-white"
                       aria-hidden="true"
                     />
                   ) : (
@@ -117,10 +115,7 @@ export default function MiniQueuePanel({
                   </span>
                 </span>
                 {active && (
-                  <span
-                    className="flex-shrink-0 text-[9px] font-bold tracking-[0.08em]"
-                    style={{ color: primaryColor }}
-                  >
+                  <span className="flex-shrink-0 text-[9px] font-bold tracking-[0.08em] text-white">
                     播放中
                   </span>
                 )}

@@ -242,7 +242,7 @@ function AppContent() {
       <ThemeShellSync />
       <EffectDiagnosticsSync />
       <NativeMaterialSync
-        enabled={nativeMaterialActive && !showMiniLayer}
+        enabled={nativeMaterialActive && (!showMiniLayer || nativeMiniModeActive)}
         onFailure={handleNativeMaterialFailure}
       />
       <NativeGlassOverlaySync enabled={glassEnabled && showNormalShell} />
@@ -251,11 +251,12 @@ function AppContent() {
       <div
         className="relative h-screen flex flex-col text-white overflow-hidden select-none"
         style={{
-          backgroundColor: showMiniLayer
-            ? 'transparent'
-            : nativeMaterialActive
-              ? NATIVE_MATERIAL_ROOT_SCRIM
-              : mainBgColor,
+          backgroundColor:
+            showMiniLayer && !nativeMiniModeActive
+              ? 'transparent'
+              : nativeMaterialActive
+                ? NATIVE_MATERIAL_ROOT_SCRIM
+                : mainBgColor,
         }}
         data-mini-phase={miniPhase}
       >
@@ -335,7 +336,7 @@ function AppContent() {
         )}
 
         {/* Windows 去掉原生标题栏后：正常界面右上角自绘 - □ ×；mini 模式不显示 */}
-        {showNormalShell && !isMiniActive && !normalShellPreparing && (
+        {showNormalShell && (!isMiniActive || nativeMiniModeActive) && !normalShellPreparing && (
           <WindowControls
             backgroundColor={sidebarBgColor}
             showMacTrafficPill={sidebarCollapsed}
