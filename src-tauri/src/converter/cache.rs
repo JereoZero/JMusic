@@ -1,7 +1,9 @@
 //! 播放解密缓存（NCM 内置解密 / `um` 回退）与音频缓存有效性校验。
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use md5::compute as md5_compute;
@@ -22,9 +24,117 @@ const PLAYBACK_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// 播放解密串行化，避免同一首/多首同时解密互相干扰。
 static PLAYBACK_DECRYPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static PLAYBACK_CACHE_CLEANED: AtomicBool = AtomicBool::new(false);
+/// 当前活跃的预取请求（最多一个）；前台解密/新预取会取消它，避免慢预取阻塞前台（S6-20）。
+static ACTIVE_PREFETCH: std::sync::Mutex<Option<PlaybackCancelToken>> = std::sync::Mutex::new(None);
 
 /// 面向界面的通用错误：不暴露解密/加密格式细节。
 const UNSUPPORTED_PLAYBACK_ERROR: &str = "无法播放该文件（格式不受支持）";
+/// 预取被前台播放/新预取取代时的内部取消标记（不进入界面错误）。
+const PLAYBACK_PREFETCH_CANCELLED: &str = "playback prefetch cancelled";
+
+struct PlaybackCancelState {
+    cancelled: AtomicBool,
+    notify: tokio::sync::Notify,
+}
+
+#[derive(Clone)]
+struct PlaybackCancelToken {
+    state: Arc<PlaybackCancelState>,
+}
+
+impl PlaybackCancelToken {
+    fn new() -> Self {
+        Self {
+            state: Arc::new(PlaybackCancelState {
+                cancelled: AtomicBool::new(false),
+                notify: tokio::sync::Notify::new(),
+            }),
+        }
+    }
+
+    fn cancel(&self) {
+        if !self.state.cancelled.swap(true, Ordering::AcqRel) {
+            // notify_one 会保留许可：取消发生在 cancelled() 注册等待之前也不会丢唤醒
+            self.state.notify.notify_one();
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.state.cancelled.load(Ordering::Acquire)
+    }
+
+    async fn cancelled(&self) {
+        if self.is_cancelled() {
+            return;
+        }
+        self.state.notify.notified().await;
+    }
+}
+
+/// 一次 gapless 预取请求的取消句柄（S6-20）。
+#[derive(Clone)]
+pub struct PlaybackPrefetch {
+    token: PlaybackCancelToken,
+}
+
+impl PlaybackPrefetch {
+    pub fn is_cancelled(&self) -> bool {
+        self.token.is_cancelled()
+    }
+}
+
+/// 开始一次预取请求：取消上一个仍在等待/解密的预取，使新请求拥有最新令牌。
+pub fn begin_playback_prefetch() -> PlaybackPrefetch {
+    let prefetch = PlaybackPrefetch {
+        token: PlaybackCancelToken::new(),
+    };
+    if let Ok(mut active) = ACTIVE_PREFETCH.lock() {
+        if let Some(previous) = active.replace(prefetch.token.clone()) {
+            previous.cancel();
+        }
+    }
+    prefetch
+}
+
+/// 取消当前活跃预取（前台播放/无下一首取消预取时调用）。
+pub fn cancel_active_playback_prefetch() {
+    if let Ok(mut active) = ACTIVE_PREFETCH.lock() {
+        if let Some(previous) = active.take() {
+            previous.cancel();
+        }
+    }
+}
+
+pub fn is_playback_prefetch_cancelled(error: &str) -> bool {
+    error == PLAYBACK_PREFETCH_CANCELLED
+}
+
+fn check_playback_cancelled(cancel: Option<&PlaybackCancelToken>) -> Result<(), String> {
+    if cancel.is_some_and(|token| token.is_cancelled()) {
+        Err(PLAYBACK_PREFETCH_CANCELLED.to_string())
+    } else {
+        Ok(())
+    }
+}
+
+struct CancellableWriter<'a> {
+    file: &'a mut std::fs::File,
+    cancel: Option<&'a PlaybackCancelToken>,
+}
+
+impl Write for CancellableWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.cancel.is_some_and(|token| token.is_cancelled()) {
+            // 不能用 Interrupted：write_all 会自动重试 Interrupted，永久取消时会死循环。
+            return Err(std::io::Error::other(PLAYBACK_PREFETCH_CANCELLED));
+        }
+        self.file.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
 
 /// 缓存布局/产物约定版本；输出规则变化时递增，使旧目录自然成为孤儿。
 const CACHE_SCHEMA_VERSION: &str = "v1";
@@ -119,9 +229,11 @@ fn playback_cache_dir_name(input: &Path, meta: &std::fs::Metadata, profile_key: 
     )
 }
 
-/// 播放前准备：加密文件先在底层解密到应用缓存目录，返回可直接交给播放器的路径。
+/// 播放前准备（前台）：加密文件先在底层解密到应用缓存目录，返回可直接交给播放器的路径。
+/// 先取消进行中的 gapless 预取，保证前台加密曲不被慢预取阻塞（S6-20）；
 /// 非加密文件原样返回，不产生任何额外 I/O。
 pub async fn prepare_playback_path(db: &Database, input: &Path) -> Result<PathBuf, String> {
+    cancel_active_playback_prefetch();
     if !is_encrypted_path(input) {
         return Ok(input.to_path_buf());
     }
@@ -131,11 +243,53 @@ pub async fn prepare_playback_path(db: &Database, input: &Path) -> Result<PathBu
     prepare_playback_path_in(db, input, &cache_root).await
 }
 
+/// 预取专用准备：带预取取消令牌，供 gapless 下一首预解码使用（S6-20）。
+pub async fn prepare_playback_path_prefetch(
+    db: &Database,
+    input: &Path,
+    prefetch: &PlaybackPrefetch,
+) -> Result<PathBuf, String> {
+    let cache_root = crate::paths::get_local_data_dir()
+        .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?
+        .join(PLAYBACK_CACHE_DIR);
+    prepare_playback_path_prefetch_in(db, input, &cache_root, prefetch).await
+}
+
+pub(super) async fn prepare_playback_path_prefetch_in(
+    db: &Database,
+    input: &Path,
+    cache_root: &Path,
+    prefetch: &PlaybackPrefetch,
+) -> Result<PathBuf, String> {
+    prepare_playback_path_inner(db, input, cache_root, Some(&prefetch.token)).await
+}
+
 pub(super) async fn prepare_playback_path_in(
     db: &Database,
     input: &Path,
     cache_root: &Path,
 ) -> Result<PathBuf, String> {
+    prepare_playback_path_inner(db, input, cache_root, None).await
+}
+
+/// 前台入口的测试版本：与生产 `prepare_playback_path` 一样先取消活跃预取。
+#[cfg(test)]
+pub(super) async fn prepare_playback_path_foreground_in(
+    db: &Database,
+    input: &Path,
+    cache_root: &Path,
+) -> Result<PathBuf, String> {
+    cancel_active_playback_prefetch();
+    prepare_playback_path_in(db, input, cache_root).await
+}
+
+async fn prepare_playback_path_inner(
+    db: &Database,
+    input: &Path,
+    cache_root: &Path,
+    cancel: Option<&PlaybackCancelToken>,
+) -> Result<PathBuf, String> {
+    check_playback_cancelled(cancel)?;
     if !is_encrypted_path(input) {
         return Ok(input.to_path_buf());
     }
@@ -168,10 +322,12 @@ pub(super) async fn prepare_playback_path_in(
             UNSUPPORTED_PLAYBACK_ERROR.to_string()
         })?
     };
+    check_playback_cancelled(cancel)?;
     let cache_dir = cache_root.join(playback_cache_dir_name(input, &metadata, &profile_key));
     tokio::fs::create_dir_all(&cache_dir)
         .await
         .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
+    check_playback_cancelled(cancel)?;
 
     schedule_cache_cleanup(cache_root.to_path_buf());
 
@@ -183,17 +339,22 @@ pub(super) async fn prepare_playback_path_in(
     if let Some(existing) = find_existing_output(&cache_dir, stem, None).await {
         return Ok(existing);
     }
+    check_playback_cancelled(cancel)?;
 
     let _guard = PLAYBACK_DECRYPT_LOCK.lock().await;
-    // 等锁期间可能已有同一首歌完成解密
+    // 等锁期间可能已有同一首歌完成解密；若预取已被取消则在拿锁后立即退出，
+    // 让排在前台等待者后面的过期预取快速释放锁（S6-20）。
+    check_playback_cancelled(cancel)?;
     if let Some(existing) = find_existing_output(&cache_dir, stem, None).await {
         return Ok(existing);
     }
+    check_playback_cancelled(cancel)?;
 
     let output = if ncm {
-        // NCM 内置解密：不依赖外部 um，流式解出原始音频
-        match run_ncm_decrypt(input, &cache_dir).await {
+        // NCM 内置解密：不依赖外部 um，流式解出原始音频；预取取消时写入器立即中断。
+        match run_ncm_decrypt_cancellable(input, &cache_dir, cancel.cloned()).await {
             Ok(path) => path,
+            Err(e) if is_playback_prefetch_cancelled(&e) => return Err(e),
             Err(e) => {
                 warn!(
                     "NCM playback decrypt failed for {}: {}",
@@ -207,7 +368,10 @@ pub(super) async fn prepare_playback_path_in(
         let Some(tool) = um_tool.as_deref() else {
             return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
         };
-        if let Err(e) = run_um(tool, input, &cache_dir, stem).await {
+        if let Err(e) = run_um_cancellable(tool, input, &cache_dir, stem, cancel.cloned()).await {
+            if is_playback_prefetch_cancelled(&e) {
+                return Err(e);
+            }
             warn!(
                 "Playback decrypt failed for {}: {}",
                 display_file_name(input),
@@ -219,6 +383,7 @@ pub(super) async fn prepare_playback_path_in(
             .await
             .ok_or_else(|| UNSUPPORTED_PLAYBACK_ERROR.to_string())?
     };
+    check_playback_cancelled(cancel)?;
 
     if !output.is_file() {
         return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
@@ -249,10 +414,20 @@ fn is_ncm_path(path: &Path) -> bool {
 /// 最终名。rename 在同一文件系统内是原子的 —— 否则解码中途失败会留下半截文件，
 /// 而 `find_existing_output` 只判断「文件存在」，下次播放会命中这个损坏缓存
 /// （表现为播放失败或杂音，且永远不会自愈）。
+#[cfg(test)]
 pub(super) async fn run_ncm_decrypt(input: &Path, out_dir: &Path) -> Result<PathBuf, String> {
+    run_ncm_decrypt_cancellable(input, out_dir, None).await
+}
+
+async fn run_ncm_decrypt_cancellable(
+    input: &Path,
+    out_dir: &Path,
+    cancel: Option<PlaybackCancelToken>,
+) -> Result<PathBuf, String> {
     let input = input.to_path_buf();
     let out_dir = out_dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
+        check_playback_cancelled(cancel.as_ref())?;
         let (mut decoder, headers) = ncm2mp3_core::NcmDecoder::open(&input)
             .map_err(|e| format!("NCM parse failed: {}", e))?;
         // 嗅探失败说明解出的音频头不是已知格式，通常是损坏文件，不能写入
@@ -270,13 +445,29 @@ pub(super) async fn run_ncm_decrypt(input: &Path, out_dir: &Path) -> Result<Path
         let tmp = out_dir.join(format!("{}.{}.part", stem, extension));
 
         let write_result = (|| -> Result<(), String> {
+            check_playback_cancelled(cancel.as_ref())?;
             let mut file = std::fs::File::create(&tmp)
                 .map_err(|e| format!("Failed to create decrypted file: {}", e))?;
-            decoder
-                .decode_to_writer(&mut file)
-                .map_err(|e| format!("NCM decode failed: {}", e))?;
+            {
+                // 写入器在每次 32KB 块写入前检查取消标记：过期预取会立即中断，不再解码整首（S6-20）。
+                let mut writer = CancellableWriter {
+                    file: &mut file,
+                    cancel: cancel.as_ref(),
+                };
+                decoder.decode_to_writer(&mut writer).map_err(|e| {
+                    if cancel.as_ref().is_some_and(|token| token.is_cancelled()) {
+                        PLAYBACK_PREFETCH_CANCELLED.to_string()
+                    } else {
+                        format!("NCM decode failed: {}", e)
+                    }
+                })?;
+            }
+            check_playback_cancelled(cancel.as_ref())?;
+            // 保持 sync_all：播放缓存可重建，但掉电后若留下头有效、尾部截断的文件，
+            // 现有 find_existing_output 只校验文件头无法识别。详见 S6-20 sync_all 评估记录。
             file.sync_all()
                 .map_err(|e| format!("Failed to flush decrypted file: {}", e))?;
+            check_playback_cancelled(cancel.as_ref())?;
             // 0 字节输出说明解码实际没写出数据，不能落成有效缓存
             let size = file.metadata().map(|m| m.len()).unwrap_or(0);
             if size == 0 {
@@ -329,12 +520,35 @@ pub(super) async fn run_um(
     out_parent: &Path,
     _stem: &str,
 ) -> Result<(), String> {
+    run_um_cancellable(tool, input, out_parent, _stem, None).await
+}
+
+async fn run_um_cancellable(
+    tool: &Path,
+    input: &Path,
+    out_parent: &Path,
+    _stem: &str,
+    cancel: Option<PlaybackCancelToken>,
+) -> Result<(), String> {
+    if cancel.as_ref().is_some_and(|token| token.is_cancelled()) {
+        return Err(PLAYBACK_PREFETCH_CANCELLED.to_string());
+    }
     let staging = out_parent.join(format!(".um-staging-{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&staging)
         .await
         .map_err(|e| format!("创建临时输出目录失败: {}", e))?;
 
-    let result = run_um_in_staging(tool, input, out_parent, &staging).await;
+    let result = if let Some(token) = cancel.as_ref() {
+        // 预取取消时丢弃等待中的子进程 future（run_command 设置 kill_on_drop(true) 会终止 um），
+        // 随后统一清理 staging 目录（S6-20）。
+        tokio::select! {
+            biased;
+            _ = token.cancelled() => Err(PLAYBACK_PREFETCH_CANCELLED.to_string()),
+            result = run_um_in_staging(tool, input, out_parent, &staging) => result,
+        }
+    } else {
+        run_um_in_staging(tool, input, out_parent, &staging).await
+    };
     if let Err(e) = tokio::fs::remove_dir_all(&staging).await {
         tracing::debug!("Failed to clean um staging dir {:?}: {}", staging, e);
     }
@@ -586,4 +800,194 @@ pub(super) async fn find_existing_output(
         return Some(path);
     }
     None
+}
+
+#[cfg(test)]
+mod prefetch_tests {
+    use super::*;
+    use crate::database::Database;
+    use tokio::time::Duration;
+
+    static PREFETCH_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[test]
+    fn cancellable_writer_stops_writing_after_cancel() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("out.part");
+        let mut file = std::fs::File::create(&path).unwrap();
+        let token = PlaybackCancelToken::new();
+        {
+            let mut writer = CancellableWriter {
+                file: &mut file,
+                cancel: Some(&token),
+            };
+            writer.write_all(b"abc").unwrap();
+            token.cancel();
+            let err = writer.write_all(b"def").unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::Other);
+        }
+        drop(file);
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+    }
+
+    #[tokio::test]
+    async fn new_prefetch_cancels_previous_and_foreground_cancels_active() {
+        let _guard = PREFETCH_TEST_LOCK.lock().await;
+        let first = begin_playback_prefetch();
+        assert!(!first.is_cancelled());
+        let second = begin_playback_prefetch();
+        assert!(first.is_cancelled(), "新预取必须取消旧预取");
+        assert!(!second.is_cancelled());
+        cancel_active_playback_prefetch();
+        assert!(second.is_cancelled(), "前台播放/无下一首必须取消活跃预取");
+    }
+
+    #[tokio::test]
+    async fn cancelled_prefetch_returns_cancelled_without_touching_disk() {
+        let _guard = PREFETCH_TEST_LOCK.lock().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        let prefetch = begin_playback_prefetch();
+        prefetch.token.cancel();
+        let input = tmp.path().join("missing.ncm");
+        let cache = tmp.path().join("playback_cache");
+        let err = prepare_playback_path_prefetch_in(&db, &input, &cache, &prefetch)
+            .await
+            .unwrap_err();
+        assert!(is_playback_prefetch_cancelled(&err));
+        assert!(!cache.exists(), "已取消的预取不应创建缓存目录");
+    }
+
+    #[cfg(unix)]
+    fn write_fake_um(path: &Path, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, script).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cancelled_um_prefetch_returns_promptly_and_cleans_staging() {
+        let _guard = PREFETCH_TEST_LOCK.lock().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let started = tmp.path().join("started");
+        let tool = tmp.path().join("slow-um");
+        write_fake_um(
+            &tool,
+            &format!(
+                "#!/bin/sh\nout=\"$2\"; input=\"$3\"; base=$(basename \"$input\"); stem=\"${{base%.*}}\"\ntouch \"{}\"\nsleep 30\nprintf 'fLaC' > \"$out/$stem.flac\"\n",
+                started.display()
+            ),
+        );
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        db.set_setting("um_cli_path", tool.to_str().unwrap())
+            .await
+            .unwrap();
+        let input = tmp.path().join("song.qmcflac");
+        std::fs::write(&input, b"encrypted").unwrap();
+        let cache = tmp.path().join("playback_cache");
+
+        let prefetch = begin_playback_prefetch();
+        let db_for_task = db.clone();
+        let input_for_task = input.clone();
+        let cache_for_task = cache.clone();
+        let task = tokio::spawn(async move {
+            prepare_playback_path_prefetch_in(
+                &db_for_task,
+                &input_for_task,
+                &cache_for_task,
+                &prefetch,
+            )
+            .await
+        });
+        for _ in 0..150 {
+            if started.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(started.exists(), "fake um 应已启动");
+
+        cancel_active_playback_prefetch();
+        let result = tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("取消后预取应迅速返回，不能等 sleep 30")
+            .unwrap();
+        assert!(is_playback_prefetch_cancelled(&result.unwrap_err()));
+        let has_staging = WalkDir::new(&cache).into_iter().flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".um-staging")
+        });
+        assert!(!has_staging, "取消后必须清理 um staging 目录");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn foreground_decrypt_preempts_slow_um_prefetch() {
+        let _guard = PREFETCH_TEST_LOCK.lock().await;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let started = tmp.path().join("slow-started");
+        let tool = tmp.path().join("priority-um");
+        write_fake_um(
+            &tool,
+            &format!(
+                "#!/bin/sh\nout=\"$2\"; input=\"$3\"; base=$(basename \"$input\"); stem=\"${{base%.*}}\"\ncase \"$base\" in slow*) touch \"{}\" && sleep 30 ;; esac\nprintf 'fLaC' > \"$out/$stem.flac\"\n",
+                started.display()
+            ),
+        );
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        db.set_setting("um_cli_path", tool.to_str().unwrap())
+            .await
+            .unwrap();
+        let slow_input = tmp.path().join("slow.qmcflac");
+        let fast_input = tmp.path().join("fast.qmcflac");
+        std::fs::write(&slow_input, b"encrypted").unwrap();
+        std::fs::write(&fast_input, b"encrypted").unwrap();
+        let cache = tmp.path().join("playback_cache");
+
+        let prefetch = begin_playback_prefetch();
+        let db_for_task = db.clone();
+        let slow_for_task = slow_input.clone();
+        let cache_for_task = cache.clone();
+        let slow_task = tokio::spawn(async move {
+            prepare_playback_path_prefetch_in(
+                &db_for_task,
+                &slow_for_task,
+                &cache_for_task,
+                &prefetch,
+            )
+            .await
+        });
+        for _ in 0..150 {
+            if started.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(started.exists(), "slow 预取应已占用解密锁");
+
+        let foreground = tokio::time::timeout(
+            Duration::from_secs(2),
+            prepare_playback_path_foreground_in(&db, &fast_input, &cache),
+        )
+        .await
+        .expect("前台加密曲必须优先于慢预取，不能被 sleep 30 阻塞")
+        .expect("前台解密应成功");
+        assert!(foreground.is_file());
+        assert_eq!(std::fs::read(&foreground).unwrap(), b"fLaC");
+
+        let slow_result = tokio::time::timeout(Duration::from_secs(2), slow_task)
+            .await
+            .expect("前台抢占后旧预取应已取消")
+            .unwrap();
+        assert!(is_playback_prefetch_cancelled(&slow_result.unwrap_err()));
+    }
 }

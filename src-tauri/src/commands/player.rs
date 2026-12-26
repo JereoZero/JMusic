@@ -277,17 +277,8 @@ pub async fn seek_song(
     player: State<'_, AudioPlayer>,
     time: f64,
 ) -> Result<ApiResponse<()>, String> {
-    // Duration::from_secs_f64 在 NaN/Infinity/负数时会 panic，必须在入口拦截
-    if !time.is_finite() || time < 0.0 {
-        return Ok(ApiResponse::err("Invalid seek time"));
-    }
-    // 校验上界：不允许 seek 超过当前歌曲 duration
-    // 用轻量 get_duration() 替代 get_state()，避免 handle lock + kira 同步 + clone
-    if let Some(duration) = player.get_duration().await {
-        if duration > 0.0 && time > duration {
-            return Ok(ApiResponse::err("Seek time exceeds duration"));
-        }
-    }
+    // S6-19：时间合法性与当前曲目 duration 上界统一在 player.seek() 内、
+    // play_lock + handle 临界区校验，避免命令层锁外读旧时长造成误拒/误判。
     match player.seek(time).await {
         Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e.to_string())),

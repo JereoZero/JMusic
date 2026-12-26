@@ -201,11 +201,16 @@ pub async fn prepare_next_song(
 ) -> Result<ApiResponse<()>, String> {
     let epoch = player.gapless_epoch();
     let Some(path) = path else {
+        // 队列无下一首：取消可能仍在解密的旧预取，再清空已准备/已调度项（S6-20）。
+        crate::converter::cancel_active_playback_prefetch();
         player
             .prepare_next_track(epoch, seq, None, None, 0.0)
             .await?;
         return Ok(ApiResponse::ok(()));
     };
+    // 新预取请求取代旧预取：旧请求会在下一个 NCM 32KB 块/um 子进程等待点迅速中断，
+    // 不再让过期预取继续占 CPU/解密锁（S6-20）。
+    let prefetch = crate::converter::begin_playback_prefetch();
     if !validate_audio_extension(&path) {
         return Ok(ApiResponse::err("Invalid audio file format"));
     }
@@ -222,16 +227,30 @@ pub async fn prepare_next_song(
     let Some(safe_path) = resolved else {
         return Ok(ApiResponse::err("File not found or outside music folder"));
     };
+    if prefetch.is_cancelled() {
+        return Ok(ApiResponse::ok(()));
+    }
 
-    let playback_path = match crate::converter::prepare_playback_path(db.inner(), &safe_path).await
-    {
-        Ok(p) => p,
-        Err(e) => return Ok(ApiResponse::err(e)),
-    };
+    let playback_path =
+        match crate::converter::prepare_playback_path_prefetch(db.inner(), &safe_path, &prefetch)
+            .await
+        {
+            Ok(p) => p,
+            Err(e) if crate::converter::is_playback_prefetch_cancelled(&e) => {
+                return Ok(ApiResponse::ok(()));
+            }
+            Err(e) => return Ok(ApiResponse::err(e)),
+        };
+    if prefetch.is_cancelled() {
+        return Ok(ApiResponse::ok(()));
+    }
     // ReplayGain 标签位于解密后的可播放文件上；加密源路径（如 .ncm）不含原始标签，
     // 必须在 prepare_playback_path 之后从 playback_path 读取（S6-12）。
     let gain_mode = player.replay_gain_mode();
     let gain_db = read_gapless_gain_db(&playback_path, gain_mode).await;
+    if prefetch.is_cancelled() {
+        return Ok(ApiResponse::ok(()));
+    }
     player
         .prepare_next_track(
             epoch,
@@ -291,32 +310,45 @@ fn clear_media_control_error() {
     }
 }
 
-#[tauri::command]
-pub fn update_media_controls(app: AppHandle, info: MediaInfo) -> ApiResponse<()> {
-    match media_controls::update(&app, info) {
+fn media_control_response(command: &str, result: Result<(), String>) -> ApiResponse<()> {
+    match result {
         Ok(()) => {
             clear_media_control_error();
             ApiResponse::ok(())
         }
         Err(error) => {
-            report_media_control_error("update_media_controls", error.clone());
+            report_media_control_error(command, error.clone());
             ApiResponse::err(error)
         }
     }
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn update_media_controls(app: AppHandle, info: MediaInfo) -> ApiResponse<()> {
+    let result = media_controls::update(&app, info).await;
+    media_control_response("update_media_controls", result)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn update_media_controls(app: AppHandle, info: MediaInfo) -> ApiResponse<()> {
+    let result = media_controls::update(&app, info);
+    media_control_response("update_media_controls", result)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn clear_media_controls(app: AppHandle) -> ApiResponse<()> {
+    let result = media_controls::clear(&app).await;
+    media_control_response("clear_media_controls", result)
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn clear_media_controls(app: AppHandle) -> ApiResponse<()> {
-    match media_controls::clear(&app) {
-        Ok(()) => {
-            clear_media_control_error();
-            ApiResponse::ok(())
-        }
-        Err(error) => {
-            report_media_control_error("clear_media_controls", error.clone());
-            ApiResponse::err(error)
-        }
-    }
+    let result = media_controls::clear(&app);
+    media_control_response("clear_media_controls", result)
 }
 
 /// 同步当前歌曲名到系统托盘与 macOS Dock 菜单的「正在播放」标题项
