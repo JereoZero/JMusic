@@ -94,14 +94,14 @@ pub fn filter_open_paths<I: IntoIterator<Item = String>>(
     result
 }
 
-/// 把待打开文件放入状态并通知前端（同时唤回主窗口）。
+/// 把待打开文件放入状态并通知前端（同时按当前界面模式唤回 Mini / 主窗口）。
 pub fn enqueue_open_paths(app: &AppHandle, paths: Vec<String>) {
     if paths.is_empty() {
         return;
     }
     let state = app.state::<PendingOpenFiles>();
     state.push(paths.clone());
-    crate::tray::show_main_window(app);
+    crate::tray::show_interface(app);
     let _ = app.emit("open_audio_file", serde_json::json!({ "paths": paths }));
 }
 

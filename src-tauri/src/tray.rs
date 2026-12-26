@@ -1,15 +1,60 @@
-//! 系统托盘 / 菜单栏：显示主窗口、最小化、隐藏、正在播放歌名、播放控制与退出。
+//! 系统托盘 / 菜单栏：显示界面、最小化、隐藏、正在播放歌名、播放控制与退出。
 //!
 //! 托盘里的播放控制不直接操作播放器，而是 emit `tray_action` 给前端，
 //! 复用 playerStore 的既有逻辑（尊重当前队列、播放模式、历史统计）。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
 
 pub const TRAY_ID: &str = "main-tray";
+
+const INTERFACE_MAIN: u8 = 0;
+const INTERFACE_LYRICS: u8 = 1;
+const INTERFACE_MINI: u8 = 2;
+const INTERFACE_NATIVE_MINI: u8 = 3;
+/// 当前界面模式（由前端在进入 / 退出 Mini、歌词页时同步）：
+/// 托盘 / Dock「显示界面」与点 Dock 图标据此恢复 Mini / 主界面 / 全屏歌词，
+/// 避免原生 Mini 激活时把隐藏的空主窗口显示出来。
+static INTERFACE_MODE: AtomicU8 = AtomicU8::new(INTERFACE_MAIN);
+
+fn normalize_interface_mode(mode: &str, native_mini: bool) -> u8 {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "mini" if native_mini => INTERFACE_NATIVE_MINI,
+        "mini" => INTERFACE_MINI,
+        "lyrics" => INTERFACE_LYRICS,
+        _ => INTERFACE_MAIN,
+    }
+}
+
+fn interface_mode_label(mode: u8) -> &'static str {
+    match mode {
+        INTERFACE_LYRICS => "lyrics",
+        INTERFACE_MINI => "mini",
+        INTERFACE_NATIVE_MINI => "mini-native",
+        _ => "main",
+    }
+}
+
+pub fn update_interface_mode(mode: &str, native_mini: bool) {
+    let next = normalize_interface_mode(mode, native_mini);
+    let previous = INTERFACE_MODE.swap(next, Ordering::SeqCst);
+    if previous != next {
+        tracing::info!(
+            "界面模式同步: {} -> {}",
+            interface_mode_label(previous),
+            interface_mode_label(next)
+        );
+    }
+}
+
+/// 前端同步当前界面模式：mini / lyrics / main，以及 Mini 是否由原生 SwiftUI 面板承接
+#[tauri::command]
+pub fn set_interface_mode(mode: String, native_mini: bool) {
+    update_interface_mode(&mode, native_mini);
+}
 
 /// 当前播放歌曲名（空字符串表示未在播放），供托盘与 macOS Dock 菜单共享
 static NOW_PLAYING_TITLE: Mutex<String> = Mutex::new(String::new());
@@ -134,15 +179,41 @@ impl TrayState {
     }
 }
 
-pub fn show_main_window(app: &AppHandle) {
-    // 应用被 Cmd+H 隐藏时先取消隐藏；最小化窗口再 deminiaturize / show / focus
-    #[cfg(target_os = "macos")]
-    let _ = app.show();
+fn show_main_window_force(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+/// 「显示界面」：按当前界面模式恢复，而不是无条件显示主窗口。
+/// - 原生 Mini：显示并聚焦已创建的 SwiftUI NSPanel，不显示被隐藏的主窗口；
+/// - 其他 Mini（React / Windows）或主界面 / 全屏歌词：恢复并聚焦主窗口（界面状态本就保留在前端）。
+pub fn show_interface(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
+    let mode = INTERFACE_MODE.load(Ordering::SeqCst);
+    if mode == INTERFACE_NATIVE_MINI {
+        // AppKit 面板恢复必须在主线程执行；回调本身通常已在主线程，这里统一调度保证安全。
+        let app_for_present = app.clone();
+        if let Err(err) = app.run_on_main_thread(move || {
+            if crate::native_mini::present_sync() {
+                tracing::info!("显示界面：恢复原生 Mini");
+            } else {
+                tracing::warn!("显示界面：原生 Mini 面板尚未创建，回退显示主窗口");
+                show_main_window_force(&app_for_present);
+            }
+        }) {
+            tracing::warn!("显示界面：调度原生 Mini 恢复失败: {err}");
+        }
+        return;
+    }
+    tracing::info!(
+        "显示界面：恢复主窗口（mode={}）",
+        interface_mode_label(mode)
+    );
+    show_main_window_force(app);
 }
 
 pub fn minimize_main_window(app: &AppHandle) {
@@ -184,7 +255,7 @@ fn is_tray_left_click_release(
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    let show_item = MenuItem::with_id(app, "tray-show", "显示主窗口", true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "tray-show", "显示界面", true, None::<&str>)?;
     let minimize_item = MenuItem::with_id(app, "tray-minimize", "最小化", true, None::<&str>)?;
     let hide_item = MenuItem::with_id(app, "tray-hide", "隐藏", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
@@ -225,11 +296,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("JlocalMusic")
-        // 左键不弹菜单，直接显示主窗口（由下方事件回调处理）；右键菜单保持：
+        // 左键不弹菜单，直接显示当前界面（由下方事件回调处理）；右键菜单保持：
         // macOS 走 tray-icon 默认菜单，Windows 走自定义定位弹出。
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "tray-show" => show_main_window(app),
+            "tray-show" => show_interface(app),
             "tray-minimize" => minimize_main_window(app),
             "tray-hide" => hide_main_window(app),
             "tray-toggle" => emit_action(app, "toggle"),
@@ -250,7 +321,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             } = event
             {
                 if is_tray_left_click_release(button, button_state) {
-                    show_main_window(tray.app_handle());
+                    show_interface(tray.app_handle());
                     return;
                 }
                 #[cfg(target_os = "windows")]
@@ -313,6 +384,30 @@ mod tests {
             MouseButton::Right,
             MouseButtonState::Up
         ));
+    }
+
+    #[test]
+    fn interface_mode_normalization_prefers_native_mini_only_in_mini_mode() {
+        assert_eq!(
+            super::normalize_interface_mode("mini", true),
+            super::INTERFACE_NATIVE_MINI
+        );
+        assert_eq!(
+            super::normalize_interface_mode("mini", false),
+            super::INTERFACE_MINI
+        );
+        assert_eq!(
+            super::normalize_interface_mode("lyrics", true),
+            super::INTERFACE_LYRICS
+        );
+        assert_eq!(
+            super::normalize_interface_mode("main", true),
+            super::INTERFACE_MAIN
+        );
+        assert_eq!(
+            super::normalize_interface_mode("unknown", false),
+            super::INTERFACE_MAIN
+        );
     }
 
     #[test]

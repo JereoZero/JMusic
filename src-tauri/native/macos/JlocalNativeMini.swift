@@ -1761,6 +1761,21 @@ private final class NativeMiniController {
         return 1
     }
 
+    /// 托盘 / Dock / 点 Dock 图标唤回当前界面时，恢复已被主窗口隐藏流程让出前台的原生 Mini：
+    /// 不重建面板、不重置状态，只把现有面板置前并聚焦。
+    func present() -> Int32 {
+        guard let panel = window else { return 0 }
+        if panel.isMiniaturized {
+            panel.deminiaturize(nil)
+        }
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        activateApp()
+        miniLog("present")
+        return 1
+    }
+
     func hide() -> Int32 {
         guard let panel = window else { return 1 }
         ui.reset()
@@ -2161,7 +2176,7 @@ private final class NativeMiniController {
 
 @_cdecl("jlocal_native_mini_abi_version")
 public func jlocal_native_mini_abi_version() -> Int32 {
-    2
+    3
 }
 
 @_cdecl("jlocal_native_mini_init")
@@ -2195,4 +2210,9 @@ public func jlocal_native_mini_hide() -> Int32 {
 @_cdecl("jlocal_native_mini_is_visible")
 public func jlocal_native_mini_is_visible() -> Int32 {
     NativeMiniController.shared.isVisible()
+}
+
+@_cdecl("jlocal_native_mini_present")
+public func jlocal_native_mini_present() -> Int32 {
+    NativeMiniController.shared.present()
 }
