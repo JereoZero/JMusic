@@ -204,10 +204,48 @@ function BlurArtLayer({
 }
 
 /**
- * 主界面内容区背景（6 档主题）：
+ * 「Mac 液态玻璃（开发中）」的 CSS 透光背景层：
+ * - macOS 仅在关闭「macOS 原生材质」子开关或原生材质安装失败时作为兜底；
+ * - Windows 始终走这一层，以 Win11 风格（柔和透光、模糊专辑色、细颗粒高光）呈现。
+ */
+function GlassBackgroundLayer({ baseColor, accent }: { baseColor: string; accent: string }) {
+  const cover = useCoverStore((s) => s.xlargeCover ?? s.cover)
+  const rawUrl = cover ? coverDataUrl(cover) : null
+  return (
+    <div
+      data-background-mode="liquid-glass"
+      data-background-glass-fallback
+      className="main-bg-layer-enter main-glass-background absolute inset-0 overflow-hidden"
+    >
+      {rawUrl && (
+        <div
+          data-background-art
+          className="main-glass-art absolute inset-0 bg-cover bg-center"
+          style={{ backgroundImage: `url(${rawUrl})` }}
+        />
+      )}
+      <div
+        className="main-glass-tint absolute inset-0"
+        style={{
+          backgroundColor: `color-mix(in srgb, ${baseColor} 78%, transparent)`,
+          backgroundImage: [
+            `radial-gradient(120% 120% at 12% 8%, color-mix(in srgb, ${accent} 24%, transparent), transparent 58%)`,
+            `radial-gradient(95% 105% at 90% 92%, color-mix(in srgb, ${accent} 18%, transparent), transparent 62%)`,
+            `linear-gradient(150deg, color-mix(in srgb, ${baseColor} 70%, #05070a), color-mix(in srgb, ${baseColor} 84%, #0f172a))`,
+          ].join(', '),
+        }}
+      />
+      <div className="main-glass-sheen absolute inset-0" />
+    </div>
+  )
+}
+
+/**
+ * 主界面内容区背景（7 档主题）：
  * - plane-1 / plane-2：专辑色调纯色底，平面 2 混入少量强调色并整体提亮
  * - gradient-1 / gradient-2：专辑色左上暗 → 右下亮的对角渐变
  * - blur-1 / blur-2：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
+ * - liquid-glass：Mac 液态玻璃（macOS 原生材质兜底 / Windows Win11 风格 CSS 透光背景）
  */
 export default function MainBackground({ baseColor }: MainBackgroundProps) {
   const mode = useBackgroundStore((s) => s.mode)
@@ -259,6 +297,7 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
           <BlurArtLayer mode={mode} baseColor={baseColor} accent={accent} />
         </div>
       )}
+      {kind === 'glass' && <GlassBackgroundLayer baseColor={baseColor} accent={accent} />}
     </div>
   )
 }

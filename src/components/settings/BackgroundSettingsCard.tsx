@@ -2,7 +2,6 @@ import { Check, Layers } from 'lucide-react'
 import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
-import { useUiStore } from '../../stores/uiStore'
 import {
   MAIN_BACKGROUND_OPTIONS,
   PLANE2_TOP_RIGHT_SHADE,
@@ -25,7 +24,7 @@ function ThemePreview({
   base: string
 }) {
   const kind = getMainBackgroundKind(mode)
-  // 预览卡用高对比示意底图，而不是直接缩一份当前封面：封面偏暗时 6 张卡几乎全黑、无法区分
+  // 预览卡用高对比示意底图，而不是直接缩一份当前封面：封面偏暗时各卡片几乎全黑、无法区分
   if (kind === 'plane') {
     return (
       <div
@@ -56,6 +55,28 @@ function ThemePreview({
       />
     )
   }
+  if (kind === 'glass') {
+    return (
+      <div className="relative h-full w-full overflow-hidden">
+        <div
+          className="absolute inset-0"
+          style={{
+            backgroundImage: `radial-gradient(circle at 20% 24%, ${accent} 0%, transparent 46%), radial-gradient(circle at 80% 22%, #dbeafe 0%, transparent 34%), radial-gradient(circle at 66% 80%, #38bdf8 0%, transparent 48%), linear-gradient(140deg, color-mix(in srgb, ${accent} 42%, ${base}), ${base})`,
+            filter: 'blur(5px) saturate(1.4) brightness(0.72)',
+            transform: 'scale(1.14)',
+          }}
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            backgroundImage:
+              'linear-gradient(140deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.04) 34%, transparent 56%), linear-gradient(160deg, rgba(4,7,12,0.28), rgba(4,7,12,0.58))',
+          }}
+        />
+        <div className="absolute bottom-1.5 right-1.5 h-4 w-8 rounded-md border border-white/30 bg-white/15 backdrop-blur-sm" />
+      </div>
+    )
+  }
   if (kind === 'blur') {
     const deep = mode === 'blur-2'
     const art = `radial-gradient(circle at 22% 28%, ${accent} 0%, transparent 48%), radial-gradient(circle at 78% 24%, #f3e7d0 0%, transparent 36%), radial-gradient(circle at 62% 78%, #2aa8ff 0%, transparent 50%), linear-gradient(135deg, color-mix(in srgb, ${accent} 58%, #09121d), ${base})`
@@ -83,13 +104,12 @@ function ThemePreview({
   return null
 }
 
-/** 设置 → 界面 → 主题设置：平面 / 渐变 / 模糊各 2 档（固定 6 种界面主题）+ 独立液态玻璃开关 */
+/** 设置 → 界面 → 主题设置：平面 / 渐变 / 模糊 + Mac 液态玻璃（第 5 个可见主题）+ 独立液态玻璃开关 */
 export default function BackgroundSettingsCard() {
   const mode = useBackgroundStore((s) => s.mode)
   const setMode = useBackgroundStore((s) => s.setMode)
   const glass = useBackgroundStore((s) => s.glass)
   const setGlass = useBackgroundStore((s) => s.setGlass)
-  const developerMode = useUiStore((s) => s.developerMode)
   const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
   const primaryColor = PRIMARY_COLOR_CSS_VAR
   const coverAccent = useCoverStore((s) => s.colors.accent)
@@ -97,17 +117,16 @@ export default function BackgroundSettingsCard() {
   const accent = coverAccent ?? NO_COVER_BACKGROUND_ACCENT
   const coverMain = useCoverStore((s) => s.colors.main)
   const base = coverMain ?? NO_COVER_BACKGROUND_BASE
-  // 平面 1 / 平面 2 属于开发者模式主题：需在「设置 → 调试」开启开发者模式并单独打开对应小开关
-  const planeOptions = developerMode
-    ? MAIN_BACKGROUND_OPTIONS.filter(
-        (option) => option.group === 'plane' && hiddenFeatures[option.id as 'plane-1' | 'plane-2']
-      )
-    : []
+  // 平面 1 / 平面 2 是否可见只看隐藏功能子开关状态，与开发者模式开关无关（开发者模式只控制开关本身显示/隐藏）
+  const planeOptions = MAIN_BACKGROUND_OPTIONS.filter(
+    (option) => option.group === 'plane' && hiddenFeatures[option.id as 'plane-1' | 'plane-2']
+  )
   const gradientOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'gradient')
   const blurOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'blur')
+  const glassOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'glass')
   // 去掉「平面 / 渐变 / 模糊」分组小标题后，所有可见主题放进同一个紧凑网格；
-  // 每个选项自己的名称仍保留在卡片内。
-  const visibleOptions = [...planeOptions, ...gradientOptions, ...blurOptions]
+  // 每个选项自己的名称仍保留在卡片内。「Mac 液态玻璃」作为第 5 个可见主题排在最后。
+  const visibleOptions = [...planeOptions, ...gradientOptions, ...blurOptions, ...glassOptions]
 
   const renderCard = (option: (typeof MAIN_BACKGROUND_OPTIONS)[number]) => {
     const selected = mode === option.id
@@ -134,7 +153,9 @@ export default function BackgroundSettingsCard() {
         </div>
         <div className="mt-1.5 px-0.5">
           <p className="truncate text-[11px] font-semibold text-white/85">
-            {option.label}（调试中）
+            {option.id === 'liquid-glass'
+              ? `${option.label}（开发中）`
+              : `${option.label}（调试中）`}
           </p>
           {option.group === 'plane' && (
             <p className="mt-0.5 truncate text-[10px] text-zinc-400">{option.description}</p>
@@ -165,7 +186,7 @@ export default function BackgroundSettingsCard() {
         </h3>
         <p className="mb-4 text-[11px] text-zinc-400">
           {
-            '整屏主题随专辑色与封面变化；首次默认「渐变 1」，液态玻璃可单独开关。平面 1 / 2 需在「调试」中开启开发者模式，并打开对应隐藏功能开关。'
+            '整屏主题随专辑色与封面变化；首次默认「渐变 1」。液态玻璃质感开关独立控制按键与侧栏光感；「Mac 液态玻璃」主题控制整屏背景，macOS 用原生材质、Windows 用 Win11 风格背景。'
           }
         </p>
         <div role="group" aria-label="界面主题设置" className="space-y-4">
@@ -174,6 +195,9 @@ export default function BackgroundSettingsCard() {
           <div className="flex items-center justify-between gap-4 rounded-[16px] border border-[color:var(--hairline)] bg-white/[0.025] px-4 py-3">
             <div className="min-w-0">
               <p className="text-[12px] font-semibold text-white/90">液态玻璃质感（调试中）</p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">
+                仅控制按键、侧栏、底栏与卡片的玻璃光感，不影响整屏背景
+              </p>
             </div>
             <button
               type="button"

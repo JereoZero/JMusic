@@ -199,7 +199,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       logoFollowTheme: true,
       hiddenFeatures: { ...DEFAULT_HIDDEN_FEATURES },
     })
-    useUiStore.setState({ developerMode: false })
+    useUiStore.setState({ developerMode: false, advancedSwitch: true })
     useOperationLogStore.setState({ logs: [] })
   })
 
@@ -772,7 +772,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(onShowShortcuts).toHaveBeenCalledTimes(1)
   })
 
-  it('界面页默认隐藏平面主题：渐变 / 模糊各 2 档 + 独立液态玻璃与主题色卡片内 Logo 开关', async () => {
+  it('界面页默认显示 4 个基础主题 + Mac 液态玻璃（第 5 个主题），并保留独立液态玻璃开关与 Logo 开关', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     await goInterfaceTab()
@@ -781,13 +781,16 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.queryByRole('heading', { name: '背景设置' })).toBeNull()
     const group = screen.getByRole('group', { name: '界面主题设置' })
     const themeButtons = group.querySelectorAll('button[aria-label^="主题："]')
-    expect(themeButtons).toHaveLength(4)
+    expect(themeButtons).toHaveLength(5)
     // 分组小标题（平面 / 渐变 / 模糊）已去掉，但每个卡片内的选项名称仍保留
     expect(screen.queryByText('渐变')).toBeNull()
     expect(screen.queryByText('模糊')).toBeNull()
     expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 1' })).toHaveTextContent(
       '渐变 1（调试中）'
     )
+    const macGlassTheme = screen.getByRole('button', { name: '主题：液态玻璃 · Mac 液态玻璃' })
+    expect(macGlassTheme).toHaveTextContent('Mac 液态玻璃（开发中）')
+    expect(macGlassTheme).not.toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByRole('button', { name: '主题：平面 · 平面 1' })).toBeNull()
     expect(screen.queryByRole('button', { name: '主题：平面 · 平面 2' })).toBeNull()
     expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 1' })).toHaveAttribute(
@@ -815,11 +818,17 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(useBackgroundStore.getState().mode).toBe('blur-2')
     expect(blur1).toHaveAttribute('aria-pressed', 'true')
 
+    fireEvent.click(macGlassTheme)
+    expect(useBackgroundStore.getState().mode).toBe('liquid-glass')
+    expect(macGlassTheme).toHaveAttribute('aria-pressed', 'true')
+
+    // 液态玻璃质感开关只控制控件光感，与整屏「Mac 液态玻璃」主题互不影响
     const glassSwitch = screen.getByRole('switch', { name: '液态玻璃质感' })
     expect(glassSwitch).toHaveAttribute('aria-checked', 'false')
     fireEvent.click(glassSwitch)
     expect(useBackgroundStore.getState().glass).toBe(true)
     expect(glassSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(useBackgroundStore.getState().mode).toBe('liquid-glass')
 
     // Logo 跟随主题变色已从主题设置卡片移到主题色卡片
     const logoSwitch = screen.getByRole('switch', { name: 'Logo 跟随主题变色' })
@@ -837,7 +846,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(tip!.className).toContain('opacity-100'))
   })
 
-  it('调试页开发者模式默认关闭，开启后用隐藏功能小开关控制平面主题，关闭时平面主题回退渐变 1', async () => {
+  it('开发者模式只作为显示门，高级开关锁定子开关且不改状态与生效', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
@@ -845,6 +854,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const devSwitch = await screen.findByRole('switch', { name: '开发者模式' })
     expect(devSwitch).toHaveAttribute('aria-checked', 'false')
     expect(useUiStore.getState().developerMode).toBe(false)
+    expect(useUiStore.getState().advancedSwitch).toBe(true)
+    expect(screen.queryByRole('switch', { name: '高级开关' })).toBeNull()
     expect(screen.queryByRole('switch', { name: '平面 1 主题' })).toBeNull()
 
     fireEvent.click(devSwitch)
@@ -855,55 +866,87 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       )
       expect(useUiStore.getState().developerMode).toBe(true)
     })
+    const advancedSwitch = screen.getByRole('switch', { name: '高级开关' })
+    expect(advancedSwitch).toHaveAttribute('aria-checked', 'true')
     const plane1Switch = screen.getByRole('switch', { name: '平面 1 主题' })
     const plane2Switch = screen.getByRole('switch', { name: '平面 2 主题' })
     expect(plane1Switch).toHaveAttribute('aria-checked', 'false')
     expect(plane2Switch).toHaveAttribute('aria-checked', 'false')
+    expect(plane1Switch).not.toBeDisabled()
 
-    // 只开开发者模式、小开关仍关：主题页仍只有 4 档
+    // 打开两个隐藏功能子开关：界面页在默认 5 个主题外追加平面 1 / 2（共 7 个）
+    fireEvent.click(plane1Switch)
+    fireEvent.click(plane2Switch)
     await goInterfaceTab()
     let group = screen.getByRole('group', { name: '界面主题设置' })
-    expect(group.querySelectorAll('button[aria-label^="主题："]')).toHaveLength(4)
-
-    // 打开两个隐藏功能小开关后显示平面 1 / 2
-    fireEvent.click(screen.getByRole('button', { name: '调试' }))
-    fireEvent.click(await screen.findByRole('switch', { name: '平面 1 主题' }))
-    fireEvent.click(await screen.findByRole('switch', { name: '平面 2 主题' }))
-    await goInterfaceTab()
-    group = screen.getByRole('group', { name: '界面主题设置' })
-    expect(group.querySelectorAll('button[aria-label^="主题："]')).toHaveLength(6)
+    expect(group.querySelectorAll('button[aria-label^="主题："]')).toHaveLength(7)
     const plane2 = screen.getByRole('button', { name: '主题：平面 · 平面 2' })
     fireEvent.click(plane2)
     expect(useBackgroundStore.getState().mode).toBe('plane-2')
 
-    // 开发者模式仍开启，直接关掉当前平面主题的小开关：该主题立即隐藏并回退渐变 1
+    // 关闭开发者模式：只隐藏开关，子开关状态与平面 2 主题效果保持不变，不自动回退
     fireEvent.click(screen.getByRole('button', { name: '调试' }))
-    fireEvent.click(await screen.findByRole('switch', { name: '平面 2 主题' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '开发者模式' }))
+    await waitFor(() => {
+      expect(useUiStore.getState().developerMode).toBe(false)
+      expect(screen.queryByRole('switch', { name: '平面 1 主题' })).toBeNull()
+    })
+    expect(useUiStore.getState().advancedSwitch).toBe(true)
+    expect(useBackgroundStore.getState().mode).toBe('plane-2')
+    expect(useBackgroundStore.getState().hiddenFeatures['plane-1']).toBe(true)
+    expect(useBackgroundStore.getState().hiddenFeatures['plane-2']).toBe(true)
+    await goInterfaceTab()
+    group = screen.getByRole('group', { name: '界面主题设置' })
+    expect(group.querySelectorAll('button[aria-label^="主题："]')).toHaveLength(7)
+    expect(screen.getByRole('button', { name: '主题：平面 · 平面 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+
+    // 重新打开开发者模式：高级开关默认开启；关闭后只锁定子开关，不改子开关状态与主题效果
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '开发者模式' }))
+    const advancedAgain = await screen.findByRole('switch', { name: '高级开关' })
+    expect(advancedAgain).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(advancedAgain)
+    expect(useUiStore.getState().advancedSwitch).toBe(false)
+    expect(advancedAgain).toHaveAttribute('aria-checked', 'false')
+    const lockedPlane1 = screen.getByRole('switch', { name: '平面 1 主题' })
+    const lockedPlane2 = screen.getByRole('switch', { name: '平面 2 主题' })
+    expect(lockedPlane1).toBeDisabled()
+    expect(lockedPlane2).toBeDisabled()
+    expect(screen.getByRole('switch', { name: '毛玻璃（backdrop-filter）' })).toBeDisabled()
+    fireEvent.click(lockedPlane2)
+    expect(useBackgroundStore.getState().hiddenFeatures['plane-2']).toBe(true)
+    expect(useBackgroundStore.getState().mode).toBe('plane-2')
+
+    // 关闭开发者模式再打开：被隐藏过的开关状态与高级开关锁定态都保持不变
+    fireEvent.click(screen.getByRole('switch', { name: '开发者模式' }))
+    await waitFor(() => expect(useUiStore.getState().developerMode).toBe(false))
+    expect(useUiStore.getState().advancedSwitch).toBe(false)
+    fireEvent.click(await screen.findByRole('switch', { name: '开发者模式' }))
+    await waitFor(() => expect(useUiStore.getState().developerMode).toBe(true))
+    expect(screen.getByRole('switch', { name: '高级开关' })).toHaveAttribute(
+      'aria-checked',
+      'false'
+    )
+    expect(screen.getByRole('switch', { name: '平面 2 主题' })).toBeDisabled()
+
+    // 重新解锁高级开关后可正常调节；关闭当前平面 2 子开关：主题立即隐藏并回退渐变 1
+    fireEvent.click(screen.getByRole('switch', { name: '高级开关' }))
+    const unlockedPlane2 = screen.getByRole('switch', { name: '平面 2 主题' })
+    expect(unlockedPlane2).not.toBeDisabled()
+    fireEvent.click(unlockedPlane2)
+    expect(useBackgroundStore.getState().hiddenFeatures['plane-2']).toBe(false)
     expect(useBackgroundStore.getState().mode).toBe('gradient-1')
     await goInterfaceTab()
     expect(screen.queryByRole('button', { name: '主题：平面 · 平面 2' })).toBeNull()
     expect(screen.getByRole('button', { name: '主题：平面 · 平面 1' })).toBeInTheDocument()
-
-    // 再打开平面 2 后关闭开发者模式：回退渐变 1，平面主题全部隐藏
-    fireEvent.click(screen.getByRole('button', { name: '调试' }))
-    fireEvent.click(await screen.findByRole('switch', { name: '平面 2 主题' }))
-    await goInterfaceTab()
-    fireEvent.click(screen.getByRole('button', { name: '主题：平面 · 平面 2' }))
-    expect(useBackgroundStore.getState().mode).toBe('plane-2')
-    fireEvent.click(screen.getByRole('button', { name: '调试' }))
-    const devSwitchAgain = await screen.findByRole('switch', { name: '开发者模式' })
-    fireEvent.click(devSwitchAgain)
-    await waitFor(() => {
-      expect(useUiStore.getState().developerMode).toBe(false)
-      expect(useBackgroundStore.getState().mode).toBe('gradient-1')
-      expect(screen.queryByRole('switch', { name: '平面 1 主题' })).toBeNull()
-    })
-    await goInterfaceTab()
     expect(
       screen
         .getByRole('group', { name: '界面主题设置' })
         .querySelectorAll('button[aria-label^="主题："]')
-    ).toHaveLength(4)
+    ).toHaveLength(6)
   }, 15_000)
 
   it('调试页切走再返回复用已缓存日志/筛选/缓存统计，不重复请求也不重置状态（S1-09）', async () => {

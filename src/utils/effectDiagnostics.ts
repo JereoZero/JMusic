@@ -2,9 +2,9 @@
  * 渲染效果诊断：五类可独立开关的视觉效果，用于在开发者模式下逐项定位
  * CPU / GPU / 内存 / 能耗 / 掉帧归因。
  *
- * 约定：所有效果默认开启（`true`），默认状态下不挂任何会改变视觉的诊断标记，
+ * 约定：所有效果默认开启（`true`），默认状态下不挂任何会改变视觉的降级标记，
  * 正式体验与改动前完全一致；关闭某一项只是让独立样式层把对应效果降级为无，
- * 不删除功能本身。
+ * 不删除功能本身。子开关状态持久化并独立生效，开发者模式只控制面板显示/隐藏。
  */
 
 export type EffectDiagnosticId =
@@ -89,14 +89,12 @@ export function normalizeEffectDiagnostics(value: unknown): EffectDiagnosticsSta
 }
 
 /**
- * 开发者模式关闭时诊断一律失效：即使本地保存了关闭项，也不向下游 CSS 生效，
- * 界面恢复默认观感。返回值中每项都表示「当前是否启用该效果」。
+ * 返回当前生效的效果开关：始终按持久化的手动子开关状态生效。
+ * 开发者模式只是诊断面板的显示/隐藏门，不改变子开关状态，也不会让关闭项失效。
  */
 export function getActiveEffectDiagnostics(
-  developerMode: boolean,
   effects: EffectDiagnosticsState
 ): EffectDiagnosticsState {
-  if (!developerMode) return { ...DEFAULT_EFFECT_DIAGNOSTICS }
   return { ...effects }
 }
 

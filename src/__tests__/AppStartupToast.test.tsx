@@ -162,7 +162,7 @@ vi.mock('@tauri-apps/api/webview', () => ({
 vi.mock('@tauri-apps/api/core', () =>
   createTauriCoreMock({ invoke: (...args) => coreInvokeMock(...args) })
 )
-// 原生材质仅在 macOS 生效：本文件其余用例 developerMode=false 不触发，不影响启动测试
+// 原生材质仅在 macOS + Mac 液态玻璃主题下触发：本文件其余用例默认 gradient-1，不影响启动测试
 vi.mock('../utils/platform', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/platform')>()
   return { ...actual, isMacOS: true }
@@ -257,7 +257,7 @@ describe('App 启动加载通知', () => {
   })
 
   it('macOS 原生材质安装失败时 App 完整回退 CSS 背景并重新渲染 MainBackground（S2-13）', async () => {
-    uiState.developerMode = true
+    backgroundState.mode = 'liquid-glass'
     coreInvokeMock.mockImplementation((...args: unknown[]) => {
       const [cmd, payload] = args
       if (

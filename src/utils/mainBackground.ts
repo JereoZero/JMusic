@@ -7,10 +7,16 @@ type BlurLevel = 1 | 2
 export type PlaneBackgroundMode = `plane-${PlaneLevel}`
 export type GradientBackgroundMode = `gradient-${GradientLevel}`
 export type BlurBackgroundMode = `blur-${BlurLevel}`
+/** 「Mac 液态玻璃（开发中）」：macOS 原生材质 / Windows Win11 风格透光背景 */
+export type GlassBackgroundMode = 'liquid-glass'
 
-export type MainBackgroundMode = PlaneBackgroundMode | GradientBackgroundMode | BlurBackgroundMode
+export type MainBackgroundMode =
+  | PlaneBackgroundMode
+  | GradientBackgroundMode
+  | BlurBackgroundMode
+  | GlassBackgroundMode
 
-export type MainBackgroundKind = 'plane' | 'gradient' | 'blur'
+export type MainBackgroundKind = 'plane' | 'gradient' | 'blur' | 'glass'
 
 export interface MainBackgroundOption {
   id: MainBackgroundMode
@@ -70,11 +76,19 @@ export const MAIN_BACKGROUND_OPTIONS: readonly MainBackgroundOption[] = [
     groupLabel: '模糊',
     description: '深模糊封面，暗调柔和',
   },
+  {
+    id: 'liquid-glass',
+    label: 'Mac 液态玻璃',
+    group: 'glass',
+    groupLabel: '液态玻璃',
+    description: 'macOS 原生材质 / Windows Win11 风格透光背景',
+  },
 ]
 
 const PLANE_MODES: readonly PlaneBackgroundMode[] = ['plane-1', 'plane-2']
 const GRADIENT_MODES: readonly GradientBackgroundMode[] = ['gradient-1', 'gradient-2']
 const BLUR_MODES: readonly BlurBackgroundMode[] = ['blur-1', 'blur-2']
+const GLASS_MODES: readonly GlassBackgroundMode[] = ['liquid-glass']
 
 /**
  * 旧版背景档位迁移到 6 档主题：
@@ -96,6 +110,7 @@ const LEGACY_MODE_MIGRATION: Record<string, MainBackgroundMode> = {
   'blur-3': 'blur-2',
   'blur-4': 'blur-2',
   'blur-5': 'blur-2',
+  'liquid-glass': 'liquid-glass',
 }
 
 export function migrateLegacyMainBackgroundMode(value: unknown): MainBackgroundMode {
@@ -115,7 +130,12 @@ export function isMainBackgroundMode(value: unknown): value is MainBackgroundMod
 export function getMainBackgroundKind(mode: MainBackgroundMode): MainBackgroundKind {
   if (mode.startsWith('plane-')) return 'plane'
   if (mode.startsWith('gradient-')) return 'gradient'
+  if (mode === 'liquid-glass') return 'glass'
   return 'blur'
+}
+
+export function isGlassBackgroundMode(mode: MainBackgroundMode): mode is GlassBackgroundMode {
+  return (GLASS_MODES as readonly string[]).includes(mode)
 }
 
 export function getMainBackgroundOption(mode: MainBackgroundMode): MainBackgroundOption {
@@ -302,6 +322,12 @@ export function estimateBackgroundLightness(input: BackgroundToneInput): number 
     const preset = GRADIENT_PRESETS[input.mode as GradientBackgroundMode]
     if (!preset) return null
     const sample = mixSrgb(base, accent, (preset.accentEnd + preset.glow) / 100)
+    return colord(sample).toHsl().l
+  }
+
+  if (kind === 'glass') {
+    // 整屏透光背景叠了较深的罩层，按专辑底色少量混入强调色估算最亮区域
+    const sample = mixSrgb(base, accent, 0.12)
     return colord(sample).toHsl().l
   }
 

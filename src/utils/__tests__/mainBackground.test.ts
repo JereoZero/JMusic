@@ -14,7 +14,7 @@ import {
 } from '../mainBackground'
 
 describe('mainBackground', () => {
-  it('只保留 6 种界面主题：平面 / 渐变 / 模糊各 2 档，首次默认渐变 1（gradient-1）', () => {
+  it('保留 7 种界面主题：平面 / 渐变 / 模糊各 2 档 + Mac 液态玻璃，首次默认渐变 1（gradient-1）', () => {
     expect(MAIN_BACKGROUND_OPTIONS.map((o) => o.id)).toEqual([
       'plane-1',
       'plane-2',
@@ -22,6 +22,7 @@ describe('mainBackground', () => {
       'gradient-2',
       'blur-2',
       'blur-1',
+      'liquid-glass',
     ])
     expect(DEFAULT_MAIN_BACKGROUND_MODE).toBe('gradient-1')
     expect(isMainBackgroundMode('plane-1')).toBe(true)
@@ -29,10 +30,12 @@ describe('mainBackground', () => {
     expect(isMainBackgroundMode('gradient-3')).toBe(false)
     expect(isMainBackgroundMode('blur-2')).toBe(true)
     expect(isMainBackgroundMode('blur-3')).toBe(false)
+    expect(isMainBackgroundMode('liquid-glass')).toBe(true)
     expect(isMainBackgroundMode('default')).toBe(false)
     expect(getMainBackgroundKind('plane-1')).toBe('plane')
     expect(getMainBackgroundKind('gradient-2')).toBe('gradient')
     expect(getMainBackgroundKind('blur-1')).toBe('blur')
+    expect(getMainBackgroundKind('liquid-glass')).toBe('glass')
   })
 
   it('平面 2 比平面 1 更亮，平面 1 直接沿用专辑底色', () => {
@@ -89,7 +92,7 @@ describe('mainBackground', () => {
     expect(low.tint).toBe(normal.tint)
   })
 
-  it('旧版档位迁移到 6 档主题', () => {
+  it('旧版档位迁移到当前主题集合', () => {
     expect(migrateLegacyMainBackgroundMode('default')).toBe('plane-1')
     expect(migrateLegacyMainBackgroundMode('plane-1')).toBe('plane-1')
     expect(migrateLegacyMainBackgroundMode('plane-2')).toBe('plane-2')
@@ -103,6 +106,7 @@ describe('mainBackground', () => {
     expect(migrateLegacyMainBackgroundMode('blur-3')).toBe('blur-2')
     expect(migrateLegacyMainBackgroundMode('blur-4')).toBe('blur-2')
     expect(migrateLegacyMainBackgroundMode('blur-5')).toBe('blur-2')
+    expect(migrateLegacyMainBackgroundMode('liquid-glass')).toBe('liquid-glass')
     expect(migrateLegacyMainBackgroundMode('unknown')).toBe('gradient-1')
     expect(migrateLegacyMainBackgroundMode(null)).toBe('gradient-1')
   })
@@ -126,6 +130,10 @@ describe('mainBackground', () => {
     // 无封面 / 采样不可用的模糊主题走 gradient-2 兜底估算，不因缺值抛错
     expect(getBackgroundTone({ mode: 'blur-1', base, accent })).toBe(
       getBackgroundTone({ mode: 'gradient-2', base, accent })
+    )
+    // Mac 液态玻璃主题按深色透光罩层估算，不因缺 blur preset 掉成默认 dark 而抛错
+    expect(['bright', 'mid', 'dark']).toContain(
+      getBackgroundTone({ mode: 'liquid-glass', base, accent })
     )
     // 非法颜色回退无封面兜底色
     expect(['bright', 'mid', 'dark']).toContain(

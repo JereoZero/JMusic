@@ -192,16 +192,15 @@ export function useAppLifecycle() {
   const backgroundMode = useBackgroundStore((s) => s.mode)
   const setBackgroundMode = useBackgroundStore((s) => s.setMode)
   const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
-  const developerMode = useUiStore((s) => s.developerMode)
 
-  // 平面主题只有在开发者模式开启且对应隐藏功能开关打开时才可用；否则回落到默认主题
+  // 平面主题是否可用只看对应隐藏功能子开关；开发者模式只控制开关显示/隐藏，不参与效果判断
   useEffect(() => {
     if (!backgroundMode.startsWith('plane-')) return
     const featureId = backgroundMode as 'plane-1' | 'plane-2'
-    if (!developerMode || !hiddenFeatures[featureId]) {
+    if (!hiddenFeatures[featureId]) {
       setBackgroundMode(DEFAULT_MAIN_BACKGROUND_MODE)
     }
-  }, [backgroundMode, developerMode, hiddenFeatures, setBackgroundMode])
+  }, [backgroundMode, hiddenFeatures, setBackgroundMode])
 
   // 界面缩放：webview 原生缩放，px/rem 全部等比跟随（等价浏览器 Ctrl +/-）。
   // 首帧引导已在 main.tsx 中按同一档位应用并缓存，同档位会跳过重复 IPC。

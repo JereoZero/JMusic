@@ -70,7 +70,7 @@ describe('normalizeEffectDiagnostics 持久化归一化', () => {
   })
 })
 
-describe('getActiveEffectDiagnostics 开发者模式 gating', () => {
+describe('getActiveEffectDiagnostics 子开关独立生效', () => {
   const saved: EffectDiagnosticsState = {
     backdropGlass: false,
     coverBlur: false,
@@ -79,19 +79,19 @@ describe('getActiveEffectDiagnostics 开发者模式 gating', () => {
     hoverGlass: false,
   }
 
-  it('开发者模式关闭：即使保存了关闭项，也按全开（默认观感）向下游生效', () => {
-    const active = getActiveEffectDiagnostics(false, saved)
-    expect(active).toEqual(DEFAULT_EFFECT_DIAGNOSTICS)
-    expect(areAllEffectsEnabled(active)).toBe(true)
-  })
-
-  it('开发者模式开启：按保存的开关状态生效', () => {
-    const active = getActiveEffectDiagnostics(true, saved)
+  it('按保存的子开关状态生效，不再受开发者模式影响', () => {
+    const active = getActiveEffectDiagnostics(saved)
     expect(active).toEqual(saved)
     expect(areAllEffectsDisabled(active)).toBe(true)
 
-    const partial = getActiveEffectDiagnostics(true, DEFAULT_EFFECT_DIAGNOSTICS)
+    const partial = getActiveEffectDiagnostics(DEFAULT_EFFECT_DIAGNOSTICS)
     expect(partial).toEqual(DEFAULT_EFFECT_DIAGNOSTICS)
+  })
+
+  it('返回副本，修改结果不会污染 store 状态对象', () => {
+    const active = getActiveEffectDiagnostics(saved)
+    active.backdropGlass = true
+    expect(saved.backdropGlass).toBe(false)
   })
 })
 

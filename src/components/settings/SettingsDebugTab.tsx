@@ -124,6 +124,8 @@ export default function SettingsDebugTab({
 }: SettingsDebugTabProps) {
   const developerMode = useUiStore((s) => s.developerMode)
   const setDeveloperMode = useUiStore((s) => s.setDeveloperMode)
+  const advancedSwitch = useUiStore((s) => s.advancedSwitch)
+  const setAdvancedSwitch = useUiStore((s) => s.setAdvancedSwitch)
   const backgroundMode = useBackgroundStore((s) => s.mode)
   const setBackgroundMode = useBackgroundStore((s) => s.setMode)
   const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
@@ -187,7 +189,7 @@ export default function SettingsDebugTab({
               </h3>
               <p className="text-[11px] leading-relaxed text-zinc-400">
                 {
-                  '默认关闭。开启后可在下方用独立小开关控制隐藏功能（平面 1 / 平面 2 主题、macOS 原生材质）；关闭开发者模式时，若正在使用平面主题会自动切回「渐变 1」，并回退旧材质。'
+                  '默认关闭。此开关只是显示/隐藏下方开发者选项的门，不改变内部子开关的当前状态与生效；关闭后平面主题、原生材质、液态玻璃主题等仍按子开关原状态工作。'
                 }
               </p>
             </div>
@@ -196,13 +198,7 @@ export default function SettingsDebugTab({
               role="switch"
               aria-checked={developerMode}
               aria-label="开发者模式"
-              onClick={() => {
-                const next = !developerMode
-                setDeveloperMode(next)
-                if (!next && backgroundMode.startsWith('plane-')) {
-                  setBackgroundMode(DEFAULT_MAIN_BACKGROUND_MODE)
-                }
-              }}
+              onClick={() => setDeveloperMode(!developerMode)}
               className={cn(
                 'hit-expand-y [--hit-expand:8px] relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
                 !developerMode && 'bg-[var(--surface-3)]'
@@ -219,52 +215,86 @@ export default function SettingsDebugTab({
           </div>
           {developerMode && (
             <div
-              data-hidden-feature-switches
-              className="mt-4 space-y-2 border-t border-[color:var(--hairline)] pt-4"
+              data-developer-options
+              className="mt-4 space-y-4 border-t border-[color:var(--hairline)] pt-4"
             >
-              <p className="text-[11px] font-medium text-zinc-400">隐藏功能开关</p>
-              {hiddenFeatureOptions.map((option) => {
-                const enabled = hiddenFeatures[option.id]
-                return (
-                  <div
-                    key={option.id}
-                    className="flex items-center justify-between gap-4 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-medium text-zinc-200">{option.label}</p>
-                      <p className="mt-0.5 text-[11px] text-zinc-500">{option.description}</p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={enabled}
-                      aria-label={option.label}
-                      onClick={() => {
-                        const next = !enabled
-                        setHiddenFeature(option.id, next)
-                        if (!next && backgroundMode === option.id) {
-                          setBackgroundMode(DEFAULT_MAIN_BACKGROUND_MODE)
-                        }
-                      }}
+              <div className="flex items-center justify-between gap-4 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-medium text-zinc-200">高级开关</p>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">
+                    锁定/解锁下方内部子开关；默认开启。锁定后仅禁止调节，不改变任何子开关状态与功能生效。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={advancedSwitch}
+                  aria-label="高级开关"
+                  onClick={() => setAdvancedSwitch(!advancedSwitch)}
+                  className={cn(
+                    'hit-expand-y [--hit-expand:8px] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
+                    !advancedSwitch && 'bg-[var(--surface-3)]'
+                  )}
+                  style={advancedSwitch ? { backgroundColor: primaryColor } : undefined}
+                >
+                  <span
+                    className={cn(
+                      'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                      advancedSwitch && 'translate-x-5'
+                    )}
+                  />
+                </button>
+              </div>
+              <div data-hidden-feature-switches className="space-y-2">
+                <p className="text-[11px] font-medium text-zinc-400">隐藏功能开关</p>
+                {hiddenFeatureOptions.map((option) => {
+                  const enabled = hiddenFeatures[option.id]
+                  return (
+                    <div
+                      key={option.id}
                       className={cn(
-                        'hit-expand-y [--hit-expand:8px] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
-                        !enabled && 'bg-[var(--surface-3)]'
+                        'flex items-center justify-between gap-4 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3 transition-opacity',
+                        !advancedSwitch && 'opacity-55'
                       )}
-                      style={enabled ? { backgroundColor: primaryColor } : undefined}
                     >
-                      <span
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-medium text-zinc-200">{option.label}</p>
+                        <p className="mt-0.5 text-[11px] text-zinc-500">{option.description}</p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        aria-label={option.label}
+                        disabled={!advancedSwitch}
+                        onClick={() => {
+                          if (!advancedSwitch) return
+                          const next = !enabled
+                          setHiddenFeature(option.id, next)
+                          if (!next && backgroundMode === option.id) {
+                            setBackgroundMode(DEFAULT_MAIN_BACKGROUND_MODE)
+                          }
+                        }}
                         className={cn(
-                          'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                          enabled && 'translate-x-5'
+                          'hit-expand-y [--hit-expand:8px] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed',
+                          !enabled && 'bg-[var(--surface-3)]'
                         )}
-                      />
-                    </button>
-                  </div>
-                )
-              })}
+                        style={enabled ? { backgroundColor: primaryColor } : undefined}
+                      >
+                        <span
+                          className={cn(
+                            'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                            enabled && 'translate-x-5'
+                          )}
+                        />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           )}
-          {developerMode && <EffectDiagnosticsPanel />}
+          {developerMode && <EffectDiagnosticsPanel locked={!advancedSwitch} />}
         </div>
       </SettingCard>
       <SettingCard>

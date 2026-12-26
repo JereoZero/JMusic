@@ -61,6 +61,21 @@ describe('MainBackground', () => {
     )
   })
 
+  it('Mac 液态玻璃主题渲染 CSS 透光兜底层（Windows / macOS 原生材质关闭时使用）', () => {
+    act(() => useBackgroundStore.setState({ mode: 'liquid-glass' }))
+    const { container } = render(<MainBackground baseColor="#121212" />)
+    expect(container.querySelector('[data-main-background-kind]')).toHaveAttribute(
+      'data-main-background-kind',
+      'glass'
+    )
+    const layer = container.querySelector('[data-background-mode="liquid-glass"]') as HTMLElement
+    expect(layer).not.toBeNull()
+    expect(layer).toHaveAttribute('data-background-glass-fallback')
+    const art = layer.querySelector('[data-background-art]') as HTMLElement
+    expect(art.style.backgroundImage).toContain('data:image/jpeg;base64,QUJD')
+    expect(layer.querySelector('.main-glass-tint')).not.toBeNull()
+  })
+
   it('模糊模式放大并模糊专辑图，模糊 2 使用 92px / 1.66', () => {
     act(() => useBackgroundStore.setState({ mode: 'blur-2' }))
     const { container } = render(<MainBackground baseColor="#121212" />)

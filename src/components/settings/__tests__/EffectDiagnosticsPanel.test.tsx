@@ -41,6 +41,16 @@ describe('EffectDiagnosticsPanel', () => {
     ).toHaveAttribute('aria-checked', 'false')
   })
 
+  it('高级开关锁定时禁用全部诊断开关与批量按钮，不改变当前状态', () => {
+    render(<EffectDiagnosticsPanel locked />)
+    for (const option of EFFECT_DIAGNOSTIC_OPTIONS) {
+      expect(screen.getByRole('switch', { name: option.label })).toBeDisabled()
+    }
+    expect(screen.getByRole('button', { name: '全部关闭诊断效果' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '全部恢复诊断效果' })).toBeDisabled()
+    expect(useEffectDiagnosticsStore.getState().effects).toEqual(DEFAULT_EFFECT_DIAGNOSTICS)
+  })
+
   it('全部关闭后所有开关关闭，「全部关闭」禁用；全部恢复后回到全开', () => {
     render(<EffectDiagnosticsPanel />)
 

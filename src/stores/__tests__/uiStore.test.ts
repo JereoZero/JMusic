@@ -69,7 +69,12 @@ describe('uiStore 主界面运行时状态', () => {
       state: ReturnType<typeof useUiStore.getState>
     ) => Record<string, unknown>
     const persisted = partialize(useUiStore.getState())
-    expect(persisted).toEqual({ scale: 'medium', sidebarCollapsed: false, developerMode: false })
+    expect(persisted).toEqual({
+      scale: 'medium',
+      sidebarCollapsed: false,
+      developerMode: false,
+      advancedSwitch: true,
+    })
     expect(persisted).not.toHaveProperty('queuePanelOpen')
     expect(persisted).not.toHaveProperty('volumeMuted')
   })
@@ -80,5 +85,28 @@ describe('uiStore 主界面运行时状态', () => {
     useUiStore.getState().setDeveloperMode(true)
     expect(useUiStore.getState().developerMode).toBe(true)
     useUiStore.setState({ developerMode: false })
+  })
+
+  it('高级开关默认开启（解锁），可切换持久化；旧版迁移默认开启', async () => {
+    expect(useUiStore.getInitialState().advancedSwitch).toBe(true)
+    useUiStore.getState().setAdvancedSwitch(false)
+    expect(useUiStore.getState().advancedSwitch).toBe(false)
+    const partialize = useUiStore.persist.getOptions().partialize as unknown as (
+      state: ReturnType<typeof useUiStore.getState>
+    ) => Record<string, unknown>
+    expect(partialize(useUiStore.getState()).advancedSwitch).toBe(false)
+
+    const migrate = useUiStore.persist.getOptions().migrate as unknown as (
+      state: unknown,
+      version: number
+    ) => Promise<{ advancedSwitch?: boolean }> | { advancedSwitch?: boolean }
+    const migrated = await migrate(
+      { scale: 'medium', sidebarCollapsed: false, developerMode: true },
+      3
+    )
+    expect(migrated.advancedSwitch).toBe(true)
+    const keptLocked = await migrate({ advancedSwitch: false }, 4)
+    expect(keptLocked.advancedSwitch).toBe(false)
+    useUiStore.setState({ advancedSwitch: true })
   })
 })
