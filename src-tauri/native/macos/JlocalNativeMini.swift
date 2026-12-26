@@ -262,30 +262,76 @@ private struct GlassCircle: ViewModifier {
     let size: CGFloat
     var activeColor: Color? = nil
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .frame(width: size, height: size)
-            .background(
-                ZStack {
-                    Circle().fill(.ultraThinMaterial)
-                    if let activeColor {
-                        Circle().fill(activeColor.opacity(0.30))
-                    }
+        if #available(macOS 26.0, *) {
+            let glass: Glass = {
+                if let activeColor {
+                    return Glass.regular.tint(activeColor.opacity(0.30)).interactive()
                 }
-            )
-            .overlay(
-                Circle()
-                    .stroke(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: Color.black.opacity(0.38), radius: 10, x: 0, y: 5)
-            .contentShape(Circle())
+                return Glass.regular.interactive()
+            }()
+            content
+                .frame(width: size, height: size)
+                .glassEffect(glass, in: Circle())
+                .contentShape(Circle())
+        } else {
+            content
+                .frame(width: size, height: size)
+                .background(
+                    ZStack {
+                        Circle().fill(.ultraThinMaterial)
+                        if let activeColor {
+                            Circle().fill(activeColor.opacity(0.30))
+                        }
+                    }
+                )
+                .overlay(
+                    Circle()
+                        .stroke(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.36), Color.white.opacity(0.08)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 1
+                        )
+                )
+                .shadow(color: Color.black.opacity(0.38), radius: 10, x: 0, y: 5)
+                .contentShape(Circle())
+        }
+    }
+}
+
+/// macOS 26+ 使用系统原生 Liquid Glass；旧系统保留原有材质/描边/阴影实现。
+private struct MiniGlassPanel: ViewModifier {
+    let cornerRadius: CGFloat
+    let fallbackFill: Color
+    let usesMaterial: Bool
+    let fallbackStroke: Color
+    var fallbackShadowColor: Color? = nil
+    var fallbackShadowRadius: CGFloat = 0
+    var fallbackShadowY: CGFloat = 0
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background(
+                    ZStack {
+                        if usesMaterial {
+                            shape.fill(.ultraThinMaterial)
+                        }
+                        shape.fill(fallbackFill)
+                    }
+                )
+                .overlay(shape.stroke(fallbackStroke, lineWidth: 1))
+                .clipShape(shape)
+                .shadow(color: fallbackShadowColor ?? .clear, radius: fallbackShadowRadius, x: 0, y: fallbackShadowY)
+        }
     }
 }
 
@@ -587,19 +633,14 @@ private struct MiniQueuePanelView: View {
             }
         }
         .frame(width: model.side, height: kMiniQueuePanelHeight)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.black.opacity(0.58))
-            }
+        .modifier(
+            MiniGlassPanel(
+                cornerRadius: 16,
+                fallbackFill: Color.black.opacity(0.58),
+                usesMaterial: true,
+                fallbackStroke: Color.white.opacity(0.10)
+            )
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.10), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func artistLabel(_ item: MiniQueueItem) -> String {
@@ -846,15 +887,17 @@ private struct NativeMiniRootView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: max(80, model.side - 24), alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black.opacity(0.80))
+        .modifier(
+            MiniGlassPanel(
+                cornerRadius: 12,
+                fallbackFill: Color.black.opacity(0.80),
+                usesMaterial: false,
+                fallbackStroke: Color.white.opacity(0.10),
+                fallbackShadowColor: Color.black.opacity(0.60),
+                fallbackShadowRadius: 12,
+                fallbackShadowY: 8
+            )
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.white.opacity(0.10), lineWidth: 1)
-        )
-        .shadow(color: Color.black.opacity(0.60), radius: 12, x: 0, y: 8)
     }
 
     private var controlsRow: some View {
