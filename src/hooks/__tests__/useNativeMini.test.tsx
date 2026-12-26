@@ -1,0 +1,360 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
+
+const mocks = vi.hoisted(() => ({
+  invokeRaw: vi.fn(),
+  win: {
+    hide: vi.fn(),
+    show: vi.fn(),
+    setFocus: vi.fn(),
+  },
+  listen: vi.fn(),
+  handlers: new Map<string, (event: { payload: unknown }) => void>(),
+  subscribe: vi.fn(),
+  player: {
+    currentSong: {
+      path: '/music/demo.flac',
+      title: 'Demo Song',
+      artist: 'Demo Artist',
+      duration: 180,
+    } as {
+      path: string
+      title: string
+      artist: string
+      duration?: number
+    } | null,
+    isPlaying: false,
+    currentTime: 0,
+    duration: 180,
+    togglePlay: vi.fn(),
+    playNext: vi.fn(),
+    playPrev: vi.fn(),
+    seek: vi.fn(),
+    playSongAtIndex: vi.fn(),
+  },
+  queue: {
+    queue: [
+      { path: '/music/demo.flac', title: 'Demo Song', artist: 'Demo Artist' },
+      { path: '/music/next.flac', title: 'Next Song', artist: 'Next Artist' },
+    ] as Array<{ path: string; title: string; artist?: string; duration?: number }>,
+    currentIndex: 0,
+    cyclePlayMode: vi.fn(),
+  },
+  miniQueue: {
+    open: false,
+    setOpen: vi.fn(),
+  },
+  toggleSongLike: vi.fn(),
+  openAddSongsDialog: vi.fn(),
+  showMiniSongMenu: vi.fn(),
+  reportFrontendLog: vi.fn(),
+  lyricWindow: {
+    lines: ['第一句', '第二句', '第三句'],
+    activeIndex: 1,
+    hasLyrics: true,
+  },
+}))
+
+vi.mock('../../utils/platform', () => ({ isMacOS: true }))
+vi.mock('../../api/core', () => ({ invokeRaw: (...args: unknown[]) => mocks.invokeRaw(...args) }))
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => mocks.win,
+}))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (event: string, handler: (e: { payload: unknown }) => void) => {
+    mocks.handlers.set(event, handler)
+    return Promise.resolve(vi.fn())
+  },
+}))
+vi.mock('../useSongCover', () => ({
+  useRetainedSongCover: () => ({ cover: 'QUJD', isLoading: false, isSettled: true }),
+}))
+vi.mock('../useCurrentLyricLine', () => ({
+  useCurrentLyricWindow: () => mocks.lyricWindow,
+}))
+vi.mock('../../stores/coverStore', () => ({
+  useCoverStore: (selector: (state: { colors: { main: string } }) => unknown) =>
+    selector({ colors: { main: '#336699' } }),
+}))
+vi.mock('../../stores/libraryStore', () => ({
+  useLibraryStore: (selector: (state: { likedPaths: Set<string> }) => unknown) =>
+    selector({ likedPaths: new Set(['/music/demo.flac']) }),
+}))
+vi.mock('../../stores/playQueueStore', () => ({
+  usePlayerSettingsStore: (selector: (state: { settings: { playMode: string } }) => unknown) =>
+    selector({ settings: { playMode: 'shuffle' } }),
+  usePlayQueueStore: Object.assign(
+    (selector: (state: typeof mocks.queue) => unknown) => selector(mocks.queue),
+    { getState: () => mocks.queue }
+  ),
+}))
+vi.mock('../../stores/miniLyricsStore', () => ({
+  useMiniLyricsStore: Object.assign(
+    (selector: (state: { open: boolean }) => unknown) => selector({ open: true }),
+    { getState: () => ({ open: true, setOpen: vi.fn() }) }
+  ),
+}))
+vi.mock('../../stores/miniQueueStore', () => ({
+  useMiniQueueStore: Object.assign(
+    (selector: (state: { open: boolean }) => unknown) => selector(mocks.miniQueue),
+    { getState: () => mocks.miniQueue }
+  ),
+}))
+vi.mock('../../stores/playerStore', () => ({
+  usePlayerStore: Object.assign(
+    (selector: (state: typeof mocks.player) => unknown) => selector(mocks.player),
+    {
+      getState: () => mocks.player,
+      subscribe: (listener: unknown) => {
+        mocks.subscribe(listener)
+        return () => {}
+      },
+    }
+  ),
+}))
+vi.mock('../../utils/songActions', () => ({
+  toggleSongLike: (...args: unknown[]) => mocks.toggleSongLike(...args),
+  openAddSongsDialog: (...args: unknown[]) => mocks.openAddSongsDialog(...args),
+}))
+vi.mock('../../utils/miniContextMenu', () => ({
+  showMiniSongMenu: (...args: unknown[]) => mocks.showMiniSongMenu(...args),
+}))
+vi.mock('../../utils/diagnostics', () => ({
+  reportFrontendLog: (...args: unknown[]) => mocks.reportFrontendLog(...args),
+}))
+
+import { useNativeMiniBridge, useNativeMiniCapability } from '../useNativeMini'
+
+function resetMocks() {
+  vi.clearAllMocks()
+  mocks.handlers.clear()
+  mocks.player.isPlaying = false
+  mocks.player.currentTime = 0
+  mocks.player.duration = 180
+  mocks.player.currentSong = {
+    path: '/music/demo.flac',
+    title: 'Demo Song',
+    artist: 'Demo Artist',
+    duration: 180,
+  }
+  mocks.player.togglePlay.mockResolvedValue(undefined)
+  mocks.player.playNext.mockResolvedValue(undefined)
+  mocks.player.playPrev.mockResolvedValue(undefined)
+  mocks.player.seek.mockResolvedValue(undefined)
+  mocks.player.playSongAtIndex.mockImplementation(() => undefined)
+  mocks.queue.currentIndex = 0
+  mocks.queue.cyclePlayMode.mockReturnValue('hot')
+  mocks.miniQueue.open = false
+  mocks.miniQueue.setOpen.mockImplementation((open: boolean) => {
+    mocks.miniQueue.open = open
+  })
+  mocks.toggleSongLike.mockResolvedValue(undefined)
+  mocks.showMiniSongMenu.mockResolvedValue(undefined)
+  mocks.win.hide.mockResolvedValue(undefined)
+  mocks.win.show.mockResolvedValue(undefined)
+  mocks.win.setFocus.mockResolvedValue(undefined)
+  mocks.invokeRaw.mockResolvedValue(true)
+}
+
+function expectedSnapshot() {
+  return {
+    title: 'Demo Song',
+    artist: 'Demo Artist',
+    isPlaying: false,
+    coverDataUrl: 'data:image/jpeg;base64,QUJD',
+    accentColor: '#336699',
+    isLiked: true,
+    playMode: 'shuffle',
+    showLyrics: true,
+    lyrics: ['第一句', '第二句', '第三句'],
+    activeLyricIndex: 1,
+    hasLyrics: true,
+    showQueue: false,
+    duration: 180,
+  }
+}
+
+describe('useNativeMiniCapability', () => {
+  beforeEach(resetMocks)
+
+  it('Rust 报告已加载时标记原生 Mini 可用', async () => {
+    mocks.invokeRaw.mockResolvedValue({
+      supported: true,
+      loaded: true,
+      available: true,
+      error: null,
+      abiVersion: 2,
+    })
+    const { result } = renderHook(() => useNativeMiniCapability())
+    await waitFor(() => expect(result.current.checked).toBe(true))
+    expect(result.current.available).toBe(true)
+    expect(result.current.error).toBeNull()
+    expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_status')
+  })
+
+  it('加载失败时回退为不可用并写入持久日志', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mocks.invokeRaw.mockResolvedValue({
+      supported: true,
+      loaded: false,
+      available: false,
+      error: 'dylib missing',
+    })
+    const { result } = renderHook(() => useNativeMiniCapability())
+    await waitFor(() => expect(result.current.checked).toBe(true))
+    expect(result.current.available).toBe(false)
+    expect(result.current.error).toBe('dylib missing')
+    expect(mocks.reportFrontendLog).toHaveBeenCalledWith(
+      'WARN',
+      'native-mini 不可用，使用 React Mini',
+      'dylib missing'
+    )
+    warnSpy.mockRestore()
+  })
+})
+
+describe('useNativeMiniBridge', () => {
+  beforeEach(resetMocks)
+
+  it('进入 Mini 时展示完整快照、隐藏主窗口，退出时隐藏面板并恢复主窗口', async () => {
+    const onExit = vi.fn()
+    const onFailure = vi.fn()
+    const { rerender, unmount } = renderHook(
+      ({ enabled, visible }) => useNativeMiniBridge({ enabled, visible, onExit, onFailure }),
+      { initialProps: { enabled: true, visible: true } }
+    )
+
+    await waitFor(() => expect(mocks.win.hide).toHaveBeenCalledTimes(1))
+    const showCall = mocks.invokeRaw.mock.calls.find(([cmd]) => cmd === 'native_mini_show')
+    expect(showCall?.[1]).toEqual({ snapshot: expectedSnapshot() })
+    expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_update', {
+      snapshot: expectedSnapshot(),
+    })
+    expect(onFailure).not.toHaveBeenCalled()
+
+    rerender({ enabled: true, visible: false })
+    await waitFor(() => expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_hide'))
+    await waitFor(() => expect(mocks.win.show).toHaveBeenCalled())
+    expect(mocks.win.setFocus).toHaveBeenCalled()
+    unmount()
+  })
+
+  it('队列打开时快照携带精简队列与当前下标', async () => {
+    mocks.miniQueue.open = true
+    const { unmount } = renderHook(() =>
+      useNativeMiniBridge({ enabled: true, visible: true, onExit: vi.fn(), onFailure: vi.fn() })
+    )
+    await waitFor(() => expect(mocks.win.hide).toHaveBeenCalledTimes(1))
+    const showCall = mocks.invokeRaw.mock.calls.find(([cmd]) => cmd === 'native_mini_show')
+    expect(showCall?.[1].snapshot).toMatchObject({
+      showQueue: true,
+      queueIndex: 0,
+      queue: [
+        { title: 'Demo Song', artist: 'Demo Artist' },
+        { title: 'Next Song', artist: 'Next Artist' },
+      ],
+    })
+    unmount()
+  })
+
+  it('回传全套动作并复用现有播放、队列、喜欢与右键菜单逻辑', async () => {
+    const onExit = vi.fn()
+    const { unmount } = renderHook(() =>
+      useNativeMiniBridge({ enabled: true, visible: true, onExit, onFailure: vi.fn() })
+    )
+    await waitFor(() => expect(mocks.handlers.has('native_mini_action')).toBe(true))
+    const handler = mocks.handlers.get('native_mini_action')!
+
+    act(() => handler({ payload: { action: 'toggle_play' } }))
+    expect(mocks.player.togglePlay).toHaveBeenCalledTimes(1)
+
+    act(() => handler({ payload: { action: 'play_next' } }))
+    expect(mocks.player.playNext).toHaveBeenCalledTimes(1)
+
+    act(() => handler({ payload: { action: 'play_prev' } }))
+    expect(mocks.player.playPrev).toHaveBeenCalledTimes(1)
+
+    act(() => handler({ payload: { action: 'cycle_play_mode' } }))
+    expect(mocks.queue.cyclePlayMode).toHaveBeenCalledTimes(1)
+
+    act(() => handler({ payload: { action: 'toggle_like' } }))
+    expect(mocks.toggleSongLike).toHaveBeenCalledWith('/music/demo.flac')
+
+    act(() => handler({ payload: { action: 'seek', fraction: 0.5 } }))
+    expect(mocks.player.seek).toHaveBeenCalledWith(90)
+
+    act(() => handler({ payload: { action: 'play_queue_index', index: 1 } }))
+    expect(mocks.player.playSongAtIndex).toHaveBeenCalledWith(1)
+
+    act(() => handler({ payload: { action: 'hide_queue' } }))
+    expect(mocks.miniQueue.setOpen).toHaveBeenCalledWith(false)
+
+    act(() => handler({ payload: { action: 'context_menu', x: 12, y: 34 } }))
+    expect(mocks.showMiniSongMenu).toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/music/demo.flac' }),
+      expect.objectContaining({ x: 12, y: 34 })
+    )
+
+    act(() => handler({ payload: { action: 'exit' } }))
+    expect(onExit).toHaveBeenCalledTimes(1)
+
+    // 原生 Mini 隐藏主窗口时「新建歌单…」先写入表单状态再退出回主界面
+    const menuOptions = mocks.showMiniSongMenu.mock.calls[0]?.[1] as {
+      onCreatePlaylist?: () => void
+    }
+    act(() => menuOptions.onCreatePlaylist?.())
+    expect(mocks.openAddSongsDialog).toHaveBeenCalledWith(
+      ['/music/demo.flac'],
+      { left: 12, top: 34, right: 12, bottom: 34 },
+      true
+    )
+    expect(onExit).toHaveBeenCalledTimes(2)
+    unmount()
+  })
+
+  it('播放进度通过独立轻量命令推送', async () => {
+    const { unmount } = renderHook(() =>
+      useNativeMiniBridge({ enabled: true, visible: true, onExit: vi.fn(), onFailure: vi.fn() })
+    )
+    await waitFor(() => expect(mocks.win.hide).toHaveBeenCalledTimes(1))
+    expect(mocks.subscribe).toHaveBeenCalled()
+    const listener = mocks.subscribe.mock.calls[0]?.[0] as (
+      state: typeof mocks.player,
+      prev: typeof mocks.player
+    ) => void
+
+    const prevState = { ...mocks.player }
+    mocks.player.currentTime = 42
+    act(() => {
+      listener(mocks.player, prevState)
+    })
+    await waitFor(() =>
+      expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_progress', {
+        position: 42,
+        duration: 180,
+      })
+    )
+    unmount()
+  })
+
+  it('原生 show 返回失败时落日志、隐藏面板并触发回退回调且不隐藏主窗口', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onFailure = vi.fn()
+    mocks.invokeRaw.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === 'native_mini_show' ? false : true)
+    )
+    const { unmount } = renderHook(() =>
+      useNativeMiniBridge({ enabled: true, visible: true, onExit: vi.fn(), onFailure })
+    )
+    await waitFor(() => expect(onFailure).toHaveBeenCalledTimes(1))
+    expect(mocks.win.hide).not.toHaveBeenCalled()
+    expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_hide')
+    expect(mocks.reportFrontendLog).toHaveBeenCalledWith(
+      'WARN',
+      'native-mini 显示失败，回退 React Mini',
+      expect.stringContaining('显示未返回成功')
+    )
+    warnSpy.mockRestore()
+    unmount()
+  })
+})

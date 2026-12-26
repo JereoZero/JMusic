@@ -25,6 +25,7 @@ mod macos_dock;
 mod media_controls;
 mod metadata;
 mod native_material;
+mod native_mini;
 mod path_validator;
 mod paths;
 mod player;
@@ -200,6 +201,9 @@ fn main() {
             if !macos_dock::install(&app_handle) {
                 warn!("Failed to install macOS dock menu item");
             }
+
+            // macOS 原生 SwiftUI Mini 模块（编译/加载失败时前端自动回退 React Mini）
+            native_mini::init(&app_handle);
 
             // 可选文件夹监听（低频轮询，仅在设置开启时工作）
             folder_watch::spawn(app_handle.clone(), db.clone(), watcher_state);
@@ -413,6 +417,12 @@ fn main() {
             window_health::toggle_main_window_maximized_fast,
             // macOS 原生材质（开发者模式隐藏功能，非 macOS 空操作）
             native_material::set_native_material,
+            // macOS SwiftUI 原生 Mini 播放器（阶段 2；非 macOS / 加载失败安全空操作）
+            native_mini::native_mini_status,
+            native_mini::native_mini_show,
+            native_mini::native_mini_update,
+            native_mini::native_mini_progress,
+            native_mini::native_mini_hide,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

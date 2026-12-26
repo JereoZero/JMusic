@@ -60,7 +60,13 @@ pub(crate) struct WalkedAudioFile {
 
 pub(crate) fn collect_audio_files(root: &Path) -> Vec<WalkedAudioFile> {
     let mut files = Vec::new();
-    for entry in WalkDir::new(root).follow_links(false).into_iter().flatten() {
+    // walkdir 3 默认不限制打开目录句柄数；限制上限避免极深目录触发 EMFILE。
+    for entry in WalkDir::new(root)
+        .follow_links(false)
+        .max_open(32)
+        .into_iter()
+        .flatten()
+    {
         if !entry.file_type().is_file() {
             continue;
         }

@@ -16,6 +16,8 @@ import { resetPlayHistoryCache } from '../utils/playHistoryCache'
 import { migrateLyricOffsets } from './useLyricOffset'
 import { handleError } from '../utils/errorHandler'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
+import { handleSettingsError } from '../components/settings/settingsError'
+import { handleFileExportUnknownOutcome } from '../components/settings/fileWriteOutcome'
 import { toast } from 'sonner'
 import type { SettingsGeneralTabProps } from '../components/settings/SettingsGeneralTab'
 
@@ -163,8 +165,7 @@ export function useSettingsGeneral() {
       useOperationLogStore.getState().log('清空播放历史', undefined)
       toast.success('已清空播放历史')
     } catch (error) {
-      toast.error('清空失败')
-      handleError(error, '清空历史')
+      handleSettingsError(error, '清空历史', '清空失败')
     } finally {
       finishLoading()
     }
@@ -226,9 +227,16 @@ export function useSettingsGeneral() {
         toast.success('曲库备份已导出', { description: path, duration: 6000 })
       }
     } catch (error) {
-      if (await handleUnknownWriteOutcome(error, { action: '导出曲库备份' })) return
-      toast.error('导出备份失败')
-      handleError(error, '导出曲库备份')
+      if (
+        handleFileExportUnknownOutcome(
+          error,
+          '导出曲库备份',
+          '请检查所选保存位置是否已生成备份文件'
+        )
+      ) {
+        return
+      }
+      handleSettingsError(error, '导出曲库备份', '导出备份失败')
     } finally {
       setBackupBusy(false)
     }
@@ -261,8 +269,7 @@ export function useSettingsGeneral() {
         })
       )
     } catch (error) {
-      toast.error('读取备份失败')
-      handleError(error, '选择备份文件')
+      handleSettingsError(error, '选择备份文件', '读取备份失败')
     } finally {
       setBackupBusy(false)
     }
@@ -273,8 +280,7 @@ export function useSettingsGeneral() {
       const picked = await api.selectFolder()
       if (picked) setRestorePrimary(picked)
     } catch (error) {
-      toast.error('选择主文件夹失败')
-      handleError(error, '选择恢复主文件夹')
+      handleSettingsError(error, '选择恢复主文件夹', '选择主文件夹失败')
     }
   }
 
@@ -287,8 +293,7 @@ export function useSettingsGeneral() {
         )
       }
     } catch (error) {
-      toast.error('选择副文件夹失败')
-      handleError(error, '选择恢复副文件夹')
+      handleSettingsError(error, '选择恢复副文件夹', '选择副文件夹失败')
     }
   }
 
@@ -378,8 +383,7 @@ export function useSettingsGeneral() {
           error instanceof Error ? error.message : String(error),
           { fields: { file: backupPreview.file_path } }
         )
-      toast.error('恢复备份失败')
-      handleError(error, '恢复曲库备份')
+      handleSettingsError(error, '恢复曲库备份', '恢复备份失败')
     } finally {
       setBackupBusy(false)
     }
@@ -426,8 +430,7 @@ export function useSettingsGeneral() {
       .log(`${action}失败`, undefined, error instanceof Error ? error.message : String(error), {
         fields: { action },
       })
-    toast.error(fallback)
-    handleError(error, action)
+    handleSettingsError(error, action, fallback)
   }
 
   const handleCheckMissingSongs = async () => {
@@ -441,8 +444,7 @@ export function useSettingsGeneral() {
         toast.warning(`发现 ${list.length} 首缺失歌曲，可选择新位置重新定位`)
       }
     } catch (error) {
-      toast.error('检查缺失歌曲失败')
-      handleError(error, '检查缺失歌曲')
+      handleSettingsError(error, '检查缺失歌曲', '检查缺失歌曲失败')
     } finally {
       setMissingBusy(false)
     }
@@ -504,8 +506,7 @@ export function useSettingsGeneral() {
       ) {
         return
       }
-      toast.error('重新定位缺失歌曲失败')
-      handleError(error, '重新定位缺失歌曲')
+      handleSettingsError(error, '重新定位缺失歌曲', '重新定位缺失歌曲失败')
     } finally {
       setMissingBusy(false)
     }
@@ -570,8 +571,7 @@ export function useSettingsGeneral() {
       await fetchHiddenPaths()
       await fetchSongs()
     } catch (error) {
-      toast.error('清空失败')
-      handleError(error, '清空隐藏列表')
+      handleSettingsError(error, '清空隐藏列表', '清空失败')
     } finally {
       finishLoading()
     }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import * as api from '../api/modules'
-import { handleError } from '../utils/errorHandler'
+import { handleSettingsError } from '../components/settings/settingsError'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import { useOperationLogStore } from '../stores/operationLogStore'
 
@@ -63,8 +63,7 @@ export function useSettingsDataProtection() {
       ) {
         return
       }
-      toast.error('备份数据库失败')
-      handleError(error, '备份数据库')
+      handleSettingsError(error, '备份数据库', '备份数据库失败')
     } finally {
       if (mountedRef.current) setDataBackupBusy(false)
     }
@@ -76,8 +75,7 @@ export function useSettingsDataProtection() {
     try {
       await api.openDataBackupFolder()
     } catch (error) {
-      toast.error('打开备份目录失败')
-      handleError(error, '打开备份目录')
+      handleSettingsError(error, '打开备份目录', '打开备份目录失败')
     } finally {
       if (mountedRef.current) setDataFolderBusy(false)
     }

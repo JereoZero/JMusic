@@ -51,12 +51,24 @@ pub fn init(app_handle: &AppHandle) {
 
 /// 同步系统「正在播放」状态。
 ///
-/// 完全重复的载荷由平台层去重跳过；返回值用于命令层反馈失败（macOS 仅能反馈主线程派发
-/// 是否成功，闭包内的系统调用失败同时记录 warn 日志；Windows 返回实际 SMTC 更新结果）。
+/// 完全重复的载荷由平台层去重跳过；返回值用于命令层反馈失败。
+/// macOS 主线程闭包内的系统调用错误通过 oneshot 带回（S6-17）；Windows 返回实际 SMTC 更新结果。
+#[cfg(target_os = "macos")]
+pub async fn update(app_handle: &AppHandle, info: MediaInfo) -> Result<(), String> {
+    platform::update(app_handle, info).await
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn update(app_handle: &AppHandle, info: MediaInfo) -> Result<(), String> {
     platform::update(app_handle, info)
 }
 
+#[cfg(target_os = "macos")]
+pub async fn clear(app_handle: &AppHandle) -> Result<(), String> {
+    platform::clear(app_handle).await
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn clear(app_handle: &AppHandle) -> Result<(), String> {
     platform::clear(app_handle)
 }

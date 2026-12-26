@@ -275,6 +275,18 @@ fn load_library_translation_lrc_file(
     None
 }
 
+/// 读取标签中的内嵌歌词文本。
+///
+/// lofty 0.23+ 把 ID3v2 的 `USLT` 与 Vorbis 的 `UNSYNCEDLYRICS` 映射到
+/// `ItemKey::UnsyncLyrics`，而 `LYRICS` / MP4 `©lyr` 仍映射到 `ItemKey::Lyrics`；
+/// 两个键都要兼容，否则升级后 MP3 内嵌歌词会静默丢失。
+fn embedded_lyrics_text(tag: &lofty::tag::Tag) -> Option<&str> {
+    [ItemKey::Lyrics, ItemKey::UnsyncLyrics]
+        .into_iter()
+        .filter_map(|key| tag.get_string(key))
+        .find(|content| !content.trim().is_empty())
+}
+
 pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
     let probe = match Probe::open(audio_path) {
         Ok(p) => p,
@@ -295,28 +307,21 @@ pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
     };
 
     let tag = tagged_file.primary_tag()?;
-
-    if let Some(lyrics_content) = tag.get_string(ItemKey::Lyrics) {
-        if lyrics_content.len() as u64 > MAX_LYRICS_BYTES {
-            debug!(
-                "Skipping oversized embedded lyrics {:?}: {} bytes",
-                audio_path,
-                lyrics_content.len()
-            );
-            return None;
-        }
-        let content = lyrics_content.to_string();
-
-        if !content.trim().is_empty() {
-            return Some(LyricSource {
-                content,
-                translation: None,
-                source: "embedded".to_string(),
-            });
-        }
+    let lyrics_content = embedded_lyrics_text(tag)?;
+    if lyrics_content.len() as u64 > MAX_LYRICS_BYTES {
+        debug!(
+            "Skipping oversized embedded lyrics {:?}: {} bytes",
+            audio_path,
+            lyrics_content.len()
+        );
+        return None;
     }
 
-    None
+    Some(LyricSource {
+        content: lyrics_content.to_string(),
+        translation: None,
+        source: "embedded".to_string(),
+    })
 }
 
 pub fn get_lyrics(
@@ -591,5 +596,42 @@ mod tests {
             parsed.translation.is_none(),
             "越界翻译文件符号链接不应被读取"
         );
+    }
+
+    #[test]
+    fn test_embedded_lyrics_accepts_lyrics_and_unsync_lyrics_keys() {
+        use lofty::tag::{ItemValue, Tag, TagItem, TagType};
+
+        let mut tag = Tag::new(TagType::VorbisComments);
+        tag.push(TagItem::new(
+            ItemKey::UnsyncLyrics,
+            ItemValue::Text("[00:01.00]plain".to_string()),
+        ));
+        assert_eq!(embedded_lyrics_text(&tag), Some("[00:01.00]plain"));
+
+        tag.push(TagItem::new(
+            ItemKey::Lyrics,
+            ItemValue::Text("[00:02.00]timed".to_string()),
+        ));
+        assert_eq!(embedded_lyrics_text(&tag), Some("[00:02.00]timed"));
+    }
+
+    #[test]
+    fn test_uslt_frame_still_extracts_as_embedded_lyrics() {
+        use lofty::id3::v2::{Frame, Id3v2Tag, UnsynchronizedTextFrame};
+        use lofty::tag::Tag;
+        use lofty::TextEncoding;
+
+        let mut id3 = Id3v2Tag::new();
+        id3.insert(Frame::UnsynchronizedText(UnsynchronizedTextFrame::new(
+            TextEncoding::UTF8,
+            *b"eng",
+            "",
+            "[00:01.00]hello",
+        )));
+
+        // lofty 0.26 将 USLT 转成 ItemKey::UnsyncLyrics，不能再只查 Lyrics。
+        let tag: Tag = id3.into();
+        assert_eq!(embedded_lyrics_text(&tag), Some("[00:01.00]hello"));
     }
 }

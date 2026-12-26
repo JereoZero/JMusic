@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Toaster } from 'sonner'
 import Sidebar from './components/Sidebar'
 import PlayerBar from './components/PlayerBar'
@@ -49,6 +49,8 @@ import { useMiniShell } from './hooks/useMiniShell'
 import { useAppHotkeys } from './hooks/useAppHotkeys'
 import { useAgentBridge } from './hooks/useAgentBridge'
 import { useNativeMaterialControl } from './hooks/useNativeMaterialControl'
+import { useNativeMiniBridge, useNativeMiniCapability } from './hooks/useNativeMini'
+import { shouldUseNativeMini } from './utils/nativeMini'
 import { pruneLyricOffsetsForLibrary } from './hooks/useLyricOffset'
 import { notifyAppInteractive } from './utils/startupShell'
 
@@ -82,9 +84,23 @@ function AppContent() {
   const fetchSongsAfterScan = useLibraryStore((s) => s.fetchSongsAfterScan)
   const { osDragActive } = useFileDropImport({ fetchSongsAfterScan })
 
+  // 开发者模式隐藏功能 `native-mini`：默认开启，独立于开发者模式；非 macOS 永远回退 React Mini。
+  // Rust 加载 SwiftUI dylib 失败或运行期显示/更新失败时也会自动回退，避免 Mini 不可用。
+  const nativeMiniSwitchEnabled = useBackgroundStore((s) => s.hiddenFeatures['native-mini'])
+  const nativeMiniCapability = useNativeMiniCapability()
+  const [nativeMiniRuntimeFailed, setNativeMiniRuntimeFailed] = useState(false)
+  const nativeMiniMode = shouldUseNativeMini({
+    isMacOS,
+    switchEnabled: Boolean(nativeMiniSwitchEnabled),
+    nativeAvailable: nativeMiniCapability.available,
+    failed: nativeMiniRuntimeFailed,
+  })
+
   const miniShell = useMiniShell({
     closeLyrics: () => nav.setShowLyrics(false),
+    nativeMiniMode,
   })
+  const nativeMiniModeActive = miniShell.nativeMiniMode
   const nav = useViewNavigation({ cancelToNormal: miniShell.cancelToNormal })
 
   // 生命周期副作用：窗口降载、初始曲库 / 播放器初始化、扫描监听、更新提示、主题回落、缩放同步
@@ -168,6 +184,18 @@ function AppContent() {
     normalShellMotion,
     handleNormalShellAnimationEnd,
   } = miniShell
+
+  // macOS SwiftUI 原生 Mini：展示时隐藏主窗口并推送快照；关闭开关 / 加载失败自动回退 React Mini
+  const handleNativeMiniFailure = (message: string) => {
+    console.warn('[native-mini] 原生窗口失败，回退 React Mini:', message)
+    setNativeMiniRuntimeFailed(true)
+  }
+  useNativeMiniBridge({
+    enabled: nativeMiniModeActive,
+    visible: showMiniLayer,
+    onExit: miniShell.handleExitMini,
+    onFailure: handleNativeMiniFailure,
+  })
 
   const renderView = () => {
     if (showLyrics) {
@@ -277,8 +305,9 @@ function AppContent() {
           </div>
         )}
 
-        {/* mini 模式：整个窗口只剩专辑图；退出时先淡出缩小，再恢复正常界面 */}
-        {showMiniLayer && (
+        {/* mini 模式：整个窗口只剩专辑图；退出时先淡出缩小，再恢复正常界面。
+            macOS 原生 SwiftUI Mini 启用时由独立原生面板展示，不挂载 React Mini 层。 */}
+        {showMiniLayer && !nativeMiniModeActive && (
           <div
             className={`absolute inset-0 z-10 ${
               miniPhase === 'exiting-mini' ? 'mini-mode-leave' : 'mini-mode-enter'

@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import * as api from '../api/modules'
 import { handleError } from '../utils/errorHandler'
 import { useOperationLogStore } from '../stores/operationLogStore'
+import { handleSettingsError } from '../components/settings/settingsError'
 
 export function useSettingsSystem() {
   // 新用户默认开启关闭窗口缩小到托盘；读取系统设置后以数据库值为准
@@ -66,8 +67,7 @@ export function useSettingsSystem() {
           error instanceof Error ? error.message : String(error),
           { fields: { requested: next } }
         )
-      toast.error('保存托盘设置失败')
-      handleError(error, '保存托盘设置')
+      handleSettingsError(error, '保存托盘设置', '保存托盘设置失败')
     } finally {
       setSystemBusy(null)
     }
@@ -107,8 +107,7 @@ export function useSettingsSystem() {
           error instanceof Error ? error.message : String(error),
           { fields: { requested: next } }
         )
-      toast.error('设置开机自启失败')
-      handleError(error, '设置开机自启')
+      handleSettingsError(error, '设置开机自启', '设置开机自启失败')
     } finally {
       setSystemBusy(null)
     }
@@ -136,8 +135,7 @@ export function useSettingsSystem() {
           error instanceof Error ? error.message : String(error),
           { fields: { requested: next } }
         )
-      toast.error('保存文件夹监听设置失败')
-      handleError(error, '保存文件夹监听设置')
+      handleSettingsError(error, '保存文件夹监听设置', '保存文件夹监听设置失败')
     } finally {
       setSystemBusy(null)
     }

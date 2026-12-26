@@ -11,6 +11,9 @@ use super::{ConvertKind, ConverterStatus};
 
 /// 转换结果输出目录名（位于音乐文件夹下）。
 pub const OUTPUT_DIR_NAME: &str = "Unlocked";
+/// walkdir 3 默认不限制打开目录句柄数；跟随符号链接时每层最多占 2 个 fd，
+/// 限制上限避免极深目录在 macOS 默认 256 fd 软限制下触发 EMFILE。
+const WALK_MAX_OPEN: usize = 32;
 
 /// 解析可执行文件：配置了路径就只认配置值（无效时返回 None，不静默回退）；
 /// 未配置时从 PATH 与 macOS 常见 Homebrew 目录中查找。
@@ -125,6 +128,7 @@ pub(super) fn collect_audio_files_matching(
     let mut result: Vec<PathBuf> = WalkDir::new(music_folder)
         .follow_links(true)
         .max_depth(MAX_SCAN_DEPTH)
+        .max_open(WALK_MAX_OPEN)
         .into_iter()
         .filter_entry(|entry| {
             if entry.depth() == 0 {

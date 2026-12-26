@@ -7,7 +7,7 @@ import { useBackgroundStore, DEFAULT_HIDDEN_FEATURES } from '../../stores/backgr
 import { useOperationLogStore } from '../../stores/operationLogStore'
 import { useUiStore } from '../../stores/uiStore'
 import { useDialogStore } from '../../stores/dialogStore'
-import { resetSettingsViewCache } from '../settingsViewCache'
+import { resetSettingsViewCache, updateSettingsViewCache } from '../settingsViewCache'
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
     success: vi.fn(),
@@ -813,23 +813,23 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const gradient2 = screen.getByRole('button', { name: '主题：渐变 · 渐变 2' })
     fireEvent.click(gradient2)
     expect(useBackgroundStore.getState().mode).toBe('gradient-2')
-    expect(gradient2).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(gradient2).toHaveAttribute('aria-pressed', 'true'))
 
     const blur1 = screen.getByRole('button', { name: '主题：模糊 · 模糊 1' })
     fireEvent.click(blur1)
     expect(useBackgroundStore.getState().mode).toBe('blur-2')
-    expect(blur1).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(blur1).toHaveAttribute('aria-pressed', 'true'))
 
     fireEvent.click(macGlassTheme)
     expect(useBackgroundStore.getState().mode).toBe('liquid-glass')
-    expect(macGlassTheme).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(macGlassTheme).toHaveAttribute('aria-pressed', 'true'))
 
     // 液态玻璃质感开关只控制控件光感，与整屏「Mac 液态玻璃」主题互不影响
     const glassSwitch = screen.getByRole('switch', { name: '液态玻璃质感' })
     expect(glassSwitch).toHaveAttribute('aria-checked', 'false')
     fireEvent.click(glassSwitch)
     expect(useBackgroundStore.getState().glass).toBe(true)
-    expect(glassSwitch).toHaveAttribute('aria-checked', 'true')
+    await waitFor(() => expect(glassSwitch).toHaveAttribute('aria-checked', 'true'))
     expect(useBackgroundStore.getState().mode).toBe('liquid-glass')
 
     // Logo 跟随主题变色已从主题设置卡片移到主题色卡片
@@ -838,7 +838,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(logoSwitch).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(logoSwitch)
     expect(useBackgroundStore.getState().logoFollowTheme).toBe(false)
-    expect(logoSwitch).toHaveAttribute('aria-checked', 'false')
+    await waitFor(() => expect(logoSwitch).toHaveAttribute('aria-checked', 'false'))
 
     const tip = screen.getAllByRole('tooltip').find((el) => el.textContent?.includes('开发者推荐'))
     expect(tip).toBeTruthy()
@@ -949,6 +949,31 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
         .getByRole('group', { name: '界面主题设置' })
         .querySelectorAll('button[aria-label^="主题："]')
     ).toHaveLength(6)
+  }, 15_000)
+
+  it('macOS 原生 Mini 开关双端可见：非 macOS 默认开启但禁用并标注 Windows 端不可用', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '开发者模式' }))
+    const nativeMiniSwitch = await screen.findByRole('switch', {
+      name: 'macOS 原生 Mini 播放器（SwiftUI）',
+    })
+    // 测试环境不是 macOS：开关可见、保持默认开启，但禁用并带平台不可用标记
+    expect(nativeMiniSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(nativeMiniSwitch).toBeDisabled()
+    expect(screen.getByText('Windows 端不可用')).toBeInTheDocument()
+    expect(useBackgroundStore.getState().hiddenFeatures['native-mini']).toBe(true)
+
+    fireEvent.click(nativeMiniSwitch)
+    expect(useBackgroundStore.getState().hiddenFeatures['native-mini']).toBe(true)
+
+    // 解锁高级开关也不能让非 macOS 端点击它
+    const advanced = screen.getByRole('switch', { name: '高级开关' })
+    fireEvent.click(advanced)
+    fireEvent.click(advanced)
+    expect(screen.getByRole('switch', { name: 'macOS 原生 Mini 播放器（SwiftUI）' })).toBeDisabled()
   }, 15_000)
 
   it('调试页切走再返回复用已缓存日志/筛选/缓存统计，不重复请求也不重置状态（S1-09）', async () => {
@@ -1215,6 +1240,68 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(region).not.toHaveAttribute('aria-modal')
   })
 
+  it('调试页切换日志筛选失败时恢复原筛选，避免高亮与日志列表不一致（S1-19）', async () => {
+    mockApi.getLogs.mockResolvedValueOnce([
+      {
+        id: 21,
+        level: 'INFO',
+        message: '全部日志仍在',
+        target: null,
+        created_at: '2026-12-25 12:10:00',
+      },
+    ])
+    vi.mocked(toast.error).mockClear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByText('全部日志仍在')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '全部级别' })).toHaveAttribute('aria-pressed', 'true')
+
+    mockApi.getLogs.mockRejectedValueOnce(new Error('日志读取失败'))
+    fireEvent.click(screen.getByRole('button', { name: '错误' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('日志读取失败'))
+    expect(screen.getByRole('button', { name: '错误' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: '全部级别' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('全部日志仍在')).toBeInTheDocument()
+    expect(mockApi.getLogs).toHaveBeenCalledTimes(2)
+  }, 15_000)
+
+  it('调试页缓存超过 TTL 后重新进入会重新拉取日志、路径与封面缓存统计（C-02）', async () => {
+    mockApi.getLogs.mockResolvedValue([
+      {
+        id: 22,
+        level: 'INFO',
+        message: '刷新后的日志',
+        target: null,
+        created_at: '2026-12-25 12:11:00',
+      },
+    ])
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByText('刷新后的日志')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(mockApi.getLogs).toHaveBeenCalledTimes(1)
+      expect(mockApi.getLogFilePath).toHaveBeenCalledTimes(1)
+      expect(mockApi.getCoverCacheStats).toHaveBeenCalledTimes(1)
+    })
+
+    // 将三条调试缓存的成功时间标记为已过期
+    updateSettingsViewCache({ logsCachedAt: 0, logFilePathCachedAt: 0, coverCacheStatsCachedAt: 0 })
+    await goInterfaceTab()
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+
+    await waitFor(() => {
+      expect(mockApi.getLogs).toHaveBeenCalledTimes(2)
+      expect(mockApi.getLogFilePath).toHaveBeenCalledTimes(2)
+      expect(mockApi.getCoverCacheStats).toHaveBeenCalledTimes(2)
+    })
+  }, 15_000)
+
   it('导出诊断 20s 超时结果未知时提示结果未确认，不按普通失败报错（S1-13）', async () => {
     const { InvokeTimeoutError } = await import('../../api/modules/types')
     mockApi.exportDiagnostics.mockRejectedValueOnce(
@@ -1231,7 +1318,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     await waitFor(() =>
       expect(toast.warning).toHaveBeenCalledWith('导出诊断信息结果未确认', {
-        description: '操作可能已生效，请刷新后核对。',
+        description: '操作可能已生效，请检查桌面是否已生成诊断文件，不要立即重复导出。',
         duration: 7000,
       })
     )
@@ -1240,7 +1327,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(exportBtn).not.toBeDisabled())
   }, 15_000)
 
-  it('导出诊断普通失败仍按失败提示并调用 handleError（S1-13）', async () => {
+  it('导出诊断普通失败只弹一条含错误详情的失败提示（S1-13 / S1-18）', async () => {
     mockApi.exportDiagnostics.mockRejectedValueOnce(new Error('磁盘已满'))
     vi.mocked(toast.warning).mockClear()
     vi.mocked(toast.error).mockClear()
@@ -1252,8 +1339,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const exportBtn = await screen.findByRole('button', { name: /导出诊断/ })
     fireEvent.click(exportBtn)
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('导出诊断信息失败'))
-    expect(toast.error).toHaveBeenCalledWith('磁盘已满')
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+    expect(toast.error).toHaveBeenCalledWith('导出诊断信息失败：磁盘已满')
     expect(toast.warning).not.toHaveBeenCalled()
     await waitFor(() => expect(exportBtn).not.toBeDisabled())
   }, 15_000)

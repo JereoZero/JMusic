@@ -1040,3 +1040,76 @@ fn play_preparation_skips_gain_read_when_off_and_propagates_decode_error() {
     );
     assert!(matches!(error, Err(ref msg) if msg == "bad audio"));
 }
+
+// ===== S6-19：seek 上界校验必须使用切歌/解码提交后的当前曲目时长 =====
+
+#[test]
+fn seek_time_validation_rejects_invalid_and_out_of_range_values() {
+    assert!(validate_seek_time(f64::NAN, Some(100.0)).is_err());
+    assert!(validate_seek_time(f64::INFINITY, Some(100.0)).is_err());
+    assert!(validate_seek_time(-0.1, Some(100.0)).is_err());
+    assert!(validate_seek_time(100.1, Some(100.0)).is_err());
+    assert!(validate_seek_time(100.0, Some(100.0)).is_ok());
+    assert!(validate_seek_time(0.0, Some(100.0)).is_ok());
+    // 无有效时长（None/0）不设上界，交由后续 seek 处理
+    assert!(validate_seek_time(500.0, None).is_ok());
+    assert!(validate_seek_time(500.0, Some(0.0)).is_ok());
+}
+
+#[tokio::test]
+async fn seek_waits_for_play_commit_before_using_current_duration() {
+    // 模拟切歌解码持有 play_lock：旧曲 duration=300 时 seek 150 本会被误判合法/非法，
+    // seek 必须等新曲提交后按新曲 duration=120 校验（150 应被拒绝）。
+    let play_lock = Arc::new(Mutex::new(()));
+    let handle = Arc::new(Mutex::new(Some(1u32)));
+    let state = Arc::new(RwLock::new(test_player_state(PlaybackState::Playing, 0.8)));
+    state.write().await.duration = Some(300.0);
+
+    let held_play = play_lock.lock().await;
+    let play_lock_t = play_lock.clone();
+    let handle_t = handle.clone();
+    let state_t = state.clone();
+    let task = tokio::spawn(async move {
+        let (_play_guard, _handle_guard) = lock_play_and_handle(&play_lock_t, &handle_t).await;
+        let current_duration = state_t.read().await.duration;
+        validate_seek_time(150.0, current_duration)
+    });
+    tokio::task::yield_now().await;
+    assert!(
+        !task.is_finished(),
+        "seek 应等待正在提交的 play 释放 play_lock"
+    );
+
+    // 新曲提交：duration 变为 120 后释放 play_lock
+    state.write().await.duration = Some(120.0);
+    drop(held_play);
+    assert_eq!(
+        task.await.unwrap(),
+        Err("Seek time exceeds duration".to_string())
+    );
+}
+
+#[tokio::test]
+async fn seek_after_switch_uses_new_longer_duration() {
+    // 反向场景：旧曲 duration=120 时 seek 150 应被拒，但切到新曲 duration=300 后应允许。
+    let play_lock = Arc::new(Mutex::new(()));
+    let handle = Arc::new(Mutex::new(Some(1u32)));
+    let state = Arc::new(RwLock::new(test_player_state(PlaybackState::Playing, 0.8)));
+    state.write().await.duration = Some(120.0);
+
+    let held_play = play_lock.lock().await;
+    let play_lock_t = play_lock.clone();
+    let handle_t = handle.clone();
+    let state_t = state.clone();
+    let task = tokio::spawn(async move {
+        let (_play_guard, _handle_guard) = lock_play_and_handle(&play_lock_t, &handle_t).await;
+        let current_duration = state_t.read().await.duration;
+        validate_seek_time(150.0, current_duration)
+    });
+    tokio::task::yield_now().await;
+    assert!(!task.is_finished());
+
+    state.write().await.duration = Some(300.0);
+    drop(held_play);
+    assert_eq!(task.await.unwrap(), Ok(()));
+}

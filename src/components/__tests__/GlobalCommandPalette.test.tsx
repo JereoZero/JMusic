@@ -34,7 +34,7 @@ describe('GlobalCommandPalette', () => {
     useLibraryStore.setState({ songs: SONGS, hiddenPaths: new Set(['/music/hidden.mp3']) })
     usePlaylistStore.setState({
       playlists: [{ id: 'p1', name: '通勤歌单', song_count: 3, cover_path: null }],
-      hasLoaded: false,
+      hasLoaded: true,
       fetchPlaylists: vi.fn().mockResolvedValue(undefined),
     })
     useEntityNavStore.setState({ request: null })
@@ -108,7 +108,7 @@ describe('GlobalCommandPalette 焦点约束与热键阻塞（S1-04 / S1-05）', 
     useLibraryStore.setState({ songs: [], hiddenPaths: new Set() })
     usePlaylistStore.setState({
       playlists: [],
-      hasLoaded: false,
+      hasLoaded: true,
       fetchPlaylists: vi.fn().mockResolvedValue(undefined),
     })
     useEntityNavStore.setState({ request: null })
@@ -203,5 +203,22 @@ describe('GlobalCommandPalette 歌单加载门控（S1-15）', () => {
       usePlaylistStore.setState({ hasLoaded: false })
     })
     expect(fetchPlaylists).toHaveBeenCalledTimes(1)
+  })
+
+  it('首次加载歌单失败显示提示和重试，重试成功后消失（S1-16）', async () => {
+    fetchPlaylists.mockImplementationOnce(() => Promise.resolve())
+    render(<GlobalCommandPalette open onClose={vi.fn()} />)
+    expect(await screen.findByText('歌单加载失败，搜索结果可能缺少歌单')).toBeInTheDocument()
+    expect(fetchPlaylists).toHaveBeenCalledTimes(1)
+
+    fetchPlaylists.mockImplementationOnce(() => {
+      usePlaylistStore.setState({ hasLoaded: true })
+      return Promise.resolve()
+    })
+    fireEvent.click(screen.getByRole('button', { name: '重试加载歌单' }))
+    await waitFor(() => expect(fetchPlaylists).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.queryByText('歌单加载失败，搜索结果可能缺少歌单')).not.toBeInTheDocument()
+    )
   })
 })

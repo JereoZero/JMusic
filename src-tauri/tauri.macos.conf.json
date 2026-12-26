@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "native/macos/libjlocal_native_mini.dylib": "libjlocal_native_mini.dylib"
+    }
+  }
+}

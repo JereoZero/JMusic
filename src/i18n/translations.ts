@@ -841,6 +841,10 @@ export const EN_TEXT: Record<string, string> = {
   '（调试中）': ' (Beta)',
   '液态玻璃质感（调试中）': 'Liquid glass (Beta)',
   'macOS 原生材质': 'macOS native material',
+  'macOS 原生 Mini 播放器（SwiftUI）': 'macOS native Mini player (SwiftUI)',
+  'macOS 的 Mini 模式使用 SwiftUI 原生窗口；关闭后回退现有 React Mini。Windows 端不可用。':
+    'Uses a native SwiftUI window for Mini mode on macOS; turn off to fall back to the existing React Mini. Unavailable on Windows.',
+  'Windows 端不可用': 'Unavailable on Windows',
   'Mac 液态玻璃主题在 macOS 使用系统原生毛玻璃材质；关闭后该主题回退 CSS 背景':
     'The Mac Liquid Glass theme uses native macOS vibrancy; turn off to fall back to the CSS background.',
   '默认关闭。此开关只是显示/隐藏下方开发者选项的门，不改变内部子开关的当前状态与生效；关闭后平面主题、原生材质、液态玻璃主题等仍按子开关原状态工作。':

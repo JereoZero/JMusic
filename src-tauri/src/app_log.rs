@@ -53,7 +53,7 @@ const LOG_FILE_NAME: &str = "jlocal.log";
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
 pub struct AppLog {
-    // SQLite INTEGER 序列化为 JSON number（不会超 2^55），覆盖 ts-rs 10.x 默认的 bigint
+    // SQLite INTEGER 序列化为 JSON number（不会超 2^55），覆盖 ts-rs 默认的 bigint
     #[ts(type = "number")]
     pub id: i64,
     pub level: String,
@@ -62,7 +62,12 @@ pub struct AppLog {
     pub created_at: DateTime<Utc>,
     /// tracing 结构化字段（key=value），例如 count / path / duration_ms
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
+    // ts-rs 12 起 BTreeMap 默认生成 `{ [key in string]: string }`；前端类型与
+    // compactOptionalFields 依赖可选值映射，这里显式固定生成结果，避免类型漂移。
+    #[ts(
+        optional = nullable,
+        type = "{ [key in string]?: string } | null"
+    )]
     pub fields: Option<BTreeMap<String, String>>,
 }
 

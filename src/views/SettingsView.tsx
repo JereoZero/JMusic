@@ -6,10 +6,11 @@ import { confirmDialog } from '../stores/dialogStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import type { AppLog, CoverCacheStats } from '../api/modules/types'
 import { handleError } from '../utils/errorHandler'
-import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import { formatOperationLogLine, formatUnifiedLogsText, mergeLogTimeline } from '../utils/logFormat'
 import { APP_CONFIG } from '../config'
 import { toast } from 'sonner'
+import { handleSettingsError } from '../components/settings/settingsError'
+import { handleFileExportUnknownOutcome } from '../components/settings/fileWriteOutcome'
 import SettingsGeneralTab from '../components/settings/SettingsGeneralTab'
 import SettingsInterfaceTab from '../components/settings/SettingsInterfaceTab'
 import SettingsAgentTab from '../components/settings/SettingsAgentTab'
@@ -36,6 +37,7 @@ export default function SettingsView({
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => getSettingsViewCache().activeTab)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const logRequestSeq = useRef(0)
+  const pendingLogFilterRef = useRef<SettingsLogFilter | null>(null)
 
   // 标签与调试页数据在切页/返回设置时恢复，避免每次进入都重置并重新拉取
   const handleTabChange = (tab: SettingsTab) => {
@@ -77,6 +79,9 @@ export default function SettingsView({
   const [logHistoryLoading, setLogHistoryLoading] = useState(false)
 
   const handleLogFilterChange = (filter: SettingsLogFilter) => {
+    if (filter === logFilter) return
+    // 记录切换前筛选；若新筛选请求失败则恢复原筛选，避免高亮与日志列表不一致
+    pendingLogFilterRef.current = logFilter
     setLogFilter(filter)
     updateSettingsViewCache({ logFilter: filter })
   }
@@ -97,10 +102,17 @@ export default function SettingsView({
         const level = filter === 'all' ? undefined : filter.toUpperCase()
         const data = await api.getLogs(level, APP_CONFIG.ui.logFetchLimit)
         if (signal?.aborted || requestId !== logRequestSeq.current) return
+        pendingLogFilterRef.current = null
         setLogs(data)
         updateSettingsViewCache({ logs: data, logsFilter: filter, logsCachedAt: Date.now() })
       } catch (error) {
         if (signal?.aborted || requestId !== logRequestSeq.current) return
+        const previousFilter = pendingLogFilterRef.current
+        if (previousFilter && getSettingsViewCache().logsFilter !== filter) {
+          pendingLogFilterRef.current = null
+          setLogFilter(previousFilter)
+          updateSettingsViewCache({ logFilter: previousFilter })
+        }
         if (!options?.silent) handleError(error, '加载日志')
       }
     },
@@ -164,8 +176,14 @@ export default function SettingsView({
       })
     } catch {
       if (signal?.aborted) return
+      setCoverCacheStats(null)
       setCoverCacheStatsError(true)
-      updateSettingsViewCache({ coverCacheStatsError: true, coverCacheStatsLoaded: false })
+      updateSettingsViewCache({
+        coverCacheStats: null,
+        coverCacheStatsError: true,
+        coverCacheStatsLoaded: false,
+        coverCacheStatsCachedAt: null,
+      })
     }
   }, [])
 
@@ -232,8 +250,7 @@ export default function SettingsView({
       await navigator.clipboard.writeText(formatUnifiedLogsText(entries))
       toast.success('日志已复制到剪贴板')
     } catch (error) {
-      toast.error('复制失败')
-      handleError(error, '复制日志')
+      handleSettingsError(error, '复制日志', '复制失败')
     }
   }
 
@@ -245,9 +262,10 @@ export default function SettingsView({
       toast.success('诊断信息已导出到桌面', { description: filePath, duration: 6000 })
     } catch (error) {
       // 导出是写命令：20s 超时后端可能已把文件写到桌面，不能按普通失败误导用户重试
-      if (await handleUnknownWriteOutcome(error, { action: '导出诊断信息' })) return
-      toast.error('导出诊断信息失败')
-      handleError(error, '导出诊断信息')
+      if (handleFileExportUnknownOutcome(error, '导出诊断信息', '请检查桌面是否已生成诊断文件')) {
+        return
+      }
+      handleSettingsError(error, '导出诊断信息', '导出诊断信息失败')
     } finally {
       setExportingDiagnostics(false)
     }
@@ -275,8 +293,7 @@ export default function SettingsView({
       updateSettingsViewCache({ logs: [], logsFilter: null, logsCachedAt: null })
       await loadLogs()
     } catch (error) {
-      toast.error('清空失败')
-      handleError(error, '清空日志')
+      handleSettingsError(error, '清空日志', '清空失败')
     } finally {
       finishLoading()
     }

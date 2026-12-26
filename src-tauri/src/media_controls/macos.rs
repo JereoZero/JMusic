@@ -386,22 +386,91 @@ fn update_on_main(info: &MediaInfo) -> Result<(), String> {
     Ok(())
 }
 
-pub fn update(app_handle: &AppHandle, info: MediaInfo) -> Result<(), String> {
-    app_handle
-        .run_on_main_thread(move || {
-            if let Err(error) = update_on_main(&info) {
-                tracing::warn!("macOS media controls update failed: {error}");
-            }
-        })
-        .map_err(|error| format!("dispatch media controls update failed: {error}"))
+/// 把主线程闭包的结果通过 oneshot 带回异步命令层（S6-17）。
+///
+/// `dispatch` 只负责把任务排到主线程（不阻塞主线程）；闭包内的真实执行错误、
+/// 派发失败与任务被丢弃都会以 `Err` 返回给命令层，由命令层统一去重记录并回传前端。
+async fn run_on_main_result<T, F, D>(task: F, dispatch: D) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    D: FnOnce(Box<dyn FnOnce() + Send + 'static>) -> Result<(), String>,
+{
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<T, String>>();
+    let wrapped: Box<dyn FnOnce() + Send + 'static> = Box::new(move || {
+        let _ = tx.send(task());
+    });
+    dispatch(wrapped)?;
+    rx.await
+        .map_err(|_| "main-thread media control task cancelled".to_string())?
 }
 
-pub fn clear(app_handle: &AppHandle) -> Result<(), String> {
-    app_handle
-        .run_on_main_thread(|| {
-            if let Err(error) = clear_on_main() {
-                tracing::warn!("macOS media controls clear failed: {error}");
-            }
-        })
-        .map_err(|error| format!("dispatch media controls clear failed: {error}"))
+pub async fn update(app_handle: &AppHandle, info: MediaInfo) -> Result<(), String> {
+    let handle = app_handle.clone();
+    run_on_main_result(
+        move || update_on_main(&info),
+        move |task| {
+            handle
+                .run_on_main_thread(task)
+                .map_err(|error| format!("dispatch media controls update failed: {error}"))
+        },
+    )
+    .await
+}
+
+pub async fn clear(app_handle: &AppHandle) -> Result<(), String> {
+    let handle = app_handle.clone();
+    run_on_main_result(clear_on_main, move |task| {
+        handle
+            .run_on_main_thread(task)
+            .map_err(|error| format!("dispatch media controls clear failed: {error}"))
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_on_main_result;
+
+    #[tokio::test]
+    async fn run_on_main_result_propagates_closure_error() {
+        let result: Result<(), String> = run_on_main_result(
+            || Err("simulated main-thread failure".to_string()),
+            |task| {
+                task();
+                Ok(())
+            },
+        )
+        .await;
+        assert_eq!(result.unwrap_err(), "simulated main-thread failure");
+    }
+
+    #[tokio::test]
+    async fn run_on_main_result_propagates_success() {
+        let result: Result<u32, String> = run_on_main_result(
+            || Ok(7),
+            |task| {
+                task();
+                Ok(())
+            },
+        )
+        .await;
+        assert_eq!(result.unwrap(), 7);
+    }
+
+    #[tokio::test]
+    async fn run_on_main_result_reports_dispatch_failure() {
+        let result: Result<(), String> =
+            run_on_main_result(|| Ok(()), |_task| Err("dispatch failed".to_string())).await;
+        assert_eq!(result.unwrap_err(), "dispatch failed");
+    }
+
+    #[tokio::test]
+    async fn run_on_main_result_reports_cancelled_task() {
+        let result: Result<(), String> = run_on_main_result(|| Ok(()), |_task| Ok(())).await;
+        assert_eq!(
+            result.unwrap_err(),
+            "main-thread media control task cancelled"
+        );
+    }
 }

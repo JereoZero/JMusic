@@ -31,7 +31,7 @@ export async function showMiniSongMenuNative(
   song: Song | null,
   options: MiniSongMenuOptions
 ): Promise<void> {
-  const { x, y, onBackToMain, onMinimize } = options
+  const { x, y, onBackToMain, onMinimize, onCreatePlaylist } = options
 
   try {
     const items: NativeMenuEntry[] = []
@@ -128,8 +128,12 @@ export async function showMiniSongMenuNative(
           text: nativeLabel('新建歌单…'),
           action: () => {
             useSongMenuStore.getState().close()
-            // 新建表单本身很窄可容纳；只在 mini 里避开狭小的歌单选择列表
-            openAddSongsDialog([path], anchorFromPoint(x, y), true)
+            if (onCreatePlaylist) {
+              onCreatePlaylist()
+            } else {
+              // 新建表单本身很窄可容纳；只在 mini 里避开狭小的歌单选择列表
+              openAddSongsDialog([path], anchorFromPoint(x, y), true)
+            }
           },
         })
       )

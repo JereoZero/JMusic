@@ -5,6 +5,7 @@ import * as api from '../../api/modules'
 import { buildAgentSkillText, AGENT_SKILL_TITLE } from '../../config/agentSkill'
 import { getOnPrimary } from '../../config/themes'
 import { handleError } from '../../utils/errorHandler'
+import { handleSettingsError } from './settingsError'
 import { copyTextToClipboard } from '../../utils/clipboard'
 import { cn } from '../../utils/cn'
 import { SettingCard } from './index'
@@ -80,8 +81,7 @@ export default function SettingsAgentTab({ primaryColor }: { primaryColor: strin
       setAgentControlEnabled(next)
       toast.success(next ? '已开启本机 Agent 控制' : '已关闭本机 Agent 控制')
     } catch (error) {
-      toast.error('切换 Agent 控制失败')
-      handleError(error, '切换 Agent 控制')
+      handleSettingsError(error, '切换 Agent 控制', '切换 Agent 控制失败')
     } finally {
       setAgentControlBusy(false)
     }
