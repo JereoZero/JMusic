@@ -25,7 +25,10 @@ mod process;
 mod tool;
 
 pub use batch::run_conversion;
-pub use cache::prepare_playback_path;
+pub use cache::{
+    begin_playback_prefetch, cancel_active_playback_prefetch, is_playback_prefetch_cancelled,
+    prepare_playback_path, prepare_playback_path_prefetch,
+};
 #[allow(unused_imports)] // 保持原单文件模块的 crate::converter::* 导出兼容
 pub use tool::{
     collect_unsupported_files, filter_encrypted_paths, get_status, output_folder,
