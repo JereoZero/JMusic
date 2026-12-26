@@ -32,11 +32,11 @@ export default function LyricsActionButtons({
     'm3-state gravity-press flex items-center justify-center rounded-full transition-colors duration-200',
     compact ? 'h-7 w-7' : 'h-8 w-8',
     flat
-      ? 'border border-white/15 bg-white/[0.06] hover:bg-white/[0.16]'
+      ? 'border bg-white/[0.06] hover:bg-white/[0.16]'
       : 'lg-glass relative border border-white/20 hover:bg-white/[0.08]'
   )
   const iconSize = compact ? 13 : 15
-  const idleClass = 'text-white/65 hover:text-white'
+  const idleClass = 'hover:text-white'
 
   return (
     <div className="flex items-center justify-center gap-1.5" data-no-drag>

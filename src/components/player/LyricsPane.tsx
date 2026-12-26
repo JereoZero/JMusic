@@ -173,7 +173,7 @@ function LyricsPane({
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent via-white/12 to-transparent"
+            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent to-transparent"
           />
           <div
             aria-hidden="true"
@@ -233,12 +233,7 @@ function LyricsPane({
         >
           {isLoading && lyricLines.length === 0 ? (
             <div className="flex items-center justify-center h-full">
-              <div
-                className={cn(
-                  'flex items-center gap-2',
-                  immersive ? 'text-white/72' : 'text-zinc-600'
-                )}
-              >
+              <div className={cn('flex items-center gap-2', !immersive && 'text-zinc-600')}>
                 {/* H4 修复：用 Tailwind animate-spin 替代 motion.div，零 JS 开销 */}
                 <div
                   className={cn(
@@ -251,9 +246,7 @@ function LyricsPane({
             </div>
           ) : lyricLines.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full">
-              <p className={cn('text-sm', immersive ? 'text-white/62' : 'text-zinc-600')}>
-                暂无歌词
-              </p>
+              <p className={cn('text-sm', !immersive && 'text-zinc-600')}>暂无歌词</p>
               <p className={cn('text-xs mt-2', immersive ? 'text-white/50' : 'text-zinc-700')}>
                 可将 .lrc 歌词文件放在歌曲同目录下
               </p>
@@ -363,7 +356,7 @@ function LyricsPane({
                               title={translationTitle}
                               data-clamp-lines={translationClampAttr}
                               className={cn(
-                                'lyrics-translation relative z-10 mt-3 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/72',
+                                'lyrics-translation relative z-10 mt-3 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal',
                                 translationClampedClass
                               )}
                               style={{
@@ -388,30 +381,20 @@ function LyricsPane({
                                 boxShadow: `0 0 14px ${immersiveAccentGlow}`,
                               }}
                             />
-                            <span className="lg-underline-seg w-4 flex-shrink-0 bg-white/85" />
-                            <span className="lg-underline-seg min-w-0 flex-1 bg-white/15" />
+                            <span className="lg-underline-seg w-4 flex-shrink-0" />
+                            <span className="lg-underline-seg min-w-0 flex-1" />
                           </span>
                         </div>
                       ) : (
                         <span className="flex items-start gap-3">
                           <span
                             aria-hidden="true"
-                            className={cn(
-                              'lg-index-pill mt-[0.05em] flex-shrink-0',
-                              isPast ? 'text-white/48' : 'text-white/72'
-                            )}
+                            className="lg-index-pill mt-[0.05em] flex-shrink-0"
                           >
                             {lineNo}
                           </span>
                           <span className="flex min-w-0 flex-1 flex-col items-start">
-                            <span
-                              className={cn(
-                                'inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-[1.5] transition-colors duration-300',
-                                isPast
-                                  ? 'text-white/44 group-hover:text-white/76'
-                                  : 'text-white/78 group-hover:text-white/96'
-                              )}
-                            >
+                            <span className="inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-[1.5] transition-colors duration-300">
                               {line.text}
                             </span>
                             {line.translation && (
@@ -532,7 +515,7 @@ function LyricsPane({
                               title={translationTitle}
                               data-clamp-lines={translationClampAttr}
                               className={cn(
-                                'lyrics-translation relative z-10 mt-2 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/72',
+                                'lyrics-translation relative z-10 mt-2 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal',
                                 translationClampedClass
                               )}
                               style={{
@@ -549,14 +532,7 @@ function LyricsPane({
                         </div>
                       ) : (
                         <span className="inline-flex max-w-full flex-col items-center gap-0.5">
-                          <span
-                            className={cn(
-                              'inline-block max-w-full whitespace-pre-wrap break-normal font-normal leading-none tracking-[-0.02em] transition-colors duration-300',
-                              isPast
-                                ? 'text-white/42 group-hover:text-white/72'
-                                : 'text-white/56 group-hover:text-white/88'
-                            )}
-                          >
+                          <span className="inline-block max-w-full whitespace-pre-wrap break-normal font-normal leading-none tracking-[-0.02em] transition-colors duration-300">
                             {line.text}
                           </span>
                           {line.translation && (
@@ -564,7 +540,7 @@ function LyricsPane({
                               title={translationTitle}
                               data-clamp-lines={translationClampAttr}
                               className={cn(
-                                'lyrics-translation inline-block max-w-full whitespace-pre-wrap break-words text-center font-normal leading-snug tracking-normal text-white/45',
+                                'lyrics-translation inline-block max-w-full whitespace-pre-wrap break-words text-center font-normal leading-snug tracking-normal',
                                 translationClampedClass
                               )}
                               style={{ fontSize: '0.62em' }}
@@ -660,7 +636,7 @@ function LyricsPane({
                               title={translationTitle}
                               data-clamp-lines={translationClampAttr}
                               className={cn(
-                                'lyrics-translation relative z-10 mt-2.5 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal text-white/72',
+                                'lyrics-translation relative z-10 mt-2.5 block max-w-full whitespace-pre-wrap break-words text-center font-medium leading-snug tracking-normal',
                                 translationClampedClass
                               )}
                               style={{
@@ -677,14 +653,7 @@ function LyricsPane({
                         </div>
                       ) : (
                         <span className="inline-flex max-w-full flex-col items-center gap-0.5">
-                          <span
-                            className={cn(
-                              'inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-[1.45] transition-colors duration-300',
-                              isPast
-                                ? 'text-white/44 group-hover:text-white/74'
-                                : 'text-white/58 group-hover:text-white/86'
-                            )}
-                          >
+                          <span className="inline-block max-w-full whitespace-pre-wrap break-words font-medium leading-[1.45] transition-colors duration-300">
                             {line.text}
                           </span>
                           {line.translation && (
@@ -745,8 +714,8 @@ function LyricsPane({
                           ? isCurrent
                             ? 'lg-lyric-capsule text-white font-semibold border scale-[1.06]'
                             : isPast
-                              ? 'text-white/[0.42] group-hover:text-white/68 border border-transparent group-hover:border-white/[0.05]'
-                              : 'text-white/[0.7] group-hover:text-white/94 group-hover:bg-white/[0.045] border border-transparent'
+                              ? 'text-white/[0.42] border border-transparent group-hover:border-white/[0.05]'
+                              : 'text-white/[0.7] group-hover:bg-white/[0.045] border border-transparent'
                           : isCurrent
                             ? 'text-white font-medium scale-105'
                             : isPast
@@ -776,9 +745,7 @@ function LyricsPane({
                               immersive
                                 ? isCurrent
                                   ? 'text-white/75'
-                                  : isPast
-                                    ? 'text-white/35'
-                                    : 'text-white/55'
+                                  : undefined
                                 : isCurrent
                                   ? 'text-zinc-400'
                                   : 'text-zinc-500/80',
@@ -826,11 +793,11 @@ function LyricsPane({
               className={cn(
                 // 不要加 m3-state：它的 position: relative 在样式表后部会覆盖 Tailwind 的 absolute，
                 // 导致按钮掉回文档流、在歌词视口下方被 overflow-hidden 裁掉半截
-                'absolute z-30 flex items-center gap-1.5 whitespace-nowrap px-4 h-9 text-xs font-semibold rounded-full cursor-pointer hover:brightness-110 active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+                'absolute z-30 flex items-center gap-1.5 whitespace-nowrap px-4 h-9 text-xs font-semibold rounded-full cursor-pointer hover:brightness-110 active:brightness-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
                 fxStyle
                   ? 'right-6 bottom-12 lg-glass'
                   : winStyle
-                    ? 'right-6 bottom-12 border border-white/15 bg-black/25'
+                    ? 'right-6 bottom-12 border bg-black/25'
                     : 'shadow-[0_12px_28px_-12px_rgba(0,0,0,0.75)]',
                 // 右下角有字号控制组（z-20）；经典版浮动按钮抬到控制组上方并提高层级。
                 immersive ? (winStyle ? '' : 'right-8 bottom-28') : 'right-28 bottom-6'

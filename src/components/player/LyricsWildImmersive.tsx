@@ -120,12 +120,10 @@ export default function LyricsWildImmersive({
             }}
           />
           <div className="min-w-0 leading-none">
-            <p className="text-[13px] font-black uppercase tracking-[0.34em] text-white/92">
-              NOW SINGING
-            </p>
-            <p className="mt-2.5 max-w-[42vw] truncate text-[15px] font-semibold tracking-[0.02em] text-white/82">
+            <p className="text-[13px] font-black uppercase tracking-[0.34em]">NOW SINGING</p>
+            <p className="mt-2.5 max-w-[42vw] truncate text-[15px] font-semibold tracking-[0.02em]">
               {title}
-              <span className="mx-1.5 text-white/38">/</span>
+              <span className="mx-1.5">/</span>
               {artist}
             </p>
           </div>
