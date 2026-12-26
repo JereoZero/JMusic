@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// 递归收集目录下的可播放音频文件（输出按身份 hash 子目录存放，不能直接按裸文件名找）。
+#[cfg(unix)]
 fn collect_output_files(dir: PathBuf) -> Vec<PathBuf> {
     let mut result = Vec::new();
     let Ok(entries) = fs::read_dir(dir) else {
@@ -28,6 +29,7 @@ fn collect_output_files(dir: PathBuf) -> Vec<PathBuf> {
 }
 
 /// 递归统计目录下残留的 `.part` 半成品临时文件。
+#[cfg(unix)]
 fn count_part_files(dir: &Path) -> usize {
     let mut count = 0;
     let Ok(entries) = fs::read_dir(dir) else {
@@ -1285,9 +1287,11 @@ fn cleanup_old_cache_removes_expired_files_and_empty_dirs() {
     assert!(fresh_dir.join("fresh.flac").is_file());
 }
 
+#[cfg(unix)]
 #[derive(Clone)]
 struct NoopScanEmitter;
 
+#[cfg(unix)]
 impl crate::scanner::ScanEmitter for NoopScanEmitter {
     fn emit_progress(&self, _payload: serde_json::Value) {}
     fn emit_scan_complete(&self, _summary: crate::scanner::ScanSummary) {}

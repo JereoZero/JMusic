@@ -6,10 +6,12 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(any(target_os = "macos", test))]
 pub const MAC_LAUNCH_AGENT_LABEL: &str = "com.jlocalmusic.app";
 #[cfg(target_os = "windows")]
 pub const WINDOWS_RUN_VALUE_NAME: &str = "JlocalMusic";
 
+#[cfg(any(target_os = "macos", test))]
 pub fn launch_agent_plist(executable: &Path) -> String {
     let exe = xml_escape(&executable.to_string_lossy());
     format!(
@@ -48,6 +50,7 @@ pub fn windows_run_value(executable: &Path) -> String {
     format!("\"{}\"", executable.to_string_lossy())
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn xml_escape(input: &str) -> String {
     input
         .replace('&', "&amp;")

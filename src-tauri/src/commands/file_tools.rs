@@ -136,7 +136,7 @@ fn spawn_reveal(path: &Path) -> Result<(), String> {
         cmd.raw_arg(format!("/select,\"{}\"", path.to_string_lossy()));
         cmd.spawn()
             .map_err(|e| format!("无法在资源管理器中显示: {e}"))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -146,7 +146,7 @@ fn spawn_reveal(path: &Path) -> Result<(), String> {
             .arg(target)
             .spawn()
             .map_err(|e| format!("无法打开所在文件夹: {e}"))?;
-        return Ok(());
+        Ok(())
     }
 }
 

@@ -60,7 +60,8 @@ export function buildNativeGlassSnapshot(
   viewportHeight: number
 ): NativeGlassSnapshot {
   const width = isFiniteNumber(viewportWidth) && viewportWidth > 0 ? roundHalf(viewportWidth) : 1
-  const height = isFiniteNumber(viewportHeight) && viewportHeight > 0 ? roundHalf(viewportHeight) : 1
+  const height =
+    isFiniteNumber(viewportHeight) && viewportHeight > 0 ? roundHalf(viewportHeight) : 1
   const seen = new Set<string>()
   const items: NativeGlassItem[] = []
 

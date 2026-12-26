@@ -348,11 +348,14 @@ pub fn validate_target_outside_primary(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::*;
+    #[cfg(unix)]
     use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
+    #[cfg(unix)]
     fn test_tempdir() -> tempfile::TempDir {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")

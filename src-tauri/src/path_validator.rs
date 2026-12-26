@@ -841,21 +841,21 @@ mod tests {
     fn resolve_follows_symlink_only_within_whitelisted_target() {
         // 受信目录内的符号链接若指向白名单之外，必须拒绝——
         // 这是 TOCTOU 防护的核心：canonical 后越界即判定越权
-        let (_dir, music, external) = create_test_tree();
+        let (_dir, music, _external) = create_test_tree();
         let link = music.join("evil.mp3");
         #[cfg(unix)]
         {
-            std::os::unix::fs::symlink(external.join("other.mp3"), &link).unwrap();
+            std::os::unix::fs::symlink(_external.join("other.mp3"), &link).unwrap();
             let music_str = music.to_string_lossy().to_string();
             assert!(
                 resolve_path_in_music_folder(&link.to_string_lossy(), &music_str, &[]).is_none(),
                 "指向白名单外的符号链接必须被拒绝"
             );
             // 若该目标被登记为二级文件夹白名单，则应放行
-            let targets = vec![external.clone()];
+            let targets = vec![_external.clone()];
             assert_eq!(
                 resolve_path_in_music_folder(&link.to_string_lossy(), &music_str, &targets),
-                Some(external.join("other.mp3").canonicalize().unwrap())
+                Some(_external.join("other.mp3").canonicalize().unwrap())
             );
         }
         #[cfg(not(unix))]

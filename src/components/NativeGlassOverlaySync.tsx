@@ -1,10 +1,7 @@
 import { useEffect } from 'react'
 import { invokeRaw } from '../api/core'
 import { isMacOS } from '../utils/platform'
-import {
-  buildNativeGlassSnapshot,
-  collectNativeGlassItemInputs,
-} from '../utils/nativeGlass'
+import { buildNativeGlassSnapshot, collectNativeGlassItemInputs } from '../utils/nativeGlass'
 
 /**
  * 同步 macOS 原生按钮玻璃高光/描边覆盖层：
@@ -46,10 +43,7 @@ export default function NativeGlassOverlaySync({ enabled }: { enabled: boolean }
           })
           .catch((err) => {
             stopped = true
-            console.warn(
-              '[native-glass] 同步 macOS 原生玻璃覆盖层失败，保留 CSS 外观',
-              err
-            )
+            console.warn('[native-glass] 同步 macOS 原生玻璃覆盖层失败，保留 CSS 外观', err)
           })
       }
       rafId = requestAnimationFrame(tick)

@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  buildNativeGlassSnapshot,
-  collectNativeGlassItemInputs,
-} from '../nativeGlass'
+import { buildNativeGlassSnapshot, collectNativeGlassItemInputs } from '../nativeGlass'
 
 function mockRect(el: Element, rect: { x: number; y: number; width: number; height: number }) {
   vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
@@ -22,7 +19,15 @@ describe('buildNativeGlassSnapshot', () => {
   it('过滤无效/过小/重复项，四舍五入到 0.5px 并钳制圆角', () => {
     const snapshot = buildNativeGlassSnapshot(
       [
-        { id: 'play-button', kind: 'accent-circle', x: 10.24, y: 20.74, width: 44, height: 44, radius: 9999 },
+        {
+          id: 'play-button',
+          kind: 'accent-circle',
+          x: 10.24,
+          y: 20.74,
+          width: 44,
+          height: 44,
+          radius: 9999,
+        },
         { id: 'play-button', kind: 'accent-circle', x: 0, y: 0, width: 44, height: 44 },
         { id: 'tiny', kind: 'accent-circle', x: 1, y: 1, width: 4, height: 4 },
         { id: 'bad', kind: 'accent-pill', x: Number.NaN, y: 0, width: 100, height: 40 },

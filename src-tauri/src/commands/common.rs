@@ -34,9 +34,7 @@ impl<T> ApiResponse<T> {
 /// 都返回 DB 原值、都只把「空/缺失」当作未配置。
 /// 区别在于本函数**不创建默认目录、不写回 DB**（校验侧不该有副作用）。
 /// 从数据库读取已配置的主音乐文件夹（空串/纯空白视为未配置；不创建目录、不写回 DB）
-pub async fn get_configured_music_folder(
-    db: &crate::database::Database,
-) -> Result<String, String> {
+pub async fn get_configured_music_folder(db: &crate::database::Database) -> Result<String, String> {
     match db
         .get_setting("music_folder")
         .await

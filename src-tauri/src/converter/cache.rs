@@ -363,7 +363,7 @@ pub(super) async fn prepare_playback_path_in(
 }
 
 /// 前台入口的测试版本：与生产 `prepare_playback_path` 一样先取消活跃预取。
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) async fn prepare_playback_path_foreground_in(
     db: &Database,
     input: &Path,
@@ -1161,7 +1161,6 @@ pub(super) async fn find_existing_output(
 mod prefetch_tests {
     use super::*;
     use crate::database::Database;
-    use tokio::time::Duration;
 
     static PREFETCH_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 

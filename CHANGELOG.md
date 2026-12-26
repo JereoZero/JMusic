@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.11.0 (2026-12-27)
+
+> 1.11 小版本：合入分支 5 的 macOS 原生玻璃与 Mini 收尾、9 号已验证的 Pro 歌词样式 4 / Pro 格式能力拆分，以及 Windows 启动即 Mini 与 Mini 视觉对齐；普通版与 Pro 版首次从构建层面隔离。本版本仅本地 commit + tag，未 push。
+
+### ✨ 普通版 / Pro 版拆分
+- 新增编译期档位 `APP_EDITION`（`.env.pro` 注入 `pro`，默认构建为 `standard`）以及 `npm run build:pro` / `test:pro` 脚本；默认 `build` / `tauri:build` 保持普通版
+- 全屏歌词样式 4（狂野平面）：标准版仅保留样式 1–3，`@lyrics-wild` 在标准构建解析到返回 `null` 的占位实现，样式 4 组件、样式表与得意黑字体不进入普通版包体；Pro 构建开放样式 4，普通版读到 Pro 保存的 `wild` 偏好会回退到平台默认样式
+- 音频格式：`pro-formats` 保持非默认 Cargo feature；普通版曲库/播放入口仅接受常规格式（新增 `oga`，保留 `opus` 原生解码）与加密格式，不编译 FFmpeg 回退后端；Pro 构建额外纳入 `wma / wv / tta` 并启用 FFmpeg 回退；`ape / wvc` 仍不支持
+- 不支持格式提示：扫描为不支持的格式写入「无法播放 / 不支持的格式」占位记录，歌曲行与隐藏列表按当前构建能力统一标记；后端新增 `supported_playback_extensions` 能力查询供前端动态判断，旧占位记录在格式转为可用后自动迁移
+
+### 🍎 macOS（分支 5）
+- `60ae7a0` 新增 macOS 原生按钮玻璃高光覆盖层
+- `abbf2cf` 完善 macOS 原生 Mini 交互与视觉（控制键悬停玻璃圆与按压反馈、原生拖动与缩放、队列面板圆角裁切与自绘滚动条等），并修复歌单网格滚动条抖动
+
+### 🪟 Windows 启动即 Mini 与双端 Mini
+- Windows 默认启动入口改为 `startup-mini.html`（320×320 透明无边框，默认隐藏至窗口尺寸、位置与封面首帧就绪后直接显示在最终位置）；首次无保存位置时显示在屏幕中央偏左上并可拖动；退出 Mini 时以深色幕布缓冲切回主界面，启动阶段延后曲库扫描
+- 启动即 Mini 首屏默认收起歌词与正在播放列表浮层（`suspendMiniPanels`，不改写用户开关记忆）；再次从主界面进入 Mini 仍按用户偏好恢复
+- Windows Mini 交互与视觉对齐 macOS 测试 10：返回键热区半径调整为 30，队列面板圆角裁切与自绘滚动条对齐等
+
+### ✅ 验证与版本
+- 前端：`typecheck`、`lint`（`--max-warnings 0`）、`format:check` 通过；标准模式 `npm test` 186 文件 / 1631 passed / 5 skipped，Pro 模式 `npm run test:pro` 186 文件 / 1635 passed / 1 skipped
+- Rust：`cargo fmt --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` 通过，`cargo test --bin jlocal` 391 passed / 2 ignored；顺手修复 Windows 标准构建下 clippy 暴露的跨平台 dead_code 与测试辅助项未使用问题
+- 版本 1.11.0（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.11.0`，未 push
+
 ## v1.10.2 (2026-12-26)
 
 > 1.10 小版本：合入 5 号已提交的三批改进——macOS 原生 Mini 交互与播放列表优化、托盘 / Dock「显示界面」按当前模式唤回与主界面顺序播放图标统一、两端 Mini 右键菜单调整与 macOS Mini 最小化联动；仅本地提交与 tag，未构建桌面 / Windows、未 push。

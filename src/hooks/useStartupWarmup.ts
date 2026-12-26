@@ -7,11 +7,7 @@ import { loadLyricSource } from '../utils/lyricsCache'
 import { parseLrc, cacheParsedLyrics } from '../utils/lyricsParser'
 import { preblurMiniControlCover } from '../utils/miniControlBlur'
 import { prefetchCovers } from '../hooks/useSongCover'
-import {
-  buildLibraryIndex,
-  sortAlbumsList,
-  sortArtistsList,
-} from '../utils/librarySelectors'
+import { buildLibraryIndex, sortAlbumsList, sortArtistsList } from '../utils/librarySelectors'
 import { sortSongs } from '../utils/songSort'
 import type { Song, ViewType } from '../types'
 import {
@@ -105,9 +101,7 @@ export function buildCoverWarmupTargets(
 
 function playlistPreviewPaths(playlists: Array<{ cover_path?: string | null }>): string[] {
   return uniquePaths(
-    playlists
-      .slice(0, PLAYLIST_PREVIEW_COUNT)
-      .map((playlist) => playlist.cover_path ?? undefined)
+    playlists.slice(0, PLAYLIST_PREVIEW_COUNT).map((playlist) => playlist.cover_path ?? undefined)
   )
 }
 

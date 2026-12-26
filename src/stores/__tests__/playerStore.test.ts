@@ -531,6 +531,12 @@ describe('playerStore - playRandomSong', () => {
 })
 
 describe('playerStore - restoreLastSong', () => {
+  beforeEach(() => {
+    // 重置模块级 backendLoaded/playOperationId 等运行时状态，避免前序播放用例影响恢复语义
+    usePlayerStore.getState().destroy()
+    vi.clearAllMocks()
+  })
+
   it('should restore last song in paused state', async () => {
     const songs = makeQueue(5)
     mockApi.getSongs.mockResolvedValueOnce(songs)
@@ -741,6 +747,8 @@ describe('playerStore - 播放失败回滚与清空队列', () => {
 
 describe('playerStore - 队列优先、快照恢复与重排', () => {
   beforeEach(() => {
+    // 重置模块级 backendLoaded/playOperationId 等运行时状态（前序播放用例会置 backendLoaded=true）
+    usePlayerStore.getState().destroy()
     vi.clearAllMocks()
     mockApi.playSong.mockResolvedValue(undefined)
     mockApi.getSongs.mockResolvedValue([])

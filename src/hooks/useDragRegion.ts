@@ -72,10 +72,7 @@ export function useDragRegion() {
     const isMacNativeFullscreen = () =>
       document.documentElement.dataset[MAC_FULLSCREEN_ATTR] === 'true'
 
-    const isTitlebarDoubleClickTarget = (
-      target: HTMLElement,
-      dragRegion: HTMLElement
-    ): boolean =>
+    const isTitlebarDoubleClickTarget = (target: HTMLElement, dragRegion: HTMLElement): boolean =>
       target.closest('[data-mini-player-root]') === null &&
       !isInteractiveDragTarget(target) &&
       !findScrollableAncestor(target, dragRegion) &&
@@ -110,8 +107,7 @@ export function useDragRegion() {
       }
 
       const inTitlebarZone =
-        e.clientY <= TITLEBAR_DOUBLE_CLICK_MAX_Y &&
-        isTitlebarDoubleClickTarget(target, dragRegion)
+        e.clientY <= TITLEBAR_DOUBLE_CLICK_MAX_Y && isTitlebarDoubleClickTarget(target, dragRegion)
 
       if (inTitlebarZone) {
         const now = Date.now()

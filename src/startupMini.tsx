@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components -- Vite 启动入口文件，不导出组件 */
 import React, { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import ReactDOM from 'react-dom/client'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -18,7 +19,7 @@ import { useMiniWindow } from './hooks/useMiniWindow'
 import { usePlayerStore } from './stores/playerStore'
 import { useLibraryStore } from './stores/libraryStore'
 import { initCoverStore } from './stores/coverStore'
-import { restoreMiniPanels } from './stores/miniPanels'
+import { suspendMiniPanels } from './stores/miniPanels'
 import { restoreStartupMiniFromBackend, restoreStartupMiniPlayer } from './utils/startupMiniPlayer'
 import { invokeRaw } from './api/core'
 import * as api from './api/modules'
@@ -69,13 +70,7 @@ function waitForMainLibraryReady(deadline: number): Promise<void> {
   })
 }
 
-function StartupMainCurtain({
-  revealing,
-  error,
-}: {
-  revealing: boolean
-  error: string | null
-}) {
+function StartupMainCurtain({ revealing, error }: { revealing: boolean; error: string | null }) {
   return (
     <div
       data-startup-main-curtain
@@ -179,9 +174,7 @@ function StartupMiniRoot() {
         if (opacitySafetyTimer !== null) window.clearTimeout(opacitySafetyTimer)
       }
     }
-    const coverReady = Boolean(
-      currentPath && (startupCover || startupCoverSettled)
-    )
+    const coverReady = Boolean(currentPath && (startupCover || startupCoverSettled))
     if (coverReady) {
       void revealWindow()
     } else {
@@ -256,10 +249,7 @@ function StartupMiniRoot() {
     let cancelled = false
     const run = async () => {
       const startedAt = exitAtRef.current || performance.now()
-      const remainMin = Math.max(
-        0,
-        STARTUP_MAIN_BUFFER_MIN_MS - (performance.now() - startedAt)
-      )
+      const remainMin = Math.max(0, STARTUP_MAIN_BUFFER_MIN_MS - (performance.now() - startedAt))
       await wait(remainMin)
       if (cancelled) return
       await waitForMainLibraryReady(startedAt + STARTUP_MAIN_BUFFER_MAX_MS)
@@ -355,7 +345,8 @@ applyPerformanceClass()
 installGlobalErrorReporting()
 initDomTranslation()
 applyInitialThemeAndShell(document.documentElement, { applyShell: false })
-restoreMiniPanels()
+// 启动即 Mini 首屏只展示封面，不恢复上次的歌词 / 队列浮层，也不改写用户的开关记忆
+suspendMiniPanels()
 hideStartupSplashForMiniPopup()
 document.documentElement.classList.add('mini-mode')
 document.documentElement.style.background = 'transparent'

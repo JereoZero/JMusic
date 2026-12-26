@@ -77,6 +77,7 @@ pub(crate) fn clamp_position(position: f64) -> f64 {
 }
 
 /// 播放速率：播放中 1.0，暂停/停止 0.0。
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn playback_rate(is_playing: bool) -> f64 {
     if is_playing {
         1.0
@@ -86,6 +87,7 @@ pub(crate) fn playback_rate(is_playing: bool) -> f64 {
 }
 
 /// macOS MPNowPlayingPlaybackState 编码：1 = Playing, 2 = Paused。
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn playback_state_code(is_playing: bool) -> usize {
     if is_playing {
         1
