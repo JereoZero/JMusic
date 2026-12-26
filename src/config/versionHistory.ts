@@ -15,6 +15,14 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.9.0',
+    date: '2026-12-26',
+    changes: [
+      '1.9 版本线起点：纳入 Tauri 与前后端依赖升级基线（Tauri 2.13.1 / tauri-build 2.8.1、React 19.3.1、Vite 8.4.6、Tailwind CSS 4.3.5、TypeScript 6.0.3、Vitest 5.1.2、ESLint 10.17.0、lofty 0.26、sqlx 0.9 等），并合并 main 的 v1.8.2.2 日志增强',
+      '后续 1.9 系列主要处理依赖升级后的兼容性问题及其他问题；本版本仅推进版本号并打本地 tag，未构建桌面/Windows、未 push',
+    ],
+  },
+  {
     version: 'v1.8.2.2',
     date: '2026-12-26',
     changes: [

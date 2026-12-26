@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.8.0** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.9.0** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -333,6 +333,10 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.9.0 (2026-12-26)
+- Start of the 1.9 line on top of the Tauri 2.13.1 / frontend dependency upgrade baseline (React 19.3.1, Vite 8.4.6, Tailwind CSS 4.3.5, TypeScript 6.0.3, Vitest 5.1.2, ESLint 10.17.0, lofty 0.26, sqlx 0.9); the 1.9 series focuses on compatibility fixes after the upgrade
+- Version bumped to 1.9.0 (Tauri / Cargo 1.9.0); no desktop build, no Windows build, not pushed
 
 ### v1.8.2.2 (2026-12-26)
 - Debug logs: raised fetched system logs to 500 with millisecond timestamps, keyword search, structured fields/duration display, and a persistent history log panel
