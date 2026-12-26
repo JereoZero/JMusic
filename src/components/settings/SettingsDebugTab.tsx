@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import {
   AlertCircle,
   CheckCircle,
@@ -8,16 +9,15 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react'
-import { toast } from 'sonner'
 import type { AppLog, CoverCacheStats } from '../../api/modules/types'
 import { getOnPrimary } from '../../config/themes'
 import { useBackgroundStore, HIDDEN_FEATURE_OPTIONS } from '../../stores/backgroundStore'
 import { useOperationLogStore } from '../../stores/operationLogStore'
 import { useUiStore } from '../../stores/uiStore'
-import { handleError } from '../../utils/errorHandler'
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
 import { isMacOS } from '../../utils/platform'
+import { formatLogDateTime, mergeLogTimeline } from '../../utils/logFormat'
 import Tooltip from '../Tooltip'
 import EffectDiagnosticsPanel from './EffectDiagnosticsPanel'
 import { SettingCard, SettingRow } from './index'
@@ -32,6 +32,21 @@ const buttonDangerClass = cn(
   'm3-state gravity-press-soft flex flex-shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
 )
 
+const LOG_LEVEL_FILTERS = ['all', 'info', 'warn', 'error'] as const
+const LOG_SOURCE_FILTERS = ['all', 'system', 'operation'] as const
+
+const LOG_LEVEL_LABELS: Record<(typeof LOG_LEVEL_FILTERS)[number], string> = {
+  all: '全部级别',
+  info: '信息',
+  warn: '警告',
+  error: '错误',
+}
+const LOG_SOURCE_LABELS: Record<(typeof LOG_SOURCE_FILTERS)[number], string> = {
+  all: '全部来源',
+  system: '系统',
+  operation: '操作',
+}
+
 function formatCacheBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
   if (bytes < 1024) return `${Math.round(bytes)} B`
@@ -45,16 +60,41 @@ function formatCacheBytes(bytes: number): string {
   return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unit]}`
 }
 
+function getLogColor(level: string): string {
+  switch (level.toUpperCase()) {
+    case 'ERROR':
+    case 'PANIC':
+      return 'text-red-400'
+    case 'WARN':
+      return 'text-amber-400'
+    default:
+      return 'text-blue-400'
+  }
+}
+
+function getLogIcon(level: string) {
+  const normalized = level.toUpperCase()
+  if (normalized === 'ERROR' || normalized === 'PANIC') {
+    return <AlertCircle size={14} className="text-red-400" />
+  }
+  if (normalized === 'WARN') {
+    return <AlertCircle size={14} className="text-amber-400" />
+  }
+  return <CheckCircle size={14} className="text-blue-400" />
+}
+
 interface SettingsDebugTabProps {
   loading: boolean
   primaryColor: string
   logs: AppLog[]
-  logFilter: 'all' | 'info' | 'error'
+  logFilter: 'all' | 'info' | 'warn' | 'error'
+  logSourceFilter: 'all' | 'system' | 'operation'
   logFilePath: string
   exportingDiagnostics: boolean
   coverCacheStats: CoverCacheStats | null
   coverCacheStatsError: boolean
-  onLogFilterChange: (filter: 'all' | 'info' | 'error') => void
+  onLogFilterChange: (filter: 'all' | 'info' | 'warn' | 'error') => void
+  onLogSourceFilterChange: (filter: 'all' | 'system' | 'operation') => void
   onRefreshLogs: () => void
   onCopyLogs: () => void
   onClearLogs: () => void
@@ -68,11 +108,13 @@ export default function SettingsDebugTab({
   primaryColor,
   logs,
   logFilter,
+  logSourceFilter,
   logFilePath,
   exportingDiagnostics,
   coverCacheStats,
   coverCacheStatsError,
   onLogFilterChange,
+  onLogSourceFilterChange,
   onRefreshLogs,
   onCopyLogs,
   onClearLogs,
@@ -87,44 +129,51 @@ export default function SettingsDebugTab({
   const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
   const setHiddenFeature = useBackgroundStore((s) => s.setHiddenFeature)
   const operationLogs = useOperationLogStore((s) => s.logs)
-  const clearOperationLogs = useOperationLogStore((s) => s.clear)
   // 「macOS 原生材质」只在 macOS 显示；其他平台不暴露无意义开关
   const hiddenFeatureOptions = HIDDEN_FEATURE_OPTIONS.filter(
     (option) => !option.macOSOnly || isMacOS
   )
+  const unifiedLogs = useMemo(
+    () => mergeLogTimeline(logs, operationLogs, logSourceFilter, logFilter),
+    [logs, operationLogs, logSourceFilter, logFilter]
+  )
 
-  const getLogIcon = (level: string) => {
-    switch (level.toLowerCase()) {
-      case 'error':
-        return <AlertCircle size={14} className="text-red-400" />
-      default:
-        return <CheckCircle size={14} className="text-blue-400" />
-    }
-  }
-
-  const getLogColor = (level: string) => {
-    switch (level.toLowerCase()) {
-      case 'error':
-        return 'text-red-400'
-      default:
-        return 'text-blue-400'
-    }
-  }
-
-  const copyDebugLogs = () => {
-    const logs = useOperationLogStore.getState().getAll()
-    navigator.clipboard
-      .writeText(logs.join('\n'))
-      .then(() => toast.success('操作日志已复制'))
-      .catch((e) => {
-        toast.error('复制失败')
-        handleError(e, '复制操作日志')
-      })
-  }
-
-  const clearDebugLogs = () => {
-    clearOperationLogs()
-  }
+  const renderFilterPills = <T extends string>(
+    options: readonly T[],
+    labels: Record<T, string>,
+    active: T,
+    onChange: (value: T) => void,
+    ariaLabel: string
+  ) => (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)] w-fit"
+    >
+      {options.map((option) => (
+        <button
+          key={option}
+          type="button"
+          onClick={() => onChange(option)}
+          className={cn(
+            'm3-state px-3.5 h-8 rounded-full text-[12px] font-medium whitespace-nowrap',
+            active === option ? 'font-semibold' : 'text-zinc-400 hover:text-white'
+          )}
+          aria-pressed={active === option}
+          style={
+            active === option
+              ? {
+                  backgroundColor: primaryColor,
+                  color: getOnPrimary(primaryColor),
+                }
+              : undefined
+          }
+        >
+          {labels[option]}
+        </button>
+      ))}
+    </div>
+  )
 
   return (
     <>
@@ -253,14 +302,19 @@ export default function SettingsDebugTab({
       </SettingCard>
       <SettingCard>
         <div className="p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className={sectionTitleClass}>
-              <FileText size={20} className="text-blue-400" />
-              日志管理
-            </h3>
+          <div className="flex items-center justify-between gap-4 mb-4">
+            <div>
+              <h3 className={sectionTitleClass}>
+                <FileText size={20} className="text-blue-400" />
+                日志与诊断
+              </h3>
+              <p className="text-xs text-zinc-600 -mt-3">
+                统一展示系统日志与操作日志，按时间倒序排列，便于排查问题
+              </p>
+            </div>
             <div className="flex flex-wrap justify-end gap-2">
               <Tooltip
-                label="导出当前日志 + 持久化日志 + 最近崩溃报告到桌面，遇到问题发给助手即可定位"
+                label="导出当前日志 + 持久化日志 + 操作日志 + 最近崩溃报告到桌面，遇到问题发给助手即可定位"
                 side="bottom"
                 align="center"
               >
@@ -287,61 +341,91 @@ export default function SettingsDebugTab({
               </button>
             </div>
           </div>
-          <div className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)] mb-4 w-fit">
-            {(['all', 'info', 'error'] as const).map((filter) => (
-              <button
-                key={filter}
-                onClick={() => onLogFilterChange(filter)}
-                className={cn(
-                  'm3-state px-4 h-8 rounded-full text-[12px] font-medium',
-                  logFilter === filter ? 'font-semibold' : 'text-zinc-400 hover:text-white'
-                )}
-                aria-pressed={logFilter === filter}
-                style={
-                  logFilter === filter
-                    ? {
-                        backgroundColor: primaryColor,
-                        color: getOnPrimary(primaryColor),
-                      }
-                    : undefined
-                }
-              >
-                {filter === 'all' ? '全部' : filter === 'info' ? '信息' : '错误'}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            {renderFilterPills(
+              LOG_SOURCE_FILTERS,
+              LOG_SOURCE_LABELS,
+              logSourceFilter,
+              onLogSourceFilterChange,
+              '日志来源筛选'
+            )}
+            {renderFilterPills(
+              LOG_LEVEL_FILTERS,
+              LOG_LEVEL_LABELS,
+              logFilter,
+              onLogFilterChange,
+              '日志级别筛选'
+            )}
           </div>
           {logFilePath && (
             <p className="text-[11px] text-zinc-500 mb-3 break-all">
               {`日志文件：${logFilePath}（重启/崩溃后仍保留，最多轮转一份 5MB 备份）`}
             </p>
           )}
-          <div className="bg-[var(--surface-0)] rounded-lg p-4 max-h-96 overflow-y-auto border border-[color:var(--hairline)]">
-            {logs.length === 0 ? (
+          <div
+            data-testid="unified-log-timeline"
+            className="bg-[var(--surface-0)] rounded-lg p-4 max-h-96 overflow-y-auto border border-[color:var(--hairline)]"
+          >
+            {unifiedLogs.length === 0 ? (
               <div className="text-center py-8 text-zinc-600">暂无日志</div>
             ) : (
               <div className="space-y-2">
-                {logs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="flex items-start gap-3 p-3 bg-[var(--surface-2)] rounded-md border border-[color:var(--hairline)]"
-                  >
-                    <div className="mt-0.5">{getLogIcon(log.level)}</div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className={cn('text-xs font-medium', getLogColor(log.level))}>
-                          {log.level}
-                        </span>
-                        <span className="text-xs text-zinc-600">
-                          {new Date(log.created_at).toLocaleString('zh-CN')}
-                        </span>
-                      </div>
-                      <p className="text-sm text-zinc-400 break-words">{log.message}</p>
-                      {log.target && (
-                        <p className="text-xs text-zinc-600 mt-1">目标: {log.target}</p>
+                {unifiedLogs.map((entry) => {
+                  const isError = entry.level === 'ERROR' || entry.level === 'PANIC'
+                  return (
+                    <div
+                      key={entry.id}
+                      data-log-source={entry.source}
+                      data-log-level={entry.level}
+                      className={cn(
+                        'flex items-start gap-3 p-3 rounded-md border',
+                        isError
+                          ? 'bg-red-500/[0.06] border-red-500/25'
+                          : 'bg-[var(--surface-2)] border-[color:var(--hairline)]'
                       )}
+                    >
+                      <div className="mt-0.5">{getLogIcon(entry.level)}</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span
+                            className={cn(
+                              'text-[10px] px-1.5 py-0.5 rounded-full border',
+                              entry.source === 'system'
+                                ? 'text-sky-300 border-sky-400/25 bg-sky-400/10'
+                                : 'text-violet-300 border-violet-400/25 bg-violet-400/10'
+                            )}
+                          >
+                            {entry.source === 'system' ? '系统' : '操作'}
+                          </span>
+                          <span className={cn('text-xs font-medium', getLogColor(entry.level))}>
+                            {entry.level}
+                          </span>
+                          <span className="text-xs text-zinc-600">
+                            {formatLogDateTime(entry.createdAt)}
+                          </span>
+                        </div>
+                        {entry.context && (
+                          <p className="text-xs text-zinc-500 break-all">
+                            <span className="text-zinc-600">
+                              {entry.source === 'system' ? '目标' : '操作'}:{' '}
+                            </span>
+                            <span>{entry.context}</span>
+                          </p>
+                        )}
+                        {entry.message && (
+                          <p className="text-sm text-zinc-400 break-words whitespace-pre-wrap mt-1">
+                            {entry.message}
+                          </p>
+                        )}
+                        {entry.error && (
+                          <p className="text-xs text-red-400 break-words whitespace-pre-wrap mt-1">
+                            错误: {entry.error}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -374,48 +458,6 @@ export default function SettingsDebugTab({
                 清除
               </button>
             </SettingRow>
-          </div>
-        </div>
-      </SettingCard>
-
-      <SettingCard>
-        <div className="p-6">
-          <h3 className={sectionTitleClass}>
-            <AlertCircle size={20} className="text-yellow-400" />
-            操作日志
-          </h3>
-          <p className="text-xs text-zinc-600 mb-4">记录用户操作和后台执行情况，便于排查问题</p>
-          <div className="bg-[var(--surface-0)] rounded-lg p-4 max-h-96 overflow-y-auto border border-[color:var(--hairline)]">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-sm text-zinc-500">日志记录</span>
-              <div className="flex gap-2">
-                <button
-                  onClick={copyDebugLogs}
-                  className="hit-expand-y [--hit-expand:6px] m3-state text-xs px-3 h-7 rounded-full bg-white/[0.06] text-zinc-300"
-                >
-                  复制记录
-                </button>
-                <button
-                  onClick={clearDebugLogs}
-                  className="hit-expand-y [--hit-expand:6px] m3-state text-xs px-3 h-7 rounded-full bg-white/[0.06] text-zinc-300"
-                >
-                  清空记录
-                </button>
-              </div>
-            </div>
-            {operationLogs.length === 0 ? (
-              <div className="text-center py-4 text-zinc-600 text-sm">暂无操作记录</div>
-            ) : (
-              <div className="space-y-1 font-mono text-xs">
-                {operationLogs.map((log, index) => (
-                  <div key={index} className="text-zinc-500">
-                    [{log.timestamp}] {log.action}
-                    {log.detail ? ` - ${log.detail}` : ''}
-                    {log.error ? ` [错误: ${log.error}]` : ''}
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       </SettingCard>

@@ -4,6 +4,7 @@ import SettingsView from '../SettingsView'
 import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
 import { useBackgroundStore, DEFAULT_HIDDEN_FEATURES } from '../../stores/backgroundStore'
+import { useOperationLogStore } from '../../stores/operationLogStore'
 import { useUiStore } from '../../stores/uiStore'
 import { useDialogStore } from '../../stores/dialogStore'
 import { resetSettingsViewCache } from '../settingsViewCache'
@@ -199,6 +200,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       hiddenFeatures: { ...DEFAULT_HIDDEN_FEATURES },
     })
     useUiStore.setState({ developerMode: false })
+    useOperationLogStore.setState({ logs: [] })
   })
 
   it('副文件夹与主文件夹合并在同一个「音乐文件夹」卡片里', async () => {
@@ -689,8 +691,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: '调试' }))
-    // 标签页切换带退出动画：等调试页日志管理标题挂载后，在其卡片内取「清空」按钮
-    const logsHeading = await screen.findByRole('heading', { name: '日志管理' })
+    // 标签页切换带退出动画：等调试页「日志与诊断」标题挂载后，在其卡片内取「清空」按钮
+    const logsHeading = await screen.findByRole('heading', { name: '日志与诊断' })
     const logsCard = logsHeading.closest('.p-6') as HTMLElement
     const clearBtn = Array.from(logsCard.querySelectorAll('button')).find(
       (btn) => btn.textContent?.trim() === '清空'
@@ -967,7 +969,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     render(<SettingsView />)
     // 直接回到调试标签并展示缓存内容，不再发请求
     expect(await screen.findByText('已恢复的日志条目')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '日志管理' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '日志与诊断' })).toBeInTheDocument()
     expect(screen.getByText('3.00 MB')).toBeInTheDocument()
     await waitFor(() => {
       expect(mockApi.getLogs).toHaveBeenCalledTimes(1)
@@ -978,6 +980,17 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
   it('调试页清空日志后先清旧缓存再按当前筛选重拉（S1-09）', async () => {
     mockApi.clearLogs.mockResolvedValue(3)
+    useOperationLogStore.setState({
+      logs: [
+        {
+          id: 'op-clear-1',
+          createdAt: '2026-12-26T04:00:00.000Z',
+          level: 'error',
+          action: '播放失败',
+          error: 'timeout',
+        },
+      ],
+    })
     mockApi.getLogs
       .mockResolvedValueOnce([
         {
@@ -1006,7 +1019,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     fireEvent.click(screen.getByRole('button', { name: '错误' }))
     expect(await screen.findByText('错误日志')).toBeInTheDocument()
 
-    const logsHeading = screen.getByRole('heading', { name: '日志管理' })
+    const logsHeading = screen.getByRole('heading', { name: '日志与诊断' })
     const logsCard = logsHeading.closest('.p-6') as HTMLElement
     const clearBtn = Array.from(logsCard.querySelectorAll('button')).find(
       (btn) => btn.textContent?.trim() === '清空'
@@ -1015,9 +1028,97 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(useDialogStore.getState().open).toBe(true))
     useDialogStore.getState().resolve(true)
     await waitFor(() => expect(mockApi.clearLogs).toHaveBeenCalledTimes(1))
+    expect(useOperationLogStore.getState().logs).toHaveLength(0)
     await waitFor(() => expect(screen.getByText('暂无日志')).toBeInTheDocument())
     await waitFor(() => expect(mockApi.getLogs).toHaveBeenCalledTimes(3))
     expect(mockApi.getLogs).toHaveBeenLastCalledWith('ERROR', 100)
+  }, 15_000)
+
+  it('调试页统一时间线合并系统与操作日志，支持来源筛选并高亮错误', async () => {
+    mockApi.getLogs.mockResolvedValue([
+      {
+        id: 10,
+        level: 'ERROR',
+        message: '扫描失败示例',
+        target: 'jlocal::scan',
+        created_at: '2026-12-26 12:00:00',
+      },
+    ])
+    useOperationLogStore.setState({
+      logs: [
+        {
+          id: 'op-1',
+          createdAt: '2026-12-26T04:01:00.000Z',
+          level: 'error',
+          action: '播放失败',
+          detail: '起风了',
+          error: 'timeout',
+        },
+      ],
+    })
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByRole('heading', { name: '日志与诊断' })).toBeInTheDocument()
+    expect(await screen.findByText('扫描失败示例')).toBeInTheDocument()
+    expect(screen.getByText('播放失败')).toBeInTheDocument()
+    expect(screen.getByText(/timeout/)).toBeInTheDocument()
+
+    const timeline = screen.getByTestId('unified-log-timeline')
+    expect(timeline.querySelectorAll('[data-log-source]')).toHaveLength(2)
+    expect(timeline.querySelectorAll('[data-log-source="operation"]')[0]).toHaveClass(
+      'bg-red-500/[0.06]'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '操作' }))
+    await waitFor(() => expect(timeline.querySelector('[data-log-source="system"]')).toBeNull())
+    expect(timeline.querySelectorAll('[data-log-source="operation"]')).toHaveLength(1)
+    expect(mockApi.getLogs).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '系统' }))
+    await waitFor(() => expect(timeline.querySelector('[data-log-source="operation"]')).toBeNull())
+    expect(timeline.querySelectorAll('[data-log-source="system"]')).toHaveLength(1)
+  }, 15_000)
+
+  it('调试页复制统一时间线包含系统与操作日志及完整日期时间', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    mockApi.getLogs.mockResolvedValue([
+      {
+        id: 11,
+        level: 'INFO',
+        message: '系统日志示例',
+        target: 'jlocal::test',
+        created_at: '2026-12-26 12:00:00',
+      },
+    ])
+    useOperationLogStore.setState({
+      logs: [
+        {
+          id: 'op-copy-1',
+          createdAt: '2026-12-26T04:01:00.000Z',
+          level: 'info',
+          action: '播放歌曲',
+          detail: '起风了',
+        },
+      ],
+    })
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    expect(await screen.findByText('系统日志示例')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    const copied = writeText.mock.calls[0][0] as string
+    expect(copied).toContain('[系统] [INFO] [jlocal::test] 系统日志示例')
+    expect(copied).toContain('[操作] [INFO] [播放歌曲] 起风了')
+    expect(copied).toMatch(/\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]/)
   }, 15_000)
 
   it('设置整页进入时聚焦标题并标注 region 语义（S1-05）', async () => {

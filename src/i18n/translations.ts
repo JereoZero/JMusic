@@ -880,8 +880,20 @@ export const EN_TEXT: Record<string, string> = {
   '整屏主题随专辑色与封面变化；首次默认「模糊 1」，液态玻璃可单独开关。平面 1 / 2 需在「调试」中开启开发者模式。':
     'Full-window themes follow album color and cover art; defaults to "Blur 1". Liquid glass is independent. Flat 1 / 2 require Developer mode in Debug.',
   日志管理: 'Log management',
-  '导出当前日志 + 持久化日志 + 最近崩溃报告到桌面，遇到问题发给助手即可定位':
-    'Export current logs, persistent logs, and recent crash reports to the desktop for diagnosis',
+  日志与诊断: 'Logs & diagnostics',
+  '统一展示系统日志与操作日志，按时间倒序排列，便于排查问题':
+    'System and activity logs in one newest-first timeline for troubleshooting',
+  全部来源: 'All sources',
+  全部级别: 'All levels',
+  系统: 'System',
+  操作: 'Activity',
+  警告: 'Warning',
+  目标: 'Target',
+  日志已清空: 'Logs cleared',
+  '将清空当前会话的系统日志与操作日志，并截断磁盘上的持久化日志文件（含轮转备份）。':
+    'Clears system and activity logs for this session and truncates the persistent log file (including the rotated backup) on disk.',
+  '导出当前日志 + 持久化日志 + 操作日志 + 最近崩溃报告到桌面，遇到问题发给助手即可定位':
+    'Export current logs, persistent logs, activity logs, and recent crash reports to the desktop for diagnosis',
   导出诊断: 'Export diagnostics',
   全部: 'All',
   信息: 'Info',

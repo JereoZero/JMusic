@@ -30,6 +30,7 @@ pub fn get_logs(
     Ok(ApiResponse::ok(app_log::get_logs(level.as_deref(), limit)))
 }
 
+/// 清空当前会话系统日志与持久化日志文件（含轮转备份）；前端操作日志由调用方同步清空。
 #[tauri::command]
 pub fn clear_logs() -> Result<ApiResponse<usize>, String> {
     Ok(ApiResponse::ok(app_log::clear()))
@@ -231,7 +232,7 @@ pub fn build_diagnostics_report(operation_logs: &[String]) -> String {
     }
     let _ = writeln!(&mut output);
 
-    let _ = writeln!(&mut output, "=== 前端操作日志（最近 200 条） ===");
+    let _ = writeln!(&mut output, "=== 操作日志（最近 200 条） ===");
     if operation_logs.is_empty() {
         let _ = writeln!(&mut output, "(暂无操作日志)");
     } else {
@@ -350,13 +351,15 @@ mod tests {
 
     #[test]
     fn diagnostics_report_contains_header_and_operation_logs() {
-        let report = build_diagnostics_report(&["[12:00:00] 播放 - 测试歌曲".to_string()]);
+        let report = build_diagnostics_report(&[
+            "[2026-12-26 12:00:00] [操作] [INFO] 播放 - 测试歌曲".to_string(),
+        ]);
         assert!(report.contains("JlocalMusic 诊断信息"));
         assert!(report.contains(env!("CARGO_PKG_VERSION")));
         assert!(report.contains("当前会话内存日志"));
         assert!(report.contains("持久化日志"));
-        assert!(report.contains("前端操作日志"));
-        assert!(report.contains("[12:00:00] 播放 - 测试歌曲"));
+        assert!(report.contains("操作日志（最近 200 条）"));
+        assert!(report.contains("[2026-12-26 12:00:00] [操作] [INFO] 播放 - 测试歌曲"));
     }
 
     #[test]

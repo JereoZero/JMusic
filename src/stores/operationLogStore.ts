@@ -1,12 +1,11 @@
 import { create } from 'zustand'
-import { reportFrontendLog } from '../utils/diagnostics'
+import {
+  formatOperationLogLine,
+  type OperationLog,
+  type OperationLogLevel,
+} from '../utils/logFormat'
 
-export interface OperationLog {
-  timestamp: string
-  action: string
-  detail?: string
-  error?: string
-}
+export type { OperationLog, OperationLogLevel }
 
 interface OperationLogStore {
   logs: OperationLog[]
@@ -15,28 +14,30 @@ interface OperationLogStore {
   getAll: () => string[]
 }
 
-const formatTime = () => {
-  const now = new Date()
-  return now.toLocaleTimeString('zh-CN', { hour12: false })
+let nextOperationLogId = 1
+
+function createOperationLog(action: string, detail?: string, error?: string): OperationLog {
+  const level: OperationLogLevel = error ? 'error' : 'info'
+  return {
+    id: `op-${nextOperationLogId++}`,
+    createdAt: new Date().toISOString(),
+    level,
+    action,
+    detail,
+    error,
+  }
 }
 
 export const useOperationLogStore = create<OperationLogStore>((set, get) => ({
   logs: [],
 
   log: (action, detail, error) => {
-    const entry: OperationLog = {
-      timestamp: formatTime(),
-      action,
-      detail,
-      error,
-    }
+    const entry = createOperationLog(action, detail, error)
     set((state) => ({
       logs: [...state.logs.slice(-199), entry],
     }))
-    // 操作失败同步写入持久化日志；普通操作由诊断导出时随 getAll() 一起带走
-    if (error) {
-      reportFrontendLog('ERROR', `[操作失败] ${action}`, detail ? `${detail} | ${error}` : error)
-    }
+    // 操作错误只保存在操作日志（与系统日志统一时间线展示/导出），不再镜像到
+    // reportFrontendLog 的 `[操作失败]` 系统日志，避免同一错误重复出现。
   },
 
   clear: () => {
@@ -44,11 +45,6 @@ export const useOperationLogStore = create<OperationLogStore>((set, get) => ({
   },
 
   getAll: () => {
-    return get().logs.map((log) => {
-      let line = `[${log.timestamp}] ${log.action}`
-      if (log.detail) line += ` - ${log.detail}`
-      if (log.error) line += ` [错误: ${log.error}]`
-      return line
-    })
+    return get().logs.map(formatOperationLogLine)
   },
 }))

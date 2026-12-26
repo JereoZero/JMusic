@@ -1,12 +1,14 @@
 import type { AppLog, CoverCacheStats } from '../api/modules/types'
 
 export type SettingsTab = 'general' | 'interface' | 'agent' | 'guide' | 'debug'
-export type SettingsLogFilter = 'all' | 'info' | 'error'
+export type SettingsLogFilter = 'all' | 'info' | 'warn' | 'error'
+export type SettingsLogSourceFilter = 'all' | 'system' | 'operation'
 
 export interface SettingsViewCache {
   /** 上次停留的设置标签，切回设置页时恢复 */
   activeTab: SettingsTab
   logFilter: SettingsLogFilter
+  logSourceFilter: SettingsLogSourceFilter
   logs: AppLog[]
   /** 当前缓存的 logs 对应的筛选条件；与 logFilter 不一致时重新拉取 */
   logsFilter: SettingsLogFilter | null
@@ -21,6 +23,7 @@ function createInitialCache(): SettingsViewCache {
   return {
     activeTab: 'general',
     logFilter: 'all',
+    logSourceFilter: 'all',
     logs: [],
     logsFilter: null,
     logFilePath: '',

@@ -132,6 +132,40 @@ impl LogFileSink {
             }
         }
     }
+
+    /// 清空当前日志文件并删除轮转备份，随后以追加模式重新打开并重置计数。
+    /// 轮转阈值仍由后续写入按 [`MAX_LOG_FILE_BYTES`] 控制。
+    fn clear(&mut self, path: &Path) {
+        self.file = None;
+        if let Err(e) = truncate_log_files(path) {
+            eprintln!("Failed to clear log file {}: {}", path.display(), e);
+        }
+        match LogFileSink::open_append(path) {
+            Ok(reopened) => {
+                self.file = reopened.file;
+                self.bytes_written = 0;
+            }
+            Err(e) => {
+                self.file = None;
+                self.bytes_written = 0;
+                eprintln!("Failed to reopen log file {}: {}", path.display(), e);
+            }
+        }
+    }
+}
+
+/// 清空日志文件本体并删除唯一轮转备份 `jlocal.log.1`。
+fn truncate_log_files(path: &Path) -> io::Result<()> {
+    let backup = path.with_extension("log.1");
+    if backup.exists() {
+        let _ = fs::remove_file(&backup);
+    }
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(path)
+        .map(|_| ())
 }
 
 impl Buffer {
@@ -190,9 +224,29 @@ pub fn get_logs(level: Option<&str>, limit: Option<i64>) -> Vec<AppLog> {
     buf.get(level, limit)
 }
 
+/// 清空当前会话内存日志，并同步截断持久化日志文件（含轮转备份），保持轮转策略。
+/// 返回清空的内存日志条数。
 pub fn clear() -> usize {
-    let Ok(mut buf) = BUFFER.lock() else { return 0 };
-    buf.clear()
+    let count = {
+        let Ok(mut buf) = BUFFER.lock() else { return 0 };
+        buf.clear()
+    };
+    clear_persistent_log_file();
+    count
+}
+
+fn clear_persistent_log_file() {
+    let Some(path) = LOG_PATH.get() else {
+        return;
+    };
+    let Ok(mut guard) = LOG_FILE.lock() else {
+        return;
+    };
+    if let Some(sink) = guard.as_mut() {
+        sink.clear(path);
+    } else if let Err(e) = truncate_log_files(path) {
+        eprintln!("Failed to clear log file {}: {}", path.display(), e);
+    }
 }
 
 // ==================== 持久化日志文件 ====================
@@ -580,6 +634,26 @@ mod tests {
 
         // 不存在的文件视为无需轮转
         assert!(!rotate_log_file_if_larger(&path, 5).unwrap());
+    }
+
+    #[test]
+    fn clearing_log_sink_truncates_current_and_removes_backup() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("jlocal.log");
+        let backup = path.with_extension("log.1");
+        let mut sink = LogFileSink::open_append(&path).unwrap();
+        sink.write_line_with_limit("old-line", &path, 1024).unwrap();
+        fs::write(&backup, b"older backup").unwrap();
+
+        sink.clear(&path);
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+        assert!(!backup.exists());
+
+        // 清空后仍可继续追加，轮转计数已重置
+        sink.write_line_with_limit("new-line", &path, 1024).unwrap();
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(content.contains("new-line"));
+        assert!(!content.contains("old-line"));
     }
 
     #[test]

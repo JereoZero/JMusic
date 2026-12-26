@@ -7,6 +7,7 @@ import { useOperationLogStore } from '../stores/operationLogStore'
 import type { AppLog, CoverCacheStats } from '../api/modules/types'
 import { handleError } from '../utils/errorHandler'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
+import { formatOperationLogLine, formatUnifiedLogsText, mergeLogTimeline } from '../utils/logFormat'
 import { APP_CONFIG } from '../config'
 import { toast } from 'sonner'
 import SettingsGeneralTab from '../components/settings/SettingsGeneralTab'
@@ -21,6 +22,7 @@ import {
   getSettingsViewCache,
   updateSettingsViewCache,
   type SettingsLogFilter,
+  type SettingsLogSourceFilter,
   type SettingsTab,
 } from './settingsViewCache'
 
@@ -57,6 +59,9 @@ export default function SettingsView({
   const [logFilter, setLogFilter] = useState<SettingsLogFilter>(
     () => getSettingsViewCache().logFilter
   )
+  const [logSourceFilter, setLogSourceFilter] = useState<SettingsLogSourceFilter>(
+    () => getSettingsViewCache().logSourceFilter
+  )
   const [logFilePath, setLogFilePath] = useState(() => getSettingsViewCache().logFilePath)
   const [exportingDiagnostics, setExportingDiagnostics] = useState(false)
   const [coverCacheStats, setCoverCacheStats] = useState<CoverCacheStats | null>(
@@ -69,6 +74,11 @@ export default function SettingsView({
   const handleLogFilterChange = (filter: SettingsLogFilter) => {
     setLogFilter(filter)
     updateSettingsViewCache({ logFilter: filter })
+  }
+
+  const handleLogSourceFilterChange = (filter: SettingsLogSourceFilter) => {
+    setLogSourceFilter(filter)
+    updateSettingsViewCache({ logSourceFilter: filter })
   }
 
   // 统一的日志加载函数：刷新按钮、筛选切换与清空后共用
@@ -143,8 +153,9 @@ export default function SettingsView({
 
   const handleCopyLogs = async () => {
     try {
-      const text = await api.getLogsAsText()
-      await navigator.clipboard.writeText(text)
+      const operationLogs = useOperationLogStore.getState().logs
+      const entries = mergeLogTimeline(logs, operationLogs, 'all', 'all')
+      await navigator.clipboard.writeText(formatUnifiedLogsText(entries))
       toast.success('日志已复制到剪贴板')
     } catch (error) {
       toast.error('复制失败')
@@ -155,7 +166,7 @@ export default function SettingsView({
   const handleExportDiagnostics = async () => {
     setExportingDiagnostics(true)
     try {
-      const operationLogs = useOperationLogStore.getState().getAll()
+      const operationLogs = useOperationLogStore.getState().logs.map(formatOperationLogLine)
       const filePath = await api.exportDiagnostics(operationLogs)
       toast.success('诊断信息已导出到桌面', { description: filePath, duration: 6000 })
     } catch (error) {
@@ -169,12 +180,21 @@ export default function SettingsView({
   }
 
   const handleClearLogs = async () => {
-    if (!(await confirmDialog({ title: '清空所有日志？', variant: 'danger', confirmText: '清空' })))
+    if (
+      !(await confirmDialog({
+        title: '清空所有日志？',
+        description:
+          '将清空当前会话的系统日志与操作日志，并截断磁盘上的持久化日志文件（含轮转备份）。',
+        variant: 'danger',
+        confirmText: '清空',
+      }))
+    )
       return
     setLoading(true)
     try {
-      const count = await api.clearLogs()
-      toast.success(`已清空 ${count} 条日志`)
+      await api.clearLogs()
+      useOperationLogStore.getState().clear()
+      toast.success('日志已清空')
       // 先清掉页内与缓存中的旧日志，再按当前筛选重拉；重拉失败时下次进入会自动重试
       setLogs([])
       updateSettingsViewCache({ logs: [], logsFilter: null })
@@ -324,11 +344,13 @@ export default function SettingsView({
                   primaryColor={primaryColor}
                   logs={logs}
                   logFilter={logFilter}
+                  logSourceFilter={logSourceFilter}
                   logFilePath={logFilePath}
                   exportingDiagnostics={exportingDiagnostics}
                   coverCacheStats={coverCacheStats}
                   coverCacheStatsError={coverCacheStatsError}
                   onLogFilterChange={handleLogFilterChange}
+                  onLogSourceFilterChange={handleLogSourceFilterChange}
                   onRefreshLogs={() => void loadLogs()}
                   onCopyLogs={() => void handleCopyLogs()}
                   onClearLogs={() => void handleClearLogs()}

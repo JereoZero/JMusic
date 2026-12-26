@@ -7,26 +7,36 @@ describe('operationLogStore', () => {
   })
 
   describe('log', () => {
-    it('should add log entry with action', () => {
+    it('records structured entry with stable id and full time', () => {
       useOperationLogStore.getState().log('播放歌曲')
       const logs = useOperationLogStore.getState().logs
       expect(logs).toHaveLength(1)
+      expect(logs[0].id).toMatch(/^op-\d+$/)
+      expect(logs[0].createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+      expect(logs[0].level).toBe('info')
       expect(logs[0].action).toBe('播放歌曲')
-      expect(logs[0].timestamp).toBeTruthy()
       expect(logs[0].detail).toBeUndefined()
+      expect(logs[0].error).toBeUndefined()
     })
 
-    it('should add log entry with detail', () => {
-      useOperationLogStore.getState().log('播放歌曲', '起风了')
-      expect(useOperationLogStore.getState().logs[0].detail).toBe('起风了')
+    it('records detail and error with error level', () => {
+      useOperationLogStore.getState().log('播放失败', '起风了', 'file not found')
+      const entry = useOperationLogStore.getState().logs[0]
+      expect(entry.level).toBe('error')
+      expect(entry.detail).toBe('起风了')
+      expect(entry.error).toBe('file not found')
     })
 
-    it('should add log entry with error', () => {
-      useOperationLogStore.getState().log('播放失败', undefined, 'file not found')
-      expect(useOperationLogStore.getState().logs[0].error).toBe('file not found')
+    it('generates unique ids across entries', () => {
+      const store = useOperationLogStore.getState()
+      store.log('a')
+      store.log('b')
+      store.log('c')
+      const ids = useOperationLogStore.getState().logs.map((entry) => entry.id)
+      expect(new Set(ids).size).toBe(3)
     })
 
-    it('should cap at 200 entries', () => {
+    it('caps at 200 entries', () => {
       const store = useOperationLogStore.getState()
       for (let i = 0; i < 250; i++) {
         store.log(`action ${i}`)
@@ -38,7 +48,7 @@ describe('operationLogStore', () => {
   })
 
   describe('clear', () => {
-    it('should clear all logs', () => {
+    it('clears all logs', () => {
       useOperationLogStore.getState().log('test')
       useOperationLogStore.getState().log('test2')
       useOperationLogStore.getState().clear()
@@ -47,27 +57,22 @@ describe('operationLogStore', () => {
   })
 
   describe('getAll', () => {
-    it('should format logs as strings', () => {
+    it('formats logs as unified full-time lines', () => {
       const store = useOperationLogStore.getState()
       store.log('播放歌曲', '起风了')
       store.log('播放失败', undefined, 'timeout')
 
       const lines = store.getAll()
       expect(lines).toHaveLength(2)
-      expect(lines[0]).toContain('播放歌曲')
-      expect(lines[0]).toContain('起风了')
-      expect(lines[1]).toContain('播放失败')
-      expect(lines[1]).toContain('timeout')
+      expect(lines[0]).toMatch(
+        /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[操作\] \[INFO\] \[播放歌曲\] 起风了$/
+      )
+      expect(lines[1]).toMatch(
+        /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[操作\] \[ERROR\] \[播放失败\] \[错误: timeout\]$/
+      )
     })
 
-    it('should include timestamp in each line', () => {
-      useOperationLogStore.getState().log('test')
-      const lines = useOperationLogStore.getState().getAll()
-      const timeRegex = /^\[\d{2}:\d{2}:\d{2}\]/
-      expect(lines[0]).toMatch(timeRegex)
-    })
-
-    it('should return empty array when no logs', () => {
+    it('returns empty array when no logs', () => {
       expect(useOperationLogStore.getState().getAll()).toHaveLength(0)
     })
   })
