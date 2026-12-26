@@ -1,13 +1,33 @@
-@import 'tailwindcss';
+/* Tailwind CSS v4 迁移兼容入口。
+   theme / preflight 保留 cascade layer；utilities 不放进 layer，以恢复 Tailwind v3 的层叠语义。
+   项目其余样式均为无 layer 的传统 CSS，且 tokens.css 含无 layer 的 `* { margin: 0; padding: 0 }` reset；
+   若 utilities 也被包进 @layer utilities，无 layer 的低优先级 reset 会压过所有间距/边距工具类，
+   导致侧栏 Logo、搜索框、播放队列角标等布局错位。utilities 保持无 layer 后，工具类按自身选择器
+   优先级生效，后续自定义 CSS 仍可按 v3 习惯覆盖同名工具类。 */
+@layer theme, base, components;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css';
 @config '../../tailwind.config.js';
 
-/* Tailwind 3 兼容：默认边框颜色保持 gray-200，而不是 v4 的 currentColor */
 @layer base {
+  /* Tailwind 3 兼容：默认边框颜色保持 gray-200，而不是 v4 的 currentColor */
   *,
   ::after,
   ::before,
   ::backdrop,
   ::file-selector-button {
     border-color: var(--color-gray-200, currentColor);
+  }
+
+  /* Tailwind 3 兼容：v4 移除了按钮默认的 pointer 光标 */
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* Tailwind 3 兼容：v4 的 placeholder 默认是文字色 50%，v3 默认 gray-400 */
+  ::placeholder {
+    color: var(--color-gray-400, #9ca3af);
   }
 }
