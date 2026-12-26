@@ -15,6 +15,24 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.10.1',
+    date: '2026-12-26',
+    changes: [
+      '包体与首屏提速：移除打包目录中两份未使用的大 Logo（约 3.68 MB），启动壳继续使用 logo-256.png；pinyin-pro 词典与 framer-motion 移出首屏预加载，首屏 JS 约从 1.24 MB（gzip 444 KB）降到 833 KB（gzip 261 KB）',
+      '搜索体验：拼音词典改为按需异步加载，聚焦/输入搜索框、全局搜索、歌单选歌与 Agent 搜索时触发加载；加载完成前保持原文与英文匹配，加载完成后自动重算拼音搜索结果',
+      '动效与弹层：修正 framer-motion 手动分包把 react/jsx-runtime 一起并入首屏的问题，framer-motion 改为独立异步块，首次打开弹层、歌词页或设置页时再按需加载',
+      '验证与版本：typecheck / lint / format:check 通过，前端全量测试 180 文件 / 1586 用例通过；版本号升级至 1.10.1（Tauri / Cargo 同步 1.10.1）；仅本地提交与 tag，未构建桌面或 Windows、未 push',
+    ],
+  },
+  {
+    version: 'v1.10.0.1',
+    date: '2026-12-26',
+    changes: [
+      '歌词样式 2 高亮句改用与非高亮歌词行一致的默认字体，移除站酷快乐体的 @font-face 引用（源文件与授权仍保留，但不再进入新构建），得意黑保留',
+      '版本号推进至 1.10.0.1（Tauri / Cargo 保持 1.10.0）；仅本地提交与 tag，未构建、未 push',
+    ],
+  },
+  {
     version: 'v1.10.0',
     date: '2026-12-26',
     changes: [

@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll } from 'vitest'
+import { loadPinyinEngine } from '../pinyinMatch'
 import {
   ARTIST_SORT_OPTIONS,
   artistKeyOfName,
@@ -10,6 +11,10 @@ import {
   sortArtists,
 } from '../artists'
 import type { Song } from '../../types'
+
+beforeAll(async () => {
+  await loadPinyinEngine()
+})
 
 function makeSong(overrides: Partial<Song> & { path: string }): Song {
   return {

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { cn } from '../utils/cn'
+import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { searchByLabel } from '../utils/searchService'
 import { animateElasticScroll, shouldAnimateElasticScroll } from '../utils/elasticScroll'
 
@@ -112,11 +113,12 @@ export default function EntityRail<T>({
   const visibleRangeRef = useRef('')
   const lastTickRef = useRef<number | null>(null)
   const lastQueryRef = useRef(query)
+  const pinyinVersion = usePinyinEngine()
 
-  const filteredItems = useMemo(
-    () => searchByLabel(items, query, getLabel),
-    [items, query, getLabel]
-  )
+  const filteredItems = useMemo(() => {
+    void pinyinVersion
+    return searchByLabel(items, query, getLabel)
+  }, [items, query, getLabel, pinyinVersion])
 
   const playingSet = useMemo(
     () => (playingKeys instanceof Set ? playingKeys : new Set(playingKeys ?? [])),

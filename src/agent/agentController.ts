@@ -8,6 +8,7 @@ import { usePlayerStore } from '../stores/playerStore'
 import { useUiStore } from '../stores/uiStore'
 import { muteVolume, toggleVolumeMute, unmuteVolume } from '../utils/volumeMute'
 import type { Song, PlayMode } from '../types'
+import { loadPinyinEngine } from '../utils/pinyinMatch'
 import { searchSongs } from '../utils/searchService'
 import { readImmersiveLyricsStyle, type ImmersiveLyricsStyle } from '../utils/lyricsStyle'
 import { getAgentUiHandlers, type AgentUiSnapshot, type AgentViewTarget } from './agentUiBridge'
@@ -1120,6 +1121,8 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
  */
 export async function executeAgentCommand(raw: unknown): Promise<AgentControlResponse> {
   try {
+    // 拼音词典按需加载：首次 agent 搜索 / 歌手 / 专辑解析也具备拼音匹配能力（失败保持原文降级）
+    await loadPinyinEngine().catch(() => {})
     const data = await dispatchCommand(raw)
     return { ok: true, data }
   } catch (error) {

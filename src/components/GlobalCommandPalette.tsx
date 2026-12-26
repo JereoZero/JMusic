@@ -6,10 +6,12 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { useEntityNavStore } from '../stores/entityNavStore'
+import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
 import { useBlockingOverlay } from '../stores/overlayStore'
 import { cn } from '../utils/cn'
+import { loadPinyinEngine } from '../utils/pinyinMatch'
 import { prepareSearchQuery } from '../utils/searchService'
 import { buildLibraryIndex, type Album, type Artist } from '../utils/librarySelectors'
 import { searchAlbums, searchArtists, searchByLabel, searchSongs } from '../utils/searchService'
@@ -39,6 +41,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
+  const pinyinVersion = usePinyinEngine()
 
   const songs = useLibraryStore((s) => s.songs)
   const hiddenPaths = useLibraryStore((s) => s.hiddenPaths)
@@ -54,6 +57,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
     if (!open) return
     setQuery('')
     setActiveIndex(0)
+    void loadPinyinEngine().catch(() => {})
     const frame = requestAnimationFrame(() => inputRef.current?.focus())
     return () => cancelAnimationFrame(frame)
   }, [open])
@@ -87,6 +91,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
   const prepared = useMemo(() => prepareSearchQuery(trimmedQuery), [trimmedQuery])
 
   const groups = useMemo(() => {
+    void pinyinVersion
     if (!prepared) {
       return {
         songs: [] as Song[],
@@ -104,7 +109,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
         MAX_PLAYLISTS
       ),
     }
-  }, [prepared, trimmedQuery, visibleSongs, allAlbums, allArtists, playlists])
+  }, [prepared, trimmedQuery, visibleSongs, allAlbums, allArtists, playlists, pinyinVersion])
 
   const flatItems = useMemo<PaletteItem[]>(() => {
     if (!trimmedQuery) return []

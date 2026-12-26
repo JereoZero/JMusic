@@ -7,6 +7,7 @@ import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
+import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { searchSongs } from '../utils/searchService'
 import { toggleSongLike, toggleSongHidden } from '../utils/songActions'
@@ -15,6 +16,7 @@ import type { Song } from '../types'
 export default function HiddenView() {
   const [searchInput, setSearchInput] = usePersistedSearch('hidden')
   const searchQuery = useDebouncedValue(searchInput, 300)
+  const pinyinVersion = usePinyinEngine()
 
   const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
@@ -45,8 +47,9 @@ export default function HiddenView() {
   }, [songs, hiddenPaths])
 
   const filteredSongs = useMemo(() => {
+    void pinyinVersion
     return searchSongs(hiddenSongs, searchQuery)
-  }, [hiddenSongs, searchQuery])
+  }, [hiddenSongs, searchQuery, pinyinVersion])
 
   const {
     sortedItems: filteredAndSortedSongs,

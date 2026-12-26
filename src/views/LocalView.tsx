@@ -9,6 +9,7 @@ import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import PlayAllButton from '../components/PlayAllButton'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
+import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { searchSongs } from '../utils/searchService'
 import { pickPlayAllStartSong } from '../utils/playAll'
@@ -50,15 +51,16 @@ export default function LocalView() {
   const [searchInput, setSearchInput] = usePersistedSearch('local')
 
   const searchQuery = useDebouncedValue(searchInput, 300)
+  const pinyinVersion = usePinyinEngine()
 
   const visibleSongs = useMemo(
     () => songs.filter((s) => !hiddenPaths.has(s.path)),
     [songs, hiddenPaths]
   )
-  const filteredSongs = useMemo(
-    () => searchSongs(visibleSongs, searchQuery),
-    [visibleSongs, searchQuery]
-  )
+  const filteredSongs = useMemo(() => {
+    void pinyinVersion
+    return searchSongs(visibleSongs, searchQuery)
+  }, [visibleSongs, searchQuery, pinyinVersion])
 
   const {
     sortedItems: filteredAndSortedSongs,

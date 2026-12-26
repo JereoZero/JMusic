@@ -12,9 +12,9 @@ export const loadSettingsView = () => import('../views/SettingsView')
 export const loadLyricsView = () => import('../views/LyricsView')
 export const loadMiniPlayerView = () => import('../views/MiniPlayerView')
 
-// 弹层也懒加载：它们是 framer-motion 在首屏的唯一静态消费者，
-// 拆出后 motion-vendor（gzip 41.6KB）不再进首屏。首次打开才加载，
-// 加载后保持挂载（AnimatePresence 的退出动画依赖组件存活）
+// 弹层也懒加载：它们与歌词 / 设置页是 framer-motion 的全部消费者，均不在首屏关键路径。
+// framer-motion 交给 Vite 自动拆成独立异步 chunk，不进入首屏 modulepreload；
+// 首次打开弹层/歌词/设置时才按需加载，加载后保持挂载（AnimatePresence 的退出动画依赖组件存活）
 export const loadAlertDialog = () => import('../components/AlertDialog')
 export const loadPlaylistDialogs = () => import('../components/PlaylistDialogs')
 export const loadArtistCoverDialog = () => import('../components/ArtistCoverDialog')

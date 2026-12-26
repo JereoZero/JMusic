@@ -2,6 +2,7 @@ import { memo, useCallback, useRef, ReactNode } from 'react'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { RefreshCw, Search, X } from 'lucide-react'
 import { cn } from '../utils/cn'
+import { loadPinyinEngine } from '../utils/pinyinMatch'
 import Tooltip from './Tooltip'
 import NowPlayingButton from './NowPlayingButton'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
@@ -52,6 +53,8 @@ function ViewHeader({
     (e: React.FocusEvent<HTMLInputElement>) => {
       e.currentTarget.style.borderColor = primaryColor
       e.currentTarget.style.boxShadow = `0 0 0 3px color-mix(in srgb, ${primaryColor} 22%, transparent)`
+      // 聚焦搜索框即开始按需加载拼音词典，不等首屏包带入
+      void loadPinyinEngine().catch(() => {})
     },
     [primaryColor]
   )

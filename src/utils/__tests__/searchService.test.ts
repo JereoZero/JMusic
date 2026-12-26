@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll } from 'vitest'
 import {
   highlightRanges,
   searchAlbums,
@@ -9,7 +9,12 @@ import {
 } from '../searchService'
 import { groupSongsByAlbum } from '../albums'
 import { groupSongsByArtist } from '../artists'
+import { loadPinyinEngine } from '../pinyinMatch'
 import type { Song } from '../../types'
+
+beforeAll(async () => {
+  await loadPinyinEngine()
+})
 
 const createSong = (overrides?: Partial<Song>): Song => ({
   id: '1',

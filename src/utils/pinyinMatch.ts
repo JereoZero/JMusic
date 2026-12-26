@@ -1,5 +1,3 @@
-import { pinyin } from 'pinyin-pro'
-
 export interface SearchToken {
   /** 原始查询的规范化形式：转小写、去掉空格与标点（ü → v） */
   lower: string
@@ -52,9 +50,59 @@ const cache = new Map<string, SearchToken[]>()
 
 const MAX_CACHE_ENTRIES = 50000
 
+type PinyinFn = (typeof import('pinyin-pro'))['pinyin']
+
+let pinyinFn: PinyinFn | null = null
+let pinyinLoadPromise: Promise<void> | null = null
+let pinyinEngineVersion = 0
+const pinyinEngineListeners = new Set<() => void>()
+
+/** 拼音词典是否已加载；未加载时搜索自动降级为原文 / 英文子串匹配 */
+export function isPinyinEngineReady(): boolean {
+  return pinyinFn !== null
+}
+
+/** 拼音词典版本号：加载完成后递增，供 useSyncExternalStore 触发搜索重算 */
+export function getPinyinEngineVersion(): number {
+  return pinyinEngineVersion
+}
+
+export function subscribePinyinEngine(listener: () => void): () => void {
+  pinyinEngineListeners.add(listener)
+  return () => {
+    pinyinEngineListeners.delete(listener)
+  }
+}
+
+/**
+ * 动态加载完整拼音词典。
+ *
+ * `pinyin-pro` 词典体积较大，改为按需异步加载，避免进入首屏包或首屏 modulepreload；
+ * 加载失败时保持 Promise 可重试，搜索继续以原文 / 英文子串降级工作。
+ */
+export function loadPinyinEngine(): Promise<void> {
+  if (pinyinFn) return Promise.resolve()
+  if (!pinyinLoadPromise) {
+    pinyinLoadPromise = import('pinyin-pro')
+      .then(({ pinyin }) => {
+        pinyinFn = pinyin
+        // 丢弃词典加载前按降级路径可能写入的不完整缓存
+        cache.clear()
+        pinyinEngineVersion += 1
+        for (const listener of [...pinyinEngineListeners]) listener()
+      })
+      .catch((error: unknown) => {
+        pinyinLoadPromise = null
+        throw error
+      })
+  }
+  return pinyinLoadPromise
+}
+
 /**
  * 计算一段文本的全拼与首字母形式（带缓存）。
  * 返回值用于「原文子串」「全拼」「首字母」三类匹配。
+ * 拼音词典尚未加载时只返回原文形式，且不写入缓存，待加载完成后重新计算。
  */
 function getMatchForms(text: string): SearchToken[] {
   const cached = cache.get(text)
@@ -65,6 +113,9 @@ function getMatchForms(text: string): SearchToken[] {
   const forms: SearchToken[] = [{ lower, compact, hasLatin: false }]
 
   if (/[\u4e00-\u9fff]/.test(text)) {
+    if (!pinyinFn) return forms
+    const pinyin = pinyinFn
+
     const full = pinyin(text, {
       toneType: 'none',
       type: 'array',

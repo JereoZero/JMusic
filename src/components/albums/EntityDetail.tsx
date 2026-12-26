@@ -5,6 +5,7 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
+import { usePinyinEngine } from '../../hooks/usePinyinEngine'
 import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
 import { cn } from '../../utils/cn'
@@ -117,7 +118,11 @@ function EntityDetail({
 
   const [searchInput, setSearchInput] = usePersistedSearch(`entity-search:${source}:${sourceKey}`)
   const searchQuery = useDebouncedValue(searchInput, 300)
-  const filteredSongs = useMemo(() => searchByQuery(songs, searchQuery), [songs, searchQuery])
+  const pinyinVersion = usePinyinEngine()
+  const filteredSongs = useMemo(() => {
+    void pinyinVersion
+    return searchByQuery(songs, searchQuery)
+  }, [songs, searchQuery, pinyinVersion])
 
   useEffect(() => {
     onSearchQueryChange?.(searchQuery)

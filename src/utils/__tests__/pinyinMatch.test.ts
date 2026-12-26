@@ -1,11 +1,16 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll } from 'vitest'
 import {
   getHighlightRanges,
   getPinyinForms,
   matchesSearchFields,
   matchesSearchQuery,
   prepareSearchQuery,
+  loadPinyinEngine,
 } from '../pinyinMatch'
+
+beforeAll(async () => {
+  await loadPinyinEngine()
+})
 
 function matches(text: string, query: string): boolean {
   const prepared = prepareSearchQuery(query)

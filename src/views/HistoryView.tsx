@@ -18,6 +18,7 @@ import {
 import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import { useSongSort, useDebouncedValue, usePersistedSearch } from '../hooks'
+import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { handleError } from '../utils/errorHandler'
 
@@ -28,6 +29,7 @@ export default function HistoryView() {
   const [isLoading, setIsLoading] = useState(() => initialCachedHistory === null)
   const [searchInput, setSearchInput] = usePersistedSearch('history')
   const searchQuery = useDebouncedValue(searchInput, 300)
+  const pinyinVersion = usePinyinEngine()
   const loadOpIdRef = useRef(0)
 
   const playSong = usePlayerStore((s) => s.playSong)
@@ -114,16 +116,18 @@ export default function HistoryView() {
   // 正在播放的歌曲固定显示在第一位（尚未写入历史时也显示）；
   // 历史里同路径的旧记录先剔除，避免当前歌曲在列表里重复出现。
   const pinnedCurrentSong = useMemo(() => {
+    void pinyinVersion
     if (!currentSong) return null
     if (hiddenPaths.has(currentSong.path)) return null
     return searchByQuery([currentSong], searchQuery).length > 0 ? currentSong : null
-  }, [currentSong, hiddenPaths, searchQuery])
+  }, [currentSong, hiddenPaths, searchQuery, pinyinVersion])
 
   const filteredHistory = useMemo(() => {
+    void pinyinVersion
     const base = searchByQuery(visibleHistory, searchQuery).map(playHistoryToSong)
     if (!pinnedCurrentSong) return base
     return base.filter((song) => song.path !== pinnedCurrentSong.path)
-  }, [visibleHistory, searchQuery, pinnedCurrentSong])
+  }, [visibleHistory, searchQuery, pinnedCurrentSong, pinyinVersion])
 
   const {
     sortedItems: filteredAndSortedSongs,

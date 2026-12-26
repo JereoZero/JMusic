@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { debounce } from 'es-toolkit'
 import { readStorageString, writeStorageString } from '../utils/storage'
+import { loadPinyinEngine } from '../utils/pinyinMatch'
 
 export function useDebouncedValue<T>(value: T, delay: number): T {
   const [debouncedValue, setDebouncedValue] = useState(value)
@@ -55,6 +56,12 @@ export function usePersistedSearch(viewKey: string): [string, (value: string) =>
   useEffect(() => {
     writeStorageString('session', `search:${viewKey}`, value)
   }, [viewKey, value])
+
+  // 输入或恢复持久化搜索词时按需加载拼音词典（词典本身不进入首屏包）
+  useEffect(() => {
+    if (!value) return
+    void loadPinyinEngine().catch(() => {})
+  }, [value])
 
   // ESC 清空搜索：App 统一派发事件，当前挂载的视图自行响应
   useEffect(() => {

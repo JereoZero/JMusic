@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.10.0** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.10.1** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -333,6 +333,15 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.10.1 (2026-12-26)
+- Package and startup cleanup: removed two unused 2000×2000 logo copies from `public/` (source originals stay in `logo/`), lazy-loaded `pinyin-pro` instead of bundling it into startup, and fixed `framer-motion` being pulled into first-screen modulepreload by `react/jsx-runtime` chunk grouping; first-screen JS dropped from about 1.24 MB (444 KB gzip) to 833 KB (261 KB gzip)
+- Search: pinyin lookup now loads on demand when focusing/typing in search, opening the command palette, adding songs to playlists, or issuing Agent search commands; plain text / English matching works immediately, and pinyin results automatically refresh once the dictionary chunk loads
+- Verification and version: typecheck / lint / format:check and full frontend suite (180 files / 1586 tests) passed; version bumped to 1.10.1 (Tauri / Cargo 1.10.1); local commit and tag only, no desktop build, not pushed
+
+### v1.10.0.1 (2026-12-26)
+- Lyrics style 2 highlighted line now uses the same default font as non-highlighted lines; removed ZCOOL KuaiLe `@font-face` references (source files stay in the repo, excluded from new builds), keeping Smiley Sans
+- Version bumped to 1.10.0.1 (Tauri / Cargo stays 1.10.0); local commit and tag only, no build, not pushed
 
 ### v1.10.0 (2026-12-26)
 - v1.10 major release: completed the Tailwind v4 visual compatibility pass after the 1.9 dependency upgrade, restoring the v3 look across lyric layouts and migrating component classes to `outline-hidden` / `backdrop-blur-xs`

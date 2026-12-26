@@ -9,6 +9,7 @@ import SongList from '../components/SongList'
 import ViewHeader from '../components/ViewHeader'
 import PlayAllButton from '../components/PlayAllButton'
 import { useDebouncedValue, useSongSort, usePersistedSearch } from '../hooks'
+import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { searchSongs } from '../utils/searchService'
 import { pickPlayAllStartSong } from '../utils/playAll'
@@ -17,6 +18,7 @@ import type { Song } from '../types'
 export default function LikedView() {
   const [searchInput, setSearchInput] = usePersistedSearch('liked')
   const searchQuery = useDebouncedValue(searchInput, 300)
+  const pinyinVersion = usePinyinEngine()
 
   const currentSongPath = usePlayerStore((s) => s.currentSong?.path) ?? null
   const playSong = usePlayerStore((s) => s.playSong)
@@ -54,8 +56,9 @@ export default function LikedView() {
   }, [songs, likedPaths, hiddenPaths])
 
   const filteredSongs = useMemo(() => {
+    void pinyinVersion
     return searchSongs(likedSongs, searchQuery)
-  }, [likedSongs, searchQuery])
+  }, [likedSongs, searchQuery, pinyinVersion])
 
   const {
     sortedItems: filteredAndSortedSongs,

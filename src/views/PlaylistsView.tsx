@@ -25,6 +25,7 @@ import {
 } from '../components/playlist/PlaylistCards'
 import PlaylistDetail from '../components/playlist/PlaylistDetail'
 import { useDebouncedValue, usePersistedSearch } from '../hooks'
+import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { usePlaylistReorder } from '../hooks/usePlaylistReorder'
 import { usePlaylistsEntityNav } from '../hooks/usePlaylistsEntityNav'
 import { usePlaylistsCurrentLocate } from '../hooks/usePlaylistsCurrentLocate'
@@ -36,6 +37,7 @@ import { searchByLabel } from '../utils/searchService'
 export default function PlaylistsView() {
   const [searchInput, setSearchInput] = usePersistedSearch('playlists')
   const searchQuery = useDebouncedValue(searchInput, 300)
+  const pinyinVersion = usePinyinEngine()
   const [railSearchQuery, setRailSearchQuery] = useState('')
   const [refreshingList, setRefreshingList] = useState(false)
 
@@ -51,10 +53,10 @@ export default function PlaylistsView() {
 
   const gridRef = useRef<VirtualCoverGridHandle>(null)
 
-  const filteredPlaylists = useMemo(
-    () => searchByLabel(playlists, searchQuery, (playlist) => playlist.name),
-    [playlists, searchQuery]
-  )
+  const filteredPlaylists = useMemo(() => {
+    void pinyinVersion
+    return searchByLabel(playlists, searchQuery, (playlist) => playlist.name)
+  }, [playlists, searchQuery, pinyinVersion])
 
   // 定位 hook 与导航 hook 互相消费：导航回调清定位请求 / 下发定位信号，定位 hook 反向打开详情。
   // 先用 ref 解耦初始化顺序，回调都在挂载后才触发，首帧为空安全降级。

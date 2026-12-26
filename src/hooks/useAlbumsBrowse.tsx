@@ -5,6 +5,7 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { useEntityNavStore } from '../stores/entityNavStore'
 import { usePersistedSearch, useDebouncedValue } from './index'
+import { usePinyinEngine } from './usePinyinEngine'
 import { useEscapeLayer } from './useEscapeLayer'
 import { NAV_BACK_EVENT } from '../utils/navigationEvents'
 import type { Album, AlbumSortKey } from '../utils/albums'
@@ -47,6 +48,7 @@ export function useAlbumsBrowse({ onCloseMenus }: UseAlbumsBrowseOptions) {
   const [artistSearchInput, setArtistSearchInput] = usePersistedSearch('artists')
   const albumSearchQuery = useDebouncedValue(albumSearchInput, 300)
   const artistSearchQuery = useDebouncedValue(artistSearchInput, 300)
+  const pinyinVersion = usePinyinEngine()
 
   // 默认按歌曲数从多到少排，曲库大时常用歌手 / 专辑自然排在前面
   const [albumSort, setAlbumSort] = useState<AlbumSortKey>('count')
@@ -120,14 +122,14 @@ export function useAlbumsBrowse({ onCloseMenus }: UseAlbumsBrowseOptions) {
     return albumsOfArtist(albums, artistAlbumFilterKey)
   }, [albums, artistAlbumFilterKey])
 
-  const sortedAlbums = useMemo(
-    () => sortAlbumsList(filterAlbumsByQuery(albumCandidates, albumSearchQuery), albumSort),
-    [albumCandidates, albumSearchQuery, albumSort]
-  )
-  const sortedArtists = useMemo(
-    () => sortArtistsList(filterArtistsByQuery(artists, artistSearchQuery), artistSort),
-    [artists, artistSearchQuery, artistSort]
-  )
+  const sortedAlbums = useMemo(() => {
+    void pinyinVersion
+    return sortAlbumsList(filterAlbumsByQuery(albumCandidates, albumSearchQuery), albumSort)
+  }, [albumCandidates, albumSearchQuery, albumSort, pinyinVersion])
+  const sortedArtists = useMemo(() => {
+    void pinyinVersion
+    return sortArtistsList(filterArtistsByQuery(artists, artistSearchQuery), artistSort)
+  }, [artists, artistSearchQuery, artistSort, pinyinVersion])
   // 二级菜单不受列表搜索词影响（搜索「周」后菜单仍可切到其他歌手 / 专辑）；
   // 专辑菜单保留「按歌手筛选」上下文，进入某歌手专辑列表时只列该歌手的专辑。
   const railAlbums = useMemo(

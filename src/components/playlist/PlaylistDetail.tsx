@@ -18,6 +18,7 @@ import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
+import { usePinyinEngine } from '../../hooks/usePinyinEngine'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
 import { pickPlayAllStartSong } from '../../utils/playAll'
 import { formatDuration } from '../../utils/format'
@@ -129,10 +130,11 @@ function PlaylistDetail({
   )
   const [searchInput, setSearchInput] = usePersistedSearch(`playlist-detail:${playlist.id}`)
   const searchQuery = useDebouncedValue(searchInput, 300)
-  const searchedSongs = useMemo(
-    () => searchByQuery(visibleSongs, searchQuery),
-    [visibleSongs, searchQuery]
-  )
+  const pinyinVersion = usePinyinEngine()
+  const searchedSongs = useMemo(() => {
+    void pinyinVersion
+    return searchByQuery(visibleSongs, searchQuery)
+  }, [visibleSongs, searchQuery, pinyinVersion])
 
   useEffect(() => {
     onSearchQueryChange?.(searchQuery)

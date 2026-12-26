@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.10.1 (2026-12-26)
+
+> 1.10 小版本：包体与首屏优化三项——Logo 打包避让、`pinyin-pro` 按需加载、`framer-motion` 首屏预加载修正。本版本仅本地提交与 tag，未构建桌面 / Windows、未 push。
+
+### 📦 包体与首屏
+- 移除 `public/logo.png` 与 `public/assets/logo.png` 两份未使用的 2000×2000 大图（合计 3,683,927 B）：与仓库根目录 `logo/Jlogo.PNG`、`logo/only.png` 哈希一致，源文件保留；运行时仅使用 `logo-256.png` 与 `favicon.png`；同步更新 `index.html` 过期注释
+- `pinyin-pro` 完整词典移出首屏：`src/utils/pinyinMatch.ts` 改为 `loadPinyinEngine()` 动态加载，加载前保持原文 / 英文子串降级且不写入不完整缓存，加载完成后清空缓存、递增版本号并通知订阅方；新增 `src/hooks/usePinyinEngine.ts`，各搜索 / 过滤 `useMemo` 接入词典版本依赖以自动重算；搜索框聚焦 / 输入、全局命令面板、歌单选歌面板与 Agent 命令入口按需触发加载
+- `framer-motion` 退出首屏预加载：移除 `vite.config.ts` 中手动把 `framer-motion` 归入固定 chunk 的规则（Rolldown 会把入口同样使用的 `react/jsx-runtime` 并入该 chunk，导致入口静态引用整块 vendor）；9 处动效消费方保持原实现，由自动分包生成独立异步 chunk，首次打开弹层 / 歌词页 / 设置页时再加载
+- 临时前端构建核验：首屏 JS 1,239,552 B → 833,388 B（gzip 444,253 B → 260,762 B），`dist` 总体积 7,607,949 B → 3,217,254 B；首屏 `modulepreload` 不再包含 `pinyin-pro` 与 `motion-*`；构建产物只保留 `favicon.png` / `logo-256.png` / `startup-bootstrap.js`
+
+### ✅ 验证与版本
+- `npm run check` 通过：typecheck、ESLint（`--max-warnings 0`）、Prettier 格式检查、前端全量测试 180 文件 / 1586 用例通过；新增 `pinyinMatchLazy.test.ts` 覆盖未加载降级与加载后通知
+- 版本 1.10.1（package.json / package-lock / src/config/index.ts / tauri.conf.json / Cargo.toml / Cargo.lock）；仅本地提交与 tag，未构建桌面或 Windows、未 push
+
+## v1.10.0.1 (2026-12-26)
+
+> 小小版本：样式 2 高亮歌词句改用默认字体，移除站酷快乐体引用，得意黑保留；仅本地提交与 tag，未构建、未 push。
+
+### 🎨 歌词字体
+- `src/styles/background-theme.css` 的 `.lyrics-fx-hero` 改为继承默认字体（`font-family: inherit; font-weight: 600`），与非高亮歌词行一致；移除 Windows 单独覆盖
+- `src/styles/base/fonts.css` 移除 `JLocal ZCOOL KuaiLe` 与 `JLocal Rounded CJK` 的 `@font-face`；站酷字体与授权源文件保留在 `src/assets/fonts/`，但不再进入新构建；得意黑 `JLocal Smiley Sans` 保留
+- 定向校验：Prettier 检查与歌词布局 / 歌词面板测试（2 文件 / 23 用例）通过；版本号 1.10.0.1（Tauri / Cargo 保持 1.10.0）；未重建 `dist`、未 push
+
 ## v1.10.0 (2026-12-26)
 
 > 1.10 大版本：收口 1.9 依赖升级后的 Tailwind v4 视觉兼容、歌词偏移同步修复与全量验收。本版本仅本地提交与 tag，未构建桌面/Windows、未 push。

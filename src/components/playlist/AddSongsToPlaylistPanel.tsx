@@ -6,6 +6,8 @@ import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../../config/themes'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { useDebouncedValue } from '../../hooks'
+import { usePinyinEngine } from '../../hooks/usePinyinEngine'
+import { loadPinyinEngine } from '../../utils/pinyinMatch'
 import { searchSongs } from '../../utils/searchService'
 import { formatDuration } from '../../utils/format'
 
@@ -32,8 +34,14 @@ export default function AddSongsToPlaylistPanel({
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
   const debouncedQuery = useDebouncedValue(query, 200)
+  const pinyinVersion = usePinyinEngine()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!query.trim()) return
+    void loadPinyinEngine().catch(() => {})
+  }, [query])
 
   useEffect(() => {
     let cancelled = false
@@ -53,12 +61,13 @@ export default function AddSongsToPlaylistPanel({
   }, [playlistId])
 
   const candidates = useMemo(() => {
+    void pinyinVersion
     if (!existing) return []
     const available = allSongs.filter(
       (song) => !existing.has(song.path) && !hiddenPaths.has(song.path)
     )
     return searchSongs(available, debouncedQuery)
-  }, [allSongs, existing, hiddenPaths, debouncedQuery])
+  }, [allSongs, existing, hiddenPaths, debouncedQuery, pinyinVersion])
 
   const allVisibleSelected =
     candidates.length > 0 && candidates.every((song) => selected.has(song.path))
