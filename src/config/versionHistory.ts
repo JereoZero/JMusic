@@ -15,6 +15,15 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.9.0.2',
+    date: '2026-12-26',
+    changes: [
+      '修复 Tailwind v4 升级后的级联层问题：全局 margin/padding/box-sizing 重置移入 @layer base，避免覆盖 p-*/m-* 等工具类，恢复界面间距与按钮样式',
+      '新增 JlocalData 曲库持久化资料目录：主音乐文件夹下统一保存外挂歌词、歌词偏移侧车、专辑封面与歌手头像；扫描/刷新双向同步，歌词优先使用资料目录，封面/头像以资料目录为权威，重定位歌曲时迁移资料',
+      '验证与版本：typecheck / lint / format:check 通过，定向样式与歌词同步测试通过；版本号升级至 1.9.0.2（Tauri / Cargo 保持 1.9.0）；未构建桌面或 Windows',
+    ],
+  },
+  {
     version: 'v1.9.0.1',
     date: '2026-12-26',
     changes: [

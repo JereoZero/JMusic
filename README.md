@@ -334,6 +334,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.9.0.2 (2026-12-26)
+- Fixed Tailwind v4 cascade layering by moving the global reset into `@layer base`, restoring spacing utilities that were being overridden by the unlayered `*` reset
+- Added the JlocalData library data directory (`JlocalData` under the main music folder) to persist external lyrics, lyric-offset sidecars, album covers and artist avatars with scan/refresh synchronization, authoritative media lookup, and relocation support
+- Version bumped to 1.9.0.2 (Tauri / Cargo stays 1.9.0); no desktop build, no Windows build, not pushed
+
 ### v1.9.0.1 (2026-12-26)
 - Post-upgrade compatibility and branch integration: merged branch 1/2/5/6/7 fixes covering settings/playlist failure states, Windows glass tuning and Tailwind v4 layering, the native SwiftUI Mini player with Liquid Glass on macOS 26+, media-control errors / seek validation / cancellable encrypted prefetch, converter cache manifests and lofty 0.26 embedded-lyrics compatibility
 - Version bumped to 1.9.0.1 (Tauri / Cargo stays 1.9.0); no desktop build, no Windows build, not pushed

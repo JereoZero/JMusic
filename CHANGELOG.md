@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.9.0.2 (2026-12-26)
+
+> 1.9 依赖升级后的第二批收口：合并分支 5 的 Tailwind v4 级联层修复与分支 9 的 JlocalData 曲库持久化资料目录。本版本仅本地提交与 tag，未构建桌面/Windows、未 push。
+
+### 🎨 Tailwind v4 层叠修复
+- `src/styles/base/tokens.css` 将全局 `* { margin: 0; padding: 0; box-sizing: border-box }` 放入 `@layer base`，恢复 Tailwind v4 下工具类层叠优先级，避免未分层全局重置压过 `p-*` / `m-*` 等间距工具类
+- 新增 `src/styles/__tests__/tailwindLayers.test.ts` 样式层叠契约测试
+
+### 🗂️ JlocalData 曲库持久化资料目录
+- 新增 `src-tauri/src/library_data.rs`：在主音乐文件夹下统一维护 `JlocalData`，保存外挂歌词、歌词偏移侧车、专辑封面与歌手头像；扫描/刷新双向同步，歌词优先读取资料目录，封面与头像以资料目录为权威，重定位歌曲时迁移对应资料
+- 扫描、刷新、歌词、封面、头像、数据库与前端歌词偏移/store 相关调用方接入资料目录；不改原有歌曲目录、旧 `.jlocal` 与应用缓存目录
+
+### ✅ 验证与版本
+- 已通过 `npm run typecheck`、`npm run lint`、`npm run format:check`；定向测试 `tailwindLayers.test.ts`、`useLyricOffset.librarySync.test.ts` 通过
+- 版本 1.9.0.2（package.json / package-lock / src/config/index.ts；Tauri / Cargo semver 保持 1.9.0）；未构建桌面或 Windows，未 push
+
 ## v1.9.0.1 (2026-12-26)
 
 > 1.9 依赖升级后的首批兼容与分支收口：合并分支 1/2/5/6/7 已提交修复，覆盖设置与歌单失败态、Windows 按钮玻璃与 Tailwind v4 层叠、macOS SwiftUI 原生 Mini、播放/媒体控制与加密曲预取、转换缓存 manifest 与 lofty 0.26 歌词兼容。本版本仅本地提交与 tag，未构建桌面/Windows、未 push。
