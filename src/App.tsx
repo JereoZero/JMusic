@@ -10,6 +10,7 @@ import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
 import ThemeShellSync from './components/ThemeShellSync'
 import EffectDiagnosticsSync from './components/settings/EffectDiagnosticsSync'
 import NativeMaterialSync from './components/NativeMaterialSync'
+import NativeGlassOverlaySync from './components/NativeGlassOverlaySync'
 import MacFullscreenExitHint from './components/MacFullscreenExitHint'
 import MainBackground from './components/MainBackground'
 import ContextMenuHoverHint from './components/ContextMenuHoverHint'
@@ -244,6 +245,7 @@ function AppContent() {
         enabled={nativeMaterialActive && !showMiniLayer}
         onFailure={handleNativeMaterialFailure}
       />
+      <NativeGlassOverlaySync enabled={glassEnabled && showNormalShell} />
       <MacFullscreenExitHint />
       <ContextMenuHoverHint />
       <div

@@ -27,6 +27,7 @@ mod lyrics;
 mod macos_dock;
 mod media_controls;
 mod metadata;
+mod native_glass;
 mod native_material;
 mod native_mini;
 mod path_validator;
@@ -432,6 +433,9 @@ fn main() {
             window_health::toggle_main_window_maximized_fast,
             // macOS 原生材质（开发者模式隐藏功能，非 macOS 空操作）
             native_material::set_native_material,
+            // macOS 原生按钮玻璃高光/描边覆盖层（非 macOS 空操作）
+            native_glass::native_glass_update,
+            native_glass::native_glass_hide,
             // macOS SwiftUI 原生 Mini 播放器（阶段 2；非 macOS / 加载失败安全空操作）
             native_mini::native_mini_status,
             native_mini::native_mini_show,

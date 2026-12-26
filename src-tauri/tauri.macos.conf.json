@@ -1,7 +1,8 @@
 {
   "bundle": {
     "resources": {
-      "native/macos/libjlocal_native_mini.dylib": "libjlocal_native_mini.dylib"
+      "native/macos/libjlocal_native_mini.dylib": "libjlocal_native_mini.dylib",
+      "native/macos/libjlocal_native_glass.dylib": "libjlocal_native_glass.dylib"
     }
   }
 }
