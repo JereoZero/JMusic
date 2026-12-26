@@ -15,6 +15,91 @@
 use std::time::Duration;
 use tauri::Manager;
 
+#[cfg(target_os = "windows")]
+unsafe fn set_windows_mini_blur_behind(
+    hwnd_raw: *mut core::ffi::c_void,
+    active: bool,
+) -> Result<(), String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmEnableBlurBehindWindow, DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND,
+    };
+    use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HGDIOBJ};
+
+    let hwnd = HWND(hwnd_raw);
+    unsafe {
+        if active {
+            // 空模糊区域 = 窗口底色完全透明；页面里专辑框自身的圆角就是可见外边缘，
+            // 不会再被系统窗口的 1px 外框 / 默认圆角切出第二层边缘。
+            let region = CreateRectRgn(0, 0, -1, -1);
+            if region.0.is_null() {
+                return Err("创建 Windows mini 透明区域失败".to_string());
+            }
+            let blur = DWM_BLURBEHIND {
+                dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+                fEnable: true.into(),
+                hRgnBlur: region,
+                fTransitionOnMaximized: false.into(),
+            };
+            let result = DwmEnableBlurBehindWindow(hwnd, &blur)
+                .map_err(|e| format!("启用 Windows mini 透明表面失败: {e}"));
+            let _ = DeleteObject(HGDIOBJ(region.0));
+            result
+        } else {
+            let blur = DWM_BLURBEHIND {
+                dwFlags: DWM_BB_ENABLE,
+                fEnable: false.into(),
+                ..Default::default()
+            };
+            DwmEnableBlurBehindWindow(hwnd, &blur)
+                .map_err(|e| format!("关闭 Windows mini 透明表面失败: {e}"))
+        }
+    }
+}
+
+/// Windows mini 窗口表面切换：
+/// - 进入 mini：关闭系统无边框阴影（避免 Windows 额外画 1px 外框 + 系统圆角），
+///   启用 DWM 空模糊区与 WebView2 透明背景，让专辑框 16px 圆角直接成为窗口外边缘；
+/// - 退出 mini：恢复系统阴影与不透明深色窗口底色，正常主窗口行为保持不变。
+///
+/// macOS / Linux 保留原有透明窗口实现，此命令为空操作。
+#[tauri::command]
+pub fn set_windows_mini_surface(app: tauri::AppHandle, active: bool) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        window
+            .set_shadow(!active)
+            .map_err(|e| format!("切换 Windows 窗口阴影失败: {e}"))?;
+        let background = if active {
+            // alpha=0 让 WebView2 透明；窗口层由 DWM blur behind 接管。
+            tauri::window::Color(0, 0, 0, 0)
+        } else {
+            // 与界面深色底一致，避免退出 mini 恢复尺寸过渡帧露白。
+            tauri::window::Color(9, 9, 11, 255)
+        };
+        window
+            .set_background_color(Some(background))
+            .map_err(|e| format!("切换 Windows 窗口背景失败: {e}"))?;
+        let hwnd = window
+            .hwnd()
+            .map_err(|e| format!("获取主窗口句柄失败: {e}"))?;
+        let hwnd_raw = hwnd.0;
+        // DWM 调用需要在创建窗口的主线程上执行；同步 command 本身运行在主线程。
+        unsafe { set_windows_mini_blur_behind(hwnd_raw, active) }?;
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (&window, active);
+    }
+
+    Ok(())
+}
+
 /// macOS 主界面快速最大化 / 还原。
 ///
 /// `tao` 的 `set_maximized` 在 macOS 上调用 `NSWindow.zoom:`，会走 AppKit 的缩放动画，

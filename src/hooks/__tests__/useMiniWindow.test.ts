@@ -92,6 +92,49 @@ describe('useMiniWindow', () => {
     expect(mocks.win.setResizable).toHaveBeenLastCalledWith(false)
   })
 
+  it('进入 mini 缩窗前开启 Windows 透明表面，退出时先恢复表面再恢复窗口尺寸', async () => {
+    const order: string[] = []
+    mocks.invoke.mockImplementation(async (cmd: string, args?: { active?: boolean }) => {
+      if (cmd === 'set_windows_mini_surface') order.push(`surface:${args?.active}`)
+      return false
+    })
+    mocks.win.setSize.mockImplementation(async () => {
+      order.push('setSize')
+    })
+
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+
+    const enterSurface = order.indexOf('surface:true')
+    expect(enterSurface).toBeGreaterThanOrEqual(0)
+    expect(enterSurface).toBeLessThan(order.indexOf('setSize'))
+
+    rerender({ mini: false })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
+    const exitSurface = order.lastIndexOf('surface:false')
+    expect(exitSurface).toBeGreaterThanOrEqual(0)
+    expect(exitSurface).toBeLessThan(order.lastIndexOf('setSize'))
+  })
+
+  it('Windows 透明表面切换失败不阻塞进入 mini', async () => {
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'set_windows_mini_surface') throw new Error('surface switch failed')
+      return false
+    })
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    expect(document.documentElement).toHaveClass('mini-mode')
+    errorSpy.mockRestore()
+  })
+
   it('退出 mini：恢复进入前的尺寸和正常模式最小尺寸约束', async () => {
     const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },

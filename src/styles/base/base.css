@@ -27,19 +27,8 @@ html.platform-windows .eyebrow {
   font-weight: 500;
 }
 
-/* Windows 原生窗口不透明：mini 模式用深色渐变底兜底，既避免圆角外白底，
-   也让专辑卡片与下方播放列表卡片之间留出可辨认的断开间隙。 */
-html.platform-windows.mini-mode,
-html.platform-windows.mini-mode body {
-  background: radial-gradient(
-    120% 65% at 50% 100%,
-    color-mix(in srgb, var(--primary-color) 24%, #0b0b0d) 0%,
-    #09090b 72%
-  );
-}
-
 /* Windows mini 播放列表：模拟 macOS 的雾面玻璃卡片（半透明表面 + 模糊 + 顶部高光），
-   滚动条改为细的半透明白色滑块，不再使用系统默认灰色滚动条。 */
+   外边缘由专辑框自身圆角决定（窗口透明表面在进入 mini 时由原生侧开启）。 */
 html.platform-windows [data-mini-queue-panel] {
   background:
     linear-gradient(

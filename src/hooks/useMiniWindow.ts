@@ -109,6 +109,24 @@ async function prepareWindowForMini(): Promise<void> {
 }
 
 /**
+ * Windows mini 窗口透明表面切换。
+ *
+ * Windows 无边框窗口开启原生阴影时，系统会在自绘内容外再套一层 1px 外框 + 系统圆角；
+ * 进入 mini 先关闭阴影并开启透明表面，让专辑框自身的 16px 圆角成为唯一外边缘；
+ * 退出时恢复系统阴影与不透明底色。macOS / Linux 该命令为空操作。
+ *
+ * 必须在 setSize 之前切换：关闭阴影会去掉隐藏边框，若在 setSize 之后切换，
+ * 窗口客户区会突然扩张 8px/边，破坏 mini 的 1:1 尺寸与位置。
+ */
+async function setWindowsMiniSurface(active: boolean): Promise<void> {
+  try {
+    await invokeRaw<void>('set_windows_mini_surface', { active })
+  } catch (e) {
+    console.error(active ? '进入 mini 开启透明表面失败:' : '退出 mini 恢复窗口表面失败:', e)
+  }
+}
+
+/**
  * 查询窗口是否处于系统全屏 / 最大化。
  * mini 模式不支持全屏：Windows 点击全屏 / 最大化后前端据此自动切回主模式。
  */
@@ -256,6 +274,9 @@ export function useMiniWindow(
               }),
           ])
           // 每次 await 后都重新确认没被退出流程取消，避免迟到的旧进入流程覆盖恢复后的窗口约束
+          if (cancelled) return
+          // 先关闭 Windows 原生阴影再缩窗，setSize 才能按无隐藏边框的客户区精确落到 1:1 尺寸
+          await setWindowsMiniSurface(true)
           if (cancelled) return
           const miniSize = readSavedMiniSize()
           const initialQueueOpen = useMiniQueueStore.getState().open
@@ -421,6 +442,9 @@ export function useMiniWindow(
 
     void (async () => {
       try {
+        // 先恢复原生阴影 / 不透明表面，再按正常窗口约束恢复尺寸与位置
+        await setWindowsMiniSurface(false)
+        if (cancelled) return
         // 如果在 mini 期间窗口被系统最大化 / 全屏（例如在进入 mini 前处于最大化），
         // 必须先退出全屏/最大化，否则直接 setSize 恢复尺寸不会生效
         await prepareWindowForMini()

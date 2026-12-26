@@ -422,6 +422,8 @@ fn main() {
             window_health::ensure_window_resizable_state,
             // 进入 mini 前退出全屏 / 最大化，等待窗口 frame 稳定（macOS / Windows 通用）
             window_health::prepare_mini_window,
+            // Windows mini 透明表面切换（去系统外框/圆角，退出恢复；非 Windows 空操作）
+            window_health::set_windows_mini_surface,
             // mini 期间检测系统全屏 / 最大化，命中后前端自动切回正常模式
             window_health::is_window_fullscreen_or_maximized,
             // 主界面顶栏双击最大化 / 还原（macOS 无动画快速切换）
