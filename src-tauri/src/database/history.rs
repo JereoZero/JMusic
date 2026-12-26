@@ -11,14 +11,14 @@ const PLAY_HISTORY_MAX: i64 = 10_000;
 static PLAY_HISTORY_WRITES: AtomicU64 = AtomicU64::new(0);
 
 impl Database {
-    /// 增加播放次数
+    /// 增加播放次数，返回是否实际写入（歌曲不在曲库时 no-op 返回 false）。
     ///
     /// play_counts 是播放次数的唯一真源（count + last_played）。
     /// 其 path 有外键指向 songs(path)（ON DELETE CASCADE），播放未入库文件时
     /// 直接 INSERT 会抛 `FOREIGN KEY constraint failed`。用 EXISTS 子查询守卫，
     /// 未入库时插入 0 行，而不是让整个写入失败。
-    pub async fn increment_play_count(&self, path: &str) -> Result<(), DatabaseError> {
-        sqlx::query(
+    pub async fn increment_play_count(&self, path: &str) -> Result<bool, DatabaseError> {
+        let result = sqlx::query(
             r#"
             INSERT INTO play_counts (path, count, last_played)
             SELECT ?, 1, CURRENT_TIMESTAMP
@@ -33,10 +33,10 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
-        Ok(())
+        Ok(result.rows_affected() > 0)
     }
 
-    /// 记录完整的播放历史
+    /// 记录完整的播放历史，返回是否实际写入（歌曲不在曲库时 no-op 返回 false）。
     ///
     /// play_history.path 有外键指向 songs(path)（ON DELETE CASCADE），
     /// 播放未入库文件时直接 INSERT 会抛 `FOREIGN KEY constraint failed`。
@@ -47,10 +47,10 @@ impl Database {
         path: &str,
         duration: i64,
         completed: bool,
-    ) -> Result<(), DatabaseError> {
+    ) -> Result<bool, DatabaseError> {
         let mut tx = self.pool.begin().await?;
 
-        sqlx::query(
+        let result = sqlx::query(
             r#"
             INSERT INTO play_history (path, duration, completed)
             SELECT ?, ?, ?
@@ -63,6 +63,7 @@ impl Database {
         .bind(path)
         .execute(&mut *tx)
         .await?;
+        let inserted = result.rows_affected() > 0;
 
         // 轮转：每 100 次写入（及进程内首次写入）清理一次，避免每次播放
         // 都对 1 万行做 NOT IN 删除；代价是最多多保留 99 条旧记录。
@@ -78,7 +79,7 @@ impl Database {
             path, duration, completed
         );
 
-        Ok(())
+        Ok(inserted)
     }
 
     /// 保留最新 `max` 条播放历史，删除更旧的。

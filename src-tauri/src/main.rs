@@ -159,7 +159,7 @@ fn main() {
             });
 
             // 初始化播放器（保存的输出设备不可用时回退系统默认，不阻塞启动）
-            let player = player::init(app_handle.clone(), saved_output_device).map_err(|e| {
+            let player = player::init(app_handle.clone(), saved_output_device, db.clone()).map_err(|e| {
                 tracing::error!("Failed to initialize player: {}", e);
                 e
             })?;
@@ -424,6 +424,10 @@ fn main() {
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 agent_control::cleanup(app_handle);
+                // S9-17：退出前结算当前播放会话并等待历史/计数落盘。
+                if let Some(player) = app_handle.try_state::<player::AudioPlayer>() {
+                    tauri::async_runtime::block_on(player.settle_on_exit());
+                }
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = &event {
