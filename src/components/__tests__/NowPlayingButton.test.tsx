@@ -42,9 +42,70 @@ describe('NowPlayingButton', () => {
     render(<NowPlayingButton onClick={onClick} />)
     const btn = screen.getByRole('button', { name: '正在播放' })
     expect(btn).toBeDisabled()
+    expect(btn.querySelectorAll('.eq-bar')).toHaveLength(0)
+    expect(btn.querySelector('.lucide-locate-fixed')).not.toBeNull()
     expect(screen.getByRole('tooltip')).toHaveTextContent('当前没有正在播放的歌曲')
     fireEvent.click(btn)
     expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it('无当前歌曲时即使处于播放态也保持禁用与定位图标', () => {
+    usePlayerStore.setState({ currentSong: null, isPlaying: true })
+    render(<NowPlayingButton onClick={vi.fn()} />)
+    const btn = screen.getByRole('button', { name: '正在播放' })
+    expect(btn).toBeDisabled()
+    expect(btn.querySelectorAll('.eq-bar')).toHaveLength(0)
+    expect(btn.querySelector('.lucide-locate-fixed')).not.toBeNull()
+  })
+
+  it('播放中在左侧显示动态柱状图标，暂停后恢复定位图标且按钮尺寸不变', () => {
+    act(() => {
+      usePlayerStore.setState({ currentSong: SONG, isPlaying: true })
+    })
+    const onClick = vi.fn()
+    const { rerender } = render(<NowPlayingButton onClick={onClick} />)
+    const playingBtn = screen.getByRole('button', { name: '正在播放' })
+    const icon = playingBtn.querySelector('[data-now-playing-icon="true"]')
+    expect(icon).not.toBeNull()
+    expect(playingBtn.firstElementChild).toBe(icon)
+    expect(icon?.querySelectorAll('.eq-bar')).toHaveLength(3)
+    expect(icon?.querySelector('.lucide-locate-fixed')).toBeNull()
+    expect(playingBtn.querySelectorAll('.eq-bar')).toHaveLength(3)
+    const playingClass = playingBtn.className
+
+    act(() => {
+      usePlayerStore.setState({ isPlaying: false })
+    })
+    rerender(<NowPlayingButton onClick={onClick} />)
+    const pausedBtn = screen.getByRole('button', { name: '正在播放' })
+    expect(pausedBtn.className).toBe(playingClass)
+    expect(pausedBtn.querySelectorAll('.eq-bar')).toHaveLength(0)
+    expect(
+      pausedBtn.querySelector('[data-now-playing-icon="true"] .lucide-locate-fixed')
+    ).not.toBeNull()
+  })
+
+  it('compact 仅图标模式按播放态只切换左侧图标并保持固定尺寸', () => {
+    act(() => {
+      usePlayerStore.setState({ currentSong: SONG, isPlaying: true })
+    })
+    const { rerender } = render(<NowPlayingButton onClick={vi.fn()} compact />)
+    const playingBtn = screen.getByRole('button', { name: '正在播放' })
+    expect(playingBtn.className).toContain('w-9 h-9')
+    expect(playingBtn.textContent).toBe('')
+    const icon = playingBtn.querySelector('[data-now-playing-icon="true"]')
+    expect(icon?.querySelectorAll('.eq-bar')).toHaveLength(3)
+    expect(playingBtn.querySelector('.lucide-locate-fixed')).toBeNull()
+    const playingClass = playingBtn.className
+
+    act(() => {
+      usePlayerStore.setState({ isPlaying: false })
+    })
+    rerender(<NowPlayingButton onClick={vi.fn()} compact />)
+    const pausedBtn = screen.getByRole('button', { name: '正在播放' })
+    expect(pausedBtn.className).toBe(playingClass)
+    expect(pausedBtn.querySelectorAll('.eq-bar')).toHaveLength(0)
+    expect(pausedBtn.querySelector('.lucide-locate-fixed')).not.toBeNull()
   })
 
   it('平面主题下按钮底色跟随底边栏的专辑色深度', () => {
