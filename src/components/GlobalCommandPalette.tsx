@@ -34,6 +34,8 @@ const MAX_PLAYLISTS = 5
 export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPaletteProps) {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const [playlistsLoadFailed, setPlaylistsLoadFailed] = useState(false)
+  const [playlistsRetryToken, setPlaylistsRetryToken] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -57,10 +59,20 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
   }, [open])
 
   useEffect(() => {
-    // 歌单已成功加载过（含空列表）时直接复用 store；首次失败/缓存清理后在下一次打开或当前打开状态自动拉取
-    if (!open || playlistsLoaded) return
-    void fetchPlaylists()
-  }, [fetchPlaylists, open, playlistsLoaded])
+    // 歌单已成功加载过（含空列表）时直接复用 store；首次失败/缓存清理后在下一次打开或重试时拉取
+    if (!open || playlistsLoaded) {
+      if (playlistsLoaded) setPlaylistsLoadFailed(false)
+      return
+    }
+    let cancelled = false
+    setPlaylistsLoadFailed(false)
+    void fetchPlaylists().then(() => {
+      if (!cancelled && !usePlaylistStore.getState().hasLoaded) setPlaylistsLoadFailed(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [fetchPlaylists, open, playlistsLoaded, playlistsRetryToken])
 
   const visibleSongs = useMemo(
     () => songs.filter((song) => !hiddenPaths.has(song.path)),
@@ -268,6 +280,22 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
             Esc
           </kbd>
         </div>
+
+        {playlistsLoadFailed && (
+          <div
+            role="status"
+            className="mx-4 mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-[12px] text-amber-200"
+          >
+            <span>歌单加载失败，搜索结果可能缺少歌单</span>
+            <button
+              type="button"
+              onClick={() => setPlaylistsRetryToken((n) => n + 1)}
+              className="m3-state flex-shrink-0 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-white/[0.14]"
+            >
+              重试加载歌单
+            </button>
+          </div>
+        )}
 
         <div
           ref={listRef}

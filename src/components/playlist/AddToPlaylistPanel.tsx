@@ -62,11 +62,26 @@ export default function AddToPlaylistPanel({
   const [newName, setNewName] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  // 新建歌单成功后若加歌失败，保留该歌单，重试只补加歌曲，避免重复创建同名歌单
+  const [createdPlaylist, setCreatedPlaylist] = useState<PlaylistSummary | null>(null)
 
   useEffect(() => {
-    // 已成功加载过（含空列表）时直接复用 store，避免每次打开面板都重复请求；首次失败保持未加载，重开时重试
-    if (!hasLoaded) void fetchPlaylists()
-  }, [fetchPlaylists, hasLoaded])
+    // 已成功加载过（含空列表）时直接复用 store；首次失败保持未加载并展示失败态，重试/重开再请求
+    if (hasLoaded) {
+      setLoadFailed(false)
+      return
+    }
+    let cancelled = false
+    setLoadFailed(false)
+    void fetchPlaylists().then(() => {
+      if (!cancelled && !usePlaylistStore.getState().hasLoaded) setLoadFailed(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [fetchPlaylists, hasLoaded, loadAttempt])
 
   useEffect(() => {
     if (initialCreating) setCreating(true)
@@ -103,20 +118,32 @@ export default function AddToPlaylistPanel({
     setSubmitting(true)
     setError(null)
     try {
-      const alreadyLiked = paths.filter((path) => likedPaths.has(path)).length
-      const added = paths.length - alreadyLiked
-      if (added === 0) {
+      const targetPaths = paths.filter((path) => !likedPaths.has(path))
+      const alreadyLiked = paths.length - targetPaths.length
+      if (targetPaths.length === 0) {
         toast('这些歌曲已在「我喜欢」中', { duration: 1800 })
+        onClose()
+        return
+      }
+      // 与批量喜欢同一套接口；静默调用避免通用批量提示覆盖「加入我喜欢」的专属文案
+      await batchToggleLike(targetPaths, true, { silent: true })
+      // batchToggleLike 部分失败时会刷新 likedPaths 而不抛错，必须按最终喜欢状态判断实际结果
+      const finalLiked = useLibraryStore.getState().likedPaths
+      const added = targetPaths.filter((path) => finalLiked.has(path)).length
+      const failed = targetPaths.length - added
+      if (failed > 0) {
+        setError(
+          added > 0
+            ? `已添加 ${added} 首到「我喜欢」，${failed} 首添加失败，请重试`
+            : '添加到「我喜欢」失败，请重试'
+        )
+        setSubmitting(false)
+        return
+      }
+      if (alreadyLiked > 0) {
+        toast.success(`已添加 ${added} 首到「我喜欢」，${alreadyLiked} 首已喜欢`)
       } else {
-        // 与批量喜欢同一套接口；静默调用避免通用批量提示覆盖「加入我喜欢」的专属文案
-        await batchToggleLike(paths, true, { silent: true })
-        if (alreadyLiked > 0) {
-          toast.success(`已添加 ${added} 首到「我喜欢」，${alreadyLiked} 首已喜欢`)
-        } else {
-          toast.success(
-            paths.length > 1 ? `已将 ${paths.length} 首添加到「我喜欢」` : '已添加到「我喜欢」'
-          )
-        }
+        toast.success(paths.length > 1 ? `已将 ${added} 首添加到「我喜欢」` : '已添加到「我喜欢」')
       }
       onClose()
     } catch (err) {
@@ -131,17 +158,29 @@ export default function AddToPlaylistPanel({
     if (!name || submitting) return
     setSubmitting(true)
     setError(null)
+    let target = createdPlaylist
+    let createdNow = false
     try {
-      const created = await createPlaylist(name)
-      const added = await addSongsToPlaylist(created.id, paths)
+      if (!target) {
+        target = await createPlaylist(name)
+        createdNow = true
+        setCreatedPlaylist(target)
+      }
+      const added = await addSongsToPlaylist(target.id, paths)
       toast.success(
-        paths.length > 1
-          ? `已新建歌单「${name}」并添加 ${added} 首`
-          : `已新建歌单「${name}」并添加歌曲`
+        createdNow
+          ? paths.length > 1
+            ? `已新建歌单「${target.name}」并添加 ${added} 首`
+            : `已新建歌单「${target.name}」并添加歌曲`
+          : paths.length > 1
+            ? `已将 ${added} 首添加到歌单「${target.name}」`
+            : `已添加到歌单「${target.name}」`
       )
+      setCreatedPlaylist(null)
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : '创建失败')
+      const detail = err instanceof Error ? err.message : '创建失败'
+      setError(target ? `歌单「${target.name}」已创建，${detail}` : detail)
       setSubmitting(false)
     }
   }
@@ -155,6 +194,7 @@ export default function AddToPlaylistPanel({
           type="text"
           maxLength={60}
           value={newName}
+          disabled={submitting || createdPlaylist !== null}
           onChange={(e) => {
             setNewName(e.target.value)
             setError(null)
@@ -170,6 +210,8 @@ export default function AddToPlaylistPanel({
             onClick={() => {
               setCreating(false)
               setError(null)
+              setNewName('')
+              setCreatedPlaylist(null)
             }}
             disabled={submitting}
             className="m3-state px-4 h-9 rounded-full text-[13px] font-medium text-zinc-300 hover:text-white"
@@ -182,7 +224,7 @@ export default function AddToPlaylistPanel({
             className="m3-state px-4 h-9 rounded-full text-[13px] font-semibold active:scale-[0.98]"
             style={{ backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }}
           >
-            {submitting ? '处理中...' : '新建并添加'}
+            {submitting ? '处理中...' : createdPlaylist ? '重试添加' : '新建并添加'}
           </button>
         </div>
       </form>
@@ -231,7 +273,22 @@ export default function AddToPlaylistPanel({
         ))}
         {playlists.length === 0 && (
           <div className="py-6 text-center text-[12px] text-zinc-500">
-            {isLoading ? '加载中...' : '还没有歌单，先新建一个吧'}
+            {isLoading || (!hasLoaded && !loadFailed) ? (
+              '加载中...'
+            ) : loadFailed ? (
+              <div className="space-y-2">
+                <p className="text-red-400">加载歌单失败</p>
+                <button
+                  type="button"
+                  onClick={() => setLoadAttempt((n) => n + 1)}
+                  className="m3-state inline-flex h-7 items-center justify-center rounded-full bg-white/[0.06] px-3 text-[12px] font-medium text-zinc-200 hover:text-white"
+                >
+                  重试加载歌单
+                </button>
+              </div>
+            ) : (
+              '还没有歌单，先新建一个吧'
+            )}
           </div>
         )}
       </div>
