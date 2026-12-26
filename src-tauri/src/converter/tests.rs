@@ -177,9 +177,9 @@ fn resolves_configured_executable() {
 async fn finds_existing_output_case_insensitively() {
     let tmp = tempfile::TempDir::new().unwrap();
     fs::write(tmp.path().join("Song.FLAC"), b"fLaC").unwrap();
-    let found = find_existing_output(tmp.path(), "song", None).await;
+    let found = find_existing_output(tmp.path(), "song", None, None).await;
     assert!(found.is_some());
-    assert!(find_existing_output(tmp.path(), "other", None)
+    assert!(find_existing_output(tmp.path(), "other", None, None)
         .await
         .is_none());
 }
@@ -193,13 +193,13 @@ async fn find_existing_output_skips_empty_and_partial_files() {
     fs::write(tmp.path().join("other.mp3.part"), b"half").unwrap();
 
     assert!(
-        find_existing_output(tmp.path(), "song", None)
+        find_existing_output(tmp.path(), "song", None, None)
             .await
             .is_none(),
         "空文件不得当作有效缓存"
     );
     assert!(
-        find_existing_output(tmp.path(), "other", None)
+        find_existing_output(tmp.path(), "other", None, None)
             .await
             .is_none(),
         "半成品 .part 文件不得当作有效缓存"
@@ -240,7 +240,7 @@ async fn find_existing_output_rejects_corrupt_nonempty_cache_and_removes_it() {
     // 非空的旧损坏缓存（文件头不是 fLaC）
     fs::write(&corrupt, b"corrupted-cache").unwrap();
     assert!(
-        find_existing_output(tmp.path(), "song", None)
+        find_existing_output(tmp.path(), "song", None, None)
             .await
             .is_none(),
         "非空但文件头损坏的缓存不得命中"
@@ -250,7 +250,7 @@ async fn find_existing_output_rejects_corrupt_nonempty_cache_and_removes_it() {
     let valid = tmp.path().join("good.mp3");
     fs::write(&valid, b"ID3\x04\0\0\0\0\0\0").unwrap();
     assert_eq!(
-        find_existing_output(tmp.path(), "good", None).await,
+        find_existing_output(tmp.path(), "good", None, None).await,
         Some(valid)
     );
 }
@@ -262,7 +262,7 @@ async fn find_existing_output_matches_expected_extension_only() {
     fs::write(&stale, b"ID3tag").unwrap();
 
     assert!(
-        find_existing_output(tmp.path(), "song", Some("flac"))
+        find_existing_output(tmp.path(), "song", Some("flac"), None)
             .await
             .is_none(),
         "期望 FLAC 时旧 MP3 不得命中"
@@ -272,7 +272,7 @@ async fn find_existing_output_matches_expected_extension_only() {
     let flac = tmp.path().join("song.flac");
     fs::write(&flac, b"fLaC").unwrap();
     assert_eq!(
-        find_existing_output(tmp.path(), "song", Some("flac")).await,
+        find_existing_output(tmp.path(), "song", Some("flac"), None).await,
         Some(flac)
     );
 }
@@ -1040,7 +1040,10 @@ async fn switching_um_tool_does_not_reuse_old_playback_cache() {
     assert!(second.ends_with("song.mp3"));
     assert_eq!(fs::read(&second).unwrap(), b"ID3tag");
     assert_ne!(second.parent().unwrap(), old_dir.as_path());
-    assert!(first.is_file(), "旧缓存不被命中，留待播放缓存过期清理");
+    assert!(
+        !old_dir.exists(),
+        "新 profile 缓存成功后应回收同一源旧 playback profile 目录"
+    );
 }
 
 #[tokio::test]
@@ -1225,4 +1228,247 @@ async fn ffmpeg_converts_wma_to_flac() {
     run_ffmpeg(&ffmpeg, &input, &output).await.unwrap();
     let data = fs::read(&output).unwrap();
     assert_eq!(&data[..4], b"fLaC");
+}
+
+#[tokio::test]
+async fn manifest_restricts_hit_to_recorded_output_names() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    fs::write(tmp.path().join("song.mp3"), b"ID3stale").unwrap();
+    let manifest = CacheManifest {
+        schema_version: CACHE_SCHEMA_VERSION.to_string(),
+        kind: MANIFEST_KIND_BATCH_UM.to_string(),
+        source_path: "/music/song.ncm".to_string(),
+        source_identity: "source".to_string(),
+        profile_key: "profile".to_string(),
+        outputs: vec!["song.flac".to_string()],
+    };
+    assert!(
+        find_existing_output(tmp.path(), "song", None, Some(&manifest))
+            .await
+            .is_none(),
+        "manifest 记录不存在且未列入的旧 MP3 不应命中"
+    );
+    fs::write(tmp.path().join("song.flac"), b"fLaC").unwrap();
+    let found = find_existing_output(tmp.path(), "song", None, Some(&manifest))
+        .await
+        .unwrap();
+    assert!(found.ends_with("song.flac"));
+}
+
+#[test]
+fn cleanup_old_cache_removes_expired_files_and_empty_dirs() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().join("playback_cache");
+    let old_dir = root.join("olddir");
+    fs::create_dir_all(&old_dir).unwrap();
+    let expired = old_dir.join("song.flac");
+    fs::write(&expired, b"fLaC").unwrap();
+    let file = fs::File::options().write(true).open(&expired).unwrap();
+    file.set_times(
+        fs::FileTimes::new().set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)),
+    )
+    .unwrap();
+    let fresh_empty_dir = root.join("freshemptydir");
+    fs::create_dir_all(&fresh_empty_dir).unwrap();
+    let fresh_dir = root.join("freshdir");
+    fs::create_dir_all(&fresh_dir).unwrap();
+    fs::write(fresh_dir.join("fresh.flac"), b"fLaC").unwrap();
+
+    let removed = cleanup_old_cache(&root, Duration::from_secs(60));
+    assert_eq!(removed, 1);
+    assert!(!expired.exists());
+    assert!(!old_dir.exists(), "过期文件删完后空目录应被回收");
+    assert!(
+        fresh_empty_dir.exists(),
+        "刚创建的空缓存目录不得在并发解密窗口被误删"
+    );
+    assert!(fresh_dir.join("fresh.flac").is_file());
+}
+
+#[derive(Clone)]
+struct NoopScanEmitter;
+
+impl crate::scanner::ScanEmitter for NoopScanEmitter {
+    fn emit_progress(&self, _payload: serde_json::Value) {}
+    fn emit_scan_complete(&self, _summary: crate::scanner::ScanSummary) {}
+    fn emit_scan_error(&self, _message: String) {}
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn switching_tool_cleans_db_referenced_old_output_and_leaves_one_library_item() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let music = tmp.path().join("music");
+    fs::create_dir_all(&music).unwrap();
+    let db = Database::new_test(&tmp.path().join("test.db"))
+        .await
+        .unwrap();
+    db.set_setting("music_folder", music.to_str().unwrap())
+        .await
+        .unwrap();
+
+    let tool_v1 = write_fake_tool(
+        &tmp.path().join("fake-um-v1"),
+        b"#!/bin/sh\nout=\"$2\"; input=\"$3\"; base=$(basename \"$input\"); stem=\"${base%.*}\"; printf 'ID3tag' > \"$out/$stem.mp3\"\n",
+    );
+    let tool_v2 = write_fake_tool(
+        &tmp.path().join("fake-um-v2"),
+        b"#!/bin/sh\nout=\"$2\"; input=\"$3\"; base=$(basename \"$input\"); stem=\"${base%.*}\"; printf 'fLaC-v2' > \"$out/$stem.flac\"\n",
+    );
+    let input = music.join("song.ncm");
+    fs::write(&input, b"encrypted").unwrap();
+    db.upsert_songs(&[test_song("source-song", &input)])
+        .await
+        .unwrap();
+
+    db.set_setting("um_cli_path", tool_v1.to_str().unwrap())
+        .await
+        .unwrap();
+    let first = convert_targets(&db, ConvertKind::Encrypted, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(first.converted, 1);
+    let old_outputs = collect_output_files(music.join(OUTPUT_DIR_NAME));
+    assert_eq!(old_outputs.len(), 1);
+    assert!(old_outputs[0].ends_with("song.mp3"));
+    let old_output = old_outputs[0].clone();
+    let old_dir = old_output.parent().unwrap().to_path_buf();
+    let out_dir_str = music.join(OUTPUT_DIR_NAME).to_string_lossy().to_string();
+    let manifest = read_cache_manifest(&old_dir).expect("转换成功后应写入 manifest");
+    assert_eq!(manifest.outputs, vec!["song.mp3".to_string()]);
+
+    // 模拟 run_conversion 转换后自动扫描入库：旧 MP3 产物进入曲库
+    crate::scanner::scan_and_persist(
+        &db,
+        &out_dir_str,
+        crate::scanner::CleanupScope::Folder,
+        &NoopScanEmitter,
+    )
+    .await
+    .unwrap();
+    let db_paths = db.get_all_song_paths().await.unwrap();
+    assert!(
+        db_paths.contains(&old_output.to_string_lossy().to_string()),
+        "首次转换产物应模拟入库"
+    );
+
+    // 换工具：新 profile 产出 FLAC，旧 MP3 已入库也应被替换清理
+    db.set_setting("um_cli_path", tool_v2.to_str().unwrap())
+        .await
+        .unwrap();
+    let second = convert_targets(&db, ConvertKind::Encrypted, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(second.converted, 1);
+    assert!(!old_output.exists(), "已入库的旧 profile 产物应被清理");
+    assert!(!old_dir.exists(), "旧身份目录应被删除");
+    let db_paths_after_gc = db.get_all_song_paths().await.unwrap();
+    assert!(
+        !db_paths_after_gc.contains(&old_output.to_string_lossy().to_string()),
+        "旧产物的 DB 记录应随 GC 清理"
+    );
+
+    // 模拟 run_conversion 二次扫描：曲库只剩新 FLAC 与源文件，不留双份
+    crate::scanner::scan_and_persist(
+        &db,
+        &out_dir_str,
+        crate::scanner::CleanupScope::Folder,
+        &NoopScanEmitter,
+    )
+    .await
+    .unwrap();
+    let final_outputs = collect_output_files(music.join(OUTPUT_DIR_NAME));
+    assert_eq!(final_outputs.len(), 1);
+    assert!(final_outputs[0].ends_with("song.flac"));
+    let final_paths = db.get_all_song_paths().await.unwrap();
+    assert!(final_paths.contains(&input.to_string_lossy().to_string()));
+    assert!(final_paths.contains(&final_outputs[0].to_string_lossy().to_string()));
+    assert!(!final_paths.contains(&old_output.to_string_lossy().to_string()));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn playback_falls_back_to_cached_output_when_um_becomes_unavailable() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let db = Database::new_test(&tmp.path().join("test.db"))
+        .await
+        .unwrap();
+    let tool = write_fake_tool(
+        &tmp.path().join("fake-um"),
+        b"#!/bin/sh\nout=\"$2\"; input=\"$3\"; base=$(basename \"$input\"); stem=\"${base%.*}\"; printf 'fLaC' > \"$out/$stem.flac\"\n",
+    );
+    db.set_setting("um_cli_path", tool.to_str().unwrap())
+        .await
+        .unwrap();
+    let input = tmp.path().join("song.qmcflac");
+    fs::write(&input, b"encrypted").unwrap();
+    let cache = tmp.path().join("playback_cache");
+
+    let first = prepare_playback_path_in(&db, &input, &cache).await.unwrap();
+    assert!(first.is_file());
+
+    fs::remove_file(&tool).unwrap();
+    let second = prepare_playback_path_in(&db, &input, &cache).await.unwrap();
+    assert_eq!(second, first, "um 暂时不可用时旧缓存仍可播放");
+}
+
+#[tokio::test]
+async fn conversion_gc_cleans_manifest_orphan_even_when_other_tool_missing() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let music = tmp.path().join("music");
+    let out_dir = music.join(OUTPUT_DIR_NAME);
+    fs::create_dir_all(&out_dir).unwrap();
+    let db = Database::new_test(&tmp.path().join("test.db"))
+        .await
+        .unwrap();
+    db.set_setting("music_folder", music.to_str().unwrap())
+        .await
+        .unwrap();
+    db.set_setting(
+        "um_cli_path",
+        tmp.path().join("no-such-um").to_str().unwrap(),
+    )
+    .await
+    .unwrap();
+    let ffmpeg_tool = write_fake_tool(&tmp.path().join("fake-ffmpeg"), "#!/bin/sh\n");
+    db.set_setting("ffmpeg_path", ffmpeg_tool.to_str().unwrap())
+        .await
+        .unwrap();
+    // 存在加密源但 um 不可用（required profile 缺失）
+    fs::write(music.join("song.ncm"), b"encrypted").unwrap();
+
+    let orphan_dir = out_dir.join("00000000000000bb");
+    fs::create_dir_all(&orphan_dir).unwrap();
+    fs::write(orphan_dir.join("old.flac"), b"fLaC").unwrap();
+    let manifest = CacheManifest {
+        schema_version: CACHE_SCHEMA_VERSION.to_string(),
+        kind: MANIFEST_KIND_BATCH_FFMPEG.to_string(),
+        source_path: tmp.path().join("missing.wma").to_string_lossy().to_string(),
+        source_identity: "missing".to_string(),
+        profile_key: "old-ffmpeg-profile".to_string(),
+        outputs: vec!["old.flac".to_string()],
+    };
+    fs::write(
+        orphan_dir.join(CACHE_MANIFEST_FILE),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+
+    let legacy_dir = out_dir.join("00000000000000cc");
+    fs::create_dir_all(&legacy_dir).unwrap();
+    fs::write(legacy_dir.join("legacy.flac"), b"fLaC").unwrap();
+
+    let report = cleanup_orphan_converted_outputs(&db, music.to_str().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(report.removed_files, 1);
+    assert_eq!(report.removed_dirs, 1);
+    assert!(
+        !orphan_dir.exists(),
+        "可归类的 ffmpeg manifest 目录应照常清理"
+    );
+    assert!(
+        legacy_dir.join("legacy.flac").is_file(),
+        "无法归类的旧目录在 um 缺失时仍保守保留"
+    );
 }
