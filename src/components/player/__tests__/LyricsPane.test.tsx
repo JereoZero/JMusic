@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render } from '../../../test/utils'
 import LyricsPane from '../LyricsPane'
 import { parseLrc } from '../../../utils/lyricsParser'
+import { IS_PRO_EDITION } from '../../../config/edition'
 
 const lines = Array.from({ length: 20 }, (_, i) => ({
   time: i * 1000,
@@ -83,7 +84,7 @@ describe('LyricsPane 浏览焦点行（样式 2/3/4）', () => {
     expect(heroRow('.lyrics-fx-hero-line')?.dataset.lineIndex).toBe('12')
   })
 
-  it('样式 4（wild）：hero 跟随 focusLineIndex', () => {
+  it.runIf(IS_PRO_EDITION)('样式 4（wild）：hero 跟随 focusLineIndex', () => {
     const { rerender } = render(
       // @ts-expect-error refs 类型在 jsdom 下为 null 即可
       <LyricsPane {...baseProps({ variant: 'wild', focusLineIndex: 0 })} />
@@ -151,11 +152,14 @@ describe('LyricsPane 歌词不被鼠标位置隐藏（#257）', () => {
 })
 
 describe('LyricsPane 翻译行渲染（#199）', () => {
-  it('五种布局都在主歌词行下方渲染 translation', () => {
+  it('各构建支持的所有布局都在主歌词行下方渲染 translation', () => {
     const translatedLines = lines.map((line, index) =>
       index === 0 ? { ...line, translation: '翻译第一句' } : line
     )
-    for (const variant of ['normal', 'classic', 'windows', 'flat-fx', 'wild'] as const) {
+    const variants = IS_PRO_EDITION
+      ? (['normal', 'classic', 'windows', 'flat-fx', 'wild'] as const)
+      : (['normal', 'classic', 'windows', 'flat-fx'] as const)
+    for (const variant of variants) {
       const { unmount } = render(
         // @ts-expect-error refs 类型在 jsdom 下为 null 即可
         <LyricsPane
@@ -188,7 +192,7 @@ describe('LyricsPane 翻译行渲染（#199）', () => {
 })
 
 describe('LyricsPane 长歌词渲染范围（S3-13）', () => {
-  it('样式 2/3/4 对 150 行长歌词仍全量渲染：手滚全曲与远处行成为 hero 均可达', () => {
+  it('样式 2/3/4（当前构建支持的部分）对 150 行长歌词仍全量渲染', () => {
     const longLines = Array.from({ length: 150 }, (_, i) => ({
       time: i * 1000,
       text: `第 ${i + 1} 句长歌词`,
@@ -198,7 +202,10 @@ describe('LyricsPane 长歌词渲染范围（S3-13）', () => {
       'flat-fx': '.lyrics-fx-hero-line',
       wild: '.lyrics-wild-hero-line',
     }
-    for (const variant of ['windows', 'flat-fx', 'wild'] as const) {
+    const variants = IS_PRO_EDITION
+      ? (['windows', 'flat-fx', 'wild'] as const)
+      : (['windows', 'flat-fx'] as const)
+    for (const variant of variants) {
       const { unmount } = render(
         // @ts-expect-error refs 类型在 jsdom 下为 null 即可
         <LyricsPane
@@ -221,19 +228,6 @@ describe('LyricsPane 长歌词渲染范围（S3-13）', () => {
       // @ts-expect-error refs 类型在 jsdom 下为 null 即可
       <LyricsPane
         {...baseProps({
-          variant: 'wild',
-          lyricLines: longLines,
-          lineIndex: 0,
-          focusLineIndex: 120,
-        })}
-      />
-    )
-    expect(document.querySelectorAll('[data-line-index]')).toHaveLength(150)
-    expect(heroRow('.lyrics-wild-hero-line')?.dataset.lineIndex).toBe('120')
-    rerender(
-      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
-      <LyricsPane
-        {...baseProps({
           variant: 'windows',
           lyricLines: longLines,
           lineIndex: 0,
@@ -243,6 +237,40 @@ describe('LyricsPane 长歌词渲染范围（S3-13）', () => {
     )
     expect(document.querySelectorAll('[data-line-index]')).toHaveLength(150)
     expect(heroRow('.lyrics-style2-hero-line')?.dataset.lineIndex).toBe('120')
+    rerender(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'flat-fx',
+          lyricLines: longLines,
+          lineIndex: 0,
+          focusLineIndex: 120,
+        })}
+      />
+    )
+    expect(document.querySelectorAll('[data-line-index]')).toHaveLength(150)
+    expect(heroRow('.lyrics-fx-hero-line')?.dataset.lineIndex).toBe('120')
+    unmount()
+  })
+
+  it.runIf(IS_PRO_EDITION)('样式 4 对 150 行长歌词全量渲染，远处行成为 hero 仍可达', () => {
+    const longLines = Array.from({ length: 150 }, (_, i) => ({
+      time: i * 1000,
+      text: `第 ${i + 1} 句长歌词`,
+    }))
+    const { unmount } = render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'wild',
+          lyricLines: longLines,
+          lineIndex: 0,
+          focusLineIndex: 120,
+        })}
+      />
+    )
+    expect(document.querySelectorAll('[data-line-index]')).toHaveLength(150)
+    expect(heroRow('.lyrics-wild-hero-line')?.dataset.lineIndex).toBe('120')
     unmount()
   })
 })
@@ -260,8 +288,11 @@ describe('LyricsPane 四套沉浸布局翻译行窄窗/超长文本策略（S3-0
         : line
   )
 
-  it('四套沉浸布局在 360px 窄窗口：翻译行应用断词类、主行截断 3 行、上下文截断 2 行并保留 title 全文', () => {
-    for (const variant of ['classic', 'windows', 'flat-fx', 'wild'] as const) {
+  it('各构建支持的沉浸布局在 360px 窄窗口：翻译行应用断词类、主行截断 3 行、上下文截断 2 行并保留 title 全文', () => {
+    const variants = IS_PRO_EDITION
+      ? (['classic', 'windows', 'flat-fx', 'wild'] as const)
+      : (['classic', 'windows', 'flat-fx'] as const)
+    for (const variant of variants) {
       const { unmount } = render(
         // @ts-expect-error refs 类型在 jsdom 下为 null 即可
         <LyricsPane

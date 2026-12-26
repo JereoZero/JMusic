@@ -1,0 +1,8 @@
+export type AppEdition = 'standard' | 'pro'
+
+declare const __APP_EDITION__: AppEdition
+
+/** 当前构建档位：由 Vite/Vitest 在编译期注入（.env.pro → pro，其余默认 standard） */
+export const APP_EDITION: AppEdition = __APP_EDITION__
+
+export const IS_PRO_EDITION = APP_EDITION === 'pro'

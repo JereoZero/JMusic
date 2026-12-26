@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import {
+  isImmersiveLyricsStyle,
   readImmersiveLyricsStyle,
   writeImmersiveLyricsStyle,
   type ImmersiveLyricsStyle,
@@ -47,6 +48,7 @@ export function useLyricsImmersive({ agentStyleRequest, setFontMenu }: UseLyrics
   // 切换放大歌词界面风格：只重渲染对应布局，不动播放状态；选择持久化
   const changeImmersiveStyle = useCallback(
     (style: ImmersiveLyricsStyle) => {
+      if (!isImmersiveLyricsStyle(style)) return
       setFontMenu(null)
       // 已经在沉浸模式下切换样式：新旧沉浸根节点瞬间交接，不播入场淡入
       if (isImmersiveRef.current) setSuppressImmersiveEnter(true)

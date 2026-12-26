@@ -1,4 +1,5 @@
 import { MOD_KEY_LABEL } from '../utils/platform'
+import { IMMERSIVE_STYLE_RANGE_LABEL } from '../utils/lyricsStyle'
 
 /** 「介绍」页内容（模块级常量，避免每次渲染重建） */
 export interface GuideItem {
@@ -36,7 +37,7 @@ export const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       },
       {
         title: '歌词',
-        desc: `点底栏左侧封面或按 ${MOD_KEY_LABEL}L 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–4、调整字号与偏移（每次 0.5 秒，最多 ±5 秒，按歌曲记忆）。`,
+        desc: `点底栏左侧封面或按 ${MOD_KEY_LABEL}L 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 ${IMMERSIVE_STYLE_RANGE_LABEL}、调整字号与偏移（每次 0.5 秒，最多 ±5 秒，按歌曲记忆）。`,
       },
       {
         title: 'mini 模式',
@@ -49,7 +50,7 @@ export const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
     items: [
       {
         title: 'AI 控制',
-        desc: '在「设置 → Agent」开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换页面与详情、控制播放队列、歌词与全屏歌词样式 1–4、mini 与「正在播放列表」，以及对正在播放的单曲喜欢 / 取消喜欢 / 隐藏 / 恢复 / 加入已有歌单；应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放修改设置、删除歌单、直接操作本地歌曲文件或系统命令。',
+        desc: `在「设置 → Agent」开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换页面与详情、控制播放队列、歌词与全屏歌词样式 ${IMMERSIVE_STYLE_RANGE_LABEL}、mini 与「正在播放列表」，以及对正在播放的单曲喜欢 / 取消喜欢 / 隐藏 / 恢复 / 加入已有歌单；应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放修改设置、删除歌单、直接操作本地歌曲文件或系统命令。`,
       },
       {
         title: '主题色随专辑变',

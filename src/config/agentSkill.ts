@@ -5,7 +5,13 @@
  * 任何删除歌单 / 本地文件、写入 / 文件 / 代码访问或白名单外命令都会被程序拒绝。
  * 命令实现见 `src-tauri/src/agent_control.rs` 与 `src/agent/agentController.ts`。
  */
+import { IS_PRO_EDITION } from './edition'
+import { IMMERSIVE_STYLE_RANGE_LABEL } from '../utils/lyricsStyle'
+
 export const AGENT_SKILL_TITLE = 'JlocalMusic Agent 控制 Skill'
+
+const LYRICS_STYLE_SLASH_LIST = IS_PRO_EDITION ? '1 / 2 / 3 / 4' : '1 / 2 / 3'
+const LYRICS_STYLE_CLI_CHOICES = IS_PRO_EDITION ? '<1|2|3|4>' : '<1|2|3>'
 
 const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 
@@ -21,7 +27,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 
 ## 界面命名（必须遵守）
 - **歌词界面**：普通歌词页（左侧大封面 + 右侧滚动歌词，仍保留侧栏和底栏）；由 \`lyrics open\` / \`lyrics close\` 打开 / 关闭。不要把它叫作“全屏歌词界面”“正常界面”或“普通模式”。
-- **全屏歌词界面**：覆盖整个窗口的沉浸歌词层，分样式 1 / 2 / 3 / 4；由 \`lyrics style <1|2|3|4>\` 打开 / 切换。
+- **全屏歌词界面**：覆盖整个窗口的沉浸歌词层，分样式 ${LYRICS_STYLE_SLASH_LIST}；由 \`lyrics style ${LYRICS_STYLE_CLI_CHOICES}\` 打开 / 切换。
 - **主界面**：带侧栏和底栏的歌曲列表 / 专辑 / 歌手 / 歌单 / 设置等页面。
 - 回复时使用准确名称并保持简短，例如：
   - \`lyrics open\` 成功（普通模式）→「歌词界面已打开」
@@ -31,7 +37,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 
 ## 软件功能速览（仅用于回答功能问题）
 - 当前是 1.8 版本：侧栏主页面为「喜欢 / 歌单 / 本地 / 专辑 / 历史 / 隐藏」，底部为「设置」；「专辑」页内含「专辑 / 歌手」切换；mini 模式专辑下方可打开「正在播放列表」或三行歌词。Agent 能力仍以本 Skill 与 \`jlocal-cli help\` 列出的白名单为准；未列出的功能不要声称可以通过 CLI 操作。
-- 用户询问软件本身能做什么时，可简要说明播放、歌单（界面支持按住卡片拖动排序）、歌词页面 / 全屏歌词样式 1–4、mini 模式、主题与歌曲管理等界面能力；需要完整清单时建议用户在「设置 → 通用 → 歌曲管理 → 初次使用」复制「了解软件功能」提示词给普通 AI。
+- 用户询问软件本身能做什么时，可简要说明播放、歌单（界面支持按住卡片拖动排序）、歌词页面 / 全屏歌词样式 ${IMMERSIVE_STYLE_RANGE_LABEL}、mini 模式、主题与歌曲管理等界面能力；需要完整清单时建议用户在「设置 → 通用 → 歌曲管理 → 初次使用」复制「了解软件功能」提示词给普通 AI。
 
 ## 调用方式
 1. 先运行 \`jlocal-cli help\` 确认命令可用；**首次调用必须使用上方给出的完整路径**（下面的命令示例已自动写成完整路径，直接照抄即可）。
@@ -94,7 +100,7 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 
 界面模式：
 - \`jlocal-cli lyrics open\` / \`jlocal-cli lyrics close\`：打开 / 关闭「歌词界面」（普通歌词页，保留侧栏和底栏）；**mini 模式中作用于专辑底部的 mini 歌词且不退出 mini**
-- \`jlocal-cli lyrics style <1|2|3|4>\`：打开「全屏歌词界面」并切到样式 1 / 2 / 3 / 4（覆盖整个窗口；若当前在 mini 会先退出 mini）
+- \`jlocal-cli lyrics style ${LYRICS_STYLE_CLI_CHOICES}\`：打开「全屏歌词界面」并切到样式 ${LYRICS_STYLE_SLASH_LIST}（覆盖整个窗口；若当前在 mini 会先退出 mini）
 - \`jlocal-cli mini enter\` / \`jlocal-cli mini exit\`：进入 / 退出 mini 模式
 - \`jlocal-cli mini lyrics on\` / \`jlocal-cli mini lyrics off\`：打开 / 关闭 mini 模式专辑底部的三行歌词；\`on\` 时若尚未进入 mini 会自动进入 mini，全程不打开全屏歌词界面
   - 用户要求「mini 模式看歌词 / 打开 mini 歌词」时，执行 \`jlocal-cli mini lyrics on\`；用户说「进入 mini 并打开歌词」时，先 \`mini enter\` 再 \`mini lyrics on\`（或直接 \`mini lyrics on\`）

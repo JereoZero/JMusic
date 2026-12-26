@@ -2,13 +2,8 @@ import type { CSSProperties } from 'react'
 import { colord } from 'colord'
 import { ensureReadableAccent } from '../../config/themes'
 import { cn } from '../../utils/cn'
-import type { LyricsFlatImmersiveProps } from './LyricsFlatImmersive'
+import type { LyricsWildImmersiveProps } from '../../editions/lyricsWildTypes'
 import LyricsDockControls from './lyrics/LyricsDockControls'
-
-export interface LyricsWildImmersiveProps extends LyricsFlatImmersiveProps {
-  /** 当前句对应的狂野版面编号：驱动背景色块构图随歌词变化 */
-  variantKey?: string
-}
 
 /**
  * 沉浸歌词 · 样式4（狂野平面海报）

@@ -13,6 +13,7 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { useUiStore } from '../../stores/uiStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../../stores/playQueueStore'
 import { writeImmersiveLyricsStyle } from '../../utils/lyricsStyle'
+import { IS_PRO_EDITION } from '../../config/edition'
 import type { Song, PlaylistSummary } from '../../types'
 
 const { mockApi } = vi.hoisted(() => ({
@@ -608,6 +609,21 @@ describe('agentController - 歌词与 mini 界面', () => {
     })
     expect(ui.closeLyrics).toHaveBeenCalledTimes(1)
     expect(ui.closeMiniLyrics).toHaveBeenCalledTimes(1)
+    ui.unregister()
+  })
+
+  it('lyrics_style 4 仅 Pro 版接受，标准版拒绝', async () => {
+    const ui = installUiBridge()
+    if (IS_PRO_EDITION) {
+      const styled = okData(await executeAgentCommand({ command: 'lyrics_style', style: 4 }))
+      expect(styled).toMatchObject({ lyrics_style: 4 })
+      expect(ui.setLyricsStyle).toHaveBeenCalledWith(4)
+    } else {
+      expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 4 }))).toBe(
+        'INVALID_ARGUMENT'
+      )
+      expect(ui.setLyricsStyle).not.toHaveBeenCalled()
+    }
     ui.unregister()
   })
 

@@ -1,5 +1,4 @@
 @import './tailwind.css';
-@import './base/fonts.css';
 @import './base/tokens.css';
 @import './base/base.css';
 @import './base/m3.css';
@@ -10,7 +9,6 @@
 @import './lyrics/flat-fx.css';
 @import './lyrics/liquid-glass.css';
 @import './lyrics/style2.css';
-@import './lyrics/style4.css';
 @import './background-theme.css';
 @import './mini-popup.css';
 @import './performance.css';

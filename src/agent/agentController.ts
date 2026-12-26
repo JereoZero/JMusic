@@ -10,7 +10,11 @@ import { muteVolume, toggleVolumeMute, unmuteVolume } from '../utils/volumeMute'
 import type { Song, PlayMode } from '../types'
 import { loadPinyinEngine } from '../utils/pinyinMatch'
 import { searchSongs } from '../utils/searchService'
-import { readImmersiveLyricsStyle, type ImmersiveLyricsStyle } from '../utils/lyricsStyle'
+import {
+  MAX_IMMERSIVE_LYRICS_STYLE_NUMBER,
+  readImmersiveLyricsStyle,
+  type ImmersiveLyricsStyle,
+} from '../utils/lyricsStyle'
 import { getAgentUiHandlers, type AgentUiSnapshot, type AgentViewTarget } from './agentUiBridge'
 import {
   artistKeyOfName,
@@ -999,7 +1003,8 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
     }
 
     case 'lyrics_style': {
-      const style = requireInt(raw.style, 'style', 1, 4) as 1 | 2 | 3 | 4
+      const style = requireInt(raw.style, 'style', 1, MAX_IMMERSIVE_LYRICS_STYLE_NUMBER) as
+        1 | 2 | 3 | 4
       const ui = requireUi()
       ui.setLyricsStyle(style)
       return { lyrics_open: true, mini_lyrics_open: false, mini: false, lyrics_style: style }

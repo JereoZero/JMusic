@@ -4,6 +4,7 @@ import LyricsView from '../LyricsView'
 import { resetLyricsCacheForTests } from '../../utils/lyricsCache'
 import { resetParsedLyricsCacheForTests } from '../../utils/lyricsParser'
 import type { Song } from '../../types'
+import { IS_PRO_EDITION } from '../../config/edition'
 
 const { mockSong, mockSeek, LYRIC_CONTENT } = vi.hoisted(() => ({
   mockSeek: vi.fn(),
@@ -119,7 +120,7 @@ describe('LyricsView 样式 2/3/4 浏览焦点与点击定位', () => {
     await waitFor(() => expect(hero?.dataset.lineIndex).toBe('15'))
   })
 
-  it('样式 4（wild）：点击远处行后 hero 锁定在被点击行', async () => {
+  it.runIf(IS_PRO_EDITION)('样式 4（wild）：点击远处行后 hero 锁定在被点击行', async () => {
     render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'wild', seq: 1 }} />)
     await waitFor(() =>
       expect(document.querySelector('[data-lyrics-style="wild"]')).toBeInTheDocument()
