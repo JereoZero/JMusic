@@ -26,31 +26,97 @@ static PLAYBACK_CACHE_CLEANED: AtomicBool = AtomicBool::new(false);
 /// 面向界面的通用错误：不暴露解密/加密格式细节。
 const UNSUPPORTED_PLAYBACK_ERROR: &str = "无法播放该文件（格式不受支持）";
 
-/// 源文件身份原始标识：完整路径 + 大小 + 修改时间。
-/// 路径、大小或 mtime 任一变化即视为不同源，避免不同文件串用转换缓存。
-pub(super) fn source_identity(input: &Path, meta: &std::fs::Metadata) -> String {
-    let modified_ms = meta
-        .modified()
+/// 缓存布局/产物约定版本；输出规则变化时递增，使旧目录自然成为孤儿。
+const CACHE_SCHEMA_VERSION: &str = "v1";
+
+fn modified_ms(meta: &std::fs::Metadata) -> u128 {
+    meta.modified()
         .ok()
         .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
         .map(|duration| duration.as_millis())
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+/// 源文件身份原始标识：完整路径 + 大小 + 修改时间。
+/// 路径、大小或 mtime 任一变化即视为不同源，避免不同文件串用转换缓存。
+pub(super) fn source_identity(input: &Path, meta: &std::fs::Metadata) -> String {
     format!(
         "{}\u{0}{}\u{0}{}",
         input.to_string_lossy(),
         meta.len(),
-        modified_ms
+        modified_ms(meta)
     )
 }
 
-/// 批次转换输出子目录名：身份键 md5 的前 8 字节（16 hex）。
-/// 同 stem 的不同源落到不同子目录互不命中；同源二次转换仍落到同一目录，保留跳过行为。
-pub(super) fn source_cache_dir_name(input: &Path, meta: &std::fs::Metadata) -> String {
-    let digest = md5_compute(source_identity(input, meta).as_bytes());
+/// 外部工具指纹：解析后的真实路径 + 文件大小 + mtime。
+/// 换配置路径、替换二进制或升级工具都会得到不同指纹，使旧缓存不再命中。
+pub(super) fn tool_fingerprint(tool: &Path) -> Result<String, String> {
+    let canonical = std::fs::canonicalize(tool).map_err(|e| format!("解析工具路径失败: {}", e))?;
+    let meta = std::fs::metadata(&canonical).map_err(|e| format!("读取工具信息失败: {}", e))?;
+    if !meta.is_file() {
+        return Err("工具路径不是文件".to_string());
+    }
+    Ok(format!(
+        "{}\u{0}{}\u{0}{}",
+        canonical.to_string_lossy(),
+        meta.len(),
+        modified_ms(&meta)
+    ))
+}
+
+/// NCM 内置解码播放缓存 profile：输出格式由 NCM 头决定，仅需隔离解码器规则版本。
+pub(super) fn ncm_playback_profile_key() -> String {
+    format!("playback-ncm\u{0}{}", CACHE_SCHEMA_VERSION)
+}
+
+/// 外部 `um` 播放缓存 profile。
+pub(super) fn um_playback_profile_key(tool: &Path) -> Result<String, String> {
+    Ok(format!(
+        "playback-um\u{0}{}\u{0}{}",
+        CACHE_SCHEMA_VERSION,
+        tool_fingerprint(tool)?
+    ))
+}
+
+/// 批量转换缓存 profile：转换器类型 + 已知输出格式 + 工具指纹 + 缓存规则版本。
+pub(super) fn batch_cache_profile_key(kind: ConvertKind, tool: &Path) -> Result<String, String> {
+    let pipeline = match kind {
+        ConvertKind::Encrypted => "batch-um",
+        ConvertKind::Unsupported => "batch-ffmpeg-flac",
+    };
+    Ok(format!(
+        "{}\u{0}{}\u{0}{}",
+        pipeline,
+        CACHE_SCHEMA_VERSION,
+        tool_fingerprint(tool)?
+    ))
+}
+
+fn cache_identity(input: &Path, meta: &std::fs::Metadata, profile_key: &str) -> String {
+    format!("{}\u{0}{}", source_identity(input, meta), profile_key)
+}
+
+/// 批次转换输出子目录名：源身份 + 输出 profile 的 md5 前 8 字节（16 hex）。
+/// 同 stem 的不同源、不同转换工具/输出 profile 落到不同目录互不命中；
+/// 只有源身份与 profile 都相同的二次转换才复用缓存。
+pub(super) fn source_cache_dir_name(
+    input: &Path,
+    meta: &std::fs::Metadata,
+    profile_key: &str,
+) -> String {
+    let digest = md5_compute(cache_identity(input, meta, profile_key).as_bytes());
     digest[..8]
         .iter()
         .map(|byte| format!("{:02x}", byte))
         .collect()
+}
+
+/// 播放解密缓存目录名：源身份 + 输出 profile 的完整 md5。
+fn playback_cache_dir_name(input: &Path, meta: &std::fs::Metadata, profile_key: &str) -> String {
+    format!(
+        "{:x}",
+        md5_compute(cache_identity(input, meta, profile_key).as_bytes())
+    )
 }
 
 /// 播放前准备：加密文件先在底层解密到应用缓存目录，返回可直接交给播放器的路径。
@@ -77,10 +143,32 @@ pub(super) async fn prepare_playback_path_in(
     let metadata = tokio::fs::metadata(input)
         .await
         .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
-    let cache_dir = cache_root.join(format!(
-        "{:x}",
-        md5_compute(source_identity(input, &metadata).as_bytes())
-    ));
+    let ncm = is_ncm_path(input);
+    let um_tool = if ncm {
+        None
+    } else {
+        Some(
+            resolve_tool_from_db(db, ConvertKind::Encrypted)
+                .await?
+                .ok_or_else(|| UNSUPPORTED_PLAYBACK_ERROR.to_string())?,
+        )
+    };
+    let profile_key = if ncm {
+        ncm_playback_profile_key()
+    } else {
+        let Some(tool) = um_tool.as_deref() else {
+            return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
+        };
+        um_playback_profile_key(tool).map_err(|e| {
+            warn!(
+                "Failed to fingerprint um tool for playback {}: {}",
+                display_file_name(input),
+                truncate_error(&e)
+            );
+            UNSUPPORTED_PLAYBACK_ERROR.to_string()
+        })?
+    };
+    let cache_dir = cache_root.join(playback_cache_dir_name(input, &metadata, &profile_key));
     tokio::fs::create_dir_all(&cache_dir)
         .await
         .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
@@ -92,17 +180,17 @@ pub(super) async fn prepare_playback_path_in(
         .and_then(|name| name.to_str())
         .unwrap_or("audio");
 
-    if let Some(existing) = find_existing_output(&cache_dir, stem).await {
+    if let Some(existing) = find_existing_output(&cache_dir, stem, None).await {
         return Ok(existing);
     }
 
     let _guard = PLAYBACK_DECRYPT_LOCK.lock().await;
     // 等锁期间可能已有同一首歌完成解密
-    if let Some(existing) = find_existing_output(&cache_dir, stem).await {
+    if let Some(existing) = find_existing_output(&cache_dir, stem, None).await {
         return Ok(existing);
     }
 
-    let output = if is_ncm_path(input) {
+    let output = if ncm {
         // NCM 内置解密：不依赖外部 um，流式解出原始音频
         match run_ncm_decrypt(input, &cache_dir).await {
             Ok(path) => path,
@@ -116,10 +204,10 @@ pub(super) async fn prepare_playback_path_in(
             }
         }
     } else {
-        let tool = resolve_tool_from_db(db, ConvertKind::Encrypted)
-            .await?
-            .ok_or_else(|| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
-        if let Err(e) = run_um(&tool, input, &cache_dir, stem).await {
+        let Some(tool) = um_tool.as_deref() else {
+            return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
+        };
+        if let Err(e) = run_um(tool, input, &cache_dir, stem).await {
             warn!(
                 "Playback decrypt failed for {}: {}",
                 display_file_name(input),
@@ -127,7 +215,7 @@ pub(super) async fn prepare_playback_path_in(
             );
             return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
         }
-        find_existing_output(&cache_dir, stem)
+        find_existing_output(&cache_dir, stem, None)
             .await
             .ok_or_else(|| UNSUPPORTED_PLAYBACK_ERROR.to_string())?
     };
@@ -429,11 +517,20 @@ pub(super) fn has_valid_audio_header(extension: &str, header: &[u8]) -> bool {
 
 /// 输出目录中是否已有同名的可播放文件（大小写不敏感，避免重复转换）。
 ///
+/// `expected_extension` 为 `Some` 时只接受精确匹配的扩展名（如 FFmpeg 固定产出 `.flac`），
+/// 其它格式的旧文件不会挡住正确格式的转换；`None` 用于工具 profile 已隔离、输出后缀
+/// 由工具/源决定的场景。多个候选按路径排序后取第一个，避免依赖目录遍历顺序。
+///
 /// 空文件或音频文件头损坏的文件不能当作有效缓存 —— 旧版本/异常中断留下的
 /// 非空截断文件若被命中，播放会一直失败且不会触发重新转换；命中校验失败时
 /// 删除该损坏缓存并返回 None，让调用方重新生成。
-pub(super) async fn find_existing_output(dir: &Path, stem: &str) -> Option<PathBuf> {
+pub(super) async fn find_existing_output(
+    dir: &Path,
+    stem: &str,
+    expected_extension: Option<&str>,
+) -> Option<PathBuf> {
     let mut entries = tokio::fs::read_dir(dir).await.ok()?;
+    let mut candidates = Vec::new();
     while let Ok(Some(entry)) = entries.next_entry().await {
         let is_file = entry
             .file_type()
@@ -452,39 +549,41 @@ pub(super) async fn find_existing_output(dir: &Path, stem: &str) -> Option<PathB
         {
             continue;
         }
-        let non_empty = entry.metadata().await.map(|m| m.len() > 0).unwrap_or(false);
+        if let Some(expected) = expected_extension {
+            if !extension.is_some_and(|ext| ext.eq_ignore_ascii_case(expected)) {
+                continue;
+            }
+        }
+        candidates.push(entry.path());
+    }
+    candidates.sort();
+
+    for path in candidates {
+        let non_empty = tokio::fs::metadata(&path)
+            .await
+            .map(|m| m.len() > 0)
+            .unwrap_or(false);
         if !non_empty {
             continue;
         }
-        let Some(extension) = extension else {
+        let Some(extension) = path.extension().and_then(|value| value.to_str()) else {
             continue;
         };
-        let header = match read_audio_header(&entry.path()) {
+        let header = match read_audio_header(&path) {
             Ok(header) => header,
             Err(e) => {
-                tracing::warn!(
-                    "Failed to read audio cache header {:?}: {}",
-                    entry.path(),
-                    e
-                );
+                tracing::warn!("Failed to read audio cache header {:?}: {}", path, e);
                 continue;
             }
         };
         if !has_valid_audio_header(extension, &header) {
-            tracing::warn!(
-                "Removing audio cache with invalid header: {:?}",
-                entry.path()
-            );
-            if let Err(e) = tokio::fs::remove_file(entry.path()).await {
-                tracing::warn!(
-                    "Failed to remove invalid audio cache {:?}: {}",
-                    entry.path(),
-                    e
-                );
+            tracing::warn!("Removing audio cache with invalid header: {:?}", path);
+            if let Err(e) = tokio::fs::remove_file(&path).await {
+                tracing::warn!("Failed to remove invalid audio cache {:?}: {}", path, e);
             }
             continue;
         }
-        return Some(entry.path());
+        return Some(path);
     }
     None
 }
