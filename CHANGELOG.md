@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.10.2 (2026-12-26)
+
+> 1.10 小版本：合入 5 号已提交的两批改进——macOS 原生 Mini 交互与播放列表优化、托盘 / Dock「显示界面」按当前模式唤回与主界面顺序播放图标统一；仅本地提交与 tag，未构建桌面 / Windows、未 push。
+
+### 🎛️ macOS 原生 Mini
+- 控制键增加悬停玻璃圆底与按压缩放反馈，激活态常驻强调色圆底；播放模式图标与主界面 Lucide 风格统一
+- 封面区域拖动与双击返回改用原生窗口拖动；窗口边缘 / 角落缩放改由原生指针事件驱动，扩大热区并支持对应光标与悬停高亮
+- 播放列表面板改为圆角裁切、动态序号列宽，使用细窄自绘滚动条（滚动时弹性跟随、停止后淡出），不再显示系统粗滚动条
+- 强调色前景按相对亮度自动提亮，并与主题主色同步（不再依赖封面取色）
+
+### 🖥️ 界面唤回与图标
+- 托盘与 Dock 菜单「显示主窗口 / 显示主界面」统一为「显示界面」：前端同步主界面 / 全屏歌词 / React Mini / 原生 Mini 状态，托盘左键与菜单、Dock 菜单、点 Dock 图标、单实例唤回、外部打开音频文件均按当前模式恢复，原生 Mini 下不再露出空白主窗口
+- 主界面顺序播放图标改为与原生 / React Mini 一致的圆点加横线样式
+
+### ✅ 验证与版本
+- 0 号代检（用户指示，9 号当前有其它任务）：`npm run check` 通过（typecheck / ESLint / Prettier / 前端全量 180 文件 / 1586 用例）；`npm run check:rust` 通过（fmt / clippy / 431 passed / 2 ignored）；原生 Mini Swift 类型检查通过
+- 版本 1.10.2（package.json / package-lock / src/config/index.ts / tauri.conf.json / Cargo.toml / Cargo.lock）；仅本地提交与 tag，未构建桌面或 Windows、未 push
+
 ## v1.10.1 (2026-12-26)
 
 > 1.10 小版本：包体与首屏优化三项——Logo 打包避让、`pinyin-pro` 按需加载、`framer-motion` 首屏预加载修正。本版本仅本地提交与 tag，未构建桌面 / Windows、未 push。

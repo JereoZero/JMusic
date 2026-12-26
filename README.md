@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.10.1** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.10.2** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -333,6 +333,11 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.10.2 (2026-12-26)
+- macOS native Mini: hover and press feedback on controls, Lucide-aligned playback mode icons, native AppKit window drag and edge/corner resize, rounded queue panel with dynamic three-digit index width and a slim custom scroll indicator, plus luminance-lifted accent foreground synced to the theme primary color
+- Tray / Dock "Show Interface" now restores main, lyrics, React Mini or native Mini according to the current interface mode across tray/Dock clicks, single-instance activation and external file opens, avoiding the blank main window in native Mini; main sequential-play icon aligned with the list-bullet Mini style
+- Verification and version: frontend 180 files / 1586 tests, Rust 431 passed / 2 ignored, Swift typecheck passed; version bumped to 1.10.2 (Tauri / Cargo 1.10.2); local commit and tag only, no desktop build, not pushed
 
 ### v1.10.1 (2026-12-26)
 - Package and startup cleanup: removed two unused 2000×2000 logo copies from `public/` (source originals stay in `logo/`), lazy-loaded `pinyin-pro` instead of bundling it into startup, and fixed `framer-motion` being pulled into first-screen modulepreload by `react/jsx-runtime` chunk grouping; first-screen JS dropped from about 1.24 MB (444 KB gzip) to 833 KB (261 KB gzip)
