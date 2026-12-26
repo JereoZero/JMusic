@@ -127,11 +127,13 @@ describe('MiniPlayerView', () => {
     }
   })
 
-  it('标题或歌手被截断时，悬停标题区域停留后弹出完整歌名与歌手', () => {
+  it('标题或歌手被截断时，悬停小窗停留后弹出完整歌名与歌手', () => {
     vi.useFakeTimers()
     try {
       render(<MiniPlayerView />)
+      const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
       const titleArea = document.querySelector('[data-mini-title-area]') as HTMLElement
+      expect(titleArea.className).toContain('pointer-events-none')
       const titleEl = screen.getByText('晴天')
       const artistEl = screen.getByText('周杰伦')
       Object.defineProperty(titleEl, 'scrollWidth', { configurable: true, value: 180 })
@@ -139,7 +141,7 @@ describe('MiniPlayerView', () => {
       Object.defineProperty(artistEl, 'scrollWidth', { configurable: true, value: 40 })
       Object.defineProperty(artistEl, 'clientWidth', { configurable: true, value: 60 })
 
-      fireEvent.mouseEnter(titleArea)
+      fireEvent.mouseEnter(frame)
       expect(document.querySelector('[data-mini-full-title-tip]')).toBeNull()
       act(() => {
         vi.advanceTimersByTime(MINI_TITLE_TIP_DELAY_MS - 1)
@@ -153,25 +155,25 @@ describe('MiniPlayerView', () => {
       expect(tip).toHaveTextContent('晴天')
       expect(tip).toHaveTextContent('周杰伦')
 
-      fireEvent.mouseLeave(titleArea)
+      fireEvent.mouseLeave(frame)
       expect(document.querySelector('[data-mini-full-title-tip]')).toBeNull()
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('鼠标停在标题区域时切歌，歌名更新后仍会重新检测截断并显示完整信息', () => {
+  it('鼠标停在小窗内切歌，歌名更新后仍会重新检测截断并显示完整信息', () => {
     vi.useFakeTimers()
     try {
       render(<MiniPlayerView />)
-      const titleArea = document.querySelector('[data-mini-title-area]') as HTMLElement
+      const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
       const mockTruncated = (text: string) => {
         const el = screen.getByText(text)
         Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 200 })
         Object.defineProperty(el, 'clientWidth', { configurable: true, value: 60 })
       }
       mockTruncated('晴天')
-      fireEvent.mouseEnter(titleArea)
+      fireEvent.mouseEnter(frame)
       act(() => {
         vi.advanceTimersByTime(MINI_TITLE_TIP_DELAY_MS)
       })
@@ -261,14 +263,14 @@ describe('MiniPlayerView', () => {
       expect(screen.getByRole('button', { name: '顺序播放' })).toBeInTheDocument()
     })
 
-    it('随机播放 / 单曲循环开启时显示鲜亮激活色，但不默认带背景圆；悬停才出现背景', () => {
+    it('随机播放 / 单曲循环开启时按钮显示对应模式与强调色，但不再常驻白底圆圈', () => {
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
       const { unmount } = render(<MiniPlayerView />)
       const shuffleBtn = screen.getByRole('button', { name: '随机播放' })
-      expect(shuffleBtn.style.color).not.toBe('')
+      expect(shuffleBtn.style.color).toContain('color-mix')
       expect(shuffleBtn.style.backgroundColor).toBe('')
       expect(shuffleBtn.className).not.toContain('bg-white/20')
-      expect(shuffleBtn.className).toContain('hover:bg-white/15')
+      expect(shuffleBtn.querySelector('[data-mini-hover-glass="active"]')).not.toBeNull()
 
       unmount()
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'loop' } })
@@ -349,41 +351,15 @@ describe('MiniPlayerView', () => {
       expect(toggleLike).toHaveBeenCalledWith('/music/1.mp3', true)
     })
 
-    it('已喜欢的歌曲显示「取消喜欢」且为按下态，不默认带背景圆', () => {
+    it('已喜欢的歌曲显示「取消喜欢」、按下态与强调色，但不再常驻背景圆圈', () => {
       useLibraryStore.setState({ likedPaths: new Set(['/music/1.mp3']) })
       render(<MiniPlayerView />)
 
       const likeBtn = screen.getByRole('button', { name: '取消喜欢' })
       expect(likeBtn).toHaveAttribute('aria-pressed', 'true')
+      expect(likeBtn.style.color).toContain('color-mix')
       expect(likeBtn.className).not.toContain('bg-white/30')
-      expect(likeBtn.className).toContain('hover:bg-white/15')
-    })
-
-    it('右上角返回键与喜欢键同为 36px 圆角热区', () => {
-      render(<MiniPlayerView onExit={() => {}} />)
-      const exitBtn = screen.getByRole('button', { name: '返回正常模式' })
-      expect(exitBtn).toHaveClass('h-9')
-      expect(exitBtn).toHaveClass('w-9')
-    })
-
-    it('播放列表当前行的左侧播放图标与「播放中」都用白色，仅底色用主题色', () => {
-      const second = makeSong('2', '七里香', '周杰伦', '七里香', '/music/2.mp3')
-      usePlayQueueStore.setState({
-        queue: [SONG, second],
-        originalQueue: [SONG, second],
-        currentIndex: 0,
-      })
-      useMiniQueueStore.setState({ open: true })
-      const { container } = render(<MiniPlayerView />)
-
-      const activeLabel = screen.getByText('播放中')
-      expect(activeLabel).toHaveClass('text-white')
-      expect(activeLabel.style.color).toBe('')
-      const currentRow = container.querySelector('[data-queue-current="true"]') as HTMLElement
-      expect(currentRow.style.backgroundColor).not.toBe('')
-      const playIcon = currentRow.querySelector('svg') as SVGElement
-      expect(playIcon).toHaveClass('text-white')
-      expect(playIcon.style.color).toBe('')
+      expect(likeBtn.querySelector('[data-mini-hover-glass="active"]')).not.toBeNull()
     })
   })
 
@@ -443,13 +419,35 @@ describe('MiniPlayerView', () => {
   })
 
   describe('正方形等比缩放热区', () => {
-    it('四周提供 8 个热区，且都标记为不参与窗口拖动', () => {
+    it('只提供右侧整条与右下角 2 个大热区，且都标记为不参与窗口拖动', () => {
       const { container } = render(<MiniPlayerView />)
-      const handles = container.querySelectorAll('[data-mini-resize-handle]')
-      expect(handles).toHaveLength(8)
-      handles.forEach((handle) => {
+      const handles = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-mini-resize-handle]')
+      )
+      expect(handles.map((handle) => handle.getAttribute('data-mini-resize-handle'))).toEqual([
+        'e',
+        'se',
+      ])
+      for (const handle of handles) {
         expect(handle).toHaveAttribute('data-no-drag')
-      })
+      }
+      expect(handles[0].style.width).toContain('clamp(18px')
+      expect(handles[1].style.width).toContain('clamp(36px')
+    })
+
+    it('默认控制条贴底 pb-5，返回键放大到 36px，顺序播放图标固定 15px', () => {
+      const { container } = render(<MiniPlayerView onExit={() => {}} />)
+      const controls = document.querySelector('[data-mini-controls]') as HTMLElement
+      expect(controls.className).toContain('pb-5')
+      expect(controls.className).toContain('gap-2')
+      const exitBtn = screen.getByRole('button', { name: '返回正常模式' })
+      expect(exitBtn.className).toContain('h-9')
+      expect(exitBtn.className).toContain('w-9')
+      const modeBtn = screen.getByRole('button', { name: '顺序播放' })
+      const listIcon = modeBtn.querySelector('[data-mode-icon="list"]')
+      expect(listIcon).not.toBeNull()
+      expect(listIcon).toHaveAttribute('width', '15')
+      expect(container).toBeTruthy()
     })
   })
 

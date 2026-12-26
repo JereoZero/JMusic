@@ -369,6 +369,15 @@ pub fn clear_media_controls(app: AppHandle) -> ApiResponse<()> {
     media_control_response("clear_media_controls", result)
 }
 
+/// 放行被 Windows「启动即 Mini」延迟的启动曲库扫描（进入主界面后调用；重复调用安全）
+#[tauri::command]
+pub fn trigger_startup_scan(
+    gate: State<'_, crate::startup_scan::StartupScanGate>,
+) -> ApiResponse<()> {
+    gate.trigger();
+    ApiResponse::ok(())
+}
+
 /// 同步当前歌曲名到系统托盘与 macOS Dock 菜单的「正在播放」标题项
 #[tauri::command]
 pub fn set_now_playing_title(title: String) -> ApiResponse<()> {

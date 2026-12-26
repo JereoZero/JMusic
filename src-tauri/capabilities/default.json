@@ -23,6 +23,7 @@
     "core:webview:allow-set-webview-zoom",
     "core:window:allow-set-resizable",
     "core:window:allow-outer-position",
+    "core:window:allow-center",
     "core:window:allow-set-position",
     "core:webview:allow-create-webview-window",
     "core:window:allow-show",

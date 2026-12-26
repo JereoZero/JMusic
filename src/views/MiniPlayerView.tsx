@@ -15,7 +15,7 @@ import {
   MINI_ALBUM_FRAME_RADIUS_CLASS,
   MINI_TITLE_AREA_PLATFORM_CLASS,
 } from '../utils/miniPlayerPlatform'
-import { MINI_RESIZE_HANDLES, type MiniResizeHandle } from '../utils/miniWindowResize'
+import { MINI_RESIZE_HANDLES } from '../utils/miniWindowResize'
 import { useCurrentLyricWindow } from '../hooks/useCurrentLyricLine'
 import { cn } from '../utils/cn'
 import { toggleSongLike } from '../utils/songActions'
@@ -36,15 +36,13 @@ const PLAY_MODE_META: Record<PlayMode, { label: string; description?: string }> 
   hot: { label: '随机热播', description: '增加高播放次数歌曲的权重' },
 }
 
-const RESIZE_HANDLE_CLASS: Record<MiniResizeHandle, string> = {
-  n: 'left-4 right-4 top-0 h-2 cursor-ns-resize',
-  s: 'left-4 right-4 bottom-0 h-2 cursor-ns-resize',
-  w: 'left-0 top-4 bottom-4 w-2 cursor-ew-resize',
-  e: 'right-0 top-4 bottom-4 w-2 cursor-ew-resize',
-  nw: 'left-0 top-0 h-4 w-4 cursor-nwse-resize',
-  ne: 'right-0 top-0 h-4 w-4 cursor-nesw-resize',
-  sw: 'left-0 bottom-0 h-4 w-4 cursor-nesw-resize',
-  se: 'right-0 bottom-0 h-4 w-4 cursor-nwse-resize',
+/** 与 macOS 测试10一致的强调色：主题原色向白混 12%，只比主界面稍白一点 */
+const MINI_ACCENT_COLOR = 'color-mix(in srgb, var(--primary-color) 88%, white)'
+
+/** 只保留右侧整条与右下角缩放热区（与 macOS 测试10一致）；尺寸在 240/800 之间按比例限制在 18~24 / 36~48 */
+const RESIZE_HANDLE_CLASS: Record<(typeof MINI_RESIZE_HANDLES)[number], string> = {
+  e: 'right-0 top-0 bottom-0 z-[5] cursor-ew-resize',
+  se: 'right-0 bottom-0 z-[6] cursor-nwse-resize',
 }
 
 interface MiniPlayerViewProps {
@@ -60,7 +58,7 @@ export const MINI_TITLE_TIP_DELAY_MS = 300
 
 /** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
 const CONTROL_BTN =
-  'm3-state gravity-press flex items-center justify-center rounded-full text-white/90 hover:bg-white/15 hover:text-white cursor-pointer'
+  'group/btn m3-state gravity-press relative flex items-center justify-center rounded-full text-white/90 hover:text-white cursor-pointer'
 
 /**
  * 暂停 / 返回的玻璃叠层：不加左上角白色高光块（容易显得发白、像贴纸），
@@ -85,6 +83,36 @@ function MiniGlassHighlights() {
         ].join(', '),
       }}
     />
+  )
+}
+
+/**
+ * 普通控制键（模式 / 上一首 / 下一首 / 喜欢）的悬停玻璃圆：
+ * 与 macOS 原生 Mini 常驻挂载、只切换透明度与缩放一致，hover 时从 0.84 弹到 1.0；
+ * 激活态（非顺序播放 / 已喜欢）叠一层主题原色暖色玻璃底，不再常驻白底圆圈。
+ */
+function MiniHoverGlass({ active = false }: { active?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-mini-hover-glass={active ? 'active' : 'idle'}
+      className={cn(
+        'pointer-events-none absolute inset-0 scale-[0.84] overflow-hidden rounded-full opacity-0',
+        'bg-white/[0.08] backdrop-blur-[9px] backdrop-saturate-[1.35]',
+        'transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'group-hover/btn:scale-100 group-hover/btn:opacity-100'
+      )}
+    >
+      {active && (
+        <span
+          className="absolute inset-0 rounded-full"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--primary-color) 32%, transparent)',
+          }}
+        />
+      )}
+      <MiniGlassHighlights />
+    </span>
   )
 }
 
@@ -159,9 +187,9 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     }
   }, [cover])
 
-  // 蒙版圆严格贴合按钮圆角（暂停 44px 半径 22px；返回 36px 半径 18px，距上/右各 12px），
-  // 不向外扩散模糊光晕。只在鼠标靠近对应按钮时才亮起该按钮的预模糊层，不再整张封面悬停就同时糊两块。
-  const pauseCenterBottom = showLyricsOverlay ? 96 + 22 : 16 + 22
+  // 蒙版圆严格贴合按钮圆角（暂停 44px 半径 22px、返回 36px 半径 18px），不向外扩散模糊光晕。
+  // 只在鼠标靠近对应按钮时才亮起该按钮的预模糊层，不再整张封面悬停就同时糊两块。
+  const pauseCenterBottom = showLyricsOverlay ? 96 + 22 : 20 + 22
   const pauseBlurMask = `radial-gradient(circle 22px at 50% calc(100% - ${pauseCenterBottom}px), rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)`
   const returnBlurMask =
     'radial-gradient(circle 18px at calc(100% - 30px) 30px, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)'
@@ -263,12 +291,6 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     clearTitleTipTimer()
     setShowFullTitleTip(false)
   }, [clearTitleTipTimer])
-  const handleTitleMouseEnter = useCallback(() => {
-    if (!syncWindowHoverActive()) return
-    titleHoveredRef.current = true
-    setShowFullTitleTip(false)
-    scheduleTitleTipCheck()
-  }, [scheduleTitleTipCheck, syncWindowHoverActive])
   useEffect(() => clearTitleTipTimer, [clearTitleTipTimer])
   // 指针仍停在歌名区域时切歌 / 歌名更新：重新检测截断并刷新完整信息提示，
   // 不能只隐藏提示，否则 mouseenter 不会再次触发，悬停显示会消失
@@ -294,12 +316,16 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     if (!syncWindowHoverActive()) return
     clearExitHintTimer()
     setShowExitHint(false)
+    // 与 macOS 测试10一致：悬停在小窗内任意位置都检测标题/歌手是否截断，不再要求指针正好停在标题文字上
+    titleHoveredRef.current = true
+    setShowFullTitleTip(false)
+    scheduleTitleTipCheck()
     if (!onExit) return
     exitHintTimerRef.current = window.setTimeout(() => {
       exitHintTimerRef.current = null
       setShowExitHint(true)
     }, MINI_EXIT_HINT_DELAY_MS)
-  }, [clearExitHintTimer, onExit, syncWindowHoverActive])
+  }, [clearExitHintTimer, onExit, scheduleTitleTipCheck, syncWindowHoverActive])
   const handleMiniMouseLeave = useCallback(() => {
     clearExitHintTimer()
     setShowExitHint(false)
@@ -368,8 +394,8 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           )}
         </div>
 
-        {/* mini 模式关闭了系统原生边缘缩放：8 个透明热区接管拖拽，全程只按正方形等比缩放。
-          z-5 位于封面之上、hover 浮层（z-10）之下，浮层按钮仍可直接点击。 */}
+        {/* mini 模式关闭了系统原生边缘缩放：仅右侧整条 + 右下角透明热区接管拖拽，全程只按正方形等比缩放。
+          z-5/z-6 位于封面之上、hover 浮层（z-10）之下，返回键与底栏按钮永远优先。 */}
         {MINI_RESIZE_HANDLES.map((handle) => (
           <div
             key={handle}
@@ -378,10 +404,15 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             aria-hidden="true"
             onPointerDown={(e) => startResize(handle, e)}
             onMouseDown={(e) => e.stopPropagation()}
-            className={cn(
-              'absolute z-[5] touch-none transition-colors hover:bg-white/15',
-              RESIZE_HANDLE_CLASS[handle]
-            )}
+            className={cn('absolute touch-none', RESIZE_HANDLE_CLASS[handle])}
+            style={
+              handle === 'e'
+                ? { width: 'clamp(18px, 7.5vw, 24px)' }
+                : {
+                    width: 'clamp(36px, 15vw, 48px)',
+                    height: 'clamp(36px, 15vw, 48px)',
+                  }
+            }
           />
         ))}
 
@@ -430,18 +461,16 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           className={cn(
             'pointer-events-none absolute inset-0 z-10 flex flex-col justify-between',
             'bg-gradient-to-b from-black/60 via-black/10 to-black/70',
-            'opacity-0 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            'opacity-0 transition-opacity duration-200 ease-out',
             'group-hover:opacity-100'
           )}
         >
           <div className="flex items-start gap-2 p-3">
-            {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起 */}
+            {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起；
+                Windows 下标题区不参与命中测试，让右侧缩放条 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}
             <div
-              className={cn('pointer-events-auto min-w-0 flex-1', MINI_TITLE_AREA_PLATFORM_CLASS)}
+              className={cn('pointer-events-none min-w-0 flex-1', MINI_TITLE_AREA_PLATFORM_CLASS)}
               data-mini-title-area
-              onMouseEnter={handleTitleMouseEnter}
-              onMouseLeave={hideFullTitleTip}
-              onDoubleClick={onExit}
             >
               <p ref={titleRef} className="truncate text-[12px] font-semibold text-white">
                 {title}
@@ -474,7 +503,8 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                     ref={returnButtonRef}
                     className={cn(
                       CONTROL_BTN,
-                      'hit-expand [--hit-expand:3px] pointer-events-auto relative h-9 w-9 bg-black/10',
+                      'hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9 bg-black/10',
+                      'transition-transform duration-200 ease-out hover:scale-[1.05] active:scale-[0.96]',
                       'shadow-[0_10px_24px_rgba(0,0,0,0.44),0_2px_6px_rgba(0,0,0,0.30)]'
                     )}
                     aria-label="返回正常模式"
@@ -487,13 +517,13 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             )}
           </div>
 
-          {/* 开启歌词时控制条下移并居中于专辑框（pb-24 让按钮行中心贴近画框中心），底部仍给三行歌词留出空间；
-              所有底部控制统一使用上方 Tooltip；正在播放列表已在框外，不再遮挡控制条 */}
+          {/* 与 macOS 测试10一致：控制条默认贴底 20px，开启歌词时抬到 96px；
+              悬浮玻璃圆在 hover 时才出现，激活态只换图标强调色，不再常驻白底圆圈 */}
           <div
             data-mini-controls
             className={cn(
-              'flex items-center justify-center gap-2 transition-[padding,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-              showLyricsOverlay ? 'pb-24' : 'pb-4'
+              'flex items-center justify-center gap-2 transition-[padding,opacity] duration-200 ease-out',
+              showLyricsOverlay ? 'pb-24' : 'pb-5'
             )}
           >
             <Tooltip
@@ -507,17 +537,14 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={cyclePlayMode}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 transition-transform duration-200 hover:scale-[1.05] active:scale-[0.96]'
                 )}
-                style={
-                  isModeActive
-                    ? { color: primaryColor, filter: 'saturate(1.25) brightness(1.12)' }
-                    : undefined
-                }
+                style={isModeActive ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={modeMeta.label}
               >
-                <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
-                  <PlayModeIcon mode={playMode} size={17} />
+                <MiniHoverGlass active={isModeActive} />
+                <span className="relative z-[1] flex items-center justify-center">
+                  <PlayModeIcon mode={playMode} size={playMode === 'list' ? 15 : 17} />
                 </span>
               </button>
             </Tooltip>
@@ -527,11 +554,12 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={() => void playPrev()}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 transition-transform duration-200 hover:scale-[1.05] active:scale-[0.96]'
                 )}
                 aria-label="上一首"
               >
-                <SkipBack size={18} fill="currentColor" />
+                <MiniHoverGlass />
+                <SkipBack size={16} fill="currentColor" className="relative z-[1]" />
               </button>
             </Tooltip>
             <Tooltip label={isPlaying ? '暂停' : '播放'} side="top" disabled={macWindowInactive}>
@@ -541,16 +569,17 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={() => void togglePlay()}
                 className={cn(
                   CONTROL_BTN,
-                  'pointer-events-auto relative h-11 w-11 bg-black/10',
+                  'pointer-events-auto h-11 w-11 bg-black/10',
+                  'transition-transform duration-200 ease-out hover:scale-[1.08] active:scale-[0.96]',
                   'shadow-[0_12px_28px_rgba(0,0,0,0.46),0_2px_6px_rgba(0,0,0,0.30)]'
                 )}
                 aria-label={isPlaying ? '暂停' : '播放'}
               >
                 <MiniGlassHighlights />
                 {isPlaying ? (
-                  <Pause size={20} fill="currentColor" className="relative z-[1]" />
+                  <Pause size={19} fill="currentColor" className="relative z-[1]" />
                 ) : (
-                  <Play size={20} fill="currentColor" className="relative z-[1] ml-0.5" />
+                  <Play size={19} fill="currentColor" className="relative z-[1] ml-0.5" />
                 )}
               </button>
             </Tooltip>
@@ -560,11 +589,12 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={() => void playNext()}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 transition-transform duration-200 hover:scale-[1.05] active:scale-[0.96]'
                 )}
                 aria-label="下一首"
               >
-                <SkipForward size={18} fill="currentColor" />
+                <MiniHoverGlass />
+                <SkipForward size={16} fill="currentColor" className="relative z-[1]" />
               </button>
             </Tooltip>
             <Tooltip
@@ -579,20 +609,17 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 }}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 transition-transform duration-200 hover:scale-[1.05] active:scale-[0.96]'
                 )}
+                style={isLiked ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
                 aria-pressed={isLiked}
               >
+                <MiniHoverGlass active={isLiked} />
                 <Heart
-                  size={18}
+                  size={17}
                   fill={isLiked ? 'currentColor' : 'none'}
-                  className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]"
-                  style={
-                    isLiked
-                      ? { color: primaryColor, filter: 'saturate(1.25) brightness(1.12)' }
-                      : undefined
-                  }
+                  className="relative z-[1]"
                 />
               </button>
             </Tooltip>
@@ -603,7 +630,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         {showFullTitleTip && (
           <div
             data-mini-full-title-tip
-            className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl border border-white/10 bg-black/80 px-2.5 py-2 shadow-[0_10px_24px_-12px_rgba(0,0,0,0.95)]"
+            className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl border border-white/10 bg-black/65 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.6)] backdrop-blur-xl backdrop-saturate-150"
           >
             <p className="whitespace-normal break-words text-[11px] font-semibold leading-snug text-white">
               {title}
@@ -632,6 +659,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           queue={queue}
           queueIndex={queueIndex}
           currentSong={currentSong}
+          primaryColor={primaryColor}
           macWindowInactive={macWindowInactive}
           listRef={queueListRef}
           onPlayIndex={(index) => void playSongAtIndex(index)}

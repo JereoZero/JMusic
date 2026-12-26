@@ -37,6 +37,7 @@ mod player;
 mod replay_gain;
 mod scanner;
 mod secondary_folders;
+mod startup_scan;
 mod thumbnail;
 mod tray;
 mod window_health;
@@ -194,6 +195,8 @@ fn main() {
             app.manage(tray::TrayState::new(close_to_tray));
             app.manage(watcher_state.clone());
             app.manage(commands::PendingOpenFiles::default());
+            let startup_scan_gate = startup_scan::StartupScanGate::new();
+            app.manage(startup_scan_gate.clone());
 
             // 本机 Agent 白名单控制服务（仅 127.0.0.1，随机令牌；命令白名单在代码层校验）
             match agent_control::init(&app_handle, &db) {
@@ -237,8 +240,39 @@ fn main() {
             #[cfg(target_os = "macos")]
             hover_probe::spawn(app.handle().clone());
 
+            // 启动即 Mini 的窗口由前端在完成定位后 show；这里加一个兜底：
+            // 若前端异常导致 5 秒内仍未显示，强制显示窗口，避免应用不可见。
+            #[cfg(target_os = "windows")]
+            {
+                let startup_show_handle = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    if let Some(window) = startup_show_handle.get_webview_window("main") {
+                        if matches!(window.is_visible(), Ok(false)) {
+                            warn!("Startup mini window still hidden after timeout; showing as fallback");
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                });
+            }
+
             // 自动扫描默认音乐文件夹
+            let startup_scan_gate = startup_scan_gate.clone();
             tauri::async_runtime::spawn(async move {
+                // Windows 启动即 Mini：先放行 Mini 首屏（封面等单条请求），
+                // 等进入完整主界面后再由前端触发启动扫描；最长兜底 20 秒。
+                #[cfg(target_os = "windows")]
+                {
+                    info!("Startup scan deferred until main interface (Windows startup-mini)");
+                    startup_scan_gate
+                        .wait(std::time::Duration::from_secs(20))
+                        .await;
+                    info!("Startup scan gate released");
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = &startup_scan_gate;
+
                 let mut scan_succeeded = false;
                 // 音乐文件夹唯一真源：DB 设置 `music_folder`，缺失时回退默认目录并写回 DB
                 let music_folder: Option<String> =
@@ -417,6 +451,7 @@ fn main() {
             commands::set_autostart,
             // 本机 Agent 白名单控制
             commands::get_agent_control_status,
+            commands::trigger_startup_scan,
             commands::get_agent_cli_info,
             commands::set_agent_control_enabled,
             commands::agent_control_ready,

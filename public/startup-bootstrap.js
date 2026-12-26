@@ -12,6 +12,8 @@
   try {
     var ua = navigator.userAgent || ''
     var platform = navigator.platform || ''
+    // Windows「启动即 Mini」入口（startup-mini.html）自带小窗首帧，不再启用旧启动壳
+    if (document.documentElement.classList.contains('mini-startup')) return
     if (/Windows/i.test(ua) || /^Win/i.test(platform)) {
       document.documentElement.classList.add('startup-splash-enabled')
     }

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN" class="mini-mode mini-startup">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JlocalMusic</title>
+    <!-- Windows 启动即 Mini：窗口按小窗尺寸/透明无边框创建，首帧先画圆角方形占位，React 挂载后立刻替换为当前专辑封面 -->
+    <style id="startup-critical-style">
+      html.mini-startup,
+      html.mini-startup body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        color-scheme: dark;
+      }
+      html.mini-startup #root {
+        height: 100%;
+        background: transparent;
+      }
+      #mini-boot-placeholder {
+        height: 100vh;
+        width: 100vw;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        border-radius: 16px;
+        background:
+          radial-gradient(circle at 50% 38%, rgba(59, 130, 246, 0.22), transparent 44%),
+          linear-gradient(160deg, #11283f 0%, #0b1c2c 56%, #081624 100%);
+      }
+      #mini-boot-placeholder img {
+        width: 72px;
+        height: 72px;
+        border-radius: 18px;
+        object-fit: contain;
+        opacity: 0.92;
+      }
+      /* 退出 Mini 拉起完整主界面的过渡幕布：不透明深色，撑住窗口放大过程不露白 */
+      html.mini-startup.mini-startup-exiting,
+      html.mini-startup.mini-startup-exiting body {
+        background: #0b1c2c;
+      }
+    </style>
+    <script src="/startup-bootstrap.js"></script>
+  </head>
+  <body>
+    <div id="root">
+      <div id="mini-boot-placeholder" aria-hidden="true">
+        <img src="/logo-256.png" alt="" draggable="false" />
+      </div>
+    </div>
+    <script type="module" src="/src/startupMini.tsx"></script>
+  </body>
+</html>

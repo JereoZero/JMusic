@@ -12,7 +12,7 @@ export default function MiniProgressBar({ progressRef }: MiniProgressBarProps) {
       data-mini-progress
       className={cn(
         'pointer-events-none absolute inset-x-3 bottom-2 z-20 h-[3px] overflow-hidden rounded-full bg-white/10',
-        'opacity-40 transition-opacity duration-300 ease-out group-hover:opacity-100'
+        'opacity-40 transition-opacity duration-200 ease-out group-hover:opacity-100'
       )}
     >
       <div

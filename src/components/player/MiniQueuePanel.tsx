@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { ListMusic, Play, X } from 'lucide-react'
 import type { Song } from '../../types'
 import { useMiniQueueStore } from '../../stores/miniQueueStore'
@@ -10,24 +10,167 @@ interface MiniQueuePanelProps {
   queue: Song[]
   queueIndex: number
   currentSong: Song | null
+  primaryColor: string
   macWindowInactive: boolean
   listRef: RefObject<HTMLDivElement | null>
   onPlayIndex: (index: number) => void
+}
+
+interface QueueScrollMetrics {
+  scrollTop: number
+  contentHeight: number
+  viewportHeight: number
+}
+
+interface QueueThumbGeometry {
+  top: number
+  height: number
+}
+
+/** 滚动条停止滚动后多久淡出（与 macOS 原生 Mini 的 0.85s 一致） */
+export const MINI_QUEUE_SCROLLBAR_HIDE_DELAY_MS = 850
+
+const EMPTY_SCROLL_METRICS: QueueScrollMetrics = {
+  scrollTop: 0,
+  contentHeight: 0,
+  viewportHeight: 0,
+}
+
+function readQueueScrollMetrics(el: HTMLDivElement | null): QueueScrollMetrics {
+  if (!el) return EMPTY_SCROLL_METRICS
+  return {
+    scrollTop: el.scrollTop,
+    contentHeight: el.scrollHeight,
+    viewportHeight: el.clientHeight,
+  }
+}
+
+function computeThumbGeometry(metrics: QueueScrollMetrics): QueueThumbGeometry {
+  if (metrics.contentHeight <= metrics.viewportHeight + 1) {
+    return { top: 0, height: 0 }
+  }
+  const trackHeight = Math.max(0, metrics.viewportHeight - 16)
+  const thumbHeight =
+    trackHeight > 0
+      ? Math.max(
+          24,
+          Math.min(trackHeight, (metrics.viewportHeight / metrics.contentHeight) * trackHeight)
+        )
+      : 0
+  const scrollRange = Math.max(1, metrics.contentHeight - metrics.viewportHeight)
+  const thumbTop =
+    trackHeight > thumbHeight
+      ? Math.min(
+          trackHeight - thumbHeight,
+          Math.max(0, (metrics.scrollTop / scrollRange) * (trackHeight - thumbHeight))
+        )
+      : 0
+  return { top: thumbTop, height: thumbHeight }
 }
 
 export default function MiniQueuePanel({
   queue,
   queueIndex,
   currentSong,
+  primaryColor,
   macWindowInactive,
   listRef: queueListRef,
   onPlayIndex: playSongAtIndex,
 }: MiniQueuePanelProps) {
+  const [canScroll, setCanScroll] = useState(false)
+  const [scrollbarVisible, setScrollbarVisible] = useState(false)
+  const canScrollRef = useRef(false)
+  const visibleRef = useRef(false)
+  const thumbRef = useRef<HTMLDivElement>(null)
+  const thumbGeometryRef = useRef<QueueThumbGeometry>({ top: 0, height: 0 })
+  const hideTimerRef = useRef<number | null>(null)
+
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current)
+      hideTimerRef.current = null
+    }
+  }, [])
+
+  const applyThumbGeometry = useCallback((metrics: QueueScrollMetrics) => {
+    const geometry = computeThumbGeometry(metrics)
+    thumbGeometryRef.current = geometry
+    const thumb = thumbRef.current
+    if (thumb) {
+      thumb.style.top = `${geometry.top}px`
+      thumb.style.height = `${geometry.height}px`
+    }
+  }, [])
+
+  const hideScrollbar = useCallback(() => {
+    visibleRef.current = false
+    setScrollbarVisible(false)
+  }, [])
+
+  const syncScrolledState = useCallback(
+    (metrics: QueueScrollMetrics) => {
+      const overflow = metrics.contentHeight > metrics.viewportHeight + 1
+      if (canScrollRef.current !== overflow) {
+        canScrollRef.current = overflow
+        setCanScroll(overflow)
+      }
+      applyThumbGeometry(metrics)
+      return overflow
+    },
+    [applyThumbGeometry]
+  )
+
+  const syncMetrics = useCallback(() => {
+    const overflow = syncScrolledState(readQueueScrollMetrics(queueListRef.current))
+    if (!overflow) {
+      clearHideTimer()
+      if (visibleRef.current) hideScrollbar()
+    }
+  }, [clearHideTimer, hideScrollbar, queueListRef, syncScrolledState])
+
+  const handleScroll = useCallback(() => {
+    const metrics = readQueueScrollMetrics(queueListRef.current)
+    const overflow = syncScrolledState(metrics)
+    if (!overflow) {
+      clearHideTimer()
+      if (visibleRef.current) hideScrollbar()
+      return
+    }
+    // 只在开始滚动时切换一次显隐状态，滚动过程中的位置更新直接写 DOM，
+    // 避免队列很长时每个 scroll 事件都让整个列表重渲染一遍。
+    if (!visibleRef.current) {
+      visibleRef.current = true
+      setScrollbarVisible(true)
+    }
+    clearHideTimer()
+    hideTimerRef.current = window.setTimeout(() => {
+      hideTimerRef.current = null
+      hideScrollbar()
+    }, MINI_QUEUE_SCROLLBAR_HIDE_DELAY_MS)
+  }, [clearHideTimer, hideScrollbar, queueListRef, syncScrolledState])
+
+  useEffect(() => {
+    syncMetrics()
+    const el = queueListRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(syncMetrics)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [queue.length, syncMetrics, queueListRef])
+
+  useEffect(() => {
+    return () => clearHideTimer()
+  }, [clearHideTimer])
+
+  const thumbGeometry = thumbGeometryRef.current
+  const indexDigits = Math.max(1, String(Math.max(queue.length, 1)).length)
+  const indexColumnWidth = Math.max(18, indexDigits * 6.5 + 4)
+
   return (
     <div
       data-no-drag
       data-mini-queue-panel
-      className="theme-overlay flex w-full flex-shrink-0 flex-col overflow-hidden rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-1)] shadow-[0_18px_40px_-20px_rgba(0,0,0,0.9)]"
+      className="theme-overlay relative flex w-full flex-shrink-0 flex-col overflow-hidden rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-1)] shadow-[0_18px_40px_-20px_rgba(0,0,0,0.9)]"
       style={{
         height: MINI_QUEUE_PANEL_HEIGHT,
         marginTop: MINI_QUEUE_GAP,
@@ -36,7 +179,7 @@ export default function MiniQueuePanel({
     >
       <div className="flex h-9 flex-shrink-0 items-center justify-between gap-2 px-3">
         <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-white/85">
-          <ListMusic size={13} className="flex-shrink-0 text-white/60" />
+          <ListMusic size={11} className="flex-shrink-0 text-white/60" />
           <span className="truncate">正在播放列表</span>
           <span className="flex-shrink-0 text-[10px] font-medium tabular-nums text-white/58">
             {queue.length} 首
@@ -50,7 +193,7 @@ export default function MiniQueuePanel({
             aria-label="隐藏正在播放列表"
             className="hit-expand [--hit-expand:4px] flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
           >
-            <X size={13} />
+            <X size={10} />
           </button>
         </Tooltip>
       </div>
@@ -59,7 +202,8 @@ export default function MiniQueuePanel({
         role="list"
         aria-label="正在播放列表"
         data-mini-queue-list
-        className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2"
+        onScroll={handleScroll}
+        className="min-h-0 flex-1 overflow-y-auto pb-2 pl-1.5 pr-2.5"
       >
         {queue.length === 0 ? (
           <p className="px-2 py-5 text-center text-[11px] text-white/62">播放队列为空</p>
@@ -77,53 +221,75 @@ export default function MiniQueuePanel({
                 onClick={() => void playSongAtIndex(index)}
                 aria-current={active ? 'true' : undefined}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+                  'flex w-full items-center gap-2 rounded-[10px] px-1.5 py-1.5 text-left transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                   active ? 'text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
                 )}
                 style={
                   active
                     ? {
-                        backgroundColor:
-                          'color-mix(in srgb, var(--primary-color) 20%, rgba(255,255,255,0.10))',
+                        backgroundColor: `color-mix(in srgb, ${primaryColor} 20%, transparent)`,
                       }
                     : undefined
                 }
               >
-                <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-[10px] font-semibold tabular-nums text-white/58">
+                <span
+                  className="flex h-4 flex-shrink-0 items-center justify-center text-[10px] font-semibold tabular-nums text-white/58"
+                  style={{ width: indexColumnWidth }}
+                >
                   {active ? (
-                    <Play
-                      size={9}
-                      fill="currentColor"
-                      className="text-white"
-                      aria-hidden="true"
-                    />
+                    <Play size={8} fill="currentColor" className="text-white" aria-hidden="true" />
                   ) : (
                     index + 1
                   )}
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className="flex min-w-0 flex-1 flex-col gap-px">
                   <span
                     className={cn(
                       'block truncate text-[11.5px] leading-tight',
-                      active ? 'font-semibold text-white' : 'font-medium text-white/78'
+                      active ? 'font-semibold text-white' : 'font-medium text-white/80'
                     )}
                   >
                     {song.title}
                   </span>
-                  <span className="mt-0.5 block truncate text-[10px] leading-tight text-white/58">
+                  <span className="block truncate text-[10px] leading-tight text-white/58">
                     {song.artist || '未知歌手'}
                   </span>
                 </span>
                 {active && (
-                  <span className="flex-shrink-0 text-[9px] font-bold tracking-[0.08em] text-white">
-                    播放中
-                  </span>
+                  <span className="flex-shrink-0 text-[9px] font-bold text-white">播放中</span>
                 )}
               </button>
             )
           })
         )}
       </div>
+      {/* 自绘滚动条：默认隐藏；滚动时出现并跟随，停止 0.85s 后淡出（对齐 macOS 原生 Mini） */}
+      {canScroll && (
+        <div
+          aria-hidden="true"
+          data-mini-queue-scrollbar
+          data-visible={scrollbarVisible ? 'true' : 'false'}
+          className="pointer-events-none absolute bottom-2 right-1 top-11 z-20 w-1 origin-right transition-[opacity,transform] duration-150 ease-out"
+          style={{
+            opacity: scrollbarVisible ? 1 : 0,
+            transform: scrollbarVisible ? 'scaleX(1)' : 'scaleX(0.55)',
+          }}
+        >
+          <div
+            ref={thumbRef}
+            data-mini-queue-scroll-thumb
+            className="absolute right-0 w-1 rounded-full"
+            style={{
+              top: thumbGeometry.top,
+              height: thumbGeometry.height,
+              background:
+                'linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.26) 100%)',
+              boxShadow:
+                'inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.12)',
+            }}
+          />
+        </div>
+      )}
     </div>
   )
 }

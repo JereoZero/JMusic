@@ -4,19 +4,22 @@
     "windows": [
       {
         "title": "JlocalMusic",
-        "url": "index.html",
-        "width": 1200,
-        "height": 750,
-        "minWidth": 900,
-        "minHeight": 600,
-        "resizable": true,
+        "url": "startup-mini.html",
+        "width": 320,
+        "height": 320,
+        "minWidth": 240,
+        "minHeight": 240,
+        "maxWidth": 800,
+        "maxHeight": 1072,
+        "resizable": false,
+        "maximizable": false,
         "fullscreen": false,
         "center": true,
         "decorations": false,
-        "shadow": true,
-        "transparent": false,
-        "visible": true,
-        "focus": true,
+        "shadow": false,
+        "transparent": true,
+        "visible": false,
+        "focus": false,
         "theme": "Dark"
       }
     ]

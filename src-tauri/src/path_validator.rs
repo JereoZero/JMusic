@@ -237,6 +237,27 @@ pub fn is_path_in_music_folder(
     }
 }
 
+/// 快速判定路径是否位于主音乐文件夹内（不收集二级文件夹符号链接白名单）。
+///
+/// 与 [`is_path_in_music_folder`] 的主目录判定口径一致：解析完整路径或父目录的
+/// canonical 路径后与 canonical 化的 music_folder 比较；命中主目录即可直接返回 true，
+/// 避免为一次单路径校验递归遍历整个曲库目录树。
+pub fn is_path_in_primary_music_folder(path_str: &str, music_folder: &str) -> bool {
+    let Ok(music_path) = Path::new(music_folder).canonicalize() else {
+        return false;
+    };
+    let path = Path::new(path_str);
+    if let Ok(canon) = path.canonicalize() {
+        return path_starts_with_ci(&canon, &music_path);
+    }
+    if let Some(parent) = path.parent() {
+        if let Ok(parent_canon) = parent.canonicalize() {
+            return path_starts_with_ci(&parent_canon, &music_path);
+        }
+    }
+    false
+}
+
 /// 批量校验：只 canonicalize **一次** `music_folder`，再逐个检查路径。
 ///
 /// # 为什么需要这个变体

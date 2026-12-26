@@ -32,6 +32,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),
+          startupMini: path.resolve(import.meta.dirname, 'startup-mini.html'),
         },
         output: {
           // 用函数形态而非对象形态：对象形态会把 React 本体错分进 vendor chunk

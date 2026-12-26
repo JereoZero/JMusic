@@ -33,10 +33,11 @@ impl<T> ApiResponse<T> {
 /// 取值必须与 [`crate::paths::resolve_music_folder`] 对「已配置」的判断一致：
 /// 都返回 DB 原值、都只把「空/缺失」当作未配置。
 /// 区别在于本函数**不创建默认目录、不写回 DB**（校验侧不该有副作用）。
-pub async fn get_music_folder_and_targets(
+/// 从数据库读取已配置的主音乐文件夹（空串/纯空白视为未配置；不创建目录、不写回 DB）
+pub async fn get_configured_music_folder(
     db: &crate::database::Database,
-) -> Result<(String, Vec<PathBuf>), String> {
-    let music_folder = match db
+) -> Result<String, String> {
+    match db
         .get_setting("music_folder")
         .await
         .map_err(|e| e.to_string())?
@@ -44,9 +45,15 @@ pub async fn get_music_folder_and_targets(
         // 空串必须与缺失同样处理：`set_setting` 不做值校验，一旦写入空串，
         // 下面的 canonicalize("") 必然失败，会让所有带路径的命令（播放/封面/歌词/
         // 喜欢/隐藏/删除）全部返回 "Access denied"，且没有自愈路径。
-        Some(folder) if !folder.trim().is_empty() => folder,
-        _ => return Err("Music folder not configured".to_string()),
-    };
+        Some(folder) if !folder.trim().is_empty() => Ok(folder),
+        _ => Err("Music folder not configured".to_string()),
+    }
+}
+
+pub async fn get_music_folder_and_targets(
+    db: &crate::database::Database,
+) -> Result<(String, Vec<PathBuf>), String> {
+    let music_folder = get_configured_music_folder(db).await?;
 
     crate::library_data::set_active_primary_root(&music_folder);
 
@@ -67,12 +74,30 @@ pub async fn get_music_folder_and_targets(
     Ok((music_folder, secondary_targets))
 }
 
+/// 校验路径并返回主音乐文件夹。
+///
+/// 先做只针对主文件夹的快速判定：命中时无需收集二级文件夹白名单，
+/// 避免启动首屏的封面 / 播放等单路径命令为了遍历整棵曲库目录树白等 1~2 秒。
+/// 只有不在主文件夹下时才计算二级文件夹符号链接目标并走完整校验。
 pub async fn validate_path_in_music_folder(
     db: &crate::database::Database,
     path: &str,
 ) -> Result<String, String> {
-    let (music_folder, secondary_targets) = get_music_folder_and_targets(db).await?;
+    let music_folder = get_configured_music_folder(db).await?;
+    crate::library_data::set_active_primary_root(&music_folder);
 
+    let path_owned = path.to_string();
+    let folder_owned = music_folder.clone();
+    let in_primary = tokio::task::spawn_blocking(move || {
+        crate::path_validator::is_path_in_primary_music_folder(&path_owned, &folder_owned)
+    })
+    .await
+    .unwrap_or(false);
+    if in_primary {
+        return Ok(music_folder);
+    }
+
+    let (music_folder, secondary_targets) = get_music_folder_and_targets(db).await?;
     if !crate::path_validator::is_path_in_music_folder(path, &music_folder, &secondary_targets) {
         return Err("Access denied: path outside music folder".to_string());
     }

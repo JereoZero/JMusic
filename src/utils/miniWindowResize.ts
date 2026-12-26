@@ -1,7 +1,7 @@
 /**
  * mini 窗口正方形等比缩放的纯计算逻辑。
  *
- * 缩放热区共 8 个（4 边 + 4 角）：
+ * 缩放热区只启用右侧整条与右下角（与 macOS 测试10一致）；纯计算仍支持 8 个方向：
  * - 东/南边固定左上角，西/北边随尺寸变化反向平移窗口原点，保持对边不动；
  * - 四角优先取位移更大的轴，保证拖拽跟手且始终是正方形；
  * - 最小边长为 MINI_MIN_WINDOW_SIZE，避免缩小到无法容纳底部播控。
@@ -72,13 +72,4 @@ export function computeMiniResizeFrame({
   return { side, offsetX, offsetY }
 }
 
-export const MINI_RESIZE_HANDLES: readonly MiniResizeHandle[] = [
-  'n',
-  's',
-  'e',
-  'w',
-  'ne',
-  'nw',
-  'se',
-  'sw',
-] as const
+export const MINI_RESIZE_HANDLES: readonly ('e' | 'se')[] = ['e', 'se'] as const

@@ -854,6 +854,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   restoreLastSong: async () => {
+    // 启动即 Mini 时当前曲目/封面已经恢复，用户也可能已在 Mini 里开始播放；
+    // 完整主界面挂载后这里不再重复恢复，避免把正在播放的状态重置回暂停。
+    if (get().currentSong || backendLoaded) return
     // 记录恢复开始时的 opId，用于检测用户是否在恢复期间已开始播放
     const initialOpId = playOperationId
     const isStillInitial = () => playOperationId === initialOpId

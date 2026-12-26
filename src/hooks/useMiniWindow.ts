@@ -8,7 +8,6 @@ import {
   MINI_MAX_WINDOW_SIZE,
   MINI_QUEUE_EXTENT,
   getMiniWindowHeight,
-  readSavedMiniSize,
   saveMiniSize,
   readSavedMiniPosition,
   saveMiniPosition,
@@ -22,6 +21,7 @@ import {
   classifyMiniResize,
   buildRestoreRecord,
   selectSafeRestore,
+  FALLBACK_RESTORE_SIZE,
   deriveQueueResizeTarget,
   computeExpandedShift,
   shouldRestoreAfterCollapse,
@@ -172,19 +172,26 @@ export interface MiniWindowState {
   miniReady: boolean
   /** 退出 mini 后窗口已经恢复到正常尺寸：此时才播放入场动画，避免在 320px 小窗里先渲染再被拉大 */
   normalReady: boolean
+  /** 启动即 Mini：隐藏创建的窗口已完成读取保存尺寸/位置并落位（调用方可以安全 show，不会在中间闪现再跳走） */
+  initialMiniFrameReady: boolean
 }
 
 export function useMiniWindow(
   miniMode: boolean,
   onAutoExit?: () => void,
-  options?: { nativeMode?: boolean }
+  options?: { nativeMode?: boolean; initialMini?: boolean }
 ): MiniWindowState {
   const nativeMode = options?.nativeMode ?? false
+  const initialMini = options?.initialMini ?? false
   const restoreRef = useRef<RestoreRecord | null>(null)
+  // 启动即 Mini（窗口配置本身就是小窗）：退出时没有进入前的大窗口记录，
+  // 用兜底 1200×750 恢复并在尺寸生效后居中。
+  const centerOnRestoreRef = useRef(false)
   const autoExitRef = useRef(onAutoExit)
   autoExitRef.current = onAutoExit
   const [miniReady, setMiniReady] = useState(false)
   const [normalReady, setNormalReady] = useState(true)
+  const [initialMiniFrameReady, setInitialMiniFrameReady] = useState(false)
   const queueOpen = useMiniQueueStore((s) => s.open)
   const queueOpenRef = useRef(queueOpen)
   queueOpenRef.current = queueOpen
@@ -203,10 +210,17 @@ export function useMiniWindow(
       setNormalReady(true)
       return
     }
+    // 启动即 Mini：窗口按配置已经是小窗形态，首帧就可以直接挂载专辑图；
+    // 退出时 restoreRef 已存在，仍走正常恢复流程并等待 normalReady 再挂载主界面。
+    if (initialMini && miniMode && !restoreRef.current) {
+      setMiniReady(true)
+      setNormalReady(true)
+      return
+    }
     const flags = deriveReadyFlags(miniMode, Boolean(restoreRef.current))
     setMiniReady(flags.miniReady)
     setNormalReady(flags.normalReady)
-  }, [miniMode, nativeMode])
+  }, [miniMode, nativeMode, initialMini])
 
   // 透明背景只在 mini 窗口已缩好且 mini 层即将挂载时启用；
   // 缩小 / 恢复过程中的过渡帧保持不透明表面色，避免圆角外提前透出桌面闪烁
@@ -236,32 +250,50 @@ export function useMiniWindow(
     }
 
     if (miniMode) {
+      // 启动即 Mini 时先同步写入恢复记录：即使首帧后立刻触发退出，也不会漏掉退出恢复流程
+      if (initialMini) {
+        restoreRef.current = { ...FALLBACK_RESTORE_SIZE }
+        centerOnRestoreRef.current = true
+      }
       void (async () => {
         try {
-          // 全屏 / 最大化时先退出并等窗口稳定，再记录尺寸，避免 mini 直接 setSize 触发平台 bug
-          await prepareWindowForMini()
-          if (cancelled) return
+          let factor = 1
+          if (!initialMini) {
+            // 全屏 / 最大化时先退出并等窗口稳定，再记录尺寸，避免 mini 直接 setSize 触发平台 bug
+            await prepareWindowForMini()
+            if (cancelled) return
 
-          // 先记下主界面的位置和尺寸，退出 mini 时原样恢复（innerSize 是物理像素，除以缩放得到逻辑像素）
-          // 位置用物理像素保存：按原位置先移动再放大，避免 mini 在右侧时大窗口被系统整体挤到左边
-          const [size, factor, mainPos] = await Promise.all([
-            win.innerSize(),
-            win.scaleFactor(),
-            typeof win.outerPosition === 'function'
-              ? win.outerPosition().catch(() => null)
-              : Promise.resolve(null),
-          ])
-          if (cancelled) return
-          // 任何非有限 / 非正数都绝不能传给 setSize，否则会把窗口 frame 算成 NaN
-          const logicalWidth = factor > 0 ? size.width / factor : NaN
-          const logicalHeight = factor > 0 ? size.height / factor : NaN
-          restoreRef.current = buildRestoreRecord({
-            logicalWidth,
-            logicalHeight,
-            mainPos: isValidPosition(mainPos)
-              ? { x: Number(mainPos?.x), y: Number(mainPos?.y) }
-              : null,
-          })
+            // 先记下主界面的位置和尺寸，退出 mini 时原样恢复（innerSize 是物理像素，除以缩放得到逻辑像素）
+            // 位置用物理像素保存：按原位置先移动再放大，避免 mini 在右侧时大窗口被系统整体挤到左边
+            const [size, factorRaw, mainPos] = await Promise.all([
+              win.innerSize(),
+              win.scaleFactor(),
+              typeof win.outerPosition === 'function'
+                ? win.outerPosition().catch(() => null)
+                : Promise.resolve(null),
+            ])
+            if (cancelled) return
+            factor = factorRaw
+            // 任何非有限 / 非正数都绝不能传给 setSize，否则会把窗口 frame 算成 NaN
+            const logicalWidth = factor > 0 ? size.width / factor : NaN
+            const logicalHeight = factor > 0 ? size.height / factor : NaN
+            restoreRef.current = buildRestoreRecord({
+              logicalWidth,
+              logicalHeight,
+              mainPos: isValidPosition(mainPos)
+                ? { x: Number(mainPos?.x), y: Number(mainPos?.y) }
+                : null,
+            })
+          } else {
+            // 启动即 Mini 不需要先退出全屏/最大化；只取缩放系数，供恢复 mini 位置时换算工作区使用
+            try {
+              const scaleFactor = await win.scaleFactor()
+              if (Number.isFinite(scaleFactor) && scaleFactor > 0) factor = scaleFactor
+            } catch {
+              // 读取失败时按 1 处理
+            }
+            if (cancelled) return
+          }
           // 关闭系统原生边缘缩放 + 放宽最小尺寸：mini 模式改用视图内的 8 个正方形等比缩放热区，
           // 避免系统拖拽过程中先出现长方形窗口再被拉回 1:1。几项互不依赖，并行发出减少 IPC 等待。
           await Promise.all([
@@ -291,7 +323,8 @@ export function useMiniWindow(
           // 先关闭 Windows 原生阴影再缩窗，setSize 才能按无隐藏边框的客户区精确落到 1:1 尺寸
           await setWindowsMiniSurface(true)
           if (cancelled) return
-          const miniSize = readSavedMiniSize()
+          // 与 macOS 测试10一致：每次进入 mini 都从最小尺寸 240 打开，用户需要更大时自行拖拽放大
+          const miniSize = MINI_MIN_WINDOW_SIZE
           const initialQueueOpen = useMiniQueueStore.getState().open
           await win.setSize(
             new LogicalSize(miniSize, getMiniWindowHeight(miniSize, initialQueueOpen))
@@ -306,7 +339,7 @@ export function useMiniWindow(
             const safePos = clampSavedPosition({
               position: savedPos,
               sideLogical: miniSize,
-              scaleFactor: factor,
+              scaleFactor: Number.isFinite(factor) && factor > 0 ? factor : 1,
               extraHeightLogical: initialQueueOpen ? MINI_QUEUE_EXTENT : 0,
               workAreas: areas,
             })
@@ -319,11 +352,52 @@ export function useMiniWindow(
               console.error('进入 mini 模式恢复窗口位置失败:', e)
             }
             if (cancelled) return
+          } else {
+            // 首次启动（没有保存过 mini 位置）：窗口配置先居中，再向左上偏移一点落位；
+            // 此时窗口仍是隐藏的，后续 show 会直接出现在该位置，不会先居中再跳到目标位置。
+            try {
+              if (
+                typeof win.center === 'function' &&
+                typeof win.outerPosition === 'function' &&
+                typeof win.setPosition === 'function'
+              ) {
+                await win.center()
+                if (cancelled) return
+                const centered = await win.outerPosition()
+                if (cancelled) return
+                if (isValidPosition(centered)) {
+                  const scale = Number.isFinite(factor) && factor > 0 ? factor : 1
+                  const offsetX = Math.round(48 * scale)
+                  const offsetY = Math.round(36 * scale)
+                  await win.setPosition(
+                    new PhysicalPosition(
+                      Math.round(Number(centered.x) - offsetX),
+                      Math.round(Number(centered.y) - offsetY)
+                    )
+                  )
+                }
+              }
+            } catch (e) {
+              console.error('首次启动定位 mini 窗口失败:', e)
+            }
+            if (cancelled) return
           }
 
           // 窗口尺寸真正生效后再标记就绪：App 只在这之后挂载 mini 专辑图
           document.documentElement.classList.add('mini-mode')
           setMiniReady(true)
+          // 启动即 Mini 的窗口在 native 配置里是隐藏创建的：等尺寸/位置全部落位、
+          // 且 WebView 消化完新视口两帧后再通知调用方 show，避免任何中间位置闪现。
+          if (initialMini) {
+            await new Promise<void>((resolve) => {
+              if (typeof requestAnimationFrame !== 'function') {
+                resolve()
+                return
+              }
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+            })
+            if (!cancelled) setInitialMiniFrameReady(true)
+          }
           void ensureWindowResizable()
 
           if (typeof win.onResized !== 'function') return
@@ -500,6 +574,10 @@ export function useMiniWindow(
           await win.setSize(
             new LogicalSize(Math.round(safeRestore.width), Math.round(safeRestore.height))
           )
+          if (!cancelled && centerOnRestoreRef.current && typeof win.center === 'function') {
+            await win.center()
+            centerOnRestoreRef.current = false
+          }
         } catch (e) {
           console.error('退出 mini 模式恢复窗口失败:', e)
         }
@@ -524,7 +602,7 @@ export function useMiniWindow(
     return () => {
       cancelled = true
     }
-  }, [miniMode, nativeMode])
+  }, [miniMode, nativeMode, initialMini])
 
   // 运行中打开/关闭「正在播放」列表：只在窗口高度上增减面板区域，宽度（专辑框边长）保持不变。
   // 首次进入 mini 由上面的进入流程直接按当前队列状态计算高度，这里跳过首帧。
@@ -614,7 +692,12 @@ export function useMiniWindow(
   }, [queueOpen, miniMode, miniReady, nativeMode])
 
   if (nativeMode) {
-    return { miniReady: true, normalReady: true }
+    return { miniReady: true, normalReady: true, initialMiniFrameReady: true }
   }
-  return { miniReady, normalReady }
+  const miniWindowState: MiniWindowState = {
+    miniReady,
+    normalReady,
+    initialMiniFrameReady,
+  }
+  return miniWindowState
 }

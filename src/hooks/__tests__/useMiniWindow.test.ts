@@ -364,7 +364,7 @@ describe('useMiniWindow', () => {
     }) => void
     handler({ payload: { width: 800, height: 1200 } })
     await new Promise((resolve) => setTimeout(resolve, 20))
-    // 只有进入 mini 时的固定 320×320，一次带异常缩放系数的 setSize 都没有发出
+    // 只有进入 mini 时的固定 240×240，一次带异常缩放系数的 setSize 都没有发出
     expect(mocks.win.setSize).toHaveBeenCalledTimes(1)
 
     rerender({ mini: false })
@@ -375,7 +375,7 @@ describe('useMiniWindow', () => {
       height: 750,
     })
   })
-  it('用户调整 mini 正方形尺寸后会记住，下次进入 mini 沿用上次边长', async () => {
+  it('用户调整 mini 正方形尺寸后会记住；下次进入 mini 仍从最小 240 打开', async () => {
     const { rerender, unmount } = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },
     })
@@ -393,7 +393,7 @@ describe('useMiniWindow', () => {
     await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
     unmount()
 
-    // 模拟重新打开 mini：应直接使用保存的 380×380，而不是默认 320
+    // 模拟重新打开 mini：与 macOS 测试10一致，每次进入都先回到最小 240，用户可自行拉大
     mocks.win.setSize.mockClear()
     const second = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },
@@ -401,7 +401,10 @@ describe('useMiniWindow', () => {
     second.rerender({ mini: true })
     await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
     const entered = mocks.win.setSize.mock.calls[0][0] as LogicalSize
-    expect({ width: entered.width, height: entered.height }).toEqual({ width: 380, height: 380 })
+    expect({ width: entered.width, height: entered.height }).toEqual({
+      width: MINI_MIN_WINDOW_SIZE,
+      height: MINI_MIN_WINDOW_SIZE,
+    })
   })
 
   it('非正方形调整后保存校正用的边长，非法存储值回退默认尺寸', async () => {
@@ -471,7 +474,7 @@ describe('useMiniWindow', () => {
     await waitFor(() => expect(result.current.normalReady).toBe(true))
   })
 
-  it('mini 边长上限 800：历史超大存储值与拖拽超出都会被钳制并保存 800', async () => {
+  it('mini 进入从 240 开始；拖拽超出上限时会被钳制并保存 800', async () => {
     localStorage.setItem(MINI_SIZE_STORAGE_KEY, '2500')
     const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },
@@ -480,8 +483,8 @@ describe('useMiniWindow', () => {
     await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
     const entered = mocks.win.setSize.mock.calls[0][0] as LogicalSize
     expect({ width: entered.width, height: entered.height }).toEqual({
-      width: MINI_MAX_WINDOW_SIZE,
-      height: MINI_MAX_WINDOW_SIZE,
+      width: MINI_MIN_WINDOW_SIZE,
+      height: MINI_MIN_WINDOW_SIZE,
     })
 
     const handler = mocks.win.onResized.mock.calls[0][0] as (e: {
@@ -589,9 +592,9 @@ describe('useMiniWindow', () => {
     await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
     await waitFor(() => expect(mocks.win.setPosition).toHaveBeenCalledTimes(1))
 
-    // 副屏 1.5x：320 逻辑边 = 480 物理像素，x 最大 1920 + 2560 - 480 = 4000
+    // 副屏 1.5x：240 逻辑边 = 360 物理像素，x 最大 1920 + 2560 - 360 = 4120
     const pos = mocks.win.setPosition.mock.calls[0][0] as PhysicalPosition
-    expect({ x: pos.x, y: pos.y }).toEqual({ x: 4000, y: 100 })
+    expect({ x: pos.x, y: pos.y }).toEqual({ x: 4120, y: 100 })
   })
 
   it('副屏高 DPI 全屏尺寸（2560×1440 @1.5x）会调用自动退出，且不再强行改回正方形', async () => {
@@ -684,8 +687,8 @@ describe('useMiniWindow', () => {
     })
     rerender({ mini: true })
     await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
-    // 进入 mini 后窗口实际尺寸：320×320 逻辑 = 640×640 物理
-    mocks.win.innerSize.mockResolvedValue({ width: 640, height: 640 })
+    // 进入 mini 后窗口实际尺寸：240×240 逻辑 = 480×480 物理
+    mocks.win.innerSize.mockResolvedValue({ width: 480, height: 480 })
     mocks.win.setSize.mockClear()
 
     act(() => {
