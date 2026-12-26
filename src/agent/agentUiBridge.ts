@@ -15,14 +15,7 @@ export interface AgentUiSnapshot {
 
 /** Agent 可进入的界面：侧栏全部视图 + 专辑视图下的「专辑 / 歌手」浏览方式 */
 export type AgentViewTarget =
-  | 'liked'
-  | 'history'
-  | 'local'
-  | 'albums'
-  | 'artists'
-  | 'playlists'
-  | 'hidden'
-  | 'settings'
+  'liked' | 'history' | 'local' | 'albums' | 'artists' | 'playlists' | 'hidden' | 'settings'
 
 export interface AgentUiHandlers {
   openLyrics: () => void

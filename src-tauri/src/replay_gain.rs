@@ -106,7 +106,7 @@ pub fn read_replay_gain_db(path: &str, mode: ReplayGainMode) -> Option<f64> {
 
     for key in keys {
         for tag in &tags {
-            if let Some(raw) = tag.get_string(key) {
+            if let Some(raw) = tag.get_string(*key) {
                 if let Some(gain) = parse_gain_db(raw) {
                     return Some(gain);
                 }

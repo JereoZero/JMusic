@@ -75,10 +75,8 @@ describe('Sidebar', () => {
     const likedButton = screen.getByRole('button', { name: '喜欢' })
     // 激活态：aria-current 标记当前页 + 实心主题色块 + 按亮度选择的前景色
     expect(likedButton).toHaveAttribute('aria-current', 'page')
-    expect(likedButton).toHaveStyle({
-      backgroundColor: 'var(--primary-color)',
-      color: getOnPrimary(primaryColor),
-    })
+    expect(likedButton.style.backgroundColor).toBe('var(--primary-color)')
+    expect(likedButton).toHaveStyle({ color: getOnPrimary(primaryColor) })
     // 激活项内部不再垫深色圆底，整块按钮保持同一主题色
     const iconWrap = likedButton.querySelector('.sidebar-nav-icon') as HTMLElement
     expect(iconWrap).not.toHaveClass('bg-[var(--surface-0)]')
@@ -321,7 +319,7 @@ describe('Sidebar', () => {
       const tip = screen.getAllByRole('tooltip').find((el) => el.textContent === '设置')
       expect(tip).toBeDefined()
       expect(tip?.style.top).toBe('684px')
-      expect(tip?.style.transform).toBe('translate(0, -100%)')
+      expect(tip?.style.transform).toMatch(/^translate\(0(px)?, -100%\)$/)
       rectSpy.mockRestore()
     })
 

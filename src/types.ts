@@ -6,12 +6,6 @@ import type { PlaylistSummary } from './types/generated/PlaylistSummary'
 export type { PlaylistSummary }
 
 export type ViewType =
-  | 'liked'
-  | 'history'
-  | 'local'
-  | 'albums'
-  | 'playlists'
-  | 'hidden'
-  | 'settings'
+  'liked' | 'history' | 'local' | 'albums' | 'playlists' | 'hidden' | 'settings'
 
 export type PlayMode = 'list' | 'loop' | 'shuffle' | 'hot'

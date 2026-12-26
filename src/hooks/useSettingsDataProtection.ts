@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import * as api from '../api/modules'
 import { handleError } from '../utils/errorHandler'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
+import { useOperationLogStore } from '../stores/operationLogStore'
 
 function formatBackupSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—'
@@ -40,9 +41,14 @@ export function useSettingsDataProtection() {
 
   const handleBackupDatabaseNow = useCallback(async () => {
     if (dataBackupBusy) return
+    const startedAt = Date.now()
     setDataBackupBusy(true)
     try {
       const record = await api.backupDatabaseNow()
+      useOperationLogStore.getState().log('备份数据库', record.file_name, undefined, {
+        fields: { file: record.file_name, sizeBytes: record.size_bytes },
+        durationMs: Date.now() - startedAt,
+      })
       toast.success('数据库备份已生成', {
         description: `${record.file_name} · ${formatBackupSize(record.size_bytes)}`,
         duration: 5000,

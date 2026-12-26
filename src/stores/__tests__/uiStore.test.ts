@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { UI_SCALE_CONFIG, UI_SCALE_ORDER, migrateLegacyUiScale, useUiStore } from '../uiStore'
+import { UI_SCALE_CONFIG, UI_SCALE_ORDER, resolveValidatedUiScale, useUiStore } from '../uiStore'
 
 describe('uiStore 界面缩放档位', () => {
   it('缩放范围限制在 0.7–1.3，且顺序递增', () => {
@@ -11,14 +11,13 @@ describe('uiStore 界面缩放档位', () => {
     expect(UI_SCALE_ORDER).toHaveLength(9)
   })
 
-  it('旧版 5 档值迁移后保持原缩放倍率', () => {
-    expect(migrateLegacyUiScale('xsmall')).toBe('xxsmall')
-    expect(UI_SCALE_CONFIG[migrateLegacyUiScale('xsmall')].zoom).toBe(0.7)
-    expect(migrateLegacyUiScale('xlarge')).toBe('xxlarge')
-    expect(UI_SCALE_CONFIG[migrateLegacyUiScale('xlarge')].zoom).toBe(1.3)
-    expect(migrateLegacyUiScale('small')).toBe('small')
-    expect(migrateLegacyUiScale('large')).toBe('large')
-    expect(migrateLegacyUiScale('bogus')).toBe('medium')
+  it('当前格式档位校验：合法 9 档保留，非法值回退标准', () => {
+    expect(resolveValidatedUiScale('xxsmall')).toBe('xxsmall')
+    expect(resolveValidatedUiScale('xsmall')).toBe('xsmall')
+    expect(resolveValidatedUiScale('xlarge')).toBe('xlarge')
+    expect(resolveValidatedUiScale('small')).toBe('small')
+    expect(resolveValidatedUiScale('large')).toBe('large')
+    expect(resolveValidatedUiScale('bogus')).toBe('medium')
   })
 
   it('默认档位保持 1.0×', () => {
@@ -87,7 +86,7 @@ describe('uiStore 主界面运行时状态', () => {
     useUiStore.setState({ developerMode: false })
   })
 
-  it('高级开关默认开启（解锁），可切换持久化；旧版迁移默认开启', async () => {
+  it('高级开关默认开启（解锁），可切换持久化；缺失字段回退当前默认值', () => {
     expect(useUiStore.getInitialState().advancedSwitch).toBe(true)
     useUiStore.getState().setAdvancedSwitch(false)
     expect(useUiStore.getState().advancedSwitch).toBe(false)
@@ -96,16 +95,22 @@ describe('uiStore 主界面运行时状态', () => {
     ) => Record<string, unknown>
     expect(partialize(useUiStore.getState()).advancedSwitch).toBe(false)
 
-    const migrate = useUiStore.persist.getOptions().migrate as unknown as (
-      state: unknown,
-      version: number
-    ) => Promise<{ advancedSwitch?: boolean }> | { advancedSwitch?: boolean }
-    const migrated = await migrate(
-      { scale: 'medium', sidebarCollapsed: false, developerMode: true },
-      3
-    )
-    expect(migrated.advancedSwitch).toBe(true)
-    const keptLocked = await migrate({ advancedSwitch: false }, 4)
+    const options = useUiStore.persist.getOptions()
+    expect(options.migrate).toBeUndefined()
+    const merge = options.merge
+    expect(merge).toBeTruthy()
+    const current = useUiStore.getState()
+    const merged = merge!(
+      { scale: 'large', sidebarCollapsed: false, developerMode: true },
+      current
+    ) as ReturnType<typeof useUiStore.getState>
+    expect(merged.scale).toBe('large')
+    expect(merged.sidebarCollapsed).toBe(false)
+    expect(merged.developerMode).toBe(true)
+    expect(merged.advancedSwitch).toBe(current.advancedSwitch)
+    const keptLocked = merge!({ scale: 'medium', advancedSwitch: false }, current) as ReturnType<
+      typeof useUiStore.getState
+    >
     expect(keptLocked.advancedSwitch).toBe(false)
     useUiStore.setState({ advancedSwitch: true })
   })

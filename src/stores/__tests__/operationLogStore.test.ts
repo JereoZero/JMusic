@@ -11,7 +11,7 @@ describe('operationLogStore', () => {
       useOperationLogStore.getState().log('播放歌曲')
       const logs = useOperationLogStore.getState().logs
       expect(logs).toHaveLength(1)
-      expect(logs[0].id).toMatch(/^op-\d+$/)
+      expect(logs[0].id).toMatch(/^op-\d+-\d+$/)
       expect(logs[0].createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
       expect(logs[0].level).toBe('info')
       expect(logs[0].action).toBe('播放歌曲')
@@ -36,14 +36,32 @@ describe('operationLogStore', () => {
       expect(new Set(ids).size).toBe(3)
     })
 
-    it('caps at 200 entries', () => {
+    it('caps at 500 entries', () => {
       const store = useOperationLogStore.getState()
-      for (let i = 0; i < 250; i++) {
+      for (let i = 0; i < 520; i++) {
         store.log(`action ${i}`)
       }
-      expect(useOperationLogStore.getState().logs).toHaveLength(200)
-      expect(useOperationLogStore.getState().logs[0].action).toBe('action 50')
-      expect(useOperationLogStore.getState().logs[199].action).toBe('action 249')
+      expect(useOperationLogStore.getState().logs).toHaveLength(500)
+      expect(useOperationLogStore.getState().logs[0].action).toBe('action 20')
+      expect(useOperationLogStore.getState().logs[499].action).toBe('action 519')
+    })
+
+    it('records structured fields, duration and custom level', () => {
+      useOperationLogStore.getState().log('切换主题', 'adaptive → dark', undefined, {
+        level: 'warn',
+        fields: { from: 'adaptive', to: 'dark', empty: '', ignored: undefined },
+        durationMs: 42.6,
+      })
+      const entry = useOperationLogStore.getState().logs[0]
+      expect(entry.level).toBe('warn')
+      expect(entry.fields).toEqual({ from: 'adaptive', to: 'dark' })
+      expect(entry.durationMs).toBe(43)
+    })
+
+    it('persists logs locally and restores them', () => {
+      useOperationLogStore.getState().log('持久化测试')
+      const raw = window.localStorage.getItem('jlocal-operation-logs')
+      expect(raw).toContain('持久化测试')
     })
   })
 
@@ -65,10 +83,10 @@ describe('operationLogStore', () => {
       const lines = store.getAll()
       expect(lines).toHaveLength(2)
       expect(lines[0]).toMatch(
-        /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[操作\] \[INFO\] \[播放歌曲\] 起风了$/
+        /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] \[操作\] \[INFO\] \[播放歌曲\] 起风了$/
       )
       expect(lines[1]).toMatch(
-        /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[操作\] \[ERROR\] \[播放失败\] \[错误: timeout\]$/
+        /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] \[操作\] \[ERROR\] \[播放失败\] \[错误: timeout\]$/
       )
     })
 

@@ -15,6 +15,32 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.9.0',
+    date: '2026-12-26',
+    changes: [
+      '1.9 版本线起点：纳入 Tauri 与前后端依赖升级基线（Tauri 2.13.1 / tauri-build 2.8.1、React 19.3.1、Vite 8.4.6、Tailwind CSS 4.3.5、TypeScript 6.0.3、Vitest 5.1.2、ESLint 10.17.0、lofty 0.26、sqlx 0.9 等），并合并 main 的 v1.8.2.2 日志增强',
+      '后续 1.9 系列主要处理依赖升级后的兼容性问题及其他问题；本版本仅推进版本号并打本地 tag，未构建桌面/Windows、未 push',
+    ],
+  },
+  {
+    version: 'v1.8.2.2',
+    date: '2026-12-26',
+    changes: [
+      '调试页日志查看增强：系统日志一次拉取 500 条并显示毫秒，支持关键词搜索、结构化字段与耗时展示，并可展开查看持久化历史日志（含轮转备份）',
+      '日志刷新提速：调试页停留每 3 秒静默刷新、窗口聚焦/切回立即刷新，日志缓存 30 秒 TTL；操作日志补齐主题/背景/缩放/窗口模式/设置/扫描/歌单/队列等操作，记录参数 from→to、对象标识与耗时，上限 500 条并本地持久化',
+      'Rust 系统日志保留 tracing 结构化字段并随文件/诊断导出；默认保持 info 级，可用 RUST_LOG 开启 debug 明细；验证与版本：前端 169 文件 / 1542 用例、typecheck / lint / format 通过；Rust 400 passed / 2 ignored、jlocal-cli 6 passed；版本号升级至 1.8.2.2（Tauri / Cargo 1.8.2）；未构建桌面与 Windows',
+    ],
+  },
+  {
+    version: 'v1.8.2.1',
+    date: '2026-12-26',
+    changes: [
+      '清理旧版兼容代码：封面与头像只保留当前缓存格式，曲库备份仅接受当前 schema v3，移除旧主题/缩放/歌词偏移/标题排序迁移及废弃兼容出口',
+      '核心用户数据不受影响：喜欢、歌单、隐藏状态、播放历史与次数、基础设置与曲库数据库继续完整保留',
+      '验证与版本：前端 168 文件 / 1535 用例、typecheck / lint 通过；Rust 400 passed / 2 ignored、jlocal-cli 6 passed；版本号升级至 1.8.2.1（Tauri / Cargo 1.8.2）；Mac arm64 桌面已构建安装',
+    ],
+  },
+  {
     version: 'v1.8.2',
     date: '2026-12-26',
     changes: [

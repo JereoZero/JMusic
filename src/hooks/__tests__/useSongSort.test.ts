@@ -130,13 +130,13 @@ describe('useSongSort', () => {
       expect(result.current.sortedItems).toEqual(mockSongs)
     })
 
-    it('兼容旧持久化：旧版标题排序里的 artist-asc 迁移为独立歌手排序', () => {
+    it('旧版标题键里的 artist-asc 不再迁移，按非法值回退默认', () => {
       sessionStorage.setItem('jlocal_sort_local_title', 'artist-asc')
       const { result } = renderHook(() => useSongSort(mockSongs, undefined, 'local'))
 
       expect(result.current.titleSort).toBe('default')
-      expect(result.current.artistSort).toBe('artist-asc')
-      expect(result.current.sortedItems[0].artist).toBe('Artist A')
+      expect(result.current.artistSort).toBe('default')
+      expect(result.current.sortedItems).toEqual(mockSongs)
       sessionStorage.clear()
     })
   })

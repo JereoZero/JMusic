@@ -64,7 +64,8 @@ pub fn get_logs_as_text() -> Result<ApiResponse<String>, String> {
                 &log.created_at,
                 &log.level,
                 log.target.as_deref(),
-                &log.message
+                &log.message,
+                log.fields.as_ref()
             )
         );
     }
@@ -106,6 +107,13 @@ pub fn log_frontend(
         _ => tracing::info!(target: "frontend", "{}", text),
     }
     Ok(ApiResponse::ok(()))
+}
+
+/// 读取持久化日志末尾 `limit` 行（含上一轮轮转备份），默认 500 行、上限 2000 行。
+#[tauri::command]
+pub fn get_persistent_logs(limit: Option<usize>) -> Result<ApiResponse<String>, String> {
+    let limit = limit.unwrap_or(500).clamp(1, 2000);
+    Ok(ApiResponse::ok(app_log::read_persistent_log_tail(limit)))
 }
 
 /// 返回当前持久化日志文件路径（未启用时为空字符串）。
@@ -213,7 +221,8 @@ pub fn build_diagnostics_report(operation_logs: &[String]) -> String {
                     &log.created_at,
                     &log.level,
                     log.target.as_deref(),
-                    &log.message
+                    &log.message,
+                    log.fields.as_ref()
                 )
             );
         }
@@ -232,7 +241,7 @@ pub fn build_diagnostics_report(operation_logs: &[String]) -> String {
     }
     let _ = writeln!(&mut output);
 
-    let _ = writeln!(&mut output, "=== 操作日志（最近 200 条） ===");
+    let _ = writeln!(&mut output, "=== 操作日志（最近 500 条） ===");
     if operation_logs.is_empty() {
         let _ = writeln!(&mut output, "(暂无操作日志)");
     } else {
@@ -358,7 +367,7 @@ mod tests {
         assert!(report.contains(env!("CARGO_PKG_VERSION")));
         assert!(report.contains("当前会话内存日志"));
         assert!(report.contains("持久化日志"));
-        assert!(report.contains("操作日志（最近 200 条）"));
+        assert!(report.contains("操作日志（最近 500 条）"));
         assert!(report.contains("[2026-12-26 12:00:00] [操作] [INFO] 播放 - 测试歌曲"));
     }
 
