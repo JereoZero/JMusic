@@ -1700,6 +1700,9 @@ private final class NativeMiniController {
     private var resizeStartSide: CGFloat?
     private var activeResizeHandle: MiniResizeHandle?
     private var keyMonitor: Any?
+    /// 无边框面板调用 miniaturize 后若系统未真正进入最小化（部分窗口状态/系统版本），
+    /// 延迟退化为隐藏面板，仍可通过托盘 / Dock「显示界面」恢复。
+    private var minimizeFallbackWorkItem: DispatchWorkItem?
 
     private init() {
         model.setSide(loadSide())
@@ -1721,7 +1724,11 @@ private final class NativeMiniController {
         model.apply(snapshot)
         ui.reset()
         clearResizeState()
+        cancelMinimizeFallback()
         let panel = ensureWindow()
+        if panel.isMiniaturized {
+            panel.deminiaturize(nil)
+        }
         if !didPlaceWindow {
             didPlaceWindow = true
             placeWindowInitially(panel)
@@ -1765,6 +1772,7 @@ private final class NativeMiniController {
     /// 不重建面板、不重置状态，只把现有面板置前并聚焦。
     func present() -> Int32 {
         guard let panel = window else { return 0 }
+        cancelMinimizeFallback()
         if panel.isMiniaturized {
             panel.deminiaturize(nil)
         }
@@ -1776,10 +1784,43 @@ private final class NativeMiniController {
         return 1
     }
 
+    /// 右键菜单「最小化」：优先把面板真正最小化到 Dock；若系统未接受（无边框窗口
+    /// 在部分状态下不会进入最小化），短暂后改为 orderOut 隐藏，由托盘 / Dock
+    /// 「显示界面」或点 Dock 图标经 present() 恢复。
+    func minimize() -> Int32 {
+        guard let panel = window else { return 0 }
+        saveTopLeft(panel.frame)
+        clearResizeState()
+        ui.reset()
+        cancelMinimizeFallback()
+        panel.miniaturize(nil)
+        let fallback = DispatchWorkItem { [weak self, weak panel] in
+            guard let self, let panel, self.window === panel else { return }
+            self.minimizeFallbackWorkItem = nil
+            if !panel.isMiniaturized && panel.isVisible {
+                panel.orderOut(nil)
+                miniLog("minimize fallback-hide")
+            }
+        }
+        minimizeFallbackWorkItem = fallback
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: fallback)
+        miniLog("minimize requested")
+        return 1
+    }
+
+    private func cancelMinimizeFallback() {
+        minimizeFallbackWorkItem?.cancel()
+        minimizeFallbackWorkItem = nil
+    }
+
     func hide() -> Int32 {
         guard let panel = window else { return 1 }
+        cancelMinimizeFallback()
         ui.reset()
         clearResizeState()
+        if panel.isMiniaturized {
+            panel.deminiaturize(nil)
+        }
         if panel.isVisible {
             saveTopLeft(panel.frame)
             miniLog("hide")
@@ -1931,7 +1972,8 @@ private final class NativeMiniController {
         let initialSize = NSSize(width: model.side, height: model.totalHeight)
         let panel = MiniPanelWindow(
             contentRect: NSRect(origin: .zero, size: initialSize),
-            styleMask: [.borderless],
+            // 保留无边框外观，同时允许右键「最小化」把面板收进 Dock
+            styleMask: [.borderless, .miniaturizable],
             backing: .buffered,
             defer: false
         )
@@ -2135,6 +2177,7 @@ private final class NativeMiniController {
     }
 
     private func sendExit() {
+        cancelMinimizeFallback()
         ui.reset()
         clearResizeState()
         guard let panel = window else {
@@ -2176,7 +2219,7 @@ private final class NativeMiniController {
 
 @_cdecl("jlocal_native_mini_abi_version")
 public func jlocal_native_mini_abi_version() -> Int32 {
-    3
+    4
 }
 
 @_cdecl("jlocal_native_mini_init")
@@ -2215,4 +2258,9 @@ public func jlocal_native_mini_is_visible() -> Int32 {
 @_cdecl("jlocal_native_mini_present")
 public func jlocal_native_mini_present() -> Int32 {
     NativeMiniController.shared.present()
+}
+
+@_cdecl("jlocal_native_mini_minimize")
+public func jlocal_native_mini_minimize() -> Int32 {
+    NativeMiniController.shared.minimize()
 }

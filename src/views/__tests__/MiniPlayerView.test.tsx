@@ -28,11 +28,9 @@ vi.mock('../../utils/miniContextMenu', () => ({
 
 vi.mock('../../utils/miniPopup', () => popupMocks)
 
-// 模拟 Windows：mini 右键菜单才带「最小化」
-vi.mock('../../utils/platform', () => ({
-  isWindows: true,
-  isMacOS: false,
-}))
+// 平台标记可切换：Windows / macOS 的 mini 右键菜单都带「最小化」
+const platformMock = vi.hoisted(() => ({ isWindows: true, isMacOS: false }))
+vi.mock('../../utils/platform', () => platformMock)
 
 // 封面走 Tauri IPC，与 mini 模式交互无关：桩掉避免异步噪音
 vi.mock('../../hooks/useSongCover', () => ({
@@ -67,6 +65,8 @@ const SONG = makeSong('1', '晴天', '周杰伦', '叶惠美', '/music/1.mp3')
 
 describe('MiniPlayerView', () => {
   beforeEach(() => {
+    platformMock.isWindows = true
+    platformMock.isMacOS = false
     usePlayerStore.setState({
       currentSong: SONG,
       isPlaying: true,
@@ -425,7 +425,7 @@ describe('MiniPlayerView', () => {
   })
 
   describe('右键菜单', () => {
-    it('右键调用系统原生菜单并带上歌曲与 Windows 最小化动作，同时阻止 WebView 原生菜单', () => {
+    it('Windows 右键调用 Mini 菜单并带上歌曲、最小化与返回主界面动作，同时阻止 WebView 原生菜单', () => {
       const onExit = vi.fn()
       render(<MiniPlayerView onExit={onExit} />)
 
@@ -459,6 +459,21 @@ describe('MiniPlayerView', () => {
       expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
       const [song, options] = menuMocks.showMiniSongMenu.mock.calls[0]
       expect(song).toBeNull()
+      expect(typeof options.onMinimize).toBe('function')
+      options.onMinimize()
+      expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
+    })
+
+    it('macOS React Mini 右键同样提供最小化（最小化主窗口，由托盘 / Dock「显示界面」恢复）', () => {
+      platformMock.isWindows = false
+      platformMock.isMacOS = true
+      render(<MiniPlayerView onExit={vi.fn()} />)
+
+      const cover = screen.getByLabelText('双击专辑封面返回正常模式')
+      fireEvent.contextMenu(cover, { clientX: 90, clientY: 70 })
+
+      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
+      const [, options] = menuMocks.showMiniSongMenu.mock.calls[0]
       expect(typeof options.onMinimize).toBe('function')
       options.onMinimize()
       expect(windowMocks.minimize).toHaveBeenCalledTimes(1)

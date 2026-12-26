@@ -7,8 +7,9 @@ import type { Song } from '../types'
 
 /**
  * mini 视图的右键菜单与 Windows 弹窗生命周期。
- * Windows：进入 mini 时后台预创建自定义菜单弹窗，并附带「最小化」；
- * macOS / Linux：直接走原生菜单，不预创建弹窗。
+ * Windows：进入 mini 时后台预创建自定义菜单弹窗；
+ * macOS / Linux：直接走原生菜单，不预创建弹窗；
+ * 各平台 mini 右键菜单均提供「最小化」。
  */
 export function useMiniSongContextMenu(song: Song | null, onExit?: () => void) {
   useEffect(() => {
@@ -26,17 +27,13 @@ export function useMiniSongContextMenu(song: Song | null, onExit?: () => void) {
         x: event.clientX,
         y: event.clientY,
         ...(onExit ? { onBackToMain: onExit } : {}),
-        ...(isWindows
-          ? {
-              onMinimize: () => {
-                void getCurrentWindow()
-                  .minimize()
-                  .catch((err) => {
-                    console.error('[mini] 最小化窗口失败:', err)
-                  })
-              },
-            }
-          : {}),
+        onMinimize: () => {
+          void getCurrentWindow()
+            .minimize()
+            .catch((err) => {
+              console.error('[mini] 最小化窗口失败:', err)
+            })
+        },
       })
     },
     [song, onExit]

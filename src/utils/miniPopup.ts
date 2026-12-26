@@ -2,7 +2,6 @@ import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { toast } from 'sonner'
-import api from '../api'
 import { useLibraryStore } from '../stores/libraryStore'
 import { toggleMiniLyricsPanel, toggleMiniQueuePanel } from '../stores/miniPanels'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
@@ -201,7 +200,6 @@ export async function hideMiniPopup(): Promise<void> {
 
 function handlePopupAction(
   action: MiniPopupAction,
-  song: Song | null,
   options: MiniPopupMenuOptions
 ): void {
   switch (action.type) {
@@ -210,13 +208,6 @@ function handlePopupAction(
       break
     case 'toggle-queue':
       toggleMiniQueuePanel()
-      break
-    case 'reveal':
-      if (song) {
-        void api.revealSongInFolder(song.path).catch((err) => {
-          toast.error(err instanceof Error ? err.message : '无法打开所在文件夹')
-        })
-      }
       break
     case 'minimize':
       options.onMinimize?.()
@@ -334,7 +325,7 @@ export async function showMiniPopupSongMenu(
     workArea,
   }
 
-  actionHandler = (action) => handlePopupAction(action, song, options)
+  actionHandler = (action) => handlePopupAction(action, options)
   try {
     await emitTo(MINI_POPUP_LABEL, MINI_POPUP_UPDATE_EVENT, payload)
   } catch (err) {

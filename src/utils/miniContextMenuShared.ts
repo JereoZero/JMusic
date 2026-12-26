@@ -10,7 +10,7 @@ export interface MiniSongMenuOptions {
   y: number
   /** 「返回主界面」动作（mini 模式下退出回正常主界面） */
   onBackToMain?: () => void
-  /** Windows 标题栏隐藏后提供的「最小化」动作 */
+  /** mini 窗口提供的「最小化」动作（Windows / macOS；原生 Mini 走原生面板最小化） */
   onMinimize?: () => void
   /**
    * 原生 Mini（主窗口隐藏）专用：「新建歌单…」需要先打开主窗口才能看到表单，

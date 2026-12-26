@@ -1,4 +1,4 @@
-import { FolderOpen, ListMusic, Maximize2, MicVocal, Minus, Plus } from 'lucide-react'
+import { ListMusic, Maximize2, MicVocal, Minus, Plus } from 'lucide-react'
 import type { Song } from '../../types'
 import type { MiniPopupAction, MiniPopupPayload } from '../../utils/miniPopupProtocol'
 import { MENU_ITEM_CLASS } from './miniPopupStyles'
@@ -48,17 +48,6 @@ export function MiniPopupMenuPanel({
         <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={onOpenPlaylist}>
           <Plus size={15} className="text-zinc-400 flex-shrink-0" />
           <span>{t('加入歌单…')}</span>
-        </button>
-      )}
-      {song && (
-        <button
-          type="button"
-          role="menuitem"
-          className={MENU_ITEM_CLASS}
-          onClick={() => onAction({ type: 'reveal' })}
-        >
-          <FolderOpen size={15} className="text-zinc-400 flex-shrink-0" />
-          <span>{t('在资源管理器中显示')}</span>
         </button>
       )}
       {payload.canMinimize && (

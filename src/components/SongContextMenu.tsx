@@ -118,7 +118,7 @@ export default function SongContextMenu() {
   }
 
   // mini 模式右键兜底菜单：与原生菜单保持同一顺序——
-  // 分割线上「显示歌词 / 播放列表」，线下「加入歌单 / 在文件夹中显示 / 最小化」，返回主界面固定最底
+  // 分割线上「显示歌词 / 播放列表」，线下「加入歌单 / 最小化」，返回主界面固定最底
   if (menu.onShowMiniQueue || menu.onToggleMiniLyrics || menu.onBackToMain || menu.onMinimize) {
     return (
       <>
@@ -170,23 +170,6 @@ export default function SongContextMenu() {
                 <span>加入歌单</span>
               </button>
             </>
-          )}
-          {hasSongs && count === 1 && (
-            <button
-              type="button"
-              role="menuitem"
-              className={ITEM_CLASS}
-              onClick={() =>
-                run(() => {
-                  void api.revealSongInFolder(paths[0]).catch((err) => {
-                    toast.error(err instanceof Error ? err.message : '无法打开所在文件夹')
-                  })
-                })
-              }
-            >
-              <FolderOpen size={15} className="text-zinc-400 flex-shrink-0" />
-              <span>{revealLabel}</span>
-            </button>
           )}
           {menu.onMinimize && (
             <button
