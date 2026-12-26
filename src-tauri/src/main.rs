@@ -15,6 +15,8 @@ mod cover_store;
 mod data_protection;
 mod database;
 mod dsd_decoder;
+#[cfg(feature = "pro-formats")]
+mod ffmpeg_decoder;
 mod folder_watch;
 #[cfg(target_os = "macos")]
 mod hover_probe;
@@ -160,6 +162,14 @@ fn main() {
                 let watcher = folder_watch::load_initial_enabled(&db).await;
                 (output_device, gapless, gain_mode, watcher)
             });
+
+            #[cfg(feature = "pro-formats")]
+            {
+                let configured_ffmpeg = tauri::async_runtime::block_on(async {
+                    db.get_setting("ffmpeg_path").await.ok().flatten()
+                });
+                ffmpeg_decoder::set_configured_ffmpeg_path(configured_ffmpeg);
+            }
 
             // 初始化播放器（保存的输出设备不可用时回退系统默认，不阻塞启动）
             let player = player::init(app_handle.clone(), saved_output_device, db.clone()).map_err(|e| {

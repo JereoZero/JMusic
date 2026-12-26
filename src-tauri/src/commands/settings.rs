@@ -28,6 +28,10 @@ pub async fn set_setting(
 
     match db.set_setting(&key, &value).await {
         Ok(_) => {
+            #[cfg(feature = "pro-formats")]
+            if key == "ffmpeg_path" {
+                crate::ffmpeg_decoder::set_configured_ffmpeg_path(Some(value.clone()));
+            }
             if let Some(previous) = previous {
                 // 只在值真正变化时清理。等价写法（尾斜杠、符号链接、`.`/`..`）
                 // 必须视为「未变化」：否则会取消正在进行的扫描；虽然

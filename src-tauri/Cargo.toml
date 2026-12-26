@@ -92,6 +92,8 @@ crc32fast = "1"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# Pro 构建：启用 FFmpeg 兜底解码后端（标准版不编译该模块与额外格式）
+pro-formats = []
 
 [profile.release]
 opt-level = 3
