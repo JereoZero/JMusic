@@ -661,9 +661,9 @@ export const EN_TEXT: Record<string, string> = {
     'Settings → General → Library maintenance exports or restores playlists, likes, hidden songs, play counts and history, with preview and music-folder relinking across Windows / macOS, plus missing-song relocation and folder watching.',
   '支持无缝播放（Gapless）、ReplayGain 响度对齐、音频输出设备切换，以及托盘菜单、关闭到托盘、开机自启与音频文件关联。':
     'Supports Gapless playback, ReplayGain loudness normalization, audio output device switching, tray menu, close-to-tray, launch at login and audio file associations.',
-  加密格式直接播: 'Encrypted formats play directly',
-  '网易云 NCM 不用先转换，内置解密后直接播放并正常读取封面与标签。':
-    'NetEase NCM files play directly without conversion, with covers and tags read normally.',
+  常见格式直接播放: 'Common formats play directly',
+  '常见本地音频格式无需转换即可直接播放，并正常读取封面与标签。':
+    'Common local audio formats play directly without conversion, with covers and tags read normally.',
   '常用提示词，点击右侧按钮复制给 AI；后续会继续补充。':
     'Common prompts; click the copy button on the right to send them to an AI. More will be added over time.',
   '复制给普通 AI：了解 JlocalMusic 当前 1.8 的功能、用法与限制。':

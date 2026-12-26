@@ -72,8 +72,8 @@ export const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
         desc: '支持无缝播放（Gapless）、ReplayGain 响度对齐、音频输出设备切换，以及托盘菜单、关闭到托盘、开机自启与音频文件关联。',
       },
       {
-        title: '加密格式直接播',
-        desc: '网易云 NCM 不用先转换，内置解密后直接播放并正常读取封面与标签。',
+        title: '常见格式直接播放',
+        desc: '常见本地音频格式无需转换即可直接播放，并正常读取封面与标签。',
       },
     ],
   },
