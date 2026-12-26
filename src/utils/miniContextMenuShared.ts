@@ -12,6 +12,11 @@ export interface MiniSongMenuOptions {
   onBackToMain?: () => void
   /** Windows 标题栏隐藏后提供的「最小化」动作 */
   onMinimize?: () => void
+  /**
+   * 原生 Mini（主窗口隐藏）专用：「新建歌单…」需要先打开主窗口才能看到表单，
+   * 未提供时沿用默认的窗口内新建表单（普通 React Mini）。
+   */
+  onCreatePlaylist?: () => void
 }
 
 /** 原生菜单 / Windows 弹出窗口都失败时，退回窗口内 SongContextMenu */

@@ -951,6 +951,31 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     ).toHaveLength(6)
   }, 15_000)
 
+  it('macOS 原生 Mini 开关双端可见：非 macOS 默认开启但禁用并标注 Windows 端不可用', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '调试' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '开发者模式' }))
+    const nativeMiniSwitch = await screen.findByRole('switch', {
+      name: 'macOS 原生 Mini 播放器（SwiftUI）',
+    })
+    // 测试环境不是 macOS：开关可见、保持默认开启，但禁用并带平台不可用标记
+    expect(nativeMiniSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(nativeMiniSwitch).toBeDisabled()
+    expect(screen.getByText('Windows 端不可用')).toBeInTheDocument()
+    expect(useBackgroundStore.getState().hiddenFeatures['native-mini']).toBe(true)
+
+    fireEvent.click(nativeMiniSwitch)
+    expect(useBackgroundStore.getState().hiddenFeatures['native-mini']).toBe(true)
+
+    // 解锁高级开关也不能让非 macOS 端点击它
+    const advanced = screen.getByRole('switch', { name: '高级开关' })
+    fireEvent.click(advanced)
+    fireEvent.click(advanced)
+    expect(screen.getByRole('switch', { name: 'macOS 原生 Mini 播放器（SwiftUI）' })).toBeDisabled()
+  }, 15_000)
+
   it('调试页切走再返回复用已缓存日志/筛选/缓存统计，不重复请求也不重置状态（S1-09）', async () => {
     mockApi.getLogs.mockResolvedValue([
       {

@@ -9,7 +9,7 @@ import {
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 
 describe('backgroundStore', () => {
-  it('首次使用默认主题为渐变 1，玻璃默认关闭，Logo 跟随主题默认开启，平面主题小开关默认关闭，macOS 原生材质默认开启', () => {
+  it('首次使用默认主题为渐变 1，玻璃默认关闭，Logo 跟随主题默认开启，平面主题小开关默认关闭，macOS 原生材质与原生 Mini 默认开启', () => {
     expect(MAIN_BACKGROUND_STORAGE_VERSION).toBe(4)
     expect(DEFAULT_MAIN_BACKGROUND_MODE).toBe('gradient-1')
     expect(DEFAULT_MAIN_BACKGROUND_GLASS).toBe(false)
@@ -21,9 +21,15 @@ describe('backgroundStore', () => {
       'plane-1': false,
       'plane-2': false,
       'native-material': true,
+      'native-mini': true,
     })
     const nativeOption = HIDDEN_FEATURE_OPTIONS.find((option) => option.id === 'native-material')
     expect(nativeOption?.macOSOnly).toBe(true)
+    const nativeMiniOption = HIDDEN_FEATURE_OPTIONS.find((option) => option.id === 'native-mini')
+    expect(nativeMiniOption).toBeTruthy()
+    // 双端都显示（Windows 禁用并标注），因此不能标记 macOSOnly
+    expect(nativeMiniOption?.macOSOnly).toBeUndefined()
+    expect(nativeMiniOption?.label).toBe('macOS 原生 Mini 播放器（SwiftUI）')
   })
 
   it('当前格式字段校验：有效值保留，未知档位回退默认，旧版本 migrate 已移除', () => {
@@ -38,7 +44,7 @@ describe('backgroundStore', () => {
         mode: 'plane-2',
         glass: true,
         logoFollowTheme: false,
-        hiddenFeatures: { 'native-material': false },
+        hiddenFeatures: { 'native-material': false, 'native-mini': false },
       },
       current
     )
@@ -49,6 +55,7 @@ describe('backgroundStore', () => {
       'plane-1': false,
       'plane-2': false,
       'native-material': false,
+      'native-mini': false,
     })
 
     const invalid = merge!({ mode: 'default', glass: 'bad' }, current)
