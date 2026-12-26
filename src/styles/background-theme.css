@@ -667,6 +667,188 @@ html[data-native-material='on'] .main-bg-glass-shell {
   --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 60%, transparent);
 }
 
+/* ============================================================
+   Windows 按钮玻璃观感校准（仅 .main-bg-glass-shell，独立于「Mac 液态玻璃」主题）
+   目标：抬高 Windows 端通透度、保色与玻璃边缘高光，Mac 现有规则保持不变。
+   - 固定壳层（侧栏 / 底栏）背后只有主背景层；MainBackground 在模糊 / 玻璃主题已使用
+     预模糊图或模糊背景，Windows 端不再对壳层重复 blur()，只做单层色彩与亮度增强，
+     避免二次模糊发灰和 WebView2 额外合成开销；
+   - 只在 Windows 端降低表面不透明度、去掉 backdrop 的整体 brightness 压暗，
+     增强饱和度、顶部高光与 1px 亮边，并移除悬停伪元素的嵌套模糊。
+   ============================================================ */
+html.platform-windows.main-bg-glass-shell,
+html.platform-windows .main-bg-glass-shell {
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 46%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 38%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 48%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 62%, transparent);
+  --hairline: rgba(255, 255, 255, 0.17);
+}
+
+html.platform-windows .main-bg-glass-shell[data-main-background-kind] .sidebar-shell,
+html.platform-windows .main-bg-glass-shell[data-main-background-kind] [data-player-bar] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 34%, transparent) !important;
+  background-image:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary-color) 17%, transparent) 0%,
+      transparent 40%
+    ),
+    radial-gradient(120% 85% at 12% 0%, rgba(255, 255, 255, 0.075), transparent 58%),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.145) 0%,
+      rgba(255, 255, 255, 0.026) 17%,
+      rgba(255, 255, 255, 0) 70%,
+      rgba(255, 255, 255, 0.075) 100%
+    );
+  -webkit-backdrop-filter: saturate(190%) contrast(1.05) brightness(1.04);
+  backdrop-filter: saturate(190%) contrast(1.05) brightness(1.04);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.17),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+    0 12px 32px -22px rgba(0, 0, 0, 0.8);
+}
+
+html.platform-windows .main-bg-glass-shell[data-main-background-kind] .theme-overlay {
+  -webkit-backdrop-filter: blur(22px) saturate(188%) contrast(1.05) brightness(1.03);
+  backdrop-filter: blur(22px) saturate(188%) contrast(1.05) brightness(1.03);
+  background-image:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--primary-color) 14%, transparent) 0%,
+      transparent 42%
+    ),
+    radial-gradient(110% 80% at 15% 0%, rgba(255, 255, 255, 0.09), transparent 58%),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.12) 0%,
+      transparent 18%,
+      rgba(255, 255, 255, 0.045) 100%
+    );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+}
+
+html.platform-windows .main-bg-glass-shell[data-main-background-kind] .setting-card {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 38%, transparent);
+  background-image:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--primary-color) 12%, transparent) 0%,
+      transparent 42%
+    ),
+    radial-gradient(110% 80% at 10% 0%, rgba(255, 255, 255, 0.065), transparent 58%),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.14) 0%,
+      transparent 17%,
+      rgba(255, 255, 255, 0.035) 100%
+    );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.26),
+    0 24px 52px -30px rgba(0, 0, 0, 0.7);
+}
+
+html.platform-windows .main-bg-glass-shell[data-main-background-kind] .view-search-surface {
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 48%, transparent) !important;
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 60%, transparent) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(185%) contrast(1.04) brightness(1.03);
+  backdrop-filter: blur(16px) saturate(185%) contrast(1.04) brightness(1.03);
+  background-image:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--primary-color) 14%, transparent) 0%,
+      transparent 44%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.15), transparent 35%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+html.platform-windows .main-bg-glass-shell[data-main-background-kind] .now-playing-button {
+  background-color: color-mix(in srgb, var(--theme-surface-2, #17171b) 44%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(188%) contrast(1.04) brightness(1.03);
+  backdrop-filter: blur(18px) saturate(188%) contrast(1.04) brightness(1.03);
+  background-image:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--primary-color) 18%, transparent),
+      transparent 50%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.15), transparent 36%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.17),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 8px 20px -14px rgba(0, 0, 0, 0.7);
+}
+
+html.platform-windows
+  .main-bg-glass-shell[data-main-background-kind]
+  .lyrics-normal-top-controls
+  .m3-state {
+  background-color: color-mix(in srgb, var(--theme-surface-2, #17171b) 38%, transparent);
+  background-image:
+    linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--primary-color) 16%, transparent),
+      transparent 55%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 45%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.15),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+/* Windows 端悬停态不再叠加第二层 backdrop-filter，避免落在壳层玻璃上的嵌套模糊 */
+html.platform-windows .main-bg-glass-shell .m3-state:hover::before,
+html.platform-windows .main-bg-glass-shell .pb-btn:hover::before {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 主操作按钮保持主题色实底，只在 Windows 端补一层玻璃高光弧度与内亮边 */
+html.platform-windows .main-bg-glass-shell .play-all-pill:not(:disabled),
+html.platform-windows .main-bg-glass-shell .pb-btn-play:not(:disabled) {
+  background-image:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.3) 0%,
+      rgba(255, 255, 255, 0.08) 36%,
+      rgba(255, 255, 255, 0) 56%,
+      rgba(0, 0, 0, 0.1) 100%
+    ),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.16) 0%, transparent 42%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.24),
+    var(--play-primary-shadow);
+}
+
+html.platform-windows .main-bg-glass-shell .sidebar-nav-item[aria-current='page'] {
+  background-image:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.28) 0%,
+      rgba(255, 255, 255, 0.07) 36%,
+      rgba(255, 255, 255, 0) 58%,
+      rgba(0, 0, 0, 0.1) 100%
+    ),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, transparent 42%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22),
+    0 10px 24px -12px color-mix(in srgb, var(--primary-color) 75%, transparent) !important;
+}
+
 /* 模糊背景切歌：旧预模糊图保留在底层，新图就绪后淡入叠上（与主题/表面过渡同节奏 320ms） */
 @keyframes bg-preblur-crossfade-in {
   from {
