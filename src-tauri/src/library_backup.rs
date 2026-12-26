@@ -19,10 +19,29 @@ use std::path::{Path, PathBuf};
 
 pub const BACKUP_SCHEMA_VERSION: u32 = 3;
 
-/// 旧版（v1）备份没有副文件夹清单，但路径结构兼容，应继续支持恢复。
+/// 只支持当前最新 schema 的备份文件。
 pub fn is_supported_backup_schema(schema: u32) -> bool {
-    (1..=BACKUP_SCHEMA_VERSION).contains(&schema)
+    schema == BACKUP_SCHEMA_VERSION
 }
+
+#[derive(Deserialize)]
+struct BackupSchemaHeader {
+    schema: u32,
+}
+
+/// 解析备份文件：先按 schema 明确拒绝旧版本，再严格按当前格式反序列化。
+pub fn parse_backup(raw: &str) -> Result<LibraryBackup, String> {
+    let header: BackupSchemaHeader =
+        serde_json::from_str(raw).map_err(|e| format!("备份文件格式无效: {e}"))?;
+    if !is_supported_backup_schema(header.schema) {
+        return Err(format!(
+            "不支持的备份版本（schema={}，当前仅支持 {}）",
+            header.schema, BACKUP_SCHEMA_VERSION
+        ));
+    }
+    serde_json::from_str(raw).map_err(|e| format!("备份文件格式无效: {e}"))
+}
+
 const RESTORE_HISTORY_LIMIT: usize = 10_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,7 +50,6 @@ pub struct BackupSong {
     pub title: String,
     pub artist: String,
     pub album: String,
-    #[serde(default)]
     pub duration: f64,
 }
 
@@ -43,21 +61,18 @@ pub struct BackupSong {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BackupSecondaryFolder {
     pub name: String,
-    #[serde(default)]
     pub target: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupPlaylist {
     pub name: String,
-    #[serde(default)]
     pub songs: Vec<String>,
-    /// 用户自定义歌单封面所选歌曲路径（旧版备份无此字段）
-    #[serde(default)]
+    /// 用户自定义歌单封面所选歌曲路径
     pub cover_song_path: Option<String>,
 }
 
-/// 自定义歌手头像所选歌曲路径映射（旧版备份无此列表）
+/// 自定义歌手头像所选歌曲路径映射
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BackupArtistCover {
     pub artist_key: String,
@@ -68,18 +83,14 @@ pub struct BackupArtistCover {
 pub struct BackupPlayCount {
     pub path: String,
     pub count: i64,
-    #[serde(default)]
     pub last_played: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupPlayHistory {
     pub path: String,
-    #[serde(default)]
     pub duration: Option<i64>,
-    #[serde(default)]
     pub completed: bool,
-    #[serde(default)]
     pub played_at: Option<String>,
 }
 
@@ -88,25 +99,15 @@ pub struct LibraryBackup {
     pub schema: u32,
     pub exported_at: String,
     pub app_version: String,
-    #[serde(default)]
     pub music_folder: String,
-    #[serde(default)]
     pub secondary_folders: Vec<BackupSecondaryFolder>,
-    #[serde(default)]
     pub songs: Vec<BackupSong>,
-    #[serde(default)]
     pub liked: Vec<String>,
-    #[serde(default)]
     pub hidden: Vec<String>,
-    #[serde(default)]
     pub unhidden_overrides: Vec<String>,
-    #[serde(default)]
     pub playlists: Vec<BackupPlaylist>,
-    #[serde(default)]
     pub play_counts: Vec<BackupPlayCount>,
-    #[serde(default)]
     pub play_history: Vec<BackupPlayHistory>,
-    #[serde(default)]
     pub artist_covers: Vec<BackupArtistCover>,
 }
 
@@ -1069,7 +1070,7 @@ mod tests {
     }
 
     #[test]
-    fn old_schema_two_backup_without_cover_fields_deserializes() {
+    fn old_schema_backup_is_rejected() {
         let raw = r#"{
             "schema": 2,
             "exported_at": "2026-01-01T00:00:00Z",
@@ -1078,11 +1079,24 @@ mod tests {
             "songs": [],
             "playlists": [{"name": "旧歌单", "songs": []}]
         }"#;
-        let backup: LibraryBackup = serde_json::from_str(raw).unwrap();
-        assert_eq!(backup.schema, 2);
-        assert!(is_supported_backup_schema(backup.schema));
-        assert_eq!(backup.playlists[0].cover_song_path, None);
-        assert!(backup.artist_covers.is_empty());
+        let err = parse_backup(raw).unwrap_err();
+        assert!(err.contains("不支持的备份版本"), "{err}");
+        assert!(!is_supported_backup_schema(2));
+        assert!(is_supported_backup_schema(BACKUP_SCHEMA_VERSION));
+
+        let mut current = serde_json::to_value(sample_backup()).unwrap();
+        current["schema"] = serde_json::json!(2);
+        let err = parse_backup(&current.to_string()).unwrap_err();
+        assert!(err.contains("不支持的备份版本"), "{err}");
+    }
+
+    #[test]
+    fn backup_missing_current_field_is_rejected() {
+        let mut current = serde_json::to_value(sample_backup()).unwrap();
+        current.as_object_mut().unwrap().remove("artist_covers");
+        let err = parse_backup(&current.to_string()).unwrap_err();
+        assert!(err.contains("备份文件格式无效"), "{err}");
+        assert!(err.contains("artist_covers"), "{err}");
     }
 
     #[tokio::test]

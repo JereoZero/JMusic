@@ -18,8 +18,6 @@ const RUNTIME_FILE_NAME: &str = "agent-control.json";
 const APP_IDENTIFIER: &str = "com.jlocalmusic.app";
 const AUTO_LAUNCH_TIMEOUT: Duration = Duration::from_secs(25);
 const AUTO_LAUNCH_POLL_INTERVAL: Duration = Duration::from_millis(200);
-/// 旧版应用不写 ready 字段；启动后短暂等待再直连，保持向后兼容。
-const LEGACY_READY_FALLBACK: Duration = Duration::from_millis(2000);
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -780,8 +778,7 @@ fn is_app_not_running(response: &Value) -> bool {
 struct RuntimeEndpoint {
     port: u16,
     token: String,
-    /// None 表示旧版应用运行文件没有 ready 字段。
-    ready: Option<bool>,
+    ready: bool,
 }
 
 fn parse_runtime_endpoint(raw: &str) -> Result<RuntimeEndpoint, String> {
@@ -793,13 +790,17 @@ fn parse_runtime_endpoint(raw: &str) -> Result<RuntimeEndpoint, String> {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let ready = info
+        .get("ready")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| "JlocalMusic 控制信息缺少 ready 状态".to_string())?;
     if !(1..=65535).contains(&port) || token.is_empty() {
         return Err("JlocalMusic 控制信息缺少端口或令牌".to_string());
     }
     Ok(RuntimeEndpoint {
         port: port as u16,
         token,
-        ready: info.get("ready").and_then(Value::as_bool),
+        ready,
     })
 }
 
@@ -896,9 +897,7 @@ fn wait_for_app_ready() -> bool {
     let started = Instant::now();
     loop {
         if let Some(endpoint) = try_read_runtime_endpoint() {
-            let ready = endpoint.ready == Some(true)
-                || (endpoint.ready.is_none() && started.elapsed() >= LEGACY_READY_FALLBACK);
-            if ready && tcp_reachable(endpoint.port) {
+            if endpoint.ready && tcp_reachable(endpoint.port) {
                 return true;
             }
         }
@@ -913,7 +912,7 @@ fn wait_for_app_ready() -> bool {
 fn ensure_app_running() -> Value {
     if let Some(endpoint) = try_read_runtime_endpoint() {
         if tcp_reachable(endpoint.port) {
-            if endpoint.ready == Some(false) && auto_launch_enabled() && !wait_for_app_ready() {
+            if !endpoint.ready && auto_launch_enabled() && !wait_for_app_ready() {
                 return cli_error(
                     "APP_LAUNCH_TIMEOUT",
                     "JlocalMusic 已启动，但等待界面就绪超时",
@@ -1009,7 +1008,7 @@ fn send_request(command: &str, args: &Value) -> Value {
     if auto_launch_enabled() {
         if let Some(endpoint) = try_read_runtime_endpoint() {
             // 应用刚启动、前端尚未就绪：先等就绪再发，避免事件发在监听注册之前丢失
-            if endpoint.ready == Some(false) && tcp_reachable(endpoint.port) {
+            if !endpoint.ready && tcp_reachable(endpoint.port) {
                 let _ = wait_for_app_ready();
             }
         }
@@ -1387,13 +1386,12 @@ mod tests {
             RuntimeEndpoint {
                 port: 4321,
                 token: "tok".to_string(),
-                ready: Some(true)
+                ready: true
             }
         );
-        // 旧版应用运行文件没有 ready 字段，保持连接兼容
-        let legacy =
-            parse_runtime_endpoint(r#"{"protocol":1,"port":4321,"token":"tok","pid":1}"#).unwrap();
-        assert_eq!(legacy.ready, None);
+        assert!(
+            parse_runtime_endpoint(r#"{"protocol":1,"port":4321,"token":"tok","pid":1}"#).is_err()
+        );
         assert!(parse_runtime_endpoint(r#"{"port":0,"token":""}"#).is_err());
         assert!(parse_runtime_endpoint("not json").is_err());
     }
@@ -1413,7 +1411,8 @@ mod tests {
                 "protocol": 1,
                 "port": port,
                 "token": "test-token",
-                "pid": std::process::id()
+                "pid": std::process::id(),
+                "ready": true
             }))
             .unwrap(),
         )

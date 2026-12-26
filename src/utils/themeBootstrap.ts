@@ -16,9 +16,7 @@ import {
   NO_COVER_BACKGROUND_BASE,
   getBackgroundTone,
   getMainBackgroundKind,
-  isLegacyGradientBackgroundMode,
   isMainBackgroundMode,
-  migrateLegacyMainBackgroundMode,
   type MainBackgroundMode,
 } from './mainBackground'
 import { writePrimaryColorToRoot, writeThemeShellToRoot } from './themeRootWriter'
@@ -120,12 +118,7 @@ interface SavedBackground {
   glass?: unknown
 }
 
-/** 旧版本（version < 3）的档位迁移：旧 default / 平面 / 渐变 / 模糊映射到新 6 档 */
-export function resolveLegacyBackgroundMode(mode: unknown): MainBackgroundMode {
-  return migrateLegacyMainBackgroundMode(mode)
-}
-
-/** 新版本档位校验：未知值回退默认渐变 1 */
+/** 当前档位校验：未知值回退默认渐变 1 */
 export function resolveValidatedBackgroundMode(mode: unknown): MainBackgroundMode {
   return isMainBackgroundMode(mode) ? mode : DEFAULT_MAIN_BACKGROUND_MODE
 }
@@ -133,18 +126,11 @@ export function resolveValidatedBackgroundMode(mode: unknown): MainBackgroundMod
 /**
  * 裁决持久化玻璃开关：
  * - 显式布尔值直接采用
- * - 旧版本（< 3）未存玻璃时，旧渐变档自动带液态玻璃，其余关闭
- * - 新版本未存时回退到传入的 fallback（store 内为当前值，首帧为默认值）
+ * - 缺失时回退到传入的 fallback（store 内为当前值，首帧为默认值）
  */
-export function resolvePersistedBackgroundGlass(
-  saved: unknown,
-  version: number,
-  fallbackGlass: boolean
-): boolean {
+export function resolvePersistedBackgroundGlass(saved: unknown, fallbackGlass: boolean): boolean {
   const s = (saved ?? {}) as SavedBackground
-  if (typeof s.glass === 'boolean') return s.glass
-  if (version < 3) return isLegacyGradientBackgroundMode(s.mode)
-  return fallbackGlass
+  return typeof s.glass === 'boolean' ? s.glass : fallbackGlass
 }
 
 export interface PersistedBackgroundShell {
@@ -152,7 +138,7 @@ export interface PersistedBackgroundShell {
   glass: boolean
 }
 
-/** 从 localStorage 读取并裁决背景壳层状态（含旧版本迁移与未知值回退） */
+/** 从 localStorage 读取并裁决背景壳层状态（未知值回退默认） */
 export function readStoredBackgroundShell(): PersistedBackgroundShell {
   const fallback: PersistedBackgroundShell = {
     mode: DEFAULT_MAIN_BACKGROUND_MODE,
@@ -166,13 +152,10 @@ export function readStoredBackgroundShell(): PersistedBackgroundShell {
   } catch {
     return fallback
   }
-  const version = typeof parsed.version === 'number' ? parsed.version : 0
+  if (parsed.version !== MAIN_BACKGROUND_STORAGE_VERSION) return fallback
   const saved = (parsed.state ?? parsed) as SavedBackground
-  const mode =
-    version < 3
-      ? resolveLegacyBackgroundMode(saved.mode)
-      : resolveValidatedBackgroundMode(saved.mode)
-  const glass = resolvePersistedBackgroundGlass(saved, version, DEFAULT_MAIN_BACKGROUND_GLASS)
+  const mode = resolveValidatedBackgroundMode(saved.mode)
+  const glass = resolvePersistedBackgroundGlass(saved, DEFAULT_MAIN_BACKGROUND_GLASS)
   return { mode, glass }
 }
 

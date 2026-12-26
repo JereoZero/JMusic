@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   isValidSort,
   normalizeStoredSort,
-  isLegacyArtistSort,
   trackNumberOf,
   titleCompare,
   albumCompare,
@@ -46,14 +45,6 @@ describe('持久值校验与回退', () => {
     expect(normalizeStoredSort(null, 'default')).toBe('default')
     expect(normalizeStoredSort(undefined, 'count-asc')).toBe('count-asc')
     expect(normalizeStoredSort('', 'default')).toBe('default')
-  })
-
-  it('isLegacyArtistSort 识别旧版混在标题键里的歌手排序', () => {
-    expect(isLegacyArtistSort('artist-asc')).toBe(true)
-    expect(isLegacyArtistSort('artist-desc')).toBe(true)
-    expect(isLegacyArtistSort('title-asc')).toBe(false)
-    expect(isLegacyArtistSort(null)).toBe(false)
-    expect(isLegacyArtistSort(undefined)).toBe(false)
   })
 })
 

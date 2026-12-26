@@ -169,7 +169,6 @@ export default function HistoryView() {
         onRefresh={handleRefresh}
         isLoading={isLoading || isRefreshing}
         onLocateCurrent={locateCurrent}
-        locateTooltip="定位到正在播放的歌曲"
       />
 
       <SongList

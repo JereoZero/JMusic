@@ -5,7 +5,6 @@ import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useEntityNavStore } from '../../stores/entityNavStore'
-import { useRecentSearchStore } from '../../stores/recentSearchStore'
 import { hasBlockingOverlay } from '../../stores/overlayStore'
 import type { Song } from '../../types'
 
@@ -39,7 +38,6 @@ describe('GlobalCommandPalette', () => {
       fetchPlaylists: vi.fn().mockResolvedValue(undefined),
     })
     useEntityNavStore.setState({ request: null })
-    useRecentSearchStore.setState({ items: [] })
     window.localStorage.clear()
   })
 
@@ -53,7 +51,6 @@ describe('GlobalCommandPalette', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(playSpy).toHaveBeenCalledWith(SONGS[0], [SONGS[0]], 'local')
     expect(onClose).toHaveBeenCalled()
-    expect(useRecentSearchStore.getState().items).toEqual([])
     expect(window.localStorage.getItem('jlocal:recent-searches')).toBeNull()
   })
 
@@ -95,15 +92,14 @@ describe('GlobalCommandPalette', () => {
   })
 
   it('空输入不展示搜索历史，搜索后也不落盘', () => {
-    useRecentSearchStore.setState({ items: ['梁博'] })
+    window.localStorage.setItem('jlocal:recent-searches', JSON.stringify(['梁博']))
     render(<GlobalCommandPalette open onClose={vi.fn()} />)
     expect(screen.queryByText('最近搜索')).not.toBeInTheDocument()
     expect(screen.getByText('全局搜索')).toBeInTheDocument()
     const input = screen.getByRole('textbox', { name: '全局搜索' })
     fireEvent.change(input, { target: { value: '通勤' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(useRecentSearchStore.getState().items).toEqual(['梁博'])
-    expect(window.localStorage.getItem('jlocal:recent-searches')).toBeNull()
+    expect(window.localStorage.getItem('jlocal:recent-searches')).toBe(JSON.stringify(['梁博']))
   })
 })
 

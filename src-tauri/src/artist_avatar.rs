@@ -2,8 +2,7 @@
 //!
 //! 歌手头像不再复用专辑封面：按歌手名在网易云音乐公开搜索接口里匹配同名歌手，
 //! 下载头像（300×300）并转成 JPEG，缓存目录统一并入 `cover_cache_dir` 管理的
-//! 本地数据目录 `artist_avatars/`（与封面原图 / 缩略图同级治理）；旧版放在主音乐
-//! 文件夹 `.jlocal/artist_avatars/` 的头像会在首次读取时按需迁移过来并删除旧副本。
+//! 本地数据目录 `artist_avatars/`（与封面原图 / 缩略图同级治理）。
 //! 离线、未匹配或网络失败时返回 None，由前端显示歌手首字渐变占位头像，不影响正常使用。
 //!
 //! 网络请求通过系统自带的 `curl` 执行（macOS / Windows 10+ / 常见 Linux 均自带），
@@ -246,16 +245,6 @@ fn avatar_cache_path(artist: &str) -> Result<PathBuf, String> {
     Ok(avatar_cache_path_in(&dir, artist))
 }
 
-/// 旧版缓存位置（`<主音乐文件夹>/.jlocal/artist_avatars/`），仅用于读取迁移。
-fn legacy_avatar_cache_path(music_folder: &Path, artist: &str) -> PathBuf {
-    avatar_cache_path_in(
-        &music_folder
-            .join(crate::paths::LIBRARY_DIR_NAME)
-            .join(AVATAR_CACHE_DIR_NAME),
-        artist,
-    )
-}
-
 fn is_avatar_cache_filename(name: &str) -> bool {
     let Some(stem) = name.strip_suffix(".jpg") else {
         return false;
@@ -348,33 +337,9 @@ fn enforce_avatar_cache_budget_in_dir(
     removed
 }
 
-/// 先读新缓存；未命中时尝试从旧音乐目录迁移（写新缓存并删除旧副本）。
-/// 任何 IO 失败或缓存损坏都静默回落，让调用方继续走在线抓取或占位头像。
-fn read_cached_or_migrate_avatar(cache_path: &Path, legacy_path: Option<&Path>) -> Option<Vec<u8>> {
-    if let Some(bytes) = read_valid_avatar_file(cache_path) {
-        return Some(bytes);
-    }
-    let legacy_path = legacy_path?;
-    let bytes = read_valid_avatar_file(legacy_path)?;
-    if let Err(error) = write_avatar_atomic(cache_path, &bytes) {
-        tracing::debug!("artist avatar legacy cache migrate failed: {}", error);
-    } else {
-        let _ = fs::remove_file(legacy_path);
-        if let Some(dir) = cache_path.parent() {
-            let _ = enforce_avatar_cache_budget_in_dir(
-                dir,
-                MAX_ARTIST_AVATAR_CACHE_BYTES,
-                cache_path.file_name().and_then(|n| n.to_str()),
-            );
-        }
-    }
-    Some(bytes)
-}
-
 /// 获取歌手头像（JPEG base64）。命中磁盘缓存直接返回；未命中时在线抓取并缓存。
-/// `music_folder` 仅用于定位旧版 `.jlocal/artist_avatars/` 做一次性迁移。
 /// 任何失败都返回 None，由前端降级为歌手首字头像。
-pub async fn get_artist_avatar(artist: &str, music_folder: Option<&Path>) -> Option<String> {
+pub async fn get_artist_avatar(artist: &str) -> Option<String> {
     let trimmed = artist.trim();
     if trimmed.is_empty() {
         return None;
@@ -387,8 +352,7 @@ pub async fn get_artist_avatar(artist: &str, music_folder: Option<&Path>) -> Opt
         }
     };
 
-    let legacy_path = music_folder.map(|folder| legacy_avatar_cache_path(folder, trimmed));
-    if let Some(bytes) = read_cached_or_migrate_avatar(&cache_path, legacy_path.as_deref()) {
+    if let Some(bytes) = read_valid_avatar_file(&cache_path) {
         return Some(STANDARD.encode(bytes));
     }
 
@@ -537,65 +501,21 @@ mod tests {
     }
 
     #[test]
-    fn reads_and_migrates_legacy_music_folder_avatar() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let new_dir = tmp.path().join("appdata/artist_avatars");
-        let music_dir = tmp.path().join("music");
-        let legacy_dir = music_dir.join(".jlocal").join("artist_avatars");
-        fs::create_dir_all(&legacy_dir).unwrap();
-        let cache_path = avatar_cache_path_in(&new_dir, "周杰伦");
-        let legacy_path = legacy_avatar_cache_path(&music_dir, "周杰伦");
-        assert_eq!(legacy_path, avatar_cache_path_in(&legacy_dir, "周杰伦"));
-        let legacy_bytes = valid_jpeg_fixture();
-        fs::write(&legacy_path, &legacy_bytes).unwrap();
-
-        let loaded = read_cached_or_migrate_avatar(&cache_path, Some(&legacy_path)).unwrap();
-        assert_eq!(loaded, legacy_bytes);
-        assert_eq!(fs::read(&cache_path).unwrap(), legacy_bytes);
-        assert!(!legacy_path.exists(), "迁移成功后应清理旧目录副本");
-        let leftovers: Vec<_> = fs::read_dir(&new_dir)
-            .unwrap()
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
-            .collect();
-        assert!(leftovers.is_empty(), "原子写完成后不应残留 .tmp 文件");
-
-        // 新缓存命中后无需旧路径，继续返回同一头像
-        assert_eq!(
-            read_cached_or_migrate_avatar(&cache_path, None).as_deref(),
-            Some(legacy_bytes.as_slice())
-        );
-
-        // 空文件不迁移
-        let empty_cache = tmp.path().join("empty-cache").join("a.jpg");
-        let empty_legacy = tmp.path().join("empty-legacy").join("a.jpg");
-        fs::create_dir_all(empty_legacy.parent().unwrap()).unwrap();
-        fs::write(&empty_legacy, b"").unwrap();
-        assert!(read_cached_or_migrate_avatar(&empty_cache, Some(&empty_legacy)).is_none());
-        assert!(!empty_cache.exists());
-    }
-
-    #[test]
     fn corrupt_cached_avatar_is_removed_and_not_reused() {
         let tmp = tempfile::TempDir::new().unwrap();
         let cache_path = tmp.path().join("corrupt.jpg");
         for bad in [b"not-a-jpeg".as_slice(), &[0xFF, 0xD8, 0xFF], &[]] {
             fs::write(&cache_path, bad).unwrap();
-            assert!(read_cached_or_migrate_avatar(&cache_path, None).is_none());
+            assert!(read_valid_avatar_file(&cache_path).is_none());
             assert!(!cache_path.exists(), "损坏/截断头像缓存应被删除: {bad:?}");
         }
 
-        // 损坏缓存 + 有效旧缓存：丢弃损坏新缓存，从旧位置迁移有效头像
-        fs::write(&cache_path, b"broken").unwrap();
-        let legacy = tmp.path().join("legacy.jpg");
         let valid = valid_jpeg_fixture();
-        fs::write(&legacy, &valid).unwrap();
+        fs::write(&cache_path, &valid).unwrap();
         assert_eq!(
-            read_cached_or_migrate_avatar(&cache_path, Some(&legacy)).as_deref(),
+            read_valid_avatar_file(&cache_path).as_deref(),
             Some(valid.as_slice())
         );
-        assert_eq!(fs::read(&cache_path).unwrap(), valid);
-        assert!(!legacy.exists());
     }
 
     #[test]

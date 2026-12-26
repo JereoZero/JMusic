@@ -15,8 +15,6 @@ import { formatPlaybackSourceTooltip, jumpToPlaybackSource } from '../utils/play
 interface NowPlayingButtonProps {
   /** 点击后定位到当前播放的歌曲 / 专辑 / 歌手 */
   onClick: () => void
-  /** @deprecated 悬停提示现由播放来源与播放模式自动生成，仅为兼容旧调用保留 */
-  tooltip?: string
   /** 紧凑图标按钮（用于详情页顶部栏） */
   compact?: boolean
   className?: string

@@ -5,9 +5,7 @@
 //! - [`folder`]：文件夹遍历、增量判定、并行元数据提取与单曲处理（`FolderScanner`）；
 //! - [`refresh`]：按路径子集强制刷新元数据（界面内「刷新」）。
 //!
-//! 对外 API 路径保持兼容：本模块通过 `pub use` 重新导出上述公共类型与入口，
-//! 调用方仍按 `crate::scanner::scan_and_persist` / `crate::scanner::FolderScanner`
-//! 等旧路径引用。
+//! 对外入口：本模块导出 [`scan_and_persist`] 与扫描相关公共类型/子模块入口。
 
 mod folder;
 mod refresh;
@@ -16,10 +14,6 @@ mod types;
 pub use folder::FolderScanner;
 pub use refresh::refresh_song_metadata;
 pub use types::{CleanupScope, RefreshSummary, ScanErrorPayload, ScanSummary};
-// 内部结果类型：保留在 `crate::scanner::` 路径下以维持模块表面兼容，
-// 二进制 crate 中无外部消费方，故允许未使用导入。
-#[allow(unused_imports)]
-pub use types::ScanResult;
 
 use crate::database::Database;
 use rayon::prelude::*;

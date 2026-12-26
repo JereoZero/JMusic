@@ -22,12 +22,12 @@ import { songBelongsToArtist } from '../utils/artists'
 import { playHistoryToSong } from '../utils/adapters'
 import { resetPlayHistoryCache } from '../utils/playHistoryCache'
 import { debounce } from 'es-toolkit'
-import { useOperationLogStore } from './operationLogStore'
+import { useOperationLogStore, type OperationLogMeta } from './operationLogStore'
 import { handleError } from '../utils/errorHandler'
 import { toast } from 'sonner'
 
-const log = (action: string, detail?: string, error?: string) => {
-  useOperationLogStore.getState().log(action, detail, error)
+const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
+  useOperationLogStore.getState().log(action, detail, error, meta)
 }
 
 const debouncedSetVolume = debounce(async (volume: number) => {
@@ -37,6 +37,14 @@ const debouncedSetVolume = debounce(async (volume: number) => {
     log('设置音量失败', String(error))
   }
 }, 100)
+
+// 音量滑块/滚轮会连续触发：400ms 内只记录最终值，避免刷屏
+const debouncedLogVolume = debounce((volume: number, songTitle: string) => {
+  const volumePct = Math.round(volume * 100)
+  log('调节音量', `${volumePct}%`, undefined, {
+    fields: { volumePct, song: songTitle || undefined },
+  })
+}, 400)
 
 interface PlaybackProgressEvent {
   path: string
@@ -388,7 +396,14 @@ async function stopBackendForOp(opId: number): Promise<void> {
 
 async function playSongInternal(song: Song, logAction: string): Promise<boolean | undefined> {
   const opId = ++playOperationId
-  log(logAction, song.title)
+  const startedAt = Date.now()
+  const songFields = {
+    title: song.title,
+    artist: song.artist,
+    album: song.album,
+    path: song.path,
+  }
+  log(logAction, song.title, undefined, { fields: songFields })
 
   const isExternal = externalSongPaths.has(song.path)
   try {
@@ -403,7 +418,10 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
     if (opId !== playOperationId) return
     backendLoaded = true
 
-    log('播放成功', song.title)
+    log('播放成功', song.title, undefined, {
+      fields: songFields,
+      durationMs: Date.now() - startedAt,
+    })
     usePlayerStore.setState({
       currentSong: song,
       isPlaying: true,
@@ -420,7 +438,10 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
   } catch (error) {
     if (opId !== playOperationId) return
     handleError(error, '播放歌曲')
-    log('播放失败', String(error))
+    log('播放失败', String(error), undefined, {
+      fields: songFields,
+      durationMs: Date.now() - startedAt,
+    })
     return false
   }
 }
@@ -587,7 +608,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         set({ isPlaying: false })
         resetGaplessPrepare()
         syncSystemMediaState()
-        log('暂停成功')
+        log('暂停成功', undefined, undefined, {
+          fields: { path: usePlayerStore.getState().currentSong?.path },
+        })
       } else {
         if (!backendLoaded) {
           log('后台执行', 'playSong() - 首次加载音频')
@@ -600,7 +623,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
           resetGaplessPrepare()
           syncSystemMediaState()
           void prepareGaplessNext()
-          log('恢复成功')
+          log('恢复成功', undefined, undefined, {
+            fields: { path: usePlayerStore.getState().currentSong?.path },
+          })
         }
       }
     } catch (error) {
@@ -642,7 +667,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       return
     }
 
-    log('恢复播放')
+    log('恢复播放', undefined, undefined, {
+      fields: { path: get().currentSong?.path },
+    })
 
     try {
       await api.resumeSong()
@@ -687,7 +714,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     // seek 专用 opId：并发 seek 互相失效；同时检查 playOperationId 应对切歌
     const opId = ++seekOpId
     const playOpId = playOperationId
-    log('拖动进度条', `${time.toFixed(1)}s`)
+    log('拖动进度条', `${time.toFixed(1)}s`, undefined, {
+      fields: { positionSec: time.toFixed(1), path: get().currentSong?.path },
+    })
     const prevTime = usePlayerStore.getState().currentTime
     try {
       await api.seekSong(time)
@@ -711,7 +740,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   setVolume: async (volume) => {
     // 钳制到 [0, 1]，防止 UI 误传越界值到后端
     const clamped = Math.max(0, Math.min(1, volume))
-    log('调节音量', `${Math.round(clamped * 100)}%`)
+    debouncedLogVolume(clamped, get().currentSong?.title ?? '')
     usePlayerSettingsStore.getState().setVolume(clamped)
     set({ volume: clamped })
     debouncedSetVolume(clamped)

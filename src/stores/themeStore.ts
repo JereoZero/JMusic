@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useOperationLogStore } from './operationLogStore'
 import { persist } from 'zustand/middleware'
 import {
   CUSTOM_THEME_ID,
@@ -46,11 +47,33 @@ export const useThemeStore = create<ThemeState>()(
       currentThemeId: ADAPTIVE_THEME_ID,
       customColor: DEFAULT_CUSTOM_COLOR,
       adaptiveColor: null,
-      setTheme: (id: ThemeSelection) => set({ currentThemeId: id }),
+      setTheme: (id: ThemeSelection) => {
+        const previous = get().currentThemeId
+        set({ currentThemeId: id })
+        if (previous !== id) {
+          useOperationLogStore.getState().log('切换主题', `${previous} → ${id}`, undefined, {
+            fields: { from: previous, to: id },
+          })
+        }
+      },
       setCustomColor: (hex: string) => {
         const normalized = normalizeHex(hex)
         if (!normalized) return
+        const previous = get()
+        const themeChanged = previous.currentThemeId !== CUSTOM_THEME_ID
+        const colorChanged = previous.customColor !== normalized
         set({ customColor: normalized, currentThemeId: CUSTOM_THEME_ID })
+        if (themeChanged || colorChanged) {
+          useOperationLogStore
+            .getState()
+            .log('自定义主题色', `${previous.customColor} → ${normalized}`, undefined, {
+              fields: {
+                from: previous.customColor,
+                to: normalized,
+                theme: CUSTOM_THEME_ID,
+              },
+            })
+        }
       },
       setAdaptiveColor: (hex: string | null) => set({ adaptiveColor: normalizeHex(hex) }),
       getPrimaryColor: () => resolvePrimaryColor(get()),
@@ -62,12 +85,9 @@ export const useThemeStore = create<ThemeState>()(
         currentThemeId: state.currentThemeId,
         customColor: state.customColor,
       }),
-      // 旧版本可能存了已下线的预设 id（卡其色 / 雾霾蓝 / 橄榄绿）。
-      // 用 merge 而不是 migrate：migrate 只在持久化 version 变化时才跑，
-      // 而旧数据根本没有 version 字段，兜底必须放在每次 rehydrate 都会走的 merge 里。
+      // 每次 rehydrate 都校验当前字段：未知主题 id 回退「随专辑」。
       merge: (persisted, current) => {
         const { currentThemeId, customColor } = resolvePersistedThemeState(persisted)
-        // 只恢复已知字段：旧版本持久化的 themeBrightness 等废弃字段不再进入状态
         return {
           ...current,
           currentThemeId,

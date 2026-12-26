@@ -16,7 +16,7 @@ import {
   __resetUiScaleBootstrapForTests,
 } from '../uiScaleBootstrap'
 
-function persistScale(scale: string, version = 3): void {
+function persistScale(scale: string, version = 4): void {
   localStorage.setItem(UI_SCALE_STORAGE_KEY, JSON.stringify({ state: { scale }, version }))
 }
 
@@ -29,22 +29,25 @@ beforeEach(() => {
 })
 
 describe('uiScaleBootstrap', () => {
-  it('持久化裁决与 uiStore 同源：旧版 5 档迁移到新版 9 档，非法 / 缺失回退标准', () => {
-    expect(resolvePersistedUiScale({ scale: 'xsmall' }, 1).scale).toBe('xxsmall')
-    expect(resolvePersistedUiScale({ scale: 'xlarge' }, 1).scale).toBe('xxlarge')
-    expect(resolvePersistedUiScale({ scale: 'large' }, 3).scale).toBe('large')
-    expect(resolvePersistedUiScale({ scale: 'bogus' }, 3).scale).toBe('medium')
-    expect(resolvePersistedUiScale({}, 3).scale).toBe('medium')
+  it('持久化裁决与 uiStore 同源：只校验当前 9 档，非法 / 缺失回退标准', () => {
+    expect(resolvePersistedUiScale({ scale: 'xxsmall' }).scale).toBe('xxsmall')
+    expect(resolvePersistedUiScale({ scale: 'large' }).scale).toBe('large')
+    expect(resolvePersistedUiScale({ scale: 'xsmall' }).scale).toBe('xsmall')
+    expect(resolvePersistedUiScale({ scale: 'xlarge' }).scale).toBe('xlarge')
+    expect(resolvePersistedUiScale({ scale: 'bogus' }).scale).toBe('medium')
+    expect(resolvePersistedUiScale({}).scale).toBe('medium')
   })
 
-  it('读取 localStorage：兼容坏 JSON 与无 version 的旧格式', () => {
+  it('读取 localStorage：只接受当前版本，坏 JSON / 旧版本 / 无 version 均回退标准', () => {
     expect(readStoredUiScale()).toBe('medium')
     localStorage.setItem(UI_SCALE_STORAGE_KEY, '{bad')
     expect(readStoredUiScale()).toBe('medium')
     localStorage.setItem(UI_SCALE_STORAGE_KEY, 'null')
     expect(readStoredUiScale()).toBe('medium')
     localStorage.setItem(UI_SCALE_STORAGE_KEY, JSON.stringify({ state: { scale: 'xlarge' } }))
-    expect(readStoredUiScale()).toBe('xxlarge')
+    expect(readStoredUiScale()).toBe('medium')
+    persistScale('xlarge', 3)
+    expect(readStoredUiScale()).toBe('medium')
     persistScale('semilarge')
     expect(readStoredUiScale()).toBe('semilarge')
   })
