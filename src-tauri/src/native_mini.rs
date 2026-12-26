@@ -1,9 +1,9 @@
 //! macOS 原生 Mini 播放器桥接（SwiftUI dylib + C ABI）。
 //!
 //! 前端在进入 Mini 时推送 JSON 快照，Swift 侧用透明无边框 NSPanel 展示；
-//! Swift 侧的用户动作（播放/暂停、返回）通过静态回调转成 Tauri 事件
-//! `native_mini_action` 发回前端，仍由前端 playerStore / Mini 状态机执行，
-//! 避免出现两套播放与窗口状态。
+//! Swift 侧的用户动作（播放控制、seek、队列、右键菜单等）通过静态回调转成
+//! Tauri 事件 `native_mini_action` 发回前端，仍由前端 playerStore / Mini 状态机
+//! 执行，避免出现两套播放与窗口状态。
 //!
 //! 非 macOS 平台或 dylib 加载失败时全部命令安全空操作，前端据此回退 React Mini。
 
@@ -47,6 +47,10 @@ mod platform {
     pub async fn hide(_app: AppHandle) -> Result<bool, String> {
         Ok(false)
     }
+
+    pub async fn progress(_app: AppHandle, _position: f64, _duration: f64) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -60,14 +64,16 @@ mod platform {
     type InitFn = unsafe extern "C" fn(Option<extern "C" fn(*const c_char)>) -> c_int;
     type JsonFn = unsafe extern "C" fn(*const c_char) -> c_int;
     type HideFn = unsafe extern "C" fn() -> c_int;
+    type ProgressFn = unsafe extern "C" fn(f64, f64) -> c_int;
 
-    const ABI_VERSION: i32 = 1;
+    const ABI_VERSION: i32 = 2;
 
     struct LoadedLib {
         _handle: usize,
         abi_version: i32,
         show: JsonFn,
         update: JsonFn,
+        progress: ProgressFn,
         hide: HideFn,
     }
 
@@ -87,6 +93,14 @@ mod platform {
             .into_owned();
         let value = serde_json::from_str::<serde_json::Value>(&action)
             .unwrap_or_else(|_| serde_json::json!({ "action": action }));
+        // Swift 侧调试日志通过同一回调回传（不发给前端），用于补齐拖动/缩放等只能由原生侧观测的事件。
+        if value.get("action").and_then(|v| v.as_str()) == Some("log") {
+            if let Some(message) = value.get("message").and_then(|v| v.as_str()) {
+                tracing::info!("macOS 原生 Mini: {message}");
+            }
+            return;
+        }
+        tracing::info!("macOS 原生 Mini 动作: {action}");
         if let Some(app) = APP_HANDLE.get() {
             if let Err(err) = app.emit("native_mini_action", value) {
                 tracing::warn!("发送 native_mini_action 失败: {err}");
@@ -176,6 +190,8 @@ mod platform {
             let init: InitFn = unsafe { load_symbol(handle, b"jlocal_native_mini_init\0")? };
             let show: JsonFn = unsafe { load_symbol(handle, b"jlocal_native_mini_show\0")? };
             let update: JsonFn = unsafe { load_symbol(handle, b"jlocal_native_mini_update\0")? };
+            let progress: ProgressFn =
+                unsafe { load_symbol(handle, b"jlocal_native_mini_progress\0")? };
             let hide: HideFn = unsafe { load_symbol(handle, b"jlocal_native_mini_hide\0")? };
             let init_rc = unsafe { init(Some(action_callback)) };
             if init_rc != 1 {
@@ -186,6 +202,7 @@ mod platform {
                 abi_version,
                 show,
                 update,
+                progress,
                 hide,
             })
         };
@@ -297,9 +314,49 @@ mod platform {
         })
         .await
     }
+
+    pub async fn progress(app: AppHandle, position: f64, duration: f64) -> Result<bool, String> {
+        if !matches!(LIB.get(), Some(Ok(_))) {
+            return Ok(false);
+        }
+        run_on_main_with_lib(app, move |lib| {
+            let rc = unsafe { (lib.progress)(position, duration) };
+            if rc == 1 {
+                Ok(true)
+            } else {
+                Err(format!("SwiftUI Mini 进度更新失败（返回 {rc}）"))
+            }
+        })
+        .await
+    }
 }
 
-pub use platform::{hide, init, show, status, update};
+pub use platform::{hide, init, progress, show, status, update};
+
+fn snapshot_summary(snapshot: &serde_json::Value) -> String {
+    let field = |key: &str| {
+        snapshot
+            .get(key)
+            .cloned()
+            .unwrap_or(serde_json::Value::Null)
+    };
+    format!(
+        "title={} artist={} playing={} queue={} lyrics={} mode={} liked={} duration={}",
+        field("title"),
+        field("artist"),
+        field("isPlaying"),
+        field("showQueue"),
+        field("showLyrics"),
+        field("playMode"),
+        field("isLiked"),
+        field("duration")
+    )
+}
+
+fn last_update_summary() -> &'static std::sync::Mutex<String> {
+    static LAST: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+    LAST.get_or_init(|| std::sync::Mutex::new(String::new()))
+}
 
 #[tauri::command]
 pub fn native_mini_status() -> NativeMiniStatus {
@@ -308,7 +365,19 @@ pub fn native_mini_status() -> NativeMiniStatus {
 
 #[tauri::command]
 pub async fn native_mini_show(app: AppHandle, snapshot: serde_json::Value) -> Result<bool, String> {
-    show(app, snapshot).await
+    let summary = snapshot_summary(&snapshot);
+    let result = show(app, snapshot).await;
+    match &result {
+        Ok(true) => {
+            if let Ok(mut last) = last_update_summary().lock() {
+                *last = summary.clone();
+            }
+            tracing::info!("native_mini show: {summary}");
+        }
+        Ok(false) => {}
+        Err(err) => tracing::warn!("native_mini show 失败（{summary}）: {err}"),
+    }
+    result
 }
 
 #[tauri::command]
@@ -316,12 +385,58 @@ pub async fn native_mini_update(
     app: AppHandle,
     snapshot: serde_json::Value,
 ) -> Result<bool, String> {
-    update(app, snapshot).await
+    let summary = snapshot_summary(&snapshot);
+    let result = update(app, snapshot).await;
+    match &result {
+        Ok(true) => {
+            let changed = last_update_summary()
+                .lock()
+                .map(|mut last| {
+                    if *last == summary {
+                        false
+                    } else {
+                        *last = summary.clone();
+                        true
+                    }
+                })
+                .unwrap_or(true);
+            if changed {
+                tracing::info!("native_mini update: {summary}");
+            }
+        }
+        Ok(false) => {}
+        Err(err) => tracing::warn!("native_mini update 失败（{summary}）: {err}"),
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn native_mini_progress(
+    app: AppHandle,
+    position: f64,
+    duration: f64,
+) -> Result<bool, String> {
+    let result = progress(app, position, duration).await;
+    if let Err(err) = &result {
+        tracing::warn!("native_mini progress 失败: {err}");
+    }
+    result
 }
 
 #[tauri::command]
 pub async fn native_mini_hide(app: AppHandle) -> Result<bool, String> {
-    hide(app).await
+    let result = hide(app).await;
+    match &result {
+        Ok(true) => {
+            if let Ok(mut last) = last_update_summary().lock() {
+                last.clear();
+            }
+            tracing::info!("native_mini hide");
+        }
+        Ok(false) => {}
+        Err(err) => tracing::warn!("native_mini hide 失败: {err}"),
+    }
+    result
 }
 
 #[cfg(test)]

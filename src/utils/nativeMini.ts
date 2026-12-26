@@ -11,12 +11,27 @@ export interface NativeMiniStatus {
   abiVersion?: number | null
 }
 
+export interface NativeMiniQueueItem {
+  title: string
+  artist?: string
+}
+
 export interface NativeMiniSnapshot {
   title: string
   artist: string
   isPlaying: boolean
   coverDataUrl: string | null
   accentColor?: string | null
+  isLiked?: boolean
+  playMode?: string
+  showLyrics?: boolean
+  lyrics?: string[]
+  activeLyricIndex?: number
+  hasLyrics?: boolean
+  showQueue?: boolean
+  queue?: NativeMiniQueueItem[]
+  queueIndex?: number
+  duration?: number
 }
 
 /**
