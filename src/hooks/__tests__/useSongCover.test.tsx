@@ -8,6 +8,7 @@ import {
   clearCoverCache,
   evictCoverForTests,
   prefetchCovers,
+  invalidateCachedCovers,
 } from '../useSongCover'
 
 vi.mock('../../api', () => ({
@@ -268,5 +269,113 @@ describe('useSongCover', () => {
     )
     expect(api.getSongCover).not.toHaveBeenCalled()
     expect(getCachedCover('/music/b.mp3', 'small')).toBe('cover-b')
+  })
+
+  it('按路径精确失效只清理目标路径，其他路径缓存保留且不重复请求', async () => {
+    let aCalls = 0
+    vi.mocked(api.getSongCoverXLarge).mockImplementation(async (path: string) => {
+      if (path.endsWith('a.mp3')) {
+        aCalls += 1
+        return aCalls === 1 ? 'cover-a-old' : 'cover-a-new'
+      }
+      return 'cover-b'
+    })
+
+    const a = renderHook(() => useSongCover('/music/a.mp3', 'xlarge'))
+    const b = renderHook(() => useSongCover('/music/b.mp3', 'xlarge'))
+    await waitFor(() => expect(a.result.current.cover).toBe('cover-a-old'))
+    await waitFor(() => expect(b.result.current.cover).toBe('cover-b'))
+
+    act(() => {
+      invalidateCachedCovers(['/music/a.mp3'])
+    })
+
+    await waitFor(() => expect(a.result.current.cover).toBe('cover-a-new'))
+    expect(aCalls).toBe(2)
+    expect(api.getSongCoverXLarge).toHaveBeenCalledTimes(3)
+    expect(getCachedCover('/music/b.mp3', 'xlarge')).toBe('cover-b')
+    expect(b.result.current.cover).toBe('cover-b')
+  })
+
+  it('按路径精确失效时，在途旧请求晚到不写缓存，当前 hook 重新请求新封面', async () => {
+    let resolveFirst: ((value: string | null) => void) | null = null
+    let resolveSecond: ((value: string | null) => void) | null = null
+    vi.mocked(api.getSongCoverXLarge)
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveFirst = r
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            resolveSecond = r
+          })
+      )
+
+    const { result } = renderHook(() => useSongCover('/music/a.mp3', 'xlarge'))
+    await waitFor(() => expect(resolveFirst).not.toBeNull())
+    expect(getCachedCover('/music/a.mp3', 'xlarge')).toBeUndefined()
+
+    act(() => {
+      invalidateCachedCovers(['/music/a.mp3'])
+    })
+    await waitFor(() => expect(resolveSecond).not.toBeNull())
+
+    act(() => resolveFirst?.('cover-old'))
+    await Promise.resolve()
+    expect(getCachedCover('/music/a.mp3', 'xlarge')).toBeUndefined()
+
+    act(() => resolveSecond?.('cover-new'))
+    await waitFor(() => expect(result.current.cover).toBe('cover-new'))
+    expect(getCachedCover('/music/a.mp3', 'xlarge')).toBe('cover-new')
+  })
+
+  it('按路径精确失效只移除目标路径的预取任务，其他路径仍正常发起批量请求', async () => {
+    vi.useFakeTimers()
+    vi.mocked(api.getSongCoversBatchAtSize).mockResolvedValue({
+      '/music/b.mp3': 'cover-b',
+    } as never)
+
+    prefetchCovers(['/music/a.mp3', '/music/b.mp3'])
+    act(() => {
+      invalidateCachedCovers(['/music/a.mp3'])
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(200)
+      await Promise.resolve()
+    })
+
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledTimes(1)
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith(['/music/b.mp3'], 'small')
+    expect(getCachedCover('/music/a.mp3', 'small')).toBeUndefined()
+    expect(getCachedCover('/music/b.mp3', 'small')).toBe('cover-b')
+  })
+
+  it('批量预取在途时精确失效某路径，旧批次只回写未失效路径', async () => {
+    let resolveBatch: ((value: Record<string, string>) => void) | null = null
+    vi.mocked(api.getSongCoversBatchAtSize).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveBatch = resolve
+        }) as never
+    )
+
+    prefetchCovers(['/music/a.mp3', '/music/b.mp3'])
+    await waitFor(() => expect(resolveBatch).not.toBeNull())
+
+    act(() => {
+      invalidateCachedCovers(['/music/a.mp3'])
+    })
+    act(() => {
+      resolveBatch?.({
+        '/music/a.mp3': 'cover-a-old',
+        '/music/b.mp3': 'cover-b',
+      })
+    })
+
+    await waitFor(() => expect(getCachedCover('/music/b.mp3', 'small')).toBe('cover-b'))
+    expect(getCachedCover('/music/a.mp3', 'small')).toBeUndefined()
   })
 })

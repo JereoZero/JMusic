@@ -6,7 +6,11 @@ import { fileNameFromPath } from '../utils/platform'
 import { mutex } from 'async-mutex-lite'
 import { useOperationLogStore } from './operationLogStore'
 import { getLanguage } from './languageStore'
-import { clearCoverStoreCache, reloadCurrentCover } from './coverStore'
+import {
+  clearCoverStoreCache,
+  invalidateCoverStoreCacheForPaths,
+  reloadCurrentCover,
+} from './coverStore'
 import { refreshLyricsCache } from '../utils/lyricsCache'
 import {
   buildRefreshAllFeedback,
@@ -316,6 +320,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
 
   refreshSongPaths: async (paths: string[], labels: RefreshScopeLabels) => {
     const uniquePaths = Array.from(new Set(paths))
+    const previousSongs = get().songs
     set({ isRefreshing: true, error: null })
     try {
       if (uniquePaths.length === 0) {
@@ -329,12 +334,25 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
 
       const summary = await api.refreshSongsMetadata(uniquePaths)
 
-      // 元数据 / 封面 / 歌词可能已变化：清空前端封面与歌词缓存后重新拉取曲库
-      clearCoverStoreCache()
+      // 元数据 / 歌词可能已变化；封面缓存改为按路径精确失效（见下方 diff），保留未受影响的歌曲
       refreshLyricsCache()
       const songsOpId = ++fetchOpId
       const songs = await api.getSongs()
       if (songsOpId === fetchOpId) set({ songs })
+
+      // 刷新选中路径（封面更新）、刷新后消失的路径（删除/迁移旧路径）与新增路径（迁移新路径）
+      // 精确失效；其余仍存在且未参与刷新的歌曲封面缓存保持不变，避免无谓重取。
+      const previousPaths = new Set(previousSongs.map((song) => song.path))
+      const nextPaths = new Set(songs.map((song) => song.path))
+      const invalidatedPaths = new Set(uniquePaths)
+      for (const path of previousPaths) {
+        if (!nextPaths.has(path)) invalidatedPaths.add(path)
+      }
+      for (const path of nextPaths) {
+        if (!previousPaths.has(path)) invalidatedPaths.add(path)
+      }
+      invalidateCoverStoreCacheForPaths(invalidatedPaths)
+
       // 标签里的歌手名变化时同步自定义歌手封面映射（映射里可能引用已不存在的歌手键）
       void get().fetchArtistCovers()
       reloadCurrentCover()

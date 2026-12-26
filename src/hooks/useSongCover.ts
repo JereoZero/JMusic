@@ -15,6 +15,8 @@ import { APP_CONFIG } from '../config'
  */
 export type CoverSize = 'small' | 'large' | 'rail' | 'xlarge'
 
+const ALL_COVER_SIZES: readonly CoverSize[] = ['small', 'large', 'rail', 'xlarge']
+
 /**
  * 封面缓存。**同一个 LRU 同时服务两种尺寸**，因此键必须带尺寸前缀
  * （见 [`coverCacheKey`]）——否则播放器背景（large）与列表行内（small）会互相覆盖：
@@ -54,9 +56,20 @@ let epoch = 0
 
 /** 订阅侧读取的代际修订号：clear 后递增，供 hook 检测「缓存被整体重置」并重取当前封面。 */
 let coverRevision = 0
+/** 按路径的修订号：精确失效某路径的封面后递增，只让该路径的 hook 重取。 */
+const pathRevisions = new Map<string, number>()
 
 export function getCoverRevision(): number {
   return coverRevision
+}
+
+/** 路径级订阅快照：整体清缓存或该路径失效时都会变化 */
+export function getCoverRevisionForPath(path: string): string {
+  return `${coverRevision}:${pathRevisions.get(path) ?? 0}`
+}
+
+function getPathRevision(path: string): number {
+  return pathRevisions.get(path) ?? 0
 }
 
 /** 清空封面缓存（扫描 / 换曲库后调用），并通知订阅者刷新 */
@@ -79,6 +92,7 @@ export function clearCoverCache(): void {
   prefetchTimers = {}
   for (const entry of prefetchQueue.values()) entry.resolve(null)
   prefetchQueue.clear()
+  pathRevisions.clear()
 
   coverRevision += 1
   notifyCoverSubscribers()
@@ -145,6 +159,7 @@ const MAX_CONCURRENT_REQUESTS: Record<CoverSize, number> = {
 }
 const activeRequests: Record<CoverSize, number> = { small: 0, large: 0, rail: 0, xlarge: 0 }
 interface QueuedCoverRequest {
+  path: string
   run: () => void
   resolve: (value: string | null) => void
 }
@@ -180,15 +195,16 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
           ? api.getSongCoverRail
           : api.getSongCoverXLarge
 
-  // 发起时记录代际：清缓存后旧代际晚到结果不写缓存、不覆盖新代际状态
+  // 发起时记录全局与路径代际：清缓存/精确失效后旧代际晚到结果不写缓存、不覆盖新代际状态
   const requestEpoch = epoch
+  const requestPathRevision = getPathRevision(path)
   const promise = new Promise<string | null>((resolve) => {
     const run = () => {
       activeRequests[size] += 1
       Promise.resolve()
         .then(() => fetcher(path))
         .then((cover) => {
-          if (epoch === requestEpoch) {
+          if (epoch === requestEpoch && getPathRevision(path) === requestPathRevision) {
             if (cover) setCachedCover(path, size, cover)
           }
           resolve(cover)
@@ -209,7 +225,7 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
         const dropped = queue.shift()
         dropped?.resolve(null)
       }
-      queue.push({ run, resolve })
+      queue.push({ path, run, resolve })
     }
   })
 
@@ -234,6 +250,41 @@ interface PrefetchEntry {
   resolve: (value: string | null) => void
 }
 const prefetchQueue = new Map<string, PrefetchEntry>()
+
+/**
+ * 按路径精确失效封面缓存（用于刷新选中歌曲、删除歌曲、路径迁移）：
+ * - 仅删除给定路径在全部尺寸下的缓存、在途请求登记、排队任务与预取任务；
+ * - 递增该路径的修订号，旧在途请求晚到后不得回写缓存；
+ * - 订阅通知只让对应路径的 hook 重取，其他歌曲缓存保持有效。
+ */
+export function invalidateCachedCovers(paths: Iterable<string>): void {
+  const targets = new Set<string>()
+  for (const path of paths) {
+    if (path) targets.add(path)
+  }
+  if (targets.size === 0) return
+
+  for (const path of targets) {
+    pathRevisions.set(path, getPathRevision(path) + 1)
+    for (const size of ALL_COVER_SIZES) {
+      const key = coverCacheKey(path, size)
+      coverCache.delete(key)
+      pendingRequests.delete(key)
+      const queue = requestQueues[size]
+      for (let i = queue.length - 1; i >= 0; i -= 1) {
+        if (queue[i].path !== path) continue
+        const [removed] = queue.splice(i, 1)
+        removed.resolve(null)
+      }
+      const prefetchEntry = prefetchQueue.get(key)
+      if (prefetchEntry) {
+        prefetchQueue.delete(key)
+        prefetchEntry.resolve(null)
+      }
+    }
+  }
+  notifyCoverSubscribers()
+}
 
 /**
  * 批量预取封面（歌曲列表小缩略图 / 专辑与歌手网格 xlarge 封面共用）。
@@ -305,8 +356,9 @@ export function prefetchCovers(
 async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Promise<void> {
   if (paths.length === 0) return
 
-  // 批量请求发起时记录代际：清缓存后旧批次晚到结果不写缓存
+  // 批量请求发起时记录全局代际与各路径代际：清缓存/精确失效后旧批次晚到结果不写缓存
   const batchEpoch = epoch
+  const batchPathRevisions = new Map(paths.map((path) => [path, getPathRevision(path)]))
   // 统一走按尺寸批量接口：只做缓存 / DB 封面 + 并行生成缩略图，不做耗时的专辑/文件夹 fallback；
   // 缺失项的 fallback 由可见行单张请求（见 useSongCover 的兜底重试）渐进补全，避免整批被慢路径拖住。
   const request = api.getSongCoversBatchAtSize(paths, size)
@@ -314,6 +366,7 @@ async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Prom
     .then((covers) => {
       if (epoch === batchEpoch) {
         for (const [path, cover] of Object.entries(covers)) {
+          if (getPathRevision(path) !== batchPathRevisions.get(path)) continue
           setCachedCover(path, size, cover)
         }
       }
@@ -349,8 +402,10 @@ async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Prom
  */
 export function useSongCover(path: string | undefined, size: CoverSize = 'small', enabled = true) {
   const cacheKey = path ? coverCacheKey(path, size) : null
-  // 代际修订号：clearCoverCache 后递增，用来判断「缓存被整体重置」并丢弃 retained 旧图重取
-  const revision = useSyncExternalStore(subscribeCoverCache, getCoverRevision)
+  // 路径级代际修订号：整体清缓存或该路径精确失效后变化，用来丢弃 retained 旧图并重新请求
+  const revision = useSyncExternalStore(subscribeCoverCache, () =>
+    path ? getCoverRevisionForPath(path) : '0'
+  )
   const cachedCover = useSyncExternalStore(subscribeCoverCache, () =>
     path ? getCachedCover(path, size) : undefined
   )

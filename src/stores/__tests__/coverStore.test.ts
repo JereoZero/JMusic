@@ -6,6 +6,7 @@ import {
   useCoverStore,
   initCoverStore,
   clearCoverStoreCache,
+  invalidateCoverStoreCacheForPaths,
   reloadCurrentCover,
   NULL_COLORS,
 } from '../coverStore'
@@ -260,5 +261,94 @@ describe('coverStore 切歌封面过渡', () => {
       usePlayerStore.setState({ currentSong: makeSong('a') })
     })
     expect(vi.mocked(api.getSongCoverLarge)).toHaveBeenCalledTimes(calls)
+  })
+
+  it('按路径精确失效只重取受影响歌曲，未受影响的封面与取色缓存保留', async () => {
+    const coverCalls: Record<string, number> = { a: 0, b: 0 }
+    vi.mocked(api.getSongCoverLarge).mockImplementation(async (path: string) => {
+      if (path.endsWith('a.mp3')) {
+        coverCalls.a += 1
+        return `cover-a-${coverCalls.a}`
+      }
+      coverCalls.b += 1
+      return `cover-b-${coverCalls.b}`
+    })
+    extractColorsSpy.mockImplementation(async (cover: string) =>
+      cover.startsWith('cover-a') ? COLOR_OLD : COLOR_NEW
+    )
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('a') })
+    })
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-a-1'))
+    await waitFor(() => expect(useCoverStore.getState().colorsPath).toBe('/music/a.mp3'))
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('b') })
+    })
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-b-1'))
+    await waitFor(() => expect(useCoverStore.getState().colorsPath).toBe('/music/b.mp3'))
+    expect(extractColorsSpy).toHaveBeenCalledTimes(2)
+
+    // 当前是 b，失效 a 不应影响 b 的封面/颜色状态，也不应重发 b 的请求
+    act(() => invalidateCoverStoreCacheForPaths(['/music/a.mp3']))
+    expect(useCoverStore.getState().path).toBe('/music/b.mp3')
+    expect(useCoverStore.getState().cover).toBe('cover-b-1')
+    expect(coverCalls.b).toBe(1)
+
+    // 切回 a：重新请求封面并重新取色
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('a') })
+    })
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-a-2'))
+    await waitFor(() => expect(useCoverStore.getState().colorsPath).toBe('/music/a.mp3'))
+    expect(extractColorsSpy).toHaveBeenCalledTimes(3)
+
+    // 再切回 b：b 的封面与颜色缓存仍有效，不新增请求/取色
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('b') })
+    })
+    await waitFor(() => expect(useCoverStore.getState().colorsPath).toBe('/music/b.mp3'))
+    expect(useCoverStore.getState().cover).toBe('cover-b-1')
+    expect(coverCalls.b).toBe(1)
+    expect(extractColorsSpy).toHaveBeenCalledTimes(3)
+  })
+
+  it('精确失效当前歌曲时，在途旧封面晚到不覆盖重新加载的新封面', async () => {
+    let resolveOld: ((value: string | null) => void) | null = null
+    let resolveNew: ((value: string | null) => void) | null = null
+    vi.mocked(api.getSongCoverLarge)
+      .mockImplementationOnce(
+        () =>
+          new Promise<string | null>((resolve) => {
+            resolveOld = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<string | null>((resolve) => {
+            resolveNew = resolve
+          })
+      )
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: makeSong('a') })
+    })
+    await waitFor(() => expect(resolveOld).not.toBeNull())
+
+    act(() => invalidateCoverStoreCacheForPaths(['/music/a.mp3']))
+    expect(useCoverStore.getState().path).toBeNull()
+    expect(useCoverStore.getState().cover).toBeNull()
+
+    reloadCurrentCover()
+    await waitFor(() => expect(resolveNew).not.toBeNull())
+
+    act(() => resolveOld?.('cover-old'))
+    await Promise.resolve()
+    expect(useCoverStore.getState().cover).toBeNull()
+    expect(getCachedCover('/music/a.mp3', 'large')).toBeUndefined()
+
+    act(() => resolveNew?.('cover-new'))
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-new'))
   })
 })

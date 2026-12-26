@@ -8,6 +8,7 @@ import {
   getCachedCover,
   setCachedCover,
   clearCoverCache,
+  invalidateCachedCovers,
   getPendingCoverRequest,
 } from '../hooks/useSongCover'
 import { extractColors, NULL_COLORS } from '../utils/coverColors'
@@ -206,6 +207,40 @@ export function clearCoverStoreCache() {
   clearCoverCache()
   colorCache.clear()
   // #2 修复：重置 path，否则 loadCoverAndColors 开头的 path===path 检查会跳过重载
+  useCoverStore.setState({
+    path: null,
+    cover: null,
+    xlargeCover: null,
+    colors: NULL_COLORS,
+    colorsPath: null,
+    isLoading: false,
+  })
+}
+
+/**
+ * 按路径精确失效封面、取色缓存与当前歌曲封面状态（刷新选中歌曲 / 删除 / 路径迁移）：
+ * 仅清理给定路径的 UI 封面缓存、颜色缓存；未涉及的歌曲封面与在途请求保持有效。
+ * 若失效路径正好是当前播放/加载中的歌曲，则重置当前状态并递增代际，
+ * 由调用方随后调用 reloadCurrentCover() 重新加载新封面。
+ */
+export function invalidateCoverStoreCacheForPaths(paths: Iterable<string>) {
+  const targets = new Set<string>()
+  for (const path of paths) {
+    if (path) targets.add(path)
+  }
+  if (targets.size === 0) return
+
+  invalidateCachedCovers(targets)
+  for (const path of targets) colorCache.delete(path)
+
+  const currentPath = useCoverStore.getState().path
+  const affectsCurrent =
+    (currentPath !== null && targets.has(currentPath)) ||
+    (loadingPath !== null && targets.has(loadingPath))
+  if (!affectsCurrent) return
+
+  coverLoadGeneration += 1
+  loadingPath = null
   useCoverStore.setState({
     path: null,
     cover: null,

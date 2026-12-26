@@ -557,6 +557,49 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     )
   })
 
+  it('refreshSongPaths 精确失效刷新/删除/迁移路径的封面缓存，保留未受影响歌曲缓存', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const songA = createMockSong({ id: '1', path: '/music/a.mp3', title: 'A' })
+    const songB = createMockSong({ id: '2', path: '/music/b.mp3', title: 'B' })
+    const oldSong = createMockSong({ id: '3', path: '/music/old-c.mp3', title: 'C' })
+    const refreshedA = createMockSong({ id: '1', path: '/music/a.mp3', title: 'A Refreshed' })
+    const migratedSong = createMockSong({ id: '4', path: '/music/new-d.mp3', title: 'D' })
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'refresh_songs_metadata') {
+        return {
+          success: true,
+          data: { requested: 1, refreshed: 1, failed: 0, covers: 1, lyrics: 1 },
+        } as never
+      }
+      if (cmd === 'get_songs') {
+        return { success: true, data: [refreshedA, songB, migratedSong] } as never
+      }
+      if (cmd === 'get_artist_covers') return { success: true, data: {} } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const { setCachedCover, getCachedCover } = await import('../../hooks/useSongCover')
+    useLibraryStore.setState({ songs: [songA, songB, oldSong], isLoading: false })
+    setCachedCover('/music/a.mp3', 'small', 'old-a')
+    setCachedCover('/music/b.mp3', 'small', 'cover-b')
+    setCachedCover('/music/old-c.mp3', 'small', 'old-c')
+    setCachedCover('/music/new-d.mp3', 'small', 'stale-d')
+
+    await useLibraryStore.getState().refreshSongPaths(['/music/a.mp3'], {
+      zh: '「测试」',
+      en: 'Test',
+    })
+
+    // 刷新路径（封面更新）与删除/迁移路径失效；未参与刷新的歌曲封面缓存保留
+    expect(getCachedCover('/music/a.mp3', 'small')).toBeUndefined()
+    expect(getCachedCover('/music/old-c.mp3', 'small')).toBeUndefined()
+    expect(getCachedCover('/music/new-d.mp3', 'small')).toBeUndefined()
+    expect(getCachedCover('/music/b.mp3', 'small')).toBe('cover-b')
+  })
+
   it('refreshSongPaths 空列表时不调用后端刷新，并提示没有可刷新的歌曲', async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const { toast } = await import('sonner')
