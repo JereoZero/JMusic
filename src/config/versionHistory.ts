@@ -20,7 +20,8 @@ export const VERSION_HISTORY: VersionEntry[] = [
     changes: [
       'macOS 原生 Mini 交互升级：控制键悬停玻璃圆与按压反馈、模式图标与主界面 Lucide 统一；封面拖动与边缘缩放改用原生窗口 / 指针事件，热区光标与悬停高亮更跟手；播放列表支持圆角裁切、三位数序号完整显示与细窄自绘滚动条',
       '托盘与 Dock 菜单统一为「显示界面」：同步主界面 / 全屏歌词 / Mini（含原生面板）状态，托盘左键与菜单、Dock 菜单与图标、单实例和外部音频打开均按当前界面恢复，原生 Mini 下不再露出空白主窗口；主界面顺序播放图标对齐 Mini 的圆点横线样式',
-      '验证与版本：前端全量 180 文件 / 1586 用例、Rust 431 passed / 2 ignored、Swift 类型检查通过；版本号升级至 1.10.2（Tauri / Cargo 同步 1.10.2）；仅本地提交与 tag，未构建桌面或 Windows、未 push',
+      'Mini 右键菜单与最小化：macOS / Windows Mini 及兜底菜单移除「在访达中显示 / 在资源管理器中显示」（主界面普通右键保留），macOS 原位置改为「最小化」；React Mini 最小化主窗口，原生 SwiftUI Mini 新增 ABI 4 native_mini_minimize（失败退化为隐藏），托盘 / Dock「显示界面」或点 Dock 图标恢复',
+      '验证与版本：前端全量 180 文件 / 1587 用例、Rust 438 passed / 2 ignored、Swift 类型检查通过；版本号升级至 1.10.2（Tauri / Cargo 同步 1.10.2）；仅本地提交与 tag，未构建桌面或 Windows、未 push',
     ],
   },
   {

@@ -338,7 +338,8 @@ npm run check:all    # 前端 + 工作流 + Rust 全量检查
 ### v1.10.2 (2026-12-26)
 - macOS 原生 Mini：控制键增加悬停与按压反馈，播放模式图标对齐 Lucide；封面拖动与窗口边缘/角落缩放改用原生窗口/指针事件，播放列表采用圆角裁切、动态三位数序号列宽与细窄自绘滚动条，强调色前景按亮度自动提亮并与主题主色同步
 - 托盘与 Dock 菜单统一为「显示界面」：按当前主界面 / 全屏歌词 / React Mini / 原生 Mini 状态恢复，覆盖托盘左键与菜单、Dock 菜单与图标、单实例唤醒及外部音频打开，原生 Mini 下不再露出空白主窗口；主界面顺序播放图标对齐 Mini 的圆点横线样式
-- 验证与版本：前端全量 180 文件 / 1586 用例、Rust 431 passed / 2 ignored、Swift 类型检查通过；版本号升级至 1.10.2（Tauri / Cargo 同步 1.10.2）；仅本地提交与 tag，未构建桌面或 Windows、未 push
+- Mini 右键菜单与最小化：macOS / Windows Mini（含兜底菜单）移除「在访达中显示 / 在资源管理器中显示」，主界面普通右键保留；macOS 原位置改为「最小化」，React Mini 最小化主窗口、原生 SwiftUI Mini 通过 ABI 4 `native_mini_minimize` 最小化面板并在未进入最小化时隐藏兜底，托盘 / Dock「显示界面」或点 Dock 图标恢复
+- 验证与版本：前端全量 180 文件 / 1587 用例、Rust 438 passed / 2 ignored、Swift 类型检查通过；版本号升级至 1.10.2（Tauri / Cargo 同步 1.10.2）；仅本地提交与 tag，未构建桌面或 Windows、未 push
 
 ### v1.10.1 (2026-12-26)
 - 包体与首屏优化：移除 `public/` 下两份未使用的 2000×2000 大 Logo（原始大图保留在仓库 `logo/`），`pinyin-pro` 改为按需加载不再打入首屏，并修正 `framer-motion` 因 `react/jsx-runtime` 分包归并而被首屏预加载的问题；首屏 JS 从约 1.24 MB（gzip 444 KB）降到 833 KB（gzip 261 KB）

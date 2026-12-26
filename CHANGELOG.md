@@ -2,7 +2,7 @@
 
 ## v1.10.2 (2026-12-26)
 
-> 1.10 小版本：合入 5 号已提交的两批改进——macOS 原生 Mini 交互与播放列表优化、托盘 / Dock「显示界面」按当前模式唤回与主界面顺序播放图标统一；仅本地提交与 tag，未构建桌面 / Windows、未 push。
+> 1.10 小版本：合入 5 号已提交的三批改进——macOS 原生 Mini 交互与播放列表优化、托盘 / Dock「显示界面」按当前模式唤回与主界面顺序播放图标统一、两端 Mini 右键菜单调整与 macOS Mini 最小化联动；仅本地提交与 tag，未构建桌面 / Windows、未 push。
 
 ### 🎛️ macOS 原生 Mini
 - 控制键增加悬停玻璃圆底与按压缩放反馈，激活态常驻强调色圆底；播放模式图标与主界面 Lucide 风格统一
@@ -13,9 +13,11 @@
 ### 🖥️ 界面唤回与图标
 - 托盘与 Dock 菜单「显示主窗口 / 显示主界面」统一为「显示界面」：前端同步主界面 / 全屏歌词 / React Mini / 原生 Mini 状态，托盘左键与菜单、Dock 菜单、点 Dock 图标、单实例唤回、外部打开音频文件均按当前模式恢复，原生 Mini 下不再露出空白主窗口
 - 主界面顺序播放图标改为与原生 / React Mini 一致的圆点加横线样式
+- Mini 右键菜单调整：macOS / Windows Mini（含 React Mini 原生菜单、Windows 常驻弹窗与窗口内兜底菜单）移除「在访达中显示 / 在资源管理器中显示」，主界面普通右键保留；macOS 原位置改为「最小化」
+- macOS Mini 最小化联动：React Mini 最小化主窗口；原生 SwiftUI Mini 新增 `native_mini_minimize`（ABI 4），右键「最小化」优先收进 Dock，0.6s 未进入最小化时退化为隐藏，托盘 / Dock「显示界面」或点 Dock 图标经 `present()` 恢复
 
 ### ✅ 验证与版本
-- 0 号代检（用户指示，9 号当前有其它任务）：`npm run check` 通过（typecheck / ESLint / Prettier / 前端全量 180 文件 / 1586 用例）；`npm run check:rust` 通过（fmt / clippy / 431 passed / 2 ignored）；原生 Mini Swift 类型检查通过
+- 0 号代检（用户指示，9 号当前有其它任务）：`npm run check` 通过（typecheck / ESLint / Prettier / 前端全量 180 文件 / 1587 用例）；`npm run check:rust` 通过（fmt / clippy / 438 passed / 2 ignored）；原生 Mini Swift 类型检查通过；顺手补齐两处 Prettier 格式与常量测试模块位置（clippy）
 - 版本 1.10.2（package.json / package-lock / src/config/index.ts / tauri.conf.json / Cargo.toml / Cargo.lock）；仅本地提交与 tag，未构建桌面或 Windows、未 push
 
 ## v1.10.1 (2026-12-26)

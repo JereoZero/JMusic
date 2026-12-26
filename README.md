@@ -337,7 +337,8 @@ This project uses the following open source libraries:
 ### v1.10.2 (2026-12-26)
 - macOS native Mini: hover and press feedback on controls, Lucide-aligned playback mode icons, native AppKit window drag and edge/corner resize, rounded queue panel with dynamic three-digit index width and a slim custom scroll indicator, plus luminance-lifted accent foreground synced to the theme primary color
 - Tray / Dock "Show Interface" now restores main, lyrics, React Mini or native Mini according to the current interface mode across tray/Dock clicks, single-instance activation and external file opens, avoiding the blank main window in native Mini; main sequential-play icon aligned with the list-bullet Mini style
-- Verification and version: frontend 180 files / 1586 tests, Rust 431 passed / 2 ignored, Swift typecheck passed; version bumped to 1.10.2 (Tauri / Cargo 1.10.2); local commit and tag only, no desktop build, not pushed
+- Mini context menus and minimize: removed "Reveal in Finder / Explorer" from macOS and Windows Mini menus (the main-window menu keeps it); macOS now offers "Minimize", minimizing the React Mini main window or the native SwiftUI Mini panel via ABI 4 `native_mini_minimize` with a hidden fallback and restore through tray / Dock "Show Interface"
+- Verification and version: frontend 180 files / 1587 tests, Rust 438 passed / 2 ignored, Swift typecheck passed; version bumped to 1.10.2 (Tauri / Cargo 1.10.2); local commit and tag only, no desktop build, not pushed
 
 ### v1.10.1 (2026-12-26)
 - Package and startup cleanup: removed two unused 2000×2000 logo copies from `public/` (source originals stay in `logo/`), lazy-loaded `pinyin-pro` instead of bundling it into startup, and fixed `framer-motion` being pulled into first-screen modulepreload by `react/jsx-runtime` chunk grouping; first-screen JS dropped from about 1.24 MB (444 KB gzip) to 833 KB (261 KB gzip)
