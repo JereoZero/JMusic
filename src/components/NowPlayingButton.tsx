@@ -100,19 +100,26 @@ export default function NowPlayingButton({
           className
         )}
       >
-        <LocateFixed size={15} className="flex-shrink-0" />
+        <span
+          aria-hidden="true"
+          data-now-playing-icon="true"
+          className="inline-flex h-[15px] w-[15px] flex-shrink-0 items-center justify-center"
+        >
+          {isPlaying && !disabled ? (
+            <span className="flex h-3 items-end gap-[2px]">
+              {[0, 1, 2].map((i) => (
+                <span
+                  key={i}
+                  className={cn('eq-bar', i === 1 && 'eq-bar-delay-1', i === 2 && 'eq-bar-delay-2')}
+                  style={{ backgroundColor: primaryColor }}
+                />
+              ))}
+            </span>
+          ) : (
+            <LocateFixed size={15} />
+          )}
+        </span>
         {!compact && <span className="whitespace-nowrap">正在播放</span>}
-        {isPlaying && !disabled && (
-          <span aria-hidden="true" className="flex items-end gap-[2px] h-3 flex-shrink-0">
-            {[0, 1, 2].map((i) => (
-              <span
-                key={i}
-                className={cn('eq-bar', i === 1 && 'eq-bar-delay-1', i === 2 && 'eq-bar-delay-2')}
-                style={{ backgroundColor: primaryColor }}
-              />
-            ))}
-          </span>
-        )}
       </button>
     </Tooltip>
   )
