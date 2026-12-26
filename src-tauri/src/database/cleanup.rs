@@ -343,14 +343,14 @@ impl Database {
             let mut tx = self.pool.begin().await?;
 
             let sql_hidden = format!("DELETE FROM hidden_songs WHERE path IN ({})", placeholders);
-            let mut query = sqlx::query(&sql_hidden);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql_hidden));
             for path in chunk {
                 query = query.bind(path);
             }
             query.execute(&mut *tx).await?;
 
             let sql_songs = format!("DELETE FROM songs WHERE path IN ({})", placeholders);
-            let mut query = sqlx::query(&sql_songs);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql_songs));
             for path in chunk {
                 query = query.bind(path);
             }

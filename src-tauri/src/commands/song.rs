@@ -454,7 +454,7 @@ async fn get_album_cover_fallbacks_batch(
          WHERE cur.path IN ({placeholders})
          ORDER BY cur.path ASC, (other.artist = cur.artist) DESC, other.rowid ASC"
     );
-    let mut query = sqlx::query_as::<_, (String, String)>(&sql);
+    let mut query = sqlx::query_as::<_, (String, String)>(sqlx::AssertSqlSafe(sql));
     for path in paths {
         query = query.bind(path);
     }

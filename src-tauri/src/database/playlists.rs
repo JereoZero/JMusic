@@ -407,7 +407,7 @@ impl Database {
                 "DELETE FROM playlist_songs WHERE playlist_id = ? AND path IN ({})",
                 placeholders
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
             query = query.bind(playlist_id);
             for path in chunk {
                 query = query.bind(path);

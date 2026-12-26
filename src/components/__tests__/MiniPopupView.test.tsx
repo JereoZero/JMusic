@@ -165,10 +165,10 @@ describe('MiniPopupView（Windows mini 右键弹窗）', () => {
     expect(screen.getAllByRole('separator').length).toBeGreaterThan(0)
 
     const backItem = screen.getByRole('menuitem', { name: '返回主界面' })
-    // Maximize2 的两组直角折线（15 3 21 3 21 9 / 9 21 3 21 3 15），而不是 ArrowLeft 的箭头折线
-    const iconHtml = backItem.querySelector('svg')?.innerHTML ?? ''
-    expect(iconHtml).toContain('15 3 21 3 21 9')
-    expect(iconHtml).not.toContain('12 19 5 12')
+    // 使用 Maximize2 的放大图标，而不是 ArrowLeft 的左箭头
+    const iconClass = backItem.querySelector('svg')?.getAttribute('class') ?? ''
+    expect(iconClass).toContain('lucide-maximize-2')
+    expect(iconClass).not.toContain('lucide-arrow-left')
 
     await waitFor(() => {
       expect(tauriMocks.win.show).toHaveBeenCalled()

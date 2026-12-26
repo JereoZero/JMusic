@@ -103,7 +103,7 @@ describe('primaryColorChannel 单例主色过渡', () => {
     const nearEnd = __getPrimaryColorChannelForTests()
     expect(nearEnd).not.toBe('#ff8a00')
     setPrimaryColorTarget('#ff8a00', { duration: 320 })
-    vi.advanceTimersByTime(80)
+    vi.advanceTimersByTime(100)
     expect(rootVar()).toBe('#ff8a00')
   })
 

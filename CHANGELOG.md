@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.9.0 (2026-12-26)
+
+> 1.9 版本线起点：纳入 Tauri 与前后端依赖升级基线（Tauri 2.13.1 / tauri-build 2.8.1、React 19.3.1、Vite 8.4.6、Tailwind CSS 4.3.5、TypeScript 6.0.3、Vitest 5.1.2、ESLint 10.17.0、lofty 0.26、sqlx 0.9 等），并合并 main 的 v1.8.2.2 日志增强。后续 1.9 系列主要处理升级后的兼容性问题及其他问题。本版本仅推进版本号并打本地 tag，未构建桌面/Windows、未 push。
+
+### 🚀 1.9 基线
+- 合并 9 号依赖升级 `f6ee952` 与 main 的合并提交 `3d1399f`（Tauri / React / Vite / Tailwind CSS / TypeScript / Vitest / ESLint / lofty / sqlx 等升级到最新稳定版）
+- 版本号推进至 1.9.0（package.json / package-lock / src/config/index.ts；Tauri / Cargo semver 1.9.0）
+
+### ✅ 版本
+- 仅版本号推进与本地 tag，不包含新的功能或兼容性修复；未构建 Mac/Windows、未 push
+
 ## v1.8.2.2 (2026-12-26)
 
 > 1.8.2.2 日志增强：调试页日志拉取上限与刷新速度提升，系统 tracing 结构化字段与操作日志上下文更完整，支持搜索与查看持久化历史日志。本版本仅本地提交与 tag，未构建桌面、未 push。

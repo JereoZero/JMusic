@@ -1,4 +1,4 @@
-use chardetng::EncodingDetector;
+use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use lofty::file::TaggedFileExt;
 use lofty::probe::Probe;
 use lofty::tag::ItemKey;
@@ -107,9 +107,10 @@ fn decode_lrc_content(bytes: &[u8]) -> String {
         return text.to_string();
     }
 
-    let mut detector = EncodingDetector::new();
+    // chardetng 1.0 起把 ISO-2022-JP 与 UTF-8 是否允许改为显式参数；旧版默认允许两者。
+    let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
     detector.feed(body, true);
-    let (encoding, _confident) = detector.guess_assess(None, true);
+    let encoding = detector.guess(None, Utf8Detection::Allow);
     let (decoded, _, _) = encoding.decode(body);
     decoded.to_string()
 }
@@ -232,7 +233,7 @@ pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
 
     let tag = tagged_file.primary_tag()?;
 
-    if let Some(lyrics_content) = tag.get_string(&ItemKey::Lyrics) {
+    if let Some(lyrics_content) = tag.get_string(ItemKey::Lyrics) {
         if lyrics_content.len() as u64 > MAX_LYRICS_BYTES {
             debug!(
                 "Skipping oversized embedded lyrics {:?}: {} bytes",

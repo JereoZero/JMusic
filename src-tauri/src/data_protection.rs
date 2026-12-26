@@ -324,7 +324,7 @@ pub async fn create_backup(
     let candidate = next_backup_path(&dir, kind, app_version);
     let escaped = candidate.to_string_lossy().replace('\'', "''");
     let sql = format!("VACUUM INTO '{escaped}'");
-    if let Err(e) = sqlx::query(&sql).execute(pool).await {
+    if let Err(e) = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(pool).await {
         let _ = std::fs::remove_file(&candidate);
         return Err(format!("生成数据库快照失败: {e}"));
     }

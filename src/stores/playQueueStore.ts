@@ -527,8 +527,7 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
 
       removeFromQueue: (index) => {
         type RemovedCurrentAction =
-          | { kind: 'clear' }
-          | { kind: 'switch'; index: number; song: Song }
+          { kind: 'clear' } | { kind: 'switch'; index: number; song: Song }
         const removedAction: { current: RemovedCurrentAction | null } = { current: null }
 
         set((state) => {
