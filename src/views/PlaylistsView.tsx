@@ -25,6 +25,7 @@ import {
 } from '../components/playlist/PlaylistCards'
 import PlaylistDetail from '../components/playlist/PlaylistDetail'
 import { useDebouncedValue, usePersistedSearch } from '../hooks'
+import { prefetchCovers } from '../hooks/useSongCover'
 import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { usePlaylistReorder } from '../hooks/usePlaylistReorder'
 import { usePlaylistsEntityNav } from '../hooks/usePlaylistsEntityNav'
@@ -111,6 +112,19 @@ export default function PlaylistsView() {
       batchToggleLike: s.batchToggleLike,
       batchToggleHidden: s.batchToggleHidden,
     }))
+  )
+
+  // 与专辑 / 歌手网格一致：滚动/首屏窗口一次合并批量预取 512px 歌单封面，
+  // 不再只靠单张 preload 逐卡请求；滚动换位时丢弃过时未发路径。
+  const handlePlaylistPrefetchWindow = useCallback(
+    (startIndex: number, endIndex: number) => {
+      const paths = filteredPlaylists
+        .slice(startIndex, endIndex)
+        .map((playlist) => playlist.cover_path)
+        .filter((path): path is string => Boolean(path))
+      if (paths.length > 0) prefetchCovers(paths, { replacePending: true, size: 'xlarge' })
+    },
+    [filteredPlaylists]
   )
 
   const primaryColor = PRIMARY_COLOR_CSS_VAR
@@ -302,6 +316,7 @@ export default function PlaylistsView() {
                 : null
             }
             trailingItem={dragState ? null : <PlaylistCreatePlaceholder onCreate={openCreate} />}
+            onPrefetchWindowChange={handlePlaylistPrefetchWindow}
             renderItem={(playlist, _index, preload) => (
               <PlaylistCard
                 playlist={playlist}

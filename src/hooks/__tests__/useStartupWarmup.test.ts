@@ -142,6 +142,12 @@ describe('useStartupWarmup', () => {
     const fedPaths = prefetchCoversMock.mock.calls.flat().flat()
     expect(fedPaths).toContain(S1.path)
     expect(fedPaths).toContain(S2.path)
+    // 网格首屏使用与界面一致的 512px 档
+    expect(
+      prefetchCoversMock.mock.calls.some(
+        ([, options]) => (options as { size?: string } | undefined)?.size === 'xlarge'
+      )
+    ).toBe(true)
 
     unmount()
   })

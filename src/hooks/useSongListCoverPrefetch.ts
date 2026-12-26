@@ -15,12 +15,12 @@ interface VirtualRow {
 export function useSongListCoverPrefetch(items: VirtualRow[], songs: Song[]): void {
   const lastKeyRef = useRef('')
   useLayoutEffect(() => {
-    // items 已含虚拟列表上下 overscan；再向前后各扩几行（尤其向下多预取约 8 行 ≈ 450px），
+    // items 已含虚拟列表上下 overscan；再向前后各扩几行（尤其向下多预取约 16 行 ≈ 16 行 ≈ 900px），
     // 正常滚动时下一屏封面在滑入前就已批量取回并写入缓存，不会等行挂载后再请求。
     const first = items.length > 0 ? items[0].index : 0
     const last = items.length > 0 ? items[items.length - 1].index : -1
     const from = Math.max(0, first - 2)
-    const to = Math.min(songs.length - 1, last + 8)
+    const to = Math.min(songs.length - 1, last + 16)
     const paths: string[] = []
     for (let i = from; i <= to; i++) {
       const p = songs[i]?.path

@@ -80,12 +80,14 @@ export const IDLE_COLD_PREFETCH_LOADERS: Array<() => Promise<unknown>> = [
 // #258 / S5-14：旧版 120/40/200ms 分段延迟会让冷启动后 0.2~0.5 秒内的切页白等 chunk。
 export const WARMUP_TIMING = {
   /** 常用视图 chunk 加载完成后的延迟，再启动封面首屏预取，避免抢占切页资源（S5-09） */
-  coverStartDelay: 700,
-  /** 封面首屏预取：每批路径数 */
-  coverBatchSize: 15,
-  /** 封面批次之间的间隔 */
-  coverGapMs: 250,
-  /** 封面预取最多预取的专辑 / 歌手代表曲目数 */
-  coverMaxAlbums: 40,
-  coverMaxArtists: 20,
+  coverStartDelay: 200,
+  /** 首屏封面（专辑 / 歌手 512px）每批路径数：小批并发，先回先显示 */
+  coverBatchSize: 12,
+  /** 首屏封面批次之间的间隔 */
+  coverGapMs: 60,
+  /** 首屏预热覆盖的专辑 / 歌手数：约 5 列 × 5 行，与网格首屏 + overscan 预取窗口对齐 */
+  coverMaxAlbums: 24,
+  coverMaxArtists: 24,
+  /** 默认本地列表首屏立即预热的 112px 行内图标数 */
+  coverMaxLocalPreview: 24,
 } as const

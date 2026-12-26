@@ -23,8 +23,12 @@ const ALL_COVER_SIZES: readonly CoverSize[] = ['small', 'large', 'rail', 'xlarge
  * 要么播放器拿到模糊的小图，要么列表白白持有大图。
  */
 const coverCache = new LRUCache<string, string>({
-  max: APP_CONFIG.player.coverCacheSize,
+  maxSize: APP_CONFIG.player.coverCacheMaxBytes,
+  // base64 为单字节 ASCII；按字符串长度计预算，避免 xlarge 大图与 small 小图按同一条目数互相挤占
+  sizeCalculation: (value) => Math.max(1, value.length),
   ttl: APP_CONFIG.player.coverCacheTTL,
+  // 正在浏览/滚动的封面持续续期，不因「插入满 1 小时」在回滚时突然失效重载
+  updateAgeOnGet: true,
 })
 
 /** 拼接带尺寸的缓存键。所有读写缓存的入口都必须经过它。 */
@@ -236,10 +240,22 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
 /** 后端批量接口的单次上限，与 `MAX_BATCH_SIZE` 保持一致 */
 const COVER_BATCH_SIZE = 100
 
-/** 预取调度的收尾防抖窗口：滚动停顿约 70ms 后只为最终可见行发一次批量请求 */
-const PREFETCH_DEBOUNCE_MS = 24
-/** 专辑 / 歌手网格 xlarge 预取窗口更短，快速滚到新位置后尽快补齐封面 */
-const GRID_PREFETCH_DEBOUNCE_MS = 24
+/**
+ * 单次实际发出的批量大小：小图载荷小、一次合并更快；512px 单张约 100KB+ base64，
+ * 一屏网格窗口若整批等 40~50 张才返回，首张可见封面要等 300ms+。拆成小批并发请求，
+ * 首批（含第一行可见卡片）先返回先显示，其余批次随后补齐。
+ */
+const PREFETCH_BATCH_SIZE: Record<CoverSize, number> = {
+  small: COVER_BATCH_SIZE,
+  large: 16,
+  rail: 16,
+  xlarge: 12,
+}
+
+/** 预取合批窗口：约一帧内到达的滚动事件合并为一批，首屏不再额外白等 24ms */
+const PREFETCH_DEBOUNCE_MS = 8
+/** 专辑 / 歌手网格 xlarge 预取窗口与列表共用一帧合批窗口 */
+const GRID_PREFETCH_DEBOUNCE_MS = 8
 
 let prefetchTimers: Partial<Record<CoverSize, ReturnType<typeof setTimeout>>> = {}
 /** `${size}:${path}` -> 挂起 promise 与 resolver；挂起期间让卡片的单张请求复用它 */
@@ -341,8 +357,9 @@ export function prefetchCovers(
       prefetchQueue.delete(coverCacheKey(entry.path, entry.size))
     }
     if (entries.length === 0) return
-    for (let i = 0; i < entries.length; i += COVER_BATCH_SIZE) {
-      const chunkEntries = entries.slice(i, i + COVER_BATCH_SIZE)
+    const maxChunk = Math.min(COVER_BATCH_SIZE, PREFETCH_BATCH_SIZE[size])
+    for (let i = 0; i < entries.length; i += maxChunk) {
+      const chunkEntries = entries.slice(i, i + maxChunk)
       const chunk = chunkEntries.map((entry) => entry.path)
       void fetchCoverBatch(chunk, size).finally(() => {
         for (const entry of chunkEntries) {

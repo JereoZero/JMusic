@@ -248,10 +248,12 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
             const trailingIndex = hasTrailingItem ? items.length : -1
             const trailingInRow =
               trailingIndex >= startIndex && trailingIndex < startIndex + columns
-            // 当前可视行上下各预留一行提前加载封面，快速滚动时缩略图能及时补上
+            // overscan 已挂载的行（视口上下各 2 行）都提前加载封面：与预取窗口重叠，
+            // 正常只复用批量 pending promise；批量还没覆盖到时也能先发单张请求，
+            // 不再等行真正滑入视口才开始加载而闪占位图。
             const preload =
-              row.start + rowHeight >= scrollOffset - rowStride &&
-              row.start <= scrollOffset + viewportHeight + rowStride
+              row.start + rowHeight >= scrollOffset - rowStride * 2 &&
+              row.start <= scrollOffset + viewportHeight + rowStride * 2
             return (
               <div
                 key={row.key}
