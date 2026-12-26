@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { IS_PRO_EDITION } from '../edition'
 import { buildAgentSkillText } from '../agentSkill'
 
 describe('buildAgentSkillText', () => {
@@ -28,7 +29,9 @@ describe('buildAgentSkillText', () => {
     // 不再保留「普通模式作用于全屏歌词」这种误导描述
     expect(skill).not.toContain('普通模式作用于全屏歌词')
     expect(skill).toContain('打开 / 关闭「歌词界面」')
-    expect(skill).toContain('打开「全屏歌词界面」并切到样式 1 / 2 / 3 / 4')
+    expect(skill).toContain(
+      `打开「全屏歌词界面」并切到样式 ${IS_PRO_EDITION ? '1 / 2 / 3 / 4' : '1 / 2 / 3'}`
+    )
   })
 
   it('Windows 路径含空格 / 反斜杠时命令自动加双引号', () => {

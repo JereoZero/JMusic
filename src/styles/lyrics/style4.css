@@ -345,3 +345,47 @@ html.platform-windows .lyrics-classic-badge {
 [data-lyrics-style='wild']:has([data-lyrics-scrolling='true']) .lyrics-wild-block {
   animation-play-state: paused;
 }
+
+/* 手动滚轮浏览期间：样式4 当前句不播放入场动画 */
+[data-lyrics-scrolling='true'] .lyrics-wild-hero-line {
+  animation: none;
+}
+
+/* 样式4：左上 / 右下平面几何装饰，填补大色块留白 */
+.lyrics-wild-geo {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+}
+.lyrics-wild-geo-tl {
+  left: clamp(20px, 3.4vw, 56px);
+  top: clamp(118px, 22vh, 210px);
+  width: clamp(118px, 15vw, 220px);
+  height: clamp(118px, 15vw, 220px);
+  border: clamp(5px, 0.6vw, 10px) solid transparent;
+  border-radius: 14px;
+  transform: rotate(-11deg);
+}
+.lyrics-wild-geo-br {
+  right: clamp(16px, 3.5vw, 56px);
+  bottom: clamp(116px, 20vh, 196px);
+  width: clamp(128px, 16vw, 236px);
+  height: clamp(128px, 16vw, 236px);
+  border-radius: 9999px;
+  border: clamp(16px, 1.9vw, 30px) solid transparent;
+  transform: rotate(18deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyrics-wild-play-icon {
+    animation: none;
+  }
+}
+
+/* 窗口失焦 / 隐藏：暂停样式4 常驻背景装饰动画 */
+html[data-window-inactive='true'] .lyrics-wild-slab-a,
+html[data-window-inactive='true'] .lyrics-wild-slab-b,
+html[data-window-inactive='true'] .lyrics-wild-block,
+html[data-window-inactive='true'] .lyrics-wild-ring {
+  animation-play-state: paused !important;
+}

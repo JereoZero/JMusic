@@ -3,6 +3,7 @@ import { Bot, Check, Copy, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import * as api from '../../api/modules'
 import { buildAgentSkillText, AGENT_SKILL_TITLE } from '../../config/agentSkill'
+import { IS_PRO_EDITION } from '../../config/edition'
 import { getOnPrimary } from '../../config/themes'
 import { handleError } from '../../utils/errorHandler'
 import { handleSettingsError } from './settingsError'
@@ -16,6 +17,7 @@ const sectionTitleClass =
 const buttonPrimaryClass = cn(
   'm3-state gravity-press-soft flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold active:scale-[0.98]'
 )
+const LYRICS_STYLE_RANGE_HYPHEN = IS_PRO_EDITION ? '1-4' : '1-3'
 
 export default function SettingsAgentTab({ primaryColor }: { primaryColor: string }) {
   const [agentSkillCopied, setAgentSkillCopied] = useState(false)
@@ -213,7 +215,7 @@ export default function SettingsAgentTab({ primaryColor }: { primaryColor: strin
           </div>
 
           <p className="mt-3 text-[11px] text-zinc-600 leading-relaxed">
-            {`权限范围：只允许打开 / 唤起应用（不关闭、不重启）/ 查看歌单、搜索、查看歌手与专辑 / 切换喜欢、播放历史、本地、专辑、歌手、歌单、已隐藏、设置界面 / 进入歌单、歌手或专辑详情 / 播放指定歌曲、歌单、歌手全部歌曲、整张专辑 / 播放暂停 / 切歌 / 音量与进度控制（含快进后退）/ 切换顺序、单曲循环、随机、随机热播模式 / 打开歌词界面、切换全屏歌词样式 1-4、开关 mini 歌词与 mini 正在播放列表 / 开关 mini 模式 / 展开或收起侧栏、开关播放队列面板、定位正在播放 / 对正在播放的单首歌曲喜欢或取消喜欢、隐藏或恢复、加入已有歌单；进入设置界面仅作展示，不能修改任何设置；删除歌单、直接操作本地歌曲文件（删除 / 移动 / 重命名等）、写入、文件访问、系统命令及其他未列出的操作均在代码层直接拒绝。`}
+            {`权限范围：只允许打开 / 唤起应用（不关闭、不重启）/ 查看歌单、搜索、查看歌手与专辑 / 切换喜欢、播放历史、本地、专辑、歌手、歌单、已隐藏、设置界面 / 进入歌单、歌手或专辑详情 / 播放指定歌曲、歌单、歌手全部歌曲、整张专辑 / 播放暂停 / 切歌 / 音量与进度控制（含快进后退）/ 切换顺序、单曲循环、随机、随机热播模式 / 打开歌词界面、切换全屏歌词样式 ${LYRICS_STYLE_RANGE_HYPHEN}、开关 mini 歌词与 mini 正在播放列表 / 开关 mini 模式 / 展开或收起侧栏、开关播放队列面板、定位正在播放 / 对正在播放的单首歌曲喜欢或取消喜欢、隐藏或恢复、加入已有歌单；进入设置界面仅作展示，不能修改任何设置；删除歌单、直接操作本地歌曲文件（删除 / 移动 / 重命名等）、写入、文件访问、系统命令及其他未列出的操作均在代码层直接拒绝。`}
           </p>
         </div>
       </SettingCard>

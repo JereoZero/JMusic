@@ -21,7 +21,8 @@
       "@stores/*": ["./src/stores/*"],
       "@hooks/*": ["./src/hooks/*"],
       "@utils/*": ["./src/utils/*"],
-      "@types/*": ["./src/types/*"]
+      "@types/*": ["./src/types/*"],
+      "@lyrics-wild": ["./src/editions/standard/lyricsWild"]
     }
   },
   "include": ["src"],

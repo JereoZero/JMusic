@@ -370,31 +370,6 @@ html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
   font-weight: inherit;
 }
 
-/* 歌词样式4：左上 / 右下平面几何装饰，填补大色块留白 */
-.lyrics-wild-geo {
-  position: absolute;
-  pointer-events: none;
-  z-index: 1;
-}
-.lyrics-wild-geo-tl {
-  left: clamp(20px, 3.4vw, 56px);
-  top: clamp(118px, 22vh, 210px);
-  width: clamp(118px, 15vw, 220px);
-  height: clamp(118px, 15vw, 220px);
-  border: clamp(5px, 0.6vw, 10px) solid transparent;
-  border-radius: 14px;
-  transform: rotate(-11deg);
-}
-.lyrics-wild-geo-br {
-  right: clamp(16px, 3.5vw, 56px);
-  bottom: clamp(116px, 20vh, 196px);
-  width: clamp(128px, 16vw, 236px);
-  height: clamp(128px, 16vw, 236px);
-  border-radius: 9999px;
-  border: clamp(16px, 1.9vw, 30px) solid transparent;
-  transform: rotate(18deg);
-}
-
 /* 英文模式：导航按钮维持 128px 胶囊宽度，收紧图标间距与字号，避免 Playlists / Collapse 被裁切 */
 html[lang='en'] .sidebar-nav-item:not(.w-11) {
   gap: 10px;
@@ -404,9 +379,6 @@ html[lang='en'] .sidebar-nav-item:not(.w-11) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lyrics-wild-play-icon {
-    animation: none;
-  }
   .lyrics-pause-scale {
     transition: none;
   }
@@ -448,11 +420,7 @@ html[data-window-inactive='true'] .lyrics-style2-ring-c,
 html[data-window-inactive='true'] .lyrics-style2-beam-a,
 html[data-window-inactive='true'] .lyrics-style2-beam-b,
 html[data-window-inactive='true'] .lyrics-style2-beam-c,
-html[data-window-inactive='true'] .lyrics-style2-dots,
-html[data-window-inactive='true'] .lyrics-wild-slab-a,
-html[data-window-inactive='true'] .lyrics-wild-slab-b,
-html[data-window-inactive='true'] .lyrics-wild-block,
-html[data-window-inactive='true'] .lyrics-wild-ring {
+html[data-window-inactive='true'] .lyrics-style2-dots {
   animation-play-state: paused !important;
 }
 
