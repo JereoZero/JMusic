@@ -40,6 +40,15 @@ describe('ThemeShellSync', () => {
     expect(root.dataset.mainBackgroundMode).toBe('blur-2')
 
     act(() => {
+      useBackgroundStore.setState({ mode: 'liquid-glass', glass: false })
+    })
+    expect(root).toHaveClass('main-bg-theme-shell')
+    expect(root).not.toHaveClass('main-bg-glass-shell')
+    expect(root.dataset.mainBackgroundKind).toBe('glass')
+    expect(root.dataset.mainBackgroundMode).toBe('liquid-glass')
+    expect(root.dataset.mainBgTone).toBeTruthy()
+
+    act(() => {
       useBackgroundStore.setState({ mode: 'plane-1', glass: true })
     })
     expect(root).not.toHaveClass('main-bg-theme-shell')

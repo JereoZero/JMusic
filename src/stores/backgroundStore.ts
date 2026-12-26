@@ -33,8 +33,7 @@ export const HIDDEN_FEATURE_OPTIONS: ReadonlyArray<{
   {
     id: 'native-material',
     label: 'macOS 原生材质',
-    description:
-      '使用系统原生毛玻璃材质（实验）；关闭后回退现有 CSS 主题背景，开发者模式关闭时自动回退',
+    description: 'Mac 液态玻璃主题在 macOS 使用系统原生毛玻璃材质；关闭后该主题回退 CSS 背景',
     macOSOnly: true,
   },
 ]
@@ -42,7 +41,7 @@ export const HIDDEN_FEATURE_OPTIONS: ReadonlyArray<{
 export const DEFAULT_HIDDEN_FEATURES: Record<HiddenFeatureId, boolean> = {
   'plane-1': false,
   'plane-2': false,
-  // 开发者模式默认开启时使用 macOS 原生材质；开发者模式关闭会由同步组件强制回退旧材质
+  // 隐藏功能子开关独立持久化，默认开启；开发者模式只控制开关区域的显示/隐藏
   'native-material': true,
 }
 

@@ -64,9 +64,12 @@ interface UiState {
   sidebarCollapsed: boolean
   setSidebarCollapsed: (collapsed: boolean) => void
   toggleSidebarCollapsed: () => void
-  /** 开发者模式：开启后在界面设置中显示「平面 1 / 平面 2」主题（默认关闭，持久化） */
+  /** 开发者模式：仅显示/隐藏开发者选项与隐藏功能开关，不影响开关状态与效果（默认关闭，持久化） */
   developerMode: boolean
   setDeveloperMode: (developerMode: boolean) => void
+  /** 高级开关：隐藏功能子开关的锁定/解锁键，true 为解锁可调、false 为锁定不可调（默认开启，持久化） */
+  advancedSwitch: boolean
+  setAdvancedSwitch: (advancedSwitch: boolean) => void
   /** 播放队列面板是否打开（仅运行时状态，不持久化） */
   queuePanelOpen: boolean
   setQueuePanelOpen: (open: boolean) => void
@@ -89,6 +92,8 @@ export const useUiStore = create<UiState>()(
       toggleSidebarCollapsed: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
       developerMode: false,
       setDeveloperMode: (developerMode) => set({ developerMode }),
+      advancedSwitch: true,
+      setAdvancedSwitch: (advancedSwitch) => set({ advancedSwitch }),
       queuePanelOpen: false,
       setQueuePanelOpen: (queuePanelOpen) => set({ queuePanelOpen }),
       toggleQueuePanelOpen: () => set((state) => ({ queuePanelOpen: !state.queuePanelOpen })),
@@ -100,12 +105,13 @@ export const useUiStore = create<UiState>()(
     }),
     {
       name: 'ui-scale-storage',
-      version: 3,
+      version: 4,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as {
           scale?: unknown
           sidebarCollapsed?: unknown
           developerMode?: unknown
+          advancedSwitch?: unknown
         }
         return {
           scale:
@@ -114,13 +120,16 @@ export const useUiStore = create<UiState>()(
               : migrateLegacyUiScale(state.scale ?? 'medium'),
           sidebarCollapsed: Boolean(state.sidebarCollapsed),
           developerMode: version >= 3 ? Boolean(state.developerMode) : false,
+          // 高级开关默认开启（解锁）；旧版本无该字段时迁移为默认值
+          advancedSwitch: typeof state.advancedSwitch === 'boolean' ? state.advancedSwitch : true,
         }
       },
-      // 只持久化缩放、侧栏与开发者模式；队列面板与静音属于运行时界面状态，重开应用应恢复默认
+      // 只持久化缩放、侧栏、开发者模式与高级开关；队列面板与静音属于运行时界面状态，重开应用应恢复默认
       partialize: (state) => ({
         scale: state.scale,
         sidebarCollapsed: state.sidebarCollapsed,
         developerMode: state.developerMode,
+        advancedSwitch: state.advancedSwitch,
       }),
     }
   )

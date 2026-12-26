@@ -6,8 +6,8 @@ import { isMacOS } from '../utils/platform'
 export const NATIVE_MATERIAL_ROOT_ATTR = 'data-native-material'
 
 /**
- * 同步开发者模式「macOS 原生材质」开关：
- * - `enabled` 为 true（macOS + 开发者模式 + 开关开启 + 非平面主题 + 非 mini）：
+ * 同步「macOS 原生材质」隐藏功能子开关（仅在「Mac 液态玻璃」主题下生效）：
+ * - `enabled` 为 true（macOS + 液体玻璃主题 + 原生材质子开关开启 + 非 mini）：
  *   写入根属性并通知 Rust 在主窗口 WebView 后层安装 NSVisualEffectView；
  * - 否则移除根属性并通知 Rust 移除原生视图，回退原有 CSS 主题背景。
  */

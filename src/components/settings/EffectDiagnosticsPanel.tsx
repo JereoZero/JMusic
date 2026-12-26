@@ -16,11 +16,11 @@ const actionButtonClass = cn(
 )
 
 /**
- * 渲染效果诊断面板：仅在开发者模式下由 SettingsDebugTab 挂载。
+ * 渲染效果诊断面板：仅在开发者模式下由 SettingsDebugTab 挂载（开发者模式只控制面板可见性）。
  * 逐项关闭五类视觉效果，用于在 Mac 上定位 CPU / GPU / 内存 / 能耗 / 掉帧归因；
- * 默认全部开启，开关状态持久化，开发者模式关闭后诊断自动失效。
+ * 默认全部开启，子开关状态持久化并独立生效；高级开关锁定时禁止调节。
  */
-export default function EffectDiagnosticsPanel() {
+export default function EffectDiagnosticsPanel({ locked = false }: { locked?: boolean } = {}) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
   const effects = useEffectDiagnosticsStore((s) => s.effects)
   const setEffect = useEffectDiagnosticsStore((s) => s.setEffect)
@@ -41,14 +41,14 @@ export default function EffectDiagnosticsPanel() {
             </h3>
             <p className="text-[11px] leading-relaxed text-zinc-400">
               逐项关闭下列视觉效果以对比 CPU / GPU / 内存 / 能耗与掉帧变化；默认全部开启，
-              关闭开发者模式后诊断自动失效并恢复默认观感。
+              子开关状态独立持久化并生效；高级开关锁定时禁止调节。
             </p>
           </div>
           <div className="flex flex-shrink-0 flex-wrap justify-end gap-2">
             <button
               type="button"
               onClick={disableAll}
-              disabled={allDisabled}
+              disabled={locked || allDisabled}
               className={cn(actionButtonClass, 'disabled:opacity-50')}
               aria-label="全部关闭诊断效果"
             >
@@ -58,7 +58,7 @@ export default function EffectDiagnosticsPanel() {
             <button
               type="button"
               onClick={enableAll}
-              disabled={allEnabled}
+              disabled={locked || allEnabled}
               className={cn(actionButtonClass, 'disabled:opacity-50')}
               aria-label="全部恢复诊断效果"
             >
@@ -75,6 +75,7 @@ export default function EffectDiagnosticsPanel() {
                 <ToggleSwitch
                   checked={enabled}
                   onChange={() => setEffect(option.id, !enabled)}
+                  disabled={locked}
                   color={primaryColor}
                   label={option.label}
                 />

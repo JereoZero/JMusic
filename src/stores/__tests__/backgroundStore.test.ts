@@ -26,7 +26,7 @@ describe('backgroundStore', () => {
     expect(nativeOption?.macOSOnly).toBe(true)
   })
 
-  it('旧版持久化迁移：保留 6 档映射，并按旧渐变是否自动带玻璃保留观感', async () => {
+  it('旧版持久化迁移：保留当前主题映射，并按旧渐变是否自动带玻璃保留观感', async () => {
     const migrate = useBackgroundStore.persist.getOptions().migrate
     expect(migrate).toBeTruthy()
     const run = async (state: unknown, version: number) => await migrate!(state, version)
@@ -68,6 +68,11 @@ describe('backgroundStore', () => {
     expect(await run({ mode: 'plane-2', glass: true }, 3)).toEqual({
       mode: 'plane-2',
       glass: true,
+      ...migratedDefaults,
+    })
+    expect(await run({ mode: 'liquid-glass', glass: false }, 4)).toEqual({
+      mode: 'liquid-glass',
+      glass: false,
       ...migratedDefaults,
     })
     // 已保存的 Logo 开关与隐藏功能开关迁移时保留用户选择

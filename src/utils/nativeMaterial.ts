@@ -5,25 +5,22 @@ export const NATIVE_MATERIAL_ROOT_SCRIM = 'rgba(8, 10, 14, 0.5)'
 
 export interface NativeMaterialInputs {
   isMacOS: boolean
-  developerMode: boolean
-  /** 开发者模式隐藏功能开关「macOS 原生材质」 */
+  /** 隐藏功能开关「macOS 原生材质」（默认开启；与开发者模式无关） */
   hiddenFeatureEnabled: boolean
   mode: MainBackgroundMode
 }
 
 /**
- * 是否启用 macOS 原生材质：
- * - 仅 macOS；
- * - 仅开发者模式开启时启用（开发者模式关闭即回退旧 CSS 材质）；
- * - 隐藏功能开关默认开启；
- * - 仅渐变 / 模糊主题生效，平面主题保持原纯色平面背景。
+ * 是否启用系统原生背景材质：
+ * - 仅 macOS 使用现有的 NSVisualEffectView；
+ * - 仅当整屏主题选择「Mac 液态玻璃（开发中）」时启用（主题本身控制整屏背景）；
+ * - 隐藏功能子开关独立生效，不依赖 developerMode；关闭开发者模式不会回退材质；
+ * - Windows 不使用系统原生材质命令，改走 Win11 风格 CSS 背景层。
  */
 export function shouldUseNativeMaterial({
   isMacOS,
-  developerMode,
   hiddenFeatureEnabled,
   mode,
 }: NativeMaterialInputs): boolean {
-  if (!isMacOS || !developerMode || !hiddenFeatureEnabled) return false
-  return getMainBackgroundKind(mode) !== 'plane'
+  return isMacOS && hiddenFeatureEnabled && getMainBackgroundKind(mode) === 'glass'
 }

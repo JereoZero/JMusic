@@ -651,8 +651,8 @@ export const EN_TEXT: Record<string, string> = {
   '在「设置 → Agent」开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换页面与详情、控制播放队列、歌词与全屏歌词样式 1–4、mini 与「正在播放列表」，以及对正在播放的单曲喜欢 / 取消喜欢 / 隐藏 / 恢复 / 加入已有歌单；应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放修改设置、删除歌单、直接操作本地歌曲文件或系统命令。':
     'Enable local Agent control and copy the Skill on Settings → Agent. The AI can play, search, skip, change volume, switch views and details, control the queue, lyrics and full-screen lyric styles 1–4, mini mode and the Now Playing list, and like / unlike / hide / restore / add the current song to a playlist via the bundled jlocal-cli. The app wakes automatically when not running. All actions are whitelisted; changing settings, deleting playlists, touching local files, or running system commands is never exposed.',
   主题色随专辑变: 'Accent follows album',
-  '主题色选「随专辑」时主色跟着当前封面变化，无封面回退蓝色；外观支持 6 档背景与独立液态玻璃开关，主题色可选预设 / 自定义 / 自由选色，界面缩放 0.7×–1.3×；平面主题与 macOS 原生材质在开发者模式的隐藏功能开关中开启。':
-    'With Follow Album selected, the accent follows the current cover and falls back to blue without one. Appearance offers six backgrounds and an independent liquid-glass switch, preset / custom / free-pick accents and 0.7×–1.3× UI scaling; flat themes and the macOS native material are enabled under hidden feature switches in Developer mode.',
+  '主题色选「随专辑」时主色跟着当前封面变化，无封面回退蓝色；外观提供渐变 / 模糊等 4 个基础主题与「Mac 液态玻璃（开发中）」整屏背景主题（macOS 原生材质、Windows Win11 风格背景），另有独立控制按键与侧栏光感的液态玻璃质感开关；主题色可选预设 / 自定义 / 自由选色，界面缩放 0.7×–1.3×；平面主题与 macOS 原生材质在开发者模式的隐藏功能开关中按手动状态生效（开发者模式只控制开关显示，高级开关决定能否调节）。':
+    'With Follow Album selected, the accent follows the current cover and falls back to blue without one. Appearance offers four base themes (Gradient / Blur) plus the "Mac Liquid Glass (In development)" full-window background theme (native material on macOS, Win11-style background on Windows), and an independent liquid-glass switch that controls buttons and sidebar highlights; accents can be preset / custom / free-pick, with 0.7×–1.3× UI scaling. Flat themes and macOS native material follow the manual hidden feature switches in Developer mode (Developer mode only shows/hides switches; the Advanced switch locks/unlocks editing).',
   数据存在音乐文件夹里: 'Data lives with your music',
   '曲库数据库存放在主音乐文件夹的 .jlocal/music.db，设置、歌单、喜欢、隐藏、播放次数与历史都随音乐文件夹迁移；封面与歌手头像缓存放在系统应用数据目录。':
     'The library database lives at .jlocal/music.db inside the main music folder, so settings, playlists, likes, hidden songs, play counts and history move with that folder; cover and artist avatar caches live in the app data directory.',
@@ -817,6 +817,10 @@ export const EN_TEXT: Record<string, string> = {
   主题色与界面缩放: 'Theme & interface scale',
   '6 种整屏主题，随专辑色与封面变化；首次默认「模糊 1」，液态玻璃可单独开关。':
     '6 full-window themes that follow album colors and cover art; defaults to "Blur 1". Liquid glass is an independent toggle.',
+  'Mac 液态玻璃': 'Mac Liquid Glass',
+  'Mac 液态玻璃（开发中）': 'Mac Liquid Glass (In development)',
+  '（开发中）': ' (In development)',
+  液态玻璃: 'Liquid glass',
   平面: 'Flat',
   渐变: 'Gradient',
   模糊: 'Blur',
@@ -826,6 +830,8 @@ export const EN_TEXT: Record<string, string> = {
   '渐变 2': 'Gradient 2',
   '模糊 1': 'Blur 1',
   '模糊 2': 'Blur 2',
+  'macOS 原生材质 / Windows Win11 风格透光背景':
+    'macOS native material / Windows Win11-style translucent background',
   专辑底色纯色平面: 'Solid album-color plane',
   '比平面 1 略亮，右上压暗': 'Slightly lighter than Flat 1, darker top-right',
   '左上近黑，右下极淡专辑色': 'Near-black top-left, subtle album tint bottom-right',
@@ -835,11 +841,17 @@ export const EN_TEXT: Record<string, string> = {
   '（调试中）': ' (Beta)',
   '液态玻璃质感（调试中）': 'Liquid glass (Beta)',
   'macOS 原生材质': 'macOS native material',
-  '使用系统原生毛玻璃材质（实验）；关闭后回退现有 CSS 主题背景，开发者模式关闭时自动回退':
-    'Uses system native vibrancy (beta). Turn off to fall back to the CSS theme background; disabling developer mode also falls back automatically.',
-  '默认关闭。开启后可在下方用独立小开关控制隐藏功能（平面 1 / 平面 2 主题、macOS 原生材质）；关闭开发者模式时，若正在使用平面主题会自动切回「渐变 1」，并回退旧材质。':
-    'Off by default. When enabled, hidden feature switches appear below (Flat 1 / Flat 2 themes, macOS native material); disabling developer mode falls back from Flat themes to Gradient 1 and restores the old material.',
+  'Mac 液态玻璃主题在 macOS 使用系统原生毛玻璃材质；关闭后该主题回退 CSS 背景':
+    'The Mac Liquid Glass theme uses native macOS vibrancy; turn off to fall back to the CSS background.',
+  '默认关闭。此开关只是显示/隐藏下方开发者选项的门，不改变内部子开关的当前状态与生效；关闭后平面主题、原生材质、液态玻璃主题等仍按子开关原状态工作。':
+    'Off by default. This switch only shows/hides the developer options below; it does not change internal sub-switch states or whether effects are active. Flat themes, native material, and the Liquid Glass theme keep working according to their sub-switches.',
+  高级开关: 'Advanced switch',
+  '锁定/解锁下方内部子开关；默认开启。锁定后仅禁止调节，不改变任何子开关状态与功能生效。':
+    'Lock/unlock internal sub-switches below; on by default. Locking only prevents adjustment and does not change any sub-switch state or effect.',
+  隐藏功能开关: 'Hidden feature switches',
   液态玻璃质感: 'Liquid glass',
+  '仅控制按键、侧栏、底栏与卡片的玻璃光感，不影响整屏背景':
+    'Controls glass highlights on buttons, sidebar, player bar, and cards only; does not affect the full-window background.',
   '开启后按钮、侧栏、底栏与设置卡片使用半透明玻璃高光；关闭为实色平面。独立于 6 档主题，随时可切换。':
     'Adds translucent glass highlights to buttons, sidebar, player bar, and settings cards while keeping theme colors pure. Independent of the 6 themes.',
   'Logo 跟随主题变色': 'Logo follows accent color',
@@ -877,8 +889,8 @@ export const EN_TEXT: Record<string, string> = {
   开发者模式: 'Developer mode',
   '默认关闭。开启后在「界面 → 主题设置」显示隐藏的「平面 1 / 平面 2」主题；关闭时若正在使用平面主题会自动切回「模糊 1」。':
     'Off by default. When enabled, shows the hidden "Flat 1 / Flat 2" themes under Interface → Theme settings. Turning it off while a Flat theme is active switches back to "Blur 1".',
-  '整屏主题随专辑色与封面变化；首次默认「模糊 1」，液态玻璃可单独开关。平面 1 / 2 需在「调试」中开启开发者模式。':
-    'Full-window themes follow album color and cover art; defaults to "Blur 1". Liquid glass is independent. Flat 1 / 2 require Developer mode in Debug.',
+  '整屏主题随专辑色与封面变化；首次默认「渐变 1」。液态玻璃质感开关独立控制按键与侧栏光感；「Mac 液态玻璃」主题控制整屏背景，macOS 用原生材质、Windows 用 Win11 风格背景。':
+    'Full-window themes follow album color and cover art; defaults to "Gradient 1". The Liquid glass switch independently controls button/sidebar highlights; the Mac Liquid Glass theme controls the full-window background, using native material on macOS and a Win11-style background on Windows.',
   日志管理: 'Log management',
   日志与诊断: 'Logs & diagnostics',
   '统一展示系统日志与操作日志，按时间倒序排列，便于排查问题':

@@ -126,18 +126,17 @@ function AppContent() {
   const sidebarBgColor = useCoverStore((s) => s.colors.sidebar) ?? undefined
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
   const playerBarBgColor = useCoverStore((s) => s.colors.playerBar) ?? undefined
-  // 主题设置是整屏主题：渐变 / 模糊档位下侧栏、底栏、歌词界面一起透出整屏背景；玻璃质感由独立开关控制
+  // 主题设置是整屏主题：渐变 / 模糊 / 液态玻璃档位下侧栏、底栏、歌词界面一起透出整屏背景；玻璃质感由独立开关控制
   const backgroundMode = useBackgroundStore((s) => s.mode)
   const backgroundKind = getMainBackgroundKind(backgroundMode)
   const glassEnabled = useBackgroundStore((s) => s.glass)
-  const developerMode = useUiStore((s) => s.developerMode)
   const nativeMaterialEnabled = useBackgroundStore((s) => s.hiddenFeatures['native-material'])
-  // 平面主题（平面 1 / 平面 2）使用不透明专辑表面色；渐变 / 模糊主题让整屏背景穿透
+  // 平面主题（平面 1 / 平面 2）使用不透明专辑表面色；渐变 / 模糊 / 液态玻璃主题让整屏背景穿透
   const isThemeBackground = backgroundKind !== 'plane'
-  // 开发者模式开启且「macOS 原生材质」开关开启时（默认开启）改用系统原生材质；关闭开发者模式即回退旧 CSS 背景
+  // 仅 macOS 且选择「Mac 液态玻璃」主题时尝试系统原生材质；隐藏功能子开关独立生效，不依赖开发者模式。
+  // Windows 不请求系统原生材质，由 MainBackground 的 Win11 风格 CSS 透光背景承接。
   const nativeMaterialRequested = shouldUseNativeMaterial({
     isMacOS,
-    developerMode,
     hiddenFeatureEnabled: nativeMaterialEnabled,
     mode: backgroundMode,
   })

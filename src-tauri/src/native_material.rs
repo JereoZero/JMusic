@@ -1,8 +1,8 @@
 //! macOS 原生窗口材质（NSVisualEffectView）。
 //!
-//! 开发者模式开启且隐藏功能开关「macOS 原生材质」打开时，在主窗口 WKWebView 后层插入
+//! 整屏主题选择「Mac 液态玻璃（开发中）」且隐藏功能子开关「macOS 原生材质」打开时，在主窗口 WKWebView 后层插入
 //! `NSVisualEffectView`（UnderWindowBackground + BehindWindow），前端把根节点与背景改成
-//! 半透明遮罩，让系统毛玻璃透出来；关闭开关或关闭开发者模式时移除该视图，回退原有 CSS
+//! 半透明遮罩，让系统毛玻璃透出来；关闭子开关、切换主题或卸载时移除该视图，回退 CSS 背景
 //! 主题背景。仅 macOS 生效，其他平台为空操作。
 
 #[cfg(target_os = "macos")]
