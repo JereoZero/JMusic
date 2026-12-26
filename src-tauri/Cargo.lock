@@ -4486,7 +4486,9 @@ dependencies = [
  "symphonia-codec-pcm",
  "symphonia-codec-vorbis",
  "symphonia-core",
+ "symphonia-format-caf",
  "symphonia-format-dsd",
+ "symphonia-format-isomp4",
  "symphonia-format-mkv",
  "symphonia-format-ogg",
  "symphonia-format-riff",
@@ -4584,6 +4586,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "symphonia-format-caf"
+version = "0.5.5"
+source = "git+https://github.com/M0Rf30/Symphonia?rev=fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54#fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54"
+dependencies = [
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+]
+
+[[package]]
 name = "symphonia-format-dsd"
 version = "0.5.5"
 source = "git+https://github.com/M0Rf30/Symphonia?rev=fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54#fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54"
@@ -4591,6 +4603,18 @@ dependencies = [
  "log",
  "symphonia-core",
  "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-format-isomp4"
+version = "0.5.5"
+source = "git+https://github.com/M0Rf30/Symphonia?rev=fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54#fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54"
+dependencies = [
+ "encoding_rs",
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+ "symphonia-utils-xiph",
 ]
 
 [[package]]

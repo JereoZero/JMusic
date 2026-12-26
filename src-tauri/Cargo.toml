@@ -24,7 +24,7 @@ tokio = { version = "1.0", features = ["full"] }
 # 音频处理
 lofty = "0.26"  # 音频元数据解析
 # 使用支持 DSD 的 Symphonia fork（dsd_decoder.rs 通过 kira Decoder trait 接入）
-symphonia = { git = "https://github.com/M0Rf30/Symphonia", rev = "fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54", features = ["flac", "mp3", "wav", "ogg", "vorbis", "dsd", "alac", "aac"] }  # 音频解码（支持 seek、DSD、ALAC）；pin commit 保证可复现构建
+symphonia = { git = "https://github.com/M0Rf30/Symphonia", rev = "fe0f3351ae9ae6238ba94f0517f21b6a0b0e7f54", features = ["flac", "mp3", "wav", "ogg", "vorbis", "dsd", "alac", "aac", "isomp4", "aiff", "caf"] }  # 音频解码（支持 seek、DSD、ALAC、M4A、AIFF、CAF）；pin commit 保证可复现构建
 # kira 音频引擎（cpal 0.18 后端，player.rs 主引擎；解码统一走 DsdDecoder，不用 kira 自带 symphonia）
 kira = { version = "0.12", default-features = false, features = ["cpal"] }
 # 直接使用 cpal 枚举 / 切换输出设备（与 kira 后端同一版本，避免类型不匹配）

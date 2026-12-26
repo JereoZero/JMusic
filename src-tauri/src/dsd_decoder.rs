@@ -299,6 +299,101 @@ fn frames_from_buffer<S: Sample + IntoSample<f32>>(buffer: &AudioBuffer<S>) -> O
 mod tests {
     use super::*;
 
+    fn fixture_path(name: &str) -> String {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/audio")
+            .join(name)
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// 真实小样本回归：能打开、采样率/帧数合理、有非静音 PCM、能 seek 后继续解码。
+    fn assert_fixture_decodes_and_seeks(name: &str, expected_rate: u32) {
+        let path = fixture_path(name);
+        let mut decoder =
+            DsdDecoder::new(&path).unwrap_or_else(|e| panic!("open fixture {name} failed: {e}"));
+        assert_eq!(decoder.sample_rate(), expected_rate, "fixture {name}");
+        assert!(
+            decoder.num_frames() > 0,
+            "fixture {name} has no frame count"
+        );
+
+        let mut decoded_frames = 0usize;
+        let mut peak = 0.0f32;
+        for _ in 0..32 {
+            let frames = decoder
+                .decode()
+                .unwrap_or_else(|e| panic!("decode fixture {name} failed: {e}"));
+            if frames.is_empty() {
+                continue;
+            }
+            for frame in &frames {
+                peak = peak.max(frame.left.abs()).max(frame.right.abs());
+            }
+            decoded_frames += frames.len();
+            if decoded_frames >= 1024 {
+                break;
+            }
+        }
+        assert!(
+            decoded_frames >= 1024,
+            "fixture {name} decoded too few frames: {decoded_frames}"
+        );
+        assert!(
+            peak > 0.001,
+            "fixture {name} decoded silent PCM (peak {peak})"
+        );
+
+        let target = decoder.num_frames() / 2;
+        let actual = decoder
+            .seek(target)
+            .unwrap_or_else(|e| panic!("seek fixture {name} failed: {e}"));
+        assert!(
+            actual <= target,
+            "fixture {name} seek returned {actual} > {target}"
+        );
+
+        let mut frames_after_seek = 0usize;
+        for _ in 0..32 {
+            let frames = decoder
+                .decode()
+                .unwrap_or_else(|e| panic!("decode after seek fixture {name} failed: {e}"));
+            frames_after_seek += frames.len();
+            if frames_after_seek > 0 {
+                break;
+            }
+        }
+        assert!(
+            frames_after_seek > 0,
+            "fixture {name} produced no frames after seek"
+        );
+    }
+
+    #[test]
+    fn symphonia_decodes_m4a_aac_fixture() {
+        assert_fixture_decodes_and_seeks("aac.m4a", 22_050);
+    }
+
+    #[test]
+    fn symphonia_decodes_m4a_alac_fixture() {
+        assert_fixture_decodes_and_seeks("alac.m4a", 22_050);
+    }
+
+    #[test]
+    fn symphonia_decodes_aiff_fixture() {
+        assert_fixture_decodes_and_seeks("pcm.aiff", 22_050);
+    }
+
+    #[test]
+    fn symphonia_decodes_caf_fixture() {
+        assert_fixture_decodes_and_seeks("pcm.caf", 22_050);
+    }
+
+    #[test]
+    fn symphonia_decodes_oga_vorbis_fixture() {
+        assert_fixture_decodes_and_seeks("vorbis.oga", 22_050);
+    }
+
     #[test]
     fn dsd_decoder_error_display() {
         let err = DsdDecoderError::NoAudioTrack;
