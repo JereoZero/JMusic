@@ -1,4 +1,5 @@
 use super::common::ApiResponse;
+use std::collections::HashMap;
 use tauri::AppHandle;
 use tauri::Manager;
 
@@ -122,6 +123,61 @@ pub async fn get_lyrics(
     match lyrics {
         Some(lyrics) => Ok(ApiResponse::ok(Some(lyrics))),
         None => Ok(ApiResponse::ok(None)),
+    }
+}
+
+/// 将当前歌曲的歌词时间轴偏移写入主音乐文件夹资料目录的 `.offset.json` 侧车。
+///
+/// 正值 = 歌词延后显示（与界面 +/- 一致），步进 0.5s、范围 ±5s；0 表示删除侧车。
+#[tauri::command]
+pub async fn set_lyric_offset(
+    db: tauri::State<'_, crate::database::Database>,
+    path: String,
+    offset_ms: i64,
+) -> Result<ApiResponse<()>, String> {
+    let music_folder =
+        match crate::commands::common::validate_path_in_music_folder(&db, &path).await {
+            Ok(folder) => folder,
+            Err(e) => return Ok(ApiResponse::err(e)),
+        };
+    let primary = std::path::PathBuf::from(music_folder);
+    match tokio::task::spawn_blocking(move || {
+        crate::library_data::write_lyric_offset(&primary, &path, offset_ms)
+    })
+    .await
+    {
+        Ok(Ok(())) => Ok(ApiResponse::ok(())),
+        Ok(Err(e)) => Ok(ApiResponse::err(e)),
+        Err(e) => Ok(ApiResponse::err(e.to_string())),
+    }
+}
+
+/// 同步当前曲库的歌词时间轴偏移（资料目录侧车为权威源）。
+///
+/// `allow_import = true` 时，仅在侧车缺失的情况下把旧版本地缓存里的偏移迁移写入侧车；
+/// 之后侧车被外部工具删除时不会被旧本地缓存复活。
+#[tauri::command]
+pub async fn sync_lyric_offsets(
+    db: tauri::State<'_, crate::database::Database>,
+    local_offsets: HashMap<String, i64>,
+    allow_import: bool,
+) -> Result<ApiResponse<HashMap<String, i64>>, String> {
+    let (music_folder, _secondary_targets) =
+        crate::commands::common::get_music_folder_and_targets(&db).await?;
+    let song_paths = db.get_all_song_paths().await.map_err(|e| e.to_string())?;
+    let primary = std::path::PathBuf::from(music_folder);
+    match tokio::task::spawn_blocking(move || {
+        crate::library_data::sync_lyric_offsets_for_paths(
+            &primary,
+            &song_paths,
+            &local_offsets,
+            allow_import,
+        )
+    })
+    .await
+    {
+        Ok(map) => Ok(ApiResponse::ok(map)),
+        Err(e) => Ok(ApiResponse::err(e.to_string())),
     }
 }
 

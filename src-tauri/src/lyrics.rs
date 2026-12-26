@@ -8,7 +8,7 @@ use tracing::debug;
 
 /// 单个歌词源的最大字节数。歌词是纯文本，1MB 已远超正常 .lrc；
 /// 不设上限时，音乐目录里一个异常大的文件会直接吃掉数百 MB 内存。
-const MAX_LYRICS_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_LYRICS_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct LyricSource {
@@ -22,7 +22,7 @@ pub struct LyricSource {
 
 /// 外挂翻译文件候选后缀（按优先级）：`<音频同名>.trans.lrc`、`<音频同名>.zh.lrc` 等。
 /// 支持常见中/英/日/韩语标签，均在同一目录下按与主歌词相同的边界校验加载。
-const TRANSLATION_LRC_SUFFIXES: &[&str] = &[
+pub(crate) const TRANSLATION_LRC_SUFFIXES: &[&str] = &[
     "trans",
     "translation",
     "bilingual",
@@ -148,7 +148,7 @@ pub fn load_lrc_file(
 }
 
 /// 读取并解码单个 .lrc 文件；超大/空文件/读失败返回 None。
-fn load_lrc_content_from_path(lrc_path: &Path) -> Option<String> {
+pub(crate) fn load_lrc_content_from_path(lrc_path: &Path) -> Option<String> {
     if let Ok(meta) = fs::metadata(lrc_path) {
         if meta.len() > MAX_LYRICS_BYTES {
             debug!(
@@ -197,6 +197,69 @@ fn load_translation_lrc_file(
     for suffix in TRANSLATION_LRC_SUFFIXES {
         for ext in ["lrc", "LRC"] {
             let candidate = parent.join(format!("{stem}.{suffix}.{ext}"));
+            let Some(safe_path) = crate::path_validator::resolve_path_in_music_folder(
+                &candidate.to_string_lossy(),
+                music_folder,
+                secondary_targets,
+            ) else {
+                continue;
+            };
+            if let Some(content) = load_lrc_content_from_path(&safe_path) {
+                return Some(content);
+            }
+        }
+    }
+    None
+}
+
+/// 从主音乐文件夹的持久化资料目录加载外挂歌词（最高优先级）。
+///
+/// 路径规则见 [`crate::library_data`]：`JlocalData/lyrics/<相对路径>.lrc`；
+/// 与音频同目录 `.lrc` 一样，每个候选都独立做音乐文件夹边界校验。
+fn load_library_lrc_file(
+    audio_path: &Path,
+    music_folder: &str,
+    secondary_targets: &[PathBuf],
+) -> Option<LyricSource> {
+    let primary = Path::new(music_folder);
+    let library_main =
+        crate::library_data::lyric_path_for_song(primary, &audio_path.to_string_lossy())?;
+    let mut candidates = vec![library_main.clone()];
+    candidates.push(library_main.with_extension("LRC"));
+    for candidate in candidates {
+        let Some(safe_path) = crate::path_validator::resolve_path_in_music_folder(
+            &candidate.to_string_lossy(),
+            music_folder,
+            secondary_targets,
+        ) else {
+            continue;
+        };
+        if let Some(mut lyrics) = load_lrc_from_path(&safe_path) {
+            lyrics.translation =
+                load_library_translation_lrc_file(audio_path, music_folder, secondary_targets)
+                    .or_else(|| {
+                        load_translation_lrc_file(audio_path, music_folder, secondary_targets)
+                    });
+            return Some(lyrics);
+        }
+    }
+    None
+}
+
+/// 从资料目录加载翻译歌词（与主歌词同目录，`<stem>.<suffix>.lrc`）。
+fn load_library_translation_lrc_file(
+    audio_path: &Path,
+    music_folder: &str,
+    secondary_targets: &[PathBuf],
+) -> Option<String> {
+    let primary = Path::new(music_folder);
+    let library_main =
+        crate::library_data::lyric_path_for_song(primary, &audio_path.to_string_lossy())?;
+    let parent = library_main.parent()?;
+    let stem = library_main.file_stem()?.to_str()?;
+    for suffix in TRANSLATION_LRC_SUFFIXES {
+        for ext in ["lrc", "LRC"] {
+            let candidate = parent.join(format!("{}.{}.{}", stem, suffix, ext));
             let Some(safe_path) = crate::path_validator::resolve_path_in_music_folder(
                 &candidate.to_string_lossy(),
                 music_folder,
@@ -261,12 +324,27 @@ pub fn get_lyrics(
     music_folder: &str,
     secondary_targets: &[PathBuf],
 ) -> Option<LyricSource> {
-    if let Some(lrc_lyrics) = load_lrc_file(audio_path, music_folder, secondary_targets) {
+    // 1. 主音乐文件夹资料目录里的外挂歌词库优先（用户 / JfixMusic 可调整，权威源）
+    if let Some(library_lyrics) = load_library_lrc_file(audio_path, music_folder, secondary_targets)
+    {
+        return Some(library_lyrics);
+    }
+
+    // 2. 其次音频同目录 .lrc（翻译仍优先资料目录）
+    if let Some(mut lrc_lyrics) = load_lrc_file(audio_path, music_folder, secondary_targets) {
+        if let Some(translation) =
+            load_library_translation_lrc_file(audio_path, music_folder, secondary_targets)
+        {
+            lrc_lyrics.translation = Some(translation);
+        }
         return Some(lrc_lyrics);
     }
 
+    // 3. 最后回退内嵌歌词（不强制提取到资料目录，只读展示）
     let mut embedded = extract_embedded_lyrics(audio_path)?;
-    embedded.translation = load_translation_lrc_file(audio_path, music_folder, secondary_targets);
+    embedded.translation =
+        load_library_translation_lrc_file(audio_path, music_folder, secondary_targets)
+            .or_else(|| load_translation_lrc_file(audio_path, music_folder, secondary_targets));
     Some(embedded)
 }
 
@@ -450,6 +528,52 @@ mod tests {
         let folder = dir.path().to_string_lossy().to_string();
         let parsed = load_lrc_file(&audio, &folder, &[]).expect("主歌词应能读取");
         assert!(parsed.translation.is_none());
+    }
+
+    #[test]
+    fn test_get_lyrics_prefers_library_over_audio_sidecar_and_translation() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = write_song_files(
+            dir.path(),
+            "song.mp3",
+            "[00:01.00]音频目录歌词",
+            Some(("song.zh.lrc", "[00:01.00]音频目录翻译")),
+        );
+        let folder = dir.path().to_string_lossy().to_string();
+        let library_main =
+            crate::library_data::lyric_path_for_song(dir.path(), &audio.to_string_lossy()).unwrap();
+        let library_translation = crate::library_data::translation_lyric_path_for_song(
+            dir.path(),
+            &audio.to_string_lossy(),
+            "zh",
+        )
+        .unwrap();
+        std::fs::create_dir_all(library_main.parent().unwrap()).unwrap();
+        std::fs::write(&library_main, "[00:05.00]资料库歌词").unwrap();
+        std::fs::write(&library_translation, "[00:05.00]资料库翻译").unwrap();
+
+        let parsed = get_lyrics(&audio, &folder, &[]).expect("应读取资料库歌词");
+        assert_eq!(parsed.source, "external");
+        assert_eq!(parsed.content, "[00:05.00]资料库歌词");
+        assert_eq!(parsed.translation.as_deref(), Some("[00:05.00]资料库翻译"));
+    }
+
+    #[test]
+    fn test_get_lyrics_falls_back_to_audio_sidecar_when_library_missing() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = write_song_files(
+            dir.path(),
+            "song.mp3",
+            "[00:01.00]音频目录歌词",
+            Some(("song.trans.lrc", "[00:01.00]音频目录翻译")),
+        );
+        let folder = dir.path().to_string_lossy().to_string();
+        let parsed = get_lyrics(&audio, &folder, &[]).expect("应回退音频目录歌词");
+        assert_eq!(parsed.content, "[00:01.00]音频目录歌词");
+        assert_eq!(
+            parsed.translation.as_deref(),
+            Some("[00:01.00]音频目录翻译")
+        );
     }
 
     #[cfg(unix)]

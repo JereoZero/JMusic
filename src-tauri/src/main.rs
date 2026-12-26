@@ -18,6 +18,7 @@ mod folder_watch;
 #[cfg(target_os = "macos")]
 mod hover_probe;
 mod library_backup;
+mod library_data;
 mod lyrics;
 #[cfg(target_os = "macos")]
 mod macos_dock;
@@ -357,6 +358,8 @@ fn main() {
             commands::import_dropped_paths,
             // 歌词
             commands::get_lyrics,
+            commands::set_lyric_offset,
+            commands::sync_lyric_offsets,
             // 文件夹选择
             commands::select_folder,
             commands::select_folders,

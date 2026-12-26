@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import api from '../api'
 import { readStorageJSON, writeStorageJSON } from '../utils/storage'
 
 /** 歌词时间偏移：正值 = 歌词延后显示，负值 = 提前显示；步进 0.5 秒，最多 ±5 秒 */
@@ -9,6 +10,45 @@ export const MIN_LYRIC_OFFSET_MS = -5000
 export const MAX_LYRIC_OFFSET_MS = 5000
 /** 单曲偏移表容量上限：超出时淘汰最久未写入的歌曲，避免 localStorage 无上限增长 */
 export const MAX_LYRIC_OFFSET_ENTRIES = 200
+/** 资料目录偏移侧车首次迁移完成标记（之后以侧车为唯一真源） */
+const LIBRARY_OFFSET_SYNC_FLAG_KEY = 'jlocal:lyrics-offset-library-sync-v1'
+
+let libraryOffsetSyncInFlight: Promise<void> | null = null
+
+function hasTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+function isLibraryOffsetSyncDone(): boolean {
+  try {
+    return (
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem(LIBRARY_OFFSET_SYNC_FLAG_KEY) === '1'
+    )
+  } catch {
+    return false
+  }
+}
+
+function markLibraryOffsetSyncDone(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(LIBRARY_OFFSET_SYNC_FLAG_KEY, '1')
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+/** 把单曲偏移写入资料目录侧车（Tauri 环境异步落盘，非 Tauri 测试环境跳过） */
+function persistLyricOffsetToLibrary(path: string, ms: number): void {
+  if (!hasTauriRuntime() || typeof api.setLyricOffset !== 'function') return
+  try {
+    void api.setLyricOffset(path, ms).catch((error) => {
+      console.warn('写入资料目录歌词偏移失败:', error)
+    })
+  } catch (error) {
+    console.warn('写入资料目录歌词偏移失败:', error)
+  }
+}
 
 export function clampLyricOffset(ms: number): number {
   if (!Number.isFinite(ms)) return 0
@@ -78,6 +118,11 @@ export function migrateLyricOffsets(relocations: ReadonlyArray<LyricOffsetReloca
   if (migrated === 0) return 0
   offsets = trimOffsets(next)
   persistOffsets()
+  // 后端重定位时已迁移侧车；这里再写一次确保没有旧侧车的本地偏移也能立即落到资料目录
+  for (const { new_path: newPath } of relocations) {
+    const ms = offsets[newPath]
+    if (ms !== undefined && ms !== 0) persistLyricOffsetToLibrary(newPath, ms)
+  }
   listeners.forEach((listener) => listener())
   return migrated
 }
@@ -117,7 +162,56 @@ export function setLyricOffsetMs(path: string | null | undefined, ms: number): v
   }
   offsets = trimOffsets(next)
   persistOffsets()
+  persistLyricOffsetToLibrary(path, clamped)
   listeners.forEach((listener) => listener())
+}
+
+/**
+ * 与主音乐文件夹资料目录里的歌词偏移侧车同步。
+ *
+ * - 资料目录有侧车 → 以侧车为准覆盖本地缓存（外部工具 JfixMusic / 手动修改会生效）；
+ * - 侧车缺失且为首次迁移 → 把旧 localStorage 偏移补写进侧车；
+ * - 首次迁移完成后以侧车为唯一真源，外部删除侧车不会被旧本地缓存复活。
+ */
+export async function syncLyricOffsetsWithLibrary(
+  songs: ReadonlyArray<{ path: string }>
+): Promise<void> {
+  if (songs.length === 0 || !hasTauriRuntime() || typeof api.syncLyricOffsets !== 'function') {
+    return
+  }
+  if (libraryOffsetSyncInFlight) {
+    await libraryOffsetSyncInFlight
+  }
+  const validPaths = new Set(songs.map((song) => song.path))
+  const allowImport = !isLibraryOffsetSyncDone()
+  const startSnapshot = { ...offsets }
+  const localForCurrent: Record<string, number> = {}
+  for (const [path, ms] of Object.entries(startSnapshot)) {
+    if (validPaths.has(path) && ms !== 0) localForCurrent[path] = ms
+  }
+  libraryOffsetSyncInFlight = (async () => {
+    try {
+      const libraryOffsets = await api.syncLyricOffsets(localForCurrent, allowImport)
+      if (allowImport) markLibraryOffsetSyncDone()
+      const next = { ...offsets }
+      for (const path of validPaths) {
+        // 同步请求期间用户若刚调整过该曲偏移，保留用户最新操作，避免被旧响应覆盖
+        if ((offsets[path] ?? 0) !== (startSnapshot[path] ?? 0)) continue
+        const raw = Number(libraryOffsets[path])
+        const clamped = Number.isFinite(raw) ? clampLyricOffset(raw) : 0
+        if (clamped === 0) delete next[path]
+        else next[path] = clamped
+      }
+      offsets = trimOffsets(next)
+      persistOffsets()
+      listeners.forEach((listener) => listener())
+    } catch (error) {
+      console.warn('同步资料目录歌词偏移失败:', error)
+    } finally {
+      libraryOffsetSyncInFlight = null
+    }
+  })()
+  await libraryOffsetSyncInFlight
 }
 
 export function formatLyricOffset(ms: number): string {

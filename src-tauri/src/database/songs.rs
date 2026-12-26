@@ -159,6 +159,16 @@ impl Database {
         Ok(tokens)
     }
 
+    /// 当前库中每首歌的路径与封面 token（供持久化资料目录同步使用）。
+    pub async fn get_all_song_cover_pairs(
+        &self,
+    ) -> Result<Vec<(String, Option<String>)>, DatabaseError> {
+        let rows = sqlx::query_as::<_, (String, Option<String>)>("SELECT path, cover FROM songs")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows)
+    }
+
     /// 获取喜欢的歌曲路径
     pub async fn get_liked_paths(&self) -> Result<Vec<String>, DatabaseError> {
         let paths = sqlx::query_scalar::<_, String>("SELECT path FROM liked_songs")

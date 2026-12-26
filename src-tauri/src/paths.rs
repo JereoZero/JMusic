@@ -231,7 +231,11 @@ pub async fn resolve_music_folder(
     db: &crate::database::Database,
 ) -> Result<PathBuf, String> {
     match db.get_setting("music_folder").await {
-        Ok(Some(folder)) if !folder.trim().is_empty() => return Ok(PathBuf::from(folder)),
+        Ok(Some(folder)) if !folder.trim().is_empty() => {
+            let path = PathBuf::from(&folder);
+            crate::library_data::set_active_primary_root(&path);
+            return Ok(path);
+        }
         Ok(_) => {}
         Err(e) => return Err(format!("读取 music_folder 设置失败: {}", e)),
     }
@@ -243,6 +247,7 @@ pub async fn resolve_music_folder(
     }
 
     let folder_str = default_folder.to_string_lossy().to_string();
+    crate::library_data::set_active_primary_root(&default_folder);
     if let Err(e) = db.set_setting("music_folder", &folder_str).await {
         tracing::warn!("Failed to persist music_folder setting: {}", e);
     }

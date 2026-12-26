@@ -58,6 +58,11 @@ fn get_covers_dir() -> Result<PathBuf, String> {
     crate::cover_cache_dir::resolve_data_subdir("covers")
 }
 
+/// 供持久化资料目录同步模块复用的缓存目录解析。
+pub(crate) fn cache_dir() -> Result<PathBuf, String> {
+    get_covers_dir()
+}
+
 /// 按曲库歌曲数与磁盘剩余空间计算封面原图预算（纯函数，便于单测）。
 ///
 /// - 曲库规模：每首歌约 384 KB，低于 192 MB 时取下限、高于 1.5 GB 时取上限；
@@ -343,13 +348,13 @@ fn is_valid_png_bytes(bytes: &[u8]) -> bool {
     bytes.len() >= 20 && bytes.starts_with(&PNG_SIGNATURE) && bytes.ends_with(&PNG_IEND)
 }
 
-fn is_valid_cover_bytes(bytes: &[u8]) -> bool {
+pub(crate) fn is_valid_cover_bytes(bytes: &[u8]) -> bool {
     crate::thumbnail::is_valid_jpeg_bytes(bytes) || is_valid_png_bytes(bytes)
 }
 
 /// 新写入的封面统一规范化为 JPEG：PNG 先解码转码成 JPEG（质量 90），
 /// 其余非 PNG 字节（测试桩 / 未知格式）保持原样，交由读取侧校验处理。
-fn normalize_cover_bytes(data: &[u8]) -> Vec<u8> {
+pub(crate) fn normalize_cover_bytes(data: &[u8]) -> Vec<u8> {
     if crate::thumbnail::is_valid_jpeg_bytes(data) || !is_valid_png_bytes(data) {
         return data.to_vec();
     }
@@ -376,10 +381,44 @@ fn normalize_cover_bytes(data: &[u8]) -> Vec<u8> {
 /// 写入前统一把 PNG 转码为 JPEG，避免 `.jpg` 缓存里混入 PNG 触发读取侧校验删除循环。
 pub fn save_cover_for_song(song_path: &str, data: &[u8]) -> Result<String, String> {
     let dir = get_covers_dir()?;
-    save_cover_for_song_in_dir(&dir, song_path, data)
+    let token = save_cover_for_song_in_dir(&dir, song_path, data)?;
+    // 同步一份到主音乐文件夹的持久化资料目录；已存在的资料库封面视为权威，不覆盖。
+    if let Err(e) = write_durable_cover_for_song(song_path, data, false) {
+        debug!("Failed to write durable cover for {}: {}", song_path, e);
+    }
+    Ok(token)
 }
 
-fn save_cover_for_song_in_dir(dir: &Path, song_path: &str, data: &[u8]) -> Result<String, String> {
+/// 写入主音乐文件夹的持久化专辑封面（`JlocalData/album_covers/<相对路径>.jpg`）。
+///
+/// `overwrite = false` 时保留已有资料库文件（用户 / JfixMusic 放入的封面优先）。
+pub(crate) fn write_durable_cover_for_song(
+    song_path: &str,
+    data: &[u8],
+    overwrite: bool,
+) -> Result<bool, String> {
+    let Some(root) = crate::library_data::active_primary_root() else {
+        return Ok(false);
+    };
+    let Some(path) = crate::library_data::album_cover_path_for_song(&root, song_path) else {
+        return Ok(false);
+    };
+    if path.exists() && !overwrite {
+        return Ok(false);
+    }
+    let normalized = normalize_cover_bytes(data);
+    if !is_valid_cover_bytes(&normalized) {
+        return Err("Invalid cover image data".to_string());
+    }
+    crate::library_data::write_bytes_atomic(&path, &normalized)?;
+    Ok(true)
+}
+
+pub(crate) fn save_cover_for_song_in_dir(
+    dir: &Path,
+    song_path: &str,
+    data: &[u8],
+) -> Result<String, String> {
     if data.is_empty() {
         return Err("Empty cover data".to_string());
     }
@@ -420,11 +459,22 @@ pub fn save_cover_from_base64(song_path: &str, cover_base64: &str) -> Result<Str
 }
 
 /// 同目录封面（cover.jpg/folder.jpg）按内容哈希落盘，多个歌曲共享同一文件。
-pub fn save_shared_cover_from_base64(cover_base64: &str) -> Result<String, String> {
+/// 同目录/同专辑共享封面：缓存仍按内容去重，同时为当前歌曲写一份持久化专辑封面。
+pub fn save_shared_cover_from_base64_for_song(
+    song_path: &str,
+    cover_base64: &str,
+) -> Result<String, String> {
     let data = STANDARD
         .decode(cover_base64)
         .map_err(|e| format!("Invalid cover base64: {}", e))?;
-    save_shared_cover(&data)
+    let token = save_shared_cover(&data)?;
+    if let Err(e) = write_durable_cover_for_song(song_path, &data, false) {
+        debug!(
+            "Failed to write durable shared cover for {}: {}",
+            song_path, e
+        );
+    }
+    Ok(token)
 }
 
 /// 读取 DB 中的封面值（只接受 `file:` token）为原始字节。
@@ -436,7 +486,30 @@ pub fn read_cover_bytes(value: &str) -> Option<Vec<u8>> {
     read_cover_bytes_in_dir(value, &dir)
 }
 
-fn read_cover_bytes_in_dir(value: &str, dir: &Path) -> Option<Vec<u8>> {
+/// 按歌曲路径读取封面：优先应用缓存，缺失时回退到持久化资料目录的专辑封面。
+///
+/// 用于已知道歌曲路径的读取链路（缩略图 / 播放器封面 / 批量封面），
+/// 让应用缓存被清理后仍能从 `JlocalData/album_covers/` 恢复显示。
+pub(crate) fn read_cover_bytes_for_song(value: &str, song_path: &str) -> Option<Vec<u8>> {
+    if let Some(bytes) = read_cover_bytes(value) {
+        return Some(bytes);
+    }
+    let root = crate::library_data::active_primary_root()?;
+    let durable_path = crate::library_data::album_cover_path_for_song(&root, song_path)?;
+    let bytes = fs::read(&durable_path).ok()?;
+    if is_valid_cover_bytes(&bytes) {
+        Some(bytes)
+    } else {
+        debug!(
+            "Invalid durable cover file {:?} (len={})",
+            durable_path,
+            bytes.len()
+        );
+        None
+    }
+}
+
+pub(crate) fn read_cover_bytes_in_dir(value: &str, dir: &Path) -> Option<Vec<u8>> {
     let name = value.strip_prefix(COVER_TOKEN_PREFIX)?;
     if !is_safe_filename(name) {
         debug!("Rejected unsafe cover token: {}", name);
