@@ -1,22 +1,24 @@
 /* ================= 通用视觉工具类 ================= */
 
 /* ============================================================
-   底栏控制键（.pb-btn）：比通用 .m3-state 更强的按压反馈
+   底栏控制键（.pb-btn）：悬停平滑放大 / 按压轻微收缩。
+   Windows 端反馈以简洁为主：去掉点击扩散脉冲环，只保留放大反馈。
 
-   为什么单独做一套：.m3-state 的状态层只有 8%~12% 的前景色叠加，
-   在「上一首 / 下一首」这类瞬间完成的操作上几乎看不出变化。
-   这里补三层反馈：
-     1. hover 放大到 1.12 + 状态层加到 12%
-     2. :active 压到 0.86 + 状态层 22%
-     3. 点击瞬间（JS 加 is-flash-a / is-flash-b）向外扩散的主题色脉冲环，
-        快速连点也能看清「确实按下去了」
-   a/b 两套完全相同的关键帧只是为了让连续点击重新触发动画
-   （同名动画在元素上不会重启）。
+   主播放键（.pb-btn-play）沿用独立的 1.045 / 0.96 缩放和轻微回弹，
+   内部播放/暂停图标再单独放大，因此这里把控制器按钮的缩放控制得更轻，
+   并使用不过冲的缓动，避免悬停/点击时出现上下抖动般的弹跳观感。
    ============================================================ */
 .pb-btn {
   position: relative;
   isolation: isolate;
   -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 240ms var(--md-ease-emphasized),
+    color var(--md-dur-short) linear,
+    background-color var(--md-dur-short) linear;
+}
+
+.pb-btn.pb-btn-play {
   transition:
     transform 280ms var(--md-ease-gravity-snap),
     color var(--md-dur-short) linear,
@@ -46,7 +48,7 @@
 }
 
 .pb-btn:hover {
-  transform: scale(1.12);
+  transform: scale(1.1);
 }
 
 .pb-btn:hover::before {
@@ -54,7 +56,7 @@
 }
 
 .pb-btn:active {
-  transform: scale(0.86);
+  transform: scale(0.94);
 }
 
 .pb-btn:active::before {
@@ -70,12 +72,11 @@
   pointer-events: none;
 }
 
-.pb-btn.is-flash-a::after {
-  animation: pb-ring-a var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
-}
-
+/* 底栏按钮不再播放点击扩散脉冲环；保留类名与 hook 调用以免影响现有交互与测试契约。 */
+.pb-btn.is-flash-a::after,
 .pb-btn.is-flash-b::after {
-  animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
+  animation: none;
+  opacity: 0;
 }
 
 /* 主播放键 / 「播放全部」：不做扩散脉冲，反馈由内部播放/暂停图标（居中放大）+ 外层圆钮/长条轻量缩放组成。 */
@@ -129,12 +130,6 @@
   }
 }
 
-.pb-btn-play.is-flash-a::after,
-.pb-btn-play.is-flash-b::after {
-  animation: none;
-  opacity: 0;
-}
-
 .play-icon-hover {
   display: inline-flex;
   align-items: center;
@@ -153,25 +148,70 @@
   transform-origin: center;
 }
 
-.pb-btn-play:hover .play-icon-hover,
+/* 底栏播放键：外圈缩放保持不变，内层图标反馈幅度减半（悬停 1.05 / 按压 1.02 / 点击峰值 1.09）。 */
+.pb-btn-play:hover .play-icon-hover {
+  transform: scale(1.05);
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.28));
+}
+
+.pb-btn-play:active .play-icon-hover {
+  transform: scale(1.02);
+  transition-duration: 90ms;
+}
+
+.pb-btn-play.is-flash-a .play-icon-pop {
+  animation: pb-btn-play-icon-pop-a 520ms var(--md-ease-emphasized);
+}
+
+.pb-btn-play.is-flash-b .play-icon-pop {
+  animation: pb-btn-play-icon-pop-b 520ms var(--md-ease-emphasized);
+}
+
+@keyframes pb-btn-play-icon-pop-a {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.09);
+  }
+  68% {
+    transform: scale(0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes pb-btn-play-icon-pop-b {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.09);
+  }
+  68% {
+    transform: scale(0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 「播放全部」内层图标继续使用原有放大节奏（不属于底栏播放键的一半幅度调整）。 */
 .play-all-pill:hover:not(:disabled) .play-icon-hover {
   transform: scale(1.1);
   filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.28));
 }
 
-.pb-btn-play:active .play-icon-hover,
 .play-all-pill:active:not(:disabled) .play-icon-hover {
   transform: scale(1.04);
   transition-duration: 90ms;
 }
 
-/* 点击瞬间：内层图标在悬停放大基础上再明显弹一下，随后回弹落定 */
-.pb-btn-play.is-flash-a .play-icon-pop,
 .play-all-pill.is-flash-a .play-icon-pop {
   animation: pb-icon-pop-a 520ms var(--md-ease-emphasized);
 }
 
-.pb-btn-play.is-flash-b .play-icon-pop,
 .play-all-pill.is-flash-b .play-icon-pop {
   animation: pb-icon-pop-b 520ms var(--md-ease-emphasized);
 }

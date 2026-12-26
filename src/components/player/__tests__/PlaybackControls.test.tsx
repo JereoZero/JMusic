@@ -27,6 +27,17 @@ describe('PlaybackControls 随机热播', () => {
     expect(baseProps.onCycleMode).toHaveBeenCalledTimes(1)
   })
 
+  it('上一首/下一首使用实心三角与更粗描边，响应悬停放大而非空心细线', () => {
+    render(<PlaybackControls {...baseProps} playMode="list" />)
+    for (const name of ['上一首', '下一首']) {
+      const btn = screen.getByRole('button', { name })
+      const svg = btn.querySelector('svg')
+      expect(svg).not.toBeNull()
+      expect(svg?.getAttribute('fill')).toBe('currentColor')
+      expect(svg?.getAttribute('stroke-width')).toBe('2.4')
+    }
+  })
+
   it('主播放键外阴影由共享 token 提供，不在内联 style 写旧单侧阴影', () => {
     render(<PlaybackControls {...baseProps} playMode="hot" />)
     const play = screen.getByRole('button', { name: '播放' })
