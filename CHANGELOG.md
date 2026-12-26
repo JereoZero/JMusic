@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.10.0 (2026-12-26)
+
+> 1.10 大版本：收口 1.9 依赖升级后的 Tailwind v4 视觉兼容、歌词偏移同步修复与全量验收。本版本仅本地提交与 tag，未构建桌面/Windows、未 push。
+
+### 🎨 Tailwind v4 视觉兼容收口
+- 合并分支 3：`cea4e1f` 恢复歌词组件在 Tailwind v4 下的 v3 视觉兼容（各歌词布局、控制按钮、提示与测试），`88230a0` 修复 JlocalData 歌词偏移同步失败与竞态，保留本地偏移并在失败时重试
+- 完成 29 个文件的 Tailwind v4 类名迁移（`outline-none → outline-hidden`、`backdrop-blur-sm → backdrop-blur-xs` 等），覆盖播放条、歌曲列表、设置页、歌词视图与专辑视图，恢复强制颜色模式焦点轮廓与 v3 模糊尺度
+
+### ✅ 验收与版本
+- 9 号在 `main@21e629c` 完成验收：9 项待验收任务自动化全过（前端 178 文件 / 1578 用例、Rust 430 passed / 2 ignored），分支 3 全量检查 179 文件 / 1585 用例通过；`S7-19` 旧转换产物清理级联删除该路径收藏/历史的口径仍待用户单独确认
+- 合并后轻量校验：`typecheck` / `format:check` / `lint` 通过，歌词与偏移定向测试 3 文件 / 14 用例通过
+- 版本 1.10.0（package.json / package-lock / src/config/index.ts / tauri.conf.json / Cargo.toml / Cargo.lock）；自 v1.9 大版本以来的反馈与已验收任务已归档到 `doubao-work/history/feedback/v1.9/` 与 `history/tasks/v1.9/`；未构建桌面或 Windows，未 push
+
 ## v1.9.0.2 (2026-12-26)
 
 > 1.9 依赖升级后的第二批收口：合并分支 5 的 Tailwind v4 级联层修复与分支 9 的 JlocalData 曲库持久化资料目录。本版本仅本地提交与 tag，未构建桌面/Windows、未 push。

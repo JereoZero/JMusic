@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.9.0** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.10.0** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -333,6 +333,11 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.10.0 (2026-12-26)
+- v1.10 major release: completed the Tailwind v4 visual compatibility pass after the 1.9 dependency upgrade, restoring the v3 look across lyric layouts and migrating component classes to `outline-hidden` / `backdrop-blur-xs`
+- Lyrics and library data: fixed JlocalData lyric-offset sync failures and race conditions, keeping local offsets and retrying on failure; merged branch 3 (`cea4e1f` / `88230a0`)
+- Verification and version: 9 completed full acceptance on `main@21e629c` (frontend 178 files / 1578 tests, Rust 430 passed / 2 ignored) and branch 3 acceptance (179 files / 1585 tests); version bumped to 1.10.0 (Tauri / Cargo 1.10.0); local commit and tag only, no build, not pushed
 
 ### v1.9.0.2 (2026-12-26)
 - Fixed Tailwind v4 cascade layering by moving the global reset into `@layer base`, restoring spacing utilities that were being overridden by the unlayered `*` reset

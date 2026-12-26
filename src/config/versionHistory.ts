@@ -15,6 +15,15 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.10.0',
+    date: '2026-12-26',
+    changes: [
+      '1.10 大版本：完成 1.9 依赖升级后的 Tailwind v4 视觉兼容收口，歌词各布局恢复 v3 观感，组件类名迁移到 outline-hidden / backdrop-blur-xs，恢复强制颜色模式焦点轮廓与模糊尺度',
+      '修复 JlocalData 歌词偏移同步失败与竞态，保留本地偏移并在失败时重试',
+      '版本号升级至 1.10.0（Tauri / Cargo 同步 1.10.0）；9 号全量验收与分支 3 检查通过；仅本地提交与 tag，未构建、未 push',
+    ],
+  },
+  {
     version: 'v1.9.0.2',
     date: '2026-12-26',
     changes: [
