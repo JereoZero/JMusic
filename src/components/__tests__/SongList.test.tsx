@@ -191,7 +191,11 @@ describe('SongList 排序表头', () => {
         playCountSort="count-desc"
       />
     )
-    expect(screen.getByRole('button', { name: /播放次数/ })).toHaveTextContent('↓')
+    const sortedButton = screen.getByRole('button', { name: /播放次数/ })
+    expect(sortedButton).toHaveTextContent('↓')
+    // 方向箭头必须脱离文档流定位在文字右侧，不能把「播放次数」字面重新居中挤动
+    expect(sortedButton.querySelector('span.absolute')).toHaveTextContent('↓')
+    expect(sortedButton.querySelector('span.whitespace-nowrap')).toHaveTextContent('播放次数')
   })
 })
 

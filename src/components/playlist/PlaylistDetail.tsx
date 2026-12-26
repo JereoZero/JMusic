@@ -256,7 +256,7 @@ function PlaylistDetail({
             <ChevronLeft size={22} />
           </button>
         </Tooltip>
-        <span className="eyebrow">歌单</span>
+        <span className="text-[12px] font-medium text-zinc-300">歌单</span>
         <div className="ml-auto flex items-center gap-2 min-w-0">
           <NowPlayingButton onClick={onLocateCurrentClick ?? locateCurrent} />
           {onRefresh && (

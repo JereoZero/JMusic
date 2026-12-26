@@ -176,7 +176,7 @@ function EntityDetail({
             <ChevronLeft size={22} />
           </button>
         </Tooltip>
-        <span className="eyebrow">{eyebrow}</span>
+        <span className="text-[12px] font-medium text-zinc-300">{eyebrow}</span>
         <div className="ml-auto flex items-center gap-2 min-w-0">
           {/* 与其他视图标题栏一致：非紧凑「正在播放」按钮放在搜索框左侧，刷新在搜索框左侧 */}
           <NowPlayingButton onClick={onLocateCurrentClick ?? locateCurrent} />

@@ -98,10 +98,21 @@ export function SongListHeader({
 
       {columnConfig.showPlayCount && (
         <div className="hidden md:flex justify-center">
-          <SortButton onClick={onPlayCountSort} disabled={!onPlayCountSort}>
+          {/* 箭头绝对定位在文字右侧的留白里：排序切换时「播放次数」字面居中不动，
+              不会因为箭头出现把整组按钮重新居中挤偏 */}
+          <SortButton
+            onClick={onPlayCountSort}
+            disabled={!onPlayCountSort}
+            className="relative justify-center"
+          >
             <span className="whitespace-nowrap">播放次数</span>
             {getSortIcon(playCountSort) && (
-              <span className="text-zinc-500">{getSortIcon(playCountSort)}</span>
+              <span
+                className="absolute left-full top-1/2 ml-1 -translate-y-1/2 text-zinc-500"
+                aria-hidden="true"
+              >
+                {getSortIcon(playCountSort)}
+              </span>
             )}
           </SortButton>
         </div>
@@ -153,10 +164,16 @@ export function SongListHeader({
             onClick={onDurationSort}
             disabled={!onDurationSort}
             ariaLabel="按歌曲时长排序"
+            className="relative justify-center"
           >
             <ClockIcon size={14} />
             {getSortIcon(durationSort) && (
-              <span className="text-zinc-500">{getSortIcon(durationSort)}</span>
+              <span
+                className="absolute left-full top-1/2 ml-1 -translate-y-1/2 text-zinc-500"
+                aria-hidden="true"
+              >
+                {getSortIcon(durationSort)}
+              </span>
             )}
           </SortButton>
         </Tooltip>
