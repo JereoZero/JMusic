@@ -1,6 +1,5 @@
 import { Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu'
 import { toast } from 'sonner'
-import api from '../api'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useSongMenuStore } from '../stores/songMenuStore'
@@ -9,7 +8,6 @@ import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import { getLanguage } from '../stores/languageStore'
 import { translateUiText } from '../i18n/translations'
-import { revealInFileManagerLabel } from './platform'
 import { openMiniFallbackMenu, type MiniSongMenuOptions } from './miniContextMenuShared'
 import { anchorFromPoint } from './anchor'
 import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from './songActions'
@@ -145,15 +143,6 @@ export async function showMiniSongMenuNative(
           items: playlistItems,
         })
       )
-    }
-
-    if (song) {
-      const revealLabel = revealInFileManagerLabel()
-      await addItem('reveal-in-folder', nativeLabel(revealLabel), () => {
-        void api.revealSongInFolder(song.path).catch((err) => {
-          toast.error(err instanceof Error ? err.message : '无法打开所在文件夹')
-        })
-      })
     }
 
     if (onMinimize) {

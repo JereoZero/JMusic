@@ -290,6 +290,7 @@ describe('歌曲加入歌单入口', () => {
         x: 10,
         y: 10,
         onBackToMain: vi.fn(),
+        onMinimize: vi.fn(),
         onShowMiniQueue: vi.fn(),
         onToggleMiniLyrics,
         miniLyricsOpen: true,
@@ -299,9 +300,8 @@ describe('歌曲加入歌单入口', () => {
     expect(screen.getByRole('menu', { name: 'mini 播放器操作' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /隐藏|恢复/ })).toBeNull()
     const menuItems = screen.getAllByRole('menuitem').map((el) => el.textContent)
-    expect(menuItems[0]).toBe('关闭歌词')
-    expect(menuItems[1]).toBe('显示播放列表')
-    expect(menuItems[menuItems.length - 1]).toBe('返回主界面')
+    expect(menuItems).toEqual(['关闭歌词', '显示播放列表', '加入歌单', '最小化', '返回主界面'])
+    expect(screen.queryByRole('menuitem', { name: /在访达中显示|在资源管理器中显示/ })).toBeNull()
     expect(screen.getAllByRole('separator').length).toBeGreaterThan(0)
     const toggle = screen.getByRole('menuitem', { name: '关闭歌词' })
     fireEvent.click(toggle)

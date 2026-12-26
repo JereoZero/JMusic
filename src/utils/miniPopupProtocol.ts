@@ -21,7 +21,7 @@ export interface MiniPopupMenuOptions {
   y: number
   /** 「返回主界面」动作（mini 模式下退出回正常主界面） */
   onBackToMain?: () => void
-  /** Windows 标题栏隐藏后提供的「最小化」动作 */
+  /** mini 窗口提供的「最小化」动作（Windows / macOS） */
   onMinimize?: () => void
 }
 
@@ -51,7 +51,6 @@ export interface MiniPopupPayload {
 export type MiniPopupAction =
   | { type: 'toggle-lyrics' }
   | { type: 'toggle-queue' }
-  | { type: 'reveal' }
   | { type: 'minimize' }
   | { type: 'back-to-main' }
   | { type: 'add-liked'; path: string }

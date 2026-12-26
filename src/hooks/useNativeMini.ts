@@ -316,6 +316,13 @@ export function useNativeMiniBridge({
             x,
             y,
             onBackToMain: () => onExitRef.current(),
+            onMinimize: () => {
+              void invokeRaw<boolean>('native_mini_minimize')
+                .then((ok) => {
+                  if (!ok) throw new Error('原生 Mini 最小化未返回成功')
+                })
+                .catch((err) => reportActionFailure('minimize', err))
+            },
             // 主窗口处于隐藏状态：新建歌单先写入对话框状态再返回主界面，避免表单开在隐藏窗口里
             ...(currentSongNow
               ? {

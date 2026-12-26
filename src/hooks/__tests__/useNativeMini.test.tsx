@@ -184,7 +184,7 @@ describe('useNativeMiniCapability', () => {
       loaded: true,
       available: true,
       error: null,
-      abiVersion: 2,
+      abiVersion: 4,
     })
     const { result } = renderHook(() => useNativeMiniCapability())
     await waitFor(() => expect(result.current.checked).toBe(true))
@@ -299,10 +299,16 @@ describe('useNativeMiniBridge', () => {
     act(() => handler({ payload: { action: 'exit' } }))
     expect(onExit).toHaveBeenCalledTimes(1)
 
-    // 原生 Mini 隐藏主窗口时「新建歌单…」先写入表单状态再退出回主界面
+    // macOS 原生 Mini 的「最小化」必须操作 SwiftUI 面板，而不是被隐藏的主窗口
     const menuOptions = mocks.showMiniSongMenu.mock.calls[0]?.[1] as {
       onCreatePlaylist?: () => void
+      onMinimize?: () => void
     }
+    expect(typeof menuOptions.onMinimize).toBe('function')
+    act(() => menuOptions.onMinimize?.())
+    expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_minimize')
+
+    // 原生 Mini 隐藏主窗口时「新建歌单…」先写入表单状态再退出回主界面
     act(() => menuOptions.onCreatePlaylist?.())
     expect(mocks.openAddSongsDialog).toHaveBeenCalledWith(
       ['/music/demo.flac'],

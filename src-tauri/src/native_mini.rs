@@ -55,6 +55,10 @@ mod platform {
     pub fn present_sync() -> bool {
         false
     }
+
+    pub async fn minimize(_app: AppHandle) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -70,7 +74,7 @@ mod platform {
     type HideFn = unsafe extern "C" fn() -> c_int;
     type ProgressFn = unsafe extern "C" fn(f64, f64) -> c_int;
 
-    const ABI_VERSION: i32 = 3;
+    const ABI_VERSION: i32 = 4;
 
     struct LoadedLib {
         _handle: usize,
@@ -80,6 +84,7 @@ mod platform {
         progress: ProgressFn,
         hide: HideFn,
         present: HideFn,
+        minimize: HideFn,
     }
 
     // dlopen 句柄与 C 函数指针只在主线程调用；静态共享是安全的。
@@ -199,6 +204,8 @@ mod platform {
                 unsafe { load_symbol(handle, b"jlocal_native_mini_progress\0")? };
             let hide: HideFn = unsafe { load_symbol(handle, b"jlocal_native_mini_hide\0")? };
             let present: HideFn = unsafe { load_symbol(handle, b"jlocal_native_mini_present\0")? };
+            let minimize: HideFn =
+                unsafe { load_symbol(handle, b"jlocal_native_mini_minimize\0")? };
             let init_rc = unsafe { init(Some(action_callback)) };
             if init_rc != 1 {
                 return Err(format!("原生 Mini 初始化失败（返回 {init_rc}）"));
@@ -211,6 +218,7 @@ mod platform {
                 progress,
                 hide,
                 present,
+                minimize,
             })
         };
 
@@ -344,9 +352,25 @@ mod platform {
         })
         .await
     }
+
+    /// 原生 Mini 右键「最小化」：在 Swift 侧最小化面板（失败时退化为隐藏面板）
+    pub async fn minimize(app: AppHandle) -> Result<bool, String> {
+        if !matches!(LIB.get(), Some(Ok(_))) {
+            return Ok(false);
+        }
+        run_on_main_with_lib(app, |lib| {
+            let rc = unsafe { (lib.minimize)() };
+            if rc == 1 {
+                Ok(true)
+            } else {
+                Err(format!("SwiftUI Mini 最小化失败（返回 {rc}）"))
+            }
+        })
+        .await
+    }
 }
 
-pub use platform::{hide, init, present_sync, progress, show, status, update};
+pub use platform::{hide, init, minimize, present_sync, progress, show, status, update};
 
 fn snapshot_summary(snapshot: &serde_json::Value) -> String {
     let field = |key: &str| {
@@ -450,6 +474,17 @@ pub async fn native_mini_hide(app: AppHandle) -> Result<bool, String> {
         }
         Ok(false) => {}
         Err(err) => tracing::warn!("native_mini hide 失败: {err}"),
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn native_mini_minimize(app: AppHandle) -> Result<bool, String> {
+    let result = minimize(app).await;
+    match &result {
+        Ok(true) => tracing::info!("native_mini minimize"),
+        Ok(false) => {}
+        Err(err) => tracing::warn!("native_mini minimize 失败: {err}"),
     }
     result
 }

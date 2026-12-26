@@ -25,12 +25,10 @@ const platformMock = vi.hoisted(() => {
     isMacOS: boolean
     isWindows: boolean
     isLinux: boolean
-    revealInFileManagerLabel: () => string
   } = {
     isMacOS: true,
     isWindows: false,
     isLinux: false,
-    revealInFileManagerLabel: () => (mock.isMacOS ? '在访达中显示' : '在资源管理器中显示'),
   }
   return mock
 })
@@ -101,7 +99,7 @@ describe('showMiniSongMenu', () => {
     }))
   })
 
-  it('macOS 原生菜单顺序：显示歌词 / 播放列表 / 分割线 / 加入歌单 / 显示所在文件夹 / 最小化 / 返回主界面', async () => {
+  it('macOS 原生菜单顺序：显示歌词 / 播放列表 / 分割线 / 加入歌单 / 最小化 / 返回主界面，不再出现显示所在文件夹', async () => {
     const onMinimize = vi.fn()
     const onBackToMain = vi.fn()
 
@@ -114,12 +112,8 @@ describe('showMiniSongMenu', () => {
     expect(items[1]?.id).toBe('show-mini-queue')
     expect(items[1]?.text).toBe('显示播放列表')
     expect(items[2]?.item).toBe('Separator')
-    expect(visibleTexts(items.slice(3))).toEqual([
-      '加入歌单',
-      '在访达中显示',
-      '最小化',
-      '返回主界面',
-    ])
+    expect(visibleTexts(items.slice(3))).toEqual(['加入歌单', '最小化', '返回主界面'])
+    expect(items.some((item) => item.id === 'reveal-in-folder')).toBe(false)
     expect(items[items.length - 1]?.id).toBe('back-to-main')
     expect(popupMock).toHaveBeenCalledWith()
     expect(popupMock.mock.calls[0]).toEqual([])
@@ -143,20 +137,14 @@ describe('showMiniSongMenu', () => {
     expect(useMiniLyricsStore.getState().open).toBe(false)
   })
 
-  it('macOS 菜单保持分割线上 2 项、线下 3 项：显示歌词置顶、返回主界面置底', async () => {
+  it('macOS 菜单保持分割线上 2 项，线下为加入歌单 / 返回主界面（无最小化回调时）', async () => {
     platformMock.isMacOS = true
     platformMock.isWindows = false
     await showMiniSongMenu(SONG, { x: 0, y: 0, onBackToMain: vi.fn() })
 
     const items = lastMenuItems()
     expect(items[2]?.item).toBe('Separator')
-    expect(visibleTexts(items)).toEqual([
-      '显示歌词',
-      '显示播放列表',
-      '加入歌单',
-      '在访达中显示',
-      '返回主界面',
-    ])
+    expect(visibleTexts(items)).toEqual(['显示歌词', '显示播放列表', '加入歌单', '返回主界面'])
     expect(items[items.length - 1]?.id).toBe('back-to-main')
   })
 
