@@ -36,7 +36,7 @@ export default function LyricsCoverHoverBadge({
       <span
         className={
           badgeClassName ??
-          'flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white shadow-lg backdrop-blur-md'
+          'flex h-14 w-14 items-center justify-center rounded-full border text-white shadow-lg backdrop-blur-md'
         }
       >
         {isPaused ? (

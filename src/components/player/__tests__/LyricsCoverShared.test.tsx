@@ -184,12 +184,7 @@ describe('Classic / Windows / Normal 大封面复用共享组件与样式回归�
     const badge = coverBtn.querySelector('[data-lyrics-cover-badge]') as HTMLElement
     expect(badge).toHaveAttribute('data-lyrics-cover-badge', 'pause')
     expect(badge).toHaveClass('bg-black/25', 'group-hover:opacity-100')
-    expect(badge.querySelector('span')).toHaveClass(
-      'h-14',
-      'w-14',
-      'border-white/15',
-      'backdrop-blur-md'
-    )
+    expect(badge.querySelector('span')).toHaveClass('h-14', 'w-14', 'backdrop-blur-md')
     expect(badge.querySelector('svg')).toHaveAttribute('width', '24')
     fireEvent.click(coverBtn)
     expect(onCoverClick).toHaveBeenCalledTimes(1)

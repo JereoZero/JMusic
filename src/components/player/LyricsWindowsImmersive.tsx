@@ -282,11 +282,11 @@ export default function LyricsWindowsImmersive({
                   boxShadow: `0 0 12px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
                 }}
               />
-              <span className="whitespace-nowrap text-[11px] font-black tracking-[0.14em] text-white/88">
+              <span className="whitespace-nowrap text-[11px] font-black tracking-[0.14em]">
                 沉浸歌词
               </span>
-              <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0 bg-white/18" />
-              <span className="truncate text-xs text-white/62">{title}</span>
+              <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0" />
+              <span className="truncate text-xs">{title}</span>
             </div>
             <div className="flex flex-shrink-0 items-center gap-2.5">
               {styleSwitcher}
@@ -438,7 +438,7 @@ export default function LyricsWindowsImmersive({
                 {title}
               </h2>
 
-              <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[12.5px] font-medium text-white/72">
+              <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[12.5px] font-medium">
                 {artistNames.length > 0 ? (
                   artistNames.map((name, index) => (
                     <span
@@ -468,9 +468,9 @@ export default function LyricsWindowsImmersive({
               </div>
 
               <div className="mt-2 flex min-w-0 items-center gap-2">
-                <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.18] bg-white/[0.035] px-3 text-[11px] text-white/62">
-                  <span className="flex-shrink-0 tracking-[0.14em] text-white/58">专辑</span>
-                  <span aria-hidden="true" className="h-3 w-px flex-shrink-0 bg-white/18" />
+                <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.18] bg-white/[0.035] px-3 text-[11px]">
+                  <span className="flex-shrink-0 tracking-[0.14em]">专辑</span>
+                  <span aria-hidden="true" className="h-3 w-px flex-shrink-0" />
                   {albumRaw ? (
                     <button
                       type="button"
@@ -509,12 +509,10 @@ export default function LyricsWindowsImmersive({
                     />
                   ))}
                 </span>
-                <span className="text-[10px] font-bold tracking-[0.18em] text-white/55">
+                <span className="text-[10px] font-bold tracking-[0.18em]">
                   {isPlaying ? '播放中' : '已暂停'}
                 </span>
-                <span aria-hidden="true" className="text-white/22">
-                  ·
-                </span>
+                <span aria-hidden="true">·</span>
                 <span className="text-[10px] tabular-nums tracking-[0.08em] text-white/60">
                   {formatDuration(duration)}
                 </span>

@@ -150,7 +150,7 @@ export default function LyricsNormalLayout({
               <LyricsCoverHoverBadge
                 isPaused={isPaused}
                 iconSize={22}
-                badgeClassName="w-12 h-12 rounded-full bg-black/45 backdrop-blur-xs flex items-center justify-center text-white shadow-lg"
+                badgeClassName="w-12 h-12 rounded-full backdrop-blur-xs flex items-center justify-center text-white shadow-lg"
               />
             </button>
 

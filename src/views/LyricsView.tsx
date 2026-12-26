@@ -370,8 +370,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       'hit-expand-y [--hit-expand:6px] w-8 h-8 flex items-center justify-center transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none',
       isWild
         ? // 样式4：与平面海报一致的方块反馈，悬停 / 按下不再出现圆形底色
-          'rounded-none hover:bg-white/15 hover:text-white focus-visible:bg-white/15 active:bg-white/25 active:scale-95'
-        : 'rounded-full hover:bg-white/15 hover:text-white active:scale-90'
+          'rounded-none hover:text-white active:bg-white/25 active:scale-95'
+        : 'rounded-full hover:text-white active:scale-90'
     )
     return (
       <div
@@ -379,11 +379,11 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         className={cn(
           'relative flex items-center transition-colors duration-300',
           (variant === 'classic' || variant === 'flat') &&
-            'gap-0.5 rounded-full border border-white/20 p-1 text-white/85',
+            'gap-0.5 rounded-full border border-white/20 p-1',
           variant === 'classic' && 'lg-glass',
-          variant === 'flat' && 'border-white/15 bg-black/20 text-white/85',
+          variant === 'flat' && 'bg-black/20',
           // 样式4：彻底去掉字号控件外圈亮框与内边距，只保留裸图标按钮
-          isWild && 'gap-1 p-0 text-white/85',
+          isWild && 'gap-1 p-0',
           variant === 'normal' &&
             'gap-0.5 rounded-full border border-white/10 bg-black/25 p-1 text-zinc-300'
         )}
@@ -438,10 +438,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={handleExitImmersive}
             aria-label="退出全屏歌词"
             className={cn(
-              'flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-white/85 transition-[background-color,border-color,transform] duration-150 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+              'flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-[background-color,border-color,transform] duration-150 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
               flat
-                ? 'border border-white/15 bg-black/20 hover:bg-white/12 hover:text-white'
-                : 'lg-glass border border-white/20 hover:bg-white/12 hover:text-white'
+                ? 'border bg-black/20 hover:text-white'
+                : 'lg-glass border border-white/20 hover:text-white'
             )}
           >
             <Minimize2 size={14} />

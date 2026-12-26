@@ -91,7 +91,7 @@ export default function LyricsFontMenu({
             返回主界面
           </button>
           <div className="mt-1.5 px-1">
-            <span className="text-[11px] font-medium text-white/65">切换歌词样式（开发中）</span>
+            <span className="text-[11px] font-medium">切换歌词样式（开发中）</span>
             <div
               role="group"
               aria-label="切换歌词样式"
@@ -116,7 +116,7 @@ export default function LyricsFontMenu({
                         'm3-state gravity-press-soft flex h-7 w-7 items-center justify-center whitespace-nowrap rounded-full p-0 text-[11px] font-semibold transition-colors duration-150',
                         active
                           ? 'text-white'
-                          : 'bg-white/[0.06] text-white/68 hover:bg-white/[0.12] hover:text-white'
+                          : 'bg-white/[0.06] hover:bg-white/[0.12] hover:text-white'
                       )}
                       style={
                         active
@@ -151,7 +151,7 @@ export default function LyricsFontMenu({
         </>
       )}
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-white/78">歌词字号</span>
+        <span className="text-[11px] font-semibold">歌词字号</span>
         <div className="flex flex-shrink-0 items-center gap-1.5">
           <span className="w-7 text-right text-[11px] text-white/60 tabular-nums">
             {lyricFontSize}px
@@ -204,7 +204,7 @@ export default function LyricsFontMenu({
 
       <div className="my-1.5 h-px bg-white/10" />
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-white/78">歌词偏移</span>
+        <span className="text-[11px] font-semibold">歌词偏移</span>
         <span className="w-[38px] text-right text-[11px] text-white/60 tabular-nums">
           {formatLyricOffset(lyricOffsetMs)}
         </span>
@@ -227,7 +227,7 @@ export default function LyricsFontMenu({
           onClick={() => changeLyricOffsetMs(songPath, 0)}
           disabled={lyricOffsetMs === 0}
           aria-label="归零"
-          className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft h-7 flex-shrink-0 rounded-full bg-white/[0.10] px-2 text-[10.5px] text-white/65 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+          className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft h-7 flex-shrink-0 rounded-full bg-white/[0.10] px-2 text-[10.5px] hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
         >
           归零
         </button>

@@ -177,11 +177,11 @@ export default function LyricsClassicImmersive({
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/40 via-black/8 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/40 to-transparent"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-black/52 via-black/12 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t to-transparent"
       />
 
       {/* 4. 专辑色双层呼吸光晕：左下 + 右上错峰，只动 opacity / transform */}
@@ -289,10 +289,10 @@ export default function LyricsClassicImmersive({
               }}
             />
           </span>
-          <span className="whitespace-nowrap text-[10px] font-semibold tracking-[0.26em] text-white/72">
+          <span className="whitespace-nowrap text-[10px] font-semibold tracking-[0.26em]">
             LIQUID LYRICS
           </span>
-          <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0 bg-white/15" />
+          <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0" />
           <span className="max-w-[28vw] truncate text-xs font-medium text-white/75">{title}</span>
         </div>
       </div>
@@ -430,7 +430,7 @@ export default function LyricsClassicImmersive({
             >
               {title}
             </h2>
-            <div className="mt-2 flex min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[13.5px] text-white/72">
+            <div className="mt-2 flex min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[13.5px]">
               {artistNames.length > 0 ? (
                 artistNames.map((name, index) => (
                   <span key={`${name}-${index}`} className="inline-flex min-w-0 items-center gap-1">
@@ -457,9 +457,9 @@ export default function LyricsClassicImmersive({
             </div>
 
             <div className="mt-2.5 flex justify-center">
-              <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.2] bg-white/[0.055] px-3 text-[11px] text-white/65">
-                <span className="flex-shrink-0 tracking-[0.14em] text-white/58">专辑</span>
-                <span aria-hidden="true" className="h-3 w-px flex-shrink-0 bg-white/15" />
+              <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.2] bg-white/[0.055] px-3 text-[11px]">
+                <span className="flex-shrink-0 tracking-[0.14em]">专辑</span>
+                <span aria-hidden="true" className="h-3 w-px flex-shrink-0" />
                 {albumRaw ? (
                   <button
                     type="button"
@@ -498,13 +498,13 @@ export default function LyricsClassicImmersive({
                   />
                 ))}
               </span>
-              <span className="text-[10px] font-semibold tracking-[0.24em] text-white/55">
+              <span className="text-[10px] font-semibold tracking-[0.24em]">
                 {isPlaying ? 'PLAYING' : 'PAUSED'}
               </span>
               <span aria-hidden="true" className="text-white/20">
                 ·
               </span>
-              <span className="text-[10px] tabular-nums tracking-[0.18em] text-white/58">
+              <span className="text-[10px] tabular-nums tracking-[0.18em]">
                 {formatDuration(duration)}
               </span>
             </div>
@@ -525,11 +525,11 @@ export default function LyricsClassicImmersive({
         >
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-white/16 to-transparent"
+            className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent to-transparent"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent via-white/8 to-transparent"
+            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent to-transparent"
           />
           <LyricsDockControls
             variant="classic"

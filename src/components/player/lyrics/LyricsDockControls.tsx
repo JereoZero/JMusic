@@ -64,7 +64,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
     prevNext: {
       sizeClass: 'h-8 w-8',
       radiusClass: 'rounded-full',
-      textClass: 'text-white/85',
+      textClass: '',
       hoverClass: 'hover:bg-white/20 hover:text-white active:bg-white/25',
       hitExpandClass: 'hit-expand [--hit-expand:2px]',
       iconSize: 17,
@@ -72,7 +72,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
     play: {
       sizeClass: 'h-9 w-9',
       radiusClass: 'rounded-full',
-      borderClass: 'border border-white/35',
+      borderClass: 'border',
       bgClass: '',
       color: null,
       iconSize: 17,
@@ -99,7 +99,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
     prevNext: {
       sizeClass: 'h-8 w-8',
       radiusClass: 'rounded-full',
-      textClass: 'text-white/85',
+      textClass: '',
       hoverClass: 'hover:bg-white/20 hover:text-white active:bg-white/25',
       hitExpandClass: 'hit-expand [--hit-expand:2px]',
       iconSize: 16,
@@ -107,7 +107,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
     play: {
       sizeClass: 'h-9 w-9',
       radiusClass: 'rounded-full',
-      borderClass: 'border border-white/35',
+      borderClass: 'border',
       bgClass: '',
       color: '#ffffff',
       iconSize: 16,
@@ -117,7 +117,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
       glow: true,
       solidBg: true,
     },
-    dividerClass: 'h-6 w-px flex-shrink-0 bg-white/15',
+    dividerClass: 'h-6 w-px flex-shrink-0',
     dividerAfterExit: false,
   },
   flat: {
@@ -152,7 +152,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
       glow: false,
       solidBg: true,
     },
-    dividerClass: 'mx-0.5 h-6 w-px flex-shrink-0 bg-white/12',
+    dividerClass: 'mx-0.5 h-6 w-px flex-shrink-0',
     dividerAfterExit: false,
   },
   wild: {
@@ -169,7 +169,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
       sizeClass: 'h-11 w-11',
       radiusClass: '',
       textClass: 'text-white/75',
-      hoverClass: 'hover:bg-white/12 hover:text-white active:bg-white/20',
+      hoverClass: 'hover:text-white active:bg-white/20',
       hitExpandClass: '',
       iconSize: 24,
     },
