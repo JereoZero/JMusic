@@ -8,7 +8,10 @@ use tracing::{info, warn};
 
 use crate::database::Database;
 
-use super::cache::{batch_cache_profile_key, find_existing_output, run_um, source_cache_dir_name};
+use super::cache::{
+    batch_cache_profile_key, find_trusted_cached_output, run_um, source_cache_dir_name,
+    write_cache_manifest, CacheManifest, MANIFEST_KIND_BATCH_FFMPEG, MANIFEST_KIND_BATCH_UM,
+};
 use super::gc::cleanup_orphan_converted_outputs;
 use super::process::{command_error, run_command_with_timeout, truncate_error, PROCESS_TIMEOUT};
 use super::tool::{
@@ -83,6 +86,10 @@ where
         .ok_or_else(|| format!("未找到 {}，请在设置中选择可执行文件", tool_name))?;
     let profile_key =
         batch_cache_profile_key(kind, &tool).map_err(|e| format!("计算转换缓存指纹失败: {}", e))?;
+    let manifest_kind = match kind {
+        ConvertKind::Encrypted => MANIFEST_KIND_BATCH_UM,
+        ConvertKind::Unsupported => MANIFEST_KIND_BATCH_FFMPEG,
+    };
     let expected_extension = match kind {
         ConvertKind::Encrypted => None,
         ConvertKind::Unsupported => Some("flac"),
@@ -175,9 +182,17 @@ where
             .and_then(|name| name.to_str())
             .unwrap_or("audio");
 
-        if find_existing_output(&source_dir, stem, expected_extension)
-            .await
-            .is_some()
+        if find_trusted_cached_output(
+            &source_dir,
+            stem,
+            expected_extension,
+            manifest_kind,
+            &profile_key,
+            input,
+            &meta,
+        )
+        .await
+        .is_some()
         {
             summary.skipped += 1;
             report(index + 1, &display, "done", None);
@@ -185,10 +200,31 @@ where
         }
 
         let result = match kind {
-            ConvertKind::Encrypted => run_um(&tool, input, &source_dir, stem).await,
+            ConvertKind::Encrypted => match run_um(&tool, input, &source_dir, stem).await {
+                Ok(outputs) => {
+                    let manifest =
+                        CacheManifest::new(manifest_kind, input, &meta, &profile_key, &outputs);
+                    write_cache_manifest(&source_dir, &manifest).await;
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            },
             ConvertKind::Unsupported => {
                 let output = source_dir.join(format!("{}.flac", stem));
-                run_ffmpeg(&tool, input, &output).await
+                match run_ffmpeg(&tool, input, &output).await {
+                    Ok(()) => {
+                        let manifest = CacheManifest::new(
+                            manifest_kind,
+                            input,
+                            &meta,
+                            &profile_key,
+                            std::slice::from_ref(&output),
+                        );
+                        write_cache_manifest(&source_dir, &manifest).await;
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
             }
         };
 

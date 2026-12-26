@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use md5::compute as md5_compute;
+use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use walkdir::WalkDir;
 
@@ -137,7 +138,96 @@ impl Write for CancellableWriter<'_> {
 }
 
 /// 缓存布局/产物约定版本；输出规则变化时递增，使旧目录自然成为孤儿。
-const CACHE_SCHEMA_VERSION: &str = "v1";
+pub(super) const CACHE_SCHEMA_VERSION: &str = "v1";
+
+/// 身份目录内的隐藏元数据文件：记录源路径、profile 与实际产物名。
+/// 点文件会被音乐扫描器跳过，GC 只把它当作目录元数据处理。
+pub(super) const CACHE_MANIFEST_FILE: &str = ".jlocal-cache.json";
+pub(super) const MANIFEST_KIND_BATCH_UM: &str = "batch-um";
+pub(super) const MANIFEST_KIND_BATCH_FFMPEG: &str = "batch-ffmpeg-flac";
+pub(super) const MANIFEST_KIND_PLAYBACK_NCM: &str = "playback-ncm";
+pub(super) const MANIFEST_KIND_PLAYBACK_UM: &str = "playback-um";
+
+/// 缓存身份目录元数据。
+///
+/// 目录名本身已经包含源身份 + profile 的哈希；manifest 额外记录实际产物名与
+/// 源身份，用于：
+/// 1. 精确校验缓存命中（旧目录里混入其它格式文件不会被当成有效产物）；
+/// 2. 工具暂时不可用时回退查找同一源的已有播放缓存；
+/// 3. GC 识别「同一源已由当前 profile 重新产出」的旧 profile 目录，
+///    即便旧产物已入库也允许替换清理。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(super) struct CacheManifest {
+    pub(super) schema_version: String,
+    pub(super) kind: String,
+    pub(super) source_path: String,
+    pub(super) source_identity: String,
+    pub(super) profile_key: String,
+    pub(super) outputs: Vec<String>,
+}
+
+impl CacheManifest {
+    pub(super) fn new(
+        kind: &str,
+        input: &Path,
+        meta: &std::fs::Metadata,
+        profile_key: &str,
+        outputs: &[PathBuf],
+    ) -> Self {
+        let mut output_names: Vec<String> = outputs
+            .iter()
+            .filter_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().to_string())
+            .filter(|name| !name.is_empty())
+            .collect();
+        output_names.sort();
+        output_names.dedup();
+        Self {
+            schema_version: CACHE_SCHEMA_VERSION.to_string(),
+            kind: kind.to_string(),
+            source_path: input.to_string_lossy().to_string(),
+            source_identity: source_identity(input, meta),
+            profile_key: profile_key.to_string(),
+            outputs: output_names,
+        }
+    }
+
+    pub(super) fn matches(
+        &self,
+        kind: &str,
+        input: &Path,
+        meta: &std::fs::Metadata,
+        profile_key: &str,
+    ) -> bool {
+        self.schema_version == CACHE_SCHEMA_VERSION
+            && self.kind == kind
+            && self.profile_key == profile_key
+            && self.source_path == input.to_string_lossy()
+            && self.source_identity == source_identity(input, meta)
+    }
+}
+
+pub(super) fn read_cache_manifest(dir: &Path) -> Option<CacheManifest> {
+    let raw = std::fs::read(dir.join(CACHE_MANIFEST_FILE)).ok()?;
+    let manifest: CacheManifest = serde_json::from_slice(&raw).ok()?;
+    if manifest.schema_version != CACHE_SCHEMA_VERSION {
+        return None;
+    }
+    Some(manifest)
+}
+
+pub(super) async fn write_cache_manifest(dir: &Path, manifest: &CacheManifest) {
+    let bytes = match serde_json::to_vec(manifest) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            warn!("Failed to serialize cache manifest {:?}: {}", dir, e);
+            return;
+        }
+    };
+    if let Err(e) = tokio::fs::write(dir.join(CACHE_MANIFEST_FILE), bytes).await {
+        warn!("Failed to write cache manifest {:?}: {}", dir, e);
+    }
+}
 
 fn modified_ms(meta: &std::fs::Metadata) -> u128 {
     meta.modified()
@@ -297,30 +387,47 @@ async fn prepare_playback_path_inner(
     let metadata = tokio::fs::metadata(input)
         .await
         .map_err(|_| UNSUPPORTED_PLAYBACK_ERROR.to_string())?;
+    let stem = input
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or("audio");
     let ncm = is_ncm_path(input);
-    let um_tool = if ncm {
-        None
+
+    let (manifest_kind, profile_key, um_tool) = if ncm {
+        (MANIFEST_KIND_PLAYBACK_NCM, ncm_playback_profile_key(), None)
     } else {
-        Some(
-            resolve_tool_from_db(db, ConvertKind::Encrypted)
-                .await?
-                .ok_or_else(|| UNSUPPORTED_PLAYBACK_ERROR.to_string())?,
-        )
-    };
-    let profile_key = if ncm {
-        ncm_playback_profile_key()
-    } else {
-        let Some(tool) = um_tool.as_deref() else {
-            return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
-        };
-        um_playback_profile_key(tool).map_err(|e| {
-            warn!(
-                "Failed to fingerprint um tool for playback {}: {}",
-                display_file_name(input),
-                truncate_error(&e)
-            );
-            UNSUPPORTED_PLAYBACK_ERROR.to_string()
-        })?
+        let resolved = resolve_tool_from_db(db, ConvertKind::Encrypted).await?;
+        let resolved_profile =
+            resolved
+                .as_deref()
+                .and_then(|tool| match um_playback_profile_key(tool) {
+                    Ok(profile) => Some(profile),
+                    Err(e) => {
+                        warn!(
+                            "Failed to fingerprint um tool for playback {}: {}",
+                            display_file_name(input),
+                            truncate_error(&e)
+                        );
+                        None
+                    }
+                });
+        match resolved_profile {
+            Some(profile) => (MANIFEST_KIND_PLAYBACK_UM, profile, resolved),
+            None => {
+                // 工具暂时缺失/不可执行时，不直接判失败：优先复用同一源已解密的
+                // 播放缓存（旧版本行为）；没有可用缓存才报不支持。
+                if let Some(cached) =
+                    find_playback_cache_fallback(cache_root, input, &metadata, stem).await
+                {
+                    info!(
+                        "Reusing cached playback output without um for {}",
+                        display_file_name(input)
+                    );
+                    return Ok(cached);
+                }
+                return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
+            }
+        }
     };
     check_playback_cancelled(cancel)?;
     let cache_dir = cache_root.join(playback_cache_dir_name(input, &metadata, &profile_key));
@@ -331,12 +438,17 @@ async fn prepare_playback_path_inner(
 
     schedule_cache_cleanup(cache_root.to_path_buf());
 
-    let stem = input
-        .file_stem()
-        .and_then(|name| name.to_str())
-        .unwrap_or("audio");
-
-    if let Some(existing) = find_existing_output(&cache_dir, stem, None).await {
+    if let Some(existing) = find_trusted_cached_output(
+        &cache_dir,
+        stem,
+        None,
+        manifest_kind,
+        &profile_key,
+        input,
+        &metadata,
+    )
+    .await
+    {
         return Ok(existing);
     }
     check_playback_cancelled(cancel)?;
@@ -345,14 +457,24 @@ async fn prepare_playback_path_inner(
     // 等锁期间可能已有同一首歌完成解密；若预取已被取消则在拿锁后立即退出，
     // 让排在前台等待者后面的过期预取快速释放锁（S6-20）。
     check_playback_cancelled(cancel)?;
-    if let Some(existing) = find_existing_output(&cache_dir, stem, None).await {
+    if let Some(existing) = find_trusted_cached_output(
+        &cache_dir,
+        stem,
+        None,
+        manifest_kind,
+        &profile_key,
+        input,
+        &metadata,
+    )
+    .await
+    {
         return Ok(existing);
     }
     check_playback_cancelled(cancel)?;
 
     let output = if ncm {
         // NCM 内置解密：不依赖外部 um，流式解出原始音频；预取取消时写入器立即中断。
-        match run_ncm_decrypt_cancellable(input, &cache_dir, cancel.cloned()).await {
+        let path = match run_ncm_decrypt_cancellable(input, &cache_dir, cancel.cloned()).await {
             Ok(path) => path,
             Err(e) if is_playback_prefetch_cancelled(&e) => return Err(e),
             Err(e) => {
@@ -363,23 +485,36 @@ async fn prepare_playback_path_inner(
                 );
                 return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
             }
-        }
+        };
+        let manifest = CacheManifest::new(
+            manifest_kind,
+            input,
+            &metadata,
+            &profile_key,
+            std::slice::from_ref(&path),
+        );
+        write_cache_manifest(&cache_dir, &manifest).await;
+        path
     } else {
         let Some(tool) = um_tool.as_deref() else {
             return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
         };
-        if let Err(e) = run_um_cancellable(tool, input, &cache_dir, stem, cancel.cloned()).await {
-            if is_playback_prefetch_cancelled(&e) {
-                return Err(e);
+        let outputs = match run_um_cancellable(tool, input, &cache_dir, stem, cancel.cloned()).await
+        {
+            Ok(outputs) => outputs,
+            Err(e) if is_playback_prefetch_cancelled(&e) => return Err(e),
+            Err(e) => {
+                warn!(
+                    "Playback decrypt failed for {}: {}",
+                    display_file_name(input),
+                    truncate_error(&e)
+                );
+                return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
             }
-            warn!(
-                "Playback decrypt failed for {}: {}",
-                display_file_name(input),
-                truncate_error(&e)
-            );
-            return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
-        }
-        find_existing_output(&cache_dir, stem, None)
+        };
+        let manifest = CacheManifest::new(manifest_kind, input, &metadata, &profile_key, &outputs);
+        write_cache_manifest(&cache_dir, &manifest).await;
+        find_existing_output(&cache_dir, stem, None, Some(&manifest))
             .await
             .ok_or_else(|| UNSUPPORTED_PLAYBACK_ERROR.to_string())?
     };
@@ -389,11 +524,169 @@ async fn prepare_playback_path_inner(
         return Err(UNSUPPORTED_PLAYBACK_ERROR.to_string());
     }
 
+    // 新 profile 缓存已落盘且校验通过后，回收同一源旧的 playback profile 目录；
+    // 失败只记日志，过期兜底仍由 cleanup_old_cache 负责。
+    let removed_dirs =
+        cleanup_obsolete_playback_cache_entries(cache_root, input, &profile_key, &cache_dir);
+    if removed_dirs > 0 {
+        info!(
+            "Removed {} obsolete playback cache dir(s) for {}",
+            removed_dirs,
+            display_file_name(input)
+        );
+    }
+
     info!(
         "Decrypted encrypted song for playback: {}",
         display_file_name(input)
     );
     Ok(output)
+}
+
+pub(super) async fn find_trusted_cached_output(
+    dir: &Path,
+    stem: &str,
+    expected_extension: Option<&str>,
+    manifest_kind: &str,
+    profile_key: &str,
+    input: &Path,
+    meta: &std::fs::Metadata,
+) -> Option<PathBuf> {
+    let manifest_path = dir.join(CACHE_MANIFEST_FILE);
+    if manifest_path.is_file() {
+        // 有 manifest 时必须与当前源/profile/实际产物完全一致；损坏的 manifest
+        // 不得退回“任意音频文件都算命中”，直接当作缓存未命中重新解密。
+        let manifest = read_cache_manifest(dir)?;
+        if !manifest.matches(manifest_kind, input, meta, profile_key) {
+            return None;
+        }
+        find_existing_output(dir, stem, expected_extension, Some(&manifest)).await
+    } else {
+        // 兼容旧版本没有 manifest 的目录
+        find_existing_output(dir, stem, expected_extension, None).await
+    }
+}
+
+async fn find_playback_cache_fallback(
+    cache_root: &Path,
+    input: &Path,
+    meta: &std::fs::Metadata,
+    stem: &str,
+) -> Option<PathBuf> {
+    let mut entries = tokio::fs::read_dir(cache_root).await.ok()?;
+    let mut dirs = Vec::new();
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        if entry
+            .file_type()
+            .await
+            .map(|file_type| file_type.is_dir())
+            .unwrap_or(false)
+        {
+            dirs.push(entry.path());
+        }
+    }
+    dirs.sort();
+    for dir in dirs {
+        let Some(manifest) = read_cache_manifest(&dir) else {
+            continue;
+        };
+        if manifest.kind != MANIFEST_KIND_PLAYBACK_UM
+            || manifest.source_path != input.to_string_lossy()
+            || manifest.source_identity != source_identity(input, meta)
+        {
+            continue;
+        }
+        if let Some(found) = find_existing_output(&dir, stem, None, Some(&manifest)).await {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn is_playback_cache_leaf_file(name: &str) -> bool {
+    if name == CACHE_MANIFEST_FILE || is_normal_audio_file(name) {
+        return true;
+    }
+    Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("part"))
+}
+
+fn cleanup_obsolete_playback_cache_entries(
+    root: &Path,
+    input: &Path,
+    current_profile_key: &str,
+    current_dir: &Path,
+) -> usize {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return 0;
+    };
+    let source_path = input.to_string_lossy();
+    let current_dir = normalize_path_for_cache_compare(current_dir);
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() {
+            continue;
+        }
+        let dir = entry.path();
+        if normalize_path_for_cache_compare(&dir) == current_dir {
+            continue;
+        }
+        let Some(manifest) = read_cache_manifest(&dir) else {
+            continue;
+        };
+        if !matches!(
+            manifest.kind.as_str(),
+            MANIFEST_KIND_PLAYBACK_UM | MANIFEST_KIND_PLAYBACK_NCM
+        ) || manifest.source_path != source_path
+            || manifest.profile_key == current_profile_key
+        {
+            continue;
+        }
+        let Ok(children) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut paths = Vec::new();
+        let mut safe_leaf = true;
+        for child in children {
+            let Ok(child) = child else {
+                safe_leaf = false;
+                break;
+            };
+            let Ok(child_type) = child.file_type() else {
+                safe_leaf = false;
+                break;
+            };
+            if !child_type.is_file() {
+                safe_leaf = false;
+                break;
+            }
+            let name = child.file_name().to_string_lossy().to_string();
+            if !is_playback_cache_leaf_file(&name) {
+                safe_leaf = false;
+                break;
+            }
+            paths.push(child.path());
+        }
+        if !safe_leaf {
+            continue;
+        }
+        for path in paths {
+            let _ = std::fs::remove_file(path);
+        }
+        if std::fs::remove_dir(&dir).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn normalize_path_for_cache_compare(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn display_file_name(path: &Path) -> String {
@@ -519,7 +812,7 @@ pub(super) async fn run_um(
     input: &Path,
     out_parent: &Path,
     _stem: &str,
-) -> Result<(), String> {
+) -> Result<Vec<PathBuf>, String> {
     run_um_cancellable(tool, input, out_parent, _stem, None).await
 }
 
@@ -529,7 +822,7 @@ async fn run_um_cancellable(
     out_parent: &Path,
     _stem: &str,
     cancel: Option<PlaybackCancelToken>,
-) -> Result<(), String> {
+) -> Result<Vec<PathBuf>, String> {
     if cancel.as_ref().is_some_and(|token| token.is_cancelled()) {
         return Err(PLAYBACK_PREFETCH_CANCELLED.to_string());
     }
@@ -560,7 +853,7 @@ async fn run_um_in_staging(
     input: &Path,
     out_parent: &Path,
     staging: &Path,
-) -> Result<(), String> {
+) -> Result<Vec<PathBuf>, String> {
     let output = run_command(
         tool,
         vec![
@@ -614,7 +907,7 @@ async fn run_um_in_staging(
         }
         moved.push(dest);
     }
-    Ok(())
+    Ok(moved)
 }
 
 fn is_encrypted_path(path: &Path) -> bool {
@@ -635,16 +928,24 @@ fn schedule_cache_cleanup(root: PathBuf) {
     });
 }
 
-fn cleanup_old_cache(root: &Path, max_age: Duration) -> usize {
+pub(super) fn cleanup_old_cache(root: &Path, max_age: Duration) -> usize {
     let Ok(entries) = std::fs::read_dir(root) else {
         return 0;
     };
     let now = SystemTime::now();
     let mut removed = 0;
     for entry in entries.flatten() {
-        let Ok(files) = std::fs::read_dir(entry.path()) else {
+        let Ok(file_type) = entry.file_type() else {
             continue;
         };
+        if !file_type.is_dir() {
+            continue;
+        }
+        let dir = entry.path();
+        let Ok(files) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut removed_in_dir = 0usize;
         for file in files.flatten() {
             let is_file = file
                 .file_type()
@@ -661,7 +962,24 @@ fn cleanup_old_cache(root: &Path, max_age: Duration) -> usize {
                 .is_some_and(|age| age >= max_age);
             if expired && std::fs::remove_file(file.path()).is_ok() {
                 removed += 1;
+                removed_in_dir += 1;
             }
+        }
+        // 仅回收「本轮删过过期文件」或「早已超过保留期的空目录」：
+        // prepare_playback_path_in 会先 create_dir_all 再调度本清理，刚创建的空目录
+        // 不能被误删，否则并发解密会因目录消失失败。
+        let old_empty_dir = removed_in_dir == 0
+            && std::fs::metadata(&dir)
+                .ok()
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= max_age);
+        if (removed_in_dir > 0 || old_empty_dir)
+            && std::fs::read_dir(&dir)
+                .ok()
+                .is_some_and(|mut entries| entries.next().is_none())
+        {
+            let _ = std::fs::remove_dir(&dir);
         }
     }
     removed
@@ -729,6 +1047,23 @@ pub(super) fn has_valid_audio_header(extension: &str, header: &[u8]) -> bool {
     }
 }
 
+/// 同步版轻量校验：非空 + 扩展名有对应音频魔数；供 GC 判定新 profile 产物是否已就绪。
+pub(super) fn is_valid_audio_file_sync(path: &Path) -> bool {
+    let non_empty = std::fs::metadata(path)
+        .map(|meta| meta.len() > 0)
+        .unwrap_or(false);
+    if !non_empty {
+        return false;
+    }
+    let Some(extension) = path.extension().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    let Ok(header) = read_audio_header(path) else {
+        return false;
+    };
+    has_valid_audio_header(extension, &header)
+}
+
 /// 输出目录中是否已有同名的可播放文件（大小写不敏感，避免重复转换）。
 ///
 /// `expected_extension` 为 `Some` 时只接受精确匹配的扩展名（如 FFmpeg 固定产出 `.flac`），
@@ -742,7 +1077,22 @@ pub(super) async fn find_existing_output(
     dir: &Path,
     stem: &str,
     expected_extension: Option<&str>,
+    manifest: Option<&CacheManifest>,
 ) -> Option<PathBuf> {
+    let allowed_names: Option<std::collections::HashSet<String>> = manifest.map(|manifest| {
+        manifest
+            .outputs
+            .iter()
+            .filter(|name| {
+                !name.is_empty()
+                    && Path::new(name.as_str())
+                        .file_name()
+                        .and_then(|file_name| file_name.to_str())
+                        .is_some_and(|file_name| file_name == name.as_str())
+            })
+            .map(|name| name.to_ascii_lowercase())
+            .collect()
+    });
     let mut entries = tokio::fs::read_dir(dir).await.ok()?;
     let mut candidates = Vec::new();
     while let Ok(Some(entry)) = entries.next_entry().await {
@@ -762,6 +1112,11 @@ pub(super) async fn find_existing_output(
             || !is_normal_audio_file(&name)
         {
             continue;
+        }
+        if let Some(allowed) = &allowed_names {
+            if !allowed.contains(&name.to_ascii_lowercase()) {
+                continue;
+            }
         }
         if let Some(expected) = expected_extension {
             if !extension.is_some_and(|ext| ext.eq_ignore_ascii_case(expected)) {
