@@ -104,7 +104,8 @@ interface RawParsedLyricLine {
 
 /**
  * 用 lrc-file-parser 解析出原始行（不应用 `[offset]`）。
- * 参数与历史实现逐项一致：offset 100、isRemoveBlankLine true、onPlay 空回调。
+ * lrc-file-parser 2.5 起构造器不再接受 offset 选项：offset 只从 [offset] 标签读取，
+ * 这里保持 isRemoveBlankLine true、onPlay 空回调，[offset] 由上层 applyLrcOffset 处理。
  * 解析器在 setLyric 内同步回调 onSetLyric，这里直接同步返回结果。
  */
 function parseRawLrc(content: string): RawParsedLyricLine[] {
@@ -118,7 +119,6 @@ function parseRawLrc(content: string): RawParsedLyricLine[] {
         extendedLyrics: line.extendedLyrics ?? [],
       }))
     },
-    offset: 100,
     isRemoveBlankLine: true,
   }).setLyric(expandMultiTimestampLines(content))
   return result

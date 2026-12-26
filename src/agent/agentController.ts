@@ -28,8 +28,7 @@ export interface AgentErrorPayload {
 }
 
 export type AgentControlResponse =
-  | { ok: true; data: unknown }
-  | { ok: false; error: AgentErrorPayload }
+  { ok: true; data: unknown } | { ok: false; error: AgentErrorPayload }
 
 export interface AgentControlRequestEvent {
   request_id: string

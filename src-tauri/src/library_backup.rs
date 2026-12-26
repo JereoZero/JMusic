@@ -443,7 +443,7 @@ impl Database {
             "play_counts",
             "play_history",
         ] {
-            sqlx::query(&format!("DELETE FROM {table}"))
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
                 .execute(&mut *tx)
                 .await?;
         }

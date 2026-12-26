@@ -111,7 +111,7 @@ impl Database {
             "SELECT path, cover FROM songs WHERE path IN ({})",
             placeholders
         );
-        let mut query = sqlx::query_as::<_, (String, Option<String>)>(&sql);
+        let mut query = sqlx::query_as::<_, (String, Option<String>)>(sqlx::AssertSqlSafe(sql));
         for path in paths {
             query = query.bind(path);
         }
@@ -349,7 +349,7 @@ impl Database {
                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11){}"#,
                     upsert_conflict_clause(song.is_placeholder)
                 );
-                match sqlx::query(&sql)
+                match sqlx::query(sqlx::AssertSqlSafe(sql))
                     .bind(&song.id)
                     .bind(&song.title)
                     .bind(&song.artist)

@@ -11,10 +11,7 @@ export type BlurBackgroundMode = `blur-${BlurLevel}`
 export type GlassBackgroundMode = 'liquid-glass'
 
 export type MainBackgroundMode =
-  | PlaneBackgroundMode
-  | GradientBackgroundMode
-  | BlurBackgroundMode
-  | GlassBackgroundMode
+  PlaneBackgroundMode | GradientBackgroundMode | BlurBackgroundMode | GlassBackgroundMode
 
 export type MainBackgroundKind = 'plane' | 'gradient' | 'blur' | 'glass'
 
