@@ -135,13 +135,74 @@ impl KiraDecoder for AudioDecoder {
 mod tests {
     use super::*;
 
-    #[cfg(feature = "pro-formats")]
     fn fixture_path(name: &str) -> String {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/audio")
             .join(name)
             .to_string_lossy()
             .into_owned()
+    }
+
+    fn assert_opus_fixture_decodes_and_seeks(name: &str, expected_frames: usize) {
+        let path = fixture_path(name);
+        let mut decoder = AudioDecoder::open(&path).expect("opus opens");
+        assert_eq!(decoder.sample_rate(), 48_000, "fixture {name}");
+        assert_eq!(decoder.num_frames(), expected_frames, "fixture {name}");
+
+        let mut decoded = 0usize;
+        let mut peak_left = 0.0f32;
+        let mut peak_right = 0.0f32;
+        loop {
+            let frames = decoder
+                .decode()
+                .unwrap_or_else(|error| panic!("decode {name} failed: {error}"));
+            if frames.is_empty() {
+                break;
+            }
+            for frame in &frames {
+                peak_left = peak_left.max(frame.left.abs());
+                peak_right = peak_right.max(frame.right.abs());
+            }
+            decoded += frames.len();
+        }
+        assert_eq!(decoded, expected_frames, "fixture {name} decoded frames");
+        assert!(
+            peak_left > 0.05 && peak_right > 0.05,
+            "fixture {name} PCM looks silent: left={peak_left} right={peak_right}"
+        );
+
+        // kira 起播前会 seek(0)；拖动进度条到末尾也会传 num_frames。
+        let mut seek_test = AudioDecoder::open(&path).expect("opus reopen");
+        assert_eq!(seek_test.seek(0).expect("opus seek 0"), 0);
+        let target = expected_frames / 2;
+        let actual = seek_test.seek(target).expect("opus seek midpoint");
+        assert!(actual <= target, "fixture {name} seek overshot: {actual}");
+        assert!(
+            target - actual <= 5_760,
+            "fixture {name} seek landed too early: {actual} vs {target}"
+        );
+        let after_seek = seek_test
+            .decode()
+            .unwrap_or_else(|error| panic!("decode after seek {name}: {error}"));
+        assert!(!after_seek.is_empty(), "fixture {name} empty after seek");
+        seek_test
+            .seek(expected_frames)
+            .unwrap_or_else(|error| panic!("seek to end {name}: {error}"));
+    }
+
+    #[test]
+    fn opus_fixture_decodes() {
+        assert_opus_fixture_decodes_and_seeks("pcm.opus", 9_600);
+    }
+
+    #[test]
+    fn opus_long_fixture_decodes_and_seeks() {
+        assert_opus_fixture_decodes_and_seeks("tone1_5.opus", 72_000);
+    }
+
+    #[test]
+    fn opus_stereo_fixture_decodes_and_seeks() {
+        assert_opus_fixture_decodes_and_seeks("stereo.opus", 19_200);
     }
 
     #[test]
@@ -154,18 +215,38 @@ mod tests {
     }
 
     #[cfg(feature = "pro-formats")]
-    #[test]
-    fn fallback_opens_wma_through_ffmpeg() {
+    fn assert_fallback_opens_via_ffmpeg(name: &str) {
         if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
             eprintln!("skipping FFmpeg fallback test: ffmpeg not available");
             return;
         }
-        let path = fixture_path("wma.wma");
-        let mut decoder = AudioDecoder::open(&path).expect("wma opens via ffmpeg fallback");
+        let path = fixture_path(name);
+        let mut decoder =
+            AudioDecoder::open(&path).unwrap_or_else(|e| panic!("{name} opens via ffmpeg: {e}"));
         assert!(matches!(decoder.backend, AudioDecoderBackend::Ffmpeg(_)));
-        assert_eq!(decoder.sample_rate(), 22_050);
-        assert!(decoder.num_frames() > 0);
-        let frames = decoder.decode().expect("decode first chunk");
-        assert!(!frames.is_empty());
+        assert_eq!(decoder.sample_rate(), 22_050, "fixture {name}");
+        assert!(decoder.num_frames() > 0, "fixture {name}");
+        let frames = decoder
+            .decode()
+            .unwrap_or_else(|e| panic!("decode {name}: {e}"));
+        assert!(!frames.is_empty(), "fixture {name}");
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn fallback_opens_wma_through_ffmpeg() {
+        assert_fallback_opens_via_ffmpeg("wma.wma");
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn fallback_opens_wavpack_through_ffmpeg() {
+        assert_fallback_opens_via_ffmpeg("pcm.wv");
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn fallback_opens_tta_through_ffmpeg() {
+        assert_fallback_opens_via_ffmpeg("pcm.tta");
     }
 }

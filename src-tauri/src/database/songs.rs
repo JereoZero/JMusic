@@ -381,6 +381,21 @@ impl Database {
         Ok(map)
     }
 
+    /// 获取历史扫描生成的「不支持格式」占位歌曲路径。
+    ///
+    /// 当某个格式在新版本/Pro 构建中变成可扫描格式时，扫描编排会据此
+    /// 绕过 mtime+size 增量跳过并移除其历史自动隐藏状态，让旧占位记录恢复为正常歌曲。
+    pub async fn get_unsupported_placeholder_paths(&self) -> Result<Vec<String>, DatabaseError> {
+        let paths = sqlx::query_scalar::<_, String>(
+            "SELECT path FROM songs WHERE artist = ? AND album = ?",
+        )
+        .bind(crate::constants::UNSUPPORTED_PLACEHOLDER_ARTIST)
+        .bind(crate::constants::UNSUPPORTED_PLACEHOLDER_ALBUM)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(paths)
+    }
+
     /// 获取库中**全部**歌曲路径。
     ///
     /// 与 [`Self::get_all_song_mtimes`] 的区别：那个带 `WHERE file_mtime IS NOT NULL`

@@ -5,7 +5,7 @@ use kira::sound::streaming::Decoder as KiraDecoder;
 use kira::Frame;
 use symphonia::core::{
     audio::{AudioBuffer, AudioBufferRef, Signal},
-    codecs::{Decoder as SymphoniaDecoder, DecoderOptions, CODEC_TYPE_NULL},
+    codecs::{Decoder as SymphoniaDecoder, DecoderOptions, CODEC_TYPE_NULL, CODEC_TYPE_OPUS},
     conv::IntoSample,
     errors::Error as SymphoniaError,
     formats::{FormatReader, SeekMode, SeekTo},
@@ -15,12 +15,16 @@ use symphonia::core::{
 };
 use thiserror::Error;
 
+use crate::ogg_opus::OggOpusPacketDecoder;
+
 #[derive(Debug, Error)]
 pub enum DsdDecoderError {
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
     #[error("Symphonia error: {0}")]
     Symphonia(#[from] SymphoniaError),
+    #[error("Opus error: {0}")]
+    Opus(&'static str),
     #[error("No audio track found")]
     NoAudioTrack,
     #[error("Unknown sample rate")]
@@ -72,9 +76,23 @@ struct DsdSeekScale {
     is_dsf: bool,
 }
 
+enum DecoderBackend {
+    Symphonia(Box<dyn SymphoniaDecoder>),
+    Opus(OggOpusState),
+}
+
+struct OggOpusState {
+    decoder: OggOpusPacketDecoder,
+    /// OpusHead 里的 pre-skip（48kHz 采样数），播放开始时丢弃。
+    pre_skip: usize,
+    skip_remaining: usize,
+    frames_emitted: usize,
+    total_frames: usize,
+}
+
 pub struct DsdDecoder {
     format_reader: Box<dyn FormatReader>,
-    decoder: Box<dyn SymphoniaDecoder>,
+    decoder: DecoderBackend,
     sample_rate: u32,
     num_frames: usize,
     track_id: u32,
@@ -162,20 +180,65 @@ impl DsdDecoder {
             (input_rate, input_frames, None)
         };
 
-        let decoder =
-            symphonia::default::get_codecs().make(&decoder_params, &DecoderOptions::default())?;
+        let is_opus = track.codec_params.codec == CODEC_TYPE_OPUS;
+        let mut output_frames = num_frames;
+        let mut opus_pre_skip = 0usize;
+        if is_opus {
+            // Ogg 解复用与 seek 仍由 Symphonia 负责；Opus packet 解码交给纯 Rust
+            // `opus-rs`。当前只支持单/双声道，多声道由 Pro 的 FFmpeg 兜底。
+            if !(1..=2).contains(&channel_count) {
+                return Err(DsdDecoderError::UnsupportedChannelConfiguration);
+            }
+            opus_pre_skip = opus_head_pre_skip(track.codec_params.extra_data.as_deref());
+            // Symphonia 的 Ogg 轨道 n_frames 是「解码器原始输出帧数」，包含 OpusHead
+            // 的 pre-skip 和尾部 encoder padding。两者都要扣掉，才是真实播放帧数；
+            // 极短的单页 Ogg 文件 Symphonia 不填 padding，而把尾部 padding 放在 delay 里。
+            let end_padding = track.codec_params.padding.unwrap_or_else(|| {
+                track
+                    .codec_params
+                    .delay
+                    .filter(|&delay| delay as usize != opus_pre_skip)
+                    .unwrap_or(0)
+            }) as u64;
+            output_frames = output_frames
+                .saturating_sub(opus_pre_skip as u64)
+                .saturating_sub(end_padding);
+        }
+
+        let num_frames: usize = output_frames
+            .try_into()
+            .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
+        let decoder = if is_opus {
+            DecoderBackend::Opus(OggOpusState {
+                decoder: OggOpusPacketDecoder::new(channel_count as usize)
+                    .map_err(DsdDecoderError::Opus)?,
+                pre_skip: opus_pre_skip,
+                skip_remaining: opus_pre_skip,
+                frames_emitted: 0,
+                total_frames: num_frames,
+            })
+        } else {
+            let decoder = symphonia::default::get_codecs()
+                .make(&decoder_params, &DecoderOptions::default())?;
+            DecoderBackend::Symphonia(decoder)
+        };
 
         Ok(Self {
             format_reader,
             decoder,
             sample_rate,
-            num_frames: num_frames
-                .try_into()
-                .map_err(|_| DsdDecoderError::FrameIndexOverflow)?,
+            num_frames,
             track_id,
             dsd_seek,
         })
     }
+}
+
+fn opus_head_pre_skip(extra_data: Option<&[u8]>) -> usize {
+    extra_data
+        .filter(|data| data.len() >= 12 && &data[..8] == b"OpusHead")
+        .map(|data| u16::from_le_bytes([data[10], data[11]]) as usize)
+        .unwrap_or(0)
 }
 
 impl KiraDecoder for DsdDecoder {
@@ -190,62 +253,121 @@ impl KiraDecoder for DsdDecoder {
     }
 
     fn decode(&mut self) -> Result<Vec<Frame>, Self::Error> {
-        let packet = loop {
-            let packet = self.format_reader.next_packet()?;
-            if self.track_id == packet.track_id() {
-                break packet;
+        match &mut self.decoder {
+            DecoderBackend::Symphonia(decoder) => {
+                let packet = loop {
+                    let packet = self.format_reader.next_packet()?;
+                    if self.track_id == packet.track_id() {
+                        break packet;
+                    }
+                };
+                let buffer = decoder.decode(&packet)?;
+                frames_from_buffer_ref(&buffer)
+                    .ok_or(DsdDecoderError::UnsupportedChannelConfiguration)
             }
-        };
-        let buffer = self.decoder.decode(&packet)?;
-        frames_from_buffer_ref(&buffer).ok_or(DsdDecoderError::UnsupportedChannelConfiguration)
+            DecoderBackend::Opus(state) => loop {
+                // 已经输出完真实播放帧数（pre-skip / 尾部 padding 已扣）后不再读下一个
+                // packet，否则 Symphonia 会抛 EOF；直接返回空块让调用方按 num_frames 收尾。
+                if state.frames_emitted >= state.total_frames {
+                    return Ok(Vec::new());
+                }
+                let packet = loop {
+                    let packet = self.format_reader.next_packet()?;
+                    if self.track_id == packet.track_id() {
+                        break packet;
+                    }
+                };
+                let mut frames = state
+                    .decoder
+                    .decode(&packet.data)
+                    .map_err(DsdDecoderError::Opus)?;
+                if state.skip_remaining > 0 {
+                    let drop = state.skip_remaining.min(frames.len());
+                    frames.drain(..drop);
+                    state.skip_remaining -= drop;
+                }
+                let remaining = state.total_frames.saturating_sub(state.frames_emitted);
+                frames.truncate(remaining);
+                state.frames_emitted += frames.len();
+                if !frames.is_empty() {
+                    return Ok(frames);
+                }
+            },
+        }
     }
 
     fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
-        // 位置参数是 88.2kHz 的 PCM 输出帧索引；DSD 容器需要换算成各自的时间戳单位
-        let (ts, scale) = match self.dsd_seek {
-            Some(scale) => {
-                // 夹到最后一帧：DSF 的 seek 在 required_block >= total_blocks 时直接报
-                // OutOfRange，而「拖到进度条末端」（index == num_frames）是常见操作
-                let frames = index.min(self.num_frames.saturating_sub(1)) as u64;
-                let total_bits = frames
-                    .saturating_mul(scale.decimation)
-                    .saturating_mul(scale.channels);
-                // DSF：跨声道总字节数；DFF：跨声道总比特数
-                let ts = if scale.is_dsf {
-                    total_bits / 8
-                } else {
-                    total_bits
+        match &mut self.decoder {
+            DecoderBackend::Symphonia(decoder) => {
+                // 位置参数是 88.2kHz 的 PCM 输出帧索引；DSD 容器需要换算成各自的时间戳单位
+                let (ts, scale) = match self.dsd_seek {
+                    Some(scale) => {
+                        // 夹到最后一帧：DSF 的 seek 在 required_block >= total_blocks 时直接报
+                        // OutOfRange，而「拖到进度条末端」（index == num_frames）是常见操作
+                        let frames = index.min(self.num_frames.saturating_sub(1)) as u64;
+                        let total_bits = frames
+                            .saturating_mul(scale.decimation)
+                            .saturating_mul(scale.channels);
+                        // DSF：跨声道总字节数；DFF：跨声道总比特数
+                        let ts = if scale.is_dsf {
+                            total_bits / 8
+                        } else {
+                            total_bits
+                        };
+                        (ts, Some(scale))
+                    }
+                    None => (index as u64, None),
                 };
-                (ts, Some(scale))
-            }
-            None => (index as u64, None),
-        };
 
-        let seeked_to = self.format_reader.seek(
-            SeekMode::Accurate,
-            SeekTo::TimeStamp {
-                ts,
-                track_id: self.track_id,
-            },
-        )?;
-        // 清空 decoder 内部缓冲，避免 seek 后残留的旧 packet 导致原音重叠
-        self.decoder.reset();
+                let seeked_to = self.format_reader.seek(
+                    SeekMode::Accurate,
+                    SeekTo::TimeStamp {
+                        ts,
+                        track_id: self.track_id,
+                    },
+                )?;
+                // 清空 decoder 内部缓冲，避免 seek 后残留的旧 packet 导致原音重叠
+                decoder.reset();
 
-        let actual_ts = seeked_to.actual_ts;
-        let actual_frame = match scale {
-            Some(scale) => {
-                let unit = scale.decimation.saturating_mul(scale.channels).max(1);
-                if scale.is_dsf {
-                    actual_ts.saturating_mul(8) / unit
-                } else {
-                    actual_ts / unit
-                }
+                let actual_ts = seeked_to.actual_ts;
+                let actual_frame = match scale {
+                    Some(scale) => {
+                        let unit = scale.decimation.saturating_mul(scale.channels).max(1);
+                        if scale.is_dsf {
+                            actual_ts.saturating_mul(8) / unit
+                        } else {
+                            actual_ts / unit
+                        }
+                    }
+                    None => actual_ts,
+                };
+                actual_frame
+                    .try_into()
+                    .map_err(|_| DsdDecoderError::FrameIndexOverflow)
             }
-            None => actual_ts,
-        };
-        actual_frame
-            .try_into()
-            .map_err(|_| DsdDecoderError::FrameIndexOverflow)
+            DecoderBackend::Opus(state) => {
+                let target = index.min(state.total_frames.saturating_sub(1));
+                let ts = target.saturating_add(state.pre_skip) as u64;
+                let seeked_to = self.format_reader.seek(
+                    SeekMode::Accurate,
+                    SeekTo::TimeStamp {
+                        ts,
+                        track_id: self.track_id,
+                    },
+                )?;
+                state.decoder.reset().map_err(DsdDecoderError::Opus)?;
+                let actual_ts: usize = seeked_to
+                    .actual_ts
+                    .try_into()
+                    .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
+                let actual_frame = actual_ts
+                    .saturating_sub(state.pre_skip)
+                    .min(state.total_frames);
+                state.skip_remaining = state.pre_skip.saturating_sub(actual_ts);
+                state.frames_emitted = actual_frame;
+                Ok(actual_frame)
+            }
+        }
     }
 }
 

@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '../../test/utils'
 import SongItem from '../SongItem'
 import { useEntityNavStore } from '../../stores/entityNavStore'
+import { useLibraryStore } from '../../stores/libraryStore'
+import { DEFAULT_SUPPORTED_EXTENSIONS } from '../../utils/audioFormats'
 import type { Song } from '../../types'
 
 // 封面走 Tauri IPC，与行内跳转逻辑无关：桩掉避免异步噪音
@@ -43,6 +45,7 @@ function renderItem(song: Song, onItemClick = vi.fn()) {
 describe('SongItem 行内跳转', () => {
   beforeEach(() => {
     useEntityNavStore.setState({ request: null })
+    useLibraryStore.setState({ supportedFormats: DEFAULT_SUPPORTED_EXTENSIONS })
   })
 
   it('点击专辑名 → 请求跳到对应专辑', () => {
@@ -124,5 +127,64 @@ describe('SongItem 行内跳转', () => {
       type: 'artist',
       key: '未知歌手',
     })
+  })
+})
+
+describe('SongItem 格式支持状态', () => {
+  beforeEach(() => {
+    useEntityNavStore.setState({ request: null })
+    useLibraryStore.setState({ supportedFormats: DEFAULT_SUPPORTED_EXTENSIONS })
+  })
+
+  it('不支持的格式在歌名后显示「（格式不支持）」且不可点击播放', () => {
+    const onItemClick = vi.fn()
+    const { container } = renderItem(
+      makeSong({ title: '老歌', path: '/music/old.wma' }),
+      onItemClick
+    )
+
+    expect(screen.getByText('（格式不支持）')).toBeInTheDocument()
+    expect(screen.queryByText('不支持')).toBeNull()
+    const row = container.querySelector('[data-song-item]') as HTMLElement
+    fireEvent.click(row)
+    expect(onItemClick).not.toHaveBeenCalled()
+  })
+
+  it('Pro 能力同步后 WMA/WV/TTA 视为可播放，不再追加「（格式不支持）」', () => {
+    useLibraryStore.setState({
+      supportedFormats: new Set([...DEFAULT_SUPPORTED_EXTENSIONS, 'wma', 'wv', 'tta']),
+    })
+    const onItemClick = vi.fn()
+    const { container } = renderItem(
+      makeSong({ title: '无损', path: '/music/track.wma' }),
+      onItemClick
+    )
+
+    expect(screen.queryByText('（格式不支持）')).toBeNull()
+    fireEvent.click(container.querySelector('[data-song-item]') as HTMLElement)
+    expect(onItemClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('OGA 属于默认支持格式，不显示「（格式不支持）」', () => {
+    renderItem(makeSong({ title: 'Ogg Audio', path: '/music/tone.oga' }))
+
+    expect(screen.queryByText('（格式不支持）')).toBeNull()
+  })
+
+  it('加密占位记录即使扩展名在可播集合内也标注「（格式不支持）」', () => {
+    const onItemClick = vi.fn()
+    const { container } = renderItem(
+      makeSong({
+        title: '加密歌曲 [QQ音乐加密格式]',
+        artist: '无法播放',
+        album: '不支持的格式',
+        path: '/music/encrypted.qmc0',
+      }),
+      onItemClick
+    )
+
+    expect(screen.getByText('（格式不支持）')).toBeInTheDocument()
+    fireEvent.click(container.querySelector('[data-song-item]') as HTMLElement)
+    expect(onItemClick).not.toHaveBeenCalled()
   })
 })

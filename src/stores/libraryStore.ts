@@ -22,6 +22,7 @@ import {
 } from '../utils/refreshFeedback'
 import { setHotPlayCountsProvider } from './playQueueStore'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
+import { DEFAULT_SUPPORTED_EXTENSIONS, normalizeSupportedExtensions } from '../utils/audioFormats'
 
 const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
   useOperationLogStore.getState().log(action, detail, error, meta)
@@ -39,6 +40,8 @@ interface LibraryStore {
   songs: Song[]
   likedPaths: Set<string>
   hiddenPaths: Set<string>
+  /** 当前构建（标准版 / Pro）可播放的扩展名集合；由后端能力查询同步 */
+  supportedFormats: ReadonlySet<string>
   /** hiddenPaths 是否已完成至少一次后端同步（空集合也代表有效已加载，避免恢复队列时重复 IPC） */
   hiddenPathsLoaded: boolean
   /** 每首歌的播放次数（path -> count）；后端 play_counts 是唯一真源，启动时一次性拉取 */
@@ -55,6 +58,7 @@ interface LibraryStore {
   fetchSongsAfterScan: () => Promise<void>
   fetchLikedPaths: () => Promise<void>
   fetchHiddenPaths: () => Promise<void>
+  fetchSupportedFormats: () => Promise<void>
   fetchPlayCounts: () => Promise<void>
   fetchArtistCovers: () => Promise<void>
   /** 设置 / 重置歌手头像封面：songPath 为 null 时删除映射、恢复默认头像 */
@@ -86,6 +90,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   songs: [],
   likedPaths: new Set(),
   hiddenPaths: new Set(),
+  supportedFormats: DEFAULT_SUPPORTED_EXTENSIONS,
   hiddenPathsLoaded: false,
   playCounts: new Map(),
   lastPlayedAt: new Map(),
@@ -153,6 +158,19 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       if (opId !== fetchHiddenOpId) return
       const message = error instanceof Error ? error.message : '获取隐藏列表失败'
       toast.error(message)
+    }
+  },
+
+  fetchSupportedFormats: async () => {
+    // 读取失败（例如极旧的测试 mock / 后端未注册命令）时保持静态兜底集合，不弹提示阻断启动。
+    try {
+      const capabilities = await api.getAudioFormatCapabilities()
+      if (!capabilities || !Array.isArray(capabilities.supported_extensions)) return
+      set({
+        supportedFormats: normalizeSupportedExtensions(capabilities.supported_extensions),
+      })
+    } catch {
+      // 保留 DEFAULT_SUPPORTED_EXTENSIONS
     }
   },
 

@@ -15,6 +15,7 @@ pub use folder::FolderScanner;
 pub use refresh::refresh_song_metadata;
 pub use types::{CleanupScope, RefreshSummary, ScanErrorPayload, ScanSummary};
 
+use crate::constants::is_library_audio_extension;
 use crate::database::Database;
 use rayon::prelude::*;
 use std::path::PathBuf;
@@ -187,15 +188,34 @@ where
     //    改写按 #230 策略不做哈希/抽查，见 scanner::folder 模块文档）。
     //    清理移到扫描之后：只有「扫描完整成功」才动 DB，且直接复用本次 WalkDir
     //    见到的 seen_paths，不再对全库每首歌曲重复 stat（#250）。
-    let existing_mtimes = db.get_all_song_mtimes().await.unwrap_or_else(|e| {
-        warn!(
-            "Failed to load existing mtimes, falling back to full scan: {}",
-            e
-        );
-        Default::default()
-    });
+    let mut existing_mtimes: std::collections::HashMap<String, (i64, Option<i64>)> =
+        db.get_all_song_mtimes().await.unwrap_or_else(|e| {
+            warn!(
+                "Failed to load existing mtimes, falling back to full scan: {}",
+                e
+            );
+            Default::default()
+        });
+    // 旧版本（或标准版）曾把某些格式写成「不支持」占位并自动隐藏。
+    // 当前构建如果已把这些扩展名纳入曲库白名单（例如 Pro 的 wma/wv/tta），
+    // 必须强制重扫这些旧占位路径，并在落库成功后解除其历史隐藏状态。
+    let legacy_supported_placeholders: std::collections::HashSet<String> = db
+        .get_unsupported_placeholder_paths()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|path| {
+            std::path::Path::new(path)
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(is_library_audio_extension)
+        })
+        .collect();
+    if !legacy_supported_placeholders.is_empty() {
+        existing_mtimes.retain(|path, _| !legacy_supported_placeholders.contains(path));
+    }
     let scanner = FolderScanner::new();
-    let result = match scanner
+    let mut result = match scanner
         .scan(folder, existing_mtimes, app_handle.clone())
         .await
     {
@@ -251,11 +271,24 @@ where
     let mut saved = 0usize;
     let mut save_failed = 0usize;
 
+    // 历史占位记录被重新识别为受支持格式时，新扫描可能因元数据仍无法解析
+    // 而带回 is_placeholder=true；此时必须允许覆盖旧占位字段，否则会永远停在
+    // 「无法播放 / 不支持的格式」。仅对本次确认要迁移的旧占位路径放开。
+    if !legacy_supported_placeholders.is_empty() {
+        for song in &mut result.normal_songs {
+            if song.is_placeholder && legacy_supported_placeholders.contains(&song.path) {
+                song.is_placeholder = false;
+            }
+        }
+    }
+
     if !result.normal_songs.is_empty() {
+        let mut upsert_ok = false;
         match db.upsert_songs(&result.normal_songs).await {
             Ok((success, errors)) => {
                 saved += success;
                 save_failed += errors;
+                upsert_ok = true;
                 if errors > 0 {
                     warn!("{} normal songs failed to insert", errors);
                 }
@@ -264,6 +297,22 @@ where
             Err(e) => {
                 save_failed += result.normal_songs.len();
                 error!("Failed to save normal songs: {}", e);
+            }
+        }
+        if upsert_ok && !legacy_supported_placeholders.is_empty() {
+            let promoted_paths: Vec<String> = result
+                .normal_songs
+                .iter()
+                .filter(|song| legacy_supported_placeholders.contains(&song.path))
+                .map(|song| song.path.clone())
+                .collect();
+            if !promoted_paths.is_empty() {
+                if let Err(e) = db.unhide_songs_batch(promoted_paths).await {
+                    warn!(
+                        "Failed to unhide legacy placeholder paths now supported: {}",
+                        e
+                    );
+                }
             }
         }
     }
@@ -507,5 +556,120 @@ mod tests {
         let songs = db.get_songs().await.unwrap();
         assert_eq!(songs.len(), 1);
         assert!(songs[0].path.ends_with("new.mp3"));
+    }
+
+    #[tokio::test]
+    async fn oga_files_are_scanned_as_normal_songs() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("music");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("tone.oga"), b"fake ogg audio").unwrap();
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        let summary = scan_and_persist(
+            &db,
+            root.to_str().unwrap(),
+            CleanupScope::Global,
+            &NoopScanEmitter,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(summary.normal, 1, "OGA 应走正常曲库扫描分支");
+        assert_eq!(summary.encrypted, 0);
+        let songs = db.get_songs().await.unwrap();
+        assert_eq!(songs.len(), 1);
+        assert!(songs[0].path.ends_with("tone.oga"));
+        assert!(
+            db.get_hidden_paths().await.unwrap().is_empty(),
+            "OGA 不应被自动隐藏"
+        );
+    }
+
+    #[tokio::test]
+    async fn legacy_unsupported_placeholder_is_promoted_when_format_becomes_supported() {
+        use crate::constants::{UNSUPPORTED_PLACEHOLDER_ALBUM, UNSUPPORTED_PLACEHOLDER_ARTIST};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("music");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("sample.wma");
+        std::fs::write(&file, b"fake wma audio").unwrap();
+        let meta = std::fs::metadata(&file).unwrap();
+        let mtime = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let size = meta.len() as i64;
+        let path_str = file.to_string_lossy().to_string();
+
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        db.upsert_songs(&[crate::database::Song {
+            id: "legacy-wma".into(),
+            title: "sample [WMA格式]".into(),
+            artist: UNSUPPORTED_PLACEHOLDER_ARTIST.into(),
+            album: UNSUPPORTED_PLACEHOLDER_ALBUM.into(),
+            album_artist: None,
+            duration: 0.0,
+            path: path_str.clone(),
+            cover: None,
+            created_at: chrono::Utc::now(),
+            file_mtime: Some(mtime),
+            file_size: Some(size),
+            track_number: None,
+            is_placeholder: true,
+        }])
+        .await
+        .unwrap();
+        db.hide_song(&path_str, true).await.unwrap();
+
+        // 故意不改文件 mtime/size：验证升级迁移不依赖增量指纹变化。
+        let summary = scan_and_persist(
+            &db,
+            root.to_str().unwrap(),
+            CleanupScope::Global,
+            &NoopScanEmitter,
+        )
+        .await
+        .unwrap();
+        let songs = db.get_songs().await.unwrap();
+        let hidden = db.get_hidden_paths().await.unwrap();
+        assert_eq!(songs.len(), 1);
+
+        if cfg!(feature = "pro-formats") {
+            assert_eq!(summary.normal, 1, "Pro 应将旧 WMA 占位强制重扫为正常歌曲");
+            assert!(
+                !songs[0].title.contains("WMA格式"),
+                "旧占位标题应被替换: {}",
+                songs[0].title
+            );
+            assert_ne!(songs[0].artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+            assert_ne!(songs[0].album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+            assert!(
+                hidden.is_empty(),
+                "Pro 重扫后应解除旧占位的自动隐藏: {hidden:?}"
+            );
+            assert!(db
+                .get_unsupported_placeholder_paths()
+                .await
+                .unwrap()
+                .is_empty());
+        } else {
+            assert_eq!(summary.normal, 0);
+            assert_eq!(songs[0].artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+            assert_eq!(songs[0].album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+            assert!(
+                hidden.contains(&path_str),
+                "标准版应继续隐藏 WMA 占位: {hidden:?}"
+            );
+            assert_eq!(
+                db.get_unsupported_placeholder_paths().await.unwrap(),
+                vec![path_str]
+            );
+        }
     }
 }

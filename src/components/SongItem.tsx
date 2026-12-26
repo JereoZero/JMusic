@@ -1,13 +1,14 @@
 import { memo, useCallback, useMemo } from 'react'
 import { coverDataUrl } from '../utils/coverImage'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
-import { Heart, Eye, EyeOff, AlertCircle, Play, Check, X, Plus } from 'lucide-react'
+import { Heart, Eye, EyeOff, Play, Check, X, Plus } from 'lucide-react'
 import type { Song } from '../types'
 import { formatDuration } from '../utils/format'
 import { useSongCover } from '../hooks/useSongCover'
 import { useEntityNavStore } from '../stores/entityNavStore'
 import { APP_CONFIG } from '../config'
-import { AUDIO_FORMATS } from '../constants'
+import { useLibraryStore } from '../stores/libraryStore'
+import { isSupportedAudioPath, isUnsupportedPlaceholderSong } from '../utils/audioFormats'
 import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 import { albumKeyOfSong } from '../utils/albums'
@@ -18,18 +19,6 @@ import { getSongListGridColumns, type SongListColumnConfig } from './songListCol
 /** 行内「歌手 / 专辑」跳转链接的通用样式：平时与次要文字一致，hover 才显出可点性 */
 const ENTITY_LINK_CLASS =
   'text-left truncate transition-colors hover:text-white hover:underline underline-offset-2 decoration-white/40'
-
-const UNSUPPORTED = new Set<string>(AUDIO_FORMATS.unsupported)
-// 加密格式也视为可播放：NCM 由后端内置解密，其余加密格式由底层工具处理。
-const SUPPORTED_FORMATS: Set<string> = new Set([
-  ...AUDIO_FORMATS.normal.filter((f) => !UNSUPPORTED.has(f)),
-  ...AUDIO_FORMATS.encrypted,
-])
-
-function isSupportedFormat(path: string): boolean {
-  const ext = path.toLowerCase().split('.').pop()
-  return ext ? SUPPORTED_FORMATS.has(ext) : false
-}
 
 export interface SongItemProps {
   song: Song
@@ -87,7 +76,9 @@ const SongItem = memo(function SongItem({
   isActive = false,
 }: SongItemProps) {
   const { cover } = useSongCover(song.path)
-  const isPlayable = isSupportedFormat(song.path)
+  const supportedFormats = useLibraryStore((s) => s.supportedFormats)
+  const isUnsupportedPlaceholder = isUnsupportedPlaceholderSong(song.artist, song.album)
+  const isPlayable = !isUnsupportedPlaceholder && isSupportedAudioPath(song.path, supportedFormats)
   const primaryColor = PRIMARY_COLOR_CSS_VAR
   const navigate = useEntityNavStore((s) => s.navigate)
 
@@ -286,9 +277,8 @@ const SongItem = memo(function SongItem({
               <HighlightText text={song.title} query={searchQuery} />
             </span>
             {!isPlayable && (
-              <span className="flex items-center gap-1 text-[10px] font-medium text-red-400 bg-red-400/10 px-1.5 py-0.5 rounded flex-shrink-0">
-                <AlertCircle size={11} />
-                不支持
+              <span className="text-[11px] font-normal text-zinc-500 flex-shrink-0">
+                （格式不支持）
               </span>
             )}
           </div>

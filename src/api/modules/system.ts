@@ -14,6 +14,16 @@ export interface SystemSettings {
   autostart: boolean
 }
 
+export interface AudioFormatCapabilities {
+  supported_extensions: string[]
+  pro_formats: boolean
+}
+
+/** 当前构建（标准版 / Pro）支持的音频扩展名及 Pro 能力标记 */
+export async function getAudioFormatCapabilities(): Promise<AudioFormatCapabilities> {
+  return invokeApi<AudioFormatCapabilities>('get_audio_format_capabilities')
+}
+
 export interface OutputDeviceInfo {
   id: string
   name: string
