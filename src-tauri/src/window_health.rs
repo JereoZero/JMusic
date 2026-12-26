@@ -16,6 +16,14 @@ use std::time::Duration;
 use tauri::Manager;
 
 #[cfg(target_os = "windows")]
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// 仅 Windows：当前窗口是否处于 mini 透明表面模式。
+/// 队列面板模糊命令必须据此守卫，避免退出 mini 后迟到的异步调用重新打开透明区域。
+#[cfg(target_os = "windows")]
+static WINDOWS_MINI_SURFACE_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "windows")]
 unsafe fn set_windows_mini_blur_behind(
     hwnd_raw: *mut core::ffi::c_void,
     active: bool,
@@ -57,6 +65,42 @@ unsafe fn set_windows_mini_blur_behind(
     }
 }
 
+/// 切换 mini 窗口的 Windows 11 系统背景材质（桌面亚克力 / 关闭）。
+/// 透明 WebView2 里 CSS backdrop-filter 采样不到桌面壁纸；DWM 的系统背景材质由
+/// 合成器直接读取窗口背后内容并模糊着色，才是真正的 Win11 亚克力观感。
+/// 仅列表面板显示时开启：专辑封面本身不透明，模糊只会在面板与透明间隙处透出。
+#[cfg(target_os = "windows")]
+unsafe fn set_windows_mini_acrylic(
+    hwnd_raw: *mut core::ffi::c_void,
+    active: bool,
+) -> Result<(), String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+    };
+
+    let value = if active {
+        DWMSBT_TRANSIENTWINDOW
+    } else {
+        DWMSBT_NONE
+    };
+    let hwnd = HWND(hwnd_raw);
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            &value as *const _ as *const core::ffi::c_void,
+            std::mem::size_of_val(&value) as u32,
+        )
+        .map_err(|e| {
+            format!(
+                "{} Windows mini 亚克力背景失败: {e}",
+                if active { "启用" } else { "关闭" }
+            )
+        })
+    }
+}
+
 /// Windows mini 窗口表面切换：
 /// - 进入 mini：关闭系统无边框阴影（避免 Windows 额外画 1px 外框 + 系统圆角），
 ///   启用 DWM 空模糊区与 WebView2 透明背景，让专辑框 16px 圆角直接成为窗口外边缘；
@@ -89,7 +133,13 @@ pub fn set_windows_mini_surface(app: tauri::AppHandle, active: bool) -> Result<(
             .map_err(|e| format!("获取主窗口句柄失败: {e}"))?;
         let hwnd_raw = hwnd.0;
         // DWM 调用需要在创建窗口的主线程上执行；同步 command 本身运行在主线程。
-        unsafe { set_windows_mini_blur_behind(hwnd_raw, active) }?;
+        let result = unsafe { set_windows_mini_blur_behind(hwnd_raw, active) };
+        if result.is_ok() {
+            // 进入/退出 mini 都先关闭系统亚克力；仅在列表展开时由队列命令开启
+            let _ = unsafe { set_windows_mini_acrylic(hwnd_raw, false) };
+            WINDOWS_MINI_SURFACE_ACTIVE.store(active, Ordering::Release);
+        }
+        result?;
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -98,6 +148,40 @@ pub fn set_windows_mini_surface(app: tauri::AppHandle, active: bool) -> Result<(
     }
 
     Ok(())
+}
+
+/// 同步 Windows mini 正在播放列表面板的系统亚克力背景。
+/// - active=true：开启 Windows 11 系统桌面亚克力（DWM 整窗材质，专辑封面本身不透明，
+///   视觉上只有列表面板与其透明间隙透出磨砂壁纸）；
+/// - active=false：关闭系统亚克力，恢复纯透明表面；
+/// - 非 mini / 非 Windows：安全空操作。
+#[tauri::command]
+pub fn set_windows_mini_queue_blur(app: tauri::AppHandle, active: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        if !WINDOWS_MINI_SURFACE_ACTIVE.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let Some(window) = app.get_webview_window("main") else {
+            return Ok(());
+        };
+        let hwnd = window
+            .hwnd()
+            .map_err(|e| format!("获取主窗口句柄失败: {e}"))?;
+        let hwnd_raw = hwnd.0;
+        let result = unsafe { set_windows_mini_acrylic(hwnd_raw, active) };
+        if !active {
+            // 确保回到仅保留专辑框透明边缘的表面
+            let _ = unsafe { set_windows_mini_blur_behind(hwnd_raw, true) };
+        }
+        result
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, active);
+        Ok(())
+    }
 }
 
 /// macOS 主界面快速最大化 / 还原。

@@ -127,6 +127,19 @@ async function setWindowsMiniSurface(active: boolean): Promise<void> {
 }
 
 /**
+ * 同步 Windows mini 正在播放列表面板的 DWM 模糊区域。
+ * 面板本身半透明叠在系统模糊之上，避免 WebView2 透明窗口里 CSS backdrop-filter
+ * 只能采样页内透明内容、无法真正模糊桌面壁纸的问题；非 Windows 为空操作。
+ */
+async function syncWindowsMiniQueueBlur(active: boolean): Promise<void> {
+  try {
+    await invokeRaw<void>('set_windows_mini_queue_blur', { active })
+  } catch (e) {
+    console.error('同步 Windows mini 播放列表模糊失败:', e)
+  }
+}
+
+/**
  * 查询窗口是否处于系统全屏 / 最大化。
  * mini 模式不支持全屏：Windows 点击全屏 / 最大化后前端据此自动切回主模式。
  */
@@ -325,6 +338,8 @@ export function useMiniWindow(
               if (cancelled || !(scale > 0) || !Number.isFinite(scale)) return
               const logical = toLogicalSize(payload, scale)
               if (!logical) return
+              // 窗口尺寸变化后同步列表面板模糊区域（位置、圆角跟随当前客户区）
+              void syncWindowsMiniQueueBlur(queueOpenRef.current)
               const decision = classifyMiniResize({
                 logicalWidth: logical.width,
                 logicalHeight: logical.height,
@@ -582,6 +597,7 @@ export function useMiniWindow(
             }
           }
         }
+        void syncWindowsMiniQueueBlur(queueOpen)
       } catch (e) {
         console.error('[mini] 调整正在播放列表窗口高度失败:', e)
       }
@@ -589,6 +605,12 @@ export function useMiniWindow(
     return () => {
       cancelled = true
     }
+  }, [queueOpen, miniMode, miniReady, nativeMode])
+
+  // Windows：队列面板显示/隐藏或进入 mini 就绪时同步 DWM 模糊区域（关闭时恢复透明）
+  useEffect(() => {
+    if (nativeMode || !miniMode || !miniReady) return
+    void syncWindowsMiniQueueBlur(queueOpen)
   }, [queueOpen, miniMode, miniReady, nativeMode])
 
   if (nativeMode) {

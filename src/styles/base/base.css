@@ -27,45 +27,66 @@ html.platform-windows .eyebrow {
   font-weight: 500;
 }
 
-/* Windows mini 播放列表：模拟 macOS 的雾面玻璃卡片（半透明表面 + 模糊 + 顶部高光），
-   外边缘由专辑框自身圆角决定（窗口透明表面在进入 mini 时由原生侧开启）。 */
+/* Windows mini 播放列表：Win11 亚克力卡片（半透明表面 + 原生 DWM 区域模糊 + 顶部高光），
+   外边缘由专辑框自身圆角决定（窗口透明表面在进入 mini 时由原生侧开启）。
+   原生侧仅对列表面板区域启用 DWM 模糊，避免透明 WebView2 里 CSS backdrop-filter
+   采样不到桌面壁纸、只剩一块平的半透明底色。 */
 html.platform-windows [data-mini-queue-panel] {
   background:
     linear-gradient(
       155deg,
-      rgba(255, 255, 255, 0.12) 0%,
-      rgba(255, 255, 255, 0.03) 38%,
-      rgba(255, 255, 255, 0.05) 100%
+      rgba(255, 255, 255, 0.14) 0%,
+      rgba(255, 255, 255, 0.035) 36%,
+      rgba(255, 255, 255, 0.06) 100%
     ),
-    color-mix(in srgb, var(--surface-1) 52%, transparent) !important;
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-  backdrop-filter: blur(24px) saturate(140%);
-  border-color: rgba(255, 255, 255, 0.14) !important;
+    color-mix(in srgb, var(--surface-1) 48%, transparent) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(28px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.16) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.045),
     0 18px 40px -20px rgba(0, 0, 0, 0.9) !important;
 }
 
-html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar {
-  width: 8px;
+html:not(.platform-windows) [data-mini-queue-panel] [data-mini-queue-list] {
+  scrollbar-width: thin;
 }
 
-html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar-track {
+/* 只保留半透明滚动条滑块：去掉上下箭头、深灰轨道与右下角方块，
+   避免 WebView2 回退到经典滚动条后从面板圆角外扎出来。 */
+html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar-track,
+html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar-track-piece,
+html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar-corner {
   background: transparent;
 }
 
+html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 html.platform-windows [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
-  background-clip: content-box;
-  border: 2px solid transparent;
+  border: 0;
   border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.16) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+  background-clip: padding-box;
 }
 
 html.platform-windows
   [data-mini-queue-panel]
   [data-mini-queue-list]::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-  background-clip: content-box;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.24) 100%);
+  background-clip: padding-box;
 }
 
 /* 各视图顶栏的搜索框右对齐：右边距与搜索框下边到顶栏底边的距离保持一致。

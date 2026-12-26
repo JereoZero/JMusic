@@ -60,7 +60,8 @@ export default function MiniQueuePanel({
         ref={queueListRef}
         role="list"
         aria-label="正在播放列表"
-        className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 [scrollbar-width:thin]"
+        data-mini-queue-list
+        className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2"
       >
         {queue.length === 0 ? (
           <p className="px-2 py-5 text-center text-[11px] text-white/62">播放队列为空</p>

@@ -499,6 +499,7 @@ describe('MiniPlayerView', () => {
       expect(screen.getByText('正在播放列表')).toBeInTheDocument()
       expect(screen.getByText('2 首')).toBeInTheDocument()
       const list = screen.getByRole('list', { name: '正在播放列表' })
+      expect(list).toHaveAttribute('data-mini-queue-list')
       expect(list).toHaveTextContent('晴天')
       expect(list).toHaveTextContent('七里香')
       const albumFrame = document.querySelector('[data-mini-album-frame]') as HTMLElement

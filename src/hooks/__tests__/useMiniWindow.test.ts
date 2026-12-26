@@ -673,6 +673,9 @@ describe('useMiniWindow', () => {
       width: MINI_WINDOW_SIZE,
       height: MINI_WINDOW_SIZE + MINI_QUEUE_EXTENT,
     })
+    await waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith('set_windows_mini_queue_blur', { active: true })
+    )
   })
 
   it('运行中切换正在播放列表只增减窗口高度，专辑框宽度不变', async () => {
