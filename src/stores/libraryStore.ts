@@ -4,7 +4,7 @@ import api from '../api'
 import { toast } from 'sonner'
 import { fileNameFromPath } from '../utils/platform'
 import { mutex } from 'async-mutex-lite'
-import { useOperationLogStore } from './operationLogStore'
+import { useOperationLogStore, type OperationLogMeta } from './operationLogStore'
 import { getLanguage } from './languageStore'
 import {
   clearCoverStoreCache,
@@ -21,8 +21,8 @@ import {
 import { setHotPlayCountsProvider } from './playQueueStore'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 
-const log = (action: string, detail?: string, error?: string) => {
-  useOperationLogStore.getState().log(action, detail, error)
+const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
+  useOperationLogStore.getState().log(action, detail, error, meta)
 }
 
 // 并发保护：防止快速多次调用 fetchSongs/refreshAll 导致后返回的响应覆盖先返回的
@@ -392,7 +392,14 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const prevHidden = new Set(prev.hiddenPaths)
       const shouldUnhide = unhideWhenLiked && prevHidden.has(path) && newLiked
 
-      log('点击喜欢', `${newLiked ? '添加' : '取消'}: ${fileNameFromPath(path)}`)
+      log('点击喜欢', `${newLiked ? '添加' : '取消'}: ${fileNameFromPath(path)}`, undefined, {
+        fields: {
+          path,
+          file: fileNameFromPath(path),
+          action: newLiked ? 'like' : 'unlike',
+          wasHidden: prev.hiddenPaths.has(path),
+        },
+      })
 
       // 乐观更新：先更新 UI 状态
       const newLikedPaths = new Set(prev.likedPaths)
@@ -464,7 +471,14 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const prevHidden = new Set(prev.hiddenPaths)
       const prevLiked = new Set(prev.likedPaths)
 
-      log('点击隐藏', `${newHidden ? '隐藏' : '显示'}: ${fileNameFromPath(path)}`)
+      log('点击隐藏', `${newHidden ? '隐藏' : '显示'}: ${fileNameFromPath(path)}`, undefined, {
+        fields: {
+          path,
+          file: fileNameFromPath(path),
+          action: newHidden ? 'hide' : 'unhide',
+          wasLiked: prev.likedPaths.has(path),
+        },
+      })
 
       // 乐观更新：先更新 UI 状态
       const newHiddenPaths = new Set(prev.hiddenPaths)
@@ -547,7 +561,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
 
   batchToggleLike: async (paths, liked, options) => {
     if (paths.length === 0) return
-    log('批量喜欢', `${liked ? '添加' : '取消'} ${paths.length} 首`)
+    log('批量喜欢', `${liked ? '添加' : '取消'} ${paths.length} 首`, undefined, {
+      fields: { action: liked ? 'like' : 'unlike', count: paths.length },
+    })
     // 乐观更新：喜欢隐藏歌曲时一并取消隐藏（否则「我喜欢」列表过滤后看不到它）
     const currentHidden = get().hiddenPaths
     const hiddenTargets = liked ? paths.filter((p) => currentHidden.has(p)) : []
@@ -599,7 +615,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
 
   batchToggleHidden: async (paths, hidden) => {
     if (paths.length === 0) return
-    log('批量隐藏', `${hidden ? '隐藏' : '恢复'} ${paths.length} 首`)
+    log('批量隐藏', `${hidden ? '隐藏' : '恢复'} ${paths.length} 首`, undefined, {
+      fields: { action: hidden ? 'hide' : 'unhide', count: paths.length },
+    })
     const newHiddenPaths = new Set(get().hiddenPaths)
     paths.forEach((p) => {
       if (hidden) newHiddenPaths.add(p)

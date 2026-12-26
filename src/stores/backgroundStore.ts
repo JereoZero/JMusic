@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useOperationLogStore } from './operationLogStore'
 import { persist } from 'zustand/middleware'
 import { DEFAULT_MAIN_BACKGROUND_MODE, type MainBackgroundMode } from '../utils/mainBackground'
 import {
@@ -73,18 +74,55 @@ function normalizeHiddenFeatures(
 
 export const useBackgroundStore = create<BackgroundState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       mode: DEFAULT_MAIN_BACKGROUND_MODE,
       glass: DEFAULT_MAIN_BACKGROUND_GLASS,
       logoFollowTheme: DEFAULT_LOGO_FOLLOW_THEME,
       hiddenFeatures: { ...DEFAULT_HIDDEN_FEATURES },
-      setMode: (mode) => set({ mode }),
-      setGlass: (glass) => set({ glass }),
-      setLogoFollowTheme: (logoFollowTheme) => set({ logoFollowTheme }),
-      setHiddenFeature: (feature, enabled) =>
+      setMode: (mode) => {
+        const previous = get().mode
+        set({ mode })
+        if (previous !== mode) {
+          useOperationLogStore.getState().log('切换背景主题', `${previous} → ${mode}`, undefined, {
+            fields: { from: previous, to: mode },
+          })
+        }
+      },
+      setGlass: (glass) => {
+        const previous = get().glass
+        set({ glass })
+        if (previous !== glass) {
+          useOperationLogStore
+            .getState()
+            .log('切换液态玻璃质感', glass ? '开启' : '关闭', undefined, {
+              fields: { from: previous, to: glass },
+            })
+        }
+      },
+      setLogoFollowTheme: (logoFollowTheme) => {
+        const previous = get().logoFollowTheme
+        set({ logoFollowTheme })
+        if (previous !== logoFollowTheme) {
+          useOperationLogStore
+            .getState()
+            .log('Logo 跟随主题色', logoFollowTheme ? '开启' : '关闭', undefined, {
+              fields: { from: previous, to: logoFollowTheme },
+            })
+        }
+      },
+      setHiddenFeature: (feature, enabled) => {
+        const previous = get().hiddenFeatures[feature]
         set((state) => ({
           hiddenFeatures: { ...state.hiddenFeatures, [feature]: enabled },
-        })),
+        }))
+        if (previous !== enabled) {
+          useOperationLogStore
+            .getState()
+            .log('隐藏功能开关', `${feature}: ${previous} → ${enabled}`, undefined, {
+              fields: { feature, from: previous, to: enabled },
+            })
+        }
+      },
     }),
     {
       name: MAIN_BACKGROUND_STORAGE_KEY,

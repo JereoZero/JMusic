@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useOperationLogStore } from './operationLogStore'
 import { persist } from 'zustand/middleware'
 import {
   CUSTOM_THEME_ID,
@@ -46,11 +47,33 @@ export const useThemeStore = create<ThemeState>()(
       currentThemeId: ADAPTIVE_THEME_ID,
       customColor: DEFAULT_CUSTOM_COLOR,
       adaptiveColor: null,
-      setTheme: (id: ThemeSelection) => set({ currentThemeId: id }),
+      setTheme: (id: ThemeSelection) => {
+        const previous = get().currentThemeId
+        set({ currentThemeId: id })
+        if (previous !== id) {
+          useOperationLogStore.getState().log('切换主题', `${previous} → ${id}`, undefined, {
+            fields: { from: previous, to: id },
+          })
+        }
+      },
       setCustomColor: (hex: string) => {
         const normalized = normalizeHex(hex)
         if (!normalized) return
+        const previous = get()
+        const themeChanged = previous.currentThemeId !== CUSTOM_THEME_ID
+        const colorChanged = previous.customColor !== normalized
         set({ customColor: normalized, currentThemeId: CUSTOM_THEME_ID })
+        if (themeChanged || colorChanged) {
+          useOperationLogStore
+            .getState()
+            .log('自定义主题色', `${previous.customColor} → ${normalized}`, undefined, {
+              fields: {
+                from: previous.customColor,
+                to: normalized,
+                theme: CUSTOM_THEME_ID,
+              },
+            })
+        }
       },
       setAdaptiveColor: (hex: string | null) => set({ adaptiveColor: normalizeHex(hex) }),
       getPrimaryColor: () => resolvePrimaryColor(get()),

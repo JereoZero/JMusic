@@ -325,6 +325,7 @@ fn main() {
             commands::get_logs_as_text,
             commands::log_frontend,
             commands::get_log_file_path,
+            commands::get_persistent_logs,
             commands::export_diagnostics,
             // 播放历史
             commands::add_play_history,

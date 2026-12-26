@@ -14,6 +14,7 @@ import {
 } from '../utils/playQueue'
 
 export { isSameTrackSet, isSameTrackOrder, shuffleTracksKeepCurrent } from '../utils/playQueue'
+import { useOperationLogStore } from './operationLogStore'
 
 export type QueueSource = 'liked' | 'local' | 'history' | 'hidden' | 'album' | 'artist' | 'playlist'
 
@@ -73,6 +74,14 @@ export interface QueueSnapshot {
   lastSongPath: string | null
   queueIds?: string[]
   originalQueueIds?: string[]
+}
+
+const logQueue = (
+  action: string,
+  detail?: string,
+  fields?: Record<string, string | number | boolean | undefined>
+) => {
+  useOperationLogStore.getState().log(action, detail, undefined, { fields })
 }
 
 interface PlayQueueStore extends PlayQueueState {
@@ -386,6 +395,11 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             originalQueueIds: [...originalIds, id],
           }
         })
+        logQueue('队列加入歌曲', song.title, {
+          title: song.title,
+          path: song.path,
+          queueSize: get().queue.length,
+        })
         notifyQueueEdit()
       },
 
@@ -405,6 +419,10 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             queueIds: [...queueIds, ...batchIds],
             originalQueueIds: [...originalIds, ...batchIds],
           }
+        })
+        logQueue('队列批量加入', `${songs.length} 首`, {
+          count: songs.length,
+          queueSize: get().queue.length,
         })
         notifyQueueEdit()
       },
@@ -453,6 +471,11 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             originalQueueIds: newOriginalIds,
           }
         })
+        logQueue('队列下一首播放', song.title, {
+          title: song.title,
+          path: song.path,
+          queueSize: get().queue.length,
+        })
         notifyQueueEdit()
       },
 
@@ -494,6 +517,10 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             queueIds: newQueueIds,
             originalQueueIds: newOriginalIds,
           }
+        })
+        logQueue('队列批量下一首播放', `${songs.length} 首`, {
+          count: songs.length,
+          queueSize: get().queue.length,
         })
         notifyQueueEdit()
       },
@@ -552,6 +579,15 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
 
         // 队列 state 更新完成后再同步联动 playerStore：不再经过动态 import 的微任务窗口；
         // 暂停态删除当前曲时 currentSong 在当前调用栈内即落定为下一首，窗口内 togglePlay 走 playSong。
+        const removedSong = get().queue[index]
+        if (removedSong) {
+          logQueue('队列移除歌曲', removedSong.title, {
+            title: removedSong.title,
+            path: removedSong.path,
+            index,
+            queueSize: get().queue.length,
+          })
+        }
         const action = removedAction.current
         const bridge = queuePlayerBridge
         if (action && bridge) {
@@ -571,6 +607,7 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
       },
 
       clearQueue: () => {
+        const previousSize = get().queue.length
         set({
           queue: [],
           originalQueue: [],
@@ -587,6 +624,9 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
         if (queuePlayerBridge?.getCurrentSong()) {
           // releaseCurrent 同步落定未加载态 + currentSong=null，再异步停止后端
           queuePlayerBridge.releaseCurrent(null)
+        }
+        if (previousSize > 0) {
+          logQueue('清空播放队列', `${previousSize} 首`, { previousSize })
         }
         notifyQueueEdit()
       },
@@ -619,6 +659,9 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             originalQueueIds: keptOriginalIds,
           }
         })
+        if (get().currentIndex >= 0 && get().queue.length > 0) {
+          logQueue('清空待播放队列', undefined, { remaining: get().queue.length })
+        }
         notifyQueueEdit()
       },
 
@@ -641,6 +684,9 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             currentIndex: 0,
           }
         })
+        if (get().queue.length === 1) {
+          logQueue('仅保留当前歌曲', get().queue[0]?.title)
+        }
         notifyQueueEdit()
       },
 
@@ -743,6 +789,13 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             currentIndex: newIndex,
           }
         })
+        const moved = get().queue[toIndex]
+        logQueue('调整队列顺序', `${fromIndex} → ${toIndex}`, {
+          fromIndex,
+          toIndex,
+          title: moved?.title,
+          path: moved?.path,
+        })
         notifyQueueEdit()
       },
 
@@ -805,6 +858,8 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             currentIndex: state.currentIndex < 0 ? -1 : 0,
           }
         })
+        if (get().queue.length > 1)
+          logQueue('随机打乱队列', undefined, { queueSize: get().queue.length })
         notifyQueueEdit()
       },
 
@@ -829,6 +884,8 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             currentIndex: state.currentIndex < 0 ? -1 : 0,
           }
         })
+        if (get().queue.length > 1)
+          logQueue('随机热播重排队列', undefined, { queueSize: get().queue.length })
         notifyQueueEdit()
       },
 
@@ -853,6 +910,8 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
             currentIndex: newIndex,
           }
         })
+        if (get().queue.length > 1)
+          logQueue('恢复原始队列顺序', undefined, { queueSize: get().queue.length })
         notifyQueueEdit()
       },
 
@@ -881,6 +940,10 @@ export const usePlayQueueStore = create<PlayQueueStore>()(
           get().unshuffleQueue()
         }
         usePlayerSettingsStore.getState().setPlayMode(mode)
+        logQueue('切换播放模式', `${previousMode} → ${mode}`, {
+          from: previousMode,
+          to: mode,
+        })
         // 播放模式变化（含 list/loop/shuffle/hot 切换）也可能改变下一首，统一通知撤销旧准备
         notifyQueueEdit()
         return mode

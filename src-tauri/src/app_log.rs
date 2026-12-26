@@ -26,7 +26,7 @@
 
 use chrono::{DateTime, Local, Utc};
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ use tracing_subscriber::layer::{Context, Layer};
 use tracing_subscriber::registry::LookupSpan;
 use ts_rs::TS;
 
-/// 缓冲区上限。前端默认拉 100 条、「复制日志」取 100 条，
+/// 缓冲区上限。前端默认一次拉满 500 条（与缓冲一致），持久化日志可另读更早内容；
 /// 500 足够覆盖一次完整扫描的日志量，又不会占内存。
 pub const MAX_LOG_ENTRIES: usize = 500;
 /// 单个日志文件超过该大小时在启动阶段轮转为 `.1`
@@ -60,6 +60,10 @@ pub struct AppLog {
     pub message: String,
     pub target: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// tracing 结构化字段（key=value），例如 count / path / duration_ms
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub fields: Option<BTreeMap<String, String>>,
 }
 
 struct Buffer {
@@ -179,6 +183,16 @@ impl Buffer {
     }
 
     fn push(&mut self, level: &str, message: String, target: Option<String>) {
+        self.push_with_fields(level, message, target, BTreeMap::new());
+    }
+
+    fn push_with_fields(
+        &mut self,
+        level: &str,
+        message: String,
+        target: Option<String>,
+        fields: BTreeMap<String, String>,
+    ) {
         if self.entries.len() >= MAX_LOG_ENTRIES {
             self.entries.pop_front();
         }
@@ -190,6 +204,11 @@ impl Buffer {
             message,
             target,
             created_at: Utc::now(),
+            fields: if fields.is_empty() {
+                None
+            } else {
+                Some(fields)
+            },
         });
     }
 
@@ -279,15 +298,25 @@ pub fn format_log_line(
     level: &str,
     target: Option<&str>,
     message: &str,
+    fields: Option<&BTreeMap<String, String>>,
 ) -> String {
     let local = created_at.with_timezone(&Local);
-    format!(
+    let mut line = format!(
         "[{}] [{}] [{}] {}",
         local.format("%Y-%m-%d %H:%M:%S%.3f"),
         level,
         target.unwrap_or("-"),
         truncate_chars(message, MAX_LOG_MESSAGE_CHARS)
-    )
+    );
+    if let Some(fields) = fields.filter(|f| !f.is_empty()) {
+        let pairs = fields
+            .iter()
+            .map(|(k, v)| format!("{}={}", k, truncate_chars(v, 500)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        line.push_str(&format!(" [字段: {}]", pairs));
+    }
+    line
 }
 
 /// 文件超过阈值时轮转：`jlocal.log` → `jlocal.log.1`（只保留一份轮转备份）。
@@ -397,6 +426,7 @@ fn init_file_logging_with_path(path: PathBuf) -> Option<PathBuf> {
             &log.level,
             log.target.as_deref(),
             &log.message,
+            log.fields.as_ref(),
         ));
     }
     Some(path)
@@ -460,32 +490,57 @@ pub fn install_panic_hook() {
     }));
 }
 
-/// tracing Layer：把事件的 message 抽出来送进缓冲区。
+/// tracing Layer：把事件的 message 与结构化字段送进缓冲区并写入文件。
 pub struct LogLayer;
 
-/// 从事件里取出 `message` 字段。
+/// 从事件里取出 `message` 与其余 `key=value` 结构化字段。
 ///
 /// `info!("共 {} 首", n)` 这类宏调用把格式化结果记进名为 `message` 的字段，
 /// 且经 `record_debug` 递送 —— `format_args!` 的 Debug 即其 Display 输出，
 /// 所以 `format!("{:?}", v)` 不会多出引号。
 #[derive(Default)]
-struct MessageVisitor {
+struct EventVisitor {
     message: String,
+    fields: BTreeMap<String, String>,
 }
 
-impl Visit for MessageVisitor {
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "message" {
-            self.message = format!("{:?}", value);
+impl EventVisitor {
+    fn record_field(&mut self, field: &Field, value: String) {
+        let name = field.name();
+        if name == "message" {
+            self.message = value;
+        } else if !name.is_empty() {
+            self.fields
+                .insert(name.to_string(), truncate_chars(&value, 500));
         }
+    }
+}
+
+impl Visit for EventVisitor {
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        self.record_field(field, format!("{:?}", value));
     }
 
     // 显式覆盖 record_str：默认实现会转调 record_debug，
     // 给 &str 字段加上引号（"xxx"），对 message 字段是干扰。
     fn record_str(&mut self, field: &Field, value: &str) {
-        if field.name() == "message" {
-            self.message = value.to_string();
-        }
+        self.record_field(field, value.to_string());
+    }
+
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        self.record_field(field, value.to_string());
+    }
+
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        self.record_field(field, value.to_string());
+    }
+
+    fn record_f64(&mut self, field: &Field, value: f64) {
+        self.record_field(field, value.to_string());
+    }
+
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.record_field(field, value.to_string());
     }
 }
 
@@ -495,7 +550,7 @@ where
 {
     fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
         let meta = event.metadata();
-        let mut visitor = MessageVisitor::default();
+        let mut visitor = EventVisitor::default();
         event.record(&mut visitor);
         if visitor.message.is_empty() {
             return;
@@ -503,15 +558,17 @@ where
         let level = meta.level().as_str();
         let target = meta.target().to_string();
         let message = visitor.message;
+        let fields = visitor.fields;
         let created_at = Utc::now();
         if let Ok(mut buf) = BUFFER.lock() {
-            buf.push(level, message.clone(), Some(target.clone()));
+            buf.push_with_fields(level, message.clone(), Some(target.clone()), fields.clone());
         }
         write_file_line(&format_log_line(
             &created_at,
             level,
             Some(&target),
             &message,
+            Some(&fields),
         ));
     }
 }
@@ -609,7 +666,7 @@ mod tests {
     #[test]
     fn log_line_truncates_huge_messages_and_keeps_format() {
         let huge = "错".repeat(MAX_LOG_MESSAGE_CHARS + 100);
-        let line = format_log_line(&Utc::now(), "ERROR", Some("jlocal::test"), &huge);
+        let line = format_log_line(&Utc::now(), "ERROR", Some("jlocal::test"), &huge, None);
         assert!(line.contains("[ERROR] [jlocal::test]"));
         assert!(line.contains("…[truncated]"));
         assert!(line.chars().count() < MAX_LOG_MESSAGE_CHARS + 120);
@@ -697,6 +754,12 @@ mod tests {
         let subscriber = tracing_subscriber::registry().with(LogLayer);
         tracing::subscriber::with_default(subscriber, || {
             tracing::info!(target: "jlocal::test", "hello via layer");
+            tracing::info!(
+                target: "jlocal::test",
+                count = 3,
+                song = "/music/a.mp3",
+                "structured event"
+            );
         });
 
         let content = fs::read_to_string(&path).unwrap();
@@ -704,11 +767,21 @@ mod tests {
         assert!(content.contains("persistent line-1"));
         assert!(content.contains("panic line"));
         assert!(content.contains("[INFO] [jlocal::test] hello via layer"));
+        assert!(content.contains("structured event"));
+        assert!(content.contains("count=3"), "应保留 tracing 数值字段");
+        assert!(
+            content.contains("song=/music/a.mp3"),
+            "应保留 tracing 字符串字段"
+        );
 
-        let tail = read_persistent_log_tail(2);
+        let tail = read_persistent_log_tail(4);
         let lines: Vec<&str> = tail.lines().collect();
-        assert_eq!(lines.len(), 2);
-        assert!(lines[0].contains("panic line"));
-        assert!(lines[1].contains("hello via layer"));
+        assert_eq!(lines.len(), 4);
+        assert!(lines[0].contains("persistent line-1"));
+        assert!(lines[1].contains("panic line"));
+        assert!(lines[2].contains("hello via layer"));
+        assert!(lines[3].contains("structured event"));
+        assert!(lines[3].contains("count=3"));
+        assert!(lines[3].contains("song=/music/a.mp3"));
     }
 }

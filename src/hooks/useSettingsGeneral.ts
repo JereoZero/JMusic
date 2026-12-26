@@ -160,6 +160,7 @@ export function useSettingsGeneral() {
       resetPlayHistoryCache()
       // 清空历史会同时清掉 play_counts，前端次数同步归零，避免本地列表残留旧次数
       await fetchPlayCounts()
+      useOperationLogStore.getState().log('清空播放历史', undefined)
       toast.success('已清空播放历史')
     } catch (error) {
       toast.error('清空失败')
@@ -213,10 +214,15 @@ export function useSettingsGeneral() {
   }
 
   const handleExportBackup = async () => {
+    const startedAt = Date.now()
     setBackupBusy(true)
     try {
       const path = await api.exportLibraryBackup()
       if (path) {
+        useOperationLogStore.getState().log('导出曲库备份', path, undefined, {
+          fields: { path },
+          durationMs: Date.now() - startedAt,
+        })
         toast.success('曲库备份已导出', { description: path, duration: 6000 })
       }
     } catch (error) {
@@ -315,6 +321,7 @@ export function useSettingsGeneral() {
     ) {
       return
     }
+    const startedAt = Date.now()
     setBackupBusy(true)
     try {
       const stats = await api.restoreLibraryBackupFromFile(
@@ -323,6 +330,22 @@ export function useSettingsGeneral() {
         restoreSecondaries.map((item) => ({ name: item.name, target: item.target.trim() }))
       )
       await refreshLibraryAfterRestore()
+      useOperationLogStore
+        .getState()
+        .log('恢复曲库备份', `匹配 ${stats.matched_songs}/${stats.total_songs} 首`, undefined, {
+          fields: {
+            file: backupPreview.file_path,
+            primary: restorePrimary.trim(),
+            secondaryCount: restoreSecondaries.length,
+            matched: stats.matched_songs,
+            total: stats.total_songs,
+            unmatched: stats.unmatched.length,
+            playlists: stats.playlists,
+            liked: stats.liked,
+            playHistory: stats.play_history,
+          },
+          durationMs: Date.now() - startedAt,
+        })
       setMusicFolder(restorePrimary.trim())
       try {
         setSecondaryFolders(await api.getSecondaryFolders())
@@ -347,6 +370,14 @@ export function useSettingsGeneral() {
       ) {
         return
       }
+      useOperationLogStore
+        .getState()
+        .log(
+          '恢复曲库备份失败',
+          backupPreview.file_path,
+          error instanceof Error ? error.message : String(error),
+          { fields: { file: backupPreview.file_path } }
+        )
       toast.error('恢复备份失败')
       handleError(error, '恢复曲库备份')
     } finally {
@@ -364,6 +395,7 @@ export function useSettingsGeneral() {
     setCancellingScan(true)
     try {
       await api.cancelScan()
+      useOperationLogStore.getState().log('取消扫描', musicFolder)
     } catch (error) {
       setCancellingScan(false)
       handleError(error, '取消扫描')
@@ -372,6 +404,9 @@ export function useSettingsGeneral() {
 
   const handleScanFailure = async (error: unknown, action: string, fallback = '扫描失败') => {
     if (isScanCancelledError(error)) {
+      useOperationLogStore.getState().log('取消扫描', action, undefined, {
+        fields: { action },
+      })
       toast('已取消扫描')
       resetScanProgress()
       await fetchSongsAfterScan()
@@ -386,6 +421,11 @@ export function useSettingsGeneral() {
       resetScanProgress()
       return
     }
+    useOperationLogStore
+      .getState()
+      .log(`${action}失败`, undefined, error instanceof Error ? error.message : String(error), {
+        fields: { action },
+      })
     toast.error(fallback)
     handleError(error, action)
   }
@@ -414,12 +454,29 @@ export function useSettingsGeneral() {
       setMissingBusy(true)
       const folder = await api.pickRelocationFolder()
       if (!folder) return
+      const startedAt = Date.now()
       const report = await api.relocateMissingSongs(folder)
       // 先迁移旧路径的歌词偏移，再刷新曲库；否则 App 的 prune 会先把旧路径记录清理掉
       migrateLyricOffsets(report.relocated)
       await refreshLibraryAfterRestore()
       const remaining = await api.getMissingSongs()
       setMissingSongs(remaining)
+      useOperationLogStore
+        .getState()
+        .log(
+          '重新定位缺失歌曲',
+          `已定位 ${report.relocated.length} 首，仍未找到 ${remaining.length} 首`,
+          undefined,
+          {
+            fields: {
+              folder,
+              relocated: report.relocated.length,
+              skipped: report.skipped.length,
+              remaining: remaining.length,
+            },
+            durationMs: Date.now() - startedAt,
+          }
+        )
       if (report.relocated.length === 0 && report.skipped.length === 0) {
         toast.info('没有需要重新定位的缺失歌曲')
       } else {
@@ -475,7 +532,21 @@ export function useSettingsGeneral() {
       await fetchHiddenPaths()
       await fetchPlayCounts()
       await fetchSongs()
+      const startedAt = Date.now()
       const result = await api.scanFolder(musicFolder)
+      useOperationLogStore
+        .getState()
+        .log('清除全部历史数据', formatScanMessage('重新扫描：', result), undefined, {
+          fields: {
+            folder: musicFolder,
+            normal: result.normal,
+            encrypted: result.encrypted,
+            skipped: result.skipped ?? 0,
+            saveFailed: result.save_failed ?? 0,
+            metadataErrors: result.metadata_errors ?? 0,
+          },
+          durationMs: Date.now() - startedAt,
+        })
       toast.success(formatScanMessage('已清除全部历史数据，重新扫描', result))
       await fetchSongsAfterScan()
     } catch (error) {
@@ -492,6 +563,9 @@ export function useSettingsGeneral() {
     setLoading(true)
     try {
       const count = await api.clearHiddenSongs()
+      useOperationLogStore.getState().log('清空隐藏列表', `${count} 首`, undefined, {
+        fields: { count },
+      })
       toast.success(`已清空 ${count} 首隐藏歌曲`)
       await fetchHiddenPaths()
       await fetchSongs()
@@ -521,8 +595,18 @@ export function useSettingsGeneral() {
         if (!confirmed) return
 
         setMusicFolder(selected)
+        const startedAt = Date.now()
         await api.setSetting('music_folder', selected)
         const result = await api.scanFolder(selected)
+        useOperationLogStore.getState().log('更换音乐文件夹', selected, undefined, {
+          fields: {
+            folder: selected,
+            normal: result.normal,
+            encrypted: result.encrypted,
+            skipped: result.skipped ?? 0,
+          },
+          durationMs: Date.now() - startedAt,
+        })
         toast.success(formatScanMessage('主文件夹已更新，', result))
         await fetchSongsAfterScan()
       }
@@ -544,6 +628,22 @@ export function useSettingsGeneral() {
         // 重新拉取完整链接列表，拿到后端生成的真实链接名（重名时会加 _1 后缀）
         setSecondaryFolders(await api.getSecondaryFolders())
         const added = result.added_secondary_folders.length
+        useOperationLogStore
+          .getState()
+          .log(
+            '添加副文件夹',
+            `新增 ${added} 个，忽略 ${result.ignored_paths.length} 项`,
+            undefined,
+            {
+              fields: {
+                selected: selected.length,
+                added,
+                ignored: result.ignored_paths.length,
+                normal: result.summary.normal,
+                encrypted: result.summary.encrypted,
+              },
+            }
+          )
         if (added > 0) {
           toast.success(`已添加 ${added} 个副文件夹`)
         } else {
@@ -580,9 +680,22 @@ export function useSettingsGeneral() {
         return
       }
       // 按链接名（相对主目录的组件路径）删除，唯一且支持深层链接
+      const startedAt = Date.now()
       await api.removeSecondaryFolder(folderToRemove.name)
       setSecondaryFolders((prev) => prev.filter((_, i) => i !== index))
       const result = await api.scanFolder(musicFolder)
+      useOperationLogStore
+        .getState()
+        .log('删除副文件夹', `${folderToRemove.name}（${folderToRemove.target}）`, undefined, {
+          fields: {
+            name: folderToRemove.name,
+            target: folderToRemove.target,
+            normal: result.normal,
+            encrypted: result.encrypted,
+            skipped: result.skipped ?? 0,
+          },
+          durationMs: Date.now() - startedAt,
+        })
       toast.success(formatScanMessage('已删除副文件夹，扫描完成！', result))
       await fetchSongsAfterScan()
     } catch (error) {
@@ -596,7 +709,21 @@ export function useSettingsGeneral() {
   const handleRescan = async () => {
     setLoading(true)
     try {
+      const startedAt = Date.now()
       const result = await api.scanFolder(musicFolder)
+      useOperationLogStore
+        .getState()
+        .log('重新扫描曲库', formatScanMessage('扫描完成：', result), undefined, {
+          fields: {
+            folder: musicFolder,
+            normal: result.normal,
+            encrypted: result.encrypted,
+            skipped: result.skipped ?? 0,
+            saveFailed: result.save_failed ?? 0,
+            metadataErrors: result.metadata_errors ?? 0,
+          },
+          durationMs: Date.now() - startedAt,
+        })
       toast.success(formatScanMessage('扫描完成！', result))
       await fetchSongsAfterScan()
     } catch (error) {
