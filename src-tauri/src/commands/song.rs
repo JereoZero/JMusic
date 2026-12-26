@@ -242,8 +242,12 @@ async fn extract_cover_with_fallback(
         // 按内容哈希共享落盘：同一专辑多首歌引用同一个封面文件；
         // 写回 DB 后，小封面（列表）也能复用，不必每次重新扫目录。
         let cover_for_save = cover.clone();
+        let path_for_save = path.to_string();
         let saved = tokio::task::spawn_blocking(move || {
-            crate::cover_store::save_shared_cover_from_base64(&cover_for_save)
+            crate::cover_store::save_shared_cover_from_base64_for_song(
+                &path_for_save,
+                &cover_for_save,
+            )
         })
         .await;
         if let Ok(Ok(token)) = saved {
@@ -259,7 +263,7 @@ async fn extract_cover_with_fallback(
 
     // 3. 同专辑回退：部分曲目没有内嵌封面，复用同专辑其他曲目已提取的封面
     if let Ok(Some(token)) = db.get_album_cover_fallback(path).await {
-        if let Some(bytes) = crate::cover_store::read_cover_bytes(&token) {
+        if let Some(bytes) = crate::cover_store::read_cover_bytes_for_song(&token, path) {
             use base64::{engine::general_purpose::STANDARD, Engine};
             if let Err(e) = db.update_song_cover(path, &token).await {
                 tracing::warn!("Failed to persist album fallback cover: {}", e);
@@ -574,8 +578,8 @@ pub async fn get_song_covers_batch(
                     // cover 现在是 `file:{文件名}` 或旧的 base64，统一经 cover_store 解析。
                     // 缩略图生成失败时**不回退整图**：这是列表用的小位图，塞进几 MB
                     // 原图会让一次批量请求放大成几十 MB 的 IPC 负载与内存占用。
-                    let thumbnail =
-                        crate::cover_store::read_cover_bytes(&cover).and_then(|bytes| {
+                    let thumbnail = crate::cover_store::read_cover_bytes_for_song(&cover, &path)
+                        .and_then(|bytes| {
                             crate::thumbnail::create_thumbnail(&bytes, &path, THUMBNAIL_SMALL_SIZE)
                                 .ok()
                         })?;
@@ -622,15 +626,13 @@ pub async fn get_song_covers_batch(
                 album_candidates
                     .into_par_iter()
                     .filter_map(|(path, token)| {
-                        let thumbnail =
-                            crate::cover_store::read_cover_bytes(&token).and_then(|bytes| {
-                                crate::thumbnail::create_thumbnail(
-                                    &bytes,
-                                    &path,
-                                    THUMBNAIL_SMALL_SIZE,
-                                )
+                        let thumbnail = crate::cover_store::read_cover_bytes_for_song(
+                            &token, &path,
+                        )
+                        .and_then(|bytes| {
+                            crate::thumbnail::create_thumbnail(&bytes, &path, THUMBNAIL_SMALL_SIZE)
                                 .ok()
-                            })?;
+                        })?;
                         Some((path, (token, thumbnail)))
                     })
                     .collect::<HashMap<_, _>>()
@@ -675,7 +677,7 @@ pub async fn get_song_covers_batch(
                 |bytes, path| crate::thumbnail::create_thumbnail(bytes, path, THUMBNAIL_SMALL_SIZE),
                 |path, cover, shared| {
                     if shared {
-                        crate::cover_store::save_shared_cover_from_base64(cover)
+                        crate::cover_store::save_shared_cover_from_base64_for_song(path, cover)
                     } else {
                         crate::cover_store::save_cover_from_base64(path, cover)
                     }
@@ -791,8 +793,8 @@ pub async fn get_song_covers_batch_at_size(
             covers_for_thumbnail
                 .into_par_iter()
                 .filter_map(|(path, cover)| {
-                    let thumbnail =
-                        crate::cover_store::read_cover_bytes(&cover).and_then(|bytes| {
+                    let thumbnail = crate::cover_store::read_cover_bytes_for_song(&cover, &path)
+                        .and_then(|bytes| {
                             crate::thumbnail::create_thumbnail(&bytes, &path, size).ok()
                         })?;
                     Some((path, thumbnail))

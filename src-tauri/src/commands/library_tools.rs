@@ -692,6 +692,23 @@ pub async fn relocate_missing_songs(
         }
     }
 
+    // 歌曲重定位后同步迁移资料目录里的歌词 / 专辑封面 / 偏移侧车到新相对路径
+    if !relocated.is_empty() {
+        let primary_for_assets = primary.clone();
+        let relocated_for_assets = relocated.clone();
+        match tokio::task::spawn_blocking(move || {
+            crate::library_data::migrate_song_assets(&primary_for_assets, &relocated_for_assets)
+        })
+        .await
+        {
+            Ok(moved) if moved > 0 => {
+                tracing::info!("Migrated {} library data asset(s) after relocation", moved);
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!("Library asset relocation task failed: {}", e),
+        }
+    }
+
     tracing::info!(
         "Relocated {} missing song(s), skipped {}",
         relocated.len(),

@@ -245,6 +245,15 @@ fn avatar_cache_path(artist: &str) -> Result<PathBuf, String> {
     Ok(avatar_cache_path_in(&dir, artist))
 }
 
+/// 主音乐文件夹持久化资料目录里的歌手头像路径（`JlocalData/artist_avatars/<hash>.jpg`）。
+fn durable_avatar_path(artist: &str) -> Option<PathBuf> {
+    let root = crate::library_data::active_primary_root()?;
+    Some(crate::library_data::artist_avatar_path(
+        &root,
+        &avatar_file_name(artist),
+    ))
+}
+
 fn is_avatar_cache_filename(name: &str) -> bool {
     let Some(stem) = name.strip_suffix(".jpg") else {
         return false;
@@ -261,6 +270,17 @@ fn read_valid_avatar_file(path: &Path) -> Option<Vec<u8>> {
     tracing::debug!("artist avatar cache invalid, removing: {:?}", path);
     let _ = fs::remove_file(path);
     None
+}
+
+/// 只读校验（用于资料目录里的权威头像：非法时跳过但不删除用户文件）。
+fn read_valid_avatar_bytes_readonly(path: &Path) -> Option<Vec<u8>> {
+    let bytes = fs::read(path).ok()?;
+    if crate::thumbnail::is_valid_jpeg_bytes(&bytes) {
+        Some(bytes)
+    } else {
+        tracing::debug!("artist avatar durable file invalid, ignored: {:?}", path);
+        None
+    }
 }
 
 /// 原子写头像缓存：临时文件 `write_all` 后 rename，失败清理临时文件。
@@ -337,6 +357,78 @@ fn enforce_avatar_cache_budget_in_dir(
     removed
 }
 
+/// 同步应用缓存与主音乐文件夹资料目录中的歌手头像。
+///
+/// - 应用缓存已有但资料目录缺失 → 复制到资料目录（保留用户此前已缓存的头像）；
+/// - 资料目录已有但缓存缺失/内容不同 → 以资料目录为准刷新缓存；
+/// - 非法 JPEG / 非本程序命名文件不处理、不删除。
+pub(crate) fn sync_avatars_with_library(primary: &Path, migrate_cache_to_durable: bool) -> usize {
+    let durable_dir = crate::library_data::artist_avatars_dir(primary);
+    let Ok(cache_dir) = artist_avatar_cache_dir() else {
+        return 0;
+    };
+    if let Err(e) = fs::create_dir_all(&durable_dir) {
+        tracing::warn!(
+            "Failed to create durable artist avatar dir {:?}: {}",
+            durable_dir,
+            e
+        );
+        return 0;
+    }
+    let mut synced = 0usize;
+
+    // 缓存 → 资料目录：仅首次建立资料目录时迁移旧缓存；
+    // 之后资料目录里的头像被外部删除时不自动从缓存复活。
+    if migrate_cache_to_durable {
+        if let Ok(entries) = fs::read_dir(&cache_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !is_avatar_cache_filename(&name) {
+                    continue;
+                }
+                let dest = durable_dir.join(&name);
+                if dest.exists() {
+                    continue;
+                }
+                if let Some(bytes) = read_valid_avatar_bytes_readonly(&entry.path()) {
+                    if write_avatar_atomic(&dest, &bytes).is_ok() {
+                        synced += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // 资料目录 → 缓存（资料目录权威，变化时刷新缓存）
+    if let Ok(entries) = fs::read_dir(&durable_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !is_avatar_cache_filename(&name) {
+                continue;
+            }
+            let Some(bytes) = read_valid_avatar_bytes_readonly(&entry.path()) else {
+                continue;
+            };
+            let cache_path = cache_dir.join(&name);
+            if fs::read(&cache_path).ok().as_deref() == Some(bytes.as_slice()) {
+                continue;
+            }
+            if write_avatar_atomic(&cache_path, &bytes).is_ok() {
+                synced += 1;
+            }
+        }
+    }
+
+    if synced > 0 {
+        let _ = enforce_avatar_cache_budget_in_dir(&cache_dir, MAX_ARTIST_AVATAR_CACHE_BYTES, None);
+        tracing::info!(
+            "Synced {} artist avatar file(s) with library data dir",
+            synced
+        );
+    }
+    synced
+}
+
 /// 获取歌手头像（JPEG base64）。命中磁盘缓存直接返回；未命中时在线抓取并缓存。
 /// 任何失败都返回 None，由前端降级为歌手首字头像。
 pub async fn get_artist_avatar(artist: &str) -> Option<String> {
@@ -352,12 +444,31 @@ pub async fn get_artist_avatar(artist: &str) -> Option<String> {
         }
     };
 
+    // 1. 主音乐文件夹资料目录为权威源（外部工具放入的头像优先，应用缓存被清理后仍可恢复）
+    let durable_path = durable_avatar_path(trimmed);
+    if let Some(path) = durable_path.as_deref() {
+        if let Some(bytes) = read_valid_avatar_bytes_readonly(path) {
+            if let Err(error) = write_avatar_atomic(&cache_path, &bytes) {
+                tracing::debug!("artist avatar cache mirror failed: {}", error);
+            }
+            return Some(STANDARD.encode(bytes));
+        }
+    }
+
+    // 2. 应用数据目录缓存
     if let Some(bytes) = read_valid_avatar_file(&cache_path) {
         return Some(STANDARD.encode(bytes));
     }
 
     match fetch_remote_avatar(trimmed).await {
         Ok(Some(bytes)) => {
+            if let Some(path) = durable_path.as_deref() {
+                if !path.exists() {
+                    if let Err(error) = write_avatar_atomic(path, &bytes) {
+                        tracing::debug!("artist avatar durable write failed: {}", error);
+                    }
+                }
+            }
             match write_avatar_atomic(&cache_path, &bytes) {
                 Ok(()) => {
                     if let Some(dir) = cache_path.parent() {

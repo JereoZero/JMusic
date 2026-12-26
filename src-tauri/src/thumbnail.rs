@@ -219,6 +219,48 @@ pub fn clear_thumbnail_memory_cache() {
     }
 }
 
+/// 精确失效指定歌曲路径的缩略图（资料目录封面变化后调用）。
+///
+/// 缩略图文件名由「歌曲路径 hash + 音频 mtime + 尺寸」组成，外部工具替换资料库封面
+/// 并不会改变音频 mtime；这里按路径 hash 主动删除所有档位缩略图，并清空内存缓存。
+pub fn invalidate_thumbnails_for_paths(song_paths: &[String]) -> usize {
+    if song_paths.is_empty() {
+        return 0;
+    }
+    let Ok(dir) = get_thumbnails_dir() else {
+        return 0;
+    };
+    let hashes: std::collections::HashSet<String> =
+        song_paths.iter().map(|p| path_to_hash(p)).collect();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || !name.ends_with(".jpg") {
+            continue;
+        }
+        let Some(stem) = name.strip_suffix(".jpg") else {
+            continue;
+        };
+        let Some(hash) = stem.split('_').next() else {
+            continue;
+        };
+        if hash.len() != 32 || !hashes.contains(hash) {
+            continue;
+        }
+        if fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    if removed > 0 {
+        clear_thumbnail_memory_cache();
+        tracing::info!("Invalidated {} thumbnail(s) for changed covers", removed);
+    }
+    removed
+}
+
 /// 轻量 JPEG 完整性校验：非空、以 SOI (`FF D8`) 开头、以 EOI (`FF D9`) 结尾。
 ///
 /// 缓存读取路径只需拦截空文件 / 截断 / 明显损坏的文件，让它回退到重新生成；

@@ -12,6 +12,8 @@ import {
   reloadCurrentCover,
 } from './coverStore'
 import { refreshLyricsCache } from '../utils/lyricsCache'
+import { syncLyricOffsetsWithLibrary } from '../hooks/useLyricOffset'
+import { clearArtistAvatarCache } from '../hooks/useArtistAvatar'
 import {
   buildRefreshAllFeedback,
   buildRefreshEmptyFeedback,
@@ -103,6 +105,8 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const songs = await api.getSongs()
       if (opId !== fetchOpId) return // 有更新的请求发出，丢弃过时结果
       set({ songs })
+      // 曲库加载后与资料目录里的歌词偏移侧车同步（外部工具修改 / 首次迁移）
+      void syncLyricOffsetsWithLibrary(songs)
     } catch (error) {
       if (opId !== fetchOpId) return
       const message = error instanceof Error ? error.message : '获取歌曲失败'
@@ -117,7 +121,10 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   fetchSongsAfterScan: async () => {
     // #3 修复：同时清封面+颜色缓存，并重新加载当前歌曲封面
     clearCoverStoreCache()
+    clearArtistAvatarCache()
     await useLibraryStore.getState().fetchSongs()
+    // 启动扫描可能同步了资料目录歌词 / 头像，刷新当前歌词与自定义歌手封面
+    refreshLyricsCache()
     // 歌曲删除可能触发 artist_covers 外键级联清理，顺带同步自定义歌手封面
     void useLibraryStore.getState().fetchArtistCovers()
     reloadCurrentCover()
@@ -239,8 +246,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const likedOpId = ++fetchLikedOpId
       const hiddenOpId = ++fetchHiddenOpId
       const playCountsOpId = ++fetchPlayCountsOpId
-      // 扫描后封面 / 歌词可能已变化或新增：清空前端封面、颜色与歌词缓存，稍后重载当前歌曲封面
+      // 扫描后封面 / 歌词 / 歌手头像可能已变化或新增：清空前端封面、颜色、头像与歌词缓存，稍后重载当前歌曲封面
       clearCoverStoreCache()
+      clearArtistAvatarCache()
       refreshLyricsCache()
       const [songs, likedPaths, hiddenPaths, playCounts] = await Promise.all([
         api.getSongs(),
@@ -284,6 +292,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
             : state.lastPlayedAt,
         artistCovers: artistCoverRecord ? artistCoverRecord : state.artistCovers,
       }))
+      void syncLyricOffsetsWithLibrary(songs)
       reloadCurrentCover()
 
       const addedCount = songs.filter((song) => !beforePaths.has(song.path)).length
@@ -334,11 +343,15 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
 
       const summary = await api.refreshSongsMetadata(uniquePaths)
 
-      // 元数据 / 歌词可能已变化；封面缓存改为按路径精确失效（见下方 diff），保留未受影响的歌曲
+      // 元数据 / 歌词 / 头像可能已变化；封面缓存改为按路径精确失效（见下方 diff），保留未受影响的歌曲
       refreshLyricsCache()
+      clearArtistAvatarCache()
       const songsOpId = ++fetchOpId
       const songs = await api.getSongs()
-      if (songsOpId === fetchOpId) set({ songs })
+      if (songsOpId === fetchOpId) {
+        set({ songs })
+        void syncLyricOffsetsWithLibrary(songs)
+      }
 
       // 刷新选中路径（封面更新）、刷新后消失的路径（删除/迁移旧路径）与新增路径（迁移新路径）
       // 精确失效；其余仍存在且未参与刷新的歌曲封面缓存保持不变，避免无谓重取。

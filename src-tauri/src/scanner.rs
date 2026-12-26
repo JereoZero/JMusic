@@ -111,6 +111,16 @@ where
     let _guard = SCAN_LOCK.lock().await;
     SCAN_CANCEL.store(false, Ordering::SeqCst);
 
+    // 音乐主文件夹（资料目录 JlocalData 的根）：优先 DB 配置，扫描子目录时也指向主目录
+    let library_data_root = db
+        .get_setting("music_folder")
+        .await
+        .ok()
+        .flatten()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| folder.to_string());
+    crate::library_data::set_active_primary_root(&library_data_root);
+
     // 0. 扫描根必须可达 —— 必须在任何清理/探测之前判定。
     //    若根目录不存在（外接盘未挂载 / 路径失效），下面按路径前缀判定的清理
     //    会把整个曲库都视为「不在根下」而删光。
@@ -286,6 +296,14 @@ where
             }
         }
     }
+
+    // 4.5 同步主音乐文件夹的持久化资料目录（歌词 / 专辑封面 / 歌手头像）：
+    //     导入外部工具放入的数据、补齐旧缓存中已有但资料目录缺失的文件；
+    //     专辑封面可能替换 DB token，必须在后续孤儿清理前完成。
+    if is_cancelled() {
+        anyhow::bail!("Scan cancelled");
+    }
+    crate::library_data::sync_library_data(db, &library_data_root).await;
 
     // 5. 回收孤儿/失效缩略图与封面文件：歌曲被移出曲库后，缓存没有任何清理
     //    路径，会随每次库变更持续累积占用磁盘。取数失败时跳过，避免误删整个缓存；

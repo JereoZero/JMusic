@@ -48,6 +48,8 @@ pub async fn get_music_folder_and_targets(
         _ => return Err("Music folder not configured".to_string()),
     };
 
+    crate::library_data::set_active_primary_root(&music_folder);
+
     // 缓存命中时直接返回，避免为一次克隆 spawn 一个 blocking task；
     // 只有真正需要遍历目录树（缓存未命中）才进入 blocking 线程池。
     let secondary_targets =
@@ -114,9 +116,9 @@ pub async fn get_or_create_thumbnail(
         Ok(Some(cover)) => {
             // 创建缩略图（CPU 密集：解码 + Lanczos3 缩放 + JPEG 编码 + 同步文件写入）
             let thumbnail = tokio::task::spawn_blocking(move || {
-                crate::cover_store::read_cover_bytes(&cover).and_then(|bytes| {
-                    crate::thumbnail::create_thumbnail(&bytes, &path_owned, size).ok()
-                })
+                crate::cover_store::read_cover_bytes_for_song(&cover, &path_owned).and_then(
+                    |bytes| crate::thumbnail::create_thumbnail(&bytes, &path_owned, size).ok(),
+                )
             })
             .await
             .map_err(|e| e.to_string())?;

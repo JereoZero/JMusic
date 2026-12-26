@@ -182,21 +182,6 @@ pub async fn refresh_song_metadata(
         })
         .map(|song| PathBuf::from(&song.path))
         .collect();
-    let lyrics = if lyric_paths.is_empty() {
-        0
-    } else {
-        let root = music_root;
-        tokio::task::spawn_blocking(move || {
-            let secondary = crate::path_validator::get_secondary_targets(&root);
-            lyric_paths
-                .par_iter()
-                .filter(|path| crate::lyrics::get_lyrics(path, &root, &secondary).is_some())
-                .count()
-        })
-        .await
-        .unwrap_or(0)
-    };
-
     // 刷新前记录库内全部封面 token，刷新成功后对比出被替换的旧 token 并立即回收，
     // 避免封面内容变化（内容寻址生成新文件名）后旧文件一直残留到下次全量扫描。
     let old_cover_tokens = db.get_all_cover_tokens().await.unwrap_or_default();
@@ -215,6 +200,26 @@ pub async fn refresh_song_metadata(
             }
         }
     }
+
+    // 落库后同步主音乐文件夹的持久化资料目录（歌词 / 专辑封面 / 歌手头像）：
+    // 外部工具（JfixMusic / 手动修改）的新文件会被导入，专辑封面使用资料目录权威版本。
+    crate::library_data::set_active_primary_root(&music_root);
+    crate::library_data::sync_library_data(db, &music_root).await;
+
+    let lyrics = if lyric_paths.is_empty() {
+        0
+    } else {
+        let root = music_root.clone();
+        tokio::task::spawn_blocking(move || {
+            let secondary = crate::path_validator::get_secondary_targets(&root);
+            lyric_paths
+                .par_iter()
+                .filter(|path| crate::lyrics::get_lyrics(path, &root, &secondary).is_some())
+                .count()
+        })
+        .await
+        .unwrap_or(0)
+    };
 
     if saved > 0 {
         match db.get_all_cover_tokens().await {
