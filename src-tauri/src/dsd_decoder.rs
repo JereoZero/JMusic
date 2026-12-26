@@ -78,7 +78,7 @@ struct DsdSeekScale {
 
 enum DecoderBackend {
     Symphonia(Box<dyn SymphoniaDecoder>),
-    Opus(OggOpusState),
+    Opus(Box<OggOpusState>),
 }
 
 struct OggOpusState {
@@ -209,14 +209,14 @@ impl DsdDecoder {
             .try_into()
             .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
         let decoder = if is_opus {
-            DecoderBackend::Opus(OggOpusState {
+            DecoderBackend::Opus(Box::new(OggOpusState {
                 decoder: OggOpusPacketDecoder::new(channel_count as usize)
                     .map_err(DsdDecoderError::Opus)?,
                 pre_skip: opus_pre_skip,
                 skip_remaining: opus_pre_skip,
                 frames_emitted: 0,
                 total_frames: num_frames,
-            })
+            }))
         } else {
             let decoder = symphonia::default::get_codecs()
                 .make(&decoder_params, &DecoderOptions::default())?;
