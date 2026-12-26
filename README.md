@@ -334,6 +334,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.8.1 (2026-12-26)
+- Settings → Debug: merged Logs and Operation Log into a unified Logs & Diagnostics panel with a single timeline, source/level filters and error highlighting; clearing now also truncates persisted log files; operation logs are structured with unified copy/export
+- Library refresh now invalidates cover and color caches per path, prevents stale in-flight results from overwriting, and preserves unaffected covers and colors across refresh, delete, and path relocation
+- Version bumped to 1.8.1; no desktop build or Windows build performed
+
 ### v1.8.0.8 (2026-12-26)
 - Settings → Agent page heading now displays "Agent control (Beta)"; the settings tab label stays "Agent"
 - Guide tab and song-management prompts updated for the current 1.8 UI, including the report-first-confirm repair workflow and the 1.8.0.8 feature list

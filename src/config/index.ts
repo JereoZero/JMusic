@@ -1,5 +1,5 @@
 export const APP_CONFIG = {
-  version: '1.8.0.8',
+  version: '1.8.1',
   repository: 'https://github.com/JereoZero/JMusic',
   releasesUrl: 'https://github.com/JereoZero/JMusic/releases',
 
