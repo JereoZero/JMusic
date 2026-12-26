@@ -9,6 +9,8 @@ import { loadMiniPlayerView } from '../app/viewLoaders'
 interface MiniShellProps {
   /** 进入 mini 前收起歌词页（歌词状态由 useViewNavigation 持有） */
   closeLyrics: () => void
+  /** macOS 原生 SwiftUI Mini 模式：主窗口不缩成正方形，由原生面板负责显示 */
+  nativeMiniMode?: boolean
 }
 
 /**
@@ -18,7 +20,7 @@ interface MiniShellProps {
  *
  * 行为与原 App.tsx 保持一致。
  */
-export function useMiniShell({ closeLyrics }: MiniShellProps) {
+export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellProps) {
   const {
     phase: miniPhase,
     enteringNormal,
@@ -32,6 +34,13 @@ export function useMiniShell({ closeLyrics }: MiniShellProps) {
 
   const miniModeRef = useRef(isMiniActive)
   miniModeRef.current = isMiniActive
+
+  // 原生模式锁定：如果用户在某次 Mini 已经按 React 旧路径进入后，原生模块状态才异步返回可用，
+  // 不允许在 Mini 进行中把路径切到原生（否则主窗口已被缩小、窗口恢复记录会丢）；退出后再切换生效。
+  // 反向（原生 true → false）代表失败回退，始终立即允许，保证不卡死。
+  const nativeModeLatchRef = useRef(nativeMiniMode)
+  if (!isMiniActive) nativeModeLatchRef.current = nativeMiniMode
+  const effectiveNativeMiniMode = nativeMiniMode && (!isMiniActive || nativeModeLatchRef.current)
 
   // 退出 mini 后收起 mini 歌词 / 正在播放列表面板，但保留用户上次的开关记忆；
   // 下次进入 mini 时由 restoreMiniPanels() 恢复，不再被主界面状态牵制
@@ -49,7 +58,9 @@ export function useMiniShell({ closeLyrics }: MiniShellProps) {
   // mini 模式：窗口缩成一张专辑图大小，页面背景转透明（圆角外透出桌面）
   // 传 windowMini 而不是逻辑状态：等旧界面淡出后才缩窗口 / 退出时等 mini 淡出才恢复
   // miniReady / normalReady 保证 mini 专辑图只在窗口缩好后挂载、正常界面只在窗口恢复后入场
-  const { miniReady, normalReady } = useMiniWindow(windowMini, exitMini)
+  const { miniReady, normalReady } = useMiniWindow(windowMini, exitMini, {
+    nativeMode: effectiveNativeMiniMode,
+  })
 
   // 进场动画结束会回调 finishNormalEnter；动画被跳过 / 页面不可见时用定时器兜底，避免状态卡住
   useEffect(() => {
@@ -67,10 +78,11 @@ export function useMiniShell({ closeLyrics }: MiniShellProps) {
     closeLyrics()
     useUiStore.getState().setQueuePanelOpen(false)
     restoreMiniPanels()
-    // 先把 MiniPlayerView 的懒加载 chunk 预热起来，配合 160ms 淡出窗口期隐藏首次加载耗时
-    void loadMiniPlayerView().catch(() => {})
+    // 先把 MiniPlayerView 的懒加载 chunk 预热起来，配合 160ms 淡出窗口期隐藏首次加载耗时；
+    // 原生 SwiftUI Mini 不挂载 React Mini 层，无需预热
+    if (!effectiveNativeMiniMode) void loadMiniPlayerView().catch(() => {})
     enterMini()
-  }, [enterMini, exitMini, closeLyrics])
+  }, [enterMini, exitMini, closeLyrics, effectiveNativeMiniMode])
 
   // mini 模式下双击专辑封面：只退出，不做进入
   const handleExitMini = useCallback(() => {
@@ -116,6 +128,8 @@ export function useMiniShell({ closeLyrics }: MiniShellProps) {
     normalShellMotion,
     handleNormalShellAnimationEnd,
     miniModeRef,
+    /** 本次 Mini 会话实际生效的原生模式（含异步/失败回退锁定） */
+    nativeMiniMode: effectiveNativeMiniMode,
   }
 }
 

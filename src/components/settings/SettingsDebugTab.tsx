@@ -249,16 +249,27 @@ export default function SettingsDebugTab({
                 <p className="text-[11px] font-medium text-zinc-400">隐藏功能开关</p>
                 {hiddenFeatureOptions.map((option) => {
                   const enabled = hiddenFeatures[option.id]
+                  // macOS 原生 Mini 在非 macOS 端（Windows）可见但始终禁用并标注不可用
+                  const unavailableOnPlatform = option.id === 'native-mini' && !isMacOS
+                  const switchDisabled = !advancedSwitch || unavailableOnPlatform
                   return (
                     <div
                       key={option.id}
+                      data-hidden-feature={option.id}
                       className={cn(
                         'flex items-center justify-between gap-4 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3 transition-opacity',
-                        !advancedSwitch && 'opacity-55'
+                        switchDisabled && 'opacity-55'
                       )}
                     >
                       <div className="min-w-0">
-                        <p className="text-[13px] font-medium text-zinc-200">{option.label}</p>
+                        <p className="text-[13px] font-medium text-zinc-200">
+                          {option.label}
+                          {unavailableOnPlatform && (
+                            <span className="ml-2 inline-flex items-center rounded-full border border-[color:var(--hairline)] px-1.5 py-0.5 align-middle text-[10px] font-normal text-zinc-500">
+                              Windows 端不可用
+                            </span>
+                          )}
+                        </p>
                         <p className="mt-0.5 text-[11px] text-zinc-500">{option.description}</p>
                       </div>
                       <button
@@ -266,9 +277,10 @@ export default function SettingsDebugTab({
                         role="switch"
                         aria-checked={enabled}
                         aria-label={option.label}
-                        disabled={!advancedSwitch}
+                        aria-disabled={unavailableOnPlatform || undefined}
+                        disabled={switchDisabled}
                         onClick={() => {
-                          if (!advancedSwitch) return
+                          if (switchDisabled) return
                           const next = !enabled
                           setHiddenFeature(option.id, next)
                           if (!next && backgroundMode === option.id) {

@@ -143,7 +143,12 @@ export interface MiniWindowState {
   normalReady: boolean
 }
 
-export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniWindowState {
+export function useMiniWindow(
+  miniMode: boolean,
+  onAutoExit?: () => void,
+  options?: { nativeMode?: boolean }
+): MiniWindowState {
+  const nativeMode = options?.nativeMode ?? false
   const restoreRef = useRef<RestoreRecord | null>(null)
   const autoExitRef = useRef(onAutoExit)
   autoExitRef.current = onAutoExit
@@ -161,20 +166,26 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
   // 换态的这一帧就先把就绪标记置回 false（layout effect 在绘制前同步执行），
   // 防止正常界面在窗口还处于 320px / 或 mini 专辑图在旧大窗口里闪一帧
   useLayoutEffect(() => {
+    if (nativeMode) {
+      // 原生 SwiftUI Mini 由独立 NSPanel 展示，主窗口只隐藏/恢复，不做缩窗；两层随时就绪
+      setMiniReady(true)
+      setNormalReady(true)
+      return
+    }
     const flags = deriveReadyFlags(miniMode, Boolean(restoreRef.current))
     setMiniReady(flags.miniReady)
     setNormalReady(flags.normalReady)
-  }, [miniMode])
+  }, [miniMode, nativeMode])
 
   // 透明背景只在 mini 窗口已缩好且 mini 层即将挂载时启用；
   // 缩小 / 恢复过程中的过渡帧保持不透明表面色，避免圆角外提前透出桌面闪烁
   useEffect(() => {
-    const active = miniMode && miniReady
+    const active = !nativeMode && miniMode && miniReady
     document.documentElement.classList.toggle('mini-mode', active)
     return () => {
       if (active) document.documentElement.classList.remove('mini-mode')
     }
-  }, [miniMode, miniReady])
+  }, [miniMode, miniReady, nativeMode])
 
   // 启动自检一次：即使历史版本曾把窗口 resizeIncrements 弄坏，也能在打开时直接修复
   useEffect(() => {
@@ -186,6 +197,12 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
     let cancelled = false
     let cleanupResize: (() => void) | null = null
     let cleanupMoved: (() => void) | null = null
+
+    if (nativeMode) {
+      // 原生 SwiftUI Mini：主窗口由 useNativeMiniBridge 隐藏/恢复，不缩主窗口、不改窗口约束
+      restoreRef.current = null
+      return
+    }
 
     if (miniMode) {
       void (async () => {
@@ -468,12 +485,12 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
     return () => {
       cancelled = true
     }
-  }, [miniMode])
+  }, [miniMode, nativeMode])
 
   // 运行中打开/关闭「正在播放」列表：只在窗口高度上增减面板区域，宽度（专辑框边长）保持不变。
   // 首次进入 mini 由上面的进入流程直接按当前队列状态计算高度，这里跳过首帧。
   useEffect(() => {
-    if (!miniMode || !miniReady) {
+    if (nativeMode || !miniMode || !miniReady) {
       lastQueueOpenRef.current = null
       queueAutoShiftRef.current = null
       return
@@ -548,7 +565,10 @@ export function useMiniWindow(miniMode: boolean, onAutoExit?: () => void): MiniW
     return () => {
       cancelled = true
     }
-  }, [queueOpen, miniMode, miniReady])
+  }, [queueOpen, miniMode, miniReady, nativeMode])
 
+  if (nativeMode) {
+    return { miniReady: true, normalReady: true }
+  }
   return { miniReady, normalReady }
 }

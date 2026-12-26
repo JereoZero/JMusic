@@ -62,3 +62,6 @@ coverage/
 # Playwright
 playwright-report/
 test-results/
+
+# Generated macOS SwiftUI native Mini dylib (built by build.rs)
+src-tauri/native/macos/libjlocal_native_mini.dylib

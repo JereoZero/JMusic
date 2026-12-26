@@ -19,7 +19,7 @@ export {
   DEFAULT_LOGO_FOLLOW_THEME,
 }
 
-export type HiddenFeatureId = 'plane-1' | 'plane-2' | 'native-material'
+export type HiddenFeatureId = 'plane-1' | 'plane-2' | 'native-material' | 'native-mini'
 
 export const HIDDEN_FEATURE_OPTIONS: ReadonlyArray<{
   id: HiddenFeatureId
@@ -36,6 +36,12 @@ export const HIDDEN_FEATURE_OPTIONS: ReadonlyArray<{
     description: 'Mac 液态玻璃主题在 macOS 使用系统原生毛玻璃材质；关闭后该主题回退 CSS 背景',
     macOSOnly: true,
   },
+  {
+    id: 'native-mini',
+    label: 'macOS 原生 Mini 播放器（SwiftUI）',
+    description:
+      'macOS 的 Mini 模式使用 SwiftUI 原生窗口；关闭后回退现有 React Mini。Windows 端不可用。',
+  },
 ]
 
 export const DEFAULT_HIDDEN_FEATURES: Record<HiddenFeatureId, boolean> = {
@@ -43,6 +49,8 @@ export const DEFAULT_HIDDEN_FEATURES: Record<HiddenFeatureId, boolean> = {
   'plane-2': false,
   // 隐藏功能子开关独立持久化，默认开启；开发者模式只控制开关区域的显示/隐藏
   'native-material': true,
+  // macOS 原生 SwiftUI Mini：默认开启；Windows 上设置页显示但禁用并标注不可用
+  'native-mini': true,
 }
 
 interface BackgroundState {
@@ -51,7 +59,7 @@ interface BackgroundState {
   glass: boolean
   /** Logo 跟随主题色：默认开启；开启后仅把 Logo 的非白色主色区域替换为当前主题色 */
   logoFollowTheme: boolean
-  /** 开发者模式里的隐藏功能小开关：平面 1 / 平面 2 主题显示、macOS 原生材质 */
+  /** 开发者模式里的隐藏功能小开关：平面 1 / 平面 2 主题显示、macOS 原生材质、macOS 原生 Mini */
   hiddenFeatures: Record<HiddenFeatureId, boolean>
   setMode: (mode: MainBackgroundMode) => void
   setGlass: (glass: boolean) => void
@@ -70,6 +78,8 @@ function normalizeHiddenFeatures(
       typeof saved?.['native-material'] === 'boolean'
         ? saved['native-material']
         : fallback['native-material'],
+    'native-mini':
+      typeof saved?.['native-mini'] === 'boolean' ? saved['native-mini'] : fallback['native-mini'],
   }
 }
 
