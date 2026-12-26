@@ -69,10 +69,14 @@
   --state-press: 0.12;
 }
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+/* Tailwind v4 的工具类位于原生 @layer utilities；未分层的全局重置会无视选择器优先级压过所有
+   padding / margin 工具类。把重置放进 base 层，保持与 Tailwind v3 相同的优先级关系。 */
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
 }
 
 html,
