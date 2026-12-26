@@ -27,6 +27,14 @@ describe('封面播放触发器动效降级（S4-12）', () => {
     }
   })
 
+  it('底栏普通按钮悬停只缩放背景圆，不缩放按钮本体（图标保持固定）', async () => {
+    const css = await readProjectFile('src/styles/base/utilities.css')
+    const main = css.slice(0, css.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(main).not.toMatch(/\.pb-btn:hover\s*\{[^}]*transform\s*:/)
+    expect(main).toMatch(/\.pb-btn:hover::before\s*\{[^}]*transform:\s*scale\(1\.16\)/)
+    expect(main).toMatch(/\.pb-btn:active::before\s*\{[^}]*transform:\s*scale\(1\.06\)/)
+  })
+
   it('reduced-motion 下覆盖父按钮 hover/active/focus 缩放与内圆 group-* 缩放', async () => {
     const css = await readProjectFile('src/styles/base/utilities.css')
     const reducedStart = css.indexOf('@media (prefers-reduced-motion: reduce)')

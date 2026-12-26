@@ -85,7 +85,7 @@ function PlaybackControls({
           aria-label="上一首"
         >
           <span aria-hidden="true" className="hit-proxy [--hit-expand:2px]" />
-          <SkipBack size={19} fill="currentColor" strokeWidth={2.4} />
+          <SkipBack size={17} fill="currentColor" strokeWidth={2.2} />
         </button>
       </Tooltip>
 
@@ -131,7 +131,7 @@ function PlaybackControls({
           aria-label="下一首"
         >
           <span aria-hidden="true" className="hit-proxy [--hit-expand:2px]" />
-          <SkipForward size={19} fill="currentColor" strokeWidth={2.4} />
+          <SkipForward size={17} fill="currentColor" strokeWidth={2.2} />
         </button>
       </Tooltip>
     </div>

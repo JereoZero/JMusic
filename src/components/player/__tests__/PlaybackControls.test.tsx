@@ -34,7 +34,8 @@ describe('PlaybackControls 随机热播', () => {
       const svg = btn.querySelector('svg')
       expect(svg).not.toBeNull()
       expect(svg?.getAttribute('fill')).toBe('currentColor')
-      expect(svg?.getAttribute('stroke-width')).toBe('2.4')
+      expect(svg?.getAttribute('stroke-width')).toBe('2.2')
+      expect(svg?.getAttribute('width')).toBe('17')
     }
   })
 

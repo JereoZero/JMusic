@@ -1,19 +1,19 @@
 /* ================= 通用视觉工具类 ================= */
 
 /* ============================================================
-   底栏控制键（.pb-btn）：悬停平滑放大 / 按压轻微收缩。
-   Windows 端反馈以简洁为主：去掉点击扩散脉冲环，只保留放大反馈。
+   底栏控制键（.pb-btn）：图标保持固定居中，悬停/按压只让圆形背景层缩放。
+   按钮本体不再做 transform，避免鼠标靠近/移入时图标跟着像素抖动；
+   灰色悬停圈（::before）从 0.9 放大到 1.16，按压时略收并加深。
+   Windows 端点击不再播放向外扩散的阴影脉冲环。
 
-   主播放键（.pb-btn-play）沿用独立的 1.045 / 0.96 缩放和轻微回弹，
-   内部播放/暂停图标再单独放大，因此这里把控制器按钮的缩放控制得更轻，
-   并使用不过冲的缓动，避免悬停/点击时出现上下抖动般的弹跳观感。
+   主播放键（.pb-btn-play）保留原有外圈 1.045 / 0.96 和轻微回弹，
+   内部播放/暂停图标再单独放大。
    ============================================================ */
 .pb-btn {
   position: relative;
   isolation: isolate;
   -webkit-tap-highlight-color: transparent;
   transition:
-    transform 240ms var(--md-ease-emphasized),
     color var(--md-dur-short) linear,
     background-color var(--md-dur-short) linear;
 }
@@ -33,7 +33,11 @@
   background: currentColor;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--md-dur-short) linear;
+  transform: scale(0.9);
+  transform-origin: center;
+  transition:
+    opacity var(--md-dur-short) linear,
+    transform 240ms var(--md-ease-emphasized);
   z-index: -1;
 }
 
@@ -47,20 +51,14 @@
   box-shadow: 0 0 0 0 var(--primary-color);
 }
 
-.pb-btn:hover {
-  transform: scale(1.1);
-}
-
 .pb-btn:hover::before {
   opacity: 0.12;
-}
-
-.pb-btn:active {
-  transform: scale(0.94);
+  transform: scale(1.16);
 }
 
 .pb-btn:active::before {
   opacity: 0.22;
+  transform: scale(1.06);
 }
 
 .pb-btn:focus-visible::before {
@@ -369,6 +367,11 @@ html.platform-windows .pb-cover-frame .pb-btn-cover:active {
   .play-cover-trigger:active .play-cover-orb {
     transform: none !important;
   }
+  .pb-btn::before,
+  .pb-btn:hover::before,
+  .pb-btn:active::before {
+    transform: none !important;
+  }
   .pb-btn-play:hover .play-icon-hover,
   .pb-btn-play:active .play-icon-hover,
   .play-all-pill:hover .play-icon-hover,
@@ -394,6 +397,9 @@ html.platform-windows .pb-cover-frame .pb-btn-cover:active {
   }
 }
 
+html.low-performance .pb-btn::before,
+html.low-performance .pb-btn:hover::before,
+html.low-performance .pb-btn:active::before,
 html.low-performance .pb-btn:hover,
 html.low-performance .pb-btn:active,
 html.low-performance .play-all-pill:hover,
