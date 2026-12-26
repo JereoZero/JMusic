@@ -36,20 +36,6 @@ pub fn is_encrypted_extension(ext: &str) -> bool {
     ENCRYPTED_AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn library_and_playback_extensions_are_checked_separately() {
-        assert!(is_library_audio_extension("FLAC"));
-        assert!(is_playable_extension("flac"));
-        assert!(is_playable_extension("ncm"));
-        assert!(!is_library_audio_extension("ncm"));
-        assert!(!is_library_audio_extension("wma"));
-    }
-}
-
 // 播放器配置
 pub const PROGRESS_EMIT_INTERVAL_MS: u64 = 250;
 
@@ -66,3 +52,17 @@ pub const PROGRESS_EMIT_INTERVAL_MS: u64 = 250;
 /// 必须是同一个值：扫描器能跟进多深，白名单就要登记多深，否则会出现
 /// 「歌曲以链接路径入库、canonicalize 后被判越权」的幽灵歌。
 pub const MAX_SCAN_DEPTH: usize = 512;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_and_playback_extensions_are_checked_separately() {
+        assert!(is_library_audio_extension("FLAC"));
+        assert!(is_playable_extension("flac"));
+        assert!(is_playable_extension("ncm"));
+        assert!(!is_library_audio_extension("ncm"));
+        assert!(!is_library_audio_extension("wma"));
+    }
+}
