@@ -5,6 +5,7 @@ import { usePlayerStore } from '../stores/playerStore'
 import { useCoverStore } from '../stores/coverStore'
 import { useSongCover } from '../hooks/useSongCover'
 import { useSmoothedColor } from '../hooks/useSmoothedColor'
+import { useDisplayCoverColors } from '../hooks/useDisplayCoverColors'
 import { usePlayerBarSurface } from '../hooks/usePlayerBarSurface'
 import { CLOSE_LYRICS_EVENT } from '../hooks'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
@@ -125,7 +126,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const coverBase64 = useCoverStore((s) => s.cover)
   const coverStorePath = useCoverStore((s) => s.path)
   const coverStoreLoading = useCoverStore((s) => s.isLoading)
-  const storeLyricsColor = useCoverStore((s) => s.colors.lyrics)
+  const displayCoverColors = useDisplayCoverColors()
+  const storeLyricsColor = displayCoverColors.lyrics
   const colorsPath = useCoverStore((s) => s.colorsPath)
   const primaryColor = useThemeStore(selectPrimaryColor)
   const displayPrimaryColor = PRIMARY_COLOR_CSS_VAR
@@ -144,6 +146,30 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const fontMenuGlass = useBackgroundStore((s) => s.glass)
   const useFlatFontMenuBg = getMainBackgroundKind(fontMenuBgMode) === 'plane' && !fontMenuGlass
 
+  // 样式 3 的场景（画布 + 光晕 + 玻璃染色）整屏都吃专辑色，高饱和封面下仍容易刺眼：
+  // 在通用护栏之上再压一档强调色与色板饱和度，只保留专辑色相和深浅层次。
+  const isFxScene = immersiveStyle === 'flat-fx'
+
+  // 歌词面板（LyricsPane，含全部歌词行）改用解析完成的目标色，不跟随逐帧平滑值重渲染；
+  // 整屏背景与沉浸遮罩仍由 bgColor 做约 1s 平滑过渡。这样 25fps 的颜色插值只更新轻量外层，
+  // 不会再带着整棵歌词列表反复 render（S2-15）。
+  const settledColor = colorTarget ?? '#181818'
+  let settledAccent = primaryColor
+  try {
+    const settledBase = colord(settledColor)
+    if (settledBase.isValid() && settledBase.toHsl().s >= 6) {
+      settledAccent = settledBase.lighten(0.28).saturate(0.22).toHex()
+    }
+  } catch {
+    settledAccent = primaryColor
+  }
+  settledAccent = calmLyricsAccent(settledAccent, isFxScene ? 0.36 : 0.6)
+  const settledAccentGlow = colord(settledAccent).alpha(0.3).toRgbString()
+  const settledAccentText = calmLyricsAccent(
+    colord(settledAccent).lighten(0.34).saturate(0.06).toHex(),
+    0.5
+  )
+
   // 沉浸模式的强调色从专辑主色提亮得到（无封面 / 灰阶封面时回退主题色），
   // 让线条、光晕、当前歌词高亮都和当前专辑封面联动。
   let immersiveAccent = primaryColor
@@ -155,9 +181,6 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   } catch {
     immersiveAccent = primaryColor
   }
-  // 样式 3 的场景（画布 + 光晕 + 玻璃染色）整屏都吃专辑色，高饱和封面下仍容易刺眼：
-  // 在通用护栏之上再压一档强调色与色板饱和度，只保留专辑色相和深浅层次。
-  const isFxScene = immersiveStyle === 'flat-fx'
   immersiveAccent = calmLyricsAccent(immersiveAccent, isFxScene ? 0.36 : 0.6)
   const immersiveAccentSoft = colord(immersiveAccent).alpha(0.14).toRgbString()
   const immersiveAccentGlow = colord(immersiveAccent).alpha(0.3).toRgbString()
@@ -186,16 +209,21 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       ),
     [bgColor, immersiveAccent, isFxScene]
   )
+  const settledFlatPalette = useMemo(
+    () =>
+      buildFlatLyricsPalette(
+        settledColor,
+        settledAccent,
+        isFxScene ? { maxSaturation: 0.34 } : undefined
+      ),
+    [settledColor, settledAccent, isFxScene]
+  )
   // 液态玻璃棱彩色散副色：从专辑强调色旋转色相派生，保证和封面同源又不跑偏
   const immersiveAccent2 = calmLyricsSecondaryAccent(
     colord(immersiveAccent).rotate(58).lighten(0.1).toHex()
   )
   const immersiveAccent3 = calmLyricsSecondaryAccent(
     colord(immersiveAccent).rotate(-68).lighten(0.16).toHex()
-  )
-  const immersiveAccentText = calmLyricsAccent(
-    colord(immersiveAccent).lighten(0.34).saturate(0.06).toHex(),
-    0.5
   )
   // 播放主按钮在专辑色基础上再提亮一档，避免深色专辑下按钮发暗
   const immersivePlayBg = ensureReadableAccent(
@@ -471,10 +499,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       isPlaying={isPlaying}
       lyricFontSize={lyricFontSize}
       style2Viewport={scroll.style2Viewport}
-      flatPalette={flatPalette}
-      immersiveAccent={immersiveAccent}
-      immersiveAccentGlow={immersiveAccentGlow}
-      immersiveAccentText={immersiveAccentText}
+      flatPalette={settledFlatPalette}
+      immersiveAccent={settledAccent}
+      immersiveAccentGlow={settledAccentGlow}
+      immersiveAccentText={settledAccentText}
       primaryColor={displayPrimaryColor}
       onContextMenu={handleLyricsContextMenu}
       onWheel={scroll.handleWheel}

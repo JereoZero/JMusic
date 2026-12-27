@@ -135,9 +135,12 @@ describe('LyricsView', () => {
   })
 
   it('歌词字号浮层为平面纯色并参考底边栏深度，随专辑色平滑过渡', async () => {
-    const prevColors = useCoverStore.getState().colors
+    const prevState = useCoverStore.getState()
+    const prevColors = prevState.colors
     act(() => {
       useCoverStore.setState({
+        path: mockSong.path,
+        colorsPath: mockSong.path,
         colors: { ...prevColors, lyrics: '#1f5f8b', playerBar: '#1b2b3b' },
       })
     })
@@ -158,6 +161,8 @@ describe('LyricsView', () => {
       // 切到另一张专辑后，底色经过约 1s 缓入缓出平滑过渡到新的底边栏同深度颜色
       act(() => {
         useCoverStore.setState({
+          path: mockSong.path,
+          colorsPath: mockSong.path,
           colors: { ...prevColors, lyrics: '#8b3a1f', playerBar: '#3b1b0f' },
         })
       })
@@ -171,7 +176,11 @@ describe('LyricsView', () => {
       )
     } finally {
       act(() => {
-        useCoverStore.setState({ colors: prevColors })
+        useCoverStore.setState({
+          colors: prevColors,
+          path: prevState.path,
+          colorsPath: prevState.colorsPath,
+        })
       })
     }
   })
