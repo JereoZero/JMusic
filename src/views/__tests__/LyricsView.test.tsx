@@ -4,6 +4,7 @@ import LyricsView from '../LyricsView'
 import { CLOSE_LYRICS_EVENT } from '../../hooks'
 import { useEntityNavStore } from '../../stores/entityNavStore'
 import { useLibraryStore } from '../../stores/libraryStore'
+import { usePlayQueueStore } from '../../stores/playQueueStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useCoverStore } from '../../stores/coverStore'
 import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
@@ -1082,6 +1083,39 @@ describe('LyricsView', () => {
           expect(rows[0]).not.toHaveClass('is-active')
         })
       } finally {
+        localStorage.removeItem('jlocal:lyrics-immersive-style')
+      }
+    }
+  )
+
+  it.runIf(IS_PRO_EDITION)(
+    'Pro 版 6 号播控的随机播放与右侧喜欢按钮接到真实 store 动作',
+    async () => {
+      const originalShuffle = usePlayQueueStore.getState().toggleShuffle
+      const originalToggleLike = useLibraryStore.getState().toggleLike
+      const shuffleSpy = vi.fn()
+      const likeSpy = vi.fn().mockResolvedValue(undefined)
+      usePlayQueueStore.setState({ toggleShuffle: shuffleSpy })
+      useLibraryStore.setState({ toggleLike: likeSpy })
+      localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+      try {
+        render(<LyricsView onClose={() => {}} />)
+        await screen.findByText('这是第一句歌词')
+        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+        })
+
+        fireEvent.click(screen.getByRole('button', { name: '随机播放' }))
+        expect(shuffleSpy).toHaveBeenCalledTimes(1)
+
+        fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
+        await waitFor(() => expect(likeSpy).toHaveBeenCalledWith(mockSong.path, true))
+      } finally {
+        act(() => {
+          usePlayQueueStore.setState({ toggleShuffle: originalShuffle })
+          useLibraryStore.setState({ toggleLike: originalToggleLike })
+        })
         localStorage.removeItem('jlocal:lyrics-immersive-style')
       }
     }
