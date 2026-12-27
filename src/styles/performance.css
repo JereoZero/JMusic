@@ -21,9 +21,7 @@ html.low-performance .theme-overlay {
 }
 
 html.low-performance .main-bg-theme-shell .view-search-surface,
-html.low-performance .main-bg-glass-shell .view-search-surface,
-html.low-performance .main-bg-glass-shell .m3-state:hover::before,
-html.low-performance .main-bg-glass-shell .pb-btn:hover::before {
+html.low-performance .main-bg-glass-shell .view-search-surface {
   -webkit-backdrop-filter: blur(6px) saturate(120%) !important;
   backdrop-filter: blur(6px) saturate(120%) !important;
 }
