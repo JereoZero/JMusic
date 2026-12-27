@@ -1900,8 +1900,9 @@ private struct NativeMiniRootView: View {
                 accessibilityLabel: "上一首",
                 action: actions.onPlayPrev
             ) {
-                Image(systemName: "backward.end.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                // 上一首/下一首改用描边符号并略缩一号，降低实心三角的厚重感；外圈玻璃圆尺寸保持不变
+                Image(systemName: "backward.end")
+                    .font(.system(size: 13, weight: .regular))
             }
 
             MiniControlButton(
@@ -1926,8 +1927,8 @@ private struct NativeMiniRootView: View {
                 accessibilityLabel: "下一首",
                 action: actions.onPlayNext
             ) {
-                Image(systemName: "forward.end.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                Image(systemName: "forward.end")
+                    .font(.system(size: 13, weight: .regular))
             }
 
             MiniControlButton(
@@ -1938,8 +1939,9 @@ private struct NativeMiniRootView: View {
                 activeColor: model.isLiked ? model.accentForegroundColor : nil,
                 action: actions.onToggleLike
             ) {
+                // 空心喜欢改用细字重，避免白色描边在封面上看起来过粗；已喜欢仍保留实心强调色
                 Image(systemName: model.isLiked ? "heart.fill" : "heart")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 17, weight: model.isLiked ? .semibold : .light))
             }
         }
     }
