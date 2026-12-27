@@ -603,6 +603,7 @@ mod tests {
             .source_path
             .as_deref()
             .unwrap_or_default()
+            .replace('\\', "/")
             .ends_with("JlocalData/lyrics/song.lrc"));
         assert_eq!(parsed.content, "[00:05.00]资料库歌词");
         assert_eq!(parsed.translation.as_deref(), Some("[00:05.00]资料库翻译"));
