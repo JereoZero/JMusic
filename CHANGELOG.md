@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.12.1 (2026-12-27)
+
+> 1.12.1 小版本：合入 3 笔待入主线提交（详情页右键菜单、标准版隐藏 Agent 与液态玻璃入口、版本历史清理）；修复 NCM 等可内置解密歌曲首次导入被误自动隐藏的问题，并恢复历史误隐藏记录；同步更新设置页初次使用提示词、Agent Skill 与介绍页到 v1.12.1。后续按用户要求在双端构建安装并交付 Intel DMG；本版本未 push。
+
+### 🖱️ 详情页右键菜单
+- 专辑、歌手与歌单详情页的封面、信息头与左侧列表支持右键菜单
+- 歌单详情提供基础操作，不显示前移 / 后移一位
+
+### 🧩 标准版入口收敛
+- 标准版设置页隐藏 Agent 页签、「Mac 液态玻璃」整屏主题与液态玻璃质感开关；调试页保留隐藏功能过渡开关
+- Pro 版保留全部入口，功能边界与原行为一致
+
+### 🔊 格式自动隐藏修复
+- NCM 等支持内置解密的加密歌曲首次导入后不再自动隐藏，直接显示在曲库中并可播放
+- 扫描时自动恢复此前被旧版本误隐藏的可播放 NCM；解析失败占位与其他加密格式继续自动隐藏
+- 普通版不支持的 WMA / WV / TTA、两版的 APE / WVC 等仍进入隐藏列表并标注「格式不支持」；Pro 版 WMA / WV / TTA 扩展格式回退保持正常
+
+### 💬 提示词与设置说明
+- 「修复曲库」「了解软件功能」同步当前版本、普通版 / Pro 版差异、详情页右键菜单、NCM 内置解密与隐藏规则、FixBox / JfixMusic 1.7.18+ 分工
+- Agent Skill 不再写死 1.8，动态写入当前版本与构建能力，并补充详情页右键菜单与封面缓存概览
+- 设置介绍页补充详情页右键菜单与格式支持说明
+
+### ✅ 验证与版本
+- 前端：`npm run check`（typecheck / ESLint / Prettier）通过，Vitest 197 文件 / 1710 passed / 5 skipped；`npm run check:pro` 通过，197 文件 / 1714 passed / 1 skipped
+- Rust：`cargo check --manifest-path src-tauri/Cargo.toml --bin jlocal --offline` 通过并同步 `Cargo.lock`；NCM 自动隐藏回归定向测试 3 项通过
+- 版本 1.12.1（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.12.1`，未 push
+
 ## v1.12.0 (2026-12-27)
 
 > 1.12.0 大版本：合入 macOS 侧专辑封面去重与统一缓存路径、macOS 冷启动直接进入 Mini，以及 Windows Mini 控制键玻璃、图标与独立右键弹窗/进度提示共 5 个候选提交；同时重写设置页「歌曲管理 → 初次使用」的两段 AI 提示词，改为运行时注入主/副音乐文件夹路径与版本，并对齐 JlocalData 与 FixBox / JfixMusic 分工。本版本仅本地 commit + tag，未打包、未 push。

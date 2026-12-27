@@ -17,6 +17,16 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.12.1',
+    date: '2026-12-27',
+    changes: [
+      '详情页右键菜单：专辑、歌手与歌单详情页的封面、信息头和左侧列表支持右键菜单；歌单详情提供基础操作，不显示前移 / 后移一位',
+      '标准版隐藏 Pro 入口：设置页隐藏 Agent 页签、「Mac 液态玻璃」整屏主题与液态玻璃质感开关，调试页保留隐藏功能过渡开关；Pro 版保留全部入口',
+      '格式自动隐藏修复：NCM 等支持内置解密的加密歌曲首次导入后正常显示并可直接播放，同时恢复此前被误隐藏的歌曲；普通版不支持的扩展格式仍会在隐藏列表标注「格式不支持」',
+      '初次使用与 Agent 提示词更新：同步当前版本号、普通版 / Pro 版差异、详情页右键菜单与格式支持说明',
+    ],
+  },
+  {
     version: 'v1.12.0',
     date: '2026-12-27',
     changes: [
@@ -1405,6 +1415,16 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.12.1',
+    date: '2026-12-27',
+    changes: [
+      'Detail page context menus: covers, headers and the left list in album, artist and playlist details now support context menus; playlist details provide basic actions without Move Up / Move Down one step',
+      'Standard edition hides Pro entries: the Agent tab, Mac Liquid Glass full-window theme and liquid glass texture switch are hidden in Settings, with transitional hidden-feature switches kept under Debug; Pro keeps all entries',
+      'Auto-hide format fix: NCM and other encrypted songs that can be decrypted natively now stay visible and playable after first import, and songs previously auto-hidden by mistake are restored; unsupported formats in the current edition are still marked Format not supported in Hidden',
+      'First-use and Agent Skill prompts updated: now reflect the current version, Standard / Pro differences, detail-page context menus and format support notes',
+    ],
+  },
   {
     version: 'v1.12.0',
     date: '2026-12-27',
