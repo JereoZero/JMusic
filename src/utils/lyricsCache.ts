@@ -43,7 +43,8 @@ export function loadLyricSource(path: string): Promise<LyricSource | null> {
   const task = api
     .getLyrics(path)
     .then((source) => {
-      const normalized = source?.content ? source : null
+      // 有内容才是歌词；仅有 notice 时保留提示对象，供界面/日志显示跳过原因
+      const normalized = source && (source.content || source.notice) ? source : null
       // 代际已变（缓存被整体刷新 / 重置）：旧在途结果既不回写缓存，也不能留在缓存里
       if (epoch === requestEpoch) {
         cacheLyricSource(path, normalized)

@@ -123,7 +123,8 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     if (previousPath !== songPath) resetPlaybackFocus()
 
     const applyLyrics = (
-      source: { content?: string; translation?: string | null } | null | undefined
+      source:
+        { content?: string; translation?: string | null; notice?: string | null } | null | undefined
     ) => {
       if (cancelled) return
       resetPlaybackFocus()
@@ -137,7 +138,13 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
       } else {
         cacheParsedLyrics(songPath, [])
         setLyricLines([])
-        log('歌词加载', `${songTitle || '未知'} - 无歌词`)
+        if (source?.notice) {
+          log('歌词加载', `${songTitle || '未知'} - ${source.notice}`, undefined, {
+            level: 'warn',
+          })
+        } else {
+          log('歌词加载', `${songTitle || '未知'} - 无歌词`)
+        }
       }
       loadedLyricPathRef.current = songPath
       setLyricsFading(false)
@@ -154,7 +161,10 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
       }
     }
     const scheduleApply = (
-      source: { content?: string; translation?: string | null } | null | undefined,
+      source:
+        | { content?: string; translation?: string | null; notice?: string | null }
+        | null
+        | undefined,
       fadeStartedAt?: number
     ) => {
       if (!isSongSwitch) {

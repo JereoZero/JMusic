@@ -3,7 +3,7 @@ use lofty::probe::Probe;
 use lofty::tag::ItemKey;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tracing::debug;
+use tracing::{debug, warn};
 
 /// 单个歌词源的最大字节数。歌词是纯文本，1MB 已远超正常 .lrc；
 /// 不设上限时，音乐目录里一个异常大的文件会直接吃掉数百 MB 内存。
@@ -17,6 +17,9 @@ pub struct LyricSource {
     pub translation: Option<String>,
     #[serde(rename = "type")]
     pub source: String,
+    /// 歌词因超过大小上限等原因未加载时的可见提示；正常歌词省略字段
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
 }
 
 /// 外挂翻译文件候选后缀（按优先级）：`<音频同名>.trans.lrc`、`<音频同名>.zh.lrc` 等。
@@ -81,7 +84,7 @@ pub fn load_lrc_file(
 pub(crate) fn load_lrc_content_from_path(lrc_path: &Path) -> Option<String> {
     if let Ok(meta) = fs::metadata(lrc_path) {
         if meta.len() > MAX_LYRICS_BYTES {
-            debug!(
+            warn!(
                 "Skipping oversized lrc file {:?}: {} bytes",
                 lrc_path,
                 meta.len()
@@ -110,6 +113,7 @@ fn load_lrc_from_path(lrc_path: &Path) -> Option<LyricSource> {
         content,
         translation: None,
         source: "external".to_string(),
+        notice: None,
     })
 }
 
@@ -249,7 +253,7 @@ pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
 
     let lyrics_content = embedded_lyrics_from_tags(tagged_file.primary_tag(), tagged_file.tags())?;
     if lyrics_content.len() as u64 > MAX_LYRICS_BYTES {
-        debug!(
+        warn!(
             "Skipping oversized embedded lyrics {:?}: {} bytes",
             audio_path,
             lyrics_content.len()
@@ -261,7 +265,71 @@ pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
         content: lyrics_content.to_string(),
         translation: None,
         source: "embedded".to_string(),
+        notice: None,
     })
+}
+
+/// 外挂文件存在且超过歌词大小上限时返回其字节数。
+fn oversized_lyrics_file_bytes(path: &Path) -> Option<u64> {
+    let meta = fs::metadata(path).ok()?;
+    (meta.len() > MAX_LYRICS_BYTES).then_some(meta.len())
+}
+
+/// 内嵌歌词超过大小上限时返回其字节数。
+fn oversized_embedded_lyrics_bytes(audio_path: &Path) -> Option<u64> {
+    let probe = Probe::open(audio_path).ok()?;
+    let tagged_file = probe.read().ok()?;
+    let content = embedded_lyrics_from_tags(tagged_file.primary_tag(), tagged_file.tags())?;
+    let bytes = content.len() as u64;
+    (bytes > MAX_LYRICS_BYTES).then_some(bytes)
+}
+
+/// 所有歌词源都未命中时，检查是否有因超过上限被跳过的歌词，避免静默显示「无歌词」。
+fn oversized_lyrics_notice(
+    audio_path: &Path,
+    music_folder: &str,
+    secondary_targets: &[PathBuf],
+) -> Option<String> {
+    let primary = Path::new(music_folder);
+    if let Some(library_main) =
+        crate::library_data::lyric_path_for_song(primary, &audio_path.to_string_lossy())
+    {
+        for candidate in [library_main.clone(), library_main.with_extension("LRC")] {
+            let Some(safe_path) = crate::path_validator::resolve_path_in_music_folder(
+                &candidate.to_string_lossy(),
+                music_folder,
+                secondary_targets,
+            ) else {
+                continue;
+            };
+            if let Some(bytes) = oversized_lyrics_file_bytes(&safe_path) {
+                return Some(format!(
+                    "JlocalData 歌词文件超过 1 MB 上限（{} 字节），已跳过",
+                    bytes
+                ));
+            }
+        }
+    }
+    for ext in ["lrc", "LRC"] {
+        let candidate = audio_path.with_extension(ext);
+        let Some(safe_path) = crate::path_validator::resolve_path_in_music_folder(
+            &candidate.to_string_lossy(),
+            music_folder,
+            secondary_targets,
+        ) else {
+            continue;
+        };
+        if let Some(bytes) = oversized_lyrics_file_bytes(&safe_path) {
+            return Some(format!(
+                "同目录外挂歌词超过 1 MB 上限（{} 字节），已跳过",
+                bytes
+            ));
+        }
+    }
+    if let Some(bytes) = oversized_embedded_lyrics_bytes(audio_path) {
+        return Some(format!("内嵌歌词超过 1 MB 上限（{} 字节），已跳过", bytes));
+    }
+    None
 }
 
 pub fn get_lyrics(
@@ -286,11 +354,20 @@ pub fn get_lyrics(
     }
 
     // 3. 最后回退内嵌歌词（不强制提取到资料目录，只读展示）
-    let mut embedded = extract_embedded_lyrics(audio_path)?;
-    embedded.translation =
-        load_library_translation_lrc_file(audio_path, music_folder, secondary_targets)
-            .or_else(|| load_translation_lrc_file(audio_path, music_folder, secondary_targets));
-    Some(embedded)
+    if let Some(mut embedded) = extract_embedded_lyrics(audio_path) {
+        embedded.translation =
+            load_library_translation_lrc_file(audio_path, music_folder, secondary_targets)
+                .or_else(|| load_translation_lrc_file(audio_path, music_folder, secondary_targets));
+        return Some(embedded);
+    }
+
+    // 4. 所有来源均未命中时，若某个歌词源因超过大小上限被跳过，返回可见提示而非静默无歌词
+    oversized_lyrics_notice(audio_path, music_folder, secondary_targets).map(|notice| LyricSource {
+        content: String::new(),
+        translation: None,
+        source: "none".to_string(),
+        notice: Some(notice),
+    })
 }
 
 #[cfg(test)]
@@ -554,6 +631,47 @@ mod tests {
             ItemValue::Text("[00:02.00]timed".to_string()),
         ));
         assert_eq!(embedded_lyrics_text(&tag), Some("[00:02.00]timed"));
+    }
+
+    #[test]
+    fn test_get_lyrics_returns_notice_for_oversized_sidecar() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = dir.path().join("song.mp3");
+        fs::write(&audio, b"").unwrap();
+        fs::write(
+            dir.path().join("song.lrc"),
+            vec![b'a'; MAX_LYRICS_BYTES as usize + 1],
+        )
+        .unwrap();
+        let folder = dir.path().to_string_lossy().to_string();
+
+        let parsed = get_lyrics(&audio, &folder, &[]).expect("超大歌词应返回可见提示对象");
+        assert_eq!(parsed.source, "none");
+        assert!(parsed.content.is_empty());
+        assert_eq!(
+            parsed.notice.as_deref(),
+            Some("同目录外挂歌词超过 1 MB 上限（1048577 字节），已跳过")
+        );
+    }
+
+    #[test]
+    fn test_get_lyrics_returns_notice_for_oversized_library_lyrics() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = dir.path().join("song.mp3");
+        fs::write(&audio, b"").unwrap();
+        let library_main =
+            crate::library_data::lyric_path_for_song(dir.path(), &audio.to_string_lossy()).unwrap();
+        fs::create_dir_all(library_main.parent().unwrap()).unwrap();
+        fs::write(&library_main, vec![b'a'; MAX_LYRICS_BYTES as usize + 1]).unwrap();
+        let folder = dir.path().to_string_lossy().to_string();
+
+        let parsed = get_lyrics(&audio, &folder, &[]).expect("超大资料库歌词应返回可见提示对象");
+        assert_eq!(parsed.source, "none");
+        assert!(parsed
+            .notice
+            .as_deref()
+            .unwrap_or_default()
+            .contains("JlocalData 歌词文件超过 1 MB 上限"));
     }
 
     #[test]

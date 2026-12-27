@@ -65,6 +65,20 @@ describe('lyricsCache', () => {
     expect(getCachedLyricSource('none')).toBeNull()
   })
 
+  it('仅有 notice 的超限提示对象不会被归一为 null', async () => {
+    const noticeSource: LyricSource = {
+      type: 'none',
+      content: '',
+      notice: '同目录外挂歌词超过 1 MB 上限（1048577 字节），已跳过',
+    }
+    getLyrics.mockResolvedValueOnce(noticeSource)
+
+    const loaded = await loadLyricSource('oversized')
+
+    expect(loaded).toEqual(noticeSource)
+    expect(getCachedLyricSource('oversized')).toEqual(noticeSource)
+  })
+
   it('同一路径并发请求只发起一次 IPC（inflight 去重）', async () => {
     const hold = deferred<LyricSource | null>()
     getLyrics.mockReturnValue(hold.promise)

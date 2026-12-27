@@ -24,10 +24,12 @@ export interface ApiResponse<T> {
 }
 
 export interface LyricSource {
-  type: 'embedded' | 'external'
+  type: 'embedded' | 'external' | 'none'
   content: string
   /** 外挂翻译文件原文（如 song.trans.lrc / song.zh.lrc）；无翻译文件时缺省/为 null */
   translation?: string | null
+  /** 歌词未加载时的可见原因（如超过 1 MB 上限）；正常歌词缺省/为 null */
+  notice?: string | null
 }
 
 /** 封面原图磁盘缓存占用（后端 CoverCacheStats，camelCase 序列化） */
