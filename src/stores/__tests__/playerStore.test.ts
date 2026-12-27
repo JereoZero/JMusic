@@ -340,6 +340,143 @@ describe('playerStore - togglePlay', () => {
   })
 })
 
+function createDeferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+describe('playerStore - 加载中暂停/连点竞态（S5-21）', () => {
+  beforeEach(() => {
+    usePlayerStore.getState().destroy()
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'local',
+      lastSongPath: null,
+    })
+    vi.clearAllMocks()
+    mockApi.playSong.mockReset().mockResolvedValue(undefined)
+    mockApi.pauseSong.mockReset().mockResolvedValue(undefined)
+    mockApi.resumeSong.mockReset().mockResolvedValue(undefined)
+    mockApi.stopSong.mockReset().mockResolvedValue(undefined)
+    mockApi.updateMediaControls.mockResolvedValue(undefined)
+    mockApi.takePendingOpenFiles.mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    usePlayerStore.getState().destroy()
+    mockApi.playSong.mockReset().mockResolvedValue(undefined)
+    mockApi.pauseSong.mockReset().mockResolvedValue(undefined)
+    mockApi.resumeSong.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('加载中再次点击播放/暂停不重复加载，加载完成后保持暂停且再次点击走 resumeSong', async () => {
+    const song = createMockSong({ path: '/slow.mp3' })
+    usePlayerStore.setState({ currentSong: song, isPlaying: false, duration: song.duration })
+    const playGate = createDeferred<void>()
+    mockApi.playSong.mockReturnValueOnce(playGate.promise)
+
+    const loadPromise = usePlayerStore.getState().togglePlay()
+    await Promise.resolve()
+    expect(mockApi.playSong).toHaveBeenCalledTimes(1)
+
+    await usePlayerStore.getState().togglePlay()
+    expect(mockApi.playSong).toHaveBeenCalledTimes(1)
+    expect(mockApi.pauseSong).toHaveBeenCalledTimes(1)
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
+
+    playGate.resolve()
+    await loadPromise
+    expect(mockApi.playSong).toHaveBeenCalledTimes(1)
+    expect(mockApi.pauseSong).toHaveBeenCalledTimes(2)
+    expect(usePlayerStore.getState().currentSong?.path).toBe('/slow.mp3')
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
+
+    await usePlayerStore.getState().togglePlay()
+    expect(mockApi.playSong).toHaveBeenCalledTimes(1)
+    expect(mockApi.resumeSong).toHaveBeenCalledTimes(1)
+    expect(usePlayerStore.getState().isPlaying).toBe(true)
+  })
+
+  it('加载中快速连点只发起一次加载，撤销暂停后加载完成进入播放', async () => {
+    const song = createMockSong({ path: '/rapid.mp3' })
+    usePlayerStore.setState({ currentSong: song, isPlaying: false, duration: song.duration })
+    const playGate = createDeferred<void>()
+    mockApi.playSong.mockReturnValueOnce(playGate.promise)
+
+    const loadPromise = usePlayerStore.getState().togglePlay()
+    await Promise.resolve()
+    await usePlayerStore.getState().togglePlay()
+    await usePlayerStore.getState().togglePlay()
+
+    expect(mockApi.playSong).toHaveBeenCalledTimes(1)
+    expect(mockApi.pauseSong).toHaveBeenCalledTimes(1)
+    expect(mockApi.resumeSong).toHaveBeenCalledTimes(1)
+
+    playGate.resolve()
+    await loadPromise
+    expect(usePlayerStore.getState().isPlaying).toBe(true)
+    expect(usePlayerStore.getState().currentSong?.path).toBe('/rapid.mp3')
+  })
+
+  it('加载中收到媒体暂停事件会登记暂停意图，加载完成后保持暂停', async () => {
+    const listeners = new Map<string, (event: { payload: unknown }) => void>()
+    const { listen } = await import('@tauri-apps/api/event')
+    vi.mocked(listen).mockImplementation((event, cb) => {
+      listeners.set(event, cb as unknown as (e: { payload: unknown }) => void)
+      return Promise.resolve(() => {})
+    })
+    usePlayerStore.getState().initEventListeners()
+
+    const song = createMockSong({ path: '/media-pause.mp3' })
+    usePlayerStore.setState({ currentSong: song, isPlaying: false, duration: song.duration })
+    const playGate = createDeferred<void>()
+    mockApi.playSong.mockReturnValueOnce(playGate.promise)
+
+    const loadPromise = usePlayerStore.getState().togglePlay()
+    await Promise.resolve()
+    listeners.get('media_control')?.({ payload: { action: 'pause' } })
+    expect(mockApi.pauseSong).toHaveBeenCalledTimes(1)
+
+    playGate.resolve()
+    await loadPromise
+    expect(usePlayerStore.getState().currentSong?.path).toBe('/media-pause.mp3')
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
+  })
+
+  it('加载中切歌：旧请求晚到不覆盖新请求与新的播放状态', async () => {
+    const songA = createMockSong({ id: 'a', path: '/a.mp3' })
+    const songB = createMockSong({ id: 'b', path: '/b.mp3' })
+    const gateA = createDeferred<void>()
+    const gateB = createDeferred<void>()
+    mockApi.playSong.mockImplementation((path: string) =>
+      path === songA.path ? gateA.promise : gateB.promise
+    )
+    usePlayerStore.setState({ currentSong: songA, isPlaying: false, duration: songA.duration })
+
+    const loadA = usePlayerStore.getState().togglePlay()
+    await Promise.resolve()
+    await usePlayerStore.getState().togglePlay()
+    const loadB = usePlayerStore.getState().playSong(songB)
+    expect(mockApi.playSong).toHaveBeenCalledTimes(2)
+
+    gateA.resolve()
+    await loadA
+    expect(usePlayerStore.getState().currentSong?.path).not.toBe(songB.path)
+
+    gateB.resolve()
+    await loadB
+    expect(usePlayerStore.getState().currentSong?.path).toBe('/b.mp3')
+    expect(usePlayerStore.getState().isPlaying).toBe(true)
+  })
+})
+
 describe('playerStore - pause / resume / stop', () => {
   it('pause should call API and set isPlaying false', async () => {
     usePlayerStore.setState({ currentSong: createMockSong(), isPlaying: true })
@@ -350,7 +487,10 @@ describe('playerStore - pause / resume / stop', () => {
   })
 
   it('resume should call API and set isPlaying true', async () => {
+    // 先完成一次播放让 backendLoaded=true，再模拟暂停态，避免依赖前序用例的模块级状态。
+    await usePlayerStore.getState().playSong(createMockSong())
     usePlayerStore.setState({ currentSong: createMockSong(), isPlaying: false })
+    vi.clearAllMocks()
     await usePlayerStore.getState().resume()
 
     expect(mockApi.resumeSong).toHaveBeenCalled()

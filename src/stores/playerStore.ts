@@ -100,6 +100,23 @@ const SEEK_PROGRESS_GUARD_MS = 400
 let seekProgressGuardUntil = 0
 let backendLoaded = false
 
+/**
+ * 正在加载中的播放请求（S5-21）。
+ * 首次起播 / 慢文件 / 加密格式解密期间 backendLoaded=false、isPlaying=false；
+ * 此时再次点击播放/暂停或媒体暂停键，只切换 pauseRequested，不重新发起 playSong。
+ * playSong 完成后按最终意图落定为播放或暂停，并补发 pauseSong 兜底早于
+ * 后端领号到达的暂停请求。
+ */
+interface PendingPlayLoad {
+  opId: number
+  pauseRequested: boolean
+}
+let pendingPlayLoad: PendingPlayLoad | null = null
+
+function getActivePlayLoad(): PendingPlayLoad | null {
+  return pendingPlayLoad && pendingPlayLoad.opId === playOperationId ? pendingPlayLoad : null
+}
+
 // 冷启动整库加载的共享 Promise：App 的初始 loadData 发起 fetchSongs 时登记，
 // restoreLastSong 需要整库数据时 await 同一个请求，避免「App 拉一遍 + 兜底再拉一遍」
 // 把整库重复拉取（库越大越明显）。
@@ -364,6 +381,7 @@ function resetModuleState() {
   seekOpId = 0
   seekProgressGuardUntil = 0
   backendLoaded = false
+  pendingPlayLoad = null
   libraryLoadPromise = null
   externalSongPaths.clear()
   gaplessPrepareSeq = 0
@@ -396,6 +414,8 @@ async function stopBackendForOp(opId: number): Promise<void> {
 
 async function playSongInternal(song: Song, logAction: string): Promise<boolean | undefined> {
   const opId = ++playOperationId
+  const pendingLoad: PendingPlayLoad = { opId, pauseRequested: false }
+  pendingPlayLoad = pendingLoad
   const startedAt = Date.now()
   const songFields = {
     title: song.title,
@@ -416,15 +436,29 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
     }
     // S9-17：播放次数与历史统一由后端结算并通过事件更新，前端不再直接写库/加内存计数。
     if (opId !== playOperationId) return
+    // 加载期间用户已请求暂停：此时后端的 pending pause 可能早于本次 play_song 领号而
+    // 没登记上，补发一次 pause_song 确保提交落定为暂停；等待期间用户若又点播放，
+    // 重新读取 pendingLoad.pauseRequested 按最新意图提交。
+    if (pendingLoad.pauseRequested) {
+      log('加载完成', '按加载中暂停意图暂停', undefined, { fields: songFields })
+      try {
+        await api.pauseSong()
+      } catch (error) {
+        log('加载完成后暂停失败', String(error))
+      }
+      if (opId !== playOperationId) return
+    }
+    if (pendingPlayLoad === pendingLoad) pendingPlayLoad = null
     backendLoaded = true
 
-    log('播放成功', song.title, undefined, {
+    const startPaused = pendingLoad.pauseRequested
+    log(startPaused ? '加载完成（暂停）' : '播放成功', song.title, undefined, {
       fields: songFields,
       durationMs: Date.now() - startedAt,
     })
     usePlayerStore.setState({
       currentSong: song,
-      isPlaying: true,
+      isPlaying: !startPaused,
       currentTime: 0,
       duration: song.duration,
     })
@@ -433,10 +467,11 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
     usePlayerStore.getState().updateMediaSession(song)
     resetGaplessPrepare()
     syncSystemMediaState()
-    void prepareGaplessNext()
+    if (!startPaused) void prepareGaplessNext()
     return true
   } catch (error) {
     if (opId !== playOperationId) return
+    if (pendingPlayLoad === pendingLoad) pendingPlayLoad = null
     handleError(error, '播放歌曲')
     log('播放失败', String(error), undefined, {
       fields: songFields,
@@ -581,6 +616,29 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   togglePlay: async () => {
+    const activeLoad = getActivePlayLoad()
+    if (activeLoad) {
+      activeLoad.pauseRequested = !activeLoad.pauseRequested
+      const shouldPause = activeLoad.pauseRequested
+      log('点击播放/暂停', shouldPause ? '加载中：登记暂停意图' : '加载中：恢复加载意图')
+      try {
+        if (shouldPause) {
+          await api.pauseSong()
+          if (getActivePlayLoad() === activeLoad && activeLoad.pauseRequested) {
+            set({ isPlaying: false })
+            resetGaplessPrepare()
+            syncSystemMediaState()
+          }
+        } else {
+          await api.resumeSong()
+        }
+      } catch (error) {
+        log('操作失败', String(error))
+        handleError(error, '播放切换')
+      }
+      return
+    }
+
     const { isPlaying, currentSong } = get()
 
     log('点击播放/暂停', `当前状态: ${isPlaying ? '播放中' : '暂停中'}`)
@@ -636,6 +694,24 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   pause: async () => {
+    const activeLoad = getActivePlayLoad()
+    if (activeLoad) {
+      activeLoad.pauseRequested = true
+      log('暂停播放', '加载中：登记暂停意图')
+      try {
+        await api.pauseSong()
+        if (getActivePlayLoad() === activeLoad && activeLoad.pauseRequested) {
+          set({ isPlaying: false })
+          resetGaplessPrepare()
+          syncSystemMediaState()
+        }
+      } catch (error) {
+        log('暂停失败', String(error))
+        handleError(error, '暂停')
+      }
+      return
+    }
+
     if (!get().currentSong) return
     log('暂停播放')
     const opId = ++playOperationId
@@ -654,6 +730,19 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   resume: async () => {
+    const activeLoad = getActivePlayLoad()
+    if (activeLoad) {
+      activeLoad.pauseRequested = false
+      log('恢复播放', '加载中：撤销暂停意图')
+      try {
+        await api.resumeSong()
+      } catch (error) {
+        log('恢复失败', String(error))
+        handleError(error, '恢复播放')
+      }
+      return
+    }
+
     const opId = ++playOperationId
     const { currentSong } = get()
     if (!currentSong) {
@@ -1144,7 +1233,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
             if (!state.isPlaying) void state.resume()
             break
           case 'pause':
-            if (state.isPlaying) void state.pause()
+            if (state.isPlaying || getActivePlayLoad()) void state.pause()
             break
           case 'toggle':
             void state.togglePlay()
