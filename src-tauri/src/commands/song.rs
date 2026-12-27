@@ -434,6 +434,72 @@ fn extract_cover_blocking(
     cover.map(|cover| (cover, true))
 }
 
+/// 把运行时从资料目录导入的封面 token 写回 DB 并合并进当前批次结果。
+/// DB 持久化失败仍保留本次展示结果，避免一次写库失败导致本次封面空白。
+async fn apply_imported_durable_covers(
+    db: &Database,
+    db_covers: &mut HashMap<String, Option<String>>,
+    imported: Vec<(String, String)>,
+) {
+    if imported.is_empty() {
+        return;
+    }
+    for (path, token) in &imported {
+        db_covers.insert(path.clone(), Some(token.clone()));
+    }
+    if let Err(e) = db.update_song_covers_batch(&imported).await {
+        tracing::warn!("Failed to persist runtime-imported durable covers: {}", e);
+    } else {
+        for (_, token) in &imported {
+            crate::cover_store::add_referenced_cover_token(token);
+        }
+        crate::cover_store::note_cover_cache_write();
+    }
+}
+
+/// DB 无封面的运行时优先读取：先导入 `JlocalData/album_covers/` 权威封面，
+/// 再让后续链路决定是否走内嵌 / 同目录 / 同专辑回退。
+async fn hydrate_missing_covers_from_durable(
+    db: &Database,
+    db_covers: &mut HashMap<String, Option<String>>,
+    paths: &[String],
+) {
+    let missing: Vec<String> = paths
+        .iter()
+        .filter(|path| matches!(db_covers.get(*path), Some(None)))
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    let imported = match tokio::task::spawn_blocking(move || {
+        let mut imported = Vec::new();
+        for path in missing {
+            match crate::cover_store::import_durable_cover_for_song(&path) {
+                Ok(Some((token, _bytes))) => imported.push((path, token)),
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!("Failed to import durable cover for {}: {}", path, e);
+                }
+            }
+        }
+        imported
+    })
+    .await
+    {
+        Ok(imported) => imported,
+        Err(e) => {
+            tracing::warn!(
+                "Runtime durable cover import task failed for {} path(s): {}",
+                paths.len(),
+                e
+            );
+            return;
+        }
+    };
+    apply_imported_durable_covers(db, db_covers, imported).await;
+}
+
 /// 批量查询同专辑封面回退（S8-14）：一次 SQL 返回整批 missing 路径的同专辑候选封面。
 ///
 /// 语义与逐首 [`Database::get_album_cover_fallback`] 一致：优先同歌手，其次
@@ -582,7 +648,7 @@ pub async fn get_song_covers_batch(
         .cloned()
         .collect();
 
-    let db_covers = if uncached.is_empty() {
+    let mut db_covers = if uncached.is_empty() {
         HashMap::new()
     } else {
         db_ref
@@ -590,6 +656,7 @@ pub async fn get_song_covers_batch(
             .await
             .map_err(|e| e.to_string())?
     };
+    hydrate_missing_covers_from_durable(&db_ref, &mut db_covers, &uncached).await;
 
     // Step 3: 对 DB 有封面的路径，rayon 并行创建缩略图（CPU 密集：解码+Lanczos3+编码+写盘）
     let covers_for_thumbnail: Vec<(String, String)> = db_covers
@@ -790,7 +857,7 @@ pub async fn get_song_covers_batch_at_size(
         .filter(|p| !cached.contains_key(*p))
         .cloned()
         .collect();
-    let db_covers = if uncached.is_empty() {
+    let mut db_covers = if uncached.is_empty() {
         HashMap::new()
     } else {
         db_ref
@@ -798,6 +865,7 @@ pub async fn get_song_covers_batch_at_size(
             .await
             .map_err(|e| e.to_string())?
     };
+    hydrate_missing_covers_from_durable(&db_ref, &mut db_covers, &uncached).await;
 
     let covers_for_thumbnail: Vec<(String, String)> = db_covers
         .iter()
@@ -1073,6 +1141,35 @@ mod tests {
         assert_eq!(batch_checked, sequential_checked);
         assert!(!batch_checked.contains_key("/music/c0.mp3"));
         assert!(!batch_checked.contains_key("/music/not-in-db.mp3"));
+    }
+
+    #[tokio::test]
+    async fn runtime_imported_durable_cover_updates_batch_result_and_db() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        let path = "/music/durable-cover.mp3";
+        db.upsert_songs(&[make_cover_test_song(path, "Artist", "Album", None)])
+            .await
+            .unwrap();
+
+        let mut db_covers = HashMap::from([(path.to_string(), None)]);
+        apply_imported_durable_covers(
+            &db,
+            &mut db_covers,
+            vec![(path.to_string(), "file:imported.jpg".to_string())],
+        )
+        .await;
+
+        assert_eq!(
+            db_covers.get(path).and_then(|c| c.as_deref()),
+            Some("file:imported.jpg")
+        );
+        assert_eq!(
+            db.get_song_cover(path).await.unwrap().as_deref(),
+            Some("file:imported.jpg")
+        );
     }
 
     #[test]

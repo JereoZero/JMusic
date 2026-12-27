@@ -654,10 +654,18 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
         warn!("Failed to load song paths for lyric sync: {}", e);
         Vec::new()
     });
-    let cover_pairs = db.get_all_song_cover_pairs().await.unwrap_or_else(|e| {
-        warn!("Failed to load song covers for cover sync: {}", e);
-        Vec::new()
-    });
+    let cover_pairs = match db.get_all_song_cover_pairs().await {
+        Ok(pairs) => Some(pairs),
+        // 查询失败必须与「曲库为空」区分：跳过本轮封面同步与状态清理，避免误删 state
+        // 导致下一轮把已外部删除的资料目录封面从旧缓存重新导出。
+        Err(e) => {
+            warn!(
+                "Skipping album cover sync because loading song covers failed: {}",
+                e
+            );
+            None
+        }
+    };
 
     let root_for_sync = root.clone();
     let work = tokio::task::spawn_blocking(move || {
@@ -665,12 +673,15 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
             crate::path_validator::get_secondary_targets(&root_for_sync.to_string_lossy());
         let lyrics_copied = sync_lyrics_files(&root_for_sync, &lyric_paths, &secondary);
         let state_path = cover_sync_state_path(&root_for_sync);
-        let cover_outcome = match crate::cover_store::cache_dir() {
-            Ok(cache_dir) => sync_album_covers(&root_for_sync, &cover_pairs, &cache_dir),
-            Err(e) => {
-                warn!("Skipping album cover sync: {}", e);
-                CoverSyncOutcome::default()
-            }
+        let cover_outcome = match cover_pairs {
+            Some(cover_pairs) => match crate::cover_store::cache_dir() {
+                Ok(cache_dir) => sync_album_covers(&root_for_sync, &cover_pairs, &cache_dir),
+                Err(e) => {
+                    warn!("Skipping album cover sync: {}", e);
+                    CoverSyncOutcome::default()
+                }
+            },
+            None => CoverSyncOutcome::default(),
         };
         // 头像迁移只看持久化标记，不再用「资料目录是否已存在」判断：
         // 预先创建的空目录也能迁移旧缓存；迁移完成后外部删除头像不会被缓存复活。

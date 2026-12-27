@@ -147,7 +147,36 @@ pub async fn get_or_create_thumbnail(
             .map_err(|e| e.to_string())?;
             Ok(thumbnail)
         }
-        Ok(None) => Ok(None),
+        Ok(None) => {
+            // DB 无封面时先读取 JlocalData 权威封面并导入缓存/DB，再决定是否进入提取回退
+            let path_for_import = path_owned.clone();
+            let imported = tokio::task::spawn_blocking(move || {
+                crate::cover_store::import_durable_cover_for_song(&path_for_import)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            match imported {
+                Ok(Some((token, bytes))) => {
+                    if let Err(e) = db.update_song_cover(path, &token).await {
+                        tracing::warn!("Failed to persist runtime-imported cover: {}", e);
+                    } else {
+                        crate::cover_store::add_referenced_cover_token(&token);
+                        crate::cover_store::note_cover_cache_write();
+                    }
+                    let thumbnail = tokio::task::spawn_blocking(move || {
+                        crate::thumbnail::create_thumbnail(&bytes, &path_owned, size).ok()
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?;
+                    Ok(thumbnail)
+                }
+                Ok(None) => Ok(None),
+                Err(e) => {
+                    tracing::warn!("Failed to import durable cover for {}: {}", path, e);
+                    Ok(None)
+                }
+            }
+        }
         Err(e) => Err(e.to_string()),
     }
 }

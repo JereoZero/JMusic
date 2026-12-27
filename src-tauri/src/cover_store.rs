@@ -534,16 +534,11 @@ pub fn read_cover_bytes(value: &str) -> Option<Vec<u8>> {
     read_cover_bytes_in_dir(value, &dir)
 }
 
-/// 按歌曲路径读取封面：优先应用缓存，缺失时回退到持久化资料目录的专辑封面。
-///
-/// 用于已知道歌曲路径的读取链路（缩略图 / 播放器封面 / 批量封面），
-/// 让应用缓存被清理后仍能从 `JlocalData/album_covers/` 恢复显示。
-pub(crate) fn read_cover_bytes_for_song(value: &str, song_path: &str) -> Option<Vec<u8>> {
-    if let Some(bytes) = read_cover_bytes(value) {
-        return Some(bytes);
-    }
-    let root = crate::library_data::active_primary_root()?;
-    let durable_path = crate::library_data::album_cover_path_for_song(&root, song_path)?;
+pub(crate) fn read_durable_cover_bytes_for_song_in_primary(
+    primary: &Path,
+    song_path: &str,
+) -> Option<Vec<u8>> {
+    let durable_path = crate::library_data::album_cover_path_for_song(primary, song_path)?;
     let bytes = fs::read(&durable_path).ok()?;
     if is_valid_cover_bytes(&bytes) {
         Some(bytes)
@@ -555,6 +550,44 @@ pub(crate) fn read_cover_bytes_for_song(value: &str, song_path: &str) -> Option<
         );
         None
     }
+}
+
+/// 读取资料目录权威封面并写入应用缓存，返回 `(file: token, 归一化字节)`。
+/// 供 DB 无封面时的运行时入口优先补齐权威封面，而不是先走内嵌/目录/同专辑回退。
+pub(crate) fn import_durable_cover_for_song_in_dir(
+    cache_dir: &Path,
+    primary: &Path,
+    song_path: &str,
+) -> Result<Option<(String, Vec<u8>)>, String> {
+    let Some(bytes) = read_durable_cover_bytes_for_song_in_primary(primary, song_path) else {
+        return Ok(None);
+    };
+    let normalized = normalize_cover_bytes(&bytes);
+    let token = save_cover_for_song_in_dir(cache_dir, song_path, &normalized)?;
+    Ok(Some((token, normalized)))
+}
+
+/// 运行时入口版本：使用当前主音乐文件夹与默认封面缓存目录。
+pub(crate) fn import_durable_cover_for_song(
+    song_path: &str,
+) -> Result<Option<(String, Vec<u8>)>, String> {
+    let Some(root) = crate::library_data::active_primary_root() else {
+        return Ok(None);
+    };
+    let cache_dir = get_covers_dir()?;
+    import_durable_cover_for_song_in_dir(&cache_dir, &root, song_path)
+}
+
+/// 按歌曲路径读取封面：优先应用缓存，缺失时回退到持久化资料目录的专辑封面。
+///
+/// 用于已知道歌曲路径的读取链路（缩略图 / 播放器封面 / 批量封面），
+/// 让应用缓存被清理后仍能从 `JlocalData/album_covers/` 恢复显示。
+pub(crate) fn read_cover_bytes_for_song(value: &str, song_path: &str) -> Option<Vec<u8>> {
+    if let Some(bytes) = read_cover_bytes(value) {
+        return Some(bytes);
+    }
+    let root = crate::library_data::active_primary_root()?;
+    read_durable_cover_bytes_for_song_in_primary(&root, song_path)
 }
 
 pub(crate) fn read_cover_bytes_in_dir(value: &str, dir: &Path) -> Option<Vec<u8>> {
@@ -700,6 +733,40 @@ mod tests {
     /// 满足 SOI+EOI 结构校验的最小封面字节（仅用于缓存读取测试，不参与真实解码）。
     fn valid_cover_bytes(tag: u8) -> Vec<u8> {
         vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, tag, 0xFF, 0xD9]
+    }
+
+    #[test]
+    fn import_durable_cover_reads_authoritative_file_into_cache() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let primary = tmp.path().join("library");
+        let cache_dir = tmp.path().join("cache");
+        fs::create_dir_all(&cache_dir).unwrap();
+        let song = primary.join("歌手").join("专辑").join("song.flac");
+        fs::create_dir_all(song.parent().unwrap()).unwrap();
+        fs::write(&song, b"audio").unwrap();
+        let song_str = song.to_string_lossy().to_string();
+
+        let cover = valid_cover_bytes(7);
+        let durable = crate::library_data::album_cover_path_for_song(&primary, &song_str).unwrap();
+        crate::library_data::write_bytes_atomic(&durable, &cover).unwrap();
+
+        let (token, bytes) = import_durable_cover_for_song_in_dir(&cache_dir, &primary, &song_str)
+            .unwrap()
+            .expect("durable cover should be imported");
+        assert!(token.starts_with(COVER_TOKEN_PREFIX));
+        assert_eq!(bytes, cover);
+        assert_eq!(
+            read_cover_bytes_in_dir(&token, &cache_dir).as_deref(),
+            Some(cover.as_slice())
+        );
+
+        // 资料目录没有封面时返回 None，由调用方继续走内嵌/目录/同专辑回退
+        let other_song = primary.join("歌手").join("专辑").join("other.flac");
+        let other_str = other_song.to_string_lossy().to_string();
+        assert_eq!(
+            import_durable_cover_for_song_in_dir(&cache_dir, &primary, &other_str),
+            Ok(None)
+        );
     }
 
     #[test]
