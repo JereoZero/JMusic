@@ -263,19 +263,29 @@ describe('MiniPlayerView', () => {
       expect(screen.getByRole('button', { name: '顺序播放' })).toBeInTheDocument()
     })
 
-    it('随机播放 / 单曲循环开启时按钮显示对应模式与强调色，但不再常驻白底圆圈', () => {
+    it('随机播放 / 单曲循环开启时按钮显示对应模式与强调色，但后边不套任何圆形底', async () => {
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
       const { unmount } = render(<MiniPlayerView />)
       const shuffleBtn = screen.getByRole('button', { name: '随机播放' })
       expect(shuffleBtn.style.color).toContain('color-mix')
       expect(shuffleBtn.style.backgroundColor).toBe('')
       expect(shuffleBtn.className).not.toContain('bg-white/20')
-      expect(shuffleBtn.querySelector('[data-mini-hover-glass="active"]')).not.toBeNull()
+      expect(shuffleBtn.className).toContain('mini-mode-btn')
+      expect(shuffleBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
 
       unmount()
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'loop' } })
       render(<MiniPlayerView />)
-      expect(screen.getByRole('button', { name: '单曲循环' })).toBeInTheDocument()
+      const loopBtn = screen.getByRole('button', { name: '单曲循环' })
+      expect(loopBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
+
+      // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取 CSS 做静态契约断言
+      const fs = await import(/* @vite-ignore */ 'node:fs')
+      const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
+      const css = fs.readFileSync(`${cwd}/src/styles/base/utilities.css`, 'utf8') as string
+      expect(css).toMatch(
+        /\.play-mode-btn\.pb-btn::before,\s*\n\.mini-mode-btn\.m3-state::before\s*\{[^}]*content:\s*none;/
+      )
     })
 
     it('底部控制与顶部按钮统一使用 Tooltip，不再出现原生 title，且同区域提示方向一致', () => {
@@ -444,6 +454,8 @@ describe('MiniPlayerView', () => {
       expect(exitBtn.className).toContain('h-9')
       expect(exitBtn.className).toContain('w-9')
       const modeBtn = screen.getByRole('button', { name: '顺序播放' })
+      expect(modeBtn.className).toContain('mini-mode-btn')
+      expect(modeBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
       const listIcon = modeBtn.querySelector('[data-mode-icon="list"]')
       expect(listIcon).not.toBeNull()
       expect(listIcon).toHaveAttribute('width', '15')

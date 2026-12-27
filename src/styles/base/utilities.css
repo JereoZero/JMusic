@@ -314,6 +314,12 @@
   content: none;
 }
 
+/* 播放模式键（顺序 / 单曲循环 / 随机 / 随机热播）：无论切到哪种图标，后边都不画常驻或悬停圆形底 */
+.play-mode-btn.pb-btn::before,
+.mini-mode-btn.m3-state::before {
+  content: none;
+}
+
 .play-all-pill-bg {
   position: absolute;
   inset: 0;

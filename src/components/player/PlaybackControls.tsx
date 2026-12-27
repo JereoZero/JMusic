@@ -59,11 +59,11 @@ function PlaybackControls({
             onCycleMode()
           }}
           className={cn(
-            'pb-btn w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0',
+            'pb-btn play-mode-btn w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0',
             flashClass('mode')
           )}
           style={{
-            backgroundColor: isActive ? 'var(--primary-container)' : 'transparent',
+            // 播放模式键不套任何圆形底，仅用图标描边/强调色区分当前模式
             color: isActive ? primaryColor : '#a1a1aa',
             ...flashStyle,
           }}

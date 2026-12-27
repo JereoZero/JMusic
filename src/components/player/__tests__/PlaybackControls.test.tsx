@@ -39,6 +39,30 @@ describe('PlaybackControls 随机热播', () => {
     }
   })
 
+  it('播放模式按钮在所有模式下都不画常驻或悬停圆底，只切换图标强调色', async () => {
+    const modes = [
+      ['list', '顺序播放'],
+      ['loop', '单曲循环'],
+      ['shuffle', '随机播放'],
+      ['hot', '随机热播'],
+    ] as const
+    for (const [playMode, label] of modes) {
+      const { unmount } = render(<PlaybackControls {...baseProps} playMode={playMode} />)
+      const btn = screen.getByRole('button', { name: label })
+      expect(btn.className).toContain('play-mode-btn')
+      expect(btn.style.backgroundColor).toBe('')
+      unmount()
+    }
+
+    // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取 CSS 做静态契约断言
+    const fs = await import(/* @vite-ignore */ 'node:fs')
+    const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
+    const css = fs.readFileSync(`${cwd}/src/styles/base/utilities.css`, 'utf8') as string
+    expect(css).toMatch(
+      /\.play-mode-btn\.pb-btn::before,\s*\n\.mini-mode-btn\.m3-state::before\s*\{[^}]*content:\s*none;/
+    )
+  })
+
   it('主播放键外阴影由共享 token 提供，不在内联 style 写旧单侧阴影', () => {
     render(<PlaybackControls {...baseProps} playMode="hot" />)
     const play = screen.getByRole('button', { name: '播放' })
