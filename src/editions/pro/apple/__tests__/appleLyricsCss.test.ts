@@ -61,10 +61,13 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(css).toContain('will-change: -webkit-mask-image, mask-image;')
   })
 
-  it('Pro 功能文案同步 Apple 原生歌词样式 6–7', async () => {
+  it('功能文案同步：样式 6 双版可用，样式 7 仍为 Pro 专属', async () => {
     const prompts = await readProjectFile('src/config/libraryPrompts.ts')
-    expect(prompts).toContain('Apple 原生歌词样式 6–7')
-    expect(prompts).not.toContain('Apple 原生歌词样式 6，')
+    expect(prompts).toContain('Apple 原生歌词样式 7')
+    expect(prompts).toContain('普通版保留全屏歌词样式 1–3 与 6')
+    expect(prompts).not.toContain('Apple 原生歌词样式 6–7')
+    const skill = await readProjectFile('src/config/agentSkill.ts')
+    expect(skill).toContain("'1 / 2 / 3 / 6'")
   })
 
   it('字号控件容器不带 hit-expand，双三角图标与 5 键播控位于 6/7 共用舞台', async () => {

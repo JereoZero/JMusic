@@ -68,13 +68,26 @@ describe('放大歌词界面风格偏好', () => {
     }
   })
 
-  it('样式4 与 Apple 6–7 选项与合法性按构建档位隔离', () => {
+  it('样式6 双版可用，样式4 与样式7 仅在 Pro 构建开放', () => {
     expect(IMMERSIVE_STYLE_OPTIONS.map((option) => option.label)).toEqual(
-      IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7'] : ['1', '2', '3']
+      IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7'] : ['1', '2', '3', '6']
     )
     expect(isImmersiveLyricsStyle('wild')).toBe(IS_PRO_EDITION)
-    expect(isImmersiveLyricsStyle('apple-css')).toBe(IS_PRO_EDITION)
+    expect(isImmersiveLyricsStyle('apple-css')).toBe(true)
     expect(isImmersiveLyricsStyle('apple-token')).toBe(IS_PRO_EDITION)
+  })
+
+  it('样式6 偏好双版均可读写持久化', () => {
+    writeImmersiveLyricsStyle('apple-css')
+    expect(localStorage.getItem(IMMERSIVE_LYRICS_STYLE_KEY)).toBe('apple-css')
+    expect(readImmersiveLyricsStyle()).toBe('apple-css')
+  })
+
+  it('读取样式7 持久化偏好：Pro 版保留，标准版回退平台默认', () => {
+    localStorage.setItem(IMMERSIVE_LYRICS_STYLE_KEY, 'apple-token')
+    expect(readImmersiveLyricsStyle()).toBe(
+      IS_PRO_EDITION ? 'apple-token' : defaultImmersiveLyricsStyle()
+    )
   })
 
   it('读取样式4 持久化偏好：Pro 版保留，标准版回退平台默认', () => {

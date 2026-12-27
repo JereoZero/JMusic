@@ -6,8 +6,8 @@ import AppleTokenLyrics from './apple/AppleTokenLyrics'
 
 /**
  * Pro 版 Apple 原生歌词入口：样式 6–10 逐个落到不同渲染路线。
- * 标准构建通过 Vite 别名指向 standard/lyricsApple.tsx（返回 null），
- * 因此本文件引用的组件与 CSS 都不会进入普通版包体。
+ * 标准构建通过 Vite 别名指向 standard/lyricsApple.tsx：标准版只启用样式 6，
+ * 样式 7–10 与本文件的 apple-token.css 仍不会进入普通版包体。
  */
 export function LyricsAppleImmersive(props: LyricsAppleImmersiveProps) {
   switch (props.styleNumber) {

@@ -1100,7 +1100,7 @@ JlocalMusic 未启动时，CLI 会自动唤起应用并等待界面与曲库就�
 
 界面模式
   jlocal-cli lyrics open | close                打开 / 关闭歌词界面（普通歌词页；mini 中作用于 mini 歌词，不退出 mini）
-  jlocal-cli lyrics style <1|2|3|4>             打开全屏歌词界面并切到样式 1 / 2 / 3 / 4（会退出 mini）
+  jlocal-cli lyrics style <1|2|3|4|6|7>         打开全屏歌词界面并切到样式 1 / 2 / 3 / 4 / 6 / 7（会退出 mini）
   jlocal-cli mini enter | exit                  进入 / 退出 mini 模式
   jlocal-cli mini lyrics on | off               打开 / 关闭 mini 专辑底部歌词（on 会自动进入 mini）
   jlocal-cli mini queue on | off | toggle       打开 / 关闭 / 切换 mini 专辑底部正在播放列表（on 会自动进入 mini；与 mini 歌词互斥）

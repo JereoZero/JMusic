@@ -107,8 +107,8 @@ JlocalMusic 是用 Tauri 2 编写的 Windows / macOS 本地音乐播放器，不
 - 当前构建是${EDITION_LABEL}，当前版本 ${APP_CONFIG.version}。
 - ${
     IS_PRO_EDITION
-      ? 'Pro 版额外开放全屏歌词样式 4 与 Apple 原生歌词样式 6–7，支持 WMA / WV / TTA 等扩展格式回退，并提供 Agent 页面、「Mac 液态玻璃」整屏主题与液态玻璃质感开关；普通版保留全屏歌词样式 1–3，不编译 FFmpeg 后端与 Pro 扩展格式。'
-      : '普通版保留全屏歌词样式 1–3，不编译 FFmpeg 后端与 Pro 扩展格式；全屏歌词样式 4、6、7、扩展格式回退、玻璃背景主题与 Agent 相关能力需使用 Pro 版。'
+      ? 'Pro 版在标准版基础上额外开放全屏歌词样式 4 与 Apple 原生歌词样式 7，支持 WMA / WV / TTA 等扩展格式回退，并提供 Agent 页面、「Mac 液态玻璃」整屏主题与液态玻璃质感开关；普通版保留全屏歌词样式 1–3 与 6，不编译 FFmpeg 后端与 Pro 扩展格式。'
+      : '普通版保留全屏歌词样式 1–3 与 6（Apple DOM 扫光），不编译 FFmpeg 后端与 Pro 扩展格式；全屏歌词样式 4、7、扩展格式回退、玻璃背景主题与 Agent 相关能力需使用 Pro 版。'
   }两端主体功能与版本号一致，ape / wvc 仍不支持。
 
 【支持的功能】

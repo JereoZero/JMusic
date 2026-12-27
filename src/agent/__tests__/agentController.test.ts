@@ -612,19 +612,19 @@ describe('agentController - 歌词与 mini 界面', () => {
     ui.unregister()
   })
 
-  it('lyrics_style 4 与 Apple 6–7 仅 Pro 版接受，标准版拒绝，空缺的 5 号始终无效', async () => {
+  it('lyrics_style 6 双版可用，4 与 7 仅 Pro 版接受，标准版拒绝，空缺的 5 号始终无效', async () => {
     const ui = installUiBridge()
     expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 5 }))).toBe(
       'INVALID_ARGUMENT'
     )
+    const apple = okData(await executeAgentCommand({ command: 'lyrics_style', style: 6 }))
+    expect(apple).toMatchObject({ lyrics_style: 6 })
+    expect(ui.setLyricsStyle).toHaveBeenCalledWith(6)
+
     if (IS_PRO_EDITION) {
       const wild = okData(await executeAgentCommand({ command: 'lyrics_style', style: 4 }))
       expect(wild).toMatchObject({ lyrics_style: 4 })
       expect(ui.setLyricsStyle).toHaveBeenCalledWith(4)
-
-      const apple = okData(await executeAgentCommand({ command: 'lyrics_style', style: 6 }))
-      expect(apple).toMatchObject({ lyrics_style: 6 })
-      expect(ui.setLyricsStyle).toHaveBeenCalledWith(6)
 
       const appleToken = okData(await executeAgentCommand({ command: 'lyrics_style', style: 7 }))
       expect(appleToken).toMatchObject({ lyrics_style: 7 })
@@ -633,13 +633,11 @@ describe('agentController - 歌词与 mini 界面', () => {
       expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 4 }))).toBe(
         'INVALID_ARGUMENT'
       )
-      expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 6 }))).toBe(
-        'INVALID_ARGUMENT'
-      )
       expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 7 }))).toBe(
         'INVALID_ARGUMENT'
       )
-      expect(ui.setLyricsStyle).not.toHaveBeenCalled()
+      expect(ui.setLyricsStyle).not.toHaveBeenCalledWith(4)
+      expect(ui.setLyricsStyle).not.toHaveBeenCalledWith(7)
     }
     ui.unregister()
   })

@@ -696,7 +696,9 @@ describe('LyricsView', () => {
       const styleButtons = Array.from(
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
-      const expectedStyleLabels = IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7'] : ['1', '2', '3']
+      const expectedStyleLabels = IS_PRO_EDITION
+        ? ['1', '2', '3', '4', '6', '7']
+        : ['1', '2', '3', '6']
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(expectedStyleLabels)
       for (const btn of styleButtons) {
         expect(btn).toHaveClass('h-7', 'w-7', 'rounded-full')
@@ -1037,109 +1039,101 @@ describe('LyricsView', () => {
     }
   })
 
-  it.runIf(IS_PRO_EDITION)(
-    'Pro 版可按偏好进入样式 6（Apple DOM 扫光）并支持点行切换焦点',
-    async () => {
-      localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
-      try {
-        render(<LyricsView onClose={() => {}} />)
-        await screen.findByText('这是第一句歌词')
-        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
-        await waitFor(() => {
-          expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
-        })
-        const root = document.querySelector('[data-apple-lyrics="css"]') as HTMLElement
-        expect(root).not.toBeNull()
-        const rows = Array.from(root.querySelectorAll('.lyrics-apple-line'))
-        expect(rows).toHaveLength(2)
-        expect(rows[0]).toHaveClass('is-active')
-        expect(root.querySelector('.lyrics-apple-line-text-sweep')).toBeInTheDocument()
-        expect(root.querySelector('.lyrics-apple-play')).toBeInTheDocument()
-        expect(root.querySelector('.lyrics-apple-mode')).toBeInTheDocument()
-        expect(screen.getByRole('button', { name: '添加到喜欢' })).toBeInTheDocument()
-        // 喜欢按钮只保留右侧播控区一个，左侧快捷区不再重复
-        expect(root.querySelectorAll('button[aria-label="添加到喜欢"]')).toHaveLength(1)
-        // 上一首 / 下一首是完整双三角图标，不是竖线+单三角的 Lucide Skip*
-        const skips = Array.from(root.querySelectorAll('.lyrics-apple-skip'))
-        expect(skips).toHaveLength(2)
-        for (const skip of skips) {
-          const layers = skip.querySelectorAll('[data-apple-skip-icon]')
-          expect(layers).toHaveLength(2)
-          expect(skip.querySelectorAll('path')).toHaveLength(4)
-        }
-        const zoomOut = screen.getByRole('button', { name: '缩小歌词' })
-        const zoomIn = screen.getByRole('button', { name: '放大歌词' })
-        // 字号容器不能再挂 hit-expand：其 ::after 会盖住内部减/加按钮并吞掉点击
-        const fontControl = document.querySelector('.lyrics-apple-font-control') as HTMLElement
-        expect(fontControl.className).not.toContain('hit-expand')
-        // 与左侧快捷按钮同尺寸的两个独立圆形按钮，中间不再有分隔线
-        expect(fontControl.querySelector(':scope > span[aria-hidden="true"]')).toBeNull()
-        for (const btn of [zoomOut, zoomIn]) {
-          expect(btn.className).toContain('h-7')
-          expect(btn.className).toContain('w-7')
-          expect(btn.className).toContain('rounded-full')
-          expect(btn.className).toContain('bg-white/[0.06]')
-        }
-        expect(zoomOut.querySelector('svg')).toHaveAttribute('width', '13')
-        const baseBefore = parseFloat(root.style.getPropertyValue('--apple-base'))
-        fireEvent.click(zoomIn)
-        await waitFor(() => {
-          expect(parseFloat(root.style.getPropertyValue('--apple-base'))).toBeGreaterThan(
-            baseBefore
-          )
-        })
-        fireEvent.click(zoomOut)
-        await waitFor(() => {
-          expect(parseFloat(root.style.getPropertyValue('--apple-base'))).toBeCloseTo(baseBefore, 5)
-        })
-        expect(root.querySelector('.lyrics-apple-line-translation')).toBeNull()
-
-        fireEvent.click(rows[1])
-        await waitFor(() => {
-          expect(rows[1]).toHaveClass('is-active')
-          expect(rows[0]).not.toHaveClass('is-active')
-        })
-      } finally {
-        localStorage.removeItem('jlocal:lyrics-immersive-style')
+  it('可按偏好进入样式 6（Apple DOM 扫光）并支持点行切换焦点', async () => {
+    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+    try {
+      render(<LyricsView onClose={() => {}} />)
+      await screen.findByText('这是第一句歌词')
+      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+      })
+      const root = document.querySelector('[data-apple-lyrics="css"]') as HTMLElement
+      expect(root).not.toBeNull()
+      const rows = Array.from(root.querySelectorAll('.lyrics-apple-line'))
+      expect(rows).toHaveLength(2)
+      expect(rows[0]).toHaveClass('is-active')
+      expect(root.querySelector('.lyrics-apple-line-text-sweep')).toBeInTheDocument()
+      expect(root.querySelector('.lyrics-apple-play')).toBeInTheDocument()
+      expect(root.querySelector('.lyrics-apple-mode')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '添加到喜欢' })).toBeInTheDocument()
+      // 喜欢按钮只保留右侧播控区一个，左侧快捷区不再重复
+      expect(root.querySelectorAll('button[aria-label="添加到喜欢"]')).toHaveLength(1)
+      // 上一首 / 下一首是完整双三角图标，不是竖线+单三角的 Lucide Skip*
+      const skips = Array.from(root.querySelectorAll('.lyrics-apple-skip'))
+      expect(skips).toHaveLength(2)
+      for (const skip of skips) {
+        const layers = skip.querySelectorAll('[data-apple-skip-icon]')
+        expect(layers).toHaveLength(2)
+        expect(skip.querySelectorAll('path')).toHaveLength(4)
       }
-    }
-  )
-
-  it.runIf(IS_PRO_EDITION)(
-    'Pro 版 6 号播控的播放模式循环与右侧喜欢按钮接到真实 store 动作',
-    async () => {
-      const originalCycle = usePlayQueueStore.getState().cyclePlayMode
-      const originalToggleLike = useLibraryStore.getState().toggleLike
-      const originalSettings = usePlayerSettingsStore.getState().settings
-      const cycleSpy = vi.fn()
-      const likeSpy = vi.fn().mockResolvedValue(undefined)
-      usePlayQueueStore.setState({ cyclePlayMode: cycleSpy })
-      useLibraryStore.setState({ toggleLike: likeSpy })
-      usePlayerSettingsStore.setState({ settings: { ...originalSettings, playMode: 'list' } })
-      localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
-      try {
-        render(<LyricsView onClose={() => {}} />)
-        await screen.findByText('这是第一句歌词')
-        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
-        await waitFor(() => {
-          expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
-        })
-
-        fireEvent.click(screen.getByRole('button', { name: '顺序播放' }))
-        expect(cycleSpy).toHaveBeenCalledTimes(1)
-
-        fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
-        await waitFor(() => expect(likeSpy).toHaveBeenCalledWith(mockSong.path, true))
-      } finally {
-        act(() => {
-          usePlayQueueStore.setState({ cyclePlayMode: originalCycle })
-          useLibraryStore.setState({ toggleLike: originalToggleLike })
-          usePlayerSettingsStore.setState({ settings: originalSettings })
-        })
-        localStorage.removeItem('jlocal:lyrics-immersive-style')
+      const zoomOut = screen.getByRole('button', { name: '缩小歌词' })
+      const zoomIn = screen.getByRole('button', { name: '放大歌词' })
+      // 字号容器不能再挂 hit-expand：其 ::after 会盖住内部减/加按钮并吞掉点击
+      const fontControl = document.querySelector('.lyrics-apple-font-control') as HTMLElement
+      expect(fontControl.className).not.toContain('hit-expand')
+      // 与左侧快捷按钮同尺寸的两个独立圆形按钮，中间不再有分隔线
+      expect(fontControl.querySelector(':scope > span[aria-hidden="true"]')).toBeNull()
+      for (const btn of [zoomOut, zoomIn]) {
+        expect(btn.className).toContain('h-7')
+        expect(btn.className).toContain('w-7')
+        expect(btn.className).toContain('rounded-full')
+        expect(btn.className).toContain('bg-white/[0.06]')
       }
+      expect(zoomOut.querySelector('svg')).toHaveAttribute('width', '13')
+      const baseBefore = parseFloat(root.style.getPropertyValue('--apple-base'))
+      fireEvent.click(zoomIn)
+      await waitFor(() => {
+        expect(parseFloat(root.style.getPropertyValue('--apple-base'))).toBeGreaterThan(baseBefore)
+      })
+      fireEvent.click(zoomOut)
+      await waitFor(() => {
+        expect(parseFloat(root.style.getPropertyValue('--apple-base'))).toBeCloseTo(baseBefore, 5)
+      })
+      expect(root.querySelector('.lyrics-apple-line-translation')).toBeNull()
+
+      fireEvent.click(rows[1])
+      await waitFor(() => {
+        expect(rows[1]).toHaveClass('is-active')
+        expect(rows[0]).not.toHaveClass('is-active')
+      })
+    } finally {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
-  )
+  })
+
+  it('6 号播控的播放模式循环与右侧喜欢按钮接到真实 store 动作', async () => {
+    const originalCycle = usePlayQueueStore.getState().cyclePlayMode
+    const originalToggleLike = useLibraryStore.getState().toggleLike
+    const originalSettings = usePlayerSettingsStore.getState().settings
+    const cycleSpy = vi.fn()
+    const likeSpy = vi.fn().mockResolvedValue(undefined)
+    usePlayQueueStore.setState({ cyclePlayMode: cycleSpy })
+    useLibraryStore.setState({ toggleLike: likeSpy })
+    usePlayerSettingsStore.setState({ settings: { ...originalSettings, playMode: 'list' } })
+    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+    try {
+      render(<LyricsView onClose={() => {}} />)
+      await screen.findByText('这是第一句歌词')
+      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: '顺序播放' }))
+      expect(cycleSpy).toHaveBeenCalledTimes(1)
+
+      fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
+      await waitFor(() => expect(likeSpy).toHaveBeenCalledWith(mockSong.path, true))
+    } finally {
+      act(() => {
+        usePlayQueueStore.setState({ cyclePlayMode: originalCycle })
+        useLibraryStore.setState({ toggleLike: originalToggleLike })
+        usePlayerSettingsStore.setState({ settings: originalSettings })
+      })
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+    }
+  })
 
   it.runIf(IS_PRO_EDITION)(
     'Pro 版可按偏好进入样式 7（Apple DOM 逐词 Token），增强 LRC 按词拆分、普通行回退整行',
@@ -1182,8 +1176,8 @@ describe('LyricsView', () => {
     }
   )
 
-  it.runIf(!IS_PRO_EDITION)('标准版忽略 Pro 保存的样式6 偏好并回退默认样式', async () => {
-    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+  it.runIf(!IS_PRO_EDITION)('标准版忽略 Pro 专属的样式7 偏好并回退默认样式', async () => {
+    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-token')
     try {
       render(<LyricsView onClose={() => {}} />)
       await screen.findByText('这是第一句歌词')
@@ -1191,7 +1185,7 @@ describe('LyricsView', () => {
       await waitFor(() => {
         expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
       })
-      expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeNull()
+      expect(document.querySelector('[data-lyrics-style="apple-token"]')).toBeNull()
       expect(document.querySelector('.lyrics-apple-root')).toBeNull()
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
@@ -1239,7 +1233,7 @@ describe('LyricsView', () => {
       const styleButtons = Array.from(
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
-      expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '2', '3'])
+      expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '2', '3', '6'])
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
@@ -1262,13 +1256,13 @@ describe('LyricsView', () => {
       expect(buttons[0].textContent).toContain('返回主界面')
       expect(buttons[0].getAttribute('role')).toBe('menuitem')
 
-      // 第二个选项：标题标注「开发中」，选项按当前构建显示 1-4、6-7 或 1-3
+      // 第二个选项：标题标注「开发中」，选项按当前构建显示 1-4、6-7 或 1-3、6
       expect(dialog.textContent).toContain('切换歌词样式（开发中）')
       const styleButtons = Array.from(
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(
-        IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7'] : ['1', '2', '3']
+        IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7'] : ['1', '2', '3', '6']
       )
       expect(styleButtons[0]).toHaveAttribute('aria-checked', 'true')
       expect(styleButtons[1]).toHaveAttribute('aria-checked', 'false')
