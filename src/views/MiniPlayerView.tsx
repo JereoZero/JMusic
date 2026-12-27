@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { coverDataUrl } from '../utils/coverImage'
 import { APP_CONFIG } from '../config'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
-import { Disc3, Heart, Maximize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import { Disc3, Heart, Maximize2, Pause, Play } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
@@ -70,12 +70,12 @@ const CONTROL_BTN =
  * - 左上镜面高光与右下薄反射让封面颜色透出来，而不是一团纯灰模糊；
  * - 最外层 1px 锥形折射棱边（conic + 环形蒙版），补上 Windows 缺少系统玻璃边缘光的问题。
  */
-function MiniGlassHighlights() {
+function MiniGlassHighlights({ className }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
       data-mini-glass-highlights
-      className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
+      className={cn('pointer-events-none absolute inset-0 overflow-hidden rounded-full', className)}
       style={{
         background: [
           'radial-gradient(120% 95% at 30% 8%, rgba(255,255,255,0.30) 0%, rgba(255,255,255,0.10) 28%, transparent 56%)',
@@ -106,6 +106,35 @@ function MiniGlassHighlights() {
         }}
       />
     </span>
+  )
+}
+
+/**
+ * 上一首 / 下一首实心图标：对齐 Mac 已安装版本的 SF Symbols `backward.end.fill` /
+ * `forward.end.fill`（17pt semibold，实际字形约 17×14.8pt，画布 21×17）。
+ * 圆角竖条 + 圆角实心三角，三角尖端与竖条相接，避免 Lucide 描边图标两端观感不一致。
+ */
+function MiniSkipIcon({ direction }: { direction: 'prev' | 'next' }) {
+  const isPrev = direction === 'prev'
+  return (
+    <svg
+      aria-hidden="true"
+      data-mini-skip-icon={direction}
+      width={21}
+      height={17}
+      viewBox="0 0 21 17"
+      fill="currentColor"
+      className="mini-control-icon relative z-[1] flex-shrink-0"
+    >
+      <rect x={isPrev ? 2 : 14.6} y={1.1} width={4.4} height={14.8} rx={1.9} />
+      <path
+        d={
+          isPrev
+            ? 'M19 3.72L19 13.28Q19 15.9 16.67 14.7L7.37 9.92Q4.6 8.5 7.37 7.08L16.67 2.3Q19 1.1 19 3.72Z'
+            : 'M2 3.72L2 13.28Q2 15.9 4.33 14.7L13.63 9.92Q16.4 8.5 13.63 7.08L4.33 2.3Q2 1.1 2 3.72Z'
+        }
+      />
+    </svg>
   )
 }
 
@@ -638,16 +667,30 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                     onClick={onExit}
                     ref={returnButtonRef}
                     data-mini-control="return"
+                    data-mini-return-glass={nearReturn ? 'visible' : 'idle'}
                     className={cn(
                       CONTROL_BTN,
-                      'hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9 bg-black/[0.06]',
+                      'hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9',
                       'dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]',
-                      'shadow-[0_10px_24px_rgba(0,0,0,0.44),0_2px_6px_rgba(0,0,0,0.30)]'
+                      nearReturn
+                        ? 'bg-black/[0.06] shadow-[0_10px_24px_rgba(0,0,0,0.44),0_2px_6px_rgba(0,0,0,0.30)]'
+                        : 'bg-transparent shadow-none'
                     )}
                     aria-label="返回正常模式"
                   >
-                    <MiniGlassHighlights />
-                    <Maximize2 size={16} className="mini-control-icon-glass relative z-[1]" />
+                    <MiniGlassHighlights
+                      className={cn(
+                        'transition-opacity duration-200 ease-out',
+                        nearReturn ? 'opacity-100' : 'opacity-0'
+                      )}
+                    />
+                    <Maximize2
+                      size={16}
+                      className={cn(
+                        'relative z-[1]',
+                        nearReturn ? 'mini-control-icon-glass' : 'mini-control-icon'
+                      )}
+                    />
                   </button>
                 </Tooltip>
               </div>
@@ -698,12 +741,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 aria-label="上一首"
               >
                 <MiniHoverGlass />
-                <SkipBack
-                  size={15}
-                  strokeWidth={1.75}
-                  fill="none"
-                  className="mini-control-icon relative z-[1]"
-                />
+                <MiniSkipIcon direction="prev" />
               </button>
             </Tooltip>
             <Tooltip label={isPlaying ? '暂停' : '播放'} side="top" disabled={macWindowInactive}>
@@ -748,12 +786,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 aria-label="下一首"
               >
                 <MiniHoverGlass />
-                <SkipForward
-                  size={15}
-                  strokeWidth={1.75}
-                  fill="none"
-                  className="mini-control-icon relative z-[1]"
-                />
+                <MiniSkipIcon direction="next" />
               </button>
             </Tooltip>
             <Tooltip

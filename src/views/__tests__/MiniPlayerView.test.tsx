@@ -807,16 +807,16 @@ describe('MiniPlayerView', () => {
       expect(tint.style.backgroundColor).toContain('36%')
     })
 
-    it('对齐 macOS 原生 Mini：切歌与空心喜欢用细描边、18px 圆角、悬浮层压在歌词之上', () => {
+    it('对齐 Mac 已安装版本：切歌用实心图标、空心喜欢用细描边、18px 圆角、悬浮层压在歌词之上', () => {
       const { container } = render(<MiniPlayerView onExit={() => {}} />)
 
       const prevIcon = screen.getByRole('button', { name: '上一首' }).querySelector('svg')
       const nextIcon = screen.getByRole('button', { name: '下一首' }).querySelector('svg')
       for (const icon of [prevIcon, nextIcon]) {
         expect(icon).not.toBeNull()
-        expect(icon).toHaveAttribute('width', '15')
-        expect(icon).toHaveAttribute('fill', 'none')
-        expect(icon).toHaveAttribute('stroke-width', '1.75')
+        expect(icon).toHaveAttribute('width', '21')
+        expect(icon).toHaveAttribute('height', '17')
+        expect(icon).toHaveAttribute('fill', 'currentColor')
         expect(icon).toHaveClass('mini-control-icon')
       }
 
@@ -917,6 +917,53 @@ describe('MiniPlayerView', () => {
         .querySelector('[data-mini-hover-glass]') as HTMLElement
       expect(modeGlass.className).toContain('backdrop-saturate-[1.7]')
       expect(modeGlass.className).toContain('backdrop-brightness-[1.1]')
+    })
+
+    it('右上角返回键只在鼠标靠近时显示玻璃圆圈，平时只保留图标', () => {
+      render(<MiniPlayerView onExit={() => {}} />)
+      const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
+      const returnBtn = screen.getByRole('button', { name: '返回正常模式' })
+      vi.spyOn(returnBtn, 'getBoundingClientRect').mockReturnValue(mockRect(272, 12, 36, 36))
+      const highlights = returnBtn.querySelector('[data-mini-glass-highlights]') as HTMLElement
+
+      expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'idle')
+      expect(returnBtn).toHaveClass('bg-transparent')
+      expect(highlights).toHaveClass('opacity-0')
+
+      // 鼠标在窗口内但远离返回键：仍不显示圆圈
+      fireEvent.mouseMove(frame, { clientX: 40, clientY: 240 })
+      expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'idle')
+      expect(highlights).toHaveClass('opacity-0')
+
+      // 靠近返回键（圆心半径 18 + 外扩 8 = 26px）：玻璃圆圈浮现
+      fireEvent.mouseMove(frame, { clientX: 290, clientY: 30 })
+      expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'visible')
+      expect(returnBtn).toHaveClass('bg-black/[0.06]')
+      expect(highlights).toHaveClass('opacity-100')
+
+      // 离开附近后收起圆圈
+      fireEvent.mouseMove(frame, { clientX: 240, clientY: 30 })
+      expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'idle')
+      expect(highlights).toHaveClass('opacity-0')
+    })
+
+    it('上一首 / 下一首使用与 Mac 已安装版本一致的实心切歌图标', () => {
+      render(<MiniPlayerView onExit={() => {}} />)
+      const prev = screen
+        .getByRole('button', { name: '上一首' })
+        .querySelector('[data-mini-skip-icon="prev"]') as SVGElement
+      const next = screen
+        .getByRole('button', { name: '下一首' })
+        .querySelector('[data-mini-skip-icon="next"]') as SVGElement
+      for (const icon of [prev, next]) {
+        expect(icon).not.toBeNull()
+        expect(icon.getAttribute('fill')).toBe('currentColor')
+        expect(icon.getAttribute('viewBox')).toBe('0 0 21 17')
+        expect(icon.getAttribute('width')).toBe('21')
+        expect(icon.getAttribute('height')).toBe('17')
+        expect(icon.querySelector('rect')).not.toBeNull()
+        expect(icon.querySelector('path')).not.toBeNull()
+      }
     })
   })
 })

@@ -1,19 +1,15 @@
-import { showMiniPopupSongMenu } from './miniPopup'
 import { openMiniFallbackMenu, type MiniSongMenuOptions } from './miniContextMenuShared'
 import type { Song } from '../types'
 
 /**
- * Windows mini 右键菜单：使用独立的无边框小窗口渲染软件内自定义菜单与歌单选择面板，
- * 能自然超出 320px 的 mini 窗口；创建失败时退回窗口内菜单。
+ * Windows mini 右键菜单：直接在 mini 窗口内渲染与主界面相同的 SongContextMenu。
+ * 不再使用独立的纯色弹窗，因此能复用 `.theme-overlay` 的 backdrop-filter 与半透明
+ * `--surface-2`，右键菜单直接模糊背后的专辑封面，观感与主界面右键菜单一致。
+ * 菜单与应用内「加入歌单」浮层都会由现有定位逻辑夹在 mini 窗口内，超出时可滚动。
  */
 export async function showMiniSongMenuWindows(
   song: Song | null,
   options: MiniSongMenuOptions
 ): Promise<void> {
-  try {
-    await showMiniPopupSongMenu(song, options)
-  } catch (err) {
-    console.error('[mini] Windows 自定义菜单弹窗创建失败，退回窗口内菜单:', err)
-    openMiniFallbackMenu(song, options)
-  }
+  openMiniFallbackMenu(song, options)
 }
