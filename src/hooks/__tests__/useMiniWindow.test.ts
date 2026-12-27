@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
     outerPosition: vi.fn(),
     setPosition: vi.fn(),
     onMoved: vi.fn(),
+    center: vi.fn(),
   },
 }))
 
@@ -55,10 +56,37 @@ describe('useMiniWindow', () => {
     mocks.win.outerPosition.mockResolvedValue({ x: 2000, y: 300 })
     mocks.win.setPosition.mockResolvedValue(undefined)
     mocks.win.onMoved.mockResolvedValue(vi.fn())
+    mocks.win.center.mockResolvedValue(undefined)
     mocks.availableMonitors.mockResolvedValue([])
     document.documentElement.classList.remove('mini-mode')
     localStorage.clear()
     useMiniQueueStore.setState({ open: false })
+  })
+
+  it('启动即 Mini 且无保存位置：按正常小窗落点（居中主窗口左上角）定位，而不是停在中央', async () => {
+    mocks.win.scaleFactor.mockResolvedValue(2)
+    mocks.win.outerPosition.mockResolvedValue({ x: 1680, y: 840 })
+    mocks.availableMonitors.mockResolvedValue([
+      {
+        workArea: { position: { x: 0, y: 0 }, size: { width: 3840, height: 2160 } },
+        scaleFactor: 2,
+      },
+    ])
+    renderHook(() => useMiniWindow(true, undefined, { initialMini: true }))
+    await waitFor(() => expect(mocks.win.setPosition).toHaveBeenCalledTimes(1))
+    expect(mocks.win.center).toHaveBeenCalledTimes(1)
+    const pos = mocks.win.setPosition.mock.calls[0][0] as PhysicalPosition
+    expect({ x: pos.x, y: pos.y }).toEqual({ x: 720, y: 330 })
+  })
+
+  it('非启动即 Mini 且无保存位置：保持主窗口原左上角，不强制居中', async () => {
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
+      initialProps: { mini: false },
+    })
+    rerender({ mini: true })
+    await waitFor(() => expect(mocks.win.onResized).toHaveBeenCalled())
+    expect(mocks.win.center).not.toHaveBeenCalled()
+    expect(mocks.win.setPosition).not.toHaveBeenCalled()
   })
 
   it('进入 mini：缩成正方形窗口并监听 resize 保持 1:1（不再调用系统宽高比 API）', async () => {

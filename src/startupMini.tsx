@@ -16,6 +16,7 @@ import { applyInitialUiScale } from './utils/uiScaleBootstrap'
 import { hideStartupSplashForMiniPopup } from './utils/startupShell'
 import { isInteractiveHotkeyTarget } from './utils/keyboard'
 import { useMiniWindow } from './hooks/useMiniWindow'
+import { useDragRegion } from './hooks/useDragRegion'
 import { usePlayerStore } from './stores/playerStore'
 import { useLibraryStore } from './stores/libraryStore'
 import { initCoverStore } from './stores/coverStore'
@@ -27,10 +28,10 @@ import { markStartupPhase } from './utils/startupMetrics'
 
 type StartupStage = 'mini' | 'exiting' | 'mounting' | 'revealing' | 'main'
 
-/** 退出 Mini → 主界面的过渡缓冲：最少展示深色幕布 + 淡出总时长约 0.5s，最长约 1.1s */
-const STARTUP_MAIN_BUFFER_MIN_MS = 320
+/** 退出 Mini → 主界面的过渡缓冲：纯深色幕布撑住窗口放大过程并等主界面落定，淡出总时长约 0.3s，最长约 0.9s */
+const STARTUP_MAIN_BUFFER_MIN_MS = 160
 const STARTUP_MAIN_BUFFER_MAX_MS = 900
-const STARTUP_MAIN_CURTAIN_FADE_MS = 180
+const STARTUP_MAIN_CURTAIN_FADE_MS = 160
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -76,22 +77,14 @@ function StartupMainCurtain({ revealing, error }: { revealing: boolean; error: s
       data-startup-main-curtain
       className="fixed inset-0 z-[9999] flex h-screen w-screen flex-col items-center justify-center gap-3 select-none"
       style={{
-        background: '#0b1c2c',
+        background: '#09090b',
         color: '#f4f7fb',
         opacity: revealing ? 0 : 1,
         pointerEvents: revealing ? 'none' : 'auto',
         transition: `opacity ${STARTUP_MAIN_CURTAIN_FADE_MS}ms ease`,
       }}
     >
-      <img
-        src="/logo-256.png"
-        alt=""
-        draggable={false}
-        className="h-16 w-16 rounded-[16px] object-contain"
-      />
-      <p className="text-[12px] font-medium tracking-wide text-white/62">
-        {error ?? '正在打开主界面…'}
-      </p>
+      {error && <p className="text-[12px] font-medium tracking-wide text-white/62">{error}</p>}
     </div>
   )
 }
@@ -112,6 +105,10 @@ function StartupMiniRoot() {
   const { normalReady, initialMiniFrameReady } = useMiniWindow(stage === 'mini', undefined, {
     initialMini: true,
   })
+  // 启动页直接挂 MiniPlayerView，不走 App 根组件；这里补挂全局拖动监听，
+  // 保证首次从启动进入 mini 就能拖窗，而不是双击退出再回来后才可拖动。
+  // 离开 mini 阶段时卸载监听，避免过渡期间与完整 App 的同名监听并存。
+  useDragRegion(stage === 'mini')
   const currentPath = usePlayerStore((s) => s.currentSong?.path)
   const { cover: startupCover, isSettled: startupCoverSettled } = useRetainedSongCover(
     currentPath,

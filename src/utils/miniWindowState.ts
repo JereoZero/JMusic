@@ -212,6 +212,34 @@ export function clampSavedPosition(input: {
   return clampPositionToWorkAreas(position, sidePhysical, sidePhysical, workAreas)
 }
 
+/**
+ * 启动即 Mini 且没有保存过 mini 位置时，计算与「从主界面进入 mini」一致的落点。
+ *
+ * 正常从主界面进入 mini 只缩窗、不移动窗口，mini 左上角就是主窗口（默认 1200×750，
+ * 居中）的左上角。Windows 启动即 Mini 的隐藏窗口由配置先居中创建，
+ * 这里用小窗居中后的左上角反推主窗口居中左上角，再按工作区完全夹回屏幕内。
+ */
+export function computeInitialMiniPosition(input: {
+  centeredMini: MiniWindowPosition
+  miniSideLogical: number
+  mainSizeLogical: { width: number; height: number }
+  scaleFactor: number
+  extraHeightLogical: number
+  workAreas: WorkAreaRect[]
+}): MiniWindowPosition {
+  const { centeredMini, miniSideLogical, mainSizeLogical, extraHeightLogical, workAreas } = input
+  const scale = Number.isFinite(input.scaleFactor) && input.scaleFactor > 0 ? input.scaleFactor : 1
+  const miniWidth = Math.max(1, Math.round(miniSideLogical * scale))
+  const miniHeight = Math.max(1, Math.round((miniSideLogical + extraHeightLogical) * scale))
+  const mainWidth = Math.max(1, Math.round(mainSizeLogical.width * scale))
+  const mainHeight = Math.max(1, Math.round(mainSizeLogical.height * scale))
+  const target = {
+    x: Math.round(centeredMini.x + (miniWidth - mainWidth) / 2),
+    y: Math.round(centeredMini.y + (miniHeight - mainHeight) / 2),
+  }
+  return clampExpandedWindowToWorkAreas(target, miniWidth, miniHeight, workAreas)
+}
+
 /** 强制拉回 1:1 后留给系统消化 resize 事件的静默期（ms） */
 export const MINI_SQUARE_QUIET_MS = 60
 

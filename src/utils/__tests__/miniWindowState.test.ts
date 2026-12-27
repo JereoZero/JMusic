@@ -10,6 +10,7 @@ import {
   computeExpandedShift,
   shouldRestoreAfterCollapse,
   clampSavedPosition,
+  computeInitialMiniPosition,
   deriveReadyFlags,
   FALLBACK_RESTORE_SIZE,
   MINI_SQUARE_QUIET_MS,
@@ -537,5 +538,33 @@ describe('deriveReadyFlags', () => {
   it('退出 mini：有待恢复记录时 normalReady 置 false，否则保持 true', () => {
     expect(deriveReadyFlags(false, true)).toEqual({ miniReady: false, normalReady: false })
     expect(deriveReadyFlags(false, false)).toEqual({ miniReady: false, normalReady: true })
+  })
+})
+
+describe('computeInitialMiniPosition', () => {
+  it('无保存位置时按居中主窗口左上角落位，而不是把小窗留在屏幕中央', () => {
+    const areas = [{ position: { x: 0, y: 0 }, size: { width: 3840, height: 2160 } }]
+    const pos = computeInitialMiniPosition({
+      centeredMini: { x: 1680, y: 840 },
+      miniSideLogical: 240,
+      mainSizeLogical: FALLBACK_RESTORE_SIZE,
+      scaleFactor: 2,
+      extraHeightLogical: 0,
+      workAreas: areas,
+    })
+    expect(pos).toEqual({ x: 720, y: 330 })
+  })
+
+  it('工作区较小时把默认落点夹回屏幕内', () => {
+    const areas = [{ position: { x: 0, y: 0 }, size: { width: 1024, height: 768 } }]
+    const pos = computeInitialMiniPosition({
+      centeredMini: { x: 392, y: 264 },
+      miniSideLogical: 240,
+      mainSizeLogical: FALLBACK_RESTORE_SIZE,
+      scaleFactor: 1,
+      extraHeightLogical: 0,
+      workAreas: areas,
+    })
+    expect(pos).toEqual({ x: 0, y: 9 })
   })
 })

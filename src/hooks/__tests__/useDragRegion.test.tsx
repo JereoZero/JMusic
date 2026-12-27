@@ -17,8 +17,14 @@ vi.mock('@tauri-apps/api/window', () => ({
   }),
 }))
 
-function Harness({ onDoubleClick }: { onDoubleClick?: () => void }) {
-  useDragRegion()
+function Harness({
+  onDoubleClick,
+  enabled = true,
+}: {
+  onDoubleClick?: () => void
+  enabled?: boolean
+}) {
+  useDragRegion(enabled)
   return (
     <div data-drag-region data-testid="region">
       <div data-testid="cover" onDoubleClick={onDoubleClick}>
@@ -167,5 +173,15 @@ describe('useDragRegion', () => {
     fireEvent.mouseUp(window, { button: 0, clientX: 310, clientY: 30 })
 
     expect(mocks.toggleMaximize).not.toHaveBeenCalled()
+  })
+
+  it('enabled=false 时不监听窗口拖动（供启动 Mini 在离开阶段卸载监听）', () => {
+    render(<Harness enabled={false} />)
+    const cover = screen.getByTestId('cover')
+
+    fireEvent.mouseDown(cover, { button: 0, clientX: 100, clientY: 100 })
+    fireEvent.mouseMove(window, { buttons: 1, clientX: 140, clientY: 100 })
+
+    expect(mocks.startDragging).not.toHaveBeenCalled()
   })
 })

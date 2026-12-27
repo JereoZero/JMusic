@@ -56,8 +56,9 @@ function findScrollableAncestor(target: HTMLElement, root: HTMLElement): HTMLEle
  * 这样窗口上方任何空白处都能拖动；交互元素与可滚动区域自动排除。
  * 个别元素若仍需排除，加 `data-no-drag`。
  */
-export function useDragRegion() {
+export function useDragRegion(enabled = true) {
   useEffect(() => {
+    if (!enabled) return
     let pending: { x: number; y: number; dragging: boolean } | null = null
     let pendingToggle: { x: number; y: number } | null = null
     let lastTitlebarDown: { x: number; y: number; at: number } | null = null
@@ -226,5 +227,5 @@ export function useDragRegion() {
       window.removeEventListener('dblclick', handleDoubleClick, true)
       window.removeEventListener('blur', clearPending)
     }
-  }, [])
+  }, [enabled])
 }

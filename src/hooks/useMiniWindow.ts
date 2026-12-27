@@ -26,6 +26,7 @@ import {
   computeExpandedShift,
   shouldRestoreAfterCollapse,
   clampSavedPosition,
+  computeInitialMiniPosition,
   deriveReadyFlags,
   MINI_SQUARE_QUIET_MS,
   MINI_MOVE_SAVE_THROTTLE_MS,
@@ -339,9 +340,10 @@ export function useMiniWindow(
               console.error('进入 mini 模式恢复窗口位置失败:', e)
             }
             if (cancelled) return
-          } else {
-            // 首次启动（没有保存过 mini 位置）：窗口配置先居中，再向左上偏移一点落位；
-            // 此时窗口仍是隐藏的，后续 show 会直接出现在该位置，不会先居中再跳到目标位置。
+          } else if (initialMini) {
+            // 启动即 Mini 且没有保存过位置：Windows 的隐藏启动窗口按配置先居中创建，
+            // 这里反推出「从主界面进入 mini」时的正常落点（居中主窗口的左上角），
+            // 再按工作区夹回屏幕内，避免首开小窗固定停在屏幕中央。
             try {
               if (
                 typeof win.center === 'function' &&
@@ -353,15 +355,17 @@ export function useMiniWindow(
                 const centered = await win.outerPosition()
                 if (cancelled) return
                 if (isValidPosition(centered)) {
-                  const scale = Number.isFinite(factor) && factor > 0 ? factor : 1
-                  const offsetX = Math.round(48 * scale)
-                  const offsetY = Math.round(36 * scale)
-                  await win.setPosition(
-                    new PhysicalPosition(
-                      Math.round(Number(centered.x) - offsetX),
-                      Math.round(Number(centered.y) - offsetY)
-                    )
-                  )
+                  const areas = await readMonitorWorkAreas()
+                  if (cancelled) return
+                  const target = computeInitialMiniPosition({
+                    centeredMini: { x: Number(centered.x), y: Number(centered.y) },
+                    miniSideLogical: miniSize,
+                    mainSizeLogical: FALLBACK_RESTORE_SIZE,
+                    scaleFactor: factor,
+                    extraHeightLogical: initialQueueOpen ? MINI_QUEUE_EXTENT : 0,
+                    workAreas: areas,
+                  })
+                  await win.setPosition(new PhysicalPosition(target.x, target.y))
                 }
               }
             } catch (e) {
@@ -369,6 +373,8 @@ export function useMiniWindow(
             }
             if (cancelled) return
           }
+          // 非启动即 Mini 且无保存位置：保持主窗口原左上角不移动，
+          // 与历史「从主界面缩成 mini」的行为一致。
 
           // 窗口尺寸真正生效后再标记就绪：App 只在这之后挂载 mini 专辑图
           document.documentElement.classList.add('mini-mode')
