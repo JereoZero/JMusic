@@ -109,6 +109,26 @@ describe('lyricsParser parseLrc', () => {
     ])
   })
 
+  it('外挂翻译与主行时间戳相差几毫秒时在容差内按最近行匹配', () => {
+    const main = '[00:01.000]第一句\n[00:02.000]第二句'
+    const translation = '[00:01.001]译第一句\n[00:01.999]译第二句'
+    expect(parseLrc(main, translation)).toEqual([
+      { time: 1000, text: '第一句', translation: '译第一句' },
+      { time: 2000, text: '第二句', translation: '译第二句' },
+    ])
+  })
+
+  it('容差匹配一对一且精确命中优先，超出容差仍不串位', () => {
+    const main = '[00:01.000]第一句\n[00:01.040]紧邻句\n[00:02.000]精确句\n[00:03.000]超距句'
+    const translation = '[00:01.010]最近译文\n[00:02.000]精确译文\n[00:03.100]距超距句太远'
+    expect(parseLrc(main, translation)).toEqual([
+      { time: 1000, text: '第一句', translation: '最近译文' },
+      { time: 1040, text: '紧邻句' },
+      { time: 2000, text: '精确句', translation: '精确译文' },
+      { time: 3000, text: '超距句' },
+    ])
+  })
+
   it('行内多时间戳展开为各自文本的行，不残留时间戳', () => {
     const lines = parseLrc('[00:10.000]A [00:20.000]B\n[00:30.000]C')
     expect(lines).toEqual([

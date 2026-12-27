@@ -14,6 +14,9 @@ const LRC_TIMESTAMP_RE = /\[(\d{1,3}):(\d{1,3})(?:[.:](\d{1,3}))?\]/g
 /** LRC 内嵌整体偏移标签，单位毫秒 */
 const LRC_OFFSET_RE = /\[offset:\s*([+-]?\d+)\s*\]/i
 
+/** 外挂翻译与主歌词时间戳允许的最近匹配容差（毫秒）；超过时视为未对齐，避免译文串行 */
+const TRANSLATION_TIME_TOLERANCE_MS = 50
+
 /** 解析结果缓存上限：长时间播放会不断写入新歌歌词，无上限会让 Map 一直涨 */
 const LYRIC_CACHE_LIMIT = 100
 const parsedCache = new Map<string, LyricLine[]>()
@@ -142,6 +145,46 @@ function parseLrcOffset(content: string): LrcOffsetInfo {
   }
 }
 
+/**
+ * 在已排序且未占用的时间戳里找离 target 最近的一个；超出容差返回 null。
+ * 距离相同时优先取较早时间戳，保证结果稳定。
+ */
+function findNearestUnusedTranslationTime(
+  times: readonly number[],
+  used: ReadonlySet<number>,
+  target: number,
+  toleranceMs: number
+): number | null {
+  let lo = 0
+  let hi = times.length - 1
+  let insertAt = times.length
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (times[mid] < target) lo = mid + 1
+    else {
+      insertAt = mid
+      hi = mid - 1
+    }
+  }
+  let left = insertAt - 1
+  let right = insertAt
+  while (left >= 0 || right < times.length) {
+    const leftDiff = left >= 0 ? target - times[left] : Number.POSITIVE_INFINITY
+    const rightDiff = right < times.length ? times[right] - target : Number.POSITIVE_INFINITY
+    if (Math.min(leftDiff, rightDiff) > toleranceMs) return null
+    let candidate: number
+    if (leftDiff <= rightDiff) {
+      candidate = times[left]
+      left -= 1
+    } else {
+      candidate = times[right]
+      right += 1
+    }
+    if (!used.has(candidate)) return candidate
+  }
+  return null
+}
+
 function applyLrcOffset(lines: LyricLine[], content: string): LyricLine[] {
   const { offsetMs } = parseLrcOffset(content)
   if (offsetMs !== 0) {
@@ -158,8 +201,8 @@ function applyLrcOffset(lines: LyricLine[], content: string): LyricLine[] {
  *
  * 翻译来源（后者按时间戳覆盖主文件内嵌翻译，未命中的行仍保留内嵌翻译）：
  * 1. 主 LRC 同时间戳重复行 / 多行（historical `extendedLyrics`）：全部保留，按 `\n` 连接；
- * 2. 外挂翻译文件（如 `song.trans.lrc` / `song.zh.lrc`）：解析全部译文行后按时间戳精确匹配主行，
- *    同一时间戳的多行译文同样全部保留。
+ * 2. 外挂翻译文件（如 `song.trans.lrc` / `song.zh.lrc`）：解析全部译文行后先按时间戳精确匹配主行，
+ *    未精确命中的行再在 ±50ms 容差内做一对一最近匹配（精确命中优先，同一时间戳的多行译文全部保留）。
  *
  * 其余保真处理：
  * - 预处理展开单行多时间戳，避免第二段时间戳残留在文本里；
@@ -191,8 +234,36 @@ export function parseLrc(content: string, translationContent?: string | null): L
       else translationsByTime.set(alignedTime, texts)
     }
     if (translationsByTime.size > 0) {
+      const translationTimes = Array.from(translationsByTime.keys()).sort((a, b) => a - b)
+      const mainTimes = new Set<number>()
+      for (const line of mainLines) mainTimes.add(line.time - mainOffset.offsetMs)
+
+      const translationByMainTime = new Map<number, string[]>()
+      const usedTranslationTimes = new Set<number>()
+      // 第一轮：精确时间戳优先，避免容差匹配抢走本来就对齐的译文
+      for (const mainTime of mainTimes) {
+        const exact = translationsByTime.get(mainTime)
+        if (!exact) continue
+        translationByMainTime.set(mainTime, exact)
+        usedTranslationTimes.add(mainTime)
+      }
+      // 第二轮：未精确命中的主行在容差内找最近且未占用的译文（一对一，避免一条译文串到多行）
+      for (const mainTime of mainTimes) {
+        if (translationByMainTime.has(mainTime)) continue
+        const nearestTime = findNearestUnusedTranslationTime(
+          translationTimes,
+          usedTranslationTimes,
+          mainTime,
+          TRANSLATION_TIME_TOLERANCE_MS
+        )
+        if (nearestTime === null) continue
+        const bucket = translationsByTime.get(nearestTime)
+        if (!bucket) continue
+        translationByMainTime.set(mainTime, bucket)
+        usedTranslationTimes.add(nearestTime)
+      }
       for (const line of mainLines) {
-        const external = translationsByTime.get(line.time - mainOffset.offsetMs)
+        const external = translationByMainTime.get(line.time - mainOffset.offsetMs)
         if (external && external.length > 0) line.translation = external.join('\n')
       }
     }
