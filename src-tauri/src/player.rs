@@ -18,6 +18,8 @@ use kira::{
 };
 
 mod coordination;
+#[cfg(feature = "pro-formats")]
+mod automix;
 mod gapless;
 mod intent;
 mod output;
@@ -40,6 +42,10 @@ use settlement::PlaySettlement;
 use state::{effective_decibels, file_name_for_log};
 
 pub use output::{list_output_devices, OutputDeviceInfo};
+#[cfg(feature = "pro-formats")]
+pub use automix::AutoMixMode;
+#[cfg(feature = "pro-formats")]
+use automix::{AutoMixControllerContext, AutoMixShared};
 pub use state::{PlaybackState, PlayerState};
 
 const GAPLESS_SCHEDULE_LEAD_SECS: f64 = 0.8;
@@ -186,6 +192,9 @@ pub struct AudioPlayer {
     progress_wake: Arc<Notify>,
     /// 播放结算后端唯一权威入口（S9-17）：统一写播放次数/最近播放/播放历史。
     settlement: PlaySettlement,
+    /// AutoMix 过渡共享状态（仅 Pro 构建）
+    #[cfg(feature = "pro-formats")]
+    automix: Arc<AutoMixShared>,
 }
 
 impl AudioPlayer {
@@ -226,8 +235,11 @@ impl AudioPlayer {
         let replay_gain_mode = Arc::new(AtomicU8::new(ReplayGainMode::Off.to_u8()));
         let gapless_epoch = Arc::new(AtomicU64::new(0));
         let play_intent = Arc::new(PlayIntent::default());
+        let play_lock = Arc::new(Mutex::new(()));
         let progress_wake = Arc::new(Notify::new());
         let settlement = PlaySettlement::new(db, app_handle.clone());
+        #[cfg(feature = "pro-formats")]
+        let automix = AutoMixShared::new();
 
         // 启动进度循环 task：事件驱动唤醒 + 检测播放完成 + 仅 Playing 定期 emit + gapless 调度/衔接
         let progress_task = Self::start_progress_loop(
@@ -240,6 +252,9 @@ impl AudioPlayer {
             gapless_epoch.clone(),
             progress_wake.clone(),
             settlement.clone(),
+            play_lock.clone(),
+            #[cfg(feature = "pro-formats")]
+            automix.clone(),
         );
 
         info!("Audio player initialized (kira backend)");
@@ -249,7 +264,7 @@ impl AudioPlayer {
             state,
             app_handle,
             progress_task,
-            play_lock: Arc::new(Mutex::new(())),
+            play_lock,
             play_intent,
             gapless,
             gapless_enabled,
@@ -257,6 +272,8 @@ impl AudioPlayer {
             gapless_epoch,
             progress_wake,
             settlement,
+            #[cfg(feature = "pro-formats")]
+            automix,
         }
     }
 
@@ -279,6 +296,8 @@ impl AudioPlayer {
         gapless_epoch: Arc<AtomicU64>,
         wake: Arc<Notify>,
         settlement: PlaySettlement,
+        _play_lock: Arc<Mutex<()>>,
+        #[cfg(feature = "pro-formats")] automix: Arc<AutoMixShared>,
     ) -> tauri::async_runtime::JoinHandle<()> {
         // 用 tauri::async_runtime::spawn 而非 tokio::spawn：
         // AudioPlayer::new 在 Tauri setup 闭包中调用，此时主线程不在 Tokio runtime 上下文，
@@ -388,10 +407,59 @@ impl AudioPlayer {
                         continue;
                     }
                     ProgressLoopStep::Tick { emit } => {
+                        #[cfg(feature = "pro-formats")]
+                        if kira_state == KiraPlaybackState::Playing
+                            && automix.mode() != AutoMixMode::Off
+                            && !automix.is_busy()
+                        {
+                            let prepared = {
+                                let g = gapless.lock().await;
+                                g.prepared
+                                    .as_ref()
+                                    .map(|p| (p.source_path.clone(), p.playback_path.clone()))
+                            };
+                            if let Some((prepared_source_path, _)) = prepared {
+                                let position = sound_handle.position();
+                                let duration = state.read().await.duration;
+                                let ctx = AutoMixControllerContext {
+                                    automix: automix.clone(),
+                                    handle: handle.clone(),
+                                    manager: manager.clone(),
+                                    gapless: gapless.clone(),
+                                    state: state.clone(),
+                                    play_lock: _play_lock.clone(),
+                                    gapless_epoch: gapless_epoch.clone(),
+                                    settlement: settlement.clone(),
+                                    app_handle: app_handle.clone(),
+                                };
+                                let _ = automix::maybe_arm_and_spawn(
+                                    ctx,
+                                    position,
+                                    duration,
+                                    prepared_source_path,
+                                )
+                                .await;
+                            }
+                        }
+
                         // Gapless 调度：真正处于 kira Playing（非暂停/恢复过渡态）且接近结尾时，
                         // 把预解码好的下一首按剩余时长延迟启动。
+                        // AutoMix 开启时由过渡控制器接管；仅在它未接管/启动失败时保留兜底。
+                        #[cfg(feature = "pro-formats")]
+                        let automix_owns = {
+                            let prepared_path = gapless
+                                .lock()
+                                .await
+                                .prepared
+                                .as_ref()
+                                .map(|p| p.source_path.clone());
+                            automix::owns_transition(&automix, prepared_path.as_deref())
+                        };
+                        #[cfg(not(feature = "pro-formats"))]
+                        let automix_owns = false;
                         if kira_state == KiraPlaybackState::Playing
                             && gapless_enabled.load(Ordering::Acquire)
+                            && !automix_owns
                         {
                             let position = sound_handle.position();
                             let duration = state.read().await.duration;
@@ -511,6 +579,10 @@ impl AudioPlayer {
             // 的 pause/resume 语义与提交判定脱节。
             self.play_intent.request_pause();
         }
+
+        // 手动播放新曲：立刻作废旧 AutoMix 过渡，避免旧 outgoing 与控制器残留。
+        #[cfg(feature = "pro-formats")]
+        self.automix.cancel_transition_only().await;
 
         // S6-15：在排队等 play_lock 之前就检查代数，已被新 play/stop 取代的请求
         // 不再排队、解码或读标签。
@@ -850,6 +922,8 @@ impl AudioPlayer {
                 self.play_intent.clear_pause();
             }
             h.pause(Tween::default());
+            #[cfg(feature = "pro-formats")]
+            self.automix.pause_outgoing().await;
             let position = h.position();
 
             // 已调度/已预解码的下一首都不能跨暂停保留：scheduled 无法可靠保持延迟启动，
@@ -905,6 +979,8 @@ impl AudioPlayer {
         let mut handle_guard = self.handle.lock().await;
         if let Some(ref mut h) = *handle_guard {
             h.resume(Tween::default());
+            #[cfg(feature = "pro-formats")]
+            self.automix.resume_outgoing().await;
             self.play_intent.clear_pause();
 
             {
@@ -963,6 +1039,8 @@ impl AudioPlayer {
 
         let stop_position = {
             let mut handle_guard = self.handle.lock().await;
+            #[cfg(feature = "pro-formats")]
+            self.automix.cancel_transition_only().await;
             let position = if let Some(ref mut h) = *handle_guard {
                 let position = h.position();
                 h.stop(Tween::default());
@@ -1006,6 +1084,15 @@ impl AudioPlayer {
             h.seek_to(time);
             // 进度基准改变，已调度/预解码的下一首时间不再准确 → 作废，由前端重新 prepare；
             // 当前曲目的 ReplayGain 与路径保持不变。
+            #[cfg(feature = "pro-formats")]
+            {
+                let mut g = self.gapless.lock().await;
+                g.clear_pending(&self.gapless_epoch);
+                let volume = self.state.read().await.volume;
+                let base = effective_decibels(volume, g.current_gain_db);
+                self.automix.cancel_with_handle(Some(h), base).await;
+            }
+            #[cfg(not(feature = "pro-formats"))]
             {
                 let mut g = self.gapless.lock().await;
                 g.clear_pending(&self.gapless_epoch);
@@ -1036,8 +1123,12 @@ impl AudioPlayer {
         let mut handle_guard = self.handle.lock().await;
         let mut g = self.gapless.lock().await;
         if let Some(ref mut h) = *handle_guard {
+            #[cfg(feature = "pro-formats")]
+            let effective = clamped * self.automix.current_fade();
+            #[cfg(not(feature = "pro-formats"))]
+            let effective = clamped;
             h.set_volume(
-                effective_decibels(clamped, g.current_gain_db),
+                effective_decibels(effective, g.current_gain_db),
                 Tween::default(),
             );
         }
@@ -1055,6 +1146,22 @@ impl AudioPlayer {
         Ok(())
     }
 
+    /// 设置 AutoMix 档位（仅 Pro 构建）：取消进行中的过渡并把当前句柄恢复到正常播放状态。
+    #[cfg(feature = "pro-formats")]
+    pub async fn set_automix_mode(&self, mode: AutoMixMode) -> Result<(), String> {
+        let _play_guard = self.play_lock.lock().await;
+        let mut handle_guard = self.handle.lock().await;
+        let g = self.gapless.lock().await;
+        let volume = self.state.read().await.volume;
+        let base_db = effective_decibels(volume, g.current_gain_db);
+        self.automix
+            .cancel_with_handle(handle_guard.as_mut(), base_db)
+            .await;
+        self.automix.store_mode(mode);
+        info!("AutoMix mode set to {}", mode.as_str());
+        Ok(())
+    }
+
     /// 设置 Gapless / ReplayGain 选项；会作废当前的预解码/已调度下一首。
     pub async fn set_playback_options(
         &self,
@@ -1065,6 +1172,17 @@ impl AudioPlayer {
             .store(gapless_enabled, Ordering::SeqCst);
         self.replay_gain_mode
             .store(replay_gain_mode.to_u8(), Ordering::SeqCst);
+        // 播放选项变化时结束正在进行的 AutoMix 过渡，避免旧淡入曲线/增益残留。
+        #[cfg(feature = "pro-formats")]
+        {
+            let mut handle_guard = self.handle.lock().await;
+            let g = self.gapless.lock().await;
+            let volume = self.state.read().await.volume;
+            let base_db = effective_decibels(volume, g.current_gain_db);
+            self.automix
+                .cancel_with_handle(handle_guard.as_mut(), base_db)
+                .await;
+        }
 
         // S6-13：ReplayGain 标签读取在锁外进行；快照路径/模式下锁仅用于清空
         // gapless 与回写前复核，不再阻塞 pause/seek/resume 与进度轮询。
@@ -1136,12 +1254,17 @@ impl AudioPlayer {
         let (decoder, duration) = decoded;
         let sound = StreamingSoundData::from_decoder(decoder);
         let mut g = self.gapless.lock().await;
+        #[cfg(feature = "pro-formats")]
+        let preload_enabled = self.gapless_enabled.load(Ordering::Acquire)
+            || self.automix.mode() != AutoMixMode::Off;
+        #[cfg(not(feature = "pro-formats"))]
+        let preload_enabled = self.gapless_enabled.load(Ordering::Acquire);
         let action = decide_gapless_prepare(
             epoch,
             self.gapless_epoch.load(Ordering::Acquire),
             request_seq,
             g.request_seq,
-            self.gapless_enabled.load(Ordering::Acquire),
+            preload_enabled,
             true,
         );
         if action != GaplessPrepareAction::RegisterNew {
@@ -1153,6 +1276,8 @@ impl AudioPlayer {
         // scheduled.handle 是下一首的延迟句柄，不影响当前正在播放的 handle。
         g.stop_scheduled();
         g.request_seq = request_seq;
+        #[cfg(feature = "pro-formats")]
+        let prepared_source = source_path.clone();
         g.prepared = Some(PreparedNext {
             source_path,
             playback_path,
@@ -1160,6 +1285,9 @@ impl AudioPlayer {
             duration,
             gain_db: replay_gain::clamp_gain_db(gain_db),
         });
+        drop(g);
+        #[cfg(feature = "pro-formats")]
+        automix::note_prepared(&self.automix, &prepared_source).await;
         debug!("Gapless next track prepared");
         Ok(())
     }
@@ -1235,6 +1363,8 @@ impl AudioPlayer {
             // 解码失败直接提前返回时，原曲目的预解码/已调度下一首保持有效。
             self.play_intent.clear_pause_if_idle();
             g.clear_pending(&self.gapless_epoch);
+            #[cfg(feature = "pro-formats")]
+            self.automix.cancel_transition_only().await;
             let position = handle_guard
                 .as_ref()
                 .map(|h| h.position())

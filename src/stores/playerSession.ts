@@ -798,13 +798,15 @@ export function initEventListeners(): void {
         setPlayer({ currentTime: position })
       }
 
-      // 临近结尾兜底触发 Gapless 预解码（队列 / 播放模式中途变化时也能补上；
-      // prepareGaplessNext 内部按 key 去重，不会高频请求）
+      // 临近结尾兜底触发下一首预解码（队列 / 播放模式中途变化时也能补上；
+      // prepareGaplessNext 内部按 key 去重，不会高频请求）。
+      // AutoMix 需要提前分析下一首（BPM / 节拍 / 起点），因此提前到 20 秒开始准备。
       const effectiveDuration = duration > 0 ? duration : store.duration
+      const prepareLead = getPlayer().automixMode !== 'off' ? 20 : 4
       if (
-        getPlayer().gaplessEnabled &&
+        (getPlayer().gaplessEnabled || getPlayer().automixMode !== 'off') &&
         effectiveDuration > 0 &&
-        effectiveDuration - position <= 4 &&
+        effectiveDuration - position <= prepareLead &&
         effectiveDuration - position >= -0.5
       ) {
         void prepareGaplessNext()
@@ -885,8 +887,13 @@ export function initEventListeners(): void {
   })
   eventUnlistenPromises.push(unsubGaplessFailed)
 
-  const unsubGapless = listen<{ path: string; duration: number }>('gapless_advanced', (event) => {
-    const { path, duration } = event.payload
+  // 后端自动切到下一首（Gapless 或 AutoMix）后的统一消费：结算由后端完成，
+  // 前端只更新队列位置、当前歌曲与进度，并立即准备再下一首。
+  const handleAutoAdvanced = (
+    payload: { path: string; duration: number; mode?: string },
+    sourceLabel: string
+  ) => {
+    const { path, duration, mode } = payload
     const queueStore = usePlayQueueStore.getState()
     const queue = queueStore.queue
     const nextIndex = findGaplessNextIndex(queue, queueStore.currentIndex, path)
@@ -895,10 +902,10 @@ export function initEventListeners(): void {
         ? queue[nextIndex]
         : (useLibraryStore.getState().songs.find((s) => s.path === path) ?? null)
     if (!nextSong) {
-      log('Gapless 切歌失败', '队列中找不到下一首')
+      log('自动切歌失败', '队列中找不到下一首')
       return
     }
-    log('Gapless 无缝切歌', nextSong.title)
+    log(sourceLabel, mode ? `${nextSong.title}（${mode}）` : nextSong.title)
     // S9-17：后端 advance_session 已统一结算上一首历史并为下一首计数；
     // 前端只消费后端结算事件（play_counted）更新内存，不再本地写历史/加计数。
     if (nextIndex >= 0) queueStore.setCurrentIndex(nextIndex)
@@ -915,8 +922,22 @@ export function initEventListeners(): void {
     updateMediaSession(nextSong)
     syncSystemMediaState()
     void prepareGaplessNext()
+  }
+
+  // Gapless：后端把预解码的下一首无缝接上（不会发 track_finished）
+  const unsubGapless = listen<{ path: string; duration: number }>('gapless_advanced', (event) => {
+    handleAutoAdvanced(event.payload, 'Gapless 无缝切歌')
   })
   eventUnlistenPromises.push(unsubGapless)
+
+  // AutoMix：后端在重叠过渡中把下一首提升为当前曲目
+  const unsubAutoMix = listen<{ path: string; duration: number; mode?: string }>(
+    'automix_advanced',
+    (event) => {
+      handleAutoAdvanced(event.payload, 'AutoMix 过渡切歌')
+    }
+  )
+  eventUnlistenPromises.push(unsubAutoMix)
 
   // S9-17：后端播放次数落库成功后的事件，前端只更新内存计数/最近播放。
   const unsubPlayCounted = listen<{ sessionId: number; path: string }>('play_counted', (event) => {

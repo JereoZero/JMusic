@@ -93,6 +93,7 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
       currentTime: 0,
       duration: 0,
       gaplessEnabled: true,
+      automixMode: 'off',
     })
     usePlayQueueStore.setState({
       queue: [],
@@ -129,6 +130,25 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     })
     await usePlayerStore.getState().refreshPlaybackSettings()
     expect(usePlayerStore.getState().gaplessEnabled).toBe(false)
+  })
+
+  it('refreshPlaybackSettings 同步 AutoMix 档位（标准版缺省字段回退 off）', async () => {
+    mockApi.getPlaybackSettings.mockResolvedValue({
+      gapless: true,
+      replay_gain_mode: 'off',
+      output_device: null,
+      automix_mode: 'beat',
+    })
+    await usePlayerStore.getState().refreshPlaybackSettings()
+    expect(usePlayerStore.getState().automixMode).toBe('beat')
+
+    mockApi.getPlaybackSettings.mockResolvedValue({
+      gapless: true,
+      replay_gain_mode: 'off',
+      output_device: null,
+    })
+    await usePlayerStore.getState().refreshPlaybackSettings()
+    expect(usePlayerStore.getState().automixMode).toBe('off')
   })
 
   it('支持播放曲库外的外部文件，且不累计曲库播放次数', async () => {
@@ -247,6 +267,40 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
 
     handlers.get('play_counted')?.({ payload: { sessionId: 2, path: b.path } })
     expect(useLibraryStore.getState().playCounts.get(b.path)).toBe(1)
+  })
+
+  it('automix_advanced 在重叠过渡时切换当前曲目并立即预解码再下一首', async () => {
+    const a = createSong()
+    const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3', duration: 200 })
+    usePlayQueueStore.setState({
+      queue: [a, b],
+      originalQueue: [a, b],
+      currentIndex: 0,
+      queueSource: 'local',
+      lastSongPath: a.path,
+    })
+    mockApi.getPlaybackSettings.mockResolvedValue({
+      gapless: true,
+      replay_gain_mode: 'off',
+      output_device: null,
+      automix_mode: 'smooth',
+    })
+    await usePlayerStore.getState().playSong(a)
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+    mockApi.prepareNextSong.mockClear()
+
+    handlers.get('automix_advanced')?.({
+      payload: { path: b.path, duration: 199.5, mode: 'smooth' },
+    })
+    await flush()
+
+    const state = usePlayerStore.getState()
+    expect(state.currentSong?.path).toBe(b.path)
+    expect(state.isPlaying).toBe(true)
+    expect(state.currentTime).toBe(0)
+    expect(state.duration).toBe(199.5)
+    expect(usePlayQueueStore.getState().currentIndex).toBe(1)
   })
 
   it('系统正在播放同步当前专辑封面，切歌不会沿用上一首封面', async () => {

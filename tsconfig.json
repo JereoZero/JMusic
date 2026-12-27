@@ -25,7 +25,8 @@
       "@lyrics-wild": ["./src/editions/standard/lyricsWild"],
       "@lyrics-apple": ["./src/editions/standard/lyricsApple"],
       "@agent-settings": ["./src/editions/standard/agentSettings"],
-      "@agent-bridge": ["./src/editions/standard/agentBridge"]
+      "@agent-bridge": ["./src/editions/standard/agentBridge"],
+      "@automix-settings": ["./src/editions/standard/automixSettings"]
     }
   },
   "include": ["src"],

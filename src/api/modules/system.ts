@@ -1,4 +1,5 @@
 import { invokeApi, invokeWriteApi } from './types'
+import type { AutoMixMode } from '../../config/automix'
 
 // 曲库工具 / 播放选项 / 系统集成相关命令。
 // Tauri 命令参数在 JS 侧按 camelCase 传入。
@@ -7,6 +8,8 @@ export interface PlaybackSettings {
   gapless: boolean
   replay_gain_mode: 'off' | 'track' | 'album'
   output_device: string | null
+  /** AutoMix 档位（仅 Pro 后端返回；标准版省略，前端按 off 处理） */
+  automix_mode?: AutoMixMode
 }
 
 export interface SystemSettings {
@@ -211,6 +214,11 @@ export async function setPlaybackOptions(
   replayGainMode: 'off' | 'track' | 'album'
 ): Promise<void> {
   await invokeWriteApi<void>('set_playback_options', { gapless, replayGainMode })
+}
+
+/** 设置 AutoMix 档位（仅 Pro 构建注册该命令；标准版不调用）。 */
+export async function setAutoMixMode(mode: AutoMixMode): Promise<void> {
+  await invokeWriteApi<void>('set_automix_mode', { mode })
 }
 
 export async function listOutputDevices(): Promise<OutputDeviceInfo[]> {

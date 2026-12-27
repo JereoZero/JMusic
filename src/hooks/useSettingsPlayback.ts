@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import * as api from '../api/modules'
+import { normalizeAutoMixMode, type AutoMixMode } from '../config/automix'
 import { usePlayerStore } from '../stores/playerStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import { handleError } from '../utils/errorHandler'
@@ -9,6 +10,7 @@ import { handleSettingsError } from '../components/settings/settingsError'
 export function useSettingsPlayback() {
   const [gaplessEnabled, setGaplessEnabled] = useState(true)
   const [replayGainMode, setReplayGainMode] = useState<'off' | 'track' | 'album'>('off')
+  const [automixMode, setAutomixMode] = useState<AutoMixMode>('off')
   const [outputDevice, setOutputDevice] = useState('')
   const [outputDevices, setOutputDevices] = useState<api.OutputDeviceInfo[]>([])
   const [playbackBusy, setPlaybackBusy] = useState(false)
@@ -33,6 +35,7 @@ export function useSettingsPlayback() {
         if (cancelled || !playback) return
         setGaplessEnabled(Boolean(playback.gapless))
         setReplayGainMode(playback.replay_gain_mode ?? 'off')
+        setAutomixMode(normalizeAutoMixMode(playback.automix_mode))
         setOutputDevice(playback.output_device ?? '')
       } catch (error) {
         if (!cancelled) handleError(error, '加载播放设置')
@@ -101,6 +104,38 @@ export function useSettingsPlayback() {
     void applyPlaybackOptions(gaplessEnabled, mode)
   }
 
+  const handleChangeAutoMix = async (mode: AutoMixMode) => {
+    if (playbackBusy || mode === automixMode) return
+    const startedAt = Date.now()
+    const previousMode = automixMode
+    setPlaybackBusy(true)
+    try {
+      await api.setAutoMixMode(mode)
+      setAutomixMode(mode)
+      useOperationLogStore
+        .getState()
+        .log('修改 AutoMix 设置', `AutoMix ${previousMode} → ${mode}`, undefined, {
+          fields: { automixFrom: previousMode, automixTo: mode },
+          durationMs: Date.now() - startedAt,
+        })
+      // 让正在播放的 store 同步 AutoMix 档位并重新预解码下一首
+      void usePlayerStore.getState().refreshPlaybackSettings()
+      toast.success('AutoMix 设置已保存')
+    } catch (error) {
+      useOperationLogStore
+        .getState()
+        .log(
+          '保存 AutoMix 设置失败',
+          `AutoMix ${previousMode} → ${mode}`,
+          error instanceof Error ? error.message : String(error),
+          { fields: { automix: mode } }
+        )
+      handleSettingsError(error, '保存 AutoMix 设置', '保存 AutoMix 设置失败')
+    } finally {
+      setPlaybackBusy(false)
+    }
+  }
+
   const handleChangeOutputDevice = async (value: string) => {
     if (playbackBusy) return
     const prev = outputDevice
@@ -146,11 +181,13 @@ export function useSettingsPlayback() {
   return {
     gaplessEnabled,
     replayGainMode,
+    automixMode,
     outputDevice,
     outputDevices,
     playbackBusy,
     handleToggleGapless,
     handleChangeReplayGain,
+    handleChangeAutoMix,
     handleChangeOutputDevice,
     handleRefreshOutputDevices,
   }

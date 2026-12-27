@@ -27,6 +27,10 @@ export default defineConfig(({ mode }) => {
           import.meta.dirname,
           `src/editions/${edition}/agentBridge.ts`
         ),
+        '@automix-settings': path.resolve(
+          import.meta.dirname,
+          `src/editions/${edition}/automixSettings.tsx`
+        ),
       },
     },
     test: {

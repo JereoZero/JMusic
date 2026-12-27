@@ -16,6 +16,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 const SETTING_GAPLESS: &str = "gapless";
 const SETTING_REPLAY_GAIN_MODE: &str = "replay_gain_mode";
 const SETTING_OUTPUT_DEVICE: &str = "output_device";
+#[cfg(feature = "pro-formats")]
+const SETTING_AUTOMIX_MODE: &str = "automix_mode";
 const SETTING_CLOSE_TO_TRAY: &str = "close_to_tray";
 
 #[derive(Debug, Clone, Serialize)]
@@ -23,6 +25,8 @@ pub struct PlaybackSettings {
     pub gapless: bool,
     pub replay_gain_mode: String,
     pub output_device: Option<String>,
+    #[cfg(feature = "pro-formats")]
+    pub automix_mode: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,10 +159,20 @@ pub async fn get_playback_settings(
         .ok()
         .flatten()
         .filter(|v| !v.trim().is_empty());
+    #[cfg(feature = "pro-formats")]
+    let automix_mode = db
+        .get_setting(SETTING_AUTOMIX_MODE)
+        .await
+        .ok()
+        .flatten()
+        .map(|value| crate::player::AutoMixMode::parse(&value).as_str().to_string())
+        .unwrap_or_else(|| "off".to_string());
     Ok(ApiResponse::ok(PlaybackSettings {
         gapless,
         replay_gain_mode,
         output_device,
+        #[cfg(feature = "pro-formats")]
+        automix_mode,
     }))
 }
 
@@ -183,6 +197,32 @@ pub async fn set_playback_options(
         .map_err(|e| e.to_string())?;
     player.set_playback_options(gapless, mode).await?;
     Ok(ApiResponse::ok(()))
+}
+
+#[tauri::command]
+pub async fn set_automix_mode(
+    db: State<'_, Database>,
+    player: State<'_, AudioPlayer>,
+    mode: String,
+) -> Result<ApiResponse<()>, String> {
+    #[cfg(feature = "pro-formats")]
+    {
+        let normalized = mode.trim().to_ascii_lowercase();
+        if !matches!(normalized.as_str(), "off" | "smooth" | "beat" | "filter") {
+            return Err("无效的 AutoMix 档位".to_string());
+        }
+        let parsed = crate::player::AutoMixMode::parse(&normalized);
+        db.set_setting(SETTING_AUTOMIX_MODE, parsed.as_str())
+            .await
+            .map_err(|e| e.to_string())?;
+        player.set_automix_mode(parsed).await?;
+        Ok(ApiResponse::ok(()))
+    }
+    #[cfg(not(feature = "pro-formats"))]
+    {
+        let _ = (db, player, mode);
+        Err("AutoMix 仅在 Pro 版提供".to_string())
+    }
 }
 
 #[tauri::command]
