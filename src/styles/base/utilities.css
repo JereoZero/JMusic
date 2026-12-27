@@ -121,14 +121,21 @@
   opacity: 0;
 }
 
-/* 主播放键 / 「播放全部」：不做扩散脉冲，反馈由内部播放/暂停图标（居中放大）+ 外层圆钮/长条轻量缩放组成。 */
-.pb-btn-play:hover,
-.play-all-pill:hover:not(:disabled) {
+/* 主播放键 / 「播放全部」：不做扩散脉冲，反馈由内部播放/暂停图标（居中放大）+ 外层圆钮轻量缩放组成。
+   「播放全部」外层按钮与文字保持固定，只缩放独立的背景胶囊层，避免文字随按键位移/抖动。 */
+.pb-btn-play:hover {
   transform: scale(1.045);
 }
 
-.pb-btn-play:active,
-.play-all-pill:active:not(:disabled) {
+.play-all-pill:hover:not(:disabled) .play-all-pill-bg {
+  transform: scale(1.045);
+}
+
+.pb-btn-play:active {
+  transform: scale(0.96);
+}
+
+.play-all-pill:active:not(:disabled) .play-all-pill-bg {
   transform: scale(0.96);
 }
 
@@ -137,8 +144,8 @@
   animation: pb-btn-pop-a 460ms var(--md-ease-emphasized);
 }
 
-.play-all-pill.is-flash-a,
-.play-all-pill.is-flash-b {
+.play-all-pill.is-flash-a .play-all-pill-bg,
+.play-all-pill.is-flash-b .play-all-pill-bg {
   animation: play-all-pill-pop-a 460ms var(--md-ease-emphasized);
 }
 
@@ -288,9 +295,12 @@
   }
 }
 
-/* 主播放键与「播放全部」共用同一套双层对称主题色阴影 token（禁用时不投阴影） */
-.pb-btn-play:not(:disabled),
-.play-all-pill:not(:disabled) {
+/* 主播放键 / 「播放全部」共用同一套双层对称主题色阴影 token（禁用时不投阴影） */
+.pb-btn-play:not(:disabled) {
+  box-shadow: var(--play-primary-shadow);
+}
+
+.play-all-pill:not(:disabled) .play-all-pill-bg {
   box-shadow: var(--play-primary-shadow);
 }
 
@@ -298,6 +308,46 @@
    播放键 > 播放全部 > 封面箭头按面积递减缩放幅度，但共用同一组时长与脉冲环。 */
 .play-all-pill {
   position: relative;
+}
+
+.play-all-pill.m3-state::before {
+  content: none;
+}
+
+.play-all-pill-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  transform: scale(1);
+  transform-origin: center;
+  transition:
+    transform 280ms var(--md-ease-gravity-snap),
+    box-shadow var(--md-dur-short) var(--md-ease-emphasized),
+    background-color var(--md-dur-short) linear;
+}
+
+.play-all-pill-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--md-dur-short) linear;
+}
+
+.play-all-pill:not(:disabled):hover .play-all-pill-bg::after {
+  opacity: var(--state-hover);
+}
+
+.play-all-pill:not(:disabled):focus-visible .play-all-pill-bg::after {
+  opacity: var(--state-focus);
+}
+
+.play-all-pill:not(:disabled):active .play-all-pill-bg::after {
+  opacity: var(--state-press);
 }
 
 .play-cover-orb {
@@ -379,6 +429,8 @@
 @media (prefers-reduced-motion: reduce) {
   .pb-btn,
   .play-all-pill,
+  .play-all-pill-bg,
+  .play-all-pill-bg::after,
   .play-cover-trigger,
   .play-cover-orb {
     transition: none;
@@ -401,6 +453,8 @@
   .pb-btn-play:active,
   .play-all-pill:hover,
   .play-all-pill:active,
+  .play-all-pill:hover .play-all-pill-bg,
+  .play-all-pill:active .play-all-pill-bg,
   .play-cover-trigger:hover,
   .play-cover-trigger:active,
   .play-cover-trigger:focus-visible,
@@ -427,6 +481,8 @@
   .pb-btn-play.is-flash-b,
   .play-all-pill.is-flash-a,
   .play-all-pill.is-flash-b,
+  .play-all-pill.is-flash-a .play-all-pill-bg,
+  .play-all-pill.is-flash-b .play-all-pill-bg,
   .pb-btn-play.is-flash-a .play-icon-pop,
   .pb-btn-play.is-flash-b .play-icon-pop,
   .play-all-pill.is-flash-a .play-icon-pop,
@@ -446,6 +502,8 @@ html.low-performance .pb-btn:hover,
 html.low-performance .pb-btn:active,
 html.low-performance .play-all-pill:hover,
 html.low-performance .play-all-pill:active,
+html.low-performance .play-all-pill:hover .play-all-pill-bg,
+html.low-performance .play-all-pill:active .play-all-pill-bg,
 html.low-performance .play-cover-trigger:hover,
 html.low-performance .play-cover-trigger:active,
 html.low-performance .play-cover-trigger:focus-visible,
@@ -455,6 +513,8 @@ html.low-performance .play-cover-trigger:active .play-cover-orb {
   transform: none !important;
 }
 
+html.low-performance .play-all-pill-bg,
+html.low-performance .play-all-pill-bg::after,
 html.low-performance .dock-hover-scale,
 html.low-performance .dock-hover-group-scale {
   transition: none;
@@ -475,6 +535,8 @@ html.low-performance .pb-btn-play.is-flash-a,
 html.low-performance .pb-btn-play.is-flash-b,
 html.low-performance .play-all-pill.is-flash-a,
 html.low-performance .play-all-pill.is-flash-b,
+html.low-performance .play-all-pill.is-flash-a .play-all-pill-bg,
+html.low-performance .play-all-pill.is-flash-b .play-all-pill-bg,
 html.low-performance .play-all-pill.is-flash-a::after,
 html.low-performance .play-all-pill.is-flash-b::after,
 html.low-performance .play-cover-trigger.is-flash-a::after,

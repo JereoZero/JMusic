@@ -51,8 +51,7 @@ export default function PlayAllButton({
           className
         )}
         style={{
-          // 禁用态显式透明/继承文字色，避免玻璃模式背景主题规则给禁用胶囊补上主题色底
-          backgroundColor: disabled ? 'transparent' : primaryColor,
+          // 文字色与阴影留在按钮本体，缩放只作用于背景胶囊，文字位置全程固定
           color: disabled ? 'inherit' : getOnPrimary(primaryColor),
           // 文字阴影更大更模糊，形成文字下方的柔和暗底而不是描边；外阴影由 --play-primary-shadow 统一提供
           textShadow: disabled
@@ -62,12 +61,20 @@ export default function PlayAllButton({
           ...flashStyle,
         }}
       >
-        <span className="play-icon-hover" aria-hidden="true">
+        <span
+          aria-hidden="true"
+          className="play-all-pill-bg"
+          style={{
+            // 禁用态显式透明，避免玻璃模式背景主题规则给禁用胶囊补上主题色底
+            backgroundColor: disabled ? 'transparent' : primaryColor,
+          }}
+        />
+        <span className="play-icon-hover relative z-10" aria-hidden="true">
           <span className="play-icon-pop">
             <Play size={16} fill="currentColor" className="flex-shrink-0" />
           </span>
         </span>
-        <span>{label}</span>
+        <span className="relative z-10">{label}</span>
       </button>
     </Tooltip>
   )

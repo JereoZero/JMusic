@@ -248,14 +248,14 @@ html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
 
 /* 主操作按钮 / 底栏播放键 / 当前侧栏项：保留主题色原色，不再掺白提亮，避免玻璃模式下整体发粉发白 */
 /* 玻璃模式只给可用态胶囊补主题底色；禁用态由组件统一透明底，避免两模式不一致 */
-.main-bg-glass-shell .play-all-pill:not(:disabled),
+.main-bg-glass-shell .play-all-pill:not(:disabled) .play-all-pill-bg,
 .main-bg-glass-shell .pb-btn-play {
   background-color: var(--primary-color) !important;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
-.main-bg-glass-shell .play-all-pill:not(:disabled),
+.main-bg-glass-shell .play-all-pill:not(:disabled) .play-all-pill-bg,
 .main-bg-glass-shell .pb-btn-play:not(:disabled) {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
@@ -774,7 +774,7 @@ html.platform-windows .main-bg-glass-shell .pb-btn:hover::before {
 }
 
 /* 主操作按钮保持主题色实底，只在 Windows 端补一层玻璃高光弧度与内亮边 */
-html.platform-windows .main-bg-glass-shell .play-all-pill:not(:disabled),
+html.platform-windows .main-bg-glass-shell .play-all-pill:not(:disabled) .play-all-pill-bg,
 html.platform-windows .main-bg-glass-shell .pb-btn-play:not(:disabled) {
   background-image:
     linear-gradient(
