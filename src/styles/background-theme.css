@@ -597,6 +597,7 @@ html[data-window-inactive='true'] .main-glass-art {
   transform: scale(1.12);
 }
 
+html.low-performance .main-glass-tint,
 html[data-window-inactive='true'] .main-glass-tint {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
