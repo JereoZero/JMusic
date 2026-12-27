@@ -40,6 +40,7 @@ mod scanner;
 mod secondary_folders;
 mod startup_isolation;
 mod startup_scan;
+mod text_decode;
 mod thumbnail;
 mod tray;
 mod window_health;

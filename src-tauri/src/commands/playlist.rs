@@ -426,7 +426,7 @@ pub async fn import_playlist_m3u(
         Ok(bytes) => bytes,
         Err(e) => return Ok(ApiResponse::err(format!("读取 M3U 文件失败: {e}"))),
     };
-    let content = String::from_utf8_lossy(&bytes).to_string();
+    let content = crate::text_decode::decode_text(&bytes);
     let entries = parse_m3u_entries(&content);
     if entries.is_empty() {
         return Ok(ApiResponse::err("M3U 文件中没有歌曲条目"));
@@ -477,4 +477,57 @@ pub async fn import_playlist_m3u(
         total_entries: entries.len(),
         unmatched,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_decoded(bytes: &[u8]) -> Vec<String> {
+        parse_m3u_entries(&crate::text_decode::decode_text(bytes))
+    }
+
+    fn encode_utf16le_with_bom(text: &str) -> Vec<u8> {
+        let mut bytes = vec![0xFF, 0xFE];
+        for unit in text.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        bytes
+    }
+
+    #[test]
+    fn parse_m3u_entries_keeps_chinese_paths_from_utf8_bom() {
+        let raw = b"\xEF\xBB\xBF#EXTM3U\n#EXTINF:12,\xE6\xAD\x8C\xE6\x89\x8B - \xE6\xAD\x8C\xE6\x9B\xB2\nC:\\\xE9\x9F\xB3\xE4\xB9\x90\\\xE7\xAC\xAC\xE4\xB8\x80\xE9\xA6\x96\xE6\xAD\x8C.flac\n";
+        assert_eq!(
+            parse_decoded(raw),
+            vec!["C:\\音乐\\第一首歌.flac".to_string()]
+        );
+    }
+
+    #[test]
+    fn parse_m3u_entries_keeps_chinese_paths_from_gbk() {
+        let text = "#EXTM3U\r\n#EXTINF:12,歌手 - 歌曲\r\nC:\\音乐文件夹\\歌单\\第一首歌.flac\r\n";
+        let (encoded, _, _) = encoding_rs::GBK.encode(text);
+        assert_eq!(
+            parse_decoded(&encoded),
+            vec!["C:\\音乐文件夹\\歌单\\第一首歌.flac".to_string()]
+        );
+    }
+
+    #[test]
+    fn parse_m3u_entries_keeps_chinese_paths_from_utf16le() {
+        let text = "#EXTM3U\r\nC:\\音乐\\第二首歌.flac\r\n";
+        let encoded = encode_utf16le_with_bom(text);
+        assert_eq!(
+            parse_decoded(&encoded),
+            vec!["C:\\音乐\\第二首歌.flac".to_string()]
+        );
+    }
+
+    #[test]
+    fn parse_m3u_entries_handles_truncated_utf16_tail() {
+        // 末尾残缺字节被丢弃而不是触发 panic/乱码
+        let bytes = [0xFF, 0xFE, b'#', 0x00, b'\n', 0x00, b'A', 0x00, b'B'];
+        assert_eq!(parse_decoded(&bytes), vec!["A".to_string()]);
+    }
 }
