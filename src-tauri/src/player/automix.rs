@@ -5,15 +5,17 @@
 //! 2. 控制器按当前档位启动下一首、把上一首移入 outgoing 并在后台按曲线混合音量；
 //! 3. 过渡完成后只保留新曲目，取消/暂停/切歌/seek 通过递增令牌代数使控制器退出。
 //!
-//! 当前已接入「柔滑渐变」与「节拍融合」两档；滤波冲切在后续提交中接入。
+//! 已接入三档：柔滑渐变（等功率长交叉）、节拍融合（BPM/拍点匹配）与
+//! 滤波冲切（尾段低通扫频收紧，在下一首强起音点打开滤波并快速交接）。
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
+use kira::effect::filter::{FilterHandle, FilterMode};
 use kira::sound::streaming::StreamingSoundHandle;
-use kira::{Decibels, PlaybackRate, Tween};
+use kira::{Decibels, Mix, PlaybackRate, Tween};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex, RwLock};
 use tracing::{info, warn};
@@ -83,6 +85,17 @@ const MIN_BEAT_OVERLAP_SECS: f64 = 4.0;
 const RATE_RESTORE_MS: u64 = 600;
 /// 分析缓存上限，超出时整体清空（旧曲目分析可重新计算）。
 const ANALYSIS_CACHE_CAP: usize = 24;
+/// 滤波冲切：打开状态截止频率与扫频终点频率（Hz）。
+pub const FILTER_OPEN_HZ: f64 = 20_000.0;
+pub const FILTER_CLOSED_HZ: f64 = 320.0;
+/// 滤波冲切：目标在曲尾约 2 秒处打开滤波并交接，扫频 1.2–6 秒、快速交接 0.4–1.4 秒。
+const FILTER_DROP_REMAINING_SECS: f64 = 2.0;
+const FILTER_SWEEP_MIN_SECS: f64 = 1.2;
+const FILTER_SWEEP_MAX_SECS: f64 = 6.0;
+const FILTER_HANDOFF_MIN_SECS: f64 = 0.4;
+const FILTER_HANDOFF_MAX_SECS: f64 = 1.4;
+const FILTER_RES_START: f64 = 0.12;
+const FILTER_RES_END: f64 = 0.72;
 
 /// 等功率交叉淡化曲线：A 出、B 入，满足 gain_a² + gain_b² = 1。
 pub(crate) fn equal_power_gains(progress: f64) -> (f32, f32) {
@@ -94,6 +107,25 @@ pub(crate) fn equal_power_gains(progress: f64) -> (f32, f32) {
 /// 过渡的实际重叠时长：目标时长与当前剩余时长取较小值，并至少保留 1 秒。
 pub(crate) fn effective_overlap_secs(remaining_secs: f64, desired_secs: f64) -> f64 {
     remaining_secs.clamp(1.0, desired_secs.max(1.0))
+}
+
+/// 滤波冲切扫频曲线：从 20kHz 指数下降到 320Hz。
+pub(crate) fn filter_sweep_cutoff(progress: f64) -> f64 {
+    let x = progress.clamp(0.0, 1.0);
+    FILTER_OPEN_HZ * (FILTER_CLOSED_HZ / FILTER_OPEN_HZ).powf(x)
+}
+
+/// 滤波冲切的两个阶段时长（秒）：先扫频收紧，再快速交接。
+/// 返回值满足 `sweep + handoff <= total_overlap`。
+pub(crate) fn filter_phases(total_overlap: f64) -> (f64, f64) {
+    let total = total_overlap.max(0.4);
+    if total <= 1.6 {
+        return (total * 0.5, total * 0.5);
+    }
+    let sweep =
+        (total - FILTER_DROP_REMAINING_SECS).clamp(FILTER_SWEEP_MIN_SECS, FILTER_SWEEP_MAX_SECS);
+    let handoff = (total - sweep).clamp(FILTER_HANDOFF_MIN_SECS, FILTER_HANDOFF_MAX_SECS);
+    (sweep, handoff)
 }
 
 struct OutgoingTrack {
@@ -119,6 +151,8 @@ pub struct AutoMixShared {
     current_fade_bits: AtomicU32,
     runtime: Mutex<AutoMixRuntime>,
     analysis_cache: Mutex<HashMap<String, Arc<TrackAnalysis>>>,
+    /// Pro 版主轨低通滤波器句柄；正常播放时保持纯干声（Mix::DRY）。
+    filter: StdMutex<Option<FilterHandle>>,
 }
 
 /// 启动控制器所需的外部句柄（由进度循环提供，全部为 Arc 克隆）。
@@ -146,7 +180,62 @@ impl AutoMixShared {
                 failed_source_path: None,
             }),
             analysis_cache: Mutex::new(HashMap::new()),
+            filter: StdMutex::new(None),
         })
+    }
+
+    /// 安装/替换主轨滤波句柄（音频管理器初始化或切换输出设备时调用）。
+    pub(crate) fn replace_filter_handle(&self, handle: FilterHandle) {
+        let mut guard = self.filter.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(handle);
+    }
+
+    fn with_filter<R>(&self, f: impl FnOnce(&mut FilterHandle) -> R) -> Option<R> {
+        let mut guard = self.filter.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_mut().map(f)
+    }
+
+    /// 恢复纯干声直通：取消扫频/切歌/seek 后不留下滤波残留。
+    pub(crate) fn reset_filter(&self) {
+        self.with_filter(|fh| {
+            fh.set_mode(FilterMode::LowPass);
+            fh.set_cutoff(FILTER_OPEN_HZ, Tween::default());
+            fh.set_resonance(0.0, Tween::default());
+            fh.set_mix(Mix::DRY, Tween::default());
+        });
+    }
+
+    fn begin_filter_sweep(&self) {
+        self.with_filter(|fh| {
+            fh.set_mode(FilterMode::LowPass);
+            fh.set_cutoff(FILTER_OPEN_HZ, Tween::default());
+            fh.set_resonance(FILTER_RES_START, Tween::default());
+            fh.set_mix(Mix::WET, Tween::default());
+        });
+    }
+
+    fn update_filter_sweep(&self, progress: f64) {
+        let cutoff = filter_sweep_cutoff(progress);
+        let resonance =
+            FILTER_RES_START + (FILTER_RES_END - FILTER_RES_START) * progress.clamp(0.0, 1.0);
+        let tween = Tween {
+            duration: TICK,
+            ..Default::default()
+        };
+        self.with_filter(|fh| {
+            fh.set_cutoff(cutoff, tween);
+            fh.set_resonance(resonance, tween);
+        });
+    }
+
+    /// 在强起拍处迅速打开低通滤波并退出湿声，让下一首起音直接通过。
+    fn open_filter_now(&self) {
+        self.with_filter(|fh| {
+            fh.set_mode(FilterMode::LowPass);
+            fh.set_cutoff(FILTER_OPEN_HZ, Tween::default());
+            fh.set_resonance(0.0, Tween::default());
+            fh.set_mix(Mix::DRY, Tween::default());
+        });
     }
 
     pub fn mode(&self) -> AutoMixMode {
@@ -180,10 +269,13 @@ impl AutoMixShared {
         self.generation.fetch_add(1, Ordering::AcqRel);
         self.status.store(0, Ordering::Release);
         self.set_current_fade(1.0);
-        let mut rt = self.runtime.lock().await;
-        if let Some(mut outgoing) = rt.outgoing.take() {
-            outgoing.handle.stop(Tween::default());
+        {
+            let mut rt = self.runtime.lock().await;
+            if let Some(mut outgoing) = rt.outgoing.take() {
+                outgoing.handle.stop(Tween::default());
+            }
         }
+        self.reset_filter();
     }
 
     /// 取消过渡并将当前主句柄恢复为正常音量与 1× 速率（seek / 切档位等场景）。
@@ -317,7 +409,7 @@ pub async fn maybe_arm_and_spawn(
         return false;
     };
     let remaining = duration - position;
-    if remaining > SMOOTH_OVERLAP_SECS + ARM_LEAD_MARGIN_SECS || remaining < -0.2 {
+    if !(-0.2..=SMOOTH_OVERLAP_SECS + ARM_LEAD_MARGIN_SECS).contains(&remaining) {
         return false;
     }
     let Some(generation) = ctx.automix.try_arm(&prepared_source_path).await else {
@@ -388,15 +480,20 @@ async fn run_controller(
 
     let mut plan = TransitionPlan::smooth();
     let mut wait_beat: Option<Arc<TrackAnalysis>> = None;
+    let mut filter_entry_offset: f64 = 0.0;
 
     if matches!(mode, AutoMixMode::Beat | AutoMixMode::Filter) {
         let next_analysis = match next_playback_path.as_deref() {
             Some(path) => ctx.automix.ensure_analysis(path).await,
             None => None,
         };
-        let current_analysis = match current_playback_path.as_deref() {
-            Some(path) => ctx.automix.ensure_analysis(path).await,
-            None => None,
+        let current_analysis = if mode == AutoMixMode::Beat {
+            match current_playback_path.as_deref() {
+                Some(path) => ctx.automix.ensure_analysis(path).await,
+                None => None,
+            }
+        } else {
+            None
         };
         if ctx.automix.generation() != generation {
             return;
@@ -429,13 +526,28 @@ async fn run_controller(
                     }
                 }
                 _ => {
-                    info!("AutoMix beat fallback to smooth: analysis unavailable or low confidence");
+                    info!(
+                        "AutoMix beat fallback to smooth: analysis unavailable or low confidence"
+                    );
+                }
+            }
+        } else if mode == AutoMixMode::Filter {
+            match next_analysis.as_ref().filter(|b| b.is_reliable()) {
+                Some(b) => {
+                    filter_entry_offset = b.strong_entry;
+                    info!(
+                        "AutoMix filter plan: B strong entry {:.2}s (BPM {:.1})",
+                        filter_entry_offset, b.bpm
+                    );
+                }
+                None => {
+                    info!("AutoMix filter plan: no reliable B analysis, entry from 0.00s");
                 }
             }
         }
     }
 
-    // 等待过渡起点：柔滑渐变按剩余时长触发；节拍融合等到触发后的第一个 A 拍点。
+    // 等待过渡起点：柔滑渐变/滤波冲切按剩余时长触发；节拍融合等到触发后的第一个 A 拍点。
     let mut beat_target: Option<f64> = None;
     loop {
         if ctx.automix.generation() != generation {
@@ -481,10 +593,114 @@ async fn run_controller(
         tokio::time::sleep(TICK).await;
     }
 
+    if mode == AutoMixMode::Filter {
+        if let Err(err) =
+            run_filter_transition(&ctx, generation, &source_path, filter_entry_offset).await
+        {
+            warn!("AutoMix 滤波冲切启动失败（{err}）；交回普通播放兜底");
+            if ctx.automix.generation() == generation {
+                ctx.automix.reset_filter();
+            }
+            ctx.automix.mark_failed(generation, Some(source_path)).await;
+        }
+        return;
+    }
+
     if let Err(err) = start_transition(&ctx, generation, &source_path, plan).await {
         warn!("AutoMix 启动失败（{err}）；交回普通播放兜底");
+        if ctx.automix.generation() == generation {
+            ctx.automix.reset_filter();
+        }
         ctx.automix.mark_failed(generation, Some(source_path)).await;
     }
+}
+
+/// 滤波冲切：先自动收紧当前曲的低通截止频率，然后打开滤波并在下一首强起音点快速交接。
+async fn run_filter_transition(
+    ctx: &AutoMixControllerContext,
+    generation: u64,
+    source_path: &str,
+    entry_offset: f64,
+) -> Result<(), String> {
+    if ctx.automix.generation() != generation {
+        return Err("transition superseded".to_string());
+    }
+    let (app_state, position, duration) = {
+        let st = ctx.state.read().await;
+        (st.state, st.position, st.duration)
+    };
+    if app_state != PlaybackState::Playing {
+        return Err("player not playing".to_string());
+    }
+    let actual_position = {
+        let handle = ctx.handle.lock().await;
+        handle.as_ref().map(|h| h.position()).unwrap_or(position)
+    };
+    let remaining = duration
+        .map(|d| d - actual_position)
+        .unwrap_or(SMOOTH_OVERLAP_SECS);
+    let total_overlap = effective_overlap_secs(remaining, SMOOTH_OVERLAP_SECS);
+    let (sweep_secs, handoff_secs) = filter_phases(total_overlap);
+
+    ctx.automix.begin_filter_sweep();
+    info!(
+        "AutoMix filter sweep started (sweep {:.2}s, handoff {:.2}s, B entry {:.2}s)",
+        sweep_secs, handoff_secs, entry_offset
+    );
+
+    // 扫频阶段：不持有 play_lock，保证用户暂停/seek/切歌时可立即响应。
+    let mut elapsed = 0.0f64;
+    let mut last = Instant::now();
+    loop {
+        if ctx.automix.generation() != generation {
+            return Err("transition superseded".to_string());
+        }
+        if ctx.automix.mode() != AutoMixMode::Filter {
+            return Err("mode changed".to_string());
+        }
+        let state = ctx.state.read().await.state;
+        if state == PlaybackState::Stopped {
+            return Err("player stopped".to_string());
+        }
+        if state == PlaybackState::Paused {
+            last = Instant::now();
+            tokio::time::sleep(TICK).await;
+            continue;
+        }
+        let now = Instant::now();
+        elapsed += now.duration_since(last).as_secs_f64();
+        last = now;
+        let progress = (elapsed / sweep_secs.max(0.001)).clamp(0.0, 1.0);
+        ctx.automix.update_filter_sweep(progress);
+        if progress >= 1.0 {
+            break;
+        }
+        tokio::time::sleep(TICK).await;
+    }
+
+    if ctx.automix.generation() != generation {
+        return Err("transition superseded".to_string());
+    }
+    if ctx.automix.mode() != AutoMixMode::Filter {
+        return Err("mode changed".to_string());
+    }
+    if ctx.state.read().await.state != PlaybackState::Playing {
+        return Err("player not playing".to_string());
+    }
+
+    // 强起拍处：迅速打开滤波，再从下一首有效起音点进入并快速交接旧歌。
+    ctx.automix.open_filter_now();
+    let plan = TransitionPlan {
+        mode: AutoMixMode::Filter,
+        overlap_target: handoff_secs,
+        rate_b: 1.0,
+        start_offset_b: entry_offset,
+    };
+    info!(
+        "AutoMix filter drop: opening filter and handing off (handoff {:.2}s, offset {:.2}s)",
+        handoff_secs, entry_offset
+    );
+    start_transition(ctx, generation, source_path, plan).await
 }
 
 /// 启动一次双 deck 过渡：把下一首以静音起播并提升为当前句柄，旧曲移入 outgoing 后按等功率曲线淡化。
@@ -665,7 +881,10 @@ async fn run_equal_power_fade(
         {
             let mut handle = ctx.handle.lock().await;
             if let Some(h) = handle.as_mut() {
-                h.set_volume(effective_decibels(volume * fade_b, gain_b), Tween::default());
+                h.set_volume(
+                    effective_decibels(volume * fade_b, gain_b),
+                    Tween::default(),
+                );
             }
         }
         {
@@ -750,6 +969,36 @@ mod tests {
         assert_eq!(effective_overlap_secs(6.0, 8.0), 6.0);
         assert_eq!(effective_overlap_secs(9.0, 8.0), 8.0);
         assert_eq!(effective_overlap_secs(0.2, 8.0), 1.0);
+    }
+
+    #[test]
+    fn filter_sweep_curve_is_monotonic_and_reaches_closed_cutoff() {
+        assert_eq!(filter_sweep_cutoff(0.0), FILTER_OPEN_HZ);
+        assert!((filter_sweep_cutoff(1.0) - FILTER_CLOSED_HZ).abs() < 1e-6);
+        let mut prev = filter_sweep_cutoff(0.0);
+        for step in 1..=10 {
+            let cur = filter_sweep_cutoff(step as f64 / 10.0);
+            assert!(cur < prev, "step {step}: {prev} -> {cur}");
+            prev = cur;
+        }
+        assert_eq!(filter_sweep_cutoff(-1.0), FILTER_OPEN_HZ);
+        assert!((filter_sweep_cutoff(2.0) - FILTER_CLOSED_HZ).abs() < 1e-6);
+    }
+
+    #[test]
+    fn filter_phases_within_overlap_budget() {
+        for overlap in [0.5, 1.0, 1.6, 1.8, 2.0, 2.5, 4.0, 6.0, 7.0, 8.0] {
+            let (sweep, handoff) = filter_phases(overlap);
+            assert!(sweep > 0.0 && handoff > 0.0);
+            assert!(
+                sweep + handoff <= overlap + 1e-9,
+                "overlap {overlap}: sweep {sweep} handoff {handoff}"
+            );
+            assert!(handoff <= FILTER_HANDOFF_MAX_SECS + 1e-9);
+        }
+        let (sweep, handoff) = filter_phases(8.0);
+        assert!((sweep - 6.0).abs() < 1e-9);
+        assert!((handoff - 1.4).abs() < 1e-9);
     }
 
     #[test]

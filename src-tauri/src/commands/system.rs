@@ -165,7 +165,11 @@ pub async fn get_playback_settings(
         .await
         .ok()
         .flatten()
-        .map(|value| crate::player::AutoMixMode::parse(&value).as_str().to_string())
+        .map(|value| {
+            crate::player::AutoMixMode::parse(&value)
+                .as_str()
+                .to_string()
+        })
         .unwrap_or_else(|| "off".to_string());
     Ok(ApiResponse::ok(PlaybackSettings {
         gapless,

@@ -1,6 +1,12 @@
 use kira::{
     backend::cpal::CpalBackendSettings, AudioManager, AudioManagerSettings, DefaultBackend,
 };
+#[cfg(feature = "pro-formats")]
+use kira::{
+    effect::filter::{FilterBuilder, FilterHandle, FilterMode},
+    track::MainTrackBuilder,
+    Mix,
+};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct OutputDeviceInfo {
@@ -30,17 +36,63 @@ pub(super) fn resolve_output_device(
     Ok(Some(device))
 }
 
+/// 音频管理器与（Pro 版）主轨 AutoMix 滤波句柄。
+pub(super) struct BuiltAudioManager {
+    manager: AudioManager<DefaultBackend>,
+    #[cfg(feature = "pro-formats")]
+    filter: FilterHandle,
+}
+
+impl BuiltAudioManager {
+    #[cfg(feature = "pro-formats")]
+    pub(super) fn into_parts(self) -> (AudioManager<DefaultBackend>, FilterHandle) {
+        (self.manager, self.filter)
+    }
+
+    #[cfg(not(feature = "pro-formats"))]
+    pub(super) fn into_parts(self) -> AudioManager<DefaultBackend> {
+        self.manager
+    }
+}
+
 pub(super) fn build_audio_manager(
     device: Option<cpal::Device>,
-) -> Result<AudioManager<DefaultBackend>, String> {
-    let settings = AudioManagerSettings::<DefaultBackend> {
-        backend_settings: CpalBackendSettings {
-            device,
-            config: None,
-        },
-        ..Default::default()
+) -> Result<BuiltAudioManager, String> {
+    let backend_settings = CpalBackendSettings {
+        device,
+        config: None,
     };
-    AudioManager::<DefaultBackend>::new(settings).map_err(|e| format!("初始化音频输出失败: {e}"))
+    #[cfg(feature = "pro-formats")]
+    {
+        // Pro 版在主轨预挂一只初始为纯干声（Mix::DRY）的低通滤波器，供 AutoMix
+        // 滤波冲切档位实时自动化；未启用时不会改变输出音色。
+        let mut main_track_builder = MainTrackBuilder::new();
+        let filter = main_track_builder.add_effect(
+            FilterBuilder::new()
+                .mode(FilterMode::LowPass)
+                .cutoff(20_000.0)
+                .resonance(0.0)
+                .mix(Mix::DRY),
+        );
+        let settings = AudioManagerSettings::<DefaultBackend> {
+            backend_settings,
+            main_track_builder,
+            ..Default::default()
+        };
+        let manager = AudioManager::<DefaultBackend>::new(settings)
+            .map_err(|e| format!("初始化音频输出失败: {e}"))?;
+        Ok(BuiltAudioManager { manager, filter })
+    }
+    #[cfg(not(feature = "pro-formats"))]
+    {
+        let settings = AudioManagerSettings::<DefaultBackend> {
+            backend_settings,
+            ..Default::default()
+        };
+        let manager = AudioManager::<DefaultBackend>::new(settings)
+            .map_err(|e| format!("初始化音频输出失败: {e}"))?;
+        Ok(BuiltAudioManager { manager })
+    }
 }
 
 /// 列出当前系统可用的音频输出设备。

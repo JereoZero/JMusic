@@ -17,11 +17,11 @@ use kira::{
     AudioManager, DefaultBackend, StartTime, Tween,
 };
 
-mod coordination;
 #[cfg(feature = "pro-formats")]
 mod automix;
 #[cfg(feature = "pro-formats")]
 mod automix_analysis;
+mod coordination;
 mod gapless;
 mod intent;
 mod output;
@@ -39,15 +39,15 @@ use gapless::{
     decide_gapless_prepare, GaplessPrepareAction, GaplessState, PreparedNext, ScheduledNext,
 };
 use intent::{PlayCommit, PlayIntent};
-use output::{build_audio_manager, resolve_output_device};
+use output::{build_audio_manager, resolve_output_device, BuiltAudioManager};
 use settlement::PlaySettlement;
 use state::{effective_decibels, file_name_for_log};
 
-pub use output::{list_output_devices, OutputDeviceInfo};
 #[cfg(feature = "pro-formats")]
 pub use automix::AutoMixMode;
 #[cfg(feature = "pro-formats")]
 use automix::{AutoMixControllerContext, AutoMixShared};
+pub use output::{list_output_devices, OutputDeviceInfo};
 pub use state::{PlaybackState, PlayerState};
 
 const GAPLESS_SCHEDULE_LEAD_SECS: f64 = 0.8;
@@ -207,9 +207,9 @@ impl AudioPlayer {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let device = resolve_output_device(output_device.as_deref())
             .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
-        let manager =
+        let built =
             build_audio_manager(device).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
-        Ok(Self::with_manager(app_handle, Some(manager), db))
+        Ok(Self::with_manager(app_handle, Some(built), db))
     }
 
     /// 无音频设备时仍创建可用的播放器外壳：所有控制命令正常返回，首次播放时再懒初始化。
@@ -217,12 +217,23 @@ impl AudioPlayer {
         Self::with_manager(app_handle, None, db)
     }
 
-    fn with_manager(
-        app_handle: AppHandle,
-        manager: Option<AudioManager<DefaultBackend>>,
-        db: Database,
-    ) -> Self {
-        let manager = Arc::new(Mutex::new(manager));
+    fn with_manager(app_handle: AppHandle, built: Option<BuiltAudioManager>, db: Database) -> Self {
+        let mut initial_manager = None;
+        #[cfg(feature = "pro-formats")]
+        let mut initial_filter = None;
+        if let Some(built) = built {
+            #[cfg(feature = "pro-formats")]
+            {
+                let (manager, filter) = built.into_parts();
+                initial_manager = Some(manager);
+                initial_filter = Some(filter);
+            }
+            #[cfg(not(feature = "pro-formats"))]
+            {
+                initial_manager = Some(built.into_parts());
+            }
+        }
+        let manager = Arc::new(Mutex::new(initial_manager));
         let state = Arc::new(RwLock::new(PlayerState {
             state: PlaybackState::Stopped,
             volume: 0.8,
@@ -242,6 +253,10 @@ impl AudioPlayer {
         let settlement = PlaySettlement::new(db, app_handle.clone());
         #[cfg(feature = "pro-formats")]
         let automix = AutoMixShared::new();
+        #[cfg(feature = "pro-formats")]
+        if let Some(filter) = initial_filter {
+            automix.replace_filter_handle(filter);
+        }
 
         // 启动进度循环 task：事件驱动唤醒 + 检测播放完成 + 仅 Playing 定期 emit + gapless 调度/衔接
         let progress_task = Self::start_progress_loop(
@@ -722,7 +737,18 @@ impl AudioPlayer {
             .await
             .unwrap_or_else(|e| Err(format!("音频设备初始化任务失败: {e}")));
             match built {
-                Ok(manager) => *manager_guard = Some(manager),
+                Ok(built) => {
+                    #[cfg(feature = "pro-formats")]
+                    {
+                        let (manager, filter) = built.into_parts();
+                        *manager_guard = Some(manager);
+                        self.automix.replace_filter_handle(filter);
+                    }
+                    #[cfg(not(feature = "pro-formats"))]
+                    {
+                        *manager_guard = Some(built.into_parts());
+                    }
+                }
                 Err(msg) => {
                     self.play_intent.abort_inflight(request_generation);
                     self.settlement.settle_active(previous_position, false);
@@ -1260,8 +1286,8 @@ impl AudioPlayer {
         let sound = StreamingSoundData::from_decoder(decoder);
         let mut g = self.gapless.lock().await;
         #[cfg(feature = "pro-formats")]
-        let preload_enabled = self.gapless_enabled.load(Ordering::Acquire)
-            || self.automix.mode() != AutoMixMode::Off;
+        let preload_enabled =
+            self.gapless_enabled.load(Ordering::Acquire) || self.automix.mode() != AutoMixMode::Off;
         #[cfg(not(feature = "pro-formats"))]
         let preload_enabled = self.gapless_enabled.load(Ordering::Acquire);
         let action = decide_gapless_prepare(
@@ -1285,10 +1311,8 @@ impl AudioPlayer {
         let prepared_source = source_path.clone();
         #[cfg(feature = "pro-formats")]
         let analysis_paths = {
-            let needs_analysis = matches!(
-                self.automix.mode(),
-                AutoMixMode::Beat | AutoMixMode::Filter
-            );
+            let needs_analysis =
+                matches!(self.automix.mode(), AutoMixMode::Beat | AutoMixMode::Filter);
             if needs_analysis {
                 Some((
                     g.current_playback_path.clone().unwrap_or_default(),
@@ -1398,9 +1422,18 @@ impl AudioPlayer {
             if let Some(mut old_handle) = handle_guard.take() {
                 old_handle.stop(Tween::default());
             }
+            #[cfg(feature = "pro-formats")]
+            if let Some((manager, filter)) = new_manager.take().map(BuiltAudioManager::into_parts) {
+                {
+                    let mut manager_guard = self.manager.lock().await;
+                    *manager_guard = Some(manager);
+                }
+                self.automix.replace_filter_handle(filter);
+            }
+            #[cfg(not(feature = "pro-formats"))]
             {
                 let mut manager_guard = self.manager.lock().await;
-                *manager_guard = new_manager.take();
+                *manager_guard = new_manager.take().map(BuiltAudioManager::into_parts);
             }
 
             let Some((_, (sound, duration))) = prepared else {

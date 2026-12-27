@@ -101,9 +101,7 @@ fn analyze_decoder(decoder: &mut AudioDecoder) -> Result<TrackAnalysis, String> 
     let rate = sample_rate as f64;
     let hop_frames = ((rate / ENVELOPE_HZ).round() as usize).max(1);
     let max_frames = (rate * ANALYSIS_MAX_SECS) as usize;
-    let mut envelope: Vec<f32> = Vec::with_capacity(
-        (ANALYSIS_MAX_SECS * ENVELOPE_HZ) as usize + 1,
-    );
+    let mut envelope: Vec<f32> = Vec::with_capacity((ANALYSIS_MAX_SECS * ENVELOPE_HZ) as usize + 1);
     let mut acc = 0.0f64;
     let mut count = 0usize;
     let mut total = 0usize;
@@ -163,8 +161,16 @@ pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
     // 轻量平滑后取对数能量上升沿作为起音强度，避免绝对音量影响节拍周期检测。
     let mut smoothed = vec![0.0f64; n];
     for i in 0..n {
-        let prev = if i > 0 { envelope[i - 1] as f64 } else { envelope[i] as f64 };
-        let next = if i + 1 < n { envelope[i + 1] as f64 } else { envelope[i] as f64 };
+        let prev = if i > 0 {
+            envelope[i - 1] as f64
+        } else {
+            envelope[i] as f64
+        };
+        let next = if i + 1 < n {
+            envelope[i + 1] as f64
+        } else {
+            envelope[i] as f64
+        };
         smoothed[i] = (prev + 2.0 * envelope[i] as f64 + next) / 4.0;
     }
     let mut flux = vec![0.0f64; n];
@@ -353,9 +359,16 @@ mod tests {
             result.bpm,
             result.confidence
         );
-        assert!(result.confidence >= MIN_BEAT_CONFIDENCE, "{}", result.confidence);
+        assert!(
+            result.confidence >= MIN_BEAT_CONFIDENCE,
+            "{}",
+            result.confidence
+        );
         let phase = result.phase_at(0.25);
-        assert!(phase < 0.08 || phase > result.beat_period() - 0.08, "phase {phase}");
+        assert!(
+            phase < 0.08 || phase > result.beat_period() - 0.08,
+            "phase {phase}"
+        );
     }
 
     #[test]
@@ -363,7 +376,11 @@ mod tests {
         for bpm in [84.0, 100.0, 128.0, 150.0] {
             let env = click_track(bpm, 0.1, 20.0, ENVELOPE_HZ);
             let result = analyze_envelope(&env, ENVELOPE_HZ).expect("analyzed");
-            assert!((result.bpm - bpm).abs() < 1.5, "expected {bpm}, got {}", result.bpm);
+            assert!(
+                (result.bpm - bpm).abs() < 1.5,
+                "expected {bpm}, got {}",
+                result.bpm
+            );
         }
     }
 
@@ -372,7 +389,11 @@ mod tests {
         let mut env = vec![0.0f32; 200];
         env.extend(click_track(120.0, 0.5, 12.0, ENVELOPE_HZ));
         let result = analyze_envelope(&env, ENVELOPE_HZ).expect("analyzed");
-        assert!((result.first_audible - 2.0).abs() < 0.1, "first {}", result.first_audible);
+        assert!(
+            (result.first_audible - 2.0).abs() < 0.1,
+            "first {}",
+            result.first_audible
+        );
         let entry = result.beat_entry_offset();
         assert!(entry >= result.first_audible - 1e-6, "entry {entry}");
         assert!((entry - result.first_audible) <= result.beat_period() + 1e-6);
@@ -389,7 +410,9 @@ mod tests {
     #[test]
     fn silent_or_short_envelope_is_rejected() {
         assert!(analyze_envelope(&vec![0.0; 2000], ENVELOPE_HZ).is_none());
-        assert!(analyze_envelope(&click_track(120.0, 0.0, 2.0, ENVELOPE_HZ), ENVELOPE_HZ).is_none());
+        assert!(
+            analyze_envelope(&click_track(120.0, 0.0, 2.0, ENVELOPE_HZ), ENVELOPE_HZ).is_none()
+        );
     }
 
     #[test]
