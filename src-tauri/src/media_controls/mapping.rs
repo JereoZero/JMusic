@@ -31,6 +31,33 @@ fn same_artwork(a: &MediaInfo, b: &MediaInfo) -> bool {
     left == right
 }
 
+/// 是否为同一展示曲目（标题/歌手/专辑一致；不比较封面）。
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+pub(crate) fn same_track_identity(a: &MediaInfo, b: &MediaInfo) -> bool {
+    a.title == b.title && a.artist == b.artist && a.album == b.album
+}
+
+/// 解析“省略 artwork”语义，得到本次要提交的有效载荷：
+/// - `artwork_base64: Some(payload)`：正常设置封面；
+/// - `artwork_base64: Some("")` / 空白：明确清除封面（归一为 None）；
+/// - `artwork_base64: None`（字段省略）：同一曲目沿用上次封面，换曲则视为无封面。
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+pub(crate) fn resolve_artwork_update(prev: Option<&MediaInfo>, next: &mut MediaInfo) {
+    match next.artwork_base64.as_deref() {
+        None => {
+            if let Some(prev) = prev {
+                if same_track_identity(prev, next) {
+                    next.artwork_base64 = prev.artwork_base64.clone();
+                }
+            }
+        }
+        Some(raw) if artwork_payload(raw).is_none() => {
+            next.artwork_base64 = None;
+        }
+        Some(_) => {}
+    }
+}
+
 /// 展示元信息（标题/歌手/专辑/封面）是否一致。
 ///
 /// 平台层用于判断是否需要重建 `DisplayUpdater`（Windows）或 Now Playing 字典（macOS）；
@@ -274,6 +301,43 @@ mod tests {
         assert!(same_duration(&a, &b));
         b.duration = Some(121.0);
         assert!(!same_duration(&a, &b));
+    }
+
+    #[test]
+    fn resolve_artwork_update_preserves_omitted_artwork_for_same_track_only() {
+        let prev = sample_media();
+
+        // 省略封面 + 同一展示曲目：沿用上次封面
+        let mut same_track = prev.clone();
+        same_track.artwork_base64 = None;
+        same_track.is_playing = false;
+        resolve_artwork_update(Some(&prev), &mut same_track);
+        assert_eq!(same_track.artwork_base64.as_deref(), Some("QUJD"));
+
+        // 沿用封面后，仅播放状态变化不会触发元信息重建
+        let mut paused = sample_media();
+        paused.is_playing = false;
+        assert!(same_display_metadata(&prev, &same_track));
+        assert!(same_display_metadata(&prev, &paused));
+
+        // 省略封面 + 换曲：不沿用上一首封面
+        let mut other_track = prev.clone();
+        other_track.title = "Song B".into();
+        other_track.artwork_base64 = None;
+        resolve_artwork_update(Some(&prev), &mut other_track);
+        assert!(other_track.artwork_base64.is_none());
+
+        // 显式空字符串：明确清除，不能沿用上次封面
+        let mut cleared = prev.clone();
+        cleared.artwork_base64 = Some(String::new());
+        resolve_artwork_update(Some(&prev), &mut cleared);
+        assert!(cleared.artwork_base64.is_none());
+
+        // 新封面：正常替换
+        let mut changed = prev.clone();
+        changed.artwork_base64 = Some("REVG".into());
+        resolve_artwork_update(Some(&prev), &mut changed);
+        assert_eq!(changed.artwork_base64.as_deref(), Some("REVG"));
     }
 
     #[test]

@@ -223,8 +223,9 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
       expect.objectContaining({ artwork_base64: 'QUJD' })
     )
 
+    // 切到尚无封面的新歌：显式发送空串清除旧封面，不能沿用上一首
     await usePlayerStore.getState().playSong(b)
-    expect(mockApi.updateMediaControls.mock.lastCall?.[0].artwork_base64).toBeUndefined()
+    expect(mockApi.updateMediaControls.mock.lastCall?.[0].artwork_base64).toBe('')
 
     setSystemMediaArtwork(b.path, 'REVG')
     expect(mockApi.updateMediaControls).toHaveBeenLastCalledWith(
@@ -234,6 +235,41 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     // 迟到的旧歌封面不得覆盖当前歌
     setSystemMediaArtwork(a.path, 'QUJD')
     expect(mockApi.updateMediaControls.mock.lastCall?.[0].artwork_base64).toBe('REVG')
+  })
+
+  it('同一首歌同一封面只在首次发送 artwork，后续状态更新省略封面字段', async () => {
+    const a = createSong()
+    await usePlayerStore.getState().playSong(a)
+    setSystemMediaArtwork(a.path, 'QUJD')
+    expect(mockApi.updateMediaControls).toHaveBeenLastCalledWith(
+      expect.objectContaining({ artwork_base64: 'QUJD' })
+    )
+
+    mockApi.updateMediaControls.mockClear()
+    await usePlayerStore.getState().pause()
+    expect(mockApi.updateMediaControls).toHaveBeenLastCalledWith(
+      expect.objectContaining({ is_playing: false })
+    )
+    expect(mockApi.updateMediaControls.mock.lastCall?.[0].artwork_base64).toBeUndefined()
+
+    await usePlayerStore.getState().resume()
+    expect(mockApi.updateMediaControls).toHaveBeenLastCalledWith(
+      expect.objectContaining({ is_playing: true })
+    )
+    expect(mockApi.updateMediaControls.mock.lastCall?.[0].artwork_base64).toBeUndefined()
+  })
+
+  it('携带封面的系统媒体同步失败后，下一次同步会重新发送封面', async () => {
+    const c = createSong({ id: 'id-c', path: '/music/c.mp3' })
+    await usePlayerStore.getState().playSong(c)
+    mockApi.updateMediaControls.mockRejectedValueOnce(new Error('update failed'))
+
+    setSystemMediaArtwork(c.path, 'QUJD')
+    await flush()
+    mockApi.updateMediaControls.mockResolvedValue(undefined)
+
+    await usePlayerStore.getState().pause()
+    expect(mockApi.updateMediaControls.mock.lastCall?.[0].artwork_base64).toBe('QUJD')
   })
 
   it('open_audio_file 事件播放外部文件', async () => {

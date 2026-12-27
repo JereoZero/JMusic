@@ -816,7 +816,9 @@ export function initEventListeners(): void {
   eventUnlistenPromises.push(unsubFinished)
 
   // 监听音频输出流/设备类故障（S5-22）：保留当前歌曲、时长与队列位置，
-  // 仅停止播放并提示错误；backendLoaded 置 false，用户点击播放可重新加载重试。
+  // 仅停止播放；backendLoaded 置 false，用户点击播放可重新加载重试。
+  // 失败提示统一由发起命令的 catch（handleError/设置页错误处理）弹出：
+  // 后端每次 playback_error 事件都对应一个返回 Err 的命令，监听器不再重复 toast。
   // 切歌加载失败仍由 playSongInternal 的 catch 返回 false，由调用方回滚队列，
   // 保持既有“保留上一首 + 回滚队列索引”语义。
   const unsubError = listen<{ error?: string }>('playback_error', (event) => {
@@ -825,7 +827,6 @@ export function initEventListeners(): void {
     backendLoaded = false
     resetGaplessPrepare()
     setPlayer({ isPlaying: false, currentTime: 0 })
-    toast.error(message)
     syncSystemMediaState()
   })
   eventUnlistenPromises.push(unsubError)

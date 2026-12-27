@@ -269,7 +269,7 @@ fn apply_update(
     Ok(())
 }
 
-pub fn update(_app_handle: &AppHandle, info: MediaInfo) -> Result<(), String> {
+pub fn update(_app_handle: &AppHandle, mut info: MediaInfo) -> Result<(), String> {
     let mut guard = MEDIA
         .lock()
         .map_err(|_| "Windows media controls lock poisoned".to_string())?;
@@ -284,6 +284,8 @@ pub fn update(_app_handle: &AppHandle, info: MediaInfo) -> Result<(), String> {
         media.cached_thumbnail = None;
         return Ok(());
     }
+    // 前端同一首歌/同一封面后续会省略 artwork_base64，由后端沿用上次封面；显式空串仍会清空。
+    mapping::resolve_artwork_update(media.last_info.as_ref(), &mut info);
     if media
         .last_info
         .as_ref()

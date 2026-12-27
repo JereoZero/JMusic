@@ -307,6 +307,14 @@ fn update_on_main(info: &MediaInfo) -> Result<(), String> {
     if mapping::is_blank(&info.title) {
         return clear_on_main();
     }
+    // 前端同一首歌/同一封面后续会省略 artwork_base64，由后端沿用上次封面；显式空串仍会清空。
+    let mut effective = info.clone();
+    NOW_PLAYING_CACHE.with(|cell| {
+        if let Some(cache) = cell.borrow().as_ref() {
+            mapping::resolve_artwork_update(Some(&cache.info), &mut effective);
+        }
+    });
+    let info = &effective;
     unsafe {
         let center: *mut AnyObject = msg_send![class!(MPNowPlayingInfoCenter), defaultCenter];
         if center.is_null() {

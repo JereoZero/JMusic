@@ -7,6 +7,7 @@
 import * as api from '../api/modules'
 import type { Song } from '../types'
 import { handleError } from '../utils/errorHandler'
+import { reportFrontendLog } from '../utils/diagnostics'
 
 export interface SystemMediaStateView {
   currentSong: Song | null
@@ -34,10 +35,22 @@ export function bindSystemMediaStore(next: SystemMediaBridge): void {
 // 只在路径与当前曲一致时随元信息一起发送，避免切歌瞬间沿用上一首封面。
 let systemMediaArtworkPath: string | null = null
 let systemMediaArtworkCover: string | null = null
+// 最近一次提交给后端的封面状态：同一首歌同一封面后续只更新播放状态字段。
+// 省略 artwork 字段表示“沿用后端既有封面”，空字符串表示“明确清除封面”。
+let lastSyncedArtworkSongPath: string | null = null
+let lastSyncedArtwork: string | null = null
 
 export function resetSystemMediaState(): void {
   systemMediaArtworkPath = null
   systemMediaArtworkCover = null
+  lastSyncedArtworkSongPath = null
+  lastSyncedArtwork = null
+}
+
+function reportSystemMediaFailure(channel: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error)
+  // reportFrontendLog 内部自带同消息短窗去重，避免进度/状态高频同步失败刷屏
+  reportFrontendLog('WARN', `系统媒体同步失败: ${channel}`, message)
 }
 
 export function setSystemMediaArtwork(path: string | null, cover: string | null): void {
@@ -58,13 +71,19 @@ export function syncSystemMediaState(): void {
   if (!state) return
   const song = state.currentSong
   if (typeof syncMenuTitle === 'function') {
-    void Promise.resolve(syncMenuTitle(song?.title ?? '')).catch(() => {})
+    void Promise.resolve(syncMenuTitle(song?.title ?? '')).catch((err) => {
+      reportSystemMediaFailure('标题', err)
+    })
   }
   if (typeof update !== 'function') return
   if (!song) {
     const clear = api.clearMediaControls
     if (typeof clear === 'function') {
-      void Promise.resolve(clear()).catch(() => {})
+      lastSyncedArtworkSongPath = null
+      lastSyncedArtwork = null
+      void Promise.resolve(clear()).catch((err) => {
+        reportSystemMediaFailure('清除', err)
+      })
     }
     return
   }
@@ -72,7 +91,22 @@ export function syncSystemMediaState(): void {
   const artwork =
     systemMediaArtworkPath === song.path && systemMediaArtworkCover
       ? systemMediaArtworkCover
-      : undefined
+      : null
+  let artworkField: string | undefined
+  let sentArtwork: string | null | undefined
+  if (artwork) {
+    if (lastSyncedArtworkSongPath !== song.path || lastSyncedArtwork !== artwork) {
+      artworkField = artwork
+      sentArtwork = artwork
+    }
+  } else if (lastSyncedArtwork !== null || lastSyncedArtworkSongPath !== song.path) {
+    artworkField = ''
+    sentArtwork = null
+  }
+  if (artworkField !== undefined) {
+    lastSyncedArtworkSongPath = song.path
+    lastSyncedArtwork = sentArtwork ?? null
+  }
   void Promise.resolve(
     update({
       title: song.title,
@@ -81,9 +115,16 @@ export function syncSystemMediaState(): void {
       duration,
       position: state.currentTime,
       is_playing: state.isPlaying,
-      artwork_base64: artwork,
+      artwork_base64: artworkField,
     })
-  ).catch(() => {})
+  ).catch((err) => {
+    // 本次携带封面变更的更新失败时回退记录，下一次同步会重新携带封面/清除标记
+    if (artworkField !== undefined) {
+      lastSyncedArtworkSongPath = null
+      lastSyncedArtwork = null
+    }
+    reportSystemMediaFailure('更新', err)
+  })
 }
 
 export function initMediaSession(): void {

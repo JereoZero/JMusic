@@ -925,7 +925,7 @@ describe('playerStore - playback_error 保留当前歌曲与队列（S5-22）', 
     usePlayerStore.getState().destroy()
   })
 
-  it('流/设备故障仅停止播放并提示错误，保留当前歌曲与队列位置，重试会重新加载当前曲', async () => {
+  it('流/设备故障仅停止播放并保留当前歌曲与队列位置，重试会重新加载当前曲', async () => {
     const songs = makeQueue(3)
     await usePlayerStore.getState().playSong(songs[0], songs, 'local')
     usePlayerStore.setState({ currentTime: 42, duration: 200 })
@@ -946,7 +946,8 @@ describe('playerStore - playback_error 保留当前歌曲与队列（S5-22）', 
     expect(qState.currentIndex).toBe(0)
     expect(qState.queueSource).toBe('local')
     expect(qState.lastSongPath).toBe('/music/1.mp3')
-    expect(toastMock.error).toHaveBeenCalledWith('Audio output stream lost, cannot resume')
+    // 失败提示由发起命令的 catch 统一弹出，事件监听器不重复 toast
+    expect(toastMock.error).not.toHaveBeenCalled()
 
     // 故障后 backendLoaded=false：点击播放按当前歌曲重新加载，而不是静默 resume 失败
     await usePlayerStore.getState().togglePlay()
@@ -956,15 +957,16 @@ describe('playerStore - playback_error 保留当前歌曲与队列（S5-22）', 
     expect(usePlayQueueStore.getState().currentIndex).toBe(0)
   })
 
-  it('没有错误详情时使用默认提示', async () => {
+  it('播放命令失败并伴随 playback_error 事件时只弹一次错误提示', async () => {
     const songs = makeQueue(1)
-    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
-    vi.clearAllMocks()
+    mockApi.playSong.mockRejectedValueOnce(new Error('播放设备不可用'))
 
-    listeners.get('playback_error')?.({ payload: {} })
+    const pending = usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    listeners.get('playback_error')?.({ payload: { error: '播放设备不可用' } })
+    await pending
 
-    expect(toastMock.error).toHaveBeenCalledWith('音频输出流故障')
-    expect(usePlayerStore.getState().currentSong?.id).toBe('1')
+    expect(toastMock.error).toHaveBeenCalledTimes(1)
+    expect(toastMock.error).toHaveBeenCalledWith('播放设备不可用')
   })
 })
 
