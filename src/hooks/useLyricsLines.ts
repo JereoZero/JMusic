@@ -53,6 +53,8 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
   const focusLineIndexRef = useRef(focusLineIndex)
   const focusLockedRef = useRef(focusLocked)
   const loadedLyricPathRef = useRef<string | null>(null)
+  const lyricOffsetMsRef = useRef(lyricOffsetMs)
+  lyricOffsetMsRef.current = lyricOffsetMs
   lyricLinesRef.current = lyricLines
   lineIndexRef.current = lineIndex
   focusLineIndexRef.current = focusLineIndex
@@ -132,7 +134,17 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
         const parsed =
           cachedParsed !== undefined ? cachedParsed : parseLrc(source.content, source.translation)
         if (cachedParsed === undefined) cacheParsedLyrics(songPath, parsed)
-        if (!cancelled) setLyricLines(parsed)
+        if (!cancelled) {
+          setLyricLines(parsed)
+          // 新歌词落盘的同一帧就按当前播放时间定位到正确行，避免先整屏按 future 行淡入再跳活跃行
+          const initialIndex = findLyricLineIndex(
+            parsed,
+            usePlayerStore.getState().currentTime,
+            lyricOffsetMsRef.current
+          )
+          lineIndexRef.current = initialIndex
+          setLineIndex(initialIndex)
+        }
         const originLabel = describeLyricSource({
           type: source.type ?? 'external',
           origin: source.origin,

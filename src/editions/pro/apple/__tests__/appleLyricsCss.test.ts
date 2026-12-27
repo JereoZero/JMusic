@@ -22,6 +22,16 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(reduced).toContain('.lyrics-apple-root[data-play-flash] .lyrics-apple-cover')
   })
 
+  it('切歌时歌词先完全淡出再淡入，避免半透状态下硬切与滚动跳位', async () => {
+    const css = await readProjectFile('src/styles/lyrics/apple-css.css')
+    expect(css).toMatch(
+      /\.lyrics-apple-right\.is-swapping \.lyrics-apple-content \{[^}]*opacity: 0;/
+    )
+    expect(css).toMatch(
+      /\.lyrics-apple-content \{[\s\S]*?transition: opacity 340ms cubic-bezier\(0\.22, 1, 0\.36, 1\);/
+    )
+  })
+
   it('进度条与右侧歌词重绘隔离，6 号扫光不再使用昂贵的 drop-shadow filter', async () => {
     const css = await readProjectFile('src/styles/lyrics/apple-css.css')
     expect(css).toContain('contain: layout style;')

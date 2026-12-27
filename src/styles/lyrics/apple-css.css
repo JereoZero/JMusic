@@ -595,12 +595,14 @@
   align-items: flex-start;
   width: 100%;
   transform: translate3d(0, 0, 0);
-  will-change: transform;
-  transition: opacity 220ms ease;
+  will-change: transform, opacity;
+  transition: opacity 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* 切歌：先让旧歌词完全淡出，再在不可见状态把新歌词吸附到正确行，最后整体淡入，避免硬切和位置跳动 */
 .lyrics-apple-right.is-swapping .lyrics-apple-content {
-  opacity: 0.32;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
 }
 
 .lyrics-apple-line {
