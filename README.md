@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.12.3** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.12.4** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -321,6 +321,14 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.12.4 (2026-12-27)
+
+- Theme & interface: smoother transition after the main background color is extracted, with unified shell, sidebar and bottom-bar surface colors; playlist popovers now scroll only inside the list while keeping bottom actions fixed.
+- Accessibility & motion: reduced-motion and reduced-transparency system preferences now take effect immediately without a restart.
+- Playback & lyrics: playback failures now carry their operation ID so stale errors no longer interfere; added embedded lyrics support for TXXX:LYRICS and SYLT, more reliable encoding detection for UTF-16 Chinese lyrics without BOM, and translation-only lyric files now serve as the main lyrics; untimed lyrics display as static text with a clear reason when parsing fails.
+- Covers & avatars: unified the representative album cover used by Mini and refresh mounted artist avatars; improved avatar migration persistence and cache deduplication, with thumbnail invalidation clearing the in-memory cache; prefer the authoritative cover in the data folder at runtime and protect cover sync state.
+- Settings: the Standard edition Settings merges Introduction into General and hides the Debug tab.
 
 ### v1.12.3 (2026-12-27)
 

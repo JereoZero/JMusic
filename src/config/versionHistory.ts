@@ -17,6 +17,17 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.12.4',
+    date: '2026-12-27',
+    changes: [
+      '主题与界面：主背景取色完成后平滑过渡，主容器、侧栏与底栏底色随之统一；歌单浮层仅保留内部列表滚动，底部操作区固定显示',
+      '无障碍与动效：系统开启「减少动态效果」或「降低透明度」时立即生效，无需重启',
+      '播放与歌词：播放失败事件与当前操作正确对应，避免过期错误干扰；支持读取 TXXX:LYRICS 与 SYLT 内嵌歌词，提升无 BOM UTF-16 中文歌词识别，仅存在翻译歌词文件时自动作为主歌词展示；无时间轴歌词改为静态文本展示，无法解析时给出明确原因',
+      '封面与头像：统一 Mini 专辑代表封面并刷新已挂载歌手头像；优化头像迁移落盘与缓存去重，缩略图失效同步清理内存缓存；运行时优先读取资料目录权威封面并保护封面同步状态',
+      '设置：标准版设置页将介绍并入通用并隐藏调试页签',
+    ],
+  },
+  {
     version: 'v1.12.3',
     date: '2026-12-27',
     changes: [
@@ -1436,6 +1447,17 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.12.4',
+    date: '2026-12-27',
+    changes: [
+      'Theme & interface: smoother transition after the main background color is extracted, with unified shell, sidebar and bottom-bar surface colors; playlist popovers now scroll only inside the list while keeping bottom actions fixed',
+      'Accessibility & motion: reduced-motion and reduced-transparency system preferences now take effect immediately without a restart',
+      'Playback & lyrics: playback failures now carry their operation ID so stale errors no longer interfere; added embedded lyrics support for TXXX:LYRICS and SYLT, more reliable encoding detection for UTF-16 Chinese lyrics without BOM, and translation-only lyric files now serve as the main lyrics; untimed lyrics display as static text with a clear reason when parsing fails',
+      'Covers & avatars: unified the representative album cover used by Mini and refresh mounted artist avatars; improved avatar migration persistence and cache deduplication, with thumbnail invalidation clearing the in-memory cache; prefer the authoritative cover in the data folder at runtime and protect cover sync state',
+      'Settings: the Standard edition Settings merges Introduction into General and hides the Debug tab',
+    ],
+  },
   {
     version: 'v1.12.3',
     date: '2026-12-27',
