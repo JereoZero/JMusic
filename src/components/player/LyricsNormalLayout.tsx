@@ -141,7 +141,7 @@ export default function LyricsNormalLayout({
                   ? '0 16px 44px -24px rgba(0,0,0,0.85)'
                   : '0 24px 60px -24px rgba(0,0,0,0.8)',
                 transition:
-                  'transform 400ms cubic-bezier(0.26, 1.4, 0.36, 1), box-shadow 360ms var(--md-ease-gravity)',
+                  'transform 420ms cubic-bezier(0.26, 1.4, 0.36, 1), box-shadow 360ms var(--md-ease-gravity)',
               }}
             >
               <LyricsCoverArt

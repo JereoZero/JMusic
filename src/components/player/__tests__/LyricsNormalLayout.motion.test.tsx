@@ -36,7 +36,7 @@ describe('普通歌词页大封面与暂停指示条惯性动效', () => {
     const { container } = renderLayout(true)
     const cover = container.querySelector('[data-lyrics-normal-cover]') as HTMLElement
     expect(cover).toBeInTheDocument()
-    expect(cover.style.transition).toContain('transform 400ms cubic-bezier(0.26, 1.4, 0.36, 1)')
+    expect(cover.style.transition).toContain('transform 420ms cubic-bezier(0.26, 1.4, 0.36, 1)')
     expect(cover.style.transform).toContain('scale(')
     expect(cover.style.transform).not.toContain('scale(1)')
   })
