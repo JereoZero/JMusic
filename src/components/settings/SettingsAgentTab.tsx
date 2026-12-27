@@ -112,7 +112,7 @@ export default function SettingsAgentTab({ primaryColor }: { primaryColor: strin
               onClick={() => void handleCopyAgentSkill()}
               aria-label="复制 Agent Skill"
               data-agent-skill-copy
-              className={cn(buttonPrimaryClass, 'flex-shrink-0')}
+              className={cn(buttonPrimaryClass, 'shrink-0')}
               style={{
                 backgroundColor: primaryColor,
                 color: getOnPrimary(primaryColor),
@@ -160,7 +160,7 @@ export default function SettingsAgentTab({ primaryColor }: { primaryColor: strin
                 开启后仅接受代码层白名单内的 jlocal-cli 命令；关闭后所有控制请求直接拒绝。
               </p>
             </div>
-            <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <span className="text-[11px] text-zinc-500">
                 {agentControlEnabled ? '已开启' : '已关闭'}
               </span>

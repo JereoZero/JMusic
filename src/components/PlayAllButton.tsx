@@ -71,7 +71,7 @@ export default function PlayAllButton({
         />
         <span className="play-icon-hover relative z-10" aria-hidden="true">
           <span className="play-icon-pop">
-            <Play size={16} fill="currentColor" className="flex-shrink-0" />
+            <Play size={16} fill="currentColor" className="shrink-0" />
           </span>
         </span>
         <span className="relative z-10">{label}</span>

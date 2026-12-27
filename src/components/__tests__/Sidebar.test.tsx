@@ -186,7 +186,7 @@ describe('Sidebar', () => {
       expect(logoIcon.className).toContain('w-12')
       expect(logoIcon.className).toContain('rounded-[14px]')
       expect(logoIcon.className).toContain('scale-[0.8333]')
-      expect(logoIcon.parentElement?.className).toContain('flex-shrink-0')
+      expect(logoIcon.parentElement?.className).toContain('shrink-0')
       expect(screen.getByText('local').closest('[aria-hidden="true"]')).not.toBeNull()
       expect(
         screen.getByRole('button', { name: '本地' }).querySelector('span[aria-hidden="true"]')

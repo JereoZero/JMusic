@@ -278,7 +278,7 @@ export default function LyricsClassicImmersive({
         <div className="lg-glass relative flex h-10 min-w-0 items-center gap-3 rounded-full pl-4 pr-4">
           <span
             aria-hidden="true"
-            className="relative flex h-2 w-2 flex-shrink-0 items-center justify-center"
+            className="relative flex h-2 w-2 shrink-0 items-center justify-center"
           >
             <span
               className="lyrics-top-dot-pulse lg-live-dot absolute inset-[-4px] rounded-full"
@@ -295,15 +295,15 @@ export default function LyricsClassicImmersive({
           <span className="whitespace-nowrap text-[10px] font-semibold tracking-[0.26em]">
             LIQUID LYRICS
           </span>
-          <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0" />
+          <span aria-hidden="true" className="h-3.5 w-px shrink-0" />
           <span className="max-w-[28vw] truncate text-xs font-medium text-white/75">{title}</span>
         </div>
       </div>
 
       {/* 主体：左侧专辑封面舞台 + 玻璃信息卡，右侧玻璃歌词卡 */}
       <div className="relative z-10 flex h-full items-center gap-[4vw] pb-20 pl-[5vw] pr-[max(5.5vw,88px)] pt-16">
-        <div className="flex w-[34%] max-w-[460px] flex-shrink-0 flex-col items-center justify-center gap-5">
-          <div className="relative flex-shrink-0" style={{ width: coverSize, height: coverSize }}>
+        <div className="flex w-[34%] max-w-[460px] shrink-0 flex-col items-center justify-center gap-5">
+          <div className="relative shrink-0" style={{ width: coverSize, height: coverSize }}>
             {/* 封面背后的专辑色光晕 */}
             <div
               aria-hidden="true"
@@ -461,8 +461,8 @@ export default function LyricsClassicImmersive({
 
             <div className="mt-2.5 flex justify-center">
               <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.2] bg-white/[0.055] px-3 text-[11px]">
-                <span className="flex-shrink-0 tracking-[0.14em]">专辑</span>
-                <span aria-hidden="true" className="h-3 w-px flex-shrink-0" />
+                <span className="shrink-0 tracking-[0.14em]">专辑</span>
+                <span aria-hidden="true" className="h-3 w-px shrink-0" />
                 {albumRaw ? (
                   <button
                     type="button"

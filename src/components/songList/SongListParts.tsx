@@ -15,7 +15,7 @@ export function SongListSkeleton({
 }) {
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {showHeader && <div className="h-10 border-b border-[color:var(--hairline)] flex-shrink-0" />}
+      {showHeader && <div className="h-10 border-b border-[color:var(--hairline)] shrink-0" />}
       <div className="flex-1 overflow-y-auto">
         {Array.from({ length: SKELETON_ROWS }).map((_, i) => (
           <div
@@ -28,10 +28,10 @@ export function SongListSkeleton({
             }}
           >
             <div className="flex justify-center">
-              <div className="skeleton w-4 h-3 rounded flex-shrink-0" />
+              <div className="skeleton w-4 h-3 rounded shrink-0" />
             </div>
             <div className="flex items-center gap-3 min-w-0">
-              <div className="skeleton w-10 h-10 rounded-[12px] flex-shrink-0" />
+              <div className="skeleton w-10 h-10 rounded-[12px] shrink-0" />
               <div className="flex-1 min-w-0 space-y-2">
                 <div className="skeleton h-3 w-2/5 rounded" />
                 <div className="skeleton h-3 w-1/4 rounded" />

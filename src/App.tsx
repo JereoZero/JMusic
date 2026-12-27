@@ -327,7 +327,7 @@ function AppContent() {
             </div>
 
             {/* 底栏：整条铺满窗口宽度、贴底、直角（不再是悬浮圆角条） */}
-            <div className="relative z-10 flex-shrink-0">
+            <div className="relative z-10 shrink-0">
               <PlayerBar
                 onToggleLyrics={nav.handleToggleLyrics}
                 backgroundColor={playerBarBgColor}

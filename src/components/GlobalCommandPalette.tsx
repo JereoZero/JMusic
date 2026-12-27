@@ -202,7 +202,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
           active ? 'bg-white/[0.09] text-white' : 'text-zinc-300 hover:bg-white/[0.05]'
         )}
       >
-        <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-zinc-400">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-zinc-400">
           {icon}
         </span>
         <span className="min-w-0 flex-1">
@@ -235,7 +235,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
         aria-label="全局搜索"
       >
         <div className="flex items-center gap-2 border-b border-[color:var(--hairline)] px-4">
-          <Search size={17} className="text-zinc-500 flex-shrink-0" />
+          <Search size={17} className="text-zinc-500 shrink-0" />
           <input
             ref={inputRef}
             type="text"
@@ -281,7 +281,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
               <X size={14} />
             </button>
           )}
-          <kbd className="flex-shrink-0 rounded-md border border-[color:var(--hairline)] px-1.5 py-0.5 text-[10px] text-zinc-500">
+          <kbd className="shrink-0 rounded-md border border-[color:var(--hairline)] px-1.5 py-0.5 text-[10px] text-zinc-500">
             Esc
           </kbd>
         </div>
@@ -295,7 +295,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
             <button
               type="button"
               onClick={() => setPlaylistsRetryToken((n) => n + 1)}
-              className="m3-state flex-shrink-0 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-white/[0.14]"
+              className="m3-state shrink-0 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-white/[0.14]"
             >
               重试加载歌单
             </button>

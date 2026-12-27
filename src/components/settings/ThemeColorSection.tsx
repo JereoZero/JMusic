@@ -602,7 +602,7 @@ export default function ThemeColorSection() {
               aria-label="Logo 跟随主题变色"
               onClick={() => setLogoFollowTheme(!logoFollowTheme)}
               className={cn(
-                'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+                'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                 !logoFollowTheme && 'bg-[var(--surface-3)]'
               )}
               style={logoFollowTheme ? { backgroundColor: primaryColor } : undefined}
@@ -818,7 +818,7 @@ export default function ThemeColorSection() {
               <button
                 type="submit"
                 disabled={!customHexValid}
-                className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] h-9 flex-shrink-0 rounded-xl bg-white/12 px-3 text-xs font-semibold text-white hover:bg-white/20 disabled:cursor-default disabled:opacity-40"
+                className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] h-9 shrink-0 rounded-xl bg-white/12 px-3 text-xs font-semibold text-white hover:bg-white/20 disabled:cursor-default disabled:opacity-40"
               >
                 应用
               </button>

@@ -58,7 +58,7 @@ export function HiddenFeatureSwitchRow({
           onChange()
         }}
         className={cn(
-          'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed',
+          'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed',
           !checked && 'bg-[var(--surface-3)]'
         )}
         style={checked ? { backgroundColor: primaryColor } : undefined}

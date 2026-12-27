@@ -112,7 +112,7 @@ export default function LyricsNormalLayout({
         </div>
 
         {/* 左侧专辑区域 */}
-        <div className="w-[37%] min-w-[344px] flex-shrink-0 h-full flex flex-col items-center justify-center pl-10 pr-5 z-10">
+        <div className="w-[37%] min-w-[344px] shrink-0 h-full flex flex-col items-center justify-center pl-10 pr-5 z-10">
           <div className="flex flex-col items-center gap-4">
             {/* 大封面：点击切换播放 / 暂停。
                 必须是真正的 <button> 并标 data-no-drag：歌词页整页是窗口拖动区，
@@ -162,7 +162,7 @@ export default function LyricsNormalLayout({
             <div className="text-center" style={{ width: '300px' }}>
               <h2 className="text-xl font-bold text-white mb-2 truncate">{title}</h2>
               <p className="text-sm text-zinc-500 mb-1 flex items-center justify-center gap-1 min-w-0">
-                <span className="flex-shrink-0">专辑：</span>
+                <span className="shrink-0">专辑：</span>
                 {albumRaw ? (
                   <button
                     type="button"
@@ -179,7 +179,7 @@ export default function LyricsNormalLayout({
                 )}
               </p>
               <div className="text-sm text-zinc-500 flex items-start justify-center gap-1 min-w-0">
-                <span className="flex-shrink-0">歌手：</span>
+                <span className="shrink-0">歌手：</span>
                 <span className="flex flex-wrap justify-center gap-x-1 gap-y-0.5 min-w-0">
                   {artistNames.length > 0 ? (
                     artistNames.map((name, index) => (

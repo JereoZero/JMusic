@@ -130,7 +130,7 @@ export default function LyricsWildImmersive({
         </div>
 
         {/* 2. 狂野底部控制条：无外边框的斜切色块，左侧封面/切歌/播放/进度，右侧字号控件 */}
-        <footer className="lyrics-wild-dock mt-3 flex h-24 flex-shrink-0 items-stretch gap-3">
+        <footer className="lyrics-wild-dock mt-3 flex h-24 shrink-0 items-stretch gap-3">
           <div
             className="lyrics-wild-dock-main relative flex min-w-0 flex-1 items-center gap-3 pl-5 pr-9"
             style={{ backgroundColor: colord(palette.band).alpha(0.86).toRgbString() }}
@@ -155,7 +155,7 @@ export default function LyricsWildImmersive({
             />
           </div>
 
-          <div className="flex flex-shrink-0 items-center justify-end">{controls}</div>
+          <div className="flex shrink-0 items-center justify-end">{controls}</div>
         </footer>
       </div>
 

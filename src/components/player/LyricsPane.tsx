@@ -356,7 +356,7 @@ function LyricsPane({
                           <span className="lg-hero-label relative mb-3 inline-flex items-center gap-2.5 rounded-full px-3 py-1.5 text-[10px] font-black tracking-[0.24em] text-white/75">
                             <span
                               aria-hidden="true"
-                              className="h-2 w-2 flex-shrink-0 rounded-full border border-white/50"
+                              className="h-2 w-2 shrink-0 rounded-full border border-white/50"
                               style={{
                                 backgroundColor: accent,
                                 boxShadow: `0 0 12px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
@@ -411,22 +411,19 @@ function LyricsPane({
                             className="lg-glass relative mt-4 flex h-2.5 w-full max-w-[320px] items-stretch gap-1.5 rounded-full p-0.5"
                           >
                             <span
-                              className="lg-underline-seg w-14 flex-shrink-0"
+                              className="lg-underline-seg w-14 shrink-0"
                               style={{
                                 backgroundColor: accent,
                                 boxShadow: `0 0 14px ${accentGlow}`,
                               }}
                             />
-                            <span className="lg-underline-seg w-4 flex-shrink-0" />
+                            <span className="lg-underline-seg w-4 shrink-0" />
                             <span className="lg-underline-seg min-w-0 flex-1" />
                           </span>
                         </div>
                       ) : (
                         <span className="flex items-start gap-3">
-                          <span
-                            aria-hidden="true"
-                            className="lg-index-pill mt-[0.05em] flex-shrink-0"
-                          >
+                          <span aria-hidden="true" className="lg-index-pill mt-[0.05em] shrink-0">
                             {lineNo}
                           </span>
                           <span className="flex min-w-0 flex-1 flex-col items-start">

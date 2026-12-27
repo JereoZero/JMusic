@@ -125,7 +125,7 @@ function MiniSkipIcon({ direction }: { direction: 'prev' | 'next' }) {
       height={17}
       viewBox="0 0 21 17"
       fill="currentColor"
-      className="mini-control-icon relative z-[1] flex-shrink-0"
+      className="mini-control-icon relative z-[1] shrink-0"
     >
       <rect x={isPrev ? 2 : 14.6} y={1.1} width={4.4} height={14.8} rx={1.9} />
       <path
@@ -510,7 +510,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
       <div
         ref={albumFrameRef}
         className={cn(
-          'group relative aspect-square w-full flex-shrink-0 overflow-hidden',
+          'group relative aspect-square w-full shrink-0 overflow-hidden',
           MINI_ALBUM_FRAME_RADIUS_CLASS,
           'bg-[var(--surface-2)]'
         )}

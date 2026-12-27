@@ -123,7 +123,7 @@ export default function SettingsFolderSection({
             <div className="mt-4 space-y-2">
               <div className="flex items-center justify-between gap-3 text-xs text-zinc-400">
                 <span className="min-w-0 flex-1 truncate">{progressText}</span>
-                <div className="flex items-center gap-2 flex-shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   {percent > 0 && <span className="text-zinc-500 tabular-nums">{percent}%</span>}
                   <button
                     type="button"
@@ -185,7 +185,7 @@ export default function SettingsFolderSection({
                     data-library-prompt-copy={item.id}
                     className={cn(
                       buttonSecondaryClass,
-                      '!h-9 !px-3.5 flex-shrink-0',
+                      '!h-9 !px-3.5 shrink-0',
                       copied && 'text-emerald-300'
                     )}
                   >

@@ -92,7 +92,7 @@ export default function PlaylistContextMenu({
           className={ITEM_CLASS}
           onClick={() => run(() => onPlayAll(menu.playlist))}
         >
-          <Play size={15} fill="currentColor" className="text-zinc-400 flex-shrink-0" />
+          <Play size={15} fill="currentColor" className="text-zinc-400 shrink-0" />
           <span>播放整个歌单</span>
         </button>
       )}
@@ -103,7 +103,7 @@ export default function PlaylistContextMenu({
           className={ITEM_CLASS}
           onClick={() => run(() => onAddToQueue(menu.playlist))}
         >
-          <ListPlus size={15} className="text-zinc-400 flex-shrink-0" />
+          <ListPlus size={15} className="text-zinc-400 shrink-0" />
           <span>添加到播放列表</span>
         </button>
       )}
@@ -114,7 +114,7 @@ export default function PlaylistContextMenu({
         className={ITEM_CLASS}
         onClick={() => run(() => onSetCover(menu.playlist))}
       >
-        <ImageIcon size={15} className="text-zinc-400 flex-shrink-0" />
+        <ImageIcon size={15} className="text-zinc-400 shrink-0" />
         <span>切换歌单封面…</span>
       </button>
       <button
@@ -123,7 +123,7 @@ export default function PlaylistContextMenu({
         className={ITEM_CLASS}
         onClick={() => run(() => onRename(menu.playlist))}
       >
-        <Pencil size={15} className="text-zinc-400 flex-shrink-0" />
+        <Pencil size={15} className="text-zinc-400 shrink-0" />
         <span>重命名歌单</span>
       </button>
       {onDuplicate && (
@@ -133,7 +133,7 @@ export default function PlaylistContextMenu({
           className={ITEM_CLASS}
           onClick={() => run(() => onDuplicate(menu.playlist))}
         >
-          <Copy size={15} className="text-zinc-400 flex-shrink-0" />
+          <Copy size={15} className="text-zinc-400 shrink-0" />
           <span>复制歌单</span>
         </button>
       )}
@@ -148,7 +148,7 @@ export default function PlaylistContextMenu({
               className={cn(ITEM_CLASS, 'disabled:pointer-events-none disabled:opacity-35')}
               onClick={() => run(() => onMoveBefore(menu.playlist))}
             >
-              <ArrowLeft size={15} className="text-zinc-400 flex-shrink-0" />
+              <ArrowLeft size={15} className="text-zinc-400 shrink-0" />
               <span>前移一位</span>
             </button>
           )}
@@ -160,7 +160,7 @@ export default function PlaylistContextMenu({
               className={cn(ITEM_CLASS, 'disabled:pointer-events-none disabled:opacity-35')}
               onClick={() => run(() => onMoveAfter(menu.playlist))}
             >
-              <ArrowRight size={15} className="text-zinc-400 flex-shrink-0" />
+              <ArrowRight size={15} className="text-zinc-400 shrink-0" />
               <span>后移一位</span>
             </button>
           )}
@@ -173,7 +173,7 @@ export default function PlaylistContextMenu({
         className={cn(ITEM_CLASS, 'text-red-300 hover:text-red-200')}
         onClick={() => run(() => onDelete(menu.playlist))}
       >
-        <Trash2 size={15} className="flex-shrink-0" />
+        <Trash2 size={15} className="shrink-0" />
         <span>删除歌单</span>
       </button>
     </OverlayShell>

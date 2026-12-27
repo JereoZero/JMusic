@@ -59,7 +59,7 @@ function PlaybackControls({
             onCycleMode()
           }}
           className={cn(
-            'pb-btn w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0',
+            'pb-btn w-9 h-9 rounded-full flex items-center justify-center shrink-0',
             flashClass('mode')
           )}
           style={{
@@ -98,7 +98,7 @@ function PlaybackControls({
             onTogglePlay()
           }}
           className={cn(
-            'pb-btn pb-btn-play w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0',
+            'pb-btn pb-btn-play w-11 h-11 rounded-full flex items-center justify-center shrink-0',
             flashClass('play')
           )}
           style={{

@@ -24,7 +24,7 @@ export default function SettingsGuideTab({ primaryColor }: { primaryColor: strin
               {section.items.map((item) => (
                 <li key={item.title} className="flex gap-3">
                   <span
-                    className="mt-[7px] h-1.5 w-1.5 rounded-full flex-shrink-0"
+                    className="mt-[7px] h-1.5 w-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: primaryColor }}
                   />
                   <div className="min-w-0">

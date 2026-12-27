@@ -48,7 +48,7 @@ export function SongListHeader({
 }: SongListHeaderProps) {
   return (
     <div
-      className="grid items-center h-10 px-6 eyebrow border-b border-[color:var(--hairline)] select-none flex-shrink-0"
+      className="grid items-center h-10 px-6 eyebrow border-b border-[color:var(--hairline)] select-none shrink-0"
       style={{
         gridTemplateColumns: getSongListGridColumns(columnConfig),
         gap: '16px',

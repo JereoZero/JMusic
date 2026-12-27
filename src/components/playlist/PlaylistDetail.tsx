@@ -249,7 +249,7 @@ function PlaylistDetail({
     <div className="h-full flex flex-col select-none">
       {/* 顶栏：与其他详情视图一致 —— 返回 + 面包屑，右侧「正在播放」在搜索框左侧 */}
       <div
-        className="view-subheader window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0"
+        className="view-subheader window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 shrink-0"
         data-drag-region
       >
         <Tooltip label="返回歌单列表 (Esc)" side="bottom" align="left">
@@ -292,7 +292,7 @@ function PlaylistDetail({
               aria-label="在歌单内搜索歌曲"
               aria-description="支持中文、拼音全拼或首字母搜索"
               className={cn(
-                'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-hidden focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
+                'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder:text-zinc-600 border border-[color:var(--hairline)] focus:outline-hidden focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
                 searchInput ? 'pr-8' : 'pr-3'
               )}
             />
@@ -314,7 +314,7 @@ function PlaylistDetail({
 
       {/* 歌单信息头：封面与标题/操作区支持右键打开歌单菜单 */}
       <div
-        className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0"
+        className="px-6 pb-5 flex items-end gap-5 sm:gap-6 shrink-0"
         data-context-hint={onEntityContextMenu ? 'true' : undefined}
         onContextMenu={onEntityContextMenu}
       >

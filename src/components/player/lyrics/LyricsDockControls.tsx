@@ -84,7 +84,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
       glow: true,
       solidBg: true,
     },
-    dividerClass: 'h-6 w-px flex-shrink-0 bg-white/10',
+    dividerClass: 'h-6 w-px shrink-0 bg-white/10',
     dividerAfterExit: true,
   },
   windows: {
@@ -119,7 +119,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
       glow: true,
       solidBg: true,
     },
-    dividerClass: 'h-6 w-px flex-shrink-0',
+    dividerClass: 'h-6 w-px shrink-0',
     dividerAfterExit: false,
   },
   flat: {
@@ -154,7 +154,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
       glow: false,
       solidBg: true,
     },
-    dividerClass: 'mx-0.5 h-6 w-px flex-shrink-0',
+    dividerClass: 'mx-0.5 h-6 w-px shrink-0',
     dividerAfterExit: false,
   },
   wild: {
@@ -191,7 +191,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
       glow: false,
       solidBg: false,
     },
-    dividerClass: 'mx-1 h-10 w-[3px] flex-shrink-0 bg-white/20',
+    dividerClass: 'mx-1 h-10 w-[3px] shrink-0 bg-white/20',
     dividerAfterExit: false,
   },
 }
@@ -258,7 +258,7 @@ export default function LyricsDockControls({
       <Tooltip label="返回普通歌词页" side="top">
         <span
           className={cn(
-            'relative inline-flex flex-shrink-0 items-center justify-center',
+            'relative inline-flex shrink-0 items-center justify-center',
             cfg.exit.sizeClass
           )}
         >
@@ -303,7 +303,7 @@ export default function LyricsDockControls({
         </span>
       </Tooltip>
 
-      <div className="flex flex-shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         {cfg.dividerAfterExit && <span aria-hidden="true" className={cfg.dividerClass} />}
 
         <Tooltip label="上一首">

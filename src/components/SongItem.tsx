@@ -252,7 +252,7 @@ const SongItem = memo(function SongItem({
       </div>
 
       <div className="flex items-center gap-3 min-w-0">
-        <div className="dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.95] relative w-10 h-10 rounded-[12px] flex-shrink-0 overflow-hidden bg-white/5 border border-white/10 hover:border-white/25">
+        <div className="dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.95] relative w-10 h-10 rounded-[12px] shrink-0 overflow-hidden bg-white/5 border border-white/10 hover:border-white/25">
           {cover ? (
             <img
               src={coverDataUrl(cover) ?? ''}
@@ -278,15 +278,13 @@ const SongItem = memo(function SongItem({
               <HighlightText text={song.title} query={searchQuery} />
             </span>
             {!isPlayable && (
-              <span className="text-[11px] font-normal text-zinc-500 flex-shrink-0">
-                （格式不支持）
-              </span>
+              <span className="text-[11px] font-normal text-zinc-500 shrink-0">（格式不支持）</span>
             )}
           </div>
           <div className="text-[11px] text-zinc-500 mt-0.5 flex items-center gap-x-1 overflow-hidden whitespace-nowrap group-hover:text-zinc-400 transition-colors">
             {artistNames.map((name, i) => (
               <span key={name} className="inline-flex items-center gap-x-1 min-w-0">
-                {i > 0 && <span className="text-zinc-600 flex-shrink-0">、</span>}
+                {i > 0 && <span className="text-zinc-600 shrink-0">、</span>}
                 <Tooltip label={`查看歌手 ${name}`} side="top" className="contents">
                   <button
                     type="button"

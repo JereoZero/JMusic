@@ -88,4 +88,20 @@ describe('D1 视图/组件 Tailwind v3 视觉兼容契约', () => {
     }
     expect(violations).toEqual([])
   })
+
+  it('不使用 v4 已改名的旧工具别名', async () => {
+    const sources = await readD1Sources()
+    const forbidden = [
+      ['flex-shrink-0', 'v4 标准写法为 shrink-0'],
+      ['placeholder-zinc-600', 'v4 标准写法为 placeholder:text-zinc-600'],
+    ] as const
+    const violations: string[] = []
+    for (const { path, content } of sources) {
+      for (const [token, hint] of forbidden) {
+        const pattern = new RegExp(`(?<![\\w-])${token.replace('-', '\\-')}(?![\\w-])`)
+        if (pattern.test(content)) violations.push(`${path}: ${token}（${hint}）`)
+      }
+    }
+    expect(violations).toEqual([])
+  })
 })

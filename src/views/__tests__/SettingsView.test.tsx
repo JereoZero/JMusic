@@ -763,20 +763,13 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       (btn) => btn.textContent?.trim() === '清空'
     ) as HTMLElement
     // 与「导出诊断 / 复制 / 刷新」一致的横向 flex 盒模型，不收缩、不换行
-    for (const cls of [
-      'flex',
-      'items-center',
-      'gap-2',
-      'whitespace-nowrap',
-      'flex-shrink-0',
-      'h-10',
-    ]) {
+    for (const cls of ['flex', 'items-center', 'gap-2', 'whitespace-nowrap', 'shrink-0', 'h-10']) {
       expect(clearBtn).toHaveClass(cls)
     }
     const exportBtn = Array.from(logsCard.querySelectorAll('button')).find((btn) =>
       btn.textContent?.includes('导出诊断')
     ) as HTMLElement
-    expect(exportBtn).toHaveClass('flex-shrink-0')
+    expect(exportBtn).toHaveClass('shrink-0')
     expect(exportBtn).toHaveClass('whitespace-nowrap')
   })
 

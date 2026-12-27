@@ -19,7 +19,7 @@ const CoverThumb = memo(function CoverThumb({ path }: { path: string }) {
   return (
     <div
       ref={ref}
-      className="w-11 h-11 flex-shrink-0 overflow-hidden rounded-[10px] bg-[var(--surface-3)] flex items-center justify-center"
+      className="w-11 h-11 shrink-0 overflow-hidden rounded-[10px] bg-[var(--surface-3)] flex items-center justify-center"
     >
       {cover ? (
         <img
@@ -115,7 +115,7 @@ export default function PlaylistCoverPicker({
           <div className="space-y-1.5 px-3 py-1">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="flex items-center gap-3 py-1.5">
-                <div className="skeleton w-11 h-11 rounded-[10px] flex-shrink-0" />
+                <div className="skeleton w-11 h-11 rounded-[10px] shrink-0" />
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="skeleton h-3 w-1/2 rounded" />
                   <div className="skeleton h-2.5 w-1/3 rounded" />
@@ -153,14 +153,14 @@ export default function PlaylistCoverPicker({
                 </div>
                 {isCurrent ? (
                   <span
-                    className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full"
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
                     style={{ backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }}
                     aria-hidden="true"
                   >
                     <Check size={12} strokeWidth={3} />
                   </span>
                 ) : isSubmitting ? (
-                  <span className="text-[11px] text-zinc-400 flex-shrink-0">设置中…</span>
+                  <span className="text-[11px] text-zinc-400 shrink-0">设置中…</span>
                 ) : null}
               </button>
             )

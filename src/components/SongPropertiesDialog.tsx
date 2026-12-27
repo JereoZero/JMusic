@@ -42,7 +42,7 @@ function formatModified(ms: number | null): string {
 function Row({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="flex items-start justify-between gap-4 py-2 border-b border-[color:var(--hairline)] last:border-b-0">
-      <span className="text-[12px] text-zinc-500 flex-shrink-0 w-20">{label}</span>
+      <span className="text-[12px] text-zinc-500 shrink-0 w-20">{label}</span>
       <span
         className={
           mono
@@ -141,7 +141,7 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
             type="button"
             onClick={onClose}
             aria-label="关闭歌曲属性"
-            className="m3-state gravity-press-soft flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-zinc-400 hover:text-white"
+            className="m3-state gravity-press-soft flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:text-white"
           >
             <X size={16} />
           </button>

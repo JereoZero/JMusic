@@ -35,11 +35,11 @@ import { IS_PRO_EDITION } from '../../config/edition'
 const sectionTitleClass =
   'text-[16px] font-semibold text-white mb-4 flex items-center gap-2 tracking-[-0.01em]'
 const buttonSecondaryClass = cn(
-  'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex flex-shrink-0 items-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium',
+  'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex shrink-0 items-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium',
   'bg-white/[0.06] text-zinc-200 hover:text-white'
 )
 const buttonDangerClass = cn(
-  'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex flex-shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
+  'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
 )
 
 const LOG_LEVEL_FILTERS = ['all', 'info', 'debug', 'warn', 'error'] as const
@@ -225,7 +225,7 @@ export default function SettingsDebugTab({
               aria-label="开发者模式"
               onClick={() => setDeveloperMode(!developerMode)}
               className={cn(
-                'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative mt-0.5 h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+                'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                 !developerMode && 'bg-[var(--surface-3)]'
               )}
               style={developerMode ? { backgroundColor: primaryColor } : undefined}
@@ -257,7 +257,7 @@ export default function SettingsDebugTab({
                   aria-label="高级开关"
                   onClick={() => setAdvancedSwitch(!advancedSwitch)}
                   className={cn(
-                    'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+                    'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                     !advancedSwitch && 'bg-[var(--surface-3)]'
                   )}
                   style={advancedSwitch ? { backgroundColor: primaryColor } : undefined}

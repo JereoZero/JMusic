@@ -151,7 +151,7 @@ export default function LyricsFlatImmersive({
         </div>
 
         {/* 3. 底部平面控制条：去掉玻璃底框、放大播放 / 暂停与专辑，进度条只留一条线 */}
-        <footer className="lyrics-flat-dock mt-2 flex h-16 flex-shrink-0 items-center gap-3">
+        <footer className="lyrics-flat-dock mt-2 flex h-16 shrink-0 items-center gap-3">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <LyricsDockControls
               variant="flat"
@@ -168,7 +168,7 @@ export default function LyricsFlatImmersive({
             />
           </div>
 
-          <div className="flex flex-shrink-0 items-center justify-end">{controls}</div>
+          <div className="flex shrink-0 items-center justify-end">{controls}</div>
         </footer>
       </div>
 

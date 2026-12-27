@@ -21,7 +21,7 @@ export function SettingRow({ title, description, children, className }: SettingR
         <p className="text-[13px] font-medium text-white">{title}</p>
         {description && <p className="text-[11px] text-zinc-500 mt-0.5">{description}</p>}
       </div>
-      <div className="flex-shrink-0">{children}</div>
+      <div className="shrink-0">{children}</div>
     </div>
   )
 }

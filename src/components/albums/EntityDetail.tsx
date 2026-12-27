@@ -166,7 +166,7 @@ function EntityDetail({
     <div className="h-full flex flex-col select-none">
       {/* 顶栏：返回 + 面包屑。px-6 与下方信息头一致，-ml-2 让箭头视觉上贴齐内容左边缘 */}
       <div
-        className="view-subheader window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 flex-shrink-0"
+        className="view-subheader window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 shrink-0"
         data-drag-region
       >
         <Tooltip label={`返回${eyebrow}列表 (Esc)`} side="bottom" align="left">
@@ -210,7 +210,7 @@ function EntityDetail({
               aria-label={`在${eyebrow}内搜索歌曲`}
               aria-description="支持中文、拼音全拼或首字母搜索"
               className={cn(
-                'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder-zinc-600 border border-[color:var(--hairline)] focus:outline-hidden focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
+                'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder:text-zinc-600 border border-[color:var(--hairline)] focus:outline-hidden focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
                 searchInput ? 'pr-8' : 'pr-3'
               )}
             />
@@ -232,7 +232,7 @@ function EntityDetail({
 
       {/* 信息头：主封面与标题/元信息区都支持右键打开当前专辑/歌手菜单 */}
       <div
-        className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0"
+        className="px-6 pb-5 flex items-end gap-5 sm:gap-6 shrink-0"
         data-context-hint={onEntityContextMenu ? 'true' : undefined}
         onContextMenu={onEntityContextMenu}
       >

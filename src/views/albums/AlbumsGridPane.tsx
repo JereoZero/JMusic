@@ -182,7 +182,7 @@ export function AlbumsGridPane({
         />
 
         {!isArtists && albumFilterArtist && (
-          <div className="px-6 pt-2 pb-1 flex items-center flex-shrink-0">
+          <div className="px-6 pt-2 pb-1 flex items-center shrink-0">
             <span
               className="inline-flex items-center gap-0.5 h-[26px] pl-2.5 pr-1 rounded-full text-[11px] font-medium leading-none"
               style={{ backgroundColor: 'var(--primary-container)', color: primaryColor }}

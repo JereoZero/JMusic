@@ -69,7 +69,7 @@ export default function AlbumContextMenu({
         className={ITEM_CLASS}
         onClick={() => run(() => onPlayAll(menu.album))}
       >
-        <Play size={15} fill="currentColor" className="text-zinc-400 flex-shrink-0" />
+        <Play size={15} fill="currentColor" className="text-zinc-400 shrink-0" />
         <span>播放整个专辑</span>
       </button>
       <button
@@ -78,7 +78,7 @@ export default function AlbumContextMenu({
         className={ITEM_CLASS}
         onClick={() => run(() => onAddToQueue(menu.album))}
       >
-        <ListPlus size={15} className="text-zinc-400 flex-shrink-0" />
+        <ListPlus size={15} className="text-zinc-400 shrink-0" />
         <span>添加到播放列表</span>
       </button>
       <button
@@ -87,7 +87,7 @@ export default function AlbumContextMenu({
         className={ITEM_CLASS}
         onClick={(e) => run(() => onAddToPlaylist(menu.album, anchorFromElement(e.currentTarget)))}
       >
-        <Plus size={15} className="text-zinc-400 flex-shrink-0" />
+        <Plus size={15} className="text-zinc-400 shrink-0" />
         <span>加入歌单…</span>
       </button>
       <div className={SEPARATOR_CLASS} role="separator" />
@@ -97,7 +97,7 @@ export default function AlbumContextMenu({
         className={ITEM_CLASS}
         onClick={() => run(() => onHide(menu.album))}
       >
-        <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
+        <EyeOff size={15} className="text-zinc-400 shrink-0" />
         <span>隐藏该专辑的全部歌曲</span>
       </button>
     </OverlayShell>

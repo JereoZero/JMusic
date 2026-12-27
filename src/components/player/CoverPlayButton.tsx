@@ -47,7 +47,7 @@ function CoverPlayButton({
         onContextMenu={onContextMenu}
         data-context-hint={onContextMenu ? 'true' : undefined}
         className={cn(
-          'play-cover-trigger group dock-hover-scale [--dock-hover-scale:1.035] [--dock-press-scale:0.94] relative flex-shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default',
+          'play-cover-trigger group dock-hover-scale [--dock-hover-scale:1.035] [--dock-press-scale:0.94] relative shrink-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/50 disabled:cursor-default',
           shapeClassName
         )}
       >

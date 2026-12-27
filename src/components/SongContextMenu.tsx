@@ -109,7 +109,7 @@ export default function SongContextMenu() {
             className={ITEM_CLASS}
             onClick={() => run(() => void setSongsHidden(paths, false))}
           >
-            <Eye size={15} className="text-zinc-400 flex-shrink-0" />
+            <Eye size={15} className="text-zinc-400 shrink-0" />
             <span>恢复{suffix}</span>
           </button>
         </OverlayShell>
@@ -137,7 +137,7 @@ export default function SongContextMenu() {
               className={ITEM_CLASS}
               onClick={() => run(() => menu.onToggleMiniLyrics?.())}
             >
-              <MicVocal size={15} className="text-zinc-400 flex-shrink-0" />
+              <MicVocal size={15} className="text-zinc-400 shrink-0" />
               <span>{menu.miniLyricsOpen ? '关闭歌词' : '显示歌词'}</span>
             </button>
           )}
@@ -148,7 +148,7 @@ export default function SongContextMenu() {
               className={ITEM_CLASS}
               onClick={() => run(() => menu.onShowMiniQueue?.())}
             >
-              <ListMusic size={15} className="text-zinc-400 flex-shrink-0" />
+              <ListMusic size={15} className="text-zinc-400 shrink-0" />
               <span>{menu.miniQueueOpen ? '隐藏播放列表' : '显示播放列表'}</span>
             </button>
           )}
@@ -167,7 +167,7 @@ export default function SongContextMenu() {
                   openAddSongsDialog(paths, anchor)
                 }}
               >
-                <Plus size={15} className="text-zinc-400 flex-shrink-0" />
+                <Plus size={15} className="text-zinc-400 shrink-0" />
                 <span>加入歌单</span>
               </button>
             </>
@@ -179,7 +179,7 @@ export default function SongContextMenu() {
               className={ITEM_CLASS}
               onClick={() => run(() => menu.onMinimize?.())}
             >
-              <Minus size={15} className="text-zinc-400 flex-shrink-0" />
+              <Minus size={15} className="text-zinc-400 shrink-0" />
               <span>最小化</span>
             </button>
           )}
@@ -190,7 +190,7 @@ export default function SongContextMenu() {
               className={ITEM_CLASS}
               onClick={() => run(() => menu.onBackToMain?.())}
             >
-              <Maximize2 size={15} className="text-zinc-400 flex-shrink-0" />
+              <Maximize2 size={15} className="text-zinc-400 shrink-0" />
               <span>返回主界面</span>
             </button>
           )}
@@ -223,7 +223,7 @@ export default function SongContextMenu() {
                   })
                 }
               >
-                <ListStart size={15} className="text-zinc-400 flex-shrink-0" />
+                <ListStart size={15} className="text-zinc-400 shrink-0" />
                 <span>下一首播放</span>
               </button>
             )}
@@ -243,7 +243,7 @@ export default function SongContextMenu() {
                 })
               }
             >
-              <ListPlus size={15} className="text-zinc-400 flex-shrink-0" />
+              <ListPlus size={15} className="text-zinc-400 shrink-0" />
               <span>加入播放队列{suffix}</span>
             </button>
 
@@ -258,7 +258,7 @@ export default function SongContextMenu() {
                 openAddSongsDialog(paths, anchor)
               }}
             >
-              <Plus size={15} className="text-zinc-400 flex-shrink-0" />
+              <Plus size={15} className="text-zinc-400 shrink-0" />
               <span>加入歌单…{suffix}</span>
             </button>
 
@@ -275,7 +275,7 @@ export default function SongContextMenu() {
                 >
                   <Heart
                     size={15}
-                    className="text-[var(--primary-color)] flex-shrink-0"
+                    className="text-[var(--primary-color)] shrink-0"
                     fill="currentColor"
                   />
                   <span>喜欢{suffix}</span>
@@ -286,7 +286,7 @@ export default function SongContextMenu() {
                   className={ITEM_CLASS}
                   onClick={() => run(() => void setSongsLiked(paths, false))}
                 >
-                  <HeartOff size={15} className="text-zinc-400 flex-shrink-0" />
+                  <HeartOff size={15} className="text-zinc-400 shrink-0" />
                   <span>取消喜欢{suffix}</span>
                 </button>
                 <button
@@ -295,7 +295,7 @@ export default function SongContextMenu() {
                   className={ITEM_CLASS}
                   onClick={() => run(() => void setSongsHidden(paths, true))}
                 >
-                  <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
+                  <EyeOff size={15} className="text-zinc-400 shrink-0" />
                   <span>隐藏{suffix}</span>
                 </button>
                 <button
@@ -304,7 +304,7 @@ export default function SongContextMenu() {
                   className={ITEM_CLASS}
                   onClick={() => run(() => void setSongsHidden(paths, false))}
                 >
-                  <Eye size={15} className="text-zinc-400 flex-shrink-0" />
+                  <Eye size={15} className="text-zinc-400 shrink-0" />
                   <span>恢复{suffix}</span>
                 </button>
               </>
@@ -317,9 +317,9 @@ export default function SongContextMenu() {
                   onClick={() => run(() => void setSongsLiked(paths, !allLiked))}
                 >
                   {allLiked ? (
-                    <HeartOff size={15} className="text-[var(--primary-color)] flex-shrink-0" />
+                    <HeartOff size={15} className="text-[var(--primary-color)] shrink-0" />
                   ) : (
-                    <Heart size={15} className="text-zinc-400 flex-shrink-0" />
+                    <Heart size={15} className="text-zinc-400 shrink-0" />
                   )}
                   <span>{allLiked ? '取消喜欢' : '喜欢'}</span>
                 </button>
@@ -330,9 +330,9 @@ export default function SongContextMenu() {
                   onClick={() => run(() => void setSongsHidden(paths, !allHidden))}
                 >
                   {allHidden ? (
-                    <Eye size={15} className="text-zinc-400 flex-shrink-0" />
+                    <Eye size={15} className="text-zinc-400 shrink-0" />
                   ) : (
-                    <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
+                    <EyeOff size={15} className="text-zinc-400 shrink-0" />
                   )}
                   <span>{allHidden ? '恢复' : '隐藏'}</span>
                 </button>
@@ -355,7 +355,7 @@ export default function SongContextMenu() {
                     })
                   }
                 >
-                  <FolderOpen size={15} className="text-zinc-400 flex-shrink-0" />
+                  <FolderOpen size={15} className="text-zinc-400 shrink-0" />
                   <span>{revealLabel}</span>
                 </button>
                 <button
@@ -364,7 +364,7 @@ export default function SongContextMenu() {
                   className={ITEM_CLASS}
                   onClick={() => run(() => openProperties(songs[0]))}
                 >
-                  <Info size={15} className="text-zinc-400 flex-shrink-0" />
+                  <Info size={15} className="text-zinc-400 shrink-0" />
                   <span>歌曲属性</span>
                 </button>
               </>
@@ -379,7 +379,7 @@ export default function SongContextMenu() {
                   className={cn(ITEM_CLASS, 'text-red-300 hover:text-red-200')}
                   onClick={() => run(() => menu.onRemoveFromPlaylist?.(paths))}
                 >
-                  <X size={15} className="flex-shrink-0" />
+                  <X size={15} className="shrink-0" />
                   <span>从歌单移除{suffix}</span>
                 </button>
               </>

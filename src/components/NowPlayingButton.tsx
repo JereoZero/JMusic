@@ -99,7 +99,7 @@ export default function NowPlayingButton({
         <span
           aria-hidden="true"
           data-now-playing-icon="true"
-          className="relative z-10 inline-flex h-[15px] w-[15px] flex-shrink-0 items-center justify-center"
+          className="relative z-10 inline-flex h-[15px] w-[15px] shrink-0 items-center justify-center"
         >
           {isPlaying && !disabled ? (
             <span className="flex h-3 items-end gap-[2px]">

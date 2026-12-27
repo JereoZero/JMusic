@@ -141,7 +141,7 @@ export default function SettingsMaintenanceCard({
                     onClick={closeBackupPreview}
                     disabled={backupBusy}
                     aria-label="取消恢复"
-                    className="hit-expand [--hit-expand:4px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] w-7 h-7 rounded-full flex items-center justify-center text-zinc-500 hover:text-white bg-white/[0.06] flex-shrink-0"
+                    className="hit-expand [--hit-expand:4px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] w-7 h-7 rounded-full flex items-center justify-center text-zinc-500 hover:text-white bg-white/[0.06] shrink-0"
                   >
                     <X size={14} />
                   </button>
@@ -154,7 +154,7 @@ export default function SettingsMaintenanceCard({
                       type="button"
                       onClick={() => void handlePickRestorePrimary()}
                       disabled={backupBusy}
-                      className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] px-2.5 h-7 rounded-full text-[11px] bg-white/[0.06] text-zinc-300 hover:text-white flex-shrink-0"
+                      className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] px-2.5 h-7 rounded-full text-[11px] bg-white/[0.06] text-zinc-300 hover:text-white shrink-0"
                     >
                       <Folder size={12} className="inline mr-1 -mt-0.5" />
                       手动选择
@@ -195,7 +195,7 @@ export default function SettingsMaintenanceCard({
                             type="button"
                             onClick={() => void handlePickRestoreSecondary(index)}
                             disabled={backupBusy}
-                            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] px-2.5 h-7 rounded-full text-[11px] bg-white/[0.06] text-zinc-300 hover:text-white flex-shrink-0"
+                            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] px-2.5 h-7 rounded-full text-[11px] bg-white/[0.06] text-zinc-300 hover:text-white shrink-0"
                           >
                             选择新位置
                           </button>
@@ -222,10 +222,7 @@ export default function SettingsMaintenanceCard({
                     type="button"
                     onClick={() => void handleConfirmRestore()}
                     disabled={backupBusy || !restorePrimary.trim()}
-                    className={cn(
-                      buttonPrimaryClass,
-                      '!px-3 !py-1.5 flex-shrink-0 disabled:opacity-40'
-                    )}
+                    className={cn(buttonPrimaryClass, '!px-3 !py-1.5 shrink-0 disabled:opacity-40')}
                     style={{
                       backgroundColor: primaryColor,
                       color: getOnPrimary(primaryColor),

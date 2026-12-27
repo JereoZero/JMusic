@@ -65,7 +65,7 @@ function ViewHeader({
 
   return (
     <div
-      className="view-header window-controls-safe px-6 h-[72px] flex items-center justify-between gap-4 hairline-b flex-shrink-0"
+      className="view-header window-controls-safe px-6 h-[72px] flex items-center justify-between gap-4 hairline-b shrink-0"
       data-drag-region
     >
       <div className="view-header-left flex items-center gap-4 min-w-0 flex-1">
@@ -86,14 +86,14 @@ function ViewHeader({
         </div>
         {leadingActions && (
           <div
-            className="flex items-center gap-2 flex-shrink-0"
+            className="flex items-center gap-2 shrink-0"
             data-testid="view-header-leading-actions"
           >
             {leadingActions}
           </div>
         )}
       </div>
-      <div className="view-header-right flex items-center gap-2 flex-shrink-0">
+      <div className="view-header-right flex items-center gap-2 shrink-0">
         {actions}
         {onLocateCurrent && <NowPlayingButton onClick={onLocateCurrent} />}
         {onRefresh && (
@@ -126,7 +126,7 @@ function ViewHeader({
             className={cn(
               'pl-10 h-10 rounded-full text-[13px] w-64',
               searchValue ? 'pr-9' : 'pr-4',
-              'bg-[var(--surface-2)] text-white placeholder-zinc-600',
+              'bg-[var(--surface-2)] text-white placeholder:text-zinc-600',
               'border border-[color:var(--hairline)]',
               'focus:outline-hidden focus:bg-[var(--surface-3)]',
               'transition-[border-color,box-shadow] duration-200'

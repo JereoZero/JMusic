@@ -9,7 +9,7 @@ import { useSongCover } from '../../hooks/useSongCover'
 import type { PlaylistSummary } from '../../types'
 
 export const PLAYLIST_INPUT_CLASS =
-  'w-full h-10 px-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder-zinc-600 focus:outline-hidden focus:border-[var(--primary-color)] transition-colors'
+  'w-full h-10 px-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder:text-zinc-600 focus:outline-hidden focus:border-[var(--primary-color)] transition-colors'
 
 const ROW_CLASS = 'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[12px] text-left'
 
@@ -17,7 +17,7 @@ const ROW_CLASS = 'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[12
 function PlaylistRowCover({ coverPath }: { coverPath: string | null }) {
   const { cover } = useSongCover(coverPath ?? '', 'small')
   return (
-    <div className="w-9 h-9 rounded-[8px] flex-shrink-0 overflow-hidden bg-[var(--surface-3)] flex items-center justify-center">
+    <div className="w-9 h-9 rounded-[8px] shrink-0 overflow-hidden bg-[var(--surface-3)] flex items-center justify-center">
       {cover ? (
         <img
           src={coverDataUrl(cover) ?? ''}
@@ -258,14 +258,14 @@ export default function AddToPlaylistPanel({
           disabled={submitting}
           className={ROW_CLASS}
         >
-          <div className="w-9 h-9 rounded-[8px] flex-shrink-0 flex items-center justify-center bg-[var(--surface-3)]">
+          <div className="w-9 h-9 rounded-[8px] shrink-0 flex items-center justify-center bg-[var(--surface-3)]">
             <Heart size={16} fill="currentColor" style={{ color: primaryColor }} />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-[13px] font-medium text-white truncate">我喜欢</p>
             <p className="text-[11px] text-zinc-500 tabular-nums">{likedPaths.size} 首</p>
           </div>
-          <Plus size={15} className="text-zinc-500 flex-shrink-0" />
+          <Plus size={15} className="text-zinc-500 shrink-0" />
         </button>
         <div className="my-1 h-px bg-[color:var(--hairline)]" role="separator" />
         {playlists.map((playlist) => (
@@ -281,7 +281,7 @@ export default function AddToPlaylistPanel({
               <p className="text-[13px] font-medium text-white truncate">{playlist.name}</p>
               <p className="text-[11px] text-zinc-500 tabular-nums">{playlist.song_count} 首</p>
             </div>
-            <Plus size={15} className="text-zinc-500 flex-shrink-0" />
+            <Plus size={15} className="text-zinc-500 shrink-0" />
           </button>
         ))}
         {playlists.length === 0 && (

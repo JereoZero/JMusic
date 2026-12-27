@@ -212,7 +212,7 @@ export default function BackgroundSettingsCard() {
                 aria-label="液态玻璃质感"
                 onClick={() => setGlass(!glass)}
                 className={cn(
-                  'relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                   !glass && 'bg-[var(--surface-3)]'
                 )}
                 style={glass ? { backgroundColor: primaryColor } : undefined}

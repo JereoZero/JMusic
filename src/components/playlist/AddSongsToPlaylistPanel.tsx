@@ -118,7 +118,7 @@ export default function AddSongsToPlaylistPanel({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="搜索歌曲、歌手、专辑..."
           aria-label="搜索歌曲"
-          className="w-full h-10 pl-10 pr-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder-zinc-600 focus:outline-hidden focus:border-[var(--primary-color)] transition-colors"
+          className="w-full h-10 pl-10 pr-4 rounded-full bg-[var(--surface-3)] border border-[color:var(--hairline)] text-[13px] text-white placeholder:text-zinc-600 focus:outline-hidden focus:border-[var(--primary-color)] transition-colors"
         />
       </div>
 
@@ -162,7 +162,7 @@ export default function AddSongsToPlaylistPanel({
                 type="checkbox"
                 checked={selected.has(song.path)}
                 onChange={() => toggle(song.path)}
-                className="w-4 h-4 flex-shrink-0 accent-[var(--primary-color)]"
+                className="w-4 h-4 shrink-0 accent-[var(--primary-color)]"
               />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] text-white truncate">{song.title}</p>
@@ -170,7 +170,7 @@ export default function AddSongsToPlaylistPanel({
                   {song.artist} · {song.album}
                 </p>
               </div>
-              <span className="text-[11px] text-zinc-600 tabular-nums flex-shrink-0">
+              <span className="text-[11px] text-zinc-600 tabular-nums shrink-0">
                 {formatDuration(song.duration)}
               </span>
             </label>

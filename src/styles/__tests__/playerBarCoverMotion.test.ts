@@ -45,7 +45,7 @@ describe('封面悬停缩放清晰度与稳定性', () => {
     expect(dock).toContain('pressScale: 0.95')
     expect(dock).toContain('crisp-cover-scale')
     expect(dock).not.toContain('dock-hover-scale [--dock-hover-scale:1.05]')
-    expect(dock).toContain('relative inline-flex flex-shrink-0 items-center justify-center')
+    expect(dock).toContain('relative inline-flex shrink-0 items-center justify-center')
   })
 
   it('左下歌曲信息按钮文字固定，背景层按全局 Dock 节奏独立缩放', async () => {

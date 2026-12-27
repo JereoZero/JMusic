@@ -77,7 +77,7 @@ export function SongListToolbar({
     <div
       role="toolbar"
       aria-label="批量操作"
-      className="grid items-center mx-2 my-1.5 px-4 py-1.5 rounded-[20px] flex-shrink-0 animate-card-in"
+      className="grid items-center mx-2 my-1.5 px-4 py-1.5 rounded-[20px] shrink-0 animate-card-in"
       style={{
         backgroundColor: 'var(--primary-container)',
         gridTemplateColumns: getSongListGridColumns(columnConfig),

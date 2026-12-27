@@ -73,7 +73,7 @@ export default function ArtistContextMenu({
           className={ITEM_CLASS}
           onClick={() => run(() => onPlayAll(menu.artist))}
         >
-          <Play size={15} fill="currentColor" className="text-zinc-400 flex-shrink-0" />
+          <Play size={15} fill="currentColor" className="text-zinc-400 shrink-0" />
           <span>播放该歌手全部歌曲</span>
         </button>
       )}
@@ -84,7 +84,7 @@ export default function ArtistContextMenu({
           className={ITEM_CLASS}
           onClick={() => run(() => onAddToQueue(menu.artist))}
         >
-          <ListPlus size={15} className="text-zinc-400 flex-shrink-0" />
+          <ListPlus size={15} className="text-zinc-400 shrink-0" />
           <span>添加到播放列表</span>
         </button>
       )}
@@ -97,7 +97,7 @@ export default function ArtistContextMenu({
             run(() => onAddToPlaylist(menu.artist, anchorFromElement(e.currentTarget)))
           }
         >
-          <Plus size={15} className="text-zinc-400 flex-shrink-0" />
+          <Plus size={15} className="text-zinc-400 shrink-0" />
           <span>加入歌单…</span>
         </button>
       )}
@@ -108,7 +108,7 @@ export default function ArtistContextMenu({
         className={ITEM_CLASS}
         onClick={() => run(() => onChooseCover(menu.artist))}
       >
-        <ImageIcon size={15} className="text-zinc-400 flex-shrink-0" />
+        <ImageIcon size={15} className="text-zinc-400 shrink-0" />
         <span>更换歌手头像封面…</span>
       </button>
       {onHide && (
@@ -120,7 +120,7 @@ export default function ArtistContextMenu({
             className={ITEM_CLASS}
             onClick={() => run(() => onHide(menu.artist))}
           >
-            <EyeOff size={15} className="text-zinc-400 flex-shrink-0" />
+            <EyeOff size={15} className="text-zinc-400 shrink-0" />
             <span>隐藏该歌手的全部歌曲</span>
           </button>
         </>

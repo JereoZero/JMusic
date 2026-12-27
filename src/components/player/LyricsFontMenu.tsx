@@ -153,7 +153,7 @@ export default function LyricsFontMenu({
       )}
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold">歌词字号</span>
-        <div className="flex flex-shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <span className="w-7 text-right text-[11px] text-white/60 tabular-nums">
             {lyricFontSize}px
           </span>
@@ -172,7 +172,7 @@ export default function LyricsFontMenu({
             type="button"
             onClick={() => onChangeFontSize(lyricFontSize - 2)}
             disabled={lyricFontSize <= MIN_LYRIC_FONT_SIZE}
-            className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
             aria-label="减小歌词字号"
           >
             <Minus size={13} />
@@ -195,7 +195,7 @@ export default function LyricsFontMenu({
             type="button"
             onClick={() => onChangeFontSize(lyricFontSize + 2)}
             disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
-            className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
             aria-label="增大歌词字号"
           >
             <Plus size={13} />
@@ -228,7 +228,7 @@ export default function LyricsFontMenu({
           onClick={() => changeLyricOffsetMs(songPath, 0)}
           disabled={lyricOffsetMs === 0}
           aria-label="归零"
-          className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft h-7 flex-shrink-0 rounded-full bg-white/[0.10] px-2 text-[10.5px] hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+          className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft h-7 shrink-0 rounded-full bg-white/[0.10] px-2 text-[10.5px] hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
         >
           归零
         </button>

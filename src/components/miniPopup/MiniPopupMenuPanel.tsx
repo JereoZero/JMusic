@@ -27,7 +27,7 @@ export function MiniPopupMenuPanel({
         className={MENU_ITEM_CLASS}
         onClick={() => onAction({ type: 'toggle-lyrics' })}
       >
-        <MicVocal size={15} className="text-zinc-400 flex-shrink-0" />
+        <MicVocal size={15} className="text-zinc-400 shrink-0" />
         <span>{payload.lyricsOpen ? t('关闭歌词') : t('显示歌词')}</span>
       </button>
       <button
@@ -36,7 +36,7 @@ export function MiniPopupMenuPanel({
         className={MENU_ITEM_CLASS}
         onClick={() => onAction({ type: 'toggle-queue' })}
       >
-        <ListMusic size={15} className="text-zinc-400 flex-shrink-0" />
+        <ListMusic size={15} className="text-zinc-400 shrink-0" />
         <span>{payload.queueOpen ? t('隐藏播放列表') : t('显示播放列表')}</span>
       </button>
 
@@ -46,7 +46,7 @@ export function MiniPopupMenuPanel({
 
       {song && (
         <button type="button" role="menuitem" className={MENU_ITEM_CLASS} onClick={onOpenPlaylist}>
-          <Plus size={15} className="text-zinc-400 flex-shrink-0" />
+          <Plus size={15} className="text-zinc-400 shrink-0" />
           <span>{t('加入歌单…')}</span>
         </button>
       )}
@@ -57,7 +57,7 @@ export function MiniPopupMenuPanel({
           className={MENU_ITEM_CLASS}
           onClick={() => onAction({ type: 'minimize' })}
         >
-          <Minus size={15} className="text-zinc-400 flex-shrink-0" />
+          <Minus size={15} className="text-zinc-400 shrink-0" />
           <span>{t('最小化')}</span>
         </button>
       )}
@@ -68,7 +68,7 @@ export function MiniPopupMenuPanel({
           className={MENU_ITEM_CLASS}
           onClick={() => onAction({ type: 'back-to-main' })}
         >
-          <Maximize2 size={15} className="text-zinc-400 flex-shrink-0" />
+          <Maximize2 size={15} className="text-zinc-400 shrink-0" />
           <span>{t('返回主界面')}</span>
         </button>
       )}

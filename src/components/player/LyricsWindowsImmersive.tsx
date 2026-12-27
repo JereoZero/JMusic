@@ -270,13 +270,13 @@ export default function LyricsWindowsImmersive({
         {/* 2. 样式3（Windows 适配版）的液态玻璃顶栏；样式2（flat-fx）已用右上角悬浮控件替代 */}
         {!isFx && (
           <header
-            className="lyrics-windows-header lg-glass relative flex h-11 flex-shrink-0 items-center justify-between gap-4 rounded-[22px] px-4"
+            className="lyrics-windows-header lg-glass relative flex h-11 shrink-0 items-center justify-between gap-4 rounded-[22px] px-4"
             style={{ borderColor: isFx ? accentBorder : undefined }}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <span
                 aria-hidden="true"
-                className="lg-live-dot h-2.5 w-2.5 flex-shrink-0 rounded-full border border-white/50"
+                className="lg-live-dot h-2.5 w-2.5 shrink-0 rounded-full border border-white/50"
                 style={{
                   backgroundColor: accent,
                   boxShadow: `0 0 12px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
@@ -285,10 +285,10 @@ export default function LyricsWindowsImmersive({
               <span className="whitespace-nowrap text-[11px] font-black tracking-[0.14em]">
                 沉浸歌词
               </span>
-              <span aria-hidden="true" className="h-3.5 w-px flex-shrink-0" />
+              <span aria-hidden="true" className="h-3.5 w-px shrink-0" />
               <span className="truncate text-xs">{title}</span>
             </div>
-            <div className="flex flex-shrink-0 items-center gap-2.5">
+            <div className="flex shrink-0 items-center gap-2.5">
               {styleSwitcher}
               <Tooltip label="退出全屏歌词 (Esc)" side="bottom" align="right">
                 <button
@@ -317,7 +317,7 @@ export default function LyricsWindowsImmersive({
           )}
         >
           <div className="flex min-h-0 flex-col items-center justify-center gap-3">
-            <div className="relative flex-shrink-0" style={{ width: coverSize, height: coverSize }}>
+            <div className="relative shrink-0" style={{ width: coverSize, height: coverSize }}>
               {/* 折射光环：特效版是旋转棱镜环 + 柔环，Win 版保留柔和玻璃光晕环 */}
               <div aria-hidden="true" className="lg-orbit-soft" />
               <div
@@ -419,7 +419,7 @@ export default function LyricsWindowsImmersive({
               >
                 <span
                   aria-hidden="true"
-                  className="h-2 w-2 flex-shrink-0 rounded-full border border-white/50"
+                  className="h-2 w-2 shrink-0 rounded-full border border-white/50"
                   style={{
                     backgroundColor: accent,
                     boxShadow: `0 0 10px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
@@ -469,8 +469,8 @@ export default function LyricsWindowsImmersive({
 
               <div className="mt-2 flex min-w-0 items-center gap-2">
                 <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.18] bg-white/[0.035] px-3 text-[11px]">
-                  <span className="flex-shrink-0 tracking-[0.14em]">专辑</span>
-                  <span aria-hidden="true" className="h-3 w-px flex-shrink-0" />
+                  <span className="shrink-0 tracking-[0.14em]">专辑</span>
+                  <span aria-hidden="true" className="h-3 w-px shrink-0" />
                   {albumRaw ? (
                     <button
                       type="button"
@@ -526,7 +526,7 @@ export default function LyricsWindowsImmersive({
         </div>
 
         {/* 4. 底部：液态玻璃胶囊播放条 + 右侧玻璃字号控制 */}
-        <footer className="mt-3 flex h-14 flex-shrink-0 items-center gap-3">
+        <footer className="mt-3 flex h-14 shrink-0 items-center gap-3">
           <div
             className="lyrics-flat-dock lg-glass relative flex h-full min-w-0 flex-1 items-center gap-3 rounded-full pl-3 pr-5"
             style={{ backgroundColor: dockGlass }}
@@ -548,7 +548,7 @@ export default function LyricsWindowsImmersive({
             />
           </div>
 
-          <div className="flex flex-shrink-0 items-center justify-end">{controls}</div>
+          <div className="flex shrink-0 items-center justify-end">{controls}</div>
         </footer>
       </div>
 

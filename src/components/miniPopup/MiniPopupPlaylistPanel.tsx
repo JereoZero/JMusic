@@ -60,7 +60,7 @@ export function MiniPopupPlaylistPanel({
           type="button"
           onClick={onClose}
           aria-label={t('关闭')}
-          className="m3-state p-1 rounded-full text-zinc-500 hover:text-white flex-shrink-0"
+          className="m3-state p-1 rounded-full text-zinc-500 hover:text-white shrink-0"
         >
           <X size={14} />
         </button>
@@ -115,14 +115,14 @@ export function MiniPopupPlaylistPanel({
               onClick={onAddLiked}
               className={ROW_CLASS}
             >
-              <div className="w-9 h-9 rounded-[8px] flex-shrink-0 flex items-center justify-center bg-[var(--surface-3)]">
+              <div className="w-9 h-9 rounded-[8px] shrink-0 flex items-center justify-center bg-[var(--surface-3)]">
                 <Heart size={16} fill="currentColor" style={{ color: PRIMARY_COLOR_CSS_VAR }} />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-medium text-white truncate">{t('我喜欢')}</p>
                 <p className="text-[11px] text-zinc-500 tabular-nums">{countLabel(likedCount)}</p>
               </div>
-              <Plus size={15} className="text-zinc-500 flex-shrink-0" />
+              <Plus size={15} className="text-zinc-500 shrink-0" />
             </button>
 
             <div className="my-1 h-px bg-[color:var(--hairline)]" role="separator" />
@@ -152,7 +152,7 @@ export function MiniPopupPlaylistPanel({
                       {countLabel(playlist.song_count)}
                     </p>
                   </div>
-                  <Plus size={15} className="text-zinc-500 flex-shrink-0" />
+                  <Plus size={15} className="text-zinc-500 shrink-0" />
                 </button>
               ))}
             {!loading && !loadError && playlists.length === 0 && (

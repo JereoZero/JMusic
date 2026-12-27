@@ -170,18 +170,18 @@ export default function MiniQueuePanel({
     <div
       data-no-drag
       data-mini-queue-panel
-      className="theme-overlay relative flex w-full flex-shrink-0 flex-col overflow-hidden rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-1)] shadow-[0_18px_40px_-20px_rgba(0,0,0,0.9)]"
+      className="theme-overlay relative flex w-full shrink-0 flex-col overflow-hidden rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-1)] shadow-[0_18px_40px_-20px_rgba(0,0,0,0.9)]"
       style={{
         height: MINI_QUEUE_PANEL_HEIGHT,
         marginTop: MINI_QUEUE_GAP,
         textShadow: '0 1px 2px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35)',
       }}
     >
-      <div className="flex h-9 flex-shrink-0 items-center justify-between gap-2 px-3">
+      <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-3">
         <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-white/85">
-          <ListMusic size={11} className="flex-shrink-0 text-white/60" />
+          <ListMusic size={11} className="shrink-0 text-white/60" />
           <span className="truncate">正在播放列表</span>
-          <span className="flex-shrink-0 text-[10px] font-medium tabular-nums text-white/58">
+          <span className="shrink-0 text-[10px] font-medium tabular-nums text-white/58">
             {queue.length} 首
           </span>
         </div>
@@ -191,7 +191,7 @@ export default function MiniQueuePanel({
             data-no-drag
             onClick={() => useMiniQueueStore.getState().setOpen(false)}
             aria-label="隐藏正在播放列表"
-            className="hit-expand [--hit-expand:4px] flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-white/65 transition-[color,background-color,scale] duration-150 hover:bg-white/15 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 active:scale-[0.88]"
+            className="hit-expand [--hit-expand:4px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/65 transition-[color,background-color,scale] duration-150 hover:bg-white/15 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 active:scale-[0.88]"
           >
             <X size={10} />
           </button>
@@ -234,7 +234,7 @@ export default function MiniQueuePanel({
                 }
               >
                 <span
-                  className="flex h-4 flex-shrink-0 items-center justify-center text-[10px] font-semibold tabular-nums text-white/58"
+                  className="flex h-4 shrink-0 items-center justify-center text-[10px] font-semibold tabular-nums text-white/58"
                   style={{ width: indexColumnWidth }}
                 >
                   {active ? (
@@ -256,9 +256,7 @@ export default function MiniQueuePanel({
                     {song.artist || '未知歌手'}
                   </span>
                 </span>
-                {active && (
-                  <span className="flex-shrink-0 text-[9px] font-bold text-white">播放中</span>
-                )}
+                {active && <span className="shrink-0 text-[9px] font-bold text-white">播放中</span>}
               </button>
             )
           })

@@ -114,7 +114,7 @@ const NavItem = memo(function NavItem({
     >
       <span
         className={cn(
-          'sidebar-nav-icon relative flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full',
+          'sidebar-nav-icon relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
           // 激活项整块保持主题色（与按钮底色一致），不再在图标后面垫一层深色圆底
           active ? 'bg-transparent' : 'text-zinc-500 group-hover:text-zinc-200'
         )}
@@ -243,13 +243,13 @@ const Sidebar = memo(function Sidebar({
   // Logo 用固定 48px 盒子 + transform scale 缩到 40px（圆角随 transform 等比缩小），
   // 收起 / 展开只走合成层，不再逐帧变更宽高触发排版。
   const logoIconClass = cn(
-    'h-12 w-12 flex-shrink-0 rounded-[14px] object-contain transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+    'h-12 w-12 shrink-0 rounded-[14px] object-contain transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
     collapsed ? 'scale-[0.8333]' : 'scale-100'
   )
   const logoNode = (
     // 固定 48px 锚点：收起时 Logo 在锚点中心缩小，不再跟随按钮宽度 / 居中方式切换而左右晃动；
     // 悬停时用带轻微回弹的缓动放大整块 Logo（与左下角封面悬停反馈同一观感）。
-    <span className="dock-hover-group-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.98] relative flex h-12 w-12 flex-shrink-0 items-center justify-center">
+    <span className="dock-hover-group-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.98] relative flex h-12 w-12 shrink-0 items-center justify-center">
       <img
         src={logoSrc}
         alt="Jlocal"
@@ -306,7 +306,7 @@ const Sidebar = memo(function Sidebar({
             aria-hidden="true"
             data-mac-traffic-zone
             className={cn(
-              'relative -mx-3 -mt-3 flex-shrink-0 overflow-hidden transition-[height,margin-bottom] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+              'relative -mx-3 -mt-3 shrink-0 overflow-hidden transition-[height,margin-bottom] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
               // 收起态：交通灯胶囊高 32px，Logo 顶部留 14px（与 68px 窄栏左右 14px 留白一致）
               // → 胶囊下边线到 Logo 顶 = 14px；mb 0.5(2px) + Logo 盒子内 4px 居中缩进 = 6px
               collapsed ? 'mb-0.5 h-10' : 'mb-0 h-0'
@@ -317,7 +317,7 @@ const Sidebar = memo(function Sidebar({
             点在 Logo 本体上进入 / 退出 mini 模式；收起后只保留 Logo 图标 */}
         <div
           className={cn(
-            'sidebar-logo-row relative mb-4 flex flex-shrink-0 items-center overflow-visible px-2 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            'sidebar-logo-row relative mb-4 flex shrink-0 items-center overflow-visible px-2 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
             isMacOS ? (macCollapsed ? 'py-0' : 'pt-12 pb-2') : 'py-3'
           )}
           data-drag-region
@@ -328,7 +328,7 @@ const Sidebar = memo(function Sidebar({
                 type="button"
                 onClick={onLogoClick}
                 className={cn(
-                  'group/logo m3-state gravity-press-soft relative flex flex-shrink-0 items-center rounded-[16px] p-0 text-left transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  'group/logo m3-state gravity-press-soft relative flex shrink-0 items-center rounded-[16px] p-0 text-left transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
                   // 展开态 hover 胶囊宽 108px：侧栏 148px 内左右各留 20px，与 Logo 左缘留白对称；
                   // 文字区可用宽度 52px，小写 local 缩小到 14px 使上缘与大写 J 对齐并保证右缘不贴边
                   collapsed ? 'w-12' : 'w-[108px]'

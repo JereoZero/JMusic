@@ -106,7 +106,7 @@ export default function PlayerBar({
   return (
     /* 底栏：整条铺满窗口宽度、贴底、直角 —— 用一条上边线与内容区分隔，
        不做悬浮圆角容器（那样会和左边栏显得割裂） */
-    <div className="flex-shrink-0">
+    <div className="shrink-0">
       <div
         data-player-bar
         className={cn(
@@ -133,8 +133,8 @@ export default function PlayerBar({
           data-context-hint
           onContextMenu={handleLeftContextMenu}
         >
-          <Tooltip label="打开歌词" align="left" className="flex-shrink-0">
-            <span className="pb-cover-frame flex h-12 w-12 flex-shrink-0 items-center justify-center">
+          <Tooltip label="打开歌词" align="left" className="shrink-0">
+            <span className="pb-cover-frame flex h-12 w-12 shrink-0 items-center justify-center">
               <button
                 ref={coverScaleRef}
                 type="button"

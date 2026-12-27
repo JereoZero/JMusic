@@ -476,7 +476,7 @@ export default function EntityRail<T>({
   return (
     <nav
       aria-label={ariaLabel}
-      className="entity-rail h-full min-h-0 w-[184px] flex-shrink-0 border-r border-[color:var(--hairline)] bg-black/[0.12]"
+      className="entity-rail h-full min-h-0 w-[184px] shrink-0 border-r border-[color:var(--hairline)] bg-black/[0.12]"
     >
       <div
         ref={scrollRef}
@@ -564,11 +564,11 @@ export default function EntityRail<T>({
                       data-rail-cover
                       data-rail-size={active ? 'active' : 'idle'}
                       className={cn(
-                        'entity-rail-cover relative flex flex-shrink-0 items-center justify-center',
+                        'entity-rail-cover relative flex shrink-0 items-center justify-center',
                         active ? 'h-[68px] w-[68px]' : 'h-[52px] w-[52px]'
                       )}
                     >
-                      <span className="entity-rail-cover-visual relative flex flex-shrink-0 items-center justify-center">
+                      <span className="entity-rail-cover-visual relative flex shrink-0 items-center justify-center">
                         {renderCover(item, active)}
                         {isPlaying && (
                           <span
