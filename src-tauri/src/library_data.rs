@@ -433,6 +433,9 @@ struct CoverSyncEntry {
 struct CoverSyncState {
     #[serde(default)]
     entries: HashMap<String, CoverSyncEntry>,
+    /// 歌手头像旧缓存是否已完成向资料目录的首次迁移（独立于目录是否存在）
+    #[serde(default)]
+    avatars_migrated: bool,
 }
 
 fn cover_sync_state_path(primary: &Path) -> PathBuf {
@@ -635,7 +638,6 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
         return LibraryDataSyncSummary::default();
     }
     set_active_primary_root(&root);
-    let avatars_dir_existed = artist_avatars_dir(&root).is_dir();
 
     if let Err(e) = tokio::task::spawn_blocking({
         let root = root.clone();
@@ -662,6 +664,7 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
         let secondary =
             crate::path_validator::get_secondary_targets(&root_for_sync.to_string_lossy());
         let lyrics_copied = sync_lyrics_files(&root_for_sync, &lyric_paths, &secondary);
+        let state_path = cover_sync_state_path(&root_for_sync);
         let cover_outcome = match crate::cover_store::cache_dir() {
             Ok(cache_dir) => sync_album_covers(&root_for_sync, &cover_pairs, &cache_dir),
             Err(e) => {
@@ -669,9 +672,17 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
                 CoverSyncOutcome::default()
             }
         };
-        let avatars_synced =
-            crate::artist_avatar::sync_avatars_with_library(&root_for_sync, !avatars_dir_existed);
-        (lyrics_copied, cover_outcome, avatars_synced)
+        // 头像迁移只看持久化标记，不再用「资料目录是否已存在」判断：
+        // 预先创建的空目录也能迁移旧缓存；迁移完成后外部删除头像不会被缓存复活。
+        let migrate_avatars = !load_cover_sync_state(&state_path).avatars_migrated;
+        let avatar_outcome =
+            crate::artist_avatar::sync_avatars_with_library(&root_for_sync, migrate_avatars);
+        if migrate_avatars && avatar_outcome.migration_completed {
+            let mut state = load_cover_sync_state(&state_path);
+            state.avatars_migrated = true;
+            save_cover_sync_state(&state_path, &state);
+        }
+        (lyrics_copied, cover_outcome, avatar_outcome.synced)
     })
     .await;
 
@@ -972,6 +983,21 @@ mod tests {
         assert_eq!(third.exported, 0);
         assert!(third.updated_tokens.is_empty());
         assert!(!durable.exists());
+    }
+
+    #[test]
+    fn cover_sync_state_avatar_migration_flag_defaults_and_roundtrips() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let state_path = tmp.path().join(COVER_SYNC_STATE_FILE);
+
+        // 旧版本状态文件没有 avatars_migrated 字段：按未迁移处理
+        fs::write(&state_path, r#"{"entries":{}}"#).unwrap();
+        assert!(!load_cover_sync_state(&state_path).avatars_migrated);
+
+        let mut state = load_cover_sync_state(&state_path);
+        state.avatars_migrated = true;
+        save_cover_sync_state(&state_path, &state);
+        assert!(load_cover_sync_state(&state_path).avatars_migrated);
     }
 
     #[test]

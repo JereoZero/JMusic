@@ -362,45 +362,96 @@ fn enforce_avatar_cache_budget_in_dir(
 /// - 应用缓存已有但资料目录缺失 → 复制到资料目录（保留用户此前已缓存的头像）；
 /// - 资料目录已有但缓存缺失/内容不同 → 以资料目录为准刷新缓存；
 /// - 非法 JPEG / 非本程序命名文件不处理、不删除。
-pub(crate) fn sync_avatars_with_library(primary: &Path, migrate_cache_to_durable: bool) -> usize {
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct AvatarSyncOutcome {
+    pub(crate) synced: usize,
+    /// 首次迁移是否已完成（无旧缓存 / 已有资料目录有效头像也算完成，可落标记避免重复判断）
+    pub(crate) migration_completed: bool,
+}
+
+pub(crate) fn sync_avatars_with_library(
+    primary: &Path,
+    migrate_cache_to_durable: bool,
+) -> AvatarSyncOutcome {
     let durable_dir = crate::library_data::artist_avatars_dir(primary);
     let Ok(cache_dir) = artist_avatar_cache_dir() else {
-        return 0;
+        return AvatarSyncOutcome::default();
     };
-    if let Err(e) = fs::create_dir_all(&durable_dir) {
+    sync_avatars_in_dirs(&durable_dir, &cache_dir, migrate_cache_to_durable)
+}
+
+fn dir_has_valid_avatar(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !is_avatar_cache_filename(&name) {
+            continue;
+        }
+        if read_valid_avatar_bytes_readonly(&entry.path()).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+fn sync_avatars_in_dirs(
+    durable_dir: &Path,
+    cache_dir: &Path,
+    migrate_cache_to_durable: bool,
+) -> AvatarSyncOutcome {
+    let mut outcome = AvatarSyncOutcome {
+        synced: 0,
+        migration_completed: false,
+    };
+    if let Err(e) = fs::create_dir_all(durable_dir) {
         tracing::warn!(
             "Failed to create durable artist avatar dir {:?}: {}",
             durable_dir,
             e
         );
-        return 0;
+        return outcome;
     }
     let mut synced = 0usize;
+    let mut migration_completed = true;
 
-    // 缓存 → 资料目录：仅首次建立资料目录时迁移旧缓存；
-    // 之后资料目录里的头像被外部删除时不自动从缓存复活。
-    if migrate_cache_to_durable {
-        if let Ok(entries) = fs::read_dir(&cache_dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if !is_avatar_cache_filename(&name) {
-                    continue;
-                }
-                let dest = durable_dir.join(&name);
-                if dest.exists() {
-                    continue;
-                }
-                if let Some(bytes) = read_valid_avatar_bytes_readonly(&entry.path()) {
-                    if write_avatar_atomic(&dest, &bytes).is_ok() {
-                        synced += 1;
+    // 缓存 → 资料目录：仅在尚未完成迁移、且资料目录没有有效头像时补一份。
+    // 这样 JfixMusic / 用户预先创建的空目录也能迁移旧缓存；但一旦资料目录里已经有头像
+    // （或迁移标记已落盘），之后外部删除头像不会被缓存复活。
+    if migrate_cache_to_durable && !dir_has_valid_avatar(durable_dir) {
+        match fs::read_dir(cache_dir) {
+            Ok(entries) => {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if !is_avatar_cache_filename(&name) {
+                        continue;
+                    }
+                    let dest = durable_dir.join(&name);
+                    if dest.exists() {
+                        continue;
+                    }
+                    if let Some(bytes) = read_valid_avatar_bytes_readonly(&entry.path()) {
+                        if write_avatar_atomic(&dest, &bytes).is_ok() {
+                            synced += 1;
+                        }
                     }
                 }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to read artist avatar cache dir {:?} for migration: {}",
+                    cache_dir,
+                    e
+                );
+                migration_completed = false;
             }
         }
     }
 
     // 资料目录 → 缓存（资料目录权威，变化时刷新缓存）
-    if let Ok(entries) = fs::read_dir(&durable_dir) {
+    if let Ok(entries) = fs::read_dir(durable_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             if !is_avatar_cache_filename(&name) {
@@ -420,13 +471,24 @@ pub(crate) fn sync_avatars_with_library(primary: &Path, migrate_cache_to_durable
     }
 
     if synced > 0 {
-        let _ = enforce_avatar_cache_budget_in_dir(&cache_dir, MAX_ARTIST_AVATAR_CACHE_BYTES, None);
+        let _ = enforce_avatar_cache_budget_in_dir(cache_dir, MAX_ARTIST_AVATAR_CACHE_BYTES, None);
         tracing::info!(
             "Synced {} artist avatar file(s) with library data dir",
             synced
         );
     }
-    synced
+    outcome.synced = synced;
+    outcome.migration_completed = migration_completed;
+    outcome
+}
+
+/// 把资料目录命中的权威头像镜像到应用缓存；内容一致时跳过重写，避免每次读取都刷盘。
+fn mirror_avatar_bytes_to_cache(cache_path: &Path, bytes: &[u8]) -> Result<bool, String> {
+    if fs::read(cache_path).ok().as_deref() == Some(bytes) {
+        return Ok(false);
+    }
+    write_avatar_atomic(cache_path, bytes)?;
+    Ok(true)
 }
 
 /// 获取歌手头像（JPEG base64）。命中磁盘缓存直接返回；未命中时在线抓取并缓存。
@@ -448,7 +510,7 @@ pub async fn get_artist_avatar(artist: &str) -> Option<String> {
     let durable_path = durable_avatar_path(trimmed);
     if let Some(path) = durable_path.as_deref() {
         if let Some(bytes) = read_valid_avatar_bytes_readonly(path) {
-            if let Err(error) = write_avatar_atomic(&cache_path, &bytes) {
+            if let Err(error) = mirror_avatar_bytes_to_cache(&cache_path, &bytes) {
                 tracing::debug!("artist avatar cache mirror failed: {}", error);
             }
             return Some(STANDARD.encode(bytes));
@@ -656,6 +718,98 @@ mod tests {
         let removed = enforce_avatar_cache_budget_in_dir(dir.path(), 50, None);
         assert_eq!(removed, 1);
         assert!(dir.path().join(&names[2]).exists(), "最新文件必须保留");
+    }
+
+    #[test]
+    fn avatar_sync_migrates_cache_into_precreated_empty_durable_dir() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let durable_dir = tmp.path().join("durable");
+        let cache_dir = tmp.path().join("cache");
+        // 模拟 JfixMusic / 用户事先建好空目录的场景
+        fs::create_dir_all(&durable_dir).unwrap();
+        fs::create_dir_all(&cache_dir).unwrap();
+
+        let name = avatar_file_name("周杰伦");
+        let bytes = valid_jpeg_fixture();
+        fs::write(cache_dir.join(&name), &bytes).unwrap();
+
+        let outcome = sync_avatars_in_dirs(&durable_dir, &cache_dir, true);
+        assert_eq!(
+            outcome,
+            AvatarSyncOutcome {
+                synced: 1,
+                migration_completed: true,
+            }
+        );
+        assert_eq!(fs::read(durable_dir.join(&name)).unwrap(), bytes);
+    }
+
+    #[test]
+    fn avatar_sync_does_not_resurrect_when_durable_dir_already_has_avatar() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let durable_dir = tmp.path().join("durable");
+        let cache_dir = tmp.path().join("cache");
+        fs::create_dir_all(&durable_dir).unwrap();
+        fs::create_dir_all(&cache_dir).unwrap();
+
+        let keep_name = avatar_file_name("保留歌手");
+        let extra_name = avatar_file_name("旧缓存歌手");
+        let keep_bytes = valid_jpeg_fixture();
+        let extra_bytes = vec![0xFF, 0xD8, 0x01, 0x02, 0xFF, 0xD9];
+        fs::write(durable_dir.join(&keep_name), &keep_bytes).unwrap();
+        fs::write(cache_dir.join(&keep_name), &keep_bytes).unwrap();
+        fs::write(cache_dir.join(&extra_name), &extra_bytes).unwrap();
+
+        let outcome = sync_avatars_in_dirs(&durable_dir, &cache_dir, true);
+        assert!(outcome.migration_completed);
+        assert!(durable_dir.join(&keep_name).exists());
+        assert!(
+            !durable_dir.join(&extra_name).exists(),
+            "资料目录已有有效头像时，不应把旧缓存里的其他头像重新迁移进来"
+        );
+        assert!(cache_dir.join(&extra_name).exists());
+    }
+
+    #[test]
+    fn avatar_sync_after_migration_does_not_resurrect_deleted_durable_avatar() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let durable_dir = tmp.path().join("durable");
+        let cache_dir = tmp.path().join("cache");
+        fs::create_dir_all(&durable_dir).unwrap();
+        fs::create_dir_all(&cache_dir).unwrap();
+
+        let name = avatar_file_name("已删除头像");
+        fs::write(cache_dir.join(&name), valid_jpeg_fixture()).unwrap();
+
+        let outcome = sync_avatars_in_dirs(&durable_dir, &cache_dir, false);
+        assert_eq!(
+            outcome,
+            AvatarSyncOutcome {
+                synced: 0,
+                migration_completed: true,
+            }
+        );
+        assert!(!durable_dir.join(&name).exists());
+    }
+
+    #[test]
+    fn durable_avatar_mirror_skips_identical_cache_write() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache_path = tmp.path().join("avatar.jpg");
+        let bytes = valid_jpeg_fixture();
+        let other_bytes = vec![0xFF, 0xD8, 0x01, 0x02, 0xFF, 0xD9];
+
+        assert_eq!(mirror_avatar_bytes_to_cache(&cache_path, &bytes), Ok(true));
+        assert_eq!(
+            mirror_avatar_bytes_to_cache(&cache_path, &bytes),
+            Ok(false),
+            "缓存内容一致时不应重复原子重写"
+        );
+        assert_eq!(
+            mirror_avatar_bytes_to_cache(&cache_path, &other_bytes),
+            Ok(true)
+        );
+        assert_eq!(fs::read(&cache_path).unwrap(), other_bytes);
     }
 
     /// 手动验收用：真实联网请求网易云搜索接口与头像 CDN（music.163.com），依赖网络可达性、

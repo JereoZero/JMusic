@@ -234,11 +234,23 @@ pub fn invalidate_thumbnails_for_paths(song_paths: &[String]) -> usize {
         return 0;
     }
     let Ok(dir) = get_thumbnails_dir() else {
+        // 目录解析失败时磁盘缩略图无法精确删除，但进程内仍可能残留旧封面，必须清掉
+        clear_thumbnail_memory_cache();
         return 0;
     };
+    invalidate_thumbnails_in_dir(&dir, song_paths)
+}
+
+fn invalidate_thumbnails_in_dir(dir: &Path, song_paths: &[String]) -> usize {
+    if song_paths.is_empty() {
+        return 0;
+    }
+    // 进程内缓存可能包含外部已清理 / 已替换的缩略图；只要收到失效路径就清空，
+    // 不能依赖磁盘实际删掉了文件（removed > 0）才清，否则会继续返回旧图。
+    clear_thumbnail_memory_cache();
     let hashes: std::collections::HashSet<String> =
         song_paths.iter().map(|p| path_to_hash(p)).collect();
-    let Ok(entries) = fs::read_dir(&dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return 0;
     };
     let mut removed = 0usize;
@@ -261,7 +273,6 @@ pub fn invalidate_thumbnails_for_paths(song_paths: &[String]) -> usize {
         }
     }
     if removed > 0 {
-        clear_thumbnail_memory_cache();
         tracing::info!("Invalidated {} thumbnail(s) for changed covers", removed);
     }
     removed
@@ -869,6 +880,46 @@ mod tests {
             0
         );
         assert!(foreign_only.path().join("note.jpg").exists());
+    }
+
+    #[test]
+    fn invalidate_thumbnails_clears_memory_cache_even_when_disk_files_missing() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let song = "/music/external-cleaned.mp3";
+        let memory_key = dir.path().join("memory-only-entry.jpg");
+        memory_cache_insert(memory_key.clone(), "stale-base64".to_string());
+        assert!(memory_cache_get(&memory_key).is_some());
+
+        // 磁盘缩略图已被外部清理：removed = 0，但进程内旧图也必须失效
+        let removed = invalidate_thumbnails_in_dir(dir.path(), &[song.to_string()]);
+        assert_eq!(removed, 0);
+        assert_eq!(memory_cache_get(&memory_key), None);
+
+        // 仍能按路径 hash 删除磁盘上存在的所有档位缩略图
+        let hash = path_to_hash(song);
+        let small = dir
+            .path()
+            .join(thumbnail_filename(&hash, 1700000000, THUMBNAIL_SMALL_SIZE));
+        let large = dir
+            .path()
+            .join(thumbnail_filename(&hash, 1700000000, THUMBNAIL_LARGE_SIZE));
+        let other_hash = path_to_hash("/music/other.mp3");
+        let other = dir.path().join(thumbnail_filename(
+            &other_hash,
+            1700000000,
+            THUMBNAIL_SMALL_SIZE,
+        ));
+        fs::write(&small, [0xFF, 0xD8, 0xFF, 0xD9]).unwrap();
+        fs::write(&large, [0xFF, 0xD8, 0xFF, 0xD9]).unwrap();
+        fs::write(&other, [0xFF, 0xD8, 0xFF, 0xD9]).unwrap();
+        memory_cache_insert(small.clone(), "stale-small".to_string());
+
+        let removed = invalidate_thumbnails_in_dir(dir.path(), &[song.to_string()]);
+        assert_eq!(removed, 2);
+        assert!(!small.exists());
+        assert!(!large.exists());
+        assert!(other.exists());
+        assert_eq!(memory_cache_get(&small), None);
     }
 
     #[test]
