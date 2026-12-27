@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import EntityRail from '../../components/EntityRail'
 import EntityDetail from '../../components/albums/EntityDetail'
 import {
@@ -23,6 +24,7 @@ interface AlbumDetailPaneProps {
   toggleHidden: (path: string) => void
   batchToggleLike: (paths: string[], liked: boolean) => void
   batchToggleHidden: (paths: string[], hidden: boolean) => void
+  onOpenAlbumContextMenu: (album: Album, e: React.MouseEvent) => void
   onBack: () => void
   onArtistClick: (artistKey: string) => void
   onRefresh: () => void
@@ -30,6 +32,7 @@ interface AlbumDetailPaneProps {
   locateRequest: { seq: number; path: string } | null
   onLocateHandled: (seq: number) => void
   onSearchQueryChange: (query: string) => void
+  albumContextMenuNode: ReactNode
 }
 
 /** 专辑详情分支：左侧专辑二级菜单 + 右侧专辑曲目详情。 */
@@ -48,6 +51,7 @@ export function AlbumDetailPane({
   toggleHidden,
   batchToggleLike,
   batchToggleHidden,
+  onOpenAlbumContextMenu,
   onBack,
   onArtistClick,
   onRefresh,
@@ -55,54 +59,60 @@ export function AlbumDetailPane({
   locateRequest,
   onLocateHandled,
   onSearchQueryChange,
+  albumContextMenuNode,
 }: AlbumDetailPaneProps) {
   return (
-    <div className="h-full flex min-h-0">
-      <EntityRail
-        items={railAlbums}
-        selectedKey={selectedAlbum.key}
-        getKey={railAlbumKey}
-        getLabel={railAlbumLabel}
-        query={railSearchQuery}
-        playingKeys={currentAlbumKeys}
-        onSelect={onSelectRailAlbum}
-        renderCover={renderAlbumRailCover}
-        ariaLabel="专辑二级菜单"
-        switchLabel="专辑"
-      />
-      <div className="view-enter flex-1 min-w-0 h-full">
-        <EntityDetail
-          key={`album:${selectedAlbum.key}`}
-          eyebrow="专辑"
-          title={selectedAlbum.name}
-          subtitle={selectedAlbum.artist}
-          coverSong={selectedAlbum.coverSong}
-          fallbackIcon={ALBUM_FALLBACK_ICON}
-          songs={selectedAlbum.songs}
-          stats={[
-            { label: 'count', value: `${selectedAlbum.songs.length} 首` },
-            { label: 'duration', value: `共 ${formatDuration(selectedAlbum.totalDuration)}` },
-          ]}
-          currentSongPath={currentSongPath}
-          likedPaths={likedPaths}
-          hiddenPaths={hiddenPaths}
-          onArtistClick={onArtistClick}
-          onBack={onBack}
-          onRefresh={onRefresh}
-          isRefreshing={isRefreshing}
-          onToggleLike={toggleLike}
-          onToggleHidden={toggleHidden}
-          onBatchLike={batchToggleLike}
-          onBatchHide={batchToggleHidden}
-          source="album"
-          sourceKey={selectedAlbum.key}
-          emptyTitle="专辑暂无歌曲"
-          onSearchQueryChange={onSearchQueryChange}
-          onLocateCurrentClick={onLocateCurrentClick}
-          locateRequest={locateRequest}
-          onLocateHandled={onLocateHandled}
+    <>
+      <div className="h-full flex min-h-0">
+        <EntityRail
+          items={railAlbums}
+          selectedKey={selectedAlbum.key}
+          getKey={railAlbumKey}
+          getLabel={railAlbumLabel}
+          query={railSearchQuery}
+          playingKeys={currentAlbumKeys}
+          onSelect={onSelectRailAlbum}
+          onItemContextMenu={onOpenAlbumContextMenu}
+          renderCover={renderAlbumRailCover}
+          ariaLabel="专辑二级菜单"
+          switchLabel="专辑"
         />
+        <div className="view-enter flex-1 min-w-0 h-full">
+          <EntityDetail
+            key={`album:${selectedAlbum.key}`}
+            eyebrow="专辑"
+            title={selectedAlbum.name}
+            subtitle={selectedAlbum.artist}
+            coverSong={selectedAlbum.coverSong}
+            fallbackIcon={ALBUM_FALLBACK_ICON}
+            songs={selectedAlbum.songs}
+            stats={[
+              { label: 'count', value: `${selectedAlbum.songs.length} 首` },
+              { label: 'duration', value: `共 ${formatDuration(selectedAlbum.totalDuration)}` },
+            ]}
+            currentSongPath={currentSongPath}
+            likedPaths={likedPaths}
+            hiddenPaths={hiddenPaths}
+            onEntityContextMenu={(e) => onOpenAlbumContextMenu(selectedAlbum, e)}
+            onArtistClick={onArtistClick}
+            onBack={onBack}
+            onRefresh={onRefresh}
+            isRefreshing={isRefreshing}
+            onToggleLike={toggleLike}
+            onToggleHidden={toggleHidden}
+            onBatchLike={batchToggleLike}
+            onBatchHide={batchToggleHidden}
+            source="album"
+            sourceKey={selectedAlbum.key}
+            emptyTitle="专辑暂无歌曲"
+            onSearchQueryChange={onSearchQueryChange}
+            onLocateCurrentClick={onLocateCurrentClick}
+            locateRequest={locateRequest}
+            onLocateHandled={onLocateHandled}
+          />
+        </div>
       </div>
-    </div>
+      {albumContextMenuNode}
+    </>
   )
 }

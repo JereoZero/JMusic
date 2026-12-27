@@ -821,6 +821,36 @@ describe('PlaylistsView 二级菜单', () => {
     )
   })
 
+  it('歌单详情封面、信息头与左侧二级菜单支持右键基础操作且不显示前移 / 后移一位', async () => {
+    render(<PlaylistsView />)
+    await waitFor(() => expect(screen.getByText('通勤')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument())
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: '播放歌单 通勤（封面）' }))
+    expect(screen.getByRole('menu', { name: '歌单操作' })).toBeInTheDocument()
+    for (const name of [
+      '播放整个歌单',
+      '添加到播放列表',
+      '切换歌单封面…',
+      '重命名歌单',
+      '复制歌单',
+      '删除歌单',
+    ]) {
+      expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
+    }
+    expect(screen.queryByRole('menuitem', { name: '前移一位' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '后移一位' })).toBeNull()
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: '切换到歌单 夜跑' }))
+    expect(screen.getByRole('menu', { name: '歌单操作' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: /切换歌单封面/ }))
+    expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
+      kind: 'cover',
+      playlist: { id: 'p2' },
+    })
+  })
+
   it('歌单卡片不再显示六点拖动按钮，按住卡片本身仍可调整顺序并持久化', async () => {
     render(<PlaylistsView />)
     await screen.findByText('通勤')

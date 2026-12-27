@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
@@ -57,6 +58,8 @@ export interface EntityRailProps<T> {
   getKey: (item: T) => string
   getLabel: (item: T) => string
   onSelect: (item: T) => void
+  /** 条目右键菜单（专辑 / 歌手 / 歌单），与主列表卡片菜单一致 */
+  onItemContextMenu?: (item: T, e: ReactMouseEvent) => void
   renderCover: (item: T, active: boolean) => ReactNode
   /** 顶部搜索框关键词：同时用于过滤二级菜单条目（支持中文 / 拼音 / 首字母） */
   query?: string
@@ -84,6 +87,7 @@ export default function EntityRail<T>({
   getKey,
   getLabel,
   onSelect,
+  onItemContextMenu,
   renderCover,
   query = '',
   ariaLabel,
@@ -543,6 +547,10 @@ export default function EntityRail<T>({
                     aria-label={`切换到${switchLabel} ${label}`}
                     aria-current={active ? 'true' : undefined}
                     onClick={() => handleSelectItem(item)}
+                    onContextMenu={
+                      onItemContextMenu ? (e) => onItemContextMenu(item, e) : undefined
+                    }
+                    data-context-hint={onItemContextMenu ? 'true' : undefined}
                     className={cn(
                       'entity-rail-item group relative flex flex-col items-center justify-start rounded-[28px] text-center',
                       selectionPulseKey === key && 'entity-rail-item-selection-pop',

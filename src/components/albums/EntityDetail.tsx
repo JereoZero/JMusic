@@ -32,8 +32,8 @@ interface DetailProps {
   artistName?: string
   /** 歌手详情：自定义头像封面曲目路径 */
   customCoverSongPath?: string
-  /** 歌手详情：右键头像更换封面 */
-  onAvatarContextMenu?: (e: React.MouseEvent) => void
+  /** 详情信息头与封面右键菜单：专辑详情打开专辑菜单，歌手详情打开歌手菜单 */
+  onEntityContextMenu?: (e: React.MouseEvent) => void
   /** 专辑详情：点击歌手名跳到对应歌手详情 */
   onArtistClick?: (artistKey: string) => void
   round?: boolean
@@ -78,7 +78,7 @@ function EntityDetail({
   fallbackIcon,
   artistName,
   customCoverSongPath,
-  onAvatarContextMenu,
+  onEntityContextMenu,
   onArtistClick,
   round = false,
   songs,
@@ -230,8 +230,12 @@ function EntityDetail({
         </div>
       </div>
 
-      {/* 信息头 */}
-      <div className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0">
+      {/* 信息头：主封面与标题/元信息区都支持右键打开当前专辑/歌手菜单 */}
+      <div
+        className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0"
+        data-context-hint={onEntityContextMenu ? 'true' : undefined}
+        onContextMenu={onEntityContextMenu}
+      >
         <CoverPlayButton
           tooltipLabel={
             eyebrow === '专辑' ? '点击封面随机播放整张专辑' : '点击封面随机播放全部歌曲'
@@ -239,7 +243,7 @@ function EntityDetail({
           ariaLabel={`播放${eyebrow} ${title}（封面）`}
           onPlay={handlePlayAll}
           disabled={sortedItems.length === 0}
-          onContextMenu={onAvatarContextMenu}
+          onContextMenu={onEntityContextMenu}
           shapeClassName={coverShapeClass}
         >
           <CoverArt

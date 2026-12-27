@@ -205,43 +205,67 @@ export default function PlaylistsView() {
     []
   )
 
+  const openDetailPlaylistMenu = useCallback(
+    (playlist: PlaylistSummary, e: React.MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      handleCardContextMenu(playlist, e.clientX, e.clientY)
+    },
+    [handleCardContextMenu]
+  )
+
   if (selectedPlaylist) {
     return (
-      <div className="h-full flex min-h-0">
-        <EntityRail
-          items={playlists}
-          selectedKey={selectedPlaylist.id}
-          getKey={railPlaylistKey}
-          getLabel={railPlaylistLabel}
-          query={railSearchQuery}
-          playingKeys={playingPlaylistKeys}
-          onSelect={openPlaylist}
-          renderCover={renderPlaylistRailCover}
-          ariaLabel="歌单二级菜单"
-          switchLabel="歌单"
-        />
-        <div className="view-enter flex-1 min-w-0 h-full">
-          <PlaylistDetail
-            key={selectedPlaylist.id}
-            playlist={selectedPlaylist}
-            currentSongPath={currentSong?.path ?? null}
-            likedPaths={likedPaths}
-            hiddenPaths={hiddenPaths}
-            onBack={closeDetail}
-            onRefresh={() => handleRefreshPlaylistDetail(selectedPlaylist)}
-            onRename={openRename}
-            onDelete={handleDeletePlaylist}
-            onToggleLike={toggleLike}
-            onToggleHidden={toggleHidden}
-            onBatchLike={batchToggleLike}
-            onBatchHide={batchToggleHidden}
-            onSearchQueryChange={setRailSearchQuery}
-            onLocateCurrentClick={() => void handleLocatePlaylistCurrent()}
-            locateRequest={locateRequest}
-            onLocateHandled={handleLocateHandled}
+      <>
+        <div className="h-full flex min-h-0">
+          <EntityRail
+            items={playlists}
+            selectedKey={selectedPlaylist.id}
+            getKey={railPlaylistKey}
+            getLabel={railPlaylistLabel}
+            query={railSearchQuery}
+            playingKeys={playingPlaylistKeys}
+            onSelect={openPlaylist}
+            onItemContextMenu={openDetailPlaylistMenu}
+            renderCover={renderPlaylistRailCover}
+            ariaLabel="歌单二级菜单"
+            switchLabel="歌单"
           />
+          <div className="view-enter flex-1 min-w-0 h-full">
+            <PlaylistDetail
+              key={selectedPlaylist.id}
+              playlist={selectedPlaylist}
+              currentSongPath={currentSong?.path ?? null}
+              likedPaths={likedPaths}
+              hiddenPaths={hiddenPaths}
+              onBack={closeDetail}
+              onRefresh={() => handleRefreshPlaylistDetail(selectedPlaylist)}
+              onRename={openRename}
+              onDelete={handleDeletePlaylist}
+              onEntityContextMenu={(e) => openDetailPlaylistMenu(selectedPlaylist, e)}
+              onToggleLike={toggleLike}
+              onToggleHidden={toggleHidden}
+              onBatchLike={batchToggleLike}
+              onBatchHide={batchToggleHidden}
+              onSearchQueryChange={setRailSearchQuery}
+              onLocateCurrentClick={() => void handleLocatePlaylistCurrent()}
+              locateRequest={locateRequest}
+              onLocateHandled={handleLocateHandled}
+            />
+          </div>
         </div>
-      </div>
+        {/* 歌单详情右键：保留基础歌单操作，不展示前移 / 后移一位 */}
+        <PlaylistContextMenu
+          menu={contextMenu}
+          onClose={closeContextMenu}
+          onPlayAll={(playlist) => void handleContextPlayAll(playlist)}
+          onAddToQueue={(playlist) => void handleContextAddToQueue(playlist)}
+          onSetCover={handleContextCover}
+          onRename={handleContextRename}
+          onDelete={handleContextDelete}
+          onDuplicate={handleContextDuplicate}
+        />
+      </>
     )
   }
 

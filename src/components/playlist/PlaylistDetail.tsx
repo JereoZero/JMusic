@@ -45,6 +45,8 @@ interface PlaylistDetailProps {
   onRefresh?: () => Promise<void> | void
   onRename: (playlist: PlaylistSummary) => void
   onDelete: (playlist: PlaylistSummary) => void
+  /** 信息头与封面右键菜单：打开歌单基础操作（不含排序移动） */
+  onEntityContextMenu?: (e: React.MouseEvent) => void
   onToggleLike: (path: string) => void
   onToggleHidden: (path: string) => void
   onBatchLike: (paths: string[], liked: boolean) => void
@@ -66,6 +68,7 @@ function PlaylistDetail({
   onRefresh,
   onRename,
   onDelete,
+  onEntityContextMenu,
   onToggleLike,
   onToggleHidden,
   onBatchLike,
@@ -309,13 +312,18 @@ function PlaylistDetail({
         </div>
       </div>
 
-      {/* 歌单信息头 */}
-      <div className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0">
+      {/* 歌单信息头：封面与标题/操作区支持右键打开歌单菜单 */}
+      <div
+        className="px-6 pb-5 flex items-end gap-5 sm:gap-6 flex-shrink-0"
+        data-context-hint={onEntityContextMenu ? 'true' : undefined}
+        onContextMenu={onEntityContextMenu}
+      >
         <CoverPlayButton
           tooltipLabel="点击封面播放全部歌曲"
           ariaLabel={`播放歌单 ${playlist.name}（封面）`}
           onPlay={handlePlayAll}
           disabled={sortedItems.length === 0 || loadingSongs}
+          onContextMenu={onEntityContextMenu}
         >
           <PlaylistCoverArt
             coverPath={playlist.cover_path}

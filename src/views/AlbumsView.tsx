@@ -33,6 +33,7 @@ export default function AlbumsView() {
         toggleHidden={browse.toggleHidden}
         batchToggleLike={browse.batchToggleLike}
         batchToggleHidden={browse.batchToggleHidden}
+        onOpenAlbumContextMenu={menus.openAlbumMenu}
         onBack={browse.closeDetail}
         onArtistClick={browse.handleOpenArtistByKey}
         onRefresh={() =>
@@ -45,6 +46,7 @@ export default function AlbumsView() {
         locateRequest={browse.locateRequest}
         onLocateHandled={locate.handleLocateHandled}
         onSearchQueryChange={browse.setRailSearchQuery}
+        albumContextMenuNode={menus.albumContextMenuNode}
       />
     )
   }
@@ -59,7 +61,7 @@ export default function AlbumsView() {
         onSelectRailArtist={browse.handleSelectRailArtist}
         renderArtistRailCover={browse.renderArtistRailCover}
         selectedArtistCoverSongPath={browse.selectedArtistCoverSongPath}
-        onAvatarContextMenu={(e) => menus.openArtistMenu(selectedArtist, e)}
+        onOpenArtistContextMenu={menus.openArtistMenu}
         railSearchQuery={browse.railSearchQuery}
         likedPaths={browse.likedPaths}
         hiddenPaths={browse.hiddenPaths}

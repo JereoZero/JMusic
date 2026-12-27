@@ -363,6 +363,65 @@ describe('AlbumsView', () => {
     expect(screen.getByRole('button', { name: '播放歌手 周杰伦（封面）' })).toBeInTheDocument()
   })
 
+  it('专辑详情封面与信息头支持右键弹出专辑菜单并执行整张专辑操作', () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    render(<AlbumsView />)
+    switchToAlbums()
+    fireEvent.click(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' }))
+
+    const cover = screen.getByRole('button', { name: '播放专辑 叶惠美（封面）' })
+    fireEvent.contextMenu(cover, { clientX: 200, clientY: 150 })
+    expect(screen.getByRole('menu', { name: '专辑操作' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '播放整个专辑' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '添加到播放列表' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '加入歌单…' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '隐藏该专辑的全部歌曲' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '播放整个专辑' }))
+    expect(playSongSpy).toHaveBeenCalledWith(
+      SONGS[0],
+      [SONGS[0], SONGS[2]],
+      'album',
+      albumKeyOfSong(SONGS[0])
+    )
+
+    fireEvent.contextMenu(screen.getByRole('heading', { name: '叶惠美' }), {
+      clientX: 260,
+      clientY: 120,
+    })
+    expect(screen.getByRole('menu', { name: '专辑操作' })).toBeInTheDocument()
+  })
+
+  it('专辑详情左侧二级菜单条目支持右键打开该专辑的菜单', () => {
+    const playSongSpy = vi.spyOn(usePlayerStore.getState(), 'playSong').mockResolvedValue(undefined)
+    render(<AlbumsView />)
+    switchToAlbums()
+    fireEvent.click(screen.getByRole('button', { name: '查看专辑 叶惠美（周杰伦）' }))
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: '切换到专辑 魔杰座' }))
+    expect(screen.getByRole('menu', { name: '专辑操作' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: '播放整个专辑' }))
+    expect(playSongSpy).toHaveBeenCalledWith(
+      SONGS[1],
+      [SONGS[1]],
+      'album',
+      albumKeyOfSong(SONGS[1])
+    )
+  })
+
+  it('歌手详情标题区与左侧二级菜单也支持右键弹出歌手菜单', () => {
+    render(<AlbumsView />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' }))
+
+    fireEvent.contextMenu(screen.getByRole('heading', { name: '周杰伦' }))
+    expect(screen.getByRole('menu', { name: '歌手操作' })).toBeInTheDocument()
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: '切换到歌手 邓紫棋' }))
+    expect(screen.getAllByRole('menu', { name: '歌手操作' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('menuitem', { name: /更换歌手头像封面/ }))
+    expect(useArtistCoverDialogStore.getState().artist?.name).toBe('邓紫棋')
+  })
+
   it('点击返回按钮回到专辑列表', () => {
     render(<AlbumsView />)
     switchToAlbums()

@@ -16,7 +16,7 @@ interface ArtistDetailPaneProps {
   onSelectRailArtist: (artist: Artist) => void
   renderArtistRailCover: (artist: Artist, active: boolean) => ReactNode
   selectedArtistCoverSongPath?: string
-  onAvatarContextMenu: (e: React.MouseEvent) => void
+  onOpenArtistContextMenu: (artist: Artist, e: React.MouseEvent) => void
   railSearchQuery: string
   likedPaths: Set<string>
   hiddenPaths: Set<string>
@@ -44,7 +44,7 @@ export function ArtistDetailPane({
   onSelectRailArtist,
   renderArtistRailCover,
   selectedArtistCoverSongPath,
-  onAvatarContextMenu,
+  onOpenArtistContextMenu,
   railSearchQuery,
   likedPaths,
   hiddenPaths,
@@ -74,6 +74,7 @@ export function ArtistDetailPane({
           query={railSearchQuery}
           playingKeys={currentArtistKeys}
           onSelect={onSelectRailArtist}
+          onItemContextMenu={onOpenArtistContextMenu}
           renderCover={renderArtistRailCover}
           ariaLabel="歌手二级菜单"
           switchLabel="歌手"
@@ -87,7 +88,7 @@ export function ArtistDetailPane({
             fallbackIcon={ARTIST_FALLBACK_ICON}
             artistName={selectedArtist.name}
             customCoverSongPath={selectedArtistCoverSongPath}
-            onAvatarContextMenu={onAvatarContextMenu}
+            onEntityContextMenu={(e) => onOpenArtistContextMenu(selectedArtist, e)}
             round
             songs={selectedArtist.songs}
             stats={[
