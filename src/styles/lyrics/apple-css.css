@@ -502,9 +502,22 @@
 }
 
 .lyrics-apple-progress {
+  position: relative;
+  z-index: 1;
   width: 100%;
   padding: 0 2px;
   --track-bg: rgba(255, 255, 255, 0.22);
+  /* 与 6 号每帧扫光重绘隔离，避免悬停/拖动进度条时被右侧歌词重绘挤抖 */
+  contain: layout style;
+  transform: translateZ(0);
+}
+
+.lyrics-apple-progress .lyrics-progress-track {
+  will-change: height;
+}
+
+.lyrics-apple-progress [data-progress-thumb] {
+  will-change: opacity, transform;
 }
 
 .lyrics-apple-progress > div > span {
@@ -667,8 +680,12 @@
     #000 calc(var(--apple-sweep, -8%) - 4%),
     transparent calc(var(--apple-sweep, -8%) + 4%)
   );
-  filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.16));
-  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.36);
+  /* 用 text-shadow 替代 drop-shadow filter：避免每帧更新 mask 时额外做整行模糊合成，降低扫光重绘开销 */
+  text-shadow:
+    0 2px 20px rgba(0, 0, 0, 0.36),
+    0 0 14px rgba(255, 255, 255, 0.16);
+  transform: translateZ(0);
+  will-change: -webkit-mask-image, mask-image;
 }
 
 .lyrics-apple-line-translation {
