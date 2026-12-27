@@ -400,7 +400,8 @@ struct Inner {
     frontend_ready: AtomicBool,
     token: String,
     port: u16,
-    runtime_file: PathBuf,
+    /// 仅真正启动控制服务时存在；缺失 jlocal-cli 时为 None（不监听端口、不写运行文件）。
+    runtime_file: Option<PathBuf>,
     cli_info: crate::agent_cli::AgentCliInfo,
     pending: Mutex<HashMap<String, oneshot::Sender<AgentFrontendResponse>>>,
 }
@@ -411,15 +412,22 @@ pub struct AgentControlState {
 }
 
 impl AgentControlState {
+    /// 控制服务是否已启动（随应用分发的 jlocal-cli 存在且监听已建立）。
+    pub fn is_active(&self) -> bool {
+        self.inner.runtime_file.is_some()
+    }
+
     pub fn status(&self) -> AgentControlStatus {
         AgentControlStatus {
-            enabled: self.inner.enabled.load(Ordering::SeqCst),
+            enabled: self.is_active() && self.inner.enabled.load(Ordering::SeqCst),
             protocol_version: AGENT_CONTROL_PROTOCOL_VERSION,
         }
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        self.inner.enabled.store(enabled, Ordering::SeqCst);
+        if self.is_active() {
+            self.inner.enabled.store(enabled, Ordering::SeqCst);
+        }
     }
 
     /// 随应用分发的 jlocal-cli 完整路径与 PATH 注册状态。
@@ -429,6 +437,9 @@ impl AgentControlState {
 
     /// 前端事件监听与界面动作注册完成后再标记就绪，CLI 冷启动时会等待这个标记。
     pub fn mark_frontend_ready(&self) -> Result<(), String> {
+        if !self.is_active() {
+            return Ok(());
+        }
         self.inner.frontend_ready.store(true, Ordering::SeqCst);
         write_runtime_file(&self.inner)
     }
@@ -459,7 +470,10 @@ fn runtime_file_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn write_runtime_file(inner: &Inner) -> Result<(), String> {
-    if let Some(parent) = inner.runtime_file.parent() {
+    let Some(runtime_file) = inner.runtime_file.as_ref() else {
+        return Ok(());
+    };
+    if let Some(parent) = runtime_file.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建 Agent 控制运行目录失败: {e}"))?;
     }
     let payload = json!({
@@ -471,19 +485,53 @@ fn write_runtime_file(inner: &Inner) -> Result<(), String> {
     });
     let bytes =
         serde_json::to_vec(&payload).map_err(|e| format!("序列化 Agent 控制运行文件失败: {e}"))?;
-    std::fs::write(&inner.runtime_file, bytes)
-        .map_err(|e| format!("写入 Agent 控制运行文件失败: {e}"))?;
+    std::fs::write(runtime_file, bytes).map_err(|e| format!("写入 Agent 控制运行文件失败: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ =
-            std::fs::set_permissions(&inner.runtime_file, std::fs::Permissions::from_mode(0o600));
+        let _ = std::fs::set_permissions(runtime_file, std::fs::Permissions::from_mode(0o600));
     }
     Ok(())
 }
 
+fn cli_is_available(info: &crate::agent_cli::AgentCliInfo) -> bool {
+    !info.path.is_empty() && std::path::Path::new(&info.path).is_file()
+}
+
 /// 启动本机 Agent 控制服务。监听失败不阻断应用启动，由调用方决定是否记录告警。
+///
+/// 桌面交付已不包含 bundle 内 `jlocal-cli`；此时不监听本地端口、不写运行文件，
+/// 仅保留可查询的 CLI 路径状态并返回未激活的 state，避免启动无意义 WARN 和空转服务。
 pub fn init(app: &AppHandle, db: &crate::database::Database) -> Result<AgentControlState, String> {
+    // 启动时定位随应用分发的 CLI 并注册到用户级 PATH，并提供完整路径给 Agent Skill。
+    let cli_info = crate::agent_cli::ensure_agent_cli_on_path();
+    if !cli_is_available(&cli_info) {
+        info!(
+            "Bundled jlocal-cli not found at {}; Agent control service disabled",
+            if cli_info.path.is_empty() {
+                "<unknown>"
+            } else {
+                &cli_info.path
+            }
+        );
+        return Ok(AgentControlState {
+            inner: Arc::new(Inner {
+                app: app.clone(),
+                enabled: AtomicBool::new(false),
+                frontend_ready: AtomicBool::new(false),
+                token: String::new(),
+                port: 0,
+                runtime_file: None,
+                cli_info,
+                pending: Mutex::new(HashMap::new()),
+            }),
+        });
+    }
+    info!(
+        "Agent CLI path: {} (in_path={}, entry={:?})",
+        cli_info.path, cli_info.in_path, cli_info.path_entry
+    );
+
     let enabled = match tauri::async_runtime::block_on(db.get_setting(AGENT_CONTROL_SETTING_KEY)) {
         Ok(Some(value)) => value != "false" && value != "0",
         _ => true,
@@ -504,20 +552,13 @@ pub fn init(app: &AppHandle, db: &crate::database::Database) -> Result<AgentCont
     );
     let runtime_file = runtime_file_path(app)?;
 
-    // 启动时即把随应用分发的 CLI 注册到用户级 PATH，并提供完整路径给 Agent Skill。
-    let cli_info = crate::agent_cli::ensure_agent_cli_on_path();
-    info!(
-        "Agent CLI path: {} (in_path={}, entry={:?})",
-        cli_info.path, cli_info.in_path, cli_info.path_entry
-    );
-
     let inner = Arc::new(Inner {
         app: app.clone(),
         enabled: AtomicBool::new(enabled),
         frontend_ready: AtomicBool::new(false),
         token,
         port,
-        runtime_file,
+        runtime_file: Some(runtime_file),
         cli_info,
         pending: Mutex::new(HashMap::new()),
     });
@@ -539,7 +580,9 @@ pub fn init(app: &AppHandle, db: &crate::database::Database) -> Result<AgentCont
 /// 应用退出时清理运行文件；被强制结束留下的陈旧文件由 CLI 通过连接失败识别。
 pub fn cleanup(app: &AppHandle) {
     if let Some(state) = app.try_state::<AgentControlState>() {
-        let _ = std::fs::remove_file(&state.inner.runtime_file);
+        if let Some(runtime_file) = state.inner.runtime_file.as_ref() {
+            let _ = std::fs::remove_file(runtime_file);
+        }
     }
 }
 
@@ -1305,6 +1348,35 @@ mod tests {
         assert_invalid("albums_show", json!({"album": "x", "limit": 201}));
         assert_invalid("play_artist", json!({"artist": "  "}));
         assert_invalid("play_album", json!({"album": "黑马", "path": "/tmp/a.mp3"}));
+    }
+
+    #[test]
+    fn cli_availability_requires_existing_file() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let missing = crate::agent_cli::AgentCliInfo {
+            path: tmp
+                .path()
+                .join("missing-jlocal-cli")
+                .to_string_lossy()
+                .into_owned(),
+            in_path: false,
+            path_entry: None,
+        };
+        assert!(!cli_is_available(&missing));
+        assert!(!cli_is_available(&crate::agent_cli::AgentCliInfo {
+            path: String::new(),
+            in_path: false,
+            path_entry: None,
+        }));
+
+        let file = tmp.path().join("jlocal-cli");
+        std::fs::write(&file, b"#!/bin/sh\n").expect("write fake cli");
+        let present = crate::agent_cli::AgentCliInfo {
+            path: file.to_string_lossy().into_owned(),
+            in_path: false,
+            path_entry: None,
+        };
+        assert!(cli_is_available(&present));
     }
 
     #[test]

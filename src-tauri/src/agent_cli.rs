@@ -8,7 +8,7 @@
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct AgentCliInfo {
@@ -50,7 +50,7 @@ pub fn ensure_agent_cli_on_path() -> AgentCliInfo {
     match resolve_current_cli_path() {
         Ok(path) => ensure_cli_on_path_for(&path),
         Err(error) => {
-            warn!("Agent CLI path resolve failed: {error}");
+            debug!("Agent CLI path resolve failed: {error}");
             AgentCliInfo {
                 path: String::new(),
                 in_path: false,
@@ -63,7 +63,7 @@ pub fn ensure_agent_cli_on_path() -> AgentCliInfo {
 fn ensure_cli_on_path_for(cli_path: &Path) -> AgentCliInfo {
     let display = cli_path.to_string_lossy().into_owned();
     if !cli_path.is_file() {
-        warn!(
+        debug!(
             "Bundled jlocal-cli not found at {}; PATH registration skipped",
             cli_path.display()
         );

@@ -26,6 +26,9 @@ pub async fn set_agent_control_enabled(
     state: State<'_, AgentControlState>,
     db: State<'_, Database>,
 ) -> Result<ApiResponse<()>, String> {
+    if !state.is_active() {
+        return Err("未找到随应用分发的 jlocal-cli，本机 Agent 控制不可用".to_string());
+    }
     let value = if enabled { "true" } else { "false" };
     db.set_setting(AGENT_CONTROL_SETTING_KEY, value)
         .await
