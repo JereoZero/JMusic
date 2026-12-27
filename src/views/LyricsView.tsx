@@ -416,13 +416,16 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const renderFontSizeControls = (variant: 'classic' | 'flat' | 'wild' | 'apple' | 'normal') => {
     const isWild = variant === 'wild'
     const isApple = variant === 'apple'
-    const btnClass = cn(
-      'hit-expand-y [--hit-expand:6px] w-8 h-8 flex items-center justify-center transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none',
-      isWild
-        ? // 样式4：与平面海报一致的方块反馈，悬停 / 按下不再出现圆形底色
-          'rounded-none hover:text-white active:bg-white/25 active:scale-95'
-        : 'rounded-full hover:text-white active:scale-90'
-    )
+    const btnClass = isApple
+      ? // Apple 6/7：与左侧「隐藏 / 添加歌单」同尺寸同材质的两个独立圆形按钮
+        'm3-state gravity-press h-7 w-7 flex items-center justify-center rounded-full border bg-white/[0.06] hover:bg-white/[0.16] text-white/90 hover:text-white transition-colors duration-200 disabled:opacity-30 disabled:pointer-events-none'
+      : cn(
+          'hit-expand-y [--hit-expand:6px] w-8 h-8 flex items-center justify-center transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none',
+          isWild
+            ? // 样式4：与平面海报一致的方块反馈，悬停 / 按下不再出现圆形底色
+              'rounded-none hover:text-white active:bg-white/25 active:scale-95'
+            : 'rounded-full hover:text-white active:scale-90'
+        )
     return (
       <div
         data-no-drag
@@ -448,10 +451,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={() => changeLyricFontSize(lyricFontSize - 2)}
             className={btnClass}
           >
-            <Minus size={15} />
+            <Minus size={isApple ? 13 : 15} />
           </button>
         </Tooltip>
-        <span aria-hidden="true" className="w-px h-4 bg-white/10" />
+        {!isApple && <span aria-hidden="true" className="w-px h-4 bg-white/10" />}
         <Tooltip label="放大歌词">
           <button
             type="button"
@@ -461,7 +464,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={() => changeLyricFontSize(lyricFontSize + 2)}
             className={btnClass}
           >
-            <Plus size={15} />
+            <Plus size={isApple ? 13 : 15} />
           </button>
         </Tooltip>
       </div>

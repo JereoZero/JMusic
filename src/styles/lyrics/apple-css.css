@@ -282,18 +282,14 @@
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.92);
+  /* 亮色模糊背景上用极淡的暗色圆托底，避免白色图标被亮底吃掉；不用 filter，6 号不增加合成开销 */
+  background: rgba(0, 0, 0, 0.16);
+  color: #fff;
   cursor: pointer;
   transition:
     color 0.18s ease,
     background-color 0.18s ease;
   -webkit-app-region: no-drag;
-}
-
-.lyrics-apple-transport-aux svg {
-  /* 亮色模糊背景上给白色图标一点暗描边，避免白字白底看不清 */
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.34));
 }
 
 .lyrics-apple-transport-aux:hover {
@@ -750,16 +746,16 @@
   align-items: center;
 }
 
-/* 样式 6 的字号控件：半透明胶囊，和左侧播控同一层次 */
+/* 样式 6/7 的字号控件：与左侧「隐藏 / 添加歌单」一一对应的两个独立圆形按钮 */
 .lyrics-apple-font-control {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.78);
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
   -webkit-app-region: no-drag;
 }
 

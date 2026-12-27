@@ -1062,9 +1062,17 @@ describe('LyricsView', () => {
         const zoomOut = screen.getByRole('button', { name: '缩小歌词' })
         const zoomIn = screen.getByRole('button', { name: '放大歌词' })
         // 字号容器不能再挂 hit-expand：其 ::after 会盖住内部减/加按钮并吞掉点击
-        expect(document.querySelector('.lyrics-apple-font-control')?.className).not.toContain(
-          'hit-expand'
-        )
+        const fontControl = document.querySelector('.lyrics-apple-font-control') as HTMLElement
+        expect(fontControl.className).not.toContain('hit-expand')
+        // 与左侧快捷按钮同尺寸的两个独立圆形按钮，中间不再有分隔线
+        expect(fontControl.querySelector(':scope > span[aria-hidden="true"]')).toBeNull()
+        for (const btn of [zoomOut, zoomIn]) {
+          expect(btn.className).toContain('h-7')
+          expect(btn.className).toContain('w-7')
+          expect(btn.className).toContain('rounded-full')
+          expect(btn.className).toContain('bg-white/[0.06]')
+        }
+        expect(zoomOut.querySelector('svg')).toHaveAttribute('width', '13')
         const baseBefore = parseFloat(root.style.getPropertyValue('--apple-base'))
         fireEvent.click(zoomIn)
         await waitFor(() => {
