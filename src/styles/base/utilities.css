@@ -45,6 +45,46 @@
 }
 
 /* ============================================================
+   底栏左下角歌曲信息按钮：标题 / 歌手 / 当前歌词保持固定不动，
+   只让独立背景层按全局 Dock 节奏缩放（悬停 260ms、离开 560ms、按压 100ms，重力缓动）。
+   ============================================================ */
+.pb-song-info {
+  position: relative;
+  isolation: isolate;
+}
+
+.pb-song-info-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 12px;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(1);
+  transform-origin: center;
+  transition:
+    transform 560ms var(--md-ease-gravity),
+    opacity 180ms linear;
+}
+
+.pb-song-info:hover .pb-song-info-bg,
+.pb-song-info:focus-visible .pb-song-info-bg {
+  opacity: 1;
+  transform: scale(1.04);
+  transition:
+    transform 260ms var(--md-ease-gravity),
+    opacity 180ms linear;
+}
+
+.pb-song-info:active .pb-song-info-bg {
+  opacity: 1;
+  transform: scale(0.97);
+  transition:
+    transform 100ms var(--md-ease-gravity),
+    opacity 120ms linear;
+}
+
+/* ============================================================
    底栏控制键（.pb-btn）：图标保持固定居中，悬停/按压只让圆形背景层缩放。
    按钮本体不再做 transform，避免鼠标靠近/移入时图标跟着像素抖动；
    灰色悬停圈（::before）从 0.9 放大到 1.16，按压时略收并加深。
@@ -442,8 +482,13 @@
     transition: none;
   }
   .dock-hover-scale,
-  .dock-hover-group-scale {
+  .dock-hover-group-scale,
+  .pb-song-info-bg {
     transition: none;
+  }
+  .pb-song-info:hover .pb-song-info-bg,
+  .pb-song-info:active .pb-song-info-bg {
+    transform: none !important;
   }
   .dock-hover-scale:hover,
   .dock-hover-scale:active,
@@ -519,11 +564,17 @@ html.low-performance .play-cover-trigger:active .play-cover-orb {
   transform: none !important;
 }
 
+html.low-performance .pb-song-info-bg,
 html.low-performance .play-all-pill-bg,
 html.low-performance .play-all-pill-bg::after,
 html.low-performance .dock-hover-scale,
 html.low-performance .dock-hover-group-scale {
   transition: none;
+}
+
+html.low-performance .pb-song-info:hover .pb-song-info-bg,
+html.low-performance .pb-song-info:active .pb-song-info-bg {
+  transform: none !important;
 }
 
 html.low-performance .dock-hover-scale:hover,

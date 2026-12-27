@@ -105,7 +105,12 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
 
     const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
     expect(infoBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
-    expect(infoBtn).toHaveClass('hover:bg-white/[0.08]')
+    expect(infoBtn).toHaveClass('pb-song-info')
+    const infoBg = infoBtn.querySelector('.pb-song-info-bg')
+    expect(infoBg).not.toBeNull()
+    expect(infoBg).toHaveClass('bg-white/[0.08]')
+    expect(infoBtn).not.toHaveClass('active:scale-[0.985]')
+    expect(infoBtn.className).not.toContain('transition-[background-color,transform]')
   })
 
   it('点击右侧标题、歌手或当前歌词任意位置都会进入歌词页', () => {
@@ -135,7 +140,9 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     // 封面悬停不再叠麦克风图标；右侧歌曲信息区保留歌词入口图标
     expect(coverBtn.querySelector('.lucide-mic-vocal')).toBeNull()
     expect(infoBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
-    expect(infoBtn).toHaveClass('hover:bg-white/[0.08]')
+    // 文字保持固定，悬停/按压只让独立背景层缩放
+    expect(infoBtn.querySelector('.pb-song-info-bg')).toHaveClass('bg-white/[0.08]')
+    expect(infoBtn).not.toHaveClass('active:scale-[0.985]')
   })
 
   it('底栏左下角右键阻止 WebView 原生菜单，并打开当前歌曲的全局右键菜单', () => {
