@@ -44,6 +44,7 @@ import LyricsActionButtons from '../components/player/lyrics/LyricsActionButtons
 import { useLyricsTrackMeta } from '../hooks/useLyricsTrackMeta'
 import { useLyricsLines } from '../hooks/useLyricsLines'
 import { useLyricsScroll } from '../hooks/useLyricsScroll'
+import { playNextWithFeedback, playPrevWithFeedback } from '../utils/playbackFeedback'
 
 /** 样式 3 场景底色 / 当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
 const FX_COLOR_TRANSITION_MS = 320
@@ -59,8 +60,6 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const seek = usePlayerStore((state) => state.seek)
   const duration = usePlayerStore((state) => state.duration)
-  const playNext = usePlayerStore((state) => state.playNext)
-  const playPrev = usePlayerStore((state) => state.playPrev)
   const navigateEntity = useEntityNavStore((s) => s.navigate)
   // 沉浸歌词快捷操作：喜欢 / 隐藏 / 加入歌单
   const isLiked = useLibraryStore((state) =>
@@ -544,10 +543,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         onOpenAlbum: handleOpenAlbum,
         onOpenArtist: handleOpenArtist,
         onPrev: () => {
-          void playPrev?.()
+          void playPrevWithFeedback()
         },
         onNext: () => {
-          void playNext?.()
+          void playNextWithFeedback()
         },
         onSeek: seek,
         lyricsPane: renderLyricsPane(immersiveStyle),

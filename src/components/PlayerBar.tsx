@@ -20,6 +20,7 @@ import { anchorFromElement } from '../utils/anchor'
 import Tooltip from './Tooltip'
 import { cn } from '../utils/cn'
 import { toggleSongLike, toggleSongHidden } from '../utils/songActions'
+import { playNextWithFeedback, playPrevWithFeedback } from '../utils/playbackFeedback'
 
 // QueuePanel 是 framer-motion 在首屏的消费者之一，首次打开播放队列才加载；
 // 加载后保持挂载，AnimatePresence 的退出动画依赖组件存活
@@ -37,8 +38,6 @@ export default function PlayerBar({
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const duration = usePlayerStore((s) => s.duration)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
-  const playNext = usePlayerStore((s) => s.playNext)
-  const playPrev = usePlayerStore((s) => s.playPrev)
   const seek = usePlayerStore((s) => s.seek)
   const setVolume = usePlayerStore((s) => s.setVolume)
   // 播放队列面板状态提升到 uiStore，供 Agent 白名单与底栏按钮共用
@@ -69,6 +68,14 @@ export default function PlayerBar({
   const handleCycleMode = useCallback(() => {
     cyclePlayMode()
   }, [cyclePlayMode])
+
+  const handlePlayPrev = useCallback(() => {
+    void playPrevWithFeedback()
+  }, [])
+
+  const handlePlayNext = useCallback(() => {
+    void playNextWithFeedback()
+  }, [])
 
   // 底栏左下角右键：阻止 WebView2 原生「将图像另存为 / 复制图像」菜单，
   // 改为与歌曲列表一致的全局歌曲右键菜单（加入歌单 / 喜欢 / 隐藏等）
@@ -196,8 +203,8 @@ export default function PlayerBar({
               isPlaying={isPlaying}
               playMode={playMode}
               onTogglePlay={togglePlay}
-              onPlayPrev={playPrev}
-              onPlayNext={playNext}
+              onPlayPrev={handlePlayPrev}
+              onPlayNext={handlePlayNext}
               onCycleMode={handleCycleMode}
             />
             <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'}>
