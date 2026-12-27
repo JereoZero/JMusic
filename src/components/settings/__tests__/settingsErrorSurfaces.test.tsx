@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, renderHook, screen, fireEvent, waitFor, act } from '../../../test/utils'
 
-const { mockApi, mockToast } = vi.hoisted(() => ({
+const { mockApi, mockAgentApi, mockToast } = vi.hoisted(() => ({
   mockToast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-  mockApi: {
+  mockAgentApi: {
     getAgentControlStatus: vi.fn(),
     getAgentCliInfo: vi.fn(),
     setAgentControlEnabled: vi.fn(),
+  },
+  mockApi: {
     getPlaybackSettings: vi.fn(),
     listOutputDevices: vi.fn(),
     setPlaybackOptions: vi.fn(),
@@ -24,6 +26,7 @@ const { mockApi, mockToast } = vi.hoisted(() => ({
 
 vi.mock('sonner', () => ({ toast: mockToast }))
 vi.mock('../../../api/modules', () => mockApi)
+vi.mock('../../../api/modules/agent', () => mockAgentApi)
 
 import SettingsAgentTab from '../SettingsAgentTab'
 import { useSettingsPlayback } from '../../../hooks/useSettingsPlayback'
@@ -43,8 +46,8 @@ describe('设置页失败入口只弹一条错误 toast（S1-18）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    mockApi.getAgentControlStatus.mockResolvedValue({ enabled: true, protocol_version: 1 })
-    mockApi.getAgentCliInfo.mockResolvedValue({
+    mockAgentApi.getAgentControlStatus.mockResolvedValue({ enabled: true, protocol_version: 1 })
+    mockAgentApi.getAgentCliInfo.mockResolvedValue({
       path: '/x/jlocal-cli',
       in_path: true,
       path_entry: null,
@@ -61,9 +64,9 @@ describe('设置页失败入口只弹一条错误 toast（S1-18）', () => {
   })
 
   it('SettingsAgentTab：切换 Agent 控制失败只弹一条含详情的提示', async () => {
-    mockApi.setAgentControlEnabled.mockRejectedValueOnce(new Error('权限被拒绝'))
+    mockAgentApi.setAgentControlEnabled.mockRejectedValueOnce(new Error('权限被拒绝'))
     render(<SettingsAgentTab primaryColor="#ff8800" />)
-    await waitFor(() => expect(mockApi.getAgentControlStatus).toHaveBeenCalled())
+    await waitFor(() => expect(mockAgentApi.getAgentControlStatus).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('switch', { name: '允许本机 Agent 控制' }))
     await waitFor(() =>
       expect(mockToast.error).toHaveBeenCalledWith('切换 Agent 控制失败：权限被拒绝')

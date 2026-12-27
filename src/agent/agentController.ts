@@ -1,5 +1,6 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import * as api from '../api/modules'
+import * as agentApi from '../api/modules/agent'
 import { APP_CONFIG } from '../config'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistStore } from '../stores/playlistStore'
@@ -1139,9 +1140,9 @@ async function handleAgentEvent(event: { payload: AgentControlRequestEvent }) {
   const payload = event?.payload
   if (!payload || typeof payload.request_id !== 'string' || !payload.request_id) return
   const response = await executeAgentCommand(payload.command)
-  if (typeof api.agentControlRespond !== 'function') return
+  if (typeof agentApi.agentControlRespond !== 'function') return
   try {
-    await api.agentControlRespond(payload.request_id, response)
+    await agentApi.agentControlRespond(payload.request_id, response)
   } catch (error) {
     console.warn('Agent control response failed:', error)
   }
@@ -1166,9 +1167,9 @@ async function flushAgentControlReady(): Promise<void> {
     return
   }
   if (!uiReadyWanted || uiReadyNotified || listenerSlot !== slot) return
-  if (typeof api.agentControlReady !== 'function') return
+  if (typeof agentApi.agentControlReady !== 'function') return
   try {
-    await api.agentControlReady()
+    await agentApi.agentControlReady()
     uiReadyNotified = true
   } catch (error) {
     console.warn('Agent control ready notification failed:', error)

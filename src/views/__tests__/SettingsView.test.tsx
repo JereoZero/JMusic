@@ -27,7 +27,16 @@ vi.mock('sonner', () => ({
 
 import { toast } from 'sonner'
 
-const { mockApi } = vi.hoisted(() => ({
+const { mockApi, mockAgentApi } = vi.hoisted(() => ({
+  mockAgentApi: {
+    getAgentControlStatus: vi.fn().mockResolvedValue({ enabled: true, protocol_version: 1 }),
+    getAgentCliInfo: vi.fn().mockResolvedValue({
+      path: '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli',
+      in_path: true,
+      path_entry: '/Users/jz/.local/bin/jlocal-cli',
+    }),
+    setAgentControlEnabled: vi.fn().mockResolvedValue(undefined),
+  },
   mockApi: {
     getPrimaryMusicFolder: vi.fn(),
     getSecondaryFolders: vi.fn(),
@@ -108,6 +117,7 @@ const { mockApi } = vi.hoisted(() => ({
 }))
 
 vi.mock('../../api/modules', () => mockApi)
+vi.mock('../../api/modules/agent', () => mockAgentApi)
 
 vi.mock('../../hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../hooks')>()
@@ -158,13 +168,13 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     mockApi.listOutputDevices.mockResolvedValue([])
     mockApi.getSystemSettings.mockResolvedValue({ close_to_tray: false, autostart: false })
     mockApi.getFolderWatchEnabled.mockResolvedValue(false)
-    mockApi.getAgentControlStatus.mockResolvedValue({ enabled: true, protocol_version: 1 })
-    mockApi.getAgentCliInfo.mockResolvedValue({
+    mockAgentApi.getAgentControlStatus.mockResolvedValue({ enabled: true, protocol_version: 1 })
+    mockAgentApi.getAgentCliInfo.mockResolvedValue({
       path: '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli',
       in_path: true,
       path_entry: '/Users/jz/.local/bin/jlocal-cli',
     })
-    mockApi.setAgentControlEnabled.mockResolvedValue(undefined)
+    mockAgentApi.setAgentControlEnabled.mockResolvedValue(undefined)
     mockApi.setPlaybackOptions.mockResolvedValue(undefined)
     mockApi.setCloseToTray.mockResolvedValue(undefined)
     mockApi.setAutostart.mockResolvedValue(true)
@@ -397,7 +407,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       await waitFor(() =>
         expect(screen.getByRole('heading', { name: 'Agent 控制（调试中）' })).toBeInTheDocument()
       )
-      await waitFor(() => expect(mockApi.getAgentCliInfo).toHaveBeenCalled())
+      await waitFor(() => expect(mockAgentApi.getAgentCliInfo).toHaveBeenCalled())
       expect(document.querySelector('[data-agent-cli-path]')?.textContent).toBe(
         '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli'
       )
@@ -453,8 +463,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
-    await waitFor(() => expect(mockApi.getAgentCliInfo).toHaveBeenCalled())
-    await waitFor(() => expect(mockApi.getAgentControlStatus).toHaveBeenCalled())
+    await waitFor(() => expect(mockAgentApi.getAgentCliInfo).toHaveBeenCalled())
+    await waitFor(() => expect(mockAgentApi.getAgentControlStatus).toHaveBeenCalled())
 
     const preview = document.querySelector('[data-agent-skill-preview]') as HTMLElement
     expect(preview.textContent).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
@@ -468,7 +478,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(preview.textContent).toContain('jlocal-cli mini queue on')
 
     fireEvent.click(screen.getByRole('switch', { name: '允许本机 Agent 控制' }))
-    await waitFor(() => expect(mockApi.setAgentControlEnabled).toHaveBeenCalledWith(false))
+    await waitFor(() => expect(mockAgentApi.setAgentControlEnabled).toHaveBeenCalledWith(false))
     expect(screen.getByText('已关闭')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '复制 Agent Skill' }))
@@ -937,18 +947,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(mockApi.getLogs).not.toHaveBeenCalled()
   })
 
-  it('标准版保留旧状态过渡开关，可在无调试页入口时关闭已隐藏的 Agent / 液态玻璃状态', async () => {
+  it('标准版保留旧状态过渡开关，可在无调试页入口时关闭已隐藏的液态玻璃状态', async () => {
     if (IS_PRO_EDITION) return
     useBackgroundStore.setState({ mode: 'liquid-glass', glass: true })
     const view = render(<StandardHiddenFeatureSwitches advancedSwitch primaryColor="#3b82f6" />)
-    expect(mockApi.getAgentControlStatus).toHaveBeenCalled()
-
-    const agentSwitch = await screen.findByRole('switch', { name: 'Agent 控制' })
-    await waitFor(() => expect(agentSwitch).toHaveAttribute('aria-checked', 'true'))
-    await waitFor(() => expect(agentSwitch).not.toBeDisabled())
-    fireEvent.click(agentSwitch)
-    await waitFor(() => expect(mockApi.setAgentControlEnabled).toHaveBeenCalledWith(false))
-    await waitFor(() => expect(agentSwitch).toHaveAttribute('aria-checked', 'false'))
+    expect(screen.queryByRole('switch', { name: 'Agent 控制' })).toBeNull()
 
     const glassThemeSwitch = screen.getByRole('switch', { name: 'Mac 液态玻璃主题' })
     expect(glassThemeSwitch).toHaveAttribute('aria-checked', 'true')
@@ -964,7 +967,6 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     // 高级开关锁定时，过渡开关与已有隐藏开关一样只读
     view.rerender(<StandardHiddenFeatureSwitches advancedSwitch={false} primaryColor="#3b82f6" />)
-    expect(screen.getByRole('switch', { name: 'Agent 控制' })).toBeDisabled()
     expect(screen.getByRole('switch', { name: 'Mac 液态玻璃主题' })).toBeDisabled()
     expect(screen.getByRole('switch', { name: '液态玻璃质感' })).toBeDisabled()
   })

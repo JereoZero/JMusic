@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import * as api from '../../api/modules'
+import * as agentApi from '../../api/modules/agent'
 import {
   acquireAgentControlListener,
   executeAgentCommand,
@@ -37,6 +37,10 @@ const { mockApi } = vi.hoisted(() => ({
 }))
 
 vi.mock('../../api/modules', () => ({ ...mockApi, default: mockApi }))
+vi.mock('../../api/modules/agent', () => ({
+  agentControlReady: mockApi.agentControlReady,
+  agentControlRespond: mockApi.agentControlRespond,
+}))
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn().mockResolvedValue(vi.fn()),
 }))
@@ -1392,6 +1396,6 @@ describe('agentController - 当前歌曲喜欢 / 隐藏 / 加入歌单', () => {
 
 describe('api mock sanity', () => {
   it('exposes mocked agent respond', () => {
-    expect(typeof api.agentControlRespond).toBe('function')
+    expect(typeof agentApi.agentControlRespond).toBe('function')
   })
 })

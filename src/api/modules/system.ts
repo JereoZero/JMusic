@@ -251,39 +251,3 @@ export async function setCloseToTray(enabled: boolean): Promise<void> {
 export async function setAutostart(enabled: boolean): Promise<boolean> {
   return invokeWriteApi<boolean>('set_autostart', { enabled })
 }
-
-// ==================== 本机 Agent 控制 ====================
-
-export interface AgentControlStatus {
-  enabled: boolean
-  protocol_version: number
-}
-
-export interface AgentCliInfo {
-  /** 随应用分发的 jlocal-cli 完整绝对路径 */
-  path: string
-  /** 是否已可通过 PATH 调用（或已注册到用户 PATH） */
-  in_path: boolean
-  /** Unix 为符号链接路径；Windows 为写入用户 PATH 的目录 */
-  path_entry: string | null
-}
-
-export async function getAgentControlStatus(): Promise<AgentControlStatus> {
-  return invokeApi<AgentControlStatus>('get_agent_control_status')
-}
-
-export async function getAgentCliInfo(): Promise<AgentCliInfo> {
-  return invokeApi<AgentCliInfo>('get_agent_cli_info')
-}
-
-export async function setAgentControlEnabled(enabled: boolean): Promise<void> {
-  await invokeWriteApi<void>('set_agent_control_enabled', { enabled })
-}
-
-export async function agentControlReady(): Promise<void> {
-  await invokeWriteApi<void>('agent_control_ready')
-}
-
-export async function agentControlRespond(requestId: string, response: unknown): Promise<void> {
-  await invokeWriteApi<void>('agent_control_respond', { requestId, response })
-}

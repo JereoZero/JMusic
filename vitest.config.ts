@@ -19,6 +19,10 @@ export default defineConfig(({ mode }) => {
           import.meta.dirname,
           `src/editions/${edition}/agentSettings.tsx`
         ),
+        '@agent-bridge': path.resolve(
+          import.meta.dirname,
+          `src/editions/${edition}/agentBridge.ts`
+        ),
       },
     },
     test: {

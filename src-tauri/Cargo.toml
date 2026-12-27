@@ -5,6 +5,12 @@ edition = "2021"
 # 存在 src/bin/jlocal-cli.rs 时告诉 cargo / Tauri CLI 主程序是哪一个，避免打包把 CLI 当成 app 可执行文件
 default-run = "jlocal"
 
+# 随应用分发的 Agent CLI 仅随 Pro 构建：标准版不编译、不打包 jlocal-cli
+[[bin]]
+name = "jlocal-cli"
+path = "src/bin/jlocal-cli.rs"
+required-features = ["pro-formats"]
+
 [dependencies]
 # Tauri 框架
 tauri = { version = "2.13.1", features = ["macos-private-api", "tray-icon", "image-png"] }

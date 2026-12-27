@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Bot, Check, Copy, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
-import * as api from '../../api/modules'
+import * as agentApi from '../../api/modules/agent'
+import type { AgentCliInfo } from '../../api/modules/agent'
 import { buildAgentSkillText, AGENT_SKILL_TITLE } from '../../config/agentSkill'
 import { IS_PRO_EDITION } from '../../config/edition'
 import { getOnPrimary } from '../../config/themes'
@@ -23,13 +24,13 @@ export default function SettingsAgentTab({ primaryColor }: { primaryColor: strin
   const [agentSkillCopied, setAgentSkillCopied] = useState(false)
   const [agentControlEnabled, setAgentControlEnabled] = useState(true)
   const [agentControlBusy, setAgentControlBusy] = useState(false)
-  const [agentCliInfo, setAgentCliInfo] = useState<api.AgentCliInfo | null>(null)
+  const [agentCliInfo, setAgentCliInfo] = useState<AgentCliInfo | null>(null)
 
   // 读取本机控制开关状态与随应用分发的 CLI 完整路径
   useEffect(() => {
     let cancelled = false
-    if (typeof api.getAgentControlStatus === 'function') {
-      api
+    if (typeof agentApi.getAgentControlStatus === 'function') {
+      agentApi
         .getAgentControlStatus()
         .then((status) => {
           if (!cancelled) setAgentControlEnabled(Boolean(status.enabled))
@@ -38,8 +39,8 @@ export default function SettingsAgentTab({ primaryColor }: { primaryColor: strin
           if (!cancelled) handleError(error, '加载 Agent 控制状态')
         })
     }
-    if (typeof api.getAgentCliInfo === 'function') {
-      api
+    if (typeof agentApi.getAgentCliInfo === 'function') {
+      agentApi
         .getAgentCliInfo()
         .then((info) => {
           if (!cancelled) setAgentCliInfo(info)
@@ -56,9 +57,9 @@ export default function SettingsAgentTab({ primaryColor }: { primaryColor: strin
   const handleCopyAgentSkill = async () => {
     let cliPath = agentCliInfo?.path
     // 用户刚进 Agent 页就点复制时，先确保拿到完整路径，避免复制出不含路径的旧模板
-    if (!cliPath && typeof api.getAgentCliInfo === 'function') {
+    if (!cliPath && typeof agentApi.getAgentCliInfo === 'function') {
       try {
-        const info = await api.getAgentCliInfo()
+        const info = await agentApi.getAgentCliInfo()
         cliPath = info.path
         setAgentCliInfo(info)
       } catch {
@@ -75,11 +76,11 @@ export default function SettingsAgentTab({ primaryColor }: { primaryColor: strin
   }
 
   const handleToggleAgentControl = async () => {
-    if (typeof api.setAgentControlEnabled !== 'function' || agentControlBusy) return
+    if (typeof agentApi.setAgentControlEnabled !== 'function' || agentControlBusy) return
     setAgentControlBusy(true)
     try {
       const next = !agentControlEnabled
-      await api.setAgentControlEnabled(next)
+      await agentApi.setAgentControlEnabled(next)
       setAgentControlEnabled(next)
       toast.success(next ? '已开启本机 Agent 控制' : '已关闭本机 Agent 控制')
     } catch (error) {

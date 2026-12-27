@@ -1,7 +1,9 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(feature = "pro-formats")]
 mod agent_cli;
+#[cfg(feature = "pro-formats")]
 mod agent_control;
 mod album_identity;
 mod app_log;
@@ -301,7 +303,8 @@ fn main() {
             let startup_scan_gate = startup_scan::StartupScanGate::new();
             app.manage(startup_scan_gate.clone());
 
-            // 本机 Agent 白名单控制服务（仅 127.0.0.1，随机令牌；命令白名单在代码层校验）
+            // 本机 Agent 白名单控制服务（仅 Pro 构建；127.0.0.1，随机令牌；命令白名单在代码层校验）
+            #[cfg(feature = "pro-formats")]
             match agent_control::init(&app_handle, &db) {
                 Ok(state) => {
                     app.manage(state);
@@ -560,12 +563,17 @@ fn main() {
             commands::get_system_settings,
             commands::set_close_to_tray,
             commands::set_autostart,
-            // 本机 Agent 白名单控制
+            // 本机 Agent 白名单控制（仅 Pro 构建）
+            #[cfg(feature = "pro-formats")]
             commands::get_agent_control_status,
             commands::trigger_startup_scan,
+            #[cfg(feature = "pro-formats")]
             commands::get_agent_cli_info,
+            #[cfg(feature = "pro-formats")]
             commands::set_agent_control_enabled,
+            #[cfg(feature = "pro-formats")]
             commands::agent_control_ready,
+            #[cfg(feature = "pro-formats")]
             commands::agent_control_respond,
             // 窗口状态自检（修复 macOS resizeIncrements 损坏导致的无法缩放）
             window_health::ensure_window_resizable_state,
@@ -605,6 +613,7 @@ fn main() {
     };
     app.run(|app_handle, event| {
         if matches!(event, tauri::RunEvent::Exit) {
+            #[cfg(feature = "pro-formats")]
             agent_control::cleanup(app_handle);
             // S9-17：退出前结算当前播放会话并等待历史/计数落盘。
             if let Some(player) = app_handle.try_state::<player::AudioPlayer>() {

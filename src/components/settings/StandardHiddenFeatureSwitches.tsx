@@ -1,9 +1,6 @@
-import { useEffect, useState } from 'react'
-import * as api from '../../api/modules'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
-import { handleSettingsError } from './settingsError'
 
 interface HiddenFeatureSwitchRowProps {
   featureId: string
@@ -76,7 +73,7 @@ export function HiddenFeatureSwitchRow({
 
 /**
  * 标准版过渡开关：
- * - 常规界面不再展示 Agent 页面、「Mac 液态玻璃」主题与液态玻璃质感开关；
+ * - 常规界面不再展示「Mac 液态玻璃」主题与液态玻璃质感开关；
  * - 旧版本可能仍留着开启状态，这里保留可关闭/回退的开关；
  * - Pro 版有正常入口，不渲染本组件。
  */
@@ -91,59 +88,11 @@ export default function StandardHiddenFeatureSwitches({
   const setMode = useBackgroundStore((s) => s.setMode)
   const glass = useBackgroundStore((s) => s.glass)
   const setGlass = useBackgroundStore((s) => s.setGlass)
-  const [agentEnabled, setAgentEnabled] = useState<boolean | null>(null)
-  const [agentBusy, setAgentBusy] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    if (typeof api.getAgentControlStatus !== 'function') {
-      setAgentEnabled(false)
-      return
-    }
-    api
-      .getAgentControlStatus()
-      .then((status) => {
-        if (!cancelled) setAgentEnabled(Boolean(status.enabled))
-      })
-      .catch((error) => {
-        if (cancelled) return
-        setAgentEnabled(false)
-        handleSettingsError(error, '加载 Agent 控制状态', '加载 Agent 控制状态失败')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const handleToggleAgent = async () => {
-    if (typeof api.setAgentControlEnabled !== 'function' || agentEnabled === null || agentBusy) {
-      return
-    }
-    setAgentBusy(true)
-    try {
-      const next = !agentEnabled
-      await api.setAgentControlEnabled(next)
-      setAgentEnabled(next)
-    } catch (error) {
-      handleSettingsError(error, '切换 Agent 控制', '切换 Agent 控制失败')
-    } finally {
-      setAgentBusy(false)
-    }
-  }
 
   const isGlassTheme = mode === 'liquid-glass'
 
   return (
     <>
-      <HiddenFeatureSwitchRow
-        featureId="agent-control"
-        label="Agent 控制"
-        description="标准版已隐藏 Agent 页面；旧版本遗留的本机 Agent 控制可在此关闭"
-        checked={Boolean(agentEnabled)}
-        disabled={!advancedSwitch || agentBusy || agentEnabled === null}
-        primaryColor={primaryColor}
-        onChange={() => void handleToggleAgent()}
-      />
       <HiddenFeatureSwitchRow
         featureId="liquid-glass-theme"
         label="Mac 液态玻璃主题"

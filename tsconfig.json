@@ -23,7 +23,8 @@
       "@utils/*": ["./src/utils/*"],
       "@types/*": ["./src/types/*"],
       "@lyrics-wild": ["./src/editions/standard/lyricsWild"],
-      "@agent-settings": ["./src/editions/standard/agentSettings"]
+      "@agent-settings": ["./src/editions/standard/agentSettings"],
+      "@agent-bridge": ["./src/editions/standard/agentBridge"]
     }
   },
   "include": ["src"],
