@@ -87,6 +87,13 @@ describe('playQueue - 预取上下首', () => {
     expect(getPrevSongInQueue(tracks, 0, 'list')?.id).toBe('4')
     expect(getPrevSongInQueue(tracks, 2, 'hot')?.id).toBe('2')
   })
+
+  it('getPrevSongInQueue 在尚未开始播放（currentIndex=-1）时回退到最后一首', () => {
+    expect(getPrevSongInQueue(tracks, -1, 'list')?.id).toBe('4')
+    expect(getPrevSongInQueue(tracks, -1, 'shuffle')?.id).toBe('4')
+    expect(getPrevSongInQueue(tracks, -1, 'hot')?.id).toBe('4')
+    expect(getPrevSongInQueue(tracks, -1, 'loop')).toBeNull()
+  })
 })
 
 describe('playQueue - 切歌索引计算', () => {

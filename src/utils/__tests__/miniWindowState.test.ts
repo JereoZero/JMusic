@@ -64,11 +64,10 @@ describe('toLogicalSize', () => {
 })
 
 describe('classifyMiniResize', () => {
-  it('形状正确的正方形（队列关闭）不触发校正，记住当前边长', () => {
+  it('形状正确的正方形（队列关闭）不触发校正', () => {
     const d = classifyMiniResize({ logicalWidth: 320, logicalHeight: 320, queueOpen: false })
     expect(d.looksFullscreen).toBe(false)
     expect(d.shouldEnforce).toBe(false)
-    expect(d.persistSide).toBe(320)
   })
 
   it('队列打开时预期高度 = 边长 + 面板额外高度，形状匹配则不校正', () => {
@@ -79,22 +78,19 @@ describe('classifyMiniResize', () => {
     })
     expect(d.shouldEnforce).toBe(false)
     expect(d.targetHeight).toBe(320 + MINI_QUEUE_EXTENT)
-    expect(d.persistSide).toBe(320)
   })
 
-  it('长方形（400×600）拉回 1:1，取较长边 600 并记住 600', () => {
+  it('长方形（400×600）拉回 1:1，取较长边 600', () => {
     const d = classifyMiniResize({ logicalWidth: 400, logicalHeight: 600, queueOpen: false })
     expect(d.shouldEnforce).toBe(true)
     expect(d.targetSide).toBe(600)
     expect(d.targetHeight).toBe(600)
-    expect(d.persistSide).toBe(600)
   })
 
   it('超过上限 800 的尺寸钳制到 800', () => {
     const d = classifyMiniResize({ logicalWidth: 1500, logicalHeight: 1500, queueOpen: false })
     expect(d.shouldEnforce).toBe(true)
     expect(d.targetSide).toBe(MINI_MAX_WINDOW_SIZE)
-    expect(d.persistSide).toBe(MINI_MAX_WINDOW_SIZE)
   })
 
   it('队列打开时宽度 800、高度 600 视为疑似全屏/最大化，交由 Rust 侧复核', () => {
@@ -108,19 +104,16 @@ describe('classifyMiniResize', () => {
     expect(d.targetHeight).toBe(320 + MINI_QUEUE_EXTENT)
   })
 
-  it('低于下限 240 的正方形不触发强制校正，持久化边长回收到下限', () => {
+  it('低于下限 240 的正方形不触发强制校正', () => {
     const d = classifyMiniResize({ logicalWidth: 200, logicalHeight: 200, queueOpen: false })
     expect(d.shouldEnforce).toBe(false)
-    expect(d.persistSide).toBe(MINI_MIN_WINDOW_SIZE)
   })
 
   it('边界值 240 与 800 的正方形都保持正确形状', () => {
     const low = classifyMiniResize({ logicalWidth: 240, logicalHeight: 240, queueOpen: false })
     expect(low.shouldEnforce).toBe(false)
-    expect(low.persistSide).toBe(240)
     const high = classifyMiniResize({ logicalWidth: 800, logicalHeight: 800, queueOpen: false })
     expect(high.shouldEnforce).toBe(false)
-    expect(high.persistSide).toBe(800)
   })
 })
 
@@ -464,7 +457,6 @@ describe('多显示器 / 混合 DPI / 全屏边界（S4-09）', () => {
     ).toMatchObject({
       looksFullscreen: false,
       shouldEnforce: false,
-      persistSide: 800,
     })
 
     const at15 = toLogicalSize({ width: 1200, height: 1200 }, 1.5)

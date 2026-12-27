@@ -64,8 +64,6 @@ export interface MiniResizeDecision {
   targetSide: number
   /** 拉回目标高度（逻辑像素）；shouldEnforce 为 false 时无意义 */
   targetHeight: number
-  /** 形状正确或校正后，应持久化的专辑边长 */
-  persistSide: number
 }
 
 /**
@@ -95,11 +93,8 @@ export function classifyMiniResize(input: {
     Math.min(MINI_MAX_WINDOW_SIZE, Math.max(queueOpen ? w : Math.max(w, h), MINI_MIN_WINDOW_SIZE))
   )
   const targetHeight = getMiniWindowHeight(side, queueOpen)
-  const persistSide = shouldEnforce
-    ? side
-    : Math.min(MINI_MAX_WINDOW_SIZE, Math.round(Math.max(w, MINI_MIN_WINDOW_SIZE)))
 
-  return { looksFullscreen, shouldEnforce, targetSide: side, targetHeight, persistSide }
+  return { looksFullscreen, shouldEnforce, targetSide: side, targetHeight }
 }
 
 /**

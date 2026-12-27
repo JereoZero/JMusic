@@ -72,12 +72,8 @@ export function getNextSongInQueue<T>(queue: T[], currentIndex: number, mode: Pl
 
 /** 预取上一首（单曲循环保持在当前曲，其余模式按当前队列顺序取上一首） */
 export function getPrevSongInQueue<T>(queue: T[], currentIndex: number, mode: PlayMode): T | null {
-  if (queue.length === 0) return null
-  if (mode === 'loop') {
-    return queue[currentIndex] || null
-  }
-  const prevIndex = (currentIndex - 1 + queue.length) % queue.length
-  return queue[prevIndex]
+  const prevIndex = resolvePrevQueueIndex(currentIndex, queue.length, mode)
+  return prevIndex >= 0 ? (queue[prevIndex] ?? null) : null
 }
 
 /** 下一首应移动到的队列索引；队列为空时返回 -1 */

@@ -7,7 +7,6 @@ import {
   MINI_MIN_WINDOW_SIZE,
   saveMiniPosition,
   MINI_QUEUE_EXTENT,
-  saveMiniSize,
 } from '../utils/miniWindowGeometry'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import {
@@ -32,7 +31,6 @@ interface DragState {
   disposed: boolean
   applying: boolean
   pending: MiniResizeFrame | null
-  lastSide: number
   dispose: () => void
 }
 
@@ -80,7 +78,6 @@ function schedule(state: DragState, screenX: number, screenY: number): void {
     minSide: MINI_MIN_WINDOW_SIZE,
     maxSide: MINI_MAX_WINDOW_SIZE,
   })
-  state.lastSide = frame.side
   state.pending = frame
   void flush(state)
 }
@@ -90,7 +87,7 @@ function schedule(state: DragState, screenX: number, screenY: number): void {
  *
  * 系统原生边缘缩放会先拖成长方形再被 resize 事件拉回，观感是「弹一下」；
  * 这里在 mini 模式下关闭原生缩放（见 useMiniWindow），由 UI 四周 8 个透明热区
- * 接管拖拽：全程用 setSize(side, side) 实时保持 1:1，并在松手时持久化边长。
+ * 接管拖拽：全程用 setSize(side, side) 实时保持 1:1，并在松手时记住窗口位置。
  */
 export function useMiniWindowResize() {
   const dragRef = useRef<DragState | null>(null)
@@ -139,8 +136,7 @@ export function useMiniWindowResize() {
         state.disposed = true
         cleanupListeners()
         state.pending = null
-        if (state.ready && Number.isFinite(state.lastSide) && state.lastSide > 0) {
-          saveMiniSize(state.lastSide)
+        if (state.ready) {
           // 从西/北侧拖拽缩放会同时移动窗口原点，等最后一批 setPosition 生效后记住新位置
           window.setTimeout(() => {
             void win
@@ -175,7 +171,6 @@ export function useMiniWindowResize() {
         disposed: false,
         applying: false,
         pending: null,
-        lastSide: 0,
         dispose: finish,
       }
       dragRef.current = state
@@ -211,7 +206,6 @@ export function useMiniWindowResize() {
             Math.max(MINI_MIN_WINDOW_SIZE, Math.round(size.width / scale))
           )
           state.startPos = { x: position.x, y: position.y }
-          state.lastSide = state.startSide
           state.ready = true
           schedule(state, state.lastX, state.lastY)
         } catch (e) {

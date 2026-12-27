@@ -8,7 +8,6 @@ import {
   MINI_MAX_WINDOW_SIZE,
   MINI_QUEUE_EXTENT,
   getMiniWindowHeight,
-  saveMiniSize,
   readSavedMiniPosition,
   saveMiniPosition,
   type MiniWindowPosition,
@@ -425,10 +424,6 @@ export function useMiniWindow(
               if (decision.shouldEnforce) {
                 if (!isValidSize(decision.targetSide, decision.targetHeight)) return
                 await win.setSize(new LogicalSize(decision.targetSide, decision.targetHeight))
-                if (!cancelled) saveMiniSize(decision.persistSide)
-              } else {
-                // 形状正确且未超上限：记下用户拖到的专辑边长，下次进入 mini 沿用
-                saveMiniSize(decision.persistSide)
               }
             } catch (e) {
               console.error('mini 模式保持正方形窗口失败:', e)

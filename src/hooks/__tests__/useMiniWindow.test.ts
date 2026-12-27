@@ -7,7 +7,6 @@ import {
   MINI_WINDOW_SIZE,
   MINI_MIN_WINDOW_SIZE,
   MINI_MAX_WINDOW_SIZE,
-  MINI_SIZE_STORAGE_KEY,
   MINI_POSITION_STORAGE_KEY,
   MINI_QUEUE_EXTENT,
   clampPositionToWorkAreas,
@@ -403,7 +402,7 @@ describe('useMiniWindow', () => {
       height: 750,
     })
   })
-  it('用户调整 mini 正方形尺寸后会记住；下次进入 mini 仍从最小 240 打开', async () => {
+  it('用户调整 mini 正方形尺寸后不再写入已废弃的尺寸缓存；下次进入 mini 仍从最小 240 打开', async () => {
     const { rerender, unmount } = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },
     })
@@ -413,15 +412,19 @@ describe('useMiniWindow', () => {
       payload: { width: number; height: number }
     }) => void
 
-    // 物理 760×760 / scale 2 → 逻辑 380×380
+    // 物理 760×760 / scale 2 → 逻辑 380×380，形状正确不触发校正
     handler({ payload: { width: 760, height: 760 } })
-    await waitFor(() => expect(localStorage.getItem(MINI_SIZE_STORAGE_KEY)).toBe('380'))
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(localStorage.getItem('jlocal:mini-window-size')).toBeNull()
 
     rerender({ mini: false })
     await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
     unmount()
 
-    // 模拟重新打开 mini：与 macOS 测试10一致，每次进入都先回到最小 240，用户可自行拉大
+    // 模拟重新打开 mini：每次进入都先回到最小 240，用户可自行拉大
     mocks.win.setSize.mockClear()
     const second = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },
@@ -435,9 +438,9 @@ describe('useMiniWindow', () => {
     })
   })
 
-  it('非正方形调整后保存校正用的边长，非法存储值回退默认尺寸', async () => {
-    localStorage.setItem(MINI_SIZE_STORAGE_KEY, 'not-a-number')
-    const { rerender, unmount } = renderHook(({ mini }) => useMiniWindow(mini), {
+  it('非正方形调整会被拉回正方形，不再读写已废弃的尺寸缓存', async () => {
+    localStorage.removeItem('jlocal:mini-window-size')
+    const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },
     })
     rerender({ mini: true })
@@ -450,12 +453,17 @@ describe('useMiniWindow', () => {
     const handler = mocks.win.onResized.mock.calls[0][0] as (e: {
       payload: { width: number; height: number }
     }) => void
-    // 逻辑 450×520 → 拉成 520×520 并记住 520
+    // 逻辑 450×520 → 拉成 520×520（不再写入 localStorage）
     handler({ payload: { width: 900, height: 1040 } })
-    await waitFor(() => expect(localStorage.getItem(MINI_SIZE_STORAGE_KEY)).toBe('520'))
-    rerender({ mini: false })
     await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(2))
-    unmount()
+    const corrected = mocks.win.setSize.mock.calls[1][0] as LogicalSize
+    expect({ width: corrected.width, height: corrected.height }).toEqual({
+      width: 520,
+      height: 520,
+    })
+    expect(localStorage.getItem('jlocal:mini-window-size')).toBeNull()
+    rerender({ mini: false })
+    await waitFor(() => expect(mocks.win.setSize).toHaveBeenCalledTimes(3))
   })
 
   it('miniReady / normalReady 在窗口尺寸真正生效后才变为 true，避免超大封面与窗口恢复时提前动画', async () => {
@@ -502,8 +510,7 @@ describe('useMiniWindow', () => {
     await waitFor(() => expect(result.current.normalReady).toBe(true))
   })
 
-  it('mini 进入从 240 开始；拖拽超出上限时会被钳制并保存 800', async () => {
-    localStorage.setItem(MINI_SIZE_STORAGE_KEY, '2500')
+  it('mini 进入从 240 开始；拖拽超出上限时会被钳制为 800', async () => {
     const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },
     })
@@ -526,7 +533,7 @@ describe('useMiniWindow', () => {
       width: 800,
       height: 800,
     })
-    await waitFor(() => expect(localStorage.getItem(MINI_SIZE_STORAGE_KEY)).toBe('800'))
+    expect(localStorage.getItem('jlocal:mini-window-size')).toBeNull()
   })
 
   it('mini 期间被系统最大化 / 全屏（即使小屏逻辑宽度小于 800）会自动调用退出回调', async () => {

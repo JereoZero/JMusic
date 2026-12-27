@@ -1,4 +1,4 @@
-import { readStorageJSON, readStorageString, writeStorageJSON, writeStorageString } from './storage'
+import { readStorageJSON, writeStorageJSON } from './storage'
 
 /** mini 模式窗口最小边长：要容纳底部 5 个悬浮按钮（随机 / 上一首 / 播放 / 下一首 / 喜欢） */
 export const MINI_MIN_WINDOW_SIZE = 240
@@ -9,9 +9,6 @@ export const MINI_WINDOW_SIZE = MINI_MIN_WINDOW_SIZE
 /** mini 模式窗口最大边长：超过后封面会撑得过大且容易和系统全屏/最大化混淆，统一封顶 */
 export const MINI_MAX_WINDOW_SIZE = 800
 
-/** 记住用户本次会话拖拽后的 mini 正方形边长（逻辑像素）；下次进入 mini 仍从最小尺寸打开 */
-export const MINI_SIZE_STORAGE_KEY = 'jlocal:mini-window-size'
-
 /** mini「正在播放」列表面板固定在专辑框下方：面板高 260 + 间距 8 = 额外高度（逻辑像素） */
 export const MINI_QUEUE_PANEL_HEIGHT = 260
 export const MINI_QUEUE_GAP = 8
@@ -20,23 +17,6 @@ export const MINI_QUEUE_EXTENT = MINI_QUEUE_PANEL_HEIGHT + MINI_QUEUE_GAP
 /** 队列打开时窗口不是正方形，而是「正方形专辑框 + 下方列表面板」 */
 export function getMiniWindowHeight(side: number, queueOpen: boolean): number {
   return side + (queueOpen ? MINI_QUEUE_EXTENT : 0)
-}
-
-export function readSavedMiniSize(): number {
-  const raw = readStorageString('local', MINI_SIZE_STORAGE_KEY)
-  if (!raw) return MINI_WINDOW_SIZE
-  const value = Number(raw)
-  if (!Number.isFinite(value) || value <= 0) return MINI_WINDOW_SIZE
-  return Math.min(MINI_MAX_WINDOW_SIZE, Math.max(MINI_MIN_WINDOW_SIZE, Math.round(value)))
-}
-
-export function saveMiniSize(side: number): void {
-  if (!Number.isFinite(side) || side <= 0) return
-  writeStorageString(
-    'local',
-    MINI_SIZE_STORAGE_KEY,
-    String(Math.min(MINI_MAX_WINDOW_SIZE, Math.max(MINI_MIN_WINDOW_SIZE, Math.round(side))))
-  )
 }
 
 /** 记住 mini 窗口上次停靠的左上角（物理像素，跨显示器/DPI 用物理坐标更准确） */
