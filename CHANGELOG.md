@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.11.1 (2026-12-27)
+
+> 1.11.1 小版本：合入歌词与界面视觉修复、统一 Dock 式悬停动效，并补齐 Pro 独立标识、图标与打包配置。本版本仅本地 commit + tag，未 push。
+
+### 🎨 歌词与界面修复
+- 修复歌词样式 1/2/3 左下角封面圆角缺失、样式 1 右侧大圆弧切口与样式 2 Windows 顶栏避让
+- 修复刷新后或从原生 Mini 返回主界面时主色不同步：窗口隐藏/恢复可见时兜底落定目标色，聚焦时直接同步根变量
+- 播放进度条改用宽度填充，保持左右两端圆头，不再被缩放压扁
+- 统一列表、封面、Logo、导航与按钮的缓慢放大/回落悬停动效，左侧专辑/歌手/歌单竖栏保留 Dock 式互挤效果；Windows 全屏歌词退出按钮同步动效
+- 补齐主色通道与歌词 Dock 控件定向测试
+
+### 📦 Pro 独立打包与共享曲库
+- 新增 `branding.rs` 与 `tauri.pro.conf.json`：Pro 版使用独立应用标识 `com.jlocalmusic.pro`、显示名 `JlocalMusic Pro`、单实例锁、登录启动项、日志路径及 Pro 图标/托盘图标；新增 `npm run tauri:build:pro`，默认 `tauri:build` 仍只构建普通版
+- Pro 与普通版共享主音乐文件夹的 `.jlocal/music.db` 与 `JlocalData`：Pro 复用普通版数据目录的 `library-root` 指针，指向同一主音乐文件夹
+- 保持普通版与 Pro 版同机并存，版本号保持一致
+
+### ✅ 验证与版本
+- 前端：`typecheck`、`lint`、`format:check` 通过；标准模式 186 文件 / 1636 passed / 5 skipped，Pro 模式 186 文件 / 1640 passed / 1 skipped
+- Rust：`check:rust`（fmt / clippy / 测试）通过，标准 451 passed / 2 ignored；Pro feature 测试 458 passed / 2 ignored
+- 版本 1.11.1（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.11.1`，未 push
+
 ## v1.11.0 (2026-12-27)
 
 > 1.11 小版本：合入分支 5 的 macOS 原生玻璃与 Mini 收尾、9 号已验证的 Pro 歌词样式 4 / Pro 格式能力拆分，以及 Windows 启动即 Mini 与 Mini 视觉对齐；普通版与 Pro 版首次从构建层面隔离。本版本仅本地 commit + tag，未 push。
