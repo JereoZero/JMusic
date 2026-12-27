@@ -70,6 +70,24 @@ describe('LyricsPane 浏览焦点行（样式 2/3/4）', () => {
     expect(firstRow.querySelector('.lyrics-style2-hero-line')).toBeNull()
   })
 
+  it('样式 3（windows）单字当前句按 6 字宽封顶，不会撑成半屏高', () => {
+    render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'windows',
+          lyricLines: [{ time: 0, text: 'Wu' }],
+          style2Viewport: { width: 1657, height: 997 },
+        })}
+      />
+    )
+    const hero = document.querySelector('[data-line-index="0"]') as HTMLElement
+    expect(hero).toHaveClass('lyrics-style2-hero-line')
+    const heroSize = Number.parseFloat(hero.style.fontSize)
+    expect(heroSize).toBeGreaterThanOrEqual(48)
+    expect(heroSize).toBeLessThanOrEqual(260)
+  })
+
   it('样式 3（flat-fx）：hero 跟随 focusLineIndex', () => {
     const { rerender } = render(
       // @ts-expect-error refs 类型在 jsdom 下为 null 即可

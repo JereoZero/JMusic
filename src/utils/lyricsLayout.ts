@@ -60,6 +60,13 @@ export const FLAT_HERO_VARIANTS: readonly FlatHeroVariant[] = [
 /** 样式2 当前歌词字号下限 / 上限（px） */
 export const STYLE2_HERO_FONT_MIN = 34
 export const STYLE2_HERO_FONT_MAX = 720
+/**
+ * 样式3（windows 平面歌词）当前句的短句保护：无空格且估算宽度不超过 2.4 个全角字宽的单字 / 单个短词
+ * （如 “Wu” / “Woo” / “Yeah” / 单个汉字），按至少 6 个字宽估算字号，避免被高度上限拉到接近半屏；
+ * 其余短句与长句仍按原宽度自适应，保留正常 4–6 字歌词的满宽观感。
+ */
+export const STYLE2_HERO_SHORT_LINE_MIN_UNITS = 6
+export const STYLE2_HERO_SHORT_WORD_UNIT_LIMIT = 2.4
 
 /** 估算一行歌词的显示宽度（以中日韩全角字为 1em），只做一次字符扫描，开销可忽略 */
 export function estimateLyricUnits(text: string): number {
@@ -77,8 +84,9 @@ export function estimateLyricUnits(text: string): number {
 }
 
 /**
- * 样式2 当前歌词的基础字号：按歌词字数 + 可用视口宽高做一次简单估算，
- * 短句尽可能占满宽度（受高度上限约束），长句自动缩小；不做循环测量 / 二分，低 CPU 开销。
+ * 样式3（windows 平面歌词，内部沿用 style2 命名）当前歌词的基础字号：
+ * 按歌词字数 + 可用视口宽高做一次简单估算；短句 / 长句尽可能占满宽度（受高度上限约束），
+ * 单字 / 短词按至少 6 字宽保护，长句自动缩小；不做循环测量 / 二分，低 CPU 开销。
  */
 export function computeStyle2HeroFontSize(
   text: string,
@@ -87,7 +95,11 @@ export function computeStyle2HeroFontSize(
 ): number {
   const width = viewportWidth > 0 ? viewportWidth : 1200
   const height = viewportHeight > 0 ? viewportHeight : 720
-  const units = estimateLyricUnits(text)
+  const rawUnits = estimateLyricUnits(text)
+  const compact = text.trim()
+  const isShortWord =
+    compact.length > 0 && !/\s/.test(compact) && rawUnits <= STYLE2_HERO_SHORT_WORD_UNIT_LIMIT
+  const units = isShortWord ? Math.max(rawUnits, STYLE2_HERO_SHORT_LINE_MIN_UNITS) : rawUnits
   // 左右留白后按可用宽度约 90% 铺排；0.94 预留逐字缩放造成的宽度波动
   const byWidth = (Math.max(160, width - 48) * 0.9) / (units * 0.94)
   // 高度上限约 62%：短句可以顶满画面，同时配合 30% 锚点仍能完整显示

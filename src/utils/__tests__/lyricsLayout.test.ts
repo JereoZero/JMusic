@@ -19,6 +19,8 @@ import {
   LYRIC_TRANSLATION_NARROW_WIDTH,
   STYLE2_HERO_FONT_MAX,
   STYLE2_HERO_FONT_MIN,
+  STYLE2_HERO_SHORT_LINE_MIN_UNITS,
+  STYLE2_HERO_SHORT_WORD_UNIT_LIMIT,
   STYLE2_IDLE_LINES,
   STYLE2_LYRICS_FOCUS_RATIO,
   STYLE2_NEXT_LINES,
@@ -69,9 +71,9 @@ describe('lyricsLayout', () => {
     }
   })
 
-  it('样式2 字号按字数与视口自适应：短句大、长句小，并受上下限约束', () => {
+  it('样式3 字号按字数与视口自适应：短句大、长句小，并受上下限约束', () => {
     const short = computeStyle2HeroFontSize('你好', 1400, 900)
-    const medium = computeStyle2HeroFontSize('环太平洋四周', 1400, 900)
+    const medium = computeStyle2HeroFontSize('环太平洋四周的风', 1400, 900)
     const long = computeStyle2HeroFontSize(
       '这是一句非常非常长的歌词用来测试字号自动缩小',
       1400,
@@ -85,12 +87,34 @@ describe('lyricsLayout', () => {
 
     // 宽度受限时，估算宽度接近可用宽度的 90%（留出逐字缩放余量）
     const width = 1400
-    const units = estimateLyricUnits('环太平洋四周')
+    const units = estimateLyricUnits('环太平洋四周的风')
     expect(((width - 48) * 0.9) / (units * 0.94)).toBeCloseTo(medium, 0)
 
     // 视口为 0（jsdom 等）时使用 fallback 尺寸，不会返回 NaN / 0
     expect(computeStyle2HeroFontSize('环太平洋四周', 0, 0)).toBeGreaterThan(0)
     expect(Number.isFinite(computeStyle2HeroFontSize('', 0, 0))).toBe(true)
+  })
+
+  it('样式3 单字 / 单个短词按 6 字宽封顶，不再被拉到半屏高，且普通短句仍保持满宽动态', () => {
+    const width = 1657
+    const height = 997
+    const singleChar = computeStyle2HeroFontSize('舞', width, height)
+    const singleWord = computeStyle2HeroFontSize('Wu', width, height)
+    const interjection = computeStyle2HeroFontSize('Yeah', width, height)
+    const sixChars = computeStyle2HeroFontSize('环太平洋四周', width, height)
+    const fourChars = computeStyle2HeroFontSize('天涯过客', width, height)
+    const long = computeStyle2HeroFontSize('这是一句比较长的歌词用来测试字号', width, height)
+
+    expect(STYLE2_HERO_SHORT_LINE_MIN_UNITS).toBe(6)
+    expect(STYLE2_HERO_SHORT_WORD_UNIT_LIMIT).toBe(2.4)
+    // 单字 / 单个短词与 6 字歌词同宽，不再触及 62% 视口高度上限
+    expect(singleChar).toBe(sixChars)
+    expect(singleWord).toBe(sixChars)
+    expect(interjection).toBe(sixChars)
+    expect(singleWord).toBeLessThanOrEqual(260)
+    // 普通 4 字歌词仍按自身宽度放大到满宽，长句继续缩小
+    expect(fourChars).toBeGreaterThan(singleWord)
+    expect(long).toBeLessThan(singleWord)
   })
 
   it('样式2 逐字大小在可控范围内确定性微扰，标点与空格不缩放', () => {
