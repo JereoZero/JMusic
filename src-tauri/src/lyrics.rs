@@ -217,6 +217,17 @@ fn embedded_lyrics_text(tag: &lofty::tag::Tag) -> Option<&str> {
         .find(|content| !content.trim().is_empty())
 }
 
+/// 优先读取主标签，主标签没有歌词时再扫描其余标签（如 MP3 同时带 ID3v2 与 APE 标签）。
+fn embedded_lyrics_from_tags<'a>(
+    primary: Option<&'a lofty::tag::Tag>,
+    tags: &'a [lofty::tag::Tag],
+) -> Option<&'a str> {
+    primary
+        .into_iter()
+        .chain(tags.iter())
+        .find_map(embedded_lyrics_text)
+}
+
 pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
     let probe = match Probe::open(audio_path) {
         Ok(p) => p,
@@ -236,8 +247,7 @@ pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
         }
     };
 
-    let tag = tagged_file.primary_tag()?;
-    let lyrics_content = embedded_lyrics_text(tag)?;
+    let lyrics_content = embedded_lyrics_from_tags(tagged_file.primary_tag(), tagged_file.tags())?;
     if lyrics_content.len() as u64 > MAX_LYRICS_BYTES {
         debug!(
             "Skipping oversized embedded lyrics {:?}: {} bytes",
@@ -544,6 +554,32 @@ mod tests {
             ItemValue::Text("[00:02.00]timed".to_string()),
         ));
         assert_eq!(embedded_lyrics_text(&tag), Some("[00:02.00]timed"));
+    }
+
+    #[test]
+    fn test_embedded_lyrics_scans_secondary_tags_when_primary_lacks_lyrics() {
+        use lofty::tag::{ItemValue, Tag, TagItem, TagType};
+
+        let mut primary = Tag::new(TagType::Id3v2);
+        primary.push(TagItem::new(
+            ItemKey::TrackTitle,
+            ItemValue::Text("No lyrics here".to_string()),
+        ));
+        let mut secondary = Tag::new(TagType::VorbisComments);
+        secondary.push(TagItem::new(
+            ItemKey::Lyrics,
+            ItemValue::Text("[00:01.00]secondary tag lyrics".to_string()),
+        ));
+        let tags = [primary, secondary];
+        assert_eq!(
+            embedded_lyrics_from_tags(Some(&tags[0]), &tags),
+            Some("[00:01.00]secondary tag lyrics")
+        );
+        // 主标签自身没有可读标签时，仍应从非主标签里找到歌词
+        assert_eq!(
+            embedded_lyrics_from_tags(None, &tags),
+            Some("[00:01.00]secondary tag lyrics")
+        );
     }
 
     #[test]
