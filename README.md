@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.12.1** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.12.2** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -322,7 +322,15 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
-See [CHANGELOG.md](CHANGELOG.md) for release notes.
+### v1.12.2 (2026-12-27)
+
+- Mini window: unified the hover hint to "double-click to return | scroll wheel to seek"; restored the transparent rounded Windows context popup; fixed cover misalignment/tearing on first hover in the native macOS Mini.
+- Playback & library: improved stability for slow file loading, rapid play/pause toggling and output failures; corrected play-history durations; improved Pro format metadata/conversion compatibility, M3U path decoding and single-track refresh recovery.
+- Lyrics: added 0.1-second fine offset controls, improved external translation LRC alignment and timestamp tolerance, broader embedded-lyrics scanning and clear notices for oversized lyric files.
+- Theme & motion: smoother lyric/background color transitions, refined macOS native glass and liquid-glass rendering, and unified hover-scale feedback for buttons, covers and settings controls.
+- Windows stability: isolated development/test builds with a dedicated data directory and single-instance lock so they can run alongside the release build, with cleanup of stale legacy processes before release startup.
+
+For earlier releases, see [CHANGELOG.md](CHANGELOG.md).
 
 ## 🤝 Contributing
 

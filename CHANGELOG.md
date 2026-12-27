@@ -1,5 +1,63 @@
 # Changelog
 
+## v1.12.2 (2026-12-27)
+
+> 1.12.2 小版本：合入 macOS 侧 19 笔已完成提交（播放列表拖拽提示、主题取色与清空队列回落、歌词配色隔离 / CSS 变量过渡、低性能玻璃降载、移除临时渲染诊断、macOS 原生玻璃覆盖层扩展、液态玻璃质感收敛、普通歌词页封面缩放微调、歌词偏移 / 翻译 / 内嵌歌词与超大歌词提示 8 笔、macOS 原生 Mini 首次悬停封面撕裂修复）与 Windows 侧 16 笔已完成提交（播放历史总时长、S5-04 IPC 归一、S5-21 加载中暂停意图、S5-22 播放故障保留当前歌曲、S5-18/S5-19/S5-20 播放器会话模块收口、2 笔 Windows 启动隔离、Pro WMA/TTA 元数据兜底与转换来源收口、M3U 非 UTF-8 解码、单曲刷新历史占位提升、Windows Mini 右键弹窗透明浮层修复、2 笔悬停缩放反馈）；补充 Mini 悬停提示统一改动与 1 笔非 Windows 构建兼容修正。本版本不构建安装包；收尾同步 README、设置页宏观版本介绍与 CHANGELOG 后推送 GitHub（仅源码与版本 tag）。
+
+### 🎛️ Mini 小窗提示
+- React Mini 与 macOS 原生 SwiftUI Mini 悬停提示统一为「双击返回 | 滚轮调整进度条」，位于「双击返回」右侧
+- 移除进度条附近单独弹出的旧版「滚轮调节进度条」浮层及对应热区状态；macOS 最小 240px 宽度下提示行向左借回交通灯留白，保证完整显示
+- 补齐英文翻译 `Scroll wheel to seek`，更新 Mini 相关测试覆盖
+
+### 🎵 播放与播放历史
+- 播放历史接口改为返回 `songs.duration` 歌曲总时长，不再暴露本次已播放位置；修正历史列表与队列恢复时长显示，并保留 `play_history.duration` 原始已播放位置
+- 加载慢文件 / 连续切换播放暂停时按最终意图落定：加载期间登记暂停意图，加载完成后不会自动起播，并补发 `pause_song` 兜底（S5-21）
+- `playback_error` 输出 / 设备故障时保留当前歌曲、时长与队列位置，仅停止播放并提示错误，可点击播放重新加载重试；切歌加载失败仍保留回滚队列索引语义（S5-22）
+- 播放器拆分：`playerQueueSupport`（队列来源 / Gapless 辅助）、`playerSystemMedia`（系统媒体）、`playerSession`（播放会话动作与监听）从 `playerStore` 收口（S5-18/S5-19/S5-20）；`MiniPopupView` 的 invoke 统一走 `invokeRaw`（S5-04）
+
+### 🎨 主题与歌词
+- 切歌取色未完成时通过 `useDisplayCoverColors` 延续上一首背景配色，不再闪回默认无封面蓝；清空播放队列后专辑表面色回落默认值
+- 歌词面板配色隔离并结合 CSS 变量驱动过渡配色，减少过渡期间逐帧重渲染（合并 `565057d` 与 `9e9cbe4` 两种实现，最终采用 CSS 变量方案并同步面板隔离测试预期）
+- 低性能模式与降低透明度下关闭 `.main-glass-tint` 的重复全屏 backdrop blur
+- 移除播放列表拖拽提示中一直无效的阴影类；移除设置调试页临时渲染效果诊断入口及对应 store / CSS / 测试
+
+### ✨ macOS 原生玻璃与液态玻璃
+- 原生玻璃质感覆盖层由仅底栏主播放键 / 侧栏激活项扩展到播放全部、底栏控制键、搜索与正在播放胶囊、设置卡片及弹层，并随主题色与控件悬停态更新（`NativeGlassOverlaySync` / `JlocalNativeGlass.swift`）
+- 液态玻璃质感开关收敛：降低弹层、正在播放、侧栏、底栏与设置卡片的饱和度和白色罩层，改为更轻的薄色膜 + 柔边；「Mac 液态玻璃」整屏背景叠加极淡专辑色氛围，设置页预览同步调整
+- 普通歌词页大封面缩放过渡由 400ms 调整为 420ms（放慢 5%）
+
+### 🎤 歌词体验与 Mini 细节
+- 歌词偏移菜单新增 0.1 秒精细提前 / 延后按钮；歌词偏移以资料目录侧车为权威源，不再受本地缓存 200 条上限淘汰
+- 外部翻译 LRC 自带 `[offset]` 时按自身偏移对齐主行，未写时继承主歌词 `[offset]`；容忍翻译与主歌词之间的小幅时间戳漂移
+- 内嵌歌词读取扫描文件全部标签；歌词文件或内嵌歌词超过大小上限时返回可见提示，不再静默显示无歌词；日志记录实际歌词来源与路径
+- 歌词样式编号说明对齐官方标签（样式 2 = flat-fx 平面特效、样式 3 = Windows 适配版平面、样式 4 = 狂野平面）
+- macOS 原生 Mini 修复首次悬停显示控制层时的封面错位 / 撕裂：hover 与标题提示动画从根视图移出，封面层隔离隐式动画事务
+
+### 🔊 格式与曲库
+- Pro 版 WMA / TTA 在 lofty 不支持时通过 FFprobe 兜底读取标题、歌手、专辑、专辑歌手、时长与音轨号（封面仍由后续封面链路处理）
+- 转换器与扫描器改用按构建能力判定的 `is_unsupported_audio_extension`：Pro 版已原生支持的 WMA / WavPack / TTA 不再计入不支持来源、不参与占位或重复转码；标准版保持原行为
+- M3U 导入与歌词读取共用 `text_decode::decode_text`：支持 UTF-8 BOM、GBK / GB18030、UTF-16LE 等编码的中文路径，UTF-16 末尾残缺字节安全丢弃
+- 单曲刷新元数据与完整扫描对齐：当前构建已支持的旧版 / 标准版「不支持」占位（如 Pro 的 WMA / WV / TTA）解除占位并恢复显示
+
+### 🪟 Windows Mini 右键弹窗
+- 移除独立右键弹窗整窗 DWM Acrylic 与 `SetWindowRgn` 圆角裁剪链路（含 `set_mini_popup_glass_region` 命令及健康检测），避免 Win11 把系统背景材质铺满透明投影边距与圆角外形成灰底方块
+- 恢复透明窗口自绘 16px 圆角浮层：面板采用较高不透明度主题表面色 + 顶部镜面高光 + 主题色晕染，不再在透明 WebView2 中声明无效 `backdrop-filter`
+
+### ✨ 悬停与动效反馈
+- 通用 `m3-state` 按钮统一按底栏上一首 / 下一首节奏缩放状态层（常态 0.9 / 悬停 1.16 / 按压 1.06，240ms），排除整行控件与自定义控件
+- 带常驻底色 / 外边框的胶囊按钮（正在播放、添加歌曲）改由独立背景层缩放（1.045 / 0.96），文字与图标保持固定；正在播放背景层接管主题表面、毛玻璃与低性能规则
+- 底栏左下角封面悬停放大由 1.06 提高到 1.10（按压 0.94）；设置页按钮、开关与主题选项统一整块 1.05 / 0.95 缩放并去除位移与双重缩放
+
+### 🪟 Windows 启动隔离
+- Windows 开发 / 测试构建使用独立的 WebView2 数据目录（`<identifier>-dev` / `-test`）与单实例锁命名空间，可与正式版同时运行；仅覆盖 Tauri `local_data`，共享 `app_data` 曲库指针
+- 正式版启动前识别并清理旧版未隔离开发 / 测试进程占用；主窗口改在 setup 阶段创建，启动失败写持久日志并弹出可读错误对话框；编译期通过 `build.rs` 写入构建通道
+- 启动隔离模块在非 Windows 构建下静默无用项告警，并统一按 `/` 与 `\` 识别 Windows 路径，确保 macOS 上 clippy 与单元测试通过
+
+### ✅ 验证与版本
+- 前端：`npm run check`（typecheck / ESLint / Prettier + Vitest）通过，199 文件 / 1736 passed / 5 skipped；`npm run check:pro` 通过，199 文件 / 1740 passed / 1 skipped（结果已覆盖全部 37 笔合入提交）
+- Rust：`cargo fmt --check`、`cargo clippy --all-targets --offline -- -D warnings` 通过；`cargo test --bin jlocal --offline` 476 passed / 2 ignored（含 `libjlocal_native_glass.dylib` 与 `libjlocal_native_mini.dylib` arm64 编译）
+- 版本 1.12.2（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.12.2`，推送 GitHub（仅代码与 tag，不含安装包）
+
 ## v1.12.1 (2026-12-27)
 
 > 1.12.1 小版本：合入 3 笔待入主线提交（详情页右键菜单、标准版隐藏 Agent 与液态玻璃入口、版本历史清理）；修复 NCM 等可内置解密歌曲首次导入被误自动隐藏的问题，并恢复历史误隐藏记录；同步更新设置页初次使用提示词、Agent Skill 与介绍页到 v1.12.1。后续按用户要求在双端构建安装并交付 Intel DMG；本版本未 push。
