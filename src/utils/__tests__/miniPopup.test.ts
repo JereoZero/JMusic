@@ -45,7 +45,6 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({
 }))
 
 vi.mock('@tauri-apps/api/window', () => ({
-  Effect: { Acrylic: 'acrylic' },
   getCurrentWindow: () => mocks.mainWindow,
   currentMonitor: vi.fn().mockResolvedValue({
     scaleFactor: 1,
@@ -85,9 +84,9 @@ describe('miniPopup 常驻弹窗', () => {
     expect(mocks.instances).toHaveLength(1)
     expect(mocks.instances[0].options.visible).toBe(false)
     expect(mocks.instances[0].options.focus).toBe(false)
-    // 透明弹窗启用 Windows Acrylic 系统模糊与深色主题，窗口再由 SetWindowRgn 裁成圆角面板消除边距染色
+    // 透明弹窗仅供页面自绘圆角面板与外投影；不再启用会铺满整窗矩形的 DWM Acrylic 系统背景
     expect(mocks.instances[0].options.transparent).toBe(true)
-    expect(mocks.instances[0].options.windowEffects).toEqual({ effects: ['acrylic'] })
+    expect(mocks.instances[0].options.windowEffects).toBeUndefined()
     expect(mocks.instances[0].options.theme).toBe('dark')
 
     await showMiniPopupSongMenu(SONG, { x: 12, y: 34, onMinimize: vi.fn() })
@@ -99,8 +98,8 @@ describe('miniPopup 常驻弹窗', () => {
         song: SONG,
         anchorX: 212,
         anchorY: 134,
-        surfaceColor: 'color-mix(in srgb, #17171b 58%, transparent)',
-        surfaceRaised: 'color-mix(in srgb, #1e1e23 70%, transparent)',
+        surfaceColor: 'color-mix(in srgb, #17171b 88%, transparent)',
+        surfaceRaised: 'color-mix(in srgb, #1e1e23 92%, transparent)',
         workArea: { x: 0, y: 0, width: 1920, height: 1080 },
       })
     )

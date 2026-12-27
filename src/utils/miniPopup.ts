@@ -1,4 +1,4 @@
-import { currentMonitor, Effect, getCurrentWindow } from '@tauri-apps/api/window'
+import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { toast } from 'sonner'
@@ -115,13 +115,12 @@ async function createPopupWindow(): Promise<WebviewWindow> {
     // 关闭原生阴影，只保留透明窗口内由 .mini-popup-panel 自绘的圆角与外投影
     shadow: false,
     // 透明窗口让菜单以 16px 圆角 + 外投影的浮层形态出现，和主界面右键菜单一致，
-    // 而不是一整块方形独立窗口
+    // 而不是一整块方形独立窗口。不要启用 DWM Acrylic/System Backdrop：
+    // Win11 会把系统背景材质铺满整个窗口矩形，24px 投影留白与圆角外都会变成灰色方块。
     transparent: true,
     visible: false,
     // 预创建隐藏窗口绝不抢焦点，等右键更新事件到达后再 show + setFocus
     focus: false,
-    // Windows 系统 Acrylic 提供真实背后模糊；Rust 侧用 SetWindowRgn 把窗口裁到圆角面板内
-    windowEffects: { effects: [Effect.Acrylic] },
     theme: 'dark',
     title: 'JlocalMusic',
   })
@@ -323,10 +322,10 @@ export async function showMiniPopupSongMenu(
     lyricsOpen: useMiniLyricsStore.getState().open,
     queueOpen: useMiniQueueStore.getState().open,
     primaryColor: getPrimaryColor(),
-    // 与主界面 .theme-overlay 同一透明度口径（58% / 70%）：系统 Acrylic 负责背后模糊，
-    // 这层半透明表面色负责压暗与文字对比度；窗口由 SetWindowRgn 裁成圆角面板，边距不染色
-    surfaceColor: overlaySurfaceColor('--theme-surface-2', '#17171b', 58),
-    surfaceRaised: overlaySurfaceColor('--theme-surface-3', '#1e1e23', 70),
+    // 独立透明弹窗里无法采样桌面做 backdrop-filter，也不启用会铺满整窗的 DWM Acrylic；
+    // 与 Windows mini 队列面板同口径使用高不透明度的主题表面色，保证文字对比度与玻璃质感
+    surfaceColor: overlaySurfaceColor('--theme-surface-2', '#17171b', 88),
+    surfaceRaised: overlaySurfaceColor('--theme-surface-3', '#1e1e23', 92),
     hairlineColor: readRootCssVar('--hairline', 'rgba(255, 255, 255, 0.08)'),
     anchorX,
     anchorY,

@@ -27,7 +27,6 @@ const tauriMocks = vi.hoisted(() => {
     win,
     listeners,
     emitTo: vi.fn().mockResolvedValue(undefined),
-    invoke: vi.fn().mockResolvedValue(undefined),
     listen: vi.fn(async (event: string, cb: (event: { payload: unknown }) => void) => {
       listeners.set(event, cb)
       return vi.fn()
@@ -61,10 +60,6 @@ vi.mock('@tauri-apps/api/window', () => ({
 vi.mock('@tauri-apps/api/event', () => ({
   emitTo: tauriMocks.emitTo,
   listen: tauriMocks.listen,
-}))
-
-vi.mock('@tauri-apps/api/core', () => ({
-  invoke: tauriMocks.invoke,
 }))
 
 vi.mock('../../api', () => ({
@@ -132,7 +127,6 @@ describe('MiniPopupView（Windows mini 右键弹窗）', () => {
     tauriMocks.win.hide.mockResolvedValue(undefined)
     tauriMocks.win.close.mockResolvedValue(undefined)
     tauriMocks.emitTo.mockResolvedValue(undefined)
-    tauriMocks.invoke.mockResolvedValue(undefined)
     tauriMocks.getPlaylists.mockResolvedValue(PLAYLISTS)
     tauriMocks.getLikedPaths.mockResolvedValue(['/music/1.mp3'])
   })
@@ -152,11 +146,9 @@ describe('MiniPopupView（Windows mini 右键弹窗）', () => {
     await waitFor(() => {
       expect(tauriMocks.win.show).toHaveBeenCalledTimes(1)
       expect(tauriMocks.win.setFocus).toHaveBeenCalledTimes(1)
-      expect(tauriMocks.invoke).toHaveBeenCalledWith(
-        'set_mini_popup_glass_region',
-        expect.objectContaining({ panelWidth: 208, shadowPad: 24, radius: 16 })
-      )
     })
+    expect(document.querySelector('.mini-popup-frame')).toBeInTheDocument()
+    expect(document.querySelector('.mini-popup-panel')).toBeInTheDocument()
   })
 
   it('菜单使用主界面右键样式，返回主界面左侧是放大符号而不是左箭头', async () => {

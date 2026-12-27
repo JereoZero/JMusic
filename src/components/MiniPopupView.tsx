@@ -9,7 +9,6 @@ import {
 } from 'react'
 import { isImeComposing } from '../utils/keyboard'
 import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
-import { invokeRaw } from '../api/core'
 import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import api from '../api'
 import { getLanguage } from '../stores/languageStore'
@@ -211,18 +210,6 @@ export default function MiniPopupView() {
       }
       if (layoutOps.length > 0) await Promise.all(layoutOps)
       if (seq !== fitSeqRef.current) return
-      // 尺寸变化后同步 DWM 圆角模糊区域（面板内模糊，透明投影边距不染色）
-      if (lastSizeRef.current !== sizeKey) {
-        await invokeRaw('set_mini_popup_glass_region', {
-          panelWidth,
-          panelHeight,
-          shadowPad: SHADOW_PAD,
-          radius: 16,
-        }).catch((err) => {
-          console.error('[mini-popup] 更新圆角模糊区域失败:', err)
-        })
-        if (seq !== fitSeqRef.current) return
-      }
       if (!shownRef.current) {
         shownRef.current = true
         await win.show()
