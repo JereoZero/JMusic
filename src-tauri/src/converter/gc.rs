@@ -8,7 +8,7 @@ use tracing::warn;
 use walkdir::WalkDir;
 
 use crate::constants::{
-    is_encrypted_extension, NORMAL_AUDIO_EXTENSIONS, UNSUPPORTED_AUDIO_EXTENSIONS,
+    is_encrypted_extension, is_unsupported_audio_extension, NORMAL_AUDIO_EXTENSIONS,
 };
 use crate::database::Database;
 
@@ -77,7 +77,7 @@ pub(super) fn is_gc_candidate_file(name: &str) -> bool {
 /// 过滤规则与 `collect_unsupported_files` 一致；仅用于 GC 判定当前仍有效的身份目录。
 pub(super) fn collect_conversion_source_files(music_folder: &str) -> Vec<PathBuf> {
     collect_audio_files_matching(music_folder, |ext| {
-        is_encrypted_extension(ext) || UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext)
+        is_encrypted_extension(ext) || is_unsupported_audio_extension(ext)
     })
 }
 

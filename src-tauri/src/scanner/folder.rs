@@ -21,8 +21,9 @@
 //! 有上限的低频抽查预算，不能让默认扫描重新变成全量读文件。
 
 use crate::constants::{
-    is_encrypted_extension, is_library_audio_extension, ENCRYPTED_AUDIO_EXTENSIONS, MAX_SCAN_DEPTH,
-    UNSUPPORTED_AUDIO_EXTENSIONS, UNSUPPORTED_PLACEHOLDER_ALBUM, UNSUPPORTED_PLACEHOLDER_ARTIST,
+    is_encrypted_extension, is_library_audio_extension, is_unsupported_audio_extension,
+    ENCRYPTED_AUDIO_EXTENSIONS, MAX_SCAN_DEPTH, UNSUPPORTED_PLACEHOLDER_ALBUM,
+    UNSUPPORTED_PLACEHOLDER_ARTIST,
 };
 use crate::database::Song;
 use crate::metadata::MetadataExtractor;
@@ -609,7 +610,7 @@ impl FolderScanner {
     pub(crate) fn is_unsupported_format(ext: &str) -> bool {
         let ext_lower = ext.to_lowercase();
         let ext = ext_lower.as_str();
-        (UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext) && !is_library_audio_extension(ext))
+        is_unsupported_audio_extension(ext)
             || ENCRYPTED_AUDIO_EXTENSIONS.contains(&ext)
             || matches!(ext, "kgm" | "mgg" | "vpr" | "kwm")
     }

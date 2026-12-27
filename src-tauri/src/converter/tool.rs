@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use walkdir::WalkDir;
 
-use crate::constants::{is_encrypted_extension, MAX_SCAN_DEPTH, UNSUPPORTED_AUDIO_EXTENSIONS};
+use crate::constants::{is_encrypted_extension, is_unsupported_audio_extension, MAX_SCAN_DEPTH};
 use crate::database::Database;
 
 use super::{ConvertKind, ConverterStatus};
@@ -154,12 +154,11 @@ pub(super) fn collect_audio_files_matching(
     result
 }
 
-/// 递归收集音乐文件夹中「已知但不支持」的音频文件。
+/// 递归收集音乐文件夹中「当前构建下已知但不支持」的音频文件。
+/// Pro 构建已原生支持的 WMA/WavPack/TTA 不计入，避免与曲库重复。
 /// 过滤规则与扫描器一致：跳过隐藏目录与 NAS 元数据目录，限制递归深度。
 pub fn collect_unsupported_files(music_folder: &str) -> Vec<PathBuf> {
-    collect_audio_files_matching(music_folder, |ext| {
-        UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext)
-    })
+    collect_audio_files_matching(music_folder, is_unsupported_audio_extension)
 }
 
 /// 读取转换工具的配置并解析出可执行文件路径。

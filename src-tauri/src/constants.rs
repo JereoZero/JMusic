@@ -37,6 +37,16 @@ pub fn is_library_audio_extension(ext: &str) -> bool {
     NORMAL_AUDIO_EXTENSIONS.contains(&ext) || PRO_LIBRARY_AUDIO_EXTENSIONS.contains(&ext)
 }
 
+/// 当前构建下仍按「不支持格式」处理（转换器计数/转码、占位记录）的扩展名。
+///
+/// Pro 构建已将 `PRO_LIBRARY_AUDIO_EXTENSIONS` 纳入正常曲库，这些格式不再计入
+/// 转换器的不支持来源，避免把可播放文件重复转出副本。
+pub fn is_unsupported_audio_extension(ext: &str) -> bool {
+    let ext_lower = ext.to_lowercase();
+    UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext_lower.as_str())
+        && !is_library_audio_extension(&ext_lower)
+}
+
 /// 播放入口校验：正常/曲库格式 + 加密格式。
 pub fn is_playable_extension(ext: &str) -> bool {
     is_library_audio_extension(ext) || is_encrypted_extension(ext)
@@ -110,6 +120,26 @@ mod tests {
         }
         assert!(!is_playable_extension("ape"));
         assert!(!is_playable_extension("wvc"));
+    }
+
+    #[test]
+    fn unsupported_conversion_extensions_follow_build_capabilities() {
+        assert_eq!(
+            is_unsupported_audio_extension("wma"),
+            !cfg!(feature = "pro-formats"),
+            "wma should only remain a conversion source outside Pro builds"
+        );
+        assert_eq!(
+            is_unsupported_audio_extension("WV"),
+            !cfg!(feature = "pro-formats")
+        );
+        assert_eq!(
+            is_unsupported_audio_extension("tta"),
+            !cfg!(feature = "pro-formats")
+        );
+        assert!(is_unsupported_audio_extension("ape"));
+        assert!(is_unsupported_audio_extension("wvc"));
+        assert!(!is_unsupported_audio_extension("flac"));
     }
 
     #[test]
