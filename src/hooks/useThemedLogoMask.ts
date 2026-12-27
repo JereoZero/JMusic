@@ -1,98 +1,84 @@
 import { useEffect, useState } from 'react'
-import { colord } from 'colord'
-import { LRUCache } from 'lru-cache'
 
-/** 256px 版本足够覆盖侧栏 48px 图标（含 2x / 3x Retina），避免每次解码 2000×2000 原图 */
 const LOGO_SRC = '/logo-256.png'
-const LOGO_MAX_SIZE = 256
-/** 主题色自由选色可能连续产生很多颜色：只保留最近 8 个，避免 PNG data URL 无界占用内存 */
-const themedLogoCache = new LRUCache<string, string>({ max: 8 })
-const themedLogoInflight = new Map<string, Promise<string>>()
 
-function loadThemedLogo(primaryColor: string): Promise<string> {
-  const cached = themedLogoCache.get(primaryColor)
-  if (cached) return Promise.resolve(cached)
-  const inflight = themedLogoInflight.get(primaryColor)
-  if (inflight) return inflight
+let maskDataUrl: string | null = null
+let maskPromise: Promise<string | null> | null = null
 
-  const task = new Promise<string>((resolve) => {
-    const parsed = colord(primaryColor)
-    if (!parsed.isValid() || typeof Image === 'undefined') {
-      resolve(LOGO_SRC)
+function loadLogoGlyphMask(): Promise<string | null> {
+  if (maskDataUrl) return Promise.resolve(maskDataUrl)
+  if (maskPromise) return maskPromise
+
+  maskPromise = new Promise<string | null>((resolve) => {
+    if (typeof Image === 'undefined' || typeof document === 'undefined') {
+      resolve(null)
       return
     }
-    const theme = parsed.toRgb()
     const img = new Image()
     img.onload = () => {
       try {
         const naturalWidth = img.naturalWidth || img.width
         const naturalHeight = img.naturalHeight || img.height
-        const scale = Math.min(1, LOGO_MAX_SIZE / Math.max(naturalWidth, naturalHeight))
         const canvas = document.createElement('canvas')
-        canvas.width = Math.max(1, Math.round(naturalWidth * scale))
-        canvas.height = Math.max(1, Math.round(naturalHeight * scale))
+        canvas.width = Math.max(1, naturalWidth)
+        canvas.height = Math.max(1, naturalHeight)
         const ctx = canvas.getContext('2d')
         if (!ctx) {
-          resolve(LOGO_SRC)
+          resolve(null)
           return
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
         const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
         const data = image.data
-        // 保留白色图形与透明区域，只把其余（主色蓝）像素换成当前主题色
+        // 原图由「主色方块 + 白色图形」组成：只保留高亮白色像素作为 J 形遮罩，
+        // 其余像素透明；Logo 底色改吃 --primary-color，和按钮 / 进度条共用同一条
+        // 320ms HSL 主色过渡通道，切歌时颜色逐帧滑动而不是整张图硬切。
         for (let i = 0; i < data.length; i += 4) {
           const alpha = data[i + 3]
-          if (alpha === 0) continue
           const r = data[i]
           const g = data[i + 1]
           const b = data[i + 2]
-          if (Math.min(r, g, b) >= 190) continue
-          data[i] = theme.r
-          data[i + 1] = theme.g
-          data[i + 2] = theme.b
+          const isWhiteGlyph = alpha > 0 && Math.min(r, g, b) >= 190
+          data[i] = 255
+          data[i + 1] = 255
+          data[i + 2] = 255
+          data[i + 3] = isWhiteGlyph ? alpha : 0
         }
         ctx.putImageData(image, 0, 0)
-        resolve(canvas.toDataURL('image/png'))
+        maskDataUrl = canvas.toDataURL('image/png')
+        resolve(maskDataUrl)
       } catch {
-        resolve(LOGO_SRC)
+        resolve(null)
       }
     }
-    img.onerror = () => resolve(LOGO_SRC)
+    img.onerror = () => resolve(null)
     img.src = LOGO_SRC
   }).then((url) => {
-    if (url !== LOGO_SRC) themedLogoCache.set(primaryColor, url)
-    themedLogoInflight.delete(primaryColor)
+    if (!url) maskPromise = null
     return url
   })
 
-  themedLogoInflight.set(primaryColor, task)
-  return task
+  return maskPromise
 }
 
-/** 开启后把 Logo 非白色区域替换为主题色；关闭时继续使用原图 */
-export function useThemedLogoSrc(primaryColor: string, enabled: boolean): string {
-  const [src, setSrc] = useState(() =>
-    enabled ? (themedLogoCache.get(primaryColor) ?? LOGO_SRC) : LOGO_SRC
-  )
+/**
+ * 生成供主题色 Logo 使用的白色 J 形遮罩（只生成一次并缓存）。
+ * 遮罩叠加在 `background-color: var(--primary-color)` 的图片盒上，
+ * 颜色由全局主色通道逐帧插值，不随 React 状态跳变。
+ */
+export function useThemedLogoMask(enabled: boolean): string | null {
+  const [mask, setMask] = useState<string | null>(() => (enabled ? maskDataUrl : null))
 
   useEffect(() => {
-    if (!enabled) {
-      setSrc(LOGO_SRC)
-      return
-    }
-    const cached = themedLogoCache.get(primaryColor)
-    if (cached) {
-      setSrc(cached)
-      return
-    }
+    if (!enabled) return
     let cancelled = false
-    void loadThemedLogo(primaryColor).then((url) => {
-      if (!cancelled) setSrc(url)
+    void loadLogoGlyphMask().then((url) => {
+      if (!cancelled) setMask(url)
     })
     return () => {
       cancelled = true
     }
-  }, [primaryColor, enabled])
+  }, [enabled])
 
-  return src
+  return enabled ? mask : null
 }

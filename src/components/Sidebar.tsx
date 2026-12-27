@@ -13,10 +13,9 @@ import { memo, useCallback, useMemo } from 'react'
 import type { ViewType } from '../types'
 import { APP_CONFIG, APP_DISPLAY_VERSION } from '../config'
 import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
-import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useUpdateStore } from '../stores/updateStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
-import { useThemedLogoSrc } from '../hooks/useThemedLogoSrc'
+import { useThemedLogoMask } from '../hooks/useThemedLogoMask'
 import { useUiStore } from '../stores/uiStore'
 import { cn } from '../utils/cn'
 import { isMacOS } from '../utils/platform'
@@ -171,12 +170,16 @@ const Sidebar = memo(function Sidebar({
   miniMode = false,
   onBlankClick,
 }: SidebarProps) {
-  const themeColor = useThemeStore(selectPrimaryColor)
   const primaryColor = PRIMARY_COLOR_CSS_VAR
   const hasAvailableUpdate = useUpdateStore((s) => Boolean(s.updateInfo?.hasUpdate))
   const logoFollowTheme = useBackgroundStore((s) => s.logoFollowTheme)
   const glass = useBackgroundStore((s) => s.glass)
-  const logoSrc = useThemedLogoSrc(themeColor, logoFollowTheme)
+  // 白色 J 形遮罩叠在 var(--primary-color) 底色上：底色不再预烘焙成固定图片，
+  // 切歌时跟随全局主色通道逐帧过渡，与按钮 / 进度条保持同一滑动渐变。
+  const logoMask = useThemedLogoMask(logoFollowTheme)
+  const themedLogoMask = logoFollowTheme ? logoMask : null
+  const logoSrc = themedLogoMask ?? '/logo-256.png'
+  const logoStyle = themedLogoMask ? { backgroundColor: 'var(--primary-color)' } : undefined
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
   const toggleSidebarCollapsed = useUiStore((s) => s.toggleSidebarCollapsed)
   const navItems = useMemo(
@@ -247,7 +250,7 @@ const Sidebar = memo(function Sidebar({
     // 固定 48px 锚点：收起时 Logo 在锚点中心缩小，不再跟随按钮宽度 / 居中方式切换而左右晃动；
     // 悬停时用带轻微回弹的缓动放大整块 Logo（与左下角封面悬停反馈同一观感）。
     <span className="dock-hover-group-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.98] relative flex h-12 w-12 flex-shrink-0 items-center justify-center">
-      <img src={logoSrc} alt="Jlocal" className={logoIconClass} draggable={false} />
+      <img src={logoSrc} alt="Jlocal" className={logoIconClass} style={logoStyle} draggable={false} />
       {glass && (
         <span
           aria-hidden="true"
