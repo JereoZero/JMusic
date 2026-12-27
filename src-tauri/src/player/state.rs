@@ -48,4 +48,7 @@ pub struct PlayerState {
     pub duration: Option<f64>,
     /// 当前曲目的前端标识路径（曲库原始路径；外部文件为文件路径），用于 track_finished 事件关联
     pub current_path: Option<String>,
+    /// 最近一次前端播放操作（play/pause/resume/stop）携带的操作代号；
+    /// 切设备恢复失败等跨命令事件用它归属到当前 UI 操作，避免旧事件重置新播放。
+    pub client_operation_id: Option<u64>,
 }

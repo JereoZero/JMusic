@@ -150,6 +150,7 @@ pub async fn play_song(
     player: State<'_, AudioPlayer>,
     db: State<'_, Database>,
     path: String,
+    operation_id: Option<u64>,
 ) -> Result<ApiResponse<()>, String> {
     // 验证文件扩展名
     if !validate_audio_extension(&path) {
@@ -227,7 +228,7 @@ pub async fn play_song(
     // S9-17：播放次数/历史统一由后端播放会话结算（传曲库原始 path 作为 DB 键）；
     // 这里的 db 仍用于解密缓存路径与曲库校验。
     let play_result = player
-        .play(&path_for_play, Some(&path), || {
+        .play(&path_for_play, Some(&path), operation_id, || {
             pending_guard.take_start_paused()
         })
         .await;
@@ -239,34 +240,43 @@ pub async fn play_song(
 }
 
 #[tauri::command]
-pub async fn pause_song(player: State<'_, AudioPlayer>) -> Result<ApiResponse<()>, String> {
+pub async fn pause_song(
+    player: State<'_, AudioPlayer>,
+    operation_id: Option<u64>,
+) -> Result<ApiResponse<()>, String> {
     // 解密/准备阶段播放尚未进入 player.play()：把暂停意图登记到当前请求，
     // 解密完成后按 Paused 提交；同时仍暂停当前可能还在播的上一首（S6-10）。
     let request_seq = PLAY_REQUEST_SEQ.load(Ordering::Acquire);
     let _ = mark_pending_play_paused(request_seq);
-    match player.pause().await {
+    match player.pause(operation_id).await {
         Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e.to_string())),
     }
 }
 
 #[tauri::command]
-pub async fn resume_song(player: State<'_, AudioPlayer>) -> Result<ApiResponse<()>, String> {
+pub async fn resume_song(
+    player: State<'_, AudioPlayer>,
+    operation_id: Option<u64>,
+) -> Result<ApiResponse<()>, String> {
     // 准备阶段先 pause 再 resume：撤销启动暂停，让解密完成后的播放正常起播。
     let request_seq = PLAY_REQUEST_SEQ.load(Ordering::Acquire);
     let _ = clear_pending_play_pause(request_seq);
-    match player.resume().await {
+    match player.resume(operation_id).await {
         Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e.to_string())),
     }
 }
 
 #[tauri::command]
-pub async fn stop_song(player: State<'_, AudioPlayer>) -> Result<ApiResponse<()>, String> {
+pub async fn stop_song(
+    player: State<'_, AudioPlayer>,
+    operation_id: Option<u64>,
+) -> Result<ApiResponse<()>, String> {
     // 先作废仍在解密/校验中的待播请求，再停止当前播放；两步之间到达的新播放
     // 会领到新序号并正常排队，不会被误作废。
     invalidate_pending_play_requests();
-    match player.stop().await {
+    match player.stop(operation_id).await {
         Ok(_) => Ok(ApiResponse::ok(())),
         Err(e) => Ok(ApiResponse::err(e.to_string())),
     }
@@ -310,6 +320,7 @@ pub async fn play_external_file(
     player: State<'_, AudioPlayer>,
     db: State<'_, Database>,
     path: String,
+    operation_id: Option<u64>,
 ) -> Result<ApiResponse<()>, String> {
     if !validate_audio_extension(&path) {
         return Ok(ApiResponse::err("Invalid audio file format"));
@@ -344,7 +355,9 @@ pub async fn play_external_file(
     }
     let path_for_play = playback_path.to_string_lossy();
     let play_result = player
-        .play(&path_for_play, None, || pending_guard.take_start_paused())
+        .play(&path_for_play, None, operation_id, || {
+            pending_guard.take_start_paused()
+        })
         .await;
     drop(pending_guard);
     match play_result {

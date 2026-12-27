@@ -137,6 +137,32 @@ fn emit_playback_progress(app_handle: &AppHandle, position: f64, duration: Optio
     }
 }
 
+/// 构造播放失败事件载荷；携带前端发起命令时的播放操作代号（若提供），
+/// 前端据此丢弃迟到的旧操作事件，避免误重置新播放状态。
+fn playback_error_payload(message: &str, operation_id: Option<u64>) -> serde_json::Value {
+    let mut payload = serde_json::json!({ "error": message });
+    if let Some(id) = operation_id {
+        payload["operationId"] = serde_json::json!(id);
+    }
+    payload
+}
+
+/// 记录最近一次前端播放操作代号（仅在前端显式携带时覆盖）。
+fn record_client_operation(st: &mut PlayerState, operation_id: Option<u64>) {
+    if operation_id.is_some() {
+        st.client_operation_id = operation_id;
+    }
+}
+
+fn emit_playback_error(app_handle: &AppHandle, message: &str, operation_id: Option<u64>) {
+    if let Err(e) = app_handle.emit(
+        "playback_error",
+        playback_error_payload(message, operation_id),
+    ) {
+        warn!("Failed to emit playback_error: {}", e);
+    }
+}
+
 pub struct AudioPlayer {
     /// 音频后端管理器；启动时没有可用音频设备时为 None（应用仍可正常打开，
     /// 首次播放或切换设备时再尝试初始化默认输出，避免无声卡 / 蓝牙未连接时启动崩溃）。
@@ -192,6 +218,7 @@ impl AudioPlayer {
             position: 0.0,
             duration: None,
             current_path: None,
+            client_operation_id: None,
         }));
         let handle = Arc::new(Mutex::new(None));
         let gapless = Arc::new(Mutex::new(GaplessState::default()));
@@ -472,6 +499,7 @@ impl AudioPlayer {
         &self,
         path: &str,
         source_path: Option<&str>,
+        operation_id: Option<u64>,
         take_start_paused: F,
     ) -> Result<(), String>
     where
@@ -630,10 +658,7 @@ impl AudioPlayer {
                         st.duration = None;
                         st.current_path = None;
                     }
-                    let _ = self.app_handle.emit(
-                        "playback_error",
-                        serde_json::json!({ "error": msg.clone() }),
-                    );
+                    emit_playback_error(&self.app_handle, &msg, operation_id);
                     return Err(msg);
                 }
             }
@@ -680,12 +705,7 @@ impl AudioPlayer {
                 }
                 // 广播播放失败，让前端立即停止计时器/清掉播放态
                 // （payload 结构与 resume() 的 playback_error 保持一致）。
-                if let Err(emit_err) = self.app_handle.emit(
-                    "playback_error",
-                    serde_json::json!({ "error": msg.clone() }),
-                ) {
-                    warn!("Failed to emit playback_error: {}", emit_err);
-                }
+                emit_playback_error(&self.app_handle, &msg, operation_id);
                 return Err(msg);
             }
         };
@@ -739,6 +759,7 @@ impl AudioPlayer {
                     st.position = 0.0;
                     st.duration = duration;
                     st.current_path = Some(source_path.unwrap_or(path).to_string());
+                    record_client_operation(&mut st, operation_id);
                 }
                 if let Some(source_path) = source_path {
                     self.settlement.start_session(source_path);
@@ -777,6 +798,7 @@ impl AudioPlayer {
                     st.position = 0.0;
                     st.duration = duration;
                     st.current_path = Some(source_path.unwrap_or(path).to_string());
+                    record_client_operation(&mut st, operation_id);
                 }
                 if let Some(source_path) = source_path {
                     self.settlement.start_session(source_path);
@@ -815,7 +837,7 @@ impl AudioPlayer {
         }
     }
 
-    pub async fn pause(&self) -> Result<(), String> {
+    pub async fn pause(&self, operation_id: Option<u64>) -> Result<(), String> {
         let mut handle_guard = self.handle.lock().await;
         if let Some(ref mut h) = *handle_guard {
             // #213 延伸（S6-07）：在途 play 解码新曲时旧 handle 仍然存在。
@@ -842,6 +864,7 @@ impl AudioPlayer {
                 let mut st = self.state.write().await;
                 st.state = PlaybackState::Paused;
                 st.position = position;
+                record_client_operation(&mut st, operation_id);
                 st.duration
             };
             // S6-14：暂停瞬间发一次终态位置；在释放 handle 锁前 emit，避免紧接着的
@@ -861,6 +884,7 @@ impl AudioPlayer {
             if st.state != PlaybackState::Stopped || self.play_intent.is_in_flight() {
                 self.play_intent.request_pause();
                 st.state = PlaybackState::Paused;
+                record_client_operation(&mut st, operation_id);
                 info!("Pause requested (no handle, deferred)");
             }
         }
@@ -870,7 +894,7 @@ impl AudioPlayer {
         Ok(())
     }
 
-    pub async fn resume(&self) -> Result<(), String> {
+    pub async fn resume(&self, operation_id: Option<u64>) -> Result<(), String> {
         // 仅在 Paused 态恢复，避免幽灵播放/进度回跳
         let current_state = self.state.read().await.state;
         if current_state != PlaybackState::Paused {
@@ -886,6 +910,7 @@ impl AudioPlayer {
             {
                 let mut st = self.state.write().await;
                 st.state = PlaybackState::Playing;
+                record_client_operation(&mut st, operation_id);
             }
             drop(handle_guard);
             // S6-14：立即唤醒进度循环恢复 Playing 周期 tick，无需等待固定轮询。
@@ -907,6 +932,7 @@ impl AudioPlayer {
                 {
                     let mut st = self.state.write().await;
                     st.state = PlaybackState::Playing;
+                    record_client_operation(&mut st, operation_id);
                 }
                 drop(handle_guard);
                 self.progress_wake.notify_one();
@@ -919,19 +945,16 @@ impl AudioPlayer {
                 let position = self.state.read().await.position;
                 self.settlement.settle_active(position, false);
             }
-            if let Err(e) = self.app_handle.emit(
-                "playback_error",
-                serde_json::json!({
-                    "error": "Audio output stream lost, cannot resume"
-                }),
-            ) {
-                warn!("Failed to emit playback_error: {}", e);
-            }
+            emit_playback_error(
+                &self.app_handle,
+                "Audio output stream lost, cannot resume",
+                operation_id,
+            );
             Err("Audio output stream lost, cannot resume".to_string())
         }
     }
 
-    pub async fn stop(&self) -> Result<(), String> {
+    pub async fn stop(&self, operation_id: Option<u64>) -> Result<(), String> {
         self.play_intent.supersede();
 
         // 与 play() 串行化：否则 play 可能在 stop 清空 handle 后仍把 state
@@ -960,6 +983,7 @@ impl AudioPlayer {
         st.position = 0.0;
         st.duration = None;
         st.current_path = None;
+        record_client_operation(&mut st, operation_id);
         drop(st);
         // S6-14：唤醒进度循环立刻看到 handle=None 并进入空闲等待，不再空转轮询。
         self.progress_wake.notify_one();
@@ -1186,9 +1210,9 @@ impl AudioPlayer {
             let mut handle_guard = self.handle.lock().await;
             let mut g = self.gapless.lock().await;
 
-            let (prev_state, volume, state_position) = {
+            let (prev_state, volume, state_position, client_operation_id) = {
                 let st = self.state.read().await;
-                (st.state, st.volume, st.position)
+                (st.state, st.volume, st.position, st.client_operation_id)
             };
             let current_path = if prev_state == PlaybackState::Stopped {
                 None

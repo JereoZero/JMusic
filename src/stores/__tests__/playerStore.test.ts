@@ -169,7 +169,7 @@ describe('playerStore - playSong', () => {
     const song = createMockSong()
     await usePlayerStore.getState().playSong(song)
 
-    expect(mockApi.playSong).toHaveBeenCalledWith(song.path)
+    expect(mockApi.playSong).toHaveBeenCalledWith(song.path, expect.any(Number))
     const state = usePlayerStore.getState()
     expect(state.currentSong).toEqual(song)
     expect(state.isPlaying).toBe(true)
@@ -217,7 +217,7 @@ describe('playerStore - playSong', () => {
     const newSong = createMockSong({ id: 'new', path: '/new.mp3' })
     await usePlayerStore.getState().playSong(newSong)
 
-    expect(mockApi.playSong).toHaveBeenCalledWith(newSong.path)
+    expect(mockApi.playSong).toHaveBeenCalledWith(newSong.path, expect.any(Number))
     expect(mockApi.addPlayHistory).not.toHaveBeenCalled()
   })
 
@@ -588,7 +588,7 @@ describe('playerStore - playNext / playPrev', () => {
 
     await usePlayerStore.getState().playNext()
 
-    expect(mockApi.playSong).toHaveBeenCalledWith('/2.mp3')
+    expect(mockApi.playSong).toHaveBeenCalledWith('/2.mp3', expect.any(Number))
     expect(usePlayerStore.getState().currentSong?.id).toBe('2')
   })
 
@@ -611,7 +611,7 @@ describe('playerStore - playNext / playPrev', () => {
 
     await usePlayerStore.getState().playPrev()
 
-    expect(mockApi.playSong).toHaveBeenCalledWith('/2.mp3')
+    expect(mockApi.playSong).toHaveBeenCalledWith('/2.mp3', expect.any(Number))
     expect(usePlayerStore.getState().currentSong?.id).toBe('2')
   })
 })
@@ -627,7 +627,7 @@ describe('playerStore - playSongAtIndex', () => {
 
     await usePlayerStore.getState().playSongAtIndex(2)
 
-    expect(mockApi.playSong).toHaveBeenCalledWith('/music/3.mp3')
+    expect(mockApi.playSong).toHaveBeenCalledWith('/music/3.mp3', expect.any(Number))
     expect(usePlayQueueStore.getState().currentIndex).toBe(2)
   })
 
@@ -928,12 +928,15 @@ describe('playerStore - playback_error 保留当前歌曲与队列（S5-22）', 
   it('流/设备故障仅停止播放并保留当前歌曲与队列位置，重试会重新加载当前曲', async () => {
     const songs = makeQueue(3)
     await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    const currentOpId = mockApi.playSong.mock.calls[
+      mockApi.playSong.mock.calls.length - 1
+    ]?.[1] as number
     usePlayerStore.setState({ currentTime: 42, duration: 200 })
     vi.clearAllMocks()
     mockApi.playSong.mockResolvedValue(undefined)
 
     listeners.get('playback_error')?.({
-      payload: { error: 'Audio output stream lost, cannot resume' },
+      payload: { error: 'Audio output stream lost, cannot resume', operationId: currentOpId },
     })
 
     const pState = usePlayerStore.getState()
@@ -951,7 +954,7 @@ describe('playerStore - playback_error 保留当前歌曲与队列（S5-22）', 
 
     // 故障后 backendLoaded=false：点击播放按当前歌曲重新加载，而不是静默 resume 失败
     await usePlayerStore.getState().togglePlay()
-    expect(mockApi.playSong).toHaveBeenCalledWith('/music/1.mp3')
+    expect(mockApi.playSong).toHaveBeenCalledWith('/music/1.mp3', expect.any(Number))
     expect(usePlayerStore.getState().currentSong?.id).toBe('1')
     expect(usePlayerStore.getState().isPlaying).toBe(true)
     expect(usePlayQueueStore.getState().currentIndex).toBe(0)
@@ -962,11 +965,49 @@ describe('playerStore - playback_error 保留当前歌曲与队列（S5-22）', 
     mockApi.playSong.mockRejectedValueOnce(new Error('播放设备不可用'))
 
     const pending = usePlayerStore.getState().playSong(songs[0], songs, 'local')
-    listeners.get('playback_error')?.({ payload: { error: '播放设备不可用' } })
+    const currentOpId = mockApi.playSong.mock.calls[
+      mockApi.playSong.mock.calls.length - 1
+    ]?.[1] as number
+    listeners.get('playback_error')?.({
+      payload: { error: '播放设备不可用', operationId: currentOpId },
+    })
     await pending
 
     expect(toastMock.error).toHaveBeenCalledTimes(1)
     expect(toastMock.error).toHaveBeenCalledWith('播放设备不可用')
+  })
+
+  it('旧播放操作迟到的 playback_error 事件不会重置新歌状态', async () => {
+    const songs = makeQueue(2)
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    const oldOpId = mockApi.playSong.mock.calls[
+      mockApi.playSong.mock.calls.length - 1
+    ]?.[1] as number
+
+    await usePlayerStore.getState().playSong(songs[1], songs, 'local')
+    const currentOpId = mockApi.playSong.mock.calls[
+      mockApi.playSong.mock.calls.length - 1
+    ]?.[1] as number
+    expect(currentOpId).not.toBe(oldOpId)
+    usePlayerStore.setState({ currentTime: 23, duration: 200 })
+
+    listeners.get('playback_error')?.({
+      payload: { error: '旧操作播放设备不可用', operationId: oldOpId },
+    })
+
+    const afterStale = usePlayerStore.getState()
+    expect(afterStale.currentSong?.id).toBe('2')
+    expect(afterStale.isPlaying).toBe(true)
+    expect(afterStale.currentTime).toBe(23)
+    expect(afterStale.duration).toBe(200)
+
+    listeners.get('playback_error')?.({
+      payload: { error: '当前操作输出流丢失', operationId: currentOpId },
+    })
+    const afterCurrent = usePlayerStore.getState()
+    expect(afterCurrent.currentSong?.id).toBe('2')
+    expect(afterCurrent.isPlaying).toBe(false)
+    expect(afterCurrent.currentTime).toBe(0)
   })
 })
 
@@ -1007,7 +1048,7 @@ describe('playerStore - 队列优先、快照恢复与重排', () => {
 
     await usePlayerStore.getState().togglePlay()
 
-    expect(mockApi.playSong).toHaveBeenCalledWith('/music/1.mp3')
+    expect(mockApi.playSong).toHaveBeenCalledWith('/music/1.mp3', expect.any(Number))
     expect(usePlayerStore.getState().currentSong?.id).toBe('1')
     expect(usePlayQueueStore.getState().currentIndex).toBe(0)
     expect(usePlayQueueStore.getState().queueSourceKey).toBe('p1')
@@ -1416,7 +1457,7 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     await usePlayerStore.getState().togglePlay()
 
     // 必须走 playSong 加载新位置的歌，不得 resumeSong 恢复已删除旧曲
-    expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3')
+    expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3', expect.any(Number))
     expect(mockApi.resumeSong).not.toHaveBeenCalled()
 
     // 旧 stopSong 随后 resolve，不得把新播放状态/backendLoaded 回写清零
@@ -1488,7 +1529,7 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     mockApi.playSong.mockClear()
     usePlayQueueStore.getState().removeFromQueue(0)
     await vi.waitFor(() => {
-      expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3')
+      expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3', expect.any(Number))
       expect(usePlayerStore.getState().currentSong?.path).toBe('/b.mp3')
     })
 
@@ -1540,7 +1581,7 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     mockApi.resumeSong.mockClear()
     await usePlayerStore.getState().resume()
 
-    expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3')
+    expect(mockApi.playSong).toHaveBeenCalledWith('/b.mp3', expect.any(Number))
     expect(mockApi.resumeSong).not.toHaveBeenCalled()
 
     resolveStop()
@@ -1570,7 +1611,7 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     // 不先 flush：模拟用户在旧 stop 请求尚未发出/完成时就点播放
     await usePlayerStore.getState().togglePlay()
 
-    expect(mockApi.playSong).toHaveBeenCalledWith('/a.mp3')
+    expect(mockApi.playSong).toHaveBeenCalledWith('/a.mp3', expect.any(Number))
     expect(mockApi.resumeSong).not.toHaveBeenCalled()
 
     await vi.waitFor(() => expect(mockApi.stopSong).toHaveBeenCalledTimes(1))

@@ -1,19 +1,22 @@
 import { invokeWriteApi } from './types'
 
-export async function playSong(path: string): Promise<void> {
-  await invokeWriteApi<void>('play_song', { path })
+export async function playSong(path: string, operationId?: number): Promise<void> {
+  await invokeWriteApi<void>(
+    'play_song',
+    operationId === undefined ? { path } : { path, operationId }
+  )
 }
 
-export async function pauseSong(): Promise<void> {
-  await invokeWriteApi<void>('pause_song')
+export async function pauseSong(operationId?: number): Promise<void> {
+  await invokeWriteApi<void>('pause_song', operationId === undefined ? undefined : { operationId })
 }
 
-export async function resumeSong(): Promise<void> {
-  await invokeWriteApi<void>('resume_song')
+export async function resumeSong(operationId?: number): Promise<void> {
+  await invokeWriteApi<void>('resume_song', operationId === undefined ? undefined : { operationId })
 }
 
-export async function stopSong(): Promise<void> {
-  await invokeWriteApi<void>('stop_song')
+export async function stopSong(operationId?: number): Promise<void> {
+  await invokeWriteApi<void>('stop_song', operationId === undefined ? undefined : { operationId })
 }
 
 export async function seekSong(time: number): Promise<void> {

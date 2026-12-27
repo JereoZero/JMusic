@@ -118,8 +118,11 @@ const LONG_TASK_TIMEOUT_MS = 5 * 60 * 1000
 
 // ==================== 外部文件 ====================
 
-export async function playExternalFile(path: string): Promise<void> {
-  await invokeWriteApi<void>('play_external_file', { path })
+export async function playExternalFile(path: string, operationId?: number): Promise<void> {
+  await invokeWriteApi<void>(
+    'play_external_file',
+    operationId === undefined ? { path } : { path, operationId }
+  )
 }
 
 export async function takePendingOpenFiles(): Promise<string[]> {

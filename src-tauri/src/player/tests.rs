@@ -8,6 +8,20 @@ use super::state::{
 };
 use super::*;
 
+// ===== playback_error 事件载荷 =====
+
+#[test]
+fn playback_error_payload_includes_operation_id_only_when_present() {
+    assert_eq!(
+        playback_error_payload("boom", Some(7)),
+        serde_json::json!({ "error": "boom", "operationId": 7 })
+    );
+    assert_eq!(
+        playback_error_payload("boom", None),
+        serde_json::json!({ "error": "boom" })
+    );
+}
+
 // ===== amplitude_to_decibels =====
 
 #[test]
@@ -420,6 +434,7 @@ fn test_player_state(state: PlaybackState, volume: f32) -> PlayerState {
         position: 0.0,
         duration: Some(10.0),
         current_path: None,
+        client_operation_id: None,
     }
 }
 

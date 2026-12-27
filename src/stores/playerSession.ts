@@ -147,7 +147,7 @@ function songFromExternalPath(path: string): Song {
  */
 async function stopBackendForOp(opId: number): Promise<void> {
   try {
-    await api.stopSong()
+    await api.stopSong(opId)
     if (opId !== playOperationId) return
     backendLoaded = false
     resetGaplessPrepare()
@@ -177,9 +177,9 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
     if (isExternal) {
       const playExternal = api.playExternalFile
       if (typeof playExternal !== 'function') throw new Error('当前环境不支持播放外部文件')
-      await playExternal(song.path)
+      await playExternal(song.path, opId)
     } else {
-      await api.playSong(song.path)
+      await api.playSong(song.path, opId)
     }
     // S9-17：播放次数与历史统一由后端结算并通过事件更新，前端不再直接写库/加内存计数。
     if (opId !== playOperationId) return
@@ -189,7 +189,7 @@ async function playSongInternal(song: Song, logAction: string): Promise<boolean 
     if (pendingLoad.pauseRequested) {
       log('加载完成', '按加载中暂停意图暂停', undefined, { fields: songFields })
       try {
-        await api.pauseSong()
+        await api.pauseSong(opId)
       } catch (error) {
         log('加载完成后暂停失败', String(error))
       }
@@ -351,14 +351,14 @@ export async function togglePlay(): Promise<void> {
     log('点击播放/暂停', shouldPause ? '加载中：登记暂停意图' : '加载中：恢复加载意图')
     try {
       if (shouldPause) {
-        await api.pauseSong()
+        await api.pauseSong(activeLoad.opId)
         if (getActivePlayLoad() === activeLoad && activeLoad.pauseRequested) {
           setPlayer({ isPlaying: false })
           resetGaplessPrepare()
           syncSystemMediaState()
         }
       } else {
-        await api.resumeSong()
+        await api.resumeSong(activeLoad.opId)
       }
     } catch (error) {
       log('操作失败', String(error))
@@ -389,7 +389,7 @@ export async function togglePlay(): Promise<void> {
   try {
     if (isPlaying) {
       log('后台执行', 'pauseSong()')
-      await api.pauseSong()
+      await api.pauseSong(opId)
       if (opId !== playOperationId) return
       setPlayer({ isPlaying: false })
       resetGaplessPrepare()
@@ -403,7 +403,7 @@ export async function togglePlay(): Promise<void> {
         await playSong(currentSong)
       } else {
         log('后台执行', 'resumeSong()')
-        await api.resumeSong()
+        await api.resumeSong(opId)
         if (opId !== playOperationId) return
         setPlayer({ isPlaying: true })
         resetGaplessPrepare()
@@ -427,7 +427,7 @@ export async function pause(): Promise<void> {
     activeLoad.pauseRequested = true
     log('暂停播放', '加载中：登记暂停意图')
     try {
-      await api.pauseSong()
+      await api.pauseSong(activeLoad.opId)
       if (getActivePlayLoad() === activeLoad && activeLoad.pauseRequested) {
         setPlayer({ isPlaying: false })
         resetGaplessPrepare()
@@ -444,7 +444,7 @@ export async function pause(): Promise<void> {
   log('暂停播放')
   const opId = ++playOperationId
   try {
-    await api.pauseSong()
+    await api.pauseSong(opId)
     if (opId !== playOperationId) return
     log('后台执行', 'pauseSong()')
     setPlayer({ isPlaying: false })
@@ -463,7 +463,7 @@ export async function resume(): Promise<void> {
     activeLoad.pauseRequested = false
     log('恢复播放', '加载中：撤销暂停意图')
     try {
-      await api.resumeSong()
+      await api.resumeSong(activeLoad.opId)
     } catch (error) {
       log('恢复失败', String(error))
       handleError(error, '恢复播放')
@@ -489,7 +489,7 @@ export async function resume(): Promise<void> {
   })
 
   try {
-    await api.resumeSong()
+    await api.resumeSong(opId)
     if (opId !== playOperationId) return
     log('后台执行', 'resumeSong()')
     setPlayer({ isPlaying: true })
@@ -844,9 +844,18 @@ export function initEventListeners(): void {
   // 仅停止播放；backendLoaded 置 false，用户点击播放可重新加载重试。
   // 失败提示统一由发起命令的 catch（handleError/设置页错误处理）弹出：
   // 后端每次 playback_error 事件都对应一个返回 Err 的命令，监听器不再重复 toast。
+  // 事件携带前端播放操作代号，只接受与当前操作一致的事件，避免迟到的旧事件
+  // 把新歌误重置为停止/未加载状态（设备切换恢复失败由后端回传当前操作代号）。
   // 切歌加载失败仍由 playSongInternal 的 catch 返回 false，由调用方回滚队列，
   // 保持既有“保留上一首 + 回滚队列索引”语义。
-  const unsubError = listen<{ error?: string }>('playback_error', (event) => {
+  const unsubError = listen<{ error?: string; operationId?: number }>('playback_error', (event) => {
+    const eventOpId = event.payload?.operationId
+    // 旧播放操作的失败事件可能晚于新播放成功到达：只接受当前操作代号的事件，
+    // 避免把新歌重置为未播放/未加载状态。
+    if (typeof eventOpId === 'number' && eventOpId !== playOperationId) {
+      log('忽略过期的播放故障事件', `事件操作 ${eventOpId}，当前操作 ${playOperationId}`)
+      return
+    }
     const message = event.payload?.error?.trim() || '音频输出流故障'
     log('播放故障，停止播放并保留当前歌曲', message)
     backendLoaded = false

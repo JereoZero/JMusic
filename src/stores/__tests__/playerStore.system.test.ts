@@ -134,7 +134,10 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
   it('支持播放曲库外的外部文件，且不累计曲库播放次数', async () => {
     useLibraryStore.setState({ playCounts: new Map() })
     await usePlayerStore.getState().playExternalPaths(['/outside/hello world.mp3'])
-    expect(mockApi.playExternalFile).toHaveBeenCalledWith('/outside/hello world.mp3')
+    expect(mockApi.playExternalFile).toHaveBeenCalledWith(
+      '/outside/hello world.mp3',
+      expect.any(Number)
+    )
     expect(mockApi.playSong).not.toHaveBeenCalled()
     const state = usePlayerStore.getState()
     expect(state.currentSong?.title).toBe('hello world')
@@ -172,7 +175,7 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     await flush()
     handlers.get('tray_action')?.({ payload: { action: 'next' } })
     await flush()
-    expect(mockApi.playSong).toHaveBeenCalledWith(b.path)
+    expect(mockApi.playSong).toHaveBeenCalledWith(b.path, expect.any(Number))
     expect(usePlayerStore.getState().currentSong?.path).toBe(b.path)
   })
 
@@ -324,7 +327,7 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     handlers.get('track_finished')?.({ payload: { duration: 120, path: a.path } })
     await flush()
 
-    expect(mockApi.playSong).toHaveBeenCalledWith(b.path)
+    expect(mockApi.playSong).toHaveBeenCalledWith(b.path, expect.any(Number))
     expect(usePlayerStore.getState().currentSong?.path).toBe(b.path)
     expect(usePlayQueueStore.getState().currentIndex).toBe(1)
   })
@@ -407,6 +410,6 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     await flush()
     handlers.get('open_audio_file')?.({ payload: { paths: ['/outside/test.flac'] } })
     await flush()
-    expect(mockApi.playExternalFile).toHaveBeenCalledWith('/outside/test.flac')
+    expect(mockApi.playExternalFile).toHaveBeenCalledWith('/outside/test.flac', expect.any(Number))
   })
 })
