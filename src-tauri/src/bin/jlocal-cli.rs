@@ -649,13 +649,13 @@ fn parse_lyrics(rest: &[String]) -> Result<Outcome, String> {
         (Some("style"), Some(style), 2) => {
             let style: u8 = style
                 .parse::<u8>()
-                .map_err(|_| "歌词样式必须是 1、2、3 或 4".to_string())?;
-            if !(1..=4).contains(&style) {
-                return Err("歌词样式必须是 1、2、3 或 4".to_string());
+                .map_err(|_| "歌词样式必须是 1、2、3、4 或 6".to_string())?;
+            if !matches!(style, 1 | 2 | 3 | 4 | 6) {
+                return Err("歌词样式必须是 1、2、3、4 或 6".to_string());
             }
             Ok(request("lyrics_style", json!({ "style": style })))
         }
-        _ => Err("用法：jlocal-cli lyrics open | close | style <1|2|3|4>".to_string()),
+        _ => Err("用法：jlocal-cli lyrics open | close | style <1|2|3|4|6>".to_string()),
     }
 }
 
@@ -1346,6 +1346,10 @@ mod tests {
         assert_eq!(
             parse(&["lyrics", "style", "4"]).unwrap(),
             request("lyrics_style", json!({"style": 4}))
+        );
+        assert_eq!(
+            parse(&["lyrics", "style", "6"]).unwrap(),
+            request("lyrics_style", json!({"style": 6}))
         );
         assert!(parse(&["lyrics", "style", "5"]).is_err());
         assert!(parse(&["mini", "lyrics"]).is_err());

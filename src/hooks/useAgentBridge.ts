@@ -13,6 +13,7 @@ import {
   getImmersiveLyricsStyleByNumber,
   writeImmersiveLyricsStyle,
   type ImmersiveLyricsStyle,
+  type ImmersiveLyricsStyleNumber,
 } from '../utils/lyricsStyle'
 
 export interface AgentLyricsStyleRequest {
@@ -90,7 +91,7 @@ export function useAgentBridge({
   }, [])
 
   const handleAgentSetLyricsStyle = useCallback(
-    (styleNumber: 1 | 2 | 3 | 4) => {
+    (styleNumber: ImmersiveLyricsStyleNumber) => {
       const style = getImmersiveLyricsStyleByNumber(styleNumber)
       suspendMiniPanels()
       if (miniModeRef.current) exitMini()

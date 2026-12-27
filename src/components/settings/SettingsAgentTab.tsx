@@ -17,7 +17,7 @@ const sectionTitleClass =
 const buttonPrimaryClass = cn(
   'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold'
 )
-const LYRICS_STYLE_RANGE_HYPHEN = IS_PRO_EDITION ? '1-4' : '1-3'
+const LYRICS_STYLE_RANGE_HYPHEN = IS_PRO_EDITION ? '1-4、6' : '1-3'
 
 export default function SettingsAgentTab({ primaryColor }: { primaryColor: string }) {
   const [agentSkillCopied, setAgentSkillCopied] = useState(false)

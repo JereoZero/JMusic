@@ -12,8 +12,10 @@ import { loadPinyinEngine } from '../utils/pinyinMatch'
 import { searchSongs } from '../utils/searchService'
 import {
   getImmersiveLyricsStyleNumber,
+  isSupportedImmersiveLyricsStyleNumber,
   MAX_IMMERSIVE_LYRICS_STYLE_NUMBER,
   readImmersiveLyricsStyle,
+  type ImmersiveLyricsStyleNumber,
 } from '../utils/lyricsStyle'
 import { getAgentUiHandlers, type AgentUiSnapshot, type AgentViewTarget } from './agentUiBridge'
 import {
@@ -305,7 +307,7 @@ function songSummary(song: Song) {
   }
 }
 
-function getLyricsStyleNumber(): 1 | 2 | 3 | 4 {
+function getLyricsStyleNumber(): ImmersiveLyricsStyleNumber {
   return getImmersiveLyricsStyleNumber(readImmersiveLyricsStyle())
 }
 
@@ -996,8 +998,13 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
     }
 
     case 'lyrics_style': {
-      const style = requireInt(raw.style, 'style', 1, MAX_IMMERSIVE_LYRICS_STYLE_NUMBER) as
-        1 | 2 | 3 | 4
+      const style = requireInt(raw.style, 'style', 1, MAX_IMMERSIVE_LYRICS_STYLE_NUMBER)
+      if (!isSupportedImmersiveLyricsStyleNumber(style)) {
+        throw new AgentCommandError(
+          'INVALID_ARGUMENT',
+          'style 必须是当前构建支持的全屏歌词样式编号'
+        )
+      }
       const ui = requireUi()
       ui.setLyricsStyle(style)
       return { lyrics_open: true, mini_lyrics_open: false, mini: false, lyrics_style: style }

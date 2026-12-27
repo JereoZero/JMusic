@@ -32,11 +32,13 @@ import {
 import { writeStorageString } from '../utils/storage'
 import { buildFlatLyricsPalette } from '../utils/lyricsPalette'
 import { calmLyricsAccent, calmLyricsSecondaryAccent } from '../utils/lyricsAccent'
-import { type ImmersiveLyricsStyle } from '../utils/lyricsStyle'
+import { type ImmersiveLyricsStyle, getImmersiveLyricsStyleNumber } from '../utils/lyricsStyle'
 import { DEFAULT_COLOR_TRANSITION_MS } from '../hooks/useSmoothedColor'
 import LyricsWindowsImmersive from '../components/player/LyricsWindowsImmersive'
 import LyricsFlatImmersive from '../components/player/LyricsFlatImmersive'
 import { LyricsWildImmersive } from '@lyrics-wild'
+import { LyricsAppleImmersive } from '@lyrics-apple'
+import type { LyricsAppleImmersiveProps } from '../editions/lyricsAppleTypes'
 import LyricsClassicImmersive from '../components/player/LyricsClassicImmersive'
 import LyricsNormalLayout from '../components/player/LyricsNormalLayout'
 import LyricsFontMenu from '../components/player/LyricsFontMenu'
@@ -407,8 +409,9 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const songDuration = (duration && duration > 0 ? duration : currentSong.duration) || 0
 
   /** 标准歌词界面的简洁字号调节：只保留一个减号和一个加号，正常 / 沉浸模式共用 */
-  const renderFontSizeControls = (variant: 'classic' | 'flat' | 'wild' | 'normal') => {
+  const renderFontSizeControls = (variant: 'classic' | 'flat' | 'wild' | 'apple' | 'normal') => {
     const isWild = variant === 'wild'
+    const isApple = variant === 'apple'
     const btnClass = cn(
       'hit-expand-y [--hit-expand:6px] w-8 h-8 flex items-center justify-center transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none',
       isWild
@@ -427,6 +430,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
           variant === 'flat' && 'bg-black/20',
           // 样式4：彻底去掉字号控件外圈亮框与内边距，只保留裸图标按钮
           isWild && 'gap-1 p-0',
+          isApple && 'lyrics-apple-font-control hit-expand [--hit-expand:4px]',
           variant === 'normal' &&
             'gap-0.5 rounded-full border border-white/10 bg-black/25 p-1 text-zinc-300'
         )}
@@ -560,6 +564,54 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   // 用 portal 而不是留在 main 内，是因为视图入场动画的 transform 会把 fixed 子元素
   // 的定位基准变成 main 区域，无法盖住左侧栏。
   if (isImmersive) {
+    // 样式 6–10（Apple 原生歌词）走 Pro-only 的 @lyrics-apple 入口；标准构建解析为返回 null 的占位
+    if (immersiveStyle.startsWith('apple-')) {
+      const appleProps: LyricsAppleImmersiveProps = {
+        styleNumber: getImmersiveLyricsStyleNumber(
+          immersiveStyle
+        ) as LyricsAppleImmersiveProps['styleNumber'],
+        palette: flatPalette,
+        accent: immersiveAccent,
+        styleVars: immersiveVars,
+        coverSrc,
+        title: meta.title,
+        album: meta.album,
+        albumRaw: meta.albumRaw,
+        artist: meta.artist,
+        artistNames: meta.artistNames,
+        isPlaying,
+        duration: songDuration,
+        leaving: immersiveLeaving,
+        suppressEnter: suppressImmersiveEnter,
+        closing,
+        lyricLines: lines.lyricLines,
+        lineIndex: lines.lineIndex,
+        lyricOffsetMs: lines.lyricOffsetMs,
+        isLoading: lines.isLoading,
+        lyricsFading: lines.lyricsFading,
+        lyricFontSize,
+        onExit: handleExitImmersive,
+        onContextMenu: handleLyricsContextMenu,
+        onCoverClick: () => {
+          void handleCoverClick()
+        },
+        onOpenAlbum: handleOpenAlbum,
+        onOpenArtist: handleOpenArtist,
+        onPrev: () => {
+          void playPrevWithFeedback()
+        },
+        onNext: () => {
+          void playNextWithFeedback()
+        },
+        onSeek: seek,
+        controls: renderFontSizeControls('apple'),
+        actions: renderImmersiveActions(true, true),
+        topControls: renderImmersiveTopControls('glass'),
+        fontMenuPortal,
+      }
+      return createPortal(<LyricsAppleImmersive {...appleProps} />, document.body)
+    }
+
     // 样式2（flat-fx 平面特效）/ 样式3（Windows 适配版平面）/ 样式4（狂野平面）共用独立沉浸组件
     if (immersiveStyle === 'windows' || immersiveStyle === 'flat-fx' || immersiveStyle === 'wild') {
       const isFx = immersiveStyle === 'flat-fx'

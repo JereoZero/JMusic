@@ -13,6 +13,21 @@ interface UseLyricsImmersiveOptions {
   setFontMenu: Dispatch<SetStateAction<{ x: number; y: number } | null>>
 }
 
+function getImmersiveStyleLogLabel(style: ImmersiveLyricsStyle): string {
+  switch (style) {
+    case 'windows':
+      return 'Windows 适配版 · 平面'
+    case 'flat-fx':
+      return '平面特效版'
+    case 'wild':
+      return '狂野平面版'
+    case 'apple-css':
+      return 'Apple 歌词 · CSS Mask 版'
+    default:
+      return '原版'
+  }
+}
+
 export function useLyricsImmersive({ agentStyleRequest, setFontMenu }: UseLyricsImmersiveOptions) {
   // 沉浸全屏歌词：独立内部状态，只影响本视图渲染方式，不改动 App 的侧栏 / 底栏状态
   const [isImmersive, setIsImmersive] = useState(false)
@@ -56,18 +71,7 @@ export function useLyricsImmersive({ agentStyleRequest, setFontMenu }: UseLyrics
       writeImmersiveLyricsStyle(style)
       useOperationLogStore
         .getState()
-        .log(
-          '歌词模式',
-          `切换放大歌词界面：${
-            style === 'windows'
-              ? 'Windows 适配版 · 平面'
-              : style === 'flat-fx'
-                ? '平面特效版'
-                : style === 'wild'
-                  ? '狂野平面版'
-                  : '原版'
-          }`
-        )
+        .log('歌词模式', `切换放大歌词界面：${getImmersiveStyleLogLabel(style)}`)
     },
     [setFontMenu]
   )

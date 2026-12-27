@@ -50,15 +50,17 @@ describe('放大歌词界面风格偏好', () => {
     }
   })
 
-  it('官方样式编号映射唯一：1 classic / 2 flat-fx / 3 windows / 4 wild', () => {
+  it('官方样式编号映射唯一：1 classic / 2 flat-fx / 3 windows / 4 wild / 6 apple-css', () => {
     expect(getImmersiveLyricsStyleNumber('classic')).toBe(1)
     expect(getImmersiveLyricsStyleNumber('flat-fx')).toBe(2)
     expect(getImmersiveLyricsStyleNumber('windows')).toBe(3)
     expect(getImmersiveLyricsStyleNumber('wild')).toBe(4)
+    expect(getImmersiveLyricsStyleNumber('apple-css')).toBe(6)
     expect(getImmersiveLyricsStyleByNumber(1)).toBe('classic')
     expect(getImmersiveLyricsStyleByNumber(2)).toBe('flat-fx')
     expect(getImmersiveLyricsStyleByNumber(3)).toBe('windows')
     expect(getImmersiveLyricsStyleByNumber(4)).toBe('wild')
+    expect(getImmersiveLyricsStyleByNumber(6)).toBe('apple-css')
     for (const option of IMMERSIVE_STYLE_OPTIONS) {
       expect(String(getImmersiveLyricsStyleNumber(option.value))).toBe(option.label)
     }
@@ -66,9 +68,10 @@ describe('放大歌词界面风格偏好', () => {
 
   it('样式4 选项与合法性按构建档位隔离', () => {
     expect(IMMERSIVE_STYLE_OPTIONS.map((option) => option.label)).toEqual(
-      IS_PRO_EDITION ? ['1', '2', '3', '4'] : ['1', '2', '3']
+      IS_PRO_EDITION ? ['1', '2', '3', '4', '6'] : ['1', '2', '3']
     )
     expect(isImmersiveLyricsStyle('wild')).toBe(IS_PRO_EDITION)
+    expect(isImmersiveLyricsStyle('apple-css')).toBe(IS_PRO_EDITION)
   })
 
   it('读取样式4 持久化偏好：Pro 版保留，标准版回退平台默认', () => {
