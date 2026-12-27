@@ -41,6 +41,8 @@ const parsedCache = new Map<string, LyricLine[]>()
 subscribeLyricsRefresh(() => parsedCache.clear())
 
 function cacheParsedLines(path: string, lines: LyricLine[]): void {
+  // 空数组不写入解析缓存：无歌词或尚未解析成功时若缓存 []，后续外部新增歌词会被误判为「已解析但无时间轴」
+  if (lines.length === 0) return
   parsedCache.set(path, lines)
   // Map 保持插入顺序，超过上限时淘汰最早写入的一条即可（不追求严格 LRU）
   if (parsedCache.size > LYRIC_CACHE_LIMIT) {
@@ -49,7 +51,7 @@ function cacheParsedLines(path: string, lines: LyricLine[]): void {
   }
 }
 
-/** 取已缓存的解析结果；未缓存返回 undefined（空歌词 [] 也是合法缓存值） */
+/** 取已缓存的解析结果；未缓存返回 undefined（空结果不写入缓存） */
 export function getCachedParsedLyrics(path: string): LyricLine[] | undefined {
   return parsedCache.get(path)
 }

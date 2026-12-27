@@ -432,4 +432,43 @@ describe('useLyricsLines 切歌淡出与失败/刷新清空复位（#229）', ()
     expect(result.current.lyricsFading).toBe(false)
     expect(result.current.lyricLines.map((line) => line.text)).toEqual(['C1', 'C2'])
   })
+
+  it('无歌词后外部新增时间轴歌词：切回无需手动刷新即可按时间轴解析', async () => {
+    const sourceLate = {
+      type: 'external' as const,
+      content: '[00:01.00]动态补充歌词测试\n[00:03.00]无需手动刷新',
+    }
+    let lateCalls = 0
+    lyricsCacheMock.getCachedLyricSource.mockImplementation((path: string) =>
+      path === '/other.mp3' ? SOURCE_A : undefined
+    )
+    lyricsCacheMock.loadLyricSource.mockImplementation((path: string) => {
+      if (path === '/late.mp3') {
+        lateCalls += 1
+        return Promise.resolve(lateCalls === 1 ? null : sourceLate)
+      }
+      return Promise.resolve(null)
+    })
+    const ref = styleRef('windows')
+    const { result, rerender } = renderHook(
+      ({ songPath }) => useLyricsLines({ songPath, songTitle: songPath, immersiveStyleRef: ref }),
+      { initialProps: { songPath: '/late.mp3' } }
+    )
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(result.current.lyricLines).toEqual([])
+    expect(result.current.unsyncedLyrics).toEqual([])
+
+    rerender({ songPath: '/other.mp3' })
+    await waitFor(() => expect(result.current.lyricLines).toHaveLength(2))
+
+    rerender({ songPath: '/late.mp3' })
+    await waitFor(() =>
+      expect(result.current.lyricLines.map((line) => line.text)).toEqual([
+        '动态补充歌词测试',
+        '无需手动刷新',
+      ])
+    )
+    expect(result.current.unsyncedLyrics).toEqual([])
+    expect(lateCalls).toBe(2)
+  })
 })

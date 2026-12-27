@@ -185,4 +185,29 @@ describe('useCurrentLyricLine / useCurrentLyricWindow 切歌旧歌词隔断（S3
       hasLyrics: true,
     })
   })
+
+  it('无歌词后外部新增时间轴歌词：切回无需手动刷新即可显示', async () => {
+    let lateCalls = 0
+    lyricsCacheMock.loadLyricSource.mockImplementation((path: string) => {
+      if (path === '/late.mp3') {
+        lateCalls += 1
+        return Promise.resolve(lateCalls === 1 ? null : SOURCE_A)
+      }
+      if (path === '/b.mp3') return Promise.resolve(SOURCE_B)
+      return Promise.resolve(null)
+    })
+    const { result, rerender } = renderLyricHooks('/late.mp3')
+    await waitFor(() => expect(lyricsCacheMock.loadLyricSource).toHaveBeenCalledWith('/late.mp3'))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(result.current.line).toBe('')
+
+    rerender({ path: '/b.mp3' })
+    await waitFor(() => expect(result.current.line).toBe('B1'))
+
+    rerender({ path: '/late.mp3' })
+    await waitFor(() => expect(result.current.line).toBe('A1'))
+    expect(lateCalls).toBe(2)
+  })
 })

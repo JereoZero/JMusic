@@ -282,9 +282,9 @@ describe('lyricsParser 解析结果缓存', () => {
     expect(getCachedParsedLyrics('/a.mp3')).toBe(LINES)
   })
 
-  it('空数组也是合法缓存值', () => {
+  it('空数组不写入负缓存', () => {
     cacheParsedLyrics('/b.mp3', [])
-    expect(getCachedParsedLyrics('/b.mp3')).toEqual([])
+    expect(getCachedParsedLyrics('/b.mp3')).toBeUndefined()
   })
 
   it('refreshLyricsCache 清空解析缓存', () => {
@@ -294,9 +294,9 @@ describe('lyricsParser 解析结果缓存', () => {
   })
 
   it('超过 100 条淘汰最早写入的一条', () => {
-    for (let i = 0; i < 101; i++) cacheParsedLyrics(`/song-${i}.mp3`, [])
+    for (let i = 0; i < 101; i++) cacheParsedLyrics(`/song-${i}.mp3`, [{ time: i, text: `${i}` }])
     expect(getCachedParsedLyrics('/song-0.mp3')).toBeUndefined()
-    expect(getCachedParsedLyrics('/song-1.mp3')).toEqual([])
+    expect(getCachedParsedLyrics('/song-1.mp3')).toEqual([{ time: 1, text: '1' }])
   })
 })
 
