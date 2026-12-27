@@ -155,11 +155,11 @@ function LyricsPane({
           {/* 玻璃白细线：顶部回光 + 左侧专辑色光丝 */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent"
+            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-linear-to-r from-transparent via-white/60 to-transparent"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent to-transparent"
+            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-linear-to-r from-transparent to-transparent"
           />
           <div
             aria-hidden="true"

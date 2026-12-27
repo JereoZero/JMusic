@@ -177,11 +177,11 @@ export default function LyricsClassicImmersive({
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-black/40 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-48 bg-linear-to-b from-black/40 to-transparent"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-linear-to-t to-transparent"
       />
 
       {/* 4. 专辑色双层呼吸光晕：左下 + 右上错峰，只动 opacity / transform */}
@@ -211,7 +211,7 @@ export default function LyricsClassicImmersive({
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute right-[24vw] -top-[12%] h-[128%] w-px rotate-[20deg] bg-gradient-to-b from-transparent via-white/[0.12] to-transparent"
+        className="pointer-events-none absolute right-[24vw] -top-[12%] h-[128%] w-px rotate-[20deg] bg-linear-to-b from-transparent via-white/[0.12] to-transparent"
       />
       <div aria-hidden="true" className="lyrics-grain pointer-events-none absolute inset-0" />
 
@@ -417,7 +417,7 @@ export default function LyricsClassicImmersive({
           >
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent"
+              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-linear-to-r from-transparent via-white/50 to-transparent"
             />
             <span
               aria-hidden="true"
@@ -528,11 +528,11 @@ export default function LyricsClassicImmersive({
         >
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent to-transparent"
+            className="pointer-events-none absolute inset-x-12 top-0 h-px bg-linear-to-r from-transparent to-transparent"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-gradient-to-r from-transparent to-transparent"
+            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-linear-to-r from-transparent to-transparent"
           />
           <LyricsDockControls
             variant="classic"

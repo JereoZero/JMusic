@@ -411,7 +411,7 @@ export default function LyricsWindowsImmersive({
             >
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/60 to-transparent"
+                className="pointer-events-none absolute inset-x-8 top-0 h-px bg-linear-to-r from-transparent via-white/60 to-transparent"
               />
               <div
                 className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em]"

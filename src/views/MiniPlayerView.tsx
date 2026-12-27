@@ -626,7 +626,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           data-mini-hover-layer
           className={cn(
             'pointer-events-none absolute inset-0 z-20 flex flex-col justify-between',
-            'bg-gradient-to-b from-black/[0.58] via-black/10 to-black/[0.68]',
+            'bg-linear-to-b from-black/[0.58] via-black/10 to-black/[0.68]',
             'opacity-0 transition-opacity duration-[220ms] ease-out',
             'group-hover:opacity-100'
           )}
