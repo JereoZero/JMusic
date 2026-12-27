@@ -107,7 +107,7 @@ export default function SettingsAboutSection({
                 href={APP_CONFIG.repository}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="m3-state inline-flex items-center gap-2 px-4 h-10 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm"
+                className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-10 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm"
               >
                 <GithubMark size={16} />
                 <span>GitHub 项目主页</span>
@@ -122,7 +122,7 @@ export default function SettingsAboutSection({
                   onClick={() => checkUpdate(true)}
                   disabled={isChecking}
                   className={cn(
-                    'inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-all',
+                    'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm',
                     'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white'
                   )}
                 >
@@ -159,7 +159,7 @@ export default function SettingsAboutSection({
                       target="_blank"
                       rel="noopener noreferrer"
                       className={cn(
-                        'm3-state inline-flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold active:scale-[0.98]'
+                        'm3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold'
                       )}
                       style={{
                         backgroundColor: primaryColor,
@@ -172,14 +172,14 @@ export default function SettingsAboutSection({
                     <button
                       onClick={() => checkUpdate(true)}
                       disabled={isChecking}
-                      className="m3-state inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06]"
+                      className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06]"
                     >
                       <RefreshCw size={14} className={cn(isChecking && 'animate-spin')} />
                       {isChecking ? '检查中...' : '重新检查'}
                     </button>
                     <button
                       onClick={clearUpdateInfo}
-                      className="m3-state inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06]"
+                      className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06]"
                     >
                       忽略
                     </button>
@@ -197,7 +197,7 @@ export default function SettingsAboutSection({
                   <button
                     onClick={() => checkUpdate(true)}
                     disabled={isChecking}
-                    className="inline-flex items-center gap-1 text-xs text-zinc-600 hover:text-zinc-400 ml-2 disabled:opacity-50"
+                    className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-1 rounded-full h-7 px-2.5 text-xs text-zinc-600 hover:text-zinc-300 ml-2 disabled:opacity-50"
                   >
                     <RefreshCw size={12} className={cn(isChecking && 'animate-spin')} />
                     {isChecking ? '检查中...' : '重新检查'}
@@ -252,7 +252,7 @@ export default function SettingsAboutSection({
               <button
                 onClick={handleBackupDatabaseNow}
                 disabled={dataBackupBusy}
-                className="m3-state inline-flex items-center gap-2 px-4 h-9 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm disabled:opacity-50"
+                className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-9 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm disabled:opacity-50"
               >
                 <Save size={15} />
                 {dataBackupBusy ? '备份中...' : '立即备份'}
@@ -260,7 +260,7 @@ export default function SettingsAboutSection({
               <button
                 onClick={handleOpenBackupFolder}
                 disabled={dataFolderBusy}
-                className="m3-state inline-flex items-center gap-2 px-4 h-9 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm disabled:opacity-50"
+                className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-9 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm disabled:opacity-50"
               >
                 <FolderOpen size={15} />
                 打开备份目录

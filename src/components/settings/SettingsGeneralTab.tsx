@@ -185,7 +185,7 @@ export default function SettingsGeneralTab({
                   toast('已切换为中文界面')
                 }}
                 className={cn(
-                  'h-8 rounded-full px-3 text-xs font-medium transition-colors',
+                  'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] h-8 rounded-full px-3 text-xs font-medium',
                   language === 'zh'
                     ? 'bg-white text-black shadow'
                     : 'text-zinc-300 hover:text-white'
@@ -202,7 +202,7 @@ export default function SettingsGeneralTab({
                   toast('已切换为英文界面')
                 }}
                 className={cn(
-                  'h-8 rounded-full px-3 text-xs font-semibold tracking-[0.02em] transition-colors',
+                  'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] h-8 rounded-full px-3 text-xs font-semibold tracking-[0.02em]',
                   language === 'en'
                     ? 'bg-white text-black shadow'
                     : 'text-zinc-300 hover:text-white'
@@ -271,7 +271,7 @@ export default function SettingsGeneralTab({
                       aria-pressed={active}
                       onClick={() => handleChangeReplayGain(mode)}
                       className={cn(
-                        'm3-state gravity-press-soft px-3 h-7 rounded-full text-xs transition-colors',
+                        'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] px-3 h-7 rounded-full text-xs',
                         active
                           ? 'font-semibold'
                           : 'bg-[var(--surface-1)] text-zinc-400 border border-[color:var(--hairline)] hover:text-white'
@@ -301,7 +301,7 @@ export default function SettingsGeneralTab({
                   value={outputDevice}
                   disabled={playbackBusy}
                   onChange={(e) => void handleChangeOutputDevice(e.target.value)}
-                  className="bg-[var(--surface-1)] text-white text-xs rounded-[10px] border border-[color:var(--hairline)] px-2.5 py-1.5 max-w-[190px] outline-hidden focus:border-white/30 disabled:opacity-50"
+                  className="bg-[var(--surface-1)] text-white text-xs rounded-[10px] border border-[color:var(--hairline)] px-2.5 py-1.5 max-w-[190px] outline-hidden transition-colors duration-200 hover:border-white/25 hover:bg-[var(--surface-2)] focus:border-white/30 disabled:opacity-50"
                 >
                   <option value="">系统默认</option>
                   {outputDevices.map((device) => (
@@ -317,10 +317,7 @@ export default function SettingsGeneralTab({
                     onClick={() => void handleRefreshOutputDevices()}
                     disabled={playbackBusy}
                     aria-label="刷新输出设备列表"
-                    className={cn(
-                      buttonSecondaryClass,
-                      '!px-2.5 !py-1.5 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
-                    )}
+                    className={cn(buttonSecondaryClass, '!px-2.5 !py-1.5')}
                   >
                     <RefreshCw size={14} />
                   </button>

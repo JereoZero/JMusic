@@ -15,7 +15,7 @@ import ToggleSwitch from './ToggleSwitch'
 const sectionTitleClass =
   'text-[16px] font-semibold text-white mb-4 flex items-center gap-2 tracking-[-0.01em]'
 const buttonPrimaryClass = cn(
-  'm3-state gravity-press-soft flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold active:scale-[0.98]'
+  'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold'
 )
 const LYRICS_STYLE_RANGE_HYPHEN = IS_PRO_EDITION ? '1-4' : '1-3'
 

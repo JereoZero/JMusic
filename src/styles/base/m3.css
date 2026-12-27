@@ -59,6 +59,7 @@ button.m3-state:is(
     .sidebar-nav-item,
     .group\/logo,
     .group\/btn,
+    .dock-hover-scale,
     [class~='w-full']
   ) {
   --state-bg-scale: 1;

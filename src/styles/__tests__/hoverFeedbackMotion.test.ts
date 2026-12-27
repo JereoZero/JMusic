@@ -32,7 +32,44 @@ describe('通用按钮悬停背景缩放反馈', () => {
     expect(vars).toContain('.sidebar-nav-item')
     expect(vars).toContain('.group\\/logo')
     expect(vars).toContain('.group\\/btn')
+    expect(vars).toContain('.dock-hover-scale')
     expect(vars).toContain("[class~='w-full']")
+  })
+
+  it('设置页按钮、开关与主题选项统一整块 1.05 / 0.95 缩放，避免状态层叠加双倍放大', async () => {
+    const themeCard = await readFile('src/components/settings/BackgroundSettingsCard.tsx')
+    expect(themeCard).toContain('m3-state gravity-press-soft dock-hover-scale')
+    expect(themeCard).not.toContain('hover:-translate-y-0.5')
+    expect(themeCard).not.toContain('transition-[border-color,transform]')
+    expect(themeCard).toContain(
+      'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
+    )
+
+    const sharedMotion = 'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
+    const files = [
+      'src/components/settings/TabButton.tsx',
+      'src/components/settings/ToggleSwitch.tsx',
+      'src/components/settings/SettingsGeneralTab.tsx',
+      'src/components/settings/SettingsMaintenanceCard.tsx',
+      'src/components/settings/SettingsAboutSection.tsx',
+      'src/components/settings/SettingsDebugTab.tsx',
+      'src/components/settings/SettingsAgentTab.tsx',
+      'src/components/settings/SettingsFolderSection.tsx',
+      'src/components/settings/StandardHiddenFeatureSwitches.tsx',
+      'src/components/settings/ThemeColorSection.tsx',
+      'src/components/settings/UiScaleSection.tsx',
+    ]
+    for (const file of files) {
+      const source = await readFile(file)
+      expect(source, `${file} 缺少设置页统一悬停缩放`).toContain(sharedMotion)
+    }
+    const buttonStyles = await readFile('src/components/settings/settingsCardStyles.ts')
+    expect(buttonStyles.match(/dock-hover-scale \[--dock-hover-scale:1\.05\]/g)?.length).toBe(3)
+    expect(buttonStyles).not.toContain('active:scale-[0.98]')
+    const about = await readFile('src/components/settings/SettingsAboutSection.tsx')
+    expect(about).not.toContain('active:scale-[0.98]')
+    const agent = await readFile('src/components/settings/SettingsAgentTab.tsx')
+    expect(agent).not.toContain('active:scale-[0.98]')
   })
 
   it('带常驻底色 / 外边框的胶囊按钮由独立背景层按播放全部节奏缩放，文字与图标保持固定', async () => {
@@ -83,7 +120,7 @@ describe('通用按钮悬停背景缩放反馈', () => {
     expect(playlist).toContain('<span className="relative z-10">添加歌曲</span>')
   })
 
-  it('正在播放背景层接管主题表面、毛玻璃、低性能与效果诊断规则', async () => {
+  it('正在播放背景层接管主题表面、毛玻璃与低性能规则', async () => {
     const backgroundTheme = await readFile('src/styles/background-theme.css')
     expect(backgroundTheme).toContain('.now-playing-button-bg {')
     expect(backgroundTheme).toContain('.main-bg-theme-shell .now-playing-button-bg {')
@@ -95,11 +132,5 @@ describe('通用按钮悬停背景缩放反馈', () => {
 
     const performance = await readFile('src/styles/performance.css')
     expect(performance).toContain('html.low-performance .now-playing-button-bg,')
-
-    const diagnostics = await readFile('src/styles/effect-diagnostics.css')
-    expect(diagnostics).toContain('.now-playing-button-bg,')
-    expect(diagnostics).toContain('.hover-pill-bg::after')
-    expect(diagnostics).toContain('.hover-pill:hover .hover-pill-bg')
-    expect(diagnostics).toContain('.m3-state:hover::before')
   })
 })

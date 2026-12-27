@@ -23,7 +23,7 @@ export default function ToggleSwitch({
       onClick={onChange}
       disabled={disabled}
       className={cn(
-        'relative w-11 h-6 rounded-full transition-colors duration-200 disabled:opacity-50',
+        'relative w-11 h-6 rounded-full transition-colors duration-200 disabled:opacity-50 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]',
         !checked && 'bg-[var(--surface-3)]'
       )}
       style={checked ? { backgroundColor: color } : undefined}

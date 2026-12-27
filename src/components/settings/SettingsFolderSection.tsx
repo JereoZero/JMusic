@@ -82,10 +82,7 @@ export default function SettingsFolderSection({
                   <button
                     onClick={() => handleRemoveSecondaryFolder(index)}
                     disabled={loading}
-                    className={cn(
-                      buttonDangerClass,
-                      'px-3 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
-                    )}
+                    className={cn(buttonDangerClass, 'px-3')}
                     aria-label={`删除副文件夹 ${folder.target}`}
                   >
                     <Minus size={16} />
@@ -132,7 +129,7 @@ export default function SettingsFolderSection({
                     type="button"
                     onClick={() => void handleCancelScan()}
                     disabled={cancellingScan}
-                    className="m3-state gravity-press-soft px-2.5 h-6 rounded-full text-[11px] bg-white/[0.08] text-zinc-300 hover:text-white disabled:opacity-50"
+                    className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] px-2.5 h-6 rounded-full text-[11px] bg-white/[0.08] text-zinc-300 hover:text-white disabled:opacity-50"
                   >
                     {cancellingScan ? '正在取消…' : '取消扫描'}
                   </button>
