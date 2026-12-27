@@ -303,4 +303,51 @@ mod tests {
         let data = vec![0u8; MAX_EMBEDDED_COVER_BYTES];
         assert!(prepare_cover(&data).is_some());
     }
+
+    /// 真实样本端到端：WMA（WM/Picture）与 TTA（APEv2 Cover Art）的标签兜底
+    /// 和内嵌封面提取。依赖本机 FFmpeg/FFprobe，缺失时按既有解码器测试惯例跳过。
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_ffprobe_fallback_reads_wma_and_tta_tags_and_cover() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            eprintln!("skipping Pro cover test: ffmpeg not available");
+            return;
+        }
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        for (file, title, artist, album, track) in [
+            (
+                "wma_tagged.wma",
+                "WMA Test Song",
+                "WMA Test Artist",
+                "WMA Test Album",
+                2,
+            ),
+            (
+                "tta_tagged.tta",
+                "TTA APE Song",
+                "TTA APE Artist",
+                "TTA APE Album",
+                4,
+            ),
+        ] {
+            let path = fixture_dir.join(file);
+            let metadata = MetadataExtractor::extract_blocking(path.to_str().unwrap())
+                .unwrap_or_else(|error| panic!("extract {file}: {error}"));
+            assert_eq!(metadata.title.as_deref(), Some(title), "{file}");
+            assert_eq!(metadata.artist.as_deref(), Some(artist), "{file}");
+            assert_eq!(metadata.album.as_deref(), Some(album), "{file}");
+            assert_eq!(metadata.track_number, Some(track), "{file}");
+            assert!(metadata.duration > 0.0, "{file}");
+            let cover = metadata
+                .cover
+                .unwrap_or_else(|| panic!("{file} 应提取到内嵌封面"));
+            assert!(
+                crate::cover_store::is_valid_cover_bytes(&cover),
+                "{file} 提取出的封面应为合法 PNG/JPEG"
+            );
+            let image = image::load_from_memory(&cover)
+                .unwrap_or_else(|error| panic!("{file} 封面解码失败: {error}"));
+            assert_eq!((image.width(), image.height()), (32, 32), "{file}");
+        }
+    }
 }
