@@ -40,6 +40,12 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(css).toContain('will-change: -webkit-mask-image, mask-image;')
   })
 
+  it('Pro 功能文案同步 Apple 原生歌词样式 6–7', async () => {
+    const prompts = await readProjectFile('src/config/libraryPrompts.ts')
+    expect(prompts).toContain('Apple 原生歌词样式 6–7')
+    expect(prompts).not.toContain('Apple 原生歌词样式 6，')
+  })
+
   it('字号控件容器不带 hit-expand，双三角图标与 5 键播控位于 6/7 共用舞台', async () => {
     const view = await readProjectFile('src/views/LyricsView.tsx')
     expect(view).not.toContain('lyrics-apple-font-control hit-expand')
