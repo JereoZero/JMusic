@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.13.0 (2026-12-28)
+
+> 1.13.0 大版本：按用户指示仅推进版本号并整理文档，无新增代码合并（未等待 9 号版本前集成大测）。版本基于 v1.12.5 `287f8a4`，保留其封面 / 头像修复与 Pro Agent 边界；同步 README、CHANGELOG 与设置页宏观版本介绍。本版本仅本地 commit + tag，未 push、未构建。
+
+### 📦 版本整理
+
+- 无新增代码改动；沿用 v1.12.5 已包含的封面与头像修复、损坏封面自愈及 Pro 版专属 Agent 控制 / CLI 边界
+
+### ✅ 验证与版本
+
+- 本轮仅改版本号与文档，未改业务代码；`npm run check` 通过（208 files / 1792 passed / 5 skipped）
+- 版本 1.13.0（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.13.0`，未 push、未构建
+
 ## v1.12.5 (2026-12-28)
 
 > 1.12.5 小版本：合入 9 号第 6 批已验收通过的 5 笔提交（`252a7fa`、`6fc399f`、`26a8b8f`、`08f585c`、`01e4652`）；未纳入尚未验收的 7 号修复与第 7 批。文档从简同步 README、CHANGELOG 与设置页宏观版本介绍。本版本仅本地 commit + tag，未 push、未构建。
