@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as api from '../api/modules'
 import type { LibraryPromptItem } from '../config/libraryPrompts'
+import { buildLibraryPromptItems } from '../config/libraryPrompts'
 import { translateUiText } from '../i18n/translations'
 import { useUpdateCheck, useScanProgress } from '.'
 import { useSettingsPlayback } from './useSettingsPlayback'
@@ -30,6 +31,19 @@ export function useSettingsGeneral() {
     LibraryPromptItem['id'] | null
   >(null)
   const [musicFolder, setMusicFolder] = useState<string>('')
+  // 以「链接名（name）+ 目标（target）」整体跟踪副文件夹：链接名才是删除时的唯一标识，
+  // 两个副文件夹指向同一目标时按 target 查找会删错条目
+  const [secondaryFolders, setSecondaryFolders] = useState<Array<{ name: string; target: string }>>(
+    []
+  )
+  const libraryPromptItems = useMemo(
+    () =>
+      buildLibraryPromptItems({
+        primaryFolder: musicFolder,
+        secondaryFolders,
+      }),
+    [musicFolder, secondaryFolders]
+  )
 
   // 域 hook：播放选项 / 系统集成 / 数据保护
   const {
@@ -69,11 +83,6 @@ export function useSettingsGeneral() {
   >([])
   const [missingSongs, setMissingSongs] = useState<api.MissingSong[] | null>(null)
   const [missingBusy, setMissingBusy] = useState(false)
-  // 以「链接名（name）+ 目标（target）」整体跟踪副文件夹：链接名才是删除时的唯一标识，
-  // 两个副文件夹指向同一目标时按 target 查找会删错条目
-  const [secondaryFolders, setSecondaryFolders] = useState<Array<{ name: string; target: string }>>(
-    []
-  )
   const fetchSongs = useLibraryStore((s) => s.fetchSongs)
   const fetchSongsAfterScan = useLibraryStore((s) => s.fetchSongsAfterScan)
   const fetchLikedPaths = useLibraryStore((s) => s.fetchLikedPaths)
@@ -741,6 +750,7 @@ export function useSettingsGeneral() {
     progressText,
     percent,
     cancellingScan,
+    libraryPromptItems,
     copiedLibraryPromptId,
     language,
     gaplessEnabled,

@@ -21,6 +21,7 @@ export interface SettingsGeneralTabProps {
   progressText: string | null
   percent: number
   cancellingScan: boolean
+  libraryPromptItems: readonly LibraryPromptItem[]
   copiedLibraryPromptId: LibraryPromptItem['id'] | null
   language: 'zh' | 'en'
   gaplessEnabled: boolean
@@ -84,6 +85,7 @@ export default function SettingsGeneralTab({
   progressText,
   percent,
   cancellingScan,
+  libraryPromptItems,
   copiedLibraryPromptId,
   language,
   gaplessEnabled,
@@ -150,6 +152,7 @@ export default function SettingsGeneralTab({
         progressText={progressText}
         percent={percent}
         cancellingScan={cancellingScan}
+        libraryPromptItems={libraryPromptItems}
         copiedLibraryPromptId={copiedLibraryPromptId}
         handleRemoveSecondaryFolder={handleRemoveSecondaryFolder}
         handleSelectPrimaryFolder={handleSelectPrimaryFolder}

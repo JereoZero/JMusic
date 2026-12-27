@@ -1,6 +1,5 @@
 import { Check, Copy, Edit2, Folder, Library, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { LibraryPromptItem } from '../../config/libraryPrompts'
-import { LIBRARY_PROMPT_ITEMS } from '../../config/libraryPrompts'
 import { getOnPrimary } from '../../config/themes'
 import { cn } from '../../utils/cn'
 import ExpressiveProgress from '../ExpressiveProgress'
@@ -21,6 +20,7 @@ interface SettingsFolderSectionProps {
   progressText: string | null
   percent: number
   cancellingScan: boolean
+  libraryPromptItems: readonly LibraryPromptItem[]
   copiedLibraryPromptId: LibraryPromptItem['id'] | null
   handleRemoveSecondaryFolder: (index: number) => void
   handleSelectPrimaryFolder: () => void
@@ -38,6 +38,7 @@ export default function SettingsFolderSection({
   progressText,
   percent,
   cancellingScan,
+  libraryPromptItems,
   copiedLibraryPromptId,
   handleRemoveSecondaryFolder,
   handleSelectPrimaryFolder,
@@ -166,7 +167,7 @@ export default function SettingsFolderSection({
             </span>
           </div>
           <div className="space-y-3">
-            {LIBRARY_PROMPT_ITEMS.map((item) => {
+            {libraryPromptItems.map((item) => {
               const copied = copiedLibraryPromptId === item.id
               return (
                 <div

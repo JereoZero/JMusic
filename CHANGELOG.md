@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.12.0 (2026-12-27)
+
+> 1.12.0 大版本：合入 macOS 侧专辑封面去重与统一缓存路径、macOS 冷启动直接进入 Mini，以及 Windows Mini 控制键玻璃、图标与独立右键弹窗/进度提示共 5 个候选提交；同时重写设置页「歌曲管理 → 初次使用」的两段 AI 提示词，改为运行时注入主/副音乐文件夹路径与版本，并对齐 JlocalData 与 FixBox / JfixMusic 分工。本版本仅本地 commit + tag，未打包、未 push。
+
+### 🖼️ 专辑封面缓存
+- 专辑封面按统一规则去重并归一缓存路径，启动预热、列表封面预取与专辑 / 歌词 / 歌曲列表共享同一套缓存入口，减少重复读取与缓存占用
+
+### 🍎 macOS 冷启动即 Mini
+- macOS 冷启动默认直接进入 Mini 并恢复上次位置；原生 Mini 不可用或查询失败时回退到 React Mini 或主窗口
+
+### 🪟 Windows Mini 细节
+- 控制键毛玻璃边缘与就近预模糊目标隔离进一步细化，避免相邻按钮误触发预模糊
+- 返回键玻璃圆改为指针接近时才显示；上一首 / 下一首改用与 macOS 原生 Mini 一致的实心图标
+- 右键菜单改用独立 Acrylic 圆角半透明弹窗，按鼠标位置锚定并可超出 Mini 窗口范围；修复启动即 Mini 时首次右键无响应；进度条附近增加「滚轮调节进度条」提示
+
+### 💬 初次使用提示词
+- 「修复曲库」「了解软件功能」改为运行时生成：自动带入当前主音乐文件夹、全部副文件夹（含链接名与目标路径）及当前版本号；路径尚未加载时给出只读定位回退
+- 修复曲库提示词明确 FixBox / JfixMusic 优先处理常规 95%–98% 问题、长尾再交执行型 AI；写入规则对齐 `JlocalData/{lyrics,album_covers,artist_avatars}`、偏移侧车与翻译歌词保留、`.cover-sync-state.json` 与数据库不触碰
+- 了解软件功能提示词更新到当前普通版 / Pro 版差异、歌词与 mini、外观与隐藏开关、JlocalData 权威目录与外部工具协作方式
+
+### ✅ 验证与版本
+- 前端：`npm run check`（typecheck / ESLint / Prettier）通过；Vitest 197 文件 / 1704 passed / 5 skipped
+- Rust：`cargo check --manifest-path src-tauri/Cargo.toml --bin jlocal --offline` 通过并同步 `Cargo.lock`
+- 版本 1.12.0（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.12.0`，未打包、未 push
+
 ## v1.11.5 (2026-12-27)
 
 > 1.11.5 小版本：合入 Windows 侧测试版 16 对应的 `198a0a2`（`feat(win-mini): align Windows mini chrome with macOS native mini`），集中对齐 Windows Mini 小窗与 macOS 原生 Mini 的外观、图标、歌词浮层与队列反馈；另修正 Mini 歌词透明度类以通过 Tailwind 兼容检查。本版本仅本地 commit + tag，未打包、未 push。

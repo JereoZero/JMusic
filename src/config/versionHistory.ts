@@ -15,6 +15,16 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.12.0',
+    date: '2026-12-27',
+    changes: [
+      '专辑封面缓存优化：专辑封面按统一规则去重并归一缓存路径，启动预热、列表预取与各页面共享同一份缓存，减少重复读取和内存占用',
+      'macOS 冷启动直接进入 Mini：启动时默认以 Mini 小窗出现并恢复上次位置；原生 Mini 不可用时自动回退到主界面或 React Mini',
+      'Windows Mini 细节对齐：调整控制键毛玻璃边缘与就近预模糊，返回键与上一首/下一首图标对齐 macOS 原生 Mini；右键菜单改用独立半透明圆角弹窗，可超出小窗范围并按鼠标位置弹出，同时在进度条附近提示可用滚轮调节进度',
+      '初次使用提示词更新：修复曲库与了解软件功能两段提示词会带入当前主、副音乐文件夹路径与版本号，说明 FixBox / JfixMusic 优先处理常规问题、JlocalData 资料规范及长尾问题交 AI 的流程',
+    ],
+  },
+  {
     version: 'v1.11.5',
     date: '2026-12-27',
     changes: [
@@ -1559,6 +1569,16 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.12.0',
+    date: '2026-12-27',
+    changes: [
+      'Album cover cache: album covers are deduplicated with unified cache paths; startup warmup, list prefetch and all views share the same cache to reduce duplicate reads and memory use',
+      'macOS cold start enters Mini directly and restores the last position; when native Mini is unavailable it falls back to the main window or React Mini',
+      'Windows Mini polish: refined control glass edges and local pre-blur, aligned return and previous/next icons with macOS native Mini; the context menu now uses a separate translucent rounded popup that can extend beyond the mini frame and follows the pointer, with a wheel-to-seek hint near the progress bar',
+      'First-use prompts updated: Repair Library and Learn Features now inject the current primary/secondary music folder paths and version, and explain FixBox / JfixMusic-first handling, the JlocalData conventions, and when to hand long-tail issues to AI',
+    ],
+  },
   {
     version: 'v1.11.5',
     date: '2026-12-27',
