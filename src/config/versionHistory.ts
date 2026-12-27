@@ -15,6 +15,16 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.11.4',
+    date: '2026-12-27',
+    changes: [
+      'Mini 小窗交互：进入 Mini 默认收起正在播放列表；进度条改为只读展示、不再因左键点击或拖动误触跳转，改为在专辑封面框内滚动滚轮调进度（停下后统一跳转）；Windows Mini 播放列表滚动条更柔和，macOS 原生 Mini 的喜欢与切歌图标更细致',
+      '歌词与视觉细节：修复歌词样式 3 遇到单字或短词时当前句字号过大；侧栏 Logo 小写 local 与大写 J 顶对齐；详情页封面悬停播放键改用歌词页同款毛玻璃；底栏左下歌曲信息区移除麦克风图标；修复经典沉浸歌词切歌仍调用旧播放函数的问题',
+      '主题色与操作提示：主题色 Logo 改用动态遮罩，切歌时跟随全局主色平滑过渡；上一首/下一首切歌、播放全部（显示播放模式与歌曲数量）、加入歌单与加入播放队列等操作补充统一的右下角提示，空白处右键提示独立叠放',
+      'macOS 原生玻璃修复：解决切换 Mini/页面或同步失败后高光残留，并避免原生 Mini 面板被误认成主窗口，同时降低空闲时的同步开销',
+    ],
+  },
+  {
     version: 'v1.11.3',
     date: '2026-12-27',
     changes: [
@@ -1541,6 +1551,16 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.11.4',
+    date: '2026-12-27',
+    changes: [
+      'Mini player: the Now Playing queue now stays collapsed when entering Mini; the progress bar is read-only and no longer seeks on left click or drag, while scrolling the mouse wheel over the album cover adjusts playback progress (committed after scrolling stops); the Windows Mini queue scrollbar is softer, and macOS native Mini like/previous/next icons are finer',
+      'Lyrics & visual polish: fixed oversized Style 3 current-line text for single characters or very short words; aligned lowercase local with the capital J in the sidebar logo; detail-page cover hover play button now uses the same frosted glass style as the lyrics page; removed the microphone icon from the bottom-left song info area; fixed classic immersive lyrics prev/next still calling an old play function',
+      'Theme & feedback: the themed logo now uses a dynamic mask and transitions smoothly with the global accent color; unified bottom-right toasts for prev/next track changes, Play All (showing play mode and track count), adding to playlists and playback queue, with blank-area context hints stacked independently',
+      'macOS native glass: fixed stale highlight overlays after switching Mini/pages or sync failures, prevented the native Mini panel from being mistaken for the main window, and reduced idle sync overhead',
+    ],
+  },
   {
     version: 'v1.8.0.8',
     date: '2026-12-26',
