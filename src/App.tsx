@@ -31,13 +31,13 @@ import {
 } from './app/lazyViews'
 import ViewLoadingFallback from './app/ViewLoadingFallback'
 import { useLibraryStore } from './stores/libraryStore'
-import { useCoverStore } from './stores/coverStore'
 import { useUiStore } from './stores/uiStore'
 import { useBackgroundStore } from './stores/backgroundStore'
-import { getMainBackgroundKind, NO_COVER_BACKGROUND_BASE } from './utils/mainBackground'
+import { getMainBackgroundKind } from './utils/mainBackground'
 import { NATIVE_MATERIAL_ROOT_SCRIM, shouldUseNativeMaterial } from './utils/nativeMaterial'
 import { isMacOS } from './utils/platform'
 import { useTheme } from './hooks/useTheme'
+import { useShellBackgroundColors } from './hooks/useShellBackgroundColors'
 import { useDragRegion } from './hooks/useDragRegion'
 import { useBlankAreaContextHint } from './hooks/useBlankAreaContextHint'
 import { useCursorProbe } from './hooks/useCursorProbe'
@@ -138,12 +138,10 @@ function AppContent() {
     exitMini: miniShell.exitMini,
   })
 
-  // C8 修复：订阅全局 coverStore 获取背景色，避免 4 处独立调用 useSongCover+useAlbumColor
-  const mainBgColor = useCoverStore((s) => s.colors.main) ?? NO_COVER_BACKGROUND_BASE
+  // 主容器 / 侧栏 / 底栏统一订阅展示色：取色 pending 期间保留上一首配色，不直接读原始 coverStore.colors
+  const { mainBgColor, sidebarBgColor, playerBarBgColor } = useShellBackgroundColors()
   // 边缘（侧栏 / 底栏）也跟着专辑变色，但亮度比内容区更低一档，避免和内容抢视线
-  const sidebarBgColor = useCoverStore((s) => s.colors.sidebar) ?? undefined
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
-  const playerBarBgColor = useCoverStore((s) => s.colors.playerBar) ?? undefined
   // 主题设置是整屏主题：渐变 / 模糊 / 液态玻璃档位下侧栏、底栏、歌词界面一起透出整屏背景；玻璃质感由独立开关控制
   const backgroundMode = useBackgroundStore((s) => s.mode)
   const backgroundKind = getMainBackgroundKind(backgroundMode)

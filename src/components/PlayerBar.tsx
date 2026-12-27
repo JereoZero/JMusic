@@ -117,7 +117,12 @@ export default function PlayerBar({
           sidebarCollapsed ? 'pl-2.5' : 'pl-5',
           'pr-4'
         )}
-        style={backgroundColor ? { backgroundColor } : undefined}
+        style={{
+          ...(backgroundColor ? { backgroundColor } : {}),
+          // 左侧内边距跟随侧栏 300ms 收起；专辑底色与全局 320ms 表面色通道对齐
+          transition:
+            'padding-left 300ms cubic-bezier(0.22, 1, 0.36, 1), background-color 320ms cubic-bezier(0.33, 0, 0.67, 1)',
+        }}
         data-drag-region
       >
         {/* 左侧：专辑封面与右侧歌曲信息是两个独立可点击区域。

@@ -467,10 +467,10 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
       className="main-background pointer-events-none absolute inset-0 z-0 overflow-hidden"
     >
       <div
-        className="absolute inset-0 transition-colors duration-300"
+        className="absolute inset-0"
         style={{
           backgroundColor: resolvedBaseColor,
-          transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
+          transition: 'background-color 320ms cubic-bezier(0.33, 0, 0.67, 1)',
         }}
       />
       {(kind === 'plane' || kind === 'gradient') && (

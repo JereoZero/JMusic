@@ -129,9 +129,10 @@ vi.mock('../stores/playerStore', () => {
 })
 
 vi.mock('../stores/coverStore', () => {
-  const state = { colors: {} }
+  const state = { path: null, colorsPath: null, colors: {} }
   const useCoverStore = (selector: (s: typeof state) => unknown) => selector(state)
   useCoverStore.getState = () => state
+  useCoverStore.subscribe = () => () => undefined
   return { useCoverStore, initCoverStore: vi.fn() }
 })
 

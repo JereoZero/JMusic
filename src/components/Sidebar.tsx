@@ -284,7 +284,12 @@ const Sidebar = memo(function Sidebar({
         collapsed ? 'w-[68px]' : 'w-[148px]',
         'border-r border-[color:var(--hairline)]'
       )}
-      style={backgroundColor ? { backgroundColor } : undefined}
+      style={{
+        ...(backgroundColor ? { backgroundColor } : {}),
+        // 宽度收起仍保持原 300ms 曲线；专辑底色与全局 320ms 表面色通道对齐
+        transition:
+          'width 300ms cubic-bezier(0.22, 1, 0.36, 1), background-color 320ms cubic-bezier(0.33, 0, 0.67, 1)',
+      }}
     >
       {/* 固定 148px 内层 + 整体平移：宽度和所有横向位置由同一条 300ms 曲线驱动，
           收起时内层平移 -10px，图标 / Logo / 分隔线共享同一路径，避免多属性各自过渡造成晃动 */}

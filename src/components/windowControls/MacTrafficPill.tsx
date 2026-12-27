@@ -21,7 +21,11 @@ export default function MacTrafficPill({
         'transition-opacity duration-200 ease-out',
         visible ? 'opacity-100' : 'opacity-0'
       )}
-      style={{ backgroundColor: backgroundColor ?? 'var(--surface-1)' }}
+      style={{
+        backgroundColor: backgroundColor ?? 'var(--surface-1)',
+        // 颜色切换与侧栏/全局表面通道保持 320ms 同节奏，展开收起仍保留 200ms 透明度过渡
+        transition: 'background-color 320ms cubic-bezier(0.33, 0, 0.67, 1), opacity 200ms ease-out',
+      }}
     />
   )
 }

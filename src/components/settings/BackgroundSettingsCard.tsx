@@ -1,7 +1,7 @@
 import { Check, Layers } from 'lucide-react'
 import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { IS_PRO_EDITION } from '../../config/edition'
-import { useCoverStore } from '../../stores/coverStore'
+import { useDisplayCoverColors } from '../../hooks/useDisplayCoverColors'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import {
   MAIN_BACKGROUND_OPTIONS,
@@ -113,10 +113,12 @@ export default function BackgroundSettingsCard() {
   const setGlass = useBackgroundStore((s) => s.setGlass)
   const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const coverAccent = useCoverStore((s) => s.colors.accent)
+  // 主题预览与整屏背景统一使用展示色：切歌取色 pending 期间保留上一首配色，不闪回默认蓝
+  const displayColors = useDisplayCoverColors()
+  const coverAccent = displayColors.accent
   // 没有专辑封面时，主题预览与整屏背景统一回退到默认主题色 1（Logo 蓝）
   const accent = coverAccent ?? NO_COVER_BACKGROUND_ACCENT
-  const coverMain = useCoverStore((s) => s.colors.main)
+  const coverMain = displayColors.main
   const base = coverMain ?? NO_COVER_BACKGROUND_BASE
   // 平面 1 / 平面 2 是否可见只看隐藏功能子开关状态，与开发者模式开关无关（开发者模式只控制开关本身显示/隐藏）
   const planeOptions = MAIN_BACKGROUND_OPTIONS.filter(
