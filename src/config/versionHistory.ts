@@ -17,6 +17,14 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.12.5',
+    date: '2026-12-28',
+    changes: [
+      '封面与头像：封面回退按专辑归属歌手匹配并归一化候选，同步同专辑状态、统一批量回退顺序；清理已删除的歌手头像缓存，支持损坏封面自愈并扩大局部刷新后的缓存失效范围',
+      '标准版：Agent 控制与 Agent CLI 仅保留在 Pro 版，标准版不再提供相关入口',
+    ],
+  },
+  {
     version: 'v1.12.4',
     date: '2026-12-27',
     changes: [
@@ -1447,6 +1455,14 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.12.5',
+    date: '2026-12-28',
+    changes: [
+      "Covers & avatars: cover fallback matches by the album's owning artist with normalized candidates, syncs same-album state and unifies batch fallback order; cleaned deleted artist avatar caches, added corrupted-cover self-healing and broader cache invalidation after local refresh",
+      'Standard edition: Agent Control and Agent CLI are now Pro-only and no longer exposed in Standard',
+    ],
+  },
   {
     version: 'v1.12.4',
     date: '2026-12-27',

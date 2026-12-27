@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.12.4** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.12.5** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -321,6 +321,11 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.12.5 (2026-12-28)
+
+- Covers & avatars: cover fallback matches by the album's owning artist with normalized candidates, syncs same-album state and unifies batch fallback order; cleaned deleted artist avatar caches, added corrupted-cover self-healing and broader cache invalidation after local refresh.
+- Standard edition: Agent Control and Agent CLI are now Pro-only and no longer exposed in Standard.
 
 ### v1.12.4 (2026-12-27)
 

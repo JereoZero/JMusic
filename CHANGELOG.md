@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.12.5 (2026-12-28)
+
+> 1.12.5 小版本：合入 9 号第 6 批已验收通过的 5 笔提交（`252a7fa`、`6fc399f`、`26a8b8f`、`08f585c`、`01e4652`）；未纳入尚未验收的 7 号修复与第 7 批。文档从简同步 README、CHANGELOG 与设置页宏观版本介绍。本版本仅本地 commit + tag，未 push、未构建。
+
+### 🖼️ 封面与头像
+
+- 封面回退按专辑归属歌手匹配，归一化专辑回退候选并同步同专辑回退状态，统一批量回退顺序（`ac9d0d3`、`8a1a1af`、`26be219`）
+- 清理已删除的歌手头像缓存；损坏封面自愈，局部刷新后扩大缓存失效范围（`26be219`、`9e591f6`）
+
+### 🧩 Pro 边界
+
+- Agent 控制与 Agent CLI 仅在 Pro 版保留，标准版不再编译或提供相关入口（`07cd377`）
+
+### ✅ 验证与版本
+
+- 前端标准：`npm run check`（typecheck / ESLint / Prettier + Vitest）通过，208 文件 / 1792 passed / 5 skipped
+- 前端 Pro：`npm run check:pro` 通过，208 文件 / 1796 passed / 1 skipped
+- Rust：`cargo fmt --check`、`cargo clippy --all-targets --offline -- -D warnings`、`cargo test --offline --bin jlocal`（449 passed / 0 failed / 2 ignored）与 `cargo test --offline --features pro-formats --bin jlocal`（471 passed / 0 failed / 2 ignored）通过
+- 转正门禁修正：`bc08a71` 修正封面自愈测试中的 `clippy::cloned_ref_to_slice_refs`（仅测试代码，不改变行为）
+- 版本 1.12.5（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.12.5`，未 push、未构建
+
 ## v1.12.4 (2026-12-27)
 
 > 1.12.4 小版本：合入 9 号 22:21 分批验收回执中已落盘通过的 17 笔提交（2 号主题 / 无障碍 / 歌单浮层 / 设置 5 笔、4 号播放错误 1 笔、3 号歌词 7 笔、1 号界面别名规范化 1 笔、8 号封面与头像 3 笔），未纳入 9 号判定不通过的 `645860e`、`2c0d46f`（仅格式门禁未通过）、`4fe6f24`，也未继续等待其后批次。同步 README、设置页宏观版本介绍与 CHANGELOG。本版本仅本地 commit + tag，未 push、未构建。
