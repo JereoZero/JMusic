@@ -1,5 +1,6 @@
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import type { LyricLine } from '../utils/lyricsParser'
+import type { PlayMode } from '../types'
 import type { FlatLyricsPalette } from '../utils/lyricsPalette'
 
 /** Pro 版 Apple 原生风格歌词的 5 个代号（6–10）；5 号保留不复用 */
@@ -35,8 +36,8 @@ export interface LyricsAppleImmersiveProps {
   onOpenArtist: (name: string) => (e: MouseEvent) => void
   onPrev: () => void
   onNext: () => void
-  shuffleActive: boolean
-  onToggleShuffle: () => void
+  playMode: PlayMode
+  onCyclePlayMode: () => void
   isLiked: boolean
   onToggleLike: () => void
   onSeek: (time: number) => void | Promise<void>

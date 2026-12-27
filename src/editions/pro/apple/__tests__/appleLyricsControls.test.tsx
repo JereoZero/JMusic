@@ -35,8 +35,8 @@ function createProps(
     onOpenArtist: vi.fn(),
     onPrev: vi.fn(),
     onNext: vi.fn(),
-    shuffleActive: false,
-    onToggleShuffle: vi.fn(),
+    playMode: 'list',
+    onCyclePlayMode: vi.fn(),
     isLiked: false,
     onToggleLike: vi.fn(),
     onSeek: vi.fn(),
@@ -51,12 +51,12 @@ describe.each([
   ['样式 6 CSS 扫光', AppleCssLyrics, 6],
   ['样式 7 Token 点亮', AppleTokenLyrics, 7],
 ] as const)('%s 共用播控区', (_name, Component, styleNumber) => {
-  it('播控顺序为 随机 / 上一首 / 播放 / 下一首 / 喜欢，双三角与点赞随机回调可用', () => {
-    const onToggleShuffle = vi.fn()
+  it('播控顺序为 模式 / 上一首 / 播放 / 下一首 / 喜欢，模式循环与点赞回调可用', () => {
+    const onCyclePlayMode = vi.fn()
     const onToggleLike = vi.fn()
     const props = createProps({
       styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
-      onToggleShuffle,
+      onCyclePlayMode,
       onToggleLike,
     })
     render(<Component {...props} />)
@@ -65,7 +65,7 @@ describe.each([
     expect(transport).not.toBeNull()
     const buttons = Array.from(transport.querySelectorAll('button'))
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      '随机播放',
+      '顺序播放',
       '上一首',
       '继续播放',
       '下一首',
@@ -80,8 +80,8 @@ describe.each([
       }
     }
 
-    fireEvent.click(screen.getByRole('button', { name: '随机播放' }))
-    expect(onToggleShuffle).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '顺序播放' }))
+    expect(onCyclePlayMode).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
     expect(onToggleLike).toHaveBeenCalledTimes(1)
   })
@@ -134,17 +134,33 @@ describe.each([
     expect(root).toHaveAttribute('data-play-flash', 'b')
   })
 
-  it('随机 / 喜欢激活态同步 aria-pressed 与强调色', () => {
-    const props = createProps({
-      styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
-      shuffleActive: true,
-      isLiked: true,
-    })
-    render(<Component {...props} />)
-    expect(screen.getByRole('button', { name: '关闭随机播放' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
-    expect(screen.getByRole('button', { name: '取消喜欢' })).toHaveAttribute('aria-pressed', 'true')
+  it('4 种播放模式共用纯白图标，喜欢态加大加粗并使用鲜亮主题色', () => {
+    for (const [mode, label] of [
+      ['list', '顺序播放'],
+      ['loop', '单曲循环'],
+      ['shuffle', '随机播放'],
+      ['hot', '随机热播'],
+    ] as const) {
+      const { unmount } = render(
+        <Component
+          {...createProps({
+            styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+            playMode: mode,
+            isLiked: true,
+          })}
+        />
+      )
+      const modeButton = screen.getByRole('button', { name: label })
+      expect(modeButton.style.color).toBe('')
+      expect(modeButton.querySelector(`[data-mode-icon='${mode}']`)).toBeInTheDocument()
+      const likeButton = screen.getByRole('button', { name: '取消喜欢' })
+      expect(likeButton).toHaveAttribute('aria-pressed', 'true')
+      expect(likeButton.style.color).not.toBe('')
+      expect(likeButton.style.color).not.toBe('#7fb4ff')
+      const heart = likeButton.querySelector('svg')
+      expect(heart).toHaveAttribute('width', '22')
+      expect(heart).toHaveAttribute('stroke-width', '2.45')
+      unmount()
+    }
   })
 })

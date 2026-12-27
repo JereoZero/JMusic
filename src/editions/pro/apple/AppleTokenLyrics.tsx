@@ -9,15 +9,17 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { colord } from 'colord'
-import { Heart, Shuffle } from 'lucide-react'
+import { Heart } from 'lucide-react'
 import ProgressBar from '../../../components/player/ProgressBar'
 import LyricsCoverArt from '../../../components/player/lyrics/LyricsCoverArt'
 import Tooltip from '../../../components/Tooltip'
+import PlayModeIcon from '../../../components/player/PlayModeIcon'
 import AppleSkipIcon from './AppleSkipIcon'
 import { useApplePlayBounce } from './applePlayBounce'
 import { useAppleSkipRoll } from './appleSkipRoll'
 import { usePlayerStore } from '../../../stores/playerStore'
 import { cn } from '../../../utils/cn'
+import type { PlayMode } from '../../../types'
 import type { LyricsAppleImmersiveProps } from '../../lyricsAppleTypes'
 import {
   APPLE_BROWSE_RESUME_MS,
@@ -36,6 +38,13 @@ import {
 interface RowMetric {
   top: number
   height: number
+}
+
+const APPLE_PLAY_MODE_META: Record<PlayMode, { label: string; description?: string }> = {
+  list: { label: '顺序播放' },
+  loop: { label: '单曲循环' },
+  shuffle: { label: '随机播放' },
+  hot: { label: '随机热播', description: '增加高播放次数歌曲的权重' },
 }
 
 /**
@@ -75,8 +84,8 @@ export default function AppleTokenLyrics({
   onOpenArtist,
   onPrev,
   onNext,
-  shuffleActive,
-  onToggleShuffle,
+  playMode,
+  onCyclePlayMode,
   isLiked,
   onToggleLike,
   onSeek,
@@ -99,6 +108,14 @@ export default function AppleTokenLyrics({
   const hasActive = activeIndex >= 0 && activeIndex < lyricLines.length
   const focusIndex = hasActive ? activeIndex : lyricLines.length > 0 ? 0 : -1
   const basePx = Math.max(22, Math.min(42, Math.round(lyricFontSize * 1.38)))
+  const playModeMeta = APPLE_PLAY_MODE_META[playMode]
+  const likedColor = (() => {
+    const parsed = colord(accent)
+    if (!parsed.isValid()) return '#ffffff'
+    const hsl = parsed.toHsl()
+    if (hsl.s < 12) return '#ffffff'
+    return colord({ h: hsl.h, s: Math.max(hsl.s, 86), l: 68 }).toHex()
+  })()
   const activeLine = hasActive ? lyricLines[activeIndex] : undefined
   const activeTokens = useMemo(
     () =>
@@ -631,20 +648,15 @@ export default function AppleTokenLyrics({
 
           <div className="lyrics-apple-left-dock">
             <div className="lyrics-apple-transport">
-              <Tooltip label={shuffleActive ? '关闭随机播放' : '随机播放'} side="top">
+              <Tooltip label={playModeMeta.label} description={playModeMeta.description} side="top">
                 <button
                   type="button"
                   data-no-drag
-                  aria-label={shuffleActive ? '关闭随机播放' : '随机播放'}
-                  aria-pressed={shuffleActive}
-                  onClick={onToggleShuffle}
-                  className={cn(
-                    'lyrics-apple-transport-aux dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]',
-                    shuffleActive && 'is-active'
-                  )}
-                  style={shuffleActive ? { color: accent } : undefined}
+                  aria-label={playModeMeta.label}
+                  onClick={onCyclePlayMode}
+                  className="lyrics-apple-transport-aux lyrics-apple-mode dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]"
                 >
-                  <Shuffle size={19} strokeWidth={2.1} />
+                  <PlayModeIcon mode={playMode} size={20} strokeWidth={2.15} />
                 </button>
               </Tooltip>
               <Tooltip label="上一首" side="top">
@@ -709,12 +721,17 @@ export default function AppleTokenLyrics({
                   aria-pressed={isLiked}
                   onClick={onToggleLike}
                   className={cn(
-                    'lyrics-apple-transport-aux dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]',
+                    'lyrics-apple-transport-aux lyrics-apple-like dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]',
                     isLiked && 'is-active'
                   )}
-                  style={isLiked ? { color: accent } : undefined}
+                  style={isLiked ? { color: likedColor } : undefined}
                 >
-                  <Heart size={18} strokeWidth={2} fill={isLiked ? 'currentColor' : 'none'} />
+                  <Heart
+                    className="lyrics-apple-like-icon"
+                    size={22}
+                    strokeWidth={2.45}
+                    fill={isLiked ? 'currentColor' : 'none'}
+                  />
                 </button>
               </Tooltip>
             </div>

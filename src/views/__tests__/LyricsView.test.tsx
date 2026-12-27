@@ -4,7 +4,7 @@ import LyricsView from '../LyricsView'
 import { CLOSE_LYRICS_EVENT } from '../../hooks'
 import { useEntityNavStore } from '../../stores/entityNavStore'
 import { useLibraryStore } from '../../stores/libraryStore'
-import { usePlayQueueStore } from '../../stores/playQueueStore'
+import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useCoverStore } from '../../stores/coverStore'
 import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
@@ -1047,7 +1047,7 @@ describe('LyricsView', () => {
         expect(rows[0]).toHaveClass('is-active')
         expect(root.querySelector('.lyrics-apple-line-text-sweep')).toBeInTheDocument()
         expect(root.querySelector('.lyrics-apple-play')).toBeInTheDocument()
-        expect(screen.getByRole('button', { name: '随机播放' })).toBeInTheDocument()
+        expect(root.querySelector('.lyrics-apple-mode')).toBeInTheDocument()
         expect(screen.getByRole('button', { name: '添加到喜欢' })).toBeInTheDocument()
         // 喜欢按钮只保留右侧播控区一个，左侧快捷区不再重复
         expect(root.querySelectorAll('button[aria-label="添加到喜欢"]')).toHaveLength(1)
@@ -1055,8 +1055,9 @@ describe('LyricsView', () => {
         const skips = Array.from(root.querySelectorAll('.lyrics-apple-skip'))
         expect(skips).toHaveLength(2)
         for (const skip of skips) {
-          expect(skip.querySelectorAll('path')).toHaveLength(2)
-          expect(skip.querySelector('[data-apple-skip-icon]')).toBeInTheDocument()
+          const layers = skip.querySelectorAll('[data-apple-skip-icon]')
+          expect(layers).toHaveLength(2)
+          expect(skip.querySelectorAll('path')).toHaveLength(4)
         }
         const zoomOut = screen.getByRole('button', { name: '缩小歌词' })
         const zoomIn = screen.getByRole('button', { name: '放大歌词' })
@@ -1089,14 +1090,16 @@ describe('LyricsView', () => {
   )
 
   it.runIf(IS_PRO_EDITION)(
-    'Pro 版 6 号播控的随机播放与右侧喜欢按钮接到真实 store 动作',
+    'Pro 版 6 号播控的播放模式循环与右侧喜欢按钮接到真实 store 动作',
     async () => {
-      const originalShuffle = usePlayQueueStore.getState().toggleShuffle
+      const originalCycle = usePlayQueueStore.getState().cyclePlayMode
       const originalToggleLike = useLibraryStore.getState().toggleLike
-      const shuffleSpy = vi.fn()
+      const originalSettings = usePlayerSettingsStore.getState().settings
+      const cycleSpy = vi.fn()
       const likeSpy = vi.fn().mockResolvedValue(undefined)
-      usePlayQueueStore.setState({ toggleShuffle: shuffleSpy })
+      usePlayQueueStore.setState({ cyclePlayMode: cycleSpy })
       useLibraryStore.setState({ toggleLike: likeSpy })
+      usePlayerSettingsStore.setState({ settings: { ...originalSettings, playMode: 'list' } })
       localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
       try {
         render(<LyricsView onClose={() => {}} />)
@@ -1106,15 +1109,16 @@ describe('LyricsView', () => {
           expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
         })
 
-        fireEvent.click(screen.getByRole('button', { name: '随机播放' }))
-        expect(shuffleSpy).toHaveBeenCalledTimes(1)
+        fireEvent.click(screen.getByRole('button', { name: '顺序播放' }))
+        expect(cycleSpy).toHaveBeenCalledTimes(1)
 
         fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
         await waitFor(() => expect(likeSpy).toHaveBeenCalledWith(mockSong.path, true))
       } finally {
         act(() => {
-          usePlayQueueStore.setState({ toggleShuffle: originalShuffle })
+          usePlayQueueStore.setState({ cyclePlayMode: originalCycle })
           useLibraryStore.setState({ toggleLike: originalToggleLike })
+          usePlayerSettingsStore.setState({ settings: originalSettings })
         })
         localStorage.removeItem('jlocal:lyrics-immersive-style')
       }

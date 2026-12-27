@@ -67,7 +67,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const seek = usePlayerStore((state) => state.seek)
   const duration = usePlayerStore((state) => state.duration)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
-  const toggleShuffle = usePlayQueueStore((s) => s.toggleShuffle)
+  const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const navigateEntity = useEntityNavStore((s) => s.navigate)
   // 沉浸歌词快捷操作：喜欢 / 隐藏 / 加入歌单
   const isLiked = useLibraryStore((state) =>
@@ -608,8 +608,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         onNext: () => {
           void playNextWithFeedback()
         },
-        shuffleActive: playMode === 'shuffle' || playMode === 'hot',
-        onToggleShuffle: toggleShuffle,
+        playMode,
+        onCyclePlayMode: cyclePlayMode,
         isLiked,
         onToggleLike: () => {
           void toggleSongLike(currentSong.path)

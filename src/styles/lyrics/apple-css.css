@@ -277,13 +277,13 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.68);
+  color: rgba(255, 255, 255, 0.92);
   cursor: pointer;
   transition:
     color 0.18s ease,
@@ -291,9 +291,14 @@
   -webkit-app-region: no-drag;
 }
 
+.lyrics-apple-transport-aux svg {
+  /* 亮色模糊背景上给白色图标一点暗描边，避免白字白底看不清 */
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.34));
+}
+
 .lyrics-apple-transport-aux:hover {
   color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .lyrics-apple-transport-aux.is-active {
@@ -966,8 +971,8 @@
   }
 
   .lyrics-apple-transport-aux {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
   }
 
   .lyrics-apple-skip {
