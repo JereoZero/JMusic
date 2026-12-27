@@ -37,6 +37,8 @@ interface LyricsPaneProps {
   /** 样式 2/3/4 的浏览焦点行（hero / 上下文排版跟随它）；样式 1 与主界面不使用 */
   focusLineIndex: number
   lyricLines: Array<{ time: number; text: string; translation?: string }>
+  /** 歌词读取/解析失败的可见原因；无则显示默认空状态 */
+  lyricNotice?: string | null
   lyricsFading: boolean
   isLoading: boolean
   isUserScrolling: boolean
@@ -62,6 +64,7 @@ function LyricsPane({
   lineIndex,
   focusLineIndex,
   lyricLines,
+  lyricNotice,
   lyricsFading,
   isLoading,
   isUserScrolling,
@@ -231,10 +234,17 @@ function LyricsPane({
               </div>
             </div>
           ) : lyricLines.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full">
-              <p className={cn('text-sm', !immersive && 'text-zinc-600')}>暂无歌词</p>
-              <p className={cn('text-xs mt-2', immersive ? 'text-white/50' : 'text-zinc-700')}>
-                可将 .lrc 歌词文件放在歌曲同目录下
+            <div className="flex flex-col items-center justify-center h-full px-4 text-center">
+              <p className={cn('text-sm', !immersive && 'text-zinc-600')}>
+                {lyricNotice ? '歌词暂无法显示' : '暂无歌词'}
+              </p>
+              <p
+                className={cn(
+                  'mt-2 max-w-md text-xs',
+                  immersive ? 'text-white/55' : 'text-zinc-700'
+                )}
+              >
+                {lyricNotice || '可将 .lrc 歌词文件放在歌曲同目录或 JlocalData/lyrics 下'}
               </p>
             </div>
           ) : (

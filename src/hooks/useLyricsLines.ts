@@ -47,6 +47,8 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
   const [focusLocked, setFocusLocked] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [lyricsFading, setLyricsFading] = useState(false)
+  /** 歌词读取/解析失败的可见原因；正常显示歌词时为 null */
+  const [lyricNotice, setLyricNotice] = useState<string | null>(null)
 
   const lyricLinesRef = useRef<LyricLine[]>([])
   const lineIndexRef = useRef(lineIndex)
@@ -107,6 +109,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     if (!songPath) {
       resetPlaybackFocus()
       setLyricLines([])
+      setLyricNotice(null)
       setIsLoading(false)
       setLyricsFading(false)
       loadedLyricPathRef.current = null
@@ -138,10 +141,22 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
           origin: source.origin,
           source_path: source.source_path,
         })
-        log('歌词加载', `${songTitle || '未知'} - ${originLabel} · ${source.content.length} 字符`)
+        if (parsed.length === 0) {
+          setLyricNotice('已读取歌词，但未找到带时间轴的歌词行（可能无时间轴或格式不支持）')
+          log(
+            '歌词加载',
+            `${songTitle || '未知'} - ${originLabel} · ${source.content.length} 字符，未解析到带时间轴的歌词行`,
+            undefined,
+            { level: 'warn' }
+          )
+        } else {
+          setLyricNotice(null)
+          log('歌词加载', `${songTitle || '未知'} - ${originLabel} · ${source.content.length} 字符`)
+        }
       } else {
         cacheParsedLyrics(songPath, [])
         setLyricLines([])
+        setLyricNotice(source?.notice ?? null)
         if (source?.notice) {
           log('歌词加载', `${songTitle || '未知'} - ${source.notice}`, undefined, {
             level: 'warn',
@@ -214,6 +229,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
         if (cancelled) return
         clearFadeTimer()
         setLyricLines([])
+        setLyricNotice('歌词读取失败')
         loadedLyricPathRef.current = songPath
         log('歌词加载', songTitle, e instanceof Error ? e.message : String(e))
         resetPlaybackFocus()
@@ -226,6 +242,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
 
   return {
     lyricLines,
+    lyricNotice,
     lineIndex,
     focusLineIndex,
     focusLocked,

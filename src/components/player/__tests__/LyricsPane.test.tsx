@@ -209,6 +209,28 @@ describe('LyricsPane 翻译行渲染（#199）', () => {
   })
 })
 
+describe('LyricsPane 空状态与解析提示', () => {
+  it('无歌词且无提示时显示默认空状态', () => {
+    const { getByText } = render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane {...baseProps({ variant: 'normal', lyricLines: [] })} />
+    )
+    expect(getByText('暂无歌词')).toBeTruthy()
+    expect(getByText(/JlocalData\/lyrics/)).toBeTruthy()
+  })
+
+  it('有 lyricNotice 时显示具体原因而不是默认空状态文案', () => {
+    const notice = '已读取歌词，但未找到带时间轴的歌词行（可能无时间轴或格式不支持）'
+    const { getByText, queryByText } = render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane {...baseProps({ variant: 'windows', lyricLines: [], lyricNotice: notice })} />
+    )
+    expect(getByText('歌词暂无法显示')).toBeTruthy()
+    expect(getByText(notice)).toBeTruthy()
+    expect(queryByText('暂无歌词')).toBeNull()
+  })
+})
+
 describe('LyricsPane 长歌词渲染范围（S3-13）', () => {
   it('样式 2/3/4（当前构建支持的部分）对 150 行长歌词仍全量渲染', () => {
     const longLines = Array.from({ length: 150 }, (_, i) => ({

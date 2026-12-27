@@ -169,6 +169,40 @@ describe('useLyricsLines 切歌淡出与失败/刷新清空复位（#229）', ()
     )
   })
 
+  it('已读取歌词但解析为 0 行时给出可见原因与 warn 日志', async () => {
+    lyricsCacheMock.getCachedLyricSource.mockReturnValue({
+      type: 'embedded' as const,
+      content: '[ti:只有元数据]\n[ar:没有时间轴]',
+    })
+    const ref = styleRef('windows')
+    const { result } = renderHook(() =>
+      useLyricsLines({ songPath: '/meta.mp3', songTitle: 'Meta', immersiveStyleRef: ref })
+    )
+    await waitFor(() => expect(result.current.lyricLines).toHaveLength(0))
+    expect(result.current.lyricNotice).toContain('未找到带时间轴的歌词行')
+    expect(logMock).toHaveBeenCalledWith(
+      '歌词加载',
+      expect.stringContaining('未解析到带时间轴的歌词行'),
+      undefined,
+      { level: 'warn' }
+    )
+  })
+
+  it('后端返回的超限 notice 会透传到界面提示', async () => {
+    const notice = '同目录外挂歌词超过 1 MB 上限（1048577 字节），已跳过'
+    lyricsCacheMock.getCachedLyricSource.mockReturnValue({
+      type: 'none' as const,
+      content: '',
+      notice,
+    })
+    const ref = styleRef('windows')
+    const { result } = renderHook(() =>
+      useLyricsLines({ songPath: '/big.mp3', songTitle: 'Big', immersiveStyleRef: ref })
+    )
+    await waitFor(() => expect(result.current.lyricNotice).toBe(notice))
+    expect(result.current.lyricLines).toHaveLength(0)
+  })
+
   it('外挂翻译文件内容随 LyricSource.translation 传入解析并保留多行译文（S3-04）', async () => {
     lyricsCacheMock.getCachedLyricSource.mockReturnValue({
       type: 'external' as const,

@@ -505,6 +505,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       lineIndex={lines.lineIndex}
       focusLineIndex={lines.activeFocusIndex}
       lyricLines={lines.lyricLines}
+      lyricNotice={lines.lyricNotice}
       lyricsFading={lines.lyricsFading}
       isLoading={lines.isLoading}
       isUserScrolling={scroll.isUserScrolling}
