@@ -3,4 +3,8 @@
 /**
  * 播放历史数据结构
  */
-export type PlayHistory = { id: number, path: string, played_at: string, duration: number | null, completed: number | null, title: string | null, artist: string | null, album: string | null, };
+export type PlayHistory = { id: number, path: string, played_at: string, 
+/**
+ * 歌曲总时长（秒），来自 `songs.duration`，不是本次已播放位置
+ */
+duration: number | null, completed: number | null, title: string | null, artist: string | null, album: string | null, };

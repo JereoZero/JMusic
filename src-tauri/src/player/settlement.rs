@@ -279,7 +279,8 @@ mod tests {
         let history = db.get_play_history(None).await.unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].path, "/music/a.mp3");
-        assert_eq!(history[0].duration, Some(123));
+        // 历史接口返回歌曲总时长，已播放位置仍以事件/原始表字段为准。
+        assert_eq!(history[0].duration, Some(180.0));
         assert_eq!(history[0].completed, Some(1));
         assert_eq!(settlement.active_session_id(), None);
         {
@@ -326,7 +327,7 @@ mod tests {
         let history = db.get_play_history(None).await.unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].path, "/music/current.mp3");
-        assert_eq!(history[0].duration, Some(180));
+        assert_eq!(history[0].duration, Some(180.0));
         assert_eq!(history[0].completed, Some(1));
 
         let events = events.lock().unwrap();

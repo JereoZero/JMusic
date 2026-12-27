@@ -437,8 +437,9 @@ pub struct PlayHistory {
     pub id: i64,
     pub path: String,
     pub played_at: DateTime<Utc>,
+    /// 歌曲总时长（秒），来自 `songs.duration`，不是本次已播放位置
     #[ts(type = "number | null")]
-    pub duration: Option<i64>,
+    pub duration: Option<f64>,
     pub completed: Option<i32>,
     pub title: Option<String>,
     pub artist: Option<String>,

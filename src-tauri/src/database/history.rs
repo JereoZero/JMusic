@@ -157,7 +157,10 @@ impl Database {
         Ok(count.unwrap_or(0))
     }
 
-    /// 获取播放历史
+    /// 获取播放历史。
+    ///
+    /// 返回的 `duration` 是歌曲总时长（`songs.duration`），供历史列表展示与队列恢复；
+    /// `play_history.duration` 仍保留本次已播放位置，不通过该接口暴露。
     pub async fn get_play_history(
         &self,
         limit: Option<i64>,
@@ -166,8 +169,12 @@ impl Database {
 
         let history = sqlx::query_as::<_, PlayHistory>(
             r#"
-            SELECT 
-                h.*,
+            SELECT
+                h.id,
+                h.path,
+                h.played_at,
+                s.duration AS duration,
+                h.completed,
                 s.title,
                 s.artist,
                 s.album
@@ -357,7 +364,33 @@ mod tests {
             "同一秒记录应按 id 倒序: {:?}",
             ids
         );
-        assert_eq!(history[0].duration, Some(30), "最新一条在最前");
+        assert_eq!(history[0].duration, Some(180.0), "最新一条在最前");
+    }
+
+    #[tokio::test]
+    async fn test_get_play_history_returns_song_total_duration() {
+        let (db, _tmp) = setup_db().await;
+        let mut song = make_song("/music/long.mp3", "LongSong");
+        song.duration = 245.5;
+        db.upsert_songs(&[song]).await.unwrap();
+
+        // 已播放位置与歌曲总时长不同，历史接口应返回总时长。
+        db.add_play_history("/music/long.mp3", 30, false)
+            .await
+            .unwrap();
+
+        let history = db.get_play_history(Some(10)).await.unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].duration, Some(245.5));
+
+        // 原始播放位置仍保留在 play_history 中，未被改写。
+        let played_position: Option<i64> =
+            sqlx::query_scalar("SELECT duration FROM play_history WHERE path = ?")
+                .bind("/music/long.mp3")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+        assert_eq!(played_position, Some(30));
     }
 
     #[tokio::test]
