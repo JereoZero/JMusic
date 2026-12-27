@@ -230,10 +230,10 @@ describe('Sidebar', () => {
       const brand = screen.getByText('local').closest('[data-sidebar-brand]') as HTMLElement
       expect(brand.className).toContain('transition-[opacity,transform]')
       expect(brand.className).not.toContain('max-w-0')
-      // J 与 local 统一 15px，不再让首字母大一号；选中胶囊宽度保持 108px
+      // 首字母 J 保持 15px；右侧小写 local 用 14px 让字母高度与大写 J 顶对齐
       const wordmark = brand.querySelector('span.whitespace-nowrap') as HTMLElement
       expect(wordmark.className).toContain('text-[15px]')
-      expect(wordmark.querySelector('span')?.className).toContain('text-[15px]')
+      expect(wordmark.querySelector('span')?.className).toContain('text-[14px]')
 
       fireEvent.contextMenu(root)
       // 按钮 DOM 必须保持同一个节点，宽度与文字才真正走 CSS 过渡而不是重挂载瞬切

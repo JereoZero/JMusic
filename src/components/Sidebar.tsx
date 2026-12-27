@@ -316,7 +316,7 @@ const Sidebar = memo(function Sidebar({
                 className={cn(
                   'group/logo m3-state gravity-press-soft relative flex flex-shrink-0 items-center rounded-[16px] p-0 text-left transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
                   // 展开态 hover 胶囊宽 108px：侧栏 148px 内左右各留 20px，与 Logo 左缘留白对称；
-                  // 文字区可用宽度 52px，小写 local 略缩一号保证右缘不贴边
+                  // 文字区可用宽度 52px，小写 local 缩小到 14px 使上缘与大写 J 对齐并保证右缘不贴边
                   collapsed ? 'w-12' : 'w-[108px]'
                 )}
                 aria-label={logoLabel}
@@ -329,7 +329,7 @@ const Sidebar = memo(function Sidebar({
                     className={brandClass}
                   >
                     <span className="whitespace-nowrap text-[15px] font-bold tracking-[-0.02em] text-white">
-                      J<span className="text-[15px]">local</span>
+                      J<span className="text-[14px]">local</span>
                     </span>
                     <span className={versionTextClass}>{APP_DISPLAY_VERSION}</span>
                   </span>
@@ -346,7 +346,7 @@ const Sidebar = memo(function Sidebar({
                   className={brandClass}
                 >
                   <span className="whitespace-nowrap text-[15px] font-bold tracking-[-0.02em] text-white">
-                    J<span className="text-[15px]">local</span>
+                    J<span className="text-[14px]">local</span>
                   </span>
                   <span className={versionTextClass}>{APP_DISPLAY_VERSION}</span>
                 </span>
