@@ -7,6 +7,8 @@
  * usePlayerStore 保留统一入口并委托到本模块。
  */
 import { listen } from '@tauri-apps/api/event'
+
+declare const __APP_EDITION__: 'standard' | 'pro'
 import * as api from '../api/modules'
 import type { Song } from '../types'
 import type { PlayerStore } from './playerStore'
@@ -27,6 +29,11 @@ import { resetPlayHistoryCache } from '../utils/playHistoryCache'
 import { useOperationLogStore, type OperationLogMeta } from './operationLogStore'
 import { handleError } from '../utils/errorHandler'
 import { toast } from 'sonner'
+import {
+  AUTOMIX_ADVANCED_EVENT,
+  getNextPrepareLeadSeconds,
+  shouldPrepareNextForPlayback,
+} from '@automix-runtime'
 import {
   getSongsForRestore,
   loadQueueSongsForSource,
@@ -800,11 +807,10 @@ export function initEventListeners(): void {
 
       // 临近结尾兜底触发下一首预解码（队列 / 播放模式中途变化时也能补上；
       // prepareGaplessNext 内部按 key 去重，不会高频请求）。
-      // AutoMix 需要提前分析下一首（BPM / 节拍 / 起点），因此提前到 20 秒开始准备。
       const effectiveDuration = duration > 0 ? duration : store.duration
-      const prepareLead = getPlayer().automixMode !== 'off' ? 20 : 4
+      const prepareLead = getNextPrepareLeadSeconds(getPlayer())
       if (
-        (getPlayer().gaplessEnabled || getPlayer().automixMode !== 'off') &&
+        shouldPrepareNextForPlayback(getPlayer()) &&
         effectiveDuration > 0 &&
         effectiveDuration - position <= prepareLead &&
         effectiveDuration - position >= -0.5
@@ -936,14 +942,20 @@ export function initEventListeners(): void {
   })
   eventUnlistenPromises.push(unsubGapless)
 
-  // AutoMix：后端在重叠过渡中把下一首提升为当前曲目
-  const unsubAutoMix = listen<{ path: string; duration: number; position?: number; mode?: string }>(
-    'automix_advanced',
-    (event) => {
-      handleAutoAdvanced(event.payload, 'AutoMix 过渡切歌')
-    }
-  )
-  eventUnlistenPromises.push(unsubAutoMix)
+  // AutoMix：后端在重叠过渡中把下一首提升为当前曲目（标准版不注册该监听）
+  const autoMixEvent = __APP_EDITION__ === 'pro' ? AUTOMIX_ADVANCED_EVENT : null
+  if (autoMixEvent) {
+    const { eventName, logLabel } = autoMixEvent
+    const unsubAutoMix = listen<{
+      path: string
+      duration: number
+      position?: number
+      mode?: string
+    }>(eventName, (event) => {
+      handleAutoAdvanced(event.payload, logLabel)
+    })
+    eventUnlistenPromises.push(unsubAutoMix)
+  }
 
   // S9-17：后端播放次数落库成功后的事件，前端只更新内存计数/最近播放。
   const unsubPlayCounted = listen<{ sessionId: number; path: string }>('play_counted', (event) => {

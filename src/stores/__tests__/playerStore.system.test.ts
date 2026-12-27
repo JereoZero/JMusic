@@ -3,6 +3,7 @@ import { setSystemMediaArtwork, usePlayerStore } from '../playerStore'
 import { usePlayQueueStore } from '../playQueueStore'
 import { useLibraryStore } from '../libraryStore'
 import type { Song } from '../../types'
+import { IS_PRO_EDITION } from '../../config/edition'
 
 const createSong = (overrides?: Partial<Song>): Song => ({
   id: 'id-a',
@@ -140,7 +141,7 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
       automix_mode: 'beat',
     })
     await usePlayerStore.getState().refreshPlaybackSettings()
-    expect(usePlayerStore.getState().automixMode).toBe('beat')
+    expect(usePlayerStore.getState().automixMode).toBe(IS_PRO_EDITION ? 'beat' : 'off')
 
     mockApi.getPlaybackSettings.mockResolvedValue({
       gapless: true,
@@ -288,6 +289,11 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     await usePlayerStore.getState().playSong(a)
     usePlayerStore.getState().initEventListeners()
     await flush()
+    if (!IS_PRO_EDITION) {
+      // 标准版不注册 AutoMix 事件监听
+      expect(handlers.has('automix_advanced')).toBe(false)
+      return
+    }
     mockApi.prepareNextSong.mockClear()
 
     handlers.get('automix_advanced')?.({

@@ -216,11 +216,6 @@ export async function setPlaybackOptions(
   await invokeWriteApi<void>('set_playback_options', { gapless, replayGainMode })
 }
 
-/** 设置 AutoMix 档位（仅 Pro 构建注册该命令；标准版不调用）。 */
-export async function setAutoMixMode(mode: AutoMixMode): Promise<void> {
-  await invokeWriteApi<void>('set_automix_mode', { mode })
-}
-
 export async function listOutputDevices(): Promise<OutputDeviceInfo[]> {
   return invokeApi<OutputDeviceInfo[]>('list_output_devices', undefined, 30_000)
 }

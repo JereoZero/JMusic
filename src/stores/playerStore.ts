@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Song } from '../types'
-import { normalizeAutoMixMode, type AutoMixMode } from '../config/automix'
+import type { AutoMixMode } from '../config/automix'
+import { normalizeAutomixModeFromSettings } from '@automix-runtime'
 import * as api from '../api/modules'
 import {
   usePlayerSettingsStore,
@@ -125,7 +126,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       const settings = await read()
       set({
         gaplessEnabled: settings.gapless,
-        automixMode: normalizeAutoMixMode(settings.automix_mode),
+        automixMode: normalizeAutomixModeFromSettings(settings),
       })
       // 播放选项（Gapless / ReplayGain）或输出设备变化后，后端已清空预解码 / 调度，
       // 这里统一重置 key 并在播放中重新预解码下一首

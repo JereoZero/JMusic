@@ -26,7 +26,9 @@
       "@lyrics-apple": ["./src/editions/standard/lyricsApple"],
       "@agent-settings": ["./src/editions/standard/agentSettings"],
       "@agent-bridge": ["./src/editions/standard/agentBridge"],
-      "@automix-settings": ["./src/editions/standard/automixSettings"]
+      "@automix-settings": ["./src/editions/standard/automixSettings"],
+      "@automix-runtime": ["./src/editions/standard/automixRuntime"],
+      "@automix-translations": ["./src/editions/standard/automixTranslations"]
     }
   },
   "include": ["src"],

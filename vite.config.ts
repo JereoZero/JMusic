@@ -30,6 +30,14 @@ export default defineConfig(({ mode }) => {
           import.meta.dirname,
           `src/editions/${edition}/automixSettings.tsx`
         ),
+        '@automix-runtime': path.resolve(
+          import.meta.dirname,
+          `src/editions/${edition}/automixRuntime.ts`
+        ),
+        '@automix-translations': path.resolve(
+          import.meta.dirname,
+          `src/editions/${edition}/automixTranslations.ts`
+        ),
       },
     },
     clearScreen: false,

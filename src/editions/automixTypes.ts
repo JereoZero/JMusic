@@ -2,7 +2,15 @@ import type { AutoMixMode } from '../config/automix'
 
 export interface AutoMixSettingsCardProps {
   primaryColor: string
-  automixMode: AutoMixMode
   disabled?: boolean
-  onChange: (mode: AutoMixMode) => void
+}
+
+export interface AutoMixRuntimeState {
+  gaplessEnabled: boolean
+  automixMode?: AutoMixMode
+}
+
+export interface AutoMixAdvancedEventConfig {
+  eventName: string
+  logLabel: string
 }

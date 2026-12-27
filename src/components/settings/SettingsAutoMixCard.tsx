@@ -1,10 +1,15 @@
 import { Activity, AudioLines, Blend, SlidersHorizontal } from 'lucide-react'
-import type { ComponentType } from 'react'
-import { getOnPrimary } from '../../config/themes'
+import { useState, type ComponentType } from 'react'
+import { toast } from 'sonner'
+import { setAutoMixMode } from '../../api/modules/automix'
 import type { AutoMixMode } from '../../config/automix'
+import { getOnPrimary } from '../../config/themes'
 import type { AutoMixSettingsCardProps } from '../../editions/automixTypes'
+import { useOperationLogStore } from '../../stores/operationLogStore'
+import { usePlayerStore } from '../../stores/playerStore'
 import { cn } from '../../utils/cn'
 import { SettingCard, SettingRow } from './index'
+import { handleSettingsError } from './settingsError'
 import { settingsSectionTitleClass } from './settingsCardStyles'
 
 const MODE_OPTIONS: Array<{ value: AutoMixMode; label: string }> = [
@@ -39,12 +44,45 @@ const MODE_META: Record<
 
 export default function AutoMixSettingsCard({
   primaryColor,
-  automixMode,
   disabled = false,
-  onChange,
 }: AutoMixSettingsCardProps) {
+  const automixMode = usePlayerStore((s) => s.automixMode)
+  const [saving, setSaving] = useState(false)
   const activeMeta = automixMode === 'off' ? null : MODE_META[automixMode]
   const ActiveIcon = activeMeta?.icon
+  const buttonsDisabled = disabled || saving
+
+  const handleChange = async (mode: AutoMixMode) => {
+    if (saving || mode === automixMode) return
+    const startedAt = Date.now()
+    const previousMode = automixMode
+    setSaving(true)
+    try {
+      await setAutoMixMode(mode)
+      usePlayerStore.setState({ automixMode: mode })
+      useOperationLogStore
+        .getState()
+        .log('修改 AutoMix 设置', `AutoMix ${previousMode} → ${mode}`, undefined, {
+          fields: { automixFrom: previousMode, automixTo: mode },
+          durationMs: Date.now() - startedAt,
+        })
+      // 让播放 store 同步档位并重新预解码/分析下一首
+      void usePlayerStore.getState().refreshPlaybackSettings()
+      toast.success('AutoMix 设置已保存')
+    } catch (error) {
+      useOperationLogStore
+        .getState()
+        .log(
+          '保存 AutoMix 设置失败',
+          `AutoMix ${previousMode} → ${mode}`,
+          error instanceof Error ? error.message : String(error),
+          { fields: { automix: mode } }
+        )
+      handleSettingsError(error, '保存 AutoMix 设置', '保存 AutoMix 设置失败')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <SettingCard>
@@ -79,10 +117,10 @@ export default function AutoMixSettingsCard({
                   <button
                     key={option.value}
                     type="button"
-                    disabled={disabled}
+                    disabled={buttonsDisabled}
                     aria-pressed={active}
                     onClick={() => {
-                      if (!active) onChange(option.value)
+                      if (!active) void handleChange(option.value)
                     }}
                     className={cn(
                       'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] h-8 rounded-full px-3 text-xs font-medium disabled:opacity-50',

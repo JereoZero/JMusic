@@ -12,7 +12,6 @@ import SettingsMaintenanceCard from './SettingsMaintenanceCard'
 import SettingsAboutSection from './SettingsAboutSection'
 import SettingsGuideTab from './SettingsGuideTab'
 import SettingsAutoMixCard from '@automix-settings'
-import type { AutoMixMode } from '../../config/automix'
 import { settingsButtonSecondaryClass, settingsSectionTitleClass } from './settingsCardStyles'
 import type { LibraryPromptItem } from '../../config/libraryPrompts'
 
@@ -30,7 +29,6 @@ export interface SettingsGeneralTabProps {
   gaplessEnabled: boolean
   playbackBusy: boolean
   replayGainMode: 'off' | 'track' | 'album'
-  automixMode: AutoMixMode
   outputDevice: string
   outputDevices: api.OutputDeviceInfo[]
   closeToTray: boolean
@@ -62,7 +60,6 @@ export interface SettingsGeneralTabProps {
   handleCopyLibraryPrompt: (item: LibraryPromptItem) => void
   handleToggleGapless: () => void
   handleChangeReplayGain: (mode: 'off' | 'track' | 'album') => void
-  handleChangeAutoMix: (mode: AutoMixMode) => void
   handleChangeOutputDevice: (value: string) => void
   handleRefreshOutputDevices: () => void
   handleToggleCloseToTray: () => void
@@ -96,7 +93,6 @@ export default function SettingsGeneralTab({
   gaplessEnabled,
   playbackBusy,
   replayGainMode,
-  automixMode,
   outputDevice,
   outputDevices,
   closeToTray,
@@ -128,7 +124,6 @@ export default function SettingsGeneralTab({
   handleCopyLibraryPrompt,
   handleToggleGapless,
   handleChangeReplayGain,
-  handleChangeAutoMix,
   handleChangeOutputDevice,
   handleRefreshOutputDevices,
   handleToggleCloseToTray,
@@ -335,12 +330,7 @@ export default function SettingsGeneralTab({
         </div>
       </SettingCard>
 
-      <SettingsAutoMixCard
-        primaryColor={primaryColor}
-        automixMode={automixMode}
-        disabled={playbackBusy}
-        onChange={(mode) => void handleChangeAutoMix(mode)}
-      />
+      <SettingsAutoMixCard primaryColor={primaryColor} disabled={playbackBusy} />
 
       {/* 系统集成：托盘 / 开机自启 */}
       <SettingCard>

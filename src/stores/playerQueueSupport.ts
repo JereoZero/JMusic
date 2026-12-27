@@ -7,6 +7,7 @@
  */
 import * as api from '../api/modules'
 import type { AutoMixMode } from '../config/automix'
+import { isAutoMixActive } from '@automix-runtime'
 import type { Song } from '../types'
 import { usePlayQueueStore, usePlayerSettingsStore, type QueueSource } from './playQueueStore'
 import { useLibraryStore } from './libraryStore'
@@ -98,7 +99,7 @@ export function syncGaplessAfterQueueChange(): void {
   if (
     bridge &&
     state &&
-    (state.gaplessEnabled || state.automixMode !== 'off') &&
+    (state.gaplessEnabled || isAutoMixActive(state)) &&
     state.isPlaying &&
     state.currentSong &&
     bridge.isBackendLoaded()
@@ -118,7 +119,7 @@ export async function prepareGaplessNext(): Promise<void> {
   if (
     !bridge ||
     !state ||
-    (!state.gaplessEnabled && state.automixMode === 'off') ||
+    (!state.gaplessEnabled && !isAutoMixActive(state)) ||
     !state.isPlaying ||
     !state.currentSong ||
     !bridge.isBackendLoaded()
