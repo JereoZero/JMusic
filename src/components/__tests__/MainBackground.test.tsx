@@ -3,6 +3,7 @@ import { render, act } from '../../test/utils'
 import MainBackground from '../MainBackground'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { useCoverStore } from '../../stores/coverStore'
+import { NULL_COLORS } from '../../utils/coverColors'
 
 vi.mock('../../utils/performance', () => ({
   isLowPerformanceDevice: () => false,
@@ -18,13 +19,19 @@ describe('MainBackground', () => {
   beforeEach(() => {
     useBackgroundStore.setState({ mode: 'plane-1', glass: false })
     useCoverStore.setState({
+      path: '/music/a.flac',
       cover: 'QUJD',
+      xlargeCover: null,
       colors: {
         main: '#121212',
         sidebar: '#171717',
         playerBar: '#1a1a1a',
         accent: '#ff3355',
+        lyrics: '#242424',
+        coverLuma: 50,
       } as never,
+      colorsPath: '/music/a.flac',
+      isLoading: false,
     })
   })
 
@@ -74,6 +81,29 @@ describe('MainBackground', () => {
     const art = layer.querySelector('[data-background-art]') as HTMLElement
     expect(art.style.backgroundImage).toContain('data:image/jpeg;base64,QUJD')
     expect(layer.querySelector('.main-glass-tint')).not.toBeNull()
+  })
+
+  it('切歌取色未完成时保留上一首封面色，不闪回无封面默认背景', () => {
+    act(() => useBackgroundStore.setState({ mode: 'gradient-2' }))
+    const { container } = render(<MainBackground baseColor="#0b1c2c" />)
+    const layer = container.querySelector('[data-background-mode="gradient-2"]') as HTMLElement
+    const baseLayer = container.querySelector('.main-background > div') as HTMLElement
+    const before = layer.style.backgroundImage
+    expect(baseLayer.style.backgroundColor).not.toBe('')
+
+    act(() => {
+      useCoverStore.setState({
+        path: '/music/b.flac',
+        cover: null,
+        xlargeCover: null,
+        colors: NULL_COLORS,
+        colorsPath: null,
+        isLoading: true,
+      })
+    })
+    // 新歌取色未完成：背景渐变与底色继续沿用上一首解析结果，不退回无封面蓝
+    expect(layer.style.backgroundImage).toBe(before)
+    expect(baseLayer.style.backgroundColor).not.toBe('rgb(11, 28, 44)')
   })
 
   it('模糊模式放大并模糊专辑图，模糊 2 使用 92px / 1.66', () => {

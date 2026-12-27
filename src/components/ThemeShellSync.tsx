@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react'
 import { useBackgroundStore } from '../stores/backgroundStore'
-import { useCoverStore } from '../stores/coverStore'
 import { getBackgroundTone, getMainBackgroundKind } from '../utils/mainBackground'
+import { useDisplayCoverColors } from '../hooks/useDisplayCoverColors'
 import { clearThemeShellFromRoot, writeThemeShellToRoot } from '../utils/themeRootWriter'
 
 /**
@@ -14,7 +14,7 @@ import { clearThemeShellFromRoot, writeThemeShellToRoot } from '../utils/themeRo
 export default function ThemeShellSync() {
   const mode = useBackgroundStore((s) => s.mode)
   const glass = useBackgroundStore((s) => s.glass)
-  const coverColors = useCoverStore((s) => s.colors)
+  const coverColors = useDisplayCoverColors()
   const kind = getMainBackgroundKind(mode)
   const isThemeBackground = kind !== 'plane'
   const tone = getBackgroundTone({

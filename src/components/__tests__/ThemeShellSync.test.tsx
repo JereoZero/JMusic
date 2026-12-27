@@ -14,7 +14,14 @@ afterEach(() => {
       glass: false,
       logoFollowTheme: false,
     })
-    useCoverStore.setState({ colors: NULL_COLORS })
+    useCoverStore.setState({
+      path: null,
+      cover: null,
+      xlargeCover: null,
+      colors: NULL_COLORS,
+      colorsPath: null,
+      isLoading: false,
+    })
   })
   const root = document.documentElement
   root.classList.remove('main-bg-theme-shell', 'main-bg-glass-shell')
@@ -91,7 +98,11 @@ describe('ThemeShellSync', () => {
 
     act(() => {
       useBackgroundStore.setState({ mode: 'blur-1' })
-      useCoverStore.setState({ colors: { ...baseColors, coverLuma: 100 } })
+      useCoverStore.setState({
+        path: '/music/a.flac',
+        colorsPath: '/music/a.flac',
+        colors: { ...baseColors, coverLuma: 100 },
+      })
     })
     expect(root.dataset.mainBgTone).toBe('bright')
 
@@ -99,5 +110,29 @@ describe('ThemeShellSync', () => {
       useCoverStore.setState({ colors: { ...baseColors, coverLuma: 5 } })
     })
     expect(root.dataset.mainBgTone).toBe('dark')
+  })
+
+  it('切歌取色未完成时沿用上一首封面色的明暗档，不闪回默认暗档', () => {
+    render(<ThemeShellSync />)
+    const root = document.documentElement
+    act(() => {
+      useBackgroundStore.setState({ mode: 'blur-1' })
+      useCoverStore.setState({
+        path: '/music/a.flac',
+        colorsPath: '/music/a.flac',
+        colors: { ...NULL_COLORS, main: '#1a1512', accent: '#ffd400', coverLuma: 100 },
+      })
+    })
+    expect(root.dataset.mainBgTone).toBe('bright')
+
+    act(() => {
+      useCoverStore.setState({
+        path: '/music/b.flac',
+        colors: NULL_COLORS,
+        colorsPath: null,
+        isLoading: true,
+      })
+    })
+    expect(root.dataset.mainBgTone).toBe('bright')
   })
 })

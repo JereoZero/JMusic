@@ -12,6 +12,7 @@ import {
 } from '../utils/mainBackground'
 import { isLowPerformanceDevice } from '../utils/performance'
 import { prefersReducedMotion } from '../hooks/colorTransition'
+import { useDisplayCoverColors } from '../hooks/useDisplayCoverColors'
 import { getCachedPreblurredCover, preblurCover } from '../utils/coverPreblur'
 import { coverDataUrl } from '../utils/coverImage'
 
@@ -249,12 +250,13 @@ function GlassBackgroundLayer({ baseColor, accent }: { baseColor: string; accent
  */
 export default function MainBackground({ baseColor }: MainBackgroundProps) {
   const mode = useBackgroundStore((s) => s.mode)
-  const coverAccent = useCoverStore((s) => s.colors.accent)
-  // 没有专辑封面（取不到封面色）时回退默认主题色 1 的 Logo 蓝
-  const accent = coverAccent ?? NO_COVER_BACKGROUND_ACCENT
+  const displayColors = useDisplayCoverColors()
+  // 切歌取色未完成时沿用上一首已解析的封面色；无当前歌曲 / 确认无封面时再回退传入值或默认蓝
+  const resolvedBaseColor = displayColors.main ?? baseColor
+  const accent = displayColors.accent ?? NO_COVER_BACKGROUND_ACCENT
   const kind = getMainBackgroundKind(mode)
   const planeColor =
-    kind === 'plane' ? buildPlaneBackgroundColor(accent, baseColor, mode) : undefined
+    kind === 'plane' ? buildPlaneBackgroundColor(accent, resolvedBaseColor, mode) : undefined
 
   return (
     <div
@@ -265,7 +267,7 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
       <div
         className="absolute inset-0 transition-colors duration-300"
         style={{
-          backgroundColor: baseColor,
+          backgroundColor: resolvedBaseColor,
           transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
         }}
       />
@@ -285,7 +287,7 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
           key={mode}
           data-background-mode={mode}
           className="main-bg-layer-enter absolute inset-0"
-          style={{ backgroundImage: buildGradientBackground(accent, baseColor, mode) }}
+          style={{ backgroundImage: buildGradientBackground(accent, resolvedBaseColor, mode) }}
         />
       )}
       {kind === 'blur' && (
@@ -294,10 +296,10 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
           data-background-mode={mode}
           className="main-bg-layer-enter absolute inset-0"
         >
-          <BlurArtLayer mode={mode} baseColor={baseColor} accent={accent} />
+          <BlurArtLayer mode={mode} baseColor={resolvedBaseColor} accent={accent} />
         </div>
       )}
-      {kind === 'glass' && <GlassBackgroundLayer baseColor={baseColor} accent={accent} />}
+      {kind === 'glass' && <GlassBackgroundLayer baseColor={resolvedBaseColor} accent={accent} />}
     </div>
   )
 }
