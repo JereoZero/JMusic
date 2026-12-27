@@ -1,10 +1,10 @@
 /**
  * macOS 原生玻璃覆盖层几何采集与快照构造。
  *
- * 采集主界面关键控件与玻璃面板（主播放键、播放全部、侧栏激活项、底栏控制键、
- * 搜索/正在播放胶囊、设置卡片、弹层）的视口矩形、圆角与悬停态，连同当前主题色
- * 交给 SwiftUI 透明覆盖层绘制光学质感；控件被弹层/遮罩挡住或不可见时跳过该项，
- * 避免原生高光浮在遮罩上方。
+ * 采集主界面关键控件（主播放键、播放全部、侧栏激活项、底栏控制键、搜索/正在播放胶囊）
+ * 的视口矩形、圆角与悬停态，连同当前主题色交给 SwiftUI 透明覆盖层绘制光学质感；
+ * 卡片与弹层由 CSS 玻璃表面统一处理，不再叠加第二圈原生高光，避免整屏发亮。
+ * 控件被弹层/遮罩挡住或不可见时跳过该项，避免原生高光浮在遮罩上方。
  */
 
 export type NativeGlassKind =
@@ -96,18 +96,6 @@ export const NATIVE_GLASS_TARGETS: readonly NativeGlassTarget[] = [
     selector: '.view-search-surface',
     maxCount: 2,
     hoverable: true,
-  },
-  {
-    id: 'setting-card',
-    kind: 'glass-panel',
-    selector: '.setting-card',
-    maxCount: 8,
-  },
-  {
-    id: 'overlay',
-    kind: 'glass-panel',
-    selector: '.theme-overlay',
-    maxCount: 4,
   },
 ]
 

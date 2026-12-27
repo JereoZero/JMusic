@@ -16,11 +16,11 @@
   background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 52%, transparent) !important;
   -webkit-backdrop-filter: blur(24px) saturate(130%);
   backdrop-filter: blur(24px) saturate(130%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .main-bg-theme-shell .setting-card {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 /* 搜索框：毛玻璃放在外层容器，不再放在 input 上。
@@ -58,28 +58,29 @@
   backdrop-filter: blur(28px) saturate(136%);
 }
 .main-bg-theme-shell[data-main-background-kind='glass'] .theme-overlay {
-  -webkit-backdrop-filter: blur(30px) saturate(148%);
-  backdrop-filter: blur(30px) saturate(148%);
+  -webkit-backdrop-filter: blur(24px) saturate(134%);
+  backdrop-filter: blur(24px) saturate(134%);
 }
+/* 液态玻璃质感开关：只给弹层补一层很淡的主色与边缘，不压暗文字、不做高饱和 */
 .main-bg-glass-shell[data-main-background-kind] .theme-overlay {
-  -webkit-backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.88);
-  backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.88);
+  -webkit-backdrop-filter: blur(24px) saturate(138%) brightness(0.98);
+  backdrop-filter: blur(24px) saturate(138%) brightness(0.98);
   background-image:
     linear-gradient(
       145deg,
-      color-mix(in srgb, var(--primary-color) 12%, transparent) 0%,
-      transparent 40%
+      color-mix(in srgb, var(--primary-color) 7%, transparent) 0%,
+      transparent 42%
     ),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.1) 0%,
+      rgba(255, 255, 255, 0.065) 0%,
       transparent 18%,
-      rgba(255, 255, 255, 0.04) 100%
+      rgba(255, 255, 255, 0.02) 100%
     );
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.13),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22);
 }
 
 /* 歌词字号右键浮层：平面主题由内联底栏色覆盖，其余主题走统一表面变量 */
@@ -94,33 +95,32 @@
 .main-bg-theme-shell .now-playing-button {
   -webkit-backdrop-filter: blur(18px) saturate(130%);
   backdrop-filter: blur(18px) saturate(130%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 .main-bg-glass-shell .now-playing-button {
-  -webkit-backdrop-filter: blur(24px) saturate(180%) contrast(1.05) brightness(0.9);
-  backdrop-filter: blur(24px) saturate(180%) contrast(1.05) brightness(0.9);
+  -webkit-backdrop-filter: blur(20px) saturate(136%) brightness(0.98);
+  backdrop-filter: blur(20px) saturate(136%) brightness(0.98);
   background-image:
     linear-gradient(
       145deg,
-      color-mix(in srgb, var(--primary-color) 16%, transparent),
+      color-mix(in srgb, var(--primary-color) 8%, transparent),
       transparent 48%
     ),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 34%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent 34%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 8px 20px -14px rgba(0, 0, 0, 0.7);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.19),
+    0 8px 20px -14px rgba(0, 0, 0, 0.55);
 }
 
-/* 液态玻璃颜色必须继续跟着主题色走：
-   原实现用很低的主题表面占比 + 大块白色高光，玻璃叠上去后会把主题色洗成灰白。
-   这里提高主题表面在玻璃里的占比、降低白色提亮与亮度，并用 saturate 保住色相纯度。 */
+/* 液态玻璃质感开关统一用「薄色膜 + 单层柔边」：
+   表面保留足够主题表面占比以保住色相，不再用高饱和 / 整体压暗 / 大块白罩强行提玻璃感。 */
 .main-bg-glass-shell {
-  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 60%, transparent);
-  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 54%, transparent);
-  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 66%, transparent);
-  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 78%, transparent);
-  --hairline: rgba(255, 255, 255, 0.14);
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 58%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 50%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 62%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 72%, transparent);
+  --hairline: rgba(255, 255, 255, 0.12);
 }
 
 .logo-liquid-glass {
@@ -128,18 +128,18 @@
   /* 只做玻璃边缘高光与玻璃壳阴影，不对 Logo 本体加 backdrop-filter / blur，避免把图形糊掉 */
   background: linear-gradient(
     150deg,
-    rgba(255, 255, 255, 0.2) 0%,
-    rgba(255, 255, 255, 0.04) 24%,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.03) 24%,
     rgba(255, 255, 255, 0) 46%,
     rgba(255, 255, 255, 0) 74%,
-    rgba(255, 255, 255, 0.12) 100%
+    rgba(255, 255, 255, 0.08) 100%
   );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    inset 1px 0 0 rgba(255, 255, 255, 0.18),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-    0 8px 20px -12px rgba(0, 0, 0, 0.52);
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.11),
+    0 6px 16px -10px rgba(0, 0, 0, 0.45);
 }
 .logo-liquid-glass::after {
   content: '';
@@ -149,34 +149,34 @@
   top: 7%;
   height: 10%;
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, transparent 100%);
-  opacity: 0.55;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, transparent 100%);
+  opacity: 0.45;
   pointer-events: none;
 }
 
 .main-bg-glass-shell .sidebar-shell,
 .main-bg-glass-shell [data-player-bar] {
-  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 48%, transparent) !important;
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 50%, transparent) !important;
   background-image:
     linear-gradient(
       135deg,
-      color-mix(in srgb, var(--primary-color) 15%, transparent) 0%,
-      transparent 36%
+      color-mix(in srgb, var(--primary-color) 8%, transparent) 0%,
+      transparent 38%
     ),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.095) 0%,
-      rgba(255, 255, 255, 0.012) 18%,
+      rgba(255, 255, 255, 0.055) 0%,
+      rgba(255, 255, 255, 0.008) 18%,
       rgba(255, 255, 255, 0) 72%,
-      rgba(255, 255, 255, 0.05) 100%
+      rgba(255, 255, 255, 0.028) 100%
     );
-  -webkit-backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.9);
-  backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.9);
+  -webkit-backdrop-filter: blur(22px) saturate(136%) brightness(0.98);
+  backdrop-filter: blur(22px) saturate(136%) brightness(0.98);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
-    0 12px 32px -22px rgba(0, 0, 0, 0.8);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+    0 10px 28px -22px rgba(0, 0, 0, 0.65);
 }
 
 html.platform-macos .main-bg-theme-shell [data-sidebar-lower-surface] {
@@ -185,65 +185,65 @@ html.platform-macos .main-bg-theme-shell [data-sidebar-lower-surface] {
   backdrop-filter: blur(24px) saturate(130%);
 }
 html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
-  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 48%, transparent) !important;
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 50%, transparent) !important;
   background-image:
     linear-gradient(
       135deg,
-      color-mix(in srgb, var(--primary-color) 15%, transparent) 0%,
-      transparent 36%
+      color-mix(in srgb, var(--primary-color) 8%, transparent) 0%,
+      transparent 38%
     ),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.095) 0%,
-      rgba(255, 255, 255, 0.012) 18%,
+      rgba(255, 255, 255, 0.055) 0%,
+      rgba(255, 255, 255, 0.008) 18%,
       rgba(255, 255, 255, 0) 72%,
-      rgba(255, 255, 255, 0.05) 100%
+      rgba(255, 255, 255, 0.028) 100%
     );
-  -webkit-backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.9);
-  backdrop-filter: blur(28px) saturate(185%) contrast(1.05) brightness(0.9);
+  -webkit-backdrop-filter: blur(22px) saturate(136%) brightness(0.98);
+  backdrop-filter: blur(22px) saturate(136%) brightness(0.98);
 }
 
 .main-bg-glass-shell .setting-card {
   background-image:
     linear-gradient(
       145deg,
-      color-mix(in srgb, var(--primary-color) 11%, transparent) 0%,
-      transparent 40%
+      color-mix(in srgb, var(--primary-color) 6%, transparent) 0%,
+      transparent 42%
     ),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.11) 0%,
+      rgba(255, 255, 255, 0.055) 0%,
       transparent 16%,
-      rgba(255, 255, 255, 0.03) 100%
+      rgba(255, 255, 255, 0.014) 100%
     );
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.24),
-    0 24px 52px -30px rgba(0, 0, 0, 0.7);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    0 20px 44px -32px rgba(0, 0, 0, 0.55);
 }
 
 .main-bg-glass-shell .view-search-surface {
   --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 58%, transparent) !important;
   --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 70%, transparent) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(175%) contrast(1.04) brightness(0.92);
-  backdrop-filter: blur(20px) saturate(175%) contrast(1.04) brightness(0.92);
+  -webkit-backdrop-filter: blur(18px) saturate(134%) brightness(0.98);
+  backdrop-filter: blur(18px) saturate(134%) brightness(0.98);
   background-image:
     linear-gradient(
       135deg,
-      color-mix(in srgb, var(--primary-color) 13%, transparent) 0%,
+      color-mix(in srgb, var(--primary-color) 7%, transparent) 0%,
       transparent 42%
     ),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 30%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.065), transparent 30%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.17);
 }
 
 .main-bg-glass-shell .view-search-surface input {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 /* 主操作按钮 / 底栏播放键 / 当前侧栏项：保留主题色原色，不再掺白提亮，避免玻璃模式下整体发粉发白 */
@@ -258,8 +258,8 @@ html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
 .main-bg-glass-shell .play-all-pill:not(:disabled) .play-all-pill-bg,
 .main-bg-glass-shell .pb-btn-play:not(:disabled) {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
     var(--play-primary-shadow);
 }
 
@@ -268,26 +268,24 @@ html.platform-macos .main-bg-glass-shell [data-sidebar-lower-surface] {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 10px 24px -12px color-mix(in srgb, var(--primary-color) 75%, transparent) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 10px 24px -14px color-mix(in srgb, var(--primary-color) 55%, transparent) !important;
 }
 
-.main-bg-glass-shell .m3-state:hover::before,
-.main-bg-glass-shell .pb-btn:hover::before {
-  backdrop-filter: blur(4px);
-}
+/* 悬停态沿用全局 m3-state / pb-btn 的透明度与缩放反馈，不额外叠一层 backdrop-filter：
+   嵌套模糊既显脏又增加合成开销；原生层只在 macOS 负责一层很轻的镜面高光。 */
 
 .main-bg-glass-shell .lyrics-normal-top-controls .m3-state {
   color: rgba(255, 255, 255, 0.86);
   background-color: color-mix(in srgb, var(--theme-surface-2, #17171b) 46%, transparent);
   background-image: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--primary-color) 14%, transparent),
+    color-mix(in srgb, var(--primary-color) 7%, transparent),
     transparent 56%
   );
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -572,6 +570,23 @@ html[data-mac-fullscreen='true'] [data-mac-traffic-pill] {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
+/* macOS CSS 兜底单独校准：降低模糊与高光，保色不压暗；Windows Win11 规则在下方保持独立 */
+html.platform-macos .main-glass-art {
+  filter: blur(48px) saturate(132%) brightness(0.68);
+}
+
+html.platform-macos .main-glass-tint {
+  -webkit-backdrop-filter: blur(22px) saturate(122%);
+  backdrop-filter: blur(22px) saturate(122%);
+}
+
+html.platform-macos .main-glass-sheen {
+  background-image:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.075) 0%, transparent 32%),
+    radial-gradient(90% 80% at 78% 12%, rgba(255, 255, 255, 0.045), transparent 62%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
 html.platform-windows .main-glass-art {
   filter: blur(48px) saturate(136%) brightness(0.58);
 }
@@ -604,28 +619,57 @@ html[data-window-inactive='true'] .main-glass-tint {
 }
 
 /* macOS 原生材质（「Mac 液态玻璃」主题的隐藏功能子开关）：Rust 侧在 WebView 后层放 NSVisualEffectView，
-   根节点用半透明暗色遮罩透出系统毛玻璃；这里把主题表面再调薄一点，避免把材质盖死。 */
+   根节点用半透明暗色遮罩透出系统毛玻璃；这里把主题表面再调薄一点，避免把材质盖死。
+   两套开关独立：
+   - 只开「Mac 液态玻璃」：原生材质负责整屏透光，面板保留 42% 表面与单层柔边；
+   - 同时开「液态玻璃质感」：不叠第二层高饱和 / 压暗 / 白罩，只略增主色倾向与边缘高光。 */
 html[data-native-material='on'].main-bg-theme-shell,
 html[data-native-material='on'] .main-bg-theme-shell {
-  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 48%, transparent);
-  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 38%, transparent);
-  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 50%, transparent);
-  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 62%, transparent);
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 52%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 44%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 54%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 66%, transparent);
 }
 
 html[data-native-material='on'] .main-bg-theme-shell .sidebar-shell,
-html[data-native-material='on'] .main-bg-theme-shell [data-player-bar] {
-  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 38%, transparent) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(140%);
-  backdrop-filter: blur(26px) saturate(140%);
+html[data-native-material='on'] .main-bg-theme-shell [data-player-bar],
+html.platform-macos[data-native-material='on'] .main-bg-theme-shell [data-sidebar-lower-surface] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 42%, transparent) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(126%);
+  backdrop-filter: blur(22px) saturate(126%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 html[data-native-material='on'].main-bg-glass-shell,
 html[data-native-material='on'] .main-bg-glass-shell {
-  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 44%, transparent);
-  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 36%, transparent);
-  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 48%, transparent);
-  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 60%, transparent);
+  --surface-0: color-mix(in srgb, var(--theme-surface-0, #0b0b0d) 50%, transparent);
+  --surface-1: color-mix(in srgb, var(--theme-surface-1, #111114) 42%, transparent);
+  --surface-2: color-mix(in srgb, var(--theme-surface-2, #17171b) 52%, transparent);
+  --surface-3: color-mix(in srgb, var(--theme-surface-3, #1e1e23) 64%, transparent);
+}
+
+html[data-native-material='on'] .main-bg-glass-shell .sidebar-shell,
+html[data-native-material='on'] .main-bg-glass-shell [data-player-bar],
+html.platform-macos[data-native-material='on'] .main-bg-glass-shell [data-sidebar-lower-surface] {
+  background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 42%, transparent) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(126%);
+  backdrop-filter: blur(22px) saturate(126%);
+}
+
+/* macOS 原生材质激活时「Mac 液态玻璃」的专辑色氛围层：
+   在系统透光与根遮罩之上只叠极淡的左上主色 / 右下表面色，不额外 blur，避免抢内容。 */
+.native-material-ambient {
+  background-image:
+    radial-gradient(
+      88% 72% at 8% 2%,
+      color-mix(in srgb, var(--primary-color) 10%, transparent) 0%,
+      transparent 62%
+    ),
+    radial-gradient(
+      92% 78% at 94% 100%,
+      color-mix(in srgb, var(--theme-surface-2, #17171b) 42%, transparent) 0%,
+      transparent 68%
+    );
 }
 
 /* ============================================================

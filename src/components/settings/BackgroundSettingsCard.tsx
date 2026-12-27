@@ -63,7 +63,7 @@ function ThemePreview({
           className="absolute inset-0"
           style={{
             backgroundImage: `radial-gradient(circle at 20% 24%, ${accent} 0%, transparent 46%), radial-gradient(circle at 80% 22%, #dbeafe 0%, transparent 34%), radial-gradient(circle at 66% 80%, #38bdf8 0%, transparent 48%), linear-gradient(140deg, color-mix(in srgb, ${accent} 42%, ${base}), ${base})`,
-            filter: 'blur(5px) saturate(1.4) brightness(0.72)',
+            filter: 'blur(5px) saturate(1.25) brightness(0.76)',
             transform: 'scale(1.14)',
           }}
         />
@@ -71,10 +71,10 @@ function ThemePreview({
           className="absolute inset-0"
           style={{
             backgroundImage:
-              'linear-gradient(140deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.04) 34%, transparent 56%), linear-gradient(160deg, rgba(4,7,12,0.28), rgba(4,7,12,0.58))',
+              'linear-gradient(140deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.03) 34%, transparent 56%), linear-gradient(160deg, rgba(4,7,12,0.3), rgba(4,7,12,0.56))',
           }}
         />
-        <div className="absolute bottom-1.5 right-1.5 h-4 w-8 rounded-md border border-white/30 bg-white/15 backdrop-blur-xs" />
+        <div className="absolute bottom-1.5 right-1.5 h-4 w-8 rounded-md border border-white/25 bg-white/10 backdrop-blur-xs" />
       </div>
     )
   }

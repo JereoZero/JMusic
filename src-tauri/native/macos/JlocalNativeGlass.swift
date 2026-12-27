@@ -1,9 +1,9 @@
 // macOS 原生玻璃质感覆盖层（SwiftUI dylib + C ABI）。
 //
-// 负责在 WKWebView 上方为主界面关键控件与玻璃面板绘制边缘高光、折射色与罩层质感，
-// 不接管点击、不做背景模糊、不改变布局。前端把目标元素的视口坐标、圆角、悬停态与
-// 当前主题主色同步过来，Swift 按当前窗口尺寸换算后用透明、点击穿透的 NSHostingView
-// 叠加；关闭开关或失败时由前端回退纯 CSS 外观。
+// 负责在 WKWebView 上方为主界面关键控件绘制克制的高光、折射色与罩层质感，
+// 不接管点击、不做背景模糊、不改变布局。前段只采集控件，卡片与弹层由 CSS 处理，
+// 避免整屏重复描边；前端把目标元素的视口坐标、圆角、悬停态与当前主题主色同步过来，
+// Swift 按当前窗口尺寸换算后用透明、点击穿透的 NSHostingView 叠加；关闭开关或失败时由前端回退纯 CSS 外观。
 
 import AppKit
 import SwiftUI
@@ -63,73 +63,73 @@ private struct NativeGlassOptics {
     let lineWidth: Double
 }
 
-/// 按控件类型与悬停态给出不同强弱的光学参数：
-/// - accent-*：主题实心控件，强调边缘通透感与主题色折射，但不把高光压过白字；
-/// - control-circle：底栏图标键，默认克制、悬停时增强；
-/// - glass-pill：搜索框/正在播放等胶囊表面，罩一层薄玻璃；
-/// - glass-panel：卡片与弹层，只保留细边与极淡顶部罩层，避免整屏发白。
+/// 按控件类型与悬停态给出不同强弱的光学参数（整体偏克制）：
+/// - accent-*：主题实心控件，只保留轻边缘通透感与主题色折射，不盖过白字；
+/// - control-circle：底栏图标键，默认几乎只留细边，悬停时才给出较明显反馈；
+/// - glass-pill：搜索框/正在播放等胶囊表面，罩一层很薄的玻璃；
+/// - glass-panel：保留给未来按需启用的面板，当前前端不采集卡片/弹层，避免与 CSS 重复高光。
 private func nativeGlassOptics(kind: String, hovered: Bool, minSide: CGFloat) -> NativeGlassOptics {
     let hover: Double = hovered ? 1.0 : 0.0
     let side = Double(minSide)
     switch kind {
     case "accent-circle":
         return NativeGlassOptics(
-            rim: 0.82,
-            innerGlow: 0.78,
-            topCoat: 0.17,
-            accent: 0.26,
-            specular: 0.88,
-            bottomShade: 0.30,
+            rim: 0.62,
+            innerGlow: 0.58,
+            topCoat: 0.11,
+            accent: 0.18,
+            specular: 0.64,
+            bottomShade: 0.22,
             lineWidth: max(1.0, min(1.4, side * 0.03))
         )
     case "accent-pill":
         return NativeGlassOptics(
-            rim: 0.78,
-            innerGlow: 0.72,
-            topCoat: 0.15,
-            accent: 0.22,
-            specular: 0.80,
-            bottomShade: 0.26,
+            rim: 0.58,
+            innerGlow: 0.54,
+            topCoat: 0.10,
+            accent: 0.15,
+            specular: 0.56,
+            bottomShade: 0.20,
             lineWidth: max(1.0, min(1.35, side * 0.04))
         )
     case "control-circle":
         return NativeGlassOptics(
-            rim: 0.40 + 0.26 * hover,
-            innerGlow: 0.30 + 0.24 * hover,
-            topCoat: 0.07 + 0.08 * hover,
-            accent: 0.12 + 0.10 * hover,
-            specular: 0.34 + 0.28 * hover,
-            bottomShade: 0.18 + 0.06 * hover,
+            rim: 0.26 + 0.20 * hover,
+            innerGlow: 0.18 + 0.18 * hover,
+            topCoat: 0.035 + 0.045 * hover,
+            accent: 0.06 + 0.07 * hover,
+            specular: 0.20 + 0.20 * hover,
+            bottomShade: 0.12 + 0.05 * hover,
             lineWidth: max(0.9, min(1.2, side * 0.03))
         )
     case "glass-pill":
         return NativeGlassOptics(
-            rim: 0.46 + 0.12 * hover,
-            innerGlow: 0.44 + 0.10 * hover,
-            topCoat: 0.10 + 0.03 * hover,
-            accent: 0.10 + 0.04 * hover,
-            specular: 0.48 + 0.10 * hover,
-            bottomShade: 0.20,
+            rim: 0.30 + 0.10 * hover,
+            innerGlow: 0.26 + 0.10 * hover,
+            topCoat: 0.05 + 0.02 * hover,
+            accent: 0.05 + 0.03 * hover,
+            specular: 0.28 + 0.10 * hover,
+            bottomShade: 0.14,
             lineWidth: 1.0
         )
     case "glass-panel":
         return NativeGlassOptics(
-            rim: 0.28,
-            innerGlow: 0.30,
-            topCoat: 0.055,
-            accent: 0.07,
-            specular: 0.26,
-            bottomShade: 0.15,
+            rim: 0.18,
+            innerGlow: 0.18,
+            topCoat: 0.03,
+            accent: 0.04,
+            specular: 0.14,
+            bottomShade: 0.10,
             lineWidth: 0.9
         )
     default:
         return NativeGlassOptics(
-            rim: 0.55,
-            innerGlow: 0.45,
-            topCoat: 0.10,
-            accent: 0.14,
-            specular: 0.45,
-            bottomShade: 0.20,
+            rim: 0.35,
+            innerGlow: 0.28,
+            topCoat: 0.06,
+            accent: 0.08,
+            specular: 0.28,
+            bottomShade: 0.14,
             lineWidth: 1.0
         )
     }

@@ -178,14 +178,19 @@ describe('collectNativeGlassItemInputs', () => {
     ])
   })
 
-  it('采集多个底栏控制键、胶囊与面板，并跳过被遮挡的项', () => {
+  it('采集多个底栏控制键与胶囊，跳过被遮挡项，卡片与弹层不再重复采集', () => {
     const play = makeTarget('pb-btn pb-btn-play', { x: 500, y: 640, width: 44, height: 44 })
     const prev = makeTarget('pb-btn', { x: 380, y: 641, width: 40, height: 40 })
     const next = makeTarget('pb-btn', { x: 452, y: 641, width: 40, height: 40 })
     const search = makeTarget('view-search-surface', { x: 600, y: 30, width: 260, height: 38 })
     const card = makeTarget('setting-card', { x: 260, y: 120, width: 520, height: 140 })
     const overlay = makeTarget('theme-overlay', { x: 300, y: 200, width: 240, height: 160 })
-    const covered = makeTarget('theme-overlay', { x: 900, y: 420, width: 200, height: 120 })
+    const covered = makeTarget('view-search-surface', {
+      x: 900,
+      y: 420,
+      width: 200,
+      height: 38,
+    })
     overlay.style.borderTopLeftRadius = '16px'
     card.style.borderTopLeftRadius = '24px'
     search.style.borderTopLeftRadius = '999px'
@@ -208,8 +213,6 @@ describe('collectNativeGlassItemInputs', () => {
       'control-0',
       'control-1',
       'search-0',
-      'setting-card-0',
-      'overlay-0',
     ])
     expect(result.find((item) => item.id === 'control-0')).toMatchObject({
       kind: 'control-circle',
@@ -218,14 +221,6 @@ describe('collectNativeGlassItemInputs', () => {
       radius: 999,
     })
     expect(result.find((item) => item.id === 'search-0')).toMatchObject({ kind: 'glass-pill' })
-    expect(result.find((item) => item.id === 'setting-card-0')).toMatchObject({
-      kind: 'glass-panel',
-      radius: 24,
-    })
-    expect(result.find((item) => item.id === 'overlay-0')).toMatchObject({
-      kind: 'glass-panel',
-      radius: 16,
-    })
   })
 
   it('跳过隐藏、透明、过小、视口外以及超过数量上限的目标', () => {
@@ -246,15 +241,15 @@ describe('collectNativeGlassItemInputs', () => {
     expect(result[11].id).toBe('control-11')
   })
 
-  it('悬停控件带上 hovered 标记，非悬停/面板不携带', () => {
+  it('悬停控件带上 hovered 标记，非悬停控件不携带', () => {
     const play = makeTarget('pb-btn pb-btn-play', { x: 500, y: 640, width: 44, height: 44 })
-    const card = makeTarget('setting-card', { x: 260, y: 120, width: 520, height: 140 })
+    const prev = makeTarget('pb-btn', { x: 380, y: 641, width: 40, height: 40 })
     vi.spyOn(play, 'matches').mockImplementation((selector) => selector === ':hover')
-    document.body.append(play, card)
+    document.body.append(play, prev)
 
     const result = collectNativeGlassItemInputs(document)
     expect(result.find((item) => item.id === 'play-button')?.hovered).toBe(true)
-    expect(result.find((item) => item.id === 'setting-card-0')?.hovered).toBeUndefined()
+    expect(result.find((item) => item.id === 'control-0')?.hovered).toBeUndefined()
   })
 
   it('目标中心被弹层遮住时跳过该项，避免高光浮在遮罩上', () => {

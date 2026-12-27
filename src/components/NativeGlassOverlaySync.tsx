@@ -42,7 +42,9 @@ function isGeometryTransition(event: Event): boolean {
 /**
  * 同步 macOS 原生按钮玻璃高光/描边覆盖层：
  * - 仅在 macOS + 「液态玻璃质感」开关开启 + 正常主界面且非 Mini 时运行；
- * - 事件驱动采样控件/面板几何、悬停态与主题色（窗口缩放、滚动、几何过渡、交互/可见性变化），空闲时不跑 rAF；
+ * - 事件驱动采样关键控件（主播放键、播放全部、侧栏激活项、底栏控制键、搜索/正在播放胶囊）
+ *   的几何、悬停态与主题色（窗口缩放、滚动、几何过渡、交互/可见性变化），空闲时不跑 rAF；
+ * - 卡片与弹层由 CSS 玻璃表面处理，不参与原生高光采样；右键菜单遮住控件时重新采样以隐藏高光；
  * - 更新按队列串行发送并合并积压，失败时主动 hide 原生覆盖层并回退纯 CSS 外观。
  */
 export default function NativeGlassOverlaySync({ enabled }: { enabled: boolean }) {
@@ -175,6 +177,7 @@ export default function NativeGlassOverlaySync({ enabled }: { enabled: boolean }
       if (!target.closest(NATIVE_GLASS_HOVER_SELECTOR)) return
       scheduleSample(INTERACTION_HOLD_MS)
     }
+    // 右键菜单打开/关闭可能遮住或露出控件：重采样以隐藏被遮挡的原生高光
     const onContextMenu = () => scheduleSample(INTERACTION_HOLD_MS)
     const onTargetAnimation = (event: Event) => {
       const target = event.target

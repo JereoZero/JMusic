@@ -228,11 +228,11 @@ function GlassBackgroundLayer({ baseColor, accent }: { baseColor: string; accent
       <div
         className="main-glass-tint absolute inset-0"
         style={{
-          backgroundColor: `color-mix(in srgb, ${baseColor} 78%, transparent)`,
+          backgroundColor: `color-mix(in srgb, ${baseColor} 74%, transparent)`,
           backgroundImage: [
-            `radial-gradient(120% 120% at 12% 8%, color-mix(in srgb, ${accent} 24%, transparent), transparent 58%)`,
-            `radial-gradient(95% 105% at 90% 92%, color-mix(in srgb, ${accent} 18%, transparent), transparent 62%)`,
-            `linear-gradient(150deg, color-mix(in srgb, ${baseColor} 70%, #05070a), color-mix(in srgb, ${baseColor} 84%, #0f172a))`,
+            `radial-gradient(120% 120% at 12% 8%, color-mix(in srgb, ${accent} 18%, transparent), transparent 58%)`,
+            `radial-gradient(95% 105% at 90% 92%, color-mix(in srgb, ${accent} 13%, transparent), transparent 62%)`,
+            `linear-gradient(150deg, color-mix(in srgb, ${baseColor} 64%, #05070a), color-mix(in srgb, ${baseColor} 78%, #0f172a))`,
           ].join(', '),
         }}
       />

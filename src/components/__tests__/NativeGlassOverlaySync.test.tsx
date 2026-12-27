@@ -51,6 +51,7 @@ describe('NativeGlassOverlaySync 原生玻璃覆盖层同步', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     document.documentElement.style.removeProperty('--primary-color')
+    delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -215,46 +216,37 @@ describe('NativeGlassOverlaySync 原生玻璃覆盖层同步', () => {
     unmount()
   })
 
-  it('右键菜单弹出后由 contextmenu 触发同步弹层高光', async () => {
+  it('右键菜单弹出后由 contextmenu 触发重采样，被菜单遮住的控件不再绘制高光', async () => {
+    const play = document.createElement('button')
+    play.className = 'pb-btn-play'
+    mockPlayRect(play, 500)
+    document.body.append(play)
+
     const { unmount } = render(<NativeGlassOverlaySync enabled />)
     flushFrame()
     await settleMicrotasks()
+    expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
+      snapshot: expect.objectContaining({
+        items: [expect.objectContaining({ id: 'play-button' })],
+      }),
+    })
     invokeRawMock.mockClear()
 
     const menu = document.createElement('div')
     menu.className = 'theme-overlay'
-    menu.style.borderTopLeftRadius = '16px'
-    vi.spyOn(menu, 'getBoundingClientRect').mockReturnValue({
-      x: 300,
-      y: 180,
-      left: 300,
-      top: 180,
-      width: 240,
-      height: 168,
-      right: 540,
-      bottom: 348,
-      toJSON: () => ({}),
-    } as DOMRect)
     document.body.append(menu)
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: vi.fn(() => menu),
+    })
 
     window.dispatchEvent(new Event('contextmenu'))
     expect(rafCallbacks.length).toBeGreaterThan(0)
     flushFrame()
     await settleMicrotasks()
+    // 弹层本身不再采集原生高光；它遮住的播放键也被过滤掉
     expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
-      snapshot: expect.objectContaining({
-        items: [
-          expect.objectContaining({
-            id: 'overlay-0',
-            kind: 'glass-panel',
-            x: 300,
-            y: 180,
-            width: 240,
-            height: 168,
-            radius: 16,
-          }),
-        ],
-      }),
+      snapshot: expect.objectContaining({ items: [] }),
     })
     unmount()
   })

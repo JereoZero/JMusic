@@ -281,8 +281,16 @@ function AppContent() {
             onAnimationEnd={handleNormalShellAnimationEnd}
           >
             {/* 背景层放在正常模式层内：进入 mini 时跟界面一起淡出，mini 模式下不会涂满圆角外；
-                原生材质激活时由 NSVisualEffectView 透出，不再绘制 CSS 整屏背景层 */}
+                原生材质激活时由 NSVisualEffectView 透出，不再绘制 CSS 整屏背景层；
+                「Mac 液态玻璃」叠加一层极淡的专辑色氛围，让系统透光与界面主色同源 */}
             {!nativeMaterialActive && <MainBackground baseColor={mainBgColor} />}
+            {nativeMaterialActive && backgroundKind === 'glass' && (
+              <div
+                aria-hidden="true"
+                data-native-material-ambient
+                className="native-material-ambient pointer-events-none absolute inset-0 z-0"
+              />
+            )}
             <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
               <Sidebar
                 currentView={currentView}
