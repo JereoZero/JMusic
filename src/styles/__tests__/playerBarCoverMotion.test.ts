@@ -66,7 +66,8 @@ describe('封面悬停缩放清晰度与稳定性', () => {
     expect(block).toContain('transform 100ms var(--md-ease-gravity)')
 
     const playerBar = await readFile('src/components/PlayerBar.tsx')
-    expect(playerBar).toContain('pb-song-info group flex h-16')
+    expect(playerBar).toContain('pb-song-info flex h-16')
+    expect(playerBar).not.toContain('MicVocal')
     expect(playerBar).toContain('pb-song-info-bg bg-white/[0.08]')
     expect(playerBar).not.toContain('active:scale-[0.985]')
     expect(playerBar).not.toContain('transition-[background-color,transform]')

@@ -9,7 +9,7 @@ import { useCoverStore } from '../stores/coverStore'
 import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { APP_CONFIG } from '../config'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
-import { Heart, Eye, EyeOff, ListMusic, Plus, MicVocal } from 'lucide-react'
+import { Heart, Eye, EyeOff, ListMusic, Plus } from 'lucide-react'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useSongMenuStore } from '../stores/songMenuStore'
 import { useUiStore } from '../stores/uiStore'
@@ -165,7 +165,7 @@ export default function PlayerBar({
               onClick={() => onToggleLyrics?.()}
               aria-label={`打开歌词：${currentSong?.title || '未在播放'}`}
               className={cn(
-                'pb-song-info group flex h-16 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] px-2 py-1.5 text-left',
+                'pb-song-info flex h-16 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] px-2 py-1.5 text-left',
                 'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/40'
               )}
             >
@@ -184,11 +184,6 @@ export default function PlayerBar({
                   </span>
                 )}
               </span>
-              <MicVocal
-                size={15}
-                aria-hidden
-                className="relative z-10 flex-shrink-0 -translate-x-1 text-zinc-400 opacity-0 transition-[opacity,transform,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-0 group-hover:text-white group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:text-white group-focus-visible:opacity-100"
-              />
             </button>
           </Tooltip>
         </div>

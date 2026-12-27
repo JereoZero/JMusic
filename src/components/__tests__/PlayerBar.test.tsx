@@ -93,7 +93,7 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     expect(coverBtn).toHaveClass('w-12', 'h-12')
   })
 
-  it('封面保留文字提示但不叠麦克风遮罩，右侧歌曲信息区保留歌词入口反馈', () => {
+  it('封面保留文字提示但不叠麦克风遮罩，右侧歌曲信息区也不渲染麦克风图标', () => {
     render(<PlayerBar onToggleLyrics={vi.fn()} />)
 
     const tooltips = screen.getAllByRole('tooltip')
@@ -104,7 +104,7 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     expect(coverBtn.querySelector('.lucide-mic-vocal')).toBeNull()
 
     const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
-    expect(infoBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
+    expect(infoBtn.querySelector('.lucide-mic-vocal')).toBeNull()
     expect(infoBtn).toHaveClass('pb-song-info')
     const infoBg = infoBtn.querySelector('.pb-song-info-bg')
     expect(infoBg).not.toBeNull()
@@ -137,9 +137,9 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
 
     const coverBtn = screen.getByRole('button', { name: '打开歌词' })
     const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
-    // 封面悬停不再叠麦克风图标；右侧歌曲信息区保留歌词入口图标
+    // 封面与右侧歌曲信息区都不再显示麦克风图标
     expect(coverBtn.querySelector('.lucide-mic-vocal')).toBeNull()
-    expect(infoBtn.querySelector('.lucide-mic-vocal')).not.toBeNull()
+    expect(infoBtn.querySelector('.lucide-mic-vocal')).toBeNull()
     // 文字保持固定，悬停/按压只让独立背景层缩放
     expect(infoBtn.querySelector('.pb-song-info-bg')).toHaveClass('bg-white/[0.08]')
     expect(infoBtn).not.toHaveClass('active:scale-[0.985]')
