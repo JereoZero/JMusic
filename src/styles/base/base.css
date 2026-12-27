@@ -27,6 +27,49 @@ html.platform-windows .eyebrow {
   font-weight: 500;
 }
 
+/* Mini 控制键图标阴影：对齐 macOS 原生 Mini——未悬停时用暗色双层投影保证亮封面可读，
+   玻璃圆浮现后收成单层轻投影，避免白色图标显得过粗或发虚。 */
+[data-mini-hover-layer] .mini-control-icon {
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.72)) drop-shadow(0 1px 5px rgba(0, 0, 0, 0.38));
+  transition: filter 150ms ease-out;
+}
+
+[data-mini-hover-layer] .group\/btn:hover .mini-control-icon {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
+}
+
+[data-mini-hover-layer] .mini-control-icon-glass {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
+}
+
+/* Mini 队列卡片 / 标题提示入场节奏：对齐 macOS 原生 Mini 的 easeOut 0.20s / 0.16s */
+@keyframes mini-queue-panel-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mini-hint-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+[data-mini-queue-panel] {
+  animation: mini-queue-panel-in 200ms ease-out;
+}
+
+[data-mini-exit-hint],
+[data-mini-full-title-tip] {
+  animation: mini-hint-fade-in 160ms ease-out;
+}
+
 /* Windows mini 播放列表：自包含的深色半透明玻璃卡片（表面高光 + 主题色微染 + 描边），
    外观对齐 macOS Mini 的队列面板。窗口透明表面只负责让页面圆角与卡片间隙透出桌面，
    不再开启 DWM 整窗亚克力：系统背景材质会铺满整个窗口矩形，把专辑框与列表之间的

@@ -53,7 +53,7 @@ function computeThumbGeometry(metrics: QueueScrollMetrics): QueueThumbGeometry {
   const thumbHeight =
     trackHeight > 0
       ? Math.max(
-          24,
+          28,
           Math.min(trackHeight, (metrics.viewportHeight / metrics.contentHeight) * trackHeight)
         )
       : 0
@@ -191,7 +191,7 @@ export default function MiniQueuePanel({
             data-no-drag
             onClick={() => useMiniQueueStore.getState().setOpen(false)}
             aria-label="隐藏正在播放列表"
-            className="hit-expand [--hit-expand:4px] flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
+            className="hit-expand [--hit-expand:4px] flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-white/65 transition-[color,background-color,scale] duration-150 hover:bg-white/15 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 active:scale-[0.88]"
           >
             <X size={10} />
           </button>
@@ -217,11 +217,12 @@ export default function MiniQueuePanel({
                 type="button"
                 role="listitem"
                 data-no-drag
+                data-mini-queue-row
                 data-queue-current={active ? 'true' : undefined}
                 onClick={() => void playSongAtIndex(index)}
                 aria-current={active ? 'true' : undefined}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-[10px] px-1.5 py-1.5 text-left transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+                  'flex w-full items-center gap-2 rounded-[10px] px-1.5 py-1.5 text-left transition-[background-color,color,scale,filter] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 active:scale-[0.985] active:brightness-95',
                   active ? 'text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
                 )}
                 style={
@@ -249,7 +250,7 @@ export default function MiniQueuePanel({
                       active ? 'font-semibold text-white' : 'font-medium text-white/80'
                     )}
                   >
-                    {song.title}
+                    {song.title || '未知歌曲'}
                   </span>
                   <span className="block truncate text-[10px] leading-tight text-white/58">
                     {song.artist || '未知歌手'}

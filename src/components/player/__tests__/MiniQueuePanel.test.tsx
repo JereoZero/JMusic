@@ -111,4 +111,26 @@ describe('MiniQueuePanel', () => {
     expect(playIcon).not.toBeNull()
     expect(playIcon).toHaveClass('text-white')
   })
+
+  it('歌曲行与隐藏按钮带按压回弹反馈，空歌名回退为「未知歌曲」', () => {
+    const queue = [{ ...makeSongs(1)[0], title: '' }]
+    const listRef = createRef<HTMLDivElement>()
+    render(
+      <MiniQueuePanel
+        queue={queue}
+        queueIndex={-1}
+        currentSong={null}
+        primaryColor="var(--primary-color)"
+        macWindowInactive={false}
+        listRef={listRef}
+        onPlayIndex={() => {}}
+      />
+    )
+    const row = document.querySelector('[data-mini-queue-row]') as HTMLElement
+    expect(row).not.toBeNull()
+    expect(row).toHaveClass('active:scale-[0.985]')
+    expect(row).toHaveTextContent('未知歌曲')
+    const hideBtn = document.querySelector('[aria-label="隐藏正在播放列表"]') as HTMLElement
+    expect(hideBtn).toHaveClass('active:scale-[0.88]')
+  })
 })

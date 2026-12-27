@@ -413,6 +413,25 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByText('故事的小黄花，从出生那年就飘着')).not.toBeInTheDocument()
     })
 
+    it('对齐 macOS 原生 Mini：非当前歌词 42% 白细字重，并限制两行', () => {
+      lyric.lines = ['上一句歌词', '当前句歌词', '下一句歌词']
+      lyric.activeIndex = 1
+      lyric.hasLyrics = true
+      useMiniLyricsStore.setState({ open: true })
+      render(<MiniPlayerView />)
+
+      for (const text of ['上一句歌词', '下一句歌词']) {
+        const inactive = screen.getByText(text)
+        expect(inactive).toHaveClass('text-white/42')
+        expect(inactive).toHaveClass('font-normal')
+        expect(inactive).toHaveClass('line-clamp-2')
+      }
+      const active = screen.getByText('当前句歌词')
+      expect(active).toHaveClass('text-white')
+      expect(active).toHaveClass('font-semibold')
+      expect(active).toHaveClass('line-clamp-2')
+    })
+
     it('歌词开关由共享 store 驱动：Agent 打开后直接显示，不再渲染顶部歌词图标', () => {
       lyric.lines = ['上一句', '当前句', '下一句']
       lyric.activeIndex = 1
@@ -779,6 +798,48 @@ describe('MiniPlayerView', () => {
       const activeGlass = frame.querySelector('[data-mini-hover-glass="active"]') as HTMLElement
       const tint = activeGlass.querySelector('span') as HTMLElement
       expect(tint.style.backgroundColor).toContain('36%')
+    })
+
+    it('对齐 macOS 原生 Mini：切歌与空心喜欢用细描边、18px 圆角、悬浮层压在歌词之上', () => {
+      const { container } = render(<MiniPlayerView onExit={() => {}} />)
+
+      const prevIcon = screen.getByRole('button', { name: '上一首' }).querySelector('svg')
+      const nextIcon = screen.getByRole('button', { name: '下一首' }).querySelector('svg')
+      for (const icon of [prevIcon, nextIcon]) {
+        expect(icon).not.toBeNull()
+        expect(icon).toHaveAttribute('width', '15')
+        expect(icon).toHaveAttribute('fill', 'none')
+        expect(icon).toHaveAttribute('stroke-width', '1.75')
+        expect(icon).toHaveClass('mini-control-icon')
+      }
+
+      const emptyHeart = screen.getByRole('button', { name: '添加到喜欢' }).querySelector('svg')
+      expect(emptyHeart).not.toBeNull()
+      expect(emptyHeart).toHaveAttribute('stroke-width', '1.5')
+      expect(emptyHeart).toHaveAttribute('fill', 'none')
+      expect(emptyHeart).toHaveClass('mini-control-icon')
+
+      const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
+      expect(frame).toHaveClass('rounded-[18px]')
+      const hoverLayer = container.querySelector('[data-mini-hover-layer]') as HTMLElement
+      expect(hoverLayer).toHaveClass('z-20')
+
+      const playBtn = screen.getByRole('button', { name: '暂停' })
+      expect(playBtn.className).toContain('[--dock-hover-scale:1.08]')
+      expect(playBtn.className).toContain('[--dock-press-scale:0.88]')
+      const prevBtn = screen.getByRole('button', { name: '上一首' })
+      expect(prevBtn.className).toContain('[--dock-hover-scale:1.07]')
+      expect(prevBtn.className).toContain('[--dock-press-scale:0.88]')
+    })
+
+    it('已喜欢保留实心强调色爱心，不沿用空心细描边', () => {
+      useLibraryStore.setState({ likedPaths: new Set([SONG.path]) })
+      render(<MiniPlayerView />)
+
+      const filledHeart = screen.getByRole('button', { name: '取消喜欢' }).querySelector('svg')
+      expect(filledHeart).not.toBeNull()
+      expect(filledHeart).toHaveAttribute('fill', 'currentColor')
+      expect(filledHeart).toHaveAttribute('stroke-width', '2')
     })
   })
 })

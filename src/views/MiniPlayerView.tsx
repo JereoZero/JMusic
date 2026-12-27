@@ -62,7 +62,7 @@ export const MINI_WHEEL_SEEK_DELAY_MS = 200
 
 /** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
 const CONTROL_BTN =
-  'group/btn m3-state gravity-press relative flex items-center justify-center rounded-full text-white/90 hover:text-white cursor-pointer'
+  'group/btn m3-state gravity-press relative flex items-center justify-center rounded-full text-white cursor-pointer'
 
 /**
  * 暂停 / 返回的玻璃叠层：不加左上角白色高光块（容易显得发白、像贴纸），
@@ -103,7 +103,8 @@ function MiniHoverGlass({ active = false }: { active?: boolean }) {
       className={cn(
         'pointer-events-none absolute inset-0 scale-[0.84] overflow-hidden rounded-full opacity-0',
         'bg-white/[0.08] backdrop-blur-[9px] backdrop-saturate-[1.35]',
-        'transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'shadow-[0_5px_10px_rgba(0,0,0,0.38)]',
+        'transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
         'group-hover/btn:scale-100 group-hover/btn:opacity-100'
       )}
     >
@@ -480,10 +481,14 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               className="flex h-full w-full items-center justify-center"
               style={{
                 background:
-                  'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 26%, var(--surface-2)), var(--surface-2) 72%)',
+                  'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 42%, transparent), rgb(28, 28, 33))',
               }}
             >
-              <Disc3 size={72} strokeWidth={1.5} style={{ color: 'var(--on-primary-container)' }} />
+              <Disc3
+                className="h-[21vw] max-h-[168px] min-h-[42px] w-[21vw] max-w-[168px] min-w-[42px]"
+                strokeWidth={1.5}
+                style={{ color: 'rgba(255, 255, 255, 0.72)' }}
+              />
             </div>
           )}
         </div>
@@ -556,13 +561,13 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           </>
         )}
 
-        {/* hover 才出现的浮层：上=歌名 + 展开，下=播放控制 */}
+        {/* hover 才出现的浮层：上=歌名 + 展开，下=播放控制（层级高于歌词，长歌词不会压住按钮） */}
         <div
           data-mini-hover-layer
           className={cn(
-            'pointer-events-none absolute inset-0 z-10 flex flex-col justify-between',
+            'pointer-events-none absolute inset-0 z-20 flex flex-col justify-between',
             'bg-gradient-to-b from-black/[0.58] via-black/10 to-black/[0.68]',
-            'opacity-0 transition-opacity duration-200 ease-out',
+            'opacity-0 transition-opacity duration-[220ms] ease-out',
             'group-hover:opacity-100'
           )}
         >
@@ -577,14 +582,14 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 {title}
               </p>
               {subtitle && (
-                <p ref={subtitleRef} className="truncate text-[11px] text-white/70">
+                <p ref={subtitleRef} className="mt-0.5 truncate text-[11px] text-white/70">
                   {subtitle}
                 </p>
               )}
               {showExitHint && onExit && (
                 <p
                   data-mini-exit-hint
-                  className="mt-0.5 truncate text-[10px] font-medium text-white/72"
+                  className="mt-0.5 truncate text-[10px] font-medium text-white/76"
                 >
                   双击返回
                 </p>
@@ -605,13 +610,13 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                     className={cn(
                       CONTROL_BTN,
                       'hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9 bg-black/10',
-                      'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]',
+                      'dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]',
                       'shadow-[0_10px_24px_rgba(0,0,0,0.44),0_2px_6px_rgba(0,0,0,0.30)]'
                     )}
                     aria-label="返回正常模式"
                   >
                     <MiniGlassHighlights />
-                    <Maximize2 size={16} className="relative z-[1]" />
+                    <Maximize2 size={16} className="mini-control-icon-glass relative z-[1]" />
                   </button>
                 </Tooltip>
               </div>
@@ -638,13 +643,13 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={cyclePlayMode}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
                 )}
                 style={isModeActive ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={modeMeta.label}
               >
                 <MiniHoverGlass active={isModeActive} />
-                <span className="relative z-[1] flex items-center justify-center">
+                <span className="mini-control-icon relative z-[1] flex items-center justify-center">
                   <PlayModeIcon mode={playMode} size={playMode === 'list' ? 15 : 17} />
                 </span>
               </button>
@@ -655,12 +660,17 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={() => void playPrev()}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
                 )}
                 aria-label="上一首"
               >
                 <MiniHoverGlass />
-                <SkipBack size={16} fill="currentColor" className="relative z-[1]" />
+                <SkipBack
+                  size={15}
+                  strokeWidth={1.75}
+                  fill="none"
+                  className="mini-control-icon relative z-[1]"
+                />
               </button>
             </Tooltip>
             <Tooltip label={isPlaying ? '暂停' : '播放'} side="top" disabled={macWindowInactive}>
@@ -671,16 +681,24 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 className={cn(
                   CONTROL_BTN,
                   'pointer-events-auto h-11 w-11 bg-black/10',
-                  'dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.96]',
+                  'dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.88]',
                   'shadow-[0_12px_28px_rgba(0,0,0,0.46),0_2px_6px_rgba(0,0,0,0.30)]'
                 )}
                 aria-label={isPlaying ? '暂停' : '播放'}
               >
                 <MiniGlassHighlights />
                 {isPlaying ? (
-                  <Pause size={19} fill="currentColor" className="relative z-[1]" />
+                  <Pause
+                    size={19}
+                    fill="currentColor"
+                    className="mini-control-icon-glass relative z-[1]"
+                  />
                 ) : (
-                  <Play size={19} fill="currentColor" className="relative z-[1] ml-0.5" />
+                  <Play
+                    size={19}
+                    fill="currentColor"
+                    className="mini-control-icon-glass relative z-[1] ml-0.5"
+                  />
                 )}
               </button>
             </Tooltip>
@@ -690,12 +708,17 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={() => void playNext()}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
                 )}
                 aria-label="下一首"
               >
                 <MiniHoverGlass />
-                <SkipForward size={16} fill="currentColor" className="relative z-[1]" />
+                <SkipForward
+                  size={15}
+                  strokeWidth={1.75}
+                  fill="none"
+                  className="mini-control-icon relative z-[1]"
+                />
               </button>
             </Tooltip>
             <Tooltip
@@ -710,7 +733,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 }}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
                 )}
                 style={isLiked ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
@@ -719,8 +742,9 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 <MiniHoverGlass active={isLiked} />
                 <Heart
                   size={17}
+                  strokeWidth={isLiked ? 2 : 1.5}
                   fill={isLiked ? 'currentColor' : 'none'}
-                  className="relative z-[1]"
+                  className="mini-control-icon relative z-[1]"
                 />
               </button>
             </Tooltip>
@@ -731,7 +755,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         {showFullTitleTip && (
           <div
             data-mini-full-title-tip
-            className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl border border-white/10 bg-black/65 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.6)] backdrop-blur-xl backdrop-saturate-150"
+            className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl border border-white/10 bg-black/75 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.6)] backdrop-blur-xl backdrop-saturate-150"
           >
             <p className="whitespace-normal break-words text-[11px] font-semibold leading-snug text-white">
               {title}
