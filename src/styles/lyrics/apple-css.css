@@ -507,13 +507,11 @@
   animation: lyrics-apple-skip-next-out-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
-.lyrics-apple-root[data-skip-flash='a'][data-skip-direction='next']
-  .lyrics-apple-skip-layer-next {
+.lyrics-apple-root[data-skip-flash='a'][data-skip-direction='next'] .lyrics-apple-skip-layer-next {
   animation: lyrics-apple-skip-next-in-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
-.lyrics-apple-root[data-skip-flash='b'][data-skip-direction='next']
-  .lyrics-apple-skip-layer-next {
+.lyrics-apple-root[data-skip-flash='b'][data-skip-direction='next'] .lyrics-apple-skip-layer-next {
   animation: lyrics-apple-skip-next-in-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
@@ -527,13 +525,11 @@
   animation: lyrics-apple-skip-prev-out-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
-.lyrics-apple-root[data-skip-flash='a'][data-skip-direction='prev']
-  .lyrics-apple-skip-layer-next {
+.lyrics-apple-root[data-skip-flash='a'][data-skip-direction='prev'] .lyrics-apple-skip-layer-next {
   animation: lyrics-apple-skip-prev-in-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
-.lyrics-apple-root[data-skip-flash='b'][data-skip-direction='prev']
-  .lyrics-apple-skip-layer-next {
+.lyrics-apple-root[data-skip-flash='b'][data-skip-direction='prev'] .lyrics-apple-skip-layer-next {
   animation: lyrics-apple-skip-prev-in-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 

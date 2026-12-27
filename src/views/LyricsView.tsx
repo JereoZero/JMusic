@@ -493,7 +493,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={handleExitImmersive}
             aria-label="退出全屏歌词"
             className={cn(
-              'lyrics-immersive-exit flex h-9 w-9 items-center justify-center rounded-full p-0 text-white/85 transition-[background-color,border-color,color,transform] duration-150 hover:text-white active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+              'lyrics-immersive-exit flex h-9 w-9 items-center justify-center rounded-full p-0 text-white/90 transition-[background-color,border-color,color,transform] duration-150 hover:text-white active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
               flat ? 'border bg-black/20' : 'lg-glass border border-white/20'
             )}
           >
