@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { render, waitFor } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import CrossfadeImage from '../CrossfadeImage'
+import { REDUCED_MOTION_QUERY } from '../../utils/accessibilityPreferences'
+import { installMatchMediaMock } from '../../test/mediaQueryMock'
 
 describe('CrossfadeImage', () => {
   it('切歌换图时新旧封面同时存在，新图带淡入类，过渡结束后移除旧层', async () => {
@@ -27,6 +29,26 @@ describe('CrossfadeImage', () => {
       },
       { timeout: 1200 }
     )
+    expect(container.querySelectorAll('img')[0]).toHaveAttribute(
+      'src',
+      'data:image/jpeg;base64,NEW'
+    )
+  })
+
+  it('运行中开启减少动态效果会立即移除淡入中的旧封面层', () => {
+    const media = installMatchMediaMock({ [REDUCED_MOTION_QUERY]: false })
+    const { rerender, container } = render(
+      <CrossfadeImage src="data:image/jpeg;base64,OLD" alt="旧封面" className="h-full w-full" />
+    )
+    rerender(
+      <CrossfadeImage src="data:image/jpeg;base64,NEW" alt="新封面" className="h-full w-full" />
+    )
+    expect(container.querySelectorAll('img')).toHaveLength(2)
+
+    act(() => {
+      media.setMatches(REDUCED_MOTION_QUERY, true)
+    })
+    expect(container.querySelectorAll('img')).toHaveLength(1)
     expect(container.querySelectorAll('img')[0]).toHaveAttribute(
       'src',
       'data:image/jpeg;base64,NEW'

@@ -10,8 +10,10 @@ import {
   NO_COVER_BACKGROUND_ACCENT,
   type MainBackgroundMode,
 } from '../utils/mainBackground'
-import { isLowPerformanceDevice } from '../utils/performance'
-import { prefersReducedMotion } from '../hooks/colorTransition'
+import {
+  useLowPerformanceMode,
+  useReducedMotionPreference,
+} from '../hooks/useAccessibilityPreferences'
 import { useDisplayCoverColors } from '../hooks/useDisplayCoverColors'
 import { getCachedPreblurredCover, preblurCover } from '../utils/coverPreblur'
 import { coverDataUrl } from '../utils/coverImage'
@@ -135,7 +137,9 @@ function GlassArtLayer({ rawUrl, skipMotion }: { rawUrl: string | null; skipMoti
     setLayers((prev) => {
       if (!rawUrl) return prev.length === 0 ? prev : []
       const active = prev[prev.length - 1]
-      if (active?.url === rawUrl) return prev
+      if (active?.url === rawUrl) {
+        return skipMotion && prev.length > 1 ? [active] : prev
+      }
       const next = { id: nextIdRef.current++, url: rawUrl }
       // 减少动态效果 / 低性能直切，不保留旧图；普通设备最多保留上一层做 320ms 淡入
       if (skipMotion || prev.length === 0) return [next]
@@ -191,9 +195,10 @@ function BlurArtLayer({
 }) {
   // 封面统一走 coverStore（512px 高清优先，未就绪时回退 200px），不再重复订阅 useSongCover
   const cover = useCoverStore((s) => s.xlargeCover ?? s.cover)
-  const lowPerformance = isLowPerformanceDevice()
+  const lowPerformance = useLowPerformanceMode()
+  const reducedMotion = useReducedMotionPreference()
   // reduced-motion 与低性能一样跳过交叉淡入与滤镜过渡（系统级无障碍要求）
-  const skipMotion = lowPerformance || prefersReducedMotion()
+  const skipMotion = lowPerformance || reducedMotion
   const preset = getBlurPreset(mode, lowPerformance)
 
   const [active, setActive] = useState<ArtLayer | null>(() => {
@@ -216,6 +221,11 @@ function BlurArtLayer({
         window.clearTimeout(fadeTimerRef.current)
         fadeTimerRef.current = null
       }
+    }
+    // 运行中开启减少动态效果：立即撤掉正在淡出的旧图层，后续直接落位
+    if (skipMotion) {
+      clearFadeTimer()
+      setPrevious(null)
     }
     const showLayer = (url: string, preblur: boolean) => {
       const current = activeRef.current
@@ -422,7 +432,9 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
   const resolvedBaseColor = displayColors.main ?? baseColor
   const accent = displayColors.accent ?? NO_COVER_BACKGROUND_ACCENT
   const kind = getMainBackgroundKind(mode)
-  const skipMotion = isLowPerformanceDevice() || prefersReducedMotion()
+  const lowPerformance = useLowPerformanceMode()
+  const reducedMotion = useReducedMotionPreference()
+  const skipMotion = lowPerformance || reducedMotion
   const colorScene = useColorFadeScene(mode, resolvedBaseColor, accent, skipMotion)
 
   const renderColorLayer = (scene: ColorScene, isPrevious: boolean) => {

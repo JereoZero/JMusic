@@ -1,4 +1,5 @@
 import { writePrimaryColorToRoot } from '../utils/themeRootWriter'
+import { subscribeReducedMotionChange } from '../utils/accessibilityPreferences'
 import {
   cancelFrame,
   easeOutCubic,
@@ -28,6 +29,7 @@ let toHex = ''
 /** rAF 在隐藏窗口 / 原生 Mini 期间可能停摆：兜底定时器保证过渡结束后 CSS 变量仍落到目标色 */
 let fallbackTimer: ReturnType<typeof setTimeout> | null = null
 let transitionSeq = 0
+let stopReducedMotionWatch: (() => void) | null = null
 
 function writeRoot(color: string): void {
   if (typeof document === 'undefined') return
@@ -48,6 +50,8 @@ function cancelActiveFrame(): void {
     rafId = null
   }
   clearFallbackTimer()
+  stopReducedMotionWatch?.()
+  stopReducedMotionWatch = null
 }
 
 function jumpTo(next: string): void {
@@ -119,6 +123,11 @@ export function setPrimaryColorTarget(
   toHex = color
   startTime = performance.now()
   cancelActiveFrame()
+  // 运行中系统开启「减少动态效果」：立即中止过渡并落定到最终主色
+  stopReducedMotionWatch = subscribeReducedMotionChange((reduced) => {
+    if (!reduced || !toHex) return
+    jumpTo(toHex)
+  })
   const seq = transitionSeq
 
   const tick = () => {

@@ -1,4 +1,5 @@
 import { colord } from 'colord'
+import { prefersReducedMotionNow } from '../utils/accessibilityPreferences'
 
 /** 缓入缓出（cubic in-out）：起止都慢，中段略快，切歌底色过渡更柔和，不会一上来就猛跳 */
 export function easeInOutCubic(t: number): number {
@@ -28,11 +29,7 @@ export function mixColor(fromHex: string, toHex: string, eased: number): string 
 
 /** 系统是否开启「减少动态效果」；非浏览器环境按 false 处理 */
 export function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)')?.matches === true
-  )
+  return prefersReducedMotionNow()
 }
 
 /** 统一的 RAF 调度：环境缺 rAF 时回退 16ms 定时器，保证动画仍可推进 */

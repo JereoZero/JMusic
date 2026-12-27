@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes } from 'react'
 import { cn } from '../utils/cn'
+import { useReducedMotionPreference } from '../hooks/useAccessibilityPreferences'
 
 type CrossfadeImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
   src: string
@@ -26,22 +27,25 @@ export default function CrossfadeImage({
 }: CrossfadeImageProps) {
   const [layers, setLayers] = useState<Layer[]>([{ id: 0, src }])
   const nextIdRef = useRef(1)
+  const reducedMotion = useReducedMotionPreference()
 
   useLayoutEffect(() => {
     setLayers((prev) => {
       const active = prev[prev.length - 1]
       if (active?.src === src) return prev
-      const reduced =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)')?.matches === true
       const next: Layer = { id: nextIdRef.current++, src }
       // 减少动态效果：不做淡入，直接替换
-      if (reduced) return [next]
+      if (reducedMotion) return [next]
       // 最多保留上一层作为底图，快速连续切歌也不会堆积图层
       return [...prev.slice(-1), next]
     })
-  }, [src])
+  }, [src, reducedMotion])
+
+  // 运行中开启减少动态效果：立即移除淡入中的旧图层，不等淡入计时器结束
+  useEffect(() => {
+    if (!reducedMotion) return
+    setLayers((prev) => (prev.length <= 1 ? prev : prev.slice(-1)))
+  }, [reducedMotion])
 
   // 动画事件可能被跳过（页面不可见 / 动画未执行），定时器兜底清理旧层
   useEffect(() => {

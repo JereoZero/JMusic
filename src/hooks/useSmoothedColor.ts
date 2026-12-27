@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { colord } from 'colord'
-import {
-  cancelFrame,
-  easeInOutCubic,
-  mixColor,
-  prefersReducedMotion,
-  scheduleFrame,
-} from './colorTransition'
+import { useReducedMotionPreference } from './useAccessibilityPreferences'
+import { cancelFrame, easeInOutCubic, mixColor, scheduleFrame } from './colorTransition'
 
 export const DEFAULT_COLOR_TRANSITION_MS = 1050
 const DEFAULT_DURATION_MS = DEFAULT_COLOR_TRANSITION_MS
@@ -28,6 +23,7 @@ export function useSmoothedColor(
   const [display, setDisplay] = useState<string>(() => target ?? fallback)
   const displayRef = useRef(display)
   displayRef.current = display
+  const reducedMotion = useReducedMotionPreference()
 
   useEffect(() => {
     if (!target) return
@@ -47,7 +43,7 @@ export function useSmoothedColor(
       return
     }
 
-    if (prefersReducedMotion() || duration <= 0) {
+    if (reducedMotion || duration <= 0) {
       displayRef.current = target
       setDisplay(target)
       return
@@ -81,7 +77,7 @@ export function useSmoothedColor(
     return () => {
       if (rafId !== null) cancelFrame(rafId)
     }
-  }, [target, duration])
+  }, [target, duration, reducedMotion])
 
   return display
 }

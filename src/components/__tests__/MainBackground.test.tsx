@@ -4,6 +4,8 @@ import MainBackground from '../MainBackground'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { useCoverStore } from '../../stores/coverStore'
 import { NULL_COLORS } from '../../utils/coverColors'
+import { REDUCED_MOTION_QUERY } from '../../utils/accessibilityPreferences'
+import { installMatchMediaMock } from '../../test/mediaQueryMock'
 
 vi.mock('../../utils/performance', () => ({
   isLowPerformanceDevice: () => false,
@@ -278,5 +280,36 @@ describe('MainBackground', () => {
     const active = container.querySelector('[data-background-mode="plane-2"]') as HTMLElement
     expect(active).not.toHaveClass('main-bg-color-layer-enter')
     matchMediaSpy.mockRestore()
+  })
+
+  it('运行中开启减少动态效果会立即撤掉正在淡入的旧主背景层', () => {
+    vi.useFakeTimers()
+    const media = installMatchMediaMock({ [REDUCED_MOTION_QUERY]: false })
+    act(() => useBackgroundStore.setState({ mode: 'plane-2' }))
+    const { container } = render(<MainBackground baseColor="#121212" />)
+
+    act(() => {
+      useCoverStore.setState({
+        path: '/music/b.flac',
+        cover: 'REVG',
+        colors: {
+          main: '#203040',
+          sidebar: '#243444',
+          playerBar: '#283848',
+          accent: '#33aaff',
+          lyrics: '#2a3a4a',
+          coverLuma: 40,
+        } as never,
+        colorsPath: '/music/b.flac',
+      })
+    })
+    expect(container.querySelector('[data-background-mode-previous="plane-2"]')).not.toBeNull()
+
+    act(() => {
+      media.setMatches(REDUCED_MOTION_QUERY, true)
+    })
+    expect(container.querySelector('[data-background-mode-previous="plane-2"]')).toBeNull()
+    const active = container.querySelector('[data-background-mode="plane-2"]') as HTMLElement
+    expect(active).not.toHaveClass('main-bg-color-layer-enter')
   })
 })

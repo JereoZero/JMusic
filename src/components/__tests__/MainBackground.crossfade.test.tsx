@@ -3,6 +3,8 @@ import { act, render } from '../../test/utils'
 import MainBackground from '../MainBackground'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { useCoverStore } from '../../stores/coverStore'
+import { REDUCED_MOTION_QUERY } from '../../utils/accessibilityPreferences'
+import { installMatchMediaMock } from '../../test/mediaQueryMock'
 
 const preblurMocks = vi.hoisted(() => ({
   cache: new Map<string, string>(),
@@ -101,5 +103,27 @@ describe('MainBackground blur 切歌交叉淡入', () => {
     expect(layers[0]).not.toHaveClass('bg-preblur-crossfade-enter')
     unmount()
     matchMediaSpy.mockRestore()
+  })
+
+  it('运行中开启减少动态效果立即移除正在淡入的旧模糊图', async () => {
+    const media = installMatchMediaMock({ [REDUCED_MOTION_QUERY]: false })
+    preblurMocks.cache.set('QUFB', 'data:image/jpeg;base64,OLD')
+    const { container, unmount } = render(<MainBackground baseColor="#121212" />)
+
+    act(() => {
+      useCoverStore.setState({ cover: 'QkJC' })
+    })
+    await act(async () => {
+      preblurMocks.resolvers.get('QkJC')!('data:image/jpeg;base64,NEW')
+    })
+    expect(container.querySelectorAll('[data-background-art]')).toHaveLength(2)
+
+    act(() => {
+      media.setMatches(REDUCED_MOTION_QUERY, true)
+    })
+    const layers = container.querySelectorAll('[data-background-art]')
+    expect(layers).toHaveLength(1)
+    expect((layers[0] as HTMLElement).style.backgroundImage).toContain('NEW')
+    unmount()
   })
 })

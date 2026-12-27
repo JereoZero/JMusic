@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { colord } from 'colord'
 import { useCoverStore } from '../stores/coverStore'
 import { DEFAULT_PLAYER_BAR_SURFACE } from './playerBarSurfaceDefaults'
+import { subscribeReducedMotionChange } from '../utils/accessibilityPreferences'
 import {
   cancelFrame,
   easeInOutCubic,
@@ -27,6 +28,7 @@ let rafId: number | null = null
 let startTime = 0
 let fromHex = ''
 let toHex = ''
+let stopReducedMotionWatch: (() => void) | null = null
 
 const listeners = new Set<() => void>()
 let boundToCoverStore = false
@@ -40,6 +42,8 @@ function cancelActiveFrame(): void {
     cancelFrame(rafId)
     rafId = null
   }
+  stopReducedMotionWatch?.()
+  stopReducedMotionWatch = null
 }
 
 /** 从 coverStore 解析当前底栏同源目标色：与旧 usePlayerBarSurface 解析口径一致 */
@@ -102,6 +106,11 @@ function updateTarget(
   toHex = next
   startTime = performance.now()
   cancelActiveFrame()
+  // 运行中系统开启「减少动态效果」：立即中止过渡并通知订阅者落到最终色
+  stopReducedMotionWatch = subscribeReducedMotionChange((reduced) => {
+    if (!reduced || !toHex) return
+    jumpTo(toHex)
+  })
 
   const tick = () => {
     const t = Math.min(1, Math.max(0, (performance.now() - startTime) / duration))
