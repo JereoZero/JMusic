@@ -356,7 +356,7 @@ export default function PlaylistsView() {
             )}
           />
           {dragState && (
-            <div className="playlist-drag-hint pointer-events-none absolute left-1/2 top-4 z-30 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/15 bg-[var(--scrim)] px-3 py-1.5 text-[12px] font-medium text-white shadow-[0_10px_30px_-12px_rgba(0,0,0,0,9)] backdrop-blur-md">
+            <div className="playlist-drag-hint pointer-events-none absolute left-1/2 top-4 z-30 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/15 bg-[var(--scrim)] px-3 py-1.5 text-[12px] font-medium text-white backdrop-blur-md">
               <GripVertical size={13} className="text-zinc-300" />
               拖动调整位置
             </div>
