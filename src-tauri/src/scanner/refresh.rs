@@ -59,6 +59,22 @@ pub async fn refresh_song_metadata(
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| music_folder.clone());
 
+    // 与 scan_and_persist 对齐：旧版本/标准版留下的「不支持」占位若当前构建
+    // 已支持该扩展名（Pro 的 wma/wv/tta），单曲刷新也要解除占位并解除历史隐藏。
+    let legacy_supported_placeholders: HashSet<String> = db
+        .get_unsupported_placeholder_paths()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|path| {
+            Path::new(path)
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(is_library_audio_extension)
+        })
+        .collect();
+
+    let legacy_placeholders_for_scan = legacy_supported_placeholders.clone();
     let pool_paths = valid_paths.clone();
     let (songs, metadata_errors, missing, aborted) = tokio::task::spawn_blocking(move || {
         let missing = AtomicUsize::new(0);
@@ -145,6 +161,14 @@ pub async fn refresh_song_metadata(
             }
             songs.push(song);
         }
+        // 新识别为受支持格式的历史占位即使后续读取标签仍失败，也允许覆盖旧占位字段。
+        if !legacy_placeholders_for_scan.is_empty() {
+            for song in &mut songs {
+                if song.is_placeholder && legacy_placeholders_for_scan.contains(&song.path) {
+                    song.is_placeholder = false;
+                }
+            }
+        }
         let aborted = aborted_by_timeout.load(Ordering::Relaxed)
             || crate::scanner::is_cancelled()
             || started.elapsed() > timeout;
@@ -188,15 +212,32 @@ pub async fn refresh_song_metadata(
 
     let mut saved = 0usize;
     let mut save_failed = 0usize;
+    let mut upsert_ok = false;
     if !songs.is_empty() {
         match db.upsert_songs(&songs).await {
             Ok((success, errors)) => {
                 saved = success;
                 save_failed = errors;
+                upsert_ok = true;
             }
             Err(e) => {
                 save_failed = songs.len();
                 error!("Failed to save refreshed songs: {}", e);
+            }
+        }
+    }
+    if upsert_ok && !legacy_supported_placeholders.is_empty() {
+        let promoted_paths: Vec<String> = songs
+            .iter()
+            .filter(|song| legacy_supported_placeholders.contains(&song.path))
+            .map(|song| song.path.clone())
+            .collect();
+        if !promoted_paths.is_empty() {
+            if let Err(e) = db.unhide_songs_batch(promoted_paths).await {
+                warn!(
+                    "Failed to unhide refreshed legacy placeholder paths now supported: {}",
+                    e
+                );
             }
         }
     }

@@ -765,4 +765,88 @@ mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn legacy_unsupported_placeholder_is_promoted_on_refresh_when_format_becomes_supported() {
+        use crate::constants::{UNSUPPORTED_PLACEHOLDER_ALBUM, UNSUPPORTED_PLACEHOLDER_ARTIST};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("music");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("sample.wma");
+        std::fs::write(&file, b"fake wma audio").unwrap();
+        let meta = std::fs::metadata(&file).unwrap();
+        let mtime = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let size = meta.len() as i64;
+        let path_str = file.to_string_lossy().to_string();
+
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        db.set_setting("music_folder", root.to_str().unwrap())
+            .await
+            .unwrap();
+        db.upsert_songs(&[crate::database::Song {
+            id: "legacy-wma-refresh".into(),
+            title: "sample [WMA格式]".into(),
+            artist: UNSUPPORTED_PLACEHOLDER_ARTIST.into(),
+            album: UNSUPPORTED_PLACEHOLDER_ALBUM.into(),
+            album_artist: None,
+            duration: 0.0,
+            path: path_str.clone(),
+            cover: None,
+            created_at: chrono::Utc::now(),
+            file_mtime: Some(mtime),
+            file_size: Some(size),
+            track_number: None,
+            is_placeholder: true,
+        }])
+        .await
+        .unwrap();
+        db.hide_song(&path_str, true).await.unwrap();
+
+        let summary = refresh_song_metadata(&db, std::slice::from_ref(&path_str))
+            .await
+            .unwrap();
+        let songs = db.get_songs().await.unwrap();
+        let hidden = db.get_hidden_paths().await.unwrap();
+        assert_eq!(summary.requested, 1);
+        assert_eq!(songs.len(), 1);
+
+        if cfg!(feature = "pro-formats") {
+            assert_eq!(summary.refreshed, 1, "Pro 单曲刷新应重扫旧 WMA 占位");
+            assert!(
+                !songs[0].title.contains("WMA格式"),
+                "旧占位标题应被替换: {}",
+                songs[0].title
+            );
+            assert_ne!(songs[0].artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+            assert_ne!(songs[0].album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+            assert!(
+                hidden.is_empty(),
+                "Pro 单曲刷新后应解除旧占位的自动隐藏: {hidden:?}"
+            );
+            assert!(db
+                .get_unsupported_placeholder_paths()
+                .await
+                .unwrap()
+                .is_empty());
+        } else {
+            assert_eq!(summary.refreshed, 1);
+            assert_eq!(songs[0].artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+            assert_eq!(songs[0].album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+            assert!(
+                hidden.contains(&path_str),
+                "标准版应继续隐藏 WMA 占位: {hidden:?}"
+            );
+            assert_eq!(
+                db.get_unsupported_placeholder_paths().await.unwrap(),
+                vec![path_str]
+            );
+        }
+    }
 }
