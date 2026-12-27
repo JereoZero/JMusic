@@ -111,14 +111,14 @@ describe('LyricsView 歌词面板颜色渲染隔离', () => {
         })
       })
 
-      // 过渡开始后外层背景出现中间插值色；此时面板只允许因目标色改变渲染 1 次，
-      // 不允许跟着 25fps 的平滑插值反复 render。
+      // 过渡开始后外层背景出现中间插值色；歌词面板 props 保持稳定、颜色改由根节点 CSS 变量承接，
+      // 因此既不跟随 25fps 平滑插值，也不因目标色切换而重复 render。
       await waitFor(() => {
         const nextBg = (document.querySelector('[data-lyrics-background="solid"]') as HTMLElement)
           .style.backgroundColor
         expect(nextBg).not.toBe(initialBg)
       })
-      expect(paneRenderState.count).toBe(initialPaneRenders + 1)
+      expect(paneRenderState.count).toBe(initialPaneRenders)
     } finally {
       act(() => {
         useBackgroundStore.setState({ mode: prevBackgroundMode })

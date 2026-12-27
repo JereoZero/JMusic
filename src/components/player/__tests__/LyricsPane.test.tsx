@@ -409,3 +409,42 @@ describe('LyricsPane 四套沉浸布局翻译行窄窗/超长文本策略（S3-0
     ).toBe(true)
   })
 })
+
+describe('LyricsPane 逐帧颜色 CSS 变量通道（S2-15）', () => {
+  it('经典沉浸当前句胶囊和面板使用 CSS 变量，props 颜色只作回退', () => {
+    render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane {...baseProps({ variant: 'classic', lineIndex: 0, focusLineIndex: 0 })} />
+    )
+    const capsule = document.querySelector('.lg-lyric-capsule') as HTMLElement
+    expect(capsule).not.toBeNull()
+    expect(capsule.style.backgroundColor).toContain('var(--lyrics-accent-16')
+    expect(capsule.style.boxShadow).toContain('var(--lyrics-accent-glow')
+    expect(capsule.style.textShadow).toContain('var(--lyrics-accent-glow')
+
+    const panel = document.querySelector('.lyrics-immersive-panel') as HTMLElement
+    expect(panel).not.toBeNull()
+    expect(panel.style.backgroundImage).toContain('var(--lyrics-accent-10')
+    expect(panel.style.boxShadow).toContain('var(--lyrics-accent-glow')
+  })
+
+  it('平面特效面板与小节线使用 CSS 变量', () => {
+    render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'flat-fx',
+          lineIndex: 0,
+          focusLineIndex: 0,
+          style2Viewport: { width: 1200, height: 720 },
+        })}
+      />
+    )
+    const panel = document.querySelector('.lyrics-liquid-fx') as HTMLElement
+    expect(panel).not.toBeNull()
+    expect(panel.style.backgroundColor).toContain('var(--lyrics-panel-18')
+    expect(panel.style.backgroundImage).toContain('var(--lyrics-accent-09')
+    expect(panel.style.borderColor).toContain('var(--lyrics-accent-24')
+    expect(panel.style.boxShadow).toContain('var(--lyrics-accent-glow')
+  })
+})

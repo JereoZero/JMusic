@@ -150,26 +150,6 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   // 在通用护栏之上再压一档强调色与色板饱和度，只保留专辑色相和深浅层次。
   const isFxScene = immersiveStyle === 'flat-fx'
 
-  // 歌词面板（LyricsPane，含全部歌词行）改用解析完成的目标色，不跟随逐帧平滑值重渲染；
-  // 整屏背景与沉浸遮罩仍由 bgColor 做约 1s 平滑过渡。这样 25fps 的颜色插值只更新轻量外层，
-  // 不会再带着整棵歌词列表反复 render（S2-15）。
-  const settledColor = colorTarget ?? '#181818'
-  let settledAccent = primaryColor
-  try {
-    const settledBase = colord(settledColor)
-    if (settledBase.isValid() && settledBase.toHsl().s >= 6) {
-      settledAccent = settledBase.lighten(0.28).saturate(0.22).toHex()
-    }
-  } catch {
-    settledAccent = primaryColor
-  }
-  settledAccent = calmLyricsAccent(settledAccent, isFxScene ? 0.36 : 0.6)
-  const settledAccentGlow = colord(settledAccent).alpha(0.3).toRgbString()
-  const settledAccentText = calmLyricsAccent(
-    colord(settledAccent).lighten(0.34).saturate(0.06).toHex(),
-    0.5
-  )
-
   // 沉浸模式的强调色从专辑主色提亮得到（无封面 / 灰阶封面时回退主题色），
   // 让线条、光晕、当前歌词高亮都和当前专辑封面联动。
   let immersiveAccent = primaryColor
@@ -209,21 +189,16 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       ),
     [bgColor, immersiveAccent, isFxScene]
   )
-  const settledFlatPalette = useMemo(
-    () =>
-      buildFlatLyricsPalette(
-        settledColor,
-        settledAccent,
-        isFxScene ? { maxSaturation: 0.34 } : undefined
-      ),
-    [settledColor, settledAccent, isFxScene]
-  )
   // 液态玻璃棱彩色散副色：从专辑强调色旋转色相派生，保证和封面同源又不跑偏
   const immersiveAccent2 = calmLyricsSecondaryAccent(
     colord(immersiveAccent).rotate(58).lighten(0.1).toHex()
   )
   const immersiveAccent3 = calmLyricsSecondaryAccent(
     colord(immersiveAccent).rotate(-68).lighten(0.16).toHex()
+  )
+  const immersiveAccentText = calmLyricsAccent(
+    colord(immersiveAccent).lighten(0.34).saturate(0.06).toHex(),
+    0.5
   )
   // 播放主按钮在专辑色基础上再提亮一档，避免深色专辑下按钮发暗
   const immersivePlayBg = ensureReadableAccent(
@@ -238,7 +213,44 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     '--lyrics-accent-3': immersiveAccent3,
     '--lyrics-accent-soft': immersiveAccentSoft,
     '--lyrics-accent-glow': immersiveAccentGlow,
+    '--lyrics-accent-text': immersiveAccentText,
+    '--lyrics-accent-06': colord(immersiveAccent).alpha(0.06).toRgbString(),
+    '--lyrics-accent-09': colord(immersiveAccent).alpha(0.09).toRgbString(),
+    '--lyrics-accent-10': colord(immersiveAccent).alpha(0.1).toRgbString(),
+    '--lyrics-accent-16': colord(immersiveAccent).alpha(0.16).toRgbString(),
+    '--lyrics-accent-24': colord(immersiveAccent).alpha(0.24).toRgbString(),
+    '--lyrics-panel': flatPalette.panel,
+    '--lyrics-panel-18': colord(flatPalette.panel).alpha(0.18).toRgbString(),
   } as React.CSSProperties
+
+  // LyricsPane 通过根节点 CSS 变量承接逐帧颜色，自身 props 在颜色过渡期间保持稳定；
+  // 这里的回退值仅用于变量缺失时兜底，不随平滑取色逐帧变化，避免 memo 失效。
+  const paneFallback = useMemo(() => {
+    const fallbackBase = '#181818'
+    let fallbackAccent = primaryColor
+    try {
+      const parsed = colord(fallbackBase)
+      if (parsed.isValid() && parsed.toHsl().s >= 6) {
+        fallbackAccent = parsed.lighten(0.28).saturate(0.22).toHex()
+      }
+    } catch {
+      fallbackAccent = primaryColor
+    }
+    fallbackAccent = calmLyricsAccent(fallbackAccent, isFxScene ? 0.36 : 0.6)
+    return {
+      flatPalette: buildFlatLyricsPalette(
+        fallbackBase,
+        fallbackAccent,
+        isFxScene ? { maxSaturation: 0.34 } : undefined
+      ),
+      immersiveAccent: fallbackAccent,
+      immersiveAccentGlow: colord(fallbackAccent).alpha(0.3).toRgbString(),
+      immersiveAccentText: calmLyricsAccent(
+        colord(fallbackAccent).lighten(0.34).saturate(0.06).toHex(),
+        0.5
+      ),
+    }
+  }, [isFxScene, primaryColor])
 
   // 歌词页封面是 280×280，coverStore 里的 200px 图会被放大而发糊：
   // 单独取 512px 高清档，拿到前先用 200px 顶上（避免空白闪烁）
@@ -499,10 +511,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       isPlaying={isPlaying}
       lyricFontSize={lyricFontSize}
       style2Viewport={scroll.style2Viewport}
-      flatPalette={settledFlatPalette}
-      immersiveAccent={settledAccent}
-      immersiveAccentGlow={settledAccentGlow}
-      immersiveAccentText={settledAccentText}
+      flatPalette={paneFallback.flatPalette}
+      immersiveAccent={paneFallback.immersiveAccent}
+      immersiveAccentGlow={paneFallback.immersiveAccentGlow}
+      immersiveAccentText={paneFallback.immersiveAccentText}
       primaryColor={displayPrimaryColor}
       onContextMenu={handleLyricsContextMenu}
       onWheel={scroll.handleWheel}
@@ -669,6 +681,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       artist={meta.artist}
       artistNames={meta.artistNames}
       primaryColor={displayPrimaryColor}
+      styleVars={immersiveVars}
       lyricsPane={renderLyricsPane('normal')}
       fontSizeControls={renderFontSizeControls('normal')}
       fontMenuPortal={fontMenuPortal}

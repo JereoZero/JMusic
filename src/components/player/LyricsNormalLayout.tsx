@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react'
+import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { Maximize2 } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { cn } from '../../utils/cn'
@@ -32,6 +32,7 @@ interface LyricsNormalLayoutProps {
   artist: string
   artistNames: string[]
   primaryColor: string
+  styleVars?: CSSProperties
   lyricsPane: ReactNode
   fontSizeControls: ReactNode
   fontMenuPortal: ReactNode
@@ -58,6 +59,7 @@ export default function LyricsNormalLayout({
   artist,
   artistNames,
   primaryColor,
+  styleVars,
   lyricsPane,
   fontSizeControls,
   fontMenuPortal,
@@ -70,6 +72,7 @@ export default function LyricsNormalLayout({
       data-context-hint
       onContextMenu={onContextMenu}
       data-no-drag={undefined}
+      style={styleVars}
     >
       {/* 背景色已由 useSmoothedColor 平滑插值，避免再叠加 CSS transition 造成滞后；
           渐变 / 封面模糊档位下让整屏背景穿透，仅叠一层轻量专辑色保证可读性 */}

@@ -84,6 +84,17 @@ function LyricsPane({
   const winStyle = variant === 'windows' || fxStyle || wildStyle
   // 样式 2/3/4 的 hero 行跟随浏览焦点行；样式 1 / 主界面仍绑定播放行
   const heroIndex = winStyle ? focusLineIndex : lineIndex
+  // 逐帧颜色由 LyricsView 根节点的 CSS 变量驱动，让本组件的 props 在颜色过渡期间保持稳定，
+  // memo 才能真正阻断整棵歌词行列表重渲染；props 里的颜色仅作为变量缺失时的回退值。
+  const accent = `var(--lyrics-accent, ${immersiveAccent})`
+  const accentGlow = `var(--lyrics-accent-glow, ${immersiveAccentGlow})`
+  const accentText = `var(--lyrics-accent-text, ${immersiveAccentText})`
+  const accent06 = `var(--lyrics-accent-06, ${colord(immersiveAccent).alpha(0.06).toRgbString()})`
+  const accent09 = `var(--lyrics-accent-09, ${colord(immersiveAccent).alpha(0.09).toRgbString()})`
+  const accent10 = `var(--lyrics-accent-10, ${colord(immersiveAccent).alpha(0.1).toRgbString()})`
+  const accent16 = `var(--lyrics-accent-16, ${colord(immersiveAccent).alpha(0.16).toRgbString()})`
+  const accent24 = `var(--lyrics-accent-24, ${colord(immersiveAccent).alpha(0.24).toRgbString()})`
+  const panel18 = `var(--lyrics-panel-18, ${colord(flatPalette.panel).alpha(0.18).toRgbString()})`
   return (
     <div
       className={cn(
@@ -102,18 +113,18 @@ function LyricsPane({
         winStyle
           ? fxStyle
             ? {
-                backgroundColor: colord(flatPalette.panel).alpha(0.18).toRgbString(),
-                backgroundImage: `radial-gradient(110% 100% at 0% 0%, ${colord(immersiveAccent).alpha(0.09).toRgbString()} 0%, transparent 52%), linear-gradient(180deg, rgba(255,255,255,0.065) 0%, rgba(255,255,255,0.024) 100%)`,
-                borderColor: colord(immersiveAccent).alpha(0.24).toRgbString(),
-                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.62), inset 0 -1px 0 rgba(255,255,255,0.08), 0 28px 64px -30px rgba(0,0,0,0.5), 0 0 56px -40px ${immersiveAccentGlow}`,
+                backgroundColor: panel18,
+                backgroundImage: `radial-gradient(110% 100% at 0% 0%, ${accent09} 0%, transparent 52%), linear-gradient(180deg, rgba(255,255,255,0.065) 0%, rgba(255,255,255,0.024) 100%)`,
+                borderColor: accent24,
+                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.62), inset 0 -1px 0 rgba(255,255,255,0.08), 0 28px 64px -30px rgba(0,0,0,0.5), 0 0 56px -40px ${accentGlow}`,
               }
             : undefined
           : immersive
             ? {
                 backgroundColor: 'rgba(255,255,255,0.035)',
-                backgroundImage: `radial-gradient(90% 70% at 92% 0%, ${colord(immersiveAccent).alpha(0.1).toRgbString()} 0%, transparent 56%), radial-gradient(70% 65% at 0% 100%, ${colord(immersiveAccent).alpha(0.06).toRgbString()} 0%, transparent 52%), linear-gradient(180deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.026) 100%)`,
+                backgroundImage: `radial-gradient(90% 70% at 92% 0%, ${accent10} 0%, transparent 56%), radial-gradient(70% 65% at 0% 100%, ${accent06} 0%, transparent 52%), linear-gradient(180deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.026) 100%)`,
                 borderColor: 'rgba(255,255,255,0.16)',
-                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.08), 0 30px 72px -32px rgba(0,0,0,0.52), 0 0 84px -56px ${immersiveAccentGlow}`,
+                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.08), 0 30px 72px -32px rgba(0,0,0,0.52), 0 0 84px -56px ${accentGlow}`,
               }
             : undefined
       }
@@ -154,15 +165,15 @@ function LyricsPane({
             aria-hidden="true"
             className="pointer-events-none absolute left-0 top-10 bottom-10 w-px"
             style={{
-              background: `linear-gradient(to bottom, transparent, ${immersiveAccent}, transparent)`,
+              background: `linear-gradient(to bottom, transparent, ${accent}, transparent)`,
             }}
           />
           <div
             aria-hidden="true"
             className="pointer-events-none absolute left-0 top-14 h-28 w-[2px]"
             style={{
-              background: `linear-gradient(to bottom, transparent, ${immersiveAccent}, transparent)`,
-              boxShadow: `0 0 20px ${immersiveAccentGlow}`,
+              background: `linear-gradient(to bottom, transparent, ${accent}, transparent)`,
+              boxShadow: `0 0 20px ${accentGlow}`,
             }}
           />
         </>
@@ -289,7 +300,7 @@ function LyricsPane({
                             aria-hidden="true"
                             className="lg-current-halo"
                             style={{
-                              background: `radial-gradient(ellipse at center, ${immersiveAccentGlow}, transparent 72%)`,
+                              background: `radial-gradient(ellipse at center, ${accentGlow}, transparent 72%)`,
                             }}
                           />
                           <span className="lg-hero-label relative mb-3 inline-flex items-center gap-2.5 rounded-full px-3 py-1.5 text-[10px] font-black tracking-[0.24em] text-white/75">
@@ -297,11 +308,11 @@ function LyricsPane({
                               aria-hidden="true"
                               className="h-2 w-2 flex-shrink-0 rounded-full border border-white/50"
                               style={{
-                                backgroundColor: immersiveAccent,
-                                boxShadow: `0 0 12px ${immersiveAccentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
+                                backgroundColor: accent,
+                                boxShadow: `0 0 12px ${accentGlow}, inset 0 1px 1px rgba(255,255,255,0.8)`,
                               }}
                             />
-                            <span style={{ color: immersiveAccentText }}>NOW SINGING</span>
+                            <span style={{ color: accentText }}>NOW SINGING</span>
                             <span aria-hidden="true" className="text-white/30">
                               /
                             </span>
@@ -352,8 +363,8 @@ function LyricsPane({
                             <span
                               className="lg-underline-seg w-14 flex-shrink-0"
                               style={{
-                                backgroundColor: immersiveAccent,
-                                boxShadow: `0 0 14px ${immersiveAccentGlow}`,
+                                backgroundColor: accent,
+                                boxShadow: `0 0 14px ${accentGlow}`,
                               }}
                             />
                             <span className="lg-underline-seg w-4 flex-shrink-0" />
@@ -585,11 +596,11 @@ function LyricsPane({
                       style={
                         immersive && isCurrent
                           ? {
-                              backgroundColor: colord(immersiveAccent).alpha(0.16).toRgbString(),
+                              backgroundColor: accent16,
                               backgroundImage: `radial-gradient(120% 150% at 8% 0%, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0.06) 34%, transparent 58%), linear-gradient(135deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.055) 42%, rgba(255,255,255,0.1) 100%)`,
                               borderColor: 'rgba(255,255,255,0.34)',
-                              boxShadow: `0 24px 54px -28px rgba(0,0,0,0.72), 0 0 50px -14px ${immersiveAccentGlow}, inset 0 1.5px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.14)`,
-                              textShadow: `0 2px 20px rgba(0,0,0,0.3), 0 0 30px ${immersiveAccentGlow}`,
+                              boxShadow: `0 24px 54px -28px rgba(0,0,0,0.72), 0 0 50px -14px ${accentGlow}, inset 0 1.5px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.14)`,
+                              textShadow: `0 2px 20px rgba(0,0,0,0.3), 0 0 30px ${accentGlow}`,
                             }
                           : undefined
                       }
@@ -663,7 +674,7 @@ function LyricsPane({
                 immersive ? (winStyle ? '' : 'right-8 bottom-28') : 'right-28 bottom-6'
               )}
               style={{
-                backgroundColor: immersive ? immersiveAccent : primaryColor,
+                backgroundColor: immersive ? accent : primaryColor,
                 color: getOnPrimary(immersive ? immersiveAccent : primaryColor),
               }}
             >
