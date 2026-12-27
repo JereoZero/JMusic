@@ -73,13 +73,42 @@ describe.each([
     ])
 
     for (const skip of Array.from(transport.querySelectorAll('.lyrics-apple-skip'))) {
-      expect(skip.querySelectorAll('path')).toHaveLength(2)
+      const layers = Array.from(skip.querySelectorAll('.lyrics-apple-skip-layer'))
+      expect(layers).toHaveLength(2)
+      for (const layer of layers) {
+        expect(layer.querySelectorAll('path')).toHaveLength(2)
+      }
     }
 
     fireEvent.click(screen.getByRole('button', { name: '随机播放' }))
     expect(onToggleShuffle).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
     expect(onToggleLike).toHaveBeenCalledTimes(1)
+  })
+
+  it('上一首 / 下一首点击触发对应方向滚动动画标记并调用回调', () => {
+    const onPrev = vi.fn()
+    const onNext = vi.fn()
+    render(
+      <Component
+        {...createProps({
+          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          onPrev,
+          onNext,
+        })}
+      />
+    )
+    const root = document.querySelector('.lyrics-apple-root') as HTMLElement
+
+    fireEvent.click(screen.getByRole('button', { name: '上一首' }))
+    expect(onPrev).toHaveBeenCalledTimes(1)
+    expect(root).toHaveAttribute('data-skip-direction', 'prev')
+    expect(root).toHaveAttribute('data-skip-flash', 'a')
+
+    fireEvent.click(screen.getByRole('button', { name: '下一首' }))
+    expect(onNext).toHaveBeenCalledTimes(1)
+    expect(root).toHaveAttribute('data-skip-direction', 'next')
+    expect(root).toHaveAttribute('data-skip-flash', 'b')
   })
 
   it('点击播放键与封面都会触发回调并交替驱动弹动标记，播放图标使用形变字形而非旧 SVG', () => {

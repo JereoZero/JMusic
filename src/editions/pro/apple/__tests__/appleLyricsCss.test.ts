@@ -58,5 +58,12 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     const css = await readProjectFile('src/styles/lyrics/apple-css.css')
     expect(css).toContain('.lyrics-apple-transport-aux')
     expect(css).toContain('.lyrics-apple-skip-icon')
+    // 下一首向右滚、上一首向左滚，a/b 交替强制重播
+    expect(css).toContain('@keyframes lyrics-apple-skip-next-out-a')
+    expect(css).toContain('@keyframes lyrics-apple-skip-next-in-a')
+    expect(css).toContain('@keyframes lyrics-apple-skip-prev-out-a')
+    expect(css).toContain('@keyframes lyrics-apple-skip-prev-in-a')
+    expect(css).toContain("data-skip-direction='next'")
+    expect(css).toContain("data-skip-direction='prev'")
   })
 })

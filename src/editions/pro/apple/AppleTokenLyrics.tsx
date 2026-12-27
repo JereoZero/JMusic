@@ -15,6 +15,7 @@ import LyricsCoverArt from '../../../components/player/lyrics/LyricsCoverArt'
 import Tooltip from '../../../components/Tooltip'
 import AppleSkipIcon from './AppleSkipIcon'
 import { useApplePlayBounce } from './applePlayBounce'
+import { useAppleSkipRoll } from './appleSkipRoll'
 import { usePlayerStore } from '../../../stores/playerStore'
 import { cn } from '../../../utils/cn'
 import type { LyricsAppleImmersiveProps } from '../../lyricsAppleTypes'
@@ -89,6 +90,7 @@ export default function AppleTokenLyrics({
   const [isBrowsing, setIsBrowsing] = useState(false)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const [playFlash, triggerPlayBounce] = useApplePlayBounce()
+  const [skipFlash, triggerSkipRoll] = useAppleSkipRoll()
 
   const activeIndex =
     localFocusIndex !== null && localFocusIndex >= 0 && localFocusIndex < lyricLines.length
@@ -518,6 +520,8 @@ export default function AppleTokenLyrics({
       data-apple-lyrics="token"
       data-lyrics-playing={isPlaying ? 'true' : 'false'}
       data-play-flash={playFlash ?? undefined}
+      data-skip-flash={skipFlash?.id}
+      data-skip-direction={skipFlash?.direction}
       data-drag-region
       data-context-hint
       onContextMenu={handleContextMenu}
@@ -648,10 +652,20 @@ export default function AppleTokenLyrics({
                   type="button"
                   data-no-drag
                   aria-label="上一首"
-                  onClick={onPrev}
+                  onClick={() => {
+                    triggerSkipRoll('prev')
+                    onPrev()
+                  }}
                   className="lyrics-apple-skip dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]"
                 >
-                  <AppleSkipIcon direction="prev" />
+                  <span className="lyrics-apple-skip-glyph" aria-hidden="true">
+                    <span className="lyrics-apple-skip-layer lyrics-apple-skip-layer-current">
+                      <AppleSkipIcon direction="prev" />
+                    </span>
+                    <span className="lyrics-apple-skip-layer lyrics-apple-skip-layer-next">
+                      <AppleSkipIcon direction="prev" />
+                    </span>
+                  </span>
                 </button>
               </Tooltip>
               <Tooltip label={isPlaying ? '暂停' : '播放'} side="top">
@@ -671,10 +685,20 @@ export default function AppleTokenLyrics({
                   type="button"
                   data-no-drag
                   aria-label="下一首"
-                  onClick={onNext}
+                  onClick={() => {
+                    triggerSkipRoll('next')
+                    onNext()
+                  }}
                   className="lyrics-apple-skip dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]"
                 >
-                  <AppleSkipIcon direction="next" />
+                  <span className="lyrics-apple-skip-glyph" aria-hidden="true">
+                    <span className="lyrics-apple-skip-layer lyrics-apple-skip-layer-current">
+                      <AppleSkipIcon direction="next" />
+                    </span>
+                    <span className="lyrics-apple-skip-layer lyrics-apple-skip-layer-next">
+                      <AppleSkipIcon direction="next" />
+                    </span>
+                  </span>
                 </button>
               </Tooltip>
               <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'} side="top">
