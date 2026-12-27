@@ -31,6 +31,13 @@ import {
   resetPlayerQueueSupport,
   syncGaplessAfterQueueChange,
 } from './playerQueueSupport'
+import {
+  bindSystemMediaStore,
+  initMediaSession as initSystemMediaSession,
+  resetSystemMediaState,
+  syncSystemMediaState,
+  updateMediaSession as updateSystemMediaSession,
+} from './playerSystemMedia'
 
 // S5-19：队列来源 / Gapless / 恢复库协同辅助抽离，保留同名 re-export 兼容既有调用方
 export {
@@ -44,6 +51,14 @@ export {
   loadQueueSongsForSource,
   trackInitialLibraryLoad,
 } from './playerQueueSupport'
+
+// S5-18：系统媒体叶子模块抽离，保留同名 re-export 兼容既有调用方
+export {
+  setSystemMediaArtwork,
+  syncSystemMediaState,
+  initMediaSession,
+  updateMediaSession,
+} from './playerSystemMedia'
 
 const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
   useOperationLogStore.getState().log(action, detail, error, meta)
@@ -158,56 +173,6 @@ function songFromExternalPath(path: string): Song {
   }
 }
 
-// 当前歌曲的系统「正在播放」封面（base64）。由 coverStore 加载完成后写入，
-// 只在路径与当前曲一致时随元信息一起发送，避免切歌瞬间沿用上一首封面。
-let systemMediaArtworkPath: string | null = null
-let systemMediaArtworkCover: string | null = null
-
-export function setSystemMediaArtwork(path: string | null, cover: string | null): void {
-  // 迟到的旧歌封面请求不能覆盖当前曲封面（快速切歌时 coverStore 仍可能有旧回调）
-  const currentPath = usePlayerStore.getState().currentSong?.path ?? null
-  if (path !== null && path !== currentPath) return
-  if (systemMediaArtworkPath === path && systemMediaArtworkCover === cover) return
-  systemMediaArtworkPath = path
-  systemMediaArtworkCover = cover
-  syncSystemMediaState()
-}
-
-/** 把当前播放状态同步给系统「正在播放」/ 锁屏控制中心（失败静默，不影响播放） */
-function syncSystemMediaState() {
-  const update = api.updateMediaControls
-  const syncMenuTitle = api.setNowPlayingTitle
-  const state = usePlayerStore.getState()
-  const song = state.currentSong
-  if (typeof syncMenuTitle === 'function') {
-    void Promise.resolve(syncMenuTitle(song?.title ?? '')).catch(() => {})
-  }
-  if (typeof update !== 'function') return
-  if (!song) {
-    const clear = api.clearMediaControls
-    if (typeof clear === 'function') {
-      void Promise.resolve(clear()).catch(() => {})
-    }
-    return
-  }
-  const duration = state.duration > 0 ? state.duration : song.duration > 0 ? song.duration : null
-  const artwork =
-    systemMediaArtworkPath === song.path && systemMediaArtworkCover
-      ? systemMediaArtworkCover
-      : undefined
-  void Promise.resolve(
-    update({
-      title: song.title,
-      artist: song.artist || '',
-      album: song.album || '',
-      duration,
-      position: state.currentTime,
-      is_playing: state.isPlaying,
-      artwork_base64: artwork,
-    })
-  ).catch(() => {})
-}
-
 function resetModuleState() {
   eventUnlistenPromises.forEach((p) => {
     p.then((fn) => fn()).catch(() => {})
@@ -222,8 +187,7 @@ function resetModuleState() {
   libraryLoadPromise = null
   externalSongPaths.clear()
   resetPlayerQueueSupport()
-  systemMediaArtworkPath = null
-  systemMediaArtworkCover = null
+  resetSystemMediaState()
   debouncedSetVolume.cancel()
 }
 
@@ -727,54 +691,11 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   initMediaSession: () => {
-    if (!('mediaSession' in navigator) || !navigator.mediaSession) return
-
-    navigator.mediaSession.setActionHandler('play', () => {
-      get().togglePlay()
-    })
-
-    navigator.mediaSession.setActionHandler('pause', () => {
-      get().pause()
-    })
-
-    navigator.mediaSession.setActionHandler('previoustrack', () => {
-      get().playPrev()
-    })
-
-    navigator.mediaSession.setActionHandler('nexttrack', () => {
-      get().playNext()
-    })
-
-    navigator.mediaSession.setActionHandler('seekto', (details: { seekTime?: number }) => {
-      if (details.seekTime !== undefined) {
-        get().seek(details.seekTime)
-      }
-    })
+    initSystemMediaSession()
   },
 
   updateMediaSession: (song: Song) => {
-    if (!('mediaSession' in navigator) || !navigator.mediaSession) return
-    if (typeof MediaMetadata === 'undefined') return
-
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: song.title,
-        artist: song.artist,
-        album: song.album,
-      })
-
-      // duration 未知（0 / 非法值）时跳过 setPositionState：
-      // 规范要求 duration 为正数，传 0 在部分 WebView 会抛 TypeError，
-      // 导致每次切到未知时长歌曲都弹一次错误 toast
-      if (Number.isFinite(song.duration) && song.duration > 0) {
-        navigator.mediaSession.setPositionState?.({
-          duration: song.duration,
-          position: 0,
-        })
-      }
-    } catch (e) {
-      handleError(e, '更新MediaSession')
-    }
+    updateSystemMediaSession(song)
   },
 
   restoreLastSong: async () => {
@@ -1160,6 +1081,16 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     log('播放器已销毁')
   },
 }))
+
+// S5-18：注入系统媒体叶子模块所需的播放器状态读取与动作入口
+bindSystemMediaStore({
+  getState: () => usePlayerStore.getState(),
+  togglePlay: () => usePlayerStore.getState().togglePlay(),
+  pause: () => usePlayerStore.getState().pause(),
+  playPrev: () => usePlayerStore.getState().playPrev(),
+  playNext: () => usePlayerStore.getState().playNext(),
+  seek: (time) => usePlayerStore.getState().seek(time),
+})
 
 // 注册队列编辑变更监听（模块加载一次）：删除 / 重排 / 清空 / 插入 / 洗牌 / 切模式时
 // 撤销后端旧的 gapless 准备并按新队列按需重准备。回调注册表避免静态循环依赖。
