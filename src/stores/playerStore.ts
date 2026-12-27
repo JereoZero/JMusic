@@ -16,15 +16,34 @@ import {
   pickRandomIndex,
 } from '../utils/playQueue'
 import { useLibraryStore } from './libraryStore'
-import { APP_CONFIG } from '../config'
-import { albumKeyOfSong } from '../utils/albums'
-import { songBelongsToArtist } from '../utils/artists'
-import { playHistoryToSong } from '../utils/adapters'
 import { resetPlayHistoryCache } from '../utils/playHistoryCache'
 import { debounce } from 'es-toolkit'
 import { useOperationLogStore, type OperationLogMeta } from './operationLogStore'
 import { handleError } from '../utils/errorHandler'
 import { toast } from 'sonner'
+import {
+  bindPlayerQueueSupport,
+  getSongsForRestore,
+  loadQueueSongsForSource,
+  prepareGaplessNext,
+  primeQueueChangeSignature,
+  resetGaplessPrepare,
+  resetPlayerQueueSupport,
+  syncGaplessAfterQueueChange,
+} from './playerQueueSupport'
+
+// S5-19：队列来源 / Gapless / 恢复库协同辅助抽离，保留同名 re-export 兼容既有调用方
+export {
+  queueChangeSignature,
+  invalidateGaplessBackend,
+  syncGaplessAfterQueueChange,
+  prepareGaplessNext,
+  resetGaplessPrepare,
+  getSongsForRestore,
+  getHiddenSetForQueue,
+  loadQueueSongsForSource,
+  trackInitialLibraryLoad,
+} from './playerQueueSupport'
 
 const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
   useOperationLogStore.getState().log(action, detail, error, meta)
@@ -124,50 +143,6 @@ let libraryLoadPromise: Promise<unknown> | null = null
 
 // 外部文件（文件关联 / 右键打开，不在曲库中）
 const externalSongPaths = new Set<string>()
-// Gapless 前端预解码状态：key 避免重复请求，seq 单调递增（后端按 seq 丢弃过期请求）
-let gaplessPrepareSeq = 0
-let gaplessPreparedKey: string | null = null
-// 队列变更订阅去重签名
-let lastQueueSignature: string | null = null
-
-function resetGaplessPrepare() {
-  gaplessPreparedKey = null
-}
-
-/** 队列内容 / 播放模式的派生签名：路径序列 + 模式，用于去重连续触发的队列变更 */
-function queueChangeSignature(): string {
-  const q = usePlayQueueStore.getState()
-  const mode = usePlayerSettingsStore.getState().settings.playMode
-  return `${q.queue.map((s) => s.path).join('\u0001')}\u0001${mode}`
-}
-
-/**
- * 作废前端 gapless 准备状态并通知后端撤销已 prepare/scheduled 的下一首。
- * seq 单调递增：旧在途请求晚到时后端按 seq 忽略，不会覆盖新准备（衔接 D6 #214）。
- */
-function invalidateGaplessBackend() {
-  gaplessPreparedKey = null
-  const prepare = api.prepareNextSong
-  if (typeof prepare !== 'function') return
-  const seq = ++gaplessPrepareSeq
-  void Promise.resolve(prepare(null, seq)).catch(() => {})
-}
-
-/**
- * 队列编辑 / 模式切换后的统一同步：先撤销后端旧准备；
- * 若仍在播放且新队列有下一首，再按新 next 重新预解码。
- * 签名未变化（无效操作 / 重复触发）时直接返回，避免 IPC 风暴。
- */
-function syncGaplessAfterQueueChange() {
-  const sig = queueChangeSignature()
-  if (sig === lastQueueSignature) return
-  lastQueueSignature = sig
-  invalidateGaplessBackend()
-  const state = usePlayerStore.getState()
-  if (state.gaplessEnabled && state.isPlaying && state.currentSong && backendLoaded) {
-    void prepareGaplessNext()
-  }
-}
 
 function songFromExternalPath(path: string): Song {
   const fileName = path.split(/[\\/]/).pop() || path
@@ -233,144 +208,6 @@ function syncSystemMediaState() {
   ).catch(() => {})
 }
 
-/**
- * 预解码下一首（Gapless）。只在播放中且开关开启时工作；
- * 同一「当前曲 + 下一首 + 模式」只发一次请求，切歌 / 暂停恢复 / seek 后重置。
- */
-async function prepareGaplessNext() {
-  const prepare = api.prepareNextSong
-  if (typeof prepare !== 'function') return
-  const state = usePlayerStore.getState()
-  if (!state.gaplessEnabled || !state.isPlaying || !state.currentSong || !backendLoaded) return
-  if (externalSongPaths.has(state.currentSong.path)) return
-  const queueStore = usePlayQueueStore.getState()
-  const { playMode } = usePlayerSettingsStore.getState().settings
-  const next = queueStore.getNextSong(playMode)
-  const nextPath = next && !externalSongPaths.has(next.path) ? next.path : null
-  if (!nextPath) return
-  const key = `${state.currentSong.path}|${nextPath}|${playMode}`
-  if (key === gaplessPreparedKey) return
-  gaplessPreparedKey = key
-  const seq = ++gaplessPrepareSeq
-  try {
-    await prepare(nextPath, seq)
-  } catch (e) {
-    // 预解码失败不影响正常播放。保留 key，避免临近结尾时每条进度事件都重试；
-    // 切歌 / 暂停恢复 / seek 会重置 key 并重新尝试。
-    log('Gapless 预解码失败', e instanceof Error ? e.message : String(e))
-  }
-}
-
-/**
- * 登记 App 启动时的整库加载 Promise（fetchSongs/liked/hidden 的 Promise.all）。
- * 仅由 App 调用；restoreLastSong 会复用同一请求而不是重复调用 api.getSongs()。
- */
-export function trackInitialLibraryLoad<T>(promise: Promise<T>): Promise<T> {
-  libraryLoadPromise = promise
-  return promise
-}
-
-/**
- * 为 restoreLastSong 获取整库歌曲数据，优先复用 libraryStore 以避免重复 api.getSongs()：
- * - 已有数据 → 直接复用，零请求；
- * - 数据为空但有 App 登记的整库加载 Promise → await 同一请求后再读，既不会把
- *   「首次加载尚未完成」误判成「曲库为空」，也不会额外发请求；
- * - 无在途加载（单测/异常路径）或整库加载失败 → 直连 api.getSongs() 兜底，保证数据可用。
- */
-async function getSongsForRestore(): Promise<Song[]> {
-  const cached = useLibraryStore.getState().songs
-  if (cached.length > 0) return cached
-  if (libraryLoadPromise) {
-    try {
-      await libraryLoadPromise
-    } catch (e) {
-      log('整库加载失败', e instanceof Error ? e.message : String(e))
-    }
-    const state = useLibraryStore.getState()
-    // 加载成功（含已确认的空库）→ 复用其结果；加载失败（error 仍在）→ 落回直连兜底
-    if (state.songs.length > 0 || !state.error) return state.songs
-  }
-  return api.getSongs()
-}
-
-async function getHiddenSetForQueue(): Promise<Set<string>> {
-  let state = useLibraryStore.getState()
-  // 已同步过就复用结果：空集合也是有效结果，不能用 size > 0 判断是否加载过
-  if (state.hiddenPathsLoaded) return state.hiddenPaths
-  // 冷启动 App 已登记整库加载（含 fetchHiddenPaths）；恢复队列时等同一个 Promise，
-  // 避免隐藏列表为空时在初始请求之外再发一次 get_hidden_paths
-  if (libraryLoadPromise) {
-    try {
-      await libraryLoadPromise
-    } catch (e) {
-      log('等待整库加载失败', e instanceof Error ? e.message : String(e))
-    }
-    state = useLibraryStore.getState()
-    if (state.hiddenPathsLoaded) return state.hiddenPaths
-  }
-  if (typeof api.getHiddenPaths !== 'function') return state.hiddenPaths
-  try {
-    return new Set(await api.getHiddenPaths())
-  } catch (e) {
-    log('读取隐藏列表失败', e instanceof Error ? e.message : String(e))
-    return state.hiddenPaths
-  }
-}
-
-/**
- * 按队列来源与上下文重建歌曲列表（恢复旧版本队列 / 清空队列后随机播放共用）。
- * 隐藏歌曲不进入队列，与各视图展示口径一致。
- */
-async function loadQueueSongsForSource(
-  source: QueueSource,
-  sourceKey: string | null | undefined
-): Promise<{ songs: Song[]; source: QueueSource; sourceKey: string | null }> {
-  const [allSongs, hiddenSet] = await Promise.all([getSongsForRestore(), getHiddenSetForQueue()])
-  const visible = allSongs.filter((s) => !hiddenSet.has(s.path))
-
-  if (source === 'liked') {
-    try {
-      const likedSongs = (await api.getLikedSongs())?.songs ?? []
-      const liked = likedSongs.filter((s) => !hiddenSet.has(s.path))
-      if (liked.length > 0) return { songs: liked, source: 'liked', sourceKey: null }
-    } catch (e) {
-      log('加载喜欢列表失败', e instanceof Error ? e.message : String(e))
-    }
-  } else if (source === 'hidden') {
-    const hiddenSongs = allSongs.filter((s) => hiddenSet.has(s.path))
-    if (hiddenSongs.length > 0) return { songs: hiddenSongs, source: 'hidden', sourceKey: null }
-  } else if (source === 'playlist' && sourceKey) {
-    try {
-      const playlistSongs = await api.getPlaylistSongs(sourceKey)
-      const filtered = playlistSongs.filter((s) => !hiddenSet.has(s.path))
-      if (filtered.length > 0) {
-        return { songs: filtered, source: 'playlist', sourceKey }
-      }
-    } catch (e) {
-      log('加载歌单队列失败', e instanceof Error ? e.message : String(e))
-    }
-  } else if (source === 'album' && sourceKey) {
-    const albumSongs = visible.filter((s) => albumKeyOfSong(s) === sourceKey)
-    if (albumSongs.length > 0) return { songs: albumSongs, source: 'album', sourceKey }
-  } else if (source === 'artist' && sourceKey) {
-    const artistSongs = visible.filter((s) => songBelongsToArtist(s, sourceKey))
-    if (artistSongs.length > 0) return { songs: artistSongs, source: 'artist', sourceKey }
-  } else if (source === 'history' && typeof api.getPlayHistory === 'function') {
-    try {
-      const history = await api.getPlayHistory(APP_CONFIG.ui.historyFetchLimit)
-      const historySongs = history.map(playHistoryToSong).filter((s) => !hiddenSet.has(s.path))
-      if (historySongs.length > 0) {
-        return { songs: historySongs, source: 'history', sourceKey: null }
-      }
-    } catch (e) {
-      log('加载播放历史队列失败', e instanceof Error ? e.message : String(e))
-    }
-  }
-
-  if (visible.length > 0) return { songs: visible, source: 'local', sourceKey: null }
-  return { songs: allSongs, source: 'local', sourceKey: null }
-}
-
 function resetModuleState() {
   eventUnlistenPromises.forEach((p) => {
     p.then((fn) => fn()).catch(() => {})
@@ -384,9 +221,7 @@ function resetModuleState() {
   pendingPlayLoad = null
   libraryLoadPromise = null
   externalSongPaths.clear()
-  gaplessPrepareSeq = 0
-  gaplessPreparedKey = null
-  lastQueueSignature = null
+  resetPlayerQueueSupport()
   systemMediaArtworkPath = null
   systemMediaArtworkCover = null
   debouncedSetVolume.cancel()
@@ -1328,7 +1163,12 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
 
 // 注册队列编辑变更监听（模块加载一次）：删除 / 重排 / 清空 / 插入 / 洗牌 / 切模式时
 // 撤销后端旧的 gapless 准备并按新队列按需重准备。回调注册表避免静态循环依赖。
-lastQueueSignature = queueChangeSignature()
+bindPlayerQueueSupport({
+  getState: () => usePlayerStore.getState(),
+  isBackendLoaded: () => backendLoaded,
+  isExternalSongPath: (path) => externalSongPaths.has(path),
+})
+primeQueueChangeSignature()
 onQueueEdit(syncGaplessAfterQueueChange)
 // 队列删除/清空当前曲时同步联动播放器（替代 playQueueStore 侧动态 import，消除微任务窗口）
 registerQueuePlayerBridge({
