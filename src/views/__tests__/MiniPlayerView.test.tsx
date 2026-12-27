@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, createEvent, act } from '../../test/utils'
-import MiniPlayerView, { MINI_EXIT_HINT_DELAY_MS, MINI_TITLE_TIP_DELAY_MS } from '../MiniPlayerView'
+import MiniPlayerView, {
+  MINI_EXIT_HINT_DELAY_MS,
+  MINI_TITLE_TIP_DELAY_MS,
+  MINI_WHEEL_SEEK_DELAY_MS,
+} from '../MiniPlayerView'
 import { HOVER_HINT_SHOW_DELAY_MS } from '../../components/Tooltip'
 import { useMiniQueueStore } from '../../stores/miniQueueStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -678,34 +682,56 @@ describe('MiniPlayerView', () => {
     })
   })
 
-  it('点击底部进度条按比例跳转当前歌曲位置', () => {
+  it('左键点击或拖动底部进度条不再跳转当前歌曲位置', () => {
     const originalSeek = usePlayerStore.getState().seek
     const seek = vi.fn().mockResolvedValue(undefined)
     usePlayerStore.setState({ seek })
     try {
-      render(<MiniPlayerView />)
+      const { container } = render(<MiniPlayerView />)
 
-      const hit = document.querySelector('[data-mini-progress-hit]') as HTMLElement
-      expect(hit).not.toBeNull()
-      hit.getBoundingClientRect = () =>
-        ({
-          left: 0,
-          top: 224,
-          right: 200,
-          bottom: 240,
-          width: 200,
-          height: 16,
-          x: 0,
-          y: 224,
-          toJSON: () => ({}),
-        }) as DOMRect
-      fireEvent.pointerDown(hit, { pointerId: 1, button: 0, clientX: 50 })
-      fireEvent.pointerUp(hit, { pointerId: 1, clientX: 100, button: 0 })
+      const readonly = container.querySelector('[data-mini-progress-readonly]') as HTMLElement
+      expect(readonly).not.toBeNull()
+      expect(readonly).toHaveClass('pointer-events-none')
+      expect(container.querySelector('[data-mini-progress-hit]')).toBeNull()
+      fireEvent.pointerDown(readonly, { pointerId: 1, button: 0, clientX: 50 })
+      fireEvent.pointerUp(readonly, { pointerId: 1, clientX: 100, button: 0 })
+      fireEvent.click(readonly, { clientX: 100 })
 
-      expect(seek).toHaveBeenCalledTimes(1)
-      expect(seek).toHaveBeenCalledWith(100)
+      expect(seek).not.toHaveBeenCalled()
     } finally {
       usePlayerStore.setState({ seek: originalSeek })
+    }
+  })
+
+  it('专辑框内滚轮先移动进度条预览，停下 200ms 后合并成一次 seek', () => {
+    vi.useFakeTimers()
+    const originalSeek = usePlayerStore.getState().seek
+    const seek = vi.fn().mockResolvedValue(undefined)
+    usePlayerStore.setState({ seek })
+    try {
+      const { container } = render(<MiniPlayerView />)
+      const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
+      const fill = container.querySelector('[data-mini-progress] > div') as HTMLElement
+      expect(fill.style.width).toBe('25%')
+
+      fireEvent.wheel(frame, { deltaY: -120 })
+      fireEvent.wheel(frame, { deltaY: -120 })
+      // 连续滚轮只移动进度条预览：50s + 0.5s + 0.5s = 51s，占 200s 的 25.5%
+      expect(fill.style.width).toBe('25.5%')
+      expect(seek).not.toHaveBeenCalled()
+
+      act(() => {
+        vi.advanceTimersByTime(MINI_WHEEL_SEEK_DELAY_MS - 1)
+      })
+      expect(seek).not.toHaveBeenCalled()
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(seek).toHaveBeenCalledTimes(1)
+      expect(seek).toHaveBeenCalledWith(51)
+    } finally {
+      usePlayerStore.setState({ seek: originalSeek })
+      vi.useRealTimers()
     }
   })
 

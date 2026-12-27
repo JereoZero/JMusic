@@ -2,7 +2,7 @@
 //
 // 阶段 2：透明无边框面板 + 可缩放（240–800）/ 位置与尺寸记忆 + 专辑封面 +
 // 悬停歌名/歌手/完整标题提示 + 播放模式/上一首/播放暂停/下一首/喜欢 +
-// 进度线（点击/拖动 seek）+ 三行歌词 + 正在播放列表 + 右键复用前端菜单 +
+// 进度线（只读展示）+ 专辑框内滚轮调进度 + 三行歌词 + 正在播放列表 + 右键复用前端菜单 +
 // 双击退出 + 原生快捷键 + 原生过渡动画。
 //
 // 所有业务状态由前端/Rust 推送（JSON 快照 + 轻量进度更新）；Swift 侧只负责
@@ -28,6 +28,9 @@ private let kMiniQueueGap: CGFloat = 8
 private let kMiniQueueExtent: CGFloat = kMiniQueuePanelHeight + kMiniQueueGap
 private let kMiniExitHintDelay: TimeInterval = 2.5
 private let kMiniTitleTipDelay: TimeInterval = 0.3
+private let kMiniWheelSeekStepSeconds: Double = 0.5
+private let kMiniWheelSeekDelay: TimeInterval = 0.2
+private let kMiniWheelSeekReleaseDelay: TimeInterval = 0.45
 
 private let kSideDefaultsKey = "jlocal.nativeMini.side"
 private let kPositionXDefaultsKey = "jlocal.nativeMini.positionX"
@@ -233,13 +236,23 @@ private final class NativeMiniModel: ObservableObject {
         }
     }
 
-    func applyProgress(position nextPosition: Double, duration nextDuration: Double) {
+    func applyProgress(position nextPosition: Double, duration nextDuration: Double, preservePosition: Bool = false) {
         if nextDuration.isFinite, nextDuration >= 0,
            abs(duration - nextDuration) >= 0.05 || (nextDuration == 0 && duration != 0) {
             duration = nextDuration
         }
-        if nextPosition.isFinite, nextPosition >= 0, abs(position - nextPosition) >= 0.01 {
+        if !preservePosition,
+           nextPosition.isFinite, nextPosition >= 0, abs(position - nextPosition) >= 0.01 {
             position = nextPosition
+        }
+    }
+
+    /// 滚轮调进度时只预览进度条位置，不立即改后端播放位置。
+    func previewPosition(_ next: Double) {
+        guard duration.isFinite, duration > 0, next.isFinite else { return }
+        let clamped = min(duration, max(0, next))
+        if abs(position - clamped) >= 0.001 {
+            position = clamped
         }
     }
 
@@ -433,7 +446,6 @@ private struct MiniActions {
     let onPlayNext: () -> Void
     let onCyclePlayMode: () -> Void
     let onToggleLike: () -> Void
-    let onSeek: (Double) -> Void
     let onQueueSelect: (Int) -> Void
     let onHideQueue: () -> Void
     let onDragEnded: () -> Void
@@ -1252,7 +1264,6 @@ private struct MiniLyricsOverlay: View {
 private struct MiniProgressBarView: View {
     let fraction: Double
     let hovering: Bool
-    let onSeek: (Double) -> Void
 
     var body: some View {
         GeometryReader { geo in
@@ -1269,19 +1280,12 @@ private struct MiniProgressBarView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .frame(width: width, height: geo.size.height, alignment: .bottom)
-            .contentShape(Rectangle())
             .opacity(hovering ? 1 : 0.4)
             .animation(.easeOut(duration: 0.2), value: hovering)
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onEnded { value in
-                        let x = min(max(0, value.location.x - 12), usable)
-                        onSeek(Double(x / usable))
-                    }
-            )
         }
         .frame(height: 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .allowsHitTesting(false)
     }
 }
 
@@ -1724,8 +1728,7 @@ private struct NativeMiniRootView: View {
             }
             MiniProgressBarView(
                 fraction: model.progressFraction,
-                hovering: ui.hovering,
-                onSeek: actions.onSeek
+                hovering: ui.hovering
             )
             // 缩放热区放在悬浮控制层之下：右侧空白边仍优先缩放，
             // 但右上角返回键 / 底部控制键位于更上层，永远不会被缩放热区截走点击。
@@ -1957,11 +1960,15 @@ private struct NativeMiniRootView: View {
 
 private final class MiniPanelWindow: NSWindow {
     var onMouseMoved: ((NSPoint) -> Void)?
+    var onScrollWheel: ((NSEvent) -> Bool)?
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, onScrollWheel?(event) == true {
+            return
+        }
         super.sendEvent(event)
         if event.type == .mouseMoved {
             onMouseMoved?(event.locationInWindow)
@@ -2051,6 +2058,12 @@ private final class NativeMiniController {
     /// 面板显示 / 淡出动画的令牌：新的 show / present 会取消旧的淡出收尾，避免误 orderOut。
     private var visibilityToken = 0
     private var isFadeOutInProgress = false
+    // 专辑框内滚轮调进度：先本地预览，停下 200ms 后 seek，等待后端回位期间不被旧进度覆盖
+    private var wheelSeekGeneration: UInt = 0
+    private var wheelSeekTimer: DispatchWorkItem?
+    private var wheelReleaseTimer: DispatchWorkItem?
+    private var wheelPreviewPosition: Double?
+    private var wheelPreviewDuration: Double = 0
 
     private init() {
         model.setSide(loadSide())
@@ -2126,6 +2139,7 @@ private final class NativeMiniController {
         }
         ui.reset()
         clearResizeState()
+        cancelWheelPreview()
         let panel = ensureWindow()
         if !didPlaceWindow {
             didPlaceWindow = true
@@ -2146,7 +2160,12 @@ private final class NativeMiniController {
     func update(json: String) -> Int32 {
         guard let snapshot = decode(json) else { return 0 }
         let wasShowingQueue = model.showQueue
+        let previousTitle = model.title
+        let previousArtist = model.artist
         model.apply(snapshot)
+        if previousTitle != model.title || previousArtist != model.artist {
+            cancelWheelPreview()
+        }
         if let panel = window, wasShowingQueue != model.showQueue {
             resizeWindowToContent(panel, animated: panel.isVisible)
         }
@@ -2154,8 +2173,79 @@ private final class NativeMiniController {
     }
 
     func progress(position: Double, duration: Double) -> Int32 {
+        if wheelPreviewPosition != nil {
+            if duration.isFinite, duration > 0, abs(duration - wheelPreviewDuration) >= 0.05 {
+                cancelWheelPreview()
+                model.applyProgress(position: position, duration: duration)
+            } else {
+                model.applyProgress(position: position, duration: duration, preservePosition: true)
+            }
+            return 1
+        }
         model.applyProgress(position: position, duration: duration)
         return 1
+    }
+
+    private func cancelWheelPreview() {
+        wheelSeekGeneration &+= 1
+        wheelSeekTimer?.cancel()
+        wheelSeekTimer = nil
+        wheelReleaseTimer?.cancel()
+        wheelReleaseTimer = nil
+        wheelPreviewPosition = nil
+        wheelPreviewDuration = 0
+    }
+
+    /// 专辑框内滚轮：与主界面一致，只按方向每次 ±0.5s 先预览进度条，停下 200ms 后才 seek。
+    private func handleScrollWheel(_ event: NSEvent) -> Bool {
+        guard let panel = window, panel.isVisible, panel.alphaValue > 0.05 else { return false }
+        let local = event.locationInWindow
+        let geometry = slopGeometry()
+        guard miniRoundedContains(local, in: miniWindowAlbumRect(geometry), radius: kMiniCornerRadius) else {
+            return false
+        }
+        let deltaY = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.deltaY
+        guard deltaY.isFinite, deltaY != 0 else { return true }
+        let total = model.duration
+        guard total.isFinite, total > 0 else { return true }
+        let step = deltaY > 0 ? -kMiniWheelSeekStepSeconds : kMiniWheelSeekStepSeconds
+        let base = wheelPreviewPosition ?? model.position
+        let target = min(total, max(0, base + step))
+        wheelPreviewPosition = target
+        wheelPreviewDuration = total
+        model.previewPosition(target)
+        wheelSeekGeneration &+= 1
+        let generation = wheelSeekGeneration
+        wheelSeekTimer?.cancel()
+        wheelReleaseTimer?.cancel()
+        wheelReleaseTimer = nil
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.wheelSeekGeneration == generation else { return }
+            self.wheelSeekTimer = nil
+            self.commitWheelSeek(generation: generation)
+        }
+        wheelSeekTimer = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + kMiniWheelSeekDelay, execute: item)
+        return true
+    }
+
+    private func commitWheelSeek(generation: UInt) {
+        guard wheelSeekGeneration == generation, let target = wheelPreviewPosition else { return }
+        let total = model.duration > 0 ? model.duration : wheelPreviewDuration
+        guard total.isFinite, total > 0 else {
+            cancelWheelPreview()
+            return
+        }
+        let fraction = min(1, max(0, target / total))
+        sendAction("seek", extra: ["fraction": fraction])
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.wheelSeekGeneration == generation else { return }
+            self.wheelReleaseTimer = nil
+            self.wheelPreviewPosition = nil
+            self.wheelPreviewDuration = 0
+        }
+        wheelReleaseTimer = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + kMiniWheelSeekReleaseDelay, execute: item)
     }
 
     /// 托盘 / Dock / 点 Dock 图标唤回当前界面时，恢复已被主窗口隐藏流程让出前台的原生 Mini：
@@ -2174,6 +2264,7 @@ private final class NativeMiniController {
         saveTopLeft(panel.frame)
         clearResizeState()
         resetCursorState()
+        cancelWheelPreview()
         ui.reset()
         _ = fadeOutPanel(panel, duration: 0.16)
         miniLog("minimize fade-hide")
@@ -2185,6 +2276,7 @@ private final class NativeMiniController {
         ui.reset()
         clearResizeState()
         resetCursorState()
+        cancelWheelPreview()
         if panel.isVisible {
             saveTopLeft(panel.frame)
             miniLog("hide")
@@ -2348,9 +2440,6 @@ private final class NativeMiniController {
             onPlayNext: { [weak self] in self?.sendAction("play_next") },
             onCyclePlayMode: { [weak self] in self?.sendAction("cycle_play_mode") },
             onToggleLike: { [weak self] in self?.sendAction("toggle_like") },
-            onSeek: { [weak self] fraction in
-                self?.sendAction("seek", extra: ["fraction": fraction])
-            },
             onQueueSelect: { [weak self] index in
                 self?.sendAction("play_queue_index", extra: ["index": index])
             },
@@ -2429,6 +2518,9 @@ private final class NativeMiniController {
         }
         panel.onMouseMoved = { [weak self] point in
             self?.updateCursor(at: point)
+        }
+        panel.onScrollWheel = { [weak self] event in
+            self?.handleScrollWheel(event) ?? false
         }
 
         panel.contentView = container
@@ -2613,6 +2705,7 @@ private final class NativeMiniController {
         ui.reset()
         clearResizeState()
         resetCursorState()
+        cancelWheelPreview()
         guard let panel = window else {
             sendAction("exit")
             return

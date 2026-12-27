@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { coverDataUrl } from '../utils/coverImage'
+import { APP_CONFIG } from '../config'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { Disc3, Heart, Maximize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
@@ -55,6 +56,9 @@ export const MINI_EXIT_HINT_DELAY_MS = 2500
 
 /** 鼠标在标题区域停留多久后，若歌名 / 歌手被截断则弹出完整信息 */
 export const MINI_TITLE_TIP_DELAY_MS = 300
+
+/** 专辑框内滚轮调进度：停下多久后才真正 seek（与主界面 ProgressBar 一致） */
+export const MINI_WHEEL_SEEK_DELAY_MS = 200
 
 /** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
 const CONTROL_BTN =
@@ -226,27 +230,107 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   // 进度线走 ref 直接改 DOM：currentTime 每 250ms 由后端进度事件更新一次（不做 CSS 过渡，避免主线程逐帧重算），
   // 订阅进 state 会让整个 mini 视图反复重渲染
   const progressRef = useRef<HTMLDivElement>(null)
+  const albumFrameRef = useRef<HTMLDivElement>(null)
+  // 滚轮调进度：只先移动进度条预览，停下 200ms 后才真正 seek 一次；等待后端回位期间不被旧进度覆盖
+  const wheelTimerRef = useRef<number | null>(null)
+  const wheelPreviewTimeRef = useRef<number | null>(null)
+  const wheelRequestIdRef = useRef(0)
   useEffect(() => {
     const apply = () => {
+      const state = usePlayerStore.getState()
       const el = progressRef.current
       if (!el) return
-      const { currentTime, duration, currentSong: song } = usePlayerStore.getState()
+      if (wheelPreviewTimeRef.current !== null) return
+      const { currentTime, duration, currentSong: song } = state
       const total = duration || song?.duration || 0
       const percent = total > 0 ? Math.min(100, Math.max(0, (currentTime / total) * 100)) : 0
       el.style.width = `${percent}%`
     }
     apply()
-    return usePlayerStore.subscribe(apply)
+    return usePlayerStore.subscribe((state, prevState) => {
+      // 切歌时丢弃上一首尚未提交的滚轮预览，避免把旧位置 seek 到新歌
+      if (state.currentSong?.path !== prevState.currentSong?.path) {
+        wheelRequestIdRef.current += 1
+        if (wheelTimerRef.current !== null) {
+          window.clearTimeout(wheelTimerRef.current)
+          wheelTimerRef.current = null
+        }
+        wheelPreviewTimeRef.current = null
+      }
+      apply()
+    })
   }, [])
 
-  // 底部进度条点击 / 拖动跳转，与 macOS 原生 Mini 的底部细条手势保持一致
-  const handleProgressSeek = useCallback((fraction: number) => {
+  // 左键不再控制进度条；滚轮在整个专辑框内都可调进度，与主界面一致：
+  // 每次滚轮先只移动进度条预览，停下 200ms 后合并成一次 seek。
+  const handleAlbumWheel = useCallback((event: WheelEvent) => {
     const state = usePlayerStore.getState()
     const total = state.duration || state.currentSong?.duration || 0
     if (!(total > 0)) return
-    const target = Math.min(total, Math.max(0, fraction * total))
-    void state.seek(target)
+    event.preventDefault()
+    event.stopPropagation()
+    if (!Number.isFinite(event.deltaY) || event.deltaY === 0) return
+    const step =
+      event.deltaY > 0 ? -APP_CONFIG.player.seekWheelStepSecs : APP_CONFIG.player.seekWheelStepSecs
+    const base = wheelPreviewTimeRef.current ?? state.currentTime
+    const target = Math.min(total, Math.max(0, base + step))
+    wheelPreviewTimeRef.current = target
+    wheelRequestIdRef.current += 1
+    const requestId = wheelRequestIdRef.current
+    const progressEl = progressRef.current
+    if (progressEl) {
+      progressEl.style.width = `${Math.min(100, Math.max(0, (target / total) * 100))}%`
+    }
+    if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
+    wheelTimerRef.current = window.setTimeout(() => {
+      wheelTimerRef.current = null
+      if (requestId !== wheelRequestIdRef.current) return
+      const seekTarget = wheelPreviewTimeRef.current
+      if (seekTarget === null) return
+      let pending: void | Promise<void>
+      try {
+        pending = usePlayerStore.getState().seek(seekTarget)
+      } catch (err) {
+        pending = Promise.reject(err)
+      }
+      Promise.resolve(pending)
+        .catch(() => {})
+        .finally(() => {
+          if (requestId !== wheelRequestIdRef.current) return
+          wheelPreviewTimeRef.current = null
+          const latest = usePlayerStore.getState()
+          const latestTotal = latest.duration || latest.currentSong?.duration || 0
+          const el = progressRef.current
+          if (el) {
+            const percent =
+              latestTotal > 0
+                ? Math.min(100, Math.max(0, (latest.currentTime / latestTotal) * 100))
+                : 0
+            el.style.width = `${percent}%`
+          }
+        })
+    }, MINI_WHEEL_SEEK_DELAY_MS)
   }, [])
+
+  useEffect(() => {
+    const frame = albumFrameRef.current
+    if (!frame) return
+    const onWheel = (event: WheelEvent) => handleAlbumWheel(event)
+    frame.addEventListener('wheel', onWheel, { passive: false })
+    return () => frame.removeEventListener('wheel', onWheel)
+  }, [handleAlbumWheel])
+
+  useEffect(
+    () => () => {
+      wheelRequestIdRef.current += 1
+      if (wheelTimerRef.current !== null) {
+        window.clearTimeout(wheelTimerRef.current)
+        wheelTimerRef.current = null
+      }
+      wheelPreviewTimeRef.current = null
+    },
+    []
+  )
 
   // 打开列表时把当前歌曲滚到可视区域中间
   const queueListRef = useRef<HTMLDivElement>(null)
@@ -366,6 +450,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     >
       {/* 专辑框：固定正方形，位于窗口顶部；悬浮控制 / 歌词 / 进度线都在框内 */}
       <div
+        ref={albumFrameRef}
         className={cn(
           'group relative aspect-square w-full flex-shrink-0 overflow-hidden',
           MINI_ALBUM_FRAME_RADIUS_CLASS,
@@ -666,7 +751,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           <MiniLyricsOverlay lines={lyricWindow.lines} activeIndex={lyricWindow.activeIndex} />
         )}
 
-        <MiniProgressBar progressRef={progressRef} onSeek={handleProgressSeek} />
+        <MiniProgressBar progressRef={progressRef} />
       </div>
 
       {/* 正在播放列表：显示在专辑框正下方，不再占用专辑框内部空间 */}
