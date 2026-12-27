@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { APP_CONFIG } from '../index'
+import { IS_PRO_EDITION } from '../edition'
 import { FEATURES_PROMPT, REPAIR_PROMPT, buildLibraryPromptItems } from '../libraryPrompts'
 
 describe('libraryPrompts', () => {
@@ -28,6 +29,8 @@ describe('libraryPrompts', () => {
     expect(repair).toContain('翻译歌词')
     expect(repair).toContain('.cover-sync-state.json')
     expect(repair).toContain('FixBox / JfixMusic')
+    expect(repair).toContain('1.7.18 及以上')
+    expect(repair).toContain('NCM 等支持内置解密的加密格式会直接显示并播放')
     expect(repair).toContain('95%–98%')
     expect(repair).toContain('先只读检查')
     expect(repair).toContain('等我明确同意后再执行')
@@ -69,8 +72,22 @@ describe('libraryPrompts', () => {
     expect(features).toContain('FixBox / JfixMusic')
     expect(features).toContain('系统媒体控制')
     expect(features).toContain('冷启动默认直接进入 Mini')
+    expect(features).toContain('NCM 支持内置解密')
+    expect(features).toContain('首次导入后会正常显示在曲库中')
+    expect(features).toContain('专辑、歌手详情页的封面、信息头与左侧列表支持右键菜单')
+    expect(features).toContain(
+      '歌单详情支持搜索、排序、添加与移除歌曲，封面、信息头与左侧列表支持右键基础操作（不含前移 / 后移一位）'
+    )
+    if (IS_PRO_EDITION) {
+      expect(features).toContain('支持 WMA / WV / TTA 等扩展格式回退')
+      expect(features).toContain('当前构建是Pro 版')
+    } else {
+      expect(features).toContain('当前构建是普通版')
+      expect(features).toContain('普通版的 WMA / WV / TTA、两版的 APE / WVC 等')
+    }
     expect(features).not.toContain('1.8（当前版本 1.8.0.8）')
     expect(features).not.toContain('当前 1.8 的功能')
+    expect(features).not.toContain('1.8（当前版本')
     expect(FEATURES_PROMPT).toBe(features)
   })
 })

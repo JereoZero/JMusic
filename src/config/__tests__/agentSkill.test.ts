@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { APP_CONFIG } from '../index'
 import { IS_PRO_EDITION } from '../edition'
 import { buildAgentSkillText } from '../agentSkill'
 
@@ -16,6 +17,26 @@ describe('buildAgentSkillText', () => {
     )
     expect(skill).toContain('首次调用必须使用上方给出的完整路径')
     expect(skill).not.toMatch(/`jlocal-cli /)
+  })
+
+  it('写入当前版本、构建差异与最新界面功能概览，不保留旧 1.8 口径', () => {
+    const skill = buildAgentSkillText('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
+
+    expect(skill).toContain(
+      `当前是 JlocalMusic ${APP_CONFIG.version}（${IS_PRO_EDITION ? 'Pro 版' : '普通版'}）`
+    )
+    expect(skill).not.toContain('当前是 1.8 版本')
+    expect(skill).toContain('详情页的封面、信息头和左侧列表均支持右键菜单')
+    expect(skill).toContain('不含前移 / 后移一位')
+    expect(skill).toContain('冷启动默认直接进入 Mini')
+    expect(skill).toContain('专辑封面已按统一规则去重共享缓存')
+    if (IS_PRO_EDITION) {
+      expect(skill).toContain('WMA / WV / TTA 扩展格式回退')
+      expect(skill).toContain('Mac 液态玻璃整屏主题')
+    } else {
+      expect(skill).toContain('不提供 Agent 页面与液态玻璃相关入口')
+      expect(skill).toContain('普通版设置页不显示 Agent 页签')
+    }
   })
 
   it('明确歌词界面与全屏歌词界面的命名边界与回复示例', () => {

@@ -97,6 +97,18 @@ pub fn emit_scan_error<E: ScanEmitter + ?Sized>(emitter: &E, message: impl Into<
 /// 加密歌曲，且返回给前端的计数被 `mem::take` 搬空。后续扫描逻辑的调整只需改这里。
 ///
 /// 返回摘要而不是完整歌曲列表：`Song` 含 base64 封面，整库回传会让 IPC/内存
+/// 返回需要自动隐藏的加密/占位歌曲路径。
+///
+/// `encrypted_songs` 同时承载无法解析的占位记录和可内置解密、已解析元数据的 NCM：
+/// 只有占位记录（`is_placeholder`）才应自动隐藏，可播放的 NCM 首次导入后直接显示。
+fn auto_hide_encrypted_song_paths(songs: &[crate::database::Song]) -> Vec<String> {
+    songs
+        .iter()
+        .filter(|song| song.is_placeholder)
+        .map(|song| song.path.clone())
+        .collect()
+}
+
 /// 随曲库规模线性膨胀，而前端只需要计数。
 pub async fn scan_and_persist<E>(
     db: &Database,
@@ -182,6 +194,17 @@ where
 
     if is_cancelled() {
         anyhow::bail!("Scan cancelled");
+    }
+
+    // 旧版本把 NCM 也随其他加密格式一起自动隐藏；NCM 当前支持内置解密播放，
+    // 且成功解析后会以非占位记录入库。扫描前恢复这些被误隐藏的可播放 NCM。
+    match db.unhide_auto_hidden_ncm_songs().await {
+        Ok(restored) if restored > 0 => info!(
+            "Restored {} playable NCM song(s) previously auto-hidden",
+            restored
+        ),
+        Ok(_) => {}
+        Err(e) => warn!("Failed to restore auto-hidden playable NCM songs: {}", e),
     }
 
     // 1. 先扫描（增量：mtime + size 均未变的文件跳过元数据提取；同 mtime 同 size 的内容
@@ -317,20 +340,17 @@ where
         }
     }
 
-    // 加密歌曲（ncm/qmc）入库后自动隐藏：它们无法直接播放，留在列表里只会让用户困惑。
+    // 加密/占位歌曲入库后自动隐藏：占位记录无法直接播放，留在列表里只会让用户困惑。
+    // 成功解析元数据的 NCM（is_placeholder=false）支持内置解密播放，不再自动隐藏；
+    // 解析失败的 NCM 占位与其他加密格式仍按原规则隐藏。
     // hide_songs_batch 内部会跳过「用户手动取消过隐藏」的路径，故可无条件调用。
     if !result.encrypted_songs.is_empty() {
-        // 先提取 paths，避免 clone 整个 Vec<Song>
-        let encrypted_paths: Vec<String> = result
-            .encrypted_songs
-            .iter()
-            .map(|s| s.path.clone())
-            .collect();
+        let encrypted_paths = auto_hide_encrypted_song_paths(&result.encrypted_songs);
         match db.upsert_songs(&result.encrypted_songs).await {
             Ok((success, errors)) => {
                 saved += success;
                 save_failed += errors;
-                if success > 0 {
+                if success > 0 && !encrypted_paths.is_empty() {
                     if let Err(e) = db.hide_songs_batch(encrypted_paths, true).await {
                         error!("Failed to auto-hide encrypted songs: {}", e);
                     }
@@ -584,6 +604,79 @@ mod tests {
         assert!(
             db.get_hidden_paths().await.unwrap().is_empty(),
             "OGA 不应被自动隐藏"
+        );
+    }
+
+    #[test]
+    fn only_placeholder_encrypted_songs_are_auto_hidden() {
+        use crate::database::test_support::make_song;
+
+        let playable_ncm = make_song("/music/playable.ncm", "Playable NCM");
+        let mut broken_ncm = make_song("/music/broken.ncm", "Broken NCM");
+        broken_ncm.is_placeholder = true;
+        let mut qmc_placeholder = make_song("/music/encrypted.qmc0", "QMC");
+        qmc_placeholder.is_placeholder = true;
+
+        assert_eq!(
+            auto_hide_encrypted_song_paths(&[playable_ncm, broken_ncm, qmc_placeholder,]),
+            vec![
+                "/music/broken.ncm".to_string(),
+                "/music/encrypted.qmc0".to_string(),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn legacy_auto_hidden_playable_ncm_is_restored_on_scan() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("music");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("playable.ncm");
+        std::fs::write(&file, b"existing placeholder bytes").unwrap();
+        let meta = std::fs::metadata(&file).unwrap();
+        let mtime = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let path_str = file.to_string_lossy().to_string();
+
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        db.upsert_songs(&[crate::database::Song {
+            id: "legacy-ncm".into(),
+            title: "Playable NCM".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            album_artist: None,
+            duration: 180.0,
+            path: path_str.clone(),
+            cover: None,
+            created_at: chrono::Utc::now(),
+            file_mtime: Some(mtime),
+            file_size: Some(meta.len() as i64),
+            track_number: None,
+            is_placeholder: false,
+        }])
+        .await
+        .unwrap();
+        db.hide_song(&path_str, true).await.unwrap();
+        assert!(db.is_song_hidden(&path_str).await.unwrap());
+
+        scan_and_persist(
+            &db,
+            root.to_str().unwrap(),
+            CleanupScope::Global,
+            &NoopScanEmitter,
+        )
+        .await
+        .unwrap();
+
+        assert!(
+            !db.is_song_hidden(&path_str).await.unwrap(),
+            "扫描应恢复旧版误隐藏的可播放 NCM"
         );
     }
 

@@ -5,6 +5,7 @@
  * 任何删除歌单 / 本地文件、写入 / 文件 / 代码访问或白名单外命令都会被程序拒绝。
  * 命令实现见 `src-tauri/src/agent_control.rs` 与 `src/agent/agentController.ts`。
  */
+import { APP_CONFIG } from './index'
 import { IS_PRO_EDITION } from './edition'
 import { IMMERSIVE_STYLE_RANGE_LABEL } from '../utils/lyricsStyle'
 
@@ -12,6 +13,13 @@ export const AGENT_SKILL_TITLE = 'JlocalMusic Agent 控制 Skill'
 
 const LYRICS_STYLE_SLASH_LIST = IS_PRO_EDITION ? '1 / 2 / 3 / 4' : '1 / 2 / 3'
 const LYRICS_STYLE_CLI_CHOICES = IS_PRO_EDITION ? '<1|2|3|4>' : '<1|2|3>'
+const EDITION_LABEL = IS_PRO_EDITION ? 'Pro 版' : '普通版'
+const EDITION_CAPABILITY_SUMMARY = IS_PRO_EDITION
+  ? 'Pro 版额外提供全屏歌词样式 4、WMA / WV / TTA 扩展格式回退、Agent 页面、Mac 液态玻璃整屏主题与液态玻璃质感开关。'
+  : '普通版保留全屏歌词样式 1–3，不编译 FFmpeg 后端与 Pro 扩展格式，不提供 Agent 页面与液态玻璃相关入口。'
+const AGENT_AVAILABILITY_NOTE = IS_PRO_EDITION
+  ? ''
+  : '\n- 普通版设置页不显示 Agent 页签；若用户在普通版询问 Agent 能力，说明该能力需使用 Pro 版。'
 
 const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
 
@@ -36,8 +44,8 @@ const AGENT_SKILL_TEMPLATE = `# JlocalMusic · 本机播放与界面控制 Skill
   - 禁止把普通歌词页说成「全屏歌词已打开，样式 2，正常界面」这类混淆表述。
 
 ## 软件功能速览（仅用于回答功能问题）
-- 当前是 1.8 版本：侧栏主页面为「喜欢 / 歌单 / 本地 / 专辑 / 历史 / 隐藏」，底部为「设置」；「专辑」页内含「专辑 / 歌手」切换；mini 模式专辑下方可打开「正在播放列表」或三行歌词。Agent 能力仍以本 Skill 与 \`jlocal-cli help\` 列出的白名单为准；未列出的功能不要声称可以通过 CLI 操作。
-- 用户询问软件本身能做什么时，可简要说明播放、歌单（界面支持按住卡片拖动排序）、歌词页面 / 全屏歌词样式 ${IMMERSIVE_STYLE_RANGE_LABEL}、mini 模式、主题与歌曲管理等界面能力；需要完整清单时建议用户在「设置 → 通用 → 歌曲管理 → 初次使用」复制「了解软件功能」提示词给普通 AI。
+- 当前是 JlocalMusic ${APP_CONFIG.version}（${EDITION_LABEL}）：侧栏主页面为「喜欢 / 歌单 / 本地 / 专辑 / 历史 / 隐藏」，底部为「设置」；「专辑」页内含「专辑 / 歌手」切换；专辑、歌手与歌单详情页的封面、信息头和左侧列表均支持右键菜单（歌单详情提供基础操作，不含前移 / 后移一位）；冷启动默认直接进入 Mini 并恢复上次位置，专辑封面已按统一规则去重共享缓存；mini 模式专辑下方可打开「正在播放列表」或三行歌词；${EDITION_CAPABILITY_SUMMARY} Agent 能力仍以本 Skill 与 \`jlocal-cli help\` 列出的白名单为准；未列出的功能不要声称可以通过 CLI 操作。
+- 用户询问软件本身能做什么时，可简要说明播放、歌单（界面支持按住卡片拖动排序）、歌词页面 / 全屏歌词样式 ${IMMERSIVE_STYLE_RANGE_LABEL}、mini 模式、主题与歌曲管理等界面能力；需要完整清单时建议用户在「设置 → 通用 → 歌曲管理 → 初次使用」复制「了解软件功能」提示词给普通 AI。${AGENT_AVAILABILITY_NOTE}
 
 ## 调用方式
 1. 先运行 \`jlocal-cli help\` 确认命令可用；**首次调用必须使用上方给出的完整路径**（下面的命令示例已自动写成完整路径，直接照抄即可）。

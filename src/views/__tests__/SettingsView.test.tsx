@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { render, screen, fireEvent, waitFor, cleanup, configure } from '../../test/utils'
 import SettingsView from '../SettingsView'
+import { APP_CONFIG } from '../../config'
 import { IS_PRO_EDITION } from '../../config/edition'
 import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
@@ -441,7 +442,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(preview.textContent).toContain(
       '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli help'
     )
-    expect(preview.textContent).toContain('当前是 1.8 版本')
+    expect(preview.textContent).toContain(`当前是 JlocalMusic ${APP_CONFIG.version}`)
     expect(preview.textContent).toContain('侧栏主页面为「喜欢 / 歌单 / 本地 / 专辑 / 历史 / 隐藏」')
     expect(preview.textContent).toContain('mini 模式专辑下方的「正在播放列表」')
     expect(preview.textContent).toContain('禁止任何删除')
@@ -454,7 +455,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     fireEvent.click(screen.getByRole('button', { name: '复制 Agent Skill' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
     const copied = writeText.mock.calls[0][0] as string
-    expect(copied).toContain('当前是 1.8 版本')
+    expect(copied).toContain(`当前是 JlocalMusic ${APP_CONFIG.version}`)
     expect(copied).toContain(
       'jlocal-cli view <liked|history|local|albums|artists|playlists|hidden|settings>'
     )
@@ -523,6 +524,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       expect(featuresPrompt).not.toContain('Mac 液态玻璃')
     }
     expect(featuresPrompt).toContain('240–800')
+    expect(featuresPrompt).toContain('NCM 支持内置解密')
+    expect(featuresPrompt).toContain('专辑、歌手详情页的封面、信息头与左侧列表支持右键菜单')
+    expect(featuresPrompt).toContain(
+      '封面、信息头与左侧列表支持右键基础操作（不含前移 / 后移一位）'
+    )
     expect(featuresPrompt).toContain('.jlocal/music.db')
     expect(featuresPrompt).toContain('JlocalData/{lyrics,album_covers,artist_avatars}')
     expect(featuresPrompt).toContain('FixBox / JfixMusic')

@@ -105,6 +105,27 @@ impl Database {
         Ok(paths)
     }
 
+    /// 解除历史上被自动隐藏、但当前可内置解密播放的 NCM 歌曲。
+    ///
+    /// 只处理已成功解析元数据（非「无法播放 / 不支持的格式」占位）的 `.ncm`，解析失败的
+    /// 历史占位仍保留隐藏状态；不写入 `unhidden_overrides`，因为后续扫描已不再自动隐藏
+    /// 可播放的 NCM。
+    pub async fn unhide_auto_hidden_ncm_songs(&self) -> Result<u64, DatabaseError> {
+        let result = sqlx::query(
+            "DELETE FROM hidden_songs \
+             WHERE path IN ( \
+               SELECT path FROM songs \
+               WHERE lower(path) LIKE '%.ncm' AND NOT (artist = ? AND album = ?) \
+             )",
+        )
+        .bind(crate::constants::UNSUPPORTED_PLACEHOLDER_ARTIST)
+        .bind(crate::constants::UNSUPPORTED_PLACEHOLDER_ALBUM)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(result.rows_affected())
+    }
+
     /// 批量隐藏歌曲
     ///
     /// - `is_auto = true`：跳过 [`unhidden_overrides`] 中的路径，让用户手动取消隐藏的
@@ -403,6 +424,52 @@ mod tests {
             db.get_hidden_paths().await.unwrap(),
             vec!["/music/known.mp3".to_string()]
         );
+    }
+
+    #[tokio::test]
+    async fn test_unhide_auto_hidden_ncm_songs_restores_only_playable_records() {
+        let (db, _tmp) = setup_db().await;
+        insert_song(&db, "/music/good.ncm", "Good NCM", "Artist", "Album").await;
+        insert_song(
+            &db,
+            "/music/GOOD-UPPER.NCM",
+            "Good Upper",
+            "Artist",
+            "Album",
+        )
+        .await;
+        let mut bad_ncm = crate::database::test_support::make_song("/music/bad.ncm", "Bad NCM");
+        bad_ncm.artist = crate::constants::UNSUPPORTED_PLACEHOLDER_ARTIST.to_string();
+        bad_ncm.album = crate::constants::UNSUPPORTED_PLACEHOLDER_ALBUM.to_string();
+        bad_ncm.is_placeholder = true;
+        db.upsert_songs(&[bad_ncm]).await.unwrap();
+        insert_song(
+            &db,
+            "/music/encrypted.qmc0",
+            "Encrypted",
+            "无法播放",
+            "不支持的格式",
+        )
+        .await;
+
+        db.hide_songs_batch(
+            vec![
+                "/music/good.ncm".to_string(),
+                "/music/GOOD-UPPER.NCM".to_string(),
+                "/music/bad.ncm".to_string(),
+                "/music/encrypted.qmc0".to_string(),
+            ],
+            true,
+        )
+        .await
+        .unwrap();
+
+        let restored = db.unhide_auto_hidden_ncm_songs().await.unwrap();
+        assert_eq!(restored, 2, "只恢复已解析元数据的可播放 NCM");
+        assert!(!db.is_song_hidden("/music/good.ncm").await.unwrap());
+        assert!(!db.is_song_hidden("/music/GOOD-UPPER.NCM").await.unwrap());
+        assert!(db.is_song_hidden("/music/bad.ncm").await.unwrap());
+        assert!(db.is_song_hidden("/music/encrypted.qmc0").await.unwrap());
     }
 
     #[tokio::test]
