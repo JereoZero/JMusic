@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.11.2 (2026-12-27)
+
+> 1.11.2 小版本：合入 Windows 分支测试 9 的 7 个提交（截至 `26dc4cc`），集中修复 Windows Mini 小窗玻璃与拖拽/落点、沉浸歌词控件避让，以及底栏封面与普通歌词页动效。本版本仅本地 commit + tag，未打包、未 push。
+
+### 🪟 Windows Mini
+- 移除整窗 DWM 亚克力，改为深色半透明玻璃队列面板：补封面细描边与悬停玻璃反馈，修复面板四角尖角与粘连
+- Mini 进度条底部 16px 热区支持点击/拖动跳转进度，与 macOS 原生 Mini 交互对齐
+- 修复启动即 Mini 首开无法拖动；无保存位置时按主窗口居中偏左上反推默认落点并夹回工作区
+- 退出 Mini 过渡幕布改为纯深色（`#09090b`），移除 Logo 与文字并缩短缓冲时长，避免退出瞬间闪 Logo；`startup-mini.html` 移除启动占位 Logo
+
+### 🎨 歌词与底栏
+- 沉浸歌词顶部控件下移；放大歌词样式 1/2 左下角封面圆角，并清理样式 4 残留样式
+- Windows 沉浸歌词退出胶囊下移并内收；样式 2 歌词玻璃框顶部预留避让空间，避免与右上角窗口按钮和退出胶囊重叠
+- 稳定底栏封面悬停缩放；普通歌词页封面与暂停条加入弹簧惯性，并收紧普通歌词页大封面缩放收尾时长
+
+### ✅ 验证与版本
+- 前端：`npm run check`（typecheck / ESLint / Prettier）通过，Vitest 190 文件 / 1650 passed / 5 skipped
+- Rust：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 通过；单测 391 passed / 2 ignored（另有 1 个既有 Windows `folder_watch` 用例受本机开机不足 6 小时触发 `Instant` 下溢，与本次改动无关）
+- 版本 1.11.2（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.11.2`，未打包、未 push
+
 ## v1.11.1 (2026-12-27)
 
 > 1.11.1 小版本：合入歌词与界面视觉修复、统一 Dock 式悬停动效，并补齐 Pro 独立标识、图标与打包配置。本版本仅本地 commit + tag，未 push。
