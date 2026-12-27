@@ -38,6 +38,7 @@ mod player;
 mod replay_gain;
 mod scanner;
 mod secondary_folders;
+mod startup_isolation;
 mod startup_scan;
 mod thumbnail;
 mod tray;
@@ -82,6 +83,12 @@ fn get_startup_interface_mode() -> &'static str {
     }
 }
 
+fn on_second_instance(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
+    crate::tray::show_interface(app);
+    commands::handle_open_args(app, args, Some(std::path::Path::new(&cwd)));
+    info!("Second instance detected; focused existing interface");
+}
+
 fn main() {
     // 故障排查：在 tracing 初始化前先打开持久化日志文件并安装 panic hook，
     // 这样即使启动早期崩溃也能留下日志；tracing 事件会同时写内存缓冲和文件。
@@ -111,15 +118,50 @@ fn main() {
         None => warn!("Persistent log file is disabled (failed to initialize)"),
     }
 
-    tauri::Builder::default()
-        // 单实例锁必须最先注册：Windows 上再次双击图标时，新进程把启动事件转交
-        // 给已运行的实例后立刻退出；回调里按当前界面模式把 Mini / 主窗口唤回前台。
-        // （此前 Windows 没有该锁，同一时间能开出多个互相独立的窗口。）
-        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            crate::tray::show_interface(app);
-            commands::handle_open_args(app, args, Some(std::path::Path::new(&cwd)));
-            info!("Second instance detected; focused existing interface");
-        }))
+    // Windows 开发/测试构建：与正式安装版隔离 WebView2 数据目录（避免共用 EBWebView
+    // 导致 0x800700AA 启动 panic）和单实例锁；正式版保持原行为。
+    let startup_channel = startup_isolation::StartupChannel::detect();
+    let mut startup_context = tauri::generate_context!();
+    let isolated_local_data_dir =
+        startup_isolation::apply_startup_context(&mut startup_context, startup_channel);
+    if let Some(dir) = &isolated_local_data_dir {
+        info!(
+            "Startup isolation enabled: channel={} ({:?}), webview data dir={}",
+            startup_channel.label(),
+            startup_channel,
+            dir.display()
+        );
+    } else if startup_channel.is_isolated() {
+        #[cfg(target_os = "windows")]
+        warn!(
+            "Startup channel is {} ({:?}) but isolated WebView data dir could not be resolved",
+            startup_channel.label(),
+            startup_channel
+        );
+    }
+
+    // setup 闭包需要这些诊断信息；主流程在 `.build()` 失败分支里还会再用到。
+    #[cfg(target_os = "windows")]
+    let setup_isolated_local_data_dir = isolated_local_data_dir.clone();
+    #[cfg(target_os = "windows")]
+    let setup_log_file_path = log_file_path.clone();
+
+    let builder = tauri::Builder::default();
+    // 单实例锁必须最先注册：Windows 上再次双击图标时，新进程把启动事件转交
+    // 给已运行的实例后立刻退出；回调里按当前界面模式把 Mini / 主窗口唤回前台。
+    // 非正式版使用独立锁命名空间，允许与正式安装版同时启动。
+    #[cfg(target_os = "windows")]
+    let builder = if startup_channel.is_isolated() {
+        builder.plugin(startup_isolation::isolated_single_instance_plugin(
+            startup_channel,
+            on_second_instance,
+        ))
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(on_second_instance))
+    };
+    #[cfg(not(target_os = "windows"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(on_second_instance));
+    let builder = builder
         // 关闭到托盘：仅当用户在设置里开启 close_to_tray 时拦截主窗口关闭
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -143,8 +185,42 @@ fn main() {
         // dialog：select_folder 命令（commands/misc.rs）实际使用。
         // 曾还注册 shell/fs，但 Rust 与前端 JS API 均零调用、capabilities 也未授权。
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             let app_handle = app.handle().clone();
+
+            // Windows：主窗口配置为 create=false，由这里显式创建，以便把 WebView2
+            // 初始化失败（例如数据目录被占用 0x800700AA）转成日志 + 可读对话框，
+            // 而不是在 Tauri 的 Ready 回调里 panic。
+            #[cfg(target_os = "windows")]
+            {
+                let main_window_config = app
+                    .config()
+                    .app
+                    .windows
+                    .iter()
+                    .find(|window| window.label == "main")
+                    .cloned();
+                let Some(window_config) = main_window_config else {
+                    startup_isolation::report_startup_failure_and_exit(
+                        "未找到主窗口配置（label = main）",
+                        startup_channel,
+                        setup_isolated_local_data_dir.as_deref(),
+                        setup_log_file_path.as_deref(),
+                    );
+                };
+                let created = tauri::WebviewWindowBuilder::from_config(&app_handle, &window_config)
+                    .and_then(|window_builder| window_builder.build());
+                if let Err(error) = created {
+                    app_handle.cleanup_before_exit();
+                    startup_isolation::report_startup_failure_and_exit(
+                        &error.to_string(),
+                        startup_channel,
+                        setup_isolated_local_data_dir.as_deref(),
+                        setup_log_file_path.as_deref(),
+                    );
+                }
+                info!("Windows main window created in setup hook");
+            }
 
             // 初始化数据库
             let db = tauri::async_runtime::block_on(async {
@@ -506,32 +582,41 @@ fn main() {
             native_mini::native_mini_minimize,
             // 前端同步当前界面模式，供托盘 / Dock「显示界面」按模式恢复
             tray::set_interface_mode,
-        ])
-        .build(tauri::generate_context!())
-        .expect("error while building tauri application")
-        .run(|app_handle, event| {
-            if matches!(event, tauri::RunEvent::Exit) {
-                agent_control::cleanup(app_handle);
-                // S9-17：退出前结算当前播放会话并等待历史/计数落盘。
-                if let Some(player) = app_handle.try_state::<player::AudioPlayer>() {
-                    tauri::async_runtime::block_on(player.settle_on_exit());
-                }
+        ]);
+    let app = match builder.build(startup_context) {
+        Ok(app) => app,
+        Err(startup_error) => {
+            startup_isolation::report_startup_failure_and_exit(
+                &startup_error.to_string(),
+                startup_channel,
+                isolated_local_data_dir.as_deref(),
+                log_file_path.as_deref(),
+            );
+        }
+    };
+    app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            agent_control::cleanup(app_handle);
+            // S9-17：退出前结算当前播放会话并等待历史/计数落盘。
+            if let Some(player) = app_handle.try_state::<player::AudioPlayer>() {
+                tauri::async_runtime::block_on(player.settle_on_exit());
             }
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = &event {
-                // 点 Dock 图标或系统「显示所有窗口」：按当前界面模式恢复 Mini / 主窗口
-                tray::show_interface(app_handle);
-            }
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Opened { urls } = event {
-                let paths: Vec<String> = urls
-                    .into_iter()
-                    .filter_map(|url| url.to_file_path().ok())
-                    .map(|path| path.to_string_lossy().to_string())
-                    .collect();
-                commands::handle_open_args(app_handle, paths, None);
-            }
-            #[cfg(not(target_os = "macos"))]
-            let _ = (app_handle, event);
-        });
+        }
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = &event {
+            // 点 Dock 图标或系统「显示所有窗口」：按当前界面模式恢复 Mini / 主窗口
+            tray::show_interface(app_handle);
+        }
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = event {
+            let paths: Vec<String> = urls
+                .into_iter()
+                .filter_map(|url| url.to_file_path().ok())
+                .map(|path| path.to_string_lossy().to_string())
+                .collect();
+            commands::handle_open_args(app_handle, paths, None);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
+    });
 }

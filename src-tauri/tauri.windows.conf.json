@@ -5,6 +5,7 @@
       {
         "title": "JlocalMusic",
         "url": "startup-mini.html",
+        "create": false,
         "width": 320,
         "height": 320,
         "minWidth": 240,

@@ -26,12 +26,41 @@ const SWIFT_DYLIBS: [SwiftDylibSpec; 2] = [
 ];
 
 fn main() {
+    emit_build_channel();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         for spec in &SWIFT_DYLIBS {
             build_swift_dylib(spec);
         }
     }
     tauri_build::build();
+}
+
+/// 把构建通道写入编译期环境变量，供启动隔离（Windows 开发/测试构建）判断。
+///
+/// `scripts/windows-fast-build.ps1 -TestBuild N` 会设置 `VITE_TEST_BUILD_NUMBER`；
+/// 未设置该变量且不是 debug 构建时视为正式版。`JLOCAL_BUILD_CHANNEL` 可显式覆盖。
+fn emit_build_channel() {
+    println!("cargo:rerun-if-env-changed=VITE_TEST_BUILD_NUMBER");
+    println!("cargo:rerun-if-env-changed=JLOCAL_BUILD_CHANNEL");
+
+    let explicit = env::var("JLOCAL_BUILD_CHANNEL")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    let channel = match explicit.as_str() {
+        "official" | "dev" | "test" => explicit,
+        _ => {
+            let has_test_build_number = env::var("VITE_TEST_BUILD_NUMBER")
+                .map(|value| !value.trim().is_empty())
+                .unwrap_or(false);
+            if has_test_build_number {
+                "test".to_string()
+            } else {
+                "official".to_string()
+            }
+        }
+    };
+    println!("cargo:rustc-env=JLOCAL_BUILD_CHANNEL={channel}");
 }
 
 /// 用系统 Command Line Tools 的 swiftc 把 macOS 原生 SwiftUI 模块编译为 dylib。
