@@ -3,6 +3,7 @@
  *
  * 只暴露白名单所需的界面动作与界面状态，不暴露任意 setState / 路由跳转 / DOM 操作。
  */
+import type { ImmersiveLyricsStyleNumber } from '../utils/lyricsStyle'
 export interface AgentUiSnapshot {
   lyricsOpen: boolean
   mini: boolean
@@ -20,7 +21,7 @@ export type AgentViewTarget =
 export interface AgentUiHandlers {
   openLyrics: () => void
   closeLyrics: () => void
-  setLyricsStyle: (style: 1 | 2 | 3 | 4) => void
+  setLyricsStyle: (style: ImmersiveLyricsStyleNumber) => void
   openMiniLyrics: () => void
   closeMiniLyrics: () => void
   /** 打开 mini 正在播放列表（会收起 mini 歌词，打开队列时互斥） */

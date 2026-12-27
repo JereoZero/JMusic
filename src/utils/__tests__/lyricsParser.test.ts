@@ -165,6 +165,72 @@ describe('lyricsParser parseLrc', () => {
   it('两位毫秒按标准 LRC 语义解析（.05 = 50ms）', () => {
     expect(parseLrc('[00:01.05]A')).toEqual([{ time: 1050, text: 'A' }])
   })
+
+  it('解析增强 LRC 的 <mm:ss.xx> 逐词时间并去掉标签，保留词间空格与结束时间', () => {
+    const lines = parseLrc(
+      '[00:12.00]<00:12.00>I <00:12.30>see <00:12.65>trees <00:13.10>of <00:13.35>green <00:14.00>\n' +
+        '[00:16.20]<00:16.20>Red <00:16.70>roses <00:17.20>too'
+    )
+    expect(lines).toEqual([
+      {
+        time: 12000,
+        text: 'I see trees of green',
+        words: [
+          { time: 12000, text: 'I ', endTime: 12300 },
+          { time: 12300, text: 'see ', endTime: 12650 },
+          { time: 12650, text: 'trees ', endTime: 13100 },
+          { time: 13100, text: 'of ', endTime: 13350 },
+          { time: 13350, text: 'green', endTime: 14000 },
+        ],
+      },
+      {
+        time: 16200,
+        text: 'Red roses too',
+        words: [
+          { time: 16200, text: 'Red ', endTime: 16700 },
+          { time: 16700, text: 'roses ', endTime: 17200 },
+          { time: 17200, text: 'too' },
+        ],
+      },
+    ])
+  })
+
+  it('解析中文无空格增强 LRC，忽略行首空白和无效尖括号文本', () => {
+    expect(parseLrc('[00:00.00] <00:00.04> 一杯<00:00.60>敬故乡<00:01.50>')).toEqual([
+      {
+        time: 0,
+        text: '一杯敬故乡',
+        words: [
+          { time: 40, text: '一杯', endTime: 600 },
+          { time: 600, text: '敬故乡', endTime: 1500 },
+        ],
+      },
+    ])
+    expect(parseLrc('[00:01.00]a < b <00:0x> c')).toEqual([{ time: 1000, text: 'a < b <00:0x> c' }])
+  })
+
+  it('增强 LRC 的词时间与行时间一起应用 [offset] 并兼容外挂翻译匹配', () => {
+    const main = '[offset:200]\n[00:02.00]<00:02.00>你<00:02.20>好<00:02.50>\n[00:03.00]普通'
+    const translation = '[00:02.00]hello'
+    expect(parseLrc(main, translation)).toEqual([
+      {
+        time: 1800,
+        text: '你好',
+        words: [
+          { time: 1800, text: '你', endTime: 2000 },
+          { time: 2000, text: '好', endTime: 2300 },
+        ],
+        translation: 'hello',
+      },
+      { time: 2800, text: '普通' },
+    ])
+  })
+
+  it('仅含词时间标签没有文本的增强 LRC 行被跳过', () => {
+    expect(parseLrc('[00:01.00]<00:01.00>\n[00:02.00]下一句')).toEqual([
+      { time: 2000, text: '下一句' },
+    ])
+  })
 })
 
 describe('lyricsParser findLyricLineIndex', () => {

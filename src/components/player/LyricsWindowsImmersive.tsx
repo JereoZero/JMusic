@@ -2,13 +2,13 @@ import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { coverDataUrl } from '../../utils/coverImage'
 import { colord } from 'colord'
 import { ensureReadableAccent } from '../../config/themes'
-import { Minimize2 } from 'lucide-react'
 import { cn } from '../../utils/cn'
 import { formatDuration } from '../../utils/format'
 import Tooltip from '../Tooltip'
 import type { FlatLyricsPalette } from '../../utils/lyricsPalette'
 import CrossfadeImage from '../CrossfadeImage'
 import LyricsDockControls from './lyrics/LyricsDockControls'
+import LyricsFullscreenIcon from './lyrics/LyricsFullscreenIcon'
 import LyricsCoverArt from './lyrics/LyricsCoverArt'
 import LyricsCoverHoverBadge from './lyrics/LyricsCoverHoverBadge'
 
@@ -296,10 +296,9 @@ export default function LyricsWindowsImmersive({
                   data-no-drag
                   onClick={onExit}
                   aria-label="退出全屏歌词"
-                  className="dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 hover:bg-white/20 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
+                  className="lyrics-immersive-exit dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-white/10 p-0 text-white/80 hover:bg-white/20 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
                 >
-                  <Minimize2 size={14} />
-                  退出
+                  <LyricsFullscreenIcon direction="exit" size={15} />
                 </button>
               </Tooltip>
             </div>

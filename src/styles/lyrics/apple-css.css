@@ -1,0 +1,1090 @@
+/* 样式 6：Apple 原生歌词 · DOM + CSS Mask 扫光（Pro 专用） */
+
+.lyrics-apple-root {
+  --apple-base: 33px;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  color: #fff;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.lyrics-apple-root *,
+.lyrics-apple-root *::before,
+.lyrics-apple-root *::after {
+  box-sizing: border-box;
+}
+
+/* ---------- 流体背景 ---------- */
+
+.lyrics-apple-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(80% 90% at 18% 20%, rgba(255, 255, 255, 0.1) 0%, transparent 62%),
+    linear-gradient(135deg, #14161c 0%, #1b1e27 48%, #12141a 100%);
+}
+
+.lyrics-apple-backdrop [data-lyrics-cover-art='image'] {
+  position: absolute;
+  left: -8%;
+  top: -10%;
+  width: 116%;
+  height: 120%;
+  max-width: none;
+  object-fit: cover;
+  /* 大面积强模糊把封面轮廓（方形亮部 / 硬边）融成整屏流体色，不再在歌词后方露出方形垫层 */
+  filter: blur(150px) saturate(1.75) brightness(0.92);
+  transform: scale(1.28);
+  opacity: 0.78;
+  animation: lyrics-apple-backdrop-breathe 28s ease-in-out infinite alternate;
+}
+
+.lyrics-apple-backdrop [data-lyrics-cover-art='placeholder'] {
+  position: absolute;
+  inset: 0;
+}
+
+@keyframes lyrics-apple-backdrop-breathe {
+  0% {
+    transform: scale(1.26) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.34) translate3d(-1.2%, -0.8%, 0);
+  }
+}
+
+.lyrics-apple-backdrop-wash {
+  position: absolute;
+  inset: 0;
+}
+
+.lyrics-apple-backdrop-blob {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(96px);
+  opacity: 0.68;
+  mix-blend-mode: screen;
+}
+
+.lyrics-apple-backdrop-blob-a {
+  width: 46vw;
+  height: 46vw;
+  left: -14vw;
+  top: 6vh;
+  animation: lyrics-apple-blob-a 26s ease-in-out infinite alternate;
+}
+
+.lyrics-apple-backdrop-blob-b {
+  width: 38vw;
+  height: 38vw;
+  right: -10vw;
+  bottom: -14vh;
+  opacity: 0.58;
+  animation: lyrics-apple-blob-b 31s ease-in-out infinite alternate;
+}
+
+@keyframes lyrics-apple-blob-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(4vw, 3vh, 0) scale(1.08);
+  }
+}
+
+@keyframes lyrics-apple-blob-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(-3vw, -4vh, 0) scale(0.96);
+  }
+}
+
+.lyrics-apple-backdrop-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 110% at 76% 42%, transparent 38%, rgba(6, 8, 12, 0.18) 100%),
+    linear-gradient(
+      90deg,
+      rgba(6, 8, 12, 0.2) 0%,
+      rgba(6, 8, 12, 0.04) 38%,
+      rgba(6, 8, 12, 0.12) 100%
+    );
+}
+
+.lyrics-apple-root[data-lyrics-playing='false']
+  .lyrics-apple-backdrop
+  [data-lyrics-cover-art='image'],
+.lyrics-apple-root[data-lyrics-playing='false'] .lyrics-apple-backdrop-blob {
+  animation-play-state: paused;
+}
+
+/* ---------- 两栏舞台 ---------- */
+
+.lyrics-apple-stage {
+  padding: clamp(44px, 6.6vh, 68px) clamp(30px, 4.8vw, 68px) clamp(22px, 3.4vh, 36px)
+    clamp(36px, 5.2vw, 76px);
+  gap: clamp(28px, 4.6vw, 72px);
+}
+
+.lyrics-apple-left {
+  width: clamp(232px, 27.5vw, 348px);
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+  padding: clamp(12px, 3.2vh, 40px) 0 0;
+}
+
+.lyrics-apple-left-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.lyrics-apple-cover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 30px 62px -20px rgba(0, 0, 0, 0.68),
+    0 10px 24px -12px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  /* 播放时保持原尺寸，暂停时常驻缩到 0.86；点击瞬间由方向 keyframes 覆盖，结束后回到对应状态 */
+  transform: scale(1);
+  transform-origin: center center;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lyrics-apple-root[data-lyrics-playing='true'] .lyrics-apple-cover {
+  transform: scale(1);
+}
+
+.lyrics-apple-root[data-lyrics-playing='false'] .lyrics-apple-cover {
+  transform: scale(0.86);
+}
+
+.lyrics-apple-cover [data-lyrics-cover-art='image'],
+.lyrics-apple-cover-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lyrics-apple-cover [data-lyrics-cover-art='placeholder'] {
+  position: absolute;
+  inset: 0;
+}
+
+.lyrics-apple-cover-icon {
+  width: 28%;
+  height: auto;
+  color: rgba(255, 255, 255, 0.32);
+}
+
+.lyrics-apple-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  margin-top: clamp(18px, 2.4vh, 26px);
+  text-align: center;
+}
+
+.lyrics-apple-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(17px, 1.65vw, 21px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: rgba(255, 255, 255, 0.96);
+  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.28);
+}
+
+.lyrics-apple-artists {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(13px, 1.15vw, 15px);
+  font-weight: 500;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.lyrics-apple-meta-sep {
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.lyrics-apple-meta-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  transition: color 0.18s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lyrics-apple-meta-link:hover {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.lyrics-apple-album {
+  max-width: 100%;
+  overflow: hidden;
+  margin-top: 1px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.44);
+}
+
+/* ---------- 左侧播控 ---------- */
+
+.lyrics-apple-left-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.lyrics-apple-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(4px, 1vw, 16px);
+  height: 56px;
+}
+
+.lyrics-apple-transport-aux {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  /* 亮色模糊背景上用极淡的暗色圆托底，避免白色图标被亮底吃掉；不用 filter，6 号不增加合成开销 */
+  background: rgba(0, 0, 0, 0.16);
+  color: #fff;
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background-color 0.18s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lyrics-apple-transport-aux:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.lyrics-apple-transport-aux.is-active {
+  color: #fff;
+}
+
+.lyrics-apple-skip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.84);
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    opacity 0.18s ease,
+    transform 0.18s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lyrics-apple-skip:hover {
+  color: #fff;
+}
+
+.lyrics-apple-skip-icon {
+  display: block;
+  flex-shrink: 0;
+  width: 27px;
+  height: 27px;
+  overflow: visible;
+}
+
+/* 上一首 / 下一首点击滚动：双层图标在同一窗口内按箭头方向滚出 / 滚入 */
+.lyrics-apple-skip-glyph {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  overflow: hidden;
+}
+
+.lyrics-apple-skip-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+}
+
+.lyrics-apple-skip-layer-current {
+  z-index: 1;
+}
+
+.lyrics-apple-skip-layer-next {
+  z-index: 0;
+}
+
+@keyframes lyrics-apple-skip-next-out-a {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+}
+
+@keyframes lyrics-apple-skip-next-out-b {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+}
+
+@keyframes lyrics-apple-skip-next-in-a {
+  0%,
+  38% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(-115%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes lyrics-apple-skip-next-in-b {
+  0%,
+  38% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(-115%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes lyrics-apple-skip-prev-out-a {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+}
+
+@keyframes lyrics-apple-skip-prev-out-b {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+}
+
+@keyframes lyrics-apple-skip-prev-in-a {
+  0%,
+  38% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(115%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes lyrics-apple-skip-prev-in-b {
+  0%,
+  38% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(115%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.lyrics-apple-root[data-skip-flash='a'][data-skip-direction='next']
+  .lyrics-apple-skip-layer-current {
+  animation: lyrics-apple-skip-next-out-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.lyrics-apple-root[data-skip-flash='b'][data-skip-direction='next']
+  .lyrics-apple-skip-layer-current {
+  animation: lyrics-apple-skip-next-out-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.lyrics-apple-root[data-skip-flash='a'][data-skip-direction='next'] .lyrics-apple-skip-layer-next {
+  animation: lyrics-apple-skip-next-in-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.lyrics-apple-root[data-skip-flash='b'][data-skip-direction='next'] .lyrics-apple-skip-layer-next {
+  animation: lyrics-apple-skip-next-in-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.lyrics-apple-root[data-skip-flash='a'][data-skip-direction='prev']
+  .lyrics-apple-skip-layer-current {
+  animation: lyrics-apple-skip-prev-out-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.lyrics-apple-root[data-skip-flash='b'][data-skip-direction='prev']
+  .lyrics-apple-skip-layer-current {
+  animation: lyrics-apple-skip-prev-out-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.lyrics-apple-root[data-skip-flash='a'][data-skip-direction='prev'] .lyrics-apple-skip-layer-next {
+  animation: lyrics-apple-skip-prev-in-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.lyrics-apple-root[data-skip-flash='b'][data-skip-direction='prev'] .lyrics-apple-skip-layer-next {
+  animation: lyrics-apple-skip-prev-in-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+.lyrics-apple-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  cursor: pointer;
+  box-shadow:
+    0 8px 22px -8px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.18s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lyrics-apple-play:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+/* 播放 / 暂停图标：两片伪元素在「双竖条 ↔ 向右三角」之间做 SF Symbols Replace 式形变。
+   播放态两片在中间叠压 0.8px 并由左片压在上层，避免亚像素抗锯齿留下竖向透明接缝；
+   底 15px、宽约 13px，按等边三角形比例，外缘用多边形切出圆角。 */
+.lyrics-apple-play-glyph {
+  position: relative;
+  display: block;
+  width: 24px;
+  height: 24px;
+  color: currentColor;
+}
+
+.lyrics-apple-play-glyph::before,
+.lyrics-apple-play-glyph::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5.5px;
+  height: 15px;
+  margin-top: -7.5px;
+  margin-left: -2.75px;
+  border-radius: 2.2px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 100% 0, 100% 100%, 100% 100%, 0 100%);
+  transition:
+    clip-path 320ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform, clip-path;
+}
+
+/* 暂停态（isPlaying=true）：两根圆角竖条 */
+.lyrics-apple-play-glyph::before {
+  transform: translateX(-4px);
+}
+
+.lyrics-apple-play-glyph::after {
+  transform: translateX(4px);
+}
+
+/* 播放态（isPlaying=false）：两片展开为等边圆角三角，左片右缘叠在右片之上 */
+.lyrics-apple-play[data-playing='false'] .lyrics-apple-play-glyph::before {
+  clip-path: polygon(0 0, 88% 22%, 100% 27%, 100% 73%, 88% 78%, 0 100%);
+  transform: translateX(-2.89px) scaleX(1.35);
+  z-index: 1;
+}
+
+.lyrics-apple-play[data-playing='false'] .lyrics-apple-play-glyph::after {
+  clip-path: polygon(0 25.5%, 90% 46%, 100% 50%, 100% 50%, 90% 54%, 0 74.5%);
+  transform: translateX(3.19px) scaleX(1.16);
+  z-index: 0;
+}
+
+@keyframes lyrics-apple-play-bounce-a {
+  0% {
+    transform: scale(1);
+  }
+  18% {
+    transform: scale(0.84);
+  }
+  48% {
+    transform: scale(1.14);
+  }
+  70% {
+    transform: scale(0.965);
+  }
+  86% {
+    transform: scale(1.025);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes lyrics-apple-play-bounce-b {
+  0% {
+    transform: scale(1);
+  }
+  18% {
+    transform: scale(0.84);
+  }
+  48% {
+    transform: scale(1.14);
+  }
+  70% {
+    transform: scale(0.965);
+  }
+  86% {
+    transform: scale(1.025);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.lyrics-apple-root[data-play-flash='a'] .lyrics-apple-play-glyph {
+  animation: lyrics-apple-play-bounce-a 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+
+.lyrics-apple-root[data-play-flash='b'] .lyrics-apple-play-glyph {
+  animation: lyrics-apple-play-bounce-b 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+
+/* 播放：从暂停态 0.86 弹到略微过冲再回落 1；暂停：从 1 明显缩到 0.80 再回弹停在 0.86 */
+@keyframes lyrics-apple-cover-play-a {
+  0% {
+    transform: scale(0.86);
+  }
+  22% {
+    transform: scale(1.045);
+  }
+  50% {
+    transform: scale(0.984);
+  }
+  74% {
+    transform: scale(1.008);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes lyrics-apple-cover-play-b {
+  0% {
+    transform: scale(0.86);
+  }
+  22% {
+    transform: scale(1.045);
+  }
+  50% {
+    transform: scale(0.984);
+  }
+  74% {
+    transform: scale(1.008);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes lyrics-apple-cover-pause-a {
+  0% {
+    transform: scale(1);
+  }
+  18% {
+    transform: scale(0.8);
+  }
+  48% {
+    transform: scale(0.882);
+  }
+  74% {
+    transform: scale(0.85);
+  }
+  100% {
+    transform: scale(0.86);
+  }
+}
+
+@keyframes lyrics-apple-cover-pause-b {
+  0% {
+    transform: scale(1);
+  }
+  18% {
+    transform: scale(0.8);
+  }
+  48% {
+    transform: scale(0.882);
+  }
+  74% {
+    transform: scale(0.85);
+  }
+  100% {
+    transform: scale(0.86);
+  }
+}
+
+/* 点击播放 / 暂停时左侧专辑封面按方向同步跟动（transform 与 dock-hover-scale 的 scale 属性互不冲突） */
+.lyrics-apple-root[data-play-flash='a'][data-play-action='play'] .lyrics-apple-cover {
+  animation: lyrics-apple-cover-play-a 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lyrics-apple-root[data-play-flash='b'][data-play-action='play'] .lyrics-apple-cover {
+  animation: lyrics-apple-cover-play-b 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lyrics-apple-root[data-play-flash='a'][data-play-action='pause'] .lyrics-apple-cover {
+  animation: lyrics-apple-cover-pause-a 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lyrics-apple-root[data-play-flash='b'][data-play-action='pause'] .lyrics-apple-cover {
+  animation: lyrics-apple-cover-pause-b 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lyrics-apple-progress {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 0 2px;
+  --track-bg: rgba(255, 255, 255, 0.22);
+  /* 与 6 号每帧扫光重绘隔离，避免悬停/拖动进度条时被右侧歌词重绘挤抖 */
+  contain: layout style;
+  transform: translateZ(0);
+}
+
+.lyrics-apple-progress .lyrics-progress-track {
+  will-change: height;
+}
+
+.lyrics-apple-progress [data-progress-thumb] {
+  will-change: opacity, transform;
+}
+
+.lyrics-apple-progress > div > span {
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.lyrics-apple-progress .lyrics-progress-fill {
+  background-color: rgba(255, 255, 255, 0.92);
+}
+
+.lyrics-apple-utility {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  opacity: 0.72;
+  transition: opacity 0.25s ease;
+}
+
+.lyrics-apple-utility:hover,
+.lyrics-apple-utility:focus-within {
+  opacity: 1;
+}
+
+.lyrics-apple-utility-actions,
+.lyrics-apple-utility-controls {
+  display: flex;
+  align-items: center;
+}
+
+/* 样式 6/7 的字号控件：与左侧「隐藏 / 添加歌单」一一对应的两个独立圆形按钮 */
+.lyrics-apple-font-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+  -webkit-app-region: no-drag;
+}
+
+/* ---------- 右侧歌词视口 ---------- */
+
+.lyrics-apple-right {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.lyrics-apple-lyrics {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: default;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 10%,
+    #000 84%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 84%, transparent 100%);
+}
+
+.lyrics-apple-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  transform: translate3d(0, 0, 0);
+  will-change: transform, opacity;
+  transition: opacity 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 切歌：先让旧歌词完全淡出，再在不可见状态把新歌词吸附到正确行，最后整体淡入，避免硬切和位置跳动 */
+.lyrics-apple-right.is-swapping .lyrics-apple-content {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.lyrics-apple-line {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 clamp(20px, 3.3vh, 32px);
+  padding: 0 6px 0 2px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transform-origin: left center;
+  transform: scale(var(--apple-scale, 1));
+  opacity: var(--apple-opacity, 1);
+  filter: blur(var(--apple-blur, 0px));
+  transition:
+    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+  -webkit-app-region: no-drag;
+}
+
+.lyrics-apple-line:not(.is-active):hover {
+  opacity: 0.74;
+  filter: blur(0px);
+}
+
+.lyrics-apple-line-main {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.lyrics-apple-line-text {
+  display: block;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: calc(var(--apple-base) * 0.84);
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  color: rgba(255, 255, 255, 0.96);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.36);
+}
+
+.lyrics-apple-line.is-active .lyrics-apple-line-text {
+  font-size: var(--apple-base);
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+}
+
+.lyrics-apple-line.is-active .lyrics-apple-line-text-base {
+  color: rgba(255, 255, 255, 0.43);
+  text-shadow: none;
+}
+
+.lyrics-apple-line-text-sweep {
+  position: absolute;
+  inset: 0;
+  color: #fff;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    #000 0%,
+    #000 calc(var(--apple-sweep, -8%) - 4%),
+    transparent calc(var(--apple-sweep, -8%) + 4%)
+  );
+  mask-image: linear-gradient(
+    90deg,
+    #000 0%,
+    #000 calc(var(--apple-sweep, -8%) - 4%),
+    transparent calc(var(--apple-sweep, -8%) + 4%)
+  );
+  /* 用 text-shadow 替代 drop-shadow filter：避免每帧更新 mask 时额外做整行模糊合成，降低扫光重绘开销 */
+  text-shadow:
+    0 2px 20px rgba(0, 0, 0, 0.36),
+    0 0 14px rgba(255, 255, 255, 0.16);
+  transform: translateZ(0);
+  will-change: -webkit-mask-image, mask-image;
+}
+
+.lyrics-apple-line-translation {
+  max-width: 100%;
+  margin-top: 0.3em;
+  font-size: calc(var(--apple-base) * 0.42);
+  font-weight: 500;
+  line-height: 1.36;
+  letter-spacing: 0;
+  color: rgba(255, 255, 255, 0.58);
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.32);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.lyrics-apple-line.is-active .lyrics-apple-line-translation {
+  margin-top: calc(var(--apple-base) * 0.24);
+  font-size: calc(var(--apple-base) * 0.46);
+  color: rgba(255, 255, 255, 0.74);
+}
+
+/* 手动浏览歌词时解除景深模糊、整体提亮，停止 4 秒后弹簧回到当前句 */
+.lyrics-apple-right.is-browsing .lyrics-apple-line {
+  filter: none;
+  opacity: 0.68;
+}
+
+.lyrics-apple-right.is-browsing .lyrics-apple-line.is-active {
+  opacity: 1;
+}
+
+.lyrics-apple-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding-left: 4px;
+  font-size: calc(var(--apple-base) * 0.66);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.46);
+}
+
+/* ---------- 进退场 ---------- */
+
+@keyframes lyrics-apple-enter {
+  from {
+    opacity: 0;
+    transform: scale(1.006);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.lyrics-apple-enter {
+  animation: lyrics-apple-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lyrics-apple-leave {
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+@media (max-width: 980px) {
+  .lyrics-apple-stage {
+    gap: 24px;
+    padding-right: 28px;
+    padding-left: 28px;
+  }
+
+  .lyrics-apple-left {
+    width: clamp(200px, 27vw, 252px);
+  }
+
+  .lyrics-apple-transport {
+    gap: 4px;
+  }
+
+  .lyrics-apple-transport-aux {
+    width: 32px;
+    height: 32px;
+  }
+
+  .lyrics-apple-skip {
+    width: 32px;
+    height: 32px;
+  }
+
+  .lyrics-apple-skip-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .lyrics-apple-skip-glyph {
+    width: 22px;
+    height: 22px;
+  }
+
+  .lyrics-apple-play {
+    width: 46px;
+    height: 46px;
+  }
+}
+
+@media (max-height: 660px) {
+  .lyrics-apple-left {
+    padding-top: 0;
+  }
+
+  .lyrics-apple-meta {
+    margin-top: 14px;
+  }
+
+  .lyrics-apple-left-dock {
+    gap: 8px;
+  }
+
+  .lyrics-apple-transport {
+    height: 50px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyrics-apple-backdrop [data-lyrics-cover-art='image'],
+  .lyrics-apple-backdrop-blob,
+  .lyrics-apple-enter {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .lyrics-apple-line,
+  .lyrics-apple-content,
+  .lyrics-apple-cover,
+  .lyrics-apple-play,
+  .lyrics-apple-skip,
+  .lyrics-apple-play-glyph::before,
+  .lyrics-apple-play-glyph::after {
+    transition-duration: 0.001ms !important;
+  }
+
+  .lyrics-apple-root[data-play-flash] .lyrics-apple-play-glyph,
+  .lyrics-apple-root[data-play-flash] .lyrics-apple-cover,
+  .lyrics-apple-root[data-skip-flash] .lyrics-apple-skip-layer {
+    animation: none !important;
+  }
+}

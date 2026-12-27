@@ -649,13 +649,13 @@ fn parse_lyrics(rest: &[String]) -> Result<Outcome, String> {
         (Some("style"), Some(style), 2) => {
             let style: u8 = style
                 .parse::<u8>()
-                .map_err(|_| "歌词样式必须是 1、2、3 或 4".to_string())?;
-            if !(1..=4).contains(&style) {
-                return Err("歌词样式必须是 1、2、3 或 4".to_string());
+                .map_err(|_| "歌词样式必须是 1、2、3、4、6 或 7".to_string())?;
+            if !matches!(style, 1 | 2 | 3 | 4 | 6 | 7) {
+                return Err("歌词样式必须是 1、2、3、4、6 或 7".to_string());
             }
             Ok(request("lyrics_style", json!({ "style": style })))
         }
-        _ => Err("用法：jlocal-cli lyrics open | close | style <1|2|3|4>".to_string()),
+        _ => Err("用法：jlocal-cli lyrics open | close | style <1|2|3|4|6|7>".to_string()),
     }
 }
 
@@ -1100,7 +1100,7 @@ JlocalMusic 未启动时，CLI 会自动唤起应用并等待界面与曲库就�
 
 界面模式
   jlocal-cli lyrics open | close                打开 / 关闭歌词界面（普通歌词页；mini 中作用于 mini 歌词，不退出 mini）
-  jlocal-cli lyrics style <1|2|3|4>             打开全屏歌词界面并切到样式 1 / 2 / 3 / 4（会退出 mini）
+  jlocal-cli lyrics style <1|2|3|4|6|7>         打开全屏歌词界面并切到样式 1 / 2 / 3 / 4 / 6 / 7（会退出 mini）
   jlocal-cli mini enter | exit                  进入 / 退出 mini 模式
   jlocal-cli mini lyrics on | off               打开 / 关闭 mini 专辑底部歌词（on 会自动进入 mini）
   jlocal-cli mini queue on | off | toggle       打开 / 关闭 / 切换 mini 专辑底部正在播放列表（on 会自动进入 mini；与 mini 歌词互斥）
@@ -1346,6 +1346,14 @@ mod tests {
         assert_eq!(
             parse(&["lyrics", "style", "4"]).unwrap(),
             request("lyrics_style", json!({"style": 4}))
+        );
+        assert_eq!(
+            parse(&["lyrics", "style", "6"]).unwrap(),
+            request("lyrics_style", json!({"style": 6}))
+        );
+        assert_eq!(
+            parse(&["lyrics", "style", "7"]).unwrap(),
+            request("lyrics_style", json!({"style": 7}))
         );
         assert!(parse(&["lyrics", "style", "5"]).is_err());
         assert!(parse(&["mini", "lyrics"]).is_err());

@@ -1,7 +1,8 @@
-import { Minus, Plus, Minimize2 } from 'lucide-react'
+import { Minus, Plus } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { usePlayerStore } from '../stores/playerStore'
+import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
 import { useCoverStore } from '../stores/coverStore'
 import { useSongCover } from '../hooks/useSongCover'
 import { useSmoothedColor } from '../hooks/useSmoothedColor'
@@ -32,21 +33,25 @@ import {
 import { writeStorageString } from '../utils/storage'
 import { buildFlatLyricsPalette } from '../utils/lyricsPalette'
 import { calmLyricsAccent, calmLyricsSecondaryAccent } from '../utils/lyricsAccent'
-import { type ImmersiveLyricsStyle } from '../utils/lyricsStyle'
+import { type ImmersiveLyricsStyle, getImmersiveLyricsStyleNumber } from '../utils/lyricsStyle'
 import { DEFAULT_COLOR_TRANSITION_MS } from '../hooks/useSmoothedColor'
 import LyricsWindowsImmersive from '../components/player/LyricsWindowsImmersive'
 import LyricsFlatImmersive from '../components/player/LyricsFlatImmersive'
 import { LyricsWildImmersive } from '@lyrics-wild'
+import { LyricsAppleImmersive } from '@lyrics-apple'
+import type { LyricsAppleImmersiveProps } from '../editions/lyricsAppleTypes'
 import LyricsClassicImmersive from '../components/player/LyricsClassicImmersive'
 import LyricsNormalLayout from '../components/player/LyricsNormalLayout'
 import LyricsFontMenu from '../components/player/LyricsFontMenu'
 import { useLyricsImmersive } from '../hooks/useLyricsImmersive'
 import LyricsPane, { type LyricsPaneVariant } from '../components/player/LyricsPane'
 import LyricsActionButtons from '../components/player/lyrics/LyricsActionButtons'
+import LyricsFullscreenIcon from '../components/player/lyrics/LyricsFullscreenIcon'
 import { useLyricsTrackMeta } from '../hooks/useLyricsTrackMeta'
 import { useLyricsLines } from '../hooks/useLyricsLines'
 import { useLyricsScroll } from '../hooks/useLyricsScroll'
 import { playNextWithFeedback, playPrevWithFeedback } from '../utils/playbackFeedback'
+import { toggleSongLike } from '../utils/songActions'
 
 /** 样式 2（flat-fx）场景底色 / 当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
 const FX_COLOR_TRANSITION_MS = 320
@@ -62,6 +67,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const seek = usePlayerStore((state) => state.seek)
   const duration = usePlayerStore((state) => state.duration)
+  const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
+  const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const navigateEntity = useEntityNavStore((s) => s.navigate)
   // 沉浸歌词快捷操作：喜欢 / 隐藏 / 加入歌单
   const isLiked = useLibraryStore((state) =>
@@ -407,15 +414,19 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const songDuration = (duration && duration > 0 ? duration : currentSong.duration) || 0
 
   /** 标准歌词界面的简洁字号调节：只保留一个减号和一个加号，正常 / 沉浸模式共用 */
-  const renderFontSizeControls = (variant: 'classic' | 'flat' | 'wild' | 'normal') => {
+  const renderFontSizeControls = (variant: 'classic' | 'flat' | 'wild' | 'apple' | 'normal') => {
     const isWild = variant === 'wild'
-    const btnClass = cn(
-      'hit-expand-y [--hit-expand:6px] w-8 h-8 flex items-center justify-center transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none',
-      isWild
-        ? // 样式4：与平面海报一致的方块反馈，悬停 / 按下不再出现圆形底色
-          'rounded-none hover:text-white active:bg-white/25 active:scale-95'
-        : 'rounded-full hover:text-white active:scale-90'
-    )
+    const isApple = variant === 'apple'
+    const btnClass = isApple
+      ? // Apple 6/7：与左侧「隐藏 / 添加歌单」同尺寸同材质的两个独立圆形按钮
+        'm3-state gravity-press h-7 w-7 flex items-center justify-center rounded-full border bg-white/[0.06] hover:bg-white/[0.16] text-white/90 hover:text-white transition-colors duration-200 disabled:opacity-30 disabled:pointer-events-none'
+      : cn(
+          'hit-expand-y [--hit-expand:6px] w-8 h-8 flex items-center justify-center transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none',
+          isWild
+            ? // 样式4：与平面海报一致的方块反馈，悬停 / 按下不再出现圆形底色
+              'rounded-none hover:text-white active:bg-white/25 active:scale-95'
+            : 'rounded-full hover:text-white active:scale-90'
+        )
     return (
       <div
         data-no-drag
@@ -427,6 +438,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
           variant === 'flat' && 'bg-black/20',
           // 样式4：彻底去掉字号控件外圈亮框与内边距，只保留裸图标按钮
           isWild && 'gap-1 p-0',
+          isApple && 'lyrics-apple-font-control',
           variant === 'normal' &&
             'gap-0.5 rounded-full border border-white/10 bg-black/25 p-1 text-zinc-300'
         )}
@@ -440,10 +452,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={() => changeLyricFontSize(lyricFontSize - 2)}
             className={btnClass}
           >
-            <Minus size={15} />
+            <Minus size={isApple ? 13 : 15} />
           </button>
         </Tooltip>
-        <span aria-hidden="true" className="w-px h-4 bg-white/10" />
+        {!isApple && <span aria-hidden="true" className="w-px h-4 bg-white/10" />}
         <Tooltip label="放大歌词">
           <button
             type="button"
@@ -453,7 +465,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={() => changeLyricFontSize(lyricFontSize + 2)}
             className={btnClass}
           >
-            <Plus size={15} />
+            <Plus size={isApple ? 13 : 15} />
           </button>
         </Tooltip>
       </div>
@@ -481,14 +493,11 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={handleExitImmersive}
             aria-label="退出全屏歌词"
             className={cn(
-              'flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-[background-color,border-color,transform] duration-150 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
-              flat
-                ? 'border bg-black/20 hover:text-white'
-                : 'lg-glass border border-white/20 hover:text-white'
+              'lyrics-immersive-exit flex h-9 w-9 items-center justify-center rounded-full p-0 text-white/90 transition-[background-color,border-color,color,transform] duration-150 hover:text-white active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+              flat ? 'border bg-black/20' : 'lg-glass border border-white/20'
             )}
           >
-            <Minimize2 size={14} />
-            <span>退出</span>
+            <LyricsFullscreenIcon direction="exit" size={16} />
           </button>
         </Tooltip>
       </div>
@@ -547,7 +556,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     />
   )
 
-  const renderImmersiveActions = (compact = false, flat = false) => (
+  const renderImmersiveActions = (compact = false, flat = false, showLike = true) => (
     <LyricsActionButtons
       songPath={currentSong.path}
       isLiked={isLiked}
@@ -555,6 +564,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       accent={immersiveAccent}
       compact={compact}
       flat={flat}
+      showLike={showLike}
     />
   )
 
@@ -562,6 +572,61 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   // 用 portal 而不是留在 main 内，是因为视图入场动画的 transform 会把 fixed 子元素
   // 的定位基准变成 main 区域，无法盖住左侧栏。
   if (isImmersive) {
+    // 样式 6–10（Apple 原生歌词）走 Pro-only 的 @lyrics-apple 入口；标准构建解析为返回 null 的占位
+    if (immersiveStyle.startsWith('apple-')) {
+      const appleProps: LyricsAppleImmersiveProps = {
+        styleNumber: getImmersiveLyricsStyleNumber(
+          immersiveStyle
+        ) as LyricsAppleImmersiveProps['styleNumber'],
+        palette: flatPalette,
+        accent: immersiveAccent,
+        styleVars: immersiveVars,
+        coverSrc,
+        title: meta.title,
+        album: meta.album,
+        albumRaw: meta.albumRaw,
+        artist: meta.artist,
+        artistNames: meta.artistNames,
+        isPlaying,
+        duration: songDuration,
+        leaving: immersiveLeaving,
+        suppressEnter: suppressImmersiveEnter,
+        closing,
+        lyricLines: lines.lyricLines,
+        lineIndex: lines.lineIndex,
+        lyricOffsetMs: lines.lyricOffsetMs,
+        isLoading: lines.isLoading,
+        lyricsFading: lines.lyricsFading,
+        lyricFontSize,
+        onExit: handleExitImmersive,
+        onContextMenu: handleLyricsContextMenu,
+        onCoverClick: () => {
+          void handleCoverClick()
+        },
+        onOpenAlbum: handleOpenAlbum,
+        onOpenArtist: handleOpenArtist,
+        onPrev: () => {
+          void playPrevWithFeedback()
+        },
+        onNext: () => {
+          void playNextWithFeedback()
+        },
+        playMode,
+        onCyclePlayMode: cyclePlayMode,
+        isLiked,
+        onToggleLike: () => {
+          void toggleSongLike(currentSong.path)
+        },
+        onSeek: seek,
+        controls: renderFontSizeControls('apple'),
+        // 喜欢按钮已移到右侧播控区，左侧快捷区不再重复渲染
+        actions: renderImmersiveActions(true, true, false),
+        topControls: renderImmersiveTopControls('glass'),
+        fontMenuPortal,
+      }
+      return createPortal(<LyricsAppleImmersive {...appleProps} />, document.body)
+    }
+
     // 样式2（flat-fx 平面特效）/ 样式3（Windows 适配版平面）/ 样式4（狂野平面）共用独立沉浸组件
     if (immersiveStyle === 'windows' || immersiveStyle === 'flat-fx' || immersiveStyle === 'wild') {
       const isFx = immersiveStyle === 'flat-fx'

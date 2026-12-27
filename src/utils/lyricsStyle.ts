@@ -8,37 +8,52 @@ import { readStorageString, writeStorageString } from './storage'
  * - 2 flat-fx：平面 + 特效（专辑色底、错版描边回声、扫光、动态纹理）
  * - 3 windows：Windows 适配版，纯平面排版（专辑色底 + 色块 + 超大当前行）
  * - 4 wild：狂野平面，参考样式 3 的平面海报但更夸张：超大当前句、更少更小的上下文行、超大播放按钮
+ * - 6 apple-css：Apple 原生歌词 · DOM + CSS Mask 连续扫光（标准版 / Pro）
+ * - 7 apple-token：Apple 原生歌词 · DOM 逐词 Token 点亮（Pro）
  *
- * 样式4 仅 Pro 构建可用；标准版构建不引用对应组件、CSS 与得意黑字体。
+ * 样式 4 与 7–10 仅 Pro 构建可用；样式 6 自 v1.12.2 起标准版与 Pro 均可使用。
  */
-export type ImmersiveLyricsStyle = 'classic' | 'windows' | 'flat-fx' | 'wild'
+export type ImmersiveLyricsStyle =
+  'classic' | 'windows' | 'flat-fx' | 'wild' | 'apple-css' | 'apple-token'
 
-/** 官方编号唯一映射：1 classic / 2 flat-fx / 3 windows / 4 wild */
-export const IMMERSIVE_STYLE_NUMBER: Record<ImmersiveLyricsStyle, 1 | 2 | 3 | 4> = {
+/** 当前构建可用的官方样式编号；5 号保留不复用 */
+export type ImmersiveLyricsStyleNumber = 1 | 2 | 3 | 4 | 6 | 7
+
+/** 官方编号唯一映射：1 classic / 2 flat-fx / 3 windows / 4 wild / 6 apple-css / 7 apple-token */
+export const IMMERSIVE_STYLE_NUMBER: Record<ImmersiveLyricsStyle, ImmersiveLyricsStyleNumber> = {
   classic: 1,
   'flat-fx': 2,
   windows: 3,
   wild: 4,
+  'apple-css': 6,
+  'apple-token': 7,
 }
 
-export function getImmersiveLyricsStyleNumber(style: ImmersiveLyricsStyle): 1 | 2 | 3 | 4 {
+const IMMERSIVE_STYLE_BY_NUMBER: Record<ImmersiveLyricsStyleNumber, ImmersiveLyricsStyle> = {
+  1: 'classic',
+  2: 'flat-fx',
+  3: 'windows',
+  4: 'wild',
+  6: 'apple-css',
+  7: 'apple-token',
+}
+
+export function getImmersiveLyricsStyleNumber(
+  style: ImmersiveLyricsStyle
+): ImmersiveLyricsStyleNumber {
   return IMMERSIVE_STYLE_NUMBER[style]
 }
 
-export function getImmersiveLyricsStyleByNumber(styleNumber: 1 | 2 | 3 | 4): ImmersiveLyricsStyle {
-  return styleNumber === 1
-    ? 'classic'
-    : styleNumber === 2
-      ? 'flat-fx'
-      : styleNumber === 3
-        ? 'windows'
-        : 'wild'
+export function getImmersiveLyricsStyleByNumber(
+  styleNumber: ImmersiveLyricsStyleNumber
+): ImmersiveLyricsStyle {
+  return IMMERSIVE_STYLE_BY_NUMBER[styleNumber]
 }
 
-/** 当前构建支持的全屏歌词样式编号上限（标准版 3，Pro 版 4） */
-export const MAX_IMMERSIVE_LYRICS_STYLE_NUMBER = IS_PRO_EDITION ? 4 : 3
+/** 当前构建支持的全屏歌词样式编号上限（标准版 6，Pro 版 7；5 号跳过不可用） */
+export const MAX_IMMERSIVE_LYRICS_STYLE_NUMBER = IS_PRO_EDITION ? 7 : 6
 /** 界面说明用的编号范围文案（与历史文案保持 en dash 格式） */
-export const IMMERSIVE_STYLE_RANGE_LABEL = IS_PRO_EDITION ? '1–4' : '1–3'
+export const IMMERSIVE_STYLE_RANGE_LABEL = IS_PRO_EDITION ? '1–4、6–7' : '1–3、6'
 
 const STANDARD_IMMERSIVE_STYLE_OPTIONS: Array<{
   value: ImmersiveLyricsStyle
@@ -47,15 +62,32 @@ const STANDARD_IMMERSIVE_STYLE_OPTIONS: Array<{
   { value: 'classic', label: '1' },
   { value: 'flat-fx', label: '2' },
   { value: 'windows', label: '3' },
+  { value: 'apple-css', label: '6' },
 ]
 
-/** 放大歌词界面风格选项：统一在歌词右键菜单中切换；样式4 仅在 Pro 构建追加 */
+/** 放大歌词界面风格选项：统一在歌词右键菜单中切换；样式4、7 仅在 Pro 构建追加，样式6 双版可用 */
 export const IMMERSIVE_STYLE_OPTIONS: Array<{
   value: ImmersiveLyricsStyle
   label: string
 }> = IS_PRO_EDITION
-  ? [...STANDARD_IMMERSIVE_STYLE_OPTIONS, { value: 'wild', label: '4' }]
+  ? [
+      { value: 'classic', label: '1' },
+      { value: 'flat-fx', label: '2' },
+      { value: 'windows', label: '3' },
+      { value: 'wild', label: '4' },
+      { value: 'apple-css', label: '6' },
+      { value: 'apple-token', label: '7' },
+    ]
   : STANDARD_IMMERSIVE_STYLE_OPTIONS
+
+/** 当前构建中可用的官方样式编号（Agent / CLI 入参白名单，5 号空缺不合法） */
+export function isSupportedImmersiveLyricsStyleNumber(
+  value: unknown
+): value is ImmersiveLyricsStyleNumber {
+  return IMMERSIVE_STYLE_OPTIONS.some(
+    (option) => getImmersiveLyricsStyleNumber(option.value) === value
+  )
+}
 
 export const IMMERSIVE_LYRICS_STYLE_KEY = 'jlocal:lyrics-immersive-style'
 
@@ -70,7 +102,8 @@ export function isImmersiveLyricsStyle(value: unknown): value is ImmersiveLyrics
     value === 'classic' ||
     value === 'windows' ||
     value === 'flat-fx' ||
-    (IS_PRO_EDITION && value === 'wild')
+    value === 'apple-css' ||
+    (IS_PRO_EDITION && (value === 'wild' || value === 'apple-token'))
   )
 }
 

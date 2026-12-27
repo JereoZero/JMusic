@@ -1,0 +1,14 @@
+/* 样式 7：Apple 原生歌词 · DOM 逐词 Token 点亮（Pro 专用） */
+
+.lyrics-apple-token-line {
+  display: block;
+}
+
+.lyrics-apple-token {
+  color: rgba(255, 255, 255, 0.38);
+  color: rgb(255 255 255 / calc(0.38 + var(--apple-token-progress, 0) * 0.62));
+  text-shadow:
+    0 2px 18px rgba(0, 0, 0, 0.36),
+    0 0 calc(var(--apple-token-glow, 0) * 20px)
+      rgb(255 255 255 / calc(var(--apple-token-glow, 0) * 0.42));
+}

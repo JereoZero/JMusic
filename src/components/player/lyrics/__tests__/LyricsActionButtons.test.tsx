@@ -58,4 +58,21 @@ describe('LyricsActionButtons', () => {
     )
     expect(screen.getByRole('button', { name: '取消喜欢' })).toBeInTheDocument()
   })
+
+  it('showLike=false 时不渲染喜欢按钮（Apple 6/7 喜欢按钮在右侧播控区）', () => {
+    render(
+      <LyricsActionButtons
+        songPath="/song.mp3"
+        isLiked={false}
+        isHidden={false}
+        accent="#57c7ff"
+        compact
+        flat
+        showLike={false}
+      />
+    )
+    expect(screen.queryByRole('button', { name: '添加到喜欢' })).toBeNull()
+    expect(screen.getByRole('button', { name: '隐藏歌曲' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '把当前歌曲加入歌单' })).toBeInTheDocument()
+  })
 })

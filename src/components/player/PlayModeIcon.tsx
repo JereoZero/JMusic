@@ -4,6 +4,7 @@ import type { PlayMode } from '../../types'
 interface PlayModeIconProps {
   mode: PlayMode
   size?: number
+  strokeWidth?: number
 }
 
 /**
@@ -39,19 +40,27 @@ function ListBulletIcon({ size }: { size: number }) {
  * - shuffle：随机交叉箭头
  * - hot：火苗（随机热播，独立图标避免与随机交叉箭头叠在一起显乱）
  */
-export default function PlayModeIcon({ mode, size = 16 }: PlayModeIconProps) {
+export default function PlayModeIcon({ mode, size = 16, strokeWidth }: PlayModeIconProps) {
   if (mode === 'hot') {
     return (
       <Flame
         size={size}
-        strokeWidth={2.2}
+        strokeWidth={strokeWidth ?? 2.2}
         fill="currentColor"
         data-mode-icon="hot"
         aria-hidden="true"
       />
     )
   }
-  if (mode === 'shuffle') return <Shuffle size={size} aria-hidden="true" />
-  if (mode === 'loop') return <Repeat1 size={size} aria-hidden="true" />
+  if (mode === 'shuffle') {
+    return (
+      <Shuffle size={size} strokeWidth={strokeWidth} data-mode-icon="shuffle" aria-hidden="true" />
+    )
+  }
+  if (mode === 'loop') {
+    return (
+      <Repeat1 size={size} strokeWidth={strokeWidth} data-mode-icon="loop" aria-hidden="true" />
+    )
+  }
   return <ListBulletIcon size={size} />
 }

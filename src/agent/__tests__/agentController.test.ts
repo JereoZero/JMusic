@@ -12,7 +12,7 @@ import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useUiStore } from '../../stores/uiStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../../stores/playQueueStore'
-import { writeImmersiveLyricsStyle } from '../../utils/lyricsStyle'
+import { writeImmersiveLyricsStyle, type ImmersiveLyricsStyleNumber } from '../../utils/lyricsStyle'
 import { IS_PRO_EDITION } from '../../config/edition'
 import type { Song, PlaylistSummary } from '../../types'
 
@@ -493,7 +493,7 @@ describe('agentController - 歌词与 mini 界面', () => {
     const closeLyrics = vi.fn(() => {
       state.lyricsOpen = false
     })
-    const setLyricsStyle = vi.fn((style: 1 | 2 | 3 | 4) => {
+    const setLyricsStyle = vi.fn((style: ImmersiveLyricsStyleNumber) => {
       writeImmersiveLyricsStyle(
         style === 1 ? 'classic' : style === 2 ? 'flat-fx' : style === 3 ? 'windows' : 'wild'
       )
@@ -616,17 +616,32 @@ describe('agentController - 歌词与 mini 界面', () => {
     ui.unregister()
   })
 
-  it('lyrics_style 4 仅 Pro 版接受，标准版拒绝', async () => {
+  it('lyrics_style 6 双版可用，4 与 7 仅 Pro 版接受，标准版拒绝，空缺的 5 号始终无效', async () => {
     const ui = installUiBridge()
+    expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 5 }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    const apple = okData(await executeAgentCommand({ command: 'lyrics_style', style: 6 }))
+    expect(apple).toMatchObject({ lyrics_style: 6 })
+    expect(ui.setLyricsStyle).toHaveBeenCalledWith(6)
+
     if (IS_PRO_EDITION) {
-      const styled = okData(await executeAgentCommand({ command: 'lyrics_style', style: 4 }))
-      expect(styled).toMatchObject({ lyrics_style: 4 })
+      const wild = okData(await executeAgentCommand({ command: 'lyrics_style', style: 4 }))
+      expect(wild).toMatchObject({ lyrics_style: 4 })
       expect(ui.setLyricsStyle).toHaveBeenCalledWith(4)
+
+      const appleToken = okData(await executeAgentCommand({ command: 'lyrics_style', style: 7 }))
+      expect(appleToken).toMatchObject({ lyrics_style: 7 })
+      expect(ui.setLyricsStyle).toHaveBeenCalledWith(7)
     } else {
       expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 4 }))).toBe(
         'INVALID_ARGUMENT'
       )
-      expect(ui.setLyricsStyle).not.toHaveBeenCalled()
+      expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 7 }))).toBe(
+        'INVALID_ARGUMENT'
+      )
+      expect(ui.setLyricsStyle).not.toHaveBeenCalledWith(4)
+      expect(ui.setLyricsStyle).not.toHaveBeenCalledWith(7)
     }
     ui.unregister()
   })
