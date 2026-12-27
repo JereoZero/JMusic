@@ -17,6 +17,16 @@ pub struct Metadata {
 
 pub struct MetadataExtractor;
 
+#[cfg(feature = "pro-formats")]
+fn is_pro_format_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| {
+            crate::constants::PRO_LIBRARY_AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
+        })
+        .unwrap_or(false)
+}
+
 impl MetadataExtractor {
     pub fn new() -> Self {
         Self
@@ -29,7 +39,23 @@ impl MetadataExtractor {
 
     pub fn extract_blocking(path: &str) -> anyhow::Result<Metadata> {
         let path = Path::new(path);
+        match Self::extract_with_lofty(path) {
+            Ok(metadata) => Ok(metadata),
+            Err(error) => {
+                // Pro 构建新增的 WMA/TTA 不在 lofty 支持范围内，用 FFprobe 兜底读取
+                // 标题/歌手/专辑/时长；标准版行为保持不变。
+                #[cfg(feature = "pro-formats")]
+                if is_pro_format_path(path) {
+                    if let Ok(metadata) = Self::extract_with_ffprobe(path) {
+                        return Ok(metadata);
+                    }
+                }
+                Err(error)
+            }
+        }
+    }
 
+    fn extract_with_lofty(path: &Path) -> anyhow::Result<Metadata> {
         let tagged_file = Probe::open(path)?.read()?;
         let properties = tagged_file.properties();
 
@@ -70,6 +96,21 @@ impl MetadataExtractor {
             duration,
             track_number,
             cover,
+        })
+    }
+
+    #[cfg(feature = "pro-formats")]
+    fn extract_with_ffprobe(path: &Path) -> anyhow::Result<Metadata> {
+        let probe = crate::ffmpeg_decoder::probe_metadata(path)
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        Ok(Metadata {
+            title: probe.title,
+            artist: probe.artist,
+            album: probe.album,
+            album_artist: probe.album_artist.filter(|value| !value.trim().is_empty()),
+            duration: probe.duration,
+            track_number: probe.track_number,
+            cover: None,
         })
     }
 

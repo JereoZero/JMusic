@@ -4,6 +4,7 @@
 //! 播放时用 ffmpeg 把音频流式解码为 `f32le` 双声道 PCM，经管道喂给 kira。
 //! 原文件不落盘转码，也不联网。
 
+use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -124,6 +125,135 @@ struct ProbeFormat {
 struct ProbeInfo {
     sample_rate: u32,
     num_frames: usize,
+}
+
+/// 通过 FFprobe 读取的通用元数据（供 Pro 构建补齐 lofty 不支持的格式）。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FfprobeMetadata {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub duration: f64,
+    pub track_number: Option<u32>,
+}
+
+/// 解析 FFprobe 的 ffmpeg_path 配置与 PATH，得到可用的 ffprobe 路径。
+pub(crate) fn resolve_ffprobe_path() -> Option<PathBuf> {
+    if let Some(ffmpeg) = resolve_ffmpeg() {
+        if let Some(probe) = resolve_ffprobe(&ffmpeg) {
+            return Some(probe);
+        }
+    }
+    crate::converter::resolve_tool(None, "ffprobe")
+}
+
+fn collect_probe_tags(value: Option<&serde_json::Value>, out: &mut HashMap<String, String>) {
+    let Some(tags) = value.and_then(serde_json::Value::as_object) else {
+        return;
+    };
+    for (key, value) in tags {
+        let Some(text) = value.as_str() else {
+            continue;
+        };
+        out.insert(key.to_ascii_lowercase(), text.to_string());
+    }
+}
+
+fn parse_track_number(raw: Option<&String>) -> Option<u32> {
+    raw?.split('/').next()?.trim().parse::<u32>().ok()
+}
+
+fn parse_ffprobe_metadata_json(bytes: &[u8]) -> Option<FfprobeMetadata> {
+    let root: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let format = root.get("format");
+    let mut tags = HashMap::new();
+    // 标准容器通常把标签放在 format.tags；少数文件放在流 tags，先收集流再让
+    // format 覆盖，保证同名标签以容器/文件级信息为准。
+    if let Some(streams) = root.get("streams").and_then(serde_json::Value::as_array) {
+        for stream in streams {
+            collect_probe_tags(stream.get("tags"), &mut tags);
+        }
+    }
+    if let Some(format_value) = format {
+        collect_probe_tags(format_value.get("tags"), &mut tags);
+    }
+
+    let tag = |keys: &[&str]| -> Option<String> {
+        keys.iter()
+            .find_map(|key| tags.get(*key))
+            .map(|text| text.trim().to_string())
+            .filter(|text| !text.is_empty())
+    };
+    let duration = format
+        .and_then(|value| value.get("duration"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(|raw| parse_positive_f64(Some(raw)))
+        .or_else(|| {
+            root.get("streams")
+                .and_then(serde_json::Value::as_array)
+                .and_then(|streams| {
+                    streams.iter().find_map(|stream| {
+                        parse_positive_f64(
+                            stream.get("duration").and_then(serde_json::Value::as_str),
+                        )
+                    })
+                })
+        })
+        .unwrap_or(0.0);
+
+    let title = tag(&["title"]);
+    let artist = tag(&["artist"]);
+    let album = tag(&["album"]);
+    let album_artist = tag(&["album_artist", "albumartist", "album artist"]);
+    let track_number = parse_track_number(tags.get("track").or_else(|| tags.get("tracknumber")));
+
+    if title.is_none()
+        && artist.is_none()
+        && album.is_none()
+        && album_artist.is_none()
+        && track_number.is_none()
+        && duration <= 0.0
+    {
+        return None;
+    }
+
+    Some(FfprobeMetadata {
+        title,
+        artist,
+        album,
+        album_artist,
+        duration,
+        track_number,
+    })
+}
+
+/// 用 FFprobe 读取音频文件的通用元数据（标题/歌手/专辑/时长）。
+pub(crate) fn probe_metadata(path: &Path) -> Result<FfprobeMetadata, FfmpegDecoderError> {
+    let ffprobe = resolve_ffprobe_path().ok_or(FfmpegDecoderError::FfprobeUnavailable)?;
+    let output = Command::new(&ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-show_format",
+            "-show_streams",
+            "-of",
+            "json",
+        ])
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let message: String = stderr.trim().chars().take(300).collect();
+        return Err(FfmpegDecoderError::ProbeFailed(message));
+    }
+
+    parse_ffprobe_metadata_json(&output.stdout)
+        .ok_or_else(|| FfmpegDecoderError::ProbeParse("FFprobe 未返回可用元数据".to_string()))
 }
 
 fn parse_positive_f64(value: Option<&str>) -> Option<f64> {
@@ -373,6 +503,48 @@ mod tests {
                 None
             }
         }
+    }
+
+    #[test]
+    fn ffprobe_metadata_parser_reads_common_tags() {
+        let json = br#"{
+            "streams": [
+                {"codec_type": "audio", "duration": "12.5", "tags": {"artist": "Stream Artist"}},
+                {"codec_type": "video", "tags": {"title": "Stream Title"}}
+            ],
+            "format": {
+                "duration": "13.25",
+                "tags": {
+                    "title": "Song Title",
+                    "artist": "Artist",
+                    "album": "Album",
+                    "album_artist": "Album Artist",
+                    "track": "3/12"
+                }
+            }
+        }"#;
+        let metadata = parse_ffprobe_metadata_json(json).expect("valid ffprobe metadata");
+        assert_eq!(metadata.title.as_deref(), Some("Song Title"));
+        assert_eq!(metadata.artist.as_deref(), Some("Artist"));
+        assert_eq!(metadata.album.as_deref(), Some("Album"));
+        assert_eq!(metadata.album_artist.as_deref(), Some("Album Artist"));
+        assert_eq!(metadata.track_number, Some(3));
+        assert_eq!(metadata.duration, 13.25);
+    }
+
+    #[test]
+    fn ffprobe_metadata_parser_handles_stream_fallback_and_empty() {
+        let json = br#"{
+            "streams": [{"codec_type": "audio", "duration": "4.5", "tags": {"artist": "Only Stream"}}],
+            "format": {"tags": {}}
+        }"#;
+        let metadata = parse_ffprobe_metadata_json(json).expect("stream duration fallback");
+        assert_eq!(metadata.artist.as_deref(), Some("Only Stream"));
+        assert_eq!(metadata.duration, 4.5);
+        assert_eq!(
+            parse_ffprobe_metadata_json(br#"{"format":{},"streams":[]}"#),
+            None
+        );
     }
 
     #[test]
