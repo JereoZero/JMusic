@@ -491,6 +491,7 @@ fn save_shared_cover_normalized_in_dir(dir: &Path, normalized: &[u8]) -> Result<
     Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
 
+#[cfg(test)]
 fn save_shared_cover_in_dir(dir: &Path, data: &[u8]) -> Result<String, String> {
     let normalized = normalize_and_validate_cover(data)?;
     save_shared_cover_normalized_in_dir(dir, &normalized)

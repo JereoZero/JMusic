@@ -17,6 +17,9 @@ const MAX_SAMPLES_PER_CHANNEL: usize = 5_760;
 /// channel mapping 中的静音声道哨兵值。
 const SILENT_CHANNEL: u8 = 255;
 
+// 每首曲目仅实例化一次且两条分支互斥，枚举体积差来自 opus-rs 内嵌的普通解码器状态，
+// Box 化会引入不必要的堆分配。
+#[allow(clippy::large_enum_variant)]
 enum OpusDecoderMode {
     Standard {
         decoder: OpusDecoder,
