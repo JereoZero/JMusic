@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.11.5 (2026-12-27)
+
+> 1.11.5 小版本：合入 Windows 侧测试版 16 对应的 `198a0a2`（`feat(win-mini): align Windows mini chrome with macOS native mini`），集中对齐 Windows Mini 小窗与 macOS 原生 Mini 的外观、图标、歌词浮层与队列反馈；另修正 Mini 歌词透明度类以通过 Tailwind 兼容检查。本版本仅本地 commit + tag，未打包、未 push。
+
+### 🪟 Windows Mini 小窗对齐
+- 专辑封面框圆角统一为 18px；无封面占位改为主题色 42% 渐变 + 深色底，唱片图标按窗口自适应尺寸并改为白色半透明
+- 控制键图标细化为描边风格（上一首/下一首改为 15px 空心 1.75 描边，喜欢键 1.5/2 描边，播放/暂停/返回采用双层投影并在悬停时切换轻投影）；悬停玻璃圆加入底阴影并缩短至 150ms，悬停放大 1.07 / 按压 0.88
+- 悬停信息层提升到歌词之上并改为 220ms 淡入，副标题与「双击返回」提升对比度，长标题提示背景加深
+- Mini 歌词浮层改为 95% → 62% → 透明三段渐变，当前句限制两行，非当前句降低为 42% 白色并提高空歌词文字对比度
+
+### 🎵 Mini 播放队列与动效
+- 队列滚动条滑块最小高度 24 → 28px；关闭按钮与歌曲行补充按压缩放/亮度反馈；缺失歌名回退显示「未知歌曲」
+- 队列面板与退出/标题提示加入 200ms / 160ms ease-out 淡入动画
+
+### ✅ 验证与版本
+- 前端：`npm run check`（typecheck / ESLint / Prettier）通过；Vitest 194 文件 / 1680 passed / 5 skipped
+- Rust：`cargo check --bin jlocal --offline` 通过并同步 `Cargo.lock`（本次仅前端与版本号改动）
+- 版本 1.11.5（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.11.5`，未打包、未 push
+
 ## v1.11.4 (2026-12-27)
 
 > 1.11.4 小版本：合入测试版 15 的 8 个提交（`1548799`..`c3a6379`）、分支 5 的 macOS 原生玻璃修复 `f2cc63e`，以及此前未进主线的 7 个提交（主题色 Logo 动态遮罩、右下角提示、经典沉浸歌词切歌修复等，其中 1 个仅为主题色 Logo 文件重命名）；另补齐 3 个合并后文件的 Prettier 格式。本版本仅本地 commit + tag，未打包、未 push。

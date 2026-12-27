@@ -15,6 +15,14 @@ export interface BriefVersionEntry {
 // 文案约定（2026-12-25）：每个版本写清“核心解决了哪类问题 / 哪类体验”（如歌词流畅度、滚动平滑性、提示一致性、主题与封面观感、稳定性），可适度展开，不必按实现方式写函数或模块拆分。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.11.5',
+    date: '2026-12-27',
+    changes: [
+      'Windows Mini 小窗对齐 macOS 原生 Mini：专辑封面框圆角统一为 18px，重做无封面时的主题色渐变与唱片占位；控制键改用更细的描边图标并补充投影层次，悬停玻璃圆与按压反馈更利落；歌词浮层改为三段渐变并限制当前句最多两行，悬停信息层不再被歌词遮挡',
+      'Windows Mini 播放队列与提示细节：滚动条滑块加粗并保持柔化观感，关闭按钮与歌曲行补充按压反馈，缺失歌名显示「未知歌曲」；队列面板与标题提示加入淡入节奏',
+    ],
+  },
+  {
     version: 'v1.11.4',
     date: '2026-12-27',
     changes: [
@@ -1551,6 +1559,14 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.11.5',
+    date: '2026-12-27',
+    changes: [
+      'Windows Mini aligned with macOS native Mini: unified album cover frame radius at 18px and reworked the themed gradient and disc placeholder when no cover is available; control buttons use finer outline icons with layered shadows, and the hover glass circle and press feedback are crisper; the lyrics overlay uses a three-stop gradient with the active line capped at two lines, and the hover info layer now stays above lyrics',
+      'Windows Mini queue and hint polish: the scrollbar thumb is thicker while keeping its soft look, the close button and song rows gained press feedback, missing titles fall back to "Unknown song", and the queue panel and title hint now fade in smoothly',
+    ],
+  },
   {
     version: 'v1.11.4',
     date: '2026-12-27',
