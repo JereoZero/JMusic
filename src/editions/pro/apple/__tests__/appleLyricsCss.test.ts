@@ -12,6 +12,12 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     const css = await readProjectFile('src/styles/lyrics/apple-css.css')
     expect(css).toContain('.lyrics-apple-play-glyph::before')
     expect(css).toContain("data-playing='false'] .lyrics-apple-play-glyph::before")
+    // 等边圆角播放三角：左右两片叠压并由左片覆盖接缝
+    expect(css).toContain('translateX(-2.89px) scaleX(1.35)')
+    expect(css).toContain('translateX(3.19px) scaleX(1.16)')
+    expect(css).toMatch(
+      /data-playing='false'\] \.lyrics-apple-play-glyph::before \{[^}]*z-index: 1;/
+    )
     expect(css).toContain('@keyframes lyrics-apple-play-bounce-a')
     expect(css).toContain('@keyframes lyrics-apple-play-bounce-b')
     expect(css).toContain('@keyframes lyrics-apple-cover-bounce-a')

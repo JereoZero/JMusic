@@ -3,13 +3,13 @@ interface AppleSkipIconProps {
   size?: number
 }
 
-const NEXT_PATHS = ['M0.6 5.85L12 12L0.6 18.15Z', 'M12 5.85L23.4 12L12 18.15Z']
-const PREV_PATHS = ['M23.4 5.85L12 12L23.4 18.15Z', 'M12 5.85L0.6 12L12 18.15Z']
+const NEXT_PATHS = ['M2 6.8L11 12L2 17.2Z', 'M13.2 6.8L22.2 12L13.2 17.2Z']
+const PREV_PATHS = ['M22 6.8L13 12L22 17.2Z', 'M10.8 6.8L1.8 12L10.8 17.2Z']
 
 /**
  * Apple 原生风格上一首 / 下一首双三角图标。
- * 不用 Lucide SkipBack/SkipForward 的「竖线 + 单三角」，按 Mac Apple Music 的两颗实心近等边三角绘制，
- * 两颗三角仅以尖角极小压角，避免被误看成裁切了一半的图标。
+ * 不用 Lucide SkipBack/SkipForward 的「竖线 + 单三角」，按 Mac Apple Music 的两颗实心近等边三角绘制。
+ * 用较粗的同色描边 + round linejoin 做圆角，让三角外角不过分尖锐；两颗三角尖角轻微压角。
  */
 export default function AppleSkipIcon({ direction, size = 27 }: AppleSkipIconProps) {
   const paths = direction === 'prev' ? PREV_PATHS : NEXT_PATHS
@@ -29,8 +29,9 @@ export default function AppleSkipIcon({ direction, size = 27 }: AppleSkipIconPro
           d={d}
           fill="currentColor"
           stroke="currentColor"
-          strokeWidth={1.2}
+          strokeWidth={2.5}
           strokeLinejoin="round"
+          strokeLinecap="round"
         />
       ))}
     </svg>
