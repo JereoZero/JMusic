@@ -250,7 +250,7 @@ function LyricsPane({
                 <p
                   className={cn(
                     'mb-3 text-[11px] tracking-wide',
-                    immersive ? 'text-white/45' : 'text-zinc-500'
+                    immersive ? 'text-white/50' : 'text-zinc-500'
                   )}
                 >
                   无时间轴歌词 · 静态显示
@@ -281,7 +281,7 @@ function LyricsPane({
               <p
                 className={cn(
                   'mt-2 max-w-md text-xs',
-                  immersive ? 'text-white/55' : 'text-zinc-700'
+                  immersive ? 'text-white/50' : 'text-zinc-700'
                 )}
               >
                 {lyricNotice || '可将 .lrc 歌词文件放在歌曲同目录或 JlocalData/lyrics 下'}
