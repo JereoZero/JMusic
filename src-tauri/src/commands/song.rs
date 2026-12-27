@@ -1,3 +1,4 @@
+use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use std::collections::HashMap;
 use tauri::State;
@@ -208,11 +209,13 @@ async fn extract_cover_with_fallback(
     match extractor.extract(path).await {
         Ok(metadata) => {
             if let Some(cover) = metadata.cover {
+                // 元数据层返回原始图片字节：扫描/落盘链路直接使用，只有 IPC 返回值
+                // 才在边界做一次 base64 编码。
+                let cover_for_return = STANDARD.encode(&cover);
                 // 封面只以 `file:` token 写回 DB；写盘失败仍返回本次原图供展示，但不落旧格式。
                 let path_for_save = path.to_string();
-                let cover_for_save = cover.clone();
                 let saved = tokio::task::spawn_blocking(move || {
-                    crate::cover_store::save_cover_from_base64(&path_for_save, &cover_for_save)
+                    crate::cover_store::save_cover_for_song(&path_for_save, &cover)
                 })
                 .await;
                 match saved {
@@ -231,7 +234,7 @@ async fn extract_cover_with_fallback(
                         tracing::warn!("Cover save task failed, skip DB persist: {}", e)
                     }
                 }
-                return Some(cover);
+                return Some(cover_for_return);
             }
         }
         Err(e) => tracing::error!("Failed to extract cover: {}", e),
@@ -264,7 +267,6 @@ async fn extract_cover_with_fallback(
     // 3. 同专辑回退：部分曲目没有内嵌封面，复用同专辑其他曲目已提取的封面
     if let Ok(Some(token)) = db.get_album_cover_fallback(path).await {
         if let Some(bytes) = crate::cover_store::read_cover_bytes_for_song(&token, path) {
-            use base64::{engine::general_purpose::STANDARD, Engine};
             if let Err(e) = db.update_song_cover(path, &token).await {
                 tracing::warn!("Failed to persist album fallback cover: {}", e);
             }
@@ -351,7 +353,7 @@ fn find_fallback_cover_blocking(
                     }
                 }
                 if let Ok(bytes) = std::fs::read(&real) {
-                    return Some(base64::engine::general_purpose::STANDARD.encode(&bytes));
+                    return Some(STANDARD.encode(&bytes));
                 }
             }
         }
@@ -415,7 +417,7 @@ fn extract_cover_blocking(
 ) -> Option<(String, bool)> {
     if let Ok(metadata) = crate::metadata::MetadataExtractor::extract_blocking(path) {
         if let Some(cover) = metadata.cover {
-            return Some((cover, false));
+            return Some((STANDARD.encode(&cover), false));
         }
     }
 
@@ -479,8 +481,6 @@ fn process_folder_fallback_candidates(
     create_thumbnail: impl Fn(&[u8], &str) -> Result<String, String>,
     save_cover: impl Fn(&str, &str, bool) -> Result<String, String>,
 ) -> (HashMap<String, String>, Vec<(String, String)>) {
-    use base64::engine::general_purpose::STANDARD;
-
     let mut thumbs: HashMap<String, String> = HashMap::new();
     let mut tokens: Vec<(String, String)> = Vec::new();
 

@@ -491,8 +491,8 @@ impl FolderScanner {
         let cover = metadata
             .as_ref()
             .and_then(|m| m.cover.as_deref())
-            .and_then(|cover_base64| {
-                match crate::cover_store::save_cover_from_base64(&path_str, cover_base64) {
+            .and_then(|cover_bytes| {
+                match crate::cover_store::save_cover_for_song(&path_str, cover_bytes) {
                     Ok(token) => Some(token),
                     Err(e) => {
                         debug!("Failed to persist cover for {:?}: {}", path.file_name(), e);

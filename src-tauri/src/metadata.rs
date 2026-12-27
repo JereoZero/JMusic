@@ -1,4 +1,3 @@
-use base64::{engine::general_purpose, Engine as _};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
@@ -12,7 +11,9 @@ pub struct Metadata {
     pub album_artist: Option<String>,
     pub duration: f64,
     pub track_number: Option<u32>,
-    pub cover: Option<String>,
+    /// 封面原始图片字节（超过上限时已缩放重编码）；由调用方决定落盘或
+    /// 在 IPC 边界再 base64 编码，扫描链路不再做 base64 编码→解码往返。
+    pub cover: Option<Vec<u8>>,
 }
 
 pub struct MetadataExtractor;
@@ -114,16 +115,16 @@ impl MetadataExtractor {
         })
     }
 
-    fn extract_cover(tagged_file: &lofty::file::TaggedFile) -> Option<String> {
+    fn extract_cover(tagged_file: &lofty::file::TaggedFile) -> Option<Vec<u8>> {
         if let Some(tag) = tagged_file.primary_tag() {
             if let Some(picture) = tag.pictures().first() {
-                return encode_cover(picture.data());
+                return prepare_cover(picture.data());
             }
         }
 
         for tag in tagged_file.tags() {
             if let Some(picture) = tag.pictures().first() {
-                return encode_cover(picture.data());
+                return prepare_cover(picture.data());
             }
         }
 
@@ -133,8 +134,8 @@ impl MetadataExtractor {
 
 /// 单张嵌入封面允许的最大原始字节数（20 MB）。
 ///
-/// 封面随后会被 base64 编码（膨胀 ~33%）存入 SQLite 并经 IPC 传输到前端。
-/// 不设上限时，损坏或刻意构造的音频源可携带数百 MB 的 APIC 帧，导致内存/IPC/DB
+/// 封面由调用方直接落盘为缓存文件，IPC 返回时才会 base64 编码（膨胀 ~33%）。
+/// 不设上限时，损坏或刻意构造的音频源可携带数百 MB 的 APIC 帧，导致内存/磁盘/IPC
 /// 一起膨胀甚至拖垮应用。超过上限的封面会先尝试缩小重编码（见 `shrink_oversized_cover`），
 /// 无法缩小时才丢弃（返回 None），不影响其余元数据。
 const MAX_EMBEDDED_COVER_BYTES: usize = 20 * 1024 * 1024;
@@ -148,15 +149,15 @@ const OVERSIZED_COVER_MAX_EDGE: u32 = 1200;
 /// 超限封面重编码的 JPEG 质量。
 const OVERSIZED_COVER_JPEG_QUALITY: u8 = 90;
 
-fn encode_cover(data: &[u8]) -> Option<String> {
+fn prepare_cover(data: &[u8]) -> Option<Vec<u8>> {
     if data.len() <= MAX_EMBEDDED_COVER_BYTES {
-        return Some(general_purpose::STANDARD.encode(data));
+        return Some(data.to_vec());
     }
 
     // 超限不再直接丢弃：高清封面（2000px 无损 PNG 动辄 6-8 MB）在库里很常见，
     // 丢弃等于这些歌永远没有封面。改为缩小 + 转 JPEG 后再入库。
     match shrink_oversized_cover(data) {
-        Some(shrunk) => Some(general_purpose::STANDARD.encode(&shrunk)),
+        Some(shrunk) => Some(shrunk),
         None => {
             tracing::debug!(
                 "Skipping embedded cover: {} bytes exceeds limit {} and could not be shrunk",
@@ -208,25 +209,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn encode_cover_accepts_normal_size() {
+    fn prepare_cover_accepts_normal_size() {
         let data = vec![0u8; 1024];
-        let encoded = encode_cover(&data).expect("正常尺寸封面应被编码");
-        assert_eq!(
-            general_purpose::STANDARD.decode(encoded).unwrap(),
-            data,
-            "编码结果应可还原"
-        );
+        let prepared = prepare_cover(&data).expect("正常尺寸封面应被保留");
+        assert_eq!(prepared, data, "正常尺寸封面应原样返回原始字节");
     }
 
     #[test]
-    fn encode_cover_rejects_oversized_undecodable() {
-        // 超限且无法解码（非图片数据）时才丢弃，避免 base64 后膨胀内存/DB/IPC
+    fn prepare_cover_rejects_oversized_undecodable() {
+        // 超限且无法解码（非图片数据）时才丢弃，避免膨胀内存/磁盘/IPC
         let data = vec![0u8; MAX_EMBEDDED_COVER_BYTES + 1];
-        assert!(encode_cover(&data).is_none());
+        assert!(prepare_cover(&data).is_none());
     }
 
     #[test]
-    fn encode_cover_shrinks_oversized_image() {
+    fn prepare_cover_shrinks_oversized_image() {
         // 真实场景：2000×2000 无损 PNG 约 8 MB，在 20 MB 上限内会原样保留；
         // 更大的高清 PNG 仍可能超过 20 MB，此时应缩小并转 JPEG，而不是整首歌丢掉封面。
         // 用伪随机噪声填充：平滑渐变会被 PNG 压缩得很小，测不到超限分支。
@@ -270,8 +267,7 @@ mod tests {
             oversized.len()
         );
 
-        let encoded = encode_cover(&oversized).expect("超限但可解码的封面应缩小后保留");
-        let shrunk = general_purpose::STANDARD.decode(encoded).unwrap();
+        let shrunk = prepare_cover(&oversized).expect("超限但可解码的封面应缩小后保留");
         assert!(
             shrunk.len() <= MAX_EMBEDDED_COVER_BYTES,
             "缩小后仍应低于上限，实际 {} 字节",
@@ -284,9 +280,9 @@ mod tests {
     }
 
     #[test]
-    fn encode_cover_accepts_exact_limit() {
+    fn prepare_cover_accepts_exact_limit() {
         // 边界：恰好等于上限应放行（判断用 > 而非 >=）
         let data = vec![0u8; MAX_EMBEDDED_COVER_BYTES];
-        assert!(encode_cover(&data).is_some());
+        assert!(prepare_cover(&data).is_some());
     }
 }

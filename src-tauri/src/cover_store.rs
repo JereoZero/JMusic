@@ -165,12 +165,30 @@ fn is_safe_filename(name: &str) -> bool {
 /// 原子写入：先写临时文件再 rename，避免进程中断后留下截断的封面。
 /// 封面原图同样是可重新提取的派生缓存，写入不做逐文件 fsync（macOS 上
 /// `sync_all` 会走 `F_FULLFSYNC`，每张 10–30ms）；读取侧校验损坏文件并自愈。
-fn write_atomic(dir: &Path, filename: &str, data: &[u8]) -> Result<(), String> {
+///
+/// `trust_existing_len` 仅供内容寻址文件名（`md5(路径)_md5(内容).jpg`）使用：
+/// 同名文件按设计必然对应同一份内容，扫描热路径上只需 stat 比对长度即可复用，
+/// 不再把整张已存在的 JPEG 读回内存逐字节比较；若文件被截断/写坏（长度不同），
+/// 仍会走临时文件 + rename 覆盖重写，同长度的极端损坏由读取侧校验自愈。
+fn write_atomic_impl(
+    dir: &Path,
+    filename: &str,
+    data: &[u8],
+    trust_existing_len: bool,
+) -> Result<(), String> {
     if !is_safe_filename(filename) {
         return Err("Invalid cover filename".to_string());
     }
     let final_path = dir.join(filename);
-    if final_path.exists() {
+    if trust_existing_len {
+        if !data.is_empty() {
+            if let Ok(meta) = fs::metadata(&final_path) {
+                if meta.is_file() && meta.len() == data.len() as u64 {
+                    return Ok(());
+                }
+            }
+        }
+    } else if final_path.exists() {
         // 只有「内容完整且与本次数据一致」才复用；0 字节截断或内容损坏/不一致都重写，
         // 避免坏封面按文件名永久复用（内容寻址下同名正常应完全一致）。
         if let Ok(existing) = fs::read(&final_path) {
@@ -194,6 +212,15 @@ fn write_atomic(dir: &Path, filename: &str, data: &[u8]) -> Result<(), String> {
         let _ = fs::remove_file(&tmp_path);
     }
     result
+}
+
+fn write_content_addressed_atomic(dir: &Path, filename: &str, data: &[u8]) -> Result<(), String> {
+    write_atomic_impl(dir, filename, data, true)
+}
+
+#[cfg(test)]
+fn write_atomic(dir: &Path, filename: &str, data: &[u8]) -> Result<(), String> {
+    write_atomic_impl(dir, filename, data, false)
 }
 
 struct CoverEntry {
@@ -381,37 +408,64 @@ pub(crate) fn normalize_cover_bytes(data: &[u8]) -> Vec<u8> {
 /// 写入前统一把 PNG 转码为 JPEG，避免 `.jpg` 缓存里混入 PNG 触发读取侧校验删除循环。
 pub fn save_cover_for_song(song_path: &str, data: &[u8]) -> Result<String, String> {
     let dir = get_covers_dir()?;
-    let token = save_cover_for_song_in_dir(&dir, song_path, data)?;
+    let normalized = normalize_and_validate_cover(data)?;
+    let token = save_cover_for_song_normalized_in_dir(&dir, song_path, &normalized)?;
     // 同步一份到主音乐文件夹的持久化资料目录；已存在的资料库封面视为权威，不覆盖。
-    if let Err(e) = write_durable_cover_for_song(song_path, data, false) {
+    // 复用同一份已规范化字节，避免 PNG→JPEG 在缓存与资料目录各转码一次。
+    if let Err(e) = write_durable_cover_normalized_for_song(song_path, &normalized, false) {
         debug!("Failed to write durable cover for {}: {}", song_path, e);
     }
     Ok(token)
 }
 
-/// 写入主音乐文件夹的持久化专辑封面（`JlocalData/album_covers/<相对路径>.jpg`）。
-///
-/// `overwrite = false` 时保留已有资料库文件（用户 / JfixMusic 放入的封面优先）。
-pub(crate) fn write_durable_cover_for_song(
+fn normalize_and_validate_cover(data: &[u8]) -> Result<Vec<u8>, String> {
+    if data.is_empty() {
+        return Err("Empty cover data".to_string());
+    }
+    Ok(normalize_cover_bytes(data))
+}
+
+fn durable_cover_path_for_song(song_path: &str) -> Option<PathBuf> {
+    let root = crate::library_data::active_primary_root()?;
+    crate::library_data::album_cover_path_for_song(&root, song_path)
+}
+
+fn write_durable_cover_normalized_for_song(
     song_path: &str,
-    data: &[u8],
+    normalized: &[u8],
     overwrite: bool,
 ) -> Result<bool, String> {
-    let Some(root) = crate::library_data::active_primary_root() else {
-        return Ok(false);
-    };
-    let Some(path) = crate::library_data::album_cover_path_for_song(&root, song_path) else {
+    let Some(path) = durable_cover_path_for_song(song_path) else {
         return Ok(false);
     };
     if path.exists() && !overwrite {
         return Ok(false);
     }
-    let normalized = normalize_cover_bytes(data);
-    if !is_valid_cover_bytes(&normalized) {
+    write_durable_cover_file(&path, normalized)
+}
+
+fn write_durable_cover_file(path: &Path, normalized: &[u8]) -> Result<bool, String> {
+    if !is_valid_cover_bytes(normalized) {
         return Err("Invalid cover image data".to_string());
     }
-    crate::library_data::write_bytes_atomic(&path, &normalized)?;
+    crate::library_data::write_bytes_atomic(path, normalized)?;
     Ok(true)
+}
+
+fn save_cover_for_song_normalized_in_dir(
+    dir: &Path,
+    song_path: &str,
+    normalized: &[u8],
+) -> Result<String, String> {
+    if normalized.is_empty() {
+        return Err("Empty cover data".to_string());
+    }
+    let filename = format!("{}_{}.jpg", path_hash(song_path), data_hash(normalized));
+    write_content_addressed_atomic(dir, &filename, normalized)?;
+    // 不在保存瞬间做预算淘汰：扫描/刷新/批量补封面时，DB 引用快照尚未包含本批新
+    // token，立即淘汰会把同批刚写入的封面当孤儿删掉。预算淘汰统一放到 DB 入库并刷新
+    // 引用快照之后（scan_and_persist / refresh / 命令 / 迁移收尾）执行。
+    Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
 
 pub(crate) fn save_cover_for_song_in_dir(
@@ -419,36 +473,27 @@ pub(crate) fn save_cover_for_song_in_dir(
     song_path: &str,
     data: &[u8],
 ) -> Result<String, String> {
-    if data.is_empty() {
-        return Err("Empty cover data".to_string());
-    }
-    let normalized = normalize_cover_bytes(data);
-    let filename = format!("{}_{}.jpg", path_hash(song_path), data_hash(&normalized));
-    write_atomic(dir, &filename, &normalized)?;
-    // 不在保存瞬间做预算淘汰：扫描/刷新/批量补封面时，DB 引用快照尚未包含本批新
-    // token，立即淘汰会把同批刚写入的封面当孤儿删掉。预算淘汰统一放到 DB 入库并刷新
-    // 引用快照之后（scan_and_persist / refresh / 命令 / 迁移收尾）执行。
-    Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
+    let normalized = normalize_and_validate_cover(data)?;
+    save_cover_for_song_normalized_in_dir(dir, song_path, &normalized)
 }
 
 /// 把同目录封面存为「按内容去重」的共享文件。
 ///
 /// `folder.jpg` / `cover.jpg` 会被同一专辑的多首歌复用，按内容哈希命名可避免
 /// 为每首歌复制一份相同图片。
-pub fn save_shared_cover(data: &[u8]) -> Result<String, String> {
-    let dir = get_covers_dir()?;
-    save_shared_cover_in_dir(&dir, data)
+fn save_shared_cover_normalized_in_dir(dir: &Path, normalized: &[u8]) -> Result<String, String> {
+    if normalized.is_empty() {
+        return Err("Empty cover data".to_string());
+    }
+    let filename = format!("shared_{}.jpg", data_hash(normalized));
+    write_content_addressed_atomic(dir, &filename, normalized)?;
+    // 同 save_cover_for_song_in_dir：延迟到 DB 入库后统一做预算淘汰。
+    Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
 }
 
 fn save_shared_cover_in_dir(dir: &Path, data: &[u8]) -> Result<String, String> {
-    if data.is_empty() {
-        return Err("Empty cover data".to_string());
-    }
-    let normalized = normalize_cover_bytes(data);
-    let filename = format!("shared_{}.jpg", data_hash(&normalized));
-    write_atomic(dir, &filename, &normalized)?;
-    // 同 save_cover_for_song_in_dir：延迟到 DB 入库后统一做预算淘汰。
-    Ok(format!("{}{}", COVER_TOKEN_PREFIX, filename))
+    let normalized = normalize_and_validate_cover(data)?;
+    save_shared_cover_normalized_in_dir(dir, &normalized)
 }
 
 pub fn save_cover_from_base64(song_path: &str, cover_base64: &str) -> Result<String, String> {
@@ -467,8 +512,10 @@ pub fn save_shared_cover_from_base64_for_song(
     let data = STANDARD
         .decode(cover_base64)
         .map_err(|e| format!("Invalid cover base64: {}", e))?;
-    let token = save_shared_cover(&data)?;
-    if let Err(e) = write_durable_cover_for_song(song_path, &data, false) {
+    let dir = get_covers_dir()?;
+    let normalized = normalize_and_validate_cover(&data)?;
+    let token = save_shared_cover_normalized_in_dir(&dir, &normalized)?;
+    if let Err(e) = write_durable_cover_normalized_for_song(song_path, &normalized, false) {
         debug!(
             "Failed to write durable shared cover for {}: {}",
             song_path, e
@@ -682,6 +729,27 @@ mod tests {
             fs::read(dir.path().join("cover.jpg")).unwrap(),
             b"good-cover-bytes"
         );
+    }
+
+    #[test]
+    fn content_addressed_write_reuses_same_len_without_reading_content() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let target = dir.path().join("hash_named.jpg");
+        fs::write(&target, b"aaaa").unwrap();
+
+        // 内容寻址文件名下同名即同内容：同长度直接 stat 复用，不读取整文件比较；
+        // 这里写入不同内容但相同长度，若实现仍做整文件比较会覆盖成 "bbbb"。
+        write_content_addressed_atomic(dir.path(), "hash_named.jpg", b"bbbb").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"aaaa");
+
+        // 长度不一致（截断/损坏）仍必须重写。
+        write_content_addressed_atomic(dir.path(), "hash_named.jpg", b"cc").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"cc");
+
+        // 0 字节历史坏文件同样重写。
+        fs::write(&target, b"").unwrap();
+        write_content_addressed_atomic(dir.path(), "hash_named.jpg", b"dd").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"dd");
     }
 
     #[test]
