@@ -9,11 +9,12 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { colord } from 'colord'
-import { Heart, Pause, Play, Shuffle } from 'lucide-react'
+import { Heart, Shuffle } from 'lucide-react'
 import ProgressBar from '../../../components/player/ProgressBar'
 import LyricsCoverArt from '../../../components/player/lyrics/LyricsCoverArt'
 import Tooltip from '../../../components/Tooltip'
 import AppleSkipIcon from './AppleSkipIcon'
+import { useApplePlayBounce } from './applePlayBounce'
 import { usePlayerStore } from '../../../stores/playerStore'
 import { cn } from '../../../utils/cn'
 import type { LyricsAppleImmersiveProps } from '../../lyricsAppleTypes'
@@ -85,6 +86,7 @@ export default function AppleCssLyrics({
   const [localFocusIndex, setLocalFocusIndex] = useState<number | null>(null)
   const [isBrowsing, setIsBrowsing] = useState(false)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
+  const [playFlash, triggerPlayBounce] = useApplePlayBounce()
 
   const activeIndex =
     localFocusIndex !== null && localFocusIndex >= 0 && localFocusIndex < lyricLines.length
@@ -502,6 +504,12 @@ export default function AppleCssLyrics({
     onContextMenu?.(e)
   }
 
+  // 播放键与专辑封面点击：立即触发播放/暂停弹动反馈，不等异步播放状态回流
+  const handlePlayPause = useCallback(() => {
+    triggerPlayBounce()
+    onCoverClick()
+  }, [onCoverClick, triggerPlayBounce])
+
   return (
     <div
       ref={rootRef}
@@ -509,6 +517,7 @@ export default function AppleCssLyrics({
       data-lyrics-style="apple-css"
       data-apple-lyrics="css"
       data-lyrics-playing={isPlaying ? 'true' : 'false'}
+      data-play-flash={playFlash ?? undefined}
       data-drag-region
       data-context-hint
       onContextMenu={handleContextMenu}
@@ -558,7 +567,7 @@ export default function AppleCssLyrics({
             <button
               type="button"
               data-no-drag
-              onClick={onCoverClick}
+              onClick={handlePlayPause}
               aria-label={isPlaying ? '暂停播放' : '继续播放'}
               className="lyrics-apple-cover dock-hover-scale [--dock-hover-scale:1.018] [--dock-press-scale:0.975]"
             >
@@ -651,14 +660,10 @@ export default function AppleCssLyrics({
                   data-no-drag
                   data-playing={isPlaying ? 'true' : 'false'}
                   aria-label={isPlaying ? '暂停播放' : '继续播放'}
-                  onClick={onCoverClick}
+                  onClick={handlePlayPause}
                   className="lyrics-apple-play dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.92]"
                 >
-                  {isPlaying ? (
-                    <Pause size={21} fill="currentColor" strokeWidth={1.4} />
-                  ) : (
-                    <Play size={21} fill="currentColor" strokeWidth={1.4} className="ml-0.5" />
-                  )}
+                  <span className="lyrics-apple-play-glyph" aria-hidden="true" />
                 </button>
               </Tooltip>
               <Tooltip label="下一首" side="top">

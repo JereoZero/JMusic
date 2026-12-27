@@ -82,6 +82,29 @@ describe.each([
     expect(onToggleLike).toHaveBeenCalledTimes(1)
   })
 
+  it('点击播放键与封面都会触发回调并交替驱动弹动标记，播放图标使用形变字形而非旧 SVG', () => {
+    const onCoverClick = vi.fn()
+    const props = createProps({
+      styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+      onCoverClick,
+    })
+    render(<Component {...props} />)
+    const root = document.querySelector('.lyrics-apple-root') as HTMLElement
+    const playBtn = root.querySelector('.lyrics-apple-play') as HTMLElement
+    const coverBtn = root.querySelector('.lyrics-apple-cover') as HTMLElement
+
+    expect(playBtn.querySelector('.lyrics-apple-play-glyph')).toBeInTheDocument()
+    expect(playBtn.querySelector('svg')).toBeNull()
+
+    fireEvent.click(playBtn)
+    expect(onCoverClick).toHaveBeenCalledTimes(1)
+    expect(root).toHaveAttribute('data-play-flash', 'a')
+
+    fireEvent.click(coverBtn)
+    expect(onCoverClick).toHaveBeenCalledTimes(2)
+    expect(root).toHaveAttribute('data-play-flash', 'b')
+  })
+
   it('随机 / 喜欢激活态同步 aria-pressed 与强调色', () => {
     const props = createProps({
       styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],

@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+
+async function readProjectFile(relativePath: string): Promise<string> {
+  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做样式契约断言
+  const fs = await import(/* @vite-ignore */ 'node:fs')
+  const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
+  return fs.readFileSync(`${cwd}/${relativePath}`, 'utf8') as string
+}
+
+describe('Apple 6/7 号歌词共用控件样式契约', () => {
+  it('播放/暂停字形、Bounce 与封面跟动动画存在，且降低动态效果时禁用', async () => {
+    const css = await readProjectFile('src/styles/lyrics/apple-css.css')
+    expect(css).toContain('.lyrics-apple-play-glyph::before')
+    expect(css).toContain("data-playing='false'] .lyrics-apple-play-glyph::before")
+    expect(css).toContain('@keyframes lyrics-apple-play-bounce-a')
+    expect(css).toContain('@keyframes lyrics-apple-play-bounce-b')
+    expect(css).toContain('@keyframes lyrics-apple-cover-bounce-a')
+    expect(css).toContain('@keyframes lyrics-apple-cover-bounce-b')
+    expect(css).toContain(".lyrics-apple-root[data-play-flash='a'] .lyrics-apple-play-glyph")
+    expect(css).toContain(".lyrics-apple-root[data-play-flash='a'] .lyrics-apple-cover")
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toContain('.lyrics-apple-root[data-play-flash] .lyrics-apple-cover')
+  })
+
+  it('字号控件容器不带 hit-expand，双三角图标与 5 键播控位于 6/7 共用舞台', async () => {
+    const view = await readProjectFile('src/views/LyricsView.tsx')
+    expect(view).not.toContain('lyrics-apple-font-control hit-expand')
+    const css = await readProjectFile('src/styles/lyrics/apple-css.css')
+    expect(css).toContain('.lyrics-apple-transport-aux')
+    expect(css).toContain('.lyrics-apple-skip-icon')
+  })
+})
