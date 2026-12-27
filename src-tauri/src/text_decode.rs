@@ -23,31 +23,58 @@ fn decode_utf16(bytes: &[u8], little_endian: bool) -> String {
         .collect()
 }
 
-/// 嗅探**无 BOM** 的 UTF-16：ASCII 字符（时间戳、标点、英文）的高位字节为 0，
-/// 因此大量 0x00 会集中在偶数位（LE）或奇数位（BE）。
-/// 返回 None 表示不像 UTF-16，交给后续流程。
-fn sniff_bomless_utf16(bytes: &[u8]) -> Option<String> {
-    if bytes.len() < 4 || !bytes.len().is_multiple_of(2) {
+/// 给 UTF-16 解码候选文本打分：正常文本应无非法控制字符/替换符，且 UTF-16 里的
+/// 换行与 ASCII（LRC 时间戳、歌单指令等）在正确端序下会解码为真实换行/ASCII，
+/// 在错误端序下则变成生僻 CJK 或其他脚本字符，因此换行/ASCII 权重更高。
+fn score_utf16_candidate(text: &str) -> Option<u32> {
+    if text.is_empty() {
         return None;
     }
-    let units = bytes.len() / 2;
-    let (mut even_zeros, mut odd_zeros) = (0usize, 0usize);
-    for pair in bytes.chunks_exact(2) {
-        if pair[0] == 0 {
-            even_zeros += 1;
+    let mut score = 0u32;
+    for ch in text.chars() {
+        if ch == char::REPLACEMENT_CHARACTER {
+            return None;
         }
-        if pair[1] == 0 {
-            odd_zeros += 1;
+        if ch == '\n' || ch == '\r' {
+            score += 10;
+        } else if ch == '\t' {
+            score += 2;
+        } else if ch.is_control() {
+            return None;
+        } else if ch.is_ascii() {
+            score += 2;
+        } else if ('\u{4E00}'..='\u{9FFF}').contains(&ch)
+            || ('\u{3000}'..='\u{303F}').contains(&ch)
+            || ('\u{3040}'..='\u{30FF}').contains(&ch)
+            || ('\u{AC00}'..='\u{D7AF}').contains(&ch)
+            || ('\u{FF00}'..='\u{FFEF}').contains(&ch)
+        {
+            score += 1;
         }
     }
-    // 纯中日韩文本几乎没有 0x00，不满足阈值，不会误判
-    if odd_zeros * 10 >= units * 6 && even_zeros * 10 <= units {
-        return Some(decode_utf16(bytes, true));
+    Some(score)
+}
+
+/// 嗅探**无 BOM** 的 UTF-16：纯净文本（UTF-8 / GBK / Big5 等）不会含 0x00 字节，
+/// 因此先以 0x00 是否存在作为候选门槛，再分别按 LE / BE 解码并比较文本得分。
+/// 这样即使中文长行占比很高（ASCII 时间戳只占少数，旧版 60% 零字节阈值会漏判），
+/// 也能凭时间戳/换行正确识别端序；仅含 `一` 等低字节为 0 的 CJK 文本也不会被端序反判。
+/// 返回 None 表示不像 UTF-16 或无法可靠判断端序，交给后续流程。
+fn sniff_bomless_utf16(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < 4 || !bytes.len().is_multiple_of(2) || !bytes.contains(&0) {
+        return None;
     }
-    if even_zeros * 10 >= units * 6 && odd_zeros * 10 <= units {
-        return Some(decode_utf16(bytes, false));
+    let le_text = decode_utf16(bytes, true);
+    let be_text = decode_utf16(bytes, false);
+    let le_score = score_utf16_candidate(&le_text);
+    let be_score = score_utf16_candidate(&be_text);
+    match (le_score, be_score) {
+        (Some(le), Some(be)) if le > be => Some(le_text),
+        (Some(le), Some(be)) if be > le => Some(be_text),
+        (Some(le), None) if le > 0 => Some(le_text),
+        (None, Some(be)) if be > 0 => Some(be_text),
+        _ => None,
     }
-    None
 }
 
 /// 解码纯文本文件字节流（歌词 / M3U 等）。
@@ -118,6 +145,26 @@ mod tests {
         let text = "C:\\音乐文件夹\\歌单\\第一首歌.flac";
         let (encoded, _, _) = encoding_rs::GBK.encode(text);
         assert_eq!(decode_text(&encoded), text);
+    }
+
+    #[test]
+    fn decodes_bomless_utf16_chinese_lyrics_with_low_ascii_ratio() {
+        // 中文长行远多于时间戳 ASCII，旧版 60% 零字节阈值会误判；LE/BE 都应正确识别
+        let text = "[00:12.34]夜空中最亮的星是否知道曾仰望的人心底的孤独和叹息";
+        for little_endian in [true, false] {
+            let bytes = encode_utf16(text, little_endian);
+            assert_eq!(decode_text(&bytes), text);
+        }
+    }
+
+    #[test]
+    fn decodes_bomless_utf16_when_cjk_low_bytes_are_zero() {
+        // “一”的 U+4E00 在 LE 下低字节为 0x00，不能只按零字节奇偶位置判断端序
+        let text = "一一一一一\n下一行";
+        for little_endian in [true, false] {
+            let bytes = encode_utf16(text, little_endian);
+            assert_eq!(decode_text(&bytes), text);
+        }
     }
 
     #[test]
