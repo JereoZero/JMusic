@@ -1,9 +1,9 @@
 //! macOS 原生按钮玻璃装饰覆盖层桥接（SwiftUI dylib + C ABI）。
 //!
-//! 前端把需要叠加高光/描边的固定控件视口几何快照通过 `native_glass_update` 传入，
-//! Swift 侧在主窗口 WKWebView 上方维护一个透明、点击穿透的 NSHostingView 图层；
-//! 仅做玻璃高光和描边，不做背景模糊也不接管点击。关闭开关、进入 Mini 或 dylib
-//! 不可用时全部安全空操作，前端回退纯 CSS 外观。
+//! 前端把需要叠加玻璃质感的关键控件/面板视口几何、悬停态与主题色快照通过
+//! `native_glass_update` 传入，Swift 侧在主窗口 WKWebView 上方维护一个透明、点击穿透的
+//! NSHostingView 图层；仅做边缘高光、折射色与罩层质感，不接管点击。关闭开关、进入 Mini
+//! 或 dylib 不可用时全部安全空操作，前端回退纯 CSS 外观。
 
 use tauri::AppHandle;
 
@@ -31,7 +31,7 @@ mod platform {
     type HideFn = unsafe extern "C" fn() -> c_int;
     type AbiFn = unsafe extern "C" fn() -> c_int;
 
-    const ABI_VERSION: i32 = 1;
+    const ABI_VERSION: i32 = 2;
 
     struct LoadedLib {
         _handle: usize,

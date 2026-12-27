@@ -2,14 +2,18 @@ import { useEffect, useRef } from 'react'
 import { invokeRaw } from '../api/core'
 import { isMacOS } from '../utils/platform'
 import {
+  NATIVE_GLASS_HOVER_SELECTOR,
+  NATIVE_GLASS_TARGET_SELECTOR,
   buildNativeGlassSnapshot,
   collectNativeGlassItemInputs,
+  readNativeGlassAccent,
   type NativeGlassSnapshot,
 } from '../utils/nativeGlass'
 
 const RESIZE_HOLD_MS = 160
 const TRANSITION_HOLD_MS = 360
 const INTERACTION_HOLD_MS = 120
+const ANIMATION_HOLD_MS = 320
 // 兜底低频采样：常规几何/遮罩变化由事件触发，避免常驻逐帧读取布局
 const SAFETY_SAMPLE_MS = 800
 
@@ -38,7 +42,7 @@ function isGeometryTransition(event: Event): boolean {
 /**
  * 同步 macOS 原生按钮玻璃高光/描边覆盖层：
  * - 仅在 macOS + 「液态玻璃质感」开关开启 + 正常主界面且非 Mini 时运行；
- * - 事件驱动采样固定控件几何（窗口缩放、几何过渡、交互/可见性变化），空闲时不跑 rAF；
+ * - 事件驱动采样控件/面板几何、悬停态与主题色（窗口缩放、滚动、几何过渡、交互/可见性变化），空闲时不跑 rAF；
  * - 更新按队列串行发送并合并积压，失败时主动 hide 原生覆盖层并回退纯 CSS 外观。
  */
 export default function NativeGlassOverlaySync({ enabled }: { enabled: boolean }) {
@@ -133,7 +137,8 @@ export default function NativeGlassOverlaySync({ enabled }: { enabled: boolean }
       const snapshot = buildNativeGlassSnapshot(
         collectNativeGlassItemInputs(document),
         window.innerWidth,
-        window.innerHeight
+        window.innerHeight,
+        readNativeGlassAccent(document)
       )
       const payload = JSON.stringify(snapshot)
       if (payload === lastPayload) return
@@ -163,6 +168,20 @@ export default function NativeGlassOverlaySync({ enabled }: { enabled: boolean }
       if (isGeometryTransition(event)) scheduleSample(TRANSITION_HOLD_MS)
     }
     const onInteraction = () => scheduleSample(INTERACTION_HOLD_MS)
+    const onScroll = () => scheduleSample(INTERACTION_HOLD_MS)
+    const onPointerHover = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (!target.closest(NATIVE_GLASS_HOVER_SELECTOR)) return
+      scheduleSample(INTERACTION_HOLD_MS)
+    }
+    const onContextMenu = () => scheduleSample(INTERACTION_HOLD_MS)
+    const onTargetAnimation = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (!target.closest(NATIVE_GLASS_TARGET_SELECTOR)) return
+      scheduleSample(event.type === 'animationstart' ? ANIMATION_HOLD_MS : 0)
+    }
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') scheduleSample(0)
     }
@@ -173,10 +192,26 @@ export default function NativeGlassOverlaySync({ enabled }: { enabled: boolean }
     window.addEventListener('transitionend', onTransition, true)
     window.addEventListener('transitioncancel', onTransition, true)
     window.addEventListener('pointerdown', onInteraction, true)
+    window.addEventListener('pointerover', onPointerHover, true)
+    window.addEventListener('pointerout', onPointerHover, true)
+    window.addEventListener('contextmenu', onContextMenu, true)
+    window.addEventListener('animationstart', onTargetAnimation, true)
+    window.addEventListener('animationend', onTargetAnimation, true)
+    window.addEventListener('animationcancel', onTargetAnimation, true)
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('click', onInteraction, true)
     window.addEventListener('keydown', onInteraction, true)
     window.addEventListener('focus', onInteraction)
     document.addEventListener('visibilitychange', onVisibilityChange)
+    let rootObserver: MutationObserver | null = null
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      // 主题色经 --primary-color 过渡写入 root.style：跟随过渡刷新原生层折射色
+      rootObserver = new MutationObserver(() => scheduleSample(0))
+      rootObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['style', 'class', 'data-main-background-mode'],
+      })
+    }
     const safetyTimer = window.setInterval(() => scheduleSample(0), SAFETY_SAMPLE_MS)
 
     scheduleSample(0)
@@ -185,6 +220,7 @@ export default function NativeGlassOverlaySync({ enabled }: { enabled: boolean }
       cancelled = true
       pendingSnapshot = null
       stopLoop()
+      rootObserver?.disconnect()
       window.clearInterval(safetyTimer)
       window.removeEventListener('resize', onResize)
       window.removeEventListener('transitionrun', onTransition, true)
@@ -192,6 +228,13 @@ export default function NativeGlassOverlaySync({ enabled }: { enabled: boolean }
       window.removeEventListener('transitionend', onTransition, true)
       window.removeEventListener('transitioncancel', onTransition, true)
       window.removeEventListener('pointerdown', onInteraction, true)
+      window.removeEventListener('pointerover', onPointerHover, true)
+      window.removeEventListener('pointerout', onPointerHover, true)
+      window.removeEventListener('contextmenu', onContextMenu, true)
+      window.removeEventListener('animationstart', onTargetAnimation, true)
+      window.removeEventListener('animationend', onTargetAnimation, true)
+      window.removeEventListener('animationcancel', onTargetAnimation, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('click', onInteraction, true)
       window.removeEventListener('keydown', onInteraction, true)
       window.removeEventListener('focus', onInteraction)

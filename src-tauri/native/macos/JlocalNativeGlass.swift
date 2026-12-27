@@ -1,8 +1,9 @@
-// macOS 原生按钮玻璃装饰覆盖层（SwiftUI dylib + C ABI）。
+// macOS 原生玻璃质感覆盖层（SwiftUI dylib + C ABI）。
 //
-// 只负责在 WKWebView 上方绘制固定控件的玻璃高光与描边，不接管点击、不做背景模糊、
-// 不改变布局。前端把目标控件的视口坐标和圆角同步过来，Swift 按当前窗口尺寸换算后
-// 用透明、点击穿透的 NSHostingView 叠加；关闭开关或失败时由前端回退纯 CSS 外观。
+// 负责在 WKWebView 上方为主界面关键控件与玻璃面板绘制边缘高光、折射色与罩层质感，
+// 不接管点击、不做背景模糊、不改变布局。前端把目标元素的视口坐标、圆角、悬停态与
+// 当前主题主色同步过来，Swift 按当前窗口尺寸换算后用透明、点击穿透的 NSHostingView
+// 叠加；关闭开关或失败时由前端回退纯 CSS 外观。
 
 import AppKit
 import SwiftUI
@@ -10,6 +11,23 @@ import SwiftUI
 private struct NativeGlassViewport: Codable, Equatable {
     let width: Double
     let height: Double
+}
+
+private struct NativeGlassAccent: Codable, Equatable {
+    let r: Double
+    let g: Double
+    let b: Double
+
+    static let fallback = NativeGlassAccent(r: 249, g: 115, b: 22)
+
+    private static func clamp(_ value: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        return max(0.0, min(255.0, value)) / 255.0
+    }
+
+    var color: Color {
+        Color(red: Self.clamp(r), green: Self.clamp(g), blue: Self.clamp(b))
+    }
 }
 
 private struct NativeGlassItem: Codable, Equatable, Identifiable {
@@ -20,47 +38,160 @@ private struct NativeGlassItem: Codable, Equatable, Identifiable {
     let width: Double
     let height: Double
     let radius: Double
+    let hovered: Bool?
 }
 
 private struct NativeGlassSnapshot: Codable, Equatable {
     let viewport: NativeGlassViewport
+    let accent: NativeGlassAccent?
     let items: [NativeGlassItem]
 
     static let empty = NativeGlassSnapshot(
         viewport: NativeGlassViewport(width: 1, height: 1),
+        accent: nil,
         items: []
     )
 }
 
-/// 玻璃高光/描边：只叠加边缘光学效果，不加填充、不加模糊、不拦截鼠标。
+private struct NativeGlassOptics {
+    let rim: Double
+    let innerGlow: Double
+    let topCoat: Double
+    let accent: Double
+    let specular: Double
+    let bottomShade: Double
+    let lineWidth: Double
+}
+
+/// 按控件类型与悬停态给出不同强弱的光学参数：
+/// - accent-*：主题实心控件，强调边缘通透感与主题色折射，但不把高光压过白字；
+/// - control-circle：底栏图标键，默认克制、悬停时增强；
+/// - glass-pill：搜索框/正在播放等胶囊表面，罩一层薄玻璃；
+/// - glass-panel：卡片与弹层，只保留细边与极淡顶部罩层，避免整屏发白。
+private func nativeGlassOptics(kind: String, hovered: Bool, minSide: CGFloat) -> NativeGlassOptics {
+    let hover: Double = hovered ? 1.0 : 0.0
+    let side = Double(minSide)
+    switch kind {
+    case "accent-circle":
+        return NativeGlassOptics(
+            rim: 0.82,
+            innerGlow: 0.78,
+            topCoat: 0.17,
+            accent: 0.26,
+            specular: 0.88,
+            bottomShade: 0.30,
+            lineWidth: max(1.0, min(1.4, side * 0.03))
+        )
+    case "accent-pill":
+        return NativeGlassOptics(
+            rim: 0.78,
+            innerGlow: 0.72,
+            topCoat: 0.15,
+            accent: 0.22,
+            specular: 0.80,
+            bottomShade: 0.26,
+            lineWidth: max(1.0, min(1.35, side * 0.04))
+        )
+    case "control-circle":
+        return NativeGlassOptics(
+            rim: 0.40 + 0.26 * hover,
+            innerGlow: 0.30 + 0.24 * hover,
+            topCoat: 0.07 + 0.08 * hover,
+            accent: 0.12 + 0.10 * hover,
+            specular: 0.34 + 0.28 * hover,
+            bottomShade: 0.18 + 0.06 * hover,
+            lineWidth: max(0.9, min(1.2, side * 0.03))
+        )
+    case "glass-pill":
+        return NativeGlassOptics(
+            rim: 0.46 + 0.12 * hover,
+            innerGlow: 0.44 + 0.10 * hover,
+            topCoat: 0.10 + 0.03 * hover,
+            accent: 0.10 + 0.04 * hover,
+            specular: 0.48 + 0.10 * hover,
+            bottomShade: 0.20,
+            lineWidth: 1.0
+        )
+    case "glass-panel":
+        return NativeGlassOptics(
+            rim: 0.28,
+            innerGlow: 0.30,
+            topCoat: 0.055,
+            accent: 0.07,
+            specular: 0.26,
+            bottomShade: 0.15,
+            lineWidth: 0.9
+        )
+    default:
+        return NativeGlassOptics(
+            rim: 0.55,
+            innerGlow: 0.45,
+            topCoat: 0.10,
+            accent: 0.14,
+            specular: 0.45,
+            bottomShade: 0.20,
+            lineWidth: 1.0
+        )
+    }
+}
+
+/// 玻璃质感层：叠加顶部罩光、内缘柔光、主题色折射、镜面反光与底部厚度暗边；
+/// 不加不透明填充、不做背景模糊、不拦截鼠标。
 private struct NativeGlassHighlightView: View {
     let kind: String
     let radius: CGFloat
+    let accent: Color
+    let hovered: Bool
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
             let minSide = max(1.0, min(size.width, size.height))
-            let line = max(1.0, min(1.25, minSide * 0.028))
-            let shape = RoundedRectangle(cornerRadius: max(0.0, min(radius, minSide / 2.0)), style: .continuous)
+            let isPanel = kind == "glass-panel"
+            let isCircle = kind == "accent-circle" || kind == "control-circle"
+            let optics = nativeGlassOptics(kind: kind, hovered: hovered, minSide: minSide)
+            let line = CGFloat(optics.lineWidth)
+            let shape = RoundedRectangle(
+                cornerRadius: max(0.0, min(radius, minSide / 2.0)),
+                style: .continuous
+            )
 
             ZStack {
-                // 顶部内缘柔光：沿上边和左上弧线压一条柔和的高光带
+                // 罩层：顶部向内淡出的极薄玻璃 coat，给表面“盖一层”的质感
+                shape.fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.white.opacity(optics.topCoat), location: 0.0),
+                            .init(
+                                color: Color.white.opacity(optics.topCoat * 0.45),
+                                location: isPanel ? 0.22 : 0.28
+                            ),
+                            .init(color: Color.clear, location: isPanel ? 0.46 : 0.62),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+                // 顶部内缘柔光：沿上边和左上弧线压一条柔和高光带
                 shape
-                    .inset(by: line * 0.9)
+                    .inset(by: line * 0.8)
                     .strokeBorder(
                         LinearGradient(
                             stops: [
-                                .init(color: Color.white.opacity(0.68), location: 0.0),
-                                .init(color: Color.white.opacity(0.10), location: 0.30),
+                                .init(color: Color.white.opacity(optics.innerGlow), location: 0.0),
+                                .init(
+                                    color: Color.white.opacity(optics.innerGlow * 0.16),
+                                    location: 0.30
+                                ),
                                 .init(color: Color.clear, location: 0.64),
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
-                        lineWidth: max(2.0, min(minSide * 0.09, 4.0))
+                        lineWidth: max(2.0, min(minSide * 0.085, isPanel ? 3.2 : 4.2))
                     )
-                    .blur(radius: 0.9)
+                    .blur(radius: isPanel ? 0.6 : 0.85)
                     .mask(
                         LinearGradient(
                             stops: [
@@ -73,30 +204,84 @@ private struct NativeGlassHighlightView: View {
                         )
                     )
 
-                // 左上角细长镜面反光，按控件尺寸同比缩放
-                Capsule(style: .continuous)
-                    .fill(
+                // 主题色折射：沿对角边缘压入当前主题色，让玻璃跟界面主色同源
+                shape
+                    .inset(by: line * 0.55)
+                    .strokeBorder(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.56), Color.white.opacity(0.0)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
+                            stops: [
+                                .init(color: accent.opacity(optics.accent), location: 0.0),
+                                .init(color: Color.clear, location: 0.44),
+                                .init(color: accent.opacity(optics.accent * 0.55), location: 1.0),
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: line * 1.5
                     )
-                    .frame(width: max(8.0, size.width * 0.34), height: max(1.2, size.height * 0.042))
-                    .blur(radius: 0.6)
-                    .position(x: size.width * 0.38, y: size.height * 0.14)
-                    .opacity(kind == "accent-circle" ? 0.92 : 0.78)
+                    .blur(radius: isPanel ? 0.4 : 0.65)
+
+                if isPanel {
+                    // 面板只在顶部给一小段克制的高光，避免大卡片整圈发亮
+                    if size.width > 48.0, size.height > 32.0 {
+                        let glintWidth = min(max(18.0, size.width * 0.18), size.width * 0.42)
+                        Capsule(style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(optics.specular), Color.clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: glintWidth, height: 1.25)
+                            .blur(radius: 0.45)
+                            .position(
+                                x: min(
+                                    size.width * 0.18 + glintWidth / 2.0,
+                                    size.width - glintWidth / 2.0 - line * 4.0
+                                ),
+                                y: line * 1.8
+                            )
+                    }
+                } else {
+                    // 控件镜面反光：圆形键更短更集中，胶囊沿上沿拉长
+                    let specularWidth = max(
+                        7.0,
+                        size.width * (isCircle ? 0.28 : 0.34)
+                    )
+                    let specularHeight = max(
+                        1.2,
+                        size.height * (size.height <= 56.0 ? (isCircle ? 0.075 : 0.045) : 0.042)
+                    )
+                    Capsule(style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(optics.specular), Color.clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(
+                            width: min(specularWidth, size.width * 0.55),
+                            height: specularHeight
+                        )
+                        .blur(radius: 0.55)
+                        .position(
+                            x: size.width * (kind == "glass-pill" ? 0.32 : 0.38),
+                            y: size.height * (size.height <= 56.0 ? 0.18 : 0.14)
+                        )
+                }
 
                 // 底部内缘暗边，压出厚度
                 shape
                     .inset(by: line)
                     .strokeBorder(
                         LinearGradient(
-                            colors: [Color.clear, Color.black.opacity(0.26)],
+                            colors: [Color.clear, Color.black.opacity(optics.bottomShade)],
                             startPoint: .center,
                             endPoint: .bottom
                         ),
-                        lineWidth: 1.0
+                        lineWidth: line
                     )
             }
             .clipShape(shape)
@@ -104,10 +289,20 @@ private struct NativeGlassHighlightView: View {
                 shape
                     .strokeBorder(
                         LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.72),
-                                Color.white.opacity(0.10),
-                                Color.white.opacity(0.30),
+                            stops: [
+                                .init(color: Color.white.opacity(optics.rim), location: 0.0),
+                                .init(
+                                    color: accent.opacity(optics.accent * 0.42),
+                                    location: 0.38
+                                ),
+                                .init(
+                                    color: Color.white.opacity(optics.rim * 0.42),
+                                    location: 0.72
+                                ),
+                                .init(
+                                    color: Color.white.opacity(optics.rim * 0.72),
+                                    location: 1.0
+                                ),
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -124,6 +319,7 @@ private struct NativeGlassRootView: View {
     let snapshot: NativeGlassSnapshot
 
     var body: some View {
+        let accentColor = (snapshot.accent ?? NativeGlassAccent.fallback).color
         GeometryReader { proxy in
             let viewportWidth = max(1.0, snapshot.viewport.width)
             let viewportHeight = max(1.0, snapshot.viewport.height)
@@ -139,7 +335,9 @@ private struct NativeGlassRootView: View {
                     let scaledRadius = min(item.radius * min(scaleX, scaleY), minSide / 2.0)
                     NativeGlassHighlightView(
                         kind: item.kind,
-                        radius: scaledRadius
+                        radius: scaledRadius,
+                        accent: accentColor,
+                        hovered: item.hovered ?? false
                     )
                     .frame(width: width, height: height)
                     .position(
@@ -274,7 +472,7 @@ private final class NativeGlassOverlayController {
 
 @_cdecl("jlocal_native_glass_abi_version")
 public func jlocal_native_glass_abi_version() -> Int32 {
-    1
+    2
 }
 
 @_cdecl("jlocal_native_glass_update")

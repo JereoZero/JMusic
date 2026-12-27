@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
 import { invokeRaw } from '../../api/core'
+import { DEFAULT_NATIVE_GLASS_ACCENT } from '../../utils/nativeGlass'
 import NativeGlassOverlaySync from '../NativeGlassOverlaySync'
 
 vi.mock('../../utils/platform', () => ({ isMacOS: true }))
@@ -44,10 +45,12 @@ describe('NativeGlassOverlaySync 原生玻璃覆盖层同步', () => {
     )
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     document.body.innerHTML = ''
+    document.documentElement.style.removeProperty('--primary-color')
   })
 
   afterEach(() => {
     document.body.innerHTML = ''
+    document.documentElement.style.removeProperty('--primary-color')
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -84,6 +87,7 @@ describe('NativeGlassOverlaySync 原生玻璃覆盖层同步', () => {
     expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
       snapshot: {
         viewport: { width: window.innerWidth, height: window.innerHeight },
+        accent: DEFAULT_NATIVE_GLASS_ACCENT,
         items: [
           {
             id: 'play-button',
@@ -128,6 +132,131 @@ describe('NativeGlassOverlaySync 原生玻璃覆盖层同步', () => {
     unmount()
     await settleMicrotasks()
     expect(invokeRawMock).not.toHaveBeenCalledWith('native_glass_hide')
+  })
+
+  it('滚动与悬停变化触发重新采样，并同步 hovered 状态', async () => {
+    const play = document.createElement('button')
+    play.className = 'pb-btn pb-btn-play'
+    mockPlayRect(play, 500)
+    const matchesSpy = vi.spyOn(play, 'matches').mockReturnValue(false)
+    document.body.append(play)
+
+    const { unmount } = render(<NativeGlassOverlaySync enabled />)
+    flushFrame()
+    await settleMicrotasks()
+    invokeRawMock.mockClear()
+
+    // 滚动后控件几何变化：不依赖常驻 rAF 也能同步
+    mockPlayRect(play, 420)
+    window.dispatchEvent(new Event('scroll'))
+    expect(rafCallbacks.length).toBeGreaterThan(0)
+    flushFrame()
+    await settleMicrotasks()
+    expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
+      snapshot: expect.objectContaining({
+        items: [expect.objectContaining({ x: 420 })],
+      }),
+    })
+
+    // 悬停进入：hovered=true 触发更新
+    invokeRawMock.mockClear()
+    matchesSpy.mockImplementation((selector) => selector === ':hover')
+    play.dispatchEvent(new Event('pointerover', { bubbles: true }))
+    expect(rafCallbacks.length).toBeGreaterThan(0)
+    flushFrame()
+    await settleMicrotasks()
+    expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
+      snapshot: expect.objectContaining({
+        items: [expect.objectContaining({ hovered: true })],
+      }),
+    })
+
+    // 悬停离开：hovered 字段移除，载荷变化再同步一次
+    invokeRawMock.mockClear()
+    matchesSpy.mockReturnValue(false)
+    play.dispatchEvent(new Event('pointerout', { bubbles: true }))
+    flushFrame()
+    await settleMicrotasks()
+    expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
+      snapshot: expect.objectContaining({
+        items: [expect.objectContaining({ id: 'play-button' })],
+      }),
+    })
+    const lastCall = invokeRawMock.mock.calls[invokeRawMock.mock.calls.length - 1]
+    const lastSnapshot = lastCall?.[1] as {
+      snapshot: { items: Array<{ hovered?: boolean }> }
+    }
+    expect(lastSnapshot.snapshot.items[0].hovered).toBeUndefined()
+    unmount()
+  })
+
+  it('主题主色变化时更新原生层 accent', async () => {
+    const play = document.createElement('button')
+    play.className = 'pb-btn-play'
+    mockPlayRect(play, 500)
+    document.body.append(play)
+
+    const { unmount } = render(<NativeGlassOverlaySync enabled />)
+    flushFrame()
+    await settleMicrotasks()
+    invokeRawMock.mockClear()
+
+    document.documentElement.style.setProperty('--primary-color', '#00acff')
+    await settleMicrotasks()
+    expect(rafCallbacks.length).toBeGreaterThan(0)
+    flushFrame()
+    await settleMicrotasks()
+    expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
+      snapshot: expect.objectContaining({
+        accent: { r: 0, g: 172, b: 255 },
+        items: [expect.objectContaining({ id: 'play-button' })],
+      }),
+    })
+    unmount()
+  })
+
+  it('右键菜单弹出后由 contextmenu 触发同步弹层高光', async () => {
+    const { unmount } = render(<NativeGlassOverlaySync enabled />)
+    flushFrame()
+    await settleMicrotasks()
+    invokeRawMock.mockClear()
+
+    const menu = document.createElement('div')
+    menu.className = 'theme-overlay'
+    menu.style.borderTopLeftRadius = '16px'
+    vi.spyOn(menu, 'getBoundingClientRect').mockReturnValue({
+      x: 300,
+      y: 180,
+      left: 300,
+      top: 180,
+      width: 240,
+      height: 168,
+      right: 540,
+      bottom: 348,
+      toJSON: () => ({}),
+    } as DOMRect)
+    document.body.append(menu)
+
+    window.dispatchEvent(new Event('contextmenu'))
+    expect(rafCallbacks.length).toBeGreaterThan(0)
+    flushFrame()
+    await settleMicrotasks()
+    expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
+      snapshot: expect.objectContaining({
+        items: [
+          expect.objectContaining({
+            id: 'overlay-0',
+            kind: 'glass-panel',
+            x: 300,
+            y: 180,
+            width: 240,
+            height: 168,
+            radius: 16,
+          }),
+        ],
+      }),
+    })
+    unmount()
   })
 
   it('更新在途时合并积压快照，不并发发送多条 IPC', async () => {
