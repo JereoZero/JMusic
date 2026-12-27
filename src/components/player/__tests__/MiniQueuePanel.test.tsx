@@ -50,6 +50,10 @@ describe('MiniQueuePanel', () => {
       const thumb = bar.querySelector('[data-mini-queue-scroll-thumb]') as HTMLElement
       expect(parseFloat(thumb.style.height)).toBeGreaterThanOrEqual(24)
       expect(parseFloat(thumb.style.top)).toBeGreaterThanOrEqual(0)
+      // 滑块更透明，并带弹性过渡而非硬切
+      expect(thumb.style.background).toContain('rgba(255, 255, 255, 0.34)')
+      expect(thumb.style.transition).toContain('cubic-bezier(0.22, 1.32, 0.36, 1)')
+      expect(bar.style.transition).toContain('cubic-bezier(0.22, 1.35, 0.36, 1)')
 
       act(() => {
         vi.advanceTimersByTime(MINI_QUEUE_SCROLLBAR_HIDE_DELAY_MS - 1)

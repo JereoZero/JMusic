@@ -269,10 +269,11 @@ export default function MiniQueuePanel({
           aria-hidden="true"
           data-mini-queue-scrollbar
           data-visible={scrollbarVisible ? 'true' : 'false'}
-          className="pointer-events-none absolute bottom-2 right-1 top-11 z-20 w-1 origin-right transition-[opacity,transform] duration-150 ease-out"
+          className="pointer-events-none absolute bottom-2 right-1 top-11 z-20 w-1 origin-right"
           style={{
             opacity: scrollbarVisible ? 1 : 0,
-            transform: scrollbarVisible ? 'scaleX(1)' : 'scaleX(0.55)',
+            transform: scrollbarVisible ? 'scaleX(1) scaleY(1)' : 'scaleX(0.45) scaleY(0.88)',
+            transition: 'opacity 220ms ease-out, transform 300ms cubic-bezier(0.22, 1.35, 0.36, 1)',
           }}
         >
           <div
@@ -283,9 +284,11 @@ export default function MiniQueuePanel({
               top: thumbGeometry.top,
               height: thumbGeometry.height,
               background:
-                'linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.26) 100%)',
+                'linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.14) 100%)',
               boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.12)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.06)',
+              transition:
+                'top 160ms cubic-bezier(0.22, 1.32, 0.36, 1), height 160ms cubic-bezier(0.22, 1.32, 0.36, 1)',
             }}
           />
         </div>
