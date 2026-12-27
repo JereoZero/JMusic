@@ -16,9 +16,18 @@ describe('useThemedLogoMask', () => {
   it('从原 Logo 提取白色 J 形遮罩，底色交由 var(--primary-color) 与全局主色通道同步过渡', async () => {
     const putImageData = vi.fn()
     const pixels = new Uint8ClampedArray([
-      43, 123, 255, 255, // 原蓝色底 → 遮罩中透明
-      255, 255, 255, 255, // 白色图形 → 保留
-      255, 255, 255, 0, // 完全透明像素 → 保持透明
+      43,
+      123,
+      255,
+      255, // 原蓝色底 → 遮罩中透明
+      255,
+      255,
+      255,
+      255, // 白色图形 → 保留
+      255,
+      255,
+      255,
+      0, // 完全透明像素 → 保持透明
     ])
     const ctx = {
       drawImage: vi.fn(),
@@ -26,7 +35,9 @@ describe('useThemedLogoMask', () => {
       putImageData,
     } as unknown as CanvasRenderingContext2D
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
-    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,MOCK_LOGO_MASK')
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/png;base64,MOCK_LOGO_MASK'
+    )
 
     class MockImage {
       naturalWidth = 256
