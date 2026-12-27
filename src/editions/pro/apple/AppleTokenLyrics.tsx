@@ -9,10 +9,11 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { colord } from 'colord'
-import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import { Pause, Play } from 'lucide-react'
 import ProgressBar from '../../../components/player/ProgressBar'
 import LyricsCoverArt from '../../../components/player/lyrics/LyricsCoverArt'
 import Tooltip from '../../../components/Tooltip'
+import AppleSkipIcon from './AppleSkipIcon'
 import { usePlayerStore } from '../../../stores/playerStore'
 import { cn } from '../../../utils/cn'
 import type { LyricsAppleImmersiveProps } from '../../lyricsAppleTypes'
@@ -621,7 +622,7 @@ export default function AppleTokenLyrics({
                   onClick={onPrev}
                   className="lyrics-apple-skip dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]"
                 >
-                  <SkipBack size={27} fill="currentColor" strokeWidth={1.1} />
+                  <AppleSkipIcon direction="prev" />
                 </button>
               </Tooltip>
               <Tooltip label={isPlaying ? '暂停' : '播放'} side="top">
@@ -648,7 +649,7 @@ export default function AppleTokenLyrics({
                   onClick={onNext}
                   className="lyrics-apple-skip dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]"
                 >
-                  <SkipForward size={27} fill="currentColor" strokeWidth={1.1} />
+                  <AppleSkipIcon direction="next" />
                 </button>
               </Tooltip>
             </div>

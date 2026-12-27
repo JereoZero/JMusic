@@ -1046,6 +1046,13 @@ describe('LyricsView', () => {
         expect(rows[0]).toHaveClass('is-active')
         expect(root.querySelector('.lyrics-apple-line-text-sweep')).toBeInTheDocument()
         expect(root.querySelector('.lyrics-apple-play')).toBeInTheDocument()
+        // 上一首 / 下一首是完整双三角图标，不是竖线+单三角的 Lucide Skip*
+        const skips = Array.from(root.querySelectorAll('.lyrics-apple-skip'))
+        expect(skips).toHaveLength(2)
+        for (const skip of skips) {
+          expect(skip.querySelectorAll('path')).toHaveLength(2)
+          expect(skip.querySelector('[data-apple-skip-icon]')).toBeInTheDocument()
+        }
         const zoomOut = screen.getByRole('button', { name: '缩小歌词' })
         const zoomIn = screen.getByRole('button', { name: '放大歌词' })
         // 字号容器不能再挂 hit-expand：其 ::after 会盖住内部减/加按钮并吞掉点击

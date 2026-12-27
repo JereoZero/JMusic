@@ -295,6 +295,14 @@
   color: #fff;
 }
 
+.lyrics-apple-skip-icon {
+  display: block;
+  flex-shrink: 0;
+  width: 27px;
+  height: 27px;
+  overflow: visible;
+}
+
 .lyrics-apple-play {
   display: inline-flex;
   align-items: center;
