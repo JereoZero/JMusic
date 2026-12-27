@@ -1,7 +1,8 @@
 import type { CSSProperties, RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, ChevronUp, Maximize2, Minimize2, Minus, Plus } from 'lucide-react'
+import { ChevronDown, ChevronUp, Minus, Plus } from 'lucide-react'
 import Tooltip from '../Tooltip'
+import LyricsFullscreenIcon from './lyrics/LyricsFullscreenIcon'
 import { cn } from '../../utils/cn'
 import { getOnPrimary } from '../../config/themes'
 import {
@@ -88,7 +89,7 @@ export default function LyricsFontMenu({
             }}
             className="m3-state gravity-press-soft flex h-8 w-full items-center gap-2 rounded-[10px] bg-white/[0.10] px-2.5 text-left text-[12px] font-semibold text-white hover:bg-white/[0.18]"
           >
-            <Minimize2 size={13} />
+            <LyricsFullscreenIcon direction="exit" size={13} />
             返回主界面
           </button>
           <div className="mt-1.5 px-1">
@@ -145,7 +146,7 @@ export default function LyricsFontMenu({
             onClick={onEnterImmersive}
             className="m3-state gravity-press-soft flex h-8 w-full items-center gap-2 rounded-[10px] bg-white/[0.10] px-2.5 text-left text-[12px] font-semibold text-white hover:bg-white/[0.18]"
           >
-            <Maximize2 size={13} />
+            <LyricsFullscreenIcon direction="enter" size={13} />
             进入全屏歌词
           </button>
           <div className="my-1.5 h-px bg-white/10" />

@@ -1,4 +1,4 @@
-import { Minus, Plus, Minimize2 } from 'lucide-react'
+import { Minus, Plus } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { usePlayerStore } from '../stores/playerStore'
@@ -46,6 +46,7 @@ import LyricsFontMenu from '../components/player/LyricsFontMenu'
 import { useLyricsImmersive } from '../hooks/useLyricsImmersive'
 import LyricsPane, { type LyricsPaneVariant } from '../components/player/LyricsPane'
 import LyricsActionButtons from '../components/player/lyrics/LyricsActionButtons'
+import LyricsFullscreenIcon from '../components/player/lyrics/LyricsFullscreenIcon'
 import { useLyricsTrackMeta } from '../hooks/useLyricsTrackMeta'
 import { useLyricsLines } from '../hooks/useLyricsLines'
 import { useLyricsScroll } from '../hooks/useLyricsScroll'
@@ -492,14 +493,11 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={handleExitImmersive}
             aria-label="退出全屏歌词"
             className={cn(
-              'flex h-9 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-[background-color,border-color,transform] duration-150 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
-              flat
-                ? 'border bg-black/20 hover:text-white'
-                : 'lg-glass border border-white/20 hover:text-white'
+              'lyrics-immersive-exit flex h-9 w-9 items-center justify-center rounded-full p-0 text-white/85 transition-[background-color,border-color,color,transform] duration-150 hover:text-white active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+              flat ? 'border bg-black/20' : 'lg-glass border border-white/20'
             )}
           >
-            <Minimize2 size={14} />
-            <span>退出</span>
+            <LyricsFullscreenIcon direction="exit" size={16} />
           </button>
         </Tooltip>
       </div>

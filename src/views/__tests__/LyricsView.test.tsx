@@ -412,8 +412,11 @@ describe('LyricsView', () => {
       expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
     })
 
-    // 沉浸模式：右上角只剩退出全屏键，歌词仍然渲染
-    expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
+    // 沉浸模式：右上角只剩圆形退出全屏图标（无「退出」文字，箭头为 SF 方向），歌词仍然渲染
+    const exitButton = screen.getByRole('button', { name: '退出全屏歌词' })
+    expect(exitButton).toHaveClass('lyrics-immersive-exit', 'rounded-full', 'h-9', 'w-9')
+    expect(exitButton.textContent).toBe('')
+    expect(exitButton.querySelector('[data-lyrics-fullscreen-icon="exit"]')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '关闭歌词' })).not.toBeInTheDocument()
     expect(screen.getByText('这是第一句歌词')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
@@ -426,6 +429,11 @@ describe('LyricsView', () => {
       { timeout: 2200 }
     )
     expect(screen.getByRole('button', { name: '全屏歌词' })).toBeInTheDocument()
+    expect(
+      screen
+        .getByRole('button', { name: '全屏歌词' })
+        .querySelector('[data-lyrics-fullscreen-icon="enter"]')
+    ).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
   })
 

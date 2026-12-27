@@ -1,10 +1,10 @@
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
-import { Maximize2 } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
 import LyricsCoverArt from './lyrics/LyricsCoverArt'
 import LyricsCoverHoverBadge from './lyrics/LyricsCoverHoverBadge'
+import LyricsFullscreenIcon from './lyrics/LyricsFullscreenIcon'
 import {
   buildPlaneBackgroundColor,
   PLANE2_TOP_RIGHT_SHADE,
@@ -106,7 +106,7 @@ export default function LyricsNormalLayout({
               className="m3-state p-2.5 rounded-full text-zinc-400 hover:text-white"
               aria-label="全屏歌词"
             >
-              <Maximize2 size={20} />
+              <LyricsFullscreenIcon direction="enter" size={20} />
             </motion.button>
           </Tooltip>
         </div>
