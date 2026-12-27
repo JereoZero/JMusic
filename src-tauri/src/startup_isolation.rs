@@ -18,6 +18,9 @@
 //!   不会被清理，可与正式版共存。
 //! - `.build()` 失败时写日志并弹出可读错误对话框，避免只有静默 panic。
 
+// 该模块仅在 Windows 启动路径调用；非 Windows 构建保留单元测试覆盖，不参与运行时。
+#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
+
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,15 +81,19 @@ impl StartupChannel {
 /// 用于捕获直接用 `cargo build --release` / `cargo run --release` 启动、但没有走
 /// `windows-fast-build.ps1 -TestBuild` 标记的开发产物。
 fn exe_path_is_workspace_target(path: &Path) -> bool {
+    // 同时按 `/` 与 `\` 切分：Windows 产物路径在非 Windows 的单元测试里也按同一规则识别。
     let mut previous_is_target = false;
-    for component in path.components() {
-        let name = component.as_os_str().to_string_lossy();
+    for segment in path
+        .to_string_lossy()
+        .split(['/', '\\'])
+        .filter(|segment| !segment.is_empty())
+    {
         if previous_is_target
-            && (name.eq_ignore_ascii_case("debug") || name.eq_ignore_ascii_case("release"))
+            && (segment.eq_ignore_ascii_case("debug") || segment.eq_ignore_ascii_case("release"))
         {
             return true;
         }
-        previous_is_target = name.eq_ignore_ascii_case("target");
+        previous_is_target = segment.eq_ignore_ascii_case("target");
     }
     false
 }
@@ -101,9 +108,9 @@ pub fn is_legacy_unisolated_dev_test_path(path: &Path) -> bool {
     if exe_path_is_workspace_target(path) {
         return true;
     }
-    let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
-        return false;
-    };
+    // 与 exe_path_is_workspace_target 一致，按 Windows / Unix 两种分隔符取文件名。
+    let raw_path = path.to_string_lossy();
+    let file_name = raw_path.rsplit(['/', '\\']).next().unwrap_or_default();
     let lower = file_name.to_ascii_lowercase();
     let looks_like_app = lower.starts_with("jlocalmusic") || lower == "jlocal.exe";
     if !looks_like_app {
