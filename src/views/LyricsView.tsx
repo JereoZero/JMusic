@@ -430,7 +430,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
           variant === 'flat' && 'bg-black/20',
           // 样式4：彻底去掉字号控件外圈亮框与内边距，只保留裸图标按钮
           isWild && 'gap-1 p-0',
-          isApple && 'lyrics-apple-font-control hit-expand [--hit-expand:4px]',
+          isApple && 'lyrics-apple-font-control',
           variant === 'normal' &&
             'gap-0.5 rounded-full border border-white/10 bg-black/25 p-1 text-zinc-300'
         )}

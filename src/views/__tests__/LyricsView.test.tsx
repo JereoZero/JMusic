@@ -1046,8 +1046,23 @@ describe('LyricsView', () => {
         expect(rows[0]).toHaveClass('is-active')
         expect(root.querySelector('.lyrics-apple-line-text-sweep')).toBeInTheDocument()
         expect(root.querySelector('.lyrics-apple-play')).toBeInTheDocument()
-        expect(screen.getByRole('button', { name: '缩小歌词' })).toBeInTheDocument()
-        expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
+        const zoomOut = screen.getByRole('button', { name: '缩小歌词' })
+        const zoomIn = screen.getByRole('button', { name: '放大歌词' })
+        // 字号容器不能再挂 hit-expand：其 ::after 会盖住内部减/加按钮并吞掉点击
+        expect(document.querySelector('.lyrics-apple-font-control')?.className).not.toContain(
+          'hit-expand'
+        )
+        const baseBefore = parseFloat(root.style.getPropertyValue('--apple-base'))
+        fireEvent.click(zoomIn)
+        await waitFor(() => {
+          expect(parseFloat(root.style.getPropertyValue('--apple-base'))).toBeGreaterThan(
+            baseBefore
+          )
+        })
+        fireEvent.click(zoomOut)
+        await waitFor(() => {
+          expect(parseFloat(root.style.getPropertyValue('--apple-base'))).toBeCloseTo(baseBefore, 5)
+        })
         expect(root.querySelector('.lyrics-apple-line-translation')).toBeNull()
 
         fireEvent.click(rows[1])
