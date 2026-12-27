@@ -39,7 +39,7 @@ describe('PlaybackControls 随机热播', () => {
     }
   })
 
-  it('播放模式按钮在所有模式下都不画常驻或悬停圆底，只切换图标强调色', async () => {
+  it('播放模式按钮激活态只换图标强调色、不铺常驻圆底，悬停/按压圆底与相邻按钮一致', async () => {
     const modes = [
       ['list', '顺序播放'],
       ['loop', '单曲循环'],
@@ -49,7 +49,8 @@ describe('PlaybackControls 随机热播', () => {
     for (const [playMode, label] of modes) {
       const { unmount } = render(<PlaybackControls {...baseProps} playMode={playMode} />)
       const btn = screen.getByRole('button', { name: label })
-      expect(btn.className).toContain('play-mode-btn')
+      expect(btn.className).toContain('pb-btn')
+      expect(btn.className).not.toContain('play-mode-btn')
       expect(btn.style.backgroundColor).toBe('')
       unmount()
     }
@@ -58,9 +59,11 @@ describe('PlaybackControls 随机热播', () => {
     const fs = await import(/* @vite-ignore */ 'node:fs')
     const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
     const css = fs.readFileSync(`${cwd}/src/styles/base/utilities.css`, 'utf8') as string
-    expect(css).toMatch(
-      /\.play-mode-btn\.pb-btn::before,\s*\n\.mini-mode-btn\.m3-state::before\s*\{[^}]*content:\s*none;/
-    )
+    // 不能屏蔽 .pb-btn::before 的悬停/按压圆底
+    expect(css).not.toContain('.play-mode-btn.pb-btn::before')
+    expect(css).not.toContain('.mini-mode-btn.m3-state::before')
+    expect(css).toMatch(/\.pb-btn:hover::before\s*\{[^}]*opacity:\s*0\.12;[^}]*transform:\s*scale\(1\.16\);/)
+    expect(css).toMatch(/\.pb-btn:active::before\s*\{[^}]*opacity:\s*0\.22;[^}]*transform:\s*scale\(1\.06\);/)
   })
 
   it('主播放键外阴影由共享 token 提供，不在内联 style 写旧单侧阴影', () => {

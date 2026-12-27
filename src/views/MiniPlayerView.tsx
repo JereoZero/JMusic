@@ -534,7 +534,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           </div>
 
           {/* 与 macOS 测试10一致：控制条默认贴底 20px，开启歌词时抬到 96px；
-              悬浮玻璃圆只给上一首/下一首/喜欢等按键，左侧播放模式键始终不套任何圆形底，激活态只换图标强调色 */}
+              悬浮玻璃圆在 hover 时才出现，激活态只叠加主题色并换图标强调色，不铺常驻白底圆圈 */}
           <div
             data-mini-controls
             className={cn(
@@ -553,11 +553,12 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={cyclePlayMode}
                 className={cn(
                   CONTROL_BTN,
-                  'mini-mode-btn hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
                 )}
                 style={isModeActive ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={modeMeta.label}
               >
+                <MiniHoverGlass active={isModeActive} />
                 <span className="relative z-[1] flex items-center justify-center">
                   <PlayModeIcon mode={playMode} size={playMode === 'list' ? 15 : 17} />
                 </span>
