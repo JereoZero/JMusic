@@ -54,7 +54,7 @@ describe('lyricsCache', () => {
     expect(getCachedLyricSource('missing')).toBeUndefined()
   })
 
-  it('空内容与 null 都归一为 null 并正常缓存', async () => {
+  it('空内容与 null 归一为 null 且不写入负缓存', async () => {
     getLyrics.mockResolvedValueOnce(source('')).mockResolvedValueOnce(null)
 
     const empty = await loadLyricSource('empty')
@@ -62,8 +62,20 @@ describe('lyricsCache', () => {
 
     expect(empty).toBeNull()
     expect(none).toBeNull()
-    expect(getCachedLyricSource('empty')).toBeNull()
-    expect(getCachedLyricSource('none')).toBeNull()
+    expect(getCachedLyricSource('empty')).toBeUndefined()
+    expect(getCachedLyricSource('none')).toBeUndefined()
+  })
+
+  it('无歌词后外部新增歌词，无需刷新即可重新读到', async () => {
+    getLyrics.mockResolvedValueOnce(null).mockResolvedValueOnce(source('[00:01]后来新增的歌词'))
+
+    expect(await loadLyricSource('late')).toBeNull()
+    expect(getCachedLyricSource('late')).toBeUndefined()
+
+    const fresh = await loadLyricSource('late')
+    expect(getLyrics).toHaveBeenCalledTimes(2)
+    expect(fresh?.content).toBe('[00:01]后来新增的歌词')
+    expect(getCachedLyricSource('late')?.content).toBe('[00:01]后来新增的歌词')
   })
 
   it('歌词来源标签区分 JlocalData 权威源、同目录外挂与内嵌歌词', () => {
