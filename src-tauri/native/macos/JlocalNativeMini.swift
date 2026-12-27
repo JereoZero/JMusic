@@ -1214,6 +1214,7 @@ private struct TitleHoverArea: View {
         // 不让标题文字参与命中测试：否则悬浮层出现后点到歌名/歌手上会被 SwiftUI 吞掉，
         // 表现为「点空」且无法拖动/双击返回。悬停截断提示由窗口级 hover 状态驱动。
         .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.16), value: ui.showExitHint)
         .onChange(of: isTruncated) { newValue in
             ui.refreshTitleTruncation(newValue)
         }
@@ -1711,9 +1712,9 @@ private struct NativeMiniRootView: View {
         .background(Color.clear)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
-        .animation(.easeOut(duration: 0.22), value: ui.hovering)
-        .animation(.easeOut(duration: 0.16), value: ui.showExitHint)
-        .animation(.easeOut(duration: 0.16), value: ui.showFullTitleTip)
+        // 根视图不再挂 hover / 标题提示动画：根级隐式动画会把封面 Image 和 clipShape
+        // 一起纳入动画事务，首次 hover 时偶发封面错位/撕裂一帧。只保留队列显隐动画，
+        // 封面层另用 transaction 隔离。
         .animation(.easeOut(duration: 0.20), value: model.showQueue)
     }
 
@@ -1731,6 +1732,7 @@ private struct NativeMiniRootView: View {
                     activeIndex: model.activeLyricIndex,
                     hasLyrics: model.hasLyrics
                 )
+                .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
             }
             MiniProgressBarView(
                 fraction: model.progressFraction,
@@ -1744,14 +1746,17 @@ private struct NativeMiniRootView: View {
                 onEnd: actions.onResizeEnded
             )
             // 悬浮控制层常驻、只切 opacity / hitTesting：玻璃按钮不随 hover 反复销毁重建。
+            // 裁切放在动画修饰器外层，悬浮层单独裁切，不和封面共用同一个 clipShape 动画子树。
             hoverOverlay
                 .opacity(ui.hovering ? 1 : 0.001)
+                .animation(.easeOut(duration: 0.22), value: ui.hovering)
+                .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
                 .allowsHitTesting(ui.hovering)
                 .accessibilityHidden(!ui.hovering)
         }
         .frame(width: model.side, height: model.side)
         .background(Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous)
                 .stroke(Color.white.opacity(0.08), lineWidth: 1)
@@ -1775,6 +1780,9 @@ private struct NativeMiniRootView: View {
             }
         }
         .frame(width: model.side, height: model.side)
+        .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
+        // 封面层显式剥离隐式动画事务：无论 hover / 队列动画如何触发，Image 与圆角裁切都不参与动画插值。
+        .transaction { $0.animation = nil }
         .contentShape(Rectangle())
         .allowsHitTesting(false)
         .accessibilityLabel("双击专辑封面返回正常模式")
@@ -1845,6 +1853,7 @@ private struct NativeMiniRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.top, 56)
             .opacity(ui.showFullTitleTip ? 1 : 0.001)
+            .animation(.easeOut(duration: 0.16), value: ui.showFullTitleTip)
             .allowsHitTesting(false)
         }
     }
