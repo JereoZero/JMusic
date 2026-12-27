@@ -520,7 +520,9 @@ export default function LyricsWindowsImmersive({
             </div>
           </div>
 
-          <div className="h-full min-h-0 min-w-0">{lyricsPane}</div>
+          <div className={cn('h-full min-h-0 min-w-0', isFx && 'lyrics-fx-pane-slot')}>
+            {lyricsPane}
+          </div>
         </div>
 
         {/* 4. 底部：液态玻璃胶囊播放条 + 右侧玻璃字号控制 */}
