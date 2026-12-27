@@ -62,8 +62,12 @@ describe('PlaybackControls 随机热播', () => {
     // 不能屏蔽 .pb-btn::before 的悬停/按压圆底
     expect(css).not.toContain('.play-mode-btn.pb-btn::before')
     expect(css).not.toContain('.mini-mode-btn.m3-state::before')
-    expect(css).toMatch(/\.pb-btn:hover::before\s*\{[^}]*opacity:\s*0\.12;[^}]*transform:\s*scale\(1\.16\);/)
-    expect(css).toMatch(/\.pb-btn:active::before\s*\{[^}]*opacity:\s*0\.22;[^}]*transform:\s*scale\(1\.06\);/)
+    expect(css).toMatch(
+      /\.pb-btn:hover::before\s*\{[^}]*opacity:\s*0\.12;[^}]*transform:\s*scale\(1\.16\);/
+    )
+    expect(css).toMatch(
+      /\.pb-btn:active::before\s*\{[^}]*opacity:\s*0\.22;[^}]*transform:\s*scale\(1\.06\);/
+    )
   })
 
   it('主播放键外阴影由共享 token 提供，不在内联 style 写旧单侧阴影', () => {

@@ -44,7 +44,7 @@ describe('封面播放触发器动效降级（S4-12）', () => {
     const reduced = css.slice(reducedStart, lowStart)
 
     expect(reduced).toMatch(
-      /\.pb-btn,\s*\.play-all-pill,\s*\.play-cover-trigger,\s*\.play-cover-orb\s*\{[^}]*transition:\s*none/
+      /\.pb-btn,\s*\.play-all-pill,\s*(?:\.play-all-pill-bg,\s*\.play-all-pill-bg::after,\s*)?\.play-cover-trigger,\s*\.play-cover-orb\s*\{[^}]*transition:\s*none/
     )
     for (const selector of [
       '.play-cover-trigger:hover',

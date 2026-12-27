@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.11.3 (2026-12-27)
+
+> 1.11.3 小版本：合入测试 9 检测后的 6 个后续提交（`28172d6`..`5c6da57`），修复歌词样式 2 退出胶囊位置、封面悬停清晰度、底栏文字跟随缩放与播放模式键反馈，并新增测试构建侧栏「测试版N」标识。本版本仅本地 commit + tag，未打包、未 push。
+
+### 🎨 歌词与封面
+- 歌词样式 2 退出胶囊收进玻璃框右上角内侧（`top: 72px; right: 36px`），与窗口三键保留 20px 间隔
+- 底栏封面与歌词底栏退出封面改用 `useCrispHoverCover`：按真实布局尺寸逐帧缩放（悬停 1.06 / 按压 0.94），不再对已栅格化位图做 CSS `scale`，避免 Windows 下放大发糊；外层固定尺寸容器保证相邻控件不位移，并沿用 260ms 进入 / 560ms 回落节奏
+
+### 🖱️ 底栏与播放控制
+- 「播放全部」新增独立 `.play-all-pill-bg` 背景层，文字与图标固定、仅背景胶囊缩放（悬停 1.045 / 按压 0.96）
+- 底栏歌曲信息区域新增 `.pb-song-info-bg` 背景层，文字固定、仅背景层缩放，避免文字随悬停位移
+- 播放模式键恢复悬停/按压圆形反馈并移除激活态常驻圆底，当前模式仅以图标强调色区分；Mini 小窗播放模式键同步为 `MiniHoverGlass`
+- 补齐歌词底栏退出封面清晰缩放、播放全部、底栏、播放模式键与 Mini 的测试覆盖
+
+### 🏷️ 测试构建标识
+- `scripts/windows-fast-build.ps1` 新增 `-TestBuild N` 参数并通过 `VITE_TEST_BUILD_NUMBER` 注入；测试构建在侧栏 Logo 版本号后显示「测试版N」，普通构建保持原版本号
+- 新增 `getDisplayVersion` / `APP_DISPLAY_VERSION` 与侧栏版本号测试
+
+### ✅ 验证与版本
+- 前端：`npm run check`（typecheck / ESLint / Prettier）通过，Vitest 190 文件 / 1655 passed / 5 skipped（合并时补齐 3 个文件 Prettier 格式化并同步 reduced-motion 样式断言）
+- Rust：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 通过；单测跳过既有 Windows 开机不足 6 小时触发的 `folder_watch` 下溢用例后 391 passed / 2 ignored；全量运行时唯一失败仍为该既有用例（本机 11:13:56 开机）
+- 版本 1.11.3（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.11.3`，未打包、未 push
+
 ## v1.11.2 (2026-12-27)
 
 > 1.11.2 小版本：合入 Windows 分支测试 9 的 7 个提交（截至 `26dc4cc`），集中修复 Windows Mini 小窗玻璃与拖拽/落点、沉浸歌词控件避让，以及底栏封面与普通歌词页动效。本版本仅本地 commit + tag，未打包、未 push。

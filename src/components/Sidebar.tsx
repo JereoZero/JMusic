@@ -227,7 +227,10 @@ const Sidebar = memo(function Sidebar({
   const macCollapsed = isMacOS && collapsed
   const logoLabel = miniMode ? '退出 mini 模式' : '进入 mini 模式'
   const isTestBuild = APP_DISPLAY_VERSION !== APP_CONFIG.version
-  const versionTextClass = cn('eyebrow mt-0.5 whitespace-nowrap', isTestBuild && 'sidebar-test-version')
+  const versionTextClass = cn(
+    'eyebrow mt-0.5 whitespace-nowrap',
+    isTestBuild && 'sidebar-test-version'
+  )
   const brandClass = cn(
     'flex flex-col leading-tight transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)]',
     collapsed

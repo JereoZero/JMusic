@@ -52,7 +52,10 @@ describe('封面悬停缩放清晰度与稳定性', () => {
     const utilities = await readFile('src/styles/base/utilities.css')
     const start = utilities.indexOf('.pb-song-info {')
     expect(start).toBeGreaterThanOrEqual(0)
-    const end = utilities.indexOf('/* ============================================================\n   底栏控制键', start)
+    const end = utilities.indexOf(
+      '/* ============================================================\n   底栏控制键',
+      start
+    )
     const block = utilities.slice(start, end)
     expect(block).toContain('position: relative')
     expect(block).toContain('transform: scale(1);')
