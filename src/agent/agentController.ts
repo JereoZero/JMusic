@@ -11,9 +11,9 @@ import type { Song, PlayMode } from '../types'
 import { loadPinyinEngine } from '../utils/pinyinMatch'
 import { searchSongs } from '../utils/searchService'
 import {
+  getImmersiveLyricsStyleNumber,
   MAX_IMMERSIVE_LYRICS_STYLE_NUMBER,
   readImmersiveLyricsStyle,
-  type ImmersiveLyricsStyle,
 } from '../utils/lyricsStyle'
 import { getAgentUiHandlers, type AgentUiSnapshot, type AgentViewTarget } from './agentUiBridge'
 import {
@@ -45,13 +45,6 @@ const PLAY_MODE_LABELS: Record<PlayMode, string> = {
   loop: '单曲循环',
   shuffle: '随机播放',
   hot: '随机热播',
-}
-
-const NUMBER_BY_STYLE: Record<ImmersiveLyricsStyle, 1 | 2 | 3 | 4> = {
-  classic: 1,
-  'flat-fx': 2,
-  windows: 3,
-  wild: 4,
 }
 
 /** 「我喜欢」不在数据库歌单表里，Agent 侧用稳定的虚拟歌单 ID 暴露 */
@@ -313,7 +306,7 @@ function songSummary(song: Song) {
 }
 
 function getLyricsStyleNumber(): 1 | 2 | 3 | 4 {
-  return NUMBER_BY_STYLE[readImmersiveLyricsStyle()]
+  return getImmersiveLyricsStyleNumber(readImmersiveLyricsStyle())
 }
 
 function currentUi(): AgentUiSnapshot {

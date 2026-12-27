@@ -9,7 +9,11 @@ import { useMiniQueueStore } from '../stores/miniQueueStore'
 import { openMiniQueuePanel, suspendMiniPanels } from '../stores/miniPanels'
 import { useUiStore } from '../stores/uiStore'
 import type { ViewType } from '../types'
-import { writeImmersiveLyricsStyle, type ImmersiveLyricsStyle } from '../utils/lyricsStyle'
+import {
+  getImmersiveLyricsStyleByNumber,
+  writeImmersiveLyricsStyle,
+  type ImmersiveLyricsStyle,
+} from '../utils/lyricsStyle'
 
 export interface AgentLyricsStyleRequest {
   style: ImmersiveLyricsStyle
@@ -87,14 +91,7 @@ export function useAgentBridge({
 
   const handleAgentSetLyricsStyle = useCallback(
     (styleNumber: 1 | 2 | 3 | 4) => {
-      const style: ImmersiveLyricsStyle =
-        styleNumber === 1
-          ? 'classic'
-          : styleNumber === 2
-            ? 'flat-fx'
-            : styleNumber === 3
-              ? 'windows'
-              : 'wild'
+      const style = getImmersiveLyricsStyleByNumber(styleNumber)
       suspendMiniPanels()
       if (miniModeRef.current) exitMini()
       writeImmersiveLyricsStyle(style)

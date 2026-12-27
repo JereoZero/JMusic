@@ -39,13 +39,14 @@ export interface LyricsFlatImmersiveProps {
 }
 
 /**
- * 沉浸歌词 · 样式2（全屏平面海报）
+ * 沉浸歌词 · 样式3（Windows 适配版 · 全屏平面海报）
  *
  * 设计约束：
  * - 纯平面：不使用 backdrop-filter / 模糊光斑 / 液态球 / 玻璃高光，只用纯色块与斜切几何色面
  * - 去掉左侧封面 / 信息栏与歌词区上下边框栏，让当前歌词占据整个窗口主舞台
  * - 底部只保留平面化的大号播放控制和一条线进度条；右上角为统一悬浮切换 / 退出控件
  * - 歌词字号 / 逐字大小 / 同屏行数由 LyricsView 的 renderLyricsPane 计算并渲染
+ * - CSS 类名 lyrics-style2-* 沿用历史命名（当时 Windows 适配版为旧编号 2），仅作样式钩子保留
  */
 export default function LyricsFlatImmersive({
   palette,
@@ -89,7 +90,7 @@ export default function LyricsFlatImmersive({
         backgroundImage: `radial-gradient(74% 86% at 100% 0%, ${colord(accent).alpha(0.42).toRgbString()} 0%, transparent 62%), radial-gradient(70% 78% at 0% 100%, ${colord(palette.panel).alpha(0.82).toRgbString()} 0%, transparent 66%), linear-gradient(135deg, ${palette.canvas} 0%, ${palette.band} 46%, ${palette.panel} 100%)`,
       }}
     >
-      {/* 0. 动态平面背景：极光色团 + 旋转双环 + 漂移斜切光带 + 点阵，让样式2不再是一张静态海报 */}
+      {/* 0. 动态平面背景：极光色团 + 旋转双环 + 漂移斜切光带 + 点阵，让样式3不再是一张静态海报 */}
       <div
         aria-hidden="true"
         className="lyrics-style2-bg pointer-events-none absolute inset-0 overflow-hidden"
@@ -141,7 +142,7 @@ export default function LyricsFlatImmersive({
       </div>
 
       <div className="relative z-10 flex h-full flex-col px-5 pb-3 pt-3">
-        {/* 1. 右上角：与样式1 / 样式3 共用的统一样式切换 + 退出控件（位置和尺寸完全一致） */}
+        {/* 1. 右上角：与样式1 / 样式2 共用的统一样式切换 + 退出控件（位置和尺寸完全一致） */}
         {topControls}
 
         {/* 2. 全屏歌词舞台：无左侧信息栏、无上下边框，整块区域全部留给歌词 */}

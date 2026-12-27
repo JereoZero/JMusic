@@ -1,10 +1,12 @@
 import type { ImmersiveLyricsStyle } from './lyricsStyle'
 
-/** 样式 3（平面特效）当前歌词锚点：位于歌词视口自上而下约 30% 处 */
-export const WIN_LYRICS_FOCUS_RATIO = 0.3
+/** 官方编号：样式 1 = classic，样式 2 = flat-fx（平面特效），样式 3 = windows（Windows 适配版），样式 4 = wild（狂野平面） */
+
+/** 样式 2（flat-fx 平面特效）当前歌词锚点：位于歌词视口自上而下约 30% 处 */
+export const STYLE2_LYRICS_FOCUS_RATIO = 0.3
 
 /** 样式 3（Windows 适配版）当前歌词锚点：中间偏上约 47%，在 42% 基础上下移 5% */
-export const STYLE2_LYRICS_FOCUS_RATIO = 0.47
+export const STYLE3_LYRICS_FOCUS_RATIO = 0.47
 
 /** 样式4（狂野平面）当前歌词锚点：居中略偏下，避免超大当前句过于靠上 */
 export const STYLE4_LYRICS_FOCUS_RATIO = 0.51
@@ -15,7 +17,8 @@ export function isWinLyricsStyle(style: ImmersiveLyricsStyle): boolean {
 
 /**
  * 计算当前歌词行在视口中的目标纵向位置（px）。
- * - 样式 2 / 样式 3：锚定在视口上部（30% / 47%），减少视线向下找当前句的负担
+ * - 样式 2（flat-fx）：锚定在视口上部约 30%
+ * - 样式 3（Windows 适配版）：锚定在视口中上约 47%
  * - 样式 1 与普通歌词页：保持垂直居中
  */
 export function computeLyricsViewportAnchor(
@@ -24,10 +27,10 @@ export function computeLyricsViewportAnchor(
   style: ImmersiveLyricsStyle
 ): number {
   if (immersive && style === 'windows') {
-    return containerHeight * STYLE2_LYRICS_FOCUS_RATIO
+    return containerHeight * STYLE3_LYRICS_FOCUS_RATIO
   }
   if (immersive && style === 'flat-fx') {
-    return containerHeight * WIN_LYRICS_FOCUS_RATIO
+    return containerHeight * STYLE2_LYRICS_FOCUS_RATIO
   }
   if (immersive && style === 'wild') {
     return containerHeight * STYLE4_LYRICS_FOCUS_RATIO
@@ -42,31 +45,31 @@ export interface FlatHeroVariant {
 }
 
 /**
- * 样式2 当前歌词字族：直接使用系统无衬线展示字体。
+ * 样式3（Windows 适配版）当前歌词字族：直接使用系统无衬线展示字体。
  * macOS 落到 SF Pro + 苹方，Windows 落到 Segoe UI + 微软雅黑，两端字形与排版一致；
  * 不再使用打包的得意黑（斜体字形在 Windows 上字面偏挤、与 macOS 观感差异明显）。
  */
-export const STYLE2_HERO_FONT_FAMILY =
+export const STYLE3_HERO_FONT_FAMILY =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif"
 
-/** 样式2 当前歌词的微倾角随行号轮换；字号由字数与视口大小决定，不再随机乘倍数 */
+/** 样式3 当前歌词的微倾角随行号轮换；字号由字数与视口大小决定，不再随机乘倍数 */
 export const FLAT_HERO_VARIANTS: readonly FlatHeroVariant[] = [
-  { key: 'a', font: STYLE2_HERO_FONT_FAMILY, rotate: -1.6 },
-  { key: 'b', font: STYLE2_HERO_FONT_FAMILY, rotate: 1.2 },
-  { key: 'c', font: STYLE2_HERO_FONT_FAMILY, rotate: 1.8 },
-  { key: 'd', font: STYLE2_HERO_FONT_FAMILY, rotate: -1.1 },
+  { key: 'a', font: STYLE3_HERO_FONT_FAMILY, rotate: -1.6 },
+  { key: 'b', font: STYLE3_HERO_FONT_FAMILY, rotate: 1.2 },
+  { key: 'c', font: STYLE3_HERO_FONT_FAMILY, rotate: 1.8 },
+  { key: 'd', font: STYLE3_HERO_FONT_FAMILY, rotate: -1.1 },
 ]
 
-/** 样式2 当前歌词字号下限 / 上限（px） */
-export const STYLE2_HERO_FONT_MIN = 34
-export const STYLE2_HERO_FONT_MAX = 720
+/** 样式3 当前歌词字号下限 / 上限（px） */
+export const STYLE3_HERO_FONT_MIN = 34
+export const STYLE3_HERO_FONT_MAX = 720
 /**
- * 样式3（windows 平面歌词）当前句的短句保护：无空格且估算宽度不超过 2.4 个全角字宽的单字 / 单个短词
+ * 样式3（Windows 适配版）当前句的短句保护：无空格且估算宽度不超过 2.4 个全角字宽的单字 / 单个短词
  * （如 “Wu” / “Woo” / “Yeah” / 单个汉字），按至少 6 个字宽估算字号，避免被高度上限拉到接近半屏；
  * 其余短句与长句仍按原宽度自适应，保留正常 4–6 字歌词的满宽观感。
  */
-export const STYLE2_HERO_SHORT_LINE_MIN_UNITS = 6
-export const STYLE2_HERO_SHORT_WORD_UNIT_LIMIT = 2.4
+export const STYLE3_HERO_SHORT_LINE_MIN_UNITS = 6
+export const STYLE3_HERO_SHORT_WORD_UNIT_LIMIT = 2.4
 
 /** 估算一行歌词的显示宽度（以中日韩全角字为 1em），只做一次字符扫描，开销可忽略 */
 export function estimateLyricUnits(text: string): number {
@@ -84,11 +87,11 @@ export function estimateLyricUnits(text: string): number {
 }
 
 /**
- * 样式3（windows 平面歌词，内部沿用 style2 命名）当前歌词的基础字号：
+ * 样式3（Windows 适配版）当前歌词的基础字号：
  * 按歌词字数 + 可用视口宽高做一次简单估算；短句 / 长句尽可能占满宽度（受高度上限约束），
  * 单字 / 短词按至少 6 字宽保护，长句自动缩小；不做循环测量 / 二分，低 CPU 开销。
  */
-export function computeStyle2HeroFontSize(
+export function computeStyle3HeroFontSize(
   text: string,
   viewportWidth: number,
   viewportHeight: number
@@ -98,20 +101,20 @@ export function computeStyle2HeroFontSize(
   const rawUnits = estimateLyricUnits(text)
   const compact = text.trim()
   const isShortWord =
-    compact.length > 0 && !/\s/.test(compact) && rawUnits <= STYLE2_HERO_SHORT_WORD_UNIT_LIMIT
-  const units = isShortWord ? Math.max(rawUnits, STYLE2_HERO_SHORT_LINE_MIN_UNITS) : rawUnits
+    compact.length > 0 && !/\s/.test(compact) && rawUnits <= STYLE3_HERO_SHORT_WORD_UNIT_LIMIT
+  const units = isShortWord ? Math.max(rawUnits, STYLE3_HERO_SHORT_LINE_MIN_UNITS) : rawUnits
   // 左右留白后按可用宽度约 90% 铺排；0.94 预留逐字缩放造成的宽度波动
   const byWidth = (Math.max(160, width - 48) * 0.9) / (units * 0.94)
-  // 高度上限约 62%：短句可以顶满画面，同时配合 30% 锚点仍能完整显示
+  // 高度上限约 62%：短句可以顶满画面，同时配合 47% 锚点仍能完整显示
   const byHeight = height * 0.62
   const size = Math.min(byWidth, byHeight)
-  return Math.round(Math.max(STYLE2_HERO_FONT_MIN, Math.min(STYLE2_HERO_FONT_MAX, size)))
+  return Math.round(Math.max(STYLE3_HERO_FONT_MIN, Math.min(STYLE3_HERO_FONT_MAX, size)))
 }
 
 const NO_SCALE_CHAR = /[\s，。！？、；：,.!?;:"'“”‘’（）()—\-…]/
 
 /**
- * 样式2 逐字大小微扰：完全确定性的轻量哈希（同一字同一位置不会跳变），
+ * 样式3 逐字大小微扰：完全确定性的轻量哈希（同一字同一位置不会跳变），
  * 范围约 0.94x – 1.084x，避免每个字一样大；空格与标点不缩放。
  */
 export function getHeroCharScale(char: string, charIndex: number, lineIndex: number): number {
@@ -121,39 +124,17 @@ export function getHeroCharScale(char: string, charIndex: number, lineIndex: num
   return 0.94 + bucket * 0.009
 }
 
-/** 样式2 同屏上下文行数：前 3 句 + 当前句 + 后 5 句，填满上下空间同时保持当前句焦点 */
-export const STYLE2_PREV_LINES = 3
-export const STYLE2_NEXT_LINES = 5
+/** 样式3（Windows 适配版）同屏上下文行数：前 3 句 + 当前句 + 后 5 句，填满上下空间同时保持当前句焦点 */
+export const STYLE3_PREV_LINES = 3
+export const STYLE3_NEXT_LINES = 5
 
-/** 样式2 尚无当前行（未开始播放 / 首句时间戳之前）时的初始同屏行数 */
-export const STYLE2_IDLE_LINES = 12
+/** 样式3 尚无当前行（未开始播放 / 首句时间戳之前）时的初始同屏行数 */
+export const STYLE3_IDLE_LINES = 12
 
 /**
- * 样式2 的「焦点附近窗口」定义（前 3 句 + 当前句 + 后 5 句）。
+ * 样式3（Windows 适配版）的「焦点附近窗口」定义（前 3 句 + 当前句 + 后 5 句）。
  * 说明：当前 LyricsPane 为支持滚轮手滚全曲与点击任意行，样式 2/3/4 均全量渲染所有行，
  * 本函数未被运行时消费；保留用于窗口语义/测试基准，未来若做虚拟列表须保证全行可达。
- */
-export function getStyle2VisibleRange(
-  lineIndex: number,
-  total: number
-): { start: number; end: number } {
-  if (total <= 0) return { start: 0, end: -1 }
-  if (lineIndex < 0) return { start: 0, end: Math.min(total - 1, STYLE2_IDLE_LINES - 1) }
-  return {
-    start: Math.max(0, lineIndex - STYLE2_PREV_LINES),
-    end: Math.min(total - 1, lineIndex + STYLE2_NEXT_LINES),
-  }
-}
-
-/** 样式3：上一句 + 当前句 + 下面 7 句，填满当前句下方的空白舞台 */
-export const STYLE3_PREV_LINES = 1
-export const STYLE3_NEXT_LINES = 7
-/** 样式3 初始无当前行时的同屏行数 */
-export const STYLE3_IDLE_LINES = 8
-
-/**
- * 样式3 的「焦点附近窗口」定义（上一句 + 当前句 + 后 7 句）。
- * 说明：当前未启用窗口裁剪，样式 2/3/4 全量渲染以保留手滚全行浏览，见 LyricsPane。
  */
 export function getStyle3VisibleRange(
   lineIndex: number,
@@ -167,8 +148,30 @@ export function getStyle3VisibleRange(
   }
 }
 
+/** 样式2（flat-fx 平面特效）：上一句 + 当前句 + 下面 7 句，填满当前句下方的空白舞台 */
+export const STYLE2_PREV_LINES = 1
+export const STYLE2_NEXT_LINES = 7
+/** 样式2 初始无当前行时的同屏行数 */
+export const STYLE2_IDLE_LINES = 8
+
 /**
- * 样式4（狂野平面）比样式2更聚焦：不保留上一句，只保留当前句 + 后 2 句。
+ * 样式2（flat-fx）的「焦点附近窗口」定义（上一句 + 当前句 + 后 7 句）。
+ * 说明：当前未启用窗口裁剪，样式 2/3/4 全量渲染以保留手滚全行浏览，见 LyricsPane。
+ */
+export function getStyle2VisibleRange(
+  lineIndex: number,
+  total: number
+): { start: number; end: number } {
+  if (total <= 0) return { start: 0, end: -1 }
+  if (lineIndex < 0) return { start: 0, end: Math.min(total - 1, STYLE2_IDLE_LINES - 1) }
+  return {
+    start: Math.max(0, lineIndex - STYLE2_PREV_LINES),
+    end: Math.min(total - 1, lineIndex + STYLE2_NEXT_LINES),
+  }
+}
+
+/**
+ * 样式4（狂野平面）比样式3更聚焦：不保留上一句，只保留当前句 + 后 2 句。
  * 同 getStyle4VisibleRange 当前仅作为窗口语义/测试基准，运行时未做裁剪。
  */
 export const STYLE4_PREV_LINES = 0
@@ -250,7 +253,7 @@ export interface WildHeroVariant {
   rotate: number
 }
 
-/** 样式4 当前歌词的字体 / 倾角：比样式2更夸张，正负大角度交替 */
+/** 样式4 当前歌词的字体 / 倾角：比样式3更夸张，正负大角度交替 */
 export const WILD_HERO_VARIANTS: readonly WildHeroVariant[] = [
   // 样式4 固定单字族（得意黑），避免中英文两种字体来回跳造成版面杂乱
   { key: 'a', font: "'JLocal Smiley Sans', sans-serif", rotate: -3.6 },
@@ -308,7 +311,7 @@ export function computeStyle4HeroFontSize(
   return computeStyle4HeroLayout(text, viewportWidth, viewportHeight).fontSize
 }
 
-/** 样式4 逐字大小扰动范围比样式2略宽（约 0.94x – 1.076x），保留错落感同时避免字形过大压住邻字 */
+/** 样式4 逐字大小扰动范围比样式3略宽（约 0.94x – 1.076x），保留错落感同时避免字形过大压住邻字 */
 export function getWildCharScale(char: string, charIndex: number, lineIndex: number): number {
   if (NO_SCALE_CHAR.test(char)) return 1
   const cp = char.codePointAt(0) ?? 0

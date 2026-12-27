@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   computeLyricTranslationFontSize,
   computeLyricsViewportAnchor,
-  computeStyle2HeroFontSize,
+  computeStyle3HeroFontSize,
   computeStyle4HeroFontSize,
   computeStyle4HeroLayout,
   estimateLyricUnits,
@@ -17,12 +17,13 @@ import {
   LYRIC_TRANSLATION_FONT_MAX,
   LYRIC_TRANSLATION_FONT_MIN,
   LYRIC_TRANSLATION_NARROW_WIDTH,
-  STYLE2_HERO_FONT_MAX,
-  STYLE2_HERO_FONT_MIN,
-  STYLE2_HERO_SHORT_LINE_MIN_UNITS,
-  STYLE2_HERO_SHORT_WORD_UNIT_LIMIT,
+  STYLE3_HERO_FONT_MAX,
+  STYLE3_HERO_FONT_MIN,
+  STYLE3_HERO_SHORT_LINE_MIN_UNITS,
+  STYLE3_HERO_SHORT_WORD_UNIT_LIMIT,
   STYLE2_IDLE_LINES,
   STYLE2_LYRICS_FOCUS_RATIO,
+  STYLE3_LYRICS_FOCUS_RATIO,
   STYLE2_NEXT_LINES,
   STYLE2_PREV_LINES,
   STYLE3_IDLE_LINES,
@@ -35,13 +36,12 @@ import {
   STYLE4_NEXT_LINES,
   STYLE4_PREV_LINES,
   WILD_HERO_VARIANTS,
-  WIN_LYRICS_FOCUS_RATIO,
 } from '../lyricsLayout'
 
 describe('lyricsLayout', () => {
   it('样式2 锚定在 30%，样式3 锚定在 47%，其余模式居中', () => {
-    expect(WIN_LYRICS_FOCUS_RATIO).toBeCloseTo(0.3)
-    expect(STYLE2_LYRICS_FOCUS_RATIO).toBeCloseTo(0.47)
+    expect(STYLE2_LYRICS_FOCUS_RATIO).toBeCloseTo(0.3)
+    expect(STYLE3_LYRICS_FOCUS_RATIO).toBeCloseTo(0.47)
     expect(isWinLyricsStyle('windows')).toBe(true)
     expect(isWinLyricsStyle('flat-fx')).toBe(true)
     expect(isWinLyricsStyle('wild')).toBe(true)
@@ -58,7 +58,7 @@ describe('lyricsLayout', () => {
     expect(computeLyricsViewportAnchor(600, false, 'windows')).toBe(300)
   })
 
-  it('样式2 当前歌词固定使用系统展示字族（macOS 苹方 / Windows 微软雅黑），倾角仍随变体轮换', () => {
+  it('样式3（Windows 适配版）当前歌词固定使用系统展示字族（macOS 苹方 / Windows 微软雅黑），倾角仍随变体轮换', () => {
     expect(FLAT_HERO_VARIANTS.length).toBeGreaterThanOrEqual(4)
     const fonts = new Set(FLAT_HERO_VARIANTS.map((v) => v.font))
     const rotations = new Set(FLAT_HERO_VARIANTS.map((v) => v.rotate))
@@ -72,9 +72,9 @@ describe('lyricsLayout', () => {
   })
 
   it('样式3 字号按字数与视口自适应：短句大、长句小，并受上下限约束', () => {
-    const short = computeStyle2HeroFontSize('你好', 1400, 900)
-    const medium = computeStyle2HeroFontSize('环太平洋四周的风', 1400, 900)
-    const long = computeStyle2HeroFontSize(
+    const short = computeStyle3HeroFontSize('你好', 1400, 900)
+    const medium = computeStyle3HeroFontSize('环太平洋四周的风', 1400, 900)
+    const long = computeStyle3HeroFontSize(
       '这是一句非常非常长的歌词用来测试字号自动缩小',
       1400,
       900
@@ -82,8 +82,8 @@ describe('lyricsLayout', () => {
 
     expect(short).toBeGreaterThan(medium)
     expect(medium).toBeGreaterThan(long)
-    expect(short).toBeLessThanOrEqual(STYLE2_HERO_FONT_MAX)
-    expect(long).toBeGreaterThanOrEqual(STYLE2_HERO_FONT_MIN)
+    expect(short).toBeLessThanOrEqual(STYLE3_HERO_FONT_MAX)
+    expect(long).toBeGreaterThanOrEqual(STYLE3_HERO_FONT_MIN)
 
     // 宽度受限时，估算宽度接近可用宽度的 90%（留出逐字缩放余量）
     const width = 1400
@@ -91,22 +91,22 @@ describe('lyricsLayout', () => {
     expect(((width - 48) * 0.9) / (units * 0.94)).toBeCloseTo(medium, 0)
 
     // 视口为 0（jsdom 等）时使用 fallback 尺寸，不会返回 NaN / 0
-    expect(computeStyle2HeroFontSize('环太平洋四周', 0, 0)).toBeGreaterThan(0)
-    expect(Number.isFinite(computeStyle2HeroFontSize('', 0, 0))).toBe(true)
+    expect(computeStyle3HeroFontSize('环太平洋四周', 0, 0)).toBeGreaterThan(0)
+    expect(Number.isFinite(computeStyle3HeroFontSize('', 0, 0))).toBe(true)
   })
 
   it('样式3 单字 / 单个短词按 6 字宽封顶，不再被拉到半屏高，且普通短句仍保持满宽动态', () => {
     const width = 1657
     const height = 997
-    const singleChar = computeStyle2HeroFontSize('舞', width, height)
-    const singleWord = computeStyle2HeroFontSize('Wu', width, height)
-    const interjection = computeStyle2HeroFontSize('Yeah', width, height)
-    const sixChars = computeStyle2HeroFontSize('环太平洋四周', width, height)
-    const fourChars = computeStyle2HeroFontSize('天涯过客', width, height)
-    const long = computeStyle2HeroFontSize('这是一句比较长的歌词用来测试字号', width, height)
+    const singleChar = computeStyle3HeroFontSize('舞', width, height)
+    const singleWord = computeStyle3HeroFontSize('Wu', width, height)
+    const interjection = computeStyle3HeroFontSize('Yeah', width, height)
+    const sixChars = computeStyle3HeroFontSize('环太平洋四周', width, height)
+    const fourChars = computeStyle3HeroFontSize('天涯过客', width, height)
+    const long = computeStyle3HeroFontSize('这是一句比较长的歌词用来测试字号', width, height)
 
-    expect(STYLE2_HERO_SHORT_LINE_MIN_UNITS).toBe(6)
-    expect(STYLE2_HERO_SHORT_WORD_UNIT_LIMIT).toBe(2.4)
+    expect(STYLE3_HERO_SHORT_LINE_MIN_UNITS).toBe(6)
+    expect(STYLE3_HERO_SHORT_WORD_UNIT_LIMIT).toBe(2.4)
     // 单字 / 单个短词与 6 字歌词同宽，不再触及 62% 视口高度上限
     expect(singleChar).toBe(sixChars)
     expect(singleWord).toBe(sixChars)
@@ -117,7 +117,7 @@ describe('lyricsLayout', () => {
     expect(long).toBeLessThan(singleWord)
   })
 
-  it('样式2 逐字大小在可控范围内确定性微扰，标点与空格不缩放', () => {
+  it('样式3（Windows 适配版）逐字大小在可控范围内确定性微扰，标点与空格不缩放', () => {
     const text = '环太平洋四周'
     const scales = Array.from(text).map((ch, i) => getHeroCharScale(ch, i, 0))
     for (const scale of scales) {
@@ -131,32 +131,32 @@ describe('lyricsLayout', () => {
     expect(getHeroCharScale('，', 2, 0)).toBe(1)
   })
 
-  it('样式2 显示前 3 句 + 当前句 + 后 5 句，初始无当前行时显示 12 行', () => {
-    expect(STYLE2_PREV_LINES).toBe(3)
-    expect(STYLE2_NEXT_LINES).toBe(5)
-    expect(STYLE2_IDLE_LINES).toBe(12)
-    expect(getStyle2VisibleRange(0, 20)).toEqual({ start: 0, end: 5 })
-    expect(getStyle2VisibleRange(8, 20)).toEqual({ start: 5, end: 13 })
-    expect(getStyle2VisibleRange(19, 20)).toEqual({ start: 16, end: 19 })
-    expect(getStyle2VisibleRange(-1, 20)).toEqual({ start: 0, end: 11 })
-    expect(getStyle2VisibleRange(-1, 8)).toEqual({ start: 0, end: 7 })
-    expect(getStyle2VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
+  it('样式3（Windows 适配版）显示前 3 句 + 当前句 + 后 5 句，初始无当前行时显示 12 行', () => {
+    expect(STYLE3_PREV_LINES).toBe(3)
+    expect(STYLE3_NEXT_LINES).toBe(5)
+    expect(STYLE3_IDLE_LINES).toBe(12)
+    expect(getStyle3VisibleRange(0, 20)).toEqual({ start: 0, end: 5 })
+    expect(getStyle3VisibleRange(8, 20)).toEqual({ start: 5, end: 13 })
+    expect(getStyle3VisibleRange(19, 20)).toEqual({ start: 16, end: 19 })
+    expect(getStyle3VisibleRange(-1, 20)).toEqual({ start: 0, end: 11 })
+    expect(getStyle3VisibleRange(-1, 8)).toEqual({ start: 0, end: 7 })
+    expect(getStyle3VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
   })
 })
 
-describe('样式3 / 样式4 聚焦布局', () => {
-  it('样式3 保留上一句 + 当前句 + 下面 7 句填满舞台，初始为 8 行', () => {
-    expect(STYLE3_PREV_LINES).toBe(1)
-    expect(STYLE3_NEXT_LINES).toBe(7)
-    expect(STYLE3_IDLE_LINES).toBe(8)
-    expect(getStyle3VisibleRange(8, 20)).toEqual({ start: 7, end: 15 })
-    expect(getStyle3VisibleRange(0, 20)).toEqual({ start: 0, end: 7 })
-    expect(getStyle3VisibleRange(19, 20)).toEqual({ start: 18, end: 19 })
-    expect(getStyle3VisibleRange(-1, 20)).toEqual({ start: 0, end: 7 })
-    expect(getStyle3VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
+describe('样式2 / 样式4 聚焦布局', () => {
+  it('样式2（flat-fx）保留上一句 + 当前句 + 下面 7 句填满舞台，初始为 8 行', () => {
+    expect(STYLE2_PREV_LINES).toBe(1)
+    expect(STYLE2_NEXT_LINES).toBe(7)
+    expect(STYLE2_IDLE_LINES).toBe(8)
+    expect(getStyle2VisibleRange(8, 20)).toEqual({ start: 7, end: 15 })
+    expect(getStyle2VisibleRange(0, 20)).toEqual({ start: 0, end: 7 })
+    expect(getStyle2VisibleRange(19, 20)).toEqual({ start: 18, end: 19 })
+    expect(getStyle2VisibleRange(-1, 20)).toEqual({ start: 0, end: 7 })
+    expect(getStyle2VisibleRange(0, 0)).toEqual({ start: 0, end: -1 })
   })
 
-  it('样式4 比样式2更聚焦：不显示上一句 + 当前句 + 后 2 句，初始 6 行', () => {
+  it('样式4 比样式3更聚焦：不显示上一句 + 当前句 + 后 2 句，初始 6 行', () => {
     expect(STYLE4_PREV_LINES).toBe(0)
     expect(STYLE4_NEXT_LINES).toBe(2)
     expect(STYLE4_IDLE_LINES).toBe(6)
@@ -166,9 +166,9 @@ describe('样式3 / 样式4 聚焦布局', () => {
     expect(getStyle4VisibleRange(-1, 20)).toEqual({ start: 0, end: 5 })
   })
 
-  it('样式4 当前歌词字号比样式2更大，并受上下限约束', () => {
+  it('样式4 当前歌词字号比样式3更大，并受上下限约束', () => {
     const short4 = computeStyle4HeroFontSize('你好', 1400, 900)
-    const short2 = computeStyle2HeroFontSize('你好', 1400, 900)
+    const short2 = computeStyle3HeroFontSize('你好', 1400, 900)
     expect(short4).toBeGreaterThan(short2)
     expect(short4).toBeLessThanOrEqual(STYLE4_HERO_FONT_MAX)
     expect(computeStyle4HeroFontSize('很长的歌词'.repeat(20), 800, 400)).toBeGreaterThanOrEqual(

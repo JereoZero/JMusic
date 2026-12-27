@@ -67,7 +67,7 @@ describe('LyricsView 样式 2/3/4 浏览焦点与点击定位', () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
   })
 
-  it('样式 2：远处歌词可渲染到达；点击远处行后焦点锁定在该行，归位后回到播放行', async () => {
+  it('样式 3（Windows 适配版）：远处歌词可渲染到达；点击远处行后焦点锁定在该行，归位后回到播放行', async () => {
     render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'windows', seq: 1 }} />)
 
     await waitFor(() =>
@@ -101,7 +101,7 @@ describe('LyricsView 样式 2/3/4 浏览焦点与点击定位', () => {
     })
   })
 
-  it('样式 3（flat-fx）：点击远处行后 hero 锁定在被点击行，不回弹到播放行', async () => {
+  it('样式 2（flat-fx）：点击远处行后 hero 锁定在被点击行，不回弹到播放行', async () => {
     render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'flat-fx', seq: 1 }} />)
     await waitFor(() =>
       expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()

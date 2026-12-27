@@ -17,7 +17,7 @@ import {
 import { useLyricOffsetValue } from './useLyricOffset'
 import type { ImmersiveLyricsStyle } from '../utils/lyricsStyle'
 
-/** 切歌时旧歌词淡出再换新词的过渡时长（ms）；样式 3 用更短的快切 */
+/** 切歌时旧歌词淡出再换新词的过渡时长（ms）；样式 2（flat-fx）用更短的快切 */
 const LYRICS_SONG_SWAP_FADE_MS = 240
 const FX_SONG_SWAP_FADE_MS = 180
 
@@ -144,7 +144,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
       setIsLoading(false)
     }
 
-    // 切歌时旧歌词淡出再换新词：样式 3 用极短快切，其余全屏样式保留 240ms 平滑过渡
+    // 切歌时旧歌词淡出再换新词：样式 2（flat-fx）用极短快切，其余全屏样式保留 240ms 平滑过渡
     const isFxFastSwap = immersiveStyleRef.current === 'flat-fx'
     const swapFadeMs = isFxFastSwap ? FX_SONG_SWAP_FADE_MS : LYRICS_SONG_SWAP_FADE_MS
     const clearFadeTimer = () => {

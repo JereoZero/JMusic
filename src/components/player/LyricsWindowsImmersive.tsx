@@ -122,13 +122,13 @@ export default function LyricsWindowsImmersive({
       style={{
         ...styleVars,
         backgroundColor: palette.canvas,
-        // 样式3 切歌时需要逐帧重算底色：只保留一层轻量渐变，避免全屏多层渐变与模糊叠加掉帧
+        // 样式2（flat-fx）/ 样式3（Windows 适配版）切歌时需要逐帧重算底色：只保留轻量渐变，避免全屏多层渐变与模糊叠加掉帧
         backgroundImage: isFx
           ? `radial-gradient(70% 80% at 84% 12%, ${accentSoft} 0%, transparent 62%), linear-gradient(135deg, ${palette.canvas} 0%, ${palette.band} 48%, ${palette.panel} 100%)`
           : `radial-gradient(82% 90% at 6% 8%, ${colord(palette.panel).alpha(0.72).toRgbString()} 0%, transparent 58%), radial-gradient(76% 86% at 98% 2%, ${accentSoft} 0%, transparent 56%), linear-gradient(135deg, ${palette.canvas} 0%, ${palette.band} 46%, ${palette.panel} 100%)`,
       }}
     >
-      {/* 0. 模糊封面环境光：样式2 使用；样式3 的封面已在左侧，不再叠一层 136% 全屏模糊图拖慢切歌 */}
+      {/* 0. 模糊封面环境光：Windows 适配版（样式3）使用；flat-fx（样式2）封面已在左侧，不再叠一层 136% 全屏模糊图拖慢切歌 */}
       {!isFx && coverSrc && (
         <CrossfadeImage
           aria-hidden="true"
@@ -147,7 +147,7 @@ export default function LyricsWindowsImmersive({
       />
 
       {/* 1. 液态玻璃场景：唱片色渐变底 + 漂移液体球 + 焦散光斑。
-          样式3 去掉强模糊旋转焦散与色带，改用无滤镜的静态光晕 + 轻量光球，切歌过渡更跟手 */}
+          flat-fx（样式2）去掉强模糊旋转焦散与色带，改用无滤镜的静态光晕 + 轻量光球，切歌过渡更跟手 */}
       <div aria-hidden="true" className="lg-liquid-scene">
         {isFx ? (
           <>
@@ -241,7 +241,7 @@ export default function LyricsWindowsImmersive({
               className="lg-droplet"
               style={{ left: '58%', bottom: '12%', width: 28, height: 28, animationDelay: '-6.5s' }}
             />
-            {/* 样式3 右上角常驻漂浮水珠：比通用水珠位移更大，给歌词区右上留出活气 */}
+            {/* 样式2（flat-fx）右上角常驻漂浮水珠：比通用水珠位移更大，给歌词区右上留出活气 */}
             <div
               className="lg-droplet lg-droplet-drift"
               style={{ right: '9%', top: '16%', width: 58, height: 58 }}
@@ -257,8 +257,8 @@ export default function LyricsWindowsImmersive({
         <div className="lyrics-grain absolute inset-0" />
       </div>
 
-      {/* 样式3（flat-fx）：去掉顶栏，避免和 macOS 左上角红黄绿系统按钮重叠；
-          样式切换与退出按钮改用与样式1 / 样式2 相同的固定位置控件组 */}
+      {/* 样式2（flat-fx）：去掉顶栏，避免和 macOS 左上角红黄绿系统按钮重叠；
+          样式切换与退出按钮改用与样式1 / 样式3 相同的固定位置控件组 */}
       {isFx && topControls}
 
       <div
@@ -267,7 +267,7 @@ export default function LyricsWindowsImmersive({
           isFx ? 'px-5 pb-3 pt-3' : 'px-6 pb-4 pt-4'
         )}
       >
-        {/* 2. 样式2 的液态玻璃顶栏；样式3 已用右上角悬浮控件替代 */}
+        {/* 2. 样式3（Windows 适配版）的液态玻璃顶栏；样式2（flat-fx）已用右上角悬浮控件替代 */}
         {!isFx && (
           <header
             className="lyrics-windows-header lg-glass relative flex h-11 flex-shrink-0 items-center justify-between gap-4 rounded-[22px] px-4"

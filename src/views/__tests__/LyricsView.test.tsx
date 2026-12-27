@@ -537,7 +537,7 @@ describe('LyricsView', () => {
       expect(screen.queryByRole('group', { name: '放大歌词界面风格' })).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
-      // 样式2 去掉左侧专辑图 / 介绍栏：不再提供专辑 / 歌手入口，播放控制保留在底部弱化播放条
+      // 样式3（Windows 适配版）去掉左侧专辑图 / 介绍栏：不再提供专辑 / 歌手入口，播放控制保留在底部弱化播放条
       expect(screen.queryByRole('button', { name: '添加到喜欢' })).toBeNull()
       expect(screen.queryByRole('button', { name: '查看专辑 Test Album' })).toBeNull()
       expect(screen.getByRole('button', { name: '暂停播放' })).toBeInTheDocument()
@@ -552,13 +552,13 @@ describe('LyricsView', () => {
       expect(document.querySelector('.lyrics-style2-hero-echo span')?.getAttribute('style')).toBe(
         document.querySelector('.lyrics-style2-hero-main span')?.getAttribute('style')
       )
-      // 样式2 改为纯平面海报风格：不再有液态玻璃 / 玻璃镜片 / LIQUID 标识
+      // 样式3（Windows 适配版）改为纯平面海报风格：不再有液态玻璃 / 玻璃镜片 / LIQUID 标识
       expect(document.querySelector('.lg-cover-lens')).toBeNull()
       expect(document.querySelectorAll('.lg-glass').length).toBe(0)
       expect(document.querySelector('.lyrics-liquid-fx')).toBeNull()
       expect(screen.queryAllByText('LIQUID')).toHaveLength(0)
       expect(screen.queryByText('FLAT')).toBeNull()
-      // 样式2 去掉顶部信息条与底部操作提示条，右上角控件与其它样式共用固定位置
+      // 样式3（Windows 适配版）去掉顶部信息条与底部操作提示条，右上角控件与其它样式共用固定位置
       expect(screen.queryByText('LYRICS')).toBeNull()
       expect(screen.queryByText(/滚轮浏览 · 点击歌词跳转/)).toBeNull()
       const style2TopControls = document.querySelector('.lyrics-immersive-top-controls')
@@ -598,7 +598,7 @@ describe('LyricsView', () => {
       expect(document.querySelector('.lg-cover-lens')).toBeInTheDocument()
       expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
       expect(document.querySelector('.lyrics-fx-main')?.textContent).toBe('这是第一句歌词')
-      // 样式3 当前句不再渲染扫光高光层，文字保持静态纯白
+      // 样式2（flat-fx）当前句不再渲染扫光高光层，文字保持静态纯白
       expect(document.querySelector('.lyrics-fx-sheen')).toBeNull()
       expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
 

@@ -13,7 +13,7 @@ import { getOnPrimary } from '../../config/themes'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
 import {
   computeLyricTranslationFontSize,
-  computeStyle2HeroFontSize,
+  computeStyle3HeroFontSize,
   FLAT_HERO_VARIANTS,
   getHeroCharScale,
   getLyricTranslationClampLines,
@@ -270,7 +270,7 @@ function LyricsPane({
                 const translationClampAttr = translationClampLines || undefined
                 const translationTitle = translationClampLines > 0 ? line.translation : undefined
 
-                // 样式3：平面特效，正在播放的歌词是绝对核心；下方保留 7 句上下文填满舞台空白
+                // 样式2（flat-fx）：平面特效，正在播放的歌词是绝对核心；下方保留 7 句上下文填满舞台空白
                 if (fxStyle) {
                   const heroSize = Math.max(48, Math.min(132, Math.round(lyricFontSize * 3.35)))
                   const idleSize = Math.max(12, Math.round(lyricFontSize * 0.6))
@@ -425,14 +425,14 @@ function LyricsPane({
                   )
                 }
 
-                // 样式2：全屏平面歌词。当前句按字数与可用空间自适应超大字号 + 逐字大小微扰；
-                // 为保证滚轮手滚全曲与点击任意行，这里与样式3/4一样全量渲染所有行（不启用 VisibleRange 裁剪），
+                // 样式3（Windows 适配版）：全屏平面歌词。当前句按字数与可用空间自适应超大字号 + 逐字大小微扰；
+                // 为保证滚轮手滚全曲与点击任意行，这里与样式2/4一样全量渲染所有行（不启用 VisibleRange 裁剪），
                 // 其余行只弱化颜色突出当前句，并给当前句下方留出呼吸间距
                 if (variant === 'windows') {
                   const idleSize = Math.max(14, Math.round(lyricFontSize * 0.72))
                   const flatVariant = FLAT_HERO_VARIANTS[index % FLAT_HERO_VARIANTS.length]
                   const heroSize = isCurrent
-                    ? computeStyle2HeroFontSize(
+                    ? computeStyle3HeroFontSize(
                         line.text,
                         style2Viewport.width,
                         style2Viewport.height

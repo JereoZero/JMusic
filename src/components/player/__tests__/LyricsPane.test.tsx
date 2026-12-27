@@ -50,7 +50,7 @@ function heroRow(selector: string): HTMLElement | null {
 }
 
 describe('LyricsPane 浏览焦点行（样式 2/3/4）', () => {
-  it('样式 2（windows）：渲染全部行，hero 跟随 focusLineIndex，可达当前行之外', () => {
+  it('样式 3（windows）：渲染全部行，hero 跟随 focusLineIndex，可达当前行之外', () => {
     const { rerender } = render(
       // @ts-expect-error refs 类型在 jsdom 下为 null 即可
       <LyricsPane {...baseProps({ variant: 'windows', focusLineIndex: 0 })} />
@@ -88,7 +88,7 @@ describe('LyricsPane 浏览焦点行（样式 2/3/4）', () => {
     expect(heroSize).toBeLessThanOrEqual(260)
   })
 
-  it('样式 3（flat-fx）：hero 跟随 focusLineIndex', () => {
+  it('样式 2（flat-fx）：hero 跟随 focusLineIndex', () => {
     const { rerender } = render(
       // @ts-expect-error refs 类型在 jsdom 下为 null 即可
       <LyricsPane {...baseProps({ variant: 'flat-fx', focusLineIndex: 3 })} />

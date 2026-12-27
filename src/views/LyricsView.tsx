@@ -48,7 +48,7 @@ import { useLyricsLines } from '../hooks/useLyricsLines'
 import { useLyricsScroll } from '../hooks/useLyricsScroll'
 import { playNextWithFeedback, playPrevWithFeedback } from '../utils/playbackFeedback'
 
-/** 样式 3 场景底色 / 当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
+/** 样式 2（flat-fx）场景底色 / 当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
 const FX_COLOR_TRANSITION_MS = 320
 
 interface LyricsViewProps {
@@ -146,7 +146,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const fontMenuGlass = useBackgroundStore((s) => s.glass)
   const useFlatFontMenuBg = getMainBackgroundKind(fontMenuBgMode) === 'plane' && !fontMenuGlass
 
-  // 样式 3 的场景（画布 + 光晕 + 玻璃染色）整屏都吃专辑色，高饱和封面下仍容易刺眼：
+  // 样式 2（flat-fx）的场景（画布 + 光晕 + 玻璃染色）整屏都吃专辑色，高饱和封面下仍容易刺眼：
   // 在通用护栏之上再压一档强调色与色板饱和度，只保留专辑色相和深浅层次。
   const isFxScene = immersiveStyle === 'flat-fx'
 
@@ -560,7 +560,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   // 用 portal 而不是留在 main 内，是因为视图入场动画的 transform 会把 fixed 子元素
   // 的定位基准变成 main 区域，无法盖住左侧栏。
   if (isImmersive) {
-    // 样式2（平面版）/ 样式3（平面特效）/ 样式4（狂野平面）共用独立沉浸组件
+    // 样式2（flat-fx 平面特效）/ 样式3（Windows 适配版平面）/ 样式4（狂野平面）共用独立沉浸组件
     if (immersiveStyle === 'windows' || immersiveStyle === 'flat-fx' || immersiveStyle === 'wild') {
       const isFx = immersiveStyle === 'flat-fx'
       const isWild = immersiveStyle === 'wild'

@@ -23,7 +23,7 @@ import type { Song } from '../types'
 
 /** 手动滚轮浏览时的短过渡：跟手性优先；只在滚动起止时设置，不在每个 wheel 事件重置 */
 const WHEEL_SCROLL_TRANSITION = 'transform 0.1s ease-out'
-/** 样式 3 当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
+/** 样式 2（flat-fx）当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
 const FX_LYRIC_SCROLL_TRANSITION = 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1)'
 
 interface UseLyricsScrollOptions {
@@ -106,7 +106,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
   const isUserScrollingRef = useRef(false)
 
   const [isUserScrolling, setIsUserScrolling] = useState(false)
-  // 样式2 当前歌词字号按字数 + 歌词可用视口尺寸估算；只随窗口尺寸变化更新
+  // 样式3 当前歌词字号按字数 + 歌词可用视口尺寸估算；只随窗口尺寸变化更新（style2Viewport 为历史字段名）
   const [style2Viewport, setStyle2Viewport] = useState({ width: 0, height: 0 })
 
   // 直接操作 DOM 应用 transform，绕过 React state 渲染时序
@@ -365,7 +365,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
         // offsetTop 是布局位置，不受 transform 影响（transform 是视觉变换）
         lineCenter = line.offsetTop + line.offsetHeight / 2
       }
-      // 样式2 / 样式3 当前句上移到视口约 30% 处；其余模式保持垂直居中
+      // 样式2（flat-fx）当前句锚定在视口约 30% 处，样式3（Windows 适配版）锚定在约 47%；其余模式保持垂直居中
       const anchorY = computeLyricsViewportAnchor(
         container.clientHeight,
         isImmersiveRef.current,
@@ -389,14 +389,14 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     ]
   )
 
-  // 自动平移歌词内容：让当前行固定在上方约 30% 处（高亮不动，内容流动）
+  // 自动平移歌词内容：让当前行按样式锚点固定（样式2 约 30%、样式3 约 47%；高亮不动，内容流动）
   useEffect(() => {
     const currentPath = currentSong?.path ?? null
     const songChanged = lastSyncedSongPathRef.current !== currentPath
     const lyricsReloaded = lastSyncedLyricsRevisionRef.current !== lyricsRevision
     if (lyricsReloaded) lastSyncedLyricsRevisionRef.current = lyricsRevision
     // 更慢、无回弹的平滑滑动：切行 / 调字号 / 切歌后歌词流顺滑归位；
-    // 样式 3 走短过渡，切歌和切行都接近快切，不再被长动画拖住
+    // 样式 2（flat-fx）走短过渡，切歌和切行都接近快切，不再被长动画拖住
     const transition =
       immersiveStyle === 'flat-fx'
         ? FX_LYRIC_SCROLL_TRANSITION
@@ -454,7 +454,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     resetScrollSession,
   ])
 
-  // 监听歌词可用视口尺寸：样式2/4 用于按字数估算 hero 字号，所有布局用于翻译行字号/截断策略
+  // 监听歌词可用视口尺寸：样式3/4 用于按字数估算 hero 字号，所有布局用于翻译行字号/截断策略
   //（仅在尺寸变化时更新 state，普通歌词页与经典布局不参与 hero 字号计算）
   useEffect(() => {
     const el = lyricsContainerRef.current

@@ -8,9 +8,9 @@ import LyricsDockControls from './lyrics/LyricsDockControls'
 /**
  * 沉浸歌词 · 样式4（狂野平面海报）
  *
- * - 延续样式2 的纯平面语言：不透明硬色块、硬阴影、斜切色带，不使用玻璃 / 模糊 / 渐变光晕
+ * - 延续样式3 的纯平面语言：不透明硬色块、硬阴影、斜切色带，不使用玻璃 / 模糊 / 渐变光晕
  * - 当前歌词更大、倾角更夸张；上下文只保留前后极少数行且字号很小，尽量把空间让给当前句
- * - 底部控制条更高，播放按钮放大到 76px 见方，整体比样式2更狂野
+ * - 底部控制条更高，播放按钮放大到 76px 见方，整体比样式3更狂野
  */
 export default function LyricsWildImmersive({
   palette,

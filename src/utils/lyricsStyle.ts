@@ -3,15 +3,37 @@ import { PLATFORM, type Platform } from './platform'
 import { readStorageString, writeStorageString } from './storage'
 
 /**
- * 放大歌词（沉浸）界面的视觉风格：
- * - classic：原版玻璃光晕 + 黑胶舞台，适合 macOS 无边框窗口
- * - windows：纯平面排版（专辑色底 + 色块 + 超大当前行）
- * - flat-fx：平面 + 特效（专辑色底、错版描边回声、扫光、动态纹理）
- * - wild：样式4，参考样式2 的平面海报但更夸张：超大当前句、更少更小的上下文行、超大播放按钮
+ * 放大歌词（沉浸）界面的视觉风格（官方编号）：
+ * - 1 classic：原版玻璃光晕 + 黑胶舞台，适合 macOS 无边框窗口
+ * - 2 flat-fx：平面 + 特效（专辑色底、错版描边回声、扫光、动态纹理）
+ * - 3 windows：Windows 适配版，纯平面排版（专辑色底 + 色块 + 超大当前行）
+ * - 4 wild：狂野平面，参考样式 3 的平面海报但更夸张：超大当前句、更少更小的上下文行、超大播放按钮
  *
  * 样式4 仅 Pro 构建可用；标准版构建不引用对应组件、CSS 与得意黑字体。
  */
 export type ImmersiveLyricsStyle = 'classic' | 'windows' | 'flat-fx' | 'wild'
+
+/** 官方编号唯一映射：1 classic / 2 flat-fx / 3 windows / 4 wild */
+export const IMMERSIVE_STYLE_NUMBER: Record<ImmersiveLyricsStyle, 1 | 2 | 3 | 4> = {
+  classic: 1,
+  'flat-fx': 2,
+  windows: 3,
+  wild: 4,
+}
+
+export function getImmersiveLyricsStyleNumber(style: ImmersiveLyricsStyle): 1 | 2 | 3 | 4 {
+  return IMMERSIVE_STYLE_NUMBER[style]
+}
+
+export function getImmersiveLyricsStyleByNumber(styleNumber: 1 | 2 | 3 | 4): ImmersiveLyricsStyle {
+  return styleNumber === 1
+    ? 'classic'
+    : styleNumber === 2
+      ? 'flat-fx'
+      : styleNumber === 3
+        ? 'windows'
+        : 'wild'
+}
 
 /** 当前构建支持的全屏歌词样式编号上限（标准版 3，Pro 版 4） */
 export const MAX_IMMERSIVE_LYRICS_STYLE_NUMBER = IS_PRO_EDITION ? 4 : 3

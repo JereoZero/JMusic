@@ -4,6 +4,8 @@ import {
   IMMERSIVE_LYRICS_STYLE_KEY,
   IMMERSIVE_STYLE_OPTIONS,
   defaultImmersiveLyricsStyle,
+  getImmersiveLyricsStyleByNumber,
+  getImmersiveLyricsStyleNumber,
   isImmersiveLyricsStyle,
   readImmersiveLyricsStyle,
   writeImmersiveLyricsStyle,
@@ -45,6 +47,20 @@ describe('放大歌词界面风格偏好', () => {
       expect(() => writeImmersiveLyricsStyle('windows')).not.toThrow()
     } finally {
       Storage.prototype.setItem = original
+    }
+  })
+
+  it('官方样式编号映射唯一：1 classic / 2 flat-fx / 3 windows / 4 wild', () => {
+    expect(getImmersiveLyricsStyleNumber('classic')).toBe(1)
+    expect(getImmersiveLyricsStyleNumber('flat-fx')).toBe(2)
+    expect(getImmersiveLyricsStyleNumber('windows')).toBe(3)
+    expect(getImmersiveLyricsStyleNumber('wild')).toBe(4)
+    expect(getImmersiveLyricsStyleByNumber(1)).toBe('classic')
+    expect(getImmersiveLyricsStyleByNumber(2)).toBe('flat-fx')
+    expect(getImmersiveLyricsStyleByNumber(3)).toBe('windows')
+    expect(getImmersiveLyricsStyleByNumber(4)).toBe('wild')
+    for (const option of IMMERSIVE_STYLE_OPTIONS) {
+      expect(String(getImmersiveLyricsStyleNumber(option.value))).toBe(option.label)
     }
   })
 
