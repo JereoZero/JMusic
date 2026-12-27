@@ -115,7 +115,10 @@ describe('QueuePanel 清空队列撤销', () => {
 
     let resolvePlay!: () => void
     mockApi.playSong.mockImplementationOnce(
-      () => new Promise<void>((resolve) => { resolvePlay = resolve })
+      () =>
+        new Promise<void>((resolve) => {
+          resolvePlay = resolve
+        })
     )
 
     await act(async () => {
