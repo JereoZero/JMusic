@@ -58,8 +58,8 @@ describe('LyricsDockControls', () => {
       return className
     }
 
-    expect(exitRadius('classic')).toContain('rounded-[12px]')
-    expect(exitRadius('windows')).toContain('rounded-[12px]')
+    expect(exitRadius('classic')).toContain('rounded-[16px]')
+    expect(exitRadius('windows')).toContain('rounded-[16px]')
     expect(exitRadius('flat')).toContain('rounded-[8px]')
     expect(exitRadius('wild')).not.toMatch(/rounded-\[/)
   })

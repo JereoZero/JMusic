@@ -54,7 +54,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
   classic: {
     exit: {
       sizeClass: 'h-9 w-9',
-      radiusClass: 'rounded-[12px]',
+      radiusClass: 'rounded-[16px]',
       extraClass:
         'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] hover:border-white/70',
       borderClass: 'border border-white/40',
@@ -90,7 +90,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
   windows: {
     exit: {
       sizeClass: 'h-9 w-9',
-      radiusClass: 'rounded-[12px]',
+      radiusClass: 'rounded-[16px]',
       extraClass:
         'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] hover:border-white/70',
       borderClass: 'border border-white/40',

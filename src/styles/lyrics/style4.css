@@ -146,13 +146,6 @@
   display: block;
   width: clamp(22px, 2.5vw, 40px);
 }
-/* 样式1 左上角模式胶囊：macOS 避开交通灯，Windows 同样下移，避免贴顶 */
-.lyrics-classic-badge {
-  top: 52px;
-}
-html.platform-windows .lyrics-classic-badge {
-  top: 52px;
-}
 /* 样式4：顶部不再渐隐，避免大字号歌词贴近上沿时被压暗；只保留底部极轻的收尾 */
 .lyrics-wild-fade {
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 93%, transparent 100%);
