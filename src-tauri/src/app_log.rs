@@ -3,8 +3,9 @@
 //! # 持久化日志（故障排查）
 //!
 //! 进程崩溃 / 被强制退出后内存缓冲会丢失，因此每个事件还会同步追加到：
-//! `~/Library/Application Support/com.jlocalmusic.app/logs/jlocal.log`（macOS）
-//! 或 `%APPDATA%/com.jlocalmusic.app/logs/jlocal.log`（Windows）。
+//! `~/Library/Application Support/<应用标识>/logs/jlocal.log`（macOS）
+//! 或 `%APPDATA%/<应用标识>/logs/jlocal.log`（Windows）；标准版标识为
+//! `com.jlocalmusic.app`，Pro 版为 `com.jlocalmusic.pro`。
 //! 启动时与运行期间（超过 5 MB 时）都会把日志轮转为 `jlocal.log.1`，长时间不重启
 //! 也不会让日志文件无限增长；panic hook 也会把位置与 backtrace 写入同一文件，
 //! 配合 `scripts/collect-diagnostics.sh` 一次取齐现场。
@@ -47,7 +48,6 @@ const MAX_LOG_MESSAGE_CHARS: usize = 4000;
 /// panic backtrace 最大字符数
 const MAX_PANIC_BACKTRACE_CHARS: usize = 16_000;
 /// 日志文件统一放在应用数据目录的 `logs/jlocal.log`
-const APP_IDENTIFIER: &str = "com.jlocalmusic.app";
 const LOG_FILE_NAME: &str = "jlocal.log";
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -283,7 +283,7 @@ pub fn default_log_file_path() -> PathBuf {
     } else {
         dirs::data_dir()
             .unwrap_or_else(std::env::temp_dir)
-            .join(APP_IDENTIFIER)
+            .join(crate::branding::APP_IDENTIFIER)
     };
     base.join("logs").join(LOG_FILE_NAME)
 }
@@ -417,7 +417,8 @@ fn init_file_logging_with_path(path: PathBuf) -> Option<PathBuf> {
     let _ = LOG_PATH.set(path.clone());
 
     let header = format!(
-        "=== JlocalMusic v{} session start | {} {} | pid {} | {} ===",
+        "=== {} v{} session start | {} {} | pid {} | {} ===",
+        crate::branding::APP_DISPLAY_NAME,
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,

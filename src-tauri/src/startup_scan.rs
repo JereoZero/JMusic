@@ -26,6 +26,8 @@ impl StartupScanGate {
     }
 
     /// 等待前端放行；超过 `fallback` 仍未放行则自动继续
+    // 目前仅 Windows「启动即 Mini」流程调用；macOS 仍直接进主界面，保留供后续对齐。
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub async fn wait(&self, fallback: Duration) {
         let mut rx = self.tx.subscribe();
         if *rx.borrow() {

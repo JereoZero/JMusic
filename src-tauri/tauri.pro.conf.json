@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "JlocalMusic Pro",
+  "identifier": "com.jlocalmusic.pro",
+  "build": {
+    "beforeBuildCommand": "npm run gen:types && npm run build:pro"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "JlocalMusic Pro",
+        "url": "index.html",
+        "width": 1200,
+        "height": 750,
+        "minWidth": 900,
+        "minHeight": 600,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true,
+        "decorations": true,
+        "transparent": true,
+        "visible": true,
+        "focus": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 18
+        }
+      }
+    ]
+  },
+  "bundle": {
+    "icon": [
+      "icons/pro/32x32.png",
+      "icons/pro/128x128.png",
+      "icons/pro/128x128@2x.png",
+      "icons/pro/icon.icns",
+      "icons/pro/icon.png",
+      "icons/pro/icon.ico"
+    ]
+  }
+}

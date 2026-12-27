@@ -15,6 +15,10 @@ use serde_json::{json, Value};
 
 const PROTOCOL_VERSION: u8 = 1;
 const RUNTIME_FILE_NAME: &str = "agent-control.json";
+// 与主程序 branding.rs 保持一致：Pro 构建（`pro-formats`）读取 Pro 版应用数据目录。
+#[cfg(feature = "pro-formats")]
+const APP_IDENTIFIER: &str = "com.jlocalmusic.pro";
+#[cfg(not(feature = "pro-formats"))]
 const APP_IDENTIFIER: &str = "com.jlocalmusic.app";
 const AUTO_LAUNCH_TIMEOUT: Duration = Duration::from_secs(25);
 const AUTO_LAUNCH_POLL_INTERVAL: Duration = Duration::from_millis(200);

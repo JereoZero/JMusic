@@ -165,11 +165,30 @@ pub fn library_db_path(root: &Path) -> PathBuf {
     root.join(LIBRARY_DIR_NAME).join("music.db")
 }
 
+/// 曲库指针所在目录。
+///
+/// 标准版使用自身应用数据目录；Pro 版沿用标准版应用数据目录，让两版始终指向同一主音乐文件夹，
+/// 共享 `<主音乐文件夹>/.jlocal/music.db` 与 `JlocalData`。`JLOCAL_DATA_DIR` 优先，避免
+/// 开发/测试写入正式数据目录。
+fn library_root_pointer_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Ok(dir) = std::env::var("JLOCAL_DATA_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    let app_dir = get_app_data_dir(app)?;
+    #[cfg(feature = "pro-formats")]
+    {
+        if let Some(base) = app_dir.parent() {
+            return Ok(base.join(crate::branding::STANDARD_APP_IDENTIFIER));
+        }
+    }
+    Ok(app_dir)
+}
+
 /// 读取指针文件，返回当前数据库寄存的音乐文件夹。
 ///
 /// 读不到 / 内容为空 / 路径不存在时返回 `None`，调用方回退到旧版位置。
 pub fn read_library_root(app: &AppHandle) -> Option<PathBuf> {
-    let data_dir = get_app_data_dir(app).ok()?;
+    let data_dir = library_root_pointer_dir(app).ok()?;
     let content = std::fs::read_to_string(data_dir.join(LIBRARY_ROOT_POINTER)).ok()?;
     let trimmed = content.trim();
     if trimmed.is_empty() {
@@ -180,7 +199,7 @@ pub fn read_library_root(app: &AppHandle) -> Option<PathBuf> {
 
 /// 写指针文件。失败只返回 Err，由调用方决定是否继续（写不进去不该阻断启动）。
 pub fn write_library_root(app: &AppHandle, root: &Path) -> Result<(), String> {
-    let data_dir = get_app_data_dir(app)?;
+    let data_dir = library_root_pointer_dir(app)?;
     if !data_dir.exists() {
         std::fs::create_dir_all(&data_dir)
             .map_err(|e| format!("无法创建数据目录 {}: {}", data_dir.display(), e))?;

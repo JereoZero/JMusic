@@ -7,6 +7,7 @@ mod app_log;
 mod artist_avatar;
 mod audio_decoder;
 mod autostart;
+mod branding;
 mod commands;
 mod constants;
 mod converter;
@@ -89,7 +90,11 @@ fn main() {
         .with(app_log::LogLayer)
         .init();
 
-    info!("Starting JlocalMusic v{}", env!("CARGO_PKG_VERSION"));
+    info!(
+        "Starting {} v{}",
+        crate::branding::APP_DISPLAY_NAME,
+        env!("CARGO_PKG_VERSION")
+    );
     match &log_file_path {
         Some(path) => info!("Persistent log file: {}", path.display()),
         None => warn!("Persistent log file is disabled (failed to initialize)"),

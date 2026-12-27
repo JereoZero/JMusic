@@ -12,6 +12,7 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
+    "tauri:build:pro": "tauri build --config src-tauri/tauri.pro.conf.json --features pro-formats",
     "test": "vitest run",
     "test:pro": "vitest run --mode pro",
     "test:watch": "vitest",

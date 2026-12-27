@@ -1,15 +1,15 @@
 //! 开机自启：不引入额外依赖，直接写各平台标准的自启配置。
 //!
-//! - macOS：`~/Library/LaunchAgents/com.jlocalmusic.app.plist`
-//! - Linux：`~/.config/autostart/jlocalmusic.desktop`
-//! - Windows：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `JlocalMusic` 值
+//! - macOS：`~/Library/LaunchAgents/<应用标识>.plist`
+//! - Linux：`~/.config/autostart/<应用标识>.desktop`
+//! - Windows：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `JlocalMusic`（Pro 为 `JlocalMusic Pro`）值
 
 use std::path::{Path, PathBuf};
 
 #[cfg(any(target_os = "macos", test))]
-pub const MAC_LAUNCH_AGENT_LABEL: &str = "com.jlocalmusic.app";
+pub const MAC_LAUNCH_AGENT_LABEL: &str = crate::branding::APP_IDENTIFIER;
 #[cfg(target_os = "windows")]
-pub const WINDOWS_RUN_VALUE_NAME: &str = "JlocalMusic";
+pub const WINDOWS_RUN_VALUE_NAME: &str = crate::branding::WINDOWS_RUN_VALUE_NAME;
 
 #[cfg(any(target_os = "macos", test))]
 pub fn launch_agent_plist(executable: &Path) -> String {
@@ -40,7 +40,8 @@ pub fn launch_agent_plist(executable: &Path) -> String {
 pub fn desktop_entry(executable: &Path) -> String {
     let exe = executable.to_string_lossy().replace('"', "\\\"");
     format!(
-        "[Desktop Entry]\nType=Application\nName=JlocalMusic\nComment=Local music player\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName={}\nComment=Local music player\nExec=\"{exe}\"\nX-GNOME-Autostart-enabled=true\n",
+        crate::branding::APP_DISPLAY_NAME
     )
 }
 
@@ -101,7 +102,7 @@ fn desktop_file_path() -> Result<PathBuf, String> {
     Ok(home
         .join(".config")
         .join("autostart")
-        .join("jlocalmusic.desktop"))
+        .join(crate::branding::LINUX_AUTOSTART_FILE))
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]

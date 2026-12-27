@@ -11,6 +11,11 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub const TRAY_ID: &str = "main-tray";
 
+#[cfg(feature = "pro-formats")]
+const TRAY_ICON_BYTES: &[u8] = include_bytes!("../icons/pro/tray-rounded.png");
+#[cfg(not(feature = "pro-formats"))]
+const TRAY_ICON_BYTES: &[u8] = include_bytes!("../icons/tray-rounded.png");
+
 const INTERFACE_MAIN: u8 = 0;
 const INTERFACE_LYRICS: u8 = 1;
 const INTERFACE_MINI: u8 = 2;
@@ -306,7 +311,13 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let prev_item = MenuItem::with_id(app, "tray-previous", "上一首", true, None::<&str>)?;
     let next_item = MenuItem::with_id(app, "tray-next", "下一首", true, None::<&str>)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let quit_item = MenuItem::with_id(app, "tray-quit", "退出 JlocalMusic", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(
+        app,
+        "tray-quit",
+        format!("退出 {}", crate::branding::APP_DISPLAY_NAME),
+        true,
+        None::<&str>,
+    )?;
 
     let _ = NOW_PLAYING_ITEM.set(Mutex::new(now_playing_item.clone()));
     let menu = Menu::with_items(
@@ -331,7 +342,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
-        .tooltip("JlocalMusic")
+        .tooltip(crate::branding::APP_DISPLAY_NAME)
         // 左键不弹菜单，直接显示当前界面（由下方事件回调处理）；右键菜单保持：
         // macOS 走 tray-icon 默认菜单，Windows 走自定义定位弹出。
         .show_menu_on_left_click(false)
@@ -376,8 +387,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         });
     }
 
-    // 托盘图标使用圆角透明底版本（64×64，适配 Retina 18pt 菜单栏高度）
-    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-rounded.png")) {
+    // 托盘图标使用圆角透明底版本（64×64，适配 Retina 18pt 菜单栏高度）；Pro 版使用 Pro 渐变图标
+    if let Ok(icon) = tauri::image::Image::from_bytes(TRAY_ICON_BYTES) {
         builder = builder.icon(icon);
     }
 
@@ -468,8 +479,8 @@ mod tests {
 
     #[test]
     fn tray_icon_asset_is_valid_rounded_png() {
-        let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-rounded.png"))
-            .expect("tray-rounded.png should decode");
+        let icon = tauri::image::Image::from_bytes(super::TRAY_ICON_BYTES)
+            .expect("tray icon should decode");
         assert_eq!(icon.width(), 64);
         assert_eq!(icon.height(), 64);
         // 四角像素必须完全透明，中心保持不透明
