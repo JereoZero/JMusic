@@ -676,9 +676,8 @@ describe('useMiniWindow', () => {
       width: MINI_WINDOW_SIZE,
       height: MINI_WINDOW_SIZE + MINI_QUEUE_EXTENT,
     })
-    await waitFor(() =>
-      expect(mocks.invoke).toHaveBeenCalledWith('set_windows_mini_queue_blur', { active: true })
-    )
+    // Windows 不再开启整窗 DWM 亚克力：否则透明间隙与卡片圆角外会被磨砂底填平
+    expect(mocks.invoke).not.toHaveBeenCalledWith('set_windows_mini_queue_blur', expect.anything())
   })
 
   it('运行中切换正在播放列表只增减窗口高度，专辑框宽度不变', async () => {

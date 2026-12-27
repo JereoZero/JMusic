@@ -656,6 +656,37 @@ describe('MiniPlayerView', () => {
     })
   })
 
+  it('点击底部进度条按比例跳转当前歌曲位置', () => {
+    const originalSeek = usePlayerStore.getState().seek
+    const seek = vi.fn().mockResolvedValue(undefined)
+    usePlayerStore.setState({ seek })
+    try {
+      render(<MiniPlayerView />)
+
+      const hit = document.querySelector('[data-mini-progress-hit]') as HTMLElement
+      expect(hit).not.toBeNull()
+      hit.getBoundingClientRect = () =>
+        ({
+          left: 0,
+          top: 224,
+          right: 200,
+          bottom: 240,
+          width: 200,
+          height: 16,
+          x: 0,
+          y: 224,
+          toJSON: () => ({}),
+        }) as DOMRect
+      fireEvent.pointerDown(hit, { pointerId: 1, button: 0, clientX: 50 })
+      fireEvent.pointerUp(hit, { pointerId: 1, clientX: 100, button: 0 })
+
+      expect(seek).toHaveBeenCalledTimes(1)
+      expect(seek).toHaveBeenCalledWith(100)
+    } finally {
+      usePlayerStore.setState({ seek: originalSeek })
+    }
+  })
+
   describe('退出 mini 模式', () => {
     it('双击封面触发退出', () => {
       const onExit = vi.fn()
@@ -685,6 +716,21 @@ describe('MiniPlayerView', () => {
       render(<MiniPlayerView />)
 
       expect(screen.queryByRole('button', { name: '返回正常模式' })).not.toBeInTheDocument()
+    })
+
+    it('专辑框带内描边高光，且激活态悬浮玻璃圆使用 36% 主题色叠层', () => {
+      useLibraryStore.setState({ likedPaths: new Set([SONG.path]) })
+      render(<MiniPlayerView />)
+
+      const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
+      const outline = frame.querySelector('[data-mini-album-outline]') as HTMLElement
+      expect(outline).not.toBeNull()
+      expect(outline.className).toContain('ring-white/[0.08]')
+      expect(outline.className).toContain('pointer-events-none')
+
+      const activeGlass = frame.querySelector('[data-mini-hover-glass="active"]') as HTMLElement
+      const tint = activeGlass.querySelector('span') as HTMLElement
+      expect(tint.style.backgroundColor).toContain('36%')
     })
   })
 })

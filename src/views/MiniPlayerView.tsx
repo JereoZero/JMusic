@@ -107,7 +107,7 @@ function MiniHoverGlass({ active = false }: { active?: boolean }) {
         <span
           className="absolute inset-0 rounded-full"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--primary-color) 32%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--primary-color) 36%, transparent)',
           }}
         />
       )}
@@ -237,6 +237,15 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     }
     apply()
     return usePlayerStore.subscribe(apply)
+  }, [])
+
+  // 底部进度条点击 / 拖动跳转，与 macOS 原生 Mini 的底部细条手势保持一致
+  const handleProgressSeek = useCallback((fraction: number) => {
+    const state = usePlayerStore.getState()
+    const total = state.duration || state.currentSong?.duration || 0
+    if (!(total > 0)) return
+    const target = Math.min(total, Math.max(0, fraction * total))
+    void state.seek(target)
   }, [])
 
   // 打开列表时把当前歌曲滚到可视区域中间
@@ -394,6 +403,13 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           )}
         </div>
 
+        {/* 与 macOS 原生 Mini 一致：封面外沿一层 8% 白色细描边，浅色封面上也能看清圆角边界 */}
+        <span
+          aria-hidden="true"
+          data-mini-album-outline
+          className="pointer-events-none absolute inset-0 z-[2] rounded-[inherit] ring-1 ring-white/[0.08] ring-inset"
+        />
+
         {/* mini 模式关闭了系统原生边缘缩放：仅右侧整条 + 右下角透明热区接管拖拽，全程只按正方形等比缩放。
           z-5/z-6 位于封面之上、hover 浮层（z-10）之下，返回键与底栏按钮永远优先。 */}
         {MINI_RESIZE_HANDLES.map((handle) => (
@@ -460,7 +476,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           data-mini-hover-layer
           className={cn(
             'pointer-events-none absolute inset-0 z-10 flex flex-col justify-between',
-            'bg-gradient-to-b from-black/60 via-black/10 to-black/70',
+            'bg-gradient-to-b from-black/[0.58] via-black/10 to-black/[0.68]',
             'opacity-0 transition-opacity duration-200 ease-out',
             'group-hover:opacity-100'
           )}
@@ -650,7 +666,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           <MiniLyricsOverlay lines={lyricWindow.lines} activeIndex={lyricWindow.activeIndex} />
         )}
 
-        <MiniProgressBar progressRef={progressRef} />
+        <MiniProgressBar progressRef={progressRef} onSeek={handleProgressSeek} />
       </div>
 
       {/* 正在播放列表：显示在专辑框正下方，不再占用专辑框内部空间 */}

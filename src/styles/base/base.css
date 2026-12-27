@@ -27,26 +27,31 @@ html.platform-windows .eyebrow {
   font-weight: 500;
 }
 
-/* Windows mini 播放列表：Win11 亚克力卡片（半透明表面 + 原生 DWM 区域模糊 + 顶部高光），
-   外边缘由专辑框自身圆角决定（窗口透明表面在进入 mini 时由原生侧开启）。
-   原生侧仅对列表面板区域启用 DWM 模糊，避免透明 WebView2 里 CSS backdrop-filter
-   采样不到桌面壁纸、只剩一块平的半透明底色。 */
+/* Windows mini 播放列表：自包含的深色半透明玻璃卡片（表面高光 + 主题色微染 + 描边），
+   外观对齐 macOS Mini 的队列面板。窗口透明表面只负责让页面圆角与卡片间隙透出桌面，
+   不再开启 DWM 整窗亚克力：系统背景材质会铺满整个窗口矩形，把专辑框与列表之间的
+   8px 透明间隙、卡片四角之外都填成磨砂底，视觉上两卡片粘连并露出四角尖角。
+   透明 WebView2 里 CSS backdrop-filter 也无法模糊桌面壁纸，这里明确关闭，避免无效合成层。 */
 html.platform-windows [data-mini-queue-panel] {
   background:
+    radial-gradient(
+      120% 75% at 0% 0%,
+      color-mix(in srgb, var(--primary-color) 14%, transparent) 0%,
+      transparent 58%
+    ),
     linear-gradient(
       155deg,
-      rgba(255, 255, 255, 0.14) 0%,
-      rgba(255, 255, 255, 0.035) 36%,
-      rgba(255, 255, 255, 0.06) 100%
+      rgba(255, 255, 255, 0.1) 0%,
+      rgba(255, 255, 255, 0.02) 34%,
+      rgba(255, 255, 255, 0.045) 100%
     ),
-    color-mix(in srgb, var(--surface-1) 48%, transparent) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  backdrop-filter: blur(28px) saturate(160%);
-  border-color: rgba(255, 255, 255, 0.16) !important;
+    rgba(14, 14, 17, 0.86) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.045),
-    0 18px 40px -20px rgba(0, 0, 0, 0.9) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.035) !important;
 }
 
 /* mini 播放列表使用组件内自绘滚动条（滚动时出现、停止 0.85s 后淡出），

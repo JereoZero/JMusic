@@ -467,8 +467,6 @@ fn main() {
             window_health::prepare_mini_window,
             // Windows mini 透明表面切换（去系统外框/圆角，退出恢复；非 Windows 空操作）
             window_health::set_windows_mini_surface,
-            // Windows mini 正在播放列表面板 DWM 模糊区域（非 Windows 空操作）
-            window_health::set_windows_mini_queue_blur,
             // mini 期间检测系统全屏 / 最大化，命中后前端自动切回正常模式
             window_health::is_window_fullscreen_or_maximized,
             // 主界面顶栏双击最大化 / 还原（macOS 无动画快速切换）
