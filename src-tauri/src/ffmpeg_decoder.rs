@@ -580,7 +580,7 @@ impl FfmpegDecoder {
         let complete_frames = filled / BYTES_PER_FRAME;
         if complete_frames == 0 {
             self.stop_process();
-return self.pad_silence_to_declared_end();
+            return self.pad_silence_to_declared_end();
         }
 
         let mut frames = Vec::with_capacity(complete_frames);

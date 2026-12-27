@@ -807,9 +807,7 @@ export function initEventListeners(): void {
       const playerAtFinish = getPlayer()
       const pathToFinish = playerAtFinish.currentSong?.path
       const finishedPath =
-        typeof event.payload?.path === 'string' && event.payload.path
-          ? event.payload.path
-          : null
+        typeof event.payload?.path === 'string' && event.payload.path ? event.payload.path : null
       // 旧曲的延迟完成事件：当前歌曲已切到别的曲目，直接忽略，避免误推进/清状态
       if (finishedPath && pathToFinish && finishedPath !== pathToFinish) {
         log('忽略过期的播放完成事件', `完成: ${finishedPath}，当前: ${pathToFinish}`)

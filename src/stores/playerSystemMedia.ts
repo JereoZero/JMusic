@@ -89,9 +89,7 @@ export function syncSystemMediaState(): void {
   }
   const duration = state.duration > 0 ? state.duration : song.duration > 0 ? song.duration : null
   const artwork =
-    systemMediaArtworkPath === song.path && systemMediaArtworkCover
-      ? systemMediaArtworkCover
-      : null
+    systemMediaArtworkPath === song.path && systemMediaArtworkCover ? systemMediaArtworkCover : null
   let artworkField: string | undefined
   let sentArtwork: string | null | undefined
   if (artwork) {

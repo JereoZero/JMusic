@@ -370,7 +370,10 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
 
     let resolveB!: () => void
     mockApi.playSong.mockImplementationOnce(
-      () => new Promise<void>((resolve) => { resolveB = resolve })
+      () =>
+        new Promise<void>((resolve) => {
+          resolveB = resolve
+        })
     )
     const pendingB = usePlayerStore.getState().playSong(b, [a, b], 'local')
     // 此时 b 仍在加载（currentSong 仍是 a），旧曲 a 的完成事件到达
