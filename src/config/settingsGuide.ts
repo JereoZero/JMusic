@@ -2,7 +2,7 @@ import { MOD_KEY_LABEL } from '../utils/platform'
 import { IMMERSIVE_STYLE_RANGE_LABEL } from '../utils/lyricsStyle'
 import { IS_PRO_EDITION } from './edition'
 
-/** 「介绍」页内容（模块级常量，避免每次渲染重建） */
+/** 通用页底部介绍内容（模块级常量，避免每次渲染重建） */
 export interface GuideItem {
   title: string
   desc: string

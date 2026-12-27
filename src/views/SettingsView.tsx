@@ -16,7 +16,6 @@ import SettingsGeneralTab from '../components/settings/SettingsGeneralTab'
 import SettingsInterfaceTab from '../components/settings/SettingsInterfaceTab'
 import SettingsAgentTab from '@agent-settings'
 import SettingsDebugTab from '../components/settings/SettingsDebugTab'
-import SettingsGuideTab from '../components/settings/SettingsGuideTab'
 import { motion, AnimatePresence } from 'framer-motion'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
 import { useSettingsGeneral } from '../hooks/useSettingsGeneral'
@@ -30,8 +29,9 @@ import {
   type SettingsTab,
 } from './settingsViewCache'
 
-function normalizeSettingsTab(tab: SettingsTab): SettingsTab {
-  if (!IS_PRO_EDITION && tab === 'agent') return 'general'
+function normalizeSettingsTab(tab: SettingsTab | 'guide'): SettingsTab {
+  if (tab === 'guide') return 'general'
+  if (!IS_PRO_EDITION && (tab === 'agent' || tab === 'debug')) return 'general'
   return tab
 }
 
@@ -54,10 +54,12 @@ export default function SettingsView({
     updateSettingsViewCache({ activeTab: next })
   }
 
-  // 标准版不再提供 Agent 页面：旧缓存若停留在 Agent，进入设置时回退到通用页
+  // 标准版不再提供 Agent / 调试页面：旧缓存若停留在隐藏标签，进入设置时回退到通用页
   useEffect(() => {
-    if (!IS_PRO_EDITION && getSettingsViewCache().activeTab === 'agent') {
-      updateSettingsViewCache({ activeTab: 'general' })
+    const cached = getSettingsViewCache().activeTab
+    const normalized = normalizeSettingsTab(cached)
+    if (normalized !== cached) {
+      updateSettingsViewCache({ activeTab: normalized })
     }
   }, [])
 
@@ -359,20 +361,15 @@ export default function SettingsView({
                 Agent
               </TabButton>
             )}
-            <TabButton
-              active={activeTab === 'guide'}
-              onClick={() => handleTabChange('guide')}
-              primaryColor={primaryColor}
-            >
-              介绍
-            </TabButton>
-            <TabButton
-              active={activeTab === 'debug'}
-              onClick={() => handleTabChange('debug')}
-              primaryColor={primaryColor}
-            >
-              调试
-            </TabButton>
+            {IS_PRO_EDITION && (
+              <TabButton
+                active={activeTab === 'debug'}
+                onClick={() => handleTabChange('debug')}
+                primaryColor={primaryColor}
+              >
+                调试
+              </TabButton>
+            )}
           </div>
         </div>
       </div>
@@ -436,7 +433,7 @@ export default function SettingsView({
               </motion.div>
             )}
 
-            {activeTab === 'debug' && (
+            {IS_PRO_EDITION && activeTab === 'debug' && (
               <motion.div
                 key="debug"
                 initial={{ opacity: 0, y: 12, scale: 0.995 }}
@@ -474,23 +471,6 @@ export default function SettingsView({
                   }}
                   onClearPlayHistory={() => void handleClearPlayHistory()}
                 />
-              </motion.div>
-            )}
-
-            {activeTab === 'guide' && (
-              <motion.div
-                key="guide"
-                initial={{ opacity: 0, y: 12, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{
-                  opacity: 0,
-                  y: -8,
-                  transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
-                }}
-                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
-                className="space-y-6"
-              >
-                <SettingsGuideTab primaryColor={primaryColor} />
               </motion.div>
             )}
           </AnimatePresence>

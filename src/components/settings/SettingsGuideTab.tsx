@@ -8,7 +8,7 @@ const sectionTitleClass =
 
 export default function SettingsGuideTab({ primaryColor }: { primaryColor: string }) {
   return (
-    <>
+    <div data-testid="settings-guide" className="space-y-6">
       {GUIDE_SECTIONS.map((section, index) => (
         <SettingCard key={section.title}>
           <div className="p-6">
@@ -41,6 +41,6 @@ export default function SettingsGuideTab({ primaryColor }: { primaryColor: strin
       <p className="px-1 text-[12px] text-zinc-600">
         {`完整的键盘快捷键：按 ${MOD_KEY_LABEL} / 打开快捷键帮助。`}
       </p>
-    </>
+    </div>
   )
 }

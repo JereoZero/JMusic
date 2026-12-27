@@ -1,6 +1,6 @@
 import type { AppLog, CoverCacheStats } from '../api/modules/types'
 
-export type SettingsTab = 'general' | 'interface' | 'agent' | 'guide' | 'debug'
+export type SettingsTab = 'general' | 'interface' | 'agent' | 'debug'
 export type SettingsLogFilter = 'all' | 'info' | 'warn' | 'error' | 'debug'
 export type SettingsLogSourceFilter = 'all' | 'system' | 'operation'
 

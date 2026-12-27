@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup, configure } from '../../test/utils'
+import { render, screen, fireEvent, waitFor, cleanup, configure, within } from '../../test/utils'
 import SettingsView from '../SettingsView'
 import { APP_CONFIG } from '../../config'
 import { IS_PRO_EDITION } from '../../config/edition'
@@ -9,7 +9,12 @@ import { useBackgroundStore, DEFAULT_HIDDEN_FEATURES } from '../../stores/backgr
 import { useOperationLogStore } from '../../stores/operationLogStore'
 import { useUiStore } from '../../stores/uiStore'
 import { useDialogStore } from '../../stores/dialogStore'
-import { resetSettingsViewCache, updateSettingsViewCache } from '../settingsViewCache'
+import {
+  resetSettingsViewCache,
+  getSettingsViewCache,
+  updateSettingsViewCache,
+} from '../settingsViewCache'
+import StandardHiddenFeatureSwitches from '../../components/settings/StandardHiddenFeatureSwitches'
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
     success: vi.fn(),
@@ -373,19 +378,21 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
   })
 
-  it('「介绍」页展示基础使用与特色功能，Pro 显示 Agent 标签，标准版隐藏 Agent 入口', async () => {
+  it('原「介绍」内容并入通用页最底部，Pro 显示 Agent / 调试标签，标准版隐藏 Agent / 调试入口', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     // 「通用」页的关于区块显示当前版本号
     expect(document.body.textContent).toContain('v1.2.1')
 
-    const tabs = screen.getAllByRole('button', { name: /^(通用|界面|调试|介绍|Agent)$/ })
+    const tabs = screen.getAllByRole('button', { name: /^(通用|界面|Agent|调试)$/ })
     expect(tabs.map((tab) => tab.textContent)).toEqual(
-      IS_PRO_EDITION ? ['通用', '界面', 'Agent', '介绍', '调试'] : ['通用', '界面', '介绍', '调试']
+      IS_PRO_EDITION ? ['通用', '界面', 'Agent', '调试'] : ['通用', '界面']
     )
+    expect(screen.queryByRole('button', { name: '介绍' })).toBeNull()
     expect(screen.queryByRole('button', { name: '关闭设置' })).toBeNull()
 
     if (IS_PRO_EDITION) {
+      expect(screen.getByRole('button', { name: '调试' })).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
       await waitFor(() =>
         expect(screen.getByRole('heading', { name: 'Agent 控制（调试中）' })).toBeInTheDocument()
@@ -396,31 +403,43 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       )
       expect(screen.getByText('已开启')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '复制 Agent Skill' })).toBeEnabled()
-      fireEvent.click(screen.getByRole('button', { name: '介绍' }))
+      fireEvent.click(screen.getByRole('button', { name: '通用' }))
     } else {
       expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: '介绍' }))
+      expect(screen.queryByRole('button', { name: '调试' })).toBeNull()
     }
 
-    await waitFor(() => expect(screen.getByText('基础使用')).toBeInTheDocument())
-    expect(screen.getByText('特色功能')).toBeInTheDocument()
-    expect(screen.getByText('把歌放进来')).toBeInTheDocument()
-    expect(screen.getByText('mini 模式')).toBeInTheDocument()
-    expect(screen.getByText(/240–800/)).toBeInTheDocument()
-    expect(screen.getByText('播放队列')).toBeInTheDocument()
-    expect(screen.getByText('主题色随专辑变')).toBeInTheDocument()
-    expect(screen.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
-    expect(screen.getByText(/\.jlocal\/music\.db/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('settings-guide')).toBeInTheDocument())
+    const guide = screen.getByTestId('settings-guide')
+    const guideQueries = within(guide)
+    // 介绍内容位于通用页最底部：排在数据保护与版本历史卡片之后
+    const guideHead = guideQueries.getByText('基础使用')
+    const dataProtectionCard = screen.getByTestId('data-protection-card')
+    expect(
+      dataProtectionCard.compareDocumentPosition(guideHead) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    const versionHistoryHead = screen.getByText('版本历史')
+    expect(
+      versionHistoryHead.compareDocumentPosition(guideHead) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(guideQueries.getByText('特色功能')).toBeInTheDocument()
+    expect(guideQueries.getByText('把歌放进来')).toBeInTheDocument()
+    expect(guideQueries.getByText('mini 模式')).toBeInTheDocument()
+    expect(guideQueries.getByText(/240–800/)).toBeInTheDocument()
+    expect(guideQueries.getByText('播放队列')).toBeInTheDocument()
+    expect(guideQueries.getByText('主题色随专辑变')).toBeInTheDocument()
+    expect(guideQueries.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
+    expect(guideQueries.getByText(/\.jlocal\/music\.db/)).toBeInTheDocument()
     if (IS_PRO_EDITION) {
-      expect(screen.getByText('AI 控制')).toBeInTheDocument()
-      expect(screen.getByText(/对正在播放的单曲喜欢/)).toBeInTheDocument()
-      expect(screen.getByText(/代码层白名单/)).toBeInTheDocument()
+      expect(guideQueries.getByText('AI 控制')).toBeInTheDocument()
+      expect(guideQueries.getByText(/对正在播放的单曲喜欢/)).toBeInTheDocument()
+      expect(guideQueries.getByText(/代码层白名单/)).toBeInTheDocument()
     } else {
-      expect(screen.queryByText('AI 控制')).toBeNull()
-      expect(screen.queryByText(/Mac 液态玻璃/)).toBeNull()
+      expect(guideQueries.queryByText('AI 控制')).toBeNull()
+      expect(guideQueries.queryByText(/Mac 液态玻璃/)).toBeNull()
     }
-    expect(screen.queryByText('整窗可拖')).toBeNull()
-    expect(screen.queryByText('封面按用途分三档清晰度')).toBeNull()
+    expect(guideQueries.queryByText('整窗可拖')).toBeNull()
+    expect(guideQueries.queryByText('封面按用途分三档清晰度')).toBeNull()
   })
 
   it('Agent 页可预览并复制当前界面 Skill，也可切换本机 Agent 控制开关', async () => {
@@ -732,6 +751,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('日志页「清空」按钮与其它操作按钮保持横向图标 + 文字布局，不被挤压换行', async () => {
+    if (!IS_PRO_EDITION) return
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
@@ -761,6 +781,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('调试页展示封面原图缓存占用（文件数与空间）', async () => {
+    if (!IS_PRO_EDITION) return
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
@@ -901,20 +922,33 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(tip!.className).toContain('opacity-100'))
   })
 
-  it('标准版隐藏 Agent 页与液态玻璃相关入口，开发者选项保留可关闭旧状态的过渡开关', async () => {
+  it('标准版隐藏 Agent / 调试页入口，旧缓存停留在隐藏标签时回退通用页', async () => {
     if (IS_PRO_EDITION) return
     updateSettingsViewCache({ activeTab: 'agent' })
-    useBackgroundStore.setState({ mode: 'liquid-glass', glass: true })
-    render(<SettingsView />)
+    const first = render(<SettingsView />)
     // 旧缓存停在 Agent 标签时，标准版回退到通用页，而不是渲染空页
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     expect(screen.queryByRole('heading', { name: 'Agent 控制（调试中）' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '调试' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '介绍' })).toBeNull()
+    expect(getSettingsViewCache().activeTab).toBe('general')
+    first.unmount()
 
-    fireEvent.click(screen.getByRole('button', { name: '调试' }))
-    // 开发者模式关闭时，过渡开关随隐藏功能区一起隐藏
-    expect(screen.queryByRole('switch', { name: 'Agent 控制' })).toBeNull()
-    fireEvent.click(await screen.findByRole('switch', { name: '开发者模式' }))
+    updateSettingsViewCache({ activeTab: 'debug' })
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    expect(screen.queryByRole('heading', { name: '日志与诊断' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '调试' })).toBeNull()
+    expect(getSettingsViewCache().activeTab).toBe('general')
+    expect(mockApi.getLogs).not.toHaveBeenCalled()
+  })
+
+  it('标准版保留旧状态过渡开关，可在无调试页入口时关闭已隐藏的 Agent / 液态玻璃状态', async () => {
+    if (IS_PRO_EDITION) return
+    useBackgroundStore.setState({ mode: 'liquid-glass', glass: true })
+    const view = render(<StandardHiddenFeatureSwitches advancedSwitch primaryColor="#3b82f6" />)
+    expect(mockApi.getAgentControlStatus).toHaveBeenCalled()
 
     const agentSwitch = await screen.findByRole('switch', { name: 'Agent 控制' })
     await waitFor(() => expect(agentSwitch).toHaveAttribute('aria-checked', 'true'))
@@ -936,14 +970,14 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(glassControlSwitch).toHaveAttribute('aria-checked', 'false'))
 
     // 高级开关锁定时，过渡开关与已有隐藏开关一样只读
-    fireEvent.click(screen.getByRole('switch', { name: '高级开关' }))
-    expect(useUiStore.getState().advancedSwitch).toBe(false)
+    view.rerender(<StandardHiddenFeatureSwitches advancedSwitch={false} primaryColor="#3b82f6" />)
     expect(screen.getByRole('switch', { name: 'Agent 控制' })).toBeDisabled()
     expect(screen.getByRole('switch', { name: 'Mac 液态玻璃主题' })).toBeDisabled()
     expect(screen.getByRole('switch', { name: '液态玻璃质感' })).toBeDisabled()
   })
 
   it('开发者模式只作为显示门，高级开关锁定子开关且不改状态与生效', async () => {
+    if (!IS_PRO_EDITION) return
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
@@ -1050,6 +1084,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('macOS 原生 Mini 开关双端可见：非 macOS 默认开启但禁用并标注 Windows 端不可用', async () => {
+    if (!IS_PRO_EDITION) return
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
@@ -1075,6 +1110,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('调试页切走再返回复用已缓存日志/筛选/缓存统计，不重复请求也不重置状态（S1-09）', async () => {
+    if (!IS_PRO_EDITION) return
     mockApi.getLogs.mockResolvedValue([
       {
         id: 1,
@@ -1117,6 +1153,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('离开设置页再返回时恢复上次标签与调试页缓存数据，不重新 getLogs（S1-09）', async () => {
+    if (!IS_PRO_EDITION) return
     mockApi.getLogs.mockResolvedValue([
       {
         id: 2,
@@ -1147,6 +1184,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('调试页清空日志后先清旧缓存再按当前筛选重拉（S1-09）', async () => {
+    if (!IS_PRO_EDITION) return
     mockApi.clearLogs.mockResolvedValue(3)
     useOperationLogStore.setState({
       logs: [
@@ -1203,6 +1241,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('调试页统一时间线合并系统与操作日志，支持来源筛选并高亮错误', async () => {
+    if (!IS_PRO_EDITION) return
     mockApi.getLogs.mockResolvedValue([
       {
         id: 10,
@@ -1250,6 +1289,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('调试页支持搜索日志、展示结构化字段并加载持久化历史日志', async () => {
+    if (!IS_PRO_EDITION) return
     mockApi.getLogs.mockResolvedValue([
       {
         id: 20,
@@ -1288,6 +1328,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('调试页复制统一时间线包含系统与操作日志及完整日期时间', async () => {
+    if (!IS_PRO_EDITION) return
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -1339,6 +1380,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   })
 
   it('调试页切换日志筛选失败时恢复原筛选，避免高亮与日志列表不一致（S1-19）', async () => {
+    if (!IS_PRO_EDITION) return
     mockApi.getLogs.mockResolvedValueOnce([
       {
         id: 21,
@@ -1368,6 +1410,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('调试页缓存超过 TTL 后重新进入会重新拉取日志、路径与封面缓存统计（C-02）', async () => {
+    if (!IS_PRO_EDITION) return
     mockApi.getLogs.mockResolvedValue([
       {
         id: 22,
@@ -1401,6 +1444,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('导出诊断 20s 超时结果未知时提示结果未确认，不按普通失败报错（S1-13）', async () => {
+    if (!IS_PRO_EDITION) return
     const { InvokeTimeoutError } = await import('../../api/modules/types')
     mockApi.exportDiagnostics.mockRejectedValueOnce(
       new InvokeTimeoutError('export_diagnostics', 20_000, 'write')
@@ -1426,6 +1470,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   }, 15_000)
 
   it('导出诊断普通失败只弹一条含错误详情的失败提示（S1-13 / S1-18）', async () => {
+    if (!IS_PRO_EDITION) return
     mockApi.exportDiagnostics.mockRejectedValueOnce(new Error('磁盘已满'))
     vi.mocked(toast.warning).mockClear()
     vi.mocked(toast.error).mockClear()

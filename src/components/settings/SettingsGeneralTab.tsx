@@ -10,6 +10,7 @@ import Tooltip from '../Tooltip'
 import SettingsFolderSection from './SettingsFolderSection'
 import SettingsMaintenanceCard from './SettingsMaintenanceCard'
 import SettingsAboutSection from './SettingsAboutSection'
+import SettingsGuideTab from './SettingsGuideTab'
 import { settingsButtonSecondaryClass, settingsSectionTitleClass } from './settingsCardStyles'
 import type { LibraryPromptItem } from '../../config/libraryPrompts'
 
@@ -407,6 +408,9 @@ export default function SettingsGeneralTab({
         handleBackupDatabaseNow={handleBackupDatabaseNow}
         handleOpenBackupFolder={handleOpenBackupFolder}
       />
+
+      {/* 原「介绍」页内容：并入通用页最底部 */}
+      <SettingsGuideTab primaryColor={primaryColor} />
     </>
   )
 }
