@@ -11,6 +11,7 @@
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -367,6 +368,30 @@ pub(crate) struct AvatarSyncOutcome {
     pub(crate) synced: usize,
     /// 首次迁移是否已完成（无旧缓存 / 已有资料目录有效头像也算完成，可落标记避免重复判断）
     pub(crate) migration_completed: bool,
+    /// 本轮资料目录里实际存在的有效头像文件名；资料目录读取失败时为 None（不清理缓存）
+    pub(crate) durable_names: Option<HashSet<String>>,
+}
+
+/// 清理“上次同步过、现在资料目录已不存在”的头像缓存文件。
+///
+/// 只删除存在于 `previous` 但不在 `current` 里的安全命名文件，不改动其他缓存/外来文件。
+/// 返回实际删除的数量。
+pub(crate) fn remove_cached_avatars_missing_from_durable(
+    previous: &HashSet<String>,
+    current: &HashSet<String>,
+    cache_dir: &Path,
+) -> usize {
+    let mut removed = 0usize;
+    for name in previous.difference(current) {
+        if !is_avatar_cache_filename(name) {
+            continue;
+        }
+        let cache_path = cache_dir.join(name);
+        if cache_path.is_file() && fs::remove_file(&cache_path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 pub(crate) fn sync_avatars_with_library(
@@ -404,6 +429,7 @@ fn sync_avatars_in_dirs(
     let mut outcome = AvatarSyncOutcome {
         synced: 0,
         migration_completed: false,
+        durable_names: None,
     };
     if let Err(e) = fs::create_dir_all(durable_dir) {
         tracing::warn!(
@@ -450,25 +476,39 @@ fn sync_avatars_in_dirs(
         }
     }
 
-    // 资料目录 → 缓存（资料目录权威，变化时刷新缓存）
-    if let Ok(entries) = fs::read_dir(durable_dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !is_avatar_cache_filename(&name) {
-                continue;
+    // 资料目录 → 缓存（资料目录权威，变化时刷新缓存），同时收集有效 durable 名单供
+    // 外层清理“已经被外部删除的 durable 头像”对应的应用缓存。
+    let durable_names = match fs::read_dir(durable_dir) {
+        Ok(entries) => {
+            let mut names = HashSet::new();
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !is_avatar_cache_filename(&name) {
+                    continue;
+                }
+                let Some(bytes) = read_valid_avatar_bytes_readonly(&entry.path()) else {
+                    continue;
+                };
+                names.insert(name.clone());
+                let cache_path = cache_dir.join(&name);
+                if fs::read(&cache_path).ok().as_deref() == Some(bytes.as_slice()) {
+                    continue;
+                }
+                if write_avatar_atomic(&cache_path, &bytes).is_ok() {
+                    synced += 1;
+                }
             }
-            let Some(bytes) = read_valid_avatar_bytes_readonly(&entry.path()) else {
-                continue;
-            };
-            let cache_path = cache_dir.join(&name);
-            if fs::read(&cache_path).ok().as_deref() == Some(bytes.as_slice()) {
-                continue;
-            }
-            if write_avatar_atomic(&cache_path, &bytes).is_ok() {
-                synced += 1;
-            }
+            Some(names)
         }
-    }
+        Err(e) => {
+            tracing::warn!(
+                "Failed to read durable artist avatar dir {:?}: {}",
+                durable_dir,
+                e
+            );
+            None
+        }
+    };
 
     if synced > 0 {
         let _ = enforce_avatar_cache_budget_in_dir(cache_dir, MAX_ARTIST_AVATAR_CACHE_BYTES, None);
@@ -479,6 +519,7 @@ fn sync_avatars_in_dirs(
     }
     outcome.synced = synced;
     outcome.migration_completed = migration_completed;
+    outcome.durable_names = durable_names;
     outcome
 }
 
@@ -525,7 +566,8 @@ pub async fn get_artist_avatar(artist: &str) -> Option<String> {
     match fetch_remote_avatar(trimmed).await {
         Ok(Some(bytes)) => {
             if let Some(path) = durable_path.as_deref() {
-                if !path.exists() {
+                // 缺失或损坏（空/截断）时都写回有效头像；已存在有效文件时不覆盖。
+                if read_valid_avatar_bytes_readonly(path).is_none() {
                     if let Err(error) = write_avatar_atomic(path, &bytes) {
                         tracing::debug!("artist avatar durable write failed: {}", error);
                     }
@@ -739,6 +781,7 @@ mod tests {
             AvatarSyncOutcome {
                 synced: 1,
                 migration_completed: true,
+                durable_names: Some(HashSet::from([name.clone()])),
             }
         );
         assert_eq!(fs::read(durable_dir.join(&name)).unwrap(), bytes);
@@ -787,9 +830,31 @@ mod tests {
             AvatarSyncOutcome {
                 synced: 0,
                 migration_completed: true,
+                durable_names: Some(HashSet::new()),
             }
         );
         assert!(!durable_dir.join(&name).exists());
+    }
+
+    #[test]
+    fn reconcile_removes_cache_for_deleted_durable_avatars_only() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cache_dir = tmp.path();
+        let deleted = avatar_file_name("已删除歌手");
+        let kept = avatar_file_name("保留歌手");
+        let bytes = valid_jpeg_fixture();
+        fs::write(cache_dir.join(&deleted), &bytes).unwrap();
+        fs::write(cache_dir.join(&kept), &bytes).unwrap();
+        fs::write(cache_dir.join("note.txt"), b"keep me").unwrap();
+
+        let previous = HashSet::from([deleted.clone(), kept.clone()]);
+        let current = HashSet::from([kept.clone()]);
+        let removed = remove_cached_avatars_missing_from_durable(&previous, &current, cache_dir);
+
+        assert_eq!(removed, 1);
+        assert!(!cache_dir.join(&deleted).exists());
+        assert!(cache_dir.join(&kept).exists());
+        assert!(cache_dir.join("note.txt").exists());
     }
 
     #[test]

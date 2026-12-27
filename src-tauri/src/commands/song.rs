@@ -738,7 +738,8 @@ pub async fn get_song_covers_batch(
         .map_err(|e| e.to_string())?
     };
 
-    // Step 3.5: 仍无封面的路径尝试同目录 cover.jpg/folder.jpg。
+    // Step 3.5: 仍无封面的路径优先尝试音频内嵌 / 同目录 cover.jpg/folder.jpg。
+    // 与单曲链路保持同一优先级：音频有封面必须先用，不能被同专辑兄弟曲目的封面抢占；
     // 列表展示主要走批量接口，如果这里不回退，「封面图在文件夹里、列表却空白」
     // 的问题在小封面上依然存在。
     let missing: Vec<String> = uncached
@@ -746,18 +747,62 @@ pub async fn get_song_covers_batch(
         .filter(|p| !created.contains_key(*p))
         .cloned()
         .collect();
-    let missing = {
-        // Step 3.6: 同专辑封面回退（在目录封面查找之前，优先复用已有专辑封面）
-        // S8-14：整批一次 SQL 查候选，再一次 spawn_blocking + rayon 并行建缩略图，
-        // 不再逐首 await SQL / spawn_blocking。
-        let album_fallbacks = match get_album_cover_fallbacks_batch(&db_ref, &missing).await {
+    let mut still_missing: Vec<String> = Vec::new();
+    if !missing.is_empty() {
+        let folder = music_folder.clone();
+        let targets = secondary_targets.clone();
+        let folder_missing = missing.clone();
+        let (fallback_created, covers_to_persist) = tokio::task::spawn_blocking(move || {
+            let mut dir_cache: HashMap<std::path::PathBuf, Option<String>> = HashMap::new();
+            // S8-15：先缩略图成功，再保存封面并产出 token；坏封面不写盘/不写库。
+            process_folder_fallback_candidates(
+                folder_missing,
+                |path| extract_cover_blocking(path, &folder, &targets, &mut dir_cache),
+                |bytes, path| crate::thumbnail::create_thumbnail(bytes, path, THUMBNAIL_SMALL_SIZE),
+                |path, cover, shared| {
+                    if shared {
+                        crate::cover_store::save_shared_cover_from_base64_for_song(path, cover)
+                    } else {
+                        crate::cover_store::save_cover_from_base64(path, cover)
+                    }
+                },
+            )
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        still_missing = missing
+            .into_iter()
+            .filter(|path| !fallback_created.contains_key(path))
+            .collect();
+        created.extend(fallback_created);
+        if !covers_to_persist.is_empty() {
+            match db_ref.update_song_covers_batch(&covers_to_persist).await {
+                Ok(()) => {
+                    // 批量补封面在入库前不淘汰；先登记本批新 token，再统一做预算淘汰。
+                    for (_, token) in &covers_to_persist {
+                        if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
+                            crate::cover_store::add_referenced_cover_token(token);
+                        }
+                    }
+                    crate::cover_store::enforce_cover_cache_budget();
+                }
+                Err(e) => tracing::warn!("Failed to persist fallback covers: {}", e),
+            }
+        }
+    }
+
+    // Step 3.6: 前两步仍无封面的路径才走同专辑封面回退（按归一化专辑身份 +
+    // 专辑归属主歌手匹配；成功后写当前歌曲自己的 durable，避免删除后再次清库循环）。
+    if !still_missing.is_empty() {
+        let album_fallbacks = match get_album_cover_fallbacks_batch(&db_ref, &still_missing).await {
             Ok(fallbacks) => fallbacks,
             Err(e) => {
                 tracing::warn!("Failed to batch-load album cover fallbacks: {}", e);
                 HashMap::new()
             }
         };
-        let album_candidates: Vec<(String, String)> = missing
+        let album_candidates: Vec<(String, String)> = still_missing
             .iter()
             .filter_map(|path| {
                 album_fallbacks
@@ -792,60 +837,43 @@ pub async fn get_song_covers_batch(
                 }
             }
         };
-        let mut still_missing = Vec::new();
         let mut album_thumbs: HashMap<String, String> = HashMap::new();
         let mut album_tokens: Vec<(String, String)> = Vec::new();
-        for path in &missing {
+        for path in &still_missing {
             if let Some((token, thumb)) = album_successes.get(path) {
                 album_thumbs.insert(path.clone(), thumb.clone());
                 album_tokens.push((path.clone(), token.clone()));
-            } else {
-                still_missing.push(path.clone());
             }
         }
-        if !album_thumbs.is_empty() {
+        if !album_tokens.is_empty() {
             created.extend(album_thumbs);
-            if let Err(e) = db_ref.update_song_covers_batch(&album_tokens).await {
-                tracing::warn!("Failed to persist album fallback covers: {}", e);
-            }
-        }
-        still_missing
-    };
-    if !missing.is_empty() {
-        let folder = music_folder.clone();
-        let targets = secondary_targets.clone();
-        let (fallback_created, covers_to_persist) = tokio::task::spawn_blocking(move || {
-            let mut dir_cache: HashMap<std::path::PathBuf, Option<String>> = HashMap::new();
-            // S8-15：先缩略图成功，再保存封面并产出 token；坏封面不写盘/不写库。
-            process_folder_fallback_candidates(
-                missing,
-                |path| extract_cover_blocking(path, &folder, &targets, &mut dir_cache),
-                |bytes, path| crate::thumbnail::create_thumbnail(bytes, path, THUMBNAIL_SMALL_SIZE),
-                |path, cover, shared| {
-                    if shared {
-                        crate::cover_store::save_shared_cover_from_base64_for_song(path, cover)
-                    } else {
-                        crate::cover_store::save_cover_from_base64(path, cover)
+            let durable_inputs = album_tokens.clone();
+            if let Err(e) = tokio::task::spawn_blocking(move || {
+                for (path, token) in durable_inputs {
+                    let Some(bytes) = crate::cover_store::read_cover_bytes_for_song(&token, &path)
+                    else {
+                        continue;
+                    };
+                    if let Err(e) =
+                        crate::cover_store::write_durable_cover_for_song(&path, &bytes, false)
+                    {
+                        tracing::warn!("Failed to write durable batch album fallback cover: {}", e);
                     }
-                },
-            )
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-
-        created.extend(fallback_created);
-        if !covers_to_persist.is_empty() {
-            match db_ref.update_song_covers_batch(&covers_to_persist).await {
+                }
+            })
+            .await
+            {
+                tracing::warn!("Durable batch album fallback task failed: {}", e);
+            }
+            match db_ref.update_song_covers_batch(&album_tokens).await {
                 Ok(()) => {
-                    // 批量补封面在入库前不淘汰；先登记本批新 token，再统一做预算淘汰。
-                    for (_, token) in &covers_to_persist {
+                    for (_, token) in &album_tokens {
                         if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
                             crate::cover_store::add_referenced_cover_token(token);
                         }
                     }
-                    crate::cover_store::enforce_cover_cache_budget();
                 }
-                Err(e) => tracing::warn!("Failed to persist fallback covers: {}", e),
+                Err(e) => tracing::warn!("Failed to persist album fallback covers: {}", e),
             }
         }
     }
