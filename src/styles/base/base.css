@@ -151,13 +151,14 @@ html.platform-windows .lyrics-normal-top-controls {
 }
 html.platform-windows .lyrics-immersive-top-controls,
 html.platform-windows .lyrics-flat-top-controls {
-  /* Windows 自绘窗口按钮占顶部 0–33px：退出胶囊整体下移到 56px 并内收，避免与最小化 / 最大化 / 关闭打架 */
-  top: 56px;
-  right: 36px;
+  /* Windows 自绘窗口按钮占右上角 104×32 区域：退出胶囊不再放在同角下方，
+     改为放到窗口按钮左侧的标题栏带（右侧 122px 起），与最小化 / 最大化 / 关闭彻底分开 */
+  top: 2px;
+  right: 122px;
 }
 html.platform-windows .lyrics-immersive-top-controls.lyrics-fx-top-controls {
-  top: 56px;
-  right: 36px;
+  top: 2px;
+  right: 122px;
 }
 /* 样式3：退出按钮与歌词面板的右上圆角保持 16px 呼吸，不再压在圆角弧线上 */
 .lyrics-immersive-top-controls.lyrics-fx-top-controls {

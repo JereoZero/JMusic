@@ -18,17 +18,17 @@ describe('沉浸歌词顶部控件避让', () => {
     expect(style4).not.toContain('.lyrics-classic-badge')
   })
 
-  it('Windows 沉浸歌词右上角退出控件下移并内收，避开自绘的最小化 / 最大化 / 关闭按钮', async () => {
+  it('Windows 沉浸歌词右上角退出控件移到自绘窗口按钮左侧，避免同角叠放打架', async () => {
     const base = await readCss('src/styles/base/base.css')
     const controls = base.slice(
       base.indexOf('html.platform-windows .lyrics-immersive-top-controls')
     )
     const block = controls.slice(0, controls.indexOf('}') + 1)
-    expect(block).toContain('top: 56px;')
-    expect(block).toContain('right: 36px;')
+    expect(block).toContain('top: 2px;')
+    expect(block).toContain('right: 122px;')
     expect(block).toContain('.lyrics-flat-top-controls')
     expect(base).toMatch(
-      /html\.platform-windows\s+\.lyrics-immersive-top-controls\.lyrics-fx-top-controls\s*\{[^}]*top:\s*56px;[^}]*right:\s*36px;/
+      /html\.platform-windows\s+\.lyrics-immersive-top-controls\.lyrics-fx-top-controls\s*\{[^}]*top:\s*2px;[^}]*right:\s*122px;/
     )
   })
 })
