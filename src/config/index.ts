@@ -33,3 +33,17 @@ export const APP_CONFIG = {
     iconInactive: '#a1a1aa',
   },
 } as const
+
+/**
+ * 侧栏 Logo 附近显示的版本号：测试构建通过 VITE_TEST_BUILD_NUMBER 注入编号，
+ * 显示为 `1.11.1 测试版9`；普通构建保持 `1.11.1`，方便与本机正式版区分。
+ */
+export function getDisplayVersion(version: string, testBuildNumber?: string): string {
+  const normalized = testBuildNumber?.trim()
+  return normalized ? `${version} 测试版${normalized}` : version
+}
+
+export const APP_DISPLAY_VERSION = getDisplayVersion(
+  APP_CONFIG.version,
+  import.meta.env.VITE_TEST_BUILD_NUMBER
+)

@@ -3,7 +3,7 @@ import { render, screen, fireEvent } from '../../test/utils'
 import { act } from '@testing-library/react'
 import Sidebar from '../Sidebar'
 import type { ViewType } from '../../types'
-import { APP_CONFIG } from '../../config'
+import { APP_CONFIG, APP_DISPLAY_VERSION, getDisplayVersion } from '../../config'
 import { getPrimaryColor } from '../../stores/themeStore'
 import { getOnPrimary } from '../../config/themes'
 import { useUpdateStore } from '../../stores/updateStore'
@@ -24,6 +24,14 @@ describe('Sidebar', () => {
     render(<Sidebar {...defaultProps} />)
     expect(screen.getByText('local').closest('[data-sidebar-brand]')).not.toBeNull()
     expect(screen.getByText(APP_CONFIG.version)).toBeInTheDocument()
+    expect(APP_DISPLAY_VERSION).toBe(APP_CONFIG.version)
+  })
+
+  it('测试构建版本号在版本后追加测试编号，普通构建保持原版本号', () => {
+    expect(getDisplayVersion(APP_CONFIG.version, '9')).toBe(`${APP_CONFIG.version} 测试版9`)
+    expect(getDisplayVersion(APP_CONFIG.version, ' 9 ')).toBe(`${APP_CONFIG.version} 测试版9`)
+    expect(getDisplayVersion(APP_CONFIG.version)).toBe(APP_CONFIG.version)
+    expect(getDisplayVersion(APP_CONFIG.version, '   ')).toBe(APP_CONFIG.version)
   })
 
   it('应该渲染所有导航按钮', () => {

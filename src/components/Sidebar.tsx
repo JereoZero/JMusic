@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import { memo, useCallback, useMemo } from 'react'
 import type { ViewType } from '../types'
-import { APP_CONFIG } from '../config'
+import { APP_CONFIG, APP_DISPLAY_VERSION } from '../config'
 import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
 import { useUpdateStore } from '../stores/updateStore'
@@ -226,6 +226,8 @@ const Sidebar = memo(function Sidebar({
   // 不再给交通灯留顶部透明切口和圆角上边线，避免窗口左上角看起来被切掉一块。
   const macCollapsed = isMacOS && collapsed
   const logoLabel = miniMode ? '退出 mini 模式' : '进入 mini 模式'
+  const isTestBuild = APP_DISPLAY_VERSION !== APP_CONFIG.version
+  const versionTextClass = cn('eyebrow mt-0.5 whitespace-nowrap', isTestBuild && 'sidebar-test-version')
   const brandClass = cn(
     'flex flex-col leading-tight transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)]',
     collapsed
@@ -326,7 +328,7 @@ const Sidebar = memo(function Sidebar({
                     <span className="whitespace-nowrap text-[15px] font-bold tracking-[-0.02em] text-white">
                       J<span className="text-[15px]">local</span>
                     </span>
-                    <span className="eyebrow mt-0.5 whitespace-nowrap">{APP_CONFIG.version}</span>
+                    <span className={versionTextClass}>{APP_DISPLAY_VERSION}</span>
                   </span>
                 </span>
               </button>
@@ -343,7 +345,7 @@ const Sidebar = memo(function Sidebar({
                   <span className="whitespace-nowrap text-[15px] font-bold tracking-[-0.02em] text-white">
                     J<span className="text-[15px]">local</span>
                   </span>
-                  <span className="eyebrow mt-0.5 whitespace-nowrap">{APP_CONFIG.version}</span>
+                  <span className={versionTextClass}>{APP_DISPLAY_VERSION}</span>
                 </span>
               </span>
             </>
