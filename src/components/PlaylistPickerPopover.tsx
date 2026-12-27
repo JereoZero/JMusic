@@ -153,6 +153,7 @@ export default function PlaylistPickerPopover() {
           paths={dialog.paths}
           onClose={close}
           initialCreating={Boolean(dialog.startCreating)}
+          sourceLabel={dialog.sourceLabel}
         />
       )}
     </OverlayShell>

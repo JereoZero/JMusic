@@ -8,7 +8,19 @@ import { useLibraryStore } from '../../stores/libraryStore'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
+import { toast } from 'sonner'
 import type { Song } from '../../types'
+
+const { toastMock } = vi.hoisted(() => ({
+  toastMock: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+}))
+vi.mock('sonner', () => ({ toast: toastMock }))
 
 // 封面请求走 Tauri IPC，与菜单逻辑无关：桩掉以隔离异步噪音
 vi.mock('../../hooks/useSongCover', () => ({
@@ -72,6 +84,19 @@ describe('歌曲加入歌单入口', () => {
       isLoading: false,
     })
     __resetAlbumSurfaceChannelForTests()
+    toastMock.mockClear()
+  })
+
+  it('右键「下一首播放」与「加入播放队列」给出文字提示', () => {
+    renderList()
+
+    fireEvent.contextMenu(rowOf('歌曲 1'), { clientX: 100, clientY: 100 })
+    fireEvent.click(screen.getByRole('menuitem', { name: '下一首播放' }))
+    expect(toast).toHaveBeenCalledWith('已设为下一首播放：歌曲 1 - 歌手')
+
+    fireEvent.contextMenu(rowOf('歌曲 2'), { clientX: 100, clientY: 100 })
+    fireEvent.click(screen.getByRole('menuitem', { name: '加入播放队列' }))
+    expect(toast).toHaveBeenCalledWith('已添加到播放队列：歌曲 2 - 歌手')
   })
 
   it('行内按钮：只把这一首加入歌单', () => {

@@ -43,10 +43,13 @@ export default function AddToPlaylistPanel({
   paths,
   onClose,
   initialCreating = false,
+  sourceLabel,
 }: {
   paths: string[]
   onClose: () => void
   initialCreating?: boolean
+  /** 来源上下文（如「专辑《黑马》」），用于添加成功提示 */
+  sourceLabel?: string
 }) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
   const playlists = usePlaylistStore((s) => s.playlists)
@@ -98,9 +101,15 @@ export default function AddToPlaylistPanel({
         // 重复添加时如实反馈，而不是继续提示成功
         toast(`这些歌曲已在歌单「${playlist.name}」中`, { duration: 1800 })
       } else if (skipped > 0) {
-        toast.success(`已添加 ${added} 首到歌单「${playlist.name}」，${skipped} 首已在歌单中`)
+        toast(
+          sourceLabel
+            ? `已将${sourceLabel}的 ${added} 首歌添加到歌单「${playlist.name}」，${skipped} 首已在歌单中`
+            : `已添加 ${added} 首到歌单「${playlist.name}」，${skipped} 首已在歌单中`
+        )
+      } else if (sourceLabel) {
+        toast(`已将${sourceLabel}的 ${paths.length} 首歌添加到歌单「${playlist.name}」`)
       } else {
-        toast.success(
+        toast(
           paths.length > 1
             ? `已将 ${paths.length} 首添加到歌单「${playlist.name}」`
             : `已添加到歌单「${playlist.name}」`
@@ -141,9 +150,9 @@ export default function AddToPlaylistPanel({
         return
       }
       if (alreadyLiked > 0) {
-        toast.success(`已添加 ${added} 首到「我喜欢」，${alreadyLiked} 首已喜欢`)
+        toast(`已添加 ${added} 首到「我喜欢」，${alreadyLiked} 首已喜欢`)
       } else {
-        toast.success(paths.length > 1 ? `已将 ${added} 首添加到「我喜欢」` : '已添加到「我喜欢」')
+        toast(paths.length > 1 ? `已将 ${added} 首添加到「我喜欢」` : '已添加到「我喜欢」')
       }
       onClose()
     } catch (err) {
@@ -167,14 +176,18 @@ export default function AddToPlaylistPanel({
         setCreatedPlaylist(target)
       }
       const added = await addSongsToPlaylist(target.id, paths)
-      toast.success(
-        createdNow
-          ? paths.length > 1
-            ? `已新建歌单「${target.name}」并添加 ${added} 首`
-            : `已新建歌单「${target.name}」并添加歌曲`
-          : paths.length > 1
-            ? `已将 ${added} 首添加到歌单「${target.name}」`
-            : `已添加到歌单「${target.name}」`
+      toast(
+        sourceLabel
+          ? createdNow
+            ? `已新建歌单「${target.name}」并添加${sourceLabel}的 ${added} 首歌`
+            : `已将${sourceLabel}的 ${added} 首歌添加到歌单「${target.name}」`
+          : createdNow
+            ? paths.length > 1
+              ? `已新建歌单「${target.name}」并添加 ${added} 首`
+              : `已新建歌单「${target.name}」并添加歌曲`
+            : paths.length > 1
+              ? `已将 ${added} 首添加到歌单「${target.name}」`
+              : `已添加到歌单「${target.name}」`
       )
       setCreatedPlaylist(null)
       onClose()

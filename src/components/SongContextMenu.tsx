@@ -25,6 +25,7 @@ import OverlayShell from './OverlayShell'
 import { cn } from '../utils/cn'
 import { revealInFileManagerLabel } from '../utils/platform'
 import { setSongsLiked, setSongsHidden, openAddSongsDialog } from '../utils/songActions'
+import { formatTrackLabel } from '../utils/playbackFeedback'
 import api from '../api'
 import SongPropertiesDialog from './SongPropertiesDialog'
 
@@ -215,7 +216,12 @@ export default function SongContextMenu() {
                 type="button"
                 role="menuitem"
                 className={ITEM_CLASS}
-                onClick={() => run(() => addToQueueNext(songs[0]))}
+                onClick={() =>
+                  run(() => {
+                    addToQueueNext(songs[0])
+                    toast(`已设为下一首播放：${formatTrackLabel(songs[0])}`)
+                  })
+                }
               >
                 <ListStart size={15} className="text-zinc-400 flex-shrink-0" />
                 <span>下一首播放</span>
@@ -226,7 +232,16 @@ export default function SongContextMenu() {
               type="button"
               role="menuitem"
               className={ITEM_CLASS}
-              onClick={() => run(() => addBatchToQueue(songs))}
+              onClick={() =>
+                run(() => {
+                  addBatchToQueue(songs)
+                  toast(
+                    count === 1
+                      ? `已添加到播放队列：${formatTrackLabel(songs[0])}`
+                      : `已将 ${count} 首歌添加到播放队列`
+                  )
+                })
+              }
             >
               <ListPlus size={15} className="text-zinc-400 flex-shrink-0" />
               <span>加入播放队列{suffix}</span>

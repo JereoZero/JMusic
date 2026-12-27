@@ -41,7 +41,6 @@ describe('AddToPlaylistPanel 反馈', () => {
       expect(onClose).toHaveBeenCalledTimes(1)
     })
     expect(toastMock).toHaveBeenCalledWith('这些歌曲已在歌单「通勤」中', { duration: 1800 })
-    expect(toastMock.success).not.toHaveBeenCalled()
   })
 
   it('部分重复时按实际新增数量提示', async () => {
@@ -50,7 +49,24 @@ describe('AddToPlaylistPanel 反馈', () => {
     render(<AddToPlaylistPanel paths={['/a.mp3', '/b.mp3']} onClose={onClose} />)
     fireEvent.click(screen.getByRole('button', { name: /通勤/ }))
     await waitFor(() => {
-      expect(toastMock.success).toHaveBeenCalledWith('已添加 1 首到歌单「通勤」，1 首已在歌单中')
+      expect(toastMock).toHaveBeenCalledWith('已添加 1 首到歌单「通勤」，1 首已在歌单中')
+    })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('来自专辑 / 歌手上下文时提示文案带上来源名称', async () => {
+    addSongsToPlaylist.mockResolvedValue(2)
+    const onClose = vi.fn()
+    render(
+      <AddToPlaylistPanel
+        paths={['/a.mp3', '/b.mp3']}
+        onClose={onClose}
+        sourceLabel="专辑《黑马》"
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /通勤/ }))
+    await waitFor(() => {
+      expect(toastMock).toHaveBeenCalledWith('已将专辑《黑马》的 2 首歌添加到歌单「通勤」')
     })
     expect(onClose).toHaveBeenCalled()
   })
@@ -65,7 +81,6 @@ describe('AddToPlaylistPanel 反馈', () => {
     })
     expect(batchToggleLike).not.toHaveBeenCalled()
     expect(toastMock).toHaveBeenCalledWith('这些歌曲已在「我喜欢」中', { duration: 1800 })
-    expect(toastMock.success).not.toHaveBeenCalled()
   })
 
   it('混合已喜欢时只为未喜欢歌曲反馈新增数量', async () => {
@@ -79,7 +94,7 @@ describe('AddToPlaylistPanel 反馈', () => {
     render(<AddToPlaylistPanel paths={['/a.mp3', '/b.mp3']} onClose={onClose} />)
     fireEvent.click(screen.getByRole('button', { name: /我喜欢/ }))
     await waitFor(() => {
-      expect(toastMock.success).toHaveBeenCalledWith('已添加 1 首到「我喜欢」，1 首已喜欢')
+      expect(toastMock).toHaveBeenCalledWith('已添加 1 首到「我喜欢」，1 首已喜欢')
     })
     expect(batchToggleLike).toHaveBeenCalledWith(['/b.mp3'], true, { silent: true })
     expect(onClose).toHaveBeenCalled()
@@ -103,14 +118,14 @@ describe('AddToPlaylistPanel 反馈', () => {
     expect(
       await screen.findByText('已添加 1 首到「我喜欢」，1 首添加失败，请重试')
     ).toBeInTheDocument()
-    expect(toastMock.success).not.toHaveBeenCalled()
+    expect(toastMock).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
     expect(batchToggleLike).toHaveBeenNthCalledWith(1, ['/a.mp3', '/b.mp3'], true, { silent: true })
 
     fireEvent.click(screen.getByRole('button', { name: /我喜欢/ }))
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(batchToggleLike).toHaveBeenNthCalledWith(2, ['/b.mp3'], true, { silent: true })
-    expect(toastMock.success).toHaveBeenCalledWith('已添加 1 首到「我喜欢」，1 首已喜欢')
+    expect(toastMock).toHaveBeenCalledWith('已添加 1 首到「我喜欢」，1 首已喜欢')
   })
 })
 
@@ -221,6 +236,6 @@ describe('AddToPlaylistPanel 歌单加载门控（S1-15）', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
     expect(createPlaylist).toHaveBeenCalledTimes(1)
     expect(addSongsToPlaylist).toHaveBeenNthCalledWith(2, 'new-1', ['/a.mp3', '/b.mp3'])
-    expect(toastMock.success).toHaveBeenCalledWith('已将 2 首添加到歌单「新歌单」')
+    expect(toastMock).toHaveBeenCalledWith('已将 2 首添加到歌单「新歌单」')
   })
 })

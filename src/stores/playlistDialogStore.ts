@@ -17,7 +17,14 @@ export type PlaylistDialogState =
   | { kind: 'create' }
   | { kind: 'rename'; playlist: PlaylistSummary }
   | { kind: 'cover'; playlist: PlaylistSummary }
-  | { kind: 'add'; paths: string[]; anchor?: AnchorRect; startCreating?: boolean }
+  | {
+      kind: 'add'
+      paths: string[]
+      anchor?: AnchorRect
+      startCreating?: boolean
+      /** 来源上下文（如「专辑《黑马》」），用于添加成功后的提示文案 */
+      sourceLabel?: string
+    }
   | { kind: 'addSongs'; playlistId: string; playlistName: string; anchor?: AnchorRect }
   | null
 
@@ -26,7 +33,12 @@ interface PlaylistDialogStore {
   openCreate: () => void
   openRename: (playlist: PlaylistSummary) => void
   openCover: (playlist: PlaylistSummary) => void
-  openAdd: (paths: string[], anchor?: AnchorRect, startCreating?: boolean) => void
+  openAdd: (
+    paths: string[],
+    anchor?: AnchorRect,
+    startCreating?: boolean,
+    sourceLabel?: string
+  ) => void
   openAddSongs: (playlistId: string, playlistName: string, anchor?: AnchorRect) => void
   close: () => void
 }
@@ -36,10 +48,16 @@ export const usePlaylistDialogStore = create<PlaylistDialogStore>((set) => ({
   openCreate: () => set({ dialog: { kind: 'create' } }),
   openRename: (playlist) => set({ dialog: { kind: 'rename', playlist } }),
   openCover: (playlist) => set({ dialog: { kind: 'cover', playlist } }),
-  openAdd: (paths, anchor, startCreating) => {
+  openAdd: (paths, anchor, startCreating, sourceLabel) => {
     if (paths.length === 0) return
     set({
-      dialog: { kind: 'add', paths, anchor, ...(startCreating ? { startCreating: true } : {}) },
+      dialog: {
+        kind: 'add',
+        paths,
+        anchor,
+        ...(startCreating ? { startCreating: true } : {}),
+        ...(sourceLabel ? { sourceLabel } : {}),
+      },
     })
   },
   openAddSongs: (playlistId, playlistName, anchor) =>

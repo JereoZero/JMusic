@@ -143,7 +143,7 @@ export function usePlaylistsContextMenu({
         return
       }
       usePlayQueueStore.getState().addBatchToQueue(visibleSongs)
-      toast.success(`已添加 ${visibleSongs.length} 首到播放队列`)
+      toast(`已将歌单《${playlist.name}》的 ${visibleSongs.length} 首歌添加到播放队列`)
     } catch (error) {
       handleError(error, '添加到播放队列')
     }

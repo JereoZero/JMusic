@@ -97,7 +97,7 @@ export default function AddSongsToPlaylistPanel({
     setError(null)
     try {
       await addSongsToPlaylist(playlistId, Array.from(selected))
-      toast.success(`已将 ${selected.size} 首加入歌单「${playlistName}」`)
+      toast(`已将 ${selected.size} 首加入歌单「${playlistName}」`)
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : '添加失败')

@@ -5,6 +5,11 @@ import SongList, { type SongListHandle } from '../SongList'
 import type { Song } from '../../types'
 import { APP_CONFIG } from '../../config'
 
+const { toastMock } = vi.hoisted(() => ({
+  toastMock: vi.fn(),
+}))
+vi.mock('sonner', () => ({ toast: toastMock }))
+
 // setup.ts 里的 ResizeObserver 是 vi.fn 桩，afterEach 的 restoreAllMocks 会清掉它的实现；
 // 表头滚动条补偿会 new ResizeObserver，这里换成一个稳定的空实现。
 globalThis.ResizeObserver = class {
@@ -316,6 +321,28 @@ describe('SongList 批量选择', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '选择「歌曲 1」' }))
     fireEvent.click(screen.getByRole('button', { name: '恢复' }))
     expect(onBatchHide).toHaveBeenCalledWith(['/music/song-0.mp3', '/music/song-1.mp3'], false)
+  })
+
+  it('批量加入播放队列后给出文字提示', () => {
+    toastMock.mockClear()
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+
+    render(
+      <SongList
+        songs={makeSongs(3)}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择「歌曲 0」' }))
+    fireEvent.click(screen.getByRole('button', { name: '加入队列' }))
+    expect(toastMock).toHaveBeenCalledWith('已将 1 首歌添加到播放队列')
   })
 
   it('非多选模式下，行首复选框也能直接勾选多首', () => {

@@ -9,21 +9,30 @@ import { useBackgroundStore } from '../../stores/backgroundStore'
 import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
 import type { PlaylistSummary, Song } from '../../types'
 
-const { mockApi, mockToast } = vi.hoisted(() => ({
-  mockToast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
-  mockApi: {
-    getPlaylists: vi.fn(),
-    createPlaylist: vi.fn(),
-    renamePlaylist: vi.fn(),
-    deletePlaylist: vi.fn(),
-    addSongsToPlaylist: vi.fn(),
-    removeSongFromPlaylist: vi.fn(),
-    removeSongsFromPlaylist: vi.fn(),
-    getPlaylistSongs: vi.fn(),
-    getSongCover: vi.fn(),
-    toggleLike: vi.fn(),
-  },
-}))
+const { mockApi, mockToast } = vi.hoisted(() => {
+  const toast = Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
+    dismiss: vi.fn(),
+  })
+  return {
+    mockToast: toast,
+    mockApi: {
+      getPlaylists: vi.fn(),
+      createPlaylist: vi.fn(),
+      renamePlaylist: vi.fn(),
+      deletePlaylist: vi.fn(),
+      addSongsToPlaylist: vi.fn(),
+      removeSongFromPlaylist: vi.fn(),
+      removeSongsFromPlaylist: vi.fn(),
+      getPlaylistSongs: vi.fn(),
+      getSongCover: vi.fn(),
+      toggleLike: vi.fn(),
+    },
+  }
+})
 
 vi.mock('../../api', () => ({ default: mockApi }))
 vi.mock('sonner', () => ({ toast: mockToast }))
@@ -248,7 +257,7 @@ describe('加入歌单浮层', () => {
     await waitFor(() => {
       expect(mockApi.toggleLike).toHaveBeenCalledWith('/music/a.mp3', true)
     })
-    expect(mockToast.success).toHaveBeenCalledWith('已添加到「我喜欢」')
+    expect(mockToast).toHaveBeenCalledWith('已添加到「我喜欢」')
     await waitFor(() => {
       expect(usePlaylistDialogStore.getState().dialog).toBeNull()
     })
@@ -288,7 +297,7 @@ describe('加入歌单浮层', () => {
     await waitFor(() => {
       expect(mockApi.addSongsToPlaylist).toHaveBeenCalledWith('p1', ['/music/a.mp3'])
     })
-    expect(mockToast.success).toHaveBeenCalledWith('已添加到歌单「通勤」')
+    expect(mockToast).toHaveBeenCalledWith('已添加到歌单「通勤」')
     await waitFor(() => {
       expect(usePlaylistDialogStore.getState().dialog).toBeNull()
     })

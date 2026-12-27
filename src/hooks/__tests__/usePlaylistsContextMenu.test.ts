@@ -146,7 +146,7 @@ describe('usePlaylistsContextMenu', () => {
       await result.current.handleContextAddToQueue(PLAYLISTS[0])
     })
     expect(addBatchToQueue).toHaveBeenCalledWith([S1])
-    expect(toast.success).toHaveBeenCalledWith('已添加 1 首到播放队列')
+    expect(toast).toHaveBeenCalledWith('已将歌单《通勤》的 1 首歌添加到播放队列')
   })
 
   it('前移 / 后移一位分别以 -1 / 1 调用排序回调', () => {

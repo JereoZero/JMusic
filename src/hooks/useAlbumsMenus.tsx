@@ -63,19 +63,30 @@ export function useAlbumsMenus() {
     [playSong]
   )
 
-  const handleAddSongsToQueue = useCallback((songs: Song[]) => {
-    if (songs.length === 0) return
-    usePlayQueueStore.getState().addBatchToQueue(songs)
-    toast.success(`已添加 ${songs.length} 首到播放队列`)
-  }, [])
+  const entityLabel = (source: 'album' | 'artist', name: string) =>
+    source === 'album' ? `专辑《${name}》` : `歌手${name}`
 
-  const handleAddSongsToPlaylist = useCallback((songs: Song[], anchor?: AnchorRect) => {
-    if (songs.length === 0) return
-    usePlaylistDialogStore.getState().openAdd(
-      songs.map((song) => song.path),
-      anchor
-    )
-  }, [])
+  const handleAddSongsToQueue = useCallback(
+    (songs: Song[], source: 'album' | 'artist', name: string) => {
+      if (songs.length === 0) return
+      usePlayQueueStore.getState().addBatchToQueue(songs)
+      toast(`已将${entityLabel(source, name)}的 ${songs.length} 首歌添加到播放队列`)
+    },
+    []
+  )
+
+  const handleAddSongsToPlaylist = useCallback(
+    (songs: Song[], source: 'album' | 'artist', name: string, anchor?: AnchorRect) => {
+      if (songs.length === 0) return
+      usePlaylistDialogStore.getState().openAdd(
+        songs.map((song) => song.path),
+        anchor,
+        undefined,
+        entityLabel(source, name)
+      )
+    },
+    []
+  )
 
   const handleHideSongs = useCallback(
     (songs: Song[]) => {
@@ -93,8 +104,10 @@ export function useAlbumsMenus() {
       menu={artistMenu}
       onClose={closeArtistMenu}
       onPlayAll={(artist) => handlePlayEntitySongs(artist.songs, 'artist', artist.key, artist.name)}
-      onAddToQueue={(artist) => handleAddSongsToQueue(artist.songs)}
-      onAddToPlaylist={(artist, anchor) => handleAddSongsToPlaylist(artist.songs, anchor)}
+      onAddToQueue={(artist) => handleAddSongsToQueue(artist.songs, 'artist', artist.name)}
+      onAddToPlaylist={(artist, anchor) =>
+        handleAddSongsToPlaylist(artist.songs, 'artist', artist.name, anchor)
+      }
       onChooseCover={handleChooseArtistCover}
       onHide={(artist) => handleHideSongs(artist.songs)}
     />
@@ -104,8 +117,10 @@ export function useAlbumsMenus() {
       menu={albumMenu}
       onClose={closeAlbumMenu}
       onPlayAll={(album) => handlePlayEntitySongs(album.songs, 'album', album.key, album.name)}
-      onAddToQueue={(album) => handleAddSongsToQueue(album.songs)}
-      onAddToPlaylist={(album, anchor) => handleAddSongsToPlaylist(album.songs, anchor)}
+      onAddToQueue={(album) => handleAddSongsToQueue(album.songs, 'album', album.name)}
+      onAddToPlaylist={(album, anchor) =>
+        handleAddSongsToPlaylist(album.songs, 'album', album.name, anchor)
+      }
       onHide={(album) => handleHideSongs(album.songs)}
     />
   )

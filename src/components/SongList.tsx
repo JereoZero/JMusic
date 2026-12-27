@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useEffect } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { toast } from 'sonner'
 import type { Song } from '../types'
 import type { QueueSource } from '../stores/playQueueStore'
 import type {
@@ -270,7 +271,9 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   )
 
   const handleBatchAddToQueue = useCallback(() => {
+    if (selectedSongs.length === 0) return
     addToQueue(selectedSongs)
+    toast(`已将 ${selectedSongs.length} 首歌添加到播放队列`)
     clearSelection()
   }, [selectedSongs, addToQueue, clearSelection])
 
