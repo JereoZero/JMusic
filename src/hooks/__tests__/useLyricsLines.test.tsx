@@ -11,6 +11,20 @@ const lyricsCacheMock = vi.hoisted(() => {
   return {
     getCachedLyricSource: vi.fn(),
     loadLyricSource: vi.fn(),
+    describeLyricSource: vi.fn(
+      (source: { type?: string; origin?: string | null; source_path?: string | null }) => {
+        if (source.origin === 'library') {
+          return source.source_path
+            ? `资料目录歌词（JlocalData，${source.source_path}）`
+            : '资料目录歌词（JlocalData/lyrics）'
+        }
+        if (source.origin === 'sidecar') {
+          return source.source_path ? `同目录外挂歌词（${source.source_path}）` : '同目录外挂歌词'
+        }
+        if (source.origin === 'embedded' || source.type === 'embedded') return '内嵌歌词'
+        return source.type === 'external' ? '外挂歌词' : '未知来源'
+      }
+    ),
     getLyricsRefreshRevision: vi.fn(() => revision),
     subscribeLyricsRefresh: vi.fn((listener: () => void) => {
       listeners.add(listener)
@@ -50,8 +64,9 @@ const playerMock = vi.hoisted(() => {
 
 vi.mock('../../utils/lyricsCache', () => lyricsCacheMock)
 vi.mock('../../stores/playerStore', () => ({ usePlayerStore: playerMock.usePlayerStore }))
+const logMock = vi.hoisted(() => vi.fn())
 vi.mock('../../stores/operationLogStore', () => ({
-  useOperationLogStore: { getState: () => ({ log: vi.fn() }) },
+  useOperationLogStore: { getState: () => ({ log: logMock }) },
 }))
 
 const SOURCE_A = {
@@ -82,6 +97,7 @@ describe('useLyricsLines 切歌淡出与失败/刷新清空复位（#229）', ()
     lyricsCacheMock.loadLyricSource.mockReset()
     lyricsCacheMock.__resetRevision()
     resetParsedLyricsCacheForTests()
+    logMock.mockClear()
     playerMock.state.currentTime = 0
     playerMock.listeners.clear()
   })
@@ -133,6 +149,25 @@ describe('useLyricsLines 切歌淡出与失败/刷新清空复位（#229）', ()
       expect(result.current.lyricsFading).toBe(false)
     }
   )
+
+  it('歌词加载日志标明实际来源为 JlocalData 资料目录及路径（6B）', async () => {
+    const source = {
+      type: 'external' as const,
+      origin: 'library' as const,
+      source_path: '/music/JlocalData/lyrics/a.lrc',
+      content: '[00:00.00]A1',
+    }
+    lyricsCacheMock.getCachedLyricSource.mockReturnValue(source)
+    const ref = styleRef('windows')
+    const { result } = renderHook(() =>
+      useLyricsLines({ songPath: '/a.mp3', songTitle: 'A', immersiveStyleRef: ref })
+    )
+    await waitFor(() => expect(result.current.lyricLines).toHaveLength(1))
+    expect(logMock).toHaveBeenCalledWith(
+      '歌词加载',
+      'A - 资料目录歌词（JlocalData，/music/JlocalData/lyrics/a.lrc） · 12 字符'
+    )
+  })
 
   it('外挂翻译文件内容随 LyricSource.translation 传入解析并保留多行译文（S3-04）', async () => {
     lyricsCacheMock.getCachedLyricSource.mockReturnValue({

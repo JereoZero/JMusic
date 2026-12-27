@@ -28,6 +28,10 @@ export interface LyricSource {
   content: string
   /** 外挂翻译文件原文（如 song.trans.lrc / song.zh.lrc）；无翻译文件时缺省/为 null */
   translation?: string | null
+  /** 来源细分类：library = JlocalData/lyrics、sidecar = 音频同目录 .lrc、embedded = 内嵌歌词 */
+  origin?: 'library' | 'sidecar' | 'embedded' | null
+  /** 外挂歌词文件路径；内嵌歌词缺省/为 null */
+  source_path?: string | null
   /** 歌词未加载时的可见原因（如超过 1 MB 上限）；正常歌词缺省/为 null */
   notice?: string | null
 }

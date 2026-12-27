@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { usePlayerStore } from '../stores/playerStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import {
+  describeLyricSource,
   getCachedLyricSource,
   getLyricsRefreshRevision,
   loadLyricSource,
   subscribeLyricsRefresh,
 } from '../utils/lyricsCache'
+import type { LyricSource } from '../api/modules/types'
 import {
   cacheParsedLyrics,
   findLyricLineIndex,
@@ -122,10 +124,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     // 同一首歌的手动刷新保留当前行直到新歌词应用（applyLyrics 里统一复位）。
     if (previousPath !== songPath) resetPlaybackFocus()
 
-    const applyLyrics = (
-      source:
-        { content?: string; translation?: string | null; notice?: string | null } | null | undefined
-    ) => {
+    const applyLyrics = (source: Partial<LyricSource> | null | undefined) => {
       if (cancelled) return
       resetPlaybackFocus()
       if (source?.content) {
@@ -134,7 +133,12 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
           cachedParsed !== undefined ? cachedParsed : parseLrc(source.content, source.translation)
         if (cachedParsed === undefined) cacheParsedLyrics(songPath, parsed)
         if (!cancelled) setLyricLines(parsed)
-        log('歌词加载', `${songTitle || '未知'} - ${source.content.length} 字符`)
+        const originLabel = describeLyricSource({
+          type: source.type ?? 'external',
+          origin: source.origin,
+          source_path: source.source_path,
+        })
+        log('歌词加载', `${songTitle || '未知'} - ${originLabel} · ${source.content.length} 字符`)
       } else {
         cacheParsedLyrics(songPath, [])
         setLyricLines([])
@@ -161,10 +165,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
       }
     }
     const scheduleApply = (
-      source:
-        | { content?: string; translation?: string | null; notice?: string | null }
-        | null
-        | undefined,
+      source: Partial<LyricSource> | null | undefined,
       fadeStartedAt?: number
     ) => {
       if (!isSongSwitch) {

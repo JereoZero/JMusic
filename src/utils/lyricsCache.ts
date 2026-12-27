@@ -30,6 +30,23 @@ function cacheLyricSource(path: string, source: LyricSource | null) {
   }
 }
 
+/** 把歌词实际来源转成可读标签，供操作日志 / 诊断排查（明确区分 JlocalData 权威源与同目录外挂） */
+export function describeLyricSource(
+  source: Pick<LyricSource, 'type' | 'origin' | 'source_path'>
+): string {
+  if (source.origin === 'library') {
+    return source.source_path
+      ? `资料目录歌词（JlocalData，${source.source_path}）`
+      : '资料目录歌词（JlocalData/lyrics）'
+  }
+  if (source.origin === 'sidecar') {
+    return source.source_path ? `同目录外挂歌词（${source.source_path}）` : '同目录外挂歌词'
+  }
+  if (source.origin === 'embedded' || source.type === 'embedded') return '内嵌歌词'
+  if (source.type === 'external') return '外挂歌词'
+  return '未知来源'
+}
+
 export function getCachedLyricSource(path: string): LyricSource | null | undefined {
   return rawCache.has(path) ? rawCache.get(path) : undefined
 }

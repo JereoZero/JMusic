@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import api from '../../api'
 import {
+  describeLyricSource,
   getCachedLyricSource,
   loadLyricSource,
   prefetchLyrics,
@@ -63,6 +64,25 @@ describe('lyricsCache', () => {
     expect(none).toBeNull()
     expect(getCachedLyricSource('empty')).toBeNull()
     expect(getCachedLyricSource('none')).toBeNull()
+  })
+
+  it('歌词来源标签区分 JlocalData 权威源、同目录外挂与内嵌歌词', () => {
+    expect(
+      describeLyricSource({
+        type: 'external',
+        origin: 'library',
+        source_path: '/music/JlocalData/lyrics/a.lrc',
+      })
+    ).toBe('资料目录歌词（JlocalData，/music/JlocalData/lyrics/a.lrc）')
+    expect(
+      describeLyricSource({
+        type: 'external',
+        origin: 'sidecar',
+        source_path: '/music/a.lrc',
+      })
+    ).toBe('同目录外挂歌词（/music/a.lrc）')
+    expect(describeLyricSource({ type: 'embedded', origin: 'embedded' })).toBe('内嵌歌词')
+    expect(describeLyricSource({ type: 'external', origin: null })).toBe('外挂歌词')
   })
 
   it('仅有 notice 的超限提示对象不会被归一为 null', async () => {

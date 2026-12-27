@@ -17,6 +17,12 @@ pub struct LyricSource {
     pub translation: Option<String>,
     #[serde(rename = "type")]
     pub source: String,
+    /// 来源细分类：library = JlocalData/lyrics（最高优先级）、sidecar = 音频同目录 .lrc、embedded = 内嵌歌词
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// 外挂歌词文件路径（用于排查实际生效来源）；内嵌歌词省略
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
     /// 歌词因超过大小上限等原因未加载时的可见提示；正常歌词省略字段
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
@@ -108,11 +114,17 @@ pub(crate) fn load_lrc_content_from_path(lrc_path: &Path) -> Option<String> {
 }
 
 fn load_lrc_from_path(lrc_path: &Path) -> Option<LyricSource> {
+    load_lrc_from_path_with_origin(lrc_path, "sidecar")
+}
+
+fn load_lrc_from_path_with_origin(lrc_path: &Path, origin: &str) -> Option<LyricSource> {
     let content = load_lrc_content_from_path(lrc_path)?;
     Some(LyricSource {
         content,
         translation: None,
         source: "external".to_string(),
+        origin: Some(origin.to_string()),
+        source_path: Some(lrc_path.to_string_lossy().to_string()),
         notice: None,
     })
 }
@@ -168,7 +180,7 @@ fn load_library_lrc_file(
         ) else {
             continue;
         };
-        if let Some(mut lyrics) = load_lrc_from_path(&safe_path) {
+        if let Some(mut lyrics) = load_lrc_from_path_with_origin(&safe_path, "library") {
             lyrics.translation =
                 load_library_translation_lrc_file(audio_path, music_folder, secondary_targets)
                     .or_else(|| {
@@ -265,6 +277,8 @@ pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
         content: lyrics_content.to_string(),
         translation: None,
         source: "embedded".to_string(),
+        origin: Some("embedded".to_string()),
+        source_path: None,
         notice: None,
     })
 }
@@ -366,6 +380,8 @@ pub fn get_lyrics(
         content: String::new(),
         translation: None,
         source: "none".to_string(),
+        origin: None,
+        source_path: None,
         notice: Some(notice),
     })
 }
@@ -465,6 +481,12 @@ mod tests {
 
         let parsed = load_lrc_from_path(&lrc).expect("正常歌词应能读取");
         assert_eq!(parsed.source, "external");
+        assert_eq!(parsed.origin.as_deref(), Some("sidecar"));
+        assert!(parsed
+            .source_path
+            .as_deref()
+            .unwrap_or_default()
+            .ends_with("normal.lrc"));
         assert!(parsed.content.contains("hello"));
     }
     fn write_song_files(
@@ -576,6 +598,12 @@ mod tests {
 
         let parsed = get_lyrics(&audio, &folder, &[]).expect("应读取资料库歌词");
         assert_eq!(parsed.source, "external");
+        assert_eq!(parsed.origin.as_deref(), Some("library"));
+        assert!(parsed
+            .source_path
+            .as_deref()
+            .unwrap_or_default()
+            .ends_with("JlocalData/lyrics/song.lrc"));
         assert_eq!(parsed.content, "[00:05.00]资料库歌词");
         assert_eq!(parsed.translation.as_deref(), Some("[00:05.00]资料库翻译"));
     }
@@ -591,6 +619,12 @@ mod tests {
         );
         let folder = dir.path().to_string_lossy().to_string();
         let parsed = get_lyrics(&audio, &folder, &[]).expect("应回退音频目录歌词");
+        assert_eq!(parsed.origin.as_deref(), Some("sidecar"));
+        assert!(parsed
+            .source_path
+            .as_deref()
+            .unwrap_or_default()
+            .ends_with("song.lrc"));
         assert_eq!(parsed.content, "[00:01.00]音频目录歌词");
         assert_eq!(
             parsed.translation.as_deref(),
