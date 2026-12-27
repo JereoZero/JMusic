@@ -45,8 +45,11 @@ function cancelActiveFrame(): void {
 /** 从 coverStore 解析当前底栏同源目标色：与旧 usePlayerBarSurface 解析口径一致 */
 function resolveTarget(): string | null {
   const state = useCoverStore.getState()
-  const playerBar = state.colors.playerBar
-  return playerBar ?? (state.path !== null && state.colorsPath === state.path ? fallback : null)
+  if (state.colors.playerBar) return state.colors.playerBar
+  // 没有当前歌曲（清空队列 / 播放异常）时明确回落默认表面色，不能把上一首的颜色留在全局根变量里
+  if (state.path === null) return fallback
+  // 新歌取色尚未完成（colorsPath 仍为 null）时返回 null，让驱动器保持上一首显示色
+  return state.colorsPath === state.path ? fallback : null
 }
 
 function jumpTo(next: string): void {

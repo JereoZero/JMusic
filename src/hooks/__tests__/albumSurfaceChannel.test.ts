@@ -86,6 +86,29 @@ describe('albumSurfaceChannel 单例驱动器', () => {
     expect(result.current).toBe('#102030')
   })
 
+  it('清空队列（没有当前歌曲）后回落默认表面色，不残留上一首颜色', async () => {
+    act(() => {
+      useCoverStore.setState({
+        path: '/music/a.flac',
+        colorsPath: '/music/a.flac',
+        colors: { ...INITIAL_COVER_STATE.colors, playerBar: '#102030' },
+      })
+    })
+    const { result } = renderHook(() => useAlbumSurfaceBase(120))
+    expect(result.current).toBe('#102030')
+
+    act(() => {
+      useCoverStore.setState({
+        path: null,
+        colors: INITIAL_COVER_STATE.colors,
+        colorsPath: null,
+      })
+    })
+    await waitFor(() => expect(result.current).toBe(DEFAULT_PLAYER_BAR_SURFACE), {
+      timeout: 1200,
+    })
+  })
+
   it('无封面且路径未对齐时首帧回退默认表面色，不出现空串', () => {
     const { result } = renderHook(() => useAlbumSurfaceBase())
     expect(result.current).toBe(DEFAULT_PLAYER_BAR_SURFACE)
