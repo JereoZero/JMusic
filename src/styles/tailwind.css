@@ -7,8 +7,16 @@
 @layer theme, base, components;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/preflight.css' layer(base);
-@import 'tailwindcss/utilities.css';
+@import 'tailwindcss/utilities.css' source(none);
 @config '../../tailwind.config.js';
+
+/* Tailwind v4 默认自动扫描整个项目；这里显式限定为运行时入口与生产源码，
+   排除测试目录、测试文件及 CHANGELOG 等文档，避免测试字面量被生成进正式 CSS。 */
+@source '../../index.html';
+@source '../**/*.{js,ts,jsx,tsx}';
+@source not '../**/__tests__/**';
+@source not '../**/*.test.{js,ts,jsx,tsx}';
+@source not '../**/*.spec.{js,ts,jsx,tsx}';
 
 @layer base {
   /* Tailwind 3 兼容：默认边框颜色保持 gray-200，而不是 v4 的 currentColor */

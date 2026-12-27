@@ -12,7 +12,7 @@ describe('Tailwind CSS v4 迁移视觉兼容', () => {
     const css = await readStyle('tailwind.css')
     expect(css).toContain("@import 'tailwindcss/theme.css' layer(theme);")
     expect(css).toContain("@import 'tailwindcss/preflight.css' layer(base);")
-    expect(css).toContain("@import 'tailwindcss/utilities.css';")
+    expect(css).toContain("@import 'tailwindcss/utilities.css' source(none);")
     expect(css).not.toMatch(/@import\s+['"]tailwindcss['"]/)
     expect(css).not.toMatch(/@import\s+['"]tailwindcss\/utilities\.css['"]\s+layer\(/)
   })
