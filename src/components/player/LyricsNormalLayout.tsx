@@ -121,6 +121,7 @@ export default function LyricsNormalLayout({
               type="button"
               onClick={onCoverClick}
               data-no-drag
+              data-lyrics-normal-cover
               aria-label={isPaused ? '播放' : '暂停'}
               className={cn(
                 'group relative rounded-[24px] overflow-hidden bg-white/5 border border-white/10',
@@ -137,7 +138,7 @@ export default function LyricsNormalLayout({
                   ? '0 16px 44px -24px rgba(0,0,0,0.85)'
                   : '0 24px 60px -24px rgba(0,0,0,0.8)',
                 transition:
-                  'transform 520ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 520ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  'transform 580ms var(--md-ease-spring), box-shadow 520ms var(--md-ease-gravity)',
               }}
             >
               <LyricsCoverArt
@@ -205,14 +206,18 @@ export default function LyricsNormalLayout({
                   )}
                 </span>
               </div>
-              {/* 暂停指示条：常驻占位（不撑动上方布局），用 opacity + scaleX 平滑显隐 */}
+              {/* 暂停指示条：常驻占位（不撑动上方布局），用 opacity + scaleX 平滑显隐；
+                  显隐跟随大封面使用同一弹簧缓动，带一点欠阻尼回弹惯性 */}
               <div
+                data-lyrics-pause-indicator
                 aria-hidden="true"
-                className="mt-4 w-12 h-0.5 mx-auto rounded-full transition-[opacity,transform] duration-300 ease-out"
+                className="mt-4 w-12 h-0.5 mx-auto rounded-full"
                 style={{
                   backgroundColor: primaryColor,
                   opacity: isPaused ? 1 : 0,
                   transform: isPaused ? 'scaleX(1)' : 'scaleX(0.2)',
+                  transformOrigin: 'center',
+                  transition: 'opacity 280ms ease-out, transform 480ms var(--md-ease-spring)',
                 }}
               />
             </div>
