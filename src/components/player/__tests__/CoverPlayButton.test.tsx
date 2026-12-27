@@ -30,7 +30,8 @@ describe('CoverPlayButton', () => {
 
     const orb = container.querySelector('.play-cover-orb') as HTMLElement
     expect(orb).not.toBeNull()
-    expect(orb.style.backgroundColor).toBe('var(--primary-color)')
+    expect(orb).toHaveClass('rounded-full', 'text-white', 'backdrop-blur-xs', 'shadow-lg')
+    expect(orb.style.backgroundColor).toBe('')
 
     fireEvent.click(button)
     expect(onPlay).toHaveBeenCalledTimes(1)
