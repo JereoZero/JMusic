@@ -71,6 +71,17 @@ fn set_dark_window_appearance(window: &tauri::WebviewWindow) {
     }
 }
 
+/// 启动首屏模式：macOS 普通版与 Pro 版每次冷启动都先进入 Mini；
+/// Windows 由独立的 startup-mini.html 启动入口接管，不经过这里自动切 Mini。
+#[tauri::command]
+fn get_startup_interface_mode() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "mini"
+    } else {
+        "main"
+    }
+}
+
 fn main() {
     // 故障排查：在 tracing 初始化前先打开持久化日志文件并安装 panic hook，
     // 这样即使启动早期崩溃也能留下日志；tracing 事件会同时写内存缓冲和文件。
@@ -247,13 +258,19 @@ fn main() {
 
             // 启动即 Mini 的窗口由前端在完成定位后 show；这里加一个兜底：
             // 若前端异常导致 5 秒内仍未显示，强制显示窗口，避免应用不可见。
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
             {
                 let startup_show_handle = app_handle.clone();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
                     if let Some(window) = startup_show_handle.get_webview_window("main") {
                         if matches!(window.is_visible(), Ok(false)) {
+                            // macOS 启动后可能已进入原生 Mini：此时主窗口必须保持隐藏，
+                            // 只有前端仍停留在主界面模式时才按异常兜底显示主窗口。
+                            #[cfg(target_os = "macos")]
+                            if !crate::tray::is_main_interface_mode() {
+                                return;
+                            }
                             warn!("Startup mini window still hidden after timeout; showing as fallback");
                             let _ = window.show();
                             let _ = window.set_focus();
@@ -335,6 +352,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            // 启动首屏模式（macOS 冷启动先进入 Mini）
+            get_startup_interface_mode,
             // 歌曲相关
             commands::get_songs,
             commands::get_last_played_song,

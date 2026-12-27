@@ -55,6 +55,13 @@ pub fn update_interface_mode(mode: &str, native_mini: bool) {
     }
 }
 
+/// 当前是否仍处于主界面模式。启动隐藏窗口的显示兜底需要据此避让
+/// 已切入 Mini（尤其是原生 Mini 面板已显示、主窗口应继续保持隐藏）的情况。
+#[cfg(target_os = "macos")]
+pub fn is_main_interface_mode() -> bool {
+    INTERFACE_MODE.load(Ordering::SeqCst) == INTERFACE_MAIN
+}
+
 /// 前端同步当前界面模式：mini / lyrics / main，以及 Mini 是否由原生 SwiftUI 面板承接
 #[tauri::command]
 pub fn set_interface_mode(mode: String, native_mini: bool) {

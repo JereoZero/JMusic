@@ -19,7 +19,7 @@
         "center": true,
         "decorations": true,
         "transparent": true,
-        "visible": true,
+        "visible": false,
         "focus": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,

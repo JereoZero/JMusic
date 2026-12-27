@@ -51,6 +51,7 @@ import { useAppHotkeys } from './hooks/useAppHotkeys'
 import { useAgentBridge } from './hooks/useAgentBridge'
 import { useNativeMaterialControl } from './hooks/useNativeMaterialControl'
 import { useNativeMiniBridge, useNativeMiniCapability } from './hooks/useNativeMini'
+import { useStartupMini } from './hooks/useStartupMini'
 import { shouldUseNativeMini } from './utils/nativeMini'
 import { pruneLyricOffsetsForLibrary } from './hooks/useLyricOffset'
 import { notifyAppInteractive } from './utils/startupShell'
@@ -180,6 +181,7 @@ function AppContent() {
   const {
     miniPhase,
     isMiniActive,
+    miniReady,
     showMiniLayer,
     showNormalShell,
     normalShellPreparing,
@@ -209,6 +211,15 @@ function AppContent() {
     visible: showMiniLayer,
     onExit: miniShell.handleExitMini,
     onFailure: handleNativeMiniFailure,
+  })
+  // macOS 冷启动即 Mini（原生优先，不可用回退 React Mini），窗口在状态就绪前保持隐藏
+  useStartupMini({
+    nativeMiniChecked: nativeMiniCapability.checked,
+    nativeMiniModeActive,
+    miniActive: isMiniActive,
+    miniPhase,
+    miniReady,
+    handleToggleMini: miniShell.handleToggleMini,
   })
 
   const renderView = () => {

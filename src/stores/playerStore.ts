@@ -859,7 +859,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     if (get().currentSong || backendLoaded) return
     // 记录恢复开始时的 opId，用于检测用户是否在恢复期间已开始播放
     const initialOpId = playOperationId
-    const isStillInitial = () => playOperationId === initialOpId
+    // 启动即 Mini 会在完整 App 挂载后同步恢复当前曲；异步恢复若发现已有 currentSong
+    // 也必须让位，避免完整曲库返回后把 Mini 首屏已显示的歌曲重置或覆盖队列。
+    const isStillInitial = () => playOperationId === initialOpId && !get().currentSong
 
     const queueStore = usePlayQueueStore.getState()
     const {
