@@ -528,6 +528,14 @@ export function releaseCurrent(nextSong: Song | null): void {
 
 export async function seek(time: number): Promise<void> {
   if (!getPlayer().currentSong) return
+  // 后端尚未加载当前曲目（自然结束/删除当前曲后）时 seekSong 没有 handle 可作用，
+  // 直接返回避免前端位置被改写却在下一次播放时从 0 开始。
+  if (!backendLoaded) {
+    log('忽略拖动进度条', `当前歌曲未加载到后端: ${time.toFixed(1)}s`, undefined, {
+      fields: { positionSec: time.toFixed(1), path: getPlayer().currentSong?.path },
+    })
+    return
+  }
   // seek 专用 opId：并发 seek 互相失效；同时检查 playOperationId 应对切歌
   const opId = ++seekOpId
   const playOpId = playOperationId
@@ -793,26 +801,45 @@ export function initEventListeners(): void {
   })
   eventUnlistenPromises.push(unsubProgress)
 
-  const unsubFinished = listen('track_finished', () => {
-    const pathToFinish = getPlayer().currentSong?.path
-    const playOpIdBefore = playOperationId
-    log('歌曲播放完成')
-    resetGaplessPrepare()
-    // 立即标记为非播放状态：后端已重置 state，前端需同步，
-    // 避免 playNext 失败/队列空时 UI 残留"播放中"
-    setPlayer({ isPlaying: false })
-    syncSystemMediaState()
-    // 重置 backendLoaded：后端 track 已结束（state=Stopped），
-    // 若不重置，playNext 失败后用户点 togglePlay 会走 resume 分支，
-    // 后端 resume() 在 Stopped 态静默返回 Ok 但不播放，导致 UI 显示"播放中"但无声音
-    backendLoaded = false
-    // S9-17：自然结束的历史已由后端结算；仅当当前歌曲未被用户主动切换时才自动推进
-    const curPath = getPlayer().currentSong?.path
-    if (curPath === pathToFinish && playOpIdBefore === playOperationId) {
-      ++playOperationId
-      void playNext()
+  const unsubFinished = listen<{ duration?: number; path?: string | null }>(
+    'track_finished',
+    (event) => {
+      const playerAtFinish = getPlayer()
+      const pathToFinish = playerAtFinish.currentSong?.path
+      const finishedPath =
+        typeof event.payload?.path === 'string' && event.payload.path
+          ? event.payload.path
+          : null
+      // 旧曲的延迟完成事件：当前歌曲已切到别的曲目，直接忽略，避免误推进/清状态
+      if (finishedPath && pathToFinish && finishedPath !== pathToFinish) {
+        log('忽略过期的播放完成事件', `完成: ${finishedPath}，当前: ${pathToFinish}`)
+        return
+      }
+      // 用户正在切歌/加载新曲：旧曲的完成事件不得再自动 playNext 多跳一首
+      if (getActivePlayLoad()) {
+        log('歌曲播放完成', '当前有切歌/加载操作，跳过自动下一首')
+        resetGaplessPrepare()
+        setPlayer({ isPlaying: false })
+        backendLoaded = false
+        syncSystemMediaState()
+        return
+      }
+      log('歌曲播放完成')
+      resetGaplessPrepare()
+      // 立即标记为非播放状态：后端已重置 state，前端需同步，
+      // 避免 playNext 失败/队列空时 UI 残留"播放中"
+      setPlayer({ isPlaying: false })
+      syncSystemMediaState()
+      // 重置 backendLoaded：后端 track 已结束（state=Stopped），
+      // 若不重置，playNext 失败后用户点 togglePlay 会走 resume 分支，
+      // 后端 resume() 在 Stopped 态静默返回 Ok 但不播放，导致 UI 显示"播放中"但无声音
+      backendLoaded = false
+      // S9-17：自然结束的历史已由后端结算；当前曲目仍匹配时自动推进下一首
+      if (pathToFinish && (!finishedPath || finishedPath === pathToFinish)) {
+        void playNext()
+      }
     }
-  })
+  )
   eventUnlistenPromises.push(unsubFinished)
 
   // 监听音频输出流/设备类故障（S5-22）：保留当前歌曲、时长与队列位置，

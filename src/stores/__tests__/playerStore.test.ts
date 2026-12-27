@@ -527,11 +527,11 @@ describe('playerStore - pause / resume / stop', () => {
 
 describe('playerStore - seek', () => {
   it('should call seek API and update state', async () => {
-    usePlayerStore.setState({
-      currentSong: createMockSong(),
-      isPlaying: true,
-      currentTime: 10,
-    })
+    const song = createMockSong()
+    await usePlayerStore.getState().playSong(song)
+    usePlayerStore.setState({ isPlaying: true, currentTime: 10 })
+    mockApi.seekSong.mockClear()
+
     await usePlayerStore.getState().seek(30)
 
     expect(mockApi.seekSong).toHaveBeenCalledWith(30)

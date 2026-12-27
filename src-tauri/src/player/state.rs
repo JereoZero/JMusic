@@ -46,4 +46,6 @@ pub struct PlayerState {
     pub volume: f32,
     pub position: f64,
     pub duration: Option<f64>,
+    /// 当前曲目的前端标识路径（曲库原始路径；外部文件为文件路径），用于 track_finished 事件关联
+    pub current_path: Option<String>,
 }

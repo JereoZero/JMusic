@@ -191,6 +191,7 @@ impl AudioPlayer {
             volume: 0.8,
             position: 0.0,
             duration: None,
+            current_path: None,
         }));
         let handle = Arc::new(Mutex::new(None));
         let gapless = Arc::new(Mutex::new(GaplessState::default()));
@@ -315,6 +316,7 @@ impl AudioPlayer {
                                 st.state = PlaybackState::Playing;
                                 st.position = 0.0;
                                 st.duration = duration;
+                                st.current_path = Some(source_path.clone());
                             }
                             let _ = app_handle.emit(
                                 "gapless_advanced",
@@ -328,9 +330,9 @@ impl AudioPlayer {
                             continue;
                         }
 
-                        let (finished_duration, last_position) = {
+                        let (finished_duration, last_position, finished_path) = {
                             let st = state.read().await;
-                            (st.duration, st.position)
+                            (st.duration, st.position, st.current_path.clone())
                         };
                         // S9-17：自然结束在释放 handle 锁前结算当前会话，completed=true。
                         settlement.settle_active(finished_duration.unwrap_or(last_position), true);
@@ -342,13 +344,15 @@ impl AudioPlayer {
                             st.state = PlaybackState::Stopped;
                             st.position = 0.0;
                             st.duration = None;
+                            st.current_path = None;
                         }
                         drop(handle_guard);
 
                         if let Err(e) = app_handle.emit(
                             "track_finished",
                             serde_json::json!({
-                                "duration": finished_duration.unwrap_or(0.0)
+                                "duration": finished_duration.unwrap_or(0.0),
+                                "path": finished_path,
                             }),
                         ) {
                             debug!("Failed to emit track_finished: {}", e);
@@ -608,6 +612,7 @@ impl AudioPlayer {
                         st.state = PlaybackState::Stopped;
                         st.position = 0.0;
                         st.duration = None;
+                        st.current_path = None;
                     }
                     let _ = self.app_handle.emit(
                         "playback_error",
@@ -655,6 +660,7 @@ impl AudioPlayer {
                     st.state = PlaybackState::Stopped;
                     st.position = 0.0;
                     st.duration = None;
+                    st.current_path = None;
                 }
                 // 广播播放失败，让前端立即停止计时器/清掉播放态
                 // （payload 结构与 resume() 的 playback_error 保持一致）。
@@ -716,6 +722,7 @@ impl AudioPlayer {
                     st.state = PlaybackState::Paused;
                     st.position = 0.0;
                     st.duration = duration;
+                    st.current_path = Some(source_path.unwrap_or(path).to_string());
                 }
                 if let Some(source_path) = source_path {
                     self.settlement.start_session(source_path);
@@ -753,6 +760,7 @@ impl AudioPlayer {
                     st.state = PlaybackState::Playing;
                     st.position = 0.0;
                     st.duration = duration;
+                    st.current_path = Some(source_path.unwrap_or(path).to_string());
                 }
                 if let Some(source_path) = source_path {
                     self.settlement.start_session(source_path);
@@ -786,6 +794,7 @@ impl AudioPlayer {
                 st.state = PlaybackState::Stopped;
                 st.position = 0.0;
                 st.duration = None;
+                st.current_path = None;
             }
         }
     }
@@ -933,6 +942,7 @@ impl AudioPlayer {
         st.state = PlaybackState::Stopped;
         st.position = 0.0;
         st.duration = None;
+        st.current_path = None;
         drop(st);
         // S6-14：唤醒进度循环立刻看到 handle=None 并进入空闲等待，不再空转轮询。
         self.progress_wake.notify_one();
@@ -1236,6 +1246,7 @@ impl AudioPlayer {
                         st.state = PlaybackState::Stopped;
                         st.position = 0.0;
                         st.duration = None;
+                        st.current_path = None;
                     }
                     self.progress_wake.notify_one();
                     let message = format!("恢复播放失败: {e}");

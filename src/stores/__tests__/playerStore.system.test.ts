@@ -272,6 +272,99 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     expect(mockApi.updateMediaControls.mock.lastCall?.[0].artwork_base64).toBe('QUJD')
   })
 
+  it('track_finished 携带当前曲目 path 时正常自动推进下一首', async () => {
+    const a = createSong()
+    const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3' })
+    usePlayQueueStore.setState({
+      queue: [a, b],
+      originalQueue: [a, b],
+      currentIndex: 0,
+      queueSource: 'local',
+      lastSongPath: a.path,
+    })
+    await usePlayerStore.getState().playSong(a, [a, b], 'local')
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+    mockApi.playSong.mockClear()
+
+    handlers.get('track_finished')?.({ payload: { duration: 120, path: a.path } })
+    await flush()
+
+    expect(mockApi.playSong).toHaveBeenCalledWith(b.path)
+    expect(usePlayerStore.getState().currentSong?.path).toBe(b.path)
+    expect(usePlayQueueStore.getState().currentIndex).toBe(1)
+  })
+
+  it('旧曲延迟到达的 track_finished（path 不匹配当前曲目）不会清状态或推进队列', async () => {
+    const a = createSong()
+    const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3' })
+    usePlayQueueStore.setState({
+      queue: [a, b],
+      originalQueue: [a, b],
+      currentIndex: 0,
+      queueSource: 'local',
+      lastSongPath: a.path,
+    })
+    await usePlayerStore.getState().playSong(a, [a, b], 'local')
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+    mockApi.playSong.mockClear()
+
+    handlers.get('track_finished')?.({ payload: { duration: 120, path: '/music/old.mp3' } })
+    await flush()
+
+    expect(mockApi.playSong).not.toHaveBeenCalled()
+    expect(usePlayerStore.getState().currentSong?.path).toBe(a.path)
+    expect(usePlayerStore.getState().isPlaying).toBe(true)
+    expect(usePlayQueueStore.getState().currentIndex).toBe(0)
+  })
+
+  it('用户切歌加载中收到旧曲 track_finished 时跳过自动下一首，避免多跳一首', async () => {
+    const a = createSong()
+    const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3' })
+    usePlayQueueStore.setState({
+      queue: [a, b],
+      originalQueue: [a, b],
+      currentIndex: 0,
+      queueSource: 'local',
+      lastSongPath: a.path,
+    })
+    await usePlayerStore.getState().playSong(a, [a, b], 'local')
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+    mockApi.playSong.mockClear()
+
+    let resolveB!: () => void
+    mockApi.playSong.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveB = resolve })
+    )
+    const pendingB = usePlayerStore.getState().playSong(b, [a, b], 'local')
+    // 此时 b 仍在加载（currentSong 仍是 a），旧曲 a 的完成事件到达
+    handlers.get('track_finished')?.({ payload: { duration: 120, path: a.path } })
+    await flush()
+
+    // 不应额外触发一次 playNext（否则 playSong 会先为 b 再为下一首各调用一次）
+    expect(mockApi.playSong).toHaveBeenCalledTimes(1)
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
+
+    resolveB()
+    await pendingB
+    expect(usePlayerStore.getState().currentSong?.path).toBe(b.path)
+    expect(usePlayerStore.getState().isPlaying).toBe(true)
+    expect(mockApi.playSong).toHaveBeenCalledTimes(1)
+  })
+
+  it('当前歌曲未加载到后端时 seek 不改写进度也不调用后端', async () => {
+    usePlayerStore.getState().destroy()
+    const a = createSong()
+    usePlayerStore.setState({ currentSong: a, isPlaying: false, currentTime: 118, duration: 120 })
+
+    await usePlayerStore.getState().seek(30)
+
+    expect(mockApi.seekSong).not.toHaveBeenCalled()
+    expect(usePlayerStore.getState().currentTime).toBe(118)
+  })
+
   it('open_audio_file 事件播放外部文件', async () => {
     usePlayerStore.getState().initEventListeners()
     await flush()

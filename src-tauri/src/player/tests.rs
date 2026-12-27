@@ -419,6 +419,7 @@ fn test_player_state(state: PlaybackState, volume: f32) -> PlayerState {
         volume,
         position: 0.0,
         duration: Some(10.0),
+        current_path: None,
     }
 }
 
