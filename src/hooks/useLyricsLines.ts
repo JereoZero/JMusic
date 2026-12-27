@@ -14,6 +14,7 @@ import {
   findLyricLineIndex,
   getCachedParsedLyrics,
   parseLrc,
+  parseUnsyncedLyrics,
   type LyricLine,
 } from '../utils/lyricsParser'
 import { useLyricOffsetValue } from './useLyricOffset'
@@ -42,6 +43,8 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
   )
 
   const [lyricLines, setLyricLines] = useState<LyricLine[]>([])
+  /** 无时间轴纯文本歌词（仅静态展示，不参与逐行播放跟随） */
+  const [unsyncedLyrics, setUnsyncedLyrics] = useState<string[]>([])
   const [lineIndex, setLineIndex] = useState(-1)
   const [focusLineIndex, setFocusLineIndex] = useState(-1)
   const [focusLocked, setFocusLocked] = useState(false)
@@ -109,6 +112,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
     if (!songPath) {
       resetPlaybackFocus()
       setLyricLines([])
+      setUnsyncedLyrics([])
       setLyricNotice(null)
       setIsLoading(false)
       setLyricsFading(false)
@@ -135,13 +139,23 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
         const parsed =
           cachedParsed !== undefined ? cachedParsed : parseLrc(source.content, source.translation)
         if (cachedParsed === undefined) cacheParsedLyrics(songPath, parsed)
-        if (!cancelled) setLyricLines(parsed)
         const originLabel = describeLyricSource({
           type: source.type ?? 'external',
           origin: source.origin,
           source_path: source.source_path,
         })
-        if (parsed.length === 0) {
+        const unsynced = parsed.length === 0 ? parseUnsyncedLyrics(source.content) : []
+        if (!cancelled) {
+          setLyricLines(parsed)
+          setUnsyncedLyrics(unsynced)
+        }
+        if (parsed.length === 0 && unsynced.length > 0) {
+          setLyricNotice(null)
+          log(
+            '歌词加载',
+            `${songTitle || '未知'} - ${originLabel} · ${source.content.length} 字符，无时间轴，静态显示 ${unsynced.length} 行`
+          )
+        } else if (parsed.length === 0) {
           setLyricNotice('已读取歌词，但未找到带时间轴的歌词行（可能无时间轴或格式不支持）')
           log(
             '歌词加载',
@@ -156,6 +170,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
       } else {
         cacheParsedLyrics(songPath, [])
         setLyricLines([])
+        setUnsyncedLyrics([])
         setLyricNotice(source?.notice ?? null)
         if (source?.notice) {
           log('歌词加载', `${songTitle || '未知'} - ${source.notice}`, undefined, {
@@ -229,6 +244,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
         if (cancelled) return
         clearFadeTimer()
         setLyricLines([])
+        setUnsyncedLyrics([])
         setLyricNotice('歌词读取失败')
         loadedLyricPathRef.current = songPath
         log('歌词加载', songTitle, e instanceof Error ? e.message : String(e))
@@ -242,6 +258,7 @@ export function useLyricsLines({ songPath, songTitle, immersiveStyleRef }: UseLy
 
   return {
     lyricLines,
+    unsyncedLyrics,
     lyricNotice,
     lineIndex,
     focusLineIndex,

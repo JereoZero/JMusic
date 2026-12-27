@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   parseLrc,
+  parseUnsyncedLyrics,
   findLyricLineIndex,
   getCachedParsedLyrics,
   cacheParsedLyrics,
@@ -230,5 +231,17 @@ describe('lyricsParser 解析结果缓存', () => {
     for (let i = 0; i < 101; i++) cacheParsedLyrics(`/song-${i}.mp3`, [])
     expect(getCachedParsedLyrics('/song-0.mp3')).toBeUndefined()
     expect(getCachedParsedLyrics('/song-1.mp3')).toEqual([])
+  })
+})
+
+describe('lyricsParser 无时间轴歌词静态兜底', () => {
+  it('保留纯文本行并剔除元数据、空行与纯时间戳行', () => {
+    const content = '\uFEFF[ti:标题]\r\n[ar:歌手]\r\n第一行\r\n\r\n[00:01.00]\r\n第二行\r\n'
+    expect(parseUnsyncedLyrics(content)).toEqual(['第一行', '第二行'])
+  })
+
+  it('只有元数据或空白时返回空数组', () => {
+    expect(parseUnsyncedLyrics('[ti:标题]\n[ar:歌手]')).toEqual([])
+    expect(parseUnsyncedLyrics('  \n ')).toEqual([])
   })
 })

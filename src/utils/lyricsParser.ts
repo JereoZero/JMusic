@@ -13,6 +13,10 @@ export interface LyricLine {
 const LRC_TIMESTAMP_RE = /\[(\d{1,3}):(\d{1,3})(?:[.:](\d{1,3}))?\]/g
 /** LRC 内嵌整体偏移标签，单位毫秒 */
 const LRC_OFFSET_RE = /\[offset:\s*([+-]?\d+)\s*\]/i
+/** 纯元数据标签行（[ti:...] / [ar:...] / [offset:...] 等），无时间轴歌词展示时需要剔除 */
+const LRC_METADATA_LINE_RE = /^\[[a-z][a-z0-9_-]*:[^\]]*\]$/i
+/** 只有时间戳没有文本的空行 */
+const LRC_TIMESTAMP_ONLY_LINE_RE = /^(?:\[\d{1,3}:\d{1,3}(?:[.:]\d{1,3})?\])+$/
 
 /** 外挂翻译与主歌词时间戳允许的最近匹配容差（毫秒）；超过时视为未对齐，避免译文串行 */
 const TRANSLATION_TIME_TOLERANCE_MS = 50
@@ -194,6 +198,23 @@ function applyLrcOffset(lines: LyricLine[], content: string): LyricLine[] {
     lines.sort((a, b) => a.time - b.time)
   }
   return lines
+}
+
+/**
+ * 提取无时间轴歌词的纯文本行；仅在带时间轴解析结果为空时作为静态歌词兜底。
+ * 剔除空行、LRC 元数据标签行和只有时间戳的行，其余文本按原顺序保留。
+ */
+export function parseUnsyncedLyrics(content: string): string[] {
+  if (!content.trim()) return []
+  return content
+    .split(/\r\n|\n|\r/)
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        !LRC_METADATA_LINE_RE.test(line) &&
+        !LRC_TIMESTAMP_ONLY_LINE_RE.test(line)
+    )
 }
 
 /**

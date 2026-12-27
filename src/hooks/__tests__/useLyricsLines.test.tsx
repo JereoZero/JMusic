@@ -188,6 +188,21 @@ describe('useLyricsLines 切歌淡出与失败/刷新清空复位（#229）', ()
     )
   })
 
+  it('无时间轴纯文本歌词走静态展示，不显示解析失败提示', async () => {
+    lyricsCacheMock.getCachedLyricSource.mockReturnValue({
+      type: 'embedded' as const,
+      content: '[ti:纯文本歌词]\n第一行歌词\n\n第二行歌词',
+    })
+    const ref = styleRef('windows')
+    const { result } = renderHook(() =>
+      useLyricsLines({ songPath: '/plain.mp3', songTitle: 'Plain', immersiveStyleRef: ref })
+    )
+    await waitFor(() => expect(result.current.unsyncedLyrics).toEqual(['第一行歌词', '第二行歌词']))
+    expect(result.current.lyricLines).toEqual([])
+    expect(result.current.lyricNotice).toBeNull()
+    expect(logMock).toHaveBeenCalledWith('歌词加载', expect.stringContaining('静态显示 2 行'))
+  })
+
   it('后端返回的超限 notice 会透传到界面提示', async () => {
     const notice = '同目录外挂歌词超过 1 MB 上限（1048577 字节），已跳过'
     lyricsCacheMock.getCachedLyricSource.mockReturnValue({

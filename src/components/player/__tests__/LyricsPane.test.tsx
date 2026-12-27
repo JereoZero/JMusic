@@ -229,6 +229,24 @@ describe('LyricsPane 空状态与解析提示', () => {
     expect(getByText(notice)).toBeTruthy()
     expect(queryByText('暂无歌词')).toBeNull()
   })
+
+  it('无时间轴歌词显示静态文本列表而不是空状态', () => {
+    const { getByText, queryByText } = render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'normal',
+          lyricLines: [],
+          unsyncedLyrics: ['第一行纯文本', '第二行纯文本'],
+        })}
+      />
+    )
+    expect(document.querySelector('[data-lyrics-unsynced]')).not.toBeNull()
+    expect(getByText('第一行纯文本')).toBeTruthy()
+    expect(getByText('第二行纯文本')).toBeTruthy()
+    expect(getByText('无时间轴歌词 · 静态显示')).toBeTruthy()
+    expect(queryByText('暂无歌词')).toBeNull()
+  })
 })
 
 describe('LyricsPane 长歌词渲染范围（S3-13）', () => {

@@ -37,6 +37,8 @@ interface LyricsPaneProps {
   /** 样式 2/3/4 的浏览焦点行（hero / 上下文排版跟随它）；样式 1 与主界面不使用 */
   focusLineIndex: number
   lyricLines: Array<{ time: number; text: string; translation?: string }>
+  /** 无时间轴歌词的纯文本行，仅静态展示 */
+  unsyncedLyrics?: string[]
   /** 歌词读取/解析失败的可见原因；无则显示默认空状态 */
   lyricNotice?: string | null
   lyricsFading: boolean
@@ -64,6 +66,7 @@ function LyricsPane({
   lineIndex,
   focusLineIndex,
   lyricLines,
+  unsyncedLyrics = [],
   lyricNotice,
   lyricsFading,
   isLoading,
@@ -220,7 +223,7 @@ function LyricsPane({
                     : 'lyrics-normal-fade'
           )}
         >
-          {isLoading && lyricLines.length === 0 ? (
+          {isLoading && lyricLines.length === 0 && unsyncedLyrics.length === 0 ? (
             <div className="flex items-center justify-center h-full">
               <div className={cn('flex items-center gap-2', !immersive && 'text-zinc-600')}>
                 {/* H4 修复：用 Tailwind animate-spin 替代 motion.div，零 JS 开销 */}
@@ -231,6 +234,43 @@ function LyricsPane({
                   )}
                 />
                 <p className="text-sm">加载歌词中...</p>
+              </div>
+            </div>
+          ) : lyricLines.length === 0 && unsyncedLyrics.length > 0 ? (
+            <div
+              data-lyrics-unsynced=""
+              data-no-drag
+              className={cn(
+                'h-full overflow-y-auto overscroll-contain',
+                immersive ? 'px-4 py-16 sm:px-10' : 'px-4 py-12 sm:px-8'
+              )}
+              onWheel={(e) => e.stopPropagation()}
+            >
+              <div className="mx-auto flex max-w-3xl flex-col items-center gap-2.5 text-center">
+                <p
+                  className={cn(
+                    'mb-3 text-[11px] tracking-wide',
+                    immersive ? 'text-white/45' : 'text-zinc-500'
+                  )}
+                >
+                  无时间轴歌词 · 静态显示
+                </p>
+                <div
+                  className={cn(
+                    'flex flex-col items-center gap-2.5',
+                    immersive ? 'text-white/80' : 'text-zinc-600'
+                  )}
+                  style={{ fontSize: lyricFontSize }}
+                >
+                  {unsyncedLyrics.map((line, index) => (
+                    <p
+                      key={`${index}-${line}`}
+                      className="max-w-full whitespace-pre-wrap break-words leading-[1.6]"
+                    >
+                      {line}
+                    </p>
+                  ))}
+                </div>
               </div>
             </div>
           ) : lyricLines.length === 0 ? (
