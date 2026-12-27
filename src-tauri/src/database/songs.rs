@@ -70,30 +70,56 @@ impl Database {
         Ok(cover.flatten())
     }
 
-    /// 同专辑封面回退：当前歌曲无封面时，复用同专辑其他歌曲已经提取好的封面 token。
-    /// 常见于专辑里只有部分曲目内嵌了封面（如 Live 版 FLAC 有图、MP3 无图）。
+    /// 同专辑封面回退：当前歌曲无封面时，复用同一张专辑（归一化专辑名 + 主歌手）
+    /// 其他曲目已经提取好的封面 token。
+    /// 常见于专辑里只有部分曲目内嵌了封面（如 Live 版 FLAC 有图、MP3 无图）；
+    /// 不同歌手的同名专辑绝不互相回退，避免串图。
     pub async fn get_album_cover_fallback(
         &self,
         path: &str,
     ) -> Result<Option<String>, DatabaseError> {
-        let cover: Option<String> = sqlx::query_scalar(
-            "SELECT other.cover
-             FROM songs cur
-             JOIN songs other
-               ON other.album = cur.album
-              AND other.album != ''
-              AND other.path != cur.path
-             WHERE cur.path = ?
+        let current: Option<(String, String, Option<String>)> =
+            sqlx::query_as("SELECT album, artist, album_artist FROM songs WHERE path = ?")
+                .bind(path)
+                .fetch_optional(&self.pool)
+                .await?;
+        let Some((current_album, current_artist, current_album_artist)) = current else {
+            return Ok(None);
+        };
+        let Some(current_key) = crate::album_identity::album_identity_key(
+            Some(&current_album),
+            Some(&current_artist),
+            current_album_artist.as_deref(),
+        ) else {
+            return Ok(None);
+        };
+        let candidates: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT other.cover, other.album, other.artist, other.album_artist
+             FROM songs other
+             WHERE other.album = ?
+               AND other.album != ''
+               AND other.path != ?
                AND other.cover IS NOT NULL
                AND other.cover != ''
-             ORDER BY (other.artist = cur.artist) DESC, other.rowid ASC
-             LIMIT 1",
+             ORDER BY (other.artist = ?) DESC, other.rowid ASC",
         )
+        .bind(&current_album)
         .bind(path)
-        .fetch_optional(&self.pool)
-        .await?
-        .flatten();
-        Ok(cover)
+        .bind(&current_artist)
+        .fetch_all(&self.pool)
+        .await?;
+
+        for (cover, album, artist, album_artist) in candidates {
+            let candidate_key = crate::album_identity::album_identity_key(
+                Some(&album),
+                Some(&artist),
+                album_artist.as_deref(),
+            );
+            if candidate_key.as_deref() == Some(current_key.as_str()) {
+                return Ok(Some(cover));
+            }
+        }
+        Ok(None)
     }
 
     /// 批量获取歌曲封面（单次 IN 查询替代 N 次 get_song_cover）
@@ -142,6 +168,22 @@ impl Database {
         for (path, cover) in covers {
             sqlx::query("UPDATE songs SET cover = ? WHERE path = ?")
                 .bind(cover)
+                .bind(path)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// 批量清空指定歌曲的封面 token（资料目录封面被外部删除时，让运行时重新从音频/目录提取）。
+    pub async fn clear_song_covers_batch(&self, paths: &[String]) -> Result<(), DatabaseError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.pool.begin().await?;
+        for path in paths {
+            sqlx::query("UPDATE songs SET cover = NULL WHERE path = ?")
                 .bind(path)
                 .execute(&mut *tx)
                 .await?;
@@ -568,9 +610,11 @@ mod tests {
         let (db, _tmp) = setup_db().await;
         let mut with_cover = make_song("/music/live.flac", "Live");
         with_cover.album = "同一张专辑".to_string();
+        with_cover.album_artist = Some("同一歌手".to_string());
         with_cover.cover = Some("file:shared.jpg".to_string());
         let mut without_cover = make_song("/music/studio.mp3", "Studio");
         without_cover.album = "同一张专辑".to_string();
+        without_cover.album_artist = Some("同一歌手".to_string());
         without_cover.cover = None;
         db.upsert_songs(&[with_cover, without_cover]).await.unwrap();
 
@@ -586,6 +630,68 @@ mod tests {
                 .unwrap(),
             None,
             "已有封面的歌曲不应再回退到其他曲目"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_album_cover_fallback_does_not_cross_same_name_different_artist() {
+        let (db, _tmp) = setup_db().await;
+        let mut jay = make_song("/music/jay.mp3", "Jay");
+        jay.artist = "周杰伦".to_string();
+        jay.album = "同名专辑".to_string();
+        jay.cover = Some("file:jay.jpg".to_string());
+        let mut jj = make_song("/music/jj.mp3", "JJ");
+        jj.artist = "林俊杰".to_string();
+        jj.album = "同名专辑".to_string();
+        jj.cover = None;
+        db.upsert_songs(&[jay, jj]).await.unwrap();
+
+        assert_eq!(
+            db.get_album_cover_fallback("/music/jj.mp3").await.unwrap(),
+            None,
+            "不同主歌手的同名专辑不得互相复用封面"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_album_cover_fallback_matches_collaboration_primary_artist() {
+        let (db, _tmp) = setup_db().await;
+        let mut solo = make_song("/music/solo.mp3", "Solo");
+        solo.artist = "周杰伦".to_string();
+        solo.album = "同名专辑".to_string();
+        solo.cover = Some("file:jay.jpg".to_string());
+        let mut feat = make_song("/music/feat.mp3", "Feat");
+        feat.artist = "周杰伦 feat. 费玉清".to_string();
+        feat.album = "同名专辑".to_string();
+        feat.cover = None;
+        db.upsert_songs(&[solo, feat]).await.unwrap();
+
+        assert_eq!(
+            db.get_album_cover_fallback("/music/feat.mp3")
+                .await
+                .unwrap(),
+            Some("file:jay.jpg".to_string()),
+            "合作曲与同专辑独唱曲主歌手相同时应复用封面"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_clear_song_covers_batch_sets_null() {
+        let (db, _tmp) = setup_db().await;
+        let mut song = make_song("/music/clear-cover.mp3", "Song");
+        song.cover = Some("file:old.jpg".to_string());
+        db.upsert_songs(&[song]).await.unwrap();
+        assert_eq!(
+            db.get_song_cover("/music/clear-cover.mp3").await.unwrap(),
+            Some("file:old.jpg".to_string())
+        );
+
+        db.clear_song_covers_batch(&["/music/clear-cover.mp3".to_string()])
+            .await
+            .unwrap();
+        assert_eq!(
+            db.get_song_cover("/music/clear-cover.mp3").await.unwrap(),
+            None
         );
     }
 

@@ -500,11 +500,11 @@ async fn hydrate_missing_covers_from_durable(
     apply_imported_durable_covers(db, db_covers, imported).await;
 }
 
-/// 批量查询同专辑封面回退（S8-14）：一次 SQL 返回整批 missing 路径的同专辑候选封面。
+/// 批量查询同专辑封面回退（S8-14）：一次 SQL 返回整批 missing 路径的同专辑候选。
 ///
-/// 语义与逐首 [`Database::get_album_cover_fallback`] 一致：优先同歌手，其次
-/// rowid 顺序；空专辑、仅有自身封面、同专辑无封面都不返回。结果只保留每个路径
-/// 排序后的第一条候选。
+/// 语义与逐首 [`Database::get_album_cover_fallback`] 一致：仅同一专辑归属
+/// （归一化专辑名 + `album_artist` / 主歌手）可回退；完整 artist 相同时优先排序，
+/// 空专辑、仅有自身封面、同归属无封面都不返回。结果只保留每个路径排序后的第一条有效候选。
 async fn get_album_cover_fallbacks_batch(
     db: &Database,
     paths: &[String],
@@ -515,7 +515,8 @@ async fn get_album_cover_fallbacks_batch(
     // MAX_BATCH_SIZE=100，远低于 SQLite 999 参数上限；仍按路径数量构造 IN。
     let placeholders = vec!["?"; paths.len()].join(",");
     let sql = format!(
-        "SELECT cur.path, other.cover
+        "SELECT cur.path, cur.album, cur.artist, cur.album_artist,
+                other.cover, other.album, other.artist, other.album_artist
          FROM songs cur
          JOIN songs other
            ON other.album = cur.album
@@ -526,15 +527,55 @@ async fn get_album_cover_fallbacks_batch(
          WHERE cur.path IN ({placeholders})
          ORDER BY cur.path ASC, (other.artist = cur.artist) DESC, other.rowid ASC"
     );
-    let mut query = sqlx::query_as::<_, (String, String)>(sqlx::AssertSqlSafe(sql));
+    let mut query = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            Option<String>,
+            String,
+            String,
+            String,
+            Option<String>,
+        ),
+    >(sqlx::AssertSqlSafe(sql));
     for path in paths {
         query = query.bind(path);
     }
     let rows = query.fetch_all(&db.pool).await.map_err(|e| e.to_string())?;
     let mut result: HashMap<String, String> = HashMap::with_capacity(paths.len());
-    for (cur_path, cover) in rows {
-        // SQL 已按 (同歌手优先, rowid 升序) 排序，每个 cur.path 第一条即最佳候选。
-        result.entry(cur_path).or_insert(cover);
+    for (
+        cur_path,
+        cur_album,
+        cur_artist,
+        cur_album_artist,
+        cover,
+        other_album,
+        other_artist,
+        other_album_artist,
+    ) in rows
+    {
+        if result.contains_key(&cur_path) {
+            continue;
+        }
+        let Some(cur_key) = crate::album_identity::album_identity_key(
+            Some(&cur_album),
+            Some(&cur_artist),
+            cur_album_artist.as_deref(),
+        ) else {
+            continue;
+        };
+        let Some(other_key) = crate::album_identity::album_identity_key(
+            Some(&other_album),
+            Some(&other_artist),
+            other_album_artist.as_deref(),
+        ) else {
+            continue;
+        };
+        if cur_key == other_key {
+            result.insert(cur_path, cover);
+        }
     }
     Ok(result)
 }
@@ -1047,16 +1088,28 @@ mod tests {
         let db = Database::new_test(&tmp.path().join("test.db"))
             .await
             .unwrap();
+        let mut album_artist_missing =
+            make_cover_test_song("/music/f1.mp3", "TrackF1", "AlbumF", None);
+        album_artist_missing.album_artist = Some("AlbumOwnerF".to_string());
+        let mut album_artist_cover =
+            make_cover_test_song("/music/f2.mp3", "TrackF2", "AlbumF", Some("file:f2.jpg"));
+        album_artist_cover.album_artist = Some("AlbumOwnerF".to_string());
         let mut songs = vec![
             make_cover_test_song("/music/a1.mp3", "ArtistA", "AlbumA", None),
             make_cover_test_song("/music/a2.mp3", "ArtistA", "AlbumA", Some("file:a2.jpg")),
             make_cover_test_song("/music/a3.mp3", "Other", "AlbumA", Some("file:a3.jpg")),
             make_cover_test_song("/music/b1.mp3", "ArtistB", "AlbumB", None),
             make_cover_test_song("/music/b2.mp3", "Guest", "AlbumB", Some("file:b2.jpg")),
+            make_cover_test_song("/music/b3.mp3", "ArtistB", "AlbumB", Some("file:b3.jpg")),
+            make_cover_test_song("/music/b4.mp3", "Guest2", "AlbumB", None),
             make_cover_test_song("/music/c0.mp3", "ArtistC", "AlbumC", Some("file:c0.jpg")),
             make_cover_test_song("/music/c1.mp3", "ArtistC", "AlbumC", None),
             make_cover_test_song("/music/e1.mp3", "ArtistE", "", None),
             make_cover_test_song("/music/e2.mp3", "ArtistE", "", Some("file:e2.jpg")),
+            make_cover_test_song("/music/d1.mp3", "ArtistD feat. Guest", "AlbumD", None),
+            make_cover_test_song("/music/d2.mp3", "ArtistD", "AlbumD", Some("file:d2.jpg")),
+            album_artist_missing,
+            album_artist_cover,
         ];
         // 20 张专辑 × 每张 1 首有封面 + 4 首缺封面，用于批量语义与耗时记录。
         for album_idx in 0..20 {
@@ -1110,18 +1163,33 @@ mod tests {
             seq_elapsed
         );
 
-        // 同歌手优先、同专辑复用、空专辑不匹配、无候选不返回。
+        // 同归属复用、同歌手优先、跨歌手同名专辑不匹配、feat/album_artist 同归属可匹配、空专辑不匹配。
         assert_eq!(
             batch.get("/music/a1.mp3").map(String::as_str),
             Some("file:a2.jpg")
         );
         assert_eq!(
             batch.get("/music/b1.mp3").map(String::as_str),
-            Some("file:b2.jpg")
+            Some("file:b3.jpg"),
+            "应跳过 Guest 的同名专辑封面，使用同归属歌手 ArtistB 的封面"
+        );
+        assert!(
+            !batch.contains_key("/music/b4.mp3"),
+            "Guest2 与 AlbumB 的归属歌手不同，不得回退到 ArtistB/Guest 的封面"
         );
         assert_eq!(
             batch.get("/music/c1.mp3").map(String::as_str),
             Some("file:c0.jpg")
+        );
+        assert_eq!(
+            batch.get("/music/d1.mp3").map(String::as_str),
+            Some("file:d2.jpg"),
+            "无 album_artist 时 feat 曲与同专辑独唱曲主歌手相同，应复用封面"
+        );
+        assert_eq!(
+            batch.get("/music/f1.mp3").map(String::as_str),
+            Some("file:f2.jpg"),
+            "显式 album_artist 相同的不同曲目歌手应复用同专辑封面"
         );
         assert!(!batch.contains_key("/music/e1.mp3"));
 

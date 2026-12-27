@@ -346,6 +346,7 @@ pub struct LibraryDataSyncSummary {
     pub lyrics_copied: usize,
     pub covers_exported: usize,
     pub covers_imported: usize,
+    pub covers_cleared: usize,
     pub avatars_synced: usize,
 }
 
@@ -470,8 +471,11 @@ fn file_mtime_ns(meta: &fs::Metadata) -> i64 {
 struct CoverSyncOutcome {
     updated_tokens: Vec<(String, String)>,
     changed_paths: Vec<String>,
+    /// 资料目录封面被外部删除、需要清空 DB token 的歌曲路径（运行时再重新提取）
+    cleared_paths: Vec<String>,
     exported: usize,
     imported: usize,
+    cleared: usize,
 }
 
 fn cache_file_exists_for_token(cache_dir: &Path, token: &str) -> bool {
@@ -580,9 +584,23 @@ fn sync_album_covers(
                 }
             }
         } else {
-            // 资料目录缺失：仅首次同步 / 新歌曲时从旧缓存补一份；
-            // 已同步过的歌曲资料目录封面被外部删除时，不自动从缓存复活。
+            // 资料目录缺失：首次同步 / 新歌曲时从旧缓存补一份；
+            // 已同步过的歌曲资料目录封面被外部删除时，清掉旧 DB token / 缩略图 /
+            // 同步状态，交给运行时重新从音频内嵌或同目录封面提取并写回（若源文件有封面）。
             if state.entries.contains_key(song_path) {
+                if cover
+                    .as_deref()
+                    .is_some_and(|token| !token.trim().is_empty())
+                {
+                    // 保留 state 直到 DB 真的清空成功：若本轮写库失败，下次同步仍会重试；
+                    // 等 DB token 变为 NULL 后，下一次同步进入 else 分支再移除 state。
+                    outcome.cleared_paths.push(song_path.clone());
+                    outcome.changed_paths.push(song_path.clone());
+                    outcome.cleared += 1;
+                } else {
+                    state.entries.remove(song_path);
+                    state_dirty = true;
+                }
                 continue;
             }
             let exported = cover
@@ -718,6 +736,18 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
             Err(e) => warn!("Failed to persist imported durable cover tokens: {}", e),
         }
     }
+    if !cover_outcome.cleared_paths.is_empty() {
+        match db
+            .clear_song_covers_batch(&cover_outcome.cleared_paths)
+            .await
+        {
+            Ok(()) => {}
+            Err(e) => warn!(
+                "Failed to clear cover tokens for externally deleted durable covers: {}",
+                e
+            ),
+        }
+    }
     if !cover_outcome.changed_paths.is_empty() {
         let changed_paths = cover_outcome.changed_paths.clone();
         if let Err(e) = tokio::task::spawn_blocking(move || {
@@ -733,18 +763,21 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
         lyrics_copied,
         covers_exported: cover_outcome.exported,
         covers_imported: cover_outcome.imported,
+        covers_cleared: cover_outcome.cleared,
         avatars_synced,
     };
     if summary.lyrics_copied > 0
         || summary.covers_exported > 0
         || summary.covers_imported > 0
+        || summary.covers_cleared > 0
         || summary.avatars_synced > 0
     {
         info!(
-            "Library data synced: lyrics copied={}, covers exported={}, covers imported={}, avatars synced={}",
+            "Library data synced: lyrics copied={}, covers exported={}, covers imported={}, covers cleared={}, avatars synced={}",
             summary.lyrics_copied,
             summary.covers_exported,
             summary.covers_imported,
+            summary.covers_cleared,
             summary.avatars_synced
         );
     }
@@ -984,7 +1017,8 @@ mod tests {
         );
         assert_eq!(fs::read(&durable).unwrap(), cover_b);
 
-        // 3. 外部删除资料目录封面后，不再从应用缓存自动复活
+        // 3. 外部删除资料目录封面 → 清理旧 DB token / 缩略图标记（由调用方清库），
+        //    不自动从旧缓存复活，交给运行时重新从音频/目录提取
         fs::remove_file(&durable).unwrap();
         let third = sync_album_covers(
             root,
@@ -992,8 +1026,20 @@ mod tests {
             &cache_dir,
         );
         assert_eq!(third.exported, 0);
+        assert_eq!(third.cleared, 1);
+        assert_eq!(third.cleared_paths, vec![song_str.clone()]);
+        assert_eq!(third.changed_paths, vec![song_str.clone()]);
         assert!(third.updated_tokens.is_empty());
         assert!(!durable.exists());
+
+        // 模拟 DB token 已清空后的下一轮同步：状态条目被移除，仍不会从旧缓存导出
+        let fourth = sync_album_covers(root, &[(song_str.clone(), None)], &cache_dir);
+        assert_eq!(fourth.exported, 0);
+        assert_eq!(fourth.cleared, 0);
+        assert!(fourth.cleared_paths.is_empty());
+        assert!(!durable.exists());
+        let state = load_cover_sync_state(&cover_sync_state_path(root));
+        assert!(!state.entries.contains_key(&song_str));
     }
 
     #[test]
