@@ -22,12 +22,17 @@
   background: currentColor;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--md-dur-short) linear;
+  transform: scale(var(--state-bg-scale, 1));
+  transform-origin: center;
+  transition:
+    opacity var(--md-dur-short) linear,
+    transform 240ms var(--md-ease-emphasized);
   z-index: -1;
 }
 
 .m3-state:hover::before {
   opacity: var(--state-hover);
+  transform: scale(var(--state-bg-hover-scale, 1));
 }
 
 .m3-state:focus-visible::before {
@@ -36,6 +41,29 @@
 
 .m3-state:active::before {
   opacity: var(--state-press);
+  transform: scale(var(--state-bg-press-scale, 1));
+}
+
+/* 普通圆形 / 胶囊按钮的状态层统一按底栏上一首 / 下一首的节奏缩放（0.9 → 1.16 → 1.06）。
+   图标与文字保持不动，已带独立图标放大或独立背景层的控件保持原样；列表行 / 卡片 / 菜单项
+   不参与放大，避免整行背景外溢。 */
+button.m3-state {
+  --state-bg-scale: 0.9;
+  --state-bg-hover-scale: 1.16;
+  --state-bg-press-scale: 1.06;
+}
+
+button.m3-state:is(
+    .hover-pill,
+    .play-all-pill,
+    .sidebar-nav-item,
+    .group\/logo,
+    .group\/btn,
+    [class~='w-full']
+  ) {
+  --state-bg-scale: 1;
+  --state-bg-hover-scale: 1;
+  --state-bg-press-scale: 1;
 }
 
 .m3-state:disabled {

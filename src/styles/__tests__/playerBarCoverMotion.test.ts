@@ -34,7 +34,7 @@ describe('封面悬停缩放清晰度与稳定性', () => {
   it('底栏封面与歌词退出封面都接入了清晰缩放 hook，并位于固定尺寸容器内', async () => {
     const playerBar = await readFile('src/components/PlayerBar.tsx')
     expect(playerBar).toContain('useCrispHoverCover<HTMLButtonElement>')
-    expect(playerBar).toContain('hoverScale: 1.06, pressScale: 0.94')
+    expect(playerBar).toContain('hoverScale: 1.1, pressScale: 0.94')
     expect(playerBar).toContain('pb-btn pb-btn-cover crisp-cover-scale')
     expect(playerBar).not.toContain('pb-btn pb-btn-cover dock-hover-scale')
     expect(playerBar).toContain('pb-cover-frame flex h-12 w-12')

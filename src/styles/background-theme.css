@@ -89,15 +89,15 @@
 }
 
 /* 「正在播放」定位按钮：平面主题保持底栏同源表面色；渐变 / 模糊 / 玻璃主题下改用主题表面 + 玻璃 */
-.now-playing-button {
+.now-playing-button-bg {
   background-color: var(--surface-2);
 }
-.main-bg-theme-shell .now-playing-button {
+.main-bg-theme-shell .now-playing-button-bg {
   -webkit-backdrop-filter: blur(18px) saturate(130%);
   backdrop-filter: blur(18px) saturate(130%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
-.main-bg-glass-shell .now-playing-button {
+.main-bg-glass-shell .now-playing-button-bg {
   -webkit-backdrop-filter: blur(20px) saturate(136%) brightness(0.98);
   backdrop-filter: blur(20px) saturate(136%) brightness(0.98);
   background-image:
@@ -427,7 +427,7 @@ html[data-window-inactive='true'] [data-sidebar-lower-surface],
 html[data-window-inactive='true'] [data-player-bar],
 html[data-window-inactive='true'] .setting-card,
 html[data-window-inactive='true'] .view-search-surface,
-html[data-window-inactive='true'] .now-playing-button,
+html[data-window-inactive='true'] .now-playing-button-bg,
 html[data-window-inactive='true'] .theme-overlay,
 html[data-window-inactive='true'] [class*='lyrics-'],
 html[data-window-inactive='true'] [class*='lg-'] {
@@ -777,7 +777,7 @@ html.platform-windows .main-bg-glass-shell[data-main-background-kind] .view-sear
     inset 0 1px 0 rgba(255, 255, 255, 0.36);
 }
 
-html.platform-windows .main-bg-glass-shell[data-main-background-kind] .now-playing-button {
+html.platform-windows .main-bg-glass-shell[data-main-background-kind] .now-playing-button-bg {
   background-color: color-mix(in srgb, var(--theme-surface-2, #17171b) 44%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(188%) contrast(1.04) brightness(1.03);
   backdrop-filter: blur(18px) saturate(188%) contrast(1.04) brightness(1.03);

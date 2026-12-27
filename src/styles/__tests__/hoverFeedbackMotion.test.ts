@@ -1,0 +1,105 @@
+import { describe, it, expect } from 'vitest'
+
+async function readFile(relativePath: string): Promise<string> {
+  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做静态契约断言
+  const fs = await import(/* @vite-ignore */ 'node:fs')
+  const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
+  return fs.readFileSync(`${cwd}/${relativePath}`, 'utf8') as string
+}
+
+describe('通用按钮悬停背景缩放反馈', () => {
+  it('普通 m3-state 按钮统一按底栏上一首 / 下一首的节奏缩放状态层，并排除整行控件与自定义控件', async () => {
+    const css = await readFile('src/styles/base/m3.css')
+    const start = css.indexOf('.m3-state::before {')
+    const end = css.indexOf('.m3-state:disabled {', start)
+    expect(start).toBeGreaterThanOrEqual(0)
+    expect(end).toBeGreaterThan(start)
+    const block = css.slice(start, end)
+
+    expect(block).toContain('transform: scale(var(--state-bg-scale, 1));')
+    expect(block).toContain('transform 240ms var(--md-ease-emphasized)')
+    expect(block).toContain('transform: scale(var(--state-bg-hover-scale, 1));')
+    expect(block).toContain('transform: scale(var(--state-bg-press-scale, 1));')
+
+    const varsStart = css.indexOf('button.m3-state {')
+    expect(varsStart).toBeGreaterThanOrEqual(0)
+    const vars = css.slice(varsStart, css.indexOf('}', css.indexOf('button.m3-state:is(')) + 1)
+    expect(vars).toContain('--state-bg-scale: 0.9;')
+    expect(vars).toContain('--state-bg-hover-scale: 1.16;')
+    expect(vars).toContain('--state-bg-press-scale: 1.06;')
+    expect(vars).toContain('.hover-pill')
+    expect(vars).toContain('.play-all-pill')
+    expect(vars).toContain('.sidebar-nav-item')
+    expect(vars).toContain('.group\\/logo')
+    expect(vars).toContain('.group\\/btn')
+    expect(vars).toContain("[class~='w-full']")
+  })
+
+  it('带常驻底色 / 外边框的胶囊按钮由独立背景层按播放全部节奏缩放，文字与图标保持固定', async () => {
+    const utilities = await readFile('src/styles/base/utilities.css')
+    const start = utilities.indexOf('.hover-pill {')
+    const end = utilities.indexOf('.pb-btn {', start)
+    expect(start).toBeGreaterThanOrEqual(0)
+    expect(end).toBeGreaterThan(start)
+    const block = utilities.slice(start, end)
+
+    expect(block).toContain('--hover-pill-scale: 1.045;')
+    expect(block).toContain('--hover-pill-press-scale: 0.96;')
+    expect(block).toContain('transform 280ms var(--md-ease-gravity-snap)')
+    expect(block).toContain('.hover-pill.m3-state::before')
+    expect(block).toContain('content: none;')
+    expect(block).toContain('transform: scale(var(--hover-pill-scale));')
+    expect(block).toContain('transform: scale(var(--hover-pill-press-scale));')
+    expect(block).toContain('.now-playing-button-bg')
+    expect(block).toContain('border: 1px solid var(--hairline);')
+    expect(block).toContain('border-color: rgba(255, 255, 255, 0.2);')
+
+    const prefersReduced = utilities.slice(
+      utilities.indexOf('@media (prefers-reduced-motion: reduce)')
+    )
+    expect(prefersReduced).toContain('button.m3-state {')
+    expect(prefersReduced).toContain('--state-bg-hover-scale: 1;')
+    expect(prefersReduced).toContain('.hover-pill:hover .hover-pill-bg')
+    const lowPerf = utilities.slice(utilities.indexOf('html.low-performance button.m3-state'))
+    expect(lowPerf).toContain('--state-bg-hover-scale: 1;')
+    expect(lowPerf).toContain('.m3-state::before')
+    expect(lowPerf).toContain('.hover-pill:hover .hover-pill-bg')
+
+    const nowPlaying = await readFile('src/components/NowPlayingButton.tsx')
+    expect(nowPlaying).toContain('now-playing-button hover-pill m3-state')
+    expect(nowPlaying).toContain('relative z-10 whitespace-nowrap')
+    expect(nowPlaying).toContain('hover-pill-bg now-playing-button-bg')
+    const surfaceStart = nowPlaying.indexOf('hover-pill-bg now-playing-button-bg')
+    expect(nowPlaying.slice(surfaceStart)).toContain(
+      'style={useFlatSurface ? { backgroundColor: playerBarSurface } : undefined}'
+    )
+
+    const playlist = await readFile('src/components/playlist/PlaylistDetail.tsx')
+    expect(playlist).toContain('hover-pill m3-state inline-flex items-center gap-2 h-11')
+    expect(playlist).toContain(
+      '<span aria-hidden="true" className="hover-pill-bg bg-white/[0.06]" />'
+    )
+    expect(playlist).toContain('<ListPlus size={16} className="relative z-10" />')
+    expect(playlist).toContain('<span className="relative z-10">添加歌曲</span>')
+  })
+
+  it('正在播放背景层接管主题表面、毛玻璃、低性能与效果诊断规则', async () => {
+    const backgroundTheme = await readFile('src/styles/background-theme.css')
+    expect(backgroundTheme).toContain('.now-playing-button-bg {')
+    expect(backgroundTheme).toContain('.main-bg-theme-shell .now-playing-button-bg {')
+    expect(backgroundTheme).toContain('.main-bg-glass-shell .now-playing-button-bg {')
+    expect(backgroundTheme).toContain(
+      '.main-bg-glass-shell[data-main-background-kind] .now-playing-button-bg {'
+    )
+    expect(backgroundTheme).not.toMatch(/\.now-playing-button\s*\{/)
+
+    const performance = await readFile('src/styles/performance.css')
+    expect(performance).toContain('html.low-performance .now-playing-button-bg,')
+
+    const diagnostics = await readFile('src/styles/effect-diagnostics.css')
+    expect(diagnostics).toContain('.now-playing-button-bg,')
+    expect(diagnostics).toContain('.hover-pill-bg::after')
+    expect(diagnostics).toContain('.hover-pill:hover .hover-pill-bg')
+    expect(diagnostics).toContain('.m3-state:hover::before')
+  })
+})

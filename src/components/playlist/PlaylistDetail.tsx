@@ -372,10 +372,11 @@ function PlaylistDetail({
               onClick={(e) =>
                 openAddSongs(playlist.id, playlist.name, anchorFromElement(e.currentTarget))
               }
-              className="m3-state inline-flex items-center gap-2 h-11 px-5 rounded-full text-[13px] font-medium bg-white/[0.06] text-zinc-200 hover:text-white"
+              className="hover-pill m3-state inline-flex items-center gap-2 h-11 px-5 rounded-full text-[13px] font-medium text-zinc-200 hover:text-white"
             >
-              <ListPlus size={16} />
-              添加歌曲
+              <span aria-hidden="true" className="hover-pill-bg bg-white/[0.06]" />
+              <ListPlus size={16} className="relative z-10" />
+              <span className="relative z-10">添加歌曲</span>
             </button>
             <div className="ml-1 flex items-center gap-1">
               <Tooltip label="重命名歌单" side="top" align="center">

@@ -85,6 +85,77 @@
 }
 
 /* ============================================================
+   带常驻底色 / 外边框的胶囊按钮（「正在播放」「添加歌曲」等）：
+   文字与图标保持固定，只让独立背景层按「播放全部」同源节奏缩放
+   （悬停 1.045 / 按压 0.96，280ms 重力回弹）。
+   ============================================================ */
+.hover-pill {
+  position: relative;
+  isolation: isolate;
+  --hover-pill-scale: 1.045;
+  --hover-pill-press-scale: 0.96;
+}
+
+.hover-pill.m3-state::before {
+  content: none;
+}
+
+.hover-pill-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  transform: scale(1);
+  transform-origin: center;
+  transition:
+    transform 280ms var(--md-ease-gravity-snap),
+    border-color 200ms ease,
+    box-shadow 280ms var(--md-ease-emphasized),
+    background-color 180ms ease;
+}
+
+.hover-pill-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--md-dur-short) linear;
+}
+
+.hover-pill:not(:disabled):hover .hover-pill-bg {
+  transform: scale(var(--hover-pill-scale));
+}
+
+.hover-pill:not(:disabled):hover .hover-pill-bg::after {
+  opacity: var(--state-hover);
+}
+
+.hover-pill:not(:disabled):focus-visible .hover-pill-bg::after {
+  opacity: var(--state-focus);
+}
+
+.hover-pill:not(:disabled):active .hover-pill-bg {
+  transform: scale(var(--hover-pill-press-scale));
+}
+
+.hover-pill:not(:disabled):active .hover-pill-bg::after {
+  opacity: var(--state-press);
+}
+
+/* 「正在播放」胶囊：底色 / 描边 / 玻璃全部由独立背景层承载，随整块胶囊一起缩放 */
+.now-playing-button-bg {
+  border: 1px solid var(--hairline);
+}
+
+.now-playing-button:not(:disabled):hover .now-playing-button-bg,
+.now-playing-button:not(:disabled):focus-visible .now-playing-button-bg {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+/* ============================================================
    底栏控制键（.pb-btn）：图标保持固定居中，悬停/按压只让圆形背景层缩放。
    按钮本体不再做 transform，避免鼠标靠近/移入时图标跟着像素抖动；
    灰色悬停圈（::before）从 0.9 放大到 1.16，按压时略收并加深。
@@ -474,6 +545,11 @@
 
 /* 播放类反馈的无障碍 / 低性能降级：保留点击功能，去掉缩放与扩散脉冲 */
 @media (prefers-reduced-motion: reduce) {
+  button.m3-state {
+    --state-bg-scale: 1;
+    --state-bg-hover-scale: 1;
+    --state-bg-press-scale: 1;
+  }
   .pb-btn,
   .play-all-pill,
   .play-all-pill-bg,
@@ -482,13 +558,18 @@
   .play-cover-orb {
     transition: none;
   }
+  .m3-state::before,
+  .hover-pill-bg,
+  .hover-pill-bg::after,
   .dock-hover-scale,
   .dock-hover-group-scale,
   .pb-song-info-bg {
     transition: none;
   }
   .pb-song-info:hover .pb-song-info-bg,
-  .pb-song-info:active .pb-song-info-bg {
+  .pb-song-info:active .pb-song-info-bg,
+  .hover-pill:hover .hover-pill-bg,
+  .hover-pill:active .hover-pill-bg {
     transform: none !important;
   }
   .dock-hover-scale:hover,
@@ -547,6 +628,13 @@
   }
 }
 
+html.low-performance button.m3-state {
+  --state-bg-scale: 1;
+  --state-bg-hover-scale: 1;
+  --state-bg-press-scale: 1;
+}
+
+html.low-performance .m3-state::before,
 html.low-performance .pb-btn::before,
 html.low-performance .pb-btn:hover::before,
 html.low-performance .pb-btn:active::before,
@@ -556,6 +644,8 @@ html.low-performance .play-all-pill:hover,
 html.low-performance .play-all-pill:active,
 html.low-performance .play-all-pill:hover .play-all-pill-bg,
 html.low-performance .play-all-pill:active .play-all-pill-bg,
+html.low-performance .hover-pill:hover .hover-pill-bg,
+html.low-performance .hover-pill:active .hover-pill-bg,
 html.low-performance .play-cover-trigger:hover,
 html.low-performance .play-cover-trigger:active,
 html.low-performance .play-cover-trigger:focus-visible,
@@ -565,9 +655,12 @@ html.low-performance .play-cover-trigger:active .play-cover-orb {
   transform: none !important;
 }
 
+html.low-performance .m3-state::before,
 html.low-performance .pb-song-info-bg,
 html.low-performance .play-all-pill-bg,
 html.low-performance .play-all-pill-bg::after,
+html.low-performance .hover-pill-bg,
+html.low-performance .hover-pill-bg::after,
 html.low-performance .dock-hover-scale,
 html.low-performance .dock-hover-group-scale {
   transition: none;

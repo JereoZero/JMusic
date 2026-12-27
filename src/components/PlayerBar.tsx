@@ -97,7 +97,7 @@ export default function PlayerBar({
   const { flashClass, flashStyle, trigger } = usePressFlash()
   // 封面外框用布局尺寸做清晰缩放，避免 Windows 下 scale 放大位图时模糊
   const { ref: coverScaleRef, handlers: coverScaleHandlers } =
-    useCrispHoverCover<HTMLButtonElement>({ hoverScale: 1.06, pressScale: 0.94 })
+    useCrispHoverCover<HTMLButtonElement>({ hoverScale: 1.1, pressScale: 0.94 })
 
   // H1 修复：稳定引用，避免破坏 QueuePanel memo
   const handleCloseQueue = useCallback(() => setQueuePanelOpen(false), [setQueuePanelOpen])

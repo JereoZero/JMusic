@@ -88,12 +88,10 @@ export default function NowPlayingButton({
         disabled={disabled}
         aria-label="正在播放"
         data-testid="now-playing-locate"
-        style={useFlatSurface ? { backgroundColor: playerBarSurface } : undefined}
         className={cn(
-          'now-playing-button m3-state gravity-press-soft inline-flex items-center justify-center gap-1.5 rounded-full',
-          'border border-[color:var(--hairline)] text-zinc-300',
-          'hover:text-white hover:border-white/20 transition-[color,border-color] duration-200',
-          'disabled:opacity-40 disabled:cursor-default disabled:hover:text-zinc-300 disabled:hover:border-[color:var(--hairline)]',
+          'now-playing-button hover-pill m3-state gravity-press-soft inline-flex items-center justify-center gap-1.5 rounded-full',
+          'text-zinc-300 hover:text-white transition-colors duration-200',
+          'disabled:opacity-40 disabled:cursor-default disabled:hover:text-zinc-300',
           compact ? 'w-9 h-9' : 'h-10 px-3.5 text-[12px] font-medium',
           className
         )}
@@ -101,7 +99,7 @@ export default function NowPlayingButton({
         <span
           aria-hidden="true"
           data-now-playing-icon="true"
-          className="inline-flex h-[15px] w-[15px] flex-shrink-0 items-center justify-center"
+          className="relative z-10 inline-flex h-[15px] w-[15px] flex-shrink-0 items-center justify-center"
         >
           {isPlaying && !disabled ? (
             <span className="flex h-3 items-end gap-[2px]">
@@ -117,7 +115,12 @@ export default function NowPlayingButton({
             <LocateFixed size={15} />
           )}
         </span>
-        {!compact && <span className="whitespace-nowrap">正在播放</span>}
+        {!compact && <span className="relative z-10 whitespace-nowrap">正在播放</span>}
+        <span
+          aria-hidden="true"
+          className="hover-pill-bg now-playing-button-bg"
+          style={useFlatSurface ? { backgroundColor: playerBarSurface } : undefined}
+        />
       </button>
     </Tooltip>
   )

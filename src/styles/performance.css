@@ -14,7 +14,7 @@ html.low-performance .main-bg-theme-shell [data-sidebar-lower-surface],
 html.low-performance .main-bg-glass-shell [data-sidebar-lower-surface],
 html.low-performance .main-bg-theme-shell .setting-card,
 html.low-performance .main-bg-glass-shell .setting-card,
-html.low-performance .now-playing-button,
+html.low-performance .now-playing-button-bg,
 html.low-performance .theme-overlay {
   -webkit-backdrop-filter: blur(10px) saturate(125%) !important;
   backdrop-filter: blur(10px) saturate(125%) !important;

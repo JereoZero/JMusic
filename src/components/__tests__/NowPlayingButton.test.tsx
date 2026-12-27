@@ -120,8 +120,11 @@ describe('NowPlayingButton', () => {
       usePlayerStore.setState({ currentSong: SONG, isPlaying: true })
       render(<NowPlayingButton onClick={vi.fn()} />)
       const btn = screen.getByRole('button', { name: '正在播放' })
+      const bg = btn.querySelector('.now-playing-button-bg') as HTMLElement | null
       expect(btn.className).toContain('now-playing-button')
-      expect(btn.style.backgroundColor).toMatch(/rgb\(26, 43, 60\)|#1a2b3c/i)
+      expect(btn.className).toContain('hover-pill')
+      expect(bg?.className).toContain('hover-pill-bg')
+      expect(bg?.style.backgroundColor).toMatch(/rgb\(26, 43, 60\)|#1a2b3c/i)
     } finally {
       act(() => {
         useBackgroundStore.setState({ mode: prevMode, glass: prevGlass })
@@ -142,13 +145,16 @@ describe('NowPlayingButton', () => {
       usePlayerStore.setState({ currentSong: SONG, isPlaying: true })
       render(<NowPlayingButton onClick={vi.fn()} />)
       const btn = screen.getByRole('button', { name: '正在播放' })
+      const bg = btn.querySelector('.now-playing-button-bg') as HTMLElement | null
       expect(btn.className).toContain('now-playing-button')
       expect(btn.style.backgroundColor).toBe('')
+      expect(bg?.style.backgroundColor).toBe('')
 
       act(() => {
         useBackgroundStore.setState({ mode: 'plane-1', glass: true })
       })
       expect(btn.style.backgroundColor).toBe('')
+      expect(bg?.style.backgroundColor).toBe('')
     } finally {
       act(() => {
         useBackgroundStore.setState({ mode: prevMode, glass: prevGlass })
