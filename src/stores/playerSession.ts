@@ -859,6 +859,13 @@ export function initEventListeners(): void {
   eventUnlistenPromises.push(unsubError)
 
   // Gapless：后端把预解码的下一首无缝接上（不会发 track_finished）
+  // Gapless 后端调度/起播失败：预解码已被消费，重置 key 让进度兜底重新 prepare（C-18）
+  const unsubGaplessFailed = listen<{ path?: string }>('gapless_schedule_failed', (event) => {
+    log('Gapless 预排失败', event.payload?.path ?? '')
+    resetGaplessPrepare()
+  })
+  eventUnlistenPromises.push(unsubGaplessFailed)
+
   const unsubGapless = listen<{ path: string; duration: number }>('gapless_advanced', (event) => {
     const { path, duration } = event.payload
     const queueStore = usePlayQueueStore.getState()

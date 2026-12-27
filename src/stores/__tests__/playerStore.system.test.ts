@@ -176,6 +176,40 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     expect(usePlayerStore.getState().currentSong?.path).toBe(b.path)
   })
 
+  it('gapless_schedule_failed 重置预解码 key，临近结尾可由进度事件重新 prepare', async () => {
+    const a = createSong()
+    const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3' })
+    usePlayQueueStore.setState({
+      queue: [a, b],
+      originalQueue: [a, b],
+      currentIndex: 0,
+      queueSource: 'local',
+      lastSongPath: a.path,
+    })
+    mockApi.getPlaybackSettings.mockResolvedValue({
+      gapless: true,
+      replay_gain_mode: 'off',
+      output_device: null,
+    })
+    await usePlayerStore.getState().playSong(a)
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+    expect(mockApi.prepareNextSong).toHaveBeenCalledWith(b.path, expect.any(Number))
+
+    // 同一 key 下重复进度事件不会重新请求
+    mockApi.prepareNextSong.mockClear()
+    handlers.get('playback_progress')?.({ payload: { position: 119.5, duration: 120 } })
+    await flush()
+    expect(mockApi.prepareNextSong).not.toHaveBeenCalled()
+
+    // 后端调度失败后 key 被重置，下一次临近结尾的进度事件会重新请求预解码
+    handlers.get('gapless_schedule_failed')?.({ payload: { path: b.path } })
+    await flush()
+    handlers.get('playback_progress')?.({ payload: { position: 119.6, duration: 120 } })
+    await flush()
+    expect(mockApi.prepareNextSong).toHaveBeenCalledWith(b.path, expect.any(Number))
+  })
+
   it('gapless_advanced 无缝切换当前曲目，播放次数由后端 play_counted 事件更新', async () => {
     const a = createSong()
     const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3', duration: 200 })

@@ -373,44 +373,60 @@ impl AudioPlayer {
                                 if remaining <= GAPLESS_SCHEDULE_LEAD_SECS {
                                     let mut g = gapless.lock().await;
                                     if g.scheduled.is_none() && g.prepared.is_some() {
-                                        let prepared = g.prepared.take().expect("checked is_some");
-                                        let delay = Duration::from_secs_f64(remaining.max(0.0));
-                                        let sound =
-                                            prepared.sound.start_time(StartTime::Delayed(delay));
                                         let volume = state.read().await.volume;
                                         let mut mgr_guard = manager.lock().await;
-                                        if let Some(mgr) = mgr_guard.as_mut() {
-                                            match mgr.play(sound) {
-                                                Ok(mut next_handle) => {
-                                                    next_handle.set_volume(
-                                                        effective_decibels(
-                                                            volume,
-                                                            prepared.gain_db,
-                                                        ),
-                                                        Tween::default(),
-                                                    );
-                                                    g.scheduled = Some(ScheduledNext {
-                                                        source_path: prepared.source_path,
-                                                        playback_path: prepared.playback_path,
-                                                        handle: next_handle,
-                                                        duration: prepared.duration,
-                                                        gain_db: prepared.gain_db,
-                                                    });
-                                                    debug!(
-                                                        "Gapless next track scheduled (delay {:.3}s)",
-                                                        delay.as_secs_f64()
-                                                    );
-                                                }
-                                                Err(e) => {
-                                                    warn!(
-                                                        "Failed to schedule gapless next track: {e}"
-                                                    );
+                                        match mgr_guard.as_mut() {
+                                            Some(mgr) => {
+                                                let prepared =
+                                                    g.prepared.take().expect("checked is_some");
+                                                let failed_path = prepared.source_path.clone();
+                                                let delay =
+                                                    Duration::from_secs_f64(remaining.max(0.0));
+                                                let sound = prepared
+                                                    .sound
+                                                    .start_time(StartTime::Delayed(delay));
+                                                match mgr.play(sound) {
+                                                    Ok(mut next_handle) => {
+                                                        next_handle.set_volume(
+                                                            effective_decibels(
+                                                                volume,
+                                                                prepared.gain_db,
+                                                            ),
+                                                            Tween::default(),
+                                                        );
+                                                        g.scheduled = Some(ScheduledNext {
+                                                            source_path: prepared.source_path,
+                                                            playback_path: prepared.playback_path,
+                                                            handle: next_handle,
+                                                            duration: prepared.duration,
+                                                            gain_db: prepared.gain_db,
+                                                        });
+                                                        debug!(
+                                                            "Gapless next track scheduled (delay {:.3}s)",
+                                                            delay.as_secs_f64()
+                                                        );
+                                                    }
+                                                    Err(e) => {
+                                                        warn!(
+                                                            "Failed to schedule gapless next track: {e}"
+                                                        );
+                                                        // 预解码已被 mgr.play 消费，通知前端重置
+                                                        // gaplessPreparedKey，让临近结尾的进度事件可重新 prepare（C-18）。
+                                                        let _ = app_handle.emit(
+                                                            "gapless_schedule_failed",
+                                                            serde_json::json!({
+                                                                "path": failed_path
+                                                            }),
+                                                        );
+                                                    }
                                                 }
                                             }
-                                        } else {
-                                            warn!(
-                                                "Gapless scheduling skipped: no audio output manager"
-                                            );
+                                            None => {
+                                                // 没有可用输出后端时不 take prepared，保留到后续 tick 重试（C-18）。
+                                                warn!(
+                                                    "Gapless scheduling skipped: no audio output manager"
+                                                );
+                                            }
                                         }
                                     }
                                 }
@@ -1214,11 +1230,16 @@ impl AudioPlayer {
                 return Ok(());
             };
             let mut manager_guard = self.manager.lock().await;
-            let Some(manager) = manager_guard.as_mut() else {
-                return Err("音频输出设备不可用".to_string());
+            let play_result = match manager_guard.as_mut() {
+                Some(manager) => {
+                    let sound = sound.start_position(position.max(0.0));
+                    manager
+                        .play(sound)
+                        .map_err(|e| format!("恢复播放失败: {e}"))
+                }
+                None => Err("音频输出设备不可用".to_string()),
             };
-            let sound = sound.start_position(position.max(0.0));
-            return match manager.play(sound) {
+            return match play_result {
                 Ok(mut new_handle) => {
                     new_handle.set_volume(effective_decibels(volume, gain_db), Tween::default());
                     if prev_state == PlaybackState::Paused {
@@ -1239,7 +1260,10 @@ impl AudioPlayer {
                     );
                     Ok(())
                 }
-                Err(e) => {
+                Err(message) => {
+                    // C-18：与 play() 失败路径一致，丢弃失败的新后端，避免下次播放继续复用
+                    // 坏 manager；同时回滚 state/handle，防止残留幽灵播放态。
+                    *manager_guard = None;
                     drop(manager_guard);
                     self.settlement.settle_active(position, false);
                     {
@@ -1250,7 +1274,6 @@ impl AudioPlayer {
                         st.current_path = None;
                     }
                     self.progress_wake.notify_one();
-                    let message = format!("恢复播放失败: {e}");
                     let _ = self
                         .app_handle
                         .emit("playback_error", serde_json::json!({ "error": message }));
