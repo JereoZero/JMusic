@@ -291,14 +291,14 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     mockApi.prepareNextSong.mockClear()
 
     handlers.get('automix_advanced')?.({
-      payload: { path: b.path, duration: 199.5, mode: 'smooth' },
+      payload: { path: b.path, duration: 199.5, position: 0.42, mode: 'beat' },
     })
     await flush()
 
     const state = usePlayerStore.getState()
     expect(state.currentSong?.path).toBe(b.path)
     expect(state.isPlaying).toBe(true)
-    expect(state.currentTime).toBe(0)
+    expect(state.currentTime).toBe(0.42)
     expect(state.duration).toBe(199.5)
     expect(usePlayQueueStore.getState().currentIndex).toBe(1)
   })

@@ -5,8 +5,9 @@
 //! 2. 控制器按当前档位启动下一首、把上一首移入 outgoing 并在后台按曲线混合音量；
 //! 3. 过渡完成后只保留新曲目，取消/暂停/切歌/seek 通过递增令牌代数使控制器退出。
 //!
-//! 第一版先实现「柔滑渐变」等功率交叉淡化；其余两档在后续提交中接入。
+//! 当前已接入「柔滑渐变」与「节拍融合」两档；滤波冲切在后续提交中接入。
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,6 +20,7 @@ use tracing::{info, warn};
 
 use crate::audio_decoder::AudioDecoderError;
 
+use super::automix_analysis::{analyze_file, match_tempo_rate, TrackAnalysis};
 use super::gapless::{GaplessState, PreparedNext};
 use super::settlement::PlaySettlement;
 use super::state::{effective_decibels, PlaybackState, PlayerState};
@@ -75,6 +77,12 @@ pub const SMOOTH_OVERLAP_SECS: f64 = 8.0;
 /// 进度循环提前启动控制器的余量（秒）。
 const ARM_LEAD_MARGIN_SECS: f64 = 0.35;
 const TICK: Duration = Duration::from_millis(25);
+/// 节拍融合：剩余不足 4 秒时不再等待下一个拍点，避免过渡过短。
+const MIN_BEAT_OVERLAP_SECS: f64 = 4.0;
+/// 节拍融合：过渡结束后恢复原速的渐变时长（毫秒）。
+const RATE_RESTORE_MS: u64 = 600;
+/// 分析缓存上限，超出时整体清空（旧曲目分析可重新计算）。
+const ANALYSIS_CACHE_CAP: usize = 24;
 
 /// 等功率交叉淡化曲线：A 出、B 入，满足 gain_a² + gain_b² = 1。
 pub(crate) fn equal_power_gains(progress: f64) -> (f32, f32) {
@@ -110,6 +118,7 @@ pub struct AutoMixShared {
     /// 当前主句柄的淡入增益系数（0..=1），供 set_volume 计算实际 dB。
     current_fade_bits: AtomicU32,
     runtime: Mutex<AutoMixRuntime>,
+    analysis_cache: Mutex<HashMap<String, Arc<TrackAnalysis>>>,
 }
 
 /// 启动控制器所需的外部句柄（由进度循环提供，全部为 Arc 克隆）。
@@ -136,6 +145,7 @@ impl AutoMixShared {
                 outgoing: None,
                 failed_source_path: None,
             }),
+            analysis_cache: Mutex::new(HashMap::new()),
         })
     }
 
@@ -219,14 +229,50 @@ impl AutoMixShared {
     }
 
     async fn mark_failed(&self, generation: u64, source_path: Option<String>) {
-        if self.generation.load(Ordering::Acquire) == generation {
-            self.status.store(0, Ordering::Release);
-            self.set_current_fade(1.0);
+        if self.generation.load(Ordering::Acquire) != generation {
+            return;
         }
+        self.status.store(0, Ordering::Release);
+        self.set_current_fade(1.0);
         if let Some(path) = source_path {
             let mut rt = self.runtime.lock().await;
             rt.failed_source_path = Some(path);
         }
+    }
+
+    /// 读取缓存的分析结果；未命中时在阻塞线程池解码分析并写入缓存。
+    async fn ensure_analysis(&self, path: &str) -> Option<Arc<TrackAnalysis>> {
+        if path.is_empty() {
+            return None;
+        }
+        {
+            let cache = self.analysis_cache.lock().await;
+            if let Some(found) = cache.get(path) {
+                return Some(found.clone());
+            }
+        }
+        let path_owned = path.to_string();
+        let result = tokio::task::spawn_blocking(move || analyze_file(&path_owned)).await;
+        let analysis = match result {
+            Ok(Ok(analysis)) => analysis,
+            Ok(Err(err)) => {
+                warn!("AutoMix 音频分析失败（{path}）：{err}");
+                return None;
+            }
+            Err(err) => {
+                warn!("AutoMix 音频分析任务异常（{path}）：{err}");
+                return None;
+            }
+        };
+        let arc = Arc::new(analysis);
+        {
+            let mut cache = self.analysis_cache.lock().await;
+            if cache.len() >= ANALYSIS_CACHE_CAP {
+                cache.clear();
+            }
+            cache.insert(path.to_string(), arc.clone());
+        }
+        Some(arc)
     }
 
     async fn clear_failed_if_preparing(&self, source_path: &str) {
@@ -235,6 +281,24 @@ impl AutoMixShared {
             rt.failed_source_path = None;
         }
     }
+}
+
+/// 在后台预分析需要节拍/起音信息的曲目，不阻塞预解码与播放控制。
+pub fn prefetch_analysis(automix: Arc<AutoMixShared>, paths: Vec<String>) {
+    tauri::async_runtime::spawn(async move {
+        for path in paths {
+            if path.is_empty() {
+                continue;
+            }
+            let cached = {
+                let cache = automix.analysis_cache.lock().await;
+                cache.contains_key(&path)
+            };
+            if !cached {
+                let _ = automix.ensure_analysis(&path).await;
+            }
+        }
+    });
 }
 
 /// 判断是否应启动 AutoMix 控制器（进度循环每 200ms 调用）。
@@ -282,19 +346,108 @@ pub fn owns_transition(automix: &AutoMixShared, prepared_source_path: Option<&st
     true
 }
 
+#[derive(Debug, Clone, Copy)]
+struct TransitionPlan {
+    mode: AutoMixMode,
+    /// 目标重叠时长上限（秒），实际按当前剩余时长收紧。
+    overlap_target: f64,
+    /// 下一首过渡期间的播放倍率（柔滑渐变为 1.0）。
+    rate_b: f64,
+    /// 下一首起播前 seek 到的位置（秒，0 表示从曲目开头播放）。
+    start_offset_b: f64,
+}
+
+impl TransitionPlan {
+    fn smooth() -> Self {
+        Self {
+            mode: AutoMixMode::Smooth,
+            overlap_target: SMOOTH_OVERLAP_SECS,
+            rate_b: 1.0,
+            start_offset_b: 0.0,
+        }
+    }
+
+    fn restores_rate(&self) -> bool {
+        (self.rate_b - 1.0).abs() > 1e-4
+    }
+}
+
 async fn run_controller(
     ctx: AutoMixControllerContext,
     generation: u64,
     mode: AutoMixMode,
     source_path: String,
 ) {
-    // 等待过渡起点（进度循环提前约 0.35s 触发，此时剩余略大于目标重叠）。
+    let (current_playback_path, next_playback_path) = {
+        let g = ctx.gapless.lock().await;
+        (
+            g.current_playback_path.clone(),
+            g.prepared.as_ref().map(|p| p.playback_path.clone()),
+        )
+    };
+
+    let mut plan = TransitionPlan::smooth();
+    let mut wait_beat: Option<Arc<TrackAnalysis>> = None;
+
+    if matches!(mode, AutoMixMode::Beat | AutoMixMode::Filter) {
+        let next_analysis = match next_playback_path.as_deref() {
+            Some(path) => ctx.automix.ensure_analysis(path).await,
+            None => None,
+        };
+        let current_analysis = match current_playback_path.as_deref() {
+            Some(path) => ctx.automix.ensure_analysis(path).await,
+            None => None,
+        };
+        if ctx.automix.generation() != generation {
+            return;
+        }
+        if ctx.automix.mode() != mode {
+            ctx.automix.mark_failed(generation, None).await;
+            return;
+        }
+        if mode == AutoMixMode::Beat {
+            match (current_analysis, next_analysis) {
+                (Some(a), Some(b)) if a.is_reliable() && b.is_reliable() => {
+                    if let Some(rate) = match_tempo_rate(a.bpm, b.bpm) {
+                        let start_offset = b.beat_entry_offset();
+                        plan = TransitionPlan {
+                            mode,
+                            overlap_target: SMOOTH_OVERLAP_SECS,
+                            rate_b: rate,
+                            start_offset_b: start_offset,
+                        };
+                        wait_beat = Some(a.clone());
+                        info!(
+                            "AutoMix beat plan: A {:.1} BPM, B {:.1} BPM, rate {:.3}, B entry {:.2}s",
+                            a.bpm, b.bpm, rate, start_offset
+                        );
+                    } else {
+                        info!(
+                            "AutoMix beat fallback to smooth: tempo mismatch A {:.1} BPM, B {:.1} BPM",
+                            a.bpm, b.bpm
+                        );
+                    }
+                }
+                _ => {
+                    info!("AutoMix beat fallback to smooth: analysis unavailable or low confidence");
+                }
+            }
+        }
+    }
+
+    // 等待过渡起点：柔滑渐变按剩余时长触发；节拍融合等到触发后的第一个 A 拍点。
+    let mut beat_target: Option<f64> = None;
     loop {
-        if ctx.automix.generation() != generation || ctx.automix.mode() != mode {
+        if ctx.automix.generation() != generation {
+            return;
+        }
+        if ctx.automix.mode() != mode {
+            ctx.automix.mark_failed(generation, None).await;
             return;
         }
         let app_state = ctx.state.read().await.state;
         if app_state == PlaybackState::Stopped {
+            ctx.automix.mark_failed(generation, Some(source_path)).await;
             return;
         }
         if app_state == PlaybackState::Paused {
@@ -307,23 +460,39 @@ async fn run_controller(
         };
         let duration = ctx.state.read().await.duration;
         let remaining = duration.map(|d| d - position).unwrap_or(0.0);
-        if remaining <= SMOOTH_OVERLAP_SECS {
+
+        if let Some(a) = wait_beat.as_ref() {
+            if beat_target.is_none() && remaining <= plan.overlap_target + 0.01 {
+                let delay = a.time_to_next_beat(position);
+                if delay > 0.03 && remaining - delay >= MIN_BEAT_OVERLAP_SECS {
+                    beat_target = Some(position + delay);
+                } else {
+                    break;
+                }
+            }
+            if let Some(target) = beat_target {
+                if position >= target - 0.015 {
+                    break;
+                }
+            }
+        } else if remaining <= plan.overlap_target {
             break;
         }
         tokio::time::sleep(TICK).await;
     }
 
-    if let Err(err) = start_smooth_transition(&ctx, generation, &source_path).await {
+    if let Err(err) = start_transition(&ctx, generation, &source_path, plan).await {
         warn!("AutoMix 启动失败（{err}）；交回普通播放兜底");
         ctx.automix.mark_failed(generation, Some(source_path)).await;
     }
 }
 
-/// 启动柔滑渐变：把下一首以静音起播并提升为当前句柄，旧曲移入 outgoing 后在后台淡化。
-async fn start_smooth_transition(
+/// 启动一次双 deck 过渡：把下一首以静音起播并提升为当前句柄，旧曲移入 outgoing 后按等功率曲线淡化。
+async fn start_transition(
     ctx: &AutoMixControllerContext,
     generation: u64,
     source_path: &str,
+    plan: TransitionPlan,
 ) -> Result<(), String> {
     let _play_guard = ctx.play_lock.lock().await;
     if ctx.automix.generation() != generation {
@@ -334,17 +503,19 @@ async fn start_smooth_transition(
     let Some(prepared) = g.prepared.take() else {
         return Err("no prepared next track".to_string());
     };
-    let (app_state, volume, duration) = {
+    let (app_state, duration) = {
         let st = ctx.state.read().await;
-        (st.state, st.volume, st.duration)
+        (st.state, st.duration)
     };
     if app_state != PlaybackState::Playing {
         g.prepared = Some(prepared);
         return Err("player not playing".to_string());
     }
     let position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
-    let remaining = duration.map(|d| d - position).unwrap_or(SMOOTH_OVERLAP_SECS);
-    let overlap = effective_overlap_secs(remaining, SMOOTH_OVERLAP_SECS);
+    let remaining = duration
+        .map(|d| d - position)
+        .unwrap_or(plan.overlap_target);
+    let overlap = effective_overlap_secs(remaining, plan.overlap_target);
     let gain_a = g.current_gain_db;
     let PreparedNext {
         source_path: next_source_path,
@@ -354,8 +525,26 @@ async fn start_smooth_transition(
         gain_db: gain_b,
     } = prepared;
 
+    // 下一首入场位置不合法（接近结尾）时回到曲首，避免一入场就结束。
+    let start_offset = if plan.start_offset_b < 0.02
+        || next_duration
+            .map(|d| plan.start_offset_b >= (d - 2.0).max(0.0))
+            .unwrap_or(false)
+    {
+        0.0
+    } else {
+        plan.start_offset_b
+    };
+
     let mut manager_guard = ctx.manager.lock().await;
     let Some(manager) = manager_guard.as_mut() else {
+        g.prepared = Some(PreparedNext {
+            source_path: next_source_path,
+            playback_path: next_playback_path,
+            sound: next_sound,
+            duration: next_duration,
+            gain_db: gain_b,
+        });
         return Err("no audio output manager".to_string());
     };
     let mut next_handle = match manager.play(next_sound) {
@@ -365,6 +554,12 @@ async fn start_smooth_transition(
         }
     };
     next_handle.set_volume(Decibels::SILENCE, Tween::default());
+    if start_offset > 0.0 {
+        next_handle.seek_to(start_offset);
+    }
+    if plan.rate_b != 1.0 {
+        next_handle.set_playback_rate(PlaybackRate(plan.rate_b), Tween::default());
+    }
     drop(manager_guard);
 
     let Some(outgoing_handle) = handle_guard.take() else {
@@ -376,15 +571,13 @@ async fn start_smooth_transition(
     *handle_guard = Some(next_handle);
     g.apply_promoted_track(next_playback_path, gain_b);
     g.stop_scheduled();
-    ctx.settlement.advance_session(
-        duration.unwrap_or(position),
-        &next_source_path,
-    );
+    ctx.settlement
+        .advance_session(duration.unwrap_or(position), &next_source_path);
     ctx.gapless_epoch.fetch_add(1, Ordering::AcqRel);
     {
         let mut st = ctx.state.write().await;
         st.state = PlaybackState::Playing;
-        st.position = 0.0;
+        st.position = start_offset;
         st.duration = next_duration;
     }
     drop(handle_guard);
@@ -395,13 +588,14 @@ async fn start_smooth_transition(
         serde_json::json!({
             "path": next_source_path,
             "duration": next_duration.unwrap_or(0.0),
-            "mode": "smooth"
+            "position": start_offset,
+            "mode": plan.mode.as_str()
         }),
     );
     let _ = ctx.app_handle.emit(
         "playback_progress",
         serde_json::json!({
-            "position": 0.0,
+            "position": start_offset,
             "duration": next_duration.unwrap_or(0.0)
         }),
     );
@@ -417,20 +611,33 @@ async fn start_smooth_transition(
     ctx.automix.set_current_fade(0.0);
     ctx.automix.status.store(1, Ordering::Release);
     info!(
-        "AutoMix smooth transition started (overlap {:.2}s, src {})",
-        overlap, source_path
+        "AutoMix {} transition started (overlap {:.2}s, rate {:.3}, offset {:.2}s, src {})",
+        plan.mode.as_str(),
+        overlap,
+        plan.rate_b,
+        start_offset,
+        source_path
     );
 
-    run_smooth_fade(ctx, generation, overlap, gain_b, volume).await;
+    run_equal_power_fade(
+        ctx,
+        generation,
+        overlap,
+        gain_b,
+        plan.restores_rate(),
+        plan.mode,
+    )
+    .await;
     Ok(())
 }
 
-async fn run_smooth_fade(
+async fn run_equal_power_fade(
     ctx: &AutoMixControllerContext,
     generation: u64,
     overlap: f64,
     gain_b: f64,
-    _initial_volume: f32,
+    restore_rate: bool,
+    mode: AutoMixMode,
 ) {
     let mut elapsed = 0.0f64;
     let mut last = Instant::now();
@@ -479,13 +686,23 @@ async fn run_smooth_fade(
     }
 
     if ctx.automix.generation() == generation {
-        // 正常收尾：主句柄恢复目标音量，停止并释放 outgoing。
+        // 正常收尾：主句柄恢复目标音量与 1.0× 原速，停止并释放 outgoing。
         let volume = ctx.state.read().await.volume;
         {
             let mut handle = ctx.handle.lock().await;
             if let Some(h) = handle.as_mut() {
                 h.set_volume(effective_decibels(volume, gain_b), Tween::default());
-                h.set_playback_rate(PlaybackRate(1.0), Tween::default());
+                if restore_rate {
+                    h.set_playback_rate(
+                        PlaybackRate(1.0),
+                        Tween {
+                            duration: Duration::from_millis(RATE_RESTORE_MS),
+                            ..Default::default()
+                        },
+                    );
+                } else {
+                    h.set_playback_rate(PlaybackRate(1.0), Tween::default());
+                }
             }
         }
         let mut rt = ctx.automix.runtime.lock().await;
@@ -498,7 +715,7 @@ async fn run_smooth_fade(
         }
         ctx.automix.status.store(0, Ordering::Release);
         ctx.automix.set_current_fade(1.0);
-        info!("AutoMix smooth transition finished");
+        info!("AutoMix {} transition finished", mode.as_str());
     }
 }
 

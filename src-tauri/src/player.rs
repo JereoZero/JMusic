@@ -20,6 +20,8 @@ use kira::{
 mod coordination;
 #[cfg(feature = "pro-formats")]
 mod automix;
+#[cfg(feature = "pro-formats")]
+mod automix_analysis;
 mod gapless;
 mod intent;
 mod output;
@@ -327,6 +329,9 @@ impl AudioPlayer {
                         continue;
                     }
                     ProgressLoopStep::HandleFinished => {
+                        // 若主句柄自然结束，结束可能残留的 AutoMix outgoing，避免旧曲继续发声。
+                        #[cfg(feature = "pro-formats")]
+                        automix.cancel_transition_only().await;
                         // 播放完成检测：若已调度下一首（gapless），直接无缝切换为当前 handle
                         let promoted = {
                             let mut g = gapless.lock().await;
@@ -1278,6 +1283,21 @@ impl AudioPlayer {
         g.request_seq = request_seq;
         #[cfg(feature = "pro-formats")]
         let prepared_source = source_path.clone();
+        #[cfg(feature = "pro-formats")]
+        let analysis_paths = {
+            let needs_analysis = matches!(
+                self.automix.mode(),
+                AutoMixMode::Beat | AutoMixMode::Filter
+            );
+            if needs_analysis {
+                Some((
+                    g.current_playback_path.clone().unwrap_or_default(),
+                    playback_path.clone(),
+                ))
+            } else {
+                None
+            }
+        };
         g.prepared = Some(PreparedNext {
             source_path,
             playback_path,
@@ -1288,6 +1308,10 @@ impl AudioPlayer {
         drop(g);
         #[cfg(feature = "pro-formats")]
         automix::note_prepared(&self.automix, &prepared_source).await;
+        #[cfg(feature = "pro-formats")]
+        if let Some((current_path, next_path)) = analysis_paths {
+            automix::prefetch_analysis(self.automix.clone(), vec![current_path, next_path]);
+        }
         debug!("Gapless next track prepared");
         Ok(())
     }

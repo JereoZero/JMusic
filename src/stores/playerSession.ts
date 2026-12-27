@@ -890,10 +890,16 @@ export function initEventListeners(): void {
   // 后端自动切到下一首（Gapless 或 AutoMix）后的统一消费：结算由后端完成，
   // 前端只更新队列位置、当前歌曲与进度，并立即准备再下一首。
   const handleAutoAdvanced = (
-    payload: { path: string; duration: number; mode?: string },
+    payload: { path: string; duration: number; position?: number; mode?: string },
     sourceLabel: string
   ) => {
     const { path, duration, mode } = payload
+    const startAt =
+      typeof payload.position === 'number' &&
+      Number.isFinite(payload.position) &&
+      payload.position > 0
+        ? payload.position
+        : 0
     const queueStore = usePlayQueueStore.getState()
     const queue = queueStore.queue
     const nextIndex = findGaplessNextIndex(queue, queueStore.currentIndex, path)
@@ -916,7 +922,7 @@ export function initEventListeners(): void {
     setPlayer({
       currentSong: nextSong,
       isPlaying: true,
-      currentTime: 0,
+      currentTime: startAt,
       duration: nextDuration,
     })
     updateMediaSession(nextSong)
@@ -931,7 +937,7 @@ export function initEventListeners(): void {
   eventUnlistenPromises.push(unsubGapless)
 
   // AutoMix：后端在重叠过渡中把下一首提升为当前曲目
-  const unsubAutoMix = listen<{ path: string; duration: number; mode?: string }>(
+  const unsubAutoMix = listen<{ path: string; duration: number; position?: number; mode?: string }>(
     'automix_advanced',
     (event) => {
       handleAutoAdvanced(event.payload, 'AutoMix 过渡切歌')
