@@ -136,6 +136,8 @@ pub(crate) struct FfprobeMetadata {
     pub album_artist: Option<String>,
     pub duration: f64,
     pub track_number: Option<u32>,
+    /// 内嵌封面流在容器内的全局 stream index（仅 `extract_embedded_cover` 使用）。
+    pub cover_stream_index: Option<usize>,
 }
 
 /// 解析 FFprobe 的 ffmpeg_path 配置与 PATH，得到可用的 ffprobe 路径。
@@ -162,6 +164,47 @@ fn collect_probe_tags(value: Option<&serde_json::Value>, out: &mut HashMap<Strin
 
 fn parse_track_number(raw: Option<&String>) -> Option<u32> {
     raw?.split('/').next()?.trim().parse::<u32>().ok()
+}
+
+/// 从 ffprobe streams 中定位封面流：优先 `disposition.attached_pic=1`，
+/// 其次兼容个别容器把封面标成普通 video 流（codec_name 为图片编码）的情况。
+fn find_cover_stream_index(streams: &[serde_json::Value]) -> Option<usize> {
+    let stream_index = |position: usize, stream: &serde_json::Value| -> usize {
+        stream
+            .get("index")
+            .and_then(serde_json::Value::as_u64)
+            .map(|value| value as usize)
+            .unwrap_or(position)
+    };
+    let is_video = |stream: &serde_json::Value| {
+        stream.get("codec_type").and_then(serde_json::Value::as_str) == Some("video")
+    };
+    let is_attached_pic = |stream: &serde_json::Value| {
+        stream
+            .pointer("/disposition/attached_pic")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0)
+            != 0
+    };
+
+    if let Some((position, stream)) = streams.iter().enumerate().find(|(_, stream)| {
+        is_video(stream) && is_attached_pic(stream)
+    }) {
+        return Some(stream_index(position, stream));
+    }
+
+    const IMAGE_CODECS: &[&str] = &["mjpeg", "png", "bmp", "gif", "webp", "tiff", "jpegls"];
+    streams
+        .iter()
+        .enumerate()
+        .find(|(_, stream)| {
+            is_video(stream)
+                && stream
+                    .get("codec_name")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|name| IMAGE_CODECS.contains(&name))
+        })
+        .map(|(position, stream)| stream_index(position, stream))
 }
 
 fn parse_ffprobe_metadata_json(bytes: &[u8]) -> Option<FfprobeMetadata> {
@@ -207,12 +250,17 @@ fn parse_ffprobe_metadata_json(bytes: &[u8]) -> Option<FfprobeMetadata> {
     let album = tag(&["album"]);
     let album_artist = tag(&["album_artist", "albumartist", "album artist"]);
     let track_number = parse_track_number(tags.get("track").or_else(|| tags.get("tracknumber")));
+    let cover_stream_index = root
+        .get("streams")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|streams| find_cover_stream_index(streams));
 
     if title.is_none()
         && artist.is_none()
         && album.is_none()
         && album_artist.is_none()
         && track_number.is_none()
+        && cover_stream_index.is_none()
         && duration <= 0.0
     {
         return None;
@@ -225,6 +273,7 @@ fn parse_ffprobe_metadata_json(bytes: &[u8]) -> Option<FfprobeMetadata> {
         album_artist,
         duration,
         track_number,
+        cover_stream_index,
     })
 }
 
@@ -254,6 +303,88 @@ pub(crate) fn probe_metadata(path: &Path) -> Result<FfprobeMetadata, FfmpegDecod
 
     parse_ffprobe_metadata_json(&output.stdout)
         .ok_or_else(|| FfmpegDecoderError::ProbeParse("FFprobe 未返回可用元数据".to_string()))
+}
+
+/// 提取内嵌封面的字节上限：避免损坏/恶意文件让 FFmpeg 解码出的 PNG 无限膨胀。
+/// 超过 `metadata::MAX_EMBEDDED_COVER_BYTES` 但未超过该上限的封面仍可交给
+/// `prepare_cover` 缩放重编码；超过该上限直接放弃，不影响其余元数据入库。
+const MAX_EXTRACTED_COVER_BYTES: usize = 64 * 1024 * 1024;
+
+/// 用 FFmpeg 将 ffprobe 定位到的封面流解码为 PNG 字节（不落盘、不联网）。
+pub(crate) fn extract_embedded_cover(
+    path: &Path,
+    stream_index: usize,
+) -> Result<Option<Vec<u8>>, FfmpegDecoderError> {
+    let ffmpeg = resolve_ffmpeg().ok_or(FfmpegDecoderError::FfmpegUnavailable)?;
+    let mut command = Command::new(&ffmpeg);
+    command
+        .arg("-hide_banner")
+        .arg("-loglevel")
+        .arg("error")
+        .arg("-nostdin")
+        .arg("-i")
+        .arg(path)
+        .arg("-map")
+        .arg(format!("0:{stream_index}"))
+        .arg("-frames:v")
+        .arg("1")
+        .arg("-f")
+        .arg("image2pipe")
+        .arg("-vcodec")
+        .arg("png")
+        .arg("pipe:1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    configure_child_process(&mut command);
+
+    let mut child = command.spawn()?;
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(FfmpegDecoderError::NoStdout);
+    };
+    let mut bytes = Vec::new();
+    let mut limited = stdout.take((MAX_EXTRACTED_COVER_BYTES + 1) as u64);
+    let read_result = limited.read_to_end(&mut bytes);
+    drop(limited);
+    if let Err(error) = read_result {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(FfmpegDecoderError::Io(error));
+    }
+    if bytes.len() > MAX_EXTRACTED_COVER_BYTES {
+        let _ = child.kill();
+        let _ = child.wait();
+        tracing::debug!(
+            "Skipping embedded cover for {:?}: decoded PNG exceeds {} bytes",
+            path,
+            MAX_EXTRACTED_COVER_BYTES
+        );
+        return Ok(None);
+    }
+    let status = child.wait()?;
+    if !status.success() || bytes.is_empty() {
+        tracing::debug!(
+            "FFmpeg could not extract cover stream {} from {:?} (status: {})",
+            stream_index,
+            path,
+            status
+        );
+        return Ok(None);
+    }
+    Ok(Some(bytes))
+}
+
+fn configure_child_process(command: &mut Command) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = command;
 }
 
 fn parse_positive_f64(value: Option<&str>) -> Option<f64> {
@@ -385,12 +516,7 @@ impl FfmpegDecoder {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
 
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
+        configure_child_process(&mut command);
 
         let mut child = command.spawn()?;
         let stdout = child.stdout.take().ok_or(FfmpegDecoderError::NoStdout)?;
@@ -545,6 +671,41 @@ mod tests {
             parse_ffprobe_metadata_json(br#"{"format":{},"streams":[]}"#),
             None
         );
+    }
+
+    #[test]
+    fn ffprobe_metadata_parser_locates_attached_pic_and_image_stream() {
+        let json = br#"{
+            "streams": [
+                {"index": 0, "codec_type": "audio", "codec_name": "wmav2", "duration": "4.0"},
+                {"index": 1, "codec_type": "video", "codec_name": "mjpeg",
+                 "disposition": {"attached_pic": 1}, "tags": {"comment": "Cover (front)"}}
+            ],
+            "format": {"duration": "4.0"}
+        }"#;
+        let metadata = parse_ffprobe_metadata_json(json).expect("cover stream metadata");
+        assert_eq!(metadata.cover_stream_index, Some(1));
+
+        // 个别容器不写 attached_pic，仅以图片编码的 video 流暴露封面。
+        let fallback = br#"{
+            "streams": [
+                {"index": 0, "codec_type": "audio"},
+                {"index": 3, "codec_type": "video", "codec_name": "png"}
+            ],
+            "format": {"duration": "4.0"}
+        }"#;
+        let metadata = parse_ffprobe_metadata_json(fallback).expect("image stream metadata");
+        assert_eq!(metadata.cover_stream_index, Some(3));
+
+        let no_cover = br#"{
+            "streams": [
+                {"index": 0, "codec_type": "audio"},
+                {"index": 1, "codec_type": "video", "codec_name": "h264"}
+            ],
+            "format": {"duration": "4.0"}
+        }"#;
+        let metadata = parse_ffprobe_metadata_json(no_cover).expect("audio only metadata");
+        assert_eq!(metadata.cover_stream_index, None);
     }
 
     #[test]

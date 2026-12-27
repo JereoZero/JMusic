@@ -104,6 +104,24 @@ impl MetadataExtractor {
     fn extract_with_ffprobe(path: &Path) -> anyhow::Result<Metadata> {
         let probe = crate::ffmpeg_decoder::probe_metadata(path)
             .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        // ffprobe 已识别封面流时再由 FFmpeg 解码出图片字节；封面提取失败只丢封面，
+        // 不阻断标题/歌手/专辑/时长兜底，保持扫描能正常入库。
+        let cover = probe
+            .cover_stream_index
+            .and_then(|stream_index| {
+                match crate::ffmpeg_decoder::extract_embedded_cover(path, stream_index) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        tracing::debug!(
+                            "Failed to extract embedded cover from {:?}: {}",
+                            path,
+                            error
+                        );
+                        None
+                    }
+                }
+            })
+            .and_then(|bytes| prepare_cover(&bytes));
         Ok(Metadata {
             title: probe.title,
             artist: probe.artist,
@@ -111,7 +129,7 @@ impl MetadataExtractor {
             album_artist: probe.album_artist.filter(|value| !value.trim().is_empty()),
             duration: probe.duration,
             track_number: probe.track_number,
-            cover: None,
+            cover,
         })
     }
 
