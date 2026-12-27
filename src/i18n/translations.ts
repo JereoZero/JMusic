@@ -404,6 +404,7 @@ export const EN_TEXT: Record<string, string> = {
   关闭窗口: 'Close window',
   双击返回: 'Double-click to return',
   双击返回正常模式: 'Double-click to return to normal mode',
+  滚轮调整进度条: 'Scroll wheel to seek',
   双击专辑封面返回正常模式: 'Double-click the cover to return to normal mode',
   返回正常模式: 'Back to normal mode',
   隐藏歌词: 'Hide lyrics',

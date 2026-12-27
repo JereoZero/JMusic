@@ -106,6 +106,25 @@ describe('MiniPlayerView macOS 台前调度失焦保护', () => {
     expect(blurLayer().className).toContain('opacity-100')
   })
 
+  it('悬停提示同时展示双击返回与滚轮调整进度条，并向左借回交通灯留白保证最小宽度可见', () => {
+    vi.useFakeTimers()
+    try {
+      render(<MiniPlayerView onExit={() => {}} />)
+      const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
+      fireEvent.mouseEnter(frame)
+      act(() => {
+        vi.advanceTimersByTime(2500)
+      })
+      const hint = document.querySelector('[data-mini-exit-hint]') as HTMLElement
+      expect(hint).not.toBeNull()
+      expect(hint).toHaveTextContent('双击返回滚轮调整进度条')
+      expect(hint).toHaveClass('-ml-20')
+      expect(hint).toHaveClass('whitespace-nowrap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('窗口失焦后鼠标进入专辑框不再触发悬停提示', () => {
     vi.useFakeTimers()
     try {
@@ -120,6 +139,7 @@ describe('MiniPlayerView macOS 台前调度失焦保护', () => {
         vi.advanceTimersByTime(10_000)
       })
       expect(screen.queryByText('双击返回')).not.toBeInTheDocument()
+      expect(screen.queryByText('滚轮调整进度条')).not.toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }

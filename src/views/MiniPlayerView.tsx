@@ -14,6 +14,7 @@ import { useMacWindowHoverState } from '../hooks/useMacWindowHoverState'
 import { useMiniSongContextMenu } from '../hooks/useMiniSongContextMenu'
 import {
   MINI_ALBUM_FRAME_RADIUS_CLASS,
+  MINI_HINT_PLATFORM_CLASS,
   MINI_TITLE_AREA_PLATFORM_CLASS,
 } from '../utils/miniPlayerPlatform'
 import { MINI_RESIZE_HANDLES } from '../utils/miniWindowResize'
@@ -51,7 +52,7 @@ interface MiniPlayerViewProps {
   onExit?: () => void
 }
 
-/** 鼠标停留多久后在歌名 / 歌手下方追加「双击返回」提示 */
+/** 鼠标停留多久后在歌名 / 歌手下方追加「双击返回 · 滚轮调整进度条」提示 */
 export const MINI_EXIT_HINT_DELAY_MS = 2500
 
 /** 鼠标在标题区域停留多久后，若歌名 / 歌手被截断则弹出完整信息 */
@@ -250,14 +251,12 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const returnButtonRef = useRef<HTMLButtonElement>(null)
   const [nearPause, setNearPause] = useState(false)
   const [nearReturn, setNearReturn] = useState(false)
-  const [nearProgressBar, setNearProgressBar] = useState(false)
   const { macWindowInactive, syncWindowHoverActive } = useMacWindowHoverState()
   const handleFramePointerMove = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
       if (!syncWindowHoverActive()) {
         setNearPause(false)
         setNearReturn(false)
-        setNearProgressBar(false)
         return
       }
       const isNear = (el: HTMLButtonElement | null, extraRadius: number) => {
@@ -283,18 +282,6 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         activeControl === 'return' || (activeControl === null && isNear(returnButtonRef.current, 8))
       setNearPause((prev) => (prev === pauseNear ? prev : pauseNear))
       setNearReturn((prev) => (prev === returnNear ? prev : returnNear))
-      // 鼠标进入专辑框底部进度条附近（进度线在底边 8~11px，热区扩展到底部 26px）时提示滚轮可调进度
-      const frameRect = albumFrameRef.current?.getBoundingClientRect()
-      const progressNear = Boolean(
-        frameRect &&
-        frameRect.width > 0 &&
-        frameRect.height > 0 &&
-        event.clientX >= frameRect.left &&
-        event.clientX <= frameRect.right &&
-        event.clientY >= frameRect.bottom - 26 &&
-        event.clientY <= frameRect.bottom
-      )
-      setNearProgressBar((prev) => (prev === progressNear ? prev : progressNear))
     },
     [syncWindowHoverActive]
   )
@@ -467,7 +454,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     scheduleTitleTipCheck()
   }, [title, subtitle, scheduleTitleTipCheck])
 
-  // 鼠标停留在 mini 上：先显示歌名 / 歌手，停留一段时间后再显示「双击返回」
+  // 鼠标停留在 mini 上：先显示歌名 / 歌手，停留一段时间后追加「双击返回 · 滚轮调整进度条」
   const [showExitHint, setShowExitHint] = useState(false)
   const exitHintTimerRef = useRef<number | null>(null)
   const clearExitHintTimer = useCallback(() => {
@@ -496,18 +483,16 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     hideFullTitleTip()
     setNearPause(false)
     setNearReturn(false)
-    setNearProgressBar(false)
   }, [clearExitHintTimer, hideFullTitleTip])
   useEffect(() => clearExitHintTimer, [clearExitHintTimer])
   // 窗口失焦 / 被台前调度收回时把所有悬停状态清空：恢复后必须重新移动鼠标才会触发，
-  // 不会残留上一次悬停时的控制条、就近模糊或「双击返回」提示。
+  // 不会残留上一次悬停时的控制条、就近模糊或「双击返回 · 滚轮调整进度条」提示。
   useEffect(() => {
     if (!macWindowInactive) return
     clearExitHintTimer()
     setShowExitHint(false)
     setNearPause(false)
     setNearReturn(false)
-    setNearProgressBar(false)
     titleHoveredRef.current = false
     clearTitleTipTimer()
     setShowFullTitleTip(false)
@@ -664,9 +649,14 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               {showExitHint && onExit && (
                 <p
                   data-mini-exit-hint
-                  className="mt-0.5 truncate text-[10px] font-medium text-white/76"
+                  className={cn(
+                    'mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[10px] font-medium leading-[14px] text-white/76',
+                    MINI_HINT_PLATFORM_CLASS
+                  )}
                 >
-                  双击返回
+                  <span>双击返回</span>
+                  <span aria-hidden="true" className="h-[9px] w-px shrink-0 bg-white/25" />
+                  <span>滚轮调整进度条</span>
                 </p>
               )}
             </div>
@@ -858,23 +848,6 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           保证亮色封面上白字清晰，同时保持封面干净；当前句高亮并允许换行 */}
         {showLyricsOverlay && (
           <MiniLyricsOverlay lines={lyricWindow.lines} activeIndex={lyricWindow.activeIndex} />
-        )}
-
-        {/* 进度条附近提示：悬浮在控制条上方，避免遮住播放键与进度线；开启歌词时控制条上移，提示贴近底部即可 */}
-        {nearProgressBar && (
-          <div
-            data-mini-progress-hint
-            aria-hidden="true"
-            className={cn(
-              'pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full',
-              'border border-white/10 bg-black/60 px-2.5 py-1 text-[10px] font-medium leading-none text-white/88',
-              'shadow-[0_6px_18px_rgba(0,0,0,0.50)] backdrop-blur-xl backdrop-saturate-150',
-              'animate-in fade-in duration-150',
-              showLyricsOverlay ? 'bottom-5' : 'bottom-[68px]'
-            )}
-          >
-            滚轮调节进度条
-          </div>
         )}
 
         <MiniProgressBar progressRef={progressRef} />

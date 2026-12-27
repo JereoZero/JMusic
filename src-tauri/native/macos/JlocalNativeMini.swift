@@ -1198,10 +1198,16 @@ private struct TitleHoverArea: View {
                     .truncationMode(.tail)
             }
             if ui.showExitHint {
-                Text("双击返回")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(Color.white.opacity(0.76))
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text("双击返回")
+                    Rectangle()
+                        .fill(Color.white.opacity(0.25))
+                        .frame(width: 1, height: 9)
+                    Text("滚轮调整进度条")
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(Color.white.opacity(0.76))
+                .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
