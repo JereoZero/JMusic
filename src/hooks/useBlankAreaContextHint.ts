@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { useLanguageStore } from '../stores/languageStore'
 
@@ -169,41 +169,24 @@ function shouldShowBlankAreaContextHint(event: MouseEvent): boolean {
 
 /**
  * 空白区域右键：不弹 WebView 原生菜单，也不留空，改为一句随机轻量提示。
- * 复用同一个 sonner id，连续右键时在原位置替换文案而不是叠加多条。
+ * 不指定固定 id，每次右键都作为新的 sonner toast 追加，与其余操作提示一起叠放，
+ * 自动关闭时序统一交给 sonner 管理。
  */
 export function useBlankAreaContextHint(): void {
-  // 自己兜底关闭计时：sonner 在同 id 反复更新时可能不重新计时，导致提示永久卡住。
-  // 每次右键重置定时器，到期由我们显式 dismiss，保证提示一定会消失。
-  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const language = useLanguageStore((s) => s.language)
 
   useEffect(() => {
-    const hintId = 'blank-area-context-hint'
-    const clearDismissTimer = () => {
-      if (dismissTimerRef.current !== null) {
-        clearTimeout(dismissTimerRef.current)
-        dismissTimerRef.current = null
-      }
-    }
     const handleContextMenu = (event: MouseEvent) => {
       if (!shouldShowBlankAreaContextHint(event)) return
       event.preventDefault()
-      clearDismissTimer()
       toast(pickBlankAreaContextHint(language), {
-        id: hintId,
         duration: BLANK_AREA_CONTEXT_HINT_DURATION_MS,
       })
-      dismissTimerRef.current = setTimeout(() => {
-        dismissTimerRef.current = null
-        toast.dismiss(hintId)
-      }, BLANK_AREA_CONTEXT_HINT_DURATION_MS)
     }
 
     window.addEventListener('contextmenu', handleContextMenu)
     return () => {
       window.removeEventListener('contextmenu', handleContextMenu)
-      clearDismissTimer()
-      toast.dismiss(hintId)
     }
   }, [language])
 }

@@ -35,7 +35,7 @@ describe('useBlankAreaContextHint', () => {
     useLanguageStore.setState({ language: 'zh' })
   })
 
-  it('空白处右键阻止 WebView 原生菜单，并在同一 id 上随机替换提示', () => {
+  it('空白处右键阻止 WebView 原生菜单，每次右键独立追加可叠放的提示', () => {
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
     try {
       render(<Demo />)
@@ -50,46 +50,19 @@ describe('useBlankAreaContextHint', () => {
       const firstCall = toastMock.mock.calls[0]
       expect(BLANK_AREA_CONTEXT_HINTS).toContain(firstCall[0])
       expect(firstCall[1]).toEqual({
-        id: 'blank-area-context-hint',
         duration: BLANK_AREA_CONTEXT_HINT_DURATION_MS,
       })
+      expect(firstCall[1]).not.toHaveProperty('id')
 
-      // 再次右键仍复用同一个 sonner id，但不会连续显示同一句
+      // 再次右键追加新提示，不复用固定 id，也不会连续显示同一句
       const secondEvent = createEvent.contextMenu(blank)
       fireEvent(blank, secondEvent)
       const secondCall = toastMock.mock.calls[1]
       expect(secondCall[0]).not.toBe(firstCall[0])
       expect(secondCall[1]).toEqual(firstCall[1])
+      expect(toastMock.dismiss).not.toHaveBeenCalled()
     } finally {
       randomSpy.mockRestore()
-    }
-  })
-
-  it('提示到期后会主动 dismiss，连续右键时重置计时，不会卡住不消失', () => {
-    vi.useFakeTimers()
-    try {
-      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
-      render(<Demo />)
-      const blank = screen.getByTestId('blank')
-
-      fireEvent.contextMenu(blank)
-      expect(toastMock.dismiss).not.toHaveBeenCalled()
-      vi.advanceTimersByTime(BLANK_AREA_CONTEXT_HINT_DURATION_MS - 1)
-      expect(toastMock.dismiss).not.toHaveBeenCalled()
-      vi.advanceTimersByTime(1)
-      expect(toastMock.dismiss).toHaveBeenCalledWith('blank-area-context-hint')
-
-      toastMock.dismiss.mockClear()
-      fireEvent.contextMenu(blank)
-      vi.advanceTimersByTime(BLANK_AREA_CONTEXT_HINT_DURATION_MS - 500)
-      fireEvent.contextMenu(blank)
-      vi.advanceTimersByTime(500)
-      expect(toastMock.dismiss).not.toHaveBeenCalled()
-      vi.advanceTimersByTime(BLANK_AREA_CONTEXT_HINT_DURATION_MS - 500)
-      expect(toastMock.dismiss).toHaveBeenCalledTimes(1)
-      randomSpy.mockRestore()
-    } finally {
-      vi.useRealTimers()
     }
   })
 
