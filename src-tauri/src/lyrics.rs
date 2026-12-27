@@ -1100,6 +1100,98 @@ mod tests {
         );
     }
 
+    fn write_minimal_wav(path: &Path) {
+        let mut wav = Vec::new();
+        let data_len = 2u32;
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&44_100u32.to_le_bytes());
+        wav.extend_from_slice(&(44_100u32 * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
+        wav.extend_from_slice(&[0u8; 2]);
+        fs::write(path, wav).unwrap();
+    }
+
+    #[test]
+    fn test_txxx_lyrics_roundtrip_through_audio_file() {
+        use lofty::config::WriteOptions;
+        use lofty::file::{AudioFile, TaggedFileExt};
+        use lofty::id3::v2::{ExtendedTextFrame, Frame, Id3v2Tag};
+        use lofty::tag::Tag;
+        use lofty::TextEncoding;
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = dir.path().join("song.wav");
+        write_minimal_wav(&audio);
+
+        let mut id3 = Id3v2Tag::new();
+        id3.insert(Frame::UserText(ExtendedTextFrame::new(
+            TextEncoding::UTF8,
+            "LYRICS",
+            "[00:01.00]文件回读 TXXX 歌词",
+        )));
+        let tag: Tag = id3.into();
+        let mut tagged = lofty::read_from_path(&audio).unwrap();
+        tagged.insert_tag(tag);
+        tagged
+            .save_to_path(&audio, WriteOptions::default())
+            .unwrap();
+
+        let source = extract_embedded_lyrics(&audio).expect("应从文件回读到 TXXX:LYRICS");
+        assert_eq!(source.content, "[00:01.00]文件回读 TXXX 歌词");
+        assert_eq!(source.source, "embedded");
+    }
+
+    #[test]
+    fn test_sylt_lyrics_roundtrip_through_audio_file() {
+        use lofty::config::WriteOptions;
+        use lofty::file::{AudioFile, TaggedFileExt};
+        use lofty::id3::v2::{
+            BinaryFrame, Frame, FrameId, Id3v2Tag, SyncTextContentType, SynchronizedTextFrame,
+            TimestampFormat,
+        };
+        use lofty::tag::Tag;
+        use lofty::TextEncoding;
+        use std::borrow::Cow;
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let audio = dir.path().join("song.wav");
+        write_minimal_wav(&audio);
+
+        let sylt = SynchronizedTextFrame::new(
+            TextEncoding::UTF8,
+            *b"eng",
+            TimestampFormat::MS,
+            SyncTextContentType::Lyrics,
+            None,
+            vec![(2_000, "文件回读 SYLT 歌词".to_string())],
+        );
+        let data = sylt.as_bytes(WriteOptions::default()).unwrap();
+        let mut id3 = Id3v2Tag::new();
+        id3.insert(Frame::Binary(BinaryFrame::new(
+            FrameId::Valid(Cow::Borrowed("SYLT")),
+            data,
+        )));
+        let tag: Tag = id3.into();
+        let mut tagged = lofty::read_from_path(&audio).unwrap();
+        tagged.insert_tag(tag);
+        tagged
+            .save_to_path(&audio, WriteOptions::default())
+            .unwrap();
+
+        let source = extract_embedded_lyrics(&audio).expect("应从文件回读到 SYLT 歌词");
+        assert_eq!(source.content, "[00:02.000]文件回读 SYLT 歌词");
+        assert_eq!(source.source, "embedded");
+    }
+
     #[test]
     fn test_sylt_non_lyrics_or_non_ms_frame_is_skipped() {
         use lofty::config::WriteOptions;
