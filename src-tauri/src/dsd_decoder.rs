@@ -8,7 +8,7 @@ use symphonia::core::{
     codecs::{Decoder as SymphoniaDecoder, DecoderOptions, CODEC_TYPE_NULL, CODEC_TYPE_OPUS},
     conv::IntoSample,
     errors::Error as SymphoniaError,
-    formats::{FormatReader, SeekMode, SeekTo},
+    formats::{FormatOptions, FormatReader, SeekMode, SeekTo},
     io::MediaSourceStream,
     probe::Hint,
     sample::Sample,
@@ -190,19 +190,29 @@ impl DsdDecoder {
                 return Err(DsdDecoderError::UnsupportedChannelConfiguration);
             }
             opus_pre_skip = opus_head_pre_skip(track.codec_params.extra_data.as_deref());
-            // Symphonia 的 Ogg 轨道 n_frames 是「解码器原始输出帧数」，包含 OpusHead
-            // 的 pre-skip 和尾部 encoder padding。两者都要扣掉，才是真实播放帧数；
-            // 极短的单页 Ogg 文件 Symphonia 不填 padding，而把尾部 padding 放在 delay 里。
-            let end_padding = track.codec_params.padding.unwrap_or_else(|| {
-                track
-                    .codec_params
-                    .delay
-                    .filter(|&delay| delay as usize != opus_pre_skip)
-                    .unwrap_or(0)
-            }) as u64;
-            output_frames = output_frames
-                .saturating_sub(opus_pre_skip as u64)
-                .saturating_sub(end_padding);
+            // 普通探测下的 Ogg n_frames 是「解码器原始输出帧数」，包含 pre-skip 与尾部
+            // encoder padding；单页 Ogg 没有单独的 padding 字段，尾部 padding 会折叠进
+            // delay，delay == pre_skip 时会被误判为无 padding 而多算帧。Opus 轨道改用
+            // Symphonia 的 gapless 探测：Ogg 解复用器按末页 granule 给出精确输出位置
+            // （含 pre-skip、已扣除尾部 padding），扣掉 OpusHead pre-skip 即真实帧数。
+            // 只重探 Opus，避免改变 Vorbis 等其它 Ogg 轨道既有行为。
+            output_frames = match probe_opus_gapless_n_frames(path, track_id) {
+                Some(frames_with_pre_skip) => {
+                    frames_with_pre_skip.saturating_sub(opus_pre_skip as u64)
+                }
+                None => {
+                    let end_padding = track.codec_params.padding.unwrap_or_else(|| {
+                        track
+                            .codec_params
+                            .delay
+                            .filter(|&delay| delay as usize != opus_pre_skip)
+                            .unwrap_or(0)
+                    }) as u64;
+                    output_frames
+                        .saturating_sub(opus_pre_skip as u64)
+                        .saturating_sub(end_padding)
+                }
+            };
         }
 
         let num_frames: usize = output_frames
@@ -239,6 +249,35 @@ fn opus_head_pre_skip(extra_data: Option<&[u8]>) -> usize {
         .filter(|data| data.len() >= 12 && &data[..8] == b"OpusHead")
         .map(|data| u16::from_le_bytes([data[10], data[11]]) as usize)
         .unwrap_or(0)
+}
+
+/// 用 Symphonia 的 gapless 模式重新探测 Ogg Opus 轨道，返回末页 granule 对应的
+/// 总输出位置（含 pre-skip、已由 Ogg 解复用器扣除尾部 padding）。
+///
+/// 失败时返回 `None`，调用方回退到普通探测的 delay/padding 公式。
+fn probe_opus_gapless_n_frames(path: &str, track_id: u32) -> Option<u64> {
+    let file = File::open(path).ok()?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+    {
+        hint.with_extension(ext);
+    }
+    let options = FormatOptions {
+        enable_gapless: true,
+        ..Default::default()
+    };
+    let probed = symphonia::default::get_probe()
+        .format(&hint, mss, &options, &Default::default())
+        .ok()?;
+    probed
+        .format
+        .tracks()
+        .iter()
+        .find(|t| t.id == track_id && t.codec_params.codec == CODEC_TYPE_OPUS)
+        .and_then(|t| t.codec_params.n_frames)
 }
 
 impl KiraDecoder for DsdDecoder {

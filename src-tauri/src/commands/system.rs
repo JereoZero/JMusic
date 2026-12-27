@@ -230,19 +230,39 @@ pub async fn prepare_next_song(
     // 不再让过期预取继续占 CPU/解密锁（S6-20）。
     let prefetch = crate::converter::begin_playback_prefetch();
     if !validate_audio_extension(&path) {
+        clear_gapless_after_prepare_failure(player.inner(), epoch, seq).await;
         return Ok(ApiResponse::err("Invalid audio file format"));
     }
     let (music_folder, secondary_targets) = match get_music_folder_and_targets(&db).await {
         Ok(v) => v,
-        Err(e) => return Ok(ApiResponse::err(e)),
+        Err(e) => {
+            if prefetch.is_cancelled() {
+                return Ok(ApiResponse::ok(()));
+            }
+            clear_gapless_after_prepare_failure(player.inner(), epoch, seq).await;
+            return Ok(ApiResponse::err(e));
+        }
     };
     let path_for_check = path.clone();
-    let resolved = tokio::task::spawn_blocking(move || {
+    let resolved = match tokio::task::spawn_blocking(move || {
         resolve_path_in_music_folder(&path_for_check, &music_folder, &secondary_targets)
     })
     .await
-    .map_err(|e| e.to_string())?;
+    {
+        Ok(resolved) => resolved,
+        Err(e) => {
+            if prefetch.is_cancelled() {
+                return Ok(ApiResponse::ok(()));
+            }
+            clear_gapless_after_prepare_failure(player.inner(), epoch, seq).await;
+            return Err(e.to_string());
+        }
+    };
     let Some(safe_path) = resolved else {
+        if prefetch.is_cancelled() {
+            return Ok(ApiResponse::ok(()));
+        }
+        clear_gapless_after_prepare_failure(player.inner(), epoch, seq).await;
         return Ok(ApiResponse::err("File not found or outside music folder"));
     };
     if prefetch.is_cancelled() {
@@ -254,10 +274,13 @@ pub async fn prepare_next_song(
             .await
         {
             Ok(p) => p,
-            Err(e) if crate::converter::is_playback_prefetch_cancelled(&e) => {
-                return Ok(ApiResponse::ok(()));
+            Err(e) => {
+                if prefetch.is_cancelled() || crate::converter::is_playback_prefetch_cancelled(&e) {
+                    return Ok(ApiResponse::ok(()));
+                }
+                clear_gapless_after_prepare_failure(player.inner(), epoch, seq).await;
+                return Ok(ApiResponse::err(e));
             }
-            Err(e) => return Ok(ApiResponse::err(e)),
         };
     if prefetch.is_cancelled() {
         return Ok(ApiResponse::ok(()));
@@ -269,7 +292,7 @@ pub async fn prepare_next_song(
     if prefetch.is_cancelled() {
         return Ok(ApiResponse::ok(()));
     }
-    player
+    if let Err(e) = player
         .prepare_next_track(
             epoch,
             seq,
@@ -277,8 +300,23 @@ pub async fn prepare_next_song(
             Some(playback_path.to_string_lossy().to_string()),
             gain_db,
         )
-        .await?;
+        .await
+    {
+        // 解码/登记失败：撤销旧 prepared/scheduled，避免继续调度过期下一首（C-23）。
+        clear_gapless_after_prepare_failure(player.inner(), epoch, seq).await;
+        return Err(e);
+    }
     Ok(ApiResponse::ok(()))
+}
+
+/// 当前预解码请求失败时撤销旧的 prepared/scheduled（C-23）。
+///
+/// 复用 `prepare_next_track(None)` 的 epoch/seq 守卫：若更新请求已登记，
+/// 旧请求迟到的失败不会清掉新状态。
+async fn clear_gapless_after_prepare_failure(player: &AudioPlayer, epoch: u64, seq: u64) {
+    if let Err(error) = player.prepare_next_track(epoch, seq, None, None, 0.0).await {
+        tracing::warn!("Failed to clear gapless state after prepare_next_song failure: {error}");
+    }
 }
 
 /// 读取 gapless 下一首的 ReplayGain 增益（dB）。

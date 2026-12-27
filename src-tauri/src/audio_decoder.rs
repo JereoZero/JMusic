@@ -206,6 +206,13 @@ mod tests {
     }
 
     #[test]
+    fn opus_single_page_5ms_fixture_decodes_exact_frames() {
+        // 单页 Ogg Opus：普通探测会把尾部 padding 折叠进 delay，且 delay == pre_skip(120)，
+        // 旧公式误算成 1560 帧；实际可播放输出为 1440 帧（53ms 原始 1680 - pre_skip - padding）。
+        assert_opus_fixture_decodes_and_seeks("single_page_5ms.opus", 1_440);
+    }
+
+    #[test]
     fn open_nonexistent_file_returns_symphonia_error() {
         let result = AudioDecoder::open("/nonexistent/path/to/file.flac");
         assert!(matches!(

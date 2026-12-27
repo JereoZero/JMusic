@@ -814,11 +814,12 @@ impl AudioPlayer {
             h.pause(Tween::default());
             let position = h.position();
 
-            // 已调度但尚未开始的下一首无法跨暂停可靠保持延迟启动，
-            // 取消它并在恢复播放后由前端重新 prepare（避免恢复瞬间双曲重叠）。
+            // 已调度/已预解码的下一首都不能跨暂停保留：scheduled 无法可靠保持延迟启动，
+            // prepared 若在恢复后新 prepare 失败时仍可能被调度（C-23）。统一清空并推进
+            // epoch，恢复播放后由前端重新 prepare。
             {
                 let mut g = self.gapless.lock().await;
-                g.stop_scheduled();
+                g.clear_pending(&self.gapless_epoch);
             }
 
             let duration = {
