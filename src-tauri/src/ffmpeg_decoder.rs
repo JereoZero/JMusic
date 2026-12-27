@@ -536,11 +536,15 @@ impl FfmpegDecoder {
         }
     }
 
+    /// 容器时长换算出的 num_frames 可能略大于 FFmpeg 实际输出帧数（如 WMA 夹具
+    /// 声明 4388 帧、实际 4096 帧）。Kira 会在 index < num_frames 时继续取帧，
+    /// 因此尾部用静音补齐到声明帧数；若一帧都没解出（文件损坏 / 起始即失败），
+    /// 仍返回 EndOfStream，避免把整首静音当成成功播放。
     fn pad_silence_to_declared_end(&mut self) -> Result<Vec<Frame>, FfmpegDecoderError> {
-        let remaining = self.num_frames.saturating_sub(self.current_frame);
-        if remaining == 0 {
+        if self.current_frame == 0 || self.current_frame >= self.num_frames {
             return Err(FfmpegDecoderError::EndOfStream);
         }
+        let remaining = self.num_frames - self.current_frame;
         let count = remaining.min(FRAMES_PER_CHUNK);
         self.current_frame += count;
         Ok(vec![Frame::new(0.0, 0.0); count])
@@ -576,7 +580,7 @@ impl FfmpegDecoder {
         let complete_frames = filled / BYTES_PER_FRAME;
         if complete_frames == 0 {
             self.stop_process();
-            return self.pad_silence_to_declared_end();
+return self.pad_silence_to_declared_end();
         }
 
         let mut frames = Vec::with_capacity(complete_frames);
@@ -818,5 +822,42 @@ mod tests {
     #[test]
     fn decoder_handles_tta_fixture() {
         assert_fixture_decodes_and_seeks("pcm.tta", 22_050);
+    }
+
+    #[test]
+    fn decoder_full_decode_wma_never_errors_before_declared_end() {
+        // 回归：wma.wma 的 ffprobe duration 换算为 4388 帧，而 FFmpeg 实际只输出
+        // 4096 帧。旧实现第 5 次 decode_chunk 返回 EndOfStream，Kira 在 index <
+        // num_frames 时按错误提前收尾。修复后应无错误补足到声明帧数（尾部为静音）。
+        let Some(ffmpeg) = require_ffmpeg() else {
+            return;
+        };
+        let path = fixture_path("wma.wma");
+        let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg)
+            .unwrap_or_else(|e| panic!("open wma.wma: {e}"));
+        let declared = decoder.num_frames();
+        assert!(
+            declared > 4096,
+            "expected declared container frames to exceed actual 4096, got {declared}"
+        );
+
+        let mut decoded = 0usize;
+        while decoded < declared {
+            let frames = decoder
+                .decode()
+                .unwrap_or_else(|e| panic!("decode at {decoded}/{declared}: {e}"));
+            assert!(
+                !frames.is_empty(),
+                "decoder returned empty before declared end at {decoded}/{declared}"
+            );
+            decoded += frames.len();
+        }
+        assert_eq!(decoded, declared);
+
+        // 声明末尾之后正常返回 EndOfStream（Kira 正常不会再请求到这里）。
+        assert!(matches!(
+            decoder.decode(),
+            Err(FfmpegDecoderError::EndOfStream)
+        ));
     }
 }
