@@ -70,12 +70,42 @@ describe('lyricsParser parseLrc', () => {
     ])
   })
 
-  it('[offset] 只作用于主歌词时间，外挂翻译仍按原始时间戳对齐', () => {
+  it('外挂翻译未写 [offset] 时继承主文件 offset 并保持对齐', () => {
     const main = '[offset:200]\n[00:02.000]第一句\n[00:03.000]第二句'
     const translation = '[00:02.000]译第一句\n[00:03.000]译第二句'
     expect(parseLrc(main, translation)).toEqual([
       { time: 1800, text: '第一句', translation: '译第一句' },
       { time: 2800, text: '第二句', translation: '译第二句' },
+    ])
+  })
+
+  it('外挂翻译自己的 [offset] 参与主行时间戳对齐', () => {
+    const main = '[00:02.000]第一句\n[00:03.000]第二句'
+    const translation = '[offset:200]\n[00:02.200]译第一句\n[00:03.200]译第二句'
+    expect(parseLrc(main, translation)).toEqual([
+      { time: 2000, text: '第一句', translation: '译第一句' },
+      { time: 3000, text: '第二句', translation: '译第二句' },
+    ])
+  })
+
+  it('外挂翻译负 [offset] 参与对齐，并支持与主文件 offset 叠加计算', () => {
+    const main = '[offset:200]\n[00:02.000]第一句\n[00:03.000]第二句'
+    const translation = '[offset:-200]\n[00:01.600]译第一句\n[00:02.600]译第二句'
+    expect(parseLrc(main, translation)).toEqual([
+      { time: 1800, text: '第一句', translation: '译第一句' },
+      { time: 2800, text: '第二句', translation: '译第二句' },
+    ])
+    expect(
+      parseLrc('[offset:200]\n[00:02.000]第一句', '[offset:200]\n[00:02.000]译第一句')
+    ).toEqual([{ time: 1800, text: '第一句', translation: '译第一句' }])
+  })
+
+  it('外挂翻译自带 [offset] 时按自身偏移对齐，未命中的行不串位', () => {
+    const main = '[00:02.000]第一句\n[00:03.000]第二句'
+    const translation = '[offset:200]\n[00:02.200]译第一句\n[00:03.000]未对齐译文'
+    expect(parseLrc(main, translation)).toEqual([
+      { time: 2000, text: '第一句', translation: '译第一句' },
+      { time: 3000, text: '第二句' },
     ])
   })
 

@@ -128,10 +128,22 @@ function normalizeTranslationTexts(texts: readonly string[]): string[] {
   return texts.map((text) => text.trim()).filter((text) => text.length > 0)
 }
 
-function applyLrcOffset(lines: LyricLine[], content: string): LyricLine[] {
+interface LrcOffsetInfo {
+  hasOffset: boolean
+  offsetMs: number
+}
+
+function parseLrcOffset(content: string): LrcOffsetInfo {
   const offsetMatch = content.match(LRC_OFFSET_RE)
   const parsedOffset = offsetMatch ? parseInt(offsetMatch[1], 10) : 0
-  const offsetMs = Number.isFinite(parsedOffset) ? parsedOffset : 0
+  return {
+    hasOffset: offsetMatch !== null,
+    offsetMs: Number.isFinite(parsedOffset) ? parsedOffset : 0,
+  }
+}
+
+function applyLrcOffset(lines: LyricLine[], content: string): LyricLine[] {
+  const { offsetMs } = parseLrcOffset(content)
   if (offsetMs !== 0) {
     for (const line of lines) {
       line.time = Math.max(0, line.time - offsetMs)
@@ -153,9 +165,10 @@ function applyLrcOffset(lines: LyricLine[], content: string): LyricLine[] {
  * - 预处理展开单行多时间戳，避免第二段时间戳残留在文本里；
  * - `[offset:±ms]` 按 LRC 约定作用于行时间（正值 = 歌词提前显示，行时间减 offset，
  *   与 lrc-file-parser 运行时把 offset 加在播放时钟上的语义一致）；
- *   外挂翻译文件按原始时间戳与主行对齐，统一沿用主文件的 offset。
+ *   外挂翻译文件写了自己的 `[offset]` 时按该 offset 参与主行匹配，未写时继承主文件 offset。
  */
 export function parseLrc(content: string, translationContent?: string | null): LyricLine[] {
+  const mainOffset = parseLrcOffset(content)
   const mainLines: LyricLine[] = parseRawLrc(content).map((line) => {
     const mapped: LyricLine = { time: line.time, text: line.text }
     const inlineTranslations = normalizeTranslationTexts(line.extendedLyrics)
@@ -164,17 +177,22 @@ export function parseLrc(content: string, translationContent?: string | null): L
   })
 
   if (translationContent?.trim()) {
+    const translationOffset = parseLrcOffset(translationContent)
+    const translationAlignOffsetMs = translationOffset.hasOffset
+      ? translationOffset.offsetMs
+      : mainOffset.offsetMs
     const translationsByTime = new Map<number, string[]>()
     for (const line of parseRawLrc(translationContent)) {
       const texts = normalizeTranslationTexts([line.text, ...line.extendedLyrics])
       if (texts.length === 0) continue
-      const bucket = translationsByTime.get(line.time)
+      const alignedTime = line.time - translationAlignOffsetMs
+      const bucket = translationsByTime.get(alignedTime)
       if (bucket) bucket.push(...texts)
-      else translationsByTime.set(line.time, texts)
+      else translationsByTime.set(alignedTime, texts)
     }
     if (translationsByTime.size > 0) {
       for (const line of mainLines) {
-        const external = translationsByTime.get(line.time)
+        const external = translationsByTime.get(line.time - mainOffset.offsetMs)
         if (external && external.length > 0) line.translation = external.join('\n')
       }
     }
