@@ -79,6 +79,34 @@ describe('libraryStore', () => {
       expect(useLibraryStore.getState().hiddenPaths).toEqual(paths)
     })
 
+    it('曲库与隐藏列表变化时同步专辑代表封面路径', async () => {
+      const { useLibraryStore } = await import('../libraryStore')
+      const { getAlbumCoverPath } = await import('../../utils/albumCoverCache')
+      const { albumKeyOfSong } = await import('../../utils/albums')
+      const songA = createMockSong({
+        id: '1',
+        path: '/music/album/a1.mp3',
+        album: '共享专辑',
+        artist: '歌手',
+      })
+      const songB = createMockSong({
+        id: '2',
+        path: '/music/album/a2.mp3',
+        album: '共享专辑',
+        artist: '歌手',
+      })
+      const albumKey = albumKeyOfSong(songA)
+
+      useLibraryStore.setState({ songs: [songA, songB], hiddenPaths: new Set() })
+      expect(getAlbumCoverPath(albumKey)).toBe(songA.path)
+
+      useLibraryStore.setState({ hiddenPaths: new Set([songA.path]) })
+      expect(getAlbumCoverPath(albumKey)).toBe(songB.path)
+
+      useLibraryStore.setState({ hiddenPaths: new Set(), songs: [songB, songA] })
+      expect(getAlbumCoverPath(albumKey)).toBe(songB.path)
+    })
+
     it('fetchHiddenPaths 空结果也标记 hiddenPathsLoaded=true（S5-16）', async () => {
       const { invoke } = await import('@tauri-apps/api/core')
       vi.mocked(invoke).mockImplementation(async (cmd: string) => {
@@ -648,6 +676,57 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     expect(getCachedCover('/music/old-c.mp3', 'small')).toBeUndefined()
     expect(getCachedCover('/music/new-d.mp3', 'small')).toBeUndefined()
     expect(getCachedCover('/music/b.mp3', 'small')).toBe('cover-b')
+  })
+
+  it('refreshSongPaths 刷新同专辑任意歌曲时失效共享专辑代表路径缓存', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const songA = createMockSong({
+      id: '1',
+      path: '/music/album/a1.mp3',
+      album: '共享专辑',
+      artist: '歌手',
+    })
+    const songB = createMockSong({
+      id: '2',
+      path: '/music/album/a2.mp3',
+      album: '共享专辑',
+      artist: '歌手',
+    })
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'refresh_songs_metadata') {
+        return {
+          success: true,
+          data: { requested: 1, refreshed: 1, failed: 0, covers: 1, lyrics: 1 },
+        } as never
+      }
+      if (cmd === 'get_songs') {
+        return { success: true, data: [songA, songB] } as never
+      }
+      if (cmd === 'get_artist_covers') return { success: true, data: {} } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const { setCachedCover, getCachedCover } = await import('../../hooks/useSongCover')
+    const { albumKeyOfSong } = await import('../../utils/albums')
+    const { resolveAlbumCoverPath, getAlbumCoverPath } = await import('../../utils/albumCoverCache')
+    const albumKey = albumKeyOfSong(songA)
+    const canonicalPath = resolveAlbumCoverPath(albumKey, songA.path)
+    expect(canonicalPath).toBe(songA.path)
+    setCachedCover(canonicalPath, 'small', 'old-shared-cover')
+    useLibraryStore.setState({ songs: [songA, songB], isLoading: false })
+
+    await useLibraryStore.getState().refreshSongPaths([songB.path], {
+      zh: '「测试」',
+      en: 'Test',
+    })
+
+    // 代表路径仍稳定指向专辑首曲，只清缓存；下一次同专辑歌曲仍读写同一缓存键
+    expect(getAlbumCoverPath(albumKey)).toBe(songA.path)
+    expect(getCachedCover(songA.path, 'small')).toBeUndefined()
+    expect(resolveAlbumCoverPath(albumKey, songB.path)).toBe(songA.path)
   })
 
   it('refreshSongPaths 空列表时不调用后端刷新，并提示没有可刷新的歌曲', async () => {

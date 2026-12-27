@@ -13,6 +13,8 @@ import {
 } from '../hooks/useSongCover'
 import { extractColors, NULL_COLORS } from '../utils/coverColors'
 import type { AlbumColors } from '../utils/coverColors'
+import { albumKeyOfSong } from '../utils/albums'
+import { resolveAlbumCoverPath } from '../utils/albumCoverCache'
 
 // 保持既有 import 路径兼容：AlbumColors / NULL_COLORS 等从 coverStore 重新导出
 export type { AlbumColors } from '../utils/coverColors'
@@ -108,13 +110,17 @@ async function loadCoverAndColors(path: string | null) {
   // 同步设置 path + 命中缓存的 cover/colors（避免切歌瞬间闪烁旧色）
   // 用 large 尺寸：播放器封面与背景取色需要 200px 的图（列表行内用的是 112px）
   const prev = useCoverStore.getState()
-  const cachedCover = getCachedCover(path, 'large') ?? null
-  const cachedColorsEntry = colorCache.get(path)
+  // 与列表 / 网格 / 详情共用专辑代表路径的封面与取色缓存；状态里的 path 仍保持当前歌曲实际路径
+  const currentSong = usePlayerStore.getState().currentSong
+  const song = currentSong && currentSong.path === path ? currentSong : null
+  const cachePath = song ? resolveAlbumCoverPath(albumKeyOfSong(song), song.path) : path
+  const cachedCover = getCachedCover(cachePath, 'large') ?? null
+  const cachedColorsEntry = colorCache.get(cachePath)
   const cachedColors = cachedColorsEntry ?? NULL_COLORS
   // 切歌且新封面不在缓存时继续保留上一张已显示的封面，等新封面到达后再替换
   // （底栏通过 CrossfadeImage 淡入）；确认新歌无封面或停止播放时才真正清空。
   const retainedCover = cachedCover ?? (prev.path !== null ? prev.cover : null)
-  const cachedXLarge = getCachedCover(path, 'xlarge') ?? null
+  const cachedXLarge = getCachedCover(cachePath, 'xlarge') ?? null
   const retainedXLarge = cachedXLarge ?? (prev.path !== null ? prev.xlargeCover : null)
   useCoverStore.setState({
     path,
@@ -140,10 +146,10 @@ async function loadCoverAndColors(path: string | null) {
   const xlargeTask =
     !cachedXLarge && typeof api.getSongCoverXLarge === 'function'
       ? Promise.resolve()
-          .then(() => api.getSongCoverXLarge(path))
+          .then(() => api.getSongCoverXLarge(cachePath))
           .then((xlarge) => {
             if (!isValid()) return xlarge
-            if (xlarge) setCachedCover(path, 'xlarge', xlarge)
+            if (xlarge) setCachedCover(cachePath, 'xlarge', xlarge)
             xlargeCover = xlarge
             useCoverStore.setState({ xlargeCover: xlarge })
             if (xlarge) setSystemMediaArtwork(path, xlarge)
@@ -156,15 +162,15 @@ async function loadCoverAndColors(path: string | null) {
   let cover = cachedCover
   if (!cover) {
     // #10 修复：先检查是否已有同一尺寸的 in-flight 请求，避免双倍请求
-    const pending = getPendingCoverRequest(path, 'large')
+    const pending = getPendingCoverRequest(cachePath, 'large')
     try {
-      cover = pending ? await pending : await api.getSongCoverLarge(path)
+      cover = pending ? await pending : await api.getSongCoverLarge(cachePath)
     } catch {
       cover = null
     }
     // 代际已失效：旧结果不写缓存 / state / 系统封面，直接放弃
     if (!isValid()) return
-    if (cover) setCachedCover(path, 'large', cover)
+    if (cover) setCachedCover(cachePath, 'large', cover)
     useCoverStore.setState({ cover, isLoading: false })
     // 若 512px 已先到，不要退回 200px 覆盖；否则立即用 200px 让系统小组件先显示专辑图
     setSystemMediaArtwork(path, xlargeCover ?? cover)
@@ -173,7 +179,7 @@ async function loadCoverAndColors(path: string | null) {
 
   // 提取颜色（若未命中缓存）；没有封面时也标记已解析，让展示层可以平滑回到默认底色
   if (cover && !cachedColorsEntry) {
-    const colors = await getColors(path, cover, isValid)
+    const colors = await getColors(cachePath, cover, isValid)
     if (!isValid()) return
     useCoverStore.setState({ colors, colorsPath: path })
   } else if (!cover && isValid()) {
@@ -230,13 +236,22 @@ export function invalidateCoverStoreCacheForPaths(paths: Iterable<string>) {
   }
   if (targets.size === 0) return
 
+  // 当前歌曲可能通过专辑代表路径共享封面缓存，失效代表路径时同样需要重置并重载
+  const currentPath = useCoverStore.getState().path
+  const currentSong = usePlayerStore.getState().currentSong
+  const currentAlbumKey = currentSong?.path === currentPath ? albumKeyOfSong(currentSong) : null
+  const currentCachePath =
+    currentAlbumKey && currentSong
+      ? resolveAlbumCoverPath(currentAlbumKey, currentSong.path)
+      : undefined
+  const affectsCurrent =
+    (currentPath !== null && targets.has(currentPath)) ||
+    (loadingPath !== null && targets.has(loadingPath)) ||
+    (currentCachePath !== undefined && targets.has(currentCachePath))
+
   invalidateCachedCovers(targets)
   for (const path of targets) colorCache.delete(path)
 
-  const currentPath = useCoverStore.getState().path
-  const affectsCurrent =
-    (currentPath !== null && targets.has(currentPath)) ||
-    (loadingPath !== null && targets.has(loadingPath))
   if (!affectsCurrent) return
 
   coverLoadGeneration += 1

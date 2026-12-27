@@ -23,6 +23,8 @@ import {
 import { setHotPlayCountsProvider } from './playQueueStore'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import { DEFAULT_SUPPORTED_EXTENSIONS, normalizeSupportedExtensions } from '../utils/audioFormats'
+import { getAlbumCoverPath, syncAlbumCoverPaths } from '../utils/albumCoverCache'
+import { albumKeyOfSong } from '../utils/albums'
 
 const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
   useOperationLogStore.getState().log(action, detail, error, meta)
@@ -366,6 +368,14 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       clearArtistAvatarCache()
       const songsOpId = ++fetchOpId
       const songs = await api.getSongs()
+      // set({ songs }) 会同步重建专辑代表路径表；先记下刷新前代表路径，供下方精确失效。
+      const refreshedPathSet = new Set(uniquePaths)
+      const previousAlbumCoverPaths = new Set<string>()
+      for (const song of get().songs) {
+        if (!refreshedPathSet.has(song.path)) continue
+        const coverPath = getAlbumCoverPath(albumKeyOfSong(song))
+        if (coverPath) previousAlbumCoverPaths.add(coverPath)
+      }
       if (songsOpId === fetchOpId) {
         set({ songs })
         void syncLyricOffsetsWithLibrary(songs)
@@ -382,6 +392,21 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       for (const path of nextPaths) {
         if (!previousPaths.has(path)) invalidatedPaths.add(path)
       }
+      // 专辑封面按共享代表路径缓存：刷新其中任意一首都要让所属专辑的缓存失效，
+      // 否则其余歌曲仍会读取旧专辑图；旧/新专辑归属都纳入，覆盖歌曲换专辑的情况。
+      const invalidatedAlbumKeys = new Set<string>()
+      for (const song of previousSongs) {
+        if (invalidatedPaths.has(song.path)) invalidatedAlbumKeys.add(albumKeyOfSong(song))
+      }
+      for (const song of songs) {
+        if (invalidatedPaths.has(song.path)) invalidatedAlbumKeys.add(albumKeyOfSong(song))
+      }
+      // 代表路径表由曲库派生且保持稳定；刷新会改变专辑封面内容，需把新旧代表路径都纳入失效。
+      for (const albumKey of invalidatedAlbumKeys) {
+        const coverPath = getAlbumCoverPath(albumKey)
+        if (coverPath) invalidatedPaths.add(coverPath)
+      }
+      for (const path of previousAlbumCoverPaths) invalidatedPaths.add(path)
       invalidateCoverStoreCacheForPaths(invalidatedPaths)
 
       // 标签里的歌手名变化时同步自定义歌手封面映射（映射里可能引用已不存在的歌手键）
@@ -706,6 +731,13 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     }
   },
 }))
+
+// 专辑代表封面路径由曲库歌曲 + 隐藏列表统一派生：每次变化同步重建，避免组件首渲染顺序决定缓存路径
+useLibraryStore.subscribe((state, prev) => {
+  if (state.songs !== prev.songs || state.hiddenPaths !== prev.hiddenPaths) {
+    syncAlbumCoverPaths(state.songs, state.hiddenPaths)
+  }
+})
 
 // 让随机热播能同步读到最新播放次数（由 libraryStore 主动注册，避免静态循环依赖）
 setHotPlayCountsProvider(() => useLibraryStore.getState().playCounts)

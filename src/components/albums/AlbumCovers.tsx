@@ -5,7 +5,8 @@ import { useArtistAvatar } from '../../hooks/useArtistAvatar'
 import { coverDataUrl } from '../../utils/coverImage'
 import { cn } from '../../utils/cn'
 import type { Song } from '../../types'
-import type { Album } from '../../utils/albums'
+import { albumKeyOfSong, type Album } from '../../utils/albums'
+import { resolveAlbumCoverPath } from '../../utils/albumCoverCache'
 import type { Artist } from '../../utils/artists'
 
 /**
@@ -44,10 +45,12 @@ export const CoverArt = memo(function CoverArt({
 }) {
   const enabled = eager || preload
   const hasCustomCover = Boolean(customCoverSongPath)
+  // 同一专辑的卡片 / 详情 / 列表行共用一个代表曲目路径的封面缓存，避免按歌曲路径重复请求
+  const albumCoverPath = resolveAlbumCoverPath(albumKeyOfSong(song), song.path)
   // 专辑封面始终作为兜底加载：在线歌手图缺图时无缝沿用旧版专辑图，不出现空白/首字占位
-  const { cover } = useSongCover(song.path, 'xlarge', enabled)
+  const { cover } = useSongCover(albumCoverPath, 'xlarge', enabled)
   // 二级菜单已经缓存 200px 的 large 封面：详情 512px 还在加载时先用它兜底，避免切图先空一拍
-  const { cover: previewCover } = useSongCover(song.path, 'large', false)
+  const { cover: previewCover } = useSongCover(albumCoverPath, 'large', false)
   const displayCover = cover ?? previewCover
   const { cover: customCover } = useSongCover(
     customCoverSongPath,
@@ -92,7 +95,11 @@ export const RailAlbumCover = memo(function RailAlbumCover({
   album: Album
   active: boolean
 }) {
-  const { cover } = useSongCover(album.coverSong.path, 'rail', true)
+  const { cover } = useSongCover(
+    resolveAlbumCoverPath(album.key, album.coverSong.path),
+    'rail',
+    true
+  )
   return (
     <span
       className={cn(
@@ -132,7 +139,11 @@ export const RailArtistCover = memo(function RailArtistCover({
   active: boolean
 }) {
   const hasCustomCover = Boolean(customCoverSongPath)
-  const { cover } = useSongCover(artist.coverSong.path, 'rail', true)
+  const { cover } = useSongCover(
+    resolveAlbumCoverPath(albumKeyOfSong(artist.coverSong), artist.coverSong.path),
+    'rail',
+    true
+  )
   const { cover: customCover } = useSongCover(customCoverSongPath, 'rail', hasCustomCover)
   const { avatar } = useArtistAvatar(artist.name, !hasCustomCover)
   const image = hasCustomCover ? (customCover ?? cover) : (avatar ?? cover)

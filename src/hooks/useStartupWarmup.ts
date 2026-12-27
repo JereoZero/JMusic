@@ -7,6 +7,8 @@ import { loadLyricSource } from '../utils/lyricsCache'
 import { parseLrc, cacheParsedLyrics } from '../utils/lyricsParser'
 import { preblurMiniControlCover } from '../utils/miniControlBlur'
 import { prefetchCovers } from '../hooks/useSongCover'
+import { prefetchAlbumCovers, type AlbumCoverTarget } from '../utils/albumCoverPrefetch'
+import { albumKeyOfSong } from '../utils/albums'
 import { buildLibraryIndex, sortAlbumsList, sortArtistsList } from '../utils/librarySelectors'
 import { sortSongs } from '../utils/songSort'
 import type { Song, ViewType } from '../types'
@@ -28,14 +30,14 @@ const GRID_HOVER_PREVIEW_COUNT = 12
 const PLAYLIST_PREVIEW_COUNT = 30
 
 export interface CoverWarmupTargets {
-  /** 默认本地列表（播放次数降序）首屏 112px 行内图标 */
-  localPreviewPaths: string[]
+  /** 默认本地列表（播放次数降序）首屏 112px 行内图标（按专辑收敛） */
+  localPreviewTargets: AlbumCoverTarget[]
   /** 专辑网格默认排序（歌曲数降序）首屏 512px 封面 */
-  albumPaths: string[]
-  /** 歌手网格默认排序（歌曲数降序）首屏 512px 封面 */
-  artistPaths: string[]
+  albumTargets: AlbumCoverTarget[]
+  /** 歌手网格默认排序（歌曲数降序）首屏 512px 封面（缺头像时回退专辑封面） */
+  artistTargets: AlbumCoverTarget[]
   /** 侧栏悬停时优先预热的前两行网格封面 */
-  gridPreviewPaths: string[]
+  gridPreviewTargets: AlbumCoverTarget[]
 }
 
 function uniquePaths(paths: Array<string | undefined | null>): string[] {
@@ -45,6 +47,31 @@ function uniquePaths(paths: Array<string | undefined | null>): string[] {
     if (!path || seen.has(path)) continue
     seen.add(path)
     result.push(path)
+  }
+  return result
+}
+
+/** 按专辑键收敛歌曲列表预热目标：同一专辑只预热其代表曲目路径 */
+function albumTargetsFromSongs(songs: Song[]): AlbumCoverTarget[] {
+  const seen = new Set<string>()
+  const result: AlbumCoverTarget[] = []
+  for (const song of songs) {
+    if (!song.path) continue
+    const albumKey = albumKeyOfSong(song)
+    if (seen.has(albumKey)) continue
+    seen.add(albumKey)
+    result.push({ albumKey, path: song.path })
+  }
+  return result
+}
+
+function uniqueAlbumTargets(targets: AlbumCoverTarget[]): AlbumCoverTarget[] {
+  const seen = new Set<string>()
+  const result: AlbumCoverTarget[] = []
+  for (const target of targets) {
+    if (!target.albumKey || !target.path || seen.has(target.albumKey)) continue
+    seen.add(target.albumKey)
+    result.push(target)
   }
   return result
 }
@@ -61,14 +88,14 @@ export function buildCoverWarmupTargets(
   hiddenPaths?: Set<string>,
   playCounts?: Map<string, number>
 ): CoverWarmupTargets {
-  const { albums, artists } = buildLibraryIndex(songs)
-  const topAlbums = sortAlbumsList(albums, 'count').slice(0, WARMUP_TIMING.coverMaxAlbums)
-  const topArtists = sortArtistsList(artists, 'count').slice(0, WARMUP_TIMING.coverMaxArtists)
-
   const visibleSongs =
     hiddenPaths && hiddenPaths.size > 0
       ? songs.filter((song) => !hiddenPaths.has(song.path))
       : songs
+  // 与专辑 / 歌手网格使用同一份可见曲库派生分组，避免预热已隐藏专辑的封面
+  const { albums, artists } = buildLibraryIndex(visibleSongs)
+  const topAlbums = sortAlbumsList(albums, 'count').slice(0, WARMUP_TIMING.coverMaxAlbums)
+  const topArtists = sortArtistsList(artists, 'count').slice(0, WARMUP_TIMING.coverMaxArtists)
   const localSorted = sortSongs(
     visibleSongs,
     {
@@ -82,19 +109,25 @@ export function buildCoverWarmupTargets(
     null,
     playCounts
   )
-  const localPaths = uniquePaths(
-    localSorted.slice(0, WARMUP_TIMING.coverMaxLocalPreview).map((song) => song.path)
+  const localPreviewTargets = albumTargetsFromSongs(
+    localSorted.slice(0, WARMUP_TIMING.coverMaxLocalPreview)
   )
-  const albumPaths = uniquePaths(topAlbums.map((album) => album.coverSong.path))
-  const artistPaths = uniquePaths(topArtists.map((artist) => artist.coverSong.path))
+  const albumTargets: AlbumCoverTarget[] = topAlbums.map((album) => ({
+    albumKey: album.key,
+    path: album.coverSong.path,
+  }))
+  const artistTargets: AlbumCoverTarget[] = topArtists.map((artist) => ({
+    albumKey: albumKeyOfSong(artist.coverSong),
+    path: artist.coverSong.path,
+  }))
 
   return {
-    localPreviewPaths: localPaths,
-    albumPaths,
-    artistPaths,
-    gridPreviewPaths: uniquePaths([
-      ...albumPaths.slice(0, GRID_HOVER_PREVIEW_COUNT),
-      ...artistPaths.slice(0, GRID_HOVER_PREVIEW_COUNT),
+    localPreviewTargets,
+    albumTargets: uniqueAlbumTargets(albumTargets),
+    artistTargets: uniqueAlbumTargets(artistTargets),
+    gridPreviewTargets: uniqueAlbumTargets([
+      ...albumTargets.slice(0, GRID_HOVER_PREVIEW_COUNT),
+      ...artistTargets.slice(0, GRID_HOVER_PREVIEW_COUNT),
     ]),
   }
 }
@@ -154,23 +187,24 @@ export function useStartupWarmup() {
         libraryState.playCounts
       )
 
-      // 1) 默认本地列表首屏：112px 行内小图立即入队
-      if (targets.localPreviewPaths.length > 0) {
-        prefetchCovers(targets.localPreviewPaths)
+      // 1) 默认本地列表首屏：112px 行内小图立即入队（同专辑共用代表路径）
+      if (targets.localPreviewTargets.length > 0) {
+        prefetchAlbumCovers(targets.localPreviewTargets)
       }
 
       // 2) 专辑 / 歌手网格首屏：512px，小批错峰，首批优先覆盖默认排序最前面的卡片
-      const gridPaths = uniquePaths([...targets.albumPaths, ...targets.artistPaths])
+      const gridTargets = uniqueAlbumTargets([...targets.albumTargets, ...targets.artistTargets])
       let gridCursor = 0
       const feedGrid = () => {
-        if (cancelled || gridCursor >= gridPaths.length) return
-        prefetchCovers(gridPaths.slice(gridCursor, gridCursor + WARMUP_TIMING.coverBatchSize), {
-          size: 'xlarge',
-        })
+        if (cancelled || gridCursor >= gridTargets.length) return
+        prefetchAlbumCovers(
+          gridTargets.slice(gridCursor, gridCursor + WARMUP_TIMING.coverBatchSize),
+          { size: 'xlarge' }
+        )
         gridCursor += WARMUP_TIMING.coverBatchSize
         schedule(feedGrid, WARMUP_TIMING.coverGapMs)
       }
-      if (gridPaths.length > 0) feedGrid()
+      if (gridTargets.length > 0) feedGrid()
     }
 
     const runWarmup = async () => {
@@ -244,8 +278,8 @@ export function useStartupWarmup() {
         libraryState.hiddenPaths,
         libraryState.playCounts
       )
-      if (targets.gridPreviewPaths.length > 0) {
-        prefetchCovers(targets.gridPreviewPaths, { size: 'xlarge' })
+      if (targets.gridPreviewTargets.length > 0) {
+        prefetchAlbumCovers(targets.gridPreviewTargets, { size: 'xlarge' })
       }
     } else if (view === 'local') {
       const targets = buildCoverWarmupTargets(
@@ -253,8 +287,8 @@ export function useStartupWarmup() {
         libraryState.hiddenPaths,
         libraryState.playCounts
       )
-      if (targets.localPreviewPaths.length > 0) {
-        prefetchCovers(targets.localPreviewPaths)
+      if (targets.localPreviewTargets.length > 0) {
+        prefetchAlbumCovers(targets.localPreviewTargets)
       }
     } else if (view === 'playlists') {
       const coverPaths = playlistPreviewPaths(usePlaylistStore.getState().playlists)

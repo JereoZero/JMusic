@@ -504,6 +504,36 @@ fn process_folder_fallback_candidates(
     (thumbs, tokens)
 }
 
+/// 同一批中共享同一封面 token 的歌曲只读取/解码/缩放/编码一次，
+/// 再把缩略图缓存按路径写入（首路径落盘，其余路径尽量硬链接共享）。
+fn create_thumbnails_for_cover_tokens(
+    covers: Vec<(String, String)>,
+    size: u32,
+) -> HashMap<String, String> {
+    use rayon::prelude::*;
+
+    let mut groups: HashMap<String, Vec<String>> = HashMap::new();
+    for (path, token) in covers {
+        groups.entry(token).or_default().push(path);
+    }
+
+    groups
+        .into_par_iter()
+        .flat_map_iter(|(token, paths)| {
+            let Some(representative) = paths.first() else {
+                return Vec::new();
+            };
+            let Some(bytes) = crate::cover_store::read_cover_bytes_for_song(&token, representative)
+            else {
+                return Vec::new();
+            };
+            crate::thumbnail::create_thumbnails_for_paths(&bytes, &paths, size)
+                .into_iter()
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn get_song_covers_batch(
     db: State<'_, Database>,
@@ -571,21 +601,10 @@ pub async fn get_song_covers_batch(
         HashMap::new()
     } else {
         tokio::task::spawn_blocking(move || {
-            use rayon::prelude::*;
-            covers_for_thumbnail
-                .into_par_iter()
-                .filter_map(|(path, cover)| {
-                    // cover 现在是 `file:{文件名}` 或旧的 base64，统一经 cover_store 解析。
-                    // 缩略图生成失败时**不回退整图**：这是列表用的小位图，塞进几 MB
-                    // 原图会让一次批量请求放大成几十 MB 的 IPC 负载与内存占用。
-                    let thumbnail = crate::cover_store::read_cover_bytes_for_song(&cover, &path)
-                        .and_then(|bytes| {
-                            crate::thumbnail::create_thumbnail(&bytes, &path, THUMBNAIL_SMALL_SIZE)
-                                .ok()
-                        })?;
-                    Some((path, thumbnail))
-                })
-                .collect()
+            // cover 现在是 `file:{文件名}` 或旧的 base64，统一经 cover_store 解析。
+            // 同专辑多首歌共享同一 token 时只生成一次缩略图，避免重复解码/缩放/编码；
+            // 缩略图生成失败时**不回退整图**，防止批量 IPC 被原图放大。
+            create_thumbnails_for_cover_tokens(covers_for_thumbnail, THUMBNAIL_SMALL_SIZE)
         })
         .await
         .map_err(|e| e.to_string())?
@@ -621,25 +640,24 @@ pub async fn get_song_covers_batch(
         let album_successes: HashMap<String, (String, String)> = if album_candidates.is_empty() {
             HashMap::new()
         } else {
+            let token_by_path: HashMap<String, String> = album_candidates.into_iter().collect();
+            let covers: Vec<(String, String)> = token_by_path
+                .iter()
+                .map(|(path, token)| (path.clone(), token.clone()))
+                .collect();
             match tokio::task::spawn_blocking(move || {
-                use rayon::prelude::*;
-                album_candidates
-                    .into_par_iter()
-                    .filter_map(|(path, token)| {
-                        let thumbnail = crate::cover_store::read_cover_bytes_for_song(
-                            &token, &path,
-                        )
-                        .and_then(|bytes| {
-                            crate::thumbnail::create_thumbnail(&bytes, &path, THUMBNAIL_SMALL_SIZE)
-                                .ok()
-                        })?;
-                        Some((path, (token, thumbnail)))
-                    })
-                    .collect::<HashMap<_, _>>()
+                create_thumbnails_for_cover_tokens(covers, THUMBNAIL_SMALL_SIZE)
             })
             .await
             {
-                Ok(successes) => successes,
+                Ok(thumbs) => thumbs
+                    .into_iter()
+                    .filter_map(|(path, thumb)| {
+                        token_by_path
+                            .get(&path)
+                            .map(|token| (path, (token.clone(), thumb)))
+                    })
+                    .collect(),
                 Err(e) => {
                     tracing::warn!("Album fallback thumbnail task failed: {}", e);
                     HashMap::new()
@@ -789,17 +807,7 @@ pub async fn get_song_covers_batch_at_size(
         HashMap::new()
     } else {
         tokio::task::spawn_blocking(move || {
-            use rayon::prelude::*;
-            covers_for_thumbnail
-                .into_par_iter()
-                .filter_map(|(path, cover)| {
-                    let thumbnail = crate::cover_store::read_cover_bytes_for_song(&cover, &path)
-                        .and_then(|bytes| {
-                            crate::thumbnail::create_thumbnail(&bytes, &path, size).ok()
-                        })?;
-                    Some((path, thumbnail))
-                })
-                .collect()
+            create_thumbnails_for_cover_tokens(covers_for_thumbnail, size)
         })
         .await
         .map_err(|e| e.to_string())?

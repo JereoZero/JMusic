@@ -12,6 +12,7 @@ import { isSupportedAudioPath, isUnsupportedPlaceholderSong } from '../utils/aud
 import { cn } from '../utils/cn'
 import Tooltip from './Tooltip'
 import { albumKeyOfSong } from '../utils/albums'
+import { resolveAlbumCoverPath } from '../utils/albumCoverCache'
 import { artistKeyOfName, parseArtists } from '../utils/artists'
 import HighlightText from './HighlightText'
 import { getSongListGridColumns, type SongListColumnConfig } from './songListColumns'
@@ -75,7 +76,7 @@ const SongItem = memo(function SongItem({
   onItemClick,
   isActive = false,
 }: SongItemProps) {
-  const { cover } = useSongCover(song.path)
+  const { cover } = useSongCover(resolveAlbumCoverPath(albumKeyOfSong(song), song.path))
   const supportedFormats = useLibraryStore((s) => s.supportedFormats)
   const isUnsupportedPlaceholder = isUnsupportedPlaceholderSong(song.artist, song.album)
   const isPlayable = !isUnsupportedPlaceholder && isSupportedAudioPath(song.path, supportedFormats)

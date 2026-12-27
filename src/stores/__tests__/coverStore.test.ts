@@ -11,6 +11,7 @@ import {
   NULL_COLORS,
 } from '../coverStore'
 import { clearCoverCache, getCachedCover } from '../../hooks/useSongCover'
+import { clearAlbumCoverPathRegistry, syncAlbumCoverPaths } from '../../utils/albumCoverCache'
 import type { AlbumColors } from '../../utils/coverColors'
 import type { Song } from '../../types'
 
@@ -38,11 +39,11 @@ vi.mock('../../api', () => ({
   },
 }))
 
-const makeSong = (id: string): Song => ({
+const makeSong = (id: string, album = `专辑-${id}`): Song => ({
   id,
   title: id,
   artist: '歌手',
-  album: '专辑',
+  album,
   duration: 200,
   path: `/music/${id}.mp3`,
   created_at: '2026-01-01T00:00:00Z',
@@ -68,6 +69,7 @@ describe('coverStore 切歌封面过渡', () => {
     usePlayerStore.setState({ currentSong: null })
     clearCoverStoreCache()
     clearCoverCache()
+    clearAlbumCoverPathRegistry()
     vi.clearAllMocks()
     extractColorsSpy.mockResolvedValue(COLOR_NEW)
     initCoverStore()
@@ -261,6 +263,69 @@ describe('coverStore 切歌封面过渡', () => {
       usePlayerStore.setState({ currentSong: makeSong('a') })
     })
     expect(vi.mocked(api.getSongCoverLarge)).toHaveBeenCalledTimes(calls)
+  })
+
+  it('同专辑不同歌曲共用代表路径的封面与取色缓存', async () => {
+    vi.mocked(api.getSongCoverLarge).mockResolvedValue('cover-album')
+    vi.mocked(api.getSongCoverXLarge).mockResolvedValue('cover-album-xl')
+    extractColorsSpy.mockResolvedValue(COLOR_NEW)
+    const songA = makeSong('a', '共享专辑')
+    const songB = makeSong('b', '共享专辑')
+    syncAlbumCoverPaths([songA, songB])
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: songA })
+    })
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-album'))
+    await waitFor(() => expect(useCoverStore.getState().colorsPath).toBe('/music/a.mp3'))
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: songB })
+    })
+    await waitFor(() => expect(useCoverStore.getState().path).toBe('/music/b.mp3'))
+    expect(useCoverStore.getState().cover).toBe('cover-album')
+    expect(useCoverStore.getState().xlargeCover).toBe('cover-album-xl')
+    expect(useCoverStore.getState().colorsPath).toBe('/music/b.mp3')
+    await waitFor(() => expect(getCachedCover('/music/a.mp3', 'xlarge')).toBe('cover-album-xl'))
+    expect(api.getSongCoverLarge).toHaveBeenCalledTimes(1)
+    expect(api.getSongCoverLarge).toHaveBeenCalledWith('/music/a.mp3')
+    expect(api.getSongCoverXLarge).toHaveBeenCalledTimes(1)
+    expect(api.getSongCoverXLarge).toHaveBeenCalledWith('/music/a.mp3')
+    expect(extractColorsSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('同专辑共享封面的当前歌曲：失效代表路径也会重置并重载当前封面', async () => {
+    let largeCall = 0
+    vi.mocked(api.getSongCoverLarge).mockImplementation(async () => {
+      largeCall += 1
+      return `cover-album-${largeCall}`
+    })
+    extractColorsSpy.mockResolvedValue(COLOR_NEW)
+    const songA = makeSong('a', '共享专辑')
+    const songB = makeSong('b', '共享专辑')
+    syncAlbumCoverPaths([songA, songB])
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: songA })
+    })
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-album-1'))
+
+    act(() => {
+      usePlayerStore.setState({ currentSong: songB })
+    })
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-album-1'))
+    expect(useCoverStore.getState().path).toBe('/music/b.mp3')
+
+    act(() => invalidateCoverStoreCacheForPaths(['/music/a.mp3']))
+    expect(useCoverStore.getState().path).toBeNull()
+    expect(useCoverStore.getState().cover).toBeNull()
+
+    reloadCurrentCover()
+    await waitFor(() => expect(useCoverStore.getState().cover).toBe('cover-album-2'))
+    expect(useCoverStore.getState().path).toBe('/music/b.mp3')
+    expect(api.getSongCoverLarge).toHaveBeenCalledTimes(2)
+    // 仍复用专辑代表路径，只重新请求这一张专辑封面
+    expect(api.getSongCoverLarge).toHaveBeenLastCalledWith('/music/a.mp3')
   })
 
   it('按路径精确失效只重取受影响歌曲，未受影响的封面与取色缓存保留', async () => {

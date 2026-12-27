@@ -14,6 +14,7 @@ import { useEntityNavStore } from '../stores/entityNavStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
 import { getMainBackgroundKind } from '../utils/mainBackground'
 import { albumKeyOfSong } from '../utils/albums'
+import { resolveAlbumCoverPath } from '../utils/albumCoverCache'
 import { artistKeyOfName } from '../utils/artists'
 import { PRIMARY_COLOR_CSS_VAR, ensureReadableAccent } from '../config/themes'
 import { cn } from '../utils/cn'
@@ -213,7 +214,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
 
   // 歌词页封面是 280×280，coverStore 里的 200px 图会被放大而发糊：
   // 单独取 512px 高清档，拿到前先用 200px 顶上（避免空白闪烁）
-  const { cover: hdCover } = useSongCover(currentSong?.path, 'xlarge')
+  const hdCoverPath = currentSong
+    ? resolveAlbumCoverPath(albumKeyOfSong(currentSong), currentSong.path)
+    : undefined
+  const { cover: hdCover } = useSongCover(hdCoverPath, 'xlarge')
   const rawCover = hdCover ?? coverBase64
   // 切歌时新封面未就绪先保留上一张（CrossfadeImage 负责新旧淡入过渡），
   // 只有「当前歌曲已加载完且确实没有封面」时才清空回占位图标。

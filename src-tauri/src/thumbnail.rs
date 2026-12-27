@@ -109,6 +109,12 @@ fn parse_thumbnail_filename(name: &str) -> Option<(&str, u64, u32)> {
     Some((hash, mtime, size))
 }
 
+fn thumbnail_path_in_dir(dir: &Path, song_path: &str, size: u32) -> Option<PathBuf> {
+    let mtime = get_source_mtime(song_path)?;
+    let hash = path_to_hash(song_path);
+    Some(dir.join(thumbnail_filename(&hash, mtime, size)))
+}
+
 /// 获取缩略图路径（基于源文件 mtime）
 /// 返回 None 表示源文件不存在（无法获取 mtime），此时不应缓存
 pub fn get_thumbnail_path(song_path: &str, size: u32) -> Result<Option<PathBuf>, String> {
@@ -357,17 +363,8 @@ fn write_thumbnail_atomic(thumbnail_path: &Path, buffer: &[u8]) -> Result<(), St
     result
 }
 
-pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result<String, String> {
-    let dir = get_thumbnails_dir()?;
-    create_thumbnail_in_dir(&dir, cover_data, song_path, size)
-}
-
-fn create_thumbnail_in_dir(
-    dir: &Path,
-    cover_data: &[u8],
-    song_path: &str,
-    size: u32,
-) -> Result<String, String> {
+/// 只执行解码、缩放与 JPEG 编码，不写缓存文件：供单张与批量同封面复用。
+fn create_thumbnail_bytes(cover_data: &[u8], size: u32) -> Result<Vec<u8>, String> {
     // 封面来自用户本地文件，属于不可信输入：限制解码尺寸/内存，避免
     // 「几 KB 的压缩图解出几十 GB 像素」的 decompression bomb 拖垮进程。
     let mut reader = ImageReader::new(Cursor::new(cover_data))
@@ -387,24 +384,92 @@ fn create_thumbnail_in_dir(
 
     let thumbnail = img.resize_to_fill(size, size, filter);
 
-    let hash = path_to_hash(song_path);
-    let mtime =
-        get_source_mtime(song_path).ok_or_else(|| "Failed to get source file mtime".to_string())?;
-    let thumbnail_path = dir.join(thumbnail_filename(&hash, mtime, size));
+    // 显式转 RGB8 再编码：JPEG 不支持 alpha，且要按尺寸给质量（默认 75 会糊）。
+    encode_jpeg(&thumbnail.to_rgb8(), jpeg_quality(size))
+}
+
+pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result<String, String> {
+    let dir = get_thumbnails_dir()?;
+    create_thumbnail_in_dir(&dir, cover_data, song_path, size)
+}
+
+fn create_thumbnail_in_dir(
+    dir: &Path,
+    cover_data: &[u8],
+    song_path: &str,
+    size: u32,
+) -> Result<String, String> {
+    let buffer = create_thumbnail_bytes(cover_data, size)?;
+    let thumbnail_path = thumbnail_path_in_dir(dir, song_path, size)
+        .ok_or_else(|| "Failed to get source file mtime".to_string())?;
 
     // 这里**不做**旧 mtime 文件的清理：文件名里的 mtime 未知，只能枚举整个缓存
     // 目录才能找到，而批量生成 N 张就会变成 N 次全目录扫描（O(n²)）。
     // 旧文件由 cleanup_orphan_thumbnails 在扫描结束时统一回收——由于路径由当前
     // mtime 推导，旧文件不会被读取，只占磁盘，不影响正确性。
 
-    // 显式转 RGB8 再编码：JPEG 不支持 alpha，且要按尺寸给质量（默认 75 会糊）。
-    let buffer = encode_jpeg(&thumbnail.to_rgb8(), jpeg_quality(size))?;
-
     write_thumbnail_atomic(&thumbnail_path, &buffer)?;
 
     let encoded = STANDARD.encode(&buffer);
     memory_cache_insert(thumbnail_path, encoded.clone());
     Ok(encoded)
+}
+
+/// 同一张封面内容批量写入多个歌曲路径的缩略图缓存：
+/// 只解码/缩放/编码一次，首路径写正式缓存，其余路径优先硬链接共享同一份数据
+/// （跨盘或文件系统不支持硬链接时回退为写独立副本），返回值每个路径都带同一 base64。
+/// 调用方负责按封面 token 分组，保证传入的歌曲路径共享同一封面内容。
+pub fn create_thumbnails_for_paths(
+    cover_data: &[u8],
+    song_paths: &[String],
+    size: u32,
+) -> HashMap<String, String> {
+    let Ok(dir) = get_thumbnails_dir() else {
+        return HashMap::new();
+    };
+    create_thumbnails_for_paths_in_dir(&dir, cover_data, song_paths, size)
+}
+
+fn create_thumbnails_for_paths_in_dir(
+    dir: &Path,
+    cover_data: &[u8],
+    song_paths: &[String],
+    size: u32,
+) -> HashMap<String, String> {
+    if song_paths.is_empty() {
+        return HashMap::new();
+    }
+    let Ok(buffer) = create_thumbnail_bytes(cover_data, size) else {
+        return HashMap::new();
+    };
+    let encoded = STANDARD.encode(&buffer);
+    let mut result = HashMap::with_capacity(song_paths.len());
+    let mut first_cache_path: Option<PathBuf> = None;
+
+    for song_path in song_paths {
+        let Some(cache_path) = thumbnail_path_in_dir(dir, song_path, size) else {
+            continue;
+        };
+        let written = match &first_cache_path {
+            Some(source) => {
+                // 同一目录内优先硬链接：每个路径都能走独立缓存命中/过期清理，
+                // 但底层只占一份磁盘块；不支持硬链接时回退为写副本。
+                fs::hard_link(source, &cache_path).is_ok()
+                    || write_thumbnail_atomic(&cache_path, &buffer).is_ok()
+            }
+            None => write_thumbnail_atomic(&cache_path, &buffer).is_ok(),
+        };
+        if !written {
+            continue;
+        }
+        if first_cache_path.is_none() {
+            first_cache_path = Some(cache_path.clone());
+            // 只把首路径放进进程内 LRU：其余路径与它内容一致，避免重复 base64 字符串放大内存。
+            memory_cache_insert(cache_path, encoded.clone());
+        }
+        result.insert(song_path.clone(), encoded.clone());
+    }
+    result
 }
 
 /// 清理缩略图缓存，返回删除的文件数。
@@ -909,6 +974,73 @@ mod tests {
             read_valid_thumbnail_file(&cache_dir.join(&names[0])).as_deref(),
             Some(bytes.as_slice())
         );
+    }
+
+    #[test]
+    fn create_thumbnails_for_paths_shares_one_generation_without_tmp_files() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cache_dir = dir.path().join("thumbs");
+        fs::create_dir_all(&cache_dir).unwrap();
+        let paths: Vec<String> = (0..3)
+            .map(|i| {
+                let song = dir.path().join(format!("song-{i}.mp3"));
+                fs::write(&song, b"audio").unwrap();
+                song.to_string_lossy().to_string()
+            })
+            .collect();
+
+        let img = image::RgbImage::from_fn(32, 32, |x, y| {
+            image::Rgb([(x * 7) as u8, (y * 5) as u8, 100])
+        });
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+
+        let result =
+            create_thumbnails_for_paths_in_dir(&cache_dir, &png, &paths, THUMBNAIL_SMALL_SIZE);
+
+        assert_eq!(result.len(), paths.len());
+        let encoded = result.get(&paths[0]).expect("首个路径应返回缩略图").clone();
+        let bytes = STANDARD.decode(&encoded).unwrap();
+        assert!(is_valid_jpeg_bytes(&bytes));
+        for path in &paths {
+            assert_eq!(
+                result.get(path),
+                Some(&encoded),
+                "同封面路径应返回同一份结果"
+            );
+        }
+        let names: Vec<String> = fs::read_dir(&cache_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(names.len(), paths.len(), "每个路径应各有一份缓存且无 .tmp");
+        assert!(!names.iter().any(|name| name.ends_with(".tmp")));
+        for path in &paths {
+            let cache_path = thumbnail_path_in_dir(&cache_dir, path, THUMBNAIL_SMALL_SIZE).unwrap();
+            assert_eq!(read_valid_thumbnail_file(&cache_path), Some(bytes.clone()));
+        }
+    }
+
+    #[test]
+    fn create_thumbnails_for_paths_returns_empty_for_invalid_cover() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let song = dir.path().join("song.mp3");
+        fs::write(&song, b"audio").unwrap();
+        let cache_dir = dir.path().join("thumbs");
+        fs::create_dir_all(&cache_dir).unwrap();
+
+        let result = create_thumbnails_for_paths_in_dir(
+            &cache_dir,
+            b"not an image",
+            &[song.to_string_lossy().to_string()],
+            THUMBNAIL_SMALL_SIZE,
+        );
+
+        assert!(result.is_empty());
+        assert_eq!(fs::read_dir(&cache_dir).unwrap().count(), 0);
     }
 
     #[test]
