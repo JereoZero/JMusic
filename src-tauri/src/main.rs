@@ -140,6 +140,15 @@ fn main() {
         );
     }
 
+    // Windows 正式版启动前，先释放修复前旧开发/测试构建占用的正式目录和单实例锁。
+    // 新版开发/测试构建已使用独立命名空间，不会被这里清理，可与正式版同时运行。
+    #[cfg(target_os = "windows")]
+    if !startup_channel.is_isolated() {
+        startup_isolation::cleanup_legacy_instances_for_official_startup(
+            &startup_context.config().identifier,
+        );
+    }
+
     // setup 闭包需要这些诊断信息；主流程在 `.build()` 失败分支里还会再用到。
     #[cfg(target_os = "windows")]
     let setup_isolated_local_data_dir = isolated_local_data_dir.clone();

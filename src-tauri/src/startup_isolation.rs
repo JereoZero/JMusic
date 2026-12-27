@@ -13,6 +13,9 @@
 //!   `<identifier>-test`。
 //! - 只覆盖 Tauri 的 `local_data` 目录；`app_data`（曲库指针、Agent 控制运行文件）
 //!   保持共享，保证开发/测试版本仍能直接打开用户的真实曲库。
+//! - 正式版启动前会识别并结束“修复前编译的旧开发/测试进程”：这些旧二进制没有隔离逻辑，
+//!   仍占着正式版的 WebView2 数据目录和单实例锁；新版开发/测试进程已使用独立锁与目录，
+//!   不会被清理，可与正式版共存。
 //! - `.build()` 失败时写日志并弹出可读错误对话框，避免只有静默 panic。
 
 use std::path::{Path, PathBuf};
@@ -86,6 +89,47 @@ fn exe_path_is_workspace_target(path: &Path) -> bool {
         previous_is_target = name.eq_ignore_ascii_case("target");
     }
     false
+}
+
+/// 判断可执行文件是否是“修复前编译、没有启动隔离”的开发/测试产物。
+///
+/// 匹配规则只针对开发/测试产物，避免误伤正式安装版
+/// （`%LOCALAPPDATA%\JlocalMusic\jlocal.exe`）：
+/// - 位于工作区 `target/debug` 或 `target/release` 下的构建；
+/// - 按测试包命名约定生成、文件名包含「测试版」或「绿色版」的 JlocalMusic 可执行文件。
+pub fn is_legacy_unisolated_dev_test_path(path: &Path) -> bool {
+    if exe_path_is_workspace_target(path) {
+        return true;
+    }
+    let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let lower = file_name.to_ascii_lowercase();
+    let looks_like_app = lower.starts_with("jlocalmusic") || lower == "jlocal.exe";
+    if !looks_like_app {
+        return false;
+    }
+    file_name.contains("测试版") || file_name.contains("绿色版")
+}
+
+/// 根据候选进程的顶层窗口类名，判断是否应跳过旧版清理。
+///
+/// - 新版开发/测试进程会创建 `<identifier>-dev-sic` / `<identifier>-test-sic` 隐藏窗口，
+///   说明它已使用独立锁与数据目录，不能结束；
+/// - 若进程占用的是另一个产品标识（例如标准版启动时遇到 Pro 旧构建的
+///   `com.jlocalmusic.pro-sic`），它与当前正式版不冲突，也不能结束。
+pub fn should_skip_legacy_cleanup(classes: &[String], identifier: &str) -> bool {
+    if classes
+        .iter()
+        .any(|class| class.ends_with("-dev-sic") || class.ends_with("-test-sic"))
+    {
+        return true;
+    }
+    classes.iter().any(|class| {
+        class
+            .strip_suffix("-sic")
+            .is_some_and(|class_identifier| !class_identifier.eq_ignore_ascii_case(identifier))
+    })
 }
 
 /// 隔离后的 WebView2 / local_data 目录：`%LOCALAPPDATA%\<identifier>-{dev|test}`。
@@ -210,6 +254,281 @@ fn encode_wide(value: &str) -> Vec<u16> {
         .encode_wide()
         .chain(std::iter::once(0))
         .collect()
+}
+
+/// 正式版启动前清理修复前的旧开发/测试进程。
+///
+/// 这些旧二进制没有启动隔离逻辑，仍会占用正式版的 WebView2 数据目录
+/// （`%LOCALAPPDATA%\<identifier>\EBWebView`）和单实例锁；新版开发/测试构建已改用
+/// 独立命名空间，不会命中这里（会被 `-dev-sic` / `-test-sic` 窗口类跳过）。
+#[cfg(target_os = "windows")]
+pub fn cleanup_legacy_instances_for_official_startup(identifier: &str) {
+    let candidates = find_legacy_unisolated_processes(identifier);
+    if candidates.is_empty() {
+        return;
+    }
+
+    for candidate in &candidates {
+        tracing::warn!(
+            "Detected legacy unisolated dev/test instance occupying official startup profile/lock: pid={}, path={}",
+            candidate.pid,
+            candidate.path.display()
+        );
+    }
+
+    let snapshot = snapshot_processes();
+    for candidate in &candidates {
+        terminate_process_tree(candidate.pid, &snapshot);
+    }
+    let pids: Vec<u32> = candidates.iter().map(|candidate| candidate.pid).collect();
+    wait_for_pids_exit(&pids, std::time::Duration::from_secs(3));
+    // 等待旧进程及其 WebView2 子进程退出后系统释放目录/窗口句柄。
+    std::thread::sleep(std::time::Duration::from_millis(150));
+
+    tracing::info!(
+        "Terminated {} legacy dev/test instance(s); official data directory and single-instance lock released",
+        candidates.len()
+    );
+}
+
+#[cfg(target_os = "windows")]
+#[derive(Debug, Clone)]
+struct LegacyProcess {
+    pid: u32,
+    path: PathBuf,
+}
+
+#[cfg(target_os = "windows")]
+#[derive(Debug, Clone)]
+struct ProcessEntry {
+    pid: u32,
+    parent_pid: u32,
+    exe_name: String,
+}
+
+#[cfg(target_os = "windows")]
+fn snapshot_processes() -> Vec<ProcessEntry> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+
+    let mut entries = Vec::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return entries;
+        };
+        let mut raw = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snapshot, &mut raw).is_ok() {
+            loop {
+                let end = raw
+                    .szExeFile
+                    .iter()
+                    .position(|&ch| ch == 0)
+                    .unwrap_or(raw.szExeFile.len());
+                let exe_name = String::from_utf16_lossy(&raw.szExeFile[..end]);
+                entries.push(ProcessEntry {
+                    pid: raw.th32ProcessID,
+                    parent_pid: raw.th32ParentProcessID,
+                    exe_name,
+                });
+                if Process32NextW(snapshot, &mut raw).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    entries
+}
+
+#[cfg(target_os = "windows")]
+fn process_image_path(pid: u32) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buffer = [0u16; 32768];
+        let mut length = buffer.len() as u32;
+        let result = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        );
+        let _ = CloseHandle(handle);
+        result
+            .ok()
+            .map(|_| PathBuf::from(OsString::from_wide(&buffer[..length as usize])))
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn top_level_window_classes_by_pid() -> std::collections::HashMap<u32, Vec<String>> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowThreadProcessId,
+    };
+
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let map = unsafe { &mut *(lparam.0 as *mut std::collections::HashMap<u32, Vec<String>>) };
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
+        if pid != 0 {
+            let mut buffer = [0u16; 256];
+            let length = unsafe { GetClassNameW(hwnd, &mut buffer) };
+            if length > 0 {
+                let class = String::from_utf16_lossy(&buffer[..length as usize]);
+                map.entry(pid).or_default().push(class);
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut map = std::collections::HashMap::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut map as *mut _ as isize));
+    }
+    map
+}
+
+#[cfg(target_os = "windows")]
+fn find_legacy_unisolated_processes(identifier: &str) -> Vec<LegacyProcess> {
+    let current_pid = std::process::id();
+    let window_classes = top_level_window_classes_by_pid();
+    let mut result = Vec::new();
+
+    for entry in snapshot_processes() {
+        if entry.pid == 0 || entry.pid == 4 || entry.pid == current_pid {
+            continue;
+        }
+        if !entry.exe_name.to_ascii_lowercase().contains("jlocal") {
+            continue;
+        }
+        let Some(path) = process_image_path(entry.pid) else {
+            continue;
+        };
+        if !is_legacy_unisolated_dev_test_path(&path) {
+            continue;
+        }
+        let classes = window_classes
+            .get(&entry.pid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        if should_skip_legacy_cleanup(classes, identifier) {
+            tracing::debug!(
+                "Keeping dev/test process pid={} ({}) because it uses an isolated/other-identifier lock",
+                entry.pid,
+                path.display()
+            );
+            continue;
+        }
+        result.push(LegacyProcess {
+            pid: entry.pid,
+            path,
+        });
+    }
+    result
+}
+
+#[cfg(target_os = "windows")]
+fn terminate_process_tree(root_pid: u32, snapshot: &[ProcessEntry]) {
+    use std::collections::HashMap;
+
+    let mut children_by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
+    for entry in snapshot {
+        children_by_parent
+            .entry(entry.parent_pid)
+            .or_default()
+            .push(entry.pid);
+    }
+
+    let mut to_terminate = Vec::new();
+    let mut stack = vec![root_pid];
+    while let Some(pid) = stack.pop() {
+        if to_terminate.contains(&pid) {
+            continue;
+        }
+        to_terminate.push(pid);
+        if let Some(children) = children_by_parent.get(&pid) {
+            stack.extend(children.iter().copied());
+        }
+    }
+
+    // 先结束主进程，避免它在清理 WebView2 子进程期间重新拉起子进程；
+    // 子进程 PID 已在上面的快照中收集，随后逐个结束。
+    for pid in to_terminate {
+        terminate_process(pid);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn terminate_process(pid: u32) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+
+    unsafe {
+        match OpenProcess(PROCESS_TERMINATE, false, pid) {
+            Ok(handle) => {
+                let terminated = TerminateProcess(handle, 1).is_ok();
+                let _ = CloseHandle(handle);
+                if !terminated {
+                    tracing::warn!("Failed to terminate legacy dev/test process pid={pid}");
+                }
+                terminated
+            }
+            Err(error) => {
+                tracing::warn!(
+                    "Failed to open legacy dev/test process pid={pid} for termination: {error}"
+                );
+                false
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn wait_for_pids_exit(pids: &[u32], timeout: std::time::Duration) {
+    use std::collections::HashSet;
+
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let alive: HashSet<u32> = snapshot_processes()
+            .into_iter()
+            .map(|entry| entry.pid)
+            .collect();
+        let remaining: Vec<u32> = pids
+            .iter()
+            .copied()
+            .filter(|pid| alive.contains(pid))
+            .collect();
+        if remaining.is_empty() {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            tracing::warn!(
+                "Legacy dev/test processes still alive after {:?}: {:?}",
+                timeout,
+                remaining
+            );
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -577,5 +896,49 @@ mod tests {
         assert!(generic.contains("无法创建应用窗口"));
         assert!(generic.contains("开发版（已与正式版隔离）"));
         assert!(generic.contains("com.jlocalmusic.app-dev"));
+    }
+
+    #[test]
+    fn test_legacy_dev_test_path_detection() {
+        assert!(is_legacy_unisolated_dev_test_path(Path::new(
+            r"E:\AI-dev-app\JLocal\jlocal-build\example\src-tauri\target\release\jlocal.exe"
+        )));
+        assert!(is_legacy_unisolated_dev_test_path(Path::new(
+            r"E:\AI-dev-app\JLocal\jlocal-build\example\src-tauri\target\debug\jlocal.exe"
+        )));
+        assert!(is_legacy_unisolated_dev_test_path(Path::new(
+            r"E:\AI-dev-app\JLocal\old\JlocalMusic_1.11.3_cover-play-glass_测试版25_绿色版.exe"
+        )));
+        assert!(is_legacy_unisolated_dev_test_path(Path::new(
+            r"E:\AI-dev-app\JLocal\JlocalMusic_1.12.1_startup-isolation_测试版27_绿色版.exe"
+        )));
+
+        assert!(!is_legacy_unisolated_dev_test_path(Path::new(
+            r"C:\Users\Jerry Zero\AppData\Local\JlocalMusic\jlocal.exe"
+        )));
+        assert!(!is_legacy_unisolated_dev_test_path(Path::new(
+            r"C:\Users\Jerry Zero\AppData\Local\JlocalMusic\jlocal-cli.exe"
+        )));
+        assert!(!is_legacy_unisolated_dev_test_path(Path::new(
+            r"E:\AI-dev-app\JLocal\JlocalMusic_1.12.1_x64-setup.exe"
+        )));
+    }
+
+    #[test]
+    fn test_skip_legacy_cleanup_for_isolated_or_other_identifier_locks() {
+        let identifier = "com.jlocalmusic.app";
+        let dev_isolated = vec!["com.jlocalmusic.app-dev-sic".to_string()];
+        let test_isolated = vec!["com.jlocalmusic.app-test-sic".to_string()];
+        let same_app_official = vec!["com.jlocalmusic.app-sic".to_string()];
+        let pro_official = vec!["com.jlocalmusic.pro-sic".to_string()];
+
+        assert!(should_skip_legacy_cleanup(&dev_isolated, identifier));
+        assert!(should_skip_legacy_cleanup(&test_isolated, identifier));
+        assert!(should_skip_legacy_cleanup(&pro_official, identifier));
+        assert!(!should_skip_legacy_cleanup(&same_app_official, identifier));
+        assert!(!should_skip_legacy_cleanup(&[], identifier));
+        // 常规主窗口类不应误判为单实例锁窗口或另一个产品标识。
+        let main_window = vec!["Tauri Window".to_string()];
+        assert!(!should_skip_legacy_cleanup(&main_window, identifier));
     }
 }
