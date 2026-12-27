@@ -25,22 +25,35 @@ let rafId: number | null = null
 let startTime = 0
 let fromHex = ''
 let toHex = ''
+/** rAF 在隐藏窗口 / 原生 Mini 期间可能停摆：兜底定时器保证过渡结束后 CSS 变量仍落到目标色 */
+let fallbackTimer: ReturnType<typeof setTimeout> | null = null
+let transitionSeq = 0
 
 function writeRoot(color: string): void {
   if (typeof document === 'undefined') return
   writePrimaryColorToRoot(document.documentElement, color)
 }
 
+function clearFallbackTimer(): void {
+  if (fallbackTimer !== null) {
+    clearTimeout(fallbackTimer)
+    fallbackTimer = null
+  }
+}
+
 function cancelActiveFrame(): void {
+  transitionSeq += 1
   if (rafId !== null) {
     cancelFrame(rafId)
     rafId = null
   }
+  clearFallbackTimer()
 }
 
 function jumpTo(next: string): void {
   cancelActiveFrame()
   current = next
+  toHex = next
   writeRoot(next)
 }
 
@@ -48,6 +61,12 @@ function jumpTo(next: string): void {
 export function applyPrimaryColorImmediate(color: string): void {
   if (!color) return
   jumpTo(color)
+}
+
+/** 立刻把正在过渡的主色落定到最终目标（供窗口恢复可见 / 退出原生 Mini 时兜底） */
+export function flushPrimaryColorTarget(): void {
+  if (!toHex) return
+  jumpTo(toHex)
 }
 
 export interface PrimaryColorTransitionOptions {
@@ -69,11 +88,25 @@ export function setPrimaryColorTarget(
       ? options.duration
       : DEFAULT_PRIMARY_COLOR_TRANSITION_MS
 
-  if (options?.immediate || current === '' || !isValidColor(color) || !isValidColor(current)) {
+  const pageHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+
+  // 窗口不可见时 rAF 不会出帧：直接落最终色，避免主窗口重新出现时还停在旧色 / 默认蓝
+  if (
+    options?.immediate ||
+    pageHidden ||
+    current === '' ||
+    !isValidColor(color) ||
+    !isValidColor(current)
+  ) {
     jumpTo(color)
     return
   }
-  if (current.toLowerCase() === color.toLowerCase()) return
+  // 显示色已经是目标色：若同时存在向其他目标的在途过渡，必须取消它，
+  // 否则“清除封面→恢复取色”在首帧前进出时，动画会继续跑到旧目标（如默认蓝）
+  if (current.toLowerCase() === color.toLowerCase()) {
+    if (toHex.toLowerCase() !== color.toLowerCase()) jumpTo(color)
+    return
+  }
   if (prefersReducedMotion() || duration <= 0) {
     jumpTo(color)
     return
@@ -86,6 +119,7 @@ export function setPrimaryColorTarget(
   toHex = color
   startTime = performance.now()
   cancelActiveFrame()
+  const seq = transitionSeq
 
   const tick = () => {
     const t = Math.min(1, Math.max(0, (performance.now() - startTime) / duration))
@@ -99,6 +133,12 @@ export function setPrimaryColorTarget(
     rafId = scheduleFrame(tick)
   }
   rafId = scheduleFrame(tick)
+  // 隐藏 / 后台 WebView 里 rAF 可能停摆：按过渡时长兜底直接落最终目标
+  fallbackTimer = setTimeout(() => {
+    fallbackTimer = null
+    if (seq !== transitionSeq) return
+    jumpTo(toHex)
+  }, duration + 80)
 }
 
 /** 仅供测试读取当前显示色 / 重置模块状态 */

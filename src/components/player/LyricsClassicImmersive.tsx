@@ -155,7 +155,7 @@ export default function LyricsClassicImmersive({
             alt=""
             aria-hidden="true"
             draggable={false}
-            className="lyrics-immersive-bg-preblur pointer-events-none absolute inset-[-12%] w-[124%] h-[124%] object-cover"
+            className="lyrics-immersive-bg-preblur pointer-events-none absolute inset-[-12%] h-[124%] w-[124%] max-w-none object-cover"
           />
         ) : (
           <CrossfadeImage
@@ -163,7 +163,7 @@ export default function LyricsClassicImmersive({
             alt=""
             aria-hidden="true"
             draggable={false}
-            className="lyrics-immersive-bg pointer-events-none absolute inset-[-12%] w-[124%] h-[124%] object-cover"
+            className="lyrics-immersive-bg pointer-events-none absolute inset-[-12%] h-[124%] w-[124%] max-w-none object-cover"
           />
         ))}
 
@@ -269,6 +269,9 @@ export default function LyricsClassicImmersive({
         <div className="lg-light-streak" style={{ left: '57%' }} />
         <div className="lg-light-streak" style={{ left: '86%', opacity: 0.32 }} />
       </div>
+
+      {/* 右侧大圆弧切口：保留切掉一块的层次感，但用大半径弧线 + 柔和渐变替代背景图被 max-width 裁出的直线硬边 */}
+      <div aria-hidden="true" className="lyrics-classic-edge-cut" />
 
       {/* 顶部左侧：玻璃胶囊模式标识 */}
       <div className="lyrics-classic-badge pointer-events-none absolute left-[5vw] z-20 flex items-center gap-3 pr-24">

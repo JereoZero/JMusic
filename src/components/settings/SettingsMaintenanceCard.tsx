@@ -96,7 +96,7 @@ export default function SettingsMaintenanceCard({
                   disabled={backupBusy}
                   className={cn(
                     buttonSecondaryClass,
-                    '!px-3 !py-1.5 hover:scale-105 active:scale-95'
+                    '!px-3 !py-1.5 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
                   )}
                 >
                   <Save size={14} />
@@ -108,7 +108,7 @@ export default function SettingsMaintenanceCard({
                   disabled={backupBusy}
                   className={cn(
                     buttonSecondaryClass,
-                    '!px-3 !py-1.5 hover:scale-105 active:scale-95'
+                    '!px-3 !py-1.5 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
                   )}
                 >
                   <Upload size={14} />
@@ -230,7 +230,7 @@ export default function SettingsMaintenanceCard({
                     disabled={backupBusy || !restorePrimary.trim()}
                     className={cn(
                       buttonPrimaryClass,
-                      '!px-3 !py-1.5 hover:scale-105 active:scale-95 flex-shrink-0 disabled:opacity-40'
+                      '!px-3 !py-1.5 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex-shrink-0 disabled:opacity-40'
                     )}
                     style={{
                       backgroundColor: primaryColor,
@@ -260,7 +260,7 @@ export default function SettingsMaintenanceCard({
                     disabled={missingBusy || backupBusy}
                     className={cn(
                       buttonPrimaryClass,
-                      '!px-3 !py-1.5 hover:scale-105 active:scale-95'
+                      '!px-3 !py-1.5 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
                     )}
                     style={{
                       backgroundColor: primaryColor,
@@ -277,7 +277,7 @@ export default function SettingsMaintenanceCard({
                   disabled={missingBusy || backupBusy}
                   className={cn(
                     buttonSecondaryClass,
-                    '!px-3 !py-1.5 hover:scale-105 active:scale-95'
+                    '!px-3 !py-1.5 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
                   )}
                 >
                   <Search size={14} className={cn(missingBusy && 'animate-pulse')} />

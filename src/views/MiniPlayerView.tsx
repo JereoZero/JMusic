@@ -233,7 +233,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
       const { currentTime, duration, currentSong: song } = usePlayerStore.getState()
       const total = duration || song?.duration || 0
       const percent = total > 0 ? Math.min(100, Math.max(0, (currentTime / total) * 100)) : 0
-      el.style.transform = `scaleX(${percent / 100})`
+      el.style.width = `${percent}%`
     }
     apply()
     return usePlayerStore.subscribe(apply)
@@ -504,7 +504,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                     className={cn(
                       CONTROL_BTN,
                       'hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9 bg-black/10',
-                      'transition-transform duration-200 ease-out hover:scale-[1.05] active:scale-[0.96]',
+                      'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]',
                       'shadow-[0_10px_24px_rgba(0,0,0,0.44),0_2px_6px_rgba(0,0,0,0.30)]'
                     )}
                     aria-label="返回正常模式"
@@ -537,7 +537,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={cyclePlayMode}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 transition-transform duration-200 hover:scale-[1.05] active:scale-[0.96]'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
                 )}
                 style={isModeActive ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={modeMeta.label}
@@ -554,7 +554,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={() => void playPrev()}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 transition-transform duration-200 hover:scale-[1.05] active:scale-[0.96]'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
                 )}
                 aria-label="上一首"
               >
@@ -570,7 +570,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 className={cn(
                   CONTROL_BTN,
                   'pointer-events-auto h-11 w-11 bg-black/10',
-                  'transition-transform duration-200 ease-out hover:scale-[1.08] active:scale-[0.96]',
+                  'dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.96]',
                   'shadow-[0_12px_28px_rgba(0,0,0,0.46),0_2px_6px_rgba(0,0,0,0.30)]'
                 )}
                 aria-label={isPlaying ? '暂停' : '播放'}
@@ -589,7 +589,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={() => void playNext()}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 transition-transform duration-200 hover:scale-[1.05] active:scale-[0.96]'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
                 )}
                 aria-label="下一首"
               >
@@ -609,7 +609,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 }}
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 transition-transform duration-200 hover:scale-[1.05] active:scale-[0.96]'
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.96]'
                 )}
                 style={isLiked ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}

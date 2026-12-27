@@ -12,6 +12,7 @@ export type DockVariant = 'classic' | 'windows' | 'flat' | 'wild'
 interface DockVariantConfig {
   exit: {
     sizeClass: string
+    radiusClass: string
     extraClass: string
     borderClass: string
     bgClass: string
@@ -53,8 +54,9 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
   classic: {
     exit: {
       sizeClass: 'h-9 w-9',
+      radiusClass: 'rounded-[12px]',
       extraClass:
-        'transition-[transform,border-color] duration-200 hover:scale-105 hover:border-white/70 active:scale-95',
+        'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] hover:border-white/70',
       borderClass: 'border border-white/40',
       bgClass: '',
       imageClass: 'absolute inset-0 h-full w-full object-cover shadow-[0_6px_16px_rgba(0,0,0,0.4)]',
@@ -88,8 +90,9 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
   windows: {
     exit: {
       sizeClass: 'h-9 w-9',
+      radiusClass: 'rounded-[12px]',
       extraClass:
-        'transition-[transform,border-color] duration-150 hover:scale-110 hover:border-white/70',
+        'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] hover:border-white/70',
       borderClass: 'border border-white/40',
       bgClass: '',
       imageClass: 'absolute inset-0 h-full w-full object-cover shadow-[0_6px_16px_rgba(0,0,0,0.4)]',
@@ -123,8 +126,9 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
   flat: {
     exit: {
       sizeClass: 'h-12 w-12',
+      radiusClass: 'rounded-[8px]',
       extraClass:
-        'transition-[transform,opacity] duration-150 hover:scale-105 hover:opacity-90 active:opacity-70',
+        'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] hover:opacity-90 active:opacity-70',
       borderClass: 'border-0',
       bgClass: 'bg-white/[0.08]',
       imageClass: 'absolute inset-0 h-full w-full object-cover',
@@ -158,6 +162,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
   wild: {
     exit: {
       sizeClass: 'h-[68px] w-[68px]',
+      radiusClass: '',
       extraClass: 'transition-opacity duration-150 hover:opacity-85 active:opacity-70',
       borderClass: 'border-0',
       bgClass: 'bg-white/[0.10]',
@@ -258,6 +263,7 @@ export default function LyricsDockControls({
           className={cn(
             'group relative flex flex-shrink-0 items-center justify-center overflow-hidden p-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
             cfg.exit.sizeClass,
+            cfg.exit.radiusClass,
             cfg.exit.extraClass,
             cfg.exit.borderClass,
             cfg.exit.bgClass
@@ -296,7 +302,7 @@ export default function LyricsDockControls({
             aria-label="上一首"
             onClick={onPrev}
             className={cn(
-              'flex items-center justify-center transition-[color,background-color,transform] duration-150 hover:scale-110 active:scale-[0.86]',
+              'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92] flex items-center justify-center',
               cfg.prevNext.hitExpandClass,
               cfg.prevNext.sizeClass,
               cfg.prevNext.radiusClass,
@@ -316,7 +322,7 @@ export default function LyricsDockControls({
             aria-label={isPlaying ? '暂停播放' : '继续播放'}
             onClick={onTogglePlay}
             className={cn(
-              'flex items-center justify-center hover:scale-110 hover:brightness-110 active:scale-[0.88] active:brightness-95',
+              'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92] flex items-center justify-center hover:brightness-110 active:brightness-95',
               cfg.play.sizeClass,
               cfg.play.radiusClass,
               cfg.play.borderClass,
@@ -369,7 +375,7 @@ export default function LyricsDockControls({
             aria-label="下一首"
             onClick={onNext}
             className={cn(
-              'flex items-center justify-center transition-[color,background-color,transform] duration-150 hover:scale-110 active:scale-[0.86]',
+              'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92] flex items-center justify-center',
               cfg.prevNext.hitExpandClass,
               cfg.prevNext.sizeClass,
               cfg.prevNext.radiusClass,

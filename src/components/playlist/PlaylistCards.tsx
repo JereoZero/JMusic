@@ -62,9 +62,8 @@ const PlaylistCard = memo(function PlaylistCard({
               className={cn(
                 'aspect-square w-full rounded-[16px]',
                 'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
-                'transition-[transform,box-shadow,border-color] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                'group-hover:-translate-y-1 group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]',
-                'group-active:scale-[0.98]'
+                'dock-hover-group-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.98]',
+                'group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]'
               )}
             />
 
@@ -122,7 +121,7 @@ const PlaylistCreatePlaceholder = memo(function PlaylistCreatePlaceholder({
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/50'
         )}
       >
-        <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/[0.05] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:scale-110">
+        <span className="dock-hover-group-scale [--dock-hover-scale:1.08] flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/[0.05]">
           <Plus size={22} strokeWidth={1.8} />
         </span>
       </button>

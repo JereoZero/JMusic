@@ -49,6 +49,21 @@ describe('LyricsDockControls', () => {
     expect(play.getAttribute('data-playing')).toBe('true')
   })
 
+  it('左下角封面圆角按歌词样式区分：样式1/2大圆角，样式3小圆角，样式4保持直角', () => {
+    const exitRadius = (variant: 'classic' | 'windows' | 'flat' | 'wild') => {
+      const { unmount } = render(<LyricsDockControls variant={variant} {...baseProps} />)
+      const button = screen.getByRole('button', { name: '退出全屏歌词，返回普通歌词页' })
+      const className = button.className
+      unmount()
+      return className
+    }
+
+    expect(exitRadius('classic')).toContain('rounded-[12px]')
+    expect(exitRadius('windows')).toContain('rounded-[12px]')
+    expect(exitRadius('flat')).toContain('rounded-[8px]')
+    expect(exitRadius('wild')).not.toMatch(/rounded-\[/)
+  })
+
   it('进度条接收 tone / 滑块光晕参数', () => {
     render(<LyricsDockControls variant="windows" {...baseProps} thumbGlow />)
     expect(document.querySelector('.lyrics-dock-progress')).toBeInTheDocument()

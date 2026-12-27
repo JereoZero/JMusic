@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { invokeRaw } from '../api/core'
 import { usePlayerStore } from '../stores/playerStore'
 import { useThemeStore, selectPrimaryColor } from '../stores/themeStore'
+import { flushPrimaryColorTarget } from './primaryColorChannel'
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
@@ -100,6 +101,9 @@ async function restoreMainWindow(): Promise<void> {
   const unminimize = win.unminimize().catch(() => {})
   try {
     await Promise.all([win.show(), unminimize])
+    // 原生 Mini 展示期间主窗口被隐藏，rAF 主色过渡可能停摆；
+    // 窗口重新显示后立刻把 --primary-color 落定到最终目标，避免底栏按钮停在默认蓝/旧色
+    flushPrimaryColorTarget()
     await win.setFocus()
   } catch (err) {
     const message = errorMessage(err)

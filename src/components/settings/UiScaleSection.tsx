@@ -41,8 +41,7 @@ export default function UiScaleSection() {
                   aria-pressed={isSelected}
                   className={cn(
                     'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0',
-                    'bg-[var(--surface-2)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                    'hover:scale-110 active:scale-95',
+                    'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.96] bg-[var(--surface-2)]',
                     isSelected
                       ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
                       : 'opacity-85 hover:opacity-100'

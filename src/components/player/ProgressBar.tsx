@@ -65,16 +65,15 @@ function ProgressBar({
   const initialRatio =
     duration > 0 ? Math.max(0, Math.min(1, displayTimeRef.current / duration)) : 0
 
-  // 直接写 DOM 更新进度条缩放、滑块位置、时间文字与 aria 数值。
-  // 播放中 currentTime 由后端每 250ms 推进；底栏本身带 backdrop-filter，
-  // 在其内部跑 CSS transform 过渡会迫使 WebKit 每帧走主线程样式重算，
-  // 因此这里不加过渡，直接按 4Hz 更新（3 分钟曲目每步不到 1px）。
+  // 直接写 DOM 更新进度条宽度、滑块位置、时间文字与 aria 数值。
+  // 用 width 而不是 scaleX：缩放圆角填充会把左端半圆压扁成直角，宽度变化可让左右两端始终保持圆头。
+  // 播放中 currentTime 由后端每 250ms 推进；这里不加过渡，直接按 4Hz 更新（3 分钟曲目每步不到 1px）。
   const syncDom = useCallback((time: number) => {
     const d = durationRef.current
     const clamped = Math.max(0, Math.min(d > 0 ? d : Number.MAX_SAFE_INTEGER, time))
     const ratio = d > 0 ? Math.max(0, Math.min(1, clamped / d)) : 0
     if (fillRef.current) {
-      fillRef.current.style.transform = `scaleX(${ratio})`
+      fillRef.current.style.width = `${ratio * 100}%`
     }
     if (thumbRef.current) {
       thumbRef.current.style.left = `${ratio * 100}%`
@@ -479,10 +478,10 @@ function ProgressBar({
         >
           <div
             ref={fillRef}
-            className="lyrics-progress-fill h-full rounded-full relative origin-left"
+            className="lyrics-progress-fill h-full rounded-full"
             style={{
               backgroundColor: primaryColor,
-              transform: `scaleX(${initialRatio})`,
+              width: `${initialRatio * 100}%`,
             }}
           />
           {!isMinimal && (

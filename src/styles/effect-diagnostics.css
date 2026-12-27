@@ -117,6 +117,7 @@ html[data-effect-diagnostics='on'][data-effect-hover-glass='off']
 html[data-effect-diagnostics='on'][data-effect-hover-glass='off']
   :where(.pb-btn:hover, .pb-btn-play:hover, .sidebar-nav-item:hover .sidebar-nav-icon) {
   transform: none !important;
+  scale: 1 !important;
 }
 
 html[data-effect-diagnostics='on'][data-effect-hover-glass='off']

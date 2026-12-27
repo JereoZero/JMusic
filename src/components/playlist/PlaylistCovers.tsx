@@ -31,7 +31,7 @@ const _PlaylistCoverArt = memo(function PlaylistCoverArt({
           src={coverDataUrl(cover) ?? undefined}
           alt=""
           decoding="async"
-          className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
+          className="w-full h-full object-cover"
           draggable={false}
         />
       ) : (

@@ -90,10 +90,10 @@ describe('Sidebar', () => {
 
       const logoButton = screen.getByRole('button', { name: '进入 mini 模式' })
       expect(logoButton).toHaveClass('w-[108px]', 'group/logo')
-      // Logo 悬停使用带轻微回弹的非线性缓动放大，与左下角封面反馈一致
+      // Logo 悬停使用统一的 Dock 式缓慢放大/回落动效
       const logoIcon = screen.getByAltText('Jlocal')
-      expect(logoIcon.parentElement).toHaveClass('group-hover/logo:scale-[1.09]')
-      expect(logoIcon.parentElement).toHaveClass('ease-[cubic-bezier(0.34,1.32,0.64,1)]')
+      expect(logoIcon.parentElement).toHaveClass('dock-hover-group-scale')
+      expect(logoIcon.parentElement).toHaveClass('[--dock-hover-scale:1.06]')
       fireEvent.click(logoButton)
       expect(onLogoClick).toHaveBeenCalledTimes(1)
     })

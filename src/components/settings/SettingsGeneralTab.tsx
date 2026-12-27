@@ -316,7 +316,7 @@ export default function SettingsGeneralTab({
                     aria-label="刷新输出设备列表"
                     className={cn(
                       buttonSecondaryClass,
-                      '!px-2.5 !py-1.5 hover:scale-105 active:scale-95'
+                      '!px-2.5 !py-1.5 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
                     )}
                   >
                     <RefreshCw size={14} />

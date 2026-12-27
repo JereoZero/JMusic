@@ -93,19 +93,22 @@
 }
 
 .sidebar-nav-item .sidebar-nav-icon {
+  scale: 1;
   transition:
-    transform 260ms var(--md-ease-gravity-snap),
+    scale 560ms var(--md-ease-gravity),
     color 200ms linear,
     box-shadow 260ms var(--md-ease-emphasized);
 }
 
 .sidebar-nav-item:hover .sidebar-nav-icon {
-  transform: scale(1.12);
+  scale: 1.06;
+  transition-duration: 260ms;
   box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .sidebar-nav-item:active .sidebar-nav-icon {
-  transform: scale(0.94);
+  scale: 0.95;
+  transition-duration: 100ms;
 }
 
 /* 轻量按压反馈：只改 transform（合成器层），配合 .m3-state 的 280ms 回弹过渡；

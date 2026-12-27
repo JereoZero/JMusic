@@ -241,7 +241,7 @@ const Sidebar = memo(function Sidebar({
   const logoNode = (
     // 固定 48px 锚点：收起时 Logo 在锚点中心缩小，不再跟随按钮宽度 / 居中方式切换而左右晃动；
     // 悬停时用带轻微回弹的缓动放大整块 Logo（与左下角封面悬停反馈同一观感）。
-    <span className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] will-change-transform group-hover/logo:scale-[1.09]">
+    <span className="dock-hover-group-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.98] relative flex h-12 w-12 flex-shrink-0 items-center justify-center">
       <img src={logoSrc} alt="Jlocal" className={logoIconClass} draggable={false} />
       {glass && (
         <span

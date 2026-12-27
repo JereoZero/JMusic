@@ -133,6 +133,30 @@
   animation: lyrics-orb-breathe-b 11s ease-in-out -3.5s infinite;
 }
 
+/* 样式 1 右侧大圆弧切口：左边界为超高椭圆弧（视觉上接近大半径圆弧），
+   内部用透明度渐变 + 柔和阴影收边，避免硬直线；保持背景装饰层之上、内容层之下。 */
+.lyrics-classic-edge-cut {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  bottom: -2px;
+  width: clamp(96px, 11vw, 220px);
+  /* 左右各占一半形成完整半椭圆：从顶到底是一整段大圆弧，中段没有竖直直线 */
+  border-top-left-radius: 50% 50%;
+  border-bottom-left-radius: 50% 50%;
+  pointer-events: none;
+  background: linear-gradient(
+    270deg,
+    rgba(4, 8, 16, 0.5) 0%,
+    rgba(4, 8, 16, 0.32) 56%,
+    rgba(4, 8, 16, 0.14) 82%,
+    rgba(4, 8, 16, 0) 100%
+  );
+  box-shadow:
+    inset 2px 0 18px -14px rgba(255, 255, 255, 0.14),
+    -30px 0 64px rgba(4, 8, 16, 0.22);
+}
+
 /* 玻璃材质统一使用轻量 backdrop blur：只用于小面积卡片 / 胶囊 / 底栏，不给整块歌词面板加模糊 */
 .lyrics-glass-chip,
 .lyrics-track-card,

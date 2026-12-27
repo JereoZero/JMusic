@@ -17,7 +17,7 @@ export default function MiniProgressBar({ progressRef }: MiniProgressBarProps) {
     >
       <div
         ref={progressRef}
-        className="h-full w-full origin-left scale-x-0 rounded-full bg-white/75 group-hover:bg-white/90"
+        className="h-full w-0 rounded-full bg-white/75 group-hover:bg-white/90"
       />
     </div>
   )

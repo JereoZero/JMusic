@@ -81,7 +81,10 @@ export default function SettingsFolderSection({
                   <button
                     onClick={() => handleRemoveSecondaryFolder(index)}
                     disabled={loading}
-                    className={cn(buttonDangerClass, 'px-3 hover:scale-105 active:scale-95')}
+                    className={cn(
+                      buttonDangerClass,
+                      'px-3 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
+                    )}
                     aria-label={`删除副文件夹 ${folder.target}`}
                   >
                     <Minus size={16} />

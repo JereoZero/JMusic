@@ -128,7 +128,7 @@ export default function PlayerBar({
                 }}
                 aria-label="打开歌词"
                 className={cn(
-                  'pb-btn pb-btn-cover group relative w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer',
+                  'pb-btn pb-btn-cover dock-hover-scale group relative w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer',
                   'bg-white/5 border border-white/10 hover:border-white/30',
                   'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/40',
                   flashClass('cover')

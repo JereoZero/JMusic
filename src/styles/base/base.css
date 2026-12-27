@@ -158,7 +158,8 @@ html.platform-windows .lyrics-immersive-top-controls.lyrics-fx-top-controls {
   right: 36px;
 }
 html.platform-windows .lyrics-windows-header {
-  margin-top: 24px;
+  /* 样式 2 顶栏避开右上角 Windows 窗口关闭按钮，整体下移一个窗口控制区高度 */
+  margin-top: 48px;
 }
 @media (max-width: 1100px) {
   html.platform-windows .window-controls-safe input#search-input {

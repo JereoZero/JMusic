@@ -296,7 +296,7 @@ export default function LyricsWindowsImmersive({
                   data-no-drag
                   onClick={onExit}
                   aria-label="退出全屏歌词"
-                  className="flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 transition-[background-color,transform] duration-150 hover:bg-white/20 hover:text-white active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
+                  className="dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-medium text-white/80 hover:bg-white/20 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
                 >
                   <Minimize2 size={14} />
                   退出

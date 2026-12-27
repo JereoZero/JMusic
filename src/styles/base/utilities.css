@@ -1,6 +1,50 @@
 /* ================= 通用视觉工具类 ================= */
 
 /* ============================================================
+   Dock 式悬停缩放（非左侧封面竖栏）：
+   - 只缩放元素自身，不推挤相邻项；封面类必须作用在整张封面的外框上，不能缩放裁切框里的图片；
+   - 进入用较短时长，离开用更长时长缓慢回落，统一用重力缓动；
+   - 左侧 EntityRail 竖栏保留自己的互挤算法，不使用本工具类。
+   ============================================================ */
+.dock-hover-scale,
+.dock-hover-group-scale {
+  --dock-hover-scale: 1.04;
+  --dock-press-scale: 0.97;
+  --dock-enter-duration: 260ms;
+  --dock-leave-duration: 560ms;
+  scale: 1;
+  transform-origin: center;
+  transition:
+    scale var(--dock-leave-duration) var(--md-ease-gravity),
+    box-shadow 320ms var(--md-ease-gravity),
+    border-color 220ms ease,
+    color 180ms ease,
+    background-color 180ms ease,
+    opacity 180ms ease,
+    filter 180ms ease;
+}
+
+.dock-hover-scale:not(:disabled):hover,
+.group:hover .dock-hover-group-scale,
+.group\/logo:hover .dock-hover-group-scale {
+  scale: var(--dock-hover-scale);
+  transition-duration: var(--dock-enter-duration);
+}
+
+.dock-hover-scale:not(:disabled):active,
+.group:active .dock-hover-group-scale,
+.group\/logo:active .dock-hover-group-scale {
+  scale: var(--dock-press-scale);
+  transition-duration: 100ms;
+}
+
+/* 同时带 gravity-press 的按钮统一交给 dock scale 控制按压缩放，避免 transform + scale 叠加。 */
+.dock-hover-scale.gravity-press:active:not(:disabled),
+.dock-hover-scale.gravity-press-soft:active:not(:disabled) {
+  transform: none;
+}
+
+/* ============================================================
    底栏控制键（.pb-btn）：图标保持固定居中，悬停/按压只让圆形背景层缩放。
    按钮本体不再做 transform，避免鼠标靠近/移入时图标跟着像素抖动；
    灰色悬停圈（::before）从 0.9 放大到 1.16，按压时略收并加深。
@@ -279,32 +323,42 @@
   animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
-/* 底栏左下角封面：Windows 上改为尺寸过渡（48 → 53.76px，等同 1.12 倍），不再对整个按钮做 transform 缩放。
-   WebView2 对 transform 动画会先拿 48px 的贴图整体放大、动画结束后再按目标尺寸重新栅格化，
-   在 100% 缩放的 Windows 屏幕上半途会明显发虚；直接过渡宽高让每一帧都按新尺寸重采样封面，
-   观感与 macOS 的 1.12 倍悬停放大一致且全程清晰。macOS 仍走上面的 transform 缩放。 */
+/* 底栏左下角封面：macOS / Windows 共用同一组进入 260ms、离开 560ms 的缓慢回弹节奏。
+   macOS 直接缩放整张封面；Windows WebView2 对 transform 放大 48px 贴图会先糊再清晰，
+   因此 Windows 仍用宽高过渡（48 → 53.76px，等同 1.12 倍），但时长与缓动和 macOS 保持一致。 */
+.pb-btn-cover.dock-hover-scale {
+  --dock-hover-scale: 1.12;
+  --dock-press-scale: 0.86;
+}
+
 html.platform-windows .pb-btn-cover {
   transition:
-    width 280ms var(--md-ease-gravity-snap),
-    height 280ms var(--md-ease-gravity-snap),
-    border-radius 280ms var(--md-ease-gravity-snap),
+    width 560ms var(--md-ease-gravity),
+    height 560ms var(--md-ease-gravity),
+    border-radius 560ms var(--md-ease-gravity),
+    box-shadow 320ms var(--md-ease-gravity),
+    border-color 220ms ease,
     color var(--md-dur-short) linear,
     background-color var(--md-dur-short) linear;
 }
 
 html.platform-windows .pb-cover-frame:hover .pb-btn-cover,
-html.platform-windows .pb-btn-cover:hover {
+html.platform-windows .pb-btn-cover.dock-hover-scale:hover {
+  scale: 1;
   transform: none;
   width: 53.76px;
   height: 53.76px;
   border-radius: 13.44px;
+  transition-duration: 260ms;
 }
 
 html.platform-windows .pb-cover-frame .pb-btn-cover:active {
+  scale: 1;
   transform: none;
   width: 41.28px;
   height: 41.28px;
   border-radius: 10.32px;
+  transition-duration: 100ms;
 }
 
 @keyframes pb-ring-a {
@@ -352,6 +406,18 @@ html.platform-windows .pb-cover-frame .pb-btn-cover:active {
   .play-cover-trigger,
   .play-cover-orb {
     transition: none;
+  }
+  .dock-hover-scale,
+  .dock-hover-group-scale {
+    transition: none;
+  }
+  .dock-hover-scale:hover,
+  .dock-hover-scale:active,
+  .group:hover .dock-hover-group-scale,
+  .group:active .dock-hover-group-scale,
+  .group\/logo:hover .dock-hover-group-scale,
+  .group\/logo:active .dock-hover-group-scale {
+    scale: 1 !important;
   }
   .pb-btn:hover,
   .pb-btn:active,
@@ -411,6 +477,20 @@ html.low-performance .play-cover-trigger:hover .play-cover-orb,
 html.low-performance .play-cover-trigger:focus-visible .play-cover-orb,
 html.low-performance .play-cover-trigger:active .play-cover-orb {
   transform: none !important;
+}
+
+html.low-performance .dock-hover-scale,
+html.low-performance .dock-hover-group-scale {
+  transition: none;
+}
+
+html.low-performance .dock-hover-scale:hover,
+html.low-performance .dock-hover-scale:active,
+html.low-performance .group:hover .dock-hover-group-scale,
+html.low-performance .group:active .dock-hover-group-scale,
+html.low-performance .group\/logo:hover .dock-hover-group-scale,
+html.low-performance .group\/logo:active .dock-hover-group-scale {
+  scale: 1 !important;
 }
 
 html.low-performance .pb-btn.is-flash-a::after,

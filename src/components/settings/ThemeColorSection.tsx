@@ -505,8 +505,8 @@ export default function ThemeColorSection() {
                     aria-label="随专辑变色"
                     aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
                     className={cn(
-                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-9 h-9 rounded-full transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                      'hover:scale-110 active:scale-95 flex items-center justify-center',
+                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-9 h-9 rounded-full',
+                      'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.95] flex items-center justify-center',
                       currentThemeId === ADAPTIVE_THEME_ID
                         ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
                         : 'opacity-85 hover:opacity-100'
@@ -529,8 +529,8 @@ export default function ThemeColorSection() {
                     aria-label={theme.name}
                     aria-pressed={isSelected}
                     className={cn(
-                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-9 h-9 rounded-full transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                      'hover:scale-110 active:scale-95',
+                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-9 h-9 rounded-full',
+                      ' dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.95]',
                       isSelected
                         ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
                         : 'opacity-85 hover:opacity-100'
@@ -550,8 +550,8 @@ export default function ThemeColorSection() {
                 aria-haspopup="dialog"
                 aria-expanded={customPickerOpen}
                 className={cn(
-                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                  'hover:scale-110 active:scale-95 flex items-center justify-center',
+                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer',
+                  'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.95] flex items-center justify-center',
                   currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'preset'
                     ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
                     : 'opacity-85 hover:opacity-100'
@@ -571,8 +571,8 @@ export default function ThemeColorSection() {
                 aria-haspopup="dialog"
                 aria-expanded={freePickerOpen}
                 className={cn(
-                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                  'hover:scale-110 active:scale-95 flex items-center justify-center',
+                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer',
+                  'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.95] flex items-center justify-center',
                   currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'free'
                     ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
                     : 'opacity-85 hover:opacity-100'
@@ -776,7 +776,7 @@ export default function ThemeColorSection() {
                       aria-pressed={selected}
                       onClick={() => applyCustomThemeColor(preset.value)}
                       className={cn(
-                        'hit-expand [--hit-expand:3px] flex h-7 w-7 items-center justify-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.34,1.32,0.64,1)] hover:scale-115 active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
+                        'hit-expand [--hit-expand:3px] dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.95] flex h-7 w-7 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
                         selected && 'ring-2 ring-white ring-offset-2 ring-offset-[#1c1c22]'
                       )}
                       style={{ backgroundColor: ensureReadableAccent(preset.value) }}

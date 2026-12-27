@@ -66,7 +66,7 @@ export const CoverArt = memo(function CoverArt({
           src={coverDataUrl(image) ?? undefined}
           alt=""
           decoding="async"
-          className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]"
+          className="w-full h-full object-cover"
           draggable={false}
         />
       ) : (
