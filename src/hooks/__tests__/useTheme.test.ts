@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, renderHook } from '@testing-library/react'
-import { useTheme } from '../useTheme'
+import { createElement } from 'react'
+import { act, render, renderHook } from '@testing-library/react'
+import { PrimaryColorSync, useTheme } from '../useTheme'
 import { useThemeStore } from '../../stores/themeStore'
 import {
   __resetPrimaryColorChannelForTests,
@@ -92,5 +93,25 @@ describe('useTheme 主色过渡接线', () => {
     expect(rootVar()).not.toBe('#ff8a00')
     expect(rootVar()).not.toBe('#00c896')
     unmount()
+  })
+
+  it('PrimaryColorSync 可独立挂载并跟随随专辑主色（不依赖 AppContent/useTheme）', () => {
+    act(() => {
+      useThemeStore.setState({ currentThemeId: 'adaptive', adaptiveColor: null })
+    })
+    const view = render(createElement(PrimaryColorSync))
+    const initial = useThemeStore.getState().getPrimaryColor()
+    expect(rootVar()).toBe(initial)
+
+    act(() => {
+      useThemeStore.getState().setAdaptiveColor('#ff8a00')
+    })
+    const orange = useThemeStore.getState().getPrimaryColor()
+    act(() => {
+      vi.advanceTimersByTime(DEFAULT_PRIMARY_COLOR_TRANSITION_MS + 20)
+    })
+    expect(rootVar()).toBe(orange)
+    expect(rootVar()).not.toBe(initial)
+    view.unmount()
   })
 })

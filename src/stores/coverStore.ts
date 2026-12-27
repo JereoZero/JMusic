@@ -195,8 +195,10 @@ let unsubscribePlayer: (() => void) | null = null
  */
 export function initCoverStore() {
   if (unsubscribePlayer) return
+  // 以初始化时已存在的 currentSong 作为基线：启动即 Mini 会先恢复播放状态再初始化封面 store，
+  // 不能只等后续播放状态变化才加载首屏封面与取色。
+  let lastPath: string | null = usePlayerStore.getState().currentSong?.path ?? null
   // 订阅 currentSong 变化（zustand subscribe 默认订阅整个 state，需自行比较）
-  let lastPath: string | null = null
   unsubscribePlayer = usePlayerStore.subscribe((state) => {
     const newPath = state.currentSong?.path ?? null
     if (newPath !== lastPath) {
@@ -204,6 +206,9 @@ export function initCoverStore() {
       void loadCoverAndColors(newPath)
     }
   })
+  if (lastPath !== null) {
+    void loadCoverAndColors(lastPath)
+  }
 }
 
 export function clearCoverStoreCache() {
