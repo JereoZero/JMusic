@@ -228,6 +228,40 @@ describe('加入歌单浮层', () => {
     })
   })
 
+  it('浮层外层不自滚动，只有内部选项列表滚动，避免出现双滚动条', async () => {
+    usePlaylistDialogStore.setState({
+      dialog: {
+        kind: 'addSongs',
+        playlistId: 'p1',
+        playlistName: '通勤',
+        anchor: ANCHOR,
+      },
+    })
+    const first = render(<PlaylistPickerPopover />)
+    const songsPopover = screen.getByRole('dialog', { name: '添加歌曲到「通勤」' })
+    expect(songsPopover.classList.contains('flex')).toBe(true)
+    expect(songsPopover.classList.contains('flex-col')).toBe(true)
+    expect(songsPopover.classList.contains('overflow-hidden')).toBe(true)
+    expect(songsPopover.classList.contains('overflow-y-auto')).toBe(false)
+    const form = songsPopover.querySelector('form')
+    expect(form?.className).toContain('flex-col')
+    expect(form?.className).toContain('min-h-0')
+    const list = songsPopover.querySelector('[data-playlist-options]')
+    expect(list?.className).toContain('min-h-0')
+    expect(list?.className).toContain('overflow-y-auto')
+    first.unmount()
+
+    usePlaylistDialogStore.setState({
+      dialog: { kind: 'add', paths: ['/music/a.mp3'], anchor: ANCHOR },
+    })
+    render(<PlaylistPickerPopover />)
+    const addPopover = screen.getByRole('dialog', { name: '添加到歌单' })
+    expect(addPopover.classList.contains('overflow-y-auto')).toBe(false)
+    const panel = addPopover.querySelector('[data-playlist-options]')?.parentElement
+    expect(panel?.className).toContain('flex-col')
+    expect(panel?.className).toContain('min-h-0')
+  })
+
   it('点击外部与按 Esc 都关闭浮层', () => {
     usePlaylistDialogStore.setState({
       dialog: { kind: 'add', paths: ['/music/a.mp3'], anchor: ANCHOR },

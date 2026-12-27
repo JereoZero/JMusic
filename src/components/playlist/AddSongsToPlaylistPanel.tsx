@@ -106,9 +106,11 @@ export default function AddSongsToPlaylistPanel({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="px-1 pb-1">
-      <p className="pb-2 text-[11px] text-zinc-500">从曲库挑选歌曲加入「{playlistName}」</p>
-      <div className="relative mb-3">
+    <form onSubmit={handleSubmit} className="px-1 pb-1 flex min-h-0 flex-col">
+      <p className="pb-2 text-[11px] text-zinc-500 shrink-0">
+        从曲库挑选歌曲加入「{playlistName}」
+      </p>
+      <div className="relative mb-3 shrink-0">
         <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
         <input
           type="text"
@@ -120,7 +122,7 @@ export default function AddSongsToPlaylistPanel({
         />
       </div>
 
-      <div className="flex items-center justify-between mb-1.5 text-[11px] text-zinc-500">
+      <div className="flex items-center justify-between mb-1.5 text-[11px] text-zinc-500 shrink-0">
         <span className="tabular-nums">
           {existing === null ? '加载曲库中...' : `可添加 ${candidates.length} 首`}
         </span>
@@ -137,7 +139,7 @@ export default function AddSongsToPlaylistPanel({
       </div>
 
       <div
-        className="max-h-[300px] overflow-y-auto overscroll-contain -mx-1 px-1 space-y-0.5"
+        className="max-h-[300px] min-h-0 overflow-y-auto overscroll-contain -mx-1 px-1 space-y-0.5"
         data-playlist-options
       >
         {existing === null ? (
@@ -176,9 +178,9 @@ export default function AddSongsToPlaylistPanel({
         )}
       </div>
 
-      {error && <p className="text-[12px] text-red-400 mt-2">{error}</p>}
+      {error && <p className="text-[12px] text-red-400 mt-2 shrink-0">{error}</p>}
 
-      <div className="flex items-center justify-between mt-3 pt-3 border-t border-[color:var(--hairline)]">
+      <div className="flex items-center justify-between mt-3 pt-3 border-t border-[color:var(--hairline)] shrink-0">
         <span className="text-[11px] text-zinc-500 tabular-nums">已选 {selected.size} 首</span>
         <div className="flex gap-2">
           <button

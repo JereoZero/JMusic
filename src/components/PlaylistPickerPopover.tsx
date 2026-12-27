@@ -115,7 +115,7 @@ export default function PlaylistPickerPopover() {
       ref={ref}
       role="dialog"
       ariaLabel={title}
-      className="theme-overlay z-[110] p-2.5 overflow-y-auto overscroll-contain rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-card-in"
+      className="theme-overlay z-[110] p-2.5 flex flex-col overflow-hidden overscroll-contain rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-card-in"
       style={{
         left,
         top,
@@ -127,7 +127,7 @@ export default function PlaylistPickerPopover() {
         visibility: position ? 'visible' : 'hidden',
       }}
     >
-      <div className="flex items-center justify-between gap-3 px-1 pb-1.5">
+      <div className="flex items-center justify-between gap-3 px-1 pb-1.5 shrink-0">
         <span className="text-[13px] font-semibold text-white truncate" title={title}>
           {title}
         </span>

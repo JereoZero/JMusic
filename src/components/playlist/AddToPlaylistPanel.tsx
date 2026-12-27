@@ -245,10 +245,10 @@ export default function AddToPlaylistPanel({
   }
 
   return (
-    <div>
-      <p className="px-1 pb-2 text-[11px] text-zinc-500">{`选择歌单 · 已选 ${paths.length} 首`}</p>
+    <div className="flex min-h-0 flex-col">
+      <p className="px-1 pb-2 text-[11px] text-zinc-500 shrink-0">{`选择歌单 · 已选 ${paths.length} 首`}</p>
       <div
-        className="max-h-56 overflow-y-auto overscroll-contain -mx-1 px-1 space-y-0.5"
+        className="max-h-56 min-h-0 overflow-y-auto overscroll-contain -mx-1 px-1 space-y-0.5"
         data-playlist-options
       >
         {/* 固定第一项：直接加入「我喜欢」，不用先建歌单 */}
@@ -305,8 +305,8 @@ export default function AddToPlaylistPanel({
           </div>
         )}
       </div>
-      {error && <p className="px-1 pt-2 text-[12px] text-red-400">{error}</p>}
-      <div className="mt-2 pt-2 border-t border-[color:var(--hairline)] flex flex-wrap items-center justify-between gap-1.5">
+      {error && <p className="px-1 pt-2 text-[12px] text-red-400 shrink-0">{error}</p>}
+      <div className="mt-2 pt-2 border-t border-[color:var(--hairline)] flex flex-wrap items-center justify-between gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => {
