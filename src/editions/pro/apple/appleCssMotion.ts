@@ -278,7 +278,7 @@ export interface AppleRowDepth {
   blur: number
   opacity: number
   scale: number
-  /** 非焦点行是否保留景深模糊（远离视口中心的行关闭 filter，减少无谓合成开销） */
+  /** 非焦点行是否保留景深模糊；所有上下文行都应保留，避免远处底部歌词突然变锐 */
   filtered: boolean
 }
 
@@ -294,7 +294,7 @@ export function computeAppleRowDepth(
     return { blur: 0, opacity: 1, scale: 1, filtered: false }
   }
   const d = Math.min(4, Math.max(1, distance))
-  const blurTable = direction === 'past' ? [0, 1.25, 2.5, 3.6, 4.5] : [0, 1.5, 2.75, 3.9, 4.5]
+  const blurTable = direction === 'past' ? [0, 1.25, 2.5, 3.7, 4.8] : [0, 1.5, 2.9, 4.3, 5.4]
   const opacityTable =
     direction === 'past' ? [0, 0.4, 0.26, 0.17, 0.1] : [0, 0.52, 0.36, 0.25, 0.16]
   const scaleTable = [1, 0.985, 0.97, 0.958, 0.948]
@@ -302,7 +302,8 @@ export function computeAppleRowDepth(
     blur: blurTable[d],
     opacity: opacityTable[d],
     scale: scaleTable[d],
-    filtered: distance <= 5,
+    // 不再在 distance > 5 时关闭 blur：底部的远处歌词必须保持柔焦，否则低透明度但轮廓锐利，比当前句还抢眼
+    filtered: true,
   }
 }
 

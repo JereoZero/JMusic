@@ -127,6 +127,18 @@ describe('Apple 歌词 CSS 扫光动效参数', () => {
     )
   })
 
+  it('远处 / 底部歌词始终保留景深模糊，不会因距离超过 5 行突然变锐', () => {
+    for (const distance of [4, 5, 6, 9, 14]) {
+      const future = computeAppleRowDepth(distance, 'future')
+      const past = computeAppleRowDepth(distance, 'past')
+      expect(future.filtered).toBe(true)
+      expect(past.filtered).toBe(true)
+      expect(future.blur).toBeCloseTo(5.4, 5)
+      expect(past.blur).toBeCloseTo(4.8, 5)
+    }
+    expect(computeAppleRowDepth(0, 'active').filtered).toBe(false)
+  })
+
   it('CSS mask 百分位两端留余量：0 完全透明，1 完全实心', () => {
     expect(appleSweepMaskPercent(0)).toBeLessThan(0)
     expect(appleSweepMaskPercent(0.5)).toBeCloseTo(48, 5)
