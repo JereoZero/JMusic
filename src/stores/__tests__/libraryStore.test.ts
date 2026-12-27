@@ -603,7 +603,14 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
       if (cmd === 'refresh_songs_metadata') {
         return {
           success: true,
-          data: { requested: 2, refreshed: 2, failed: 0, covers: 1, lyrics: 1 },
+          data: {
+            requested: 2,
+            refreshed: 2,
+            failed: 0,
+            covers: 1,
+            lyrics: 1,
+            external_covers_changed: false,
+          },
         } as never
       }
       if (cmd === 'get_songs') return { success: true, data: [updated] } as never
@@ -648,7 +655,14 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
       if (cmd === 'refresh_songs_metadata') {
         return {
           success: true,
-          data: { requested: 1, refreshed: 1, failed: 0, covers: 1, lyrics: 1 },
+          data: {
+            requested: 1,
+            refreshed: 1,
+            failed: 0,
+            covers: 1,
+            lyrics: 1,
+            external_covers_changed: false,
+          },
         } as never
       }
       if (cmd === 'get_songs') {
@@ -678,6 +692,50 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     expect(getCachedCover('/music/b.mp3', 'small')).toBe('cover-b')
   })
 
+  it('refreshSongPaths 后端全库同步改到其他歌曲封面时清空全部封面缓存', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const songA = createMockSong({ id: '1', path: '/music/a.mp3', title: 'A' })
+    const songB = createMockSong({ id: '2', path: '/music/b.mp3', title: 'B' })
+    const refreshedA = createMockSong({ id: '1', path: '/music/a.mp3', title: 'A Refreshed' })
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'refresh_songs_metadata') {
+        return {
+          success: true,
+          data: {
+            requested: 1,
+            refreshed: 1,
+            failed: 0,
+            covers: 1,
+            lyrics: 1,
+            external_covers_changed: true,
+          },
+        } as never
+      }
+      if (cmd === 'get_songs') {
+        return { success: true, data: [refreshedA, songB] } as never
+      }
+      if (cmd === 'get_artist_covers') return { success: true, data: {} } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const { setCachedCover, getCachedCover } = await import('../../hooks/useSongCover')
+    useLibraryStore.setState({ songs: [songA, songB], isLoading: false })
+    setCachedCover('/music/a.mp3', 'small', 'old-a')
+    setCachedCover('/music/b.mp3', 'small', 'cover-b')
+
+    await useLibraryStore.getState().refreshSongPaths(['/music/a.mp3'], {
+      zh: '「测试」',
+      en: 'Test',
+    })
+
+    // 未参与本次刷新、但后端资料目录全库同步可能改到封面的其他歌曲也必须失效
+    expect(getCachedCover('/music/a.mp3', 'small')).toBeUndefined()
+    expect(getCachedCover('/music/b.mp3', 'small')).toBeUndefined()
+  })
+
   it('refreshSongPaths 刷新同专辑任意歌曲时失效共享专辑代表路径缓存', async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const invokeMock = vi.mocked(invoke)
@@ -698,7 +756,14 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
       if (cmd === 'refresh_songs_metadata') {
         return {
           success: true,
-          data: { requested: 1, refreshed: 1, failed: 0, covers: 1, lyrics: 1 },
+          data: {
+            requested: 1,
+            refreshed: 1,
+            failed: 0,
+            covers: 1,
+            lyrics: 1,
+            external_covers_changed: false,
+          },
         } as never
       }
       if (cmd === 'get_songs') {

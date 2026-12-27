@@ -381,33 +381,39 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         void syncLyricOffsetsWithLibrary(songs)
       }
 
-      // 刷新选中路径（封面更新）、刷新后消失的路径（删除/迁移旧路径）与新增路径（迁移新路径）
-      // 精确失效；其余仍存在且未参与刷新的歌曲封面缓存保持不变，避免无谓重取。
-      const previousPaths = new Set(previousSongs.map((song) => song.path))
-      const nextPaths = new Set(songs.map((song) => song.path))
-      const invalidatedPaths = new Set(uniquePaths)
-      for (const path of previousPaths) {
-        if (!nextPaths.has(path)) invalidatedPaths.add(path)
+      if (summary.external_covers_changed) {
+        // 后端的资料目录同步是全库的：本次刷新可能顺带导入/清除了其他歌曲的封面。
+        // 此时无法从局部路径推出全部受影响缓存，直接全量失效并重载当前歌曲。
+        clearCoverStoreCache()
+      } else {
+        // 刷新选中路径（封面更新）、刷新后消失的路径（删除/迁移旧路径）与新增路径（迁移新路径）
+        // 精确失效；其余仍存在且未参与刷新的歌曲封面缓存保持不变，避免无谓重取。
+        const previousPaths = new Set(previousSongs.map((song) => song.path))
+        const nextPaths = new Set(songs.map((song) => song.path))
+        const invalidatedPaths = new Set(uniquePaths)
+        for (const path of previousPaths) {
+          if (!nextPaths.has(path)) invalidatedPaths.add(path)
+        }
+        for (const path of nextPaths) {
+          if (!previousPaths.has(path)) invalidatedPaths.add(path)
+        }
+        // 专辑封面按共享代表路径缓存：刷新其中任意一首都要让所属专辑的缓存失效，
+        // 否则其余歌曲仍会读取旧专辑图；旧/新专辑归属都纳入，覆盖歌曲换专辑的情况。
+        const invalidatedAlbumKeys = new Set<string>()
+        for (const song of previousSongs) {
+          if (invalidatedPaths.has(song.path)) invalidatedAlbumKeys.add(albumKeyOfSong(song))
+        }
+        for (const song of songs) {
+          if (invalidatedPaths.has(song.path)) invalidatedAlbumKeys.add(albumKeyOfSong(song))
+        }
+        // 代表路径表由曲库派生且保持稳定；刷新会改变专辑封面内容，需把新旧代表路径都纳入失效。
+        for (const albumKey of invalidatedAlbumKeys) {
+          const coverPath = getAlbumCoverPath(albumKey)
+          if (coverPath) invalidatedPaths.add(coverPath)
+        }
+        for (const path of previousAlbumCoverPaths) invalidatedPaths.add(path)
+        invalidateCoverStoreCacheForPaths(invalidatedPaths)
       }
-      for (const path of nextPaths) {
-        if (!previousPaths.has(path)) invalidatedPaths.add(path)
-      }
-      // 专辑封面按共享代表路径缓存：刷新其中任意一首都要让所属专辑的缓存失效，
-      // 否则其余歌曲仍会读取旧专辑图；旧/新专辑归属都纳入，覆盖歌曲换专辑的情况。
-      const invalidatedAlbumKeys = new Set<string>()
-      for (const song of previousSongs) {
-        if (invalidatedPaths.has(song.path)) invalidatedAlbumKeys.add(albumKeyOfSong(song))
-      }
-      for (const song of songs) {
-        if (invalidatedPaths.has(song.path)) invalidatedAlbumKeys.add(albumKeyOfSong(song))
-      }
-      // 代表路径表由曲库派生且保持稳定；刷新会改变专辑封面内容，需把新旧代表路径都纳入失效。
-      for (const albumKey of invalidatedAlbumKeys) {
-        const coverPath = getAlbumCoverPath(albumKey)
-        if (coverPath) invalidatedPaths.add(coverPath)
-      }
-      for (const path of previousAlbumCoverPaths) invalidatedPaths.add(path)
-      invalidateCoverStoreCacheForPaths(invalidatedPaths)
 
       // 标签里的歌手名变化时同步自定义歌手封面映射（映射里可能引用已不存在的歌手键）
       void get().fetchArtistCovers()

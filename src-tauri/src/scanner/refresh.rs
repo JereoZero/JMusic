@@ -48,6 +48,7 @@ pub async fn refresh_song_metadata(
             failed: 0,
             covers: 0,
             lyrics: 0,
+            external_covers_changed: false,
         });
     }
 
@@ -245,7 +246,12 @@ pub async fn refresh_song_metadata(
     // 落库后同步主音乐文件夹的持久化资料目录（歌词 / 专辑封面 / 歌手头像）：
     // 外部工具（JfixMusic / 手动修改）的新文件会被导入，专辑封面使用资料目录权威版本。
     crate::library_data::set_active_primary_root(&music_root);
-    crate::library_data::sync_library_data(db, &music_root).await;
+    let library_sync = crate::library_data::sync_library_data(db, &music_root).await;
+    let requested_paths: HashSet<&str> = unique_paths.iter().map(String::as_str).collect();
+    let external_covers_changed = library_sync
+        .changed_cover_paths
+        .iter()
+        .any(|path| !requested_paths.contains(path.as_str()));
 
     let lyrics = if lyric_paths.is_empty() {
         0
@@ -287,5 +293,6 @@ pub async fn refresh_song_metadata(
         failed,
         covers,
         lyrics,
+        external_covers_changed,
     })
 }

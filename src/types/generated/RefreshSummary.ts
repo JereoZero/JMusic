@@ -27,4 +27,8 @@ covers: number,
 /**
  * 刷新歌曲中带歌词（.lrc 或内嵌）的数量
  */
-lyrics: number, };
+lyrics: number, 
+/**
+ * 全库资料目录同步是否改到了本次刷新路径之外的歌曲封面（前端需扩大缓存失效范围）
+ */
+external_covers_changed: boolean, };

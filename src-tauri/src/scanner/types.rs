@@ -65,6 +65,8 @@ pub struct RefreshSummary {
     pub covers: usize,
     /// 刷新歌曲中带歌词（.lrc 或内嵌）的数量
     pub lyrics: usize,
+    /// 全库资料目录同步是否改到了本次刷新路径之外的歌曲封面（前端需扩大缓存失效范围）
+    pub external_covers_changed: bool,
 }
 
 /// 扫描失败时广播给前端的负载

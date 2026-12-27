@@ -23,7 +23,14 @@ export async function scanFolder(path: string): Promise<ScanFolderResult> {
  */
 export async function refreshSongsMetadata(paths: string[]): Promise<RefreshSummary> {
   if (paths.length === 0) {
-    return { requested: 0, refreshed: 0, failed: 0, covers: 0, lyrics: 0 }
+    return {
+      requested: 0,
+      refreshed: 0,
+      failed: 0,
+      covers: 0,
+      lyrics: 0,
+      external_covers_changed: false,
+    }
   }
   return await invokeWriteApi<RefreshSummary>('refresh_songs_metadata', { paths }, 600_000)
 }

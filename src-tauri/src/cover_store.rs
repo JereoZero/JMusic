@@ -430,6 +430,33 @@ fn durable_cover_path_for_song(song_path: &str) -> Option<PathBuf> {
     crate::library_data::album_cover_path_for_song(&root, song_path)
 }
 
+/// 写入持久化封面路径；`overwrite = false` 时保留已有且有效的资料库封面，
+/// 已存在的空文件/损坏文件允许覆盖自愈。
+fn write_durable_cover_normalized_at_path(
+    path: &Path,
+    normalized: &[u8],
+    overwrite: bool,
+) -> Result<bool, String> {
+    if path.exists() && !overwrite {
+        let existing_valid = fs::read(path)
+            .ok()
+            .is_some_and(|existing| is_valid_cover_bytes(&existing));
+        if existing_valid {
+            return Ok(false);
+        }
+    }
+    if !is_valid_cover_bytes(normalized) {
+        return Err("Invalid cover image data".to_string());
+    }
+    crate::library_data::write_bytes_atomic(path, normalized)?;
+    Ok(true)
+}
+
+fn write_durable_cover_at_path(path: &Path, data: &[u8], overwrite: bool) -> Result<bool, String> {
+    let normalized = normalize_cover_bytes(data);
+    write_durable_cover_normalized_at_path(path, &normalized, overwrite)
+}
+
 fn write_durable_cover_normalized_for_song(
     song_path: &str,
     normalized: &[u8],
@@ -438,18 +465,22 @@ fn write_durable_cover_normalized_for_song(
     let Some(path) = durable_cover_path_for_song(song_path) else {
         return Ok(false);
     };
-    if path.exists() && !overwrite {
-        return Ok(false);
-    }
-    write_durable_cover_file(&path, normalized)
+    write_durable_cover_normalized_at_path(&path, normalized, overwrite)
 }
 
-fn write_durable_cover_file(path: &Path, normalized: &[u8]) -> Result<bool, String> {
-    if !is_valid_cover_bytes(normalized) {
-        return Err("Invalid cover image data".to_string());
-    }
-    crate::library_data::write_bytes_atomic(path, normalized)?;
-    Ok(true)
+/// 写入主音乐文件夹的持久化专辑封面（`JlocalData/album_covers/<相对路径>.jpg`）。
+///
+/// `overwrite = false` 时保留已有且有效的资料库封面（用户 / JfixMusic 放入的封面优先）；
+/// 已存在的空文件 / 损坏文件不视为有效权威，允许覆盖以自愈。
+pub(crate) fn write_durable_cover_for_song(
+    song_path: &str,
+    data: &[u8],
+    overwrite: bool,
+) -> Result<bool, String> {
+    let Some(path) = durable_cover_path_for_song(song_path) else {
+        return Ok(false);
+    };
+    write_durable_cover_at_path(&path, data, overwrite)
 }
 
 fn save_cover_for_song_normalized_in_dir(
@@ -767,6 +798,38 @@ mod tests {
             import_durable_cover_for_song_in_dir(&cache_dir, &primary, &other_str),
             Ok(None)
         );
+    }
+
+    #[test]
+    fn durable_write_preserves_valid_but_heals_invalid_existing_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let durable = dir.path().join("cover.jpg");
+        let valid_a = valid_cover_bytes(1);
+        let valid_b = valid_cover_bytes(2);
+
+        // 缺失 → 写入
+        assert_eq!(
+            write_durable_cover_at_path(&durable, &valid_a, false),
+            Ok(true)
+        );
+        assert_eq!(fs::read(&durable).unwrap(), valid_a);
+
+        // 已有有效文件 + overwrite=false → 保留权威文件
+        assert_eq!(
+            write_durable_cover_at_path(&durable, &valid_b, false),
+            Ok(false)
+        );
+        assert_eq!(fs::read(&durable).unwrap(), valid_a);
+
+        // 已有空/损坏文件不视为有效权威 → 允许覆盖自愈
+        for invalid in [b"".as_slice(), b"corrupt".as_slice()] {
+            fs::write(&durable, invalid).unwrap();
+            assert_eq!(
+                write_durable_cover_at_path(&durable, &valid_b, false),
+                Ok(true)
+            );
+            assert_eq!(fs::read(&durable).unwrap(), valid_b);
+        }
     }
 
     #[test]

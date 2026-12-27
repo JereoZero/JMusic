@@ -348,6 +348,8 @@ pub struct LibraryDataSyncSummary {
     pub covers_imported: usize,
     pub covers_cleared: usize,
     pub avatars_synced: usize,
+    /// 本轮实际发生封面内容变化（导入/清除）的歌曲路径；供局部刷新判断前端需失效的范围
+    pub changed_cover_paths: Vec<String>,
 }
 
 /// 读取音频同目录下指定候选（主歌词或翻译歌词），成功时返回解码后的文本。
@@ -545,18 +547,29 @@ fn sync_album_covers(
             }
         }
 
-        if let Some(meta) = durable_meta {
-            let bytes = match fs::read(&durable_path) {
-                Ok(b) => b,
+        let valid_durable = match durable_meta {
+            Some(meta) => match fs::read(&durable_path) {
+                Ok(bytes) => {
+                    if crate::cover_store::is_valid_cover_bytes(&bytes) {
+                        Some((meta, bytes))
+                    } else {
+                        // 空文件 / 损坏文件不视为有效权威，按“缺失”进入补导出或清库重提取，
+                        // 让运行时后续可覆盖自愈，而不是永远忽略坏文件。
+                        debug!(
+                            "Treating invalid durable cover as missing: {:?}",
+                            durable_path
+                        );
+                        None
+                    }
+                }
                 Err(e) => {
                     debug!("Failed to read durable cover {:?}: {}", durable_path, e);
                     continue;
                 }
-            };
-            if !crate::cover_store::is_valid_cover_bytes(&bytes) {
-                debug!("Ignoring invalid durable cover file: {:?}", durable_path);
-                continue;
-            }
+            },
+            None => None,
+        };
+        if let Some((meta, bytes)) = valid_durable {
             let normalized_durable = crate::cover_store::normalize_cover_bytes(&bytes);
             // 现有缓存内容已与资料目录相同（包括旧 shared_ 去重 token）时保留原 token
             if let Some(current_token) = cover.as_deref() {
@@ -823,6 +836,7 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
         covers_imported: cover_outcome.imported,
         covers_cleared: cover_outcome.cleared,
         avatars_synced,
+        changed_cover_paths: cover_outcome.changed_paths,
     };
     if summary.lyrics_copied > 0
         || summary.covers_exported > 0
@@ -1098,6 +1112,40 @@ mod tests {
         assert!(!durable.exists());
         let state = load_cover_sync_state(&cover_sync_state_path(root));
         assert!(!state.entries.contains_key(&song_str));
+    }
+
+    #[test]
+    fn cover_sync_treats_invalid_durable_as_missing_and_heals_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let cache_dir = tmp.path().join("cache-covers");
+        fs::create_dir_all(&cache_dir).unwrap();
+        let song = root.join("歌手").join("歌曲.mp3");
+        fs::create_dir_all(song.parent().unwrap()).unwrap();
+        fs::write(&song, b"").unwrap();
+        let song_str = song.to_string_lossy().to_string();
+        let cover: Vec<u8> = vec![0xFF, 0xD8, 0x01, 0x02, 0xFF, 0xD9];
+        let token =
+            crate::cover_store::save_cover_for_song_in_dir(&cache_dir, &song_str, &cover).unwrap();
+
+        let first = sync_album_covers(root, &[(song_str.clone(), Some(token.clone()))], &cache_dir);
+        assert_eq!(first.exported, 1);
+        let durable = album_cover_path_for_song(root, &song_str).unwrap();
+        assert_eq!(fs::read(&durable).unwrap(), cover);
+
+        // 已同步歌曲的 durable 被外部写成损坏文件：按缺失处理并清空 DB token
+        fs::write(&durable, b"corrupt").unwrap();
+        let second =
+            sync_album_covers(root, &[(song_str.clone(), Some(token.clone()))], &cache_dir);
+        assert_eq!(second.cleared, 1);
+        assert_eq!(second.cleared_paths, vec![song_str.clone()]);
+        assert_eq!(second.exported, 0);
+
+        // 清库成功移除 state 后，下一轮从有效缓存补导出并覆盖损坏文件完成自愈
+        remove_cover_sync_entries(root, &[song_str.clone()]);
+        let third = sync_album_covers(root, &[(song_str.clone(), Some(token.clone()))], &cache_dir);
+        assert_eq!(third.exported, 1);
+        assert_eq!(fs::read(&durable).unwrap(), cover);
     }
 
     #[test]
