@@ -8,7 +8,7 @@ export const LYRIC_OFFSETS_KEY = 'jlocal:lyrics-offset-by-song'
 export const LYRIC_OFFSET_STEP_MS = 500
 export const MIN_LYRIC_OFFSET_MS = -5000
 export const MAX_LYRIC_OFFSET_MS = 5000
-/** 单曲偏移表容量上限：超出时淘汰最久未写入的歌曲，避免 localStorage 无上限增长 */
+/** localStorage 缓存容量上限：只限制离线缓存体积，不再淘汰内存/资料目录侧车中的有效偏移 */
 export const MAX_LYRIC_OFFSET_ENTRIES = 200
 /** 资料目录偏移侧车首次迁移完成标记（之后以侧车为唯一真源） */
 const LIBRARY_OFFSET_SYNC_FLAG_KEY = 'jlocal:lyrics-offset-library-sync-v1'
@@ -107,8 +107,8 @@ function trimOffsets(map: Record<string, number>): Record<string, number> {
 }
 
 function persistOffsets(): void {
-  offsets = trimOffsets(offsets)
-  writeStorageJSON('local', LYRIC_OFFSETS_KEY, offsets)
+  // 内存保留曲库全部有效偏移（资料目录侧车为权威源）；localStorage 仅作为有上限的启动缓存
+  writeStorageJSON('local', LYRIC_OFFSETS_KEY, trimOffsets(offsets))
 }
 
 /** 歌曲路径重定位映射（与后端 `RelocatedSong` 报告字段一致） */
@@ -139,7 +139,7 @@ export function migrateLyricOffsets(relocations: ReadonlyArray<LyricOffsetReloca
     migrated += 1
   }
   if (migrated === 0) return 0
-  offsets = trimOffsets(next)
+  offsets = next
   persistOffsets()
   // 后端重定位时已迁移侧车；这里再写一次确保没有旧侧车的本地偏移也能立即落到资料目录
   for (const { new_path: newPath } of relocations) {
@@ -183,7 +183,7 @@ export function setLyricOffsetMs(path: string | null | undefined, ms: number): v
     delete next[path]
     next[path] = clamped
   }
-  offsets = trimOffsets(next)
+  offsets = next
   persistOffsets()
   persistLyricOffsetToLibrary(path, clamped)
   listeners.forEach((listener) => listener())
@@ -232,7 +232,7 @@ export async function syncLyricOffsetsWithLibrary(
         if (clamped === 0) delete next[path]
         else next[path] = clamped
       }
-      offsets = trimOffsets(next)
+      offsets = next
       persistOffsets()
       listeners.forEach((listener) => listener())
 

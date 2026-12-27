@@ -34,17 +34,20 @@ describe('useLyricOffset 单曲歌词偏移', () => {
     expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(500)
   })
 
-  it('偏移表限制为最近 200 首，超出后淘汰最久未写入的记录', async () => {
+  it('localStorage 缓存限制为最近 200 首，内存保留全部有效偏移', async () => {
     const mod = await import('../useLyricOffset')
     for (let i = 0; i < mod.MAX_LYRIC_OFFSET_ENTRIES + 5; i++) {
       mod.setLyricOffsetMs(`/music/song-${i}.mp3`, 500)
     }
-    expect(mod.getLyricOffsetMs('/music/song-0.mp3')).toBe(0)
-    expect(mod.getLyricOffsetMs('/music/song-4.mp3')).toBe(0)
+    // 内存不再淘汰旧歌曲，避免侧车同步超过 200 条时丢失偏移
+    expect(mod.getLyricOffsetMs('/music/song-0.mp3')).toBe(500)
+    expect(mod.getLyricOffsetMs('/music/song-4.mp3')).toBe(500)
     expect(mod.getLyricOffsetMs('/music/song-5.mp3')).toBe(500)
     expect(mod.getLyricOffsetMs(`/music/song-${mod.MAX_LYRIC_OFFSET_ENTRIES + 4}.mp3`)).toBe(500)
     const stored = JSON.parse(localStorage.getItem('jlocal:lyrics-offset-by-song') || '{}')
     expect(Object.keys(stored)).toHaveLength(mod.MAX_LYRIC_OFFSET_ENTRIES)
+    expect(stored['/music/song-0.mp3']).toBeUndefined()
+    expect(stored[`/music/song-${mod.MAX_LYRIC_OFFSET_ENTRIES + 4}.mp3`]).toBe(500)
   })
 
   it('按当前曲库清理不存在的歌曲偏移并持久化', async () => {

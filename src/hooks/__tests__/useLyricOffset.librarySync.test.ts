@@ -102,6 +102,21 @@ describe('useLyricOffset 资料目录侧车同步', () => {
     warn.mockRestore()
   })
 
+  it('侧车超过 200 条偏移时同步后内存全部保留，不被本地缓存上限截断', async () => {
+    const songs = Array.from({ length: 250 }, (_, i) => ({ path: `/music/song-${i}.mp3` }))
+    const libraryOffsets = Object.fromEntries(songs.map((song) => [song.path, 500]))
+    syncLyricOffsetsMock.mockResolvedValueOnce(libraryOffsets)
+    const mod = await loadModuleWithStoredOffsets()
+
+    await mod.syncLyricOffsetsWithLibrary(songs)
+
+    expect(mod.getLyricOffsetMs('/music/song-0.mp3')).toBe(500)
+    expect(mod.getLyricOffsetMs('/music/song-124.mp3')).toBe(500)
+    expect(mod.getLyricOffsetMs('/music/song-249.mp3')).toBe(500)
+    const stored = JSON.parse(localStorage.getItem('jlocal:lyrics-offset-by-song') || '{}')
+    expect(Object.keys(stored)).toHaveLength(mod.MAX_LYRIC_OFFSET_ENTRIES)
+  })
+
   it('同步请求期间用户修改偏移时，不被旧侧车响应回退，并保持侧车为新值', async () => {
     const songA = '/music/a.mp3'
     const mod = await loadModuleWithStoredOffsets({ [songA]: 500 })
