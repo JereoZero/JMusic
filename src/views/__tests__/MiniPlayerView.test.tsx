@@ -36,11 +36,17 @@ vi.mock('../../utils/miniPopup', () => popupMocks)
 const platformMock = vi.hoisted(() => ({ isWindows: true, isMacOS: false }))
 vi.mock('../../utils/platform', () => platformMock)
 
-// 封面走 Tauri IPC，与 mini 模式交互无关：桩掉避免异步噪音
+// 封面走 Tauri IPC，与 mini 模式交互无关：桩掉避免异步噪音；按需打开以覆盖预模糊层
+const coverMock = vi.hoisted(() => ({ value: null as string | null }))
 vi.mock('../../hooks/useSongCover', () => ({
-  useSongCover: () => ({ cover: null, isLoading: false, isSettled: true }),
-  useRetainedSongCover: () => ({ cover: null, isLoading: false, isSettled: true }),
+  useSongCover: () => ({ cover: coverMock.value, isLoading: false, isSettled: true }),
+  useRetainedSongCover: () => ({ cover: coverMock.value, isLoading: false, isSettled: true }),
   prefetchCovers: vi.fn(),
+}))
+
+vi.mock('../../utils/miniControlBlur', () => ({
+  getCachedMiniControlBlur: () => 'data:image/png;base64,AAAA',
+  preblurMiniControlCover: vi.fn(),
 }))
 
 // 歌词走 IPC + LRC 解析，这里直接控制「当前歌词窗口」的返回值
@@ -89,6 +95,7 @@ describe('MiniPlayerView', () => {
     lyric.lines = []
     lyric.activeIndex = -1
     lyric.hasLyrics = false
+    coverMock.value = null
   })
 
   it('只展示当前歌曲：标题与歌手，没有队列', () => {
@@ -840,6 +847,76 @@ describe('MiniPlayerView', () => {
       expect(filledHeart).not.toBeNull()
       expect(filledHeart).toHaveAttribute('fill', 'currentColor')
       expect(filledHeart).toHaveAttribute('stroke-width', '2')
+    })
+  })
+
+  describe('就近预模糊与玻璃边缘', () => {
+    function mockRect(left: number, top: number, width: number, height: number): DOMRect {
+      return {
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      } as DOMRect
+    }
+
+    it('鼠标在下一首按钮上或其附近时不会误触发播放键预模糊', () => {
+      coverMock.value = 'AAAA'
+      render(<MiniPlayerView onExit={() => {}} />)
+      const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
+      const pauseBtn = screen.getByRole('button', { name: '暂停' })
+      const nextBtn = screen.getByRole('button', { name: '下一首' })
+      // 240 宽布局：播放键中心 (120, 198)，下一首中心 (168, 198)，中心距 48px
+      vi.spyOn(pauseBtn, 'getBoundingClientRect').mockReturnValue(mockRect(98, 176, 44, 44))
+      vi.spyOn(nextBtn, 'getBoundingClientRect').mockReturnValue(mockRect(150, 180, 36, 36))
+      const pauseBlur = document.querySelector('[data-mini-control-blur="pause"]') as HTMLElement
+      expect(pauseBlur).not.toBeNull()
+      expect(pauseBlur).toHaveClass('opacity-0')
+      // 预模糊层在渐变遮罩之下、与其余按钮的 backdrop 玻璃同一背景明度，仅轻微提亮避免灰糊
+      expect(document.querySelector('[data-mini-hover-layer]')?.contains(pauseBlur)).toBe(false)
+      expect(pauseBlur).toHaveClass('z-[9]')
+      expect(pauseBlur.style.filter).toContain('brightness(1.12)')
+
+      // 下一首中心：旧版 54px 判定会误亮播放键模糊
+      fireEvent.mouseMove(frame, { clientX: 168, clientY: 198 })
+      expect(pauseBlur).toHaveClass('opacity-0')
+      // 下一首左缘（距播放键中心 30px），也不应触发
+      fireEvent.mouseMove(frame, { clientX: 150, clientY: 198 })
+      expect(pauseBlur).toHaveClass('opacity-0')
+      // 即使事件目标在下一首按钮上且坐标重叠，也按目标按钮隔离
+      fireEvent.mouseMove(nextBtn, { clientX: 120, clientY: 198 })
+      expect(pauseBlur).toHaveClass('opacity-0')
+
+      // 离开下一首后，播放键自身与外扩 6px 内才亮起（22 + 6 = 28px）
+      fireEvent.mouseMove(frame, { clientX: 146, clientY: 198 })
+      expect(pauseBlur).toHaveClass('opacity-100')
+      fireEvent.mouseMove(frame, { clientX: 120, clientY: 198 })
+      expect(pauseBlur).toHaveClass('opacity-100')
+      fireEvent.mouseMove(frame, { clientX: 149, clientY: 198 })
+      expect(pauseBlur).toHaveClass('opacity-0')
+    })
+
+    it('玻璃叠层含折射棱边与镜面高光，悬停玻璃圆提高饱和与亮度', () => {
+      render(<MiniPlayerView onExit={() => {}} />)
+      const pauseBtn = screen.getByRole('button', { name: '暂停' })
+      const highlights = pauseBtn.querySelector('[data-mini-glass-highlights]') as HTMLElement
+      expect(highlights).not.toBeNull()
+      expect(highlights.style.background).toContain('radial-gradient')
+      const rim = highlights.querySelector('span') as HTMLElement
+      expect(rim).not.toBeNull()
+      expect(rim.style.background).toContain('conic-gradient')
+      expect(rim.style.mask).toContain('calc(100% - 1.5px)')
+
+      const modeGlass = screen
+        .getByRole('button', { name: '顺序播放' })
+        .querySelector('[data-mini-hover-glass]') as HTMLElement
+      expect(modeGlass.className).toContain('backdrop-saturate-[1.7]')
+      expect(modeGlass.className).toContain('backdrop-brightness-[1.1]')
     })
   })
 })

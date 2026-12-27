@@ -65,28 +65,47 @@ const CONTROL_BTN =
   'group/btn m3-state gravity-press relative flex items-center justify-center rounded-full text-white cursor-pointer'
 
 /**
- * 暂停 / 返回的玻璃叠层：不加左上角白色高光块（容易显得发白、像贴纸），
- * 改用低透明度玻璃色 + 方向性边缘内描边（上亮、左次之、右下更弱），
- * 模拟桌面小组件那种液态玻璃的受光边缘，让预模糊底图自然透出封面颜色。
+ * 暂停 / 返回 / 悬停玻璃圆的共用玻璃叠层：
+ * - 低透明度玻璃色 + 方向性内描边（上亮、左次之、右下回光），避免发白像贴纸；
+ * - 左上镜面高光与右下薄反射让封面颜色透出来，而不是一团纯灰模糊；
+ * - 最外层 1px 锥形折射棱边（conic + 环形蒙版），补上 Windows 缺少系统玻璃边缘光的问题。
  */
 function MiniGlassHighlights() {
   return (
     <span
       aria-hidden="true"
+      data-mini-glass-highlights
       className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
       style={{
-        background:
-          'linear-gradient(180deg, rgba(255,255,255,0.075) 0%, rgba(255,255,255,0.018) 46%, rgba(255,255,255,0.055) 100%)',
+        background: [
+          'radial-gradient(120% 95% at 30% 8%, rgba(255,255,255,0.30) 0%, rgba(255,255,255,0.10) 28%, transparent 56%)',
+          'radial-gradient(100% 100% at 74% 94%, rgba(255,255,255,0.14) 0%, transparent 50%)',
+          'linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.025) 42%, rgba(255,255,255,0.075) 100%)',
+        ].join(', '),
         boxShadow: [
-          'inset 0 1px 0.5px rgba(255,255,255,0.52)',
-          'inset 1px 0 0.5px rgba(255,255,255,0.22)',
-          'inset 0 -1px 1px rgba(255,255,255,0.13)',
-          'inset -1px 0 1px rgba(255,255,255,0.08)',
-          'inset 0 0 0 1px rgba(255,255,255,0.045)',
-          'inset 0 -8px 14px rgba(0,0,0,0.12)',
+          'inset 0 1px 0.5px rgba(255,255,255,0.78)',
+          'inset 1px 0 0.5px rgba(255,255,255,0.34)',
+          'inset 0 -1px 1px rgba(255,255,255,0.24)',
+          'inset -1px 0 1px rgba(255,255,255,0.14)',
+          'inset 0 0 0 1px rgba(255,255,255,0.085)',
+          'inset 0 10px 16px -10px rgba(255,255,255,0.22)',
+          'inset 0 0 5px rgba(255,255,255,0.14)',
+          'inset 0 -12px 16px -8px rgba(0,0,0,0.28)',
         ].join(', '),
       }}
-    />
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-full"
+        style={{
+          background:
+            'conic-gradient(from 0deg, rgba(255,255,255,0.62) 0deg, rgba(255,255,255,0.20) 38deg, rgba(255,255,255,0.03) 92deg, rgba(255,255,255,0.05) 160deg, rgba(255,255,255,0.16) 220deg, rgba(255,255,255,0.06) 272deg, rgba(255,255,255,0.50) 320deg, rgba(255,255,255,0.62) 360deg)',
+          WebkitMask:
+            'radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 0.5px))',
+          mask: 'radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 0.5px))',
+        }}
+      />
+    </span>
   )
 }
 
@@ -102,8 +121,8 @@ function MiniHoverGlass({ active = false }: { active?: boolean }) {
       data-mini-hover-glass={active ? 'active' : 'idle'}
       className={cn(
         'pointer-events-none absolute inset-0 scale-[0.84] overflow-hidden rounded-full opacity-0',
-        'bg-white/[0.08] backdrop-blur-[9px] backdrop-saturate-[1.35]',
-        'shadow-[0_5px_10px_rgba(0,0,0,0.38)]',
+        'bg-white/[0.055] backdrop-blur-[10px] backdrop-saturate-[1.7] backdrop-brightness-[1.1] backdrop-contrast-[1.05]',
+        'shadow-[0_8px_18px_rgba(0,0,0,0.42),0_2px_5px_rgba(0,0,0,0.26)]',
         'transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
         'group-hover/btn:scale-100 group-hover/btn:opacity-100'
       )}
@@ -221,8 +240,16 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         const dy = event.clientY - cy
         return dx * dx + dy * dy <= radius * radius
       }
-      const pauseNear = isNear(pauseButtonRef.current, 32)
-      const returnNear = isNear(returnButtonRef.current, 30)
+      // 指针落在任意控制键上时只认该键自己的反馈：避免播放键 54px 的旧判定范围
+      // 扫到相邻的上一首 / 下一首，造成鼠标在下一首附近播放键闪一下模糊。
+      const targetControl = (event.target as Element | null)?.closest?.(
+        '[data-mini-control]'
+      ) as HTMLElement | null
+      const activeControl = targetControl?.getAttribute('data-mini-control') ?? null
+      const pauseNear =
+        activeControl === 'pause' || (activeControl === null && isNear(pauseButtonRef.current, 6))
+      const returnNear =
+        activeControl === 'return' || (activeControl === null && isNear(returnButtonRef.current, 8))
       setNearPause((prev) => (prev === pauseNear ? prev : pauseNear))
       setNearReturn((prev) => (prev === returnNear ? prev : returnNear))
     },
@@ -523,7 +550,8 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         ))}
 
         {/* 后台预计算的悬浮按钮毛玻璃层：分别跟随暂停 / 右上角返回按钮的就近悬停；
-           只过渡 opacity（200ms），不在交互时触发 backdrop-filter，模糊由后台提前算好 */}
+            位于渐变遮罩之下，与其余按钮的 backdrop 玻璃保持同一背景明度，只做轻微提亮；
+            只过渡 opacity（200ms），不在交互时触发 backdrop-filter，模糊由后台提前算好 */}
         {controlBlur && (
           <>
             <div
@@ -539,6 +567,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 maskImage: pauseBlurMask,
                 WebkitMaskRepeat: 'no-repeat',
                 maskRepeat: 'no-repeat',
+                filter: 'brightness(1.12) saturate(1.06)',
               }}
             />
             {onExit && (
@@ -555,6 +584,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                   maskImage: returnBlurMask,
                   WebkitMaskRepeat: 'no-repeat',
                   maskRepeat: 'no-repeat',
+                  filter: 'brightness(1.12) saturate(1.06)',
                 }}
               />
             )}
@@ -607,9 +637,10 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                     type="button"
                     onClick={onExit}
                     ref={returnButtonRef}
+                    data-mini-control="return"
                     className={cn(
                       CONTROL_BTN,
-                      'hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9 bg-black/10',
+                      'hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9 bg-black/[0.06]',
                       'dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]',
                       'shadow-[0_10px_24px_rgba(0,0,0,0.44),0_2px_6px_rgba(0,0,0,0.30)]'
                     )}
@@ -641,6 +672,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               <button
                 type="button"
                 onClick={cyclePlayMode}
+                data-mini-control="mode"
                 className={cn(
                   CONTROL_BTN,
                   'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
@@ -658,6 +690,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               <button
                 type="button"
                 onClick={() => void playPrev()}
+                data-mini-control="prev"
                 className={cn(
                   CONTROL_BTN,
                   'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
@@ -677,10 +710,11 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               <button
                 type="button"
                 ref={pauseButtonRef}
+                data-mini-control="pause"
                 onClick={() => void togglePlay()}
                 className={cn(
                   CONTROL_BTN,
-                  'pointer-events-auto h-11 w-11 bg-black/10',
+                  'pointer-events-auto h-11 w-11 bg-black/[0.06]',
                   'dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.88]',
                   'shadow-[0_12px_28px_rgba(0,0,0,0.46),0_2px_6px_rgba(0,0,0,0.30)]'
                 )}
@@ -706,6 +740,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               <button
                 type="button"
                 onClick={() => void playNext()}
+                data-mini-control="next"
                 className={cn(
                   CONTROL_BTN,
                   'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
@@ -731,6 +766,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 onClick={() => {
                   if (currentSong) void toggleSongLike(currentSong.path)
                 }}
+                data-mini-control="like"
                 className={cn(
                   CONTROL_BTN,
                   'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
