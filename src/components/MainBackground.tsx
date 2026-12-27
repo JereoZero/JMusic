@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useCoverStore } from '../stores/coverStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
 import {
@@ -22,6 +22,156 @@ interface MainBackgroundProps {
 }
 
 const BLUR_CROSSFADE_MS = 320
+const BACKGROUND_COLOR_FADE_MS = 320
+const GLASS_ART_FADE_MS = 320
+
+interface ColorScene {
+  id: number
+  mode: MainBackgroundMode
+  baseColor: string
+  accent: string
+}
+
+/**
+ * 主背景配色场景：取色完成/颜色变化时保留上一帧场景作为底层，新场景用 320ms 交叉淡入，
+ * 与主色 / 全局表面色通道保持一致节奏；减少动态效果、低性能或切换背景模式时直接替换
+ * （切换模式已有 main-bg-layer-enter 入场动画，不重复叠加）。
+ */
+function useColorFadeScene(
+  mode: MainBackgroundMode,
+  baseColor: string,
+  accent: string,
+  skipMotion: boolean
+): { active: ColorScene; previous: ColorScene | null } {
+  const [state, setState] = useState(() => ({
+    active: { id: 0, mode, baseColor, accent },
+    previous: null as ColorScene | null,
+  }))
+  const nextIdRef = useRef(1)
+  const activeRef = useRef(state.active)
+  activeRef.current = state.active
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    const clearTimer = () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+    }
+
+    const current = activeRef.current
+    if (current.mode === mode && current.baseColor === baseColor && current.accent === accent) {
+      if (skipMotion) {
+        clearTimer()
+        setState((prev) => (prev.previous === null ? prev : { ...prev, previous: null }))
+      }
+      return
+    }
+
+    clearTimer()
+    const next: ColorScene = { id: nextIdRef.current++, mode, baseColor, accent }
+    activeRef.current = next
+    const modeChanged = current.mode !== mode
+    if (skipMotion || modeChanged) {
+      setState({ active: next, previous: null })
+      return
+    }
+
+    setState({ active: next, previous: current })
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      setState((prev) => (prev.previous === null ? prev : { ...prev, previous: null }))
+    }, BACKGROUND_COLOR_FADE_MS + 40)
+  }, [mode, baseColor, accent, skipMotion])
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+    },
+    []
+  )
+
+  return state
+}
+
+function GlassTintLayer({
+  baseColor,
+  accent,
+  entering,
+  previous,
+}: {
+  baseColor: string
+  accent: string
+  entering?: boolean
+  previous?: boolean
+}) {
+  return (
+    <div
+      className={`absolute inset-0${entering ? ' main-bg-color-layer-enter' : ''}`}
+      data-background-tint={previous ? 'previous' : 'active'}
+      style={{
+        backgroundColor: `color-mix(in srgb, ${baseColor} 74%, transparent)`,
+        backgroundImage: [
+          `radial-gradient(120% 120% at 12% 8%, color-mix(in srgb, ${accent} 18%, transparent), transparent 58%)`,
+          `radial-gradient(95% 105% at 90% 92%, color-mix(in srgb, ${accent} 13%, transparent), transparent 62%)`,
+          `linear-gradient(150deg, color-mix(in srgb, ${baseColor} 64%, #05070a), color-mix(in srgb, ${baseColor} 78%, #0f172a))`,
+        ].join(', '),
+      }}
+    />
+  )
+}
+
+function GlassArtLayer({ rawUrl, skipMotion }: { rawUrl: string | null; skipMotion: boolean }) {
+  const [layers, setLayers] = useState<{ id: number; url: string }[]>(() =>
+    rawUrl ? [{ id: 0, url: rawUrl }] : []
+  )
+  const nextIdRef = useRef(1)
+
+  useEffect(() => {
+    setLayers((prev) => {
+      if (!rawUrl) return prev.length === 0 ? prev : []
+      const active = prev[prev.length - 1]
+      if (active?.url === rawUrl) return prev
+      const next = { id: nextIdRef.current++, url: rawUrl }
+      // 减少动态效果 / 低性能直切，不保留旧图；普通设备最多保留上一层做 320ms 淡入
+      if (skipMotion || prev.length === 0) return [next]
+      return [active, next]
+    })
+  }, [rawUrl, skipMotion])
+
+  useEffect(() => {
+    if (layers.length <= 1) return
+    const timer = window.setTimeout(() => {
+      setLayers((prev) => prev.slice(-1))
+    }, GLASS_ART_FADE_MS + 80)
+    return () => window.clearTimeout(timer)
+  }, [layers])
+
+  if (!rawUrl) return null
+
+  return (
+    <>
+      {layers.map((layer, index) => {
+        const active = index === layers.length - 1
+        return (
+          <div
+            key={layer.id}
+            data-background-art
+            data-glass-art-active={active ? 'true' : undefined}
+            className={`absolute inset-0 bg-cover bg-center ${
+              active && layers.length > 1 ? 'bg-preblur-crossfade-enter' : ''
+            }`}
+            style={{ backgroundImage: `url(${layer.url})` }}
+          />
+        )
+      })}
+    </>
+  )
+}
 
 interface ArtLayer {
   key: number
@@ -209,7 +359,21 @@ function BlurArtLayer({
  * - macOS 仅在关闭「macOS 原生材质」子开关或原生材质安装失败时作为兜底；
  * - Windows 始终走这一层，以 Win11 风格（柔和透光、模糊专辑色、细颗粒高光）呈现。
  */
-function GlassBackgroundLayer({ baseColor, accent }: { baseColor: string; accent: string }) {
+function GlassBackgroundLayer({
+  baseColor,
+  accent,
+  previous,
+  sceneId,
+  previousSceneId,
+  skipMotion,
+}: {
+  baseColor: string
+  accent: string
+  previous: { baseColor: string; accent: string } | null
+  sceneId: number
+  previousSceneId: number | null
+  skipMotion: boolean
+}) {
   const cover = useCoverStore((s) => s.xlargeCover ?? s.cover)
   const rawUrl = cover ? coverDataUrl(cover) : null
   return (
@@ -219,23 +383,26 @@ function GlassBackgroundLayer({ baseColor, accent }: { baseColor: string; accent
       className="main-bg-layer-enter main-glass-background absolute inset-0 overflow-hidden"
     >
       {rawUrl && (
-        <div
-          data-background-art
-          className="main-glass-art absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: `url(${rawUrl})` }}
-        />
+        <div className="main-glass-art absolute inset-0 overflow-hidden">
+          <GlassArtLayer rawUrl={rawUrl} skipMotion={skipMotion} />
+        </div>
       )}
-      <div
-        className="main-glass-tint absolute inset-0"
-        style={{
-          backgroundColor: `color-mix(in srgb, ${baseColor} 74%, transparent)`,
-          backgroundImage: [
-            `radial-gradient(120% 120% at 12% 8%, color-mix(in srgb, ${accent} 18%, transparent), transparent 58%)`,
-            `radial-gradient(95% 105% at 90% 92%, color-mix(in srgb, ${accent} 13%, transparent), transparent 62%)`,
-            `linear-gradient(150deg, color-mix(in srgb, ${baseColor} 64%, #05070a), color-mix(in srgb, ${baseColor} 78%, #0f172a))`,
-          ].join(', '),
-        }}
-      />
+      <div className="main-glass-tint absolute inset-0 overflow-hidden">
+        {previous && (
+          <GlassTintLayer
+            key={`previous-${previousSceneId ?? 0}`}
+            baseColor={previous.baseColor}
+            accent={previous.accent}
+            previous
+          />
+        )}
+        <GlassTintLayer
+          key={`active-${sceneId}`}
+          baseColor={baseColor}
+          accent={accent}
+          entering={previous !== null}
+        />
+      </div>
       <div className="main-glass-sheen absolute inset-0" />
     </div>
   )
@@ -255,8 +422,43 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
   const resolvedBaseColor = displayColors.main ?? baseColor
   const accent = displayColors.accent ?? NO_COVER_BACKGROUND_ACCENT
   const kind = getMainBackgroundKind(mode)
-  const planeColor =
-    kind === 'plane' ? buildPlaneBackgroundColor(accent, resolvedBaseColor, mode) : undefined
+  const skipMotion = isLowPerformanceDevice() || prefersReducedMotion()
+  const colorScene = useColorFadeScene(mode, resolvedBaseColor, accent, skipMotion)
+
+  const renderColorLayer = (scene: ColorScene, isPrevious: boolean) => {
+    const sceneKind = getMainBackgroundKind(scene.mode)
+    let style: CSSProperties | undefined
+    if (sceneKind === 'plane') {
+      const planeColor = buildPlaneBackgroundColor(scene.accent, scene.baseColor, scene.mode)
+      if (!planeColor) return null
+      style = {
+        backgroundColor: planeColor,
+        backgroundImage: scene.mode === 'plane-2' ? PLANE2_TOP_RIGHT_SHADE : undefined,
+      }
+    } else if (sceneKind === 'gradient') {
+      const backgroundImage = buildGradientBackground(scene.accent, scene.baseColor, scene.mode)
+      if (!backgroundImage) return null
+      style = { backgroundImage }
+    } else {
+      return null
+    }
+
+    const fadeClass = isPrevious
+      ? ''
+      : colorScene.previous
+        ? 'main-bg-color-layer-enter'
+        : 'main-bg-layer-enter'
+    return (
+      <div
+        key={`${isPrevious ? 'previous' : 'active'}-${scene.mode}-${scene.id}`}
+        {...(isPrevious
+          ? { 'data-background-mode-previous': scene.mode }
+          : { 'data-background-mode': scene.mode })}
+        className={`${fadeClass} absolute inset-0`.trim()}
+        style={style}
+      />
+    )
+  }
 
   return (
     <div
@@ -271,24 +473,11 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
           transitionTimingFunction: 'cubic-bezier(0.33, 0, 0.67, 1)',
         }}
       />
-      {kind === 'plane' && planeColor && (
-        <div
-          key={mode}
-          data-background-mode={mode}
-          className="main-bg-layer-enter absolute inset-0"
-          style={{
-            backgroundColor: planeColor,
-            backgroundImage: mode === 'plane-2' ? PLANE2_TOP_RIGHT_SHADE : undefined,
-          }}
-        />
-      )}
-      {kind === 'gradient' && (
-        <div
-          key={mode}
-          data-background-mode={mode}
-          className="main-bg-layer-enter absolute inset-0"
-          style={{ backgroundImage: buildGradientBackground(accent, resolvedBaseColor, mode) }}
-        />
+      {(kind === 'plane' || kind === 'gradient') && (
+        <>
+          {colorScene.previous && renderColorLayer(colorScene.previous, true)}
+          {renderColorLayer(colorScene.active, false)}
+        </>
       )}
       {kind === 'blur' && (
         <div
@@ -299,7 +488,20 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
           <BlurArtLayer mode={mode} baseColor={resolvedBaseColor} accent={accent} />
         </div>
       )}
-      {kind === 'glass' && <GlassBackgroundLayer baseColor={resolvedBaseColor} accent={accent} />}
+      {kind === 'glass' && (
+        <GlassBackgroundLayer
+          baseColor={colorScene.active.baseColor}
+          accent={colorScene.active.accent}
+          previous={
+            colorScene.previous
+              ? { baseColor: colorScene.previous.baseColor, accent: colorScene.previous.accent }
+              : null
+          }
+          sceneId={colorScene.active.id}
+          previousSceneId={colorScene.previous?.id ?? null}
+          skipMotion={skipMotion}
+        />
+      )}
     </div>
   )
 }

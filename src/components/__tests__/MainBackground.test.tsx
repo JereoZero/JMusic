@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, act } from '../../test/utils'
 import MainBackground from '../MainBackground'
 import { useBackgroundStore } from '../../stores/backgroundStore'
@@ -33,6 +33,10 @@ describe('MainBackground', () => {
       colorsPath: '/music/a.flac',
       isLoading: false,
     })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('平面 1 只渲染纯色底，不叠加渐变/模糊层', () => {
@@ -115,5 +119,164 @@ describe('MainBackground', () => {
     expect(blurred.style.backgroundImage).toContain('data:image/jpeg;base64,QUJD')
     expect(blurred.style.filter).toContain('blur(92px)')
     expect(blurred.style.transform).toContain('scale(1.66)')
+  })
+
+  it('平面 2 取色完成后交叉淡入新背景，320ms 后移除旧层', () => {
+    vi.useFakeTimers()
+    act(() => useBackgroundStore.setState({ mode: 'plane-2' }))
+    const { container } = render(<MainBackground baseColor="#121212" />)
+    const initial = container.querySelector('[data-background-mode="plane-2"]') as HTMLElement
+    const initialColor = initial.style.backgroundColor
+    expect(initial).toHaveClass('main-bg-layer-enter')
+
+    act(() => {
+      useCoverStore.setState({
+        path: '/music/b.flac',
+        cover: 'REVG',
+        colors: {
+          main: '#203040',
+          sidebar: '#243444',
+          playerBar: '#283848',
+          accent: '#33aaff',
+          lyrics: '#2a3a4a',
+          coverLuma: 40,
+        } as never,
+        colorsPath: '/music/b.flac',
+      })
+    })
+
+    const previous = container.querySelector(
+      '[data-background-mode-previous="plane-2"]'
+    ) as HTMLElement
+    const active = container.querySelector('[data-background-mode="plane-2"]') as HTMLElement
+    expect(previous).not.toBeNull()
+    expect(previous.style.backgroundColor).toBe(initialColor)
+    expect(active).not.toBe(initial)
+    expect(active.style.backgroundColor).not.toBe(initialColor)
+    expect(active).toHaveClass('main-bg-color-layer-enter')
+    expect(active).not.toHaveClass('main-bg-layer-enter')
+
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(container.querySelector('[data-background-mode-previous="plane-2"]')).toBeNull()
+    expect(container.querySelector('[data-background-mode="plane-2"]')).toBe(active)
+  })
+
+  it('渐变模式取色完成后保留旧渐变，新渐变层淡入', () => {
+    vi.useFakeTimers()
+    act(() => useBackgroundStore.setState({ mode: 'gradient-2' }))
+    const { container } = render(<MainBackground baseColor="#121212" />)
+    const initial = container.querySelector('[data-background-mode="gradient-2"]') as HTMLElement
+    const before = initial.style.backgroundImage
+
+    act(() => {
+      useCoverStore.setState({
+        path: '/music/b.flac',
+        cover: 'REVG',
+        colors: {
+          main: '#203040',
+          sidebar: '#243444',
+          playerBar: '#283848',
+          accent: '#33aaff',
+          lyrics: '#2a3a4a',
+          coverLuma: 40,
+        } as never,
+        colorsPath: '/music/b.flac',
+      })
+    })
+
+    const previous = container.querySelector(
+      '[data-background-mode-previous="gradient-2"]'
+    ) as HTMLElement
+    const active = container.querySelector('[data-background-mode="gradient-2"]') as HTMLElement
+    expect(previous.style.backgroundImage).toBe(before)
+    expect(active.style.backgroundImage).not.toBe(before)
+    expect(active).toHaveClass('main-bg-color-layer-enter')
+
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(container.querySelector('[data-background-mode-previous="gradient-2"]')).toBeNull()
+  })
+
+  it('液态玻璃取色完成后染色层与新封面都交叉淡入', () => {
+    vi.useFakeTimers()
+    act(() => useBackgroundStore.setState({ mode: 'liquid-glass' }))
+    const { container } = render(<MainBackground baseColor="#121212" />)
+    const initialTint = container.querySelector('[data-background-tint="active"]') as HTMLElement
+    const tintBefore = initialTint.style.backgroundColor
+    const artBefore = container.querySelector('[data-glass-art-active="true"]') as HTMLElement
+    expect(artBefore.style.backgroundImage).toContain('data:image/jpeg;base64,QUJD')
+
+    act(() => {
+      useCoverStore.setState({
+        path: '/music/b.flac',
+        cover: 'REVG',
+        colors: {
+          main: '#203040',
+          sidebar: '#243444',
+          playerBar: '#283848',
+          accent: '#33aaff',
+          lyrics: '#2a3a4a',
+          coverLuma: 40,
+        } as never,
+        colorsPath: '/music/b.flac',
+      })
+    })
+
+    const previousTint = container.querySelector('[data-background-tint="previous"]') as HTMLElement
+    const activeTint = container.querySelector('[data-background-tint="active"]') as HTMLElement
+    expect(previousTint.style.backgroundColor).toBe(tintBefore)
+    expect(activeTint.style.backgroundColor).not.toBe(tintBefore)
+    expect(activeTint).toHaveClass('main-bg-color-layer-enter')
+
+    const artLayers = container.querySelectorAll('[data-background-art]')
+    expect(artLayers).toHaveLength(2)
+    const activeArt = container.querySelector('[data-glass-art-active="true"]') as HTMLElement
+    expect(activeArt.style.backgroundImage).toContain('data:image/jpeg;base64,REVG')
+    expect(activeArt).toHaveClass('bg-preblur-crossfade-enter')
+
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(container.querySelector('[data-background-tint="previous"]')).toBeNull()
+    expect(container.querySelectorAll('[data-background-art]')).toHaveLength(1)
+  })
+
+  it('减少动态效果下取色完成后直接替换背景，不保留旧层', () => {
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }))
+    act(() => useBackgroundStore.setState({ mode: 'plane-2' }))
+    const { container } = render(<MainBackground baseColor="#121212" />)
+
+    act(() => {
+      useCoverStore.setState({
+        path: '/music/b.flac',
+        cover: 'REVG',
+        colors: {
+          main: '#203040',
+          sidebar: '#243444',
+          playerBar: '#283848',
+          accent: '#33aaff',
+          lyrics: '#2a3a4a',
+          coverLuma: 40,
+        } as never,
+        colorsPath: '/music/b.flac',
+      })
+    })
+
+    expect(container.querySelector('[data-background-mode-previous="plane-2"]')).toBeNull()
+    const active = container.querySelector('[data-background-mode="plane-2"]') as HTMLElement
+    expect(active).not.toHaveClass('main-bg-color-layer-enter')
+    matchMediaSpy.mockRestore()
   })
 })

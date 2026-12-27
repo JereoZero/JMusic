@@ -868,12 +868,28 @@ html.platform-windows .main-bg-glass-shell .sidebar-nav-item[aria-current='page'
   animation: bg-preblur-crossfade-in 320ms ease both;
 }
 
-html.low-performance .bg-preblur-crossfade-enter {
+/* 主背景配色（平面 2 / 渐变 / 液态玻璃染色层）切换时新层交叉淡入，与全局 320ms 颜色通道一致 */
+.main-bg-color-layer-enter {
+  animation: main-bg-color-layer-in 320ms ease both;
+}
+
+@keyframes main-bg-color-layer-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+html.low-performance .bg-preblur-crossfade-enter,
+html.low-performance .main-bg-color-layer-enter {
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bg-preblur-crossfade-enter {
+  .bg-preblur-crossfade-enter,
+  .main-bg-color-layer-enter {
     animation: none !important;
   }
   /* 主背景层（底色渐变 / 平面过渡 / 封面模糊尺度过渡）在减少动态效果下全部直切 */
