@@ -178,16 +178,14 @@ private final class NativeGlassOverlayController {
         if let main = NSApp.mainWindow, isMainWindowCandidate(main) {
             return main
         }
-        if let titled = NSApp.windows.first(where: {
-            $0.identifier?.rawValue == "main" || $0.title == "JlocalMusic"
-        }), isMainWindowCandidate(titled) {
-            return titled
-        }
         return NSApp.windows.first(where: { isMainWindowCandidate($0) })
     }
 
+    /// 只匹配 Tauri 主窗口（label=main / 标题 JlocalMusic）；不能仅按「非 NSPanel」判断，
+    /// 否则 borderless 的原生 Mini 面板（NSWindow 子类）在成为 key window 时会被误当作主窗口。
     private func isMainWindowCandidate(_ window: NSWindow) -> Bool {
-        !(window is NSPanel) && window.contentView != nil
+        guard !(window is NSPanel), window.contentView != nil else { return false }
+        return window.identifier?.rawValue == "main" || window.title == "JlocalMusic"
     }
 
     private func installObserversIfNeeded(for window: NSWindow) {

@@ -144,7 +144,11 @@ export function useDragRegion(enabled = true) {
 
       // Windows 延迟到移动超过阈值才拖窗口，避免吞掉双击。
       // macOS / Linux 非全屏保留按下即拖（系统要求 mouseDown 上下文）。
-      if (tryStartPlatformWindowDrag(e, isMacNativeFullscreen())) return
+      if (tryStartPlatformWindowDrag(e, isMacNativeFullscreen())) {
+        // 平台原生拖动会接管本次按下，清掉刚记录的第一下，避免快速拖动后的下一次点击被误判为双击
+        lastTitlebarDown = null
+        return
+      }
       pending = { x: e.clientX, y: e.clientY, dragging: false }
     }
 

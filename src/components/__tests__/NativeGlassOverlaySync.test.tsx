@@ -8,6 +8,26 @@ vi.mock('../../api/core', () => ({ invokeRaw: vi.fn().mockResolvedValue(true) })
 
 const invokeRawMock = vi.mocked(invokeRaw)
 
+async function settleMicrotasks() {
+  await act(async () => {
+    for (let i = 0; i < 8; i += 1) await Promise.resolve()
+  })
+}
+
+function mockPlayRect(play: HTMLButtonElement, left: number) {
+  vi.spyOn(play, 'getBoundingClientRect').mockReturnValue({
+    x: left,
+    y: 640,
+    left,
+    top: 640,
+    width: 44,
+    height: 44,
+    right: left + 44,
+    bottom: 684,
+    toJSON: () => ({}),
+  } as DOMRect)
+}
+
 describe('NativeGlassOverlaySync 原生玻璃覆盖层同步', () => {
   let rafCallbacks: FrameRequestCallback[]
 
@@ -40,34 +60,26 @@ describe('NativeGlassOverlaySync 原生玻璃覆盖层同步', () => {
     })
   }
 
-  it('关闭态只请求隐藏，不启动采样循环', () => {
+  it('关闭态只请求隐藏，不启动采样循环', async () => {
     const { unmount } = render(<NativeGlassOverlaySync enabled={false} />)
+    await settleMicrotasks()
     expect(invokeRawMock).toHaveBeenCalledWith('native_glass_hide')
     expect(rafCallbacks).toHaveLength(0)
     unmount()
   })
 
-  it('开启时采样固定控件并仅在几何变化时发送快照，关闭或卸载后隐藏', async () => {
+  it('开启时按需采样固定控件，仅在几何变化时发送快照，关闭或卸载后隐藏', async () => {
     const play = document.createElement('button')
     play.className = 'pb-btn pb-btn-play'
     play.style.borderTopLeftRadius = '22px'
-    vi.spyOn(play, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 0,
-      left: 500,
-      top: 640,
-      width: 44,
-      height: 44,
-      right: 544,
-      bottom: 684,
-      toJSON: () => ({}),
-    } as DOMRect)
+    mockPlayRect(play, 500)
     document.body.append(play)
 
     const { rerender, unmount } = render(<NativeGlassOverlaySync enabled />)
     expect(rafCallbacks).toHaveLength(1)
 
     flushFrame()
+    await settleMicrotasks()
     expect(invokeRawMock).toHaveBeenCalledTimes(1)
     expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
       snapshot: {
@@ -85,38 +97,103 @@ describe('NativeGlassOverlaySync 原生玻璃覆盖层同步', () => {
         ],
       },
     })
+    // 空闲态不再常驻 rAF 逐帧采样
+    expect(rafCallbacks).toHaveLength(0)
 
-    // 几何未变化：后续帧不重复 IPC
+    // 几何未变化：事件触发的采样也不重复 IPC
     invokeRawMock.mockClear()
+    window.dispatchEvent(new Event('resize'))
+    expect(rafCallbacks.length).toBeGreaterThan(0)
     flushFrame()
+    await settleMicrotasks()
     expect(invokeRawMock).not.toHaveBeenCalled()
 
+    // 几何变化后由 resize 事件触发同步
+    mockPlayRect(play, 600)
+    window.dispatchEvent(new Event('resize'))
+    flushFrame()
+    await settleMicrotasks()
+    expect(invokeRawMock).toHaveBeenCalledWith('native_glass_update', {
+      snapshot: expect.objectContaining({
+        items: [expect.objectContaining({ x: 600 })],
+      }),
+    })
+
     rerender(<NativeGlassOverlaySync enabled={false} />)
+    await settleMicrotasks()
     expect(invokeRawMock).toHaveBeenCalledWith('native_glass_hide')
 
     // 关闭态已经隐藏；卸载时不再重复发送 hide
     invokeRawMock.mockClear()
     unmount()
+    await settleMicrotasks()
     expect(invokeRawMock).not.toHaveBeenCalledWith('native_glass_hide')
   })
 
-  it('命令失败时记录一次警告并停止采样，不影响 CSS 外观', async () => {
+  it('更新在途时合并积压快照，不并发发送多条 IPC', async () => {
+    const play = document.createElement('button')
+    play.className = 'pb-btn-play'
+    mockPlayRect(play, 500)
+    document.body.append(play)
+
+    let resolveFirst: ((ok: boolean) => void) | null = null
+    invokeRawMock.mockImplementation((command: string) => {
+      if (command === 'native_glass_update' && resolveFirst === null) {
+        return new Promise<boolean>((resolve) => {
+          resolveFirst = resolve
+        })
+      }
+      return Promise.resolve(true)
+    })
+
+    render(<NativeGlassOverlaySync enabled />)
+    flushFrame()
+    await settleMicrotasks()
+    expect(invokeRawMock).toHaveBeenCalledTimes(1)
+    expect(resolveFirst).not.toBeNull()
+
+    // 第一条 update 未返回时连续变化两次：只允许在途 1 条，后续合并为最新快照
+    mockPlayRect(play, 600)
+    window.dispatchEvent(new Event('resize'))
+    flushFrame()
+    mockPlayRect(play, 700)
+    flushFrame()
+    await settleMicrotasks()
+    expect(invokeRawMock).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveFirst?.(true)
+      await Promise.resolve()
+    })
+    await settleMicrotasks()
+
+    expect(invokeRawMock).toHaveBeenCalledTimes(2)
+    expect(invokeRawMock).toHaveBeenLastCalledWith('native_glass_update', {
+      snapshot: expect.objectContaining({
+        items: [expect.objectContaining({ x: 700 })],
+      }),
+    })
+  })
+
+  it('命令失败时记录一次警告、主动隐藏原生覆盖层并停止采样', async () => {
     invokeRawMock.mockRejectedValueOnce(new Error('native glass unavailable'))
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     render(<NativeGlassOverlaySync enabled />)
     flushFrame()
-    await Promise.resolve()
-    await Promise.resolve()
+    await settleMicrotasks()
 
     expect(warnSpy).toHaveBeenCalledTimes(1)
-    const pendingFrames = rafCallbacks
-    rafCallbacks = []
-    act(() => {
-      pendingFrames.forEach((callback) => callback(0))
-    })
-    // 失败后不再安排下一帧，也不再发 update
-    expect(invokeRawMock).toHaveBeenCalledTimes(1)
+    // 失败后必须补发 hide，避免上一次成功绘制的高光残留
+    expect(invokeRawMock).toHaveBeenCalledWith('native_glass_hide')
+    expect(rafCallbacks).toHaveLength(0)
+
+    // 失败后不再响应交互/兜底采样去发 update
+    invokeRawMock.mockClear()
+    window.dispatchEvent(new Event('resize'))
+    flushFrame()
+    await settleMicrotasks()
+    expect(invokeRawMock).not.toHaveBeenCalledWith('native_glass_update', expect.anything())
     expect(rafCallbacks).toHaveLength(0)
   })
 })

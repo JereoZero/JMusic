@@ -245,7 +245,7 @@ function AppContent() {
         enabled={nativeMaterialActive && (!showMiniLayer || nativeMiniModeActive)}
         onFailure={handleNativeMaterialFailure}
       />
-      <NativeGlassOverlaySync enabled={glassEnabled && showNormalShell} />
+      <NativeGlassOverlaySync enabled={glassEnabled && showNormalShell && !isMiniActive} />
       <MacFullscreenExitHint />
       <ContextMenuHoverHint />
       <div
