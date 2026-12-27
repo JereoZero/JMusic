@@ -49,118 +49,115 @@ describe('useArtistAvatar', () => {
     })
   })
 
-  it('清空缓存后旧代际在途请求晚到不写回缓存', async () => {
+  it('清空缓存后已挂载头像丢弃旧图并重新请求', async () => {
+    let resolveFresh: (value: string | null) => void = () => {}
+    vi.mocked(api.getArtistAvatar)
+      .mockResolvedValueOnce('old-avatar')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFresh = resolve
+          })
+      )
+    const mounted = renderHook(() => useArtistAvatar('周杰伦'))
+    await waitFor(() => expect(mounted.result.current.avatar).toBe('old-avatar'))
+
+    act(() => {
+      clearArtistAvatarCache()
+    })
+    await waitFor(() => expect(api.getArtistAvatar).toHaveBeenCalledTimes(2))
+    expect(mounted.result.current.avatar).toBeNull()
+    expect(mounted.result.current.isLoading).toBe(true)
+
+    resolveFresh('fresh-avatar')
+    await waitFor(() => expect(mounted.result.current.avatar).toBe('fresh-avatar'))
+    expect(mounted.result.current.isLoading).toBe(false)
+    mounted.unmount()
+  })
+
+  it('清空缓存后旧代际在途头像晚到不写回、不覆盖新请求', async () => {
     let resolveOld: (value: string | null) => void = () => {}
-    vi.mocked(api.getArtistAvatar).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveOld = resolve
-      })
-    )
-    const stale = renderHook(() => useArtistAvatar('周杰伦'))
+    let resolveFresh: (value: string | null) => void = () => {}
+    vi.mocked(api.getArtistAvatar)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveOld = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFresh = resolve
+          })
+      )
+    const mounted = renderHook(() => useArtistAvatar('周杰伦'))
     await waitFor(() => expect(api.getArtistAvatar).toHaveBeenCalledTimes(1))
 
     act(() => {
       clearArtistAvatarCache()
     })
-    resolveOld('old-avatar')
-    await waitFor(() => expect(stale.result.current.isLoading).toBe(false))
-    stale.unmount()
+    await waitFor(() => expect(api.getArtistAvatar).toHaveBeenCalledTimes(2))
 
-    vi.mocked(api.getArtistAvatar).mockResolvedValueOnce('fresh-avatar')
-    const fresh = renderHook(() => useArtistAvatar('周杰伦'))
-    await waitFor(() => expect(fresh.result.current.avatar).toBe('fresh-avatar'))
+    resolveOld('old-avatar')
+    await Promise.resolve()
+    expect(mounted.result.current.avatar).toBeNull()
+
+    resolveFresh('fresh-avatar')
+    await waitFor(() => expect(mounted.result.current.avatar).toBe('fresh-avatar'))
     expect(api.getArtistAvatar).toHaveBeenCalledTimes(2)
+    mounted.unmount()
   })
 
-  it('清空缓存会丢弃旧代际等待队列，槽位释放后不再发起旧请求', async () => {
-    const resolvers = new Map<string, (value: string | null) => void>()
-    vi.mocked(api.getArtistAvatar).mockImplementation((artist: string) => {
-      return new Promise((resolve) => {
-        resolvers.set(artist, resolve)
-      })
-    })
+  it('清空缓存后已挂载的等待请求按新代际继续加载', async () => {
+    const calls: Array<{ artist: string; resolve: (value: string | null) => void }> = []
+    vi.mocked(api.getArtistAvatar).mockImplementation(
+      (artist: string) =>
+        new Promise((resolve) => {
+          calls.push({ artist, resolve })
+        })
+    )
 
     const activeArtists = ['前排0', '前排1', '前排2', '前排3']
     const activeHooks = activeArtists.map((artist) => renderHook(() => useArtistAvatar(artist)))
-    await waitFor(() => expect(api.getArtistAvatar).toHaveBeenCalledTimes(4))
-
-    const queued = renderHook(() => useArtistAvatar('排队旧歌手'))
+    await waitFor(() => expect(calls.length).toBe(4))
+    const queued = renderHook(() => useArtistAvatar('排队歌手'))
     await waitFor(() => expect(queued.result.current.isLoading).toBe(true))
-    expect(api.getArtistAvatar).toHaveBeenCalledTimes(4)
+    expect(calls.length).toBe(4)
 
     act(() => {
       clearArtistAvatarCache()
     })
-    await waitFor(() => expect(queued.result.current.isLoading).toBe(false))
-    expect(queued.result.current.avatar).toBeNull()
+    // 旧代际在途请求仍占着槽位，新代际的 5 个已挂载 hook 先排队
+    expect(calls.length).toBe(4)
 
     act(() => {
-      for (const artist of activeArtists) {
-        resolvers.get(artist)?.(`old:${artist}`)
-      }
+      for (const call of calls.slice(0, 4)) call.resolve(`old:${call.artist}`)
     })
-    await waitFor(() => {
-      for (const hook of activeHooks) expect(hook.result.current.isLoading).toBe(false)
+    await waitFor(() => expect(calls.length).toBe(8))
+    expect(
+      calls
+        .slice(4)
+        .map((call) => call.artist)
+        .sort()
+    ).toEqual([...activeArtists].sort())
+    for (const hook of activeHooks) expect(hook.result.current.avatar).toBeNull()
+
+    act(() => {
+      for (const call of calls.slice(4, 8)) call.resolve(`fresh:${call.artist}`)
     })
+    await waitFor(() => expect(calls.length).toBe(9))
+    expect(calls[8].artist).toBe('排队歌手')
+    for (let i = 0; i < activeHooks.length; i += 1) {
+      expect(activeHooks[i].result.current.avatar).toBe(`fresh:${activeArtists[i]}`)
+    }
 
-    // 队列中已丢弃的旧请求不会在槽位释放后被唤醒调用后端。
-    expect(api.getArtistAvatar).toHaveBeenCalledTimes(4)
-    expect(api.getArtistAvatar).not.toHaveBeenCalledWith('排队旧歌手')
-    expect(queued.result.current.avatar).toBeNull()
-
+    act(() => {
+      calls[8].resolve('fresh:排队歌手')
+    })
+    await waitFor(() => expect(queued.result.current.avatar).toBe('fresh:排队歌手'))
     activeHooks.forEach((hook) => hook.unmount())
     queued.unmount()
-  })
-
-  it('清空缓存后新代际等待请求可在旧在途请求释放槽位后继续加载', async () => {
-    const resolvers = new Map<string, (value: string | null) => void>()
-    vi.mocked(api.getArtistAvatar).mockImplementation((artist: string) => {
-      return new Promise((resolve) => {
-        resolvers.set(artist, resolve)
-      })
-    })
-
-    const activeArtists = ['旧在途0', '旧在途1', '旧在途2', '旧在途3']
-    const activeHooks = activeArtists.map((artist) => renderHook(() => useArtistAvatar(artist)))
-    await waitFor(() => expect(api.getArtistAvatar).toHaveBeenCalledTimes(4))
-    const staleQueued = renderHook(() => useArtistAvatar('旧排队歌手'))
-    await waitFor(() => expect(staleQueued.result.current.isLoading).toBe(true))
-
-    act(() => {
-      clearArtistAvatarCache()
-    })
-    await waitFor(() => expect(staleQueued.result.current.isLoading).toBe(false))
-
-    const freshQueued = renderHook(() => useArtistAvatar('新排队歌手'))
-    await waitFor(() => expect(freshQueued.result.current.isLoading).toBe(true))
-    expect(api.getArtistAvatar).toHaveBeenCalledTimes(4)
-
-    act(() => {
-      resolvers.get('旧在途0')?.('stale-result')
-    })
-    await waitFor(() => expect(api.getArtistAvatar).toHaveBeenCalledTimes(5))
-    expect(api.getArtistAvatar).toHaveBeenLastCalledWith('新排队歌手')
-    expect(api.getArtistAvatar).not.toHaveBeenCalledWith('旧排队歌手')
-
-    act(() => {
-      resolvers.get('新排队歌手')?.('fresh-avatar')
-    })
-    await waitFor(() => expect(freshQueued.result.current.avatar).toBe('fresh-avatar'))
-
-    act(() => {
-      for (const artist of activeArtists.slice(1)) {
-        resolvers.get(artist)?.('old-late')
-      }
-    })
-    await waitFor(() => {
-      for (const hook of activeHooks) expect(hook.result.current.isLoading).toBe(false)
-    })
-    expect(staleQueued.result.current.avatar).toBeNull()
-    expect(api.getArtistAvatar).toHaveBeenCalledTimes(5)
-
-    activeHooks.forEach((hook) => hook.unmount())
-    staleQueued.unmount()
-    freshQueued.unmount()
   })
 
   it('请求失败或未知歌手降级为 null，不抛异常', async () => {

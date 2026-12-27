@@ -23,7 +23,10 @@ const mocks = vi.hoisted(() => ({
       title: string
       artist: string
       duration?: number
+      album?: string
+      album_artist?: string
     } | null,
+    coverPath: undefined as string | undefined,
     isPlaying: false,
     currentTime: 0,
     duration: 180,
@@ -68,7 +71,10 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
 }))
 vi.mock('../useSongCover', () => ({
-  useRetainedSongCover: () => ({ cover: 'QUJD', isLoading: false, isSettled: true }),
+  useRetainedSongCover: (path?: string) => {
+    mocks.player.coverPath = path
+    return { cover: 'QUJD', isLoading: false, isSettled: true }
+  },
 }))
 vi.mock('../useCurrentLyricLine', () => ({
   useCurrentLyricWindow: () => mocks.lyricWindow,
@@ -126,6 +132,7 @@ vi.mock('../../utils/diagnostics', () => ({
 }))
 
 import { useNativeMiniBridge, useNativeMiniCapability } from '../useNativeMini'
+import { clearAlbumCoverPathRegistry, syncAlbumCoverPaths } from '../../utils/albumCoverCache'
 
 function resetMocks() {
   vi.clearAllMocks()
@@ -139,6 +146,7 @@ function resetMocks() {
     artist: 'Demo Artist',
     duration: 180,
   }
+  mocks.player.coverPath = undefined
   mocks.player.togglePlay.mockResolvedValue(undefined)
   mocks.player.playNext.mockResolvedValue(undefined)
   mocks.player.playPrev.mockResolvedValue(undefined)
@@ -241,6 +249,34 @@ describe('useNativeMiniBridge', () => {
     expect(mocks.win.unminimize).toHaveBeenCalled()
     expect(mocks.win.setFocus).toHaveBeenCalled()
     unmount()
+  })
+
+  it('原生 Mini 快照与主界面共用专辑代表曲目封面路径', async () => {
+    const albumSong = {
+      id: 'demo',
+      path: '/music/demo.flac',
+      title: 'Demo Song',
+      artist: 'Demo Artist',
+      album: '共享专辑',
+      album_artist: 'Demo Artist',
+      duration: 180,
+      created_at: '2026-01-01T00:00:00Z',
+    }
+    const primarySong = {
+      ...albumSong,
+      id: 'primary',
+      title: 'Primary Song',
+      path: '/music/primary.flac',
+    }
+    syncAlbumCoverPaths([primarySong, albumSong])
+    mocks.player.currentSong = albumSong
+    const { unmount } = renderHook(() =>
+      useNativeMiniBridge({ enabled: true, visible: true, onExit: vi.fn(), onFailure: vi.fn() })
+    )
+
+    expect(mocks.player.coverPath).toBe(primarySong.path)
+    unmount()
+    clearAlbumCoverPathRegistry()
   })
 
   it('队列打开时快照携带精简队列与当前下标', async () => {

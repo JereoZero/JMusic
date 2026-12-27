@@ -10,6 +10,7 @@ import ThemeShellSync from './components/ThemeShellSync'
 import { PrimaryColorSync } from './hooks/useTheme'
 import ErrorBoundary from './components/ErrorBoundary'
 import { useRetainedSongCover } from './hooks/useSongCover'
+import { resolveSongAlbumCoverPath } from './utils/albumCoverCache'
 import { applyPlatformClass } from './utils/platform'
 import { applyPerformanceClass } from './utils/performance'
 import { installGlobalErrorReporting } from './utils/diagnostics'
@@ -112,7 +113,9 @@ function StartupMiniRoot() {
   // 保证首次从启动进入 mini 就能拖窗，而不是双击退出再回来后才可拖动。
   // 离开 mini 阶段时卸载监听，避免过渡期间与完整 App 的同名监听并存。
   useDragRegion(stage === 'mini')
-  const currentPath = usePlayerStore((s) => s.currentSong?.path)
+  const currentPath = usePlayerStore((s) =>
+    s.currentSong ? resolveSongAlbumCoverPath(s.currentSong) : undefined
+  )
   const { cover: startupCover, isSettled: startupCoverSettled } = useRetainedSongCover(
     currentPath,
     'xlarge'

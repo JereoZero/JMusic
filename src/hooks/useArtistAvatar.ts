@@ -206,8 +206,15 @@ export function useArtistAvatar(artist: string | undefined, enabled = true) {
   const cachedAvatar = useSyncExternalStore(subscribe, () =>
     key ? avatarCache.get(key) : undefined
   )
+  // 缓存代际：clearArtistAvatarCache 后变化，丢弃 retained 旧图并让已挂载卡片重新请求
+  const revision = useSyncExternalStore(subscribe, () => avatarEpoch)
   // 与 useSongCover 相同：缓存有限，已挂载的歌手卡片不因 LRU 淘汰而丢失头像 / 闪回默认图
   const retainedRef = useRef<{ key: string; avatar: string | null } | null>(null)
+  const generationRef = useRef(revision)
+  if (generationRef.current !== revision) {
+    generationRef.current = revision
+    retainedRef.current = null
+  }
   if (key && cachedAvatar !== undefined) {
     retainedRef.current = { key, avatar: cachedAvatar }
   }
@@ -233,7 +240,7 @@ export function useArtistAvatar(artist: string | undefined, enabled = true) {
     return () => {
       cancelled = true
     }
-  }, [artist, key, enabled])
+  }, [artist, key, enabled, revision])
 
   return { avatar: avatar ?? null, isLoading }
 }

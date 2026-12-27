@@ -9,6 +9,7 @@ import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueSt
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import { useRetainedSongCover } from '../hooks/useSongCover'
+import { resolveSongAlbumCoverPath } from '../utils/albumCoverCache'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { useMacWindowHoverState } from '../hooks/useMacWindowHoverState'
 import { useMiniSongContextMenu } from '../hooks/useMiniSongContextMenu'
@@ -203,7 +204,10 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
   const primaryColor = PRIMARY_COLOR_CSS_VAR
 
-  const { cover } = useRetainedSongCover(currentSong?.path, 'xlarge')
+  const { cover } = useRetainedSongCover(
+    currentSong ? resolveSongAlbumCoverPath(currentSong) : undefined,
+    'xlarge'
+  )
   const { startResize } = useMiniWindowResize()
 
   // 右键菜单：平台差异（Windows 自定义弹窗 / macOS 原生菜单）收在独立 hook 内

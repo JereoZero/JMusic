@@ -10,6 +10,7 @@ import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueSt
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import { useRetainedSongCover } from './useSongCover'
+import { resolveSongAlbumCoverPath } from '../utils/albumCoverCache'
 import { useCurrentLyricWindow } from './useCurrentLyricLine'
 import { coverDataUrl } from '../utils/coverImage'
 import { isMacOS } from '../utils/platform'
@@ -144,7 +145,11 @@ export function useNativeMiniBridge({
 }: NativeMiniBridgeOptions) {
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
-  const cover = useRetainedSongCover(currentSong?.path, 'xlarge', enabled)
+  const cover = useRetainedSongCover(
+    currentSong ? resolveSongAlbumCoverPath(currentSong) : undefined,
+    'xlarge',
+    enabled
+  )
   const accentColor = useThemeStore(selectPrimaryColor)
   const isLiked = useLibraryStore((s) =>
     currentSong?.path ? s.likedPaths.has(currentSong.path) : false

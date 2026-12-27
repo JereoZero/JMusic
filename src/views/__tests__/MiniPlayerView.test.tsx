@@ -14,6 +14,7 @@ import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
 import { toggleMiniLyricsPanel } from '../../stores/miniPanels'
 import { useSongMenuStore } from '../../stores/songMenuStore'
 import type { Song } from '../../types'
+import { clearAlbumCoverPathRegistry, syncAlbumCoverPaths } from '../../utils/albumCoverCache'
 
 const windowMocks = vi.hoisted(() => ({ minimize: vi.fn() }))
 const menuMocks = vi.hoisted(() => ({ showMiniSongMenu: vi.fn() }))
@@ -37,10 +38,16 @@ const platformMock = vi.hoisted(() => ({ isWindows: true, isMacOS: false }))
 vi.mock('../../utils/platform', () => platformMock)
 
 // 封面走 Tauri IPC，与 mini 模式交互无关：桩掉避免异步噪音；按需打开以覆盖预模糊层
-const coverMock = vi.hoisted(() => ({ value: null as string | null }))
+const coverMock = vi.hoisted(() => ({
+  value: null as string | null,
+  path: undefined as string | undefined,
+}))
 vi.mock('../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: coverMock.value, isLoading: false, isSettled: true }),
-  useRetainedSongCover: () => ({ cover: coverMock.value, isLoading: false, isSettled: true }),
+  useRetainedSongCover: (path?: string) => {
+    coverMock.path = path
+    return { cover: coverMock.value, isLoading: false, isSettled: true }
+  },
   prefetchCovers: vi.fn(),
 }))
 
@@ -96,6 +103,19 @@ describe('MiniPlayerView', () => {
     lyric.activeIndex = -1
     lyric.hasLyrics = false
     coverMock.value = null
+    coverMock.path = undefined
+    clearAlbumCoverPathRegistry()
+  })
+
+  it('封面按专辑代表曲目路径加载，与主界面保持同一张图', () => {
+    const songA = makeSong('a1', '第一首', '周杰伦', '叶惠美', '/music/a1.mp3')
+    const songB = makeSong('a2', '第二首', '周杰伦', '叶惠美', '/music/a2.mp3')
+    syncAlbumCoverPaths([songA, songB])
+    usePlayerStore.setState({ currentSong: songB })
+
+    render(<MiniPlayerView />)
+
+    expect(coverMock.path).toBe(songA.path)
   })
 
   it('只展示当前歌曲：标题与歌手，没有队列', () => {

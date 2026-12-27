@@ -4,6 +4,7 @@ import type { Song } from '../../types'
 import { albumKeyOfSong } from '../albums'
 import {
   resolveAlbumCoverPath,
+  resolveSongAlbumCoverPath,
   getAlbumCoverPath,
   syncAlbumCoverPaths,
   clearAlbumCoverPathRegistry,
@@ -74,6 +75,15 @@ describe('专辑封面共享缓存路径', () => {
 
     syncAlbumCoverPaths([songHiddenOnly], new Set([songHiddenOnly.path]))
     expect(getAlbumCoverPath(albumKeyOfSong(songHiddenOnly))).toBe(songHiddenOnly.path)
+  })
+
+  it('歌曲路径解析统一指向专辑代表路径', () => {
+    const songA = makeSong('a1', '共享专辑')
+    const songB = makeSong('a2', '共享专辑')
+    syncAlbumCoverPaths([songA, songB])
+
+    expect(resolveSongAlbumCoverPath(songA)).toBe(songA.path)
+    expect(resolveSongAlbumCoverPath(songB)).toBe(songA.path)
   })
 
   it('曲库外专辑只回退到自身路径，不在读取时登记全局映射', () => {

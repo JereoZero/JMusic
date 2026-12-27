@@ -59,6 +59,17 @@ export function resolveAlbumCoverPath(albumKey: string, songPath: string): strin
   return albumCoverPaths.get(albumKey) ?? songPath
 }
 
+/**
+ * 歌曲 → 专辑共享封面缓存路径。
+ * 播放器 / Mini / 启动首屏等按单曲场景取封面时统一走这里，避免同一专辑不同曲目
+ * 各自按自身路径请求，造成主界面与 Mini 不一致或重复解码。
+ */
+export function resolveSongAlbumCoverPath(
+  song: Pick<Song, 'path' | 'album' | 'artist' | 'album_artist'>
+): string {
+  return resolveAlbumCoverPath(albumKeyOfSong(song), song.path)
+}
+
 export function getAlbumCoverPath(albumKey: string): string | undefined {
   return albumCoverPaths.get(albumKey)
 }
