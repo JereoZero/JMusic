@@ -488,6 +488,26 @@ fn cache_file_exists_for_token(cache_dir: &Path, token: &str) -> bool {
     cache_dir.join(name).is_file()
 }
 
+/// DB 成功清空歌曲封面后，立即移除这些歌曲的封面同步状态。
+///
+/// 否则 state 仍记得这些歌曲“同步过”，若界面在下次扫描前触发了同专辑封面回退
+/// （只写 DB/durable、下一轮本应重新导入），下一轮同步会把它误判成“已同步歌曲的
+/// durable 又被删除”，再次清空 DB，形成反复清库循环。
+fn remove_cover_sync_entries(primary: &Path, paths: &[String]) {
+    if paths.is_empty() {
+        return;
+    }
+    let state_path = cover_sync_state_path(primary);
+    let mut state = load_cover_sync_state(&state_path);
+    let before = state.entries.len();
+    for path in paths {
+        state.entries.remove(path);
+    }
+    if state.entries.len() != before {
+        save_cover_sync_state(&state_path, &state);
+    }
+}
+
 /// 同步资料目录专辑封面：资料目录有则导入缓存/DB（权威），缺失则从旧缓存补一份。
 fn sync_album_covers(
     primary: &Path,
@@ -741,7 +761,17 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
             .clear_song_covers_batch(&cover_outcome.cleared_paths)
             .await
         {
-            Ok(()) => {}
+            Ok(()) => {
+                let root_for_state = root.clone();
+                let cleared_paths = cover_outcome.cleared_paths.clone();
+                if let Err(e) = tokio::task::spawn_blocking(move || {
+                    remove_cover_sync_entries(&root_for_state, &cleared_paths);
+                })
+                .await
+                {
+                    warn!("Clear cover sync state task failed: {}", e);
+                }
+            }
             Err(e) => warn!(
                 "Failed to clear cover tokens for externally deleted durable covers: {}",
                 e
@@ -1040,6 +1070,41 @@ mod tests {
         assert!(!durable.exists());
         let state = load_cover_sync_state(&cover_sync_state_path(root));
         assert!(!state.entries.contains_key(&song_str));
+    }
+
+    #[test]
+    fn remove_cover_sync_entries_clears_state_after_db_clear() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        ensure_layout(root).unwrap();
+        let state_path = cover_sync_state_path(root);
+        let mut state = CoverSyncState::default();
+        state.entries.insert(
+            "song.mp3".to_string(),
+            CoverSyncEntry {
+                token: Some("file:old.jpg".to_string()),
+                durable_mtime_ns: 1,
+                durable_size: 10,
+            },
+        );
+        state.entries.insert(
+            "other.mp3".to_string(),
+            CoverSyncEntry {
+                token: Some("file:other.jpg".to_string()),
+                durable_mtime_ns: 2,
+                durable_size: 20,
+            },
+        );
+        save_cover_sync_state(&state_path, &state);
+
+        remove_cover_sync_entries(root, &["song.mp3".to_string()]);
+
+        let reloaded = load_cover_sync_state(&state_path);
+        assert!(
+            !reloaded.entries.contains_key("song.mp3"),
+            "DB 已清空的歌曲必须立即从同步状态移除，下一轮才能重新导入/导出"
+        );
+        assert!(reloaded.entries.contains_key("other.mp3"));
     }
 
     #[test]

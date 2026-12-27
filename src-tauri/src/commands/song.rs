@@ -269,6 +269,8 @@ async fn extract_cover_with_fallback(
         if let Some(bytes) = crate::cover_store::read_cover_bytes_for_song(&token, path) {
             if let Err(e) = db.update_song_cover(path, &token).await {
                 tracing::warn!("Failed to persist album fallback cover: {}", e);
+            } else if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
+                crate::cover_store::add_referenced_cover_token(&token);
             }
             return Some(STANDARD.encode(bytes));
         }
@@ -514,67 +516,85 @@ async fn get_album_cover_fallbacks_batch(
     }
     // MAX_BATCH_SIZE=100，远低于 SQLite 999 参数上限；仍按路径数量构造 IN。
     let placeholders = vec!["?"; paths.len()].join(",");
-    let sql = format!(
-        "SELECT cur.path, cur.album, cur.artist, cur.album_artist,
-                other.cover, other.album, other.artist, other.album_artist
-         FROM songs cur
-         JOIN songs other
-           ON other.album = cur.album
-          AND other.album != ''
-          AND other.path != cur.path
-          AND other.cover IS NOT NULL
-          AND other.cover != ''
-         WHERE cur.path IN ({placeholders})
-         ORDER BY cur.path ASC, (other.artist = cur.artist) DESC, other.rowid ASC"
+    let current_sql = format!(
+        "SELECT path, album, artist, album_artist, cover FROM songs WHERE path IN ({placeholders})"
     );
-    let mut query = sqlx::query_as::<
+    let mut current_query = sqlx::query_as::<
         _,
-        (
-            String,
-            String,
-            String,
-            Option<String>,
-            String,
-            String,
-            String,
-            Option<String>,
-        ),
-    >(sqlx::AssertSqlSafe(sql));
+        (String, String, String, Option<String>, Option<String>),
+    >(sqlx::AssertSqlSafe(current_sql));
     for path in paths {
-        query = query.bind(path);
+        current_query = current_query.bind(path);
     }
-    let rows = query.fetch_all(&db.pool).await.map_err(|e| e.to_string())?;
+    let current_rows = current_query
+        .fetch_all(&db.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    let current_by_path: HashMap<String, (String, String, Option<String>, Option<String>)> =
+        current_rows
+            .into_iter()
+            .map(|(path, album, artist, album_artist, cover)| {
+                (path, (album, artist, album_artist, cover))
+            })
+            .collect();
+
+    // 不按原始 album 字符串预筛：先给全库有封面的歌曲按专辑身份键建索引，
+    // 让归一化等价（全角/大小写/空格/版本后缀）的同归属专辑也能命中。
+    let candidates: Vec<crate::album_identity::AlbumCoverCandidateRow> =
+        sqlx::query_as::<_, crate::album_identity::AlbumCoverCandidateRow>(
+            "SELECT path, cover, album, artist, album_artist
+         FROM songs
+         WHERE album != ''
+           AND cover IS NOT NULL
+           AND cover != ''
+         ORDER BY rowid ASC",
+        )
+        .fetch_all(&db.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut candidates_by_key: HashMap<String, Vec<crate::album_identity::AlbumCoverCandidateRow>> =
+        HashMap::new();
+    for row in candidates {
+        if let Some(key) = crate::album_identity::album_identity_key(
+            Some(row.2.as_str()),
+            Some(row.3.as_str()),
+            row.4.as_deref(),
+        ) {
+            candidates_by_key.entry(key).or_default().push(row);
+        }
+    }
+
     let mut result: HashMap<String, String> = HashMap::with_capacity(paths.len());
-    for (
-        cur_path,
-        cur_album,
-        cur_artist,
-        cur_album_artist,
-        cover,
-        other_album,
-        other_artist,
-        other_album_artist,
-    ) in rows
-    {
-        if result.contains_key(&cur_path) {
+    for path in paths {
+        if result.contains_key(path) {
+            continue;
+        }
+        let Some((cur_album, cur_artist, cur_album_artist, cur_cover)) = current_by_path.get(path)
+        else {
+            continue;
+        };
+        if cur_cover
+            .as_deref()
+            .is_some_and(|cover| !cover.trim().is_empty())
+        {
             continue;
         }
         let Some(cur_key) = crate::album_identity::album_identity_key(
-            Some(&cur_album),
-            Some(&cur_artist),
+            Some(cur_album.as_str()),
+            Some(cur_artist.as_str()),
             cur_album_artist.as_deref(),
         ) else {
             continue;
         };
-        let Some(other_key) = crate::album_identity::album_identity_key(
-            Some(&other_album),
-            Some(&other_artist),
-            other_album_artist.as_deref(),
-        ) else {
+        let Some(key_candidates) = candidates_by_key.get(&cur_key) else {
             continue;
         };
-        if cur_key == other_key {
-            result.insert(cur_path, cover);
+        if let Some(cover) = crate::album_identity::pick_album_cover_candidate(
+            path,
+            cur_artist.as_str(),
+            key_candidates,
+        ) {
+            result.insert(path.clone(), cover);
         }
     }
     Ok(result)
@@ -1108,6 +1128,13 @@ mod tests {
             make_cover_test_song("/music/e2.mp3", "ArtistE", "", Some("file:e2.jpg")),
             make_cover_test_song("/music/d1.mp3", "ArtistD feat. Guest", "AlbumD", None),
             make_cover_test_song("/music/d2.mp3", "ArtistD", "AlbumD", Some("file:d2.jpg")),
+            make_cover_test_song("/music/g1.mp3", "ArtistG", "AlbumG", None),
+            make_cover_test_song(
+                "/music/g2.mp3",
+                "ArtistG",
+                "AlbumG [首版]",
+                Some("file:g2.jpg"),
+            ),
             album_artist_missing,
             album_artist_cover,
         ];
@@ -1190,6 +1217,11 @@ mod tests {
             batch.get("/music/f1.mp3").map(String::as_str),
             Some("file:f2.jpg"),
             "显式 album_artist 相同的不同曲目歌手应复用同专辑封面"
+        );
+        assert_eq!(
+            batch.get("/music/g1.mp3").map(String::as_str),
+            Some("file:g2.jpg"),
+            "归一化等价专辑名（版本后缀）应命中同归属回退"
         );
         assert!(!batch.contains_key("/music/e1.mp3"));
 

@@ -295,7 +295,34 @@ pub(crate) fn album_owner_key(artist: Option<&str>, album_artist: Option<&str>) 
     primary.to_lowercase()
 }
 
-/// 封面回退匹配键：归一化专辑名 + 专辑归属主歌手；空专辑不参与回退。
+/// 封面回退候选行：`(path, cover, album, artist, album_artist)`。
+pub(crate) type AlbumCoverCandidateRow = (String, String, String, String, Option<String>);
+
+/// 在同一专辑身份键的候选行中挑选回退封面：完整 `artist` 相同优先，其次保持行顺序。
+///
+/// 调用方必须先把候选集合限定为与当前歌曲相同的 [`album_identity_key`]。
+/// `current_path` 自身的行始终跳过，避免把当前歌曲已有封面当回退。
+pub(crate) fn pick_album_cover_candidate(
+    current_path: &str,
+    current_artist: &str,
+    candidates: &[AlbumCoverCandidateRow],
+) -> Option<String> {
+    let mut first = None;
+    for (path, cover, _album, artist, _album_artist) in candidates {
+        if path == current_path {
+            continue;
+        }
+        if artist == current_artist {
+            return Some(cover.clone());
+        }
+        if first.is_none() {
+            first = Some(cover.clone());
+        }
+    }
+    first
+}
+
+/// 专辑身份不含空专辑：空专辑不参与同专辑封面回退。
 pub(crate) fn album_identity_key(
     album: Option<&str>,
     artist: Option<&str>,

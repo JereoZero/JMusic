@@ -78,14 +78,21 @@ impl Database {
         &self,
         path: &str,
     ) -> Result<Option<String>, DatabaseError> {
-        let current: Option<(String, String, Option<String>)> =
-            sqlx::query_as("SELECT album, artist, album_artist FROM songs WHERE path = ?")
+        let current: Option<(String, String, Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT album, artist, album_artist, cover FROM songs WHERE path = ?")
                 .bind(path)
                 .fetch_optional(&self.pool)
                 .await?;
-        let Some((current_album, current_artist, current_album_artist)) = current else {
+        let Some((current_album, current_artist, current_album_artist, current_cover)) = current
+        else {
             return Ok(None);
         };
+        if current_cover
+            .as_deref()
+            .is_some_and(|cover| !cover.trim().is_empty())
+        {
+            return Ok(None);
+        }
         let Some(current_key) = crate::album_identity::album_identity_key(
             Some(&current_album),
             Some(&current_artist),
@@ -93,8 +100,10 @@ impl Database {
         ) else {
             return Ok(None);
         };
-        let candidates: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
-            "SELECT other.cover, other.album, other.artist, other.album_artist
+        type CandidateRow = (String, String, String, String, Option<String>);
+        // 快路径：原始 album 字符串完全一致。绝大多数歌曲走这里，避免每次都扫全库封面。
+        let exact_candidates: Vec<CandidateRow> = sqlx::query_as::<_, CandidateRow>(
+            "SELECT other.path, other.cover, other.album, other.artist, other.album_artist
              FROM songs other
              WHERE other.album = ?
                AND other.album != ''
@@ -107,19 +116,54 @@ impl Database {
         .bind(path)
         .bind(&current_artist)
         .fetch_all(&self.pool)
-        .await?;
-
-        for (cover, album, artist, album_artist) in candidates {
-            let candidate_key = crate::album_identity::album_identity_key(
+        .await?
+        .into_iter()
+        .filter_map(|(other_path, cover, album, artist, album_artist)| {
+            let key = crate::album_identity::album_identity_key(
                 Some(&album),
                 Some(&artist),
                 album_artist.as_deref(),
-            );
-            if candidate_key.as_deref() == Some(current_key.as_str()) {
-                return Ok(Some(cover));
-            }
+            )?;
+            (key == current_key).then_some((other_path, cover, album, artist, album_artist))
+        })
+        .collect();
+        if let Some(cover) = crate::album_identity::pick_album_cover_candidate(
+            path,
+            &current_artist,
+            &exact_candidates,
+        ) {
+            return Ok(Some(cover));
         }
-        Ok(None)
+
+        // 慢路径：前端/身份规则会归一并列（全角标点、大小写、空格、版本后缀）的专辑，
+        // 原始 album 字符串可能不同；仍按归一化专辑身份键匹配，不能漏掉回退。
+        let all_candidates: Vec<CandidateRow> = sqlx::query_as::<_, CandidateRow>(
+            "SELECT other.path, other.cover, other.album, other.artist, other.album_artist
+             FROM songs other
+             WHERE other.album != ''
+               AND other.path != ?
+               AND other.cover IS NOT NULL
+               AND other.cover != ''
+             ORDER BY other.rowid ASC",
+        )
+        .bind(path)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .filter_map(|(other_path, cover, album, artist, album_artist)| {
+            let key = crate::album_identity::album_identity_key(
+                Some(&album),
+                Some(&artist),
+                album_artist.as_deref(),
+            )?;
+            (key == current_key).then_some((other_path, cover, album, artist, album_artist))
+        })
+        .collect();
+        Ok(crate::album_identity::pick_album_cover_candidate(
+            path,
+            &current_artist,
+            &all_candidates,
+        ))
     }
 
     /// 批量获取歌曲封面（单次 IN 查询替代 N 次 get_song_cover）
@@ -672,6 +716,28 @@ mod tests {
                 .unwrap(),
             Some("file:jay.jpg".to_string()),
             "合作曲与同专辑独唱曲主歌手相同时应复用封面"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_album_cover_fallback_matches_normalized_album_name() {
+        let (db, _tmp) = setup_db().await;
+        let mut covered = make_song("/music/deluxe.mp3", "Deluxe");
+        covered.artist = "周杰伦".to_string();
+        covered.album = "哎呦，不错哦（豪华版）".to_string();
+        covered.cover = Some("file:jay.jpg".to_string());
+        let mut missing = make_song("/music/plain.mp3", "Plain");
+        missing.artist = "周杰伦".to_string();
+        missing.album = "哎呦,不错哦".to_string();
+        missing.cover = None;
+        db.upsert_songs(&[covered, missing]).await.unwrap();
+
+        assert_eq!(
+            db.get_album_cover_fallback("/music/plain.mp3")
+                .await
+                .unwrap(),
+            Some("file:jay.jpg".to_string()),
+            "全角标点/版本后缀归一等价的同归属专辑也必须命中回退"
         );
     }
 
