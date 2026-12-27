@@ -1142,7 +1142,7 @@ mod tests {
         assert_eq!(second.exported, 0);
 
         // 清库成功移除 state 后，下一轮从有效缓存补导出并覆盖损坏文件完成自愈
-        remove_cover_sync_entries(root, &[song_str.clone()]);
+        remove_cover_sync_entries(root, std::slice::from_ref(&song_str));
         let third = sync_album_covers(root, &[(song_str.clone(), Some(token.clone()))], &cache_dir);
         assert_eq!(third.exported, 1);
         assert_eq!(fs::read(&durable).unwrap(), cover);
