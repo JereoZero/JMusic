@@ -11,6 +11,7 @@ import {
   PLAY_QUEUE_SESSION_KEY,
   PLAY_QUEUE_STRUCTURE_KEY,
 } from '../playQueuePersistence'
+import { useOperationLogStore } from '../operationLogStore'
 import type { Song } from '../../types'
 
 // libraryStore → coverStore → playerStore 会在本套件中注册队列播放桥；
@@ -286,6 +287,23 @@ describe('playQueueStore - removeFromQueue', () => {
     usePlayQueueStore.getState().removeFromQueue(0)
     const state = usePlayQueueStore.getState()
     expect(state.originalQueue).toHaveLength(3)
+  })
+
+  it('日志记录实际被移除的歌曲而不是后一位歌曲', () => {
+    const songs = makeQueue(3)
+    resetQueue(songs, 0)
+    const logSpy = vi.spyOn(useOperationLogStore.getState(), 'log')
+
+    usePlayQueueStore.getState().removeFromQueue(1)
+
+    expect(logSpy).toHaveBeenCalledWith(
+      '队列移除歌曲',
+      'Song 2',
+      undefined,
+      expect.objectContaining({
+        fields: expect.objectContaining({ title: 'Song 2', path: '/music/2.mp3', index: 1 }),
+      })
+    )
   })
 })
 

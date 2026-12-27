@@ -535,6 +535,7 @@ export const usePlayQueueStore = create<PlayQueueStore>()((set, get) => ({
   removeFromQueue: (index) => {
     type RemovedCurrentAction = { kind: 'clear' } | { kind: 'switch'; index: number; song: Song }
     const removedAction: { current: RemovedCurrentAction | null } = { current: null }
+    const removedSong = get().queue[index]
 
     set((state) => {
       if (index < 0 || index >= state.queue.length) return state
@@ -584,7 +585,6 @@ export const usePlayQueueStore = create<PlayQueueStore>()((set, get) => ({
 
     // 队列 state 更新完成后再同步联动 playerStore：不再经过动态 import 的微任务窗口；
     // 暂停态删除当前曲时 currentSong 在当前调用栈内即落定为下一首，窗口内 togglePlay 走 playSong。
-    const removedSong = get().queue[index]
     if (removedSong) {
       logQueue('队列移除歌曲', removedSong.title, {
         title: removedSong.title,

@@ -128,10 +128,13 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
     if (targetSong) {
       const currentSong = usePlayerStore.getState().currentSong
       if (!currentSong || currentSong.path !== targetSong.path) {
-        await usePlayerStore.getState().playSongAtIndex(snapshot.currentIndex)
+        const restorePromise = usePlayerStore.getState().playSongAtIndex(snapshot.currentIndex)
         if (!captured.wasPlaying) {
-          await usePlayerStore.getState().pause()
+          // playSongAtIndex 已同步进入加载态：立即 togglePlay 走加载中暂停意图（S5-21），
+          // 后端提交新曲时直接落定 Paused，避免“先出声再 pause”的短暂播放
+          await usePlayerStore.getState().togglePlay()
         }
+        await restorePromise
       }
     }
     toast.success('已恢复播放队列')
