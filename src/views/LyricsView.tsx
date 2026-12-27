@@ -598,10 +598,10 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         onOpenAlbum={handleOpenAlbum}
         onOpenArtist={handleOpenArtist}
         onPrev={() => {
-          void playPrev?.()
+          void playPrevWithFeedback()
         }}
         onNext={() => {
-          void playNext?.()
+          void playNextWithFeedback()
         }}
         onSeek={seek}
         lyricsPane={renderLyricsPane('classic')}
