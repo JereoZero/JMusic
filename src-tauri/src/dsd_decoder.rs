@@ -181,15 +181,17 @@ impl DsdDecoder {
         };
 
         let is_opus = track.codec_params.codec == CODEC_TYPE_OPUS;
+        let opus_extra_data = if is_opus {
+            track.codec_params.extra_data.clone()
+        } else {
+            None
+        };
         let mut output_frames = num_frames;
         let mut opus_pre_skip = 0usize;
         if is_opus {
             // Ogg 解复用与 seek 仍由 Symphonia 负责；Opus packet 解码交给纯 Rust
-            // `opus-rs`。当前只支持单/双声道，多声道由 Pro 的 FFmpeg 兜底。
-            if !(1..=2).contains(&channel_count) {
-                return Err(DsdDecoderError::UnsupportedChannelConfiguration);
-            }
-            opus_pre_skip = opus_head_pre_skip(track.codec_params.extra_data.as_deref());
+            // `opus-rs`（单/双声道普通解码，3+ 声道按 mapping family 1 多流解码并下混）。
+            opus_pre_skip = opus_head_pre_skip(opus_extra_data.as_deref());
             // 普通探测下的 Ogg n_frames 是「解码器原始输出帧数」，包含 pre-skip 与尾部
             // encoder padding；单页 Ogg 没有单独的 padding 字段，尾部 padding 会折叠进
             // delay，delay == pre_skip 时会被误判为无 padding 而多算帧。Opus 轨道改用
@@ -220,8 +222,11 @@ impl DsdDecoder {
             .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
         let decoder = if is_opus {
             DecoderBackend::Opus(Box::new(OggOpusState {
-                decoder: OggOpusPacketDecoder::new(channel_count as usize)
-                    .map_err(DsdDecoderError::Opus)?,
+                decoder: OggOpusPacketDecoder::new(
+                    channel_count as usize,
+                    opus_extra_data.as_deref(),
+                )
+                .map_err(DsdDecoderError::Opus)?,
                 pre_skip: opus_pre_skip,
                 skip_remaining: opus_pre_skip,
                 frames_emitted: 0,

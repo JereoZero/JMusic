@@ -213,6 +213,13 @@ mod tests {
     }
 
     #[test]
+    fn opus_multichannel_51_fixture_decodes_and_seeks() {
+        // 5.1 Opus（channel mapping family 1，3+ 声道）在标准版也应能解码为立体声，
+        // 不再停在 UnsupportedChannelConfiguration。
+        assert_opus_fixture_decodes_and_seeks("multi_channel_51.opus", 9_600);
+    }
+
+    #[test]
     fn open_nonexistent_file_returns_symphonia_error() {
         let result = AudioDecoder::open("/nonexistent/path/to/file.flac");
         assert!(matches!(
