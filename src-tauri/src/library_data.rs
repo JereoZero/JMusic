@@ -32,8 +32,8 @@ pub const ARTIST_AVATARS_DIR_NAME: &str = "artist_avatars";
 
 /// 歌词时间偏移侧车格式：`<音频相对路径去扩展名>.offset.json`。
 pub const LYRIC_OFFSET_SCHEMA_VERSION: u32 = 1;
-/// 与前端 `useLyricOffset.ts` 保持一致：步进 0.5 秒，范围 ±5 秒。
-pub const LYRIC_OFFSET_STEP_MS: i64 = 500;
+/// 与前端 `useLyricOffset.ts` 保持一致：最细步进 0.1 秒（粗调为 5 倍步进），范围 ±5 秒。
+pub const LYRIC_OFFSET_STEP_MS: i64 = 100;
 pub const MIN_LYRIC_OFFSET_MS: i64 = -5000;
 pub const MAX_LYRIC_OFFSET_MS: i64 = 5000;
 
@@ -252,7 +252,7 @@ struct LyricOffsetSidecar {
     offset_ms: i64,
 }
 
-/// 归一化偏移：0.5s 步进 + ±5s 限制（与前端一致）。
+/// 归一化偏移：0.1s 精度 + ±5s 限制（与前端一致）。
 pub fn clamp_lyric_offset(ms: i64) -> i64 {
     let stepped =
         ((ms as f64) / (LYRIC_OFFSET_STEP_MS as f64)).round() as i64 * LYRIC_OFFSET_STEP_MS;
@@ -833,8 +833,11 @@ mod tests {
 
     #[test]
     fn clamp_offset_matches_frontend_steps_and_bounds() {
-        assert_eq!(clamp_lyric_offset(300), 500);
-        assert_eq!(clamp_lyric_offset(-700), -500);
+        assert_eq!(clamp_lyric_offset(300), 300);
+        assert_eq!(clamp_lyric_offset(-700), -700);
+        assert_eq!(clamp_lyric_offset(50), 100);
+        assert_eq!(clamp_lyric_offset(-50), -100);
+        assert_eq!(clamp_lyric_offset(524), 500);
         assert_eq!(clamp_lyric_offset(999_999), 5000);
         assert_eq!(clamp_lyric_offset(-999_999), -5000);
     }

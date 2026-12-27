@@ -24,14 +24,20 @@ describe('useLyricOffset 单曲歌词偏移', () => {
     expect(mod.getLyricOffsetMs('/music/b.mp3')).toBe(1000)
   })
 
-  it('按 0.5 秒步进并限制在 ±5 秒', async () => {
+  it('按 0.1 秒精度归一化并限制在 ±5 秒', async () => {
     const mod = await import('../useLyricOffset')
     mod.setLyricOffsetMs('/music/a.mp3', 999999)
     expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(5000)
     mod.setLyricOffsetMs('/music/a.mp3', -999999)
     expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(-5000)
     mod.setLyricOffsetMs('/music/a.mp3', 300)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(300)
+    mod.setLyricOffsetMs('/music/a.mp3', 524)
     expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(500)
+    mod.setLyricOffsetMs('/music/a.mp3', 50)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(100)
+    mod.setLyricOffsetMs('/music/a.mp3', -50)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(-100)
   })
 
   it('localStorage 缓存限制为最近 200 首，内存保留全部有效偏移', async () => {

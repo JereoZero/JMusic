@@ -540,7 +540,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
 
       if (timeStr) {
         // clamp 到 [0, duration]，防止异常 LRC 时间戳 seek 到无效位置
-        // 跳转时间要把歌词偏移补回来：延后 0.5s 时实际应 seek 到 时间戳 + 0.5s
+        // 跳转时间要把歌词偏移补回来：延后 N ms 时实际应 seek 到 时间戳 + 偏移量
         const rawTime = Number(timeStr) / 1000 + lyricOffsetMs / 1000
         const maxTime = currentSong?.duration ?? 0
         const clampedTime =

@@ -128,7 +128,7 @@ pub async fn get_lyrics(
 
 /// 将当前歌曲的歌词时间轴偏移写入主音乐文件夹资料目录的 `.offset.json` 侧车。
 ///
-/// 正值 = 歌词延后显示（与界面 +/- 一致），步进 0.5s、范围 ±5s；0 表示删除侧车。
+/// 正值 = 歌词延后显示（与界面 +/- 一致），最细步进 0.1s、范围 ±5s；0 表示删除侧车。
 #[tauri::command]
 pub async fn set_lyric_offset(
     db: tauri::State<'_, crate::database::Database>,

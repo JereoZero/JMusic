@@ -201,9 +201,13 @@ export const EN_TEXT: Record<string, string> = {
   '提前 0.5s': 'Earlier 0.5s',
   '延后 0.5s': 'Later 0.5s',
   '歌词提前 0.5 秒': 'Lyrics 0.5s earlier',
+  '歌词提前 0.1 秒': 'Lyrics 0.1s earlier',
   '提前：歌词整体向上移': 'Earlier: shift lyrics up',
+  '精细提前：每次 0.1 秒': 'Fine earlier: 0.1s per step',
   '歌词延后 0.5 秒': 'Lyrics 0.5s later',
+  '歌词延后 0.1 秒': 'Lyrics 0.1s later',
   '延后：歌词整体向下移': 'Later: shift lyrics down',
+  '精细延后：每次 0.1 秒': 'Fine later: 0.1s per step',
   减小歌词字号: 'Decrease lyric font size',
   增大歌词字号: 'Increase lyric font size',
   歌词字号: 'Lyric font size',
@@ -641,14 +645,14 @@ export const EN_TEXT: Record<string, string> = {
     'The sidebar Albums page opens on Artists by default and can switch to Albums at the top; it supports search, sorting and details, and artist or album names in details jump directly.',
   '底栏右侧的队列按钮打开「播放队列」，支持筛选、移除、调整顺序、清空撤销与仅保留当前；歌曲右键可选择「下一首播放」或「加入播放队列」。':
     'The queue button on the right of the player bar opens Play queue, with filtering, removal, reordering, undo clear and keep-current-only actions; a song context menu offers Play next or Add to queue.',
-  '点底栏左侧封面或按 ⌘L 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–4、调整字号与偏移（每次 0.5 秒，最多 ±5 秒，按歌曲记忆）。':
-    'Click the cover area on the left of the player bar or press ⌘L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–4 and adjust font size and offset in 0.5s steps up to ±5s, remembered per song.',
-  '点底栏左侧封面或按 CtrlL 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–4、调整字号与偏移（每次 0.5 秒，最多 ±5 秒，按歌曲记忆）。':
-    'Click the cover area on the left of the player bar or press Ctrl+L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–4 and adjust font size and offset in 0.5s steps up to ±5s, remembered per song.',
-  '点底栏左侧封面或按 ⌘L 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–3、调整字号与偏移（每次 0.5 秒，最多 ±5 秒，按歌曲记忆）。':
-    'Click the cover area on the left of the player bar or press ⌘L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–3 and adjust font size and offset in 0.5s steps up to ±5s, remembered per song.',
-  '点底栏左侧封面或按 CtrlL 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–3、调整字号与偏移（每次 0.5 秒，最多 ±5 秒，按歌曲记忆）。':
-    'Click the cover area on the left of the player bar or press Ctrl+L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–3 and adjust font size and offset in 0.5s steps up to ±5s, remembered per song.',
+  '点底栏左侧封面或按 ⌘L 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–4、调整字号与偏移（粗调 0.5 秒 / 细调 0.1 秒，最多 ±5 秒，按歌曲记忆）。':
+    'Click the cover area on the left of the player bar or press ⌘L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–4 and adjust font size and offset in 0.5s coarse or 0.1s fine steps up to ±5s, remembered per song.',
+  '点底栏左侧封面或按 CtrlL 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–4、调整字号与偏移（粗调 0.5 秒 / 细调 0.1 秒，最多 ±5 秒，按歌曲记忆）。':
+    'Click the cover area on the left of the player bar or press Ctrl+L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–4 and adjust font size and offset in 0.5s coarse or 0.1s fine steps up to ±5s, remembered per song.',
+  '点底栏左侧封面或按 ⌘L 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–3、调整字号与偏移（粗调 0.5 秒 / 细调 0.1 秒，最多 ±5 秒，按歌曲记忆）。':
+    'Click the cover area on the left of the player bar or press ⌘L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–3 and adjust font size and offset in 0.5s coarse or 0.1s fine steps up to ±5s, remembered per song.',
+  '点底栏左侧封面或按 CtrlL 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 1–3、调整字号与偏移（粗调 0.5 秒 / 细调 0.1 秒，最多 ±5 秒，按歌曲记忆）。':
+    'Click the cover area on the left of the player bar or press Ctrl+L to open Lyrics; click a lyric line to seek. Right-click lyrics to switch full-screen styles 1–3 and adjust font size and offset in 0.5s coarse or 0.1s fine steps up to ±5s, remembered per song.',
   '点左上角 Logo 或按 ⌘Shift+M 收成悬浮专辑卡片；右键可显示三行歌词或「正在播放列表」（选择会记住），窗口可在 240–800 范围缩放；双击封面或点右上角按钮返回主界面。':
     'Click the top-left logo or press ⌘Shift+M to collapse into a floating album card; right-click to show three-line lyrics or the Now Playing list (choice remembered). The window resizes from 240–800 and remembers its size; double-click the cover or click the top-right button to return.',
   '点左上角 Logo 或按 CtrlShift+M 收成悬浮专辑卡片；右键可显示三行歌词或「正在播放列表」（选择会记住），窗口可在 240–800 范围缩放；双击封面或点右上角按钮返回主界面。':

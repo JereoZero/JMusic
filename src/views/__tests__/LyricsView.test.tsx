@@ -318,7 +318,7 @@ describe('LyricsView', () => {
     }
   })
 
-  it('右键菜单可微调当前歌曲的歌词偏移并持久化，提前在上、延后在下', async () => {
+  it('右键菜单可粗调 0.5 秒与细调 0.1 秒歌词偏移并持久化，提前在上、延后在下', async () => {
     localStorage.removeItem('jlocal:lyrics-offset-ms')
     render(<LyricsView onClose={vi.fn()} />)
     const secondLine = await screen.findByText('这是第二句歌词')
@@ -327,17 +327,31 @@ describe('LyricsView', () => {
     fireEvent.contextMenu(row)
     const earlier = screen.getByRole('button', { name: '歌词提前 0.5 秒' })
     const later = screen.getByRole('button', { name: '歌词延后 0.5 秒' })
+    const fineEarlier = screen.getByRole('button', { name: '歌词提前 0.1 秒' })
+    const fineLater = screen.getByRole('button', { name: '歌词延后 0.1 秒' })
     expect(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      fineEarlier.compareDocumentPosition(fineLater) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    // 偏移按钮只保留箭头与秒数，不再显示「提前 / 延后」中文，菜单可以更窄
+    expect(screen.getAllByText('0.5s')).toHaveLength(2)
+    expect(screen.getAllByText('0.1s')).toHaveLength(2)
+    expect(screen.queryByText('提前 0.5s')).toBeNull()
+    expect(screen.queryByText('延后 0.5s')).toBeNull()
 
     fireEvent.click(later)
     expect(JSON.parse(localStorage.getItem('jlocal:lyrics-offset-by-song') || '{}')).toEqual({
       '/test/song.mp3': 500,
     })
-    // 偏移按钮只保留箭头与 0.5s，不再显示「提前 / 延后」中文，菜单可以更窄
-    expect(screen.getAllByText('0.5s')).toHaveLength(2)
-    expect(screen.queryByText('提前 0.5s')).toBeNull()
-    expect(screen.queryByText('延后 0.5s')).toBeNull()
-
+    fireEvent.click(fineLater)
+    expect(JSON.parse(localStorage.getItem('jlocal:lyrics-offset-by-song') || '{}')).toEqual({
+      '/test/song.mp3': 600,
+    })
+    fireEvent.click(fineEarlier)
+    expect(JSON.parse(localStorage.getItem('jlocal:lyrics-offset-by-song') || '{}')).toEqual({
+      '/test/song.mp3': 500,
+    })
     fireEvent.click(earlier)
     expect(JSON.parse(localStorage.getItem('jlocal:lyrics-offset-by-song') || '{}')).toEqual({})
 

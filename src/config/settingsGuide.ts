@@ -38,7 +38,7 @@ export const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       },
       {
         title: '歌词',
-        desc: `点底栏左侧封面或按 ${MOD_KEY_LABEL}L 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 ${IMMERSIVE_STYLE_RANGE_LABEL}、调整字号与偏移（每次 0.5 秒，最多 ±5 秒，按歌曲记忆）。`,
+        desc: `点底栏左侧封面或按 ${MOD_KEY_LABEL}L 进入歌词页，点歌词行可跳转；右键歌词区域可切换全屏歌词样式 ${IMMERSIVE_STYLE_RANGE_LABEL}、调整字号与偏移（粗调 0.5 秒 / 细调 0.1 秒，最多 ±5 秒，按歌曲记忆）。`,
       },
       {
         title: 'mini 模式',

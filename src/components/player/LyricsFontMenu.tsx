@@ -6,6 +6,7 @@ import { cn } from '../../utils/cn'
 import { getOnPrimary } from '../../config/themes'
 import {
   formatLyricOffset,
+  LYRIC_OFFSET_FINE_STEP_MS,
   LYRIC_OFFSET_STEP_MS,
   MAX_LYRIC_OFFSET_MS,
   MIN_LYRIC_OFFSET_MS,
@@ -241,6 +242,32 @@ export default function LyricsFontMenu({
           >
             <ChevronDown size={12} />
             0.5s
+          </button>
+        </Tooltip>
+      </div>
+      <div className="mt-1 flex items-center gap-1">
+        <Tooltip label="精细提前：每次 0.1 秒" side="top" className="contents">
+          <button
+            type="button"
+            onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs - LYRIC_OFFSET_FINE_STEP_MS)}
+            disabled={lyricOffsetMs <= MIN_LYRIC_OFFSET_MS}
+            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-6 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.06] text-[10px] text-white/70 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            aria-label="歌词提前 0.1 秒"
+          >
+            <ChevronUp size={11} />
+            0.1s
+          </button>
+        </Tooltip>
+        <Tooltip label="精细延后：每次 0.1 秒" side="top" className="contents">
+          <button
+            type="button"
+            onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs + LYRIC_OFFSET_FINE_STEP_MS)}
+            disabled={lyricOffsetMs >= MAX_LYRIC_OFFSET_MS}
+            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-6 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.06] text-[10px] text-white/70 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            aria-label="歌词延后 0.1 秒"
+          >
+            <ChevronDown size={11} />
+            0.1s
           </button>
         </Tooltip>
       </div>
