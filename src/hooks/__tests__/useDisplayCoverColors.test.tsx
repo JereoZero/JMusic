@@ -49,6 +49,33 @@ describe('useDisplayCoverColors', () => {
     expect(result.current).toEqual(COLORS_A)
   })
 
+  it('切歌 pending 期间新挂载的 hook 也拿到共享的上一首颜色', () => {
+    useCoverStore.setState({ path: '/music/a.flac', colorsPath: '/music/a.flac', colors: COLORS_A })
+    useCoverStore.setState({
+      path: '/music/b.flac',
+      colors: NULL_COLORS,
+      colorsPath: null,
+      isLoading: true,
+    })
+
+    const { result } = renderHook(() => useDisplayCoverColors())
+    expect(result.current).toEqual(COLORS_A)
+  })
+
+  it('清空当前歌曲后共享保留色复位，下一次 pending 不残留上一首颜色', () => {
+    useCoverStore.setState({ path: '/music/a.flac', colorsPath: '/music/a.flac', colors: COLORS_A })
+    useCoverStore.setState({ path: null, colors: NULL_COLORS, colorsPath: null })
+    useCoverStore.setState({
+      path: '/music/c.flac',
+      colors: NULL_COLORS,
+      colorsPath: null,
+      isLoading: true,
+    })
+
+    const { result } = renderHook(() => useDisplayCoverColors())
+    expect(result.current).toEqual(NULL_COLORS)
+  })
+
   it('新歌确认无封面（colorsPath 对齐且颜色为空）后回退默认颜色', () => {
     useCoverStore.setState({ path: '/music/a.flac', colorsPath: '/music/a.flac', colors: COLORS_A })
     const { result } = renderHook(() => useDisplayCoverColors())
