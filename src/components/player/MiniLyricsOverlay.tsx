@@ -17,7 +17,7 @@ export default function MiniLyricsOverlay({ lines, activeIndex }: MiniLyricsOver
       }}
     >
       {lines.length === 0 ? (
-        <p className="text-center text-[12px] font-medium text-white/92 drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)] drop-shadow-[0_0_12px_rgba(0,0,0,0.85)]">
+        <p className="text-center text-[12px] font-medium text-white/[0.92] drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)] drop-shadow-[0_0_12px_rgba(0,0,0,0.85)]">
           暂无歌词
         </p>
       ) : (
@@ -33,7 +33,7 @@ export default function MiniLyricsOverlay({ lines, activeIndex }: MiniLyricsOver
                   'drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)] drop-shadow-[0_0_12px_rgba(0,0,0,0.85)]',
                   active
                     ? 'text-[12.5px] font-semibold text-white'
-                    : 'text-[11.5px] font-normal text-white/42'
+                    : 'text-[11.5px] font-normal text-white/[0.42]'
                 )}
               >
                 {line}

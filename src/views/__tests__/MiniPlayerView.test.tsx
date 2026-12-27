@@ -422,7 +422,7 @@ describe('MiniPlayerView', () => {
 
       for (const text of ['上一句歌词', '下一句歌词']) {
         const inactive = screen.getByText(text)
-        expect(inactive).toHaveClass('text-white/42')
+        expect(inactive).toHaveClass('text-white/[0.42]')
         expect(inactive).toHaveClass('font-normal')
         expect(inactive).toHaveClass('line-clamp-2')
       }
