@@ -1,5 +1,6 @@
 import { Check, Layers } from 'lucide-react'
 import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
+import { IS_PRO_EDITION } from '../../config/edition'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import {
@@ -104,7 +105,7 @@ function ThemePreview({
   return null
 }
 
-/** 设置 → 界面 → 主题设置：平面 / 渐变 / 模糊 + Mac 液态玻璃（第 5 个可见主题）+ 独立液态玻璃开关 */
+/** 设置 → 界面 → 主题设置：平面 / 渐变 / 模糊；Pro 版额外显示 Mac 液态玻璃主题与独立液态玻璃开关 */
 export default function BackgroundSettingsCard() {
   const mode = useBackgroundStore((s) => s.mode)
   const setMode = useBackgroundStore((s) => s.setMode)
@@ -123,9 +124,11 @@ export default function BackgroundSettingsCard() {
   )
   const gradientOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'gradient')
   const blurOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'blur')
-  const glassOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'glass')
+  const glassOptions = IS_PRO_EDITION
+    ? MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'glass')
+    : []
   // 去掉「平面 / 渐变 / 模糊」分组小标题后，所有可见主题放进同一个紧凑网格；
-  // 每个选项自己的名称仍保留在卡片内。「Mac 液态玻璃」作为第 5 个可见主题排在最后。
+  // 每个选项自己的名称仍保留在卡片内。Pro 版「Mac 液态玻璃」作为最后一个可见主题排在最后。
   const visibleOptions = [...planeOptions, ...gradientOptions, ...blurOptions, ...glassOptions]
 
   const renderCard = (option: (typeof MAIN_BACKGROUND_OPTIONS)[number]) => {
@@ -185,40 +188,42 @@ export default function BackgroundSettingsCard() {
           主题设置
         </h3>
         <p className="mb-4 text-[11px] text-zinc-400">
-          {
-            '整屏主题随专辑色与封面变化；首次默认「渐变 1」。液态玻璃质感开关独立控制按键与侧栏光感；「Mac 液态玻璃」主题控制整屏背景，macOS 用原生材质、Windows 用 Win11 风格背景。'
-          }
+          {IS_PRO_EDITION
+            ? '整屏主题随专辑色与封面变化；首次默认「渐变 1」。液态玻璃质感开关独立控制按键与侧栏光感；「Mac 液态玻璃」主题控制整屏背景，macOS 用原生材质、Windows 用 Win11 风格背景。'
+            : '整屏主题随专辑色与封面变化；首次默认「渐变 1」。'}
         </p>
         <div role="group" aria-label="界面主题设置" className="space-y-4">
           <div className="grid grid-cols-2 gap-2.5">{visibleOptions.map(renderCard)}</div>
 
-          <div className="flex items-center justify-between gap-4 rounded-[16px] border border-[color:var(--hairline)] bg-white/[0.025] px-4 py-3">
-            <div className="min-w-0">
-              <p className="text-[12px] font-semibold text-white/90">液态玻璃质感（调试中）</p>
-              <p className="mt-0.5 text-[11px] text-zinc-500">
-                仅控制按键、侧栏、底栏与卡片的玻璃光感，不影响整屏背景
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={glass}
-              aria-label="液态玻璃质感"
-              onClick={() => setGlass(!glass)}
-              className={cn(
-                'relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
-                !glass && 'bg-[var(--surface-3)]'
-              )}
-              style={glass ? { backgroundColor: primaryColor } : undefined}
-            >
-              <span
+          {IS_PRO_EDITION && (
+            <div className="flex items-center justify-between gap-4 rounded-[16px] border border-[color:var(--hairline)] bg-white/[0.025] px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-[12px] font-semibold text-white/90">液态玻璃质感（调试中）</p>
+                <p className="mt-0.5 text-[11px] text-zinc-500">
+                  仅控制按键、侧栏、底栏与卡片的玻璃光感，不影响整屏背景
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={glass}
+                aria-label="液态玻璃质感"
+                onClick={() => setGlass(!glass)}
                 className={cn(
-                  'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                  glass && 'translate-x-5'
+                  'relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+                  !glass && 'bg-[var(--surface-3)]'
                 )}
-              />
-            </button>
-          </div>
+                style={glass ? { backgroundColor: primaryColor } : undefined}
+              >
+                <span
+                  className={cn(
+                    'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                    glass && 'translate-x-5'
+                  )}
+                />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </SettingCard>

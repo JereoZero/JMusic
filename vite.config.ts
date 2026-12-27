@@ -14,6 +14,10 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@lyrics-wild': path.resolve(import.meta.dirname, `src/editions/${edition}/lyricsWild.tsx`),
+        '@agent-settings': path.resolve(
+          import.meta.dirname,
+          `src/editions/${edition}/agentSettings.tsx`
+        ),
       },
     },
     clearScreen: false,

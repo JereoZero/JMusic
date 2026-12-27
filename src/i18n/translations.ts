@@ -861,6 +861,13 @@ export const EN_TEXT: Record<string, string> = {
   '锁定/解锁下方内部子开关；默认开启。锁定后仅禁止调节，不改变任何子开关状态与功能生效。':
     'Lock/unlock internal sub-switches below; on by default. Locking only prevents adjustment and does not change any sub-switch state or effect.',
   隐藏功能开关: 'Hidden feature switches',
+  'Mac 液态玻璃主题': 'Mac Liquid Glass theme',
+  '标准版已隐藏 Agent 页面；旧版本遗留的本机 Agent 控制可在此关闭':
+    'The Agent page is hidden in the Standard edition; turn off any leftover local Agent control from older versions here',
+  '标准版已隐藏该主题入口；旧版本遗留的液态玻璃主题可在此关闭，关闭后回退默认「渐变 1」':
+    'This theme entry is hidden in the Standard edition; turn off any leftover Liquid Glass theme from older versions here, which falls back to "Gradient 1"',
+  '标准版已隐藏液态玻璃质感开关；旧版本遗留的开启状态可在此关闭':
+    'This switch is hidden in the Standard edition; turn off any leftover glass effect state from older versions here',
   液态玻璃质感: 'Liquid glass',
   '仅控制按键、侧栏、底栏与卡片的玻璃光感，不影响整屏背景':
     'Controls glass highlights on buttons, sidebar, player bar, and cards only; does not affect the full-window background.',

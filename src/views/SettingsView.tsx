@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
+import { IS_PRO_EDITION } from '../config/edition'
 import { TabButton } from '../components/settings'
 import * as api from '../api/modules'
 import { confirmDialog } from '../stores/dialogStore'
@@ -13,7 +14,7 @@ import { handleSettingsError } from '../components/settings/settingsError'
 import { handleFileExportUnknownOutcome } from '../components/settings/fileWriteOutcome'
 import SettingsGeneralTab from '../components/settings/SettingsGeneralTab'
 import SettingsInterfaceTab from '../components/settings/SettingsInterfaceTab'
-import SettingsAgentTab from '../components/settings/SettingsAgentTab'
+import SettingsAgentTab from '@agent-settings'
 import SettingsDebugTab from '../components/settings/SettingsDebugTab'
 import SettingsGuideTab from '../components/settings/SettingsGuideTab'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -29,21 +30,36 @@ import {
   type SettingsTab,
 } from './settingsViewCache'
 
+function normalizeSettingsTab(tab: SettingsTab): SettingsTab {
+  if (!IS_PRO_EDITION && tab === 'agent') return 'general'
+  return tab
+}
+
 export default function SettingsView({
   onShowShortcuts,
 }: {
   onShowShortcuts?: () => void
 } = {}) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>(() => getSettingsViewCache().activeTab)
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
+    normalizeSettingsTab(getSettingsViewCache().activeTab)
+  )
   const headingRef = useRef<HTMLHeadingElement>(null)
   const logRequestSeq = useRef(0)
   const pendingLogFilterRef = useRef<SettingsLogFilter | null>(null)
 
   // 标签与调试页数据在切页/返回设置时恢复，避免每次进入都重置并重新拉取
   const handleTabChange = (tab: SettingsTab) => {
-    setActiveTab(tab)
-    updateSettingsViewCache({ activeTab: tab })
+    const next = normalizeSettingsTab(tab)
+    setActiveTab(next)
+    updateSettingsViewCache({ activeTab: next })
   }
+
+  // 标准版不再提供 Agent 页面：旧缓存若停留在 Agent，进入设置时回退到通用页
+  useEffect(() => {
+    if (!IS_PRO_EDITION && getSettingsViewCache().activeTab === 'agent') {
+      updateSettingsViewCache({ activeTab: 'general' })
+    }
+  }, [])
 
   // 设置是主内容区的整页视图（侧栏仍可操作），不设焦点陷阱；进入时把焦点移到标题，
   // 给键盘/读屏用户明确落点，全局热键由 useAppHotkeys 按 currentView==='settings' 隔离。
@@ -334,13 +350,15 @@ export default function SettingsView({
             >
               界面
             </TabButton>
-            <TabButton
-              active={activeTab === 'agent'}
-              onClick={() => handleTabChange('agent')}
-              primaryColor={primaryColor}
-            >
-              Agent
-            </TabButton>
+            {IS_PRO_EDITION && (
+              <TabButton
+                active={activeTab === 'agent'}
+                onClick={() => handleTabChange('agent')}
+                primaryColor={primaryColor}
+              >
+                Agent
+              </TabButton>
+            )}
             <TabButton
               active={activeTab === 'guide'}
               onClick={() => handleTabChange('guide')}
@@ -401,7 +419,7 @@ export default function SettingsView({
               </motion.div>
             )}
 
-            {activeTab === 'agent' && (
+            {IS_PRO_EDITION && activeTab === 'agent' && (
               <motion.div
                 key="agent"
                 initial={{ opacity: 0, y: 12, scale: 0.995 }}

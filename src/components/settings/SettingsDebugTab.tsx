@@ -27,7 +27,11 @@ import {
 } from '../../utils/logFormat'
 import Tooltip from '../Tooltip'
 import EffectDiagnosticsPanel from './EffectDiagnosticsPanel'
+import StandardHiddenFeatureSwitches, {
+  HiddenFeatureSwitchRow,
+} from './StandardHiddenFeatureSwitches'
 import { SettingCard, SettingRow } from './index'
+import { IS_PRO_EDITION } from '../../config/edition'
 
 const sectionTitleClass =
   'text-[16px] font-semibold text-white mb-4 flex items-center gap-2 tracking-[-0.01em]'
@@ -275,56 +279,31 @@ export default function SettingsDebugTab({
                   const unavailableOnPlatform = option.id === 'native-mini' && !isMacOS
                   const switchDisabled = !advancedSwitch || unavailableOnPlatform
                   return (
-                    <div
+                    <HiddenFeatureSwitchRow
                       key={option.id}
-                      data-hidden-feature={option.id}
-                      className={cn(
-                        'flex items-center justify-between gap-4 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3 transition-opacity',
-                        switchDisabled && 'opacity-55'
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-medium text-zinc-200">
-                          {option.label}
-                          {unavailableOnPlatform && (
-                            <span className="ml-2 inline-flex items-center rounded-full border border-[color:var(--hairline)] px-1.5 py-0.5 align-middle text-[10px] font-normal text-zinc-500">
-                              Windows 端不可用
-                            </span>
-                          )}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-zinc-500">{option.description}</p>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={enabled}
-                        aria-label={option.label}
-                        aria-disabled={unavailableOnPlatform || undefined}
-                        disabled={switchDisabled}
-                        onClick={() => {
-                          if (switchDisabled) return
-                          const next = !enabled
-                          setHiddenFeature(option.id, next)
-                          if (!next && backgroundMode === option.id) {
-                            setBackgroundMode(DEFAULT_MAIN_BACKGROUND_MODE)
-                          }
-                        }}
-                        className={cn(
-                          'hit-expand-y [--hit-expand:8px] relative h-6 w-11 flex-shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed',
-                          !enabled && 'bg-[var(--surface-3)]'
-                        )}
-                        style={enabled ? { backgroundColor: primaryColor } : undefined}
-                      >
-                        <span
-                          className={cn(
-                            'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                            enabled && 'translate-x-5'
-                          )}
-                        />
-                      </button>
-                    </div>
+                      featureId={option.id}
+                      label={option.label}
+                      description={option.description}
+                      checked={enabled}
+                      disabled={switchDisabled}
+                      badge={unavailableOnPlatform ? 'Windows 端不可用' : undefined}
+                      primaryColor={primaryColor}
+                      onChange={() => {
+                        const next = !enabled
+                        setHiddenFeature(option.id, next)
+                        if (!next && backgroundMode === option.id) {
+                          setBackgroundMode(DEFAULT_MAIN_BACKGROUND_MODE)
+                        }
+                      }}
+                    />
                   )
                 })}
+                {!IS_PRO_EDITION && (
+                  <StandardHiddenFeatureSwitches
+                    advancedSwitch={advancedSwitch}
+                    primaryColor={primaryColor}
+                  />
+                )}
               </div>
             </div>
           )}
