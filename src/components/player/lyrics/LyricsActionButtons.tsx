@@ -14,6 +14,8 @@ interface LyricsActionButtonsProps {
   compact?: boolean
   /** 平面配色：去掉玻璃底，使用半透明白边框 */
   flat?: boolean
+  /** 是否渲染喜欢按钮（Apple 6/7 将喜欢按钮放在右侧播控区，避免重复） */
+  showLike?: boolean
 }
 
 /**
@@ -27,6 +29,7 @@ export default function LyricsActionButtons({
   accent,
   compact = false,
   flat = false,
+  showLike = true,
 }: LyricsActionButtonsProps) {
   const btnClass = cn(
     'm3-state gravity-press flex items-center justify-center rounded-full transition-colors duration-200',
@@ -40,22 +43,24 @@ export default function LyricsActionButtons({
 
   return (
     <div className="flex items-center justify-center gap-1.5" data-no-drag>
-      <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'} side="top">
-        <button
-          type="button"
-          data-no-drag
-          onClick={() => {
-            // 与底栏一致：隐藏歌曲点喜欢时一并取消隐藏（toggleSongLike 默认 unhideWhenLiked=true）
-            void toggleSongLike(songPath)
-          }}
-          aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
-          aria-pressed={isLiked}
-          className={cn(btnClass, isLiked ? 'text-white' : idleClass)}
-          style={isLiked ? { color: accent } : undefined}
-        >
-          <Heart size={iconSize} fill={isLiked ? 'currentColor' : 'none'} />
-        </button>
-      </Tooltip>
+      {showLike ? (
+        <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'} side="top">
+          <button
+            type="button"
+            data-no-drag
+            onClick={() => {
+              // 与底栏一致：隐藏歌曲点喜欢时一并取消隐藏（toggleSongLike 默认 unhideWhenLiked=true）
+              void toggleSongLike(songPath)
+            }}
+            aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
+            aria-pressed={isLiked}
+            className={cn(btnClass, isLiked ? 'text-white' : idleClass)}
+            style={isLiked ? { color: accent } : undefined}
+          >
+            <Heart size={iconSize} fill={isLiked ? 'currentColor' : 'none'} />
+          </button>
+        </Tooltip>
+      ) : null}
       <Tooltip label={isHidden ? '取消隐藏' : '隐藏歌曲'} side="top">
         <button
           type="button"

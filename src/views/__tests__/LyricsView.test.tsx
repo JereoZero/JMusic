@@ -1046,6 +1046,10 @@ describe('LyricsView', () => {
         expect(rows[0]).toHaveClass('is-active')
         expect(root.querySelector('.lyrics-apple-line-text-sweep')).toBeInTheDocument()
         expect(root.querySelector('.lyrics-apple-play')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '随机播放' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '添加到喜欢' })).toBeInTheDocument()
+        // 喜欢按钮只保留右侧播控区一个，左侧快捷区不再重复
+        expect(root.querySelectorAll('button[aria-label="添加到喜欢"]')).toHaveLength(1)
         // 上一首 / 下一首是完整双三角图标，不是竖线+单三角的 Lucide Skip*
         const skips = Array.from(root.querySelectorAll('.lyrics-apple-skip'))
         expect(skips).toHaveLength(2)

@@ -35,6 +35,10 @@ export interface LyricsAppleImmersiveProps {
   onOpenArtist: (name: string) => (e: MouseEvent) => void
   onPrev: () => void
   onNext: () => void
+  shuffleActive: boolean
+  onToggleShuffle: () => void
+  isLiked: boolean
+  onToggleLike: () => void
   onSeek: (time: number) => void | Promise<void>
   controls: ReactNode
   actions?: ReactNode

@@ -9,7 +9,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { colord } from 'colord'
-import { Pause, Play } from 'lucide-react'
+import { Heart, Pause, Play, Shuffle } from 'lucide-react'
 import ProgressBar from '../../../components/player/ProgressBar'
 import LyricsCoverArt from '../../../components/player/lyrics/LyricsCoverArt'
 import Tooltip from '../../../components/Tooltip'
@@ -71,6 +71,10 @@ export default function AppleCssLyrics({
   onOpenArtist,
   onPrev,
   onNext,
+  shuffleActive,
+  onToggleShuffle,
+  isLiked,
+  onToggleLike,
   onSeek,
   controls,
   actions,
@@ -614,6 +618,22 @@ export default function AppleCssLyrics({
 
           <div className="lyrics-apple-left-dock">
             <div className="lyrics-apple-transport">
+              <Tooltip label={shuffleActive ? '关闭随机播放' : '随机播放'} side="top">
+                <button
+                  type="button"
+                  data-no-drag
+                  aria-label={shuffleActive ? '关闭随机播放' : '随机播放'}
+                  aria-pressed={shuffleActive}
+                  onClick={onToggleShuffle}
+                  className={cn(
+                    'lyrics-apple-transport-aux dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]',
+                    shuffleActive && 'is-active'
+                  )}
+                  style={shuffleActive ? { color: accent } : undefined}
+                >
+                  <Shuffle size={19} strokeWidth={2.1} />
+                </button>
+              </Tooltip>
               <Tooltip label="上一首" side="top">
                 <button
                   type="button"
@@ -650,6 +670,22 @@ export default function AppleCssLyrics({
                   className="lyrics-apple-skip dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]"
                 >
                   <AppleSkipIcon direction="next" />
+                </button>
+              </Tooltip>
+              <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'} side="top">
+                <button
+                  type="button"
+                  data-no-drag
+                  aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
+                  aria-pressed={isLiked}
+                  onClick={onToggleLike}
+                  className={cn(
+                    'lyrics-apple-transport-aux dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]',
+                    isLiked && 'is-active'
+                  )}
+                  style={isLiked ? { color: accent } : undefined}
+                >
+                  <Heart size={18} strokeWidth={2} fill={isLiked ? 'currentColor' : 'none'} />
                 </button>
               </Tooltip>
             </div>

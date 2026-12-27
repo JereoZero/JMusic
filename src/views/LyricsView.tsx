@@ -2,6 +2,7 @@ import { Minus, Plus, Minimize2 } from 'lucide-react'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { usePlayerStore } from '../stores/playerStore'
+import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
 import { useCoverStore } from '../stores/coverStore'
 import { useSongCover } from '../hooks/useSongCover'
 import { useSmoothedColor } from '../hooks/useSmoothedColor'
@@ -49,6 +50,7 @@ import { useLyricsTrackMeta } from '../hooks/useLyricsTrackMeta'
 import { useLyricsLines } from '../hooks/useLyricsLines'
 import { useLyricsScroll } from '../hooks/useLyricsScroll'
 import { playNextWithFeedback, playPrevWithFeedback } from '../utils/playbackFeedback'
+import { toggleSongLike } from '../utils/songActions'
 
 /** 样式 2（flat-fx）场景底色 / 当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
 const FX_COLOR_TRANSITION_MS = 320
@@ -64,6 +66,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const seek = usePlayerStore((state) => state.seek)
   const duration = usePlayerStore((state) => state.duration)
+  const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
+  const toggleShuffle = usePlayQueueStore((s) => s.toggleShuffle)
   const navigateEntity = useEntityNavStore((s) => s.navigate)
   // 沉浸歌词快捷操作：喜欢 / 隐藏 / 加入歌单
   const isLiked = useLibraryStore((state) =>
@@ -549,7 +553,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     />
   )
 
-  const renderImmersiveActions = (compact = false, flat = false) => (
+  const renderImmersiveActions = (compact = false, flat = false, showLike = true) => (
     <LyricsActionButtons
       songPath={currentSong.path}
       isLiked={isLiked}
@@ -557,6 +561,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       accent={immersiveAccent}
       compact={compact}
       flat={flat}
+      showLike={showLike}
     />
   )
 
@@ -603,9 +608,16 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         onNext: () => {
           void playNextWithFeedback()
         },
+        shuffleActive: playMode === 'shuffle' || playMode === 'hot',
+        onToggleShuffle: toggleShuffle,
+        isLiked,
+        onToggleLike: () => {
+          void toggleSongLike(currentSong.path)
+        },
         onSeek: seek,
         controls: renderFontSizeControls('apple'),
-        actions: renderImmersiveActions(true, true),
+        // 喜欢按钮已移到右侧播控区，左侧快捷区不再重复渲染
+        actions: renderImmersiveActions(true, true, false),
         topControls: renderImmersiveTopControls('glass'),
         fontMenuPortal,
       }

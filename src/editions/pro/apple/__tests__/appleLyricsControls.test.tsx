@@ -1,0 +1,98 @@
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '../../../../test/utils'
+import { buildFlatLyricsPalette } from '../../../../utils/lyricsPalette'
+import type { LyricsAppleImmersiveProps } from '../../../lyricsAppleTypes'
+import AppleCssLyrics from '../AppleCssLyrics'
+import AppleTokenLyrics from '../AppleTokenLyrics'
+
+function createProps(
+  overrides: Partial<LyricsAppleImmersiveProps> = {}
+): LyricsAppleImmersiveProps {
+  return {
+    styleNumber: 6,
+    palette: buildFlatLyricsPalette('#181818', '#7fb4ff'),
+    accent: '#7fb4ff',
+    styleVars: {},
+    coverSrc: null,
+    title: '测试歌曲',
+    album: '测试专辑',
+    albumRaw: '测试专辑',
+    artist: '测试歌手',
+    artistNames: ['测试歌手'],
+    isPlaying: false,
+    duration: 180,
+    leaving: false,
+    closing: false,
+    lyricLines: [{ time: 0, text: '第一句歌词' }],
+    lineIndex: 0,
+    lyricOffsetMs: 0,
+    isLoading: false,
+    lyricsFading: false,
+    lyricFontSize: 34,
+    onExit: vi.fn(),
+    onCoverClick: vi.fn(),
+    onOpenAlbum: vi.fn(),
+    onOpenArtist: vi.fn(),
+    onPrev: vi.fn(),
+    onNext: vi.fn(),
+    shuffleActive: false,
+    onToggleShuffle: vi.fn(),
+    isLiked: false,
+    onToggleLike: vi.fn(),
+    onSeek: vi.fn(),
+    controls: null,
+    actions: null,
+    fontMenuPortal: null,
+    ...overrides,
+  }
+}
+
+describe.each([
+  ['样式 6 CSS 扫光', AppleCssLyrics, 6],
+  ['样式 7 Token 点亮', AppleTokenLyrics, 7],
+] as const)('%s 共用播控区', (_name, Component, styleNumber) => {
+  it('播控顺序为 随机 / 上一首 / 播放 / 下一首 / 喜欢，双三角与点赞随机回调可用', () => {
+    const onToggleShuffle = vi.fn()
+    const onToggleLike = vi.fn()
+    const props = createProps({
+      styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+      onToggleShuffle,
+      onToggleLike,
+    })
+    render(<Component {...props} />)
+
+    const transport = document.querySelector('.lyrics-apple-transport') as HTMLElement
+    expect(transport).not.toBeNull()
+    const buttons = Array.from(transport.querySelectorAll('button'))
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      '随机播放',
+      '上一首',
+      '继续播放',
+      '下一首',
+      '添加到喜欢',
+    ])
+
+    for (const skip of Array.from(transport.querySelectorAll('.lyrics-apple-skip'))) {
+      expect(skip.querySelectorAll('path')).toHaveLength(2)
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: '随机播放' }))
+    expect(onToggleShuffle).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
+    expect(onToggleLike).toHaveBeenCalledTimes(1)
+  })
+
+  it('随机 / 喜欢激活态同步 aria-pressed 与强调色', () => {
+    const props = createProps({
+      styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+      shuffleActive: true,
+      isLiked: true,
+    })
+    render(<Component {...props} />)
+    expect(screen.getByRole('button', { name: '关闭随机播放' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: '取消喜欢' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})

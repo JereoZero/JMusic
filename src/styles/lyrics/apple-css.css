@@ -268,8 +268,36 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 26px;
+  gap: clamp(4px, 1vw, 16px);
   height: 56px;
+}
+
+.lyrics-apple-transport-aux {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.68);
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background-color 0.18s ease;
+  -webkit-app-region: no-drag;
+}
+
+.lyrics-apple-transport-aux:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.lyrics-apple-transport-aux.is-active {
+  color: #fff;
 }
 
 .lyrics-apple-skip {
@@ -576,7 +604,27 @@
   }
 
   .lyrics-apple-transport {
-    gap: 18px;
+    gap: 4px;
+  }
+
+  .lyrics-apple-transport-aux {
+    width: 30px;
+    height: 30px;
+  }
+
+  .lyrics-apple-skip {
+    width: 32px;
+    height: 32px;
+  }
+
+  .lyrics-apple-skip-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .lyrics-apple-play {
+    width: 46px;
+    height: 46px;
   }
 }
 
