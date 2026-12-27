@@ -47,31 +47,31 @@ export function getAppleSpringParams(gapMs: number | null): AppleSpringParams {
   return { mass, stiffness, damping }
 }
 
+function appleTextUnitWeight(ch: string): number {
+  if (ch === ' ' || ch === '\t') return 0.35
+  if (
+    ch === ',' ||
+    ch === '.' ||
+    ch === '!' ||
+    ch === '?' ||
+    ch === '，' ||
+    ch === '。' ||
+    ch === '！' ||
+    ch === '？'
+  )
+    return 0.25
+  const cp = ch.codePointAt(0) ?? 0
+  // 中日韩 / 全角字符按 1 个单位，拉丁等半角字符按 0.5 个单位
+  return cp >= 0x2e80 ? 1 : 0.5
+}
+
 /**
  * 估算一行歌词的演唱时长：只使用 LRC 行级时间戳时，按文字权重估算扫光应该走完的时间，
  * 之后保持全白直到下一句开始，避免长间奏里扫光缓慢爬到下一行。
  */
 export function estimateAppleSingingMs(text: string): number {
   let units = 0
-  for (const ch of text) {
-    if (ch === ' ' || ch === '\t') units += 0.35
-    else if (
-      ch === ',' ||
-      ch === '.' ||
-      ch === '!' ||
-      ch === '?' ||
-      ch === '，' ||
-      ch === '。' ||
-      ch === '！' ||
-      ch === '？'
-    )
-      units += 0.25
-    else {
-      const cp = ch.codePointAt(0) ?? 0
-      // 中日韩 / 全角字符按 1 个单位，拉丁等半角字符按 0.5 个单位
-      units += cp >= 0x2e80 ? 1 : 0.5
-    }
-  }
+  for (const ch of text) units += appleTextUnitWeight(ch)
   if (units <= 0) return 1200
   return Math.max(1100, Math.min(9000, units * 165))
 }
@@ -95,9 +95,153 @@ export function estimateAppleSweepDurationMs(text: string, gapMs?: number | null
   return Math.max(120, Math.min(available, cap))
 }
 
+export interface AppleSweepBead {
+  startMs: number
+  endMs: number
+  startProgress: number
+  endProgress: number
+}
+
+export interface AppleSweepSchedule {
+  nextLine: LyricLine | undefined
+  durationMs: number
+  beads: AppleSweepBead[]
+}
+
+interface AppleSweepToken {
+  text: string
+  weight: number
+}
+
+function textWeight(text: string): number {
+  let weight = 0
+  for (const ch of text) weight += appleTextUnitWeight(ch)
+  return Math.max(0.25, weight)
+}
+
 /**
- * 计算当前句的逐行扫光进度（0–1）。
+ * 把普通行级歌词拆成有「逐字 / 逐词」节奏的扫光单元：
+ * - 中文 / 全角字符逐字成拍；
+ * - 拉丁单词整词成拍（不会按字母拆得细碎）；
+ * - 空白与标点作为轻量过渡帧。
+ */
+function tokenizeAppleSweepText(text: string): AppleSweepToken[] {
+  const tokens: AppleSweepToken[] = []
+  let latin = ''
+  const flushLatin = () => {
+    if (!latin) return
+    tokens.push({ text: latin, weight: textWeight(latin) })
+    latin = ''
+  }
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0
+    const isLatin = /[A-Za-z0-9'’]/.test(ch)
+    if (isLatin) {
+      latin += ch
+      continue
+    }
+    flushLatin()
+    if (ch === ' ' || ch === '\t' || ch === '\u3000') {
+      tokens.push({ text: ch, weight: 0.25 })
+    } else if (cp >= 0x2e80) {
+      tokens.push({ text: ch, weight: 1 })
+    } else {
+      tokens.push({ text: ch, weight: appleTextUnitWeight(ch) })
+    }
+  }
+  flushLatin()
+  return tokens.length > 0 ? tokens : [{ text, weight: 1 }]
+}
+
+function buildAppleSweepSchedule(
+  line: LyricLine,
+  nextLine: LyricLine | undefined
+): AppleSweepSchedule {
+  const gapMs = nextLine ? nextLine.time - line.time : undefined
+  const durationMs = estimateAppleSweepDurationMs(line.text, gapMs)
+  const words = line.words
+  const tokens: AppleSweepToken[] =
+    words && words.length > 0
+      ? words.map((word) => ({ text: word.text, weight: textWeight(word.text) }))
+      : tokenizeAppleSweepText(line.text)
+  const totalWeight = tokens.reduce((sum, token) => sum + token.weight, 0) || 1
+  const beads: AppleSweepBead[] = []
+
+  if (words && words.length > 0) {
+    // 增强 LRC：按真实词时间保持相对时长，但整体压缩进 Apple 提前收尾的扫光窗口
+    const rawWords = words.map((word, index) => {
+      const nextWord = words[index + 1]
+      const rawEnd = word.endTime ?? nextWord?.time ?? nextLine?.time ?? word.time + durationMs
+      return {
+        start: word.time,
+        end: rawEnd > word.time ? rawEnd : word.time + 120,
+      }
+    })
+    const rawStart = rawWords[0].start
+    const rawEnd = Math.max(
+      rawStart + 120,
+      rawWords[rawWords.length - 1].end,
+      ...rawWords.map((word) => word.end)
+    )
+    const scale = durationMs / (rawEnd - rawStart)
+    let cumulative = 0
+    for (let index = 0; index < rawWords.length; index += 1) {
+      const word = rawWords[index]
+      const token = tokens[index]
+      const startProgress = cumulative
+      cumulative += token.weight / totalWeight
+      beads.push({
+        startMs: line.time + Math.max(0, word.start - rawStart) * scale,
+        endMs: line.time + Math.max(0, word.end - rawStart) * scale,
+        startProgress,
+        endProgress: cumulative,
+      })
+    }
+  } else {
+    let cursor = line.time
+    let cumulative = 0
+    for (const token of tokens) {
+      const span = (durationMs * token.weight) / totalWeight
+      const startProgress = cumulative
+      cumulative += token.weight / totalWeight
+      beads.push({
+        startMs: cursor,
+        endMs: cursor + span,
+        startProgress,
+        endProgress: cumulative,
+      })
+      cursor += span
+    }
+  }
+
+  if (beads.length > 0) {
+    beads[0].startMs = Math.min(beads[0].startMs, line.time)
+    beads[beads.length - 1].endMs = line.time + durationMs
+    beads[beads.length - 1].endProgress = 1
+  }
+  return { nextLine, durationMs, beads }
+}
+
+const sweepScheduleCache = new WeakMap<LyricLine, AppleSweepSchedule>()
+
+function getAppleSweepSchedule(
+  line: LyricLine,
+  nextLine: LyricLine | undefined
+): AppleSweepSchedule {
+  const cached = sweepScheduleCache.get(line)
+  if (cached && cached.nextLine === nextLine) return cached
+  const schedule = buildAppleSweepSchedule(line, nextLine)
+  sweepScheduleCache.set(line, schedule)
+  return schedule
+}
+
+/**
+ * 计算当前句的逐字 / 逐词扫光进度（0–1）。
  * 对齐应用内 offset 约定：effectiveMs = currentTimeSec * 1000 - offsetMs。
+ *
+ * 样式 6 保持清晰扫光边界，但把整行线性推进拆成字 / 词级台阶：
+ * 每个单元内部用 smoothstep 推进，经过字词边界时自然收速再启动，形成接近真逐字的推进感；
+ * 即使普通 LRC 没有逐字时间，也能从节奏上读出字词感。
  */
 export function computeAppleLineProgress(
   line: LyricLine | undefined,
@@ -109,11 +253,25 @@ export function computeAppleLineProgress(
   const effectiveMs = currentTimeSec * 1000 - offsetMs
   if (!Number.isFinite(effectiveMs) || effectiveMs <= line.time) return 0
 
-  const gapMs = nextLine ? nextLine.time - line.time : undefined
   if (nextLine && effectiveMs >= nextLine.time) return 1
+  const schedule = getAppleSweepSchedule(line, nextLine)
+  const sweepEnd = line.time + schedule.durationMs
+  if (effectiveMs >= sweepEnd) return 1
 
-  const durationMs = estimateAppleSweepDurationMs(line.text, gapMs)
-  return Math.max(0, Math.min(1, (effectiveMs - line.time) / durationMs))
+  const beads = schedule.beads
+  for (let index = 0; index < beads.length; index += 1) {
+    const bead = beads[index]
+    if (effectiveMs <= bead.endMs || index === beads.length - 1) {
+      const duration = Math.max(1, bead.endMs - bead.startMs)
+      const local = Math.max(0, Math.min(1, (effectiveMs - bead.startMs) / duration))
+      const eased = local * local * (3 - 2 * local)
+      return Math.max(
+        0,
+        Math.min(1, bead.startProgress + (bead.endProgress - bead.startProgress) * eased)
+      )
+    }
+  }
+  return 1
 }
 
 export interface AppleRowDepth {

@@ -71,6 +71,41 @@ describe('Apple 歌词 CSS 扫光动效参数', () => {
     expect(computeAppleLineProgress(current, next, 56.25, 0)).toBe(1)
   })
 
+  it('普通 LRC 也按字/词台阶推进：字词边界附近收速，形成逐字扫光节奏', () => {
+    const current = line(0, '一二')
+    // 无下一句时按字数估算 1100ms，两个字各占 550ms
+    const early = computeAppleLineProgress(current, undefined, 0.1, 0)
+    const linearAtEarly = 100 / 1100
+    expect(early).toBeGreaterThan(0)
+    expect(early).toBeLessThan(linearAtEarly * 0.7)
+    expect(computeAppleLineProgress(current, undefined, 0.55, 0)).toBeCloseTo(0.5, 2)
+    // 第二个字刚开始时同样先慢后快，不会像直线进度一样直接冲到 0.59
+    const nextCharStart = computeAppleLineProgress(current, undefined, 0.65, 0)
+    expect(nextCharStart).toBeGreaterThan(0.5)
+    expect(nextCharStart).toBeLessThan(0.65 / 1.1)
+  })
+
+  it('增强 LRC 按真实词时间映射到扫光窗口，词边界与相对权重一致', () => {
+    const current: LyricLine = {
+      time: 1000,
+      text: 'I see',
+      words: [
+        { time: 1000, text: 'I ', endTime: 1300 },
+        { time: 1300, text: 'see', endTime: 1700 },
+      ],
+    }
+    const next = line(3000, 'next')
+    // 行距 2000ms -> 扫光窗口 1800ms；原词时间 700ms 按比例压缩
+    const wordBoundarySec = (1000 + (300 / 700) * 1800) / 1000
+    expect(computeAppleLineProgress(current, next, wordBoundarySec, 0)).toBeCloseTo(
+      (0.5 + 0.35) / 2.35,
+      2
+    )
+    const midSecondWord = computeAppleLineProgress(current, next, 2.0, 0)
+    expect(midSecondWord).toBeGreaterThan((0.5 + 0.35) / 2.35)
+    expect(midSecondWord).toBeLessThan(0.6)
+  })
+
   it('景深随距离单调变模糊、变暗、变小；自己与 active 不受影响', () => {
     expect(computeAppleRowDepth(0, 'active')).toEqual({
       blur: 0,
