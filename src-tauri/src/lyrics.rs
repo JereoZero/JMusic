@@ -221,27 +221,133 @@ fn load_library_translation_lrc_file(
     None
 }
 
-/// 读取标签中的内嵌歌词文本。
+/// 读取通用标签键中的内嵌歌词文本。
 ///
 /// lofty 0.23+ 把 ID3v2 的 `USLT` 与 Vorbis 的 `UNSYNCEDLYRICS` 映射到
 /// `ItemKey::UnsyncLyrics`，而 `LYRICS` / MP4 `©lyr` 仍映射到 `ItemKey::Lyrics`；
 /// 两个键都要兼容，否则升级后 MP3 内嵌歌词会静默丢失。
-fn embedded_lyrics_text(tag: &lofty::tag::Tag) -> Option<&str> {
+/// 同一标签可能存在多条文本（如多语言 USLT），逐条取首个非空值。
+fn embedded_lyrics_text(tag: &lofty::tag::Tag) -> Option<String> {
     [ItemKey::Lyrics, ItemKey::UnsyncLyrics]
         .into_iter()
-        .filter_map(|key| tag.get_string(key))
-        .find(|content| !content.trim().is_empty())
+        .find_map(|key| {
+            tag.get_strings(key)
+                .find(|content| !content.trim().is_empty())
+                .map(str::to_string)
+        })
+}
+
+/// 判断 TXXX 的描述是否约定俗成为歌词字段（如 `TXXX:LYRICS`）。
+fn is_lyrics_txxx_description(description: &str) -> bool {
+    let normalized: String = description
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    matches!(
+        normalized.as_str(),
+        "LYRICS" | "LYRIC" | "LRC" | "UNSYNCEDLYRICS" | "UNSYNCHRONIZEDLYRICS"
+    )
+}
+
+/// 将 ID3v2 `SYLT` 帧转换为前端可解析的 LRC 文本。
+///
+/// 仅接受毫秒时间戳的歌词帧；MPEG 帧单位依赖音频帧长，无法在脱离音频属性的
+/// 情况下可靠换算，跳过以免时间轴错位。
+fn sylt_frame_to_lrc(data: &[u8]) -> Option<String> {
+    use lofty::config::ParsingMode;
+    use lofty::id3::v2::{FrameFlags, SyncTextContentType, SynchronizedTextFrame, TimestampFormat};
+
+    let frame =
+        match SynchronizedTextFrame::parse(data, ParsingMode::Relaxed, FrameFlags::default()) {
+            Ok(frame) => frame,
+            Err(e) => {
+                debug!("Failed to parse SYLT frame: {}", e);
+                return None;
+            }
+        };
+    if frame.content_type != SyncTextContentType::Lyrics {
+        return None;
+    }
+    if frame.timestamp_format != TimestampFormat::MS {
+        debug!("Skipping SYLT frame with non-millisecond timestamps");
+        return None;
+    }
+
+    let mut lines = Vec::with_capacity(frame.content.len());
+    for (time_ms, text) in frame.content {
+        let text = text.replace(['\r', '\n'], " ");
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let minutes = time_ms / 60_000;
+        let seconds = (time_ms % 60_000) / 1_000;
+        let millis = time_ms % 1_000;
+        lines.push(format!(
+            "[{:02}:{:02}.{:03}]{}",
+            minutes, seconds, millis, text
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// 通用 `Tag` 转换时会丢弃部分 ID3v2 专属帧（`SYLT`、`TXXX` 等），
+/// lofty 默认在 Tag 的 companion tag 中保留了原始剩余帧；借助转回
+/// `Id3v2Tag` 取回它们，按 TXXX:LYRICS、USLT、SYLT 的顺序兜底提取。
+fn embedded_id3v2_lyrics_text(tag: &lofty::tag::Tag) -> Option<String> {
+    use lofty::id3::v2::Frame;
+    use lofty::tag::TagType;
+
+    if tag.tag_type() != TagType::Id3v2 {
+        return None;
+    }
+    let id3 = lofty::id3::v2::Id3v2Tag::from(tag.clone());
+    let mut txxx_lyrics = None;
+    let mut uslt_lyrics = None;
+    let mut sylt_lyrics = None;
+
+    for frame in &id3 {
+        match frame {
+            Frame::UserText(frame)
+                if is_lyrics_txxx_description(&frame.description)
+                    && !frame.content.trim().is_empty() =>
+            {
+                if txxx_lyrics.is_none() {
+                    txxx_lyrics = Some(frame.content.to_string());
+                }
+            }
+            Frame::UnsynchronizedText(frame) => {
+                if uslt_lyrics.is_none() && !frame.content.trim().is_empty() {
+                    uslt_lyrics = Some(frame.content.to_string());
+                }
+            }
+            Frame::Binary(frame) if frame.id().as_str() == "SYLT" => {
+                if sylt_lyrics.is_none() {
+                    sylt_lyrics = sylt_frame_to_lrc(&frame.as_bytes());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    txxx_lyrics.or(uslt_lyrics).or(sylt_lyrics)
+}
+
+/// 单个标签内的内嵌歌词：先查通用键，再查 ID3v2 专属帧。
+fn embedded_lyrics_from_tag(tag: &lofty::tag::Tag) -> Option<String> {
+    embedded_lyrics_text(tag).or_else(|| embedded_id3v2_lyrics_text(tag))
 }
 
 /// 优先读取主标签，主标签没有歌词时再扫描其余标签（如 MP3 同时带 ID3v2 与 APE 标签）。
-fn embedded_lyrics_from_tags<'a>(
-    primary: Option<&'a lofty::tag::Tag>,
-    tags: &'a [lofty::tag::Tag],
-) -> Option<&'a str> {
+fn embedded_lyrics_from_tags(
+    primary: Option<&lofty::tag::Tag>,
+    tags: &[lofty::tag::Tag],
+) -> Option<String> {
     primary
         .into_iter()
         .chain(tags.iter())
-        .find_map(embedded_lyrics_text)
+        .find_map(embedded_lyrics_from_tag)
 }
 
 pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
@@ -274,7 +380,7 @@ pub fn extract_embedded_lyrics(audio_path: &Path) -> Option<LyricSource> {
     }
 
     Some(LyricSource {
-        content: lyrics_content.to_string(),
+        content: lyrics_content,
         translation: None,
         source: "embedded".to_string(),
         origin: Some("embedded".to_string()),
@@ -659,13 +765,19 @@ mod tests {
             ItemKey::UnsyncLyrics,
             ItemValue::Text("[00:01.00]plain".to_string()),
         ));
-        assert_eq!(embedded_lyrics_text(&tag), Some("[00:01.00]plain"));
+        assert_eq!(
+            embedded_lyrics_text(&tag).as_deref(),
+            Some("[00:01.00]plain")
+        );
 
         tag.push(TagItem::new(
             ItemKey::Lyrics,
             ItemValue::Text("[00:02.00]timed".to_string()),
         ));
-        assert_eq!(embedded_lyrics_text(&tag), Some("[00:02.00]timed"));
+        assert_eq!(
+            embedded_lyrics_text(&tag).as_deref(),
+            Some("[00:02.00]timed")
+        );
     }
 
     #[test]
@@ -725,12 +837,12 @@ mod tests {
         ));
         let tags = [primary, secondary];
         assert_eq!(
-            embedded_lyrics_from_tags(Some(&tags[0]), &tags),
+            embedded_lyrics_from_tags(Some(&tags[0]), &tags).as_deref(),
             Some("[00:01.00]secondary tag lyrics")
         );
         // 主标签自身没有可读标签时，仍应从非主标签里找到歌词
         assert_eq!(
-            embedded_lyrics_from_tags(None, &tags),
+            embedded_lyrics_from_tags(None, &tags).as_deref(),
             Some("[00:01.00]secondary tag lyrics")
         );
     }
@@ -751,6 +863,101 @@ mod tests {
 
         // lofty 0.26 将 USLT 转成 ItemKey::UnsyncLyrics，不能再只查 Lyrics。
         let tag: Tag = id3.into();
-        assert_eq!(embedded_lyrics_text(&tag), Some("[00:01.00]hello"));
+        assert_eq!(
+            embedded_lyrics_text(&tag).as_deref(),
+            Some("[00:01.00]hello")
+        );
+    }
+
+    #[test]
+    fn test_txxx_lyrics_frame_extracts_as_embedded_lyrics() {
+        use lofty::id3::v2::{ExtendedTextFrame, Frame, Id3v2Tag};
+        use lofty::tag::Tag;
+        use lofty::TextEncoding;
+
+        let mut id3 = Id3v2Tag::new();
+        id3.insert(Frame::UserText(ExtendedTextFrame::new(
+            TextEncoding::UTF8,
+            "LYRICS",
+            "[00:01.00]TXXX 歌词",
+        )));
+
+        // 模拟从文件读取后 lofty 生成的通用 Tag：TXXX 保留在 companion tag 中
+        let tag: Tag = id3.into();
+        assert!(tag.has_format_specific_items());
+        assert_eq!(
+            embedded_lyrics_from_tag(&tag).as_deref(),
+            Some("[00:01.00]TXXX 歌词")
+        );
+    }
+
+    #[test]
+    fn test_sylt_lyrics_frame_extracts_as_lrc_embedded_lyrics() {
+        use lofty::config::WriteOptions;
+        use lofty::id3::v2::{
+            BinaryFrame, Frame, FrameId, Id3v2Tag, SyncTextContentType, SynchronizedTextFrame,
+            TimestampFormat,
+        };
+        use lofty::tag::Tag;
+        use lofty::TextEncoding;
+        use std::borrow::Cow;
+
+        let sylt = SynchronizedTextFrame::new(
+            TextEncoding::UTF8,
+            *b"eng",
+            TimestampFormat::MS,
+            SyncTextContentType::Lyrics,
+            None,
+            vec![
+                (1_500, "第一行\n折行".to_string()),
+                (62_045, "第二行".to_string()),
+            ],
+        );
+        let data = sylt.as_bytes(WriteOptions::default()).unwrap();
+        let mut id3 = Id3v2Tag::new();
+        id3.insert(Frame::Binary(BinaryFrame::new(
+            FrameId::Valid(Cow::Borrowed("SYLT")),
+            data,
+        )));
+
+        let tag: Tag = id3.into();
+        assert_eq!(
+            embedded_lyrics_from_tag(&tag).as_deref(),
+            Some("[00:01.500]第一行 折行\n[01:02.045]第二行")
+        );
+    }
+
+    #[test]
+    fn test_sylt_non_lyrics_or_non_ms_frame_is_skipped() {
+        use lofty::config::WriteOptions;
+        use lofty::id3::v2::{
+            BinaryFrame, Frame, FrameId, Id3v2Tag, SyncTextContentType, SynchronizedTextFrame,
+            TimestampFormat,
+        };
+        use lofty::tag::Tag;
+        use lofty::TextEncoding;
+        use std::borrow::Cow;
+
+        for (timestamp_format, content_type) in [
+            (TimestampFormat::MPEG, SyncTextContentType::Lyrics),
+            (TimestampFormat::MS, SyncTextContentType::Chord),
+        ] {
+            let sylt = SynchronizedTextFrame::new(
+                TextEncoding::UTF8,
+                *b"eng",
+                timestamp_format,
+                content_type,
+                None,
+                vec![(1_000, "不应提取".to_string())],
+            );
+            let data = sylt.as_bytes(WriteOptions::default()).unwrap();
+            let mut id3 = Id3v2Tag::new();
+            id3.insert(Frame::Binary(BinaryFrame::new(
+                FrameId::Valid(Cow::Borrowed("SYLT")),
+                data,
+            )));
+            let tag: Tag = id3.into();
+            assert_eq!(embedded_lyrics_from_tag(&tag), None);
+        }
     }
 }
