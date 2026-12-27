@@ -134,6 +134,7 @@ describe('usePlaylistsContextMenu', () => {
       await result.current.handleContextPlayAll(PLAYLISTS[0])
     })
     expect(playSong).toHaveBeenCalledWith(S1, [S1], 'playlist', 'p1')
+    expect(toast).toHaveBeenCalledWith('正在播放歌单《通勤》（顺序播放，共 1 首）')
   })
 
   it('添加到队列：把可见曲目追加进播放队列并提示数量', async () => {

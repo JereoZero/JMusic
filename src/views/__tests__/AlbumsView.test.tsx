@@ -8,6 +8,19 @@ import { useArtistCoverDialogStore } from '../../stores/artistCoverDialogStore'
 import { albumKeyOfSong } from '../../utils/albums'
 import { artistKeyOfName } from '../../utils/artists'
 import type { Song } from '../../types'
+import { toast } from 'sonner'
+
+const sonnerMock = vi.hoisted(() => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+}))
+
+vi.mock('sonner', () => ({ toast: sonnerMock.toast }))
 
 // 封面走 Tauri IPC，与专辑聚合/导航逻辑无关：桩掉避免异步噪音
 // 通过可变桩控制返回值，用来验证歌手头像优先、缺图回退专辑封面的显示优先级
@@ -292,6 +305,7 @@ describe('AlbumsView', () => {
       'album',
       albumKeyOfSong(SONGS[0])
     )
+    expect(toast).toHaveBeenCalledWith('正在播放专辑《叶惠美》（顺序播放，共 2 首）')
 
     // Esc 返回专辑网格
     fireEvent.keyDown(window, { key: 'Escape' })
@@ -546,6 +560,7 @@ describe('AlbumsView · 歌手选项', () => {
       'artist',
       artistKeyOfName('周杰伦')
     )
+    expect(toast).toHaveBeenCalledWith('正在播放周杰伦的曲子（顺序播放，共 2 首）')
     randomSpy.mockRestore()
   })
 

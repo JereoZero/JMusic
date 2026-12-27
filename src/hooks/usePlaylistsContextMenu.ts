@@ -4,12 +4,13 @@ import api from '../api'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { usePlayerStore } from '../stores/playerStore'
-import { usePlayQueueStore } from '../stores/playQueueStore'
+import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { confirmDialog } from '../stores/dialogStore'
 import type { PlaylistContextMenuState } from '../components/PlaylistContextMenu'
 import { handleError } from '../utils/errorHandler'
 import type { PlaylistSummary } from '../types'
+import { notifyPlaylistPlayAll } from '../utils/playbackFeedback'
 
 interface UsePlaylistsContextMenuOptions {
   /** 完整歌单列表：计算右键目标在列表中的位置，决定前移 / 后移是否可用 */
@@ -119,6 +120,11 @@ export function usePlaylistsContextMenu({
           return
         }
         await playSong(visibleSongs[0], visibleSongs, 'playlist', playlist.id)
+        notifyPlaylistPlayAll(
+          playlist.name,
+          visibleSongs.length,
+          usePlayerSettingsStore.getState().settings.playMode
+        )
       } catch (error) {
         handleError(error, '播放歌单')
       }

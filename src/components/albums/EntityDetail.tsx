@@ -10,6 +10,7 @@ import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
 import { cn } from '../../utils/cn'
 import { pickPlayAllStartSong } from '../../utils/playAll'
+import { notifyEntityPlayAll } from '../../utils/playbackFeedback'
 import { searchByQuery } from '../../utils/searchService'
 import { artistKeyOfName, parseArtists } from '../../utils/artists'
 import SongList from '../SongList'
@@ -154,8 +155,10 @@ function EntityDetail({
 
   const handlePlayAll = useCallback(() => {
     const startSong = pickPlayAllStartSong(sortedItems, playMode, currentSongPath)
-    if (startSong) void playSong(startSong, sortedItems, source, sourceKey)
-  }, [playSong, sortedItems, playMode, currentSongPath, source, sourceKey])
+    if (!startSong) return
+    void playSong(startSong, sortedItems, source, sourceKey)
+    notifyEntityPlayAll(source, title, sortedItems.length, playMode)
+  }, [playSong, sortedItems, playMode, currentSongPath, source, sourceKey, title])
 
   const coverShapeClass = round ? 'rounded-full' : 'rounded-[24px]'
 

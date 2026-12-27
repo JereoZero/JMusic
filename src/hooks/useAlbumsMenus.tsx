@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 import type { AnchorRect } from '../utils/anchor'
 import { usePlayerStore } from '../stores/playerStore'
-import { usePlayQueueStore } from '../stores/playQueueStore'
+import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
+import { notifyEntityPlayAll } from '../utils/playbackFeedback'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
@@ -49,9 +50,15 @@ export function useAlbumsMenus() {
   }, [])
 
   const handlePlayEntitySongs = useCallback(
-    (songs: Song[], source: 'album' | 'artist', sourceKey: string) => {
+    (songs: Song[], source: 'album' | 'artist', sourceKey: string, name: string) => {
       if (songs.length === 0) return
       void playSong(songs[0], songs, source, sourceKey)
+      notifyEntityPlayAll(
+        source,
+        name,
+        songs.length,
+        usePlayerSettingsStore.getState().settings.playMode
+      )
     },
     [playSong]
   )
@@ -85,7 +92,7 @@ export function useAlbumsMenus() {
     <ArtistContextMenu
       menu={artistMenu}
       onClose={closeArtistMenu}
-      onPlayAll={(artist) => handlePlayEntitySongs(artist.songs, 'artist', artist.key)}
+      onPlayAll={(artist) => handlePlayEntitySongs(artist.songs, 'artist', artist.key, artist.name)}
       onAddToQueue={(artist) => handleAddSongsToQueue(artist.songs)}
       onAddToPlaylist={(artist, anchor) => handleAddSongsToPlaylist(artist.songs, anchor)}
       onChooseCover={handleChooseArtistCover}
@@ -96,7 +103,7 @@ export function useAlbumsMenus() {
     <AlbumContextMenu
       menu={albumMenu}
       onClose={closeAlbumMenu}
-      onPlayAll={(album) => handlePlayEntitySongs(album.songs, 'album', album.key)}
+      onPlayAll={(album) => handlePlayEntitySongs(album.songs, 'album', album.key, album.name)}
       onAddToQueue={(album) => handleAddSongsToQueue(album.songs)}
       onAddToPlaylist={(album, anchor) => handleAddSongsToPlaylist(album.songs, anchor)}
       onHide={(album) => handleHideSongs(album.songs)}

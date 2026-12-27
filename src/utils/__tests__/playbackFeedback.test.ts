@@ -3,7 +3,14 @@ import { createSonnerMock } from '../../test/tauriMocks'
 import { toast } from 'sonner'
 import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
-import { playNextWithFeedback, playPrevWithFeedback } from '../playbackFeedback'
+import {
+  PLAY_MODE_LABELS,
+  notifyCollectionPlayAll,
+  notifyEntityPlayAll,
+  notifyPlaylistPlayAll,
+  playNextWithFeedback,
+  playPrevWithFeedback,
+} from '../playbackFeedback'
 import type { Song } from '../../types'
 
 vi.mock('sonner', () => createSonnerMock())
@@ -97,5 +104,33 @@ describe('playbackFeedback · 上一首 / 下一首提示', () => {
     await playNextWithFeedback()
 
     expect(toast).toHaveBeenCalledWith('没有下一首')
+  })
+
+  it('四档播放模式提示名称完整，覆盖顺序/单曲循环/随机/随机热播', () => {
+    expect(PLAY_MODE_LABELS).toEqual({
+      list: '顺序播放',
+      loop: '单曲循环',
+      shuffle: '随机播放',
+      hot: '随机热播',
+    })
+  })
+
+  it('专辑 / 歌手播放全部提示包含名称、模式与歌曲数量', () => {
+    notifyEntityPlayAll('album', '黑马', 10, 'shuffle')
+    expect(toast).toHaveBeenLastCalledWith('正在播放专辑《黑马》（随机播放，共 10 首）')
+
+    notifyEntityPlayAll('artist', '周杰伦', 12, 'hot')
+    expect(toast).toHaveBeenLastCalledWith('正在播放周杰伦的曲子（随机热播，共 12 首）')
+  })
+
+  it('歌单 / 我喜欢 / 本地音乐播放全部也走统一提示格式', () => {
+    notifyPlaylistPlayAll('通勤', 3, 'list')
+    expect(toast).toHaveBeenLastCalledWith('正在播放歌单《通勤》（顺序播放，共 3 首）')
+
+    notifyCollectionPlayAll('liked', 2, 'loop')
+    expect(toast).toHaveBeenLastCalledWith('正在播放我喜欢的音乐（单曲循环，共 2 首）')
+
+    notifyCollectionPlayAll('local', 8, 'shuffle')
+    expect(toast).toHaveBeenLastCalledWith('正在播放本地音乐（随机播放，共 8 首）')
   })
 })

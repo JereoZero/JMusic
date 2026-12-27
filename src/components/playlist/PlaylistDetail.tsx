@@ -21,6 +21,7 @@ import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { usePinyinEngine } from '../../hooks/usePinyinEngine'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
 import { pickPlayAllStartSong } from '../../utils/playAll'
+import { notifyPlaylistPlayAll } from '../../utils/playbackFeedback'
 import { formatDuration } from '../../utils/format'
 import { anchorFromElement } from '../../utils/anchor'
 import { handleError } from '../../utils/errorHandler'
@@ -178,8 +179,10 @@ function PlaylistDetail({
 
   const handlePlayAll = useCallback(() => {
     const startSong = pickPlayAllStartSong(sortedItems, playMode, currentSongPath)
-    if (startSong) void playSong(startSong, sortedItems, 'playlist', playlist.id)
-  }, [playSong, sortedItems, playMode, currentSongPath, playlist.id])
+    if (!startSong) return
+    void playSong(startSong, sortedItems, 'playlist', playlist.id)
+    notifyPlaylistPlayAll(playlist.name, sortedItems.length, playMode)
+  }, [playSong, sortedItems, playMode, currentSongPath, playlist.id, playlist.name])
 
   const restoreRemovedSongs = useCallback(
     async (removedPaths: string[], orderedPaths: string[]) => {

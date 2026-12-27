@@ -13,6 +13,7 @@ import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
 import { searchSongs } from '../utils/searchService'
 import { pickPlayAllStartSong } from '../utils/playAll'
+import { notifyCollectionPlayAll } from '../utils/playbackFeedback'
 import type { Song } from '../types'
 
 export default function LikedView() {
@@ -81,7 +82,9 @@ export default function LikedView() {
 
   const handlePlayAll = useCallback(() => {
     const startSong = pickPlayAllStartSong(filteredAndSortedSongs, playMode, currentSongPath)
-    if (startSong) playSong(startSong, filteredAndSortedSongs, 'liked')
+    if (!startSong) return
+    playSong(startSong, filteredAndSortedSongs, 'liked')
+    notifyCollectionPlayAll('liked', filteredAndSortedSongs.length, playMode)
   }, [playSong, filteredAndSortedSongs, playMode, currentSongPath])
 
   // 「我喜欢」刷新：只刷新喜欢列表里这些歌曲的标签 / 封面 / 歌词，不重扫整个曲库

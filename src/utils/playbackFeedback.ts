@@ -1,12 +1,50 @@
 import { toast } from 'sonner'
 import { usePlayerStore } from '../stores/playerStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
-import type { Song } from '../types'
+import type { PlayMode, Song } from '../types'
+
+/** 四档播放模式的统一中文名称（提示文案使用，确保不出现缩写或不完整叫法） */
+export const PLAY_MODE_LABELS: Record<PlayMode, string> = {
+  list: '顺序播放',
+  loop: '单曲循环',
+  shuffle: '随机播放',
+  hot: '随机热播',
+}
 
 /** 单曲反馈文案统一格式：「歌名 - 歌手」，没有歌手时只显示歌名 */
 export function formatTrackLabel(song: Song): string {
   const artist = song.artist?.trim()
   return artist ? `${song.title} - ${artist}` : song.title
+}
+
+/** 专辑 / 歌手「播放全部」的统一右下角提示 */
+export function notifyEntityPlayAll(
+  source: 'album' | 'artist',
+  name: string,
+  count: number,
+  playMode: PlayMode
+): void {
+  const modeLabel = PLAY_MODE_LABELS[playMode]
+  if (source === 'album') {
+    toast(`正在播放专辑《${name}》（${modeLabel}，共 ${count} 首）`)
+    return
+  }
+  toast(`正在播放${name}的曲子（${modeLabel}，共 ${count} 首）`)
+}
+
+/** 歌单「播放全部」的统一右下角提示 */
+export function notifyPlaylistPlayAll(name: string, count: number, playMode: PlayMode): void {
+  toast(`正在播放歌单《${name}》（${PLAY_MODE_LABELS[playMode]}，共 ${count} 首）`)
+}
+
+/** 我喜欢 / 本地音乐等集合「播放全部」的统一右下角提示 */
+export function notifyCollectionPlayAll(
+  kind: 'liked' | 'local',
+  count: number,
+  playMode: PlayMode
+): void {
+  const name = kind === 'liked' ? '我喜欢的音乐' : '本地音乐'
+  toast(`正在播放${name}（${PLAY_MODE_LABELS[playMode]}，共 ${count} 首）`)
 }
 
 async function runTrackStepWithFeedback(direction: 'prev' | 'next'): Promise<void> {
