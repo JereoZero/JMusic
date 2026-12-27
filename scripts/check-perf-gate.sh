@@ -135,10 +135,11 @@ fi
 if [ -z "$CUR_SCAN" ]; then
   echo "==> [2/2] scan-bench.sh quick（扫描 / 刷新 / 导入）"
   SCAN_TAG="${TAG}-scan"
+  # 1.7.9 扫描基线使用旧的纯 WAV/无封面夹具，门禁固定 legacy wav profile 保证同口径对比
   if [ -n "$NOTE" ]; then
-    bash "$PERF_DIR/bin/scan-bench.sh" quick --tag "$SCAN_TAG" --repo "$REPO_DIR" --note "$NOTE"
+    bash "$PERF_DIR/bin/scan-bench.sh" quick --tag "$SCAN_TAG" --repo "$REPO_DIR" --note "$NOTE" --fixture wav
   else
-    bash "$PERF_DIR/bin/scan-bench.sh" quick --tag "$SCAN_TAG" --repo "$REPO_DIR"
+    bash "$PERF_DIR/bin/scan-bench.sh" quick --tag "$SCAN_TAG" --repo "$REPO_DIR" --fixture wav
   fi
   CUR_SCAN="$PERF_DIR/results/$SCAN_TAG/report.json"
 else

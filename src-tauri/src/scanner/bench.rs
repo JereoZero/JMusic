@@ -8,6 +8,7 @@
 use super::{refresh_song_metadata, scan_and_persist, CleanupScope, ScanEmitter, ScanSummary};
 use crate::database::Database;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -111,8 +112,37 @@ async fn scan_bench_quick_or_full() {
         json!({ "ms": elapsed_ms(start.elapsed()), "summary": summary_json(warm) }),
     );
 
-    // 3. 刷新：对前 N 首强制重新提取元数据（不做 mtime 跳过）
+    // 记录冷扫描后实际入库的格式分布与封面数，避免夹具变化后报告只有耗时/总数，
+    // 无法确认多格式与内嵌封面路径是否真的被覆盖。
     let songs = db.get_songs().await.expect("read songs");
+    let mut format_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for song in &songs {
+        let extension = Path::new(&song.path)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_else(|| "unknown".to_string());
+        *format_counts.entry(extension).or_default() += 1;
+    }
+    let song_paths: Vec<String> = songs.iter().map(|song| song.path.clone()).collect();
+    let mut cover_count = 0usize;
+    for chunk in song_paths.chunks(100) {
+        let covers = db
+            .get_song_covers_batch(chunk)
+            .await
+            .expect("read song covers");
+        cover_count += covers.values().filter(|cover| cover.is_some()).count();
+    }
+    report.insert(
+        "scannedLibrary".into(),
+        json!({
+            "songs": songs.len(),
+            "covers": cover_count,
+            "formats": format_counts,
+        }),
+    );
+
+    // 3. 刷新：对前 N 首强制重新提取元数据（不做 mtime 跳过）
     let refresh_count = refresh_limit.min(songs.len());
     let refresh_paths: Vec<String> = songs
         .iter()
