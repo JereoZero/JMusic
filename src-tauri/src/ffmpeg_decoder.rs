@@ -187,9 +187,11 @@ fn find_cover_stream_index(streams: &[serde_json::Value]) -> Option<usize> {
             != 0
     };
 
-    if let Some((position, stream)) = streams.iter().enumerate().find(|(_, stream)| {
-        is_video(stream) && is_attached_pic(stream)
-    }) {
+    if let Some((position, stream)) = streams
+        .iter()
+        .enumerate()
+        .find(|(_, stream)| is_video(stream) && is_attached_pic(stream))
+    {
         return Some(stream_index(position, stream));
     }
 
@@ -534,6 +536,16 @@ impl FfmpegDecoder {
         }
     }
 
+    fn pad_silence_to_declared_end(&mut self) -> Result<Vec<Frame>, FfmpegDecoderError> {
+        let remaining = self.num_frames.saturating_sub(self.current_frame);
+        if remaining == 0 {
+            return Err(FfmpegDecoderError::EndOfStream);
+        }
+        let count = remaining.min(FRAMES_PER_CHUNK);
+        self.current_frame += count;
+        Ok(vec![Frame::new(0.0, 0.0); count])
+    }
+
     fn decode_chunk(&mut self) -> Result<Vec<Frame>, FfmpegDecoderError> {
         let mut buffer = [0u8; CHUNK_BYTES];
         let mut filled = 0usize;
@@ -541,7 +553,7 @@ impl FfmpegDecoder {
 
         {
             let Some(stdout) = self.stdout.as_mut() else {
-                return Err(FfmpegDecoderError::EndOfStream);
+                return self.pad_silence_to_declared_end();
             };
             while filled < CHUNK_BYTES {
                 match stdout.read(&mut buffer[filled..]) {
@@ -564,7 +576,7 @@ impl FfmpegDecoder {
         let complete_frames = filled / BYTES_PER_FRAME;
         if complete_frames == 0 {
             self.stop_process();
-            return Err(FfmpegDecoderError::EndOfStream);
+            return self.pad_silence_to_declared_end();
         }
 
         let mut frames = Vec::with_capacity(complete_frames);
@@ -760,6 +772,42 @@ mod tests {
     #[test]
     fn decoder_spawns_reads_pcm_and_seeks() {
         assert_fixture_decodes_and_seeks("wma.wma", 22_050);
+    }
+
+    #[test]
+    fn decoder_pads_wma_eof_to_declared_frame_count_without_error() {
+        let Some(ffmpeg) = require_ffmpeg() else {
+            return;
+        };
+        let path = fixture_path("wma.wma");
+        let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg).expect("open wma");
+        let declared = decoder.num_frames();
+        let mut decoded = 0usize;
+        let mut last_chunk = Vec::new();
+        while decoded < declared {
+            let chunk = decoder
+                .decode()
+                .unwrap_or_else(|error| panic!("decode before declared end: {error}"));
+            assert!(!chunk.is_empty(), "decoder returned an empty chunk early");
+            decoded += chunk.len();
+            last_chunk = chunk;
+        }
+        assert_eq!(
+            decoded, declared,
+            "decoded frames should reach declared total"
+        );
+        // 该夹具封装声明 0.199s（4388 帧），FFmpeg 实际只输出 4096 帧；尾部应以静音补齐，
+        // 不能像旧实现那样在 4096 帧后返回 EOF 错误，让 Kira 把播放判为错误收尾。
+        assert!(
+            last_chunk
+                .iter()
+                .all(|frame| frame.left == 0.0 && frame.right == 0.0),
+            "tail padding should be silence"
+        );
+        assert!(matches!(
+            decoder.decode(),
+            Err(FfmpegDecoderError::EndOfStream)
+        ));
     }
 
     #[test]
