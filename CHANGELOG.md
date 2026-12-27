@@ -1,5 +1,48 @@
 # Changelog
 
+## v1.12.3 (2026-12-27)
+
+> 1.12.3 小版本：合入 9 号验收通过的 19 笔已完成提交（1 号界面底层 3 笔、2 号主题与低性能 3 笔、4 号播放与 Mini 2 笔、7 号曲库 / Pro 5 笔、6 号播放线 6 笔），未纳入 9 号判定「部分通过」的 `hover-feedback-sweep` 与验收表外的测试版标识提交。6 号与 7 号都包含 FFmpeg EOF 补齐：合并时采用 7 号抽出的 `pad_silence_to_declared_end` helper，并补回 6 号的 `current_frame > 0` 保护，避免起始即失败的文件被整首静音当成成功播放。同步 README、设置页宏观版本介绍、CHANGELOG 与英文版本历史（补齐此前缺失的 v1.12.2 英文条目）；本版本不构建安装包、未 push。
+
+### 🎨 启动与主题
+
+- 启动即进入 Mini 时挂载独立主色同步并加载初始封面取色，不再等切歌后才恢复主色（`a5a1455`）
+- 低性能模式不再给 `.m3-state:hover::before` 与 `.pb-btn:hover::before` 叠加模糊，避免晚于主题样式覆盖 Windows `backdrop-filter: none` 降载（`7b874fd`）
+- 切歌待取色期间通过 `coverStore` 共享上一首已解析配色，新挂载组件也能拿到上一首封面色；清空歌曲后复位（`39e996b`）
+
+### 🎵 播放与无缝播放
+
+- 系统媒体封面按需发送：同一首歌同一封面只在首次 / 变更时发送，同步失败限流日志并允许下次补发；`playback_error` 不再由事件与发起命令重复 toast（`9617f1e`）
+- `track_finished` 携带曲目 path 并忽略过期完成事件；切歌 / 加载中跳过自动下一首；后端未加载时忽略 seek，修正界面进度与重播位置不一致（`ec30e0c`）
+- 预解码准备失败与暂停均清空 prepared / scheduled 并推进 epoch，避免过期下一首被调度（C-23，`e6472bd`）
+- 单页 Ogg Opus 改用 Symphonia gapless 探测取末页 granule，修正 `delay == pre_skip` 时多算 120 帧的问题；新增 `single_page_5ms.opus` 回归夹具（`e6472bd`）
+- 无缝播放调度失败恢复：无输出 manager 时保留 prepared 供重试，`mgr.play` 失败广播 `gapless_schedule_failed` 供前端重置预解码 key；切设备失败与 manager 缺失统一回滚 Stopped / 位置 / 时长并结算当前会话（C-18，`99eac74`）
+- 标准版 Opus 支持 3 声道及以上 channel mapping family 1 多流解码并下混为立体声，不再在起播时因 `UnsupportedChannelConfiguration` 失败；新增 5.1 Opus 夹具（`ecb4a68`）
+
+### 🎼 曲库、格式与 Pro
+
+- 扫描封面链路移除 base64 往返与整文件封面比对：封面写入复用已规范化字节，内容寻址文件名只按长度复用已有文件，减少扫描热路径读取与转码（S9-14，`1a7cf6a`）
+- Pro 版 WMA / TTA 在 lofty 不支持封面时通过 FFmpeg 提取内嵌封面，并补充带标签夹具测试（`5a7c81d`、`82683b9`）
+- Pro 版 FFmpeg 在 EOF 后按声明帧数用静音补齐尾部（每次最多一个 chunk），避免容器时长略大于实际输出帧数时被 Kira 判为解码故障；合并后保留 `current_frame == 0` 保护（`764358a`、`ea89704`）
+- 歌词来源路径断言规范化盘符分隔符（`1ec170c`）；扫描基准补充多格式内嵌封面统计，性能门禁仍以 wav profile 为准（`9ea85d5`）
+
+### 🤖 Agent 控制
+
+- 随应用分发的 `jlocal-cli` 缺失时跳过 Agent 控制服务启动并降低日志级别；开启 Agent 控制时返回明确错误提示（C-26，`5d2860e`）
+
+### 🧹 界面底层整理
+
+- Tailwind v4 关闭自动全项目扫描，改用显式 `@source` 仅扫描 `index.html` 与 `src` 生产源码，排除测试与文档（`8c2c65a`）
+- 新增 D1 视图组件旧 Tailwind 类名静态守卫，防止 `rounded-sm` / `blur-sm` / `backdrop-blur-sm` / `shadow-sm` / `drop-shadow-sm` / `outline-none` 回流（`183e4c8`）
+- 歌词沉浸视图、歌词面板与 Mini 播放器的 10 处旧 `bg-gradient-to-*` 别名迁移为 `bg-linear-to-*`，编译产物与观感不变（`8877149`）
+
+### ✅ 验证与版本
+
+- 前端：`npm run check`（typecheck / ESLint / Prettier + Vitest）通过，201 文件 / 1750 passed / 5 skipped
+- Rust：`cargo fmt --check`、`cargo clippy --all-targets --offline -- -D warnings`、`cargo test --bin jlocal --offline`（424 passed / 0 failed / 2 ignored）通过；`cargo test --offline --features pro-formats --bin jlocal`（438 passed / 0 failed / 2 ignored）通过，覆盖 `ffmpeg_decoder` EOF 补齐与 WMA / TTA 元数据封面用例
+- 合入整合修正：Prettier / rustfmt 格式修正；`cover_store::save_shared_cover_in_dir` 标注 `#[cfg(test)]`、`OpusDecoderMode` 增加 `clippy::large_enum_variant` 说明性 allow 以通过 `clippy -D warnings`
+- 版本 1.12.3（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.12.3`，未 push、未构建
+
 ## v1.12.2 (2026-12-27)
 
 > 1.12.2 小版本：合入 macOS 侧 19 笔已完成提交（播放列表拖拽提示、主题取色与清空队列回落、歌词配色隔离 / CSS 变量过渡、低性能玻璃降载、移除临时渲染诊断、macOS 原生玻璃覆盖层扩展、液态玻璃质感收敛、普通歌词页封面缩放微调、歌词偏移 / 翻译 / 内嵌歌词与超大歌词提示 8 笔、macOS 原生 Mini 首次悬停封面撕裂修复）与 Windows 侧 16 笔已完成提交（播放历史总时长、S5-04 IPC 归一、S5-21 加载中暂停意图、S5-22 播放故障保留当前歌曲、S5-18/S5-19/S5-20 播放器会话模块收口、2 笔 Windows 启动隔离、Pro WMA/TTA 元数据兜底与转换来源收口、M3U 非 UTF-8 解码、单曲刷新历史占位提升、Windows Mini 右键弹窗透明浮层修复、2 笔悬停缩放反馈）；补充 Mini 悬停提示统一改动与 1 笔非 Windows 构建兼容修正。本版本不构建安装包；收尾同步 README、设置页宏观版本介绍与 CHANGELOG 后推送 GitHub（仅源码与版本 tag）。

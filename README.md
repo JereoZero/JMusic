@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.12.2** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.12.3** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -321,6 +321,13 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.12.3 (2026-12-27)
+
+- Startup & theme: primary color and initial cover color now sync when launching straight into Mini; the previous cover palette is shared while a track change awaits its colors, avoiding flashes back to the default color; low-performance mode no longer stacks blur on hover.
+- Playback & gapless: fixed unintended auto-advance during track switches or loading, seek position mismatch before backend loading completes, and stale next-track scheduling after failed predecode; improved recovery from output-device switches and gapless scheduling failures.
+- Formats & library: the Standard edition now downmixes multichannel Opus to stereo; fixed single-page Ogg Opus duration calculation, Pro WMA / TTA end-of-stream padding and embedded cover extraction; faster library scanning and cover writes.
+- System media & stability: system media artwork now updates on demand and playback errors no longer show duplicate notifications; Agent Control skips startup and reports a clear message when the bundled CLI is unavailable.
 
 ### v1.12.2 (2026-12-27)
 

@@ -17,6 +17,16 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.12.3',
+    date: '2026-12-27',
+    changes: [
+      '启动与主题：启动即进入 Mini 时同步主色并加载初始封面取色；切歌待取色期间共享上一首封面色，避免背景闪回默认色；低性能模式下悬停不再叠加模糊',
+      '播放与无缝播放：修复切歌或加载期间误触发自动下一首、未加载时拖动进度条位置错乱，以及预解码失败后残留下一首调度的问题；完善输出设备切换与无缝播放调度失败的恢复',
+      '格式与曲库：标准版支持多声道 Opus 下混播放；修复单页 Ogg Opus 时长计算偏差与 Pro 版 WMA / TTA 尾帧补齐、内嵌封面读取；提升曲库扫描与封面写入效率',
+      '系统媒体与稳定性：系统媒体封面按需更新，播放错误不再重复提示；Agent 控制缺少内置 CLI 时跳过启动并给出明确提示',
+    ],
+  },
+  {
     version: 'v1.12.2',
     date: '2026-12-27',
     changes: [
@@ -1426,6 +1436,27 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.12.3',
+    date: '2026-12-27',
+    changes: [
+      'Startup & theme: primary color and initial cover color now sync when launching straight into Mini; the previous cover palette is shared while a track change awaits its colors, avoiding flashes back to the default color; low-performance mode no longer stacks blur on hover',
+      'Playback & gapless: fixed unintended auto-advance during track switches or loading, seek position mismatch before backend loading completes, and stale next-track scheduling after failed predecode; improved recovery from output-device switches and gapless scheduling failures',
+      'Formats & library: the Standard edition now downmixes multichannel Opus to stereo; fixed single-page Ogg Opus duration calculation, Pro WMA / TTA end-of-stream padding and embedded cover extraction; faster library scanning and cover writes',
+      'System media & stability: system media artwork now updates on demand and playback errors no longer show duplicate notifications; Agent Control skips startup and reports a clear message when the bundled CLI is unavailable',
+    ],
+  },
+  {
+    version: 'v1.12.2',
+    date: '2026-12-27',
+    changes: [
+      'Mini window: hover hint unified to "Double-click to return | Scroll wheel to seek"; the Windows context popup restored to a transparent rounded overlay; fixed cover misalignment and tearing on first hover in native macOS Mini',
+      'Playback & library: improved stability for slow files, rapid play/pause toggling and output failures; more accurate play-history durations; improved Pro format metadata/conversion compatibility, M3U Chinese path import and single-track refresh recovery',
+      'Lyrics: added 0.1-second fine offset controls, improved external translation LRC alignment and timestamp tolerance; broader embedded-lyrics scanning with clear notices for oversized lyric files',
+      'Theme & motion: refined lyric/background color transitions and macOS native/liquid glass rendering; unified hover-scale feedback for buttons, covers and settings controls',
+      'Windows stability: development/test builds now use a dedicated data directory and single-instance lock so they can run alongside the release build, with cleanup of stale legacy processes before release startup',
+    ],
+  },
   {
     version: 'v1.12.1',
     date: '2026-12-27',
