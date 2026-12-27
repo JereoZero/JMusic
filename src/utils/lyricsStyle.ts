@@ -9,21 +9,24 @@ import { readStorageString, writeStorageString } from './storage'
  * - 3 windows：Windows 适配版，纯平面排版（专辑色底 + 色块 + 超大当前行）
  * - 4 wild：狂野平面，参考样式 3 的平面海报但更夸张：超大当前句、更少更小的上下文行、超大播放按钮
  * - 6 apple-css：Apple 原生歌词 · DOM + CSS Mask 连续扫光（Pro）
+ * - 7 apple-token：Apple 原生歌词 · DOM 逐词 Token 点亮（Pro）
  *
  * 样式 4 与 6–10 仅 Pro 构建可用；标准版构建不引用对应组件、CSS 与字体。
  */
-export type ImmersiveLyricsStyle = 'classic' | 'windows' | 'flat-fx' | 'wild' | 'apple-css'
+export type ImmersiveLyricsStyle =
+  'classic' | 'windows' | 'flat-fx' | 'wild' | 'apple-css' | 'apple-token'
 
 /** 当前构建可用的官方样式编号；5 号保留不复用 */
-export type ImmersiveLyricsStyleNumber = 1 | 2 | 3 | 4 | 6
+export type ImmersiveLyricsStyleNumber = 1 | 2 | 3 | 4 | 6 | 7
 
-/** 官方编号唯一映射：1 classic / 2 flat-fx / 3 windows / 4 wild / 6 apple-css */
+/** 官方编号唯一映射：1 classic / 2 flat-fx / 3 windows / 4 wild / 6 apple-css / 7 apple-token */
 export const IMMERSIVE_STYLE_NUMBER: Record<ImmersiveLyricsStyle, ImmersiveLyricsStyleNumber> = {
   classic: 1,
   'flat-fx': 2,
   windows: 3,
   wild: 4,
   'apple-css': 6,
+  'apple-token': 7,
 }
 
 const IMMERSIVE_STYLE_BY_NUMBER: Record<ImmersiveLyricsStyleNumber, ImmersiveLyricsStyle> = {
@@ -32,6 +35,7 @@ const IMMERSIVE_STYLE_BY_NUMBER: Record<ImmersiveLyricsStyleNumber, ImmersiveLyr
   3: 'windows',
   4: 'wild',
   6: 'apple-css',
+  7: 'apple-token',
 }
 
 export function getImmersiveLyricsStyleNumber(
@@ -46,10 +50,10 @@ export function getImmersiveLyricsStyleByNumber(
   return IMMERSIVE_STYLE_BY_NUMBER[styleNumber]
 }
 
-/** 当前构建支持的全屏歌词样式编号上限（标准版 3，Pro 版 6；5 号跳过不可用） */
-export const MAX_IMMERSIVE_LYRICS_STYLE_NUMBER = IS_PRO_EDITION ? 6 : 3
+/** 当前构建支持的全屏歌词样式编号上限（标准版 3，Pro 版 7；5 号跳过不可用） */
+export const MAX_IMMERSIVE_LYRICS_STYLE_NUMBER = IS_PRO_EDITION ? 7 : 3
 /** 界面说明用的编号范围文案（与历史文案保持 en dash 格式） */
-export const IMMERSIVE_STYLE_RANGE_LABEL = IS_PRO_EDITION ? '1–4、6' : '1–3'
+export const IMMERSIVE_STYLE_RANGE_LABEL = IS_PRO_EDITION ? '1–4、6–7' : '1–3'
 
 const STANDARD_IMMERSIVE_STYLE_OPTIONS: Array<{
   value: ImmersiveLyricsStyle
@@ -69,6 +73,7 @@ export const IMMERSIVE_STYLE_OPTIONS: Array<{
       ...STANDARD_IMMERSIVE_STYLE_OPTIONS,
       { value: 'wild', label: '4' },
       { value: 'apple-css', label: '6' },
+      { value: 'apple-token', label: '7' },
     ]
   : STANDARD_IMMERSIVE_STYLE_OPTIONS
 
@@ -94,7 +99,7 @@ export function isImmersiveLyricsStyle(value: unknown): value is ImmersiveLyrics
     value === 'classic' ||
     value === 'windows' ||
     value === 'flat-fx' ||
-    (IS_PRO_EDITION && (value === 'wild' || value === 'apple-css'))
+    (IS_PRO_EDITION && (value === 'wild' || value === 'apple-css' || value === 'apple-token'))
   )
 }
 

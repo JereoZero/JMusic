@@ -1,6 +1,8 @@
 import '../../styles/lyrics/apple-css.css'
+import '../../styles/lyrics/apple-token.css'
 import type { LyricsAppleImmersiveProps } from '../lyricsAppleTypes'
 import AppleCssLyrics from './apple/AppleCssLyrics'
+import AppleTokenLyrics from './apple/AppleTokenLyrics'
 
 /**
  * Pro 版 Apple 原生歌词入口：样式 6–10 逐个落到不同渲染路线。
@@ -11,6 +13,8 @@ export function LyricsAppleImmersive(props: LyricsAppleImmersiveProps) {
   switch (props.styleNumber) {
     case 6:
       return <AppleCssLyrics {...props} />
+    case 7:
+      return <AppleTokenLyrics {...props} />
     default:
       return null
   }

@@ -15,8 +15,11 @@ import { loadLyricSource, resetLyricsCacheForTests } from '../../utils/lyricsCac
 import { resetParsedLyricsCacheForTests } from '../../utils/lyricsParser'
 import { IS_PRO_EDITION } from '../../config/edition'
 
-const { mockSong, mockTogglePlay } = vi.hoisted(() => ({
+const { mockSong, mockTogglePlay, mockLyricsState } = vi.hoisted(() => ({
   mockTogglePlay: vi.fn(),
+  mockLyricsState: {
+    content: '[00:00.00]这是第一句歌词\n[00:05.00]这是第二句歌词',
+  },
   mockSong: {
     id: '1',
     title: 'Test Song',
@@ -62,8 +65,7 @@ vi.mock('../../api', () => ({
     getLyrics: () =>
       Promise.resolve({
         type: 'embedded' as const,
-        content: `[00:00.00]这是第一句歌词
-[00:05.00]这是第二句歌词`,
+        content: mockLyricsState.content,
       }),
   },
 }))
@@ -81,6 +83,7 @@ function switchStyleViaContextMenu(label: string): void {
 
 describe('LyricsView', () => {
   beforeEach(() => {
+    mockLyricsState.content = '[00:00.00]这是第一句歌词\n[00:05.00]这是第二句歌词'
     resetLyricsCacheForTests()
     resetParsedLyricsCacheForTests()
     __resetAlbumSurfaceChannelForTests()
@@ -684,7 +687,7 @@ describe('LyricsView', () => {
       const styleButtons = Array.from(
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
-      const expectedStyleLabels = IS_PRO_EDITION ? ['1', '2', '3', '4', '6'] : ['1', '2', '3']
+      const expectedStyleLabels = IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7'] : ['1', '2', '3']
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(expectedStyleLabels)
       for (const btn of styleButtons) {
         expect(btn).toHaveClass('h-7', 'w-7', 'rounded-full')
@@ -1058,6 +1061,47 @@ describe('LyricsView', () => {
     }
   )
 
+  it.runIf(IS_PRO_EDITION)(
+    'Pro 版可按偏好进入样式 7（Apple DOM 逐词 Token），增强 LRC 按词拆分、普通行回退整行',
+    async () => {
+      mockLyricsState.content = `[00:00.00]<00:00.00>这<00:00.20>是<00:00.40>第一句歌词<00:01.00>
+[00:05.00]普通第二句`
+      localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-token')
+      try {
+        render(<LyricsView onClose={() => {}} />)
+        await screen.findByText('这是第一句歌词')
+        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="apple-token"]')).toBeInTheDocument()
+        })
+        const root = document.querySelector('[data-apple-lyrics="token"]') as HTMLElement
+        expect(root).not.toBeNull()
+        const rows = Array.from(root.querySelectorAll('.lyrics-apple-line'))
+        expect(rows).toHaveLength(2)
+        expect(rows[0]).toHaveClass('is-active')
+        const tokens = rows[0].querySelectorAll('[data-apple-token]')
+        expect(Array.from(tokens).map((token) => token.textContent)).toEqual([
+          '这',
+          '是',
+          '第一句歌词',
+        ])
+        expect(rows[1].querySelector('[data-apple-token]')).toBeNull()
+
+        fireEvent.click(rows[1])
+        await waitFor(() => {
+          expect(rows[1]).toHaveClass('is-active')
+          const fallbackTokens = rows[1].querySelectorAll('[data-apple-token]')
+          expect(fallbackTokens).toHaveLength(1)
+          expect(fallbackTokens[0].textContent).toBe('普通第二句')
+          expect(rows[0].querySelector('[data-apple-token]')).toBeNull()
+        })
+      } finally {
+        mockLyricsState.content = '[00:00.00]这是第一句歌词\n[00:05.00]这是第二句歌词'
+        localStorage.removeItem('jlocal:lyrics-immersive-style')
+      }
+    }
+  )
+
   it.runIf(!IS_PRO_EDITION)('标准版忽略 Pro 保存的样式6 偏好并回退默认样式', async () => {
     localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
     try {
@@ -1138,13 +1182,13 @@ describe('LyricsView', () => {
       expect(buttons[0].textContent).toContain('返回主界面')
       expect(buttons[0].getAttribute('role')).toBe('menuitem')
 
-      // 第二个选项：标题标注「开发中」，选项按当前构建显示 1-4、6 或 1-3
+      // 第二个选项：标题标注「开发中」，选项按当前构建显示 1-4、6-7 或 1-3
       expect(dialog.textContent).toContain('切换歌词样式（开发中）')
       const styleButtons = Array.from(
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(
-        IS_PRO_EDITION ? ['1', '2', '3', '4', '6'] : ['1', '2', '3']
+        IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7'] : ['1', '2', '3']
       )
       expect(styleButtons[0]).toHaveAttribute('aria-checked', 'true')
       expect(styleButtons[1]).toHaveAttribute('aria-checked', 'false')

@@ -984,8 +984,8 @@ pub fn parse_command(command: &str, args: &Value) -> Result<AgentCommand, AgentF
         }
         "lyrics_style" => {
             let parsed: LyricsStyleArgs = parse_args(args)?;
-            if !matches!(parsed.style, 1 | 2 | 3 | 4 | 6) {
-                return Err(invalid_arg("style 必须是 1、2、3、4 或 6"));
+            if !matches!(parsed.style, 1 | 2 | 3 | 4 | 6 | 7) {
+                return Err(invalid_arg("style 必须是 1、2、3、4、6 或 7"));
             }
             Ok(AgentCommand::LyricsStyle {
                 style: parsed.style,
@@ -1232,6 +1232,10 @@ mod tests {
         assert_eq!(
             parse_command("lyrics_style", &json!({"style": 6})).unwrap(),
             AgentCommand::LyricsStyle { style: 6 }
+        );
+        assert_eq!(
+            parse_command("lyrics_style", &json!({"style": 7})).unwrap(),
+            AgentCommand::LyricsStyle { style: 7 }
         );
     }
 

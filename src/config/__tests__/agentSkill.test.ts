@@ -51,7 +51,7 @@ describe('buildAgentSkillText', () => {
     expect(skill).not.toContain('普通模式作用于全屏歌词')
     expect(skill).toContain('打开 / 关闭「歌词界面」')
     expect(skill).toContain(
-      `打开「全屏歌词界面」并切到样式 ${IS_PRO_EDITION ? '1 / 2 / 3 / 4 / 6' : '1 / 2 / 3'}`
+      `打开「全屏歌词界面」并切到样式 ${IS_PRO_EDITION ? '1 / 2 / 3 / 4 / 6 / 7' : '1 / 2 / 3'}`
     )
   })
 

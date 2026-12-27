@@ -11,11 +11,11 @@ import { IMMERSIVE_STYLE_RANGE_LABEL } from '../utils/lyricsStyle'
 
 export const AGENT_SKILL_TITLE = 'JlocalMusic Agent 控制 Skill'
 
-const LYRICS_STYLE_SLASH_LIST = IS_PRO_EDITION ? '1 / 2 / 3 / 4 / 6' : '1 / 2 / 3'
-const LYRICS_STYLE_CLI_CHOICES = IS_PRO_EDITION ? '<1|2|3|4|6>' : '<1|2|3>'
+const LYRICS_STYLE_SLASH_LIST = IS_PRO_EDITION ? '1 / 2 / 3 / 4 / 6 / 7' : '1 / 2 / 3'
+const LYRICS_STYLE_CLI_CHOICES = IS_PRO_EDITION ? '<1|2|3|4|6|7>' : '<1|2|3>'
 const EDITION_LABEL = IS_PRO_EDITION ? 'Pro 版' : '普通版'
 const EDITION_CAPABILITY_SUMMARY = IS_PRO_EDITION
-  ? 'Pro 版额外提供全屏歌词样式 4、Apple 原生歌词样式 6、WMA / WV / TTA 扩展格式回退、Agent 页面、Mac 液态玻璃整屏主题与液态玻璃质感开关。'
+  ? 'Pro 版额外提供全屏歌词样式 4、Apple 原生歌词样式 6–7、WMA / WV / TTA 扩展格式回退、Agent 页面、Mac 液态玻璃整屏主题与液态玻璃质感开关。'
   : '普通版保留全屏歌词样式 1–3，不编译 FFmpeg 后端与 Pro 扩展格式，不提供 Agent 页面与液态玻璃相关入口。'
 const AGENT_AVAILABILITY_NOTE = IS_PRO_EDITION
   ? ''
