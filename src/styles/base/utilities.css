@@ -323,16 +323,18 @@
   animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
 }
 
-/* 底栏左下角封面：保持克制的 1.06 倍缩放，纯 scale 走合成层，避免 Windows 下宽高过渡引起
-   贴图逐帧重排与边缘抖动；进入 260ms、离开 560ms 的缓慢回落节奏由 .dock-hover-scale 统一提供。 */
-.pb-btn-cover.dock-hover-scale {
-  --dock-hover-scale: 1.06;
-  --dock-press-scale: 0.94;
-  will-change: scale;
+/* 封面外框的清晰悬停缩放（底栏封面 / 歌词底栏退出封面共用）：
+   尺寸由 useCrispHoverCover 逐帧写入 --crisp-cover-size（设备像素对齐），按钮按真实布局宽高重排重绘，
+   不再用 CSS scale 放大已栅格化的位图；外层固定尺寸容器保证相邻控件不位移。 */
+.crisp-cover-scale {
+  width: var(--crisp-cover-size, 100%);
+  height: var(--crisp-cover-size, 100%);
+  flex-shrink: 0;
   transition:
-    scale 560ms var(--md-ease-gravity),
     box-shadow 320ms var(--md-ease-gravity),
-    border-color 220ms ease;
+    border-color 220ms ease,
+    opacity 180ms ease,
+    filter 180ms ease;
 }
 
 @keyframes pb-ring-a {

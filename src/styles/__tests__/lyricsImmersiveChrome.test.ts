@@ -18,7 +18,7 @@ describe('沉浸歌词顶部控件避让', () => {
     expect(style4).not.toContain('.lyrics-classic-badge')
   })
 
-  it('Windows 沉浸歌词右上角退出控件回到窗口按钮下方，样式2歌词玻璃框整体下移到退出胶囊下方', async () => {
+  it('Windows 样式2退出胶囊收进歌词玻璃框右上角，玻璃框顶部上移到原退出胶囊所在的 56px', async () => {
     const base = await readCss('src/styles/base/base.css')
     const controls = base.slice(
       base.indexOf('html.platform-windows .lyrics-immersive-top-controls')
@@ -28,10 +28,10 @@ describe('沉浸歌词顶部控件避让', () => {
     expect(block).toContain('right: 36px;')
     expect(block).toContain('.lyrics-flat-top-controls')
     expect(base).toMatch(
-      /html\.platform-windows\s+\.lyrics-immersive-top-controls\.lyrics-fx-top-controls\s*\{[^}]*top:\s*56px;[^}]*right:\s*36px;/
+      /html\.platform-windows\s+\.lyrics-immersive-top-controls\.lyrics-fx-top-controls\s*\{[^}]*top:\s*72px;[^}]*right:\s*36px;/
     )
     expect(base).toMatch(
-      /html\.platform-windows\s+\[data-lyrics-style='flat-fx'\]\s+\.lyrics-fx-pane-slot\s*\{[^}]*padding-top:\s*92px;/
+      /html\.platform-windows\s+\[data-lyrics-style='flat-fx'\]\s+\.lyrics-fx-pane-slot\s*\{[^}]*padding-top:\s*44px;/
     )
     const component = await readCss('src/components/player/LyricsWindowsImmersive.tsx')
     expect(component).toContain("isFx && 'lyrics-fx-pane-slot'")

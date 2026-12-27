@@ -15,6 +15,7 @@ import { useSongMenuStore } from '../stores/songMenuStore'
 import { useUiStore } from '../stores/uiStore'
 import { useCurrentLyricLine } from '../hooks'
 import { usePressFlash } from '../hooks/usePressFlash'
+import { useCrispHoverCover } from '../hooks/useCrispHoverCover'
 import { anchorFromElement } from '../utils/anchor'
 import Tooltip from './Tooltip'
 import { cn } from '../utils/cn'
@@ -87,6 +88,9 @@ export default function PlayerBar({
 
   // 底栏按钮的点击脉冲环（比 .m3-state 的背景色变化更明确）
   const { flashClass, flashStyle, trigger } = usePressFlash()
+  // 封面外框用布局尺寸做清晰缩放，避免 Windows 下 scale 放大位图时模糊
+  const { ref: coverScaleRef, handlers: coverScaleHandlers } =
+    useCrispHoverCover<HTMLButtonElement>({ hoverScale: 1.06, pressScale: 0.94 })
 
   // H1 修复：稳定引用，避免破坏 QueuePanel memo
   const handleCloseQueue = useCallback(() => setQueuePanelOpen(false), [setQueuePanelOpen])
@@ -120,15 +124,17 @@ export default function PlayerBar({
           <Tooltip label="打开歌词" align="left" className="flex-shrink-0">
             <span className="pb-cover-frame flex h-12 w-12 flex-shrink-0 items-center justify-center">
               <button
+                ref={coverScaleRef}
                 type="button"
                 data-no-drag
+                {...coverScaleHandlers}
                 onClick={() => {
                   trigger('cover')
                   onToggleLyrics?.()
                 }}
                 aria-label="打开歌词"
                 className={cn(
-                  'pb-btn pb-btn-cover dock-hover-scale group relative w-12 h-12 rounded-[12px] overflow-hidden flex-shrink-0 cursor-pointer',
+                  'pb-btn pb-btn-cover crisp-cover-scale group relative w-12 h-12 rounded-[12px] overflow-hidden cursor-pointer',
                   'bg-white/5 border border-white/10 hover:border-white/30',
                   'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/40',
                   flashClass('cover')

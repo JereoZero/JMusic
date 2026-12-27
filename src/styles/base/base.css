@@ -156,13 +156,14 @@ html.platform-windows .lyrics-flat-top-controls {
   right: 36px;
 }
 html.platform-windows .lyrics-immersive-top-controls.lyrics-fx-top-controls {
-  top: 56px;
+  /* 样式2：退出胶囊收进歌词玻璃框右上角内侧 16px（框顶 56px），与右上窗口三键保持 20px 纵向间隔 */
+  top: 72px;
   right: 36px;
 }
-/* 样式2（平面特效）的整块玻璃歌词框在 Windows 上从窗口按钮与退出胶囊下方开始，
-   避免整圈圆角边框和右上角控件叠在一起 */
+/* 样式2（平面特效）的整块玻璃歌词框在 Windows 上从窗口按钮下方 20px 开始（外框 pt-3 12px + slot 44px = 56px），
+   顶部对齐原退出胶囊位置；退出胶囊整体落在框内右上角，不再与窗口三键或框线打架 */
 html.platform-windows [data-lyrics-style='flat-fx'] .lyrics-fx-pane-slot {
-  padding-top: 92px;
+  padding-top: 44px;
 }
 /* 样式3：退出按钮与歌词面板的右上圆角保持 16px 呼吸，不再压在圆角弧线上 */
 .lyrics-immersive-top-controls.lyrics-fx-top-controls {

@@ -4,6 +4,7 @@ import Tooltip from '../../Tooltip'
 import ProgressBar from '../ProgressBar'
 import { cn } from '../../../utils/cn'
 import { getOnPrimary } from '../../../config/themes'
+import { useCrispHoverCover } from '../../../hooks/useCrispHoverCover'
 import LyricsCoverArt from './LyricsCoverArt'
 
 /** 沉浸底栏播放控制变体：对应四套歌词布局 */
@@ -55,8 +56,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
     exit: {
       sizeClass: 'h-9 w-9',
       radiusClass: 'rounded-[16px]',
-      extraClass:
-        'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] hover:border-white/70',
+      extraClass: 'hover:border-white/70',
       borderClass: 'border border-white/40',
       bgClass: '',
       imageClass: 'absolute inset-0 h-full w-full object-cover shadow-[0_6px_16px_rgba(0,0,0,0.4)]',
@@ -91,8 +91,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
     exit: {
       sizeClass: 'h-9 w-9',
       radiusClass: 'rounded-[16px]',
-      extraClass:
-        'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] hover:border-white/70',
+      extraClass: 'hover:border-white/70',
       borderClass: 'border border-white/40',
       bgClass: '',
       imageClass: 'absolute inset-0 h-full w-full object-cover shadow-[0_6px_16px_rgba(0,0,0,0.4)]',
@@ -127,8 +126,7 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
     exit: {
       sizeClass: 'h-12 w-12',
       radiusClass: 'rounded-[8px]',
-      extraClass:
-        'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] hover:opacity-90 active:opacity-70',
+      extraClass: 'hover:opacity-90 active:opacity-70',
       borderClass: 'border-0',
       bgClass: 'bg-white/[0.08]',
       imageClass: 'absolute inset-0 h-full w-full object-cover',
@@ -239,6 +237,10 @@ export default function LyricsDockControls({
   onContextMenu,
 }: LyricsDockControlsProps) {
   const cfg = VARIANT_CONFIG[variant]
+  const { ref: exitCoverRef, handlers: exitCoverHandlers } = useCrispHoverCover<HTMLButtonElement>({
+    hoverScale: 1.05,
+    pressScale: 0.95,
+  })
   const playColor = cfg.play.color ?? getOnPrimary(playBg)
   const playStyle: React.CSSProperties = {
     color: playColor,
@@ -254,42 +256,51 @@ export default function LyricsDockControls({
   return (
     <>
       <Tooltip label="返回普通歌词页" side="top">
-        <button
-          type="button"
-          data-no-drag
-          onClick={onExit}
-          aria-label="退出全屏歌词，返回普通歌词页"
-          onContextMenu={onContextMenu}
+        <span
           className={cn(
-            'group relative flex flex-shrink-0 items-center justify-center overflow-hidden p-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
-            cfg.exit.sizeClass,
-            cfg.exit.radiusClass,
-            cfg.exit.extraClass,
-            cfg.exit.borderClass,
-            cfg.exit.bgClass
+            'relative inline-flex flex-shrink-0 items-center justify-center',
+            cfg.exit.sizeClass
           )}
         >
-          {coverSrc ? (
-            <LyricsCoverArt
-              coverSrc={coverSrc}
-              title=""
-              imageClassName={cfg.exit.imageClass}
-              placeholderIconClassName={cfg.exit.iconClass}
-            />
-          ) : (
-            <span
-              aria-hidden="true"
-              className={cn(
-                'flex h-full w-full items-center justify-center',
-                cfg.exit.placeholderBgClass
-              )}
-            >
-              <svg className={cfg.exit.iconClass} fill="currentColor" viewBox="0 0 24 24">
-                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-              </svg>
-            </span>
-          )}
-        </button>
+          <button
+            ref={variant === 'wild' ? undefined : exitCoverRef}
+            type="button"
+            data-no-drag
+            {...(variant === 'wild' ? {} : exitCoverHandlers)}
+            onClick={onExit}
+            aria-label="退出全屏歌词，返回普通歌词页"
+            onContextMenu={onContextMenu}
+            className={cn(
+              'group relative flex items-center justify-center overflow-hidden p-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
+              variant !== 'wild' ? 'crisp-cover-scale' : 'h-full w-full',
+              cfg.exit.radiusClass,
+              cfg.exit.extraClass,
+              cfg.exit.borderClass,
+              cfg.exit.bgClass
+            )}
+          >
+            {coverSrc ? (
+              <LyricsCoverArt
+                coverSrc={coverSrc}
+                title=""
+                imageClassName={cfg.exit.imageClass}
+                placeholderIconClassName={cfg.exit.iconClass}
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'flex h-full w-full items-center justify-center',
+                  cfg.exit.placeholderBgClass
+                )}
+              >
+                <svg className={cfg.exit.iconClass} fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+                </svg>
+              </span>
+            )}
+          </button>
+        </span>
       </Tooltip>
 
       <div className="flex flex-shrink-0 items-center gap-1">
