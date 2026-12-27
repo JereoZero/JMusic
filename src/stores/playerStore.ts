@@ -1150,15 +1150,17 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     })
     eventUnlistenPromises.push(unsubFinished)
 
-    // 监听音频输出流故障，同步前端状态
-    const unsubError = listen('playback_error', () => {
-      log('音频输出流故障，重置播放状态')
+    // 监听音频输出流/设备类故障（S5-22）：保留当前歌曲、时长与队列位置，
+    // 仅停止播放并提示错误；backendLoaded 置 false，用户点击播放可重新加载重试。
+    // 切歌加载失败仍由 playSongInternal 的 catch 返回 false，由调用方回滚队列，
+    // 保持既有“保留上一首 + 回滚队列索引”语义。
+    const unsubError = listen<{ error?: string }>('playback_error', (event) => {
+      const message = event.payload?.error?.trim() || '音频输出流故障'
+      log('播放故障，停止播放并保留当前歌曲', message)
       backendLoaded = false
       resetGaplessPrepare()
-      // S9-17：异常结束的播放历史已由后端按未完成结算。
-      // 重置 currentSong 避免播放失败后 UI 残留失败歌曲，
-      // 防止用户点击播放重复触发同一首歌的失败循环
-      set({ isPlaying: false, currentTime: 0, currentSong: null, duration: 0 })
+      set({ isPlaying: false, currentTime: 0 })
+      toast.error(message)
       syncSystemMediaState()
     })
     eventUnlistenPromises.push(unsubError)

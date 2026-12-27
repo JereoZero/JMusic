@@ -53,6 +53,17 @@ const { mockApi } = vi.hoisted(() => ({
 
 vi.mock('../../api/modules', () => ({ ...mockApi }))
 
+const { toastMock } = vi.hoisted(() => ({
+  toastMock: Object.assign(vi.fn(), {
+    error: vi.fn(),
+    success: vi.fn(),
+    message: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
+  }),
+}))
+vi.mock('sonner', () => ({ toast: toastMock }))
+
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn().mockResolvedValue(vi.fn()),
 }))
@@ -882,6 +893,78 @@ describe('playerStore - 播放失败回滚与清空队列', () => {
     expect(usePlayQueueStore.getState().queue).toHaveLength(0)
     expect(usePlayerStore.getState().currentSong).toBeNull()
     expect(usePlayerStore.getState().isPlaying).toBe(false)
+  })
+})
+
+describe('playerStore - playback_error 保留当前歌曲与队列（S5-22）', () => {
+  let listeners: Map<string, (event: { payload: unknown }) => void>
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    listeners = new Map()
+    const { listen } = await import('@tauri-apps/api/event')
+    vi.mocked(listen).mockImplementation((event, cb) => {
+      listeners.set(event, cb as unknown as (e: { payload: unknown }) => void)
+      return Promise.resolve(() => {})
+    })
+    mockApi.playSong.mockResolvedValue(undefined)
+    mockApi.takePendingOpenFiles.mockResolvedValue([])
+    usePlayerStore.getState().destroy()
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'local',
+      queueSourceKey: null,
+      lastSongPath: null,
+    })
+    usePlayerStore.getState().initEventListeners()
+  })
+
+  afterEach(() => {
+    usePlayerStore.getState().destroy()
+  })
+
+  it('流/设备故障仅停止播放并提示错误，保留当前歌曲与队列位置，重试会重新加载当前曲', async () => {
+    const songs = makeQueue(3)
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    usePlayerStore.setState({ currentTime: 42, duration: 200 })
+    vi.clearAllMocks()
+    mockApi.playSong.mockResolvedValue(undefined)
+
+    listeners.get('playback_error')?.({
+      payload: { error: 'Audio output stream lost, cannot resume' },
+    })
+
+    const pState = usePlayerStore.getState()
+    const qState = usePlayQueueStore.getState()
+    expect(pState.currentSong?.id).toBe('1')
+    expect(pState.isPlaying).toBe(false)
+    expect(pState.currentTime).toBe(0)
+    expect(pState.duration).toBe(200)
+    expect(qState.queue).toHaveLength(3)
+    expect(qState.currentIndex).toBe(0)
+    expect(qState.queueSource).toBe('local')
+    expect(qState.lastSongPath).toBe('/music/1.mp3')
+    expect(toastMock.error).toHaveBeenCalledWith('Audio output stream lost, cannot resume')
+
+    // 故障后 backendLoaded=false：点击播放按当前歌曲重新加载，而不是静默 resume 失败
+    await usePlayerStore.getState().togglePlay()
+    expect(mockApi.playSong).toHaveBeenCalledWith('/music/1.mp3')
+    expect(usePlayerStore.getState().currentSong?.id).toBe('1')
+    expect(usePlayerStore.getState().isPlaying).toBe(true)
+    expect(usePlayQueueStore.getState().currentIndex).toBe(0)
+  })
+
+  it('没有错误详情时使用默认提示', async () => {
+    const songs = makeQueue(1)
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    vi.clearAllMocks()
+
+    listeners.get('playback_error')?.({ payload: {} })
+
+    expect(toastMock.error).toHaveBeenCalledWith('音频输出流故障')
+    expect(usePlayerStore.getState().currentSong?.id).toBe('1')
   })
 })
 
