@@ -1298,9 +1298,7 @@ impl AudioPlayer {
                         st.current_path = None;
                     }
                     self.progress_wake.notify_one();
-                    let _ = self
-                        .app_handle
-                        .emit("playback_error", serde_json::json!({ "error": message }));
+                    emit_playback_error(&self.app_handle, &message, client_operation_id);
                     Err(message)
                 }
             };
