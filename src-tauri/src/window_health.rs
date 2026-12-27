@@ -83,6 +83,89 @@ unsafe fn ensure_windows_mini_system_backdrop_disabled(hwnd_raw: *mut core::ffi:
     }
 }
 
+/// 为 Windows Mini 右键弹窗裁剪圆角窗口区域 + 整窗 Acrylic。
+///
+/// Acrylic 由 DWM 绘制在整个窗口矩形上，会填满 24px 透明投影边距与面板四角之外；
+/// `DwmEnableBlurBehindWindow` 的 hRgnBlur 在 Windows 11 上只负责透明而不提供模糊。
+/// 因此这里用 `SetWindowRgn` 把整个弹窗（含 Acrylic 背景）裁成与面板一致的圆角矩形，
+/// 边距保持透明并可点穿，Acrylic 只出现在圆角面板内。
+#[cfg(target_os = "windows")]
+unsafe fn set_windows_popup_glass_region(
+    hwnd_raw: *mut core::ffi::c_void,
+    scale: f64,
+    panel_width: f64,
+    panel_height: f64,
+    shadow_pad: f64,
+    radius: f64,
+) -> Result<(), String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn, HGDIOBJ};
+
+    let pad = (shadow_pad * scale).round().max(0.0) as i32;
+    let width = (panel_width * scale).round().max(1.0) as i32;
+    let height = (panel_height * scale).round().max(1.0) as i32;
+    // CreateRoundRectRgn 的椭圆宽高是圆角直径
+    let diameter = (radius * 2.0 * scale).round().max(0.0) as i32;
+    let hwnd = HWND(hwnd_raw);
+    unsafe {
+        let region = CreateRoundRectRgn(
+            pad,
+            pad,
+            pad + width + 1,
+            pad + height + 1,
+            diameter,
+            diameter,
+        );
+        if region.0.is_null() {
+            return Err("创建 Mini 弹窗圆角区域失败".to_string());
+        }
+        // SetWindowRgn 成功后区域归系统所有，失败时由调用方释放
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(HGDIOBJ(region.0));
+            return Err("设置 Mini 弹窗圆角区域失败".to_string());
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn set_mini_popup_glass_region(
+    window: tauri::WebviewWindow,
+    panel_width: f64,
+    panel_height: f64,
+    shadow_pad: f64,
+    radius: f64,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let scale = window.scale_factor().map_err(|e| e.to_string())?;
+        let hwnd = window
+            .hwnd()
+            .map_err(|e| format!("获取 Mini 弹窗句柄失败: {e}"))?;
+        unsafe {
+            set_windows_popup_glass_region(
+                hwnd.0,
+                scale,
+                panel_width,
+                panel_height,
+                shadow_pad,
+                radius,
+            )?;
+        }
+        // 设置窗口区域后重新应用 Acrylic，确认系统背景材质在圆角区域内继续绘制
+        let effects = tauri::window::EffectsBuilder::new()
+            .effect(tauri::window::Effect::Acrylic)
+            .build();
+        let _ = window.set_effects(effects);
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, panel_width, panel_height, shadow_pad, radius);
+        Ok(())
+    }
+}
+
 /// Windows mini 窗口表面切换：
 /// - 进入 mini：关闭系统无边框阴影（避免 Windows 额外画 1px 外框 + 系统圆角），
 ///   关闭系统背景材质并启用 DWM 空模糊区与 WebView2 透明背景，让专辑框 16px 圆角

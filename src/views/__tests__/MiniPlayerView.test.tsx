@@ -947,6 +947,35 @@ describe('MiniPlayerView', () => {
       expect(highlights).toHaveClass('opacity-0')
     })
 
+    it('鼠标靠近底部进度条时显示「滚轮调节进度条」小提示，离开后隐藏', () => {
+      render(<MiniPlayerView onExit={() => {}} />)
+      const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
+      vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(mockRect(0, 0, 320, 320))
+
+      expect(document.querySelector('[data-mini-progress-hint]')).toBeNull()
+
+      // 靠近控制条中部：不触发进度条提示
+      fireEvent.mouseMove(frame, { clientX: 160, clientY: 250 })
+      expect(document.querySelector('[data-mini-progress-hint]')).toBeNull()
+
+      // 进入底部 26px 进度条热区：出现提示
+      fireEvent.mouseMove(frame, { clientX: 160, clientY: 306 })
+      const hint = document.querySelector('[data-mini-progress-hint]') as HTMLElement
+      expect(hint).not.toBeNull()
+      expect(hint).toHaveTextContent('滚轮调节进度条')
+      expect(hint).toHaveClass('pointer-events-none')
+
+      // 指针移动离开进度条附近：提示隐藏
+      fireEvent.mouseMove(frame, { clientX: 160, clientY: 260 })
+      expect(document.querySelector('[data-mini-progress-hint]')).toBeNull()
+
+      // 再次靠近后移出专辑框：提示同样隐藏
+      fireEvent.mouseMove(frame, { clientX: 160, clientY: 310 })
+      expect(document.querySelector('[data-mini-progress-hint]')).not.toBeNull()
+      fireEvent.mouseLeave(frame)
+      expect(document.querySelector('[data-mini-progress-hint]')).toBeNull()
+    })
+
     it('上一首 / 下一首使用与 Mac 已安装版本一致的实心切歌图标', () => {
       render(<MiniPlayerView onExit={() => {}} />)
       const prev = screen

@@ -148,24 +148,44 @@ describe('showMiniSongMenu', () => {
     expect(items[items.length - 1]?.id).toBe('back-to-main')
   })
 
-  it('Windows mini 直接在窗口内唤起 SongContextMenu，复用主界面半透毛玻璃而不是独立弹窗', async () => {
+  it('Windows mini 不使用系统原生菜单，改用可溢出 mini 框的独立弹窗承载菜单与歌单面板', async () => {
     platformMock.isMacOS = false
     platformMock.isWindows = true
     const onBackToMain = vi.fn()
     const onMinimize = vi.fn()
     await showMiniSongMenu(SONG, { x: 37, y: 91, onBackToMain, onMinimize })
 
-    expect(miniPopupMock.showMiniPopupSongMenu).not.toHaveBeenCalled()
+    expect(miniPopupMock.showMiniPopupSongMenu).toHaveBeenCalledTimes(1)
+    expect(miniPopupMock.showMiniPopupSongMenu).toHaveBeenCalledWith(SONG, {
+      x: 37,
+      y: 91,
+      onBackToMain,
+      onMinimize,
+    })
     expect(menuApi.Menu.new).not.toHaveBeenCalled()
+    expect(useSongMenuStore.getState().menu).toBeNull()
+  })
+
+  it('Windows 自定义弹窗创建失败时退回窗口内 SongContextMenu', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    platformMock.isMacOS = false
+    platformMock.isWindows = true
+    miniPopupMock.showMiniPopupSongMenu.mockRejectedValueOnce(new Error('popup failed'))
+    const onMinimize = vi.fn()
+    const onBackToMain = vi.fn()
+    await showMiniSongMenu(SONG, { x: 12, y: 34, onBackToMain, onMinimize })
+
     const menu = useSongMenuStore.getState().menu
     expect(menu).not.toBeNull()
     expect(menu?.songs).toEqual([SONG])
-    expect(menu?.x).toBe(37)
-    expect(menu?.y).toBe(91)
+    expect(menu?.x).toBe(12)
+    expect(menu?.y).toBe(34)
     expect(menu?.onMinimize).toBe(onMinimize)
     expect(menu?.onBackToMain).toBe(onBackToMain)
     expect(typeof menu?.onShowMiniQueue).toBe('function')
     expect(typeof menu?.onToggleMiniLyrics).toBe('function')
+    expect(menuApi.Menu.new).not.toHaveBeenCalled()
+    errorSpy.mockRestore()
   })
 
   it('macOS 的加入歌单保持原生子菜单：直接列出我喜欢与歌单', async () => {

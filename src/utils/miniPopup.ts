@@ -1,4 +1,4 @@
-import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
+import { currentMonitor, Effect, getCurrentWindow } from '@tauri-apps/api/window'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { toast } from 'sonner'
@@ -120,6 +120,9 @@ async function createPopupWindow(): Promise<WebviewWindow> {
     visible: false,
     // 预创建隐藏窗口绝不抢焦点，等右键更新事件到达后再 show + setFocus
     focus: false,
+    // Windows 系统 Acrylic 提供真实背后模糊；Rust 侧用 SetWindowRgn 把窗口裁到圆角面板内
+    windowEffects: { effects: [Effect.Acrylic] },
+    theme: 'dark',
     title: 'JlocalMusic',
   })
   popupWindow = popup
@@ -276,6 +279,12 @@ function readRootCssVar(name: string, fallback: string): string {
   }
 }
 
+/** 与主界面 `.main-bg-theme-shell` 下 `--surface-2` / `--surface-3` 的透明度口径对齐 */
+function overlaySurfaceColor(name: string, fallback: string, transparencyPercent: number): string {
+  const base = readRootCssVar(name, fallback)
+  return `color-mix(in srgb, ${base} ${transparencyPercent}%, transparent)`
+}
+
 /**
  * Windows mini 右键菜单：使用一个预创建的隐藏无边框小窗口承载软件内样式菜单，
  * 右键时只更新数据并显示，不再每次新建窗口 / 装载 WebView2；
@@ -314,8 +323,10 @@ export async function showMiniPopupSongMenu(
     lyricsOpen: useMiniLyricsStore.getState().open,
     queueOpen: useMiniQueueStore.getState().open,
     primaryColor: getPrimaryColor(),
-    surfaceColor: readRootCssVar('--theme-surface-2', '#17171b'),
-    surfaceRaised: readRootCssVar('--theme-surface-3', '#1e1e23'),
+    // 与主界面 .theme-overlay 同一透明度口径（58% / 70%）：系统 Acrylic 负责背后模糊，
+    // 这层半透明表面色负责压暗与文字对比度；窗口由 SetWindowRgn 裁成圆角面板，边距不染色
+    surfaceColor: overlaySurfaceColor('--theme-surface-2', '#17171b', 58),
+    surfaceRaised: overlaySurfaceColor('--theme-surface-3', '#1e1e23', 70),
     hairlineColor: readRootCssVar('--hairline', 'rgba(255, 255, 255, 0.08)'),
     anchorX,
     anchorY,

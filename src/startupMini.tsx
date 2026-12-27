@@ -5,6 +5,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import 'sonner/dist/styles.css'
 import './styles/index.css'
 import MiniPlayerView from './views/MiniPlayerView'
+import SongContextMenu from './components/SongContextMenu'
+import ThemeShellSync from './components/ThemeShellSync'
 import ErrorBoundary from './components/ErrorBoundary'
 import { useRetainedSongCover } from './hooks/useSongCover'
 import { applyPlatformClass } from './utils/platform'
@@ -313,6 +315,9 @@ function StartupMiniRoot() {
     return (
       <ErrorBoundary>
         <MiniPlayerView onExit={handleExit} />
+        {/* 启动即 Mini 不走 App 根组件：补齐主题壳层与全局右键菜单，保证首次右键（及弹窗失败退回）都可用 */}
+        <ThemeShellSync />
+        <SongContextMenu />
       </ErrorBoundary>
     )
   }
