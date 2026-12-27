@@ -1,16 +1,28 @@
 import LyricParser from 'lrc-file-parser'
 import { subscribeLyricsRefresh } from './lyricsCache'
 
+/** 增强 LRC（A2 扩展）的词级时间：time/endTime 单位 ms */
+export interface LyricWord {
+  time: number
+  text: string
+  /** 词结束时间；来自下一个词标签或行尾空结束标签，缺省时由渲染层按下一句推算 */
+  endTime?: number
+}
+
 /** 单行已解析歌词：time 单位 ms，text 为去掉时间戳后的文本 */
 export interface LyricLine {
   time: number
   text: string
-  /** 同时间戳的附加行（LRC 双语翻译行等），保留供主歌词页展示 */
+  /** 同一时间戳的附加行（LRC 双语翻译行等），保留供主歌词页展示 */
   translation?: string
+  /** 增强 LRC 逐字/逐词时间标签解析结果；普通行级 LRC 没有该字段 */
+  words?: LyricWord[]
 }
 
 /** LRC 行内/行首时间戳（mm:ss、mm:ss.xx、mm:ss.xxx、mm:ss:xx） */
 const LRC_TIMESTAMP_RE = /\[(\d{1,3}):(\d{1,3})(?:[.:](\d{1,3}))?\]/g
+/** 增强 LRC（A2）词时间标签：`<mm:ss.xx>`，时间格式与行级 LRC 相同 */
+const LRC_WORD_TIMESTAMP_RE = /<(\d{1,3}):(\d{1,3})(?:[.:](\d{1,3}))?>/g
 /** LRC 内嵌整体偏移标签，单位毫秒 */
 const LRC_OFFSET_RE = /\[offset:\s*([+-]?\d+)\s*\]/i
 
@@ -46,6 +58,89 @@ export function cacheParsedLyrics(path: string, lines: LyricLine[]): void {
 function parseTimestampParts(minutes: string, seconds: string, fraction?: string): number {
   const fracMs = fraction ? Number(fraction.padEnd(3, '0').slice(0, 3)) : 0
   return Number(minutes) * 60_000 + Number(seconds) * 1000 + fracMs
+}
+
+/** 去掉一行里的合法 `<mm:ss.xx>` 词时间标签，保留其余文本 */
+function stripWordTimestamps(text: string): string {
+  LRC_WORD_TIMESTAMP_RE.lastIndex = 0
+  return text.replace(LRC_WORD_TIMESTAMP_RE, '')
+}
+
+interface WordChunk {
+  time: number
+  text: string
+}
+
+/**
+ * 解析增强 LRC（A2 扩展）的行内词时间标签 `<mm:ss.xx>`。
+ *
+ * 规则：
+ * - 首个词标签前的文本以行时间开始；每个词标签标记其后续文本片段的开始时间；
+ * - 行尾只有标签、没有文本时，该标签作为最后一个词的结束时间（也用于词间空档）；
+ * - 返回的纯文本去掉所有合法词时间标签并裁掉首尾空白；
+ * - `words` 中相邻词文本拼接后与 `text` 完全一致，便于逐词渲染不丢空格；
+ * - 行内没有合法词时间标签时原样返回文本、不生成 `words`。
+ */
+function parseWordTimedLine(
+  rawText: string,
+  lineTime: number
+): { text: string; words?: LyricWord[] } {
+  LRC_WORD_TIMESTAMP_RE.lastIndex = 0
+  const chunks: WordChunk[] = []
+  let currentTime = lineTime
+  let lastEnd = 0
+  let hasWordTag = false
+  let match: RegExpExecArray | null
+
+  while ((match = LRC_WORD_TIMESTAMP_RE.exec(rawText))) {
+    hasWordTag = true
+    const before = rawText.slice(lastEnd, match.index)
+    chunks.push({ time: currentTime, text: before })
+    currentTime = parseTimestampParts(match[1], match[2], match[3])
+    lastEnd = match.index + match[0].length
+  }
+  if (!hasWordTag) return { text: rawText }
+
+  // 最后一个标签之后可能还有文本，也可能为空（行尾结束时间标签）
+  chunks.push({ time: currentTime, text: rawText.slice(lastEnd) })
+
+  const rawJoined = chunks.map((chunk) => chunk.text).join('')
+  const trimmedText = rawJoined.trim()
+  if (!trimmedText) return { text: '' }
+
+  const trimStart = rawJoined.length - rawJoined.trimStart().length
+  const trimEnd = rawJoined.trimEnd().length
+  const kept: Array<WordChunk & { chunkIndex: number }> = []
+  let offsetInJoined = 0
+  chunks.forEach((chunk, chunkIndex) => {
+    const chunkStart = offsetInJoined
+    const chunkEnd = chunkStart + chunk.text.length
+    offsetInJoined = chunkEnd
+    const keepStart = Math.max(chunkStart, trimStart)
+    const keepEnd = Math.min(chunkEnd, trimEnd)
+    if (keepEnd > keepStart) {
+      kept.push({ time: chunk.time, text: rawJoined.slice(keepStart, keepEnd), chunkIndex })
+    }
+  })
+
+  const words: LyricWord[] = kept.map((word, index) => {
+    const nextWord = kept[index + 1]
+    let endTime: number | undefined
+    if (nextWord) {
+      endTime = nextWord.time
+    } else {
+      // 末尾若还有无文本/仅空白的标签，作为最后一个词的结束时间
+      const trailing = chunks
+        .slice(word.chunkIndex + 1)
+        .find((chunk) => chunk.text.trim().length === 0)
+      endTime = trailing?.time
+    }
+    const parsed: LyricWord = { time: word.time, text: word.text }
+    if (endTime !== undefined && endTime >= word.time) parsed.endTime = endTime
+    return parsed
+  })
+
+  return { text: trimmedText, words }
 }
 
 /** 统一输出 `mm:ss.SSS`，避免 lrc-file-parser 对 `.05` 这类两位毫秒按 5ms 解析 */
@@ -190,6 +285,14 @@ function applyLrcOffset(lines: LyricLine[], content: string): LyricLine[] {
   if (offsetMs !== 0) {
     for (const line of lines) {
       line.time = Math.max(0, line.time - offsetMs)
+      if (line.words) {
+        for (const word of line.words) {
+          word.time = Math.max(0, word.time - offsetMs)
+          if (word.endTime !== undefined) {
+            word.endTime = Math.max(0, word.endTime - offsetMs)
+          }
+        }
+      }
     }
     lines.sort((a, b) => a.time - b.time)
   }
@@ -212,12 +315,19 @@ function applyLrcOffset(lines: LyricLine[], content: string): LyricLine[] {
  */
 export function parseLrc(content: string, translationContent?: string | null): LyricLine[] {
   const mainOffset = parseLrcOffset(content)
-  const mainLines: LyricLine[] = parseRawLrc(content).map((line) => {
-    const mapped: LyricLine = { time: line.time, text: line.text }
-    const inlineTranslations = normalizeTranslationTexts(line.extendedLyrics)
+  const mainLines: LyricLine[] = []
+  for (const line of parseRawLrc(content)) {
+    const parsed = parseWordTimedLine(line.text, line.time)
+    // 只有词时间标签、去掉标签后无文本的行不保留为空歌词行
+    if (!parsed.text) continue
+    const mapped: LyricLine = { time: line.time, text: parsed.text }
+    if (parsed.words && parsed.words.length > 0) mapped.words = parsed.words
+    const inlineTranslations = normalizeTranslationTexts(
+      line.extendedLyrics.map((text) => stripWordTimestamps(text))
+    )
     if (inlineTranslations.length > 0) mapped.translation = inlineTranslations.join('\n')
-    return mapped
-  })
+    mainLines.push(mapped)
+  }
 
   if (translationContent?.trim()) {
     const translationOffset = parseLrcOffset(translationContent)
@@ -226,7 +336,11 @@ export function parseLrc(content: string, translationContent?: string | null): L
       : mainOffset.offsetMs
     const translationsByTime = new Map<number, string[]>()
     for (const line of parseRawLrc(translationContent)) {
-      const texts = normalizeTranslationTexts([line.text, ...line.extendedLyrics])
+      const texts = normalizeTranslationTexts(
+        [parseWordTimedLine(line.text, line.time).text, ...line.extendedLyrics].map((text) =>
+          stripWordTimestamps(text)
+        )
+      )
       if (texts.length === 0) continue
       const alignedTime = line.time - translationAlignOffsetMs
       const bucket = translationsByTime.get(alignedTime)
