@@ -128,10 +128,40 @@ describe.each([
     fireEvent.click(playBtn)
     expect(onCoverClick).toHaveBeenCalledTimes(1)
     expect(root).toHaveAttribute('data-play-flash', 'a')
+    expect(root).toHaveAttribute('data-play-action', 'play')
 
     fireEvent.click(coverBtn)
     expect(onCoverClick).toHaveBeenCalledTimes(2)
     expect(root).toHaveAttribute('data-play-flash', 'b')
+    expect(root).toHaveAttribute('data-play-action', 'play')
+  })
+
+  it('暂停态点击播放键标记 play（封面放大），播放态点击标记 pause（封面缩小）', () => {
+    const { unmount } = render(
+      <Component
+        {...createProps({
+          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          isPlaying: false,
+        })}
+      />
+    )
+    let root = document.querySelector('.lyrics-apple-root') as HTMLElement
+    expect(root).toHaveAttribute('data-lyrics-playing', 'false')
+    fireEvent.click(root.querySelector('.lyrics-apple-play') as HTMLElement)
+    expect(root).toHaveAttribute('data-play-action', 'play')
+    unmount()
+
+    render(
+      <Component
+        {...createProps({
+          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          isPlaying: true,
+        })}
+      />
+    )
+    root = document.querySelector('.lyrics-apple-root') as HTMLElement
+    fireEvent.click(root.querySelector('.lyrics-apple-play') as HTMLElement)
+    expect(root).toHaveAttribute('data-play-action', 'pause')
   })
 
   it('4 种播放模式共用纯白图标，喜欢态加大加粗并使用鲜亮主题色', () => {

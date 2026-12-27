@@ -20,12 +20,27 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     )
     expect(css).toContain('@keyframes lyrics-apple-play-bounce-a')
     expect(css).toContain('@keyframes lyrics-apple-play-bounce-b')
-    expect(css).toContain('@keyframes lyrics-apple-cover-bounce-a')
-    expect(css).toContain('@keyframes lyrics-apple-cover-bounce-b')
+    expect(css).toContain('@keyframes lyrics-apple-cover-play-a')
+    expect(css).toContain('@keyframes lyrics-apple-cover-play-b')
+    expect(css).toContain('@keyframes lyrics-apple-cover-pause-a')
+    expect(css).toContain('@keyframes lyrics-apple-cover-pause-b')
     expect(css).toContain(".lyrics-apple-root[data-play-flash='a'] .lyrics-apple-play-glyph")
-    expect(css).toContain(".lyrics-apple-root[data-play-flash='a'] .lyrics-apple-cover")
+    expect(css).toContain(
+      ".lyrics-apple-root[data-play-flash='a'][data-play-action='play'] .lyrics-apple-cover"
+    )
+    expect(css).toContain(
+      ".lyrics-apple-root[data-play-flash='a'][data-play-action='pause'] .lyrics-apple-cover"
+    )
+    // 暂停态常驻缩小到 0.86，播放态回到 1
+    expect(css).toMatch(
+      /\.lyrics-apple-root\[data-lyrics-playing='false'\] \.lyrics-apple-cover \{[^}]*transform: scale\(0\.86\);/
+    )
+    expect(css).toMatch(
+      /\.lyrics-apple-root\[data-lyrics-playing='true'\] \.lyrics-apple-cover \{[^}]*transform: scale\(1\);/
+    )
     const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
     expect(reduced).toContain('.lyrics-apple-root[data-play-flash] .lyrics-apple-cover')
+    expect(reduced).toContain('.lyrics-apple-cover,')
   })
 
   it('切歌时歌词先完全淡出再淡入，避免半透状态下硬切与滚动跳位', async () => {

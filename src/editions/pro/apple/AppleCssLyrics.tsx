@@ -96,7 +96,7 @@ export default function AppleCssLyrics({
   const [localFocusIndex, setLocalFocusIndex] = useState<number | null>(null)
   const [isBrowsing, setIsBrowsing] = useState(false)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
-  const [playFlash, triggerPlayBounce] = useApplePlayBounce()
+  const [playFlash, triggerPlayBounce, playAction] = useApplePlayBounce(isPlaying)
   const [skipFlash, triggerSkipRoll] = useAppleSkipRoll()
 
   const activeIndex =
@@ -537,6 +537,7 @@ export default function AppleCssLyrics({
       data-apple-lyrics="css"
       data-lyrics-playing={isPlaying ? 'true' : 'false'}
       data-play-flash={playFlash ?? undefined}
+      data-play-action={playAction ?? undefined}
       data-skip-flash={skipFlash?.id}
       data-skip-direction={skipFlash?.direction}
       data-drag-region
