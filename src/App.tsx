@@ -8,7 +8,6 @@ import WindowControls from './components/WindowControls'
 import ErrorBoundary from './components/ErrorBoundary'
 import AlbumSurfaceThemeSync from './components/AlbumSurfaceThemeSync'
 import ThemeShellSync from './components/ThemeShellSync'
-import EffectDiagnosticsSync from './components/settings/EffectDiagnosticsSync'
 import NativeMaterialSync from './components/NativeMaterialSync'
 import NativeGlassOverlaySync from './components/NativeGlassOverlaySync'
 import MacFullscreenExitHint from './components/MacFullscreenExitHint'
@@ -251,7 +250,6 @@ function AppContent() {
     <>
       <AlbumSurfaceThemeSync />
       <ThemeShellSync />
-      <EffectDiagnosticsSync />
       <NativeMaterialSync
         enabled={nativeMaterialActive && (!showMiniLayer || nativeMiniModeActive)}
         onFailure={handleNativeMaterialFailure}

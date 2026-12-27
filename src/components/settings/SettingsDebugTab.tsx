@@ -26,7 +26,6 @@ import {
   mergeLogTimeline,
 } from '../../utils/logFormat'
 import Tooltip from '../Tooltip'
-import EffectDiagnosticsPanel from './EffectDiagnosticsPanel'
 import StandardHiddenFeatureSwitches, {
   HiddenFeatureSwitchRow,
 } from './StandardHiddenFeatureSwitches'
@@ -307,7 +306,6 @@ export default function SettingsDebugTab({
               </div>
             </div>
           )}
-          {developerMode && <EffectDiagnosticsPanel locked={!advancedSwitch} />}
         </div>
       </SettingCard>
       <SettingCard>

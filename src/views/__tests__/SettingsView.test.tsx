@@ -1016,7 +1016,6 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const lockedPlane2 = screen.getByRole('switch', { name: '平面 2 主题' })
     expect(lockedPlane1).toBeDisabled()
     expect(lockedPlane2).toBeDisabled()
-    expect(screen.getByRole('switch', { name: '毛玻璃（backdrop-filter）' })).toBeDisabled()
     fireEvent.click(lockedPlane2)
     expect(useBackgroundStore.getState().hiddenFeatures['plane-2']).toBe(true)
     expect(useBackgroundStore.getState().mode).toBe('plane-2')

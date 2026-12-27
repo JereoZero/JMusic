@@ -63,7 +63,6 @@ vi.mock('../components/ErrorBoundary', () => ({
 }))
 vi.mock('../components/AlbumSurfaceThemeSync', () => ({ default: () => null }))
 vi.mock('../components/ThemeShellSync', () => ({ default: () => null }))
-vi.mock('../components/settings/EffectDiagnosticsSync', () => ({ default: () => null }))
 vi.mock('../components/MacFullscreenExitHint', () => ({ default: () => null }))
 vi.mock('../components/MainBackground', () => ({
   default: () => <div data-testid="main-background" />,
