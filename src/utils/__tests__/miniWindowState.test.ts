@@ -25,7 +25,6 @@ import {
   resetMoveSaveState,
 } from '../miniWindowState'
 import {
-  MINI_MIN_WINDOW_SIZE,
   MINI_MAX_WINDOW_SIZE,
   MINI_QUEUE_EXTENT,
   clampExpandedWindowToWorkAreas,
