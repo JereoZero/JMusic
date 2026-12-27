@@ -1098,7 +1098,7 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
     case 'mini_enter': {
       const ui = requireUi()
       ui.enterMini()
-      // 进入 mini 会恢复用户上次的歌词 / 列表开关记忆，按真实状态返回
+      // 进入 mini 会恢复歌词开关，正在播放列表固定默认收起，按真实状态返回
       const state = ui.getUiState()
       return {
         mini: true,
@@ -1109,7 +1109,7 @@ async function dispatchCommand(raw: unknown): Promise<unknown> {
 
     case 'mini_exit': {
       const ui = requireUi()
-      // 退出 mini 只收起底部面板，不清掉用户上次的歌词 / 列表开关记忆
+      // 退出 mini 只收起底部面板；歌词开关记忆保留，正在播放列表下次进入仍默认收起
       ui.exitMini()
       return { mini: false, mini_lyrics_open: false }
     }

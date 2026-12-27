@@ -23,17 +23,13 @@ export function openMiniQueuePanel(): void {
   useMiniLyricsStore.getState().setOpen(false)
 }
 
-/** 进入 mini：恢复上次记住的歌词 / 正在播放列表开关 */
+/** 进入 mini：歌词恢复上次记住的开关；正在播放列表不跨会话记忆，每次进入默认收起 */
 export function restoreMiniPanels(): void {
   useMiniLyricsStore.getState().restore()
   useMiniQueueStore.getState().restore()
-  // 历史/异常数据里两个开关同时为 true 时只保留正在播放列表，避免两个浮层叠在一起
-  if (useMiniLyricsStore.getState().open && useMiniQueueStore.getState().open) {
-    useMiniLyricsStore.getState().suspend()
-  }
 }
 
-/** 退出 mini：收起两个面板，但保留用户记忆供下次进入恢复 */
+/** 退出 mini：收起两个面板；歌词保留用户记忆，播放列表下次进入仍默认收起 */
 export function suspendMiniPanels(): void {
   useMiniLyricsStore.getState().suspend()
   useMiniQueueStore.getState().suspend()

@@ -155,7 +155,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   // 右键菜单：平台差异（Windows 自定义弹窗 / macOS 原生菜单）收在独立 hook 内
   const { handleContextMenu } = useMiniSongContextMenu(currentSong ?? null, onExit)
 
-  // 歌词 / 正在播放列表开关（共享 store，进入 mini 时恢复上次记忆）
+  // 歌词 / 正在播放列表开关（共享 store；歌词进入 mini 时恢复上次记忆，播放列表默认收起）
   const showLyrics = useMiniLyricsStore((s) => s.open)
   const showQueue = useMiniQueueStore((s) => s.open)
   // 两个面板互斥；列表优先显示，避免异常状态下互相遮挡

@@ -74,8 +74,8 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
     previousMiniPhaseRef.current = miniPhase
   }, [miniPhase])
 
-  // 退出 mini 后收起 mini 歌词 / 正在播放列表面板，但保留用户上次的开关记忆；
-  // 下次进入 mini 时由 restoreMiniPanels() 恢复，不再被主界面状态牵制
+  // 退出 mini 后收起 mini 歌词 / 正在播放列表面板；歌词保留用户上次开关记忆，
+  // 正在播放列表不跨会话记忆，下次进入 mini 时由 restoreMiniPanels() 默认收起
   useEffect(() => {
     if (miniPhase === 'normal') suspendMiniPanels()
   }, [miniPhase])
