@@ -25,7 +25,7 @@ const MODE_META: Record<
 > = {
   smooth: {
     icon: Blend,
-    summary: '约 8 秒等功率长交叉：当前歌曲逐渐淡出，下一首从有效起点缓缓叠入，不改变速度与音高。',
+    summary: '约 8 秒等功率长交叉：当前歌曲逐渐淡出，下一首从曲首缓缓叠入，不改变速度与音高。',
     tags: ['约 8 秒重叠', '等功率曲线', '保持原速'],
   },
   beat: {
@@ -66,8 +66,8 @@ export default function AutoMixSettingsCard({
           fields: { automixFrom: previousMode, automixTo: mode },
           durationMs: Date.now() - startedAt,
         })
-      // 让播放 store 同步档位并重新预解码/分析下一首
-      void usePlayerStore.getState().refreshPlaybackSettings()
+      // 等播放 store 完成档位回读与预解码 key 重置后再解除 saving，避免快速连点导致旧档位回写。
+      await usePlayerStore.getState().refreshPlaybackSettings()
       toast.success('AutoMix 设置已保存')
     } catch (error) {
       useOperationLogStore

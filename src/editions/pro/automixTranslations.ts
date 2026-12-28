@@ -11,7 +11,7 @@ export const AUTOMIX_EN_TEXT: Record<string, string> = {
   节拍融合: 'Beat match',
   滤波冲切: 'Filter drop',
   '约 8 秒等功率长交叉：当前歌曲逐渐淡出，下一首从有效起点缓缓叠入，不改变速度与音高。':
-    'An 8-second equal-power blend: the current song fades out while the next fades in from its first audible point, without changing tempo or pitch.',
+    'An 8-second equal-power blend: the current song fades out while the next fades in from its start, without changing tempo or pitch.',
   '约 8 秒重叠': '~8s overlap',
   等功率曲线: 'Equal-power curve',
   保持原速: 'Original tempo',
