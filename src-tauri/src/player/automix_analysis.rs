@@ -27,6 +27,10 @@ const MIN_ANALYSIS_SECS: f64 = 6.0;
 const PHASE_FIT_SECS: f64 = 24.0;
 /// 当前曲目曲尾局部节拍网格的解码窗口时长（秒）。
 const TAIL_ANALYSIS_SECS: f64 = 16.0;
+/// 速度先验：以 120 BPM 为中心、标准差 0.5 个八度的对数正态先验，
+/// 抑制 3:2 / 4:3 切分节奏产生的伪峰值（参考 librosa tempo 的 logprior 思路）。
+const TEMPO_PRIOR_CENTER_BPM: f64 = 120.0;
+const TEMPO_PRIOR_STD_OCTAVES: f64 = 0.5;
 /// BPM 粗搜 / 细搜步长。
 const BPM_COARSE_STEP: f64 = 0.5;
 const BPM_FINE_STEP: f64 = 0.05;
@@ -47,6 +51,13 @@ impl BeatGrid {
 
     pub fn phase_at(&self, position_secs: f64) -> f64 {
         phase_at_with(self.beat_phase, self.beat_period(), position_secs)
+    }
+
+    pub fn is_reliable(&self) -> bool {
+        self.confidence >= MIN_BEAT_CONFIDENCE
+            && self.bpm.is_finite()
+            && self.bpm > 0.0
+            && self.beat_phase.is_finite()
     }
 
     pub fn time_to_next_beat(&self, position_secs: f64) -> f64 {
@@ -210,7 +221,11 @@ fn decode_envelope_bands(
     let mut count = 0usize;
     let mut total = 0usize;
     loop {
-        let frames = decoder.decode().map_err(|e| e.to_string())?;
+        let frames = match decoder.decode() {
+            Ok(frames) => frames,
+            Err(error) if crate::audio_decoder::is_end_of_stream_error(&error) => break,
+            Err(error) => return Err(error.to_string()),
+        };
         if frames.is_empty() {
             break;
         }
@@ -411,14 +426,19 @@ fn analyze_bands(full: &[f32], aux: &[(&[f32], f64)], rate: f64) -> Option<Track
         }
     };
 
-    // 搜索 BPM，按周期、2 倍周期、3 倍周期加权，减少半拍/双拍误判。
-    let score_bpm = |bpm: f64| -> f64 {
+    // 搜索 BPM，按周期、2 倍周期、3 倍周期加权，再叠加 120 BPM 对数正态先验。
+    let raw_score_bpm = |bpm: f64| -> f64 {
         let period = 60.0 / bpm;
         let c1 = corr_at(period);
         let c2 = corr_at(period * 2.0);
         let c3 = corr_at(period * 3.0);
         0.65 * c1 + 0.25 * c2 + 0.10 * c3
     };
+    let tempo_prior = |bpm: f64| -> f64 {
+        let octaves = (bpm / TEMPO_PRIOR_CENTER_BPM).log2();
+        (-0.5 * (octaves / TEMPO_PRIOR_STD_OCTAVES).powi(2)).exp()
+    };
+    let score_bpm = |bpm: f64| -> f64 { raw_score_bpm(bpm) * tempo_prior(bpm) };
     let steps = ((SEARCH_MAX_BPM - SEARCH_MIN_BPM) / BPM_COARSE_STEP).round() as usize;
     let mut best_bpm = SEARCH_MIN_BPM;
     let mut best_score = f64::MIN;
@@ -450,9 +470,9 @@ fn analyze_bands(full: &[f32], aux: &[(&[f32], f64)], rate: f64) -> Option<Track
     // 细搜没有超过粗搜峰值时保留粗搜结果（边界候选），否则采用细化结果。
     if best_score <= coarse_score {
         best_bpm = coarse_bpm;
-        best_score = coarse_score;
     }
-    let best_confidence = best_score;
+    // 置信度保留先验之前的周期相关强度，避免先验收窄后把可靠曲目误压到阈值以下。
+    let best_confidence = raw_score_bpm(best_bpm);
 
     // 折叠到规范区间。
     let mut bpm = best_bpm;
@@ -546,16 +566,19 @@ fn analyze_bands(full: &[f32], aux: &[(&[f32], f64)], rate: f64) -> Option<Track
 }
 
 /// 两首曲目在 ±6% 内匹配速度时的 B 播放倍率；超出范围返回 None。
+/// 同时允许八度等价表示（如 80 与 160 这类被规范区间边界分到两端的同一速度）：
+/// 只返回 ±6% 内的实际播放倍率，绝不会把 B 降成半速/升成双倍速。
 pub fn match_tempo_rate(a_bpm: f64, b_bpm: f64) -> Option<f64> {
     if !a_bpm.is_finite() || !b_bpm.is_finite() || a_bpm <= 0.0 || b_bpm <= 0.0 {
         return None;
     }
-    let rate = a_bpm / b_bpm;
-    if (0.94..=1.06).contains(&rate) {
-        Some(rate)
-    } else {
-        None
+    for multiple in [1.0, 2.0, 0.5] {
+        let rate = a_bpm * multiple / b_bpm;
+        if (0.94..=1.06).contains(&rate) {
+            return Some(rate);
+        }
     }
+    None
 }
 
 #[cfg(test)]
@@ -637,6 +660,10 @@ mod tests {
         assert!(match_tempo_rate(128.0, 125.0).is_some());
         assert!(match_tempo_rate(128.0, 120.0).is_none());
         assert!(match_tempo_rate(130.0, 120.0).is_none());
+        // 规范区间边界把同一速度分到八度两端时，仍只返回 ±6% 内的实际倍率。
+        let boundary = match_tempo_rate(80.2, 159.9).expect("octave boundary match");
+        assert!((boundary - 1.003).abs() < 0.01);
+        assert!(match_tempo_rate(80.0, 100.0).is_none());
     }
 
     #[test]
