@@ -13,6 +13,11 @@
       "icons/pro/icon.icns",
       "icons/pro/icon.png",
       "icons/pro/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/pro/icon.ico"
+      }
+    }
   }
 }
