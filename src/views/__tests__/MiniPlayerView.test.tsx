@@ -1241,7 +1241,7 @@ describe('MiniPlayerView', () => {
       }
     })
 
-    it('非 Windows 回退的右上角扩大键使用 36px 玻璃圆与「/」向外双箭头，点击只让图标弹动，预模糊仍只在靠近时淡入', () => {
+    it('非 Windows 回退的右上角扩大键使用 36px 玻璃圆与 B9 加粗展开双箭头，点击只让图标弹动，预模糊仍只在靠近时淡入', () => {
       platformMock.isWindows = false
       platformMock.isMacOS = true
       coverMock.value = 'AAAA'
@@ -1262,20 +1262,15 @@ describe('MiniPlayerView', () => {
 
       const returnIcon = returnBtn.querySelector('[data-mini-return-icon]') as SVGElement
       expect(returnIcon).not.toBeNull()
-      expect(returnIcon).toHaveAttribute('width', '18')
-      expect(returnIcon).toHaveAttribute('height', '18')
+      expect(returnIcon).toHaveAttribute('width', '21')
+      expect(returnIcon).toHaveAttribute('height', '21')
       expect(returnIcon).toHaveAttribute('viewBox', '0 0 24 24')
-      expect(returnIcon).toHaveAttribute('stroke-width', '2')
+      expect(returnIcon).toHaveAttribute('stroke-width', '2.45')
       expect(returnIcon).toHaveClass('mini-exit-icon')
       const arrowPaths = Array.from(returnIcon.querySelectorAll('path')).map((path) =>
         path.getAttribute('d')
       )
-      expect(arrowPaths).toEqual([
-        'M14.2 9.8L20.4 3.6',
-        'M20.4 8.8V3.6H15.2',
-        'M9.8 14.2L3.6 20.4',
-        'M3.6 15.2V20.4H8.8',
-      ])
+      expect(arrowPaths).toEqual(['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'])
 
       // 外圈与图标一致：点击先触发 260ms 轻弹反馈，再退出
       vi.useFakeTimers()

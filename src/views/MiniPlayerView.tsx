@@ -182,7 +182,7 @@ function MiniSkipGlyph({ direction }: { direction: 'prev' | 'next' }) {
 }
 
 /**
- * 右上角扩大键图标：采用候选 B5（歌词 6 enter 路径放大到 18px、线宽 2.0）——沿左下↔右上的「/」对角线
+ * 右上角扩大键图标：采用候选 B9（21px、线宽 2.45、Lucide 展开双箭头比例）——沿左下↔右上的「/」对角线
  * 向外展开的两枚箭头；外圈保持固定，点击只让内部图标做 SF Bounce。
  */
 function MiniExpandIcon() {
@@ -190,20 +190,20 @@ function MiniExpandIcon() {
     <svg
       aria-hidden="true"
       data-mini-return-icon
-      width={18}
-      height={18}
+      width={21}
+      height={21}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={2.45}
       strokeLinecap="round"
       strokeLinejoin="round"
       className="mini-control-icon-glass mini-exit-icon relative z-[1] block shrink-0"
     >
-      <path d="M14.2 9.8L20.4 3.6" />
-      <path d="M20.4 8.8V3.6H15.2" />
-      <path d="M9.8 14.2L3.6 20.4" />
-      <path d="M3.6 15.2V20.4H8.8" />
+      <path d="M15 3h6v6" />
+      <path d="M9 21H3v-6" />
+      <path d="M21 3l-7 7" />
+      <path d="M3 21l7-7" />
     </svg>
   )
 }
