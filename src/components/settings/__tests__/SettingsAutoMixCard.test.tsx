@@ -36,10 +36,13 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     if (!IS_PRO_EDITION) {
       expect(container).toBeEmptyDOMElement()
       expect(screen.queryByText('AutoMix 自动混音')).not.toBeInTheDocument()
+      expect(screen.queryByText('BETA')).not.toBeInTheDocument()
       return
     }
 
     expect(screen.getByText('AutoMix 自动混音')).toBeInTheDocument()
+    expect(screen.getByText('PRO')).toBeInTheDocument()
+    expect(screen.getByText('BETA')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '柔滑渐变' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '节拍融合' })).toHaveAttribute(
