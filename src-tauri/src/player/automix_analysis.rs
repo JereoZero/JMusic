@@ -540,11 +540,14 @@ fn analyze_bands(full: &[f32], aux: &[(&[f32], f64)], rate: f64) -> Option<Track
         return None;
     }
 
+    // 强起音判定仍用峰值 2%（约 -34 dB）门限；首可听点则用更保守的 0.2% 静音门限，
+    // 只跳过真正的前导静音，不把弱起/慢渐入的安静前奏当成静音跳过。
     let amp_threshold = (peak * 0.02).max(1e-4);
+    let audible_threshold = (peak * LEADING_SILENCE_RATIO).max(1e-4);
     let first_idx = full
         .windows(3)
-        .position(|w| w.iter().all(|&v| v >= amp_threshold))
-        .or_else(|| full.iter().position(|&v| v >= amp_threshold))
+        .position(|w| w.iter().all(|&v| v >= audible_threshold))
+        .or_else(|| full.iter().position(|&v| v >= audible_threshold))
         .unwrap_or(0);
     let first_audible = first_idx as f64 / rate;
 
@@ -887,6 +890,23 @@ mod tests {
         let entry = result.beat_entry_offset();
         assert!(entry >= result.first_audible - 1e-6, "entry {entry}");
         assert!((entry - result.first_audible) <= result.beat_period() + 1e-6);
+    }
+
+    #[test]
+    fn quiet_intro_is_not_skipped_by_beat_entry() {
+        // 0.5s 纯静音后接 0.5s 弱起前奏（约为峰值 1.25%），再接正常鼓点；
+        // 0.2% 静音门限下首可听点应为 0.5s，而不是等 2% 门限到鼓点才生效。
+        let mut env = vec![0.0f32; 50];
+        env.extend(vec![0.01f32; 50]);
+        env.extend(click_track(120.0, 0.8, 12.0, ENVELOPE_HZ));
+        let result = analyze_envelope(&env, ENVELOPE_HZ).expect("analyzed");
+        assert!(
+            (result.first_audible - 0.5).abs() < 0.06,
+            "first {}",
+            result.first_audible
+        );
+        let entry = result.beat_entry_offset();
+        assert!(entry >= 0.5 - 1e-6 && entry <= 0.5 + result.beat_period() + 1e-6);
     }
 
     #[test]
