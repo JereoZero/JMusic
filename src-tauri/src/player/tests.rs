@@ -8,6 +8,33 @@ use super::state::{
 };
 use super::*;
 
+// ===== AutoMix/Gapless 结束兜底 =====
+
+#[test]
+fn finished_promotion_prefers_scheduled_then_prepared_fallback() {
+    use super::{decide_finished_promotion, FinishedPromotion};
+    assert_eq!(
+        decide_finished_promotion(true, true, true, true),
+        FinishedPromotion::Scheduled
+    );
+    assert_eq!(
+        decide_finished_promotion(false, true, false, true),
+        FinishedPromotion::PreparedFallback
+    );
+    assert_eq!(
+        decide_finished_promotion(false, true, true, false),
+        FinishedPromotion::PreparedFallback
+    );
+    assert_eq!(
+        decide_finished_promotion(false, true, false, false),
+        FinishedPromotion::None
+    );
+    assert_eq!(
+        decide_finished_promotion(false, false, true, true),
+        FinishedPromotion::None
+    );
+}
+
 // ===== playback_error 事件载荷 =====
 
 #[test]

@@ -1,3 +1,5 @@
+import { AUTOMIX_EN_TEXT } from '@automix-translations'
+
 /**
  * English UI dictionary.
  *
@@ -17,6 +19,9 @@ export const EN_TEXT: Record<string, string> = {
   ...EN_TEXT_VIEWS,
   ...EN_TEXT_SETTINGS_GENERAL,
   ...EN_TEXT_SETTINGS_ADVANCED,
+  ...AUTOMIX_EN_TEXT,
+  视听: 'Audio & Visual',
+  自动切歌失败: 'Automatic track change failed',
 }
 
 export interface TextPattern {

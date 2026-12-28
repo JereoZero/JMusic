@@ -1,4 +1,5 @@
 import { invokeApi, invokeWriteApi } from './types'
+import type { AutoMixMode } from '../../config/automix'
 
 // 曲库工具 / 播放选项 / 系统集成相关命令。
 // Tauri 命令参数在 JS 侧按 camelCase 传入。
@@ -7,6 +8,8 @@ export interface PlaybackSettings {
   gapless: boolean
   replay_gain_mode: 'off' | 'track' | 'album'
   output_device: string | null
+  /** AutoMix 档位（仅 Pro 后端返回；标准版省略，前端按 off 处理） */
+  automix_mode?: AutoMixMode
 }
 
 export interface SystemSettings {

@@ -292,6 +292,19 @@ fn main() {
                 warn!("Failed to apply saved playback options: {e}");
             }
 
+            #[cfg(feature = "pro-formats")]
+            {
+                let saved_automix = tauri::async_runtime::block_on(async {
+                    db.get_setting("automix_mode").await.ok().flatten()
+                })
+                .unwrap_or_else(|| "off".to_string());
+                if let Err(e) = tauri::async_runtime::block_on(
+                    player.set_automix_mode(player::AutoMixMode::parse(&saved_automix)),
+                ) {
+                    warn!("Failed to apply saved AutoMix mode: {e}");
+                }
+            }
+
             let close_to_tray = commands::load_close_to_tray(&db);
             let watcher_state = folder_watch::FolderWatcherState::new(watcher_enabled);
             let startup_watcher_state = watcher_state.clone();
@@ -555,6 +568,8 @@ fn main() {
             // 播放选项（Gapless / ReplayGain / 输出设备）
             commands::get_playback_settings,
             commands::set_playback_options,
+            #[cfg(feature = "pro-formats")]
+            commands::set_automix_mode,
             commands::list_output_devices,
             commands::set_output_device,
             commands::prepare_next_song,

@@ -136,7 +136,7 @@ configure({ asyncUtilTimeout: LOAD_TOLERANT_WAIT_MS })
 afterAll(() => configure({ asyncUtilTimeout: 1000 }))
 
 async function goInterfaceTab() {
-  fireEvent.click(screen.getByRole('button', { name: '界面' }))
+  fireEvent.click(screen.getByRole('button', { name: '视听' }))
   await screen.findByRole('group', { name: '界面主题设置' }, { timeout: LOAD_TOLERANT_WAIT_MS })
 }
 
@@ -358,7 +358,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     useThemeStore.setState({ adaptiveColor: '#ff3d81' })
     render(<SettingsView />)
-    // 重新进入设置页会恢复上次停留的「界面」标签（S1-09），无需再等通用页
+    // 重新进入设置页会恢复上次停留的「视听」标签（S1-09），无需再等通用页
     await screen.findByRole('group', { name: '界面主题设置' })
 
     expect(screen.getByRole('button', { name: '随专辑变色' })).toHaveStyle({
@@ -385,9 +385,9 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     // 「通用」页的关于区块显示当前版本号
     expect(document.body.textContent).toContain('v1.2.1')
 
-    const tabs = screen.getAllByRole('button', { name: /^(通用|界面|Agent|调试)$/ })
+    const tabs = screen.getAllByRole('button', { name: /^(通用|视听|Agent|调试)$/ })
     expect(tabs.map((tab) => tab.textContent)).toEqual(
-      IS_PRO_EDITION ? ['通用', '界面', 'Agent', '调试'] : ['通用', '界面']
+      IS_PRO_EDITION ? ['通用', '视听', 'Agent', '调试'] : ['通用', '视听']
     )
     expect(screen.queryByRole('button', { name: '介绍' })).toBeNull()
     expect(screen.queryByRole('button', { name: '关闭设置' })).toBeNull()
@@ -441,6 +441,29 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     }
     expect(guideQueries.queryByText('整窗可拖')).toBeNull()
     expect(guideQueries.queryByText('封面按用途分三档清晰度')).toBeNull()
+  })
+
+  it('AutoMix 卡片位于「视听」页，通用页不再出现且标准版不渲染', async () => {
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    expect(screen.queryByText('AutoMix 自动混音')).toBeNull()
+
+    await goInterfaceTab()
+    if (IS_PRO_EDITION) {
+      expect(screen.getByText('AutoMix 自动混音')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '柔滑' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '节拍' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '滤波' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '切点' })).toBeInTheDocument()
+    } else {
+      expect(screen.queryByText('AutoMix 自动混音')).toBeNull()
+      expect(screen.queryByRole('button', { name: '柔滑' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '切点' })).toBeNull()
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: '通用' }))
+    await waitFor(() => expect(screen.queryByText('AutoMix 自动混音')).toBeNull())
   })
 
   it('Agent 页可预览并复制当前界面 Skill，也可切换本机 Agent 控制开关', async () => {
@@ -832,7 +855,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(onShowShortcuts).toHaveBeenCalledTimes(1)
   })
 
-  it('界面页主题卡片按版本区分：标准版 4 个基础主题，Pro 版额外含 Mac 液态玻璃与独立液态玻璃开关', async () => {
+  it('视听页主题卡片按版本区分：标准版 4 个基础主题，Pro 版额外含 Mac 液态玻璃与独立液态玻璃开关', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     await goInterfaceTab()
@@ -991,7 +1014,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(plane2Switch).toHaveAttribute('aria-checked', 'false')
     expect(plane1Switch).not.toBeDisabled()
 
-    // 打开两个隐藏功能子开关：界面页在默认主题外追加平面 1 / 2（标准版 4+2，Pro 版 5+2）
+    // 打开两个隐藏功能子开关：视听页在默认主题外追加平面 1 / 2（标准版 4+2，Pro 版 5+2）
     fireEvent.click(plane1Switch)
     fireEvent.click(plane2Switch)
     await goInterfaceTab()

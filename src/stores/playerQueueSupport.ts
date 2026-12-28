@@ -6,6 +6,8 @@
  * bindPlayerQueueSupport 注入状态与后端加载状态，playerStore 保留同名 re-export。
  */
 import * as api from '../api/modules'
+import type { AutoMixMode } from '../config/automix'
+import { isAutoMixActive } from '@automix-runtime'
 import type { Song } from '../types'
 import { usePlayQueueStore, usePlayerSettingsStore, type QueueSource } from './playQueueStore'
 import { useLibraryStore } from './libraryStore'
@@ -21,6 +23,7 @@ const log = (action: string, detail?: string, error?: string) => {
 
 export interface QueueSupportPlayerState {
   gaplessEnabled: boolean
+  automixMode: AutoMixMode
   isPlaying: boolean
   currentSong: Song | null
 }
@@ -96,7 +99,7 @@ export function syncGaplessAfterQueueChange(): void {
   if (
     bridge &&
     state &&
-    state.gaplessEnabled &&
+    (state.gaplessEnabled || isAutoMixActive(state)) &&
     state.isPlaying &&
     state.currentSong &&
     bridge.isBackendLoaded()
@@ -116,7 +119,7 @@ export async function prepareGaplessNext(): Promise<void> {
   if (
     !bridge ||
     !state ||
-    !state.gaplessEnabled ||
+    (!state.gaplessEnabled && !isAutoMixActive(state)) ||
     !state.isPlaying ||
     !state.currentSong ||
     !bridge.isBackendLoaded()

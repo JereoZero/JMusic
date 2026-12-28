@@ -159,7 +159,7 @@ export default function SettingsView({
               onClick={() => handleTabChange('interface')}
               primaryColor={primaryColor}
             >
-              界面
+              视听
             </TabButton>
             {IS_PRO_EDITION && (
               <TabButton
@@ -221,7 +221,10 @@ export default function SettingsView({
                 transition={{ duration: 0.34, ease: GRAVITY_EASE }}
                 className="space-y-6"
               >
-                <SettingsInterfaceTab />
+                <SettingsInterfaceTab
+                  primaryColor={primaryColor}
+                  playbackBusy={generalTabProps.playbackBusy}
+                />
               </motion.div>
             )}
 
