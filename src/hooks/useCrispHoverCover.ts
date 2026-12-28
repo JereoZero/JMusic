@@ -54,8 +54,9 @@ function gravityEase(x: number): number {
 }
 
 /**
- * 封面外框的清晰悬停缩放：用设备像素对齐的布局宽高逐帧推进，而不是 CSS transform / scale。
- * 浏览器始终按当前尺寸重排重绘封面图，避免合成层把 48px 栅格位图直接放大导致悬停时短暂发虚。
+ * 封面外框的清晰悬停缩放：过渡帧用连续亚像素布局宽高逐帧推进，避免 125%/150% 缩放下
+ * 被量化成整像素台阶；仅在停稳后按设备像素对齐，并按当前尺寸重排重绘封面图，
+ * 避免合成层把 48px 栅格位图直接放大导致悬停时短暂发虚。
  * 调用方需在按钮外提供固定尺寸的居中容器，防止尺寸变化推挤相邻控件。
  */
 export function useCrispHoverCover<T extends HTMLElement>(
@@ -72,13 +73,16 @@ export function useCrispHoverCover<T extends HTMLElement>(
   hoverScaleRef.current = hoverScale
   pressScaleRef.current = pressScale
 
-  const applySize = useCallback((size: number) => {
+  const applySize = useCallback((size: number, snapToDevicePixel = false) => {
     const el = ref.current
     if (!el) return
     const dpr =
       typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1
-    const snapped = Math.round(size * dpr) / dpr
-    el.style.setProperty('--crisp-cover-size', `${snapped}px`)
+    // 只有停稳后的最终尺寸按设备像素对齐，保证清晰度；
+    // 过渡帧若也逐帧取整，4.8px 的伸缩行程在 125% 缩放下只剩 6 个整像素台阶，
+    // 560ms 回缩会呈逐格跳动/抖动，因此中间帧保留亚像素尺寸连续推进。
+    const value = snapToDevicePixel ? Math.round(size * dpr) / dpr : Math.round(size * 1000) / 1000
+    el.style.setProperty('--crisp-cover-size', `${value}px`)
   }, [])
 
   const getBaseSize = useCallback((): number => {
@@ -117,7 +121,7 @@ export function useCrispHoverCover<T extends HTMLElement>(
           el.style.removeProperty('--crisp-cover-size')
         } else {
           sizeRef.current = target
-          applySize(target)
+          applySize(target, true)
         }
         return
       }
@@ -134,7 +138,7 @@ export function useCrispHoverCover<T extends HTMLElement>(
             el.style.removeProperty('--crisp-cover-size')
           } else {
             sizeRef.current = target
-            applySize(target)
+            applySize(target, true)
           }
           return
         }
