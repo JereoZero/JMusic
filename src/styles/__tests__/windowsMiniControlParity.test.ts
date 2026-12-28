@@ -89,6 +89,36 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(css).toContain('animation: mini-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;')
   })
 
+  it('控制键缩放不被局部 transition 覆盖，模式/喜欢的点击轻弹作用到内部图标避免双层缩放', async () => {
+    const css = await readText('src/styles/base/base.css')
+    const utilities = await readText('src/styles/base/utilities.css')
+
+    // 基础玻璃圆/裸图标块不得再写 transition 简写，否则会以更高特异性覆盖 .dock-hover-scale 的 scale 过渡
+    const glassBlock =
+      css.match(/\[data-mini-player-root\] \.mini-glass-btn \{[\s\S]*?\n\}/)?.[0] ?? ''
+    expect(glassBlock).not.toContain('transition:')
+    const skipBlock =
+      css.match(/\[data-mini-player-root\] \.mini-skip-btn \{[\s\S]*?\n\}/)?.[0] ?? ''
+    expect(skipBlock).not.toContain('transition:')
+
+    // 不带 dock-hover-scale 的返回键保留独立过渡；带缩放的键由全局工具类提供 scale 过渡
+    expect(css).toContain('[data-mini-player-root] .mini-glass-btn:not(.dock-hover-scale) {')
+    expect(css).toContain('[data-mini-player-root] .mini-skip-btn:not(.dock-hover-scale) {')
+    expect(utilities).toContain('scale var(--dock-leave-duration) var(--md-ease-gravity),')
+
+    // mode / like 点击弹动只作用内部图标，不与按钮自身的 dock scale 叠加；返回键保留按钮级弹动
+    expect(css).toContain("[data-mini-control='mode'][data-apple-pop] .mini-control-icon,")
+    expect(css).toContain("[data-mini-control='like'][data-apple-pop] .mini-control-icon {")
+    expect(css).not.toContain("[data-mini-control='mode'][data-apple-pop],")
+    expect(css).not.toContain("[data-mini-control='like'][data-apple-pop],")
+    expect(css).toContain("[data-mini-control='return'][data-apple-pop] {")
+
+    // 减少动态效果列表中补齐返回键与内部图标
+    expect(css).toContain("[data-mini-player-root] [data-mini-control='mode'] .mini-control-icon,")
+    expect(css).toContain("[data-mini-player-root] [data-mini-control='like'] .mini-control-icon,")
+    expect(css).toContain("[data-mini-player-root] [data-mini-control='return'],")
+  })
+
   it('完整标题提示使用亮玻璃面板，Windows 标题投影保留', async () => {
     const css = await readText('src/styles/base/base.css')
     expect(css).toContain('[data-mini-full-title-tip].mini-glass-panel {')
