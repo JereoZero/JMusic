@@ -50,37 +50,47 @@ describe('放大歌词界面风格偏好', () => {
     }
   })
 
-  it('官方样式编号映射唯一：1 classic / 2 flat-fx / 3 windows / 4 wild / 6 apple-css / 7 apple-token', () => {
+  it('样式编号兼容映射：6-1 与 6-2 都回落到数字 6，菜单用 6-1 / 6-2 标签区分', () => {
     expect(getImmersiveLyricsStyleNumber('classic')).toBe(1)
     expect(getImmersiveLyricsStyleNumber('flat-fx')).toBe(2)
     expect(getImmersiveLyricsStyleNumber('windows')).toBe(3)
     expect(getImmersiveLyricsStyleNumber('wild')).toBe(4)
     expect(getImmersiveLyricsStyleNumber('apple-css')).toBe(6)
+    expect(getImmersiveLyricsStyleNumber('apple-css-2')).toBe(6)
     expect(getImmersiveLyricsStyleNumber('apple-token')).toBe(7)
     expect(getImmersiveLyricsStyleByNumber(1)).toBe('classic')
     expect(getImmersiveLyricsStyleByNumber(2)).toBe('flat-fx')
     expect(getImmersiveLyricsStyleByNumber(3)).toBe('windows')
     expect(getImmersiveLyricsStyleByNumber(4)).toBe('wild')
+    // 数字 6 保持旧行为默认落到 6-1；6-2 通过界面选项/持久化值区分
     expect(getImmersiveLyricsStyleByNumber(6)).toBe('apple-css')
     expect(getImmersiveLyricsStyleByNumber(7)).toBe('apple-token')
-    for (const option of IMMERSIVE_STYLE_OPTIONS) {
-      expect(String(getImmersiveLyricsStyleNumber(option.value))).toBe(option.label)
-    }
+    expect(IMMERSIVE_STYLE_OPTIONS.find((option) => option.value === 'apple-css')?.label).toBe(
+      '6-1'
+    )
+    expect(IMMERSIVE_STYLE_OPTIONS.find((option) => option.value === 'apple-css-2')?.label).toBe(
+      '6-2'
+    )
   })
 
-  it('样式6 双版可用，样式4 与样式7 仅在 Pro 构建开放', () => {
+  it('6-1 / 6-2 双版可用，样式4 与样式7 仅在 Pro 构建开放', () => {
     expect(IMMERSIVE_STYLE_OPTIONS.map((option) => option.label)).toEqual(
-      IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7'] : ['1', '2', '3', '6']
+      IS_PRO_EDITION ? ['1', '2', '3', '4', '6-1', '6-2', '7'] : ['1', '2', '3', '6-1', '6-2']
     )
     expect(isImmersiveLyricsStyle('wild')).toBe(IS_PRO_EDITION)
     expect(isImmersiveLyricsStyle('apple-css')).toBe(true)
+    expect(isImmersiveLyricsStyle('apple-css-2')).toBe(true)
     expect(isImmersiveLyricsStyle('apple-token')).toBe(IS_PRO_EDITION)
   })
 
-  it('样式6 偏好双版均可读写持久化', () => {
+  it('6-1 / 6-2 偏好双版均可读写持久化', () => {
     writeImmersiveLyricsStyle('apple-css')
     expect(localStorage.getItem(IMMERSIVE_LYRICS_STYLE_KEY)).toBe('apple-css')
     expect(readImmersiveLyricsStyle()).toBe('apple-css')
+
+    writeImmersiveLyricsStyle('apple-css-2')
+    expect(localStorage.getItem(IMMERSIVE_LYRICS_STYLE_KEY)).toBe('apple-css-2')
+    expect(readImmersiveLyricsStyle()).toBe('apple-css-2')
   })
 
   it('读取样式7 持久化偏好：Pro 版保留，标准版回退平台默认', () => {

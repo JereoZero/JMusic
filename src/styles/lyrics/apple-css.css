@@ -867,19 +867,32 @@
   cursor: pointer;
   transform-origin: left center;
   transform: scale(var(--apple-scale, 1));
+  scale: 1;
   opacity: var(--apple-opacity, 1);
   filter: blur(var(--apple-blur, 0px));
   transition:
     opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
     filter 460ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 260ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform, opacity;
   -webkit-app-region: no-drag;
 }
 
+/* 悬停时更快提亮去模糊，避免旧行在指针移入后还慢半拍；离开后恢复慢速景深过渡 */
 .lyrics-apple-line:not(.is-active):hover {
-  opacity: 0.74;
+  opacity: 0.72;
   filter: blur(0px);
+  transition-duration: 200ms, 220ms, 300ms, 160ms;
+}
+
+/* 参考 Apple Music 行按压反馈（约 0.976 倍）：独立 scale 属性与景深 transform 相乘，不抢滚动/景深过渡 */
+.lyrics-apple-line:active,
+.lyrics-apple-line:not(.is-active):hover:active {
+  scale: 0.976;
+  transition-property: scale;
+  transition-duration: 90ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0.2, 1);
 }
 
 .lyrics-apple-line-main {
@@ -903,6 +916,15 @@
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.36);
 }
 
+.lyrics-apple-line-text .lyrics-apple-token {
+  display: inline-block;
+  white-space: pre;
+  /* 以字脚为缩放锚点：放大时字形向上生长，不把基线往下顶，和上浮位移叠加成「向上托起」 */
+  transform-origin: 50% 100%;
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
 .lyrics-apple-line.is-active .lyrics-apple-line-text {
   font-size: var(--apple-base);
   font-weight: 700;
@@ -911,8 +933,8 @@
 }
 
 .lyrics-apple-line.is-active .lyrics-apple-line-text-base {
-  color: rgba(255, 255, 255, 0.43);
-  text-shadow: none;
+  color: rgba(255, 255, 255, 0.38);
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.28);
 }
 
 .lyrics-apple-line-text-sweep {
@@ -920,22 +942,23 @@
   inset: 0;
   color: #fff;
   pointer-events: none;
+  /* 羽化宽度固定为 0.88em（左右各 0.44em），短行封顶 4.5% 行宽，保证 0/1 进度两端干净 */
   -webkit-mask-image: linear-gradient(
     90deg,
     #000 0%,
-    #000 calc(var(--apple-sweep, -8%) - 4%),
-    transparent calc(var(--apple-sweep, -8%) + 4%)
+    #000 calc(var(--apple-sweep, -4.5%) - min(4.5%, 0.44em)),
+    transparent calc(var(--apple-sweep, -4.5%) + min(4.5%, 0.44em))
   );
   mask-image: linear-gradient(
     90deg,
     #000 0%,
-    #000 calc(var(--apple-sweep, -8%) - 4%),
-    transparent calc(var(--apple-sweep, -8%) + 4%)
+    #000 calc(var(--apple-sweep, -4.5%) - min(4.5%, 0.44em)),
+    transparent calc(var(--apple-sweep, -4.5%) + min(4.5%, 0.44em))
   );
   /* 用 text-shadow 替代 drop-shadow filter：避免每帧更新 mask 时额外做整行模糊合成，降低扫光重绘开销 */
   text-shadow:
     0 2px 20px rgba(0, 0, 0, 0.36),
-    0 0 14px rgba(255, 255, 255, 0.16);
+    0 0 14px rgba(255, 255, 255, 0.12);
   transform: translateZ(0);
   will-change: -webkit-mask-image, mask-image;
 }
@@ -1069,6 +1092,10 @@
   .lyrics-apple-enter {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
+  }
+
+  .lyrics-apple-line {
+    scale: 1 !important;
   }
 
   .lyrics-apple-line,

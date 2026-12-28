@@ -20,6 +20,11 @@ import {
   MAX_LYRIC_FONT_SIZE,
 } from '../../utils/lyricsFontSize'
 
+const STYLE_OPTION_HINTS: Partial<Record<ImmersiveLyricsStyle, string>> = {
+  'apple-css': '克制逐字上浮',
+  'apple-css-2': '强化逐字放大',
+}
+
 interface LyricsFontMenuProps {
   menu: { x: number; y: number } | null
   menuRef: RefObject<HTMLDivElement | null>
@@ -65,7 +70,7 @@ export default function LyricsFontMenu({
       aria-label="歌词字号与偏移调整"
       data-no-drag
       className={cn(
-        'theme-overlay lyrics-font-menu fixed z-[130] w-52 p-2 rounded-[16px] select-none animate-menu-in',
+        'theme-overlay lyrics-font-menu fixed z-[130] w-60 p-2 rounded-[16px] select-none animate-menu-in',
         'border border-[color:var(--hairline)]',
         'shadow-[0_16px_40px_-20px_rgba(0,0,0,0.72)]'
       )}
@@ -97,17 +102,16 @@ export default function LyricsFontMenu({
             <div
               role="group"
               aria-label="切换歌词样式"
-              className="mt-1.5 flex items-center gap-1.5"
+              className="mt-1.5 flex flex-wrap items-center gap-1"
             >
               {IMMERSIVE_STYLE_OPTIONS.map((option) => {
                 const active = immersiveStyle === option.value
+                const hint = STYLE_OPTION_HINTS[option.value]
+                const tooltipLabel = hint
+                  ? `切换歌词样式 ${option.label}（${hint}）`
+                  : `切换歌词样式 ${option.label}`
                 return (
-                  <Tooltip
-                    key={option.value}
-                    label={`切换歌词样式 ${option.label}`}
-                    side="top"
-                    className="contents"
-                  >
+                  <Tooltip key={option.value} label={tooltipLabel} side="top" className="contents">
                     <button
                       type="button"
                       role="menuitemradio"
@@ -115,7 +119,7 @@ export default function LyricsFontMenu({
                       aria-label={`切换歌词样式 ${option.label}`}
                       onClick={() => onChangeStyle(option.value)}
                       className={cn(
-                        'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-7 w-7 items-center justify-center whitespace-nowrap rounded-full p-0 text-[11px] font-semibold transition-colors duration-150',
+                        'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-7 min-w-[28px] items-center justify-center whitespace-nowrap rounded-full px-1.5 py-0 text-[11px] font-semibold transition-colors duration-150',
                         active
                           ? 'text-white'
                           : 'bg-white/[0.06] hover:bg-white/[0.12] hover:text-white'

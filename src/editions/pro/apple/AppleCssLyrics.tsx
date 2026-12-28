@@ -24,11 +24,17 @@ import type { LyricsAppleImmersiveProps } from '../../lyricsAppleTypes'
 import {
   APPLE_BROWSE_RESUME_MS,
   APPLE_CSS_FOCUS_RATIO,
+  APPLE_TOKEN_MOTION_PROFILE,
+  APPLE_TOKEN_MOTION_PROFILE_STRONG,
   appleSweepMaskPercent,
+  appleTokenTransform,
   clampAppleBrowseTarget,
   computeAppleLineProgress,
   computeAppleRowDepth,
+  computeAppleTokenMotion,
+  getAppleLineBeads,
   getAppleSpringParams,
+  type AppleSweepBead,
   type AppleSpringParams,
 } from './appleCssMotion'
 
@@ -44,6 +50,20 @@ const APPLE_PLAY_MODE_META: Record<PlayMode, { label: string; description?: stri
   hot: { label: '随机热播', description: '增加高播放次数歌曲的权重' },
 }
 
+function renderAppleLineContent(text: string, tokens: AppleSweepBead[] | null) {
+  if (!tokens || tokens.length === 0) return text
+  return tokens.map((bead, index) => (
+    <span
+      key={`${bead.startMs}-${index}`}
+      className={cn('lyrics-apple-token', bead.emphasis && 'is-emphasis')}
+      data-apple-token={index}
+      data-apple-token-emphasis={bead.emphasis ? '1' : undefined}
+    >
+      {bead.text}
+    </span>
+  ))
+}
+
 /**
  * 样式 6 · Apple 原生歌词 · DOM + CSS Mask 扫光
  *
@@ -57,6 +77,7 @@ const APPLE_PLAY_MODE_META: Record<PlayMode, { label: string; description?: stri
  * 与后续 7–10 号的区别：本版是纯 DOM + CSS mask 的基准实现，不引入逐字节点、Canvas、SVG 或 WebGL。
  */
 export default function AppleCssLyrics({
+  appleCssVariant = '6-1',
   palette,
   accent,
   styleVars,
@@ -98,6 +119,8 @@ export default function AppleCssLyrics({
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const [playFlash, triggerPlayBounce, playAction] = useApplePlayBounce(isPlaying)
   const [skipFlash, triggerSkipRoll] = useAppleSkipRoll()
+  const tokenMotionProfile =
+    appleCssVariant === '6-2' ? APPLE_TOKEN_MOTION_PROFILE_STRONG : APPLE_TOKEN_MOTION_PROFILE
 
   const activeIndex =
     localFocusIndex !== null && localFocusIndex >= 0 && localFocusIndex < lyricLines.length
@@ -114,6 +137,18 @@ export default function AppleCssLyrics({
     if (hsl.s < 12) return '#ffffff'
     return colord({ h: hsl.h, s: Math.max(hsl.s, 86), l: 68 }).toHex()
   })()
+
+  const activeLine =
+    activeIndex >= 0 && activeIndex < lyricLines.length ? lyricLines[activeIndex] : undefined
+  const activeNextLine = activeIndex >= 0 ? lyricLines[activeIndex + 1] : undefined
+  const activeBeads = useMemo(
+    () => (activeLine ? getAppleLineBeads(activeLine, activeNextLine) : []),
+    [activeLine, activeNextLine]
+  )
+  const activeTokens = useMemo(() => {
+    if (!activeLine || activeBeads.length === 0) return null
+    return activeBeads.map((bead) => bead.text).join('') === activeLine.text ? activeBeads : null
+  }, [activeLine, activeBeads])
 
   const stageHeight = viewportSize.height > 0 ? viewportSize.height : 620
   const focusY = stageHeight * APPLE_CSS_FOCUS_RATIO
@@ -157,6 +192,13 @@ export default function AppleCssLyrics({
   const timeAnchorRef = useRef({ time: 0, perf: 0 })
   const lastSweepIndexRef = useRef(-1)
   const lastSweepPercentRef = useRef(-999)
+  const tokenElsRef = useRef<{
+    index: number
+    base: HTMLElement[]
+    sweep: HTMLElement[]
+  }>({ index: -1, base: [], sweep: [] })
+  const tokenMotionProfileRef = useRef(tokenMotionProfile)
+  tokenMotionProfileRef.current = tokenMotionProfile
 
   const prevLayoutRef = useRef<{
     lines: typeof lyricLines
@@ -208,6 +250,54 @@ export default function AppleCssLyrics({
     return Math.min(timeAnchorRef.current.time + elapsed, raw + 0.35)
   }, [])
 
+  const syncActiveTokenMotion = useCallback((time: number, idx: number, force = false) => {
+    const tokenEls = tokenElsRef.current
+    if (idx < 0 || tokenEls.index !== idx || tokenEls.base.length === 0) return
+    const lines = linesRef.current
+    const line = lines[idx]
+    if (!line) return
+
+    if (reducedMotionRef.current) {
+      for (const el of tokenEls.base) {
+        if (el.style.transform) el.style.transform = ''
+        delete el.dataset.appleTokenMotion
+      }
+      for (const el of tokenEls.sweep) {
+        if (el.style.transform) el.style.transform = ''
+        if (el.style.textShadow) el.style.textShadow = ''
+        delete el.dataset.appleTokenMotion
+      }
+      return
+    }
+
+    const beads = getAppleLineBeads(line, lines[idx + 1])
+    const effectiveMs = time * 1000 - offsetMsRef.current
+    const states = computeAppleTokenMotion(beads, effectiveMs, tokenMotionProfileRef.current)
+    const count = Math.min(states.length, tokenEls.base.length, tokenEls.sweep.length)
+    for (let i = 0; i < count; i += 1) {
+      const state = states[i]
+      const motionKey = `${state.liftEm.toFixed(4)}|${state.scale.toFixed(4)}|${state.glow.toFixed(3)}`
+      const base = tokenEls.base[i]
+      const sweep = tokenEls.sweep[i]
+      const baseChanged = base && (force || base.dataset.appleTokenMotion !== motionKey)
+      const sweepChanged = sweep && (force || sweep.dataset.appleTokenMotion !== motionKey)
+      if (!baseChanged && !sweepChanged) continue
+      const transform = appleTokenTransform(state, beads[i]?.text ?? '')
+      if (baseChanged) {
+        base.style.transform = transform
+        base.dataset.appleTokenMotion = motionKey
+      }
+      if (sweepChanged) {
+        sweep.style.transform = transform
+        sweep.style.textShadow =
+          state.glow > 0.005
+            ? `0 2px 20px rgba(0, 0, 0, 0.36), 0 0 0.34em rgba(255, 255, 255, ${state.glow.toFixed(3)})`
+            : ''
+        sweep.dataset.appleTokenMotion = motionKey
+      }
+    }
+  }, [])
+
   const syncActiveSweep = useCallback(
     (now: number, force = false) => {
       const lines = linesRef.current
@@ -231,8 +321,9 @@ export default function AppleCssLyrics({
       ) {
         applySweep(idx, percent)
       }
+      syncActiveTokenMotion(time, idx, force)
     },
-    [applySweep, samplePlaybackTime]
+    [applySweep, samplePlaybackTime, syncActiveTokenMotion]
   )
 
   const ensureLoop = useCallback(() => {
@@ -326,15 +417,27 @@ export default function AppleCssLyrics({
         settledRef.current = true
         applyScrollTransform()
       }
+      // 开启时清掉逐字位移/柔光；关闭时即使当前暂停，也立刻按真实播放时间补一帧逐字状态
+      syncActiveSweep(performance.now(), true)
     }
     sync()
     media.addEventListener?.('change', sync)
     return () => media.removeEventListener?.('change', sync)
-  }, [applyScrollTransform])
+  }, [applyScrollTransform, syncActiveSweep])
 
   useEffect(() => {
     if (isPlaying) ensureLoop()
   }, [isPlaying, ensureLoop])
+
+  // 暂停状态在同一句内拖动进度条时也要即时更新扫光与逐字状态（rAF 在暂停后会停表）
+  useEffect(() => {
+    const unsubscribe = usePlayerStore.subscribe((state, prev) => {
+      if (!state.isPlaying && Math.abs(state.currentTime - prev.currentTime) > 1e-4) {
+        syncActiveSweep(performance.now(), true)
+      }
+    })
+    return unsubscribe
+  }, [syncActiveSweep])
 
   // 清理全部定时器与动画帧
   useEffect(() => {
@@ -412,6 +515,23 @@ export default function AppleCssLyrics({
       }
     }
 
+    const activeRow = activeIndex >= 0 ? rowRefs.current[activeIndex] : null
+    tokenElsRef.current = activeRow
+      ? {
+          index: activeIndex,
+          base: Array.from(
+            activeRow.querySelectorAll<HTMLElement>(
+              '.lyrics-apple-line-text-base .lyrics-apple-token'
+            )
+          ),
+          sweep: Array.from(
+            activeRow.querySelectorAll<HTMLElement>(
+              '.lyrics-apple-line-text-sweep .lyrics-apple-token'
+            )
+          ),
+        }
+      : { index: -1, base: [], sweep: [] }
+
     syncActiveSweep(performance.now(), true)
   }, [
     lyricLines,
@@ -423,6 +543,11 @@ export default function AppleCssLyrics({
     scheduleScroll,
     syncActiveSweep,
   ])
+
+  // 暂停状态下切换 6-1 / 6-2 或调整歌词偏移后，立即用新参数重算当前句逐字状态
+  useLayoutEffect(() => {
+    syncActiveSweep(performance.now(), true)
+  }, [appleCssVariant, lyricOffsetMs, syncActiveSweep])
 
   // 歌词视口滚轮浏览：停止 4 秒后弹簧回到当前句；使用非 passive 监听阻止页面滚动
   useEffect(() => {
@@ -533,8 +658,9 @@ export default function AppleCssLyrics({
     <div
       ref={rootRef}
       data-lyrics-mode="immersive"
-      data-lyrics-style="apple-css"
+      data-lyrics-style={appleCssVariant === '6-2' ? 'apple-css-2' : 'apple-css'}
       data-apple-lyrics="css"
+      data-apple-css-variant={appleCssVariant}
       data-lyrics-playing={isPlaying ? 'true' : 'false'}
       data-play-flash={playFlash ?? undefined}
       data-play-action={playAction ?? undefined}
@@ -824,14 +950,14 @@ export default function AppleCssLyrics({
                     >
                       <div className="lyrics-apple-line-main">
                         <span className="lyrics-apple-line-text lyrics-apple-line-text-base">
-                          {line.text}
+                          {renderAppleLineContent(line.text, isActive ? activeTokens : null)}
                         </span>
                         {isActive ? (
                           <span
                             aria-hidden="true"
                             className="lyrics-apple-line-text lyrics-apple-line-text-sweep"
                           >
-                            {line.text}
+                            {renderAppleLineContent(line.text, activeTokens)}
                           </span>
                         ) : null}
                       </div>

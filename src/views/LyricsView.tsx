@@ -576,6 +576,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         styleNumber: getImmersiveLyricsStyleNumber(
           immersiveStyle
         ) as LyricsAppleImmersiveProps['styleNumber'],
+        appleCssVariant: immersiveStyle === 'apple-css-2' ? '6-2' : '6-1',
         palette: flatPalette,
         accent: immersiveAccent,
         styleVars: immersiveVars,

@@ -64,6 +64,18 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(css).toContain('will-change: -webkit-mask-image, mask-image;')
   })
 
+  it('6 号逐字动效以字脚为缩放锚点，扫光羽化 0.88em 封顶，行按压有缩放反馈', async () => {
+    const css = await readProjectFile('src/styles/lyrics/apple-css.css')
+    expect(css).toMatch(
+      /\.lyrics-apple-line-text \.lyrics-apple-token \{[\s\S]*?transform-origin: 50% 100%;/
+    )
+    expect(css).toContain('min(4.5%, 0.44em)')
+    expect(css).toMatch(
+      /\.lyrics-apple-line:active,[\s\S]*?\.lyrics-apple-line:not\(\.is-active\):hover:active \{[\s\S]*?scale: 0\.976;/
+    )
+    expect(css).toContain('var(--apple-sweep, -4.5%)')
+  })
+
   it('功能文案同步：样式 6 双版可用，样式 7 仍为 Pro 专属', async () => {
     const prompts = await readProjectFile('src/config/libraryPrompts.ts')
     expect(prompts).toContain('Apple 原生歌词样式 7')
