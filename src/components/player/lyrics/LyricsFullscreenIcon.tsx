@@ -15,7 +15,7 @@ interface LyricsFullscreenIconProps {
 export default function LyricsFullscreenIcon({
   direction,
   size = 16,
-  strokeWidth = 2.4,
+  strokeWidth = 2.2,
   className,
 }: LyricsFullscreenIconProps) {
   return (
@@ -35,17 +35,17 @@ export default function LyricsFullscreenIcon({
     >
       {direction === 'enter' ? (
         <>
-          <path d="M14.2 9.8L20.4 3.6" />
-          <path d="M20.4 8.8V3.6H15.2" />
-          <path d="M9.8 14.2L3.6 20.4" />
-          <path d="M3.6 15.2V20.4H8.8" />
+          <path d="M14.2 9.8L21.2 2.8" />
+          <path d="M21.2 8.8V2.8H15.2" />
+          <path d="M9.8 14.2L2.8 21.2" />
+          <path d="M2.8 15.2V21.2H8.8" />
         </>
       ) : (
         <>
-          <path d="M3.6 20.4L9.8 14.2" />
-          <path d="M9.8 19.4V14.2H4.6" />
-          <path d="M20.4 3.6L14.2 9.8" />
-          <path d="M14.2 4.6V9.8H19.4" />
+          <path d="M2.8 21.2L9.8 14.2" />
+          <path d="M9.8 20.2V14.2H3.8" />
+          <path d="M21.2 2.8L14.2 9.8" />
+          <path d="M14.2 3.8V9.8H20.2" />
         </>
       )}
     </svg>

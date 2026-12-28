@@ -28,6 +28,8 @@ describe('LyricsFullscreenIcon', () => {
     expect(
       Math.min(...xs.filter((x) => x > 12)) - Math.max(...xs.filter((x) => x < 12))
     ).toBeGreaterThan(4.39)
+    expect(container.querySelector('svg')).toHaveAttribute('stroke-width', '2.2')
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(18.4, 2)
   })
 
   it('退出全屏的两枚箭头沿同一条左下—右上对角线向内收拢', () => {
@@ -42,5 +44,7 @@ describe('LyricsFullscreenIcon', () => {
     expect(
       Math.min(...xs.filter((x) => x > 12)) - Math.max(...xs.filter((x) => x < 12))
     ).toBeGreaterThan(4.39)
+    expect(container.querySelector('svg')).toHaveAttribute('stroke-width', '2.2')
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(18.4, 2)
   })
 })
