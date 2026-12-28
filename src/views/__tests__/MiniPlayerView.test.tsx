@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, createEvent, act } from '../../test/utils'
 import MiniPlayerView, {
+  MINI_EXIT_FEEDBACK_MS,
   MINI_EXIT_HINT_DELAY_MS,
   MINI_TITLE_TIP_DELAY_MS,
   MINI_WHEEL_SEEK_DELAY_MS,
@@ -560,13 +561,33 @@ describe('MiniPlayerView', () => {
       for (const handle of handles) {
         expect(handle).toHaveAttribute('data-no-drag')
       }
-      expect(handles[0].style.width).toContain('clamp(24px')
-      expect(handles[1].style.width).toContain('clamp(44px')
+      expect(handles[0].style.width).toContain('clamp(28px')
+      expect(handles[1].style.width).toContain('clamp(56px')
       for (const handle of handles) {
         expect(handle.className).toContain('cursor-default')
         expect(handle.className).not.toContain('cursor-ew-resize')
         expect(handle.className).not.toContain('cursor-nwse-resize')
       }
+    })
+
+    it('缩放热区位于未裁切的专辑框外壳内，另有右下角 L 形顶层抓取带（不放进把手列表）', () => {
+      const { container } = render(<MiniPlayerView />)
+      const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
+      const surface = frame.querySelector('[data-mini-album-surface]') as HTMLElement
+      expect(surface).not.toBeNull()
+      // 外层只在 surface 内裁切圆角；热区是外壳直接子元素，不继承 overflow-hidden
+      expect(surface.className).toContain('overflow-hidden')
+      expect(surface.querySelector('[data-mini-resize-handle]')).toBeNull()
+      expect(frame.querySelector('[data-mini-resize-handle="e"]')).not.toBeNull()
+      expect(frame.querySelector('[data-mini-resize-handle="se"]')).not.toBeNull()
+      const bottom = frame.querySelector('[data-mini-corner-priority="bottom"]') as HTMLElement
+      const right = frame.querySelector('[data-mini-corner-priority="right"]') as HTMLElement
+      expect(bottom).not.toBeNull()
+      expect(right).not.toBeNull()
+      expect(bottom.className).toContain('z-[40]')
+      expect(right.className).toContain('z-[40]')
+      expect(bottom).toHaveAttribute('data-no-drag')
+      expect(right).toHaveAttribute('data-no-drag')
     })
 
     it('默认控制条贴底 pb-5，控制行 38/38/46/38/38 间距 4px，退出 36px 玻璃圆，顺序播放图标 18×15', () => {
@@ -868,12 +889,96 @@ describe('MiniPlayerView', () => {
       expect(onExit).not.toHaveBeenCalled()
     })
 
-    it('右上角展开按钮也能退出', () => {
+    it('600ms 内连续两次点击封面（小幅抖动）也触发退出，不依赖原生 dblclick', () => {
       const onExit = vi.fn()
-      render(<MiniPlayerView onExit={onExit} />)
+      const nowSpy = vi.spyOn(Date, 'now')
+      let now = 1000
+      nowSpy.mockImplementation(() => now)
+      try {
+        render(<MiniPlayerView onExit={onExit} />)
+        const cover = screen.getByLabelText('双击专辑封面返回正常模式')
 
-      fireEvent.click(screen.getByRole('button', { name: '返回正常模式' }))
-      expect(onExit).toHaveBeenCalledTimes(1)
+        fireEvent.click(cover, { button: 0, clientX: 100, clientY: 100 })
+        now = 1580
+        fireEvent.click(cover, { button: 0, clientX: 108, clientY: 105 })
+
+        expect(onExit).toHaveBeenCalledTimes(1)
+      } finally {
+        nowSpy.mockRestore()
+      }
+    })
+
+    it('两次点击间隔超过 600ms 或位移超过 12px 不触发退出', () => {
+      const onExit = vi.fn()
+      const nowSpy = vi.spyOn(Date, 'now')
+      let now = 1000
+      nowSpy.mockImplementation(() => now)
+      try {
+        render(<MiniPlayerView onExit={onExit} />)
+        const cover = screen.getByLabelText('双击专辑封面返回正常模式')
+
+        fireEvent.click(cover, { button: 0, clientX: 100, clientY: 100 })
+        now = 1700
+        fireEvent.click(cover, { button: 0, clientX: 100, clientY: 100 })
+        now = 1750
+        fireEvent.click(cover, { button: 0, clientX: 130, clientY: 100 })
+
+        expect(onExit).not.toHaveBeenCalled()
+      } finally {
+        nowSpy.mockRestore()
+      }
+    })
+
+    it('命中扩展不重叠：控制行按钮统一 2px，避免相邻按钮透明热区互相拦截', () => {
+      render(<MiniPlayerView onExit={vi.fn()} />)
+      const controls = ['mode', 'prev', 'pause', 'next', 'like']
+      for (const name of controls) {
+        const button = document.querySelector(`[data-mini-control="${name}"]`)
+        expect(button).not.toBeNull()
+        expect(button?.className).toContain('hit-expand [--hit-expand:2px]')
+      }
+    })
+
+    it('右上角展开按钮先给 260ms 轻弹反馈，再退出', () => {
+      vi.useFakeTimers()
+      try {
+        const onExit = vi.fn()
+        render(<MiniPlayerView onExit={onExit} />)
+        const returnBtn = screen.getByRole('button', { name: '返回正常模式' })
+
+        fireEvent.click(returnBtn)
+        expect(returnBtn).toHaveAttribute('data-apple-pop', 'true')
+        expect(onExit).not.toHaveBeenCalled()
+
+        act(() => {
+          vi.advanceTimersByTime(MINI_EXIT_FEEDBACK_MS - 1)
+        })
+        expect(onExit).not.toHaveBeenCalled()
+        act(() => {
+          vi.advanceTimersByTime(1)
+        })
+        expect(onExit).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('返回键反馈期间重复点击只退出一次', () => {
+      vi.useFakeTimers()
+      try {
+        const onExit = vi.fn()
+        render(<MiniPlayerView onExit={onExit} />)
+        const returnBtn = screen.getByRole('button', { name: '返回正常模式' })
+
+        fireEvent.click(returnBtn)
+        fireEvent.click(returnBtn)
+        act(() => {
+          vi.advanceTimersByTime(MINI_EXIT_FEEDBACK_MS)
+        })
+        expect(onExit).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('不传 onExit 时没有展开按钮', () => {
@@ -935,7 +1040,7 @@ describe('MiniPlayerView', () => {
       expect(emptyHeart).toHaveClass('mini-control-icon')
 
       const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
-      expect(frame).toHaveClass('rounded-[18px]')
+      expect(frame.querySelector('[data-mini-album-surface]')).toHaveClass('rounded-[18px]')
       const hoverLayer = container.querySelector('[data-mini-hover-layer]') as HTMLElement
       expect(hoverLayer).toHaveClass('z-20')
       // 局部遮罩：不再整张封面铺满黑色渐变
@@ -1101,26 +1206,35 @@ describe('MiniPlayerView', () => {
 
       const returnIcon = returnBtn.querySelector('[data-mini-return-icon]') as SVGElement
       expect(returnIcon).not.toBeNull()
-      expect(returnIcon).toHaveAttribute('width', '16')
-      expect(returnIcon).toHaveAttribute('height', '16')
+      expect(returnIcon).toHaveAttribute('width', '18')
+      expect(returnIcon).toHaveAttribute('height', '18')
       expect(returnIcon).toHaveAttribute('viewBox', '0 0 24 24')
-      expect(returnIcon).toHaveAttribute('stroke-width', '2.8')
+      expect(returnIcon).toHaveAttribute('stroke-width', '2')
       expect(returnIcon).toHaveClass('mini-exit-icon')
       const arrowPaths = Array.from(returnIcon.querySelectorAll('path')).map((path) =>
         path.getAttribute('d')
       )
       expect(arrowPaths).toEqual([
-        'M14.9 9.1L20.4 3.6',
+        'M14.2 9.8L20.4 3.6',
         'M20.4 8.8V3.6H15.2',
-        'M9.1 14.9L3.6 20.4',
+        'M9.8 14.2L3.6 20.4',
         'M3.6 15.2V20.4H8.8',
       ])
 
-      // 外圈保持固定，点击只触发图标 Bounce
-      fireEvent.click(returnBtn)
-      expect(onExit).toHaveBeenCalledTimes(1)
-      expect(returnBtn).toHaveAttribute('data-apple-pop', 'true')
-      expect(returnBtn.querySelector('[data-mini-return-icon]')).toHaveClass('mini-exit-icon')
+      // 外圈与图标一致：点击先触发 260ms 轻弹反馈，再退出
+      vi.useFakeTimers()
+      try {
+        fireEvent.click(returnBtn)
+        expect(onExit).not.toHaveBeenCalled()
+        expect(returnBtn).toHaveAttribute('data-apple-pop', 'true')
+        expect(returnBtn.querySelector('[data-mini-return-icon]')).toHaveClass('mini-exit-icon')
+        act(() => {
+          vi.advanceTimersByTime(MINI_EXIT_FEEDBACK_MS)
+        })
+        expect(onExit).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
 
       expect(returnBlur).not.toBeNull()
       expect(returnBlur).toHaveClass('opacity-0')
