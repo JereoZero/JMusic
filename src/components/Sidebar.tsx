@@ -61,9 +61,10 @@ interface NavItemProps {
 }
 
 // M3 Expressive 导航：胶囊形交互态 + 选中项整块主题色（含柔和投影），
-// hover/focus/pressed 统一走 .m3-state 状态层叠加；收起后变成 44px 圆球图标按钮。
+// hover/focus/pressed 统一走 .m3-state 状态层叠加；收起后变成 48px 圆球图标按钮。
+// 收起 / 展开的宽度、内边距与文字淡出由 styles/sidebar.css 统一驱动。
 const NAV_ITEM_BASE =
-  'sidebar-nav-item m3-state gravity-press-soft group flex items-center text-[14px] tracking-[-0.01em] select-none rounded-full transition-[width,height,margin-left,padding-left,padding-right,background-color,box-shadow,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+  'sidebar-nav-item m3-state gravity-press-soft group relative flex items-center overflow-hidden text-[14px] tracking-[-0.01em] select-none rounded-full'
 
 const NavItem = memo(function NavItem({
   icon: Icon,
@@ -87,16 +88,11 @@ const NavItem = memo(function NavItem({
       onFocus={onPrefetch}
       className={cn(
         NAV_ITEM_BASE,
-        // 文字改为绝对定位淡出，按钮宽度收缩时不再逐帧重排文本，收起动画更跟手
-        'relative overflow-hidden',
-        // 展开态 48px 高（半径 24）配 32px 图标圆（半径 16），左侧外圆弧与内部图标圆同心。
-        // 采用用户选定的 128px 胶囊宽度：侧栏 148px 内左右各留 10px，左侧内距 18px 使图标
-        // 仍从 28px 开始、中心仍在 44px，文字起点仍与 Logo 右侧文字对齐。
-        // 始终左对齐图标并只过渡宽度 / 左内距：收起时图标中心留在 34px 中轴，
-        // 不再像 justify-center 那样在切换瞬间先跳到按钮中央再缩回
-        collapsed
-          ? 'ml-[10px] h-11 w-11 py-0 pl-1.5 pr-1.5'
-          : '-ml-0.5 h-12 w-[128px] pl-[18px] pr-4',
+        // 文字绝对定位淡出，按钮宽度收缩时不再逐帧重排文本，收起动画更跟手。
+        // 展开 128px / 收起 48px，高度始终 48px：左缘在视口恒为 10px、右缘恒距侧栏右缘 10px，
+        // 收起时活动胶囊仅横向收成 48px 圆，图标随内层平移 10px 落到 34px 中轴；
+        // 列表行高不变，因此收起过程不会出现整列纵向挤压。具体过渡见 styles/sidebar.css。
+        collapsed ? 'ml-2 h-12 w-12 py-0 pl-2 pr-2' : '-ml-0.5 h-12 w-[128px] pl-[18px] pr-4',
         active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
       )}
       style={{
@@ -128,17 +124,12 @@ const NavItem = memo(function NavItem({
           />
         )}
       </span>
-      {/* 导航文字不参与收起时的逐帧布局：固定在图标右侧，仅用合成层 opacity / transform 淡出；
+      {/* 导航文字固定在图标右侧，不参与收起时的逐帧布局，只由 sidebar.css 控制透明度淡出；
           按钮自身 width 收缩时由 overflow-hidden 平滑裁切 */}
       <span className="pointer-events-none absolute left-[66px] top-0 flex h-full items-center">
         <span
           aria-hidden={collapsed || undefined}
-          className={cn(
-            'whitespace-nowrap text-left transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)]',
-            collapsed
-              ? '-translate-x-2 opacity-0 duration-150 delay-0'
-              : 'translate-x-0 opacity-100 duration-200 delay-100'
-          )}
+          className="sidebar-nav-label whitespace-nowrap text-left"
         >
           {label}
         </span>
@@ -234,16 +225,11 @@ const Sidebar = memo(function Sidebar({
     'eyebrow mt-0.5 whitespace-nowrap',
     isTestBuild && 'sidebar-test-version'
   )
-  const brandClass = cn(
-    'flex flex-col leading-tight transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)]',
-    collapsed
-      ? '-translate-x-2 opacity-0 duration-150 delay-0'
-      : 'translate-x-0 opacity-100 duration-200 delay-100'
-  )
-  // Logo 用固定 48px 盒子 + transform scale 缩到 40px（圆角随 transform 等比缩小），
-  // 收起 / 展开只走合成层，不再逐帧变更宽高触发排版。
+  const brandClass = 'sidebar-brand-text flex flex-col leading-tight'
+  // Logo 用固定 48px 盒子 + scale 缩到 40px（圆角随 scale 等比缩小），
+  // 收起 / 展开只走合成层，不再逐帧变更宽高触发排版；时长与曲线由 sidebar.css 驱动。
   const logoIconClass = cn(
-    'h-12 w-12 shrink-0 rounded-[14px] object-contain transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+    'sidebar-logo-icon h-12 w-12 shrink-0 rounded-[14px] object-contain',
     collapsed ? 'scale-[0.8333]' : 'scale-100'
   )
   const logoNode = (
@@ -261,7 +247,7 @@ const Sidebar = memo(function Sidebar({
         <span
           aria-hidden="true"
           className={cn(
-            'logo-liquid-glass pointer-events-none absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-[14px] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            'logo-liquid-glass sidebar-logo-glass pointer-events-none absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-[14px]',
             collapsed ? 'scale-[0.8333]' : 'scale-100'
           )}
         />
@@ -279,26 +265,18 @@ const Sidebar = memo(function Sidebar({
       // 其余空白处按下即可拖窗口（原先只有 Logo 那一小块能拖）
       data-drag-region
       className={cn(
-        'sidebar-shell relative flex h-full flex-col overflow-hidden select-none transition-[width,background-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'sidebar-shell relative flex h-full flex-col overflow-hidden select-none',
         'bg-[var(--surface-1)]',
         collapsed ? 'w-[68px]' : 'w-[148px]',
         'border-r border-[color:var(--hairline)]'
       )}
-      style={{
-        ...(backgroundColor ? { backgroundColor } : {}),
-        // 宽度收起仍保持原 300ms 曲线；专辑底色与全局 320ms 表面色通道对齐
-        transition:
-          'width 300ms cubic-bezier(0.22, 1, 0.36, 1), background-color 320ms cubic-bezier(0.33, 0, 0.67, 1)',
-      }}
+      style={backgroundColor ? { backgroundColor } : undefined}
     >
-      {/* 固定 148px 内层 + 整体平移：宽度和所有横向位置由同一条 300ms 曲线驱动，
-          收起时内层平移 -10px，图标 / Logo / 分隔线共享同一路径，避免多属性各自过渡造成晃动 */}
+      {/* 固定 148px 内层 + 整体平移：宽度、内层平移与按钮水平几何由 sidebar.css 同一条
+          200ms（收起）/ 280ms（展开）曲线驱动，图标 / Logo / 活动胶囊共享同一路径 */}
       <div
         data-sidebar-inner
-        className={cn(
-          'sidebar-inner absolute inset-y-0 left-0 flex w-[148px] flex-col p-3 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-          collapsed ? '-translate-x-[10px]' : 'translate-x-0'
-        )}
+        className="sidebar-inner absolute inset-y-0 left-0 flex w-[148px] flex-col p-3"
       >
         {/* macOS 收起态：交通灯独立顶区。展开态保持挂载并平滑收放到 0 高，上边线跟着同一条曲线移动 */}
         {isMacOS && (
@@ -306,7 +284,7 @@ const Sidebar = memo(function Sidebar({
             aria-hidden="true"
             data-mac-traffic-zone
             className={cn(
-              'relative -mx-3 -mt-3 shrink-0 overflow-hidden transition-[height,margin-bottom] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+              'relative -mx-3 -mt-3 shrink-0 overflow-hidden',
               // 收起态：交通灯胶囊高 32px，Logo 顶部留 14px（与 68px 窄栏左右 14px 留白一致）
               // → 胶囊下边线到 Logo 顶 = 14px；mb 0.5(2px) + Logo 盒子内 4px 居中缩进 = 6px
               collapsed ? 'mb-0.5 h-10' : 'mb-0 h-0'
@@ -317,7 +295,7 @@ const Sidebar = memo(function Sidebar({
             点在 Logo 本体上进入 / 退出 mini 模式；收起后只保留 Logo 图标 */}
         <div
           className={cn(
-            'sidebar-logo-row relative mb-4 flex shrink-0 items-center overflow-visible px-2 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            'sidebar-logo-row relative mb-4 flex shrink-0 items-center overflow-visible px-2',
             isMacOS ? (macCollapsed ? 'py-0' : 'pt-12 pb-2') : 'py-3'
           )}
           data-drag-region
@@ -328,7 +306,7 @@ const Sidebar = memo(function Sidebar({
                 type="button"
                 onClick={onLogoClick}
                 className={cn(
-                  'group/logo m3-state gravity-press-soft relative flex shrink-0 items-center rounded-[16px] p-0 text-left transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  'sidebar-logo-button group/logo m3-state gravity-press-soft relative flex shrink-0 items-center rounded-[16px] p-0 text-left',
                   // 展开态 hover 胶囊宽 108px：侧栏 148px 内左右各留 20px，与 Logo 左缘留白对称；
                   // 文字区可用宽度 52px，小写 local 缩小到 14px 使上缘与大写 J 对齐并保证右缘不贴边
                   collapsed ? 'w-12' : 'w-[108px]'
@@ -400,7 +378,7 @@ const Sidebar = memo(function Sidebar({
           </Tooltip>
         </div>
 
-        {/* 底部操作区：与主导航共用同一个 NavItem，收起动画（宽度 / 高度 / 文字收放）完全一致 */}
+        {/* 底部操作区：与主导航共用同一个 NavItem，收起动画（宽度 / 文字收放）完全一致 */}
         <div className="mt-3 space-y-1 border-t border-[color:var(--hairline)] pt-3">
           <NavItem
             icon={collapsed ? PanelLeftOpen : PanelLeftClose}
