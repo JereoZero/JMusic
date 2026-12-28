@@ -220,7 +220,7 @@ function EntityDetail({
                   type="button"
                   aria-label="清空搜索"
                   onClick={() => setSearchInput('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+                  className="dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
                 >
                   <X size={12} />
                 </button>

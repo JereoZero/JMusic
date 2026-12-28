@@ -144,7 +144,7 @@ function ViewHeader({
                   onSearchChange('')
                   inputRef.current?.focus()
                 }}
-                className="hit-expand absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+                className="hit-expand dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
               >
                 <X size={14} />
               </button>

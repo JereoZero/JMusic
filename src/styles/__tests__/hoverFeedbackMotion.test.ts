@@ -155,10 +155,26 @@ describe('通用按钮悬停背景缩放反馈', () => {
       'src/components/artist/ArtistCoverPicker.tsx',
     ]) {
       const source = await readFile(file)
-      expect(source, `${file} 选项行缺少 group`).toContain('m3-state group w-full flex items-center gap-3')
+      expect(source, `${file} 选项行缺少 group`).toContain(
+        'm3-state group w-full flex items-center gap-3'
+      )
       expect(source, `${file} 封面缩略图缺少 1.06 分组悬停缩放`).toContain(
         'dock-hover-group-scale [--dock-hover-scale:1.06]'
       )
+    }
+  })
+
+  it('清空队列筛选与各处清空搜索 X 按钮统一 Dock 1.1 / 0.94 缩放反馈', async () => {
+    const motion = 'dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94]'
+    for (const file of [
+      'src/components/player/QueueFilterBar.tsx',
+      'src/components/ViewHeader.tsx',
+      'src/components/playlist/PlaylistDetail.tsx',
+      'src/components/albums/EntityDetail.tsx',
+      'src/components/GlobalCommandPalette.tsx',
+    ]) {
+      const source = await readFile(file)
+      expect(source, `${file} 清空按钮缺少 Dock 缩放`).toContain(motion)
     }
   })
 

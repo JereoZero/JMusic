@@ -276,7 +276,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
                 setActiveIndex(0)
                 inputRef.current?.focus()
               }}
-              className="hit-expand p-1.5 rounded-full text-zinc-500 hover:text-white"
+              className="hit-expand dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] p-1.5 rounded-full text-zinc-500 hover:text-white"
             >
               <X size={14} />
             </button>

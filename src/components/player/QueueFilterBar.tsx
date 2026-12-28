@@ -31,7 +31,7 @@ export default function QueueFilterBar({ value, onChange, onClear }: QueueFilter
             type="button"
             onClick={onClear}
             aria-label="清空队列筛选"
-            className="hit-expand absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+            className="hit-expand dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
           >
             <X size={12} />
           </button>
