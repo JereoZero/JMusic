@@ -6,6 +6,11 @@ import {
   isSameTrackOrder,
 } from '../playQueueStore'
 import { useLibraryStore } from '../libraryStore'
+import {
+  PLAY_QUEUE_LEGACY_KEY,
+  PLAY_QUEUE_SESSION_KEY,
+  PLAY_QUEUE_STRUCTURE_KEY,
+} from '../playQueuePersistence'
 import type { Song } from '../../types'
 
 // libraryStore → coverStore → playerStore 会在本套件中注册队列播放桥；
@@ -583,20 +588,23 @@ describe('playQueueStore - 队列快照与 lastSongPath', () => {
     expect(state.queueSourceKey).toBeNull()
   })
 
-  it('persist partialize 持久化队列快照、来源上下文与 lastSongPath', () => {
+  it('持久化拆分为轻量会话快照与紧凑结构快照', () => {
     const songs = makeQueue(2)
     usePlayQueueStore.getState().setQueue(songs, 0, 'album', '周杰伦|叶惠美')
     usePlayQueueStore.getState().setLastSongPath('/music/1.mp3')
-    const partialize = usePlayQueueStore.persist.getOptions().partialize as (
-      state: unknown
-    ) => Record<string, unknown>
-    const saved = partialize(usePlayQueueStore.getState())
-    expect(saved.lastSongPath).toBe('/music/1.mp3')
-    expect(saved.queueSource).toBe('album')
-    expect(saved.queueSourceKey).toBe('周杰伦|叶惠美')
-    expect((saved.queue as Song[]).map((s) => s.id)).toEqual(['1', '2'])
-    expect((saved.originalQueue as Song[]).map((s) => s.id)).toEqual(['1', '2'])
-    expect(saved.currentIndex).toBe(0)
+    const session = JSON.parse(localStorage.getItem(PLAY_QUEUE_SESSION_KEY) || '{}')
+    expect(session.lastSongPath).toBe('/music/1.mp3')
+    expect(session.queueSource).toBe('album')
+    expect(session.queueSourceKey).toBe('周杰伦|叶惠美')
+    expect(session.currentIndex).toBe(0)
+    expect(session.lastSong).toMatchObject({ id: '1', path: '/music/1.mp3' })
+    const structure = JSON.parse(localStorage.getItem(PLAY_QUEUE_STRUCTURE_KEY) || '{}')
+    expect(structure.version).toBe(2)
+    expect(structure.queue).toHaveLength(2)
+    expect(structure.original).toHaveLength(2)
+    expect(structure.songs).toHaveLength(2)
+    expect(structure.songs[0][0]).toBe('/music/1.mp3')
+    expect(localStorage.getItem(PLAY_QUEUE_LEGACY_KEY)).toBeNull()
   })
 })
 

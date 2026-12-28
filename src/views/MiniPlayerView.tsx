@@ -5,7 +5,11 @@ import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { Disc3, Heart, Maximize2, Pause, Play } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
-import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
+import {
+  ensurePlayQueueHydrated,
+  usePlayerSettingsStore,
+  usePlayQueueStore,
+} from '../stores/playQueueStore'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import { useRetainedSongCover } from '../hooks/useSongCover'
@@ -403,6 +407,9 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
 
   // 打开列表时把当前歌曲滚到可视区域中间
   const queueListRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (showQueue) ensurePlayQueueHydrated()
+  }, [showQueue])
   useEffect(() => {
     if (!showQueue) return
     const scrollCurrent = () => {

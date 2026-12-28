@@ -22,10 +22,15 @@ import { isInteractiveHotkeyTarget } from './utils/keyboard'
 import { useMiniWindow } from './hooks/useMiniWindow'
 import { useDragRegion } from './hooks/useDragRegion'
 import { usePlayerStore } from './stores/playerStore'
+import { ensurePlayQueueHydrated } from './stores/playQueueStore'
 import { useLibraryStore } from './stores/libraryStore'
 import { initCoverStore } from './stores/coverStore'
 import { suspendMiniPanels } from './stores/miniPanels'
-import { restoreStartupMiniFromBackend, restoreStartupMiniPlayer } from './utils/startupMiniPlayer'
+import {
+  restoreStartupMiniFromBackend,
+  restoreStartupMiniPlayer,
+  scheduleStartupMiniQueueHydration,
+} from './utils/startupMiniPlayer'
 import { invokeRaw } from './api/core'
 import * as api from './api/modules'
 import { markStartupPhase } from './utils/startupMetrics'
@@ -205,6 +210,7 @@ function StartupMiniRoot() {
 
   const handleExit = useCallback(() => {
     if (stageRef.current !== 'mini') return
+    ensurePlayQueueHydrated()
     exitAtRef.current = performance.now()
     document.documentElement.classList.add('mini-startup-exiting')
     stageRef.current = 'exiting'
@@ -376,3 +382,4 @@ const root = document.getElementById('root')
 if (!root) throw new Error('Root element #root not found in DOM')
 markStartupPhase('render-called')
 ReactDOM.createRoot(root).render(<StartupMiniRoot />)
+scheduleStartupMiniQueueHydration()

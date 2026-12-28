@@ -10,7 +10,12 @@ import { listen } from '@tauri-apps/api/event'
 import * as api from '../api/modules'
 import type { Song } from '../types'
 import type { PlayerStore } from './playerStore'
-import { usePlayQueueStore, usePlayerSettingsStore, type QueueSource } from './playQueueStore'
+import {
+  ensurePlayQueueHydrated,
+  usePlayQueueStore,
+  usePlayerSettingsStore,
+  type QueueSource,
+} from './playQueueStore'
 import {
   isSameTrackSet,
   findGaplessNextIndex,
@@ -281,6 +286,7 @@ export async function playSong(
   source: QueueSource = 'local',
   sourceKey: string | null = null
 ): Promise<void> {
+  ensurePlayQueueHydrated()
   const snapshot = snapshotQueue()
   const queueStore = usePlayQueueStore.getState()
 
@@ -333,6 +339,7 @@ export async function playSong(
 }
 
 export async function playSongAtIndex(index: number): Promise<void> {
+  ensurePlayQueueHydrated()
   const queueStore = usePlayQueueStore.getState()
   const song = queueStore.queue[index]
   if (!song) return
@@ -344,6 +351,7 @@ export async function playSongAtIndex(index: number): Promise<void> {
 }
 
 export async function togglePlay(): Promise<void> {
+  ensurePlayQueueHydrated()
   const activeLoad = getActivePlayLoad()
   if (activeLoad) {
     activeLoad.pauseRequested = !activeLoad.pauseRequested
@@ -458,6 +466,7 @@ export async function pause(): Promise<void> {
 }
 
 export async function resume(): Promise<void> {
+  ensurePlayQueueHydrated()
   const activeLoad = getActivePlayLoad()
   if (activeLoad) {
     activeLoad.pauseRequested = false
@@ -563,6 +572,7 @@ export async function seek(time: number): Promise<void> {
 }
 
 export async function playNext(): Promise<void> {
+  ensurePlayQueueHydrated()
   log('点击下一首')
   const queueStore = usePlayQueueStore.getState()
   const { playMode } = usePlayerSettingsStore.getState().settings
@@ -587,6 +597,7 @@ export async function playNext(): Promise<void> {
 }
 
 export async function playPrev(): Promise<void> {
+  ensurePlayQueueHydrated()
   log('点击上一首')
   const queueStore = usePlayQueueStore.getState()
   const { playMode } = usePlayerSettingsStore.getState().settings
@@ -619,6 +630,7 @@ export async function playPrev(): Promise<void> {
 }
 
 export async function restoreLastSong(): Promise<void> {
+  ensurePlayQueueHydrated()
   // 启动即 Mini 时当前曲目/封面已经恢复，用户也可能已在 Mini 里开始播放；
   // 完整主界面挂载后这里不再重复恢复，避免把正在播放的状态重置回暂停。
   if (getPlayer().currentSong || backendLoaded) return
