@@ -103,6 +103,19 @@ custom-protocol = ["tauri/custom-protocol"]
 # Pro 构建：启用 FFmpeg 兜底解码后端（标准版不编译该模块与额外格式）
 pro-formats = []
 
+# 开发阶段使用精简调试信息：保留文件名/行号回溯，依赖不生成调试信息，
+# 降低 codegen/链接耗时与 target 体积。需要变量级完整调试时用 `--profile debugging`
+#（首次使用该 profile 需全量重建）。
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.debugging]
+inherits = "dev"
+debug = true
+
 [profile.release]
 opt-level = 3
 lto = "fat"
