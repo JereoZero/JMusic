@@ -429,7 +429,7 @@ where
     if is_cancelled() {
         anyhow::bail!("Scan cancelled");
     }
-    crate::library_data::sync_library_data(db, &library_data_root).await;
+    let library_sync = crate::library_data::sync_library_data(db, &library_data_root).await;
 
     let cover_pairs_after = match db.get_all_song_cover_pairs().await {
         Ok(pairs) => Some(pairs),
@@ -544,6 +544,7 @@ where
         save_failed,
         covers,
         lyrics,
+        artist_avatars_changed: library_sync.artist_avatars_changed,
         changed_cover_paths,
     };
 
@@ -572,6 +573,7 @@ mod tests {
             save_failed: 1,
             covers: 2,
             lyrics: 1,
+            artist_avatars_changed: true,
             changed_cover_paths: Some(vec!["/music/changed.flac".into()]),
         };
         let value = serde_json::to_value(summary).expect("ScanSummary 应可序列化");
@@ -584,6 +586,7 @@ mod tests {
         assert_eq!(value["save_failed"], 1);
         assert_eq!(value["covers"], 2);
         assert_eq!(value["lyrics"], 1);
+        assert_eq!(value["artist_avatars_changed"], true);
         assert_eq!(
             value["changed_cover_paths"],
             serde_json::json!(["/music/changed.flac"])

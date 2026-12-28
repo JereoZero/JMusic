@@ -366,6 +366,9 @@ fn enforce_avatar_cache_budget_in_dir(
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct AvatarSyncOutcome {
     pub(crate) synced: usize,
+    /// 资料目录变化是否实际改写/删除了应用缓存中的头像内容（供前端判断是否需失效内存头像缓存）。
+    /// 仅「缓存→资料目录」的首次迁移不算，因为应用缓存内容没有变化。
+    pub(crate) cache_changed: bool,
     /// 首次迁移是否已完成（无旧缓存 / 已有资料目录有效头像也算完成，可落标记避免重复判断）
     pub(crate) migration_completed: bool,
     /// 本轮资料目录里实际存在的有效头像文件名；资料目录读取失败时为 None（不清理缓存）
@@ -428,6 +431,7 @@ fn sync_avatars_in_dirs(
 ) -> AvatarSyncOutcome {
     let mut outcome = AvatarSyncOutcome {
         synced: 0,
+        cache_changed: false,
         migration_completed: false,
         durable_names: None,
     };
@@ -440,6 +444,7 @@ fn sync_avatars_in_dirs(
         return outcome;
     }
     let mut synced = 0usize;
+    let mut cache_changed = false;
     let mut migration_completed = true;
 
     // 缓存 → 资料目录：仅在尚未完成迁移、且资料目录没有有效头像时补一份。
@@ -496,6 +501,7 @@ fn sync_avatars_in_dirs(
                 }
                 if write_avatar_atomic(&cache_path, &bytes).is_ok() {
                     synced += 1;
+                    cache_changed = true;
                 }
             }
             Some(names)
@@ -518,6 +524,7 @@ fn sync_avatars_in_dirs(
         );
     }
     outcome.synced = synced;
+    outcome.cache_changed = cache_changed;
     outcome.migration_completed = migration_completed;
     outcome.durable_names = durable_names;
     outcome
@@ -780,6 +787,7 @@ mod tests {
             outcome,
             AvatarSyncOutcome {
                 synced: 1,
+                cache_changed: false,
                 migration_completed: true,
                 durable_names: Some(HashSet::from([name.clone()])),
             }
@@ -829,6 +837,7 @@ mod tests {
             outcome,
             AvatarSyncOutcome {
                 synced: 0,
+                cache_changed: false,
                 migration_completed: true,
                 durable_names: Some(HashSet::new()),
             }
@@ -875,6 +884,44 @@ mod tests {
             Ok(true)
         );
         assert_eq!(fs::read(&cache_path).unwrap(), other_bytes);
+    }
+
+    #[test]
+    fn avatar_sync_reports_cache_changed_only_when_cache_content_is_rewritten() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let durable_dir = tmp.path().join("durable");
+        let cache_dir = tmp.path().join("cache");
+        fs::create_dir_all(&durable_dir).unwrap();
+        fs::create_dir_all(&cache_dir).unwrap();
+
+        let name = avatar_file_name("周杰伦");
+        let durable_bytes = valid_jpeg_fixture();
+        fs::write(durable_dir.join(&name), &durable_bytes).unwrap();
+
+        let first = sync_avatars_in_dirs(&durable_dir, &cache_dir, false);
+        assert_eq!(first.synced, 1);
+        assert!(
+            first.cache_changed,
+            "资料目录头像首次镜像到缓存应标记缓存已变化"
+        );
+        assert_eq!(fs::read(cache_dir.join(&name)).unwrap(), durable_bytes);
+
+        let second = sync_avatars_in_dirs(&durable_dir, &cache_dir, false);
+        assert_eq!(second.synced, 0);
+        assert!(
+            !second.cache_changed,
+            "资料目录与缓存内容一致时不应标记缓存变化"
+        );
+
+        let other_bytes = vec![0xFF, 0xD8, 0x01, 0x02, 0xFF, 0xD9];
+        fs::write(durable_dir.join(&name), &other_bytes).unwrap();
+        let third = sync_avatars_in_dirs(&durable_dir, &cache_dir, false);
+        assert_eq!(third.synced, 1);
+        assert!(
+            third.cache_changed,
+            "资料目录头像内容变化并重写缓存时应标记缓存已变化"
+        );
+        assert_eq!(fs::read(cache_dir.join(&name)).unwrap(), other_bytes);
     }
 
     /// 手动验收用：真实联网请求网易云搜索接口与头像 CDN（music.163.com），依赖网络可达性、

@@ -16,6 +16,7 @@ const summary = (overrides: Partial<RefreshSummary> = {}): RefreshSummary => ({
   covers: 1,
   lyrics: 1,
   external_covers_changed: false,
+  artist_avatars_changed: false,
   ...overrides,
 })
 

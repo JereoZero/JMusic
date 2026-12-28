@@ -49,6 +49,7 @@ pub async fn refresh_song_metadata(
             covers: 0,
             lyrics: 0,
             external_covers_changed: false,
+            artist_avatars_changed: false,
         });
     }
 
@@ -252,6 +253,7 @@ pub async fn refresh_song_metadata(
         .changed_cover_paths
         .iter()
         .any(|path| !requested_paths.contains(path.as_str()));
+    let artist_avatars_changed = library_sync.artist_avatars_changed;
 
     let lyrics = if lyric_paths.is_empty() {
         0
@@ -294,5 +296,6 @@ pub async fn refresh_song_metadata(
         covers,
         lyrics,
         external_covers_changed,
+        artist_avatars_changed,
     })
 }
