@@ -12,9 +12,12 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     const css = await readProjectFile('src/styles/lyrics/apple-css.css')
     expect(css).toContain('.lyrics-apple-play-glyph::before')
     expect(css).toContain("data-playing='false'] .lyrics-apple-play-glyph::before")
-    // 等边圆角播放三角：左右两片叠压并由左片覆盖接缝
-    expect(css).toContain('translateX(-2.89px) scaleX(1.35)')
-    expect(css).toContain('translateX(3.19px) scaleX(1.16)')
+    // 等边圆角播放三角：左右两片叠压 1.6px 并由左片覆盖接缝，斜边在接缝处对齐
+    expect(css).toMatch(/\.lyrics-apple-play-glyph \{[\s\S]*?width: 28px;[\s\S]*?height: 28px;/)
+    expect(css).toContain('translateX(-1.4px) scaleX(1.5333)')
+    expect(css).toContain('translateX(5.6px) scaleX(1.3333)')
+    // 不再单独提升两片为合成层：悬停放大时分离光栅化会在三角中缝留下抗锯齿细缝
+    expect(css).not.toContain('will-change: transform, clip-path')
     expect(css).toMatch(
       /data-playing='false'\] \.lyrics-apple-play-glyph::before \{[^}]*z-index: 1;/
     )

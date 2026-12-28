@@ -561,13 +561,13 @@
 }
 
 /* 播放 / 暂停图标：两片伪元素在「双竖条 ↔ 向右三角」之间做 SF Symbols Replace 式形变。
-   播放态两片在中间叠压 0.8px 并由左片压在上层，避免亚像素抗锯齿留下竖向透明接缝；
-   底 15px、宽约 13px，按等边三角形比例，外缘用多边形切出圆角。 */
+   播放态两片在中间叠压 1.6px 并由左片压在上层，上下斜边在接缝处对齐，避免悬停放大时抗锯齿留下细缝；
+   底 18px、宽约 15.6px，按等边三角形比例并略向右偏置，校正向右三角的视觉重心。 */
 .lyrics-apple-play-glyph {
   position: relative;
   display: block;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   color: currentColor;
 }
 
@@ -577,38 +577,37 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 5.5px;
-  height: 15px;
-  margin-top: -7.5px;
-  margin-left: -2.75px;
-  border-radius: 2.2px;
+  width: 6px;
+  height: 18px;
+  margin-top: -9px;
+  margin-left: -3px;
+  border-radius: 2.4px;
   background: currentColor;
   clip-path: polygon(0 0, 100% 0, 100% 0, 100% 100%, 100% 100%, 0 100%);
   transition:
     clip-path 320ms cubic-bezier(0.32, 0.72, 0, 1),
     transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
-  will-change: transform, clip-path;
 }
 
 /* 暂停态（isPlaying=true）：两根圆角竖条 */
 .lyrics-apple-play-glyph::before {
-  transform: translateX(-4px);
+  transform: translateX(-5px);
 }
 
 .lyrics-apple-play-glyph::after {
-  transform: translateX(4px);
+  transform: translateX(5px);
 }
 
 /* 播放态（isPlaying=false）：两片展开为等边圆角三角，左片右缘叠在右片之上 */
 .lyrics-apple-play[data-playing='false'] .lyrics-apple-play-glyph::before {
-  clip-path: polygon(0 0, 88% 22%, 100% 27%, 100% 73%, 88% 78%, 0 100%);
-  transform: translateX(-2.89px) scaleX(1.35);
+  clip-path: polygon(0 0, 100% 29.5%, 100% 29.5%, 100% 70.5%, 100% 70.5%, 0 100%);
+  transform: translateX(-1.4px) scaleX(1.5333);
   z-index: 1;
 }
 
 .lyrics-apple-play[data-playing='false'] .lyrics-apple-play-glyph::after {
-  clip-path: polygon(0 25.5%, 90% 46%, 100% 50%, 100% 50%, 90% 54%, 0 74.5%);
-  transform: translateX(3.19px) scaleX(1.16);
+  clip-path: polygon(0 24.4%, 88% 47.4%, 100% 50%, 100% 50%, 88% 52.6%, 0 75.6%);
+  transform: translateX(5.6px) scaleX(1.3333);
   z-index: 0;
 }
 
