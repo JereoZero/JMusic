@@ -41,6 +41,7 @@ const okResult = {
     save_failed: 0,
     covers: 0,
     lyrics: 0,
+    changed_cover_paths: [],
   },
 }
 

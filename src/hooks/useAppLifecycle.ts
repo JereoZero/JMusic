@@ -68,7 +68,7 @@ export function useAppLifecycle() {
 
     listen<ScanSummary>('scan_complete', (event) => {
       if (cancelled) return
-      void fetchSongsAfterScan()
+      void fetchSongsAfterScan(event.payload)
       const summary = event.payload
       if (summary.save_failed > 0) {
         toast.error(`扫描完成，但 ${summary.save_failed} 首歌曲未能写入曲库`)
