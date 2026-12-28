@@ -116,12 +116,12 @@ const PlaylistCreatePlaceholder = memo(function PlaylistCreatePlaceholder({
         className={cn(
           'relative flex aspect-square w-full items-center justify-center rounded-[16px]',
           'border-2 border-dashed border-white/20 bg-white/[0.025] text-zinc-500',
-          'transition-[border-color,background-color,color,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-          'hover:border-white/40 hover:bg-white/[0.06] hover:text-white active:scale-[0.98]',
+          'dock-hover-scale [--dock-hover-scale:1.03] [--dock-press-scale:0.98]',
+          'hover:border-white/40 hover:bg-white/[0.06] hover:text-white',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/50'
         )}
       >
-        <span className="dock-hover-group-scale [--dock-hover-scale:1.08] flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/[0.05]">
+        <span className="dock-hover-group-scale [--dock-hover-scale:1.04] flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/[0.05]">
           <Plus size={22} strokeWidth={1.8} />
         </span>
       </button>

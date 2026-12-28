@@ -195,6 +195,14 @@ describe('通用按钮悬停背景缩放反馈', () => {
     )
   })
 
+  it('歌单新建占位卡整卡 Dock 1.03 / 0.98，内层加号悬停 1.04', async () => {
+    const cards = await readFile('src/components/playlist/PlaylistCards.tsx')
+    expect(cards).toContain('dock-hover-scale [--dock-hover-scale:1.03] [--dock-press-scale:0.98]')
+    expect(cards).toContain('dock-hover-group-scale [--dock-hover-scale:1.04]')
+    expect(cards).not.toContain('active:scale-[0.98]')
+    expect(cards).not.toContain('--dock-hover-scale:1.08')
+  })
+
   it('Dock 默认倍率使用零优先级 :where，组件自定义倍率可以覆盖默认值', async () => {
     const css = await readFile('src/styles/base/utilities.css')
     const whereStart = css.indexOf(':where(.dock-hover-scale, .dock-hover-group-scale)')
