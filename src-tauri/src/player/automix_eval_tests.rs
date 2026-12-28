@@ -54,17 +54,32 @@ fn evaluate_one(path: &str) -> String {
     let tail_ms = tail_start.elapsed().as_millis();
     match head {
         Ok(head) => {
-            let (tail_bpm, tail_confidence, tail_phase) = match tail {
-                Ok(Some(grid)) => (
-                    format!("{:.2}", grid.bpm),
-                    format!("{:.3}", grid.confidence),
-                    format!("{:.3}", grid.beat_phase),
-                ),
-                Ok(None) => ("none".into(), "none".into(), "none".into()),
-                Err(error) => (format!("ERR:{error}"), "err".into(), "err".into()),
-            };
+            let (tail_bpm, tail_confidence, tail_phase, tail_downbeat, tail_downbeat_conf) =
+                match tail {
+                    Ok(Some(grid)) => (
+                        format!("{:.2}", grid.bpm),
+                        format!("{:.3}", grid.confidence),
+                        format!("{:.3}", grid.beat_phase),
+                        grid.downbeat_index.to_string(),
+                        format!("{:.3}", grid.downbeat_confidence),
+                    ),
+                    Ok(None) => (
+                        "none".into(),
+                        "none".into(),
+                        "none".into(),
+                        "none".into(),
+                        "none".into(),
+                    ),
+                    Err(error) => (
+                        format!("ERR:{error}"),
+                        "err".into(),
+                        "err".into(),
+                        "err".into(),
+                        "err".into(),
+                    ),
+                };
             format!(
-                "EVAL\t{}\t{:.2}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{}",
+                "EVAL\t{}\t{:.2}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 name,
                 head.bpm,
                 head.confidence,
@@ -74,6 +89,10 @@ fn evaluate_one(path: &str) -> String {
                 tail_bpm,
                 tail_confidence,
                 tail_phase,
+                head.downbeat_index,
+                format!("{:.3}", head.downbeat_confidence),
+                tail_downbeat,
+                tail_downbeat_conf,
                 head_ms,
                 tail_ms
             )
@@ -83,7 +102,7 @@ fn evaluate_one(path: &str) -> String {
 }
 
 /// AutoMix 过渡期响度评测：输出每首曲目的曲首/曲尾有效 RMS 与真实峰值，
-/// 用于检查响度匹配修正与峰值余量在真实曲库上的分布。
+/// 用于检查响度匹配修正在真实曲库上的分布。
 /// 用法同上：`AUTOMIX_EVAL_LIST=/path/to/list.txt cargo test --features pro-formats --bin jlocal eval_automix_loudness -- --ignored --nocapture`
 #[test]
 #[ignore]
@@ -154,7 +173,7 @@ fn eval_automix_loudness() {
 }
 
 /// AutoMix 过渡期信号级离线仿真：从真实曲库抽取 10–20 组相邻曲对，按实际过渡增益
-/// 曲线（等功率 + 响度匹配 + 峰值余量）在样本级混音，统计削波、峰值、中点双轨响度差
+/// 曲线（等功率 + 响度匹配）在样本级混音，统计削波、峰值、中点双轨响度差
 /// 与每 16ms 控制步的最大增益变化。只评估 Smooth 的 8s 等功率核心曲线（三档共用）。
 #[test]
 #[ignore]
@@ -306,11 +325,7 @@ fn eval_automix_transition_simulation() {
                     };
                 };
                 let match_db = loudness_match_db(tail, head, 0.0, 0.0);
-                let mix = Some(TransitionMix {
-                    tail_peak: tail.peak,
-                    head_peak: head.peak,
-                    match_db,
-                });
+                let mix = Some(TransitionMix { match_db });
                 let sample_at = |frames: &[(f32, f32)], sr: u32, secs: f64, ch: usize| -> f64 {
                     let pos = secs * sr as f64;
                     let idx = (pos.floor() as usize).min(frames.len().saturating_sub(1));
@@ -433,8 +448,8 @@ fn eval_automix_transition_simulation() {
     );
 }
 
-/// 新档位真实曲库离线规划评测：按目录/分组给出节拍与起音分析，并对同组相邻曲对
-/// 计算 2-1/2-2、4-1 的实际命中/回退结果，以及 3-1/3-2 的下一首切入点。
+/// 新档位真实曲库离线规划评测：按目录/分组给出节拍、强拍/乐句与起音分析，并对同组相邻曲对
+/// 计算 2-1/2-2/2-3/2-4、4-1/4-2 的实际命中/回退结果，以及 3-1/3-2 的下一首切入点。
 /// 输入列表每行 `group<TAB>path`（无 TAB 时归入 `all`）。
 /// 用法：`AUTOMIX_EVAL_LIST=/path/to/list.txt cargo test --features pro-formats --bin jlocal eval_automix_variant_plans -- --ignored --nocapture`
 #[test]
@@ -500,8 +515,16 @@ fn eval_automix_variant_plans() {
         let strong = row.head.as_ref().map(|h| h.strong_entry).unwrap_or(0.0);
         let tail_bpm = row.tail.map(|g| g.bpm).unwrap_or(0.0);
         let tail_conf = row.tail.map(|g| g.confidence).unwrap_or(0.0);
+        let head_downbeat = row.head.as_ref().map(|h| h.downbeat_index).unwrap_or(0);
+        let head_downbeat_conf = row
+            .head
+            .as_ref()
+            .map(|h| h.downbeat_confidence)
+            .unwrap_or(0.0);
+        let tail_downbeat = row.tail.map(|g| g.downbeat_index).unwrap_or(0);
+        let tail_downbeat_conf = row.tail.map(|g| g.downbeat_confidence).unwrap_or(0.0);
         println!(
-            "VARIANT\t{}\t{}\t{head_bpm:.2}\t{head_conf:.3}\t{tail_bpm:.2}\t{tail_conf:.3}\t{lead:.2}\t{strong:.2}\t{trail:.2}",
+            "VARIANT\t{}\t{}\t{head_bpm:.2}\t{head_conf:.3}\t{tail_bpm:.2}\t{tail_conf:.3}\t{lead:.2}\t{strong:.2}\t{trail:.2}\thead_db={head_downbeat}:{head_downbeat_conf:.3}\ttail_db={tail_downbeat}:{tail_downbeat_conf:.3}",
             row.group,
             row.name,
             trail = row.trailing_silence
@@ -528,16 +551,24 @@ fn eval_automix_variant_plans() {
             .and_then(|(grid, _)| match_tempo_rate(grid.bpm, b.bpm))
             .map(|r| format!("{r:.3}"))
             .unwrap_or_else(|| "none".into());
-        let beat_ok = wait.is_some() && rate != "none";
         let aligned_plan =
             plan_beat_aligned_entry(Some(a), prev.tail, row.head.as_ref(), b.first_audible);
+        // 2-1 现已改为仅拍点对齐、不变速（rate_b = 1.0），rate 仅作为两首速度接近度的诊断信息。
+        let beat_ok = aligned_plan.is_some();
         let beat_quick_ok = aligned_plan.is_some();
         let cut_ok = aligned_plan.is_some();
-        let cut_aligned = aligned_plan.is_some_and(|plan| plan.beat_aligned);
+        let cut_aligned = aligned_plan.as_ref().is_some_and(|plan| plan.beat_aligned);
+        let phrase_ready = wait.is_some_and(|(grid, _)| grid.has_reliable_downbeat());
+        let phrase_aligned = phrase_ready && b.is_reliable() && b.phrase_entry_offset().1;
+        let downbeat_aligned = phrase_ready && b.is_reliable() && b.downbeat_entry_offset().1;
         // 4-1 在进入窗口后选择不晚于可听曲尾前 0.08s 的最晚拍点；用一组典型剩余时间检查目标位置。
         let cut_smoke = wait
             .and_then(|(grid, _)| cut_beat_target(&grid, 100.0, 0.35 + grid.beat_period()))
             .map(|target| format!("{:.2}", target - 100.0))
+            .unwrap_or_else(|| "none".into());
+        let cut_sweep_entry = aligned_plan
+            .as_ref()
+            .map(|plan| format!("{:.2}", plan.start_offset))
             .unwrap_or_else(|| "none".into());
         let filter_entry = if b.is_reliable() {
             b.strong_entry
@@ -545,15 +576,20 @@ fn eval_automix_variant_plans() {
             b.first_audible
         };
         println!(
-            "VARPAIR\t{}\t{} -> {}\tbeat={}\tbeat_quick={}\tcut_beat={}\tcut_aligned={}\tcut_offset={}\trate={rate}\tfilter_entry={filter_entry:.2}\tA_trail={:.2}\tB_lead={:.2}\tA_bpm={:.1}\tA_tail_bpm={:.1}\tB_bpm={:.1}\tA_conf={:.3}\tA_tail_conf={:.3}\tB_conf={:.3}",
+            "VARPAIR\t{}\t{} -> {}\tbeat={}\tbeat_quick={}\tbeat_phrase={}\tphrase_aligned={}\tbeat_phrase_quick={}\tdownbeat_aligned={}\tcut_beat={}\tcut_aligned={}\tcut_offset={}\tcut_sweep={}\tcut_sweep_entry={cut_sweep_entry}\trate={rate}\tfilter_entry={filter_entry:.2}\tA_trail={:.2}\tB_lead={:.2}\tA_bpm={:.1}\tA_tail_bpm={:.1}\tB_bpm={:.1}\tA_conf={:.3}\tA_tail_conf={:.3}\tB_conf={:.3}\tA_db={:.3}\tA_tail_db={:.3}\tB_db={:.3}",
             row.group,
             prev.name,
             row.name,
             if beat_ok { "ok" } else { "fallback_smooth" },
             if beat_quick_ok { "ok" } else { "fallback_short" },
+            if phrase_ready { "ok" } else { "fallback_smooth" },
+            if phrase_aligned { "yes" } else { "first_audible" },
+            if phrase_ready { "ok" } else { "fallback_short" },
+            if downbeat_aligned { "yes" } else { "first_audible" },
             if cut_ok { "ok" } else { "fallback_short" },
             if cut_aligned { "yes" } else { "first_audible" },
             cut_smoke,
+            if cut_ok { "ok" } else { "fallback_sweep" },
             prev.trailing_silence,
             b.first_audible,
             a.bpm,
@@ -561,7 +597,10 @@ fn eval_automix_variant_plans() {
             b.bpm,
             a.confidence,
             prev.tail.map(|g| g.confidence).unwrap_or(0.0),
-            b.confidence
+            b.confidence,
+            a.downbeat_confidence,
+            prev.tail.map(|g| g.downbeat_confidence).unwrap_or(0.0),
+            b.downbeat_confidence
         );
     }
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
