@@ -703,15 +703,13 @@ function LyricsPane({
                 scale: 0.96,
                 transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
               }}
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.96 }}
               transition={{ duration: 0.34, ease: GRAVITY_EASE }}
               onClick={handleResumeFollow}
               aria-label="回到当前播放"
               className={cn(
                 // 不要加 m3-state：它的 position: relative 在样式表后部会覆盖 Tailwind 的 absolute，
                 // 导致按钮掉回文档流、在歌词视口下方被 overflow-hidden 裁掉半截
-                'absolute z-30 flex items-center gap-1.5 whitespace-nowrap px-4 h-9 text-xs font-semibold rounded-full cursor-pointer hover:brightness-110 active:brightness-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
+                'absolute z-30 flex items-center gap-1.5 whitespace-nowrap px-4 h-9 text-xs font-semibold rounded-full cursor-pointer hover:brightness-110 active:brightness-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70 dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96]',
                 fxStyle
                   ? 'right-6 bottom-12 lg-glass'
                   : winStyle

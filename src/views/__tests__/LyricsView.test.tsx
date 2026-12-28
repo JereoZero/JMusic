@@ -202,6 +202,9 @@ describe('LyricsView', () => {
     expect(resumeBtn.className).toContain('absolute')
     expect(resumeBtn.className).toContain('z-30')
     expect(resumeBtn.className).not.toContain('m3-state')
+    expect(resumeBtn.className).toContain('dock-hover-scale')
+    expect(resumeBtn.className).toContain('[--dock-hover-scale:1.04]')
+    expect(resumeBtn.className).toContain('[--dock-press-scale:0.96]')
     // 直接挂在滚动容器下（与带 mask 的歌词视口同级），不会被歌词视口的 overflow-hidden 裁掉
     expect(resumeBtn.parentElement).toBe(scrollArea)
 

@@ -349,6 +349,15 @@ describe('通用按钮悬停背景缩放反馈', () => {
     expect(await readFile('src/components/player/QueueNoMatchState.tsx')).toContain(compactMotion)
   })
 
+  it('歌词手动态「回到当前播放」浮动按钮统一使用 Dock 悬停/按压反馈', async () => {
+    const lyricsPane = await readFile('src/components/player/LyricsPane.tsx')
+    expect(lyricsPane).not.toMatch(/whileHover=\{\{\s*scale/)
+    expect(lyricsPane).not.toMatch(/whileTap=\{\{\s*scale/)
+    expect(lyricsPane).toContain(
+      'dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96]'
+    )
+  })
+
   it('正在播放背景层接管主题表面、毛玻璃与低性能规则', async () => {
     const backgroundTheme = await readFile('src/styles/background-theme.css')
     expect(backgroundTheme).toContain('.now-playing-button-bg {')
