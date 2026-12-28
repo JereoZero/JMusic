@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.13.1** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.13.2** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -322,6 +322,10 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.13.2 (2026-12-28)
+
+- Hover feedback: unified hover and press feedback for lyrics page/menu buttons, playlist/artist cover picker thumbnails, and clear filter/search buttons across the queue and pages.
+- Control feel fix: fixed custom scale factors being overridden by defaults, restoring the intended hover/press feedback for settings tabs, Apple lyric playback controls, Mini player, cover cards and other existing controls.
 ### v1.13.1 (2026-12-28)
 
 - Apple lyrics styles: added Style 6 (available in both Standard and Pro) and Style 7 (Pro-only, with enhanced LRC word-level display), plus play/pause bounce with cover sync, full fade-out/fade-in track transitions, playback mode, like, font size, exit controls and sweep transitions.

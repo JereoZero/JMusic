@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.13.2 (2026-12-28)
+
+> 1.13.2 小版本：按用户指示转正 9 号悬停动效收口大测试通过的候选分支 `accept/9-20261228-motion-polish`（基线 v1.13.1 `68d6e5e`，HEAD `865e035`，含首轮 3 组提交 `25a95e2`、`a7d36eb`、`5f50fa4` 及共享 CSS 修复 `865e035`）。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建。
+
+### ✨ 悬停与按压反馈
+
+- 歌词页与歌词菜单按钮统一 Dock 悬停缩放（`25a95e2`）
+- 歌单 / 歌手封面选择器悬停放大缩略图（`a7d36eb`）
+- 队列清空筛选与全局 / 本地 / 歌单 / 歌手详情清空搜索按钮统一 Dock 缩放（`5f50fa4`）
+- 修复 `.dock-hover-scale` 默认倍率覆盖组件自定义倍率的问题，恢复设置页标签、Apple 歌词播控、Mini 播放器、PlaylistCards、AlbumCoverCard 等既有控件的悬停 / 按压反馈（`865e035`）
+
+### ✅ 验证与版本
+
+- 9 号隔离界面大测试：修复后 `bigtest-final.mjs` 26/26 PASS（歌词第 1 组、封面选择器第 2 组、清空 X 第 3 组及设置页既有显式倍率抽查）
+- 自动门禁：`npm run check` 212 files / 1838 passed / 6 skipped；`npm run check:pro` 212 files / 1842 passed / 2 skipped；`npm run build` / `build:pro` 通过；本轮仅改前端 CSS / TSX / 测试，未重跑 Rust 测试
+- 版本 1.13.2（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.13.2`，未 push、未构建
 ## v1.13.1 (2026-12-28)
 
 > 1.13.1 小版本：按用户指示转正 9 号验收集成分支 `accept/9-20261228-lyrics-bigtest`（基于 v1.13.0 `05db385`，合入 3 号 `session/3-lyrics-apple` `466b8a8` 整分支及 4 项歌词 UI 修复 `ff1342b`、`d7e4885`、`db78485`、`43bcda3`，候选 HEAD `43bcda3`）。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建。

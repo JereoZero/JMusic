@@ -17,6 +17,14 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.13.2',
+    date: '2026-12-28',
+    changes: [
+      '悬停与按压反馈：歌词页与歌词菜单按钮、歌单/歌手封面选择器缩略图、队列与各页面清空搜索/筛选按钮统一悬停放大与按压回弹',
+      '控件手感修复：修复自定义缩放倍率被默认值覆盖，设置页标签、Apple 歌词播控、Mini 播放器与封面卡片等既有控件恢复各自设定的悬停/按压反馈',
+    ],
+  },
+  {
     version: 'v1.13.1',
     date: '2026-12-28',
     changes: [
@@ -1472,6 +1480,14 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.13.2',
+    date: '2026-12-28',
+    changes: [
+      'Hover and press feedback: unified hover and press feedback for lyrics page/menu buttons, playlist/artist cover picker thumbnails, and clear filter/search buttons across the queue and pages',
+      'Control feel fix: fixed custom scale factors being overridden by defaults, restoring the intended hover/press feedback for settings tabs, Apple lyric playback controls, Mini player, cover cards and other existing controls',
+    ],
+  },
   {
     version: 'v1.13.1',
     date: '2026-12-28',
