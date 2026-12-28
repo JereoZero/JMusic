@@ -27,33 +27,366 @@ html.platform-windows .eyebrow {
   font-weight: 500;
 }
 
-/* Mini 控制键图标阴影：对齐 macOS 原生 Mini——未悬停时用暗色双层投影保证亮封面可读，
-   玻璃圆浮现后收成单层轻投影，避免白色图标显得过粗或发虚。 */
-[data-mini-hover-layer] .mini-control-icon {
-  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.72)) drop-shadow(0 1px 5px rgba(0, 0, 0, 0.38));
-  transition: filter 150ms ease-out;
-}
-
-[data-mini-hover-layer] .group\/btn:hover .mini-control-icon {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
-}
-
+/* Mini 控制键（对齐歌词 6 与 Mac 原生 Mini）：
+   - 图标只用单层轻投影：玻璃表面 0.26，裸图标 0.38；不再叠加悬停双层黑阴影；
+   - 材质统一为歌词 6 配方：玻璃圆 rgba(255,255,255,.14) + blur(18px) saturate(150%) + 1px 白边；
+     模式/喜欢/播放/右上扩大为玻璃圆，上一首/下一首均为裸双三角；
+   - 缩放交给全局 dock-hover-scale（进入 260ms / 离开 560ms / 按压 100ms，cubic-bezier(0.22,1,0.36,1)），
+     按歌词 6 的数值：模式/上一首/下一首/喜欢 1.08→0.9，播放 1.05→0.92，退出不缩放。 */
 [data-mini-hover-layer] .mini-control-icon-glass {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.26));
 }
 
-/* Windows Mini 控制键材质：用按钮自身的页面内 backdrop-filter（Chromium 可模糊下方的
-   封面）替代整图预模糊蒙版，模糊严格裁切在按钮圆形内，避免按钮位置出现一块脱节的
-   「灰圆/油光」。常驻键（中央播放 / 返回）与悬停键共用同一套深色半透明玻璃配方。 */
-html.platform-windows [data-mini-player-root] [data-mini-control='pause'],
-html.platform-windows [data-mini-player-root] [data-mini-control='return'],
-html.platform-windows [data-mini-player-root] [data-mini-hover-glass] {
-  background: rgba(20, 20, 24, 0.42);
-  backdrop-filter: blur(18px) saturate(1.45) brightness(0.92);
+[data-mini-hover-layer] .mini-control-icon {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.38));
+}
+
+[data-mini-player-root] .mini-glass-btn {
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  overflow: hidden;
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
   box-shadow:
-    0 4px 14px rgba(0, 0, 0, 0.28),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    0 8px 22px -8px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.18s ease;
+}
+
+[data-mini-player-root] .mini-glass-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+[data-mini-player-root] .mini-skip-btn {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.84);
+  transition:
+    color 0.18s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+[data-mini-player-root] .mini-skip-btn:hover {
+  color: #fff;
+}
+
+/* 上一首 / 下一首点击滚动：双层图标在 30px 渐隐窗内按箭头方向滚出 / 滚入（360ms，38% 交叉点）。
+   字形本体 22px 居中，左右各留 4px 羽化（mask 从透明过渡到不透明），避免硬裁切在边缘切出竖线；
+   行程 26px = 22px 字形 + 4px 羽化，与 Mac 原生 Mini 的 kMiniSkipTravel 一致。 */
+[data-mini-player-root] .mini-skip-glyph {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 22px;
+  margin: 0 -4px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px);
+  mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px);
+}
+
+[data-mini-player-root] .mini-skip-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+}
+
+[data-mini-player-root] .mini-skip-layer-current {
+  z-index: 1;
+}
+
+[data-mini-player-root] .mini-skip-layer-next {
+  z-index: 0;
+  opacity: 0;
+}
+
+@keyframes mini-skip-next-out-a {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(26px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(26px);
+    opacity: 0;
+  }
+}
+
+@keyframes mini-skip-next-out-b {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(26px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(26px);
+    opacity: 0;
+  }
+}
+
+@keyframes mini-skip-next-in-a {
+  0%,
+  38% {
+    transform: translateX(-26px);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(-26px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes mini-skip-next-in-b {
+  0%,
+  38% {
+    transform: translateX(-26px);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(-26px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes mini-skip-prev-out-a {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(-26px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(-26px);
+    opacity: 0;
+  }
+}
+
+@keyframes mini-skip-prev-out-b {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(-26px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(-26px);
+    opacity: 0;
+  }
+}
+
+@keyframes mini-skip-prev-in-a {
+  0%,
+  38% {
+    transform: translateX(26px);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(26px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes mini-skip-prev-in-b {
+  0%,
+  38% {
+    transform: translateX(26px);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(26px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+[data-mini-control='next'][data-skip-flash='a'][data-skip-direction='next']
+  .mini-skip-layer-current {
+  animation: mini-skip-next-out-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+[data-mini-control='next'][data-skip-flash='b'][data-skip-direction='next']
+  .mini-skip-layer-current {
+  animation: mini-skip-next-out-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+[data-mini-control='next'][data-skip-flash='a'][data-skip-direction='next'] .mini-skip-layer-next {
+  animation: mini-skip-next-in-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+[data-mini-control='next'][data-skip-flash='b'][data-skip-direction='next'] .mini-skip-layer-next {
+  animation: mini-skip-next-in-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+[data-mini-control='prev'][data-skip-flash='a'][data-skip-direction='prev']
+  .mini-skip-layer-current {
+  animation: mini-skip-prev-out-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+[data-mini-control='prev'][data-skip-flash='b'][data-skip-direction='prev']
+  .mini-skip-layer-current {
+  animation: mini-skip-prev-out-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+[data-mini-control='prev'][data-skip-flash='a'][data-skip-direction='prev'] .mini-skip-layer-next {
+  animation: mini-skip-prev-in-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+[data-mini-control='prev'][data-skip-flash='b'][data-skip-direction='prev'] .mini-skip-layer-next {
+  animation: mini-skip-prev-in-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+/* 播放 / 暂停字形：两片伪元素在「双竖条 ↔ 向右三角」之间做 SF Symbols Replace 式形变，
+   数值与歌词 6 的 .lyrics-apple-play-glyph 完全一致（底 18px、宽约 15.6px，两片叠压 1.6px）。 */
+[data-mini-player-root] .mini-play-glyph {
+  position: relative;
+  display: block;
+  width: 28px;
+  height: 28px;
+  color: currentColor;
+}
+
+[data-mini-player-root] .mini-play-glyph::before,
+[data-mini-player-root] .mini-play-glyph::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 18px;
+  margin-top: -9px;
+  margin-left: -3px;
+  border-radius: 2.4px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 100% 0, 100% 100%, 100% 100%, 0 100%);
+  transition:
+    clip-path 320ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+[data-mini-player-root] .mini-play-glyph::before {
+  transform: translateX(-5px);
+}
+
+[data-mini-player-root] .mini-play-glyph::after {
+  clip-path: polygon(0 0, 100% 0, 100% 0, 100% 100%, 100% 100%, 100% 100%, 0 100%);
+  transform: translateX(5px);
+}
+
+[data-mini-player-root] [data-mini-control='pause'][data-playing='false'] .mini-play-glyph::before {
+  clip-path: polygon(0 0, 100% 29.5%, 100% 29.5%, 100% 70.5%, 100% 70.5%, 0 100%);
+  transform: translateX(-0.975px) scaleX(1.5333);
+  z-index: 1;
+}
+
+[data-mini-player-root] [data-mini-control='pause'][data-playing='false'] .mini-play-glyph::after {
+  clip-path: polygon(
+    0 24.4%,
+    83.4% 45.7%,
+    87.8% 47.7%,
+    89.3% 50%,
+    87.8% 52.3%,
+    83.4% 54.3%,
+    0 75.6%
+  );
+  transform: translateX(6.025px) scaleX(1.3333);
+  z-index: 0;
+}
+
+@keyframes mini-play-bounce {
+  0% {
+    transform: scale(1);
+  }
+  18% {
+    transform: scale(0.84);
+  }
+  48% {
+    transform: scale(1.14);
+  }
+  70% {
+    transform: scale(0.965);
+  }
+  86% {
+    transform: scale(1.025);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+[data-mini-control='pause'][data-apple-pop] .mini-play-glyph {
+  animation: mini-play-bounce 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+
+@keyframes mini-aux-pop {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(0.9);
+  }
+  68% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+[data-mini-control='mode'][data-apple-pop],
+[data-mini-control='like'][data-apple-pop],
+[data-mini-control='return'][data-apple-pop] {
+  animation: mini-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 完整标题提示改为与 Mac 原生 Mini 一致的亮玻璃面板，不再使用接近纯黑的不透明块 */
+[data-mini-full-title-tip].mini-glass-panel {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(30, 30, 36, 0.3);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  box-shadow:
+    0 8px 22px -8px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+[data-mini-full-title-tip] p {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 /* 亮底 / 复杂封面上悬停标题与歌手仍是白字，加一层轻投影保证可读。 */
@@ -63,110 +396,17 @@ html.platform-windows [data-mini-player-root] [data-mini-title-area] {
     0 0 6px rgba(0, 0, 0, 0.35);
 }
 
-/* Windows Mini 控制键缩放与反馈：对齐当前 Mac 原生 Mini
-   `MiniControlButtonStyle`（hoverScale 1.07 / press 0.88 / hover +0.05 / press -0.04，
-   hover 与 press 都是 SwiftUI `.spring(response: 0.26, dampingFraction: 0.62)`）。
-   - 弹簧用 CSS `linear()` 采样 0.26/0.62 的阶跃响应（约 166ms 首次过冲 +8.4%，
-     ~512ms 收敛），不再沿用之前 260ms 的全局 gravity-snap 曲线；
-   - 普通键的缩放放在按钮自身（不挂 filter，避免形成 Backdrop Root 破坏子层悬停玻璃的
-     backdrop-filter），悬停/按压亮度分别作用在图标与悬停玻璃圆上；常驻键（返回/中央播放）
-     的 filter 与 backdrop-filter 在同一元素上，整体提亮/压暗；
-   - 中央播放/暂停键按用户明确要求悬停保持原位不变形，只保留 +0.05 亮度与按压缩放外的
-     亮度反馈（不套 1.07 hover 放大）。 */
-html.platform-windows [data-mini-player-root] {
-  --mini-control-spring: var(--md-ease-gravity-snap);
-}
-
-@supports (transition-timing-function: linear(0, 1)) {
-  html.platform-windows [data-mini-player-root] {
-    --mini-control-spring: linear(
-      0,
-      0.0633,
-      0.2124,
-      0.3971,
-      0.5822,
-      0.7458,
-      0.8769,
-      0.9725,
-      1.0349,
-      1.0695,
-      1.0827,
-      1.0812,
-      1.0707,
-      1.056,
-      1.0403,
-      1.0258,
-      1.0138,
-      1.0048,
-      0.9986,
-      0.995,
-      0.9933,
-      0.9931,
-      0.9937,
-      0.9949,
-      0.9962,
-      0.9974,
-      0.9985,
-      0.9994,
-      1,
-      1.0003,
-      1.0005,
-      1,
-      1
-    );
+@media (prefers-reduced-motion: reduce) {
+  [data-mini-player-root] .mini-play-glyph,
+  [data-mini-player-root] .mini-play-glyph::before,
+  [data-mini-player-root] .mini-play-glyph::after,
+  [data-mini-player-root] .mini-exit-icon,
+  [data-mini-player-root] [data-mini-control='mode'],
+  [data-mini-player-root] [data-mini-control='like'],
+  [data-mini-player-root] .mini-skip-layer {
+    animation: none !important;
+    transition: none !important;
   }
-}
-
-html.platform-windows [data-mini-player-root] .mini-control-motion {
-  scale: 1;
-  transform-origin: center;
-  transition:
-    scale 512ms var(--mini-control-spring),
-    filter 160ms ease-out;
-}
-
-html.platform-windows [data-mini-player-root] .mini-control-motion:not(:disabled):hover {
-  scale: 1.07;
-}
-
-html.platform-windows [data-mini-player-root] .mini-control-motion:not(:disabled):active {
-  scale: 0.88;
-}
-
-html.platform-windows [data-mini-player-root] .mini-static-btn {
-  transition: filter 120ms ease-out;
-}
-
-html.platform-windows [data-mini-player-root] .mini-static-btn:not(:disabled):hover {
-  filter: brightness(1.05);
-}
-
-html.platform-windows [data-mini-player-root] .mini-static-btn:not(:disabled):active {
-  filter: brightness(0.96);
-}
-
-html.platform-windows [data-mini-player-root] [data-mini-control='return']:not(:disabled):hover {
-  filter: brightness(1.05);
-}
-
-html.platform-windows [data-mini-player-root] [data-mini-control='return']:not(:disabled):active {
-  filter: brightness(0.96);
-}
-
-html.platform-windows [data-mini-player-root] .group\/btn:hover .mini-control-icon {
-  filter: brightness(1.05) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
-}
-
-html.platform-windows [data-mini-player-root] .group\/btn:active .mini-control-icon {
-  filter: brightness(0.96) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
-}
-
-html.platform-windows [data-mini-player-root] .group\/btn:hover [data-mini-hover-glass] {
-  filter: brightness(1.05);
-}
-
-html.platform-windows [data-mini-player-root] .group\/btn:active [data-mini-hover-glass] {
-  filter: brightness(0.96);
 }
 
 /* Mini 队列卡片 / 标题提示入场节奏：对齐 macOS 原生 Mini 的 easeOut 0.20s / 0.16s */
@@ -426,4 +666,14 @@ html.mini-mode body {
   top: auto !important;
   bottom: 0 !important;
   width: 100% !important;
+}
+
+/* Mini 窗口缩放：悬停热区不显示缩放光标，只有按住拖动（hook 写入 data-mini-resize-cursor）时才切换 */
+html[data-mini-resize-cursor='e'],
+html[data-mini-resize-cursor='e'] * {
+  cursor: ew-resize !important;
+}
+html[data-mini-resize-cursor='se'],
+html[data-mini-resize-cursor='se'] * {
+  cursor: nwse-resize !important;
 }

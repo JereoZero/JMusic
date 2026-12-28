@@ -7,74 +7,103 @@ async function readText(relativePath: string): Promise<string> {
   return fs.readFileSync(`${cwd}/${relativePath}`, 'utf8') as string
 }
 
-describe('Windows Mini 控制键图标阴影契约', () => {
-  it('未悬停时使用双层暗色投影，悬停出现玻璃圆后收成单层轻投影', async () => {
+describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () => {
+  it('图标只用单层轻投影，控制键统一为歌词 6 的亮玻璃圆配方', async () => {
     const css = await readText('src/styles/base/base.css')
-    expect(css).toContain('[data-mini-hover-layer] .mini-control-icon {')
-    expect(css).toContain(
-      'drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.72)) drop-shadow(0 1px 5px rgba(0, 0, 0, 0.38))'
-    )
-    expect(css).toContain('[data-mini-hover-layer] .group\\/btn:hover .mini-control-icon {')
-    expect(css).toContain('drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42))')
     expect(css).toContain('[data-mini-hover-layer] .mini-control-icon-glass {')
+    expect(css).toContain('filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.26));')
+    expect(css).toContain('[data-mini-hover-layer] .mini-control-icon {')
+    expect(css).toContain('filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.38));')
+    // 旧的双层黑影与深色玻璃配方不得回流
+    expect(css).not.toContain('rgba(20, 20, 24, 0.42)')
+    expect(css).not.toContain('drop-shadow(0 1px 5px rgba(0, 0, 0, 0.38))')
+
+    expect(css).toContain('[data-mini-player-root] .mini-glass-btn {')
+    expect(css).toContain('border: 1px solid rgba(255, 255, 255, 0.16);')
+    expect(css).toContain('background: rgba(255, 255, 255, 0.14);')
+    expect(css).toContain('-webkit-backdrop-filter: blur(18px) saturate(150%);')
+    expect(css).toContain('backdrop-filter: blur(18px) saturate(150%);')
+    expect(css).toContain('0 8px 22px -8px rgba(0, 0, 0, 0.45),')
+    expect(css).toContain('inset 0 1px 0 rgba(255, 255, 255, 0.18);')
+    expect(css).toContain('[data-mini-player-root] .mini-glass-btn:hover {')
+    expect(css).toContain('background: rgba(255, 255, 255, 0.22);')
+    expect(css).toContain('border-color: rgba(255, 255, 255, 0.26);')
   })
 
-  it('普通控制键按专用类对齐 Mac 的 1.07 / 0.88 弹簧缩放与亮度反馈，中央播放键不位移', async () => {
+  it('上一首/下一首均为裸双三角，模式与喜欢改用玻璃圆，旧的暗色圆与上一首玻璃圆已移除', async () => {
     const css = await readText('src/styles/base/base.css')
-    expect(css).toContain('html.platform-windows [data-mini-player-root] {')
-    expect(css).toContain('--mini-control-spring: var(--md-ease-gravity-snap);')
-    expect(css).toContain('@supports (transition-timing-function: linear(0, 1)) {')
-    expect(css).toContain('--mini-control-spring: linear(')
-    expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-control-motion {')
-    expect(css).toContain('    scale 512ms var(--mini-control-spring),\n    filter 160ms ease-out;')
+    // 模式/喜欢复用与播放/退出相同的 .mini-glass-btn 亮玻璃圆
+    expect(css).not.toContain('[data-mini-player-root] .mini-aux-btn {')
+    expect(css).not.toContain('background: rgba(0, 0, 0, 0.16);')
+    // 上一首不再叠常驻玻璃圆：跳过键统一透明底
+    expect(css).not.toContain('[data-mini-player-root] .mini-skip-btn.mini-glass-btn {')
+    expect(css).toContain('[data-mini-player-root] .mini-skip-btn {')
+    expect(css).toContain('background: transparent;')
+    expect(css).toContain('color: rgba(255, 255, 255, 0.84);')
+
+    // 跳过滚动从 22px 硬裁切改为 30px 渐隐窗（左右各 4px 羽化 + 26px 行程），避免边缘竖线
+    expect(css).toContain('width: 30px;')
+    expect(css).toContain('margin: 0 -4px;')
     expect(css).toContain(
-      'html.platform-windows [data-mini-player-root] .mini-control-motion:not(:disabled):hover {\n  scale: 1.07;'
+      '-webkit-mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px);'
     )
     expect(css).toContain(
-      'html.platform-windows [data-mini-player-root] .mini-control-motion:not(:disabled):active {\n  scale: 0.88;'
+      'mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px);'
     )
-    expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-static-btn {')
-    expect(css).toContain(
-      'html.platform-windows [data-mini-player-root] .mini-static-btn:not(:disabled):hover {\n  filter: brightness(1.05);'
-    )
-    expect(css).toContain(
-      'html.platform-windows [data-mini-player-root] .mini-static-btn:not(:disabled):active {\n  filter: brightness(0.96);'
-    )
-    expect(css).toContain(
-      "html.platform-windows [data-mini-player-root] [data-mini-control='return']:not(:disabled):hover {\n  filter: brightness(1.05);"
-    )
-    expect(css).toContain(
-      "html.platform-windows [data-mini-player-root] [data-mini-control='return']:not(:disabled):active {\n  filter: brightness(0.96);"
-    )
-    expect(css).toContain(
-      'html.platform-windows [data-mini-player-root] .group\\/btn:hover .mini-control-icon {\n  filter: brightness(1.05) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));'
-    )
-    expect(css).toContain(
-      'html.platform-windows [data-mini-player-root] .group\\/btn:active .mini-control-icon {\n  filter: brightness(0.96) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));'
-    )
-    expect(css).toContain(
-      'html.platform-windows [data-mini-player-root] .group\\/btn:hover [data-mini-hover-glass] {\n  filter: brightness(1.05);'
-    )
-    expect(css).toContain(
-      'html.platform-windows [data-mini-player-root] .group\\/btn:active [data-mini-hover-glass] {\n  filter: brightness(0.96);'
-    )
+    expect(css).toContain('translateX(26px)')
+    expect(css).toContain('translateX(-26px)')
+    expect(css).not.toContain('translateX(115%)')
+    expect(css).not.toContain('translateX(-115%)')
   })
 
-  it('Windows 控制键改用单层深色半透明 CSS 玻璃，亮底封面标题加轻投影', async () => {
+  it('上一首 / 下一首点击按方向滚动，播放与退出复用歌词 6 的形变和 Q 弹', async () => {
     const css = await readText('src/styles/base/base.css')
+    expect(css).toContain('@keyframes mini-skip-next-out-a')
+    expect(css).toContain('@keyframes mini-skip-next-out-b')
+    expect(css).toContain('@keyframes mini-skip-next-in-a')
+    expect(css).toContain('@keyframes mini-skip-next-in-b')
+    expect(css).toContain('@keyframes mini-skip-prev-out-a')
+    expect(css).toContain('@keyframes mini-skip-prev-in-b')
     expect(css).toContain(
-      "html.platform-windows [data-mini-player-root] [data-mini-control='pause'],"
+      'animation: mini-skip-next-out-a 360ms cubic-bezier(0.32, 0.72, 0, 1) both;'
     )
     expect(css).toContain(
-      "html.platform-windows [data-mini-player-root] [data-mini-control='return'],"
+      'animation: mini-skip-prev-in-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;'
     )
-    expect(css).toContain('html.platform-windows [data-mini-player-root] [data-mini-hover-glass] {')
-    expect(css).toContain('background: rgba(20, 20, 24, 0.42);')
-    expect(css).toContain('backdrop-filter: blur(18px) saturate(1.45) brightness(0.92);')
-    expect(css).toContain('inset 0 0 0 1px rgba(255, 255, 255, 0.14),')
-    expect(css).toContain('inset 0 1px 0 rgba(255, 255, 255, 0.2);')
+
+    expect(css).toContain('[data-mini-player-root] .mini-play-glyph {')
+    expect(css).toContain('clip-path 320ms cubic-bezier(0.32, 0.72, 0, 1),')
+    expect(css).toContain(
+      "[data-mini-player-root] [data-mini-control='pause'][data-playing='false'] .mini-play-glyph::before {"
+    )
+    expect(css).toContain(
+      "[data-mini-player-root] [data-mini-control='pause'][data-playing='false'] .mini-play-glyph::after {"
+    )
+    expect(css).toContain('transform: translateX(-0.975px) scaleX(1.5333);')
+    expect(css).toContain('transform: translateX(6.025px) scaleX(1.3333);')
+    expect(css).toContain('@keyframes mini-play-bounce {')
+    expect(css).toContain('animation: mini-play-bounce 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both;')
+    expect(css).toContain("[data-mini-control='return'][data-apple-pop] {")
+    expect(css).not.toContain("[data-mini-control='return'][data-apple-pop] .mini-exit-icon {")
+    expect(css).toContain('@keyframes mini-aux-pop {')
+    expect(css).toContain('animation: mini-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;')
+  })
+
+  it('完整标题提示使用亮玻璃面板，Windows 标题投影保留', async () => {
+    const css = await readText('src/styles/base/base.css')
+    expect(css).toContain('[data-mini-full-title-tip].mini-glass-panel {')
+    expect(css).toContain('background: rgba(30, 30, 36, 0.3);')
+    expect(css).toContain('[data-mini-full-title-tip] p {')
     expect(css).toContain('html.platform-windows [data-mini-player-root] [data-mini-title-area] {')
     expect(css).toContain('text-shadow:')
+  })
+
+  it('Mini 窗口缩放只在按住拖动时写入全局缩放光标', async () => {
+    const css = await readText('src/styles/base/base.css')
+    expect(css).toContain("html[data-mini-resize-cursor='e'],")
+    expect(css).toContain('cursor: ew-resize !important;')
+    expect(css).toContain("html[data-mini-resize-cursor='se'],")
+    expect(css).toContain('cursor: nwse-resize !important;')
   })
 
   it('队列卡片与标题提示具备与 Mac 原生 Mini 对齐的淡入节奏', async () => {
