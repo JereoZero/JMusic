@@ -375,6 +375,27 @@ impl AutoMixShared {
     }
 }
 
+/// 按当前 AutoMix 档位列出需要预分析的曲目：
+/// - 节拍融合需要当前曲（拍点等待）与下一首（BPM/拍点）；
+/// - 滤波冲切只需要下一首的强起音点，不浪费当前曲分析；
+/// - 柔滑渐变不依赖音频分析。
+pub fn analysis_paths_for_mode(
+    mode: AutoMixMode,
+    current_playback_path: Option<&str>,
+    next_playback_path: &str,
+) -> Vec<String> {
+    let mut paths = Vec::new();
+    if mode == AutoMixMode::Beat {
+        if let Some(current) = current_playback_path.filter(|path| !path.is_empty()) {
+            paths.push(current.to_string());
+        }
+    }
+    if matches!(mode, AutoMixMode::Beat | AutoMixMode::Filter) && !next_playback_path.is_empty() {
+        paths.push(next_playback_path.to_string());
+    }
+    paths
+}
+
 /// 在后台预分析需要节拍/起音信息的曲目，不阻塞预解码与播放控制。
 pub fn prefetch_analysis(automix: Arc<AutoMixShared>, paths: Vec<String>) {
     tauri::async_runtime::spawn(async move {
@@ -1027,6 +1048,24 @@ mod tests {
 
         assert!(!automix.is_busy());
         assert!(!owns_transition(&automix, Some("/music/next.mp3")));
+    }
+
+    #[test]
+    fn analysis_paths_match_mode_requirements() {
+        assert_eq!(
+            analysis_paths_for_mode(AutoMixMode::Beat, Some("/a.mp3"), "/b.mp3"),
+            vec!["/a.mp3".to_string(), "/b.mp3".to_string()]
+        );
+        assert_eq!(
+            analysis_paths_for_mode(AutoMixMode::Beat, None, "/b.mp3"),
+            vec!["/b.mp3".to_string()]
+        );
+        assert_eq!(
+            analysis_paths_for_mode(AutoMixMode::Filter, Some("/a.mp3"), "/b.mp3"),
+            vec!["/b.mp3".to_string()]
+        );
+        assert!(analysis_paths_for_mode(AutoMixMode::Smooth, Some("/a.mp3"), "/b.mp3").is_empty());
+        assert!(analysis_paths_for_mode(AutoMixMode::Off, Some("/a.mp3"), "/b.mp3").is_empty());
     }
 
     #[test]
