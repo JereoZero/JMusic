@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@components/*": ["./src/components/*"],
+      "@stores/*": ["./src/stores/*"],
+      "@hooks/*": ["./src/hooks/*"],
+      "@utils/*": ["./src/utils/*"],
+      "@types/*": ["./src/types/*"],
+      "@lyrics-wild": ["./src/editions/pro/lyricsWild"],
+      "@lyrics-apple": ["./src/editions/pro/lyricsApple"],
+      "@agent-settings": ["./src/editions/pro/agentSettings"],
+      "@agent-bridge": ["./src/editions/pro/agentBridge"]
+    }
+  },
+  "include": ["src"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}

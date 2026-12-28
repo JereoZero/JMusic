@@ -272,16 +272,20 @@ Tauri installers must be built on their target OS. The current GitHub Actions wo
 ### Common Commands
 
 ```bash
-npm run dev          # Frontend development
-npm run typecheck    # Type checking
-npm test             # Run the Vitest suite once
-npm run test:watch   # Run tests in watch mode
-npm run lint         # Linting
-npm run format:check # Prettier check
-npm run check        # typecheck + lint + format:check + tests
-npm run check:rust   # Rust fmt / clippy / tests
-npm run gen:types    # Regenerate TypeScript types from Rust
-npm run check:all    # Frontend + workflow + Rust checks
+npm run dev           # Frontend development
+npm run typecheck     # Type checking (standard edition)
+npm run typecheck:pro # Type checking (Pro edition)
+npm test              # Run the Vitest suite once
+npm run test:watch    # Run tests in watch mode
+npm run test:pro      # Run the Vitest suite in Pro mode
+npm run lint          # Linting
+npm run format:check  # Prettier check
+npm run check         # Standard: typecheck + lint + format:check + tests
+npm run check:pro     # Pro: typecheck + tests (run after check, or use check:both)
+npm run check:both    # Both editions; shared lint/format checks run once
+npm run check:rust    # Rust fmt / clippy / tests
+npm run gen:types     # Regenerate TypeScript types from Rust
+npm run check:all     # Frontend + workflow + Rust checks
 ```
 
 ## 🛠️ Built With

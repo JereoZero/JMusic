@@ -70,8 +70,8 @@ jobs:
       - name: Format check
         run: npm run format:check
 
-      - name: Type check
-        run: npx tsc --noEmit
+      - name: Type check (standard and Pro)
+        run: npm run typecheck && npm run typecheck:pro
 
       - name: Frontend tests
         run: npx vitest run

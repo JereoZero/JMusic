@@ -1,0 +1,92 @@
+import { describe, it, expect } from 'vitest'
+
+interface NodeFs {
+  readFileSync(path: string, encoding: string): string
+}
+
+interface TsConfig {
+  extends?: string
+  compilerOptions?: {
+    paths?: Record<string, string[]>
+  }
+}
+
+interface PackageJson {
+  scripts?: Record<string, string>
+}
+
+const COMMON_PATHS: Record<string, string[]> = {
+  '@/*': ['./src/*'],
+  '@components/*': ['./src/components/*'],
+  '@stores/*': ['./src/stores/*'],
+  '@hooks/*': ['./src/hooks/*'],
+  '@utils/*': ['./src/utils/*'],
+  '@types/*': ['./src/types/*'],
+}
+
+const EDITION_ALIASES = [
+  { alias: '@lyrics-wild', sourceFile: 'lyricsWild.tsx' },
+  { alias: '@lyrics-apple', sourceFile: 'lyricsApple.tsx' },
+  { alias: '@agent-settings', sourceFile: 'agentSettings.tsx' },
+  { alias: '@agent-bridge', sourceFile: 'agentBridge.ts' },
+] as const
+
+async function readProjectFile(relativePath: string): Promise<string> {
+  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取配置做静态契约断言
+  const fs = (await import(/* @vite-ignore */ 'node:fs')) as NodeFs
+  const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
+  return fs.readFileSync(`${cwd}/${relativePath}`, 'utf8')
+}
+
+describe('双版本 TypeScript 别名与门禁配置契约', () => {
+  it('standard / pro tsconfig 共享基础选项，且路径只按档位切换 edition 别名', async () => {
+    const base = JSON.parse(await readProjectFile('tsconfig.base.json')) as TsConfig
+    const standard = JSON.parse(await readProjectFile('tsconfig.json')) as TsConfig
+    const pro = JSON.parse(await readProjectFile('tsconfig.pro.json')) as TsConfig
+
+    expect(base.compilerOptions?.paths).toBeUndefined()
+    expect(standard.extends).toBe('./tsconfig.base.json')
+    expect(pro.extends).toBe('./tsconfig.base.json')
+    expect(standard.compilerOptions?.paths).toEqual({
+      ...COMMON_PATHS,
+      '@lyrics-wild': ['./src/editions/standard/lyricsWild'],
+      '@lyrics-apple': ['./src/editions/standard/lyricsApple'],
+      '@agent-settings': ['./src/editions/standard/agentSettings'],
+      '@agent-bridge': ['./src/editions/standard/agentBridge'],
+    })
+    expect(pro.compilerOptions?.paths).toEqual({
+      ...COMMON_PATHS,
+      '@lyrics-wild': ['./src/editions/pro/lyricsWild'],
+      '@lyrics-apple': ['./src/editions/pro/lyricsApple'],
+      '@agent-settings': ['./src/editions/pro/agentSettings'],
+      '@agent-bridge': ['./src/editions/pro/agentBridge'],
+    })
+  })
+
+  it('Vite 与 Vitest 的 edition 别名解析保持同源', async () => {
+    for (const configFile of ['vite.config.ts', 'vitest.config.ts']) {
+      const config = await readProjectFile(configFile)
+      expect(config).toContain(
+        "const edition = env.VITE_APP_EDITION === 'pro' ? 'pro' : 'standard'"
+      )
+      for (const { alias, sourceFile } of EDITION_ALIASES) {
+        expect(config).toContain(`'${alias}'`)
+        expect(config).toContain(`src/editions/\${edition}/${sourceFile}`)
+      }
+    }
+  })
+
+  it('Pro 类型检查接入构建与双版门禁，并保持静态检查去重', async () => {
+    const { scripts = {} } = JSON.parse(await readProjectFile('package.json')) as PackageJson
+
+    expect(scripts.typecheck).toBe('tsc --noEmit')
+    expect(scripts['typecheck:pro']).toBe('tsc -p tsconfig.pro.json --noEmit')
+    expect(scripts['build:pro']).toContain('tsc -p tsconfig.pro.json')
+    expect(scripts['build:pro']).toContain('vite build --mode pro')
+    expect(scripts.check).toBe(
+      'npm run typecheck && npm run lint && npm run format:check && npm test'
+    )
+    expect(scripts['check:pro']).toBe('npm run typecheck:pro && npm run test:pro')
+    expect(scripts['check:both']).toBe('npm run check && npm run check:pro')
+  })
+})
