@@ -1174,6 +1174,10 @@ impl AudioPlayer {
         drop(g);
         drop(handle_guard);
 
+        // AutoMix 过渡期间 outgoing 仍可能发声，音量/静音必须同步到旧曲，否则旧曲会按旧音量继续淡出。
+        #[cfg(feature = "pro-formats")]
+        self.automix.update_outgoing_volume(clamped).await;
+
         let mut st = self.state.write().await;
         st.volume = clamped;
         Ok(())

@@ -158,6 +158,8 @@ pub(crate) fn filter_phases(total_overlap: f64) -> (f64, f64) {
 struct OutgoingTrack {
     handle: StreamingSoundHandle<AudioDecoderError>,
     gain_db: f64,
+    /// 当前淡出增益系数（0..=1），供过渡中调音量/静音时同步旧曲音量。
+    fade: f32,
     generation: u64,
 }
 
@@ -325,6 +327,17 @@ impl AutoMixShared {
         let mut rt = self.runtime.lock().await;
         if let Some(outgoing) = rt.outgoing.as_mut() {
             outgoing.handle.pause(Tween::default());
+        }
+    }
+
+    /// 过渡期间用户调整音量/静音时，同步更新仍在淡出的旧曲，避免旧曲按旧音量继续发声。
+    pub async fn update_outgoing_volume(&self, volume: f32) {
+        let mut rt = self.runtime.lock().await;
+        if let Some(outgoing) = rt.outgoing.as_mut() {
+            outgoing.handle.set_volume(
+                effective_decibels(volume * outgoing.fade, outgoing.gain_db),
+                Tween::default(),
+            );
         }
     }
 
@@ -1023,6 +1036,7 @@ async fn start_transition(
         rt.outgoing = Some(OutgoingTrack {
             handle: outgoing_handle,
             gain_db: gain_a,
+            fade: 1.0,
             generation,
         });
     }
@@ -1094,6 +1108,7 @@ async fn run_equal_power_fade(
             let mut rt = ctx.automix.runtime.lock().await;
             if let Some(outgoing) = rt.outgoing.as_mut() {
                 if outgoing.generation == generation {
+                    outgoing.fade = fade_a;
                     outgoing.handle.set_volume(
                         effective_decibels(volume * fade_a, outgoing.gain_db),
                         fade_tween,
