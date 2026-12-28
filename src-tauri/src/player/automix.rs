@@ -107,6 +107,17 @@ pub(crate) fn equal_power_gains(progress: f64) -> (f32, f32) {
     (angle.cos() as f32, angle.sin() as f32)
 }
 
+/// 节拍融合等待 A 拍点时提前进入交接的窗口与最小轮询间隔。
+const BEAT_WAIT_EARLY_SECS: f64 = 0.006;
+const BEAT_WAIT_MIN_SLEEP_SECS: f64 = 0.002;
+
+/// 节拍融合临近目标拍点时按剩余时间缩短轮询间隔，避免固定 16ms 轮询造成拍点抖动。
+pub(crate) fn beat_wait_sleep(target_secs: f64, position_secs: f64, tick: Duration) -> Duration {
+    let remaining = (target_secs - position_secs - BEAT_WAIT_EARLY_SECS).max(0.0);
+    let secs = remaining.min(tick.as_secs_f64());
+    Duration::from_secs_f64(secs.max(BEAT_WAIT_MIN_SLEEP_SECS))
+}
+
 /// 过渡的实际重叠时长：目标时长与当前剩余时长取较小值，并至少保留 1 秒。
 pub(crate) fn effective_overlap_secs(remaining_secs: f64, desired_secs: f64) -> f64 {
     remaining_secs.clamp(1.0, desired_secs.max(1.0))
@@ -693,14 +704,18 @@ async fn run_controller(
                 }
             }
             if let Some(target) = beat_target {
-                if position >= target - 0.015 {
+                if position >= target - BEAT_WAIT_EARLY_SECS {
                     break;
                 }
             }
         } else if remaining <= plan.overlap_target {
             break;
         }
-        tokio::time::sleep(TICK).await;
+        let sleep_for = match beat_target {
+            Some(target) => beat_wait_sleep(target, position, TICK),
+            None => TICK,
+        };
+        tokio::time::sleep(sleep_for).await;
     }
 
     if mode == AutoMixMode::Filter {
@@ -1171,6 +1186,16 @@ mod tests {
         note_prepared(&automix, "/music/other.mp3").await;
         assert!(owns_transition(&automix, Some("/music/next.mp3")));
         assert!(automix.try_arm("/music/next.mp3").await.is_some());
+    }
+
+    #[test]
+    fn beat_wait_sleep_shrinks_near_target() {
+        let tick = Duration::from_millis(16);
+        assert_eq!(beat_wait_sleep(10.0, 9.0, tick), tick);
+        let near = beat_wait_sleep(10.0, 9.994, tick);
+        assert!(near < tick && near >= Duration::from_millis(2));
+        let at_target = beat_wait_sleep(10.0, 10.0, tick);
+        assert_eq!(at_target, Duration::from_millis(2));
     }
 
     #[test]
