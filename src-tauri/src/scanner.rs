@@ -140,6 +140,18 @@ fn compute_changed_cover_paths(
     changed
 }
 
+/// 两侧快照都完整时才计算精确变化路径；任一侧缺失都返回 `None`，
+/// 由前端回退为全量失效，避免只拿到单侧全量路径时误判变化范围。
+fn resolve_changed_cover_paths(
+    before: Option<&[(String, Option<String>)]>,
+    after: Option<&[(String, Option<String>)]>,
+) -> Option<Vec<String>> {
+    match (before, after) {
+        (Some(before), Some(after)) => Some(compute_changed_cover_paths(before, after)),
+        _ => None,
+    }
+}
+
 /// 随曲库规模线性膨胀，而前端只需要计数。
 pub async fn scan_and_persist<E>(
     db: &Database,
@@ -419,32 +431,18 @@ where
     }
     crate::library_data::sync_library_data(db, &library_data_root).await;
 
-    let changed_cover_paths = match (cover_pairs_before, db.get_all_song_cover_pairs().await) {
-        (Some(before), Ok(after)) => Some(compute_changed_cover_paths(&before, &after)),
-        (None, Ok(after)) => {
-            let mut paths: Vec<String> = after.into_iter().map(|(path, _)| path).collect();
-            paths.sort();
-            paths.dedup();
-            Some(paths)
-        }
-        (Some(before), Err(e)) => {
+    let cover_pairs_after = match db.get_all_song_cover_pairs().await {
+        Ok(pairs) => Some(pairs),
+        Err(e) => {
             warn!(
-                "Failed to snapshot song covers after scan; invalidating all caches known before scan: {}",
-                e
-            );
-            let mut paths: Vec<String> = before.into_iter().map(|(path, _)| path).collect();
-            paths.sort();
-            paths.dedup();
-            Some(paths)
-        }
-        (None, Err(e)) => {
-            warn!(
-                "Failed to snapshot song covers before and after scan; frontend will invalidate all caches: {}",
+                "Failed to snapshot song covers after scan; frontend will invalidate all caches: {}",
                 e
             );
             None
         }
     };
+    let changed_cover_paths =
+        resolve_changed_cover_paths(cover_pairs_before.as_deref(), cover_pairs_after.as_deref());
 
     // 5. 回收孤儿/失效缩略图与封面文件：歌曲被移出曲库后，缓存没有任何清理
     //    路径，会随每次库变更持续累积占用磁盘。取数失败时跳过，避免误删整个缓存；
@@ -647,6 +645,20 @@ mod tests {
                 "/music/removed-cover.flac".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn changed_cover_paths_returns_none_when_either_snapshot_is_missing() {
+        let before = vec![("/music/a.flac".to_string(), Some("hash-a".to_string()))];
+        let after = vec![("/music/a.flac".to_string(), Some("hash-b".to_string()))];
+
+        assert_eq!(
+            resolve_changed_cover_paths(Some(&before), Some(&after)),
+            Some(vec!["/music/a.flac".to_string()])
+        );
+        assert_eq!(resolve_changed_cover_paths(None, Some(&after)), None);
+        assert_eq!(resolve_changed_cover_paths(Some(&before), None), None);
+        assert_eq!(resolve_changed_cover_paths(None, None), None);
     }
     #[derive(Clone)]
     struct NoopScanEmitter;
