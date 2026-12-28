@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use kira::effect::filter::{FilterHandle, FilterMode};
 use kira::sound::streaming::StreamingSoundHandle;
+use kira::sound::PlaybackPosition;
 use kira::{Decibels, Mix, PlaybackRate, Tween};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex, RwLock};
@@ -78,7 +79,7 @@ impl AutoMixMode {
 pub const SMOOTH_OVERLAP_SECS: f64 = 8.0;
 /// 进度循环提前启动控制器的余量（秒）。
 const ARM_LEAD_MARGIN_SECS: f64 = 0.35;
-const TICK: Duration = Duration::from_millis(25);
+const TICK: Duration = Duration::from_millis(16);
 /// 节拍融合：剩余不足 4 秒时不再等待下一个拍点，避免过渡过短。
 const MIN_BEAT_OVERLAP_SECS: f64 = 4.0;
 /// 节拍融合：过渡结束后恢复原速的渐变时长（毫秒）。
@@ -810,7 +811,14 @@ async fn start_transition(
         });
         return Err("no audio output manager".to_string());
     };
-    let mut next_handle = match manager.play(next_sound) {
+    // 起播参数随 StreamingSoundData 一次性下发：从静音与目标位置/倍率开始，
+    // 避免先以默认音量起播再补 set_volume/seek 造成的首帧漏音或时序抖动。
+    let mut next_handle = match manager.play(
+        next_sound
+            .volume(Decibels::SILENCE)
+            .start_position(PlaybackPosition::Seconds(start_offset))
+            .playback_rate(PlaybackRate(plan.rate_b)),
+    ) {
         Ok(handle) => handle,
         Err(e) => {
             drop(manager_guard);
@@ -818,13 +826,6 @@ async fn start_transition(
             return Err(format!("play next failed: {e}"));
         }
     };
-    next_handle.set_volume(Decibels::SILENCE, Tween::default());
-    if start_offset > 0.0 {
-        next_handle.seek_to(start_offset);
-    }
-    if plan.rate_b != 1.0 {
-        next_handle.set_playback_rate(PlaybackRate(plan.rate_b), Tween::default());
-    }
     drop(manager_guard);
 
     let Some(outgoing_handle) = handle_guard.take() else {
@@ -928,13 +929,14 @@ async fn run_equal_power_fade(
         let volume = ctx.state.read().await.volume;
         ctx.automix.set_current_fade(fade_b);
 
+        let fade_tween = Tween {
+            duration: TICK,
+            ..Default::default()
+        };
         {
             let mut handle = ctx.handle.lock().await;
             if let Some(h) = handle.as_mut() {
-                h.set_volume(
-                    effective_decibels(volume * fade_b, gain_b),
-                    Tween::default(),
-                );
+                h.set_volume(effective_decibels(volume * fade_b, gain_b), fade_tween);
             }
         }
         {
@@ -943,7 +945,7 @@ async fn run_equal_power_fade(
                 if outgoing.generation == generation {
                     outgoing.handle.set_volume(
                         effective_decibels(volume * fade_a, outgoing.gain_db),
-                        Tween::default(),
+                        fade_tween,
                     );
                 }
             }
