@@ -310,7 +310,17 @@ mod tests {
     #[test]
     fn pro_ffprobe_fallback_reads_wma_and_tta_tags_and_cover() {
         if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
-            eprintln!("skipping Pro cover test: ffmpeg not available");
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffmpeg",
+                "metadata pro ffprobe fallback",
+            );
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "metadata pro ffprobe fallback",
+            );
             return;
         }
         let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");

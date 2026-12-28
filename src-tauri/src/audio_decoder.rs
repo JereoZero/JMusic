@@ -231,7 +231,17 @@ mod tests {
     #[cfg(feature = "pro-formats")]
     fn assert_fallback_opens_via_ffmpeg(name: &str) {
         if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
-            eprintln!("skipping FFmpeg fallback test: ffmpeg not available");
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffmpeg",
+                "audio_decoder ffmpeg fallback",
+            );
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder ffmpeg fallback",
+            );
             return;
         }
         let path = fixture_path(name);

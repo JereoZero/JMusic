@@ -637,14 +637,16 @@ mod tests {
             .into_owned()
     }
 
-    fn require_ffmpeg() -> Option<PathBuf> {
-        match resolve_ffmpeg() {
-            Some(path) => Some(path),
-            None => {
-                eprintln!("skipping FFmpeg test: ffmpeg not available");
-                None
-            }
-        }
+    fn require_ffmpeg_tools(context: &str) -> Option<(PathBuf, PathBuf)> {
+        let Some(ffmpeg) = resolve_ffmpeg() else {
+            crate::test_support::skip_or_fail_missing_tool("ffmpeg", context);
+            return None;
+        };
+        let Some(ffprobe) = resolve_ffprobe(&ffmpeg) else {
+            crate::test_support::skip_or_fail_missing_tool("ffprobe", context);
+            return None;
+        };
+        Some((ffmpeg, ffprobe))
     }
 
     #[test]
@@ -726,10 +728,10 @@ mod tests {
 
     #[test]
     fn probe_fixture_reports_sample_rate_and_duration() {
-        let Some(ffmpeg) = require_ffmpeg() else {
+        let Some((_ffmpeg, ffprobe)) = require_ffmpeg_tools("ffmpeg_decoder probe wma fixture")
+        else {
             return;
         };
-        let ffprobe = resolve_ffprobe(&ffmpeg).expect("ffprobe resolves");
         let info = probe_file(&ffprobe, Path::new(&fixture_path("wma.wma"))).expect("probe wma");
         assert_eq!(info.sample_rate, 22_050);
         assert!(
@@ -740,7 +742,8 @@ mod tests {
     }
 
     fn assert_fixture_decodes_and_seeks(name: &str, expected_rate: u32) {
-        let Some(ffmpeg) = require_ffmpeg() else {
+        let Some((ffmpeg, _ffprobe)) = require_ffmpeg_tools("ffmpeg_decoder fixture decode/seek")
+        else {
             return;
         };
         let path = fixture_path(name);
@@ -780,7 +783,7 @@ mod tests {
 
     #[test]
     fn decoder_pads_wma_eof_to_declared_frame_count_without_error() {
-        let Some(ffmpeg) = require_ffmpeg() else {
+        let Some((ffmpeg, _ffprobe)) = require_ffmpeg_tools("ffmpeg_decoder wma padding") else {
             return;
         };
         let path = fixture_path("wma.wma");
@@ -829,7 +832,8 @@ mod tests {
         // 回归：wma.wma 的 ffprobe duration 换算为 4388 帧，而 FFmpeg 实际只输出
         // 4096 帧。旧实现第 5 次 decode_chunk 返回 EndOfStream，Kira 在 index <
         // num_frames 时按错误提前收尾。修复后应无错误补足到声明帧数（尾部为静音）。
-        let Some(ffmpeg) = require_ffmpeg() else {
+        let Some((ffmpeg, _ffprobe)) = require_ffmpeg_tools("ffmpeg_decoder wma full decode")
+        else {
             return;
         };
         let path = fixture_path("wma.wma");
@@ -859,5 +863,173 @@ mod tests {
             decoder.decode(),
             Err(FfmpegDecoderError::EndOfStream)
         ));
+    }
+
+    const NEW_FORMAT_LOSSLESS_FIXTURES: &[&str] = &[
+        "ape_16_mono_c2000.ape",
+        "ape_16_stereo_c1000.ape",
+        "ape_16_stereo_c2000.ape",
+        "ape_16_stereo_c3000.ape",
+        "ape_16_stereo_c4000.ape",
+        "ape_16_stereo_c5000.ape",
+        "ape_16_stereo_tagged.ape",
+        "ape_24_mono_c2000.ape",
+        "ape_24_stereo_c2000.ape",
+        "mka_cover.mka",
+        "mka_multitrack_default.mka",
+        "mka_stereo_flac.mka",
+        "tak_16_mono_p2.tak",
+        "tak_16_stereo_p2.tak",
+        "tak_16_stereo_tagged.tak",
+        "tak_24_mono_p2.tak",
+        "tak_24_stereo_p2.tak",
+    ];
+
+    const NEW_FORMAT_MPC_FIXTURES: &[&str] = &[
+        "mpc_sv7_stereo.mpc",
+        "mpc_sv7_tagged.mpc",
+        "mpc_sv8_stereo.mpc",
+        "mpc_sv8_tagged.mpc",
+    ];
+
+    const NEW_FORMAT_NEGATIVE_FIXTURES: &[&str] = &[
+        "negative_truncated.ape",
+        "negative_truncated.mka",
+        "negative_truncated.mpc",
+        "negative_truncated.tak",
+    ];
+
+    #[test]
+    fn new_format_fixture_files_are_present() {
+        for name in NEW_FORMAT_LOSSLESS_FIXTURES
+            .iter()
+            .chain(NEW_FORMAT_MPC_FIXTURES)
+            .chain(NEW_FORMAT_NEGATIVE_FIXTURES)
+        {
+            let path = fixture_path(name);
+            let metadata = std::fs::metadata(&path)
+                .unwrap_or_else(|error| panic!("missing fixture {name}: {error}"));
+            assert!(metadata.len() > 0, "fixture {name} should not be empty");
+        }
+    }
+
+    fn decode_fixture_with_ffmpeg(ffmpeg: &Path, name: &str) -> Vec<u8> {
+        let path = fixture_path(name);
+        let output = Command::new(ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-i"])
+            .arg(&path)
+            .args([
+                "-map",
+                "0:a:0",
+                "-vn",
+                "-sn",
+                "-dn",
+                "-f",
+                "f32le",
+                "-acodec",
+                "pcm_f32le",
+                "-ac",
+                "2",
+                "pipe:1",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap_or_else(|error| panic!("spawn ffmpeg for {name}: {error}"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "ffmpeg decode {name} failed: {stderr}"
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "ffmpeg decode {name} wrote stderr: {stderr}"
+        );
+        output.stdout
+    }
+
+    fn pcm_rms(data: &[u8]) -> f32 {
+        assert_eq!(
+            data.len() % 8,
+            0,
+            "f32le stereo PCM should be 8-byte aligned"
+        );
+        let mut sum_squares = 0.0f64;
+        let mut sample_count = 0usize;
+        for frame in data.chunks_exact(8) {
+            for channel in [&frame[..4], &frame[4..]] {
+                let sample = f32::from_le_bytes([channel[0], channel[1], channel[2], channel[3]]);
+                assert!(sample.is_finite(), "decoded PCM contains non-finite sample");
+                sum_squares += f64::from(sample) * f64::from(sample);
+                sample_count += 1;
+            }
+        }
+        assert!(sample_count > 0, "decoded PCM should not be empty");
+        (sum_squares / sample_count as f64).sqrt() as f32
+    }
+
+    #[test]
+    fn new_format_fixture_self_test_decodes_all_positive_samples() {
+        let Some((ffmpeg, _ffprobe)) = require_ffmpeg_tools("new format fixture decode self-test")
+        else {
+            return;
+        };
+        for name in NEW_FORMAT_LOSSLESS_FIXTURES {
+            let pcm = decode_fixture_with_ffmpeg(&ffmpeg, name);
+            assert_eq!(
+                pcm.len(),
+                44_100 * 8,
+                "lossless fixture {name} should decode to 44100 stereo f32le frames"
+            );
+            let rms = pcm_rms(&pcm);
+            assert!(
+                rms > 0.05,
+                "lossless fixture {name} decoded near-silent PCM (RMS {rms})"
+            );
+        }
+        for name in NEW_FORMAT_MPC_FIXTURES {
+            let pcm = decode_fixture_with_ffmpeg(&ffmpeg, name);
+            let encoded_frames = pcm.len() / 8;
+            // FFmpeg 9.1 输出 44100 内容帧 + 481 前导 + 347 尾部 = 44928 帧
+            //（1D 已用官方 mpcdec 输出对照确证）；不同 FFmpeg 版本可能裁掉延迟，
+            // 因此这里只要求解码出约 1 秒内容，不锁死延迟帧数。
+            assert!(
+                (44_100..=45_000).contains(&encoded_frames),
+                "MPC fixture {name} unexpected frame count: {encoded_frames}"
+            );
+            let rms = pcm_rms(&pcm);
+            assert!(
+                rms > 0.05,
+                "MPC fixture {name} decoded near-silent PCM (RMS {rms})"
+            );
+        }
+    }
+
+    #[test]
+    fn decoder_handles_new_lossless_fixtures() {
+        let Some((ffmpeg, _ffprobe)) = require_ffmpeg_tools("new format lossless fixture decoder")
+        else {
+            return;
+        };
+        for name in NEW_FORMAT_LOSSLESS_FIXTURES {
+            let path = fixture_path(name);
+            let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg)
+                .unwrap_or_else(|error| panic!("open {name}: {error}"));
+            assert_eq!(decoder.sample_rate(), 44_100, "fixture {name}");
+            assert_eq!(decoder.num_frames(), 44_100, "fixture {name}");
+            let frames = decoder
+                .decode()
+                .unwrap_or_else(|error| panic!("decode {name}: {error}"));
+            assert!(!frames.is_empty(), "fixture {name}");
+            let peak = frames
+                .iter()
+                .map(|frame| frame.left.abs().max(frame.right.abs()))
+                .fold(0.0f32, f32::max);
+            assert!(
+                peak > 0.05,
+                "fixture {name} decoded silent PCM (peak {peak})"
+            );
+        }
     }
 }

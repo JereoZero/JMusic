@@ -43,6 +43,8 @@ mod scanner;
 mod secondary_folders;
 mod startup_isolation;
 mod startup_scan;
+#[cfg(test)]
+mod test_support;
 mod text_decode;
 mod thumbnail;
 mod tray;

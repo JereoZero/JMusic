@@ -1222,7 +1222,10 @@ async fn um_output_replaces_existing_same_name_after_staging() {
 #[tokio::test]
 async fn ffmpeg_converts_wma_to_flac() {
     let Some(ffmpeg) = resolve_tool(None, "ffmpeg") else {
-        // CI 未安装 ffmpeg 时跳过；本机已安装时覆盖真实转码链路
+        crate::test_support::skip_or_fail_missing_tool(
+            "ffmpeg",
+            "converter ffmpeg_converts_wma_to_flac",
+        );
         return;
     };
     let tmp = tempfile::TempDir::new().unwrap();
@@ -1243,9 +1246,11 @@ async fn ffmpeg_converts_wma_to_flac() {
         .arg(&input)
         .output()
         .unwrap();
-    if !generated.status.success() {
-        return;
-    }
+    assert!(
+        generated.status.success(),
+        "ffmpeg failed to generate WMA test input: {}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
 
     let output = tmp.path().join("tone.flac");
     run_ffmpeg(&ffmpeg, &input, &output).await.unwrap();
