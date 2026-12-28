@@ -8,6 +8,7 @@ import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { usePinyinEngine } from '../../hooks/usePinyinEngine'
 import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
+import { useViewActive } from '../../app/viewActivity'
 import { cn } from '../../utils/cn'
 import { pickPlayAllStartSong } from '../../utils/playAll'
 import { notifyEntityPlayAll } from '../../utils/playbackFeedback'
@@ -105,6 +106,7 @@ function EntityDetail({
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
+  const viewActive = useViewActive()
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const { listRef, locateCurrent } = useLocateCurrentSong(
     eyebrow === '专辑' ? '当前播放的歌曲不在该专辑中' : '当前播放的歌曲不在该歌手名下'
@@ -203,7 +205,7 @@ function EntityDetail({
             />
             <input
               type="text"
-              id="search-input"
+              data-search-input={viewActive ? 'true' : undefined}
               placeholder="搜索歌曲 / 歌手 / 专辑"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}

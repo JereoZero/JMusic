@@ -4,6 +4,7 @@ import { useAppHotkeys } from '../useAppHotkeys'
 import { usePlayerStore } from '../../stores/playerStore'
 import { useDialogStore } from '../../stores/dialogStore'
 import { useOverlayStore } from '../../stores/overlayStore'
+import { CLEAR_SEARCH_EVENT } from '../index'
 
 type HotkeyProps = Parameters<typeof useAppHotkeys>[0]
 
@@ -170,10 +171,14 @@ describe('useAppHotkeys 搜索框聚焦契约', () => {
     useOverlayStore.setState({ blockers: {} })
   })
 
-  it('Cmd/Ctrl+F 聚焦当前搜索框并全选已有内容', () => {
+  it('Cmd/Ctrl+F 只聚焦当前视图激活标记的搜索框并全选已有内容，不误中隐藏视图旧元素', () => {
+    const inactive = document.createElement('input')
+    inactive.id = 'search-input'
+    inactive.value = '隐藏视图'
     const input = document.createElement('input')
-    input.id = 'search-input'
+    input.setAttribute('data-search-input', 'true')
     input.value = '周杰伦'
+    document.body.appendChild(inactive)
     document.body.appendChild(input)
     const props = makeProps({ currentView: 'local' })
 
@@ -189,7 +194,30 @@ describe('useAppHotkeys 搜索框聚焦契约', () => {
       expect(document.activeElement).toBe(input)
       expect(input.selectionStart).toBe(0)
       expect(input.selectionEnd).toBe(3)
+      expect(document.activeElement).not.toBe(inactive)
     } finally {
+      inactive.remove()
+      input.remove()
+    }
+  })
+
+  it('Esc 只清空并使当前激活搜索框失焦', () => {
+    const input = document.createElement('input')
+    input.setAttribute('data-search-input', 'true')
+    document.body.appendChild(input)
+    input.focus()
+    const clearListener = vi.fn()
+    window.addEventListener(CLEAR_SEARCH_EVENT, clearListener)
+    const props = makeProps({ currentView: 'local' })
+
+    renderHook((p: HotkeyProps) => useAppHotkeys(p), { initialProps: props })
+    try {
+      fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
+
+      expect(clearListener).toHaveBeenCalledTimes(1)
+      expect(document.activeElement).not.toBe(input)
+    } finally {
+      window.removeEventListener(CLEAR_SEARCH_EVENT, clearListener)
       input.remove()
     }
   })

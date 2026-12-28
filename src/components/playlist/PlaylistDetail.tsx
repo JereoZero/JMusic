@@ -20,6 +20,7 @@ import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { usePinyinEngine } from '../../hooks/usePinyinEngine'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
+import { useViewActive } from '../../app/viewActivity'
 import { pickPlayAllStartSong } from '../../utils/playAll'
 import { notifyPlaylistPlayAll } from '../../utils/playbackFeedback'
 import { formatDuration } from '../../utils/format'
@@ -82,6 +83,7 @@ function PlaylistDetail({
   const playSong = usePlayerStore((s) => s.playSong)
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const searchSurfaceVars = usePlayerBarSurfaceVars()
+  const viewActive = useViewActive()
   const songsVersion = usePlaylistStore((s) => s.songsVersion)
   const removeSongFromPlaylist = usePlaylistStore((s) => s.removeSongFromPlaylist)
   const removeSongsFromPlaylist = usePlaylistStore((s) => s.removeSongsFromPlaylist)
@@ -285,7 +287,7 @@ function PlaylistDetail({
             />
             <input
               type="text"
-              id="search-input"
+              data-search-input={viewActive ? 'true' : undefined}
               placeholder="搜索歌曲 / 歌手 / 专辑"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
