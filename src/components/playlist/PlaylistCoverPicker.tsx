@@ -19,7 +19,7 @@ const CoverThumb = memo(function CoverThumb({ path }: { path: string }) {
   return (
     <div
       ref={ref}
-      className="w-11 h-11 shrink-0 overflow-hidden rounded-[10px] bg-[var(--surface-3)] flex items-center justify-center"
+      className="w-11 h-11 shrink-0 overflow-hidden rounded-[10px] bg-[var(--surface-3)] flex items-center justify-center dock-hover-group-scale [--dock-hover-scale:1.06]"
     >
       {cover ? (
         <img
@@ -140,7 +140,7 @@ export default function PlaylistCoverPicker({
                 aria-label={`用「${song.title}」的封面作为歌单封面`}
                 aria-pressed={isCurrent}
                 className={cn(
-                  'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[12px] text-left transition-colors duration-150',
+                  'm3-state group w-full flex items-center gap-3 px-3 py-2 rounded-[12px] text-left transition-colors duration-150',
                   'disabled:opacity-60',
                   isCurrent ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
                 )}

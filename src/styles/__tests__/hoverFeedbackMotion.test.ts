@@ -149,6 +149,19 @@ describe('通用按钮悬停背景缩放反馈', () => {
     ).toBe(2)
   })
 
+  it('封面选择器选项行悬停时只把封面缩略图放大到 1.06', async () => {
+    for (const file of [
+      'src/components/playlist/PlaylistCoverPicker.tsx',
+      'src/components/artist/ArtistCoverPicker.tsx',
+    ]) {
+      const source = await readFile(file)
+      expect(source, `${file} 选项行缺少 group`).toContain('m3-state group w-full flex items-center gap-3')
+      expect(source, `${file} 封面缩略图缺少 1.06 分组悬停缩放`).toContain(
+        'dock-hover-group-scale [--dock-hover-scale:1.06]'
+      )
+    }
+  })
+
   it('正在播放背景层接管主题表面、毛玻璃与低性能规则', async () => {
     const backgroundTheme = await readFile('src/styles/background-theme.css')
     expect(backgroundTheme).toContain('.now-playing-button-bg {')
