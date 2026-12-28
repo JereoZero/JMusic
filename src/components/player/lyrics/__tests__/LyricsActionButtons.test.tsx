@@ -21,7 +21,10 @@ describe('LyricsActionButtons', () => {
     )
     expect(screen.getByRole('button', { name: '添加到喜欢' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '隐藏歌曲' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '把当前歌曲加入歌单' })).toBeInTheDocument()
+    const addBtn = screen.getByRole('button', { name: '把当前歌曲加入歌单' })
+    expect(addBtn).toBeInTheDocument()
+    // ListPlus 横线在左、加号在右，视觉重心略偏左；图标在圆内微右移校正
+    expect(addBtn.querySelector('svg')).toHaveClass('translate-x-[0.5px]')
   })
 
   it('点击喜欢按钮调用 toggleSongLike 并带上歌曲路径', () => {

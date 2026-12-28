@@ -85,7 +85,7 @@ export default function LyricsActionButtons({
           aria-label="把当前歌曲加入歌单"
           className={cn(btnClass, idleClass)}
         >
-          <ListPlus size={iconSize} />
+          <ListPlus size={iconSize} className="translate-x-[0.5px]" />
         </button>
       </Tooltip>
     </div>
