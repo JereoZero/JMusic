@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.1** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.2** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,12 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.14.2 (2026-12-28)
+
+- Lyrics Style 6: added 6-1 / 6-2 word-by-word rise presets, with font-size menu and style-memory support.
+- Lyrics Styles 6 & 7: refined the full-screen backdrop, exit-button and transport feedback, with adjusted outer ring sizes, sweep backdrop and word-by-word line motion.
+- Lyrics view: unified hover and press feedback for transport, exit and “Back to current” controls, and corrected button positioning and fullscreen-toggle icon geometry.
 
 ### v1.14.1 (2026-12-28)
 

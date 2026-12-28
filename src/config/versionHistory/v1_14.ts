@@ -2,6 +2,15 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_14: VersionEntry[] = [
   {
+    version: 'v1.14.2',
+    date: '2026-12-28',
+    changes: [
+      '歌词样式 6：新增 6-1 / 6-2 逐字上浮动效预设，并同步支持字号菜单与样式记忆',
+      '歌词样式 6/7：完善全屏背景、退出键与播控按钮反馈，调整播控按钮外圈尺寸、扫光背景板与逐字行波动效',
+      '歌词界面：统一播控、退出键与「回到当前播放」的悬停按压反馈，并修正按钮定位与全屏切换图标几何',
+    ],
+  },
+  {
     version: 'v1.14.1',
     date: '2026-12-28',
     changes: [
@@ -25,6 +34,15 @@ export const VERSION_HISTORY_V1_14: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_14: VersionEntry[] = [
+  {
+    version: 'v1.14.2',
+    date: '2026-12-28',
+    changes: [
+      'Lyrics Style 6: added 6-1 / 6-2 word-by-word rise presets, available in the font-size menu and remembered across sessions',
+      'Lyrics Styles 6 & 7: refined the full-screen backdrop, exit-button and transport feedback, with adjusted outer ring sizes, sweep backdrop and word-by-word line motion',
+      'Lyrics view: unified hover and press feedback for transport, exit and “Back to current” controls, and corrected button positioning and fullscreen-toggle icon geometry',
+    ],
+  },
   {
     version: 'v1.14.1',
     date: '2026-12-28',

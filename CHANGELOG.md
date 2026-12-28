@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.14.2 (2026-12-28)
+
+> 1.14.2 小版本：按用户紧急指令合入 9 号已复测的歌词分支 `session/3-lyrics-apple-6-options @ 4d89113`（8 个提交，merge commit `9bba3e9`）。同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
+
+### 🎤 歌词样式 6/7
+
+- 歌词样式 6 新增 6-1 / 6-2 逐字上浮动效选项，并同步支持字号菜单与样式持久化。
+- 完善样式 6/7 全屏背景、退出键与播控按钮反馈；调整心形按钮留白与圆形按键外圈尺寸，修正扫光直边背景板与全屏切换图标几何。
+- 统一播控、退出键与「回到当前播放」的悬停/按压过渡和定位。
+
+### ✅ 验证与版本
+
+- 0 号 Pro 侧门禁：`npm run check:pro` exit 0（231 files / 1973 passed / 2 skipped）；`npm run build:pro` exit 0；`cargo fmt -- --check` exit 0。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.2`；设置页中英文版本历史新增 v1.14.2 条目。
+
 ## v1.14.1 (2026-12-28)
 
 > 1.14.1 小版本：按用户紧急指令合入 9 号复核的 3 个候选修复（封面缓存精准失效 `d0ff187`、播放器封面悬停回缩抖动 `ed2801b`、Windows 小窗控制键与暗幕反馈 `0af079b`），并补入 1.14 Pro Windows 启动失败修复 `5a23c8b`（v1.14.0 发布后提交未合入）及 App 启动测试等待稳定性 `d493eb6`；另补齐启动测试用例自身超时。同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
