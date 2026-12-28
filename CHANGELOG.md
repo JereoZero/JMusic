@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.13.6 (2026-12-28)
+
+> 1.13.6 小版本：按用户指示合并 9 号已验收候选 `accept/9-20261228-devcfg-motion @ 1ef16f7`（含开发配置第 3 项 `abc8c96` 与歌单新建占位卡反馈 `1ef16f7`），以及 0 号自行修改并自测的日志诊断精简修复 `fix/log-copy-only @ 9261ab2`。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建安装包。
+
+### 📋 日志与诊断精简
+
+- 设置页“日志与诊断”仅保留“复制日志”按钮，移除日志时间线、筛选、搜索、刷新、历史日志、清空与“导出诊断”入口。
+- 点击“复制日志”由后台生成完整诊断文本（当前会话内存日志、持久化日志、前端操作日志与最近崩溃报告，按平台能力）并写入剪贴板，失败时提示“复制失败”。
+
+### 🎨 歌单界面反馈
+
+- 统一歌单新建占位卡的悬停放大与按压回弹反馈，内层加号跟随分组缩放。
+
+### ✅ 验证与版本
+
+- 9 号候选取证：`check` 218 files / 1866 passed / 6 skipped、`check:pro` 218 files / 1870 passed / 2 skipped、双版构建通过、隔离界面 15/15 PASS（见 Windows 全量反馈 17:15 记录）。
+- 0 号自测（日志精简分支）：标准版 `npm run check` 217 files / 1860 passed / 6 skipped；Rust `commands::logs` 2 项通过；合并后复跑 `npm run check:pro`（218 files / 1865 passed / 2 skipped）、`npm run build:pro` 与 Rust 日志命令测试 2 项通过。
+- 版本 1.13.6 已同步 `package.json`、`package-lock.json`、`src/config/index.ts`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 及设置页版本历史。
+
 ## v1.13.5 (2026-12-28)
 
 > 1.13.5 小版本：按用户指示合并 9 号已验收的两条 v1.13.4 基线候选——7 号 followups `accept/9-20261228-followups-v1314`（`4af0eb1`）与 Windows Mini `accept/9-20261228-win-mini-v1314`（`498d18c`）。两项改动文件无重叠，`git merge-tree` 预检无冲突；同步 README、CHANGELOG 与设置页宏观版本介绍。本版本仅本地 commit + tag，未 push、未打包安装包。

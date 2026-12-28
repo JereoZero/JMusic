@@ -17,6 +17,14 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.13.6',
+    date: '2026-12-28',
+    changes: [
+      '日志与诊断：设置页日志与诊断精简为仅保留「复制日志」按钮，点击即可复制系统日志、持久化日志、操作日志与最近崩溃报告，便于反馈问题',
+      '歌单界面：统一歌单新建占位卡的悬停放大与按压回弹反馈',
+    ],
+  },
+  {
     version: 'v1.13.5',
     date: '2026-12-28',
     changes: [
@@ -1502,6 +1510,14 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.13.6',
+    date: '2026-12-28',
+    changes: [
+      'Logs & diagnostics: streamlined the Logs & Diagnostics section to a single “Copy Logs” button that copies system, persistent and operation logs plus recent crash reports for easier issue reports',
+      'Playlist UI: unified hover and press feedback for the new-playlist placeholder card',
+    ],
+  },
   {
     version: 'v1.13.5',
     date: '2026-12-28',

@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.13.5** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.13.6** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -321,6 +321,11 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.13.6 (2026-12-28)
+
+- Logs & diagnostics: streamlined the Logs & Diagnostics section to a single “Copy Logs” button that copies system, persistent and operation logs plus recent crash reports for easier issue reports.
+- Playlist UI: unified hover and press feedback for the new-playlist placeholder card.
 
 ### v1.13.5 (2026-12-28)
 
