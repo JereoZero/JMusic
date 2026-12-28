@@ -54,6 +54,32 @@ pub use state::{PlaybackState, PlayerState};
 
 const GAPLESS_SCHEDULE_LEAD_SECS: f64 = 0.8;
 
+/// 主句柄自然结束时如何推进下一首：
+/// - 已按延迟排程的 Gapless 下一首优先；
+/// - 否则若仍有预解码好的下一首，且 Gapless/AutoMix 至少一个处于开启状态，
+///   直接起播兜底，避免 AutoMix 尚在分析/等待时本曲结束导致直接停播。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FinishedPromotion {
+    Scheduled,
+    PreparedFallback,
+    None,
+}
+
+fn decide_finished_promotion(
+    has_scheduled: bool,
+    has_prepared: bool,
+    gapless_enabled: bool,
+    automix_active: bool,
+) -> FinishedPromotion {
+    if has_scheduled {
+        FinishedPromotion::Scheduled
+    } else if has_prepared && (gapless_enabled || automix_active) {
+        FinishedPromotion::PreparedFallback
+    } else {
+        FinishedPromotion::None
+    }
+}
+
 /// 进度循环的一步决策（S6-14）：
 /// - `WaitForWake`：无句柄或应用层非 Playing（含暂停），等待状态变化唤醒，不轮询也不 emit；
 /// - `HandleFinished`：kira 句柄已停止，做 gapless 衔接或收尾；
@@ -349,20 +375,85 @@ impl AudioPlayer {
                         // 若主句柄自然结束，结束可能残留的 AutoMix outgoing，避免旧曲继续发声。
                         #[cfg(feature = "pro-formats")]
                         automix.cancel_transition_only().await;
-                        // 播放完成检测：若已调度下一首（gapless），直接无缝切换为当前 handle
+                        // 播放完成检测：优先切换已排程的 Gapless 下一首；若 AutoMix 已占用过渡但
+                        // 尚未起播（例如仍在分析/等待），则直接起播预解码好的下一首兜底，避免停播。
+                        #[cfg(feature = "pro-formats")]
+                        let automix_active = automix.mode() != AutoMixMode::Off;
+                        #[cfg(not(feature = "pro-formats"))]
+                        let automix_active = false;
                         let promoted = {
                             let mut g = gapless.lock().await;
-                            g.scheduled.take().map(|scheduled| {
-                                let ScheduledNext {
-                                    source_path,
-                                    playback_path,
-                                    handle,
-                                    duration,
-                                    gain_db,
-                                } = scheduled;
-                                g.apply_promoted_track(playback_path, gain_db);
-                                (handle, source_path, duration)
-                            })
+                            let promotion = decide_finished_promotion(
+                                g.scheduled.is_some(),
+                                g.prepared.is_some(),
+                                gapless_enabled.load(Ordering::Acquire),
+                                automix_active,
+                            );
+                            match promotion {
+                                FinishedPromotion::Scheduled => {
+                                    g.scheduled.take().map(|scheduled| {
+                                        let ScheduledNext {
+                                            source_path,
+                                            playback_path,
+                                            handle,
+                                            duration,
+                                            gain_db,
+                                        } = scheduled;
+                                        g.apply_promoted_track(playback_path, gain_db);
+                                        (handle, source_path, duration)
+                                    })
+                                }
+                                FinishedPromotion::PreparedFallback => {
+                                    if let Some(prepared) = g.prepared.take() {
+                                        let PreparedNext {
+                                            source_path,
+                                            playback_path,
+                                            sound,
+                                            duration,
+                                            gain_db,
+                                        } = prepared;
+                                        let volume = state.read().await.volume;
+                                        let mut mgr_guard = manager.lock().await;
+                                        if let Some(mgr) = mgr_guard.as_mut() {
+                                            let target_db = effective_decibels(volume, gain_db);
+                                            match mgr.play(sound.volume(target_db)) {
+                                                Ok(handle) => {
+                                                    g.apply_promoted_track(playback_path, gain_db);
+                                                    info!(
+                                                        "AutoMix prepared fallback started next track ({source_path})"
+                                                    );
+                                                    Some((handle, source_path, duration))
+                                                }
+                                                Err(e) => {
+                                                    warn!(
+                                                        "AutoMix prepared fallback failed to play next track: {e}"
+                                                    );
+                                                    let _ = app_handle.emit(
+                                                        "gapless_schedule_failed",
+                                                        serde_json::json!({ "path": source_path }),
+                                                    );
+                                                    None
+                                                }
+                                            }
+                                        } else {
+                                            warn!(
+                                                "AutoMix prepared fallback skipped: no audio output manager"
+                                            );
+                                            g.prepared = Some(PreparedNext {
+                                                source_path,
+                                                playback_path,
+                                                sound,
+                                                duration,
+                                                gain_db,
+                                            });
+                                            None
+                                        }
+                                    } else {
+                                        None
+                                    }
+                                }
+                                FinishedPromotion::None => None,
+                            }
                         };
                         if let Some((next_handle, source_path, duration)) = promoted {
                             // S9-17：在 handle 锁内原子结算上一首（completed=true）并为下一首开启新会话计数，
