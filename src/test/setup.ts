@@ -7,7 +7,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  cleanup()
+  if (typeof document !== 'undefined') cleanup()
   vi.restoreAllMocks()
 })
 
@@ -20,34 +20,41 @@ class MockResizeObserver {
 }
 globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver
 
-Element.prototype.scrollTo = vi.fn()
+// 纯逻辑测试可用 `// @vitest-environment node` 在无 DOM 环境运行；下面的 jsdom 尺寸/事件桩仅在 DOM 存在时安装。
+if (typeof Element !== 'undefined') {
+  Element.prototype.scrollTo = vi.fn()
+}
 
-Object.defineProperty(window, 'matchMedia', {
-  writable: true,
-  value: (query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  }),
-})
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  })
+}
 
 // @tanstack/virtual-core 新版改用 clientWidth/clientHeight 测量滚动容器；
 // jsdom 不做布局时它们恒为 0，会让虚拟列表一行都不渲染。让它们跟随测试里
 // 惯用的 offsetWidth/offsetHeight mock，保持既有测试的尺寸桩继续生效。
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-  configurable: true,
-  get() {
-    return this.offsetWidth
-  },
-})
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-  configurable: true,
-  get() {
-    return this.offsetHeight
-  },
-})
+if (typeof HTMLElement !== 'undefined') {
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() {
+      return this.offsetWidth
+    },
+  })
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get() {
+      return this.offsetHeight
+    },
+  })
+}

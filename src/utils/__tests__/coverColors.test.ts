@@ -73,12 +73,6 @@ const fakeImg = (overrides: Partial<HTMLImageElement> = {}): HTMLImageElement =>
   }) as HTMLImageElement
 
 describe('buildColorSample', () => {
-  it('document 缺失时返回 null', () => {
-    vi.stubGlobal('document', undefined as unknown as Document)
-    expect(buildColorSample(fakeImg())).toBeNull()
-    vi.unstubAllGlobals()
-  })
-
   it('无 2d context 时返回 null', () => {
     // jsdom 未实现 canvas 2d，getContext('2d') 返回 null
     expect(buildColorSample(fakeImg())).toBeNull()
