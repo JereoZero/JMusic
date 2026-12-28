@@ -317,6 +317,8 @@
   .mini-mode-enter,
   .mini-mode-leave,
   .mode-enter-normal,
+  .native-mini-shell-out,
+  .mode-enter-native,
   .crossfade-image-enter,
   .song-locate-pulse {
     animation: none !important;

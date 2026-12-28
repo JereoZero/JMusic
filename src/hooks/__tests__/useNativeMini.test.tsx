@@ -131,7 +131,7 @@ vi.mock('../../utils/diagnostics', () => ({
   reportFrontendLog: (...args: unknown[]) => mocks.reportFrontendLog(...args),
 }))
 
-import { useNativeMiniBridge, useNativeMiniCapability } from '../useNativeMini'
+import { NATIVE_MINI_OUT_MS, useNativeMiniBridge, useNativeMiniCapability } from '../useNativeMini'
 import { clearAlbumCoverPathRegistry, syncAlbumCoverPaths } from '../../utils/albumCoverCache'
 
 function resetMocks() {
@@ -245,7 +245,8 @@ describe('useNativeMiniBridge', () => {
 
     rerender({ enabled: true, visible: false })
     await waitFor(() => expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_hide'))
-    await waitFor(() => expect(mocks.win.show).toHaveBeenCalled())
+    await waitFor(() => expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_reveal_main'))
+    expect(mocks.win.show).not.toHaveBeenCalled()
     expect(mocks.win.unminimize).toHaveBeenCalled()
     expect(mocks.win.setFocus).toHaveBeenCalled()
     unmount()
@@ -427,7 +428,8 @@ describe('useNativeMiniBridge', () => {
     await waitFor(() => expect(onFailure).toHaveBeenCalledTimes(1))
 
     expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_hide')
-    await waitFor(() => expect(mocks.win.show).toHaveBeenCalled())
+    await waitFor(() => expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_reveal_main'))
+    expect(mocks.win.show).not.toHaveBeenCalled()
     expect(mocks.win.unminimize).toHaveBeenCalled()
     expect(mocks.win.setFocus).toHaveBeenCalled()
     expect(mocks.reportFrontendLog).toHaveBeenCalledWith(
@@ -474,8 +476,87 @@ describe('useNativeMiniBridge', () => {
 
     act(() => handler({ payload: { action: 'exit' } }))
     expect(onExit).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(mocks.win.show).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_reveal_main'))
+    expect(mocks.win.show).not.toHaveBeenCalled()
     expect(mocks.win.unminimize).toHaveBeenCalledTimes(1)
+    expect(mocks.win.setFocus).toHaveBeenCalled()
+    unmount()
+  })
+
+  it('进入 Mini 时主窗口在退场动画结束后才隐藏，避免两窗硬切', async () => {
+    vi.useFakeTimers()
+    try {
+      const { unmount } = renderHook(() =>
+        useNativeMiniBridge({ enabled: true, visible: true, onExit: vi.fn(), onFailure: vi.fn() })
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_update', {
+        snapshot: expectedSnapshot(),
+      })
+      expect(mocks.win.hide).not.toHaveBeenCalled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NATIVE_MINI_OUT_MS - 1)
+      })
+      expect(mocks.win.hide).not.toHaveBeenCalled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(mocks.win.hide).toHaveBeenCalledTimes(1)
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('退场等待期间退出 Mini 会取消主窗口隐藏并恢复主窗口', async () => {
+    vi.useFakeTimers()
+    try {
+      const { rerender, unmount } = renderHook(
+        ({ enabled, visible }) =>
+          useNativeMiniBridge({ enabled, visible, onExit: vi.fn(), onFailure: vi.fn() }),
+        { initialProps: { enabled: true, visible: true } }
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(mocks.win.hide).not.toHaveBeenCalled()
+
+      rerender({ enabled: true, visible: false })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_hide')
+      expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_reveal_main')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(NATIVE_MINI_OUT_MS + 20)
+      })
+      expect(mocks.win.hide).not.toHaveBeenCalled()
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('原生淡入命令返回 false 时回退 win.show 恢复主窗口', async () => {
+    mocks.invokeRaw.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === 'native_mini_reveal_main' ? false : true)
+    )
+    const { rerender, unmount } = renderHook(
+      ({ enabled, visible }) =>
+        useNativeMiniBridge({ enabled, visible, onExit: vi.fn(), onFailure: vi.fn() }),
+      { initialProps: { enabled: true, visible: true } }
+    )
+    await waitFor(() => expect(mocks.win.hide).toHaveBeenCalledTimes(1))
+
+    rerender({ enabled: false, visible: true })
+    await waitFor(() => expect(mocks.win.show).toHaveBeenCalledTimes(1))
+    expect(mocks.invokeRaw).toHaveBeenCalledWith('native_mini_reveal_main')
+    expect(mocks.win.unminimize).toHaveBeenCalled()
     expect(mocks.win.setFocus).toHaveBeenCalled()
     unmount()
   })

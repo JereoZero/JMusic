@@ -48,6 +48,10 @@ mod platform {
         Ok(false)
     }
 
+    pub async fn reveal_main(_app: AppHandle) -> Result<bool, String> {
+        Ok(false)
+    }
+
     pub async fn progress(_app: AppHandle, _position: f64, _duration: f64) -> Result<bool, String> {
         Ok(false)
     }
@@ -68,10 +72,14 @@ mod platform {
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_foundation::NSString;
     use std::ffi::{c_char, c_int, c_void, CStr, CString};
     use std::path::PathBuf;
     use std::sync::OnceLock;
-    use tauri::Emitter;
+    use tauri::{Emitter, Manager};
 
     type InitFn = unsafe extern "C" fn(Option<extern "C" fn(*const c_char)>) -> c_int;
     type JsonFn = unsafe extern "C" fn(*const c_char) -> c_int;
@@ -283,6 +291,61 @@ mod platform {
         }
     }
 
+    /// 主窗口进入原生 Mini 时的退场淡出时长（easeOut，快速让出）。
+    /// Swift 面板入场 340ms：延迟 40ms 后才淡入 220ms，两边只保留短重叠，减少双重曝光。
+    const MAIN_FADEOUT_SECS: f64 = 0.16;
+    /// 主窗口从原生 Mini 返回时的淡入时长（easeOut）；Swift 面板 140ms 提前淡出，
+    /// 前端同时播 340ms 的 CSS 弹性归位。
+    const MAIN_REVEAL_SECS: f64 = 0.26;
+
+    fn main_window_ptr(app: &AppHandle) -> Option<usize> {
+        let window = app.get_webview_window("main")?;
+        window
+            .ns_window()
+            .ok()
+            .filter(|ptr| !ptr.is_null())
+            .map(|ptr| ptr as usize)
+    }
+
+    /// 用 NSAnimationContext 对主窗口 NSWindow.alphaValue 做原生淡入淡出。
+    /// 主窗口内含 NSVisualEffectView 原生材质，单纯 CSS opacity 无法隐藏它，必须在 NSWindow 层处理。
+    unsafe fn animate_main_window_alpha(
+        window_ptr: usize,
+        target_alpha: f64,
+        duration: f64,
+        timing_name: &'static str,
+    ) {
+        let ns_window = window_ptr as *mut AnyObject;
+        if ns_window.is_null() {
+            return;
+        }
+        let group: RcBlock<dyn Fn(*mut AnyObject)> =
+            RcBlock::new(move |context: *mut AnyObject| {
+                if context.is_null() {
+                    return;
+                }
+                let _: () = msg_send![context, setDuration: duration];
+                let name = NSString::from_str(timing_name);
+                let timing: *mut AnyObject = msg_send![
+                    class!(CAMediaTimingFunction),
+                    functionWithName: &*name
+                ];
+                if !timing.is_null() {
+                    let _: () = msg_send![context, setTimingFunction: timing];
+                }
+                let animator: *mut AnyObject = msg_send![ns_window, animator];
+                if !animator.is_null() {
+                    let _: () = msg_send![animator, setAlphaValue: target_alpha];
+                }
+            });
+        let completion: RcBlock<dyn Fn()> = RcBlock::new(|| {});
+        let _: () = msg_send![
+            class!(NSAnimationContext),
+            runAnimationGroup: &*group as *const _ as *mut AnyObject,
+            completionHandler: &*completion as *const _ as *mut AnyObject
+        ];
+    }
+
     async fn run_on_main_with_lib<F>(app: AppHandle, f: F) -> Result<bool, String>
     where
         F: FnOnce(&LoadedLib) -> Result<bool, String> + Send + 'static,
@@ -297,9 +360,15 @@ mod platform {
 
     pub async fn show(app: AppHandle, snapshot: serde_json::Value) -> Result<bool, String> {
         let json = CString::new(snapshot.to_string()).map_err(|e| e.to_string())?;
+        let main_window = main_window_ptr(&app);
         run_on_main_with_lib(app, move |lib| {
             let rc = unsafe { (lib.show)(json.as_ptr()) };
             if rc == 1 {
+                if let Some(ptr) = main_window {
+                    unsafe {
+                        animate_main_window_alpha(ptr, 0.0, MAIN_FADEOUT_SECS, "easeOut");
+                    }
+                }
                 Ok(true)
             } else {
                 Err(format!("SwiftUI Mini 显示失败（返回 {rc}）"))
@@ -332,6 +401,36 @@ mod platform {
             Ok(true)
         })
         .await
+    }
+
+    /// 从原生 Mini 返回主界面：主窗口若处于 alpha 0 / 隐藏状态，先在主线程落回 alpha 0 并置前，
+    /// 再以 0.26s easeOut 淡入到 alpha 1，与 CSS 弹性归位一起形成交叉过渡。
+    pub async fn reveal_main(app: AppHandle) -> Result<bool, String> {
+        let Some(ptr) = main_window_ptr(&app) else {
+            return Ok(false);
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let result = unsafe {
+                let ns_window = ptr as *mut AnyObject;
+                if ns_window.is_null() {
+                    Err("主窗口 NSWindow 指针为空".to_string())
+                } else {
+                    let miniaturized: bool = msg_send![ns_window, isMiniaturized];
+                    if miniaturized {
+                        let _: () =
+                            msg_send![ns_window, deminiaturize: std::ptr::null_mut::<AnyObject>()];
+                    }
+                    let _: () = msg_send![ns_window, setAlphaValue: 0.0_f64];
+                    let _: () = msg_send![ns_window, orderFrontRegardless];
+                    animate_main_window_alpha(ptr, 1.0, MAIN_REVEAL_SECS, "easeOut");
+                    Ok(true)
+                }
+            };
+            let _ = tx.send(result);
+        })
+        .map_err(|e| e.to_string())?;
+        rx.await.map_err(|e| e.to_string())?
     }
 
     /// 当前主线程上下文中直接恢复已创建的原生 Mini 面板（托盘 / Dock / Reopen 同步调用）
@@ -383,7 +482,7 @@ mod platform {
 }
 
 pub use platform::{
-    hide, init, minimize, minimize_sync, present_sync, progress, show, status, update,
+    hide, init, minimize, minimize_sync, present_sync, progress, reveal_main, show, status, update,
 };
 
 fn snapshot_summary(snapshot: &serde_json::Value) -> String {
@@ -488,6 +587,17 @@ pub async fn native_mini_hide(app: AppHandle) -> Result<bool, String> {
         }
         Ok(false) => {}
         Err(err) => tracing::warn!("native_mini hide 失败: {err}"),
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn native_mini_reveal_main(app: AppHandle) -> Result<bool, String> {
+    let result = reveal_main(app).await;
+    match &result {
+        Ok(true) => tracing::info!("native_mini reveal main"),
+        Ok(false) => {}
+        Err(err) => tracing::warn!("native_mini reveal main 失败: {err}"),
     }
     result
 }

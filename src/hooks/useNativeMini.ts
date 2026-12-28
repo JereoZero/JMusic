@@ -95,13 +95,29 @@ interface NativeMiniBridgeOptions {
   onFailure: (error: string) => void
 }
 
+/** 主窗口内容退场 / NSWindow alpha 淡出时长（160ms）；稍后隐藏主窗口，让原生面板入场与其产生短重叠过渡 */
+export const NATIVE_MINI_OUT_MS = 170
+const NATIVE_MINI_REVEAL_MAIN_CMD = 'native_mini_reveal_main'
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
 async function restoreMainWindow(): Promise<void> {
   const win = getCurrentWindow()
-  // 并行发起 show / unminimize，减少 Mini → 正常切换的串行 IPC 延迟；
-  // 若进入原生 Mini 前主窗口被最小化，unminimize 仍可保证它不停留在 Dock。
+  // 让 Rust 先给主窗口做原生 alpha 0→1 淡入（同时负责 orderFront），失败时回退直接 show。
+  // 并行发起 unminimize：若进入原生 Mini 前主窗口被最小化，仍可保证它不停留在 Dock。
   const unminimize = win.unminimize().catch(() => {})
+  let nativeRevealed = false
+  if (isMacOS) {
+    try {
+      nativeRevealed = Boolean(await invokeRaw<boolean>(NATIVE_MINI_REVEAL_MAIN_CMD))
+    } catch (err) {
+      console.warn('[native-mini] 主窗口原生淡入失败，回退直接显示:', err)
+    }
+  }
   try {
-    await Promise.all([win.show(), unminimize])
+    await Promise.all([nativeRevealed ? Promise.resolve() : win.show(), unminimize])
     // 原生 Mini 展示期间主窗口被隐藏，rAF 主色过渡可能停摆；
     // 窗口重新显示后立刻把 --primary-color 落定到最终目标，避免底栏按钮停在默认蓝/旧色
     flushPrimaryColorTarget()
@@ -232,14 +248,18 @@ export function useNativeMiniBridge({
   const failureReportedRef = useRef(false)
   const disposedRef = useRef(false)
 
+  const restoreMainIfOwned = useRef<() => void>(() => {})
+  restoreMainIfOwned.current = () => {
+    if (!mainHiddenRef.current) return
+    mainHiddenRef.current = false
+    void restoreMainWindow()
+  }
+
   // 从原生面板返回主界面时立即发起主窗口恢复，不等待隐藏 WebView 里的 React 过渡 effect；
-  // 原生面板自身负责淡出，主窗口在其下方直接出现。
+  // 原生面板自身负责缩小淡出，主窗口同时以原生 alpha + CSS 缩放/上浮入场。
   const exitToMainRef = useRef<() => void>(() => {})
   exitToMainRef.current = () => {
-    if (mainHiddenRef.current) {
-      mainHiddenRef.current = false
-      void restoreMainWindow()
-    }
+    restoreMainIfOwned.current()
     onExitRef.current()
   }
 
@@ -254,10 +274,7 @@ export function useNativeMiniBridge({
     shownRef.current = false
     showRequestSeqRef.current += 1
     hideNativePanel(stage)
-    if (mainHiddenRef.current) {
-      mainHiddenRef.current = false
-      void restoreMainWindow()
-    }
+    restoreMainIfOwned.current()
     onFailureRef.current(message)
   }
 
@@ -389,10 +406,7 @@ export function useNativeMiniBridge({
       if (shownRef.current || mainHiddenRef.current) {
         shownRef.current = false
         hideNativePanel('lifecycle')
-        if (mainHiddenRef.current) {
-          mainHiddenRef.current = false
-          void restoreMainWindow()
-        }
+        restoreMainIfOwned.current()
       }
       return
     }
@@ -407,15 +421,19 @@ export function useNativeMiniBridge({
         })
         if (!ok) throw new Error('SwiftUI Mini 显示未返回成功')
 
-        // show 过程中用户可能已经退出 mini 或卸载组件，先检查再继续
-        if (
-          disposedRef.current ||
-          seq !== showRequestSeqRef.current ||
-          !(enabledRef.current && visibleRef.current)
-        ) {
+        // show 开始后 Rust 已启动主窗口 alpha 淡出；从这里起无论取消 / 卸载都归本次流程负责还原
+        const stillActive = () =>
+          !disposedRef.current &&
+          seq === showRequestSeqRef.current &&
+          enabledRef.current &&
+          visibleRef.current
+
+        if (!stillActive()) {
           await invokeRaw<boolean>('native_mini_hide').catch(() => {})
+          void restoreMainWindow()
           return
         }
+        mainHiddenRef.current = true
 
         // show 的过程中状态可能又变了（切歌/暂停），补推一次最新快照
         const updated = await invokeRaw<boolean>('native_mini_update', {
@@ -423,36 +441,27 @@ export function useNativeMiniBridge({
         })
         if (!updated) throw new Error('SwiftUI Mini 初始快照更新未返回成功')
 
-        if (
-          disposedRef.current ||
-          seq !== showRequestSeqRef.current ||
-          !(enabledRef.current && visibleRef.current)
-        ) {
+        if (!stillActive()) {
           await invokeRaw<boolean>('native_mini_hide').catch(() => {})
+          restoreMainIfOwned.current()
           return
         }
 
         shownRef.current = true
 
-        if (!mainHiddenRef.current) {
-          try {
-            await getCurrentWindow().hide()
-            if (disposedRef.current) {
-              shownRef.current = false
-              await invokeRaw<boolean>('native_mini_hide').catch(() => {})
-              void restoreMainWindow()
-              return
-            }
-            mainHiddenRef.current = true
-            if (seq !== showRequestSeqRef.current || !(enabledRef.current && visibleRef.current)) {
-              mainHiddenRef.current = false
-              void restoreMainWindow()
-            }
-          } catch (err) {
-            const message = errorMessage(err)
-            reportFrontendLog('WARN', 'native-mini 隐藏主窗口失败', message)
-            console.error('[native-mini] 隐藏主窗口失败:', err)
-          }
+        // 先让主窗口内容退场与面板弹性入场同时进行，再隐藏主窗口，消除两窗之间的硬切；
+        // 等待期间如果用户已退出 / 卸载，由生命周期 effect 或上面的 restore 还原主窗口。
+        await wait(NATIVE_MINI_OUT_MS)
+        if (!stillActive()) {
+          restoreMainIfOwned.current()
+          return
+        }
+        try {
+          await getCurrentWindow().hide()
+        } catch (err) {
+          const message = errorMessage(err)
+          reportFrontendLog('WARN', 'native-mini 隐藏主窗口失败', message)
+          console.error('[native-mini] 隐藏主窗口失败:', err)
         }
       } catch (err) {
         if (disposedRef.current || seq !== showRequestSeqRef.current) return
@@ -538,10 +547,7 @@ export function useNativeMiniBridge({
         shownRef.current = false
         hideNativePanel('unmount')
       }
-      if (mainHiddenRef.current) {
-        mainHiddenRef.current = false
-        void restoreMainWindow()
-      }
+      restoreMainIfOwned.current()
     }
   }, [])
 }

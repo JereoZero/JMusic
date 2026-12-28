@@ -213,37 +213,41 @@
   transition: none;
 }
 
-/* mini 模式 ↔ 正常模式切换：mini 层做带回弹的非线性缩放 + 淡入，正常层做轻位移 + 淡入。
-   正常层不做整页 scale，避免 WebKit 逐帧重算 backdrop-filter 和大面积重栅格化；
-   换层时机交给 useMiniTransition 的 140ms 定时，保证窗口尺寸切换发生在旧层淡出后。 */
+/* mini 模式 ↔ 正常模式切换（方向 C：弹性交叉淡入强化）：
+   退场 180ms 加速离开；入场 300–340ms 带轻微过冲，缩放 + 轻微位移产生方向感。
+   正常层仅做极轻量合成层 transform，换层时机交给 useMiniTransition 的 180ms 定时，
+   保证窗口尺寸切换发生在旧层淡出后。 */
 @keyframes mode-fade-out {
   from {
     opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
   }
 }
 
 .mode-fade-out {
-  animation: mode-fade-out 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: mode-fade-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
   pointer-events: none;
 }
 
-/* 专辑图进 mini：窗口缩好后才挂载；scale 0.86 → 1 配合带过冲的贝塞尔产生弹性落位 */
+/* 专辑图进 mini：窗口缩好后才挂载；scale 0.88 → 1 + 上浮 8px，配合轻微过冲的贝塞尔弹性落位 */
 @keyframes mini-mode-enter {
   from {
     opacity: 0;
-    transform: scale(0.86);
+    transform: translate3d(0, 8px, 0) scale(0.88);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .mini-mode-enter {
-  animation: mini-mode-enter 380ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  animation: mini-mode-enter 300ms cubic-bezier(0.22, 1.45, 0.36, 1) backwards;
   transform-origin: center;
   will-change: transform, opacity;
 }
@@ -251,32 +255,32 @@
 @keyframes mini-mode-leave {
   from {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
-    transform: scale(0.92);
+    transform: translate3d(0, -6px, 0) scale(0.94);
   }
 }
 
 .mini-mode-leave {
-  animation: mini-mode-leave 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: mini-mode-leave 180ms cubic-bezier(0.4, 0, 1, 1) both;
   transform-origin: center;
   pointer-events: none;
 }
 
-/* 正常界面回归：窗口恢复期间以 hidden 预热挂载；恢复完成后从下方向上非线性归位 */
+/* 正常界面回归：窗口恢复期间以 hidden 预热挂载；恢复完成后以轻微缩放 + 上浮弹性归位 */
 @keyframes normal-mode-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 8px, 0) scale(0.985);
   }
   65% {
     opacity: 1;
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -288,7 +292,54 @@
 
 .mode-enter-normal {
   animation: normal-mode-enter 340ms cubic-bezier(0.22, 1.3, 0.36, 1) backwards;
+  transform-origin: center;
   will-change: transform, opacity;
+}
+
+/* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
+   避免在两个独立窗口之间出现“主窗瞬间消失 + 小窗单独淡入”的断层。
+   主窗 160ms easeOut 快速淡出让位（与 Rust MAIN_FADEOUT_SECS 一致），小窗延迟 40ms 再淡入，
+   两窗各自只占低透明度短重叠，避免同一位置长时间双重曝光。 */
+@keyframes native-mini-shell-out {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+}
+
+.native-mini-shell-out {
+  animation: native-mini-shell-out 160ms cubic-bezier(0, 0, 0.58, 1) both;
+  transform-origin: center;
+  will-change: transform;
+  pointer-events: none;
+}
+
+@keyframes native-normal-mode-enter {
+  from {
+    transform: translate3d(0, 8px, 0) scale(0.985);
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mode-enter-native {
+  animation: native-normal-mode-enter 340ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  transform-origin: center;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-fade-out,
+  .mini-mode-enter,
+  .mini-mode-leave,
+  .mode-enter-normal,
+  .native-mini-shell-out,
+  .mode-enter-native {
+    animation: none !important;
+  }
 }
 
 /* 骨架屏微光扫过动画 */

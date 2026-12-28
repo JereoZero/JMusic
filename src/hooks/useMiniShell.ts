@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AnimationEvent } from 'react'
 import { useMiniTransition } from './useMiniTransition'
 import { useMiniWindow } from './useMiniWindow'
@@ -38,6 +38,10 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
   const miniModeRef = useRef(isMiniActive)
   miniModeRef.current = isMiniActive
 
+  // 原生 Mini 路径下正常层始终挂载：进入时给主窗内容播 180ms 缩退场，退出时播 340ms 弹性归位。
+  // 透明度由 Rust/Swift 同步驱动 NSWindow.alphaValue，CSS 只负责合成层缩放与轻微位移。
+  const [nativeShellOut, setNativeShellOut] = useState(false)
+
   // 原生模式锁定：如果用户在某次 Mini 已经按 React 旧路径进入后，原生模块状态才异步返回可用，
   // 不允许在 Mini 进行中把路径切到原生（否则主窗口已被缩小、窗口恢复记录会丢）；退出后再切换生效。
   // 反向（原生 true → false）代表失败回退，始终立即允许，保证不卡死。
@@ -45,17 +49,30 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
   if (!isMiniActive) nativeModeLatchRef.current = nativeMiniMode
   const effectiveNativeMiniMode = nativeMiniMode && (!isMiniActive || nativeModeLatchRef.current)
 
-  // 原生 SwiftUI Mini 的显隐由独立面板负责：跳过 CSS 换层等待与整页入场动画，
-  // 避免主窗口隐藏时 WebView 定时器节流 + 整页重挂载造成切换卡顿。
+  // 原生 SwiftUI Mini 的显隐由独立面板负责：跳过 CSS 换层等待与窗口重排，
+  // 只驱动主窗口内容的轻量合成层动效，避免隐藏 WebView 里的整页重挂载与卡顿。
   const enterMini = useCallback(() => {
-    if (effectiveNativeMiniMode) enterMiniImmediate()
-    else enterMiniTransition()
+    if (effectiveNativeMiniMode) {
+      setNativeShellOut(true)
+      enterMiniImmediate()
+    } else {
+      enterMiniTransition()
+    }
   }, [effectiveNativeMiniMode, enterMiniImmediate, enterMiniTransition])
 
   const exitMini = useCallback(() => {
-    if (effectiveNativeMiniMode) exitMiniImmediate()
-    else exitMiniTransition()
+    if (effectiveNativeMiniMode) {
+      setNativeShellOut(false)
+      exitMiniImmediate({ enterNormal: true })
+    } else {
+      exitMiniTransition()
+    }
   }, [effectiveNativeMiniMode, exitMiniImmediate, exitMiniTransition])
+
+  const cancelNativeToNormal = useCallback(() => {
+    setNativeShellOut(false)
+    cancelToNormal()
+  }, [cancelToNormal])
 
   // 记录稳定相位切换：正常 → mini / mini → 正常（中间过渡相位不重复记）
   const previousMiniPhaseRef = useRef(miniPhase)
@@ -110,7 +127,7 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
     closeLyrics()
     useUiStore.getState().setQueuePanelOpen(false)
     restoreMiniPanels()
-    // 先把 MiniPlayerView 的懒加载 chunk 预热起来，配合 160ms 淡出窗口期隐藏首次加载耗时；
+    // 先把 MiniPlayerView 的懒加载 chunk 预热起来，配合 180ms 退场窗口期隐藏首次加载耗时；
     // 原生 SwiftUI Mini 不挂载 React Mini 层，无需预热
     if (!effectiveNativeMiniMode) void loadMiniPlayerView().catch(() => {})
     enterMini()
@@ -131,7 +148,11 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
   const normalShellPreparing = enteringNormal && !normalReady
 
   const normalShellMotion = effectiveNativeMiniMode
-    ? ''
+    ? nativeShellOut && miniPhase === 'mini'
+      ? 'native-mini-shell-out'
+      : enteringNormal
+        ? 'mode-enter-native'
+        : ''
     : miniPhase === 'entering-mini'
       ? 'mode-fade-out'
       : normalShellPreparing
@@ -141,7 +162,11 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
           : ''
 
   const handleNormalShellAnimationEnd = (event: AnimationEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget && event.animationName === 'normal-mode-enter') {
+    if (event.target !== event.currentTarget) return
+    if (
+      event.animationName === 'normal-mode-enter' ||
+      event.animationName === 'native-normal-mode-enter'
+    ) {
       finishNormalEnter()
     }
   }
@@ -153,7 +178,7 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
     miniReady,
     normalReady,
     exitMini,
-    cancelToNormal,
+    cancelToNormal: cancelNativeToNormal,
     handleToggleMini,
     handleExitMini,
     showMiniLayer,
