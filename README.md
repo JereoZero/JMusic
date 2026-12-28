@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.2** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.3** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,13 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.14.3 (2026-12-29)
+
+- Performance & navigation: reused persistent view elements and skipped unnecessary shell re-renders for smoother top-level switching; artist avatars are now invalidated only when they actually change after a scan or refresh.
+- Interface feedback: removed legacy press-scale on cover play and Mini queue controls, smoothed sidebar collapse/expand motion, and updated the Windows Mini expand arrow to the bolder B9 style.
+- macOS native Mini: refined the B5 expand button, back bounce and resize interactions, and rendered the cover on a dedicated layer to reduce flicker and tearing.
+- Pro AutoMix: added 1-4, 3-3, 2-3, 2-4 and 4-2 modes, improved transition character, and added look-ahead limiting to reduce peaks and clipping.
 
 ### v1.14.2 (2026-12-28)
 

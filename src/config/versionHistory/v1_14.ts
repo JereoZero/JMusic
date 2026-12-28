@@ -2,6 +2,16 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_14: VersionEntry[] = [
   {
+    version: 'v1.14.3',
+    date: '2026-12-29',
+    changes: [
+      '性能与体验：优化常驻视图元素复用与壳层重渲染，切换顶层页面更顺畅；扫描或刷新曲库后，仅当歌手头像实际变化时才刷新缓存',
+      '界面反馈：清理封面播放键与 Mini 队列的旧按压缩放，收敛侧栏收起展开动效，Windows 小窗扩大箭头更新为 B9 加粗样式',
+      'Mac 原生小窗：优化 B5 扩大键、返回轻弹与缩放交互，封面改用独立图层渲染，减少闪烁与撕裂',
+      'Pro AutoMix：新增 1-4、3-3、2-3、2-4、4-2 档位，改善过渡听感，并加入主轨前瞻限幅以减少峰值与削波',
+    ],
+  },
+  {
     version: 'v1.14.2',
     date: '2026-12-28',
     changes: [
@@ -34,6 +44,16 @@ export const VERSION_HISTORY_V1_14: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_14: VersionEntry[] = [
+  {
+    version: 'v1.14.3',
+    date: '2026-12-29',
+    changes: [
+      'Performance & navigation: reused persistent view elements and skipped unnecessary shell re-renders for smoother top-level switching; artist avatars are now invalidated only when they actually change after a scan or refresh',
+      'Interface feedback: removed legacy press-scale on cover play and Mini queue controls, smoothed sidebar collapse/expand motion, and updated the Windows Mini expand arrow to the bolder B9 style',
+      'macOS native Mini: refined the B5 expand button, back bounce and resize interactions, and rendered the cover on a dedicated layer to reduce flicker and tearing',
+      'Pro AutoMix: added 1-4, 3-3, 2-3, 2-4 and 4-2 modes, improved transition character, and added look-ahead limiting to reduce peaks and clipping',
+    ],
+  },
   {
     version: 'v1.14.2',
     date: '2026-12-28',
