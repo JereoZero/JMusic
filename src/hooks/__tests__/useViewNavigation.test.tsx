@@ -23,7 +23,28 @@ describe('useViewNavigation', () => {
   it('初始状态为 liked 视图、歌词关闭', () => {
     const { result } = setup()
     expect(result.current.currentView).toBe('liked')
+    expect(result.current.activeView).toBe('liked')
     expect(result.current.showLyrics).toBe(false)
+  })
+
+  it('侧栏即时选中态 activeView 跟随视图切换、历史导航与设置往返', async () => {
+    const { result } = setup()
+
+    act(() => result.current.handleViewChange('albums'))
+    expect(result.current.activeView).toBe('albums')
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+
+    act(() => result.current.handleToggleSettings())
+    expect(result.current.activeView).toBe('settings')
+    await waitFor(() => expect(result.current.currentView).toBe('settings'))
+
+    act(() => result.current.handleToggleSettings())
+    expect(result.current.activeView).toBe('albums')
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+
+    act(() => result.current.navigateViewHistory(-1))
+    expect(result.current.activeView).toBe('liked')
+    await waitFor(() => expect(result.current.currentView).toBe('liked'))
   })
 
   it('handleViewChange 退出 mini、压历史并切入目标视图（向下点方向 right）', async () => {

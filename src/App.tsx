@@ -165,6 +165,7 @@ function AppContent() {
 
   const {
     currentView,
+    activeView,
     showLyrics,
     isViewPending,
     viewEnterDir,
@@ -301,7 +302,7 @@ function AppContent() {
             )}
             <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
               <Sidebar
-                currentView={currentView}
+                currentView={activeView}
                 onViewChange={handleViewChange}
                 onToggleSettings={handleToggleSettings}
                 onPrefetchView={prefetchView}
