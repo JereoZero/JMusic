@@ -11,9 +11,9 @@ export default function MiniLyricsOverlay({ lines, activeIndex }: MiniLyricsOver
       data-mini-lyrics
       className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pt-14 pb-3.5"
       style={{
-        // 与 macOS 原生 Mini 一致：透明 → 62% 黑 → 95% 黑
+        // 多段缓动底部过渡：底部峰值从 95% 降到 52%，向上连续渐淡，避免一刀切的深灰色块
         background:
-          'linear-gradient(to top, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.62) 50%, transparent 100%)',
+          'linear-gradient(to top, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.47) 16%, rgba(0, 0, 0, 0.36) 32%, rgba(0, 0, 0, 0.23) 52%, rgba(0, 0, 0, 0.10) 72%, rgba(0, 0, 0, 0.03) 88%, transparent 100%)',
       }}
     >
       {lines.length === 0 ? (

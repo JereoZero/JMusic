@@ -521,6 +521,28 @@ describe('MiniPlayerView', () => {
       expect(active).toHaveClass('line-clamp-2')
     })
 
+    it('歌词遮罩使用多段柔和渐变且不再压黑底部，进度条层级高于歌词与 hover 蒙版', () => {
+      lyric.lines = ['上一句歌词', '当前句歌词', '下一句歌词']
+      lyric.activeIndex = 1
+      lyric.hasLyrics = true
+      useMiniLyricsStore.setState({ open: true })
+      const { container } = render(<MiniPlayerView onExit={() => {}} />)
+
+      const overlay = container.querySelector('[data-mini-lyrics]') as HTMLElement
+      expect(overlay).not.toBeNull()
+      const overlayStyle = overlay.getAttribute('style') ?? ''
+      expect(overlayStyle).toContain('linear-gradient(to top')
+      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.52) 0%')
+      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.23) 52%')
+      expect(overlayStyle).not.toContain('0.95')
+      expect(overlayStyle).not.toContain('0.62')
+
+      const hoverLayer = container.querySelector('[data-mini-hover-layer]') as HTMLElement
+      const progress = container.querySelector('[data-mini-progress-readonly]') as HTMLElement
+      expect(hoverLayer).toHaveClass('z-20')
+      expect(progress).toHaveClass('z-[21]')
+    })
+
     it('歌词开关由共享 store 驱动：Agent 打开后直接显示，不再渲染顶部歌词图标', () => {
       lyric.lines = ['上一句', '当前句', '下一句']
       lyric.activeIndex = 1
@@ -827,8 +849,18 @@ describe('MiniPlayerView', () => {
 
       const readonly = container.querySelector('[data-mini-progress-readonly]') as HTMLElement
       expect(readonly).not.toBeNull()
-      expect(readonly).toHaveClass('pointer-events-none')
+      expect(readonly).toHaveClass('pointer-events-none', 'z-[21]')
       expect(container.querySelector('[data-mini-progress-hit]')).toBeNull()
+      // 默认保持低亮度，靠近专辑框时提亮并带一点微光；层级高于歌词遮罩 z-10 与 hover 蒙版 z-20
+      const progressTrack = container.querySelector('[data-mini-progress]') as HTMLElement
+      expect(progressTrack).toHaveClass(
+        'opacity-40',
+        'group-hover:opacity-100',
+        'group-hover:bg-white/20',
+        'group-hover:shadow-[0_0_7px_rgba(255,255,255,0.28)]'
+      )
+      const progressFill = progressTrack.firstElementChild as HTMLElement
+      expect(progressFill).toHaveClass('bg-white/75', 'group-hover:bg-white/95')
       fireEvent.pointerDown(readonly, { pointerId: 1, button: 0, clientX: 50 })
       fireEvent.pointerUp(readonly, { pointerId: 1, clientX: 100, button: 0 })
       fireEvent.click(readonly, { clientX: 100 })
@@ -1043,8 +1075,21 @@ describe('MiniPlayerView', () => {
       expect(frame.querySelector('[data-mini-album-surface]')).toHaveClass('rounded-[18px]')
       const hoverLayer = container.querySelector('[data-mini-hover-layer]') as HTMLElement
       expect(hoverLayer).toHaveClass('z-20')
-      // 局部遮罩：不再整张封面铺满黑色渐变
+      // 整窗单条多段缓动渐变：不再用两块局部遮罩，也不再有 65% / 62% / 58% 的高黑度档位
       expect(hoverLayer.className).not.toContain('from-black/[0.58]')
+      const hoverScrim = container.querySelector('[data-mini-hover-scrim]') as HTMLElement
+      expect(hoverScrim).not.toBeNull()
+      const scrimStyle = hoverScrim.getAttribute('style') ?? ''
+      expect(scrimStyle).toContain('linear-gradient(180deg')
+      expect(scrimStyle).toContain('rgba(0, 0, 0, 0.43) 0%')
+      expect(scrimStyle).toContain('rgba(0, 0, 0, 0.46) 100%')
+      expect(scrimStyle).not.toContain('0.65')
+      expect(scrimStyle).not.toContain('0.62')
+      expect(scrimStyle).not.toContain('0.58')
+      expect(hoverLayer.querySelectorAll('[data-mini-hover-scrim]')).toHaveLength(1)
+      expect(
+        hoverLayer.querySelector('[data-mini-hover-scrim]')?.getAttribute('class')
+      ).not.toContain('blur')
 
       const playBtn = screen.getByRole('button', { name: '暂停' })
       expect(playBtn).toHaveClass(
@@ -1058,7 +1103,18 @@ describe('MiniPlayerView', () => {
       expect(playBtn.className).not.toContain('m3-state')
       expect(playBtn.querySelector('[data-mini-play-glyph]')).not.toBeNull()
 
-      for (const name of ['上一首', '下一首', '顺序播放', '添加到喜欢']) {
+      for (const name of ['上一首', '下一首']) {
+        const btn = screen.getByRole('button', { name })
+        expect(btn).toHaveClass(
+          'dock-hover-scale',
+          '[--dock-hover-scale:1.05]',
+          '[--dock-press-scale:0.93]'
+        )
+        expect(btn).not.toHaveClass('mini-control-motion')
+        expect(btn.className).not.toContain('m3-state')
+      }
+
+      for (const name of ['顺序播放', '添加到喜欢']) {
         const btn = screen.getByRole('button', { name })
         expect(btn).toHaveClass(
           'dock-hover-scale',
