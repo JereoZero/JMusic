@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Song } from '../types'
+import type { ScanSummary } from '../types/generated/ScanSummary'
 import api from '../api'
 import { toast } from 'sonner'
 import { fileNameFromPath } from '../utils/platform'
@@ -24,6 +25,10 @@ import { setHotPlayCountsProvider } from './playQueueStore'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import { DEFAULT_SUPPORTED_EXTENSIONS, normalizeSupportedExtensions } from '../utils/audioFormats'
 import { getAlbumCoverPath, syncAlbumCoverPaths } from '../utils/albumCoverCache'
+import {
+  collectScanCoverInvalidationPaths,
+  snapshotAlbumCoverPaths,
+} from '../utils/coverCacheInvalidation'
 import { albumKeyOfSong } from '../utils/albums'
 
 const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
@@ -57,7 +62,8 @@ interface LibraryStore {
   isRefreshing: boolean
   error: string | null
   fetchSongs: () => Promise<void>
-  fetchSongsAfterScan: () => Promise<void>
+  /** 扫描后刷新曲库；传入后端 ScanSummary 时按其 changed_cover_paths 精确失效封面缓存 */
+  fetchSongsAfterScan: (summary?: ScanSummary | null) => Promise<void>
   fetchLikedPaths: () => Promise<void>
   fetchHiddenPaths: () => Promise<void>
   fetchSupportedFormats: () => Promise<void>
@@ -124,17 +130,53 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     }
   },
 
-  // 扫描后调用：清除封面缓存（封面可能已变化）再 fetchSongs
-  fetchSongsAfterScan: async () => {
-    // #3 修复：同时清封面+颜色缓存，并重新加载当前歌曲封面
-    clearCoverStoreCache()
+  // 扫描后调用：只失效封面实际变化的路径（未变化时保留已加载封面）。
+  // 旧调用方/旧载荷未携带 changed_cover_paths 时退回全量清空，保证封面正确性。
+  fetchSongsAfterScan: async (summary) => {
+    const previousSongs = get().songs
+    const changedCoverPaths =
+      summary && Array.isArray(summary.changed_cover_paths) ? summary.changed_cover_paths : null
+    const previousAlbumCoverPaths = changedCoverPaths
+      ? snapshotAlbumCoverPaths(previousSongs)
+      : null
+
+    if (!changedCoverPaths) {
+      clearCoverStoreCache()
+    }
     clearArtistAvatarCache()
-    await useLibraryStore.getState().fetchSongs()
-    // 启动扫描可能同步了资料目录歌词 / 头像，刷新当前歌词与自定义歌手封面
-    refreshLyricsCache()
-    // 歌曲删除可能触发 artist_covers 外键级联清理，顺带同步自定义歌手封面
-    void useLibraryStore.getState().fetchArtistCovers()
-    reloadCurrentCover()
+
+    const opId = ++fetchOpId
+    set({ isLoading: true, error: null })
+    try {
+      const songs = await api.getSongs()
+      if (opId !== fetchOpId) return
+      set({ songs })
+      if (changedCoverPaths && previousAlbumCoverPaths) {
+        const invalidatedPaths = collectScanCoverInvalidationPaths(
+          previousSongs,
+          songs,
+          changedCoverPaths,
+          previousAlbumCoverPaths
+        )
+        if (invalidatedPaths.size > 0) {
+          invalidateCoverStoreCacheForPaths(invalidatedPaths)
+        }
+      }
+      // 曲库加载后与资料目录里的歌词偏移侧车同步（外部工具修改 / 首次迁移）
+      void syncLyricOffsetsWithLibrary(songs)
+      // 启动扫描可能同步了资料目录歌词 / 头像，刷新当前歌词与自定义歌手封面
+      refreshLyricsCache()
+      // 歌曲删除可能触发 artist_covers 外键级联清理，顺带同步自定义歌手封面
+      void get().fetchArtistCovers()
+      reloadCurrentCover()
+    } catch (error) {
+      if (opId !== fetchOpId) return
+      const message = error instanceof Error ? error.message : '获取歌曲失败'
+      set({ error: message })
+      toast.error(message)
+    } finally {
+      if (opId === fetchOpId) set({ isLoading: false })
+    }
   },
 
   fetchLikedPaths: async () => {
@@ -253,21 +295,25 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   refreshAll: async () => {
     // 「刷新」= 重新扫描主音乐文件夹，再拉取曲库（与设置页「重新扫描」同一路径），
     // 不只是重新查一次数据库；这样新放进文件夹的歌曲及变更后的封面 / 专辑 / 歌词才会进来。
-    const beforePaths = new Set(get().songs.map((song) => song.path))
+    const previousSongs = get().songs
+    const previousAlbumCoverPaths = snapshotAlbumCoverPaths(previousSongs)
+    const beforePaths = new Set(previousSongs.map((song) => song.path))
     let songsOpId: number | null = null
     set({ isLoading: true, error: null })
     try {
       const folder = (await api.getPrimaryMusicFolder()).trim()
       if (!folder) throw new Error('尚未设置音乐文件夹')
       const summary = await api.scanFolder(folder)
+      const changedCoverPaths =
+        summary && Array.isArray(summary.changed_cover_paths) ? summary.changed_cover_paths : null
       // 扫描完成后 scan_complete 监听可能已触发 fetchSongs 并刷新了 fetchOpId，
       // 所以这里等扫描结束再领取新的 opId，避免本次拉取结果被旧 opId 误丢弃。
       songsOpId = ++fetchOpId
       const likedOpId = ++fetchLikedOpId
       const hiddenOpId = ++fetchHiddenOpId
       const playCountsOpId = ++fetchPlayCountsOpId
-      // 扫描后封面 / 歌词 / 歌手头像可能已变化或新增：清空前端封面、颜色、头像与歌词缓存，稍后重载当前歌曲封面
-      clearCoverStoreCache()
+      // 歌词 / 歌手头像仍按旧口径清缓存；封面按后端变更路径精确失效，未变化时保留已加载封面
+      if (changedCoverPaths === null) clearCoverStoreCache()
       clearArtistAvatarCache()
       refreshLyricsCache()
       const [songs, likedPaths, hiddenPaths, playCounts] = await Promise.all([
@@ -312,6 +358,17 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
             : state.lastPlayedAt,
         artistCovers: artistCoverRecord ? artistCoverRecord : state.artistCovers,
       }))
+      if (songsOpId === fetchOpId && changedCoverPaths) {
+        const invalidatedPaths = collectScanCoverInvalidationPaths(
+          previousSongs,
+          songs,
+          changedCoverPaths,
+          previousAlbumCoverPaths
+        )
+        if (invalidatedPaths.size > 0) {
+          invalidateCoverStoreCacheForPaths(invalidatedPaths)
+        }
+      }
       void syncLyricOffsetsWithLibrary(songs)
       reloadCurrentCover()
 
