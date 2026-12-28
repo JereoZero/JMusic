@@ -42,6 +42,133 @@ html.platform-windows .eyebrow {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
 }
 
+/* Windows Mini 控制键材质：用按钮自身的页面内 backdrop-filter（Chromium 可模糊下方的
+   封面）替代整图预模糊蒙版，模糊严格裁切在按钮圆形内，避免按钮位置出现一块脱节的
+   「灰圆/油光」。常驻键（中央播放 / 返回）与悬停键共用同一套深色半透明玻璃配方。 */
+html.platform-windows [data-mini-player-root] [data-mini-control='pause'],
+html.platform-windows [data-mini-player-root] [data-mini-control='return'],
+html.platform-windows [data-mini-player-root] [data-mini-hover-glass] {
+  background: rgba(20, 20, 24, 0.42);
+  backdrop-filter: blur(18px) saturate(1.45) brightness(0.92);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+/* 亮底 / 复杂封面上悬停标题与歌手仍是白字，加一层轻投影保证可读。 */
+html.platform-windows [data-mini-player-root] [data-mini-title-area] {
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.55),
+    0 0 6px rgba(0, 0, 0, 0.35);
+}
+
+/* Windows Mini 控制键缩放与反馈：对齐当前 Mac 原生 Mini
+   `MiniControlButtonStyle`（hoverScale 1.07 / press 0.88 / hover +0.05 / press -0.04，
+   hover 与 press 都是 SwiftUI `.spring(response: 0.26, dampingFraction: 0.62)`）。
+   - 弹簧用 CSS `linear()` 采样 0.26/0.62 的阶跃响应（约 166ms 首次过冲 +8.4%，
+     ~512ms 收敛），不再沿用之前 260ms 的全局 gravity-snap 曲线；
+   - 普通键的缩放放在按钮自身（不挂 filter，避免形成 Backdrop Root 破坏子层悬停玻璃的
+     backdrop-filter），悬停/按压亮度分别作用在图标与悬停玻璃圆上；常驻键（返回/中央播放）
+     的 filter 与 backdrop-filter 在同一元素上，整体提亮/压暗；
+   - 中央播放/暂停键按用户明确要求悬停保持原位不变形，只保留 +0.05 亮度与按压缩放外的
+     亮度反馈（不套 1.07 hover 放大）。 */
+html.platform-windows [data-mini-player-root] {
+  --mini-control-spring: var(--md-ease-gravity-snap);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  html.platform-windows [data-mini-player-root] {
+    --mini-control-spring: linear(
+      0,
+      0.0633,
+      0.2124,
+      0.3971,
+      0.5822,
+      0.7458,
+      0.8769,
+      0.9725,
+      1.0349,
+      1.0695,
+      1.0827,
+      1.0812,
+      1.0707,
+      1.056,
+      1.0403,
+      1.0258,
+      1.0138,
+      1.0048,
+      0.9986,
+      0.995,
+      0.9933,
+      0.9931,
+      0.9937,
+      0.9949,
+      0.9962,
+      0.9974,
+      0.9985,
+      0.9994,
+      1,
+      1.0003,
+      1.0005,
+      1,
+      1
+    );
+  }
+}
+
+html.platform-windows [data-mini-player-root] .mini-control-motion {
+  scale: 1;
+  transform-origin: center;
+  transition:
+    scale 512ms var(--mini-control-spring),
+    filter 160ms ease-out;
+}
+
+html.platform-windows [data-mini-player-root] .mini-control-motion:not(:disabled):hover {
+  scale: 1.07;
+}
+
+html.platform-windows [data-mini-player-root] .mini-control-motion:not(:disabled):active {
+  scale: 0.88;
+}
+
+html.platform-windows [data-mini-player-root] .mini-static-btn {
+  transition: filter 120ms ease-out;
+}
+
+html.platform-windows [data-mini-player-root] .mini-static-btn:not(:disabled):hover {
+  filter: brightness(1.05);
+}
+
+html.platform-windows [data-mini-player-root] .mini-static-btn:not(:disabled):active {
+  filter: brightness(0.96);
+}
+
+html.platform-windows [data-mini-player-root] [data-mini-control='return']:not(:disabled):hover {
+  filter: brightness(1.05);
+}
+
+html.platform-windows [data-mini-player-root] [data-mini-control='return']:not(:disabled):active {
+  filter: brightness(0.96);
+}
+
+html.platform-windows [data-mini-player-root] .group\/btn:hover .mini-control-icon {
+  filter: brightness(1.05) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
+}
+
+html.platform-windows [data-mini-player-root] .group\/btn:active .mini-control-icon {
+  filter: brightness(0.96) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
+}
+
+html.platform-windows [data-mini-player-root] .group\/btn:hover [data-mini-hover-glass] {
+  filter: brightness(1.05);
+}
+
+html.platform-windows [data-mini-player-root] .group\/btn:active [data-mini-hover-glass] {
+  filter: brightness(0.96);
+}
+
 /* Mini 队列卡片 / 标题提示入场节奏：对齐 macOS 原生 Mini 的 easeOut 0.20s / 0.16s */
 @keyframes mini-queue-panel-in {
   from {
@@ -70,31 +197,22 @@ html.platform-windows .eyebrow {
   animation: mini-hint-fade-in 160ms ease-out;
 }
 
-/* Windows mini 播放列表：自包含的深色半透明玻璃卡片（表面高光 + 主题色微染 + 描边），
-   外观对齐 macOS Mini 的队列面板。窗口透明表面只负责让页面圆角与卡片间隙透出桌面，
-   不再开启 DWM 整窗亚克力：系统背景材质会铺满整个窗口矩形，把专辑框与列表之间的
-   8px 透明间隙、卡片四角之外都填成磨砂底，视觉上两卡片粘连并露出四角尖角。
-   透明 WebView2 里 CSS backdrop-filter 也无法模糊桌面壁纸，这里明确关闭，避免无效合成层。 */
+/* Windows mini 播放列表：自包含的深色卡片（轻微中性顶光 + 细描边）。
+   窗口透明表面只负责让页面圆角与卡片间隙透出桌面，不再开启 DWM 整窗亚克力：系统背景材质
+   会铺满整个窗口矩形，把专辑框与列表之间的 8px 透明间隙、卡片四角之外都填成磨砂底，
+   视觉上两卡片粘连并露出四角尖角。透明 WebView2 里 CSS backdrop-filter 也无法模糊桌面壁纸，
+   因此不能用半透明底冒充玻璃：0.86 透明度会让背后窗口的文字透出来，必须用接近实色的深底
+   保证可读性，这里明确关闭 backdrop-filter，去掉主题色径向染与多层白色高光。 */
 html.platform-windows [data-mini-queue-panel] {
   background:
-    radial-gradient(
-      120% 75% at 0% 0%,
-      color-mix(in srgb, var(--primary-color) 14%, transparent) 0%,
-      transparent 58%
-    ),
-    linear-gradient(
-      155deg,
-      rgba(255, 255, 255, 0.1) 0%,
-      rgba(255, 255, 255, 0.02) 34%,
-      rgba(255, 255, 255, 0.045) 100%
-    ),
-    rgba(14, 14, 17, 0.86) !important;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.015) 100%),
+    rgb(17, 17, 21) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  border-color: rgba(255, 255, 255, 0.1) !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.035) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.02) !important;
 }
 
 /* mini 播放列表使用组件内自绘滚动条（滚动时出现、停止 0.85s 后淡出），
@@ -102,6 +220,7 @@ html.platform-windows [data-mini-queue-panel] {
 [data-mini-queue-panel] [data-mini-queue-list] {
   scrollbar-width: none;
   -ms-overflow-style: none;
+  overscroll-behavior: contain;
 }
 
 [data-mini-queue-panel] [data-mini-queue-list]::-webkit-scrollbar {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { coverDataUrl } from '../utils/coverImage'
 import { APP_CONFIG } from '../config'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
-import { Disc3, Heart, Maximize2, Pause, Play } from 'lucide-react'
+import { Disc3, Heart } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import {
@@ -25,6 +25,7 @@ import {
 import { MINI_RESIZE_HANDLES } from '../utils/miniWindowResize'
 import { useCurrentLyricWindow } from '../hooks/useCurrentLyricLine'
 import { cn } from '../utils/cn'
+import { isWindows } from '../utils/platform'
 import { toggleSongLike } from '../utils/songActions'
 import Tooltip from '../components/Tooltip'
 import MiniLyricsOverlay from '../components/player/MiniLyricsOverlay'
@@ -73,15 +74,21 @@ function applyMiniProgressWidth(el: HTMLDivElement | null, percent: number) {
   el.style.minWidth = percent > 0 ? '3px' : '0px'
 }
 
-/** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
+/** 普通控制按钮：hover 才浮现玻璃圆底并做轻微放大，按压回弹；玻璃反馈由 MiniHoverGlass 单层提供 */
 const CONTROL_BTN =
-  'group/btn m3-state gravity-press relative flex items-center justify-center rounded-full text-white cursor-pointer'
+  'group/btn mini-control-motion relative flex items-center justify-center rounded-full text-white cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60'
+
+/** 中央播放 / 暂停按钮：按用户明确要求悬停保持原位不变形（不套普通键的 1.07 放大），仅保留悬停 +0.05 / 按压 -0.04 亮度反馈 */
+const STATIC_CONTROL_BTN =
+  'mini-static-btn relative flex items-center justify-center rounded-full text-white cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60'
+
+/** 玻璃圆外投影：对齐 Mac 原生 Mini 的克制阴影，避免多层高光加重「油光」观感 */
+const MINI_GLASS_SHADOW_CLASS = 'shadow-[0_6px_16px_rgba(0,0,0,0.36),0_1px_3px_rgba(0,0,0,0.24)]'
 
 /**
- * 暂停 / 返回 / 悬停玻璃圆的共用玻璃叠层：
- * - 低透明度玻璃色 + 方向性内描边（上亮、左次之、右下回光），避免发白像贴纸；
- * - 左上镜面高光与右下薄反射让封面颜色透出来，而不是一团纯灰模糊；
- * - 最外层 1px 锥形折射棱边（conic + 环形蒙版），补上 Windows 缺少系统玻璃边缘光的问题。
+ * 暂停 / 返回 / 悬停玻璃圆的共用玻璃叠层（Windows 轻玻璃）：
+ * 之前的多层径向高光 + 8 层内阴影 + 锥形折射棱边会在预模糊上叠出明显油光；
+ * 这里收成一层低对比度顶光 + 1px 细描边，保留轻透边缘，不再抢封面主体。
  */
 function MiniGlassHighlights({ className }: { className?: string }) {
   return (
@@ -90,42 +97,17 @@ function MiniGlassHighlights({ className }: { className?: string }) {
       data-mini-glass-highlights
       className={cn('pointer-events-none absolute inset-0 overflow-hidden rounded-full', className)}
       style={{
-        background: [
-          'radial-gradient(120% 95% at 30% 8%, rgba(255,255,255,0.30) 0%, rgba(255,255,255,0.10) 28%, transparent 56%)',
-          'radial-gradient(100% 100% at 74% 94%, rgba(255,255,255,0.14) 0%, transparent 50%)',
-          'linear-gradient(180deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.025) 42%, rgba(255,255,255,0.075) 100%)',
-        ].join(', '),
-        boxShadow: [
-          'inset 0 1px 0.5px rgba(255,255,255,0.78)',
-          'inset 1px 0 0.5px rgba(255,255,255,0.34)',
-          'inset 0 -1px 1px rgba(255,255,255,0.24)',
-          'inset -1px 0 1px rgba(255,255,255,0.14)',
-          'inset 0 0 0 1px rgba(255,255,255,0.085)',
-          'inset 0 10px 16px -10px rgba(255,255,255,0.22)',
-          'inset 0 0 5px rgba(255,255,255,0.14)',
-          'inset 0 -12px 16px -8px rgba(0,0,0,0.28)',
-        ].join(', '),
+        background:
+          'linear-gradient(180deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.035) 48%, rgba(255,255,255,0.02) 100%)',
+        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.10), inset 0 1px 0 rgba(255,255,255,0.16)',
       }}
-    >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-full"
-        style={{
-          background:
-            'conic-gradient(from 0deg, rgba(255,255,255,0.62) 0deg, rgba(255,255,255,0.20) 38deg, rgba(255,255,255,0.03) 92deg, rgba(255,255,255,0.05) 160deg, rgba(255,255,255,0.16) 220deg, rgba(255,255,255,0.06) 272deg, rgba(255,255,255,0.50) 320deg, rgba(255,255,255,0.62) 360deg)',
-          WebkitMask:
-            'radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 0.5px))',
-          mask: 'radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 0.5px))',
-        }}
-      />
-    </span>
+    />
   )
 }
 
 /**
- * 上一首 / 下一首实心图标：对齐 Mac 已安装版本的 SF Symbols `backward.end.fill` /
- * `forward.end.fill`（17pt semibold，实际字形约 17×14.8pt，画布 21×17）。
- * 圆角竖条 + 圆角实心三角，三角尖端与竖条相接，避免 Lucide 描边图标两端观感不一致。
+ * 上一首 / 下一首描边图标：对齐当前 Mac 原生 Mini 的 SF Symbols `backward.end` /
+ * `forward.end`（13pt regular，实测字形 9.25×10.0px、线宽约 1.1px）。
  */
 function MiniSkipIcon({ direction }: { direction: 'prev' | 'next' }) {
   const isPrev = direction === 'prev'
@@ -133,19 +115,119 @@ function MiniSkipIcon({ direction }: { direction: 'prev' | 'next' }) {
     <svg
       aria-hidden="true"
       data-mini-skip-icon={direction}
-      width={21}
-      height={17}
-      viewBox="0 0 21 17"
-      fill="currentColor"
-      className="mini-control-icon relative z-[1] shrink-0"
+      width={10}
+      height={11}
+      viewBox="0 0 10 11"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="mini-control-icon relative z-[1] shrink-0 overflow-visible"
     >
-      <rect x={isPrev ? 2 : 14.6} y={1.1} width={4.4} height={14.8} rx={1.9} />
+      <path d={isPrev ? 'M0.95 1.1V9.9' : 'M9.05 1.1V9.9'} />
+      <path d={isPrev ? 'M9 1.1L2.65 5.5 9 9.9Z' : 'M1 1.1L7.35 5.5 1 9.9Z'} />
+    </svg>
+  )
+}
+
+/**
+ * 右上角返回键图标：对齐当前 Mac 原生 Mini 的 SF Symbol
+ * `arrow.up.left.and.arrow.down.right`（16pt semibold，实测字形 16.0×16.9px、线宽约 2px），
+ * 箭头指向左上与右下，不再沿用方向相反的 Lucide Maximize2。
+ */
+function MiniReturnIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      data-mini-return-icon
+      width={16}
+      height={17}
+      viewBox="0 0 16 17"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="mini-control-icon-glass relative z-[1] shrink-0"
+    >
+      <path d="M6.56 1H1V6" />
+      <path d="M1 1L6.56 7" />
+      <path d="M9.44 15.9H15V10.9" />
+      <path d="M15 15.9L9.44 9.9" />
+    </svg>
+  )
+}
+
+/**
+ * 顺序播放图标：对齐 Mac 原生 Mini 的 SF Symbol `list.bullet` 15pt semibold
+ * （实测 3 个圆点 2.3×2.5px + 3 条 1.8px 圆头横线，整体 16×13px）。
+ */
+function MiniListBulletIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      data-mode-icon="list"
+      width={16}
+      height={13}
+      viewBox="0 0 16 13"
+      fill="none"
+      className="relative z-[1] block shrink-0"
+    >
+      {[1.285, 6.435, 11.595].map((y) => (
+        <line
+          key={y}
+          x1={4.95}
+          x2={15.1}
+          y1={y}
+          y2={y}
+          stroke="currentColor"
+          strokeWidth={1.8}
+          strokeLinecap="round"
+        />
+      ))}
+      {[1.28, 6.47, 11.63].map((cy) => (
+        <ellipse key={cy} cx={1.15} cy={cy} rx={1.15} ry={1.28} fill="currentColor" />
+      ))}
+    </svg>
+  )
+}
+
+/** 暂停键字形：对齐 SF Symbol `pause.fill` 19pt semibold（实测 13.75×16px，双圆角竖条）。 */
+function MiniPauseIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      data-mini-pause-icon
+      width={14}
+      height={16}
+      viewBox="0 0 14 16"
+      className="mini-control-icon-glass relative z-[1]"
+    >
+      <rect x={0.125} y={0} width={5.5} height={16} rx={2.4} fill="currentColor" />
+      <rect x={8.375} y={0} width={5.5} height={16} rx={2.4} fill="currentColor" />
+    </svg>
+  )
+}
+
+/** 播放键字形：对齐 SF Symbol `play.fill` 19pt semibold（实测 15.88×16.25px，圆角三角）。 */
+function MiniPlayIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      data-mini-play-icon
+      width={16}
+      height={16.25}
+      viewBox="0 0 16 16.25"
+      className="mini-control-icon-glass relative z-[1] translate-x-[1.5px]"
+    >
       <path
-        d={
-          isPrev
-            ? 'M19 3.72L19 13.28Q19 15.9 16.67 14.7L7.37 9.92Q4.6 8.5 7.37 7.08L16.67 2.3Q19 1.1 19 3.72Z'
-            : 'M2 3.72L2 13.28Q2 15.9 4.33 14.7L13.63 9.92Q16.4 8.5 13.63 7.08L4.33 2.3Q2 1.1 2 3.72Z'
-        }
+        d="M2 2L13.88 8.125 2 14.25Z"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth={4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   )
@@ -155,6 +237,7 @@ function MiniSkipIcon({ direction }: { direction: 'prev' | 'next' }) {
  * 普通控制键（模式 / 上一首 / 下一首 / 喜欢）的悬停玻璃圆：
  * 与 macOS 原生 Mini 常驻挂载、只切换透明度与缩放一致，hover 时从 0.84 弹到 1.0；
  * 激活态（非顺序播放 / 已喜欢）叠一层主题原色暖色玻璃底，不再常驻白底圆圈。
+ * Windows 下调低模糊强度与饱和度，去掉偏油的高亮和重投影。
  */
 function MiniHoverGlass({ active = false }: { active?: boolean }) {
   return (
@@ -163,9 +246,9 @@ function MiniHoverGlass({ active = false }: { active?: boolean }) {
       data-mini-hover-glass={active ? 'active' : 'idle'}
       className={cn(
         'pointer-events-none absolute inset-0 scale-[0.84] overflow-hidden rounded-full opacity-0',
-        'bg-white/[0.055] backdrop-blur-[10px] backdrop-saturate-[1.7] backdrop-brightness-[1.1] backdrop-contrast-[1.05]',
-        'shadow-[0_8px_18px_rgba(0,0,0,0.42),0_2px_5px_rgba(0,0,0,0.26)]',
-        'transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'bg-white/[0.06] backdrop-blur-[6px] backdrop-saturate-[1.15] backdrop-brightness-[1.03]',
+        MINI_GLASS_SHADOW_CLASS,
+        'transition-[opacity,scale,filter] duration-[120ms] ease-out',
         'group-hover/btn:scale-100 group-hover/btn:opacity-100'
       )}
     >
@@ -177,7 +260,7 @@ function MiniHoverGlass({ active = false }: { active?: boolean }) {
           }}
         />
       )}
-      <MiniGlassHighlights />
+      {!isWindows && <MiniGlassHighlights />}
     </span>
   )
 }
@@ -231,12 +314,17 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const showLyricsOverlay = showLyrics && !showQueue
   const lyricWindow = useCurrentLyricWindow(currentSong?.path, 1)
 
-  // 暂停 / 右上角返回按钮的毛玻璃：不在 hover 时临时做 backdrop-filter（WebKit 首次会闪黑灰），
-  // 而是在封面就绪后立即把模糊封面预计算成小图；鼠标还没靠近按钮时素材就已备好，hover 只过渡 opacity。
+  // 暂停 / 右上角返回按钮的毛玻璃：Windows 使用按钮自身的 CSS backdrop-filter（Chromium 可
+  // 模糊页面内的封面），不再烘焙整图预模糊；非 Windows Web 回退仍保留预计算小图，避免
+  // WebKit 首次 hover 临时做 backdrop-filter 时闪黑灰。
   const [controlBlur, setControlBlur] = useState<string | null>(() =>
-    cover ? getCachedMiniControlBlur(cover) : null
+    !isWindows && cover ? getCachedMiniControlBlur(cover) : null
   )
   useEffect(() => {
+    if (isWindows) {
+      setControlBlur(null)
+      return
+    }
     if (!cover) {
       setControlBlur(null)
       return
@@ -274,6 +362,8 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         setNearReturn(false)
         return
       }
+      // Windows 已改用按钮自身的 CSS 玻璃材质，不再需要按指针就近切换预模糊层。
+      if (isWindows) return
       const isNear = (el: HTMLButtonElement | null, extraRadius: number) => {
         if (!el) return false
         const rect = el.getBoundingClientRect()
@@ -405,19 +495,36 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     []
   )
 
-  // 打开列表时把当前歌曲滚到可视区域中间
+  // 打开列表时把当前歌曲滚到可视区域中间；播放中切歌时按 macOS 原生 Mini
+  // 的 easeOut 0.18s 节奏平滑滚动，首次打开/队列长度变化则瞬时定位且不弹出滚动条。
   const queueListRef = useRef<HTMLDivElement>(null)
+  const queueScrollStateRef = useRef<{ queueIndex: number; queueLength: number } | null>(null)
   useEffect(() => {
-    if (showQueue) ensurePlayQueueHydrated()
+if (showQueue) ensurePlayQueueHydrated()
   }, [showQueue])
   useEffect(() => {
-    if (!showQueue) return
+    if (!showQueue) {
+      queueScrollStateRef.current = null
+      return
+    }
+    const previous = queueScrollStateRef.current
+    queueScrollStateRef.current = { queueIndex, queueLength: queue.length }
+    const animated =
+      previous !== null &&
+      previous.queueIndex !== queueIndex &&
+      previous.queueLength === queue.length
+    const prefersReducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const scrollCurrent = () => {
       const current = queueListRef.current?.querySelector<HTMLElement>(
         '[data-queue-current="true"]'
       )
       if (current && typeof current.scrollIntoView === 'function') {
-        current.scrollIntoView({ block: 'center' })
+        current.scrollIntoView({
+          block: 'center',
+          behavior: animated && !prefersReducedMotion ? 'smooth' : 'auto',
+        })
       }
     }
     if (typeof window.requestAnimationFrame === 'function') {
@@ -597,8 +704,8 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           />
         ))}
 
-        {/* 后台预计算的悬浮按钮毛玻璃层：分别跟随暂停 / 右上角返回按钮的就近悬停；
-            位于渐变遮罩之下，与其余按钮的 backdrop 玻璃保持同一背景明度，只做轻微提亮；
+        {/* 后台预计算的悬浮按钮毛玻璃层：只做更克制的低强度预模糊，不再额外提亮；
+            返回键常驻玻璃圆底，但预模糊仍只在鼠标靠近时淡入，避免静态小窗顶部一直糊一块；
             只过渡 opacity（200ms），不在交互时触发 backdrop-filter，模糊由后台提前算好 */}
         {controlBlur && (
           <>
@@ -615,7 +722,6 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 maskImage: pauseBlurMask,
                 WebkitMaskRepeat: 'no-repeat',
                 maskRepeat: 'no-repeat',
-                filter: 'brightness(1.12) saturate(1.06)',
               }}
             />
             {onExit && (
@@ -632,7 +738,6 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                   maskImage: returnBlurMask,
                   WebkitMaskRepeat: 'no-repeat',
                   maskRepeat: 'no-repeat',
-                  filter: 'brightness(1.12) saturate(1.06)',
                 }}
               />
             )}
@@ -660,7 +765,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 {title}
               </p>
               {subtitle && (
-                <p ref={subtitleRef} className="mt-0.5 truncate text-[11px] text-white/70">
+                <p ref={subtitleRef} className="mt-0.5 truncate text-[11px] text-white/72">
                   {subtitle}
                 </p>
               )}
@@ -691,30 +796,17 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                     onClick={onExit}
                     ref={returnButtonRef}
                     data-mini-control="return"
-                    data-mini-return-glass={nearReturn ? 'visible' : 'idle'}
+                    data-mini-return-glass="visible"
                     className={cn(
                       CONTROL_BTN,
                       'hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9',
-                      'dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]',
-                      nearReturn
-                        ? 'bg-black/[0.06] shadow-[0_10px_24px_rgba(0,0,0,0.44),0_2px_6px_rgba(0,0,0,0.30)]'
-                        : 'bg-transparent shadow-none'
+                      'bg-black/[0.06]',
+                      MINI_GLASS_SHADOW_CLASS
                     )}
                     aria-label="返回正常模式"
                   >
-                    <MiniGlassHighlights
-                      className={cn(
-                        'transition-opacity duration-200 ease-out',
-                        nearReturn ? 'opacity-100' : 'opacity-0'
-                      )}
-                    />
-                    <Maximize2
-                      size={16}
-                      className={cn(
-                        'relative z-[1]',
-                        nearReturn ? 'mini-control-icon-glass' : 'mini-control-icon'
-                      )}
-                    />
+                    {!isWindows && <MiniGlassHighlights />}
+                    <MiniReturnIcon />
                   </button>
                 </Tooltip>
               </div>
@@ -742,14 +834,18 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 data-mini-control="mode"
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
+                  'mini-control-motion hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
                 )}
                 style={isModeActive ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={modeMeta.label}
               >
                 <MiniHoverGlass active={isModeActive} />
                 <span className="mini-control-icon relative z-[1] flex items-center justify-center">
-                  <PlayModeIcon mode={playMode} size={playMode === 'list' ? 15 : 17} />
+                  {playMode === 'list' ? (
+                    <MiniListBulletIcon />
+                  ) : (
+                    <PlayModeIcon mode={playMode} size={17} />
+                  )}
                 </span>
               </button>
             </Tooltip>
@@ -760,7 +856,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 data-mini-control="prev"
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
+                  'mini-control-motion hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
                 )}
                 aria-label="上一首"
               >
@@ -775,27 +871,14 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 data-mini-control="pause"
                 onClick={() => void togglePlay()}
                 className={cn(
-                  CONTROL_BTN,
+                  STATIC_CONTROL_BTN,
                   'pointer-events-auto h-11 w-11 bg-black/[0.06]',
-                  'dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.88]',
-                  'shadow-[0_12px_28px_rgba(0,0,0,0.46),0_2px_6px_rgba(0,0,0,0.30)]'
+                  MINI_GLASS_SHADOW_CLASS
                 )}
                 aria-label={isPlaying ? '暂停' : '播放'}
               >
-                <MiniGlassHighlights />
-                {isPlaying ? (
-                  <Pause
-                    size={19}
-                    fill="currentColor"
-                    className="mini-control-icon-glass relative z-[1]"
-                  />
-                ) : (
-                  <Play
-                    size={19}
-                    fill="currentColor"
-                    className="mini-control-icon-glass relative z-[1] ml-0.5"
-                  />
-                )}
+                {!isWindows && <MiniGlassHighlights />}
+                {isPlaying ? <MiniPauseIcon /> : <MiniPlayIcon />}
               </button>
             </Tooltip>
             <Tooltip label="下一首" side="top" disabled={macWindowInactive}>
@@ -805,7 +888,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 data-mini-control="next"
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
+                  'mini-control-motion hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
                 )}
                 aria-label="下一首"
               >
@@ -826,7 +909,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 data-mini-control="like"
                 className={cn(
                   CONTROL_BTN,
-                  'hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9 dock-hover-scale [--dock-hover-scale:1.07] [--dock-press-scale:0.88]'
+                  'mini-control-motion hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
                 )}
                 style={isLiked ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
@@ -834,8 +917,8 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               >
                 <MiniHoverGlass active={isLiked} />
                 <Heart
-                  size={17}
-                  strokeWidth={isLiked ? 2 : 1.5}
+                  size={19}
+                  strokeWidth={isLiked ? 1.8 : 1.45}
                   fill={isLiked ? 'currentColor' : 'none'}
                   className="mini-control-icon relative z-[1]"
                 />
@@ -848,7 +931,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         {showFullTitleTip && (
           <div
             data-mini-full-title-tip
-            className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl border border-white/10 bg-black/75 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.6)] backdrop-blur-xl backdrop-saturate-150"
+            className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl border border-white/10 bg-black/80 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.6)]"
           >
             <p className="whitespace-normal break-words text-[11px] font-semibold leading-snug text-white">
               {title}

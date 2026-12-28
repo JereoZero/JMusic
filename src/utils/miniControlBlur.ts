@@ -13,13 +13,16 @@ import { coverIdentity, decodeCoverImage } from './coverImage'
  * macOS 的 WKWebView 不支持 CanvasRenderingContext2D.filter（Windows 的 Chromium 支持），
  * 所以没有原生 filter 时改用纯 JS 的高斯模糊 + 降采样预模糊，保证两端的暂停 / 返回按钮
  * 呈现同一套毛玻璃质感。
+ *
+ * Windows 上原先 14px + saturate 1.7 + 额外提亮叠加后模糊过重、偏油；
+ * 统一收敛到 8px 低饱和轻模糊，仅保留按钮圆内的柔和透色。
  */
 const BLUR_CANVAS_SIZE = 360
-const BLUR_FILTER = 'blur(14px) saturate(1.7) brightness(1.02) contrast(1.06)'
-const BLUR_SIGMA = 14
-const BLUR_SATURATE = 1.7
-const BLUR_BRIGHTNESS = 1.02
-const BLUR_CONTRAST = 1.06
+const BLUR_FILTER = 'blur(8px) saturate(1.12) brightness(1.0) contrast(1.02)'
+const BLUR_SIGMA = 8
+const BLUR_SATURATE = 1.12
+const BLUR_BRIGHTNESS = 1.0
+const BLUR_CONTRAST = 1.02
 /** 软件模糊在低分辨率上做高斯卷积，再分两级放大到 360，足够按钮圆形区域使用且开销很小 */
 const FALLBACK_SAMPLE_SIZE = 96
 
