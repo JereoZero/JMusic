@@ -541,14 +541,14 @@ mod tests {
         let data = response.data.expect("capabilities payload");
         assert_eq!(data.pro_formats, cfg!(feature = "pro-formats"));
         assert!(data.supported_extensions.iter().any(|ext| ext == "oga"));
-        for ext in ["wma", "wv", "tta"] {
+        for ext in ["wma", "ape", "wv", "tta"] {
             assert_eq!(
                 data.supported_extensions.iter().any(|item| item == ext),
                 cfg!(feature = "pro-formats"),
                 "{ext} capability should follow pro-formats feature"
             );
         }
-        assert!(!data.supported_extensions.iter().any(|ext| ext == "ape"));
+        assert!(!data.supported_extensions.iter().any(|ext| ext == "wvc"));
     }
 
     #[test]
@@ -559,7 +559,7 @@ mod tests {
         std::fs::create_dir_all(&test_root).unwrap();
         let dir = tempfile::Builder::new().tempdir_in(&test_root).unwrap();
         let mut args = Vec::new();
-        for name in ["song.wma", "song.wv", "song.tta"] {
+        for name in ["song.wma", "song.APE", "song.wv", "song.tta"] {
             let path = dir.path().join(name);
             std::fs::write(&path, b"x").unwrap();
             args.push(path.to_string_lossy().to_string());
@@ -567,7 +567,7 @@ mod tests {
 
         let filtered = filter_open_paths(args, Some(dir.path()));
         if cfg!(feature = "pro-formats") {
-            assert_eq!(filtered.len(), 3);
+            assert_eq!(filtered.len(), 4);
         } else {
             assert!(filtered.is_empty());
         }

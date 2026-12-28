@@ -1,6 +1,8 @@
+use lofty::ape::{ApeFile, APE_PICTURE_TYPES};
+use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey};
+use lofty::tag::{Accessor, ItemKey, ItemValue};
 use std::path::Path;
 
 #[derive(Debug, Clone)]
@@ -44,7 +46,9 @@ impl MetadataExtractor {
             Ok(metadata) => Ok(metadata),
             Err(error) => {
                 // Pro 构建新增的 WMA/TTA 不在 lofty 支持范围内，用 FFprobe 兜底读取
-                // 标题/歌手/专辑/时长；标准版行为保持不变。
+                // 标题/歌手/专辑/时长；APE 可由 lofty 读取属性与 APEv2 文本标签，
+                // 其封面由 `extract_ape_cover` 直接解析 ApeTag 二进制图片项。
+                // 标准版行为保持不变。
                 #[cfg(feature = "pro-formats")]
                 if is_pro_format_path(path) {
                     if let Ok(metadata) = Self::extract_with_ffprobe(path) {
@@ -87,7 +91,7 @@ impl MetadataExtractor {
             .map(|s| s.to_string())
             .filter(|s| !s.trim().is_empty());
 
-        let cover = Self::extract_cover(&tagged_file);
+        let cover = Self::extract_cover(&tagged_file).or_else(|| Self::extract_ape_cover(path));
 
         Ok(Metadata {
             title,
@@ -146,6 +150,47 @@ impl MetadataExtractor {
             }
         }
 
+        None
+    }
+
+    /// APEv2 的图片以二进制标签项保存在 `ApeTag`，lofty 0.26 的通用 `Tag`
+    /// 不会把它们放进 `Tag::pictures()`；这里直接读取 ApeFile 的 ApeTag，
+    /// 优先 Front，其次其余 APE_PICTURE_TYPES。
+    fn extract_ape_cover(path: &Path) -> Option<Vec<u8>> {
+        let is_ape = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ape"));
+        if !is_ape {
+            return None;
+        }
+        let mut file = std::fs::File::open(path).ok()?;
+        // 音频属性已由上方 `Probe::read` 读取，这里只需要 APEv2 标签，跳过重复解析。
+        let ape_file =
+            ApeFile::read_from(&mut file, ParseOptions::new().read_properties(false)).ok()?;
+        let tag = ape_file.ape()?;
+        let mut keys = Vec::with_capacity(APE_PICTURE_TYPES.len());
+        keys.push("Cover Art (Front)");
+        keys.extend(
+            APE_PICTURE_TYPES
+                .iter()
+                .copied()
+                .filter(|key| *key != "Cover Art (Front)"),
+        );
+        for key in keys {
+            let Some(item) = tag.get(key) else {
+                continue;
+            };
+            let ItemValue::Binary(bytes) = item.value() else {
+                continue;
+            };
+            let Ok(picture) = lofty::picture::Picture::from_ape_bytes(key, bytes) else {
+                continue;
+            };
+            if let Some(cover) = prepare_cover(picture.data()) {
+                return Some(cover);
+            }
+        }
         None
     }
 }
@@ -302,6 +347,48 @@ mod tests {
         // 边界：恰好等于上限应放行（判断用 > 而非 >=）
         let data = vec![0u8; MAX_EMBEDDED_COVER_BYTES];
         assert!(prepare_cover(&data).is_some());
+    }
+
+    /// APE 真实样本：Lofty 原生读取属性与 APEv2 标签/封面，产品元数据入口
+    /// 不依赖 FFprobe 兜底也能拿到正确时长、标签和 32×32 封面。
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_ape_fixtures_extract_metadata_and_cover() {
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        for name in [
+            "ape_16_stereo_c1000.ape",
+            "ape_16_stereo_c2000.ape",
+            "ape_16_stereo_c3000.ape",
+            "ape_16_stereo_c4000.ape",
+            "ape_16_stereo_c5000.ape",
+            "ape_16_mono_c2000.ape",
+            "ape_24_stereo_c2000.ape",
+            "ape_24_mono_c2000.ape",
+        ] {
+            let path = fixture_dir.join(name);
+            let metadata = MetadataExtractor::extract_with_lofty(&path)
+                .unwrap_or_else(|error| panic!("lofty extract {name}: {error}"));
+            assert!(
+                (metadata.duration - 1.0).abs() < 0.01,
+                "{name} duration should be 1s, got {}",
+                metadata.duration
+            );
+            assert!(metadata.title.is_none(), "{name} should have no title tag");
+            assert!(metadata.cover.is_none(), "{name} should have no cover");
+        }
+
+        let tagged = fixture_dir.join("ape_16_stereo_tagged.ape");
+        let metadata = MetadataExtractor::extract_blocking(tagged.to_str().unwrap())
+            .expect("APE tagged fixture metadata");
+        assert_eq!(metadata.title.as_deref(), Some("APE Tagged Fixture"));
+        assert_eq!(metadata.artist.as_deref(), Some("JlocalMusic Test"));
+        assert_eq!(metadata.album.as_deref(), Some("Format Base 1D"));
+        assert_eq!(metadata.album_artist.as_deref(), Some("JlocalMusic"));
+        assert_eq!(metadata.track_number, Some(7));
+        assert!((metadata.duration - 1.0).abs() < 0.01);
+        let cover = metadata.cover.expect("APE tagged fixture cover");
+        let image = image::load_from_memory(&cover).expect("decode APE cover");
+        assert_eq!((image.width(), image.height()), (32, 32));
     }
 
     /// 真实样本端到端：WMA（WM/Picture）与 TTA（APEv2 Cover Art）的标签兜底

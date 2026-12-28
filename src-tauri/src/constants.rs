@@ -14,7 +14,7 @@ pub const ENCRYPTED_AUDIO_EXTENSIONS: &[&str] = &[
 /// 需要外部转码处理的历史不支持格式列表（批量转码工具使用）。
 ///
 /// 注意：播放/曲库扫描是否支持应以 `is_library_audio_extension` 为准；
-/// Pro 构建会把 WMA / WavPack / TTA 纳入正常曲库格式，不再自动隐藏。
+/// Pro 构建会把 WMA / APE / WavPack / TTA 纳入正常曲库格式，不再自动隐藏。
 pub const UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] = &["wma", "ape", "wv", "wvc", "tta"];
 
 /// 不支持格式占位记录的固定字段值（扫描写入与升级迁移识别共用）。
@@ -25,7 +25,7 @@ pub const UNSUPPORTED_PLACEHOLDER_ALBUM: &str = "不支持的格式";
 ///
 /// 标准构建不编译 FFmpeg 后端，也不能在曲库/入口接受这些文件，仍按不支持处理。
 #[cfg(feature = "pro-formats")]
-pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = &["wma", "wv", "tta"];
+pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = &["wma", "ape", "wv", "tta"];
 
 #[cfg(not(feature = "pro-formats"))]
 pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = &[];
@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn pro_formats_are_library_supported_only_with_feature() {
-        for ext in ["wma", "wv", "tta", "WMA"] {
+        for ext in ["wma", "ape", "wv", "tta", "WMA", "APE"] {
             assert_eq!(
                 is_library_audio_extension(ext),
                 cfg!(feature = "pro-formats"),
@@ -118,7 +118,6 @@ mod tests {
                 "{ext} playability should follow pro-formats feature"
             );
         }
-        assert!(!is_playable_extension("ape"));
         assert!(!is_playable_extension("wvc"));
     }
 
@@ -137,7 +136,11 @@ mod tests {
             is_unsupported_audio_extension("tta"),
             !cfg!(feature = "pro-formats")
         );
-        assert!(is_unsupported_audio_extension("ape"));
+        assert_eq!(
+            is_unsupported_audio_extension("ape"),
+            !cfg!(feature = "pro-formats"),
+            "ape should only remain a conversion source outside Pro builds"
+        );
         assert!(is_unsupported_audio_extension("wvc"));
         assert!(!is_unsupported_audio_extension("flac"));
     }
@@ -148,14 +151,13 @@ mod tests {
         assert!(supported.contains(&"oga"));
         assert!(supported.contains(&"opus"));
         assert!(supported.contains(&"ncm"));
-        for ext in ["wma", "wv", "tta"] {
+        for ext in ["wma", "ape", "wv", "tta"] {
             assert_eq!(
                 supported.contains(&ext),
                 cfg!(feature = "pro-formats"),
                 "{ext} capability should follow pro-formats feature"
             );
         }
-        assert!(!supported.contains(&"ape"));
         assert!(!supported.contains(&"wvc"));
     }
 }

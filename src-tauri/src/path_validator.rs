@@ -784,7 +784,7 @@ mod tests {
     #[test]
     fn audio_extension_accepts_pro_playback_formats_only_with_feature() {
         let expected = cfg!(feature = "pro-formats");
-        for path in ["song.wma", "song.WV", "song.tta"] {
+        for path in ["song.wma", "song.APE", "song.WV", "song.tta"] {
             assert_eq!(
                 validate_audio_extension(path),
                 expected,
@@ -795,10 +795,8 @@ mod tests {
 
     #[test]
     fn audio_extension_rejects_unsupported_or_invalid() {
-        // ape/wvc 等尚未放行格式与普通文件、无扩展名都必须拒绝
-        for path in [
-            "song.ape", "song.wvc", "song.txt", "song.mp4", "song", "song.",
-        ] {
+        // wvc 等尚未放行格式与普通文件、无扩展名都必须拒绝
+        for path in ["song.wvc", "song.txt", "song.mp4", "song", "song."] {
             assert!(!validate_audio_extension(path), "{path} 应被拒绝");
         }
     }

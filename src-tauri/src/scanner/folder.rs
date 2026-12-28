@@ -800,6 +800,76 @@ mod tests {
         assert_eq!(song.title, "broken", "占位记录用文件名兜底");
     }
 
+    /// 真实 APE 夹具扫描：Pro 版按正常歌曲入库并解析标签/封面，标准版保持
+    /// 「APE格式」占位记录（不改变标准版行为）。
+    #[tokio::test]
+    async fn ape_fixtures_scan_as_normal_songs_only_in_pro_build() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let fixture_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        std::fs::copy(
+            fixture_dir.join("ape_16_stereo_tagged.ape"),
+            tmp.path().join("tagged.ape"),
+        )
+        .unwrap();
+        std::fs::copy(
+            fixture_dir.join("ape_16_stereo_c2000.ape"),
+            tmp.path().join("plain.ape"),
+        )
+        .unwrap();
+
+        let result = FolderScanner::with_timeout(Duration::from_secs(30))
+            .scan(tmp.path().to_str().unwrap(), HashMap::new(), TestEmitter)
+            .await
+            .unwrap();
+
+        if cfg!(feature = "pro-formats") {
+            assert!(result.encrypted_songs.is_empty());
+            assert!(
+                result.metadata_errors.is_empty(),
+                "unexpected metadata errors: {:?}",
+                result.metadata_errors
+            );
+            assert_eq!(result.normal_songs.len(), 2);
+            let tagged = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("tagged.ape"))
+                .expect("tagged.ape song");
+            assert_eq!(tagged.title, "APE Tagged Fixture");
+            assert_eq!(tagged.artist, "JlocalMusic Test");
+            assert_eq!(tagged.album, "Format Base 1D");
+            assert_eq!(tagged.album_artist.as_deref(), Some("JlocalMusic"));
+            assert_eq!(tagged.track_number, Some(7));
+            assert!((tagged.duration - 1.0).abs() < 0.01);
+            assert!(tagged.cover.is_some(), "tagged APE cover should persist");
+            assert!(!tagged.is_placeholder);
+
+            let plain = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("plain.ape"))
+                .expect("plain.ape song");
+            assert_eq!(plain.title, "plain");
+            assert_eq!(plain.artist, "Unknown Artist");
+            assert_eq!(plain.album, "Unknown Album");
+            assert!(plain.cover.is_none());
+            assert!((plain.duration - 1.0).abs() < 0.01);
+            assert!(!plain.is_placeholder);
+        } else {
+            assert!(result.normal_songs.is_empty());
+            assert!(result.metadata_errors.is_empty());
+            assert_eq!(result.encrypted_songs.len(), 2);
+            for song in &result.encrypted_songs {
+                assert!(song.is_placeholder);
+                assert!(song.title.contains("[APE格式]"), "title: {}", song.title);
+                assert_eq!(song.artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+                assert_eq!(song.album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+                assert!(song.cover.is_none());
+            }
+        }
+    }
+
     /// 真实 NCM fixture 由环境变量提供；无 fixture 时跳过（CI 不依赖本地文件）。
     #[test]
     fn ncm_metadata_parsed_when_fixture_provided() {

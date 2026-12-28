@@ -79,11 +79,12 @@ describe('libraryPrompts', () => {
       '歌单详情支持搜索、排序、添加与移除歌曲，封面、信息头与左侧列表支持右键基础操作（不含前移 / 后移一位）'
     )
     if (IS_PRO_EDITION) {
-      expect(features).toContain('支持 WMA / WV / TTA 等扩展格式回退')
+      expect(features).toContain('支持 WMA / APE / WV / TTA 等扩展格式回退')
       expect(features).toContain('当前构建是Pro 版')
+      expect(features).toContain('WVC 仍不支持')
     } else {
       expect(features).toContain('当前构建是普通版')
-      expect(features).toContain('普通版的 WMA / WV / TTA、两版的 APE / WVC 等')
+      expect(features).toContain('普通版的 WMA / APE / WV / TTA、两版的 WVC 等')
     }
     expect(features).not.toContain('1.8（当前版本 1.8.0.8）')
     expect(features).not.toContain('当前 1.8 的功能')

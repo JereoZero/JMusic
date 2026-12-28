@@ -61,7 +61,7 @@ pub async fn refresh_song_metadata(
         .unwrap_or_else(|| music_folder.clone());
 
     // 与 scan_and_persist 对齐：旧版本/标准版留下的「不支持」占位若当前构建
-    // 已支持该扩展名（Pro 的 wma/wv/tta），单曲刷新也要解除占位并解除历史隐藏。
+    // 已支持该扩展名（Pro 的 wma/ape/wv/tta），单曲刷新也要解除占位并解除历史隐藏。
     let legacy_supported_placeholders: HashSet<String> = db
         .get_unsupported_placeholder_paths()
         .await

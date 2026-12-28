@@ -1,6 +1,6 @@
 //! 外部格式工具集成：调用 `um`（unlock-music CLI）解锁加密歌曲，
 //! 调用 `ffmpeg` 把当前构建仍不支持的格式（标准构建的 APE/WMA/WavPack/TTA；
-//! Pro 构建的 APE/WVC 等）转码为 FLAC。
+//! Pro 构建的 WVC 等）转码为 FLAC。
 //!
 //! 设计原则：
 //! - **不内置解密/解码实现**：工具由用户提供，避免把 DRM 绕过逻辑打进应用；

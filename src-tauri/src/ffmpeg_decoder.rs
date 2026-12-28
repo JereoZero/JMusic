@@ -81,6 +81,8 @@ pub enum FfmpegDecoderError {
     Io(#[from] std::io::Error),
     #[error("FFmpeg 进程没有输出管道")]
     NoStdout,
+    #[error("FFmpeg 解码失败: {0}")]
+    DecodeFailed(String),
     #[error("FFmpeg 解码流结束")]
     EndOfStream,
 }
@@ -494,7 +496,8 @@ impl FfmpegDecoder {
             .arg("-hide_banner")
             .arg("-loglevel")
             .arg("error")
-            .arg("-nostdin");
+            .arg("-nostdin")
+            .arg("-xerror");
         if start_frame > 0 {
             let start_secs = start_frame as f64 / f64::from(self.sample_rate);
             command.arg("-ss").arg(format!("{start_secs:.6}"));
@@ -536,6 +539,23 @@ impl FfmpegDecoder {
         }
     }
 
+    /// 正常读到 stdout EOF 后回收子进程并检查退出状态。
+    ///
+    /// `-xerror` 会让解码器错误（如截断 APE 的帧解码失败）以非零状态退出；
+    /// 若不检查状态，FFmpeg 9.1 默认可能 exit 0 并只输出少量帧，随后被误当成
+    /// 正常的尾部静音补齐。
+    fn finish_stream(&mut self) -> Result<(), FfmpegDecoderError> {
+        self.stdout = None;
+        let Some(mut child) = self.child.take() else {
+            return Ok(());
+        };
+        match child.wait() {
+            Ok(status) if status.success() => Ok(()),
+            Ok(status) => Err(FfmpegDecoderError::DecodeFailed(status.to_string())),
+            Err(error) => Err(FfmpegDecoderError::Io(error)),
+        }
+    }
+
     /// 容器时长换算出的 num_frames 可能略大于 FFmpeg 实际输出帧数（如 WMA 夹具
     /// 声明 4388 帧、实际 4096 帧）。Kira 会在 index < num_frames 时继续取帧，
     /// 因此尾部用静音补齐到声明帧数；若一帧都没解出（文件损坏 / 起始即失败），
@@ -554,6 +574,7 @@ impl FfmpegDecoder {
         let mut buffer = [0u8; CHUNK_BYTES];
         let mut filled = 0usize;
         let mut read_error = None;
+        let mut reached_eof = false;
 
         {
             let Some(stdout) = self.stdout.as_mut() else {
@@ -561,7 +582,10 @@ impl FfmpegDecoder {
             };
             while filled < CHUNK_BYTES {
                 match stdout.read(&mut buffer[filled..]) {
-                    Ok(0) => break,
+                    Ok(0) => {
+                        reached_eof = true;
+                        break;
+                    }
                     Ok(read) => filled += read,
                     Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                     Err(error) => {
@@ -577,9 +601,12 @@ impl FfmpegDecoder {
             return Err(FfmpegDecoderError::Io(error));
         }
 
+        if reached_eof {
+            self.finish_stream()?;
+        }
+
         let complete_frames = filled / BYTES_PER_FRAME;
         if complete_frames == 0 {
-            self.stop_process();
             return self.pad_silence_to_declared_end();
         }
 
@@ -779,6 +806,37 @@ mod tests {
     #[test]
     fn decoder_spawns_reads_pcm_and_seeks() {
         assert_fixture_decodes_and_seeks("wma.wma", 22_050);
+    }
+
+    #[test]
+    fn truncated_ape_reports_decode_failure_instead_of_padding_silence() {
+        let Some((ffmpeg, _ffprobe)) = require_ffmpeg_tools("truncated APE failure semantics")
+        else {
+            return;
+        };
+        let path = fixture_path("negative_truncated.ape");
+        let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg)
+            .expect("truncated APE header should still open");
+        assert_eq!(decoder.num_frames(), 44_100);
+        let mut decoded = 0usize;
+        let error = loop {
+            match decoder.decode() {
+                Ok(frames) => {
+                    assert!(!frames.is_empty(), "truncated APE returned empty success");
+                    decoded += frames.len();
+                    assert!(
+                        decoded < 20_000,
+                        "truncated APE should fail before padding, decoded={decoded}"
+                    );
+                }
+                Err(error) => break error,
+            }
+        };
+        assert!(
+            matches!(&error, FfmpegDecoderError::DecodeFailed(_)),
+            "expected DecodeFailed, got {error:?}"
+        );
+        assert!(decoded < 44_100);
     }
 
     #[test]
