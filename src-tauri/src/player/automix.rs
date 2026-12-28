@@ -36,6 +36,7 @@ use super::automix_analysis::{
     analyze_file, analyze_head_loudness, analyze_tail_beat, analyze_tail_loudness, BeatGrid,
     LoudnessProfile, TrackAnalysis, BEATS_PER_BAR,
 };
+use super::automix_limiter::AutoMixLimiterHandle;
 use super::gapless::{GaplessState, PreparedNext};
 use super::settlement::PlaySettlement;
 use super::state::{effective_decibels, PlaybackState, PlayerState};
@@ -421,9 +422,8 @@ fn current_attenuation_weight(progress: f64) -> f64 {
 /// 过渡期两轨的额外增益（dB）：
 /// - 响度匹配只衰减较响的一轨：当前曲更响时随过渡起点渐入压低当前曲；下一首更响时
 ///   在前 60% 压低下一首，再用 smoothstep 归零，收尾回到正常增益；
-/// - 不再按两轨峰值之和做最坏情况相关叠加保护：音乐两轨相位通常不相关，按峰值和
-///   共同衰减会在等功率交叉中点制造约 3 dB 的明显响度凹陷（听感突兀）。等功率曲线
-///   本身保持功率恒定，输出由音频后端满刻度限幅兜底。
+/// - 不再按两轨峰值之和做静态共同衰减（会在等功率交叉中点制造约 3 dB 响度凹陷）；
+///   过渡期的峰值余量由 Kira 主轨样本级前瞻限幅器处理，只在混合峰值超过上限时平滑压低。
 pub(crate) fn transition_extra_db(
     progress: f64,
     _gain_a_db: f64,
@@ -776,6 +776,8 @@ pub struct AutoMixShared {
     prefetch_epoch: AtomicU64,
     /// Pro 版主轨低通滤波器句柄；正常播放时保持纯干声（Mix::DRY）。
     filter: StdMutex<Option<FilterHandle>>,
+    /// Pro 版主轨过渡期峰值限幅器句柄；仅在 AutoMix 双轨等功率交叉期间启用。
+    limiter: StdMutex<Option<AutoMixLimiterHandle>>,
 }
 
 /// 启动控制器所需的外部句柄（由进度循环提供，全部为 Arc 克隆）。
@@ -810,13 +812,31 @@ impl AutoMixShared {
             analysis_permits: Semaphore::new(ANALYSIS_MAX_CONCURRENCY),
             prefetch_epoch: AtomicU64::new(0),
             filter: StdMutex::new(None),
+            limiter: StdMutex::new(None),
         })
     }
 
-    /// 安装/替换主轨滤波句柄（音频管理器初始化或切换输出设备时调用）。
-    pub(crate) fn replace_filter_handle(&self, handle: FilterHandle) {
-        let mut guard = self.filter.lock().unwrap_or_else(|e| e.into_inner());
-        *guard = Some(handle);
+    /// 安装/替换主轨滤波与过渡期峰值限幅句柄（音频管理器初始化或切换输出设备时调用）。
+    pub(crate) fn replace_output_handles(
+        &self,
+        filter: FilterHandle,
+        limiter: AutoMixLimiterHandle,
+    ) {
+        {
+            let mut guard = self.filter.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(filter);
+        }
+        {
+            let mut guard = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(limiter);
+        }
+    }
+
+    fn set_limiter_enabled(&self, enabled: bool) {
+        let guard = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(handle) = guard.as_ref() {
+            handle.set_enabled(enabled);
+        }
     }
 
     fn with_filter<R>(&self, f: impl FnOnce(&mut FilterHandle) -> R) -> Option<R> {
@@ -921,6 +941,7 @@ impl AutoMixShared {
             }
         }
         self.reset_filter();
+        self.set_limiter_enabled(false);
     }
 
     /// 取消过渡并将当前主句柄恢复为正常音量与 1× 速率（seek / 切档位等场景）。
@@ -984,6 +1005,7 @@ impl AutoMixShared {
         self.status.store(0, Ordering::Release);
         self.set_current_fade(1.0);
         self.set_current_extra_db(0.0);
+        self.set_limiter_enabled(false);
         if let Some(path) = source_path {
             let mut rt = self.runtime.lock().await;
             rt.failed_source_path = Some(path);
@@ -2387,6 +2409,10 @@ async fn start_transition(
         source_path
     );
 
+    // 双轨等功率交叉期间启用主轨前瞻峰值限幅；滤波家族交接时旧曲已单独淡出，
+    // 没有双轨叠加，不启用限幅，避免对单轨正常峰值做无意义压低。
+    ctx.automix.set_limiter_enabled(!plan.mode.is_filter());
+
     run_equal_power_fade(
         ctx,
         generation,
@@ -2494,6 +2520,7 @@ async fn run_equal_power_fade(
         }
         ctx.automix.status.store(0, Ordering::Release);
         ctx.automix.set_current_fade(1.0);
+        ctx.automix.set_limiter_enabled(false);
         info!("AutoMix {} transition finished", mode.as_str());
     }
 }

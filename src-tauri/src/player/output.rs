@@ -1,3 +1,5 @@
+#[cfg(feature = "pro-formats")]
+use super::automix_limiter::{AutoMixLimiterBuilder, AutoMixLimiterHandle};
 use kira::{
     backend::cpal::CpalBackendSettings, AudioManager, AudioManagerSettings, DefaultBackend,
 };
@@ -36,17 +38,25 @@ pub(super) fn resolve_output_device(
     Ok(Some(device))
 }
 
-/// 音频管理器与（Pro 版）主轨 AutoMix 滤波句柄。
+/// 音频管理器与（Pro 版）主轨 AutoMix 滤波、过渡期峰值限幅句柄。
 pub(super) struct BuiltAudioManager {
     manager: AudioManager<DefaultBackend>,
     #[cfg(feature = "pro-formats")]
     filter: FilterHandle,
+    #[cfg(feature = "pro-formats")]
+    limiter: AutoMixLimiterHandle,
 }
 
 impl BuiltAudioManager {
     #[cfg(feature = "pro-formats")]
-    pub(super) fn into_parts(self) -> (AudioManager<DefaultBackend>, FilterHandle) {
-        (self.manager, self.filter)
+    pub(super) fn into_parts(
+        self,
+    ) -> (
+        AudioManager<DefaultBackend>,
+        FilterHandle,
+        AutoMixLimiterHandle,
+    ) {
+        (self.manager, self.filter, self.limiter)
     }
 
     #[cfg(not(feature = "pro-formats"))]
@@ -64,8 +74,9 @@ pub(super) fn build_audio_manager(
     };
     #[cfg(feature = "pro-formats")]
     {
-        // Pro 版在主轨预挂一只初始为纯干声（Mix::DRY）的低通滤波器，供 AutoMix
-        // 滤波冲切档位实时自动化；未启用时不会改变输出音色。
+        // Pro 版在主轨预挂两只效果器：
+        // 1. 低通滤波器：初始纯干声（Mix::DRY），供 AutoMix 滤波冲切档位实时自动化；
+        // 2. 仅过渡期启用的样本级前瞻峰值限幅器：位于滤波之后，限制最终混合输出峰值。
         let mut main_track_builder = MainTrackBuilder::new();
         let filter = main_track_builder.add_effect(
             FilterBuilder::new()
@@ -74,6 +85,7 @@ pub(super) fn build_audio_manager(
                 .resonance(0.0)
                 .mix(Mix::DRY),
         );
+        let limiter = main_track_builder.add_effect(AutoMixLimiterBuilder::new());
         let settings = AudioManagerSettings::<DefaultBackend> {
             backend_settings,
             main_track_builder,
@@ -81,7 +93,11 @@ pub(super) fn build_audio_manager(
         };
         let manager = AudioManager::<DefaultBackend>::new(settings)
             .map_err(|e| format!("初始化音频输出失败: {e}"))?;
-        Ok(BuiltAudioManager { manager, filter })
+        Ok(BuiltAudioManager {
+            manager,
+            filter,
+            limiter,
+        })
     }
     #[cfg(not(feature = "pro-formats"))]
     {

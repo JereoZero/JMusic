@@ -181,8 +181,10 @@ fn eval_automix_transition_simulation() {
     use super::automix::loudness_match_db;
     use super::automix::{equal_power_gains, transition_extra_db, TransitionMix};
     use super::automix_analysis::{analyze_head_loudness, analyze_tail_loudness};
+    use super::automix_limiter::simulate_transition_limiter;
     use crate::audio_decoder::AudioDecoder;
     use kira::sound::streaming::Decoder as KiraDecoder;
+    use kira::Frame;
 
     fn decode_segment(
         path: &str,
@@ -258,6 +260,12 @@ fn eval_automix_transition_simulation() {
         new_peak: f32,
         base_clips: usize,
         new_clips: usize,
+        post_peak: f32,
+        post_clips: usize,
+        limiter_min_gain: f32,
+        limiter_active_frames: usize,
+        total_frames: usize,
+        mid_reduction_db: f64,
         imbalance_before: f64,
         imbalance_after: f64,
         max_tick_step: f64,
@@ -318,6 +326,12 @@ fn eval_automix_transition_simulation() {
                         new_peak: 0.0,
                         base_clips: 0,
                         new_clips: 0,
+                        post_peak: 0.0,
+                        post_clips: 0,
+                        limiter_min_gain: 1.0,
+                        limiter_active_frames: 0,
+                        total_frames: 0,
+                        mid_reduction_db: 0.0,
                         imbalance_before: 0.0,
                         imbalance_after: 0.0,
                         max_tick_step: 0.0,
@@ -341,6 +355,7 @@ fn eval_automix_transition_simulation() {
                 let mut new_peak = 0.0f32;
                 let mut base_clips = 0usize;
                 let mut new_clips = 0usize;
+                let mut mixed = vec![Frame::ZERO; len];
                 for i in 0..len {
                     let secs = i as f64 / sim_rate as f64;
                     let progress = secs / overlap_secs;
@@ -348,13 +363,19 @@ fn eval_automix_transition_simulation() {
                     let (ea, eb) = transition_extra_db(progress, 0.0, 0.0, mix, 1.0);
                     let ga_new = fa as f64 * 10f64.powf(ea / 20.0);
                     let gb_new = fb as f64 * 10f64.powf(eb / 20.0);
+                    let mut mixed_frame = Frame::ZERO;
                     for ch in 0..2 {
                         let sa = sample_at(&a, sr_a, secs, ch);
                         let sb = sample_at(&b, sr_b, secs, ch);
                         let base = sa * fa as f64 + sb * fb as f64;
-                        let mix_new = sa * ga_new + sb * gb_new;
+                        let mix_new = (sa * ga_new + sb * gb_new) as f32;
+                        if ch == 0 {
+                            mixed_frame.left = mix_new;
+                        } else {
+                            mixed_frame.right = mix_new;
+                        }
                         base_peak = base_peak.max(base.abs() as f32);
-                        new_peak = new_peak.max(mix_new.abs() as f32);
+                        new_peak = new_peak.max(mix_new.abs());
                         if base.abs() > 1.0 {
                             base_clips += 1;
                         }
@@ -362,7 +383,41 @@ fn eval_automix_transition_simulation() {
                             new_clips += 1;
                         }
                     }
+                    mixed[i] = mixed_frame;
                 }
+                // 按音频线程真实路径过一遍主轨前瞻限幅器，统计限幅后的峰值、削波与中点窗口衰减。
+                let mut limited = mixed.clone();
+                let (limiter_min_gain, limiter_active_frames) =
+                    simulate_transition_limiter(sim_rate as f64, &mut limited);
+                let mut post_peak = 0.0f32;
+                let mut post_clips = 0usize;
+                for frame in &limited {
+                    post_peak = post_peak.max(frame.left.abs().max(frame.right.abs()));
+                    if frame.left.abs() > 1.0 || frame.right.abs() > 1.0 {
+                        post_clips += 1;
+                    }
+                }
+                let rms_window = |frames: &[Frame], range: std::ops::Range<usize>| -> f64 {
+                    let mut sum = 0.0f64;
+                    let mut count = 0usize;
+                    for frame in &frames[range] {
+                        sum += frame.left as f64 * frame.left as f64
+                            + frame.right as f64 * frame.right as f64;
+                        count += 2;
+                    }
+                    if count == 0 {
+                        0.0
+                    } else {
+                        (sum / count as f64).sqrt()
+                    }
+                };
+                let mid = len / 2;
+                let half_window = ((0.25 * sim_rate as f64).round() as usize).min(len / 2);
+                let mid_range = mid.saturating_sub(half_window)..(mid + half_window).min(len);
+                let mid_reduction_db = db(
+                    rms_window(&limited, mid_range.clone())
+                        / rms_window(&mixed, mid_range).max(1e-12),
+                );
                 let (fa, fb) = equal_power_gains(0.5);
                 let (ea, eb) = transition_extra_db(0.5, 0.0, 0.0, mix, 1.0);
                 let before = db(
@@ -399,13 +454,20 @@ fn eval_automix_transition_simulation() {
                 }
                 PairSim {
                     row: format!(
-                        "SIM\t{name_a} -> {name_b}\tbase_peak={base_peak:.3}\tnew_peak={new_peak:.3}\tbase_clips={base_clips}\tnew_clips={new_clips}\timb_before={before:+.2}dB\timb_after={after:+.2}dB\tmax_tick_step={max_tick_step:.3}dB\tmatch={match_db:+.2}dB\ta_tail={:.2}s\tb_lead={:.2}s",
+                        "SIM\t{name_a} -> {name_b}\tbase_peak={base_peak:.3}\tnew_peak={new_peak:.3}\tpost_peak={post_peak:.3}\tbase_clips={base_clips}\tnew_clips={new_clips}\tpost_clips={post_clips}\tlimiter_min_gain={limiter_min_gain:.3}\tlimiter_active={:.2}%\tmid_reduction={mid_reduction_db:+.2}dB\timb_before={before:+.2}dB\timb_after={after:+.2}dB\tmax_tick_step={max_tick_step:.3}dB\tmatch={match_db:+.2}dB\ta_tail={:.2}s\tb_lead={:.2}s",
+                        limiter_active_frames as f64 / len.max(1) as f64 * 100.0,
                         tail.trailing_silence, head.first_audible
                     ),
                     base_peak,
                     new_peak,
                     base_clips,
                     new_clips,
+                    post_peak,
+                    post_clips,
+                    limiter_min_gain,
+                    limiter_active_frames,
+                    total_frames: len,
+                    mid_reduction_db,
                     imbalance_before: before,
                     imbalance_after: after,
                     max_tick_step,
@@ -420,6 +482,12 @@ fn eval_automix_transition_simulation() {
     let mut new_clips = 0usize;
     let mut base_peak_max = 0.0f32;
     let mut new_peak_max = 0.0f32;
+    let mut post_peak_max = 0.0f32;
+    let mut post_clips = 0usize;
+    let mut limiter_min_gain = 1.0f32;
+    let mut limiter_active_frames = 0usize;
+    let mut total_frames = 0usize;
+    let mut mid_reductions = Vec::new();
     let mut max_step = 0.0f64;
     let mut before_abs = Vec::new();
     let mut after_abs = Vec::new();
@@ -433,16 +501,30 @@ fn eval_automix_transition_simulation() {
         new_clips += sim.new_clips;
         base_peak_max = base_peak_max.max(sim.base_peak);
         new_peak_max = new_peak_max.max(sim.new_peak);
+        post_peak_max = post_peak_max.max(sim.post_peak);
+        post_clips += sim.post_clips;
+        limiter_min_gain = limiter_min_gain.min(sim.limiter_min_gain);
+        limiter_active_frames += sim.limiter_active_frames;
+        total_frames += sim.total_frames;
+        mid_reductions.push(sim.mid_reduction_db);
         max_step = max_step.max(sim.max_tick_step);
         before_abs.push(sim.imbalance_before.abs());
         after_abs.push(sim.imbalance_after.abs());
     }
     before_abs.sort_by(|a, b| a.partial_cmp(b).unwrap());
     after_abs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    mid_reductions.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let median = |v: &[f64]| v.get(v.len() / 2).copied().unwrap_or(0.0);
+    let worst_mid = mid_reductions
+        .first()
+        .copied()
+        .unwrap_or(0.0)
+        .min(mid_reductions.last().copied().unwrap_or(0.0));
     println!(
-        "SIM_SUMMARY\tok={ok}/{}\tbase_clipped_samples={base_clips}\tnew_clipped_samples={new_clips}\tbase_peak_max={base_peak_max:.3}\tnew_peak_max={new_peak_max:.3}\tmedian_abs_mid_imbalance_before={:.2}dB\tmedian_abs_mid_imbalance_after={:.2}dB\tmax_tick_step={max_step:.3}dB",
+        "SIM_SUMMARY\tok={ok}/{}\tbase_clipped_samples={base_clips}\tnew_clipped_samples={new_clips}\tpost_limiter_clipped_samples={post_clips}\tbase_peak_max={base_peak_max:.3}\tnew_peak_max={new_peak_max:.3}\tpost_limiter_peak_max={post_peak_max:.3}\tlimiter_min_gain={limiter_min_gain:.3}\tlimiter_active={:.2}%\tmedian_mid_window_reduction={:+.2}dB\tworst_mid_window_reduction={worst_mid:+.2}dB\tmedian_abs_mid_imbalance_before={:.2}dB\tmedian_abs_mid_imbalance_after={:.2}dB\tmax_tick_step={max_step:.3}dB",
         results.len(),
+        limiter_active_frames as f64 / total_frames.max(1) as f64 * 100.0,
+        median(&mid_reductions),
         median(&before_abs),
         median(&after_abs)
     );
