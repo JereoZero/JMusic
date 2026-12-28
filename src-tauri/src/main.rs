@@ -566,6 +566,7 @@ fn main() {
             // 播放选项（Gapless / ReplayGain / 输出设备）
             commands::get_playback_settings,
             commands::set_playback_options,
+            #[cfg(feature = "pro-formats")]
             commands::set_automix_mode,
             commands::list_output_devices,
             commands::set_output_device,

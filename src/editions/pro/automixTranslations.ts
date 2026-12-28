@@ -30,5 +30,4 @@ export const AUTOMIX_EN_TEXT: Record<string, string> = {
   '保存 AutoMix 设置': 'Save AutoMix settings',
   '修改 AutoMix 设置': 'Change AutoMix setting',
   'AutoMix 过渡切歌': 'AutoMix transition',
-  'AutoMix 仅在 Pro 版提供': 'AutoMix is available in Pro only',
 }

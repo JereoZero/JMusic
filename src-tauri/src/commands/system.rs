@@ -203,30 +203,24 @@ pub async fn set_playback_options(
     Ok(ApiResponse::ok(()))
 }
 
+/// 设置 AutoMix 档位（仅 Pro 构建编译并注册该命令）。
+#[cfg(feature = "pro-formats")]
 #[tauri::command]
 pub async fn set_automix_mode(
     db: State<'_, Database>,
     player: State<'_, AudioPlayer>,
     mode: String,
 ) -> Result<ApiResponse<()>, String> {
-    #[cfg(feature = "pro-formats")]
-    {
-        let normalized = mode.trim().to_ascii_lowercase();
-        if !matches!(normalized.as_str(), "off" | "smooth" | "beat" | "filter") {
-            return Err("无效的 AutoMix 档位".to_string());
-        }
-        let parsed = crate::player::AutoMixMode::parse(&normalized);
-        db.set_setting(SETTING_AUTOMIX_MODE, parsed.as_str())
-            .await
-            .map_err(|e| e.to_string())?;
-        player.set_automix_mode(parsed).await?;
-        Ok(ApiResponse::ok(()))
+    let normalized = mode.trim().to_ascii_lowercase();
+    if !matches!(normalized.as_str(), "off" | "smooth" | "beat" | "filter") {
+        return Err("无效的 AutoMix 档位".to_string());
     }
-    #[cfg(not(feature = "pro-formats"))]
-    {
-        let _ = (db, player, mode);
-        Err("AutoMix 仅在 Pro 版提供".to_string())
-    }
+    let parsed = crate::player::AutoMixMode::parse(&normalized);
+    db.set_setting(SETTING_AUTOMIX_MODE, parsed.as_str())
+        .await
+        .map_err(|e| e.to_string())?;
+    player.set_automix_mode(parsed).await?;
+    Ok(ApiResponse::ok(()))
 }
 
 #[tauri::command]
