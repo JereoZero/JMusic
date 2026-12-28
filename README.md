@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.0** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.1** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,13 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.14.1 (2026-12-28)
+
+- Windows Pro: fixed a startup failure and ensured the window title displays JlocalMusic Pro correctly.
+- Windows Mini: improved progress-bar layering and hover glow, softened the top/bottom scrims and lyric overlay, and reduced previous/next scaling feedback.
+- Player & lyrics: fixed cover jitter when shrinking from hover zoom for smoother transitions in the player bar and lyrics view.
+- Cover cache: after scanning or refreshing the library, only changed covers are refreshed to reduce blank flashes and reloads.
 
 ### v1.14.0 (2026-12-28)
 

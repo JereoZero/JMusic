@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.14.1 (2026-12-28)
+
+> 1.14.1 小版本：按用户紧急指令合入 9 号复核的 3 个候选修复（封面缓存精准失效 `d0ff187`、播放器封面悬停回缩抖动 `ed2801b`、Windows 小窗控制键与暗幕反馈 `0af079b`），并补入 1.14 Pro Windows 启动失败修复 `5a23c8b`（v1.14.0 发布后提交未合入）及 App 启动测试等待稳定性 `d493eb6`；另补齐启动测试用例自身超时。同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
+
+### 🪟 Windows 修复
+
+- 修复 Windows Pro 版启动失败（重复创建 `main` 窗口）的问题，窗口标题正确显示为 `JlocalMusic Pro`。
+- Windows Mini 小窗：优化进度条显示层级与悬停光感；上下暗幕改为整窗多段缓动渐变并降低歌词遮罩峰值；收小上一首/下一首的悬停与按压缩放反馈。
+
+### 🎨 播放与封面
+
+- 修复封面悬停放大回缩时的抖动：过渡帧保持连续亚像素尺寸，仅在停稳后按设备像素对齐。
+- 扫描或刷新曲库后仅失效实际变化的封面缓存，减少当前封面与列表封面闪空重载；扫描前后封面快照缺失时安全回退全量失效。
+
+### ✅ 验证与版本
+
+- 0 号 Pro 侧门禁：`npm run check:pro` exit 0（229 files / 1941 passed / 2 skipped）；`npm run build:pro` exit 0；`cargo fmt -- --check` exit 0；`cargo test --features pro-formats --bin jlocal scanner::tests` 9 passed / 0 failed。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.1`；设置页中英文版本历史新增 v1.14.1 条目。
+
 ## v1.14.0 (2026-12-28)
 
 > 1.14.0 大版本：按用户指令将 9 号冻结总候选 `accept/9-20261228-total-reconcile @ b39d109` 直接 fast-forward 合入 `main`（基线 `v1.13.7` `b32fe64`），纳入 1 号整体框架与弹层反馈、5 号 Windows Mini、7 号 Pro 扩展格式、6 号 Pro AutoMix、8 号性能优化及 9 号开发配置与门禁修复；同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
