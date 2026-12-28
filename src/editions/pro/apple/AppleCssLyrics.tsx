@@ -857,8 +857,8 @@ export default function AppleCssLyrics({
                 >
                   <Heart
                     className="lyrics-apple-like-icon"
-                    size={22}
-                    strokeWidth={2.45}
+                    size={isLiked ? 20 : 19}
+                    strokeWidth={isLiked ? 2.4 : 2.05}
                     fill={isLiked ? 'currentColor' : 'none'}
                   />
                 </button>

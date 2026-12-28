@@ -195,8 +195,8 @@ describe.each([
       expect(likeButton.style.color).not.toBe('')
       expect(likeButton.style.color).not.toBe('#7fb4ff')
       const heart = likeButton.querySelector('svg')
-      expect(heart).toHaveAttribute('width', '22')
-      expect(heart).toHaveAttribute('stroke-width', '2.45')
+      expect(heart).toHaveAttribute('width', '20')
+      expect(heart).toHaveAttribute('stroke-width', '2.4')
       unmount()
     }
   })
