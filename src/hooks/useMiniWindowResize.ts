@@ -13,6 +13,7 @@ import {
   computeMiniResizeFrame,
   type MiniResizeFrame,
   type MiniResizeHandle,
+  setMiniResizeCursor,
 } from '../utils/miniWindowResize'
 
 interface DragState {
@@ -31,6 +32,8 @@ interface DragState {
   disposed: boolean
   applying: boolean
   pending: MiniResizeFrame | null
+  /** 只有真正发生拖动后才切换缩放光标，单击热区不闪光标 */
+  hasMoved: boolean
   dispose: () => void
 }
 
@@ -117,14 +120,23 @@ export function useMiniWindowResize() {
 
       const onMove = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId || state.disposed) return
+        if (
+          !state.hasMoved &&
+          (ev.screenX !== state.startScreenX || ev.screenY !== state.startScreenY)
+        ) {
+          state.hasMoved = true
+          setMiniResizeCursor(state.handle)
+        }
         state.lastX = ev.screenX
         state.lastY = ev.screenY
         if (state.ready) schedule(state, ev.screenX, ev.screenY)
       }
+      const onBlur = () => finish()
       const cleanupListeners = () => {
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
         window.removeEventListener('pointercancel', onUp)
+        window.removeEventListener('blur', onBlur)
         target.removeEventListener('lostpointercapture', onUp)
       }
       const onUp = (ev: PointerEvent) => {
@@ -135,6 +147,7 @@ export function useMiniWindowResize() {
         if (state.disposed) return
         state.disposed = true
         cleanupListeners()
+        setMiniResizeCursor(null)
         state.pending = null
         if (state.ready) {
           // 从西/北侧拖拽缩放会同时移动窗口原点，等最后一批 setPosition 生效后记住新位置
@@ -171,6 +184,7 @@ export function useMiniWindowResize() {
         disposed: false,
         applying: false,
         pending: null,
+        hasMoved: false,
         dispose: finish,
       }
       dragRef.current = state
@@ -178,6 +192,7 @@ export function useMiniWindowResize() {
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onUp)
       window.addEventListener('pointercancel', onUp)
+      window.addEventListener('blur', onBlur)
       target.addEventListener('lostpointercapture', onUp)
 
       void (async () => {

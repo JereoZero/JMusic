@@ -73,3 +73,20 @@ export function computeMiniResizeFrame({
 }
 
 export const MINI_RESIZE_HANDLES: readonly ('e' | 'se')[] = ['e', 'se'] as const
+
+/** 缩放拖拽期间才启用的光标：悬停热区一律保持普通箭头，按住拖动后才由根节点统一切换。 */
+export function getMiniResizeCursor(handle: MiniResizeHandle): 'e' | 'se' | null {
+  if (handle === 'e') return 'e'
+  if (handle === 'se') return 'se'
+  return null
+}
+
+export function setMiniResizeCursor(handle: MiniResizeHandle | null): void {
+  if (typeof document === 'undefined') return
+  const cursor = handle ? getMiniResizeCursor(handle) : null
+  if (cursor) {
+    document.documentElement.dataset.miniResizeCursor = cursor
+  } else {
+    delete document.documentElement.dataset.miniResizeCursor
+  }
+}

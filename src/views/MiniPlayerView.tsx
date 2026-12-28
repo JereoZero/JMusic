@@ -49,8 +49,8 @@ const MINI_ACCENT_COLOR = 'color-mix(in srgb, var(--primary-color) 88%, white)'
 
 /** 只保留右侧整条与右下角缩放热区（与 macOS 测试10一致）；尺寸在 240/800 之间按比例限制在 18~24 / 36~48 */
 const RESIZE_HANDLE_CLASS: Record<(typeof MINI_RESIZE_HANDLES)[number], string> = {
-  e: 'right-0 top-0 bottom-0 z-[5] cursor-ew-resize',
-  se: 'right-0 bottom-0 z-[6] cursor-nwse-resize',
+  e: 'right-0 top-0 bottom-0 z-[5] cursor-default',
+  se: 'right-0 bottom-0 z-[6] cursor-default',
 }
 
 interface MiniPlayerViewProps {
@@ -74,40 +74,46 @@ function applyMiniProgressWidth(el: HTMLDivElement | null, percent: number) {
   el.style.minWidth = percent > 0 ? '3px' : '0px'
 }
 
-/** 普通控制按钮：hover 才浮现玻璃圆底并做轻微放大，按压回弹；玻璃反馈由 MiniHoverGlass 单层提供 */
-const CONTROL_BTN =
-  'group/btn mini-control-motion relative flex items-center justify-center rounded-full text-white cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60'
+/** 控制键基类：尺寸与材质由 mini-* 类接管，不再使用旧的 hover 玻璃 / 常驻 static 逻辑 */
+const MINI_CONTROL_BTN =
+  'relative flex shrink-0 items-center justify-center rounded-full border-0 p-0 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60'
 
-/** 中央播放 / 暂停按钮：按用户明确要求悬停保持原位不变形（不套普通键的 1.07 放大），仅保留悬停 +0.05 / 按压 -0.04 亮度反馈 */
-const STATIC_CONTROL_BTN =
-  'mini-static-btn relative flex items-center justify-center rounded-full text-white cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60'
+/** 与歌词 6 一致的控键缩放节奏：hover 260ms / 离开 560ms / 按压 100ms，曲线 cubic-bezier(0.22,1,0.36,1) */
+const MINI_GLASS_BTN_CLASS = 'mini-glass-btn'
+const MINI_DARK_BTN_CLASS = 'mini-aux-btn mini-dark-btn'
+const MINI_SKIP_BTN_CLASS = 'mini-skip-btn'
+const MINI_BARE_SKIP_BTN_CLASS = 'mini-bare-btn'
 
-/** 玻璃圆外投影：对齐 Mac 原生 Mini 的克制阴影，避免多层高光加重「油光」观感 */
-const MINI_GLASS_SHADOW_CLASS = 'shadow-[0_6px_16px_rgba(0,0,0,0.36),0_1px_3px_rgba(0,0,0,0.24)]'
+const MINI_HOVER_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]'
+const MINI_PLAY_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.92]'
 
-/**
- * 暂停 / 返回 / 悬停玻璃圆的共用玻璃叠层（Windows 轻玻璃）：
- * 之前的多层径向高光 + 8 层内阴影 + 锥形折射棱边会在预模糊上叠出明显油光；
- * 这里收成一层低对比度顶光 + 1px 细描边，保留轻透边缘，不再抢封面主体。
- */
-function MiniGlassHighlights({ className }: { className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      data-mini-glass-highlights
-      className={cn('pointer-events-none absolute inset-0 overflow-hidden rounded-full', className)}
-      style={{
-        background:
-          'linear-gradient(180deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.035) 48%, rgba(255,255,255,0.02) 100%)',
-        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.10), inset 0 1px 0 rgba(255,255,255,0.16)',
-      }}
-    />
-  )
+/** 点击弹动计时器：每个按钮独立保存，连续点击时重新触发动画并避免旧定时器提前移除新状态 */
+const miniPopTimers = new WeakMap<HTMLElement, number>()
+
+/** 给控制键挂 420ms / 260ms 的点击弹动状态；系统开启「减少动态效果」时直接跳过 */
+function pulseMiniControl(el: HTMLElement | null) {
+  if (!el || typeof window === 'undefined') return
+  if (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
+    return
+  }
+  const previous = miniPopTimers.get(el)
+  if (previous !== undefined) window.clearTimeout(previous)
+  el.removeAttribute('data-apple-pop')
+  void el.offsetWidth
+  el.setAttribute('data-apple-pop', 'true')
+  const timer = window.setTimeout(() => {
+    el.removeAttribute('data-apple-pop')
+    miniPopTimers.delete(el)
+  }, 460)
+  miniPopTimers.set(el, timer)
 }
 
 /**
- * 上一首 / 下一首描边图标：对齐当前 Mac 原生 Mini 的 SF Symbols `backward.end` /
- * `forward.end`（13pt regular，实测字形 9.25×10.0px、线宽约 1.1px）。
+ * 上一首 / 下一首图标：对齐歌词 6 的 AppleSkipIcon——24×24 两颗实心近等边圆角三角
+ * （圆角来自 strokeWidth 2.5 round linejoin），不再使用旧版「竖条 + 线框三角」。
  */
 function MiniSkipIcon({ direction }: { direction: 'prev' | 'next' }) {
   const isPrev = direction === 'prev'
@@ -115,61 +121,89 @@ function MiniSkipIcon({ direction }: { direction: 'prev' | 'next' }) {
     <svg
       aria-hidden="true"
       data-mini-skip-icon={direction}
-      width={10}
-      height={11}
-      viewBox="0 0 10 11"
-      fill="none"
+      width={22}
+      height={22}
+      viewBox="0 0 24 24"
+      fill="currentColor"
       stroke="currentColor"
-      strokeWidth={1.2}
-      strokeLinecap="round"
+      strokeWidth={2.5}
       strokeLinejoin="round"
-      className="mini-control-icon relative z-[1] shrink-0 overflow-visible"
+      className="block shrink-0 overflow-visible"
     >
-      <path d={isPrev ? 'M0.95 1.1V9.9' : 'M9.05 1.1V9.9'} />
-      <path d={isPrev ? 'M9 1.1L2.65 5.5 9 9.9Z' : 'M1 1.1L7.35 5.5 1 9.9Z'} />
+      {isPrev ? (
+        <>
+          <path d="M22 6.8L13 12L22 17.2Z" />
+          <path d="M10.8 6.8L1.8 12L10.8 17.2Z" />
+        </>
+      ) : (
+        <>
+          <path d="M2 6.8L11 12L2 17.2Z" />
+          <path d="M13.2 6.8L22.2 12L13.2 17.2Z" />
+        </>
+      )}
     </svg>
   )
 }
 
+/** 上一首 / 下一首点击滚动字形：上下两层同图标，在 22×22 裁切窗内按方向滚出 / 滚入 */
+function MiniSkipGlyph({ direction }: { direction: 'prev' | 'next' }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-mini-skip-glyph={direction}
+      className={cn(
+        'mini-skip-glyph relative z-[1] inline-flex shrink-0 items-center justify-center overflow-hidden',
+        direction === 'prev' ? 'mini-control-icon-glass' : 'mini-control-icon'
+      )}
+    >
+      <span className="mini-skip-layer mini-skip-layer-current">
+        <MiniSkipIcon direction={direction} />
+      </span>
+      <span className="mini-skip-layer mini-skip-layer-next">
+        <MiniSkipIcon direction={direction} />
+      </span>
+    </span>
+  )
+}
+
 /**
- * 右上角返回键图标：对齐当前 Mac 原生 Mini 的 SF Symbol
- * `arrow.up.left.and.arrow.down.right`（16pt semibold，实测字形 16.0×16.9px、线宽约 2px），
- * 箭头指向左上与右下，不再沿用方向相反的 Lucide Maximize2。
+ * 右上角扩大键图标：对齐歌词 6 的 LyricsFullscreenIcon（enter）：沿左下↔右上的「/」对角线
+ * 向外展开的两枚箭头；外圈保持固定，点击只让内部图标做 SF Bounce。
  */
-function MiniReturnIcon() {
+function MiniExpandIcon() {
   return (
     <svg
       aria-hidden="true"
       data-mini-return-icon
       width={16}
-      height={17}
-      viewBox="0 0 16 17"
+      height={16}
+      viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="mini-control-icon-glass relative z-[1] shrink-0"
+      className="mini-control-icon-glass mini-exit-icon relative z-[1] block shrink-0"
     >
-      <path d="M6.56 1H1V6" />
-      <path d="M1 1L6.56 7" />
-      <path d="M9.44 15.9H15V10.9" />
-      <path d="M15 15.9L9.44 9.9" />
+      <path d="M14.2 9.8L20.4 3.6" />
+      <path d="M20.4 8.8V3.6H15.2" />
+      <path d="M9.8 14.2L3.6 20.4" />
+      <path d="M3.6 15.2V20.4H8.8" />
     </svg>
   )
 }
 
 /**
- * 顺序播放图标：对齐 Mac 原生 Mini 的 SF Symbol `list.bullet` 15pt semibold
- * （实测 3 个圆点 2.3×2.5px + 3 条 1.8px 圆头横线，整体 16×13px）。
+ * 顺序播放图标：对齐 Mac 原生 Mini 的 SF Symbol `list.bullet` 17pt semibold（16×13 视框放大到 18×15），
+ * 与歌词 6 模式键的 20px 图标观感一致。
  */
 function MiniListBulletIcon() {
   return (
     <svg
       aria-hidden="true"
       data-mode-icon="list"
-      width={16}
-      height={13}
+      width={18}
+      height={15}
       viewBox="0 0 16 13"
       fill="none"
       className="relative z-[1] block shrink-0"
@@ -193,75 +227,18 @@ function MiniListBulletIcon() {
   )
 }
 
-/** 暂停键字形：对齐 SF Symbol `pause.fill` 19pt semibold（实测 13.75×16px，双圆角竖条）。 */
-function MiniPauseIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      data-mini-pause-icon
-      width={14}
-      height={16}
-      viewBox="0 0 14 16"
-      className="mini-control-icon-glass relative z-[1]"
-    >
-      <rect x={0.125} y={0} width={5.5} height={16} rx={2.4} fill="currentColor" />
-      <rect x={8.375} y={0} width={5.5} height={16} rx={2.4} fill="currentColor" />
-    </svg>
-  )
-}
-
-/** 播放键字形：对齐 SF Symbol `play.fill` 19pt semibold（实测 15.88×16.25px，圆角三角）。 */
-function MiniPlayIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      data-mini-play-icon
-      width={16}
-      height={16.25}
-      viewBox="0 0 16 16.25"
-      className="mini-control-icon-glass relative z-[1] translate-x-[1.5px]"
-    >
-      <path
-        d="M2 2L13.88 8.125 2 14.25Z"
-        fill="currentColor"
-        stroke="currentColor"
-        strokeWidth={4}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
 /**
- * 普通控制键（模式 / 上一首 / 下一首 / 喜欢）的悬停玻璃圆：
- * 与 macOS 原生 Mini 常驻挂载、只切换透明度与缩放一致，hover 时从 0.84 弹到 1.0；
- * 激活态（非顺序播放 / 已喜欢）叠一层主题原色暖色玻璃底，不再常驻白底圆圈。
- * Windows 下调低模糊强度与饱和度，去掉偏油的高亮和重投影。
+ * 播放 / 暂停字形：与歌词 6 的 `.lyrics-apple-play-glyph` 相同的 28×28 双伪元素形变
+ * （双圆角竖条 ↔ 向右圆角三角，320ms SF Symbols Replace 式过渡 + 点击 420ms Bounce）。
+ * 状态由外层按钮的 `data-playing` 驱动，CSS 在 base.css 的 mini-play-glyph 规则中实现。
  */
-function MiniHoverGlass({ active = false }: { active?: boolean }) {
+function MiniPlayGlyph() {
   return (
     <span
       aria-hidden="true"
-      data-mini-hover-glass={active ? 'active' : 'idle'}
-      className={cn(
-        'pointer-events-none absolute inset-0 scale-[0.84] overflow-hidden rounded-full opacity-0',
-        'bg-white/[0.06] backdrop-blur-[6px] backdrop-saturate-[1.15] backdrop-brightness-[1.03]',
-        MINI_GLASS_SHADOW_CLASS,
-        'transition-[opacity,scale,filter] duration-[120ms] ease-out',
-        'group-hover/btn:scale-100 group-hover/btn:opacity-100'
-      )}
-    >
-      {active && (
-        <span
-          className="absolute inset-0 rounded-full"
-          style={{
-            backgroundColor: 'color-mix(in srgb, var(--primary-color) 36%, transparent)',
-          }}
-        />
-      )}
-      {!isWindows && <MiniGlassHighlights />}
-    </span>
+      data-mini-play-glyph
+      className="mini-control-icon-glass mini-play-glyph relative z-[1] block shrink-0"
+    />
   )
 }
 
@@ -344,10 +321,10 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     }
   }, [cover])
 
-  // 蒙版圆严格贴合按钮圆角（暂停 44px 半径 22px、返回 36px 半径 18px），不向外扩散模糊光晕。
+  // 蒙版圆严格贴合按钮圆角（暂停 46px 半径 23px、返回 36px 半径 18px），不向外扩散模糊光晕。
   // 只在鼠标靠近对应按钮时才亮起该按钮的预模糊层，不再整张封面悬停就同时糊两块。
-  const pauseCenterBottom = showLyricsOverlay ? 96 + 22 : 20 + 22
-  const pauseBlurMask = `radial-gradient(circle 22px at 50% calc(100% - ${pauseCenterBottom}px), rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)`
+  const pauseCenterBottom = showLyricsOverlay ? 96 + 23 : 20 + 23
+  const pauseBlurMask = `radial-gradient(circle 23px at 50% calc(100% - ${pauseCenterBottom}px), rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)`
   const returnBlurMask =
     'radial-gradient(circle 18px at calc(100% - 30px) 30px, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 95%, rgba(0,0,0,0.9) 98%, transparent 100%)'
   const pauseButtonRef = useRef<HTMLButtonElement>(null)
@@ -537,6 +514,41 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const title = currentSong?.title || '未在播放'
   const subtitle = currentSong?.artist || ''
 
+  // 上一首 / 下一首点击滚动：a/b 交替重启 CSS 动画，360ms 后移除状态；减少动态效果时直接跳过
+  const [skipFlash, setSkipFlash] = useState<{
+    token: 'a' | 'b'
+    direction: 'prev' | 'next'
+  } | null>(null)
+  const skipFlashTokenRef = useRef<'a' | 'b'>('b')
+  const skipFlashTimerRef = useRef<number | null>(null)
+  const triggerSkipRoll = useCallback((direction: 'prev' | 'next') => {
+    if (typeof window === 'undefined') return
+    if (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return
+    }
+    if (skipFlashTimerRef.current !== null) window.clearTimeout(skipFlashTimerRef.current)
+    const token: 'a' | 'b' = skipFlashTokenRef.current === 'a' ? 'b' : 'a'
+    skipFlashTokenRef.current = token
+    setSkipFlash({ token, direction })
+    skipFlashTimerRef.current = window.setTimeout(() => {
+      skipFlashTimerRef.current = null
+      setSkipFlash(null)
+    }, 380)
+  }, [])
+  useEffect(
+    () => () => {
+      if (skipFlashTimerRef.current !== null) window.clearTimeout(skipFlashTimerRef.current)
+    },
+    []
+  )
+  const skipFlashProps = (direction: 'prev' | 'next') =>
+    skipFlash?.direction === direction
+      ? { 'data-skip-flash': skipFlash.token, 'data-skip-direction': direction }
+      : {}
+
   // 标题区域被截断时，悬停停留一小会儿弹出完整歌名与歌手
   const [showFullTitleTip, setShowFullTitleTip] = useState(false)
   const titleRef = useRef<HTMLParagraphElement>(null)
@@ -695,10 +707,10 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             className={cn('absolute touch-none', RESIZE_HANDLE_CLASS[handle])}
             style={
               handle === 'e'
-                ? { width: 'clamp(18px, 7.5vw, 24px)' }
+                ? { width: 'clamp(24px, 10vw, 28px)' }
                 : {
-                    width: 'clamp(36px, 15vw, 48px)',
-                    height: 'clamp(36px, 15vw, 48px)',
+                    width: 'clamp(44px, 18vw, 56px)',
+                    height: 'clamp(44px, 18vw, 56px)',
                   }
             }
           />
@@ -749,12 +761,42 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           data-mini-hover-layer
           className={cn(
             'pointer-events-none absolute inset-0 z-20 flex flex-col justify-between',
-            'bg-linear-to-b from-black/[0.58] via-black/10 to-black/[0.68]',
             'opacity-0 transition-opacity duration-[220ms] ease-out',
             'group-hover:opacity-100'
           )}
         >
-          <div className="flex items-start gap-2 p-3">
+          {/* 与 Mac 原生 Mini 一致：只做顶部标题区 86px 与底部控制区 120px 两段局部深色渐变，
+              不再用整张蒙版把封闭面统一压暗；开启歌词时控制行背后另有局部托底 */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[86px]"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.62) 64%, rgba(0,0,0,0) 100%)',
+            }}
+          />
+          {!showLyricsOverlay && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[120px]"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.5) 42%, rgba(0,0,0,0.58) 100%)',
+              }}
+            />
+          )}
+          {showLyricsOverlay && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-[70px] h-[100px]"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.45) 30%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0) 100%)',
+                filter: 'blur(18px)',
+              }}
+            />
+          )}
+          <div className="relative flex items-start gap-2 p-3">
             {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起；
                 Windows 下标题区不参与命中测试，让右侧缩放条 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}
             <div
@@ -793,32 +835,34 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 >
                   <button
                     type="button"
-                    onClick={onExit}
+                    onClick={(event) => {
+                      pulseMiniControl(event.currentTarget)
+                      onExit()
+                    }}
                     ref={returnButtonRef}
                     data-mini-control="return"
                     data-mini-return-glass="visible"
                     className={cn(
-                      CONTROL_BTN,
-                      'hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9',
-                      'bg-black/[0.06]',
-                      MINI_GLASS_SHADOW_CLASS
+                      MINI_CONTROL_BTN,
+                      MINI_GLASS_BTN_CLASS,
+                      'mini-exit-btn hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9'
                     )}
                     aria-label="返回正常模式"
                   >
-                    {!isWindows && <MiniGlassHighlights />}
-                    <MiniReturnIcon />
+                    <MiniExpandIcon />
                   </button>
                 </Tooltip>
               </div>
             )}
           </div>
 
-          {/* 与 macOS 测试10一致：控制条默认贴底 20px，开启歌词时抬到 96px；
-              悬浮玻璃圆在 hover 时才出现，激活态只叠加主题色并换图标强调色，不铺常驻白底圆圈 */}
+          {/* 与 Mac 原生 Mini 对齐（歌词 6 手感）：控制行 38/38/46/38/38、间距 4px；
+              上一首常驻玻璃圆、下一首裸双三角、模式/喜欢暗色半透明圆（点击 260ms 轻弹）、
+              播放 46px 玻璃圆（双片形变 + 420ms Bounce）、右上退出 36px 玻璃圆（仅图标 Bounce） */}
           <div
             data-mini-controls
             className={cn(
-              'flex items-center justify-center gap-2 transition-[padding,opacity] duration-200 ease-out',
+              'relative flex items-center justify-center gap-1 transition-[padding,opacity] duration-200 ease-out',
               showLyricsOverlay ? 'pb-24' : 'pb-5'
             )}
           >
@@ -830,21 +874,25 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             >
               <button
                 type="button"
-                onClick={cyclePlayMode}
+                onClick={(event) => {
+                  pulseMiniControl(event.currentTarget)
+                  cyclePlayMode()
+                }}
                 data-mini-control="mode"
                 className={cn(
-                  CONTROL_BTN,
-                  'mini-control-motion hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                  MINI_CONTROL_BTN,
+                  MINI_DARK_BTN_CLASS,
+                  MINI_HOVER_SCALE_CLASS,
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-[38px] w-[38px]'
                 )}
                 style={isModeActive ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={modeMeta.label}
               >
-                <MiniHoverGlass active={isModeActive} />
                 <span className="mini-control-icon relative z-[1] flex items-center justify-center">
                   {playMode === 'list' ? (
                     <MiniListBulletIcon />
                   ) : (
-                    <PlayModeIcon mode={playMode} size={17} />
+                    <PlayModeIcon mode={playMode} size={20} />
                   )}
                 </span>
               </button>
@@ -852,16 +900,22 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             <Tooltip label="上一首" side="top" disabled={macWindowInactive}>
               <button
                 type="button"
-                onClick={() => void playPrev()}
+                onClick={() => {
+                  triggerSkipRoll('prev')
+                  void playPrev()
+                }}
                 data-mini-control="prev"
+                {...skipFlashProps('prev')}
                 className={cn(
-                  CONTROL_BTN,
-                  'mini-control-motion hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                  MINI_CONTROL_BTN,
+                  MINI_SKIP_BTN_CLASS,
+                  MINI_GLASS_BTN_CLASS,
+                  MINI_HOVER_SCALE_CLASS,
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-[38px] w-[38px]'
                 )}
                 aria-label="上一首"
               >
-                <MiniHoverGlass />
-                <MiniSkipIcon direction="prev" />
+                <MiniSkipGlyph direction="prev" />
               </button>
             </Tooltip>
             <Tooltip label={isPlaying ? '暂停' : '播放'} side="top" disabled={macWindowInactive}>
@@ -869,31 +923,41 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 type="button"
                 ref={pauseButtonRef}
                 data-mini-control="pause"
-                onClick={() => void togglePlay()}
+                data-playing={isPlaying ? 'true' : 'false'}
+                onClick={(event) => {
+                  pulseMiniControl(event.currentTarget)
+                  void togglePlay()
+                }}
                 className={cn(
-                  STATIC_CONTROL_BTN,
-                  'pointer-events-auto h-11 w-11 bg-black/[0.06]',
-                  MINI_GLASS_SHADOW_CLASS
+                  MINI_CONTROL_BTN,
+                  MINI_GLASS_BTN_CLASS,
+                  MINI_PLAY_SCALE_CLASS,
+                  'mini-play-btn pointer-events-auto h-[46px] w-[46px]'
                 )}
                 aria-label={isPlaying ? '暂停' : '播放'}
               >
-                {!isWindows && <MiniGlassHighlights />}
-                {isPlaying ? <MiniPauseIcon /> : <MiniPlayIcon />}
+                <MiniPlayGlyph />
               </button>
             </Tooltip>
             <Tooltip label="下一首" side="top" disabled={macWindowInactive}>
               <button
                 type="button"
-                onClick={() => void playNext()}
+                onClick={() => {
+                  triggerSkipRoll('next')
+                  void playNext()
+                }}
                 data-mini-control="next"
+                {...skipFlashProps('next')}
                 className={cn(
-                  CONTROL_BTN,
-                  'mini-control-motion hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                  MINI_CONTROL_BTN,
+                  MINI_SKIP_BTN_CLASS,
+                  MINI_BARE_SKIP_BTN_CLASS,
+                  MINI_HOVER_SCALE_CLASS,
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-[38px] w-[38px]'
                 )}
                 aria-label="下一首"
               >
-                <MiniHoverGlass />
-                <MiniSkipIcon direction="next" />
+                <MiniSkipGlyph direction="next" />
               </button>
             </Tooltip>
             <Tooltip
@@ -903,22 +967,24 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             >
               <button
                 type="button"
-                onClick={() => {
+                onClick={(event) => {
+                  pulseMiniControl(event.currentTarget)
                   if (currentSong) void toggleSongLike(currentSong.path)
                 }}
                 data-mini-control="like"
                 className={cn(
-                  CONTROL_BTN,
-                  'mini-control-motion hit-expand [--hit-expand:4px] pointer-events-auto h-9 w-9'
+                  MINI_CONTROL_BTN,
+                  MINI_DARK_BTN_CLASS,
+                  MINI_HOVER_SCALE_CLASS,
+                  'hit-expand [--hit-expand:4px] pointer-events-auto h-[38px] w-[38px]'
                 )}
                 style={isLiked ? { color: MINI_ACCENT_COLOR } : undefined}
                 aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
                 aria-pressed={isLiked}
               >
-                <MiniHoverGlass active={isLiked} />
                 <Heart
-                  size={19}
-                  strokeWidth={isLiked ? 1.8 : 1.45}
+                  size={isLiked ? 22 : 21}
+                  strokeWidth={isLiked ? 2.4 : 2.05}
                   fill={isLiked ? 'currentColor' : 'none'}
                   className="mini-control-icon relative z-[1]"
                 />
@@ -931,7 +997,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
         {showFullTitleTip && (
           <div
             data-mini-full-title-tip
-            className="pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl border border-white/10 bg-black/80 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.6)]"
+            className="mini-glass-panel pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl px-2.5 py-2"
           >
             <p className="whitespace-normal break-words text-[11px] font-semibold leading-snug text-white">
               {title}
