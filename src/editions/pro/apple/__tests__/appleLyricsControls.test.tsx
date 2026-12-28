@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '../../../../test/utils'
+import { act, fireEvent, render, screen } from '../../../../test/utils'
 import { buildFlatLyricsPalette } from '../../../../utils/lyricsPalette'
+import { usePlayerStore } from '../../../../stores/playerStore'
 import type { LyricsAppleImmersiveProps } from '../../../lyricsAppleTypes'
 import AppleCssLyrics from '../AppleCssLyrics'
 import AppleTokenLyrics from '../AppleTokenLyrics'
@@ -80,10 +81,58 @@ describe.each([
       }
     }
 
-    fireEvent.click(screen.getByRole('button', { name: '顺序播放' }))
+    const modeBtn = screen.getByRole('button', { name: '顺序播放' })
+    const likeBtn = screen.getByRole('button', { name: '添加到喜欢' })
+    fireEvent.click(modeBtn)
     expect(onCyclePlayMode).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
+    expect(modeBtn).toHaveAttribute('data-apple-pop', '1')
+    fireEvent.click(likeBtn)
     expect(onToggleLike).toHaveBeenCalledTimes(1)
+    expect(likeBtn).toHaveAttribute('data-apple-pop', '1')
+  })
+
+  it('右上角退出键点击后写一次性弹跳标记，与播放键共用 420ms 回弹节奏', () => {
+    render(
+      <Component
+        {...createProps({
+          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          topControls: (
+            <button type="button" className="lyrics-apple-exit" aria-label="退出全屏歌词">
+              退出
+            </button>
+          ),
+        })}
+      />
+    )
+    const exitBtn = screen.getByRole('button', { name: '退出全屏歌词' })
+    fireEvent.click(exitBtn)
+    expect(exitBtn).toHaveAttribute('data-apple-pop', '1')
+  })
+
+  it('底部四个工具按钮点击后写一次性微弹标记，松手后反馈可见', () => {
+    render(
+      <Component
+        {...createProps({
+          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          actions: (
+            <button type="button" aria-label="隐藏歌词">
+              隐藏
+            </button>
+          ),
+          controls: (
+            <button type="button" aria-label="放大歌词">
+              放大
+            </button>
+          ),
+        })}
+      />
+    )
+    const hideBtn = screen.getByRole('button', { name: '隐藏歌词' })
+    const fontBtn = screen.getByRole('button', { name: '放大歌词' })
+    fireEvent.click(hideBtn)
+    fireEvent.click(fontBtn)
+    expect(hideBtn).toHaveAttribute('data-apple-pop', '1')
+    expect(fontBtn).toHaveAttribute('data-apple-pop', '1')
   })
 
   it('上一首 / 下一首点击只给被点击按钮写对应方向滚动标记并调用回调', () => {
@@ -195,8 +244,111 @@ describe.each([
       expect(likeButton.style.color).not.toBe('#7fb4ff')
       const heart = likeButton.querySelector('svg')
       expect(heart).toHaveAttribute('width', '22')
-      expect(heart).toHaveAttribute('stroke-width', '2.45')
+      expect(heart).toHaveAttribute('stroke-width', '2.4')
       unmount()
+    }
+  })
+})
+
+describe('样式 6 逐字放大原型', () => {
+  it('当前句按字词拆成 span，底层与扫光层节点数量一致，非当前句保持整段文本', () => {
+    render(
+      <AppleCssLyrics
+        {...createProps({
+          styleNumber: 6,
+          lyricLines: [
+            { time: 0, text: '一二三四' },
+            { time: 4000, text: '下一句' },
+          ],
+          lineIndex: 0,
+        })}
+      />
+    )
+
+    const baseTokens = document.querySelectorAll(
+      '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-token'
+    )
+    const sweepTokens = document.querySelectorAll(
+      '.lyrics-apple-line.is-active .lyrics-apple-line-text-sweep .lyrics-apple-token'
+    )
+    expect(baseTokens).toHaveLength(4)
+    expect(sweepTokens).toHaveLength(4)
+    expect(
+      Array.from(baseTokens)
+        .map((el) => el.textContent)
+        .join('')
+    ).toBe('一二三四')
+    expect(baseTokens[3]).not.toHaveAttribute('data-apple-token-emphasis')
+    const inactiveBase = document.querySelectorAll(
+      '.lyrics-apple-line:not(.is-active) .lyrics-apple-line-text-base .lyrics-apple-token'
+    )
+    expect(inactiveBase).toHaveLength(0)
+  })
+
+  it('6-1 与 6-2 两个变体共用逐字 DOM，根节点标记区分当前档位', () => {
+    const { unmount } = render(
+      <AppleCssLyrics
+        {...createProps({
+          styleNumber: 6,
+          lyricLines: [{ time: 0, text: '一二三四' }],
+          lineIndex: 0,
+        })}
+      />
+    )
+    expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+    expect(document.querySelector('[data-apple-css-variant="6-1"]')).toBeInTheDocument()
+    unmount()
+
+    render(
+      <AppleCssLyrics
+        {...createProps({
+          styleNumber: 6,
+          appleCssVariant: '6-2',
+          lyricLines: [{ time: 0, text: '一二三四' }],
+          lineIndex: 0,
+        })}
+      />
+    )
+    expect(document.querySelector('[data-lyrics-style="apple-css-2"]')).toBeInTheDocument()
+    expect(document.querySelector('[data-apple-css-variant="6-2"]')).toBeInTheDocument()
+    expect(
+      document.querySelectorAll('.lyrics-apple-line.is-active [data-apple-token]')
+    ).toHaveLength(8)
+    expect(document.querySelectorAll('.lyrics-apple-line-text-sweep')).toHaveLength(1)
+  })
+
+  it('暂停时切换 6-1 / 6-2 以及同一句内 seek 都会立即重算当前句逐字状态', () => {
+    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
+    try {
+      const baseProps = createProps({
+        styleNumber: 6,
+        lyricLines: [
+          { time: 0, text: '一二三四' },
+          { time: 4000, text: '下一句' },
+        ],
+        lineIndex: 0,
+      })
+      const { rerender } = render(<AppleCssLyrics {...baseProps} />)
+      const baseToken = document.querySelector(
+        '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-glyph'
+      ) as HTMLElement
+      const sweepToken = document.querySelector(
+        '.lyrics-apple-line.is-active .lyrics-apple-line-text-sweep .lyrics-apple-glyph'
+      ) as HTMLElement
+      const transform61 = baseToken.style.transform
+      expect(transform61).not.toBe('')
+
+      rerender(<AppleCssLyrics {...baseProps} appleCssVariant="6-2" />)
+      const transform62 = baseToken.style.transform
+      expect(transform62).not.toBe(transform61)
+      expect(sweepToken.style.transform).toBe(transform62)
+
+      act(() => {
+        usePlayerStore.setState({ currentTime: 2.8, isPlaying: false })
+      })
+      expect(baseToken.style.transform).not.toBe(transform62)
+    } finally {
+      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
     }
   })
 })

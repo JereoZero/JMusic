@@ -22,7 +22,9 @@ function getImmersiveStyleLogLabel(style: ImmersiveLyricsStyle): string {
     case 'wild':
       return '狂野平面版'
     case 'apple-css':
-      return 'Apple 歌词 · CSS Mask 版'
+      return 'Apple 歌词 · CSS Mask 版 · 6-1 克制逐字'
+    case 'apple-css-2':
+      return 'Apple 歌词 · CSS Mask 版 · 6-2 强化逐字'
     case 'apple-token':
       return 'Apple 歌词 · 逐词 Token 版'
     default:

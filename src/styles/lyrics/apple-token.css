@@ -4,7 +4,7 @@
   display: block;
 }
 
-.lyrics-apple-token {
+.lyrics-apple-token-line .lyrics-apple-token {
   color: rgba(255, 255, 255, 0.38);
   color: rgb(255 255 255 / calc(0.38 + var(--apple-token-progress, 0) * 0.62));
   text-shadow:

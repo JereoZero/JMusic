@@ -8,6 +8,8 @@ export type LyricsAppleStyleNumber = 6 | 7 | 8 | 9 | 10
 
 export interface LyricsAppleImmersiveProps {
   styleNumber: LyricsAppleStyleNumber
+  /** 样式 6 的两个临时对比档：6-1 克制、6-2 强化逐字；省略时按 6-1 */
+  appleCssVariant?: '6-1' | '6-2'
   palette: FlatLyricsPalette
   accent: string
   styleVars: CSSProperties
