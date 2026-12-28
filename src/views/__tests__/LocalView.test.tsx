@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { Activity } from 'react'
 import { render, screen, fireEvent } from '../../test/utils'
 import LocalView from '../LocalView'
 import { useLibraryStore } from '../../stores/libraryStore'
@@ -90,6 +91,26 @@ describe('LocalView 播放全部', () => {
     expect((startSong as Song).path).toBe(S2.path)
     randomSpy.mockRestore()
     playSongSpy.mockRestore()
+  })
+
+  it('Activity 隐藏再恢复时保留本地排序选择，不重置回默认播放次数排序', () => {
+    function LocalHost({ visible }: { visible: boolean }) {
+      return (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <LocalView />
+        </Activity>
+      )
+    }
+
+    const { rerender } = render(<LocalHost visible />)
+    const titleButton = screen.getByRole('button', { name: /标题/ })
+    fireEvent.click(titleButton)
+    expect(titleButton).toHaveTextContent('↑')
+
+    rerender(<LocalHost visible={false} />)
+    rerender(<LocalHost visible />)
+
+    expect(screen.getByRole('button', { name: /标题/ })).toHaveTextContent('↑')
   })
 
   it('播放全部位于顶栏右侧工具组，不再放在标题左侧', () => {
