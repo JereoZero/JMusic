@@ -7,7 +7,6 @@ import {
   APPLE_SWEEP_FEATHER_MAX_RATIO,
   APPLE_TOKEN_MOTION_PROFILE,
   appleSweepMaskPercent,
-  appleTokenHorizontalScale,
   appleTokenTransform,
   clampAppleBrowseTarget,
   computeAppleLineProgress,
@@ -360,20 +359,17 @@ describe('Apple 歌词 CSS 扫光动效参数', () => {
       expect(after.scaleY!).toBeGreaterThan(before.scaleY!)
     }
     // 同一时刻至少 3 个相邻字位于 (5%, 95%) 的活跃变形区间，而不是只有一个字在动
-    const active = states
-      .slice(0, 5)
-      .filter((state) => {
-        const r = state.liftEm / profile.normalLiftEm
-        return r > 0.05 && r < 0.95
-      })
+    const active = states.slice(0, 5).filter((state) => {
+      const r = state.liftEm / profile.normalLiftEm
+      return r > 0.05 && r < 0.95
+    })
     expect(active.length).toBeGreaterThanOrEqual(3)
     // 波坡每跨一个相邻字的高度差保持接近均匀（约 20–25% 单字总升幅），没有孤立单字跳起后拖一小截
     expect(ratio(2) - ratio(3)).toBeGreaterThan(0.15)
     expect(ratio(3) - ratio(4)).toBeGreaterThan(0.15)
     expect(ratio(1) - ratio(2)).toBeGreaterThan(0.05)
     // 每个字的字顶（位移 + 纵向拉长）在字序上形成连续递减波坡
-    const topEm = (index: number) =>
-      states[index].liftEm + 1.18 * ((states[index].scaleY ?? 1) - 1)
+    const topEm = (index: number) => states[index].liftEm + 1.18 * ((states[index].scaleY ?? 1) - 1)
     expect(topEm(1)).toBeGreaterThan(topEm(2))
     expect(topEm(2)).toBeGreaterThan(topEm(3))
     expect(topEm(3)).toBeGreaterThan(topEm(4))
@@ -403,7 +399,11 @@ describe('Apple 歌词 CSS 扫光动效参数', () => {
     }
 
     const target = glyphs[4]
-    const before = computeAppleTokenMotion(glyphs, target.startMs - 1, APPLE_TOKEN_MOTION_PROFILE)[4]
+    const before = computeAppleTokenMotion(
+      glyphs,
+      target.startMs - 1,
+      APPLE_TOKEN_MOTION_PROFILE
+    )[4]
     const after = computeAppleTokenMotion(glyphs, target.startMs + 1, APPLE_TOKEN_MOTION_PROFILE)[4]
     expect(before.liftEm).toBe(0)
     expect(after.liftEm).toBeGreaterThan(0)
@@ -422,7 +422,11 @@ describe('Apple 歌词 CSS 扫光动效参数', () => {
     expect(mid[3].liftEm).toBeGreaterThan(mid[4].liftEm)
     // 前一个字仍在上升（速度为正），不是已经停稳后下一个字才启动
     const prevA = computeAppleTokenMotion(glyphs, target.startMs, APPLE_TOKEN_MOTION_PROFILE)[3]
-    const prevB = computeAppleTokenMotion(glyphs, target.startMs + 20, APPLE_TOKEN_MOTION_PROFILE)[3]
+    const prevB = computeAppleTokenMotion(
+      glyphs,
+      target.startMs + 20,
+      APPLE_TOKEN_MOTION_PROFILE
+    )[3]
     expect(prevB.liftEm).toBeGreaterThan(prevA.liftEm)
   })
 

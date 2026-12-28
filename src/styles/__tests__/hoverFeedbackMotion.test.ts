@@ -141,9 +141,11 @@ describe('通用按钮悬停背景缩放反馈', () => {
     expect(view).toContain(
       'justify-center dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
     )
+    expect(view).toContain('lyrics-immersive-exit')
     expect(view).toContain(
-      'lyrics-immersive-exit dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96]'
+      'lyrics-apple-exit dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]'
     )
+    expect(view).toContain('dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96]')
 
     const menu = await readFile('src/components/player/LyricsFontMenu.tsx')
     expect(

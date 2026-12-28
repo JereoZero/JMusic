@@ -49,10 +49,17 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(css).toContain('@keyframes lyrics-apple-aux-pop')
     expect(css).toContain('.lyrics-apple-utility button[data-apple-pop]')
     expect(css).toContain('@keyframes lyrics-apple-utility-pop')
-    // 右上角退出键与播放键共用 420ms Bounce，只弹内部图标不缩放外圈
+    // 右上角退出键与心形键共用 260ms aux-pop（外圈随点击回弹），内部图标再叠加播放键 420ms Bounce
+    expect(css).toContain('.lyrics-apple-root .lyrics-apple-exit[data-apple-pop] {')
     expect(css).toContain('.lyrics-apple-root .lyrics-apple-exit[data-apple-pop] svg')
+    expect(css).toContain(
+      'animation: lyrics-apple-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;'
+    )
     expect(css).toContain('animation: lyrics-apple-play-bounce-a 420ms')
+    const view = await readProjectFile('src/views/LyricsView.tsx')
+    expect(view).toContain('lyrics-apple-exit dock-hover-scale')
     const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toContain('.lyrics-apple-root .lyrics-apple-exit[data-apple-pop],')
     expect(reduced).toContain('.lyrics-apple-root .lyrics-apple-exit[data-apple-pop] svg')
     expect(reduced).toContain('.lyrics-apple-transport-aux[data-apple-pop]')
     expect(reduced).toContain('.lyrics-apple-utility button[data-apple-pop]')
@@ -109,6 +116,12 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(css).toContain('var(--apple-mask-row0, 1)')
     expect(css).toContain('var(--apple-mask-row1, 0)')
     expect(css).toContain('mask-composite: add;')
+    // 遮罩层不能带 text-shadow（会被行矩形 mask 硬裁成直边背景板），且顶部留出抬升余量避免字顶被裁
+    expect(css).toContain('--apple-sweep-headroom: 0.4em;')
+    expect(css).not.toContain('0 0 14px rgba(255, 255, 255, 0.12)')
+    expect(css).toMatch(
+      /\.lyrics-apple-line-text-sweep \{[\s\S]*?padding-top: var\(--apple-sweep-headroom\);[\s\S]*?text-shadow: none;/
+    )
   })
 
   it('功能文案同步：样式 6 双版可用，样式 7 仍为 Pro 专属', async () => {

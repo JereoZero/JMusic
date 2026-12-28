@@ -25,7 +25,9 @@ describe('LyricsFullscreenIcon', () => {
     expect(container.querySelector('[data-lyrics-fullscreen-icon="enter"]')).toBeInTheDocument()
     // 两枚箭头内端沿对角线留出呼吸间距（中心空隙 ≥ 4.4 个 viewBox 单位）
     const xs = coords.map(([x]) => x)
-    expect(Math.min(...xs.filter((x) => x > 12)) - Math.max(...xs.filter((x) => x < 12))).toBeGreaterThan(4.39)
+    expect(
+      Math.min(...xs.filter((x) => x > 12)) - Math.max(...xs.filter((x) => x < 12))
+    ).toBeGreaterThan(4.39)
   })
 
   it('退出全屏的两枚箭头沿同一条左下—右上对角线向内收拢', () => {
@@ -37,6 +39,8 @@ describe('LyricsFullscreenIcon', () => {
     }
     expect(container.querySelector('[data-lyrics-fullscreen-icon="exit"]')).toBeInTheDocument()
     const xs = coords.map(([x]) => x)
-    expect(Math.min(...xs.filter((x) => x > 12)) - Math.max(...xs.filter((x) => x < 12))).toBeGreaterThan(4.39)
+    expect(
+      Math.min(...xs.filter((x) => x > 12)) - Math.max(...xs.filter((x) => x < 12))
+    ).toBeGreaterThan(4.39)
   })
 })

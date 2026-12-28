@@ -6,7 +6,7 @@ import { getCachedPreblurredCover, preblurCover } from '../../../utils/coverPreb
 import type { BlurBackgroundPreset } from '../../../utils/mainBackground'
 
 /** 背景场景交叉淡化时长；与 apple-css.css 中的 lyrics-apple-backdrop-scene-in 保持一致 */
-export const BACKDROP_FADE_MS = 1000
+const BACKDROP_FADE_MS = 1000
 const BACKDROP_FADE_CLEANUP_MS = BACKDROP_FADE_MS + 80
 
 /**
@@ -14,7 +14,7 @@ const BACKDROP_FADE_CLEANUP_MS = BACKDROP_FADE_MS + 80
  * Chromium/WebView2 会把大面积 blur 分块光栅化，封面色彩平滑时块边缘会露出横/竖拼接缝。
  * 参数与原先 CSS 的 blur(150px) saturate(1.75) brightness(0.92) 对齐。
  */
-export const APPLE_BACKDROP_PREBLUR_PRESET: BlurBackgroundPreset = {
+const APPLE_BACKDROP_PREBLUR_PRESET: BlurBackgroundPreset = {
   scale: 1.28,
   blur: 150,
   saturation: 1.75,
@@ -124,10 +124,7 @@ export default function AppleBackdrop({ coverSrc, coverWash, panelColor }: Apple
         return (
           <div
             key={scene.id}
-            className={cn(
-              'lyrics-apple-backdrop-scene',
-              scene.entering && 'is-entering'
-            )}
+            className={cn('lyrics-apple-backdrop-scene', scene.entering && 'is-entering')}
           >
             <BackdropCoverImage coverSrc={scene.coverSrc} />
             <div

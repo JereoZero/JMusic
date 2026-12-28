@@ -72,7 +72,8 @@ function measureActiveVisualRowWeights(lineEl: HTMLElement): number[] {
     width: glyph.offsetWidth,
   }))
   const computedLineHeight = Number.parseFloat(window.getComputedStyle(base).lineHeight)
-  const lineHeight = Number.isFinite(computedLineHeight) && computedLineHeight > 0 ? computedLineHeight : 32
+  const lineHeight =
+    Number.isFinite(computedLineHeight) && computedLineHeight > 0 ? computedLineHeight : 32
   const rowWidths = groupAppleVisualRowWidths(boxes, Math.max(4, lineHeight * 0.45))
   return rowWidths.length > 0 && rowWidths.length <= MAX_MASK_ROWS ? rowWidths : [1]
 }
@@ -285,7 +286,10 @@ export default function AppleCssLyrics({
   }>({ index: -1, base: [], sweep: [] })
   const tokenMotionProfileRef = useRef(tokenMotionProfile)
   tokenMotionProfileRef.current = tokenMotionProfile
-  const activeRowWeightsRef = useRef<{ index: number; weights: number[] }>({ index: -1, weights: [1] })
+  const activeRowWeightsRef = useRef<{ index: number; weights: number[] }>({
+    index: -1,
+    weights: [1],
+  })
   const activeGlyphMotionRef = useRef<{ index: number; glyphs: AppleSweepGlyph[] }>({
     index: -1,
     glyphs: [],
@@ -324,7 +328,9 @@ export default function AppleCssLyrics({
     if (row) {
       const layout = activeRowWeightsRef.current
       const weights =
-        layout.index === index && layout.weights.length > 0 && layout.weights.length <= MAX_MASK_ROWS
+        layout.index === index &&
+        layout.weights.length > 0 &&
+        layout.weights.length <= MAX_MASK_ROWS
           ? layout.weights
           : [1]
       const rowSweeps = computeAppleRowSweeps(weights, progress)
@@ -334,10 +340,7 @@ export default function AppleCssLyrics({
       for (let i = 0; i < MAX_MASK_ROWS; i += 1) {
         const active = i < weights.length
         row.style.setProperty(`--apple-mask-row${i}`, active ? '1' : '0')
-        row.style.setProperty(
-          `--apple-mask-h${i}`,
-          active ? `${rowHeight.toFixed(2)}px` : '0px'
-        )
+        row.style.setProperty(`--apple-mask-h${i}`, active ? `${rowHeight.toFixed(2)}px` : '0px')
         row.style.setProperty(
           `--apple-mask-y${i}`,
           active ? `${(rowHeight * i).toFixed(2)}px` : '0px'
@@ -373,6 +376,7 @@ export default function AppleCssLyrics({
     if (reducedMotionRef.current) {
       for (const el of tokenEls.base) {
         if (el.style.transform) el.style.transform = ''
+        if (el.style.textShadow) el.style.textShadow = ''
         delete el.dataset.appleTokenMotion
       }
       for (const el of tokenEls.sweep) {
@@ -401,16 +405,19 @@ export default function AppleCssLyrics({
       const sweepChanged = sweep && (force || sweep.dataset.appleTokenMotion !== motionKey)
       if (!baseChanged && !sweepChanged) continue
       const transform = appleTokenTransform(state, glyphs[i]?.text ?? '')
+      // 白色光晕挂在未遮罩的 base 字形上；sweep 层有行矩形 mask，text-shadow 会被硬裁成直边背景板
+      const glowShadow =
+        state.glow > 0.005
+          ? `0 2px 20px rgba(0, 0, 0, 0.36), 0 0 0.34em rgba(255, 255, 255, ${state.glow.toFixed(3)})`
+          : ''
       if (baseChanged) {
         base.style.transform = transform
+        base.style.textShadow = glowShadow
         base.dataset.appleTokenMotion = motionKey
       }
       if (sweepChanged) {
         sweep.style.transform = transform
-        sweep.style.textShadow =
-          state.glow > 0.005
-            ? `0 2px 20px rgba(0, 0, 0, 0.36), 0 0 0.34em rgba(255, 255, 255, ${state.glow.toFixed(3)})`
-            : ''
+        sweep.style.textShadow = ''
         sweep.dataset.appleTokenMotion = motionKey
       }
     }
@@ -653,15 +660,16 @@ export default function AppleCssLyrics({
       : { index: -1, weights: [1] }
     const activeLineForMeasure =
       activeIndex >= 0 && activeIndex < lyricLines.length ? lyricLines[activeIndex] : undefined
-    activeGlyphMotionRef.current = activeRow && activeLineForMeasure
-      ? {
-          index: activeIndex,
-          glyphs: buildMeasuredAppleGlyphs(
-            activeRow,
-            getAppleLineGlyphs(activeLineForMeasure, lyricLines[activeIndex + 1])
-          ),
-        }
-      : { index: -1, glyphs: [] }
+    activeGlyphMotionRef.current =
+      activeRow && activeLineForMeasure
+        ? {
+            index: activeIndex,
+            glyphs: buildMeasuredAppleGlyphs(
+              activeRow,
+              getAppleLineGlyphs(activeLineForMeasure, lyricLines[activeIndex + 1])
+            ),
+          }
+        : { index: -1, glyphs: [] }
 
     syncActiveSweep(performance.now(), true)
   }, [

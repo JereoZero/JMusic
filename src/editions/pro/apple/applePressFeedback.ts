@@ -23,9 +23,7 @@ export function pulseAppleControl(button: HTMLButtonElement, durationMs = 300): 
 }
 
 /** 处理 root 上的 click 捕获：模式键 / 心形键给稍明显的反馈，底部四个小按钮给更轻的反馈 */
-export function handleAppleControlClickCapture(
-  event: { target: EventTarget | null }
-): void {
+export function handleAppleControlClickCapture(event: { target: EventTarget | null }): void {
   const target = event.target
   if (!(target instanceof Element)) return
   const button = target.closest<HTMLButtonElement>('button')

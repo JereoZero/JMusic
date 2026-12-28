@@ -363,7 +363,12 @@ function buildAppleSweepSchedule(
     beads[beads.length - 1].endProgress = 1
     markAppleEmphasisBeads(beads, Boolean(words && words.length > 0))
   }
-  return { nextLine, durationMs, beads, glyphs: expandAppleBeadsToGlyphs(beads, line.time, durationMs) }
+  return {
+    nextLine,
+    durationMs,
+    beads,
+    glyphs: expandAppleBeadsToGlyphs(beads, line.time, durationMs),
+  }
 }
 
 /**
@@ -573,10 +578,7 @@ export function computeAppleTokenMotion(
     const scaleXTarget = emphasis ? profile.emphasisScale : profile.normalScale
     const scaleYTarget = emphasis ? profile.emphasisScaleY : profile.normalScaleY
     const glowAlpha = emphasis ? profile.emphasisGlowAlpha : profile.normalGlowAlpha
-    const glow =
-      glowAlpha > 0
-        ? glowAlpha * appleWaveGlowEnvelope(phaseEm, profile.glowPeakEm)
-        : 0
+    const glow = glowAlpha > 0 ? glowAlpha * appleWaveGlowEnvelope(phaseEm, profile.glowPeakEm) : 0
     return {
       liftEm: liftTarget * waveRatio,
       scale: 1 + scaleXTarget * waveRatio,
@@ -734,10 +736,7 @@ export interface AppleVisualTokenBox {
  * 把一行内折行后的 token 盒子按视觉行分组，返回每视觉行的横向宽度。
  * 只依赖同排 token 的 top/left/width（offset* 布局值，不受逐字 transform 影响）。
  */
-export function groupAppleVisualRowWidths(
-  boxes: AppleVisualTokenBox[],
-  tolerancePx = 8
-): number[] {
+export function groupAppleVisualRowWidths(boxes: AppleVisualTokenBox[], tolerancePx = 8): number[] {
   if (boxes.length === 0) return [1]
   const rows: Array<{ top: number; left: number; right: number }> = []
   for (const box of boxes) {
