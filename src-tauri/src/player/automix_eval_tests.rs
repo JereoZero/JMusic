@@ -122,7 +122,7 @@ fn eval_automix_loudness() {
                 let tail_ms = tail_start.elapsed().as_millis();
                 match (head, tail) {
                     (Ok(head), Ok(tail)) => format!(
-                        "LOUD\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{}\t{}\t{:.3}\t{:.3}",
+                        "LOUD\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{}\t{}\t{:.3}\t{:.3}\t{:.3}",
                         name,
                         head.rms,
                         head.peak,
@@ -131,10 +131,11 @@ fn eval_automix_loudness() {
                         head_ms,
                         tail_ms,
                         head.first_audible,
-                        tail.first_audible
+                        tail.first_audible,
+                        tail.trailing_silence
                     ),
                     (head, tail) => format!(
-                        "LOUD\t{}\tERROR\thead={:?}\ttail={:?}\t\t\t{}\t{}\t\t",
+                        "LOUD\t{}\tERROR\thead={:?}\ttail={:?}\t\t\t{}\t{}\t\t\t",
                         name,
                         head.err(),
                         tail.err(),
@@ -254,6 +255,8 @@ fn eval_automix_transition_simulation() {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
+                let tail = analyze_tail_loudness(a_path).expect("tail profile");
+                let head = analyze_head_loudness(b_path).expect("head profile");
                 let run = || -> Result<(Vec<(f32, f32)>, Vec<(f32, f32)>, u32, u32, f64), String> {
                     let dec_a = AudioDecoder::open(a_path).map_err(|e| e.to_string())?;
                     let sr_a = dec_a.sample_rate();
@@ -266,17 +269,25 @@ fn eval_automix_transition_simulation() {
                     }
                     drop(dec_a);
                     drop(dec_b);
+                    // 与新调度一致：A 的过渡终点对齐到可听曲尾（扣除尾静音），
+                    // B 从首个可听点进入（跳过前导静音），重叠不超过 B 的剩余时长。
+                    let trailing_frames =
+                        (tail.trailing_silence * sr_a as f64).round() as usize;
+                    let audible_a = total_a.saturating_sub(trailing_frames);
+                    let lead_frames = (head.first_audible * sr_b as f64).round() as usize;
+                    let start_b = lead_frames.min(total_b.saturating_sub(1));
+                    let available_b = total_b.saturating_sub(start_b);
                     let overlap_secs = 8.0f64
-                        .min(total_a as f64 / sr_a as f64)
-                        .min(total_b as f64 / sr_b as f64);
+                        .min(audible_a as f64 / sr_a as f64)
+                        .min(available_b as f64 / sr_b as f64);
                     if overlap_secs < 2.0 {
                         return Err("too short".into());
                     }
                     let frames_a = (overlap_secs * sr_a as f64).floor() as usize;
                     let frames_b = (overlap_secs * sr_b as f64).ceil() as usize;
-                    let start_a = total_a.saturating_sub(frames_a);
+                    let start_a = audible_a.saturating_sub(frames_a);
                     let a = decode_segment(a_path, start_a, frames_a)?;
-                    let b = decode_segment(b_path, 0, frames_b)?;
+                    let b = decode_segment(b_path, start_b, frames_b)?;
                     Ok((a, b, sr_a, sr_b, overlap_secs))
                 };
                 let Ok((a, b, sr_a, sr_b, overlap_secs)) = run() else {
@@ -292,8 +303,6 @@ fn eval_automix_transition_simulation() {
                         base_failed: true,
                     };
                 };
-                let tail = analyze_tail_loudness(a_path).expect("tail profile");
-                let head = analyze_head_loudness(b_path).expect("head profile");
                 let match_db = loudness_match_db(tail, head, 0.0, 0.0);
                 let mix = Some(TransitionMix {
                     tail_peak: tail.peak,
@@ -373,7 +382,8 @@ fn eval_automix_transition_simulation() {
                 }
                 PairSim {
                     row: format!(
-                        "SIM\t{name_a} -> {name_b}\tbase_peak={base_peak:.3}\tnew_peak={new_peak:.3}\tbase_clips={base_clips}\tnew_clips={new_clips}\timb_before={before:+.2}dB\timb_after={after:+.2}dB\tmax_tick_step={max_tick_step:.3}dB\tmatch={match_db:+.2}dB"
+                        "SIM\t{name_a} -> {name_b}\tbase_peak={base_peak:.3}\tnew_peak={new_peak:.3}\tbase_clips={base_clips}\tnew_clips={new_clips}\timb_before={before:+.2}dB\timb_after={after:+.2}dB\tmax_tick_step={max_tick_step:.3}dB\tmatch={match_db:+.2}dB\ta_tail={:.2}s\tb_lead={:.2}s",
+                        tail.trailing_silence, head.first_audible
                     ),
                     base_peak,
                     new_peak,

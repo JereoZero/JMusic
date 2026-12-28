@@ -1287,6 +1287,33 @@ impl AudioPlayer {
             .cancel_with_handle(handle_guard.as_mut(), base_db)
             .await;
         self.automix.store_mode(mode);
+        #[cfg(feature = "pro-formats")]
+        if mode != AutoMixMode::Off {
+            // 播放途中开启或切换档位时，当前曲的曲尾/曲首预取批次此前可能没有启动，
+            // 这里补发一次预取，避免等到临近曲尾才同步分析而错过尾静音提前量。
+            let current = g.current_playback_path.clone();
+            let next = g
+                .prepared
+                .as_ref()
+                .map(|prepared| prepared.playback_path.clone())
+                .unwrap_or_default();
+            let epoch = self.automix.begin_prefetch_batch();
+            let analysis_paths = automix::analysis_paths_for_mode(mode, current.as_deref(), &next);
+            if !analysis_paths.is_empty() {
+                automix::prefetch_analysis(self.automix.clone(), analysis_paths, epoch);
+            }
+            if mode == AutoMixMode::Beat {
+                if let Some(path) = current.clone().filter(|path| !path.is_empty()) {
+                    automix::prefetch_tail_beat(self.automix.clone(), path, epoch);
+                }
+            }
+            if let Some(path) = current.filter(|path| !path.is_empty()) {
+                automix::prefetch_tail_loudness(self.automix.clone(), path, epoch);
+            }
+            if !next.is_empty() {
+                automix::prefetch_head_loudness(self.automix.clone(), next, epoch);
+            }
+        }
         info!("AutoMix mode set to {}", mode.as_str());
         Ok(())
     }

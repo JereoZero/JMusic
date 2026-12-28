@@ -259,6 +259,16 @@ pub(crate) fn effective_overlap_with_next(
     }
 }
 
+/// 扣除文件末尾静音后的可听剩余时长（秒）；尾静音数据缺失或非法时退回按文件末尾计算。
+pub(crate) fn audible_remaining_secs(remaining_secs: f64, trailing_silence_secs: f64) -> f64 {
+    let trailing = if trailing_silence_secs.is_finite() {
+        trailing_silence_secs.max(0.0)
+    } else {
+        0.0
+    };
+    remaining_secs - trailing
+}
+
 /// 滤波冲切扫频曲线：从 20kHz 指数下降到 320Hz。
 pub(crate) fn filter_sweep_cutoff(progress: f64) -> f64 {
     let x = progress.clamp(0.0, 1.0);
@@ -381,6 +391,11 @@ impl<V: Clone> CachedAnalysis<V> {
 
     async fn contains(&self, key: &str) -> bool {
         self.entries.lock().await.contains(key)
+    }
+
+    /// 只读缓存命中（未命中或仍在分析时返回 None，不触发加载）。
+    async fn peek(&self, key: &str) -> Option<Option<V>> {
+        self.entries.lock().await.get(key)
     }
 
     async fn get_or_load<F, Fut, C>(
@@ -781,6 +796,11 @@ impl AutoMixShared {
             .await
     }
 
+    /// 读取已缓存的当前曲尾响度与尾静音（不等待后台分析）；未命中返回 None。
+    async fn cached_tail_loudness(&self, path: &str) -> Option<LoudnessProfile> {
+        self.tail_loudness_cache.peek(path).await.flatten()
+    }
+
     async fn clear_failed_for_other_source(&self, source_path: &str) {
         let mut rt = self.runtime.lock().await;
         if rt.failed_source_path.as_deref() != Some(source_path) {
@@ -940,7 +960,19 @@ pub async fn maybe_arm_and_spawn(
         return false;
     };
     let remaining = duration - position;
-    if !(-0.2..=SMOOTH_OVERLAP_SECS + ARM_LEAD_MARGIN_SECS).contains(&remaining) {
+    // 曲尾响度预取以当前实际播放路径为键（NCM 等加密格式的解密路径与源路径不同）。
+    let current_playback_path = ctx.gapless.lock().await.current_playback_path.clone();
+    let trailing_silence = match current_playback_path.as_deref() {
+        Some(path) => ctx
+            .automix
+            .cached_tail_loudness(path)
+            .await
+            .map(|profile| profile.trailing_silence)
+            .unwrap_or(0.0),
+        None => 0.0,
+    };
+    let audible_remaining = audible_remaining_secs(remaining, trailing_silence);
+    if !(-0.2..=SMOOTH_OVERLAP_SECS + ARM_LEAD_MARGIN_SECS).contains(&audible_remaining) {
         return false;
     }
     let Some(generation) = ctx.automix.try_arm(&prepared_source_path).await else {
@@ -989,6 +1021,8 @@ struct TransitionPlan {
     start_offset_b: f64,
     /// 曲尾/曲首响度材料；缺失时跳过响度匹配与峰值余量保护。
     loudness: Option<TransitionLoudness>,
+    /// 当前曲文件末尾的静音时长（秒）；过渡终点按可听曲尾提前同样时长。
+    trailing_silence: f64,
 }
 
 impl TransitionPlan {
@@ -999,6 +1033,7 @@ impl TransitionPlan {
             rate_b: 1.0,
             start_offset_b: 0.0,
             loudness: None,
+            trailing_silence: 0.0,
         }
     }
 
@@ -1055,6 +1090,11 @@ async fn run_controller(
         warn!("AutoMix loudness profiles unavailable; skip loudness match and peak guard");
     }
     plan.loudness = loudness;
+    let trailing_silence = tail_loudness
+        .filter(|profile| profile.is_valid())
+        .map(|profile| profile.trailing_silence.max(0.0))
+        .unwrap_or(0.0);
+    plan.trailing_silence = trailing_silence;
     // 柔滑渐变、节拍回退柔滑与滤波无可靠起音回退都从下一首首个可听点进入，避免前导静音
     // 让交叉淡化前半段只有旧曲在淡出、形成空窗；节拍/滤波有各自更精确的入场点后会覆盖。
     let head_entry_offset = head_loudness
@@ -1109,6 +1149,7 @@ async fn run_controller(
                                 rate_b: rate,
                                 start_offset_b: start_offset,
                                 loudness,
+                                trailing_silence,
                             };
                             wait_beat = Some(wait_grid);
                             info!(
@@ -1184,11 +1225,12 @@ async fn run_controller(
         };
         let duration = ctx.state.read().await.duration;
         let remaining = duration.map(|d| d - position).unwrap_or(0.0);
+        let audible_remaining = audible_remaining_secs(remaining, trailing_silence);
 
         if let Some(a) = wait_beat.as_ref() {
-            if beat_target.is_none() && remaining <= plan.overlap_target + 0.01 {
+            if beat_target.is_none() && audible_remaining <= plan.overlap_target + 0.01 {
                 let delay = a.time_to_next_beat(position);
-                if delay > 0.03 && remaining - delay >= MIN_BEAT_OVERLAP_SECS {
+                if delay > 0.03 && audible_remaining - delay >= MIN_BEAT_OVERLAP_SECS {
                     beat_target = Some(position + delay);
                 } else {
                     break;
@@ -1199,7 +1241,7 @@ async fn run_controller(
                     break;
                 }
             }
-        } else if remaining <= plan.overlap_target {
+        } else if audible_remaining <= plan.overlap_target {
             break;
         }
         let sleep_for = match beat_target {
@@ -1216,6 +1258,7 @@ async fn run_controller(
             &source_path,
             filter_entry_offset,
             loudness,
+            trailing_silence,
         )
         .await
         {
@@ -1238,12 +1281,14 @@ async fn run_controller(
 }
 
 /// 滤波冲切：先自动收紧当前曲的低通截止频率，然后打开滤波并在下一首强起音点快速交接。
+#[allow(clippy::too_many_arguments)]
 async fn run_filter_transition(
     ctx: &AutoMixControllerContext,
     generation: u64,
     source_path: &str,
     entry_offset: f64,
     loudness: Option<TransitionLoudness>,
+    trailing_silence: f64,
 ) -> Result<(), String> {
     if ctx.automix.generation() != generation {
         return Err("transition superseded".to_string());
@@ -1262,7 +1307,8 @@ async fn run_filter_transition(
     let remaining = duration
         .map(|d| d - actual_position)
         .unwrap_or(SMOOTH_OVERLAP_SECS);
-    let total_overlap = effective_overlap_secs(remaining, SMOOTH_OVERLAP_SECS);
+    let audible_remaining = audible_remaining_secs(remaining, trailing_silence);
+    let total_overlap = effective_overlap_secs(audible_remaining, SMOOTH_OVERLAP_SECS);
     let (sweep_secs, handoff_secs) = filter_phases(total_overlap);
 
     ctx.automix.begin_filter_sweep();
@@ -1319,6 +1365,7 @@ async fn run_filter_transition(
         rate_b: 1.0,
         start_offset_b: entry_offset,
         loudness,
+        trailing_silence,
     };
     info!(
         "AutoMix filter drop: opening filter and handing off (handoff {:.2}s, offset {:.2}s)",
@@ -1364,6 +1411,7 @@ async fn start_transition(
     let remaining = duration
         .map(|d| d - position)
         .unwrap_or(plan.overlap_target);
+    let audible_remaining = audible_remaining_secs(remaining, plan.trailing_silence);
     let gain_a = g.current_gain_db;
     let PreparedNext {
         source_path: next_source_path,
@@ -1384,7 +1432,7 @@ async fn start_transition(
         plan.start_offset_b
     };
     let overlap = effective_overlap_with_next(
-        remaining,
+        audible_remaining,
         plan.overlap_target,
         next_duration.map(|duration| duration - start_offset),
     );
@@ -1745,6 +1793,7 @@ mod tests {
             rms,
             peak,
             first_audible: 0.0,
+            trailing_silence: 0.0,
         }
     }
 
@@ -2108,6 +2157,73 @@ mod tests {
         );
         assert!(analysis_paths_for_mode(AutoMixMode::Smooth, Some("/a.mp3"), "/b.mp3").is_empty());
         assert!(analysis_paths_for_mode(AutoMixMode::Off, Some("/a.mp3"), "/b.mp3").is_empty());
+    }
+
+    #[test]
+    fn audible_remaining_discounts_only_valid_trailing_silence() {
+        assert_close(
+            audible_remaining_secs(14.0, 6.5),
+            7.5,
+            1e-9,
+            "tail silence discounted",
+        );
+        // 负数/NaN 等异常值不能把过渡窗口提前或破坏。
+        assert_close(audible_remaining_secs(10.0, -3.0), 10.0, 1e-9, "negative");
+        assert_close(audible_remaining_secs(10.0, f64::NAN), 10.0, 1e-9, "nan");
+        assert_close(
+            audible_remaining_secs(10.0, f64::INFINITY),
+            10.0,
+            1e-9,
+            "inf",
+        );
+    }
+
+    #[test]
+    fn tail_silence_aligns_smooth_overlap_to_audible_end() {
+        // 200s 曲目末尾 6s 静音：可听曲尾在 194s。
+        let duration = 200.0;
+        let trailing = 6.0;
+        let overlap_at = |position: f64| {
+            let remaining = duration - position;
+            effective_overlap_with_next(
+                audible_remaining_secs(remaining, trailing),
+                SMOOTH_OVERLAP_SECS,
+                Some(180.0),
+            )
+        };
+        // 旧触发点（文件末尾前 8s，192s）只剩 2s 可听音乐，不能继续按 8s 交叉淡化；
+        let late_overlap = overlap_at(192.0);
+        assert_close(late_overlap, 2.0, 1e-9, "late overlap");
+        // 按可听曲尾提前到 186s 启动，可听音乐内仍能获得完整 8s 交叉淡化。
+        let aligned_overlap = overlap_at(186.0);
+        assert_close(aligned_overlap, 8.0, 1e-9, "aligned overlap");
+        // 过渡应在 186s 附近进入启动窗口，而不是等到文件末尾附近。
+        let armed_at = |position: f64| {
+            let audible_remaining = audible_remaining_secs(duration - position, trailing);
+            (-0.2..=SMOOTH_OVERLAP_SECS + ARM_LEAD_MARGIN_SECS).contains(&audible_remaining)
+        };
+        assert!(!armed_at(185.5));
+        assert!(armed_at(185.8));
+        // 最后 8s 里有 6s 静音时，未触发窗口以外的位置仍不提前误触发。
+        assert!(!armed_at(150.0));
+    }
+
+    #[tokio::test]
+    async fn cached_analysis_peek_reads_without_triggering_load() {
+        let cache: CachedAnalysis<u32> = CachedAnalysis::new(4);
+        let permits = Semaphore::new(2);
+        assert_eq!(cache.peek("missing").await, None);
+        let loaded = cache
+            .get_or_load("hit", &permits, || true, |_| async { Some(5u32) })
+            .await;
+        assert_eq!(loaded, Some(5));
+        assert_eq!(cache.peek("hit").await, Some(Some(5)));
+        // 负缓存命中同样返回 Some(None)，避免调用方把它当成未分析。
+        let miss = cache
+            .get_or_load("bad", &permits, || true, |_| async { None })
+            .await;
+        assert_eq!(miss, None);
+        assert_eq!(cache.peek("bad").await, Some(None));
     }
 
     #[test]

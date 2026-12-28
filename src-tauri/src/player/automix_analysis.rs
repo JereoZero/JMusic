@@ -132,6 +132,8 @@ impl TrackAnalysis {
 
 /// 过渡期响度匹配读取的曲首/曲尾窗口时长（秒）。
 pub const LOUDNESS_WINDOW_SECS: f64 = 8.0;
+/// 曲尾响度分析的回看时长（秒）：需覆盖整段尾静音，再从中截取末尾 8 秒有效音乐作为响度窗口。
+const TAIL_LOUDNESS_LOOKBACK_SECS: f64 = 20.0;
 /// 有效响度帧门限：低于窗口峰值 5%（约 -26 dB）的帧视为静音/淡出尾音，不计入平均响度。
 const LOUDNESS_GATE_RATIO: f32 = 0.05;
 /// 跳过前导静音的相对门限：仅把低于窗口峰值 0.2%（约 -54 dB）且连续 3 帧（30ms）的片段视为静音，
@@ -147,6 +149,9 @@ pub struct LoudnessProfile {
     pub peak: f32,
     /// 窗口内首个可听音频相对窗口起点的位置（秒）；用于柔滑/回退路径跳过前导静音。
     pub first_audible: f64,
+    /// 曲尾窗口末尾距最后一个可听帧的时长（秒）；用于把过渡终点对齐到可听曲尾而非文件末尾。
+    /// 曲首分析固定为 0。
+    pub trailing_silence: f64,
 }
 
 impl LoudnessProfile {
@@ -157,16 +162,22 @@ impl LoudnessProfile {
             && self.peak > 1e-4
             && self.first_audible.is_finite()
             && self.first_audible >= 0.0
+            && self.trailing_silence.is_finite()
+            && self.trailing_silence >= 0.0
     }
 }
 
 /// 分析曲首约 8 秒的响度与峰值，供 AutoMix 过渡期匹配下一首入场响度。
 pub fn analyze_head_loudness(path: &str) -> Result<LoudnessProfile, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
-    analyze_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)
+    let window = decode_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)?;
+    summarize_loudness(&window.hop_rms, &window.hop_peaks, window.envelope_rate)
+        .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
 }
 
-/// 分析曲尾约 8 秒的响度与峰值，供 AutoMix 过渡期匹配当前曲淡出段响度。
+/// 分析曲尾响度、峰值与尾静音时长：回看曲尾约 20 秒，定位最后一个可听帧，
+/// 再以该点截取末尾 8 秒作为响度匹配窗口。这样文件末尾的静音既不会被算进响度窗口，
+/// 也能让过渡终点对齐到可听曲尾，而不是文件末尾。
 pub fn analyze_tail_loudness(path: &str) -> Result<LoudnessProfile, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
     let sample_rate = decoder.sample_rate();
@@ -177,18 +188,28 @@ pub fn analyze_tail_loudness(path: &str) -> Result<LoudnessProfile, String> {
     if total_frames == 0 {
         return Err("frame count unavailable".to_string());
     }
-    let window_frames = (sample_rate as f64 * LOUDNESS_WINDOW_SECS) as usize;
-    let target = total_frames.saturating_sub(window_frames);
+    let lookback_frames = (sample_rate as f64 * TAIL_LOUDNESS_LOOKBACK_SECS).round() as usize;
+    let target = total_frames.saturating_sub(lookback_frames);
     decoder.seek(target).map_err(|e| e.to_string())?;
-    analyze_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)
+    let window = decode_loudness_window(&mut decoder, TAIL_LOUDNESS_LOOKBACK_SECS)?;
+    summarize_tail_loudness(&window).ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
 }
 
-/// 从当前解码位置读取最多 `max_secs` 秒，按 10ms 帧计算立体声 RMS 与真实峰值，
-/// 再汇总为去静音门限后的有效 RMS 与窗口峰值。
-fn analyze_loudness_window(
+/// 一段音频窗口按 10ms 帧采集的响度序列与解码长度信息。
+struct LoudnessWindow {
+    hop_rms: Vec<f32>,
+    hop_peaks: Vec<f32>,
+    envelope_rate: f64,
+    hop_frames: usize,
+    decoded_frames: u64,
+    sample_rate: f64,
+}
+
+/// 从当前解码位置读取最多 `max_secs` 秒，按 10ms 帧计算立体声 RMS 与真实峰值。
+fn decode_loudness_window(
     decoder: &mut AudioDecoder,
     max_secs: f64,
-) -> Result<LoudnessProfile, String> {
+) -> Result<LoudnessWindow, String> {
     let sample_rate = decoder.sample_rate();
     if sample_rate == 0 {
         return Err("sample rate is zero".to_string());
@@ -253,10 +274,14 @@ fn analyze_loudness_window(
         hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
         hop_peaks.push(hop_peak);
     }
-    let envelope_rate = rate / hop_frames as f64;
-    let profile = summarize_loudness(&hop_rms, &hop_peaks, envelope_rate)
-        .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())?;
-    Ok(profile)
+    Ok(LoudnessWindow {
+        hop_rms,
+        hop_peaks,
+        envelope_rate: rate / hop_frames as f64,
+        hop_frames,
+        decoded_frames: total as u64,
+        sample_rate: rate,
+    })
 }
 
 /// 汇总逐帧 RMS/峰值：按峰值 5% 门限剔除静音与淡出尾音，返回有效帧 RMS、窗口真实峰值
@@ -307,7 +332,46 @@ fn summarize_loudness(
         rms,
         peak,
         first_audible,
+        trailing_silence: 0.0,
     };
+    profile.is_valid().then_some(profile)
+}
+
+/// 曲尾窗口汇总：按整段回看峰值定位最后一个连续可听点，截取它之前的 8 秒作为响度窗口，
+/// 并把该点之后的时长记为 `trailing_silence`。
+fn summarize_tail_loudness(window: &LoudnessWindow) -> Option<LoudnessProfile> {
+    if window.hop_rms.is_empty() || window.hop_rms.len() != window.hop_peaks.len() {
+        return None;
+    }
+    let peak = window
+        .hop_peaks
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0f32, f32::max);
+    if !peak.is_finite() || peak < 1e-4 {
+        return None;
+    }
+    let audible_threshold = (peak * LEADING_SILENCE_RATIO).max(1e-4);
+    let is_audible = |v: f32| v.is_finite() && v >= audible_threshold;
+    let last_idx = window
+        .hop_rms
+        .windows(3)
+        .rposition(|frames| frames.iter().all(|&v| is_audible(v)))
+        .map(|start| start + 2)
+        .or_else(|| window.hop_rms.iter().rposition(|&v| is_audible(v)))?;
+    let window_end = last_idx + 1;
+    let window_hops = ((window.envelope_rate * LOUDNESS_WINDOW_SECS).round() as usize).max(1);
+    let window_start = window_end.saturating_sub(window_hops);
+    let mut profile = summarize_loudness(
+        &window.hop_rms[window_start..window_end],
+        &window.hop_peaks[window_start..window_end],
+        window.envelope_rate,
+    )?;
+    let audible_end_frames =
+        ((window_end as u64).saturating_mul(window.hop_frames as u64)).min(window.decoded_frames);
+    let trailing_frames = window.decoded_frames.saturating_sub(audible_end_frames);
+    profile.trailing_silence = trailing_frames as f64 / window.sample_rate;
     profile.is_valid().then_some(profile)
 }
 
@@ -809,6 +873,49 @@ mod tests {
         assert!(summarize_loudness(&[0.5, 0.5], &[0.7], 100.0).is_none());
         assert!(summarize_loudness(&[0.00001, 0.00001], &[0.00001, 0.00001], 100.0).is_none());
         assert!(summarize_loudness(&[f32::NAN], &[f32::NAN], 100.0).is_none());
+    }
+
+    fn loudness_window(rms: Vec<f32>, peaks: Vec<f32>) -> LoudnessWindow {
+        let hops = rms.len() as u64;
+        LoudnessWindow {
+            hop_rms: rms,
+            hop_peaks: peaks,
+            envelope_rate: 100.0,
+            hop_frames: 480,
+            decoded_frames: hops * 480,
+            sample_rate: 48_000.0,
+        }
+    }
+
+    #[test]
+    fn tail_summary_skips_trailing_silence_and_uses_audible_end() {
+        // 20s 回看窗口：前 17s 音乐（RMS 0.5 / 峰值 0.8），后 3s 尾静音。
+        let mut rms = vec![0.5f32; 1700];
+        rms.extend(std::iter::repeat(0.0002f32).take(300));
+        let mut peaks = vec![0.8f32; 1700];
+        peaks.extend(std::iter::repeat(0.0004f32).take(300));
+        let profile = summarize_tail_loudness(&loudness_window(rms, peaks)).expect("尾响度");
+        assert!((profile.trailing_silence - 3.0).abs() < 1e-6, "{profile:?}");
+        assert!((profile.rms - 0.5).abs() < 1e-6, "{profile:?}");
+        assert!((profile.peak - 0.8).abs() < 1e-6, "{profile:?}");
+
+        // 安静但高于静音门限的尾奏（约 -38 dB 相对峰值）不能被当成静音裁掉。
+        let mut rms = vec![0.5f32; 1400];
+        rms.extend(std::iter::repeat(0.01f32).take(400));
+        rms.extend(std::iter::repeat(0.0001f32).take(200));
+        let mut peaks = vec![0.8f32; 1400];
+        peaks.extend(std::iter::repeat(0.02f32).take(400));
+        peaks.extend(std::iter::repeat(0.0002f32).take(200));
+        let profile = summarize_tail_loudness(&loudness_window(rms, peaks)).expect("尾响度");
+        assert!((profile.trailing_silence - 2.0).abs() < 1e-6, "{profile:?}");
+        assert!(profile.rms > 0.1, "尾响度窗口应覆盖完整可听段：{profile:?}");
+    }
+
+    #[test]
+    fn tail_summary_rejects_all_silent_window() {
+        let rms = vec![0.00001f32; 200];
+        let peaks = vec![0.00001f32; 200];
+        assert!(summarize_tail_loudness(&loudness_window(rms, peaks)).is_none());
     }
 
     #[test]
