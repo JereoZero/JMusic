@@ -86,7 +86,7 @@ describe.each([
     expect(onToggleLike).toHaveBeenCalledTimes(1)
   })
 
-  it('上一首 / 下一首点击触发对应方向滚动动画标记并调用回调', () => {
+  it('上一首 / 下一首点击只给被点击按钮写对应方向滚动标记并调用回调', () => {
     const onPrev = vi.fn()
     const onNext = vi.fn()
     render(
@@ -99,16 +99,22 @@ describe.each([
       />
     )
     const root = document.querySelector('.lyrics-apple-root') as HTMLElement
+    const prevBtn = screen.getByRole('button', { name: '上一首' })
+    const nextBtn = screen.getByRole('button', { name: '下一首' })
 
-    fireEvent.click(screen.getByRole('button', { name: '上一首' }))
+    fireEvent.click(prevBtn)
     expect(onPrev).toHaveBeenCalledTimes(1)
-    expect(root).toHaveAttribute('data-skip-direction', 'prev')
-    expect(root).toHaveAttribute('data-skip-flash', 'a')
+    expect(prevBtn).toHaveAttribute('data-skip-direction', 'prev')
+    expect(prevBtn).toHaveAttribute('data-skip-flash', 'a')
+    expect(nextBtn).not.toHaveAttribute('data-skip-flash')
+    expect(root).not.toHaveAttribute('data-skip-flash')
 
-    fireEvent.click(screen.getByRole('button', { name: '下一首' }))
+    fireEvent.click(nextBtn)
     expect(onNext).toHaveBeenCalledTimes(1)
-    expect(root).toHaveAttribute('data-skip-direction', 'next')
-    expect(root).toHaveAttribute('data-skip-flash', 'b')
+    expect(nextBtn).toHaveAttribute('data-skip-direction', 'next')
+    expect(nextBtn).toHaveAttribute('data-skip-flash', 'b')
+    expect(prevBtn).not.toHaveAttribute('data-skip-flash')
+    expect(root).not.toHaveAttribute('data-skip-direction')
   })
 
   it('点击播放键与封面都会触发回调并交替驱动弹动标记，播放图标使用形变字形而非旧 SVG', () => {

@@ -538,8 +538,6 @@ export default function AppleTokenLyrics({
       data-lyrics-playing={isPlaying ? 'true' : 'false'}
       data-play-flash={playFlash ?? undefined}
       data-play-action={playAction ?? undefined}
-      data-skip-flash={skipFlash?.id}
-      data-skip-direction={skipFlash?.direction}
       data-drag-region
       data-context-hint
       onContextMenu={handleContextMenu}
@@ -665,6 +663,8 @@ export default function AppleTokenLyrics({
                   type="button"
                   data-no-drag
                   aria-label="上一首"
+                  data-skip-flash={skipFlash?.direction === 'prev' ? skipFlash.id : undefined}
+                  data-skip-direction={skipFlash?.direction === 'prev' ? 'prev' : undefined}
                   onClick={() => {
                     triggerSkipRoll('prev')
                     onPrev()
@@ -698,6 +698,8 @@ export default function AppleTokenLyrics({
                   type="button"
                   data-no-drag
                   aria-label="下一首"
+                  data-skip-flash={skipFlash?.direction === 'next' ? skipFlash.id : undefined}
+                  data-skip-direction={skipFlash?.direction === 'next' ? 'next' : undefined}
                   onClick={() => {
                     triggerSkipRoll('next')
                     onNext()

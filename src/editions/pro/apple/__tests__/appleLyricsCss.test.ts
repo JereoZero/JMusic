@@ -83,5 +83,8 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(css).toContain('@keyframes lyrics-apple-skip-prev-in-a')
     expect(css).toContain("data-skip-direction='next'")
     expect(css).toContain("data-skip-direction='prev'")
+    expect(css).toContain(".lyrics-apple-skip[data-skip-flash='a'][data-skip-direction='next']")
+    expect(css).toContain(".lyrics-apple-skip[data-skip-flash='a'][data-skip-direction='prev']")
+    expect(css).not.toContain('.lyrics-apple-root[data-skip-flash=')
   })
 })
