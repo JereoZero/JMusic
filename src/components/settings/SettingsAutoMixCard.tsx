@@ -33,6 +33,7 @@ const MODE_VARIANTS: Record<AutoMixFamily, Array<{ value: EnabledMode; label: st
     { value: 'smooth', label: '1-1 标准' },
     { value: 'smooth_short', label: '1-2 短叠' },
     { value: 'smooth_natural', label: '1-3 自然' },
+    { value: 'smooth_long', label: '1-4 长融' },
   ],
   beat: [
     { value: 'beat', label: '2-1 贴拍' },
@@ -41,6 +42,7 @@ const MODE_VARIANTS: Record<AutoMixFamily, Array<{ value: EnabledMode; label: st
   filter: [
     { value: 'filter', label: '3-1 标准' },
     { value: 'filter_fast', label: '3-2 快切' },
+    { value: 'filter_light', label: '3-3 轻量长扫' },
   ],
   cut: [{ value: 'cut_beat', label: '4-1 直切' }],
 }
@@ -80,6 +82,15 @@ const MODE_META: Record<
     fits: '更适合：古典、钢琴/吉他、现场、慢歌',
     tags: ['约 1.5 秒微叠', '保留尾音', '保持原速'],
   },
+  smooth_long: {
+    family: 'smooth',
+    label: '1-4 长融',
+    icon: Blend,
+    summary:
+      '约 12 秒等功率长交叉：更早开始淡出当前歌曲，让两首歌在更长的区间内平缓叠合，不改变速度与音高。',
+    fits: '更适合：抒情慢歌、氛围、古典、长时间混音',
+    tags: ['约 12 秒重叠', '等功率曲线', '保持原速'],
+  },
   beat: {
     family: 'beat',
     label: '2-1 贴拍',
@@ -115,6 +126,15 @@ const MODE_META: Record<
       '约 2.4 秒快速低通扫频并交接：在下一首强起拍处切入，减轻切换存在感，同时保留清晰的段落边界。',
     fits: '更适合：流行、说唱、摇滚、快歌',
     tags: ['约 2.4 秒交接', '快速低通扫频', '强起拍切入'],
+  },
+  filter_light: {
+    family: 'filter',
+    label: '3-3 轻量长扫',
+    icon: SlidersHorizontal,
+    summary:
+      '约 12 秒轻量低通长扫：以更浅的截止频率与更低的共振缓慢收紧旧歌，再在下一首强起拍处用更长交接切入。',
+    fits: '更适合：抒情慢歌、氛围、流行、摇滚',
+    tags: ['约 12 秒长扫', '轻量共振', '强起拍切入'],
   },
   cut_beat: {
     family: 'cut',

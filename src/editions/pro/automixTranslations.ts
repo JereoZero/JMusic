@@ -18,10 +18,12 @@ export const AUTOMIX_EN_TEXT: Record<string, string> = {
   '1-1 标准': '1-1 Standard',
   '1-2 短叠': '1-2 Short blend',
   '1-3 自然': '1-3 Natural',
+  '1-4 长融': '1-4 Long blend',
   '2-1 贴拍': '2-1 Beat match',
   '2-2 快接': '2-2 Quick beat',
   '3-1 标准': '3-1 Standard',
   '3-2 快切': '3-2 Quick cut',
+  '3-3 轻量长扫': '3-3 Light long sweep',
   '4-1 直切': '4-1 Beat cut',
   '约 8 秒等功率长交叉：当前歌曲逐渐淡出，下一首从可听起点缓缓叠入，不改变速度与音高。':
     'An 8-second equal-power blend: the current song fades out while the next fades in from its first audible point, without changing tempo or pitch.',
@@ -39,6 +41,10 @@ export const AUTOMIX_EN_TEXT: Record<string, string> = {
   '更适合：古典、钢琴/吉他、现场、慢歌': 'Best for: classical, piano/guitar, live tracks, ballads',
   '约 1.5 秒微叠': '~1.5s micro-blend',
   保留尾音: 'Tail preserved',
+  '约 12 秒等功率长交叉：更早开始淡出当前歌曲，让两首歌在更长的区间内平缓叠合，不改变速度与音高。':
+    'A 12-second equal-power long blend: the outgoing track starts fading earlier and both songs overlap gently across a longer span, without changing tempo or pitch.',
+  '更适合：抒情慢歌、氛围、古典、长时间混音': 'Best for: ballads, ambient, classical, long mixes',
+  '约 12 秒重叠': '~12s overlap',
   '分析两首歌的 BPM 与节拍，在拍点处进入下一首并在 ±6% 内匹配速度，重叠结束后平滑恢复原速；速度差异超出 ±6% 或节拍不可靠时回退标准柔滑。':
     'Analyzes BPM and beats of both songs, enters the next track on a beat and matches tempo within ±6%, then smoothly restores original tempo after the overlap; falls back to standard smooth when tempo differs beyond ±6% or beats are unreliable.',
   '更适合：节奏稳定的流行、R&B、舞曲': 'Best for: steady-tempo pop, R&B, dance',
@@ -62,6 +68,11 @@ export const AUTOMIX_EN_TEXT: Record<string, string> = {
   '更适合：流行、说唱、摇滚、快歌': 'Best for: pop, hip-hop, rock, uptempo tracks',
   '约 2.4 秒交接': '~2.4s handoff',
   快速低通扫频: 'Fast low-pass sweep',
+  '约 12 秒轻量低通长扫：以更浅的截止频率与更低的共振缓慢收紧旧歌，再在下一首强起拍处用更长交接切入。':
+    'A 12-second light low-pass long sweep: gently tightens the outgoing track with a higher cutoff floor and lower resonance, then hands over on the next song’s strong onset with a longer blend.',
+  '更适合：抒情慢歌、氛围、流行、摇滚': 'Best for: ballads, ambient, pop, rock',
+  '约 12 秒长扫': '~12s long sweep',
+  轻量共振: 'Light resonance',
   '在当前歌曲拍点用约 0.3 秒极短交叉直接切到下一首；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲找不到可靠拍点时自动回退短叠。':
     'Cuts directly to the next song on the current beat with a 0.3-second micro-crossfade; the next track enters on its own beat when reliable, otherwise from its first audible point. Falls back to a short blend when the current track has no reliable beat.',
   '更适合：说唱、流行、摇滚、EDM Drop': 'Best for: hip-hop, pop, rock, EDM drops',

@@ -54,6 +54,7 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
       'false'
     )
     expect(screen.getByRole('button', { name: '1-3 自然' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '1-4 长融' })).toBeInTheDocument()
     expect(screen.getByText('柔滑 · 1-1 标准')).toBeInTheDocument()
     expect(screen.getByText(/约 8 秒等功率长交叉/)).toBeInTheDocument()
     expect(screen.getByText('更适合：抒情慢歌、流行人声、通用兜底')).toBeInTheDocument()
@@ -81,6 +82,12 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('smooth_natural'))
     expect(screen.getByText('柔滑 · 1-3 自然')).toBeInTheDocument()
     expect(screen.getByText(/约 1.5 秒自然收尾/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '1-4 长融' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('smooth_long'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('smooth_long'))
+    expect(screen.getByText('柔滑 · 1-4 长融')).toBeInTheDocument()
+    expect(screen.getByText(/约 12 秒等功率长交叉/)).toBeInTheDocument()
   })
 
   it('切换到节拍/滤波/切点家族时选中默认档位并刷新细分按钮', async () => {
@@ -115,6 +122,13 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('filter_fast'))
     expect(screen.getByText('滤波 · 3-2 快切')).toBeInTheDocument()
     expect(screen.getByText(/约 2.4 秒快速低通扫频/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '3-3 轻量长扫' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '3-3 轻量长扫' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('filter_light'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('filter_light'))
+    expect(screen.getByText('滤波 · 3-3 轻量长扫')).toBeInTheDocument()
+    expect(screen.getByText(/约 12 秒轻量低通长扫/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '切点' }))
     await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('cut_beat'))

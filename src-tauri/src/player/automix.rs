@@ -49,6 +49,8 @@ pub enum AutoMixMode {
     SmoothShort,
     /// 1-3 自然收尾：1.5 秒微重叠，保留尾音/混响自然收束。
     SmoothNatural,
+    /// 1-4 长融：约 12 秒等功率长交叉，更早开始缓慢叠合。
+    SmoothLong,
     /// 2-1 贴拍融合：拍点切入 + ±6% 速度匹配 + 重叠后回速。
     Beat,
     /// 2-2 强拍快接：拍点对齐切入，不变速、约 3 秒交接。
@@ -57,6 +59,8 @@ pub enum AutoMixMode {
     Filter,
     /// 3-2 快速滤波冲切：约 2.4 秒完成低通扫频与强起音交接。
     FilterFast,
+    /// 3-3 轻量长扫：约 12 秒浅低通缓慢收紧，再以较长交接进入下一首。
+    FilterLight,
     /// 4-1 强拍直切：在当前曲拍点以约 0.3 秒极短交叉切入下一首。
     CutBeat,
 }
@@ -67,10 +71,12 @@ impl AutoMixMode {
             "smooth" | "smooth_standard" => Self::Smooth,
             "smooth_short" => Self::SmoothShort,
             "smooth_natural" => Self::SmoothNatural,
+            "smooth_long" => Self::SmoothLong,
             "beat" | "beat_standard" => Self::Beat,
             "beat_quick" => Self::BeatQuick,
             "filter" | "filter_standard" => Self::Filter,
             "filter_fast" => Self::FilterFast,
+            "filter_light" => Self::FilterLight,
             "cut_beat" => Self::CutBeat,
             _ => Self::Off,
         }
@@ -92,10 +98,12 @@ impl AutoMixMode {
             Self::Smooth => "smooth",
             Self::SmoothShort => "smooth_short",
             Self::SmoothNatural => "smooth_natural",
+            Self::SmoothLong => "smooth_long",
             Self::Beat => "beat",
             Self::BeatQuick => "beat_quick",
             Self::Filter => "filter",
             Self::FilterFast => "filter_fast",
+            Self::FilterLight => "filter_light",
             Self::CutBeat => "cut_beat",
         }
     }
@@ -106,11 +114,13 @@ impl AutoMixMode {
             Self::Smooth => 1,
             Self::SmoothShort => 2,
             Self::SmoothNatural => 3,
-            Self::Beat => 4,
-            Self::BeatQuick => 5,
-            Self::Filter => 6,
-            Self::FilterFast => 7,
-            Self::CutBeat => 8,
+            Self::SmoothLong => 4,
+            Self::Beat => 5,
+            Self::BeatQuick => 6,
+            Self::Filter => 7,
+            Self::FilterFast => 8,
+            Self::FilterLight => 9,
+            Self::CutBeat => 10,
         }
     }
 
@@ -119,11 +129,13 @@ impl AutoMixMode {
             1 => Self::Smooth,
             2 => Self::SmoothShort,
             3 => Self::SmoothNatural,
-            4 => Self::Beat,
-            5 => Self::BeatQuick,
-            6 => Self::Filter,
-            7 => Self::FilterFast,
-            8 => Self::CutBeat,
+            4 => Self::SmoothLong,
+            5 => Self::Beat,
+            6 => Self::BeatQuick,
+            7 => Self::Filter,
+            8 => Self::FilterFast,
+            9 => Self::FilterLight,
+            10 => Self::CutBeat,
             _ => Self::Off,
         }
     }
@@ -140,7 +152,7 @@ impl AutoMixMode {
 
     /// 是否属于滤波家族（由主轨低通滤波完成扫频与交接）。
     pub fn is_filter(self) -> bool {
-        matches!(self, Self::Filter | Self::FilterFast)
+        matches!(self, Self::Filter | Self::FilterFast | Self::FilterLight)
     }
 
     /// 是否必须对下一首做节拍/强起音分析。
@@ -156,10 +168,12 @@ impl AutoMixMode {
             Self::Smooth => SMOOTH_OVERLAP_SECS,
             Self::SmoothShort => SMOOTH_SHORT_OVERLAP_SECS,
             Self::SmoothNatural => SMOOTH_NATURAL_OVERLAP_SECS,
+            Self::SmoothLong => SMOOTH_LONG_OVERLAP_SECS,
             Self::Beat => SMOOTH_OVERLAP_SECS,
             Self::BeatQuick => SMOOTH_SHORT_OVERLAP_SECS,
             Self::Filter => SMOOTH_OVERLAP_SECS,
             Self::FilterFast => FILTER_FAST_TOTAL_SECS,
+            Self::FilterLight => FILTER_LIGHT_TOTAL_SECS,
             Self::CutBeat => SMOOTH_SHORT_OVERLAP_SECS,
         }
     }
@@ -171,6 +185,8 @@ pub const SMOOTH_OVERLAP_SECS: f64 = 8.0;
 pub const SMOOTH_SHORT_OVERLAP_SECS: f64 = 4.0;
 /// 1-3 自然收尾的目标重叠时长（秒）。
 pub const SMOOTH_NATURAL_OVERLAP_SECS: f64 = 1.5;
+/// 1-4 长融的目标重叠时长（秒）。
+pub const SMOOTH_LONG_OVERLAP_SECS: f64 = 12.0;
 /// 2-2 强拍快接的目标重叠时长（秒）。
 pub const BEAT_QUICK_OVERLAP_SECS: f64 = 3.0;
 /// 4-1 强拍直切的目标交叉时长（秒）。
@@ -213,6 +229,13 @@ const FILTER_FAST_RES_START: f64 = 0.08;
 const FILTER_FAST_RES_END: f64 = 0.36;
 const FILTER_FAST_HANDOFF_MIN_SECS: f64 = 0.4;
 const FILTER_FAST_HANDOFF_MAX_SECS: f64 = 0.8;
+/// 3-3 轻量长扫：总交接约 12 秒，更早开始浅低通缓慢收紧，降低共振并保持更长交接。
+const FILTER_LIGHT_TOTAL_SECS: f64 = 12.0;
+const FILTER_LIGHT_CUTOFF_FLOOR_HZ: f64 = 560.0;
+const FILTER_LIGHT_RES_START: f64 = 0.06;
+const FILTER_LIGHT_RES_END: f64 = 0.30;
+const FILTER_LIGHT_HANDOFF_MIN_SECS: f64 = 1.8;
+const FILTER_LIGHT_HANDOFF_MAX_SECS: f64 = 2.4;
 /// 滤波交接阶段的最小淡入时长（秒）；交接本身 0.4–1.4 秒，极短下一首时仍保留 0.25 秒。
 const MIN_FILTER_HANDOFF_SECS: f64 = 0.25;
 
@@ -249,6 +272,14 @@ impl FilterTuning {
                 resonance_start: FILTER_FAST_RES_START,
                 resonance_end: FILTER_FAST_RES_END,
             }),
+            AutoMixMode::FilterLight => Some(Self {
+                mode,
+                total_secs: FILTER_LIGHT_TOTAL_SECS,
+                min_overlap_secs: MIN_SMOOTH_OVERLAP_SECS,
+                cutoff_floor_hz: FILTER_LIGHT_CUTOFF_FLOOR_HZ,
+                resonance_start: FILTER_LIGHT_RES_START,
+                resonance_end: FILTER_LIGHT_RES_END,
+            }),
             _ => None,
         }
     }
@@ -256,6 +287,8 @@ impl FilterTuning {
     fn phases(&self, total_overlap: f64) -> (f64, f64) {
         if self.mode == AutoMixMode::FilterFast {
             filter_fast_phases(total_overlap)
+        } else if self.mode == AutoMixMode::FilterLight {
+            filter_light_phases(total_overlap)
         } else {
             filter_phases(total_overlap)
         }
@@ -491,6 +524,18 @@ pub(crate) fn filter_fast_phases(total_overlap: f64) -> (f64, f64) {
         return (total * 0.5, total * 0.5);
     }
     let handoff = (total * 0.32).clamp(FILTER_FAST_HANDOFF_MIN_SECS, FILTER_FAST_HANDOFF_MAX_SECS);
+    let sweep = (total - handoff).max(0.05);
+    (sweep, (total - sweep).max(0.0))
+}
+
+/// 3-3 轻量长扫的两个阶段时长（秒）：长扫频占大部分窗口，保留 1.8–2.4 秒较长交接。
+pub(crate) fn filter_light_phases(total_overlap: f64) -> (f64, f64) {
+    let total = total_overlap.max(0.4);
+    if total <= 4.8 {
+        return (total * 0.55, total * 0.45);
+    }
+    let handoff =
+        (total * 0.22).clamp(FILTER_LIGHT_HANDOFF_MIN_SECS, FILTER_LIGHT_HANDOFF_MAX_SECS);
     let sweep = (total - handoff).max(0.05);
     (sweep, (total - sweep).max(0.0))
 }
@@ -1428,6 +1473,14 @@ async fn run_controller(
             loudness,
             trailing_silence,
         ),
+        AutoMixMode::SmoothLong => TransitionPlan::fade(
+            mode,
+            SMOOTH_LONG_OVERLAP_SECS,
+            MIN_SMOOTH_OVERLAP_SECS,
+            head_entry_offset,
+            loudness,
+            trailing_silence,
+        ),
         AutoMixMode::BeatQuick | AutoMixMode::CutBeat => TransitionPlan::fade(
             AutoMixMode::SmoothShort,
             SMOOTH_SHORT_OVERLAP_SECS,
@@ -1436,7 +1489,7 @@ async fn run_controller(
             loudness,
             trailing_silence,
         ),
-        AutoMixMode::Filter | AutoMixMode::FilterFast => {
+        AutoMixMode::Filter | AutoMixMode::FilterFast | AutoMixMode::FilterLight => {
             let tuning = filter_tuning.expect("filter mode tuning");
             TransitionPlan::fade(
                 mode,
@@ -1602,7 +1655,7 @@ async fn run_controller(
                     );
                 }
             }
-            AutoMixMode::Filter | AutoMixMode::FilterFast => {
+            AutoMixMode::Filter | AutoMixMode::FilterFast | AutoMixMode::FilterLight => {
                 match next_analysis.as_ref().filter(|b| b.is_reliable()) {
                     Some(b) => {
                         filter_entry_offset = b.strong_entry;
@@ -2685,7 +2738,11 @@ mod tests {
                 vec!["/b.mp3".to_string()]
             );
         }
-        for mode in [AutoMixMode::Filter, AutoMixMode::FilterFast] {
+        for mode in [
+            AutoMixMode::Filter,
+            AutoMixMode::FilterFast,
+            AutoMixMode::FilterLight,
+        ] {
             assert_eq!(
                 analysis_paths_for_mode(mode, Some("/a.mp3"), "/b.mp3"),
                 vec!["/b.mp3".to_string()]
@@ -2695,6 +2752,7 @@ mod tests {
             AutoMixMode::Smooth,
             AutoMixMode::SmoothShort,
             AutoMixMode::SmoothNatural,
+            AutoMixMode::SmoothLong,
             AutoMixMode::Off,
         ] {
             assert!(analysis_paths_for_mode(mode, Some("/a.mp3"), "/b.mp3").is_empty());
@@ -2776,12 +2834,14 @@ mod tests {
             ("smooth_standard", AutoMixMode::Smooth),
             ("smooth_short", AutoMixMode::SmoothShort),
             ("smooth_natural", AutoMixMode::SmoothNatural),
+            ("smooth_long", AutoMixMode::SmoothLong),
             ("beat", AutoMixMode::Beat),
             ("beat_standard", AutoMixMode::Beat),
             ("beat_quick", AutoMixMode::BeatQuick),
             ("filter", AutoMixMode::Filter),
             ("filter_standard", AutoMixMode::Filter),
             ("filter_fast", AutoMixMode::FilterFast),
+            ("filter_light", AutoMixMode::FilterLight),
             ("cut_beat", AutoMixMode::CutBeat),
             (" BEAT_QUICK ", AutoMixMode::BeatQuick),
             ("unknown", AutoMixMode::Off),
@@ -2810,6 +2870,7 @@ mod tests {
         assert!(!AutoMixMode::FilterFast.uses_current_beat_grid());
         assert!(AutoMixMode::Filter.is_filter());
         assert!(AutoMixMode::FilterFast.is_filter());
+        assert!(AutoMixMode::FilterLight.is_filter());
         assert!(!AutoMixMode::BeatQuick.is_filter());
         assert!(AutoMixMode::CutBeat.needs_next_beat_analysis());
         assert!(!AutoMixMode::SmoothShort.needs_next_beat_analysis());
@@ -2827,10 +2888,23 @@ mod tests {
             "natural",
         );
         assert_close(
+            AutoMixMode::SmoothLong.arm_window_secs(),
+            12.0,
+            1e-9,
+            "long",
+        );
+        assert!(!AutoMixMode::SmoothLong.needs_next_beat_analysis());
+        assert_close(
             AutoMixMode::FilterFast.arm_window_secs(),
             2.4,
             1e-9,
             "filter fast",
+        );
+        assert_close(
+            AutoMixMode::FilterLight.arm_window_secs(),
+            12.0,
+            1e-9,
+            "filter light",
         );
         assert_close(
             AutoMixMode::CutBeat.arm_window_secs(),
@@ -2909,9 +2983,15 @@ mod tests {
     fn filter_variants_have_bounded_phases_and_cutoffs() {
         let standard = FilterTuning::for_mode(AutoMixMode::Filter).expect("standard tuning");
         let fast = FilterTuning::for_mode(AutoMixMode::FilterFast).expect("fast tuning");
+        let light = FilterTuning::for_mode(AutoMixMode::FilterLight).expect("light tuning");
         assert!(FilterTuning::for_mode(AutoMixMode::CutBeat).is_none());
         assert!(fast.cutoff_floor_hz > standard.cutoff_floor_hz);
-        assert!(fast.resonance_end < standard.resonance_end);
+        assert!(light.cutoff_floor_hz > standard.cutoff_floor_hz);
+        assert!(light.cutoff_floor_hz < fast.cutoff_floor_hz);
+        assert!(light.resonance_end < standard.resonance_end);
+        assert!(light.resonance_end < fast.resonance_end);
+        assert!(light.resonance_start < fast.resonance_start);
+        assert!(light.total_secs > standard.total_secs);
         assert!(fast.total_secs < standard.total_secs);
 
         let (sweep, handoff) = standard.phases(SMOOTH_OVERLAP_SECS);
@@ -2927,6 +3007,24 @@ mod tests {
         );
         assert_close(sweep + handoff, FILTER_FAST_TOTAL_SECS, 1e-9, "fast total");
 
+        let (sweep, handoff) = light.phases(FILTER_LIGHT_TOTAL_SECS);
+        assert_close(sweep, 9.6, 1e-9, "light sweep");
+        assert_close(handoff, 2.4, 1e-9, "light handoff");
+        assert_close(
+            sweep + handoff,
+            FILTER_LIGHT_TOTAL_SECS,
+            1e-9,
+            "light total",
+        );
+        assert_close(
+            filter_sweep_cutoff_to(1.0, light.cutoff_floor_hz),
+            FILTER_LIGHT_CUTOFF_FLOOR_HZ,
+            1e-9,
+            "light cutoff end",
+        );
+
+        let (sweep, handoff) = light.phases(4.0);
+        assert_close(sweep + handoff, 4.0, 1e-9, "light short total");
         let (sweep, handoff) = fast.phases(0.6);
         assert_close(sweep + handoff, 0.6, 1e-9, "fast late total");
         assert_close(
