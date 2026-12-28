@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render } from '../../../test/utils'
+import { fireEvent, render, screen } from '../../../test/utils'
 import LyricsPane from '../LyricsPane'
 import { parseLrc } from '../../../utils/lyricsParser'
 import { IS_PRO_EDITION } from '../../../config/edition'
@@ -486,5 +486,36 @@ describe('LyricsPane 逐帧颜色 CSS 变量通道（S2-15）', () => {
     expect(panel.style.backgroundImage).toContain('var(--lyrics-accent-09')
     expect(panel.style.borderColor).toContain('var(--lyrics-accent-24')
     expect(panel.style.boxShadow).toContain('var(--lyrics-accent-glow')
+  })
+})
+
+describe('LyricsPane 回到当前播放浮动按钮', () => {
+  it('悬停/按压缩放统一走 Dock，点击仍触发恢复跟随', () => {
+    const onResumeFollow = vi.fn()
+    render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'classic',
+          lyricLines: lines,
+          lineIndex: 0,
+          focusLineIndex: 0,
+          isUserScrolling: true,
+          onResumeFollow,
+        })}
+      />
+    )
+
+    const button = screen.getByRole('button', { name: '回到当前播放' })
+    expect(button).toHaveClass(
+      'dock-hover-scale',
+      '[--dock-hover-scale:1.04]',
+      '[--dock-press-scale:0.96]',
+      'absolute',
+      'z-30'
+    )
+    expect(button).not.toHaveClass('m3-state')
+    fireEvent.click(button)
+    expect(onResumeFollow).toHaveBeenCalledTimes(1)
   })
 })
