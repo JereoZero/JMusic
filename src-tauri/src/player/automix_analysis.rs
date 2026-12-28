@@ -37,6 +37,7 @@ pub struct BeatGrid {
     pub bpm: f64,
     /// 从曲目起点算起的第一个拍点相位，范围 `[0, beat_period)`。
     pub beat_phase: f64,
+    pub confidence: f32,
 }
 
 impl BeatGrid {
@@ -99,6 +100,7 @@ impl TrackAnalysis {
         BeatGrid {
             bpm: self.bpm,
             beat_phase: self.beat_phase,
+            confidence: self.confidence,
         }
     }
 
@@ -132,6 +134,7 @@ fn tail_grid_from_local(local: &TrackAnalysis, segment_start_secs: f64) -> Optio
     Some(BeatGrid {
         bpm: local.bpm,
         beat_phase,
+        confidence: local.confidence,
     })
 }
 

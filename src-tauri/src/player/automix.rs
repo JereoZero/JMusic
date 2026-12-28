@@ -470,6 +470,21 @@ pub(crate) fn tail_bpm_compatible(head_bpm: f64, tail_bpm: f64) -> bool {
     ((tail_bpm - head_bpm) / head_bpm).abs() <= MAX_TAIL_BPM_DRIFT
 }
 
+/// 选择节拍等待网格：默认曲尾局部网格（更贴近实际交接拍点）；
+/// 当局部 BPM 与曲首偏差超过 3% 时，只有局部置信度明显更高才采用局部网格，
+/// 否则回退曲首网格，避免尾段安静/变奏造成局部误判。
+fn select_wait_grid(head: &TrackAnalysis, tail: Option<BeatGrid>) -> (BeatGrid, bool) {
+    let head_grid = head.beat_grid();
+    let Some(tail) = tail else {
+        return (head_grid, false);
+    };
+    if tail_bpm_compatible(head.bpm, tail.bpm) || tail.confidence >= head.confidence + 0.05 {
+        (tail, true)
+    } else {
+        (head_grid, false)
+    }
+}
+
 /// 在后台预分析需要节拍/起音信息的曲目，不阻塞预解码与播放控制。
 pub fn prefetch_analysis(automix: Arc<AutoMixShared>, paths: Vec<String>) {
     tauri::async_runtime::spawn(async move {
@@ -619,8 +634,7 @@ async fn run_controller(
         if mode == AutoMixMode::Beat {
             match (current_analysis, next_analysis) {
                 (Some(a), Some(b)) if a.is_reliable() && b.is_reliable() => {
-                    let tail_grid = tail_grid.filter(|grid| tail_bpm_compatible(a.bpm, grid.bpm));
-                    let wait_grid = tail_grid.unwrap_or_else(|| a.beat_grid());
+                    let (wait_grid, using_tail) = select_wait_grid(&a, tail_grid);
                     let a_bpm = wait_grid.bpm;
                     if let Some(rate) = match_tempo_rate(a_bpm, b.bpm) {
                         let start_offset = b.beat_entry_offset();
@@ -632,10 +646,12 @@ async fn run_controller(
                         };
                         wait_beat = Some(wait_grid);
                         info!(
-                            "AutoMix beat plan: A {:.1} BPM ({}), B {:.1} BPM, rate {:.3}, B entry {:.2}s",
+                            "AutoMix beat plan: A {:.1} BPM ({} conf {:.2}), B {:.1} BPM (conf {:.2}), rate {:.3}, B entry {:.2}s",
                             a_bpm,
-                            if tail_grid.is_some() { "tail grid" } else { "head grid" },
+                            if using_tail { "tail grid" } else { "head grid" },
+                            wait_grid.confidence,
                             b.bpm,
+                            b.confidence,
                             rate,
                             start_offset
                         );
@@ -1196,6 +1212,36 @@ mod tests {
         assert!(near < tick && near >= Duration::from_millis(2));
         let at_target = beat_wait_sleep(10.0, 10.0, tick);
         assert_eq!(at_target, Duration::from_millis(2));
+    }
+
+    #[test]
+    fn select_wait_grid_prefers_reliable_tail() {
+        let head = TrackAnalysis {
+            bpm: 84.0,
+            confidence: 0.123,
+            beat_phase: 0.2,
+            first_audible: 0.0,
+            strong_entry: 0.0,
+        };
+        // 曲首低置信、曲尾置信明显更高：即使 BPM 偏差超过 3% 也采用曲尾局部网格。
+        let tail = BeatGrid {
+            bpm: 87.5,
+            beat_phase: 0.4,
+            confidence: 0.38,
+        };
+        let (grid, using_tail) = select_wait_grid(&head, Some(tail));
+        assert!(using_tail);
+        assert_eq!(grid.bpm, 87.5);
+
+        // 曲尾置信不足且 BPM 偏差超限：回退曲首网格。
+        let weak_tail = BeatGrid {
+            bpm: 80.0,
+            beat_phase: 0.1,
+            confidence: 0.13,
+        };
+        let (grid, using_tail) = select_wait_grid(&head, Some(weak_tail));
+        assert!(!using_tail);
+        assert_eq!(grid.bpm, 84.0);
     }
 
     #[test]
