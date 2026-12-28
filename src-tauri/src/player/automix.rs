@@ -703,6 +703,15 @@ async fn run_filter_transition(
     start_transition(ctx, generation, source_path, plan).await
 }
 
+/// 下一首预解码已被 AutoMix 消费但无法起播时，通知前端重置 gapless 准备 key，
+/// 与 Gapless 调度失败路径（C-18）保持一致，便于重新预解码下一首。
+fn notify_prepare_failed(ctx: &AutoMixControllerContext, source_path: &str) {
+    let _ = ctx.app_handle.emit(
+        "gapless_schedule_failed",
+        serde_json::json!({ "path": source_path }),
+    );
+}
+
 /// 启动一次双 deck 过渡：把下一首以静音起播并提升为当前句柄，旧曲移入 outgoing 后按等功率曲线淡化。
 async fn start_transition(
     ctx: &AutoMixControllerContext,
@@ -766,6 +775,8 @@ async fn start_transition(
     let mut next_handle = match manager.play(next_sound) {
         Ok(handle) => handle,
         Err(e) => {
+            drop(manager_guard);
+            notify_prepare_failed(ctx, &next_source_path);
             return Err(format!("play next failed: {e}"));
         }
     };
@@ -780,6 +791,7 @@ async fn start_transition(
 
     let Some(outgoing_handle) = handle_guard.take() else {
         next_handle.stop(Tween::default());
+        notify_prepare_failed(ctx, &next_source_path);
         return Err("no current sound handle".to_string());
     };
 
@@ -999,6 +1011,22 @@ mod tests {
         let (sweep, handoff) = filter_phases(8.0);
         assert!((sweep - 6.0).abs() < 1e-9);
         assert!((handoff - 1.4).abs() < 1e-9);
+    }
+
+    #[tokio::test]
+    async fn failed_source_allows_gapless_fallback() {
+        let automix = AutoMixShared::new();
+        automix.store_mode(AutoMixMode::Smooth);
+        assert!(owns_transition(&automix, Some("/music/next.mp3")));
+
+        let generation = automix.try_arm("/music/next.mp3").await.expect("arm");
+        assert!(automix.is_busy());
+        automix
+            .mark_failed(generation, Some("/music/next.mp3".to_string()))
+            .await;
+
+        assert!(!automix.is_busy());
+        assert!(!owns_transition(&automix, Some("/music/next.mp3")));
     }
 
     #[test]
