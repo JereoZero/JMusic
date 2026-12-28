@@ -29,6 +29,9 @@ const EDITION_ALIASES = [
   { alias: '@lyrics-apple', sourceFile: 'lyricsApple.tsx' },
   { alias: '@agent-settings', sourceFile: 'agentSettings.tsx' },
   { alias: '@agent-bridge', sourceFile: 'agentBridge.ts' },
+  { alias: '@automix-settings', sourceFile: 'automixSettings.tsx' },
+  { alias: '@automix-runtime', sourceFile: 'automixRuntime.ts' },
+  { alias: '@automix-translations', sourceFile: 'automixTranslations.ts' },
 ] as const
 
 async function readProjectFile(relativePath: string): Promise<string> {
@@ -53,6 +56,9 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
       '@lyrics-apple': ['./src/editions/standard/lyricsApple'],
       '@agent-settings': ['./src/editions/standard/agentSettings'],
       '@agent-bridge': ['./src/editions/standard/agentBridge'],
+      '@automix-settings': ['./src/editions/standard/automixSettings'],
+      '@automix-runtime': ['./src/editions/standard/automixRuntime'],
+      '@automix-translations': ['./src/editions/standard/automixTranslations'],
     })
     expect(pro.compilerOptions?.paths).toEqual({
       ...COMMON_PATHS,
@@ -60,6 +66,9 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
       '@lyrics-apple': ['./src/editions/pro/lyricsApple'],
       '@agent-settings': ['./src/editions/pro/agentSettings'],
       '@agent-bridge': ['./src/editions/pro/agentBridge'],
+      '@automix-settings': ['./src/editions/pro/automixSettings'],
+      '@automix-runtime': ['./src/editions/pro/automixRuntime'],
+      '@automix-translations': ['./src/editions/pro/automixTranslations'],
     })
   })
 
