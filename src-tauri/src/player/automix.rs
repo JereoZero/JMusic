@@ -470,18 +470,36 @@ pub(crate) fn tail_bpm_compatible(head_bpm: f64, tail_bpm: f64) -> bool {
     ((tail_bpm - head_bpm) / head_bpm).abs() <= MAX_TAIL_BPM_DRIFT
 }
 
+fn octave_related_bpm(a: f64, b: f64) -> bool {
+    if !a.is_finite() || !b.is_finite() || a <= 0.0 || b <= 0.0 {
+        return false;
+    }
+    let ratio = if a >= b { a / b } else { b / a };
+    (ratio - 2.0).abs() <= 0.06
+}
+
 /// 选择节拍等待网格：默认曲尾局部网格（更贴近实际交接拍点）；
 /// 当局部 BPM 与曲首偏差超过 3% 时，只有局部置信度明显更高才采用局部网格，
 /// 否则回退曲首网格，避免尾段安静/变奏造成局部误判。
-fn select_wait_grid(head: &TrackAnalysis, tail: Option<BeatGrid>) -> (BeatGrid, bool) {
+/// 曲首不可靠时允许直接采用可靠的曲尾网格；但若二者是八度关系，宁可回退柔滑，
+/// 避免把半速/双速网格当作真实拍点去切入下一首。
+fn select_wait_grid(head: &TrackAnalysis, tail: Option<BeatGrid>) -> Option<(BeatGrid, bool)> {
     let head_grid = head.beat_grid();
+    let tail = tail.filter(|grid| grid.is_reliable());
+    if !head.is_reliable() {
+        let tail = tail?;
+        if octave_related_bpm(head.bpm, tail.bpm) {
+            return None;
+        }
+        return Some((tail, true));
+    }
     let Some(tail) = tail else {
-        return (head_grid, false);
+        return Some((head_grid, false));
     };
     if tail_bpm_compatible(head.bpm, tail.bpm) || tail.confidence >= head.confidence + 0.05 {
-        (tail, true)
+        Some((tail, true))
     } else {
-        (head_grid, false)
+        Some((head_grid, false))
     }
 }
 
@@ -633,32 +651,41 @@ async fn run_controller(
         }
         if mode == AutoMixMode::Beat {
             match (current_analysis, next_analysis) {
-                (Some(a), Some(b)) if a.is_reliable() && b.is_reliable() => {
-                    let (wait_grid, using_tail) = select_wait_grid(&a, tail_grid);
-                    let a_bpm = wait_grid.bpm;
-                    if let Some(rate) = match_tempo_rate(a_bpm, b.bpm) {
-                        let start_offset = b.beat_entry_offset();
-                        plan = TransitionPlan {
-                            mode,
-                            overlap_target: SMOOTH_OVERLAP_SECS,
-                            rate_b: rate,
-                            start_offset_b: start_offset,
-                        };
-                        wait_beat = Some(wait_grid);
-                        info!(
-                            "AutoMix beat plan: A {:.1} BPM ({} conf {:.2}), B {:.1} BPM (conf {:.2}), rate {:.3}, B entry {:.2}s",
-                            a_bpm,
-                            if using_tail { "tail grid" } else { "head grid" },
-                            wait_grid.confidence,
-                            b.bpm,
-                            b.confidence,
-                            rate,
-                            start_offset
-                        );
+                (Some(a), Some(b))
+                    if b.is_reliable()
+                        && (a.is_reliable()
+                            || tail_grid.is_some_and(|grid| grid.is_reliable())) =>
+                {
+                    if let Some((wait_grid, using_tail)) = select_wait_grid(&a, tail_grid) {
+                        let a_bpm = wait_grid.bpm;
+                        if let Some(rate) = match_tempo_rate(a_bpm, b.bpm) {
+                            let start_offset = b.beat_entry_offset();
+                            plan = TransitionPlan {
+                                mode,
+                                overlap_target: SMOOTH_OVERLAP_SECS,
+                                rate_b: rate,
+                                start_offset_b: start_offset,
+                            };
+                            wait_beat = Some(wait_grid);
+                            info!(
+                                "AutoMix beat plan: A {:.1} BPM ({} conf {:.2}), B {:.1} BPM (conf {:.2}), rate {:.3}, B entry {:.2}s",
+                                a_bpm,
+                                if using_tail { "tail grid" } else { "head grid" },
+                                wait_grid.confidence,
+                                b.bpm,
+                                b.confidence,
+                                rate,
+                                start_offset
+                            );
+                        } else {
+                            info!(
+                                "AutoMix beat fallback to smooth: tempo mismatch A {:.1} BPM, B {:.1} BPM",
+                                a_bpm, b.bpm
+                            );
+                        }
                     } else {
                         info!(
-                            "AutoMix beat fallback to smooth: tempo mismatch A {:.1} BPM, B {:.1} BPM",
-                            a_bpm, b.bpm
+                            "AutoMix beat fallback to smooth: weak head grid with octave-shifted tail grid"
                         );
                     }
                 }
@@ -1229,7 +1256,7 @@ mod tests {
             beat_phase: 0.4,
             confidence: 0.38,
         };
-        let (grid, using_tail) = select_wait_grid(&head, Some(tail));
+        let (grid, using_tail) = select_wait_grid(&head, Some(tail)).expect("grid");
         assert!(using_tail);
         assert_eq!(grid.bpm, 87.5);
 
@@ -1239,9 +1266,45 @@ mod tests {
             beat_phase: 0.1,
             confidence: 0.13,
         };
-        let (grid, using_tail) = select_wait_grid(&head, Some(weak_tail));
+        let (grid, using_tail) = select_wait_grid(&head, Some(weak_tail)).expect("grid");
         assert!(!using_tail);
         assert_eq!(grid.bpm, 84.0);
+    }
+
+    #[test]
+    fn select_wait_grid_uses_reliable_tail_when_head_is_weak() {
+        let weak_head = TrackAnalysis {
+            bpm: 126.0,
+            confidence: 0.11,
+            beat_phase: 0.2,
+            first_audible: 0.0,
+            strong_entry: 0.0,
+        };
+        let tail = BeatGrid {
+            bpm: 95.95,
+            beat_phase: 0.3,
+            confidence: 0.46,
+        };
+        let (grid, using_tail) = select_wait_grid(&weak_head, Some(tail)).expect("tail grid");
+        assert!(using_tail);
+        assert_eq!(grid.bpm, 95.95);
+    }
+
+    #[test]
+    fn select_wait_grid_rejects_octave_split_when_head_is_weak() {
+        let weak_head = TrackAnalysis {
+            bpm: 80.0,
+            confidence: 0.06,
+            beat_phase: 0.2,
+            first_audible: 0.0,
+            strong_entry: 0.0,
+        };
+        let double_tail = BeatGrid {
+            bpm: 158.7,
+            beat_phase: 0.3,
+            confidence: 0.25,
+        };
+        assert!(select_wait_grid(&weak_head, Some(double_tail)).is_none());
     }
 
     #[test]
