@@ -46,6 +46,7 @@ import { useAppLifecycle } from './hooks/useAppLifecycle'
 import { useStartupWarmup } from './hooks/useStartupWarmup'
 import { useViewNavigation } from './hooks/useViewNavigation'
 import { useMiniShell } from './hooks/useMiniShell'
+import { useMiniToastGuard } from './hooks/useMiniToastGuard'
 import { useAppHotkeys } from './hooks/useAppHotkeys'
 import { useAgentBridge } from '@agent-bridge'
 import { useNativeMaterialControl } from './hooks/useNativeMaterialControl'
@@ -185,6 +186,9 @@ function AppContent() {
     normalShellMotion,
     handleNormalShellAnimationEnd,
   } = miniShell
+
+  // 主界面的 toast 不进入 Mini 小窗：进出 Mini 清空已有提示，Mini 期间隐藏 Toaster
+  const toasterStyle = useMiniToastGuard(isMiniActive)
 
   // 把当前界面模式同步给 Rust：托盘 / Dock「显示界面」、左键托盘与点 Dock 图标据此恢复
   // Mini（原生面板）/ 主界面 / 全屏歌词；避免原生 Mini 激活时误显示隐藏的空白主窗口。
@@ -401,6 +405,7 @@ function AppContent() {
           position="bottom-right"
           offset={{ bottom: 96, right: 24 }}
           mobileOffset={{ bottom: 96, right: 24 }}
+          style={toasterStyle}
           toastOptions={{
             style: {
               // 右键空白区 / 操作提示：保留一点专辑主题色倾向，但整体压暗一大档
