@@ -220,6 +220,7 @@ fn decode_envelope_bands(
     let mut high_acc = 0.0f64;
     let mut count = 0usize;
     let mut total = 0usize;
+    let mut trailing_empty_reads = 0usize;
     loop {
         let frames = match decoder.decode() {
             Ok(frames) => frames,
@@ -227,8 +228,15 @@ fn decode_envelope_bands(
             Err(error) => return Err(error.to_string()),
         };
         if frames.is_empty() {
-            break;
+            // 部分 Vorbis/Ogg 文件首包解码为空块、下一包才出音频；不能把单个空块当 EOF。
+            // 连续多个空块（Opus/FFmpeg 末尾可能持续返回空）才视为流结束。
+            trailing_empty_reads += 1;
+            if trailing_empty_reads >= 8 {
+                break;
+            }
+            continue;
         }
+        trailing_empty_reads = 0;
         for frame in frames {
             if total >= max_frames {
                 break;
