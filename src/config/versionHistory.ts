@@ -17,6 +17,13 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.13.3',
+    date: '2026-12-28',
+    changes: [
+      '专辑浏览反馈：歌手详情可点击统计胶囊统一悬停放大与按压回弹；浏览方式、歌手排序与专辑排序分段筛选采用柔和按压反馈；清除歌手筛选按钮统一悬停与按压缩放',
+    ],
+  },
+  {
     version: 'v1.13.2',
     date: '2026-12-28',
     changes: [
@@ -1480,6 +1487,13 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.13.3',
+    date: '2026-12-28',
+    changes: [
+      'Album browsing feedback: unified hover/press scaling for clickable stat pills on artist details, soft press feedback for browse/sort segmented filters, and consistent hover/press feedback for the clear-artist-filter button',
+    ],
+  },
   {
     version: 'v1.13.2',
     date: '2026-12-28',

@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.13.3 (2026-12-28)
+
+> 1.13.3 小版本：按用户指示转正 9 号悬停动效收口第 4 组候选分支 `accept/9-20261228-motion-g4`（基于 v1.13.2 `ea11e6b`，HEAD `95990b4`）。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建。
+
+### ✨ 悬停与按压反馈
+
+- 歌手详情可点击统计胶囊统一 Dock 悬停放大与按压回弹（`95990b4`）
+- 专辑页「浏览方式」「歌手排序」「专辑排序」分段筛选统一采用柔和按压与状态层反馈（`95990b4`）
+- 「清除歌手筛选」X 按钮统一 Dock 悬停 / 按压缩放（`95990b4`）
+
+### ✅ 验证与版本
+
+- 9 号隔离界面实测：`verify-g4.mjs` 18/18 PASS（分段筛选 8/8、统计胶囊 7/7、清除歌手筛选 X 4/4）
+- 自动门禁：`npm run check` 212 files / 1839 passed / 6 skipped；`npm run check:pro` 212 files / 1843 passed / 2 skipped；候选分支 `build` / `build:pro` 通过；本轮仅改前端组件 / 样式契约测试，未重跑 Rust 测试
+- 版本 1.13.3（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.13.3`，未 push、未构建
 ## v1.13.2 (2026-12-28)
 
 > 1.13.2 小版本：按用户指示转正 9 号悬停动效收口大测试通过的候选分支 `accept/9-20261228-motion-polish`（基线 v1.13.1 `68d6e5e`，HEAD `865e035`，含首轮 3 组提交 `25a95e2`、`a7d36eb`、`5f50fa4` 及共享 CSS 修复 `865e035`）。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建。
