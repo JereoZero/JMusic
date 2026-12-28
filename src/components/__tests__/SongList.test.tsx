@@ -1,9 +1,10 @@
-import { describe, it, expect, vi } from 'vitest'
-import { createRef } from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { Activity, createRef } from 'react'
 import { render, act, screen, fireEvent } from '../../test/utils'
 import SongList, { type SongListHandle } from '../SongList'
 import type { Song } from '../../types'
 import { APP_CONFIG } from '../../config'
+import { ViewActiveContext } from '../../app/viewActivity'
 
 const { toastMock } = vi.hoisted(() => ({
   toastMock: vi.fn(),
@@ -510,6 +511,151 @@ describe('SongList 侧栏切换回到顶部', () => {
       window.dispatchEvent(new Event('jlocal:reset-song-list-scroll'))
     })
     expect(scroller.scrollTop).toBe(0)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+  })
+})
+
+describe('SongList 常驻隐藏态', () => {
+  const originalResizeObserver = globalThis.ResizeObserver
+  let layoutWidth = 800
+  let layoutHeight = VIEWPORT_HEIGHT
+  let resizeObservers: ControlledResizeObserver[] = []
+
+  class ControlledResizeObserver {
+    active = true
+    private readonly callback: ResizeObserverCallback
+
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback
+      resizeObservers.push(this)
+    }
+
+    observe() {}
+
+    unobserve() {}
+
+    disconnect() {
+      this.active = false
+    }
+
+    trigger() {
+      if (this.active) this.callback([], this as unknown as ResizeObserver)
+    }
+  }
+
+  function emitResize() {
+    for (const observer of resizeObservers.slice()) observer.trigger()
+  }
+
+  function renderList(active: boolean) {
+    return (
+      <ViewActiveContext.Provider value={active}>
+        <SongList
+          songs={makeSongs(SONG_COUNT)}
+          currentSongPath={null}
+          likedPaths={new Set()}
+          hiddenPaths={new Set()}
+          onPlay={vi.fn()}
+          onToggleLike={vi.fn()}
+          onToggleHidden={vi.fn()}
+        />
+      </ViewActiveContext.Provider>
+    )
+  }
+
+  beforeEach(() => {
+    layoutWidth = 800
+    layoutHeight = VIEWPORT_HEIGHT
+    resizeObservers = []
+    globalThis.ResizeObserver = ControlledResizeObserver as unknown as typeof ResizeObserver
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => layoutWidth)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => layoutHeight)
+  })
+
+  afterEach(() => {
+    globalThis.ResizeObserver = originalResizeObserver
+  })
+
+  it('隐藏期间收到 0 尺寸不丢失已渲染行，恢复并重新测量后仍停留在原滚动位置', async () => {
+    const { container, rerender } = render(renderList(true))
+    const scroller = container.querySelector<HTMLElement>('.overflow-y-auto')!
+    act(() => {
+      scroller.scrollTop = SCROLL_TOP
+      scroller.dispatchEvent(new Event('scroll'))
+    })
+
+    const rowsBefore = renderedIndexes(container)
+    expect(rowsBefore.length).toBeGreaterThan(5)
+    expect(Math.min(...rowsBefore)).toBeGreaterThan(0)
+
+    // 模拟 Activity 隐藏：display:none 使测量尺寸全为 0，并触发 ResizeObserver
+    layoutWidth = 0
+    layoutHeight = 0
+    rerender(renderList(false))
+    act(() => emitResize())
+
+    expect(renderedIndexes(container)).toEqual(rowsBefore)
+
+    // 恢复可见并重新测量：仍渲染原滚动位置附近的行，不跳回顶部或变空白
+    layoutWidth = 800
+    layoutHeight = VIEWPORT_HEIGHT
+    rerender(renderList(true))
+    act(() => emitResize())
+
+    const rowsAfter = renderedIndexes(container)
+    expect(rowsAfter.length).toBeGreaterThan(5)
+    expect(Math.min(...rowsAfter)).toBeGreaterThan(0)
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+  })
+
+  it('Activity 隐藏再显示不会重跑初始回顶逻辑，保留原滚动位置', async () => {
+    function ActivityList({ visible }: { visible: boolean }) {
+      return (
+        <ViewActiveContext.Provider value={visible}>
+          <Activity mode={visible ? 'visible' : 'hidden'}>
+            <SongList
+              songs={makeSongs(SONG_COUNT)}
+              currentSongPath={null}
+              likedPaths={new Set()}
+              hiddenPaths={new Set()}
+              onPlay={vi.fn()}
+              onToggleLike={vi.fn()}
+              onToggleHidden={vi.fn()}
+            />
+          </Activity>
+        </ViewActiveContext.Provider>
+      )
+    }
+
+    const { container, rerender } = render(<ActivityList visible />)
+    const scroller = container.querySelector<HTMLElement>('.overflow-y-auto')!
+    expect(scroller.scrollTop).toBe(0)
+
+    act(() => {
+      scroller.scrollTop = SCROLL_TOP
+      scroller.dispatchEvent(new Event('scroll'))
+    })
+    expect(scroller.scrollTop).toBe(SCROLL_TOP)
+
+    rerender(<ActivityList visible={false} />)
+    layoutWidth = 0
+    layoutHeight = 0
+    act(() => emitResize())
+
+    layoutWidth = 800
+    layoutHeight = VIEWPORT_HEIGHT
+    rerender(<ActivityList visible />)
+    act(() => emitResize())
+
+    expect(container.querySelector<HTMLElement>('.overflow-y-auto')).toBe(scroller)
+    expect(scroller.scrollTop).toBe(SCROLL_TOP)
+    expect(Math.min(...renderedIndexes(container))).toBeGreaterThan(0)
+
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 200))
     })

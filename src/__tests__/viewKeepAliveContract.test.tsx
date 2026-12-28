@@ -2,6 +2,7 @@ import { Activity, useEffect, useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { act, fireEvent, render, screen } from '../test/utils'
 import { createStore, useStore } from 'zustand'
+import { ViewActiveContext, useViewActive } from '../app/viewActivity'
 
 function Probe({ name, log }: { name: string; log: string[] }) {
   const [count, setCount] = useState(0)
@@ -100,5 +101,34 @@ describe('View 常驻契约：React Activity 在当前 React 版本的行为', (
 
     rerender(<StoreHarness active="a" />)
     expect(screen.getByTestId('store-count')).toHaveTextContent('7')
+  })
+
+  it('视图激活 Context 在外层 Provider 与 Activity 同一次更新切换时同步传给隐藏子组件', () => {
+    function ActiveProbe() {
+      const active = useViewActive()
+      return <span data-testid="active-flag">{String(active)}</span>
+    }
+
+    function ContextHarness({ visible }: { visible: boolean }) {
+      return (
+        <ViewActiveContext.Provider value={visible}>
+          <Activity mode={visible ? 'visible' : 'hidden'}>
+            <ActiveProbe />
+          </Activity>
+        </ViewActiveContext.Provider>
+      )
+    }
+
+    const { rerender } = render(<ContextHarness visible />)
+    expect(screen.getByTestId('active-flag')).toHaveTextContent('true')
+    expect(screen.getByTestId('active-flag')).toBeVisible()
+
+    rerender(<ContextHarness visible={false} />)
+    expect(screen.getByTestId('active-flag')).toHaveTextContent('false')
+    expect(screen.getByTestId('active-flag')).not.toBeVisible()
+
+    rerender(<ContextHarness visible />)
+    expect(screen.getByTestId('active-flag')).toHaveTextContent('true')
+    expect(screen.getByTestId('active-flag')).toBeVisible()
   })
 })

@@ -26,6 +26,7 @@ import { useSongListKeyboard } from '../hooks/useSongListKeyboard'
 import { useSongListScrollbar } from '../hooks/useSongListScrollbar'
 import { useSongListCoverPrefetch } from '../hooks/useSongListCoverPrefetch'
 import { useSongListScroll } from '../hooks/useSongListScroll'
+import { useViewActive } from '../app/viewActivity'
 
 export interface SongListHandle {
   /** 滚动到指定路径的歌曲（居中显示）并短暂高亮；不存在时返回 false */
@@ -140,6 +141,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   // 界面缩放走 webview 原生缩放：CSS px 坐标系不变，行高保持常量即可（无需再乘 factor）
   const uiScale = useUiStore((s) => s.scale)
   const songItemHeight = APP_CONFIG.ui.songItemHeight
+  const viewActive = useViewActive()
 
   const columnConfig = useMemo<SongListColumnConfig>(
     () => ({
@@ -164,12 +166,15 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     getScrollElement: () => scrollRef.current,
     estimateSize: () => songItemHeight,
     overscan: APP_CONFIG.ui.virtualizerOverscan,
+    // 视图常驻隐藏（display:none）期间保留缓存测量，避免 0 尺寸把虚拟行清空
+    useCachedMeasurements: !viewActive,
   })
 
-  // 缩放档位变化时强制重新测量，避免虚拟列表沿用旧行高导致重叠/错位
+  // 缩放档位变化 / 从隐藏恢复可见时强制重新测量，避免虚拟列表沿用旧行高导致重叠/错位
   useEffect(() => {
+    if (!viewActive) return
     virtualizer.measure()
-  }, [uiScale, virtualizer])
+  }, [viewActive, uiScale, virtualizer])
 
   const items = virtualizer.getVirtualItems()
 

@@ -12,6 +12,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { cn } from '../utils/cn'
 import { animateElasticScroll } from '../utils/elasticScroll'
+import { useViewActive } from '../app/viewActivity'
 
 /** 卡片封面下方文字区的固定占位高度（两行标题 + 一行副标题 + 间距），保证虚拟行等高 */
 // 封面下方文字区高度：需容纳 10px 间距 + 两行标题（36px）+ 曲目数/副标题下沿，
@@ -88,18 +89,24 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
   ) {
     const scrollRef = useRef<HTMLDivElement>(null)
     const [viewport, setViewport] = useState({ width: 0, height: 0 })
+    const viewActive = useViewActive()
 
     useLayoutEffect(() => {
       const el = scrollRef.current
       if (!el) return
       const measure = () => {
+        // 隐藏视图时（display:none）所有布局尺寸都为 0：不能用 0 覆盖最后一次有效视口，
+        // 否则列数、行高与虚拟范围会被清空，重新显示时首帧会空白或跳回顶部
+        if (!viewActive) return
         // 始终用「外宽 - 固定滚动条槽 10px」计算可用宽度（与 base.css 的
         // ::-webkit-scrollbar width: 10px 对齐），不要用 clientWidth：
         // clientWidth 会随滚动条出现/消失变化 10px，进而改变列宽与行高，
         // 内容总高度一旦在视口阈值附近来回跨越，右侧滚动条就会无限闪烁抖动。
         const outerWidth = el.offsetWidth || el.clientWidth
+        const outerHeight = el.clientHeight || el.offsetHeight
+        if (outerWidth <= 0 || outerHeight <= 0) return
         const width = Math.max(0, outerWidth - 10)
-        const height = el.clientHeight || el.offsetHeight
+        const height = outerHeight
         setViewport((prev) =>
           prev.width === width && prev.height === height ? prev : { width, height }
         )
@@ -110,7 +117,7 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       if (typeof observer.observe !== 'function') return
       observer.observe(el)
       return () => observer.disconnect()
-    }, [])
+    }, [viewActive])
 
     const contentWidth = Math.max(0, viewport.width - paddingX * 2)
     const columns = Math.max(
@@ -133,12 +140,15 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       getScrollElement: () => scrollRef.current,
       estimateSize: () => rowStride,
       overscan,
+      // 视图常驻隐藏期间保留缓存测量，避免 0 尺寸清空已渲染行
+      useCachedMeasurements: !viewActive,
     })
 
-    // 列数 / 卡片高度变化（窗口缩放、侧栏切换）时重新计算行高
+    // 列数 / 卡片高度变化（窗口缩放、侧栏切换）或从隐藏恢复可见时重新计算行高
     useEffect(() => {
+      if (!viewActive) return
       virtualizer.measure()
-    }, [columns, rowStride, virtualizer])
+    }, [viewActive, columns, rowStride, virtualizer])
 
     // 专辑 / 歌手 / 歌单卡片定位：与列表、EntityRail 共用同一套弹性滚动曲线。
     // 行高固定，可直接由行号算出目标 scrollTop；无布局尺寸的测试环境退回原逻辑。
@@ -233,9 +243,10 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
     // 用 layout effect：必须在卡片自己的 useEffect 单张请求之前登记批量 pending promise，
     // 否则快速滚动到新位置时卡片先各发一张单请求，批量合并失效、封面明显慢一拍。
     useLayoutEffect(() => {
+      if (!viewActive) return
       if (!onPrefetchWindowChange || items.length === 0) return
       onPrefetchWindowChange(prefetchStartIndex, prefetchEndIndex)
-    }, [onPrefetchWindowChange, items.length, prefetchStartIndex, prefetchEndIndex])
+    }, [viewActive, onPrefetchWindowChange, items.length, prefetchStartIndex, prefetchEndIndex])
 
     return (
       <div
