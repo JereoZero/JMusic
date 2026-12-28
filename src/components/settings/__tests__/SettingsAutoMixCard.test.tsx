@@ -54,6 +54,7 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
       'false'
     )
     expect(screen.getByRole('button', { name: '1-3 自然' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '1-4 长融' })).toBeInTheDocument()
     expect(screen.getByText('柔滑 · 1-1 标准')).toBeInTheDocument()
     expect(screen.getByText(/约 8 秒等功率长交叉/)).toBeInTheDocument()
     expect(screen.getByText('更适合：抒情慢歌、流行人声、通用兜底')).toBeInTheDocument()
@@ -81,6 +82,12 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('smooth_natural'))
     expect(screen.getByText('柔滑 · 1-3 自然')).toBeInTheDocument()
     expect(screen.getByText(/约 1.5 秒自然收尾/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '1-4 长融' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('smooth_long'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('smooth_long'))
+    expect(screen.getByText('柔滑 · 1-4 长融')).toBeInTheDocument()
+    expect(screen.getByText(/约 12 秒等功率长交叉/)).toBeInTheDocument()
   })
 
   it('切换到节拍/滤波/切点家族时选中默认档位并刷新细分按钮', async () => {
@@ -97,6 +104,8 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
       )
     )
     expect(screen.getByRole('button', { name: '2-2 快接' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '2-3 乐句长混' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '2-4 乐句快接' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '1-1 标准' })).not.toBeInTheDocument()
     expect(screen.getByText('节拍 · 2-1 贴拍')).toBeInTheDocument()
 
@@ -105,6 +114,18 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('beat_quick'))
     expect(screen.getByText('节拍 · 2-2 快接')).toBeInTheDocument()
     expect(screen.getByText(/约 3 秒内完成交接/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '2-3 乐句长混' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('beat_phrase'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('beat_phrase'))
+    expect(screen.getByText('节拍 · 2-3 乐句长混')).toBeInTheDocument()
+    expect(screen.getByText(/四小节乐句边界/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '2-4 乐句快接' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('beat_phrase_quick'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('beat_phrase_quick'))
+    expect(screen.getByText('节拍 · 2-4 乐句快接')).toBeInTheDocument()
+    expect(screen.getByText(/曲尾强拍切入/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '滤波' }))
     await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('filter'))
@@ -115,6 +136,13 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('filter_fast'))
     expect(screen.getByText('滤波 · 3-2 快切')).toBeInTheDocument()
     expect(screen.getByText(/约 2.4 秒快速低通扫频/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '3-3 轻量长扫' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '3-3 轻量长扫' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('filter_light'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('filter_light'))
+    expect(screen.getByText('滤波 · 3-3 轻量长扫')).toBeInTheDocument()
+    expect(screen.getByText(/约 12 秒轻量低通长扫/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '切点' }))
     await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('cut_beat'))
@@ -123,6 +151,13 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     expect(screen.getByRole('button', { name: '切点' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('切点 · 4-1 直切')).toBeInTheDocument()
     expect(screen.getByText(/约 0.3 秒极短交叉/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '4-2 短扫切' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '4-2 短扫切' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('cut_sweep'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('cut_sweep'))
+    expect(screen.getByText('切点 · 4-2 短扫切')).toBeInTheDocument()
+    expect(screen.getByText(/短低通扫频/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('off'))

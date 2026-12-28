@@ -6,12 +6,14 @@
 //! 3. 过渡完成后只保留新曲目，取消/暂停/切歌/seek 通过递增令牌代数使控制器退出。
 //!
 //! 过渡手法按家族 + 细分档位组织：
-//! - 柔滑：1-1 标准（8s）、1-2 短叠（4s）、1-3 自然（1.5s）
-//! - 节拍：2-1 贴拍（BPM/拍点匹配）、2-2 快接（拍点对齐、不变速）
-//! - 滤波：3-1 标准（长扫频 + 强起音交接）、3-2 快切（短扫频 + 强起音交接）
-//! - 切点：4-1 强拍直切（拍点对齐的 0.3s 极短交叉）
+//! - 柔滑：1-1 标准（8s）、1-2 短叠（4s）、1-3 自然（1.5s）、1-4 长融（12s）
+//! - 节拍：2-1 贴拍（拍点对齐、8s 重叠，不变速）、2-2 快接（拍点对齐、3s 重叠）、
+//!   2-3 乐句长混（四小节乐句边界对齐）、2-4 乐句快接（小节边界对齐）
+//! - 滤波：3-1 标准（长扫频 + 低通淡出）、3-2 快切（短扫频 + 低通淡出）、
+//!   3-3 轻量长扫（浅低通长扫 + 低通淡出）
+//! - 切点：4-1 强拍直切（拍点对齐的 0.3s 极短交叉）、4-2 短扫切（拍点前短低通扫频后切入）
 //!
-//! 所有档位都走同一套安全兜底：尾静音对齐、前导静音跳过、响度匹配、峰值余量、
+//! 所有档位都走同一套安全兜底：尾静音对齐、前导静音跳过、响度匹配、
 //! 节拍/滤波类分析不可靠时退回短叠或首可听点切入。
 
 use std::collections::{HashMap, VecDeque};
@@ -31,9 +33,10 @@ use tracing::{info, warn};
 use crate::audio_decoder::AudioDecoderError;
 
 use super::automix_analysis::{
-    analyze_file, analyze_head_loudness, analyze_tail_beat, analyze_tail_loudness,
-    match_tempo_rate, BeatGrid, LoudnessProfile, TrackAnalysis,
+    analyze_file, analyze_head_loudness, analyze_tail_beat, analyze_tail_loudness, BeatGrid,
+    LoudnessProfile, TrackAnalysis, BEATS_PER_BAR,
 };
+use super::automix_limiter::AutoMixLimiterHandle;
 use super::gapless::{GaplessState, PreparedNext};
 use super::settlement::PlaySettlement;
 use super::state::{effective_decibels, PlaybackState, PlayerState};
@@ -49,16 +52,26 @@ pub enum AutoMixMode {
     SmoothShort,
     /// 1-3 自然收尾：1.5 秒微重叠，保留尾音/混响自然收束。
     SmoothNatural,
-    /// 2-1 贴拍融合：拍点切入 + ±6% 速度匹配 + 重叠后回速。
+    /// 1-4 长融：约 12 秒等功率长交叉，更早开始缓慢叠合。
+    SmoothLong,
+    /// 2-1 贴拍融合：拍点对齐切入、约 8 秒重叠，不变速以保持原曲音高。
     Beat,
     /// 2-2 强拍快接：拍点对齐切入，不变速、约 3 秒交接。
     BeatQuick,
-    /// 3-1 标准滤波冲切：尾段低通扫频收紧，在强起音处打开并交接。
+    /// 2-3 乐句长混：A 尾四小节乐句边界切入，B 从乐句起点进入，不变速、约 8 秒重叠。
+    BeatPhrase,
+    /// 2-4 乐句快接：A 尾小节强拍切入，B 从强拍进入，不变速、约 3 秒重叠。
+    BeatPhraseQuick,
+    /// 3-1 标准滤波冲切：尾段低通扫频收紧，在低通中淡出旧曲后干声交接下一首。
     Filter,
-    /// 3-2 快速滤波冲切：约 2.4 秒完成低通扫频与强起音交接。
+    /// 3-2 快速滤波冲切：约 2.4 秒完成低通扫频与低通淡出后交接。
     FilterFast,
+    /// 3-3 轻量长扫：约 12 秒浅低通缓慢收紧，再以低通淡出进入下一首。
+    FilterLight,
     /// 4-1 强拍直切：在当前曲拍点以约 0.3 秒极短交叉切入下一首。
     CutBeat,
+    /// 4-2 短扫切：在曲尾拍点前约 1.5 秒低通短扫并淡出旧曲，拍点处干声切入下一首。
+    CutSweep,
 }
 
 impl AutoMixMode {
@@ -67,11 +80,16 @@ impl AutoMixMode {
             "smooth" | "smooth_standard" => Self::Smooth,
             "smooth_short" => Self::SmoothShort,
             "smooth_natural" => Self::SmoothNatural,
+            "smooth_long" => Self::SmoothLong,
             "beat" | "beat_standard" => Self::Beat,
             "beat_quick" => Self::BeatQuick,
+            "beat_phrase" => Self::BeatPhrase,
+            "beat_phrase_quick" => Self::BeatPhraseQuick,
             "filter" | "filter_standard" => Self::Filter,
             "filter_fast" => Self::FilterFast,
+            "filter_light" => Self::FilterLight,
             "cut_beat" => Self::CutBeat,
+            "cut_sweep" => Self::CutSweep,
             _ => Self::Off,
         }
     }
@@ -92,11 +110,16 @@ impl AutoMixMode {
             Self::Smooth => "smooth",
             Self::SmoothShort => "smooth_short",
             Self::SmoothNatural => "smooth_natural",
+            Self::SmoothLong => "smooth_long",
             Self::Beat => "beat",
             Self::BeatQuick => "beat_quick",
+            Self::BeatPhrase => "beat_phrase",
+            Self::BeatPhraseQuick => "beat_phrase_quick",
             Self::Filter => "filter",
             Self::FilterFast => "filter_fast",
+            Self::FilterLight => "filter_light",
             Self::CutBeat => "cut_beat",
+            Self::CutSweep => "cut_sweep",
         }
     }
 
@@ -106,11 +129,16 @@ impl AutoMixMode {
             Self::Smooth => 1,
             Self::SmoothShort => 2,
             Self::SmoothNatural => 3,
-            Self::Beat => 4,
-            Self::BeatQuick => 5,
-            Self::Filter => 6,
-            Self::FilterFast => 7,
-            Self::CutBeat => 8,
+            Self::SmoothLong => 4,
+            Self::Beat => 5,
+            Self::BeatQuick => 6,
+            Self::Filter => 7,
+            Self::FilterFast => 8,
+            Self::FilterLight => 9,
+            Self::CutBeat => 10,
+            Self::BeatPhrase => 11,
+            Self::BeatPhraseQuick => 12,
+            Self::CutSweep => 13,
         }
     }
 
@@ -119,33 +147,44 @@ impl AutoMixMode {
             1 => Self::Smooth,
             2 => Self::SmoothShort,
             3 => Self::SmoothNatural,
-            4 => Self::Beat,
-            5 => Self::BeatQuick,
-            6 => Self::Filter,
-            7 => Self::FilterFast,
-            8 => Self::CutBeat,
+            4 => Self::SmoothLong,
+            5 => Self::Beat,
+            6 => Self::BeatQuick,
+            7 => Self::Filter,
+            8 => Self::FilterFast,
+            9 => Self::FilterLight,
+            10 => Self::CutBeat,
+            11 => Self::BeatPhrase,
+            12 => Self::BeatPhraseQuick,
+            13 => Self::CutSweep,
             _ => Self::Off,
         }
     }
 
-    /// 是否属于节拍家族（拍点切入，2-1/2-2）。
+    /// 是否属于节拍家族（拍点/乐句切入，2-1 至 2-4）。
     pub fn is_beat(self) -> bool {
-        matches!(self, Self::Beat | Self::BeatQuick)
+        matches!(
+            self,
+            Self::Beat | Self::BeatQuick | Self::BeatPhrase | Self::BeatPhraseQuick
+        )
     }
 
-    /// 是否需要当前曲的曲首/曲尾节拍网格：节拍家族与 4-1 强拍直切都依赖当前曲拍点。
+    /// 是否需要当前曲的曲首/曲尾节拍网格：节拍家族、4-1/4-2 切点都依赖当前曲拍点。
     pub fn uses_current_beat_grid(self) -> bool {
-        self.is_beat() || self == Self::CutBeat
+        self.is_beat() || matches!(self, Self::CutBeat | Self::CutSweep)
     }
 
-    /// 是否属于滤波家族（由主轨低通滤波完成扫频与交接）。
+    /// 是否属于滤波家族（由主轨低通滤波完成扫频与淡出）。
     pub fn is_filter(self) -> bool {
-        matches!(self, Self::Filter | Self::FilterFast)
+        matches!(
+            self,
+            Self::Filter | Self::FilterFast | Self::FilterLight | Self::CutSweep
+        )
     }
 
     /// 是否必须对下一首做节拍/强起音分析。
     fn needs_next_beat_analysis(self) -> bool {
-        self.is_beat() || self.is_filter() || self == Self::CutBeat
+        self.is_beat() || self.is_filter() || matches!(self, Self::CutBeat | Self::CutSweep)
     }
 
     /// 进度循环提前启动控制器的可听剩余窗口（秒）。
@@ -156,11 +195,16 @@ impl AutoMixMode {
             Self::Smooth => SMOOTH_OVERLAP_SECS,
             Self::SmoothShort => SMOOTH_SHORT_OVERLAP_SECS,
             Self::SmoothNatural => SMOOTH_NATURAL_OVERLAP_SECS,
+            Self::SmoothLong => SMOOTH_LONG_OVERLAP_SECS,
             Self::Beat => SMOOTH_OVERLAP_SECS,
             Self::BeatQuick => SMOOTH_SHORT_OVERLAP_SECS,
+            Self::BeatPhrase => PHRASE_ARM_WINDOW_SECS,
+            Self::BeatPhraseQuick => PHRASE_QUICK_ARM_WINDOW_SECS,
             Self::Filter => SMOOTH_OVERLAP_SECS,
             Self::FilterFast => FILTER_FAST_TOTAL_SECS,
+            Self::FilterLight => FILTER_LIGHT_TOTAL_SECS,
             Self::CutBeat => SMOOTH_SHORT_OVERLAP_SECS,
+            Self::CutSweep => CUT_SWEEP_ARM_WINDOW_SECS,
         }
     }
 }
@@ -171,10 +215,29 @@ pub const SMOOTH_OVERLAP_SECS: f64 = 8.0;
 pub const SMOOTH_SHORT_OVERLAP_SECS: f64 = 4.0;
 /// 1-3 自然收尾的目标重叠时长（秒）。
 pub const SMOOTH_NATURAL_OVERLAP_SECS: f64 = 1.5;
+/// 1-4 长融的目标重叠时长（秒）。
+pub const SMOOTH_LONG_OVERLAP_SECS: f64 = 12.0;
 /// 2-2 强拍快接的目标重叠时长（秒）。
 pub const BEAT_QUICK_OVERLAP_SECS: f64 = 3.0;
+/// 2-3 乐句长混的目标重叠时长（秒）。
+pub const PHRASE_OVERLAP_SECS: f64 = 8.0;
+/// 2-4 乐句快接的目标重叠时长（秒）。
+pub const PHRASE_QUICK_OVERLAP_SECS: f64 = 3.0;
+/// 乐句/小节档位等待最后边界时至少保留的可听重叠（秒），避免边界太贴曲尾。
+const PHRASE_MIN_OVERLAP_SECS: f64 = 1.0;
+const PHRASE_QUICK_MIN_OVERLAP_SECS: f64 = 2.0;
+/// 提前启动控制器的窗口：需覆盖四小节乐句周期（70 BPM 约 13.7s）加分析余量。
+const PHRASE_ARM_WINDOW_SECS: f64 = 24.0;
+const PHRASE_QUICK_ARM_WINDOW_SECS: f64 = 8.0;
 /// 4-1 强拍直切的目标交叉时长（秒）。
 pub const CUT_BEAT_OVERLAP_SECS: f64 = 0.3;
+/// 4-2 短扫切：曲尾拍点前低通扫频 + 淡出总时长约 1.5 秒（扫频 1.2s + 淡出 0.3s）。
+pub const CUT_SWEEP_TOTAL_SECS: f64 = 1.5;
+const CUT_SWEEP_FLOOR_HZ: f64 = 720.0;
+const CUT_SWEEP_RES_START: f64 = 0.08;
+const CUT_SWEEP_RES_END: f64 = 0.32;
+const CUT_SWEEP_MIN_OVERLAP_SECS: f64 = 0.6;
+const CUT_SWEEP_ARM_WINDOW_SECS: f64 = 3.0;
 /// 普通柔滑/回退路径的最小重叠时长（秒）。
 const MIN_SMOOTH_OVERLAP_SECS: f64 = 1.0;
 /// 自然收尾档位在极短剩余下的最小微叠时长（秒）。
@@ -198,7 +261,7 @@ const ANALYSIS_MAX_CONCURRENCY: usize = 2;
 /// 滤波冲切：打开状态截止频率与扫频终点频率（Hz）。
 pub const FILTER_OPEN_HZ: f64 = 20_000.0;
 pub const FILTER_CLOSED_HZ: f64 = 320.0;
-/// 3-1 标准滤波：目标在曲尾约 2 秒处打开滤波并交接，扫频 1.2–6 秒、快速交接 0.4–1.4 秒。
+/// 3-1 标准滤波：曲尾先做低通扫频，再在低通中把旧曲淡出到静音，扫频 1.2–6 秒、交接 0.4–1.4 秒。
 const FILTER_DROP_REMAINING_SECS: f64 = 2.0;
 const FILTER_SWEEP_MIN_SECS: f64 = 1.2;
 const FILTER_SWEEP_MAX_SECS: f64 = 6.0;
@@ -213,6 +276,13 @@ const FILTER_FAST_RES_START: f64 = 0.08;
 const FILTER_FAST_RES_END: f64 = 0.36;
 const FILTER_FAST_HANDOFF_MIN_SECS: f64 = 0.4;
 const FILTER_FAST_HANDOFF_MAX_SECS: f64 = 0.8;
+/// 3-3 轻量长扫：总交接约 12 秒，更早开始浅低通缓慢收紧，降低共振并保持更长交接。
+const FILTER_LIGHT_TOTAL_SECS: f64 = 12.0;
+const FILTER_LIGHT_CUTOFF_FLOOR_HZ: f64 = 560.0;
+const FILTER_LIGHT_RES_START: f64 = 0.06;
+const FILTER_LIGHT_RES_END: f64 = 0.30;
+const FILTER_LIGHT_HANDOFF_MIN_SECS: f64 = 1.8;
+const FILTER_LIGHT_HANDOFF_MAX_SECS: f64 = 2.4;
 /// 滤波交接阶段的最小淡入时长（秒）；交接本身 0.4–1.4 秒，极短下一首时仍保留 0.25 秒。
 const MIN_FILTER_HANDOFF_SECS: f64 = 0.25;
 
@@ -249,6 +319,22 @@ impl FilterTuning {
                 resonance_start: FILTER_FAST_RES_START,
                 resonance_end: FILTER_FAST_RES_END,
             }),
+            AutoMixMode::FilterLight => Some(Self {
+                mode,
+                total_secs: FILTER_LIGHT_TOTAL_SECS,
+                min_overlap_secs: MIN_SMOOTH_OVERLAP_SECS,
+                cutoff_floor_hz: FILTER_LIGHT_CUTOFF_FLOOR_HZ,
+                resonance_start: FILTER_LIGHT_RES_START,
+                resonance_end: FILTER_LIGHT_RES_END,
+            }),
+            AutoMixMode::CutSweep => Some(Self {
+                mode,
+                total_secs: CUT_SWEEP_TOTAL_SECS,
+                min_overlap_secs: CUT_SWEEP_MIN_OVERLAP_SECS,
+                cutoff_floor_hz: CUT_SWEEP_FLOOR_HZ,
+                resonance_start: CUT_SWEEP_RES_START,
+                resonance_end: CUT_SWEEP_RES_END,
+            }),
             _ => None,
         }
     }
@@ -256,6 +342,10 @@ impl FilterTuning {
     fn phases(&self, total_overlap: f64) -> (f64, f64) {
         if self.mode == AutoMixMode::FilterFast {
             filter_fast_phases(total_overlap)
+        } else if self.mode == AutoMixMode::FilterLight {
+            filter_light_phases(total_overlap)
+        } else if self.mode == AutoMixMode::CutSweep {
+            cut_sweep_phases(total_overlap)
         } else {
             filter_phases(total_overlap)
         }
@@ -280,19 +370,15 @@ impl TransitionLoudness {
     }
 }
 
-/// 一次过渡实际采用的响度匹配与峰值余量参数。
+/// 一次过渡实际采用的响度匹配参数。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TransitionMix {
-    pub(crate) tail_peak: f32,
-    pub(crate) head_peak: f32,
     pub(crate) match_db: f64,
 }
 
 impl TransitionMix {
     fn from_profiles(loudness: TransitionLoudness, gain_a_db: f64, gain_b_db: f64) -> Self {
         Self {
-            tail_peak: loudness.tail.peak,
-            head_peak: loudness.head.peak,
             match_db: loudness_match_db(loudness.tail, loudness.head, gain_a_db, gain_b_db),
         }
     }
@@ -336,15 +422,14 @@ fn current_attenuation_weight(progress: f64) -> f64 {
 /// 过渡期两轨的额外增益（dB）：
 /// - 响度匹配只衰减较响的一轨：当前曲更响时随过渡起点渐入压低当前曲；下一首更响时
 ///   在前 60% 压低下一首，再用 smoothstep 归零，收尾回到正常增益；
-/// - 再按两轨峰值之和做最坏情况相关叠加的峰值余量保护，使过渡中任意时刻的估计峰值
-///   不超过正常播放时的上限（满刻度或两首曲目各自稳态峰值中的较大者），避免等功率
-///   交叉时 +3 dB 削波。只衰减不提升，保护最多在满刻度双曲目时压低约 3 dB。
+/// - 不再按两轨峰值之和做静态共同衰减（会在等功率交叉中点制造约 3 dB 响度凹陷）；
+///   过渡期的峰值余量由 Kira 主轨样本级前瞻限幅器处理，只在混合峰值超过上限时平滑压低。
 pub(crate) fn transition_extra_db(
     progress: f64,
-    gain_a_db: f64,
-    gain_b_db: f64,
+    _gain_a_db: f64,
+    _gain_b_db: f64,
     mix: Option<TransitionMix>,
-    volume: f32,
+    _volume: f32,
 ) -> (f64, f64) {
     let Some(mix) = mix else {
         return (0.0, 0.0);
@@ -353,31 +438,12 @@ pub(crate) fn transition_extra_db(
     if p >= 1.0 {
         return (0.0, 0.0);
     }
-    let (fade_a, fade_b) = equal_power_gains(p);
     let (match_a_db, match_b_db) = if mix.match_db > 0.0 {
         (-mix.match_db * current_attenuation_weight(p), 0.0)
     } else {
         (0.0, mix.match_db * loudness_match_weight(p))
     };
-    let gain_a = crate::replay_gain::clamp_gain_db(gain_a_db);
-    let gain_b = crate::replay_gain::clamp_gain_db(gain_b_db);
-    let a_steady_peak = (mix.tail_peak.max(0.0) as f64) * 10f64.powf(gain_a / 20.0);
-    let b_steady_peak = (mix.head_peak.max(0.0) as f64) * 10f64.powf(gain_b / 20.0);
-    let a_peak = a_steady_peak * 10f64.powf(match_a_db / 20.0);
-    let b_peak = b_steady_peak * 10f64.powf(match_b_db / 20.0);
-    let raw_peak = fade_a as f64 * a_peak + fade_b as f64 * b_peak;
-    if !raw_peak.is_finite() || raw_peak <= 1e-12 {
-        return (match_a_db, match_b_db);
-    }
-    let volume = if volume.is_finite() {
-        volume.clamp(0.01, 1.0) as f64
-    } else {
-        1.0
-    };
-    let ceiling = (1.0 / volume).max(a_steady_peak).max(b_steady_peak);
-    let headroom = (ceiling / raw_peak).clamp(1e-3, 1.0);
-    let headroom_db = 20.0 * headroom.log10();
-    (match_a_db + headroom_db, match_b_db + headroom_db)
+    (match_a_db, match_b_db)
 }
 
 /// 等功率交叉淡化曲线：A 出、B 入，满足 gain_a² + gain_b² = 1。
@@ -495,12 +561,41 @@ pub(crate) fn filter_fast_phases(total_overlap: f64) -> (f64, f64) {
     (sweep, (total - sweep).max(0.0))
 }
 
+/// 4-2 短扫切的两个阶段时长（秒）：大部分时间做短低通扫频，末段短淡出收掉旧曲。
+pub(crate) fn cut_sweep_phases(total_overlap: f64) -> (f64, f64) {
+    let total = total_overlap.max(0.3);
+    if total <= 0.6 {
+        return (total * 0.5, total * 0.5);
+    }
+    let fade = (total * 0.2).clamp(0.15, 0.4);
+    let sweep = (total - fade).max(0.05);
+    (sweep, (total - sweep).max(0.0))
+}
+
+/// 滤波交接阶段的旧曲淡出增益：raised-cosine 从 1 平滑降到 0，保持低通湿声直至完全静音。
+pub(crate) fn filter_handoff_gain(progress: f64) -> f64 {
+    let p = progress.clamp(0.0, 1.0);
+    0.5 * (1.0 + (std::f64::consts::PI * p).cos())
+}
+
+/// 3-3 轻量长扫的两个阶段时长（秒）：长扫频占大部分窗口，保留 1.8–2.4 秒较长交接。
+pub(crate) fn filter_light_phases(total_overlap: f64) -> (f64, f64) {
+    let total = total_overlap.max(0.4);
+    if total <= 4.8 {
+        return (total * 0.55, total * 0.45);
+    }
+    let handoff =
+        (total * 0.22).clamp(FILTER_LIGHT_HANDOFF_MIN_SECS, FILTER_LIGHT_HANDOFF_MAX_SECS);
+    let sweep = (total - handoff).max(0.05);
+    (sweep, (total - sweep).max(0.0))
+}
+
 struct OutgoingTrack {
     handle: StreamingSoundHandle<AudioDecoderError>,
     gain_db: f64,
     /// 当前淡出增益系数（0..=1），供过渡中调音量/静音时同步旧曲音量。
     fade: f32,
-    /// 过渡期额外增益（峰值余量保护，dB），供过渡中调音量/静音时同步旧曲音量。
+    /// 过渡期额外增益（响度匹配，dB），供过渡中调音量/静音时同步旧曲音量。
     extra_db: f64,
     generation: u64,
 }
@@ -667,13 +762,13 @@ pub struct AutoMixShared {
     status: AtomicU8,
     /// 当前主句柄的淡入增益系数（0..=1），供 set_volume 计算实际 dB。
     current_fade_bits: AtomicU32,
-    /// 当前主句柄在过渡期的额外增益（dB：响度匹配 + 峰值余量），供 set_volume 同步。
+    /// 当前主句柄在过渡期的额外增益（dB：响度匹配），供 set_volume 同步。
     current_extra_db_bits: AtomicU64,
     runtime: Mutex<AutoMixRuntime>,
     analysis_cache: CachedAnalysis<Arc<TrackAnalysis>>,
     /// 当前曲尾段局部节拍网格缓存（含失败缓存，避免反复分析同一曲）。
     tail_beat_cache: CachedAnalysis<BeatGrid>,
-    /// 曲首/曲尾响度与峰值缓存（含失败缓存）；所有档位都用它做过渡期响度匹配。
+    /// 曲首/曲尾响度缓存（含失败缓存）；所有档位都用它做过渡期响度匹配。
     head_loudness_cache: CachedAnalysis<LoudnessProfile>,
     tail_loudness_cache: CachedAnalysis<LoudnessProfile>,
     analysis_permits: Semaphore,
@@ -681,6 +776,8 @@ pub struct AutoMixShared {
     prefetch_epoch: AtomicU64,
     /// Pro 版主轨低通滤波器句柄；正常播放时保持纯干声（Mix::DRY）。
     filter: StdMutex<Option<FilterHandle>>,
+    /// Pro 版主轨过渡期峰值限幅器句柄；仅在 AutoMix 双轨等功率交叉期间启用。
+    limiter: StdMutex<Option<AutoMixLimiterHandle>>,
 }
 
 /// 启动控制器所需的外部句柄（由进度循环提供，全部为 Arc 克隆）。
@@ -715,13 +812,31 @@ impl AutoMixShared {
             analysis_permits: Semaphore::new(ANALYSIS_MAX_CONCURRENCY),
             prefetch_epoch: AtomicU64::new(0),
             filter: StdMutex::new(None),
+            limiter: StdMutex::new(None),
         })
     }
 
-    /// 安装/替换主轨滤波句柄（音频管理器初始化或切换输出设备时调用）。
-    pub(crate) fn replace_filter_handle(&self, handle: FilterHandle) {
-        let mut guard = self.filter.lock().unwrap_or_else(|e| e.into_inner());
-        *guard = Some(handle);
+    /// 安装/替换主轨滤波与过渡期峰值限幅句柄（音频管理器初始化或切换输出设备时调用）。
+    pub(crate) fn replace_output_handles(
+        &self,
+        filter: FilterHandle,
+        limiter: AutoMixLimiterHandle,
+    ) {
+        {
+            let mut guard = self.filter.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(filter);
+        }
+        {
+            let mut guard = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(limiter);
+        }
+    }
+
+    fn set_limiter_enabled(&self, enabled: bool) {
+        let guard = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(handle) = guard.as_ref() {
+            handle.set_enabled(enabled);
+        }
     }
 
     fn with_filter<R>(&self, f: impl FnOnce(&mut FilterHandle) -> R) -> Option<R> {
@@ -760,16 +875,6 @@ impl AutoMixShared {
         self.with_filter(|fh| {
             fh.set_cutoff(cutoff, tween);
             fh.set_resonance(resonance, tween);
-        });
-    }
-
-    /// 在强起拍处迅速打开低通滤波并退出湿声，让下一首起音直接通过。
-    fn open_filter_now(&self) {
-        self.with_filter(|fh| {
-            fh.set_mode(FilterMode::LowPass);
-            fh.set_cutoff(FILTER_OPEN_HZ, Tween::default());
-            fh.set_resonance(0.0, Tween::default());
-            fh.set_mix(Mix::DRY, Tween::default());
         });
     }
 
@@ -836,6 +941,7 @@ impl AutoMixShared {
             }
         }
         self.reset_filter();
+        self.set_limiter_enabled(false);
     }
 
     /// 取消过渡并将当前主句柄恢复为正常音量与 1× 速率（seek / 切档位等场景）。
@@ -899,6 +1005,7 @@ impl AutoMixShared {
         self.status.store(0, Ordering::Release);
         self.set_current_fade(1.0);
         self.set_current_extra_db(0.0);
+        self.set_limiter_enabled(false);
         if let Some(path) = source_path {
             let mut rt = self.runtime.lock().await;
             rt.failed_source_path = Some(path);
@@ -950,7 +1057,7 @@ impl AutoMixShared {
             .await
     }
 
-    /// 读取/分析下一首曲首约 8 秒的响度与峰值；失败结果也会缓存，过渡时跳过响度匹配。
+    /// 读取/分析下一首曲首约 8 秒的响度；失败结果也会缓存，过渡时跳过响度匹配。
     async fn ensure_head_loudness(
         &self,
         path: &str,
@@ -977,7 +1084,7 @@ impl AutoMixShared {
             .await
     }
 
-    /// 读取/分析当前曲尾约 8 秒的响度与峰值；失败结果也会缓存，过渡时跳过响度匹配。
+    /// 读取/分析当前曲尾约 8 秒的响度；失败结果也会缓存，过渡时跳过响度匹配。
     async fn ensure_tail_loudness(
         &self,
         path: &str,
@@ -1233,7 +1340,7 @@ struct TransitionPlan {
     rate_b: f64,
     /// 下一首起播前 seek 到的位置（秒，0 表示从曲目开头播放）。
     start_offset_b: f64,
-    /// 曲尾/曲首响度材料；缺失时跳过响度匹配与峰值余量保护。
+    /// 曲尾/曲首响度材料；缺失时跳过响度匹配。
     loudness: Option<TransitionLoudness>,
     /// 当前曲文件末尾的静音时长（秒）；过渡终点按可听曲尾提前同样时长。
     trailing_silence: f64,
@@ -1280,7 +1387,14 @@ impl TransitionPlan {
 #[derive(Debug, Clone, Copy)]
 enum BeatWait {
     Beat(BeatGrid),
+    /// 乐句/强拍对齐切入：在曲尾最后一个满足最小重叠的乐句（stride=16）或强拍（stride=4）处开始。
+    Phrase {
+        grid: BeatGrid,
+        stride: usize,
+    },
     CutBeat(BeatGrid),
+    /// 4-2 短扫切：倒推曲尾拍点，提前总交接时长开始低通短扫。
+    CutSweep(BeatGrid),
 }
 
 /// 4-1 强拍直切的交接拍点：进入曲尾窗口（直切时长 + 一拍 + 20ms）后，
@@ -1300,6 +1414,57 @@ pub(crate) fn cut_beat_target(
             .map(|beat| beat.max(position))
             .unwrap_or(position),
     )
+}
+
+/// 乐句/小节档位的等待目标：取不晚于“可听曲尾前 `min_overlap`”的最后一个乐句/强拍边界；
+/// 若最后边界已经过去则立即在当前位置开始，避免错过边界后一直等到曲目结束。
+pub(crate) fn phrase_boundary_target(
+    grid: &BeatGrid,
+    position: f64,
+    audible_remaining: f64,
+    stride: usize,
+    min_overlap: f64,
+) -> Option<f64> {
+    if !grid.has_reliable_downbeat() || !position.is_finite() || !audible_remaining.is_finite() {
+        return None;
+    }
+    let deadline = position + audible_remaining - min_overlap.max(0.02);
+    let boundary = if stride <= BEATS_PER_BAR {
+        grid.downbeat_at_or_before(deadline)?
+    } else {
+        grid.phrase_start_at_or_before(deadline)?
+    };
+    Some(boundary.max(position))
+}
+
+/// 4-2 短扫切的开始时刻：取第一个不早于“当前位置 + 总交接时长”且不晚于“可听曲尾前 0.08s”的拍点
+/// 作为落刀拍，提前总交接时长开始扫频淡出，使低通淡出正好在拍点完成。
+/// 未进入曲尾窗口（剩余 > 总时长 + 一拍 + 0.35s）返回 None；窗口内没有再合适的拍点时立即开始兜底。
+pub(crate) fn cut_sweep_start_target(
+    grid: &BeatGrid,
+    position: f64,
+    audible_remaining: f64,
+    lead_secs: f64,
+) -> Option<f64> {
+    if !grid.is_reliable() || !position.is_finite() || !audible_remaining.is_finite() {
+        return None;
+    }
+    let lead = lead_secs.max(0.05);
+    if audible_remaining > lead + grid.beat_period() + 0.35 {
+        return None;
+    }
+    let audible_end = position + audible_remaining;
+    let deadline = (audible_end - MIN_CUT_OVERLAP_SECS).max(position);
+    let earliest_cut = position + lead - 0.01;
+    if earliest_cut <= deadline {
+        if let Some(cut) = grid
+            .beat_at_or_after(earliest_cut)
+            .filter(|&beat| beat <= deadline + 1e-6)
+        {
+            return Some((cut - lead).max(position));
+        }
+    }
+    Some(position)
 }
 
 /// 2-2 强拍快接 / 4-1 强拍直切共用的拍点对齐入场规划。
@@ -1360,7 +1525,7 @@ async fn run_controller(
     let mut wait_beat: Option<BeatWait> = None;
     let mut filter_entry_offset: f64 = 0.0;
 
-    // 所有档位（含柔滑渐变）都先用轻量曲首/曲尾分析取得响度与峰值，供过渡期匹配与峰值余量保护。
+    // 所有档位（含柔滑渐变）都先用轻量曲首/曲尾分析取得响度，供过渡期响度匹配。
     let (tail_loudness, head_loudness) = tokio::join!(
         async {
             match current_playback_path.as_deref() {
@@ -1387,7 +1552,7 @@ async fn run_controller(
         _ => None,
     };
     if loudness.is_none() {
-        warn!("AutoMix loudness profiles unavailable; skip loudness match and peak guard");
+        warn!("AutoMix loudness profiles unavailable; skip loudness match");
     }
     let trailing_silence = tail_loudness
         .filter(|profile| profile.is_valid())
@@ -1428,6 +1593,14 @@ async fn run_controller(
             loudness,
             trailing_silence,
         ),
+        AutoMixMode::SmoothLong => TransitionPlan::fade(
+            mode,
+            SMOOTH_LONG_OVERLAP_SECS,
+            MIN_SMOOTH_OVERLAP_SECS,
+            head_entry_offset,
+            loudness,
+            trailing_silence,
+        ),
         AutoMixMode::BeatQuick | AutoMixMode::CutBeat => TransitionPlan::fade(
             AutoMixMode::SmoothShort,
             SMOOTH_SHORT_OVERLAP_SECS,
@@ -1436,7 +1609,26 @@ async fn run_controller(
             loudness,
             trailing_silence,
         ),
-        AutoMixMode::Filter | AutoMixMode::FilterFast => {
+        AutoMixMode::BeatPhrase => TransitionPlan::fade(
+            AutoMixMode::Smooth,
+            SMOOTH_OVERLAP_SECS,
+            MIN_SMOOTH_OVERLAP_SECS,
+            head_entry_offset,
+            loudness,
+            trailing_silence,
+        ),
+        AutoMixMode::BeatPhraseQuick => TransitionPlan::fade(
+            AutoMixMode::SmoothShort,
+            SMOOTH_SHORT_OVERLAP_SECS,
+            MIN_SMOOTH_OVERLAP_SECS,
+            head_entry_offset,
+            loudness,
+            trailing_silence,
+        ),
+        AutoMixMode::Filter
+        | AutoMixMode::FilterFast
+        | AutoMixMode::FilterLight
+        | AutoMixMode::CutSweep => {
             let tuning = filter_tuning.expect("filter mode tuning");
             TransitionPlan::fade(
                 mode,
@@ -1490,79 +1682,38 @@ async fn run_controller(
 
         match mode {
             AutoMixMode::Beat => {
-                let pair = match (current_analysis, next_analysis) {
-                    (Some(a), Some(b))
-                        if b.is_reliable()
-                            && (a.is_reliable()
-                                || tail_grid.is_some_and(|grid| grid.is_reliable())) =>
-                    {
-                        Some((a, b))
-                    }
-                    _ => None,
-                };
-                let Some((a, b)) = pair else {
-                    info!(
-                        "AutoMix beat fallback to smooth: analysis unavailable or low confidence"
-                    );
-                    return finish_controller_wait(
-                        ctx,
-                        generation,
-                        mode,
-                        source_path,
-                        plan,
-                        wait_beat,
-                        filter_entry_offset,
-                        filter_tuning,
-                        loudness,
-                        trailing_silence,
-                    )
-                    .await;
-                };
-                let Some((wait_grid, using_tail)) = select_wait_grid(&a, tail_grid) else {
-                    info!(
-                        "AutoMix beat fallback to smooth: weak head grid with octave-shifted tail grid"
-                    );
-                    return finish_controller_wait(
-                        ctx,
-                        generation,
-                        mode,
-                        source_path,
-                        plan,
-                        wait_beat,
-                        filter_entry_offset,
-                        filter_tuning,
-                        loudness,
-                        trailing_silence,
-                    )
-                    .await;
-                };
-                let a_bpm = wait_grid.bpm;
-                if let Some(rate) = match_tempo_rate(a_bpm, b.bpm) {
-                    let start_offset = b.beat_entry_offset();
+                if let Some(entry) = plan_beat_aligned_entry(
+                    current_analysis.as_deref(),
+                    tail_grid,
+                    next_analysis.as_deref(),
+                    head_entry_offset,
+                ) {
                     plan = TransitionPlan {
                         mode,
                         overlap_target: SMOOTH_OVERLAP_SECS,
-                        min_overlap: MIN_SMOOTH_OVERLAP_SECS,
-                        rate_b: rate,
-                        start_offset_b: start_offset,
+                        min_overlap: MIN_BEAT_OVERLAP_SECS,
+                        rate_b: 1.0,
+                        start_offset_b: entry.start_offset,
                         loudness,
                         trailing_silence,
                     };
-                    wait_beat = Some(BeatWait::Beat(wait_grid));
+                    wait_beat = Some(BeatWait::Beat(entry.wait_grid));
                     info!(
-                        "AutoMix beat plan: A {:.1} BPM ({} conf {:.2}), B {:.1} BPM (conf {:.2}), rate {:.3}, B entry {:.2}s",
-                        a_bpm,
-                        if using_tail { "tail grid" } else { "head grid" },
-                        wait_grid.confidence,
-                        b.bpm,
-                        b.confidence,
-                        rate,
-                        start_offset
+                        "AutoMix beat plan: A {:.1} BPM ({} conf {:.2}), B entry {:.2}s ({}), no tempo change, overlap {:.1}s",
+                        entry.wait_grid.bpm,
+                        if entry.using_tail { "tail grid" } else { "head grid" },
+                        entry.wait_grid.confidence,
+                        entry.start_offset,
+                        if entry.beat_aligned {
+                            "beat aligned"
+                        } else {
+                            "first audible"
+                        },
+                        SMOOTH_OVERLAP_SECS
                     );
                 } else {
                     info!(
-                        "AutoMix beat fallback to smooth: tempo mismatch A {:.1} BPM, B {:.1} BPM",
-                        a_bpm, b.bpm
+                        "AutoMix beat fallback to smooth: current-track beat analysis unavailable or weak"
                     );
                 }
             }
@@ -1602,7 +1753,67 @@ async fn run_controller(
                     );
                 }
             }
-            AutoMixMode::Filter | AutoMixMode::FilterFast => {
+            AutoMixMode::BeatPhrase | AutoMixMode::BeatPhraseQuick => {
+                let phrase_long = mode == AutoMixMode::BeatPhrase;
+                let stride = if phrase_long { 16 } else { BEATS_PER_BAR };
+                let overlap_target = if phrase_long {
+                    PHRASE_OVERLAP_SECS
+                } else {
+                    PHRASE_QUICK_OVERLAP_SECS
+                };
+                let min_overlap = if phrase_long {
+                    PHRASE_MIN_OVERLAP_SECS
+                } else {
+                    PHRASE_QUICK_MIN_OVERLAP_SECS
+                };
+                let wait_grid = current_analysis
+                    .as_deref()
+                    .and_then(|a| select_wait_grid(a, tail_grid))
+                    .filter(|(grid, _)| grid.has_reliable_downbeat());
+                if let Some((wait_grid, using_tail)) = wait_grid {
+                    let (start_offset, entry_aligned) =
+                        match next_analysis.as_deref().filter(|b| b.is_reliable()) {
+                            Some(b) if phrase_long => b.phrase_entry_offset(),
+                            Some(b) => b.downbeat_entry_offset(),
+                            None => (head_entry_offset, false),
+                        };
+                    plan = TransitionPlan {
+                        mode,
+                        overlap_target,
+                        min_overlap,
+                        rate_b: 1.0,
+                        start_offset_b: start_offset,
+                        loudness,
+                        trailing_silence,
+                    };
+                    wait_beat = Some(BeatWait::Phrase {
+                        grid: wait_grid,
+                        stride,
+                    });
+                    info!(
+                        "AutoMix {} plan: A {:.1} BPM ({} conf {:.2}, downbeat {} conf {:.2}), B entry {:.2}s ({}), no tempo change, overlap {:.1}s",
+                        mode.as_str(),
+                        wait_grid.bpm,
+                        if using_tail { "tail grid" } else { "head grid" },
+                        wait_grid.confidence,
+                        wait_grid.downbeat_index,
+                        wait_grid.downbeat_confidence,
+                        start_offset,
+                        if entry_aligned {
+                            if phrase_long { "phrase aligned" } else { "downbeat aligned" }
+                        } else {
+                            "beat/first audible fallback"
+                        },
+                        overlap_target
+                    );
+                } else {
+                    info!(
+                        "AutoMix {} fallback to smooth: downbeat analysis unavailable or weak",
+                        mode.as_str()
+                    );
+                }
+            }
+            AutoMixMode::Filter | AutoMixMode::FilterFast | AutoMixMode::FilterLight => {
                 match next_analysis.as_ref().filter(|b| b.is_reliable()) {
                     Some(b) => {
                         filter_entry_offset = b.strong_entry;
@@ -1621,6 +1832,50 @@ async fn run_controller(
                             filter_entry_offset
                         );
                     }
+                }
+            }
+            AutoMixMode::CutSweep => {
+                if let Some(entry) = plan_beat_aligned_entry(
+                    current_analysis.as_deref(),
+                    tail_grid,
+                    next_analysis.as_deref(),
+                    head_entry_offset,
+                ) {
+                    plan = TransitionPlan {
+                        mode,
+                        overlap_target: CUT_SWEEP_TOTAL_SECS,
+                        min_overlap: CUT_SWEEP_MIN_OVERLAP_SECS,
+                        rate_b: 1.0,
+                        start_offset_b: entry.start_offset,
+                        loudness,
+                        trailing_silence,
+                    };
+                    filter_entry_offset = entry.start_offset;
+                    wait_beat = Some(BeatWait::CutSweep(entry.wait_grid));
+                    info!(
+                        "AutoMix cut_sweep plan: A {:.1} BPM ({} conf {:.2}), B entry {:.2}s ({}), sweep+fade {:.2}s floor {:.0}Hz",
+                        entry.wait_grid.bpm,
+                        if entry.using_tail { "tail grid" } else { "head grid" },
+                        entry.wait_grid.confidence,
+                        entry.start_offset,
+                        if entry.beat_aligned {
+                            "beat aligned"
+                        } else {
+                            "first audible"
+                        },
+                        CUT_SWEEP_TOTAL_SECS,
+                        CUT_SWEEP_FLOOR_HZ
+                    );
+                } else {
+                    filter_entry_offset = next_analysis
+                        .as_ref()
+                        .filter(|b| b.is_reliable())
+                        .map(|b| b.strong_entry)
+                        .unwrap_or(head_entry_offset);
+                    info!(
+                        "AutoMix cut_sweep fallback to tail filter sweep: current-track beat analysis unavailable or weak, B entry {:.2}s",
+                        filter_entry_offset
+                    );
                 }
             }
             AutoMixMode::CutBeat => {
@@ -1740,6 +1995,41 @@ async fn finish_controller_wait(
                     }
                 }
             }
+            Some(BeatWait::Phrase { grid, stride }) => {
+                if beat_target.is_none() {
+                    beat_target = phrase_boundary_target(
+                        grid,
+                        position,
+                        audible_remaining,
+                        *stride,
+                        plan.min_overlap,
+                    );
+                    if beat_target.is_none() && audible_remaining <= plan.overlap_target {
+                        break;
+                    }
+                }
+                if let Some(target) = beat_target {
+                    if position >= target - BEAT_WAIT_EARLY_SECS {
+                        break;
+                    }
+                }
+            }
+            Some(BeatWait::CutSweep(grid)) => {
+                let lead = filter_tuning
+                    .map(|tuning| tuning.total_secs)
+                    .unwrap_or(CUT_SWEEP_TOTAL_SECS);
+                if beat_target.is_none() {
+                    beat_target = cut_sweep_start_target(grid, position, audible_remaining, lead);
+                    if beat_target.is_none() && audible_remaining <= lead {
+                        break;
+                    }
+                }
+                if let Some(target) = beat_target {
+                    if position >= target - BEAT_WAIT_EARLY_SECS {
+                        break;
+                    }
+                }
+            }
             Some(BeatWait::CutBeat(a)) => {
                 if beat_target.is_none() {
                     if let Some(target) = cut_beat_target(a, position, audible_remaining) {
@@ -1795,13 +2085,14 @@ async fn finish_controller_wait(
     }
 }
 
-/// 3-1/3-2 滤波冲切：先自动收紧当前曲的低通截止频率，然后打开滤波并在下一首强起音点快速交接。
+/// 3-1/3-2/3-3/4-2 滤波交接：先自动收紧当前曲的低通截止频率，在低通中把旧曲淡出到静音，
+/// 再恢复干声起播下一首（4-2 会在拍点前倒推短扫，并把下一首对齐到拍点）。
 async fn run_filter_transition(
     ctx: &AutoMixControllerContext,
     generation: u64,
     source_path: &str,
     entry_offset: f64,
-    loudness: Option<TransitionLoudness>,
+    _loudness: Option<TransitionLoudness>,
     trailing_silence: f64,
     tuning: FilterTuning,
 ) -> Result<(), String> {
@@ -1832,8 +2123,9 @@ async fn run_filter_transition(
     let (sweep_secs, handoff_secs) = tuning.phases(total_overlap);
 
     ctx.automix.begin_filter_sweep(tuning);
+    let gain_a = ctx.gapless.lock().await.current_gain_db;
     info!(
-        "AutoMix {} filter sweep started (sweep {:.2}s, handoff {:.2}s, floor {:.0}Hz, B entry {:.2}s)",
+        "AutoMix {} filter sweep started (sweep {:.2}s, filtered fade-out {:.2}s, floor {:.0}Hz, B entry {:.2}s)",
         mode.as_str(),
         sweep_secs,
         handoff_secs,
@@ -1881,21 +2173,81 @@ async fn run_filter_transition(
         return Err("player not playing".to_string());
     }
 
-    // 强起拍处：迅速打开滤波，再从下一首有效起音点进入并快速交接旧歌。
-    ctx.automix.open_filter_now();
+    // 滤波交接：保持低通湿声把旧曲淡出到静音，再恢复干声起播下一首。
+    // 旧实现扫频后立即 open_filter_now 并让旧曲继续播放，旧曲会在 0.4–2.4 秒交接期内
+    // 从闷声突然恢复全频再淡出，产生明显的音色跳变与高频刺出；改为先闷声收掉旧曲，
+    // 下一首从干声直接进入，避免任何全频回跳，同时仍然没有两轨重叠。
+    info!(
+        "AutoMix {} filtered fade-out: closing old track in low-pass (handoff {:.2}s, offset {:.2}s)",
+        mode.as_str(),
+        handoff_secs,
+        entry_offset
+    );
+    let mut elapsed = 0.0f64;
+    let mut last = Instant::now();
+    loop {
+        if ctx.automix.generation() != generation {
+            return Err("transition superseded".to_string());
+        }
+        if ctx.automix.mode() != mode {
+            return Err("mode changed".to_string());
+        }
+        let state = ctx.state.read().await.state;
+        if state == PlaybackState::Stopped {
+            return Err("player stopped".to_string());
+        }
+        if state == PlaybackState::Paused {
+            last = Instant::now();
+            tokio::time::sleep(TICK).await;
+            continue;
+        }
+        let now = Instant::now();
+        elapsed += now.duration_since(last).as_secs_f64();
+        last = now;
+        let progress = (elapsed / handoff_secs.max(0.001)).clamp(0.0, 1.0);
+        let gain = filter_handoff_gain(progress);
+        let volume = ctx.state.read().await.volume;
+        ctx.automix.set_current_fade(gain as f32);
+        let fade_tween = Tween {
+            duration: TICK,
+            ..Default::default()
+        };
+        {
+            let mut handle = ctx.handle.lock().await;
+            if let Some(h) = handle.as_mut() {
+                h.set_volume(effective_decibels(volume * gain as f32, gain_a), fade_tween);
+            }
+        }
+        if progress >= 1.0 {
+            break;
+        }
+        tokio::time::sleep(TICK).await;
+    }
+
+    if ctx.automix.generation() != generation {
+        return Err("transition superseded".to_string());
+    }
+    if ctx.automix.mode() != mode {
+        return Err("mode changed".to_string());
+    }
+    if ctx.state.read().await.state != PlaybackState::Playing {
+        return Err("player not playing".to_string());
+    }
+
+    // 旧曲已在低通中淡出到静音：恢复干声后再启动下一首（约 20ms 微淡入防止爆音）。
+    ctx.automix.reset_filter();
     let plan = TransitionPlan {
         mode,
-        overlap_target: handoff_secs,
+        overlap_target: MIN_FILTER_HANDOFF_SECS,
         min_overlap: MIN_FILTER_HANDOFF_SECS,
         rate_b: 1.0,
         start_offset_b: entry_offset,
-        loudness,
+        loudness: None,
         trailing_silence,
     };
     info!(
-        "AutoMix {} filter drop: opening filter and handing off (handoff {:.2}s, offset {:.2}s)",
+        "AutoMix {} filter entry: next track starts dry after old track faded (offset {:.2}s)",
         mode.as_str(),
-        handoff_secs,
         entry_offset
     );
     start_transition(ctx, generation, source_path, plan).await
@@ -2057,6 +2409,10 @@ async fn start_transition(
         source_path
     );
 
+    // 双轨等功率交叉期间启用主轨前瞻峰值限幅；滤波家族交接时旧曲已单独淡出，
+    // 没有双轨叠加，不启用限幅，避免对单轨正常峰值做无意义压低。
+    ctx.automix.set_limiter_enabled(!plan.mode.is_filter());
+
     run_equal_power_fade(
         ctx,
         generation,
@@ -2164,6 +2520,7 @@ async fn run_equal_power_fade(
         }
         ctx.automix.status.store(0, Ordering::Release);
         ctx.automix.set_current_fade(1.0);
+        ctx.automix.set_limiter_enabled(false);
         info!("AutoMix {} transition finished", mode.as_str());
     }
 }
@@ -2316,6 +2673,19 @@ mod tests {
         assert!((b - 1.0).abs() < 1e-6);
     }
 
+    #[test]
+    fn filter_handoff_gain_fades_smoothly_to_silence() {
+        assert_close(filter_handoff_gain(0.0), 1.0, 1e-9, "start");
+        assert_close(filter_handoff_gain(0.5), 0.5, 1e-9, "mid");
+        assert_close(filter_handoff_gain(1.0), 0.0, 1e-9, "end");
+        let mut prev = f64::INFINITY;
+        for step in 0..=20 {
+            let gain = filter_handoff_gain(step as f64 / 20.0);
+            assert!(gain <= prev + 1e-12, "gain must be monotonic decreasing");
+            prev = gain;
+        }
+    }
+
     fn profile(rms: f32, peak: f32) -> LoudnessProfile {
         LoudnessProfile {
             rms,
@@ -2377,118 +2747,74 @@ mod tests {
     }
 
     #[test]
-    fn peak_guard_prevents_correlated_plus_three_db_sum() {
-        let mix = Some(TransitionMix {
-            tail_peak: 1.0,
-            head_peak: 1.0,
-            match_db: 0.0,
-        });
-        let (extra_a, extra_b) = transition_extra_db(0.5, 0.0, 0.0, mix, 1.0);
-        // 两首峰值都是满刻度时，中点为抵消最坏相关叠加需各降约 3.01 dB。
-        assert_close(extra_a, -3.0103, 0.01, "mid extra A");
-        assert_close(extra_b, extra_a, 1e-9, "mid extra B");
-
+    fn equal_power_midpoint_has_no_common_attenuation() {
+        let mix = Some(TransitionMix { match_db: 0.0 });
         for step in 0..=100 {
             let progress = step as f64 / 100.0;
-            let (ea, eb) = transition_extra_db(progress, 0.0, 0.0, mix, 1.0);
-            let (fa, fb) = equal_power_gains(progress);
-            let peak = fa as f64 * 10f64.powf(ea / 20.0) + fb as f64 * 10f64.powf(eb / 20.0);
-            assert!(
-                peak <= 1.0001,
-                "progress {progress}: guarded peak {peak} (a {ea}, b {eb})"
-            );
-            assert!(
-                ea <= 1e-9 && eb <= 1e-9,
-                "progress {progress}: boost {ea}/{eb}"
+            assert_eq!(
+                transition_extra_db(progress, 0.0, 0.0, mix, 1.0),
+                (0.0, 0.0),
+                "progress {progress}"
             );
         }
-        // 过渡两端没有额外衰减，避免开始/收尾出现音量跳变。
-        assert_eq!(transition_extra_db(0.0, 0.0, 0.0, mix, 1.0), (0.0, 0.0));
-        let (end_a, end_b) = transition_extra_db(1.0, 0.0, 0.0, mix, 1.0);
-        assert!(end_a.abs() < 1e-9 && end_b.abs() < 1e-9);
-    }
-
-    #[test]
-    fn peak_guard_leaves_low_level_tracks_untouched() {
-        let mix = Some(TransitionMix {
-            tail_peak: 0.5,
-            head_peak: 0.5,
-            match_db: 0.0,
-        });
-        for step in 0..=100 {
-            let progress = step as f64 / 100.0;
-            let (ea, eb) = transition_extra_db(progress, 0.0, 0.0, mix, 1.0);
-            let (fa, fb) = equal_power_gains(progress);
-            let peak = fa as f64 * 0.5 + fb as f64 * 0.5;
-            if peak <= 1.0 {
-                assert_eq!((ea, eb), (0.0, 0.0), "progress {progress}");
-            }
-        }
-        // 用户音量较低时满刻度曲目也有足够余量，不再削峰。
-        let full = Some(TransitionMix {
-            tail_peak: 1.0,
-            head_peak: 1.0,
-            match_db: 0.0,
-        });
-        let (low_a, low_b) = transition_extra_db(0.5, 0.0, 0.0, full, 0.5);
-        assert_close(low_a, 0.0, 1e-9, "low volume A");
-        assert_close(low_b, 0.0, 1e-9, "low volume B");
+        let (fa, fb) = equal_power_gains(0.5);
+        // 等功率中点两轨各 -3 dB 叠加后总功率仍为 1，不再追加共同衰减制造响度凹陷。
+        assert_close(
+            (fa as f64).powi(2) + (fb as f64).powi(2),
+            1.0,
+            1e-6,
+            "mid power",
+        );
         assert_eq!(transition_extra_db(0.5, 0.0, 0.0, None, 1.0), (0.0, 0.0));
     }
 
     #[test]
     fn loudness_match_never_boosts_and_decays_next_attenuation_after_sixty_percent() {
         // 当前曲更响（+6 dB）：压低当前曲，前 15% 渐入；下一首不提升。
-        let a_louder = Some(TransitionMix {
-            tail_peak: 1.0,
-            head_peak: 1.0,
-            match_db: 6.0,
-        });
+        let a_louder = Some(TransitionMix { match_db: 6.0 });
         assert_eq!(
             transition_extra_db(0.0, 0.0, 0.0, a_louder, 1.0),
             (0.0, 0.0)
         );
         let (start_a, start_b) = transition_extra_db(0.01, 0.0, 0.0, a_louder, 1.0);
         assert!(start_a > -0.2 && start_a < 0.0, "start ramp {start_a}");
-        assert!(start_b > -0.2 && start_b <= 0.0, "start next {start_b}");
+        assert_eq!(start_b, 0.0, "start next {start_b}");
         let (mid_a, mid_b) = transition_extra_db(0.5, 0.0, 0.0, a_louder, 1.0);
-        assert!(mid_a < -6.0 && mid_a > -9.1, "mid current {mid_a}");
-        assert!(mid_b <= 0.0 && mid_b > -1.0, "mid next {mid_b}");
+        assert_close(mid_a, -6.0, 1e-9, "mid current");
+        assert_eq!(mid_b, 0.0, "mid next");
 
         // 下一首更响（-6 dB）：前 60% 压低下一首，随后平滑归零，当前曲不被额外压低。
-        let b_louder = Some(TransitionMix {
-            tail_peak: 1.0,
-            head_peak: 1.0,
-            match_db: -6.0,
-        });
+        let b_louder = Some(TransitionMix { match_db: -6.0 });
         let (early_a, early_b) = transition_extra_db(0.3, 0.0, 0.0, b_louder, 1.0);
-        assert!(early_a <= 0.0 && early_a > -3.011, "current {early_a}");
-        assert_close(early_b - early_a, -6.0, 1e-9, "next attenuated");
+        assert_eq!(early_a, 0.0, "current not attenuated");
+        assert_close(early_b, -6.0, 1e-9, "next attenuated");
         // 下一首的 -6 dB 修正保持到 60%，之后平滑回零。
         let (hold_a, hold_b) = transition_extra_db(0.6, 0.0, 0.0, b_louder, 1.0);
-        assert_close(hold_b - hold_a, -6.0, 1e-9, "held until 60%");
+        assert_eq!(hold_a, 0.0);
+        assert_close(hold_b, -6.0, 1e-9, "held until 60%");
         assert_eq!(loudness_match_weight(0.2), 1.0);
         assert_eq!(loudness_match_weight(0.6), 1.0);
         assert!(loudness_match_weight(0.8) > 0.0 && loudness_match_weight(0.8) < 1.0);
         assert_eq!(loudness_match_weight(1.0), 0.0);
 
-        // 遍历全程：任何时刻最坏相关叠加峰值不超过正常播放上限，且没有任何正向提升。
+        // 遍历全程：没有任何正向提升，且只对较响的一轨施加不超过 6 dB 的衰减。
         for mix in [a_louder, b_louder] {
             let Some(mix) = mix else { continue };
             for step in 0..=100 {
                 let progress = step as f64 / 100.0;
                 let (ea, eb) = transition_extra_db(progress, 0.0, 0.0, Some(mix), 1.0);
-                let (fa, fb) = equal_power_gains(progress);
-                let peak = fa as f64 * 10f64.powf(ea / 20.0) + fb as f64 * 10f64.powf(eb / 20.0);
                 assert!(
-                    peak <= 1.0001,
-                    "progress {progress}: guarded peak {peak} (a {ea}, b {eb})"
+                    ea <= 1e-9 && eb <= 1e-9,
+                    "progress {progress}: boost {ea}/{eb}"
+                );
+                assert!(
+                    ea >= -6.0 - 1e-9 && eb >= -6.0 - 1e-9,
+                    "progress {progress}: excessive trim {ea}/{eb}"
                 );
                 if progress >= 1.0 {
                     assert_eq!((ea, eb), (0.0, 0.0));
                     continue;
                 }
-                // 峰值余量自身至多衰减约 3 dB（满刻度双曲目），没有正向提升。
                 let expected_match_a = if mix.match_db > 0.0 {
                     -mix.match_db * current_attenuation_weight(progress)
                 } else {
@@ -2499,14 +2825,8 @@ mod tests {
                 } else {
                     0.0
                 };
-                assert!(
-                    ea - expected_match_a >= -3.011 && eb - expected_match_b >= -3.011,
-                    "progress {progress}: excessive headroom trim {ea}/{eb}"
-                );
-                assert!(
-                    ea <= expected_match_a + 1e-9 && eb <= expected_match_b + 1e-9,
-                    "progress {progress}: unexpected boost {ea}/{eb}"
-                );
+                assert_close(ea, expected_match_a, 1e-9, "current match");
+                assert_close(eb, expected_match_b, 1e-9, "next match");
             }
         }
     }
@@ -2565,12 +2885,16 @@ mod tests {
             beat_phase: 0.2,
             first_audible: 0.0,
             strong_entry: 0.0,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         // 曲首低置信、曲尾置信明显更高：即使 BPM 偏差超过 3% 也采用曲尾局部网格。
         let tail = BeatGrid {
             bpm: 87.5,
             beat_phase: 0.4,
             confidence: 0.38,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let (grid, using_tail) = select_wait_grid(&head, Some(tail)).expect("grid");
         assert!(using_tail);
@@ -2581,6 +2905,8 @@ mod tests {
             bpm: 80.0,
             beat_phase: 0.1,
             confidence: 0.13,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let (grid, using_tail) = select_wait_grid(&head, Some(weak_tail)).expect("grid");
         assert!(!using_tail);
@@ -2595,11 +2921,15 @@ mod tests {
             beat_phase: 0.2,
             first_audible: 0.0,
             strong_entry: 0.0,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let tail = BeatGrid {
             bpm: 95.95,
             beat_phase: 0.3,
             confidence: 0.46,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let (grid, using_tail) = select_wait_grid(&weak_head, Some(tail)).expect("tail grid");
         assert!(using_tail);
@@ -2614,11 +2944,15 @@ mod tests {
             beat_phase: 0.2,
             first_audible: 0.0,
             strong_entry: 0.0,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let double_tail = BeatGrid {
             bpm: 158.7,
             beat_phase: 0.3,
             confidence: 0.25,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         assert!(select_wait_grid(&weak_head, Some(double_tail)).is_none());
     }
@@ -2632,11 +2966,15 @@ mod tests {
             beat_phase: 0.2,
             first_audible: 0.0,
             strong_entry: 0.0,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let tail = BeatGrid {
             bpm: 117.95,
             beat_phase: 0.4,
             confidence: 0.24,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let (grid, using_tail) = select_wait_grid(&head, Some(tail)).expect("grid");
         assert!(!using_tail);
@@ -2649,11 +2987,15 @@ mod tests {
             beat_phase: 0.1,
             first_audible: 0.0,
             strong_entry: 0.0,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let tail_3_2 = BeatGrid {
             bpm: 158.75,
             beat_phase: 0.2,
             confidence: 0.30,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let (grid, using_tail) = select_wait_grid(&head_3_2, Some(tail_3_2)).expect("grid");
         assert!(!using_tail);
@@ -2674,7 +3016,10 @@ mod tests {
         for mode in [
             AutoMixMode::Beat,
             AutoMixMode::BeatQuick,
+            AutoMixMode::BeatPhrase,
+            AutoMixMode::BeatPhraseQuick,
             AutoMixMode::CutBeat,
+            AutoMixMode::CutSweep,
         ] {
             assert_eq!(
                 analysis_paths_for_mode(mode, Some("/a.mp3"), "/b.mp3"),
@@ -2685,7 +3030,11 @@ mod tests {
                 vec!["/b.mp3".to_string()]
             );
         }
-        for mode in [AutoMixMode::Filter, AutoMixMode::FilterFast] {
+        for mode in [
+            AutoMixMode::Filter,
+            AutoMixMode::FilterFast,
+            AutoMixMode::FilterLight,
+        ] {
             assert_eq!(
                 analysis_paths_for_mode(mode, Some("/a.mp3"), "/b.mp3"),
                 vec!["/b.mp3".to_string()]
@@ -2695,6 +3044,7 @@ mod tests {
             AutoMixMode::Smooth,
             AutoMixMode::SmoothShort,
             AutoMixMode::SmoothNatural,
+            AutoMixMode::SmoothLong,
             AutoMixMode::Off,
         ] {
             assert!(analysis_paths_for_mode(mode, Some("/a.mp3"), "/b.mp3").is_empty());
@@ -2776,13 +3126,18 @@ mod tests {
             ("smooth_standard", AutoMixMode::Smooth),
             ("smooth_short", AutoMixMode::SmoothShort),
             ("smooth_natural", AutoMixMode::SmoothNatural),
+            ("smooth_long", AutoMixMode::SmoothLong),
             ("beat", AutoMixMode::Beat),
             ("beat_standard", AutoMixMode::Beat),
             ("beat_quick", AutoMixMode::BeatQuick),
+            ("beat_phrase", AutoMixMode::BeatPhrase),
+            ("beat_phrase_quick", AutoMixMode::BeatPhraseQuick),
             ("filter", AutoMixMode::Filter),
             ("filter_standard", AutoMixMode::Filter),
             ("filter_fast", AutoMixMode::FilterFast),
+            ("filter_light", AutoMixMode::FilterLight),
             ("cut_beat", AutoMixMode::CutBeat),
+            ("cut_sweep", AutoMixMode::CutSweep),
             (" BEAT_QUICK ", AutoMixMode::BeatQuick),
             ("unknown", AutoMixMode::Off),
             ("", AutoMixMode::Off),
@@ -2804,14 +3159,23 @@ mod tests {
     fn mode_helpers_classify_families_and_arm_windows() {
         assert!(AutoMixMode::Beat.is_beat());
         assert!(AutoMixMode::BeatQuick.is_beat());
+        assert!(AutoMixMode::BeatPhrase.is_beat());
+        assert!(AutoMixMode::BeatPhraseQuick.is_beat());
         assert!(!AutoMixMode::CutBeat.is_beat());
+        assert!(!AutoMixMode::CutSweep.is_beat());
         assert!(AutoMixMode::CutBeat.uses_current_beat_grid());
         assert!(AutoMixMode::BeatQuick.uses_current_beat_grid());
+        assert!(AutoMixMode::BeatPhrase.uses_current_beat_grid());
+        assert!(AutoMixMode::CutSweep.uses_current_beat_grid());
         assert!(!AutoMixMode::FilterFast.uses_current_beat_grid());
         assert!(AutoMixMode::Filter.is_filter());
         assert!(AutoMixMode::FilterFast.is_filter());
+        assert!(AutoMixMode::FilterLight.is_filter());
+        assert!(AutoMixMode::CutSweep.is_filter());
         assert!(!AutoMixMode::BeatQuick.is_filter());
         assert!(AutoMixMode::CutBeat.needs_next_beat_analysis());
+        assert!(AutoMixMode::BeatPhrase.needs_next_beat_analysis());
+        assert!(AutoMixMode::CutSweep.needs_next_beat_analysis());
         assert!(!AutoMixMode::SmoothShort.needs_next_beat_analysis());
         assert_close(AutoMixMode::Smooth.arm_window_secs(), 8.0, 1e-9, "smooth");
         assert_close(
@@ -2827,16 +3191,55 @@ mod tests {
             "natural",
         );
         assert_close(
+            AutoMixMode::SmoothLong.arm_window_secs(),
+            12.0,
+            1e-9,
+            "long",
+        );
+        assert!(!AutoMixMode::SmoothLong.needs_next_beat_analysis());
+        assert_close(
             AutoMixMode::FilterFast.arm_window_secs(),
             2.4,
             1e-9,
             "filter fast",
         );
         assert_close(
+            AutoMixMode::FilterLight.arm_window_secs(),
+            12.0,
+            1e-9,
+            "filter light",
+        );
+        assert_close(
             AutoMixMode::CutBeat.arm_window_secs(),
             4.0,
             1e-9,
             "cut fallback window",
+        );
+        assert_close(
+            AutoMixMode::BeatPhrase.arm_window_secs(),
+            PHRASE_ARM_WINDOW_SECS,
+            1e-9,
+            "phrase arm window",
+        );
+        assert_close(
+            AutoMixMode::BeatPhraseQuick.arm_window_secs(),
+            PHRASE_QUICK_ARM_WINDOW_SECS,
+            1e-9,
+            "phrase quick arm window",
+        );
+        assert_close(
+            AutoMixMode::CutSweep.arm_window_secs(),
+            CUT_SWEEP_ARM_WINDOW_SECS,
+            1e-9,
+            "cut sweep arm window",
+        );
+        assert_close(
+            FilterTuning::for_mode(AutoMixMode::CutSweep)
+                .expect("cut sweep tuning")
+                .total_secs,
+            CUT_SWEEP_TOTAL_SECS,
+            1e-9,
+            "cut sweep total",
         );
     }
 
@@ -2909,9 +3312,15 @@ mod tests {
     fn filter_variants_have_bounded_phases_and_cutoffs() {
         let standard = FilterTuning::for_mode(AutoMixMode::Filter).expect("standard tuning");
         let fast = FilterTuning::for_mode(AutoMixMode::FilterFast).expect("fast tuning");
+        let light = FilterTuning::for_mode(AutoMixMode::FilterLight).expect("light tuning");
         assert!(FilterTuning::for_mode(AutoMixMode::CutBeat).is_none());
         assert!(fast.cutoff_floor_hz > standard.cutoff_floor_hz);
-        assert!(fast.resonance_end < standard.resonance_end);
+        assert!(light.cutoff_floor_hz > standard.cutoff_floor_hz);
+        assert!(light.cutoff_floor_hz < fast.cutoff_floor_hz);
+        assert!(light.resonance_end < standard.resonance_end);
+        assert!(light.resonance_end < fast.resonance_end);
+        assert!(light.resonance_start < fast.resonance_start);
+        assert!(light.total_secs > standard.total_secs);
         assert!(fast.total_secs < standard.total_secs);
 
         let (sweep, handoff) = standard.phases(SMOOTH_OVERLAP_SECS);
@@ -2927,6 +3336,24 @@ mod tests {
         );
         assert_close(sweep + handoff, FILTER_FAST_TOTAL_SECS, 1e-9, "fast total");
 
+        let (sweep, handoff) = light.phases(FILTER_LIGHT_TOTAL_SECS);
+        assert_close(sweep, 9.6, 1e-9, "light sweep");
+        assert_close(handoff, 2.4, 1e-9, "light handoff");
+        assert_close(
+            sweep + handoff,
+            FILTER_LIGHT_TOTAL_SECS,
+            1e-9,
+            "light total",
+        );
+        assert_close(
+            filter_sweep_cutoff_to(1.0, light.cutoff_floor_hz),
+            FILTER_LIGHT_CUTOFF_FLOOR_HZ,
+            1e-9,
+            "light cutoff end",
+        );
+
+        let (sweep, handoff) = light.phases(4.0);
+        assert_close(sweep + handoff, 4.0, 1e-9, "light short total");
         let (sweep, handoff) = fast.phases(0.6);
         assert_close(sweep + handoff, 0.6, 1e-9, "fast late total");
         assert_close(
@@ -2953,6 +3380,8 @@ mod tests {
             bpm: 120.0,
             beat_phase: 0.0,
             confidence: 0.5,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         // 120 BPM 每 0.5s 一拍；窗口 = 0.3 + 0.5 + 0.02 = 0.82s。
         assert!(cut_beat_target(&grid, 98.0, 2.0).is_none());
@@ -2971,6 +3400,8 @@ mod tests {
             bpm: 120.0,
             beat_phase: 0.0,
             confidence: 0.0,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let target = cut_beat_target(&weak, 99.3, 0.7).expect("weak fallback");
         assert_close(target, 99.3, 1e-9, "weak immediate");
@@ -2979,9 +3410,77 @@ mod tests {
             bpm: 120.0,
             beat_phase: 0.25,
             confidence: 0.5,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let target = cut_beat_target(&delayed, 0.0, 0.2).expect("before first beat");
         assert_close(target, 0.0, 1e-9, "before first beat");
+    }
+
+    #[test]
+    fn cut_sweep_phases_split_short_sweep_and_fade() {
+        let tuning = FilterTuning::for_mode(AutoMixMode::CutSweep).expect("cut sweep tuning");
+        let (sweep, fade) = tuning.phases(CUT_SWEEP_TOTAL_SECS);
+        assert_close(sweep, 1.2, 1e-9, "cut sweep");
+        assert_close(fade, 0.3, 1e-9, "cut fade");
+        assert_close(
+            filter_sweep_cutoff_to(1.0, tuning.cutoff_floor_hz),
+            CUT_SWEEP_FLOOR_HZ,
+            1e-9,
+            "cut sweep floor",
+        );
+        let (sweep, fade) = tuning.phases(0.4);
+        assert_close(sweep + fade, 0.4, 1e-9, "late total");
+    }
+
+    #[test]
+    fn phrase_boundary_target_picks_last_phrase_or_downbeat_near_tail() {
+        let grid = BeatGrid {
+            bpm: 120.0,
+            beat_phase: 0.0,
+            confidence: 0.6,
+            downbeat_index: 0,
+            downbeat_confidence: 0.5,
+        };
+        // 120 BPM：强拍每 2s，四小节乐句每 8s；曲尾在 114s，min_overlap 1s → deadline 113s。
+        let target = phrase_boundary_target(&grid, 90.0, 24.0, 16, 1.0).expect("phrase target");
+        assert_close(target, 112.0, 1e-9, "last phrase before deadline");
+        let target = phrase_boundary_target(&grid, 112.2, 1.8, 16, 1.0).expect("late phrase");
+        assert_close(target, 112.2, 1e-9, "already past boundary");
+
+        let target = phrase_boundary_target(&grid, 110.0, 4.5, 4, 2.0).expect("downbeat target");
+        assert_close(target, 112.0, 1e-9, "last downbeat before deadline");
+
+        let weak = BeatGrid {
+            downbeat_confidence: 0.0,
+            ..grid
+        };
+        assert!(phrase_boundary_target(&weak, 90.0, 24.0, 16, 1.0).is_none());
+    }
+
+    #[test]
+    fn cut_sweep_start_target_aligns_cut_on_beat_near_audible_end() {
+        let grid = BeatGrid {
+            bpm: 120.0,
+            beat_phase: 0.25,
+            confidence: 0.6,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
+        };
+        // 拍点 0.25 + k*0.5；曲尾 100.0s，lead=1.5s，deadline=99.92s。
+        // position=98.0 时 remaining=2.0 > 1.5+0.5+0.35=2.35? 否，进入窗口。
+        let target = cut_sweep_start_target(&grid, 98.0, 2.0, 1.5).expect("start target");
+        assert_close(target, 98.25, 1e-9, "sweep starts 1.5s before 99.75 beat");
+        // 剩余 2.5s 尚未进入窗口。
+        assert!(cut_sweep_start_target(&grid, 97.5, 2.5, 1.5).is_none());
+        // 极晚启动：立即开始兜底。
+        let late = cut_sweep_start_target(&grid, 99.7, 0.3, 1.5).expect("late start");
+        assert_close(late, 99.7, 1e-9, "late immediate");
+        let weak = BeatGrid {
+            confidence: 0.0,
+            ..grid
+        };
+        assert!(cut_sweep_start_target(&weak, 98.0, 2.0, 1.5).is_none());
     }
 
     #[test]
@@ -3012,6 +3511,8 @@ mod tests {
             beat_phase: 0.1,
             first_audible: 0.0,
             strong_entry: 0.0,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let next = TrackAnalysis {
             bpm: 100.0,
@@ -3019,6 +3520,8 @@ mod tests {
             beat_phase: 0.25,
             first_audible: 1.2,
             strong_entry: 1.2,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let aligned =
             plan_beat_aligned_entry(Some(&current), None, Some(&next), 0.0).expect("planned");
