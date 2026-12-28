@@ -31,7 +31,7 @@ describe('buildAgentSkillText', () => {
     expect(skill).toContain('冷启动默认直接进入 Mini')
     expect(skill).toContain('专辑封面已按统一规则去重共享缓存')
     if (IS_PRO_EDITION) {
-      expect(skill).toContain('WMA / APE / WV / TTA 扩展格式回退')
+      expect(skill).toContain('WMA / APE / TAK / WV / TTA 扩展格式回退')
       expect(skill).toContain('Mac 液态玻璃整屏主题')
     } else {
       expect(skill).toContain('不提供 Agent 页面与液态玻璃相关入口')

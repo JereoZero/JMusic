@@ -1,7 +1,7 @@
 //! 统一播放解码入口。
 //!
 //! 播放链路只依赖 `AudioDecoder`，不直接绑定具体解码实现；默认优先走 Symphonia，
-//! Pro 构建（`pro-formats`）中 WMA/APE/WavPack/TTA 直接走 FFmpeg 子进程后端，
+//! Pro 构建（`pro-formats`）中 WMA/APE/TAK/WavPack/TTA 直接走 FFmpeg 子进程后端，
 //! 其余格式在 Symphonia 打不开时回退到 FFmpeg。
 
 #[cfg(feature = "pro-formats")]
@@ -378,6 +378,126 @@ mod tests {
             }
             assert_eq!(after_seek, 22_050, "{name} frames after seek");
         }
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_tak_fixtures_decode_and_seek_through_audio_decoder() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffmpeg",
+                "audio_decoder tak full decode",
+            );
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder tak full decode",
+            );
+            return;
+        }
+        for name in [
+            "tak_16_mono_p2.tak",
+            "tak_16_stereo_p2.tak",
+            "tak_16_stereo_tagged.tak",
+            "tak_24_mono_p2.tak",
+            "tak_24_stereo_p2.tak",
+        ] {
+            let path = fixture_path(name);
+            let mut decoder =
+                AudioDecoder::open(&path).unwrap_or_else(|error| panic!("open {name}: {error}"));
+            assert!(
+                matches!(decoder.backend, AudioDecoderBackend::Ffmpeg(_)),
+                "{name} should use the FFmpeg backend directly"
+            );
+            assert_eq!(decoder.sample_rate(), 44_100, "{name}");
+            assert_eq!(decoder.num_frames(), 44_100, "{name}");
+
+            let mut decoded = 0usize;
+            let mut peak = 0.0f32;
+            loop {
+                match decoder.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        decoded += frames.len();
+                        for frame in &frames {
+                            peak = peak.max(frame.left.abs().max(frame.right.abs()));
+                        }
+                    }
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                    )) => break,
+                    Err(error) => panic!("decode {name}: {error}"),
+                }
+            }
+            assert_eq!(decoded, 44_100, "{name} decoded frames");
+            assert!(peak > 0.01, "{name} PCM looks silent: peak={peak}");
+
+            let mut seek_test =
+                AudioDecoder::open(&path).unwrap_or_else(|error| panic!("reopen {name}: {error}"));
+            assert_eq!(seek_test.seek(22_050).expect("seek midpoint"), 22_050);
+            let mut after_seek = 0usize;
+            loop {
+                match seek_test.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        after_seek += frames.len();
+                    }
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                    )) => break,
+                    Err(error) => panic!("decode after seek {name}: {error}"),
+                }
+            }
+            assert_eq!(after_seek, 22_050, "{name} frames after seek");
+        }
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn truncated_tak_fails_through_audio_decoder_instead_of_padding() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffmpeg", "audio_decoder truncated tak");
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder truncated tak",
+            );
+            return;
+        }
+        let path = fixture_path("negative_truncated.tak");
+        let mut decoder = AudioDecoder::open(&path).expect("truncated TAK header should open");
+        let mut decoded = 0usize;
+        let error = loop {
+            match decoder.decode() {
+                Ok(frames) => {
+                    assert!(!frames.is_empty(), "truncated TAK returned empty success");
+                    decoded += frames.len();
+                    assert!(
+                        decoded < 44_100,
+                        "truncated TAK must fail before padding to declared length, decoded={decoded}"
+                    );
+                }
+                Err(error) => break error,
+            }
+        };
+        assert!(
+            matches!(
+                &error,
+                AudioDecoderError::Ffmpeg(crate::ffmpeg_decoder::FfmpegDecoderError::DecodeFailed(
+                    _
+                ))
+            ),
+            "expected FFmpeg DecodeFailed, got {error:?}"
+        );
+        assert!(decoded < 44_100);
     }
 
     #[cfg(feature = "pro-formats")]

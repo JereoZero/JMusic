@@ -784,7 +784,7 @@ mod tests {
     #[test]
     fn audio_extension_accepts_pro_playback_formats_only_with_feature() {
         let expected = cfg!(feature = "pro-formats");
-        for path in ["song.wma", "song.APE", "song.WV", "song.tta"] {
+        for path in ["song.wma", "song.APE", "song.TAK", "song.WV", "song.tta"] {
             assert_eq!(
                 validate_audio_extension(path),
                 expected,

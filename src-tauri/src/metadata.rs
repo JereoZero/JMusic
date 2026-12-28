@@ -45,7 +45,7 @@ impl MetadataExtractor {
         match Self::extract_with_lofty(path) {
             Ok(metadata) => Ok(metadata),
             Err(error) => {
-                // Pro 构建新增的 WMA/TTA 不在 lofty 支持范围内，用 FFprobe 兜底读取
+                // Pro 构建新增的 WMA/TAK/TTA 不在 lofty 支持范围内，用 FFprobe 兜底读取
                 // 标题/歌手/专辑/时长；APE 可由 lofty 读取属性与 APEv2 文本标签，
                 // 其封面由 `extract_ape_cover` 直接解析 ApeTag 二进制图片项。
                 // 标准版行为保持不变。
@@ -388,6 +388,52 @@ mod tests {
         assert!((metadata.duration - 1.0).abs() < 0.01);
         let cover = metadata.cover.expect("APE tagged fixture cover");
         let image = image::load_from_memory(&cover).expect("decode APE cover");
+        assert_eq!((image.width(), image.height()), (32, 32));
+    }
+
+    /// TAK 真实样本：Lofty 不支持该格式，由 FFprobe 兜底读取属性与 APEv2 标签，
+    /// 封面通过 attached_pic 图片流由 FFmpeg 提取。
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_tak_fixtures_extract_metadata_and_cover() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffmpeg", "metadata TAK fixtures");
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffprobe", "metadata TAK fixtures");
+            return;
+        }
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        for name in [
+            "tak_16_mono_p2.tak",
+            "tak_16_stereo_p2.tak",
+            "tak_24_mono_p2.tak",
+            "tak_24_stereo_p2.tak",
+        ] {
+            let path = fixture_dir.join(name);
+            let metadata = MetadataExtractor::extract_blocking(path.to_str().unwrap())
+                .unwrap_or_else(|error| panic!("extract {name}: {error}"));
+            assert!(
+                (metadata.duration - 1.0).abs() < 0.01,
+                "{name} duration should be 1s, got {}",
+                metadata.duration
+            );
+            assert!(metadata.title.is_none(), "{name} should have no title tag");
+            assert!(metadata.cover.is_none(), "{name} should have no cover");
+        }
+
+        let tagged = fixture_dir.join("tak_16_stereo_tagged.tak");
+        let metadata = MetadataExtractor::extract_blocking(tagged.to_str().unwrap())
+            .expect("TAK tagged fixture metadata");
+        assert_eq!(metadata.title.as_deref(), Some("TAK Tagged Fixture"));
+        assert_eq!(metadata.artist.as_deref(), Some("JlocalMusic Test"));
+        assert_eq!(metadata.album.as_deref(), Some("Format Base 1D"));
+        assert_eq!(metadata.album_artist.as_deref(), Some("JlocalMusic"));
+        assert_eq!(metadata.track_number, Some(8));
+        assert!((metadata.duration - 1.0).abs() < 0.01);
+        let cover = metadata.cover.expect("TAK tagged fixture cover");
+        let image = image::load_from_memory(&cover).expect("decode TAK cover");
         assert_eq!((image.width(), image.height()), (32, 32));
     }
 

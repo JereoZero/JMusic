@@ -220,7 +220,7 @@ where
             Default::default()
         });
     // 旧版本（或标准版）曾把某些格式写成「不支持」占位并自动隐藏。
-    // 当前构建如果已把这些扩展名纳入曲库白名单（例如 Pro 的 wma/ape/wv/tta），
+    // 当前构建如果已把这些扩展名纳入曲库白名单（例如 Pro 的 wma/ape/tak/wv/tta），
     // 必须强制重扫这些旧占位路径，并在落库成功后解除其历史隐藏状态。
     let legacy_supported_placeholders: std::collections::HashSet<String> = db
         .get_unsupported_placeholder_paths()

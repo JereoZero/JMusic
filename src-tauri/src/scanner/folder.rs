@@ -643,6 +643,7 @@ impl FolderScanner {
             "ncm" => "网易云加密格式",
             "qmc" | "qmc0" | "qmc3" => "QQ音乐加密格式",
             "ape" => "APE格式",
+            "tak" => "TAK格式",
             "wv" | "wvc" => "WavPack格式",
             "wma" => "WMA格式",
             "tta" => "TTA格式",
@@ -863,6 +864,76 @@ mod tests {
             for song in &result.encrypted_songs {
                 assert!(song.is_placeholder);
                 assert!(song.title.contains("[APE格式]"), "title: {}", song.title);
+                assert_eq!(song.artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+                assert_eq!(song.album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+                assert!(song.cover.is_none());
+            }
+        }
+    }
+
+    /// 真实 TAK 夹具扫描：Pro 版按正常歌曲入库并解析标签/封面，标准版保持
+    /// 「TAK格式」占位记录（不改变标准版行为）。
+    #[tokio::test]
+    async fn tak_fixtures_scan_as_normal_songs_only_in_pro_build() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let fixture_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        std::fs::copy(
+            fixture_dir.join("tak_16_stereo_tagged.tak"),
+            tmp.path().join("tagged.tak"),
+        )
+        .unwrap();
+        std::fs::copy(
+            fixture_dir.join("tak_16_stereo_p2.tak"),
+            tmp.path().join("plain.tak"),
+        )
+        .unwrap();
+
+        let result = FolderScanner::with_timeout(Duration::from_secs(30))
+            .scan(tmp.path().to_str().unwrap(), HashMap::new(), TestEmitter)
+            .await
+            .unwrap();
+
+        if cfg!(feature = "pro-formats") {
+            assert!(result.encrypted_songs.is_empty());
+            assert!(
+                result.metadata_errors.is_empty(),
+                "unexpected metadata errors: {:?}",
+                result.metadata_errors
+            );
+            assert_eq!(result.normal_songs.len(), 2);
+            let tagged = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("tagged.tak"))
+                .expect("tagged.tak song");
+            assert_eq!(tagged.title, "TAK Tagged Fixture");
+            assert_eq!(tagged.artist, "JlocalMusic Test");
+            assert_eq!(tagged.album, "Format Base 1D");
+            assert_eq!(tagged.album_artist.as_deref(), Some("JlocalMusic"));
+            assert_eq!(tagged.track_number, Some(8));
+            assert!((tagged.duration - 1.0).abs() < 0.01);
+            assert!(tagged.cover.is_some(), "tagged TAK cover should persist");
+            assert!(!tagged.is_placeholder);
+
+            let plain = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("plain.tak"))
+                .expect("plain.tak song");
+            assert_eq!(plain.title, "plain");
+            assert_eq!(plain.artist, "Unknown Artist");
+            assert_eq!(plain.album, "Unknown Album");
+            assert!(plain.cover.is_none());
+            assert!((plain.duration - 1.0).abs() < 0.01);
+            assert!(!plain.is_placeholder);
+        } else {
+            assert!(result.normal_songs.is_empty());
+            assert!(result.metadata_errors.is_empty());
+            assert_eq!(result.encrypted_songs.len(), 2);
+            for song in &result.encrypted_songs {
+                assert!(song.is_placeholder);
+                assert!(song.title.contains("[TAK格式]"), "title: {}", song.title);
                 assert_eq!(song.artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
                 assert_eq!(song.album, UNSUPPORTED_PLACEHOLDER_ALBUM);
                 assert!(song.cover.is_none());
