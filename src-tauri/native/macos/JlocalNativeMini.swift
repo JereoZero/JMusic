@@ -172,7 +172,7 @@ private final class NativeMiniModel: ObservableObject {
     @Published var title: String = "未在播放"
     @Published var artist: String = ""
     @Published var isPlaying: Bool = false
-    @Published var coverImage: NSImage?
+    @Published var coverImage: CGImage?
     @Published var accentColor: Color = Color(red: 0.27, green: 0.52, blue: 0.98)
     /// 前景强调色：保留主题色相与原始饱和度，仅对过暗颜色做最低亮度兜底。
     @Published var accentForegroundColor: Color = Color(red: 0.27, green: 0.52, blue: 0.98)
@@ -188,7 +188,7 @@ private final class NativeMiniModel: ObservableObject {
     @Published var duration: Double = 0
     @Published var position: Double = 0
     @Published var side: CGFloat = kMiniDefaultSide
-    /// 正在拖动缩放窗口：封面改用中档插值，避免每一帧高成本重采样拖慢跟手手感。
+    /// 正在拖动缩放窗口（保留状态标记，供其他交互分支使用）。
     @Published var isResizing: Bool = false
     /// 播放列表自绘滚动条状态，独立于主 UIState，滚动时只刷新滚动条本身。
     let queueScroll = QueueScrollModel()
@@ -271,13 +271,17 @@ private final class NativeMiniModel: ObservableObject {
         }
     }
 
-    private static func decodeCover(_ dataUrl: String?) -> NSImage? {
+    private static func decodeCover(_ dataUrl: String?) -> CGImage? {
         guard let dataUrl, let comma = dataUrl.firstIndex(of: ",") else { return nil }
         let base64 = String(dataUrl[dataUrl.index(after: comma)...])
-        guard let data = Data(base64Encoded: base64, options: [.ignoreUnknownCharacters]) else {
+        guard let data = Data(base64Encoded: base64, options: [.ignoreUnknownCharacters]),
+              let image = NSImage(data: data),
+              image.size.width > 0,
+              image.size.height > 0 else {
             return nil
         }
-        return NSImage(data: data)
+        var proposedRect = NSRect(origin: .zero, size: image.size)
+        return image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil)
     }
 }
 
@@ -2440,6 +2444,99 @@ private final class MiniHitSlopNSView: MiniWindowDragNSView {
     }
 }
 
+/// 原生封面层：直接用 CALayer.contents 持有不可变 CGImage，圆角由 layer 自己裁切。
+/// 不把封面放进 SwiftUI Image + clipShape 子树，避免 macOS 27 在 hover / 布局更新时
+/// 重新合成带圆角遮罩的图片层，偶发出现半张、斜切或撕裂帧。
+private final class MiniCoverNSView: NSView {
+    private var currentImage: CGImage?
+    private var currentScale: CGFloat = 0
+
+    override var isOpaque: Bool { false }
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = kMiniCornerRadius
+        layer?.contentsGravity = .resizeAspectFill
+        layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.actions = [
+            "contents": NSNull(),
+            "bounds": NSNull(),
+            "position": NSNull(),
+            "cornerRadius": NSNull()
+        ]
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncContentsScale()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        syncContentsScale()
+    }
+
+    override func layout() {
+        super.layout()
+        syncLayerGeometry()
+    }
+
+    func setImage(_ image: CGImage) {
+        guard currentImage !== image else { return }
+        currentImage = image
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contents = image
+        CATransaction.commit()
+    }
+
+    private func syncContentsScale() {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        guard abs(currentScale - scale) > 0.001 else { return }
+        currentScale = scale
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contentsScale = scale
+        syncLayerGeometry()
+        CATransaction.commit()
+    }
+
+    private func syncLayerGeometry() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.frame = bounds
+        layer?.cornerRadius = kMiniCornerRadius
+        CATransaction.commit()
+    }
+}
+
+private struct MiniCoverLayerView: NSViewRepresentable, Equatable {
+    let image: CGImage
+    let side: CGFloat
+
+    static func == (lhs: MiniCoverLayerView, rhs: MiniCoverLayerView) -> Bool {
+        lhs.side == rhs.side && lhs.image === rhs.image
+    }
+
+    func makeNSView(context: Context) -> MiniCoverNSView {
+        let view = MiniCoverNSView(frame: NSRect(x: 0, y: 0, width: side, height: side))
+        view.setImage(image)
+        return view
+    }
+
+    func updateNSView(_ nsView: MiniCoverNSView, context: Context) {
+        nsView.setImage(image)
+    }
+}
+
 private struct NativeMiniRootView: View {
     @ObservedObject var model: NativeMiniModel
     @ObservedObject var ui: MiniUIState
@@ -2460,13 +2557,12 @@ private struct NativeMiniRootView: View {
         }
         .frame(width: model.side, height: model.totalHeight, alignment: .top)
         .padding(kMiniHitSlop)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.clear)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
-        // 根视图不再挂 hover / 标题提示动画：根级隐式动画会把封面 Image 和 clipShape
-        // 一起纳入动画事务，首次 hover 时偶发封面错位/撕裂一帧。只保留队列显隐动画，
-        // 封面层另用 transaction 隔离。
+        // 根视图不要挂 hover / 标题提示动画；只保留队列显隐动画。
+        // 封面已移到独立 CALayer 渲染，不参与任何 SwiftUI 动画与裁切事务。
         .animation(.easeOut(duration: 0.20), value: model.showQueue)
     }
 
@@ -2527,20 +2623,20 @@ private struct NativeMiniRootView: View {
     private var coverLayer: some View {
         ZStack {
             if let cover = model.coverImage {
-                Image(nsImage: cover)
-                    .resizable()
-                    .interpolation(model.isResizing ? .medium : .high)
-                    .aspectRatio(contentMode: .fill)
+                MiniCoverLayerView(image: cover, side: model.side)
+                    .equatable()
                     .frame(width: model.side, height: model.side)
-                    .clipped()
             } else {
                 placeholder
+                    .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
             }
         }
         .frame(width: model.side, height: model.side)
-        .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
-        // 封面层显式剥离隐式动画事务：无论 hover / 队列动画如何触发，Image 与圆角裁切都不参与动画插值。
-        .transaction { $0.animation = nil }
+        // 封面层显式剥离隐式动画事务；实际图片由 CALayer 直接持有，圆角裁切也在 layer 上完成。
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
         .contentShape(Rectangle())
         .allowsHitTesting(false)
         .accessibilityLabel("双击专辑封面返回正常模式")
