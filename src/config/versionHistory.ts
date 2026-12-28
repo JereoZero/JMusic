@@ -17,6 +17,13 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.13.4',
+    date: '2026-12-28',
+    changes: [
+      '播放队列体验：优化队列持久化方式，切歌时只更新轻量会话快照，减少高频写入；重启后继续恢复队列与当前歌曲，旧版队列快照自动迁移',
+    ],
+  },
+  {
     version: 'v1.13.3',
     date: '2026-12-28',
     changes: [
@@ -1487,6 +1494,13 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.13.4',
+    date: '2026-12-28',
+    changes: [
+      'Playback queue: optimized queue persistence so track changes only update a lightweight session snapshot, reducing repeated writes; the queue and current track restore after relaunch, and legacy queue snapshots migrate automatically',
+    ],
+  },
   {
     version: 'v1.13.3',
     date: '2026-12-28',

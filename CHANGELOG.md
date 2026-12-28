@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.13.4 (2026-12-28)
+
+> 1.13.4 小版本：按用户指示转正 9 号已验收的 4 号播放队列持久化候选分支 `accept/9-20261228-queue-persist`（基于 v1.13.3 `2a9490c`，HEAD `e933602`）。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建。
+
+### ⚡ 播放队列体验
+
+- 播放队列持久化拆分为轻量会话快照与队列结构快照：切歌只更新当前曲目会话，减少高频写入与序列化开销，同时保留队列与当前歌曲重启恢复
+- 启动首屏仅读取轻量会话快照，完整队列随后水合补齐
+- 旧版整包播放队列快照自动迁移到新格式，保留当前歌曲、队列顺序与来源上下文
+
+### ✅ 验证与版本
+
+- 9 号验收通过（候选 `e933602`）：双版 check/build 通过，隔离界面 42/42 PASS（切歌结构 key 字节不变、重启恢复、清空删除 key、旧 `play-queue` 迁移）
+- 版本 1.13.4（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.13.4`，未 push、未构建
 ## v1.13.3 (2026-12-28)
 
 > 1.13.3 小版本：按用户指示转正 9 号悬停动效收口第 4 组候选分支 `accept/9-20261228-motion-g4`（基于 v1.13.2 `ea11e6b`，HEAD `95990b4`）。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建。

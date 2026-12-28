@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.13.3** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.13.4** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -322,6 +322,9 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.13.4 (2026-12-28)
+
+- Playback queue: optimized queue persistence so track changes only update a lightweight session snapshot, reducing repeated writes; the queue and current track restore after relaunch, and legacy queue snapshots migrate automatically.
 ### v1.13.3 (2026-12-28)
 
 - Album browsing feedback: unified hover/press scaling for clickable stat pills on artist details, soft press feedback for browse/sort segmented filters, and consistent hover/press feedback for the clear-artist-filter button.
