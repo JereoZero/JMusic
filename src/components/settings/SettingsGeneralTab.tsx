@@ -11,7 +11,6 @@ import SettingsFolderSection from './SettingsFolderSection'
 import SettingsMaintenanceCard from './SettingsMaintenanceCard'
 import SettingsAboutSection from './SettingsAboutSection'
 import SettingsGuideTab from './SettingsGuideTab'
-import SettingsAutoMixCard from '@automix-settings'
 import { settingsButtonSecondaryClass, settingsSectionTitleClass } from './settingsCardStyles'
 import type { LibraryPromptItem } from '../../config/libraryPrompts'
 
@@ -329,8 +328,6 @@ export default function SettingsGeneralTab({
           </div>
         </div>
       </SettingCard>
-
-      <SettingsAutoMixCard primaryColor={primaryColor} disabled={playbackBusy} />
 
       {/* 系统集成：托盘 / 开机自启 */}
       <SettingCard>

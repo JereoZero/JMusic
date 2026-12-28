@@ -105,7 +105,7 @@ function ThemePreview({
   return null
 }
 
-/** 设置 → 界面 → 主题设置：平面 / 渐变 / 模糊；Pro 版额外显示 Mac 液态玻璃主题与独立液态玻璃开关 */
+/** 设置 → 视听 → 主题设置：平面 / 渐变 / 模糊；Pro 版额外显示 Mac 液态玻璃主题与独立液态玻璃开关 */
 export default function BackgroundSettingsCard() {
   const mode = useBackgroundStore((s) => s.mode)
   const setMode = useBackgroundStore((s) => s.setMode)

@@ -477,6 +477,7 @@ export const EN_TEXT: Record<string, string> = {
   // ---- Settings: tabs & language ----
   通用: 'General',
   界面: 'Interface',
+  视听: 'Audio & Visual',
   介绍: 'About',
   调试: 'Debug',
   Agent: 'Agent',
