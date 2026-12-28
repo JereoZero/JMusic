@@ -1444,21 +1444,23 @@ impl AudioPlayer {
         #[cfg(feature = "pro-formats")]
         automix::note_prepared(&self.automix, &prepared_source).await;
         #[cfg(feature = "pro-formats")]
+        let prefetch_epoch = self.automix.begin_prefetch_batch();
+        #[cfg(feature = "pro-formats")]
         if !analysis_paths.is_empty() {
-            automix::prefetch_analysis(self.automix.clone(), analysis_paths);
+            automix::prefetch_analysis(self.automix.clone(), analysis_paths, prefetch_epoch);
         }
         #[cfg(feature = "pro-formats")]
         if let Some(path) = tail_beat_path {
-            automix::prefetch_tail_beat(self.automix.clone(), path);
+            automix::prefetch_tail_beat(self.automix.clone(), path, prefetch_epoch);
         }
         #[cfg(feature = "pro-formats")]
         {
             let (current_loudness_path, next_loudness_path) = loudness_prefetch;
             if let Some(path) = current_loudness_path {
-                automix::prefetch_tail_loudness(self.automix.clone(), path);
+                automix::prefetch_tail_loudness(self.automix.clone(), path, prefetch_epoch);
             }
             if let Some(path) = next_loudness_path {
-                automix::prefetch_head_loudness(self.automix.clone(), path);
+                automix::prefetch_head_loudness(self.automix.clone(), path, prefetch_epoch);
             }
         }
         debug!("Gapless next track prepared");

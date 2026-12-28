@@ -349,14 +349,33 @@ impl<V: Clone> BoundedCache<V> {
 /// - 通过共享 Semaphore 限制全部分析任务的并发数。
 struct CachedAnalysis<V> {
     entries: Mutex<BoundedCache<Option<V>>>,
-    inflight: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    inflight: StdMutex<HashMap<String, Arc<Mutex<()>>>>,
+}
+
+/// 离开单飞区时移除同键在途标记；用同步锁保证早退/取消路径也能清理。
+struct InflightCleanup<'a> {
+    inflight: &'a StdMutex<HashMap<String, Arc<Mutex<()>>>>,
+    key: &'a str,
+    gate: &'a Arc<Mutex<()>>,
+}
+
+impl Drop for InflightCleanup<'_> {
+    fn drop(&mut self) {
+        let mut inflight = self.inflight.lock().unwrap_or_else(|e| e.into_inner());
+        if inflight
+            .get(self.key)
+            .is_some_and(|existing| Arc::ptr_eq(existing, self.gate))
+        {
+            inflight.remove(self.key);
+        }
+    }
 }
 
 impl<V: Clone> CachedAnalysis<V> {
     fn new(cap: usize) -> Self {
         Self {
             entries: Mutex::new(BoundedCache::new(cap)),
-            inflight: Mutex::new(HashMap::new()),
+            inflight: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -364,10 +383,17 @@ impl<V: Clone> CachedAnalysis<V> {
         self.entries.lock().await.contains(key)
     }
 
-    async fn get_or_load<F, Fut>(&self, key: &str, permits: &Semaphore, load: F) -> Option<V>
+    async fn get_or_load<F, Fut, C>(
+        &self,
+        key: &str,
+        permits: &Semaphore,
+        is_current: C,
+        load: F,
+    ) -> Option<V>
     where
         F: FnOnce(String) -> Fut,
         Fut: Future<Output = Option<V>>,
+        C: Fn() -> bool,
     {
         if key.is_empty() {
             return None;
@@ -377,30 +403,35 @@ impl<V: Clone> CachedAnalysis<V> {
         }
         // 单飞：同键请求共用一把异步锁，后到者拿锁后先复查缓存，避免重复解码同一文件。
         let gate = {
-            let mut inflight = self.inflight.lock().await;
+            let mut inflight = self.inflight.lock().unwrap_or_else(|e| e.into_inner());
             inflight
                 .entry(key.to_string())
                 .or_insert_with(|| Arc::new(Mutex::new(())))
                 .clone()
         };
+        let _cleanup = InflightCleanup {
+            inflight: &self.inflight,
+            key,
+            gate: &gate,
+        };
         let gate_guard = gate.lock().await;
         if let Some(cached) = self.entries.lock().await.get(key) {
             return cached;
         }
-        let _permit = permits.acquire().await.ok();
+        // 预取批次已过期（切歌/切档位）时直接放弃：不占用并发额度，也不写入负缓存。
+        if !is_current() {
+            return None;
+        }
+        let _permit = permits.acquire().await.ok()?;
+        if !is_current() {
+            return None;
+        }
         let value = load(key.to_string()).await;
         self.entries
             .lock()
             .await
             .insert(key.to_string(), value.clone());
         drop(gate_guard);
-        let mut inflight = self.inflight.lock().await;
-        if inflight
-            .get(key)
-            .is_some_and(|existing| Arc::ptr_eq(existing, &gate))
-        {
-            inflight.remove(key);
-        }
         value
     }
 }
@@ -424,6 +455,8 @@ pub struct AutoMixShared {
     head_loudness_cache: CachedAnalysis<LoudnessProfile>,
     tail_loudness_cache: CachedAnalysis<LoudnessProfile>,
     analysis_permits: Semaphore,
+    /// 预取批次代数：每次准备下一首或切换档位递增，使尚未开始的旧预取任务自动放弃。
+    prefetch_epoch: AtomicU64,
     /// Pro 版主轨低通滤波器句柄；正常播放时保持纯干声（Mix::DRY）。
     filter: StdMutex<Option<FilterHandle>>,
 }
@@ -458,6 +491,7 @@ impl AutoMixShared {
             head_loudness_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
             tail_loudness_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
             analysis_permits: Semaphore::new(ANALYSIS_MAX_CONCURRENCY),
+            prefetch_epoch: AtomicU64::new(0),
             filter: StdMutex::new(None),
         })
     }
@@ -554,6 +588,16 @@ impl AutoMixShared {
     /// 设置档位本身（不做取消/复位；调用方需先处理正在进行的过渡）。
     pub fn store_mode(&self, mode: AutoMixMode) {
         self.mode.store(mode.to_u8(), Ordering::SeqCst);
+        self.prefetch_epoch.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// 开始新的预取批次并返回批次代数；旧的排队预取任务拿到并发额度后会自行放弃。
+    pub fn begin_prefetch_batch(&self) -> u64 {
+        self.prefetch_epoch.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    fn prefetch_is_current(&self, epoch: u64) -> bool {
+        self.mode() != AutoMixMode::Off && self.prefetch_epoch.load(Ordering::Acquire) == epoch
     }
 
     /// 恢复普通播放：取消控制器令牌、停掉 outgoing、重置淡入系数。
@@ -639,10 +683,11 @@ impl AutoMixShared {
     }
 
     /// 读取缓存的分析结果；未命中时在阻塞线程池解码分析并写入缓存（失败结果也负缓存）。
-    async fn ensure_analysis(&self, path: &str) -> Option<Arc<TrackAnalysis>> {
+    async fn ensure_analysis(&self, path: &str, epoch: Option<u64>) -> Option<Arc<TrackAnalysis>> {
         let permits = &self.analysis_permits;
+        let is_current = || epoch.map_or(true, |value| self.prefetch_is_current(value));
         self.analysis_cache
-            .get_or_load(path, permits, |path_owned| async move {
+            .get_or_load(path, permits, is_current, |path_owned| async move {
                 let result = tokio::task::spawn_blocking(move || analyze_file(&path_owned)).await;
                 match result {
                     Ok(Ok(analysis)) => Some(Arc::new(analysis)),
@@ -660,10 +705,11 @@ impl AutoMixShared {
     }
 
     /// 读取/分析当前曲尾段的局部节拍网格；失败结果也会缓存，控制器直接回退曲首网格。
-    async fn ensure_tail_beat(&self, path: &str) -> Option<BeatGrid> {
+    async fn ensure_tail_beat(&self, path: &str, epoch: Option<u64>) -> Option<BeatGrid> {
         let permits = &self.analysis_permits;
+        let is_current = || epoch.map_or(true, |value| self.prefetch_is_current(value));
         self.tail_beat_cache
-            .get_or_load(path, permits, |path_owned| async move {
+            .get_or_load(path, permits, is_current, |path_owned| async move {
                 let result =
                     tokio::task::spawn_blocking(move || analyze_tail_beat(&path_owned)).await;
                 match result {
@@ -682,10 +728,15 @@ impl AutoMixShared {
     }
 
     /// 读取/分析下一首曲首约 8 秒的响度与峰值；失败结果也会缓存，过渡时跳过响度匹配。
-    async fn ensure_head_loudness(&self, path: &str) -> Option<LoudnessProfile> {
+    async fn ensure_head_loudness(
+        &self,
+        path: &str,
+        epoch: Option<u64>,
+    ) -> Option<LoudnessProfile> {
         let permits = &self.analysis_permits;
+        let is_current = || epoch.map_or(true, |value| self.prefetch_is_current(value));
         self.head_loudness_cache
-            .get_or_load(path, permits, |path_owned| async move {
+            .get_or_load(path, permits, is_current, |path_owned| async move {
                 let result =
                     tokio::task::spawn_blocking(move || analyze_head_loudness(&path_owned)).await;
                 match result {
@@ -704,10 +755,15 @@ impl AutoMixShared {
     }
 
     /// 读取/分析当前曲尾约 8 秒的响度与峰值；失败结果也会缓存，过渡时跳过响度匹配。
-    async fn ensure_tail_loudness(&self, path: &str) -> Option<LoudnessProfile> {
+    async fn ensure_tail_loudness(
+        &self,
+        path: &str,
+        epoch: Option<u64>,
+    ) -> Option<LoudnessProfile> {
         let permits = &self.analysis_permits;
+        let is_current = || epoch.map_or(true, |value| self.prefetch_is_current(value));
         self.tail_loudness_cache
-            .get_or_load(path, permits, |path_owned| async move {
+            .get_or_load(path, permits, is_current, |path_owned| async move {
                 let result =
                     tokio::task::spawn_blocking(move || analyze_tail_loudness(&path_owned)).await;
                 match result {
@@ -816,46 +872,55 @@ fn select_wait_grid(head: &TrackAnalysis, tail: Option<BeatGrid>) -> Option<(Bea
 }
 
 /// 在后台预分析需要节拍/起音信息的曲目，不阻塞预解码与播放控制。
-pub fn prefetch_analysis(automix: Arc<AutoMixShared>, paths: Vec<String>) {
+pub fn prefetch_analysis(automix: Arc<AutoMixShared>, paths: Vec<String>, epoch: u64) {
     tauri::async_runtime::spawn(async move {
         for path in paths {
             if path.is_empty() {
                 continue;
             }
+            if !automix.prefetch_is_current(epoch) {
+                break;
+            }
             if !automix.analysis_cache.contains(&path).await {
-                let _ = automix.ensure_analysis(&path).await;
+                let _ = automix.ensure_analysis(&path, Some(epoch)).await;
             }
         }
     });
 }
 
 /// 在后台预分析当前曲尾段节拍网格，避免临近曲尾才开始解码 Hi-Res 曲目造成等待延迟。
-pub fn prefetch_tail_beat(automix: Arc<AutoMixShared>, path: String) {
+pub fn prefetch_tail_beat(automix: Arc<AutoMixShared>, path: String, epoch: u64) {
     if path.is_empty() {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let _ = automix.ensure_tail_beat(&path).await;
+        if automix.prefetch_is_current(epoch) {
+            let _ = automix.ensure_tail_beat(&path, Some(epoch)).await;
+        }
     });
 }
 
 /// 在后台预分析下一首曲首响度，避免临近过渡才开始解码。
-pub fn prefetch_head_loudness(automix: Arc<AutoMixShared>, path: String) {
+pub fn prefetch_head_loudness(automix: Arc<AutoMixShared>, path: String, epoch: u64) {
     if path.is_empty() {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let _ = automix.ensure_head_loudness(&path).await;
+        if automix.prefetch_is_current(epoch) {
+            let _ = automix.ensure_head_loudness(&path, Some(epoch)).await;
+        }
     });
 }
 
 /// 在后台预分析当前曲尾响度，避免临近过渡才开始解码。
-pub fn prefetch_tail_loudness(automix: Arc<AutoMixShared>, path: String) {
+pub fn prefetch_tail_loudness(automix: Arc<AutoMixShared>, path: String, epoch: u64) {
     if path.is_empty() {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let _ = automix.ensure_tail_loudness(&path).await;
+        if automix.prefetch_is_current(epoch) {
+            let _ = automix.ensure_tail_loudness(&path, Some(epoch)).await;
+        }
     });
 }
 
@@ -964,13 +1029,13 @@ async fn run_controller(
     let (tail_loudness, head_loudness) = tokio::join!(
         async {
             match current_playback_path.as_deref() {
-                Some(path) => ctx.automix.ensure_tail_loudness(path).await,
+                Some(path) => ctx.automix.ensure_tail_loudness(path, None).await,
                 None => None,
             }
         },
         async {
             match next_playback_path.as_deref() {
-                Some(path) => ctx.automix.ensure_head_loudness(path).await,
+                Some(path) => ctx.automix.ensure_head_loudness(path, None).await,
                 None => None,
             }
         }
@@ -1000,19 +1065,19 @@ async fn run_controller(
 
     if matches!(mode, AutoMixMode::Beat | AutoMixMode::Filter) {
         let next_analysis = match next_playback_path.as_deref() {
-            Some(path) => ctx.automix.ensure_analysis(path).await,
+            Some(path) => ctx.automix.ensure_analysis(path, None).await,
             None => None,
         };
         let (current_analysis, tail_grid) = if mode == AutoMixMode::Beat {
             let current_fut = async {
                 match current_playback_path.as_deref() {
-                    Some(path) => ctx.automix.ensure_analysis(path).await,
+                    Some(path) => ctx.automix.ensure_analysis(path, None).await,
                     None => None,
                 }
             };
             let tail_fut = async {
                 match current_playback_path.as_deref() {
-                    Some(path) => ctx.automix.ensure_tail_beat(path).await,
+                    Some(path) => ctx.automix.ensure_tail_beat(path, None).await,
                     None => None,
                 }
             };
@@ -1561,16 +1626,26 @@ mod tests {
         let cache: CachedAnalysis<u32> = CachedAnalysis::new(4);
         let permits = Semaphore::new(2);
         let calls = std::sync::atomic::AtomicUsize::new(0);
-        let first = cache.get_or_load("same", &permits, |_| async {
-            calls.fetch_add(1, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(30)).await;
-            Some(7u32)
-        });
-        let second = cache.get_or_load("same", &permits, |_| async {
-            calls.fetch_add(1, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(30)).await;
-            Some(7u32)
-        });
+        let first = cache.get_or_load(
+            "same",
+            &permits,
+            || true,
+            |_| async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                Some(7u32)
+            },
+        );
+        let second = cache.get_or_load(
+            "same",
+            &permits,
+            || true,
+            |_| async {
+                calls.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                Some(7u32)
+            },
+        );
         let (a, b) = tokio::join!(first, second);
         assert_eq!(a, Some(7));
         assert_eq!(b, Some(7));
@@ -1578,20 +1653,67 @@ mod tests {
 
         let failed_calls = std::sync::atomic::AtomicUsize::new(0);
         let miss = cache
-            .get_or_load("bad", &permits, |_| async {
-                failed_calls.fetch_add(1, Ordering::SeqCst);
-                None
-            })
+            .get_or_load(
+                "bad",
+                &permits,
+                || true,
+                |_| async {
+                    failed_calls.fetch_add(1, Ordering::SeqCst);
+                    None
+                },
+            )
             .await;
         let again = cache
-            .get_or_load("bad", &permits, |_| async {
-                failed_calls.fetch_add(1, Ordering::SeqCst);
-                None
-            })
+            .get_or_load(
+                "bad",
+                &permits,
+                || true,
+                |_| async {
+                    failed_calls.fetch_add(1, Ordering::SeqCst);
+                    None
+                },
+            )
             .await;
         assert_eq!(miss, None);
         assert_eq!(again, None);
         assert_eq!(failed_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn cached_analysis_cancels_stale_waiter_before_loading() {
+        use std::sync::atomic::AtomicBool;
+
+        let cache = Arc::new(CachedAnalysis::<u32>::new(4));
+        let permits = Arc::new(Semaphore::new(1));
+        let held = permits.clone().acquire_owned().await.expect("permit");
+        let current = Arc::new(AtomicBool::new(true));
+        let loads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let task = {
+            let cache = cache.clone();
+            let permits = permits.clone();
+            let current = current.clone();
+            let loads_bg = loads.clone();
+            tokio::spawn(async move {
+                cache
+                    .get_or_load(
+                        "k",
+                        permits.as_ref(),
+                        move || current.load(Ordering::SeqCst),
+                        move |_| async move {
+                            loads_bg.fetch_add(1, Ordering::SeqCst);
+                            Some(9u32)
+                        },
+                    )
+                    .await
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(loads.load(Ordering::SeqCst), 0);
+        current.store(false, Ordering::SeqCst);
+        drop(held);
+        assert_eq!(task.await.expect("task"), None);
+        assert_eq!(loads.load(Ordering::SeqCst), 0);
+        assert!(!cache.contains("k").await);
     }
 
     #[test]
