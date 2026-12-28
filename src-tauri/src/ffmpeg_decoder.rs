@@ -865,24 +865,116 @@ mod tests {
         ));
     }
 
-    const NEW_FORMAT_LOSSLESS_FIXTURES: &[&str] = &[
-        "ape_16_mono_c2000.ape",
-        "ape_16_stereo_c1000.ape",
-        "ape_16_stereo_c2000.ape",
-        "ape_16_stereo_c3000.ape",
-        "ape_16_stereo_c4000.ape",
-        "ape_16_stereo_c5000.ape",
-        "ape_16_stereo_tagged.ape",
-        "ape_24_mono_c2000.ape",
-        "ape_24_stereo_c2000.ape",
-        "mka_cover.mka",
-        "mka_multitrack_default.mka",
-        "mka_stereo_flac.mka",
-        "tak_16_mono_p2.tak",
-        "tak_16_stereo_p2.tak",
-        "tak_16_stereo_tagged.tak",
-        "tak_24_mono_p2.tak",
-        "tak_24_stereo_p2.tak",
+    struct NewFormatLosslessFixture {
+        name: &'static str,
+        reference: &'static str,
+        bits: u8,
+        channels: u8,
+    }
+
+    const NEW_FORMAT_LOSSLESS_FIXTURES: &[NewFormatLosslessFixture] = &[
+        NewFormatLosslessFixture {
+            name: "ape_16_mono_c2000.ape",
+            reference: "ref_1s_mono_16.wav",
+            bits: 16,
+            channels: 1,
+        },
+        NewFormatLosslessFixture {
+            name: "ape_16_stereo_c1000.ape",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "ape_16_stereo_c2000.ape",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "ape_16_stereo_c3000.ape",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "ape_16_stereo_c4000.ape",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "ape_16_stereo_c5000.ape",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "ape_16_stereo_tagged.ape",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "ape_24_mono_c2000.ape",
+            reference: "ref_1s_mono_24.wav",
+            bits: 24,
+            channels: 1,
+        },
+        NewFormatLosslessFixture {
+            name: "ape_24_stereo_c2000.ape",
+            reference: "ref_1s_stereo_24.wav",
+            bits: 24,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "mka_cover.mka",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "mka_multitrack_default.mka",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "mka_stereo_flac.mka",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "tak_16_mono_p2.tak",
+            reference: "ref_1s_mono_16.wav",
+            bits: 16,
+            channels: 1,
+        },
+        NewFormatLosslessFixture {
+            name: "tak_16_stereo_p2.tak",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "tak_16_stereo_tagged.tak",
+            reference: "ref_1s_stereo_16.wav",
+            bits: 16,
+            channels: 2,
+        },
+        NewFormatLosslessFixture {
+            name: "tak_24_mono_p2.tak",
+            reference: "ref_1s_mono_24.wav",
+            bits: 24,
+            channels: 1,
+        },
+        NewFormatLosslessFixture {
+            name: "tak_24_stereo_p2.tak",
+            reference: "ref_1s_stereo_24.wav",
+            bits: 24,
+            channels: 2,
+        },
     ];
 
     const NEW_FORMAT_MPC_FIXTURES: &[&str] = &[
@@ -892,61 +984,112 @@ mod tests {
         "mpc_sv8_tagged.mpc",
     ];
 
-    const NEW_FORMAT_NEGATIVE_FIXTURES: &[&str] = &[
-        "negative_truncated.ape",
-        "negative_truncated.mka",
-        "negative_truncated.mpc",
-        "negative_truncated.tak",
+    const NEW_FORMAT_NEGATIVE_FIXTURES: &[(&str, u64)] = &[
+        ("negative_truncated.ape", 4096),
+        ("negative_truncated.mka", 2048),
+        ("negative_truncated.mpc", 2048),
+        ("negative_truncated.tak", 4096),
+    ];
+
+    const NEW_FORMAT_REFERENCE_FILES: &[(&str, u64)] = &[
+        ("ref_1s_stereo_16.wav", 176_444),
+        ("ref_1s_stereo_24.wav", 264_668),
+        ("ref_1s_mono_16.wav", 88_244),
+        ("ref_1s_mono_24.wav", 132_368),
+        ("ref_1s_stereo_alt_16.wav", 176_444),
+        ("cover_32.png", 2_087),
     ];
 
     #[test]
     fn new_format_fixture_files_are_present() {
-        for name in NEW_FORMAT_LOSSLESS_FIXTURES
-            .iter()
-            .chain(NEW_FORMAT_MPC_FIXTURES)
-            .chain(NEW_FORMAT_NEGATIVE_FIXTURES)
-        {
+        for fixture in NEW_FORMAT_LOSSLESS_FIXTURES {
+            let path = fixture_path(fixture.name);
+            let metadata = std::fs::metadata(&path)
+                .unwrap_or_else(|error| panic!("missing fixture {}: {error}", fixture.name));
+            assert!(
+                metadata.len() > 0,
+                "fixture {} should not be empty",
+                fixture.name
+            );
+        }
+        for name in NEW_FORMAT_MPC_FIXTURES {
             let path = fixture_path(name);
             let metadata = std::fs::metadata(&path)
                 .unwrap_or_else(|error| panic!("missing fixture {name}: {error}"));
             assert!(metadata.len() > 0, "fixture {name} should not be empty");
         }
+        for (name, expected_len) in NEW_FORMAT_NEGATIVE_FIXTURES {
+            let path = fixture_path(name);
+            let metadata = std::fs::metadata(&path)
+                .unwrap_or_else(|error| panic!("missing fixture {name}: {error}"));
+            assert_eq!(
+                metadata.len(),
+                *expected_len,
+                "truncated fixture {name} should keep its documented size"
+            );
+        }
+        for (name, expected_len) in NEW_FORMAT_REFERENCE_FILES {
+            let path = fixture_path(name);
+            let metadata = std::fs::metadata(&path)
+                .unwrap_or_else(|error| panic!("missing reference file {name}: {error}"));
+            assert_eq!(
+                metadata.len(),
+                *expected_len,
+                "reference file {name} size should match MANIFEST.md"
+            );
+        }
+        let manifest = fixture_path("MANIFEST.md");
+        let metadata = std::fs::metadata(&manifest)
+            .unwrap_or_else(|error| panic!("missing fixture MANIFEST.md: {error}"));
+        assert!(
+            metadata.len() > 0,
+            "fixture MANIFEST.md should not be empty"
+        );
     }
 
-    fn decode_fixture_with_ffmpeg(ffmpeg: &Path, name: &str) -> Vec<u8> {
-        let path = fixture_path(name);
+    fn decode_to_raw(
+        ffmpeg: &Path,
+        path: &Path,
+        stream_map: &str,
+        fmt: &str,
+        codec: &str,
+        channels: u8,
+        label: &str,
+    ) -> Vec<u8> {
         let output = Command::new(ffmpeg)
             .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-i"])
-            .arg(&path)
-            .args([
-                "-map",
-                "0:a:0",
-                "-vn",
-                "-sn",
-                "-dn",
-                "-f",
-                "f32le",
-                "-acodec",
-                "pcm_f32le",
-                "-ac",
-                "2",
-                "pipe:1",
-            ])
+            .arg(path)
+            .args(["-map", stream_map, "-vn", "-sn", "-dn", "-f", fmt])
+            .args(["-acodec", codec, "-ac"])
+            .arg(channels.to_string())
+            .args(["-ar", "44100", "pipe:1"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .output()
-            .unwrap_or_else(|error| panic!("spawn ffmpeg for {name}: {error}"));
+            .unwrap_or_else(|error| panic!("spawn ffmpeg for {label}: {error}"));
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
             output.status.success(),
-            "ffmpeg decode {name} failed: {stderr}"
+            "ffmpeg decode {label} failed: {stderr}"
         );
         assert!(
             output.stderr.is_empty(),
-            "ffmpeg decode {name} wrote stderr: {stderr}"
+            "ffmpeg decode {label} wrote stderr: {stderr}"
         );
         output.stdout
+    }
+
+    fn decode_fixture_with_ffmpeg(ffmpeg: &Path, name: &str) -> Vec<u8> {
+        decode_to_raw(
+            ffmpeg,
+            &PathBuf::from(fixture_path(name)),
+            "0:a:0",
+            "f32le",
+            "pcm_f32le",
+            2,
+            name,
+        )
     }
 
     fn pcm_rms(data: &[u8]) -> f32 {
@@ -975,7 +1118,8 @@ mod tests {
         else {
             return;
         };
-        for name in NEW_FORMAT_LOSSLESS_FIXTURES {
+        for fixture in NEW_FORMAT_LOSSLESS_FIXTURES {
+            let name = fixture.name;
             let pcm = decode_fixture_with_ffmpeg(&ffmpeg, name);
             assert_eq!(
                 pcm.len(),
@@ -1007,28 +1151,379 @@ mod tests {
     }
 
     #[test]
+    fn new_format_lossless_fixtures_match_reference_pcm_bit_exact() {
+        let Some((ffmpeg, _ffprobe)) =
+            require_ffmpeg_tools("new format lossless bit-exact self-test")
+        else {
+            return;
+        };
+        for fixture in NEW_FORMAT_LOSSLESS_FIXTURES {
+            let (sample_format, codec) = if fixture.bits == 24 {
+                ("s24le", "pcm_s24le")
+            } else {
+                ("s16le", "pcm_s16le")
+            };
+            let expected_len =
+                44_100 * usize::from(fixture.channels) * usize::from(fixture.bits / 8);
+            let reference_path = PathBuf::from(fixture_path(fixture.reference));
+            let reference = decode_to_raw(
+                &ffmpeg,
+                &reference_path,
+                "0:a:0",
+                sample_format,
+                codec,
+                fixture.channels,
+                fixture.reference,
+            );
+            assert_eq!(
+                reference.len(),
+                expected_len,
+                "reference {} should decode to 1s of {}-bit {}ch PCM",
+                fixture.reference,
+                fixture.bits,
+                fixture.channels
+            );
+            let decoded_path = PathBuf::from(fixture_path(fixture.name));
+            let decoded = decode_to_raw(
+                &ffmpeg,
+                &decoded_path,
+                "0:a:0",
+                sample_format,
+                codec,
+                fixture.channels,
+                fixture.name,
+            );
+            assert_eq!(
+                decoded, reference,
+                "lossless fixture {} should decode bit-exact to {}",
+                fixture.name, fixture.reference
+            );
+        }
+
+        // MKA 多轨夹具第二轨使用备用信号，单独核对第二轨内容未串轨。
+        let alt_reference = decode_to_raw(
+            &ffmpeg,
+            &PathBuf::from(fixture_path("ref_1s_stereo_alt_16.wav")),
+            "0:a:0",
+            "s16le",
+            "pcm_s16le",
+            2,
+            "ref_1s_stereo_alt_16.wav",
+        );
+        let alt_track = decode_to_raw(
+            &ffmpeg,
+            &PathBuf::from(fixture_path("mka_multitrack_default.mka")),
+            "0:a:1",
+            "s16le",
+            "pcm_s16le",
+            2,
+            "mka_multitrack_default.mka a:1",
+        );
+        assert_eq!(
+            alt_track, alt_reference,
+            "mka_multitrack_default.mka track 1 should match ref_1s_stereo_alt_16.wav"
+        );
+    }
+
+    fn compare_f32_pcm_aligned(
+        reference: &[u8],
+        decoded: &[u8],
+        delay_frames: usize,
+    ) -> (usize, f64, f64) {
+        assert_eq!(reference.len() % 8, 0, "reference f32le stereo alignment");
+        assert_eq!(decoded.len() % 8, 0, "decoded f32le stereo alignment");
+        let decoded_frames = decoded.len() / 8;
+        let start_frame = delay_frames.min(decoded_frames);
+        let aligned = &decoded[start_frame * 8..];
+        let compared_frames = (reference.len() / 8).min(aligned.len() / 8);
+        let mut signal_energy = 0.0f64;
+        let mut error_energy = 0.0f64;
+        let mut cross = 0.0f64;
+        let mut decoded_energy = 0.0f64;
+        for (ref_frame, dec_frame) in reference
+            .chunks_exact(8)
+            .zip(aligned.chunks_exact(8))
+            .take(compared_frames)
+        {
+            for offset in [0usize, 4usize] {
+                let a = f32::from_le_bytes(
+                    ref_frame[offset..offset + 4]
+                        .try_into()
+                        .expect("4-byte reference f32 sample"),
+                ) as f64;
+                let b = f32::from_le_bytes(
+                    dec_frame[offset..offset + 4]
+                        .try_into()
+                        .expect("4-byte decoded f32 sample"),
+                ) as f64;
+                signal_energy += a * a;
+                decoded_energy += b * b;
+                cross += a * b;
+                let diff = a - b;
+                error_energy += diff * diff;
+            }
+        }
+        let snr_db = if error_energy > 0.0 {
+            10.0 * (signal_energy / error_energy).log10()
+        } else {
+            f64::INFINITY
+        };
+        let denominator = (signal_energy * decoded_energy).sqrt();
+        let correlation = if denominator > 0.0 {
+            cross / denominator
+        } else {
+            0.0
+        };
+        (compared_frames, snr_db, correlation)
+    }
+
+    #[test]
+    fn new_format_mpc_fixtures_decode_close_to_reference() {
+        let Some((ffmpeg, _ffprobe)) =
+            require_ffmpeg_tools("new format MPC aligned decode self-test")
+        else {
+            return;
+        };
+        let reference = decode_to_raw(
+            &ffmpeg,
+            &PathBuf::from(fixture_path("ref_1s_stereo_16.wav")),
+            "0:a:0",
+            "f32le",
+            "pcm_f32le",
+            2,
+            "ref_1s_stereo_16.wav f32le",
+        );
+        assert_eq!(
+            reference.len() / 8,
+            44_100,
+            "reference should be 44100 frames"
+        );
+        for name in NEW_FORMAT_MPC_FIXTURES {
+            let decoded = decode_fixture_with_ffmpeg(&ffmpeg, name);
+            let decoded_frames = decoded.len() / 8;
+            assert!(
+                (44_100..=45_000).contains(&decoded_frames),
+                "MPC fixture {name} unexpected frame count: {decoded_frames}"
+            );
+            // FFmpeg 9.1 的 MPC 解码器保留 481 帧前导合成延迟；若后续 FFmpeg
+            // 版本自行裁剪（输出 44100 帧），则改为直接对齐比较。
+            let delay_frames = if decoded_frames >= 44_100 + 481 {
+                481
+            } else {
+                0
+            };
+            let (compared_frames, snr_db, correlation) =
+                compare_f32_pcm_aligned(&reference, &decoded, delay_frames);
+            assert!(
+                compared_frames >= 44_100,
+                "MPC fixture {name} aligned frames {compared_frames} < 44100"
+            );
+            assert!(
+                snr_db >= 60.0,
+                "MPC fixture {name} aligned SNR {snr_db:.2} dB < 60 dB"
+            );
+            assert!(
+                correlation >= 0.999,
+                "MPC fixture {name} aligned correlation {correlation:.6} < 0.999"
+            );
+        }
+    }
+
+    struct NewFormatTaggedFixture {
+        name: &'static str,
+        title: &'static str,
+        artist: &'static str,
+        album: &'static str,
+        album_artist: Option<&'static str>,
+        track_number: u32,
+    }
+
+    const NEW_FORMAT_TAGGED_FIXTURES: &[NewFormatTaggedFixture] = &[
+        NewFormatTaggedFixture {
+            name: "ape_16_stereo_tagged.ape",
+            title: "APE Tagged Fixture",
+            artist: "JlocalMusic Test",
+            album: "Format Base 1D",
+            album_artist: Some("JlocalMusic"),
+            track_number: 7,
+        },
+        NewFormatTaggedFixture {
+            name: "tak_16_stereo_tagged.tak",
+            title: "TAK Tagged Fixture",
+            artist: "JlocalMusic Test",
+            album: "Format Base 1D",
+            album_artist: Some("JlocalMusic"),
+            track_number: 8,
+        },
+        NewFormatTaggedFixture {
+            name: "mpc_sv7_tagged.mpc",
+            title: "MPC Tagged Fixture",
+            artist: "JlocalMusic Test",
+            album: "Format Base 1D",
+            album_artist: Some("JlocalMusic"),
+            track_number: 6,
+        },
+        NewFormatTaggedFixture {
+            name: "mpc_sv8_tagged.mpc",
+            title: "MPC Tagged Fixture",
+            artist: "JlocalMusic Test",
+            album: "Format Base 1D",
+            album_artist: Some("JlocalMusic"),
+            track_number: 6,
+        },
+        NewFormatTaggedFixture {
+            name: "mka_cover.mka",
+            title: "MKA Cover Fixture",
+            artist: "JlocalMusic Test",
+            album: "Format Base 1D",
+            album_artist: None,
+            track_number: 5,
+        },
+    ];
+
+    #[test]
+    fn new_format_tagged_fixtures_expose_expected_tags_and_cover() {
+        let Some((_ffmpeg, _ffprobe)) =
+            require_ffmpeg_tools("new format tagged fixtures metadata/cover self-test")
+        else {
+            return;
+        };
+        for fixture in NEW_FORMAT_TAGGED_FIXTURES {
+            let name = fixture.name;
+            let path = PathBuf::from(fixture_path(name));
+            let probe = probe_metadata(&path)
+                .unwrap_or_else(|error| panic!("probe metadata for {name}: {error}"));
+            assert_eq!(probe.title.as_deref(), Some(fixture.title), "{name} title");
+            assert_eq!(
+                probe.artist.as_deref(),
+                Some(fixture.artist),
+                "{name} artist"
+            );
+            assert_eq!(probe.album.as_deref(), Some(fixture.album), "{name} album");
+            assert_eq!(
+                probe.album_artist.as_deref(),
+                fixture.album_artist,
+                "{name} album_artist"
+            );
+            assert_eq!(
+                probe.track_number,
+                Some(fixture.track_number),
+                "{name} track_number"
+            );
+            let cover_index = probe
+                .cover_stream_index
+                .unwrap_or_else(|| panic!("{name} should expose an embedded cover stream"));
+            let cover = extract_embedded_cover(&path, cover_index)
+                .unwrap_or_else(|error| panic!("extract cover for {name}: {error}"))
+                .unwrap_or_else(|| panic!("{name} cover extraction returned no bytes"));
+            assert!(
+                cover.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "{name} extracted cover should be PNG"
+            );
+            let image = image::load_from_memory(&cover)
+                .unwrap_or_else(|error| panic!("decode extracted PNG cover for {name}: {error}"));
+            assert_eq!(
+                (image.width(), image.height()),
+                (32, 32),
+                "{name} cover dimensions"
+            );
+        }
+    }
+
+    #[test]
+    fn new_format_mka_multitrack_fixture_marks_second_track_default() {
+        let Some((_ffmpeg, ffprobe)) =
+            require_ffmpeg_tools("new format MKA multitrack default self-test")
+        else {
+            return;
+        };
+        let output = Command::new(&ffprobe)
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "a",
+                "-show_entries",
+                "stream=index:stream_disposition=default",
+                "-of",
+                "json",
+            ])
+            .arg(fixture_path("mka_multitrack_default.mka"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("spawn ffprobe for MKA multitrack default check");
+        assert!(
+            output.status.success(),
+            "ffprobe MKA multitrack failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&output.stdout).expect("parse ffprobe stream json");
+        let streams = parsed["streams"].as_array().expect("streams array");
+        assert_eq!(streams.len(), 2, "fixture should contain two audio streams");
+        let default_of = |index: u64| -> i64 {
+            streams
+                .iter()
+                .find(|stream| stream["index"].as_u64() == Some(index))
+                .and_then(|stream| stream["disposition"]["default"].as_i64())
+                .unwrap_or_else(|| panic!("missing default disposition for stream {index}"))
+        };
+        assert_eq!(default_of(0), 0, "track 0 should be marked non-default");
+        assert_eq!(default_of(1), 1, "track 1 should be marked default");
+    }
+
+    #[test]
     fn decoder_handles_new_lossless_fixtures() {
         let Some((ffmpeg, _ffprobe)) = require_ffmpeg_tools("new format lossless fixture decoder")
         else {
             return;
         };
-        for name in NEW_FORMAT_LOSSLESS_FIXTURES {
+        for fixture in NEW_FORMAT_LOSSLESS_FIXTURES {
+            let name = fixture.name;
             let path = fixture_path(name);
             let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg)
                 .unwrap_or_else(|error| panic!("open {name}: {error}"));
             assert_eq!(decoder.sample_rate(), 44_100, "fixture {name}");
             assert_eq!(decoder.num_frames(), 44_100, "fixture {name}");
-            let frames = decoder
-                .decode()
-                .unwrap_or_else(|error| panic!("decode {name}: {error}"));
-            assert!(!frames.is_empty(), "fixture {name}");
-            let peak = frames
-                .iter()
-                .map(|frame| frame.left.abs().max(frame.right.abs()))
-                .fold(0.0f32, f32::max);
+
+            let mut decoded_frames = 0usize;
+            let mut peak = 0.0f32;
+            loop {
+                match decoder.decode() {
+                    Ok(frames) => {
+                        decoded_frames += frames.len();
+                        for frame in &frames {
+                            peak = peak.max(frame.left.abs().max(frame.right.abs()));
+                        }
+                    }
+                    Err(FfmpegDecoderError::EndOfStream) => break,
+                    Err(error) => {
+                        panic!("decode {name} at frame {decoded_frames}: {error}");
+                    }
+                }
+            }
+            assert_eq!(
+                decoded_frames, 44_100,
+                "fixture {name} full decode frame count"
+            );
             assert!(
                 peak > 0.05,
                 "fixture {name} decoded silent PCM (peak {peak})"
+            );
+
+            let target = 22_050;
+            let actual = decoder
+                .seek(target)
+                .unwrap_or_else(|error| panic!("seek {name}: {error}"));
+            assert_eq!(actual, target, "fixture {name} seek index");
+            let after_seek = decoder
+                .decode()
+                .unwrap_or_else(|error| panic!("decode after seek {name}: {error}"));
+            assert!(
+                !after_seek.is_empty(),
+                "fixture {name} returned no frames after seek"
             );
         }
     }
