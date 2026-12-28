@@ -21,6 +21,8 @@ use kira::{
 mod automix;
 #[cfg(feature = "pro-formats")]
 mod automix_analysis;
+#[cfg(all(test, feature = "pro-formats"))]
+mod automix_eval_tests;
 mod coordination;
 mod gapless;
 mod intent;
