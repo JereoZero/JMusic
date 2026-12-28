@@ -1,30 +1,10 @@
-import { useMemo, useState } from 'react'
-import {
-  AlertCircle,
-  CheckCircle,
-  Copy,
-  Download,
-  FileText,
-  History,
-  Power,
-  RefreshCw,
-  Search,
-  Trash2,
-} from 'lucide-react'
-import type { AppLog, CoverCacheStats } from '../../api/modules/types'
-import { getOnPrimary } from '../../config/themes'
+import { Copy, FileText, Power, Trash2 } from 'lucide-react'
+import type { CoverCacheStats } from '../../api/modules/types'
 import { useBackgroundStore, HIDDEN_FEATURE_OPTIONS } from '../../stores/backgroundStore'
-import { useOperationLogStore } from '../../stores/operationLogStore'
 import { useUiStore } from '../../stores/uiStore'
 import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
 import { isMacOS } from '../../utils/platform'
-import {
-  filterUnifiedLogs,
-  formatLogDateTime,
-  formatLogDuration,
-  mergeLogTimeline,
-} from '../../utils/logFormat'
 import Tooltip from '../Tooltip'
 import StandardHiddenFeatureSwitches, {
   HiddenFeatureSwitchRow,
@@ -42,23 +22,6 @@ const buttonDangerClass = cn(
   'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 h-10 rounded-full text-[13px] font-medium bg-red-500/10 text-red-400'
 )
 
-const LOG_LEVEL_FILTERS = ['all', 'info', 'debug', 'warn', 'error'] as const
-const LOG_SOURCE_FILTERS = ['all', 'system', 'operation'] as const
-
-const LOG_LEVEL_LABELS: Record<(typeof LOG_LEVEL_FILTERS)[number], string> = {
-  all: '全部级别',
-  info: '信息',
-  debug: '调试',
-  warn: '警告',
-  error: '错误',
-}
-type DebugLogLevelFilter = (typeof LOG_LEVEL_FILTERS)[number]
-const LOG_SOURCE_LABELS: Record<(typeof LOG_SOURCE_FILTERS)[number], string> = {
-  all: '全部来源',
-  system: '系统',
-  operation: '操作',
-}
-
 function formatCacheBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
   if (bytes < 1024) return `${Math.round(bytes)} B`
@@ -72,49 +35,12 @@ function formatCacheBytes(bytes: number): string {
   return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unit]}`
 }
 
-function getLogColor(level: string): string {
-  switch (level.toUpperCase()) {
-    case 'ERROR':
-    case 'PANIC':
-      return 'text-red-400'
-    case 'WARN':
-      return 'text-amber-400'
-    default:
-      return 'text-blue-400'
-  }
-}
-
-function getLogIcon(level: string) {
-  const normalized = level.toUpperCase()
-  if (normalized === 'ERROR' || normalized === 'PANIC') {
-    return <AlertCircle size={14} className="text-red-400" />
-  }
-  if (normalized === 'WARN') {
-    return <AlertCircle size={14} className="text-amber-400" />
-  }
-  return <CheckCircle size={14} className="text-blue-400" />
-}
-
 interface SettingsDebugTabProps {
   loading: boolean
   primaryColor: string
-  logs: AppLog[]
-  logFilter: DebugLogLevelFilter
-  logSourceFilter: 'all' | 'system' | 'operation'
-  logFilePath: string
-  exportingDiagnostics: boolean
   coverCacheStats: CoverCacheStats | null
   coverCacheStatsError: boolean
-  logHistoryText: string
-  logHistoryLoading: boolean
-  showLogHistory: boolean
-  onLogFilterChange: (filter: DebugLogLevelFilter) => void
-  onLogSourceFilterChange: (filter: 'all' | 'system' | 'operation') => void
-  onRefreshLogs: () => void
-  onToggleLogHistory: () => void
   onCopyLogs: () => void
-  onClearLogs: () => void
-  onExportDiagnostics: () => void
   onClearAllData: () => void
   onClearPlayHistory: () => void
 }
@@ -122,23 +48,9 @@ interface SettingsDebugTabProps {
 export default function SettingsDebugTab({
   loading,
   primaryColor,
-  logs,
-  logFilter,
-  logSourceFilter,
-  logFilePath,
-  exportingDiagnostics,
   coverCacheStats,
   coverCacheStatsError,
-  logHistoryText,
-  logHistoryLoading,
-  showLogHistory,
-  onLogFilterChange,
-  onLogSourceFilterChange,
-  onRefreshLogs,
-  onToggleLogHistory,
   onCopyLogs,
-  onClearLogs,
-  onExportDiagnostics,
   onClearAllData,
   onClearPlayHistory,
 }: SettingsDebugTabProps) {
@@ -150,56 +62,9 @@ export default function SettingsDebugTab({
   const setBackgroundMode = useBackgroundStore((s) => s.setMode)
   const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
   const setHiddenFeature = useBackgroundStore((s) => s.setHiddenFeature)
-  const operationLogs = useOperationLogStore((s) => s.logs)
   // 「macOS 原生材质」只在 macOS 显示；其他平台不暴露无意义开关
   const hiddenFeatureOptions = HIDDEN_FEATURE_OPTIONS.filter(
     (option) => !option.macOSOnly || isMacOS
-  )
-  const [logSearch, setLogSearch] = useState('')
-  const unifiedLogs = useMemo(
-    () => mergeLogTimeline(logs, operationLogs, logSourceFilter, logFilter),
-    [logs, operationLogs, logSourceFilter, logFilter]
-  )
-  const visibleLogs = useMemo(
-    () => filterUnifiedLogs(unifiedLogs, logSearch),
-    [unifiedLogs, logSearch]
-  )
-
-  const renderFilterPills = <T extends string>(
-    options: readonly T[],
-    labels: Record<T, string>,
-    active: T,
-    onChange: (value: T) => void,
-    ariaLabel: string
-  ) => (
-    <div
-      role="group"
-      aria-label={ariaLabel}
-      className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)] w-fit"
-    >
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          onClick={() => onChange(option)}
-          className={cn(
-            'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] px-3.5 h-8 rounded-full text-[12px] font-medium whitespace-nowrap',
-            active === option ? 'font-semibold' : 'text-zinc-400 hover:text-white'
-          )}
-          aria-pressed={active === option}
-          style={
-            active === option
-              ? {
-                  backgroundColor: primaryColor,
-                  color: getOnPrimary(primaryColor),
-                }
-              : undefined
-          }
-        >
-          {labels[option]}
-        </button>
-      ))}
-    </div>
   )
 
   return (
@@ -343,203 +208,25 @@ export default function SettingsDebugTab({
       </SettingCard>
       <SettingCard>
         <div className="p-6">
-          <div className="flex items-center justify-between gap-4 mb-4">
-            <div>
-              <h3 className={sectionTitleClass}>
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h3 className={cn(sectionTitleClass, '!mb-1')}>
                 <FileText size={20} className="text-blue-400" />
                 日志与诊断
               </h3>
-              <p className="text-xs text-zinc-600 -mt-3">
-                统一展示系统日志与操作日志，按时间倒序排列，便于排查问题
-              </p>
+              <p className="text-xs text-zinc-600">遇到问题时复制诊断日志发给助手，便于定位问题</p>
             </div>
-            <div className="flex flex-wrap justify-end gap-2">
-              <Tooltip
-                label="导出当前日志 + 持久化日志 + 操作日志 + 最近崩溃报告到桌面，遇到问题发给助手即可定位"
-                side="bottom"
-                align="center"
-              >
-                <button
-                  onClick={onExportDiagnostics}
-                  disabled={exportingDiagnostics}
-                  className={buttonSecondaryClass}
-                >
-                  <Download size={14} />
-                  {exportingDiagnostics ? '导出中...' : '导出诊断'}
-                </button>
-              </Tooltip>
+            <Tooltip
+              label="复制系统日志、持久化日志、操作日志与最近崩溃报告到剪贴板，遇到问题发给助手即可定位"
+              side="bottom"
+              align="center"
+            >
               <button onClick={onCopyLogs} className={buttonSecondaryClass}>
                 <Copy size={14} />
-                复制
+                复制日志
               </button>
-              <button
-                onClick={onToggleLogHistory}
-                disabled={logHistoryLoading}
-                className={buttonSecondaryClass}
-              >
-                <History size={14} />
-                {logHistoryLoading ? '读取中...' : showLogHistory ? '收起历史' : '历史日志'}
-              </button>
-              <button onClick={onRefreshLogs} className={buttonSecondaryClass}>
-                <RefreshCw size={14} />
-                刷新
-              </button>
-              <button onClick={onClearLogs} disabled={loading} className={buttonDangerClass}>
-                <Trash2 size={14} />
-                清空
-              </button>
-            </div>
+            </Tooltip>
           </div>
-          <div className="flex flex-wrap items-center gap-2 mb-4">
-            {renderFilterPills(
-              LOG_SOURCE_FILTERS,
-              LOG_SOURCE_LABELS,
-              logSourceFilter,
-              onLogSourceFilterChange,
-              '日志来源筛选'
-            )}
-            {renderFilterPills(
-              LOG_LEVEL_FILTERS,
-              LOG_LEVEL_LABELS,
-              logFilter,
-              onLogFilterChange,
-              '日志级别筛选'
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-3 mb-4">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search
-                size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
-              />
-              <input
-                type="search"
-                value={logSearch}
-                onChange={(event) => setLogSearch(event.target.value)}
-                placeholder="搜索动作、目标、字段、错误..."
-                aria-label="搜索日志"
-                className="w-full h-9 pl-9 pr-3 rounded-full bg-[var(--surface-0)] border border-[color:var(--hairline)] text-xs text-zinc-200 placeholder:text-zinc-600 outline-hidden focus:border-white/25 select-text"
-              />
-            </div>
-            <span className="text-[11px] text-zinc-500 whitespace-nowrap">
-              {`显示 ${visibleLogs.length} / ${unifiedLogs.length} 条 · 每 3 秒自动刷新`}
-            </span>
-          </div>
-          {logFilePath && (
-            <p className="text-[11px] text-zinc-500 mb-3 break-all">
-              {`日志文件：${logFilePath}（重启/崩溃后仍保留，最多轮转一份 5MB 备份）`}
-            </p>
-          )}
-          <div
-            data-testid="unified-log-timeline"
-            className="bg-[var(--surface-0)] rounded-lg p-4 max-h-[32rem] overflow-y-auto border border-[color:var(--hairline)]"
-          >
-            {unifiedLogs.length === 0 ? (
-              <div className="text-center py-8 text-zinc-600">暂无日志</div>
-            ) : visibleLogs.length === 0 ? (
-              <div className="text-center py-8 text-zinc-600">没有匹配的日志</div>
-            ) : (
-              <div className="space-y-2">
-                {visibleLogs.map((entry) => {
-                  const isError = entry.level === 'ERROR' || entry.level === 'PANIC'
-                  return (
-                    <div
-                      key={entry.id}
-                      data-log-source={entry.source}
-                      data-log-level={entry.level}
-                      className={cn(
-                        'flex items-start gap-3 p-3 rounded-md border',
-                        isError
-                          ? 'bg-red-500/[0.06] border-red-500/25'
-                          : 'bg-[var(--surface-2)] border-[color:var(--hairline)]'
-                      )}
-                    >
-                      <div className="mt-0.5">{getLogIcon(entry.level)}</div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                          <span
-                            className={cn(
-                              'text-[10px] px-1.5 py-0.5 rounded-full border',
-                              entry.source === 'system'
-                                ? 'text-sky-300 border-sky-400/25 bg-sky-400/10'
-                                : 'text-violet-300 border-violet-400/25 bg-violet-400/10'
-                            )}
-                          >
-                            {entry.source === 'system' ? '系统' : '操作'}
-                          </span>
-                          <span className={cn('text-xs font-medium', getLogColor(entry.level))}>
-                            {entry.level}
-                          </span>
-                          <span className="text-xs text-zinc-600">
-                            {formatLogDateTime(entry.createdAt)}
-                          </span>
-                        </div>
-                        {entry.context && (
-                          <p className="text-xs text-zinc-500 break-all">
-                            <span className="text-zinc-600">
-                              {entry.source === 'system' ? '目标' : '操作'}:{' '}
-                            </span>
-                            <span>{entry.context}</span>
-                          </p>
-                        )}
-                        {entry.message && (
-                          <p className="text-sm text-zinc-400 break-words whitespace-pre-wrap mt-1">
-                            {entry.message}
-                          </p>
-                        )}
-                        {(entry.fields || typeof entry.durationMs === 'number') && (
-                          <div className="flex flex-wrap gap-1.5 mt-1.5">
-                            {entry.fields &&
-                              Object.entries(entry.fields).map(([key, value]) => (
-                                <span
-                                  key={key}
-                                  data-log-field={key}
-                                  className="max-w-full break-all text-[11px] px-2 py-0.5 rounded bg-white/[0.04] border border-[color:var(--hairline)] text-zinc-400"
-                                >
-                                  <span className="text-zinc-500">{key}=</span>
-                                  {value}
-                                </span>
-                              ))}
-                            {typeof entry.durationMs === 'number' && (
-                              <span className="text-[11px] px-2 py-0.5 rounded bg-white/[0.04] border border-[color:var(--hairline)] text-zinc-400">
-                                耗时 {formatLogDuration(entry.durationMs)}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {entry.error && (
-                          <p className="text-xs text-red-400 break-words whitespace-pre-wrap mt-1">
-                            错误: {entry.error}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-          {showLogHistory && (
-            <div
-              data-testid="persistent-log-panel"
-              className="mt-4 rounded-lg border border-[color:var(--hairline)] bg-[var(--surface-0)] p-4"
-            >
-              <div className="flex items-center justify-between gap-3 mb-2">
-                <p className="text-xs text-zinc-400">
-                  持久化日志（末尾约 1000 行，含上一轮轮转备份；不会因重启丢失）
-                </p>
-              </div>
-              {logHistoryLoading ? (
-                <div className="py-6 text-center text-sm text-zinc-600">正在读取历史日志...</div>
-              ) : logHistoryText ? (
-                <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-zinc-400 font-mono select-text">
-                  {logHistoryText}
-                </pre>
-              ) : (
-                <div className="py-6 text-center text-sm text-zinc-600">暂无持久化日志</div>
-              )}
-            </div>
-          )}
         </div>
       </SettingCard>
       <SettingCard>

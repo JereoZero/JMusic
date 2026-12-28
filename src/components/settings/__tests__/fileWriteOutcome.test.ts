@@ -25,7 +25,7 @@ describe('handleFileExportUnknownOutcome', () => {
   })
 
   it('写超时结果未知时提示检查导出文件位置并避免立即重复导出', () => {
-    const error = new InvokeTimeoutError('export_diagnostics', 20_000, 'write')
+    const error = new InvokeTimeoutError('export_backup', 20_000, 'write')
     expect(
       handleFileExportUnknownOutcome(error, '导出诊断信息', '请检查桌面是否已生成诊断文件')
     ).toBe(true)

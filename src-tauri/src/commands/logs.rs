@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
 use tauri::State;
 
 use super::common::{validate_path_in_music_folder, ApiResponse};
@@ -9,7 +8,7 @@ use crate::app_log;
 use crate::database::Database;
 use crate::database::PlayHistory;
 
-/// 合法日志级别白名单（与设置页筛选项一致）
+/// 合法日志级别白名单
 fn is_valid_level(level: &str) -> bool {
     const VALID_LEVELS: &[&str] = &["INFO", "WARN", "ERROR", "DEBUG", "TRACE"];
     VALID_LEVELS.contains(&level)
@@ -263,31 +262,14 @@ pub fn build_diagnostics_report(operation_logs: &[String]) -> String {
     output
 }
 
-fn write_diagnostics_file(report: &str, dir: &Path) -> Result<PathBuf, String> {
-    let file_name = format!(
-        "JlocalMusic-诊断信息-{}.txt",
-        chrono::Local::now().format("%Y%m%d-%H%M%S")
-    );
-    let path = dir.join(file_name);
-    fs::write(&path, report.as_bytes())
-        .map_err(|e| format!("写入诊断文件失败 {}: {}", path.display(), e))?;
-    Ok(path)
-}
-
-/// 导出诊断文本到桌面（失败回退下载目录 / 日志目录），返回导出文件路径。
+/// 返回完整诊断文本，供前端一键复制到剪贴板（不落盘）。
 #[tauri::command]
-pub fn export_diagnostics(
+pub fn get_diagnostics_report(
     operation_logs: Option<Vec<String>>,
 ) -> Result<ApiResponse<String>, String> {
-    let report = build_diagnostics_report(&operation_logs.unwrap_or_default());
-    let dir = dirs::desktop_dir()
-        .filter(|d| d.is_dir())
-        .or_else(|| dirs::download_dir().filter(|d| d.is_dir()))
-        .or_else(|| app_log::get_log_file_path().and_then(|p| p.parent().map(|d| d.to_path_buf())))
-        .or_else(dirs::home_dir)
-        .ok_or_else(|| "无法确定诊断信息导出目录".to_string())?;
-    let path = write_diagnostics_file(&report, &dir)?;
-    Ok(ApiResponse::ok(path.to_string_lossy().to_string()))
+    Ok(ApiResponse::ok(build_diagnostics_report(
+        &operation_logs.unwrap_or_default(),
+    )))
 }
 
 // ==================== 播放历史 ====================
@@ -372,13 +354,11 @@ mod tests {
     }
 
     #[test]
-    fn diagnostics_file_is_written_into_target_directory() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let path = write_diagnostics_file("诊断内容", dir.path()).unwrap();
-        assert_eq!(path.parent(), Some(dir.path()));
-        let name = path.file_name().unwrap().to_string_lossy();
-        assert!(name.starts_with("JlocalMusic-诊断信息-"));
-        assert!(name.ends_with(".txt"));
-        assert_eq!(fs::read_to_string(&path).unwrap(), "诊断内容");
+    fn diagnostics_report_command_returns_report() {
+        let response = get_diagnostics_report(Some(vec!["[操作] 测试动作".to_string()])).unwrap();
+        assert!(response.success);
+        let report = response.data.unwrap();
+        assert!(report.contains("JlocalMusic 诊断信息"));
+        assert!(report.contains("[操作] 测试动作"));
     }
 }
