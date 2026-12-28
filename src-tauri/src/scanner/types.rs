@@ -45,6 +45,9 @@ pub struct ScanSummary {
     pub covers: usize,
     /// 本次新增/更新歌曲中带歌词（.lrc 或内嵌）的数量
     pub lyrics: usize,
+    /// 资料目录同步是否实际改写了应用缓存中的歌手头像内容。
+    /// 未变化时前端保留已加载头像缓存，避免扫描完成后头像重新请求与闪空。
+    pub artist_avatars_changed: bool,
     /// 本次扫描/资料目录同步中封面 token 发生变化或被移除的已存在歌曲路径。
     /// 供前端只失效受影响的封面缓存，未变化时保留已加载封面。
     /// 为 `None` 表示扫描前后封面快照不完整、无法判断变化范围，前端应回退为全量失效。
@@ -71,6 +74,8 @@ pub struct RefreshSummary {
     pub lyrics: usize,
     /// 全库资料目录同步是否改到了本次刷新路径之外的歌曲封面（前端需扩大缓存失效范围）
     pub external_covers_changed: bool,
+    /// 资料目录同步是否实际改写了应用缓存中的歌手头像内容（未变化时前端保留头像缓存）
+    pub artist_avatars_changed: bool,
 }
 
 /// 扫描失败时广播给前端的负载

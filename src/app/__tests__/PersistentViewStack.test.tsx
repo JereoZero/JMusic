@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { useState, type ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '../../test/utils'
 import PersistentViewStack from '../PersistentViewStack'
 import { useViewActive } from '../viewActivity'
@@ -107,4 +107,120 @@ describe('PersistentViewStack 常驻视图容器', () => {
     expect(screen.getByTestId('view-local')).toHaveAttribute('data-active', 'true')
     expect(screen.getByTestId('count-local')).toHaveTextContent('1')
   })
+
+  it('切换视图只更新激活态，不重建已访问视图元素或重渲染未变化视图', () => {
+    const viewRenders: ViewType[] = []
+    const renderView = vi.fn((view: ViewType) => (
+      <ViewRenderProbe view={view} onRender={(target) => viewRenders.push(target)} />
+    ))
+
+    function StableHarness() {
+      const [view, setView] = useState<ViewType>('liked')
+      return (
+        <div>
+          <button type="button" data-testid="stable-local" onClick={() => setView('local')}>
+            本地
+          </button>
+          <button type="button" data-testid="stable-liked" onClick={() => setView('liked')}>
+            我喜欢
+          </button>
+          <PersistentViewStack
+            currentView={view}
+            showLyrics={false}
+            viewEnterDir="right"
+            renderView={renderView}
+            renderLyrics={() => null}
+          />
+        </div>
+      )
+    }
+
+    render(<StableHarness />)
+    expect(renderView).toHaveBeenCalledTimes(1)
+    expect(viewRenders).toEqual(['liked'])
+
+    fireEvent.click(screen.getByTestId('stable-local'))
+    expect(renderView).toHaveBeenCalledTimes(2)
+    expect(viewRenders).toEqual(['liked', 'local'])
+
+    fireEvent.click(screen.getByTestId('stable-liked'))
+    expect(renderView).toHaveBeenCalledTimes(2)
+    expect(viewRenders).toEqual(['liked', 'local'])
+    expect(screen.getByTestId('stable-probe-liked')).toBeVisible()
+    expect(screen.getByTestId('stable-probe-local')).not.toBeVisible()
+  })
+
+  it('renderView 引用变化时已访问视图重新生成内容', () => {
+    const renderFirst = vi.fn((view: ViewType) => <div data-testid={`first-${view}`}>{view}</div>)
+    const renderSecond = vi.fn((view: ViewType) => <div data-testid={`second-${view}`}>{view}</div>)
+
+    function SwitchableHarness({ renderView }: { renderView: (view: ViewType) => ReactNode }) {
+      const [view, setView] = useState<ViewType>('liked')
+      return (
+        <div>
+          <button type="button" data-testid="new-renderer" onClick={() => setView('local')}>
+            切页
+          </button>
+          <PersistentViewStack
+            currentView={view}
+            showLyrics={false}
+            viewEnterDir="right"
+            renderView={renderView}
+            renderLyrics={() => null}
+          />
+        </div>
+      )
+    }
+
+    const { rerender } = render(<SwitchableHarness renderView={renderFirst} />)
+    expect(screen.getByTestId('first-liked')).toBeVisible()
+    rerender(<SwitchableHarness renderView={renderSecond} />)
+    expect(screen.getByTestId('second-liked')).toBeVisible()
+    expect(renderSecond).toHaveBeenCalledTimes(1)
+  })
+
+  it('歌词打开期间父组件重渲染不重建歌词元素', () => {
+    const renderLyrics = vi.fn(() => <div data-testid="stable-lyrics">歌词</div>)
+
+    function LyricsHarness() {
+      const [view, setView] = useState<ViewType>('liked')
+      const [tick, setTick] = useState(0)
+      return (
+        <div>
+          <span data-testid="lyrics-tick">{tick}</span>
+          <button type="button" data-testid="lyrics-rerender" onClick={() => setTick((v) => v + 1)}>
+            重渲染
+          </button>
+          <button type="button" data-testid="lyrics-switch" onClick={() => setView('local')}>
+            切本地
+          </button>
+          <PersistentViewStack
+            currentView={view}
+            showLyrics
+            viewEnterDir="right"
+            renderView={(v) => <div data-testid={`lyrics-view-${v}`}>{v}</div>}
+            renderLyrics={renderLyrics}
+          />
+        </div>
+      )
+    }
+
+    render(<LyricsHarness />)
+    expect(renderLyrics).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByTestId('lyrics-rerender'))
+    fireEvent.click(screen.getByTestId('lyrics-switch'))
+    expect(renderLyrics).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('stable-lyrics')).toBeVisible()
+  })
 })
+
+function ViewRenderProbe({
+  view,
+  onRender,
+}: {
+  view: ViewType
+  onRender: (view: ViewType) => void
+}) {
+  onRender(view)
+  return <div data-testid={`stable-probe-${view}`}>{view}</div>
+}

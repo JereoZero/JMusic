@@ -348,6 +348,9 @@ pub struct LibraryDataSyncSummary {
     pub covers_imported: usize,
     pub covers_cleared: usize,
     pub avatars_synced: usize,
+    /// 资料目录同步是否实际改写/删除了应用缓存中的歌手头像内容。
+    /// 供前端决定是否失效内存头像缓存：正常情况下扫描不会改动它，避免全量清空后重新请求。
+    pub artist_avatars_changed: bool,
     /// 本轮实际发生封面内容变化（导入/清除）的歌曲路径；供局部刷新判断前端需失效的范围
     pub changed_cover_paths: Vec<String>,
 }
@@ -743,6 +746,7 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
         let migrate_avatars = !state.avatars_migrated;
         let avatar_outcome =
             crate::artist_avatar::sync_avatars_with_library(&root_for_sync, migrate_avatars);
+        let mut avatar_cache_changed = avatar_outcome.cache_changed;
         let mut state_dirty = false;
         if migrate_avatars && avatar_outcome.migration_completed {
             state.avatars_migrated = true;
@@ -757,6 +761,7 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
                         &cache_dir,
                     );
                     if removed > 0 {
+                        avatar_cache_changed = true;
                         info!(
                             "Removed {} cached artist avatar(s) deleted from library data dir",
                             removed
@@ -772,15 +777,24 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
         if state_dirty {
             save_cover_sync_state(&state_path, &state);
         }
-        (lyrics_copied, cover_outcome, avatar_outcome.synced)
+        (
+            lyrics_copied,
+            cover_outcome,
+            avatar_outcome.synced,
+            avatar_cache_changed,
+        )
     })
     .await;
 
-    let (lyrics_copied, cover_outcome, avatars_synced) = match work {
+    let (lyrics_copied, cover_outcome, avatars_synced, artist_avatars_changed) = match work {
         Ok(v) => v,
         Err(e) => {
             warn!("Library data sync task failed: {}", e);
-            return LibraryDataSyncSummary::default();
+            return LibraryDataSyncSummary {
+                // 任务异常中断时无法确认缓存是否已部分改写，保守让前端清一次头像缓存
+                artist_avatars_changed: true,
+                ..Default::default()
+            };
         }
     };
 
@@ -836,6 +850,7 @@ pub async fn sync_library_data(db: &Database, primary: &str) -> LibraryDataSyncS
         covers_imported: cover_outcome.imported,
         covers_cleared: cover_outcome.cleared,
         avatars_synced,
+        artist_avatars_changed,
         changed_cover_paths: cover_outcome.changed_paths,
     };
     if summary.lyrics_copied > 0

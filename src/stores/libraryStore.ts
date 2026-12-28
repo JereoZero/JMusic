@@ -62,7 +62,7 @@ interface LibraryStore {
   isRefreshing: boolean
   error: string | null
   fetchSongs: () => Promise<void>
-  /** 扫描后刷新曲库；传入后端 ScanSummary 时按其 changed_cover_paths 精确失效封面缓存 */
+  /** 扫描后刷新曲库；传入后端 ScanSummary 时按其封面/头像变化标记精确失效缓存 */
   fetchSongsAfterScan: (summary?: ScanSummary | null) => Promise<void>
   fetchLikedPaths: () => Promise<void>
   fetchHiddenPaths: () => Promise<void>
@@ -130,12 +130,16 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     }
   },
 
-  // 扫描后调用：只失效封面实际变化的路径（未变化时保留已加载封面）。
-  // 旧调用方/旧载荷未携带 changed_cover_paths 时退回全量清空，保证封面正确性。
+  // 扫描后调用：只失效封面实际变化的路径（未变化时保留已加载封面）；
+  // 歌手头像仅在资料目录同步确实改写了头像缓存时失效（旧载荷/缺字段时保守清空）。
   fetchSongsAfterScan: async (summary) => {
     const previousSongs = get().songs
     const changedCoverPaths =
       summary && Array.isArray(summary.changed_cover_paths) ? summary.changed_cover_paths : null
+    const artistAvatarsChanged =
+      !summary || typeof summary.artist_avatars_changed !== 'boolean'
+        ? true
+        : summary.artist_avatars_changed
     const previousAlbumCoverPaths = changedCoverPaths
       ? snapshotAlbumCoverPaths(previousSongs)
       : null
@@ -143,7 +147,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     if (!changedCoverPaths) {
       clearCoverStoreCache()
     }
-    clearArtistAvatarCache()
+    if (artistAvatarsChanged) {
+      clearArtistAvatarCache()
+    }
 
     const opId = ++fetchOpId
     set({ isLoading: true, error: null })
@@ -253,7 +259,16 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       if (typeof api.getArtistCovers !== 'function') return
       const covers = await api.getArtistCovers()
       if (opId !== fetchArtistCoversOpId) return
-      set({ artistCovers: covers ?? {} })
+      const previousCovers = get().artistCovers
+      const nextCovers = covers ?? {}
+      const previousKeys = Object.keys(previousCovers)
+      const nextKeys = Object.keys(nextCovers)
+      const unchanged =
+        previousKeys.length === nextKeys.length &&
+        previousKeys.every((key) => previousCovers[key] === nextCovers[key])
+      // 扫描后全局重同步时映射常未变化：跳过多余 set，避免歌手页/专辑页无谓重渲染
+      if (unchanged) return
+      set({ artistCovers: nextCovers })
     } catch (error) {
       // 头像封面是增强显示：接口失败不弹错、不影响曲库加载
       console.error('Failed to load artist covers:', error)
@@ -312,9 +327,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       const likedOpId = ++fetchLikedOpId
       const hiddenOpId = ++fetchHiddenOpId
       const playCountsOpId = ++fetchPlayCountsOpId
-      // 歌词 / 歌手头像仍按旧口径清缓存；封面按后端变更路径精确失效，未变化时保留已加载封面
+      // 封面按后端变更路径精确失效；歌手头像仅在资料目录同步确实改写头像缓存时失效，未变化时保留已加载头像
       if (changedCoverPaths === null) clearCoverStoreCache()
-      clearArtistAvatarCache()
+      if (summary?.artist_avatars_changed !== false) clearArtistAvatarCache()
       refreshLyricsCache()
       const [songs, likedPaths, hiddenPaths, playCounts] = await Promise.all([
         api.getSongs(),
@@ -420,9 +435,10 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
 
       const summary = await api.refreshSongsMetadata(uniquePaths)
 
-      // 元数据 / 歌词 / 头像可能已变化；封面缓存改为按路径精确失效（见下方 diff），保留未受影响的歌曲
+      // 元数据 / 歌词可能已变化；封面缓存按路径精确失效（见下方 diff），保留未受影响的歌曲。
+      // 歌手头像只在资料目录同步确实改写头像缓存时清空，避免刷新单曲时全部头像重新请求。
       refreshLyricsCache()
-      clearArtistAvatarCache()
+      if (summary.artist_avatars_changed !== false) clearArtistAvatarCache()
       const songsOpId = ++fetchOpId
       const songs = await api.getSongs()
       // set({ songs }) 会同步重建专辑代表路径表；先记下刷新前代表路径，供下方精确失效。

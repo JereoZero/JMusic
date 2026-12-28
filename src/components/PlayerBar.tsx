@@ -1,4 +1,4 @@
-import { useCallback, lazy, Suspense } from 'react'
+import { memo, useCallback, lazy, Suspense } from 'react'
 import { coverDataUrl } from '../utils/coverImage'
 import type { MouseEvent } from 'react'
 import { usePlayerStore } from '../stores/playerStore'
@@ -26,7 +26,7 @@ import { playNextWithFeedback, playPrevWithFeedback } from '../utils/playbackFee
 // 加载后保持挂载，AnimatePresence 的退出动画依赖组件存活
 const QueuePanel = lazy(() => import('./player/QueuePanel'))
 
-export default function PlayerBar({
+function PlayerBar({
   onToggleLyrics,
   backgroundColor,
 }: {
@@ -316,3 +316,5 @@ export default function PlayerBar({
     </div>
   )
 }
+
+export default memo(PlayerBar)

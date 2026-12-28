@@ -13,6 +13,14 @@ vi.mock('@tauri-apps/api/core', () => createTauriCoreMock())
 
 vi.mock('sonner', () => createSonnerMock())
 
+vi.mock('../../hooks/useArtistAvatar', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../hooks/useArtistAvatar')>()
+  return {
+    ...actual,
+    clearArtistAvatarCache: vi.fn(actual.clearArtistAvatarCache),
+  }
+})
+
 const createMockSong = (overrides?: Partial<Song>): Song => ({
   id: 'test-id-1',
   title: 'Test Song',
@@ -573,6 +581,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
             save_failed: 0,
             covers: 2,
             lyrics: 1,
+            artist_avatars_changed: false,
             changed_cover_paths: ['/music/new.mp3'],
           },
         } as never
@@ -589,10 +598,13 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     })
 
     const { useLibraryStore } = await import('../libraryStore')
+    const { clearArtistAvatarCache } = await import('../../hooks/useArtistAvatar')
+    vi.mocked(clearArtistAvatarCache).mockClear()
     useLibraryStore.setState({ songs: [before], isLoading: false })
 
     await useLibraryStore.getState().refreshAll()
 
+    expect(clearArtistAvatarCache).not.toHaveBeenCalled()
     expect(invokeMock).toHaveBeenCalledWith('scan_folder', { path: '/music' })
     expect(useLibraryStore.getState().songs.map((song) => song.title)).toEqual([
       'Old Updated',
@@ -625,6 +637,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
             covers: 1,
             lyrics: 1,
             external_covers_changed: false,
+            artist_avatars_changed: false,
           },
         } as never
       }
@@ -634,6 +647,8 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     })
 
     const { useLibraryStore } = await import('../libraryStore')
+    const { clearArtistAvatarCache } = await import('../../hooks/useArtistAvatar')
+    vi.mocked(clearArtistAvatarCache).mockClear()
     useLibraryStore.setState({ songs: [before], isLoading: false })
 
     await useLibraryStore
@@ -643,6 +658,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
         en: 'Liked Songs',
       })
 
+    expect(clearArtistAvatarCache).not.toHaveBeenCalled()
     expect(invokeMock).toHaveBeenCalledWith('refresh_songs_metadata', {
       paths: ['/music/a.mp3', '/music/b.mp3'],
     })
@@ -677,6 +693,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
             covers: 1,
             lyrics: 1,
             external_covers_changed: false,
+            artist_avatars_changed: false,
           },
         } as never
       }
@@ -725,6 +742,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
             covers: 1,
             lyrics: 1,
             external_covers_changed: true,
+            artist_avatars_changed: false,
           },
         } as never
       }
@@ -778,6 +796,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
             covers: 1,
             lyrics: 1,
             external_covers_changed: false,
+            artist_avatars_changed: false,
           },
         } as never
       }
@@ -845,6 +864,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
             save_failed: 0,
             covers: 0,
             lyrics: 0,
+            artist_avatars_changed: false,
             changed_cover_paths: [],
           },
         } as never
@@ -906,11 +926,55 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
       save_failed: 0,
       covers: 0,
       lyrics: 0,
+      artist_avatars_changed: false,
       changed_cover_paths: [],
     })
 
     expect(getCachedCover(songA.path, 'small')).toBe('cover-a')
     expect(getCachedCover(songB.path, 'small')).toBe('cover-b')
+  })
+
+  it('fetchSongsAfterScan 仅在 artist_avatars_changed 为 true 或旧载荷缺失时清空歌手头像缓存', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const song = createMockSong({ id: 'a', path: '/music/a.mp3' })
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'get_songs') return { success: true, data: [song] } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    const { clearArtistAvatarCache } = await import('../../hooks/useArtistAvatar')
+    const clearAvatarMock = vi.mocked(clearArtistAvatarCache)
+    const baseSummary = {
+      normal: 0,
+      encrypted: 0,
+      skipped: 1,
+      metadata_errors: 0,
+      saved: 0,
+      save_failed: 0,
+      covers: 0,
+      lyrics: 0,
+      changed_cover_paths: [],
+    }
+    useLibraryStore.setState({ songs: [song], isLoading: false })
+
+    clearAvatarMock.mockClear()
+    await useLibraryStore
+      .getState()
+      .fetchSongsAfterScan({ ...baseSummary, artist_avatars_changed: false })
+    expect(clearAvatarMock).not.toHaveBeenCalled()
+
+    await useLibraryStore
+      .getState()
+      .fetchSongsAfterScan({ ...baseSummary, artist_avatars_changed: true })
+    expect(clearAvatarMock).toHaveBeenCalledTimes(1)
+
+    // 旧版后端载荷缺少该字段：无法判断头像是否变化，保守清空
+    clearAvatarMock.mockClear()
+    await useLibraryStore.getState().fetchSongsAfterScan(baseSummary as never)
+    expect(clearAvatarMock).toHaveBeenCalledTimes(1)
   })
 
   it('fetchSongsAfterScan 仅失效 changed_cover_paths 涉及的封面，其他歌曲封面保持缓存', async () => {
@@ -942,6 +1006,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
       save_failed: 0,
       covers: 1,
       lyrics: 0,
+      artist_avatars_changed: false,
       changed_cover_paths: [songA.path],
     })
 
@@ -978,6 +1043,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
       save_failed: 0,
       covers: 0,
       lyrics: 0,
+      artist_avatars_changed: false,
       changed_cover_paths: null,
     })
 

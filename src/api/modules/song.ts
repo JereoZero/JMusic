@@ -30,6 +30,7 @@ export async function refreshSongsMetadata(paths: string[]): Promise<RefreshSumm
       covers: 0,
       lyrics: 0,
       external_covers_changed: false,
+      artist_avatars_changed: false,
     }
   }
   return await invokeWriteApi<RefreshSummary>('refresh_songs_metadata', { paths }, 600_000)
