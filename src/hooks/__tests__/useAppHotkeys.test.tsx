@@ -163,3 +163,34 @@ describe('useAppHotkeys 非确认框浮层与设置页隔离（S1-04）', () => 
     expect(props.handleViewChange).toHaveBeenCalledWith('albums')
   })
 })
+
+describe('useAppHotkeys 搜索框聚焦契约', () => {
+  beforeEach(() => {
+    useDialogStore.setState({ open: false, options: null, resolver: null, restoreFocus: null })
+    useOverlayStore.setState({ blockers: {} })
+  })
+
+  it('Cmd/Ctrl+F 聚焦当前搜索框并全选已有内容', () => {
+    const input = document.createElement('input')
+    input.id = 'search-input'
+    input.value = '周杰伦'
+    document.body.appendChild(input)
+    const props = makeProps({ currentView: 'local' })
+
+    renderHook((p: HotkeyProps) => useAppHotkeys(p), { initialProps: props })
+    try {
+      fireEvent.keyDown(document, {
+        key: 'f',
+        code: 'KeyF',
+        metaKey: true,
+        ctrlKey: true,
+      })
+
+      expect(document.activeElement).toBe(input)
+      expect(input.selectionStart).toBe(0)
+      expect(input.selectionEnd).toBe(3)
+    } finally {
+      input.remove()
+    }
+  })
+})

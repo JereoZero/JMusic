@@ -3,6 +3,7 @@ import type { RefObject as ReactRefObject } from 'react'
 import { renderHook, act } from '@testing-library/react'
 import type { Song } from '../../types'
 import { useSongListSelection } from '../useSongListSelection'
+import { RESET_SONG_LIST_SCROLL_EVENT } from '..'
 
 function makeSongs(count: number): Song[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -40,7 +41,7 @@ function setup(initial: Song[]) {
     },
     { initialProps: { songs: initial } }
   )
-  return { result, rerender, onPlay }
+  return { result, rerender, onPlay, scrollerRef }
 }
 
 describe('useSongListSelection 初始状态', () => {
@@ -163,6 +164,30 @@ describe('useSongListSelection 内容失效清理', () => {
       songs: makeSongs(3).map((s, i) => ({ ...s, path: `/music/b-${i}.mp3` })),
     })
     expect(result.current.selectedPaths.size).toBe(0)
+    expect(result.current.activeIndex).toBe(-1)
+  })
+})
+
+describe('useSongListSelection 重复点击回顶', () => {
+  it('收到回顶事件时滚动到顶部、退出多选并清空活动行', () => {
+    const songs = makeSongs(3)
+    const { result, scrollerRef } = setup(songs)
+    const scroller = document.createElement('div')
+    scroller.scrollTop = 180
+    scrollerRef.current = scroller
+
+    act(() => result.current.toggleSelectionMode())
+    act(() => result.current.handleToggleSelect(songs[0], 0, clickEvent()))
+    act(() => result.current.setActiveIndex(2))
+    expect(result.current.selectedPaths.size).toBe(1)
+    expect(result.current.selectionMode).toBe(true)
+    expect(result.current.activeIndex).toBe(2)
+
+    act(() => window.dispatchEvent(new Event(RESET_SONG_LIST_SCROLL_EVENT)))
+
+    expect(scroller.scrollTop).toBe(0)
+    expect(result.current.selectedPaths.size).toBe(0)
+    expect(result.current.selectionMode).toBe(false)
     expect(result.current.activeIndex).toBe(-1)
   })
 })
