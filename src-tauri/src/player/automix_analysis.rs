@@ -904,9 +904,9 @@ mod tests {
     fn tail_summary_skips_trailing_silence_and_uses_audible_end() {
         // 20s 回看窗口：前 17s 音乐（RMS 0.5 / 峰值 0.8），后 3s 尾静音。
         let mut rms = vec![0.5f32; 1700];
-        rms.extend(std::iter::repeat(0.0002f32).take(300));
+        rms.extend(std::iter::repeat_n(0.0002f32, 300));
         let mut peaks = vec![0.8f32; 1700];
-        peaks.extend(std::iter::repeat(0.0004f32).take(300));
+        peaks.extend(std::iter::repeat_n(0.0004f32, 300));
         let profile = summarize_tail_loudness(&loudness_window(rms, peaks)).expect("尾响度");
         assert!((profile.trailing_silence - 3.0).abs() < 1e-6, "{profile:?}");
         assert!((profile.rms - 0.5).abs() < 1e-6, "{profile:?}");
@@ -914,11 +914,11 @@ mod tests {
 
         // 安静但高于静音门限的尾奏（约 -38 dB 相对峰值）不能被当成静音裁掉。
         let mut rms = vec![0.5f32; 1400];
-        rms.extend(std::iter::repeat(0.01f32).take(400));
-        rms.extend(std::iter::repeat(0.0001f32).take(200));
+        rms.extend(std::iter::repeat_n(0.01f32, 400));
+        rms.extend(std::iter::repeat_n(0.0001f32, 200));
         let mut peaks = vec![0.8f32; 1400];
-        peaks.extend(std::iter::repeat(0.02f32).take(400));
-        peaks.extend(std::iter::repeat(0.0002f32).take(200));
+        peaks.extend(std::iter::repeat_n(0.02f32, 400));
+        peaks.extend(std::iter::repeat_n(0.0002f32, 200));
         let profile = summarize_tail_loudness(&loudness_window(rms, peaks)).expect("尾响度");
         assert!((profile.trailing_silence - 2.0).abs() < 1e-6, "{profile:?}");
         assert!(profile.rms > 0.1, "尾响度窗口应覆盖完整可听段：{profile:?}");
