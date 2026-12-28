@@ -430,3 +430,141 @@ fn eval_automix_transition_simulation() {
         median(&after_abs)
     );
 }
+
+/// 新档位真实曲库离线规划评测：按目录/分组给出节拍与起音分析，并对同组相邻曲对
+/// 计算 2-1/2-2、4-1 的实际命中/回退结果，以及 3-1/3-2 的下一首切入点。
+/// 输入列表每行 `group<TAB>path`（无 TAB 时归入 `all`）。
+/// 用法：`AUTOMIX_EVAL_LIST=/path/to/list.txt cargo test --features pro-formats --bin jlocal eval_automix_variant_plans -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn eval_automix_variant_plans() {
+    use super::automix::{cut_beat_target, plan_beat_aligned_entry, select_wait_grid};
+    use super::automix_analysis::{
+        analyze_file, analyze_tail_beat, analyze_tail_loudness, match_tempo_rate,
+    };
+    use std::collections::BTreeMap;
+
+    struct TrackRow {
+        group: String,
+        name: String,
+        head: Option<super::automix_analysis::TrackAnalysis>,
+        tail: Option<super::automix_analysis::BeatGrid>,
+        trailing_silence: f64,
+    }
+
+    let list_path =
+        std::env::var("AUTOMIX_EVAL_LIST").expect("AUTOMIX_EVAL_LIST must point to a track list");
+    let list = std::fs::read_to_string(&list_path).expect("track list readable");
+    let entries: Vec<(String, String)> = list
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| match line.split_once('\t') {
+            Some((group, path)) => (group.trim().to_string(), path.trim().to_string()),
+            None => ("all".to_string(), line.to_string()),
+        })
+        .collect();
+    let threads = std::env::var("AUTOMIX_EVAL_THREADS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(4)
+        .max(1);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .expect("eval thread pool");
+    let rows: Vec<TrackRow> = pool.install(|| {
+        entries
+            .par_iter()
+            .map(|(group, path)| TrackRow {
+                group: group.clone(),
+                name: Path::new(path)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.clone()),
+                head: analyze_file(path).ok(),
+                tail: analyze_tail_beat(path).ok().flatten(),
+                trailing_silence: analyze_tail_loudness(path)
+                    .map(|profile| profile.trailing_silence)
+                    .unwrap_or(0.0),
+            })
+            .collect()
+    });
+
+    for (idx, row) in rows.iter().enumerate() {
+        let head_bpm = row.head.as_ref().map(|h| h.bpm).unwrap_or(0.0);
+        let head_conf = row.head.as_ref().map(|h| h.confidence).unwrap_or(0.0);
+        let lead = row.head.as_ref().map(|h| h.first_audible).unwrap_or(0.0);
+        let strong = row.head.as_ref().map(|h| h.strong_entry).unwrap_or(0.0);
+        let tail_bpm = row.tail.map(|g| g.bpm).unwrap_or(0.0);
+        let tail_conf = row.tail.map(|g| g.confidence).unwrap_or(0.0);
+        println!(
+            "VARIANT\t{}\t{}\t{head_bpm:.2}\t{head_conf:.3}\t{tail_bpm:.2}\t{tail_conf:.3}\t{lead:.2}\t{strong:.2}\t{trail:.2}",
+            row.group,
+            row.name,
+            trail = row.trailing_silence
+        );
+        if idx == 0 || rows[idx - 1].group != row.group {
+            continue;
+        }
+        let prev = &rows[idx - 1];
+        let (Some(a), Some(b)) = (prev.head.as_ref(), row.head.as_ref()) else {
+            println!(
+                "VARPAIR\t{}\t{} -> {}\tERROR",
+                row.group, prev.name, row.name
+            );
+            continue;
+        };
+        let pair_reliable =
+            b.is_reliable() && (a.is_reliable() || prev.tail.is_some_and(|g| g.is_reliable()));
+        let wait = if pair_reliable {
+            select_wait_grid(a, prev.tail)
+        } else {
+            None
+        };
+        let rate = wait
+            .and_then(|(grid, _)| match_tempo_rate(grid.bpm, b.bpm))
+            .map(|r| format!("{r:.3}"))
+            .unwrap_or_else(|| "none".into());
+        let beat_ok = wait.is_some() && rate != "none";
+        let aligned_plan =
+            plan_beat_aligned_entry(Some(a), prev.tail, row.head.as_ref(), b.first_audible);
+        let beat_quick_ok = aligned_plan.is_some();
+        let cut_ok = aligned_plan.is_some();
+        let cut_aligned = aligned_plan.is_some_and(|plan| plan.beat_aligned);
+        // 4-1 在进入窗口后选择不晚于可听曲尾前 0.08s 的最晚拍点；用一组典型剩余时间检查目标位置。
+        let cut_smoke = wait
+            .and_then(|(grid, _)| cut_beat_target(&grid, 100.0, 0.35 + grid.beat_period()))
+            .map(|target| format!("{:.2}", target - 100.0))
+            .unwrap_or_else(|| "none".into());
+        let filter_entry = if b.is_reliable() {
+            b.strong_entry
+        } else {
+            b.first_audible
+        };
+        println!(
+            "VARPAIR\t{}\t{} -> {}\tbeat={}\tbeat_quick={}\tcut_beat={}\tcut_aligned={}\tcut_offset={}\trate={rate}\tfilter_entry={filter_entry:.2}\tA_trail={:.2}\tB_lead={:.2}\tA_bpm={:.1}\tA_tail_bpm={:.1}\tB_bpm={:.1}\tA_conf={:.3}\tA_tail_conf={:.3}\tB_conf={:.3}",
+            row.group,
+            prev.name,
+            row.name,
+            if beat_ok { "ok" } else { "fallback_smooth" },
+            if beat_quick_ok { "ok" } else { "fallback_short" },
+            if cut_ok { "ok" } else { "fallback_short" },
+            if cut_aligned { "yes" } else { "first_audible" },
+            cut_smoke,
+            prev.trailing_silence,
+            b.first_audible,
+            a.bpm,
+            prev.tail.map(|g| g.bpm).unwrap_or(0.0),
+            b.bpm,
+            a.confidence,
+            prev.tail.map(|g| g.confidence).unwrap_or(0.0),
+            b.confidence
+        );
+    }
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for row in &rows {
+        *counts.entry(row.group.clone()).or_default() += 1;
+    }
+    println!("VARIANT_TOTAL\trows={}\tgroups={counts:?}", rows.len());
+}

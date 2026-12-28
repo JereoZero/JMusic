@@ -452,12 +452,14 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     if (IS_PRO_EDITION) {
       expect(screen.getByText('AutoMix 自动混音')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '柔滑渐变' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '节拍融合' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '滤波冲切' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '柔滑' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '节拍' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '滤波' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '切点' })).toBeInTheDocument()
     } else {
       expect(screen.queryByText('AutoMix 自动混音')).toBeNull()
-      expect(screen.queryByRole('button', { name: '柔滑渐变' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '柔滑' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '切点' })).toBeNull()
     }
 
     fireEvent.click(screen.getByRole('button', { name: '通用' }))

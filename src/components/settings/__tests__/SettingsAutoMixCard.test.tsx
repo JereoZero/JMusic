@@ -30,7 +30,7 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     }))
   })
 
-  it('标准版不渲染 AutoMix 入口，Pro 版渲染三档与关闭并可切换', async () => {
+  it('标准版不渲染 AutoMix 入口，Pro 版渲染家族与细分档位', async () => {
     const { container } = render(<AutoMixSettingsCard primaryColor="#ff8800" />)
 
     if (!IS_PRO_EDITION) {
@@ -43,32 +43,91 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     expect(screen.getByText('AutoMix 自动混音')).toBeInTheDocument()
     expect(screen.getByText('PRO')).toBeInTheDocument()
     expect(screen.getByText('BETA')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '柔滑渐变' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: '节拍融合' })).toHaveAttribute(
+    for (const family of ['关闭', '柔滑', '节拍', '滤波', '切点']) {
+      expect(screen.getByRole('button', { name: family })).toBeInTheDocument()
+    }
+    expect(screen.getByRole('button', { name: '柔滑' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '节拍' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: '1-1 标准' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '1-2 短叠' })).toHaveAttribute(
       'aria-pressed',
       'false'
     )
-    expect(screen.getByRole('button', { name: '滤波冲切' })).toHaveAttribute(
-      'aria-pressed',
-      'false'
-    )
+    expect(screen.getByRole('button', { name: '1-3 自然' })).toBeInTheDocument()
+    expect(screen.getByText('柔滑 · 1-1 标准')).toBeInTheDocument()
     expect(screen.getByText(/约 8 秒等功率长交叉/)).toBeInTheDocument()
+    expect(screen.getByText('更适合：抒情慢歌、流行人声、通用兜底')).toBeInTheDocument()
+  })
 
-    fireEvent.click(screen.getByRole('button', { name: '节拍融合' }))
-    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('beat'))
-    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('beat'))
+  it('Pro 版可在柔滑家族内切换短叠/自然细分档位', async () => {
+    if (!IS_PRO_EDITION) return
+    render(<AutoMixSettingsCard primaryColor="#ff8800" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '1-2 短叠' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('smooth_short'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('smooth_short'))
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '节拍融合' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: '1-2 短叠' })).toHaveAttribute(
         'aria-pressed',
         'true'
       )
     )
+    expect(screen.getByText('柔滑 · 1-2 短叠')).toBeInTheDocument()
+    expect(screen.getByText(/约 4 秒等功率短叠/)).toBeInTheDocument()
     expect(mockToast.success).toHaveBeenCalledWith('AutoMix 设置已保存')
+
+    fireEvent.click(screen.getByRole('button', { name: '1-3 自然' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('smooth_natural'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('smooth_natural'))
+    expect(screen.getByText('柔滑 · 1-3 自然')).toBeInTheDocument()
+    expect(screen.getByText(/约 1.5 秒自然收尾/)).toBeInTheDocument()
+  })
+
+  it('切换到节拍/滤波/切点家族时选中默认档位并刷新细分按钮', async () => {
+    if (!IS_PRO_EDITION) return
+    render(<AutoMixSettingsCard primaryColor="#ff8800" />)
+
+    fireEvent.click(screen.getByRole('button', { name: '节拍' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('beat'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('beat'))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '2-1 贴拍' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      )
+    )
+    expect(screen.getByRole('button', { name: '2-2 快接' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '1-1 标准' })).not.toBeInTheDocument()
+    expect(screen.getByText('节拍 · 2-1 贴拍')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '2-2 快接' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('beat_quick'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('beat_quick'))
+    expect(screen.getByText('节拍 · 2-2 快接')).toBeInTheDocument()
+    expect(screen.getByText(/约 3 秒内完成交接/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '滤波' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('filter'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('filter'))
+    expect(screen.getByRole('button', { name: '3-1 标准' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: '3-2 快切' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('filter_fast'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('filter_fast'))
+    expect(screen.getByText('滤波 · 3-2 快切')).toBeInTheDocument()
+    expect(screen.getByText(/约 2.4 秒快速低通扫频/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '切点' }))
+    await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('cut_beat'))
+    await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('cut_beat'))
+    expect(screen.getByRole('button', { name: '4-1 直切' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '切点' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('切点 · 4-1 直切')).toBeInTheDocument()
+    expect(screen.getByText(/约 0.3 秒极短交叉/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
     await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('off'))
     await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('off'))
+    expect(screen.queryByRole('button', { name: '4-1 直切' })).not.toBeInTheDocument()
   })
 
   it('Pro 版保存失败时保持原档位并只弹一条错误提示', async () => {
@@ -76,19 +135,22 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     mockSetAutoMixMode.mockRejectedValueOnce(new Error('写入失败'))
     render(<AutoMixSettingsCard primaryColor="#ff8800" />)
 
-    fireEvent.click(screen.getByRole('button', { name: '滤波冲切' }))
+    fireEvent.click(screen.getByRole('button', { name: '滤波' }))
     await waitFor(() => expect(mockToast.error).toHaveBeenCalledTimes(1))
     expect(mockToast.error.mock.calls[0][0]).toContain('写入失败')
     expect(usePlayerStore.getState().automixMode).toBe('smooth')
-    expect(screen.getByRole('button', { name: '柔滑渐变' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '柔滑' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '1-1 标准' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('Pro 版禁用时按钮不可点击，关闭状态不显示档位说明', () => {
+  it('Pro 版关闭状态不显示细分档位与说明，禁用时按钮不可点击', () => {
     if (!IS_PRO_EDITION) return
     usePlayerStore.setState({ automixMode: 'off' })
     const { rerender } = render(<AutoMixSettingsCard primaryColor="#ff8800" />)
     expect(screen.queryByText(/等功率长交叉/)).not.toBeInTheDocument()
-    const button = screen.getByRole('button', { name: '柔滑渐变' })
+    expect(screen.queryByRole('button', { name: '1-1 标准' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '关闭' })).toHaveAttribute('aria-pressed', 'true')
+    const button = screen.getByRole('button', { name: '柔滑' })
     rerender(<AutoMixSettingsCard primaryColor="#ff8800" disabled />)
     expect(button).toBeDisabled()
     fireEvent.click(button)

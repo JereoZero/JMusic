@@ -211,11 +211,7 @@ pub async fn set_automix_mode(
     player: State<'_, AudioPlayer>,
     mode: String,
 ) -> Result<ApiResponse<()>, String> {
-    let normalized = mode.trim().to_ascii_lowercase();
-    if !matches!(normalized.as_str(), "off" | "smooth" | "beat" | "filter") {
-        return Err("无效的 AutoMix 档位".to_string());
-    }
-    let parsed = crate::player::AutoMixMode::parse(&normalized);
+    let parsed = crate::player::AutoMixMode::parse_setting(&mode)?;
     db.set_setting(SETTING_AUTOMIX_MODE, parsed.as_str())
         .await
         .map_err(|e| e.to_string())?;

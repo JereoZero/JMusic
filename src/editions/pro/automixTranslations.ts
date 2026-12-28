@@ -1,30 +1,73 @@
 /** Pro 版 AutoMix 设置卡片与操作日志的英文翻译。 */
 export const AUTOMIX_EN_TEXT: Record<string, string> = {
   'AutoMix 自动混音': 'AutoMix',
-  '切歌时让当前歌曲与下一首重叠过渡。选择一档混音方式，或关闭恢复普通换歌。':
-    'Overlap the current song with the next one on track change. Pick a mix style, or turn it off for normal transitions.',
-  过渡方式: 'Transition style',
-  '仅在切歌时生效；手动点上一首 / 下一首仍按原有方式切换':
-    'Applies to automatic track changes; manual Previous / Next keeps the existing behavior',
-  'AutoMix 过渡方式': 'AutoMix transition style',
-  柔滑渐变: 'Smooth blend',
-  节拍融合: 'Beat match',
-  滤波冲切: 'Filter drop',
-  '约 8 秒等功率长交叉：当前歌曲逐渐淡出，下一首从有效起点缓缓叠入，不改变速度与音高。':
-    'An 8-second equal-power blend: the current song fades out while the next fades in from its start, without changing tempo or pitch.',
+  '切歌时让当前歌曲与下一首重叠过渡。选择过渡家族与细分档位，或关闭恢复普通换歌。':
+    'Overlap the current song with the next one on track change. Pick a transition family and variant, or turn it off for normal transitions.',
+  过渡家族: 'Transition family',
+  '不同家族使用不同的过渡手法；任意音乐均可使用，下方标注更适合的类型':
+    'Each family uses a different mixing technique. Every track can use any option; the recommended styles are shown below.',
+  'AutoMix 过渡家族': 'AutoMix transition family',
+  细分档位: 'Variant',
+  '同一家族下的时长与力度细分；所有档位共用安全兜底，自动处理静音与节拍异常':
+    'Fine-tunes length and intensity within the family. Every variant shares the same safety fallbacks for silence and unreliable beats.',
+  'AutoMix 细分档位': 'AutoMix transition variant',
+  柔滑: 'Smooth',
+  节拍: 'Beat',
+  滤波: 'Filter',
+  切点: 'Cut',
+  '1-1 标准': '1-1 Standard',
+  '1-2 短叠': '1-2 Short blend',
+  '1-3 自然': '1-3 Natural',
+  '2-1 贴拍': '2-1 Beat match',
+  '2-2 快接': '2-2 Quick beat',
+  '3-1 标准': '3-1 Standard',
+  '3-2 快切': '3-2 Quick cut',
+  '4-1 直切': '4-1 Beat cut',
+  '约 8 秒等功率长交叉：当前歌曲逐渐淡出，下一首从可听起点缓缓叠入，不改变速度与音高。':
+    'An 8-second equal-power blend: the current song fades out while the next fades in from its first audible point, without changing tempo or pitch.',
+  '更适合：抒情慢歌、流行人声、通用兜底': 'Best for: ballads, pop vocals, universal fallback',
   '约 8 秒重叠': '~8s overlap',
   等功率曲线: 'Equal-power curve',
   保持原速: 'Original tempo',
-  '分析两首歌的 BPM 与节拍，在拍点处进入下一首并在 ±6% 内匹配速度，重叠结束后平滑恢复原速。':
-    'Analyzes BPM and beats of both songs, enters the next track on a beat, matches tempo within ±6%, then smoothly returns to the original speed.',
+  '约 4 秒等功率短叠：更快完成交接，减少两首歌人声互叠的时间，适合常见流行结构。':
+    'A 4-second equal-power blend: a quicker handoff that reduces the time both vocals overlap, suited to common pop structures.',
+  '更适合：流行热歌、说唱、摇滚、短前奏': 'Best for: pop hits, hip-hop, rock, short intros',
+  '约 4 秒重叠': '~4s overlap',
+  减少人声互叠: 'Less vocal overlap',
+  '约 1.5 秒自然收尾：让当前歌曲的尾音与混响自然收束，下一首从可听起点轻淡进入。':
+    'A 1.5-second natural finish: lets the outgoing track’s tail and reverb resolve, while the next fades in gently from its first audible point.',
+  '更适合：古典、钢琴/吉他、现场、慢歌': 'Best for: classical, piano/guitar, live tracks, ballads',
+  '约 1.5 秒微叠': '~1.5s micro-blend',
+  保留尾音: 'Tail preserved',
+  '分析两首歌的 BPM 与节拍，在拍点处进入下一首并在 ±6% 内匹配速度，重叠结束后平滑恢复原速；速度差异超出 ±6% 或节拍不可靠时回退标准柔滑。':
+    'Analyzes BPM and beats of both songs, enters the next track on a beat and matches tempo within ±6%, then smoothly restores original tempo after the overlap; falls back to standard smooth when tempo differs beyond ±6% or beats are unreliable.',
+  '更适合：节奏稳定的流行、R&B、舞曲': 'Best for: steady-tempo pop, R&B, dance',
   'BPM 匹配': 'BPM match',
   拍点切入: 'On-beat entry',
   重叠后回速: 'Tempo recovery',
+  '在当前歌曲拍点把下一首对齐切入，约 3 秒内完成交接，不改变速度与音高；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲找不到可靠拍点时回退短叠。':
+    'Cuts in on the current beat with a 3-second handoff without changing tempo or pitch; the next track enters on its own beat when reliable, otherwise from its first audible point. Falls back to a short blend when the current track has no reliable beat.',
+  '更适合：流行、说唱、摇滚、强节奏热歌': 'Best for: pop, hip-hop, rock, strong-rhythm hits',
+  '约 3 秒重叠': '~3s overlap',
+  拍点对齐: 'Beat aligned',
+  不变速: 'No tempo change',
   '当前歌曲尾段先用低通滤波收紧，再在下一首的强起拍处打开滤波并快速交接旧歌，切换感更鲜明。':
-    'Tightens the outgoing song with a low-pass sweep, then opens the filter on the next song’s strong downbeat and hands over quickly for a more dramatic cut.',
+    'Tightens the outgoing song with a low-pass sweep, then opens the filter on the next song’s strong onset and hands over quickly for a more dramatic cut.',
+  '更适合：电音、舞曲、高能量、摇滚': 'Best for: electronic, dance, high-energy, rock',
   低通扫频: 'Low-pass sweep',
-  强起拍切入: 'Strong downbeat entry',
+  强起拍切入: 'Strong onset entry',
   快速交接: 'Quick handoff',
+  '约 2.4 秒快速低通扫频并交接：在下一首强起拍处切入，减轻切换存在感，同时保留清晰的段落边界。':
+    'A 2.4-second fast low-pass sweep and handoff: enters on the next song’s strong onset, softening the switch while keeping a clear section boundary.',
+  '更适合：流行、说唱、摇滚、快歌': 'Best for: pop, hip-hop, rock, uptempo tracks',
+  '约 2.4 秒交接': '~2.4s handoff',
+  快速低通扫频: 'Fast low-pass sweep',
+  '在当前歌曲拍点用约 0.3 秒极短交叉直接切到下一首；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲找不到可靠拍点时自动回退短叠。':
+    'Cuts directly to the next song on the current beat with a 0.3-second micro-crossfade; the next track enters on its own beat when reliable, otherwise from its first audible point. Falls back to a short blend when the current track has no reliable beat.',
+  '更适合：说唱、流行、摇滚、EDM Drop': 'Best for: hip-hop, pop, rock, EDM drops',
+  '约 0.3 秒交叉': '~0.3s crossfade',
+  拍点直切: 'On-beat cut',
+  最少重叠: 'Minimal overlap',
   'AutoMix 设置已保存': 'AutoMix settings saved',
   '保存 AutoMix 设置失败': 'Failed to save AutoMix settings',
   '保存 AutoMix 设置': 'Save AutoMix settings',

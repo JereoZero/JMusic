@@ -69,6 +69,19 @@ impl BeatGrid {
             (period - phase).clamp(0.0, period)
         }
     }
+
+    /// 不大于给定时间的最晚拍点；若该时间早于网格首拍则返回 None。
+    pub fn beat_at_or_before(&self, secs: f64) -> Option<f64> {
+        if !self.is_reliable() || !secs.is_finite() {
+            return None;
+        }
+        let period = self.beat_period();
+        let steps = ((secs - self.beat_phase) / period + 1e-9).floor();
+        if !steps.is_finite() || steps < 0.0 {
+            return None;
+        }
+        Some(self.beat_phase + steps * period)
+    }
 }
 
 fn phase_at_with(beat_phase: f64, period: f64, position_secs: f64) -> f64 {
@@ -1104,5 +1117,9 @@ mod tests {
         assert!((grid.time_to_next_beat(0.6) - 0.15).abs() < 1e-6);
         assert!((analysis.beat_at_or_after(0.0) - 0.25).abs() < 1e-6);
         assert!((analysis.beat_at_or_after(0.26) - 0.75).abs() < 1e-6);
+        assert!(grid.beat_at_or_before(0.24).is_none());
+        assert!((grid.beat_at_or_before(0.25).unwrap() - 0.25).abs() < 1e-6);
+        assert!((grid.beat_at_or_before(0.74).unwrap() - 0.25).abs() < 1e-6);
+        assert!((grid.beat_at_or_before(0.75).unwrap() - 0.75).abs() < 1e-6);
     }
 }

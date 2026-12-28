@@ -1,8 +1,53 @@
-/** AutoMix 自动混音过渡档位；仅 Pro 构建提供入口，标准版固定为 off。 */
-export type AutoMixMode = 'off' | 'smooth' | 'beat' | 'filter'
+/** AutoMix 自动混音过渡档位；仅 Pro 构建提供入口，标准版固定为 off。
+ *
+ * 档位按“过渡家族 + 细分档位”组织，存储仍是单个字符串（兼容旧值：
+ * smooth=smooth 1-1、beat=beat 2-1、filter=filter 3-1）：
+ * - 柔滑：smooth（1-1 标准）、smooth_short（1-2 短叠）、smooth_natural（1-3 自然）
+ * - 节拍：beat（2-1 贴拍）、beat_quick（2-2 快接）
+ * - 滤波：filter（3-1 标准）、filter_fast（3-2 快切）
+ * - 切点：cut_beat（4-1 直切）
+ */
+export type AutoMixMode =
+  | 'off'
+  | 'smooth'
+  | 'smooth_short'
+  | 'smooth_natural'
+  | 'beat'
+  | 'beat_quick'
+  | 'filter'
+  | 'filter_fast'
+  | 'cut_beat'
+
+export type AutoMixFamily = 'smooth' | 'beat' | 'filter' | 'cut'
 
 export const AUTOMIX_OFF: AutoMixMode = 'off'
 
+const ENABLED_MODES: readonly AutoMixMode[] = [
+  'smooth',
+  'smooth_short',
+  'smooth_natural',
+  'beat',
+  'beat_quick',
+  'filter',
+  'filter_fast',
+  'cut_beat',
+]
+
+export const AUTOMIX_FAMILY_BY_MODE: Record<Exclude<AutoMixMode, 'off'>, AutoMixFamily> = {
+  smooth: 'smooth',
+  smooth_short: 'smooth',
+  smooth_natural: 'smooth',
+  beat: 'beat',
+  beat_quick: 'beat',
+  filter: 'filter',
+  filter_fast: 'filter',
+  cut_beat: 'cut',
+}
+
+export function isAutoMixMode(value: unknown): value is AutoMixMode {
+  return value === 'off' || ENABLED_MODES.includes(value as AutoMixMode)
+}
+
 export function normalizeAutoMixMode(value: unknown): AutoMixMode {
-  return value === 'smooth' || value === 'beat' || value === 'filter' ? value : AUTOMIX_OFF
+  return isAutoMixMode(value) ? value : AUTOMIX_OFF
 }

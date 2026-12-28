@@ -1302,7 +1302,7 @@ impl AudioPlayer {
             if !analysis_paths.is_empty() {
                 automix::prefetch_analysis(self.automix.clone(), analysis_paths, epoch);
             }
-            if mode == AutoMixMode::Beat {
+            if mode.uses_current_beat_grid() {
                 if let Some(path) = current.clone().filter(|path| !path.is_empty()) {
                     automix::prefetch_tail_beat(self.automix.clone(), path, epoch);
                 }
@@ -1441,7 +1441,7 @@ impl AudioPlayer {
             &playback_path,
         );
         #[cfg(feature = "pro-formats")]
-        let tail_beat_path = if self.automix.mode() == AutoMixMode::Beat {
+        let tail_beat_path = if self.automix.mode().uses_current_beat_grid() {
             g.current_playback_path
                 .clone()
                 .filter(|path| !path.is_empty())
