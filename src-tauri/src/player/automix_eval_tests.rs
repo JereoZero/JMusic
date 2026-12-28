@@ -122,11 +122,19 @@ fn eval_automix_loudness() {
                 let tail_ms = tail_start.elapsed().as_millis();
                 match (head, tail) {
                     (Ok(head), Ok(tail)) => format!(
-                        "LOUD\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{}\t{}",
-                        name, head.rms, head.peak, tail.rms, tail.peak, head_ms, tail_ms
+                        "LOUD\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{}\t{}\t{:.3}\t{:.3}",
+                        name,
+                        head.rms,
+                        head.peak,
+                        tail.rms,
+                        tail.peak,
+                        head_ms,
+                        tail_ms,
+                        head.first_audible,
+                        tail.first_audible
                     ),
                     (head, tail) => format!(
-                        "LOUD\t{}\tERROR\thead={:?}\ttail={:?}\t\t\t{}\t{}",
+                        "LOUD\t{}\tERROR\thead={:?}\ttail={:?}\t\t\t{}\t{}\t\t",
                         name,
                         head.err(),
                         tail.err(),

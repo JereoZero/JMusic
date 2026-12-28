@@ -134,6 +134,9 @@ impl TrackAnalysis {
 pub const LOUDNESS_WINDOW_SECS: f64 = 8.0;
 /// 有效响度帧门限：低于窗口峰值 5%（约 -26 dB）的帧视为静音/淡出尾音，不计入平均响度。
 const LOUDNESS_GATE_RATIO: f32 = 0.05;
+/// 跳过前导静音的相对门限：仅把低于窗口峰值 0.2%（约 -54 dB）且连续 3 帧（30ms）的片段视为静音，
+/// 避免把弱起、慢渐入等安静的编曲前奏误判成静音而跳过。
+const LEADING_SILENCE_RATIO: f32 = 0.002;
 
 /// 音频窗口的响度与峰值（线性幅度）。过渡期用它对两首曲目做响度匹配和峰值余量保护。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -142,11 +145,18 @@ pub struct LoudnessProfile {
     pub rms: f32,
     /// 窗口内真实采样峰值（线性幅度，未乘 ReplayGain）。
     pub peak: f32,
+    /// 窗口内首个可听音频相对窗口起点的位置（秒）；用于柔滑/回退路径跳过前导静音。
+    pub first_audible: f64,
 }
 
 impl LoudnessProfile {
     pub fn is_valid(&self) -> bool {
-        self.rms.is_finite() && self.peak.is_finite() && self.rms > 1e-4 && self.peak > 1e-4
+        self.rms.is_finite()
+            && self.peak.is_finite()
+            && self.rms > 1e-4
+            && self.peak > 1e-4
+            && self.first_audible.is_finite()
+            && self.first_audible >= 0.0
     }
 }
 
@@ -243,13 +253,19 @@ fn analyze_loudness_window(
         hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
         hop_peaks.push(hop_peak);
     }
-    let profile = summarize_loudness(&hop_rms, &hop_peaks)
+    let envelope_rate = rate / hop_frames as f64;
+    let profile = summarize_loudness(&hop_rms, &hop_peaks, envelope_rate)
         .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())?;
     Ok(profile)
 }
 
-/// 汇总逐帧 RMS/峰值：按峰值 5% 门限剔除静音与淡出尾音，返回有效帧 RMS 与窗口真实峰值。
-fn summarize_loudness(hop_rms: &[f32], hop_peaks: &[f32]) -> Option<LoudnessProfile> {
+/// 汇总逐帧 RMS/峰值：按峰值 5% 门限剔除静音与淡出尾音，返回有效帧 RMS、窗口真实峰值
+/// 与首个可听音频位置（按峰值 0.2% 静音门限、连续 3 帧确认，只跳过真正的前导静音）。
+fn summarize_loudness(
+    hop_rms: &[f32],
+    hop_peaks: &[f32],
+    envelope_rate: f64,
+) -> Option<LoudnessProfile> {
     if hop_rms.is_empty() || hop_rms.len() != hop_peaks.len() {
         return None;
     }
@@ -275,7 +291,23 @@ fn summarize_loudness(hop_rms: &[f32], hop_peaks: &[f32]) -> Option<LoudnessProf
         return None;
     }
     let rms = (energy / active as f64).sqrt() as f32;
-    let profile = LoudnessProfile { rms, peak };
+    let audible_threshold = (peak * LEADING_SILENCE_RATIO).max(1e-4);
+    let is_audible = |v: f32| v.is_finite() && v >= audible_threshold;
+    let first_idx = hop_rms
+        .windows(3)
+        .position(|window| window.iter().all(|&v| is_audible(v)))
+        .or_else(|| hop_rms.iter().position(|&v| is_audible(v)))
+        .unwrap_or(0);
+    let first_audible = if envelope_rate.is_finite() && envelope_rate > 0.0 {
+        first_idx as f64 / envelope_rate
+    } else {
+        0.0
+    };
+    let profile = LoudnessProfile {
+        rms,
+        peak,
+        first_audible,
+    };
     profile.is_valid().then_some(profile)
 }
 
@@ -743,23 +775,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn loudness_summary_gates_silence_and_keeps_true_peak() {
-        // 两帧 -6 dB（0.5）有效音频，一段静音 0.001，窗口峰值为 0.9。
-        let rms = [0.5f32, 0.5, 0.001, 0.4];
-        let peaks = [0.7f32, 0.7, 0.002, 0.9];
-        let profile = summarize_loudness(&rms, &peaks).expect("有效响度");
-        // 0.001 低于门限 0.045 被剔除，0.4/0.5/0.5 参与平均。
+    fn loudness_summary_gates_silence_keeps_peak_and_finds_first_audible() {
+        // 前 4 帧静音（0.001），后三帧 -6 dB（0.5/0.5/0.4）有效音频，窗口峰值为 0.9。
+        let rms = [0.001f32, 0.001, 0.001, 0.001, 0.5, 0.5, 0.4];
+        let peaks = [0.002f32, 0.002, 0.002, 0.002, 0.7, 0.7, 0.9];
+        let profile = summarize_loudness(&rms, &peaks, 100.0).expect("有效响度");
+        // 0.001 低于 5% 峰值门限 0.045 被剔除，0.4/0.5/0.5 参与平均。
         let expected = (((0.25 + 0.25 + 0.16) / 3.0f64).sqrt()) as f32;
         assert!((profile.rms - expected).abs() < 1e-5, "{profile:?}");
         assert!((profile.peak - 0.9).abs() < 1e-6, "{profile:?}");
+        // 首个可听点按峰值 0.2% 静音门限（0.0018）取连续 3 帧起点：索引 4 → 0.04s。
+        assert!((profile.first_audible - 0.04).abs() < 1e-6, "{profile:?}");
+
+        // 单帧突然越过静音门限不算持续可听；后面连续 3 帧才确认。
+        let single = [0.00001f32, 0.00001, 0.07, 0.07, 0.07, 0.00001];
+        let single_peaks = [0.001f32, 0.001, 0.009, 0.009, 0.009, 0.001];
+        let sparse = summarize_loudness(&single, &single_peaks, 100.0).expect("仍有有效帧");
+        assert!((sparse.first_audible - 0.02).abs() < 1e-6, "{sparse:?}");
+
+        // 安静但仍有编曲内容的弱起前奏（约 -40 dB 相对峰值）不应被当成静音跳过。
+        let quiet_intro = [0.01f32, 0.01, 0.01, 0.01, 0.5, 0.5];
+        let quiet_peaks = [0.9f32, 0.9, 0.9, 0.9, 0.9, 0.9];
+        let weak = summarize_loudness(&quiet_intro, &quiet_peaks, 100.0).expect("有效响度");
+        assert_eq!(weak.first_audible, 0.0, "{weak:?}");
     }
 
     #[test]
     fn loudness_summary_rejects_silence_or_mismatched_inputs() {
-        assert!(summarize_loudness(&[], &[]).is_none());
-        assert!(summarize_loudness(&[0.5, 0.5], &[0.7]).is_none());
-        assert!(summarize_loudness(&[0.00001, 0.00001], &[0.00001, 0.00001]).is_none());
-        assert!(summarize_loudness(&[f32::NAN], &[f32::NAN]).is_none());
+        assert!(summarize_loudness(&[], &[], 100.0).is_none());
+        assert!(summarize_loudness(&[0.5, 0.5], &[0.7], 100.0).is_none());
+        assert!(summarize_loudness(&[0.00001, 0.00001], &[0.00001, 0.00001], 100.0).is_none());
+        assert!(summarize_loudness(&[f32::NAN], &[f32::NAN], 100.0).is_none());
     }
 
     #[test]

@@ -918,6 +918,13 @@ async fn run_controller(
         warn!("AutoMix loudness profiles unavailable; skip loudness match and peak guard");
     }
     plan.loudness = loudness;
+    // 柔滑渐变、节拍回退柔滑与滤波无可靠起音回退都从下一首首个可听点进入，避免前导静音
+    // 让交叉淡化前半段只有旧曲在淡出、形成空窗；节拍/滤波有各自更精确的入场点后会覆盖。
+    let head_entry_offset = head_loudness
+        .filter(|head| head.is_valid())
+        .map(|head| head.first_audible)
+        .unwrap_or(0.0);
+    plan.start_offset_b = head_entry_offset;
 
     if matches!(mode, AutoMixMode::Beat | AutoMixMode::Filter) {
         let next_analysis = match next_playback_path.as_deref() {
@@ -1005,7 +1012,11 @@ async fn run_controller(
                     );
                 }
                 None => {
-                    info!("AutoMix filter plan: no reliable B analysis, entry from 0.00s");
+                    filter_entry_offset = head_entry_offset;
+                    info!(
+                        "AutoMix filter plan: no reliable B analysis, entry from {:.2}s (first audible fallback)",
+                        filter_entry_offset
+                    );
                 }
             }
         }
@@ -1478,7 +1489,11 @@ mod tests {
     }
 
     fn profile(rms: f32, peak: f32) -> LoudnessProfile {
-        LoudnessProfile { rms, peak }
+        LoudnessProfile {
+            rms,
+            peak,
+            first_audible: 0.0,
+        }
     }
 
     fn assert_close(actual: f64, expected: f64, tol: f64, label: &str) {
