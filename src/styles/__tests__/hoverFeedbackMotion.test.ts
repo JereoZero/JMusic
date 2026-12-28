@@ -178,6 +178,23 @@ describe('通用按钮悬停背景缩放反馈', () => {
     }
   })
 
+  it('统计胶囊、分段筛选与清除歌手筛选 X 统一 Dock / gravity 反馈', async () => {
+    const entity = await readFile('src/components/albums/EntityDetail.tsx')
+    expect(entity).not.toContain('active:scale-95')
+    expect(entity).not.toContain('transition-[background-color,border-color,color,transform]')
+    expect(entity).toContain('dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]')
+
+    const gridParts = await readFile('src/components/albums/AlbumsGridParts.tsx')
+    expect(gridParts).toContain(
+      'm3-state gravity-press-soft px-3 h-8 rounded-full text-[12px] font-medium whitespace-nowrap'
+    )
+
+    const pane = await readFile('src/views/albums/AlbumsGridPane.tsx')
+    expect(pane).toContain(
+      'm3-state dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.94]'
+    )
+  })
+
   it('Dock 默认倍率使用零优先级 :where，组件自定义倍率可以覆盖默认值', async () => {
     const css = await readFile('src/styles/base/utilities.css')
     const whereStart = css.indexOf(':where(.dock-hover-scale, .dock-hover-group-scale)')

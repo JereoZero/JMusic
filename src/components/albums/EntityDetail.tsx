@@ -317,7 +317,7 @@ function EntityDetail({
                     aria-label={stat.ariaLabel ?? stat.value}
                     className={cn(
                       pillClass,
-                      'gap-0.5 pr-2 cursor-pointer transition-[background-color,border-color,color,transform] duration-200 hover:bg-white/[0.12] hover:border-white/20 hover:text-white active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/50'
+                      'gap-0.5 pr-2 cursor-pointer transition-[background-color,border-color,color] duration-200 hover:bg-white/[0.12] hover:border-white/20 hover:text-white dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/50'
                     )}
                   >
                     {stat.value}

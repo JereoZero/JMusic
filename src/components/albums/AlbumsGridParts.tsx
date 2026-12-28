@@ -40,7 +40,7 @@ function SegmentedControl<T extends string>({
             onClick={() => onChange(option.key)}
             aria-pressed={active}
             className={cn(
-              'm3-state px-3 h-8 rounded-full text-[12px] font-medium whitespace-nowrap',
+              'm3-state gravity-press-soft px-3 h-8 rounded-full text-[12px] font-medium whitespace-nowrap',
               active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
             )}
             style={

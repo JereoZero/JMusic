@@ -193,7 +193,7 @@ export function AlbumsGridPane({
                   type="button"
                   onClick={onClearArtistFilter}
                   aria-label="清除歌手筛选"
-                  className="m3-state w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-black/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/50"
+                  className="m3-state dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.94] w-5 h-5 rounded-full inline-flex items-center justify-center hover:bg-black/20 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/50"
                 >
                   <X size={11} />
                 </button>
