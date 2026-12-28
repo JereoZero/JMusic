@@ -917,8 +917,8 @@ export const EN_TEXT: Record<string, string> = {
     'Full-window themes follow album color and cover art; defaults to "Gradient 1". The Liquid glass switch independently controls button/sidebar highlights; the Mac Liquid Glass theme controls the full-window background, using native material on macOS and a Win11-style background on Windows.',
   日志管理: 'Log management',
   日志与诊断: 'Logs & diagnostics',
-  '统一展示系统日志与操作日志，按时间倒序排列，便于排查问题':
-    'System and activity logs in one newest-first timeline for troubleshooting',
+  '遇到问题时复制诊断日志发给助手，便于定位问题':
+    'Copy diagnostic logs to send to the assistant when troubleshooting',
   全部来源: 'All sources',
   全部级别: 'All levels',
   系统: 'System',
@@ -928,9 +928,8 @@ export const EN_TEXT: Record<string, string> = {
   日志已清空: 'Logs cleared',
   '将清空当前会话的系统日志与操作日志，并截断磁盘上的持久化日志文件（含轮转备份）。':
     'Clears system and activity logs for this session and truncates the persistent log file (including the rotated backup) on disk.',
-  '导出当前日志 + 持久化日志 + 操作日志 + 最近崩溃报告到桌面，遇到问题发给助手即可定位':
-    'Export current logs, persistent logs, activity logs, and recent crash reports to the desktop for diagnosis',
-  导出诊断: 'Export diagnostics',
+  '复制系统日志、持久化日志、操作日志与最近崩溃报告到剪贴板，遇到问题发给助手即可定位':
+    'Copy system logs, persistent logs, activity logs, and recent crash reports to the clipboard for troubleshooting',
   全部: 'All',
   信息: 'Info',
   错误: 'Error',

@@ -1,37 +1,15 @@
 import { invokeApi, invokeWriteApi } from './types'
-import type { AppLog, PlayHistory, LyricSource } from './types'
+import type { PlayHistory, LyricSource } from './types'
 
 // 日志
-export async function getLogs(level?: string, limit?: number): Promise<AppLog[]> {
-  return (await invokeApi<AppLog[]>('get_logs', { level, limit })) ?? []
-}
-
-export async function clearLogs(): Promise<number> {
-  return (await invokeWriteApi<number>('clear_logs')) ?? 0
-}
-
-export async function getLogsAsText(): Promise<string> {
-  return (await invokeApi<string>('get_logs_as_text')) ?? ''
-}
-
 /** 前端主动上报日志（写内存 + 持久化文件） */
 export async function logFrontend(level: string, message: string, detail?: string): Promise<void> {
   await invokeWriteApi<void>('log_frontend', { level, message, detail })
 }
 
-/** 读取持久化日志末尾若干行（含上一轮轮转备份），默认 500 行 */
-export async function getPersistentLogs(limit = 500): Promise<string> {
-  return (await invokeApi<string>('get_persistent_logs', { limit })) ?? ''
-}
-
-/** 持久化日志文件路径（未启用时为空字符串） */
-export async function getLogFilePath(): Promise<string> {
-  return (await invokeApi<string>('get_log_file_path')) ?? ''
-}
-
-/** 导出诊断信息（日志 + 失败操作 + 崩溃报告）到桌面，返回文件路径 */
-export async function exportDiagnostics(operationLogs: string[]): Promise<string> {
-  return (await invokeWriteApi<string>('export_diagnostics', { operationLogs }, 20_000)) ?? ''
+/** 获取完整诊断文本（系统内存日志 + 持久化日志 + 操作日志 + 最近崩溃报告），供复制到剪贴板 */
+export async function getDiagnosticsReport(operationLogs: string[]): Promise<string> {
+  return (await invokeApi<string>('get_diagnostics_report', { operationLogs })) ?? ''
 }
 
 // 播放历史

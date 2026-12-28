@@ -2,7 +2,6 @@ import { describe, expect, it, beforeEach } from 'vitest'
 import {
   SETTINGS_DEBUG_CACHE_TTL_MS,
   getSettingsViewCache,
-  invalidateSettingsDebugCache,
   isSettingsCacheEntryStale,
   resetSettingsViewCache,
   updateSettingsViewCache,
@@ -13,40 +12,48 @@ describe('settingsViewCache 调试缓存 TTL', () => {
     resetSettingsViewCache()
   })
 
+  it('初始状态为通用标签，封面缓存未加载且未记录时间戳', () => {
+    expect(getSettingsViewCache()).toEqual({
+      activeTab: 'general',
+      coverCacheStats: null,
+      coverCacheStatsError: false,
+      coverCacheStatsLoaded: false,
+      coverCacheStatsCachedAt: null,
+    })
+  })
+
   it('treats missing timestamp as stale and expires after TTL', () => {
     expect(isSettingsCacheEntryStale(null, 1000)).toBe(true)
     expect(isSettingsCacheEntryStale(1000, 1000 + SETTINGS_DEBUG_CACHE_TTL_MS - 1)).toBe(false)
     expect(isSettingsCacheEntryStale(1000, 1000 + SETTINGS_DEBUG_CACHE_TTL_MS)).toBe(true)
   })
 
-  it('invalidates debug caches while keeping active tab and filters', () => {
+  it('updateSettingsViewCache patches fields and reset restores initial state', () => {
+    const stats = {
+      fileCount: 2,
+      totalBytes: 1024,
+    }
     updateSettingsViewCache({
       activeTab: 'debug',
-      logFilter: 'error',
-      logSourceFilter: 'operation',
-      logs: [
-        {
-          id: 1,
-          level: 'ERROR',
-          message: 'x',
-          target: null,
-          created_at: '2026-12-26 12:00:00',
-        },
-      ],
-      logsFilter: 'error',
-      logsCachedAt: Date.now(),
-      logFilePath: '/tmp/a.log',
-      logFilePathLoaded: true,
-      logFilePathCachedAt: Date.now(),
+      coverCacheStats: stats,
+      coverCacheStatsError: false,
+      coverCacheStatsLoaded: true,
+      coverCacheStatsCachedAt: 1000,
     })
-    invalidateSettingsDebugCache()
+
     const cache = getSettingsViewCache()
     expect(cache.activeTab).toBe('debug')
-    expect(cache.logFilter).toBe('error')
-    expect(cache.logSourceFilter).toBe('operation')
-    expect(cache.logs).toEqual([])
-    expect(cache.logsFilter).toBeNull()
-    expect(cache.logsCachedAt).toBeNull()
-    expect(cache.logFilePathLoaded).toBe(false)
+    expect(cache.coverCacheStats).toEqual(stats)
+    expect(cache.coverCacheStatsLoaded).toBe(true)
+    expect(cache.coverCacheStatsCachedAt).toBe(1000)
+
+    updateSettingsViewCache({ coverCacheStatsCachedAt: 0 })
+    expect(getSettingsViewCache().activeTab).toBe('debug')
+    expect(getSettingsViewCache().coverCacheStatsCachedAt).toBe(0)
+
+    resetSettingsViewCache()
+    expect(getSettingsViewCache().activeTab).toBe('general')
+    expect(getSettingsViewCache().coverCacheStats).toBeNull()
+    expect(getSettingsViewCache().coverCacheStatsLoaded).toBe(false)
   })
 })

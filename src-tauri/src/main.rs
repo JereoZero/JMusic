@@ -493,7 +493,7 @@ fn main() {
             commands::log_frontend,
             commands::get_log_file_path,
             commands::get_persistent_logs,
-            commands::export_diagnostics,
+            commands::get_diagnostics_report,
             // 播放历史
             commands::add_play_history,
             commands::get_play_history,

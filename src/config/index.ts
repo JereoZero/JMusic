@@ -20,7 +20,6 @@ export const APP_CONFIG = {
   },
 
   ui: {
-    logFetchLimit: 500,
     historyFetchLimit: 100,
     songItemHeight: 64,
     virtualizerOverscan: 8,

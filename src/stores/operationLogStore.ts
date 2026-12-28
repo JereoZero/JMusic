@@ -104,7 +104,7 @@ export const useOperationLogStore = create<OperationLogStore>((set, get) => ({
       persistLogs(logs)
       return { logs }
     })
-    // 操作错误只保存在操作日志（与系统日志统一时间线展示/导出），不再镜像到
+    // 操作错误只保存在操作日志（随完整诊断报告一起复制），不再镜像到
     // reportFrontendLog 的 `[操作失败]` 系统日志，避免同一错误重复出现。
   },
 

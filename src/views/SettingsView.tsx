@@ -3,15 +3,10 @@ import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { IS_PRO_EDITION } from '../config/edition'
 import { TabButton } from '../components/settings'
 import * as api from '../api/modules'
-import { confirmDialog } from '../stores/dialogStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
-import type { AppLog, CoverCacheStats } from '../api/modules/types'
-import { handleError } from '../utils/errorHandler'
-import { formatOperationLogLine, formatUnifiedLogsText, mergeLogTimeline } from '../utils/logFormat'
-import { APP_CONFIG } from '../config'
+import type { CoverCacheStats } from '../api/modules/types'
 import { toast } from 'sonner'
 import { handleSettingsError } from '../components/settings/settingsError'
-import { handleFileExportUnknownOutcome } from '../components/settings/fileWriteOutcome'
 import SettingsGeneralTab from '../components/settings/SettingsGeneralTab'
 import SettingsInterfaceTab from '../components/settings/SettingsInterfaceTab'
 import SettingsAgentTab from '@agent-settings'
@@ -22,10 +17,7 @@ import { useSettingsGeneral } from '../hooks/useSettingsGeneral'
 import {
   getSettingsViewCache,
   updateSettingsViewCache,
-  invalidateSettingsDebugCache,
   isSettingsCacheEntryStale,
-  type SettingsLogFilter,
-  type SettingsLogSourceFilter,
   type SettingsTab,
 } from './settingsViewCache'
 
@@ -44,8 +36,6 @@ export default function SettingsView({
     normalizeSettingsTab(getSettingsViewCache().activeTab)
   )
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const logRequestSeq = useRef(0)
-  const pendingLogFilterRef = useRef<SettingsLogFilter | null>(null)
 
   // 标签与调试页数据在切页/返回设置时恢复，避免每次进入都重置并重新拉取
   const handleTabChange = (tab: SettingsTab) => {
@@ -71,106 +61,16 @@ export default function SettingsView({
   const {
     tabProps: generalTabProps,
     loading,
-    setLoading,
-    finishLoading,
     handleClearAllData,
     handleClearPlayHistory,
   } = useSettingsGeneral()
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const [logs, setLogs] = useState<AppLog[]>(() => getSettingsViewCache().logs)
-  const [logFilter, setLogFilter] = useState<SettingsLogFilter>(
-    () => getSettingsViewCache().logFilter
-  )
-  const [logSourceFilter, setLogSourceFilter] = useState<SettingsLogSourceFilter>(
-    () => getSettingsViewCache().logSourceFilter
-  )
-  const [logFilePath, setLogFilePath] = useState(() => getSettingsViewCache().logFilePath)
-  const [exportingDiagnostics, setExportingDiagnostics] = useState(false)
   const [coverCacheStats, setCoverCacheStats] = useState<CoverCacheStats | null>(
     () => getSettingsViewCache().coverCacheStats
   )
   const [coverCacheStatsError, setCoverCacheStatsError] = useState(
     () => getSettingsViewCache().coverCacheStatsError
   )
-  const [showLogHistory, setShowLogHistory] = useState(false)
-  const [logHistoryText, setLogHistoryText] = useState('')
-  const [logHistoryLoading, setLogHistoryLoading] = useState(false)
-
-  const handleLogFilterChange = (filter: SettingsLogFilter) => {
-    if (filter === logFilter) return
-    // 记录切换前筛选；若新筛选请求失败则恢复原筛选，避免高亮与日志列表不一致
-    pendingLogFilterRef.current = logFilter
-    setLogFilter(filter)
-    updateSettingsViewCache({ logFilter: filter })
-  }
-
-  const handleLogSourceFilterChange = (filter: SettingsLogSourceFilter) => {
-    setLogSourceFilter(filter)
-    updateSettingsViewCache({ logSourceFilter: filter })
-  }
-
-  // 统一的日志加载函数：刷新按钮、筛选切换、自动轮询与清空后共用
-  // signal 用于在 useEffect cleanup 时丢弃过期响应；请求序号避免手动刷新覆盖新筛选结果
-  // silent 用于后台自动刷新：失败时不弹错误提示，避免轮询失败刷屏
-  const loadLogs = useCallback(
-    async (signal?: AbortSignal, options?: { silent?: boolean }) => {
-      const requestId = ++logRequestSeq.current
-      const filter = logFilter
-      try {
-        const level = filter === 'all' ? undefined : filter.toUpperCase()
-        const data = await api.getLogs(level, APP_CONFIG.ui.logFetchLimit)
-        if (signal?.aborted || requestId !== logRequestSeq.current) return
-        pendingLogFilterRef.current = null
-        setLogs(data)
-        updateSettingsViewCache({ logs: data, logsFilter: filter, logsCachedAt: Date.now() })
-      } catch (error) {
-        if (signal?.aborted || requestId !== logRequestSeq.current) return
-        const previousFilter = pendingLogFilterRef.current
-        if (previousFilter && getSettingsViewCache().logsFilter !== filter) {
-          pendingLogFilterRef.current = null
-          setLogFilter(previousFilter)
-          updateSettingsViewCache({ logFilter: previousFilter })
-        }
-        if (!options?.silent) handleError(error, '加载日志')
-      }
-    },
-    [logFilter]
-  )
-
-  // 已缓存当前筛选的日志且未过期时直接复用；过期或筛选变化时重新拉取（手动刷新仍会请求）
-  useEffect(() => {
-    if (activeTab !== 'debug') return
-    const cached = getSettingsViewCache()
-    if (cached.logsFilter === logFilter && !isSettingsCacheEntryStale(cached.logsCachedAt)) return
-    const controller = new AbortController()
-    void loadLogs(controller.signal)
-    return () => {
-      controller.abort()
-    }
-  }, [activeTab, loadLogs, logFilter])
-
-  const loadLogFilePath = useCallback(async (force = false, signal?: AbortSignal) => {
-    const cached = getSettingsViewCache()
-    if (
-      !force &&
-      cached.logFilePathLoaded &&
-      !isSettingsCacheEntryStale(cached.logFilePathCachedAt)
-    ) {
-      return
-    }
-    try {
-      const path = await api.getLogFilePath()
-      if (signal?.aborted) return
-      setLogFilePath(path)
-      updateSettingsViewCache({
-        logFilePath: path,
-        logFilePathLoaded: true,
-        logFilePathCachedAt: Date.now(),
-      })
-    } catch {
-      // 保留旧缓存；下次进入或手动刷新时重试
-    }
-  }, [])
 
   const loadCoverCacheStats = useCallback(async (force = false, signal?: AbortSignal) => {
     const cached = getSettingsViewCache()
@@ -205,115 +105,24 @@ export default function SettingsView({
     }
   }, [])
 
-  // 日志文件路径与封面缓存统计在缓存过期或未加载时拉取；失败时下次进入重试
+  // 调试页只在缓存过期或未加载时拉取封面缓存统计；失败时下次进入重试
   useEffect(() => {
     if (activeTab !== 'debug') return
     const controller = new AbortController()
-    void loadLogFilePath(false, controller.signal)
     void loadCoverCacheStats(false, controller.signal)
     return () => {
       controller.abort()
     }
-  }, [activeTab, loadLogFilePath, loadCoverCacheStats])
-
-  // 调试页停留期间定时静默刷新 + 切回窗口/标签页时立即刷新，操作后无需手动点刷新
-  useEffect(() => {
-    if (activeTab !== 'debug') return
-    const refreshSilently = () => {
-      if (document.visibilityState === 'hidden') return
-      void loadLogs(undefined, { silent: true })
-    }
-    const timer = window.setInterval(refreshSilently, 3000)
-    window.addEventListener('focus', refreshSilently)
-    document.addEventListener('visibilitychange', refreshSilently)
-    return () => {
-      window.clearInterval(timer)
-      window.removeEventListener('focus', refreshSilently)
-      document.removeEventListener('visibilitychange', refreshSilently)
-    }
-  }, [activeTab, loadLogs])
-
-  const handleRefreshDebug = () => {
-    void loadLogs()
-    void loadLogFilePath(true)
-    void loadCoverCacheStats(true)
-    if (showLogHistory) void loadPersistentLogs()
-  }
-
-  const loadPersistentLogs = useCallback(async () => {
-    setLogHistoryLoading(true)
-    try {
-      const text = await api.getPersistentLogs(1000)
-      setLogHistoryText(text)
-    } catch (error) {
-      handleError(error, '读取持久化日志')
-    } finally {
-      setLogHistoryLoading(false)
-    }
-  }, [])
-
-  const handleTogglePersistentLogs = () => {
-    if (showLogHistory) {
-      setShowLogHistory(false)
-      return
-    }
-    setShowLogHistory(true)
-    void loadPersistentLogs()
-  }
+  }, [activeTab, loadCoverCacheStats])
 
   const handleCopyLogs = async () => {
     try {
-      const operationLogs = useOperationLogStore.getState().logs
-      const entries = mergeLogTimeline(logs, operationLogs, 'all', 'all')
-      await navigator.clipboard.writeText(formatUnifiedLogsText(entries))
+      const operationLogs = useOperationLogStore.getState().getAll()
+      const diagnostics = await api.getDiagnosticsReport(operationLogs)
+      await navigator.clipboard.writeText(diagnostics)
       toast.success('日志已复制到剪贴板')
     } catch (error) {
       handleSettingsError(error, '复制日志', '复制失败')
-    }
-  }
-
-  const handleExportDiagnostics = async () => {
-    setExportingDiagnostics(true)
-    try {
-      const operationLogs = useOperationLogStore.getState().logs.map(formatOperationLogLine)
-      const filePath = await api.exportDiagnostics(operationLogs)
-      toast.success('诊断信息已导出到桌面', { description: filePath, duration: 6000 })
-    } catch (error) {
-      // 导出是写命令：20s 超时后端可能已把文件写到桌面，不能按普通失败误导用户重试
-      if (handleFileExportUnknownOutcome(error, '导出诊断信息', '请检查桌面是否已生成诊断文件')) {
-        return
-      }
-      handleSettingsError(error, '导出诊断信息', '导出诊断信息失败')
-    } finally {
-      setExportingDiagnostics(false)
-    }
-  }
-
-  const handleClearLogs = async () => {
-    if (
-      !(await confirmDialog({
-        title: '清空所有日志？',
-        description:
-          '将清空当前会话的系统日志与操作日志，并截断磁盘上的持久化日志文件（含轮转备份）。',
-        variant: 'danger',
-        confirmText: '清空',
-      }))
-    )
-      return
-    setLoading(true)
-    try {
-      await api.clearLogs()
-      useOperationLogStore.getState().clear()
-      toast.success('日志已清空')
-      // 先清掉页内、历史面板与缓存中的旧日志，再按当前筛选重拉；重拉失败时下次进入会自动重试
-      setLogs([])
-      setLogHistoryText('')
-      updateSettingsViewCache({ logs: [], logsFilter: null, logsCachedAt: null })
-      await loadLogs()
-    } catch (error) {
-      handleSettingsError(error, '清空日志', '清空失败')
-    } finally {
-      finishLoading()
     }
   }
 
@@ -449,26 +258,10 @@ export default function SettingsView({
                 <SettingsDebugTab
                   loading={loading}
                   primaryColor={primaryColor}
-                  logs={logs}
-                  logFilter={logFilter}
-                  logSourceFilter={logSourceFilter}
-                  logFilePath={logFilePath}
-                  exportingDiagnostics={exportingDiagnostics}
                   coverCacheStats={coverCacheStats}
                   coverCacheStatsError={coverCacheStatsError}
-                  logHistoryText={logHistoryText}
-                  logHistoryLoading={logHistoryLoading}
-                  showLogHistory={showLogHistory}
-                  onLogFilterChange={handleLogFilterChange}
-                  onLogSourceFilterChange={handleLogSourceFilterChange}
-                  onRefreshLogs={handleRefreshDebug}
-                  onToggleLogHistory={handleTogglePersistentLogs}
                   onCopyLogs={() => void handleCopyLogs()}
-                  onClearLogs={() => void handleClearLogs()}
-                  onExportDiagnostics={() => void handleExportDiagnostics()}
-                  onClearAllData={() => {
-                    void handleClearAllData().then(() => invalidateSettingsDebugCache())
-                  }}
+                  onClearAllData={() => void handleClearAllData()}
                   onClearPlayHistory={() => void handleClearPlayHistory()}
                 />
               </motion.div>
