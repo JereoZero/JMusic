@@ -1,5 +1,4 @@
 import type { CSSProperties, MouseEvent, ReactNode } from 'react'
-import { motion } from 'framer-motion'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
 import LyricsCoverArt from './lyrics/LyricsCoverArt'
@@ -98,16 +97,15 @@ export default function LyricsNormalLayout({
           data-no-drag
         >
           <Tooltip label="全屏歌词" side="bottom" align="right">
-            <motion.button
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.92 }}
+            <button
+              type="button"
               onClick={onEnterImmersive}
               data-no-drag
-              className="m3-state p-2.5 rounded-full text-zinc-400 hover:text-white"
+              className="m3-state dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.94] p-2.5 rounded-full text-zinc-400 hover:text-white"
               aria-label="全屏歌词"
             >
               <LyricsFullscreenIcon direction="enter" size={20} />
-            </motion.button>
+            </button>
           </Tooltip>
         </div>
 

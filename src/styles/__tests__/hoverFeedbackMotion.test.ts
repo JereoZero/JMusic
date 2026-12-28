@@ -120,6 +120,35 @@ describe('通用按钮悬停背景缩放反馈', () => {
     expect(playlist).toContain('<span className="relative z-10">添加歌曲</span>')
   })
 
+  it('歌词页与歌词菜单按钮统一走 Dock 整颗缩放，不残留 framer-motion 或旧 active:scale', async () => {
+    const normal = await readFile('src/components/player/LyricsNormalLayout.tsx')
+    expect(normal).not.toContain("from 'framer-motion'")
+    expect(normal).toContain(
+      'm3-state dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.94]'
+    )
+
+    const view = await readFile('src/views/LyricsView.tsx')
+    expect(view).not.toContain("from 'framer-motion'")
+    expect(view).not.toContain('active:scale-90')
+    expect(view).not.toContain('active:scale-95')
+    expect(view).toContain(
+      'bg-white/10 text-sm dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97]'
+    )
+    expect(view).toContain(
+      'justify-center dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
+    )
+    expect(view).toContain(
+      'lyrics-immersive-exit dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96]'
+    )
+
+    const menu = await readFile('src/components/player/LyricsFontMenu.tsx')
+    expect(
+      menu.match(
+        /m3-state gravity-press-soft dock-hover-scale \[--dock-hover-scale:1\.02\] \[--dock-press-scale:0\.98\]/g
+      )?.length
+    ).toBe(2)
+  })
+
   it('正在播放背景层接管主题表面、毛玻璃与低性能规则', async () => {
     const backgroundTheme = await readFile('src/styles/background-theme.css')
     expect(backgroundTheme).toContain('.now-playing-button-bg {')

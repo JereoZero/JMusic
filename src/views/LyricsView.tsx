@@ -21,7 +21,6 @@ import { artistKeyOfName } from '../utils/artists'
 import { PRIMARY_COLOR_CSS_VAR, ensureReadableAccent } from '../config/themes'
 import { cn } from '../utils/cn'
 import Tooltip from '../components/Tooltip'
-import { motion } from 'framer-motion'
 import { colord } from 'colord'
 import {
   clampLyricFontSize,
@@ -399,14 +398,13 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         )}
       >
         <p>暂无歌曲</p>
-        <motion.button
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.97 }}
+        <button
+          type="button"
           onClick={handleClose}
-          className="mt-4 px-4 py-2 rounded-full bg-white/5 hover:bg-white/10 transition-colors text-sm"
+          className="mt-4 px-4 py-2 rounded-full bg-white/5 hover:bg-white/10 text-sm dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97]"
         >
           返回
-        </motion.button>
+        </button>
       </div>
     )
   }
@@ -421,11 +419,11 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       ? // Apple 6/7：与左侧「隐藏 / 添加歌单」同尺寸同材质的两个独立圆形按钮
         'm3-state gravity-press h-7 w-7 flex items-center justify-center rounded-full border bg-white/[0.06] hover:bg-white/[0.16] text-white/90 hover:text-white transition-colors duration-200 disabled:opacity-30 disabled:pointer-events-none'
       : cn(
-          'hit-expand-y [--hit-expand:6px] w-8 h-8 flex items-center justify-center transition-[color,background-color,transform] duration-200 disabled:opacity-30 disabled:pointer-events-none',
+          'hit-expand-y [--hit-expand:6px] w-8 h-8 flex items-center justify-center dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] disabled:opacity-30 disabled:pointer-events-none',
           isWild
             ? // 样式4：与平面海报一致的方块反馈，悬停 / 按下不再出现圆形底色
-              'rounded-none hover:text-white active:bg-white/25 active:scale-95'
-            : 'rounded-full hover:text-white active:scale-90'
+              'rounded-none hover:text-white active:bg-white/25'
+            : 'rounded-full hover:text-white'
         )
     return (
       <div
@@ -493,7 +491,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={handleExitImmersive}
             aria-label="退出全屏歌词"
             className={cn(
-              'lyrics-immersive-exit flex h-9 w-9 items-center justify-center rounded-full p-0 text-white/90 transition-[background-color,border-color,color,transform] duration-150 hover:text-white active:scale-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+              'lyrics-immersive-exit dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] flex h-9 w-9 items-center justify-center rounded-full p-0 text-white/90 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
               flat ? 'border bg-black/20' : 'lg-glass border border-white/20'
             )}
           >

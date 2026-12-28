@@ -87,7 +87,7 @@ export default function LyricsFontMenu({
               onClose()
               onExitImmersive()
             }}
-            className="m3-state gravity-press-soft flex h-8 w-full items-center gap-2 rounded-[10px] bg-white/[0.10] px-2.5 text-left text-[12px] font-semibold text-white hover:bg-white/[0.18]"
+            className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.02] [--dock-press-scale:0.98] flex h-8 w-full items-center gap-2 rounded-[10px] bg-white/[0.10] px-2.5 text-left text-[12px] font-semibold text-white hover:bg-white/[0.18]"
           >
             <LyricsFullscreenIcon direction="exit" size={13} />
             返回主界面
@@ -144,7 +144,7 @@ export default function LyricsFontMenu({
             type="button"
             role="menuitem"
             onClick={onEnterImmersive}
-            className="m3-state gravity-press-soft flex h-8 w-full items-center gap-2 rounded-[10px] bg-white/[0.10] px-2.5 text-left text-[12px] font-semibold text-white hover:bg-white/[0.18]"
+            className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.02] [--dock-press-scale:0.98] flex h-8 w-full items-center gap-2 rounded-[10px] bg-white/[0.10] px-2.5 text-left text-[12px] font-semibold text-white hover:bg-white/[0.18]"
           >
             <LyricsFullscreenIcon direction="enter" size={13} />
             进入全屏歌词
