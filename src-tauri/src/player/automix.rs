@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use kira::effect::filter::{FilterHandle, FilterMode};
 use kira::sound::streaming::StreamingSoundHandle;
 use kira::sound::PlaybackPosition;
-use kira::{Decibels, Mix, PlaybackRate, Tween};
+use kira::{Decibels, Easing, Mix, PlaybackRate, Tween};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex, RwLock, Semaphore};
 use tracing::{info, warn};
@@ -87,7 +87,8 @@ const TICK: Duration = Duration::from_millis(16);
 /// 节拍融合：剩余不足 4 秒时不再等待下一个拍点，避免过渡过短。
 const MIN_BEAT_OVERLAP_SECS: f64 = 4.0;
 /// 节拍融合：过渡结束后恢复原速的渐变时长（毫秒）。
-const RATE_RESTORE_MS: u64 = 600;
+/// 约一小节（120 BPM 下 4 拍 = 2s），采用缓入缓出，避免 600ms 线性变速产生明显的“拉回原速”音高滑移。
+const RATE_RESTORE_MS: u64 = 2400;
 /// 分析缓存上限，按最近最少使用淘汰（覆盖当前曲、下一首与最近切歌历史）。
 const ANALYSIS_CACHE_CAP: usize = 24;
 /// 同时进行的后台解码分析任务上限，避免用户连续切歌时多个 45s 音频分析争抢 CPU 影响播放。
@@ -903,6 +904,15 @@ pub fn owns_transition(automix: &AutoMixShared, prepared_source_path: Option<&st
     true
 }
 
+/// 节拍融合结束后的原速恢复缓动：慢起慢收，降低变速率回归 1.0 时的音高滑动感。
+fn rate_restore_tween() -> Tween {
+    Tween {
+        duration: Duration::from_millis(RATE_RESTORE_MS),
+        easing: Easing::InOutPowf(2.0),
+        ..Default::default()
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct TransitionPlan {
     mode: AutoMixMode,
@@ -1497,13 +1507,7 @@ async fn run_equal_power_fade(
             if let Some(h) = handle.as_mut() {
                 h.set_volume(effective_decibels(volume, gain_b), Tween::default());
                 if restore_rate {
-                    h.set_playback_rate(
-                        PlaybackRate(1.0),
-                        Tween {
-                            duration: Duration::from_millis(RATE_RESTORE_MS),
-                            ..Default::default()
-                        },
-                    );
+                    h.set_playback_rate(PlaybackRate(1.0), rate_restore_tween());
                 } else {
                     h.set_playback_rate(PlaybackRate(1.0), Tween::default());
                 }
@@ -1588,6 +1592,13 @@ mod tests {
         assert_eq!(miss, None);
         assert_eq!(again, None);
         assert_eq!(failed_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn rate_restore_uses_long_eased_tween() {
+        let tween = rate_restore_tween();
+        assert_eq!(tween.duration, Duration::from_millis(2400));
+        assert_eq!(tween.easing, Easing::InOutPowf(2.0));
     }
 
     #[test]
