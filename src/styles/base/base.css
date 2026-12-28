@@ -52,10 +52,14 @@ html.platform-windows .eyebrow {
   box-shadow:
     0 8px 22px -8px rgba(0, 0, 0, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* 不带 dock-hover-scale 的玻璃圆键（右上角返回）保留自身颜色过渡；带缩放的键完全交给全局
+   dock-hover-scale 统一管理 scale / 背景 / 边框过渡，避免局部 transition 简写把 scale 覆盖掉。 */
+[data-mini-player-root] .mini-glass-btn:not(.dock-hover-scale) {
   transition:
     background-color 0.2s ease,
-    border-color 0.2s ease,
-    transform 0.18s ease;
+    border-color 0.2s ease;
 }
 
 [data-mini-player-root] .mini-glass-btn:hover {
@@ -67,6 +71,9 @@ html.platform-windows .eyebrow {
   border: 0;
   background: transparent;
   color: rgba(255, 255, 255, 0.84);
+}
+
+[data-mini-player-root] .mini-skip-btn:not(.dock-hover-scale) {
   transition:
     color 0.18s ease,
     background-color 0.2s ease,
@@ -368,8 +375,12 @@ html.platform-windows .eyebrow {
   }
 }
 
-[data-mini-control='mode'][data-apple-pop],
-[data-mini-control='like'][data-apple-pop],
+[data-mini-control='mode'][data-apple-pop] .mini-control-icon,
+[data-mini-control='like'][data-apple-pop] .mini-control-icon {
+  animation: mini-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 返回键没有 dock-hover-scale，点击轻弹仍作用在按钮自身 */
 [data-mini-control='return'][data-apple-pop] {
   animation: mini-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -403,6 +414,9 @@ html.platform-windows [data-mini-player-root] [data-mini-title-area] {
   [data-mini-player-root] .mini-exit-icon,
   [data-mini-player-root] [data-mini-control='mode'],
   [data-mini-player-root] [data-mini-control='like'],
+  [data-mini-player-root] [data-mini-control='mode'] .mini-control-icon,
+  [data-mini-player-root] [data-mini-control='like'] .mini-control-icon,
+  [data-mini-player-root] [data-mini-control='return'],
   [data-mini-player-root] .mini-skip-layer {
     animation: none !important;
     transition: none !important;
