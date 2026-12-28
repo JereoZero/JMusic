@@ -4,10 +4,12 @@
 //! Pro 构建（`pro-formats`）中 WMA/APE/TAK/MPC/WavPack/TTA 直接走 FFmpeg 子进程后端，
 //! 其余格式在 Symphonia 打不开时回退到 FFmpeg。
 
+#[cfg(any(feature = "pro-formats", test))]
 use std::io::ErrorKind;
 
 use kira::sound::streaming::Decoder as KiraDecoder;
 use kira::Frame;
+#[cfg(any(feature = "pro-formats", test))]
 use symphonia::core::errors::Error as SymphoniaError;
 use thiserror::Error;
 
@@ -53,6 +55,7 @@ pub struct AudioDecoder {
 /// 判断解码错误是否只是正常的“读到文件末尾”。
 /// Symphonia 的 `next_packet()` 在流结束时会返回 `UnexpectedEof`，调用方按正常结束处理即可，
 /// 不应把它当成解码失败（曲尾局部 AutoMix 分析会一直读到文件末尾）。
+#[cfg(any(feature = "pro-formats", test))]
 pub fn is_end_of_stream_error(error: &AudioDecoderError) -> bool {
     match error {
         AudioDecoderError::Symphonia(DsdDecoderError::Symphonia(SymphoniaError::IoError(io))) => {

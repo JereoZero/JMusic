@@ -908,7 +908,7 @@ impl AutoMixShared {
     /// 读取缓存的分析结果；未命中时在阻塞线程池解码分析并写入缓存（失败结果也负缓存）。
     async fn ensure_analysis(&self, path: &str, epoch: Option<u64>) -> Option<Arc<TrackAnalysis>> {
         let permits = &self.analysis_permits;
-        let is_current = || epoch.map_or(true, |value| self.prefetch_is_current(value));
+        let is_current = || epoch.is_none_or(|value| self.prefetch_is_current(value));
         self.analysis_cache
             .get_or_load(path, permits, is_current, |path_owned| async move {
                 let result = tokio::task::spawn_blocking(move || analyze_file(&path_owned)).await;
@@ -930,7 +930,7 @@ impl AutoMixShared {
     /// 读取/分析当前曲尾段的局部节拍网格；失败结果也会缓存，控制器直接回退曲首网格。
     async fn ensure_tail_beat(&self, path: &str, epoch: Option<u64>) -> Option<BeatGrid> {
         let permits = &self.analysis_permits;
-        let is_current = || epoch.map_or(true, |value| self.prefetch_is_current(value));
+        let is_current = || epoch.is_none_or(|value| self.prefetch_is_current(value));
         self.tail_beat_cache
             .get_or_load(path, permits, is_current, |path_owned| async move {
                 let result =
@@ -957,7 +957,7 @@ impl AutoMixShared {
         epoch: Option<u64>,
     ) -> Option<LoudnessProfile> {
         let permits = &self.analysis_permits;
-        let is_current = || epoch.map_or(true, |value| self.prefetch_is_current(value));
+        let is_current = || epoch.is_none_or(|value| self.prefetch_is_current(value));
         self.head_loudness_cache
             .get_or_load(path, permits, is_current, |path_owned| async move {
                 let result =
@@ -984,7 +984,7 @@ impl AutoMixShared {
         epoch: Option<u64>,
     ) -> Option<LoudnessProfile> {
         let permits = &self.analysis_permits;
-        let is_current = || epoch.map_or(true, |value| self.prefetch_is_current(value));
+        let is_current = || epoch.is_none_or(|value| self.prefetch_is_current(value));
         self.tail_loudness_cache
             .get_or_load(path, permits, is_current, |path_owned| async move {
                 let result =

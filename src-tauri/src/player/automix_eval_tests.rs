@@ -11,6 +11,8 @@ use rayon::prelude::*;
 
 use super::automix_analysis::{analyze_file, analyze_tail_beat};
 
+type PairDecodedSegments = (Vec<(f32, f32)>, Vec<(f32, f32)>, u32, u32, f64);
+
 #[test]
 #[ignore]
 fn eval_automix_library() {
@@ -257,7 +259,7 @@ fn eval_automix_transition_simulation() {
                     .unwrap_or_default();
                 let tail = analyze_tail_loudness(a_path).expect("tail profile");
                 let head = analyze_head_loudness(b_path).expect("head profile");
-                let run = || -> Result<(Vec<(f32, f32)>, Vec<(f32, f32)>, u32, u32, f64), String> {
+                let run = || -> Result<PairDecodedSegments, String> {
                     let dec_a = AudioDecoder::open(a_path).map_err(|e| e.to_string())?;
                     let sr_a = dec_a.sample_rate();
                     let total_a = dec_a.num_frames();
