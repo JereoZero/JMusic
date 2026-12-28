@@ -97,7 +97,7 @@ describe('Sidebar', () => {
       render(<Sidebar {...defaultProps} onLogoClick={onLogoClick} />)
 
       const logoButton = screen.getByRole('button', { name: '进入 mini 模式' })
-      expect(logoButton).toHaveClass('w-[108px]', 'group/logo')
+      expect(logoButton).toHaveClass('sidebar-logo-button', 'w-[108px]', 'group/logo')
       // Logo 悬停使用统一的 Dock 式缓慢放大/回落动效
       const logoIcon = screen.getByAltText('Jlocal')
       expect(logoIcon.parentElement).toHaveClass('dock-hover-group-scale')
@@ -176,9 +176,14 @@ describe('Sidebar', () => {
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'true')
       expect(root.className).toContain('w-[68px]')
       const collapsedAlbumBtn = screen.getByRole('button', { name: '专辑' })
-      expect(collapsedAlbumBtn.className).toContain('h-11')
-      expect(collapsedAlbumBtn.className).toContain('w-11')
-      expect(collapsedAlbumBtn.className).toContain('pl-1.5')
+      // 收起态保持 48px 行高与 48px 圆：只横向收窄，列表不会在收起时纵向挤压
+      expect(collapsedAlbumBtn.className).toContain('h-12')
+      expect(collapsedAlbumBtn.className).toContain('w-12')
+      expect(collapsedAlbumBtn.className).toContain('ml-2')
+      expect(collapsedAlbumBtn.className).toContain('pl-2')
+      expect(collapsedAlbumBtn.className).toContain('pr-2')
+      expect(collapsedAlbumBtn.className).not.toContain('h-11')
+      expect(collapsedAlbumBtn.className).not.toContain('w-11')
       // 收起态 Logo 用固定 48px 盒子 + scale 缩到 40px（圆角随 transform 等比缩到约 12px），
       // 避免逐帧改宽高触发排版
       const logoIcon = screen.getByAltText('Jlocal') as HTMLElement
@@ -211,24 +216,29 @@ describe('Sidebar', () => {
       for (const name of ['展开', '设置', '专辑']) {
         const btn = screen.getByRole('button', { name })
         expect(btn).toHaveClass('sidebar-nav-item')
-        expect(btn).toHaveClass('h-11')
-        expect(btn).toHaveClass('w-11')
+        expect(btn).toHaveClass('h-12')
+        expect(btn).toHaveClass('w-12')
         // 统一由 Tooltip 的块级 flex 容器包裹，避免 inline-flex 基线造成间距不一致
         expect(btn.parentElement?.className).toContain('!flex')
       }
     })
 
-    it('收起动画中导航与品牌文字只做 opacity / transform 淡出，不再逐帧收缩 max-width', () => {
+    it('收起动画由 sidebar.css 统一驱动：组件不再内联 transition，文字仅做透明度淡出', () => {
       const { container } = render(<Sidebar {...defaultProps} />)
       const root = container.firstElementChild as HTMLElement
+      expect(root.className).not.toContain('transition-[width')
+      expect(root.style.transition).toBe('')
       const localButton = screen.getByRole('button', { name: '本地' })
       const localText = screen.getByText('本地')
-      expect(localText.className).toContain('transition-[opacity,transform]')
-      expect(localText.className).toContain('transition-[opacity,transform]')
+      expect(localText.className).toContain('sidebar-nav-label')
+      expect(localText.className).not.toContain('transition-[opacity,transform]')
+      expect(localText.className).not.toContain('translate-x')
       expect(localText.className).not.toContain('max-w-0')
       expect(localText.parentElement?.className).toContain('absolute left-[66px]')
       const brand = screen.getByText('local').closest('[data-sidebar-brand]') as HTMLElement
-      expect(brand.className).toContain('transition-[opacity,transform]')
+      expect(brand.className).toContain('sidebar-brand-text')
+      expect(brand.className).not.toContain('transition-[opacity,transform]')
+      expect(brand.className).not.toContain('translate-x')
       expect(brand.className).not.toContain('max-w-0')
       // 首字母 J 保持 15px；右侧小写 local 用 14px 让字母高度与大写 J 顶对齐
       const wordmark = brand.querySelector('span.whitespace-nowrap') as HTMLElement
@@ -244,10 +254,10 @@ describe('Sidebar', () => {
       const collapsedBrand = screen
         .getByText('local')
         .closest('[data-sidebar-brand]') as HTMLElement
-      expect(collapsedLocalText.className).toContain('-translate-x-2')
-      expect(collapsedLocalText.className).toContain('opacity-0')
-      expect(collapsedBrand.className).toContain('-translate-x-2')
-      expect(collapsedBrand.className).toContain('opacity-0')
+      expect(collapsedLocalText.className).toContain('sidebar-nav-label')
+      expect(collapsedLocalText).toHaveAttribute('aria-hidden', 'true')
+      expect(collapsedBrand.className).toContain('sidebar-brand-text')
+      expect(collapsedBrand).toHaveAttribute('aria-hidden', 'true')
     })
 
     it('悬停导航下方空白区提示「右键切换侧栏状态」，右键该区域切换收起状态', () => {
