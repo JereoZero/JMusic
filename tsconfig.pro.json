@@ -11,7 +11,10 @@
       "@lyrics-wild": ["./src/editions/pro/lyricsWild"],
       "@lyrics-apple": ["./src/editions/pro/lyricsApple"],
       "@agent-settings": ["./src/editions/pro/agentSettings"],
-      "@agent-bridge": ["./src/editions/pro/agentBridge"]
+      "@agent-bridge": ["./src/editions/pro/agentBridge"],
+      "@automix-settings": ["./src/editions/pro/automixSettings"],
+      "@automix-runtime": ["./src/editions/pro/automixRuntime"],
+      "@automix-translations": ["./src/editions/pro/automixTranslations"]
     }
   },
   "include": ["src"],
