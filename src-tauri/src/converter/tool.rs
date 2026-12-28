@@ -155,7 +155,7 @@ pub(super) fn collect_audio_files_matching(
 }
 
 /// 递归收集音乐文件夹中「当前构建下已知但不支持」的音频文件。
-/// Pro 构建已原生支持的 WMA/WavPack/TTA 不计入，避免与曲库重复。
+/// Pro 构建已原生支持的 WMA/APE/WavPack/TTA 不计入，避免与曲库重复。
 /// 过滤规则与扫描器一致：跳过隐藏目录与 NAS 元数据目录，限制递归深度。
 pub fn collect_unsupported_files(music_folder: &str) -> Vec<PathBuf> {
     collect_audio_files_matching(music_folder, is_unsupported_audio_extension)

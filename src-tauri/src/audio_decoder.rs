@@ -1,7 +1,8 @@
 //! 统一播放解码入口。
 //!
 //! 播放链路只依赖 `AudioDecoder`，不直接绑定具体解码实现；默认优先走 Symphonia，
-//! Pro 构建（`pro-formats` feature）在 Symphonia 打不开时回退到 FFmpeg 子进程后端。
+//! Pro 构建（`pro-formats`）中 WMA/APE/TAK/MPC/WavPack/TTA 直接走 FFmpeg 子进程后端，
+//! 其余格式在 Symphonia 打不开时回退到 FFmpeg。
 
 #[cfg(feature = "pro-formats")]
 use std::io::ErrorKind;
@@ -33,6 +34,18 @@ enum AudioDecoderBackend {
     Ffmpeg(FfmpegDecoder),
 }
 
+#[cfg(feature = "pro-formats")]
+fn is_ffmpeg_first_extension(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            crate::constants::PRO_LIBRARY_AUDIO_EXTENSIONS
+                .iter()
+                .any(|supported| supported.eq_ignore_ascii_case(ext))
+        })
+}
+
 pub struct AudioDecoder {
     backend: AudioDecoderBackend,
 }
@@ -48,6 +61,17 @@ impl AudioDecoder {
 
         #[cfg(feature = "pro-formats")]
         {
+            // Pro 专属格式必须直接走 FFmpeg：Symphonia 的 probe 会在前 1 MiB 内按
+            // 字节标记搜索容器，APE 文件内含 Monkey's Audio 的 RIFF/WAVE 头，
+            // 会被误判成 WAV/PCM（采样率/时长/ PCM 内容全错）。WMA/WavPack/TTA
+            // 也统一走 FFmpeg，避免依赖“Symphonia 恰好打不开”的偶然行为。
+            if is_ffmpeg_first_extension(path) {
+                let decoder = FfmpegDecoder::open(path)?;
+                return Ok(Self {
+                    backend: AudioDecoderBackend::Ffmpeg(decoder),
+                });
+            }
+
             match DsdDecoder::new(path) {
                 Ok(decoder) => Ok(Self {
                     backend: AudioDecoderBackend::Symphonia(decoder),
@@ -231,7 +255,17 @@ mod tests {
     #[cfg(feature = "pro-formats")]
     fn assert_fallback_opens_via_ffmpeg(name: &str) {
         if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
-            eprintln!("skipping FFmpeg fallback test: ffmpeg not available");
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffmpeg",
+                "audio_decoder ffmpeg fallback",
+            );
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder ffmpeg fallback",
+            );
             return;
         }
         let path = fixture_path(name);
@@ -262,5 +296,374 @@ mod tests {
     #[test]
     fn fallback_opens_tta_through_ffmpeg() {
         assert_fallback_opens_via_ffmpeg("pcm.tta");
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_ape_fixtures_decode_and_seek_through_audio_decoder() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffmpeg",
+                "audio_decoder ape full decode",
+            );
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder ape full decode",
+            );
+            return;
+        }
+        for name in [
+            "ape_16_stereo_c1000.ape",
+            "ape_16_stereo_c2000.ape",
+            "ape_16_stereo_c3000.ape",
+            "ape_16_stereo_c4000.ape",
+            "ape_16_stereo_c5000.ape",
+            "ape_16_mono_c2000.ape",
+            "ape_24_stereo_c2000.ape",
+            "ape_24_mono_c2000.ape",
+            "ape_16_stereo_tagged.ape",
+        ] {
+            let path = fixture_path(name);
+            let mut decoder =
+                AudioDecoder::open(&path).unwrap_or_else(|error| panic!("open {name}: {error}"));
+            assert!(
+                matches!(decoder.backend, AudioDecoderBackend::Ffmpeg(_)),
+                "{name} should use the FFmpeg backend directly"
+            );
+            assert_eq!(decoder.sample_rate(), 44_100, "{name}");
+            assert_eq!(decoder.num_frames(), 44_100, "{name}");
+
+            let mut decoded = 0usize;
+            let mut peak = 0.0f32;
+            loop {
+                match decoder.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        decoded += frames.len();
+                        for frame in &frames {
+                            peak = peak.max(frame.left.abs().max(frame.right.abs()));
+                        }
+                    }
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                    )) => break,
+                    Err(error) => panic!("decode {name}: {error}"),
+                }
+            }
+            assert_eq!(decoded, 44_100, "{name} decoded frames");
+            assert!(peak > 0.01, "{name} PCM looks silent: peak={peak}");
+
+            let mut seek_test =
+                AudioDecoder::open(&path).unwrap_or_else(|error| panic!("reopen {name}: {error}"));
+            assert_eq!(seek_test.seek(22_050).expect("seek midpoint"), 22_050);
+            let mut after_seek = 0usize;
+            loop {
+                match seek_test.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        after_seek += frames.len();
+                    }
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                    )) => break,
+                    Err(error) => panic!("decode after seek {name}: {error}"),
+                }
+            }
+            assert_eq!(after_seek, 22_050, "{name} frames after seek");
+        }
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_tak_fixtures_decode_and_seek_through_audio_decoder() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffmpeg",
+                "audio_decoder tak full decode",
+            );
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder tak full decode",
+            );
+            return;
+        }
+        for name in [
+            "tak_16_mono_p2.tak",
+            "tak_16_stereo_p2.tak",
+            "tak_16_stereo_tagged.tak",
+            "tak_24_mono_p2.tak",
+            "tak_24_stereo_p2.tak",
+        ] {
+            let path = fixture_path(name);
+            let mut decoder =
+                AudioDecoder::open(&path).unwrap_or_else(|error| panic!("open {name}: {error}"));
+            assert!(
+                matches!(decoder.backend, AudioDecoderBackend::Ffmpeg(_)),
+                "{name} should use the FFmpeg backend directly"
+            );
+            assert_eq!(decoder.sample_rate(), 44_100, "{name}");
+            assert_eq!(decoder.num_frames(), 44_100, "{name}");
+
+            let mut decoded = 0usize;
+            let mut peak = 0.0f32;
+            loop {
+                match decoder.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        decoded += frames.len();
+                        for frame in &frames {
+                            peak = peak.max(frame.left.abs().max(frame.right.abs()));
+                        }
+                    }
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                    )) => break,
+                    Err(error) => panic!("decode {name}: {error}"),
+                }
+            }
+            assert_eq!(decoded, 44_100, "{name} decoded frames");
+            assert!(peak > 0.01, "{name} PCM looks silent: peak={peak}");
+
+            let mut seek_test =
+                AudioDecoder::open(&path).unwrap_or_else(|error| panic!("reopen {name}: {error}"));
+            assert_eq!(seek_test.seek(22_050).expect("seek midpoint"), 22_050);
+            let mut after_seek = 0usize;
+            loop {
+                match seek_test.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        after_seek += frames.len();
+                    }
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                    )) => break,
+                    Err(error) => panic!("decode after seek {name}: {error}"),
+                }
+            }
+            assert_eq!(after_seek, 22_050, "{name} frames after seek");
+        }
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_mpc_fixtures_decode_and_seek_through_audio_decoder() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffmpeg",
+                "audio_decoder mpc full decode",
+            );
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder mpc full decode",
+            );
+            return;
+        }
+        for name in [
+            "mpc_sv7_stereo.mpc",
+            "mpc_sv7_tagged.mpc",
+            "mpc_sv8_stereo.mpc",
+            "mpc_sv8_tagged.mpc",
+        ] {
+            let path = fixture_path(name);
+            let mut decoder =
+                AudioDecoder::open(&path).unwrap_or_else(|error| panic!("open {name}: {error}"));
+            assert!(
+                matches!(decoder.backend, AudioDecoderBackend::Ffmpeg(_)),
+                "{name} should use the FFmpeg backend directly"
+            );
+            assert_eq!(decoder.sample_rate(), 44_100, "{name}");
+            assert_eq!(decoder.num_frames(), 44_100, "{name}");
+
+            let mut full = Vec::with_capacity(44_100);
+            loop {
+                match decoder.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        full.extend(frames.iter().map(|frame| (frame.left, frame.right)));
+                    }
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                    )) => break,
+                    Err(error) => panic!("decode {name}: {error}"),
+                }
+            }
+            assert_eq!(full.len(), 44_100, "{name} decoded frames");
+            let peak = full
+                .iter()
+                .map(|(left, right)| left.abs().max(right.abs()))
+                .fold(0.0f32, f32::max);
+            assert!(peak > 0.01, "{name} PCM looks silent: peak={peak}");
+
+            let mut seek_test =
+                AudioDecoder::open(&path).unwrap_or_else(|error| panic!("reopen {name}: {error}"));
+            assert_eq!(seek_test.seek(22_050).expect("seek midpoint"), 22_050);
+            let mut tail = Vec::with_capacity(22_050);
+            loop {
+                match seek_test.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        tail.extend(frames.iter().map(|frame| (frame.left, frame.right)));
+                    }
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                    )) => break,
+                    Err(error) => panic!("decode after seek {name}: {error}"),
+                }
+            }
+            assert_eq!(tail.len(), 22_050, "{name} frames after seek");
+            for (index, (actual, expected)) in tail.iter().zip(&full[22_050..]).enumerate() {
+                assert!(
+                    (actual.0 - expected.0).abs() < 1e-6 && (actual.1 - expected.1).abs() < 1e-6,
+                    "{name} seek sample mismatch at {index}: {actual:?} vs {expected:?}"
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn truncated_mpc_fails_through_audio_decoder_instead_of_padding() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffmpeg", "audio_decoder truncated mpc");
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder truncated mpc",
+            );
+            return;
+        }
+        let path = fixture_path("negative_truncated.mpc");
+        let mut decoder = AudioDecoder::open(&path).expect("truncated MPC header should open");
+        let mut decoded = 0usize;
+        let error = loop {
+            match decoder.decode() {
+                Ok(frames) => {
+                    assert!(!frames.is_empty(), "truncated MPC returned empty success");
+                    decoded += frames.len();
+                    assert!(
+                        decoded < 44_100,
+                        "truncated MPC must fail before padding to declared length, decoded={decoded}"
+                    );
+                }
+                Err(error) => break error,
+            }
+        };
+        assert!(
+            matches!(
+                &error,
+                AudioDecoderError::Ffmpeg(crate::ffmpeg_decoder::FfmpegDecoderError::DecodeFailed(
+                    _
+                ))
+            ),
+            "expected FFmpeg DecodeFailed, got {error:?}"
+        );
+        assert!(decoded < 44_100);
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn truncated_tak_fails_through_audio_decoder_instead_of_padding() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffmpeg", "audio_decoder truncated tak");
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder truncated tak",
+            );
+            return;
+        }
+        let path = fixture_path("negative_truncated.tak");
+        let mut decoder = AudioDecoder::open(&path).expect("truncated TAK header should open");
+        let mut decoded = 0usize;
+        let error = loop {
+            match decoder.decode() {
+                Ok(frames) => {
+                    assert!(!frames.is_empty(), "truncated TAK returned empty success");
+                    decoded += frames.len();
+                    assert!(
+                        decoded < 44_100,
+                        "truncated TAK must fail before padding to declared length, decoded={decoded}"
+                    );
+                }
+                Err(error) => break error,
+            }
+        };
+        assert!(
+            matches!(
+                &error,
+                AudioDecoderError::Ffmpeg(crate::ffmpeg_decoder::FfmpegDecoderError::DecodeFailed(
+                    _
+                ))
+            ),
+            "expected FFmpeg DecodeFailed, got {error:?}"
+        );
+        assert!(decoded < 44_100);
+    }
+
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn truncated_ape_fails_through_audio_decoder_instead_of_padding() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffmpeg", "audio_decoder truncated ape");
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool(
+                "ffprobe",
+                "audio_decoder truncated ape",
+            );
+            return;
+        }
+        let path = fixture_path("negative_truncated.ape");
+        let mut decoder = AudioDecoder::open(&path).expect("truncated APE header should open");
+        let mut decoded = 0usize;
+        let error = loop {
+            match decoder.decode() {
+                Ok(frames) => {
+                    assert!(!frames.is_empty(), "truncated APE returned empty success");
+                    decoded += frames.len();
+                    assert!(
+                        decoded < 20_000,
+                        "truncated APE must fail before padding to declared length, decoded={decoded}"
+                    );
+                }
+                Err(error) => break error,
+            }
+        };
+        assert!(
+            matches!(
+                &error,
+                AudioDecoderError::Ffmpeg(crate::ffmpeg_decoder::FfmpegDecoderError::DecodeFailed(
+                    _
+                ))
+            ),
+            "expected FFmpeg DecodeFailed, got {error:?}"
+        );
+        assert!(decoded < 44_100);
     }
 }

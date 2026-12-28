@@ -42,5 +42,5 @@ export const AUDIO_FORMATS = {
   ] as const,
 
   // 历史不支持格式集合；Pro 构建是否支持由后端能力查询动态决定，不直接使用这个列表。
-  unsupported: ['wma', 'ape', 'wv', 'wvc', 'tta'] as const,
+  unsupported: ['wma', 'ape', 'tak', 'mpc', 'wv', 'wvc', 'tta'] as const,
 } as const

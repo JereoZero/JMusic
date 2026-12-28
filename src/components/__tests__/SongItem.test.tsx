@@ -150,13 +150,21 @@ describe('SongItem 格式支持状态', () => {
     expect(onItemClick).not.toHaveBeenCalled()
   })
 
-  it('Pro 能力同步后 WMA/WV/TTA 视为可播放，不再追加「（格式不支持）」', () => {
+  it('Pro 能力同步后 WMA/APE/TAK/MPC/WV/TTA 视为可播放，不再追加「（格式不支持）」', () => {
     useLibraryStore.setState({
-      supportedFormats: new Set([...DEFAULT_SUPPORTED_EXTENSIONS, 'wma', 'wv', 'tta']),
+      supportedFormats: new Set([
+        ...DEFAULT_SUPPORTED_EXTENSIONS,
+        'wma',
+        'ape',
+        'tak',
+        'mpc',
+        'wv',
+        'tta',
+      ]),
     })
     const onItemClick = vi.fn()
     const { container } = renderItem(
-      makeSong({ title: '无损', path: '/music/track.wma' }),
+      makeSong({ title: '无损', path: '/music/track.mpc' }),
       onItemClick
     )
 

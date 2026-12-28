@@ -110,21 +110,23 @@ fn filters_encrypted_paths() {
 #[test]
 fn collects_only_unsupported_files() {
     let tmp = tempfile::TempDir::new().unwrap();
-    fs::write(tmp.path().join("song.ape"), b"x").unwrap();
+    fs::write(tmp.path().join("song.wvc"), b"x").unwrap();
     fs::write(tmp.path().join("song.flac"), b"x").unwrap();
     fs::create_dir(tmp.path().join(".hidden")).unwrap();
-    fs::write(tmp.path().join(".hidden").join("ghost.ape"), b"x").unwrap();
+    fs::write(tmp.path().join(".hidden").join("ghost.wvc"), b"x").unwrap();
 
     let files = collect_unsupported_files(tmp.path().to_str().unwrap());
     assert_eq!(files.len(), 1);
-    assert!(files[0].ends_with("song.ape"));
+    assert!(files[0].ends_with("song.wvc"));
 }
 
 #[cfg(feature = "pro-formats")]
 #[test]
 fn pro_excludes_library_formats_from_conversion_sources() {
     let tmp = tempfile::TempDir::new().unwrap();
-    for name in ["a.wma", "b.wv", "c.tta", "d.ape", "e.wvc", "f.ncm"] {
+    for name in [
+        "a.wma", "b.wv", "c.tta", "d.ape", "g.tak", "h.mpc", "e.wvc", "f.ncm",
+    ] {
         fs::write(tmp.path().join(name), b"x").unwrap();
     }
 
@@ -132,13 +134,13 @@ fn pro_excludes_library_formats_from_conversion_sources() {
         .into_iter()
         .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
         .collect();
-    assert_eq!(unsupported, vec!["d.ape", "e.wvc"]);
+    assert_eq!(unsupported, vec!["e.wvc"]);
 
     let sources: Vec<String> = collect_conversion_source_files(tmp.path().to_str().unwrap())
         .into_iter()
         .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
         .collect();
-    assert_eq!(sources, vec!["d.ape", "e.wvc", "f.ncm"]);
+    assert_eq!(sources, vec!["e.wvc", "f.ncm"]);
 }
 
 fn make_deep_dir(root: &Path, depth: usize) -> PathBuf {
@@ -156,9 +158,9 @@ fn collects_deep_unsupported_and_conversion_sources_to_scan_depth() {
     let tmp = tempfile::TempDir::new().unwrap();
     let deep51 = make_deep_dir(tmp.path(), 51);
     let deep64 = make_deep_dir(tmp.path(), 64);
-    fs::write(deep51.join("deep51.ape"), b"x").unwrap();
+    fs::write(deep51.join("deep51.wvc"), b"x").unwrap();
     fs::write(deep51.join("deep51.ncm"), b"x").unwrap();
-    fs::write(deep64.join("deep64.ape"), b"x").unwrap();
+    fs::write(deep64.join("deep64.wvc"), b"x").unwrap();
     fs::write(deep64.join("deep64.ncm"), b"x").unwrap();
 
     let root = tmp.path().to_str().unwrap();
@@ -167,7 +169,7 @@ fn collects_deep_unsupported_and_conversion_sources_to_scan_depth() {
         .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
         .collect();
     unsupported.sort();
-    assert_eq!(unsupported, vec!["deep51.ape", "deep64.ape"]);
+    assert_eq!(unsupported, vec!["deep51.wvc", "deep64.wvc"]);
 
     let mut sources: Vec<String> = collect_conversion_source_files(root)
         .into_iter()
@@ -176,7 +178,7 @@ fn collects_deep_unsupported_and_conversion_sources_to_scan_depth() {
     sources.sort();
     assert_eq!(
         sources,
-        vec!["deep51.ape", "deep51.ncm", "deep64.ape", "deep64.ncm"]
+        vec!["deep51.ncm", "deep51.wvc", "deep64.ncm", "deep64.wvc"]
     );
 }
 
@@ -443,8 +445,8 @@ async fn conversion_gc_removes_orphans_and_keeps_live_db_and_unknown_files() {
     fs::write(unlisted_dir.join("unlisted.flac"), b"fLaC").unwrap();
 
     // 现存不支持格式源（磁盘上有文件）→ 当前身份目录必须保留
-    let unsupported = album.join("raw.ape");
-    fs::write(&unsupported, b"ape-source").unwrap();
+    let unsupported = album.join("raw.wvc");
+    fs::write(&unsupported, b"wvc-source").unwrap();
     let unsup_meta = fs::metadata(&unsupported).unwrap();
     let unsup_dir = output_parent_for(&music, &out_dir, &unsupported).join(source_cache_dir_name(
         &unsupported,
@@ -520,7 +522,7 @@ async fn conversion_gc_skips_when_required_tool_profile_unavailable() {
     )
     .await
     .unwrap();
-    fs::write(music.join("song.ape"), b"ape-source").unwrap();
+    fs::write(music.join("song.wvc"), b"wvc-source").unwrap();
 
     let orphan_dir = out_dir.join("00000000000000aa");
     fs::create_dir_all(&orphan_dir).unwrap();
@@ -551,7 +553,7 @@ async fn conversion_gc_removes_stale_identity_dir_after_source_changes() {
         .await
         .unwrap();
     let profile = batch_profile(ConvertKind::Unsupported, &ffmpeg_tool);
-    let source = music.join("song.ape");
+    let source = music.join("song.wvc");
     fs::write(&source, b"v1").unwrap();
     let old_meta = fs::metadata(&source).unwrap();
     let old_dir = output_parent_for(&music, &out_dir, &source)
@@ -634,7 +636,7 @@ async fn status_counts_encrypted_and_unsupported() {
     db.set_setting("music_folder", tmp.path().to_str().unwrap())
         .await
         .unwrap();
-    fs::write(tmp.path().join("song.ape"), b"x").unwrap();
+    fs::write(tmp.path().join("song.wvc"), b"x").unwrap();
 
     let song = crate::database::Song {
         id: "encrypted-1".to_string(),
@@ -751,9 +753,9 @@ async fn unsupported_same_stem_different_sources_isolated_and_second_run_skips()
         .await
         .unwrap();
 
-    // 同 stem、不同源扩展名，位于同一源目录（选标准版/Pro 版都不支持的格式）
+    // 同 stem、不同源扩展名（大小写不同），位于同一源目录；wvc 在标准版/Pro 版均不支持
     fs::write(music.join("same.wvc"), b"wvc-source").unwrap();
-    fs::write(music.join("same.ape"), b"ape-source").unwrap();
+    fs::write(music.join("same.WVC"), b"wvc-source-upper").unwrap();
 
     let summary = convert_targets(&db, ConvertKind::Unsupported, |_| {})
         .await
@@ -769,7 +771,7 @@ async fn unsupported_same_stem_different_sources_isolated_and_second_run_skips()
         .map(|p| fs::read_to_string(p).unwrap())
         .collect();
     assert!(contents.contains(&"fLaC-same.wvc".to_string()));
-    assert!(contents.contains(&"fLaC-same.ape".to_string()));
+    assert!(contents.contains(&"fLaC-same.WVC".to_string()));
     // 两个输出必须落在不同身份子目录，互不串用
     assert_ne!(
         outputs[0].parent(),
@@ -878,8 +880,8 @@ async fn unsupported_ignores_stale_mp3_in_current_profile_and_converts_flac() {
         .await
         .unwrap();
 
-    let input = music.join("song.ape");
-    fs::write(&input, b"ape-source").unwrap();
+    let input = music.join("song.wvc");
+    fs::write(&input, b"wvc-source").unwrap();
     let out_dir = music.join(OUTPUT_DIR_NAME);
     let meta = fs::metadata(&input).unwrap();
     let profile = batch_profile(ConvertKind::Unsupported, &tool);
@@ -1222,7 +1224,10 @@ async fn um_output_replaces_existing_same_name_after_staging() {
 #[tokio::test]
 async fn ffmpeg_converts_wma_to_flac() {
     let Some(ffmpeg) = resolve_tool(None, "ffmpeg") else {
-        // CI 未安装 ffmpeg 时跳过；本机已安装时覆盖真实转码链路
+        crate::test_support::skip_or_fail_missing_tool(
+            "ffmpeg",
+            "converter ffmpeg_converts_wma_to_flac",
+        );
         return;
     };
     let tmp = tempfile::TempDir::new().unwrap();
@@ -1243,9 +1248,11 @@ async fn ffmpeg_converts_wma_to_flac() {
         .arg(&input)
         .output()
         .unwrap();
-    if !generated.status.success() {
-        return;
-    }
+    assert!(
+        generated.status.success(),
+        "ffmpeg failed to generate WMA test input: {}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
 
     let output = tmp.path().join("tone.flac");
     run_ffmpeg(&ffmpeg, &input, &output).await.unwrap();
