@@ -478,6 +478,18 @@ fn octave_related_bpm(a: f64, b: f64) -> bool {
     (ratio - 2.0).abs() <= 0.06
 }
 
+/// 3:2 / 4:3 / 2:1 等节拍层级伪峰值关系：两个窗口都可能抓到真实脉冲的
+/// 不同分频，但通常应以曲首可靠网格为准，避免曲尾置信度略高就切到错误速度。
+fn metrical_alias_bpm(a: f64, b: f64) -> bool {
+    if !a.is_finite() || !b.is_finite() || a <= 0.0 || b <= 0.0 {
+        return false;
+    }
+    let ratio = if a >= b { a / b } else { b / a };
+    [1.5, 4.0 / 3.0, 2.0]
+        .iter()
+        .any(|multiple| (ratio - multiple).abs() <= multiple * 0.035)
+}
+
 /// 选择节拍等待网格：默认曲尾局部网格（更贴近实际交接拍点）；
 /// 当局部 BPM 与曲首偏差超过 3% 时，只有局部置信度明显更高才采用局部网格，
 /// 否则回退曲首网格，避免尾段安静/变奏造成局部误判。
@@ -496,6 +508,12 @@ fn select_wait_grid(head: &TrackAnalysis, tail: Option<BeatGrid>) -> Option<(Bea
     let Some(tail) = tail else {
         return Some((head_grid, false));
     };
+    // 曲首可靠却与曲尾呈 3:2 / 4:3 / 八度关系时，曲尾多半抓到了分频伪峰值
+    // （如《烟花易冷》曲首 153≈2×77 正确、曲尾 118≈3/2×77 错误）。此时即使
+    // 曲尾置信度略高，也保留曲首网格；若曲首本身不可靠，上方逻辑仍允许用曲尾。
+    if metrical_alias_bpm(head.bpm, tail.bpm) {
+        return Some((head_grid, false));
+    }
     if tail_bpm_compatible(head.bpm, tail.bpm) || tail.confidence >= head.confidence + 0.05 {
         Some((tail, true))
     } else {
@@ -1305,6 +1323,43 @@ mod tests {
             confidence: 0.25,
         };
         assert!(select_wait_grid(&weak_head, Some(double_tail)).is_none());
+    }
+
+    #[test]
+    fn select_wait_grid_keeps_reliable_head_on_metrical_alias() {
+        // 真实样本映射：烟花易冷 实际约 77 BPM，曲首 152.95≈2×77、曲尾 117.95≈3/2×77。
+        let head = TrackAnalysis {
+            bpm: 152.95,
+            confidence: 0.18,
+            beat_phase: 0.2,
+            first_audible: 0.0,
+            strong_entry: 0.0,
+        };
+        let tail = BeatGrid {
+            bpm: 117.95,
+            beat_phase: 0.4,
+            confidence: 0.24,
+        };
+        let (grid, using_tail) = select_wait_grid(&head, Some(tail)).expect("grid");
+        assert!(!using_tail);
+        assert_eq!(grid.bpm, 152.95);
+
+        // 3:2 伪峰（伊斯坦堡：曲首 105.95、曲尾 158.75、曲尾置信略高）同样保留曲首。
+        let head_3_2 = TrackAnalysis {
+            bpm: 105.95,
+            confidence: 0.24,
+            beat_phase: 0.1,
+            first_audible: 0.0,
+            strong_entry: 0.0,
+        };
+        let tail_3_2 = BeatGrid {
+            bpm: 158.75,
+            beat_phase: 0.2,
+            confidence: 0.30,
+        };
+        let (grid, using_tail) = select_wait_grid(&head_3_2, Some(tail_3_2)).expect("grid");
+        assert!(!using_tail);
+        assert_eq!(grid.bpm, 105.95);
     }
 
     #[test]
