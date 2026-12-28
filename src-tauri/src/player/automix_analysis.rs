@@ -100,15 +100,47 @@ pub fn analyze_file(path: &str) -> Result<TrackAnalysis, String> {
 }
 
 fn analyze_decoder(decoder: &mut AudioDecoder) -> Result<TrackAnalysis, String> {
+    let bands = decode_envelope_bands(decoder, ANALYSIS_MAX_SECS)?;
+    analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
+        .ok_or_else(|| "音频分析置信度不足".to_string())
+}
+
+/// 解码得到的分频段 RMS 包络。
+pub(crate) struct DecodedEnvelopeBands {
+    pub full: Vec<f32>,
+    pub low: Vec<f32>,
+    pub high: Vec<f32>,
+    pub rate: f64,
+}
+
+/// 低频段截止频率：突出底鼓/贝斯起音，避免持续旋律把节拍能量淹没。
+const LOW_BAND_CUTOFF_HZ: f64 = 180.0;
+/// 多频段融合权重：全频段为主，低频与中高频补充起音细节。
+const FULL_BAND_WEIGHT: f64 = 0.40;
+const LOW_BAND_WEIGHT: f64 = 0.35;
+const HIGH_BAND_WEIGHT: f64 = 0.25;
+
+/// 从当前解码位置读取最多 `max_secs` 秒，输出全频、低频（一阶低通）与中高频包络。
+fn decode_envelope_bands(
+    decoder: &mut AudioDecoder,
+    max_secs: f64,
+) -> Result<DecodedEnvelopeBands, String> {
     let sample_rate = decoder.sample_rate();
     if sample_rate == 0 {
         return Err("sample rate is zero".to_string());
     }
     let rate = sample_rate as f64;
     let hop_frames = ((rate / ENVELOPE_HZ).round() as usize).max(1);
-    let max_frames = (rate * ANALYSIS_MAX_SECS) as usize;
-    let mut envelope: Vec<f32> = Vec::with_capacity((ANALYSIS_MAX_SECS * ENVELOPE_HZ) as usize + 1);
-    let mut acc = 0.0f64;
+    let max_frames = (rate * max_secs) as usize;
+    let cap = (max_secs * ENVELOPE_HZ) as usize + 1;
+    let mut full: Vec<f32> = Vec::with_capacity(cap);
+    let mut low: Vec<f32> = Vec::with_capacity(cap);
+    let mut high: Vec<f32> = Vec::with_capacity(cap);
+    let alpha = 1.0 - (-2.0 * std::f64::consts::PI * LOW_BAND_CUTOFF_HZ / rate).exp();
+    let mut low_state = 0.0f64;
+    let mut full_acc = 0.0f64;
+    let mut low_acc = 0.0f64;
+    let mut high_acc = 0.0f64;
     let mut count = 0usize;
     let mut total = 0usize;
     loop {
@@ -120,13 +152,21 @@ fn analyze_decoder(decoder: &mut AudioDecoder) -> Result<TrackAnalysis, String> 
             if total >= max_frames {
                 break;
             }
-            let mono = (frame.left + frame.right) * 0.5;
-            acc += (mono as f64) * (mono as f64);
+            let mono = ((frame.left + frame.right) * 0.5) as f64;
+            low_state += alpha * (mono - low_state);
+            let high_sample = mono - low_state;
+            full_acc += mono * mono;
+            low_acc += low_state * low_state;
+            high_acc += high_sample * high_sample;
             count += 1;
             total += 1;
             if count >= hop_frames {
-                envelope.push((acc / count as f64).sqrt() as f32);
-                acc = 0.0;
+                full.push((full_acc / count as f64).sqrt() as f32);
+                low.push((low_acc / count as f64).sqrt() as f32);
+                high.push((high_acc / count as f64).sqrt() as f32);
+                full_acc = 0.0;
+                low_acc = 0.0;
+                high_acc = 0.0;
                 count = 0;
             }
         }
@@ -135,36 +175,42 @@ fn analyze_decoder(decoder: &mut AudioDecoder) -> Result<TrackAnalysis, String> 
         }
     }
     if count > hop_frames / 2 {
-        envelope.push((acc / count as f64).sqrt() as f32);
+        full.push((full_acc / count as f64).sqrt() as f32);
+        low.push((low_acc / count as f64).sqrt() as f32);
+        high.push((high_acc / count as f64).sqrt() as f32);
     }
     // 解码时按整数 hop_frames 采样，实际包络帧率是 采样率 / hop_frames。
     let envelope_rate = rate / hop_frames as f64;
-    analyze_envelope(&envelope, envelope_rate).ok_or_else(|| "音频分析置信度不足".to_string())
+    Ok(DecodedEnvelopeBands {
+        full,
+        low,
+        high,
+        rate: envelope_rate,
+    })
 }
 
-/// 对 RMS 包络做 BPM / 拍点相位分析（纯函数，便于单测）。
+/// 对单频段 RMS 包络做 BPM / 拍点相位分析（纯函数，便于单测）。
 pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
-    if !rate.is_finite() || rate <= 0.0 {
-        return None;
-    }
+    analyze_bands(envelope, &[], rate)
+}
+
+/// 合并全频、低频与中高频起音强度后分析 BPM / 拍点；各频段分别做对数起音与
+/// 标准化，避免某一频段音量过大主导节拍判断。纯函数，便于单测。
+pub fn analyze_multiband_envelope(
+    full: &[f32],
+    low: &[f32],
+    high: &[f32],
+    rate: f64,
+) -> Option<TrackAnalysis> {
+    analyze_bands(
+        full,
+        &[(low, LOW_BAND_WEIGHT), (high, HIGH_BAND_WEIGHT)],
+        rate,
+    )
+}
+
+fn smooth_envelope(envelope: &[f32]) -> Vec<f64> {
     let n = envelope.len();
-    if (n as f64) < MIN_ANALYSIS_SECS * rate {
-        return None;
-    }
-    let peak = envelope.iter().cloned().fold(0.0f32, f32::max);
-    if !peak.is_finite() || peak < 1e-4 {
-        return None;
-    }
-
-    let amp_threshold = (peak * 0.02).max(1e-4);
-    let first_idx = envelope
-        .windows(3)
-        .position(|w| w.iter().all(|&v| v >= amp_threshold))
-        .or_else(|| envelope.iter().position(|&v| v >= amp_threshold))
-        .unwrap_or(0);
-    let first_audible = first_idx as f64 / rate;
-
-    // 轻量平滑后取对数能量上升沿作为起音强度，避免绝对音量影响节拍周期检测。
     let mut smoothed = vec![0.0f64; n];
     for i in 0..n {
         let prev = if i > 0 {
@@ -179,6 +225,20 @@ pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
         };
         smoothed[i] = (prev + 2.0 * envelope[i] as f64 + next) / 4.0;
     }
+    smoothed
+}
+
+/// 单个频段的对数起音强度，返回标准化后的曲线；静音或无明显起音时返回 None。
+fn normalized_onset_flux(envelope: &[f32]) -> Option<Vec<f64>> {
+    let n = envelope.len();
+    if n < 3 {
+        return None;
+    }
+    let peak = envelope.iter().cloned().fold(0.0f32, f32::max);
+    if !peak.is_finite() || peak < 1e-4 {
+        return None;
+    }
+    let smoothed = smooth_envelope(envelope);
     let mut flux = vec![0.0f64; n];
     let mut prev_log = (1.0 + 50.0 * smoothed[0]).ln();
     for i in 1..n {
@@ -186,16 +246,73 @@ pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
         flux[i] = (cur_log - prev_log).max(0.0);
         prev_log = cur_log;
     }
-    let flux_sum: f64 = flux.iter().sum();
-    if flux_sum <= 1e-9 {
+    let flux_mean = flux.iter().sum::<f64>() / n as f64;
+    let centered: Vec<f64> = flux.iter().map(|v| v - flux_mean).collect();
+    let variance: f64 = centered.iter().map(|v| v * v).sum::<f64>() / n as f64;
+    if variance <= 1e-12 {
         return None;
     }
-    let flux_mean = flux_sum / n as f64;
+    let std = variance.sqrt();
+    Some(centered.into_iter().map(|v| v / std).collect())
+}
+
+fn analyze_bands(full: &[f32], aux: &[(&[f32], f64)], rate: f64) -> Option<TrackAnalysis> {
+    if !rate.is_finite() || rate <= 0.0 {
+        return None;
+    }
+    let n = full.len();
+    if (n as f64) < MIN_ANALYSIS_SECS * rate {
+        return None;
+    }
+    let peak = full.iter().cloned().fold(0.0f32, f32::max);
+    if !peak.is_finite() || peak < 1e-4 {
+        return None;
+    }
+
+    let amp_threshold = (peak * 0.02).max(1e-4);
+    let first_idx = full
+        .windows(3)
+        .position(|w| w.iter().all(|&v| v >= amp_threshold))
+        .or_else(|| full.iter().position(|&v| v >= amp_threshold))
+        .unwrap_or(0);
+    let first_audible = first_idx as f64 / rate;
+
+    // 各频段独立做对数起音与标准化后加权融合；辅助频段静音或不足时自动跳过。
+    let full_flux = normalized_onset_flux(full)?;
+    let mut flux = vec![0.0f64; n];
+    if aux.is_empty() {
+        flux.copy_from_slice(&full_flux);
+    } else {
+        let mut total_weight = FULL_BAND_WEIGHT;
+        for (i, v) in full_flux.iter().enumerate() {
+            flux[i] += FULL_BAND_WEIGHT * v;
+        }
+        for (band, weight) in aux {
+            if band.len() != n || !weight.is_finite() || *weight <= 0.0 {
+                continue;
+            }
+            if let Some(band_flux) = normalized_onset_flux(band) {
+                total_weight += *weight;
+                for (i, v) in band_flux.iter().enumerate() {
+                    flux[i] += *weight * v;
+                }
+            }
+        }
+        if total_weight <= 0.0 {
+            return None;
+        }
+        for value in &mut flux {
+            *value /= total_weight;
+        }
+    }
+
+    let flux_mean = flux.iter().sum::<f64>() / n as f64;
     let centered: Vec<f64> = flux.iter().map(|v| v - flux_mean).collect();
     let total_energy: f64 = centered.iter().map(|v| v * v).sum();
     if total_energy <= 1e-12 {
         return None;
     }
+    let smoothed_full = smooth_envelope(full);
 
     let corr_at = |lag_secs: f64| -> f64 {
         let lag = lag_secs * rate;
@@ -348,7 +465,7 @@ pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
     let flux_std = variance.sqrt();
     let strong_threshold = flux_mean + 0.6 * flux_std;
     let strong_idx = (first_idx..n)
-        .find(|&i| flux[i] >= strong_threshold && smoothed[i] >= amp_threshold as f64 * 1.5)
+        .find(|&i| flux[i] >= strong_threshold && smoothed_full[i] >= amp_threshold as f64 * 1.5)
         .unwrap_or(first_idx);
     let strong_entry = (strong_idx as f64 / rate).max(first_audible);
 
@@ -453,6 +570,38 @@ mod tests {
         assert!(match_tempo_rate(128.0, 125.0).is_some());
         assert!(match_tempo_rate(128.0, 120.0).is_none());
         assert!(match_tempo_rate(130.0, 120.0).is_none());
+    }
+
+    #[test]
+    fn multiband_onset_prioritizes_clear_low_band_beat() {
+        let n = (30.0 * ENVELOPE_HZ) as usize;
+        let mut low = vec![0.02f32; n];
+        let mut high = vec![0.02f32; n];
+        for (band, bpm, amp) in [(&mut low, 120.0, 0.9f32), (&mut high, 90.0, 0.45f32)] {
+            let mut t = 0.15;
+            let period = 60.0 / bpm;
+            while t < 30.0 {
+                let idx = (t * ENVELOPE_HZ).round() as usize;
+                if idx < n {
+                    band[idx] = amp;
+                }
+                t += period;
+            }
+        }
+        let full: Vec<f32> = low
+            .iter()
+            .zip(high.iter())
+            .map(|(l, h)| (l * l + h * h).sqrt())
+            .collect();
+        let result = analyze_multiband_envelope(&full, &low, &high, ENVELOPE_HZ)
+            .expect("multiband analyzable");
+        assert!(
+            (result.bpm - 120.0).abs() < 0.6,
+            "expected 120 BPM, got {} conf {}",
+            result.bpm,
+            result.confidence
+        );
+        assert!(result.confidence >= MIN_BEAT_CONFIDENCE);
     }
 
     #[test]
