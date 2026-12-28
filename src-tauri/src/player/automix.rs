@@ -8,7 +8,8 @@
 //! 已接入三档：柔滑渐变（等功率长交叉）、节拍融合（BPM/拍点匹配）与
 //! 滤波冲切（尾段低通扫频收紧，在下一首强起音点打开滤波并快速交接）。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::future::Future;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
@@ -18,7 +19,7 @@ use kira::sound::streaming::StreamingSoundHandle;
 use kira::sound::PlaybackPosition;
 use kira::{Decibels, Mix, PlaybackRate, Tween};
 use tauri::{AppHandle, Emitter};
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, RwLock, Semaphore};
 use tracing::{info, warn};
 
 use crate::audio_decoder::AudioDecoderError;
@@ -87,8 +88,10 @@ const TICK: Duration = Duration::from_millis(16);
 const MIN_BEAT_OVERLAP_SECS: f64 = 4.0;
 /// 节拍融合：过渡结束后恢复原速的渐变时长（毫秒）。
 const RATE_RESTORE_MS: u64 = 600;
-/// 分析缓存上限，超出时整体清空（旧曲目分析可重新计算）。
+/// 分析缓存上限，按最近最少使用淘汰（覆盖当前曲、下一首与最近切歌历史）。
 const ANALYSIS_CACHE_CAP: usize = 24;
+/// 同时进行的后台解码分析任务上限，避免用户连续切歌时多个 45s 音频分析争抢 CPU 影响播放。
+const ANALYSIS_MAX_CONCURRENCY: usize = 2;
 /// 滤波冲切：打开状态截止频率与扫频终点频率（Hz）。
 pub const FILTER_OPEN_HZ: f64 = 20_000.0;
 pub const FILTER_CLOSED_HZ: f64 = 320.0;
@@ -290,6 +293,117 @@ struct AutoMixRuntime {
     failed_source_path: Option<String>,
 }
 
+/// 小型 LRU 缓存：读命中会移到队尾，写入超限时淘汰队首（最久未使用）。
+struct BoundedCache<V> {
+    entries: HashMap<String, V>,
+    order: VecDeque<String>,
+    cap: usize,
+}
+
+impl<V: Clone> BoundedCache<V> {
+    fn new(cap: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            cap: cap.max(1),
+        }
+    }
+
+    fn touch(&mut self, key: &str) {
+        if let Some(pos) = self.order.iter().position(|existing| existing == key) {
+            if let Some(existing) = self.order.remove(pos) {
+                self.order.push_back(existing);
+            }
+        }
+    }
+
+    fn get(&mut self, key: &str) -> Option<V> {
+        let value = self.entries.get(key)?.clone();
+        self.touch(key);
+        Some(value)
+    }
+
+    fn contains(&self, key: &str) -> bool {
+        self.entries.contains_key(key)
+    }
+
+    fn insert(&mut self, key: String, value: V) {
+        if self.entries.contains_key(&key) {
+            self.touch(&key);
+        } else {
+            if self.entries.len() >= self.cap {
+                if let Some(oldest) = self.order.pop_front() {
+                    self.entries.remove(&oldest);
+                }
+            }
+            self.order.push_back(key.clone());
+        }
+        self.entries.insert(key, value);
+    }
+}
+
+/// 带 LRU、失败负缓存与同键请求合并的异步分析缓存：
+/// - 同键并发请求只有一个真正执行分析，其余等待后直接读缓存；
+/// - 失败结果也缓存为 None，避免同一曲目反复触发解码报错；
+/// - 通过共享 Semaphore 限制全部分析任务的并发数。
+struct CachedAnalysis<V> {
+    entries: Mutex<BoundedCache<Option<V>>>,
+    inflight: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+}
+
+impl<V: Clone> CachedAnalysis<V> {
+    fn new(cap: usize) -> Self {
+        Self {
+            entries: Mutex::new(BoundedCache::new(cap)),
+            inflight: Mutex::new(HashMap::new()),
+        }
+    }
+
+    async fn contains(&self, key: &str) -> bool {
+        self.entries.lock().await.contains(key)
+    }
+
+    async fn get_or_load<F, Fut>(&self, key: &str, permits: &Semaphore, load: F) -> Option<V>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: Future<Output = Option<V>>,
+    {
+        if key.is_empty() {
+            return None;
+        }
+        if let Some(cached) = self.entries.lock().await.get(key) {
+            return cached;
+        }
+        // 单飞：同键请求共用一把异步锁，后到者拿锁后先复查缓存，避免重复解码同一文件。
+        let gate = {
+            let mut inflight = self.inflight.lock().await;
+            inflight
+                .entry(key.to_string())
+                .or_insert_with(|| Arc::new(Mutex::new(())))
+                .clone()
+        };
+        let gate_guard = gate.lock().await;
+        if let Some(cached) = self.entries.lock().await.get(key) {
+            return cached;
+        }
+        let _permit = permits.acquire().await.ok();
+        let value = load(key.to_string()).await;
+        self.entries
+            .lock()
+            .await
+            .insert(key.to_string(), value.clone());
+        drop(gate_guard);
+        let mut inflight = self.inflight.lock().await;
+        if inflight
+            .get(key)
+            .is_some_and(|existing| Arc::ptr_eq(existing, &gate))
+        {
+            inflight.remove(key);
+        }
+        value
+    }
+}
+
 /// 跨命令共享的 AutoMix 状态（Arc 内部可变，供进度循环、控制器与播放控制并发访问）。
 pub struct AutoMixShared {
     mode: AtomicU8,
@@ -302,12 +416,13 @@ pub struct AutoMixShared {
     /// 当前主句柄在过渡期的额外增益（dB：响度匹配 + 峰值余量），供 set_volume 同步。
     current_extra_db_bits: AtomicU64,
     runtime: Mutex<AutoMixRuntime>,
-    analysis_cache: Mutex<HashMap<String, Arc<TrackAnalysis>>>,
+    analysis_cache: CachedAnalysis<Arc<TrackAnalysis>>,
     /// 当前曲尾段局部节拍网格缓存（含失败缓存，避免反复分析同一曲）。
-    tail_beat_cache: Mutex<HashMap<String, Option<BeatGrid>>>,
+    tail_beat_cache: CachedAnalysis<BeatGrid>,
     /// 曲首/曲尾响度与峰值缓存（含失败缓存）；所有档位都用它做过渡期响度匹配。
-    head_loudness_cache: Mutex<HashMap<String, Option<LoudnessProfile>>>,
-    tail_loudness_cache: Mutex<HashMap<String, Option<LoudnessProfile>>>,
+    head_loudness_cache: CachedAnalysis<LoudnessProfile>,
+    tail_loudness_cache: CachedAnalysis<LoudnessProfile>,
+    analysis_permits: Semaphore,
     /// Pro 版主轨低通滤波器句柄；正常播放时保持纯干声（Mix::DRY）。
     filter: StdMutex<Option<FilterHandle>>,
 }
@@ -337,10 +452,11 @@ impl AutoMixShared {
                 outgoing: None,
                 failed_source_path: None,
             }),
-            analysis_cache: Mutex::new(HashMap::new()),
-            tail_beat_cache: Mutex::new(HashMap::new()),
-            head_loudness_cache: Mutex::new(HashMap::new()),
-            tail_loudness_cache: Mutex::new(HashMap::new()),
+            analysis_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
+            tail_beat_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
+            head_loudness_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
+            tail_loudness_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
+            analysis_permits: Semaphore::new(ANALYSIS_MAX_CONCURRENCY),
             filter: StdMutex::new(None),
         })
     }
@@ -521,141 +637,91 @@ impl AutoMixShared {
         }
     }
 
-    /// 读取缓存的分析结果；未命中时在阻塞线程池解码分析并写入缓存。
+    /// 读取缓存的分析结果；未命中时在阻塞线程池解码分析并写入缓存（失败结果也负缓存）。
     async fn ensure_analysis(&self, path: &str) -> Option<Arc<TrackAnalysis>> {
-        if path.is_empty() {
-            return None;
-        }
-        {
-            let cache = self.analysis_cache.lock().await;
-            if let Some(found) = cache.get(path) {
-                return Some(found.clone());
-            }
-        }
-        let path_owned = path.to_string();
-        let result = tokio::task::spawn_blocking(move || analyze_file(&path_owned)).await;
-        let analysis = match result {
-            Ok(Ok(analysis)) => analysis,
-            Ok(Err(err)) => {
-                warn!("AutoMix 音频分析失败（{path}）：{err}");
-                return None;
-            }
-            Err(err) => {
-                warn!("AutoMix 音频分析任务异常（{path}）：{err}");
-                return None;
-            }
-        };
-        let arc = Arc::new(analysis);
-        {
-            let mut cache = self.analysis_cache.lock().await;
-            if cache.len() >= ANALYSIS_CACHE_CAP {
-                cache.clear();
-            }
-            cache.insert(path.to_string(), arc.clone());
-        }
-        Some(arc)
+        let permits = &self.analysis_permits;
+        self.analysis_cache
+            .get_or_load(path, permits, |path_owned| async move {
+                let result = tokio::task::spawn_blocking(move || analyze_file(&path_owned)).await;
+                match result {
+                    Ok(Ok(analysis)) => Some(Arc::new(analysis)),
+                    Ok(Err(err)) => {
+                        warn!("AutoMix 音频分析失败（{path}）：{err}");
+                        None
+                    }
+                    Err(err) => {
+                        warn!("AutoMix 音频分析任务异常（{path}）：{err}");
+                        None
+                    }
+                }
+            })
+            .await
     }
 
     /// 读取/分析当前曲尾段的局部节拍网格；失败结果也会缓存，控制器直接回退曲首网格。
     async fn ensure_tail_beat(&self, path: &str) -> Option<BeatGrid> {
-        if path.is_empty() {
-            return None;
-        }
-        {
-            let cache = self.tail_beat_cache.lock().await;
-            if let Some(cached) = cache.get(path) {
-                return *cached;
-            }
-        }
-        let path_owned = path.to_string();
-        let result = tokio::task::spawn_blocking(move || analyze_tail_beat(&path_owned)).await;
-        let grid = match result {
-            Ok(Ok(grid)) => grid,
-            Ok(Err(err)) => {
-                warn!("AutoMix 曲尾节拍分析失败（{path}）：{err}");
-                None
-            }
-            Err(err) => {
-                warn!("AutoMix 曲尾节拍分析任务异常（{path}）：{err}");
-                None
-            }
-        };
-        {
-            let mut cache = self.tail_beat_cache.lock().await;
-            if cache.len() >= ANALYSIS_CACHE_CAP {
-                cache.clear();
-            }
-            cache.insert(path.to_string(), grid);
-        }
-        grid
+        let permits = &self.analysis_permits;
+        self.tail_beat_cache
+            .get_or_load(path, permits, |path_owned| async move {
+                let result =
+                    tokio::task::spawn_blocking(move || analyze_tail_beat(&path_owned)).await;
+                match result {
+                    Ok(Ok(grid)) => grid,
+                    Ok(Err(err)) => {
+                        warn!("AutoMix 曲尾节拍分析失败（{path}）：{err}");
+                        None
+                    }
+                    Err(err) => {
+                        warn!("AutoMix 曲尾节拍分析任务异常（{path}）：{err}");
+                        None
+                    }
+                }
+            })
+            .await
     }
 
     /// 读取/分析下一首曲首约 8 秒的响度与峰值；失败结果也会缓存，过渡时跳过响度匹配。
     async fn ensure_head_loudness(&self, path: &str) -> Option<LoudnessProfile> {
-        if path.is_empty() {
-            return None;
-        }
-        {
-            let cache = self.head_loudness_cache.lock().await;
-            if let Some(cached) = cache.get(path) {
-                return *cached;
-            }
-        }
-        let path_owned = path.to_string();
-        let result = tokio::task::spawn_blocking(move || analyze_head_loudness(&path_owned)).await;
-        let profile = match result {
-            Ok(Ok(profile)) => Some(profile),
-            Ok(Err(err)) => {
-                warn!("AutoMix 曲首响度分析失败（{path}）：{err}");
-                None
-            }
-            Err(err) => {
-                warn!("AutoMix 曲首响度分析任务异常（{path}）：{err}");
-                None
-            }
-        };
-        {
-            let mut cache = self.head_loudness_cache.lock().await;
-            if cache.len() >= ANALYSIS_CACHE_CAP {
-                cache.clear();
-            }
-            cache.insert(path.to_string(), profile);
-        }
-        profile
+        let permits = &self.analysis_permits;
+        self.head_loudness_cache
+            .get_or_load(path, permits, |path_owned| async move {
+                let result =
+                    tokio::task::spawn_blocking(move || analyze_head_loudness(&path_owned)).await;
+                match result {
+                    Ok(Ok(profile)) => Some(profile),
+                    Ok(Err(err)) => {
+                        warn!("AutoMix 曲首响度分析失败（{path}）：{err}");
+                        None
+                    }
+                    Err(err) => {
+                        warn!("AutoMix 曲首响度分析任务异常（{path}）：{err}");
+                        None
+                    }
+                }
+            })
+            .await
     }
 
     /// 读取/分析当前曲尾约 8 秒的响度与峰值；失败结果也会缓存，过渡时跳过响度匹配。
     async fn ensure_tail_loudness(&self, path: &str) -> Option<LoudnessProfile> {
-        if path.is_empty() {
-            return None;
-        }
-        {
-            let cache = self.tail_loudness_cache.lock().await;
-            if let Some(cached) = cache.get(path) {
-                return *cached;
-            }
-        }
-        let path_owned = path.to_string();
-        let result = tokio::task::spawn_blocking(move || analyze_tail_loudness(&path_owned)).await;
-        let profile = match result {
-            Ok(Ok(profile)) => Some(profile),
-            Ok(Err(err)) => {
-                warn!("AutoMix 曲尾响度分析失败（{path}）：{err}");
-                None
-            }
-            Err(err) => {
-                warn!("AutoMix 曲尾响度分析任务异常（{path}）：{err}");
-                None
-            }
-        };
-        {
-            let mut cache = self.tail_loudness_cache.lock().await;
-            if cache.len() >= ANALYSIS_CACHE_CAP {
-                cache.clear();
-            }
-            cache.insert(path.to_string(), profile);
-        }
-        profile
+        let permits = &self.analysis_permits;
+        self.tail_loudness_cache
+            .get_or_load(path, permits, |path_owned| async move {
+                let result =
+                    tokio::task::spawn_blocking(move || analyze_tail_loudness(&path_owned)).await;
+                match result {
+                    Ok(Ok(profile)) => Some(profile),
+                    Ok(Err(err)) => {
+                        warn!("AutoMix 曲尾响度分析失败（{path}）：{err}");
+                        None
+                    }
+                    Err(err) => {
+                        warn!("AutoMix 曲尾响度分析任务异常（{path}）：{err}");
+                        None
+                    }
+                }
+            })
+            .await
     }
 
     async fn clear_failed_for_other_source(&self, source_path: &str) {
@@ -755,11 +821,7 @@ pub fn prefetch_analysis(automix: Arc<AutoMixShared>, paths: Vec<String>) {
             if path.is_empty() {
                 continue;
             }
-            let cached = {
-                let cache = automix.analysis_cache.lock().await;
-                cache.contains_key(&path)
-            };
-            if !cached {
+            if !automix.analysis_cache.contains(&path).await {
                 let _ = automix.ensure_analysis(&path).await;
             }
         }
@@ -1470,6 +1532,63 @@ pub async fn note_prepared(automix: &AutoMixShared, source_path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_cache_evicts_least_recently_used() {
+        let mut cache = BoundedCache::new(2);
+        cache.insert("a".to_string(), Some(1));
+        cache.insert("b".to_string(), Some(2));
+        // 访问 a 后，b 成为最久未使用项；插入 c 应淘汰 b。
+        assert_eq!(cache.get("a"), Some(Some(1)));
+        cache.insert("c".to_string(), Some(3));
+        assert!(cache.contains("a"));
+        assert!(!cache.contains("b"));
+        assert!(cache.contains("c"));
+        // 失败负缓存也可命中，避免重复分析同一坏文件。
+        cache.insert("bad".to_string(), None);
+        assert!(cache.contains("bad"));
+        assert_eq!(cache.get("bad"), Some(None));
+        assert!(!cache.contains("a"));
+        assert!(cache.contains("c"));
+    }
+
+    #[tokio::test]
+    async fn cached_analysis_deduplicates_and_negatively_caches() {
+        let cache: CachedAnalysis<u32> = CachedAnalysis::new(4);
+        let permits = Semaphore::new(2);
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let first = cache.get_or_load("same", &permits, |_| async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            Some(7u32)
+        });
+        let second = cache.get_or_load("same", &permits, |_| async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            Some(7u32)
+        });
+        let (a, b) = tokio::join!(first, second);
+        assert_eq!(a, Some(7));
+        assert_eq!(b, Some(7));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        let failed_calls = std::sync::atomic::AtomicUsize::new(0);
+        let miss = cache
+            .get_or_load("bad", &permits, |_| async {
+                failed_calls.fetch_add(1, Ordering::SeqCst);
+                None
+            })
+            .await;
+        let again = cache
+            .get_or_load("bad", &permits, |_| async {
+                failed_calls.fetch_add(1, Ordering::SeqCst);
+                None
+            })
+            .await;
+        assert_eq!(miss, None);
+        assert_eq!(again, None);
+        assert_eq!(failed_calls.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn equal_power_curve_keeps_constant_power() {
