@@ -466,7 +466,7 @@ describe('MiniQueuePanel', () => {
     }
   })
 
-  it('歌曲行与隐藏按钮带按压回弹反馈，空歌名回退为「未知歌曲」', () => {
+  it('歌曲行使用整行状态层反馈、隐藏按钮接入 Dock，空歌名回退为「未知歌曲」', () => {
     const queue = [{ ...makeSongs(1)[0], title: '' }]
     const listRef = createRef<HTMLDivElement>()
     render(
@@ -482,9 +482,16 @@ describe('MiniQueuePanel', () => {
     )
     const row = document.querySelector('[data-mini-queue-row]') as HTMLElement
     expect(row).not.toBeNull()
-    expect(row).toHaveClass('active:scale-[0.985]')
+    expect(row).toHaveClass('m3-state', 'w-full')
+    expect(row).not.toHaveClass('active:scale-[0.985]')
     expect(row).toHaveTextContent('未知歌曲')
     const hideBtn = document.querySelector('[aria-label="隐藏正在播放列表"]') as HTMLElement
-    expect(hideBtn).toHaveClass('active:scale-[0.88]')
+    expect(hideBtn).toHaveClass(
+      'm3-state',
+      'dock-hover-scale',
+      '[--dock-hover-scale:1.05]',
+      '[--dock-press-scale:0.95]'
+    )
+    expect(hideBtn).not.toHaveClass('active:scale-[0.88]')
   })
 })

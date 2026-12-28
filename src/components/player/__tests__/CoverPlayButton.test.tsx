@@ -25,12 +25,18 @@ describe('CoverPlayButton', () => {
     )
 
     const button = screen.getByRole('button', { name: '播放歌单 通勤（封面）' })
-    expect(button).toHaveClass('play-cover-trigger', 'rounded-[24px]')
+    expect(button).toHaveClass(
+      'play-cover-trigger',
+      'dock-hover-scale',
+      '[--dock-press-scale:0.94]',
+      'rounded-[24px]'
+    )
     expect(screen.getByTestId('cover-art')).toBeInTheDocument()
 
     const orb = container.querySelector('.play-cover-orb') as HTMLElement
     expect(orb).not.toBeNull()
     expect(orb).toHaveClass('rounded-full', 'text-white', 'backdrop-blur-xs', 'shadow-lg')
+    expect(orb).not.toHaveClass('group-active:scale-[0.88]')
     expect(orb.style.backgroundColor).toBe('')
 
     fireEvent.click(button)

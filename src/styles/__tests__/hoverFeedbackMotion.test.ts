@@ -11,6 +11,35 @@ function countOccurrences(source: string, needle: string): number {
   return source.split(needle).length - 1
 }
 
+async function collectSourceFiles(): Promise<string[]> {
+  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接遍历源码做契约检查
+  const fs = await import(/* @vite-ignore */ 'node:fs')
+  const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
+  const files: string[] = []
+  const walk = (dir: string) => {
+    const entries = fs.readdirSync(`${cwd}/${dir}`, { withFileTypes: true }) as Array<{
+      name: string
+      isDirectory(): boolean
+      isFile(): boolean
+    }>
+    for (const entry of entries) {
+      if (entry.name === '__tests__') continue
+      const relative = `${dir}/${entry.name}`
+      if (entry.isDirectory()) {
+        walk(relative)
+      } else if (
+        entry.isFile() &&
+        /\.(?:ts|tsx)$/.test(entry.name) &&
+        !/\.(?:test|spec)\./.test(entry.name)
+      ) {
+        files.push(relative)
+      }
+    }
+  }
+  walk('src')
+  return files.sort()
+}
+
 describe('通用按钮悬停背景缩放反馈', () => {
   it('普通 m3-state 按钮统一按底栏上一首 / 下一首的节奏缩放状态层，并排除整行控件与自定义控件', async () => {
     const css = await readFile('src/styles/base/m3.css')
@@ -345,6 +374,31 @@ describe('通用按钮悬停背景缩放反馈', () => {
     const queueItem = await readFile('src/components/player/QueueItem.tsx')
     expect(countOccurrences(queueItem, closeMotion)).toBe(2)
     expect(await readFile('src/components/player/QueueNoMatchState.tsx')).toContain(compactMotion)
+  })
+
+  it('全量非测试源码不再残留旧 active:scale / group-active:scale，封面与歌词浮动按钮统一接入 Dock', async () => {
+    const files = await collectSourceFiles()
+    expect(files.length).toBeGreaterThan(100)
+
+    const offenders: string[] = []
+    for (const file of files) {
+      const source = await readFile(file)
+      if (/(?:group-)?active:scale-/.test(source)) offenders.push(file)
+    }
+    expect(offenders, `以下文件仍残留旧按压 CSS 缩放：${offenders.join(', ')}`).toEqual([])
+
+    for (const file of [
+      'src/components/player/CoverPlayButton.tsx',
+      'src/components/player/MiniQueuePanel.tsx',
+      'src/components/player/LyricsPane.tsx',
+    ]) {
+      const source = await readFile(file)
+      expect(source, `${file} 未接入 Dock 反馈`).toContain('dock-hover-scale')
+    }
+
+    const lyricsPane = await readFile('src/components/player/LyricsPane.tsx')
+    expect(lyricsPane).not.toContain('whileHover')
+    expect(lyricsPane).not.toContain('whileTap')
   })
 
   it('正在播放背景层接管主题表面、毛玻璃与低性能规则', async () => {

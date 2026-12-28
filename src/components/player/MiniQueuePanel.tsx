@@ -343,7 +343,7 @@ export default function MiniQueuePanel({
             data-no-drag
             onClick={() => useMiniQueueStore.getState().setOpen(false)}
             aria-label="隐藏正在播放列表"
-            className="hit-expand [--hit-expand:4px] flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/65 transition-[scale,filter] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 active:scale-[0.88] active:brightness-95"
+            className="hit-expand [--hit-expand:4px] m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/65 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
           >
             <X size={10} />
           </button>
@@ -374,7 +374,7 @@ export default function MiniQueuePanel({
                 onClick={() => void playSongAtIndex(index)}
                 aria-current={active ? 'true' : undefined}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-[10px] px-1.5 py-1.5 text-left transition-[background-color,color,scale,filter] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 active:scale-[0.985] active:brightness-95',
+                  'm3-state flex w-full items-center gap-2 rounded-[10px] px-1.5 py-1.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
                   active ? 'text-white' : 'text-white/80'
                 )}
                 style={
