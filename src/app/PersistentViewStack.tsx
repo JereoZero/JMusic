@@ -12,6 +12,51 @@ interface PersistentViewStackProps {
   renderLyrics: () => ReactNode
 }
 
+interface PersistentViewProps {
+  view: ViewType
+  active: boolean
+  enterClass: string
+  renderView: (view: ViewType) => ReactNode
+}
+
+/**
+ * 单个常驻视图：只在首次访问或 `renderView` 变化时创建一次元素。
+ * 顶层切换只更新 Activity / Context 状态，不再给所有已访问视图生成新元素，
+ * 从而避免隐藏视图和未变化视图跟着当前页切换一起重渲染。
+ */
+function PersistentView({ view, active, enterClass, renderView }: PersistentViewProps) {
+  const content = useMemo(() => renderView(view), [renderView, view])
+  return (
+    <ViewActiveContext.Provider value={active}>
+      <Activity mode={active ? 'visible' : 'hidden'}>
+        <ErrorBoundary fullScreen={false} title="页面加载出错">
+          <div className={`view-enter h-full ${enterClass}`}>
+            <Suspense fallback={null}>{content}</Suspense>
+          </div>
+        </ErrorBoundary>
+      </Activity>
+    </ViewActiveContext.Provider>
+  )
+}
+
+/** 歌词层同理：覆盖期间父组件重渲染时复用同一个歌词元素，不重复挂载内容树。 */
+function PersistentLyrics({
+  enterClass,
+  renderLyrics,
+}: {
+  enterClass: string
+  renderLyrics: () => ReactNode
+}) {
+  const content = useMemo(() => renderLyrics(), [renderLyrics])
+  return (
+    <ErrorBoundary fullScreen={false} title="页面加载出错">
+      <div className={`view-enter h-full ${enterClass}`}>
+        <Suspense fallback={null}>{content}</Suspense>
+      </div>
+    </ErrorBoundary>
+  )
+}
+
 /**
  * 顶层视图常驻容器：已访问过的视图保留在 DOM 中，通过 React Activity 隐藏而非卸载，
  * 切回时保留滚动位置、搜索/排序与详情状态，并跳过 chunk 加载与首次渲染等待。
@@ -45,27 +90,16 @@ export default function PersistentViewStack({
 
   return (
     <>
-      {orderedViews.map((view) => {
-        const active = !showLyrics && view === currentView
-        return (
-          <ViewActiveContext.Provider key={view} value={active}>
-            <Activity mode={active ? 'visible' : 'hidden'}>
-              <ErrorBoundary fullScreen={false} title="页面加载出错">
-                <div className={`view-enter h-full ${enterClass}`}>
-                  <Suspense fallback={null}>{renderView(view)}</Suspense>
-                </div>
-              </ErrorBoundary>
-            </Activity>
-          </ViewActiveContext.Provider>
-        )
-      })}
-      {showLyrics && (
-        <ErrorBoundary key="lyrics" fullScreen={false} title="页面加载出错">
-          <div className={`view-enter h-full ${enterClass}`}>
-            <Suspense fallback={null}>{renderLyrics()}</Suspense>
-          </div>
-        </ErrorBoundary>
-      )}
+      {orderedViews.map((view) => (
+        <PersistentView
+          key={view}
+          view={view}
+          active={!showLyrics && view === currentView}
+          enterClass={enterClass}
+          renderView={renderView}
+        />
+      ))}
+      {showLyrics && <PersistentLyrics enterClass={enterClass} renderLyrics={renderLyrics} />}
     </>
   )
 }
