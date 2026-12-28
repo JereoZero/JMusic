@@ -708,15 +708,19 @@ function LyricsPane({
               aria-label="回到当前播放"
               className={cn(
                 // 不要加 m3-state：它的 position: relative 在样式表后部会覆盖 Tailwind 的 absolute，
-                // 导致按钮掉回文档流、在歌词视口下方被 overflow-hidden 裁掉半截
-                'absolute z-30 flex items-center gap-1.5 whitespace-nowrap px-4 h-9 text-xs font-semibold rounded-full cursor-pointer hover:brightness-110 active:brightness-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70 dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96]',
+                // 导致按钮掉回文档流、在歌词视口下方被 overflow-hidden 裁掉半截。
+                // Framer Motion 用 transform 负责进场/退场，悬停与按压缩放交给独立 scale 属性的 Dock。
+                'dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] absolute z-30 flex items-center gap-1.5 whitespace-nowrap px-4 h-9 text-xs font-semibold rounded-full cursor-pointer hover:brightness-110 active:brightness-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',
                 fxStyle
-                  ? 'right-6 bottom-12 lg-glass'
+                  ? 'lg-glass'
                   : winStyle
-                    ? 'right-6 bottom-12 border bg-black/25'
+                    ? 'border bg-black/25'
                     : 'shadow-[0_12px_28px_-12px_rgba(0,0,0,0.75)]',
-                // 右下角有字号控制组（z-20）；经典版浮动按钮抬到控制组上方并提高层级。
-                immersive ? (winStyle ? '' : 'right-8 bottom-28') : 'right-28 bottom-6'
+                winStyle || (fxStyle && !immersive)
+                  ? 'right-6 bottom-12'
+                  : immersive
+                    ? 'right-8 bottom-28'
+                    : 'right-28 bottom-6'
               )}
               style={{
                 backgroundColor: immersive ? accent : primaryColor,
