@@ -175,7 +175,7 @@ export default function PlaylistCoverPicker({
           type="button"
           onClick={() => void handleReset()}
           disabled={busy || songs.length === 0}
-          className="m3-state inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-[12px] font-medium text-zinc-300 hover:text-white disabled:opacity-40 disabled:pointer-events-none"
+          className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-[12px] font-medium text-zinc-300 hover:text-white disabled:opacity-40 disabled:pointer-events-none"
         >
           <RotateCcw size={13} />
           {resetting ? '恢复中…' : '恢复默认封面'}
@@ -184,7 +184,7 @@ export default function PlaylistCoverPicker({
           type="button"
           onClick={onClose}
           disabled={busy}
-          className="m3-state h-9 px-4 rounded-full text-[12px] font-medium text-zinc-400 hover:text-white disabled:opacity-50"
+          className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] h-9 px-4 rounded-full text-[12px] font-medium text-zinc-400 hover:text-white disabled:opacity-50"
         >
           取消
         </button>

@@ -130,7 +130,7 @@ export default function AddSongsToPlaylistPanel({
           <button
             type="button"
             onClick={toggleAllVisible}
-            className="m3-state px-2.5 h-7 rounded-full text-[11px] font-medium"
+            className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] px-2.5 h-7 rounded-full text-[11px] font-medium"
             style={{ color: primaryColor }}
           >
             {allVisibleSelected ? '取消全选' : '全选当前结果'}
@@ -186,14 +186,14 @@ export default function AddSongsToPlaylistPanel({
           <button
             type="button"
             onClick={onClose}
-            className="m3-state px-5 h-10 rounded-full text-[13px] font-medium text-zinc-300 hover:text-white"
+            className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97] px-5 h-10 rounded-full text-[13px] font-medium text-zinc-300 hover:text-white"
           >
             取消
           </button>
           <button
             type="submit"
             disabled={selected.size === 0 || submitting}
-            className="m3-state px-5 h-10 rounded-full text-[13px] font-semibold active:scale-[0.98]"
+            className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97] px-5 h-10 rounded-full text-[13px] font-semibold"
             style={{ backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }}
           >
             {submitting ? '添加中...' : `添加${selected.size > 0 ? ` (${selected.size})` : ''}`}

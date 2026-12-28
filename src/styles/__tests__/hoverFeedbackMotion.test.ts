@@ -7,6 +7,10 @@ async function readFile(relativePath: string): Promise<string> {
   return fs.readFileSync(`${cwd}/${relativePath}`, 'utf8') as string
 }
 
+function countOccurrences(source: string, needle: string): number {
+  return source.split(needle).length - 1
+}
+
 describe('通用按钮悬停背景缩放反馈', () => {
   it('普通 m3-state 按钮统一按底栏上一首 / 下一首的节奏缩放状态层，并排除整行控件与自定义控件', async () => {
     const css = await readFile('src/styles/base/m3.css')
@@ -216,6 +220,131 @@ describe('通用按钮悬停背景缩放反馈', () => {
     const mainBlock = css.slice(mainStart, css.indexOf('}', mainStart) + 1)
     expect(mainBlock).not.toContain('--dock-hover-scale:')
     expect(mainBlock).not.toContain('--dock-press-scale:')
+  })
+
+  it('对话框/弹层非行按钮统一 Dock 口径，清理旧 active:scale-[0.98] 且不误改整行控件', async () => {
+    const dialogFiles = [
+      'src/components/AlertDialog.tsx',
+      'src/components/ArtistCoverDialog.tsx',
+      'src/components/GlobalCommandPalette.tsx',
+      'src/components/PlaylistDialogs.tsx',
+      'src/components/PlaylistPickerPopover.tsx',
+      'src/components/ShortcutsHelp.tsx',
+      'src/components/SongPropertiesDialog.tsx',
+      'src/components/artist/ArtistCoverPicker.tsx',
+      'src/components/miniPopup/MiniPopupPlaylistPanel.tsx',
+      'src/components/player/LyricsFontMenu.tsx',
+      'src/components/player/QueueClearButton.tsx',
+      'src/components/player/QueueItem.tsx',
+      'src/components/player/QueueMoreMenu.tsx',
+      'src/components/player/QueueNoMatchState.tsx',
+      'src/components/player/QueuePanel.tsx',
+      'src/components/playlist/AddSongsToPlaylistPanel.tsx',
+      'src/components/playlist/AddToPlaylistPanel.tsx',
+      'src/components/playlist/PlaylistCoverPicker.tsx',
+      'src/views/PlaylistsView.tsx',
+    ]
+    for (const file of dialogFiles) {
+      const source = await readFile(file)
+      expect(source, `${file} 仍残留旧 active:scale-[0.98]`).not.toContain('active:scale-[0.98]')
+    }
+
+    const gravityFiles = [
+      'src/components/SongPropertiesDialog.tsx',
+      'src/components/player/LyricsFontMenu.tsx',
+      'src/components/player/QueueClearButton.tsx',
+      'src/components/player/QueueItem.tsx',
+      'src/components/player/QueueMoreMenu.tsx',
+      'src/components/player/QueuePanel.tsx',
+    ]
+    for (const file of gravityFiles) {
+      const source = await readFile(file)
+      for (const line of source.split(/\r?\n/)) {
+        if (line.includes('gravity-press')) {
+          expect(line, `${file} 存在未接入 Dock 的 gravity-press 控件: ${line.trim()}`).toContain(
+            'dock-hover-scale'
+          )
+        }
+      }
+    }
+
+    const closeMotion = 'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
+    for (const file of [
+      'src/components/ArtistCoverDialog.tsx',
+      'src/components/PlaylistDialogs.tsx',
+      'src/components/PlaylistPickerPopover.tsx',
+      'src/components/ShortcutsHelp.tsx',
+      'src/components/miniPopup/MiniPopupPlaylistPanel.tsx',
+      'src/components/SongPropertiesDialog.tsx',
+      'src/components/player/QueueClearButton.tsx',
+      'src/components/player/QueueMoreMenu.tsx',
+      'src/components/player/QueuePanel.tsx',
+    ]) {
+      const source = await readFile(file)
+      expect(source, `${file} 缺少关闭/图标按钮 Dock 1.05/0.95`).toContain(closeMotion)
+    }
+
+    const actionMotion =
+      'm3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97]'
+    const compactMotion =
+      'm3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96]'
+    const alert = await readFile('src/components/AlertDialog.tsx')
+    expect(countOccurrences(alert, actionMotion)).toBe(2)
+    const dialogs = await readFile('src/components/PlaylistDialogs.tsx')
+    expect(countOccurrences(dialogs, actionMotion)).toBe(2)
+    expect(countOccurrences(dialogs, closeMotion)).toBe(1)
+    const miniPopup = await readFile('src/components/miniPopup/MiniPopupPlaylistPanel.tsx')
+    expect(countOccurrences(miniPopup, actionMotion)).toBe(2)
+    expect(countOccurrences(miniPopup, compactMotion)).toBe(2)
+    const addSongs = await readFile('src/components/playlist/AddSongsToPlaylistPanel.tsx')
+    expect(addSongs).toContain(compactMotion)
+    expect(countOccurrences(addSongs, actionMotion)).toBe(2)
+    const addTo = await readFile('src/components/playlist/AddToPlaylistPanel.tsx')
+    expect(countOccurrences(addTo, actionMotion)).toBe(2)
+    expect(countOccurrences(addTo, compactMotion)).toBe(3)
+    expect(addTo).toContain(
+      "const ROW_CLASS = 'm3-state w-full flex items-center gap-3 px-3 py-2 rounded-[12px] text-left'"
+    )
+    const playlists = await readFile('src/views/PlaylistsView.tsx')
+    expect(playlists).toContain(
+      'm3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97] inline-flex items-center gap-1.5 h-10 px-4'
+    )
+    for (const file of [
+      'src/components/artist/ArtistCoverPicker.tsx',
+      'src/components/playlist/PlaylistCoverPicker.tsx',
+    ]) {
+      const source = await readFile(file)
+      expect(countOccurrences(source, compactMotion)).toBe(2)
+    }
+    const palette = await readFile('src/components/GlobalCommandPalette.tsx')
+    expect(palette).toContain(compactMotion)
+    expect(palette).toContain('dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94]')
+    expect(palette).toContain(
+      "'w-full flex items-center gap-3 px-3 h-11 rounded-[12px] text-left transition-colors'"
+    )
+    const props = await readFile('src/components/SongPropertiesDialog.tsx')
+    expect(
+      countOccurrences(
+        props,
+        'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96]'
+      )
+    ).toBe(3)
+    const fontMenu = await readFile('src/components/player/LyricsFontMenu.tsx')
+    expect(
+      countOccurrences(
+        fontMenu,
+        'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.02] [--dock-press-scale:0.98]'
+      )
+    ).toBe(2)
+    expect(countOccurrences(fontMenu, '[--dock-hover-scale:1.05] [--dock-press-scale:0.95]')).toBe(
+      3
+    )
+    expect(countOccurrences(fontMenu, '[--dock-hover-scale:1.04] [--dock-press-scale:0.96]')).toBe(
+      6
+    )
+    const queueItem = await readFile('src/components/player/QueueItem.tsx')
+    expect(countOccurrences(queueItem, closeMotion)).toBe(2)
+    expect(await readFile('src/components/player/QueueNoMatchState.tsx')).toContain(compactMotion)
   })
 
   it('正在播放背景层接管主题表面、毛玻璃与低性能规则', async () => {

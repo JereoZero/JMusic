@@ -295,7 +295,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
             <button
               type="button"
               onClick={() => setPlaylistsRetryToken((n) => n + 1)}
-              className="m3-state shrink-0 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-white/[0.14]"
+              className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] shrink-0 rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-white/[0.14]"
             >
               重试加载歌单
             </button>

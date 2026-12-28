@@ -60,7 +60,7 @@ export function MiniPopupPlaylistPanel({
           type="button"
           onClick={onClose}
           aria-label={t('关闭')}
-          className="m3-state p-1 rounded-full text-zinc-500 hover:text-white shrink-0"
+          className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] p-1 rounded-full text-zinc-500 hover:text-white shrink-0"
         >
           <X size={14} />
         </button>
@@ -86,14 +86,14 @@ export function MiniPopupPlaylistPanel({
               type="button"
               onClick={onBackToCreateList}
               disabled={busy}
-              className="m3-state px-4 h-9 rounded-full text-[13px] font-medium text-zinc-300 hover:text-white"
+              className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97] px-4 h-9 rounded-full text-[13px] font-medium text-zinc-300 hover:text-white"
             >
               {t('返回')}
             </button>
             <button
               type="submit"
               disabled={!newName.trim() || busy}
-              className="m3-state px-4 h-9 rounded-full text-[13px] font-semibold active:scale-[0.98]"
+              className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97] px-4 h-9 rounded-full text-[13px] font-semibold"
               style={{
                 backgroundColor: PRIMARY_COLOR_CSS_VAR,
                 color: getOnPrimary(payload.primaryColor),
@@ -167,7 +167,7 @@ export function MiniPopupPlaylistPanel({
               type="button"
               disabled={busy || !song}
               onClick={onEnterCreate}
-              className="m3-state inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12px] font-medium bg-white/[0.06] text-zinc-200"
+              className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12px] font-medium bg-white/[0.06] text-zinc-200"
             >
               <Plus size={14} />
               {t('新建歌单')}
@@ -175,7 +175,7 @@ export function MiniPopupPlaylistPanel({
             <button
               type="button"
               onClick={onClose}
-              className="m3-state h-8 px-3 rounded-full text-[12px] font-medium text-zinc-400 hover:text-white"
+              className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] h-8 px-3 rounded-full text-[12px] font-medium text-zinc-400 hover:text-white"
             >
               {t('取消')}
             </button>

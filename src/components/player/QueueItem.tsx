@@ -75,7 +75,7 @@ export const QueueItem = memo(function QueueItem({
             e.stopPropagation()
             onAddToPlaylist(song, e.currentTarget as HTMLElement)
           }}
-          className="hit-expand [--hit-expand:4px] m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shrink-0"
+          className="hit-expand [--hit-expand:4px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] p-1.5 rounded-full text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shrink-0"
           aria-label={`把「${song.title}」加入歌单`}
         >
           <Plus size={14} />
@@ -89,7 +89,7 @@ export const QueueItem = memo(function QueueItem({
             e.stopPropagation()
             onRemove(index)
           }}
-          className="hit-expand [--hit-expand:4px] m3-state gravity-press p-1.5 rounded-full text-zinc-500 hover:text-red-400 shrink-0"
+          className="hit-expand [--hit-expand:4px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] p-1.5 rounded-full text-zinc-500 hover:text-red-400 shrink-0"
           aria-label="从队列移除"
         >
           <X size={14} />

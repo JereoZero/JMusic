@@ -59,7 +59,7 @@ export default function ArtistCoverDialog() {
                 <button
                   type="button"
                   onClick={close}
-                  className="m3-state p-2 rounded-full text-zinc-400 hover:text-white shrink-0"
+                  className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] p-2 rounded-full text-zinc-400 hover:text-white shrink-0"
                   aria-label="关闭"
                 >
                   <X size={16} />
