@@ -109,6 +109,19 @@ pub(crate) fn effective_overlap_secs(remaining_secs: f64, desired_secs: f64) -> 
     remaining_secs.clamp(1.0, desired_secs.max(1.0))
 }
 
+/// 过渡实际重叠还需不超过下一首入场后的剩余时长，避免短曲在交叉淡化尚未完成时结束；下限保留 0.25 秒淡入。
+pub(crate) fn effective_overlap_with_next(
+    remaining_secs: f64,
+    desired_secs: f64,
+    next_remaining_secs: Option<f64>,
+) -> f64 {
+    let overlap = effective_overlap_secs(remaining_secs, desired_secs);
+    match next_remaining_secs.filter(|secs| secs.is_finite()) {
+        Some(next_remaining) => overlap.min(next_remaining.clamp(0.25, SMOOTH_OVERLAP_SECS)),
+        None => overlap,
+    }
+}
+
 /// 滤波冲切扫频曲线：从 20kHz 指数下降到 320Hz。
 pub(crate) fn filter_sweep_cutoff(progress: f64) -> f64 {
     let x = progress.clamp(0.0, 1.0);
@@ -761,7 +774,6 @@ async fn start_transition(
     let remaining = duration
         .map(|d| d - position)
         .unwrap_or(plan.overlap_target);
-    let overlap = effective_overlap_secs(remaining, plan.overlap_target);
     let gain_a = g.current_gain_db;
     let PreparedNext {
         source_path: next_source_path,
@@ -781,6 +793,11 @@ async fn start_transition(
     } else {
         plan.start_offset_b
     };
+    let overlap = effective_overlap_with_next(
+        remaining,
+        plan.overlap_target,
+        next_duration.map(|duration| duration - start_offset),
+    );
 
     let mut manager_guard = ctx.manager.lock().await;
     let Some(manager) = manager_guard.as_mut() else {
@@ -1002,6 +1019,14 @@ mod tests {
         assert_eq!(effective_overlap_secs(6.0, 8.0), 6.0);
         assert_eq!(effective_overlap_secs(9.0, 8.0), 8.0);
         assert_eq!(effective_overlap_secs(0.2, 8.0), 1.0);
+    }
+
+    #[test]
+    fn effective_overlap_with_next_caps_for_short_tracks() {
+        assert_eq!(effective_overlap_with_next(8.0, 8.0, Some(3.0)), 3.0);
+        assert_eq!(effective_overlap_with_next(8.0, 8.0, Some(12.0)), 8.0);
+        assert_eq!(effective_overlap_with_next(4.0, 8.0, None), 4.0);
+        assert_eq!(effective_overlap_with_next(8.0, 8.0, Some(0.0)), 0.25);
     }
 
     #[test]
