@@ -1028,7 +1028,8 @@ mod tests {
 
     #[test]
     fn storage_cache_refreshes_on_root_change_ttl_or_unreachable() {
-        let now = Instant::now();
+        // 用未来时间点模拟经过时长，避免 `Instant::now() - 6h` 在系统启动不足 6 小时的机器上下溢
+        let checked_at = Instant::now();
         let roots = vec![PathBuf::from("/library")];
         let reachable = StorageCache {
             roots: roots.clone(),
@@ -1036,21 +1037,25 @@ mod tests {
                 class: StorageClass::LocalSsd,
                 all_reachable: true,
             },
-            checked_at: now - Duration::from_secs(6 * 3600 - 1),
+            checked_at,
         };
+        let before_ttl = checked_at + Duration::from_secs(6 * 3600 - 1);
         assert!(!storage_cache_needs_refresh(
             &Some(reachable.clone()),
             &roots,
-            now
+            before_ttl
         ));
         assert!(storage_cache_needs_refresh(
             &Some(reachable.clone()),
             &[PathBuf::from("/other")],
-            now
+            before_ttl
         ));
-        let mut expired = reachable.clone();
-        expired.checked_at = now - Duration::from_secs(6 * 3600 + 1);
-        assert!(storage_cache_needs_refresh(&Some(expired), &roots, now));
+        let after_ttl = checked_at + Duration::from_secs(6 * 3600 + 1);
+        assert!(storage_cache_needs_refresh(
+            &Some(reachable.clone()),
+            &roots,
+            after_ttl
+        ));
 
         let unreachable = StorageCache {
             roots: roots.clone(),
@@ -1058,13 +1063,14 @@ mod tests {
                 class: StorageClass::Network,
                 all_reachable: false,
             },
-            checked_at: now - Duration::from_secs(30 * 60 + 1),
+            checked_at,
         };
+        let retry_at = checked_at + Duration::from_secs(30 * 60 + 1);
         assert!(
-            storage_cache_needs_refresh(&Some(unreachable), &roots, now),
+            storage_cache_needs_refresh(&Some(unreachable), &roots, retry_at),
             "不可达时在下一次轮询（30 分钟基线）重试分类，挂载恢复后可升级"
         );
-        assert!(storage_cache_needs_refresh(&None, &roots, now));
+        assert!(storage_cache_needs_refresh(&None, &roots, checked_at));
     }
 
     #[test]
