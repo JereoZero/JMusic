@@ -270,6 +270,46 @@ describe('playerStore - 系统集成 / Gapless / 外部文件', () => {
     expect(useLibraryStore.getState().playCounts.get(b.path)).toBe(1)
   })
 
+  it('Pro 版 AutoMix 开启且 Gapless 关闭时仍预解码下一首，失败事件后可重新预解码', async () => {
+    const a = createSong()
+    const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3', duration: 200 })
+    usePlayQueueStore.setState({
+      queue: [a, b],
+      originalQueue: [a, b],
+      currentIndex: 0,
+      queueSource: 'local',
+      lastSongPath: a.path,
+    })
+    mockApi.getPlaybackSettings.mockResolvedValue({
+      gapless: false,
+      replay_gain_mode: 'off',
+      output_device: null,
+      automix_mode: 'beat',
+    })
+    await usePlayerStore.getState().refreshPlaybackSettings()
+    await usePlayerStore.getState().playSong(a)
+    usePlayerStore.getState().initEventListeners()
+    await flush()
+
+    if (!IS_PRO_EDITION) {
+      expect(usePlayerStore.getState().gaplessEnabled).toBe(false)
+      expect(usePlayerStore.getState().automixMode).toBe('off')
+      expect(mockApi.prepareNextSong).not.toHaveBeenCalled()
+      return
+    }
+
+    expect(usePlayerStore.getState().automixMode).toBe('beat')
+    expect(mockApi.prepareNextSong).toHaveBeenCalledWith(b.path, expect.any(Number))
+
+    // 预解码失败通知后，下一次进度事件应再次触发预解码（AutoMix 接管过渡）
+    mockApi.prepareNextSong.mockClear()
+    handlers.get('gapless_schedule_failed')?.({ payload: { path: b.path } })
+    await flush()
+    handlers.get('playback_progress')?.({ payload: { position: 181.0, duration: 200 } })
+    await flush()
+    expect(mockApi.prepareNextSong).toHaveBeenCalledWith(b.path, expect.any(Number))
+  })
+
   it('automix_advanced 在重叠过渡时切换当前曲目并立即预解码再下一首', async () => {
     const a = createSong()
     const b = createSong({ id: 'id-b', title: 'Song B', path: '/music/b.mp3', duration: 200 })
