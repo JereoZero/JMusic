@@ -17,11 +17,15 @@ async function readWindowsMiniQueueCssBlock(): Promise<string> {
 }
 
 describe('Windows Mini 队列卡片视觉契约', () => {
-  it('使用自包含半透明深色卡片，不再用整窗 DWM 亚克力或无效的 backdrop-filter', async () => {
+  it('使用自包含近实色深色卡片，不再用整窗 DWM 亚克力或无效的 backdrop-filter', async () => {
     const block = await readWindowsMiniQueueCssBlock()
-    // 卡片表面是深色半透明底 + 主题色微染 + 顶部高光，保证间隙与圆角外保持透明
-    expect(block).toMatch(/rgba\(14,\s*14,\s*17,\s*0\.86\)/)
-    expect(block).toContain('color-mix(in srgb, var(--primary-color) 14%, transparent)')
+    // 卡片表面是干净的中性近实色深底 + 轻微顶部高光；透明 WebView2 中半透明底会透出桌面文字
+    expect(block).toContain('rgb(17, 17, 21) !important')
+    expect(block).not.toMatch(/rgba\(14,\s*14,\s*17,\s*0\.86\)/)
+    expect(block).toContain('rgba(255, 255, 255, 0.055)')
+    expect(block).toContain('inset 0 1px 0 rgba(255, 255, 255, 0.08)')
+    expect(block).not.toContain('radial-gradient')
+    expect(block).not.toContain('color-mix(in srgb, var(--primary-color) 14%, transparent)')
     // 透明 WebView2 中 backdrop-filter 采样不到桌面，且整窗亚克力会把两卡片粘成一块
     expect(block).toContain('backdrop-filter: none !important;')
     expect(block).not.toMatch(/backdrop-filter:\s*blur\(/)

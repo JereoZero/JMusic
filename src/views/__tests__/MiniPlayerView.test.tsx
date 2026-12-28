@@ -251,19 +251,46 @@ describe('MiniPlayerView', () => {
   })
 
   describe('播放控制', () => {
-    it('播放中显示暂停按钮，点击调用 togglePlay', () => {
+    it('播放中显示暂停按钮，点击调用 togglePlay，暂停字形对齐 SF Symbol pause.fill', () => {
       const togglePlay = vi.spyOn(usePlayerStore.getState(), 'togglePlay').mockResolvedValue()
       render(<MiniPlayerView />)
 
-      fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+      const pauseBtn = screen.getByRole('button', { name: '暂停' })
+      const pauseIcon = pauseBtn.querySelector('[data-mini-pause-icon]') as SVGElement
+      expect(pauseIcon).not.toBeNull()
+      expect(pauseIcon).toHaveAttribute('width', '14')
+      expect(pauseIcon).toHaveAttribute('height', '16')
+      expect(pauseIcon).toHaveAttribute('viewBox', '0 0 14 16')
+      const bars = pauseIcon.querySelectorAll('rect')
+      expect(bars).toHaveLength(2)
+      expect(bars[0]).toHaveAttribute('width', '5.5')
+      expect(bars[0]).toHaveAttribute('height', '16')
+      expect(bars[0]).toHaveAttribute('rx', '2.4')
+      expect(pauseIcon.querySelectorAll('path')).toHaveLength(0)
+      expect(pauseIcon).not.toHaveClass('translate-x-[1.5px]')
+
+      fireEvent.click(pauseBtn)
       expect(togglePlay).toHaveBeenCalled()
     })
 
-    it('暂停中显示播放按钮', () => {
+    it('暂停中显示播放按钮，播放字形对齐 SF Symbol play.fill', () => {
       usePlayerStore.setState({ isPlaying: false })
       render(<MiniPlayerView />)
 
-      expect(screen.getByRole('button', { name: '播放' })).toBeInTheDocument()
+      const playBtn = screen.getByRole('button', { name: '播放' })
+      const playIcon = playBtn.querySelector('[data-mini-play-icon]') as SVGElement
+      expect(playIcon).not.toBeNull()
+      expect(playIcon).toHaveAttribute('width', '16')
+      expect(playIcon).toHaveAttribute('height', '16.25')
+      expect(playIcon).toHaveAttribute('viewBox', '0 0 16 16.25')
+      const path = playIcon.querySelector('path') as SVGPathElement
+      expect(path).not.toBeNull()
+      expect(path).toHaveAttribute('d', 'M2 2L13.88 8.125 2 14.25Z')
+      expect(path).toHaveAttribute('stroke-width', '4')
+      expect(path).toHaveAttribute('stroke-linejoin', 'round')
+      // 对齐 Mac 原生 SwiftUI `play.fill` 的 `.offset(x: 1.5)`；不能用 ml（flex 居中只会生效一半）
+      expect(playIcon).toHaveClass('translate-x-[1.5px]')
+      expect(playIcon).not.toHaveClass('ml-[1.5px]')
     })
 
     it('上一首 / 下一首', () => {
@@ -318,6 +345,10 @@ describe('MiniPlayerView', () => {
       expect(shuffleGlass.className).toContain('opacity-0')
       expect(shuffleGlass.className).toContain('group-hover/btn:opacity-100')
       expect(shuffleGlass.className).toContain('scale-[0.84]')
+      // 过渡属性必须包含独立 `scale`：Tailwind v4 的 scale 不写入 transform，写 transform 会导致 0.84→1 瞬跳
+      expect(shuffleGlass.className).toContain('transition-[opacity,scale,filter]')
+      expect(shuffleGlass.className).toContain('duration-[120ms]')
+      expect(shuffleGlass.className).toContain('ease-out')
       expect(shuffleGlass.querySelector('span')?.style.backgroundColor).toContain('36%')
 
       unmount()
@@ -512,7 +543,7 @@ describe('MiniPlayerView', () => {
       expect(handles[1].style.width).toContain('clamp(36px')
     })
 
-    it('默认控制条贴底 pb-5，返回键放大到 36px，顺序播放图标固定 15px', () => {
+    it('默认控制条贴底 pb-5，返回键放大到 36px，顺序播放图标对齐 list.bullet 为 16×13', () => {
       const { container } = render(<MiniPlayerView onExit={() => {}} />)
       const controls = document.querySelector('[data-mini-controls]') as HTMLElement
       expect(controls.className).toContain('pb-5')
@@ -527,7 +558,11 @@ describe('MiniPlayerView', () => {
       expect(modeGlass).toHaveAttribute('data-mini-hover-glass', 'idle')
       const listIcon = modeBtn.querySelector('[data-mode-icon="list"]')
       expect(listIcon).not.toBeNull()
-      expect(listIcon).toHaveAttribute('width', '15')
+      expect(listIcon).toHaveAttribute('width', '16')
+      expect(listIcon).toHaveAttribute('height', '13')
+      expect(listIcon).toHaveAttribute('viewBox', '0 0 16 13')
+      expect(listIcon?.querySelectorAll('line')).toHaveLength(3)
+      expect(listIcon?.querySelectorAll('ellipse')).toHaveLength(3)
       expect(container).toBeTruthy()
     })
   })
@@ -837,22 +872,29 @@ describe('MiniPlayerView', () => {
       expect(tint.style.backgroundColor).toContain('36%')
     })
 
-    it('对齐 Mac 已安装版本：切歌用实心图标、空心喜欢用细描边、18px 圆角、悬浮层压在歌词之上', () => {
+    it('对齐当前 Mac 原生 Mini：切歌用描边小图标、空心喜欢用轻描边、18px 圆角、悬浮层压在歌词之上', () => {
       const { container } = render(<MiniPlayerView onExit={() => {}} />)
 
       const prevIcon = screen.getByRole('button', { name: '上一首' }).querySelector('svg')
       const nextIcon = screen.getByRole('button', { name: '下一首' }).querySelector('svg')
       for (const icon of [prevIcon, nextIcon]) {
         expect(icon).not.toBeNull()
-        expect(icon).toHaveAttribute('width', '21')
-        expect(icon).toHaveAttribute('height', '17')
-        expect(icon).toHaveAttribute('fill', 'currentColor')
+        if (!icon) throw new Error('切歌图标未渲染')
+        expect(icon).toHaveAttribute('width', '10')
+        expect(icon).toHaveAttribute('height', '11')
+        expect(icon).toHaveAttribute('viewBox', '0 0 10 11')
+        expect(icon).toHaveAttribute('fill', 'none')
+        expect(icon).toHaveAttribute('stroke', 'currentColor')
+        expect(icon).toHaveAttribute('stroke-width', '1.2')
         expect(icon).toHaveClass('mini-control-icon')
+        expect(icon.querySelectorAll('path')).toHaveLength(2)
       }
 
       const emptyHeart = screen.getByRole('button', { name: '添加到喜欢' }).querySelector('svg')
       expect(emptyHeart).not.toBeNull()
-      expect(emptyHeart).toHaveAttribute('stroke-width', '1.5')
+      expect(emptyHeart).toHaveAttribute('width', '19')
+      expect(emptyHeart).toHaveAttribute('height', '19')
+      expect(emptyHeart).toHaveAttribute('stroke-width', '1.45')
       expect(emptyHeart).toHaveAttribute('fill', 'none')
       expect(emptyHeart).toHaveClass('mini-control-icon')
 
@@ -861,12 +903,21 @@ describe('MiniPlayerView', () => {
       const hoverLayer = container.querySelector('[data-mini-hover-layer]') as HTMLElement
       expect(hoverLayer).toHaveClass('z-20')
 
+      // 中央播放 / 暂停键保持原位：不挂悬停/按压缩放，图标本体固定，仅按下轻压暗
       const playBtn = screen.getByRole('button', { name: '暂停' })
-      expect(playBtn.className).toContain('[--dock-hover-scale:1.08]')
-      expect(playBtn.className).toContain('[--dock-press-scale:0.88]')
-      const prevBtn = screen.getByRole('button', { name: '上一首' })
-      expect(prevBtn.className).toContain('[--dock-hover-scale:1.07]')
-      expect(prevBtn.className).toContain('[--dock-press-scale:0.88]')
+      expect(playBtn.className).toContain('mini-static-btn')
+      expect(playBtn.className).not.toContain('mini-control-motion')
+      expect(playBtn.className).not.toContain('dock-hover-scale')
+      expect(playBtn.className).not.toContain('dock-hover-group-scale')
+      expect(playBtn.className).not.toContain('gravity-press')
+      expect(playBtn.className).not.toContain('m3-state')
+      // 普通控制键改用专用缩放类，并去掉叠加在玻璃底上的 m3-state 白膜
+      for (const name of ['上一首', '下一首', '顺序播放', '添加到喜欢']) {
+        const btn = screen.getByRole('button', { name })
+        expect(btn.className).toContain('mini-control-motion')
+        expect(btn.className).not.toContain('m3-state')
+        expect(btn.className).not.toContain('dock-hover-scale')
+      }
     })
 
     it('已喜欢保留实心强调色爱心，不沿用空心细描边', () => {
@@ -875,8 +926,10 @@ describe('MiniPlayerView', () => {
 
       const filledHeart = screen.getByRole('button', { name: '取消喜欢' }).querySelector('svg')
       expect(filledHeart).not.toBeNull()
+      expect(filledHeart).toHaveAttribute('width', '19')
+      expect(filledHeart).toHaveAttribute('height', '19')
       expect(filledHeart).toHaveAttribute('fill', 'currentColor')
-      expect(filledHeart).toHaveAttribute('stroke-width', '2')
+      expect(filledHeart).toHaveAttribute('stroke-width', '1.8')
     })
   })
 
@@ -895,7 +948,27 @@ describe('MiniPlayerView', () => {
       } as DOMRect
     }
 
-    it('鼠标在下一首按钮上或其附近时不会误触发播放键预模糊', () => {
+    it('Windows 用按钮自身 CSS 玻璃替代整图预模糊与装饰高光，指针靠近也不生成预模糊层', () => {
+      coverMock.value = 'AAAA'
+      render(<MiniPlayerView onExit={() => {}} />)
+      const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
+      const pauseBtn = screen.getByRole('button', { name: '暂停' })
+      const returnBtn = screen.getByRole('button', { name: '返回正常模式' })
+
+      fireEvent.mouseMove(frame, { clientX: 120, clientY: 198 })
+      fireEvent.mouseMove(frame, { clientX: 290, clientY: 30 })
+
+      expect(document.querySelector('[data-mini-control-blur]')).toBeNull()
+      expect(document.querySelector('[data-mini-glass-highlights]')).toBeNull()
+      expect(pauseBtn.querySelector('[data-mini-glass-highlights]')).toBeNull()
+      expect(returnBtn.querySelector('[data-mini-glass-highlights]')).toBeNull()
+      // 四个普通控制键保留统一的悬停玻璃节点，Windows 材质由 base.css 的 CSS backdrop-filter 接管
+      expect(frame.querySelectorAll('[data-mini-hover-glass]')).toHaveLength(4)
+    })
+
+    it('非 Windows 回退仍保留预计算毛玻璃：鼠标在下一首附近不误触发播放键预模糊', () => {
+      platformMock.isWindows = false
+      platformMock.isMacOS = true
       coverMock.value = 'AAAA'
       render(<MiniPlayerView onExit={() => {}} />)
       const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
@@ -907,10 +980,10 @@ describe('MiniPlayerView', () => {
       const pauseBlur = document.querySelector('[data-mini-control-blur="pause"]') as HTMLElement
       expect(pauseBlur).not.toBeNull()
       expect(pauseBlur).toHaveClass('opacity-0')
-      // 预模糊层在渐变遮罩之下、与其余按钮的 backdrop 玻璃同一背景明度，仅轻微提亮避免灰糊
+      // 预模糊层在渐变遮罩之下、只做低强度模糊，不再叠加额外提亮滤镜
       expect(document.querySelector('[data-mini-hover-layer]')?.contains(pauseBlur)).toBe(false)
       expect(pauseBlur).toHaveClass('z-[9]')
-      expect(pauseBlur.style.filter).toContain('brightness(1.12)')
+      expect(pauseBlur.style.filter).toBe('')
 
       // 下一首中心：旧版 54px 判定会误亮播放键模糊
       fireEvent.mouseMove(frame, { clientX: 168, clientY: 198 })
@@ -931,50 +1004,79 @@ describe('MiniPlayerView', () => {
       expect(pauseBlur).toHaveClass('opacity-0')
     })
 
-    it('玻璃叠层含折射棱边与镜面高光，悬停玻璃圆提高饱和与亮度', () => {
+    it('非 Windows 回退的玻璃叠层仍收成克制顶光与细描边，悬停玻璃使用低饱和轻模糊', () => {
+      platformMock.isWindows = false
+      platformMock.isMacOS = true
       render(<MiniPlayerView onExit={() => {}} />)
       const pauseBtn = screen.getByRole('button', { name: '暂停' })
       const highlights = pauseBtn.querySelector('[data-mini-glass-highlights]') as HTMLElement
       expect(highlights).not.toBeNull()
-      expect(highlights.style.background).toContain('radial-gradient')
-      const rim = highlights.querySelector('span') as HTMLElement
-      expect(rim).not.toBeNull()
-      expect(rim.style.background).toContain('conic-gradient')
-      expect(rim.style.mask).toContain('calc(100% - 1.5px)')
+      expect(highlights.style.background).toContain('linear-gradient')
+      expect(highlights.style.background).not.toContain('radial-gradient')
+      expect(highlights.querySelector('span')).toBeNull()
+      expect(highlights.style.boxShadow).toContain('rgba(255, 255, 255, 0.1) 0px 0px 0px 1px inset')
+      expect(highlights.style.boxShadow).toContain('rgba(255, 255, 255, 0.16) 0px 1px inset')
+      expect(highlights.style.boxShadow).not.toContain('5px')
 
       const modeGlass = screen
         .getByRole('button', { name: '顺序播放' })
         .querySelector('[data-mini-hover-glass]') as HTMLElement
-      expect(modeGlass.className).toContain('backdrop-saturate-[1.7]')
-      expect(modeGlass.className).toContain('backdrop-brightness-[1.1]')
+      expect(modeGlass.className).toContain('backdrop-blur-[6px]')
+      expect(modeGlass.className).toContain('backdrop-saturate-[1.15]')
+      expect(modeGlass.className).not.toContain('backdrop-contrast')
     })
 
-    it('右上角返回键只在鼠标靠近时显示玻璃圆圈，平时只保留图标', () => {
+    it('非 Windows 回退的右上角返回键常驻轻玻璃圆底并改用左上/右下箭头，预模糊仍只在靠近时淡入', () => {
+      platformMock.isWindows = false
+      platformMock.isMacOS = true
+      coverMock.value = 'AAAA'
       render(<MiniPlayerView onExit={() => {}} />)
       const frame = document.querySelector('[data-mini-album-frame]') as HTMLElement
       const returnBtn = screen.getByRole('button', { name: '返回正常模式' })
       vi.spyOn(returnBtn, 'getBoundingClientRect').mockReturnValue(mockRect(272, 12, 36, 36))
       const highlights = returnBtn.querySelector('[data-mini-glass-highlights]') as HTMLElement
+      const returnBlur = document.querySelector('[data-mini-control-blur="return"]') as HTMLElement
 
-      expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'idle')
-      expect(returnBtn).toHaveClass('bg-transparent')
-      expect(highlights).toHaveClass('opacity-0')
-
-      // 鼠标在窗口内但远离返回键：仍不显示圆圈
-      fireEvent.mouseMove(frame, { clientX: 40, clientY: 240 })
-      expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'idle')
-      expect(highlights).toHaveClass('opacity-0')
-
-      // 靠近返回键（圆心半径 18 + 外扩 8 = 26px）：玻璃圆圈浮现
-      fireEvent.mouseMove(frame, { clientX: 290, clientY: 30 })
       expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'visible')
       expect(returnBtn).toHaveClass('bg-black/[0.06]')
-      expect(highlights).toHaveClass('opacity-100')
+      expect(returnBtn).toHaveClass('mini-control-motion')
+      expect(returnBtn.className).not.toContain('m3-state')
+      expect(highlights).not.toHaveClass('opacity-0')
+      expect(returnBtn.className).not.toContain('shadow-none')
 
-      // 离开附近后收起圆圈
+      const returnIcon = returnBtn.querySelector('[data-mini-return-icon]') as SVGElement
+      expect(returnIcon).not.toBeNull()
+      expect(returnIcon).toHaveAttribute('width', '16')
+      expect(returnIcon).toHaveAttribute('height', '17')
+      expect(returnIcon).toHaveAttribute('viewBox', '0 0 16 17')
+      expect(returnIcon).toHaveAttribute('stroke-width', '2')
+      const arrowPaths = Array.from(returnIcon.querySelectorAll('path')).map((path) =>
+        path.getAttribute('d')
+      )
+      expect(arrowPaths).toEqual([
+        'M6.56 1H1V6',
+        'M1 1L6.56 7',
+        'M9.44 15.9H15V10.9',
+        'M15 15.9L9.44 9.9',
+      ])
+
+      expect(returnBlur).not.toBeNull()
+      expect(returnBlur).toHaveClass('opacity-0')
+
+      // 远离返回键：玻璃圆仍在，但预模糊不亮起
+      fireEvent.mouseMove(frame, { clientX: 40, clientY: 240 })
+      expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'visible')
+      expect(returnBlur).toHaveClass('opacity-0')
+
+      // 靠近返回键：预模糊淡入
+      fireEvent.mouseMove(frame, { clientX: 290, clientY: 30 })
+      expect(returnBlur).toHaveClass('opacity-100')
+      expect(returnBlur.style.filter).toBe('')
+
+      // 离开附近后预模糊淡出，常驻玻璃圆底保持可见
       fireEvent.mouseMove(frame, { clientX: 240, clientY: 30 })
-      expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'idle')
-      expect(highlights).toHaveClass('opacity-0')
+      expect(returnBtn).toHaveAttribute('data-mini-return-glass', 'visible')
+      expect(returnBlur).toHaveClass('opacity-0')
     })
 
     it('靠近底部进度条不再单独弹出旧版滚轮提示，滚轮说明统一放在「双击返回」右侧', () => {
@@ -987,7 +1089,7 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByText('滚轮调节进度条')).not.toBeInTheDocument()
     })
 
-    it('上一首 / 下一首使用与 Mac 已安装版本一致的实心切歌图标', () => {
+    it('上一首 / 下一首使用与当前 Mac 原生 Mini 一致的描边小图标', () => {
       render(<MiniPlayerView onExit={() => {}} />)
       const prev = screen
         .getByRole('button', { name: '上一首' })
@@ -997,13 +1099,19 @@ describe('MiniPlayerView', () => {
         .querySelector('[data-mini-skip-icon="next"]') as SVGElement
       for (const icon of [prev, next]) {
         expect(icon).not.toBeNull()
-        expect(icon.getAttribute('fill')).toBe('currentColor')
-        expect(icon.getAttribute('viewBox')).toBe('0 0 21 17')
-        expect(icon.getAttribute('width')).toBe('21')
-        expect(icon.getAttribute('height')).toBe('17')
-        expect(icon.querySelector('rect')).not.toBeNull()
-        expect(icon.querySelector('path')).not.toBeNull()
+        expect(icon.getAttribute('fill')).toBe('none')
+        expect(icon.getAttribute('stroke')).toBe('currentColor')
+        expect(icon.getAttribute('stroke-width')).toBe('1.2')
+        expect(icon.getAttribute('viewBox')).toBe('0 0 10 11')
+        expect(icon.getAttribute('width')).toBe('10')
+        expect(icon.getAttribute('height')).toBe('11')
+        expect(icon.querySelector('rect')).toBeNull()
+        expect(icon.querySelectorAll('path')).toHaveLength(2)
       }
+      expect(prev.querySelectorAll('path')[0].getAttribute('d')).toBe('M0.95 1.1V9.9')
+      expect(prev.querySelectorAll('path')[1].getAttribute('d')).toBe('M9 1.1L2.65 5.5 9 9.9Z')
+      expect(next.querySelectorAll('path')[0].getAttribute('d')).toBe('M9.05 1.1V9.9')
+      expect(next.querySelectorAll('path')[1].getAttribute('d')).toBe('M1 1.1L7.35 5.5 1 9.9Z')
     })
   })
 })

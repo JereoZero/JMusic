@@ -19,6 +19,64 @@ describe('Windows Mini 控制键图标阴影契约', () => {
     expect(css).toContain('[data-mini-hover-layer] .mini-control-icon-glass {')
   })
 
+  it('普通控制键按专用类对齐 Mac 的 1.07 / 0.88 弹簧缩放与亮度反馈，中央播放键不位移', async () => {
+    const css = await readText('src/styles/base/base.css')
+    expect(css).toContain('html.platform-windows [data-mini-player-root] {')
+    expect(css).toContain('--mini-control-spring: var(--md-ease-gravity-snap);')
+    expect(css).toContain('@supports (transition-timing-function: linear(0, 1)) {')
+    expect(css).toContain('--mini-control-spring: linear(')
+    expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-control-motion {')
+    expect(css).toContain('    scale 512ms var(--mini-control-spring),\n    filter 160ms ease-out;')
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .mini-control-motion:not(:disabled):hover {\n  scale: 1.07;'
+    )
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .mini-control-motion:not(:disabled):active {\n  scale: 0.88;'
+    )
+    expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-static-btn {')
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .mini-static-btn:not(:disabled):hover {\n  filter: brightness(1.05);'
+    )
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .mini-static-btn:not(:disabled):active {\n  filter: brightness(0.96);'
+    )
+    expect(css).toContain(
+      "html.platform-windows [data-mini-player-root] [data-mini-control='return']:not(:disabled):hover {\n  filter: brightness(1.05);"
+    )
+    expect(css).toContain(
+      "html.platform-windows [data-mini-player-root] [data-mini-control='return']:not(:disabled):active {\n  filter: brightness(0.96);"
+    )
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .group\\/btn:hover .mini-control-icon {\n  filter: brightness(1.05) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));'
+    )
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .group\\/btn:active .mini-control-icon {\n  filter: brightness(0.96) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));'
+    )
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .group\\/btn:hover [data-mini-hover-glass] {\n  filter: brightness(1.05);'
+    )
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .group\\/btn:active [data-mini-hover-glass] {\n  filter: brightness(0.96);'
+    )
+  })
+
+  it('Windows 控制键改用单层深色半透明 CSS 玻璃，亮底封面标题加轻投影', async () => {
+    const css = await readText('src/styles/base/base.css')
+    expect(css).toContain(
+      "html.platform-windows [data-mini-player-root] [data-mini-control='pause'],"
+    )
+    expect(css).toContain(
+      "html.platform-windows [data-mini-player-root] [data-mini-control='return'],"
+    )
+    expect(css).toContain('html.platform-windows [data-mini-player-root] [data-mini-hover-glass] {')
+    expect(css).toContain('background: rgba(20, 20, 24, 0.42);')
+    expect(css).toContain('backdrop-filter: blur(18px) saturate(1.45) brightness(0.92);')
+    expect(css).toContain('inset 0 0 0 1px rgba(255, 255, 255, 0.14),')
+    expect(css).toContain('inset 0 1px 0 rgba(255, 255, 255, 0.2);')
+    expect(css).toContain('html.platform-windows [data-mini-player-root] [data-mini-title-area] {')
+    expect(css).toContain('text-shadow:')
+  })
+
   it('队列卡片与标题提示具备与 Mac 原生 Mini 对齐的淡入节奏', async () => {
     const css = await readText('src/styles/base/base.css')
     expect(css).toContain('@keyframes mini-queue-panel-in')
