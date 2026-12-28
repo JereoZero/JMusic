@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ListMusic,
@@ -92,15 +92,25 @@ function PlaylistDetail({
   const [songs, setSongs] = useState<Song[]>([])
   const [loadingSongs, setLoadingSongs] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const loadedKeyRef = useRef<string | null>(null)
+  const currentLoadKey = `${playlist.id}\u0000${songsVersion}`
+  const currentLoadKeyRef = useRef(currentLoadKey)
+  currentLoadKeyRef.current = currentLoadKey
 
-  // 歌单曲目（playlist.id 变化或 store.songsVersion 递增时重新拉取）
+  // 歌单曲目（playlist.id 变化或 store.songsVersion 递增时重新拉取）。
+  // Activity 隐藏后恢复会重新执行 effect：同一歌单版本已完成加载时直接复用现有曲目，
+  // 不重复请求、不闪回加载态；若上次请求在隐藏时被取消，则恢复后重试。
   useEffect(() => {
+    if (!viewActive) return
+    const loadKey = `${playlist.id}\u0000${songsVersion}`
+    if (loadedKeyRef.current === loadKey) return
     let cancelled = false
     setLoadingSongs(true)
     api
       .getPlaylistSongs(playlist.id)
       .then((list) => {
         if (cancelled) return
+        loadedKeyRef.current = loadKey
         setSongs(list)
         setLoadingSongs(false)
       })
@@ -112,7 +122,7 @@ function PlaylistDetail({
     return () => {
       cancelled = true
     }
-  }, [playlist.id, songsVersion])
+  }, [viewActive, playlist.id, songsVersion])
 
   // 歌单详情刷新：刷新歌单内歌曲的标签 / 封面 / 歌词，再重载本歌单曲目
   const handleRefresh = useCallback(async () => {
@@ -121,6 +131,7 @@ function PlaylistDetail({
     try {
       await onRefresh()
       const list = await api.getPlaylistSongs(playlist.id)
+      loadedKeyRef.current = currentLoadKeyRef.current
       setSongs(list)
     } catch (error) {
       handleError(error, '刷新歌单')

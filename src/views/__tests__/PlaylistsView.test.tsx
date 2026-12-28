@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { Activity } from 'react'
 import { act, render, screen, fireEvent, waitFor, within } from '../../test/utils'
 import PlaylistsView from '../PlaylistsView'
 import PlaylistDialogs from '../../components/PlaylistDialogs'
@@ -149,6 +150,32 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     })
     usePlayerStore.setState({ currentSong: null, isPlaying: false })
     usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
+  })
+
+  it('Activity 隐藏再恢复歌单详情不重复拉取歌曲且不闪回加载态', async () => {
+    function PlaylistsHost({ visible }: { visible: boolean }) {
+      return (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <PlaylistsView />
+        </Activity>
+      )
+    }
+
+    const { rerender } = render(<PlaylistsHost visible />)
+    fireEvent.click(screen.getByRole('button', { name: '查看歌单 通勤' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument())
+    await waitFor(() => expect(mockApi.getPlaylistSongs).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('button', { name: '播放歌单 通勤' })).not.toBeDisabled()
+
+    rerender(<PlaylistsHost visible={false} />)
+    rerender(<PlaylistsHost visible />)
+
+    expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '播放歌单 通勤' })).not.toBeDisabled()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(mockApi.getPlaylistSongs).toHaveBeenCalledTimes(1)
   })
 
   it('展示歌单网格：名称、曲目数与数量', () => {

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { Activity } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '../../test/utils'
 import HistoryView from '../HistoryView'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -186,5 +187,51 @@ describe('HistoryView 正在播放置顶', () => {
       expect.anything()
     )
     expect(getCachedPlayHistory()).toEqual(FRESH)
+  })
+
+  it('Activity 隐藏再恢复且当前歌曲未变时不重复拉取历史', async () => {
+    usePlayerStore.setState({ currentSong: CURRENT, isPlaying: true })
+    function HistoryHost({ visible }: { visible: boolean }) {
+      return (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <HistoryView />
+        </Activity>
+      )
+    }
+
+    const { rerender } = render(<HistoryHost visible />)
+    await waitFor(() => expect(screen.getByText('旧歌')).toBeInTheDocument())
+    expect(mockApi.getPlayHistory).toHaveBeenCalledTimes(1)
+
+    rerender(<HistoryHost visible={false} />)
+    rerender(<HistoryHost visible />)
+    expect(screen.getByText('旧歌')).toBeInTheDocument()
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(mockApi.getPlayHistory).toHaveBeenCalledTimes(1)
+  })
+
+  it('Activity 隐藏期间历史缓存被重置时，恢复后重新拉取并替换旧列表', async () => {
+    function HistoryHost({ visible }: { visible: boolean }) {
+      return (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <HistoryView />
+        </Activity>
+      )
+    }
+
+    const { rerender } = render(<HistoryHost visible />)
+    await waitFor(() => expect(screen.getByText('旧歌')).toBeInTheDocument())
+    expect(mockApi.getPlayHistory).toHaveBeenCalledTimes(1)
+
+    rerender(<HistoryHost visible={false} />)
+    resetPlayHistoryCache()
+    mockApi.getPlayHistory.mockResolvedValueOnce([])
+    rerender(<HistoryHost visible />)
+
+    await waitFor(() => expect(mockApi.getPlayHistory).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByText('旧歌')).not.toBeInTheDocument())
   })
 })
