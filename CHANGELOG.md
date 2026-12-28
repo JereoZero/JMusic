@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.13.5 (2026-12-28)
+
+> 1.13.5 小版本：按用户指示合并 9 号已验收的两条 v1.13.4 基线候选——7 号 followups `accept/9-20261228-followups-v1314`（`4af0eb1`）与 Windows Mini `accept/9-20261228-win-mini-v1314`（`498d18c`）。两项改动文件无重叠，`git merge-tree` 预检无冲突；同步 README、CHANGELOG 与设置页宏观版本介绍。本版本仅本地 commit + tag，未 push、未打包安装包。
+
+### 🪟 Windows Mini 小窗
+
+- 重做 Windows Mini 小窗玻璃质感与悬停反馈，播放键居中对齐、控制键布局更统一，播放队列支持平滑滚动并自动居中当前曲目，切歌后保持当前行可见。
+- 进入或退出 Mini 时清理残留 toast 提示，避免主界面提示带入小窗。
+
+### 🎵 歌词与队列修复
+
+- 修复无歌词/空歌词解析结果写入负缓存，导致追加歌词文件后切回歌曲仍不显示歌词的问题。
+- 修复暂停态撤销清空队列时短暂恢复播放的问题。
+- 修正队列移除操作日志记录到相邻歌曲的问题，并清理 Mini 窗口尺寸持久化残留。
+
+### ✅ 验证与版本
+
+- 9 号验收：followups 候选与 Windows Mini 候选均通过双版 check/build 与隔离界面回归（followups 37/37 PASS；Windows Mini 主回归与控键 7/7 PASS）。
+- 合并后 0 号复跑 `npm run check`（217 files / 1865 passed / 6 skipped）、`npm run check:pro`（217 files / 1869 passed / 2 skipped）与 `npm run build:pro` 均通过。
+- 版本 1.13.5 已同步 `package.json`、`package-lock.json`、`src/config/index.ts`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 及设置页版本历史。
+
 ## v1.13.4 (2026-12-28)
 
 > 1.13.4 小版本：按用户指示转正 9 号已验收的 4 号播放队列持久化候选分支 `accept/9-20261228-queue-persist`（基于 v1.13.3 `2a9490c`，HEAD `e933602`）。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建。

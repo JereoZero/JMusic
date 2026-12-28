@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.13.4** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.13.5** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -321,6 +321,11 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.13.5 (2026-12-28)
+
+- Windows Mini: reworked mini-player glass and hover feedback, refined control layout, and added smooth queue scrolling that keeps the current track centered; stale toasts are cleared when entering or leaving Mini.
+- Lyrics and queue fixes: fixed cached missing-lyrics results preventing newly added lyrics from appearing; fixed a brief audio blip when undoing a queue clear while paused; corrected the removed-track name in queue operation logs and cleaned up legacy Mini window size persistence.
 
 ### v1.13.4 (2026-12-28)
 

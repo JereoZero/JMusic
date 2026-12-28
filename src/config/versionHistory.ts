@@ -17,6 +17,14 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.13.5',
+    date: '2026-12-28',
+    changes: [
+      'Windows Mini 小窗：重做小窗玻璃质感与悬停反馈，控制键布局更统一；播放队列支持平滑滚动并自动居中当前曲目，进出小窗时清理残留提示',
+      '歌词与队列修复：修复无歌词结果被缓存后新增歌词不生效的问题；修复暂停态撤销清空队列时短暂出声的问题；修正队列移除日志记录错误，并清理 Mini 窗口尺寸持久化残留',
+    ],
+  },
+  {
     version: 'v1.13.4',
     date: '2026-12-28',
     changes: [
@@ -1494,6 +1502,14 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.13.5',
+    date: '2026-12-28',
+    changes: [
+      'Windows Mini: reworked mini-player glass and hover feedback, refined control layout, and added smooth queue scrolling that keeps the current track centered; stale toasts are cleared when entering or leaving Mini',
+      'Lyrics and queue fixes: fixed cached missing-lyrics results preventing newly added lyrics from appearing; fixed a brief audio blip when undoing a queue clear while paused; corrected the removed-track name in queue operation logs and cleaned up legacy Mini window size persistence',
+    ],
+  },
   {
     version: 'v1.13.4',
     date: '2026-12-28',
