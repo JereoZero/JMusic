@@ -273,7 +273,7 @@ export default function PlaylistsView() {
     <button
       type="button"
       onClick={openCreate}
-      className="m3-state inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-[13px] font-semibold active:scale-[0.98]"
+      className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97] inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-[13px] font-semibold"
       style={{
         backgroundColor: primaryColor,
         color: getOnPrimary(primaryColor),

@@ -115,7 +115,7 @@ export default function LyricsFontMenu({
                       aria-label={`切换歌词样式 ${option.label}`}
                       onClick={() => onChangeStyle(option.value)}
                       className={cn(
-                        'm3-state gravity-press-soft flex h-7 w-7 items-center justify-center whitespace-nowrap rounded-full p-0 text-[11px] font-semibold transition-colors duration-150',
+                        'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-7 w-7 items-center justify-center whitespace-nowrap rounded-full p-0 text-[11px] font-semibold transition-colors duration-150',
                         active
                           ? 'text-white'
                           : 'bg-white/[0.06] hover:bg-white/[0.12] hover:text-white'
@@ -161,7 +161,7 @@ export default function LyricsFontMenu({
           <button
             type="button"
             onClick={() => onChangeFontSize(DEFAULT_LYRIC_FONT_SIZE)}
-            className="hit-expand-y [--hit-expand:8px] m3-state gravity-press-soft inline-flex h-5 w-[38px] items-center justify-end rounded-full px-0 text-right text-[10px] leading-none text-white/60 hover:bg-white/[0.10] hover:text-white"
+            className="hit-expand-y [--hit-expand:8px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] inline-flex h-5 w-[38px] items-center justify-end rounded-full px-0 text-right text-[10px] leading-none text-white/60 hover:bg-white/[0.10] hover:text-white"
           >
             重置
           </button>
@@ -173,7 +173,7 @@ export default function LyricsFontMenu({
             type="button"
             onClick={() => onChangeFontSize(lyricFontSize - 2)}
             disabled={lyricFontSize <= MIN_LYRIC_FONT_SIZE}
-            className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            className="hit-expand [--hit-expand:3px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
             aria-label="减小歌词字号"
           >
             <Minus size={13} />
@@ -196,7 +196,7 @@ export default function LyricsFontMenu({
             type="button"
             onClick={() => onChangeFontSize(lyricFontSize + 2)}
             disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
-            className="hit-expand [--hit-expand:3px] m3-state gravity-press flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            className="hit-expand [--hit-expand:3px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.10] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
             aria-label="增大歌词字号"
           >
             <Plus size={13} />
@@ -217,7 +217,7 @@ export default function LyricsFontMenu({
             type="button"
             onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs - LYRIC_OFFSET_STEP_MS)}
             disabled={lyricOffsetMs <= MIN_LYRIC_OFFSET_MS}
-            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.10] text-[10.5px] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.10] text-[10.5px] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
             aria-label="歌词提前 0.5 秒"
           >
             <ChevronUp size={12} />
@@ -229,7 +229,7 @@ export default function LyricsFontMenu({
           onClick={() => changeLyricOffsetMs(songPath, 0)}
           disabled={lyricOffsetMs === 0}
           aria-label="归零"
-          className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft h-7 shrink-0 rounded-full bg-white/[0.10] px-2 text-[10.5px] hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+          className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] h-7 shrink-0 rounded-full bg-white/[0.10] px-2 text-[10.5px] hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
         >
           归零
         </button>
@@ -238,7 +238,7 @@ export default function LyricsFontMenu({
             type="button"
             onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs + LYRIC_OFFSET_STEP_MS)}
             disabled={lyricOffsetMs >= MAX_LYRIC_OFFSET_MS}
-            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.10] text-[10.5px] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.10] text-[10.5px] text-white/80 hover:bg-white/[0.18] hover:text-white disabled:pointer-events-none disabled:opacity-30"
             aria-label="歌词延后 0.5 秒"
           >
             <ChevronDown size={12} />
@@ -252,7 +252,7 @@ export default function LyricsFontMenu({
             type="button"
             onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs - LYRIC_OFFSET_FINE_STEP_MS)}
             disabled={lyricOffsetMs <= MIN_LYRIC_OFFSET_MS}
-            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-6 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.06] text-[10px] text-white/70 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] flex h-6 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.06] text-[10px] text-white/70 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-30"
             aria-label="歌词提前 0.1 秒"
           >
             <ChevronUp size={11} />
@@ -264,7 +264,7 @@ export default function LyricsFontMenu({
             type="button"
             onClick={() => changeLyricOffsetMs(songPath, lyricOffsetMs + LYRIC_OFFSET_FINE_STEP_MS)}
             disabled={lyricOffsetMs >= MAX_LYRIC_OFFSET_MS}
-            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft flex h-6 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.06] text-[10px] text-white/70 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+            className="hit-expand-y [--hit-expand:6px] m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] flex h-6 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-full bg-white/[0.06] text-[10px] text-white/70 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-30"
             aria-label="歌词延后 0.1 秒"
           >
             <ChevronDown size={11} />

@@ -12,7 +12,7 @@ export default function QueueClearButton({ onClear }: QueueClearButtonProps) {
     <Tooltip label="清空队列" align="right">
       <button
         onClick={onClear}
-        className="m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-red-400"
+        className="m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] p-2 rounded-full text-zinc-400 hover:text-red-400"
         aria-label="清空队列"
       >
         <Trash2 size={16} />

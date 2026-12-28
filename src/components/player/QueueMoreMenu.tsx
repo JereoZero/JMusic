@@ -33,7 +33,7 @@ export function QueueMoreMenu({
           aria-label="更多队列操作"
           aria-haspopup="menu"
           aria-expanded={open}
-          className="hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full text-zinc-400 hover:text-white"
+          className="hit-expand [--hit-expand:4px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] p-2 rounded-full text-zinc-400 hover:text-white"
         >
           <MoreHorizontal size={16} />
         </button>

@@ -104,7 +104,7 @@ export default function AlertDialog() {
             <div className="flex justify-end gap-1.5 px-6 pb-5 pt-4">
               <button
                 onClick={() => resolve(false)}
-                className="m3-state px-5 h-10 rounded-full text-[13px] font-medium text-zinc-300 hover:text-white"
+                className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97] px-5 h-10 rounded-full text-[13px] font-medium text-zinc-300 hover:text-white"
               >
                 {options.cancelText ?? '取消'}
               </button>
@@ -112,7 +112,7 @@ export default function AlertDialog() {
                 ref={confirmButtonRef}
                 onClick={() => resolve(true)}
                 autoFocus
-                className="m3-state px-5 h-10 rounded-full text-[13px] font-semibold"
+                className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.97] px-5 h-10 rounded-full text-[13px] font-semibold"
                 style={{
                   backgroundColor: accent,
                   color: getOnPrimary(accent),

@@ -141,7 +141,7 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
             type="button"
             onClick={onClose}
             aria-label="关闭歌曲属性"
-            className="m3-state gravity-press-soft flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:text-white"
+            className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:text-white"
           >
             <X size={16} />
           </button>
@@ -204,7 +204,7 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
           <button
             type="button"
             onClick={() => void handleReveal()}
-            className="m3-state gravity-press-soft inline-flex h-9 items-center gap-2 rounded-full border border-[color:var(--hairline)] px-4 text-[12px] text-zinc-200 hover:text-white"
+            className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] inline-flex h-9 items-center gap-2 rounded-full border border-[color:var(--hairline)] px-4 text-[12px] text-zinc-200 hover:text-white"
           >
             <FolderOpen size={14} />
             {revealLabel}
@@ -212,14 +212,14 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
           <button
             type="button"
             onClick={() => void handleCopyPath()}
-            className="m3-state gravity-press-soft inline-flex h-9 items-center gap-2 rounded-full border border-[color:var(--hairline)] px-4 text-[12px] text-zinc-200 hover:text-white"
+            className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] inline-flex h-9 items-center gap-2 rounded-full border border-[color:var(--hairline)] px-4 text-[12px] text-zinc-200 hover:text-white"
           >
             复制路径
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="m3-state gravity-press-soft inline-flex h-9 items-center rounded-full bg-white/[0.08] px-5 text-[12px] font-medium text-white hover:bg-white/[0.14]"
+            className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] inline-flex h-9 items-center rounded-full bg-white/[0.08] px-5 text-[12px] font-medium text-white hover:bg-white/[0.14]"
           >
             关闭
           </button>

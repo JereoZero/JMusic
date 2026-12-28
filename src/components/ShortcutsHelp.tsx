@@ -131,7 +131,7 @@ export default function ShortcutsHelp({ open, onClose }: ShortcutsHelpProps) {
                 <button
                   ref={closeButtonRef}
                   onClick={onClose}
-                  className="m3-state p-2 rounded-full text-zinc-400 hover:text-white"
+                  className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] p-2 rounded-full text-zinc-400 hover:text-white"
                   aria-label="关闭"
                 >
                   <X size={16} />

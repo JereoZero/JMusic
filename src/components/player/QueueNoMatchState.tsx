@@ -14,7 +14,7 @@ export default function QueueNoMatchState({ filterQuery, onClearFilter }: QueueN
       <button
         type="button"
         onClick={onClearFilter}
-        className="m3-state mt-3 px-4 h-8 rounded-full text-[12px] bg-white/[0.06] text-zinc-200 hover:text-white"
+        className="m3-state dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] mt-3 px-4 h-8 rounded-full text-[12px] bg-white/[0.06] text-zinc-200 hover:text-white"
       >
         清空筛选
       </button>
