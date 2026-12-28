@@ -1,4 +1,5 @@
 import { cn } from '../../utils/cn'
+import OneShotEntranceDiv from '../OneShotEntranceDiv'
 import { GRID_COLUMNS } from './albumShared'
 
 interface SegmentedOption<T extends string> {
@@ -67,13 +68,13 @@ function GridEmptyState({
   icon: React.ReactNode
 }) {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center px-6 text-center animate-card-in">
+    <OneShotEntranceDiv className="flex-1 flex flex-col items-center justify-center px-6 text-center">
       <div className="w-14 h-14 rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-1)] flex items-center justify-center text-zinc-500 mb-5">
         {icon}
       </div>
       <p className="text-[15px] font-medium text-zinc-300">{title}</p>
       {description && <p className="text-[12px] text-zinc-600 mt-1.5">{description}</p>}
-    </div>
+    </OneShotEntranceDiv>
   )
 }
 

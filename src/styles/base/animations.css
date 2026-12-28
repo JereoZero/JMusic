@@ -132,6 +132,28 @@
   animation: card-fade-in-up 380ms var(--md-ease-gravity) backwards;
 }
 
+/* 设置页标签内容入场：与原 Framer Motion 参数一致，由一次性动画 Hook 控制不重播 */
+@keyframes settings-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-settings-tab-in {
+  animation: settings-tab-in 340ms var(--md-ease-gravity) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-settings-tab-in {
+    animation: none;
+  }
+}
+
 /* 右键菜单 / 小浮层入场：从指针处轻微「落下」+ 回弹，transform-origin 在左上角 */
 @keyframes menu-pop-in {
   from {

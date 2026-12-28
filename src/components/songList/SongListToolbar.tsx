@@ -12,6 +12,7 @@ import {
 import type { Song } from '../../types'
 import { anchorFromElement, type AnchorRect } from '../../utils/anchor'
 import { cn } from '../../utils/cn'
+import OneShotEntranceDiv from '../OneShotEntranceDiv'
 import { getSongListGridColumns, type SongListColumnConfig } from '../songListColumns'
 import { BATCH_BTN_CLASS, BATCH_GRID_BTN_CLASS } from './songListShared'
 
@@ -74,10 +75,10 @@ export function SongListToolbar({
   const allSelected = songs.length > 0 && songs.every((s) => selectedPaths.has(s.path))
 
   return (
-    <div
+    <OneShotEntranceDiv
       role="toolbar"
       aria-label="批量操作"
-      className="grid items-center mx-2 my-1.5 px-4 py-1.5 rounded-[20px] shrink-0 animate-card-in"
+      className="grid items-center mx-2 my-1.5 px-4 py-1.5 rounded-[20px] shrink-0"
       style={{
         backgroundColor: 'var(--primary-container)',
         gridTemplateColumns: getSongListGridColumns(columnConfig),
@@ -254,6 +255,6 @@ export function SongListToolbar({
         <X size={12} />
         <span>{selectionMode ? '完成' : '取消'}</span>
       </button>
-    </div>
+    </OneShotEntranceDiv>
   )
 }

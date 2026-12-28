@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { createPortal } from 'react-dom'
 import { Plus } from 'lucide-react'
 import { cn } from '../../utils/cn'
+import OneShotEntranceDiv from '../OneShotEntranceDiv'
 import type { PlaylistSummary } from '../../types'
 import { PlaylistCoverArt } from './PlaylistCovers'
 
@@ -193,14 +194,14 @@ function PlaylistsEmptyState({
   action?: React.ReactNode
 }) {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center px-6 text-center animate-card-in">
+    <OneShotEntranceDiv className="flex-1 flex flex-col items-center justify-center px-6 text-center">
       <div className="w-14 h-14 rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-1)] flex items-center justify-center text-zinc-500 mb-5">
         {icon}
       </div>
       <p className="text-[15px] font-medium text-zinc-300">{title}</p>
       {description && <p className="text-[12px] text-zinc-600 mt-1.5">{description}</p>}
       {action && <div className="mt-5">{action}</div>}
-    </div>
+    </OneShotEntranceDiv>
   )
 }
 

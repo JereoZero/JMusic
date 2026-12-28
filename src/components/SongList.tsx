@@ -15,6 +15,7 @@ import type { SongListColumnConfig } from './songListColumns'
 import { SongListSkeleton } from './songList/SongListParts'
 import { SongListHeader } from './songList/SongListHeader'
 import { SongListToolbar } from './songList/SongListToolbar'
+import OneShotEntranceDiv from './OneShotEntranceDiv'
 import SongItem from './SongItem'
 import { usePlayQueueStore } from '../stores/playQueueStore'
 import { useUiStore } from '../stores/uiStore'
@@ -287,7 +288,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
       return <SongListSkeleton showHeader={showHeader} columnConfig={columnConfig} />
     }
     return (
-      <div className="h-full flex flex-col items-center justify-center animate-card-in">
+      <OneShotEntranceDiv className="h-full flex flex-col items-center justify-center">
         {emptyIcon && (
           <div className="w-14 h-14 rounded-[16px] border border-[color:var(--hairline)] bg-[var(--surface-1)] flex items-center justify-center text-zinc-500 mb-5">
             {emptyIcon}
@@ -295,7 +296,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
         )}
         <p className="text-[15px] font-medium text-zinc-300">{emptyTitle}</p>
         {emptyDescription && <p className="text-[12px] text-zinc-600 mt-1.5">{emptyDescription}</p>}
-      </div>
+      </OneShotEntranceDiv>
     )
   }
 
