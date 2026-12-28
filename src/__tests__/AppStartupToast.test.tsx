@@ -4,6 +4,9 @@ import { act, render, screen, waitFor } from '../test/utils'
 import { createTauriCoreMock } from '../test/tauriMocks'
 import App from '../App'
 
+// 完整 App 首屏在 jsdom 下冷启动可达 4 秒以上；单独放宽等待上限，避免与断言无关的超时抖动
+const APP_STARTUP_WAIT = { timeout: 15_000 }
+
 // ---------------------------------------------------------------------------
 // Mock 声明（vi.mock 会被提升到文件顶部，工厂内只能引用 vi.hoisted 的变量）
 // ---------------------------------------------------------------------------
@@ -189,7 +192,7 @@ describe('App 启动加载通知', () => {
 
     await waitFor(() => {
       expect(libraryFetchFns.fetchSongs).toHaveBeenCalled()
-    })
+    }, APP_STARTUP_WAIT)
     // 等待成功路径的微任务全部走完
     await act(async () => {
       await Promise.resolve()
@@ -207,7 +210,7 @@ describe('App 启动加载通知', () => {
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith('曲库初始化失败')
-    })
+    }, APP_STARTUP_WAIT)
     expect(toastMock).not.toHaveBeenCalledWith('加载完成')
   })
 
@@ -218,7 +221,7 @@ describe('App 启动加载通知', () => {
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith('初始化数据失败')
-    })
+    }, APP_STARTUP_WAIT)
     expect(toastMock).not.toHaveBeenCalledWith('加载完成')
   })
 
@@ -240,7 +243,7 @@ describe('App 启动加载通知', () => {
     libraryFetchFns.fetchArtistCovers.mockReturnValue(new Promise(() => {}))
 
     render(<App />)
-    await waitFor(() => expect(trackInitialLibraryLoadMock).toHaveBeenCalled())
+    await waitFor(() => expect(trackInitialLibraryLoadMock).toHaveBeenCalled(), APP_STARTUP_WAIT)
     const calls = trackInitialLibraryLoadMock.mock.calls
     const tracked = calls[calls.length - 1][0] as Promise<unknown>
     let restoredDependencyReady = false
@@ -253,7 +256,7 @@ describe('App 启动加载通知', () => {
       resolveHidden(undefined)
       await Promise.resolve()
     })
-    await waitFor(() => expect(restoredDependencyReady).toBe(true))
+    await waitFor(() => expect(restoredDependencyReady).toBe(true), APP_STARTUP_WAIT)
   })
 
   it('macOS 原生材质安装失败时 App 完整回退 CSS 背景并重新渲染 MainBackground（S2-13）', async () => {
@@ -273,7 +276,7 @@ describe('App 启动加载通知', () => {
       render(<App />)
       await waitFor(() => {
         expect(screen.getByTestId('main-background')).toBeInTheDocument()
-      })
+      }, APP_STARTUP_WAIT)
       expect(screen.queryByTestId('main-background')).not.toBeNull()
       expect(document.documentElement.hasAttribute('data-native-material')).toBe(false)
       const root = document.querySelector('[data-mini-phase]') as HTMLElement
