@@ -178,6 +178,21 @@ describe('通用按钮悬停背景缩放反馈', () => {
     }
   })
 
+  it('Dock 默认倍率使用零优先级 :where，组件自定义倍率可以覆盖默认值', async () => {
+    const css = await readFile('src/styles/base/utilities.css')
+    const whereStart = css.indexOf(':where(.dock-hover-scale, .dock-hover-group-scale)')
+    expect(whereStart).toBeGreaterThanOrEqual(0)
+    const whereBlock = css.slice(whereStart, css.indexOf('}', whereStart) + 1)
+    expect(whereBlock).toContain('--dock-hover-scale: 1.04;')
+    expect(whereBlock).toContain('--dock-press-scale: 0.97;')
+
+    const mainStart = css.indexOf('.dock-hover-scale,\n.dock-hover-group-scale {')
+    expect(mainStart).toBeGreaterThanOrEqual(0)
+    const mainBlock = css.slice(mainStart, css.indexOf('}', mainStart) + 1)
+    expect(mainBlock).not.toContain('--dock-hover-scale:')
+    expect(mainBlock).not.toContain('--dock-press-scale:')
+  })
+
   it('正在播放背景层接管主题表面、毛玻璃与低性能规则', async () => {
     const backgroundTheme = await readFile('src/styles/background-theme.css')
     expect(backgroundTheme).toContain('.now-playing-button-bg {')

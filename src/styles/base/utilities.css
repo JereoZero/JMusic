@@ -6,10 +6,13 @@
    - 进入用较短时长，离开用更长时长缓慢回落，统一用重力缓动；
    - 左侧 EntityRail 竖栏保留自己的互挤算法，不使用本工具类。
    ============================================================ */
-.dock-hover-scale,
-.dock-hover-group-scale {
+:where(.dock-hover-scale, .dock-hover-group-scale) {
   --dock-hover-scale: 1.04;
   --dock-press-scale: 0.97;
+}
+
+.dock-hover-scale,
+.dock-hover-group-scale {
   --dock-enter-duration: 260ms;
   --dock-leave-duration: 560ms;
   scale: 1;
