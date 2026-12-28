@@ -14,8 +14,10 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(css).toContain("data-playing='false'] .lyrics-apple-play-glyph::before")
     // 等边圆角播放三角：左右两片叠压 1.6px 并由左片覆盖接缝，斜边在接缝处对齐
     expect(css).toMatch(/\.lyrics-apple-play-glyph \{[\s\S]*?width: 28px;[\s\S]*?height: 28px;/)
-    expect(css).toContain('translateX(-1.4px) scaleX(1.5333)')
-    expect(css).toContain('translateX(5.6px) scaleX(1.3333)')
+    expect(css).toContain('translateX(-0.975px) scaleX(1.5333)')
+    expect(css).toContain('translateX(6.025px) scaleX(1.3333)')
+    expect(css).toContain('83.4% 45.7%')
+    expect(css).toContain('.lyrics-apple-play-glyph::after {')
     // 不再单独提升两片为合成层：悬停放大时分离光栅化会在三角中缝留下抗锯齿细缝
     expect(css).not.toContain('will-change: transform, clip-path')
     expect(css).toMatch(
@@ -23,17 +25,13 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     )
     expect(css).toContain('@keyframes lyrics-apple-play-bounce-a')
     expect(css).toContain('@keyframes lyrics-apple-play-bounce-b')
-    expect(css).toContain('@keyframes lyrics-apple-cover-play-a')
-    expect(css).toContain('@keyframes lyrics-apple-cover-play-b')
-    expect(css).toContain('@keyframes lyrics-apple-cover-pause-a')
-    expect(css).toContain('@keyframes lyrics-apple-cover-pause-b')
     expect(css).toContain(".lyrics-apple-root[data-play-flash='a'] .lyrics-apple-play-glyph")
-    expect(css).toContain(
-      ".lyrics-apple-root[data-play-flash='a'][data-play-action='play'] .lyrics-apple-cover"
-    )
-    expect(css).toContain(
-      ".lyrics-apple-root[data-play-flash='a'][data-play-action='pause'] .lyrics-apple-cover"
-    )
+    // 专辑封面不再走多段过冲 keyframes，改为单次阻尼弹簧 linear() + 独立 scale 悬停/按压过渡
+    expect(css).not.toContain('@keyframes lyrics-apple-cover-')
+    expect(css).toContain('--apple-cover-spring: linear(')
+    expect(css).toContain('transform 540ms var(--apple-cover-spring)')
+    expect(css).toMatch(/\.lyrics-apple-cover:hover \{[^}]*scale: 1\.012;/)
+    expect(css).toMatch(/\.lyrics-apple-cover:active \{[^}]*scale: 0\.988;/)
     // 暂停态常驻缩小到 0.86，播放态回到 1
     expect(css).toMatch(
       /\.lyrics-apple-root\[data-lyrics-playing='false'\] \.lyrics-apple-cover \{[^}]*transform: scale\(0\.86\);/
@@ -42,8 +40,22 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
       /\.lyrics-apple-root\[data-lyrics-playing='true'\] \.lyrics-apple-cover \{[^}]*transform: scale\(1\);/
     )
     const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
-    expect(reduced).toContain('.lyrics-apple-root[data-play-flash] .lyrics-apple-cover')
     expect(reduced).toContain('.lyrics-apple-cover,')
+  })
+
+  it('模式键 / 心形键与底部四个小按钮点击后有轻量微弹反馈，并在减少动态效果时关闭', async () => {
+    const css = await readProjectFile('src/styles/lyrics/apple-css.css')
+    expect(css).toContain('.lyrics-apple-transport-aux[data-apple-pop]')
+    expect(css).toContain('@keyframes lyrics-apple-aux-pop')
+    expect(css).toContain('.lyrics-apple-utility button[data-apple-pop]')
+    expect(css).toContain('@keyframes lyrics-apple-utility-pop')
+    // 右上角退出键与播放键共用 420ms Bounce，只弹内部图标不缩放外圈
+    expect(css).toContain('.lyrics-apple-root .lyrics-apple-exit[data-apple-pop] svg')
+    expect(css).toContain('animation: lyrics-apple-play-bounce-a 420ms')
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toContain('.lyrics-apple-root .lyrics-apple-exit[data-apple-pop] svg')
+    expect(reduced).toContain('.lyrics-apple-transport-aux[data-apple-pop]')
+    expect(reduced).toContain('.lyrics-apple-utility button[data-apple-pop]')
   })
 
   it('切歌时歌词先完全淡出再淡入，避免半透状态下硬切与滚动跳位', async () => {
@@ -53,6 +65,25 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     )
     expect(css).toMatch(
       /\.lyrics-apple-content \{[\s\S]*?transition: opacity 340ms cubic-bezier\(0\.22, 1, 0\.36, 1\);/
+    )
+  })
+
+  it('切歌背景以整幕场景交叉淡化，封面 / wash / 色团不再原地硬切', async () => {
+    const css = await readProjectFile('src/styles/lyrics/apple-css.css')
+    expect(css).toContain('.lyrics-apple-backdrop-scene {')
+    expect(css).toContain('.lyrics-apple-backdrop-scene.is-entering {')
+    expect(css).toContain('@keyframes lyrics-apple-backdrop-scene-in')
+    expect(css).toMatch(
+      /\.lyrics-apple-backdrop-scene\.is-entering \{[^}]*animation: lyrics-apple-backdrop-scene-in 1000ms/
+    )
+    expect(css).toMatch(
+      /\.lyrics-apple-root \{[\s\S]*?transition: background-color 1000ms var\(--apple-smooth-ease\);/
+    )
+    // 背景封面改为预模糊小图放大，不再对整屏使用 CSS blur（WebView2 分块光栅化会产生拼接缝）
+    expect(css).not.toContain('filter: blur(150px)')
+    // 封面交叉淡化与背景共用 smoothstep，520ms 内完成并早于 CrossfadeImage 的 540ms 清理定时器
+    expect(css).toMatch(
+      /\.lyrics-apple-cover \.crossfade-image-enter \{[^}]*animation: crossfade-image-enter 520ms var\(--apple-smooth-ease\) both;/
     )
   })
 
@@ -73,7 +104,11 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(css).toMatch(
       /\.lyrics-apple-line:active,[\s\S]*?\.lyrics-apple-line:not\(\.is-active\):hover:active \{[\s\S]*?scale: 0\.976;/
     )
-    expect(css).toContain('var(--apple-sweep, -4.5%)')
+    expect(css).toContain('var(--apple-sweep-0, -4.5%)')
+    // 折行时按视觉行分层扫光，后续行默认关闭，避免上下两行同时被揭开
+    expect(css).toContain('var(--apple-mask-row0, 1)')
+    expect(css).toContain('var(--apple-mask-row1, 0)')
+    expect(css).toContain('mask-composite: add;')
   })
 
   it('功能文案同步：样式 6 双版可用，样式 7 仍为 Pro 专属', async () => {

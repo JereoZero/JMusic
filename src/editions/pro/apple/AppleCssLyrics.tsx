@@ -15,8 +15,10 @@ import LyricsCoverArt from '../../../components/player/lyrics/LyricsCoverArt'
 import Tooltip from '../../../components/Tooltip'
 import PlayModeIcon from '../../../components/player/PlayModeIcon'
 import AppleSkipIcon from './AppleSkipIcon'
+import AppleBackdrop from './AppleBackdrop'
 import { useApplePlayBounce } from './applePlayBounce'
 import { useAppleSkipRoll } from './appleSkipRoll'
+import { handleAppleControlClickCapture } from './applePressFeedback'
 import { usePlayerStore } from '../../../stores/playerStore'
 import { cn } from '../../../utils/cn'
 import type { PlayMode } from '../../../types'
@@ -29,13 +31,19 @@ import {
   appleSweepMaskPercent,
   appleTokenTransform,
   clampAppleBrowseTarget,
+  computeAppleGlyphSweepFractions,
   computeAppleLineProgress,
   computeAppleRowDepth,
+  computeAppleRowSweeps,
   computeAppleTokenMotion,
-  getAppleLineBeads,
+  createApplePlaybackClock,
+  getAppleLineGlyphs,
   getAppleSpringParams,
-  type AppleSweepBead,
+  groupAppleVisualRowWidths,
+  type AppleSweepGlyph,
+  type ApplePlaybackClock,
   type AppleSpringParams,
+  type AppleVisualTokenBox,
 } from './appleCssMotion'
 
 interface RowMetric {
@@ -50,16 +58,93 @@ const APPLE_PLAY_MODE_META: Record<PlayMode, { label: string; description?: stri
   hot: { label: '随机热播', description: '增加高播放次数歌曲的权重' },
 }
 
-function renderAppleLineContent(text: string, tokens: AppleSweepBead[] | null) {
-  if (!tokens || tokens.length === 0) return text
-  return tokens.map((bead, index) => (
+const MAX_MASK_ROWS = 4
+
+/** 读取当前句实际折行后的视觉行宽度（以字形盒为基准，与 mask 和逐字时序共用同一组盒子） */
+function measureActiveVisualRowWeights(lineEl: HTMLElement): number[] {
+  const base = lineEl.querySelector<HTMLElement>('.lyrics-apple-line-text-base')
+  if (!base) return [1]
+  const glyphs = Array.from(base.querySelectorAll<HTMLElement>('.lyrics-apple-glyph'))
+  if (glyphs.length === 0) return [1]
+  const boxes: AppleVisualTokenBox[] = glyphs.map((glyph) => ({
+    top: glyph.offsetTop,
+    left: glyph.offsetLeft,
+    width: glyph.offsetWidth,
+  }))
+  const computedLineHeight = Number.parseFloat(window.getComputedStyle(base).lineHeight)
+  const lineHeight = Number.isFinite(computedLineHeight) && computedLineHeight > 0 ? computedLineHeight : 32
+  const rowWidths = groupAppleVisualRowWidths(boxes, Math.max(4, lineHeight * 0.45))
+  return rowWidths.length > 0 && rowWidths.length <= MAX_MASK_ROWS ? rowWidths : [1]
+}
+
+/**
+ * 用真实布局后的字形盒子重算逐字过光起止时间：与 mask 前沿完全同一坐标系
+ * （行前缀 + 字在视觉行内的位置 / 全部视觉行宽之和），避免用文本估算宽度或原始
+ * 词时长导致的「光已经过去、字还没被拉起 / 光没到字先动」。无布局（jsdom）时回退节拍。
+ */
+function buildMeasuredAppleGlyphs(
+  lineEl: HTMLElement,
+  glyphs: AppleSweepGlyph[]
+): AppleSweepGlyph[] {
+  if (glyphs.length === 0) return glyphs
+  const base = lineEl.querySelector<HTMLElement>('.lyrics-apple-line-text-base')
+  if (!base) return glyphs
+  const els = Array.from(base.querySelectorAll<HTMLElement>('.lyrics-apple-glyph'))
+  if (els.length !== glyphs.length) return glyphs
+  const boxes: AppleVisualTokenBox[] = els.map((el) => ({
+    top: el.offsetTop,
+    left: el.offsetLeft,
+    width: el.offsetWidth,
+  }))
+  const computedLineHeight = Number.parseFloat(window.getComputedStyle(base).lineHeight)
+  const lineHeight =
+    Number.isFinite(computedLineHeight) && computedLineHeight > 0 ? computedLineHeight : 32
+  const fractions = computeAppleGlyphSweepFractions(boxes, Math.max(4, lineHeight * 0.45))
+  if (!fractions) return glyphs
+  const lineStartMs = glyphs[0].startMs
+  const durationMs = Math.max(1, glyphs[glyphs.length - 1].endMs - lineStartMs)
+  return glyphs.map((glyph, index) => ({
+    ...glyph,
+    startMs: lineStartMs + durationMs * fractions[index].startFraction,
+    endMs: lineStartMs + durationMs * fractions[index].endFraction,
+  }))
+}
+
+function renderAppleLineContent(text: string, glyphs: AppleSweepGlyph[] | null) {
+  if (!glyphs || glyphs.length === 0) return text
+  // 外层按词块包成不折行的 .lyrics-apple-token（保留原来的词宽测量与英文不拆词换行），
+  // 内层每个字形各自是一块 .lyrics-apple-glyph，由 rAF 分别写入拉扯 transform。
+  const groups: Array<{ beadIndex: number; glyphs: AppleSweepGlyph[] }> = []
+  for (const glyph of glyphs) {
+    const last = groups[groups.length - 1]
+    if (last && last.beadIndex === glyph.beadIndex) {
+      last.glyphs.push(glyph)
+    } else {
+      groups.push({ beadIndex: glyph.beadIndex, glyphs: [glyph] })
+    }
+  }
+  let glyphIndex = 0
+  return groups.map((group) => (
     <span
-      key={`${bead.startMs}-${index}`}
-      className={cn('lyrics-apple-token', bead.emphasis && 'is-emphasis')}
-      data-apple-token={index}
-      data-apple-token-emphasis={bead.emphasis ? '1' : undefined}
+      key={`${group.beadIndex}-${group.glyphs[0].startMs}`}
+      className="lyrics-apple-token"
+      data-apple-token={group.beadIndex}
+      data-apple-token-emphasis={group.glyphs.some((glyph) => glyph.emphasis) ? '1' : undefined}
     >
-      {bead.text}
+      {group.glyphs.map((glyph) => {
+        const index = glyphIndex
+        glyphIndex += 1
+        return (
+          <span
+            key={`${index}-${glyph.startMs}`}
+            className={cn('lyrics-apple-glyph', glyph.emphasis && 'is-emphasis')}
+            data-apple-glyph={index}
+            data-apple-token-emphasis={glyph.emphasis ? '1' : undefined}
+          >
+            {glyph.text}
+          </span>
+        )
+      })}
     </span>
   ))
 }
@@ -141,14 +226,12 @@ export default function AppleCssLyrics({
   const activeLine =
     activeIndex >= 0 && activeIndex < lyricLines.length ? lyricLines[activeIndex] : undefined
   const activeNextLine = activeIndex >= 0 ? lyricLines[activeIndex + 1] : undefined
-  const activeBeads = useMemo(
-    () => (activeLine ? getAppleLineBeads(activeLine, activeNextLine) : []),
-    [activeLine, activeNextLine]
-  )
-  const activeTokens = useMemo(() => {
-    if (!activeLine || activeBeads.length === 0) return null
-    return activeBeads.map((bead) => bead.text).join('') === activeLine.text ? activeBeads : null
-  }, [activeLine, activeBeads])
+  const activeGlyphs = useMemo(() => {
+    if (!activeLine) return null
+    const glyphs = getAppleLineGlyphs(activeLine, activeNextLine)
+    if (glyphs.length === 0) return null
+    return glyphs.map((glyph) => glyph.text).join('') === activeLine.text ? glyphs : null
+  }, [activeLine, activeNextLine])
 
   const stageHeight = viewportSize.height > 0 ? viewportSize.height : 620
   const focusY = stageHeight * APPLE_CSS_FOCUS_RATIO
@@ -187,9 +270,12 @@ export default function AppleCssLyrics({
   stageHeightRef.current = stageHeight
   focusYRef.current = focusY
 
-  // 扫光时间外推状态：后端 currentTime 4Hz 更新，帧内用 performance.now 补间
-  const lastRawTimeRef = useRef<number | null>(null)
-  const timeAnchorRef = useRef({ time: 0, perf: 0 })
+  // 播放时间平滑时钟：后端 currentTime 约 5Hz 更新，帧内按真实帧间隔推进，
+  // 并把每次进度事件的微小误差平滑吸收，避免每 200ms 硬重置锚点造成微抖
+  const playbackClockRef = useRef<ApplePlaybackClock | null>(null)
+  if (playbackClockRef.current === null) {
+    playbackClockRef.current = createApplePlaybackClock()
+  }
   const lastSweepIndexRef = useRef(-1)
   const lastSweepPercentRef = useRef(-999)
   const tokenElsRef = useRef<{
@@ -199,6 +285,11 @@ export default function AppleCssLyrics({
   }>({ index: -1, base: [], sweep: [] })
   const tokenMotionProfileRef = useRef(tokenMotionProfile)
   tokenMotionProfileRef.current = tokenMotionProfile
+  const activeRowWeightsRef = useRef<{ index: number; weights: number[] }>({ index: -1, weights: [1] })
+  const activeGlyphMotionRef = useRef<{ index: number; glyphs: AppleSweepGlyph[] }>({
+    index: -1,
+    glyphs: [],
+  })
 
   const prevLayoutRef = useRef<{
     lines: typeof lyricLines
@@ -228,26 +319,48 @@ export default function AppleCssLyrics({
     }
   }, [])
 
-  const applySweep = useCallback((index: number, percent: number) => {
+  const applySweep = useCallback((index: number, progress: number) => {
     const row = rowRefs.current[index]
-    if (row) row.style.setProperty('--apple-sweep', `${percent.toFixed(2)}%`)
+    if (row) {
+      const layout = activeRowWeightsRef.current
+      const weights =
+        layout.index === index && layout.weights.length > 0 && layout.weights.length <= MAX_MASK_ROWS
+          ? layout.weights
+          : [1]
+      const rowSweeps = computeAppleRowSweeps(weights, progress)
+      const main = row.querySelector<HTMLElement>('.lyrics-apple-line-main')
+      const mainHeight = main?.clientHeight ?? 0
+      const rowHeight = weights.length > 0 ? mainHeight / weights.length : mainHeight
+      for (let i = 0; i < MAX_MASK_ROWS; i += 1) {
+        const active = i < weights.length
+        row.style.setProperty(`--apple-mask-row${i}`, active ? '1' : '0')
+        row.style.setProperty(
+          `--apple-mask-h${i}`,
+          active ? `${rowHeight.toFixed(2)}px` : '0px'
+        )
+        row.style.setProperty(
+          `--apple-mask-y${i}`,
+          active ? `${(rowHeight * i).toFixed(2)}px` : '0px'
+        )
+        if (active) {
+          row.style.setProperty(
+            `--apple-sweep-${i}`,
+            `${appleSweepMaskPercent(rowSweeps[i] ?? 0).toFixed(2)}%`
+          )
+        }
+      }
+    }
     lastSweepIndexRef.current = index
-    lastSweepPercentRef.current = percent
+    lastSweepPercentRef.current = progress * 100
   }, [])
 
-  /** 读取播放器时间；播放中在 250ms 样本之间外推，暂停 / seek 时直接回落到真实时间 */
+  /** 读取播放器时间；播放中按真实帧间隔平滑推进并吸收后端进度误差，暂停 / 明显 seek 直接对齐 */
   const samplePlaybackTime = useCallback((now: number): number => {
     const state = usePlayerStore.getState()
     const raw = Number.isFinite(state.currentTime) ? state.currentTime : 0
-    if (lastRawTimeRef.current === null || Math.abs(raw - lastRawTimeRef.current) > 1e-4) {
-      lastRawTimeRef.current = raw
-      timeAnchorRef.current = { time: raw, perf: now }
-    }
-    if (!state.isPlaying) {
-      return raw
-    }
-    const elapsed = Math.max(0, (now - timeAnchorRef.current.perf) / 1000)
-    return Math.min(timeAnchorRef.current.time + elapsed, raw + 0.35)
+    const clock = playbackClockRef.current
+    if (!clock) return raw
+    return clock.sample(now, raw, state.isPlaying)
   }, [])
 
   const syncActiveTokenMotion = useCallback((time: number, idx: number, force = false) => {
@@ -270,19 +383,24 @@ export default function AppleCssLyrics({
       return
     }
 
-    const beads = getAppleLineBeads(line, lines[idx + 1])
+    const scheduledGlyphs = getAppleLineGlyphs(line, lines[idx + 1])
+    const measured = activeGlyphMotionRef.current
+    const glyphs =
+      measured.index === idx && measured.glyphs.length === scheduledGlyphs.length
+        ? measured.glyphs
+        : scheduledGlyphs
     const effectiveMs = time * 1000 - offsetMsRef.current
-    const states = computeAppleTokenMotion(beads, effectiveMs, tokenMotionProfileRef.current)
+    const states = computeAppleTokenMotion(glyphs, effectiveMs, tokenMotionProfileRef.current)
     const count = Math.min(states.length, tokenEls.base.length, tokenEls.sweep.length)
     for (let i = 0; i < count; i += 1) {
       const state = states[i]
-      const motionKey = `${state.liftEm.toFixed(4)}|${state.scale.toFixed(4)}|${state.glow.toFixed(3)}`
+      const motionKey = `${state.liftEm.toFixed(4)}|${state.scale.toFixed(4)}|${(state.scaleY ?? state.scale).toFixed(4)}|${state.glow.toFixed(3)}`
       const base = tokenEls.base[i]
       const sweep = tokenEls.sweep[i]
       const baseChanged = base && (force || base.dataset.appleTokenMotion !== motionKey)
       const sweepChanged = sweep && (force || sweep.dataset.appleTokenMotion !== motionKey)
       if (!baseChanged && !sweepChanged) continue
-      const transform = appleTokenTransform(state, beads[i]?.text ?? '')
+      const transform = appleTokenTransform(state, glyphs[i]?.text ?? '')
       if (baseChanged) {
         base.style.transform = transform
         base.dataset.appleTokenMotion = motionKey
@@ -313,13 +431,12 @@ export default function AppleCssLyrics({
         time,
         offsetMsRef.current
       )
-      const percent = appleSweepMaskPercent(progress)
       if (
         force ||
         lastSweepIndexRef.current !== idx ||
-        Math.abs(percent - lastSweepPercentRef.current) > 0.12
+        Math.abs(progress * 100 - lastSweepPercentRef.current) > 0.06
       ) {
-        applySweep(idx, percent)
+        applySweep(idx, progress)
       }
       syncActiveTokenMotion(time, idx, force)
     },
@@ -521,16 +638,30 @@ export default function AppleCssLyrics({
           index: activeIndex,
           base: Array.from(
             activeRow.querySelectorAll<HTMLElement>(
-              '.lyrics-apple-line-text-base .lyrics-apple-token'
+              '.lyrics-apple-line-text-base .lyrics-apple-glyph'
             )
           ),
           sweep: Array.from(
             activeRow.querySelectorAll<HTMLElement>(
-              '.lyrics-apple-line-text-sweep .lyrics-apple-token'
+              '.lyrics-apple-line-text-sweep .lyrics-apple-glyph'
             )
           ),
         }
       : { index: -1, base: [], sweep: [] }
+    activeRowWeightsRef.current = activeRow
+      ? { index: activeIndex, weights: measureActiveVisualRowWeights(activeRow) }
+      : { index: -1, weights: [1] }
+    const activeLineForMeasure =
+      activeIndex >= 0 && activeIndex < lyricLines.length ? lyricLines[activeIndex] : undefined
+    activeGlyphMotionRef.current = activeRow && activeLineForMeasure
+      ? {
+          index: activeIndex,
+          glyphs: buildMeasuredAppleGlyphs(
+            activeRow,
+            getAppleLineGlyphs(activeLineForMeasure, lyricLines[activeIndex + 1])
+          ),
+        }
+      : { index: -1, glyphs: [] }
 
     syncActiveSweep(performance.now(), true)
   }, [
@@ -667,6 +798,7 @@ export default function AppleCssLyrics({
       data-drag-region
       data-context-hint
       onContextMenu={handleContextMenu}
+      onClickCapture={handleAppleControlClickCapture}
       className={cn(
         'lyrics-apple-root fixed inset-0 z-[90] overflow-hidden select-none',
         leaving ? 'lyrics-apple-leave' : suppressEnter ? undefined : 'lyrics-apple-enter',
@@ -680,32 +812,8 @@ export default function AppleCssLyrics({
         } as CSSProperties
       }
     >
-      {/* 流体背景：封面模糊底图 + 专辑色流动色团 + 上下/左右暗角 */}
-      <div aria-hidden="true" className="lyrics-apple-backdrop">
-        {coverSrc ? (
-          <LyricsCoverArt
-            coverSrc={coverSrc}
-            title=""
-            imageClassName="lyrics-apple-backdrop-cover"
-            placeholderIconClassName="lyrics-apple-backdrop-icon"
-          />
-        ) : null}
-        <div
-          className="lyrics-apple-backdrop-wash"
-          style={{
-            backgroundImage: `radial-gradient(72% 82% at 16% 28%, ${coverWash.primary} 0%, transparent 64%), radial-gradient(64% 72% at 84% 74%, ${coverWash.secondary} 0%, transparent 68%), linear-gradient(118deg, ${coverWash.deep} 0%, transparent 46%, ${colord(palette.panel).alpha(0.42).toRgbString()} 100%)`,
-          }}
-        />
-        <div
-          className="lyrics-apple-backdrop-blob lyrics-apple-backdrop-blob-a"
-          style={{ backgroundColor: coverWash.primary }}
-        />
-        <div
-          className="lyrics-apple-backdrop-blob lyrics-apple-backdrop-blob-b"
-          style={{ backgroundColor: coverWash.secondary }}
-        />
-        <div className="lyrics-apple-backdrop-vignette" />
-      </div>
+      {/* 流体背景：封面模糊底图 + 专辑色流动色团 + 上下/左右暗角，切歌整幕交叉淡化 */}
+      <AppleBackdrop coverSrc={coverSrc} coverWash={coverWash} panelColor={palette.panel} />
 
       <div className="lyrics-apple-stage relative z-10 flex h-full w-full">
         <aside className="lyrics-apple-left">
@@ -715,7 +823,7 @@ export default function AppleCssLyrics({
               data-no-drag
               onClick={handlePlayPause}
               aria-label={isPlaying ? '暂停播放' : '继续播放'}
-              className="lyrics-apple-cover dock-hover-scale [--dock-hover-scale:1.018] [--dock-press-scale:0.975]"
+              className="lyrics-apple-cover"
             >
               <LyricsCoverArt
                 coverSrc={coverSrc}
@@ -857,7 +965,7 @@ export default function AppleCssLyrics({
                 >
                   <Heart
                     className="lyrics-apple-like-icon"
-                    size={isLiked ? 20 : 19}
+                    size={isLiked ? 22 : 21}
                     strokeWidth={isLiked ? 2.4 : 2.05}
                     fill={isLiked ? 'currentColor' : 'none'}
                   />
@@ -950,14 +1058,14 @@ export default function AppleCssLyrics({
                     >
                       <div className="lyrics-apple-line-main">
                         <span className="lyrics-apple-line-text lyrics-apple-line-text-base">
-                          {renderAppleLineContent(line.text, isActive ? activeTokens : null)}
+                          {renderAppleLineContent(line.text, isActive ? activeGlyphs : null)}
                         </span>
                         {isActive ? (
                           <span
                             aria-hidden="true"
                             className="lyrics-apple-line-text lyrics-apple-line-text-sweep"
                           >
-                            {renderAppleLineContent(line.text, activeTokens)}
+                            {renderAppleLineContent(line.text, activeGlyphs)}
                           </span>
                         ) : null}
                       </div>

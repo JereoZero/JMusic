@@ -106,73 +106,143 @@ export interface AppleSweepBead {
   emphasis: boolean
 }
 
+/** 扫光节拍再向下拆到单个字形：一个字一个拉起相位，词内多字依次被光拉扯出来 */
+export interface AppleSweepGlyph {
+  text: string
+  startMs: number
+  endMs: number
+  emphasis: boolean
+  /** 所属词块（bead）下标；用于外层按词保持不折行 */
+  beadIndex: number
+}
+
 export interface AppleTokenMotionProfile {
   normalLiftEm: number
   emphasisLiftEm: number
-  normalPopLiftEm: number
-  emphasisPopLiftEm: number
-  normalScaleAmp: number
-  emphasisScaleAmp: number
-  normalHoldScale: number
-  emphasisHoldScale: number
-  normalPopMs: number
-  emphasisPopMs: number
+  /** 横向缩放（负值为略收窄，拉长时略变瘦）与纵向伸长，保持形态不在结束后回落 */
+  normalScale: number
+  normalScaleY: number
+  emphasisScale: number
+  emphasisScaleY: number
   /**
-   * 累计上浮的低通平滑时间常数（ms）：以扫光前沿穿过该字词时的平滑上升为输入，
-   * 再做一阶低通，得到「被唱到后慢慢往上托起」的轨迹，而不是瞬间跳到目标高度。
+   * 大波长行波的波形参数（相位单位为 em，沿扫光前沿从字左缘向后计）：
+   * - waveFrontProgress：光走到字中心时该字已完成的上升比例；
+   * - waveSlopePerEm：光越过字中心后的线性波坡斜率（每 em 上升比例）；
+   * - waveEndEm：从字左缘起算，到完全拉满所需的 em 宽度（整条波坡横跨约 4 个字宽）。
+   * 相邻字共用同一条空间波形：同一时刻紧跟光后的 3–4 个字处在波坡的不同高度上，
+   * 每个字要跨越约 3.5–4 个字宽的时间才拉满，因此形成连续向前推进的宽波坡，
+   * 而不是每个字在光到达时各自快速跳到位。
    */
-  liftTauMs: number
+  waveFrontProgress: number
+  waveSlopePerEm: number
+  waveEndEm: number
+  /** 柔光峰值相位（从字左缘起算的 em），与扫光前沿/波坡最快处同一相位 */
+  glowPeakEm: number
   normalGlowAlpha: number
   emphasisGlowAlpha: number
-  attackRatio: number
 }
 
 export interface AppleTokenMotionState {
   liftEm: number
+  /** 横向名义缩放（长英文词会再被横向限幅）；缺省时与 scaleY 相同 */
   scale: number
+  /** 纵向缩放，默认等于 scale */
+  scaleY?: number
   glow: number
 }
 
-/** 6-1 克制档：上浮为主，普通字只有极轻脉冲，重点字短促放大回弹并带很淡的柔光 */
+/**
+ * 6-1 克制档：基于公开实测做行波化合成，而不是只让单字各自完成一次阶跃——
+ * - iLyrics（iPhone iOS 27 录屏逐帧拟合）：普通唱词按临界阻尼 1-(1+x)e^-x 渐近上浮，
+ *   A=2.01pt（约 0.058em）、tau=0.25s，无过冲、唱完后保持；长音节逐字错峰、放大峰值约 8.1%；
+ * - synced-lyrics（实机测帧）：上浮跟随扫光前沿并用 tau=0.415s 的连续平滑，不是逐字阶跃；
+ * - MelismaKit：长音节逐字错峰抬升 + 字符级放大/辉光，强调脉冲以光/唱词时钟为准。
+ * 这些公开实现都证明「光—字应共享连续时间轴、上浮有明显指数拖尾」，但未给出 Apple 原生逐字纵向拉伸的
+ * 精确参数；这里把约 4.2em 宽的大波长行波作为交互目标合成：
+ * - 波形以光前沿为唯一自变量：光触到字左缘从 0 平滑启动，到字中心完成 20%，光离开右缘约 32%，
+ *   再前进一个字宽约 56%、两个个字宽约 80%，直到光越过约 3.4 个字宽后平滑收满——字顶轮廓横跨约 4 个字宽；
+ * - 同一时刻紧跟光后的 3–4 个邻字依次处在 20% / 44% / 68% / 92% 的不同高度上，
+ *   高度差均匀落在相邻字之间，形成被光推着向前走的连续波坡，而不是单字起跳后立刻停住；
+ * - 位移与纵向抽拉共用同一条波形（字脚锚定），横向同步略微收窄；全程单调渐近，不过冲也不上下弹跳；
+ * - 柔光包络与扫光前沿同一相位、峰值落在光离开字右缘前后，并沿波坡拖尾衰减。
+ */
 export const APPLE_TOKEN_MOTION_PROFILE: AppleTokenMotionProfile = {
-  normalLiftEm: 0.058,
-  emphasisLiftEm: 0.07,
-  normalPopLiftEm: 0.006,
-  emphasisPopLiftEm: 0.014,
-  normalScaleAmp: 0.018,
-  emphasisScaleAmp: 0.072,
-  normalHoldScale: 0,
-  emphasisHoldScale: 0.006,
-  normalPopMs: 280,
-  emphasisPopMs: 560,
-  liftTauMs: 240,
-  normalGlowAlpha: 0,
-  emphasisGlowAlpha: 0.2,
-  attackRatio: 0.38,
+  normalLiftEm: 0.068,
+  emphasisLiftEm: 0.08,
+  normalScale: -0.015,
+  normalScaleY: 0.155,
+  emphasisScale: -0.02,
+  emphasisScaleY: 0.18,
+  waveFrontProgress: 0.2,
+  waveSlopePerEm: 0.24,
+  waveEndEm: 4.25,
+  glowPeakEm: 1.0,
+  normalGlowAlpha: 0.13,
+  emphasisGlowAlpha: 0.28,
 }
 
-/** 6-2 逐字感更强档：每个字都有可见的放大与上浮保持，重点字强调更明显并带柔光 */
+/** 6-2 逐字感更强档：拖尾更长、纵向抽拉与收窄更大、行波柔光更明显 */
 export const APPLE_TOKEN_MOTION_PROFILE_STRONG: AppleTokenMotionProfile = {
-  normalLiftEm: 0.072,
-  emphasisLiftEm: 0.088,
-  normalPopLiftEm: 0.012,
-  emphasisPopLiftEm: 0.022,
-  normalScaleAmp: 0.05,
-  emphasisScaleAmp: 0.1,
-  normalHoldScale: 0.014,
-  emphasisHoldScale: 0.02,
-  normalPopMs: 420,
-  emphasisPopMs: 680,
-  liftTauMs: 310,
-  normalGlowAlpha: 0.06,
-  emphasisGlowAlpha: 0.3,
-  attackRatio: 0.34,
+  normalLiftEm: 0.076,
+  emphasisLiftEm: 0.09,
+  normalScale: -0.018,
+  normalScaleY: 0.178,
+  emphasisScale: -0.024,
+  emphasisScaleY: 0.205,
+  waveFrontProgress: 0.22,
+  waveSlopePerEm: 0.26,
+  waveEndEm: 4.35,
+  glowPeakEm: 1.0,
+  normalGlowAlpha: 0.18,
+  emphasisGlowAlpha: 0.38,
 }
 
 export interface AppleSweepSchedule {
   nextLine: LyricLine | undefined
   durationMs: number
   beads: AppleSweepBead[]
+  glyphs: AppleSweepGlyph[]
+}
+
+/**
+ * 把整行拆成单字形并分配扫光过字时间：
+ * 起止时间只由行内累计字形宽度比例 × durationMs 决定，与扫光前沿的线性位置严格同一坐标系，
+ * 不再按增强 LRC 的原始词时长切分（原始词时长与字宽不成比例时，光会走到字前面/后面）。
+ */
+function expandAppleBeadsToGlyphs(
+  beads: AppleSweepBead[],
+  lineStartMs: number,
+  durationMs: number
+): AppleSweepGlyph[] {
+  const glyphs: AppleSweepGlyph[] = []
+  const weights: number[] = []
+  for (const bead of beads) {
+    for (const ch of Array.from(bead.text)) {
+      glyphs.push({
+        text: ch,
+        startMs: lineStartMs,
+        endMs: lineStartMs + durationMs,
+        emphasis: bead.emphasis,
+        beadIndex: glyphs.length,
+      })
+      weights.push(Math.max(0.25, appleTextUnitWeight(ch)))
+    }
+  }
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0)
+  if (glyphs.length === 0 || totalWeight <= 0) return []
+  const beadIndexOf: number[] = []
+  beads.forEach((bead, beadIndex) => {
+    for (let i = 0; i < Array.from(bead.text).length; i += 1) beadIndexOf.push(beadIndex)
+  })
+  const span = Math.max(1, durationMs)
+  let acc = 0
+  for (let i = 0; i < glyphs.length; i += 1) {
+    glyphs[i].beadIndex = beadIndexOf[i] ?? 0
+    glyphs[i].startMs = lineStartMs + (span * acc) / totalWeight
+    acc += weights[i]
+    glyphs[i].endMs = lineStartMs + (span * acc) / totalWeight
+  }
+  return glyphs
 }
 
 interface AppleSweepToken {
@@ -293,27 +363,24 @@ function buildAppleSweepSchedule(
     beads[beads.length - 1].endProgress = 1
     markAppleEmphasisBeads(beads, Boolean(words && words.length > 0))
   }
-  return { nextLine, durationMs, beads }
+  return { nextLine, durationMs, beads, glyphs: expandAppleBeadsToGlyphs(beads, line.time, durationMs) }
 }
 
 /**
- * 估算 1–2 个重点字（标点不参与强调）：
- * - 句末实字固定作为一个重点字；
+ * 估算句内重点字（标点不参与强调）：
+ * - 不再强制把句末最后一个实字标成重点字，避免收尾突然放大/上浮像「跳一下」；
  * - 有真实词时间戳（增强 LRC）时按真实词时长找最长词；
- * - 普通行级 LRC 没有真实词级长短，改用逗号/顿号等分句标点前的实字作为第二重音，
+ * - 普通行级 LRC 没有真实词级长短，改用逗号/顿号等分句标点前的实字作为重音，
  *   没有分句时再退回「明显更长」的估算。
  */
 function markAppleEmphasisBeads(beads: AppleSweepBead[], hasRealWordTiming = false): void {
   const meaningful = beads
     .map((bead, index) => ({ bead, index }))
     .filter(({ bead }) => APPLE_LYRIC_TEXT_RE.test(bead.text))
-  if (meaningful.length === 0) return
-  const last = meaningful[meaningful.length - 1]
-  last.bead.emphasis = true
   if (meaningful.length < 4) return
 
   if (!hasRealWordTiming) {
-    // 分句标点前的实字作为额外重音；要求标点后至少还有两个实字，避免句末短顿挫过密
+    // 分句标点前的实字作为重音；要求标点后至少还有两个实字，避免句末短顿挫过密
     let clauseEmphasisIndex: number | null = null
     for (let i = 1; i < meaningful.length - 1; i += 1) {
       const previous = meaningful[i - 1]
@@ -331,6 +398,7 @@ function markAppleEmphasisBeads(beads: AppleSweepBead[], hasRealWordTiming = fal
     }
   }
 
+  const last = meaningful[meaningful.length - 1]
   const durations = meaningful
     .map(({ bead }) => Math.max(1, bead.endMs - bead.startMs))
     .sort((a, b) => a - b)
@@ -371,90 +439,149 @@ export function getAppleLineBeads(
   return getAppleSweepSchedule(line, nextLine).beads
 }
 
+/** 当前句拆到单字形的动效节拍；与扫光共用同一套词时间戳与缓存 */
+export function getAppleLineGlyphs(
+  line: LyricLine | undefined,
+  nextLine: LyricLine | undefined
+): AppleSweepGlyph[] {
+  if (!line) return []
+  return getAppleSweepSchedule(line, nextLine).glyphs
+}
+
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value))
 }
 
-function easeOutQuad(value: number): number {
-  const x = clamp01(value)
-  return 1 - (1 - x) ** 2
-}
-
-function smoothstep(value: number): number {
-  const x = clamp01(value)
-  return x * x * (3 - 2 * x)
-}
-
-function tokenPopEnvelope(elapsedMs: number, durationMs: number, attackRatio: number): number {
-  if (elapsedMs <= 0 || durationMs <= 0) return 0
-  const x = elapsedMs / durationMs
-  if (x >= 1) return 0
-  const ratio = Math.max(0.05, Math.min(0.95, attackRatio))
-  // 起势用二次缓出（初速约为三次缓出的 2/3），峰值仍落在同一时刻，但第一帧不会突然弹起
-  if (x <= ratio) return easeOutQuad(x / ratio)
-  return 1 - smoothstep((x - ratio) / (1 - ratio))
-}
-
 /**
- * 扫光前沿以匀速穿过某个字词时（0→1 的斜坡），经过一阶低通平滑后的累计上浮进度。
- * 对应 synced-lyrics 实测的「已唱词上浮跟随扫光前沿进度并做 τ≈0.4s 指数平滑」：
- * 字词刚被扫到时只有很轻的起步，随后顺势托起，避免瞬间跳到位。
+ * 临界阻尼阶跃响应：1-(1+x)e^-x（x≤0 时为 0）。
+ *
+ * 这是 iLyrics 从 iPhone iOS 27 实测 Apple Music 普通唱词上浮拟合出的曲线
+ * （lift = A·CD(x)，A=2.01pt、tau=0.25s、唱完后保持，无过冲）。保留该函数作为
+ * 公开实测基线参考；样式 6 的新版逐字波场改用「软启动 + 一阶指数拖尾」，
+ * 同样单调渐近、无过冲，但拖尾覆盖后续 3–4 个字宽，形成连续行波而不是单字阶跃。
  */
-export function smoothedTokenLiftProgress(
-  elapsedMs: number,
-  durationMs: number,
-  tauMs: number
+export function appleCriticallyDamped(x: number): number {
+  if (!Number.isFinite(x) || x <= 0) return 0
+  return 1 - (1 + x) * Math.exp(-x)
+}
+
+const APPLE_WAVE_CENTER_EM = 0.5
+
+/**
+ * 大波长逐字行波的归一化波形（相位单位为 em，从光前沿到达字左缘起算）：
+ * - [0, 0.5em]：光从字左缘走到字中心，波形以零初速的三次曲线平滑加速到 `frontProgress`；
+ *   起步速度与后续波坡斜率连续衔接，不在光触字瞬间产生速度突跳；
+ * - [0.5em, linearEnd]：光越过字中心后按 `slopePerEm` 匀速爬坡，一个字宽后才走到约四成多，
+ *   两三个字宽后仍在上升；
+ * - [linearEnd, endEm]：斜率平滑降到 0 并收满到 1，之后保持。
+ * 全程单调递增、不过冲、不回落；同一条空间波形套在相邻字形上，使紧跟光后的约 4 个字宽
+ * 依次处在不同高度，相邻字之间是连续过渡而不是各自跳起。
+ */
+export function appleWaveProgress(
+  phaseEm: number,
+  shape: Pick<AppleTokenMotionProfile, 'waveFrontProgress' | 'waveSlopePerEm' | 'waveEndEm'>
 ): number {
-  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return 0
-  const duration = Math.max(1, durationMs)
-  const tau = Math.max(1, tauMs)
-  if (elapsedMs < duration) {
-    const value = elapsedMs / duration - (tau / duration) * (1 - Math.exp(-elapsedMs / tau))
-    return clamp01(value)
+  if (!Number.isFinite(phaseEm) || phaseEm <= 0) return 0
+  const front = clamp01(shape.waveFrontProgress)
+  const slope = Math.max(0, shape.waveSlopePerEm)
+  const endEm = Math.max(APPLE_WAVE_CENTER_EM + 0.05, shape.waveEndEm)
+
+  if (phaseEm <= APPLE_WAVE_CENTER_EM) {
+    const t = phaseEm / APPLE_WAVE_CENTER_EM
+    const a = 3 * front - slope * APPLE_WAVE_CENTER_EM
+    const b = slope * APPLE_WAVE_CENTER_EM - 2 * front
+    return clamp01(a * t * t + b * t * t * t)
   }
-  const atEnd = 1 - (tau / duration) * (1 - Math.exp(-duration / tau))
-  const value = 1 - (1 - atEnd) * Math.exp(-(elapsedMs - duration) / tau)
-  return clamp01(value)
+
+  if (slope <= 1e-6) return front
+
+  // 在 endEm 处以零斜率收满：由二次缓出长度反推线性段终点
+  const linearEndValue = Math.max(
+    front,
+    Math.min(1, 2 - front - slope * (endEm - APPLE_WAVE_CENTER_EM))
+  )
+  const linearEndEm = APPLE_WAVE_CENTER_EM + Math.max(0, (linearEndValue - front) / slope)
+  if (phaseEm <= linearEndEm) {
+    return clamp01(front + slope * (phaseEm - APPLE_WAVE_CENTER_EM))
+  }
+  if (phaseEm >= endEm) return 1
+  const tailLength = Math.max(1e-4, endEm - linearEndEm)
+  const v = clamp01((phaseEm - linearEndEm) / tailLength)
+  const remaining = Math.max(0, 1 - linearEndValue)
+  return clamp01(1 - remaining * (1 - v) * (1 - v))
 }
 
 /**
- * 根据当前播放时间与扫光节拍，计算每个字/词的位移、缩放和柔光强度。
- * 被扫到的字会按时间闭式推进，不需要额外定时器或逐字独立动画状态：
- * - 位移 = 扫光前沿平滑后的累计上浮 + 扫过瞬间的轻微弹起；
- * - 缩放/柔光 = 起势较快的单峰脉冲，重点字峰值更大、时间更长；
- * - 标点/符号只跟随轻微上浮，不参与放大与柔光，避免逗号句号鼓起来。
+ * 随扫光前沿移动的柔光包络：峰值在光离开字右缘前后（`glowPeakEm`），
+ * 两侧 C1 平滑、随后沿行波拖尾指数衰减，与抽拉波坡共用同一个 `phaseEm` 相位。
+ */
+export function appleWaveGlowEnvelope(phaseEm: number, peakEm: number): number {
+  if (!Number.isFinite(phaseEm) || phaseEm <= 0) return 0
+  const peak = Math.max(0.05, peakEm)
+  const z = phaseEm / peak
+  return Math.min(1, z * z * Math.exp(2 * (1 - z)))
+}
+
+/** 估计当前行每个全角字宽（1em）对应的扫光时长：把字形权重与各自过光窗口合并求平均 */
+function estimateAppleMsPerEm(glyphs: AppleSweepGlyph[]): number {
+  let totalMs = 0
+  let totalWeight = 0
+  for (const glyph of glyphs) {
+    const span = glyph.endMs - glyph.startMs
+    if (!Number.isFinite(span) || span <= 0) continue
+    totalMs += span
+    totalWeight += Math.max(0.25, appleTextUnitWeight(glyph.text))
+  }
+  if (totalWeight <= 0) return 200
+  const average = totalMs / totalWeight
+  return Number.isFinite(average) && average > 0 ? average : 200
+}
+
+/**
+ * 根据当前播放时间与逐字过光节拍，计算每个字形的位移、横纵缩放和柔光强度。
+ * 被光扫到的字形按时间闭式推进，不需要额外定时器或逐字独立动画状态：
+ * - 时间原点就是扫光前沿到达该字左缘的时刻（DOM 实测宽度比例，与 mask 同一坐标系）；
+ * - 位移与纵向抽拉共用同一条约 4.2em 宽的大波长波形：光到字中心完成 20%，光离开右缘约 44%，
+ *   之后每个字宽继续保持同样的上升斜率，直到光越过约 3.4 个字宽后平滑收满；相邻字因此始终处在
+ *   同一条连续波坡的相邻位置，整行字顶被光推着一同向前推进，而不是逐字各自起跳；
+ * - 字脚为缩放锚点，纵向伸长与位移叠加，让字顶先被向上拉出、字脚随后跟上；横向同步略微收窄；
+ * - 全程单调渐近、达到目标后保持，不下落也不过冲；柔光峰值与光离开字右缘同一相位，并沿波坡拖尾衰减。
  */
 export function computeAppleTokenMotion(
-  beads: AppleSweepBead[],
+  glyphs: AppleSweepGlyph[],
   effectiveMs: number,
   profile: AppleTokenMotionProfile = APPLE_TOKEN_MOTION_PROFILE
 ): AppleTokenMotionState[] {
-  return beads.map((bead) => {
-    if (!Number.isFinite(effectiveMs) || !bead.text.trim()) {
-      return { liftEm: 0, scale: 1, glow: 0 }
+  if (!Number.isFinite(effectiveMs)) {
+    return glyphs.map(() => ({ liftEm: 0, scale: 1, scaleY: 1, glow: 0 }))
+  }
+  const msPerEm = estimateAppleMsPerEm(glyphs)
+  return glyphs.map((glyph) => {
+    if (!glyph.text.trim() || effectiveMs <= glyph.startMs) {
+      return { liftEm: 0, scale: 1, scaleY: 1, glow: 0 }
     }
-    const elapsed = effectiveMs - bead.startMs
-    if (elapsed <= 0) {
-      return { liftEm: 0, scale: 1, glow: 0 }
-    }
-    const liftProgress = smoothedTokenLiftProgress(
-      elapsed,
-      Math.max(1, bead.endMs - bead.startMs),
-      profile.liftTauMs
-    )
-    const lyrical = APPLE_LYRIC_TEXT_RE.test(bead.text)
-    const emphasis = bead.emphasis && lyrical
+    const phaseEm = (effectiveMs - glyph.startMs) / msPerEm
+    const lyrical = APPLE_LYRIC_TEXT_RE.test(glyph.text)
+    const emphasis = glyph.emphasis && lyrical
     const liftTarget = emphasis ? profile.emphasisLiftEm : profile.normalLiftEm
-    const popLift = lyrical ? (emphasis ? profile.emphasisPopLiftEm : profile.normalPopLiftEm) : 0
-    const popDuration = emphasis ? profile.emphasisPopMs : profile.normalPopMs
-    const pop = tokenPopEnvelope(elapsed, popDuration, profile.attackRatio)
-    const scaleAmp = lyrical ? (emphasis ? profile.emphasisScaleAmp : profile.normalScaleAmp) : 0
-    const holdScale = lyrical ? (emphasis ? profile.emphasisHoldScale : profile.normalHoldScale) : 0
-    const glowAlpha = lyrical ? (emphasis ? profile.emphasisGlowAlpha : profile.normalGlowAlpha) : 0
+    const waveRatio = appleWaveProgress(phaseEm, profile)
+
+    if (!lyrical) {
+      return { liftEm: liftTarget * waveRatio, scale: 1, scaleY: 1, glow: 0 }
+    }
+
+    const scaleXTarget = emphasis ? profile.emphasisScale : profile.normalScale
+    const scaleYTarget = emphasis ? profile.emphasisScaleY : profile.normalScaleY
+    const glowAlpha = emphasis ? profile.emphasisGlowAlpha : profile.normalGlowAlpha
+    const glow =
+      glowAlpha > 0
+        ? glowAlpha * appleWaveGlowEnvelope(phaseEm, profile.glowPeakEm)
+        : 0
     return {
-      liftEm: liftTarget * liftProgress + popLift * pop,
-      scale: 1 + scaleAmp * pop + holdScale * liftProgress,
-      glow: glowAlpha * pop,
+      liftEm: liftTarget * waveRatio,
+      scale: 1 + scaleXTarget * waveRatio,
+      scaleY: 1 + scaleYTarget * waveRatio,
+      glow,
     }
   })
 }
@@ -475,26 +602,28 @@ export function appleTokenHorizontalScale(scale: number, text: string): number {
 
 /** 生成当前字/词的 CSS transform；底座层与扫光层共用，保证轮廓完全一致 */
 export function appleTokenTransform(state: AppleTokenMotionState, text: string): string {
+  const scaleY = state.scaleY ?? state.scale
   const hasLift = state.liftEm > 0.00005
-  const hasScale = Math.abs(state.scale - 1) > 0.00005
+  const hasScale = Math.abs(state.scale - 1) > 0.00005 || Math.abs(scaleY - 1) > 0.00005
   if (!hasLift && !hasScale) return ''
   const lift = hasLift ? `translate3d(0, ${(-state.liftEm).toFixed(4)}em, 0)` : ''
   if (!hasScale) return lift
   const scaleX = appleTokenHorizontalScale(state.scale, text)
   const scalePart =
-    Math.abs(scaleX - state.scale) > 0.0005
-      ? `scale(${scaleX.toFixed(4)}, ${state.scale.toFixed(4)})`
-      : `scale(${state.scale.toFixed(4)})`
+    Math.abs(scaleX - scaleY) > 0.0005
+      ? `scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`
+      : `scale(${scaleX.toFixed(4)})`
   return lift ? `${lift} ${scalePart}` : scalePart
 }
 
 /**
- * 计算当前句的逐字 / 逐词扫光进度（0–1）。
+ * 计算当前句的扫光进度（0–1）。
  * 对齐应用内 offset 约定：effectiveMs = currentTimeSec * 1000 - offsetMs。
  *
- * 样式 6 保持清晰扫光边界，但把整行线性推进拆成字 / 词级台阶：
- * 每个单元内部用 smoothstep 推进，经过字词边界时自然收速再启动，形成接近真逐字的推进感；
- * 即使普通 LRC 没有逐字时间，也能从节奏上读出字词感。
+ * 扫光前沿按行内扫光窗口连续线性推进：不再在字/词边界做 smoothstep 收速，
+ * 否则每一拍都会「到边界停一下再启动」，视觉上变成蜗牛式一顿一顿往前挪。
+ * 逐字感交给逐字 token 自己的上浮/放大时间轴（按各字词 startMs 依次启动），
+ * 白色扫光本身保持匀速顺滑。
  */
 export function computeAppleLineProgress(
   line: LyricLine | undefined,
@@ -510,21 +639,182 @@ export function computeAppleLineProgress(
   const schedule = getAppleSweepSchedule(line, nextLine)
   const sweepEnd = line.time + schedule.durationMs
   if (effectiveMs >= sweepEnd) return 1
+  return clamp01((effectiveMs - line.time) / Math.max(1, schedule.durationMs))
+}
 
-  const beads = schedule.beads
-  for (let index = 0; index < beads.length; index += 1) {
-    const bead = beads[index]
-    if (effectiveMs <= bead.endMs || index === beads.length - 1) {
-      const duration = Math.max(1, bead.endMs - bead.startMs)
-      const local = Math.max(0, Math.min(1, (effectiveMs - bead.startMs) / duration))
-      const eased = local * local * (3 - 2 * local)
-      return Math.max(
-        0,
-        Math.min(1, bead.startProgress + (bead.endProgress - bead.startProgress) * eased)
-      )
+export interface ApplePlaybackClock {
+  /**
+   * 采样平滑后的播放时间（秒）。
+   * - 暂停 / 首次播放 / 明显 seek 或切歌时直接对齐 rawSec；
+   * - 正常播放时在两次后端进度事件（约 200ms）之间按真实帧间隔推进，
+   *   并把每次事件的微小误差摊到随后约 80ms 里慢慢吸收，避免每 200ms 硬重置一次
+   *   时间锚点造成的细微跳字 / 抖动。
+   */
+  sample(nowMs: number, rawSec: number, playing: boolean): number
+}
+
+/** 创建逐帧平滑播放时钟；不依赖 React，便于在组件和单测中复用同一套时间逻辑。 */
+export function createApplePlaybackClock(): ApplePlaybackClock {
+  let time = 0
+  let perf = 0
+  let lastRaw: number | null = null
+  let wasPlaying = false
+  let pendingCorrection = 0
+
+  return {
+    sample(nowMs: number, rawSec: number, playing: boolean): number {
+      const raw = Number.isFinite(rawSec) ? rawSec : 0
+      if (!playing) {
+        time = raw
+        perf = nowMs
+        lastRaw = raw
+        wasPlaying = false
+        pendingCorrection = 0
+        return raw
+      }
+      if (!wasPlaying || lastRaw === null) {
+        time = raw
+        perf = nowMs
+        lastRaw = raw
+        wasPlaying = true
+        pendingCorrection = 0
+        return raw
+      }
+
+      const dt = Math.max(0, Math.min(0.1, (nowMs - perf) / 1000))
+      perf = nowMs
+      time += dt
+
+      if (Math.abs(raw - lastRaw) > 1e-4) {
+        const deltaRaw = raw - lastRaw
+        lastRaw = raw
+        // 回跳、明显前跳（seek / 切歌）或误差过大：直接对齐，不做拖尾
+        if (deltaRaw < -0.08 || deltaRaw > 0.75 || Math.abs(raw - time) > 0.4) {
+          time = raw
+          pendingCorrection = 0
+          return raw
+        }
+        // 普通 200ms 进度事件：累计误差，由后续帧平滑吸收
+        pendingCorrection += raw - time
+      }
+
+      if (Math.abs(pendingCorrection) > 1e-7) {
+        const step = pendingCorrection * Math.min(1, dt / 0.08)
+        time += step
+        pendingCorrection -= step
+      }
+
+      // 后端进度长时间未到时限制超前量，避免前冲失控
+      if (time > raw + 0.5) time = raw + 0.5
+      return time
+    },
+  }
+}
+
+/** 多行折行时按视觉行宽度分配扫光进度：上一视觉行扫完才轮到下一视觉行 */
+export function computeAppleRowSweeps(rowWeights: number[], progress: number): number[] {
+  const weights = rowWeights.length > 0 ? rowWeights.map((w) => Math.max(1, w)) : [1]
+  const total = weights.reduce((sum, w) => sum + w, 0) || 1
+  const clamped = clamp01(progress)
+  let prefix = 0
+  return weights.map((weight) => {
+    const local = clamp01((clamped * total - prefix) / weight)
+    prefix += weight
+    return local
+  })
+}
+
+export interface AppleVisualTokenBox {
+  top: number
+  left: number
+  width: number
+}
+
+/**
+ * 把一行内折行后的 token 盒子按视觉行分组，返回每视觉行的横向宽度。
+ * 只依赖同排 token 的 top/left/width（offset* 布局值，不受逐字 transform 影响）。
+ */
+export function groupAppleVisualRowWidths(
+  boxes: AppleVisualTokenBox[],
+  tolerancePx = 8
+): number[] {
+  if (boxes.length === 0) return [1]
+  const rows: Array<{ top: number; left: number; right: number }> = []
+  for (const box of boxes) {
+    const top = Number.isFinite(box.top) ? box.top : 0
+    const left = Number.isFinite(box.left) ? box.left : 0
+    const right = left + Math.max(0, Number.isFinite(box.width) ? box.width : 0)
+    const row = rows.find((candidate) => Math.abs(candidate.top - top) <= tolerancePx)
+    if (row) {
+      row.top = Math.min(row.top, top)
+      row.left = Math.min(row.left, left)
+      row.right = Math.max(row.right, right)
+    } else {
+      rows.push({ top, left, right })
     }
   }
-  return 1
+  rows.sort((a, b) => a.top - b.top)
+  return rows.map((row) => Math.max(1, row.right - row.left))
+}
+
+export interface AppleGlyphSweepFraction {
+  startFraction: number
+  endFraction: number
+}
+
+/**
+ * 用与视觉行权重完全相同的分组方式，把每个字形映射到「光扫过整句」的 0–1 坐标：
+ * 行前缀 + 字形在视觉行内的左/右位置，再除以所有视觉行宽度之和。
+ * 结果与 computeAppleRowSweeps 的 mask 前沿一一对应：某个字形的 startFraction 就是
+ * 光前沿到达其左缘的全局进度，endFraction 是离开其右缘的进度。
+ * 所有字形宽度均为 0（如 jsdom 无布局）时返回 null，由调用方回退到按字宽比例的节拍。
+ */
+export function computeAppleGlyphSweepFractions(
+  boxes: AppleVisualTokenBox[],
+  tolerancePx = 8
+): AppleGlyphSweepFraction[] | null {
+  if (boxes.length === 0) return null
+  const safeBoxes = boxes.map((box) => ({
+    top: Number.isFinite(box.top) ? box.top : 0,
+    left: Number.isFinite(box.left) ? box.left : 0,
+    width: Math.max(0, Number.isFinite(box.width) ? box.width : 0),
+  }))
+  if (!safeBoxes.some((box) => box.width > 0)) return null
+
+  const rows: Array<{ top: number; left: number; right: number; indices: number[] }> = []
+  safeBoxes.forEach((box, index) => {
+    const right = box.left + box.width
+    const row = rows.find((candidate) => Math.abs(candidate.top - box.top) <= tolerancePx)
+    if (row) {
+      row.top = Math.min(row.top, box.top)
+      row.left = Math.min(row.left, box.left)
+      row.right = Math.max(row.right, right)
+      row.indices.push(index)
+    } else {
+      rows.push({ top: box.top, left: box.left, right, indices: [index] })
+    }
+  })
+  rows.sort((a, b) => a.top - b.top)
+  const widths = rows.map((row) => Math.max(1, row.right - row.left))
+  const total = widths.reduce((sum, width) => sum + width, 0)
+  if (total <= 0) return null
+
+  const fractions = new Array<AppleGlyphSweepFraction>(boxes.length)
+  let prefix = 0
+  rows.forEach((row, rowIndex) => {
+    const width = widths[rowIndex]
+    for (const index of row.indices) {
+      const box = safeBoxes[index]
+      const left = Math.max(0, Math.min(width, box.left - row.left))
+      const right = Math.max(left, Math.min(width, left + box.width))
+      fractions[index] = {
+        startFraction: clamp01((prefix + left) / total),
+        endFraction: clamp01((prefix + right) / total),
+      }
+    }
+    prefix += width
+  })
+  return fractions
 }
 
 export interface AppleRowDepth {

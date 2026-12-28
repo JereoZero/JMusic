@@ -2,12 +2,33 @@
 
 .lyrics-apple-root {
   --apple-base: 33px;
+  /* smoothstep：与 synced-lyrics 实测 Apple Music 背景交叉淡化（1s、smoothstep）一致 */
+  --apple-smooth-ease: linear(
+    0,
+    0.0112,
+    0.043,
+    0.093,
+    0.1563,
+    0.2275,
+    0.3164,
+    0.4089,
+    0.5,
+    0.5911,
+    0.6836,
+    0.7725,
+    0.8438,
+    0.907,
+    0.957,
+    0.9888,
+    1
+  );
   font-family:
     -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
   color: #fff;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  transition: background-color 1000ms var(--apple-smooth-ease);
 }
 
 .lyrics-apple-root *,
@@ -28,6 +49,31 @@
     linear-gradient(135deg, #14161c 0%, #1b1e27 48%, #12141a 100%);
 }
 
+/* 切歌背景：旧场景留在底层，新场景整幕淡入，封面 / 渐变 wash / 色团作为同一束光连续过渡 */
+.lyrics-apple-backdrop-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* 每幕自带与 .lyrics-apple-backdrop 相同的深色底，保证场景不透明：
+     叠层淡入时权重和恒为 1，旧场景清理后透明 wash 区域也不会从旧颜色跳回深色底 */
+  background:
+    radial-gradient(80% 90% at 18% 20%, rgba(255, 255, 255, 0.1) 0%, transparent 62%),
+    linear-gradient(135deg, #14161c 0%, #1b1e27 48%, #12141a 100%);
+}
+
+.lyrics-apple-backdrop-scene.is-entering {
+  animation: lyrics-apple-backdrop-scene-in 1000ms var(--apple-smooth-ease) both;
+}
+
+@keyframes lyrics-apple-backdrop-scene-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .lyrics-apple-backdrop [data-lyrics-cover-art='image'] {
   position: absolute;
   left: -8%;
@@ -36,8 +82,8 @@
   height: 120%;
   max-width: none;
   object-fit: cover;
-  /* 大面积强模糊把封面轮廓（方形亮部 / 硬边）融成整屏流体色，不再在歌词后方露出方形垫层 */
-  filter: blur(150px) saturate(1.75) brightness(0.92);
+  /* 封面由 AppleBackdrop 预先烘焙成 192×108 模糊小图（饱和度 / 亮度已烘焙），
+     这里只做廉价放大与呼吸，避免整屏 CSS blur 被 WebView2 分块光栅化后出现拼接缝 */
   transform: scale(1.28);
   opacity: 0.78;
   animation: lyrics-apple-backdrop-breathe 28s ease-in-out infinite alternate;
@@ -166,10 +212,37 @@
     0 0 0 1px rgba(255, 255, 255, 0.12);
   cursor: pointer;
   -webkit-app-region: no-drag;
-  /* 播放时保持原尺寸，暂停时常驻缩到 0.86；点击瞬间由方向 keyframes 覆盖，结束后回到对应状态 */
+  /* 播放时保持原尺寸，暂停时常驻缩到 0.86。
+     放大/缩小只走单次阻尼弹簧缓动（linear()），悬停和按压用独立 scale 属性叠加，
+     不再使用多段过冲 keyframes，避免大封面上出现生硬的来回弹跳。 */
+  --apple-cover-spring: linear(0, 0.0523, 0.1773, 0.3359, 0.5003, 0.6524, 0.782, 0.8848, 0.9608, 1.0125, 1.0438, 1.0593, 1.0633, 1.0597, 1.0516, 1.0415, 1.0311, 1.0215, 1.0134, 1.007, 1);
   transform: scale(1);
+  scale: 1;
   transform-origin: center center;
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    transform 540ms var(--apple-cover-spring),
+    scale 460ms var(--md-ease-gravity),
+    box-shadow 360ms var(--md-ease-gravity);
+}
+
+.lyrics-apple-cover:hover {
+  scale: 1.012;
+  box-shadow:
+    0 34px 68px -20px rgba(0, 0, 0, 0.72),
+    0 12px 26px -12px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(255, 255, 255, 0.16);
+  transition:
+    transform 540ms var(--apple-cover-spring),
+    scale 300ms var(--md-ease-gravity),
+    box-shadow 360ms var(--md-ease-gravity);
+}
+
+.lyrics-apple-cover:active {
+  scale: 0.988;
+  transition:
+    transform 540ms var(--apple-cover-spring),
+    scale 110ms var(--md-ease-gravity),
+    box-shadow 110ms var(--md-ease-gravity);
 }
 
 .lyrics-apple-root[data-lyrics-playing='true'] .lyrics-apple-cover {
@@ -192,6 +265,11 @@
 .lyrics-apple-cover [data-lyrics-cover-art='placeholder'] {
   position: absolute;
   inset: 0;
+}
+
+/* 6/7 号封面切歌：沿用 CrossfadeImage 的旧图底层 + 新图淡入，改用与背景一致的 smoothstep（520ms 内完成，清理定时器为 540ms） */
+.lyrics-apple-cover .crossfade-image-enter {
+  animation: crossfade-image-enter 520ms var(--apple-smooth-ease) both;
 }
 
 .lyrics-apple-cover-icon {
@@ -290,8 +368,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 50px;
-  height: 50px;
+  width: 42px;
+  height: 42px;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -548,6 +626,8 @@
   box-shadow:
     0 8px 22px -8px rgba(0, 0, 0, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
   transition:
     background-color 0.2s ease,
     border-color 0.2s ease,
@@ -595,19 +675,24 @@
 }
 
 .lyrics-apple-play-glyph::after {
+  /* 暂停态 7 点矩形，与播放态 7 点圆弧轮廓保持相同顶点数，clip-path 才能连续插值 */
+  clip-path: polygon(0 0, 100% 0, 100% 0, 100% 100%, 100% 100%, 100% 100%, 0 100%);
   transform: translateX(5px);
 }
 
 /* 播放态（isPlaying=false）：两片展开为等边圆角三角，左片右缘叠在右片之上 */
 .lyrics-apple-play[data-playing='false'] .lyrics-apple-play-glyph::before {
   clip-path: polygon(0 0, 100% 29.5%, 100% 29.5%, 100% 70.5%, 100% 70.5%, 0 100%);
-  transform: translateX(-1.4px) scaleX(1.5333);
+  transform: translateX(-0.975px) scaleX(1.5333);
   z-index: 1;
 }
 
 .lyrics-apple-play[data-playing='false'] .lyrics-apple-play-glyph::after {
-  clip-path: polygon(0 24.4%, 88% 47.4%, 100% 50%, 100% 50%, 88% 52.6%, 0 75.6%);
-  transform: translateX(5.6px) scaleX(1.3333);
+  /* 右尖角用 5 点圆弧收圆（局部半径 1px，横向经 1.3333 缩放后约 1.2px），
+     与上一首/下一首双三角的圆角描边观感统一；两片原点间距固定为 7px，
+     在左片右缘处右片上斜边 y=5.31px 与左片 29.5% 顶边完全共线，重叠 1.6px 消除中缝 */
+  clip-path: polygon(0 24.4%, 83.4% 45.7%, 87.8% 47.7%, 89.3% 50%, 87.8% 52.3%, 83.4% 54.3%, 0 75.6%);
+  transform: translateX(6.025px) scaleX(1.3333);
   z-index: 0;
 }
 
@@ -661,94 +746,72 @@
   animation: lyrics-apple-play-bounce-b 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
 }
 
-/* 播放：从暂停态 0.86 弹到略微过冲再回落 1；暂停：从 1 明显缩到 0.80 再回弹停在 0.86 */
-@keyframes lyrics-apple-cover-play-a {
+/* 右上角退出键：底色、描边、内高光与投影直接对齐播放键的磨砂玻璃材质；
+   不使用沉浸顶栏默认的 .lg-glass 高亮描边，避免同一个界面出现两套按钮材质 */
+.lyrics-apple-root .lyrics-apple-exit {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  box-shadow:
+    0 8px 22px -8px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.18s ease;
+}
+
+.lyrics-apple-root .lyrics-apple-exit:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+/* 右上角退出键：外圈保持固定，只让内部图标走与播放键一致的 420ms SF Bounce，融入同一套播控手感 */
+.lyrics-apple-root .lyrics-apple-exit[data-apple-pop] svg {
+  transform-origin: center;
+  animation: lyrics-apple-play-bounce-a 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+
+/* 模式键 / 心形键点击后轻弹：幅度大于底部工具按钮，不压过播放键的 420ms Bounce */
+.lyrics-apple-transport-aux[data-apple-pop] {
+  animation: lyrics-apple-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes lyrics-apple-aux-pop {
   0% {
-    transform: scale(0.86);
+    transform: scale(1);
   }
-  22% {
-    transform: scale(1.045);
+  30% {
+    transform: scale(0.9);
   }
-  50% {
-    transform: scale(0.984);
-  }
-  74% {
-    transform: scale(1.008);
+  68% {
+    transform: scale(1.07);
   }
   100% {
     transform: scale(1);
   }
 }
 
-@keyframes lyrics-apple-cover-play-b {
+/* 底部四个小按钮（隐藏 / 加入歌单 / 字号− / 字号+）：更轻的 1→0.94→1.04→1 微弹 */
+.lyrics-apple-utility button[data-apple-pop] {
+  animation: lyrics-apple-utility-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes lyrics-apple-utility-pop {
   0% {
-    transform: scale(0.86);
+    transform: scale(1);
   }
-  22% {
-    transform: scale(1.045);
+  32% {
+    transform: scale(0.94);
   }
-  50% {
-    transform: scale(0.984);
-  }
-  74% {
-    transform: scale(1.008);
+  70% {
+    transform: scale(1.04);
   }
   100% {
     transform: scale(1);
   }
-}
-
-@keyframes lyrics-apple-cover-pause-a {
-  0% {
-    transform: scale(1);
-  }
-  18% {
-    transform: scale(0.8);
-  }
-  48% {
-    transform: scale(0.882);
-  }
-  74% {
-    transform: scale(0.85);
-  }
-  100% {
-    transform: scale(0.86);
-  }
-}
-
-@keyframes lyrics-apple-cover-pause-b {
-  0% {
-    transform: scale(1);
-  }
-  18% {
-    transform: scale(0.8);
-  }
-  48% {
-    transform: scale(0.882);
-  }
-  74% {
-    transform: scale(0.85);
-  }
-  100% {
-    transform: scale(0.86);
-  }
-}
-
-/* 点击播放 / 暂停时左侧专辑封面按方向同步跟动（transform 与 dock-hover-scale 的 scale 属性互不冲突） */
-.lyrics-apple-root[data-play-flash='a'][data-play-action='play'] .lyrics-apple-cover {
-  animation: lyrics-apple-cover-play-a 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.lyrics-apple-root[data-play-flash='b'][data-play-action='play'] .lyrics-apple-cover {
-  animation: lyrics-apple-cover-play-b 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.lyrics-apple-root[data-play-flash='a'][data-play-action='pause'] .lyrics-apple-cover {
-  animation: lyrics-apple-cover-pause-a 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.lyrics-apple-root[data-play-flash='b'][data-play-action='pause'] .lyrics-apple-cover {
-  animation: lyrics-apple-cover-pause-b 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .lyrics-apple-progress {
@@ -919,7 +982,13 @@
 .lyrics-apple-line-text .lyrics-apple-token {
   display: inline-block;
   white-space: pre;
-  /* 以字脚为缩放锚点：放大时字形向上生长，不把基线往下顶，和上浮位移叠加成「向上托起」 */
+  /* 外层按词保持不折行（英文不拆词换行），也作为折行测量与扫光行宽的稳定盒模型 */
+}
+
+.lyrics-apple-line-text .lyrics-apple-glyph {
+  display: inline-block;
+  white-space: pre;
+  /* 以字脚为缩放锚点：纵向伸长时顶部比底部多被向上拉开，和上浮叠加成「从光里被拉扯出来」 */
   transform-origin: 50% 100%;
   backface-visibility: hidden;
   will-change: transform;
@@ -942,25 +1011,94 @@
   inset: 0;
   color: #fff;
   pointer-events: none;
-  /* 羽化宽度固定为 0.88em（左右各 0.44em），短行封顶 4.5% 行宽，保证 0/1 进度两端干净 */
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    #000 0%,
-    #000 calc(var(--apple-sweep, -4.5%) - min(4.5%, 0.44em)),
-    transparent calc(var(--apple-sweep, -4.5%) + min(4.5%, 0.44em))
-  );
-  mask-image: linear-gradient(
-    90deg,
-    #000 0%,
-    #000 calc(var(--apple-sweep, -4.5%) - min(4.5%, 0.44em)),
-    transparent calc(var(--apple-sweep, -4.5%) + min(4.5%, 0.44em))
-  );
+  /* 最多 4 个视觉行：每层遮罩只在自己那一行内横向扫光，上一行扫完才轮到下一行。
+     默认只启用第 0 层（单行整段），折行时由 JS 写入每行高度/位置与独立进度。 */
+  -webkit-mask-image:
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, var(--apple-mask-row0, 1)) 0%,
+      rgba(0, 0, 0, var(--apple-mask-row0, 1)) calc(var(--apple-sweep-0, -4.5%) - min(4.5%, 0.44em)),
+      transparent calc(var(--apple-sweep-0, -4.5%) + min(4.5%, 0.44em))
+    ),
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, var(--apple-mask-row1, 0)) 0%,
+      rgba(0, 0, 0, var(--apple-mask-row1, 0)) calc(var(--apple-sweep-1, -4.5%) - min(4.5%, 0.44em)),
+      transparent calc(var(--apple-sweep-1, -4.5%) + min(4.5%, 0.44em))
+    ),
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, var(--apple-mask-row2, 0)) 0%,
+      rgba(0, 0, 0, var(--apple-mask-row2, 0)) calc(var(--apple-sweep-2, -4.5%) - min(4.5%, 0.44em)),
+      transparent calc(var(--apple-sweep-2, -4.5%) + min(4.5%, 0.44em))
+    ),
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, var(--apple-mask-row3, 0)) 0%,
+      rgba(0, 0, 0, var(--apple-mask-row3, 0)) calc(var(--apple-sweep-3, -4.5%) - min(4.5%, 0.44em)),
+      transparent calc(var(--apple-sweep-3, -4.5%) + min(4.5%, 0.44em))
+    );
+  -webkit-mask-size:
+    100% var(--apple-mask-h0, 100%),
+    100% var(--apple-mask-h1, 0px),
+    100% var(--apple-mask-h2, 0px),
+    100% var(--apple-mask-h3, 0px);
+  -webkit-mask-position:
+    0 0,
+    0 var(--apple-mask-y1, 0px),
+    0 var(--apple-mask-y2, 0px),
+    0 var(--apple-mask-y3, 0px);
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-composite: source-over;
+  mask-image:
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, var(--apple-mask-row0, 1)) 0%,
+      rgba(0, 0, 0, var(--apple-mask-row0, 1)) calc(var(--apple-sweep-0, -4.5%) - min(4.5%, 0.44em)),
+      transparent calc(var(--apple-sweep-0, -4.5%) + min(4.5%, 0.44em))
+    ),
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, var(--apple-mask-row1, 0)) 0%,
+      rgba(0, 0, 0, var(--apple-mask-row1, 0)) calc(var(--apple-sweep-1, -4.5%) - min(4.5%, 0.44em)),
+      transparent calc(var(--apple-sweep-1, -4.5%) + min(4.5%, 0.44em))
+    ),
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, var(--apple-mask-row2, 0)) 0%,
+      rgba(0, 0, 0, var(--apple-mask-row2, 0)) calc(var(--apple-sweep-2, -4.5%) - min(4.5%, 0.44em)),
+      transparent calc(var(--apple-sweep-2, -4.5%) + min(4.5%, 0.44em))
+    ),
+    linear-gradient(
+      90deg,
+      rgba(0, 0, 0, var(--apple-mask-row3, 0)) 0%,
+      rgba(0, 0, 0, var(--apple-mask-row3, 0)) calc(var(--apple-sweep-3, -4.5%) - min(4.5%, 0.44em)),
+      transparent calc(var(--apple-sweep-3, -4.5%) + min(4.5%, 0.44em))
+    );
+  mask-size:
+    100% var(--apple-mask-h0, 100%),
+    100% var(--apple-mask-h1, 0px),
+    100% var(--apple-mask-h2, 0px),
+    100% var(--apple-mask-h3, 0px);
+  mask-position:
+    0 0,
+    0 var(--apple-mask-y1, 0px),
+    0 var(--apple-mask-y2, 0px),
+    0 var(--apple-mask-y3, 0px);
+  mask-repeat: no-repeat;
+  mask-composite: add;
   /* 用 text-shadow 替代 drop-shadow filter：避免每帧更新 mask 时额外做整行模糊合成，降低扫光重绘开销 */
   text-shadow:
     0 2px 20px rgba(0, 0, 0, 0.36),
     0 0 14px rgba(255, 255, 255, 0.12);
   transform: translateZ(0);
   will-change: -webkit-mask-image, mask-image;
+}
+
+/* 样式 6 与样式 7 共用 .lyrics-apple-token 类名：sweep 层（以及继承 base 颜色的底层）
+   必须显式保持纯白/继承层级颜色，不能被样式 7 的逐词进度颜色规则覆盖 */
+.lyrics-apple-line-text-sweep .lyrics-apple-token {
+  color: #fff;
 }
 
 .lyrics-apple-line-translation {
@@ -1043,8 +1181,8 @@
   }
 
   .lyrics-apple-transport-aux {
-    width: 44px;
-    height: 44px;
+    width: 38px;
+    height: 38px;
   }
 
   .lyrics-apple-skip {
@@ -1109,8 +1247,10 @@
   }
 
   .lyrics-apple-root[data-play-flash] .lyrics-apple-play-glyph,
-  .lyrics-apple-root[data-play-flash] .lyrics-apple-cover,
-  .lyrics-apple-skip[data-skip-flash] .lyrics-apple-skip-layer {
+  .lyrics-apple-root .lyrics-apple-exit[data-apple-pop] svg,
+  .lyrics-apple-skip[data-skip-flash] .lyrics-apple-skip-layer,
+  .lyrics-apple-transport-aux[data-apple-pop],
+  .lyrics-apple-utility button[data-apple-pop] {
     animation: none !important;
   }
 }

@@ -81,10 +81,58 @@ describe.each([
       }
     }
 
-    fireEvent.click(screen.getByRole('button', { name: '顺序播放' }))
+    const modeBtn = screen.getByRole('button', { name: '顺序播放' })
+    const likeBtn = screen.getByRole('button', { name: '添加到喜欢' })
+    fireEvent.click(modeBtn)
     expect(onCyclePlayMode).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
+    expect(modeBtn).toHaveAttribute('data-apple-pop', '1')
+    fireEvent.click(likeBtn)
     expect(onToggleLike).toHaveBeenCalledTimes(1)
+    expect(likeBtn).toHaveAttribute('data-apple-pop', '1')
+  })
+
+  it('右上角退出键点击后写一次性弹跳标记，与播放键共用 420ms 回弹节奏', () => {
+    render(
+      <Component
+        {...createProps({
+          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          topControls: (
+            <button type="button" className="lyrics-apple-exit" aria-label="退出全屏歌词">
+              退出
+            </button>
+          ),
+        })}
+      />
+    )
+    const exitBtn = screen.getByRole('button', { name: '退出全屏歌词' })
+    fireEvent.click(exitBtn)
+    expect(exitBtn).toHaveAttribute('data-apple-pop', '1')
+  })
+
+  it('底部四个工具按钮点击后写一次性微弹标记，松手后反馈可见', () => {
+    render(
+      <Component
+        {...createProps({
+          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          actions: (
+            <button type="button" aria-label="隐藏歌词">
+              隐藏
+            </button>
+          ),
+          controls: (
+            <button type="button" aria-label="放大歌词">
+              放大
+            </button>
+          ),
+        })}
+      />
+    )
+    const hideBtn = screen.getByRole('button', { name: '隐藏歌词' })
+    const fontBtn = screen.getByRole('button', { name: '放大歌词' })
+    fireEvent.click(hideBtn)
+    fireEvent.click(fontBtn)
+    expect(hideBtn).toHaveAttribute('data-apple-pop', '1')
+    expect(fontBtn).toHaveAttribute('data-apple-pop', '1')
   })
 
   it('上一首 / 下一首点击只给被点击按钮写对应方向滚动标记并调用回调', () => {
@@ -195,7 +243,7 @@ describe.each([
       expect(likeButton.style.color).not.toBe('')
       expect(likeButton.style.color).not.toBe('#7fb4ff')
       const heart = likeButton.querySelector('svg')
-      expect(heart).toHaveAttribute('width', '20')
+      expect(heart).toHaveAttribute('width', '22')
       expect(heart).toHaveAttribute('stroke-width', '2.4')
       unmount()
     }
@@ -230,7 +278,7 @@ describe('样式 6 逐字放大原型', () => {
         .map((el) => el.textContent)
         .join('')
     ).toBe('一二三四')
-    expect(baseTokens[3]).toHaveAttribute('data-apple-token-emphasis', '1')
+    expect(baseTokens[3]).not.toHaveAttribute('data-apple-token-emphasis')
     const inactiveBase = document.querySelectorAll(
       '.lyrics-apple-line:not(.is-active) .lyrics-apple-line-text-base .lyrics-apple-token'
     )
@@ -282,10 +330,10 @@ describe('样式 6 逐字放大原型', () => {
       })
       const { rerender } = render(<AppleCssLyrics {...baseProps} />)
       const baseToken = document.querySelector(
-        '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-token'
+        '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-glyph'
       ) as HTMLElement
       const sweepToken = document.querySelector(
-        '.lyrics-apple-line.is-active .lyrics-apple-line-text-sweep .lyrics-apple-token'
+        '.lyrics-apple-line.is-active .lyrics-apple-line-text-sweep .lyrics-apple-glyph'
       ) as HTMLElement
       const transform61 = baseToken.style.transform
       expect(transform61).not.toBe('')
