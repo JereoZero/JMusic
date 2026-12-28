@@ -610,6 +610,9 @@ fn main() {
             window_health::is_window_fullscreen_or_maximized,
             // 主界面顶栏双击最大化 / 还原（macOS 无动画快速切换）
             window_health::toggle_main_window_maximized_fast,
+            // macOS 窗口拖动（绕过异步 IPC 丢失 currentEvent 的 tao 路径）
+            #[cfg(target_os = "macos")]
+            window_health::start_mac_window_drag,
             // macOS 原生材质（开发者模式隐藏功能，非 macOS 空操作）
             native_material::set_native_material,
             // macOS 原生按钮玻璃高光/描边覆盖层（非 macOS 空操作）

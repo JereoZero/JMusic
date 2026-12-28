@@ -273,6 +273,67 @@ where
     rx.await.map_err(|e| e.to_string())
 }
 
+/// 在 macOS 主线程以合成 LeftMouseDown 事件启动窗口拖动。
+///
+/// Tauri / tao 的 `start_dragging` 依赖 `NSApp.currentEvent`，而前端 `mousedown`
+/// 通过异步 IPC 到达时当前事件常常已经结束（或为 nil），tao 0.38 会直接静默返回，
+/// 导致主窗口按住拖动无反应。这里直接向目标 NSWindow 投递合成的 mouseDown 事件，
+/// 不再依赖 IPC 到达瞬间的 `currentEvent`。
+///
+/// # Safety
+/// 必须在主线程调用，且 `ns_window` 必须是有效的 NSWindow 指针。
+#[cfg(target_os = "macos")]
+unsafe fn drag_ns_window_with_mouse_down(
+    ns_window: *mut std::ffi::c_void,
+) -> Result<(), String> {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSPoint;
+
+    if ns_window.is_null() {
+        return Err("invalid NSWindow for drag".into());
+    }
+    let ns_window = ns_window as *mut AnyObject;
+    let window_number: isize = msg_send![ns_window, windowNumber];
+    let event_class = objc2::class!(NSEvent);
+    let location: NSPoint = msg_send![event_class, mouseLocation];
+    let process_info: *mut AnyObject = msg_send![objc2::class!(NSProcessInfo), processInfo];
+    let timestamp: f64 = msg_send![process_info, systemUptime];
+    let event: *mut AnyObject = msg_send![
+        event_class,
+        mouseEventWithType: 1usize,
+        location: location,
+        modifierFlags: 0usize,
+        timestamp: timestamp,
+        windowNumber: window_number,
+        context: std::ptr::null_mut::<AnyObject>(),
+        eventNumber: 0isize,
+        clickCount: 1isize,
+        pressure: 1.0f32
+    ];
+    if event.is_null() {
+        return Err("failed to create mouse-down event for drag".into());
+    }
+    let _: () = msg_send![ns_window, performWindowDragWithEvent: event];
+    Ok(())
+}
+
+/// 前端拖动区 mousedown 时调用：macOS 原生窗口拖动（不依赖 tao 的 currentEvent）。
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn start_mac_window_drag(app: tauri::AppHandle) -> Result<(), String> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    if window.is_fullscreen().unwrap_or(false) {
+        return Ok(());
+    }
+    run_macos_window_main(&window, |ptr| unsafe {
+        drag_ns_window_with_mouse_down(ptr)
+    })
+    .await?
+}
+
 /// 判断 AppKit 的 resizeIncrements 是否已损坏（<= 0 或 NaN / Inf）。
 /// 正常窗口初始值为 (1, 1)；一旦变成 (0, 0)，系统拖拽缩放会算出 NaN frame。
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

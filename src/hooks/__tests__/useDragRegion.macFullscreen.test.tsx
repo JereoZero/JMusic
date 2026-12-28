@@ -47,17 +47,19 @@ describe('useDragRegion macOS 全屏', () => {
     delete document.documentElement.dataset[MAC_FULLSCREEN_ATTR]
   })
 
-  it('全屏时跳过 startDragging，把双击留给退出全屏', () => {
+  it('全屏时跳过窗口拖动，把双击留给退出全屏', () => {
     document.documentElement.dataset[MAC_FULLSCREEN_ATTR] = 'true'
     render(<Harness />)
     fireEvent.mouseDown(screen.getByTestId('blank'), { button: 0, clientX: 100, clientY: 20 })
+    expect(mocks.invoke).not.toHaveBeenCalled()
     expect(mocks.startDragging).not.toHaveBeenCalled()
   })
 
   it('非全屏时保持原有的按下即拖动', () => {
     render(<Harness />)
     fireEvent.mouseDown(screen.getByTestId('blank'), { button: 0, clientX: 100, clientY: 20 })
-    expect(mocks.startDragging).toHaveBeenCalledTimes(1)
+    expect(mocks.invoke).toHaveBeenCalledWith('start_mac_window_drag')
+    expect(mocks.startDragging).not.toHaveBeenCalled()
   })
 
   it('非全屏时双击顶栏第二下不拖动，抬起调用 macOS 无动画最大化命令', () => {
@@ -69,9 +71,9 @@ describe('useDragRegion macOS 全屏', () => {
     fireEvent.mouseDown(blank, { button: 0, detail: 2, clientX: 100, clientY: 20 })
     fireEvent.mouseUp(window, { button: 0, clientX: 100, clientY: 20 })
 
-    expect(mocks.startDragging).toHaveBeenCalledTimes(1)
+    expect(mocks.invoke).toHaveBeenCalledWith('start_mac_window_drag')
     expect(mocks.invoke).toHaveBeenCalledWith('toggle_main_window_maximized_fast')
-    expect(mocks.toggleMaximize).not.toHaveBeenCalled()
+    expect(mocks.startDragging).not.toHaveBeenCalled()
   })
 
   it('原生全屏时双击顶栏不切换最大化，留给退出全屏逻辑', () => {

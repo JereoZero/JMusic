@@ -30,11 +30,12 @@ export function tryStartPlatformWindowDrag(
   if (isWindows) return false
   if (isMacNativeFullscreen) return true
   event.preventDefault()
-  getCurrentWindow()
-    .startDragging()
-    .catch((err) => {
-      console.error('[useDragRegion] startDragging failed:', err)
-    })
+  const dragPromise = isMacOS
+    ? invokeRaw<void>('start_mac_window_drag')
+    : getCurrentWindow().startDragging()
+  dragPromise.catch((err) => {
+    console.error('[useDragRegion] startDragging failed:', err)
+  })
   return true
 }
 
