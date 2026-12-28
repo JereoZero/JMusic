@@ -648,6 +648,7 @@ impl FolderScanner {
             "wv" | "wvc" => "WavPack格式",
             "wma" => "WMA格式",
             "tta" => "TTA格式",
+            "mka" => "MKA格式",
             "kgm" => "酷狗加密格式",
             "mflac" => "QQ音乐无损加密",
             "mgg" => "QQ音乐加密",
@@ -1030,6 +1031,133 @@ mod tests {
                 assert_eq!(song.album, UNSUPPORTED_PLACEHOLDER_ALBUM);
                 assert!(song.cover.is_none());
             }
+        }
+    }
+
+    /// 真实 MKA 夹具扫描：统一「不支持」清单中的 `.mka` 在标准版/开关关闭时按
+    /// 「MKA格式」占位进入隐藏列表（`.mkv` 仍静默忽略）；Pro 开启开关后正常入库，
+    /// 截断样本产生元数据错误而非占位或静音补齐。
+    #[tokio::test]
+    async fn mka_fixtures_scan_as_placeholder_by_default_and_normal_when_enabled() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let fixture_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        for name in [
+            "mka_cover.mka",
+            "mka_stereo_flac.mka",
+            "mka_stereo_aac.mka",
+            "mka_multitrack_default.mka",
+            "negative_truncated.mka",
+        ] {
+            std::fs::copy(fixture_dir.join(name), tmp.path().join(name)).unwrap();
+        }
+        std::fs::write(tmp.path().join("ignored.mkv"), b"not an mka fixture").unwrap();
+
+        {
+            let _guard = crate::format_switches::test_support::lock_default();
+            let result = FolderScanner::with_timeout(Duration::from_secs(30))
+                .scan(tmp.path().to_str().unwrap(), HashMap::new(), TestEmitter)
+                .await
+                .unwrap();
+            assert!(result.normal_songs.is_empty());
+            assert!(result.metadata_errors.is_empty());
+            assert_eq!(
+                result.encrypted_songs.len(),
+                5,
+                "all .mka fixtures should be placeholders while disabled"
+            );
+            assert!(
+                result
+                    .encrypted_songs
+                    .iter()
+                    .all(|song| song.path.ends_with(".mka")),
+                ".mkv must remain silently ignored"
+            );
+            for song in &result.encrypted_songs {
+                assert!(song.is_placeholder);
+                assert!(song.title.contains("[MKA格式]"), "title: {}", song.title);
+                assert_eq!(song.artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+                assert_eq!(song.album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+                assert!(song.cover.is_none());
+            }
+        }
+
+        #[cfg(feature = "pro-formats")]
+        {
+            let _guard = crate::format_switches::test_support::lock_with(|switches| {
+                switches.mka = true;
+            });
+            let result = FolderScanner::with_timeout(Duration::from_secs(30))
+                .scan(tmp.path().to_str().unwrap(), HashMap::new(), TestEmitter)
+                .await
+                .unwrap();
+            assert!(result.encrypted_songs.is_empty());
+            assert_eq!(
+                result.metadata_errors.len(),
+                1,
+                "truncated MKA should be reported as a metadata error: {:?}",
+                result.metadata_errors
+            );
+            assert!(
+                result
+                    .metadata_errors
+                    .iter()
+                    .any(|message| message.contains("negative_truncated.mka")),
+                "unexpected metadata error: {:?}",
+                result.metadata_errors
+            );
+            assert_eq!(
+                result.normal_songs.len(),
+                5,
+                "4 readable MKA + 1 truncated MKA falling back to filename metadata"
+            );
+            assert!(result
+                .normal_songs
+                .iter()
+                .filter(|song| !song.path.ends_with("negative_truncated.mka"))
+                .all(|song| song.path.ends_with(".mka") && !song.is_placeholder));
+            let truncated_song = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("negative_truncated.mka"))
+                .expect("truncated MKA fallback song");
+            assert!(truncated_song.is_placeholder);
+            assert_eq!(truncated_song.title, "negative_truncated");
+            assert_eq!(truncated_song.artist, "Unknown Artist");
+            assert_eq!(truncated_song.album, "Unknown Album");
+            assert_eq!(truncated_song.duration, 0.0);
+
+            let cover = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("mka_cover.mka"))
+                .expect("mka_cover song");
+            assert_eq!(cover.title, "MKA Cover Fixture");
+            assert_eq!(cover.artist, "JlocalMusic Test");
+            assert_eq!(cover.album, "Format Base 1D");
+            assert_eq!(cover.track_number, Some(5));
+            assert!((cover.duration - 1.0).abs() < 0.02);
+            assert!(cover.cover.is_some());
+
+            let multitrack = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("mka_multitrack_default.mka"))
+                .expect("mka multitrack song");
+            assert_eq!(multitrack.title, "MKA Multitrack Default Fixture");
+            assert!((multitrack.duration - 1.0).abs() < 0.02);
+
+            let aac = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("mka_stereo_aac.mka"))
+                .expect("mka AAC song");
+            assert_eq!(aac.title, "MKA Lossy Fixture");
+            assert_eq!(aac.artist, "JlocalMusic Test");
+            assert_eq!(aac.album, "Format Base 1D");
+            assert_eq!(aac.track_number, Some(9));
+            assert!((1.0..1.05).contains(&aac.duration));
+            assert!(aac.cover.is_none());
         }
     }
 

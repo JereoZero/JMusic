@@ -15,8 +15,8 @@ pub use folder::FolderScanner;
 pub use refresh::refresh_song_metadata;
 pub use types::{CleanupScope, RefreshSummary, ScanErrorPayload, ScanSummary};
 
-use crate::constants::is_library_audio_extension;
-use crate::database::Database;
+use crate::constants::{is_library_audio_extension, is_unsupported_audio_extension};
+use crate::database::{Database, Song};
 use rayon::prelude::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -222,20 +222,46 @@ where
     // 旧版本（或标准版）曾把某些格式写成「不支持」占位并自动隐藏。
     // 当前构建如果已把这些扩展名纳入曲库白名单（例如 Pro 的 wma/ape/tak/mpc/wv/tta），
     // 必须强制重扫这些旧占位路径，并在落库成功后解除其历史隐藏状态。
-    let legacy_supported_placeholders: std::collections::HashSet<String> = db
+    let unsupported_placeholder_paths: std::collections::HashSet<String> = db
         .get_unsupported_placeholder_paths()
         .await
         .unwrap_or_default()
         .into_iter()
+        .collect();
+    let legacy_supported_placeholders: std::collections::HashSet<String> =
+        unsupported_placeholder_paths
+            .iter()
+            .filter(|path| {
+                std::path::Path::new(path)
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(is_library_audio_extension)
+            })
+            .cloned()
+            .collect();
+    // 反向变化：Pro 运行时关闭某个扩展格式（或标准版打开含 Pro 格式记录的曲库）后，
+    // 库里此前按正常歌曲入库的同扩展名记录需要强制降级为「不支持格式」占位并自动隐藏。
+    // 只处理「当前不受支持且还不是占位」的路径，已有占位仍按 mtime+size 增量跳过。
+    let downgraded_unsupported_paths: std::collections::HashSet<String> = existing_mtimes
+        .keys()
         .filter(|path| {
-            std::path::Path::new(path)
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .is_some_and(is_library_audio_extension)
+            !unsupported_placeholder_paths.contains(*path)
+                && std::path::Path::new(path)
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(is_unsupported_audio_extension)
         })
+        .cloned()
         .collect();
     if !legacy_supported_placeholders.is_empty() {
         existing_mtimes.retain(|path, _| !legacy_supported_placeholders.contains(path));
+    }
+    if !downgraded_unsupported_paths.is_empty() {
+        info!(
+            "Rescanning {} song(s) whose format is currently unsupported",
+            downgraded_unsupported_paths.len()
+        );
+        existing_mtimes.retain(|path, _| !downgraded_unsupported_paths.contains(path));
     }
     let scanner = FolderScanner::new();
     let mut result = match scanner
@@ -345,23 +371,58 @@ where
     // 解析失败的 NCM 占位与其他加密格式仍按原规则隐藏。
     // hide_songs_batch 内部会跳过「用户手动取消过隐藏」的路径，故可无条件调用。
     if !result.encrypted_songs.is_empty() {
-        let encrypted_paths = auto_hide_encrypted_song_paths(&result.encrypted_songs);
-        match db.upsert_songs(&result.encrypted_songs).await {
-            Ok((success, errors)) => {
-                saved += success;
-                save_failed += errors;
-                if success > 0 && !encrypted_paths.is_empty() {
-                    if let Err(e) = db.hide_songs_batch(encrypted_paths, true).await {
-                        error!("Failed to auto-hide encrypted songs: {}", e);
+        let (downgraded_songs, regular_encrypted_songs): (Vec<&Song>, Vec<&Song>) = result
+            .encrypted_songs
+            .iter()
+            .partition(|song| downgraded_unsupported_paths.contains(&song.path));
+        // 已正常入库的歌曲因格式被关闭而降级：必须显式覆盖旧标签，避免占位保护保留可播假象。
+        if !downgraded_songs.is_empty() {
+            let songs_to_save: Vec<Song> = downgraded_songs.into_iter().cloned().collect();
+            let downgraded_paths = auto_hide_encrypted_song_paths(&songs_to_save);
+            match db
+                .upsert_songs_as_unsupported_placeholders(&songs_to_save)
+                .await
+            {
+                Ok((success, errors)) => {
+                    saved += success;
+                    save_failed += errors;
+                    if success > 0 && !downgraded_paths.is_empty() {
+                        // 确定性降级：清除「取消隐藏」标记，否则之前开启格式时
+                        // 系统自动解除隐藏留下的标记会让自动隐藏静默跳过这些歌曲。
+                        if let Err(e) = db.hide_songs_batch(downgraded_paths, false).await {
+                            error!("Failed to auto-hide downgraded unsupported songs: {}", e);
+                        }
+                    }
+                    if errors > 0 {
+                        warn!("{} downgraded placeholder songs failed to insert", errors);
                     }
                 }
-                if errors > 0 {
-                    warn!("{} encrypted songs failed to insert", errors);
+                Err(e) => {
+                    save_failed += songs_to_save.len();
+                    error!("Failed to save downgraded unsupported songs: {}", e);
                 }
             }
-            Err(e) => {
-                save_failed += result.encrypted_songs.len();
-                error!("Failed to save encrypted songs: {}", e);
+        }
+        if !regular_encrypted_songs.is_empty() {
+            let songs_to_save: Vec<Song> = regular_encrypted_songs.into_iter().cloned().collect();
+            let encrypted_paths = auto_hide_encrypted_song_paths(&result.encrypted_songs);
+            match db.upsert_songs(&songs_to_save).await {
+                Ok((success, errors)) => {
+                    saved += success;
+                    save_failed += errors;
+                    if success > 0 && !encrypted_paths.is_empty() {
+                        if let Err(e) = db.hide_songs_batch(encrypted_paths, true).await {
+                            error!("Failed to auto-hide encrypted songs: {}", e);
+                        }
+                    }
+                    if errors > 0 {
+                        warn!("{} encrypted songs failed to insert", errors);
+                    }
+                }
+                Err(e) => {
+                    save_failed += songs_to_save.len();
+                    error!("Failed to save encrypted songs: {}", e);
+                }
             }
         }
     }
@@ -848,5 +909,152 @@ mod tests {
                 vec![path_str]
             );
         }
+    }
+
+    #[cfg(test)]
+    fn downgrade_fixture_extension() -> (&'static str, &'static str) {
+        if cfg!(feature = "pro-formats") {
+            ("mka", "MKA格式")
+        } else {
+            ("wma", "WMA格式")
+        }
+    }
+
+    #[tokio::test]
+    async fn normal_song_is_downgraded_when_format_becomes_unsupported() {
+        use crate::constants::{UNSUPPORTED_PLACEHOLDER_ALBUM, UNSUPPORTED_PLACEHOLDER_ARTIST};
+        let _guard = crate::format_switches::test_support::lock_with(|switches| {
+            // 只切 MKA：WMA 旧占位迁移用例不持锁且依赖 wma 默认开启，避免并行测试互相干扰。
+            switches.mka = false;
+        });
+        let (ext, label) = downgrade_fixture_extension();
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("music");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join(format!("sample.{ext}"));
+        std::fs::write(&file, b"fake audio payload").unwrap();
+        let meta = std::fs::metadata(&file).unwrap();
+        let mtime = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let size = meta.len() as i64;
+        let path_str = file.to_string_lossy().to_string();
+
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        db.upsert_songs(&[Song {
+            id: "normal-format".into(),
+            title: "Normal Song".into(),
+            artist: "Real Artist".into(),
+            album: "Real Album".into(),
+            album_artist: Some("Real AlbumArtist".into()),
+            duration: 180.0,
+            path: path_str.clone(),
+            cover: None,
+            created_at: chrono::Utc::now(),
+            file_mtime: Some(mtime),
+            file_size: Some(size),
+            track_number: Some(2),
+            is_placeholder: false,
+        }])
+        .await
+        .unwrap();
+        // 模拟此前开启格式时系统解除隐藏留下的 override，确定性降级仍应重新隐藏。
+        db.hide_song(&path_str, true).await.unwrap();
+        db.unhide_song(&path_str).await.unwrap();
+
+        let summary = scan_and_persist(
+            &db,
+            root.to_str().unwrap(),
+            CleanupScope::Global,
+            &NoopScanEmitter,
+        )
+        .await
+        .unwrap();
+        assert_eq!(summary.normal, 0);
+        assert_eq!(summary.encrypted, 1);
+        assert_eq!(summary.saved, 1);
+        let songs = db.get_songs().await.unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].title, format!("sample [{label}]"));
+        assert_eq!(songs[0].artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+        assert_eq!(songs[0].album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+        assert_eq!(songs[0].duration, 0.0);
+        assert_eq!(songs[0].album_artist, None);
+        assert_eq!(songs[0].track_number, None);
+        assert!(db.is_song_hidden(&path_str).await.unwrap());
+        assert_eq!(
+            db.get_unsupported_placeholder_paths().await.unwrap(),
+            vec![path_str]
+        );
+    }
+
+    #[tokio::test]
+    async fn refresh_downgrades_normal_song_when_format_becomes_unsupported() {
+        use crate::constants::{UNSUPPORTED_PLACEHOLDER_ALBUM, UNSUPPORTED_PLACEHOLDER_ARTIST};
+        let _guard = crate::format_switches::test_support::lock_with(|switches| {
+            switches.mka = false;
+        });
+        let (ext, label) = downgrade_fixture_extension();
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("music");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join(format!("refresh.{ext}"));
+        std::fs::write(&file, b"fake audio payload").unwrap();
+        let meta = std::fs::metadata(&file).unwrap();
+        let mtime = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        let size = meta.len() as i64;
+        let path_str = file.to_string_lossy().to_string();
+
+        let db = Database::new_test(&tmp.path().join("test.db"))
+            .await
+            .unwrap();
+        db.set_setting("music_folder", root.to_str().unwrap())
+            .await
+            .unwrap();
+        db.upsert_songs(&[Song {
+            id: "refresh-format".into(),
+            title: "Refresh Song".into(),
+            artist: "Real Artist".into(),
+            album: "Real Album".into(),
+            album_artist: Some("Real AlbumArtist".into()),
+            duration: 180.0,
+            path: path_str.clone(),
+            cover: Some("cover-token".into()),
+            created_at: chrono::Utc::now(),
+            file_mtime: Some(mtime),
+            file_size: Some(size),
+            track_number: Some(5),
+            is_placeholder: false,
+        }])
+        .await
+        .unwrap();
+        db.hide_song(&path_str, true).await.unwrap();
+        db.unhide_song(&path_str).await.unwrap();
+
+        let summary = refresh_song_metadata(&db, std::slice::from_ref(&path_str))
+            .await
+            .unwrap();
+        assert_eq!(summary.requested, 1);
+        assert_eq!(summary.refreshed, 1);
+        let songs = db.get_songs().await.unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].title, format!("refresh [{label}]"));
+        assert_eq!(songs[0].artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+        assert_eq!(songs[0].album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+        assert_eq!(songs[0].album_artist, None);
+        assert_eq!(songs[0].track_number, None);
+        assert_eq!(songs[0].duration, 0.0);
+        assert_eq!(db.get_song_cover(&path_str).await.unwrap(), None);
+        assert!(db.is_song_hidden(&path_str).await.unwrap());
     }
 }

@@ -24,9 +24,7 @@ pub struct MetadataExtractor;
 fn is_pro_format_path(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .map(|ext| {
-            crate::constants::PRO_LIBRARY_AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
-        })
+        .map(crate::constants::is_pro_library_extension_enabled)
         .unwrap_or(false)
 }
 
@@ -44,12 +42,15 @@ impl MetadataExtractor {
         let path = Path::new(path);
         // MPC 优先走 FFprobe 兜底：lofty 读到的 SV7 时长不裁剪 gapless（1.0188s 而非
         // 1.0000s），且 APEv2 图片项需要由 FFmpeg 按 attached_pic 流解码。
+        // MKA 是 Matroska 容器，lofty 不解析，同样直接走 FFprobe 读取默认音轨标签与封面。
         #[cfg(feature = "pro-formats")]
         if is_pro_format_path(path)
             && path
                 .extension()
                 .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("mpc"))
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("mpc") || ext.eq_ignore_ascii_case("mka")
+                })
         {
             if let Ok(metadata) = Self::extract_with_ffprobe(path) {
                 return Ok(metadata);
@@ -549,5 +550,72 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{file} 封面解码失败: {error}"));
             assert_eq!((image.width(), image.height()), (32, 32), "{file}");
         }
+    }
+
+    /// MKA 真实样本：默认开关关闭时不进入 FFprobe 路径；开启后走默认音轨标签、
+    /// 封面按 attached_pic 提取，有损 AAC 夹具使用容器声明时长。
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_mka_fixtures_extract_metadata_and_cover_under_runtime_switch() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffmpeg", "metadata MKA fixtures");
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffprobe", "metadata MKA fixtures");
+            return;
+        }
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        {
+            let _guard = crate::format_switches::test_support::lock_default();
+            let cover_path = fixture_dir.join("mka_cover.mka");
+            assert!(
+                MetadataExtractor::extract_blocking(cover_path.to_str().unwrap()).is_err(),
+                "MKA metadata should be gated by the runtime switch"
+            );
+        }
+        let _guard = crate::format_switches::test_support::lock_with(|switches| {
+            switches.mka = true;
+        });
+
+        let cover_path = fixture_dir.join("mka_cover.mka");
+        let metadata = MetadataExtractor::extract_blocking(cover_path.to_str().unwrap())
+            .expect("MKA cover metadata");
+        assert_eq!(metadata.title.as_deref(), Some("MKA Cover Fixture"));
+        assert_eq!(metadata.artist.as_deref(), Some("JlocalMusic Test"));
+        assert_eq!(metadata.album.as_deref(), Some("Format Base 1D"));
+        assert_eq!(metadata.track_number, Some(5));
+        assert!(
+            (metadata.duration - 1.0).abs() < 0.02,
+            "{}",
+            metadata.duration
+        );
+        let cover = metadata.cover.expect("MKA cover fixture cover");
+        let image = image::load_from_memory(&cover).expect("decode MKA cover");
+        assert_eq!((image.width(), image.height()), (32, 32));
+
+        let multitrack_path = fixture_dir.join("mka_multitrack_default.mka");
+        let multitrack = MetadataExtractor::extract_blocking(multitrack_path.to_str().unwrap())
+            .expect("MKA multitrack metadata");
+        assert_eq!(
+            multitrack.title.as_deref(),
+            Some("MKA Multitrack Default Fixture")
+        );
+        assert!(multitrack.cover.is_none());
+        assert!((multitrack.duration - 1.0).abs() < 0.02);
+
+        let aac_path = fixture_dir.join("mka_stereo_aac.mka");
+        let aac = MetadataExtractor::extract_blocking(aac_path.to_str().unwrap())
+            .expect("MKA AAC metadata");
+        assert_eq!(aac.title.as_deref(), Some("MKA Lossy Fixture"));
+        assert_eq!(aac.artist.as_deref(), Some("JlocalMusic Test"));
+        assert_eq!(aac.album.as_deref(), Some("Format Base 1D"));
+        assert_eq!(aac.track_number, Some(9));
+        assert!(aac.cover.is_none());
+        assert!(
+            (1.0..1.05).contains(&aac.duration),
+            "AAC MKA duration should follow container declaration, got {}",
+            aac.duration
+        );
     }
 }

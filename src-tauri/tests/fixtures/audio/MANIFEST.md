@@ -1,9 +1,9 @@
-# 音频测试夹具清单（Pro 新格式支持 · 第 1 步 1D）
+# 音频测试夹具清单（Pro 新格式支持 · 第 1 步 1D；含第 4 步 4A MKA 有损补充）
 
-- 生成/校验时间：2026-12-28T13:44:56+08:00（UTC+8）
-- 环境：Windows / JERRYZERO-TS（PowerShell 7.6.4）；仓库：`E:\AI-dev-app\JLocal\jlocal-build\7-format-base`（`feat/format-base`，基于 `main@ea11e6b` / v1.13.2）。
-- 范围：仅新增测试用夹具与本清单，**不修改**格式白名单、扫描、元数据或播放行为；标准版行为不变。全部夹具为自行合成的 1 秒正弦波/确定性 PNG，无第三方版权素材。
-- 生成与校验脚本、完整报告、工具链在仓库外：`E:\AI-dev-app\JLocal\tools\audio-fixtures\`（`work-1d/validate_fixtures.py`、`work-1d/validation_report.json`、`work-1d/validation_report_repo.json`、`manifest.json`）；工具二进制不进入 Git。
+- 生成/校验时间：2026-12-28T13:44:56+08:00（UTC+8）；4A 补充：2026-12-28（见第 8 节）
+- 环境：Windows / JERRYZERO-TS（PowerShell 7.6.4）；1D 原始记录仓库路径为 `E:\AI-dev-app\JLocal\jlocal-build\7-format-base`（`feat/format-base`，基于 `main@ea11e6b` / v1.13.2），现开发树为 `E:\AI-dev-app\JLocal\jlocal-build\7-format-mka`（基于 `main@8ed949e` / v1.14.0）。
+- 范围：夹具与本清单；标准版行为不变。全部夹具为自行合成的 1 秒正弦波/确定性 PNG，无第三方版权素材。
+- 生成与校验脚本（1D 阶段 `work-1d/validate_fixtures.py`、`work-1d/make_cover.py`、`work-1d/generate_tak_frida.py` 及 `work-audit/`）已在 4A 清理，历史路径不再可用；仓库外保留 `E:\AI-dev-app\JLocal\tools\audio-fixtures\` 下的 `downloads/`、工具链、`manifest.json` 与 FFmpeg 等，工具二进制不进入 Git。
 
 ## 1. 锁定工具链与版本
 
@@ -34,7 +34,7 @@ ffmpeg -y -i ref_1s_stereo_24.wav -ac 1 -c:a pcm_s24le ref_1s_mono_24.wav
 ffmpeg -y -f lavfi -i "aevalsrc=0.4*sin(2*PI*880*t)|0.3*sin(2*PI*1320*t):s=44100:d=1:c=stereo" -c:a pcm_s16le ref_1s_stereo_alt_16.wav
 ```
 
-`cover_32.png` 为确定性 32×32 RGB PNG（脚本 `work-1d/make_cover.py`，zlib level 9；无时间戳块），用作全部封面附件/嵌入封面的统一比对源。
+`cover_32.png` 为确定性 32×32 RGB PNG（原脚本 `work-1d/make_cover.py`，zlib level 9，无时间戳块；该脚本已随 `work-1d` 清理，历史路径不可用），用作全部封面附件/嵌入封面的统一比对源。
 
 | 文件 | 字节数 | 说明 | SHA-256 |
 |---|---:|---|---|
@@ -57,7 +57,7 @@ ffmpeg -y -f lavfi -i "aevalsrc=0.4*sin(2*PI*880*t)|0.3*sin(2*PI*1320*t):s=44100
 ### 3.2 TAK（5 个）
 
 - 基础文件目标命令：`Takc.exe -e -p2 <ref.wav> <out.tak>`（`-p2` 为默认压缩档位），映射：`tak_16_stereo_p2.tak` ← `ref_1s_stereo_16.wav`，`tak_16_mono_p2.tak` ← `ref_1s_mono_16.wav`，`tak_24_stereo_p2.tak` ← `ref_1s_stereo_24.wav`，`tak_24_mono_p2.tak` ← `ref_1s_mono_24.wav`。
-- **实测限制与生成方式**：在当前 Windows 非交互/隐藏 shell 中直接调用 `Takc.exe` 会稳定报 `EOSError ... Systemfehler. Code: 6`（`ERROR_INVALID_HANDLE`）；PowerShell `&`、`Start-Process`、Python `subprocess`（含多种 stdio/进程组标志）、`cmd` 重定向、`CreateProcessW` 均复现。最终用 Frida 17.32.3 的 `dev.spawn([Takc.exe, "-e", "-p2", src, dst], cwd=...)` 创建进程，attach 一个空脚本并 `resume` 后稳定成功（即使脚本无 hook）；脚本为 `work-1d/generate_tak_frida.py`。根因尚未完全定论（反汇编显示 `0xA0A5` 位于 `@RaiseLastOSError` 内，构造 `GetLastError=6` 的异常；非明确失败 API 调用点）。
+- **实测限制与生成方式**：在当前 Windows 非交互/隐藏 shell 中直接调用 `Takc.exe` 会稳定报 `EOSError ... Systemfehler. Code: 6`（`ERROR_INVALID_HANDLE`）；PowerShell `&`、`Start-Process`、Python `subprocess`（含多种 stdio/进程组标志）、`cmd` 重定向、`CreateProcessW` 均复现。最终用 Frida 17.32.3 的 `dev.spawn([Takc.exe, "-e", "-p2", src, dst], cwd=...)` 创建进程，attach 一个空脚本并 `resume` 后稳定成功（即使脚本无 hook）；原脚本为 `work-1d/generate_tak_frida.py`（已随 `work-1d` 清理，历史路径不可用）。根因尚未完全定论（反汇编显示 `0xA0A5` 位于 `@RaiseLastOSError` 内，构造 `GetLastError=6` 的异常；非明确失败 API 调用点）。
 - `tak_16_stereo_tagged.tak`：复制 `tak_16_stereo_p2.tak`，用 Mutagen `TAK(...).add_tags()` 写入 APEv2 标签与封面（无 `Comment` 键）。
 
 ### 3.3 MPC（4 个）
@@ -65,7 +65,7 @@ ffmpeg -y -f lavfi -i "aevalsrc=0.4*sin(2*PI*880*t)|0.3*sin(2*PI*1320*t):s=44100
 - SV8：`mpcenc.exe --standard <ref_1s_stereo_16.wav> <out.mpc>` → `mpc_sv8_stereo.mpc`；SV7：`mppenc.exe --standard <ref_1s_stereo_16.wav> <out.mpc>` → `mpc_sv7_stereo.mpc`。二者重复编码与提交文件逐字节一致（已实测）。
 - `mpc_sv8_tagged.mpc` / `mpc_sv7_tagged.mpc`：分别复制未加标签的对应文件，用 Mutagen `Musepack(...).add_tags()` 写入 APEv2 标签与封面（无 `Comment` 键）。
 
-### 3.4 MKA（3 个）
+### 3.4 MKA（4 个）
 
 ```powershell
 # mka_stereo_flac.mka
@@ -74,6 +74,8 @@ ffmpeg -y -i ref_1s_stereo_16.wav -map 0:a:0 -c:a flac -metadata title="MKA Ster
 ffmpeg -y -i ref_1s_stereo_16.wav -map 0:a:0 -c:a flac -attach cover_32.png -metadata:s:t mimetype=image/png -metadata:s:t filename=cover.png -metadata title="MKA Cover Fixture" -metadata artist="JlocalMusic Test" -metadata album="Format Base 1D" -metadata track="5/12" mka_cover.mka
 # mka_multitrack_default.mka（两轨音频：track0 非默认、track1 默认）
 ffmpeg -y -i ref_1s_stereo_16.wav -i ref_1s_stereo_alt_16.wav -map 0:a:0 -map 1:a:0 -c:a flac -disposition:a:0 0 -disposition:a:1 default -metadata title="MKA Multitrack Default Fixture" -metadata:s:a:0 title="Track A (non-default, 440/660Hz)" -metadata:s:a:1 title="Track B (default, 880/1320Hz)" mka_multitrack_default.mka
+# mka_stereo_aac.mka（4A 新增：有损 AAC-LC，容器声明约 1.023s，实际解码 44100 帧）
+ffmpeg -y -i ref_1s_stereo_16.wav -map 0:a:0 -c:a aac -b:a 128k -metadata title="MKA Lossy Fixture" -metadata artist="JlocalMusic Test" -metadata album="Format Base 1D" -metadata track="9/12" mka_stereo_aac.mka
 ```
 
 说明：Matroska 容器含随机 UID 字段，重复生成时标签、轨道、大小与解码内容一致但不保证逐字节同哈希；本清单第 4 节记录提交文件的 SHA-256。
@@ -89,7 +91,7 @@ ffmpeg -y -i ref_1s_stereo_16.wav -i ref_1s_stereo_alt_16.wav -map 0:a:0 -map 1:
 
 - **FFprobe 校验**：`ffprobe -v error -show_entries format=format_name,duration:format_tags:stream=index,codec_type,codec_name,sample_rate,channels,bits_per_raw_sample,duration:stream_disposition=default,attached_pic:stream_tags -of json <file>`。正样本要求：容器/编码名、采样率 44100、声道数、位深（有值者）、时长（除 SV8/特殊件见第 5 节）、标签键值与 `attached_pic` PNG 封面均匹配预设。
 - **FFmpeg 解码校验**：无损夹具解码为与参考同位深的 `pcm_s16le`/`pcm_s24le` 原始字节后与参考 WAV 解码原始 PCM **逐字节比较（`exact=true`）**；MPC 有损夹具解码为 `pcm_f32le` 后，跳过 481 帧解码延迟，再对 44100 帧参考做 SNR/相关性/最大误差校验。封面用 `ffmpeg -map 0:v:0 -c copy -f data pipe:1` 提取后与 `cover_32.png` 的 SHA-256 比较。
-- **总体结果**：21 个正样本全部通过（errors 为空）；4 个负样本按预期可复现损坏行为（见 5.4，校验脚本已对其断言，任一不符即非零退出）；未列入清单文件为 0。完整报告：`tools/audio-fixtures/work-1d/validation_report.json`（`work-1d/final` 原始样本）与 `tools/audio-fixtures/work-1d/validation_report_repo.json`（仓库内夹具副本，生成方式见第 6 节）。
+- **总体结果**：1D 时 21 个正样本全部通过；4A 新增 `mka_stereo_aac.mka` 后共 22 个正样本（AAC 单独按有损样本校验）；4 个负样本按预期可复现损坏行为（见 5.4，校验脚本已对其断言，任一不符即非零退出）；未列入清单文件为 0。1D 原始报告 `tools/audio-fixtures/work-1d/validation_report.json`、`work-1d/validation_report_repo.json` 与审计报告 `work-audit/validation_report_audit.json` 已随目录清理，原路径不可用；当前校验以仓库 Rust 自测为准。
 
 ### 4.1 APE（9 个）
 
@@ -124,12 +126,13 @@ ffmpeg -y -i ref_1s_stereo_16.wav -i ref_1s_stereo_alt_16.wav -map 0:a:0 -map 1:
 | `mpc_sv8_stereo.mpc` | 12132 | `mpc8`，musepack8 44100Hz，2ch，format duration=None，stream duration=0.000000 | 解码 44928 帧（参考 44100）；延迟 481，比较 44100 帧；SNR=70.11 dB，corr=1.0，max_abs_diff=0.003052，尾部余帧=347 | `ef76065edc331fe01ee6befeb1546012d464a8218e1dca8204e1d32bec8eec61` |
 | `mpc_sv8_tagged.mpc` | 14495 | `mpc8`，musepack8 44100Hz，2ch，format duration=None，stream duration=0.000000 | 解码 44928 帧（参考 44100）；延迟 481，比较 44100 帧；SNR=70.11 dB，corr=1.0，max_abs_diff=0.003052，尾部余帧=347；封面提取匹配=True | `de8093ee5fe977bf5f28cad7261d36e00f5945b902d5c0a72ac95d1eb61a5f58` |
 
-### 4.4 MKA（3 个）
+### 4.4 MKA（4 个）
 
 | 文件 | 字节 | FFprobe 关键结果 | 解码/附加校验 | SHA-256 |
 |---|---:|---|---|---|
 | `mka_cover.mka` | 33726 | `matroska,webm`，flac 44100Hz，16-bit，format duration=1.000000；音轨数=1 | 逐字节一致；封面提取匹配=True | `6603cc1bc1e87cbf108f765e9669cee64ff18191507ff8d4ca36138ccd26f2b9` |
 | `mka_multitrack_default.mka` | 61598 | `matroska,webm`，flac 44100Hz，16-bit，format duration=1.000000；音轨数=2 | track0 default=0 → 逐字节一致(ref_1s_stereo_16.wav)；track1 default=1 → 逐字节一致(ref_1s_stereo_alt_16.wav) | `ba58d0aacf783dc6ceacd5f047f95e5e95a8ae21aea1f2a13a3dace25268840a` |
+| `mka_stereo_aac.mka` | 18007 | `matroska,webm`，aac 44100Hz，2ch，format duration=1.023000；音轨数=1，default=0 | FFmpeg 完整解码 44100 帧（1.000s）；容器声明约 45114 帧，产品解码器尾部静音补齐；有损样本不做逐字节对照 | `0d80836f54a1f6872b86c528b61d2ca4a75b4e7a6fcd181074816a107fc55b4d` |
 | `mka_stereo_flac.mka` | 31533 | `matroska,webm`，flac 44100Hz，16-bit，format duration=1.000000；音轨数=1 | 逐字节一致 | `b392ed591e3efa41b6a57273ec8d3ed6c7f10510003b7f76156983bd82e4a835` |
 
 ### 4.5 截断负样本（4 个，非正常播放夹具）
@@ -171,18 +174,25 @@ ffmpeg -y -i ref_1s_stereo_16.wav -i ref_1s_stereo_alt_16.wav -map 0:a:0 -map 1:
 - 文本标签：APE（`ape_16_stereo_tagged.ape`）含 `title=APE Tagged Fixture`、`track=7/12`、`comment=APE tag fixture`、`artist=JlocalMusic Test`、`album artist=JlocalMusic`、`album=Format Base 1D`、`year=2026`、`genre=Test`；TAK（`tak_16_stereo_tagged.tak`）含 `title=TAK Tagged Fixture`、`track=8/12` 等；MPC（SV7/SV8 tagged）含 `title=MPC Tagged Fixture`、`track=6/12` 等；MKA（`mka_cover.mka`）含 `title=MKA Cover Fixture`、`artist=JlocalMusic Test`、`album=Format Base 1D`、`track=5/12`（另有容器自带 `ENCODER=Lavf63.16.100`）。
 - 封面：APE/TAK/MPC 的 `Cover Art (Front)` 与 MKA 的附件 `cover.png`（`attached_pic=1`，`image/png`）用 FFmpeg 提取后 SHA-256 均等于 `cover_32.png`。
 
-## 6. 复现校验
+## 6. 复现校验（历史记录）
 
-在 `E:\AI-dev-app\JLocal\tools\audio-fixtures\work-1d` 下，对仓库内夹具执行：
+原 1D 生成/校验脚本目录 `E:\AI-dev-app\JLocal\tools\audio-fixtures\work-1d` 已在 4A 清理，历史命令如下（脚本与路径均已不可用，仅作历史记录）：
 
 ```powershell
 python validate_fixtures.py --final "E:\AI-dev-app\JLocal\jlocal-build\7-format-base\src-tauri\tests\fixtures\audio" --report validation_report_repo.json
 ```
 
-脚本对指定目录内 31 个夹具（不含本清单）逐一执行 FFprobe/FFmpeg 校验并打印每个正/负样本结果；任一正样本或负样本断言有错误即非零退出。不带参数时默认校验 `work-1d/final` 并写 `validation_report.json`；`--report validation_report_repo.json` 是在 `work-1d` 目录下另存的仓库副本校验报告，不会覆盖原始 `validation_report.json`。
+1D 时脚本对指定目录内 31 个新格式夹具（不含本清单）逐一执行 FFprobe/FFmpeg 校验并打印每个正/负样本结果；任一正样本或负样本断言有错误即非零退出。4A 新增 `mka_stereo_aac.mka` 后本清单所列新格式夹具共 32 个（正样本 22 + 负样本 4；目录内其他标准版既有夹具不计入本清单）；当前回归校验由 `cargo test` 中的 `ffmpeg_decoder` / `metadata` / `audio_decoder` / `scanner::folder` 自测承担。
 
-## 7. 第 1 步复核补充（2026-12-28）
+## 7. 第 1 步复核补充（2026-12-28，历史记录）
 
-- 外部 `validate_fixtures.py` 增加负样本断言（APE/TAK 截断仍 exit 0 但仅部分解码、MPC 截断 0 帧、MKA 截断 FFprobe/FFmpeg 均非零且 0 帧）与 SV8 `duration` 可选但不得非零的断言；已对 `work-1d/final` 与仓库夹具重跑通过，审计副本报告：`tools/audio-fixtures/work-audit/validation_report_audit.json`。
-- 仓库 Rust 自测（`ffmpeg_decoder.rs`）补强：`new_format_fixture_files_are_present` 覆盖 31 个夹具 + 6 个参考/封面文件 + 本清单的存在性与文档尺寸；`new_format_lossless_fixtures_match_reference_pcm_bit_exact` 对 17 个无损夹具（含 MKA 第二轨）与参考 WAV 做逐字节 PCM 对照；`new_format_mpc_fixtures_decode_close_to_reference` 对 4 个 MPC 做 481 帧对齐后 SNR≥60 dB / correlation≥0.999 断言；`new_format_tagged_fixtures_expose_expected_tags_and_cover` 核验 5 个带标签夹具的标题/歌手/专辑/专辑歌手/轨号与 32×32 PNG 封面提取；`new_format_mka_multitrack_fixture_marks_second_track_default` 锁定 MKA 双轨夹具 track1 `default=1`；`decoder_handles_new_lossless_fixtures` 覆盖产品 `FfmpegDecoder` 全量解码 44100 帧与 `seek(22050)` 后继续解码。
+- 外部 `validate_fixtures.py` 增加负样本断言（APE/TAK 截断仍 exit 0 但仅部分解码、MPC 截断 0 帧、MKA 截断 FFprobe/FFmpeg 均非零且 0 帧）与 SV8 `duration` 可选但不得非零的断言；已对 `work-1d/final` 与仓库夹具重跑通过，审计副本报告：`tools/audio-fixtures/work-audit/validation_report_audit.json`（`work-1d`/`work-audit` 已清理，路径不可用）。
+- 仓库 Rust 自测（`ffmpeg_decoder.rs`）补强：`new_format_fixture_files_are_present` 覆盖当时 31 个夹具 + 6 个参考/封面文件 + 本清单的存在性与文档尺寸；`new_format_lossless_fixtures_match_reference_pcm_bit_exact` 对 17 个无损夹具（含 MKA 第二轨）与参考 WAV 做逐字节 PCM 对照；`new_format_mpc_fixtures_decode_close_to_reference` 对 4 个 MPC 做 481 帧对齐后 SNR≥60 dB / correlation≥0.999 断言；`new_format_tagged_fixtures_expose_expected_tags_and_cover` 核验 5 个带标签夹具的标题/歌手/专辑/专辑歌手/轨号与 32×32 PNG 封面提取；`new_format_mka_multitrack_fixture_marks_second_track_default` 锁定 MKA 双轨夹具 track1 `default=1`；`decoder_handles_new_lossless_fixtures` 覆盖产品 `FfmpegDecoder` 全量解码 44100 帧与 `seek(22050)` 后继续解码。
+
+## 8. 第 4 步 4A 补充（2026-12-28）
+
+- 新增 `mka_stereo_aac.mka`（1 秒 AAC-LC 有损 MKA，FFmpeg 9.1 生成，18007 字节，SHA-256 见第 4.4 节），用于验证有损 MKA 容器声明尾部大于实际解码帧数时的静音补齐，以及从头解码 seek 行为。
+- 实测（FFprobe/FFmpeg 9.1）：`format=matroska,webm`，`codec_name=aac`，44100Hz/2ch，`format.duration=1.023000`，`disposition.default=0`；FFmpeg 完整解码输出 44100 帧（1.000s），容器声明约 45114 帧（差值约 1014 帧）。
+- 已同步 `ffmpeg_decoder.rs` 夹具存在性/大小断言、产品解码器测试（全量+seek 像素对齐、尾部静音、多轨默认轨解码对照、截断失败）与 `metadata.rs`/`scanner::folder.rs`/`audio_decoder.rs` 的运行时开关门控测试。
+- 本文件第 2、3、4 节保留 1D 原始记录，仅补充新夹具与失效脚本路径说明；`work-1d`、`work-audit` 已清理，不再可访问。夹具总数由 31 增至 32（正样本 21→22，负样本 4）。
 

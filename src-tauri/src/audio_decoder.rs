@@ -28,6 +28,8 @@ pub enum AudioDecoderError {
     #[cfg(feature = "pro-formats")]
     #[error("Symphonia 解码失败（{symphonia}）；FFmpeg 兜底失败（{ffmpeg}）")]
     BothFailed { symphonia: String, ffmpeg: String },
+    #[error("当前版本或设置未开启该音频格式支持")]
+    FormatDisabled,
 }
 
 enum AudioDecoderBackend {
@@ -41,11 +43,7 @@ fn is_ffmpeg_first_extension(path: &str) -> bool {
     std::path::Path::new(path)
         .extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            crate::constants::PRO_LIBRARY_AUDIO_EXTENSIONS
-                .iter()
-                .any(|supported| supported.eq_ignore_ascii_case(ext))
-        })
+        .is_some_and(crate::constants::is_pro_library_extension_enabled)
 }
 
 pub struct AudioDecoder {
@@ -70,6 +68,16 @@ pub fn is_end_of_stream_error(error: &AudioDecoderError) -> bool {
 
 impl AudioDecoder {
     pub fn open(path: &str) -> Result<Self, AudioDecoderError> {
+        // MKA 在标准版或开关关闭时必须拒绝：Symphonia 内置 Matroska 解复用能力，
+        // 不能让它从 FFmpeg 分支之外“偶然可播”。标准版固定返回 FormatDisabled。
+        let is_mka = std::path::Path::new(path)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mka"));
+        if is_mka && !crate::constants::is_pro_library_extension_enabled("mka") {
+            return Err(AudioDecoderError::FormatDisabled);
+        }
+
         #[cfg(not(feature = "pro-formats"))]
         {
             Ok(Self {
@@ -697,5 +705,93 @@ mod tests {
             "expected FFmpeg DecodeFailed, got {error:?}"
         );
         assert!(decoded < 44_100);
+    }
+
+    #[test]
+    fn mka_decoder_requires_pro_runtime_switch() {
+        let path = fixture_path("mka_stereo_flac.mka");
+        {
+            let _guard = crate::format_switches::test_support::lock_default();
+            let result = AudioDecoder::open(&path);
+            assert!(
+                matches!(result, Err(AudioDecoderError::FormatDisabled)),
+                "MKA must be rejected while the runtime switch is off, got {:?}",
+                result.as_ref().err()
+            );
+        }
+
+        #[cfg(feature = "pro-formats")]
+        {
+            let _guard = crate::format_switches::test_support::lock_with(|switches| {
+                switches.mka = true;
+            });
+            if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+                crate::test_support::skip_or_fail_missing_tool(
+                    "ffmpeg",
+                    "audio_decoder mka full decode",
+                );
+                return;
+            }
+            if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+                crate::test_support::skip_or_fail_missing_tool(
+                    "ffprobe",
+                    "audio_decoder mka full decode",
+                );
+                return;
+            }
+            let mut decoder =
+                AudioDecoder::open(&path).unwrap_or_else(|error| panic!("open MKA: {error}"));
+            assert!(matches!(decoder.backend, AudioDecoderBackend::Ffmpeg(_)));
+            assert_eq!(decoder.sample_rate(), 44_100);
+            assert_eq!(decoder.num_frames(), 44_100);
+            let mut decoded = Vec::with_capacity(44_100);
+            loop {
+                match decoder.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        decoded.extend(frames.iter().map(|frame| (frame.left, frame.right)));
+                    }
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                    )) => break,
+                    Err(error) => panic!("decode MKA: {error}"),
+                }
+            }
+            assert_eq!(decoded.len(), 44_100);
+            let peak = decoded
+                .iter()
+                .map(|(left, right)| left.abs().max(right.abs()))
+                .fold(0.0f32, f32::max);
+            assert!(peak > 0.05, "MKA decoded silent PCM: peak={peak}");
+
+            let multitrack = fixture_path("mka_multitrack_default.mka");
+            let mut multitrack_decoder = AudioDecoder::open(&multitrack)
+                .unwrap_or_else(|error| panic!("open multitrack MKA: {error}"));
+            assert_eq!(multitrack_decoder.num_frames(), 44_100);
+            assert_eq!(
+                multitrack_decoder.seek(22_050).expect("seek multitrack"),
+                22_050
+            );
+            let after_seek = match multitrack_decoder.decode() {
+                Ok(frames) => frames,
+                Err(error) => panic!("decode multitrack after seek: {error}"),
+            };
+            assert!(!after_seek.is_empty());
+
+            let truncated = fixture_path("negative_truncated.mka");
+            let truncated_result = AudioDecoder::open(&truncated);
+            assert!(
+                matches!(
+                    truncated_result,
+                    Err(AudioDecoderError::Ffmpeg(
+                        crate::ffmpeg_decoder::FfmpegDecoderError::ProbeFailed(_)
+                    ))
+                ),
+                "truncated MKA should fail probe instead of padding, got {:?}",
+                truncated_result.as_ref().err()
+            );
+        }
     }
 }
