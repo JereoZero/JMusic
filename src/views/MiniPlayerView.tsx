@@ -183,9 +183,9 @@ function MiniExpandIcon() {
       strokeLinejoin="round"
       className="mini-control-icon-glass mini-exit-icon relative z-[1] block shrink-0"
     >
-      <path d="M14.2 9.8L20.4 3.6" />
+      <path d="M14.9 9.1L20.4 3.6" />
       <path d="M20.4 8.8V3.6H15.2" />
-      <path d="M9.8 14.2L3.6 20.4" />
+      <path d="M9.1 14.9L3.6 20.4" />
       <path d="M3.6 15.2V20.4H8.8" />
     </svg>
   )
