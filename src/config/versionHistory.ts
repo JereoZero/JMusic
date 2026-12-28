@@ -17,6 +17,15 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.13.1',
+    date: '2026-12-28',
+    changes: [
+      'Apple 歌词样式：新增样式 6（标准版与 Pro 版均可用）和样式 7（Pro 版专属，支持增强 LRC 逐词显示），并补齐播放/暂停弹动与封面联动、切歌淡出淡入、播放模式、喜欢、字号、退出和扫光过渡',
+      '歌词体验修复：样式 6/7 上一曲/下一曲滚动只作用于被点击按钮；极低进度条保留圆角最小宽度；歌词全屏「加入歌单」图标居中校正；样式 6/7 播放键图标放大居中并消除悬停细缝',
+      '文案同步：Agent 提示词与界面说明更新标准版 / Pro 版的歌词样式范围',
+    ],
+  },
+  {
     version: 'v1.13.0',
     date: '2026-12-28',
     changes: [
@@ -1463,6 +1472,15 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.13.1',
+    date: '2026-12-28',
+    changes: [
+      'Apple lyrics styles: added Style 6 (available in both Standard and Pro) and Style 7 (Pro-only, with enhanced LRC word-level display), plus play/pause bounce with cover sync, full fade-out/fade-in track transitions, playback mode, like, font size, exit controls and sweep transitions',
+      'Lyrics fixes: Style 6/7 previous/next roll animation now affects only the clicked button; very low progress keeps a rounded minimum width; the full-screen "add to playlist" icon is better centered; Style 6/7 play glyph is larger, centered and free of the hover seam',
+      'Copy sync: Agent prompts and UI descriptions now reflect the Standard / Pro lyrics style availability',
+    ],
+  },
   {
     version: 'v1.13.0',
     date: '2026-12-28',

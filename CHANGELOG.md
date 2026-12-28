@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.13.1 (2026-12-28)
+
+> 1.13.1 小版本：按用户指示转正 9 号验收集成分支 `accept/9-20261228-lyrics-bigtest`（基于 v1.13.0 `05db385`，合入 3 号 `session/3-lyrics-apple` `466b8a8` 整分支及 4 项歌词 UI 修复 `ff1342b`、`d7e4885`、`db78485`、`43bcda3`，候选 HEAD `43bcda3`）。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建。
+
+### 🎼 Apple 歌词样式
+
+- 新增歌词样式 6（标准版 / Pro 版均可用，CSS Mask 版）与样式 7（Pro 版专属，增强 LRC 逐词 Token），标准版不包含样式 7 组件与资源
+- 增强 LRC 逐词时间标签解析；样式 6/7 补齐播放 / 暂停弹动与封面联动、切歌完整淡出再淡入、播放模式循环、喜欢、字号、退出控件、扫光与进度条合成层优化
+- 标准版 / Pro 版歌词样式菜单、Agent 提示词与 CLI 文案同步新样式范围
+
+### 🛠️ 歌词界面修复
+
+- 样式 6/7 上一曲 / 下一曲滚动动画只作用于被点击按钮（`ff1342b`）
+- 极低进度进度条保留圆角最小宽度，避免起始 / 最左端呈方形（`d7e4885`）
+- 歌词全屏“加入歌单”圆形按钮图标略右移居中（`db78485`）
+- 样式 6/7 播放键图标放大居中并消除悬停顶部细缝（`43bcda3`）
+
+### ✅ 验证与版本
+
+- 9 号集成大检查：`npm run check` 212 files / 1833 passed / 6 skipped；`npm run check:pro` 212 files / 1837 passed / 2 skipped；双版 `build` 通过；Rust 标准 449 passed、Pro 471 passed（各 2 ignored），fmt / clippy 通过
+- 9 号 4 项修复后：双版 `check` / `build` 通过
+- 0 号版本整理后复跑：`npm run check` 212 files / 1834 passed / 6 skipped；`npm run check:pro` 212 files / 1838 passed / 2 skipped
+- 版本 1.13.1（`package.json` / `package-lock.json` / `src/config/index.ts` / `tauri.conf.json` / `Cargo.toml` / `Cargo.lock`）；本地 commit + tag `v1.13.1`，未 push、未构建
+
 ## v1.13.0 (2026-12-28)
 
 > 1.13.0 大版本：按用户指示仅推进版本号并整理文档，无新增代码合并（未等待 9 号版本前集成大测）。版本基于 v1.12.5 `287f8a4`，保留其封面 / 头像修复与 Pro Agent 边界；同步 README、CHANGELOG 与设置页宏观版本介绍。本版本仅本地 commit + tag，未 push、未构建。
