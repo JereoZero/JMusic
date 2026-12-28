@@ -237,6 +237,14 @@ fn main() {
                 info!("Windows main window created in setup hook");
             }
 
+            // 窗口标题按编译版本设置：Pro 配置不再覆盖 app.windows，否则会替换掉
+            // Windows 平台配置中的 create=false 与 startup-mini.html 启动入口。
+            if let Some(window) = app_handle.get_webview_window("main") {
+                if let Err(error) = window.set_title(crate::branding::APP_DISPLAY_NAME) {
+                    warn!("Failed to set main window title: {error}");
+                }
+            }
+
             // 初始化数据库
             let db = tauri::async_runtime::block_on(async {
                 match database::init(&app_handle).await {
