@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.13.7** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.0** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,14 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.14.0 (2026-12-28)
+
+- Pro formats: added playback and metadata support for APE, TAK, and MPC, with clear playback-failure feedback for truncated or invalid files.
+- Windows Mini: refined click, double-click, edge-resize, and expand feedback, with adjusted hit areas to reduce accidental triggers.
+- Interface interactions: unified hover-scale and press feedback for dialog and popover buttons.
+- Pro AutoMix: expanded to four transition families — Smooth, Beat, Filter, and Cut — with multiple fine-tuned variants.
+- Performance & experience: improved first entry into top-level views and settings rendering for smoother view switching with less redundant loading and rendering work.
 
 ### v1.13.7 (2026-12-28)
 

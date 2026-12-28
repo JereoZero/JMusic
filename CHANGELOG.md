@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.14.0 (2026-12-28)
+
+> 1.14.0 大版本：按用户指令将 9 号冻结总候选 `accept/9-20261228-total-reconcile @ b39d109` 直接 fast-forward 合入 `main`（基线 `v1.13.7` `b32fe64`），纳入 1 号整体框架与弹层反馈、5 号 Windows Mini、7 号 Pro 扩展格式、6 号 Pro AutoMix、8 号性能优化及 9 号开发配置与门禁修复；同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
+
+### ✨ Pro 扩展格式与 AutoMix
+
+- 新增 APE、TAK、MPC 播放与元数据支持（Pro）：覆盖模式识别、时长解析、标签与封面、扫描占位与截断/异常文件失败处理；标准版保持占位隐藏并拒绝播放，`.mp+` / `.mpp` 仍拒绝。
+- Pro AutoMix 扩展为柔滑（Smooth）、节拍（Beat）、滤波（Filter）、切点（Cut）四类过渡家族，新增 1-2 短叠、1-3 自然、2-2 快接、3-2 快切、4-1 直切等细分档位。
+
+### 🎨 界面与交互
+
+- Windows Mini 小窗：优化点击、双击、边缘缩放与扩大反馈；扩大图标采用 B5 定稿，右上角按钮先轻弹反馈再退出；放宽控制键与封面热区并调整双击判定，放大边缘与右下 L 形顶层缩放带优先响应，避免相邻透明热区互抢。
+- 统一对话框与弹层按钮的悬停放大与按压回弹反馈，清理旧 `active:scale` 写法。
+
+### ⚡ 性能与体验
+
+- 顶层视图优化：预热后首次进入同步挂载、视图常驻改用 Activity、隐藏态虚拟列表缓存测量并保持滚动位置、侧栏悬停预热目标缓存、恢复视图时不重复拉取详情与动画。
+- 设置页优化：屏外卡片跳过布局绘制，降低设置页渲染开销。
+
+### 🧱 工程与构建
+
+- 1 号整体框架：拆分 `versionHistory` 与英文词典静态模块，补齐 Pro 独立 tsconfig 类型检查并去重双版门禁。
+- 开发配置：精简 Cargo dev/test 调试信息；清理 AutoMix clippy 告警并完善标准版 Rust 条件编译门禁；补全双版 AutoMix 别名契约测试。
+
+### ✅ 验证与版本
+
+- 9 号冻结树 `b39d109` 最终门禁：`cargo fmt --check` exit 0；标准版 clippy/test 455 passed / 2 ignored / 0 failed；Pro 版 clippy/test（FFmpeg 9.1 PATH）540 passed / 6 ignored / 0 failed；标准版 `npm test` 227 files / 1927 passed / 6 skipped；Pro 版 `npm run test:pro` 227 files / 1931 passed / 2 skipped（首跑仅 `AppStartupToast` 5000ms 超时，单文件 5/5 通过、全量复跑通过）；`npm run build` 与 `npm run build:pro` exit 0。
+- 0 号合并后复核（2026-12-28）：`npm run check` exit 0（227 files / 1927 passed / 6 skipped）；`npm run check:pro` exit 0（227 files / 1931 passed / 2 skipped）；`npm run build` exit 0；`npm run build:pro` exit 0。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.0`，新增 `src/config/versionHistory/v1_14.ts` 并接入版本历史聚合入口。
+
 ## v1.13.7 (2026-12-28)
 
 > 1.13.7 小版本：按用户指示合并 9 号测试清理分支 `fix/9-test-cleanup @ 5a417f5`（两笔提交：`b325163` 合并重复 Tailwind v4 兼容契约测试、`5a417f5` 修复 `folder_watch` TTL 测试对系统启动时长的依赖）。仅测试与测试体调整，不改应用运行逻辑；同步 README、CHANGELOG 与设置页宏观版本介绍。本版本仅本地 commit + tag，未 push、未构建安装包。
