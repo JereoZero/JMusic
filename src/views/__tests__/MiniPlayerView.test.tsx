@@ -768,6 +768,7 @@ describe('MiniPlayerView', () => {
       const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
       const fill = container.querySelector('[data-mini-progress] > div') as HTMLElement
       expect(fill.style.width).toBe('25%')
+      expect(fill.style.minWidth).toBe('3px')
 
       fireEvent.wheel(frame, { deltaY: -120 })
       fireEvent.wheel(frame, { deltaY: -120 })

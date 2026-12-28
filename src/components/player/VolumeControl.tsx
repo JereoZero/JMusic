@@ -175,6 +175,7 @@ function VolumeControl({ onVolumeChange }: VolumeControlProps) {
             className="h-full rounded-full relative transition-colors"
             style={{
               width: `${(isMuted ? 0 : volume) * 100}%`,
+              minWidth: isMuted || volume <= 0 ? 0 : 6,
               backgroundColor: primaryColor,
             }}
           >

@@ -356,6 +356,23 @@ describe('ProgressBar', () => {
     expect(container.querySelector('[data-progress-end-indicator]')).toBeNull()
   })
 
+  it('极低进度时填充保留至少条高的最小宽度，左端不会被压成方形', () => {
+    playerState.currentTime = 0
+    const { container, rerender } = render(<ProgressBar duration={100} onSeek={vi.fn()} />)
+    const fill = container.querySelector('.lyrics-progress-fill') as HTMLElement
+    expect(fill.style.width).toBe('0%')
+    expect(fill.style.minWidth).toBe('0px')
+
+    playerState.currentTime = 0.1
+    emitPlayerState()
+    expect(fill.style.width).toBe('0.1%')
+    expect(fill.style.minWidth).toBe('6px')
+
+    rerender(<ProgressBar duration={100} onSeek={vi.fn()} variant="minimal" />)
+    const minimalFill = container.querySelector('.lyrics-progress-fill') as HTMLElement
+    expect(minimalFill.style.minWidth).toBe('2px')
+  })
+
   it('样式 2 开启 thumbGlow 时悬停圆钮带玻璃高光与主题色光晕，其余进度条保持纯色', () => {
     const { container, rerender } = render(
       <ProgressBar duration={100} onSeek={vi.fn()} tone="light" />

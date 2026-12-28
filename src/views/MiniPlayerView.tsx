@@ -62,6 +62,13 @@ export const MINI_TITLE_TIP_DELAY_MS = 300
 /** 专辑框内滚轮调进度：停下多久后才真正 seek（与主界面 ProgressBar 一致） */
 export const MINI_WHEEL_SEEK_DELAY_MS = 200
 
+/** Mini 进度线高 3px：非零进度至少保持 3px 宽，避免极低进度被圆角压成方形 */
+function applyMiniProgressWidth(el: HTMLDivElement | null, percent: number) {
+  if (!el) return
+  el.style.width = `${percent}%`
+  el.style.minWidth = percent > 0 ? '3px' : '0px'
+}
+
 /** 悬浮控制按钮：hover 时才出现，白色半透明，圆角胶囊热区 */
 const CONTROL_BTN =
   'group/btn m3-state gravity-press relative flex items-center justify-center rounded-full text-white cursor-pointer'
@@ -306,7 +313,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
       const { currentTime, duration, currentSong: song } = state
       const total = duration || song?.duration || 0
       const percent = total > 0 ? Math.min(100, Math.max(0, (currentTime / total) * 100)) : 0
-      el.style.width = `${percent}%`
+      applyMiniProgressWidth(el, percent)
     }
     apply()
     return usePlayerStore.subscribe((state, prevState) => {
@@ -341,7 +348,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
     const requestId = wheelRequestIdRef.current
     const progressEl = progressRef.current
     if (progressEl) {
-      progressEl.style.width = `${Math.min(100, Math.max(0, (target / total) * 100))}%`
+      applyMiniProgressWidth(progressEl, Math.min(100, Math.max(0, (target / total) * 100)))
     }
     if (wheelTimerRef.current !== null) window.clearTimeout(wheelTimerRef.current)
     wheelTimerRef.current = window.setTimeout(() => {
@@ -368,7 +375,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               latestTotal > 0
                 ? Math.min(100, Math.max(0, (latest.currentTime / latestTotal) * 100))
                 : 0
-            el.style.width = `${percent}%`
+            applyMiniProgressWidth(el, percent)
           }
         })
     }, MINI_WHEEL_SEEK_DELAY_MS)

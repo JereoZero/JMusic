@@ -45,6 +45,7 @@ export default function ExpressiveProgress({ percent, className }: ExpressivePro
           className="h-full rounded-full transition-[width] duration-500"
           style={{
             width: `${clamped}%`,
+            minWidth: clamped > 0 ? 6 : 0,
             backgroundColor: 'var(--primary-color)',
             transitionTimingFunction: 'var(--md-ease-emphasized)',
           }}

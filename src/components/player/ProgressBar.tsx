@@ -61,6 +61,9 @@ function ProgressBar({
   const seekPendingRef = useRef(false)
   const [isWheelPending, setIsWheelPending] = useState(false)
   const primaryColor = accentColor ?? PRIMARY_COLOR_CSS_VAR
+  // 极低进度时宽度会小于条高，rounded-full 的水平半径被压到不足 1px 而显得像方形；
+  // 非零进度至少保留与最高条高（6px / minimal 2px）相当的最小宽度，左端始终保持圆头。
+  const fillMinWidthPx = isMinimal ? 2 : 6
 
   const initialRatio =
     duration > 0 ? Math.max(0, Math.min(1, displayTimeRef.current / duration)) : 0
@@ -68,27 +71,31 @@ function ProgressBar({
   // 直接写 DOM 更新进度条宽度、滑块位置、时间文字与 aria 数值。
   // 用 width 而不是 scaleX：缩放圆角填充会把左端半圆压扁成直角，宽度变化可让左右两端始终保持圆头。
   // 播放中 currentTime 由后端每 250ms 推进；这里不加过渡，直接按 4Hz 更新（3 分钟曲目每步不到 1px）。
-  const syncDom = useCallback((time: number) => {
-    const d = durationRef.current
-    const clamped = Math.max(0, Math.min(d > 0 ? d : Number.MAX_SAFE_INTEGER, time))
-    const ratio = d > 0 ? Math.max(0, Math.min(1, clamped / d)) : 0
-    if (fillRef.current) {
-      fillRef.current.style.width = `${ratio * 100}%`
-    }
-    if (thumbRef.current) {
-      thumbRef.current.style.left = `${ratio * 100}%`
-    }
-    if (timeTextRef.current) {
-      timeTextRef.current.textContent = formatDuration(clamped)
-    }
-    if (progressRef.current) {
-      progressRef.current.setAttribute('aria-valuenow', String(Math.floor(clamped)))
-      progressRef.current.setAttribute(
-        'aria-valuetext',
-        `${formatDuration(clamped)} / ${formatDuration(d)}`
-      )
-    }
-  }, [])
+  const syncDom = useCallback(
+    (time: number) => {
+      const d = durationRef.current
+      const clamped = Math.max(0, Math.min(d > 0 ? d : Number.MAX_SAFE_INTEGER, time))
+      const ratio = d > 0 ? Math.max(0, Math.min(1, clamped / d)) : 0
+      if (fillRef.current) {
+        fillRef.current.style.width = `${ratio * 100}%`
+        fillRef.current.style.minWidth = ratio > 0 ? `${fillMinWidthPx}px` : '0px'
+      }
+      if (thumbRef.current) {
+        thumbRef.current.style.left = `${ratio * 100}%`
+      }
+      if (timeTextRef.current) {
+        timeTextRef.current.textContent = formatDuration(clamped)
+      }
+      if (progressRef.current) {
+        progressRef.current.setAttribute('aria-valuenow', String(Math.floor(clamped)))
+        progressRef.current.setAttribute(
+          'aria-valuetext',
+          `${formatDuration(clamped)} / ${formatDuration(d)}`
+        )
+      }
+    },
+    [fillMinWidthPx]
+  )
   const updateDisplayTime = useCallback(
     (time: number) => {
       displayTimeRef.current = time
@@ -482,6 +489,7 @@ function ProgressBar({
             style={{
               backgroundColor: primaryColor,
               width: `${initialRatio * 100}%`,
+              minWidth: initialRatio > 0 ? fillMinWidthPx : 0,
             }}
           />
           {!isMinimal && (
