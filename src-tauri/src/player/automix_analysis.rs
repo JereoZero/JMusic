@@ -22,6 +22,12 @@ pub const MIN_BEAT_CONFIDENCE: f32 = 0.12;
 /// 分析时长上限与最短可靠时长（秒）。
 const ANALYSIS_MAX_SECS: f64 = 45.0;
 const MIN_ANALYSIS_SECS: f64 = 6.0;
+/// 拍点相位拟合优先使用的前段时长；前段节拍能量不足时再回退到完整分析窗口，
+/// 避免整段平均相位在曲目后段出现轻微速度漂移时把入场拍点带偏。
+const PHASE_FIT_SECS: f64 = 24.0;
+/// BPM 粗搜 / 细搜步长。
+const BPM_COARSE_STEP: f64 = 0.5;
+const BPM_FINE_STEP: f64 = 0.05;
 
 /// 单曲分析结果。
 #[derive(Debug, Clone, PartialEq)]
@@ -222,26 +228,47 @@ pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
     };
 
     // 搜索 BPM，按周期、2 倍周期、3 倍周期加权，减少半拍/双拍误判。
-    let steps = ((SEARCH_MAX_BPM - SEARCH_MIN_BPM) / 0.5).round() as usize;
-    let mut best_bpm = SEARCH_MIN_BPM;
-    let mut best_score = f64::MIN;
-    let mut best_confidence = 0.0f64;
-    for step in 0..=steps {
-        let bpm = SEARCH_MIN_BPM + step as f64 * 0.5;
+    let score_bpm = |bpm: f64| -> f64 {
         let period = 60.0 / bpm;
         let c1 = corr_at(period);
         let c2 = corr_at(period * 2.0);
         let c3 = corr_at(period * 3.0);
-        let score = 0.65 * c1 + 0.25 * c2 + 0.10 * c3;
+        0.65 * c1 + 0.25 * c2 + 0.10 * c3
+    };
+    let steps = ((SEARCH_MAX_BPM - SEARCH_MIN_BPM) / BPM_COARSE_STEP).round() as usize;
+    let mut best_bpm = SEARCH_MIN_BPM;
+    let mut best_score = f64::MIN;
+    for step in 0..=steps {
+        let bpm = SEARCH_MIN_BPM + step as f64 * BPM_COARSE_STEP;
+        let score = score_bpm(bpm);
         if score > best_score {
             best_score = score;
             best_bpm = bpm;
-            best_confidence = score;
         }
     }
     if !best_score.is_finite() || best_score <= 0.0 {
         return None;
     }
+    // 在粗搜最优值附近做 0.05 BPM 细搜，避免 0.5 BPM 档位把两首歌的拍点缓慢拉开。
+    let fine_start = (best_bpm - BPM_COARSE_STEP).max(SEARCH_MIN_BPM);
+    let fine_end = (best_bpm + BPM_COARSE_STEP).min(SEARCH_MAX_BPM);
+    let fine_steps = ((fine_end - fine_start) / BPM_FINE_STEP).round() as usize;
+    let coarse_bpm = best_bpm;
+    let coarse_score = best_score;
+    for step in 0..=fine_steps {
+        let bpm = (fine_start + step as f64 * BPM_FINE_STEP).min(fine_end);
+        let score = score_bpm(bpm);
+        if score > best_score {
+            best_score = score;
+            best_bpm = bpm;
+        }
+    }
+    // 细搜没有超过粗搜峰值时保留粗搜结果（边界候选），否则采用细化结果。
+    if best_score <= coarse_score {
+        best_bpm = coarse_bpm;
+        best_score = coarse_score;
+    }
+    let best_confidence = best_score;
 
     // 折叠到规范区间。
     let mut bpm = best_bpm;
@@ -267,30 +294,50 @@ pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
     };
     let phase_step = 0.25f64;
     let phase_count = (period_frames / phase_step).ceil() as usize;
-    let mut best_phase_frames = 0.0;
-    let mut best_grid = f64::MIN;
-    for s in 0..phase_count {
-        let phi = s as f64 * phase_step;
-        let mut sum = 0.0;
-        let mut count = 0usize;
-        let mut k = 0usize;
-        loop {
-            let idx_f = phi + k as f64 * period_frames;
-            if idx_f >= (n - 1) as f64 {
-                break;
+    let best_phase_in = |frame_limit: usize| -> (f64, f64) {
+        let limit = frame_limit.max(1);
+        let end_f = (limit - 1) as f64;
+        let mut best_phi = 0.0;
+        let mut best_avg = f64::MIN;
+        for s in 0..phase_count {
+            let phi = s as f64 * phase_step;
+            let mut sum = 0.0;
+            let mut count = 0usize;
+            let mut k = 0usize;
+            loop {
+                let idx_f = phi + k as f64 * period_frames;
+                if idx_f >= end_f {
+                    break;
+                }
+                sum += grid_value(idx_f);
+                count += 1;
+                k += 1;
             }
-            sum += grid_value(idx_f);
-            count += 1;
-            k += 1;
+            if count == 0 {
+                continue;
+            }
+            let avg = sum / count as f64;
+            if avg > best_avg {
+                best_avg = avg;
+                best_phi = phi;
+            }
         }
-        if count == 0 {
-            continue;
+        (best_phi, best_avg)
+    };
+    let (full_phi, full_avg) = best_phase_in(n - 1);
+    let prefix_frames = ((rate * PHASE_FIT_SECS).round() as usize).clamp(1, n - 1);
+    let (mut best_phase_frames, best_grid) = if prefix_frames < n - 1 {
+        let (prefix_phi, prefix_avg) = best_phase_in(prefix_frames);
+        if prefix_avg >= full_avg * 0.7 {
+            (prefix_phi, prefix_avg)
+        } else {
+            (full_phi, full_avg)
         }
-        let avg = sum / count as f64;
-        if avg > best_grid {
-            best_grid = avg;
-            best_phase_frames = phi;
-        }
+    } else {
+        (full_phi, full_avg)
+    };
+    if best_grid == f64::MIN {
+        best_phase_frames = 0.0;
     }
     let mut beat_phase = best_phase_frames / rate;
     if beat_phase >= 60.0 / bpm {
@@ -373,13 +420,14 @@ mod tests {
 
     #[test]
     fn detects_slow_and_fast_tempos() {
-        for bpm in [84.0, 100.0, 128.0, 150.0] {
-            let env = click_track(bpm, 0.1, 20.0, ENVELOPE_HZ);
+        for bpm in [84.0, 87.3, 100.0, 128.0, 143.7, 150.0] {
+            let env = click_track(bpm, 0.1, 30.0, ENVELOPE_HZ);
             let result = analyze_envelope(&env, ENVELOPE_HZ).expect("analyzed");
             assert!(
-                (result.bpm - bpm).abs() < 1.5,
-                "expected {bpm}, got {}",
-                result.bpm
+                (result.bpm - bpm).abs() < 0.4,
+                "expected {bpm}, got {} conf {}",
+                result.bpm,
+                result.confidence
             );
         }
     }
