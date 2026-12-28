@@ -341,7 +341,7 @@ describe('MiniPlayerView', () => {
       expect(screen.getByRole('button', { name: '顺序播放' })).toBeInTheDocument()
     })
 
-    it('随机播放 / 单曲循环开启时按钮显示对应模式与强调色，使用暗色半透明圆并挂统一缩放节奏', async () => {
+    it('随机播放 / 单曲循环开启时按钮显示对应模式与强调色，使用玻璃圆并挂统一缩放节奏', async () => {
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
       const { unmount } = render(<MiniPlayerView />)
       const shuffleBtn = screen.getByRole('button', { name: '随机播放' })
@@ -349,8 +349,8 @@ describe('MiniPlayerView', () => {
       expect(shuffleBtn.style.backgroundColor).toBe('')
       expect(shuffleBtn.className).not.toContain('bg-white/20')
       expect(shuffleBtn.className).not.toContain('mini-mode-btn')
-      // 与歌词 6 / Mac 新方案一致：模式键不再依赖 hover 玻璃节点，改为常驻暗色半透明圆
-      expect(shuffleBtn).toHaveClass('mini-aux-btn', 'mini-dark-btn', 'dock-hover-scale')
+      // 与歌词 6 / Mac 新方案一致：模式键使用常驻玻璃圆，不依赖 hover 玻璃节点
+      expect(shuffleBtn).toHaveClass('mini-glass-btn', 'dock-hover-scale')
       expect(shuffleBtn).toHaveClass('[--dock-hover-scale:1.08]', '[--dock-press-scale:0.9]')
       expect(shuffleBtn).toHaveClass('h-[38px]', 'w-[38px]')
       expect(shuffleBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
@@ -360,7 +360,7 @@ describe('MiniPlayerView', () => {
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'loop' } })
       render(<MiniPlayerView />)
       const loopBtn = screen.getByRole('button', { name: '单曲循环' })
-      expect(loopBtn).toHaveClass('mini-aux-btn', 'mini-dark-btn')
+      expect(loopBtn).toHaveClass('mini-glass-btn')
       expect(loopBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
       expect(loopBtn.querySelector('[data-mode-icon="loop"]')).not.toBeNull()
 
@@ -375,8 +375,10 @@ describe('MiniPlayerView', () => {
       expect(base).toContain('.mini-glass-btn')
       expect(base).toContain('backdrop-filter: blur(18px) saturate(150%)')
       expect(base).toContain('background: rgba(255, 255, 255, 0.14)')
-      expect(base).toContain('.mini-aux-btn')
-      expect(base).toContain('background: rgba(0, 0, 0, 0.16)')
+      expect(base).not.toContain('.mini-aux-btn')
+      expect(base).toContain(
+        'mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px)'
+      )
       expect(base).toContain('@keyframes mini-skip-next-out-a')
       expect(base).toContain('@keyframes mini-play-bounce')
       expect(base).toContain('@keyframes mini-aux-pop')
@@ -456,7 +458,7 @@ describe('MiniPlayerView', () => {
       expect(toggleLike).toHaveBeenCalledWith('/music/1.mp3', true)
     })
 
-    it('已喜欢的歌曲显示「取消喜欢」、按下态与强调色，暗色半透明圆不再常驻主题色圆底', () => {
+    it('已喜欢的歌曲显示「取消喜欢」、按下态与强调色，玻璃圆不再常驻主题色圆底', () => {
       useLibraryStore.setState({ likedPaths: new Set(['/music/1.mp3']) })
       render(<MiniPlayerView />)
 
@@ -464,7 +466,7 @@ describe('MiniPlayerView', () => {
       expect(likeBtn).toHaveAttribute('aria-pressed', 'true')
       expect(likeBtn.style.color).toContain('color-mix')
       expect(likeBtn.className).not.toContain('bg-white/30')
-      expect(likeBtn).toHaveClass('mini-aux-btn', 'mini-dark-btn')
+      expect(likeBtn).toHaveClass('mini-glass-btn')
       expect(likeBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
       expect(likeBtn.querySelector('svg')).toHaveAttribute('width', '22')
       expect(likeBtn.querySelector('svg')).toHaveAttribute('fill', 'currentColor')
@@ -577,7 +579,7 @@ describe('MiniPlayerView', () => {
       expect(exitBtn.className).not.toContain('dock-hover-scale')
       const modeBtn = screen.getByRole('button', { name: '顺序播放' })
       expect(modeBtn.className).not.toContain('mini-mode-btn')
-      expect(modeBtn).toHaveClass('mini-aux-btn', 'mini-dark-btn', 'h-[38px]', 'w-[38px]')
+      expect(modeBtn).toHaveClass('mini-glass-btn', 'h-[38px]', 'w-[38px]')
       expect(modeBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
       const listIcon = modeBtn.querySelector('[data-mode-icon="list"]')
       expect(listIcon).not.toBeNull()
@@ -880,7 +882,7 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByRole('button', { name: '返回正常模式' })).not.toBeInTheDocument()
     })
 
-    it('专辑框带内描边高光，激活态按钮改用强调色图标与暗色半透明圆', () => {
+    it('专辑框带内描边高光，激活态按钮改用强调色图标与玻璃圆', () => {
       useLibraryStore.setState({ likedPaths: new Set([SONG.path]) })
       render(<MiniPlayerView />)
 
@@ -891,12 +893,12 @@ describe('MiniPlayerView', () => {
       expect(outline.className).toContain('pointer-events-none')
 
       const likeBtn = screen.getByRole('button', { name: '取消喜欢' })
-      expect(likeBtn).toHaveClass('mini-dark-btn')
+      expect(likeBtn).toHaveClass('mini-glass-btn')
       expect(likeBtn.style.color).toContain('color-mix')
       expect(frame.querySelector('[data-mini-hover-glass]')).toBeNull()
     })
 
-    it('对齐歌词 6 / Mac 原生 Mini：双实心圆角三角、轻描边空心喜欢、上一首玻璃圆、下一首裸双三角、播放/退出玻璃圆', () => {
+    it('对齐歌词 6 / Mac 原生 Mini：双实心圆角三角、加粗空心喜欢、上一首/下一首均为裸双三角、模式/喜欢/播放/退出玻璃圆', () => {
       const { container } = render(<MiniPlayerView onExit={() => {}} />)
 
       const prevBtn = screen.getByRole('button', { name: '上一首' })
@@ -919,7 +921,8 @@ describe('MiniPlayerView', () => {
         // 点击滚动需要旧/新两层同图标
         expect(btn.querySelectorAll(`[data-mini-skip-icon="${direction}"]`)).toHaveLength(2)
       }
-      expect(prevBtn).toHaveClass('mini-glass-btn', 'mini-skip-btn', 'h-[38px]', 'w-[38px]')
+      expect(prevBtn).toHaveClass('mini-skip-btn', 'mini-bare-btn', 'h-[38px]', 'w-[38px]')
+      expect(prevBtn).not.toHaveClass('mini-glass-btn')
       expect(nextBtn).toHaveClass('mini-skip-btn', 'mini-bare-btn', 'h-[38px]', 'w-[38px]')
       expect(nextBtn).not.toHaveClass('mini-glass-btn')
 
@@ -927,7 +930,7 @@ describe('MiniPlayerView', () => {
       expect(emptyHeart).not.toBeNull()
       expect(emptyHeart).toHaveAttribute('width', '21')
       expect(emptyHeart).toHaveAttribute('height', '21')
-      expect(emptyHeart).toHaveAttribute('stroke-width', '2.05')
+      expect(emptyHeart).toHaveAttribute('stroke-width', '2.3')
       expect(emptyHeart).toHaveAttribute('fill', 'none')
       expect(emptyHeart).toHaveClass('mini-control-icon')
 
@@ -1007,13 +1010,13 @@ describe('MiniPlayerView', () => {
       expect(document.querySelector('[data-mini-control-blur]')).toBeNull()
       expect(document.querySelector('[data-mini-glass-highlights]')).toBeNull()
       expect(frame.querySelectorAll('[data-mini-hover-glass]')).toHaveLength(0)
-      // 材质改为直接挂在按钮 / 图标上的歌词 6 配方：播放 / 上一首 / 退出玻璃圆，下一首裸图标，模式与喜欢暗色半透明圆
+      // 材质改为直接挂在按钮 / 图标上的歌词 6 配方：模式 / 播放 / 退出 / 喜欢玻璃圆，上一首与下一首裸图标
       expect(pauseBtn).toHaveClass('mini-glass-btn')
       expect(returnBtn).toHaveClass('mini-glass-btn')
-      expect(prevBtn).toHaveClass('mini-glass-btn')
+      expect(prevBtn).not.toHaveClass('mini-glass-btn')
       expect(nextBtn).not.toHaveClass('mini-glass-btn')
-      expect(modeBtn).toHaveClass('mini-dark-btn')
-      expect(likeBtn).toHaveClass('mini-dark-btn')
+      expect(modeBtn).toHaveClass('mini-glass-btn')
+      expect(likeBtn).toHaveClass('mini-glass-btn')
     })
 
     it('非 Windows 回退仍保留预计算毛玻璃：鼠标在下一首附近不误触发播放键预模糊', () => {
@@ -1054,7 +1057,7 @@ describe('MiniPlayerView', () => {
       expect(pauseBlur).toHaveClass('opacity-0')
     })
 
-    it('非 Windows 回退同样使用歌词 6 控键材质：无旧玻璃叠层，播放/上一首/退出玻璃圆，下一首裸图标', () => {
+    it('非 Windows 回退同样使用歌词 6 控键材质：无旧玻璃叠层，模式/播放/退出/喜欢玻璃圆，上一首/下一首裸图标', () => {
       platformMock.isWindows = false
       platformMock.isMacOS = true
       render(<MiniPlayerView onExit={() => {}} />)
@@ -1063,13 +1066,15 @@ describe('MiniPlayerView', () => {
       const prevBtn = screen.getByRole('button', { name: '上一首' })
       const nextBtn = screen.getByRole('button', { name: '下一首' })
       const modeBtn = screen.getByRole('button', { name: '顺序播放' })
+      const likeBtn = screen.getByRole('button', { name: '添加到喜欢' })
 
       expect(pauseBtn).toHaveClass('mini-glass-btn', 'mini-play-btn')
-      expect(prevBtn).toHaveClass('mini-glass-btn')
+      expect(prevBtn).not.toHaveClass('mini-glass-btn')
       expect(returnBtn).toHaveClass('mini-glass-btn')
       expect(nextBtn).not.toHaveClass('mini-glass-btn')
-      expect(modeBtn).toHaveClass('mini-aux-btn', 'mini-dark-btn')
-      for (const btn of [pauseBtn, returnBtn, prevBtn, nextBtn, modeBtn]) {
+      expect(modeBtn).toHaveClass('mini-glass-btn')
+      expect(likeBtn).toHaveClass('mini-glass-btn')
+      for (const btn of [pauseBtn, returnBtn, prevBtn, nextBtn, modeBtn, likeBtn]) {
         expect(btn.querySelector('[data-mini-glass-highlights]')).toBeNull()
         expect(btn.querySelector('[data-mini-hover-glass]')).toBeNull()
       }
@@ -1099,7 +1104,7 @@ describe('MiniPlayerView', () => {
       expect(returnIcon).toHaveAttribute('width', '16')
       expect(returnIcon).toHaveAttribute('height', '16')
       expect(returnIcon).toHaveAttribute('viewBox', '0 0 24 24')
-      expect(returnIcon).toHaveAttribute('stroke-width', '2')
+      expect(returnIcon).toHaveAttribute('stroke-width', '2.8')
       expect(returnIcon).toHaveClass('mini-exit-icon')
       const arrowPaths = Array.from(returnIcon.querySelectorAll('path')).map((path) =>
         path.getAttribute('d')
@@ -1146,7 +1151,7 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByText('滚轮调节进度条')).not.toBeInTheDocument()
     })
 
-    it('上一首 / 下一首使用与歌词 6 一致的双实心圆角三角，上一首叠玻璃圆、下一首裸图标', () => {
+    it('上一首 / 下一首使用与歌词 6 一致的双实心圆角三角，均为裸图标无玻璃圆底', () => {
       render(<MiniPlayerView onExit={() => {}} />)
       const prevBtn = screen.getByRole('button', { name: '上一首' })
       const nextBtn = screen.getByRole('button', { name: '下一首' })
@@ -1170,8 +1175,11 @@ describe('MiniPlayerView', () => {
       expect(next.querySelectorAll('path')[1].getAttribute('d')).toBe(
         'M13.2 6.8L22.2 12L13.2 17.2Z'
       )
-      expect(prevBtn.querySelector('.mini-skip-glyph')).toHaveClass('mini-control-icon-glass')
+      expect(prevBtn).not.toHaveClass('mini-glass-btn')
+      expect(nextBtn).not.toHaveClass('mini-glass-btn')
+      expect(prevBtn.querySelector('.mini-skip-glyph')).toHaveClass('mini-control-icon')
       expect(nextBtn.querySelector('.mini-skip-glyph')).toHaveClass('mini-control-icon')
+      expect(prevBtn.querySelector('.mini-skip-glyph')).not.toHaveClass('mini-control-icon-glass')
     })
   })
 })

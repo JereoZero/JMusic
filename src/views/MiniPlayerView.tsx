@@ -80,7 +80,6 @@ const MINI_CONTROL_BTN =
 
 /** 与歌词 6 一致的控键缩放节奏：hover 260ms / 离开 560ms / 按压 100ms，曲线 cubic-bezier(0.22,1,0.36,1) */
 const MINI_GLASS_BTN_CLASS = 'mini-glass-btn'
-const MINI_DARK_BTN_CLASS = 'mini-aux-btn mini-dark-btn'
 const MINI_SKIP_BTN_CLASS = 'mini-skip-btn'
 const MINI_BARE_SKIP_BTN_CLASS = 'mini-bare-btn'
 
@@ -152,8 +151,7 @@ function MiniSkipGlyph({ direction }: { direction: 'prev' | 'next' }) {
       aria-hidden="true"
       data-mini-skip-glyph={direction}
       className={cn(
-        'mini-skip-glyph relative z-[1] inline-flex shrink-0 items-center justify-center overflow-hidden',
-        direction === 'prev' ? 'mini-control-icon-glass' : 'mini-control-icon'
+        'mini-skip-glyph mini-control-icon relative z-[1] inline-flex shrink-0 items-center justify-center overflow-hidden'
       )}
     >
       <span className="mini-skip-layer mini-skip-layer-current">
@@ -180,7 +178,7 @@ function MiniExpandIcon() {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={2.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       className="mini-control-icon-glass mini-exit-icon relative z-[1] block shrink-0"
@@ -857,7 +855,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
           </div>
 
           {/* 与 Mac 原生 Mini 对齐（歌词 6 手感）：控制行 38/38/46/38/38、间距 4px；
-              上一首常驻玻璃圆、下一首裸双三角、模式/喜欢暗色半透明圆（点击 260ms 轻弹）、
+              上一首/下一首均为裸双三角、模式/喜欢/播放/右上退出为玻璃圆（模式/喜欢点击 260ms 轻弹）、
               播放 46px 玻璃圆（双片形变 + 420ms Bounce）、右上退出 36px 玻璃圆（仅图标 Bounce） */}
           <div
             data-mini-controls
@@ -881,7 +879,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 data-mini-control="mode"
                 className={cn(
                   MINI_CONTROL_BTN,
-                  MINI_DARK_BTN_CLASS,
+                  MINI_GLASS_BTN_CLASS,
                   MINI_HOVER_SCALE_CLASS,
                   'hit-expand [--hit-expand:4px] pointer-events-auto h-[38px] w-[38px]'
                 )}
@@ -909,7 +907,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 className={cn(
                   MINI_CONTROL_BTN,
                   MINI_SKIP_BTN_CLASS,
-                  MINI_GLASS_BTN_CLASS,
+                  MINI_BARE_SKIP_BTN_CLASS,
                   MINI_HOVER_SCALE_CLASS,
                   'hit-expand [--hit-expand:4px] pointer-events-auto h-[38px] w-[38px]'
                 )}
@@ -974,7 +972,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                 data-mini-control="like"
                 className={cn(
                   MINI_CONTROL_BTN,
-                  MINI_DARK_BTN_CLASS,
+                  MINI_GLASS_BTN_CLASS,
                   MINI_HOVER_SCALE_CLASS,
                   'hit-expand [--hit-expand:4px] pointer-events-auto h-[38px] w-[38px]'
                 )}
@@ -984,7 +982,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               >
                 <Heart
                   size={isLiked ? 22 : 21}
-                  strokeWidth={isLiked ? 2.4 : 2.05}
+                  strokeWidth={isLiked ? 2.4 : 2.3}
                   fill={isLiked ? 'currentColor' : 'none'}
                   className="mini-control-icon relative z-[1]"
                 />

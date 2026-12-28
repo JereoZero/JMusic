@@ -8,7 +8,7 @@ async function readText(relativePath: string): Promise<string> {
 }
 
 describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () => {
-  it('图标只用单层轻投影，控制键回归歌词 6 的亮玻璃与暗圆材质', async () => {
+  it('图标只用单层轻投影，控制键统一为歌词 6 的亮玻璃圆配方', async () => {
     const css = await readText('src/styles/base/base.css')
     expect(css).toContain('[data-mini-hover-layer] .mini-control-icon-glass {')
     expect(css).toContain('filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.26));')
@@ -30,23 +30,30 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(css).toContain('border-color: rgba(255, 255, 255, 0.26);')
   })
 
-  it('上一首常驻玻璃圆、下一首裸双三角、模式与喜欢为暗色半透明圆', async () => {
+  it('上一首/下一首均为裸双三角，模式与喜欢改用玻璃圆，旧的暗色圆与上一首玻璃圆已移除', async () => {
     const css = await readText('src/styles/base/base.css')
-    expect(css).toContain('[data-mini-player-root] .mini-aux-btn {')
-    expect(css).toContain('background: rgba(0, 0, 0, 0.16);')
-    expect(css).toContain('[data-mini-player-root] .mini-aux-btn:hover {')
-    expect(css).toContain('background: rgba(255, 255, 255, 0.1);')
+    // 模式/喜欢复用与播放/退出相同的 .mini-glass-btn 亮玻璃圆
+    expect(css).not.toContain('[data-mini-player-root] .mini-aux-btn {')
+    expect(css).not.toContain('background: rgba(0, 0, 0, 0.16);')
+    // 上一首不再叠常驻玻璃圆：跳过键统一透明底
+    expect(css).not.toContain('[data-mini-player-root] .mini-skip-btn.mini-glass-btn {')
     expect(css).toContain('[data-mini-player-root] .mini-skip-btn {')
     expect(css).toContain('background: transparent;')
     expect(css).toContain('color: rgba(255, 255, 255, 0.84);')
-    // 复合选择器必须压过上面的透明底规则，保证上一首静置时也带玻璃圆
-    const compound = css.indexOf('[data-mini-player-root] .mini-skip-btn.mini-glass-btn {')
-    const transparent = css.indexOf('[data-mini-player-root] .mini-skip-btn {')
-    expect(compound).toBeGreaterThan(transparent)
+
+    // 跳过滚动从 22px 硬裁切改为 30px 渐隐窗（左右各 4px 羽化 + 26px 行程），避免边缘竖线
+    expect(css).toContain('width: 30px;')
+    expect(css).toContain('margin: 0 -4px;')
     expect(css).toContain(
-      'border: 1px solid rgba(255, 255, 255, 0.16);\n  background: rgba(255, 255, 255, 0.14);'
+      '-webkit-mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px);'
     )
-    expect(css).toContain('[data-mini-player-root] .mini-skip-btn.mini-glass-btn:hover {')
+    expect(css).toContain(
+      'mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px);'
+    )
+    expect(css).toContain('translateX(26px)')
+    expect(css).toContain('translateX(-26px)')
+    expect(css).not.toContain('translateX(115%)')
+    expect(css).not.toContain('translateX(-115%)')
   })
 
   it('上一首 / 下一首点击按方向滚动，播放与退出复用歌词 6 的形变和 Q 弹', async () => {
