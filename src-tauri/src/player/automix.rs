@@ -380,7 +380,7 @@ impl AutoMixShared {
         Some(arc)
     }
 
-    async fn clear_failed_if_preparing(&self, source_path: &str) {
+    async fn clear_failed_for_other_source(&self, source_path: &str) {
         let mut rt = self.runtime.lock().await;
         if rt.failed_source_path.as_deref() != Some(source_path) {
             rt.failed_source_path = None;
@@ -988,9 +988,10 @@ async fn run_equal_power_fade(
     }
 }
 
-/// 准备下一首时，若该路径上次 AutoMix 失败过，新 prepare 视为新的尝试。
+/// 准备下一首时维护失败兜底标记：同一首曲目上次 AutoMix 失败后保持兜底，
+/// 不反复重试；准备其他下一首时清除旧标记，允许再次尝试 AutoMix。
 pub async fn note_prepared(automix: &AutoMixShared, source_path: &str) {
-    automix.clear_failed_if_preparing(source_path).await;
+    automix.clear_failed_for_other_source(source_path).await;
 }
 
 #[cfg(test)]
@@ -1073,6 +1074,26 @@ mod tests {
 
         assert!(!automix.is_busy());
         assert!(!owns_transition(&automix, Some("/music/next.mp3")));
+    }
+
+    #[tokio::test]
+    async fn preparing_other_source_clears_failed_fallback() {
+        let automix = AutoMixShared::new();
+        automix.store_mode(AutoMixMode::Smooth);
+        let generation = automix.try_arm("/music/next.mp3").await.expect("arm");
+        automix
+            .mark_failed(generation, Some("/music/next.mp3".to_string()))
+            .await;
+
+        // 同一路径重新 prepare 不重试 AutoMix，仍由 Gapless 兜底
+        note_prepared(&automix, "/music/next.mp3").await;
+        assert!(!owns_transition(&automix, Some("/music/next.mp3")));
+        assert!(automix.try_arm("/music/next.mp3").await.is_none());
+
+        // 换成另一首后清除旧失败标记，允许重新尝试 AutoMix
+        note_prepared(&automix, "/music/other.mp3").await;
+        assert!(owns_transition(&automix, Some("/music/next.mp3")));
+        assert!(automix.try_arm("/music/next.mp3").await.is_some());
     }
 
     #[test]
