@@ -3,7 +3,7 @@
 - 生成/校验时间：2026-12-28T13:44:56+08:00（UTC+8）
 - 环境：Windows / JERRYZERO-TS（PowerShell 7.6.4）；仓库：`E:\AI-dev-app\JLocal\jlocal-build\7-format-base`（`feat/format-base`，基于 `main@ea11e6b` / v1.13.2）。
 - 范围：仅新增测试用夹具与本清单，**不修改**格式白名单、扫描、元数据或播放行为；标准版行为不变。全部夹具为自行合成的 1 秒正弦波/确定性 PNG，无第三方版权素材。
-- 生成与校验脚本、完整报告、工具链在仓库外：`E:\AI-dev-app\JLocal\tools\audio-fixtures\`（`work-1d/validate_fixtures.py`、`work-1d/validation_report.json`、`manifest.json`）；工具二进制不进入 Git。
+- 生成与校验脚本、完整报告、工具链在仓库外：`E:\AI-dev-app\JLocal\tools\audio-fixtures\`（`work-1d/validate_fixtures.py`、`work-1d/validation_report.json`、`work-1d/validation_report_repo.json`、`manifest.json`）；工具二进制不进入 Git。
 
 ## 1. 锁定工具链与版本
 
@@ -89,7 +89,7 @@ ffmpeg -y -i ref_1s_stereo_16.wav -i ref_1s_stereo_alt_16.wav -map 0:a:0 -map 1:
 
 - **FFprobe 校验**：`ffprobe -v error -show_entries format=format_name,duration:format_tags:stream=index,codec_type,codec_name,sample_rate,channels,bits_per_raw_sample,duration:stream_disposition=default,attached_pic:stream_tags -of json <file>`。正样本要求：容器/编码名、采样率 44100、声道数、位深（有值者）、时长（除 SV8/特殊件见第 5 节）、标签键值与 `attached_pic` PNG 封面均匹配预设。
 - **FFmpeg 解码校验**：无损夹具解码为与参考同位深的 `pcm_s16le`/`pcm_s24le` 原始字节后与参考 WAV 解码原始 PCM **逐字节比较（`exact=true`）**；MPC 有损夹具解码为 `pcm_f32le` 后，跳过 481 帧解码延迟，再对 44100 帧参考做 SNR/相关性/最大误差校验。封面用 `ffmpeg -map 0:v:0 -c copy -f data pipe:1` 提取后与 `cover_32.png` 的 SHA-256 比较。
-- **总体结果**：21 个正样本全部通过（errors 为空）；4 个负样本按预期可复现损坏行为（见 5.4）；未列入清单文件为 0。完整报告：`tools/audio-fixtures/work-1d/validation_report.json`。
+- **总体结果**：21 个正样本全部通过（errors 为空）；4 个负样本按预期可复现损坏行为（见 5.4，校验脚本已对其断言，任一不符即非零退出）；未列入清单文件为 0。完整报告：`tools/audio-fixtures/work-1d/validation_report.json`（`work-1d/final` 原始样本）与 `tools/audio-fixtures/work-1d/validation_report_repo.json`（仓库内夹具副本，生成方式见第 6 节）。
 
 ### 4.1 APE（9 个）
 
@@ -165,7 +165,7 @@ ffmpeg -y -i ref_1s_stereo_16.wav -i ref_1s_stereo_alt_16.wav -map 0:a:0 -map 1:
 - 结论：**不能仅凭 FFprobe/FFmpeg 进程 exit code 判定损坏**；后续格式实现需结合解码帧数、stderr 与期望时长判定并给出用户可理解的「格式不支持/文件损坏」回退。
 
 ### 5.5 TAK 工具限制（高置信度实测）
-- `Takc.exe` 在本机隐藏非交互 shell 直接调用报 `EOSError Code 6`，本清单用 Frida spawn 生成；该限制属于测试工具链环境问题，不影响 TAK 夹具本身的格式正确性（FFprobe/FFmpeg 双校验通过）。1C 中「Windows Terminal 真实控制台会话可成功」的方式在当前会话中无法稳定复现，故以 Frida 脚本作为可复现生成路径。
+- `Takc.exe` 在本机隐藏非交互 shell 直接调用报 `EOSError Code 6`，本清单用 Frida spawn 生成；该限制属于测试工具链环境问题，不影响 TAK 夹具本身的格式正确性（FFprobe/FFmpeg 双校验通过）。1C 中「Windows Terminal 真实控制台会话可成功」的方式在当前会话中无法稳定复现，故以 Frida 脚本作为可复现生成路径；仓库外 `manifest.json` 的 1C `smokeResults` 保留当时交互控制台成功记录并已补注 1D 复测结论。
 
 ### 5.6 封面/标签验证结果
 - 文本标签：APE（`ape_16_stereo_tagged.ape`）含 `title=APE Tagged Fixture`、`track=7/12`、`comment=APE tag fixture`、`artist=JlocalMusic Test`、`album artist=JlocalMusic`、`album=Format Base 1D`、`year=2026`、`genre=Test`；TAK（`tak_16_stereo_tagged.tak`）含 `title=TAK Tagged Fixture`、`track=8/12` 等；MPC（SV7/SV8 tagged）含 `title=MPC Tagged Fixture`、`track=6/12` 等；MKA（`mka_cover.mka`）含 `title=MKA Cover Fixture`、`artist=JlocalMusic Test`、`album=Format Base 1D`、`track=5/12`（另有容器自带 `ENCODER=Lavf63.16.100`）。
@@ -179,5 +179,10 @@ ffmpeg -y -i ref_1s_stereo_16.wav -i ref_1s_stereo_alt_16.wav -map 0:a:0 -map 1:
 python validate_fixtures.py --final "E:\AI-dev-app\JLocal\jlocal-build\7-format-base\src-tauri\tests\fixtures\audio" --report validation_report_repo.json
 ```
 
-脚本对指定目录内 31 个夹具（不含本清单）逐一执行 FFprobe/FFmpeg 校验并打印每个正/负样本结果；任一正样本有错误即非零退出。不带参数时默认校验 `work-1d/final` 并写 `validation_report.json`。
+脚本对指定目录内 31 个夹具（不含本清单）逐一执行 FFprobe/FFmpeg 校验并打印每个正/负样本结果；任一正样本或负样本断言有错误即非零退出。不带参数时默认校验 `work-1d/final` 并写 `validation_report.json`；`--report validation_report_repo.json` 是在 `work-1d` 目录下另存的仓库副本校验报告，不会覆盖原始 `validation_report.json`。
+
+## 7. 第 1 步复核补充（2026-12-28）
+
+- 外部 `validate_fixtures.py` 增加负样本断言（APE/TAK 截断仍 exit 0 但仅部分解码、MPC 截断 0 帧、MKA 截断 FFprobe/FFmpeg 均非零且 0 帧）与 SV8 `duration` 可选但不得非零的断言；已对 `work-1d/final` 与仓库夹具重跑通过，审计副本报告：`tools/audio-fixtures/work-audit/validation_report_audit.json`。
+- 仓库 Rust 自测（`ffmpeg_decoder.rs`）补强：`new_format_fixture_files_are_present` 覆盖 31 个夹具 + 6 个参考/封面文件 + 本清单的存在性与文档尺寸；`new_format_lossless_fixtures_match_reference_pcm_bit_exact` 对 17 个无损夹具（含 MKA 第二轨）与参考 WAV 做逐字节 PCM 对照；`new_format_mpc_fixtures_decode_close_to_reference` 对 4 个 MPC 做 481 帧对齐后 SNR≥60 dB / correlation≥0.999 断言；`new_format_tagged_fixtures_expose_expected_tags_and_cover` 核验 5 个带标签夹具的标题/歌手/专辑/专辑歌手/轨号与 32×32 PNG 封面提取；`new_format_mka_multitrack_fixture_marks_second_track_default` 锁定 MKA 双轨夹具 track1 `default=1`；`decoder_handles_new_lossless_fixtures` 覆盖产品 `FfmpegDecoder` 全量解码 44100 帧与 `seek(22050)` 后继续解码。
 
