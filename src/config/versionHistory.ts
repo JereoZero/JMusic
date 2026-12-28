@@ -17,6 +17,11 @@ export interface BriefVersionEntry {
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
   {
+    version: 'v1.13.7',
+    date: '2026-12-28',
+    changes: ['兼容性与稳定性：完善兼容性校验与目录刷新逻辑，保持现有功能与界面不变'],
+  },
+  {
     version: 'v1.13.6',
     date: '2026-12-28',
     changes: [
@@ -1510,6 +1515,13 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  {
+    version: 'v1.13.7',
+    date: '2026-12-28',
+    changes: [
+      'Compatibility and stability: refined compatibility checks and folder refresh handling while keeping existing features and UI unchanged',
+    ],
+  },
   {
     version: 'v1.13.6',
     date: '2026-12-28',

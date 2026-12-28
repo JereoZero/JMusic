@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.13.7 (2026-12-28)
+
+> 1.13.7 小版本：按用户指示合并 9 号测试清理分支 `fix/9-test-cleanup @ 5a417f5`（两笔提交：`b325163` 合并重复 Tailwind v4 兼容契约测试、`5a417f5` 修复 `folder_watch` TTL 测试对系统启动时长的依赖）。仅测试与测试体调整，不改应用运行逻辑；同步 README、CHANGELOG 与设置页宏观版本介绍。本版本仅本地 commit + tag，未 push、未构建安装包。
+
+### 🧪 测试与稳定性维护
+
+- 合并 `LyricsTailwindCompat.test.ts` 与 `UiTailwindCompat.test.ts` 为共享规则表的 `TailwindCompat.test.ts`，保留歌词与 D1 视图/组件两套扫描范围。
+- `folder_watch` 存储缓存刷新测试改用未来时间点构造 TTL 场景，消除对系统启动时长（`Instant::now() - 6h` 下溢）的依赖，生产逻辑未改。
+
+### ✅ 验证与版本
+
+- 9 号分支验证：`npm run check` 217 files / 1860 passed / 6 skipped；`npm run check:pro` 217 files / 1864 passed / 2 skipped；`cargo fmt --all -- --check`、`cargo test --offline` 449 passed / 0 failed / 2 ignored。
+- 0 号合并后复验：`npm run check:pro` exit 0（217 files / 1864 passed / 2 skipped；首次运行 `AppStartupToast.test.tsx` 单项因并发负载 5000ms 超时，单文件复跑 5/5 通过且全量复跑通过）；`npm run build:pro` exit 0（Vite built 9.65s）；`cargo fmt --all -- --check` exit 0；`cargo test --offline folder_watch::tests::storage_cache_refreshes_on_root_change_ttl_or_unreachable -- --nocapture` 1 passed / 0 failed（450 filtered）。
+- 版本 1.13.7 已同步 `package.json`、`package-lock.json`、`src/config/index.ts`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 及设置页版本历史。
+
 ## v1.13.6 (2026-12-28)
 
 > 1.13.6 小版本：按用户指示合并 9 号已验收候选 `accept/9-20261228-devcfg-motion @ 1ef16f7`（含开发配置第 3 项 `abc8c96` 与歌单新建占位卡反馈 `1ef16f7`），以及 0 号自行修改并自测的日志诊断精简修复 `fix/log-copy-only @ 9261ab2`。同步 README、CHANGELOG 与设置页宏观版本介绍；本版本仅本地 commit + tag，未 push、未构建安装包。
