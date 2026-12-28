@@ -127,6 +127,143 @@ struct ProbeFormat {
 struct ProbeInfo {
     sample_rate: u32,
     num_frames: usize,
+    /// Musepack 的 gapless 前导裁剪帧数；`Some` 表示按 MPC 精确样本规则处理。
+    mpc_leading_skip: Option<usize>,
+}
+
+/// 从 Musepack 文件头解析真实可播放样本数与采样率。
+///
+/// FFmpeg 9.1 的 MPC 封装/解码存在两个偏差：SV7 不裁尾帧、SV7/SV8 都保留 481 帧
+/// 合成延迟，且 SV8 的容器时长为 0/N/A。这里按官方 libmpcdec r475 的规则直接
+/// 读取头部：SV7 使用 gapless 尾帧长度，SV8 使用样本总数与开头静音数。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MpcStreamInfo {
+    pub sample_rate: u32,
+    pub num_frames: usize,
+    pub start_skip: usize,
+}
+
+const MPC_SAMPLE_RATES: [u32; 4] = [44_100, 48_000, 37_800, 32_000];
+const MPC_FRAME_LENGTH: usize = 1152;
+const MPC_SYNTH_DELAY: usize = 481;
+
+fn read_mpc_varlen(bytes: &[u8], position: &mut usize) -> Option<u64> {
+    let mut value: u64 = 0;
+    for _ in 0..9 {
+        let byte = *bytes.get(*position)?;
+        *position += 1;
+        value = value
+            .checked_mul(128)?
+            .checked_add(u64::from(byte & 0x7F))?;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn parse_mpc_sv7_header(header: &[u8]) -> Option<MpcStreamInfo> {
+    if header.len() < 32 || &header[..3] != b"MP+" || !matches!(header[3], 0x07 | 0x17) {
+        return None;
+    }
+    let frames = u32::from_le_bytes(header[4..8].try_into().ok()?) as usize;
+    if frames == 0 {
+        return None;
+    }
+    let flags = u32::from_le_bytes(header[8..12].try_into().ok()?);
+    let rate_index = ((flags >> 16) & 3) as usize;
+    let sample_rate = *MPC_SAMPLE_RATES.get(rate_index)?;
+
+    let mut extradata = [0u8; 16];
+    extradata.copy_from_slice(&header[8..24]);
+    for word in extradata.chunks_exact_mut(4) {
+        word.reverse();
+    }
+    let is_true_gapless = (extradata[12] & 0x80) != 0;
+    let raw_last_frame =
+        ((u16::from(extradata[12]) << 4) | (u16::from(extradata[13]) >> 4)) & 0x07FF;
+    let last_frame_samples = usize::from(raw_last_frame);
+    let last_frame_samples = if last_frame_samples == 0 {
+        MPC_FRAME_LENGTH
+    } else if last_frame_samples <= MPC_FRAME_LENGTH {
+        last_frame_samples
+    } else {
+        return None;
+    };
+
+    let total = frames.checked_mul(MPC_FRAME_LENGTH)?;
+    let num_frames = if is_true_gapless {
+        total.checked_sub(MPC_FRAME_LENGTH - last_frame_samples)?
+    } else {
+        total.checked_sub(MPC_SYNTH_DELAY)?
+    };
+    if num_frames == 0 {
+        return None;
+    }
+    Some(MpcStreamInfo {
+        sample_rate,
+        num_frames,
+        start_skip: MPC_SYNTH_DELAY,
+    })
+}
+
+fn parse_mpc_sv8_header(header: &[u8]) -> Option<MpcStreamInfo> {
+    if header.len() < 8 || &header[..4] != b"MPCK" || &header[4..6] != b"SH" {
+        return None;
+    }
+    let mut position = 6usize;
+    let packet_size = read_mpc_varlen(header, &mut position)?;
+    if packet_size < 3 {
+        return None;
+    }
+    let version = *header.get(position + 4)?;
+    if version != 8 {
+        return None;
+    }
+    position += 5; // CRC(4) + stream version(1)
+    let samples = read_mpc_varlen(header, &mut position)?;
+    let beginning_silence = read_mpc_varlen(header, &mut position)?;
+    if samples == 0 || beginning_silence >= samples {
+        return None;
+    }
+    let fields = header.get(position..position + 2)?;
+    let combined = u16::from_be_bytes([fields[0], fields[1]]);
+    let rate_index = ((combined >> 13) & 0x07) as usize;
+    let sample_rate = *MPC_SAMPLE_RATES.get(rate_index)?;
+    let channels = usize::from(((combined >> 4) & 0x0F) as u8) + 1;
+    if channels == 0 || channels > 16 {
+        return None;
+    }
+    let num_frames = usize::try_from(samples.checked_sub(beginning_silence)?).ok()?;
+    if num_frames == 0 {
+        return None;
+    }
+    let start_skip = MPC_SYNTH_DELAY.checked_add(usize::try_from(beginning_silence).ok()?)?;
+    Some(MpcStreamInfo {
+        sample_rate,
+        num_frames,
+        start_skip,
+    })
+}
+
+/// 解析 Musepack SV7/SV8 头；仅支持 `.mpc`，不支持旧 `.mp+`/`.mpp`。
+pub(crate) fn parse_mpc_stream_info(path: &Path) -> Option<MpcStreamInfo> {
+    if !path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mpc"))
+    {
+        return None;
+    }
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut header = [0u8; 64];
+    let read = file.read(&mut header).ok()?;
+    let header = &header[..read];
+    if header.starts_with(b"MPCK") {
+        parse_mpc_sv8_header(header)
+    } else {
+        parse_mpc_sv7_header(header)
+    }
 }
 
 /// 通过 FFprobe 读取的通用元数据（供 Pro 构建补齐 lofty 不支持的格式）。
@@ -305,8 +442,30 @@ pub(crate) fn probe_metadata(path: &Path) -> Result<FfprobeMetadata, FfmpegDecod
         return Err(FfmpegDecoderError::ProbeFailed(message));
     }
 
-    parse_ffprobe_metadata_json(&output.stdout)
-        .ok_or_else(|| FfmpegDecoderError::ProbeParse("FFprobe 未返回可用元数据".to_string()))
+    let mut metadata = parse_ffprobe_metadata_json(&output.stdout);
+    if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mpc"))
+    {
+        let info = parse_mpc_stream_info(path).ok_or(FfmpegDecoderError::InvalidMediaInfo)?;
+        let duration = info.num_frames as f64 / f64::from(info.sample_rate);
+        match metadata.as_mut() {
+            Some(metadata) => metadata.duration = duration,
+            None => {
+                metadata = Some(FfprobeMetadata {
+                    title: None,
+                    artist: None,
+                    album: None,
+                    album_artist: None,
+                    duration,
+                    track_number: None,
+                    cover_stream_index: None,
+                });
+            }
+        }
+    }
+    metadata.ok_or_else(|| FfmpegDecoderError::ProbeParse("FFprobe 未返回可用元数据".to_string()))
 }
 
 /// 提取内嵌封面的字节上限：避免损坏/恶意文件让 FFmpeg 解码出的 PNG 无限膨胀。
@@ -437,6 +596,18 @@ fn probe_file(ffprobe: &Path, path: &Path) -> Result<ProbeInfo, FfmpegDecoderErr
         .streams
         .first()
         .ok_or(FfmpegDecoderError::InvalidMediaInfo)?;
+    if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mpc"))
+    {
+        let info = parse_mpc_stream_info(path).ok_or(FfmpegDecoderError::InvalidMediaInfo)?;
+        return Ok(ProbeInfo {
+            sample_rate: info.sample_rate,
+            num_frames: info.num_frames,
+            mpc_leading_skip: Some(info.start_skip),
+        });
+    }
     let sample_rate = stream
         .sample_rate
         .as_deref()
@@ -452,6 +623,7 @@ fn probe_file(ffprobe: &Path, path: &Path) -> Result<ProbeInfo, FfmpegDecoderErr
     Ok(ProbeInfo {
         sample_rate,
         num_frames,
+        mpc_leading_skip: None,
     })
 }
 
@@ -460,6 +632,8 @@ pub struct FfmpegDecoder {
     ffmpeg_path: PathBuf,
     sample_rate: u32,
     num_frames: usize,
+    mpc_leading_skip: Option<usize>,
+    frames_to_discard: usize,
     current_frame: usize,
     child: Option<Child>,
     stdout: Option<ChildStdout>,
@@ -480,6 +654,8 @@ impl FfmpegDecoder {
             ffmpeg_path: ffmpeg_path.to_path_buf(),
             sample_rate: info.sample_rate,
             num_frames: info.num_frames,
+            mpc_leading_skip: info.mpc_leading_skip,
+            frames_to_discard: 0,
             current_frame: 0,
             child: None,
             stdout: None,
@@ -498,9 +674,17 @@ impl FfmpegDecoder {
             .arg("error")
             .arg("-nostdin")
             .arg("-xerror");
-        if start_frame > 0 {
-            let start_secs = start_frame as f64 / f64::from(self.sample_rate);
-            command.arg("-ss").arg(format!("{start_secs:.6}"));
+        // FFmpeg 9.1 的 MPC 解复用器不支持可靠 seek（SV8 的 -ss 仍从开头输出，
+        // SV7 的 -ss 落点也不等于目标样本）；MPC 统一从文件头解码，再按官方
+        // gapless 规则丢弃前导与 seek 偏移，保证样本级对齐。
+        if let Some(mpc_skip) = self.mpc_leading_skip {
+            self.frames_to_discard = mpc_skip.saturating_add(start_frame);
+        } else {
+            self.frames_to_discard = 0;
+            if start_frame > 0 {
+                let start_secs = start_frame as f64 / f64::from(self.sample_rate);
+                command.arg("-ss").arg(format!("{start_secs:.6}"));
+            }
         }
         command
             .arg("-i")
@@ -570,7 +754,79 @@ impl FfmpegDecoder {
         Ok(vec![Frame::new(0.0, 0.0); count])
     }
 
+    /// 丢弃 MPC 前导合成延迟与 seek 偏移对应的解码帧。
+    fn discard_frames(&mut self) -> Result<(), FfmpegDecoderError> {
+        let mut buffer = [0u8; CHUNK_BYTES];
+        while self.frames_to_discard > 0 {
+            let frames_to_read = self.frames_to_discard.min(FRAMES_PER_CHUNK);
+            let want_bytes = frames_to_read * BYTES_PER_FRAME;
+            if self.stdout.is_none() {
+                return Err(FfmpegDecoderError::DecodeFailed(
+                    "FFmpeg 未输出完整的 MPC 音频流".to_string(),
+                ));
+            }
+            let mut filled = 0usize;
+            let mut read_error = None;
+            let mut reached_eof = false;
+            {
+                let Some(stdout) = self.stdout.as_mut() else {
+                    return Err(FfmpegDecoderError::DecodeFailed(
+                        "FFmpeg 未输出完整的 MPC 音频流".to_string(),
+                    ));
+                };
+                while filled < want_bytes {
+                    match stdout.read(&mut buffer[filled..want_bytes]) {
+                        Ok(0) => {
+                            reached_eof = true;
+                            break;
+                        }
+                        Ok(read) => filled += read,
+                        Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                        Err(error) => {
+                            read_error = Some(error);
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some(error) = read_error {
+                self.stop_process();
+                return Err(FfmpegDecoderError::Io(error));
+            }
+            let complete_frames = filled / BYTES_PER_FRAME;
+            if complete_frames < frames_to_read {
+                if reached_eof {
+                    self.finish_stream()?;
+                }
+                self.stop_process();
+                return Err(FfmpegDecoderError::DecodeFailed(
+                    "FFmpeg 未输出完整的 MPC 音频流".to_string(),
+                ));
+            }
+            self.frames_to_discard -= complete_frames;
+        }
+        Ok(())
+    }
+
     fn decode_chunk(&mut self) -> Result<Vec<Frame>, FfmpegDecoderError> {
+        if self.current_frame >= self.num_frames {
+            self.stop_process();
+            return Err(FfmpegDecoderError::EndOfStream);
+        }
+        if self.frames_to_discard > 0 {
+            self.discard_frames()?;
+        }
+        if self.stdout.is_none() {
+            if self.mpc_leading_skip.is_some() && self.current_frame < self.num_frames {
+                return Err(FfmpegDecoderError::DecodeFailed(
+                    "FFmpeg 未输出足够的 MPC 音频帧".to_string(),
+                ));
+            }
+            return self.pad_silence_to_declared_end();
+        }
+        let remaining = self.num_frames - self.current_frame;
+        let want_frames = remaining.min(FRAMES_PER_CHUNK);
+        let want_bytes = want_frames * BYTES_PER_FRAME;
         let mut buffer = [0u8; CHUNK_BYTES];
         let mut filled = 0usize;
         let mut read_error = None;
@@ -578,10 +834,12 @@ impl FfmpegDecoder {
 
         {
             let Some(stdout) = self.stdout.as_mut() else {
-                return self.pad_silence_to_declared_end();
+                return Err(FfmpegDecoderError::DecodeFailed(
+                    "FFmpeg 未输出足够的 MPC 音频帧".to_string(),
+                ));
             };
-            while filled < CHUNK_BYTES {
-                match stdout.read(&mut buffer[filled..]) {
+            while filled < want_bytes {
+                match stdout.read(&mut buffer[filled..want_bytes]) {
                     Ok(0) => {
                         reached_eof = true;
                         break;
@@ -607,6 +865,11 @@ impl FfmpegDecoder {
 
         let complete_frames = filled / BYTES_PER_FRAME;
         if complete_frames == 0 {
+            if self.mpc_leading_skip.is_some() {
+                return Err(FfmpegDecoderError::DecodeFailed(
+                    "FFmpeg 未输出足够的 MPC 音频帧".to_string(),
+                ));
+            }
             return self.pad_silence_to_declared_end();
         }
 
@@ -639,6 +902,12 @@ impl KiraDecoder for FfmpegDecoder {
     fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
         let index = index.min(self.num_frames);
         if self.stdout.is_some() && index == self.current_frame {
+            return Ok(index);
+        }
+        if self.mpc_leading_skip.is_some() && index == self.num_frames {
+            self.stop_process();
+            self.frames_to_discard = 0;
+            self.current_frame = index;
             return Ok(index);
         }
         self.spawn_at(index)?;
@@ -806,6 +1075,106 @@ mod tests {
     #[test]
     fn decoder_spawns_reads_pcm_and_seeks() {
         assert_fixture_decodes_and_seeks("wma.wma", 22_050);
+    }
+
+    #[test]
+    fn mpc_stream_info_parser_reads_authoritative_sv7_sv8_gapless_lengths() {
+        for name in NEW_FORMAT_MPC_FIXTURES {
+            let path = PathBuf::from(fixture_path(name));
+            let info =
+                parse_mpc_stream_info(&path).unwrap_or_else(|| panic!("parse MPC header {name}"));
+            assert_eq!(info.sample_rate, 44_100, "{name}");
+            assert_eq!(info.num_frames, 44_100, "{name}");
+            assert_eq!(info.start_skip, 481, "{name}");
+        }
+        let sv7 = parse_mpc_stream_info(&PathBuf::from(fixture_path("mpc_sv7_stereo.mpc")))
+            .expect("SV7 header");
+        let sv8 = parse_mpc_stream_info(&PathBuf::from(fixture_path("mpc_sv8_stereo.mpc")))
+            .expect("SV8 header");
+        assert_eq!(sv7, sv8);
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let legacy = tmp.path().join("legacy.mp+");
+        std::fs::copy(fixture_path("mpc_sv7_stereo.mpc"), &legacy).unwrap();
+        assert!(parse_mpc_stream_info(&legacy).is_none());
+    }
+
+    #[test]
+    fn mpc_decoder_trims_gapless_and_seeks_exactly() {
+        let Some((ffmpeg, _ffprobe)) = require_ffmpeg_tools("MPC gapless decode and seek") else {
+            return;
+        };
+        for name in NEW_FORMAT_MPC_FIXTURES {
+            let path = fixture_path(name);
+            let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg)
+                .unwrap_or_else(|e| panic!("open {name}: {e}"));
+            assert_eq!(decoder.sample_rate(), 44_100, "{name}");
+            assert_eq!(decoder.num_frames(), 44_100, "{name}");
+
+            let mut full = Vec::with_capacity(44_100);
+            loop {
+                match decoder.decode() {
+                    Ok(frames) => {
+                        assert!(!frames.is_empty(), "{name} empty chunk before end");
+                        full.extend(frames.iter().map(|frame| (frame.left, frame.right)));
+                    }
+                    Err(FfmpegDecoderError::EndOfStream) => break,
+                    Err(error) => panic!("decode {name}: {error}"),
+                }
+            }
+            assert_eq!(full.len(), 44_100, "{name} playable frames");
+
+            assert_eq!(decoder.seek(22_050).expect("seek midpoint"), 22_050);
+            let mut tail = Vec::with_capacity(22_050);
+            loop {
+                match decoder.decode() {
+                    Ok(frames) => {
+                        assert!(!frames.is_empty(), "{name} empty chunk after seek");
+                        tail.extend(frames.iter().map(|frame| (frame.left, frame.right)));
+                    }
+                    Err(FfmpegDecoderError::EndOfStream) => break,
+                    Err(error) => panic!("decode after seek {name}: {error}"),
+                }
+            }
+            assert_eq!(tail.len(), 22_050, "{name} frames after seek");
+            for (index, (actual, expected)) in tail.iter().zip(&full[22_050..]).enumerate() {
+                assert!(
+                    (actual.0 - expected.0).abs() < 1e-6 && (actual.1 - expected.1).abs() < 1e-6,
+                    "{name} seek sample mismatch at {index}: {actual:?} vs {expected:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn truncated_mpc_reports_decode_failure_instead_of_padding_silence() {
+        let Some((ffmpeg, _ffprobe)) = require_ffmpeg_tools("truncated MPC failure semantics")
+        else {
+            return;
+        };
+        let path = fixture_path("negative_truncated.mpc");
+        let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg)
+            .expect("truncated MPC header should still open");
+        assert_eq!(decoder.num_frames(), 44_100);
+        let mut decoded = 0usize;
+        let error = loop {
+            match decoder.decode() {
+                Ok(frames) => {
+                    assert!(!frames.is_empty(), "truncated MPC returned empty success");
+                    decoded += frames.len();
+                    assert!(
+                        decoded < 44_100,
+                        "truncated MPC decoded too much: {decoded}"
+                    );
+                }
+                Err(error) => break error,
+            }
+        };
+        assert!(
+            matches!(&error, FfmpegDecoderError::DecodeFailed(_)),
+            "expected DecodeFailed, got {error:?}"
+        );
+        assert!(decoded < 44_100);
     }
 
     #[test]

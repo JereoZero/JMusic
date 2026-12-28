@@ -644,6 +644,7 @@ impl FolderScanner {
             "qmc" | "qmc0" | "qmc3" => "QQ音乐加密格式",
             "ape" => "APE格式",
             "tak" => "TAK格式",
+            "mpc" => "MPC格式",
             "wv" | "wvc" => "WavPack格式",
             "wma" => "WMA格式",
             "tta" => "TTA格式",
@@ -934,6 +935,97 @@ mod tests {
             for song in &result.encrypted_songs {
                 assert!(song.is_placeholder);
                 assert!(song.title.contains("[TAK格式]"), "title: {}", song.title);
+                assert_eq!(song.artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+                assert_eq!(song.album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+                assert!(song.cover.is_none());
+            }
+        }
+    }
+
+    /// 真实 MPC 夹具扫描：SV7/SV8 在 Pro 版按 1.000s 正常歌曲入库，标准版保持
+    /// 「MPC格式」占位；`.mp+`/`.mpp` 旧扩展名不放开。
+    #[tokio::test]
+    async fn mpc_fixtures_scan_as_normal_songs_only_in_pro_build() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let fixture_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        for name in [
+            "mpc_sv7_stereo.mpc",
+            "mpc_sv7_tagged.mpc",
+            "mpc_sv8_stereo.mpc",
+            "mpc_sv8_tagged.mpc",
+        ] {
+            std::fs::copy(fixture_dir.join(name), tmp.path().join(name)).unwrap();
+        }
+        std::fs::copy(
+            fixture_dir.join("mpc_sv7_stereo.mpc"),
+            tmp.path().join("legacy.mp+"),
+        )
+        .unwrap();
+        std::fs::copy(
+            fixture_dir.join("mpc_sv8_stereo.mpc"),
+            tmp.path().join("legacy.mpp"),
+        )
+        .unwrap();
+
+        let result = FolderScanner::with_timeout(Duration::from_secs(30))
+            .scan(tmp.path().to_str().unwrap(), HashMap::new(), TestEmitter)
+            .await
+            .unwrap();
+
+        if cfg!(feature = "pro-formats") {
+            assert!(result.encrypted_songs.is_empty());
+            assert!(
+                result.metadata_errors.is_empty(),
+                "unexpected metadata errors: {:?}",
+                result.metadata_errors
+            );
+            assert_eq!(result.normal_songs.len(), 4);
+            assert!(
+                result
+                    .normal_songs
+                    .iter()
+                    .all(|song| song.path.ends_with(".mpc")),
+                "legacy .mp+ / .mpp must not enter the library"
+            );
+            for song in &result.normal_songs {
+                assert!((song.duration - 1.0).abs() < 0.001, "{}", song.path);
+                assert!(!song.is_placeholder);
+            }
+            let tagged = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("mpc_sv7_tagged.mpc"))
+                .expect("tagged SV7 song");
+            assert_eq!(tagged.title, "MPC Tagged Fixture");
+            assert_eq!(tagged.artist, "JlocalMusic Test");
+            assert_eq!(tagged.album, "Format Base 1D");
+            assert_eq!(tagged.album_artist.as_deref(), Some("JlocalMusic"));
+            assert_eq!(tagged.track_number, Some(6));
+            assert!(tagged.cover.is_some(), "tagged MPC cover should persist");
+            let plain = result
+                .normal_songs
+                .iter()
+                .find(|song| song.path.ends_with("mpc_sv8_stereo.mpc"))
+                .expect("plain SV8 song");
+            assert_eq!(plain.title, "mpc_sv8_stereo");
+            assert_eq!(plain.artist, "Unknown Artist");
+            assert_eq!(plain.album, "Unknown Album");
+            assert!(plain.cover.is_none());
+        } else {
+            assert!(result.normal_songs.is_empty());
+            assert!(result.metadata_errors.is_empty());
+            assert_eq!(result.encrypted_songs.len(), 4);
+            assert!(
+                result
+                    .encrypted_songs
+                    .iter()
+                    .all(|song| song.path.ends_with(".mpc")),
+                "legacy .mp+ / .mpp must remain ignored"
+            );
+            for song in &result.encrypted_songs {
+                assert!(song.is_placeholder);
+                assert!(song.title.contains("[MPC格式]"), "title: {}", song.title);
                 assert_eq!(song.artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
                 assert_eq!(song.album, UNSUPPORTED_PLACEHOLDER_ALBUM);
                 assert!(song.cover.is_none());

@@ -42,11 +42,25 @@ impl MetadataExtractor {
 
     pub fn extract_blocking(path: &str) -> anyhow::Result<Metadata> {
         let path = Path::new(path);
+        // MPC 优先走 FFprobe 兜底：lofty 读到的 SV7 时长不裁剪 gapless（1.0188s 而非
+        // 1.0000s），且 APEv2 图片项需要由 FFmpeg 按 attached_pic 流解码。
+        #[cfg(feature = "pro-formats")]
+        if is_pro_format_path(path)
+            && path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("mpc"))
+        {
+            if let Ok(metadata) = Self::extract_with_ffprobe(path) {
+                return Ok(metadata);
+            }
+        }
         match Self::extract_with_lofty(path) {
             Ok(metadata) => Ok(metadata),
             Err(error) => {
                 // Pro 构建新增的 WMA/TAK/TTA 不在 lofty 支持范围内，用 FFprobe 兜底读取
-                // 标题/歌手/专辑/时长；APE 可由 lofty 读取属性与 APEv2 文本标签，
+                // 标题/歌手/专辑/时长；MPC 还会用官方头部规则覆盖 FFprobe 不准确的时长；
+                // APE 可由 lofty 读取属性与 APEv2 文本标签，
                 // 其封面由 `extract_ape_cover` 直接解析 ApeTag 二进制图片项。
                 // 标准版行为保持不变。
                 #[cfg(feature = "pro-formats")]
@@ -435,6 +449,49 @@ mod tests {
         let cover = metadata.cover.expect("TAK tagged fixture cover");
         let image = image::load_from_memory(&cover).expect("decode TAK cover");
         assert_eq!((image.width(), image.height()), (32, 32));
+    }
+
+    /// MPC 真实样本：FFprobe 提供标签/封面，SV8 无标签时也要能凭头部时长入库；
+    /// 时长必须按官方 libmpcdec 的 gapless 样本数计算（1.000s，而不是 1.0188s）。
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_mpc_fixtures_extract_metadata_and_cover() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffmpeg", "metadata MPC fixtures");
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffprobe", "metadata MPC fixtures");
+            return;
+        }
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        for name in ["mpc_sv7_stereo.mpc", "mpc_sv8_stereo.mpc"] {
+            let path = fixture_dir.join(name);
+            let metadata = MetadataExtractor::extract_blocking(path.to_str().unwrap())
+                .unwrap_or_else(|error| panic!("extract {name}: {error}"));
+            assert!(
+                (metadata.duration - 1.0).abs() < 0.001,
+                "{name} duration should be 1.0s, got {}",
+                metadata.duration
+            );
+            assert!(metadata.title.is_none(), "{name} should have no title tag");
+            assert!(metadata.cover.is_none(), "{name} should have no cover");
+        }
+
+        for name in ["mpc_sv7_tagged.mpc", "mpc_sv8_tagged.mpc"] {
+            let path = fixture_dir.join(name);
+            let metadata = MetadataExtractor::extract_blocking(path.to_str().unwrap())
+                .unwrap_or_else(|error| panic!("extract {name}: {error}"));
+            assert_eq!(metadata.title.as_deref(), Some("MPC Tagged Fixture"));
+            assert_eq!(metadata.artist.as_deref(), Some("JlocalMusic Test"));
+            assert_eq!(metadata.album.as_deref(), Some("Format Base 1D"));
+            assert_eq!(metadata.album_artist.as_deref(), Some("JlocalMusic"));
+            assert_eq!(metadata.track_number, Some(6));
+            assert!((metadata.duration - 1.0).abs() < 0.001);
+            let cover = metadata.cover.expect("MPC tagged fixture cover");
+            let image = image::load_from_memory(&cover).expect("decode MPC cover");
+            assert_eq!((image.width(), image.height()), (32, 32));
+        }
     }
 
     /// 真实样本端到端：WMA（WM/Picture）与 TTA（APEv2 Cover Art）的标签兜底

@@ -148,7 +148,18 @@ describe('libraryStore', () => {
           return {
             success: true,
             data: {
-              supported_extensions: ['mp3', 'oga', '.WMA', 'APE', 'TAK', 'wv', 'tta', 'mp3', ''],
+              supported_extensions: [
+                'mp3',
+                'oga',
+                '.WMA',
+                'APE',
+                'TAK',
+                'MPC',
+                'wv',
+                'tta',
+                'mp3',
+                '',
+              ],
               pro_formats: true,
             },
           } as never
@@ -163,6 +174,7 @@ describe('libraryStore', () => {
       expect(supported.has('wma')).toBe(true)
       expect(supported.has('ape')).toBe(true)
       expect(supported.has('tak')).toBe(true)
+      expect(supported.has('mpc')).toBe(true)
       expect(supported.has('wv')).toBe(true)
       expect(supported.has('tta')).toBe(true)
       expect(supported.has('oga')).toBe(true)

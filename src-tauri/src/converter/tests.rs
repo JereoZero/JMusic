@@ -124,7 +124,9 @@ fn collects_only_unsupported_files() {
 #[test]
 fn pro_excludes_library_formats_from_conversion_sources() {
     let tmp = tempfile::TempDir::new().unwrap();
-    for name in ["a.wma", "b.wv", "c.tta", "d.ape", "g.tak", "e.wvc", "f.ncm"] {
+    for name in [
+        "a.wma", "b.wv", "c.tta", "d.ape", "g.tak", "h.mpc", "e.wvc", "f.ncm",
+    ] {
         fs::write(tmp.path().join(name), b"x").unwrap();
     }
 
