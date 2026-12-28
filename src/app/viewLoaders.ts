@@ -1,14 +1,33 @@
 import type { ViewType } from '../types'
+import { createPreloadableView } from './preloadableView'
 
-// 仅在实际切到对应视图/进入歌词页时才加载：
-// LyricsView 依赖 lrc-file-parser，SettingsView 体积较大，都无需进首屏关键路径。
+// 顶层视图仍然按需拆 chunk，但通过预加载包装器共享模块快照：
+// 启动预热 / 侧栏预取完成后，首次进入直接同步渲染真实组件，不再触发 React.lazy 首次 suspend。
 // 首屏默认渲染的 LikedView 保持静态引入，避免组件懒加载反而增加首屏开销。
-export const loadLocalView = () => import('../views/LocalView')
-export const loadAlbumsView = () => import('../views/AlbumsView')
-export const loadPlaylistsView = () => import('../views/PlaylistsView')
-export const loadHiddenView = () => import('../views/HiddenView')
-export const loadHistoryView = () => import('../views/HistoryView')
-export const loadSettingsView = () => import('../views/SettingsView')
+const localView = createPreloadableView(() => import('../views/LocalView'), 'LocalView')
+const albumsView = createPreloadableView(() => import('../views/AlbumsView'), 'AlbumsView')
+const playlistsView = createPreloadableView(() => import('../views/PlaylistsView'), 'PlaylistsView')
+const hiddenView = createPreloadableView(() => import('../views/HiddenView'), 'HiddenView')
+const historyView = createPreloadableView(() => import('../views/HistoryView'), 'HistoryView')
+const settingsView = createPreloadableView<{ onShowShortcuts?: () => void }>(
+  () => import('../views/SettingsView'),
+  'SettingsView'
+)
+
+export const LocalView = localView.Component
+export const AlbumsView = albumsView.Component
+export const PlaylistsView = playlistsView.Component
+export const HiddenView = hiddenView.Component
+export const HistoryView = historyView.Component
+export const SettingsView = settingsView.Component
+
+export const loadLocalView = localView.preload
+export const loadAlbumsView = albumsView.preload
+export const loadPlaylistsView = playlistsView.preload
+export const loadHiddenView = hiddenView.preload
+export const loadHistoryView = historyView.preload
+export const loadSettingsView = settingsView.preload
+
 export const loadLyricsView = () => import('../views/LyricsView')
 export const loadMiniPlayerView = () => import('../views/MiniPlayerView')
 

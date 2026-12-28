@@ -48,6 +48,7 @@ vi.mock('../../stores/playlistStore', () => ({
 import { useStartupWarmup } from '../useStartupWarmup'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
+import * as librarySelectors from '../../utils/librarySelectors'
 import { IDLE_COMMON_PREFETCH_LOADERS, WARMUP_TIMING } from '../../app/viewLoaders'
 
 const ORIGINAL_COMMON_LOADERS = [...IDLE_COMMON_PREFETCH_LOADERS]
@@ -110,6 +111,26 @@ describe('useStartupWarmup', () => {
     act(() => result.current.prefetchView('local'))
     act(() => result.current.prefetchView('albums'))
 
+    unmount()
+  })
+
+  it('侧栏重复悬停同一曲库状态时复用预热目标，曲库状态变化后重新计算', () => {
+    const prevHiddenPaths = useLibraryStore.getState().hiddenPaths
+    const buildIndexSpy = vi.spyOn(librarySelectors, 'buildLibraryIndex')
+    const { result, unmount } = renderHook(() => useStartupWarmup())
+
+    act(() => result.current.prefetchView('local'))
+    act(() => result.current.prefetchView('local'))
+    act(() => result.current.prefetchView('albums'))
+    expect(buildIndexSpy).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      useLibraryStore.setState({ hiddenPaths: new Set([S1.path]) })
+    })
+    act(() => result.current.prefetchView('local'))
+    expect(buildIndexSpy).toHaveBeenCalledTimes(2)
+
+    useLibraryStore.setState({ hiddenPaths: prevHiddenPaths })
     unmount()
   })
 

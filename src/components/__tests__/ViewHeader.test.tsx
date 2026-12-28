@@ -3,6 +3,7 @@ import { render, act, fireEvent } from '../../test/utils'
 import ViewHeader from '../ViewHeader'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
+import { ViewActiveContext } from '../../app/viewActivity'
 
 describe('ViewHeader', () => {
   it('平面主题下搜索框通过局部 CSS 变量参考底边栏深度', () => {
@@ -101,5 +102,23 @@ describe('ViewHeader', () => {
     expect(right).not.toBeNull()
     expect(titleGroup).toContainElement(count)
     expect(count).toHaveClass('view-header-count')
+  })
+
+  it('搜索框仅用视图激活标记暴露给全局热键，不写死重复 id；隐藏视图不暴露', () => {
+    const { getByLabelText, rerender } = render(
+      <ViewHeader title="歌曲" searchValue="" onSearchChange={vi.fn()} />
+    )
+    const activeInput = getByLabelText('搜索歌曲')
+    expect(activeInput).not.toHaveAttribute('id')
+    expect(activeInput).toHaveAttribute('data-search-input', 'true')
+
+    rerender(
+      <ViewActiveContext.Provider value={false}>
+        <ViewHeader title="歌曲" searchValue="" onSearchChange={vi.fn()} />
+      </ViewActiveContext.Provider>
+    )
+    const hiddenInput = getByLabelText('搜索歌曲')
+    expect(hiddenInput).not.toHaveAttribute('id')
+    expect(hiddenInput).not.toHaveAttribute('data-search-input')
   })
 })

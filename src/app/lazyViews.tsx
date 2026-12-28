@@ -1,11 +1,11 @@
 import { lazy } from 'react'
 import {
-  loadLocalView,
-  loadAlbumsView,
-  loadPlaylistsView,
-  loadHiddenView,
-  loadHistoryView,
-  loadSettingsView,
+  LocalView,
+  AlbumsView,
+  PlaylistsView,
+  HiddenView,
+  HistoryView,
+  SettingsView,
   loadLyricsView,
   loadMiniPlayerView,
   loadAlertDialog,
@@ -15,12 +15,8 @@ import {
   loadCommandPalette,
 } from './viewLoaders'
 
-export const LocalView = lazy(loadLocalView)
-export const AlbumsView = lazy(loadAlbumsView)
-export const PlaylistsView = lazy(loadPlaylistsView)
-export const HiddenView = lazy(loadHiddenView)
-export const HistoryView = lazy(loadHistoryView)
-export const SettingsView = lazy(loadSettingsView)
+export { LocalView, AlbumsView, PlaylistsView, HiddenView, HistoryView, SettingsView }
+
 export const LyricsView = lazy(loadLyricsView)
 export const MiniPlayerView = lazy(loadMiniPlayerView)
 

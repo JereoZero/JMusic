@@ -19,6 +19,9 @@ interface ViewNavigationProps {
  */
 export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
   const [currentView, setCurrentView] = useState<ViewType>('liked')
+  // 侧栏高亮是点击反馈，走 urgent 更新；真正的内容切换留在 transition 里，
+  // 避免预加载视图同步挂载时把侧栏选中态一起拖到长 render 之后才提交。
+  const [activeView, setActiveView] = useState<ViewType>('liked')
   const currentViewRef = useRef<ViewType>('liked')
   const previousViewRef = useRef<ViewType>('liked')
   const [showLyrics, setShowLyricsState] = useState(false)
@@ -56,6 +59,17 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
     viewHistoryRef.current = { entries, index: entries.length - 1 }
   }, [])
 
+  const scheduleViewSwitch = useCallback(
+    (view: ViewType) => {
+      setActiveView(view)
+      startViewTransition(() => {
+        setShowLyrics(false)
+        setCurrentView(view)
+      })
+    },
+    [setShowLyrics, startViewTransition]
+  )
+
   const handleViewChange = useCallback(
     (view: ViewType) => {
       // 明确点了某个导航项就是想看那个视图，mini 卡片不该继续占着主内容区
@@ -71,12 +85,9 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
       if (from === view && (view === 'local' || view === 'liked')) {
         window.dispatchEvent(new Event(RESET_SONG_LIST_SCROLL_EVENT))
       }
-      startViewTransition(() => {
-        setShowLyrics(false)
-        setCurrentView(view)
-      })
+      scheduleViewSwitch(view)
     },
-    [cancelToNormal, pushViewHistory, setShowLyrics]
+    [cancelToNormal, pushViewHistory, scheduleViewSwitch]
   )
 
   // 视图返回 / 前进：先让当前视图的详情页消费，否则按视图历史切换
@@ -104,12 +115,9 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
       }
       currentViewRef.current = target
       setViewEnterDir(resolveEnterDirection(from, target))
-      startViewTransition(() => {
-        setShowLyrics(false)
-        setCurrentView(target)
-      })
+      scheduleViewSwitch(target)
     },
-    [cancelToNormal, setShowLyrics]
+    [cancelToNormal, scheduleViewSwitch]
   )
 
   // 点击侧栏空白处：歌词模式下退出歌词页。
@@ -165,11 +173,8 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
     }
     currentViewRef.current = target
     setViewEnterDir(resolveEnterDirection(from, target))
-    startViewTransition(() => {
-      setShowLyrics(false)
-      setCurrentView(target)
-    })
-  }, [cancelToNormal, pushViewHistory, setShowLyrics])
+    scheduleViewSwitch(target)
+  }, [cancelToNormal, pushViewHistory, scheduleViewSwitch])
 
   const handleToggleLyrics = useCallback(() => {
     // 先同步更新 ref 再排 transition：pending 期间连续点击也能按最新意图切换
@@ -194,6 +199,7 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
 
   return {
     currentView,
+    activeView,
     showLyrics,
     isViewPending,
     viewEnterDir,

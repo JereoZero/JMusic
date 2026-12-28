@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { Toaster } from 'sonner'
 import Sidebar from './components/Sidebar'
 import PlayerBar from './components/PlayerBar'
@@ -30,6 +30,7 @@ import {
   GlobalCommandPalette,
 } from './app/lazyViews'
 import ViewLoadingFallback from './app/ViewLoadingFallback'
+import PersistentViewStack from './app/PersistentViewStack'
 import { useLibraryStore } from './stores/libraryStore'
 import { useUiStore } from './stores/uiStore'
 import { useBackgroundStore } from './stores/backgroundStore'
@@ -56,6 +57,7 @@ import { shouldUseNativeMini } from './utils/nativeMini'
 import { pruneLyricOffsetsForLibrary } from './hooks/useLyricOffset'
 import { notifyAppInteractive } from './utils/startupShell'
 import { invokeRaw } from './api/core'
+import type { ViewType } from './types'
 
 function AppContent() {
   // 初始化主题
@@ -163,6 +165,7 @@ function AppContent() {
 
   const {
     currentView,
+    activeView,
     showLyrics,
     isViewPending,
     viewEnterDir,
@@ -223,30 +226,34 @@ function AppContent() {
     handleToggleMini: miniShell.handleToggleMini,
   })
 
-  const renderView = () => {
-    if (showLyrics) {
-      return <LyricsView onClose={handleLyricsClosed} agentStyleRequest={agentLyricsRequest} />
-    }
+  const renderView = useCallback(
+    (view: ViewType) => {
+      switch (view) {
+        case 'liked':
+          return <LikedView />
+        case 'history':
+          return <HistoryView />
+        case 'local':
+          return <LocalView />
+        case 'albums':
+          return <AlbumsView />
+        case 'playlists':
+          return <PlaylistsView />
+        case 'hidden':
+          return <HiddenView />
+        case 'settings':
+          return <SettingsView onShowShortcuts={handleShowShortcuts} />
+        default:
+          return <LikedView />
+      }
+    },
+    [handleShowShortcuts]
+  )
 
-    switch (currentView) {
-      case 'liked':
-        return <LikedView />
-      case 'history':
-        return <HistoryView />
-      case 'local':
-        return <LocalView />
-      case 'albums':
-        return <AlbumsView />
-      case 'playlists':
-        return <PlaylistsView />
-      case 'hidden':
-        return <HiddenView />
-      case 'settings':
-        return <SettingsView onShowShortcuts={handleShowShortcuts} />
-      default:
-        return <LikedView />
-    }
-  }
+  const renderLyrics = useCallback(
+    () => <LyricsView onClose={handleLyricsClosed} agentStyleRequest={agentLyricsRequest} />,
+    [handleLyricsClosed, agentLyricsRequest]
+  )
 
   return (
     <>
@@ -295,7 +302,7 @@ function AppContent() {
             )}
             <div className="relative z-10 flex-1 min-h-0 flex overflow-hidden">
               <Sidebar
-                currentView={currentView}
+                currentView={activeView}
                 onViewChange={handleViewChange}
                 onToggleSettings={handleToggleSettings}
                 onPrefetchView={prefetchView}
@@ -311,22 +318,14 @@ function AppContent() {
                 aria-busy={isViewPending || undefined}
                 data-view-pending={isViewPending ? 'true' : undefined}
               >
-                {/* 视图级错误隔离：单个视图崩溃不影响 Sidebar/PlayerBar，切视图自动重置 */}
-                <ErrorBoundary
-                  key={showLyrics ? 'lyrics' : currentView}
-                  fullScreen={false}
-                  title="页面加载出错"
-                >
-                  {/* 方向感知入场：淡入 + 轻滑入 + 上浮（尊重 reduce-motion） */}
-                  <div
-                    key={showLyrics ? 'lyrics-view' : currentView}
-                    className={`view-enter h-full ${
-                      viewEnterDir === 'left' ? 'view-enter-left' : 'view-enter-right'
-                    }`}
-                  >
-                    <Suspense fallback={null}>{renderView()}</Suspense>
-                  </div>
-                </ErrorBoundary>
+                {/* 视图级常驻与错误隔离：已访问视图保留 DOM / 状态，单视图崩溃不影响其他视图 */}
+                <PersistentViewStack
+                  currentView={currentView}
+                  showLyrics={showLyrics}
+                  viewEnterDir={viewEnterDir}
+                  renderView={renderView}
+                  renderLyrics={renderLyrics}
+                />
               </main>
             </div>
 

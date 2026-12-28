@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useCoverStore } from '../stores/coverStore'
 import { usePlayerStore } from '../stores/playerStore'
 import { usePlaylistStore } from '../stores/playlistStore'
@@ -153,6 +153,30 @@ function playlistPreviewPaths(playlists: Array<{ cover_path?: string | null }>):
  * loader 幂等，重复调用不会重复加载；可被卸载中断。
  */
 export function useStartupWarmup() {
+  const coverTargetsCacheRef = useRef<{
+    songs: Song[]
+    hiddenPaths: Set<string>
+    playCounts: Map<string, number>
+    targets: CoverWarmupTargets
+  } | null>(null)
+  const getCoverWarmupTargetsCached = useCallback(
+    (songs: Song[], hiddenPaths: Set<string>, playCounts: Map<string, number>) => {
+      const cached = coverTargetsCacheRef.current
+      if (
+        cached &&
+        cached.songs === songs &&
+        cached.hiddenPaths === hiddenPaths &&
+        cached.playCounts === playCounts
+      ) {
+        return cached.targets
+      }
+      const targets = buildCoverWarmupTargets(songs, hiddenPaths, playCounts)
+      coverTargetsCacheRef.current = { songs, hiddenPaths, playCounts, targets }
+      return targets
+    },
+    []
+  )
+
   useEffect(() => {
     let cancelled = false
     const timers = new Set<number>()
@@ -181,7 +205,7 @@ export function useStartupWarmup() {
         return
       }
 
-      const targets = buildCoverWarmupTargets(
+      const targets = getCoverWarmupTargetsCached(
         songs,
         libraryState.hiddenPaths,
         libraryState.playCounts
@@ -262,39 +286,42 @@ export function useStartupWarmup() {
       timers.forEach((timer) => window.clearTimeout(timer))
       timers.clear()
     }
-  }, [])
+  }, [getCoverWarmupTargetsCached])
 
   // 侧栏悬停 / 聚焦时按视图预加载对应 chunk，并提前预热该视图首屏封面
-  const prefetchView = useCallback((view: ViewType) => {
-    const loader = VIEW_LOADERS[view]
-    if (loader) void loader().catch(() => {})
-    const libraryState = useLibraryStore.getState()
-    const songs = libraryState.songs
-    if (!songs.length) return
+  const prefetchView = useCallback(
+    (view: ViewType) => {
+      const loader = VIEW_LOADERS[view]
+      if (loader) void loader().catch(() => {})
+      const libraryState = useLibraryStore.getState()
+      const songs = libraryState.songs
+      if (!songs.length) return
 
-    if (view === 'albums') {
-      const targets = buildCoverWarmupTargets(
-        songs,
-        libraryState.hiddenPaths,
-        libraryState.playCounts
-      )
-      if (targets.gridPreviewTargets.length > 0) {
-        prefetchAlbumCovers(targets.gridPreviewTargets, { size: 'xlarge' })
+      if (view === 'albums') {
+        const targets = getCoverWarmupTargetsCached(
+          songs,
+          libraryState.hiddenPaths,
+          libraryState.playCounts
+        )
+        if (targets.gridPreviewTargets.length > 0) {
+          prefetchAlbumCovers(targets.gridPreviewTargets, { size: 'xlarge' })
+        }
+      } else if (view === 'local') {
+        const targets = getCoverWarmupTargetsCached(
+          songs,
+          libraryState.hiddenPaths,
+          libraryState.playCounts
+        )
+        if (targets.localPreviewTargets.length > 0) {
+          prefetchAlbumCovers(targets.localPreviewTargets)
+        }
+      } else if (view === 'playlists') {
+        const coverPaths = playlistPreviewPaths(usePlaylistStore.getState().playlists)
+        if (coverPaths.length > 0) prefetchCovers(coverPaths, { size: 'xlarge' })
       }
-    } else if (view === 'local') {
-      const targets = buildCoverWarmupTargets(
-        songs,
-        libraryState.hiddenPaths,
-        libraryState.playCounts
-      )
-      if (targets.localPreviewTargets.length > 0) {
-        prefetchAlbumCovers(targets.localPreviewTargets)
-      }
-    } else if (view === 'playlists') {
-      const coverPaths = playlistPreviewPaths(usePlaylistStore.getState().playlists)
-      if (coverPaths.length > 0) prefetchCovers(coverPaths, { size: 'xlarge' })
-    }
-  }, [])
+    },
+    [getCoverWarmupTargetsCached]
+  )
 
   return { prefetchView }
 }

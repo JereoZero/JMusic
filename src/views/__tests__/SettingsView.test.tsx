@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { Activity } from 'react'
 import { render, screen, fireEvent, waitFor, cleanup, configure, within } from '../../test/utils'
 import SettingsView from '../SettingsView'
 import { APP_CONFIG } from '../../config'
@@ -1219,6 +1220,25 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const region = screen.getByRole('region', { name: '设置' })
     expect(region).toBeInTheDocument()
     expect(region).not.toHaveAttribute('aria-modal')
+  })
+
+  it('Activity 隐藏再恢复设置页时标题重新获得焦点', async () => {
+    function SettingsHost({ visible }: { visible: boolean }) {
+      return (
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <SettingsView />
+        </Activity>
+      )
+    }
+
+    const { rerender } = render(<SettingsHost visible />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    expect(screen.getByRole('heading', { name: '设置' })).toHaveFocus()
+
+    rerender(<SettingsHost visible={false} />)
+    rerender(<SettingsHost visible />)
+
+    expect(screen.getByRole('heading', { name: '设置' })).toHaveFocus()
   })
 
   it('调试页封面缓存超过 TTL 后重新进入会重新拉取，不触发诊断日志复制', async () => {

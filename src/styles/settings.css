@@ -1,3 +1,9 @@
+/* 设置页卡片：屏外内容跳过布局与绘制；350px 为通用页卡片实测平均高度（约 353px）的首次估算值 */
+.setting-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 350px;
+}
+
 /* 设置页主题色第 6 项 · 自由选色：色相滑条与色盘样式 */
 .free-color-hue {
   -webkit-appearance: none;

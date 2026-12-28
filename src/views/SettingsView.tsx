@@ -12,7 +12,8 @@ import SettingsInterfaceTab from '../components/settings/SettingsInterfaceTab'
 import SettingsAgentTab from '@agent-settings'
 import SettingsDebugTab from '../components/settings/SettingsDebugTab'
 import { motion, AnimatePresence } from 'framer-motion'
-import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../utils/motion'
+import { GRAVITY_IN_EASE } from '../utils/motion'
+import OneShotEntranceDiv from '../components/OneShotEntranceDiv'
 import { useSettingsGeneral } from '../hooks/useSettingsGeneral'
 import {
   getSettingsViewCache,
@@ -190,83 +191,87 @@ export default function SettingsView({
             {activeTab === 'general' && (
               <motion.div
                 key="general"
-                initial={{ opacity: 0, y: 12, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{
                   opacity: 0,
                   y: -8,
                   transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
                 }}
-                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
-                className="space-y-6"
               >
-                <SettingsGeneralTab
-                  primaryColor={primaryColor}
-                  onShowShortcuts={onShowShortcuts}
-                  {...generalTabProps}
-                />
+                <OneShotEntranceDiv
+                  className="space-y-6"
+                  entranceClassName="animate-settings-tab-in"
+                >
+                  <SettingsGeneralTab
+                    primaryColor={primaryColor}
+                    onShowShortcuts={onShowShortcuts}
+                    {...generalTabProps}
+                  />
+                </OneShotEntranceDiv>
               </motion.div>
             )}
 
             {activeTab === 'interface' && (
               <motion.div
                 key="interface"
-                initial={{ opacity: 0, y: 12, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{
                   opacity: 0,
                   y: -8,
                   transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
                 }}
-                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
-                className="space-y-6"
               >
-                <SettingsInterfaceTab
-                  primaryColor={primaryColor}
-                  playbackBusy={generalTabProps.playbackBusy}
-                />
+                <OneShotEntranceDiv
+                  className="space-y-6"
+                  entranceClassName="animate-settings-tab-in"
+                >
+                  <SettingsInterfaceTab
+                    primaryColor={primaryColor}
+                    playbackBusy={generalTabProps.playbackBusy}
+                  />
+                </OneShotEntranceDiv>
               </motion.div>
             )}
 
             {IS_PRO_EDITION && activeTab === 'agent' && (
               <motion.div
                 key="agent"
-                initial={{ opacity: 0, y: 12, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{
                   opacity: 0,
                   y: -8,
                   transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
                 }}
-                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
-                className="space-y-6"
               >
-                <SettingsAgentTab primaryColor={primaryColor} />
+                <OneShotEntranceDiv
+                  className="space-y-6"
+                  entranceClassName="animate-settings-tab-in"
+                >
+                  <SettingsAgentTab primaryColor={primaryColor} />
+                </OneShotEntranceDiv>
               </motion.div>
             )}
 
             {IS_PRO_EDITION && activeTab === 'debug' && (
               <motion.div
                 key="debug"
-                initial={{ opacity: 0, y: 12, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{
                   opacity: 0,
                   y: -8,
                   transition: { duration: 0.16, ease: GRAVITY_IN_EASE },
                 }}
-                transition={{ duration: 0.34, ease: GRAVITY_EASE }}
-                className="space-y-6"
               >
-                <SettingsDebugTab
-                  loading={loading}
-                  primaryColor={primaryColor}
-                  coverCacheStats={coverCacheStats}
-                  coverCacheStatsError={coverCacheStatsError}
-                  onCopyLogs={() => void handleCopyLogs()}
-                  onClearAllData={() => void handleClearAllData()}
-                  onClearPlayHistory={() => void handleClearPlayHistory()}
-                />
+                <OneShotEntranceDiv
+                  className="space-y-6"
+                  entranceClassName="animate-settings-tab-in"
+                >
+                  <SettingsDebugTab
+                    loading={loading}
+                    primaryColor={primaryColor}
+                    coverCacheStats={coverCacheStats}
+                    coverCacheStatsError={coverCacheStatsError}
+                    onCopyLogs={() => void handleCopyLogs()}
+                    onClearAllData={() => void handleClearAllData()}
+                    onClearPlayHistory={() => void handleClearPlayHistory()}
+                  />
+                </OneShotEntranceDiv>
               </motion.div>
             )}
           </AnimatePresence>

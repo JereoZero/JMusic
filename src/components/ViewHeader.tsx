@@ -6,6 +6,7 @@ import { loadPinyinEngine } from '../utils/pinyinMatch'
 import Tooltip from './Tooltip'
 import NowPlayingButton from './NowPlayingButton'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
+import { useViewActive } from '../app/viewActivity'
 
 interface ViewHeaderProps {
   title: string
@@ -47,6 +48,7 @@ function ViewHeader({
   // 搜索框与「正在播放」都对齐底边栏的专辑色深度
   const searchSurfaceVars = usePlayerBarSurfaceVars()
   const inputRef = useRef<HTMLInputElement>(null)
+  const viewActive = useViewActive()
 
   // 平面化焦点态：M3 风格 — 主题色描边 + 柔和 tonal 光环
   const handleSearchFocus = useCallback(
@@ -117,7 +119,7 @@ function ViewHeader({
           <input
             ref={inputRef}
             type="text"
-            id="search-input"
+            data-search-input={viewActive ? 'true' : undefined}
             placeholder={searchPlaceholder}
             value={searchValue}
             onChange={(e) => onSearchChange(e.target.value)}

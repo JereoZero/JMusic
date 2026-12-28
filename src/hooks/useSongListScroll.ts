@@ -32,8 +32,13 @@ export function useSongListScroll({
   const [locatePulseSeq, setLocatePulseSeq] = useState(0)
   const locateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // 列表重新挂载时回到顶部，避免 WebView 恢复上一次滚动位置造成「自动锁定当前歌曲」的错觉
+  // 列表重新挂载时回到顶部，避免 WebView 恢复上一次滚动位置造成「自动锁定当前歌曲」的错觉。
+  // 但 Activity 常驻隐藏/显示时会重跑 layout effect（组件实例未卸载），此时必须保留用户滚动位置，
+  // 所以用 ref 只在真实挂载时重置一次。
+  const didInitialScrollResetRef = useRef(false)
   useLayoutEffect(() => {
+    if (didInitialScrollResetRef.current) return
+    didInitialScrollResetRef.current = true
     const el = scrollerRef.current
     if (el) el.scrollTop = 0
   }, [scrollerRef])

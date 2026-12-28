@@ -20,6 +20,7 @@ import ViewHeader from '../components/ViewHeader'
 import { useSongSort, useDebouncedValue, usePersistedSearch } from '../hooks'
 import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { useLocateCurrentSong } from '../hooks/useLocateCurrentSong'
+import { useViewActive } from '../app/viewActivity'
 import { handleError } from '../utils/errorHandler'
 
 export default function HistoryView() {
@@ -31,10 +32,15 @@ export default function HistoryView() {
   const searchQuery = useDebouncedValue(searchInput, 300)
   const pinyinVersion = usePinyinEngine()
   const loadOpIdRef = useRef(0)
+  const viewActive = useViewActive()
+  const initialLoadStartedRef = useRef(false)
+  const initialLoadCompletedRef = useRef(false)
+  const loadedCacheRevisionRef = useRef<number | null>(null)
 
   const playSong = usePlayerStore((s) => s.playSong)
   const { listRef, currentSong, locateCurrent } = useLocateCurrentSong()
   const currentSongPath = currentSong?.path ?? null
+  const lastSongPathRef = useRef<string | null>(currentSongPath)
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const {
     likedPaths,
@@ -69,6 +75,7 @@ export default function HistoryView() {
         const data = await api.getPlayHistory(APP_CONFIG.ui.historyFetchLimit)
         if (opId !== loadOpIdRef.current) return
         if (writePlayHistoryCache(data, cacheRevision)) {
+          loadedCacheRevisionRef.current = cacheRevision
           setPlayHistory(data)
           return
         }
@@ -79,7 +86,10 @@ export default function HistoryView() {
       if (opId !== loadOpIdRef.current) return
       handleError(error, '加载播放历史')
     } finally {
-      if (opId === loadOpIdRef.current) setIsLoading(false)
+      if (opId === loadOpIdRef.current) {
+        setIsLoading(false)
+        initialLoadCompletedRef.current = true
+      }
     }
   }, [])
 
@@ -88,25 +98,52 @@ export default function HistoryView() {
 
   /* eslint-disable react-hooks/exhaustive-deps */
   useEffect(() => {
-    loadPlayHistory()
-    // 卸载时递增 opId，使进行中的请求 opId 不再匹配，跳过 setState
+    if (!viewActive) return
+    // Activity 隐藏后恢复会重新执行 effect：首次激活才立即拉取；隐藏期间未完成的请求在恢复后重试，
+    // 已完成加载的视图切回时保留现有列表，不重复请求。
+    if (!initialLoadStartedRef.current) {
+      initialLoadStartedRef.current = true
+      void loadPlayHistory()
+    } else if (loadedCacheRevisionRef.current !== getPlayHistoryCacheRevision()) {
+      // 隐藏期间缓存被重置（清空历史 / 恢复备份）时，恢复后强制重新拉取
+      void loadPlayHistory()
+    }
+    // 隐藏 / 卸载时递增 opId，使进行中的请求 opId 不再匹配，跳过 setState
     return () => {
       loadOpIdRef.current++
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current)
+        refreshTimerRef.current = null
+      }
+      if (!initialLoadCompletedRef.current) initialLoadStartedRef.current = false
     }
-  }, [loadPlayHistory])
+  }, [viewActive, loadPlayHistory])
 
   // 播放新歌后自动刷新历史（3s 防抖：快速切歌只刷新一次）
+  // 只有当前歌曲路径真正变化时才安排刷新，Activity 恢复且歌曲未变时不重复定时。
   useEffect(() => {
-    if (!currentSongPath) return
+    if (!viewActive) return
+    const previousSongPath = lastSongPathRef.current
+    if (previousSongPath === currentSongPath) return
+    if (!currentSongPath) {
+      lastSongPathRef.current = null
+      return
+    }
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
     refreshTimerRef.current = setTimeout(() => {
-      loadPlayHistory()
+      refreshTimerRef.current = null
+      // 定时真正触发后才记录已刷新路径；若在此期间切走导致定时器被取消，
+      // 切回时会重新安排刷新，不会丢失隐藏期间发生的切歌刷新。
+      lastSongPathRef.current = currentSongPath
+      void loadPlayHistory()
     }, 3000)
     return () => {
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current)
+        refreshTimerRef.current = null
+      }
     }
-  }, [currentSongPath, loadPlayHistory])
+  }, [viewActive, currentSongPath, loadPlayHistory])
   /* eslint-enable react-hooks/exhaustive-deps */
 
   const visibleHistory = useMemo(

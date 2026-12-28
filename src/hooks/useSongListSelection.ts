@@ -70,8 +70,12 @@ export function useSongListSelection({
   // 列表**内容**变化（搜索/排序/扫描）时清空选择，避免选中不存在的歌。
   // 依赖用「路径序列」而不是 `songs` 引用：上游任何导致数组重建但内容相同的
   // 操作（例如点赞触发的重排）都不该清掉用户的多选。
+  // Activity 隐藏后恢复会重新执行 effect；路径序列未变（只是切页回来）时保留选区与活动行。
   const songPathsKey = useMemo(() => songs.map((s) => s.path).join('\n'), [songs])
+  const lastSongPathsKeyRef = useRef(songPathsKey)
   useEffect(() => {
+    if (lastSongPathsKeyRef.current === songPathsKey) return
+    lastSongPathsKeyRef.current = songPathsKey
     clearSelection()
     setActiveIndex(-1)
     activeIndexRef.current = -1

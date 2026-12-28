@@ -13,6 +13,7 @@ import {
   isSongListKeyboardTarget,
 } from '../utils/keyboard'
 import { CLEAR_SEARCH_EVENT } from './index'
+import { getActiveSearchInput } from '../utils/searchInput'
 import type { RefObject } from 'react'
 import type { ViewType } from '../types'
 
@@ -115,7 +116,7 @@ export function useAppHotkeys({
     HOTKEYS.focusSearch,
     (e) => {
       e.preventDefault()
-      const searchInput = document.getElementById('search-input') as HTMLInputElement | null
+      const searchInput = getActiveSearchInput()
       if (!searchInput) {
         toast('当前页面没有可搜索的列表', { duration: 1500 })
         return
@@ -316,7 +317,7 @@ export function useAppHotkeys({
       }
       // 清空搜索：必须走 React 状态（自定义事件），不能直接改 input.value ——
       // React 19 的 value tracker 会认为值未变化，受控组件收不到 onChange。
-      const searchInput = document.getElementById('search-input') as HTMLInputElement | null
+      const searchInput = getActiveSearchInput()
       if (searchInput) {
         window.dispatchEvent(new Event(CLEAR_SEARCH_EVENT))
         searchInput.blur()
