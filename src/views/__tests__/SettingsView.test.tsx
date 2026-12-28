@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { Activity } from 'react'
 import { render, screen, fireEvent, waitFor, cleanup, configure, within } from '../../test/utils'
 import SettingsView from '../SettingsView'
 import { APP_CONFIG } from '../../config'
