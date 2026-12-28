@@ -72,13 +72,16 @@ export function useCrispHoverCover<T extends HTMLElement>(
   hoverScaleRef.current = hoverScale
   pressScaleRef.current = pressScale
 
-  const applySize = useCallback((size: number) => {
+  const applySize = useCallback((size: number, snapToDevicePixel = false) => {
     const el = ref.current
     if (!el) return
     const dpr =
       typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1
-    const snapped = Math.round(size * dpr) / dpr
-    el.style.setProperty('--crisp-cover-size', `${snapped}px`)
+    // 只有停稳后的最终尺寸按设备像素对齐，保证清晰度；
+    // 过渡帧若也逐帧取整，4.8px 的伸缩行程在 125% 缩放下只剩 6 个整像素台阶，
+    // 560ms 回缩会呈逐格跳动/抖动，因此中间帧保留亚像素尺寸连续推进。
+    const value = snapToDevicePixel ? Math.round(size * dpr) / dpr : Math.round(size * 1000) / 1000
+    el.style.setProperty('--crisp-cover-size', `${value}px`)
   }, [])
 
   const getBaseSize = useCallback((): number => {
@@ -117,7 +120,7 @@ export function useCrispHoverCover<T extends HTMLElement>(
           el.style.removeProperty('--crisp-cover-size')
         } else {
           sizeRef.current = target
-          applySize(target)
+          applySize(target, true)
         }
         return
       }
@@ -134,7 +137,7 @@ export function useCrispHoverCover<T extends HTMLElement>(
             el.style.removeProperty('--crisp-cover-size')
           } else {
             sizeRef.current = target
-            applySize(target)
+            applySize(target, true)
           }
           return
         }
