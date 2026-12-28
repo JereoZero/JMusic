@@ -141,3 +141,274 @@ fn eval_automix_loudness() {
         println!("{row}");
     }
 }
+
+/// AutoMix 过渡期信号级离线仿真：从真实曲库抽取 10–20 组相邻曲对，按实际过渡增益
+/// 曲线（等功率 + 响度匹配 + 峰值余量）在样本级混音，统计削波、峰值、中点双轨响度差
+/// 与每 16ms 控制步的最大增益变化。只评估 Smooth 的 8s 等功率核心曲线（三档共用）。
+#[test]
+#[ignore]
+fn eval_automix_transition_simulation() {
+    use super::automix::loudness_match_db;
+    use super::automix::{equal_power_gains, transition_extra_db, TransitionMix};
+    use super::automix_analysis::{analyze_head_loudness, analyze_tail_loudness};
+    use crate::audio_decoder::AudioDecoder;
+    use kira::sound::streaming::Decoder as KiraDecoder;
+
+    fn decode_segment(
+        path: &str,
+        start_frame: usize,
+        want_frames: usize,
+    ) -> Result<Vec<(f32, f32)>, String> {
+        let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
+        decoder.seek(start_frame).map_err(|e| e.to_string())?;
+        let mut out = Vec::with_capacity(want_frames);
+        let mut empty_reads = 0usize;
+        while out.len() < want_frames {
+            match decoder.decode() {
+                Ok(frames) if frames.is_empty() => {
+                    empty_reads += 1;
+                    if empty_reads >= 8 {
+                        break;
+                    }
+                }
+                Ok(frames) => {
+                    empty_reads = 0;
+                    for frame in frames {
+                        out.push((frame.left, frame.right));
+                        if out.len() >= want_frames {
+                            break;
+                        }
+                    }
+                }
+                Err(error) if crate::audio_decoder::is_end_of_stream_error(&error) => break,
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        Ok(out)
+    }
+
+    fn db(amplitude: f64) -> f64 {
+        20.0 * amplitude.max(1e-12).log10()
+    }
+
+    let list_path =
+        std::env::var("AUTOMIX_EVAL_LIST").expect("AUTOMIX_EVAL_LIST must point to a track list");
+    let list = std::fs::read_to_string(&list_path).expect("track list readable");
+    let paths: Vec<String> = list
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(ToOwned::to_owned)
+        .collect();
+    let requested_pairs = std::env::var("AUTOMIX_EVAL_PAIRS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(20)
+        .clamp(1, 20);
+    let pair_count = requested_pairs.min(paths.len().saturating_sub(1));
+    let pairs: Vec<(String, String)> = (0..pair_count)
+        .map(|k| {
+            let idx = (k * (paths.len() - 1)) / pair_count;
+            (paths[idx].clone(), paths[idx + 1].clone())
+        })
+        .collect();
+    let threads = std::env::var("AUTOMIX_EVAL_THREADS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(6)
+        .max(1);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .expect("eval thread pool");
+
+    struct PairSim {
+        row: String,
+        base_peak: f32,
+        new_peak: f32,
+        base_clips: usize,
+        new_clips: usize,
+        imbalance_before: f64,
+        imbalance_after: f64,
+        max_tick_step: f64,
+        base_failed: bool,
+    }
+
+    let results: Vec<PairSim> = pool.install(|| {
+        pairs
+            .par_iter()
+            .map(|(a_path, b_path)| {
+                let name_a = Path::new(a_path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let name_b = Path::new(b_path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let run = || -> Result<(Vec<(f32, f32)>, Vec<(f32, f32)>, u32, u32, f64), String> {
+                    let dec_a = AudioDecoder::open(a_path).map_err(|e| e.to_string())?;
+                    let sr_a = dec_a.sample_rate();
+                    let total_a = dec_a.num_frames();
+                    let dec_b = AudioDecoder::open(b_path).map_err(|e| e.to_string())?;
+                    let sr_b = dec_b.sample_rate();
+                    let total_b = dec_b.num_frames();
+                    if sr_a == 0 || sr_b == 0 || total_a == 0 || total_b == 0 {
+                        return Err("metadata unavailable".into());
+                    }
+                    drop(dec_a);
+                    drop(dec_b);
+                    let overlap_secs = 8.0f64
+                        .min(total_a as f64 / sr_a as f64)
+                        .min(total_b as f64 / sr_b as f64);
+                    if overlap_secs < 2.0 {
+                        return Err("too short".into());
+                    }
+                    let frames_a = (overlap_secs * sr_a as f64).floor() as usize;
+                    let frames_b = (overlap_secs * sr_b as f64).ceil() as usize;
+                    let start_a = total_a.saturating_sub(frames_a);
+                    let a = decode_segment(a_path, start_a, frames_a)?;
+                    let b = decode_segment(b_path, 0, frames_b)?;
+                    Ok((a, b, sr_a, sr_b, overlap_secs))
+                };
+                let Ok((a, b, sr_a, sr_b, overlap_secs)) = run() else {
+                    return PairSim {
+                        row: format!("SIM\t{name_a} -> {name_b}\tERROR\t"),
+                        base_peak: 0.0,
+                        new_peak: 0.0,
+                        base_clips: 0,
+                        new_clips: 0,
+                        imbalance_before: 0.0,
+                        imbalance_after: 0.0,
+                        max_tick_step: 0.0,
+                        base_failed: true,
+                    };
+                };
+                let tail = analyze_tail_loudness(a_path).expect("tail profile");
+                let head = analyze_head_loudness(b_path).expect("head profile");
+                let match_db = loudness_match_db(tail, head, 0.0, 0.0);
+                let mix = Some(TransitionMix {
+                    tail_peak: tail.peak,
+                    head_peak: head.peak,
+                    match_db,
+                });
+                let sample_at = |frames: &[(f32, f32)], sr: u32, secs: f64, ch: usize| -> f64 {
+                    let pos = secs * sr as f64;
+                    let idx = (pos.floor() as usize).min(frames.len().saturating_sub(1));
+                    let frac = (pos - idx as f64).clamp(0.0, 1.0) as f32;
+                    let next = (idx + 1).min(frames.len().saturating_sub(1));
+                    let pick = |frame: (f32, f32)| if ch == 0 { frame.0 } else { frame.1 } as f64;
+                    pick(frames[idx]) * (1.0 - frac as f64) + pick(frames[next]) * frac as f64
+                };
+                // 统一到两者较高的采样率做线性重采样，保证不同采样率曲目也按同一时间轴叠加。
+                let sim_rate = sr_a.max(sr_b);
+                let len = (overlap_secs * sim_rate as f64).floor() as usize;
+                let mut base_peak = 0.0f32;
+                let mut new_peak = 0.0f32;
+                let mut base_clips = 0usize;
+                let mut new_clips = 0usize;
+                for i in 0..len {
+                    let secs = i as f64 / sim_rate as f64;
+                    let progress = secs / overlap_secs;
+                    let (fa, fb) = equal_power_gains(progress);
+                    let (ea, eb) = transition_extra_db(progress, 0.0, 0.0, mix, 1.0);
+                    let ga_new = fa as f64 * 10f64.powf(ea / 20.0);
+                    let gb_new = fb as f64 * 10f64.powf(eb / 20.0);
+                    for ch in 0..2 {
+                        let sa = sample_at(&a, sr_a, secs, ch);
+                        let sb = sample_at(&b, sr_b, secs, ch);
+                        let base = sa * fa as f64 + sb * fb as f64;
+                        let mix_new = sa * ga_new + sb * gb_new;
+                        base_peak = base_peak.max(base.abs() as f32);
+                        new_peak = new_peak.max(mix_new.abs() as f32);
+                        if base.abs() > 1.0 {
+                            base_clips += 1;
+                        }
+                        if mix_new.abs() > 1.0 {
+                            new_clips += 1;
+                        }
+                    }
+                }
+                let (fa, fb) = equal_power_gains(0.5);
+                let (ea, eb) = transition_extra_db(0.5, 0.0, 0.0, mix, 1.0);
+                let before = db(
+                    (tail.rms as f64 * fa as f64) / (head.rms as f64 * fb as f64).max(1e-12),
+                );
+                let after = db(
+                    (tail.rms as f64 * fa as f64 * 10f64.powf(ea / 20.0))
+                        / (head.rms as f64 * fb as f64 * 10f64.powf(eb / 20.0)).max(1e-12),
+                );
+                // 每 16ms 控制步的最大增益变化（dB），检查过渡增益曲线没有台阶/跳变。
+                let tick = 0.016f64;
+                let steps = ((overlap_secs / tick).ceil() as usize).max(1);
+                let mut max_tick_step = 0.0f64;
+                let mut prev_ga = 0.0f64;
+                let mut prev_gb = f64::NEG_INFINITY;
+                for step in 0..=steps {
+                    let progress = (step as f64 * tick / overlap_secs).clamp(0.0, 1.0);
+                    let (fa, fb) = equal_power_gains(progress);
+                    let (ea, eb) = transition_extra_db(progress, 0.0, 0.0, mix, 1.0);
+                    let ga = db(fa as f64) + ea;
+                    let gb = db(fb as f64) + eb;
+                    // 只统计可听电平（高于 -30 dB）的相邻控制步变化；从静音淡入的起始几毫秒
+                    // 在 dB 上必然变化很快，但绝对幅度可忽略，不代表可闻的音量台阶。
+                    if step > 0 {
+                        if ga > -30.0 && prev_ga > -30.0 {
+                            max_tick_step = max_tick_step.max((ga - prev_ga).abs());
+                        }
+                        if gb > -30.0 && prev_gb > -30.0 {
+                            max_tick_step = max_tick_step.max((gb - prev_gb).abs());
+                        }
+                    }
+                    prev_ga = ga;
+                    prev_gb = gb;
+                }
+                PairSim {
+                    row: format!(
+                        "SIM\t{name_a} -> {name_b}\tbase_peak={base_peak:.3}\tnew_peak={new_peak:.3}\tbase_clips={base_clips}\tnew_clips={new_clips}\timb_before={before:+.2}dB\timb_after={after:+.2}dB\tmax_tick_step={max_tick_step:.3}dB\tmatch={match_db:+.2}dB"
+                    ),
+                    base_peak,
+                    new_peak,
+                    base_clips,
+                    new_clips,
+                    imbalance_before: before,
+                    imbalance_after: after,
+                    max_tick_step,
+                    base_failed: false,
+                }
+            })
+            .collect()
+    });
+
+    let mut ok = 0usize;
+    let mut base_clips = 0usize;
+    let mut new_clips = 0usize;
+    let mut base_peak_max = 0.0f32;
+    let mut new_peak_max = 0.0f32;
+    let mut max_step = 0.0f64;
+    let mut before_abs = Vec::new();
+    let mut after_abs = Vec::new();
+    for sim in &results {
+        println!("{}", sim.row);
+        if sim.base_failed {
+            continue;
+        }
+        ok += 1;
+        base_clips += sim.base_clips;
+        new_clips += sim.new_clips;
+        base_peak_max = base_peak_max.max(sim.base_peak);
+        new_peak_max = new_peak_max.max(sim.new_peak);
+        max_step = max_step.max(sim.max_tick_step);
+        before_abs.push(sim.imbalance_before.abs());
+        after_abs.push(sim.imbalance_after.abs());
+    }
+    before_abs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    after_abs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let median = |v: &[f64]| v.get(v.len() / 2).copied().unwrap_or(0.0);
+    println!(
+        "SIM_SUMMARY\tok={ok}/{}\tbase_clipped_samples={base_clips}\tnew_clipped_samples={new_clips}\tbase_peak_max={base_peak_max:.3}\tnew_peak_max={new_peak_max:.3}\tmedian_abs_mid_imbalance_before={:.2}dB\tmedian_abs_mid_imbalance_after={:.2}dB\tmax_tick_step={max_step:.3}dB",
+        results.len(),
+        median(&before_abs),
+        median(&after_abs)
+    );
+}

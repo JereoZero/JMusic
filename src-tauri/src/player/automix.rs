@@ -121,10 +121,10 @@ impl TransitionLoudness {
 
 /// 一次过渡实际采用的响度匹配与峰值余量参数。
 #[derive(Debug, Clone, Copy)]
-struct TransitionMix {
-    tail_peak: f32,
-    head_peak: f32,
-    match_db: f64,
+pub(crate) struct TransitionMix {
+    pub(crate) tail_peak: f32,
+    pub(crate) head_peak: f32,
+    pub(crate) match_db: f64,
 }
 
 impl TransitionMix {
@@ -178,7 +178,7 @@ fn current_attenuation_weight(progress: f64) -> f64 {
 /// - 再按两轨峰值之和做最坏情况相关叠加的峰值余量保护，使过渡中任意时刻的估计峰值
 ///   不超过正常播放时的上限（满刻度或两首曲目各自稳态峰值中的较大者），避免等功率
 ///   交叉时 +3 dB 削波。只衰减不提升，保护最多在满刻度双曲目时压低约 3 dB。
-fn transition_extra_db(
+pub(crate) fn transition_extra_db(
     progress: f64,
     gain_a_db: f64,
     gain_b_db: f64,
