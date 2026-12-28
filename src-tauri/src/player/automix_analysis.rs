@@ -25,9 +25,48 @@ const MIN_ANALYSIS_SECS: f64 = 6.0;
 /// 拍点相位拟合优先使用的前段时长；前段节拍能量不足时再回退到完整分析窗口，
 /// 避免整段平均相位在曲目后段出现轻微速度漂移时把入场拍点带偏。
 const PHASE_FIT_SECS: f64 = 24.0;
+/// 当前曲目曲尾局部节拍网格的解码窗口时长（秒）。
+const TAIL_ANALYSIS_SECS: f64 = 16.0;
 /// BPM 粗搜 / 细搜步长。
 const BPM_COARSE_STEP: f64 = 0.5;
 const BPM_FINE_STEP: f64 = 0.05;
+
+/// 可独立使用的拍点网格（BPM 与绝对拍点相位），用于曲尾局部节拍等待。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BeatGrid {
+    pub bpm: f64,
+    /// 从曲目起点算起的第一个拍点相位，范围 `[0, beat_period)`。
+    pub beat_phase: f64,
+}
+
+impl BeatGrid {
+    pub fn beat_period(&self) -> f64 {
+        60.0 / self.bpm
+    }
+
+    pub fn phase_at(&self, position_secs: f64) -> f64 {
+        phase_at_with(self.beat_phase, self.beat_period(), position_secs)
+    }
+
+    pub fn time_to_next_beat(&self, position_secs: f64) -> f64 {
+        let period = self.beat_period();
+        let phase = self.phase_at(position_secs);
+        if phase <= 1e-6 {
+            0.0
+        } else {
+            (period - phase).clamp(0.0, period)
+        }
+    }
+}
+
+fn phase_at_with(beat_phase: f64, period: f64, position_secs: f64) -> f64 {
+    let raw = (position_secs - beat_phase).rem_euclid(period);
+    if raw >= period {
+        0.0
+    } else {
+        raw
+    }
+}
 
 /// 单曲分析结果。
 #[derive(Debug, Clone, PartialEq)]
@@ -56,25 +95,10 @@ impl TrackAnalysis {
             && self.beat_phase.is_finite()
     }
 
-    /// 当前播放位置相对拍点网格的相位（秒，`[0, period)`）。
-    pub fn phase_at(&self, position_secs: f64) -> f64 {
-        let period = self.beat_period();
-        let raw = (position_secs - self.beat_phase).rem_euclid(period);
-        if raw >= period {
-            0.0
-        } else {
-            raw
-        }
-    }
-
-    /// 从当前位置到下一个拍点的时间（秒）。
-    pub fn time_to_next_beat(&self, position_secs: f64) -> f64 {
-        let period = self.beat_period();
-        let phase = self.phase_at(position_secs);
-        if phase <= 1e-6 {
-            0.0
-        } else {
-            (period - phase).clamp(0.0, period)
+    pub fn beat_grid(&self) -> BeatGrid {
+        BeatGrid {
+            bpm: self.bpm,
+            beat_phase: self.beat_phase,
         }
     }
 
@@ -97,6 +121,45 @@ impl TrackAnalysis {
 pub fn analyze_file(path: &str) -> Result<TrackAnalysis, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
     analyze_decoder(&mut decoder)
+}
+
+fn tail_grid_from_local(local: &TrackAnalysis, segment_start_secs: f64) -> Option<BeatGrid> {
+    if !local.is_reliable() || !segment_start_secs.is_finite() || segment_start_secs < 0.0 {
+        return None;
+    }
+    let period = 60.0 / local.bpm;
+    let beat_phase = (segment_start_secs + local.beat_phase).rem_euclid(period);
+    Some(BeatGrid {
+        bpm: local.bpm,
+        beat_phase,
+    })
+}
+
+/// 分析当前曲目尾段约 16 秒的局部节拍网格（绝对拍点相位）。
+/// 仅节拍融合档位对当前曲调用，用于修正长曲目后段轻微速度漂移造成的拍点偏移；
+/// 解码失败或置信度不足返回 `Ok(None)`，调用方回退到曲首分析网格。
+pub fn analyze_tail_beat(path: &str) -> Result<Option<BeatGrid>, String> {
+    let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
+    let sample_rate = decoder.sample_rate();
+    if sample_rate == 0 {
+        return Err("sample rate is zero".to_string());
+    }
+    let rate = sample_rate as f64;
+    let total_frames = decoder.num_frames();
+    let target_window = (rate * TAIL_ANALYSIS_SECS) as usize;
+    let target = total_frames.saturating_sub(target_window);
+    let actual_frames = if target > 0 {
+        decoder.seek(target).map_err(|e| e.to_string())?
+    } else {
+        0
+    };
+    let segment_start_secs = actual_frames as f64 / rate;
+    let bands = decode_envelope_bands(&mut decoder, TAIL_ANALYSIS_SECS)?;
+    let Some(local) = analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
+    else {
+        return Ok(None);
+    };
+    Ok(tail_grid_from_local(&local, segment_start_secs))
 }
 
 fn analyze_decoder(decoder: &mut AudioDecoder) -> Result<TrackAnalysis, String> {
@@ -189,7 +252,8 @@ fn decode_envelope_bands(
     })
 }
 
-/// 对单频段 RMS 包络做 BPM / 拍点相位分析（纯函数，便于单测）。
+/// 对单频段 RMS 包络做 BPM / 拍点相位分析（仅测试与单频段回归使用）。
+#[cfg(test)]
 pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
     analyze_bands(envelope, &[], rate)
 }
@@ -528,7 +592,7 @@ mod tests {
             "{}",
             result.confidence
         );
-        let phase = result.phase_at(0.25);
+        let phase = result.beat_grid().phase_at(0.25);
         assert!(
             phase < 0.08 || phase > result.beat_period() - 0.08,
             "phase {phase}"
@@ -613,6 +677,28 @@ mod tests {
     }
 
     #[test]
+    fn tail_grid_converts_local_phase_to_absolute_time() {
+        let local = TrackAnalysis {
+            bpm: 120.0,
+            confidence: 0.5,
+            beat_phase: 0.25,
+            first_audible: 0.0,
+            strong_entry: 0.1,
+        };
+        let grid = tail_grid_from_local(&local, 10.0).expect("tail grid");
+        assert!((grid.beat_phase - 0.25).abs() < 1e-9);
+        assert!((grid.time_to_next_beat(10.2) - 0.05).abs() < 1e-9);
+        assert!((grid.time_to_next_beat(10.3) - 0.45).abs() < 1e-9);
+        assert!((grid.time_to_next_beat(10.0) - 0.25).abs() < 1e-9);
+        assert!(tail_grid_from_local(&local, -1.0).is_none());
+        let unreliable = TrackAnalysis {
+            confidence: 0.0,
+            ..local
+        };
+        assert!(tail_grid_from_local(&unreliable, 10.0).is_none());
+    }
+
+    #[test]
     fn beat_grid_helpers_work() {
         let analysis = TrackAnalysis {
             bpm: 120.0,
@@ -621,8 +707,9 @@ mod tests {
             first_audible: 0.0,
             strong_entry: 0.3,
         };
-        assert!((analysis.time_to_next_beat(0.25)).abs() < 1e-6);
-        assert!((analysis.time_to_next_beat(0.6) - 0.15).abs() < 1e-6);
+        let grid = analysis.beat_grid();
+        assert!((grid.time_to_next_beat(0.25)).abs() < 1e-6);
+        assert!((grid.time_to_next_beat(0.6) - 0.15).abs() < 1e-6);
         assert!((analysis.beat_at_or_after(0.0) - 0.25).abs() < 1e-6);
         assert!((analysis.beat_at_or_after(0.26) - 0.75).abs() < 1e-6);
     }

@@ -1315,6 +1315,14 @@ impl AudioPlayer {
             g.current_playback_path.as_deref(),
             &playback_path,
         );
+        #[cfg(feature = "pro-formats")]
+        let tail_beat_path = if self.automix.mode() == AutoMixMode::Beat {
+            g.current_playback_path
+                .clone()
+                .filter(|path| !path.is_empty())
+        } else {
+            None
+        };
         g.prepared = Some(PreparedNext {
             source_path,
             playback_path,
@@ -1328,6 +1336,10 @@ impl AudioPlayer {
         #[cfg(feature = "pro-formats")]
         if !analysis_paths.is_empty() {
             automix::prefetch_analysis(self.automix.clone(), analysis_paths);
+        }
+        #[cfg(feature = "pro-formats")]
+        if let Some(path) = tail_beat_path {
+            automix::prefetch_tail_beat(self.automix.clone(), path);
         }
         debug!("Gapless next track prepared");
         Ok(())

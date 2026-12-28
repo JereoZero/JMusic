@@ -23,7 +23,9 @@ use tracing::{info, warn};
 
 use crate::audio_decoder::AudioDecoderError;
 
-use super::automix_analysis::{analyze_file, match_tempo_rate, TrackAnalysis};
+use super::automix_analysis::{
+    analyze_file, analyze_tail_beat, match_tempo_rate, BeatGrid, TrackAnalysis,
+};
 use super::gapless::{GaplessState, PreparedNext};
 use super::settlement::PlaySettlement;
 use super::state::{effective_decibels, PlaybackState, PlayerState};
@@ -165,6 +167,8 @@ pub struct AutoMixShared {
     current_fade_bits: AtomicU32,
     runtime: Mutex<AutoMixRuntime>,
     analysis_cache: Mutex<HashMap<String, Arc<TrackAnalysis>>>,
+    /// 当前曲尾段局部节拍网格缓存（含失败缓存，避免反复分析同一曲）。
+    tail_beat_cache: Mutex<HashMap<String, Option<BeatGrid>>>,
     /// Pro 版主轨低通滤波器句柄；正常播放时保持纯干声（Mix::DRY）。
     filter: StdMutex<Option<FilterHandle>>,
 }
@@ -194,6 +198,7 @@ impl AutoMixShared {
                 failed_source_path: None,
             }),
             analysis_cache: Mutex::new(HashMap::new()),
+            tail_beat_cache: Mutex::new(HashMap::new()),
             filter: StdMutex::new(None),
         })
     }
@@ -381,6 +386,40 @@ impl AutoMixShared {
         Some(arc)
     }
 
+    /// 读取/分析当前曲尾段的局部节拍网格；失败结果也会缓存，控制器直接回退曲首网格。
+    async fn ensure_tail_beat(&self, path: &str) -> Option<BeatGrid> {
+        if path.is_empty() {
+            return None;
+        }
+        {
+            let cache = self.tail_beat_cache.lock().await;
+            if let Some(cached) = cache.get(path) {
+                return *cached;
+            }
+        }
+        let path_owned = path.to_string();
+        let result = tokio::task::spawn_blocking(move || analyze_tail_beat(&path_owned)).await;
+        let grid = match result {
+            Ok(Ok(grid)) => grid,
+            Ok(Err(err)) => {
+                warn!("AutoMix 曲尾节拍分析失败（{path}）：{err}");
+                None
+            }
+            Err(err) => {
+                warn!("AutoMix 曲尾节拍分析任务异常（{path}）：{err}");
+                None
+            }
+        };
+        {
+            let mut cache = self.tail_beat_cache.lock().await;
+            if cache.len() >= ANALYSIS_CACHE_CAP {
+                cache.clear();
+            }
+            cache.insert(path.to_string(), grid);
+        }
+        grid
+    }
+
     async fn clear_failed_for_other_source(&self, source_path: &str) {
         let mut rt = self.runtime.lock().await;
         if rt.failed_source_path.as_deref() != Some(source_path) {
@@ -410,6 +449,16 @@ pub fn analysis_paths_for_mode(
     paths
 }
 
+/// 曲尾局部 BPM 与曲首分析 BPM 偏差不超过 3% 时才视为同一速度，避免局部误判。
+const MAX_TAIL_BPM_DRIFT: f64 = 0.03;
+
+pub(crate) fn tail_bpm_compatible(head_bpm: f64, tail_bpm: f64) -> bool {
+    if !head_bpm.is_finite() || !tail_bpm.is_finite() || head_bpm <= 0.0 || tail_bpm <= 0.0 {
+        return false;
+    }
+    ((tail_bpm - head_bpm) / head_bpm).abs() <= MAX_TAIL_BPM_DRIFT
+}
+
 /// 在后台预分析需要节拍/起音信息的曲目，不阻塞预解码与播放控制。
 pub fn prefetch_analysis(automix: Arc<AutoMixShared>, paths: Vec<String>) {
     tauri::async_runtime::spawn(async move {
@@ -425,6 +474,16 @@ pub fn prefetch_analysis(automix: Arc<AutoMixShared>, paths: Vec<String>) {
                 let _ = automix.ensure_analysis(&path).await;
             }
         }
+    });
+}
+
+/// 在后台预分析当前曲尾段节拍网格，避免临近曲尾才开始解码 Hi-Res 曲目造成等待延迟。
+pub fn prefetch_tail_beat(automix: Arc<AutoMixShared>, path: String) {
+    if path.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _ = automix.ensure_tail_beat(&path).await;
     });
 }
 
@@ -514,7 +573,7 @@ async fn run_controller(
     };
 
     let mut plan = TransitionPlan::smooth();
-    let mut wait_beat: Option<Arc<TrackAnalysis>> = None;
+    let mut wait_beat: Option<BeatGrid> = None;
     let mut filter_entry_offset: f64 = 0.0;
 
     if matches!(mode, AutoMixMode::Beat | AutoMixMode::Filter) {
@@ -522,13 +581,22 @@ async fn run_controller(
             Some(path) => ctx.automix.ensure_analysis(path).await,
             None => None,
         };
-        let current_analysis = if mode == AutoMixMode::Beat {
-            match current_playback_path.as_deref() {
-                Some(path) => ctx.automix.ensure_analysis(path).await,
-                None => None,
-            }
+        let (current_analysis, tail_grid) = if mode == AutoMixMode::Beat {
+            let current_fut = async {
+                match current_playback_path.as_deref() {
+                    Some(path) => ctx.automix.ensure_analysis(path).await,
+                    None => None,
+                }
+            };
+            let tail_fut = async {
+                match current_playback_path.as_deref() {
+                    Some(path) => ctx.automix.ensure_tail_beat(path).await,
+                    None => None,
+                }
+            };
+            tokio::join!(current_fut, tail_fut)
         } else {
-            None
+            (None, None)
         };
         if ctx.automix.generation() != generation {
             return;
@@ -540,7 +608,10 @@ async fn run_controller(
         if mode == AutoMixMode::Beat {
             match (current_analysis, next_analysis) {
                 (Some(a), Some(b)) if a.is_reliable() && b.is_reliable() => {
-                    if let Some(rate) = match_tempo_rate(a.bpm, b.bpm) {
+                    let tail_grid = tail_grid.filter(|grid| tail_bpm_compatible(a.bpm, grid.bpm));
+                    let wait_grid = tail_grid.unwrap_or_else(|| a.beat_grid());
+                    let a_bpm = wait_grid.bpm;
+                    if let Some(rate) = match_tempo_rate(a_bpm, b.bpm) {
                         let start_offset = b.beat_entry_offset();
                         plan = TransitionPlan {
                             mode,
@@ -548,15 +619,19 @@ async fn run_controller(
                             rate_b: rate,
                             start_offset_b: start_offset,
                         };
-                        wait_beat = Some(a.clone());
+                        wait_beat = Some(wait_grid);
                         info!(
-                            "AutoMix beat plan: A {:.1} BPM, B {:.1} BPM, rate {:.3}, B entry {:.2}s",
-                            a.bpm, b.bpm, rate, start_offset
+                            "AutoMix beat plan: A {:.1} BPM ({}), B {:.1} BPM, rate {:.3}, B entry {:.2}s",
+                            a_bpm,
+                            if tail_grid.is_some() { "tail grid" } else { "head grid" },
+                            b.bpm,
+                            rate,
+                            start_offset
                         );
                     } else {
                         info!(
                             "AutoMix beat fallback to smooth: tempo mismatch A {:.1} BPM, B {:.1} BPM",
-                            a.bpm, b.bpm
+                            a_bpm, b.bpm
                         );
                     }
                 }
@@ -1096,6 +1171,15 @@ mod tests {
         note_prepared(&automix, "/music/other.mp3").await;
         assert!(owns_transition(&automix, Some("/music/next.mp3")));
         assert!(automix.try_arm("/music/next.mp3").await.is_some());
+    }
+
+    #[test]
+    fn tail_bpm_drift_is_bounded() {
+        assert!(tail_bpm_compatible(120.0, 123.0));
+        assert!(tail_bpm_compatible(120.0, 116.5));
+        assert!(!tail_bpm_compatible(120.0, 124.0));
+        assert!(!tail_bpm_compatible(120.0, 80.0));
+        assert!(!tail_bpm_compatible(0.0, 120.0));
     }
 
     #[test]
