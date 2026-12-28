@@ -1251,10 +1251,11 @@ impl AudioPlayer {
             let effective = clamped * self.automix.current_fade();
             #[cfg(not(feature = "pro-formats"))]
             let effective = clamped;
-            h.set_volume(
-                effective_decibels(effective, g.current_gain_db),
-                Tween::default(),
-            );
+            #[cfg(feature = "pro-formats")]
+            let gain_db = g.current_gain_db + self.automix.current_extra_db();
+            #[cfg(not(feature = "pro-formats"))]
+            let gain_db = g.current_gain_db;
+            h.set_volume(effective_decibels(effective, gain_db), Tween::default());
         }
         if let Some(ref mut scheduled) = g.scheduled {
             scheduled.handle.set_volume(
@@ -1420,6 +1421,18 @@ impl AudioPlayer {
         } else {
             None
         };
+        // 所有 AutoMix 档位（含柔滑渐变）都预取当前曲尾与下一首曲首响度，供过渡期匹配。
+        #[cfg(feature = "pro-formats")]
+        let loudness_prefetch = if self.automix.mode() != AutoMixMode::Off {
+            (
+                g.current_playback_path
+                    .clone()
+                    .filter(|path| !path.is_empty()),
+                Some(playback_path.clone()),
+            )
+        } else {
+            (None, None)
+        };
         g.prepared = Some(PreparedNext {
             source_path,
             playback_path,
@@ -1437,6 +1450,16 @@ impl AudioPlayer {
         #[cfg(feature = "pro-formats")]
         if let Some(path) = tail_beat_path {
             automix::prefetch_tail_beat(self.automix.clone(), path);
+        }
+        #[cfg(feature = "pro-formats")]
+        {
+            let (current_loudness_path, next_loudness_path) = loudness_prefetch;
+            if let Some(path) = current_loudness_path {
+                automix::prefetch_tail_loudness(self.automix.clone(), path);
+            }
+            if let Some(path) = next_loudness_path {
+                automix::prefetch_head_loudness(self.automix.clone(), path);
+            }
         }
         debug!("Gapless next track prepared");
         Ok(())

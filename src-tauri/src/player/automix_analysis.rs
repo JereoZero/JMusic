@@ -130,6 +130,155 @@ impl TrackAnalysis {
     }
 }
 
+/// 过渡期响度匹配读取的曲首/曲尾窗口时长（秒）。
+pub const LOUDNESS_WINDOW_SECS: f64 = 8.0;
+/// 有效响度帧门限：低于窗口峰值 5%（约 -26 dB）的帧视为静音/淡出尾音，不计入平均响度。
+const LOUDNESS_GATE_RATIO: f32 = 0.05;
+
+/// 音频窗口的响度与峰值（线性幅度）。过渡期用它对两首曲目做响度匹配和峰值余量保护。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoudnessProfile {
+    /// 有效帧的 RMS 响度（线性幅度）。
+    pub rms: f32,
+    /// 窗口内真实采样峰值（线性幅度，未乘 ReplayGain）。
+    pub peak: f32,
+}
+
+impl LoudnessProfile {
+    pub fn is_valid(&self) -> bool {
+        self.rms.is_finite() && self.peak.is_finite() && self.rms > 1e-4 && self.peak > 1e-4
+    }
+}
+
+/// 分析曲首约 8 秒的响度与峰值，供 AutoMix 过渡期匹配下一首入场响度。
+pub fn analyze_head_loudness(path: &str) -> Result<LoudnessProfile, String> {
+    let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
+    analyze_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)
+}
+
+/// 分析曲尾约 8 秒的响度与峰值，供 AutoMix 过渡期匹配当前曲淡出段响度。
+pub fn analyze_tail_loudness(path: &str) -> Result<LoudnessProfile, String> {
+    let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
+    let sample_rate = decoder.sample_rate();
+    if sample_rate == 0 {
+        return Err("sample rate is zero".to_string());
+    }
+    let total_frames = decoder.num_frames();
+    if total_frames == 0 {
+        return Err("frame count unavailable".to_string());
+    }
+    let window_frames = (sample_rate as f64 * LOUDNESS_WINDOW_SECS) as usize;
+    let target = total_frames.saturating_sub(window_frames);
+    decoder.seek(target).map_err(|e| e.to_string())?;
+    analyze_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)
+}
+
+/// 从当前解码位置读取最多 `max_secs` 秒，按 10ms 帧计算立体声 RMS 与真实峰值，
+/// 再汇总为去静音门限后的有效 RMS 与窗口峰值。
+fn analyze_loudness_window(
+    decoder: &mut AudioDecoder,
+    max_secs: f64,
+) -> Result<LoudnessProfile, String> {
+    let sample_rate = decoder.sample_rate();
+    if sample_rate == 0 {
+        return Err("sample rate is zero".to_string());
+    }
+    let rate = sample_rate as f64;
+    let hop_frames = ((rate / ENVELOPE_HZ).round() as usize).max(1);
+    let max_frames = (rate * max_secs) as usize;
+    let cap = (max_secs * ENVELOPE_HZ) as usize + 1;
+    let mut hop_rms: Vec<f32> = Vec::with_capacity(cap);
+    let mut hop_peaks: Vec<f32> = Vec::with_capacity(cap);
+    let mut sum_sq = 0.0f64;
+    let mut hop_peak = 0.0f32;
+    let mut count = 0usize;
+    let mut total = 0usize;
+    let mut trailing_empty_reads = 0usize;
+    loop {
+        let frames = match decoder.decode() {
+            Ok(frames) => frames,
+            Err(error) if crate::audio_decoder::is_end_of_stream_error(&error) => break,
+            Err(error) => return Err(error.to_string()),
+        };
+        if frames.is_empty() {
+            // 与包络解码一致：Vorbis/Ogg 首包可能为空，连续空块才视为流结束。
+            trailing_empty_reads += 1;
+            if trailing_empty_reads >= 8 {
+                break;
+            }
+            continue;
+        }
+        trailing_empty_reads = 0;
+        for frame in frames {
+            if total >= max_frames {
+                break;
+            }
+            let left = frame.left as f64;
+            let right = frame.right as f64;
+            if left.is_finite() {
+                sum_sq += left * left;
+            }
+            if right.is_finite() {
+                sum_sq += right * right;
+            }
+            let sample_peak = frame.left.abs().max(frame.right.abs());
+            if sample_peak.is_finite() {
+                hop_peak = hop_peak.max(sample_peak);
+            }
+            count += 1;
+            total += 1;
+            if count >= hop_frames {
+                hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
+                hop_peaks.push(hop_peak);
+                sum_sq = 0.0;
+                hop_peak = 0.0;
+                count = 0;
+            }
+        }
+        if total >= max_frames {
+            break;
+        }
+    }
+    if count > hop_frames / 2 {
+        hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
+        hop_peaks.push(hop_peak);
+    }
+    let profile = summarize_loudness(&hop_rms, &hop_peaks)
+        .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())?;
+    Ok(profile)
+}
+
+/// 汇总逐帧 RMS/峰值：按峰值 5% 门限剔除静音与淡出尾音，返回有效帧 RMS 与窗口真实峰值。
+fn summarize_loudness(hop_rms: &[f32], hop_peaks: &[f32]) -> Option<LoudnessProfile> {
+    if hop_rms.is_empty() || hop_rms.len() != hop_peaks.len() {
+        return None;
+    }
+    let peak = hop_peaks
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0f32, f32::max);
+    if !peak.is_finite() || peak < 1e-4 {
+        return None;
+    }
+    let gate = (peak * LOUDNESS_GATE_RATIO).max(1e-4);
+    let mut energy = 0.0f64;
+    let mut active = 0usize;
+    for &frame_rms in hop_rms {
+        if !frame_rms.is_finite() || frame_rms < gate {
+            continue;
+        }
+        energy += (frame_rms as f64) * (frame_rms as f64);
+        active += 1;
+    }
+    if active == 0 {
+        return None;
+    }
+    let rms = (energy / active as f64).sqrt() as f32;
+    let profile = LoudnessProfile { rms, peak };
+    profile.is_valid().then_some(profile)
+}
+
 /// 解码并分析单个音频文件。失败返回可读原因，由调用方回退。
 pub fn analyze_file(path: &str) -> Result<TrackAnalysis, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
@@ -592,6 +741,38 @@ pub fn match_tempo_rate(a_bpm: f64, b_bpm: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loudness_summary_gates_silence_and_keeps_true_peak() {
+        // 两帧 -6 dB（0.5）有效音频，一段静音 0.001，窗口峰值为 0.9。
+        let rms = [0.5f32, 0.5, 0.001, 0.4];
+        let peaks = [0.7f32, 0.7, 0.002, 0.9];
+        let profile = summarize_loudness(&rms, &peaks).expect("有效响度");
+        // 0.001 低于门限 0.045 被剔除，0.4/0.5/0.5 参与平均。
+        let expected = (((0.25 + 0.25 + 0.16) / 3.0f64).sqrt()) as f32;
+        assert!((profile.rms - expected).abs() < 1e-5, "{profile:?}");
+        assert!((profile.peak - 0.9).abs() < 1e-6, "{profile:?}");
+    }
+
+    #[test]
+    fn loudness_summary_rejects_silence_or_mismatched_inputs() {
+        assert!(summarize_loudness(&[], &[]).is_none());
+        assert!(summarize_loudness(&[0.5, 0.5], &[0.7]).is_none());
+        assert!(summarize_loudness(&[0.00001, 0.00001], &[0.00001, 0.00001]).is_none());
+        assert!(summarize_loudness(&[f32::NAN], &[f32::NAN]).is_none());
+    }
+
+    #[test]
+    fn loudness_profile_reads_short_audio_fixtures() {
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixture = manifest_dir.join("tests/fixtures/audio/pcm.aiff");
+        let path = fixture.to_string_lossy().to_string();
+        let profile = analyze_head_loudness(&path).expect("短音频也应可测量");
+        assert!(profile.is_valid(), "{profile:?}");
+        assert!(profile.peak >= profile.rms, "{profile:?}");
+        let tail = analyze_tail_loudness(&path).expect("短音频曲尾也应可测量");
+        assert!(tail.is_valid(), "{tail:?}");
+    }
 
     fn click_track(bpm: f64, phase_secs: f64, secs: f64, rate: f64) -> Vec<f32> {
         let n = (secs * rate) as usize;

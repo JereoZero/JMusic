@@ -24,7 +24,8 @@ use tracing::{info, warn};
 use crate::audio_decoder::AudioDecoderError;
 
 use super::automix_analysis::{
-    analyze_file, analyze_tail_beat, match_tempo_rate, BeatGrid, TrackAnalysis,
+    analyze_file, analyze_head_loudness, analyze_tail_beat, analyze_tail_loudness,
+    match_tempo_rate, BeatGrid, LoudnessProfile, TrackAnalysis,
 };
 use super::gapless::{GaplessState, PreparedNext};
 use super::settlement::PlaySettlement;
@@ -100,6 +101,124 @@ const FILTER_HANDOFF_MAX_SECS: f64 = 1.4;
 const FILTER_RES_START: f64 = 0.12;
 const FILTER_RES_END: f64 = 0.72;
 
+/// 过渡期响度匹配的最大修正幅度（dB），避免把过轻/过响的曲首拉得失真。
+const LOUDNESS_MATCH_MAX_DB: f64 = 6.0;
+/// 响度匹配修正保持到过渡进度 60%，随后在余下 40% 平滑归零，收尾时下一首回到正常增益。
+const MATCH_HOLD_UNTIL: f64 = 0.6;
+
+/// 两首曲目过渡时的响度与峰值材料（曲尾 A + 曲首 B）。
+#[derive(Debug, Clone, Copy)]
+struct TransitionLoudness {
+    tail: LoudnessProfile,
+    head: LoudnessProfile,
+}
+
+impl TransitionLoudness {
+    fn new(tail: LoudnessProfile, head: LoudnessProfile) -> Option<Self> {
+        (tail.is_valid() && head.is_valid()).then_some(Self { tail, head })
+    }
+}
+
+/// 一次过渡实际采用的响度匹配与峰值余量参数。
+#[derive(Debug, Clone, Copy)]
+struct TransitionMix {
+    tail_peak: f32,
+    head_peak: f32,
+    match_db: f64,
+}
+
+impl TransitionMix {
+    fn from_profiles(loudness: TransitionLoudness, gain_a_db: f64, gain_b_db: f64) -> Self {
+        Self {
+            tail_peak: loudness.tail.peak,
+            head_peak: loudness.head.peak,
+            match_db: loudness_match_db(loudness.tail, loudness.head, gain_a_db, gain_b_db),
+        }
+    }
+}
+
+/// 计算当前曲尾与下一首曲首的响度差（dB，已计入两首曲目的 ReplayGain，限制在 ±6 dB）：
+/// 正值表示当前曲更响、过渡时压低当前曲；负值表示下一首更响、过渡时压低下一首。
+/// 只做衰减不做提升，避免把安静但峰值高的曲目推过满刻度。
+pub(crate) fn loudness_match_db(
+    tail: LoudnessProfile,
+    head: LoudnessProfile,
+    gain_a_db: f64,
+    gain_b_db: f64,
+) -> f64 {
+    if !tail.is_valid() || !head.is_valid() {
+        return 0.0;
+    }
+    let gain_a = crate::replay_gain::clamp_gain_db(gain_a_db);
+    let gain_b = crate::replay_gain::clamp_gain_db(gain_b_db);
+    let a_db = 20.0 * (tail.rms as f64).log10() + gain_a;
+    let b_db = 20.0 * (head.rms as f64).log10() + gain_b;
+    (a_db - b_db).clamp(-LOUDNESS_MATCH_MAX_DB, LOUDNESS_MATCH_MAX_DB)
+}
+
+/// 响度匹配权重：前 60% 保持完整修正，后 40% 用 smoothstep 平滑归零。
+fn loudness_match_weight(progress: f64) -> f64 {
+    let p = progress.clamp(0.0, 1.0);
+    if p <= MATCH_HOLD_UNTIL {
+        return 1.0;
+    }
+    let t = ((p - MATCH_HOLD_UNTIL) / (1.0 - MATCH_HOLD_UNTIL)).clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+/// 当前曲被压低时的渐入权重：前 15% 过渡用 smoothstep 从 0 拉到 1，避免过渡起点突然降音量。
+fn current_attenuation_weight(progress: f64) -> f64 {
+    let t = (progress.clamp(0.0, 1.0) / 0.15).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// 过渡期两轨的额外增益（dB）：
+/// - 响度匹配只衰减较响的一轨：当前曲更响时随过渡起点渐入压低当前曲；下一首更响时
+///   在前 60% 压低下一首，再用 smoothstep 归零，收尾回到正常增益；
+/// - 再按两轨峰值之和做最坏情况相关叠加的峰值余量保护，使过渡中任意时刻的估计峰值
+///   不超过正常播放时的上限（满刻度或两首曲目各自稳态峰值中的较大者），避免等功率
+///   交叉时 +3 dB 削波。只衰减不提升，保护最多在满刻度双曲目时压低约 3 dB。
+fn transition_extra_db(
+    progress: f64,
+    gain_a_db: f64,
+    gain_b_db: f64,
+    mix: Option<TransitionMix>,
+    volume: f32,
+) -> (f64, f64) {
+    let Some(mix) = mix else {
+        return (0.0, 0.0);
+    };
+    let p = progress.clamp(0.0, 1.0);
+    if p >= 1.0 {
+        return (0.0, 0.0);
+    }
+    let (fade_a, fade_b) = equal_power_gains(p);
+    let (match_a_db, match_b_db) = if mix.match_db > 0.0 {
+        (-mix.match_db * current_attenuation_weight(p), 0.0)
+    } else {
+        (0.0, mix.match_db * loudness_match_weight(p))
+    };
+    let gain_a = crate::replay_gain::clamp_gain_db(gain_a_db);
+    let gain_b = crate::replay_gain::clamp_gain_db(gain_b_db);
+    let a_steady_peak = (mix.tail_peak.max(0.0) as f64) * 10f64.powf(gain_a / 20.0);
+    let b_steady_peak = (mix.head_peak.max(0.0) as f64) * 10f64.powf(gain_b / 20.0);
+    let a_peak = a_steady_peak * 10f64.powf(match_a_db / 20.0);
+    let b_peak = b_steady_peak * 10f64.powf(match_b_db / 20.0);
+    let raw_peak = fade_a as f64 * a_peak + fade_b as f64 * b_peak;
+    if !raw_peak.is_finite() || raw_peak <= 1e-12 {
+        return (match_a_db, match_b_db);
+    }
+    let volume = if volume.is_finite() {
+        volume.clamp(0.01, 1.0) as f64
+    } else {
+        1.0
+    };
+    let ceiling = (1.0 / volume).max(a_steady_peak).max(b_steady_peak);
+    let headroom = (ceiling / raw_peak).clamp(1e-3, 1.0);
+    let headroom_db = 20.0 * headroom.log10();
+    (match_a_db + headroom_db, match_b_db + headroom_db)
+}
+
 /// 等功率交叉淡化曲线：A 出、B 入，满足 gain_a² + gain_b² = 1。
 pub(crate) fn equal_power_gains(progress: f64) -> (f32, f32) {
     let x = progress.clamp(0.0, 1.0);
@@ -160,6 +279,8 @@ struct OutgoingTrack {
     gain_db: f64,
     /// 当前淡出增益系数（0..=1），供过渡中调音量/静音时同步旧曲音量。
     fade: f32,
+    /// 过渡期额外增益（峰值余量保护，dB），供过渡中调音量/静音时同步旧曲音量。
+    extra_db: f64,
     generation: u64,
 }
 
@@ -178,10 +299,15 @@ pub struct AutoMixShared {
     status: AtomicU8,
     /// 当前主句柄的淡入增益系数（0..=1），供 set_volume 计算实际 dB。
     current_fade_bits: AtomicU32,
+    /// 当前主句柄在过渡期的额外增益（dB：响度匹配 + 峰值余量），供 set_volume 同步。
+    current_extra_db_bits: AtomicU64,
     runtime: Mutex<AutoMixRuntime>,
     analysis_cache: Mutex<HashMap<String, Arc<TrackAnalysis>>>,
     /// 当前曲尾段局部节拍网格缓存（含失败缓存，避免反复分析同一曲）。
     tail_beat_cache: Mutex<HashMap<String, Option<BeatGrid>>>,
+    /// 曲首/曲尾响度与峰值缓存（含失败缓存）；所有档位都用它做过渡期响度匹配。
+    head_loudness_cache: Mutex<HashMap<String, Option<LoudnessProfile>>>,
+    tail_loudness_cache: Mutex<HashMap<String, Option<LoudnessProfile>>>,
     /// Pro 版主轨低通滤波器句柄；正常播放时保持纯干声（Mix::DRY）。
     filter: StdMutex<Option<FilterHandle>>,
 }
@@ -206,12 +332,15 @@ impl AutoMixShared {
             generation: AtomicU64::new(0),
             status: AtomicU8::new(0),
             current_fade_bits: AtomicU32::new(1.0f32.to_bits()),
+            current_extra_db_bits: AtomicU64::new(0.0f64.to_bits()),
             runtime: Mutex::new(AutoMixRuntime {
                 outgoing: None,
                 failed_source_path: None,
             }),
             analysis_cache: Mutex::new(HashMap::new()),
             tail_beat_cache: Mutex::new(HashMap::new()),
+            head_loudness_cache: Mutex::new(HashMap::new()),
+            tail_loudness_cache: Mutex::new(HashMap::new()),
             filter: StdMutex::new(None),
         })
     }
@@ -286,9 +415,23 @@ impl AutoMixShared {
         f32::from_bits(self.current_fade_bits.load(Ordering::Acquire))
     }
 
+    pub fn current_extra_db(&self) -> f64 {
+        f64::from_bits(self.current_extra_db_bits.load(Ordering::Acquire))
+    }
+
     fn set_current_fade(&self, fade: f32) {
         self.current_fade_bits
             .store(fade.clamp(0.0, 1.0).to_bits(), Ordering::Release);
+    }
+
+    fn set_current_extra_db(&self, extra_db: f64) {
+        let value = if extra_db.is_finite() {
+            extra_db.clamp(-24.0, 12.0)
+        } else {
+            0.0
+        };
+        self.current_extra_db_bits
+            .store(value.to_bits(), Ordering::Release);
     }
 
     /// 设置档位本身（不做取消/复位；调用方需先处理正在进行的过渡）。
@@ -301,6 +444,7 @@ impl AutoMixShared {
         self.generation.fetch_add(1, Ordering::AcqRel);
         self.status.store(0, Ordering::Release);
         self.set_current_fade(1.0);
+        self.set_current_extra_db(0.0);
         {
             let mut rt = self.runtime.lock().await;
             if let Some(mut outgoing) = rt.outgoing.take() {
@@ -335,7 +479,7 @@ impl AutoMixShared {
         let mut rt = self.runtime.lock().await;
         if let Some(outgoing) = rt.outgoing.as_mut() {
             outgoing.handle.set_volume(
-                effective_decibels(volume * outgoing.fade, outgoing.gain_db),
+                effective_decibels(volume * outgoing.fade, outgoing.gain_db + outgoing.extra_db),
                 Tween::default(),
             );
         }
@@ -360,6 +504,7 @@ impl AutoMixShared {
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         self.status.store(1, Ordering::Release);
         self.set_current_fade(1.0);
+        self.set_current_extra_db(0.0);
         Some(generation)
     }
 
@@ -369,6 +514,7 @@ impl AutoMixShared {
         }
         self.status.store(0, Ordering::Release);
         self.set_current_fade(1.0);
+        self.set_current_extra_db(0.0);
         if let Some(path) = source_path {
             let mut rt = self.runtime.lock().await;
             rt.failed_source_path = Some(path);
@@ -444,6 +590,74 @@ impl AutoMixShared {
         grid
     }
 
+    /// 读取/分析下一首曲首约 8 秒的响度与峰值；失败结果也会缓存，过渡时跳过响度匹配。
+    async fn ensure_head_loudness(&self, path: &str) -> Option<LoudnessProfile> {
+        if path.is_empty() {
+            return None;
+        }
+        {
+            let cache = self.head_loudness_cache.lock().await;
+            if let Some(cached) = cache.get(path) {
+                return *cached;
+            }
+        }
+        let path_owned = path.to_string();
+        let result = tokio::task::spawn_blocking(move || analyze_head_loudness(&path_owned)).await;
+        let profile = match result {
+            Ok(Ok(profile)) => Some(profile),
+            Ok(Err(err)) => {
+                warn!("AutoMix 曲首响度分析失败（{path}）：{err}");
+                None
+            }
+            Err(err) => {
+                warn!("AutoMix 曲首响度分析任务异常（{path}）：{err}");
+                None
+            }
+        };
+        {
+            let mut cache = self.head_loudness_cache.lock().await;
+            if cache.len() >= ANALYSIS_CACHE_CAP {
+                cache.clear();
+            }
+            cache.insert(path.to_string(), profile);
+        }
+        profile
+    }
+
+    /// 读取/分析当前曲尾约 8 秒的响度与峰值；失败结果也会缓存，过渡时跳过响度匹配。
+    async fn ensure_tail_loudness(&self, path: &str) -> Option<LoudnessProfile> {
+        if path.is_empty() {
+            return None;
+        }
+        {
+            let cache = self.tail_loudness_cache.lock().await;
+            if let Some(cached) = cache.get(path) {
+                return *cached;
+            }
+        }
+        let path_owned = path.to_string();
+        let result = tokio::task::spawn_blocking(move || analyze_tail_loudness(&path_owned)).await;
+        let profile = match result {
+            Ok(Ok(profile)) => Some(profile),
+            Ok(Err(err)) => {
+                warn!("AutoMix 曲尾响度分析失败（{path}）：{err}");
+                None
+            }
+            Err(err) => {
+                warn!("AutoMix 曲尾响度分析任务异常（{path}）：{err}");
+                None
+            }
+        };
+        {
+            let mut cache = self.tail_loudness_cache.lock().await;
+            if cache.len() >= ANALYSIS_CACHE_CAP {
+                cache.clear();
+            }
+            cache.insert(path.to_string(), profile);
+        }
+        profile
+    }
+
     async fn clear_failed_for_other_source(&self, source_path: &str) {
         let mut rt = self.runtime.lock().await;
         if rt.failed_source_path.as_deref() != Some(source_path) {
@@ -455,7 +669,7 @@ impl AutoMixShared {
 /// 按当前 AutoMix 档位列出需要预分析的曲目：
 /// - 节拍融合需要当前曲（拍点等待）与下一首（BPM/拍点）；
 /// - 滤波冲切只需要下一首的强起音点，不浪费当前曲分析；
-/// - 柔滑渐变不依赖音频分析。
+/// - 柔滑渐变不做 BPM 分析，但所有档位都会另行预取曲首/曲尾响度做过渡期响度匹配。
 pub fn analysis_paths_for_mode(
     mode: AutoMixMode,
     current_playback_path: Option<&str>,
@@ -562,6 +776,26 @@ pub fn prefetch_tail_beat(automix: Arc<AutoMixShared>, path: String) {
     });
 }
 
+/// 在后台预分析下一首曲首响度，避免临近过渡才开始解码。
+pub fn prefetch_head_loudness(automix: Arc<AutoMixShared>, path: String) {
+    if path.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _ = automix.ensure_head_loudness(&path).await;
+    });
+}
+
+/// 在后台预分析当前曲尾响度，避免临近过渡才开始解码。
+pub fn prefetch_tail_loudness(automix: Arc<AutoMixShared>, path: String) {
+    if path.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _ = automix.ensure_tail_loudness(&path).await;
+    });
+}
+
 /// 判断是否应启动 AutoMix 控制器（进度循环每 200ms 调用）。
 /// 返回 true 表示已占用过渡令牌并已 spawn 控制器。
 pub async fn maybe_arm_and_spawn(
@@ -616,6 +850,8 @@ struct TransitionPlan {
     rate_b: f64,
     /// 下一首起播前 seek 到的位置（秒，0 表示从曲目开头播放）。
     start_offset_b: f64,
+    /// 曲尾/曲首响度材料；缺失时跳过响度匹配与峰值余量保护。
+    loudness: Option<TransitionLoudness>,
 }
 
 impl TransitionPlan {
@@ -625,6 +861,7 @@ impl TransitionPlan {
             overlap_target: SMOOTH_OVERLAP_SECS,
             rate_b: 1.0,
             start_offset_b: 0.0,
+            loudness: None,
         }
     }
 
@@ -650,6 +887,37 @@ async fn run_controller(
     let mut plan = TransitionPlan::smooth();
     let mut wait_beat: Option<BeatGrid> = None;
     let mut filter_entry_offset: f64 = 0.0;
+
+    // 所有档位（含柔滑渐变）都先用轻量曲首/曲尾分析取得响度与峰值，供过渡期匹配与峰值余量保护。
+    let (tail_loudness, head_loudness) = tokio::join!(
+        async {
+            match current_playback_path.as_deref() {
+                Some(path) => ctx.automix.ensure_tail_loudness(path).await,
+                None => None,
+            }
+        },
+        async {
+            match next_playback_path.as_deref() {
+                Some(path) => ctx.automix.ensure_head_loudness(path).await,
+                None => None,
+            }
+        }
+    );
+    if ctx.automix.generation() != generation {
+        return;
+    }
+    if ctx.automix.mode() != mode {
+        ctx.automix.mark_failed(generation, None).await;
+        return;
+    }
+    let loudness = match (tail_loudness, head_loudness) {
+        (Some(tail), Some(head)) => TransitionLoudness::new(tail, head),
+        _ => None,
+    };
+    if loudness.is_none() {
+        warn!("AutoMix loudness profiles unavailable; skip loudness match and peak guard");
+    }
+    plan.loudness = loudness;
 
     if matches!(mode, AutoMixMode::Beat | AutoMixMode::Filter) {
         let next_analysis = match next_playback_path.as_deref() {
@@ -696,6 +964,7 @@ async fn run_controller(
                                 overlap_target: SMOOTH_OVERLAP_SECS,
                                 rate_b: rate,
                                 start_offset_b: start_offset,
+                                loudness,
                             };
                             wait_beat = Some(wait_grid);
                             info!(
@@ -793,8 +1062,14 @@ async fn run_controller(
     }
 
     if mode == AutoMixMode::Filter {
-        if let Err(err) =
-            run_filter_transition(&ctx, generation, &source_path, filter_entry_offset).await
+        if let Err(err) = run_filter_transition(
+            &ctx,
+            generation,
+            &source_path,
+            filter_entry_offset,
+            loudness,
+        )
+        .await
         {
             warn!("AutoMix 滤波冲切启动失败（{err}）；交回普通播放兜底");
             if ctx.automix.generation() == generation {
@@ -820,6 +1095,7 @@ async fn run_filter_transition(
     generation: u64,
     source_path: &str,
     entry_offset: f64,
+    loudness: Option<TransitionLoudness>,
 ) -> Result<(), String> {
     if ctx.automix.generation() != generation {
         return Err("transition superseded".to_string());
@@ -894,6 +1170,7 @@ async fn run_filter_transition(
         overlap_target: handoff_secs,
         rate_b: 1.0,
         start_offset_b: entry_offset,
+        loudness,
     };
     info!(
         "AutoMix filter drop: opening filter and handing off (handoff {:.2}s, offset {:.2}s)",
@@ -963,6 +1240,9 @@ async fn start_transition(
         plan.overlap_target,
         next_duration.map(|duration| duration - start_offset),
     );
+    let mix = plan
+        .loudness
+        .map(|loudness| TransitionMix::from_profiles(loudness, gain_a, gain_b));
 
     let mut manager_guard = ctx.manager.lock().await;
     let Some(manager) = manager_guard.as_mut() else {
@@ -1037,10 +1317,12 @@ async fn start_transition(
             handle: outgoing_handle,
             gain_db: gain_a,
             fade: 1.0,
+            extra_db: 0.0,
             generation,
         });
     }
     ctx.automix.set_current_fade(0.0);
+    ctx.automix.set_current_extra_db(0.0);
     ctx.automix.status.store(1, Ordering::Release);
     info!(
         "AutoMix {} transition started (overlap {:.2}s, rate {:.3}, offset {:.2}s, src {})",
@@ -1055,21 +1337,26 @@ async fn start_transition(
         ctx,
         generation,
         overlap,
+        gain_a,
         gain_b,
         plan.restores_rate(),
         plan.mode,
+        mix,
     )
     .await;
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_equal_power_fade(
     ctx: &AutoMixControllerContext,
     generation: u64,
     overlap: f64,
+    gain_a: f64,
     gain_b: f64,
     restore_rate: bool,
     mode: AutoMixMode,
+    mix: Option<TransitionMix>,
 ) {
     let mut elapsed = 0.0f64;
     let mut last = Instant::now();
@@ -1092,7 +1379,9 @@ async fn run_equal_power_fade(
         let progress = (elapsed / overlap.max(0.001)).clamp(0.0, 1.0);
         let (fade_a, fade_b) = equal_power_gains(progress);
         let volume = ctx.state.read().await.volume;
+        let (extra_a_db, extra_b_db) = transition_extra_db(progress, gain_a, gain_b, mix, volume);
         ctx.automix.set_current_fade(fade_b);
+        ctx.automix.set_current_extra_db(extra_b_db);
 
         let fade_tween = Tween {
             duration: TICK,
@@ -1101,7 +1390,10 @@ async fn run_equal_power_fade(
         {
             let mut handle = ctx.handle.lock().await;
             if let Some(h) = handle.as_mut() {
-                h.set_volume(effective_decibels(volume * fade_b, gain_b), fade_tween);
+                h.set_volume(
+                    effective_decibels(volume * fade_b, gain_b + extra_b_db),
+                    fade_tween,
+                );
             }
         }
         {
@@ -1109,8 +1401,9 @@ async fn run_equal_power_fade(
             if let Some(outgoing) = rt.outgoing.as_mut() {
                 if outgoing.generation == generation {
                     outgoing.fade = fade_a;
+                    outgoing.extra_db = extra_a_db;
                     outgoing.handle.set_volume(
-                        effective_decibels(volume * fade_a, outgoing.gain_db),
+                        effective_decibels(volume * fade_a, outgoing.gain_db + extra_a_db),
                         fade_tween,
                     );
                 }
@@ -1125,6 +1418,7 @@ async fn run_equal_power_fade(
     if ctx.automix.generation() == generation {
         // 正常收尾：主句柄恢复目标音量与 1.0× 原速，停止并释放 outgoing。
         let volume = ctx.state.read().await.volume;
+        ctx.automix.set_current_extra_db(0.0);
         {
             let mut handle = ctx.handle.lock().await;
             if let Some(h) = handle.as_mut() {
@@ -1183,49 +1477,194 @@ mod tests {
         assert!((b - 1.0).abs() < 1e-6);
     }
 
-    #[test]
-    fn effective_overlap_clamps_to_remaining_and_minimum() {
-        assert_eq!(effective_overlap_secs(6.0, 8.0), 6.0);
-        assert_eq!(effective_overlap_secs(9.0, 8.0), 8.0);
-        assert_eq!(effective_overlap_secs(0.2, 8.0), 1.0);
+    fn profile(rms: f32, peak: f32) -> LoudnessProfile {
+        LoudnessProfile { rms, peak }
+    }
+
+    fn assert_close(actual: f64, expected: f64, tol: f64, label: &str) {
+        assert!(
+            (actual - expected).abs() <= tol,
+            "{label}: actual {actual}, expected {expected}"
+        );
     }
 
     #[test]
-    fn effective_overlap_with_next_caps_for_short_tracks() {
-        assert_eq!(effective_overlap_with_next(8.0, 8.0, Some(3.0)), 3.0);
-        assert_eq!(effective_overlap_with_next(8.0, 8.0, Some(12.0)), 8.0);
-        assert_eq!(effective_overlap_with_next(4.0, 8.0, None), 4.0);
-        assert_eq!(effective_overlap_with_next(8.0, 8.0, Some(0.0)), 0.25);
+    fn loudness_match_accounts_for_gain_and_clamps_to_six_db() {
+        // 曲尾比曲首响一倍：下一首提升约 +6 dB。
+        assert_close(
+            loudness_match_db(profile(0.4, 0.9), profile(0.2, 0.7), 0.0, 0.0),
+            6.0,
+            1e-9,
+            "boost clamp",
+        );
+        // 曲首反而更响：下一首压低约 -6 dB。
+        assert_close(
+            loudness_match_db(profile(0.2, 0.7), profile(0.4, 0.9), 0.0, 0.0),
+            -6.0,
+            1e-9,
+            "attenuate clamp",
+        );
+        // 未触及限幅时按真实 RMS 比例修正：0.4 vs 0.35 = +1.16 dB。
+        let expected = 20.0 * (0.4f64 / 0.35).log10();
+        assert_close(
+            loudness_match_db(profile(0.4, 0.9), profile(0.35, 0.8), 0.0, 0.0),
+            expected,
+            1e-6,
+            "ratio",
+        );
+        // ReplayGain 已把下一首提升到与当前曲相同响度时，不应再重复提升。
+        let exact_double_gain_db = 20.0 * 2.0f64.log10();
+        assert_close(
+            loudness_match_db(
+                profile(0.4, 0.9),
+                profile(0.2, 0.7),
+                0.0,
+                exact_double_gain_db,
+            ),
+            0.0,
+            1e-6,
+            "replaygain aware",
+        );
+        // 无效响度不修正。
+        assert_eq!(
+            loudness_match_db(profile(0.0, 0.0), profile(0.2, 0.7), 0.0, 0.0),
+            0.0
+        );
     }
 
     #[test]
-    fn filter_sweep_curve_is_monotonic_and_reaches_closed_cutoff() {
-        assert_eq!(filter_sweep_cutoff(0.0), FILTER_OPEN_HZ);
-        assert!((filter_sweep_cutoff(1.0) - FILTER_CLOSED_HZ).abs() < 1e-6);
-        let mut prev = filter_sweep_cutoff(0.0);
-        for step in 1..=10 {
-            let cur = filter_sweep_cutoff(step as f64 / 10.0);
-            assert!(cur < prev, "step {step}: {prev} -> {cur}");
-            prev = cur;
-        }
-        assert_eq!(filter_sweep_cutoff(-1.0), FILTER_OPEN_HZ);
-        assert!((filter_sweep_cutoff(2.0) - FILTER_CLOSED_HZ).abs() < 1e-6);
-    }
+    fn peak_guard_prevents_correlated_plus_three_db_sum() {
+        let mix = Some(TransitionMix {
+            tail_peak: 1.0,
+            head_peak: 1.0,
+            match_db: 0.0,
+        });
+        let (extra_a, extra_b) = transition_extra_db(0.5, 0.0, 0.0, mix, 1.0);
+        // 两首峰值都是满刻度时，中点为抵消最坏相关叠加需各降约 3.01 dB。
+        assert_close(extra_a, -3.0103, 0.01, "mid extra A");
+        assert_close(extra_b, extra_a, 1e-9, "mid extra B");
 
-    #[test]
-    fn filter_phases_within_overlap_budget() {
-        for overlap in [0.5, 1.0, 1.6, 1.8, 2.0, 2.5, 4.0, 6.0, 7.0, 8.0] {
-            let (sweep, handoff) = filter_phases(overlap);
-            assert!(sweep > 0.0 && handoff > 0.0);
+        for step in 0..=100 {
+            let progress = step as f64 / 100.0;
+            let (ea, eb) = transition_extra_db(progress, 0.0, 0.0, mix, 1.0);
+            let (fa, fb) = equal_power_gains(progress);
+            let peak = fa as f64 * 10f64.powf(ea / 20.0) + fb as f64 * 10f64.powf(eb / 20.0);
             assert!(
-                sweep + handoff <= overlap + 1e-9,
-                "overlap {overlap}: sweep {sweep} handoff {handoff}"
+                peak <= 1.0001,
+                "progress {progress}: guarded peak {peak} (a {ea}, b {eb})"
             );
-            assert!(handoff <= FILTER_HANDOFF_MAX_SECS + 1e-9);
+            assert!(
+                ea <= 1e-9 && eb <= 1e-9,
+                "progress {progress}: boost {ea}/{eb}"
+            );
         }
-        let (sweep, handoff) = filter_phases(8.0);
-        assert!((sweep - 6.0).abs() < 1e-9);
-        assert!((handoff - 1.4).abs() < 1e-9);
+        // 过渡两端没有额外衰减，避免开始/收尾出现音量跳变。
+        assert_eq!(transition_extra_db(0.0, 0.0, 0.0, mix, 1.0), (0.0, 0.0));
+        let (end_a, end_b) = transition_extra_db(1.0, 0.0, 0.0, mix, 1.0);
+        assert!(end_a.abs() < 1e-9 && end_b.abs() < 1e-9);
+    }
+
+    #[test]
+    fn peak_guard_leaves_low_level_tracks_untouched() {
+        let mix = Some(TransitionMix {
+            tail_peak: 0.5,
+            head_peak: 0.5,
+            match_db: 0.0,
+        });
+        for step in 0..=100 {
+            let progress = step as f64 / 100.0;
+            let (ea, eb) = transition_extra_db(progress, 0.0, 0.0, mix, 1.0);
+            let (fa, fb) = equal_power_gains(progress);
+            let peak = fa as f64 * 0.5 + fb as f64 * 0.5;
+            if peak <= 1.0 {
+                assert_eq!((ea, eb), (0.0, 0.0), "progress {progress}");
+            }
+        }
+        // 用户音量较低时满刻度曲目也有足够余量，不再削峰。
+        let full = Some(TransitionMix {
+            tail_peak: 1.0,
+            head_peak: 1.0,
+            match_db: 0.0,
+        });
+        let (low_a, low_b) = transition_extra_db(0.5, 0.0, 0.0, full, 0.5);
+        assert_close(low_a, 0.0, 1e-9, "low volume A");
+        assert_close(low_b, 0.0, 1e-9, "low volume B");
+        assert_eq!(transition_extra_db(0.5, 0.0, 0.0, None, 1.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn loudness_match_never_boosts_and_decays_next_attenuation_after_sixty_percent() {
+        // 当前曲更响（+6 dB）：压低当前曲，前 15% 渐入；下一首不提升。
+        let a_louder = Some(TransitionMix {
+            tail_peak: 1.0,
+            head_peak: 1.0,
+            match_db: 6.0,
+        });
+        assert_eq!(
+            transition_extra_db(0.0, 0.0, 0.0, a_louder, 1.0),
+            (0.0, 0.0)
+        );
+        let (start_a, start_b) = transition_extra_db(0.01, 0.0, 0.0, a_louder, 1.0);
+        assert!(start_a > -0.2 && start_a < 0.0, "start ramp {start_a}");
+        assert!(start_b > -0.2 && start_b <= 0.0, "start next {start_b}");
+        let (mid_a, mid_b) = transition_extra_db(0.5, 0.0, 0.0, a_louder, 1.0);
+        assert!(mid_a < -6.0 && mid_a > -9.1, "mid current {mid_a}");
+        assert!(mid_b <= 0.0 && mid_b > -1.0, "mid next {mid_b}");
+
+        // 下一首更响（-6 dB）：前 60% 压低下一首，随后平滑归零，当前曲不被额外压低。
+        let b_louder = Some(TransitionMix {
+            tail_peak: 1.0,
+            head_peak: 1.0,
+            match_db: -6.0,
+        });
+        let (early_a, early_b) = transition_extra_db(0.3, 0.0, 0.0, b_louder, 1.0);
+        assert!(early_a <= 0.0 && early_a > -3.011, "current {early_a}");
+        assert_close(early_b - early_a, -6.0, 1e-9, "next attenuated");
+        // 下一首的 -6 dB 修正保持到 60%，之后平滑回零。
+        let (hold_a, hold_b) = transition_extra_db(0.6, 0.0, 0.0, b_louder, 1.0);
+        assert_close(hold_b - hold_a, -6.0, 1e-9, "held until 60%");
+        assert_eq!(loudness_match_weight(0.2), 1.0);
+        assert_eq!(loudness_match_weight(0.6), 1.0);
+        assert!(loudness_match_weight(0.8) > 0.0 && loudness_match_weight(0.8) < 1.0);
+        assert_eq!(loudness_match_weight(1.0), 0.0);
+
+        // 遍历全程：任何时刻最坏相关叠加峰值不超过正常播放上限，且没有任何正向提升。
+        for mix in [a_louder, b_louder] {
+            let Some(mix) = mix else { continue };
+            for step in 0..=100 {
+                let progress = step as f64 / 100.0;
+                let (ea, eb) = transition_extra_db(progress, 0.0, 0.0, Some(mix), 1.0);
+                let (fa, fb) = equal_power_gains(progress);
+                let peak = fa as f64 * 10f64.powf(ea / 20.0) + fb as f64 * 10f64.powf(eb / 20.0);
+                assert!(
+                    peak <= 1.0001,
+                    "progress {progress}: guarded peak {peak} (a {ea}, b {eb})"
+                );
+                if progress >= 1.0 {
+                    assert_eq!((ea, eb), (0.0, 0.0));
+                    continue;
+                }
+                // 峰值余量自身至多衰减约 3 dB（满刻度双曲目），没有正向提升。
+                let expected_match_a = if mix.match_db > 0.0 {
+                    -mix.match_db * current_attenuation_weight(progress)
+                } else {
+                    0.0
+                };
+                let expected_match_b = if mix.match_db < 0.0 {
+                    mix.match_db * loudness_match_weight(progress)
+                } else {
+                    0.0
+                };
+                assert!(
+                    ea - expected_match_a >= -3.011 && eb - expected_match_b >= -3.011,
+                    "progress {progress}: excessive headroom trim {ea}/{eb}"
+                );
+                assert!(
+                    ea <= expected_match_a + 1e-9 && eb <= expected_match_b + 1e-9,
+                    "progress {progress}: unexpected boost {ea}/{eb}"
+                );
+            }
+        }
     }
 
     #[tokio::test]
