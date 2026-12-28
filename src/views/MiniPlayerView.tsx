@@ -500,7 +500,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const queueListRef = useRef<HTMLDivElement>(null)
   const queueScrollStateRef = useRef<{ queueIndex: number; queueLength: number } | null>(null)
   useEffect(() => {
-if (showQueue) ensurePlayQueueHydrated()
+    if (showQueue) ensurePlayQueueHydrated()
   }, [showQueue])
   useEffect(() => {
     if (!showQueue) {

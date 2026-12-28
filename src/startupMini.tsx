@@ -211,7 +211,7 @@ function StartupMiniRoot() {
 
   const handleExit = useCallback(() => {
     if (stageRef.current !== 'mini') return
-ensurePlayQueueHydrated()
+    ensurePlayQueueHydrated()
     // 启动即 Mini 阶段没有挂 Toaster：期间触发的 toast 状态会留在 sonner 模块里，
     // 若不清空，切到主界面挂载 App 后会突然浮现。退出 Mini 前统一清掉。
     toast.dismiss()
