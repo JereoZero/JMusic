@@ -264,6 +264,8 @@ interface PrefetchEntry {
   path: string
   promise: Promise<string | null>
   resolve: (value: string | null) => void
+  /** 已被当前挂载的行 / 卡片复用：可见窗口切换时不得取消，否则会被打散成单张请求 */
+  adopted?: boolean
 }
 const prefetchQueue = new Map<string, PrefetchEntry>()
 
@@ -315,59 +317,70 @@ export function invalidateCachedCovers(paths: Iterable<string>): void {
 export function prefetchCovers(
   paths: string[],
   options?: { replacePending?: boolean; size?: CoverSize }
-): void {
+): Promise<void> {
   const size = options?.size ?? 'small'
   const wanted = options?.replacePending ? new Set(paths.filter(Boolean)) : null
   // 快速滚动：新一次可见集合到达时，丢弃上一次尚未发出的陈旧路径，
   // 避免把拖拽途中扫过的几百首歌全部送给后端批量生成缩略图。
   if (wanted) {
     for (const [key, entry] of prefetchQueue) {
-      if (entry.size !== size || wanted.has(entry.path)) continue
+      if (entry.size !== size || wanted.has(entry.path) || entry.adopted) continue
       prefetchQueue.delete(key)
       if (pendingRequests.get(key) === entry.promise) pendingRequests.delete(key)
       entry.resolve(null)
     }
   }
 
+  const waits: Array<Promise<string | null>> = []
   let added = false
   for (const path of paths) {
     if (!path) continue
     const key = coverCacheKey(path, size)
     if (coverCache.has(key)) continue
-    if (pendingRequests.has(key)) continue
-    if (prefetchQueue.has(key)) continue
+    const pending = pendingRequests.get(key)
+    if (pending) {
+      waits.push(pending)
+      continue
+    }
     let resolve!: (value: string | null) => void
     const promise = new Promise<string | null>((r) => {
       resolve = r
     })
     prefetchQueue.set(key, { size, path, promise, resolve })
     trackPendingRequest(path, size, promise)
+    waits.push(promise)
     added = true
   }
 
-  if (!added) return
-  // 节流式合批（固定间隔）：滚动期间不清计时器，每隔约 32ms 就把当前最新可见集合发一批，
-  // 而不是等滚动完全停下才发；持续滚动时 prefetchQueue 已被 replacePending 裁剪为最新集合，不会积压。
-  if (prefetchTimers[size]) return
-  const debounceMs = size === 'small' ? PREFETCH_DEBOUNCE_MS : GRID_PREFETCH_DEBOUNCE_MS
-  prefetchTimers[size] = setTimeout(() => {
-    prefetchTimers[size] = undefined
-    const entries = Array.from(prefetchQueue.values()).filter((entry) => entry.size === size)
-    for (const entry of entries) {
-      prefetchQueue.delete(coverCacheKey(entry.path, entry.size))
-    }
-    if (entries.length === 0) return
-    const maxChunk = Math.min(COVER_BATCH_SIZE, PREFETCH_BATCH_SIZE[size])
-    for (let i = 0; i < entries.length; i += maxChunk) {
-      const chunkEntries = entries.slice(i, i + maxChunk)
-      const chunk = chunkEntries.map((entry) => entry.path)
-      void fetchCoverBatch(chunk, size).finally(() => {
-        for (const entry of chunkEntries) {
-          entry.resolve(getCachedCover(entry.path, size) ?? null)
+  if (added) {
+    // 节流式合批（固定间隔）：滚动期间不清计时器，每隔约 8ms 就把当前最新可见集合发一批，
+    // 而不是等滚动完全停下才发；持续滚动时 prefetchQueue 已被 replacePending 裁剪为最新集合，不会积压。
+    if (!prefetchTimers[size]) {
+      const debounceMs = size === 'small' ? PREFETCH_DEBOUNCE_MS : GRID_PREFETCH_DEBOUNCE_MS
+      prefetchTimers[size] = setTimeout(() => {
+        prefetchTimers[size] = undefined
+        const entries = Array.from(prefetchQueue.values()).filter((entry) => entry.size === size)
+        for (const entry of entries) {
+          prefetchQueue.delete(coverCacheKey(entry.path, entry.size))
         }
-      })
+        if (entries.length === 0) return
+        const maxChunk = Math.min(COVER_BATCH_SIZE, PREFETCH_BATCH_SIZE[size])
+        for (let i = 0; i < entries.length; i += maxChunk) {
+          const chunkEntries = entries.slice(i, i + maxChunk)
+          const chunk = chunkEntries.map((entry) => entry.path)
+          void fetchCoverBatch(chunk, size).finally(() => {
+            for (const entry of chunkEntries) {
+              entry.resolve(getCachedCover(entry.path, size) ?? null)
+            }
+          })
+        }
+      }, debounceMs)
     }
-  }, debounceMs)
+  }
+
+  // 所有被请求路径（缓存命中/已挂起/新入队）都落定后返回，供首屏后的渐进预热按批控速，
+  // 避免上一批尚未返回就继续塞入下一批导致后端并行池与 IPC 洪峰。
+  return waits.length > 0 ? Promise.allSettled(waits).then(() => undefined) : Promise.resolve()
 }
 
 async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Promise<void> {
@@ -403,6 +416,12 @@ async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Prom
   }
 
   await batchPromise
+}
+
+/** 标记该封面已被挂载的可见项复用；后续滚动窗口 replacePending 不会取消它 */
+function retainPendingPrefetch(path: string, size: CoverSize): void {
+  const entry = prefetchQueue.get(coverCacheKey(path, size))
+  if (entry) entry.adopted = true
 }
 
 /**
@@ -480,6 +499,9 @@ export function useSongCover(path: string | undefined, size: CoverSize = 'small'
     // 如果复用的是批量预取挂起的 promise，它可能因快速滚动裁剪队列而返回 null（不代表真的没有封面），
     // 此时兜底改走单张请求，避免已挂载卡片被永久判成“无封面”。
     const adoptedPrefetch = getPendingCoverRequest(path, size) != null
+    // 已挂载的可见项需要这张图：先标记为采用，防止下一次可见集合变更把它从预取队列裁掉后
+    // 退化成单张 IPC（快速拖动时会把每帧可见的封面全部打散，反而更慢）。
+    if (adoptedPrefetch) retainPendingPrefetch(path, size)
     setIsLoading(true)
     void (async () => {
       const first = await requestCover(path, size)

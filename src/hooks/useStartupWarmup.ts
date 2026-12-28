@@ -32,10 +32,14 @@ const PLAYLIST_PREVIEW_COUNT = 30
 export interface CoverWarmupTargets {
   /** 默认本地列表（播放次数降序）首屏 112px 行内图标（按专辑收敛） */
   localPreviewTargets: AlbumCoverTarget[]
+  /** 全曲库可见专辑的 112px 行内图标（按本地列表默认排序，首屏之后分批预热） */
+  localAllTargets: AlbumCoverTarget[]
   /** 专辑网格默认排序（歌曲数降序）首屏 512px 封面 */
   albumTargets: AlbumCoverTarget[]
   /** 歌手网格默认排序（歌曲数降序）首屏 512px 封面（缺头像时回退专辑封面） */
   artistTargets: AlbumCoverTarget[]
+  /** 专辑 / 歌手网格全部可见封面的 512px 目标（首屏目标优先，其后渐进补齐） */
+  gridAllTargets: AlbumCoverTarget[]
   /** 侧栏悬停时优先预热的前两行网格封面 */
   gridPreviewTargets: AlbumCoverTarget[]
 }
@@ -77,11 +81,12 @@ function uniqueAlbumTargets(targets: AlbumCoverTarget[]): AlbumCoverTarget[] {
 }
 
 /**
- * 生成与界面默认视图一致的首屏封面预热目标：
+ * 生成与界面默认视图一致的首屏封面预热目标，以及首屏之后渐进补齐的完整目标列表：
  * - 本地列表：与 LocalView 相同（隐藏项剔除，按播放次数降序、同次数按标题）；
  * - 专辑 / 歌手网格：与 useAlbumsBrowse 默认排序相同（歌曲数降序）。
  * 旧版预热用未排序分组 + 默认 small 尺寸，既对不上网格首屏、也没有预热到 512px。
- * 这里只取首屏少量封面，不启动全曲库后台洪水预热，避免与首屏渲染/交互抢 IPC。
+ * 首屏目标保持精简；完整目标由启动预热在首屏之后按小批、低优先级错峰预热，
+ * 这样拖动右侧滚动条跨越大片未访问曲目时也有现成的高清封面，不靠拖动中临时生成。
  */
 export function buildCoverWarmupTargets(
   songs: Song[],
@@ -94,8 +99,10 @@ export function buildCoverWarmupTargets(
       : songs
   // 与专辑 / 歌手网格使用同一份可见曲库派生分组，避免预热已隐藏专辑的封面
   const { albums, artists } = buildLibraryIndex(visibleSongs)
-  const topAlbums = sortAlbumsList(albums, 'count').slice(0, WARMUP_TIMING.coverMaxAlbums)
-  const topArtists = sortArtistsList(artists, 'count').slice(0, WARMUP_TIMING.coverMaxArtists)
+  const sortedAlbums = sortAlbumsList(albums, 'count')
+  const sortedArtists = sortArtistsList(artists, 'count')
+  const topAlbums = sortedAlbums.slice(0, WARMUP_TIMING.coverMaxAlbums)
+  const topArtists = sortedArtists.slice(0, WARMUP_TIMING.coverMaxArtists)
   const localSorted = sortSongs(
     visibleSongs,
     {
@@ -109,6 +116,15 @@ export function buildCoverWarmupTargets(
     null,
     playCounts
   )
+  // 隐藏列表仍走 SongList：把仅含隐藏歌曲的专辑补在小图预热末尾，隐藏页拖动同样不出现占位图
+  const hiddenTargets =
+    hiddenPaths && hiddenPaths.size > 0
+      ? albumTargetsFromSongs(songs.filter((song) => song.path && hiddenPaths.has(song.path)))
+      : []
+  const localAllTargets = uniqueAlbumTargets([
+    ...albumTargetsFromSongs(localSorted),
+    ...hiddenTargets,
+  ])
   const localPreviewTargets = albumTargetsFromSongs(
     localSorted.slice(0, WARMUP_TIMING.coverMaxLocalPreview)
   )
@@ -120,11 +136,27 @@ export function buildCoverWarmupTargets(
     albumKey: albumKeyOfSong(artist.coverSong),
     path: artist.coverSong.path,
   }))
+  const allAlbumTargets: AlbumCoverTarget[] = sortedAlbums.map((album) => ({
+    albumKey: album.key,
+    path: album.coverSong.path,
+  }))
+  const allArtistTargets: AlbumCoverTarget[] = sortedArtists.map((artist) => ({
+    albumKey: albumKeyOfSong(artist.coverSong),
+    path: artist.coverSong.path,
+  }))
 
   return {
     localPreviewTargets,
+    localAllTargets,
     albumTargets: uniqueAlbumTargets(albumTargets),
     artistTargets: uniqueAlbumTargets(artistTargets),
+    // 首屏（默认歌手页）与前 24 张专辑先到；其余歌手回退封面、其余专辑依次渐进补齐
+    gridAllTargets: uniqueAlbumTargets([
+      ...albumTargets,
+      ...artistTargets,
+      ...allArtistTargets,
+      ...allAlbumTargets,
+    ]),
     gridPreviewTargets: uniqueAlbumTargets([
       ...albumTargets.slice(0, GRID_HOVER_PREVIEW_COUNT),
       ...artistTargets.slice(0, GRID_HOVER_PREVIEW_COUNT),
@@ -132,10 +164,12 @@ export function buildCoverWarmupTargets(
   }
 }
 
+function playlistCoverPaths(playlists: Array<{ cover_path?: string | null }>): string[] {
+  return uniquePaths(playlists.map((playlist) => playlist.cover_path ?? undefined))
+}
+
 function playlistPreviewPaths(playlists: Array<{ cover_path?: string | null }>): string[] {
-  return uniquePaths(
-    playlists.slice(0, PLAYLIST_PREVIEW_COUNT).map((playlist) => playlist.cover_path ?? undefined)
-  )
+  return playlistCoverPaths(playlists).slice(0, PLAYLIST_PREVIEW_COUNT)
 }
 
 /**
@@ -146,8 +180,10 @@ function playlistPreviewPaths(playlists: Array<{ cover_path?: string | null }>):
  * 2. 常用 chunk 完成后立即预取歌单摘要数据；封面预取稍后启动但仍尽早开始；
  * 3. 首屏封面预热只做少量且与界面真实尺寸/默认排序一致：本地列表前 24 个 112px 行内图标，
  *    专辑 / 歌手网格默认排序前 24 个 512px 封面（小批并发），歌单摘要就绪后预告歌单首屏。
- *    不在此处批量拉取歌手在线头像或全曲库后台小图，避免启动阶段与首屏交互争抢 IPC；
- *    列表滚动由 useSongListCoverPrefetch 随可视窗口向前预取，配合按容量限额的封面缓存不再反复淘汰；
+ *    首屏之后继续按小批错峰渐进补齐全曲库可见专辑的 112px 行内图标与 512px 网格封面
+ *    （每批之间有间隔，不阻塞首屏渲染或切页）；这样拖动右侧滚动条直接跨越大段未访问曲目时，
+ *    列表与网格都有已缓存的清晰封面，避免运动中出现占位图或等停下才补齐；
+ *    当前可见窗口仍由 useSongListCoverPrefetch / VirtualCoverGrid 优先批量预取；
  * 4. 首批完成后顺带烘焙 mini 玻璃底图、预取当前歌曲歌词原文并完成解析入缓存。
  *
  * loader 幂等，重复调用不会重复加载；可被卸载中断。
@@ -216,19 +252,58 @@ export function useStartupWarmup() {
         prefetchAlbumCovers(targets.localPreviewTargets)
       }
 
-      // 2) 专辑 / 歌手网格首屏：512px，小批错峰，首批优先覆盖默认排序最前面的卡片
-      const gridTargets = uniqueAlbumTargets([...targets.albumTargets, ...targets.artistTargets])
-      let gridCursor = 0
-      const feedGrid = () => {
-        if (cancelled || gridCursor >= gridTargets.length) return
-        prefetchAlbumCovers(
-          gridTargets.slice(gridCursor, gridCursor + WARMUP_TIMING.coverBatchSize),
-          { size: 'xlarge' }
+      // 1.5) 首屏之后：按本地列表默认顺序分批补齐全曲库 112px 行内小图。
+      // 单张仅数 KB～十余 KB，载荷小；每批等落定后再排下一批，避免一次把数百个路径塞进后端并行池。
+      const localAllTargets = targets.localAllTargets
+      let localCursor = 0
+      const feedLocal = () => {
+        if (cancelled || localCursor >= localAllTargets.length) return
+        const chunk = localAllTargets.slice(
+          localCursor,
+          localCursor + WARMUP_TIMING.coverLocalBatchSize
         )
-        gridCursor += WARMUP_TIMING.coverBatchSize
-        schedule(feedGrid, WARMUP_TIMING.coverGapMs)
+        localCursor += chunk.length
+        void Promise.resolve(prefetchAlbumCovers(chunk)).then(() => {
+          if (cancelled || localCursor >= localAllTargets.length) return
+          schedule(feedLocal, WARMUP_TIMING.coverLocalGapMs)
+        })
       }
-      if (gridTargets.length > 0) feedGrid()
+      if (localAllTargets.length > 0) feedLocal()
+
+      // 2) 专辑 / 歌手网格首屏：512px，小批错峰，首批优先覆盖默认排序最前面的卡片；
+      // 之后继续按同一节奏补齐全曲库网格封面（首屏目标在前，其余随后），
+      // 使任意位置拖拽滚动条时也能命中已经生成并缓存的 512px 清晰封面。
+      // 允许少量后台批次并行以缩短冷启动后全库封面就绪窗口，但每个批次落定后隔一段再补位，
+      // 上限为 coverGridConcurrency，避免无节制洪峰影响当前可见窗口预取与交互。
+      const gridTargets = targets.gridAllTargets
+      let gridCursor = 0
+      let gridInFlight = 0
+      let gridPumpScheduled = false
+      function queueGridPump(delay: number) {
+        if (cancelled || gridPumpScheduled) return
+        gridPumpScheduled = true
+        schedule(() => {
+          gridPumpScheduled = false
+          pumpGrid()
+        }, delay)
+      }
+      function pumpGrid() {
+        if (cancelled) return
+        while (
+          gridInFlight < WARMUP_TIMING.coverGridConcurrency &&
+          gridCursor < gridTargets.length
+        ) {
+          const chunk = gridTargets.slice(gridCursor, gridCursor + WARMUP_TIMING.coverBatchSize)
+          gridCursor += chunk.length
+          gridInFlight += 1
+          void Promise.resolve(prefetchAlbumCovers(chunk, { size: 'xlarge' })).then(() => {
+            gridInFlight -= 1
+            if (cancelled || gridCursor >= gridTargets.length) return
+            queueGridPump(WARMUP_TIMING.coverGapMs)
+          })
+        }
+      }
+      if (gridTargets.length > 0) pumpGrid()
     }
 
     const runWarmup = async () => {
@@ -243,11 +318,30 @@ export function useStartupWarmup() {
         if (playlistState.playlists.length === 0 && !playlistState.isLoading) {
           playlistTask = Promise.resolve(playlistState.fetchPlaylists()).catch(() => undefined)
         }
-        // 歌单封面同样用 512px 档，数据就绪后预热首屏，避免首次进入歌单页逐张单请求
+        // 歌单封面同样用 512px 档，数据就绪后预热首屏，避免首次打开歌单页逐张单请求；
+        // 首屏之后按小批渐进补齐库内其余歌单封面，拖动歌单网格滚动条时也能直接命中清晰封面。
         void playlistTask.then(() => {
           if (cancelled) return
-          const coverPaths = playlistPreviewPaths(usePlaylistStore.getState().playlists)
-          if (coverPaths.length > 0) prefetchCovers(coverPaths, { size: 'xlarge' })
+          const coverPaths = playlistCoverPaths(usePlaylistStore.getState().playlists)
+          if (coverPaths.length === 0) return
+          let playlistCursor = PLAYLIST_PREVIEW_COUNT
+          const feedPlaylistCovers = () => {
+            if (cancelled || playlistCursor >= coverPaths.length) return
+            const chunk = coverPaths.slice(
+              playlistCursor,
+              playlistCursor + WARMUP_TIMING.coverBatchSize
+            )
+            playlistCursor += chunk.length
+            void Promise.resolve(prefetchCovers(chunk, { size: 'xlarge' })).then(() => {
+              if (cancelled || playlistCursor >= coverPaths.length) return
+              schedule(feedPlaylistCovers, WARMUP_TIMING.coverGapMs)
+            })
+          }
+          void Promise.resolve(
+            prefetchCovers(coverPaths.slice(0, PLAYLIST_PREVIEW_COUNT), { size: 'xlarge' })
+          ).then(() => {
+            feedPlaylistCovers()
+          })
         })
         schedule(prefetchCoverBatch, WARMUP_TIMING.coverStartDelay)
       })

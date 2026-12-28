@@ -109,4 +109,14 @@ export const WARMUP_TIMING = {
   coverMaxArtists: 24,
   /** 默认本地列表首屏立即预热的 112px 行内图标数 */
   coverMaxLocalPreview: 24,
+  /** 首屏之后渐进预热全曲库列表 112px 封面：每批路径数（不超过后端单次上限 100） */
+  coverLocalBatchSize: 100,
+  /** 列表小图批次之间的间隔：小批错峰，避免与可见窗口预取/交互抢主线程与后端并行池 */
+  coverLocalGapMs: 90,
+  /**
+   * 首屏之后后台 512px 封面预热的最大并行批次数：
+   * 允许少量并行以缩短冷启动后全库封面就绪时间（立即拖滚动条也能命中），
+   * 同时用批完成后再补位 + 间隔限制峰值并行，不与当前可见窗口的紧急预取抢满后端并行池。
+   */
+  coverGridConcurrency: 3,
 } as const

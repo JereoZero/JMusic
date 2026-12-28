@@ -10,7 +10,7 @@ export type { AlbumCoverTarget } from './albumCoverCache'
 export function prefetchAlbumCovers(
   targets: AlbumCoverTarget[],
   options?: { replacePending?: boolean; size?: 'small' | 'large' | 'rail' | 'xlarge' }
-): void {
+): Promise<void> {
   const seen = new Set<string>()
   const paths: string[] = []
   for (const target of targets) {
@@ -20,5 +20,6 @@ export function prefetchAlbumCovers(
     seen.add(path)
     paths.push(path)
   }
-  if (paths.length > 0) prefetchCovers(paths, options)
+  if (paths.length === 0) return Promise.resolve()
+  return prefetchCovers(paths, options)
 }

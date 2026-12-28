@@ -45,7 +45,7 @@ vi.mock('../../stores/playlistStore', () => ({
   usePlaylistStore: { getState: () => playlistStateMock },
 }))
 
-import { useStartupWarmup } from '../useStartupWarmup'
+import { buildCoverWarmupTargets, useStartupWarmup } from '../useStartupWarmup'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import * as librarySelectors from '../../utils/librarySelectors'
@@ -131,6 +131,69 @@ describe('useStartupWarmup', () => {
     expect(buildIndexSpy).toHaveBeenCalledTimes(2)
 
     useLibraryStore.setState({ hiddenPaths: prevHiddenPaths })
+    unmount()
+  })
+
+  it('首屏之后分批补齐全部可见专辑的列表小图与网格大图', async () => {
+    const manySongs: Song[] = Array.from({ length: 30 }, (_, i) => ({
+      id: String(i + 1),
+      title: `歌曲 ${i + 1}`,
+      artist: `歌手 ${i % 10}`,
+      album: `专辑 ${i}`,
+      duration: 200,
+      path: `/music/${i + 1}.mp3`,
+      created_at: '2026-01-01T00:00:00Z',
+    }))
+    const built = buildCoverWarmupTargets(manySongs, new Set(), new Map())
+    expect(built.localAllTargets).toHaveLength(30)
+    expect(built.gridAllTargets).toHaveLength(30)
+    expect(built.localPreviewTargets.length).toBeLessThan(30)
+    expect(built.albumTargets).toHaveLength(WARMUP_TIMING.coverMaxAlbums)
+
+    prefetchCoversMock.mockClear()
+    useLibraryStore.setState({ songs: manySongs })
+    usePlayerStore.setState({ currentSong: manySongs[0] })
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+
+    await flushMicrotasks()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+
+    const calls = prefetchCoversMock.mock.calls as Array<[string[], { size?: string } | undefined]>
+    const smallPaths = calls
+      .filter(([, options]) => (options?.size ?? 'small') === 'small')
+      .flatMap(([paths]) => paths)
+    const xlargePaths = calls
+      .filter(([, options]) => options?.size === 'xlarge')
+      .flatMap(([paths]) => paths)
+    expect(new Set(smallPaths)).toEqual(new Set(manySongs.map((song) => song.path)))
+    expect(new Set(xlargePaths)).toEqual(new Set(manySongs.map((song) => song.path)))
+    unmount()
+  })
+
+  it('歌单封面首屏后补齐超过首屏数量的其余 512px 封面', async () => {
+    playlistStateMock.playlists = Array.from({ length: 40 }, (_, i) => ({
+      id: `p${i}`,
+      cover_path: `/playlists/${i}.jpg`,
+    }))
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+    await flushMicrotasks()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+
+    const xlargePaths = (
+      prefetchCoversMock.mock.calls as Array<[string[], { size?: string } | undefined]>
+    )
+      .filter(([, options]) => options?.size === 'xlarge')
+      .flatMap(([paths]) => paths)
+    const playlistCoverPaths = xlargePaths.filter((path) => path.startsWith('/playlists/'))
+    expect(new Set(playlistCoverPaths)).toEqual(
+      new Set(Array.from({ length: 40 }, (_, i) => `/playlists/${i}.jpg`))
+    )
     unmount()
   })
 

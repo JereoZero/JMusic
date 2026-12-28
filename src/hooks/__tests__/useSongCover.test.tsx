@@ -271,6 +271,57 @@ describe('useSongCover', () => {
     expect(getCachedCover('/music/b.mp3', 'small')).toBe('cover-b')
   })
 
+  it('滚动窗口切换保留已挂载项采用的批量预取，不打散成单张请求', async () => {
+    vi.useFakeTimers()
+    vi.mocked(api.getSongCoversBatchAtSize).mockImplementation(
+      async (paths: string[]) =>
+        Object.fromEntries(paths.map((path) => [path, `cover-${path}`])) as never
+    )
+
+    prefetchCovers(['/music/a.mp3'], { size: 'xlarge' })
+    const { result } = renderHook(() => useSongCover('/music/a.mp3', 'xlarge'))
+    act(() => {})
+    prefetchCovers(['/music/b.mp3'], { size: 'xlarge', replacePending: true })
+
+    await act(async () => {
+      vi.advanceTimersByTime(20)
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledTimes(1)
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith(
+      ['/music/a.mp3', '/music/b.mp3'],
+      'xlarge'
+    )
+    expect(api.getSongCoverXLarge).not.toHaveBeenCalled()
+    expect(getCachedCover('/music/a.mp3', 'xlarge')).toBe('cover-/music/a.mp3')
+    expect(result.current.cover).toBe('cover-/music/a.mp3')
+  })
+
+  it('未被可见项采用的过期预取仍会被 replacePending 裁剪，避免滚动扫过的路径堆积', async () => {
+    vi.useFakeTimers()
+    vi.mocked(api.getSongCoversBatchAtSize).mockImplementation(
+      async (paths: string[]) =>
+        Object.fromEntries(paths.map((path) => [path, `cover-${path}`])) as never
+    )
+
+    prefetchCovers(['/music/a.mp3'], { size: 'xlarge' })
+    prefetchCovers(['/music/b.mp3'], { size: 'xlarge', replacePending: true })
+    await act(async () => {
+      vi.advanceTimersByTime(20)
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledTimes(1)
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith(['/music/b.mp3'], 'xlarge')
+    expect(getCachedCover('/music/a.mp3', 'xlarge')).toBeUndefined()
+    expect(getCachedCover('/music/b.mp3', 'xlarge')).toBe('cover-/music/b.mp3')
+  })
+
   it('按路径精确失效只清理目标路径，其他路径缓存保留且不重复请求', async () => {
     let aCalls = 0
     vi.mocked(api.getSongCoverXLarge).mockImplementation(async (path: string) => {
