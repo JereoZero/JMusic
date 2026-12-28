@@ -1,4 +1,4 @@
-/* 样式 6：Apple 原生歌词 · DOM + CSS Mask 扫光（Pro 专用） */
+/* 样式 6：Apple 原生歌词 · DOM + CSS Mask 扫光（6-1 / 6-2，标准版与 Pro 共用） */
 
 .lyrics-apple-root {
   --apple-base: 33px;
@@ -399,9 +399,6 @@
   background: rgba(0, 0, 0, 0.16);
   color: #fff;
   cursor: pointer;
-  transition:
-    color 0.18s ease,
-    background-color 0.18s ease;
   -webkit-app-region: no-drag;
 }
 
@@ -426,10 +423,6 @@
   background: transparent;
   color: rgba(255, 255, 255, 0.84);
   cursor: pointer;
-  transition:
-    color 0.18s ease,
-    opacity 0.18s ease,
-    transform 0.18s ease;
   -webkit-app-region: no-drag;
 }
 
@@ -650,10 +643,6 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
   backdrop-filter: blur(18px) saturate(150%);
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    transform 0.18s ease;
   -webkit-app-region: no-drag;
 }
 
@@ -787,10 +776,6 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
   backdrop-filter: blur(18px) saturate(150%);
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    transform 0.18s ease;
 }
 
 .lyrics-apple-root .lyrics-apple-exit:hover {

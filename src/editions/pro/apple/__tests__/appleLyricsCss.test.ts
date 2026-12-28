@@ -65,6 +65,32 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(reduced).toContain('.lyrics-apple-utility button[data-apple-pop]')
   })
 
+  it('播放/模式/切歌/退出键统一使用全局 Dock 过渡，不被组件自身 transition 覆盖 scale', async () => {
+    const css = await readProjectFile('src/styles/lyrics/apple-css.css')
+    for (const selector of [
+      '.lyrics-apple-transport-aux {',
+      '.lyrics-apple-skip {',
+      '.lyrics-apple-play {',
+      '.lyrics-apple-root .lyrics-apple-exit {',
+    ]) {
+      const start = css.indexOf(selector)
+      expect(start, `${selector} 缺少基础规则`).toBeGreaterThanOrEqual(0)
+      const block = css.slice(start, css.indexOf('}', start))
+      // 组件自身的 transition 简写若不含 scale，会覆盖 .dock-hover-scale 的 260/560ms 缩放过渡
+      expect(block, `${selector} 不得覆盖 Dock 的 scale 过渡`).not.toContain('transition:')
+    }
+    for (const file of [
+      'src/editions/pro/apple/AppleCssLyrics.tsx',
+      'src/editions/pro/apple/AppleTokenLyrics.tsx',
+    ]) {
+      const source = await readProjectFile(file)
+      expect(source).toContain('lyrics-apple-play dock-hover-scale')
+      expect(source).toContain('lyrics-apple-skip dock-hover-scale')
+      expect(source).toContain('lyrics-apple-transport-aux lyrics-apple-mode dock-hover-scale')
+      expect(source).toContain('lyrics-apple-transport-aux lyrics-apple-like dock-hover-scale')
+    }
+  })
+
   it('切歌时歌词先完全淡出再淡入，避免半透状态下硬切与滚动跳位', async () => {
     const css = await readProjectFile('src/styles/lyrics/apple-css.css')
     expect(css).toMatch(
