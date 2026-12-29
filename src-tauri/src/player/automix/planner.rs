@@ -2,6 +2,7 @@
 
 use super::super::automix_analysis::{tempo_compatible_overlap_secs, BeatGrid, TrackAnalysis};
 use super::super::automix_key::{key_compatibility, HARMONIC_CLASH_THRESHOLD};
+use super::super::automix_scoring::{long_blend_preferred, select_entry_cue, PlanningSignals};
 use super::dsp::*;
 use super::select_wait_grid;
 use super::spec::*;
@@ -271,7 +272,7 @@ pub(crate) fn plan_smooth_long_transition(
     spec: ModeSpec,
     wait_grid: Option<BeatGrid>,
     next_analysis: Option<&TrackAnalysis>,
-    harmonic_compatibility: Option<f32>,
+    signals: PlanningSignals,
     head_entry_offset: f64,
     loudness: Option<TransitionLoudness>,
     trailing_silence: f64,
@@ -292,19 +293,28 @@ pub(crate) fn plan_smooth_long_transition(
         return (plan, None);
     };
     let long_entry = if grid.has_reliable_downbeat() {
-        next.phrase_entry_offset().0
+        let earliest = next.phrase_entry_offset().0;
+        select_entry_cue(
+            next.structure.as_ref(),
+            earliest,
+            signals.tail_vocal_activity,
+        )
+        .time_secs
     } else {
         next.beat_entry_offset()
     };
-    let harmonic_clash =
-        harmonic_compatibility.is_some_and(|score| score < HARMONIC_CLASH_THRESHOLD);
-    if !harmonic_clash {
-        if let Some(overlap) = tempo_compatible_overlap_secs(
-            grid.bpm,
-            next.bpm,
-            spec.overlap_target,
-            SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS,
-        ) {
+    let harmonic_clash = signals
+        .harmonic_compatibility
+        .is_some_and(|score| score < HARMONIC_CLASH_THRESHOLD);
+    let long_overlap = tempo_compatible_overlap_secs(
+        grid.bpm,
+        next.bpm,
+        spec.overlap_target,
+        SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS,
+    );
+    let vocal_prefers_quick = long_overlap.is_some() && !long_blend_preferred(signals);
+    if !harmonic_clash && !vocal_prefers_quick {
+        if let Some(overlap) = long_overlap {
             let capped = overlap + 0.05 < spec.overlap_target;
             plan = plan.with_overlap(overlap, spec.min_overlap, long_entry);
             if capped {
@@ -331,6 +341,8 @@ pub(crate) fn plan_smooth_long_transition(
         .with_overlap(overlap, quick_spec.min_overlap, quick_entry);
         quick_plan.fallback_reason = Some(if harmonic_clash {
             "harmonic_clash_shortened"
+        } else if vocal_prefers_quick {
+            "vocal_overlap_shortened"
         } else {
             "tempo_fallback_to_beat_quick"
         });
@@ -390,6 +402,7 @@ pub(crate) fn plan_mode_transition(
             (Some(a), Some(b)) => key_compatibility(&a, &b),
             _ => None,
         });
+    let signals = PlanningSignals::from_loudness(harmonic_compatibility, loudness);
     let filter_tuning = FilterTuning::for_mode(mode);
     let spec = mode.spec();
 
@@ -412,7 +425,7 @@ pub(crate) fn plan_mode_transition(
                     spec,
                     wait_grid,
                     next_analysis,
-                    harmonic_compatibility,
+                    signals,
                     head_entry_offset,
                     loudness,
                     trailing_silence,
@@ -472,6 +485,9 @@ pub(crate) fn plan_mode_transition(
                 let phrase_long = mode == AutoMixMode::BeatPhrase;
                 let harmonic_shorten = phrase_long
                     && harmonic_compatibility.is_some_and(|score| score < HARMONIC_CLASH_THRESHOLD);
+                let vocal_shorten =
+                    phrase_long && !harmonic_shorten && !long_blend_preferred(signals);
+                let long_shorten = harmonic_shorten || vocal_shorten;
                 let downbeat_wait = current_analysis
                     .and_then(|a| select_wait_grid(a, tail_grid))
                     .filter(|(grid, _)| grid.has_reliable_downbeat());
@@ -489,12 +505,22 @@ pub(crate) fn plan_mode_transition(
                     if let (Some(b), Some(b_bpm)) =
                         (next_analysis.filter(|b| b.is_reliable()), next_bpm)
                     {
-                        let (start_offset, entry_aligned) = if phrase_long {
+                        let (base_start_offset, entry_aligned) = if phrase_long {
                             b.phrase_entry_offset()
                         } else {
                             b.downbeat_entry_offset()
                         };
-                        if entry_aligned && !harmonic_shorten {
+                        let start_offset = if entry_aligned {
+                            select_entry_cue(
+                                b.structure.as_ref(),
+                                base_start_offset,
+                                signals.tail_vocal_activity,
+                            )
+                            .time_secs
+                        } else {
+                            base_start_offset
+                        };
+                        if entry_aligned && !long_shorten {
                             // 乐句长叠合要求完整目标窗口都保持在对齐拍内；若曲速差会把
                             // 允许重叠压短，则直接降级到短拍点叠合（2-2），避免实际乐句
                             // 边界把重叠拉回目标长度后拍点漂移超标。
@@ -563,6 +589,8 @@ pub(crate) fn plan_mode_transition(
                             );
                             plan.fallback_reason = Some(if harmonic_shorten {
                                 "harmonic_clash_shortened"
+                            } else if vocal_shorten {
+                                "vocal_overlap_shortened"
                             } else {
                                 "phrase_or_tempo_fallback_to_beat_quick"
                             });

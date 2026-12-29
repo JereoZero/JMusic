@@ -1385,6 +1385,7 @@ fn eval_model_plan_summary_contracts() {
             downbeat_index: 0,
             downbeat_confidence: 0.9,
             key: None,
+            structure: None,
         }
     }
 

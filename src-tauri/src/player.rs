@@ -38,6 +38,10 @@ mod automix_limiter;
 mod automix_producer;
 #[cfg(all(test, feature = "pro-formats"))]
 mod automix_render_tests;
+#[cfg(feature = "pro-formats")]
+mod automix_scoring;
+#[cfg(feature = "pro-formats")]
+mod automix_structure;
 mod coordination;
 mod gapless;
 mod intent;
