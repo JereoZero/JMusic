@@ -1042,20 +1042,43 @@ fn analyze_bands(
     })
 }
 
-/// 两首曲目在 ±6% 内匹配速度时的 B 播放倍率；超出范围返回 None。
-/// 同时允许八度等价表示（如 80 与 160 这类被规范区间边界分到两端的同一速度）：
-/// 只返回 ±6% 内的实际播放倍率，绝不会把 B 降成半速/升成双倍速。
-pub fn match_tempo_rate(a_bpm: f64, b_bpm: f64) -> Option<f64> {
+/// 连续拍点叠合期间允许的最大相位漂移（拍）：从对齐入场开始，到过渡结束时两轨拍点
+/// 仍应保持在对齐拍附近；超过约四分之一拍后听感会从“合拍”变成“打架”。
+pub const MAX_BEAT_PHASE_DRIFT_BEATS: f64 = 0.25;
+
+/// 两首曲目在当前播放速度（不变速）下的最小相对速度差，已做 2× / 0.5× 八度等价归一化。
+/// 例如 80 与 160 BPM 视为同一拍速；128 与 125 BPM 的相对差约 2.4%。
+pub fn tempo_relative_mismatch(a_bpm: f64, b_bpm: f64) -> Option<f64> {
     if !a_bpm.is_finite() || !b_bpm.is_finite() || a_bpm <= 0.0 || b_bpm <= 0.0 {
         return None;
     }
-    for multiple in [1.0, 2.0, 0.5] {
-        let rate = a_bpm * multiple / b_bpm;
-        if (0.94..=1.06).contains(&rate) {
-            return Some(rate);
-        }
+    [1.0, 2.0, 0.5]
+        .into_iter()
+        .map(|multiple| ((b_bpm * multiple) / a_bpm - 1.0).abs())
+        .min_by(|x, y| x.total_cmp(y))
+}
+
+/// 连续拍点叠合允许的最大重叠时长（秒）：在 `target_secs` 与 `min_secs` 之间，
+/// 按两首曲目拍速差造成的相位漂移上限反推可用重叠；若连最短重叠都无法保持对齐，
+/// 返回 None，由调用方回退到不会长时间拍点打架的连续兜底路径。
+pub fn tempo_compatible_overlap_secs(
+    a_bpm: f64,
+    b_bpm: f64,
+    target_secs: f64,
+    min_secs: f64,
+) -> Option<f64> {
+    if !target_secs.is_finite() || !min_secs.is_finite() || target_secs <= 0.0 {
+        return None;
     }
-    None
+    let mismatch = tempo_relative_mismatch(a_bpm, b_bpm)?;
+    let max_overlap = if mismatch <= 1e-9 {
+        target_secs
+    } else {
+        let beat_period = 60.0 / a_bpm;
+        MAX_BEAT_PHASE_DRIFT_BEATS * beat_period / mismatch
+    };
+    let overlap = target_secs.min(max_overlap);
+    (overlap + 1e-6 >= min_secs).then_some(overlap)
 }
 
 #[cfg(test)]
@@ -1238,15 +1261,25 @@ mod tests {
     }
 
     #[test]
-    fn tempo_match_limits_to_six_percent() {
-        assert!(match_tempo_rate(128.0, 128.0) == Some(1.0));
-        assert!(match_tempo_rate(128.0, 125.0).is_some());
-        assert!(match_tempo_rate(128.0, 120.0).is_none());
-        assert!(match_tempo_rate(130.0, 120.0).is_none());
-        // 规范区间边界把同一速度分到八度两端时，仍只返回 ±6% 内的实际倍率。
-        let boundary = match_tempo_rate(80.2, 159.9).expect("octave boundary match");
-        assert!((boundary - 1.003).abs() < 0.01);
-        assert!(match_tempo_rate(80.0, 100.0).is_none());
+    fn tempo_compatibility_caps_overlap_by_phase_drift() {
+        // 同速：完整保留目标时长。
+        assert_eq!(
+            tempo_compatible_overlap_secs(128.0, 128.0, 8.0, 4.0),
+            Some(8.0)
+        );
+        // 128 vs 125（约 2.4%）：8 秒目标按 1/4 拍漂移上限收紧，但仍高于 4 秒下限。
+        let capped = tempo_compatible_overlap_secs(128.0, 125.0, 8.0, 4.0).expect("compatible");
+        assert!(capped > 4.0 && capped < 8.0, "capped {capped}");
+        // 128 vs 120（约 6.7%）：8 秒和 3 秒叠合都会超拍点漂移上限，应回退连续兜底。
+        assert_eq!(tempo_compatible_overlap_secs(128.0, 120.0, 8.0, 4.0), None);
+        assert_eq!(tempo_compatible_overlap_secs(128.0, 120.0, 3.0, 2.0), None);
+        // 八度等价速度按同一拍速处理，不做半速/双倍速。
+        assert_eq!(
+            tempo_compatible_overlap_secs(80.0, 160.0, 12.0, 4.0),
+            Some(12.0)
+        );
+        assert!(tempo_relative_mismatch(80.2, 159.9).is_some_and(|v| v < 0.01));
+        assert!(tempo_compatible_overlap_secs(80.0, 100.0, 8.0, 4.0).is_none());
     }
 
     #[test]

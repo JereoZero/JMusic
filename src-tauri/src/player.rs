@@ -14,8 +14,15 @@ use crate::replay_gain::{self, ReplayGainMode};
 use kira::{
     sound::streaming::{StreamingSoundData, StreamingSoundHandle},
     sound::PlaybackState as KiraPlaybackState,
-    AudioManager, DefaultBackend, StartTime, Tween,
+    StartTime, Tween,
 };
+#[cfg(not(feature = "pro-formats"))]
+use kira::{AudioManager, DefaultBackend};
+
+#[cfg(feature = "pro-formats")]
+type PlaybackManager = output::AudioEngine;
+#[cfg(not(feature = "pro-formats"))]
+type PlaybackManager = AudioManager<DefaultBackend>;
 
 #[cfg(feature = "pro-formats")]
 mod automix;
@@ -204,7 +211,7 @@ fn emit_playback_error(app_handle: &AppHandle, message: &str, operation_id: Opti
 pub struct AudioPlayer {
     /// 音频后端管理器；启动时没有可用音频设备时为 None（应用仍可正常打开，
     /// 首次播放或切换设备时再尝试初始化默认输出，避免无声卡 / 蓝牙未连接时启动崩溃）。
-    manager: Arc<Mutex<Option<AudioManager<DefaultBackend>>>>,
+    manager: Arc<Mutex<Option<PlaybackManager>>>,
     handle: Arc<Mutex<Option<StreamingSoundHandle<AudioDecoderError>>>>,
     state: Arc<RwLock<PlayerState>>,
     app_handle: AppHandle,
@@ -255,8 +262,9 @@ impl AudioPlayer {
             #[cfg(feature = "pro-formats")]
             {
                 let (manager, filter, limiter) = built.into_parts();
+                let decks = manager.deck_vocal_handles();
                 initial_manager = Some(manager);
-                initial_handles = Some((filter, limiter));
+                initial_handles = Some((filter, limiter, decks));
             }
             #[cfg(not(feature = "pro-formats"))]
             {
@@ -284,8 +292,8 @@ impl AudioPlayer {
         #[cfg(feature = "pro-formats")]
         let automix = AutoMixShared::new();
         #[cfg(feature = "pro-formats")]
-        if let Some((filter, limiter)) = initial_handles {
-            automix.replace_output_handles(filter, limiter);
+        if let Some((filter, limiter, decks)) = initial_handles {
+            automix.replace_output_handles(filter, limiter, decks);
         }
 
         // 启动进度循环 task：事件驱动唤醒 + 检测播放完成 + 仅 Playing 定期 emit + gapless 调度/衔接
@@ -338,7 +346,7 @@ impl AudioPlayer {
         state: Arc<RwLock<PlayerState>>,
         app_handle: AppHandle,
         gapless: Arc<Mutex<GaplessState>>,
-        manager: Arc<Mutex<Option<AudioManager<DefaultBackend>>>>,
+        manager: Arc<Mutex<Option<PlaybackManager>>>,
         gapless_enabled: Arc<AtomicBool>,
         gapless_epoch: Arc<AtomicU64>,
         wake: Arc<Notify>,
@@ -836,8 +844,9 @@ impl AudioPlayer {
                     #[cfg(feature = "pro-formats")]
                     {
                         let (manager, filter, limiter) = built.into_parts();
+                        let decks = manager.deck_vocal_handles();
                         *manager_guard = Some(manager);
-                        self.automix.replace_output_handles(filter, limiter);
+                        self.automix.replace_output_handles(filter, limiter, decks);
                     }
                     #[cfg(not(feature = "pro-formats"))]
                     {
@@ -1579,14 +1588,14 @@ impl AudioPlayer {
                 old_handle.stop(Tween::default());
             }
             #[cfg(feature = "pro-formats")]
-            if let Some((manager, filter, limiter)) =
-                new_manager.take().map(BuiltAudioManager::into_parts)
-            {
+            if let Some(built) = new_manager.take() {
+                let (manager, filter, limiter) = built.into_parts();
+                let decks = manager.deck_vocal_handles();
                 {
                     let mut manager_guard = self.manager.lock().await;
                     *manager_guard = Some(manager);
                 }
-                self.automix.replace_output_handles(filter, limiter);
+                self.automix.replace_output_handles(filter, limiter, decks);
             }
             #[cfg(not(feature = "pro-formats"))]
             {
