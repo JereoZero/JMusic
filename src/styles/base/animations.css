@@ -176,6 +176,67 @@
   pointer-events: none;
 }
 
+/* 全局搜索 / 歌曲属性等模态弹窗：遮罩淡入，面板轻微上浮缩放落定；关闭时遮罩淡出、面板下沉收束 */
+@keyframes overlay-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes overlay-scrim-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes overlay-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes overlay-dialog-sink {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateY(-4px) scale(0.975);
+  }
+}
+
+.overlay-dialog-scrim-in {
+  animation: overlay-scrim-in 180ms ease-out backwards;
+}
+
+.overlay-dialog-in {
+  animation: overlay-dialog-in 300ms var(--md-ease-gravity) backwards;
+}
+
+.overlay-dialog-scrim-in[data-state='closing'] {
+  animation: overlay-scrim-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+.overlay-dialog-scrim-in[data-state='closing'] .overlay-dialog-in {
+  animation: overlay-dialog-sink 150ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+html.low-performance .overlay-dialog-scrim-in,
+html.low-performance .overlay-dialog-in {
+  animation: none;
+}
+
 /* 视图切换：不再使用整页常驻 CSS opacity 入场（Activity 恢复显示会重播，且旧实现会与
    backdrop-filter / 大量封面叠加造成切页卡顿）。
    顶层视图改为由 PersistentViewStack 在首次激活/每次重新激活时用 WAAPI 播放一次性
@@ -587,7 +648,9 @@ html.low-performance .pb-lyric-line-swap {
   .native-mini-shell-out,
   .mode-enter-native,
   .pb-track-info-swap,
-  .pb-lyric-line-swap {
+  .pb-lyric-line-swap,
+  .overlay-dialog-scrim-in,
+  .overlay-dialog-in {
     animation: none !important;
   }
 }

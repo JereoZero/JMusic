@@ -7,6 +7,7 @@ import type { Song } from '../types'
 import type { SongFileInfo } from '../types/generated/SongFileInfo'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
+import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import { useBlockingOverlay } from '../stores/overlayStore'
 import { copyTextToClipboard } from '../utils/clipboard'
 import { formatDuration } from '../utils/format'
@@ -57,25 +58,29 @@ function Row({ label, value, mono = false }: { label: string; value: string; mon
 }
 
 /** 歌曲属性弹窗：展示文件大小、格式、码率、采样率等音频信息。 */
-export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDialogProps) {
+export default function SongPropertiesDialog({
+  song: activeSong,
+  onClose,
+}: SongPropertiesDialogProps) {
   const [info, setInfo] = useState<SongFileInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   const dialogRef = useRef<HTMLDivElement>(null)
-  const open = Boolean(song)
+  const { value: song, leaving } = useOverlayPresence(activeSong)
+  const open = Boolean(activeSong)
   useEscapeLayer(open, onClose)
   useBlockingOverlay(open)
   useModalFocusTrap({ active: open, containerRef: dialogRef })
 
   useEffect(() => {
-    if (!song) return
+    if (!activeSong) return
     let cancelled = false
     setInfo(null)
     setError(null)
     setLoading(true)
     api
-      .getSongFileInfo(song.path)
+      .getSongFileInfo(activeSong.path)
       .then((data) => {
         if (!cancelled) setInfo(data)
       })
@@ -88,7 +93,7 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
     return () => {
       cancelled = true
     }
-  }, [song])
+  }, [activeSong])
 
   if (!song) return null
 
@@ -113,7 +118,8 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
 
   const dialog = (
     <div
-      className="fixed inset-0 z-[140] flex items-center justify-center bg-[var(--scrim)] p-6"
+      className="overlay-dialog-scrim-in fixed inset-0 z-[140] flex items-center justify-center bg-[var(--scrim)] p-6"
+      data-state={leaving ? 'closing' : 'open'}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -124,7 +130,7 @@ export default function SongPropertiesDialog({ song, onClose }: SongPropertiesDi
         role="dialog"
         aria-modal="true"
         aria-label={`歌曲属性：${song.title}`}
-        className="theme-overlay w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-[22px] border border-[color:var(--hairline)] bg-[var(--surface-2)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.8)]"
+        className="overlay-dialog-in theme-overlay w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-[22px] border border-[color:var(--hairline)] bg-[var(--surface-2)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.8)]"
       >
         <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-[color:var(--hairline)]">
           <div className="min-w-0">

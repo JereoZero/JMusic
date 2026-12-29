@@ -15,4 +15,20 @@ describe('右键菜单 / 歌单浮层统一退场动效契约', () => {
       /\.animate-menu-in\[data-state='closing'\],\s*\.animate-card-in\[data-state='closing'\]\s*\{[\s\S]*?animation:\s*overlay-pop-out 150ms cubic-bezier\(0\.4, 0, 1, 1\) both;[\s\S]*?pointer-events:\s*none;/
     )
   })
+
+  it('全局搜索与歌曲属性弹窗共用遮罩淡入淡出与面板上浮收束规则', async () => {
+    const animations = await readProjectFile('src/styles/base/animations.css')
+    expect(animations).toMatch(
+      /\.overlay-dialog-scrim-in\s*\{\s*animation:\s*overlay-scrim-in 180ms ease-out backwards;/
+    )
+    expect(animations).toMatch(
+      /\.overlay-dialog-in\s*\{\s*animation:\s*overlay-dialog-in 300ms var\(--md-ease-gravity\) backwards;/
+    )
+    expect(animations).toMatch(
+      /\.overlay-dialog-scrim-in\[data-state='closing'\]\s*\{[\s\S]*?animation:\s*overlay-scrim-out 150ms cubic-bezier\(0\.4, 0, 1, 1\) both;[\s\S]*?pointer-events:\s*none;/
+    )
+    expect(animations).toMatch(
+      /\.overlay-dialog-scrim-in\[data-state='closing'\] \.overlay-dialog-in\s*\{[\s\S]*?animation:\s*overlay-dialog-sink 150ms cubic-bezier\(0\.4, 0, 1, 1\) both;/
+    )
+  })
 })

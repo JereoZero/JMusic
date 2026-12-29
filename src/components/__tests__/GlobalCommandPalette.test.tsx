@@ -101,6 +101,24 @@ describe('GlobalCommandPalette', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(window.localStorage.getItem('jlocal:recent-searches')).toBe(JSON.stringify(['梁博']))
   })
+
+  it('关闭时先标记 closing 淡出再卸载，遮罩与面板使用统一入场类', async () => {
+    const { rerender } = render(<GlobalCommandPalette open onClose={vi.fn()} />)
+    const dialog = screen.getByRole('dialog', { name: '全局搜索' })
+    expect(dialog).toHaveClass('overlay-dialog-in')
+    expect(dialog.parentElement).toHaveClass('overlay-dialog-scrim-in')
+    expect(dialog.parentElement).toHaveAttribute('data-state', 'open')
+
+    rerender(<GlobalCommandPalette open={false} onClose={vi.fn()} />)
+    expect(screen.getByRole('dialog', { name: '全局搜索' })).toHaveClass('overlay-dialog-in')
+    expect(screen.getByRole('dialog', { name: '全局搜索' }).parentElement).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '全局搜索' })).toBeNull()
+    })
+  })
 })
 
 describe('GlobalCommandPalette 焦点约束与热键阻塞（S1-04 / S1-05）', () => {

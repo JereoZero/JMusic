@@ -67,5 +67,8 @@ export function useOverlayPresence<T>(
     []
   )
 
-  return { value: rendered, leaving }
+  return {
+    value: activeValue ?? rendered,
+    leaving: activeValue != null ? false : leaving,
+  }
 }
