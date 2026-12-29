@@ -258,17 +258,19 @@ const RATE_RESTORE_MS: u64 = 2400;
 const ANALYSIS_CACHE_CAP: usize = 24;
 /// 同时进行的后台解码分析任务上限，避免用户连续切歌时多个 45s 音频分析争抢 CPU 影响播放。
 const ANALYSIS_MAX_CONCURRENCY: usize = 2;
-/// 滤波冲切：打开状态截止频率与扫频终点频率（Hz）。
+/// 滤波冲切：打开状态截止频率与 3-1 扫频终点频率（Hz）。
 pub const FILTER_OPEN_HZ: f64 = 20_000.0;
-pub const FILTER_CLOSED_HZ: f64 = 320.0;
+/// 3-1 标准滤波截止下限提高到 520Hz，避免扫到过低频段产生电话音/闷堵。
+pub const FILTER_CLOSED_HZ: f64 = 520.0;
 /// 3-1 标准滤波：曲尾先做低通扫频，再在低通中把旧曲淡出到静音，扫频 1.2–6 秒、交接 0.4–1.4 秒。
 const FILTER_DROP_REMAINING_SECS: f64 = 2.0;
 const FILTER_SWEEP_MIN_SECS: f64 = 1.2;
 const FILTER_SWEEP_MAX_SECS: f64 = 6.0;
 const FILTER_HANDOFF_MIN_SECS: f64 = 0.4;
 const FILTER_HANDOFF_MAX_SECS: f64 = 1.4;
-const FILTER_RES_START: f64 = 0.12;
-const FILTER_RES_END: f64 = 0.72;
+const FILTER_RES_START: f64 = 0.08;
+/// 共振上限从 0.72 降到 0.32，去掉电吉他/电话音式的音色染色。
+const FILTER_RES_END: f64 = 0.32;
 /// 3-2 快速滤波：总交接约 2.4 秒，扫频更短、截止频率与共振更克制，减少过度闷堵。
 const FILTER_FAST_TOTAL_SECS: f64 = 2.4;
 const FILTER_FAST_CUTOFF_FLOOR_HZ: f64 = 700.0;
@@ -532,7 +534,7 @@ pub(crate) fn filter_sweep_cutoff_to(progress: f64, floor_hz: f64) -> f64 {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-/// 3-1 标准滤波扫频曲线：从 20kHz 指数下降到 320Hz。
+/// 3-1 标准滤波扫频曲线：从 20kHz 指数下降到 520Hz。
 pub(crate) fn filter_sweep_cutoff(progress: f64) -> f64 {
     filter_sweep_cutoff_to(progress, FILTER_CLOSED_HZ)
 }
@@ -3314,6 +3316,14 @@ mod tests {
         let fast = FilterTuning::for_mode(AutoMixMode::FilterFast).expect("fast tuning");
         let light = FilterTuning::for_mode(AutoMixMode::FilterLight).expect("light tuning");
         assert!(FilterTuning::for_mode(AutoMixMode::CutBeat).is_none());
+        // 3-1 不得再扫到 320Hz/0.72 共振的“电话音/电吉他”区间。
+        assert_close(standard.cutoff_floor_hz, 520.0, 1e-9, "standard floor");
+        assert_close(standard.resonance_end, 0.32, 1e-9, "standard resonance");
+        assert!(
+            standard.resonance_end <= 0.35,
+            "standard resonance {}",
+            standard.resonance_end
+        );
         assert!(fast.cutoff_floor_hz > standard.cutoff_floor_hz);
         assert!(light.cutoff_floor_hz > standard.cutoff_floor_hz);
         assert!(light.cutoff_floor_hz < fast.cutoff_floor_hz);
