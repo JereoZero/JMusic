@@ -7,7 +7,7 @@ use symphonia::core::{
     audio::{AudioBuffer, AudioBufferRef, Signal},
     codecs::{
         CodecType, Decoder as SymphoniaDecoder, DecoderOptions, CODEC_TYPE_AAC, CODEC_TYPE_ALAC,
-        CODEC_TYPE_NULL, CODEC_TYPE_OPUS,
+        CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS,
     },
     conv::IntoSample,
     errors::Error as SymphoniaError,
@@ -250,10 +250,23 @@ impl DsdDecoder {
             track.codec_params.codec,
             track.codec_params.extra_data.as_deref(),
         );
-        let input_frames = track
-            .codec_params
-            .n_frames
-            .ok_or(DsdDecoderError::UnknownFrameCount)?;
+        let input_frames = if track.codec_params.codec == CODEC_TYPE_MP3 {
+            // 没有 Xing/Info/VBRI 的 MP3 由 Symphonia 用开头 16 帧估算总帧数，VBR 文件会
+            // 严重偏小；用真实 MPEG 帧扫描结果覆盖。带信息头的文件继续信任 Symphonia
+            // （它能正确读取 LAME delay/padding 并在启用 gapless 后给出裁剪后的帧数）。
+            match crate::mp3_scan::scan_mp3_path(std::path::Path::new(path)) {
+                Some(scan) if !scan.has_vbr_header => scan.total_samples,
+                _ => track
+                    .codec_params
+                    .n_frames
+                    .ok_or(DsdDecoderError::UnknownFrameCount)?,
+            }
+        } else {
+            track
+                .codec_params
+                .n_frames
+                .ok_or(DsdDecoderError::UnknownFrameCount)?
+        };
         let track_id = track.id;
         let channel_count = track
             .codec_params
@@ -655,6 +668,24 @@ mod tests {
             frames_after_seek > 0,
             "fixture {name} produced no frames after seek"
         );
+    }
+
+    #[test]
+    fn mp3_without_xing_uses_exact_frame_count() {
+        // 回归：无 Xing/Info/VBRI 的 VBR MP3 之前按前 16 帧估算为 76032 帧（1.724s），
+        // 实际为 78 个 MPEG 帧 × 1152 = 89856 帧（2.03755s）。
+        let path = fixture_path("mp3_vbr_noxing.mp3");
+        let mut decoder = DsdDecoder::new(&path).expect("open no-Xing VBR MP3 fixture");
+        assert_eq!(decoder.sample_rate(), 44_100);
+        assert_eq!(decoder.num_frames(), 78 * 1152);
+
+        let mut decoded = 0usize;
+        while decoded < decoder.num_frames() {
+            let frames = decoder.decode().expect("decode no-Xing VBR MP3 fixture");
+            assert!(!frames.is_empty(), "unexpected empty packet before EOF");
+            decoded += frames.len();
+        }
+        assert_eq!(decoded, 78 * 1152);
     }
 
     #[test]

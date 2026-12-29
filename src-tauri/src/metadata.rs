@@ -85,7 +85,18 @@ impl MetadataExtractor {
         let tagged_file = Probe::open(path)?.read()?;
         let properties = tagged_file.properties();
 
-        let duration = properties.duration().as_secs_f64();
+        let mut duration = properties.duration().as_secs_f64();
+        // lofty 对无 Xing 的 VBR MP3 只能给出估算时长（2.04s 的文件会报成 0.45s），
+        // 对有 LAME 标签的 MP3 也未扣除编码延迟/尾部填充；改用共享的 MP3 帧扫描结果。
+        if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3"))
+        {
+            if let Some(exact) = crate::mp3_scan::mp3_duration_seconds(path) {
+                duration = exact;
+            }
+        }
 
         let (title, artist, album, track_number) = if let Some(tag) = tagged_file.primary_tag() {
             (
@@ -675,6 +686,32 @@ mod tests {
             (1.0..1.05).contains(&aac.duration),
             "AAC MKA duration should follow container declaration, got {}",
             aac.duration
+        );
+    }
+
+    #[test]
+    fn mp3_metadata_uses_real_frames_and_gapless_lame() {
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+
+        let no_xing = MetadataExtractor::extract_blocking(
+            fixture_dir.join("mp3_vbr_noxing.mp3").to_str().unwrap(),
+        )
+        .expect("no-Xing VBR MP3 metadata");
+        let expected = 78.0 * 1152.0 / 44_100.0;
+        assert!(
+            (no_xing.duration - expected).abs() < 1e-6,
+            "no-Xing VBR duration {} != {expected}",
+            no_xing.duration
+        );
+
+        let gapless = MetadataExtractor::extract_blocking(
+            fixture_dir.join("mp3_gapless_vbr.mp3").to_str().unwrap(),
+        )
+        .expect("gapless MP3 metadata");
+        assert!(
+            (gapless.duration - 2.0).abs() < 1e-6,
+            "gapless MP3 duration {} != 2.0",
+            gapless.duration
         );
     }
 }

@@ -244,3 +244,17 @@ python validate_fixtures.py --final "E:\AI-dev-app\JLocal\jlocal-build\7-format-
 | `hi_rate_alac_176.m4a` | 125708 | alac，176400Hz，2ch，24-bit，0.250000s，44100 帧 | `058f4d0c3a3e8330dc94c5368bcfdc1786a4bc77c8a26b2ca59a145f771f3278` |
 
 - 回归断言：`dsd_decoder::tests::symphonia_decodes_high_rate_m4a_fixtures` 校验三个夹具的 `sample_rate`、时长/ALAC 精确帧数、全量解码峰值与中点 seek；`audio_decoder::tests::high_rate_m4a_reports_actual_sample_rate_through_audio_decoder` 校验统一播放入口在标准版/Pro 均返回真实采样率；`dsd_decoder::tests::resolves_high_sample_rate_from_codec_config` 覆盖 AAC-LC 88.2/96k、HE-AAC 核心率/扩展率保护与 ALAC 176.4/192k 的解析/向上修正逻辑。
+
+
+## 11. 基础格式 P1 MP3 时长与 gapless 回归夹具（2026-12-29）
+
+- 用途：回归「无 Xing/Info/VBRI 的 VBR MP3 被 Symphonia/lofty 估算成过短时长」与「带 LAME 标签的 MP3 未扣除编码延迟/尾部填充」；均由 FFmpeg 9.1 生成的 2 秒合成音（左 440Hz 0.5 幅度 / 右 660Hz 0.25 幅度）。
+- 来源：直接复制基础格式审计阶段由 FFmpeg 9.1 生成的临时夹具（`variants/mp3_vbr_noxing.mp3` 与 `audio/base_mp3_vbr.mp3`）；审计阶段未保留可逐字节复现的完整生成命令，故此处不虚构命令，SHA-256 以入库文件为准。
+- 夹具清单（FFprobe 9.1 与项目 `mp3_scan` 实测）：
+
+| 文件 | 字节 | 帧数/采样数 | FFprobe 时长 | 项目扫描时长 | SHA-256 |
+|---|---:|---|---:|---:|---|
+| `mp3_vbr_noxing.mp3` | 12738 | 78 帧 × 1152 = 89856 | 2.031733s | 2.037551s（未扣 gapless） | `f4ca84463cbf2332588037444874b2b30f58cfe6d622006669b4ca4c3812cfab` |
+| `mp3_gapless_vbr.mp3` | 12946 | LAME delay=1105 / padding=551 → 88200 | 2.000000s | 2.000000s | `a70de1524bdf3d64b86c26f55ccfd13c6353797f8d92e599c9d337c586016e1d` |
+
+- 回归断言：`mp3_scan::tests::scans_mp3_fixtures_without_xing_and_with_lame_gapless`、`dsd_decoder::tests::mp3_without_xing_uses_exact_frame_count`、`metadata::tests::mp3_metadata_uses_real_frames_and_gapless_lame`。

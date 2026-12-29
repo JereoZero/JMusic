@@ -32,6 +32,7 @@ mod lyrics;
 mod macos_dock;
 mod media_controls;
 mod metadata;
+mod mp3_scan;
 mod native_glass;
 mod native_material;
 mod native_mini;
