@@ -1,9 +1,11 @@
 //! 解析 MP4/M4A 音频轨的 edit list（`edts/elst`）与媒体时间刻度。
 //!
 //! FFmpeg 等编码器写出的 AAC M4A 会在 `elst` 中声明 `media_time=1024` 的编码 priming
-//! 以及播放段长度；Symphonia 的 isomp4 解复用器会解析 `elst` 但未把它应用到轨道时长/裁剪，
-//! 导致首部 1024 帧 priming 与尾部填充一起被播放（2.000s 的源解出 2.043s），曲库元数据
-//! 读取 lofty 也只看到 `mdhd` 原始时长。这里只读取 `moov` 里的盒子信息，不加载 `mdat`。
+//! 以及播放段长度；Apple CoreAudio/afconvert 写出的 AAC M4A 则可能没有 `edts/elst`，
+//! 而是在 `udta/meta/ilst` 的 `iTunSMPB` 标签中记录 priming 与 padding。Symphonia 的
+//! isomp4 解复用器会解析 `elst` 但未把它应用到轨道时长/裁剪，导致首部 priming 与尾部
+//! 填充一起被播放；lofty 也只看到 `mdhd` 原始时长。这里只读取 `moov` 里的盒子信息，
+//! 不加载 `mdat`。
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -167,30 +169,96 @@ fn parse_elst_entries(payload: &[u8]) -> Option<Vec<ElstEntry>> {
     Some(entries)
 }
 
-fn parse_trak_audio_edit(trak: &[u8], movie_timescale: u32) -> Option<Mp4AudioEdit> {
+/// `iTunSMPB` 的前四个字段：`(priming, padding, original_length)`。
+fn parse_itunsmpb_fields(value: &str) -> Option<(u64, u64, Option<u64>)> {
+    let mut fields = value.split_whitespace();
+    let _reserved = u64::from_str_radix(fields.next()?, 16).ok()?;
+    let priming = u64::from_str_radix(fields.next()?, 16).ok()?;
+    let padding = u64::from_str_radix(fields.next()?, 16).ok()?;
+    let original_length = fields
+        .next()
+        .and_then(|field| u64::from_str_radix(field, 16).ok());
+    Some((priming, padding, original_length))
+}
+
+fn parse_itunsmpb_data(data: &[u8]) -> Option<(u64, u64, Option<u64>)> {
+    // `data` 盒子：type/flags(4) + locale(4) + UTF-8 文本（前 4 个空白分隔字段为
+    // reserved / priming / padding / original_length）。
+    let text = std::str::from_utf8(data.get(8..)?).ok()?;
+    parse_itunsmpb_fields(text)
+}
+
+fn parse_ilst_smpb(ilst: &[u8]) -> Option<(u64, u64, Option<u64>)> {
+    let mut result = None;
+    let _ = for_each_box(ilst, |_, item| {
+        if result.is_none() {
+            let is_smpb = find_box(item, b"name")
+                .and_then(|payload| payload.get(4..))
+                .is_some_and(|name| name == b"iTunSMPB");
+            if is_smpb {
+                result = find_box(item, b"data").and_then(parse_itunsmpb_data);
+            }
+        }
+        Some(())
+    });
+    result
+}
+
+fn find_udta_smpb(parent: &[u8]) -> Option<(u64, u64, Option<u64>)> {
+    let udta = find_box(parent, b"udta")?;
+    let meta = find_box(udta, b"meta")?;
+    // `meta` 是 FullBox，跳过 version/flags 后再找 ilst。
+    let ilst = find_box(meta.get(4..)?, b"ilst")?;
+    parse_ilst_smpb(ilst)
+}
+
+fn parse_trak_audio_edit(
+    trak: &[u8],
+    movie_timescale: u32,
+    moov_smpb: Option<(u64, u64, Option<u64>)>,
+) -> Option<Mp4AudioEdit> {
     let mdia = find_box(trak, b"mdia")?;
     if !is_audio_handler(mdia) {
         return None;
     }
     let mdhd = parse_mdhd(mdia)?;
-    let edts = find_box(trak, b"edts")?;
-    let elst = find_box(edts, b"elst")?;
-    let entries = parse_elst_entries(elst)?;
-    // 取首个非空、非负起点、正常速率的编辑段；空编辑（media_time=-1）不改变音频媒体内裁剪。
-    let entry = entries.iter().find(|entry| {
-        entry.media_time >= 0 && entry.segment_duration > 0 && entry.is_normal_rate
-    })?;
-    let media_start = entry.media_time as u64;
-    let playable_duration = if movie_timescale > 0 {
-        let numerator = u128::from(entry.segment_duration) * u128::from(mdhd.timescale);
-        let denominator = u128::from(movie_timescale);
-        let rounded = (numerator + denominator / 2) / denominator;
-        u64::try_from(rounded).ok()?
-    } else {
+
+    if let Some(edts) = find_box(trak, b"edts") {
+        if let Some(elst) = find_box(edts, b"elst") {
+            if let Some(entries) = parse_elst_entries(elst) {
+                // 取首个非空、非负起点、正常速率的编辑段；空编辑（media_time=-1）不改变媒体内裁剪。
+                if let Some(entry) = entries.iter().find(|entry| {
+                    entry.media_time >= 0 && entry.segment_duration > 0 && entry.is_normal_rate
+                }) {
+                    let media_start = entry.media_time as u64;
+                    if movie_timescale > 0 {
+                        let numerator =
+                            u128::from(entry.segment_duration) * u128::from(mdhd.timescale);
+                        let denominator = u128::from(movie_timescale);
+                        let rounded = (numerator + denominator / 2) / denominator;
+                        if let Ok(playable_duration) = u64::try_from(rounded) {
+                            return Some(Mp4AudioEdit {
+                                media_start,
+                                playable_duration,
+                                media_duration: mdhd.duration,
+                                media_timescale: mdhd.timescale,
+                                movie_timescale,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let (priming, padding, original_length) = find_udta_smpb(trak).or(moov_smpb)?;
+    let playable_duration =
+        itunsmpb_playable_duration(mdhd.duration, priming, padding, original_length)?;
+    if priming == 0 && padding == 0 {
         return None;
-    };
+    }
     Some(Mp4AudioEdit {
-        media_start,
+        media_start: priming,
         playable_duration,
         media_duration: mdhd.duration,
         media_timescale: mdhd.timescale,
@@ -198,12 +266,35 @@ fn parse_trak_audio_edit(trak: &[u8], movie_timescale: u32) -> Option<Mp4AudioEd
     })
 }
 
+/// 解析 `iTunSMPB` 的可播放长度：优先采用 `original_length`，前提是 `priming +
+/// original_length` 不超过 `mdhd` 声明的媒体时长（否则可能读到流尾之外，或被截断文件
+/// 误导）；字段缺失、为 0 或越界时退回 `mdhd.duration - priming - padding`。
+fn itunsmpb_playable_duration(
+    mdhd_duration: u64,
+    priming: u64,
+    padding: u64,
+    original_length: Option<u64>,
+) -> Option<u64> {
+    if let Some(original) = original_length {
+        if original > 0
+            && priming
+                .checked_add(original)
+                .is_some_and(|end| end <= mdhd_duration)
+        {
+            return Some(original);
+        }
+    }
+    let playable = mdhd_duration.checked_sub(priming)?.checked_sub(padding)?;
+    (playable > 0).then_some(playable)
+}
+
 fn parse_moov(moov: &[u8]) -> Option<Mp4AudioEdit> {
-    let movie_timescale = parse_mvhd_timescale(moov)?;
+    let movie_timescale = parse_mvhd_timescale(moov).unwrap_or(0);
+    let moov_smpb = find_udta_smpb(moov);
     let mut result = None;
     for_each_box(moov, |box_type, payload| {
         if box_type == b"trak" && result.is_none() {
-            result = parse_trak_audio_edit(payload, movie_timescale);
+            result = parse_trak_audio_edit(payload, movie_timescale, moov_smpb);
         }
         Some(())
     })?;
@@ -265,6 +356,59 @@ mod tests {
         assert_eq!(edit.media_duration, 5434);
         assert_eq!(edit.media_timescale, 22_050);
         assert_eq!(edit.movie_timescale, 1000);
+    }
+
+    #[test]
+    fn parses_itunsmpb_and_apple_aac_fixture() {
+        assert_eq!(
+            parse_itunsmpb_fields(" 00000000 00000840 000000C0 0000000000017700 00000000 00000000"),
+            Some((2112, 192, Some(96_000)))
+        );
+        assert_eq!(
+            parse_itunsmpb_fields("00000000 00000840 000000C0"),
+            Some((2112, 192, None))
+        );
+        assert_eq!(parse_itunsmpb_fields("00000000 00000840"), None);
+
+        let edit = parse_mp4_audio_edit(&fixture("aac_apple_gapless_48.m4a"))
+            .expect("Apple AAC iTunSMPB gapless info");
+        assert_eq!(edit.media_start, 2112);
+        assert_eq!(edit.playable_duration, 96_000);
+        assert_eq!(edit.media_duration, 98_304);
+        assert_eq!(edit.media_timescale, 48_000);
+    }
+
+    #[test]
+    fn itunsmpb_original_length_wins_only_within_mdhd_bounds() {
+        // mdhd 比 original_length + priming + padding 更长：以 original_length 为准。
+        assert_eq!(
+            itunsmpb_playable_duration(120_000, 2112, 192, Some(96_000)),
+            Some(96_000)
+        );
+        // mdhd 与原始长度不一致且容不下 priming + original_length：不信任 original_length，
+        // 退回减法兜底。
+        assert_eq!(
+            itunsmpb_playable_duration(98_000, 2112, 192, Some(96_000)),
+            Some(95_696)
+        );
+        // 字段缺失或为 0 时退回减法。
+        assert_eq!(
+            itunsmpb_playable_duration(98_304, 2112, 192, None),
+            Some(96_000)
+        );
+        assert_eq!(
+            itunsmpb_playable_duration(98_304, 2112, 192, Some(0)),
+            Some(96_000)
+        );
+        // 越界后减法仍下溢或结果为 0：整体视为无有效 gapless 信息。
+        assert_eq!(
+            itunsmpb_playable_duration(2_000, 2112, 192, Some(96_000)),
+            None
+        );
+        assert_eq!(
+            itunsmpb_playable_duration(2_304, 2112, 192, Some(96_000)),
+            None
+        );
     }
 
     #[test]
