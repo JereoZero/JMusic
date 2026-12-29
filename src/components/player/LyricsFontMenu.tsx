@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react'
+import { ChevronDown, ChevronUp, Minus, Plus, RotateCcw } from 'lucide-react'
 import Tooltip from '../Tooltip'
 import LyricsFullscreenIcon from './lyrics/LyricsFullscreenIcon'
 import { cn } from '../../utils/cn'
@@ -75,6 +75,7 @@ interface LyricsFontMenuProps {
 }
 
 const metricLabelClass = 'text-[10.5px] font-medium text-white/60'
+const DENSE_STYLE_LAYOUT = IMMERSIVE_STYLE_OPTIONS.length > 2
 const stepperShellClass = 'flex shrink-0 flex-col overflow-hidden rounded-[6px] bg-white/[0.07]'
 const segmentTrackClass = 'flex items-center gap-0.5 rounded-[7px] bg-white/[0.06] p-0.5'
 const segmentActiveClass =
@@ -157,9 +158,25 @@ export default function LyricsFontMenu({
       )}
 
       <div className="mt-1.5 border-t border-white/[0.08] pt-1.5">
-        <div className="flex h-7 items-center justify-between gap-2 px-1">
-          <span className="text-[11.5px] font-medium text-white/60">歌词样式</span>
-          <div role="group" aria-label="切换歌词样式" className={segmentTrackClass}>
+        <div
+          className={cn(
+            'px-1',
+            DENSE_STYLE_LAYOUT ? 'pt-0.5' : 'flex h-7 items-center justify-between gap-2'
+          )}
+        >
+          <span
+            className={cn(
+              'text-[11.5px] font-medium text-white/60',
+              DENSE_STYLE_LAYOUT && 'block leading-4'
+            )}
+          >
+            歌词样式
+          </span>
+          <div
+            role="group"
+            aria-label="切换歌词样式"
+            className={cn(segmentTrackClass, DENSE_STYLE_LAYOUT && 'mt-1 flex-wrap')}
+          >
             {IMMERSIVE_STYLE_OPTIONS.map((option) => {
               const active = immersiveStyle === option.value
               const hint = STYLE_OPTION_HINTS[option.value]
@@ -176,6 +193,7 @@ export default function LyricsFontMenu({
                     onClick={() => onChangeStyle(option.value)}
                     className={cn(
                       'm3-state flex h-5 min-w-[32px] items-center justify-center whitespace-nowrap rounded-[5px] px-1.5 text-[10px] font-semibold transition-colors duration-150',
+                      DENSE_STYLE_LAYOUT && 'flex-1',
                       active ? segmentActiveClass : segmentIdleClass
                     )}
                   >
@@ -203,34 +221,34 @@ export default function LyricsFontMenu({
                 </button>
               </Tooltip>
             </div>
-            <div className="mt-1 flex items-center justify-between gap-1">
+            <div className="mt-1.5 flex items-center justify-between gap-1">
               <span className="flex items-baseline pl-0.5 text-white tabular-nums">
                 <span className="text-[20px] font-semibold leading-none">{lyricFontSize}</span>
                 <span className="ml-0.5 text-[9.5px] font-medium leading-none text-white/50">
                   px
                 </span>
               </span>
-              <div className={stepperShellClass}>
-                <Tooltip label="增大字号：歌词变大" side="top" className="contents">
-                  <button
-                    type="button"
-                    onClick={() => onChangeFontSize(lyricFontSize + 2)}
-                    disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
-                    className="hit-expand [--hit-expand:3px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-[18px] w-[24px] items-center justify-center text-white/70 hover:bg-white/[0.12] hover:text-white disabled:pointer-events-none disabled:opacity-25"
-                    aria-label="增大歌词字号"
-                  >
-                    <ChevronUp size={12} strokeWidth={2.4} />
-                  </button>
-                </Tooltip>
-                <Tooltip label="减小字号：歌词变小" side="top" className="contents">
+              <div className="flex items-center gap-1">
+                <Tooltip label="减小歌词字号" side="top" className="contents">
                   <button
                     type="button"
                     onClick={() => onChangeFontSize(lyricFontSize - 2)}
                     disabled={lyricFontSize <= MIN_LYRIC_FONT_SIZE}
-                    className="hit-expand [--hit-expand:3px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-[18px] w-[24px] items-center justify-center border-t border-white/[0.08] text-white/70 hover:bg-white/[0.12] hover:text-white disabled:pointer-events-none disabled:opacity-25"
+                    className="hit-expand [--hit-expand:3px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.075] text-white/80 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-30"
                     aria-label="减小歌词字号"
                   >
-                    <ChevronDown size={12} strokeWidth={2.4} />
+                    <Minus size={11} />
+                  </button>
+                </Tooltip>
+                <Tooltip label="增大歌词字号" side="top" className="contents">
+                  <button
+                    type="button"
+                    onClick={() => onChangeFontSize(lyricFontSize + 2)}
+                    disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
+                    className="hit-expand [--hit-expand:3px] m3-state gravity-press dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.075] text-white/80 hover:bg-white/[0.14] hover:text-white disabled:pointer-events-none disabled:opacity-30"
+                    aria-label="增大歌词字号"
+                  >
+                    <Plus size={11} />
                   </button>
                 </Tooltip>
               </div>
@@ -252,7 +270,7 @@ export default function LyricsFontMenu({
                 </button>
               </Tooltip>
             </div>
-            <div className="mt-1 flex items-center justify-between gap-1">
+            <div className="mt-0.5 flex items-center justify-between gap-1">
               <span className="min-w-0 truncate pl-0.5 text-[17px] font-semibold leading-none text-white tabular-nums">
                 {formatLyricOffset(lyricOffsetMs)}
               </span>
