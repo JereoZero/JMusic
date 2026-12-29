@@ -106,6 +106,13 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(css).toContain('[data-mini-player-root] .mini-skip-btn:not(.dock-hover-scale) {')
     expect(utilities).toContain('scale var(--dock-leave-duration) var(--md-ease-gravity),')
 
+    // 悬停缩放键常驻合成层，避免 WebView2 在 scale 过渡结束时撤层重栅格化导致图标亚像素跳变
+    expect(css).toContain('[data-mini-player-root] [data-mini-control].dock-hover-scale {')
+    expect(css).toContain('will-change: transform;')
+    const dockScaleBlock =
+      utilities.match(/\.dock-hover-scale,\s*\n\.dock-hover-group-scale \{[\s\S]*?\n\}/)?.[0] ?? ''
+    expect(dockScaleBlock).not.toContain('will-change:')
+
     // mode / like 点击弹动只作用内部图标，不与按钮自身的 dock scale 叠加；返回键保留按钮级弹动
     expect(css).toContain("[data-mini-control='mode'][data-apple-pop] .mini-control-icon,")
     expect(css).toContain("[data-mini-control='like'][data-apple-pop] .mini-control-icon {")
