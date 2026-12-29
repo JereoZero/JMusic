@@ -262,7 +262,7 @@ describe('加入歌单浮层', () => {
     expect(panel?.className).toContain('min-h-0')
   })
 
-  it('点击外部与按 Esc 都关闭浮层', () => {
+  it('点击外部与按 Esc 都关闭浮层', async () => {
     usePlaylistDialogStore.setState({
       dialog: { kind: 'add', paths: ['/music/a.mp3'], anchor: ANCHOR },
     })
@@ -271,7 +271,13 @@ describe('加入歌单浮层', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(usePlaylistDialogStore.getState().dialog).toBeNull()
-    expect(screen.queryByRole('dialog', { name: '添加到歌单' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: '添加到歌单' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '添加到歌单' })).toBeNull()
+    })
   })
 
   it('第一个选项是「我喜欢」，点击直接加入我喜欢并关闭浮层', async () => {

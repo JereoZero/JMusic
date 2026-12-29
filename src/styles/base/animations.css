@@ -157,6 +157,25 @@
   transform-origin: top left;
 }
 
+/* 右键菜单 / 歌单浮层统一退场：保留旧内容和定位 150ms 快速收束淡出，避免关闭瞬间硬切 */
+@keyframes overlay-pop-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+.animate-menu-in[data-state='closing'],
+.animate-card-in[data-state='closing'] {
+  animation: overlay-pop-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: top left;
+  pointer-events: none;
+}
+
 /* 视图切换：不再使用整页常驻 CSS opacity 入场（Activity 恢复显示会重播，且旧实现会与
    backdrop-filter / 大量封面叠加造成切页卡顿）。
    顶层视图改为由 PersistentViewStack 在首次激活/每次重新激活时用 WAAPI 播放一次性

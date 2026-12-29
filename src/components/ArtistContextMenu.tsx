@@ -1,5 +1,6 @@
 import { EyeOff, Image as ImageIcon, ListPlus, Play, Plus } from 'lucide-react'
 import { useAnchoredOverlay } from '../hooks/useAnchoredOverlay'
+import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import OverlayShell from './OverlayShell'
 import type { Artist } from '../utils/artists'
 import { anchorFromElement, type AnchorRect } from '../utils/anchor'
@@ -24,7 +25,7 @@ const MENU_CLASS =
  * 与歌单右键菜单一致，portal 挂到 body 并按光标位置夹到视口内。
  */
 export default function ArtistContextMenu({
-  menu,
+  menu: activeMenu,
   onClose,
   onPlayAll,
   onAddToQueue,
@@ -40,6 +41,7 @@ export default function ArtistContextMenu({
   onChooseCover: (artist: Artist) => void
   onHide?: (artist: Artist) => void
 }) {
+  const { value: menu, leaving } = useOverlayPresence(activeMenu)
   const { ref, position } = useAnchoredOverlay({
     open: Boolean(menu),
     point: menu,
@@ -60,6 +62,7 @@ export default function ArtistContextMenu({
       role="menu"
       ariaLabel="歌手操作"
       className={MENU_CLASS}
+      leaving={leaving}
       style={{
         left: position?.left ?? menu.x,
         top: position?.top ?? menu.y,
