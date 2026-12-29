@@ -605,6 +605,70 @@ html.low-performance .pb-lyric-line-swap {
   animation: none;
 }
 
+/* 歌曲列表多选反馈：勾选弹入、行底色平滑过渡、批量工具条退场收拢 */
+@keyframes song-select-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.song-select-check {
+  animation: song-select-pop 220ms var(--md-ease-gravity-snap) backwards;
+}
+
+.song-item.m3-state {
+  transition:
+    background-color 200ms var(--md-ease-gravity),
+    color var(--md-dur-short) linear,
+    border-color var(--md-dur-short) linear,
+    box-shadow var(--md-dur-short) var(--md-ease-emphasized),
+    transform 280ms var(--md-ease-gravity-snap);
+}
+
+.song-selection-toolbar-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 170ms var(--md-ease-gravity-snap),
+    opacity 140ms ease-out;
+}
+
+.song-selection-toolbar-inner {
+  min-height: 0;
+  overflow: hidden;
+  transition: transform 170ms var(--md-ease-gravity-snap);
+}
+
+.song-selection-toolbar-wrap[data-state='closing'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.song-selection-toolbar-wrap[data-state='closing'] .song-selection-toolbar-inner {
+  transform: translateY(-6px);
+}
+
+html.low-performance .song-select-check {
+  animation: none;
+}
+
+html.low-performance .song-item.m3-state,
+html.low-performance .song-selection-toolbar-wrap,
+html.low-performance .song-selection-toolbar-inner {
+  transition: none;
+}
+
 /* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
    避免在两个独立窗口之间出现“主窗瞬间消失 + 小窗单独淡入”的断层。
    主窗 160ms easeOut 快速淡出让位（与 Rust MAIN_FADEOUT_SECS 一致），小窗延迟 40ms 再淡入，
@@ -649,9 +713,15 @@ html.low-performance .pb-lyric-line-swap {
   .mode-enter-native,
   .pb-track-info-swap,
   .pb-lyric-line-swap,
+  .song-select-check,
   .overlay-dialog-scrim-in,
   .overlay-dialog-in {
     animation: none !important;
+  }
+  .song-item.m3-state,
+  .song-selection-toolbar-wrap,
+  .song-selection-toolbar-inner {
+    transition: none !important;
   }
 }
 
