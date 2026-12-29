@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { IS_PRO_EDITION } from '../config/edition'
+import { AGENT_CONTROL_ENABLED } from '../config/agentFeature'
 import { TabButton } from '../components/settings'
 import * as api from '../api/modules'
 import { useOperationLogStore } from '../stores/operationLogStore'
@@ -25,6 +26,7 @@ import {
 function normalizeSettingsTab(tab: SettingsTab | 'guide'): SettingsTab {
   if (tab === 'guide') return 'general'
   if (!IS_PRO_EDITION && (tab === 'agent' || tab === 'debug')) return 'general'
+  if (!AGENT_CONTROL_ENABLED && tab === 'agent') return 'general'
   return tab
 }
 
@@ -45,7 +47,7 @@ export default function SettingsView({
     updateSettingsViewCache({ activeTab: next })
   }
 
-  // 标准版不再提供 Agent / 调试页面：旧缓存若停留在隐藏标签，进入设置时回退到通用页
+  // 标准版不提供 Agent / 调试页面；Agent 临时停用时 Pro 也隐藏 Agent 页签：旧缓存停留在隐藏标签时回退到通用页
   useEffect(() => {
     const cached = getSettingsViewCache().activeTab
     const normalized = normalizeSettingsTab(cached)
@@ -162,7 +164,7 @@ export default function SettingsView({
             >
               视听
             </TabButton>
-            {IS_PRO_EDITION && (
+            {IS_PRO_EDITION && AGENT_CONTROL_ENABLED && (
               <TabButton
                 active={activeTab === 'agent'}
                 onClick={() => handleTabChange('agent')}
@@ -231,7 +233,7 @@ export default function SettingsView({
               </motion.div>
             )}
 
-            {IS_PRO_EDITION && activeTab === 'agent' && (
+            {IS_PRO_EDITION && AGENT_CONTROL_ENABLED && activeTab === 'agent' && (
               <motion.div
                 key="agent"
                 exit={{
