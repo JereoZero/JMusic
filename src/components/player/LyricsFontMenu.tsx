@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronUp, Minus, Plus, RotateCcw } from 'lucide-react'
@@ -100,6 +100,19 @@ export default function LyricsFontMenu({
   onChangeFontSize,
 }: LyricsFontMenuProps) {
   const [offsetStepMs, setOffsetStepMs] = useState<LyricOffsetStepMs>(readOffsetStepMs)
+
+  // 打开后按真实渲染尺寸把菜单夹回视口内，避免 Pro 多歌词样式换行或窄窗口时被底边裁切。
+  useLayoutEffect(() => {
+    if (!menu) return
+    const element = menuRef.current
+    if (!element) return
+    const margin = 8
+    const rect = element.getBoundingClientRect()
+    const x = Math.max(margin, Math.min(menu.x, window.innerWidth - rect.width - margin))
+    const y = Math.max(margin, Math.min(menu.y, window.innerHeight - rect.height - margin))
+    element.style.left = `${x}px`
+    element.style.top = `${y}px`
+  }, [menu, menuRef, isImmersive, immersiveStyle])
 
   if (!menu) return null
 
