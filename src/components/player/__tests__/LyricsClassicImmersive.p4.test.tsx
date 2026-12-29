@@ -1,26 +1,15 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, waitFor, act } from '../../../test/utils'
+import { describe, it, expect, vi } from 'vitest'
+import { render, waitFor } from '../../../test/utils'
 import LyricsClassicImmersive from '../LyricsClassicImmersive'
-
-const preblur = vi.hoisted(() => ({
-  cache: new Map<string, string>(),
-  pending: new Map<string, (value: string | null) => void>(),
-}))
-
-vi.mock('../../../utils/coverPreblur', () => ({
-  getCachedPreblurredCover: (cover: string) => preblur.cache.get(cover) ?? null,
-  preblurCover: (cover: string) =>
-    new Promise<string | null>((resolve) => {
-      preblur.pending.set(cover, resolve)
-    }),
-}))
 
 const baseProps = {
   accent: '#7ce8d0',
   accentGlow: 'rgba(124,232,208,0.4)',
   accentSoft: 'rgba(124,232,208,0.16)',
   styleVars: {},
+  fieldAccent: '#ff5a36',
   bgColor: '#0b3b36',
+  coverSrc: 'COVER_A',
   title: 'GLORIA',
   album: '启示录',
   albumRaw: '启示录',
@@ -42,59 +31,48 @@ const baseProps = {
   fontMenuPortal: null,
 }
 
-describe('歌词一 P4 切歌背景顺滑过渡', () => {
-  beforeEach(() => {
-    preblur.cache.clear()
-    preblur.pending.clear()
+describe('歌词一 P4 光场背景与切歌过渡', () => {
+  it('使用设计稿光场渐变背景，不再渲染专辑封面模糊底图', async () => {
+    const { container } = render(<LyricsClassicImmersive {...baseProps} />)
+    await waitFor(() => {
+      const field = container.querySelector('[data-p4-field-layer="active"]') as HTMLElement
+      expect(field).toBeInTheDocument()
+      expect(field.style.getPropertyValue('--p4-warm')).toBe('#ffbe9b')
+      // 暖色封面会转成冷色对比光，避免整屏停留在封面同色系
+      expect(field.style.getPropertyValue('--p4-accent')).not.toBe('#ff5a36')
+    })
+    expect(container.querySelector('.lyrics-immersive-bg-preblur')).toBeNull()
+    expect(container.querySelector('.lyrics-immersive-bg')).toBeNull()
+    expect(container.querySelector('.lg-liquid-scene')).toBeNull()
   })
 
-  it('新封面预模糊未就绪时保留旧背景，就绪后新旧两层交叉淡入，不闪黑/不硬切', async () => {
-    preblur.cache.set('COVER_A', 'data:image/jpeg;base64,PRE_A')
-    const { rerender, container } = render(
-      <LyricsClassicImmersive {...baseProps} coverSrc="COVER_A" />
-    )
+  it('切歌换光场时保留旧背景在底层，新背景叠在上层淡入，不硬切', async () => {
+    const { rerender, container } = render(<LyricsClassicImmersive {...baseProps} />)
+    await waitFor(() => {
+      expect(container.querySelectorAll('.lyrics-classic-field')).toHaveLength(1)
+    })
+    const before = container.querySelector('[data-p4-field-layer="active"]') as HTMLElement
+    const oldAccent = before.style.getPropertyValue('--p4-accent')
 
-    await waitFor(
-      () => {
-        const bg = container.querySelector('.lyrics-immersive-bg-preblur') as HTMLImageElement
-        expect(bg).toBeInTheDocument()
-        expect(bg).toHaveAttribute('src', 'data:image/jpeg;base64,PRE_A')
-      },
-      { timeout: 3000 }
-    )
-
-    // 切到 B：预模糊异步生成中，旧 A 背景继续留在画面上
     rerender(
       <LyricsClassicImmersive
         {...baseProps}
-        coverSrc="COVER_B"
+        fieldAccent="#7ce8d0"
         bgColor="#351f52"
         title="Counting Stars"
       />
     )
-    const duringSwitch = container.querySelector('.lyrics-immersive-bg-preblur') as HTMLImageElement
-    expect(duringSwitch).toBeInTheDocument()
-    expect(duringSwitch).toHaveAttribute('src', 'data:image/jpeg;base64,PRE_A')
-    expect(container.querySelectorAll('.lyrics-immersive-bg-preblur')).toHaveLength(1)
-    expect(preblur.pending.has('COVER_B')).toBe(true)
 
-    // B 预模糊完成：CrossfadeImage 保留 A 底图，新 B 层带淡入动画覆盖上来
-    await act(async () => {
-      preblur.pending.get('COVER_B')?.('data:image/jpeg;base64,PRE_B')
-      await Promise.resolve()
+    await waitFor(() => {
+      const layers = Array.from(
+        container.querySelectorAll('.lyrics-classic-field')
+      ) as HTMLElement[]
+      expect(layers).toHaveLength(2)
+      expect(layers[0]).toHaveAttribute('data-p4-field-layer', 'previous')
+      expect(layers[0].style.getPropertyValue('--p4-accent')).toBe(oldAccent)
+      expect(layers[1]).toHaveAttribute('data-p4-field-layer', 'active')
+      expect(layers[1].style.getPropertyValue('--p4-accent')).not.toBe(oldAccent)
+      expect(layers[1]).toHaveClass('lyrics-classic-field-enter')
     })
-    await waitFor(
-      () => {
-        const layers = Array.from(
-          container.querySelectorAll('.lyrics-immersive-bg-preblur')
-        ) as HTMLImageElement[]
-        expect(layers).toHaveLength(2)
-        expect(layers[0]).toHaveAttribute('src', 'data:image/jpeg;base64,PRE_A')
-        expect(layers[0]).toHaveAttribute('data-crossfade-active', 'false')
-        expect(layers[1]).toHaveAttribute('src', 'data:image/jpeg;base64,PRE_B')
-        expect(layers[1]).toHaveClass('crossfade-image-enter')
-      },
-      { timeout: 3000 }
-    )
   })
 })
