@@ -1,6 +1,7 @@
 use lofty::file::TaggedFileExt;
 use lofty::probe::Probe;
 use lofty::tag::ItemKey;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tracing::{debug, warn};
@@ -129,6 +130,85 @@ fn load_lrc_from_path_with_origin(lrc_path: &Path, origin: &str) -> Option<Lyric
     })
 }
 
+/// 单个目录内的歌词文件索引：一次 `read_dir` 收集文件名，供扫描与播放链路快速排查
+/// 主歌词 / 翻译侧车候选，避免对 17 个翻译后缀 × 大小写扩展名反复 `canonicalize`/stat。
+/// 仍只把找到的真实路径交给 `resolve_path_in_music_folder` 做边界校验，不改变安全口径。
+#[derive(Debug, Default)]
+pub(crate) struct LrcDirIndex {
+    exact: HashMap<String, PathBuf>,
+    lower: HashMap<String, Vec<PathBuf>>,
+}
+
+impl LrcDirIndex {
+    pub(crate) fn read(parent: &Path) -> Self {
+        let mut index = Self::default();
+        let Ok(entries) = fs::read_dir(parent) else {
+            return index;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            index.insert_name(&name, entry.path());
+        }
+        index
+    }
+
+    pub(crate) fn insert_path(&mut self, path: &Path) {
+        if let Some(name) = path.file_name() {
+            self.insert_name(&name.to_string_lossy(), path.to_path_buf());
+        }
+    }
+
+    fn insert_name(&mut self, name: &str, path: PathBuf) {
+        self.exact.insert(name.to_string(), path.clone());
+        let lower = name.to_lowercase();
+        let bucket = self.lower.entry(lower).or_default();
+        if !bucket.contains(&path) {
+            bucket.push(path);
+        }
+    }
+
+    pub(crate) fn contains_name(&self, name: &str) -> bool {
+        self.exact.contains_key(name) || self.lower.contains_key(&name.to_lowercase())
+    }
+
+    /// 按候选名顺序返回实际存在的路径（大小写不一致时回退到小写索引，兼容 macOS/Windows）。
+    pub(crate) fn find_paths(&self, names: &[String]) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        for name in names {
+            if let Some(path) = self.exact.get(name) {
+                if !paths.contains(path) {
+                    paths.push(path.clone());
+                }
+            } else if let Some(bucket) = self.lower.get(&name.to_lowercase()) {
+                for path in bucket {
+                    if !paths.contains(path) {
+                        paths.push(path.clone());
+                    }
+                }
+            }
+        }
+        paths
+    }
+}
+
+/// 主歌词 / 指定翻译后缀的候选文件名（顺序与历史探测一致：`.lrc` 优先于 `.LRC`）。
+pub(crate) fn lrc_candidate_names(stem: &str, suffix: Option<&str>) -> Vec<String> {
+    let base = match suffix {
+        Some(suffix) => format!("{stem}.{suffix}"),
+        None => stem.to_string(),
+    };
+    vec![format!("{base}.lrc"), format!("{base}.LRC")]
+}
+
+/// 全部翻译后缀候选文件名（按 `TRANSLATION_LRC_SUFFIXES` 优先级展开）。
+pub(crate) fn translation_lrc_candidate_names(stem: &str) -> Vec<String> {
+    let mut names = Vec::with_capacity(TRANSLATION_LRC_SUFFIXES.len() * 2);
+    for suffix in TRANSLATION_LRC_SUFFIXES {
+        names.extend(lrc_candidate_names(stem, Some(suffix)));
+    }
+    names
+}
+
 /// 音频同目录外挂翻译文件的全部安全候选路径（按后缀优先级）。
 fn sidecar_translation_lrc_paths(
     audio_path: &Path,
@@ -141,20 +221,18 @@ fn sidecar_translation_lrc_paths(
     let Some(stem) = audio_path.file_stem().and_then(|s| s.to_str()) else {
         return Vec::new();
     };
-    let mut paths = Vec::new();
-    for suffix in TRANSLATION_LRC_SUFFIXES {
-        for ext in ["lrc", "LRC"] {
-            let candidate = parent.join(format!("{stem}.{suffix}.{ext}"));
-            if let Some(safe_path) = crate::path_validator::resolve_path_in_music_folder(
+    let index = LrcDirIndex::read(parent);
+    let candidates = index.find_paths(&translation_lrc_candidate_names(stem));
+    candidates
+        .iter()
+        .filter_map(|candidate| {
+            crate::path_validator::resolve_path_in_music_folder(
                 &candidate.to_string_lossy(),
                 music_folder,
                 secondary_targets,
-            ) {
-                paths.push(safe_path);
-            }
-        }
-    }
-    paths
+            )
+        })
+        .collect()
 }
 
 /// 资料目录外挂翻译文件的全部安全候选路径（按后缀优先级）。
@@ -175,21 +253,18 @@ fn library_translation_lrc_paths(
     let Some(stem) = library_main.file_stem().and_then(|s| s.to_str()) else {
         return Vec::new();
     };
-    let mut paths = Vec::new();
-    for suffix in TRANSLATION_LRC_SUFFIXES {
-        for ext in ["lrc", "LRC"] {
-            let candidate = parent.join(format!("{}.{}.{}", stem, suffix, ext));
-            let Some(safe_path) = crate::path_validator::resolve_path_in_music_folder(
+    let index = LrcDirIndex::read(parent);
+    let candidates = index.find_paths(&translation_lrc_candidate_names(stem));
+    candidates
+        .iter()
+        .filter_map(|candidate| {
+            crate::path_validator::resolve_path_in_music_folder(
                 &candidate.to_string_lossy(),
                 music_folder,
                 secondary_targets,
-            ) else {
-                continue;
-            };
-            paths.push(safe_path);
-        }
-    }
-    paths
+            )
+        })
+        .collect()
 }
 
 /// 加载与音频同目录的外挂翻译文件（如 `song.trans.lrc` / `song.zh.lrc`）。
