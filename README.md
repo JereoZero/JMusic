@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.3** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.4** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,14 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.14.4 (2026-12-29)
+
+- Lyrics: fixed Apple Lyrics 6/7 backdrop layer tearing and rapid-skip queue ghosting; Pro adds finer 6-1-1 / 6-1-2 / 7-1 / 7-2 variants while Standard keeps Styles 1 and 6-1, with a refined capsule and top-left mark on Style 1.
+- Pro formats: added experimental MKA and raw AC-3, E-AC-3, DTS and DTS-HD playback, with per-format switches under Settings → Debug → Developer Mode.
+- Pro AutoMix: reduced filter resonance and telephone-like coloration in 3-1; 1-1, 1-2 and 1-3 now use a close-then-enter sequential handoff that preserves the outgoing track’s tail and ending.
+- Playback & performance: progressive full-library cover warm-up, serialized background warm-up and custom artist-avatar warm-up reduce page-switch waiting and resource contention.
+- Windows & macOS: fixed the Windows Pro installer icon and forced-uninstall prompt during upgrade; fixed macOS main-window dragging and added branded DMG backgrounds (light blue for Standard, deep blue for Pro).
 
 ### v1.14.3 (2026-12-29)
 

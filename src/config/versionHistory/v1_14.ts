@@ -2,6 +2,17 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_14: VersionEntry[] = [
   {
+    version: 'v1.14.4',
+    date: '2026-12-29',
+    changes: [
+      '歌词体验：修复 Apple 歌词 6/7 背景叠层撕裂与快速切歌排队重影；Pro 歌词新增更细的 6-1-1 / 6-1-2 / 7-1 / 7-2 分版选项，标准版歌词收敛为样式 1 与 6-1，并优化样式 1 胶囊与左上角标识',
+      'Pro 扩展格式：新增实验性 MKA 与 AC-3、E-AC-3、DTS、DTS-HD 裸流支持；相关格式可在设置 → 调试的开发者模式中按需开关',
+      'Pro AutoMix：降低 3-1 滤波共振与电话音染色；1-1、1-2、1-3 改为先收束再进入的顺序交接，保留原曲尾音与结束感',
+      '播放与性能：全曲库封面渐进预热，后台预热改为串行并补齐歌手自定义头像预热，减少切页等待与资源争抢',
+      'Windows 与 macOS：修复 Windows Pro 安装包图标与升级时强制卸载提示；修复 macOS 主窗口无法拖动的问题，并为 macOS DMG 安装窗口补齐品牌背景 logo（标准版浅蓝、Pro 深蓝）',
+    ],
+  },
+  {
     version: 'v1.14.3',
     date: '2026-12-29',
     changes: [
@@ -44,6 +55,17 @@ export const VERSION_HISTORY_V1_14: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_14: VersionEntry[] = [
+  {
+    version: 'v1.14.4',
+    date: '2026-12-29',
+    changes: [
+      'Lyrics: fixed Apple Lyrics 6/7 backdrop layer tearing and rapid-skip queue ghosting; Pro adds finer 6-1-1 / 6-1-2 / 7-1 / 7-2 variants while Standard keeps Styles 1 and 6-1, with a refined capsule and top-left mark on Style 1',
+      'Pro formats: added experimental MKA and raw AC-3, E-AC-3, DTS and DTS-HD playback, with per-format switches under Settings → Debug → Developer Mode',
+      'Pro AutoMix: reduced filter resonance and telephone-like coloration in 3-1; 1-1, 1-2 and 1-3 now use a close-then-enter sequential handoff that preserves the outgoing track’s tail and ending',
+      'Playback & performance: progressive full-library cover warm-up, serialized background warm-up and custom artist-avatar warm-up reduce page-switch waiting and resource contention',
+      'Windows & macOS: fixed the Windows Pro installer icon and forced-uninstall prompt during upgrade; fixed macOS main-window dragging and added branded DMG backgrounds (light blue for Standard, deep blue for Pro)',
+    ],
+  },
   {
     version: 'v1.14.3',
     date: '2026-12-29',

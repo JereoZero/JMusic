@@ -1,5 +1,41 @@
 # Changelog
 
+## v1.14.4 (2026-12-29)
+
+> 1.14.4 小版本：按用户指令合入 9 号 v1.14.4 候选大检查 `accept/9-20261229-bigcheck @ 1cb9897`（merge commit `3bdf0ef`）。包含 8 组候选：Windows Pro 安装器图标与升级提示（`c7fc085`）、Apple 歌词 6/7 背景叠层与快速切歌排队（`5751877`）、macOS DMG 品牌背景 logo（`3f87df4` + `09e2446`）、macOS 主窗口拖动修复（`81c4e47`）、全曲库/歌手头像封面预热（`c615d3b` / `e7d8ecc` / `152fee5`）、Pro AutoMix 3-1 滤波收敛与 1-1/1-2/1-3 顺序交接（`3f5d772` / `96f752b`）、Pro 扩展格式 MKA 与 AC-3/E-AC-3/DTS/DTS-HD 裸流及 11 项运行时开关（`b59fc1d` / `43b7d68`）、歌词样式 6/7 试验分版与标准版歌词收敛（`c3c6115` / `47e5b86` / `866ea32`）；整合提交 `8aefa83` 修正 rustfmt，`1cb9897` 清理 Pro clippy 告警。按快照规则，快照后新提交（`fc96e33`、`cda992b`、`a26f779`、`53ea0c5`、`6ef1921`、`79e374c` 及 12-27 旧分支）未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
+
+### 🎤 歌词与样式
+
+- 修复 Apple 歌词 6/7 背景叠层撕裂与快速切歌排队重影：同曲配色平滑改为原地更新当前场景，快速连续切歌只保留底层与最新目标场景；色团改用径向透明遮罩模拟柔光，去掉大范围 `blur(96px)` 与 `mix-blend-mode: screen`。
+- 歌词样式 6/7 试验分版：Pro 菜单提供 6-1-1、6-1-2、6-2、7-1、7-2；标准版按用户确认只保留样式 1 与 6-1，隐藏 6-2。
+- 收敛样式 1 胶囊与左上角标识。
+
+### 🎧 Pro 扩展格式
+
+- 新增实验性 MKA 支持，以及 AC-3、E-AC-3、DTS、DTS-HD 裸流播放与元数据支持。
+- 设置 → 调试 → 开发者模式新增 11 项 Pro 扩展格式运行时开关：WMA、APE、TAK、MPC、WavPack、TTA 默认开启，MKA、AC-3、E-AC-3、DTS、DTS-HD 默认关闭。
+
+### 🎧 Pro AutoMix
+
+- 3-1 标准滤波降低共振并提高截止下限：截止下限 320Hz → 520Hz，共振上限 0.72 → 0.32，收敛电话音/电吉他染色。
+- 1-1、1-2、1-3 改为先收束后进入的顺序交接：旧曲全频平滑淡出到静音，下一首从首个可听点以约 20ms 微淡入进入，不再做 8/4/1.5 秒全频等功率重叠。
+
+### 🖼 封面与性能
+
+- 全曲库封面渐进预热，并保留已挂载视图的预取；后台封面预热收敛为串行，避免冷切页争抢；补齐歌手自定义头像封面预热。
+
+### 🪟 Windows 与 macOS
+
+- Windows：修复 Pro 安装包图标错误与升级安装时强制卸载提示；同步安装器脚本与 Tauri 配置。
+- macOS：修复主窗口无法拖动；为 DMG 安装窗口补齐品牌背景 logo（标准版浅蓝底、Pro 深蓝 A 版与蓝调标签托底）。
+
+### ✅ 验证与版本
+
+- 9 号候选大检查（Windows 实跑）：`cargo fmt --check` exit 0；标准/Pro `cargo clippy -- -D warnings` exit 0；`npm run check` 2000 passed / 16 skipped，`npm run check:pro` 2012 passed / 4 skipped；`npm run build`、`npm run build:pro` exit 0；标准版 `cargo test --bin jlocal` 473 passed / 0 failed / 2 ignored，Pro 577 passed / 0 failed / 6 ignored；隔离 dev 双版启动冒烟通过。
+- 0 号合并后复跑：`npm run check:pro` exit 0（234 files / 2012 passed / 4 skipped）；`npm run build:pro` exit 0；Prettier、ESLint（`v1_14.ts`）、`cargo fmt -- --check` 通过；日志目录 `E:\AI-dev-app\JLocal\logs\v1.14.4-release\`。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.4`；设置页中英文版本历史新增 v1.14.4 条目；README、README-zh 与 CHANGELOG 同步。
+- 未覆盖：Mac 专属项未在 Windows 重新验证（Mac 拖动需 Mac 编译实机，DMG 最终 A 版背景未重跑 bundle/Finder 实开，桌面 Intel DMG 未重打）；AutoMix 新听感未用户试听；Windows NSIS 实际打包/安装未执行；本版本未 push、未构建发布包。
+
 ## v1.14.3 (2026-12-29)
 
 > 1.14.3 小版本：按用户紧急清理指令，将截至发话时间已提交且可无冲突合入的 6 组分支并入 `main`：8 号头像缓存精确失效与常驻视图性能优化（`c9b1e78`，merge `b618814`）、1 号悬停与按压反馈残留收口（`bd86e06`，merge `505eefe`）、侧栏收起展开动效优化（`62994f2`，merge `3285f54`）、Windows Mini 扩大箭头 B9 图标（`c2946ec`，merge `4d49af0`）、Mac 原生小窗控制与封面渲染修复（`9a7cb39`，merge `b5c7961`）、Pro AutoMix 新档位/听感修复/限幅器（`d81be24`，merge `5c70779`）。同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
