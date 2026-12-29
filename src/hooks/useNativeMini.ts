@@ -19,6 +19,11 @@ import { toggleSongLike, openAddSongsDialog } from '../utils/songActions'
 import { anchorFromPoint } from '../utils/anchor'
 import { reportFrontendLog } from '../utils/diagnostics'
 import type { NativeMiniQueueItem, NativeMiniSnapshot, NativeMiniStatus } from '../utils/nativeMini'
+import {
+  computeMiniExitMotion,
+  readMotionRect,
+  type MiniExitMotion,
+} from '../utils/miniTransitionMotion'
 
 export interface NativeMiniCapability {
   checked: boolean
@@ -32,6 +37,14 @@ function errorMessage(err: unknown): string {
 
 function toFiniteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function parseExitMotion(payload: Record<string, unknown> | null): MiniExitMotion | undefined {
+  const mini = readMotionRect(payload?.miniFrame)
+  const main = readMotionRect(payload?.mainFrame)
+  if (!mini || !main) return undefined
+  // Swift 面板与 Rust 主窗 frame 均为 Cocoa 屏幕坐标（原点左下、y 向上）
+  return computeMiniExitMotion({ mini, main, yAxis: 'up' })
 }
 
 function parseActionPayload(payload: unknown): Record<string, unknown> | null {
@@ -91,7 +104,7 @@ interface NativeMiniBridgeOptions {
   enabled: boolean
   /** Mini 层是否已经该显示（进入 mini 且过渡相位就绪，退出时到 normal 前保持显示） */
   visible: boolean
-  onExit: () => void
+  onExit: (motion?: MiniExitMotion) => void
   onFailure: (error: string) => void
 }
 
@@ -257,10 +270,10 @@ export function useNativeMiniBridge({
 
   // 从原生面板返回主界面时立即发起主窗口恢复，不等待隐藏 WebView 里的 React 过渡 effect；
   // 原生面板自身负责缩小淡出，主窗口同时以原生 alpha + CSS 缩放/上浮入场。
-  const exitToMainRef = useRef<() => void>(() => {})
-  exitToMainRef.current = () => {
+  const exitToMainRef = useRef<(motion?: MiniExitMotion) => void>(() => {})
+  exitToMainRef.current = (motion) => {
     restoreMainIfOwned.current()
-    onExitRef.current()
+    onExitRef.current(motion)
   }
 
   // 失败回退统一入口：落持久日志、收起原生面板、恢复主窗口、通知上层切回 React Mini
@@ -300,7 +313,7 @@ export function useNativeMiniBridge({
           void Promise.resolve(player.playPrev()).catch((err) => reportActionFailure(action, err))
           break
         case 'exit':
-          exitToMainRef.current()
+          exitToMainRef.current(parseExitMotion(payload))
           break
         case 'cycle_play_mode':
           try {

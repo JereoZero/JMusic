@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AnimationEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { AnimationEvent, CSSProperties } from 'react'
 import { useMiniTransition } from './useMiniTransition'
 import { useMiniWindow } from './useMiniWindow'
 import { restoreMiniPanels, suspendMiniPanels } from '../stores/miniPanels'
 import { useUiStore } from '../stores/uiStore'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import { loadMiniPlayerView } from '../app/viewLoaders'
+import { DEFAULT_MINI_EXIT_MOTION, type MiniExitMotion } from '../utils/miniTransitionMotion'
 
 interface MiniShellProps {
   /** 进入 mini 前收起歌词页（歌词状态由 useViewNavigation 持有） */
@@ -41,6 +42,11 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
   // 原生 Mini 路径下正常层始终挂载：进入时给主窗内容播 180ms 缩退场，退出时播 340ms 弹性归位。
   // 透明度由 Rust/Swift 同步驱动 NSWindow.alphaValue，CSS 只负责合成层缩放与轻微位移。
   const [nativeShellOut, setNativeShellOut] = useState(false)
+  // 退出 Mini 时主界面入场的方向性锚点 / 起始位移；null 时使用方向 C 的居中 + 上浮 8px
+  const [normalEnterMotion, setNormalEnterMotion] = useState<MiniExitMotion | null>(null)
+  const handleExitMotion = useCallback((motion: MiniExitMotion | null) => {
+    setNormalEnterMotion(motion)
+  }, [])
 
   // 原生模式锁定：如果用户在某次 Mini 已经按 React 旧路径进入后，原生模块状态才异步返回可用，
   // 不允许在 Mini 进行中把路径切到原生（否则主窗口已被缩小、窗口恢复记录会丢）；退出后再切换生效。
@@ -52,6 +58,7 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
   // 原生 SwiftUI Mini 的显隐由独立面板负责：跳过 CSS 换层等待与窗口重排，
   // 只驱动主窗口内容的轻量合成层动效，避免隐藏 WebView 里的整页重挂载与卡顿。
   const enterMini = useCallback(() => {
+    setNormalEnterMotion(null)
     if (effectiveNativeMiniMode) {
       setNativeShellOut(true)
       enterMiniImmediate()
@@ -60,17 +67,22 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
     }
   }, [effectiveNativeMiniMode, enterMiniImmediate, enterMiniTransition])
 
-  const exitMini = useCallback(() => {
-    if (effectiveNativeMiniMode) {
-      setNativeShellOut(false)
-      exitMiniImmediate({ enterNormal: true })
-    } else {
-      exitMiniTransition()
-    }
-  }, [effectiveNativeMiniMode, exitMiniImmediate, exitMiniTransition])
+  const exitMini = useCallback(
+    (motion?: MiniExitMotion) => {
+      if (effectiveNativeMiniMode) {
+        setNormalEnterMotion(motion ?? null)
+        setNativeShellOut(false)
+        exitMiniImmediate({ enterNormal: true })
+      } else {
+        exitMiniTransition()
+      }
+    },
+    [effectiveNativeMiniMode, exitMiniImmediate, exitMiniTransition]
+  )
 
   const cancelNativeToNormal = useCallback(() => {
     setNativeShellOut(false)
+    setNormalEnterMotion(null)
     cancelToNormal()
   }, [cancelToNormal])
 
@@ -109,6 +121,7 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
   // miniReady / normalReady 保证 mini 专辑图只在窗口缩好后挂载、正常界面只在窗口恢复后入场
   const { miniReady, normalReady } = useMiniWindow(windowMini, exitMini, {
     nativeMode: effectiveNativeMiniMode,
+    onExitMotion: handleExitMotion,
   })
 
   // 进场动画结束会回调 finishNormalEnter；动画被跳过 / 页面不可见时用定时器兜底，避免状态卡住
@@ -133,10 +146,25 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
     enterMini()
   }, [enterMini, exitMini, closeLyrics, effectiveNativeMiniMode])
 
-  // mini 模式下双击专辑封面：只退出，不做进入
-  const handleExitMini = useCallback(() => {
-    exitMini()
-  }, [exitMini])
+  // mini 模式下双击专辑封面 / 点击退出键：只退出，不做进入；
+  // 原生 Mini 退出动作会带上 Mini 相对主窗的位置，用于方向性锚点展开。
+  const handleExitMini = useCallback(
+    (motion?: MiniExitMotion) => {
+      exitMini(motion)
+    },
+    [exitMini]
+  )
+
+  // 主界面正常层入场变量：由 Mini 相对主窗口的位置决定从哪个方向展开
+  const normalShellStyle = useMemo<CSSProperties>(() => {
+    const motion = normalEnterMotion ?? DEFAULT_MINI_EXIT_MOTION
+    return {
+      '--mini-origin-x': `${(motion.originX * 100).toFixed(2)}%`,
+      '--mini-origin-y': `${(motion.originY * 100).toFixed(2)}%`,
+      '--mini-shift-x': `${motion.shiftX.toFixed(2)}px`,
+      '--mini-shift-y': `${motion.shiftY.toFixed(2)}px`,
+    } as unknown as CSSProperties
+  }, [normalEnterMotion])
 
   // mini 层只在窗口真的缩成正方形后挂载：避免先以旧大窗口尺寸显示超大专辑图再突然缩小
   const inMiniPhase = miniPhase === 'mini' || miniPhase === 'exiting-mini'
@@ -185,6 +213,7 @@ export function useMiniShell({ closeLyrics, nativeMiniMode = false }: MiniShellP
     showNormalShell,
     normalShellPreparing,
     normalShellMotion,
+    normalShellStyle,
     handleNormalShellAnimationEnd,
     miniModeRef,
     /** 本次 Mini 会话实际生效的原生模式（含异步/失败回退锁定） */

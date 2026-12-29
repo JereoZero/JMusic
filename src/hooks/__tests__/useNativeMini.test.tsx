@@ -252,6 +252,33 @@ describe('useNativeMiniBridge', () => {
     unmount()
   })
 
+  it('原生 exit 携带 Mini 与主窗 Cocoa frame 时按相对位置计算方向性展开锚点', async () => {
+    const onExit = vi.fn()
+    const { unmount } = renderHook(() =>
+      useNativeMiniBridge({ enabled: true, visible: true, onExit, onFailure: vi.fn() })
+    )
+    await waitFor(() => expect(mocks.win.hide).toHaveBeenCalledTimes(1))
+    const handler = mocks.handlers.get('native_mini_action')!
+
+    act(() =>
+      handler({
+        payload: {
+          action: 'exit',
+          miniFrame: { x: 0, y: 720, width: 280, height: 280 },
+          mainFrame: { x: 200, y: 100, width: 1000, height: 700 },
+        },
+      })
+    )
+    expect(onExit).toHaveBeenCalledTimes(1)
+    const motion = onExit.mock.calls[0]?.[0]
+    expect(motion).toBeDefined()
+    expect(motion.originX).toBeLessThan(0.2)
+    expect(motion.originY).toBeLessThan(0.2)
+    expect(motion.shiftX).toBeLessThan(0)
+    expect(motion.shiftY).toBeLessThan(0)
+    unmount()
+  })
+
   it('原生 Mini 快照与主界面共用专辑代表曲目封面路径', async () => {
     const albumSong = {
       id: 'demo',

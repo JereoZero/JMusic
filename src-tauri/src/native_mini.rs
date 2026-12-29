@@ -114,7 +114,7 @@ mod platform {
         let action = unsafe { CStr::from_ptr(payload) }
             .to_string_lossy()
             .into_owned();
-        let value = serde_json::from_str::<serde_json::Value>(&action)
+        let mut value = serde_json::from_str::<serde_json::Value>(&action)
             .unwrap_or_else(|_| serde_json::json!({ "action": action }));
         // Swift 侧调试日志通过同一回调回传（不发给前端），用于补齐拖动/缩放等只能由原生侧观测的事件。
         if value.get("action").and_then(|v| v.as_str()) == Some("log") {
@@ -122,6 +122,16 @@ mod platform {
                 tracing::info!("macOS 原生 Mini: {message}");
             }
             return;
+        }
+        // 退出动作附带 Swift 面板 frame；这里补上进入 Mini 前记录的主窗 frame，
+        // 让前端按 Mini 相对主窗的位置计算方向性展开锚点（两端均为 Cocoa 屏幕坐标）。
+        if value.get("action").and_then(|v| v.as_str()) == Some("exit") {
+            let saved = *MAIN_FRAME.lock().unwrap_or_else(|e| e.into_inner());
+            if let (Some(frame), Some(object)) = (saved, value.as_object_mut()) {
+                object
+                    .entry("mainFrame".to_string())
+                    .or_insert_with(|| frame_json(frame));
+            }
         }
         tracing::info!("macOS 原生 Mini 动作: {action}");
         if let Some(app) = APP_HANDLE.get() {
@@ -317,6 +327,15 @@ mod platform {
             "x={:.1},y={:.1},w={:.1},h={:.1}",
             frame.origin.x, frame.origin.y, frame.size.width, frame.size.height
         )
+    }
+
+    fn frame_json(frame: NSRect) -> serde_json::Value {
+        serde_json::json!({
+            "x": frame.origin.x,
+            "y": frame.origin.y,
+            "width": frame.size.width,
+            "height": frame.size.height,
+        })
     }
 
     fn main_window_ptr(app: &AppHandle) -> Option<usize> {

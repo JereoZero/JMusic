@@ -130,4 +130,33 @@ describe('useMiniShell - 原生 Mini 路径与回退', () => {
     // 回到正常模式后解除锁定，下次进入才采用最新原生能力
     expect(result.current.nativeMiniMode).toBe(true)
   })
+
+  it('原生 Mini 退出携带方向性锚点时写入主壳 CSS 变量，默认回落居中', () => {
+    const { result } = renderHook(() =>
+      useMiniShell({ closeLyrics: vi.fn(), nativeMiniMode: true })
+    )
+    expect(result.current.normalShellStyle).toMatchObject({
+      '--mini-origin-x': '50.00%',
+      '--mini-origin-y': '50.00%',
+      '--mini-shift-x': '0.00px',
+      '--mini-shift-y': '8.00px',
+    })
+
+    act(() => result.current.handleToggleMini())
+    act(() =>
+      result.current.handleExitMini({
+        originX: 0.12,
+        originY: 0.18,
+        shiftX: -6.5,
+        shiftY: -4.25,
+      })
+    )
+    expect(result.current.normalShellMotion).toBe('mode-enter-native')
+    expect(result.current.normalShellStyle).toMatchObject({
+      '--mini-origin-x': '12.00%',
+      '--mini-origin-y': '18.00%',
+      '--mini-shift-x': '-6.50px',
+      '--mini-shift-y': '-4.25px',
+    })
+  })
 })

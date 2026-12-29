@@ -13,6 +13,7 @@ import {
   type MiniWindowPosition,
   type WorkAreaRect,
 } from '../utils/miniWindowGeometry'
+import { computeMiniExitMotion, type MiniExitMotion } from '../utils/miniTransitionMotion'
 import {
   isValidSize,
   isValidPosition,
@@ -166,10 +167,17 @@ export interface MiniWindowState {
 export function useMiniWindow(
   miniMode: boolean,
   onAutoExit?: () => void,
-  options?: { nativeMode?: boolean; initialMini?: boolean }
+  options?: {
+    nativeMode?: boolean
+    initialMini?: boolean
+    /** 退出 Mini 恢复主窗前上报方向性入场锚点（窗口 API 不可用 / 兜底居中时传 null） */
+    onExitMotion?: (motion: MiniExitMotion | null) => void
+  }
 ): MiniWindowState {
   const nativeMode = options?.nativeMode ?? false
   const initialMini = options?.initialMini ?? false
+  const onExitMotionRef = useRef(options?.onExitMotion)
+  onExitMotionRef.current = options?.onExitMotion
   const restoreRef = useRef<RestoreRecord | null>(null)
   // 启动即 Mini（窗口配置本身就是小窗）：退出时没有进入前的大窗口记录，
   // 用兜底 1200×750 恢复并在尺寸生效后居中。
@@ -517,6 +525,41 @@ export function useMiniWindow(
 
     void (async () => {
       try {
+        // 在窗口还处于 Mini 形态时读取其位置/尺寸，结合进入前记录的主窗几何计算方向性展开锚点；
+        // 必须在 setWindowsMiniSurface / setSize 之前读取，否则 Mini 坐标已经被恢复流程改掉。
+        let exitMotion: MiniExitMotion | null = null
+        try {
+          if (
+            !centerOnRestoreRef.current &&
+            typeof win.outerPosition === 'function' &&
+            typeof win.outerSize === 'function'
+          ) {
+            const rawScale = typeof win.scaleFactor === 'function' ? await win.scaleFactor() : 1
+            const scale = Number.isFinite(rawScale) && rawScale > 0 ? rawScale : 1
+            const [miniPos, miniSize] = await Promise.all([win.outerPosition(), win.outerSize()])
+            exitMotion = computeMiniExitMotion({
+              mini: {
+                x: miniPos.x,
+                y: miniPos.y,
+                width: miniSize.width,
+                height: miniSize.height,
+              },
+              main: {
+                x: Number(safeRestore.x),
+                y: Number(safeRestore.y),
+                width: Number(safeRestore.width) * scale,
+                height: Number(safeRestore.height) * scale,
+              },
+              // Tauri outerPosition / outerSize 的全局坐标原点在左上角、y 向下
+              yAxis: 'down',
+            })
+          }
+        } catch (e) {
+          exitMotion = null
+          console.warn('读取 Mini 退出过渡几何失败，回退居中入场:', e)
+        }
+        if (!cancelled) onExitMotionRef.current?.(exitMotion)
+        if (cancelled) return
         // 先恢复原生阴影 / 不透明表面，再按正常窗口约束恢复尺寸与位置
         await setWindowsMiniSurface(false)
         if (cancelled) return

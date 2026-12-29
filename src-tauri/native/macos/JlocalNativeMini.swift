@@ -3947,10 +3947,21 @@ private final class NativeMiniController {
             sendAction("exit")
             return
         }
-        saveTopLeft(restingFrame.width > 0 ? restingFrame : panel.frame)
+        let exitFrame = restingFrame.width > 0 ? restingFrame : panel.frame
+        saveTopLeft(exitFrame)
         miniLog("exit")
         _ = startExitMotion(panel)
-        sendAction("exit")
+        sendAction(
+            "exit",
+            extra: [
+                "miniFrame": [
+                    "x": Double(exitFrame.minX),
+                    "y": Double(exitFrame.minY),
+                    "width": Double(exitFrame.width),
+                    "height": Double(exitFrame.height),
+                ],
+            ]
+        )
     }
 
     private func sendAction(_ action: String, extra: [String: Any] = [:]) {

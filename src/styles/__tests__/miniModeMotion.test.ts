@@ -25,7 +25,10 @@ describe('小窗 ↔ 正常模式弹性交叉淡入强化（方向 C）', () => 
       /\.mode-enter-normal\s*\{\s*animation:\s*normal-mode-enter 340ms cubic-bezier\(0\.22, 1\.3, 0\.36, 1\)/
     )
     expect(css).toMatch(
-      /@keyframes normal-mode-enter\s*\{[\s\S]*?translate3d\(0, 8px, 0\) scale\(0\.985\)/
+      /@keyframes normal-mode-enter\s*\{[\s\S]*?translate3d\(var\(--mini-shift-x, 0px\), var\(--mini-shift-y, 8px\), 0\) scale\(0\.985\)/
+    )
+    expect(css).toMatch(
+      /\.mode-enter-normal\s*\{[\s\S]*?transform-origin:\s*var\(--mini-origin-x, 50%\) var\(--mini-origin-y, 50%\)/
     )
   })
 
@@ -41,7 +44,10 @@ describe('小窗 ↔ 正常模式弹性交叉淡入强化（方向 C）', () => 
       /\.mode-enter-native\s*\{\s*animation:\s*native-normal-mode-enter 340ms cubic-bezier\(0\.34, 1\.56, 0\.64, 1\) backwards/
     )
     expect(css).toMatch(
-      /@keyframes native-normal-mode-enter\s*\{[\s\S]*?translate3d\(0, 8px, 0\) scale\(0\.985\)/
+      /@keyframes native-normal-mode-enter\s*\{[\s\S]*?translate3d\(var\(--mini-shift-x, 0px\), var\(--mini-shift-y, 8px\), 0\) scale\(0\.985\)/
+    )
+    expect(css).toMatch(
+      /\.mode-enter-native\s*\{[\s\S]*?transform-origin:\s*var\(--mini-origin-x, 50%\) var\(--mini-origin-y, 50%\)/
     )
     // 原生路径不应在 root 上叠 opacity，避免与 NSWindow alpha 双重衰减
     const nativeShellBlock = css.slice(css.indexOf('.native-mini-shell-out {'))
@@ -100,5 +106,15 @@ describe('小窗 ↔ 正常模式弹性交叉淡入强化（方向 C）', () => 
     expect(swift).toContain('var totalDuration: TimeInterval')
     expect(swift).toContain('accessibilityDisplayShouldReduceMotion')
     expect(swift).toContain('invalidateShadow()')
+  })
+
+  it('Mini 退出时把两端屏幕坐标交给前端做方向性展开锚点', async () => {
+    const swift = await readProjectFile('src-tauri/native/macos/JlocalNativeMini.swift')
+    expect(swift).toContain('"miniFrame"')
+    expect(swift).toContain('sendAction(\n            "exit"')
+    const rust = await readProjectFile('src-tauri/src/native_mini.rs')
+    expect(rust).toContain('static MAIN_FRAME: Mutex<Option<NSRect>>')
+    expect(rust).toContain('"mainFrame"')
+    expect(rust).toContain('fn frame_json(frame: NSRect)')
   })
 })
