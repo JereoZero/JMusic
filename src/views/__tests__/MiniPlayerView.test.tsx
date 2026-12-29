@@ -109,6 +109,18 @@ describe('MiniPlayerView', () => {
     clearAlbumCoverPathRegistry()
   })
 
+  it('reserveWindowControls 在 Windows 下把顶部操作行下移，避让右上角系统窗口三键', () => {
+    const { rerender } = render(<MiniPlayerView onExit={() => {}} />)
+    expect(
+      screen.getByText('晴天').closest('[data-mini-title-area]')?.parentElement
+    ).not.toHaveClass('pt-10')
+
+    rerender(<MiniPlayerView onExit={() => {}} reserveWindowControls />)
+    expect(screen.getByText('晴天').closest('[data-mini-title-area]')?.parentElement).toHaveClass(
+      'pt-10'
+    )
+  })
+
   it('封面按专辑代表曲目路径加载，与主界面保持同一张图', () => {
     const songA = makeSong('a1', '第一首', '周杰伦', '叶惠美', '/music/a1.mp3')
     const songB = makeSong('a2', '第二首', '周杰伦', '叶惠美', '/music/a2.mp3')

@@ -11,9 +11,9 @@ const BUTTON_CLASS =
  * Windows 去掉原生标题栏后，右上角的自绘窗口控制按钮（最小化 / 最大化还原 / 关闭）。
  * 固定悬浮在窗口右上角（贴近右上角，符合 Windows 标题栏直觉），
  * 各视图顶栏通过 `.window-controls-safe` + Windows 专用顶栏高度把内容行移到按钮下方；
- * mini 模式不渲染本组件。
+ * 标准版 Mini 不渲染本组件；Aura Mini 挂载时通过 `onMaximize` 让最大化按钮进入全屏歌词。
  */
-export default function WindowsWindowControls() {
+export default function WindowsWindowControls({ onMaximize }: { onMaximize?: () => void } = {}) {
   const [maximized, setMaximized] = useState(false)
 
   useEffect(() => {
@@ -48,11 +48,24 @@ export default function WindowsWindowControls() {
     })
   }
 
+  const handleMaximize = () => {
+    if (onMaximize) {
+      try {
+        onMaximize()
+      } catch (err) {
+        console.error('[window] 最大化窗口失败:', err)
+      }
+      return
+    }
+    run(() => getCurrentWindow().toggleMaximize(), '最大化 / 还原窗口')
+  }
+
   return (
     <div
       role="group"
       aria-label="窗口控制"
       data-no-drag
+      data-window-controls
       className="fixed right-1.5 top-1 z-[110] flex items-center gap-1"
     >
       <Tooltip label="最小化" side="bottom" align="right">
@@ -69,10 +82,10 @@ export default function WindowsWindowControls() {
         <button
           type="button"
           aria-label={maximized ? '还原窗口' : '最大化'}
-          onClick={() => run(() => getCurrentWindow().toggleMaximize(), '最大化 / 还原窗口')}
+          onClick={handleMaximize}
           className={BUTTON_CLASS}
         >
-          {maximized ? (
+          {maximized && !onMaximize ? (
             <Copy size={12} strokeWidth={1.8} />
           ) : (
             <Square size={11} strokeWidth={1.8} />

@@ -5,6 +5,7 @@ import { EDITION_PROFILE } from '@edition-profile'
 import MiniPlayerView from '../views/MiniPlayerView'
 import LyricsView from '../views/LyricsView'
 import SongContextMenu from '../components/SongContextMenu'
+import WindowControls from '../components/WindowControls'
 import PlaylistPickerPopover from '../components/PlaylistPickerPopover'
 import PlaylistDialogs from '../components/PlaylistDialogs'
 import AuraToaster from './AuraToaster'
@@ -18,6 +19,7 @@ import { useAppLifecycle } from '../hooks/useAppLifecycle'
 import { useRetainedSongCover } from '../hooks/useSongCover'
 import { resolveSongAlbumCoverPath } from '../utils/albumCoverCache'
 import { isInteractiveHotkeyTarget } from '../utils/keyboard'
+import { isWindows } from '../utils/platform'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { ensurePlayQueueHydrated } from '../stores/playQueueStore'
@@ -54,12 +56,6 @@ export default function AuraRoot() {
   // 仅启动首帧为 true；第一次进入歌词后永久关闭，后续歌词 → Mini 走正常 restoreRef 流程
   const initialMiniRef = useRef(true)
 
-  const { miniReady, normalReady, initialMiniFrameReady } = useMiniWindow(
-    view === 'mini',
-    undefined,
-    { initialMini: view === 'mini' && initialMiniRef.current }
-  )
-
   const enterLyrics = useCallback(() => {
     if (viewRef.current !== 'mini') return
     initialMiniRef.current = false
@@ -74,6 +70,12 @@ export default function AuraRoot() {
     viewRef.current = 'mini'
     setView('mini')
   }, [])
+
+  const { miniReady, normalReady, initialMiniFrameReady } = useMiniWindow(
+    view === 'mini',
+    enterLyrics,
+    { initialMini: view === 'mini' && initialMiniRef.current }
+  )
 
   // 界面模式同步给 Rust（托盘 / Dock / 单实例恢复按当前形态处理）
   useEffect(() => {
@@ -227,6 +229,7 @@ export default function AuraRoot() {
             activationMode={EDITION_PROFILE.capabilities.mini.activationMode}
             contextMenuVariant={EDITION_PROFILE.capabilities.mini.contextMenuVariant}
             versionLabel={EDITION_PROFILE.versionLabel}
+            reserveWindowControls={isWindows}
           />
         </div>
       ) : (
@@ -237,6 +240,13 @@ export default function AuraRoot() {
           style={{ background: AURA_CURTAIN_BG }}
         />
       )}
+      {/* Windows 无原生装饰框：Mini 与歌词都要显示自绘最小化 / 最大化 / 关闭；
+          macOS 用原生窗口装饰保留左上角交通灯，不渲染 DOM 胶囊（showMacTrafficPill=false）。
+          Aura 没有主界面，Mini 里点最大化直接进入全屏歌词，歌词里最大化交还系统。 */}
+      <WindowControls
+        showMacTrafficPill={false}
+        onWindowsMaximize={view === 'mini' ? enterLyrics : undefined}
+      />
       <SongContextMenu />
       <PlaylistPickerPopover />
       <PlaylistDialogs />
