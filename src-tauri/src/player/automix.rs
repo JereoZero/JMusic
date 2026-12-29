@@ -843,6 +843,119 @@ pub(crate) fn beat_wait_sleep(target_secs: f64, position_secs: f64, tick: Durati
     Duration::from_secs_f64(secs.max(BEAT_WAIT_MIN_SLEEP_SECS))
 }
 
+/// 拍点等待阶段退出时的调度采样：目标拍点、退出瞬间旧曲位置与单调时钟时刻。
+#[derive(Debug, Clone, Copy)]
+struct TransitionScheduleProbe {
+    target_position: f64,
+    exit_position: f64,
+    exit_at: Instant,
+}
+
+/// 拍点等待退出到实际发起下一首起播调用的偏差报告（毫秒；负值表示提前）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TransitionScheduleReport {
+    exit_late_ms: f64,
+    start_late_ms: f64,
+    handoff_latency_ms: f64,
+}
+
+fn transition_schedule_probe(
+    target_position: f64,
+    exit_position: f64,
+    exit_at: Instant,
+) -> Option<TransitionScheduleProbe> {
+    (target_position.is_finite() && exit_position.is_finite() && target_position >= 0.0).then_some(
+        TransitionScheduleProbe {
+            target_position,
+            exit_position,
+            exit_at,
+        },
+    )
+}
+
+fn transition_schedule_report(
+    probe: &TransitionScheduleProbe,
+    start_position: f64,
+    start_at: Instant,
+) -> Option<TransitionScheduleReport> {
+    if !start_position.is_finite() {
+        return None;
+    }
+    Some(TransitionScheduleReport {
+        exit_late_ms: (probe.exit_position - probe.target_position) * 1000.0,
+        start_late_ms: (start_position - probe.target_position) * 1000.0,
+        handoff_latency_ms: start_at
+            .saturating_duration_since(probe.exit_at)
+            .as_secs_f64()
+            * 1000.0,
+    })
+}
+
+/// 拍点调度采样滚动窗口容量与汇总打印间隔（每 N 次有拍点目标的过渡打印一次 p50/p95）。
+const SCHEDULE_TIMING_SAMPLE_CAP: usize = 256;
+const SCHEDULE_TIMING_SUMMARY_EVERY: u64 = 16;
+
+#[derive(Debug, Default)]
+struct ScheduleTimingStats {
+    samples: Vec<f64>,
+    total: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ScheduleTimingSummary {
+    window_samples: usize,
+    total: u64,
+    p50_ms: f64,
+    p95_ms: f64,
+    min_ms: f64,
+    max_ms: f64,
+}
+
+impl ScheduleTimingStats {
+    fn record(&mut self, start_late_ms: f64) -> Option<ScheduleTimingSummary> {
+        if !start_late_ms.is_finite() {
+            return None;
+        }
+        self.total += 1;
+        self.samples.push(start_late_ms);
+        if self.samples.len() > SCHEDULE_TIMING_SAMPLE_CAP {
+            let excess = self.samples.len() - SCHEDULE_TIMING_SAMPLE_CAP;
+            self.samples.drain(0..excess);
+        }
+        if !self.total.is_multiple_of(SCHEDULE_TIMING_SUMMARY_EVERY) {
+            return None;
+        }
+        self.summary()
+    }
+
+    fn summary(&self) -> Option<ScheduleTimingSummary> {
+        if self.samples.is_empty() {
+            return None;
+        }
+        let mut sorted = self.samples.clone();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        let len = sorted.len();
+        let p50 = schedule_percentile(&sorted, 0.50)?;
+        let p95 = schedule_percentile(&sorted, 0.95)?;
+        Some(ScheduleTimingSummary {
+            window_samples: len,
+            total: self.total,
+            p50_ms: p50,
+            p95_ms: p95,
+            min_ms: sorted[0],
+            max_ms: sorted[len - 1],
+        })
+    }
+}
+
+fn schedule_percentile(sorted: &[f64], p: f64) -> Option<f64> {
+    if sorted.is_empty() || !p.is_finite() || !(0.0..=1.0).contains(&p) {
+        return None;
+    }
+    let rank = (p * (sorted.len() - 1) as f64).round() as usize;
+    sorted.get(rank).copied()
+}
+
 /// 过渡的实际重叠时长：目标时长与当前剩余时长取较小值，并至少保留 `min_secs`。
 pub(crate) fn effective_overlap_secs_min(
     remaining_secs: f64,
@@ -1237,6 +1350,8 @@ pub struct AutoMixShared {
     limiter: StdMutex<Option<AutoMixLimiterHandle>>,
     /// Pro 版两条 Deck 的旧曲人声频段均衡句柄；仅对旧曲所在 Deck 自动化。
     deck_vocals: StdMutex<Option<[DeckVocalHandle; 2]>>,
+    /// 拍点调度实际起播偏差的滚动采样（毫秒）；用于每 N 次过渡输出 p50/p95 诊断。
+    schedule_timing: StdMutex<ScheduleTimingStats>,
 }
 
 /// 启动控制器所需的外部句柄（由进度循环提供，全部为 Arc 克隆）。
@@ -1288,7 +1403,30 @@ impl AutoMixShared {
             filter: StdMutex::new(None),
             limiter: StdMutex::new(None),
             deck_vocals: StdMutex::new(None),
+            schedule_timing: StdMutex::new(ScheduleTimingStats::default()),
         })
+    }
+
+    /// 记录一次拍点调度的实际起播偏差；每到汇总间隔输出滚动窗口的 p50/p95。
+    fn record_schedule_timing(&self, report: TransitionScheduleReport) {
+        let summary = {
+            let mut stats = self
+                .schedule_timing
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            stats.record(report.start_late_ms)
+        };
+        if let Some(summary) = summary {
+            info!(
+                "AutoMix schedule timing summary: total {} (window {}), p50 {:+.1}ms, p95 {:+.1}ms, min {:+.1}ms, max {:+.1}ms",
+                summary.total,
+                summary.window_samples,
+                summary.p50_ms,
+                summary.p95_ms,
+                summary.min_ms,
+                summary.max_ms
+            );
+        }
     }
 
     /// 安装/替换主轨滤波、过渡期峰值限幅句柄与两条 Deck 的人声均衡句柄
@@ -3182,6 +3320,27 @@ async fn finish_controller_wait(
         tokio::time::sleep(sleep_for).await;
     }
 
+    // 只在本次确实等待某个拍点目标时采样，供 P0-3 调度精度日志量化拍点偏差。
+    let schedule_probe = if let Some(target) = beat_target {
+        let exit_position = {
+            let handle = ctx.handle.lock().await;
+            handle.as_ref().map(|h| h.position()).unwrap_or(0.0)
+        };
+        let probe = transition_schedule_probe(target, exit_position, Instant::now());
+        if let Some(probe) = probe {
+            info!(
+                "AutoMix {} beat wait exit timing: target {:.3}s, exit {:.3}s, exit_late {:+.1}ms",
+                plan.mode.as_str(),
+                probe.target_position,
+                probe.exit_position,
+                (probe.exit_position - probe.target_position) * 1000.0
+            );
+        }
+        probe
+    } else {
+        None
+    };
+
     if plan.shape == TransitionShape::FilterHandoff {
         let Some(tuning) = filter_tuning else {
             warn!("AutoMix filter plan missing tuning; skip transition");
@@ -3217,7 +3376,9 @@ async fn finish_controller_wait(
         return;
     }
 
-    if let Err(err) = start_transition(&ctx, generation, &source_path, plan, false).await {
+    if let Err(err) =
+        start_transition(&ctx, generation, &source_path, plan, false, schedule_probe).await
+    {
         warn!("AutoMix 启动失败（{err}）；交回普通播放兜底");
         if ctx.automix.generation() == generation {
             ctx.automix.reset_filter();
@@ -3389,7 +3550,7 @@ async fn run_filter_transition(
         mode.as_str(),
         entry_offset
     );
-    start_transition(ctx, generation, source_path, plan, true).await
+    start_transition(ctx, generation, source_path, plan, true, None).await
 }
 
 /// 1-1/1-2/1-3 平滑顺序交接：先让当前曲在全频下平滑收束到静音，再让下一首
@@ -3499,7 +3660,7 @@ async fn run_smooth_handoff_transition(
         mode.as_str(),
         plan.start_offset_b
     );
-    start_transition(ctx, generation, source_path, entry_plan, true).await
+    start_transition(ctx, generation, source_path, entry_plan, true, None).await
 }
 
 /// 下一首预解码已被 AutoMix 消费但无法起播时，通知前端重置 gapless 准备 key，
@@ -3518,6 +3679,7 @@ async fn start_transition(
     source_path: &str,
     plan: TransitionPlan,
     old_already_silent: bool,
+    schedule_probe: Option<TransitionScheduleProbe>,
 ) -> Result<(), String> {
     let _play_guard = ctx.play_lock.lock().await;
     if ctx.automix.generation() != generation {
@@ -3596,12 +3758,36 @@ async fn start_transition(
     // 起播参数随 StreamingSoundData 一次性下发：从静音与目标位置/倍率开始，
     // 避免先以默认音量起播再补 set_volume/seek 造成的首帧漏音或时序抖动。
     // 下一首放到另一条空闲 Deck，旧曲留在原 Deck，便于独立处理旧曲人声频段。
-    let mut next_handle = match manager.play_on_other_deck(
+    let schedule_capture = schedule_probe.map(|probe| {
+        let start_at = Instant::now();
+        let start_position = handle_guard
+            .as_ref()
+            .map(|h| h.position())
+            .unwrap_or(position);
+        (probe, start_position, start_at)
+    });
+    let play_result = manager.play_on_other_deck(
         next_sound
             .volume(Decibels::SILENCE)
             .start_position(PlaybackPosition::Seconds(start_offset))
             .playback_rate(PlaybackRate(plan.rate_b)),
-    ) {
+    );
+    if let Some((probe, start_position, start_at)) = schedule_capture {
+        let play_call_ms = start_at.elapsed().as_secs_f64() * 1000.0;
+        if let Some(report) = transition_schedule_report(&probe, start_position, start_at) {
+            info!(
+                "AutoMix {} schedule timing: target {:.3}s, exit_late {:+.1}ms, start_late {:+.1}ms, handoff {:.1}ms, play_call {:.2}ms",
+                plan.mode.as_str(),
+                probe.target_position,
+                report.exit_late_ms,
+                report.start_late_ms,
+                report.handoff_latency_ms,
+                play_call_ms
+            );
+            ctx.automix.record_schedule_timing(report);
+        }
+    }
+    let mut next_handle = match play_result {
         Ok((handle, _new_deck, old_deck)) => {
             previous_deck = old_deck;
             handle
@@ -4452,6 +4638,50 @@ mod tests {
         note_prepared(&automix, "/music/other.mp3").await;
         assert!(owns_transition(&automix, Some("/music/next.mp3")));
         assert!(automix.try_arm("/music/next.mp3").await.is_some());
+    }
+
+    #[test]
+    fn schedule_report_quantifies_early_wait_and_handoff_latency() {
+        let base = Instant::now();
+        let probe = transition_schedule_probe(10.0, 9.994, base).expect("probe");
+        let report = transition_schedule_report(&probe, 10.001, base + Duration::from_millis(4))
+            .expect("report");
+        assert!((report.exit_late_ms - (-6.0)).abs() < 1e-6, "{report:?}");
+        assert!((report.start_late_ms - 1.0).abs() < 1e-6, "{report:?}");
+        assert!((report.handoff_latency_ms - 4.0).abs() < 1e-6, "{report:?}");
+        let earlier = base.checked_sub(Duration::from_millis(2)).unwrap_or(base);
+        let saturated = transition_schedule_report(&probe, 10.0, earlier).expect("report");
+        assert_eq!(saturated.handoff_latency_ms, 0.0);
+        assert!(transition_schedule_probe(f64::NAN, 0.0, base).is_none());
+        assert!(transition_schedule_probe(1.0, f64::INFINITY, base).is_none());
+        assert!(transition_schedule_report(&probe, f64::NAN, base).is_none());
+    }
+
+    #[test]
+    fn schedule_timing_stats_rolls_percentiles_and_summarizes_every_batch() {
+        let mut stats = ScheduleTimingStats::default();
+        assert!(stats.record(f64::NAN).is_none());
+        for index in 0..15 {
+            assert!(stats.record(index as f64 * 0.1).is_none());
+        }
+        let summary = stats.record(2.0).expect("第 16 次采样应产出汇总");
+        assert_eq!(summary.total, 16);
+        assert_eq!(summary.window_samples, 16);
+        assert!((summary.min_ms - 0.0).abs() < 1e-9, "{summary:?}");
+        assert!((summary.p50_ms - 0.8).abs() < 1e-9, "{summary:?}");
+        assert!((summary.p95_ms - 1.4).abs() < 1e-9, "{summary:?}");
+        assert!((summary.max_ms - 2.0).abs() < 1e-9, "{summary:?}");
+
+        for index in 0..300 {
+            let _ = stats.record(index as f64);
+        }
+        let rolled = stats.summary().expect("summary");
+        assert_eq!(rolled.window_samples, SCHEDULE_TIMING_SAMPLE_CAP);
+        assert_eq!(rolled.total, 316);
+        assert!((rolled.max_ms - 299.0).abs() < 1e-9, "{rolled:?}");
+        assert!((rolled.min_ms - 44.0).abs() < 1e-9, "{rolled:?}");
+        assert!(schedule_percentile(&[], 0.5).is_none());
+        assert!(schedule_percentile(&[1.0], f64::NAN).is_none());
     }
 
     #[test]
