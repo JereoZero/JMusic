@@ -15,20 +15,34 @@ pub const ENCRYPTED_AUDIO_EXTENSIONS: &[&str] = &[
 ///
 /// 注意：播放/曲库扫描是否支持应以 `is_library_audio_extension` 为准；
 /// Pro 构建会在运行时开关开启时把 WMA / APE / TAK / MPC / WavPack / TTA / MKA
-/// 纳入正常曲库格式，关闭开关或标准版仍按不支持格式占位处理。
-pub const UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] =
-    &["wma", "ape", "tak", "mpc", "wv", "wvc", "tta", "mka"];
+/// 与 AC-3 / E-AC-3 / DTS / DTS-HD 裸流纳入正常曲库格式，关闭开关或标准版仍按
+/// 不支持格式占位处理。
+pub const UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] = &[
+    "wma", "ape", "tak", "mpc", "wv", "wvc", "tta", "mka", "ac3", "eac3", "dts", "dtshd",
+];
 
 /// 不支持格式占位记录的固定字段值（扫描写入与升级迁移识别共用）。
 pub const UNSUPPORTED_PLACEHOLDER_ARTIST: &str = "无法播放";
 pub const UNSUPPORTED_PLACEHOLDER_ALBUM: &str = "不支持的格式";
 
+/// 受 Pro 运行时开关控制的全部扩展名（含标准版永远关闭的 Pro 专属格式）。
+///
+/// 与编译期 `pro-formats` 特性无关；用于入口校验与解码前的显式拒绝，避免
+/// Symphonia 等内建能力在开关关闭时绕过白名单。
+pub const PRO_GATED_AUDIO_EXTENSIONS: &[&str] = &[
+    "wma", "ape", "tak", "mpc", "wv", "tta", "mka", "ac3", "eac3", "dts", "dtshd",
+];
+
+pub fn is_pro_gated_audio_extension(ext: &str) -> bool {
+    PRO_GATED_AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
+}
+
 /// Pro 构建（`pro-formats`）可提供的额外曲库/播放格式全集。
 ///
-/// 实际是否启用还要经过 `format_switches` 运行时开关（旧格式默认开、MKA 默认关）。
+/// 实际是否启用还要经过 `format_switches` 运行时开关（旧格式默认开，MKA 与裸流默认关）。
 /// 标准构建不编译 FFmpeg 后端，也不能在曲库/入口接受这些文件，仍按不支持处理。
 #[cfg(feature = "pro-formats")]
-pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = &["wma", "ape", "tak", "mpc", "wv", "tta", "mka"];
+pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = PRO_GATED_AUDIO_EXTENSIONS;
 
 #[cfg(not(feature = "pro-formats"))]
 pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = &[];
@@ -192,6 +206,9 @@ mod tests {
             );
         }
         assert!(!supported.contains(&"mka"));
+        for ext in ["ac3", "eac3", "dts", "dtshd"] {
+            assert!(!supported.contains(&ext), "{ext} is gated off by default");
+        }
         assert!(!supported.contains(&"wvc"));
     }
 
@@ -212,6 +229,38 @@ mod tests {
             assert!(is_playable_extension("MKA"));
             assert!(!is_unsupported_audio_extension("mka"));
             assert!(supported_playback_extensions().contains(&"mka"));
+        }
+    }
+
+    #[test]
+    fn raw_stream_formats_default_unsupported_and_follow_runtime_switches_only_in_pro() {
+        {
+            let _guard = crate::format_switches::test_support::lock_default();
+            for ext in ["ac3", "eac3", "dts", "dtshd"] {
+                assert!(!is_library_audio_extension(ext), "{ext}");
+                assert!(!is_playable_extension(&ext.to_uppercase()), "{ext}");
+                assert!(is_unsupported_audio_extension(ext), "{ext}");
+                assert!(is_pro_gated_audio_extension(ext), "{ext}");
+            }
+            assert!(!is_pro_gated_audio_extension("thd"));
+        }
+        #[cfg(feature = "pro-formats")]
+        {
+            let _guard = crate::format_switches::test_support::lock_with(|switches| {
+                switches.ac3 = true;
+                switches.eac3 = true;
+                switches.dts = true;
+                switches.dtshd = true;
+            });
+            for ext in ["ac3", "eac3", "dts", "dtshd"] {
+                assert!(is_library_audio_extension(ext), "{ext}");
+                assert!(is_playable_extension(&ext.to_uppercase()), "{ext}");
+                assert!(!is_unsupported_audio_extension(ext), "{ext}");
+                assert!(
+                    supported_playback_extensions().contains(&ext),
+                    "{ext} capability"
+                );
+            }
         }
     }
 }

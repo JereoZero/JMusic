@@ -42,14 +42,20 @@ impl MetadataExtractor {
         let path = Path::new(path);
         // MPC 优先走 FFprobe 兜底：lofty 读到的 SV7 时长不裁剪 gapless（1.0188s 而非
         // 1.0000s），且 APEv2 图片项需要由 FFmpeg 按 attached_pic 流解码。
-        // MKA 是 Matroska 容器，lofty 不解析，同样直接走 FFprobe 读取默认音轨标签与封面。
+        // MKA 是 Matroska 容器，lofty 不解析；AC-3 / E-AC-3 / DTS / DTS-HD 裸流
+        // 同样没有 lofty 可读的标签结构，直接走 FFprobe（DTSHDHDR 头部内容时长由
+        // `probe_metadata` 按 AUPR-HDR 的原始样本数修正）。
         #[cfg(feature = "pro-formats")]
         if is_pro_format_path(path)
             && path
                 .extension()
                 .and_then(|ext| ext.to_str())
+                .map(str::to_ascii_lowercase)
                 .is_some_and(|ext| {
-                    ext.eq_ignore_ascii_case("mpc") || ext.eq_ignore_ascii_case("mka")
+                    matches!(
+                        ext.as_str(),
+                        "mpc" | "mka" | "ac3" | "eac3" | "dts" | "dtshd"
+                    )
                 })
         {
             if let Ok(metadata) = Self::extract_with_ffprobe(path) {
@@ -549,6 +555,59 @@ mod tests {
             let image = image::load_from_memory(&cover)
                 .unwrap_or_else(|error| panic!("{file} 封面解码失败: {error}"));
             assert_eq!((image.width(), image.height()), (32, 32), "{file}");
+        }
+    }
+
+    /// 裸流样本：默认开关关闭时不进入 FFprobe 路径；开启后按 FFprobe 估算时长
+    /// （DTS-HD 按 AUPR-HDR 原始样本数修正为 1.0s），无标签/封面。
+    #[cfg(feature = "pro-formats")]
+    #[test]
+    fn pro_raw_stream_fixtures_extract_durations_under_runtime_switch() {
+        if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffmpeg", "metadata raw fixtures");
+            return;
+        }
+        if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+            crate::test_support::skip_or_fail_missing_tool("ffprobe", "metadata raw fixtures");
+            return;
+        }
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        let cases = [
+            ("ac3_stereo_192k.ac3", 1.010_f64),
+            ("eac3_stereo_192k.eac3", 1.012322_f64),
+            ("dts_stereo_768k.dts", 1.011378_f64),
+            ("dtshd_wrapped_stereo.dtshd", 1.0_f64),
+        ];
+        {
+            let _guard = crate::format_switches::test_support::lock_default();
+            for (file, _) in cases {
+                let path = fixture_dir.join(file);
+                assert!(
+                    MetadataExtractor::extract_blocking(path.to_str().unwrap()).is_err(),
+                    "{file} metadata should be gated by the runtime switch"
+                );
+            }
+        }
+        let _guard = crate::format_switches::test_support::lock_with(|switches| {
+            switches.ac3 = true;
+            switches.eac3 = true;
+            switches.dts = true;
+            switches.dtshd = true;
+        });
+        for (file, expected_duration) in cases {
+            let path = fixture_dir.join(file);
+            let metadata = MetadataExtractor::extract_blocking(path.to_str().unwrap())
+                .unwrap_or_else(|error| panic!("extract {file}: {error}"));
+            assert!(
+                (metadata.duration - expected_duration).abs() < 0.001,
+                "{file} duration {} vs {expected_duration}",
+                metadata.duration
+            );
+            assert!(metadata.title.is_none(), "{file} has no title tag");
+            assert!(metadata.artist.is_none(), "{file} has no artist tag");
+            assert!(metadata.album.is_none(), "{file} has no album tag");
+            assert!(metadata.track_number.is_none(), "{file} has no track tag");
+            assert!(metadata.cover.is_none(), "{file} has no cover");
         }
     }
 

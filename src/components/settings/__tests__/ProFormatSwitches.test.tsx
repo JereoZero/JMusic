@@ -48,9 +48,10 @@ import ProFormatSwitches from '../ProFormatSwitches'
 import { PRO_FORMAT_SWITCH_OPTIONS } from '../proFormatSwitchOptions'
 
 function makeSwitches(overrides: Record<string, boolean> = {}) {
+  const defaultOff = new Set(['mka', 'ac3', 'eac3', 'dts', 'dtshd'])
   return PRO_FORMAT_SWITCH_OPTIONS.map((option) => ({
     format: option.id,
-    enabled: option.id === 'mka' ? false : true,
+    enabled: !defaultOff.has(option.id),
     ...(option.id in overrides ? { enabled: overrides[option.id] } : {}),
   }))
 }
@@ -80,7 +81,7 @@ describe('ProFormatSwitches', () => {
     mockLoadedSwitches()
   })
 
-  it('渲染 7 个固定顺序的开关，高级开关锁定且 MKA 默认关闭并标注实验性', async () => {
+  it('渲染 11 个固定顺序的开关，高级开关锁定且新增格式默认关闭并标注实验性', async () => {
     const { container } = render(
       <ProFormatSwitches advancedSwitch={false} primaryColor="#ff8800" />
     )
@@ -97,15 +98,23 @@ describe('ProFormatSwitches', () => {
       'pro-format-wv',
       'pro-format-tta',
       'pro-format-mka',
+      'pro-format-ac3',
+      'pro-format-eac3',
+      'pro-format-dts',
+      'pro-format-dtshd',
     ])
     const switches = within(group).getAllByRole('switch')
-    expect(switches).toHaveLength(7)
+    expect(switches).toHaveLength(11)
     switches.forEach((button) => expect(button).toBeDisabled())
+    for (const id of ['mka', 'ac3', 'eac3', 'dts', 'dtshd']) {
+      const row = group.querySelector(`[data-hidden-feature="pro-format-${id}"]`) as HTMLElement
+      expect(within(row).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+      expect(within(row).getByText('实验性')).toBeInTheDocument()
+    }
     const mkaRow = group.querySelector('[data-hidden-feature="pro-format-mka"]') as HTMLElement
-    expect(within(mkaRow).getByRole('switch')).toHaveAttribute('aria-checked', 'false')
-    expect(within(mkaRow).getByText('实验性')).toBeInTheDocument()
     expect(within(mkaRow).getByText(/seek 从头解码/)).toBeInTheDocument()
     expect(screen.getByText(/仅接管 \.wv 文件/)).toBeInTheDocument()
+    expect(screen.getByText(/DTSHDHDR 头部/)).toBeInTheDocument()
 
     fireEvent.click(switches[6])
     expect(mockSetProFormatSwitch).not.toHaveBeenCalled()
@@ -198,5 +207,36 @@ describe('ProFormatSwitches', () => {
     mockGetProFormatSwitches.mockResolvedValue({ pro_formats: false, switches: [] })
     const { container } = render(<ProFormatSwitches advancedSwitch={true} primaryColor="#ff8800" />)
     await waitFor(() => expect(container).toBeEmptyDOMElement())
+  })
+
+  it('开启 AC-3 裸流开关后刷新 supportedFormats 并自动重新扫描', async () => {
+    const { container } = render(<ProFormatSwitches advancedSwitch={true} primaryColor="#ff8800" />)
+    await screen.findByText('AC-3（.ac3）')
+    const ac3Row = container.querySelector('[data-hidden-feature="pro-format-ac3"]') as HTMLElement
+    const ac3Switch = within(ac3Row).getByRole('switch')
+    expect(ac3Switch).toHaveAttribute('aria-checked', 'false')
+
+    fireEvent.click(ac3Switch)
+
+    await waitFor(() => expect(mockSetProFormatSwitch).toHaveBeenCalledWith('ac3', true))
+    await waitFor(() => expect(mockFetchSupportedFormats).toHaveBeenCalled())
+    await waitFor(() => expect(mockRefreshAll).toHaveBeenCalled())
+    expect(mockStop).not.toHaveBeenCalled()
+    expect(ac3Switch).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('关闭当前播放的 .dtshd 歌曲会停止播放并重扫', async () => {
+    mockLoadedSwitches({ dtshd: true })
+    playerState.currentSong = { path: 'E:/Music/Movie Audio.DTSHD' }
+    const { container } = render(<ProFormatSwitches advancedSwitch={true} primaryColor="#ff8800" />)
+    await screen.findByText('DTS-HD（.dtshd）')
+    const dtshdRow = container.querySelector(
+      '[data-hidden-feature="pro-format-dtshd"]'
+    ) as HTMLElement
+    fireEvent.click(within(dtshdRow).getByRole('switch'))
+
+    await waitFor(() => expect(mockSetProFormatSwitch).toHaveBeenCalledWith('dtshd', false))
+    await waitFor(() => expect(mockStop).toHaveBeenCalled())
+    await waitFor(() => expect(mockRefreshAll).toHaveBeenCalled())
   })
 })

@@ -649,6 +649,10 @@ impl FolderScanner {
             "wma" => "WMA格式",
             "tta" => "TTA格式",
             "mka" => "MKA格式",
+            "ac3" => "AC3格式",
+            "eac3" => "EAC3格式",
+            "dts" => "DTS格式",
+            "dtshd" => "DTS-HD格式",
             "kgm" => "酷狗加密格式",
             "mflac" => "QQ音乐无损加密",
             "mgg" => "QQ音乐加密",
@@ -1158,6 +1162,105 @@ mod tests {
             assert_eq!(aac.track_number, Some(9));
             assert!((1.0..1.05).contains(&aac.duration));
             assert!(aac.cover.is_none());
+        }
+    }
+
+    /// 裸流夹具扫描：标准版/开关关闭时按各扩展名占位进入隐藏列表；Pro 开启对应
+    /// 开关后以文件名/Unknown 元数据正常入库并带估算/头部对齐时长。
+    #[tokio::test]
+    async fn raw_stream_fixtures_scan_as_placeholders_by_default_and_normal_when_enabled() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let fixture_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        let fixtures = [
+            ("ac3_stereo_192k.ac3", "[AC3格式]", 1.010_f64),
+            ("eac3_stereo_192k.eac3", "[EAC3格式]", 1.012322_f64),
+            ("dts_stereo_768k.dts", "[DTS格式]", 1.011378_f64),
+            ("dtshd_wrapped_stereo.dtshd", "[DTS-HD格式]", 1.0_f64),
+        ];
+        for (name, _, _) in fixtures {
+            std::fs::copy(fixture_dir.join(name), tmp.path().join(name)).unwrap();
+        }
+        std::fs::write(tmp.path().join("ignored.thd"), b"deferred raw format").unwrap();
+
+        {
+            let _guard = crate::format_switches::test_support::lock_default();
+            let result = FolderScanner::with_timeout(Duration::from_secs(30))
+                .scan(tmp.path().to_str().unwrap(), HashMap::new(), TestEmitter)
+                .await
+                .unwrap();
+            assert!(result.normal_songs.is_empty());
+            assert!(result.metadata_errors.is_empty());
+            assert_eq!(
+                result.encrypted_songs.len(),
+                4,
+                "all raw stream fixtures should be placeholders while disabled"
+            );
+            for (name, label, _) in fixtures {
+                let song = result
+                    .encrypted_songs
+                    .iter()
+                    .find(|song| song.path.ends_with(name))
+                    .unwrap_or_else(|| panic!("missing placeholder {name}"));
+                assert!(song.is_placeholder);
+                assert!(
+                    song.title.contains(label),
+                    "{name} title should contain {label}, got {}",
+                    song.title
+                );
+                assert_eq!(song.artist, UNSUPPORTED_PLACEHOLDER_ARTIST);
+                assert_eq!(song.album, UNSUPPORTED_PLACEHOLDER_ALBUM);
+                assert!(song.cover.is_none());
+            }
+            assert!(
+                result
+                    .encrypted_songs
+                    .iter()
+                    .all(|song| !song.path.ends_with("ignored.thd")),
+                ".thd stays deferred and is not scanned as placeholder"
+            );
+        }
+
+        #[cfg(feature = "pro-formats")]
+        {
+            let _guard = crate::format_switches::test_support::lock_with(|switches| {
+                switches.ac3 = true;
+                switches.eac3 = true;
+                switches.dts = true;
+                switches.dtshd = true;
+            });
+            let result = FolderScanner::with_timeout(Duration::from_secs(30))
+                .scan(tmp.path().to_str().unwrap(), HashMap::new(), TestEmitter)
+                .await
+                .unwrap();
+            assert!(result.encrypted_songs.is_empty());
+            assert!(
+                result.metadata_errors.is_empty(),
+                "unexpected metadata errors: {:?}",
+                result.metadata_errors
+            );
+            assert_eq!(result.normal_songs.len(), 4);
+            for (name, _, expected_duration) in fixtures {
+                let song = result
+                    .normal_songs
+                    .iter()
+                    .find(|song| song.path.ends_with(name))
+                    .unwrap_or_else(|| panic!("missing normal song {name}"));
+                assert!(!song.is_placeholder, "{name}");
+                let stem = std::path::Path::new(name)
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap();
+                assert_eq!(song.title, stem, "{name}");
+                assert_eq!(song.artist, "Unknown Artist", "{name}");
+                assert_eq!(song.album, "Unknown Album", "{name}");
+                assert!(song.cover.is_none(), "{name}");
+                assert!(
+                    (song.duration - expected_duration).abs() < 0.001,
+                    "{name} duration {} vs {expected_duration}",
+                    song.duration
+                );
+            }
         }
     }
 

@@ -60,6 +60,10 @@ describe('SettingsDebugTab Pro 扩展格式入口', () => {
         { format: 'wv', enabled: true },
         { format: 'tta', enabled: true },
         { format: 'mka', enabled: false },
+        { format: 'ac3', enabled: false },
+        { format: 'eac3', enabled: false },
+        { format: 'dts', enabled: false },
+        { format: 'dtshd', enabled: false },
       ],
     })
     mockGetPrimaryMusicFolder.mockResolvedValue('')

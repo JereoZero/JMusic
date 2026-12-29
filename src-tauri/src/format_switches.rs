@@ -5,13 +5,15 @@
 //! 元数据提取与转换器来源判断共同读取。
 
 use serde::{Deserialize, Serialize};
-use std::sync::{Mutex, OnceLock, RwLock};
+use std::sync::{OnceLock, RwLock};
 
 /// 数据库 settings 表键名。
 pub const PRO_FORMAT_SWITCHES_SETTING_KEY: &str = "pro_format_switches";
 
 /// 固定顺序的 Pro 扩展格式（前端设置页与命令回包共用）。
-pub const PRO_FORMAT_IDS: [&str; 7] = ["wma", "ape", "tak", "mpc", "wv", "tta", "mka"];
+pub const PRO_FORMAT_IDS: [&str; 11] = [
+    "wma", "ape", "tak", "mpc", "wv", "tta", "mka", "ac3", "eac3", "dts", "dtshd",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -23,6 +25,10 @@ pub struct ProFormatSwitches {
     pub wv: bool,
     pub tta: bool,
     pub mka: bool,
+    pub ac3: bool,
+    pub eac3: bool,
+    pub dts: bool,
+    pub dtshd: bool,
 }
 
 impl Default for ProFormatSwitches {
@@ -36,12 +42,16 @@ impl Default for ProFormatSwitches {
             tta: true,
             // 新增格式默认关闭，需要用户在开发者选项里显式开启。
             mka: false,
+            ac3: false,
+            eac3: false,
+            dts: false,
+            dtshd: false,
         }
     }
 }
 
 impl ProFormatSwitches {
-    /// 从未知/缺失/损坏的设置值解析；缺省字段回到默认值（旧格式开、MKA 关）。
+    /// 从未知/缺失/损坏的设置值解析；缺省字段回到默认值（旧格式开，MKA 与裸流关）。
     pub fn from_setting(raw: Option<&str>) -> Self {
         raw.and_then(|value| serde_json::from_str::<Self>(value).ok())
             .unwrap_or_default()
@@ -60,6 +70,10 @@ impl ProFormatSwitches {
             "wv" => self.wv,
             "tta" => self.tta,
             "mka" => self.mka,
+            "ac3" => self.ac3,
+            "eac3" => self.eac3,
+            "dts" => self.dts,
+            "dtshd" => self.dtshd,
             _ => false,
         }
     }
@@ -74,6 +88,10 @@ impl ProFormatSwitches {
             "wv" => self.wv = enabled,
             "tta" => self.tta = enabled,
             "mka" => self.mka = enabled,
+            "ac3" => self.ac3 = enabled,
+            "eac3" => self.eac3 = enabled,
+            "dts" => self.dts = enabled,
+            "dtshd" => self.dtshd = enabled,
             _ => return false,
         }
         true
@@ -170,6 +188,7 @@ pub fn apply(next: ProFormatSwitches) {
 #[cfg(test)]
 pub mod test_support {
     use super::*;
+    use std::sync::Mutex;
 
     static TEST_MUTEX: Mutex<()> = Mutex::new(());
 
@@ -209,14 +228,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_keep_legacy_formats_on_and_new_mka_off() {
+    fn defaults_keep_legacy_formats_on_and_new_gated_formats_off() {
         let switches = ProFormatSwitches::default();
         for format in ["wma", "ape", "tak", "mpc", "wv", "tta"] {
             assert!(switches.is_enabled(format), "{format} should default on");
             assert!(switches.is_enabled(&format.to_uppercase()));
         }
-        assert!(!switches.is_enabled("mka"));
+        for format in ["mka", "ac3", "eac3", "dts", "dtshd"] {
+            assert!(!switches.is_enabled(format), "{format} should default off");
+        }
         assert!(!switches.is_enabled("wvc"));
+        assert!(!switches.is_enabled("thd"));
         assert!(!switches.is_enabled("unknown"));
     }
 
@@ -226,14 +248,21 @@ mod tests {
             ProFormatSwitches::from_setting(None),
             ProFormatSwitches::default()
         );
-        let partial = ProFormatSwitches::from_setting(Some(r#"{"mka":true}"#));
+        let partial = ProFormatSwitches::from_setting(Some(
+            r#"{"mka":true,"ac3":true,"eac3":true,"dts":true,"dtshd":true}"#,
+        ));
         assert!(partial.mka);
+        assert!(partial.ac3);
+        assert!(partial.eac3);
+        assert!(partial.dts);
+        assert!(partial.dtshd);
         assert!(partial.wma);
         assert!(partial.mpc);
         let legacy = ProFormatSwitches::from_setting(Some(r#"{"wma":false,"unknown":true}"#));
         assert!(!legacy.wma);
         assert!(legacy.ape);
         assert!(!legacy.mka);
+        assert!(!legacy.ac3);
         assert_eq!(
             ProFormatSwitches::from_setting(Some("not-json")),
             ProFormatSwitches::default()
@@ -243,13 +272,24 @@ mod tests {
     #[test]
     fn set_enabled_and_entries_keep_fixed_order() {
         let mut switches = ProFormatSwitches::default();
-        assert!(switches.set_enabled("MKA", true));
+        for format in ["MKA", "AC3", "EAC3", "DTS", "DTSHD"] {
+            assert!(switches.set_enabled(format, true), "{format}");
+        }
         assert!(switches.mka);
+        assert!(switches.ac3);
+        assert!(switches.eac3);
+        assert!(switches.dts);
+        assert!(switches.dtshd);
         assert!(!switches.set_enabled("wvc", true));
+        assert!(!switches.set_enabled("thd", true));
         let entries = switches.entries();
         let ids: Vec<&str> = entries.iter().map(|entry| entry.format.as_str()).collect();
         assert_eq!(ids, PRO_FORMAT_IDS);
-        assert!(entries.last().expect("mka entry").enabled);
+        assert!(
+            entries.iter().all(|entry| entry.enabled),
+            "all gated formats should now be enabled"
+        );
+        assert_eq!(entries.len(), 11);
     }
 
     #[test]

@@ -68,13 +68,17 @@ pub fn is_end_of_stream_error(error: &AudioDecoderError) -> bool {
 
 impl AudioDecoder {
     pub fn open(path: &str) -> Result<Self, AudioDecoderError> {
-        // MKA 在标准版或开关关闭时必须拒绝：Symphonia 内置 Matroska 解复用能力，
-        // 不能让它从 FFmpeg 分支之外“偶然可播”。标准版固定返回 FormatDisabled。
-        let is_mka = std::path::Path::new(path)
+        // 所有受 Pro 运行时开关控制的格式在标准版或开关关闭时必须显式拒绝：
+        // 不能依赖“Symphonia 恰好打不开”的偶然行为绕过白名单（例如 MKA 是
+        // Matroska、AC-3/DTS 裸流也可能被其他内建能力识别）。标准版固定返回 FormatDisabled。
+        let ext = std::path::Path::new(path)
             .extension()
             .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("mka"));
-        if is_mka && !crate::constants::is_pro_library_extension_enabled("mka") {
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if crate::constants::is_pro_gated_audio_extension(&ext)
+            && !crate::constants::is_pro_library_extension_enabled(&ext)
+        {
             return Err(AudioDecoderError::FormatDisabled);
         }
 
@@ -792,6 +796,103 @@ mod tests {
                 "truncated MKA should fail probe instead of padding, got {:?}",
                 truncated_result.as_ref().err()
             );
+        }
+    }
+
+    #[test]
+    fn raw_stream_decoder_requires_pro_runtime_switch() {
+        let fixtures = [
+            "ac3_stereo_192k.ac3",
+            "eac3_stereo_192k.eac3",
+            "dts_stereo_768k.dts",
+            "dtshd_wrapped_stereo.dtshd",
+        ];
+        {
+            let _guard = crate::format_switches::test_support::lock_default();
+            for name in fixtures {
+                let path = fixture_path(name);
+                let result = AudioDecoder::open(&path);
+                assert!(
+                    matches!(result, Err(AudioDecoderError::FormatDisabled)),
+                    "{name} must be rejected while the runtime switch is off, got {:?}",
+                    result.as_ref().err()
+                );
+            }
+        }
+
+        #[cfg(feature = "pro-formats")]
+        {
+            let _guard = crate::format_switches::test_support::lock_with(|switches| {
+                switches.ac3 = true;
+                switches.eac3 = true;
+                switches.dts = true;
+                switches.dtshd = true;
+            });
+            if crate::ffmpeg_decoder::resolve_ffmpeg().is_none() {
+                crate::test_support::skip_or_fail_missing_tool(
+                    "ffmpeg",
+                    "audio_decoder raw stream decode",
+                );
+                return;
+            }
+            if crate::ffmpeg_decoder::resolve_ffprobe_path().is_none() {
+                crate::test_support::skip_or_fail_missing_tool(
+                    "ffprobe",
+                    "audio_decoder raw stream decode",
+                );
+                return;
+            }
+            for name in fixtures {
+                let path = fixture_path(name);
+                let mut decoder = AudioDecoder::open(&path)
+                    .unwrap_or_else(|error| panic!("open {name}: {error}"));
+                assert!(
+                    matches!(decoder.backend, AudioDecoderBackend::Ffmpeg(_)),
+                    "{name} should use FFmpeg backend"
+                );
+                assert_eq!(decoder.sample_rate(), 44_100, "{name}");
+                let declared_frames = decoder.num_frames();
+                let mut decoded = Vec::with_capacity(declared_frames);
+                loop {
+                    match decoder.decode() {
+                        Ok(frames) => {
+                            assert!(!frames.is_empty(), "{name} empty success chunk");
+                            decoded.extend(frames.iter().map(|frame| (frame.left, frame.right)));
+                        }
+                        Err(AudioDecoderError::Ffmpeg(
+                            crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                        )) => break,
+                        Err(error) => panic!("decode {name} at {}: {error}", decoded.len()),
+                    }
+                }
+                assert_eq!(decoded.len(), declared_frames, "{name}");
+                let peak = decoded
+                    .iter()
+                    .map(|(left, right)| left.abs().max(right.abs()))
+                    .fold(0.0f32, f32::max);
+                assert!(peak > 0.05, "{name} decoded silent PCM: peak={peak}");
+
+                assert_eq!(
+                    decoder.seek(22_050).expect("seek midpoint"),
+                    22_050,
+                    "{name}"
+                );
+                let mut tail = Vec::with_capacity(declared_frames - 22_050);
+                loop {
+                    match decoder.decode() {
+                        Ok(frames) => {
+                            assert!(!frames.is_empty(), "{name} empty success after seek");
+                            tail.extend(frames.iter().map(|frame| (frame.left, frame.right)));
+                        }
+                        Err(AudioDecoderError::Ffmpeg(
+                            crate::ffmpeg_decoder::FfmpegDecoderError::EndOfStream,
+                        )) => break,
+                        Err(error) => panic!("decode {name} after seek: {error}"),
+                    }
+                }
+                assert_eq!(tail.len(), declared_frames - 22_050, "{name}");
+                assert_eq!(tail, decoded[22_050..], "{name} exact seek tail");
+            }
         }
     }
 }

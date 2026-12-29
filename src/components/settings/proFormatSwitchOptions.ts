@@ -44,4 +44,32 @@ export const PRO_FORMAT_SWITCH_OPTIONS: readonly ProFormatSwitchOption[] = [
     description:
       'Matroska 音频容器，多音轨取默认轨；seek 从头解码（长文件较慢），有损编码尾部可能补齐少量静音',
   },
+  {
+    id: 'ac3',
+    label: 'AC-3（.ac3）',
+    badge: '实验性',
+    description:
+      'Dolby Digital 裸流，由 FFprobe / FFmpeg 读取估算时长并解码；seek 从头解码（长文件较慢），尾部可能补齐少量静音',
+  },
+  {
+    id: 'eac3',
+    label: 'E-AC-3（.eac3）',
+    badge: '实验性',
+    description:
+      'Dolby Digital Plus 裸流，由 FFprobe / FFmpeg 读取估算时长并解码；seek 从头解码（长文件较慢），尾部可能补齐少量静音',
+  },
+  {
+    id: 'dts',
+    label: 'DTS（.dts）',
+    badge: '实验性',
+    description:
+      'DTS Core 裸流，由 FFprobe / FFmpeg 读取估算时长并解码；seek 从头解码（长文件较慢），尾部可能补齐少量静音',
+  },
+  {
+    id: 'dtshd',
+    label: 'DTS-HD（.dtshd）',
+    badge: '实验性',
+    description:
+      'DTS-HD 裸流（DTSHDHDR 头部），按头部原始样本数对齐时长；seek 从头解码（长文件较慢）',
+  },
 ]

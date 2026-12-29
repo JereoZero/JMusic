@@ -82,8 +82,8 @@ export const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       {
         title: '常见格式直接播放',
         desc: IS_PRO_EDITION
-          ? '常见本地音频格式无需转换即可直接播放，并正常读取封面与标签；Pro 版额外支持 WMA / APE / TAK / MPC / WV / TTA 扩展格式回退，并可在「设置 → 调试 → 开发者模式 → Pro 扩展格式」中按需启停上述格式与 MKA（实验性，默认关闭）；支持内置解密的 NCM 首次导入后直接显示在曲库中。'
-          : '常见本地音频格式无需转换即可直接播放，并正常读取封面与标签；支持内置解密的 NCM 首次导入后直接显示在曲库中；WMA / APE / TAK / MPC / WV / TTA / MKA 等扩展格式需 Pro 版或外部工具处理。',
+          ? '常见本地音频格式无需转换即可直接播放，并正常读取封面与标签；Pro 版额外支持 WMA / APE / TAK / MPC / WV / TTA 扩展格式回退，并可在「设置 → 调试 → 开发者模式 → Pro 扩展格式」中按需启停上述格式与 MKA、AC-3 / E-AC-3 / DTS / DTS-HD 裸流（实验性，默认关闭）；支持内置解密的 NCM 首次导入后直接显示在曲库中。'
+          : '常见本地音频格式无需转换即可直接播放，并正常读取封面与标签；支持内置解密的 NCM 首次导入后直接显示在曲库中；WMA / APE / TAK / MPC / WV / TTA / MKA / AC-3 / E-AC-3 / DTS / DTS-HD 等扩展格式需 Pro 版或外部工具处理。',
       },
     ],
   },

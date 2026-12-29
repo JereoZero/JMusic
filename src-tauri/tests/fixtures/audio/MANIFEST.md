@@ -1,7 +1,7 @@
-# 音频测试夹具清单（Pro 新格式支持 · 第 1 步 1D；含第 4 步 4A MKA 有损补充）
+# 音频测试夹具清单（Pro 新格式支持 · 第 1 步 1D；含第 4 步 4A MKA 与第 5 步裸流补充）
 
-- 生成/校验时间：2026-12-28T13:44:56+08:00（UTC+8）；4A 补充：2026-12-28（见第 8 节）
-- 环境：Windows / JERRYZERO-TS（PowerShell 7.6.4）；1D 原始记录仓库路径为 `E:\AI-dev-app\JLocal\jlocal-build\7-format-base`（`feat/format-base`，基于 `main@ea11e6b` / v1.13.2），现开发树为 `E:\AI-dev-app\JLocal\jlocal-build\7-format-mka`（基于 `main@8ed949e` / v1.14.0）。
+- 生成/校验时间：2026-12-28T13:44:56+08:00（UTC+8）；4A 补充：2026-12-28；第 5 步裸流补充：2026-12-29（见第 9 节）
+- 环境：Windows / JERRYZERO-TS（PowerShell 7.6.4）；1D 原始记录仓库路径为 `E:\AI-dev-app\JLocal\jlocal-build\7-format-base`（`feat/format-base`，基于 `main@ea11e6b` / v1.13.2），第 4 步开发树为 `7-format-mka`，第 5 步开发树为 `E:\AI-dev-app\JLocal\jlocal-build\7-format-raw`（合并 `main@4ccd00e` / v1.14.3 后继续）。
 - 范围：夹具与本清单；标准版行为不变。全部夹具为自行合成的 1 秒正弦波/确定性 PNG，无第三方版权素材。
 - 生成与校验脚本（1D 阶段 `work-1d/validate_fixtures.py`、`work-1d/make_cover.py`、`work-1d/generate_tak_frida.py` 及 `work-audit/`）已在 4A 清理，历史路径不再可用；仓库外保留 `E:\AI-dev-app\JLocal\tools\audio-fixtures\` 下的 `downloads/`、工具链、`manifest.json` 与 FFmpeg 等，工具二进制不进入 Git。
 
@@ -135,7 +135,27 @@ ffmpeg -y -i ref_1s_stereo_16.wav -map 0:a:0 -c:a aac -b:a 128k -metadata title=
 | `mka_stereo_aac.mka` | 18007 | `matroska,webm`，aac 44100Hz，2ch，format duration=1.023000；音轨数=1，default=0 | FFmpeg 完整解码 44100 帧（1.000s）；容器声明约 45114 帧，产品解码器尾部静音补齐；有损样本不做逐字节对照 | `0d80836f54a1f6872b86c528b61d2ca4a75b4e7a6fcd181074816a107fc55b4d` |
 | `mka_stereo_flac.mka` | 31533 | `matroska,webm`，flac 44100Hz，16-bit，format duration=1.000000；音轨数=1 | 逐字节一致 | `b392ed591e3efa41b6a57273ec8d3ed6c7f10510003b7f76156983bd82e4a835` |
 
-### 4.5 截断负样本（4 个，非正常播放夹具）
+### 4.5 裸流（4 个，第 5 步新增）
+
+| 文件 | 字节 | FFprobe 关键结果 | 解码/对齐校验 | SHA-256 |
+|---|---:|---|---|---|
+| `ac3_stereo_192k.ac3` | 24240 | `ac3`，codec=ac3 44100Hz/2ch，stream/format duration=1.010000 | FFmpeg 完整解码 44544 帧（29×1536 样点）；产品按估算时长对齐 44541 帧 | `6a8192ebc03b1ef132a0373a76c07534c28aa1857db6fe2eaf4c0325a12cb185` |
+| `eac3_stereo_192k.eac3` | 24240 | `eac3`，codec=eac3 44100Hz/2ch，duration=1.012322（191559 bps） | FFmpeg 完整解码 44544 帧；产品对齐 44643 帧，声明尾部 99 帧静音补齐 | `24536b994c909892188d24652bb491f7107986c4f2961c28c244fd9c725ddd3b` |
+| `dts_stereo_768k.dts` | 97092 | `dts`，codec=dts 44100Hz/2ch，duration=1.011378（768 kbps） | FFmpeg 完整解码 44544 帧；产品对齐 44602 帧，声明尾部 58 帧静音补齐 | `9d0fbb6c9cc624c61e86a8d85a01e4ff451b1254d13309bd700d86e63aac5d4b` |
+| `dtshd_wrapped_stereo.dtshd` | 97169 | `dtshd`，codec=dts 44100Hz/2ch，format/stream duration=1.021678（AUPR-HDR 声明 44×1024=45056 帧） | DTSHDHDR 封装（AUPR-HDR `orig_nb_samples=44100` + STRMDATA 装载 `dts_stereo_768k.dts` 原始字节）；FFmpeg 解码按 orig_nb_samples 裁到 44100 帧；产品按头部原始样本数对齐 44100 帧 | `1432077072b885e30fe9b9588abaeba906073f9e1c47af58f5540edc78d813fe` |
+
+生成命令（FFmpeg 9.1，输入统一为 `ref_1s_stereo_16.wav`）：
+
+```powershell
+ffmpeg -y -i ref_1s_stereo_16.wav -map 0:a:0 -c:a ac3 -b:a 192k ac3_stereo_192k.ac3
+ffmpeg -y -i ref_1s_stereo_16.wav -map 0:a:0 -c:a eac3 -b:a 192k eac3_stereo_192k.eac3
+ffmpeg -y -i ref_1s_stereo_16.wav -map 0:a:0 -c:a dca -strict -2 -b:a 768k dts_stereo_768k.dts
+# dtshd_wrapped_stereo.dtshd：Python 按 libavformat/dtshddec.c 的 chunk 布局拼装
+# DTSHDHDR(dummy 8B) + AUPR-HDR(21B: sr=44100, num_frames=44, spf=1024, orig=44100, mask=0x0003, padding=0)
+# + STRMDATA(dts_stereo_768k.dts 原始字节)；非真实多声道 DTS-HD 扩展流，仅用于验证 DTSHDHDR 头部解析与解码管道。
+```
+
+### 4.6 截断负样本（4 个，非正常播放夹具）
 
 | 文件 | 字节 | 来源/截断至 | FFprobe 行为 | FFmpeg `-map 0:a:0` 解码行为 | SHA-256 |
 |---|---:|---|---|---|---|
@@ -195,4 +215,15 @@ python validate_fixtures.py --final "E:\AI-dev-app\JLocal\jlocal-build\7-format-
 - 实测（FFprobe/FFmpeg 9.1）：`format=matroska,webm`，`codec_name=aac`，44100Hz/2ch，`format.duration=1.023000`，`disposition.default=0`；FFmpeg 完整解码输出 44100 帧（1.000s），容器声明约 45114 帧（差值约 1014 帧）。
 - 已同步 `ffmpeg_decoder.rs` 夹具存在性/大小断言、产品解码器测试（全量+seek 像素对齐、尾部静音、多轨默认轨解码对照、截断失败）与 `metadata.rs`/`scanner::folder.rs`/`audio_decoder.rs` 的运行时开关门控测试。
 - 本文件第 2、3、4 节保留 1D 原始记录，仅补充新夹具与失效脚本路径说明；`work-1d`、`work-audit` 已清理，不再可访问。夹具总数由 31 增至 32（正样本 21→22，负样本 4）。
+
+## 9. 第 5 步裸流实测与补充（2026-12-29）
+
+- 新增 `ac3_stereo_192k.ac3`、`eac3_stereo_192k.eac3`、`dts_stereo_768k.dts`、`dtshd_wrapped_stereo.dtshd` 共 4 个正样本（命令、大小与 SHA-256 见 4.5）；夹具总数由 32 增至 36（正样本 22→26，负样本 4 不变）。
+- **FFprobe 时长与静态字段（高置信度，FFprobe 9.1 实测）**：AC-3 1.010000s（stream/format 一致，duration_ts=90900/90000）；E-AC-3 1.012322s（≈191559 bps）；DTS 1.011378s（duration_ts=91024/90000）；DTSHDHDR 封装 1.021678s（45056/44100，来自 AUPR-HDR `num_frames*samples_per_frame`，大于 `orig_nb_samples=44100` 的实际输出）。
+- **输入 `-ss` 在裸流上不可靠（高置信度，FFmpeg 9.1 实测）**：用 10 秒 44.1kHz/2ch 样本比较 `-ss` 后输出帧数与期望 `full_frames - round(ss*44100)`，AC-3/E-AC-3 在 0.5s 偏差 -5 帧、2.345s -22 帧、5.0s -49 帧、9.9s -97 帧；DTS 对应 -19/-88/-190/-375 帧。根因是裸流解复用器以 1/90000 时间戳逐帧取整、误差随目标位置累积；输入侧与输出侧 `-ss` 均复现。因此裸流与 MKA 一样使用 `seek_from_start` 从头解码并丢弃目标帧，保证样本级对齐（长文件 seek 较慢，已在开关描述标注）。
+- **实际解码帧数（高置信度，FFmpeg 9.1 实测）**：AC-3/E-AC-3/DTS 完整解码均为 44544 帧（1.010068s，输入 1s 经编码 padding 后）；DTSHDHDR 封装解码 44100 帧（解复用器按 `orig_nb_samples` 裁剪）。产品对齐策略：AC-3 44541 帧（估算时长略小于解码帧，截断到声明）；E-AC-3 44643 帧、DTS 44602 帧（声明尾部补静音）；DTS-HD 按 `orig_nb_samples` 44100 帧（不补 FFmpeg 声明的 956 帧编码 padding 静音）。
+- **有损对齐与编码器延迟（高置信度，FFmpeg 9.1 + 参考波形互相关实测）**：裸流没有容器 gapless 元数据，FFmpeg 解码输出保留编码器前导延迟：AC-3/E-AC-3 为 256 帧（5.8ms），DTS（含 DTSHDHDR 封装）为 512 帧（11.6ms）；按各自延迟对齐后 4 个夹具与 `ref_1s_stereo_16.wav` 的 SNR 约 79–81 dB、correlation=1.0（测试阈值 SNR ≥ 20 dB、correlation ≥ 0.98）。产品不裁剪该裸流前导延迟（与容器无此信息、仅毫秒级偏移一致的既有有损格式策略），`seek(22050)` 后输出与完整解码从同一位置起的后半段逐样本一致（容差 1e-5），且 E-AC-3/DTS 在声明尾部内 seek 返回全零静音。
+- **DTS-HD 样本说明**：`dtshd_wrapped_stereo.dtshd` 是按 FFmpeg `libavformat/dtshddec.c`（master 分支源码核对）构造的 `DTSHDHDR + AUPR-HDR + STRMDATA` 封装，载荷为上述 DTS Core 裸流；用于验证 DTSHDHDR 头部识别、AUPR-HDR 原始样本数解析与解码，不是真实多声道 DTS-HD 扩展流。纯 DTS Core 文件改 `.dtshd` 扩展名时 FFProbe 仍识别为 `dts` 格式，走通用时长估算路径。
+- **`.thd` 暂缓（高置信度，FFmpeg 9.1 实测）**：`-c:a truehd` 生成的样本 `ffprobe` 为 `format_name=truehd`、codec=truehd，但 stream/format 均无 duration/duration_ts，当前 `probe_file` 会返回 `InvalidMediaInfo`，按原规划不加入白名单与开关，也不纳入扫描占位（`.thd` 文件静默忽略）。
+- **截断裸流限制（实测推断，中置信度）**：裸流没有权威总长度字段，截断文件会被 FFprobe 按现有字节估算更短时长并正常播放剩余部分（不会报错）；DTSHDHDR 封装若截断 STRMDATA，头部仍声明原始样本数，剩余尾部由产品静音补齐。因此本步不新增截断负样本断言。
 

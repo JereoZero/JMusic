@@ -34,6 +34,7 @@ describe('buildAgentSkillText', () => {
       expect(skill).toContain('WMA / APE / TAK / MPC / WV / TTA 扩展格式回退')
       expect(skill).toContain('Pro 扩展格式运行时开关')
       expect(skill).toContain('MKA 实验性容器')
+      expect(skill).toContain('AC-3 / E-AC-3 / DTS / DTS-HD 裸流')
       expect(skill).toContain('Pro 扩展格式')
       expect(skill).toContain('Mac 液态玻璃整屏主题')
     } else {

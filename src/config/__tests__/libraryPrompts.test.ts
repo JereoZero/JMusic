@@ -81,13 +81,17 @@ describe('libraryPrompts', () => {
     if (IS_PRO_EDITION) {
       expect(features).toContain('支持 WMA / APE / TAK / MPC / WV / TTA 等扩展格式回退')
       expect(features).toContain('「设置 → 调试 → 开发者模式 → Pro 扩展格式」')
-      expect(features).toContain('MKA（实验性，默认关闭）')
-      expect(features).toContain('Pro 版的 WMA / APE / TAK / MPC / WV / TTA 默认开启、MKA 默认关闭')
+      expect(features).toContain('MKA、AC-3 / E-AC-3 / DTS / DTS-HD 裸流（实验性，默认关闭）')
+      expect(features).toContain(
+        'Pro 版的 WMA / APE / TAK / MPC / WV / TTA 默认开启、MKA 与 AC-3 / E-AC-3 / DTS / DTS-HD 裸流默认关闭'
+      )
       expect(features).toContain('当前构建是Pro 版')
       expect(features).toContain('WVC 仍不支持')
     } else {
       expect(features).toContain('当前构建是普通版')
-      expect(features).toContain('普通版的 WMA / APE / TAK / MPC / WV / TTA / MKA、两版的 WVC 等')
+      expect(features).toContain(
+        '普通版的 WMA / APE / TAK / MPC / WV / TTA / MKA / AC-3 / E-AC-3 / DTS / DTS-HD、两版的 WVC 与 TrueHD .thd 等'
+      )
     }
     expect(features).not.toContain('1.8（当前版本 1.8.0.8）')
     expect(features).not.toContain('当前 1.8 的功能')

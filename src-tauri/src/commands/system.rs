@@ -617,6 +617,12 @@ mod tests {
             );
         }
         assert!(!data.supported_extensions.iter().any(|ext| ext == "mka"));
+        for ext in ["ac3", "eac3", "dts", "dtshd"] {
+            assert!(
+                !data.supported_extensions.iter().any(|item| item == ext),
+                "{ext} stays off by default"
+            );
+        }
         assert!(!data.supported_extensions.iter().any(|ext| ext == "wvc"));
     }
 
@@ -637,16 +643,19 @@ mod tests {
             assert!(data
                 .switches
                 .iter()
-                .filter(|entry| entry.format != "mka")
+                .filter(|entry| matches!(
+                    entry.format.as_str(),
+                    "wma" | "ape" | "tak" | "mpc" | "wv" | "tta"
+                ))
                 .all(|entry| entry.enabled));
-            assert!(
-                !data
-                    .switches
-                    .iter()
-                    .find(|entry| entry.format == "mka")
-                    .unwrap()
-                    .enabled
-            );
+            assert!(data
+                .switches
+                .iter()
+                .filter(|entry| matches!(
+                    entry.format.as_str(),
+                    "mka" | "ac3" | "eac3" | "dts" | "dtshd"
+                ))
+                .all(|entry| !entry.enabled));
         } else {
             assert!(data.switches.is_empty());
         }
@@ -662,7 +671,17 @@ mod tests {
         let dir = tempfile::Builder::new().tempdir_in(&test_root).unwrap();
         let mut args = Vec::new();
         for name in [
-            "song.wma", "song.APE", "song.TAK", "song.MPC", "song.wv", "song.tta", "song.mka",
+            "song.wma",
+            "song.APE",
+            "song.TAK",
+            "song.MPC",
+            "song.wv",
+            "song.tta",
+            "song.mka",
+            "song.ac3",
+            "song.eac3",
+            "song.dts",
+            "song.dtshd",
         ] {
             let path = dir.path().join(name);
             std::fs::write(&path, b"x").unwrap();
@@ -671,7 +690,7 @@ mod tests {
 
         let filtered = filter_open_paths(args, Some(dir.path()));
         if cfg!(feature = "pro-formats") {
-            assert_eq!(filtered.len(), 6, "mka stays off by default");
+            assert_eq!(filtered.len(), 6, "mka and raw streams stay off by default");
         } else {
             assert!(filtered.is_empty());
         }

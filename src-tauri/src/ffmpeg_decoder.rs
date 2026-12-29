@@ -5,7 +5,8 @@
 //! 原文件不落盘转码，也不联网。
 
 use std::collections::HashMap;
-use std::io::{ErrorKind, Read};
+use std::fs::File;
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{OnceLock, RwLock};
@@ -494,6 +495,72 @@ fn parse_ffprobe_metadata_json_with_duration_preference(
     })
 }
 
+/// 裸流音频扩展名（FFmpeg 直接解复用，无容器头/无内嵌标签）。
+fn is_raw_stream_extension(ext: &str) -> bool {
+    matches!(ext, "ac3" | "eac3" | "dts" | "dtshd")
+}
+
+/// DTSHDHDR 裸流的头部样本数。
+///
+/// FFmpeg `dtshddec.c` 会把 `st->duration` 设为 `num_frames * samples_per_frame`
+/// （含编码尾部 padding），但解码器按 AUPR-HDR 的 `orig_nb_samples` 裁剪实际输出；
+/// 播放器若沿用 FFmpeg 的声明时长，会在曲尾凭空补出编码 padding 长度的静音。
+/// 这里按同一份 chunk 结构读取 `orig_nb_samples`（缺失为 0 时退回声明帧数）。
+struct DtshdHeaderInfo {
+    sample_rate: u32,
+    num_frames: usize,
+}
+
+fn parse_dtshd_header_info(path: &Path) -> Option<DtshdHeaderInfo> {
+    let mut file = File::open(path).ok()?;
+    let mut chunk_type = [0u8; 8];
+    file.read_exact(&mut chunk_type).ok()?;
+    if &chunk_type != b"DTSHDHDR" {
+        return None;
+    }
+    for _ in 0..64 {
+        let mut size_bytes = [0u8; 8];
+        file.read_exact(&mut size_bytes).ok()?;
+        let chunk_size = u64::from_be_bytes(size_bytes);
+        if &chunk_type == b"AUPR-HDR" {
+            if chunk_size < 21 {
+                return None;
+            }
+            let mut payload = [0u8; 21];
+            file.read_exact(&mut payload).ok()?;
+            let sample_rate = u32::from_be_bytes([0, payload[3], payload[4], payload[5]]);
+            let declared_frames =
+                u32::from_be_bytes([payload[6], payload[7], payload[8], payload[9]]) as u64;
+            let samples_per_frame = u16::from_be_bytes([payload[10], payload[11]]) as u64;
+            let orig_nb_samples = (u64::from(u32::from_be_bytes([
+                payload[12],
+                payload[13],
+                payload[14],
+                payload[15],
+            ])) << 8)
+                | u64::from(payload[16]);
+            let content_frames = if orig_nb_samples > 0 {
+                orig_nb_samples
+            } else {
+                declared_frames.checked_mul(samples_per_frame)?
+            };
+            if sample_rate == 0 || content_frames == 0 {
+                return None;
+            }
+            return Some(DtshdHeaderInfo {
+                sample_rate,
+                num_frames: usize::try_from(content_frames).ok()?,
+            });
+        }
+        if chunk_size > i64::MAX as u64 {
+            return None;
+        }
+        file.seek(SeekFrom::Current(chunk_size as i64)).ok()?;
+        file.read_exact(&mut chunk_type).ok()?;
+    }
+    None
+}
+
 /// 用 FFprobe 读取音频文件的通用元数据（标题/歌手/专辑/时长）。
 pub(crate) fn probe_metadata(path: &Path) -> Result<FfprobeMetadata, FfmpegDecoderError> {
     let ffprobe = resolve_ffprobe_path().ok_or(FfmpegDecoderError::FfprobeUnavailable)?;
@@ -518,16 +585,18 @@ pub(crate) fn probe_metadata(path: &Path) -> Result<FfprobeMetadata, FfmpegDecod
         return Err(FfmpegDecoderError::ProbeFailed(message));
     }
 
-    let is_mka = path
+    let extension = path
         .extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mka"));
-    let mut metadata = parse_ffprobe_metadata_json_with_duration_preference(&output.stdout, is_mka);
-    if path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mpc"))
-    {
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let is_mka = extension == "mka";
+    let mut metadata = if is_mka {
+        parse_ffprobe_metadata_json_with_duration_preference(&output.stdout, true)
+    } else {
+        parse_ffprobe_metadata_json(&output.stdout)
+    };
+    if extension == "mpc" {
         let info = parse_mpc_stream_info(path).ok_or(FfmpegDecoderError::InvalidMediaInfo)?;
         let duration = info.num_frames as f64 / f64::from(info.sample_rate);
         match metadata.as_mut() {
@@ -542,6 +611,25 @@ pub(crate) fn probe_metadata(path: &Path) -> Result<FfprobeMetadata, FfmpegDecod
                     track_number: None,
                     cover_stream_index: None,
                 });
+            }
+        }
+    }
+    if extension == "dtshd" {
+        if let Some(info) = parse_dtshd_header_info(path) {
+            let duration = info.num_frames as f64 / f64::from(info.sample_rate);
+            match metadata.as_mut() {
+                Some(metadata) => metadata.duration = duration,
+                None => {
+                    metadata = Some(FfprobeMetadata {
+                        title: None,
+                        artist: None,
+                        album: None,
+                        album_artist: None,
+                        duration,
+                        track_number: None,
+                        cover_stream_index: None,
+                    });
+                }
             }
         }
     }
@@ -672,15 +760,12 @@ fn probe_file(ffprobe: &Path, path: &Path) -> Result<ProbeInfo, FfmpegDecoderErr
         .map_err(|error| FfmpegDecoderError::ProbeParse(error.to_string()))?;
     let (audio_ordinal, stream) = select_default_audio_probe_stream(&parsed.streams)
         .ok_or(FfmpegDecoderError::InvalidMediaInfo)?;
-    let is_mka = path
+    let extension = path
         .extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mka"));
-    if path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mpc"))
-    {
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if extension == "mpc" {
         let info = parse_mpc_stream_info(path).ok_or(FfmpegDecoderError::InvalidMediaInfo)?;
         return Ok(ProbeInfo {
             sample_rate: info.sample_rate,
@@ -689,6 +774,17 @@ fn probe_file(ffprobe: &Path, path: &Path) -> Result<ProbeInfo, FfmpegDecoderErr
             seek_from_start: false,
             audio_stream_ordinal: 0,
         });
+    }
+    if extension == "dtshd" {
+        if let Some(info) = parse_dtshd_header_info(path) {
+            return Ok(ProbeInfo {
+                sample_rate: info.sample_rate,
+                num_frames: info.num_frames,
+                mpc_leading_skip: None,
+                seek_from_start: true,
+                audio_stream_ordinal: audio_ordinal,
+            });
+        }
     }
     let sample_rate = stream
         .sample_rate
@@ -706,9 +802,11 @@ fn probe_file(ffprobe: &Path, path: &Path) -> Result<ProbeInfo, FfmpegDecoderErr
         sample_rate,
         num_frames,
         mpc_leading_skip: None,
-        // FFmpeg 9.1 的 MKA 输入 seek 在多音轨/有损编码下帧数存在漂移，统一从文件头
-        // 解码并丢弃目标帧；有损尾部按容器声明时长由通用静音补齐承担。
-        seek_from_start: is_mka,
+        // FFmpeg 9.1 的 MKA 输入 seek 在多音轨/有损编码下帧数存在漂移；
+        // AC-3 / E-AC-3 / DTS 裸流的 1/90000 时间戳逐帧取整误差会随目标位置线性累积
+        //（10s 样本实测：AC-3 在 0.5s 偏差 5 帧、9.9s 偏差 97 帧；DTS 9.9s 偏差 375 帧），
+        // 因此统一从文件头解码并丢弃目标帧，保证样本级 seek 对齐。
+        seek_from_start: extension == "mka" || is_raw_stream_extension(&extension),
         audio_stream_ordinal: audio_ordinal,
     })
 }
@@ -767,7 +865,8 @@ impl FfmpegDecoder {
         // FFmpeg 9.1 的 MPC 解复用器不支持可靠 seek（SV8 的 -ss 仍从开头输出，
         // SV7 的 -ss 落点也不等于目标样本）；MPC 统一从文件头解码，再按官方
         // gapless 规则丢弃前导与 seek 偏移，保证样本级对齐。
-        // MKA 输入 -ss 在多种编码下也有帧数漂移，同样从头解码并丢弃目标帧。
+        // MKA 与 AC-3 / E-AC-3 / DTS / DTS-HD 裸流的输入 -ss 同样存在帧数漂移，
+        // 统一从头解码并丢弃目标帧。
         if let Some(mpc_skip) = self.mpc_leading_skip {
             self.frames_to_discard = mpc_skip.saturating_add(start_frame);
         } else if self.seek_from_start {
@@ -891,6 +990,14 @@ impl FfmpegDecoder {
             if complete_frames < frames_to_read {
                 if reached_eof {
                     self.finish_stream()?;
+                }
+                // MKA/裸流声明的尾部可能比实际解码帧更长（有损编码 padding）。
+                // seek 落入声明尾部时丢弃阶段提前遇到 EOF 不应报错，交给后续
+                // `pad_silence_to_declared_end` 输出剩余静音；MPC 仍需严格报错。
+                if self.seek_from_start && self.mpc_leading_skip.is_none() {
+                    self.stop_process();
+                    self.frames_to_discard = 0;
+                    return Ok(());
                 }
                 self.stop_process();
                 return Err(FfmpegDecoderError::DecodeFailed(
@@ -1509,6 +1616,51 @@ mod tests {
     /// 1 秒 AAC-LC 有损 MKA（FFmpeg 9.1 生成）：实际解码 44100 帧，容器声明约 45114 帧。
     const MKA_LOSSY_FIXTURE: (&str, u64) = ("mka_stereo_aac.mka", 18_007);
 
+    struct RawStreamFixture {
+        name: &'static str,
+        bytes: u64,
+        /// FFmpeg 9.1 完整解码的实际帧数。
+        decoded_frames: usize,
+        /// 产品按 FFprobe 时长或 DTSHDHDR AUPR-HDR 原始样本数对齐后的声明帧数。
+        num_frames: usize,
+        /// 有损编码器前导延迟（FFmpeg 9.1 裸流解码输出未裁剪）：AC-3/E-AC-3 256 帧，DTS 512 帧。
+        codec_delay_frames: usize,
+    }
+
+    /// 第 5 步新增的裸流夹具（全部来自 ref_1s_stereo_16.wav，44100 Hz / 2ch）。
+    const RAW_STREAM_FIXTURES: &[RawStreamFixture] = &[
+        RawStreamFixture {
+            name: "ac3_stereo_192k.ac3",
+            bytes: 24_240,
+            decoded_frames: 44_544,
+            num_frames: 44_541,
+            codec_delay_frames: 256,
+        },
+        RawStreamFixture {
+            name: "eac3_stereo_192k.eac3",
+            bytes: 24_240,
+            decoded_frames: 44_544,
+            num_frames: 44_643,
+            codec_delay_frames: 256,
+        },
+        RawStreamFixture {
+            name: "dts_stereo_768k.dts",
+            bytes: 97_092,
+            decoded_frames: 44_544,
+            num_frames: 44_602,
+            codec_delay_frames: 512,
+        },
+        RawStreamFixture {
+            name: "dtshd_wrapped_stereo.dtshd",
+            bytes: 97_169,
+            decoded_frames: 44_100,
+            // DTSHDHDR AUPR-HDR 的 orig_nb_samples=44100，覆盖 FFmpeg 的
+            // num_frames * samples_per_frame = 45056 声明（含编码尾 padding）。
+            num_frames: 44_100,
+            codec_delay_frames: 512,
+        },
+    ];
+
     const NEW_FORMAT_NEGATIVE_FIXTURES: &[(&str, u64)] = &[
         ("negative_truncated.ape", 4096),
         ("negative_truncated.mka", 2048),
@@ -1551,6 +1703,16 @@ mod tests {
             lossy_len,
             "lossy MKA fixture {lossy_name} size should match MANIFEST.md"
         );
+        for fixture in RAW_STREAM_FIXTURES {
+            let metadata = std::fs::metadata(fixture_path(fixture.name))
+                .unwrap_or_else(|error| panic!("missing fixture {}: {error}", fixture.name));
+            assert_eq!(
+                metadata.len(),
+                fixture.bytes,
+                "raw fixture {} size should match MANIFEST.md",
+                fixture.name
+            );
+        }
         for (name, expected_len) in NEW_FORMAT_NEGATIVE_FIXTURES {
             let path = fixture_path(name);
             let metadata = std::fs::metadata(&path)
@@ -1679,6 +1841,21 @@ mod tests {
             assert!(
                 rms > 0.05,
                 "MPC fixture {name} decoded near-silent PCM (RMS {rms})"
+            );
+        }
+        for fixture in RAW_STREAM_FIXTURES {
+            let pcm = decode_fixture_with_ffmpeg(&ffmpeg, fixture.name);
+            assert_eq!(
+                pcm.len() / 8,
+                fixture.decoded_frames,
+                "raw fixture {} decode frames",
+                fixture.name
+            );
+            let rms = pcm_rms(&pcm);
+            assert!(
+                rms > 0.05,
+                "raw fixture {} decoded near-silent PCM (RMS {rms})",
+                fixture.name
             );
         }
     }
@@ -2198,6 +2375,131 @@ mod tests {
             matches!(metadata_error, FfmpegDecoderError::ProbeFailed(_)),
             "truncated MKA metadata should fail in FFprobe, got {metadata_error:?}"
         );
+    }
+
+    fn decode_all_stereo_frames(decoder: &mut FfmpegDecoder) -> Vec<(f32, f32)> {
+        let mut frames_out = Vec::new();
+        loop {
+            match decoder.decode() {
+                Ok(frames) => {
+                    assert!(!frames.is_empty(), "decoder returned empty success chunk");
+                    frames_out.extend(frames.iter().map(|frame| (frame.left, frame.right)));
+                }
+                Err(FfmpegDecoderError::EndOfStream) => break,
+                Err(error) => panic!("decode at frame {}: {error}", frames_out.len()),
+            }
+        }
+        frames_out
+    }
+
+    #[test]
+    fn raw_stream_fixtures_decode_and_seek_samples_exactly() {
+        let Some((ffmpeg, ffprobe)) = require_ffmpeg_tools("raw stream decode/seek") else {
+            return;
+        };
+        let reference = decode_to_raw(
+            &ffmpeg,
+            &PathBuf::from(fixture_path("ref_1s_stereo_16.wav")),
+            "0:a:0",
+            "f32le",
+            "pcm_f32le",
+            2,
+            "ref_1s_stereo_16.wav f32le",
+        );
+        assert_eq!(reference.len() / 8, 44_100);
+        for fixture in RAW_STREAM_FIXTURES {
+            let path = fixture_path(fixture.name);
+            let info = probe_file(&ffprobe, Path::new(&path))
+                .unwrap_or_else(|error| panic!("probe {}: {error}", fixture.name));
+            assert_eq!(info.sample_rate, 44_100, "{}", fixture.name);
+            assert_eq!(
+                info.num_frames, fixture.num_frames,
+                "{} declared frames",
+                fixture.name
+            );
+            assert!(
+                info.seek_from_start,
+                "{} must seek from start",
+                fixture.name
+            );
+            assert_eq!(info.audio_stream_ordinal, 0, "{}", fixture.name);
+
+            let mut decoder = FfmpegDecoder::open_with_ffmpeg(&path, &ffmpeg)
+                .unwrap_or_else(|error| panic!("open {}: {error}", fixture.name));
+            assert!(decoder.seek_from_start);
+            let full = decode_all_stereo_frames(&mut decoder);
+            assert_eq!(full.len(), fixture.num_frames, "{}", fixture.name);
+
+            let delay = fixture.codec_delay_frames;
+            let mut content = Vec::with_capacity(44_100 * 8);
+            for (left, right) in &full[..44_100] {
+                content.extend_from_slice(&left.to_le_bytes());
+                content.extend_from_slice(&right.to_le_bytes());
+            }
+            let (compared_frames, snr_db, correlation) =
+                compare_f32_pcm_aligned(&reference, &content, delay);
+            assert_eq!(compared_frames, 44_100 - delay, "{}", fixture.name);
+            assert!(
+                snr_db >= 20.0,
+                "{} aligned SNR {snr_db:.2} dB < 20 dB",
+                fixture.name
+            );
+            assert!(
+                correlation >= 0.98,
+                "{} aligned correlation {correlation:.6} < 0.98",
+                fixture.name
+            );
+
+            let target = 22_050;
+            assert_eq!(
+                decoder.seek(target).expect("seek midpoint"),
+                target,
+                "{}",
+                fixture.name
+            );
+            let tail = decode_all_stereo_frames(&mut decoder);
+            assert_eq!(
+                tail.len(),
+                fixture.num_frames - target,
+                "{} after seek",
+                fixture.name
+            );
+            for (index, (actual, expected)) in tail.iter().zip(&full[target..]).enumerate() {
+                assert!(
+                    (actual.0 - expected.0).abs() < 1e-5 && (actual.1 - expected.1).abs() < 1e-5,
+                    "{} from-start seek mismatch at {index}: {actual:?} vs {expected:?}",
+                    fixture.name
+                );
+            }
+
+            // 有损裸流声明尾部大于实际解码帧时，seek 落入声明尾部也必须正常返回静音。
+            if fixture.num_frames > fixture.decoded_frames {
+                let tail_target = fixture.decoded_frames + 10;
+                assert!(tail_target < fixture.num_frames);
+                assert_eq!(
+                    decoder
+                        .seek(tail_target)
+                        .expect("seek into declared padding"),
+                    tail_target,
+                    "{}",
+                    fixture.name
+                );
+                let silence = decode_all_stereo_frames(&mut decoder);
+                assert_eq!(
+                    silence.len(),
+                    fixture.num_frames - tail_target,
+                    "{} padding tail length",
+                    fixture.name
+                );
+                assert!(
+                    silence
+                        .iter()
+                        .all(|(left, right)| *left == 0.0 && *right == 0.0),
+                    "{} padding tail should be silence",
+                    fixture.name
+                );
+            }
+        }
     }
 
     #[test]
