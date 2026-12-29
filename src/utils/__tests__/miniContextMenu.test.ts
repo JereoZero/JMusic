@@ -306,7 +306,8 @@ describe('showMiniSongMenu', () => {
     await showMiniSongMenu(SONG, {
       x: 0,
       y: 0,
-      variant: 'aura',
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
       onBackToMain: vi.fn(),
       onMinimize: vi.fn(),
     })
@@ -322,14 +323,19 @@ describe('showMiniSongMenu', () => {
       AURA_VERSION_LABEL,
     ])
     const versionItem = items[items.length - 1]
-    expect(versionItem.id).toBe('aura-version-info')
+    expect(versionItem.id).toBe('mini-version-info')
     expect(versionItem.enabled).toBe(false)
     expect(items[items.length - 2]?.item).toBe('Separator')
     expect(items.some((item) => item.id === 'minimize-window')).toBe(false)
     expect(items.some((item) => item.id === 'back-to-main')).toBe(false)
 
     useMiniLyricsStore.setState({ open: true })
-    await showMiniSongMenu(SONG, { x: 0, y: 0, variant: 'aura' })
+    await showMiniSongMenu(SONG, {
+      x: 0,
+      y: 0,
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
+    })
     expect(lastMenuItems()[0]?.text).toBe('隐藏小窗歌词')
   })
 
@@ -338,7 +344,7 @@ describe('showMiniSongMenu', () => {
     platformMock.isWindows = false
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
 
-    await showMiniSongMenu(SONG, { x: 0, y: 0, variant: 'aura' })
+    await showMiniSongMenu(SONG, { x: 0, y: 0, variant: 'compact' })
     const unlikedSubmenu = lastMenuItems().find((item) => item.id === 'add-to-playlist')!
     const unlikedLiked = (unlikedSubmenu.items ?? []).find((item) => item.id === 'mini-add-liked')!
     expect(unlikedLiked.text).toBe('我喜欢')
@@ -346,7 +352,7 @@ describe('showMiniSongMenu', () => {
     expect(unlikedLiked.enabled).toBe(true)
 
     useLibraryStore.setState({ likedPaths: new Set([SONG.path]), hiddenPaths: new Set() })
-    await showMiniSongMenu(SONG, { x: 0, y: 0, variant: 'aura' })
+    await showMiniSongMenu(SONG, { x: 0, y: 0, variant: 'compact' })
     const likedSubmenu = lastMenuItems().find((item) => item.id === 'add-to-playlist')!
     const likedItem = (likedSubmenu.items ?? []).find((item) => item.id === 'mini-add-liked')!
     expect(likedItem.checked).toBe(true)
@@ -358,19 +364,31 @@ describe('showMiniSongMenu', () => {
     platformMock.isWindows = true
     useLibraryStore.setState({ likedPaths: new Set([SONG.path]), hiddenPaths: new Set() })
     const onMinimize = vi.fn()
-    await showMiniSongMenu(SONG, { x: 18, y: 28, variant: 'aura', onMinimize })
+    await showMiniSongMenu(SONG, {
+      x: 18,
+      y: 28,
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
+      onMinimize,
+    })
 
     expect(miniPopupMock.showMiniPopupSongMenu).toHaveBeenCalledWith(SONG, {
       x: 18,
       y: 28,
-      variant: 'aura',
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
       onMinimize,
     })
   })
 
   it('Aura 英文模式下小窗歌词文案也切到英文', async () => {
     useLanguageStore.setState({ language: 'en' })
-    await showMiniSongMenu(null, { x: 0, y: 0, variant: 'aura' })
+    await showMiniSongMenu(null, {
+      x: 0,
+      y: 0,
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
+    })
     expect(visibleTexts(lastMenuItems())).toEqual([
       'Show mini lyrics',
       'Show playlist',

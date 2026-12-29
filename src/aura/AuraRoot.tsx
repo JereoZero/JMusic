@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { toast } from 'sonner'
+import { EDITION_PROFILE } from '@edition-profile'
 import MiniPlayerView from '../views/MiniPlayerView'
 import LyricsView from '../views/LyricsView'
 import SongContextMenu from '../components/SongContextMenu'
@@ -209,11 +210,21 @@ export default function AuraRoot() {
           className="h-screen w-screen overflow-hidden"
           style={{ background: AURA_CURTAIN_BG }}
         >
-          <LyricsView mode="aura" onClose={exitLyrics} />
+          <LyricsView
+            onClose={exitLyrics}
+            immersiveExitMode={EDITION_PROFILE.capabilities.lyrics.exitMode}
+            immersiveExitLabel={EDITION_PROFILE.capabilities.lyrics.exitLabel}
+            immersiveExitAriaLabel={EDITION_PROFILE.capabilities.lyrics.exitAriaLabel}
+          />
         </div>
       ) : showMini ? (
         <div data-aura-view="mini" className="h-screen w-screen overflow-hidden bg-transparent">
-          <MiniPlayerView onExit={enterLyrics} activationMode="lyrics" />
+          <MiniPlayerView
+            onExit={enterLyrics}
+            activationMode={EDITION_PROFILE.capabilities.mini.activationMode}
+            contextMenuVariant={EDITION_PROFILE.capabilities.mini.contextMenuVariant}
+            versionLabel={EDITION_PROFILE.versionLabel}
+          />
         </div>
       ) : (
         // 歌词首帧展开 / 缩回 Mini 期间的过渡幕布：撑住窗口尺寸变化，不露透明桌面或白底

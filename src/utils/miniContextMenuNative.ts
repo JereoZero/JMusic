@@ -11,7 +11,6 @@ import { translateUiText } from '../i18n/translations'
 import { openMiniFallbackMenu, type MiniSongMenuOptions } from './miniContextMenuShared'
 import { anchorFromPoint } from './anchor'
 import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from './songActions'
-import { AURA_VERSION_LABEL } from '../editions/aura/devVersion'
 import type { PlaylistSummary, Song } from '../types'
 
 type NativeMenuEntry = MenuItem | CheckMenuItem | Submenu | PredefinedMenuItem
@@ -30,8 +29,16 @@ export async function showMiniSongMenuNative(
   song: Song | null,
   options: MiniSongMenuOptions
 ): Promise<void> {
-  const { x, y, onBackToMain, onMinimize, onCreatePlaylist, variant = 'standard' } = options
-  const aura = variant === 'aura'
+  const {
+    x,
+    y,
+    onBackToMain,
+    onMinimize,
+    onCreatePlaylist,
+    variant = 'standard',
+    versionLabel,
+  } = options
+  const compact = variant === 'compact'
 
   try {
     const items: NativeMenuEntry[] = []
@@ -49,7 +56,7 @@ export async function showMiniSongMenuNative(
     }
 
     const lyricsOpen = useMiniLyricsStore.getState().open
-    const lyricsToggleText = aura
+    const lyricsToggleText = compact
       ? lyricsOpen
         ? nativeLabel('隐藏小窗歌词')
         : nativeLabel('显示小窗歌词')
@@ -95,10 +102,10 @@ export async function showMiniSongMenuNative(
             toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
           })
       }
-      // Aura 表面把收藏按第一歌单呈现：已收藏时打勾并禁用，避免重复添加。
+      // 精简菜单把收藏按第一歌单呈现：已收藏时打勾并禁用，避免重复添加。
       const liked = useLibraryStore.getState().likedPaths.has(path)
       playlistItems.push(
-        aura
+        compact
           ? await CheckMenuItem.new({
               id: 'mini-add-liked',
               text: nativeLabel('我喜欢'),
@@ -163,26 +170,26 @@ export async function showMiniSongMenuNative(
       )
     }
 
-    // Aura 精简菜单不提供最小化与返回主界面；标准版按调用方传入的动作追加。
-    if (onMinimize && !aura) {
+    // 精简菜单不提供最小化与返回主界面；标准版按调用方传入的动作追加。
+    if (onMinimize && !compact) {
       await addItem('minimize-window', nativeLabel('最小化'), () => {
         onMinimize()
       })
     }
 
-    if (onBackToMain && !aura) {
+    if (onBackToMain && !compact) {
       await addItem('back-to-main', nativeLabel('返回主界面'), () => {
         onBackToMain()
       })
     }
 
-    // Aura 菜单底部展示应用主版本与内部开发号（不可点击）
-    if (aura) {
+    // 菜单底部版本信息由调用方注入（Aura 包装层传入），共享菜单不直接引用 Aura 模块
+    if (compact && versionLabel) {
       items.push(await PredefinedMenuItem.new({ item: 'Separator' }))
       items.push(
         await MenuItem.new({
-          id: 'aura-version-info',
-          text: AURA_VERSION_LABEL,
+          id: 'mini-version-info',
+          text: versionLabel,
           enabled: false,
         })
       )

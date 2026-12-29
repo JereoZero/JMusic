@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
+import { EDITION_PROFILE } from '@edition-profile'
 import { listen } from '@tauri-apps/api/event'
 import { usePlayerStore, trackInitialLibraryLoad } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -185,12 +186,15 @@ export function useAppLifecycle() {
   }, [])
 
   // 启动后自动检查新版本（只提示、不自动更新）：缓存 5 分钟内有效，避免频繁请求
+  // 无设置页的形态（Aura）关闭更新检查，避免提示“前往设置 → 关于”
   const { updateInfo, checkUpdate } = useUpdateCheck()
   const toastedUpdateRef = useRef<string | null>(null)
   useEffect(() => {
+    if (!EDITION_PROFILE.capabilities.updateCheck) return
     void checkUpdate()
   }, [checkUpdate])
   useEffect(() => {
+    if (!EDITION_PROFILE.capabilities.updateCheck) return
     if (!updateInfo?.hasUpdate) return
     if (toastedUpdateRef.current === updateInfo.latestVersion) return
     toastedUpdateRef.current = updateInfo.latestVersion

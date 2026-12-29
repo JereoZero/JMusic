@@ -344,7 +344,8 @@ describe('歌曲加入歌单入口', () => {
         onShowMiniQueue: vi.fn(),
         onToggleMiniLyrics: vi.fn(),
         miniLyricsOpen: false,
-        miniVariant: 'aura',
+        miniVariant: 'compact',
+        miniVersionLabel: AURA_VERSION_LABEL,
       },
     })
     render(<SongContextMenu />)

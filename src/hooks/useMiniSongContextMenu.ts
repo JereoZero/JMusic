@@ -15,7 +15,8 @@ import type { Song } from '../types'
 export function useMiniSongContextMenu(
   song: Song | null,
   onExit?: () => void,
-  variant: MiniContextMenuVariant = 'standard'
+  variant: MiniContextMenuVariant = 'standard',
+  versionLabel?: string
 ) {
   useEffect(() => {
     if (!isWindows) return
@@ -28,11 +29,12 @@ export function useMiniSongContextMenu(
   const handleContextMenu = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
       event.preventDefault()
-      const canMinimize = variant !== 'aura' || isWindows
+      const canMinimize = variant !== 'compact' || isWindows
       void showMiniSongMenu(song, {
         x: event.clientX,
         y: event.clientY,
         variant,
+        ...(versionLabel ? { versionLabel } : {}),
         ...(onExit ? { onBackToMain: onExit } : {}),
         ...(canMinimize
           ? {
@@ -47,7 +49,7 @@ export function useMiniSongContextMenu(
           : {}),
       })
     },
-    [song, onExit, variant]
+    [song, onExit, variant, versionLabel]
   )
 
   return { handleContextMenu }

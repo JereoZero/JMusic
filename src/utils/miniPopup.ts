@@ -318,6 +318,7 @@ export async function showMiniPopupSongMenu(
   const payload: MiniPopupPayload = {
     song,
     variant: options.variant ?? 'standard',
+    ...(options.versionLabel ? { versionLabel: options.versionLabel } : {}),
     liked: song ? useLibraryStore.getState().likedPaths.has(song.path) : false,
     canMinimize: Boolean(options.onMinimize),
     canBackToMain: Boolean(options.onBackToMain),

@@ -67,18 +67,24 @@ interface LyricsViewProps {
   /** Agent 通过白名单命令指定歌词样式时，直接进入对应沉浸样式 */
   agentStyleRequest?: { style: ImmersiveLyricsStyle; seq: number } | null
   /**
-   * 视图模式：`default` 沿用标准/Pro 主界面歌词；`aura` 为 Aura Beta 极简听歌端——
-   * 进入即沉浸歌词并复用标准版全部可用样式，退出按钮 / Esc / 右键「返回主界面」都直接 onClose 回 Mini。
+   * 沉浸退出语义：`back` 沿用主界面歌词（先退回普通歌词页）；
+   * `close` 挂载即沉浸全屏，退出按钮 / Esc / 右键退出都直接调用 onClose（由外层如 Aura 决定回到 Mini）。
    */
-  mode?: 'default' | 'aura'
+  immersiveExitMode?: 'back' | 'close'
+  /** immersiveExitMode='close' 时覆盖退出按钮 tooltip 文案 */
+  immersiveExitLabel?: string
+  /** immersiveExitMode='close' 时覆盖退出按钮 aria-label */
+  immersiveExitAriaLabel?: string
 }
 
 export default function LyricsView({
   onClose,
   agentStyleRequest,
-  mode = 'default',
+  immersiveExitMode = 'back',
+  immersiveExitLabel,
+  immersiveExitAriaLabel,
 }: LyricsViewProps) {
-  const auraMode = mode === 'aura'
+  const directExitToClose = immersiveExitMode === 'close'
   const currentSong = usePlayerStore((state) => state.currentSong)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const seek = usePlayerStore((state) => state.seek)
@@ -116,9 +122,9 @@ export default function LyricsView({
     handleExitImmersive,
     changeImmersiveStyle,
   } = useLyricsImmersive({
-    agentStyleRequest: auraMode ? null : agentStyleRequest,
+    agentStyleRequest,
     setFontMenu,
-    initialImmersive: auraMode,
+    initialImmersive: directExitToClose,
   })
 
   const lines = useLyricsLines({
@@ -324,8 +330,8 @@ export default function LyricsView({
       setFontMenu(null)
       return
     }
-    // Aura：歌词页唯一出口是直接回 Mini，不经过普通歌词页
-    if (auraMode) {
+    // 直接退出型沉浸歌词（Aura 包装层传入 close）：唯一出口是回上层，不经过普通歌词页
+    if (directExitToClose) {
       handleClose()
       return
     }
@@ -544,15 +550,19 @@ export default function LyricsView({
         )}
       >
         <Tooltip
-          label={auraMode ? '返回小窗 (Esc)' : '退出全屏歌词 (Esc)'}
+          label={
+            directExitToClose ? (immersiveExitLabel ?? '退出全屏歌词 (Esc)') : '退出全屏歌词 (Esc)'
+          }
           side="bottom"
           align="right"
         >
           <button
             type="button"
             data-no-drag
-            onClick={auraMode ? handleClose : handleExitImmersive}
-            aria-label={auraMode ? '返回小窗' : '退出全屏歌词'}
+            onClick={directExitToClose ? handleClose : handleExitImmersive}
+            aria-label={
+              directExitToClose ? (immersiveExitAriaLabel ?? '退出全屏歌词') : '退出全屏歌词'
+            }
             className={cn(
               'lyrics-immersive-exit flex h-9 w-9 items-center justify-center rounded-full p-0 text-white/90 transition-[background-color,border-color,color,transform] duration-150 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
               apple
@@ -614,7 +624,7 @@ export default function LyricsView({
       lyricOffsetMs={lines.lyricOffsetMs}
       songPath={songPath ?? undefined}
       onClose={() => setFontMenu(null)}
-      onExitImmersive={auraMode ? handleClose : handleExitImmersive}
+      onExitImmersive={directExitToClose ? handleClose : handleExitImmersive}
       onEnterImmersive={handleEnterImmersive}
       onChangeStyle={changeImmersiveStyle}
       onChangeFontSize={changeLyricFontSize}
@@ -636,7 +646,7 @@ export default function LyricsView({
   // ---- 沉浸全屏歌词：portal 挂到 body，真正覆盖整个窗口（侧栏 + 底栏） ----
   // 用 portal 而不是留在 main 内，是因为视图入场动画的 transform 会把 fixed 子元素
   // 的定位基准变成 main 区域，无法盖住左侧栏。
-  if (isImmersive || auraMode) {
+  if (isImmersive || directExitToClose) {
     // 样式 6–10（Apple 原生歌词）走 Pro-only 的 @lyrics-apple 入口；标准构建解析为返回 null 的占位
     if (immersiveStyle.startsWith('apple-')) {
       const appleCssVariant: AppleCssVariant =
@@ -677,7 +687,7 @@ export default function LyricsView({
         isLoading: lines.isLoading,
         lyricsFading: lines.lyricsFading,
         lyricFontSize,
-        onExit: auraMode ? handleClose : handleExitImmersive,
+        onExit: directExitToClose ? handleClose : handleExitImmersive,
         onContextMenu: handleLyricsContextMenu,
         onCoverClick: () => {
           void handleCoverClick()
@@ -725,7 +735,7 @@ export default function LyricsView({
         leaving: immersiveLeaving,
         suppressEnter: suppressImmersiveEnter,
         closing,
-        onExit: auraMode ? handleClose : handleExitImmersive,
+        onExit: directExitToClose ? handleClose : handleExitImmersive,
         onContextMenu: handleLyricsContextMenu,
         onCoverClick: () => {
           void handleCoverClick()
@@ -780,9 +790,9 @@ export default function LyricsView({
         leaving={immersiveLeaving}
         suppressEnter={suppressImmersiveEnter}
         closing={closing}
-        onExit={auraMode ? handleClose : handleExitImmersive}
-        dockExitLabel={auraMode ? '返回小窗 (Esc)' : undefined}
-        dockExitAriaLabel={auraMode ? '返回小窗' : undefined}
+        onExit={directExitToClose ? handleClose : handleExitImmersive}
+        dockExitLabel={directExitToClose ? immersiveExitLabel : undefined}
+        dockExitAriaLabel={directExitToClose ? immersiveExitAriaLabel : undefined}
         onContextMenu={handleLyricsContextMenu}
         onCoverClick={() => {
           void handleCoverClick()

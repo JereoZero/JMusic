@@ -49,8 +49,8 @@ export function MiniPopupPlaylistPanel({
 }: MiniPopupPlaylistPanelProps) {
   // 语言直接走既有 i18n store 读取，不再由上层把 lang 一路透传进来
   const lang = getLanguage()
-  const aura = payload.variant === 'aura'
-  const likedDisabled = aura && payload.liked
+  const compact = payload.variant === 'compact'
+  const likedDisabled = compact && payload.liked
   const countLabel = (count: number) =>
     lang === 'en' ? (count === 1 ? '1 song' : `${count} songs`) : `${count} 首`
 

@@ -489,7 +489,14 @@ describe('LyricsView', () => {
   it('Aura 模式复用标准版沉浸歌词，右上角与底栏退出按钮都直接返回小窗', async () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
     const onClose = vi.fn()
-    render(<LyricsView onClose={onClose} mode="aura" />)
+    render(
+      <LyricsView
+        onClose={onClose}
+        immersiveExitMode="close"
+        immersiveExitLabel="返回小窗 (Esc)"
+        immersiveExitAriaLabel="返回小窗"
+      />
+    )
 
     expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
     expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
@@ -510,7 +517,14 @@ describe('LyricsView', () => {
     localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
     const onClose = vi.fn()
     try {
-      render(<LyricsView onClose={onClose} mode="aura" />)
+      render(
+        <LyricsView
+          onClose={onClose}
+          immersiveExitMode="close"
+          immersiveExitLabel="返回小窗 (Esc)"
+          immersiveExitAriaLabel="返回小窗"
+        />
+      )
 
       expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
       expect(document.querySelector('[data-apple-css-variant="6-1"]')).toBeInTheDocument()
@@ -544,7 +558,14 @@ describe('LyricsView', () => {
 
   it('Aura 模式按 Esc 直接返回小窗，不落到普通歌词页', async () => {
     const onClose = vi.fn()
-    render(<LyricsView onClose={onClose} mode="aura" />)
+    render(
+      <LyricsView
+        onClose={onClose}
+        immersiveExitMode="close"
+        immersiveExitLabel="返回小窗 (Esc)"
+        immersiveExitAriaLabel="返回小窗"
+      />
+    )
     expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
 
     act(() => {

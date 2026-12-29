@@ -82,7 +82,8 @@ describe('MiniPopupMenuPanel', () => {
     const onOpenPlaylist = vi.fn()
     const auraPayload: MiniPopupPayload = {
       ...PAYLOAD,
-      variant: 'aura',
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
       canMinimize: true,
       canBackToMain: false,
     }
@@ -107,7 +108,8 @@ describe('MiniPopupMenuPanel', () => {
   it('Aura 菜单打开小窗歌词时文案切为隐藏小窗歌词，Windows 无歌曲时仍保留最小化', () => {
     const auraPayload: MiniPopupPayload = {
       ...PAYLOAD,
-      variant: 'aura',
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
       song: null,
       lyricsOpen: true,
       queueOpen: true,
@@ -189,7 +191,7 @@ describe('MiniPopupPlaylistPanel', () => {
     rerender(
       <MiniPopupPlaylistPanel
         {...baseProps}
-        payload={{ ...PAYLOAD, variant: 'aura', liked: true }}
+        payload={{ ...PAYLOAD, variant: 'compact', liked: true }}
       />
     )
     const likedRow = screen.getByRole('button', { name: '我喜欢 · 已收藏' })
