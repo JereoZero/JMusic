@@ -43,9 +43,9 @@ impl MetadataExtractor {
     pub fn extract_blocking(path: &str) -> anyhow::Result<Metadata> {
         let path = Path::new(path);
         // RF64/BW64 WAV：lofty 0.26 不识别 RF64/BW64 的 RIFF 变体；按 ds64 与 fmt 头读取
-        // 精确时长与 LIST/INFO 标签（标准版与 Pro 共用）。
+        // 精确时长、LIST/INFO 与 data 之后的 `id3 ` 标签/封面（标准版与 Pro 共用）。
         if let Some(info) = crate::wav_rf64::inspect_rf64(path) {
-            return Ok(extract_rf64(&info));
+            return Ok(extract_rf64(path, &info));
         }
         // lofty 0.26 不解析 CAF（FileType 无 CAF 变体），且 CAF 的 PCM/压缩帧时长与
         // `info` 标签都需要按 Apple Core Audio Format 容器结构直接读取；共享给标准版与 Pro。
@@ -324,13 +324,57 @@ fn has_caf_magic(path: &Path) -> bool {
         && &magic == b"caff"
 }
 
+/// 把 `id3 ` 块载荷包进最小 RIFF/WAVE，复用 lofty 的 WAV 标签读取器解析 ID3v2
+/// （与普通 WAV 的 `id3 ` 块同一条解析路径，不绕过其文本/图片解码）。
+fn parse_wav_id3_chunk(id3: &[u8]) -> Option<lofty::file::TaggedFile> {
+    if id3.is_empty() || id3.len() > u32::MAX as usize {
+        return None;
+    }
+    let pad = id3.len() & 1;
+    let riff_size = 4u32 + 8 + id3.len() as u32 + pad as u32;
+    let mut wav = Vec::with_capacity(12 + 8 + id3.len() + pad);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&riff_size.to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"ID3 ");
+    wav.extend_from_slice(&(id3.len() as u32).to_le_bytes());
+    wav.extend_from_slice(id3);
+    if pad == 1 {
+        wav.push(0);
+    }
+    let mut cursor = std::io::Cursor::new(wav);
+    lofty::iff::wav::WavFile::read_from(&mut cursor, ParseOptions::new().read_properties(false))
+        .ok()
+        .map(Into::into)
+}
+
 /// 从 RF64/BW64 头部信息构造元数据：时长优先取 ds64 的 sampleCount，缺失时按
-/// data 字节数 / blockAlign / sampleRate 计算；标签读取 LIST/INFO（标准版与 Pro 共用）。
-fn extract_rf64(info: &crate::wav_rf64::Rf64Info) -> Metadata {
+/// data 字节数 / blockAlign / sampleRate 计算；标签优先读 `id3 ` 块的 ID3v2，
+/// 缺失字段再用 LIST/INFO 补齐（标准版与 Pro 共用）。
+fn extract_rf64(path: &Path, info: &crate::wav_rf64::Rf64Info) -> Metadata {
     let mut title = None;
     let mut artist = None;
     let mut album = None;
+    let mut album_artist = None;
     let mut track_number = None;
+    let mut cover = None;
+    if let Some(id3) = crate::wav_rf64::read_rf64_id3_chunk(path, info)
+        .and_then(|bytes| parse_wav_id3_chunk(&bytes))
+    {
+        let TagFields {
+            title: id3_title,
+            artist: id3_artist,
+            album: id3_album,
+            album_artist: id3_album_artist,
+            track_number: id3_track_number,
+        } = read_tag_fields(&id3);
+        title = id3_title;
+        artist = id3_artist;
+        album = id3_album;
+        album_artist = id3_album_artist;
+        track_number = id3_track_number;
+        cover = MetadataExtractor::extract_cover(&id3);
+    }
     for (id, value) in &info.info_tags {
         match id {
             b"INAM" if title.is_none() => title = trim_non_empty(value),
@@ -352,10 +396,10 @@ fn extract_rf64(info: &crate::wav_rf64::Rf64Info) -> Metadata {
         title,
         artist,
         album,
-        album_artist: None,
+        album_artist,
         duration,
         track_number,
-        cover: None,
+        cover,
     }
 }
 
@@ -1050,6 +1094,30 @@ mod tests {
             "RF64 duration {} != 0.2",
             metadata.duration
         );
+    }
+
+    /// RF64 的 `id3 ` 块位于 data 之后：解析 ID3v2 文本与 APIC 封面，并与普通 WAV
+    /// 的 `tag_wav_id3.wav` 同源（时长仍以 ds64 为准）。
+    #[test]
+    fn rf64_wav_metadata_reads_id3_tags_and_cover() {
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        let metadata = MetadataExtractor::extract_blocking(
+            fixture_dir.join("tag_rf64_id3.wav").to_str().unwrap(),
+        )
+        .expect("RF64 ID3 WAV metadata");
+        assert_eq!(metadata.title.as_deref(), Some("测试标题"));
+        assert_eq!(metadata.artist.as_deref(), Some("测试歌手"));
+        assert_eq!(metadata.album.as_deref(), Some("测试专辑"));
+        assert_eq!(metadata.album_artist.as_deref(), Some("测试专辑歌手"));
+        assert_eq!(metadata.track_number, Some(7));
+        assert!(
+            (metadata.duration - 0.2).abs() < 1e-6,
+            "RF64 ID3 duration {} != 0.2",
+            metadata.duration
+        );
+        let cover = metadata.cover.expect("RF64 id3 APIC cover");
+        let image = image::load_from_memory(&cover).expect("decode RF64 cover");
+        assert_eq!((image.width(), image.height()), (32, 32));
     }
 
     #[test]

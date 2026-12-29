@@ -1212,6 +1212,27 @@ mod tests {
     }
 
     #[test]
+    fn rf64_wav_with_id3_after_data_decodes_identically_to_riff() {
+        let mut rf64 =
+            DsdDecoder::new(&fixture_path("tag_rf64_id3.wav")).expect("open RF64 ID3 fixture");
+        let mut riff =
+            DsdDecoder::new(&fixture_path("tag_wav_id3.wav")).expect("open RIFF ID3 fixture");
+        assert_eq!(rf64.sample_rate(), 22_050);
+        assert_eq!(rf64.num_frames(), 4_410);
+        assert_eq!(riff.num_frames(), rf64.num_frames());
+        let full_rf64 = decode_until_expected(&mut rf64);
+        let full_riff = decode_until_expected(&mut riff);
+        assert_eq!(full_rf64.len(), 4_410);
+        assert_eq!(full_rf64.len(), full_riff.len());
+        for (index, (rf, wav)) in full_rf64.iter().zip(full_riff.iter()).enumerate() {
+            assert!(
+                (rf.left - wav.left).abs() < 1e-6 && (rf.right - wav.right).abs() < 1e-6,
+                "RF64 ID3 sample {index} differs from RIFF"
+            );
+        }
+    }
+
+    #[test]
     fn opus_seek_matches_full_decode_after_rfc7845_preroll() {
         for fixture in ["tone1_5.opus", "stereo.opus", "multi_channel_51.opus"] {
             assert_seek_matches_full_decode(

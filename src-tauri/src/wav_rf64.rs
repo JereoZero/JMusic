@@ -17,6 +17,7 @@ use std::path::Path;
 use symphonia::core::io::MediaSource;
 
 const RF64_MAX_INFO_BYTES: u64 = 1024 * 1024;
+const RF64_MAX_ID3_BYTES: u64 = 32 * 1024 * 1024;
 const RF64_MAX_DS64_TABLE_ENTRIES: u32 = 1024;
 
 #[derive(Debug, Clone)]
@@ -30,6 +31,8 @@ pub(crate) struct Rf64Info {
     pub(crate) sample_count: Option<u64>,
     /// `LIST/INFO` 原始四字符块 ID 与文本值（如 `INAM`/`IART`/`IPRD`/`ITRK`/`IPRT`）。
     pub(crate) info_tags: Vec<([u8; 4], String)>,
+    /// 首个 `id3 `/`ID3 ` 块的 `(载荷偏移, 载荷长度)`；由元数据入口按需读取。
+    pub(crate) id3_chunk: Option<(u64, u64)>,
 }
 
 fn le_u32(bytes: &[u8]) -> u32 {
@@ -122,6 +125,7 @@ pub(crate) fn inspect_rf64(path: &Path) -> Option<Rf64Info> {
     let mut sample_rate = None;
     let mut block_align = None;
     let mut info_tags = Vec::new();
+    let mut id3_chunk = None;
     let mut data_size = None;
     let mut data_size_field_offset = None;
 
@@ -188,11 +192,20 @@ pub(crate) fn inspect_rf64(path: &Path) -> Option<Rf64Info> {
                     }
                 }
             }
+            b"ID3 " | b"id3 " => {
+                if id3_chunk.is_none()
+                    && effective_size > 0
+                    && effective_size <= RF64_MAX_ID3_BYTES
+                    && effective_size <= file_len.saturating_sub(payload_pos)
+                {
+                    id3_chunk = Some((payload_pos, effective_size));
+                }
+            }
             b"data" => {
                 let available = file_len.saturating_sub(payload_pos);
                 data_size = Some(effective_size.min(available));
                 data_size_field_offset = Some(pos + 4);
-                break;
+                // `id3 ` / `LIST` 块可能位于 data 之后，继续按块长跳过载荷扫描。
             }
             _ => {}
         }
@@ -216,7 +229,21 @@ pub(crate) fn inspect_rf64(path: &Path) -> Option<Rf64Info> {
         block_align,
         sample_count: (ds64_sample_count > 0).then_some(ds64_sample_count),
         info_tags,
+        id3_chunk,
     })
+}
+
+/// 读取 RF64 中 `id3 `/`ID3 ` 块载荷（上限 32 MiB）；仅元数据入口调用，解码打开路径不读。
+pub(crate) fn read_rf64_id3_chunk(path: &Path, info: &Rf64Info) -> Option<Vec<u8>> {
+    let (offset, len) = info.id3_chunk?;
+    if len == 0 || len > RF64_MAX_ID3_BYTES || len > info.file_len.saturating_sub(offset) {
+        return None;
+    }
+    let mut file = File::open(path).ok()?;
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut bytes = vec![0u8; len as usize];
+    file.read_exact(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 /// 提供给 Symphonia 的只读虚拟源：底层仍是原文件，只在读取命中补丁区间时替换头部字节。
@@ -377,6 +404,19 @@ mod tests {
         assert_eq!(value(b"IART"), Some("测试歌手"));
         assert_eq!(value(b"IPRD"), Some("测试专辑"));
         assert_eq!(value(b"IPRT"), Some("3"));
+        assert!(info.id3_chunk.is_none());
+
+        let with_id3 = inspect_rf64(&fixture("tag_rf64_id3.wav")).expect("RF64 ID3 info");
+        let (offset, len) = with_id3.id3_chunk.expect("RF64 id3 chunk");
+        assert_eq!(len, 2_238);
+        let bytes = read_rf64_id3_chunk(&fixture("tag_rf64_id3.wav"), &with_id3)
+            .expect("read RF64 id3 chunk");
+        assert_eq!(bytes.len() as u64, len);
+        assert_eq!(&bytes[..3], b"ID3");
+        assert_eq!(with_id3.data_size, 8_820);
+        assert_eq!(with_id3.data_size_field_offset, 110);
+        assert_eq!(with_id3.data_size_field_offset + 4, 114);
+        assert!(offset + len <= with_id3.file_len);
     }
 
     #[test]

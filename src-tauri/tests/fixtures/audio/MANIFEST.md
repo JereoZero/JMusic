@@ -397,3 +397,16 @@ ffmpeg -hide_banner -loglevel error -y `
 
 - 回归断言：`metadata::tests::base_format_embedded_cover_reads_vorbis_opus_dsf_dff`（四个夹具均断言标题/歌手/专辑/专辑歌手/轨号、时长 > 0、封面可解码为 32×32）。标准版与 Pro 共用同一元数据入口，双版全量测试均覆盖。
 - 实测结果：Vorbis/Opus 沿用原 Ogg 文本标签并读出 32×32 PNG 封面；DSF/DFF 读出 ID3v2 文本标签与 APIC 封面。FFprobe 9.1 可显示 Vorbis/Opus/DSF 的 PNG 封面流；FFprobe 9.1 对 DFF 不显示标签/封面流，但 mutagen 1.48.1 与项目 lofty 入口均确认 ID3v2 与 APIC 存在。说明：本次仅验证元数据读取，不包含封面写回/修复功能（修复写回归 JfixMusic），也不覆盖 `COVERART` 旧字段。
+
+## 20. 基础格式 P3 RF64 id3  标签与封面回归夹具（2026-12-29）
+
+- 用途：回归 RF64/BW64 WAV 在 data 之后携带 id3 （ID3v2）块时，元数据入口能读取 ID3v2 文本标签与 APIC 封面，且标准版/Pro 解码仍与同源 RIFF WAV 逐样本一致。此前 inspect_rf64 在遇到 data 即停止扫描，且 xtract_rf64 只读 LIST/INFO。
+- 来源：由 	ag_wav_id3.wav 转换（保留 fmt/LIST/data/id3 块与 PCM 数据）：文件头改为 RF64+ds64（28 字节：riffSize=11172、dataSize=8820、sampleCount=4410、tableLength=0），data 长度字段置 FFFFFFFF；id3  块位于 data 之后，载荷 2238 字节，offset 8942。
+- 夹具清单（FFprobe 9.1 实测 format duration=0.200000s，标签 title=测试标题 / artist=测试歌手 / album=测试专辑 / album_artist=测试专辑歌手 / track=7/12）：
+
+| 文件 | 字节 | 属性 | SHA-256 |
+|---|---:|---|---|
+| 	ag_rf64_id3.wav | 11180 | RF64 PCM16 22050Hz mono 0.2s；ds64 + LIST/INFO + data + id3 （ID3v2.4 TIT2/TPE1/TALB/TPE2/TRCK 7/12 + 32×32 APIC） | 541722be3c13f48dc623f5b821e8df68aec4b9c4787e6f54344e8647110f101b |
+
+- 边界：id3  块上限 32 MiB（超过则忽略）；RF64 的 id3  与 LIST/INFO 同时存在时 ID3v2 优先、缺失字段由 INFO 补齐；解码打开路径只记录偏移不读取标签载荷。
+- 回归断言：wav_rf64::tests::inspects_tagged_rf64_fixture（id3 块偏移/长度/读取）、metadata::tests::rf64_wav_metadata_reads_id3_tags_and_cover、dsd_decoder::tests::rf64_wav_with_id3_after_data_decodes_identically_to_riff。
