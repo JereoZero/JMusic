@@ -531,137 +531,203 @@ describe('LyricsView', () => {
     })
   })
 
-  it('歌词样式可通过右键菜单切换并持久化，切换后歌词与退出仍正常', async () => {
-    mockTogglePlay.mockClear()
-    localStorage.removeItem('jlocal:lyrics-immersive-style')
-    try {
-      render(<LyricsView onClose={() => {}} />)
-      await screen.findByText('这是第一句歌词')
-
-      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
-      })
-
-      // 默认（jsdom 非 Windows 平台）为原版，切换组与加减按钮相邻
-      const classicRoot = document.querySelector('[data-lyrics-style="classic"]')
-      expect(classicRoot).toBeInTheDocument()
-      expect(classicRoot).toHaveAttribute('data-lyrics-playing', 'true')
-      expect(document.querySelectorAll('.lg-glass').length).toBeGreaterThan(0)
-      expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
-      const sharedTopControls = document.querySelector('.lyrics-immersive-top-controls')
-      expect(sharedTopControls).toBeInTheDocument()
-      expect(sharedTopControls?.className).toContain('right-6')
-      expect(sharedTopControls?.className).toContain('top-5')
-      expect(screen.queryByRole('group', { name: '放大歌词界面风格' })).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '缩小歌词' })).toBeInTheDocument()
-
-      // 切到 Windows 适配版：布局替换，歌词 / 播放 / 退出仍然可用
-      switchStyleViaContextMenu('3')
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
-      })
-      expect(document.querySelector('[data-lyrics-style="classic"]')).not.toBeInTheDocument()
-      expect(screen.queryByRole('group', { name: '放大歌词界面风格' })).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
-      // 样式3（Windows 适配版）去掉左侧专辑图 / 介绍栏：不再提供专辑 / 歌手入口，播放控制保留在底部弱化播放条
-      expect(screen.queryByRole('button', { name: '添加到喜欢' })).toBeNull()
-      expect(screen.queryByRole('button', { name: '查看专辑 Test Album' })).toBeNull()
-      expect(screen.getByRole('button', { name: '暂停播放' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '上一首' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '下一首' })).toBeInTheDocument()
-      expect(document.querySelector('.lyrics-dock-progress')).toBeInTheDocument()
-      expect(screen.queryByText('NOW SINGING')).toBeNull()
-      expect(screen.queryByRole('button', { name: '把当前歌曲设为下一首播放' })).toBeNull()
-      expect(document.querySelector('.lyrics-style2-hero-main')?.textContent).toBe('这是第一句歌词')
-      // 回声层必须使用与主句相同的逐字缩字，防止未缩放文本换行压住下一句
-      expect(document.querySelector('.lyrics-style2-hero-echo')?.textContent).toBe('这是第一句歌词')
-      expect(document.querySelector('.lyrics-style2-hero-echo span')?.getAttribute('style')).toBe(
-        document.querySelector('.lyrics-style2-hero-main span')?.getAttribute('style')
-      )
-      // 样式3（Windows 适配版）改为纯平面海报风格：不再有液态玻璃 / 玻璃镜片 / LIQUID 标识
-      expect(document.querySelector('.lg-cover-lens')).toBeNull()
-      expect(document.querySelectorAll('.lg-glass').length).toBe(0)
-      expect(document.querySelector('.lyrics-liquid-fx')).toBeNull()
-      expect(screen.queryAllByText('LIQUID')).toHaveLength(0)
-      expect(screen.queryByText('FLAT')).toBeNull()
-      // 样式3（Windows 适配版）去掉顶部信息条与底部操作提示条，右上角控件与其它样式共用固定位置
-      expect(screen.queryByText('LYRICS')).toBeNull()
-      expect(screen.queryByText(/滚轮浏览 · 点击歌词跳转/)).toBeNull()
-      const style2TopControls = document.querySelector('.lyrics-immersive-top-controls')
-      expect(style2TopControls).toHaveClass('right-6', 'top-5')
-      expect(document.querySelector('.lyrics-style2-pane')).toBeInTheDocument()
-      const pane = document.querySelector('.lyrics-style2-pane')
-      expect(pane?.className).not.toContain('border')
-      expect(pane?.className).not.toContain('rounded-')
-      // 当前歌词使用系统展示字族（与 macOS 观感一致），并带有变体数据属性
-      const flatHero = document.querySelector('.lyrics-style2-hero') as HTMLElement
-      expect(flatHero).toBeInTheDocument()
-      expect(flatHero.style.getPropertyValue('--hero-font')).toContain('-apple-system')
-      expect(flatHero.style.getPropertyValue('--hero-font')).toContain('Microsoft YaHei UI')
-      expect(document.querySelector('.lyrics-style2-hero-line')).toHaveAttribute(
-        'data-hero-variant'
-      )
-      expect(document.querySelector('.lyrics-style2-hero-backdrop')).toBeInTheDocument()
-      expect(document.querySelector('.lyrics-style2-hero-echo')).toBeInTheDocument()
-      // 当前句逐字渲染，用于按字数调字号 + 可控范围内逐字大小微扰
-      const heroChars = flatHero.querySelectorAll('.lyrics-style2-hero-main > span')
-      expect(heroChars.length).toBe(7)
-      expect(flatHero.parentElement?.className).toContain('justify-center')
-      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('windows')
-
-      // 再切到平面特效：统一通过右键菜单切换，布局与播放控制保持可用
-      switchStyleViaContextMenu('2')
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
-      })
-      expect(document.querySelector('[data-lyrics-style="windows"]')).not.toBeInTheDocument()
-      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('flat-fx')
-      expect(screen.queryByText('LIQUID FX')).toBeNull()
-      const fxTopControls = document.querySelector('.lyrics-immersive-top-controls')
-      expect(fxTopControls).toHaveClass('right-6', 'top-5')
-      expect(document.querySelector('.lyrics-liquid-fx')).toBeInTheDocument()
-      expect(document.querySelectorAll('.lg-glass').length).toBeGreaterThan(0)
-      expect(document.querySelector('.lg-cover-lens')).toBeInTheDocument()
-      expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
-      expect(document.querySelector('.lyrics-fx-main')?.textContent).toBe('这是第一句歌词')
-      // 样式2（flat-fx）当前句不再渲染扫光高光层，文字保持静态纯白
-      expect(document.querySelector('.lyrics-fx-sheen')).toBeNull()
-      expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
-
-      fireEvent.click(screen.getByRole('button', { name: '暂停' }))
-      await waitFor(() => expect(mockTogglePlay).toHaveBeenCalledTimes(1))
-
-      // 再切回原版
-      switchStyleViaContextMenu('1')
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
-      })
-      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('classic')
-    } finally {
+  it.runIf(IS_PRO_EDITION)(
+    '歌词样式可通过右键菜单切换并持久化，切换后歌词与退出仍正常',
+    async () => {
+      mockTogglePlay.mockClear()
       localStorage.removeItem('jlocal:lyrics-immersive-style')
+      try {
+        render(<LyricsView onClose={() => {}} />)
+        await screen.findByText('这是第一句歌词')
+
+        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+        })
+
+        // 默认（jsdom 非 Windows 平台）为原版，切换组与加减按钮相邻
+        const classicRoot = document.querySelector('[data-lyrics-style="classic"]')
+        expect(classicRoot).toBeInTheDocument()
+        expect(classicRoot).toHaveAttribute('data-lyrics-playing', 'true')
+        expect(document.querySelectorAll('.lg-glass').length).toBeGreaterThan(0)
+        expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
+        const sharedTopControls = document.querySelector('.lyrics-immersive-top-controls')
+        expect(sharedTopControls).toBeInTheDocument()
+        expect(sharedTopControls?.className).toContain('right-6')
+        expect(sharedTopControls?.className).toContain('top-5')
+        expect(screen.queryByRole('group', { name: '放大歌词界面风格' })).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '缩小歌词' })).toBeInTheDocument()
+
+        // 切到 Windows 适配版：布局替换，歌词 / 播放 / 退出仍然可用
+        switchStyleViaContextMenu('3')
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
+        })
+        expect(document.querySelector('[data-lyrics-style="classic"]')).not.toBeInTheDocument()
+        expect(screen.queryByRole('group', { name: '放大歌词界面风格' })).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
+        // 样式3（Windows 适配版）去掉左侧专辑图 / 介绍栏：不再提供专辑 / 歌手入口，播放控制保留在底部弱化播放条
+        expect(screen.queryByRole('button', { name: '添加到喜欢' })).toBeNull()
+        expect(screen.queryByRole('button', { name: '查看专辑 Test Album' })).toBeNull()
+        expect(screen.getByRole('button', { name: '暂停播放' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '上一首' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '下一首' })).toBeInTheDocument()
+        expect(document.querySelector('.lyrics-dock-progress')).toBeInTheDocument()
+        expect(screen.queryByText('NOW SINGING')).toBeNull()
+        expect(screen.queryByRole('button', { name: '把当前歌曲设为下一首播放' })).toBeNull()
+        expect(document.querySelector('.lyrics-style2-hero-main')?.textContent).toBe(
+          '这是第一句歌词'
+        )
+        // 回声层必须使用与主句相同的逐字缩字，防止未缩放文本换行压住下一句
+        expect(document.querySelector('.lyrics-style2-hero-echo')?.textContent).toBe(
+          '这是第一句歌词'
+        )
+        expect(document.querySelector('.lyrics-style2-hero-echo span')?.getAttribute('style')).toBe(
+          document.querySelector('.lyrics-style2-hero-main span')?.getAttribute('style')
+        )
+        // 样式3（Windows 适配版）改为纯平面海报风格：不再有液态玻璃 / 玻璃镜片 / LIQUID 标识
+        expect(document.querySelector('.lg-cover-lens')).toBeNull()
+        expect(document.querySelectorAll('.lg-glass').length).toBe(0)
+        expect(document.querySelector('.lyrics-liquid-fx')).toBeNull()
+        expect(screen.queryAllByText('LIQUID')).toHaveLength(0)
+        expect(screen.queryByText('FLAT')).toBeNull()
+        // 样式3（Windows 适配版）去掉顶部信息条与底部操作提示条，右上角控件与其它样式共用固定位置
+        expect(screen.queryByText('LYRICS')).toBeNull()
+        expect(screen.queryByText(/滚轮浏览 · 点击歌词跳转/)).toBeNull()
+        const style2TopControls = document.querySelector('.lyrics-immersive-top-controls')
+        expect(style2TopControls).toHaveClass('right-6', 'top-5')
+        expect(document.querySelector('.lyrics-style2-pane')).toBeInTheDocument()
+        const pane = document.querySelector('.lyrics-style2-pane')
+        expect(pane?.className).not.toContain('border')
+        expect(pane?.className).not.toContain('rounded-')
+        // 当前歌词使用系统展示字族（与 macOS 观感一致），并带有变体数据属性
+        const flatHero = document.querySelector('.lyrics-style2-hero') as HTMLElement
+        expect(flatHero).toBeInTheDocument()
+        expect(flatHero.style.getPropertyValue('--hero-font')).toContain('-apple-system')
+        expect(flatHero.style.getPropertyValue('--hero-font')).toContain('Microsoft YaHei UI')
+        expect(document.querySelector('.lyrics-style2-hero-line')).toHaveAttribute(
+          'data-hero-variant'
+        )
+        expect(document.querySelector('.lyrics-style2-hero-backdrop')).toBeInTheDocument()
+        expect(document.querySelector('.lyrics-style2-hero-echo')).toBeInTheDocument()
+        // 当前句逐字渲染，用于按字数调字号 + 可控范围内逐字大小微扰
+        const heroChars = flatHero.querySelectorAll('.lyrics-style2-hero-main > span')
+        expect(heroChars.length).toBe(7)
+        expect(flatHero.parentElement?.className).toContain('justify-center')
+        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('windows')
+
+        // 再切到平面特效：统一通过右键菜单切换，布局与播放控制保持可用
+        switchStyleViaContextMenu('2')
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
+        })
+        expect(document.querySelector('[data-lyrics-style="windows"]')).not.toBeInTheDocument()
+        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('flat-fx')
+        expect(screen.queryByText('LIQUID FX')).toBeNull()
+        const fxTopControls = document.querySelector('.lyrics-immersive-top-controls')
+        expect(fxTopControls).toHaveClass('right-6', 'top-5')
+        expect(document.querySelector('.lyrics-liquid-fx')).toBeInTheDocument()
+        expect(document.querySelectorAll('.lg-glass').length).toBeGreaterThan(0)
+        expect(document.querySelector('.lg-cover-lens')).toBeInTheDocument()
+        expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
+        expect(document.querySelector('.lyrics-fx-main')?.textContent).toBe('这是第一句歌词')
+        // 样式2（flat-fx）当前句不再渲染扫光高光层，文字保持静态纯白
+        expect(document.querySelector('.lyrics-fx-sheen')).toBeNull()
+        expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+        await waitFor(() => expect(mockTogglePlay).toHaveBeenCalledTimes(1))
+
+        // 再切回原版
+        switchStyleViaContextMenu('1')
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+        })
+        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('classic')
+      } finally {
+        localStorage.removeItem('jlocal:lyrics-immersive-style')
+      }
     }
-  })
+  )
+
+  it.runIf(!IS_PRO_EDITION)(
+    '标准版右键菜单只保留样式 1 / 6-1，可切换并持久化，进入与退出沉浸仍正常',
+    async () => {
+      mockTogglePlay.mockClear()
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+      try {
+        render(<LyricsView onClose={() => {}} />)
+        await screen.findByText('这是第一句歌词')
+        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+        })
+        expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+        expect(document.querySelector('.lg-cover-pop-play')).toBeInTheDocument()
+
+        const line = document.querySelector('[data-line-index]') as HTMLElement
+        fireEvent.contextMenu(line)
+        const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+        const styleButtons = Array.from(
+          dialog.querySelectorAll('[role="menuitemradio"]')
+        ) as HTMLElement[]
+        expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '6-1'])
+        expect(styleButtons[0]).toHaveAttribute('aria-checked', 'true')
+        fireEvent.click(styleButtons[1])
+
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+        })
+        expect(document.querySelector('[data-lyrics-style="classic"]')).not.toBeInTheDocument()
+        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css')
+        expect(document.querySelector('[data-apple-css-variant="6-1"]')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
+        expect(screen.getAllByRole('button', { name: '暂停播放' }).length).toBeGreaterThan(0)
+        expect(screen.getByRole('button', { name: '上一首' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '下一首' })).toBeInTheDocument()
+
+        switchStyleViaContextMenu('1')
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+        })
+        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('classic')
+        fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+        await waitFor(() => expect(mockTogglePlay).toHaveBeenCalledTimes(1))
+
+        fireEvent.click(screen.getByRole('button', { name: '退出全屏歌词' }))
+        await waitFor(
+          () => {
+            expect(document.querySelector('[data-lyrics-mode="normal"]')).toBeInTheDocument()
+          },
+          { timeout: 2200 }
+        )
+      } finally {
+        localStorage.removeItem('jlocal:lyrics-immersive-style')
+      }
+    }
+  )
 
   it('Agent 指定样式请求直接进入对应沉浸样式，并在新请求时切换', async () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
     try {
+      const firstStyle = IS_PRO_EDITION ? 'flat-fx' : 'apple-css'
+      const secondStyle = IS_PRO_EDITION ? 'windows' : 'classic'
       const { rerender } = render(
-        <LyricsView onClose={() => {}} agentStyleRequest={{ style: 'flat-fx', seq: 1 }} />
+        <LyricsView onClose={() => {}} agentStyleRequest={{ style: firstStyle, seq: 1 }} />
       )
       await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
+        expect(document.querySelector(`[data-lyrics-style="${firstStyle}"]`)).toBeInTheDocument()
       })
-      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('flat-fx')
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe(firstStyle)
       expect(screen.getByRole('button', { name: '退出全屏歌词' })).toBeInTheDocument()
 
-      rerender(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'windows', seq: 2 }} />)
+      rerender(<LyricsView onClose={() => {}} agentStyleRequest={{ style: secondStyle, seq: 2 }} />)
       await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
+        expect(document.querySelector(`[data-lyrics-style="${secondStyle}"]`)).toBeInTheDocument()
       })
-      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('windows')
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe(secondStyle)
 
       if (IS_PRO_EDITION) {
         rerender(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'wild', seq: 3 }} />)
@@ -670,12 +736,12 @@ describe('LyricsView', () => {
         })
         expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('wild')
       } else {
-        // 标准版构建不含样式4：收到 wild 请求时不切换，也不写入非法偏好
-        rerender(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'wild', seq: 3 }} />)
+        // 标准版构建不含样式 2/3/4：收到隐藏样式请求时不切换，也不写入非法偏好
+        rerender(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'flat-fx', seq: 3 }} />)
         await waitFor(() => {
-          expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
+          expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
         })
-        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('windows')
+        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('classic')
       }
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
@@ -701,7 +767,7 @@ describe('LyricsView', () => {
       ) as HTMLElement[]
       const expectedStyleLabels = IS_PRO_EDITION
         ? ['1', '2', '3', '4', '6-1-1', '6-1-2', '6-2', '7-1', '7-2']
-        : ['1', '2', '3', '6-1', '6-2']
+        : ['1', '6-1']
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(expectedStyleLabels)
       for (const btn of styleButtons) {
         expect(btn).toHaveClass('h-7', 'min-w-[28px]', 'rounded-full')
@@ -718,7 +784,7 @@ describe('LyricsView', () => {
     }
   })
 
-  it('沉浸歌词右键菜单可在 6 的子档之间切换并持久化', async () => {
+  it.runIf(IS_PRO_EDITION)('沉浸歌词右键菜单可在 6 的子档之间切换并持久化', async () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
     try {
       render(<LyricsView onClose={() => {}} />)
@@ -771,7 +837,7 @@ describe('LyricsView', () => {
     }
   })
 
-  it('会恢复上次选择的 Windows 放大歌词界面风格', async () => {
+  it.runIf(IS_PRO_EDITION)('会恢复上次选择的 Windows 放大歌词界面风格', async () => {
     localStorage.setItem('jlocal:lyrics-immersive-style', 'windows')
     try {
       render(<LyricsView onClose={() => {}} />)
@@ -795,7 +861,7 @@ describe('LyricsView', () => {
     }
   })
 
-  it('会恢复上次选择的平面特效放大歌词界面风格', async () => {
+  it.runIf(IS_PRO_EDITION)('会恢复上次选择的平面特效放大歌词界面风格', async () => {
     localStorage.setItem('jlocal:lyrics-immersive-style', 'flat-fx')
     try {
       render(<LyricsView onClose={() => {}} />)
@@ -937,102 +1003,110 @@ describe('LyricsView', () => {
     }
   )
 
-  it('样式3 当前歌词锚定在视口约 47% 处，样式2 保持 30%，样式1 保持居中', async () => {
-    localStorage.setItem('jlocal:lyrics-immersive-style', 'windows')
-    localStorage.removeItem('jlocal:lyrics-font-size')
-    try {
-      render(<LyricsView onClose={() => {}} />)
-      await screen.findByText('这是第一句歌词')
-      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
-      })
-
-      // 模拟 600px 高的歌词视口，当前行中心位于内容流 60px 处（offsetTop 50 + 高度 20 / 2）
-      const bindGeometry = (activeSelector: string) => {
-        const scrollArea = document.querySelector('[data-lyrics-scroll]') as HTMLElement
-        const activeRow = document
-          .querySelector(activeSelector)
-          ?.closest('[data-line-index]') as HTMLElement
-        expect(scrollArea).not.toBeNull()
-        expect(activeRow).not.toBeNull()
-        Object.defineProperty(scrollArea, 'clientHeight', { configurable: true, value: 600 })
-        Object.defineProperty(activeRow, 'offsetTop', { configurable: true, value: 50 })
-        Object.defineProperty(activeRow, 'offsetHeight', { configurable: true, value: 20 })
-      }
-
-      // 样式3：当前行中心贴到视口 47%（282px），内容位移 282 - 60 = 222px
-      bindGeometry('.lyrics-style2-hero-line')
-      fireEvent.click(screen.getByRole('button', { name: '放大歌词' }))
-      await waitFor(() => {
-        expect(
-          (document.querySelector('[data-lyrics-content]') as HTMLElement | null)?.style.transform
-        ).toContain('translateY(222px)')
-      })
-
-      // 样式2：同样的 600px 视口落在 30% 锚点
-      switchStyleViaContextMenu('2')
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
-      })
-      bindGeometry('.lyrics-fx-hero-line')
-      fireEvent.click(screen.getByRole('button', { name: '缩小歌词' }))
-      await waitFor(() => {
-        expect(
-          (document.querySelector('[data-lyrics-content]') as HTMLElement | null)?.style.transform
-        ).toContain('translateY(120px)')
-      })
-
-      // 样式1：回到垂直居中（300 - 60 = 240px）
-      switchStyleViaContextMenu('1')
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
-      })
-      bindGeometry('.lg-lyric-capsule')
-      fireEvent.click(screen.getByRole('button', { name: '放大歌词' }))
-      await waitFor(() => {
-        expect(
-          (document.querySelector('[data-lyrics-content]') as HTMLElement | null)?.style.transform
-        ).toContain('translateY(240px)')
-      })
-    } finally {
-      localStorage.removeItem('jlocal:lyrics-immersive-style')
+  it.runIf(IS_PRO_EDITION)(
+    '样式3 当前歌词锚定在视口约 47% 处，样式2 保持 30%，样式1 保持居中',
+    async () => {
+      localStorage.setItem('jlocal:lyrics-immersive-style', 'windows')
       localStorage.removeItem('jlocal:lyrics-font-size')
+      try {
+        render(<LyricsView onClose={() => {}} />)
+        await screen.findByText('这是第一句歌词')
+        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
+        })
+
+        // 模拟 600px 高的歌词视口，当前行中心位于内容流 60px 处（offsetTop 50 + 高度 20 / 2）
+        const bindGeometry = (activeSelector: string) => {
+          const scrollArea = document.querySelector('[data-lyrics-scroll]') as HTMLElement
+          const activeRow = document
+            .querySelector(activeSelector)
+            ?.closest('[data-line-index]') as HTMLElement
+          expect(scrollArea).not.toBeNull()
+          expect(activeRow).not.toBeNull()
+          Object.defineProperty(scrollArea, 'clientHeight', { configurable: true, value: 600 })
+          Object.defineProperty(activeRow, 'offsetTop', { configurable: true, value: 50 })
+          Object.defineProperty(activeRow, 'offsetHeight', { configurable: true, value: 20 })
+        }
+
+        // 样式3：当前行中心贴到视口 47%（282px），内容位移 282 - 60 = 222px
+        bindGeometry('.lyrics-style2-hero-line')
+        fireEvent.click(screen.getByRole('button', { name: '放大歌词' }))
+        await waitFor(() => {
+          expect(
+            (document.querySelector('[data-lyrics-content]') as HTMLElement | null)?.style.transform
+          ).toContain('translateY(222px)')
+        })
+
+        // 样式2：同样的 600px 视口落在 30% 锚点
+        switchStyleViaContextMenu('2')
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
+        })
+        bindGeometry('.lyrics-fx-hero-line')
+        fireEvent.click(screen.getByRole('button', { name: '缩小歌词' }))
+        await waitFor(() => {
+          expect(
+            (document.querySelector('[data-lyrics-content]') as HTMLElement | null)?.style.transform
+          ).toContain('translateY(120px)')
+        })
+
+        // 样式1：回到垂直居中（300 - 60 = 240px）
+        switchStyleViaContextMenu('1')
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+        })
+        bindGeometry('.lg-lyric-capsule')
+        fireEvent.click(screen.getByRole('button', { name: '放大歌词' }))
+        await waitFor(() => {
+          expect(
+            (document.querySelector('[data-lyrics-content]') as HTMLElement | null)?.style.transform
+          ).toContain('translateY(240px)')
+        })
+      } finally {
+        localStorage.removeItem('jlocal:lyrics-immersive-style')
+        localStorage.removeItem('jlocal:lyrics-font-size')
+      }
     }
-  })
+  )
 
-  it('原版与 Win 版当前歌词行留白充足，Win 版当前句逐字缩放且不依赖左右内边距缩进', async () => {
-    localStorage.removeItem('jlocal:lyrics-immersive-style')
-    try {
-      render(<LyricsView onClose={() => {}} />)
-      await screen.findByText('这是第一句歌词')
-      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
-      })
-      const classicLine = document.querySelector('.lg-lyric-capsule')?.closest('[data-line-index]')
-      expect(classicLine?.className).toContain('px-7')
-
-      switchStyleViaContextMenu('3')
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
-      })
-      const winHero = document.querySelector('.lyrics-style2-hero-line')
-      expect(winHero?.className).toContain('pt-2')
-      expect(winHero?.className).toContain('pb-7')
-      const heroContent = winHero?.firstElementChild as HTMLElement
-      expect(heroContent.style.paddingLeft).toBe('')
-      expect(heroContent.style.paddingRight).toBe('')
-      const heroChars = Array.from(
-        heroContent.querySelectorAll('.lyrics-style2-hero-main > span')
-      ) as HTMLElement[]
-      expect(heroChars.length).toBe(7)
-      expect(heroChars.every((el) => parseFloat(el.style.fontSize) > 0.9)).toBe(true)
-      expect(new Set(heroChars.map((el) => el.style.fontSize)).size).toBeGreaterThan(1)
-    } finally {
+  it.runIf(IS_PRO_EDITION)(
+    '原版与 Win 版当前歌词行留白充足，Win 版当前句逐字缩放且不依赖左右内边距缩进',
+    async () => {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
+      try {
+        render(<LyricsView onClose={() => {}} />)
+        await screen.findByText('这是第一句歌词')
+        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+        })
+        const classicLine = document
+          .querySelector('.lg-lyric-capsule')
+          ?.closest('[data-line-index]')
+        expect(classicLine?.className).toContain('px-7')
+
+        switchStyleViaContextMenu('3')
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
+        })
+        const winHero = document.querySelector('.lyrics-style2-hero-line')
+        expect(winHero?.className).toContain('pt-2')
+        expect(winHero?.className).toContain('pb-7')
+        const heroContent = winHero?.firstElementChild as HTMLElement
+        expect(heroContent.style.paddingLeft).toBe('')
+        expect(heroContent.style.paddingRight).toBe('')
+        const heroChars = Array.from(
+          heroContent.querySelectorAll('.lyrics-style2-hero-main > span')
+        ) as HTMLElement[]
+        expect(heroChars.length).toBe(7)
+        expect(heroChars.every((el) => parseFloat(el.style.fontSize) > 0.9)).toBe(true)
+        expect(new Set(heroChars.map((el) => el.style.fontSize)).size).toBeGreaterThan(1)
+      } finally {
+        localStorage.removeItem('jlocal:lyrics-immersive-style')
+      }
     }
-  })
+  )
 
   it.runIf(IS_PRO_EDITION)('歌词样式统一由右键菜单切换，可切到样式4（狂野平面）', async () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
@@ -1298,31 +1372,104 @@ describe('LyricsView', () => {
     }
   })
 
-  it.runIf(!IS_PRO_EDITION)('标准版忽略 Pro 保存的样式4 偏好并回退默认样式', async () => {
-    localStorage.setItem('jlocal:lyrics-immersive-style', 'wild')
+  it.runIf(!IS_PRO_EDITION)('标准版忽略旧版保存的隐藏样式偏好并统一回退样式 1', async () => {
     try {
-      render(<LyricsView onClose={() => {}} />)
-      await screen.findByText('这是第一句歌词')
-      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
-      })
-      expect(document.querySelector('[data-lyrics-style="wild"]')).toBeNull()
-      expect(document.querySelector('[data-lyrics-style]')).toBeInTheDocument()
+      for (const legacy of ['windows', 'flat-fx', 'apple-css-2', 'wild', 'apple-token']) {
+        localStorage.setItem('jlocal:lyrics-immersive-style', legacy)
+        const { unmount } = render(<LyricsView onClose={() => {}} />)
+        await screen.findByText('这是第一句歌词')
+        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+        })
+        expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+        expect(document.querySelector('[data-lyrics-style="wild"]')).toBeNull()
+        expect(document.querySelector('[data-lyrics-style="windows"]')).toBeNull()
+        expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeNull()
+        expect(document.querySelector('[data-lyrics-style="apple-css-2"]')).toBeNull()
 
-      const line = document.querySelector('[data-line-index]') as HTMLElement
-      fireEvent.contextMenu(line)
-      const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
-      const styleButtons = Array.from(
-        dialog.querySelectorAll('[role="menuitemradio"]')
-      ) as HTMLElement[]
-      expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '2', '3', '6-1', '6-2'])
+        const line = document.querySelector('[data-line-index]') as HTMLElement
+        fireEvent.contextMenu(line)
+        const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+        const styleButtons = Array.from(
+          dialog.querySelectorAll('[role="menuitemradio"]')
+        ) as HTMLElement[]
+        expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '6-1'])
+        unmount()
+      }
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
   })
 
-  it('沉浸歌词右键菜单第一项为「返回主界面」，第二项可切换当前构建支持的歌词样式并退出沉浸模式', async () => {
+  it.runIf(IS_PRO_EDITION)(
+    '沉浸歌词右键菜单第一项为「返回主界面」，第二项可切换当前构建支持的歌词样式并退出沉浸模式',
+    async () => {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+      try {
+        render(<LyricsView onClose={() => {}} />)
+        await screen.findByText('这是第一句歌词')
+        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+        })
+
+        let line = document.querySelector('[data-line-index]') as HTMLElement
+        fireEvent.contextMenu(line)
+        let dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+        let buttons = Array.from(dialog.querySelectorAll('button'))
+        expect(buttons[0].textContent).toContain('返回主界面')
+        expect(buttons[0].getAttribute('role')).toBe('menuitem')
+
+        // 第二个选项：标题标注「开发中」，选项按当前构建显示 1-4、6-7 或 1-3、6
+        expect(dialog.textContent).toContain('切换歌词样式（开发中）')
+        const styleButtons = Array.from(
+          dialog.querySelectorAll('[role="menuitemradio"]')
+        ) as HTMLElement[]
+        expect(styleButtons.map((btn) => btn.textContent)).toEqual([
+          '1',
+          '2',
+          '3',
+          '4',
+          '6-1-1',
+          '6-1-2',
+          '6-2',
+          '7-1',
+          '7-2',
+        ])
+        expect(styleButtons[0]).toHaveAttribute('aria-checked', 'true')
+        expect(styleButtons[1]).toHaveAttribute('aria-checked', 'false')
+
+        fireEvent.click(styleButtons[1])
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
+        })
+        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('flat-fx')
+        expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
+
+        line = document.querySelector('[data-line-index]') as HTMLElement
+        fireEvent.contextMenu(line)
+        dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+        buttons = Array.from(dialog.querySelectorAll('button'))
+        const reopenedStyleButtons = Array.from(
+          dialog.querySelectorAll('[role="menuitemradio"]')
+        ) as HTMLElement[]
+        expect(reopenedStyleButtons[1]).toHaveAttribute('aria-checked', 'true')
+
+        fireEvent.click(buttons[0])
+        await waitFor(
+          () => {
+            expect(document.querySelector('[data-lyrics-mode="normal"]')).toBeInTheDocument()
+          },
+          { timeout: 2200 }
+        )
+      } finally {
+        localStorage.removeItem('jlocal:lyrics-immersive-style')
+      }
+    }
+  )
+
+  it.runIf(!IS_PRO_EDITION)('标准版沉浸歌词右键菜单第二项切到 6-1，第一项返回主界面', async () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
     try {
       render(<LyricsView onClose={() => {}} />)
@@ -1339,24 +1486,18 @@ describe('LyricsView', () => {
       expect(buttons[0].textContent).toContain('返回主界面')
       expect(buttons[0].getAttribute('role')).toBe('menuitem')
 
-      // 第二个选项：标题标注「开发中」，选项按当前构建显示 1-4、6-7 或 1-3、6
-      expect(dialog.textContent).toContain('切换歌词样式（开发中）')
       const styleButtons = Array.from(
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
-      expect(styleButtons.map((btn) => btn.textContent)).toEqual(
-        IS_PRO_EDITION
-          ? ['1', '2', '3', '4', '6-1-1', '6-1-2', '6-2', '7-1', '7-2']
-          : ['1', '2', '3', '6-1', '6-2']
-      )
+      expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '6-1'])
       expect(styleButtons[0]).toHaveAttribute('aria-checked', 'true')
       expect(styleButtons[1]).toHaveAttribute('aria-checked', 'false')
 
       fireEvent.click(styleButtons[1])
       await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
+        expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
       })
-      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('flat-fx')
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css')
       expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
 
       line = document.querySelector('[data-line-index]') as HTMLElement
