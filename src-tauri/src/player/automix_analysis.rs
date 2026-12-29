@@ -262,11 +262,17 @@ impl TrackAnalysis {
 pub const LOUDNESS_WINDOW_SECS: f64 = 8.0;
 /// 曲尾响度分析的回看时长（秒）：需覆盖整段尾静音，再从中截取末尾 8 秒有效音乐作为响度窗口。
 const TAIL_LOUDNESS_LOOKBACK_SECS: f64 = 20.0;
+/// 曲首/曲尾长静音边缘扫描上限（秒）：前 20 秒/后 20 秒窗口找不到可听端点时，
+/// 按 20 秒分块继续向前/向后搜索，最多扫描 120 秒，避免极端文件整曲解码。
+const EDGE_SILENCE_SCAN_MAX_SECS: f64 = 120.0;
+const EDGE_SCAN_CHUNK_SECS: f64 = 20.0;
 /// 有效响度帧门限：低于窗口峰值 5%（约 -26 dB）的帧视为静音/淡出尾音，不计入平均响度。
 const LOUDNESS_GATE_RATIO: f32 = 0.05;
 /// 跳过前导静音的相对门限：仅把低于窗口峰值 0.2%（约 -54 dB）且连续 3 帧（30ms）的片段视为静音，
 /// 避免把弱起、慢渐入等安静的编曲前奏误判成静音而跳过。
 const LEADING_SILENCE_RATIO: f32 = 0.002;
+/// 静音块的绝对峰值下限：低于该值的窗口不参与静音门限计算，视为全静音。
+const SILENCE_PEAK_FLOOR: f32 = 1e-4;
 
 /// 过渡期人声频段能量估计的下限/上限频率（Hz）：约覆盖 1–4 kHz 人声主体。
 pub const VOCAL_BAND_LOW_HZ: f64 = 1000.0;
@@ -304,21 +310,45 @@ impl LoudnessProfile {
 }
 
 /// 分析曲首约 8 秒的响度与峰值，供 AutoMix 过渡期匹配下一首入场响度。
+/// 前 8 秒全静音时按 20 秒分块向后搜索首个可听起点（上限 120 秒），
+/// 再以该起点后的 8 秒作为响度窗口，并把绝对起点写入 `first_audible`。
 pub fn analyze_head_loudness(path: &str) -> Result<LoudnessProfile, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
+    let sample_rate = decoder.sample_rate();
+    if sample_rate == 0 {
+        return Err("sample rate is zero".to_string());
+    }
     let window = decode_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)?;
-    summarize_loudness(
+    if let Some(profile) = summarize_loudness(
+        &window.hop_rms,
+        &window.hop_vocal_rms,
+        &window.hop_peaks,
+        window.envelope_rate,
+    ) {
+        return Ok(profile);
+    }
+    let Some(audible_start_frames) = locate_head_audible_start(&mut decoder, sample_rate)? else {
+        return Err("音频窗口为静音或无法测量响度".to_string());
+    };
+    let rate = sample_rate as f64;
+    decoder
+        .seek(audible_start_frames)
+        .map_err(|e| e.to_string())?;
+    let window = decode_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)?;
+    let mut profile = summarize_loudness(
         &window.hop_rms,
         &window.hop_vocal_rms,
         &window.hop_peaks,
         window.envelope_rate,
     )
-    .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
+    .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())?;
+    profile.first_audible += audible_start_frames as f64 / rate;
+    Ok(profile)
 }
 
-/// 分析曲尾响度、峰值与尾静音时长：回看曲尾约 20 秒，定位最后一个可听帧，
-/// 再以该点截取末尾 8 秒作为响度匹配窗口。这样文件末尾的静音既不会被算进响度窗口，
-/// 也能让过渡终点对齐到可听曲尾，而不是文件末尾。
+/// 分析曲尾响度、峰值与尾静音时长：先回看曲尾约 20 秒，定位最后一个可听帧，
+/// 再以该点截取末尾 8 秒作为响度匹配窗口。若最后 20 秒全是尾静音，
+/// 按 20 秒分块向前搜索真正的可听曲尾（上限 120 秒），使长尾静音也能被识别并跳过。
 pub fn analyze_tail_loudness(path: &str) -> Result<LoudnessProfile, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
     let sample_rate = decoder.sample_rate();
@@ -329,11 +359,24 @@ pub fn analyze_tail_loudness(path: &str) -> Result<LoudnessProfile, String> {
     if total_frames == 0 {
         return Err("frame count unavailable".to_string());
     }
-    let lookback_frames = (sample_rate as f64 * TAIL_LOUDNESS_LOOKBACK_SECS).round() as usize;
+    let rate = sample_rate as f64;
+    let lookback_frames = (rate * TAIL_LOUDNESS_LOOKBACK_SECS).round() as usize;
     let target = total_frames.saturating_sub(lookback_frames);
     decoder.seek(target).map_err(|e| e.to_string())?;
     let window = decode_loudness_window(&mut decoder, TAIL_LOUDNESS_LOOKBACK_SECS)?;
-    summarize_tail_loudness(&window).ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
+    if let Some(profile) = summarize_tail_loudness(&window) {
+        return Ok(profile);
+    }
+    let Some(audible_end_frames) = locate_tail_audible_end(&mut decoder, rate, total_frames)?
+    else {
+        return Err("音频窗口为静音或无法测量响度".to_string());
+    };
+    let profile = decode_tail_loudness_window(&mut decoder, rate, audible_end_frames)?;
+    let trailing_frames = total_frames.saturating_sub(audible_end_frames);
+    Ok(LoudnessProfile {
+        trailing_silence: trailing_frames as f64 / rate,
+        ..profile
+    })
 }
 
 /// 一段音频窗口按 10ms 帧采集的响度序列与解码长度信息。
@@ -653,10 +696,171 @@ fn summarize_tail_loudness(window: &LoudnessWindow) -> Option<LoudnessProfile> {
     profile.is_valid().then_some(profile)
 }
 
+/// 在一个响度窗口内按与曲首/曲尾相同的静音门限定位连续可听区间：
+/// 返回 `(首个可听 hop, 最后一个可听 hop 的后一位)`；全静音或无效窗口返回 None。
+fn audible_hop_bounds(hop_rms: &[f32], hop_peaks: &[f32]) -> Option<(usize, usize)> {
+    if hop_rms.is_empty() || hop_rms.len() != hop_peaks.len() {
+        return None;
+    }
+    let peak = hop_peaks
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0f32, f32::max);
+    if !peak.is_finite() || peak < SILENCE_PEAK_FLOOR {
+        return None;
+    }
+    let gate = (peak * LEADING_SILENCE_RATIO).max(SILENCE_PEAK_FLOOR);
+    let is_audible = |v: f32| v.is_finite() && v >= gate;
+    let first = hop_rms
+        .windows(3)
+        .position(|frames| frames.iter().all(|&v| is_audible(v)))
+        .or_else(|| hop_rms.iter().position(|&v| is_audible(v)))?;
+    let end = hop_rms
+        .windows(3)
+        .rposition(|frames| frames.iter().all(|&v| is_audible(v)))
+        .map(|start| start + 3)
+        .or_else(|| hop_rms.iter().rposition(|&v| is_audible(v)).map(|i| i + 1))?;
+    (end > first).then_some((first, end))
+}
+
+/// 前 8 秒全静音时，从第 8 秒起按 20 秒分块向后搜索首个可听起点（最多 120 秒），
+/// 返回从曲目起点算起的绝对帧位置。
+fn locate_head_audible_start(
+    decoder: &mut AudioDecoder,
+    sample_rate: u32,
+) -> Result<Option<usize>, String> {
+    let rate = sample_rate as f64;
+    let chunk_frames = ((rate * EDGE_SCAN_CHUNK_SECS).round() as usize).max(1);
+    let max_scan_frames = ((rate * EDGE_SILENCE_SCAN_MAX_SECS).round() as usize).max(1);
+    let first_window_frames = ((rate * LOUDNESS_WINDOW_SECS).round() as usize).max(1);
+    let mut chunk_start = first_window_frames;
+    while chunk_start < max_scan_frames {
+        let want_frames = chunk_frames.min(max_scan_frames - chunk_start);
+        decoder.seek(chunk_start).map_err(|e| e.to_string())?;
+        let window = decode_loudness_window(decoder, want_frames as f64 / rate)?;
+        if window.decoded_frames == 0 {
+            return Ok(None);
+        }
+        if let Some((first_hop, _end)) = audible_hop_bounds(&window.hop_rms, &window.hop_peaks) {
+            let rel_frames = (first_hop as u64)
+                .saturating_mul(window.hop_frames as u64)
+                .min(window.decoded_frames);
+            return Ok(Some(chunk_start + rel_frames as usize));
+        }
+        if window.decoded_frames < want_frames as u64 {
+            return Ok(None);
+        }
+        chunk_start += want_frames;
+    }
+    Ok(None)
+}
+
+/// 从曲尾向曲首按 20 秒分块搜索可听曲尾（最多 120 秒），返回最后一个连续可听帧之后的
+/// 绝对帧位置；全静音或超过扫描上限时返回 None。
+fn locate_tail_audible_end(
+    decoder: &mut AudioDecoder,
+    rate: f64,
+    total_frames: usize,
+) -> Result<Option<usize>, String> {
+    let chunk_frames = ((rate * EDGE_SCAN_CHUNK_SECS).round() as usize).max(1);
+    let scan_limit_frames = ((rate * EDGE_SILENCE_SCAN_MAX_SECS).round() as usize).max(1);
+    let scan_start = total_frames.saturating_sub(scan_limit_frames);
+    let mut chunk_end = total_frames;
+    while chunk_end > scan_start {
+        let chunk_start = chunk_end.saturating_sub(chunk_frames).max(scan_start);
+        let want_frames = chunk_end - chunk_start;
+        decoder.seek(chunk_start).map_err(|e| e.to_string())?;
+        let window = decode_loudness_window(decoder, want_frames as f64 / rate)?;
+        if let Some((_first, end_hop)) = audible_hop_bounds(&window.hop_rms, &window.hop_peaks) {
+            let end_rel_frames = (end_hop as u64)
+                .saturating_mul(window.hop_frames as u64)
+                .min(window.decoded_frames)
+                .min(want_frames as u64);
+            if end_rel_frames > 0 {
+                return Ok(Some(chunk_start + end_rel_frames as usize));
+            }
+        }
+        if chunk_start == scan_start {
+            break;
+        }
+        chunk_end = chunk_start;
+    }
+    Ok(None)
+}
+
+/// 在已定位的可听曲尾前截取末尾 8 秒有效音乐并汇总响度（尾静音由调用方按文件总帧数写入）。
+fn decode_tail_loudness_window(
+    decoder: &mut AudioDecoder,
+    rate: f64,
+    audible_end_frames: usize,
+) -> Result<LoudnessProfile, String> {
+    let window_frames = ((rate * LOUDNESS_WINDOW_SECS).round() as usize).max(1);
+    let start_frames = audible_end_frames.saturating_sub(window_frames);
+    let span_frames = audible_end_frames.saturating_sub(start_frames);
+    if span_frames == 0 {
+        return Err("音频窗口为静音或无法测量响度".to_string());
+    }
+    decoder.seek(start_frames).map_err(|e| e.to_string())?;
+    let window = decode_loudness_window(decoder, span_frames as f64 / rate)?;
+    summarize_loudness(
+        &window.hop_rms,
+        &window.hop_vocal_rms,
+        &window.hop_peaks,
+        window.envelope_rate,
+    )
+    .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
+}
+
 /// 解码并分析单个音频文件。失败返回可读原因，由调用方回退。
 pub fn analyze_file(path: &str) -> Result<TrackAnalysis, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
-    analyze_decoder(&mut decoder)
+    let sample_rate = decoder.sample_rate();
+    if sample_rate == 0 {
+        return Err("sample rate is zero".to_string());
+    }
+    match analyze_decoder(&mut decoder) {
+        Ok(analysis) => Ok(analysis),
+        Err(first_error) => {
+            // 曲首超过 45 秒分析窗口的长前导静音会导致整窗无足够音乐而失败：
+            // 定位首个可听起点后从该处重新取分析窗，再把时间字段换算回曲目绝对时间。
+            let rate = sample_rate as f64;
+            let Some(audible_start_frames) = locate_head_audible_start(&mut decoder, sample_rate)?
+            else {
+                return Err(first_error);
+            };
+            let audible_start_secs = audible_start_frames as f64 / rate;
+            if audible_start_secs < 1.0 {
+                return Err(first_error);
+            }
+            let actual_frames = decoder
+                .seek(audible_start_frames)
+                .map_err(|e| e.to_string())?;
+            let local = analyze_decoder(&mut decoder).map_err(|_| first_error)?;
+            Ok(shift_track_analysis(local, actual_frames as f64 / rate))
+        }
+    }
+}
+
+fn shift_track_analysis(local: TrackAnalysis, segment_start_secs: f64) -> TrackAnalysis {
+    if !segment_start_secs.is_finite() || segment_start_secs <= 0.0 || local.bpm <= 0.0 {
+        return local;
+    }
+    let period = 60.0 / local.bpm;
+    let absolute_first = segment_start_secs + local.beat_phase;
+    let beat_phase = absolute_first.rem_euclid(period);
+    let q = (absolute_first / period).floor() as i64;
+    let q_mod = q.rem_euclid(BEATS_PER_BAR as i64) as usize;
+    let downbeat_index = ((local.downbeat_index as usize + q_mod) % BEATS_PER_BAR) as u8;
+    TrackAnalysis {
+        bpm: local.bpm,
+        beat_phase,
+        confidence: local.confidence,
+        first_audible: segment_start_secs + local.first_audible,
+        strong_entry: segment_start_secs + local.strong_entry,
+        downbeat_index,
+        downbeat_confidence: local.downbeat_confidence,
+    }
 }
 
 fn tail_grid_from_local(local: &TrackAnalysis, segment_start_secs: f64) -> Option<BeatGrid> {
@@ -700,11 +904,44 @@ pub fn analyze_tail_beat(path: &str) -> Result<Option<BeatGrid>, String> {
     };
     let segment_start_secs = actual_frames as f64 / rate;
     let bands = decode_envelope_bands(&mut decoder, TAIL_ANALYSIS_SECS)?;
+    if let Some(local) =
+        analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
+    {
+        if let Some(grid) = tail_grid_from_local(&local, segment_start_secs) {
+            return Ok(Some(grid));
+        }
+    }
+    if total_frames == 0 {
+        return Ok(None);
+    }
+    // 曲尾 16 秒窗口落在长尾静音里（或只剩很少音乐导致置信度不足）时，
+    // 定位真正的可听曲尾后再重试一次；正常曲目低置信度不重复解码。
+    let Some(audible_end_frames) = locate_tail_audible_end(&mut decoder, rate, total_frames)?
+    else {
+        return Ok(None);
+    };
+    let trailing_gap_frames = total_frames.saturating_sub(audible_end_frames);
+    let retry_min_gap_frames = ((rate * 0.25).round() as usize).max(1);
+    if trailing_gap_frames < retry_min_gap_frames {
+        return Ok(None);
+    }
+    let retry_target = audible_end_frames.saturating_sub(target_window);
+    let retry_actual = if retry_target > 0 {
+        decoder.seek(retry_target).map_err(|e| e.to_string())?
+    } else {
+        0
+    };
+    let span_frames = audible_end_frames.saturating_sub(retry_actual);
+    if span_frames == 0 {
+        return Ok(None);
+    }
+    let span_secs = (span_frames as f64 / rate).min(TAIL_ANALYSIS_SECS);
+    let bands = decode_envelope_bands(&mut decoder, span_secs)?;
     let Some(local) = analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
     else {
         return Ok(None);
     };
-    Ok(tail_grid_from_local(&local, segment_start_secs))
+    Ok(tail_grid_from_local(&local, retry_actual as f64 / rate))
 }
 
 fn analyze_decoder(decoder: &mut AudioDecoder) -> Result<TrackAnalysis, String> {
@@ -1398,6 +1635,138 @@ mod tests {
             t += period;
         }
         env
+    }
+
+    fn click_pcm(bpm: f64, phase_secs: f64, secs: f64, rate: u32) -> Vec<f32> {
+        let rate_f = rate as f64;
+        let n = (secs * rate_f) as usize;
+        let mut samples = vec![0.0f32; n];
+        for (i, sample) in samples.iter_mut().enumerate() {
+            let t = i as f64 / rate_f;
+            *sample = (0.02 * (2.0 * std::f64::consts::PI * 220.0 * t).sin()) as f32;
+        }
+        let period = 60.0 / bpm;
+        let click_len = (0.025 * rate_f) as usize;
+        let mut t = phase_secs;
+        while t < secs {
+            let start = (t * rate_f).round() as usize;
+            for offset in 0..click_len {
+                let idx = start + offset;
+                if idx >= n {
+                    break;
+                }
+                let elapsed = offset as f64 / rate_f;
+                let decay = (-elapsed * 50.0).exp();
+                let burst = 0.85 * decay * (2.0 * std::f64::consts::PI * 120.0 * elapsed).sin();
+                samples[idx] = (samples[idx] as f64 + burst) as f32;
+            }
+            t += period;
+        }
+        samples
+    }
+
+    fn write_stereo_wav(path: &std::path::Path, sample_rate: u32, mono: &[f32]) {
+        let mut data = Vec::with_capacity(mono.len() * 4);
+        for &sample in mono {
+            let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+            data.extend_from_slice(&value.to_le_bytes());
+            data.extend_from_slice(&value.to_le_bytes());
+        }
+        let data_len = data.len() as u32;
+        let mut bytes = Vec::with_capacity(44 + data.len());
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+        bytes.extend_from_slice(b"WAVE");
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&sample_rate.to_le_bytes());
+        bytes.extend_from_slice(&(sample_rate * 4).to_le_bytes());
+        bytes.extend_from_slice(&4u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_len.to_le_bytes());
+        bytes.extend_from_slice(&data);
+        std::fs::write(path, bytes).expect("write wav fixture");
+    }
+
+    #[test]
+    fn tail_loudness_and_tail_beat_scan_long_trailing_silence() {
+        const RATE: u32 = 12_000;
+        const MUSIC_SECS: f64 = 16.0;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        for silence_secs in [0u32, 5, 15, 30, 60] {
+            let mut samples = click_pcm(120.0, 0.1, MUSIC_SECS, RATE);
+            samples.resize(samples.len() + silence_secs as usize * RATE as usize, 0.0);
+            let path_buf = tmp.path().join(format!("tail-silence-{silence_secs}.wav"));
+            write_stereo_wav(&path_buf, RATE, &samples);
+            let path = path_buf.to_string_lossy().to_string();
+
+            let tail = analyze_tail_loudness(&path)
+                .unwrap_or_else(|err| panic!("{silence_secs}s 尾静音应可测量：{err}"));
+            assert!(
+                (tail.trailing_silence - silence_secs as f64).abs() < 0.15,
+                "{silence_secs}s 尾静音识别偏差：{tail:?}"
+            );
+            assert!(tail.is_valid(), "{silence_secs}s profile invalid: {tail:?}");
+
+            let grid = analyze_tail_beat(&path)
+                .unwrap_or_else(|err| panic!("{silence_secs}s 尾静音 tail beat 失败：{err}"))
+                .unwrap_or_else(|| panic!("{silence_secs}s 尾静音应定位到可听曲尾拍点"));
+            assert!(
+                (grid.bpm - 120.0).abs() < 2.0,
+                "{silence_secs}s expected ~120 BPM, got {grid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn head_loudness_scans_long_leading_silence() {
+        const RATE: u32 = 12_000;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut samples = vec![0.0f32; 30 * RATE as usize];
+        samples.extend(click_pcm(120.0, 0.1, 16.0, RATE));
+        let path_buf = tmp.path().join("head-silence-30.wav");
+        write_stereo_wav(&path_buf, RATE, &samples);
+        let path = path_buf.to_string_lossy().to_string();
+
+        let head = analyze_head_loudness(&path).expect("30s 前导静音后应能测量曲首响度");
+        assert!(head.is_valid(), "{head:?}");
+        assert!(
+            (head.first_audible - 30.0).abs() < 0.15,
+            "first_audible {} vs 30s: {head:?}",
+            head.first_audible
+        );
+        assert!(head.rms > 0.005, "{head:?}");
+    }
+
+    #[test]
+    fn beat_analysis_scans_long_leading_silence() {
+        const RATE: u32 = 12_000;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut samples = vec![0.0f32; 60 * RATE as usize];
+        samples.extend(click_pcm(120.0, 0.1, 20.0, RATE));
+        let path_buf = tmp.path().join("beat-head-silence-60.wav");
+        write_stereo_wav(&path_buf, RATE, &samples);
+        let path = path_buf.to_string_lossy().to_string();
+
+        let analysis = analyze_file(&path).expect("60s 前导静音后应能分析节拍");
+        assert!(
+            (analysis.bpm - 120.0).abs() < 2.0,
+            "expected ~120 BPM, got {analysis:?}"
+        );
+        assert!(
+            (analysis.first_audible - 60.0).abs() < 0.2,
+            "first_audible {} vs 60s: {analysis:?}",
+            analysis.first_audible
+        );
+        let phase_delta = (analysis.beat_phase - 0.1).abs();
+        assert!(
+            phase_delta < 0.08,
+            "beat_phase {} vs 0.1: {analysis:?}",
+            analysis.beat_phase
+        );
     }
 
     #[test]
