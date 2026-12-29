@@ -2,6 +2,14 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_14: VersionEntry[] = [
   {
+    version: 'v1.14.6',
+    date: '2026-12-29',
+    changes: [
+      '更新提示更克制：移除设置键红点与启动时自动提醒，只有主动进入设置才静默检查；新版本提示点只显示在设置内「通用」页签',
+      '关于页按钮改为「复制该段提示词给AI」：AI 会先确认电脑系统与架构，核对各产品最新有匹配安装包的版本，再说明是否需要更新并确认安装方式',
+    ],
+  },
+  {
     version: 'v1.14.5',
     date: '2026-12-29',
     changes: [
@@ -66,6 +74,14 @@ export const VERSION_HISTORY_V1_14: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_14: VersionEntry[] = [
+  {
+    version: 'v1.14.6',
+    date: '2026-12-29',
+    changes: [
+      'Quieter update prompts: removed the Settings sidebar red dot and startup update check/toast; updates are checked silently only after you open Settings, with the indicator shown inside the General tab',
+      'The About button now reads “Copy prompt for AI”: AI first confirms your OS and architecture, checks each product’s newest version that actually has a matching installer, then explains whether an update is available and confirms how to install it',
+    ],
+  },
   {
     version: 'v1.14.5',
     date: '2026-12-29',

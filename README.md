@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.5** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.6** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,11 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.14.6 (2026-12-29)
+
+- Quieter update prompts: removed the Settings sidebar red dot and startup update check/toast; updates are checked silently only after you open Settings, with the indicator shown inside the General tab.
+- About & updates: the copy button now reads “Copy prompt for AI”; the prompt asks AI to confirm your OS and architecture, check each product’s newest version that actually has a matching installer, and then explain whether an update is available and confirm how to install it.
 
 ### v1.14.5 (2026-12-29)
 

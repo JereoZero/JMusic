@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.14.6 (2026-12-29)
+
+> 1.14.6 小版本：收口设置更新提示体验。移除侧栏设置键红点与启动自动检查/提醒，改为仅在用户主动进入设置页时静默检查，并在设置内「通用」页签显示提示点；更新提示词补齐系统与架构确认、最新有匹配安装包版本核对；关于页按钮文案改为「复制该段提示词给AI」。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### 🔔 更新提示与交互
+
+- 移除启动时自动检查更新及「发现新版本」toast，取消侧栏「设置」按钮上的更新红点；只在用户主动进入设置页后静默检查，提示点仅显示在设置内「通用」页签。
+- 关于页复制按钮改为「复制该段提示词给AI」，复制成功提示与说明文案同步调整；说明明确应用只比较仓库版本号，最新版本不一定有匹配安装包。
+- 更新提示词补充：先确认操作系统与真实 CPU 架构（Windows x64/arm64，macOS Intel 与 Apple Silicon，M 系列按 arm64，universal 包兼容，Rosetta 等转译环境以真实硬件为准）；逐个版本核对 GitHub Release 实际资产，区分仓库最新版本与三个产品各自「最新有匹配安装包的版本」；无匹配包或版本不高于当前版本时明确说明，不假设最新 tag 一定有包；下载前确认目标版本与安装方式。
+
+### ✅ 验证与版本
+
+- 标准版：`npm run check` 通过（typecheck、lint、format:check；236 个测试文件：235 通过 / 1 跳过，2024 用例通过 / 16 跳过）。
+- Pro 版：`npm run check:pro` 通过（typecheck:pro；236 个测试文件，2036 用例通过 / 4 跳过）；`npm run typecheck:aura` 通过。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.6`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.14.5 (2026-12-29)
 
 > 1.14.5 小版本：按用户指令合入 9 号第二轮大检查候选 `accept/9-20261229-bigcheck-2 @ ca57db6`（merge commit `a8e133c`，基线 v1.14.4 `51e2214`），并追加设置更新提示词 `12215df` 与 Pro 用户可见名称标记 `f051402`。候选含 3 号歌词样式 1 控件与 B3 双栏右键菜单、5 号 Aura (Beta) 原型、6 号 AutoMix 自适应人声衰减/制作人模式选曲/分析持久化、7 号高采样率 M4A 与 MP3/AAC gapless、8 号封面预热与滚动回填、9 号 Agent/CLI 临时停用，以及无编号分支 `fix/win-mini-hover-snap @ fc96e33`（已按用户本轮合入指令纳入，提交人编号仍待补确认）。快照后提交（`ae0bf52`、`12b8500`、`ff40bf9`、`bc54207`、`4877d55` 等）未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本完成版本推进与 tag，未构建/安装正式包。
