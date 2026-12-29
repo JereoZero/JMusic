@@ -194,6 +194,140 @@ describe('DetailMotionStage', () => {
     expect(document.querySelector('[data-cover-morph="leave"]')).not.toBeNull()
   })
 
+  it('详情内切换专辑后通知列表定位新实体，退出时封面飞回新专辑卡片而不是旧卡片', () => {
+    mockCoverRects()
+    const animations = installFakeAnimate()
+    const onRevealDetailKey = vi.fn()
+
+    function SwitchHarness() {
+      const [key, setKey] = useState<string | null>(null)
+      return (
+        <DetailMotionStage
+          detailKey={key}
+          onRevealDetailKey={onRevealDetailKey}
+          grid={
+            <div>
+              {['album:a', 'album:b'].map((cardKey) => (
+                <button
+                  key={cardKey}
+                  type="button"
+                  data-motion-card=""
+                  data-motion-key={cardKey}
+                  onClick={() => setKey(cardKey)}
+                >
+                  {cardKey === 'album:a' ? '卡片A' : '卡片B'}
+                  <div data-cover-visual="" style={{ borderRadius: '16px' }}>
+                    <img src={`${cardKey}.png`} alt="" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          }
+          detail={
+            key ? (
+              <div>
+                <button type="button" data-detail-cover="" onClick={() => setKey(null)}>
+                  返回网格
+                  <div data-cover-visual="" style={{ borderRadius: '24px' }}>
+                    <img src={`${key}.png`} alt="" />
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKey(key === 'album:a' ? 'album:b' : 'album:a')}
+                >
+                  切换另一张
+                </button>
+              </div>
+            ) : null
+          }
+        />
+      )
+    }
+
+    render(<SwitchHarness />)
+    fireEvent.click(screen.getByText('卡片A'))
+    act(() => animations[0]?.onfinish?.())
+    expect(onRevealDetailKey).not.toHaveBeenCalled()
+
+    // 详情内通过二级菜单切到 B：隐藏网格立即定位 B
+    fireEvent.click(screen.getByText('切换另一张'))
+    expect(onRevealDetailKey).toHaveBeenCalledWith('album:b')
+
+    fireEvent.click(screen.getByText('返回网格'))
+    const overlay = document.querySelector('[data-cover-morph="leave"]')
+    expect(overlay).not.toBeNull()
+    const cardACover = document.querySelector(
+      '[data-motion-key="album:a"] [data-cover-visual]'
+    ) as HTMLElement
+    const cardBCover = document.querySelector(
+      '[data-motion-key="album:b"] [data-cover-visual]'
+    ) as HTMLElement
+    expect(cardBCover).toHaveClass('motion-cover-hidden')
+    expect(cardACover).not.toHaveClass('motion-cover-hidden')
+  })
+
+  it('返回目标卡片位于虚拟网格视口外时跳过飞回覆盖层，避免封面飞出屏幕', () => {
+    installFakeAnimate()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.hasAttribute('data-virtual-cover-grid')) {
+        return { left: 0, top: 0, width: 400, height: 400 } as DOMRect
+      }
+      if (this.hasAttribute('data-cover-visual')) {
+        return (
+          this.closest('[data-detail-cover]')
+            ? { left: 100, top: 100, width: 160, height: 160 }
+            : { left: 700, top: 800, width: 180, height: 180 }
+        ) as DOMRect
+      }
+      return { left: 0, top: 0, width: 0, height: 0 } as DOMRect
+    })
+
+    function OffscreenHarness() {
+      const [key, setKey] = useState<string | null>(null)
+      return (
+        <DetailMotionStage
+          detailKey={key}
+          grid={
+            <div data-virtual-cover-grid="">
+              <button
+                type="button"
+                data-motion-card=""
+                data-motion-key="album:a"
+                onClick={() => setKey('album:a')}
+              >
+                屏外卡片
+                <div data-cover-visual="">
+                  <img src="a.png" alt="" />
+                </div>
+              </button>
+            </div>
+          }
+          detail={
+            key ? (
+              <button type="button" data-detail-cover="" onClick={() => setKey(null)}>
+                返回
+                <div data-cover-visual="">
+                  <img src="a.png" alt="" />
+                </div>
+              </button>
+            ) : null
+          }
+        />
+      )
+    }
+
+    render(<OffscreenHarness />)
+    fireEvent.click(screen.getByText('屏外卡片'))
+    fireEvent.click(screen.getByText('返回'))
+    expect(document.querySelector('[data-cover-morph="leave"]')).toBeNull()
+    expect(document.querySelector('[data-motion-card] [data-cover-visual]')).not.toHaveClass(
+      'motion-cover-hidden'
+    )
+  })
+
   it('减少动态效果时跳过共享封面与面板入场', () => {
     mockCoverRects()
     installFakeAnimate()

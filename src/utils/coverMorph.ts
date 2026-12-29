@@ -39,6 +39,19 @@ export function toRectLike(rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'heigh
   }
 }
 
+/** 目标封面至少 35% 面积落在网格滚动视口内才执行返回 FLIP，避免飞向虚拟列表屏外的占位行 */
+export function isRectVisibleWithin(target: RectLike, viewport: RectLike): boolean {
+  if (viewport.width <= 0 || viewport.height <= 0) return false
+  const overlapX =
+    Math.min(target.left + target.width, viewport.left + viewport.width) -
+    Math.max(target.left, viewport.left)
+  const overlapY =
+    Math.min(target.top + target.height, viewport.top + viewport.height) -
+    Math.max(target.top, viewport.top)
+  if (overlapX <= 0 || overlapY <= 0) return false
+  return overlapX * overlapY >= target.width * target.height * 0.35
+}
+
 export function computeCoverMorph(source: RectLike, target: RectLike): CoverMorphMetrics {
   const scaleX = source.width > 0 ? target.width / source.width : 1
   const scaleY = source.height > 0 ? target.height / source.height : 1

@@ -217,6 +217,15 @@ export default function PlaylistsView() {
 
   const detailKey = selectedPlaylist ? `playlist:${selectedPlaylist.id}` : null
 
+  // 详情内切换歌单后，让隐藏网格立刻停到当前歌单卡片，退出时封面飞回真实可见的位置
+  const handleRevealDetailKey = useCallback((key: string) => {
+    if (!key.startsWith('playlist:')) return
+    gridRef.current?.scrollToKey(key.slice('playlist:'.length), {
+      align: 'center',
+      behavior: 'auto',
+    })
+  }, [])
+
   const detailNode = selectedPlaylist ? (
     <div className="h-full flex min-h-0">
       <EntityRail
@@ -356,7 +365,12 @@ export default function PlaylistsView() {
 
   return (
     <>
-      <DetailMotionStage detailKey={detailKey} detail={detailNode} grid={gridNode} />
+      <DetailMotionStage
+        detailKey={detailKey}
+        detail={detailNode}
+        onRevealDetailKey={handleRevealDetailKey}
+        grid={gridNode}
+      />
 
       {/* 歌单右键菜单全视图只保留一份；详情内不展示前移 / 后移一位 */}
       <PlaylistContextMenu

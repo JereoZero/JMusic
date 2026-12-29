@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import DetailMotionStage from '../components/DetailMotionStage'
 import { useAlbumsBrowse } from '../hooks/useAlbumsBrowse'
 import { useAlbumsLocate } from '../hooks/useAlbumsLocate'
@@ -15,6 +16,25 @@ export default function AlbumsView() {
   const menus = useAlbumsMenus()
   const browse = useAlbumsBrowse({ onCloseMenus: menus.closeBoth })
   const locate = useAlbumsLocate(browse)
+  const { gridRef } = locate
+
+  // 详情内切换专辑 / 歌手后，让隐藏网格立刻停到当前实体卡片，退出时封面飞回真实可见的位置
+  const handleRevealDetailKey = useCallback(
+    (key: string) => {
+      if (key.startsWith('album:')) {
+        gridRef.current?.scrollToKey(key.slice('album:'.length), {
+          align: 'center',
+          behavior: 'auto',
+        })
+      } else if (key.startsWith('artist:')) {
+        gridRef.current?.scrollToKey(key.slice('artist:'.length), {
+          align: 'center',
+          behavior: 'auto',
+        })
+      }
+    },
+    [gridRef]
+  )
 
   const selectedAlbum = browse.selectedAlbum
   const selectedArtist = browse.selectedArtist
@@ -93,6 +113,7 @@ export default function AlbumsView() {
     <DetailMotionStage
       detailKey={detailKey}
       detail={detailNode}
+      onRevealDetailKey={handleRevealDetailKey}
       grid={
         <AlbumsGridPane
           mode={browse.mode}
@@ -111,7 +132,7 @@ export default function AlbumsView() {
           artists={browse.artists}
           albumFilterArtist={browse.albumFilterArtist}
           onClearArtistFilter={() => browse.setArtistAlbumFilterKey(null)}
-          gridRef={locate.gridRef}
+          gridRef={gridRef}
           locatedKey={locate.locatedKey}
           locatePulseSeq={locate.locatePulseSeq}
           customCoverSongOf={browse.customCoverSongOf}

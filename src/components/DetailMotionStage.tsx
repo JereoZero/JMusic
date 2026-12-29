@@ -15,6 +15,8 @@ import {
   captureCoverSnapshot,
   compensateScaledRadius,
   computeCoverMorph,
+  isRectVisibleWithin,
+  toRectLike,
   shouldAnimateDetailMotion,
   type CoverSnapshot,
   type RectLike,
@@ -26,6 +28,11 @@ interface DetailMotionStageProps {
   grid: ReactNode
   detail: ReactNode
   className?: string
+  /**
+   * 详情内切换实体（左侧二级菜单 / 跨实体跳转）时，通知列表把隐藏网格定位到当前实体，
+   * 保证退出详情时网格已停在最后查看的专辑/歌手/歌单位置，共享封面也能飞回真实可见的卡片。
+   */
+  onRevealDetailKey?: (detailKey: string) => void
 }
 
 interface MorphState {
@@ -54,6 +61,7 @@ export default function DetailMotionStage({
   grid,
   detail,
   className,
+  onRevealDetailKey,
 }: DetailMotionStageProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const gridStageRef = useRef<HTMLDivElement>(null)
@@ -135,6 +143,8 @@ export default function DetailMotionStage({
 
       const source = pendingSourceRef.current
       pendingSourceRef.current = null
+      // 非卡片点击进入（搜索、歌曲列表跨视图跳转）时列表此前没定位到当前实体，先让隐藏网格落位
+      if (!source) onRevealDetailKey?.(detailKey)
       if (!shouldAnimateDetailMotion()) return
       setEntering(true)
       if (canUseCoverMorph() && source && target && detailCover) {
@@ -166,6 +176,18 @@ export default function DetailMotionStage({
       const target = targetCover ? captureCoverSnapshot(targetCover) : null
       if (!targetCover || !target) return
 
+      // 虚拟列表 overscan 行可能位于视口外；此时不要飞向屏外坐标，直接保持网格淡入
+      const scrollEl = gridRoot.querySelector<HTMLElement>('[data-virtual-cover-grid]')
+      const viewportRect = scrollEl?.getBoundingClientRect()
+      if (
+        viewportRect &&
+        viewportRect.width > 0 &&
+        viewportRect.height > 0 &&
+        !isRectVisibleWithin(target.rect, toRectLike(viewportRect))
+      ) {
+        return
+      }
+
       targetCover.classList.add('motion-cover-hidden')
       hiddenCoverRef.current = targetCover
       setMorph({
@@ -178,14 +200,16 @@ export default function DetailMotionStage({
       return
     }
 
-    // 详情内切换（二级菜单条目 / 专辑详情点歌手名）：不触发网格过渡，只刷新反向快照
+    // 详情内切换（二级菜单条目 / 专辑详情点歌手名）：不触发网格过渡，只刷新反向快照，
+    // 并让隐藏网格提前滚到新实体，退出详情时看到的就是当前实体所在的卡片。
     if (detailKey && prevKey) {
+      onRevealDetailKey?.(detailKey)
       const detailCover =
         detailRef.current?.querySelector<HTMLElement>('[data-detail-cover] [data-cover-visual]') ??
         null
       lastDetailSnapshotRef.current = detailCover ? captureCoverSnapshot(detailCover) : null
     }
-  }, [detailKey, cancelMorphAnimation])
+  }, [detailKey, cancelMorphAnimation, onRevealDetailKey])
 
   // 面板入场动画结束（或测试环境没有 animationend 时的兜底）
   useLayoutEffect(() => {

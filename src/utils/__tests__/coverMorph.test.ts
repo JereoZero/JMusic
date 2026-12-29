@@ -4,6 +4,7 @@ import {
   captureCoverSnapshot,
   compensateScaledRadius,
   computeCoverMorph,
+  isRectVisibleWithin,
   shouldAnimateDetailMotion,
   toRectLike,
 } from '../coverMorph'
@@ -23,6 +24,32 @@ describe('coverMorph', () => {
     expect(metrics.dy).toBe(40)
     expect(metrics.scaleX).toBeCloseTo(160 / 180)
     expect(metrics.scaleY).toBeCloseTo(160 / 180)
+  })
+
+  it('只有目标封面足够比例落在网格视口内才允许返回 FLIP', () => {
+    const viewport = { left: 0, top: 100, width: 600, height: 500 }
+    expect(isRectVisibleWithin({ left: 50, top: 140, width: 180, height: 180 }, viewport)).toBe(
+      true
+    )
+    // 虚拟列表 overscan 行：卡片在视口下方屏外，不能飞过去
+    expect(isRectVisibleWithin({ left: 50, top: 720, width: 180, height: 180 }, viewport)).toBe(
+      false
+    )
+    // 大部分被视口裁掉，只有顶部一点点露出，也不执行
+    expect(isRectVisibleWithin({ left: 50, top: 580, width: 180, height: 180 }, viewport)).toBe(
+      false
+    )
+    expect(
+      isRectVisibleWithin(
+        { left: 50, top: 140, width: 180, height: 180 },
+        {
+          left: 0,
+          top: 0,
+          width: 0,
+          height: 0,
+        }
+      )
+    ).toBe(false)
   })
 
   it('源矩形尺寸为 0 时不产生非法缩放', () => {

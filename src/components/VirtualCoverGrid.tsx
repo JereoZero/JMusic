@@ -185,7 +185,11 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
         } else {
           target = rowTop + rowHeight / 2 - viewport / 2
         }
-        animateElasticScroll(scroller, Math.max(0, target), { preset: 'rail' })
+        animateElasticScroll(scroller, Math.max(0, target), {
+          preset: 'rail',
+          // 列表 ↔ 详情切换联动时需要在隐藏网格中立即落位，不走弹性滚动动画
+          animate: options?.behavior !== 'auto',
+        })
       },
       [paddingY, rowHeight, rowStride, virtualizer]
     )
