@@ -60,6 +60,7 @@ impl Database {
     }
 
     /// 删除单曲分析缓存（文件失效或路径失效时使用）。
+    #[cfg(test)]
     pub async fn delete_automix_analysis(&self, path: &str) -> Result<(), DatabaseError> {
         sqlx::query("DELETE FROM automix_analysis WHERE path = ?")
             .bind(path)

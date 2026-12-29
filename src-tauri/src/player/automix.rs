@@ -1130,6 +1130,7 @@ pub struct AutoMixControllerContext {
 }
 
 impl AutoMixShared {
+    #[cfg(test)]
     pub fn new() -> Arc<Self> {
         Self::build(None)
     }
