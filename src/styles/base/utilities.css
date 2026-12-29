@@ -59,6 +59,27 @@
   transform: none;
 }
 
+/* 分段控件 / 设置页签的滑动选中指示器：独立背景层移动，文字与按钮位置保持不动。 */
+.sliding-tab-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+}
+
+.sliding-tab-indicator[data-ready='true'] {
+  opacity: 1;
+  transition:
+    transform 280ms var(--md-ease-gravity-snap),
+    width 280ms var(--md-ease-gravity-snap),
+    height 280ms var(--md-ease-gravity-snap),
+    background-color 180ms linear;
+}
+
 /* ============================================================
    底栏左下角歌曲信息按钮：标题 / 歌手 / 当前歌词保持固定不动，
    只让独立背景层按全局 Dock 节奏缩放（悬停 260ms、离开 560ms、按压 100ms，重力缓动）。
@@ -573,6 +594,9 @@
   .dock-hover-group-scale,
   .pb-song-info-bg {
     transition: none;
+  }
+  .sliding-tab-indicator {
+    transition: none !important;
   }
   .pb-song-info:hover .pb-song-info-bg,
   .pb-song-info:active .pb-song-info-bg,
