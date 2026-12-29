@@ -22,8 +22,9 @@ import { invokeRaw } from '../api/core'
 /**
  * Aura (Beta) 极简听歌端根组件。
  *
- * 打开即进入 Mini；在 Mini 双击专辑封面（或右上角展开键）进入歌词样式 1（classic）沉浸界面；
- * 歌词界面退出按钮 / Esc 直接回 Mini。主界面 UI 永不渲染，但 useAppLifecycle 等核心能力
+ * 打开即进入 Mini；在 Mini 双击专辑封面（或右上角展开键）进入全屏沉浸歌词，
+ * 歌词界面复用标准版布局与全部可用样式；歌词界面退出按钮 / Esc / 右键「返回主界面」都直接回 Mini。
+ * 主界面 UI 永不渲染，但 useAppLifecycle 等核心能力
  * 仍然挂载（曲库、播放器、主题、封面、右键菜单），与标准版/Pro 共用曲库与数据库。
  *
  * 窗口形态复用 useMiniWindow：

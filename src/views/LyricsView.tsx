@@ -68,7 +68,7 @@ interface LyricsViewProps {
   agentStyleRequest?: { style: ImmersiveLyricsStyle; seq: number } | null
   /**
    * 视图模式：`default` 沿用标准/Pro 主界面歌词；`aura` 为 Aura Beta 极简听歌端——
-   * 进入即锁定歌词样式 1（classic）沉浸模式，退出按钮 / Esc 直接 onClose 回 Mini，不落到普通歌词页。
+   * 进入即沉浸歌词并复用标准版全部可用样式，退出按钮 / Esc / 右键「返回主界面」都直接 onClose 回 Mini。
    */
   mode?: 'default' | 'aura'
 }
@@ -119,7 +119,6 @@ export default function LyricsView({
     agentStyleRequest: auraMode ? null : agentStyleRequest,
     setFontMenu,
     initialImmersive: auraMode,
-    forcedStyle: auraMode ? 'classic' : undefined,
   })
 
   const lines = useLyricsLines({
@@ -594,13 +593,7 @@ export default function LyricsView({
       immersiveAccentGlow={paneFallback.immersiveAccentGlow}
       immersiveAccentText={paneFallback.immersiveAccentText}
       primaryColor={displayPrimaryColor}
-      onContextMenu={
-        auraMode
-          ? (event: React.MouseEvent) => {
-              event.preventDefault()
-            }
-          : handleLyricsContextMenu
-      }
+      onContextMenu={handleLyricsContextMenu}
       onWheel={scroll.handleWheel}
       onLyricClick={scroll.handleLyricClick}
       onResumeFollow={scroll.handleResumeFollow}
@@ -621,7 +614,7 @@ export default function LyricsView({
       lyricOffsetMs={lines.lyricOffsetMs}
       songPath={songPath ?? undefined}
       onClose={() => setFontMenu(null)}
-      onExitImmersive={handleExitImmersive}
+      onExitImmersive={auraMode ? handleClose : handleExitImmersive}
       onEnterImmersive={handleEnterImmersive}
       onChangeStyle={changeImmersiveStyle}
       onChangeFontSize={changeLyricFontSize}
@@ -645,7 +638,7 @@ export default function LyricsView({
   // 的定位基准变成 main 区域，无法盖住左侧栏。
   if (isImmersive || auraMode) {
     // 样式 6–10（Apple 原生歌词）走 Pro-only 的 @lyrics-apple 入口；标准构建解析为返回 null 的占位
-    if (!auraMode && immersiveStyle.startsWith('apple-')) {
+    if (immersiveStyle.startsWith('apple-')) {
       const appleCssVariant: AppleCssVariant =
         immersiveStyle === 'apple-css-2'
           ? IS_PRO_EDITION
@@ -684,7 +677,7 @@ export default function LyricsView({
         isLoading: lines.isLoading,
         lyricsFading: lines.lyricsFading,
         lyricFontSize,
-        onExit: handleExitImmersive,
+        onExit: auraMode ? handleClose : handleExitImmersive,
         onContextMenu: handleLyricsContextMenu,
         onCoverClick: () => {
           void handleCoverClick()
@@ -732,7 +725,7 @@ export default function LyricsView({
         leaving: immersiveLeaving,
         suppressEnter: suppressImmersiveEnter,
         closing,
-        onExit: handleExitImmersive,
+        onExit: auraMode ? handleClose : handleExitImmersive,
         onContextMenu: handleLyricsContextMenu,
         onCoverClick: () => {
           void handleCoverClick()
@@ -790,7 +783,7 @@ export default function LyricsView({
         onExit={auraMode ? handleClose : handleExitImmersive}
         dockExitLabel={auraMode ? '返回小窗 (Esc)' : undefined}
         dockExitAriaLabel={auraMode ? '返回小窗' : undefined}
-        onContextMenu={auraMode ? undefined : handleLyricsContextMenu}
+        onContextMenu={handleLyricsContextMenu}
         onCoverClick={() => {
           void handleCoverClick()
         }}
@@ -807,7 +800,7 @@ export default function LyricsView({
         controls={renderFontSizeControls('classic')}
         actions={renderImmersiveActions(true)}
         topControls={renderImmersiveTopControls('glass')}
-        fontMenuPortal={auraMode ? null : fontMenuPortal}
+        fontMenuPortal={fontMenuPortal}
       />,
       document.body
     )

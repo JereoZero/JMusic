@@ -15,8 +15,6 @@ interface UseLyricsImmersiveOptions {
   setFontMenu: Dispatch<SetStateAction<{ x: number; y: number } | null>>
   /** 初始即为沉浸模式（Aura 进入歌词即沉浸，不经过普通歌词页） */
   initialImmersive?: boolean
-  /** 锁定沉浸样式（Aura 固定样式 1 classic，不读写用户持久化偏好，也不允许切样式/退回普通歌词页） */
-  forcedStyle?: ImmersiveLyricsStyle
 }
 
 function getImmersiveStyleLogLabel(style: ImmersiveLyricsStyle): string {
@@ -50,17 +48,15 @@ export function useLyricsImmersive({
   agentStyleRequest,
   setFontMenu,
   initialImmersive = false,
-  forcedStyle,
 }: UseLyricsImmersiveOptions) {
   // 沉浸全屏歌词：独立内部状态，只影响本视图渲染方式，不改动 App 的侧栏 / 底栏状态
   const [isImmersive, setIsImmersive] = useState(initialImmersive)
   const [immersiveLeaving, setImmersiveLeaving] = useState(false)
   // 沉浸样式之间切换时屏蔽根节点的入场透明度动画，避免旧根卸载后主界面从透明中闪出来
   const [suppressImmersiveEnter, setSuppressImmersiveEnter] = useState(false)
-  // 放大歌词界面风格：原版（macOS 玻璃舞台）/ Windows 适配版，默认按平台选择并持久化；Aura 使用锁定样式
-  const [immersiveStyle, setImmersiveStyle] = useState<ImmersiveLyricsStyle>(
-    () => forcedStyle ?? readImmersiveLyricsStyle()
-  )
+  // 放大歌词界面风格：与标准版共用同一份持久化偏好
+  const [immersiveStyle, setImmersiveStyle] =
+    useState<ImmersiveLyricsStyle>(readImmersiveLyricsStyle)
   const agentStyleSeqRef = useRef<number | null>(null)
   const immersiveTimerRef = useRef<number | null>(null)
   const isImmersiveRef = useRef(initialImmersive)
@@ -87,7 +83,6 @@ export function useLyricsImmersive({
   // 切换放大歌词界面风格：只重渲染对应布局，不动播放状态；选择持久化
   const changeImmersiveStyle = useCallback(
     (style: ImmersiveLyricsStyle) => {
-      if (forcedStyle) return
       if (!isImmersiveLyricsStyle(style)) return
       const nextStyle = normalizeImmersiveLyricsStyle(style)
       setFontMenu(null)
@@ -99,23 +94,21 @@ export function useLyricsImmersive({
         .getState()
         .log('歌词模式', `切换放大歌词界面：${getImmersiveStyleLogLabel(nextStyle)}`)
     },
-    [forcedStyle, setFontMenu]
+    [setFontMenu]
   )
 
   // Agent 指定样式：写入持久化偏好并直接进入沉浸全屏；seq 变化时再次触发
   useEffect(() => {
-    if (forcedStyle || !agentStyleRequest) return
+    if (!agentStyleRequest) return
     if (agentStyleSeqRef.current === agentStyleRequest.seq) return
     agentStyleSeqRef.current = agentStyleRequest.seq
     changeImmersiveStyle(agentStyleRequest.style)
     setFontMenu(null)
     setImmersiveLeaving(false)
     setIsImmersive(true)
-  }, [agentStyleRequest, changeImmersiveStyle, forcedStyle, setFontMenu])
+  }, [agentStyleRequest, changeImmersiveStyle, setFontMenu])
 
   const handleExitImmersive = useCallback(() => {
-    // Aura 锁定沉浸样式：歌词页的唯一出口由 LyricsView 走 onClose 回 Mini，不允许退回普通歌词页
-    if (forcedStyle) return
     if (immersiveTimerRef.current) {
       window.clearTimeout(immersiveTimerRef.current)
       immersiveTimerRef.current = null
@@ -138,7 +131,7 @@ export function useLyricsImmersive({
       }, 140)
     }
     useOperationLogStore.getState().log('歌词模式', '退出沉浸全屏歌词')
-  }, [forcedStyle, setFontMenu])
+  }, [setFontMenu])
 
   useEffect(() => {
     return () => {
