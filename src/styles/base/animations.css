@@ -157,9 +157,10 @@
   transform-origin: top left;
 }
 
-/* 视图切换：#258 移除整页 opacity 入场动画与 pending 压暗。
-   含 backdrop-filter / 大量文字与封面的整页每帧合成/重绘仍会造成切页卡顿与“重新加载”观感；
-   切页现在直接显示目标视图，视图内部保留各自的局部过渡。 */
+/* 视图切换：不再使用整页常驻 CSS opacity 入场（Activity 恢复显示会重播，且旧实现会与
+   backdrop-filter / 大量封面叠加造成切页卡顿）。
+   顶层视图改为由 PersistentViewStack 在首次激活/每次重新激活时用 WAAPI 播放一次性
+   方向性轻推淡入（仅 transform + opacity，结束后清理）；减少动态效果与低性能模式跳过。 */
 @keyframes view-enter {
   from {
     opacity: 0;
@@ -201,7 +202,7 @@
 
 /* 专辑 / 歌手 / 歌单：列表 ↔ 二级详情过渡。
    - 列表常驻 DOM（aria-hidden + inert），进入详情时快速淡出，返回时淡入并保留原滚动位置；
-   - 详情面板做轻微右侧进入 + 淡入；封面由 DetailMotionStage 的 WAAPI FLIP overlay 完成共享元素飞行；
+   - 详情面板向右轻推（从左侧进入）+ 淡入；封面由 DetailMotionStage 的 WAAPI FLIP overlay 完成共享元素飞行；
    - 减少动态效果或低性能模式只保留极轻/零动画，不创建共享封面 overlay。 */
 .detail-motion-stage {
   position: relative;
@@ -251,7 +252,8 @@
 @keyframes detail-pane-in {
   from {
     opacity: 0;
-    transform: translate3d(18px, 0, 0);
+    transform: translate3d(var(--detail-enter-from-x, -18px), 0, 0)
+      scale(var(--detail-enter-scale, 1));
   }
   to {
     opacity: 1;
@@ -260,7 +262,8 @@
 }
 
 .detail-pane-enter {
-  animation: detail-pane-in 300ms var(--md-ease-gravity) backwards;
+  animation: detail-pane-in var(--detail-enter-duration, 300ms)
+    var(--detail-enter-easing, var(--md-ease-gravity)) backwards;
 }
 
 /* 共享封面 FLIP 覆盖层：只动画 transform / border-radius，不逐帧触发布局 */

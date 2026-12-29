@@ -5,11 +5,13 @@ import {
   useRef,
   useState,
   type AnimationEvent as ReactAnimationEvent,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../utils/cn'
+import { HORIZONTAL_VIEW_ENTER_MOTION } from '../utils/viewEnterMotion'
 import {
   canUseCoverMorph,
   captureCoverSnapshot,
@@ -286,6 +288,15 @@ export default function DetailMotionStage({
   }, [morph, releaseHiddenCover])
 
   const gridHidden = detailKey !== null
+  // 二级详情统一向右轻推（从左侧进入），与横向一级视图的向左推共用横向切页参数
+  const detailEnterStyle = entering
+    ? ({
+        '--detail-enter-from-x': `-${HORIZONTAL_VIEW_ENTER_MOTION.distanceX}px`,
+        '--detail-enter-scale': String(HORIZONTAL_VIEW_ENTER_MOTION.scaleFrom),
+        '--detail-enter-duration': `${HORIZONTAL_VIEW_ENTER_MOTION.durationMs}ms`,
+        '--detail-enter-easing': HORIZONTAL_VIEW_ENTER_MOTION.easing,
+      } as CSSProperties)
+    : undefined
 
   return (
     <div
@@ -310,6 +321,7 @@ export default function DetailMotionStage({
         <div
           ref={detailRef}
           className={cn('detail-pane-stage', entering && 'detail-pane-enter')}
+          style={detailEnterStyle}
           data-detail-motion-stage
           onAnimationEnd={handleDetailAnimationEnd}
         >

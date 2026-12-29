@@ -22,9 +22,11 @@ describe('专辑 / 歌手 / 歌单 列表 ↔ 二级详情动效契约', () => {
     expect(css).toMatch(
       /\.detail-grid-stage\.detail-grid-returning\s*\{\s*animation:\s*detail-grid-return 220ms var\(--md-ease-gravity\) backwards/
     )
-    expect(css).toMatch(/@keyframes detail-pane-in\s*\{[\s\S]*?translate3d\(18px, 0, 0\)/)
     expect(css).toMatch(
-      /\.detail-pane-enter\s*\{\s*animation:\s*detail-pane-in 300ms var\(--md-ease-gravity\) backwards/
+      /@keyframes detail-pane-in\s*\{[\s\S]*?translate3d\(var\(--detail-enter-from-x, -18px\), 0, 0\)\s*scale\(var\(--detail-enter-scale, 1\)\)/
+    )
+    expect(css).toMatch(
+      /\.detail-pane-enter\s*\{\s*animation:\s*detail-pane-in var\(--detail-enter-duration, 300ms\)\s*var\(--detail-enter-easing, var\(--md-ease-gravity\)\) backwards/
     )
   })
 

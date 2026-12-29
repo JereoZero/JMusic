@@ -100,6 +100,13 @@ describe('DetailMotionStage', () => {
 
     const detailStage = document.querySelector('.detail-pane-stage') as HTMLElement
     expect(detailStage).toHaveClass('detail-pane-enter')
+    // 二级详情向右推：从左侧负位移回到 0，而不是从右侧向左入场
+    expect(detailStage.style.getPropertyValue('--detail-enter-from-x')).toBe('-18px')
+    expect(detailStage.style.getPropertyValue('--detail-enter-scale')).toBe('0.995')
+    expect(detailStage.style.getPropertyValue('--detail-enter-duration')).toBe('300ms')
+    expect(detailStage.style.getPropertyValue('--detail-enter-easing')).toBe(
+      'cubic-bezier(0.27, 1, 0.45, 1)'
+    )
 
     const overlay = document.querySelector('[data-cover-morph="enter"]') as HTMLElement
     expect(overlay).not.toBeNull()

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/shallow'
 import { GripVertical, ListMusic, Plus } from 'lucide-react'
+import { setViewDetailOpen } from '../app/viewDetailState'
 import api from '../api'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -72,6 +73,10 @@ export default function PlaylistsView() {
   })
 
   const { selectedPlaylistId, selectedPlaylist, openPlaylist, openPlaylistById, closeDetail } = nav
+  const hasSelectedPlaylist = Boolean(selectedPlaylist)
+  useEffect(() => {
+    setViewDetailOpen('playlists', hasSelectedPlaylist)
+  }, [hasSelectedPlaylist])
 
   const locate = usePlaylistsCurrentLocate({
     currentSong,

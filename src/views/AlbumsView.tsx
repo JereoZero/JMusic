@@ -1,5 +1,6 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import DetailMotionStage from '../components/DetailMotionStage'
+import { setViewDetailOpen } from '../app/viewDetailState'
 import { useAlbumsBrowse } from '../hooks/useAlbumsBrowse'
 import { useAlbumsLocate } from '../hooks/useAlbumsLocate'
 import { useAlbumsMenus } from '../hooks/useAlbumsMenus'
@@ -43,6 +44,11 @@ export default function AlbumsView() {
     : selectedArtist
       ? `artist:${selectedArtist.key}`
       : null
+
+  const hasDetail = Boolean(detailKey)
+  useEffect(() => {
+    setViewDetailOpen('albums', hasDetail)
+  }, [hasDetail])
 
   const detailNode = selectedAlbum ? (
     <AlbumDetailPane
