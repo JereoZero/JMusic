@@ -273,30 +273,28 @@ export default function LyricsClassicImmersive({
       {/* 右侧大圆弧切口：保留切掉一块的层次感，但用大半径弧线 + 柔和渐变替代背景图被 max-width 裁出的直线硬边 */}
       <div aria-hidden="true" className="lyrics-classic-edge-cut" />
 
-      {/* 顶部左侧：玻璃胶囊模式标识 */}
-      <div className="lyrics-classic-badge pointer-events-none absolute left-[5vw] z-20 flex items-center gap-3 pr-24">
-        <div className="lg-glass relative flex h-10 min-w-0 items-center gap-3 rounded-full pl-4 pr-4">
+      {/* 顶部左侧：低干扰的正在播放模式标识（弱化英文装饰标签与厚重玻璃胶囊，保留强调点与曲名） */}
+      <div className="lyrics-classic-badge pointer-events-none absolute left-[5vw] z-20 flex items-center gap-2 pr-24">
+        <div className="lyrics-classic-badge-pill relative flex h-8 min-w-0 items-center gap-2 rounded-full pl-3 pr-3.5">
           <span
             aria-hidden="true"
-            className="relative flex h-2 w-2 shrink-0 items-center justify-center"
+            className="relative flex h-1.5 w-1.5 shrink-0 items-center justify-center"
           >
             <span
               className="lyrics-top-dot-pulse lg-live-dot absolute inset-[-4px] rounded-full"
               style={{ backgroundColor: accentSoft }}
             />
             <span
-              className="relative h-2 w-2 rounded-full"
+              className="relative h-1.5 w-1.5 rounded-full"
               style={{
                 backgroundColor: accent,
-                boxShadow: `0 0 12px ${accent}`,
+                boxShadow: `0 0 8px ${accent}`,
               }}
             />
           </span>
-          <span className="whitespace-nowrap text-[10px] font-semibold tracking-[0.26em]">
-            LIQUID LYRICS
+          <span className="max-w-[28vw] truncate text-xs font-medium tracking-[0.01em] text-white/80">
+            {title}
           </span>
-          <span aria-hidden="true" className="h-3.5 w-px shrink-0" />
-          <span className="max-w-[28vw] truncate text-xs font-medium text-white/75">{title}</span>
         </div>
       </div>
 

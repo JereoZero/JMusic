@@ -19,6 +19,7 @@ import { albumKeyOfSong } from '../utils/albums'
 import { resolveAlbumCoverPath } from '../utils/albumCoverCache'
 import { artistKeyOfName } from '../utils/artists'
 import { PRIMARY_COLOR_CSS_VAR, ensureReadableAccent } from '../config/themes'
+import { IS_PRO_EDITION } from '../config/edition'
 import { cn } from '../utils/cn'
 import Tooltip from '../components/Tooltip'
 import { colord } from 'colord'
@@ -38,7 +39,11 @@ import LyricsWindowsImmersive from '../components/player/LyricsWindowsImmersive'
 import LyricsFlatImmersive from '../components/player/LyricsFlatImmersive'
 import { LyricsWildImmersive } from '@lyrics-wild'
 import { LyricsAppleImmersive } from '@lyrics-apple'
-import type { LyricsAppleImmersiveProps } from '../editions/lyricsAppleTypes'
+import type {
+  AppleCssVariant,
+  AppleTokenVariant,
+  LyricsAppleImmersiveProps,
+} from '../editions/lyricsAppleTypes'
 import LyricsClassicImmersive from '../components/player/LyricsClassicImmersive'
 import LyricsNormalLayout from '../components/player/LyricsNormalLayout'
 import LyricsFontMenu from '../components/player/LyricsFontMenu'
@@ -578,11 +583,24 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   if (isImmersive) {
     // 样式 6–10（Apple 原生歌词）走 Pro-only 的 @lyrics-apple 入口；标准构建解析为返回 null 的占位
     if (immersiveStyle.startsWith('apple-')) {
+      const appleCssVariant: AppleCssVariant =
+        immersiveStyle === 'apple-css-2'
+          ? IS_PRO_EDITION
+            ? '6-2-clean'
+            : '6-2'
+          : immersiveStyle === 'apple-css-611'
+            ? '6-1-1'
+            : immersiveStyle === 'apple-css-612'
+              ? '6-1-2'
+              : '6-1'
+      const appleTokenVariant: AppleTokenVariant =
+        immersiveStyle === 'apple-token-72' ? '7-2' : '7-1'
       const appleProps: LyricsAppleImmersiveProps = {
         styleNumber: getImmersiveLyricsStyleNumber(
           immersiveStyle
         ) as LyricsAppleImmersiveProps['styleNumber'],
-        appleCssVariant: immersiveStyle === 'apple-css-2' ? '6-2' : '6-1',
+        appleCssVariant,
+        appleTokenVariant,
         palette: flatPalette,
         accent: immersiveAccent,
         styleVars: immersiveVars,

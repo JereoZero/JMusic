@@ -1,14 +1,60 @@
-/* 样式 7：Apple 原生歌词 · DOM 逐词 Token 点亮（Pro 专用） */
+/* 样式 7：Apple 原生歌词 · 整行优雅点亮（Pro 专用） */
 
 .lyrics-apple-token-line {
   display: block;
 }
 
-.lyrics-apple-token-line .lyrics-apple-token {
+/* 7-1 整行柔光扫过：底层保持半透明，纯白扫光层用宽羽化软边整行横向推过 */
+.lyrics-apple-token-line-71 {
+  position: relative;
+}
+
+.lyrics-apple-token-line-71-base {
+  display: block;
   color: rgba(255, 255, 255, 0.38);
+  text-shadow:
+    0 2px 16px rgba(0, 0, 0, 0.28),
+    0 0 calc(16px * var(--apple-token-glow, 0))
+      rgb(255 255 255 / calc(0.12 * var(--apple-token-glow, 0)));
+}
+
+.lyrics-apple-token-line-71-sweep {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: block;
+  color: #fff;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    #000 0%,
+    #000 calc(var(--apple-token-sweep, -12%) - 8%),
+    rgba(0, 0, 0, 0.62) calc(var(--apple-token-sweep, -12%) - 2%),
+    rgba(0, 0, 0, 0.2) calc(var(--apple-token-sweep, -12%) + 4%),
+    transparent calc(var(--apple-token-sweep, -12%) + 9%),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    #000 0%,
+    #000 calc(var(--apple-token-sweep, -12%) - 8%),
+    rgba(0, 0, 0, 0.62) calc(var(--apple-token-sweep, -12%) - 2%),
+    rgba(0, 0, 0, 0.2) calc(var(--apple-token-sweep, -12%) + 4%),
+    transparent calc(var(--apple-token-sweep, -12%) + 9%),
+    transparent 100%
+  );
+  will-change: -webkit-mask-image, mask-image;
+}
+
+/* 7-2 整行柔和渐亮轻浮：全体同步渐亮 + 极轻上浮，结束时完全端正停稳 */
+.lyrics-apple-token-line-72 {
   color: rgb(255 255 255 / calc(0.38 + var(--apple-token-progress, 0) * 0.62));
   text-shadow:
-    0 2px 18px rgba(0, 0, 0, 0.36),
-    0 0 calc(var(--apple-token-glow, 0) * 20px)
-      rgb(255 255 255 / calc(var(--apple-token-glow, 0) * 0.42));
+    0 2px 16px rgba(0, 0, 0, 0.28),
+    0 0 calc(18px * var(--apple-token-glow, 0))
+      rgb(255 255 255 / calc(0.16 * var(--apple-token-glow, 0)));
+  transform: translate3d(0, calc((1 - var(--apple-token-progress, 0)) * 0.1em), 0);
 }
