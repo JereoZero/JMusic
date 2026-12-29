@@ -655,7 +655,7 @@ mod tests {
 
     #[test]
     fn close_to_tray_defaults_on_and_respects_saved_off() {
-        assert!(DEFAULT_CLOSE_TO_TRAY);
+        const { assert!(DEFAULT_CLOSE_TO_TRAY) };
         assert!(parse_close_to_tray_setting(None));
         assert!(parse_close_to_tray_setting(Some("true")));
         assert!(parse_close_to_tray_setting(Some("1")));
