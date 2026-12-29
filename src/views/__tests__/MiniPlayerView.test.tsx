@@ -522,7 +522,7 @@ describe('MiniPlayerView', () => {
       expect(active).toHaveClass('line-clamp-2')
     })
 
-    it('歌词遮罩使用多段柔和渐变且不再压黑底部，进度条层级高于歌词与 hover 蒙版', () => {
+    it('歌词遮罩使用贴边柔和渐变与较轻文字阴影，歌词模式不再叠底部悬停暗带', () => {
       lyric.lines = ['上一句歌词', '当前句歌词', '下一句歌词']
       lyric.activeIndex = 1
       lyric.hasLyrics = true
@@ -533,10 +533,19 @@ describe('MiniPlayerView', () => {
       expect(overlay).not.toBeNull()
       const overlayStyle = overlay.getAttribute('style') ?? ''
       expect(overlayStyle).toContain('linear-gradient(to top')
-      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.52) 0%')
-      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.23) 52%')
+      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.44) 0%')
+      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.15) 52%')
+      expect(overlayStyle).not.toContain('0.52')
       expect(overlayStyle).not.toContain('0.95')
-      expect(overlayStyle).not.toContain('0.62')
+
+      const activeLyric = screen.getByText('当前句歌词')
+      const activeStyle = activeLyric.getAttribute('style') ?? ''
+      expect(activeStyle).toContain('drop-shadow(rgba(0, 0, 0, 0.72) 0px 1px 3px)')
+      expect(activeStyle).toContain('drop-shadow(rgba(0, 0, 0, 0.44) 0px 0px 9px)')
+      expect(activeLyric.className).not.toContain('drop-shadow-[')
+
+      expect(container.querySelector('[data-mini-hover-scrim="top"]')).not.toBeNull()
+      expect(container.querySelector('[data-mini-hover-scrim="bottom"]')).toBeNull()
 
       const hoverLayer = container.querySelector('[data-mini-hover-layer]') as HTMLElement
       const progress = container.querySelector('[data-mini-progress-readonly]') as HTMLElement
@@ -1124,20 +1133,34 @@ describe('MiniPlayerView', () => {
       expect(frame.querySelector('[data-mini-album-surface]')).toHaveClass('rounded-[18px]')
       const hoverLayer = container.querySelector('[data-mini-hover-layer]') as HTMLElement
       expect(hoverLayer).toHaveClass('z-20')
-      // 整窗单条多段缓动渐变：不再用两块局部遮罩，也不再有 65% / 62% / 58% 的高黑度档位
+      // 仅贴边托底：顶部 / 底部两条局部渐变，中段不铺整窗遮罩
       expect(hoverLayer.className).not.toContain('from-black/[0.58]')
-      const hoverScrim = container.querySelector('[data-mini-hover-scrim]') as HTMLElement
-      expect(hoverScrim).not.toBeNull()
-      const scrimStyle = hoverScrim.getAttribute('style') ?? ''
-      expect(scrimStyle).toContain('linear-gradient(180deg')
-      expect(scrimStyle).toContain('rgba(0, 0, 0, 0.43) 0%')
-      expect(scrimStyle).toContain('rgba(0, 0, 0, 0.46) 100%')
-      expect(scrimStyle).not.toContain('0.65')
-      expect(scrimStyle).not.toContain('0.62')
-      expect(scrimStyle).not.toContain('0.58')
-      expect(hoverLayer.querySelectorAll('[data-mini-hover-scrim]')).toHaveLength(1)
+      const topScrim = container.querySelector('[data-mini-hover-scrim="top"]') as HTMLElement
+      const bottomScrim = container.querySelector('[data-mini-hover-scrim="bottom"]') as HTMLElement
+      expect(topScrim).not.toBeNull()
+      expect(bottomScrim).not.toBeNull()
+      expect(topScrim.getAttribute('class')).toContain('top-0')
+      expect(topScrim.getAttribute('class')).not.toContain('inset-0')
+      expect(bottomScrim.getAttribute('class')).toContain('bottom-0')
+      expect(bottomScrim.getAttribute('class')).not.toContain('inset-0')
+
+      const topStyle = topScrim.getAttribute('style') ?? ''
+      expect(topStyle).toContain('height: clamp(46px, 20%, 60px)')
+      expect(topStyle).toContain('linear-gradient(180deg')
+      expect(topStyle).toContain('rgba(0, 0, 0, 0.35) 0%')
+      expect(topStyle).toContain('rgba(0, 0, 0, 0.11) 62%')
+      expect(topStyle).not.toContain('0.43')
+
+      const bottomStyle = bottomScrim.getAttribute('style') ?? ''
+      expect(bottomStyle).toContain('height: clamp(36px, 19%, 56px)')
+      expect(bottomStyle).toContain('linear-gradient(0deg')
+      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.42) 0%')
+      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.14) 62%')
+      expect(bottomStyle).not.toContain('0.46')
+
+      expect(hoverLayer.querySelectorAll('[data-mini-hover-scrim]')).toHaveLength(2)
       expect(
-        hoverLayer.querySelector('[data-mini-hover-scrim]')?.getAttribute('class')
+        hoverLayer.querySelector('[data-mini-hover-scrim="top"]')?.getAttribute('class')
       ).not.toContain('blur')
 
       const playBtn = screen.getByRole('button', { name: '暂停' })
