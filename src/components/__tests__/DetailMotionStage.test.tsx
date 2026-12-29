@@ -30,6 +30,9 @@ function mockCoverRects() {
     this: HTMLElement
   ) {
     if (this.hasAttribute('data-cover-visual')) {
+      if (this.closest('[data-rail-key]')) {
+        return { left: 20, top: 30, width: 52, height: 52 } as DOMRect
+      }
       const isDetail = Boolean(this.closest('[data-detail-cover]'))
       return (
         isDetail
@@ -380,5 +383,248 @@ describe('DetailMotionStage', () => {
     fireEvent.click(screen.getByText('网格卡片'))
     expect(document.querySelector('[data-cover-morph]')).toBeNull()
     expect(document.querySelector('.detail-pane-stage')).not.toHaveClass('detail-pane-enter')
+  })
+
+  it('详情内点击左侧二级菜单切换实体：来源封面从轨道飞向新详情，内容区按连线方向入场', () => {
+    mockCoverRects()
+    const animations = installFakeAnimate()
+    const onRevealDetailKey = vi.fn()
+
+    function RailSwitchHarness() {
+      const [key, setKey] = useState('album:a')
+      return (
+        <DetailMotionStage
+          detailKey={key}
+          onRevealDetailKey={onRevealDetailKey}
+          grid={<div />}
+          detail={
+            <div>
+              <button
+                type="button"
+                data-rail-key="album:b"
+                data-rail-cover=""
+                onClick={() => setKey('album:b')}
+              >
+                轨道 B
+                <span data-cover-visual="" style={{ borderRadius: '11px' }}>
+                  <img src="b.png" alt="" />
+                </span>
+              </button>
+              <div data-detail-content="">
+                <button type="button" data-detail-cover="">
+                  详情封面
+                  <div data-cover-visual="" style={{ borderRadius: '24px' }}>
+                    <img src={`${key}.png`} alt="" />
+                  </div>
+                </button>
+              </div>
+            </div>
+          }
+        />
+      )
+    }
+
+    render(<RailSwitchHarness />)
+    fireEvent.click(screen.getByText('轨道 B'), { clientX: 46, clientY: 56 })
+
+    expect(onRevealDetailKey).toHaveBeenCalledWith('album:b')
+    expect(document.querySelector('[data-cover-morph="swap"]')).not.toBeNull()
+    expect(document.querySelector('[data-detail-cover] [data-cover-visual]')).toHaveClass(
+      'motion-cover-hidden'
+    )
+    expect(animations).toHaveLength(2)
+
+    const animateMock = Element.prototype.animate as unknown as ReturnType<typeof vi.fn>
+    const [panelFrames, panelOptions] = animateMock.mock.calls[0] as [
+      Array<Record<string, string | number>>,
+      { duration: number; easing: string },
+    ]
+    expect(panelFrames[0].transform).toBe('translate3d(-25px, -7.143px, 0) scale(0.992)')
+    expect(panelFrames[0].opacity).toBe(0)
+    expect(panelOptions).toMatchObject({
+      duration: 300,
+      easing: 'cubic-bezier(0.27, 1, 0.45, 1)',
+    })
+    const [coverFrames, coverOptions] = animateMock.mock.calls[1] as [
+      Array<Record<string, string>>,
+      { duration: number; easing: string },
+    ]
+    // 详情切换用目标封面高清内容，按目标尺寸反向 FLIP：从来源矩形缩放入场，全程不放大低清小图
+    const overlay = document.querySelector('[data-cover-morph="swap"]') as HTMLElement
+    expect(overlay.style.width).toBe('160px')
+    expect(overlay.style.height).toBe('160px')
+    expect(overlay.querySelector('img')?.getAttribute('src')).toBe('album:b.png')
+    expect(coverFrames[0].transform).toContain('translate3d(-380px, -70px, 0)')
+    expect(coverFrames[0].transform).toContain('scale(0.325, 0.325)')
+    expect(coverFrames[0].borderRadius).toBe('33.846px')
+    expect(coverFrames[1].borderRadius).toBe('24px')
+    expect(coverOptions).toMatchObject({ duration: 360 })
+
+    act(() => {
+      animations[0].onfinish?.()
+      animations[1].onfinish?.()
+    })
+    expect(document.querySelector('[data-cover-morph]')).toBeNull()
+    expect(document.querySelector('[data-detail-cover] [data-cover-visual]')).not.toHaveClass(
+      'motion-cover-hidden'
+    )
+  })
+
+  it('封面落位结束时不先清空覆盖层子节点，避免空覆盖层背景闪一帧', () => {
+    mockCoverRects()
+    const animations = installFakeAnimate()
+    const replaceChildrenSpy = vi.spyOn(HTMLElement.prototype, 'replaceChildren')
+
+    function SwapHarness() {
+      const [key, setKey] = useState('album:a')
+      return (
+        <DetailMotionStage
+          detailKey={key}
+          grid={<div />}
+          detail={
+            <div>
+              <button
+                type="button"
+                data-rail-key="album:b"
+                data-rail-cover=""
+                onClick={() => setKey('album:b')}
+              >
+                轨道 B
+                <span data-cover-visual="" style={{ borderRadius: '11px' }}>
+                  <img src="b.png" alt="" />
+                </span>
+              </button>
+              <div data-detail-content="">
+                <button type="button" data-detail-cover="">
+                  详情封面
+                  <div data-cover-visual="" style={{ borderRadius: '24px' }}>
+                    <img src={`${key}.png`} alt="" />
+                  </div>
+                </button>
+              </div>
+            </div>
+          }
+        />
+      )
+    }
+
+    render(<SwapHarness />)
+    fireEvent.click(screen.getByText('轨道 B'), { clientX: 46, clientY: 56 })
+    const overlay = document.querySelector('[data-cover-morph="swap"]') as HTMLElement
+    expect(overlay.querySelector('img')).not.toBeNull()
+    const filledCalls = replaceChildrenSpy.mock.calls.length
+    expect(filledCalls).toBeGreaterThan(0)
+
+    act(() => {
+      animations[1].onfinish?.()
+    })
+
+    // 落位收尾只用 visibility:hidden 切走覆盖层，不应再 replaceChildren 把内容清空
+    expect(replaceChildrenSpy.mock.calls.length).toBe(filledCalls)
+    expect(document.querySelector('[data-cover-morph]')).toBeNull()
+    expect(document.querySelector('[data-detail-cover] [data-cover-visual]')).not.toHaveClass(
+      'motion-cover-hidden'
+    )
+    replaceChildrenSpy.mockRestore()
+  })
+
+  it('详情内点歌手名跨实体：旧详情封面原地淡出，不隐藏目标封面', () => {
+    mockCoverRects()
+    installFakeAnimate()
+
+    function LinkSwapHarness() {
+      const [key, setKey] = useState('album:a')
+      return (
+        <DetailMotionStage
+          detailKey={key}
+          grid={<div />}
+          detail={
+            <div data-detail-content="">
+              <button type="button" data-detail-cover="">
+                详情封面
+                <div data-cover-visual="" style={{ borderRadius: '24px' }}>
+                  <img src={`${key}.png`} alt="" />
+                </div>
+              </button>
+              <button
+                type="button"
+                data-detail-swap-link=""
+                onClick={() => setKey(key === 'album:a' ? 'artist:b' : 'album:a')}
+              >
+                查看歌手
+              </button>
+            </div>
+          }
+        />
+      )
+    }
+
+    render(<LinkSwapHarness />)
+    fireEvent.click(screen.getByText('查看歌手'))
+
+    expect(document.querySelector('[data-cover-morph="swap"]')).not.toBeNull()
+    expect(document.querySelector('[data-detail-cover] [data-cover-visual]')).not.toHaveClass(
+      'motion-cover-hidden'
+    )
+
+    const animateMock = Element.prototype.animate as unknown as ReturnType<typeof vi.fn>
+    const [coverFrames] = animateMock.mock.calls[1] as [Array<Record<string, string | number>>]
+    expect(coverFrames[0].opacity).toBe(1)
+    expect(coverFrames[1].opacity).toBe(0)
+    expect(coverFrames[0].transform).toContain('scale(1, 1)')
+  })
+
+  it('快速连续切换详情实体时取消上一轮封面与面板动画，避免残留覆盖层', () => {
+    mockCoverRects()
+    const animations = installFakeAnimate()
+
+    function RapidHarness() {
+      const [key, setKey] = useState('album:a')
+      return (
+        <DetailMotionStage
+          detailKey={key}
+          grid={<div />}
+          detail={
+            <div>
+              {['album:b', 'album:c'].map((target) => (
+                <button
+                  key={target}
+                  type="button"
+                  data-rail-key={target}
+                  data-rail-cover=""
+                  onClick={() => setKey(target)}
+                >
+                  轨道 {target}
+                  <span data-cover-visual="">
+                    <img src={`${target}.png`} alt="" />
+                  </span>
+                </button>
+              ))}
+              <div data-detail-content="">
+                <button type="button" data-detail-cover="">
+                  详情
+                  <div data-cover-visual="">
+                    <img src={`${key}.png`} alt="" />
+                  </div>
+                </button>
+              </div>
+            </div>
+          }
+        />
+      )
+    }
+
+    render(<RapidHarness />)
+    fireEvent.click(screen.getByText('轨道 album:b'))
+    const firstPanel = animations[0]
+    const firstOverlay = animations[1]
+    fireEvent.click(screen.getByText('轨道 album:c'))
+
+    expect(firstPanel.cancel).toHaveBeenCalled()
+    expect(firstOverlay.cancel).toHaveBeenCalled()
+    expect(document.querySelectorAll('[data-cover-morph="swap"]')).toHaveLength(1)
+    expect(document.querySelector('[data-detail-cover] [data-cover-visual]')).toHaveClass(
+      'motion-cover-hidden'
+    )
   })
 })

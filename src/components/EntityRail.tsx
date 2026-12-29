@@ -95,10 +95,13 @@ export default function EntityRail<T>({
   playingKeys,
 }: EntityRailProps<T>) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const thumbRef = useRef<HTMLDivElement>(null)
   const rafRef = useRef<number | null>(null)
   const scrollRafRef = useRef<number | null>(null)
+  const scrollFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(FALLBACK_VIEWPORT_HEIGHT)
+  const [scrolling, setScrolling] = useState(false)
   const [selectionPulseKey, setSelectionPulseKey] = useState<string | null>(null)
   const selectPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -107,7 +110,11 @@ export default function EntityRail<T>({
   const scalesRef = useRef<Map<string, number>>(new Map())
   const baseCoversRef = useRef<Map<string, number>>(new Map())
   const lastShiftRef = useRef<Map<string, string>>(new Map())
+  const lastCoverSizeRef = useRef<Map<string, string>>(new Map())
+  const lastLabelShiftRef = useRef<Map<string, string>>(new Map())
   const initializedElsRef = useRef<WeakSet<HTMLButtonElement>>(new WeakSet())
+  /** 缓存 scroller 视口顶边，避免 pointermove / rAF 每帧 getBoundingClientRect 触发同步布局 */
+  const scrollViewTopRef = useRef<number | null>(null)
   const pointerYRef = useRef<number | null>(null)
   const lastPointerYRef = useRef<number | null>(null)
   const pointerClientYRef = useRef<number | null>(null)
@@ -151,6 +158,37 @@ export default function EntityRail<T>({
     RAIL_PADDING * 2 +
     filteredItems.length * SMALL_ITEM_HEIGHT +
     (selectedIndex >= 0 ? BIG_ITEM_HEIGHT - SMALL_ITEM_HEIGHT : 0)
+  const totalHeightRef = useRef(totalHeight)
+  totalHeightRef.current = totalHeight
+
+  // 自绘滚动条：仅滚动/悬停时显现，位置和高度每帧按真实滚动进度更新，不占布局宽度、
+  // 不改变封面列中轴；静止且指针离开后淡出。
+  const syncScrollThumb = useCallback(() => {
+    const thumb = thumbRef.current
+    if (!thumb) return
+    const el = scrollRef.current
+    const viewH = el?.clientHeight || viewportHeightRef.current || FALLBACK_VIEWPORT_HEIGHT
+    const contentH = Math.max(el?.scrollHeight || 0, totalHeightRef.current)
+    if (contentH <= viewH + 0.5) return
+    const thumbH = Math.max(28, Math.min(viewH - 8, Math.round(viewH * (viewH / contentH))))
+    const maxScroll = Math.max(1, contentH - viewH)
+    const travel = Math.max(0, viewH - thumbH)
+    const top = Math.max(0, Math.min(1, (el?.scrollTop ?? 0) / maxScroll)) * travel
+    const nextHeight = `${thumbH}px`
+    const nextTransform = `translateY(${Math.round(top)}px)`
+    if (thumb.style.height !== nextHeight) thumb.style.height = nextHeight
+    if (thumb.style.transform !== nextTransform) thumb.style.transform = nextTransform
+  }, [])
+
+  const markScrolling = useCallback(() => {
+    // 滚动中保持高亮，停下来 650ms 后再交给悬停 / 淡出状态
+    setScrolling(true)
+    if (scrollFeedbackTimerRef.current !== null) clearTimeout(scrollFeedbackTimerRef.current)
+    scrollFeedbackTimerRef.current = setTimeout(() => {
+      scrollFeedbackTimerRef.current = null
+      setScrolling(false)
+    }, 650)
+  }, [])
 
   // 监听容器高度；测试 / 无布局环境中退回固定高度
   useLayoutEffect(() => {
@@ -160,6 +198,7 @@ export default function EntityRail<T>({
       const next = el.clientHeight || FALLBACK_VIEWPORT_HEIGHT
       viewportHeightRef.current = next
       setViewportHeight(next)
+      scrollViewTopRef.current = el.getBoundingClientRect().top
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
@@ -170,9 +209,23 @@ export default function EntityRail<T>({
 
   useEffect(() => {
     return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current)
-      if (selectPulseTimerRef.current) clearTimeout(selectPulseTimerRef.current)
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current)
+        // StrictMode 开发期会 mount → cleanup → mount；不置空会让第二次 startScaleLoop 误判已有调度而直接返回
+        rafRef.current = null
+      }
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current)
+        scrollRafRef.current = null
+      }
+      if (selectPulseTimerRef.current) {
+        clearTimeout(selectPulseTimerRef.current)
+        selectPulseTimerRef.current = null
+      }
+      if (scrollFeedbackTimerRef.current !== null) {
+        clearTimeout(scrollFeedbackTimerRef.current)
+        scrollFeedbackTimerRef.current = null
+      }
     }
   }, [])
 
@@ -184,13 +237,13 @@ export default function EntityRail<T>({
       rafRef.current = null
       let moving = false
       const scroller = scrollRef.current
-      const rect = scroller?.getBoundingClientRect()
       const scrollNow = scroller?.scrollTop ?? 0
       // 直接按当前 scrollTop / clientY 实时计算指针内容坐标：
-      // 滚轮滚动和鼠标移动在同一帧内保持同步，不依赖上一帧缓存的坐标
+      // 滚轮滚动和鼠标移动在同一帧内保持同步，不依赖上一帧缓存的坐标；
+      // 视口顶边在指针进入 / resize 时缓存，帧内不再读取 getBoundingClientRect 触发布局同步。
       const activePointerY =
-        pointerClientYRef.current !== null && rect
-          ? pointerClientYRef.current - rect.top + scrollNow
+        pointerClientYRef.current !== null
+          ? pointerClientYRef.current - (scrollViewTopRef.current ?? 0) + scrollNow
           : null
       if (activePointerY !== null) {
         pointerYRef.current = activePointerY
@@ -316,12 +369,16 @@ export default function EntityRail<T>({
           // 直接用布局尺寸承载放大（而不是把 52/68px 的图层用 CSS transform 放大）：
           // 按真实显示尺寸重排重绘，浏览器始终按当前大小绘制封面。
           // 尺寸对齐物理像素，避免小数像素宽度触发引擎在中间档位重采样 / 切换栅格图导致忽糊忽清。
-          const coverSize = snapCoverSize(baseCover * value, dpr)
-          el.style.setProperty('--rail-cover-size', `${coverSize}px`)
-          el.style.setProperty(
-            '--rail-label-shift',
-            `${snapToDevicePixel((baseCover * (value - 1)) / 2, dpr)}px`
-          )
+          const coverText = `${snapCoverSize(baseCover * value, dpr)}px`
+          if (lastCoverSizeRef.current.get(entry.key) !== coverText) {
+            lastCoverSizeRef.current.set(entry.key, coverText)
+            el.style.setProperty('--rail-cover-size', coverText)
+          }
+          const labelShiftText = `${snapToDevicePixel((baseCover * (value - 1)) / 2, dpr)}px`
+          if (lastLabelShiftRef.current.get(entry.key) !== labelShiftText) {
+            lastLabelShiftRef.current.set(entry.key, labelShiftText)
+            el.style.setProperty('--rail-label-shift', labelShiftText)
+          }
         }
         const wrapper = wrapperElsRef.current.get(entry.key)
         if (wrapper) {
@@ -381,7 +438,13 @@ export default function EntityRail<T>({
     startScaleLoop()
   }, [selectedKey, startScaleLoop])
 
+  // 条目筛选 / 详情切换 / 视口尺寸变化后同步自定义滚动条高度与位置
+  useLayoutEffect(() => {
+    syncScrollThumb()
+  }, [filteredItems.length, selectedIndex, viewportHeight, syncScrollThumb])
+
   const handleScroll = () => {
+    markScrolling()
     // 滚动事件当下就排入下一帧的放大 tick，与浏览器滚动同帧执行，避免多等一帧
     startScaleLoop()
     if (scrollRafRef.current !== null) return
@@ -390,9 +453,12 @@ export default function EntityRail<T>({
       const el = scrollRef.current
       if (!el) return
       const nextTop = el.scrollTop
+      syncScrollThumb()
       if (pointerClientYRef.current !== null) {
-        const rect = el.getBoundingClientRect()
-        const nextPointerY = pointerClientYRef.current - rect.top + nextTop
+        if (scrollViewTopRef.current === null) {
+          scrollViewTopRef.current = el.getBoundingClientRect().top
+        }
+        const nextPointerY = pointerClientYRef.current - (scrollViewTopRef.current ?? 0) + nextTop
         pointerYRef.current = nextPointerY
         lastPointerYRef.current = nextPointerY
       }
@@ -413,12 +479,20 @@ export default function EntityRail<T>({
     })
   }
 
+  const handlePointerEnter = () => {
+    const el = scrollRef.current
+    if (!el) return
+    scrollViewTopRef.current = el.getBoundingClientRect().top
+  }
+
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const el = scrollRef.current
     if (!el) return
-    const rect = el.getBoundingClientRect()
+    if (scrollViewTopRef.current === null) {
+      scrollViewTopRef.current = el.getBoundingClientRect().top
+    }
     pointerClientYRef.current = event.clientY
-    pointerYRef.current = event.clientY - rect.top + el.scrollTop
+    pointerYRef.current = event.clientY - (scrollViewTopRef.current ?? 0) + el.scrollTop
     startScaleLoop()
   }
 
@@ -476,11 +550,13 @@ export default function EntityRail<T>({
   return (
     <nav
       aria-label={ariaLabel}
-      className="entity-rail h-full min-h-0 w-[184px] shrink-0 border-r border-[color:var(--hairline)] bg-black/[0.12]"
+      data-rail-scrolling={scrolling ? 'true' : 'false'}
+      className="entity-rail relative h-full min-h-0 w-[184px] shrink-0 border-r border-[color:var(--hairline)] bg-black/[0.12]"
     >
       <div
         ref={scrollRef}
         onScroll={handleScroll}
+        onPointerEnter={handlePointerEnter}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         className="entity-rail-scroll h-full overflow-y-auto overflow-x-hidden overscroll-contain"
@@ -523,13 +599,13 @@ export default function EntityRail<T>({
                           initializedElsRef.current.add(el)
                           scalesRef.current.set(key, 1)
                           baseCoversRef.current.delete(key)
+                          const initialCoverSize = `${active ? ACTIVE_COVER_SIZE : IDLE_COVER_SIZE}px`
                           lastShiftRef.current.set(key, '0px')
+                          lastCoverSizeRef.current.set(key, initialCoverSize)
+                          lastLabelShiftRef.current.set(key, '0px')
                           // 初始尺寸直接写入布局变量：新挂载的选中项也保持 68px，
                           // 不再依赖第一次 tick 的 baseChanged（新节点 prevBase 为空，不会触发更新）
-                          el.style.setProperty(
-                            '--rail-cover-size',
-                            `${active ? ACTIVE_COVER_SIZE : IDLE_COVER_SIZE}px`
-                          )
+                          el.style.setProperty('--rail-cover-size', initialCoverSize)
                           el.style.removeProperty('--rail-cover-scale')
                           el.style.removeProperty('--rail-scale-inv')
                           el.style.setProperty('--rail-label-shift', '0px')
@@ -539,6 +615,9 @@ export default function EntityRail<T>({
                         }
                       } else {
                         map.delete(key)
+                        lastCoverSizeRef.current.delete(key)
+                        lastLabelShiftRef.current.delete(key)
+                        lastShiftRef.current.delete(key)
                       }
                     }}
                     data-rail-key={key}
@@ -604,6 +683,14 @@ export default function EntityRail<T>({
           </div>
         )}
       </div>
+      {!railFitsWithoutScrollbar && (
+        <div
+          ref={thumbRef}
+          aria-hidden="true"
+          data-rail-scroll-thumb
+          className="entity-rail-scroll-thumb"
+        />
+      )}
     </nav>
   )
 }

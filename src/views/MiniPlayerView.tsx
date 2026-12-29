@@ -22,7 +22,6 @@ import {
   MINI_HINT_PLATFORM_CLASS,
   MINI_TITLE_AREA_PLATFORM_CLASS,
 } from '../utils/miniPlayerPlatform'
-import { MINI_RESIZE_HANDLES } from '../utils/miniWindowResize'
 import { useCurrentLyricWindow } from '../hooks/useCurrentLyricLine'
 import { cn } from '../utils/cn'
 import { isWindows } from '../utils/platform'
@@ -47,19 +46,8 @@ const PLAY_MODE_META: Record<PlayMode, { label: string; description?: string }> 
 /** 与 macOS 测试10一致的强调色：主题原色向白混 12%，只比主界面稍白一点 */
 const MINI_ACCENT_COLOR = 'color-mix(in srgb, var(--primary-color) 88%, white)'
 
-/** 只保留右侧整条与右下角缩放热区（与 macOS 测试10一致）；尺寸在 240/800 之间按比例限制在 18~24 / 36~48 */
-const RESIZE_HANDLE_CLASS: Record<(typeof MINI_RESIZE_HANDLES)[number], string> = {
-  e: 'right-0 top-0 bottom-0 z-[5] cursor-default',
-  se: 'right-0 bottom-0 z-[6] cursor-default',
-}
-
-/** 缩放热区尺寸（与 macOS 原生 Mini 对齐）：240 下右侧 28px、右下角 56px；320 下 36px / 72px */
-const MINI_RESIZE_EDGE_STYLE = 'clamp(28px, 12vw, 36px)'
-const MINI_RESIZE_CORNER_STYLE = 'clamp(56px, 24vw, 72px)'
-/** 底栏控制行 38/38/46/38/38 + 4px 间距 = 214px，两侧留白随窗口宽度等比增长 */
-const MINI_CONTROLS_ROW_WIDTH = 214
-const MINI_CONTROLS_BOTTOM_GAP_STYLE = '20px'
-const MINI_CONTROLS_SIDE_GAP_STYLE = `max(13px, calc((100% - ${MINI_CONTROLS_ROW_WIDTH}px) / 2))`
+/** 仅保留右下角缩放热区（与 macOS 原生 Mini 对齐）：240 下 96px、330+ 封顶 112px，向内收更好按 */
+const MINI_RESIZE_CORNER_STYLE = 'clamp(96px, 34vw, 112px)'
 
 export interface MiniEmptyAction {
   kind: 'choose-folder' | 'play-local'
@@ -763,7 +751,7 @@ export default function MiniPlayerView({
       data-mini-hover-paused={macWindowInactive ? 'true' : undefined}
       onContextMenu={handleContextMenu}
     >
-      {/* 专辑框外壳：本身不裁切，让右侧整条与右下角圆弧外沿的缩放热区都能命中；
+      {/* 专辑框外壳：本身不裁切，让右下角缩放热区能命中；
           视觉圆角、封面与悬浮层由内层 surface 裁切。 */}
       <div
         ref={albumFrameRef}
@@ -916,51 +904,17 @@ export default function MiniPlayerView({
           )}
         </div>
 
-        {/* mini 模式关闭了系统原生边缘缩放：仅右侧整条 + 右下角接管拖拽，全程只按正方形等比缩放。
-          热区放在裁切层外：圆角外沿（右下角圆弧楔形）不再被 overflow-hidden 裁掉；
-          surface 的 clip-path / isolation 会建立层叠上下文，因此交互浮层单独放在下方 z-50，
-          按钮始终高于缩放热区，缩放热区只在按钮之外生效。 */}
-        {MINI_RESIZE_HANDLES.map((handle) => (
-          <div
-            key={handle}
-            data-no-drag
-            data-mini-resize-handle={handle}
-            aria-hidden="true"
-            onPointerDown={(e) => startResize(handle, e)}
-            onMouseDown={(e) => e.stopPropagation()}
-            className={cn('absolute touch-none', RESIZE_HANDLE_CLASS[handle])}
-            style={
-              handle === 'e'
-                ? { width: MINI_RESIZE_EDGE_STYLE }
-                : { width: MINI_RESIZE_CORNER_STYLE, height: MINI_RESIZE_CORNER_STYLE }
-            }
-          />
-        ))}
-
-        {/* 右下角外沿优先于封面：沿底边 / 右边留白做 L 形抓取带（不覆盖喜欢键本体，
-          按钮热区由 z-50 交互浮层优先命中）；圆弧最外沿、按钮外侧留白始终进入右下角缩放，
-          而不是落到双击封面/拖动窗口。 */}
+        {/* mini 模式关闭了系统原生边缘缩放：仅右下角一个热区接管拖拽，全程只按正方形等比缩放。
+          热区向内放大到控制条上方，右侧整条和其他方向不再提供缩放；z-50 交互浮层里的按钮
+          （返回 / 喜欢 / 底栏控制）始终高于该热区，按钮之外才进入缩放。 */}
         <div
           data-no-drag
-          data-mini-corner-priority="bottom"
+          data-mini-resize-handle="se"
           aria-hidden="true"
-          onPointerDown={(e) => startResize('se', e)}
+          onPointerDown={(e) => startResize(e)}
           onMouseDown={(e) => e.stopPropagation()}
-          className="absolute right-0 bottom-0 z-[40] touch-none cursor-default"
-          style={{ width: MINI_RESIZE_CORNER_STYLE, height: MINI_CONTROLS_BOTTOM_GAP_STYLE }}
-        />
-        <div
-          data-no-drag
-          data-mini-corner-priority="right"
-          aria-hidden="true"
-          onPointerDown={(e) => startResize('se', e)}
-          onMouseDown={(e) => e.stopPropagation()}
-          className="absolute right-0 z-[40] touch-none cursor-default"
-          style={{
-            width: MINI_CONTROLS_SIDE_GAP_STYLE,
-            bottom: MINI_CONTROLS_BOTTOM_GAP_STYLE,
-            height: `calc(${MINI_RESIZE_CORNER_STYLE} - ${MINI_CONTROLS_BOTTOM_GAP_STYLE})`,
-          }}
+          className="absolute right-0 bottom-0 z-[6] touch-none cursor-default"
+          style={{ width: MINI_RESIZE_CORNER_STYLE, height: MINI_RESIZE_CORNER_STYLE }}
         />
         {/* 交互浮层提到裁切层与缩放热区之上：surface 的 clip-path / isolation 会建立独立
           层叠上下文，原先把 hover 图层压在右侧缩放把手下方，导致右上返回键、右下喜欢键
@@ -1009,7 +963,7 @@ export default function MiniPlayerView({
             )}
             <div className="relative flex items-start gap-2 p-3">
               {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起；
-                  Windows 下标题区不参与命中测试，让右侧缩放条 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}
+                  Windows 下标题区不参与命中测试，让右下角缩放热区 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}
               <div
                 className={cn('pointer-events-none min-w-0 flex-1', MINI_TITLE_AREA_PLATFORM_CLASS)}
                 data-mini-title-area

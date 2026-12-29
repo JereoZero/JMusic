@@ -1305,6 +1305,50 @@ mod tests {
     }
 
     #[test]
+    fn apple_itunes_gapless_aac_trims_priming_and_tail_padding() {
+        let path = fixture_path("aac_apple_gapless_48.m4a");
+        let mut decoder = DsdDecoder::new(&path).expect("open Apple AAC gapless fixture");
+        assert_eq!(decoder.sample_rate(), 48_000);
+        assert_eq!(decoder.num_frames(), 96_000);
+
+        let mut decoded = 0usize;
+        let mut peak = 0.0f32;
+        let mut first_peak = None;
+        while decoded < decoder.num_frames() {
+            let frames = decoder.decode().expect("decode Apple AAC gapless fixture");
+            assert!(!frames.is_empty(), "unexpected empty packet before EOF");
+            let chunk_peak = frames
+                .iter()
+                .map(|frame| frame.left.abs().max(frame.right.abs()))
+                .fold(0.0f32, f32::max);
+            if first_peak.is_none() {
+                first_peak = Some(chunk_peak);
+            }
+            peak = peak.max(chunk_peak);
+            decoded += frames.len();
+        }
+        assert_eq!(decoded, 96_000);
+        assert!(
+            first_peak.unwrap_or(0.0) > 0.01,
+            "priming was not trimmed: first packet silent ({first_peak:?})"
+        );
+        assert!(peak > 0.01, "decoded silent PCM (peak {peak})");
+        assert!(decoder.decode().expect("post-gapless decode").is_empty());
+
+        let mut seek_decoder = DsdDecoder::new(&path).expect("reopen Apple AAC fixture");
+        let target = seek_decoder.num_frames() / 2;
+        let actual = seek_decoder.seek(target).expect("seek Apple AAC fixture");
+        assert!(
+            actual <= target,
+            "Apple AAC seek overshot: {actual} > {target}"
+        );
+        let after_seek = seek_decoder
+            .decode()
+            .expect("decode after seeking Apple AAC fixture");
+        assert!(!after_seek.is_empty());
+    }
+
+    #[test]
     fn symphonia_decodes_m4a_aac_fixture() {
         assert_fixture_decodes_and_seeks("aac.m4a", 22_050);
     }

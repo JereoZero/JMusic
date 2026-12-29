@@ -102,6 +102,7 @@ export const RailAlbumCover = memo(function RailAlbumCover({
   )
   return (
     <span
+      data-cover-visual=""
       className={cn(
         'flex h-full w-full items-center justify-center overflow-hidden rounded-[22%] border border-[color:var(--hairline)] bg-[var(--surface-2)]',
         active && 'border-transparent'
@@ -149,6 +150,7 @@ export const RailArtistCover = memo(function RailArtistCover({
   const image = hasCustomCover ? (customCover ?? cover) : (avatar ?? cover)
   return (
     <span
+      data-cover-visual=""
       className={cn(
         'flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-[color:var(--hairline)] bg-[var(--surface-2)]',
         active && 'border-transparent'

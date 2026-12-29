@@ -569,54 +569,37 @@ describe('MiniPlayerView', () => {
   })
 
   describe('正方形等比缩放热区', () => {
-    it('只提供右侧整条与右下角 2 个大热区，且都标记为不参与窗口拖动', () => {
+    it('只保留右下角一个缩放热区，并标记为不参与窗口拖动', () => {
       const { container } = render(<MiniPlayerView />)
       const handles = Array.from(
         container.querySelectorAll<HTMLElement>('[data-mini-resize-handle]')
       )
-      expect(handles.map((handle) => handle.getAttribute('data-mini-resize-handle'))).toEqual([
-        'e',
-        'se',
-      ])
-      for (const handle of handles) {
-        expect(handle).toHaveAttribute('data-no-drag')
-      }
-      expect(handles[0].style.width).toContain('clamp(28px')
-      expect(handles[1].style.width).toContain('clamp(56px')
-      for (const handle of handles) {
-        expect(handle.className).toContain('cursor-default')
-        expect(handle.className).not.toContain('cursor-ew-resize')
-        expect(handle.className).not.toContain('cursor-nwse-resize')
-      }
+      expect(handles).toHaveLength(1)
+      expect(handles[0]).toHaveAttribute('data-mini-resize-handle', 'se')
+      expect(handles[0]).toHaveAttribute('data-no-drag')
+      expect(handles[0].style.width).toContain('clamp(96px')
+      expect(handles[0].style.height).toContain('clamp(96px')
+      expect(handles[0].className).toContain('cursor-default')
+      expect(handles[0].className).not.toContain('cursor-ew-resize')
+      expect(handles[0].className).not.toContain('cursor-nwse-resize')
+      // 其他方向和旧的 L 形顶层抓取带都不再提供
+      expect(container.querySelector('[data-mini-resize-handle="e"]')).toBeNull()
+      expect(container.querySelector('[data-mini-corner-priority]')).toBeNull()
     })
 
-    it('缩放热区位于未裁切的专辑框外壳内，另有右下角 L 形顶层抓取带（不放进把手列表）', () => {
-      const { container } = render(<MiniPlayerView />)
-      const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
-      const surface = frame.querySelector('[data-mini-album-surface]') as HTMLElement
-      expect(surface).not.toBeNull()
-      // 外层只在 surface 内裁切圆角；热区是外壳直接子元素，不继承 overflow-hidden
-      expect(surface.className).toContain('overflow-hidden')
-      expect(surface.querySelector('[data-mini-resize-handle]')).toBeNull()
-      expect(frame.querySelector('[data-mini-resize-handle="e"]')).not.toBeNull()
-      expect(frame.querySelector('[data-mini-resize-handle="se"]')).not.toBeNull()
-      const bottom = frame.querySelector('[data-mini-corner-priority="bottom"]') as HTMLElement
-      const right = frame.querySelector('[data-mini-corner-priority="right"]') as HTMLElement
-      expect(bottom).not.toBeNull()
-      expect(right).not.toBeNull()
-      expect(bottom.className).toContain('z-[40]')
-      expect(right.className).toContain('z-[40]')
-      expect(bottom).toHaveAttribute('data-no-drag')
-      expect(right).toHaveAttribute('data-no-drag')
-    })
-
-    it('交互浮层位于裁切层与缩放热区之外（z-50），右上返回键和右下喜欢键不被缩放把手覆盖', () => {
+    it('右下角热区位于未裁切的专辑框外壳内，交互浮层（z-50）与按钮优先命中', () => {
       const { container } = render(<MiniPlayerView onExit={() => {}} />)
       const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
       const surface = frame.querySelector('[data-mini-album-surface]') as HTMLElement
       const layer = frame.querySelector('[data-mini-interaction-layer]') as HTMLElement
+      const handle = frame.querySelector('[data-mini-resize-handle="se"]') as HTMLElement
+      expect(surface).not.toBeNull()
+      // 外层只在 surface 内裁切圆角；热区是外壳直接子元素，不继承 overflow-hidden
+      expect(surface.className).toContain('overflow-hidden')
+      expect(surface.querySelector('[data-mini-resize-handle]')).toBeNull()
+      expect(handle).not.toBeNull()
       expect(layer).not.toBeNull()
-      // surface 带 clip-path / isolation 会形成独立层叠上下文，交互层不能再放在里面
+      // surface 带 clip-path / isolation 会形成独立层叠上下文，交互层不能放在里面
       expect(surface.contains(layer)).toBe(false)
       expect(surface.querySelector('[data-mini-hover-layer]')).toBeNull()
       expect(surface.querySelector('[data-mini-progress-readonly]')).toBeNull()
@@ -630,11 +613,8 @@ describe('MiniPlayerView', () => {
       expect(hoverLayer).toHaveClass('z-20')
       expect(progress).toHaveClass('z-[21]')
 
-      // 交互层排在右侧/右下角缩放热区之后，且 z-50 高于角落抓取带 z-40
-      const eHandle = frame.querySelector('[data-mini-resize-handle="e"]') as HTMLElement
-      const bottom = frame.querySelector('[data-mini-corner-priority="bottom"]') as HTMLElement
-      expect(eHandle.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      expect(bottom.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      // 交互层排在右下角缩放热区之后，且 z-50 高于热区 z-6
+      expect(handle.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
       const exitBtn = screen.getByRole('button', { name: '返回正常模式' })
       const likeBtn = screen.getByRole('button', { name: '添加到喜欢' })
@@ -666,7 +646,6 @@ describe('MiniPlayerView', () => {
       expect(container).toBeTruthy()
     })
   })
-
   describe('右键菜单', () => {
     it('右键交给版次 hook，并阻止 WebView 原生菜单', () => {
       render(<MiniPlayerView onExit={vi.fn()} />)

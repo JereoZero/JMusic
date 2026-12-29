@@ -136,6 +136,7 @@ function LyricsPane({
       }
       onContextMenu={handleLyricsContextMenu}
       data-context-hint
+      data-lyrics-pane={variant}
       data-lyrics-scrolling={isUserScrolling ? 'true' : 'false'}
     >
       {fxStyle && (

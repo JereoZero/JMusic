@@ -268,6 +268,14 @@ function requestCover(path: string, size: CoverSize): Promise<string | null> {
   return promise
 }
 
+/**
+ * 供 coverStore 等非 hook 调用方复用的单张封面请求入口：
+ * 与 useSongCover 共享 pending 去重、并发队列与缓存写入，避免当前歌曲的 512px 封面被重复请求。
+ */
+export function requestSongCover(path: string, size: CoverSize = 'small'): Promise<string | null> {
+  return requestCover(path, size)
+}
+
 /** 后端批量接口的单次上限，与 `MAX_BATCH_SIZE` 保持一致 */
 const COVER_BATCH_SIZE = 100
 

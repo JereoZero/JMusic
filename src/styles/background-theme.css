@@ -498,6 +498,8 @@ html.platform-macos[data-window-inactive='true'] [role='tooltip'] {
 
 /* 歌手 / 专辑 / 歌单二级菜单（左侧封面栏）：细滚动条，避免抢占封面视觉 */
 .entity-rail-row {
+  /* 每行是绝对定位的独立条目：隔离子项逐帧改封面尺寸时的布局失效范围，避免整列重排 */
+  contain: layout style;
   /* 仅选中项切换时 top/height 会变化；平滑过渡让下方条目让位时不硬跳 20px */
   transition:
     top 200ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -537,39 +539,45 @@ html[data-mac-fullscreen='true'] [data-mac-traffic-pill] {
   opacity: 0;
 }
 
+/* 隐藏原生滚动条（无论是否溢出都不占布局宽度，封面列中轴不会因滚动条出现而抖动），
+   由 .entity-rail-scroll-thumb 自绘悬浮指示条：静止淡出、指针移入时弱提示、滚动中强调。 */
 .entity-rail-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
-}
-
-.entity-rail-scroll::-webkit-scrollbar {
-  width: 4px;
-}
-
-.entity-rail-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.entity-rail-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-}
-
-.entity-rail-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
-}
-
-/* 静止状态未占满视口时：始终不显示滚动条、不占布局宽度。
-   悬停放大造成的临时溢出不会挤出滚动条或推动封面向左偏移；overflow-y-auto 仍可滚轮滚动。 */
-.entity-rail-scroll[data-rail-scrollbar='hidden'] {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
-.entity-rail-scroll[data-rail-scrollbar='hidden']::-webkit-scrollbar {
+.entity-rail-scroll::-webkit-scrollbar {
   width: 0;
   height: 0;
   display: none;
+}
+
+.entity-rail-scroll-thumb {
+  position: absolute;
+  right: 3px;
+  top: 0;
+  width: 4px;
+  height: 32px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 40;
+  transition:
+    opacity 220ms ease,
+    background-color 180ms ease;
+}
+
+.entity-rail:hover .entity-rail-scroll-thumb {
+  opacity: 0.22;
+  transition-delay: 160ms;
+}
+
+.entity-rail[data-rail-scrolling='true'] .entity-rail-scroll-thumb {
+  opacity: 0.62;
+  background: rgba(255, 255, 255, 0.52);
+  transition-duration: 80ms;
+  transition-delay: 0ms;
 }
 
 /* 「Mac 液态玻璃（开发中）」CSS 背景层：

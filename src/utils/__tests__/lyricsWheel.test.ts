@@ -8,6 +8,10 @@ import {
   RUBBER_BAND_MAX_PX,
   RUBBER_BAND_RETURN_PRIORITY,
   LYRICS_WHEEL_RESUME_DELAY_MS,
+  LYRICS_WHEEL_INERTIA,
+  accumulateLyricsWheelInertia,
+  createLyricsWheelInertiaState,
+  stepLyricsWheelInertia,
 } from '../lyricsWheel'
 
 describe('lyricsWheel accumulateWheelOffset', () => {
@@ -272,5 +276,52 @@ describe('lyricsWheel getOverscrollReboundTarget', () => {
     expect(getOverscrollReboundTarget(100, limits)).toBeNull()
     expect(getOverscrollReboundTarget(-100, limits)).toBeNull()
     expect(getOverscrollReboundTarget(0, limits)).toBeNull()
+  })
+})
+
+describe('lyricsWheel 歌词滚轮轻惯性', () => {
+  it('单次滚动停下滑行约 deltaY * coastRatio，方向一致并自然停下', () => {
+    const state = accumulateLyricsWheelInertia(createLyricsWheelInertiaState(), -120, 0)
+    expect(state.velocity).toBeLessThan(0)
+    let current = state
+    let total = 0
+    for (let i = 0; i < 200; i += 1) {
+      const step = stepLyricsWheelInertia(current, 16)
+      total += step.deltaY
+      current = { ...current, velocity: step.velocity }
+      if (!step.active) break
+    }
+    expect(total).toBeLessThan(0)
+    const expected = -120 * LYRICS_WHEEL_INERTIA.coastRatio
+    expect(Math.abs(total)).toBeGreaterThan(Math.abs(expected) * 0.85)
+    expect(Math.abs(total)).toBeLessThanOrEqual(Math.abs(expected) + 1e-6)
+  })
+
+  it('快速连滚滑得更远但封顶；方向反转与间隔过久会重置旧速度', () => {
+    const single = accumulateLyricsWheelInertia(createLyricsWheelInertiaState(), -80, 0).velocity
+    let burst = createLyricsWheelInertiaState()
+    for (let i = 0; i < 5; i += 1) {
+      burst = accumulateLyricsWheelInertia(burst, -80, i * 10)
+    }
+    expect(Math.abs(burst.velocity)).toBeGreaterThan(Math.abs(single))
+    for (let i = 0; i < 100; i += 1) {
+      burst = accumulateLyricsWheelInertia(burst, -300, i * 1)
+    }
+    expect(Math.abs(burst.velocity)).toBeLessThanOrEqual(
+      LYRICS_WHEEL_INERTIA.maxCoastPx / LYRICS_WHEEL_INERTIA.decayMs + 1e-6
+    )
+
+    const reversed = accumulateLyricsWheelInertia({ velocity: 0.5, lastEventMs: 100 }, -100, 110)
+    expect(reversed.velocity).toBeLessThan(0)
+    const afterGap = accumulateLyricsWheelInertia({ velocity: -0.5, lastEventMs: 100 }, -100, 1000)
+    expect(Math.abs(afterGap.velocity)).toBeLessThan(0.5)
+    expect(Math.abs(afterGap.velocity)).toBeCloseTo(
+      (100 * LYRICS_WHEEL_INERTIA.coastRatio) / LYRICS_WHEEL_INERTIA.decayMs,
+      6
+    )
+
+    const zero = stepLyricsWheelInertia({ velocity: 0, lastEventMs: null }, 16)
+    expect(zero.active).toBe(false)
+    expect(zero.deltaY).toBe(0)
   })
 })

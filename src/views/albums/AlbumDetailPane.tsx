@@ -77,7 +77,7 @@ export function AlbumDetailPane({
           ariaLabel="专辑二级菜单"
           switchLabel="专辑"
         />
-        <div className="view-enter flex-1 min-w-0 h-full">
+        <div data-detail-content="" className="view-enter flex-1 min-w-0 h-full">
           <EntityDetail
             key={`album:${selectedAlbum.key}`}
             eyebrow="专辑"

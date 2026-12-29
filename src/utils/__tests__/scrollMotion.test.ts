@@ -119,6 +119,57 @@ describe('scrollMotion 共享弹性滚动规范', () => {
     expect(samplePeak(plan)).toBeGreaterThan(300)
   })
 
+  it('locate 定位保留轻微过冲与回弹，长距离过冲封顶并完整落定', () => {
+    const plan = resolveScrollMotion(0, 5000, 'locate')
+    expect(plan.durationMs).toBeGreaterThan(0)
+    expect(plan.durationMs).toBeLessThanOrEqual(SCROLL_SPRING_PRESETS.locate.maxDurationMs)
+    expect(plan.durationMs).toBeLessThan(SCROLL_SPRING_PRESETS.locate.maxDurationMs)
+    expect(plan.dampingRatio).toBeLessThan(1)
+    expect(plan.overshootPx).toBeGreaterThan(0)
+    expect(plan.overshootPx).toBeLessThanOrEqual(SCROLL_SPRING_PRESETS.locate.maxOvershootPx + 0.5)
+    const peak = samplePeak(plan)
+    expect(peak).toBeGreaterThan(5000)
+    expect(peak - 5000).toBeLessThanOrEqual(SCROLL_SPRING_PRESETS.locate.maxOvershootPx + 0.5)
+    expect(plan.positionAt(plan.durationMs)).toBe(5000)
+    expect(plan.isDone(plan.durationMs)).toBe(true)
+
+    // 过冲峰出现在中后段，随后回弹落定（不是无过冲直线，也不是落定前硬切）
+    let peakAt = 0
+    let maxPos = -Infinity
+    for (let t = 0; t <= plan.durationMs; t += 4) {
+      const pos = plan.positionAt(t)
+      if (pos > maxPos) {
+        maxPos = pos
+        peakAt = t
+      }
+    }
+    expect(peakAt).toBeGreaterThan(plan.durationMs * 0.45)
+    expect(peakAt).toBeLessThan(plan.durationMs * 0.8)
+    expect(plan.positionAt(plan.durationMs - 4)).toBeGreaterThan(5000 - 1)
+  })
+
+  it('locate 短距离仍有轻微 q 弹，反向定位对称过冲，降级模式直接落位', () => {
+    const shortPlan = resolveScrollMotion(0, 50, 'locate')
+    expect(shortPlan.durationMs).toBeGreaterThan(0)
+    expect(shortPlan.overshootPx).toBeGreaterThan(0)
+    expect(shortPlan.overshootPx).toBeLessThanOrEqual(
+      SCROLL_SPRING_PRESETS.locate.minOvershootPx + 0.5
+    )
+
+    const reverse = resolveScrollMotion(5000, 1200, 'locate')
+    expect(reverse.positionAt(0)).toBe(5000)
+    expect(reverse.positionAt(reverse.durationMs)).toBe(1200)
+    const trough = sampleTrough(reverse)
+    expect(trough).toBeLessThan(1200)
+    expect(1200 - trough).toBeLessThanOrEqual(SCROLL_SPRING_PRESETS.locate.maxOvershootPx + 0.5)
+
+    expect(resolveScrollMotion(0, 8000, 'locate', { reducedMotion: true }).durationMs).toBe(0)
+    expect(resolveScrollMotion(0, 8000, 'locate', { lowPerformance: true }).positionAt(0)).toBe(
+      8000
+    )
+    expect(resolveScrollMotion(0, 0.1, 'locate').durationMs).toBe(0)
+  })
+
   it('CSS transition 适配器沿用同一弹簧时长与减速过冲曲线', () => {
     const css = resolveScrollMotionTransition(0, 600, 'lyrics')
     const plan = resolveScrollMotion(0, 600, 'lyrics')

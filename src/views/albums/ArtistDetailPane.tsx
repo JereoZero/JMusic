@@ -79,7 +79,7 @@ export function ArtistDetailPane({
           ariaLabel="歌手二级菜单"
           switchLabel="歌手"
         />
-        <div className="view-enter flex-1 min-w-0 h-full">
+        <div data-detail-content="" className="view-enter flex-1 min-w-0 h-full">
           <EntityDetail
             key={`artist:${selectedArtist.key}`}
             eyebrow="歌手"

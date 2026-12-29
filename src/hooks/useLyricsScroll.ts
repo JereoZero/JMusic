@@ -11,6 +11,10 @@ import {
   RUBBER_BAND_REBOUND_DELAY_MS,
   RUBBER_BAND_REBOUND_TRANSITION,
   RUBBER_BAND_FOLLOW_TRANSITION,
+  accumulateLyricsWheelInertia,
+  createLyricsWheelInertiaState,
+  stepLyricsWheelInertia,
+  type LyricsWheelInertiaState,
   type WheelScrollScheduler,
   type ManualOffsetLimits,
   type OverscrollSide,
@@ -104,6 +108,10 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
   const prevRenderedFocusRef = useRef(-1)
   // 滚轮浏览状态的 ref 镜像：wheel 回调只在 false→true 时 setState，避免高频事件重复入队渲染
   const isUserScrollingRef = useRef(false)
+  // 歌词滚轮轻惯性：停下后按最近滚动速度继续滑一小段，快滚多滑一点
+  const wheelInertiaStateRef = useRef<LyricsWheelInertiaState>(createLyricsWheelInertiaState())
+  const wheelInertiaRafRef = useRef<number | null>(null)
+  const wheelInertiaLastFrameRef = useRef(0)
 
   const [isUserScrolling, setIsUserScrolling] = useState(false)
   // 样式3 当前歌词字号按字数 + 歌词可用视口尺寸估算；只随窗口尺寸变化更新（style2Viewport 为历史字段名）
@@ -199,6 +207,14 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     }
   }, [])
 
+  const stopWheelInertia = useCallback(() => {
+    if (wheelInertiaRafRef.current !== null) {
+      cancelAnimationFrame(wheelInertiaRafRef.current)
+      wheelInertiaRafRef.current = null
+    }
+    wheelInertiaStateRef.current = createLyricsWheelInertiaState()
+  }, [])
+
   // 读取当前手动偏移边界；缓存尺寸缺失时直接读一次 DOM 兜底
   const readManualLimits = useCallback((): ManualOffsetLimits => {
     if (sizeCacheRef.current.containerHeight === 0 || sizeCacheRef.current.contentHeight === 0) {
@@ -271,7 +287,11 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     wheelSchedulerRef.current = createWheelScrollScheduler({
       applyFrame: () => {
         applyTransform(
-          overscrollRef.current !== 'none' ? RUBBER_BAND_FOLLOW_TRANSITION : WHEEL_SCROLL_TRANSITION
+          overscrollRef.current !== 'none'
+            ? RUBBER_BAND_FOLLOW_TRANSITION
+            : wheelInertiaRafRef.current !== null
+              ? 'none'
+              : WHEEL_SCROLL_TRANSITION
         )
         if (isUserScrollingRef.current) syncFocusFromDom()
       },
@@ -288,11 +308,42 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     })
   }
 
+  const startWheelInertia = useCallback(() => {
+    if (wheelInertiaRafRef.current !== null) return
+    wheelInertiaLastFrameRef.current = performance.now()
+    const tick = () => {
+      const now = performance.now()
+      const dt = now - wheelInertiaLastFrameRef.current
+      wheelInertiaLastFrameRef.current = now
+      const step = stepLyricsWheelInertia(wheelInertiaStateRef.current, dt)
+      wheelInertiaStateRef.current = {
+        ...wheelInertiaStateRef.current,
+        velocity: step.velocity,
+      }
+      if (step.deltaY !== 0) {
+        const limits = readManualLimits()
+        const result = applyWheelWithRubberBand(manualOffsetRef.current, step.deltaY, limits)
+        manualOffsetRef.current = result.offset
+        overscrollRef.current = result.overscroll
+        wheelSchedulerRef.current?.requestFrame()
+      }
+      if (step.active) {
+        wheelInertiaRafRef.current = requestAnimationFrame(tick)
+        return
+      }
+      wheelInertiaRafRef.current = null
+      wheelInertiaStateRef.current = createLyricsWheelInertiaState()
+      scheduleRebound()
+    }
+    wheelInertiaRafRef.current = requestAnimationFrame(tick)
+  }, [readManualLimits, scheduleRebound])
+
   // 复位滚动引擎的临时状态：切歌 / 歌词清空或加载失败时，手动偏移、滚轮回弹调度、
   // 焦点锁定与行中心测量缓存都必须清空，不能带到下一份歌词。
   const resetScrollSession = useCallback(() => {
     locateTransitionRef.current = null
     wheelSchedulerRef.current?.cancel()
+    stopWheelInertia()
     clearReboundTimer()
     autoOffsetRef.current = 0
     manualOffsetRef.current = 0
@@ -318,6 +369,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     focusLineIndexRef,
     focusLockedRef,
     releaseFocusLock,
+    stopWheelInertia,
     setFocusLineIndex,
     setFocusLocked,
   ])
@@ -512,6 +564,8 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       const timeStr = target.dataset.time
       const rawIdx = Number(target.dataset.lineIndex)
       const clickedIndex = Number.isFinite(rawIdx) ? rawIdx : -1
+      // 任意歌词样式下点击某行都先结束滚轮惯性：否则非 Win 歌词样式在 seek 后仍会继续滑行一小段
+      stopWheelInertia()
       const lockFocus =
         isWinLyricsStyle(immersiveStyleRef.current) &&
         clickedIndex >= 0 &&
@@ -560,10 +614,11 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       focusLineIndexRef,
       setFocusLocked,
       setFocusLineIndex,
+      stopWheelInertia,
     ]
   )
 
-  // 用户滚轮：临时手动浏览歌词（调整 manualOffset），6 秒后恢复自动跟随
+  // 用户滚轮：临时手动浏览歌词（调整 manualOffset），停下后带一点滑行惯性，6 秒后恢复自动跟随
   const handleWheel = useCallback(
     (e: React.WheelEvent) => {
       locateTransitionRef.current = null
@@ -581,9 +636,23 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       }
       wheelSchedulerRef.current?.requestFrame()
       wheelSchedulerRef.current?.scheduleResume()
-      scheduleRebound()
+      const allowInertia =
+        e.deltaY !== 0 && !prefersReducedLyricsMotion() && !isLowPerformanceDevice()
+      if (allowInertia) {
+        wheelInertiaStateRef.current = accumulateLyricsWheelInertia(
+          wheelInertiaStateRef.current,
+          e.deltaY,
+          performance.now()
+        )
+        // 惯性期间由滑行帧负责把偏移写回 DOM，滚轮停下并回弹后再调度越界回弹
+        clearReboundTimer()
+        startWheelInertia()
+      } else {
+        wheelInertiaStateRef.current = createLyricsWheelInertiaState()
+        scheduleRebound()
+      }
     },
-    [readManualLimits, scheduleRebound, lineIndexRef]
+    [readManualLimits, scheduleRebound, clearReboundTimer, startWheelInertia, lineIndexRef]
   )
 
   // 手动回到当前播放行：清除手动偏移，取消回弹/帧/恢复定时器，恢复自动跟随；
@@ -591,6 +660,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
   const handleResumeFollow = useCallback(() => {
     const distance = manualOffsetRef.current
     wheelSchedulerRef.current?.cancel()
+    stopWheelInertia()
     clearReboundTimer()
     locateTransitionRef.current = getLyricsLocateTransition(
       distance,
@@ -603,7 +673,7 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     isUserScrollingRef.current = false
     setIsUserScrolling(false)
     useOperationLogStore.getState().log('歌词滚动', '手动归位', `lineIndex=${lineIndexRef.current}`)
-  }, [clearReboundTimer, releaseFocusLock, lineIndexRef])
+  }, [clearReboundTimer, releaseFocusLock, lineIndexRef, stopWheelInertia])
 
   // 卸载时清理调度器与回弹定时器
   useEffect(() => {
@@ -611,6 +681,10 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
     return () => {
       scheduler?.dispose()
       clearReboundTimer()
+      if (wheelInertiaRafRef.current !== null) {
+        cancelAnimationFrame(wheelInertiaRafRef.current)
+        wheelInertiaRafRef.current = null
+      }
     }
   }, [clearReboundTimer])
 

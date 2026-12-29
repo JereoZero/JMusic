@@ -82,7 +82,7 @@ const CoverCard = memo(function CoverCard({
             'aspect-square w-full',
             shapeClass,
             'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
-            'dock-hover-group-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.98]',
+            'dock-hover-group-scale grid-neighbor-cover [--dock-hover-scale:1.05] [--dock-press-scale:0.98]',
             'group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]',
             isCurrent && 'border-white/20'
           )}

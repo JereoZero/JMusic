@@ -21,6 +21,77 @@ export const RUBBER_BAND_FOLLOW_TRANSITION = 'transform 0.06s ease-out'
 /** 回弹到边界的弹性过渡 */
 export const RUBBER_BAND_REBOUND_TRANSITION = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
 
+/** 歌词滚轮轻惯性参数：停下后按最近滚动速度再滑一小段，快滚多滑一点但有上限 */
+export interface LyricsWheelInertiaConfig {
+  /** 单次 wheel 额外滑行距离相对 deltaY 的比例 */
+  coastRatio: number
+  /** 快速连续滚动可累计的最大额外滑行距离（px） */
+  maxCoastPx: number
+  /** 滑行速度指数衰减时间常数（ms） */
+  decayMs: number
+  /** 两次 wheel 间隔超过该值（ms）视为新一轮滚动，不继承旧速度 */
+  burstResetMs: number
+  /** 剩余滑行距离小于该值（px）即停止 */
+  minCoastPx: number
+}
+
+export const LYRICS_WHEEL_INERTIA: LyricsWheelInertiaConfig = {
+  coastRatio: 0.22,
+  maxCoastPx: 160,
+  decayMs: 110,
+  burstResetMs: 160,
+  minCoastPx: 1.5,
+}
+
+export interface LyricsWheelInertiaState {
+  /** 滑行速度：px / ms（方向与 wheel deltaY 一致） */
+  velocity: number
+  /** 上一次 wheel 事件时间戳（ms） */
+  lastEventMs: number | null
+}
+
+export function createLyricsWheelInertiaState(): LyricsWheelInertiaState {
+  return { velocity: 0, lastEventMs: null }
+}
+
+/** 把一次 wheel 输入累计成滑行速度；方向反转或间隔过久时丢弃旧方向速度 */
+export function accumulateLyricsWheelInertia(
+  state: LyricsWheelInertiaState,
+  deltaY: number,
+  nowMs: number,
+  config: LyricsWheelInertiaConfig = LYRICS_WHEEL_INERTIA
+): LyricsWheelInertiaState {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return state
+  const sameDirection = Math.sign(state.velocity) === Math.sign(deltaY)
+  const withinBurst = state.lastEventMs !== null && nowMs - state.lastEventMs <= config.burstResetMs
+  const previous = withinBurst && sameDirection ? state.velocity : 0
+  const impulse = (deltaY * config.coastRatio) / config.decayMs
+  const maxVelocity = config.maxCoastPx / config.decayMs
+  const velocity = Math.max(-maxVelocity, Math.min(maxVelocity, previous + impulse))
+  return { velocity, lastEventMs: nowMs }
+}
+
+/**
+ * 推进一帧滑行，返回本帧应追加到 applyWheelWithRubberBand 的 deltaY。
+ * dtMs 限制在 50ms 内，避免后台恢复时一帧跨过大段距离。
+ */
+export function stepLyricsWheelInertia(
+  state: LyricsWheelInertiaState,
+  dtMs: number,
+  config: LyricsWheelInertiaConfig = LYRICS_WHEEL_INERTIA
+): { deltaY: number; velocity: number; active: boolean } {
+  const dt = Math.max(0, Math.min(50, Number.isFinite(dtMs) ? dtMs : 0))
+  if (dt === 0 || state.velocity === 0) {
+    const active = Math.abs(state.velocity) * config.decayMs > config.minCoastPx
+    return { deltaY: 0, velocity: active ? state.velocity : 0, active }
+  }
+  const decay = Math.exp(-dt / config.decayMs)
+  const deltaY = state.velocity * config.decayMs * (1 - decay)
+  const nextVelocity = state.velocity * decay
+  const active = Math.abs(nextVelocity) * config.decayMs > config.minCoastPx
+  return { deltaY, velocity: active ? nextVelocity : 0, active }
+}
+
 /**
  * 累计滚轮增量到手动偏移。
  * 滚轮向下（deltaY > 0）→ 内容上移 → 手动偏移减小；方向与既有行为保持一致。

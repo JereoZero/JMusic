@@ -135,10 +135,10 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(css).toContain('text-shadow:')
   })
 
-  it('Mini 窗口缩放只在按住拖动时写入全局缩放光标', async () => {
+  it('Mini 窗口缩放只在右下角拖动时写入全局斜向缩放光标', async () => {
     const css = await readText('src/styles/base/base.css')
-    expect(css).toContain("html[data-mini-resize-cursor='e'],")
-    expect(css).toContain('cursor: ew-resize !important;')
+    expect(css).not.toContain("html[data-mini-resize-cursor='e'],")
+    expect(css).not.toContain('cursor: ew-resize !important;')
     expect(css).toContain("html[data-mini-resize-cursor='se'],")
     expect(css).toContain('cursor: nwse-resize !important;')
   })
