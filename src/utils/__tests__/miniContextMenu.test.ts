@@ -8,6 +8,7 @@ import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useLanguageStore } from '../../stores/languageStore'
+import { AURA_VERSION_LABEL } from '../../editions/aura/devVersion'
 import type { Song } from '../../types'
 
 const popupMock = vi.fn()
@@ -15,6 +16,7 @@ const closeMock = vi.fn()
 const menuApi = vi.hoisted(() => ({
   Menu: { new: vi.fn() },
   MenuItem: { new: vi.fn() },
+  CheckMenuItem: { new: vi.fn() },
   PredefinedMenuItem: { new: vi.fn() },
   Submenu: { new: vi.fn() },
 }))
@@ -51,6 +53,7 @@ interface MockMenuItem {
   text?: string
   item?: string
   enabled?: boolean
+  checked?: boolean
   action?: () => void
   items?: MockMenuItem[]
 }
@@ -86,6 +89,9 @@ describe('showMiniSongMenu', () => {
     menuApi.MenuItem.new.mockImplementation(async (opts: Record<string, unknown>) => ({
       ...opts,
     }))
+    menuApi.CheckMenuItem.new.mockImplementation(async (opts: Record<string, unknown>) => ({
+      ...opts,
+    }))
     menuApi.PredefinedMenuItem.new.mockImplementation(async (opts: Record<string, unknown>) => ({
       ...opts,
     }))
@@ -115,8 +121,10 @@ describe('showMiniSongMenu', () => {
     expect(visibleTexts(items.slice(3))).toEqual(['加入歌单', '最小化', '返回主界面'])
     expect(items.some((item) => item.id === 'reveal-in-folder')).toBe(false)
     expect(items[items.length - 1]?.id).toBe('back-to-main')
-    expect(popupMock).toHaveBeenCalledWith()
-    expect(popupMock.mock.calls[0]).toEqual([])
+    expect(popupMock).toHaveBeenCalledTimes(1)
+    const popupPosition = popupMock.mock.calls[0]?.[0] as { x?: number; y?: number } | undefined
+    expect(popupPosition?.x).toBe(10)
+    expect(popupPosition?.y).toBe(20)
     expect(closeMock).toHaveBeenCalledTimes(1)
     expect(useSongMenuStore.getState().menu).toBeNull()
   })
@@ -292,5 +300,101 @@ describe('showMiniSongMenu', () => {
     expect(menu?.miniLyricsOpen).toBe(false)
     expect(menu?.miniQueueOpen).toBe(false)
     errorSpy.mockRestore()
+  })
+
+  it('Aura macOS 原生菜单精简为小窗歌词 / 播放列表 / 加入歌单，不出现最小化与返回主界面', async () => {
+    platformMock.isMacOS = true
+    platformMock.isWindows = false
+    await showMiniSongMenu(SONG, {
+      x: 0,
+      y: 0,
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
+      onBackToMain: vi.fn(),
+      onMinimize: vi.fn(),
+    })
+
+    const items = lastMenuItems()
+    expect(items[0]?.text).toBe('显示小窗歌词')
+    expect(items[1]?.text).toBe('显示播放列表')
+    expect(items[2]?.item).toBe('Separator')
+    expect(visibleTexts(items)).toEqual([
+      '显示小窗歌词',
+      '显示播放列表',
+      '加入歌单',
+      AURA_VERSION_LABEL,
+    ])
+    const versionItem = items[items.length - 1]
+    expect(versionItem.id).toBe('mini-version-info')
+    expect(versionItem.enabled).toBe(false)
+    expect(items[items.length - 2]?.item).toBe('Separator')
+    expect(items.some((item) => item.id === 'minimize-window')).toBe(false)
+    expect(items.some((item) => item.id === 'back-to-main')).toBe(false)
+
+    useMiniLyricsStore.setState({ open: true })
+    await showMiniSongMenu(SONG, {
+      x: 0,
+      y: 0,
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
+    })
+    expect(lastMenuItems()[0]?.text).toBe('隐藏小窗歌词')
+  })
+
+  it('Aura 的「加入歌单」第一项「我喜欢」用勾选态反映收藏，已收藏时禁用防重复添加', async () => {
+    platformMock.isMacOS = true
+    platformMock.isWindows = false
+    useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
+
+    await showMiniSongMenu(SONG, { x: 0, y: 0, variant: 'compact' })
+    const unlikedSubmenu = lastMenuItems().find((item) => item.id === 'add-to-playlist')!
+    const unlikedLiked = (unlikedSubmenu.items ?? []).find((item) => item.id === 'mini-add-liked')!
+    expect(unlikedLiked.text).toBe('我喜欢')
+    expect(unlikedLiked.checked).toBe(false)
+    expect(unlikedLiked.enabled).toBe(true)
+
+    useLibraryStore.setState({ likedPaths: new Set([SONG.path]), hiddenPaths: new Set() })
+    await showMiniSongMenu(SONG, { x: 0, y: 0, variant: 'compact' })
+    const likedSubmenu = lastMenuItems().find((item) => item.id === 'add-to-playlist')!
+    const likedItem = (likedSubmenu.items ?? []).find((item) => item.id === 'mini-add-liked')!
+    expect(likedItem.checked).toBe(true)
+    expect(likedItem.enabled).toBe(false)
+  })
+
+  it('Aura Windows 菜单仍保留最小化，并把 variant / 收藏状态传给弹窗', async () => {
+    platformMock.isMacOS = false
+    platformMock.isWindows = true
+    useLibraryStore.setState({ likedPaths: new Set([SONG.path]), hiddenPaths: new Set() })
+    const onMinimize = vi.fn()
+    await showMiniSongMenu(SONG, {
+      x: 18,
+      y: 28,
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
+      onMinimize,
+    })
+
+    expect(miniPopupMock.showMiniPopupSongMenu).toHaveBeenCalledWith(SONG, {
+      x: 18,
+      y: 28,
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
+      onMinimize,
+    })
+  })
+
+  it('Aura 英文模式下小窗歌词文案也切到英文', async () => {
+    useLanguageStore.setState({ language: 'en' })
+    await showMiniSongMenu(null, {
+      x: 0,
+      y: 0,
+      variant: 'compact',
+      versionLabel: AURA_VERSION_LABEL,
+    })
+    expect(visibleTexts(lastMenuItems())).toEqual([
+      'Show mini lyrics',
+      'Show playlist',
+      AURA_VERSION_LABEL,
+    ])
   })
 })

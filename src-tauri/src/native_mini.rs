@@ -238,6 +238,11 @@ mod platform {
     }
 
     pub fn init(app: &AppHandle) {
+        // Aura 使用 React Mini，不加载原生 SwiftUI Mini dylib，避免多余的原生覆盖层参与运行
+        if cfg!(feature = "aura-beta") {
+            tracing::info!("Aura 使用 React Mini，跳过 macOS 原生 Mini 初始化");
+            return;
+        }
         let _ = APP_HANDLE.set(app.clone());
         let result = LIB.get_or_init(load_library);
         match result {

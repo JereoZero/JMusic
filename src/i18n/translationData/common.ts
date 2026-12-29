@@ -145,6 +145,8 @@ export const EN_TEXT_COMMON: Record<string, string> = {
   'mini 播放器操作': 'Mini player actions',
   显示歌词: 'Show lyrics',
   关闭歌词: 'Hide lyrics',
+  显示小窗歌词: 'Show mini lyrics',
+  隐藏小窗歌词: 'Hide mini lyrics',
   正在播放列表: 'Now playing list',
   正在播放: 'Now playing',
   播放中: 'Playing',

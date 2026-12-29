@@ -308,6 +308,11 @@ export function useMiniWindow(
             win.setResizable(false).catch((e) => {
               console.error('进入 mini 模式关闭原生窗口缩放失败:', e)
             }),
+            // macOS：禁用绿键（置灰），Windows：关闭最大化样式，Mini 不提供系统最大化；
+            // 退出 Mini 进入歌词时再恢复，避免拖动 Mini 贴边被系统最大化/平铺。
+            win.setMaximizable(false).catch((e) => {
+              console.error('进入 mini 模式禁用最大化失败:', e)
+            }),
             win
               .setMinSize(new LogicalSize(MINI_MIN_WINDOW_SIZE, MINI_MIN_WINDOW_SIZE))
               .catch((e) => {
@@ -544,6 +549,9 @@ export function useMiniWindow(
         const restoreConstraints = Promise.all([
           win.setResizable(true).catch((e) => {
             console.error('退出 mini 模式恢复原生窗口缩放失败:', e)
+          }),
+          win.setMaximizable(true).catch((e) => {
+            console.error('退出 mini 模式恢复最大化失败:', e)
           }),
           win
             .setMinSize(new LogicalSize(NORMAL_MIN_SIZE.width, NORMAL_MIN_SIZE.height))

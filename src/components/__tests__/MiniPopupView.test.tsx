@@ -92,6 +92,8 @@ const PLAYLISTS: PlaylistSummary[] = Array.from({ length: 12 }, (_, i) => ({
 
 const PAYLOAD: MiniPopupPayload = {
   song: SONG,
+  variant: 'standard',
+  liked: false,
   canMinimize: true,
   canBackToMain: true,
   lyricsOpen: false,

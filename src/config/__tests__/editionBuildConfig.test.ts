@@ -25,6 +25,7 @@ const COMMON_PATHS: Record<string, string[]> = {
 }
 
 const EDITION_ALIASES = [
+  { alias: '@edition-profile', sourceFile: 'profile.ts' },
   { alias: '@lyrics-wild', sourceFile: 'lyricsWild.tsx' },
   { alias: '@lyrics-apple', sourceFile: 'lyricsApple.tsx' },
   { alias: '@agent-settings', sourceFile: 'agentSettings.tsx' },
@@ -52,6 +53,7 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
     expect(pro.extends).toBe('./tsconfig.base.json')
     expect(standard.compilerOptions?.paths).toEqual({
       ...COMMON_PATHS,
+      '@edition-profile': ['./src/editions/standard/profile'],
       '@lyrics-wild': ['./src/editions/standard/lyricsWild'],
       '@lyrics-apple': ['./src/editions/standard/lyricsApple'],
       '@agent-settings': ['./src/editions/standard/agentSettings'],
@@ -62,6 +64,7 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
     })
     expect(pro.compilerOptions?.paths).toEqual({
       ...COMMON_PATHS,
+      '@edition-profile': ['./src/editions/pro/profile'],
       '@lyrics-wild': ['./src/editions/pro/lyricsWild'],
       '@lyrics-apple': ['./src/editions/pro/lyricsApple'],
       '@agent-settings': ['./src/editions/pro/agentSettings'],
@@ -90,6 +93,7 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
     expect(aura.extends).toBe('./tsconfig.base.json')
     expect(aura.compilerOptions?.paths).toEqual({
       ...COMMON_PATHS,
+      '@edition-profile': ['./src/editions/aura/profile'],
       '@lyrics-wild': ['./src/editions/aura/lyricsWild'],
       '@lyrics-apple': ['./src/editions/aura/lyricsApple'],
       '@agent-settings': ['./src/editions/aura/agentSettings'],

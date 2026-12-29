@@ -8,6 +8,7 @@
       "@hooks/*": ["./src/hooks/*"],
       "@utils/*": ["./src/utils/*"],
       "@types/*": ["./src/types/*"],
+      "@edition-profile": ["./src/editions/aura/profile"],
       "@lyrics-wild": ["./src/editions/aura/lyricsWild"],
       "@lyrics-apple": ["./src/editions/aura/lyricsApple"],
       "@agent-settings": ["./src/editions/aura/agentSettings"],

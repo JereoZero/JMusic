@@ -14,6 +14,7 @@ import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueu
 import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
 import { toggleMiniLyricsPanel } from '../../stores/miniPanels'
 import { useSongMenuStore } from '../../stores/songMenuStore'
+import { AURA_VERSION_LABEL } from '../../editions/aura/devVersion'
 import type { Song } from '../../types'
 import { clearAlbumCoverPathRegistry, syncAlbumCoverPaths } from '../../utils/albumCoverCache'
 
@@ -685,6 +686,54 @@ describe('MiniPlayerView', () => {
 
       expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
       const [, options] = menuMocks.showMiniSongMenu.mock.calls[0]
+      expect(typeof options.onMinimize).toBe('function')
+      options.onMinimize()
+      expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
+    })
+
+    it('Aura macOS 右键使用精简菜单：无最小化、无返回主界面，variant=aura', () => {
+      platformMock.isWindows = false
+      platformMock.isMacOS = true
+      render(
+        <MiniPlayerView
+          onExit={vi.fn()}
+          activationMode="lyrics"
+          contextMenuVariant="compact"
+          versionLabel={AURA_VERSION_LABEL}
+        />
+      )
+
+      const cover = screen.getByLabelText('双击专辑封面进入歌词')
+      fireEvent.contextMenu(cover, { clientX: 90, clientY: 70 })
+
+      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
+      const [song, options] = menuMocks.showMiniSongMenu.mock.calls[0]
+      expect(song).toMatchObject({ path: '/music/1.mp3' })
+      expect(options.variant).toBe('compact')
+      expect(options.versionLabel).toBe(AURA_VERSION_LABEL)
+      expect(options.onBackToMain).toBeUndefined()
+      expect(options.onMinimize).toBeUndefined()
+    })
+
+    it('Aura Windows 右键保留最小化入口，仍不提供返回主界面', () => {
+      platformMock.isWindows = true
+      platformMock.isMacOS = false
+      render(
+        <MiniPlayerView
+          onExit={vi.fn()}
+          activationMode="lyrics"
+          contextMenuVariant="compact"
+          versionLabel={AURA_VERSION_LABEL}
+        />
+      )
+
+      const cover = screen.getByLabelText('双击专辑封面进入歌词')
+      fireEvent.contextMenu(cover, { clientX: 90, clientY: 70 })
+
+      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
+      const [, options] = menuMocks.showMiniSongMenu.mock.calls[0]
+      expect(options.variant).toBe('compact')
+      expect(options.onBackToMain).toBeUndefined()
       expect(typeof options.onMinimize).toBe('function')
       options.onMinimize()
       expect(windowMocks.minimize).toHaveBeenCalledTimes(1)

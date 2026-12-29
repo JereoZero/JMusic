@@ -35,7 +35,6 @@ import {
 import { invokeRaw } from './api/core'
 import * as api from './api/modules'
 import { markStartupPhase } from './utils/startupMetrics'
-import { IS_AURA_EDITION } from './config/edition'
 
 type StartupStage = 'mini' | 'exiting' | 'mounting' | 'revealing' | 'main'
 
@@ -386,12 +385,5 @@ void applyInitialUiScale()
 const root = document.getElementById('root')
 if (!root) throw new Error('Root element #root not found in DOM')
 markStartupPhase('render-called')
-if (IS_AURA_EDITION) {
-  // Aura Beta 独立根组件：按需加载，避免把歌词等模块塞进标准/Pro 的启动 Mini 包
-  void import('./aura/AuraRoot').then(({ default: AuraRoot }) => {
-    ReactDOM.createRoot(root).render(<AuraRoot />)
-  })
-} else {
-  ReactDOM.createRoot(root).render(<StartupMiniRoot />)
-}
+ReactDOM.createRoot(root).render(<StartupMiniRoot />)
 scheduleStartupMiniQueueHydration()

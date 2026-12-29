@@ -121,6 +121,8 @@ fn main() {
         crate::branding::APP_DISPLAY_NAME,
         env!("CARGO_PKG_VERSION")
     );
+    #[cfg(feature = "aura-beta")]
+    info!("Aura 开发号: {}", crate::branding::AURA_DEV_VERSION);
     match &log_file_path {
         Some(path) => info!("Persistent log file: {}", path.display()),
         None => warn!("Persistent log file is disabled (failed to initialize)"),
@@ -349,7 +351,7 @@ fn main() {
                 warn!("Failed to install macOS dock menu item");
             }
 
-            // macOS 原生 SwiftUI Mini 模块（编译/加载失败时前端自动回退 React Mini）
+            // macOS 原生 SwiftUI Mini 模块（编译/加载失败时前端自动回退 React Mini；Aura 在 init 内部按 feature 跳过）
             native_mini::init(&app_handle);
 
             // 可选文件夹监听（低频轮询，仅在设置开启时工作）

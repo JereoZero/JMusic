@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { toast } from 'sonner'
+import { EDITION_PROFILE } from '@edition-profile'
 import MiniPlayerView from '../views/MiniPlayerView'
 import LyricsView from '../views/LyricsView'
 import SongContextMenu from '../components/SongContextMenu'
+import WindowControls from '../components/WindowControls'
+import PlaylistPickerPopover from '../components/PlaylistPickerPopover'
+import PlaylistDialogs from '../components/PlaylistDialogs'
+import AuraToaster from './AuraToaster'
 import ThemeShellSync from '../components/ThemeShellSync'
 import AlbumSurfaceThemeSync from '../components/AlbumSurfaceThemeSync'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -22,9 +27,10 @@ import { invokeRaw } from '../api/core'
 /**
  * Aura (Beta) 极简听歌端根组件。
  *
- * 打开即进入 Mini；在 Mini 双击专辑封面（或右上角展开键）进入歌词样式 1（classic）沉浸界面；
- * 歌词界面退出按钮 / Esc 直接回 Mini。主界面 UI 永不渲染，但 useAppLifecycle 等核心能力
- * 仍然挂载（曲库、播放器、主题、封面、右键菜单），与标准版/Pro 共用曲库与数据库。
+ * 打开即进入 Mini；在 Mini 双击专辑封面（或右上角展开键）进入全屏沉浸歌词，
+ * 歌词界面复用标准版布局与全部可用样式；歌词界面退出按钮 / Esc / 右键「返回主界面」都直接回 Mini。
+ * 主界面 UI 永不渲染，但 useAppLifecycle 等核心能力
+ * 仍然挂载（曲库、播放器、主题、封面、右键菜单、歌单浮层与操作提示），与标准版/Pro 共用曲库与数据库。
  *
  * 窗口形态复用 useMiniWindow：
  * - 启动阶段 initialMini=true：隐藏窗口按 mini 尺寸/位置落位后再 show；
@@ -49,12 +55,6 @@ export default function AuraRoot() {
   // 仅启动首帧为 true；第一次进入歌词后永久关闭，后续歌词 → Mini 走正常 restoreRef 流程
   const initialMiniRef = useRef(true)
 
-  const { miniReady, normalReady, initialMiniFrameReady } = useMiniWindow(
-    view === 'mini',
-    undefined,
-    { initialMini: view === 'mini' && initialMiniRef.current }
-  )
-
   const enterLyrics = useCallback(() => {
     if (viewRef.current !== 'mini') return
     initialMiniRef.current = false
@@ -69,6 +69,12 @@ export default function AuraRoot() {
     viewRef.current = 'mini'
     setView('mini')
   }, [])
+
+  const { miniReady, normalReady, initialMiniFrameReady } = useMiniWindow(
+    view === 'mini',
+    enterLyrics,
+    { initialMini: view === 'mini' && initialMiniRef.current }
+  )
 
   // 界面模式同步给 Rust（托盘 / Dock / 单实例恢复按当前形态处理）
   useEffect(() => {
@@ -208,21 +214,50 @@ export default function AuraRoot() {
           className="h-screen w-screen overflow-hidden"
           style={{ background: AURA_CURTAIN_BG }}
         >
-          <LyricsView mode="aura" onClose={exitLyrics} />
+          <LyricsView
+            onClose={exitLyrics}
+            immersiveExitMode={EDITION_PROFILE.capabilities.lyrics.exitMode}
+            immersiveExitLabel={EDITION_PROFILE.capabilities.lyrics.exitLabel}
+            immersiveExitAriaLabel={EDITION_PROFILE.capabilities.lyrics.exitAriaLabel}
+          />
         </div>
       ) : showMini ? (
         <div data-aura-view="mini" className="h-screen w-screen overflow-hidden bg-transparent">
-          <MiniPlayerView onExit={enterLyrics} activationMode="lyrics" />
+          <MiniPlayerView
+            onExit={enterLyrics}
+            activationMode={EDITION_PROFILE.capabilities.mini.activationMode}
+            contextMenuVariant={EDITION_PROFILE.capabilities.mini.contextMenuVariant}
+            versionLabel={EDITION_PROFILE.versionLabel}
+          />
         </div>
       ) : (
-        // 歌词首帧展开 / 缩回 Mini 期间的过渡幕布：撑住窗口尺寸变化，不露透明桌面或白底
+        // 歌词首帧展开 / 缩回 Mini 期间的过渡幕布：用当前歌曲封面模糊铺满，撑住窗口尺寸变化，
+        // 不露透明桌面、白底，也不要在窗口放大/缩小过程中先黑一下
         <div
           data-aura-transition-curtain
-          className="fixed inset-0 z-[9999]"
+          className="fixed inset-0 z-[9999] overflow-hidden"
           style={{ background: AURA_CURTAIN_BG }}
-        />
+        >
+          {startupCover ? (
+            <img
+              src={startupCover}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="pointer-events-none h-full w-full scale-110 object-cover opacity-80 blur-2xl"
+            />
+          ) : null}
+          <div className="pointer-events-none absolute inset-0 bg-black/35" />
+        </div>
       )}
+      {/* Windows 无原生装饰框：只在歌词态显示自绘最小化 / 最大化 / 关闭；
+          Mini 态保持纯专辑卡片，不渲染系统三键，进入歌词走 Mini 自带展开键。
+          macOS 用原生窗口装饰保留左上角交通灯（Mini 下绿键置灰），不渲染 DOM 胶囊。 */}
+      {view === 'lyrics' ? <WindowControls showMacTrafficPill={false} /> : null}
       <SongContextMenu />
+      <PlaylistPickerPopover />
+      <PlaylistDialogs />
+      <AuraToaster />
     </ErrorBoundary>
   )
 }

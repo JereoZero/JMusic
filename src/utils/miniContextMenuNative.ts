@@ -1,4 +1,5 @@
-import { Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu'
+import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu'
+import { LogicalPosition } from '@tauri-apps/api/dpi'
 import { toast } from 'sonner'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -13,23 +14,48 @@ import { anchorFromPoint } from './anchor'
 import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from './songActions'
 import type { PlaylistSummary, Song } from '../types'
 
-type NativeMenuEntry = MenuItem | Submenu | PredefinedMenuItem
+type NativeMenuEntry = MenuItem | CheckMenuItem | Submenu | PredefinedMenuItem
 
 /** 原生菜单文本不走 DOM 翻译，按当前语言手动取词 */
 function nativeLabel(zh: string): string {
   return getLanguage() === 'en' ? translateUiText(zh) : zh
 }
 
+/** 原生菜单为阻塞式弹出：同一时间只允许一个构造/弹出流程，避免快速连点叠出多个菜单 */
+let nativeMenuShowing = false
+
 /**
  * macOS / Linux 的 mini 歌曲右键菜单：使用系统原生菜单（Tauri Menu.popup），
- * 不传坐标时在鼠标当前位置弹出，菜单可超出 mini 窗口边界，「加入歌单」为原生子菜单；
- * 创建失败时退回窗口内的 SongContextMenu。
+ * 显式传入右键时的窗口内逻辑坐标（异步构造菜单期间鼠标移动也不会飘走），
+ * 菜单可超出 mini 窗口边界，「加入歌单」为原生子菜单；创建失败时退回窗口内的 SongContextMenu。
  */
 export async function showMiniSongMenuNative(
   song: Song | null,
   options: MiniSongMenuOptions
 ): Promise<void> {
-  const { x, y, onBackToMain, onMinimize, onCreatePlaylist } = options
+  if (nativeMenuShowing) return
+  nativeMenuShowing = true
+  try {
+    await buildAndShowMiniSongMenuNative(song, options)
+  } finally {
+    nativeMenuShowing = false
+  }
+}
+
+async function buildAndShowMiniSongMenuNative(
+  song: Song | null,
+  options: MiniSongMenuOptions
+): Promise<void> {
+  const {
+    x,
+    y,
+    onBackToMain,
+    onMinimize,
+    onCreatePlaylist,
+    variant = 'standard',
+    versionLabel,
+  } = options
+  const compact = variant === 'compact'
 
   try {
     const items: NativeMenuEntry[] = []
@@ -46,14 +72,19 @@ export async function showMiniSongMenuNative(
       )
     }
 
+    const lyricsOpen = useMiniLyricsStore.getState().open
+    const lyricsToggleText = compact
+      ? lyricsOpen
+        ? nativeLabel('隐藏小窗歌词')
+        : nativeLabel('显示小窗歌词')
+      : lyricsOpen
+        ? nativeLabel('关闭歌词')
+        : nativeLabel('显示歌词')
+
     // 分割线上固定 2 项：显示歌词置顶，播放列表第二；返回主界面固定放最底
-    await addItem(
-      'toggle-mini-lyrics',
-      useMiniLyricsStore.getState().open ? nativeLabel('关闭歌词') : nativeLabel('显示歌词'),
-      () => {
-        toggleMiniLyricsPanel()
-      }
-    )
+    await addItem('toggle-mini-lyrics', lyricsToggleText, () => {
+      toggleMiniLyricsPanel()
+    })
 
     await addItem(
       'show-mini-queue',
@@ -74,25 +105,36 @@ export async function showMiniSongMenuNative(
         .catch(() => {})
 
       const playlistItems: NativeMenuEntry[] = []
+      const likedAction = () => {
+        useSongMenuStore.getState().close()
+        if (useLibraryStore.getState().likedPaths.has(path)) {
+          toast('这些歌曲已在「我喜欢」中', { duration: 1800 })
+          return
+        }
+        void setSongsLiked([path], true, { silent: true })
+          .then(() => {
+            toast.success('已添加到「我喜欢」')
+          })
+          .catch((err: unknown) => {
+            toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
+          })
+      }
+      // 精简菜单把收藏按第一歌单呈现：已收藏时打勾并禁用，避免重复添加。
+      const liked = useLibraryStore.getState().likedPaths.has(path)
       playlistItems.push(
-        await MenuItem.new({
-          id: 'mini-add-liked',
-          text: nativeLabel('我喜欢'),
-          action: () => {
-            useSongMenuStore.getState().close()
-            if (useLibraryStore.getState().likedPaths.has(path)) {
-              toast('这些歌曲已在「我喜欢」中', { duration: 1800 })
-              return
-            }
-            void setSongsLiked([path], true, { silent: true })
-              .then(() => {
-                toast.success('已添加到「我喜欢」')
-              })
-              .catch((err: unknown) => {
-                toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
-              })
-          },
-        })
+        compact
+          ? await CheckMenuItem.new({
+              id: 'mini-add-liked',
+              text: nativeLabel('我喜欢'),
+              checked: liked,
+              enabled: !liked,
+              action: likedAction,
+            })
+          : await MenuItem.new({
+              id: 'mini-add-liked',
+              text: nativeLabel('我喜欢'),
+              action: likedAction,
+            })
       )
       playlistItems.push(await PredefinedMenuItem.new({ item: 'Separator' }))
 
@@ -145,22 +187,36 @@ export async function showMiniSongMenuNative(
       )
     }
 
-    if (onMinimize) {
+    // 精简菜单不提供最小化与返回主界面；标准版按调用方传入的动作追加。
+    if (onMinimize && !compact) {
       await addItem('minimize-window', nativeLabel('最小化'), () => {
         onMinimize()
       })
     }
 
-    if (onBackToMain) {
+    if (onBackToMain && !compact) {
       await addItem('back-to-main', nativeLabel('返回主界面'), () => {
         onBackToMain()
       })
     }
 
+    // 菜单底部版本信息由调用方注入（Aura 包装层传入），共享菜单不直接引用 Aura 模块
+    if (compact && versionLabel) {
+      items.push(await PredefinedMenuItem.new({ item: 'Separator' }))
+      items.push(
+        await MenuItem.new({
+          id: 'mini-version-info',
+          text: versionLabel,
+          enabled: false,
+        })
+      )
+    }
+
     const menu = await Menu.new({ items })
     try {
-      // 不传坐标：系统在当前鼠标位置弹出，菜单可突破 mini 窗口边界
-      await menu.popup()
+      // 用右键事件坐标定位，菜单可突破 mini 窗口边界；
+      // 异步构造菜单期间即使指针移动，菜单也不会跑到别处或看起来没出现。
+      await menu.popup(new LogicalPosition(Math.round(x), Math.round(y)))
     } finally {
       await menu.close().catch(() => {})
     }
