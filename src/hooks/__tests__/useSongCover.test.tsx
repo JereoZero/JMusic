@@ -301,7 +301,7 @@ describe('useSongCover', () => {
     expect(result.current.cover).toBe('cover-/music/a.mp3')
   })
 
-  it('replacePending 不取消后台全库预热，且当前可见窗口优先于后台批次', async () => {
+  it('replacePending 不取消后台全库预热，前台与后台分槽并发且不混批', async () => {
     vi.useFakeTimers()
     vi.mocked(api.getSongCoversBatchAtSize).mockImplementation(
       async (paths: string[]) =>
@@ -319,16 +319,27 @@ describe('useSongCover', () => {
       await Promise.resolve()
     })
 
-    const batchCalls = vi
+    let batchCalls = vi
+      .mocked(api.getSongCoversBatchAtSize)
+      .mock.calls.map(([paths]) => paths as string[])
+    // 前景批次先发且只含当前可见窗口；后台批次走独立槽位并发，不与前台混批
+    expect(batchCalls).toHaveLength(2)
+    expect(batchCalls[0]).toEqual(['/music/visible-2.mp3'])
+    expect(vi.mocked(api.getSongCoversBatchAtSize).mock.calls[0][2]).toBeUndefined()
+    expect(batchCalls[1]).toEqual(backgroundPaths)
+    expect(vi.mocked(api.getSongCoversBatchAtSize).mock.calls[1][2]).toEqual({
+      background: true,
+    })
+
+    await act(async () => {
+      for (let i = 0; i < 12; i += 1) await Promise.resolve()
+      await vi.advanceTimersByTimeAsync(20)
+      for (let i = 0; i < 4; i += 1) await Promise.resolve()
+    })
+    batchCalls = vi
       .mocked(api.getSongCoversBatchAtSize)
       .mock.calls.map(([paths]) => paths as string[])
     expect(batchCalls).toHaveLength(2)
-    // 连续两次可见窗口切换后后台条目仍在；当前可见窗口排第一，后台 12 张紧随其后
-    expect(batchCalls[0][0]).toBe('/music/visible-2.mp3')
-    expect(batchCalls[0]).toHaveLength(12)
-    expect(new Set(batchCalls.flat())).toEqual(
-      new Set(['/music/visible-2.mp3', ...backgroundPaths])
-    )
     expect(getCachedCover('/music/visible.mp3', 'xlarge')).toBeUndefined()
     expect(getCachedCover('/music/visible-2.mp3', 'xlarge')).toBe('cover-/music/visible-2.mp3')
     expect(getCachedCover(backgroundPaths[0], 'xlarge')).toBe(`cover-${backgroundPaths[0]}`)
@@ -399,6 +410,7 @@ describe('useSongCover', () => {
     })
     expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith(['/music/fallback.mp3'], 'xlarge', {
       includeFallback: true,
+      background: true,
     })
 
     vi.mocked(api.getSongCoversBatchAtSize).mockClear()
@@ -427,12 +439,106 @@ describe('useSongCover', () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith(['/music/now.mp3'], 'xlarge')
-    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith(
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledTimes(2)
+    // 前景轻量批次先发且不带 fallback；后台 fallback 批次走独立槽位、单独成批
+    expect(api.getSongCoversBatchAtSize).toHaveBeenNthCalledWith(1, ['/music/now.mp3'], 'xlarge')
+    expect(api.getSongCoversBatchAtSize).toHaveBeenNthCalledWith(
+      2,
       ['/music/bg-a.mp3', '/music/bg-b.mp3'],
       'xlarge',
-      { includeFallback: true }
+      { includeFallback: true, background: true }
     )
+  })
+
+  it('可见项命中在途后台批次时另发前景请求抢跑，不等整批后台返回', async () => {
+    vi.useFakeTimers()
+    let resolveBackground!: (value: Record<string, string>) => void
+    vi.mocked(api.getSongCoversBatchAtSize)
+      .mockImplementationOnce(
+        () =>
+          new Promise<Record<string, string>>((resolve) => {
+            resolveBackground = resolve
+          }) as never
+      )
+      .mockImplementation(
+        async (paths: string[]) =>
+          Object.fromEntries(paths.map((path) => [path, `fg-${path}`])) as never
+      )
+
+    prefetchCovers(['/music/shared.mp3', '/music/bg-only.mp3'], {
+      size: 'xlarge',
+      background: true,
+      fallback: true,
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(20)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledTimes(1)
+
+    prefetchCovers(['/music/shared.mp3'], { size: 'xlarge', replacePending: true })
+    // 同一路径在前景批次发出前再次请求：应复用已接管的前景任务，不重复绕过后台批次
+    prefetchCovers(['/music/shared.mp3'], { size: 'xlarge', replacePending: true })
+    await act(async () => {
+      vi.advanceTimersByTime(20)
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledTimes(2)
+    expect(api.getSongCoversBatchAtSize).toHaveBeenLastCalledWith(['/music/shared.mp3'], 'xlarge')
+    expect(getCachedCover('/music/shared.mp3', 'xlarge')).toBe('fg-/music/shared.mp3')
+
+    await act(async () => {
+      resolveBackground({ '/music/shared.mp3': 'bg-shared', '/music/bg-only.mp3': 'bg-only' })
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+  })
+
+  it('可见卡片命中在途后台批次时另发单张前景请求，不等待整批返回', async () => {
+    vi.useFakeTimers()
+    let resolveBackground!: (value: Record<string, string>) => void
+    vi.mocked(api.getSongCoversBatchAtSize).mockImplementationOnce(
+      () =>
+        new Promise<Record<string, string>>((resolve) => {
+          resolveBackground = resolve
+        }) as never
+    )
+    vi.mocked(api.getSongCoverXLarge).mockResolvedValue('single-fg')
+
+    prefetchCovers(['/music/shared.mp3', '/music/bg-only.mp3'], {
+      size: 'xlarge',
+      background: true,
+      fallback: true,
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(20)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledTimes(1)
+
+    const { result, unmount } = renderHook(() => useSongCover('/music/shared.mp3', 'xlarge'))
+    await act(async () => {
+      vi.advanceTimersByTime(20)
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(api.getSongCoverXLarge).toHaveBeenCalledTimes(1)
+    expect(result.current.cover).toBe('single-fg')
+
+    await act(async () => {
+      resolveBackground({ '/music/shared.mp3': 'bg-shared', '/music/bg-only.mp3': 'bg-only' })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    unmount()
   })
 
   it('未被可见项采用的过期预取仍会被 replacePending 裁剪，避免滚动扫过的路径堆积', async () => {

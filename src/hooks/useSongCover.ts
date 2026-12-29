@@ -84,6 +84,7 @@ export function clearCoverCache(): void {
   // 在途单请求：移除登记（旧 promise 继续自然回落，结果按代际丢弃）；
   // 尚未启动的排队任务直接兑现 null，避免清缓存后 promise 永久悬挂。
   pendingRequests.clear()
+  backgroundPendingKeys.clear()
   for (const size of Object.keys(requestQueues) as CoverSize[]) {
     for (const queued of requestQueues[size]) queued.resolve(null)
     requestQueues[size] = []
@@ -100,6 +101,26 @@ export function clearCoverCache(): void {
 
   coverRevision += 1
   notifyCoverSubscribers()
+  notifyCoverCacheInvalidation(null)
+}
+
+/** 封面缓存被整体清空（null）或按路径精确失效时通知预热层重排受影响目标 */
+export type CoverCacheInvalidationListener = (paths: readonly string[] | null) => void
+const coverCacheInvalidationListeners = new Set<CoverCacheInvalidationListener>()
+
+export function subscribeCoverCacheInvalidation(
+  listener: CoverCacheInvalidationListener
+): () => void {
+  coverCacheInvalidationListeners.add(listener)
+  return () => {
+    coverCacheInvalidationListeners.delete(listener)
+  }
+}
+
+function notifyCoverCacheInvalidation(paths: readonly string[] | null): void {
+  for (const listener of Array.from(coverCacheInvalidationListeners)) {
+    listener(paths)
+  }
 }
 
 // ---- 缓存变更通知（供 useSyncExternalStore 订阅）----
@@ -129,6 +150,11 @@ function subscribeCoverCache(cb: () => void): () => void {
 
 /** in-flight 请求去重，键同样带尺寸（不同尺寸是不同的请求，不能互相复用结果） */
 const pendingRequests = new Map<string, Promise<string | null>>()
+/**
+ * 当前正在执行的后台全库预热批次覆盖的 key 集合。
+ * 可见卡片或前景窗口命中这些 key 时不等待整批后台结果，而是另发前景请求抢在它前面显示。
+ */
+const backgroundPendingKeys = new Set<string>()
 
 /**
  * 返回指定 path+size 的 in-flight 请求（若有）。
@@ -188,7 +214,12 @@ function pumpRequestQueue(size: CoverSize): void {
 function requestCover(path: string, size: CoverSize): Promise<string | null> {
   const key = coverCacheKey(path, size)
   const existing = pendingRequests.get(key)
-  if (existing) return existing
+  // 后台整批预热可能包含几十张封面：可见卡片命中时不能被整批结果拖住，直接另发前景单张请求。
+  if (existing) {
+    if (!backgroundPendingKeys.has(key)) return existing
+    // 该路径已转为前景单张请求在途，后续同路径请求复用新的前景 promise，不再重复绕过。
+    backgroundPendingKeys.delete(key)
+  }
 
   const fetcher =
     size === 'small'
@@ -258,14 +289,22 @@ const PREFETCH_DEBOUNCE_MS = 8
 const GRID_PREFETCH_DEBOUNCE_MS = 8
 
 let prefetchTimers: Partial<Record<CoverSize, ReturnType<typeof setTimeout>>> = {}
-/** 同一尺寸同时在途的批量 IPC 上限：可见窗口拆小批并发先返回首屏，同时避免快速拖动时每帧堆积一批把后端并行池打满 */
+/** 前景窗口同时在途批量上限：当前可见窗口拆小批并发先返回，同时避免快速拖动时每帧堆积一批 */
 const MAX_CONCURRENT_BATCHES: Record<CoverSize, number> = {
   small: 2,
   large: 2,
   rail: 2,
   xlarge: 2,
 }
-const activeBatches: Record<CoverSize, number> = {
+/** 后台整库预热最多 1 批在途，且前景有活时暂停发新批，保证显示任务始终有执行余量 */
+const MAX_CONCURRENT_BACKGROUND_BATCHES = 1
+const activeForegroundBatches: Record<CoverSize, number> = {
+  small: 0,
+  large: 0,
+  rail: 0,
+  xlarge: 0,
+}
+const activeBackgroundBatches: Record<CoverSize, number> = {
   small: 0,
   large: 0,
   rail: 0,
@@ -335,6 +374,7 @@ export function invalidateCachedCovers(paths: Iterable<string>): void {
     }
   }
   notifyCoverSubscribers()
+  notifyCoverCacheInvalidation(Array.from(targets))
 }
 
 /**
@@ -390,10 +430,17 @@ export function prefetchCovers(
     if (coverCache.has(key)) continue
     const pending = pendingRequests.get(key)
     if (pending) {
-      // 命中挂起/已排队的后台预热：前景请求（非 background）提升为高优先级
-      if (!background) promotePrefetchEntry(prefetchQueue.get(key))
-      waits.push(pending)
-      continue
+      const queuedEntry = prefetchQueue.get(key)
+      // 命中仍在途的后台整批预热：前景请求不能等整批返回，另建独立前景任务抢跑。
+      const bypassBackgroundPending = backgroundPendingKeys.has(key) && !background && !queuedEntry
+      if (!bypassBackgroundPending) {
+        // 命中挂起/已排队的后台预热：前景请求（非 background）提升为高优先级
+        if (!background) promotePrefetchEntry(queuedEntry)
+        waits.push(pending)
+        continue
+      }
+      // 该路径改由独立前景任务接管；后续同路径请求直接复用前景 promise，避免重复入队。
+      backgroundPendingKeys.delete(key)
     }
     let resolve!: (value: string | null) => void
     const promise = new Promise<string | null>((r) => {
@@ -432,57 +479,83 @@ function schedulePrefetchFlush(size: CoverSize, delay: number): void {
   }, delay)
 }
 
+function isForegroundPrefetchEntry(entry: PrefetchEntry): boolean {
+  return entry.foreground === true || entry.adopted === true
+}
+
 function flushPrefetchQueue(size: CoverSize): void {
-  const availableSlots = MAX_CONCURRENT_BATCHES[size] - activeBatches[size]
-  if (availableSlots <= 0) return
   const queuedEntries = Array.from(prefetchQueue.values()).filter((entry) => entry.size === size)
   if (queuedEntries.length === 0) return
 
-  // 同一次刷新中先发当前可见窗口/已挂载项，再发后台全库预热，
-  // 避免后台批次占满后端并行池拖慢用户当前视口的封面。
+  // 同一次刷新中先发当前可见窗口/已挂载项，再发后台全库预热；
+  // 前台与后台使用独立并发槽位（后端后台批次走 4 路私有线程池），
+  // 前台永远不会被后台挡住，后台也不会因持续滚动/切换而长期饿死导致未扫过的位置冷封面缺图。
   const ordered = queuedEntries
     .map((entry, index) => ({ entry, index }))
     .sort(
       (a, b) => prefetchEntryPriority(b.entry) - prefetchEntryPriority(a.entry) || a.index - b.index
     )
     .map(({ entry }) => entry)
+  const foregroundEntries = ordered.filter(isForegroundPrefetchEntry)
+  const backgroundEntries = ordered.filter((entry) => !isForegroundPrefetchEntry(entry))
+
+  const foregroundSlots = MAX_CONCURRENT_BATCHES[size] - activeForegroundBatches[size]
+  const backgroundSlots = MAX_CONCURRENT_BACKGROUND_BATCHES - activeBackgroundBatches[size]
 
   const maxChunk = Math.min(COVER_BATCH_SIZE, PREFETCH_BATCH_SIZE[size])
-  // 只在同一 fallback 标志内合批：后台预热批次开启 fallback 时，不与前景轻量批次混发，
-  // 避免前景可见项的批量请求被文件夹/同专辑回退拖慢。
-  const chunks: PrefetchEntry[][] = []
-  let cursor = 0
-  while (cursor < ordered.length && chunks.length < availableSlots) {
-    const fallbackFlag = ordered[cursor].includeFallback === true
-    const chunkEntries: PrefetchEntry[] = []
-    while (
-      cursor < ordered.length &&
-      chunkEntries.length < maxChunk &&
-      (ordered[cursor].includeFallback === true) === fallbackFlag
-    ) {
-      chunkEntries.push(ordered[cursor])
-      cursor += 1
-    }
-    chunks.push(chunkEntries)
-  }
-  const launchedEntries = chunks.flat()
-  for (const entry of launchedEntries) {
-    const key = coverCacheKey(entry.path, entry.size)
-    if (prefetchQueue.get(key) === entry) prefetchQueue.delete(key)
-  }
-  for (const chunkEntries of chunks) {
-    activeBatches[size] += 1
-    const chunk = chunkEntries.map((entry) => entry.path)
-    const includeFallback = chunkEntries[0]?.includeFallback === true
-    void fetchCoverBatch(chunk, size, includeFallback).finally(() => {
-      for (const entry of chunkEntries) {
-        entry.resolve(getCachedCover(entry.path, size) ?? null)
+  const buildChunks = (entries: PrefetchEntry[], slotLimit: number): PrefetchEntry[][] => {
+    if (slotLimit <= 0) return []
+    // 只在同一 fallback 标志内合批：开启 fallback 的批次不与轻量批次混发，避免慢路径拖住轻量项。
+    const chunks: PrefetchEntry[][] = []
+    let cursor = 0
+    while (cursor < entries.length && chunks.length < slotLimit) {
+      const fallbackFlag = entries[cursor].includeFallback === true
+      const chunkEntries: PrefetchEntry[] = []
+      while (
+        cursor < entries.length &&
+        chunkEntries.length < maxChunk &&
+        (entries[cursor].includeFallback === true) === fallbackFlag
+      ) {
+        chunkEntries.push(entries[cursor])
+        cursor += 1
       }
-      activeBatches[size] -= 1
-      if (prefetchQueue.size > 0) schedulePrefetchFlush(size, 0)
-    })
+      chunks.push(chunkEntries)
+    }
+    return chunks
   }
-  if (ordered.length > launchedEntries.length) {
+
+  const foregroundChunks = buildChunks(foregroundEntries, foregroundSlots)
+  const backgroundChunks = buildChunks(backgroundEntries, backgroundSlots)
+  if (foregroundChunks.length === 0 && backgroundChunks.length === 0) return
+  const launchChunks = (chunks: PrefetchEntry[][], background: boolean): PrefetchEntry[] => {
+    const launched: PrefetchEntry[] = []
+    for (const chunkEntries of chunks) {
+      for (const entry of chunkEntries) {
+        const key = coverCacheKey(entry.path, entry.size)
+        if (prefetchQueue.get(key) === entry) prefetchQueue.delete(key)
+      }
+      if (background) activeBackgroundBatches[size] += 1
+      else activeForegroundBatches[size] += 1
+      const chunk = chunkEntries.map((entry) => entry.path)
+      const includeFallback = chunkEntries[0]?.includeFallback === true
+      void fetchCoverBatch(chunk, size, includeFallback, background).finally(() => {
+        for (const entry of chunkEntries) {
+          entry.resolve(getCachedCover(entry.path, size) ?? null)
+        }
+        if (background) activeBackgroundBatches[size] -= 1
+        else activeForegroundBatches[size] -= 1
+        if (prefetchQueue.size > 0) schedulePrefetchFlush(size, 0)
+      })
+      launched.push(...chunkEntries)
+    }
+    return launched
+  }
+
+  const launchedEntries = [
+    ...launchChunks(foregroundChunks, false),
+    ...launchChunks(backgroundChunks, true),
+  ]
+  if (ordered.length > launchedEntries.length && launchedEntries.length > 0) {
     schedulePrefetchFlush(size, BATCH_FOLLOWUP_DELAY_MS)
   }
 }
@@ -490,19 +563,29 @@ function flushPrefetchQueue(size: CoverSize): void {
 async function fetchCoverBatch(
   paths: string[],
   size: CoverSize = 'small',
-  includeFallback = false
+  includeFallback = false,
+  background = false
 ): Promise<void> {
   if (paths.length === 0) return
+  const batchKeys = paths.map((path) => coverCacheKey(path, size))
+  if (background) {
+    for (const key of batchKeys) backgroundPendingKeys.add(key)
+  }
 
   // 批量请求发起时记录全局代际与各路径代际：清缓存/精确失效后旧批次晚到结果不写缓存
   const batchEpoch = epoch
   const batchPathRevisions = new Map(paths.map((path) => [path, getPathRevision(path)]))
-  // 统一走按尺寸批量接口：只做缓存 / DB 封面 + 并行生成缩略图，不做耗时的专辑/文件夹 fallback；
-  // 缺失项的 fallback 由可见行单张请求（见 useSongCover 的兜底重试）渐进补全，避免整批被慢路径拖住。
-  // 仅后台全库预热批次显式开启 includeFallback，让纯文件夹封面曲库也能被提前预热。
+  // 统一走按尺寸批量接口：缺失项的 fallback 由可见行单张请求与前景窗口补全；
+  // 仅后台全库预热批次显式开启 includeFallback + background，让纯文件夹封面曲库也能被提前预热，
+  // 且后端会把后台任务限制在小线程池内，不阻塞前景显示任务。
   const request = includeFallback
-    ? api.getSongCoversBatchAtSize(paths, size, { includeFallback: true })
-    : api.getSongCoversBatchAtSize(paths, size)
+    ? api.getSongCoversBatchAtSize(paths, size, {
+        includeFallback: true,
+        ...(background ? { background: true } : {}),
+      })
+    : background
+      ? api.getSongCoversBatchAtSize(paths, size, { background: true })
+      : api.getSongCoversBatchAtSize(paths, size)
   const batchPromise = request
     .then((covers) => {
       if (epoch === batchEpoch) {
@@ -526,7 +609,13 @@ async function fetchCoverBatch(
     }
   }
 
-  await batchPromise
+  try {
+    await batchPromise
+  } finally {
+    if (background) {
+      for (const key of batchKeys) backgroundPendingKeys.delete(key)
+    }
+  }
 }
 
 /** 标记该封面已被挂载的可见项复用；后续滚动窗口 replacePending 不会取消它 */

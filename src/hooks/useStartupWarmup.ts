@@ -6,7 +6,7 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { loadLyricSource } from '../utils/lyricsCache'
 import { parseLrc, cacheParsedLyrics } from '../utils/lyricsParser'
 import { preblurMiniControlCover } from '../utils/miniControlBlur'
-import { prefetchCovers } from '../hooks/useSongCover'
+import { prefetchCovers, subscribeCoverCacheInvalidation } from '../hooks/useSongCover'
 import {
   customArtistCoverTarget,
   prefetchAlbumCovers,
@@ -24,10 +24,6 @@ import {
   IDLE_COLD_PREFETCH_LOADERS,
   WARMUP_TIMING,
 } from '../app/viewLoaders'
-
-/** 曲库尚未加载完成时，封面预取的重试次数与间隔 */
-const COVER_RETRY_ATTEMPTS = 10
-const COVER_RETRY_GAP_MS = 1000
 
 /** 侧栏悬停预览预热：每类网格取前两行（小批，仅在用户已指向该视图时触发） */
 const GRID_HOVER_PREVIEW_COUNT = 12
@@ -72,6 +68,16 @@ function albumTargetsFromSongs(songs: Song[]): AlbumCoverTarget[] {
     result.push({ albumKey, path: song.path })
   }
   return result
+}
+
+/** 当前曲库全部专辑键 → 封面代表曲目路径，用于扫描/新增曲目后只预热变化的专辑 */
+function snapshotAlbumCoverPaths(songs: Song[]): Map<string, string> {
+  const { albums } = buildLibraryIndex(songs)
+  const map = new Map<string, string>()
+  for (const album of albums) {
+    if (album.coverSong?.path) map.set(album.key, album.coverSong.path)
+  }
+  return map
 }
 
 function uniqueAlbumTargets(targets: AlbumCoverTarget[]): AlbumCoverTarget[] {
@@ -263,26 +269,18 @@ export function useStartupWarmup() {
     const loadParallel = (loaders: Array<() => Promise<unknown>>) =>
       Promise.allSettled(loaders.map((loader) => loader()))
 
-    let coverRetryAttempts = 0
-    const prefetchCoverBatch = () => {
-      const libraryState = useLibraryStore.getState()
-      const songs = libraryState.songs
-      if (!songs.length) {
-        // 曲库初始加载是异步的：稍后重试，直到有数据或达到上限
-        coverRetryAttempts += 1
-        if (coverRetryAttempts <= COVER_RETRY_ATTEMPTS) {
-          schedule(prefetchCoverBatch, COVER_RETRY_GAP_MS)
-        }
-        return
-      }
+    let coverWarmupStarted = false
+    let coverStartGatePassed = false
+    let knownAlbumCoverPaths = new Map<string, string>()
+    let warmReseedScheduled = false
+    // 缓存失效/整体清空会让已入队条目被兑现为 null；旧预热泵必须识别这一代失效并停止，
+    // 由重排后的新一轮预热接管，避免两条泵重复请求同一批缩略图互相拖慢。
+    let invalidationGeneration = 0
 
-      const targets = getCoverWarmupTargetsCached(
-        songs,
-        libraryState.hiddenPaths,
-        libraryState.playCounts,
-        libraryState.artistCovers
-      )
-
+    /** 按预热目标入队：首屏/首次可见小批前台优先，其余全库分批后台错峰 */
+    const warmCoverTargets = (targets: CoverWarmupTargets) => {
+      const warmInvalidationGeneration = invalidationGeneration
+      const isStale = () => cancelled || warmInvalidationGeneration !== invalidationGeneration
       // 1) 默认本地列表首屏：112px 行内小图立即入队（同专辑共用代表路径）
       if (targets.localPreviewTargets.length > 0) {
         prefetchAlbumCovers(targets.localPreviewTargets, { fallback: true })
@@ -293,7 +291,7 @@ export function useStartupWarmup() {
       const localAllTargets = targets.localAllTargets
       let localCursor = 0
       const feedLocal = () => {
-        if (cancelled || localCursor >= localAllTargets.length) return
+        if (isStale() || localCursor >= localAllTargets.length) return
         const chunk = localAllTargets.slice(
           localCursor,
           localCursor + WARMUP_TIMING.coverLocalBatchSize
@@ -301,7 +299,7 @@ export function useStartupWarmup() {
         localCursor += chunk.length
         void Promise.resolve(prefetchAlbumCovers(chunk, { background: true, fallback: true })).then(
           () => {
-            if (cancelled || localCursor >= localAllTargets.length) return
+            if (isStale() || localCursor >= localAllTargets.length) return
             schedule(feedLocal, WARMUP_TIMING.coverLocalGapMs)
           }
         )
@@ -318,15 +316,16 @@ export function useStartupWarmup() {
       let gridInFlight = 0
       let gridPumpScheduled = false
       function queueGridPump(delay: number) {
-        if (cancelled || gridPumpScheduled) return
+        if (isStale() || gridPumpScheduled) return
         gridPumpScheduled = true
         schedule(() => {
           gridPumpScheduled = false
+          if (isStale()) return
           pumpGrid()
         }, delay)
       }
       function pumpGrid() {
-        if (cancelled) return
+        if (isStale()) return
         while (
           gridInFlight < WARMUP_TIMING.coverGridConcurrency &&
           gridCursor < gridTargets.length
@@ -343,13 +342,122 @@ export function useStartupWarmup() {
             })
           ).then(() => {
             gridInFlight -= 1
-            if (cancelled || gridCursor >= gridTargets.length) return
+            if (isStale() || gridCursor >= gridTargets.length) return
             queueGridPump(WARMUP_TIMING.coverGapMs)
           })
         }
       }
       if (gridTargets.length > 0) pumpGrid()
     }
+
+    const startInitialCoverWarmup = () => {
+      const libraryState = useLibraryStore.getState()
+      const songs = libraryState.songs
+      if (!songs.length) return
+      coverWarmupStarted = true
+      knownAlbumCoverPaths = snapshotAlbumCoverPaths(songs)
+      const targets = getCoverWarmupTargetsCached(
+        songs,
+        libraryState.hiddenPaths,
+        libraryState.playCounts,
+        libraryState.artistCovers
+      )
+      warmCoverTargets(targets)
+    }
+
+    /** 扫描/导入后曲库变化：仅对新增或封面代表路径变化的专辑增量预热，不重跑全库 */
+    const warmChangedAlbumTargets = () => {
+      const libraryState = useLibraryStore.getState()
+      const songs = libraryState.songs
+      if (!songs.length) return
+      const nextAlbumCoverPaths = snapshotAlbumCoverPaths(songs)
+      const changedAlbumKeys = new Set<string>()
+      for (const [albumKey, coverPath] of nextAlbumCoverPaths) {
+        if (knownAlbumCoverPaths.get(albumKey) !== coverPath) changedAlbumKeys.add(albumKey)
+      }
+      knownAlbumCoverPaths = nextAlbumCoverPaths
+      if (changedAlbumKeys.size === 0) return
+      const changedSongs = songs.filter(
+        (song) => song.path && changedAlbumKeys.has(albumKeyOfSong(song))
+      )
+      if (changedSongs.length === 0) return
+      const targets = getCoverWarmupTargetsCached(
+        changedSongs,
+        libraryState.hiddenPaths,
+        libraryState.playCounts,
+        libraryState.artistCovers
+      )
+      warmCoverTargets(targets)
+    }
+
+    const tryStartInitialCoverWarmup = () => {
+      if (cancelled || coverWarmupStarted || !coverStartGatePassed) return
+      startInitialCoverWarmup()
+    }
+
+    // 扫描完成后的封面精确失效 / 全量清缓存可能发生在首轮预热已经入队之后
+    // （如首次扫描完成事件晚于初始曲库加载）：把受影响专辑从已预热快照中移除，
+    // 稍后重新走增量预热，避免后台全库预热与首屏队列被清空后再也不补。
+    const scheduleWarmReseed = () => {
+      if (cancelled || warmReseedScheduled) return
+      warmReseedScheduled = true
+      schedule(() => {
+        warmReseedScheduled = false
+        if (!cancelled) warmChangedAlbumTargets()
+      }, 0)
+    }
+
+    const handleCoverInvalidation = (paths: readonly string[] | null) => {
+      if (cancelled || !coverWarmupStarted) return
+      if (paths === null) {
+        invalidationGeneration += 1
+        knownAlbumCoverPaths.clear()
+        scheduleWarmReseed()
+        return
+      }
+      const targets = new Set(paths)
+      if (targets.size === 0) return
+      let invalidated = false
+      for (const [albumKey, coverPath] of Array.from(knownAlbumCoverPaths.entries())) {
+        if (!targets.has(coverPath)) continue
+        knownAlbumCoverPaths.delete(albumKey)
+        invalidated = true
+      }
+      for (const song of useLibraryStore.getState().songs) {
+        if (!song.path || !targets.has(song.path)) continue
+        if (knownAlbumCoverPaths.delete(albumKeyOfSong(song))) invalidated = true
+      }
+      if (invalidated) {
+        invalidationGeneration += 1
+        scheduleWarmReseed()
+      }
+    }
+    const unsubscribeCoverInvalidation = subscribeCoverCacheInvalidation(handleCoverInvalidation)
+
+    // 曲库异步加载/扫描完成/导入新增曲目都会替换 songs 数组：
+    // 首次非空时启动全库预热（与旧口径一致，等 commonTask + coverStartDelay 门禁且曲库到达后再延迟
+    // 一个 coverStartDelay 启动，避开 scan_complete 紧随其后的封面精确失效把首轮队列清空）；
+    // 之后的曲库变化只做增量预热，不再依赖一次性挂载重试上限。
+    let initialWarmupDelayScheduled = false
+    const scheduleInitialCoverWarmup = () => {
+      if (cancelled || coverWarmupStarted || initialWarmupDelayScheduled) return
+      initialWarmupDelayScheduled = true
+      schedule(() => {
+        initialWarmupDelayScheduled = false
+        tryStartInitialCoverWarmup()
+      }, WARMUP_TIMING.coverStartDelay)
+    }
+    const unsubscribeLibrary =
+      typeof useLibraryStore.subscribe === 'function'
+        ? useLibraryStore.subscribe((state, prevState) => {
+            if (cancelled || state.songs === prevState.songs) return
+            if (!coverWarmupStarted) {
+              scheduleInitialCoverWarmup()
+              return
+            }
+            schedule(warmChangedAlbumTargets, 0)
+          })
+        : () => {}
 
     const runWarmup = async () => {
       // 所有 chunk 立即并行请求：动态 import 只触发模块加载，不阻塞首屏渲染；
@@ -393,7 +501,10 @@ export function useStartupWarmup() {
             feedPlaylistCovers()
           })
         })
-        schedule(prefetchCoverBatch, WARMUP_TIMING.coverStartDelay)
+        schedule(() => {
+          coverStartGatePassed = true
+          tryStartInitialCoverWarmup()
+        }, WARMUP_TIMING.coverStartDelay)
       })
       const coldTask = loadParallel(IDLE_COLD_PREFETCH_LOADERS)
 
@@ -427,6 +538,8 @@ export function useStartupWarmup() {
 
     return () => {
       cancelled = true
+      unsubscribeCoverInvalidation()
+      unsubscribeLibrary()
       timers.forEach((timer) => window.clearTimeout(timer))
       timers.clear()
     }

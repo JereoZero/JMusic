@@ -19,12 +19,14 @@ vi.mock('../../components/GlobalCommandPalette', () => ({ default: () => null })
 
 const {
   prefetchCoversMock,
+  coverInvalidationMock,
   loadLyricSourceMock,
   parseLrcMock,
   cacheParsedLyricsMock,
   playlistStateMock,
 } = vi.hoisted(() => ({
   prefetchCoversMock: vi.fn(),
+  coverInvalidationMock: { listener: null as ((paths: readonly string[] | null) => void) | null },
   loadLyricSourceMock: vi.fn().mockResolvedValue(null),
   parseLrcMock: vi.fn(),
   cacheParsedLyricsMock: vi.fn(),
@@ -35,7 +37,15 @@ const {
   },
 }))
 
-vi.mock('../../hooks/useSongCover', () => ({ prefetchCovers: prefetchCoversMock }))
+vi.mock('../../hooks/useSongCover', () => ({
+  prefetchCovers: prefetchCoversMock,
+  subscribeCoverCacheInvalidation: (listener: (paths: readonly string[] | null) => void) => {
+    coverInvalidationMock.listener = listener
+    return () => {
+      if (coverInvalidationMock.listener === listener) coverInvalidationMock.listener = null
+    }
+  },
+}))
 vi.mock('../../utils/lyricsCache', () => ({ loadLyricSource: loadLyricSourceMock }))
 vi.mock('../../utils/lyricsParser', () => ({
   parseLrc: parseLrcMock,
@@ -83,6 +93,7 @@ async function flushMicrotasks() {
 describe('useStartupWarmup', () => {
   beforeEach(() => {
     prefetchCoversMock.mockClear()
+    coverInvalidationMock.listener = null
     loadLyricSourceMock.mockReset()
     loadLyricSourceMock.mockResolvedValue(null)
     parseLrcMock.mockReset()
@@ -341,6 +352,189 @@ describe('useStartupWarmup', () => {
     })
 
     expect(prefetchCoversMock).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('曲库超过旧重试上限后异步就绪时，仍自动启动首屏与全库封面预热', async () => {
+    useLibraryStore.setState({ songs: [] })
+    usePlayerStore.setState({ currentSong: null })
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+
+    await flushMicrotasks()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000)
+    })
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
+
+    await act(async () => {
+      useLibraryStore.setState({ songs: [S1, S2] })
+      await Promise.resolve()
+    })
+    // 曲库就绪后仍延迟 coverStartDelay 再启动，避开紧随其后的封面精确失效清空首轮队列
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay)
+    })
+    const paths = (prefetchCoversMock.mock.calls as Array<[string[]]>).flatMap(([p]) => p)
+    expect(paths).toContain(S1.path)
+    expect(paths).toContain(S2.path)
+    expect(
+      prefetchCoversMock.mock.calls.some(
+        ([, options]) => (options as { size?: string } | undefined)?.size === 'xlarge'
+      )
+    ).toBe(true)
+    unmount()
+  })
+
+  it('曲库就绪后延迟窗口内发生封面整体清空，正式预热仍完整覆盖当前曲库且不重复', async () => {
+    useLibraryStore.setState({ songs: [] })
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+    await flushMicrotasks()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000)
+    })
+    await act(async () => {
+      useLibraryStore.setState({ songs: [S1, S2] })
+      await Promise.resolve()
+    })
+    await act(async () => {
+      coverInvalidationMock.listener?.(null)
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay)
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    const calls = prefetchCoversMock.mock.calls as Array<[string[], { size?: string } | undefined]>
+    const smallPaths = calls
+      .filter(([, options]) => (options?.size ?? 'small') === 'small')
+      .flatMap(([paths]) => paths)
+    const xlargePaths = calls
+      .filter(([, options]) => options?.size === 'xlarge')
+      .flatMap(([paths]) => paths)
+    expect(new Set(smallPaths)).toEqual(new Set([S1.path, S2.path]))
+    expect(new Set(xlargePaths)).toEqual(new Set([S1.path, S2.path]))
+    unmount()
+  })
+
+  it('曲库在 chunk 门禁期间就绪时，仍等 commonTask 与 coverStartDelay 后再预热', async () => {
+    useLibraryStore.setState({ songs: [] })
+    let resolveCommon!: () => void
+    IDLE_COMMON_PREFETCH_LOADERS.splice(
+      0,
+      IDLE_COMMON_PREFETCH_LOADERS.length,
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCommon = resolve
+        })
+    )
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+    await flushMicrotasks()
+
+    await act(async () => {
+      useLibraryStore.setState({ songs: [S1, S2] })
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveCommon()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay)
+    })
+    expect(prefetchCoversMock).toHaveBeenCalled()
+    unmount()
+  })
+
+  it('扫描/导入新增歌曲只增量预热新专辑，同专辑新增曲目与旧专辑不重复预热', async () => {
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+    await flushMicrotasks()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay)
+    })
+    expect(prefetchCoversMock).toHaveBeenCalled()
+    prefetchCoversMock.mockClear()
+
+    // 同专辑新增曲目：该专辑封面已预热，无需重复发批量请求
+    const sameAlbumSong: Song = { ...S1, id: '3', title: '新歌', path: '/a/3.mp3' }
+    await act(async () => {
+      useLibraryStore.setState({ songs: [S1, S2, sameAlbumSong] })
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(prefetchCoversMock).not.toHaveBeenCalled()
+
+    // 新增专辑：只预热新专辑的代表曲目（含 112px 列表图与 512px 网格图）
+    const newAlbumSong: Song = {
+      ...S1,
+      id: '4',
+      title: '另一张',
+      album: '新专辑',
+      path: '/a/4.mp3',
+    }
+    await act(async () => {
+      useLibraryStore.setState({ songs: [S1, S2, sameAlbumSong, newAlbumSong] })
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    const calls = prefetchCoversMock.mock.calls as Array<[string[], { size?: string } | undefined]>
+    const warmedPaths = calls.flatMap(([paths]) => paths)
+    expect(warmedPaths).toContain(newAlbumSong.path)
+    expect(warmedPaths).not.toContain(S1.path)
+    expect(warmedPaths).not.toContain(S2.path)
+    expect(warmedPaths).not.toContain(sameAlbumSong.path)
+    expect(calls.some(([, options]) => (options?.size ?? 'small') === 'small')).toBe(true)
+    expect(calls.some(([, options]) => options?.size === 'xlarge')).toBe(true)
+    unmount()
+  })
+
+  it('封面缓存整体清空后仍按当前曲库重新预热全库', async () => {
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+    await flushMicrotasks()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay)
+    })
+    expect(prefetchCoversMock).toHaveBeenCalled()
+    prefetchCoversMock.mockClear()
+
+    await act(async () => {
+      coverInvalidationMock.listener?.(null)
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    const calls = prefetchCoversMock.mock.calls as Array<[string[], { size?: string } | undefined]>
+    const smallPaths = calls
+      .filter(([, options]) => (options?.size ?? 'small') === 'small')
+      .flatMap(([paths]) => paths)
+    const xlargePaths = calls
+      .filter(([, options]) => options?.size === 'xlarge')
+      .flatMap(([paths]) => paths)
+    expect(new Set(smallPaths)).toEqual(new Set([S1.path, S2.path]))
+    expect(new Set(xlargePaths)).toEqual(new Set([S1.path, S2.path]))
+    unmount()
+  })
+
+  it('精确失效某专辑封面后只重新预热受影响专辑', async () => {
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+    await flushMicrotasks()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay)
+    })
+    prefetchCoversMock.mockClear()
+
+    await act(async () => {
+      coverInvalidationMock.listener?.([S1.path])
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    const warmedPaths = (prefetchCoversMock.mock.calls as Array<[string[]]>).flatMap(
+      ([paths]) => paths
+    )
+    expect(warmedPaths).toContain(S1.path)
+    expect(warmedPaths).not.toContain(S2.path)
     unmount()
   })
 })
