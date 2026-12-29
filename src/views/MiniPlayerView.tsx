@@ -737,6 +737,15 @@ export default function MiniPlayerView({
   return (
     <div
       className="relative h-screen w-screen select-none overflow-hidden bg-transparent"
+      style={
+        showQueue
+          ? undefined
+          : {
+              // 与专辑表面同一圆角再裁一层整个窗口内容：拖动时即使内层裁剪失效，四角也不会漏成矩形
+              clipPath: 'inset(0 round 18px)',
+              WebkitClipPath: 'inset(0 round 18px)',
+            }
+      }
       data-drag-region
       data-mini-player-root
       data-mini-hover-paused={macWindowInactive ? 'true' : undefined}

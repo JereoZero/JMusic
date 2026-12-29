@@ -615,6 +615,17 @@ html.mini-mode body {
   background: transparent;
 }
 
+/* Mini 专辑表面在 overflow-hidden + border-radius 之外再加一层 clip-path：
+   WKWebView / WebView2 在窗口拖动、跨屏或合成层重建时偶尔会丢掉圆角裁剪，
+   让封面或悬停预模糊层铺满四角、视觉上变成一张矩形图片。
+   clip-path 在合成阶段直接裁出圆角，与 Mini root 层裁剪形成双保险。
+   （18px 与 MINI_ALBUM_FRAME_RADIUS_CLASS 保持一致） */
+[data-mini-album-surface] {
+  -webkit-clip-path: inset(0 round 18px);
+  clip-path: inset(0 round 18px);
+  isolation: isolate;
+}
+
 /* 歌曲列表项 padding：左右 16px + 行外边距 8px = 24px，与表头 px-6 对齐 */
 .song-item {
   padding: 0.5rem 1rem;
