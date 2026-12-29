@@ -622,6 +622,40 @@ describe('MiniPlayerView', () => {
       expect(right).toHaveAttribute('data-no-drag')
     })
 
+    it('交互浮层位于裁切层与缩放热区之外（z-50），右上返回键和右下喜欢键不被缩放把手覆盖', () => {
+      const { container } = render(<MiniPlayerView onExit={() => {}} />)
+      const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
+      const surface = frame.querySelector('[data-mini-album-surface]') as HTMLElement
+      const layer = frame.querySelector('[data-mini-interaction-layer]') as HTMLElement
+      expect(layer).not.toBeNull()
+      // surface 带 clip-path / isolation 会形成独立层叠上下文，交互层不能再放在里面
+      expect(surface.contains(layer)).toBe(false)
+      expect(surface.querySelector('[data-mini-hover-layer]')).toBeNull()
+      expect(surface.querySelector('[data-mini-progress-readonly]')).toBeNull()
+      expect(layer.className).toContain('z-50')
+      expect(layer.className).toContain('pointer-events-none')
+      expect(layer.style.clipPath).toContain('round 18px')
+
+      const hoverLayer = layer.querySelector('[data-mini-hover-layer]') as HTMLElement
+      const progress = layer.querySelector('[data-mini-progress-readonly]') as HTMLElement
+      expect(hoverLayer).not.toBeNull()
+      expect(hoverLayer).toHaveClass('z-20')
+      expect(progress).toHaveClass('z-[21]')
+
+      // 交互层排在右侧/右下角缩放热区之后，且 z-50 高于角落抓取带 z-40
+      const eHandle = frame.querySelector('[data-mini-resize-handle="e"]') as HTMLElement
+      const bottom = frame.querySelector('[data-mini-corner-priority="bottom"]') as HTMLElement
+      expect(eHandle.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(bottom.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+      const exitBtn = screen.getByRole('button', { name: '返回正常模式' })
+      const likeBtn = screen.getByRole('button', { name: '添加到喜欢' })
+      expect(layer.contains(exitBtn)).toBe(true)
+      expect(layer.contains(likeBtn)).toBe(true)
+      expect(exitBtn).toHaveClass('pointer-events-auto')
+      expect(likeBtn).toHaveClass('pointer-events-auto')
+    })
+
     it('默认控制条贴底 pb-5，控制行 38/38/46/38/38 间距 4px，退出 36px 玻璃圆，顺序播放图标 18×15', () => {
       const { container } = render(<MiniPlayerView onExit={() => {}} />)
       const controls = document.querySelector('[data-mini-controls]') as HTMLElement
