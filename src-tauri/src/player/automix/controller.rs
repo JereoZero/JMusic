@@ -582,7 +582,7 @@ async fn start_filter_overlap_entry(
         });
         rt.outgoing_deck = Some(old_deck);
     }
-    ctx.automix.reset_deck_vocals();
+    ctx.automix.reset_deck_eq();
     ctx.automix.set_current_fade(0.0);
     ctx.automix.set_current_extra_db(trim_db);
     ctx.automix.set_active();
@@ -851,7 +851,7 @@ async fn run_filter_transition(
         }
         // 旧曲 Deck 的低通复位为干声（新曲 Deck 自起播前已由 play_on_other_deck 复位）。
         ctx.automix.reset_filter();
-        ctx.automix.reset_deck_vocals();
+        ctx.automix.reset_deck_eq();
         ctx.automix.set_current_fade(1.0);
         ctx.automix.set_current_extra_db(0.0);
         ctx.automix.set_idle();
@@ -1204,7 +1204,7 @@ async fn start_transition(
             rt.outgoing_deck = Some(previous_deck);
         }
     }
-    ctx.automix.reset_deck_vocals();
+    ctx.automix.reset_deck_eq();
     ctx.automix.set_current_fade(0.0);
     ctx.automix.set_current_extra_db(0.0);
     ctx.automix.set_active();
@@ -1225,12 +1225,14 @@ async fn start_transition(
         );
         return Ok(());
     }
+    let bass_swap = bass_swap_enabled_for_overlap(overlap);
     info!(
-        "AutoMix {} transition started (overlap {:.2}s, offset {:.2}s, vocal_duck {:.2}dB, src {})",
+        "AutoMix {} transition started (overlap {:.2}s, offset {:.2}s, vocal_duck {:.2}dB, bass_swap {:.2}dB, src {})",
         plan.mode.as_str(),
         overlap,
         start_offset,
         mix.map(|m| m.vocal_duck_db).unwrap_or(VOCAL_DUCK_MAX_DB),
+        if bass_swap { BASS_SWAP_CUT_DB } else { 0.0 },
         source_path
     );
 
@@ -1332,6 +1334,16 @@ async fn run_equal_power_fade(
     let mut elapsed = 0.0f64;
     let mut last = Instant::now();
     let vocal_duck_max_db = mix.map(|m| m.vocal_duck_db).unwrap_or(VOCAL_DUCK_MAX_DB);
+    let incoming_deck = 1 - outgoing_deck;
+    let bass_swap = bass_swap_enabled_for_overlap(overlap);
+    if bass_swap {
+        // 新曲从静音起播时先挂上低架衰减；此后的交接曲线只移动低频所有权，不再突然切换。
+        let (bass_a, bass_b) = bass_swap_gains_db(0.0, BASS_SWAP_CUT_DB);
+        ctx.automix
+            .set_deck_bass_gain(outgoing_deck, bass_a, Tween::default());
+        ctx.automix
+            .set_deck_bass_gain(incoming_deck, bass_b, Tween::default());
+    }
     loop {
         if ctx.automix.generation() != generation {
             break;
@@ -1366,6 +1378,15 @@ async fn run_equal_power_fade(
             vocal_duck_gain_db_with_max(progress, vocal_duck_max_db),
             fade_tween,
         );
+        // 频率控制：旧曲人声钟形让位给新曲；同时用低架均衡做低频所有权交换，
+        // 前段新曲低架收住、后段旧曲低架退让，避免两套底鼓/贝斯在叠合期互相打架。
+        if bass_swap {
+            let (bass_a_db, bass_b_db) = bass_swap_gains_db(progress, BASS_SWAP_CUT_DB);
+            ctx.automix
+                .set_deck_bass_gain(outgoing_deck, bass_a_db, fade_tween);
+            ctx.automix
+                .set_deck_bass_gain(incoming_deck, bass_b_db, fade_tween);
+        }
         {
             let mut handle = ctx.handle.lock().await;
             if let Some(h) = handle.as_mut() {
@@ -1414,7 +1435,7 @@ async fn run_equal_power_fade(
         }
         rt.outgoing_deck = None;
         drop(rt);
-        ctx.automix.reset_deck_vocals();
+        ctx.automix.reset_deck_eq();
         ctx.automix.set_idle();
         ctx.automix.set_current_fade(1.0);
         ctx.automix.set_limiter_enabled(false);

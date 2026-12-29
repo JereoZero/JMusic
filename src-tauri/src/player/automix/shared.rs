@@ -26,7 +26,7 @@ use super::super::automix_producer::{
     ProducerPick, PRODUCER_ANALYZE_BATCH,
 };
 use super::super::gapless::GaplessState;
-use super::super::output::{AudioEngine, DeckFilterHandle, DeckVocalHandle};
+use super::super::output::{AudioEngine, DeckEqHandle, DeckFilterHandle};
 use super::super::settlement::PlaySettlement;
 use super::super::state::{effective_decibels, PlayerState};
 use super::cache::CachedAnalysis;
@@ -221,8 +221,9 @@ pub struct AutoMixShared {
     pub(crate) deck_filters: StdMutex<Option<[DeckFilterHandle; 2]>>,
     /// Pro 版主轨过渡期峰值限幅器句柄；仅在 AutoMix 双轨等功率交叉期间启用。
     pub(crate) limiter: StdMutex<Option<AutoMixLimiterHandle>>,
-    /// Pro 版两条 Deck 的旧曲人声频段均衡句柄；仅对旧曲所在 Deck 自动化。
-    pub(crate) deck_vocals: StdMutex<Option<[DeckVocalHandle; 2]>>,
+    /// Pro 版两条 Deck 的混音均衡句柄（人声钟形 + 低频低架）；等功率叠合时
+    /// 旧曲/新曲分处不同 Deck，可独立自动化人声让位与低频所有权交换。
+    pub(crate) deck_eqs: StdMutex<Option<[DeckEqHandle; 2]>>,
     /// 拍点调度实际起播偏差的滚动采样（毫秒）；用于每 N 次过渡输出 p50/p95 诊断。
     pub(crate) schedule_timing: StdMutex<ScheduleTimingStats>,
 }
@@ -297,7 +298,7 @@ impl AutoMixShared {
             prefetch_epoch: AtomicU64::new(0),
             deck_filters: StdMutex::new(None),
             limiter: StdMutex::new(None),
-            deck_vocals: StdMutex::new(None),
+            deck_eqs: StdMutex::new(None),
             schedule_timing: StdMutex::new(ScheduleTimingStats::default()),
         })
     }
@@ -324,13 +325,13 @@ impl AutoMixShared {
         }
     }
 
-    /// 安装/替换两条 Deck 的独立低通、过渡期峰值限幅句柄与人声均衡句柄
+    /// 安装/替换两条 Deck 的独立低通、过渡期峰值限幅句柄与混音均衡句柄
     /// （音频管理器初始化或切换输出设备时调用）。
     pub(crate) fn replace_output_handles(
         &self,
         filters: [DeckFilterHandle; 2],
         limiter: AutoMixLimiterHandle,
-        decks: [DeckVocalHandle; 2],
+        decks: [DeckEqHandle; 2],
     ) {
         {
             let mut guard = self.deck_filters.lock().unwrap_or_else(|e| e.into_inner());
@@ -341,13 +342,13 @@ impl AutoMixShared {
             *guard = Some(limiter);
         }
         {
-            let mut guard = self.deck_vocals.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self.deck_eqs.lock().unwrap_or_else(|e| e.into_inner());
             *guard = Some(decks);
         }
     }
 
     pub(crate) fn set_deck_vocal_gain(&self, deck: u8, gain_db: f64, tween: Tween) {
-        let guard = self.deck_vocals.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.deck_eqs.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(handles) = guard.as_ref() {
             if let Some(handle) = handles.get(usize::from(deck)) {
                 handle.set_gain_db(gain_db, tween);
@@ -355,8 +356,18 @@ impl AutoMixShared {
         }
     }
 
-    pub(crate) fn reset_deck_vocals(&self) {
-        let guard = self.deck_vocals.lock().unwrap_or_else(|e| e.into_inner());
+    pub(crate) fn set_deck_bass_gain(&self, deck: u8, gain_db: f64, tween: Tween) {
+        let guard = self.deck_eqs.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(handles) = guard.as_ref() {
+            if let Some(handle) = handles.get(usize::from(deck)) {
+                handle.set_bass_gain_db(gain_db, tween);
+            }
+        }
+    }
+
+    /// 复位两条 Deck 的人声钟形与低频低架均衡；正常播放/过渡收尾/取消时调用。
+    pub(crate) fn reset_deck_eq(&self) {
+        let guard = self.deck_eqs.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(handles) = guard.as_ref() {
             for handle in handles {
                 handle.reset_dry();
@@ -452,7 +463,7 @@ impl AutoMixShared {
     pub(crate) fn reset_transition_mix_state(&self) {
         self.set_current_fade(1.0);
         self.set_current_extra_db(0.0);
-        self.reset_deck_vocals();
+        self.reset_deck_eq();
         self.reset_filter();
         self.set_limiter_enabled(false);
     }

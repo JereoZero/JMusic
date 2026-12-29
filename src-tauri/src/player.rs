@@ -287,7 +287,7 @@ impl AudioPlayer {
             #[cfg(feature = "pro-formats")]
             {
                 let (manager, filters, limiter) = built.into_parts();
-                let decks = manager.deck_vocal_handles();
+                let decks = manager.deck_eq_handles();
                 initial_manager = Some(manager);
                 initial_handles = Some((filters, limiter, decks));
             }
@@ -869,7 +869,7 @@ impl AudioPlayer {
                     #[cfg(feature = "pro-formats")]
                     {
                         let (manager, filters, limiter) = built.into_parts();
-                        let decks = manager.deck_vocal_handles();
+                        let decks = manager.deck_eq_handles();
                         *manager_guard = Some(manager);
                         self.automix.replace_output_handles(filters, limiter, decks);
                     }
@@ -1648,7 +1648,7 @@ impl AudioPlayer {
             #[cfg(feature = "pro-formats")]
             if let Some(built) = new_manager.take() {
                 let (manager, filters, limiter) = built.into_parts();
-                let decks = manager.deck_vocal_handles();
+                let decks = manager.deck_eq_handles();
                 {
                     let mut manager_guard = self.manager.lock().await;
                     *manager_guard = Some(manager);

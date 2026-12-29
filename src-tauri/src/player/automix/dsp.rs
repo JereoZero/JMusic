@@ -376,3 +376,35 @@ pub(crate) fn vocal_duck_gain_db_with_max(progress: f64, max_db: f64) -> f64 {
 pub(crate) fn vocal_duck_gain_db(progress: f64) -> f64 {
     vocal_duck_gain_db_with_max(progress, VOCAL_DUCK_MAX_DB)
 }
+
+/// 等功率叠合启用低频所有权交换（bass swap）的最短重叠时长：直切/微叠（约 0.3 秒）
+/// 只用全频等功率快速交叉，不在此时间尺度内扫低架均衡。
+pub(crate) const MIN_BASS_SWAP_OVERLAP_SECS: f64 = 0.8;
+/// 低频低架均衡在“让出低频”一侧的最大衰减量（dB）：保留少量低频厚度，
+/// 避免 120 Hz 以下被完全切掉后听感发薄。
+pub(crate) const BASS_SWAP_CUT_DB: f64 = -10.0;
+/// 低频所有权交换区间：前 30% 旧曲独占低频（新曲低架衰减），中间 40% 平滑交接，
+/// 后 30% 新曲独占低频（旧曲低架衰减）。
+pub(crate) const BASS_SWAP_START: f64 = 0.30;
+pub(crate) const BASS_SWAP_END: f64 = 0.70;
+
+/// 当前重叠时长是否足够让低频所有权交换自然完成。
+pub(crate) fn bass_swap_enabled_for_overlap(overlap_secs: f64) -> bool {
+    overlap_secs.is_finite() && overlap_secs + 1e-9 >= MIN_BASS_SWAP_OVERLAP_SECS
+}
+
+/// 等功率双轨叠合期间的低频低架均衡增益（旧曲, 新曲），单位 dB（≤0）：
+/// - 0% 时旧曲 0 dB、新曲 `cut_db`（新曲先以中高频进入，不与旧曲低频相撞）；
+/// - 中途按 smoothstep 从旧曲独占平滑移交到新曲独占；
+/// - 100% 时旧曲 `cut_db`、新曲 0 dB（旧曲已接近静音，新曲恢复完整低频）。
+pub(crate) fn bass_swap_gains_db(progress: f64, cut_db: f64) -> (f64, f64) {
+    let p = progress.clamp(0.0, 1.0);
+    let cut = if cut_db.is_finite() {
+        cut_db.clamp(-18.0, 0.0)
+    } else {
+        BASS_SWAP_CUT_DB
+    };
+    let t = ((p - BASS_SWAP_START) / (BASS_SWAP_END - BASS_SWAP_START)).clamp(0.0, 1.0);
+    let handover = t * t * (3.0 - 2.0 * t);
+    (cut * handover, cut * (1.0 - handover))
+}

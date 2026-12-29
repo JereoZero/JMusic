@@ -2016,6 +2016,51 @@ fn vocal_duck_curve_is_bounded_and_returns_dry() {
 }
 
 #[test]
+fn bass_swap_hands_low_end_from_outgoing_to_incoming_without_gap() {
+    // 前 30% 旧曲低频完整、新曲低架收住；后 30% 旧曲退让、新曲完整。
+    let (old_start, new_start) = bass_swap_gains_db(0.0, BASS_SWAP_CUT_DB);
+    assert_close(old_start, 0.0, 1e-9, "old bass dry at start");
+    assert_close(new_start, BASS_SWAP_CUT_DB, 1e-9, "new bass cut at start");
+    let (old_hold, new_hold) = bass_swap_gains_db(BASS_SWAP_START, BASS_SWAP_CUT_DB);
+    assert_close(old_hold, 0.0, 1e-9, "old owns bass until handover");
+    assert_close(new_hold, BASS_SWAP_CUT_DB, 1e-9, "new waits until handover");
+    let (old_mid, new_mid) = bass_swap_gains_db(0.5, BASS_SWAP_CUT_DB);
+    assert_close(old_mid, BASS_SWAP_CUT_DB / 2.0, 1e-9, "mid old half cut");
+    assert_close(new_mid, BASS_SWAP_CUT_DB / 2.0, 1e-9, "mid new half cut");
+    let (old_end, new_end) = bass_swap_gains_db(1.0, BASS_SWAP_CUT_DB);
+    assert_close(old_end, BASS_SWAP_CUT_DB, 1e-9, "old bass cut at end");
+    assert_close(new_end, 0.0, 1e-9, "new bass dry at end");
+    // 交接阶段单调平滑；旧曲退让量始终等于新曲收住量的镜像，且任何时刻不会两轨都满低频。
+    let mut previous = bass_swap_gains_db(BASS_SWAP_START, BASS_SWAP_CUT_DB).0;
+    for step in 0..=100 {
+        let p = step as f64 / 100.0;
+        let (old_db, new_db) = bass_swap_gains_db(p, BASS_SWAP_CUT_DB);
+        assert!(
+            (BASS_SWAP_CUT_DB..=0.000_001).contains(&old_db)
+                && (BASS_SWAP_CUT_DB..=0.000_001).contains(&new_db),
+            "step {step}: old {old_db} new {new_db}"
+        );
+        assert!(
+            old_db + new_db <= BASS_SWAP_CUT_DB + 1e-6,
+            "both decks must not hold full low end at {step}: {old_db} / {new_db}"
+        );
+        if step >= 30 {
+            assert!(old_db <= previous + 1e-9, "handover must be monotonic");
+            previous = old_db;
+        }
+    }
+    let (old_nan, new_nan) = bass_swap_gains_db(0.5, f64::NAN);
+    assert_close(old_nan, BASS_SWAP_CUT_DB / 2.0, 1e-9, "nan cut fallback");
+    assert_close(new_nan, BASS_SWAP_CUT_DB / 2.0, 1e-9, "nan cut fallback");
+    // 非正/极短重叠不启用低频交换。
+    assert!(!bass_swap_enabled_for_overlap(0.3));
+    assert!(!bass_swap_enabled_for_overlap(0.79));
+    assert!(!bass_swap_enabled_for_overlap(f64::NAN));
+    assert!(bass_swap_enabled_for_overlap(0.8));
+    assert!(bass_swap_enabled_for_overlap(12.0));
+}
+
+#[test]
 fn adaptive_vocal_duck_tracks_new_intro_vocal_energy_and_stays_bounded() {
     // 人声频段等响：旧曲只需比新曲低 2.5 dB。
     assert_close(

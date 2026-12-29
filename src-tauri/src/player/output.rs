@@ -26,31 +26,47 @@ use kira::{
 const VOCAL_DUCK_CENTER_HZ: f64 = 2_200.0;
 #[cfg(feature = "pro-formats")]
 const VOCAL_DUCK_Q: f64 = 0.8;
+/// 低频所有权交换（bass swap）使用 120 Hz 低架均衡：扫掉旧曲/新曲的底鼓与贝斯低频，
+/// 避免双轨叠合时两套低频互撞；不影响 1–4 kHz 人声衰减与中高频清晰度。
+#[cfg(feature = "pro-formats")]
+const BASS_SWAP_CENTER_HZ: f64 = 120.0;
+#[cfg(feature = "pro-formats")]
+const BASS_SWAP_Q: f64 = 0.707;
 
-/// 可共享的 Deck 人声频段均衡句柄：AudioEngine 与 AutoMix 控制器共同持有，
-/// 前者在复用 Deck 时复位，后者只自动化旧曲所在 Deck，避免误伤新曲。
+/// 可共享的 Deck 混音均衡句柄：AudioEngine 与 AutoMix 控制器共同持有，
+/// 前者在复用 Deck 时复位，后者只自动化旧曲/新曲所在 Deck 的人声钟形与低频低架均衡。
 #[cfg(feature = "pro-formats")]
 #[derive(Clone)]
-pub(super) struct DeckVocalHandle {
-    inner: Arc<StdMutex<EqFilterHandle>>,
+pub(super) struct DeckEqHandle {
+    vocal: Arc<StdMutex<EqFilterHandle>>,
+    bass: Arc<StdMutex<EqFilterHandle>>,
 }
 
 #[cfg(feature = "pro-formats")]
-impl DeckVocalHandle {
+impl DeckEqHandle {
     pub(super) fn set_gain_db(&self, gain_db: f64, tween: Tween) {
-        if let Ok(mut handle) = self.inner.lock() {
+        if let Ok(mut handle) = self.vocal.lock() {
+            handle.set_gain(Decibels(gain_db as f32), tween);
+        }
+    }
+
+    pub(super) fn set_bass_gain_db(&self, gain_db: f64, tween: Tween) {
+        if let Ok(mut handle) = self.bass.lock() {
             handle.set_gain(Decibels(gain_db as f32), tween);
         }
     }
 
     pub(super) fn reset_dry(&self) {
-        self.set_gain_db(
-            0.0,
-            Tween {
-                duration: Duration::ZERO,
-                ..Default::default()
-            },
-        );
+        let instant = Tween {
+            duration: Duration::ZERO,
+            ..Default::default()
+        };
+        if let Ok(mut handle) = self.vocal.lock() {
+            handle.set_gain(Decibels(0.0), instant);
+        }
+        if let Ok(mut handle) = self.bass.lock() {
+            handle.set_gain(Decibels(0.0), instant);
+        }
     }
 }
 
@@ -60,7 +76,8 @@ struct DeckRoute {
     /// 每条 Deck 独立低通：短重叠交接时旧曲 Deck 保持低通淡出，新曲 Deck 干声淡入，
     /// 互不串扰；常规播放时保持纯干声（Mix::DRY）。
     filter: DeckFilterHandle,
-    vocal: DeckVocalHandle,
+    /// 每条 Deck 独立的人声钟形均衡与低频低架均衡；常规播放保持 0 dB 干声。
+    eq: DeckEqHandle,
 }
 
 /// 单条 Deck 的低通滤波句柄：AutoMix 只自动化旧曲所在 Deck，新曲 Deck 始终干声。
@@ -101,8 +118,8 @@ pub(super) struct AudioEngine {
 #[cfg(feature = "pro-formats")]
 impl AudioEngine {
     #[must_use]
-    pub(super) fn deck_vocal_handles(&self) -> [DeckVocalHandle; 2] {
-        [self.decks[0].vocal.clone(), self.decks[1].vocal.clone()]
+    pub(super) fn deck_eq_handles(&self) -> [DeckEqHandle; 2] {
+        [self.decks[0].eq.clone(), self.decks[1].eq.clone()]
     }
 
     #[must_use]
@@ -117,7 +134,7 @@ impl AudioEngine {
     ) -> Result<D::Handle, PlaySoundError<D::Error>> {
         let deck = &mut self.decks[self.active_deck as usize];
         deck.filter.reset_dry();
-        deck.vocal.reset_dry();
+        deck.eq.reset_dry();
         deck.track.play(sound_data)
     }
 
@@ -131,7 +148,7 @@ impl AudioEngine {
         let next = 1 - previous;
         let deck = &mut self.decks[next as usize];
         deck.filter.reset_dry();
-        deck.vocal.reset_dry();
+        deck.eq.reset_dry();
         let handle = deck.track.play(sound_data)?;
         self.active_deck = next;
         Ok((handle, next, previous))
@@ -218,6 +235,12 @@ fn build_deck(manager: &mut AudioManager<DefaultBackend>) -> Result<DeckRoute, S
         Decibels(0.0),
         VOCAL_DUCK_Q,
     ));
+    let bass = builder.add_effect(EqFilterBuilder::new(
+        EqFilterKind::LowShelf,
+        BASS_SWAP_CENTER_HZ,
+        Decibels(0.0),
+        BASS_SWAP_Q,
+    ));
     let track = manager
         .add_sub_track(builder)
         .map_err(|e| format!("创建 AutoMix 分轨失败: {e}"))?;
@@ -226,8 +249,9 @@ fn build_deck(manager: &mut AudioManager<DefaultBackend>) -> Result<DeckRoute, S
         filter: DeckFilterHandle {
             inner: Arc::new(StdMutex::new(filter)),
         },
-        vocal: DeckVocalHandle {
-            inner: Arc::new(StdMutex::new(vocal)),
+        eq: DeckEqHandle {
+            vocal: Arc::new(StdMutex::new(vocal)),
+            bass: Arc::new(StdMutex::new(bass)),
         },
     })
 }
