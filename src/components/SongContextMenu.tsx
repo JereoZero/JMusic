@@ -21,6 +21,7 @@ import { useLibraryStore } from '../stores/libraryStore'
 import { usePlayQueueStore } from '../stores/playQueueStore'
 import { anchorFromElement } from '../utils/anchor'
 import { useAnchoredOverlay } from '../hooks/useAnchoredOverlay'
+import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import OverlayShell from './OverlayShell'
 import { cn } from '../utils/cn'
 import { revealInFileManagerLabel } from '../utils/platform'
@@ -44,7 +45,8 @@ const MENU_CLASS =
  * 批量接口与歌单对话框，不新增后端能力。
  */
 export default function SongContextMenu() {
-  const menu = useSongMenuStore((s) => s.menu)
+  const activeMenu = useSongMenuStore((s) => s.menu)
+  const { value: menu, leaving } = useOverlayPresence(activeMenu)
   const close = useSongMenuStore((s) => s.close)
   const propertiesSong = useSongMenuStore((s) => s.propertiesSong)
   const openProperties = useSongMenuStore((s) => s.openProperties)
@@ -101,6 +103,7 @@ export default function SongContextMenu() {
           role="menu"
           ariaLabel="歌曲操作"
           className={MENU_CLASS}
+          leaving={leaving}
           style={menuStyle}
         >
           <button
@@ -128,6 +131,7 @@ export default function SongContextMenu() {
           role="menu"
           ariaLabel="mini 播放器操作"
           className={MENU_CLASS}
+          leaving={leaving}
           style={menuStyle}
         >
           {menu.onToggleMiniLyrics && (
@@ -207,6 +211,7 @@ export default function SongContextMenu() {
         role="menu"
         ariaLabel="歌曲操作"
         className={MENU_CLASS}
+        leaving={leaving}
         style={menuStyle}
       >
         {hasSongs && (

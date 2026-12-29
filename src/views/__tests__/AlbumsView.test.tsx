@@ -170,7 +170,7 @@ describe('AlbumsView', () => {
     expect(sources.some((src) => src.includes('artist-avatar-b64'))).toBe(true)
   })
 
-  it('右键歌手卡弹出右键菜单，选择更换头像封面会打开歌手封面选择弹窗', () => {
+  it('右键歌手卡弹出右键菜单，选择更换头像封面会打开歌手封面选择弹窗', async () => {
     render(<AlbumsView />)
     const jayCard = screen.getByRole('button', { name: '查看歌手 周杰伦 的全部歌曲' })
     fireEvent.contextMenu(jayCard, { clientX: 120, clientY: 80 })
@@ -181,7 +181,11 @@ describe('AlbumsView', () => {
     fireEvent.click(item)
 
     expect(useArtistCoverDialogStore.getState().artist?.name).toBe('周杰伦')
-    expect(screen.queryByRole('menu', { name: '歌手操作' })).toBeNull()
+    // 菜单退场期间保留旧内容淡出，随后卸载
+    expect(screen.getByRole('menu', { name: '歌手操作' })).toHaveAttribute('data-state', 'closing')
+    await waitFor(() => {
+      expect(screen.queryByRole('menu', { name: '歌手操作' })).toBeNull()
+    })
   })
 
   it('歌手详情头像也支持右键更换封面，并按自定义封面显示', () => {

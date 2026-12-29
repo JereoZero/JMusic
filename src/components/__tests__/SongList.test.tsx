@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Activity, createRef } from 'react'
-import { render, act, screen, fireEvent } from '../../test/utils'
+import { render, act, screen, fireEvent, waitFor } from '../../test/utils'
 import SongList, { type SongListHandle } from '../SongList'
 import type { Song } from '../../types'
 import { APP_CONFIG } from '../../config'
@@ -344,6 +344,38 @@ describe('SongList 批量选择', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '选择「歌曲 0」' }))
     fireEvent.click(screen.getByRole('button', { name: '加入队列' }))
     expect(toastMock).toHaveBeenCalledWith('已将 1 首歌添加到播放队列')
+  })
+
+  it('勾选行显示弹入勾选标记；退出多选后工具条保留收拢态再卸载', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+
+    const { container } = render(
+      <SongList
+        songs={makeSongs(3)}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '批量选择歌曲' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择「歌曲 0」' }))
+    const selectedCheckbox = screen.getByRole('checkbox', { name: '取消选择「歌曲 0」' })
+    expect(selectedCheckbox.querySelector('.song-select-check')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '完成' }))
+    const closingWrap = container.querySelector('.song-selection-toolbar-wrap')
+    expect(closingWrap).not.toBeNull()
+    expect(closingWrap).toHaveAttribute('data-state', 'closing')
+    expect(screen.getByRole('toolbar', { name: '批量操作' })).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(container.querySelector('.song-selection-toolbar-wrap')).toBeNull()
+    })
   })
 
   it('非多选模式下，行首复选框也能直接勾选多首', () => {

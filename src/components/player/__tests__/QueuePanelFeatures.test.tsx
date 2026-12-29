@@ -68,15 +68,71 @@ describe('QueuePanel 队列增强', () => {
 
   it('队列筛选只显示匹配歌曲，清空筛选后恢复', async () => {
     render(<QueuePanel open onClose={vi.fn()} />)
+    const swapBefore = document.querySelector('.queue-list-swap')
+    expect(swapBefore).not.toBeNull()
     const filter = screen.getByRole('textbox', { name: '筛选播放队列' })
     fireEvent.change(filter, { target: { value: 'Song 3' } })
     await waitFor(() => {
       expect(screen.getByText('Song 3')).toBeInTheDocument()
     })
+    const swapAfter = document.querySelector('.queue-list-swap')
+    expect(swapAfter).not.toBe(swapBefore)
+    expect(swapAfter).toHaveClass('queue-list-swap')
     expect(screen.queryByText('Song 1')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '清空队列筛选' }))
     await waitFor(() => {
       expect(screen.getByText('Song 1')).toBeInTheDocument()
     })
+  })
+
+  it('从队列移除歌曲时立即更新队列，并用轻量浮层负责退场', async () => {
+    render(<QueuePanel open onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('Song 2')).toBeInTheDocument())
+    const removeButtons = screen.getAllByRole('button', { name: '从队列移除' })
+    fireEvent.click(removeButtons[1])
+    expect(usePlayQueueStore.getState().queue.map((s) => s.title)).toEqual([
+      'Song 1',
+      'Song 3',
+      'Song 4',
+    ])
+    const ghost = document.querySelector('.queue-row-ghost')
+    expect(ghost).not.toBeNull()
+    expect(ghost).toHaveAttribute('aria-hidden', 'true')
+    await waitFor(
+      () => {
+        expect(document.querySelector('.queue-row-ghost')).toBeNull()
+      },
+      { timeout: 1200 }
+    )
+  })
+
+  it('剩余可见行用一次性 WAAPI transform 补间到新位置', async () => {
+    const animateMock = vi.fn(() => ({
+      cancel: vi.fn(),
+      addEventListener: vi.fn(),
+    }))
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown }
+    const originalAnimate = proto.animate
+    proto.animate = animateMock
+    try {
+      render(<QueuePanel open onClose={vi.fn()} />)
+      await waitFor(() => expect(screen.getByText('Song 4')).toBeInTheDocument())
+      const removeButtons = screen.getAllByRole('button', { name: '从队列移除' })
+      fireEvent.click(removeButtons[1])
+      const calls = animateMock.mock.calls as unknown as Array<
+        [{ transform?: string; opacity?: number }[]]
+      >
+      expect(calls.length).toBeGreaterThan(0)
+      expect(
+        calls.some(
+          ([frames]) =>
+            frames[0]?.transform === 'translateY(124px)' &&
+            frames[1]?.transform === 'translateY(62px)'
+        )
+      ).toBe(true)
+    } finally {
+      if (originalAnimate === undefined) delete proto.animate
+      else proto.animate = originalAnimate
+    }
   })
 })

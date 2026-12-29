@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '../../test/utils'
+import { render, screen, fireEvent, act, waitFor } from '../../test/utils'
 import SongList from '../SongList'
 import SongContextMenu from '../SongContextMenu'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
@@ -111,7 +111,7 @@ describe('歌曲加入歌单入口', () => {
     expect(usePlaylistDialogStore.getState().dialog).toHaveProperty('anchor')
   })
 
-  it('右键单行：菜单里的「加入歌单」作用于被右键的那一首', () => {
+  it('右键单行：菜单里的「加入歌单」作用于被右键的那一首', async () => {
     renderList()
 
     fireEvent.contextMenu(rowOf('歌曲 2'), { clientX: 120, clientY: 140 })
@@ -123,7 +123,11 @@ describe('歌曲加入歌单入口', () => {
       kind: 'add',
       paths: ['/music/song-2.mp3'],
     })
-    expect(screen.queryByRole('menu')).toBeNull()
+    // 菜单退场期间保留旧内容淡出，随后卸载
+    expect(screen.getByRole('menu')).toHaveAttribute('data-state', 'closing')
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull()
+    })
   })
 
   it('右键「加入歌单」浮层锚定被点击的菜单项而不是整个菜单矩形', () => {
@@ -241,7 +245,7 @@ describe('歌曲加入歌单入口', () => {
     expect(menu.style.getPropertyValue('--surface-2')).toBe('')
   })
 
-  it('Esc 关闭菜单且不误触发播放', () => {
+  it('Esc 关闭菜单且不误触发播放', async () => {
     const onPlay = vi.fn()
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
@@ -265,7 +269,10 @@ describe('歌曲加入歌单入口', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' })
 
-    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('menu')).toHaveAttribute('data-state', 'closing')
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).toBeNull()
+    })
     expect(onPlay).not.toHaveBeenCalled()
     expect(usePlaylistDialogStore.getState().dialog).toBeNull()
   })
