@@ -54,4 +54,27 @@ describe('CrossfadeImage', () => {
       'data:image/jpeg;base64,NEW'
     )
   })
+
+  it('disableFade 阶段切换封面直接替换为最新图层，不做 460ms 淡入', () => {
+    const { rerender, container } = render(
+      <CrossfadeImage
+        src="data:image/jpeg;base64,FALLBACK"
+        alt="降级封面"
+        className="h-full w-full"
+        disableFade
+      />
+    )
+    rerender(
+      <CrossfadeImage
+        src="data:image/jpeg;base64,HD"
+        alt="高清封面"
+        className="h-full w-full"
+        disableFade
+      />
+    )
+    const images = Array.from(container.querySelectorAll('img'))
+    expect(images).toHaveLength(1)
+    expect(images[0]).toHaveAttribute('src', 'data:image/jpeg;base64,HD')
+    expect(images[0].className).not.toContain('crossfade-image-enter')
+  })
 })

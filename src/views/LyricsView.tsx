@@ -318,7 +318,7 @@ export default function LyricsView({
   const hdCoverPath = currentSong
     ? resolveAlbumCoverPath(albumKeyOfSong(currentSong), currentSong.path)
     : undefined
-  const { cover: hdCover } = useSongCover(hdCoverPath, 'xlarge')
+  const { cover: hdCover, isSettled: hdCoverSettled } = useSongCover(hdCoverPath, 'xlarge')
   const rawCover = hdCover ?? coverBase64
   // 切歌时新封面未就绪先保留上一张（CrossfadeImage 负责新旧淡入过渡），
   // 只有「当前歌曲已加载完且确实没有封面」时才清空回占位图标。
@@ -345,6 +345,20 @@ export default function LyricsView({
   const didEnterMotionRef = useRef(false)
   const [entering, setEntering] = useState(false)
   const [coverMorph, setCoverMorph] = useState<LyricsCoverMorphState | null>(null)
+  // 本次打开歌词时如果高清封面还在路上：在它就绪前禁用 CrossfadeImage 淡入，
+  // 高清图到达时直接替换降级图，避免落地后再来一次 460ms 淡入而被感知成「加载一下、糊一下」。
+  // 只约束本次打开的初始歌曲；歌词页内后续切歌仍保留正常的新旧封面淡入。
+  const entryHdPathRef = useRef<string | undefined>(hdCoverPath)
+  const [entryCoverInstant, setEntryCoverInstant] = useState(
+    () => Boolean(hdCoverPath) && !hdCoverSettled
+  )
+  useEffect(() => {
+    if (!entryCoverInstant) return
+    if (hdCoverPath === entryHdPathRef.current && hdCoverSettled) {
+      setEntryCoverInstant(false)
+    }
+  }, [entryCoverInstant, hdCoverPath, hdCoverSettled])
+  const coverDisableFade = Boolean(coverMorph) || entering || entryCoverInstant
 
   // ---- 退场：先播完淡出动画（普通页含封面反向飞行）再真正卸载 ----
   const [closing, setClosing] = useState(false)
@@ -1069,6 +1083,7 @@ export default function LyricsView({
               title={meta.title}
               imageClassName="absolute inset-0 h-full w-full object-cover"
               placeholderIconClassName="w-3/5 h-3/5 text-zinc-700"
+              disableFade
             />
           </div>,
           document.body
@@ -1100,6 +1115,7 @@ export default function LyricsView({
         artistNames={meta.artistNames}
         primaryColor={displayPrimaryColor}
         styleVars={immersiveVars}
+        coverDisableFade={coverDisableFade}
         lyricsPane={renderLyricsPane('normal')}
         fontSizeControls={renderFontSizeControls('normal')}
         fontMenuPortal={fontMenuPortal}

@@ -8,6 +8,8 @@ interface LyricsCoverArtProps {
   imageClassName?: string
   /** 无封面占位图标尺寸 / 颜色类名 */
   placeholderIconClassName?: string
+  /** 封面 src 变化时是否禁用 CrossfadeImage 的淡入（共享转场 / 降级图升高清阶段） */
+  disableFade?: boolean
 }
 
 /**
@@ -19,6 +21,7 @@ export default function LyricsCoverArt({
   title,
   imageClassName,
   placeholderIconClassName,
+  disableFade = false,
 }: LyricsCoverArtProps) {
   if (coverSrc) {
     return (
@@ -28,6 +31,7 @@ export default function LyricsCoverArt({
         alt={title}
         className={imageClassName}
         draggable={false}
+        disableFade={disableFade}
       />
     )
   }

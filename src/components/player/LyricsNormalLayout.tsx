@@ -32,6 +32,8 @@ interface LyricsNormalLayoutProps {
   artistNames: string[]
   primaryColor: string
   styleVars?: CSSProperties
+  /** 共享封面转场 / 高清封面就绪前禁用图片淡入，避免落点出现二次加载感 */
+  coverDisableFade?: boolean
   coverButtonRef?: RefObject<HTMLButtonElement | null>
   lyricsPane: ReactNode
   fontSizeControls: ReactNode
@@ -60,6 +62,7 @@ export default function LyricsNormalLayout({
   artistNames,
   primaryColor,
   styleVars,
+  coverDisableFade = false,
   coverButtonRef,
   lyricsPane,
   fontSizeControls,
@@ -150,6 +153,7 @@ export default function LyricsNormalLayout({
                 title={title}
                 imageClassName="absolute inset-0 h-full w-full object-cover"
                 placeholderIconClassName="w-20 h-20 text-zinc-700"
+                disableFade={coverDisableFade}
               />
               {/* 悬停 / 键盘聚焦时浮出播放/暂停图标，提示封面可点击 */}
               <LyricsCoverHoverBadge
