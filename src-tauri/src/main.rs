@@ -1,6 +1,8 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adts_scan;
+mod aiff_scan;
 mod album_identity;
 mod app_log;
 mod artist_avatar;
@@ -47,6 +49,7 @@ mod test_support;
 mod text_decode;
 mod thumbnail;
 mod tray;
+mod wav_rf64;
 mod window_health;
 
 use tauri::Manager;

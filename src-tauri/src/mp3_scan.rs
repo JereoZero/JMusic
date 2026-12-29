@@ -177,6 +177,8 @@ struct LameInfo {
 #[derive(Debug, Clone, Copy, Default)]
 struct ContainerTag {
     present: bool,
+    /// Xing/Info 头中的总音频帧数（不含信息帧本身）；缺失时为 None，需要回退整文件扫描。
+    frame_count: Option<u32>,
     lame: Option<LameInfo>,
 }
 
@@ -194,6 +196,7 @@ fn parse_container_tag(frame: &[u8], header: &Mp3FrameHeader) -> ContainerTag {
     if frame.get(32 + MPEG_HEADER_LEN..36 + MPEG_HEADER_LEN) == Some(b"VBRI") {
         return ContainerTag {
             present: true,
+            frame_count: None,
             lame: None,
         };
     }
@@ -208,13 +211,18 @@ fn parse_container_tag(frame: &[u8], header: &Mp3FrameHeader) -> ContainerTag {
     let Some(flags) = read_be_u32(frame, xing_offset + 4) else {
         return ContainerTag {
             present: true,
+            frame_count: None,
             lame: None,
         };
     };
     let mut cursor = xing_offset + 8;
-    if flags & 0x1 != 0 {
+    let frame_count = if flags & 0x1 != 0 {
+        let count = read_be_u32(frame, cursor);
         cursor += 4; // 总帧数
-    }
+        count
+    } else {
+        None
+    };
     if flags & 0x2 != 0 {
         cursor += 4; // 总字节数
     }
@@ -242,6 +250,7 @@ fn parse_container_tag(frame: &[u8], header: &Mp3FrameHeader) -> ContainerTag {
     });
     ContainerTag {
         present: true,
+        frame_count,
         lame,
     }
 }
@@ -387,6 +396,25 @@ pub(crate) fn scan_mp3_path(path: &Path) -> Option<Mp3ScanInfo> {
             let mut frame = vec![0u8; frame_len];
             reader.read_exact(&mut frame).ok()?;
             tag = parse_container_tag(&frame, &header);
+            if let Some(frames) = tag.frame_count.filter(|frames| *frames > 0) {
+                // Xing/Info 的总帧数覆盖整首音频（不含信息帧）：总采样数与延迟/填充都已在
+                // 首帧内，无需顺序读完整个文件；保持与下方逐帧扫描相同的采样口径。
+                let total_samples = u64::from(frames) * header.samples;
+                let (delay, padding) = tag.lame.map_or((0, 0), |lame| (lame.delay, lame.padding));
+                let gapless_samples = if delay > 0 || padding > 0 {
+                    total_samples.saturating_sub(u64::from(delay) + u64::from(padding))
+                } else {
+                    total_samples
+                };
+                return Some(Mp3ScanInfo {
+                    sample_rate,
+                    total_samples,
+                    gapless_samples,
+                    delay,
+                    padding,
+                    has_vbr_header: true,
+                });
+            }
             if !tag.present {
                 total_samples += header.samples;
                 audio_frames += 1;
@@ -470,5 +498,20 @@ mod tests {
 
         let duration = mp3_duration_seconds(&fixture("mp3_gapless_vbr.mp3")).unwrap();
         assert!((duration - 2.0).abs() < 1e-9, "duration={duration}");
+    }
+
+    #[test]
+    fn xing_frame_count_avoids_reading_audio_payload() {
+        // 只保留 ID3 + Xing 信息帧并截掉其余音频帧：只有首帧快速路径能给出完整 78 帧，
+        // 说明带 Xing/Info 总帧数的 MP3 不再顺序读取整首文件。
+        let data = std::fs::read(fixture("mp3_gapless_vbr.mp3")).expect("read MP3 fixture");
+        let prefix = &data[..data.len().min(600)];
+        let mut truncated = tempfile::NamedTempFile::new().expect("temp MP3");
+        std::io::Write::write_all(&mut truncated, prefix).expect("write truncated MP3");
+        let info = scan_mp3_path(truncated.path()).expect("Xing header fast path");
+        assert!(info.has_vbr_header);
+        assert_eq!(info.total_samples, 78 * 1152);
+        assert_eq!(info.gapless_samples, 88_200);
+        assert_eq!((info.delay, info.padding), (1_105, 551));
     }
 }
