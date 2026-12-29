@@ -2,6 +2,17 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_14: VersionEntry[] = [
   {
+    version: 'v1.14.5',
+    date: '2026-12-29',
+    changes: [
+      '新增 Aura (Beta) 纯听歌端预览：只保留 Mini 小窗与全屏歌词，可与标准版、Pro 版同时安装，共用曲库与 JlocalData',
+      '关于与更新：Pro 用户可见名称标记为 (Beta)；检查更新发现新版本后改为复制升级提示词，由 AI 说明产品差异、检查本机版本并确认升级或安装方式',
+      '歌词体验：右键菜单改为紧凑双栏仪表盘，支持 0.5s / 50ms / 1ms 偏移；统一上一曲、下一曲、播放与字号控件的玻璃圆钮手感',
+      'Pro AutoMix 与格式：加入自适应人声衰减、按节拍匹配优先的选曲与分析缓存；补齐高采样率 M4A 与 MP3/AAC 无缝播放',
+      '性能与修复：改进封面预热与滚动加载，修复 Windows 小窗悬停离开后的亚像素跳变；临时停用 Agent 控制与 CLI（源码保留）',
+    ],
+  },
+  {
     version: 'v1.14.4',
     date: '2026-12-29',
     changes: [
@@ -55,6 +66,17 @@ export const VERSION_HISTORY_V1_14: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_14: VersionEntry[] = [
+  {
+    version: 'v1.14.5',
+    date: '2026-12-29',
+    changes: [
+      'New Aura (Beta) listening-only preview: keeps only the Mini player and full-screen lyrics, can be installed alongside Standard and Pro, and shares the library and JlocalData',
+      'About & updates: Pro’s user-facing name is marked (Beta); when an update is found, the app now copies an upgrade prompt so AI can explain product differences, check installed versions, and confirm how to upgrade or install',
+      'Lyrics: the context menu is now a compact two-column dashboard with 0.5s / 50ms / 1ms offsets; unified glass-pill feel for previous/next, play and font-size controls',
+      'Pro AutoMix & formats: adaptive vocal ducking, tempo-first track selection with persistent analysis cache; added high-sample-rate M4A and gapless MP3/AAC playback',
+      'Performance & fixes: improved cover warm-up and scrolling loads, fixed a subpixel jump when leaving Windows Mini hover controls, and temporarily disabled Agent control and CLI (source retained)',
+    ],
+  },
   {
     version: 'v1.14.4',
     date: '2026-12-29',

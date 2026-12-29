@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.4** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.5** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,14 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.14.5 (2026-12-29)
+
+- Aura (Beta): added a listening-only preview that keeps only the Mini player and full-screen lyrics, can be installed alongside Standard and Pro, and shares the library and JlocalData.
+- About & updates: Pro’s user-facing name is marked `(Beta)`; when an update is found, the app now copies an upgrade prompt so AI can explain product differences, check installed versions, and confirm how to upgrade or install.
+- Lyrics: the context menu is now a compact two-column dashboard with 0.5s / 50ms / 1ms offsets; unified glass-pill feel for previous/next, play and font-size controls.
+- Pro AutoMix & formats: adaptive vocal ducking, tempo-first track selection with persistent analysis cache, plus high-sample-rate M4A and gapless MP3/AAC playback.
+- Performance & fixes: improved cover warm-up and scrolling loads, fixed a subpixel jump when leaving Windows Mini hover controls, and temporarily disabled Agent control and CLI (source retained).
 
 ### v1.14.4 (2026-12-29)
 

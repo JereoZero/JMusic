@@ -1,5 +1,40 @@
 # Changelog
 
+## v1.14.5 (2026-12-29)
+
+> 1.14.5 小版本：按用户指令合入 9 号第二轮大检查候选 `accept/9-20261229-bigcheck-2 @ ca57db6`（merge commit `a8e133c`，基线 v1.14.4 `51e2214`），并追加设置更新提示词 `12215df` 与 Pro 用户可见名称标记 `f051402`。候选含 3 号歌词样式 1 控件与 B3 双栏右键菜单、5 号 Aura (Beta) 原型、6 号 AutoMix 自适应人声衰减/制作人模式选曲/分析持久化、7 号高采样率 M4A 与 MP3/AAC gapless、8 号封面预热与滚动回填、9 号 Agent/CLI 临时停用，以及无编号分支 `fix/win-mini-hover-snap @ fc96e33`（已按用户本轮合入指令纳入，提交人编号仍待补确认）。快照后提交（`ae0bf52`、`12b8500`、`ff40bf9`、`bc54207`、`4877d55` 等）未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本完成版本推进与 tag，未构建/安装正式包。
+
+### ✨ Aura (Beta) 与产品标识
+
+- 新增 Aura (Beta) 纯听歌端原型：独立构建档位（feature `aura-beta`、`.env.aura`、`tauri.aura.conf.json`）、独立应用标识 `com.jlocalmusic.aura.beta` 与 Aura 图标；启动即 Mini 小窗，双击封面或展开键进入全屏歌词，退出按钮 / Esc 返回 Mini；主界面不渲染，共用标准版曲库、数据库与 `JlocalData`，可与标准版 / Pro 同时安装。
+- 候选快照中的 Aura 全屏歌词按当时口径固定经典样式 1；5 号后续调整（`bc54207` 改为复用标准版歌词样式）在快照后，留待下一批验收。
+- Pro 用户可见名称标记为 `JlocalMusic Pro (Beta)`（窗口标题、托盘提示、关于页应用名称、更新提示词与文档）；保留应用标识 `com.jlocalmusic.pro`、Windows 安装 `productName` 与 Windows 开机自启注册表值 `JlocalMusic Pro`，避免破坏既有 Pro 安装升级与自启项。
+
+### 🎤 歌词与界面
+
+- 歌词样式 1 播放键与字号控件改为薄玻璃圆钮；上一曲 / 下一曲手势与歌词样式 6 对齐。
+- 歌词右键菜单改为 B3 无卡片双栏紧凑仪表盘，支持 0.5s / 50ms / 1ms 偏移档位；后端歌词偏移改按整数毫秒处理。
+- 修复 Windows Mini 小窗悬停控制键离开后的亚像素跳变。
+
+### 🎧 Pro AutoMix 与格式
+
+- AutoMix 新增 1–4 kHz 人声频段分析，过渡时仅对旧曲按人声能量动态施加 -2 dB ~ -8 dB 衰减，降低人声打架且不整体压低鼓 / 贝斯。
+- 制作人模式随机热播按当前曲 BPM 分档（±2% / ±4% / ±7%）优先选曲，候选池内才按热度加权；分析结果写入 `automix_analysis` 表并校验文件指纹复用。
+- 基础格式新增高采样率 M4A 支持、MP3 真实帧时长与 LAME 编码延迟扣除，以及 MP3/AAC gapless 裁剪。
+
+### ⚡ 性能、更新与工具停用
+
+- 封面预热与滚动窗口回填补齐，扫描 / 刷新后的封面失效与预取逻辑细化，减少滚动缺图与重复加载。
+- 设置 → 关于的检查更新改为：发现新版本只显示版本提示与「复制升级提示词」；提示词交由 AI 识别标准版 / Pro (Beta) / Aura (Beta)、检查本机安装、说明共存规则并在下载前确认一键安装或仅下载；移除下载链接、更新日志与忽略入口。
+- 临时停用 Agent 控制与 CLI / Skill：`jlocal-cli.rs` 移至 `src-tauri/suspended/`，源码保留供后续恢复；`autobins = false` 仅保留 `jlocal` 主程序。
+
+### ✅ 验证与版本
+
+- 9 号候选大检查（Windows 实跑，日志 `E:\AI-dev-app\JLocal\logs\9-bigcheck-20261229-2\`）：标准 / Pro / Aura `check` 均 exit 0（标准 2014 passed / 16 skipped，Pro 2026 passed / 4 skipped，Aura 2014 passed / 16 skipped）；`build` / `build:pro` / Aura vite 构建与三套 Rust `clippy -D warnings`、`cargo test` 全部通过。
+- 0 号本轮复跑（日志 `E:\AI-dev-app\JLocal\logs\v1.14.5-release\`）：`npm run check` exit 0（235 passed / 1 skipped，2021 passed / 16 skipped）；`npm run check:pro` exit 0（236 files，2033 passed / 4 skipped）；`npm run build:pro` exit 0；`npm run typecheck:aura` 与 Aura 定向 7 tests 通过；`cargo fmt -- --check`、`cargo check --features pro-formats --bin jlocal` 通过；`cargo test --features pro-formats --bin jlocal branding` 1 passed。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.5`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+- 未覆盖：本轮未做 Windows 实机 UI / 听感逐项走查、未构建/安装 Windows 或 macOS 正式包；Aura 正式包（含括号 productName 的 NSIS / DMG）与 Mac 端复验留待后续；快照后的 3 / 5 / 6 / 7 号新提交留待下一批。
+
 ## v1.14.4 (2026-12-29)
 
 > 1.14.4 小版本：按用户指令合入 9 号 v1.14.4 候选大检查 `accept/9-20261229-bigcheck @ 1cb9897`（merge commit `3bdf0ef`）。包含 8 组候选：Windows Pro 安装器图标与升级提示（`c7fc085`）、Apple 歌词 6/7 背景叠层与快速切歌排队（`5751877`）、macOS DMG 品牌背景 logo（`3f87df4` + `09e2446`）、macOS 主窗口拖动修复（`81c4e47`）、全曲库/歌手头像封面预热（`c615d3b` / `e7d8ecc` / `152fee5`）、Pro AutoMix 3-1 滤波收敛与 1-1/1-2/1-3 顺序交接（`3f5d772` / `96f752b`）、Pro 扩展格式 MKA 与 AC-3/E-AC-3/DTS/DTS-HD 裸流及 11 项运行时开关（`b59fc1d` / `43b7d68`）、歌词样式 6/7 试验分版与标准版歌词收敛（`c3c6115` / `47e5b86` / `866ea32`）；整合提交 `8aefa83` 修正 rustfmt，`1cb9897` 清理 Pro clippy 告警。按快照规则，快照后新提交（`fc96e33`、`cda992b`、`a26f779`、`53ea0c5`、`6ef1921`、`79e374c` 及 12-27 旧分支）未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
