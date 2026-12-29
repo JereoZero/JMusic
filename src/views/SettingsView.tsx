@@ -68,6 +68,7 @@ export default function SettingsView({
     handleClearPlayHistory,
   } = useSettingsGeneral()
   const primaryColor = PRIMARY_COLOR_CSS_VAR
+  const hasAvailableUpdate = Boolean(generalTabProps.updateInfo?.hasUpdate)
   const [coverCacheStats, setCoverCacheStats] = useState<CoverCacheStats | null>(
     () => getSettingsViewCache().coverCacheStats
   )
@@ -154,6 +155,7 @@ export default function SettingsView({
               active={activeTab === 'general'}
               onClick={() => handleTabChange('general')}
               primaryColor={primaryColor}
+              badge={hasAvailableUpdate}
             >
               通用
             </TabButton>

@@ -26,6 +26,16 @@ vi.mock('sonner', () => ({
 
 import { toast } from 'sonner'
 
+const mockUpdateState = vi.hoisted(() => ({
+  updateInfo: null as {
+    hasUpdate: boolean
+    latestVersion: string
+    currentVersion: string
+    releaseUrl?: string
+    releaseNotes?: string
+  } | null,
+}))
+
 const { mockApi, mockAgentApi } = vi.hoisted(() => ({
   mockAgentApi: {
     getAgentControlStatus: vi.fn().mockResolvedValue({ enabled: true, protocol_version: 1 }),
@@ -118,7 +128,7 @@ vi.mock('../../hooks', async (importOriginal) => {
   return {
     ...actual,
     useUpdateCheck: () => ({
-      updateInfo: null,
+      updateInfo: mockUpdateState.updateInfo,
       isChecking: false,
       error: null,
       checkUpdate: vi.fn(),
@@ -144,6 +154,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
   beforeEach(() => {
     cleanup()
     resetSettingsViewCache()
+    mockUpdateState.updateInfo = null
     mockApi.getPrimaryMusicFolder.mockResolvedValue('/music/main')
     mockApi.getSecondaryFolders.mockResolvedValue([
       { name: 'link-a', target: '/music/extra-a' },
@@ -379,6 +390,26 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(hints).toContain('青绿 · 清爽通透，白字可读')
     expect(hints).toContain('自定义 · 点一下在按钮旁弹出配色盘，颜色随你选')
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
+  })
+
+  it('可推进更新只在设置内「通用」页签显示红点，不在侧栏设置键显示', async () => {
+    mockUpdateState.updateInfo = {
+      hasUpdate: true,
+      latestVersion: '9.9.9',
+      currentVersion: '1.2.1',
+      releaseUrl: 'https://github.com/JereoZero/JMusic/releases',
+      releaseNotes: '',
+    }
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+
+    const generalTab = screen.getByRole('button', { name: '通用' })
+    expect(generalTab.querySelector('[data-update-badge]')).not.toBeNull()
+    expect(
+      screen.getByRole('button', { name: '视听' }).querySelector('[data-update-badge]')
+    ).toBeNull()
+    expect(document.querySelector('[data-update-badge]')?.closest('button')).toBe(generalTab)
+    expect(screen.getByRole('button', { name: '复制该段提示词给AI' })).toBeInTheDocument()
   })
 
   it('原「介绍」内容并入通用页最底部，Pro 显示调试标签；Agent 临时停用且标准版隐藏调试入口', async () => {

@@ -6,9 +6,17 @@ interface TabButtonProps {
   onClick: () => void
   children: React.ReactNode
   primaryColor: string
+  /** 页签内的轻量提示点（如「通用」有可用更新） */
+  badge?: boolean
 }
 
-export function TabButton({ active, onClick, children, primaryColor }: TabButtonProps) {
+export function TabButton({
+  active,
+  onClick,
+  children,
+  primaryColor,
+  badge = false,
+}: TabButtonProps) {
   return (
     <button
       onClick={onClick}
@@ -22,6 +30,13 @@ export function TabButton({ active, onClick, children, primaryColor }: TabButton
       }
     >
       {children}
+      {badge && (
+        <span
+          className="ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-red-500"
+          aria-hidden="true"
+          data-update-badge
+        />
+      )}
     </button>
   )
 }

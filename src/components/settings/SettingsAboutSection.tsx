@@ -83,7 +83,7 @@ export default function SettingsAboutSection({
   const handleCopyUpdatePrompt = async () => {
     const ok = await copyTextToClipboard(UPDATE_PROMPT)
     if (ok) {
-      toast.success('升级提示词已复制，请粘贴给 AI')
+      toast.success('已复制该段提示词，请粘贴给 AI')
     } else {
       toast.error('复制失败')
     }
@@ -153,7 +153,7 @@ export default function SettingsAboutSection({
                   </div>
                   <p className="text-xs leading-relaxed text-zinc-500">
                     {
-                      '复制升级提示词交给 AI：由 AI 说明标准版、Pro 版与 Aura 的差异，检查本机已安装的版本，并确认要升级或新装哪些产品、使用哪种安装方式。三个版本可同时使用，升级不会清空曲库。'
+                      '应用只比较仓库版本号，最新版本不一定已有对应安装包。复制该段提示词给 AI：AI 会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。'
                     }
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
@@ -169,7 +169,7 @@ export default function SettingsAboutSection({
                       }}
                     >
                       <Copy size={16} />
-                      复制升级提示词
+                      复制该段提示词给AI
                     </button>
                     <button
                       type="button"

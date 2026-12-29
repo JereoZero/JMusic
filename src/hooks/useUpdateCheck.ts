@@ -3,8 +3,8 @@ import { useUpdateStore } from '../stores/updateStore'
 /**
  * 检查应用更新（只检测并提示，不自动下载/安装）。
  *
- * 状态保存在全局 `updateStore`：App 启动时自动检查一次、侧栏显示更新红点、
- * 设置页展示新版本并复制升级提示词三者共享同一份结果，不会重复请求 GitHub API。
+ * 状态保存在全局 `updateStore`：用户进入设置页时自动检查一次（静默、不弹 toast），
+ * 设置内「通用」页签的红点与「关于」卡片共享同一份结果，不会重复请求 GitHub API。
  */
 export function useUpdateCheck() {
   const updateInfo = useUpdateStore((s) => s.updateInfo)

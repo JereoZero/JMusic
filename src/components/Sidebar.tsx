@@ -13,7 +13,6 @@ import { memo, useCallback, useMemo } from 'react'
 import type { ViewType } from '../types'
 import { APP_CONFIG, APP_DISPLAY_VERSION } from '../config'
 import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
-import { useUpdateStore } from '../stores/updateStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
 import { useThemedLogoMask } from '../hooks/useThemedLogoMask'
 import { useUiStore } from '../stores/uiStore'
@@ -47,8 +46,6 @@ interface NavItemProps {
   onClick: () => void
   primaryColor: string
   collapsed: boolean
-  /** 右上角红点（如「设置」有可用更新） */
-  badge?: boolean
   onPrefetch?: () => void
   /** 无障碍名称（默认同 label） */
   ariaLabel?: string
@@ -73,7 +70,6 @@ const NavItem = memo(function NavItem({
   onClick,
   primaryColor,
   collapsed,
-  badge = false,
   onPrefetch,
   ariaLabel,
   ariaPressed,
@@ -116,13 +112,6 @@ const NavItem = memo(function NavItem({
         )}
       >
         <Icon size={18} strokeWidth={active ? 2.4 : 2} />
-        {badge && (
-          <span
-            className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-[var(--surface-1)]"
-            aria-hidden="true"
-            data-update-badge
-          />
-        )}
       </span>
       {/* 导航文字固定在图标右侧，不参与收起时的逐帧布局，只由 sidebar.css 控制透明度淡出；
           按钮自身 width 收缩时由 overflow-hidden 平滑裁切 */}
@@ -162,7 +151,6 @@ const Sidebar = memo(function Sidebar({
   onBlankClick,
 }: SidebarProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
-  const hasAvailableUpdate = useUpdateStore((s) => Boolean(s.updateInfo?.hasUpdate))
   const logoFollowTheme = useBackgroundStore((s) => s.logoFollowTheme)
   const glass = useBackgroundStore((s) => s.glass)
   // 白色 J 形遮罩叠在 var(--primary-color) 底色上：底色不再预烘焙成固定图片，
@@ -400,7 +388,6 @@ const Sidebar = memo(function Sidebar({
             onClick={onToggleSettings}
             primaryColor={primaryColor}
             collapsed={collapsed}
-            badge={hasAvailableUpdate}
             tooltipSide="top"
             onPrefetch={onPrefetchView ? () => onPrefetchView('settings') : undefined}
           />

@@ -356,7 +356,7 @@ describe('Sidebar', () => {
     })
   })
   describe('更新提示', () => {
-    it('检测到新版本时在设置按钮显示红点', () => {
+    it('检测到新版本时不在设置按钮显示红点，只在设置内「通用」页签提示', () => {
       useUpdateStore.setState({
         updateInfo: {
           hasUpdate: true,
@@ -370,7 +370,10 @@ describe('Sidebar', () => {
         },
       })
       const { container } = render(<Sidebar {...defaultProps} />)
-      expect(container.querySelector('[data-update-badge]')).toBeInTheDocument()
+      expect(container.querySelector('[data-update-badge]')).toBeNull()
+      expect(
+        screen.getByRole('button', { name: '设置' }).querySelector('[data-update-badge]')
+      ).toBeNull()
       useUpdateStore.setState({ updateInfo: null })
     })
   })

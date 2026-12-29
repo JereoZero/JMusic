@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '../../../test/utils'
+import { fireEvent, render, screen, waitFor, within } from '../../../test/utils'
 import SettingsAboutSection from '../SettingsAboutSection'
 import { UPDATE_PROMPT } from '../../../config/updatePrompt'
 import { APP_DISPLAY_NAME } from '../../../config/edition'
@@ -67,14 +67,17 @@ describe('SettingsAboutSection 更新入口', () => {
     expect(screen.getByText(APP_DISPLAY_NAME)).toBeInTheDocument()
     expect(screen.getByText('发现新版本 v1.15.0')).toBeInTheDocument()
     expect(screen.getByText('(当前 v1.14.4)')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '复制升级提示词' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制该段提示词给AI' })).toBeInTheDocument()
+    const updateCard = within(screen.getByTestId('update-available'))
+    expect(updateCard.getByText(/最新有匹配安装包的版本/)).toBeInTheDocument()
+    expect(updateCard.getByText(/系统与架构/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重新检查' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /前往下载|1.15.0/ })).not.toBeInTheDocument()
     expect(screen.queryByText('前往下载')).not.toBeInTheDocument()
     expect(screen.queryByText('不应展示的更新日志')).not.toBeInTheDocument()
   })
 
-  it('点击复制升级提示词会写入剪贴板并提示成功', async () => {
+  it('点击复制该段提示词给AI会写入剪贴板并提示成功', async () => {
     copyMock.mockResolvedValue(true)
     render(
       <SettingsAboutSection
@@ -82,11 +85,11 @@ describe('SettingsAboutSection 更新入口', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '复制升级提示词' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制该段提示词给AI' }))
 
     await waitFor(() => {
       expect(copyMock).toHaveBeenCalledWith(UPDATE_PROMPT)
-      expect(toastSuccessMock).toHaveBeenCalledWith('升级提示词已复制，请粘贴给 AI')
+      expect(toastSuccessMock).toHaveBeenCalledWith('已复制该段提示词，请粘贴给 AI')
     })
   })
 
@@ -98,7 +101,7 @@ describe('SettingsAboutSection 更新入口', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '复制升级提示词' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制该段提示词给AI' }))
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith('复制失败')
@@ -106,7 +109,7 @@ describe('SettingsAboutSection 更新入口', () => {
     expect(toastSuccessMock).not.toHaveBeenCalled()
   })
 
-  it('没有新版本时不显示复制升级提示词按钮', () => {
+  it('没有新版本时不显示复制该段提示词给AI按钮', () => {
     render(
       <SettingsAboutSection
         {...makeProps({ hasUpdate: false, latestVersion: '1.14.4', currentVersion: '1.14.4' })}
@@ -114,6 +117,6 @@ describe('SettingsAboutSection 更新入口', () => {
     )
 
     expect(screen.getByText('已是最新版本 v1.14.4')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '复制升级提示词' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制该段提示词给AI' })).not.toBeInTheDocument()
   })
 })

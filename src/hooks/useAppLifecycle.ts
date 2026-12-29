@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { listen } from '@tauri-apps/api/event'
 import { usePlayerStore, trackInitialLibraryLoad } from '../stores/playerStore'
@@ -11,13 +11,11 @@ import { applyUiScale } from '../utils/uiScaleBootstrap'
 import { markStartupPhase } from '../utils/startupMetrics'
 import { createErrorHandler } from '../utils/errorHandler'
 import * as api from '../api/modules'
-import { useUpdateCheck } from './index'
 import type { ScanSummary } from '../types/generated/ScanSummary'
 
 /**
  * App 级生命周期副作用：窗口焦点 / 可见性降载标记、初始曲库与播放器初始化、
- * 扫描完成 / 失败监听、封面 store 初始化、更新检查提示、平面主题可用性回落、
- * UI 缩放同步。
+ * 扫描完成 / 失败监听、封面 store 初始化、平面主题可用性回落、UI 缩放同步。
  *
  * 行为与原 App.tsx 保持一致；各 effect 之间无共享状态，仅在挂载 / 卸载时各自注册清理。
  */
@@ -184,22 +182,7 @@ export function useAppLifecycle() {
     initCoverStore()
   }, [])
 
-  // 启动后自动检查新版本（只提示、不自动更新）：缓存 5 分钟内有效，避免频繁请求
-  const { updateInfo, checkUpdate } = useUpdateCheck()
-  const toastedUpdateRef = useRef<string | null>(null)
-  useEffect(() => {
-    void checkUpdate()
-  }, [checkUpdate])
-  useEffect(() => {
-    if (!updateInfo?.hasUpdate) return
-    if (toastedUpdateRef.current === updateInfo.latestVersion) return
-    toastedUpdateRef.current = updateInfo.latestVersion
-    toast(`发现新版本 v${updateInfo.latestVersion}`, {
-      description: '前往「设置 → 关于」复制升级提示词',
-      duration: 8000,
-    })
-  }, [updateInfo])
-
+  // 更新检查不放在启动阶段：只有用户主动进入设置页时才检查，避免打扰和额外联网
   const backgroundMode = useBackgroundStore((s) => s.mode)
   const setBackgroundMode = useBackgroundStore((s) => s.setMode)
   const hiddenFeatures = useBackgroundStore((s) => s.hiddenFeatures)
