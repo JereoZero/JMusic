@@ -27,6 +27,7 @@ use kira::effect::filter::{FilterHandle, FilterMode};
 use kira::sound::streaming::StreamingSoundHandle;
 use kira::sound::PlaybackPosition;
 use kira::{Decibels, Easing, Mix, PlaybackRate, Tween};
+use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex, RwLock, Semaphore};
 use tracing::{info, warn};
@@ -508,6 +509,90 @@ const RATE_RESTORE_MS: u64 = 2400;
 const ANALYSIS_CACHE_CAP: usize = 24;
 /// 同时进行的后台解码分析任务上限，避免用户连续切歌时多个 45s 音频分析争抢 CPU 影响播放。
 const ANALYSIS_MAX_CONCURRENCY: usize = 2;
+/// 整库后台预热进度事件名（Pro 构建；前端据此更新后台预热门控状态）。
+pub const AUTOMIX_PREWARM_PROGRESS_EVENT: &str = "automix_prewarm_progress";
+
+/// 整库后台预热分析任务状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrewarmStatus {
+    Idle,
+    Running,
+    Completed,
+    Cancelled,
+}
+
+/// 整库后台预热分析进度快照；事件与状态查询返回同一结构。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoMixPrewarmProgress {
+    pub status: PrewarmStatus,
+    pub run_id: u64,
+    pub total: usize,
+    /// 已处理数（含跳过缓存、分析成功与失败），等于 analyzed + cached + failed。
+    pub processed: usize,
+    /// 本次任务中新完成并写入索引的曲目数。
+    pub analyzed: usize,
+    /// 已有有效索引、无需重新分析的曲目数。
+    pub cached: usize,
+    /// 解码/分析失败的曲目数。
+    pub failed: usize,
+}
+
+impl AutoMixPrewarmProgress {
+    fn idle() -> Self {
+        Self {
+            status: PrewarmStatus::Idle,
+            run_id: 0,
+            total: 0,
+            processed: 0,
+            analyzed: 0,
+            cached: 0,
+            failed: 0,
+        }
+    }
+
+    fn running(total: usize, run_id: u64) -> Self {
+        Self {
+            status: PrewarmStatus::Running,
+            run_id,
+            total,
+            ..Self::idle()
+        }
+    }
+
+    fn record(&mut self, outcome: PrewarmOutcome) {
+        self.processed += 1;
+        match outcome {
+            PrewarmOutcome::Analyzed => self.analyzed += 1,
+            PrewarmOutcome::Cached => self.cached += 1,
+            PrewarmOutcome::Failed => self.failed += 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum PrewarmOutcome {
+    Analyzed,
+    Cached,
+    Failed,
+}
+
+/// 去空、保序去重，避免前端曲库刷新或重复路径导致同一首被并行预热。
+fn normalize_prewarm_paths(paths: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::with_capacity(paths.len());
+    paths
+        .into_iter()
+        .filter(|path| !path.is_empty() && seen.insert(path.clone()))
+        .collect()
+}
+
+fn emit_prewarm_progress(app_handle: Option<&AppHandle>, progress: &AutoMixPrewarmProgress) {
+    if let Some(app_handle) = app_handle {
+        let _ = app_handle.emit(AUTOMIX_PREWARM_PROGRESS_EVENT, progress);
+    }
+}
+
 /// 滤波冲切：打开状态截止频率与 3-1 扫频终点频率（Hz）。
 pub const FILTER_OPEN_HZ: f64 = 20_000.0;
 /// 3-1 标准滤波截止下限提高到 520Hz，避免扫到过低频段产生电话音/闷堵。
@@ -1106,6 +1191,10 @@ pub struct AutoMixShared {
     head_loudness_cache: CachedAnalysis<LoudnessProfile>,
     tail_loudness_cache: CachedAnalysis<LoudnessProfile>,
     analysis_permits: Semaphore,
+    /// 整库预热任务代数：开始新任务或取消时递增，让旧任务在下一首前自行退出。
+    prewarm_epoch: AtomicU64,
+    /// 整库预热进度快照；状态查询与事件使用同一份数据。
+    prewarm_progress: Mutex<AutoMixPrewarmProgress>,
     /// 预取批次代数：每次准备下一首或切换档位递增，使尚未开始的旧预取任务自动放弃。
     prefetch_epoch: AtomicU64,
     /// Pro 版主轨低通滤波器句柄；正常播放时保持纯干声（Mix::DRY）。
@@ -1159,6 +1248,8 @@ impl AutoMixShared {
             head_loudness_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
             tail_loudness_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
             analysis_permits: Semaphore::new(ANALYSIS_MAX_CONCURRENCY),
+            prewarm_epoch: AtomicU64::new(0),
+            prewarm_progress: Mutex::new(AutoMixPrewarmProgress::idle()),
             prefetch_epoch: AtomicU64::new(0),
             filter: StdMutex::new(None),
             limiter: StdMutex::new(None),
@@ -1485,6 +1576,110 @@ impl AutoMixShared {
             }
             Err(err) => warn!("AutoMix 分析结果序列化失败（{path}）：{err}"),
         }
+    }
+
+    /// 只检查索引命中与文件指纹，不克隆沉重的分析结果，供整库预热跳过已分析曲目。
+    async fn analysis_index_matches(&self, path: &str) -> bool {
+        let Some((file_size, file_mtime)) = analysis_file_fingerprint(path) else {
+            return false;
+        };
+        self.ensure_producer_index_loaded().await;
+        let guard = self.producer_index.lock().await;
+        guard
+            .as_ref()
+            .and_then(|index| index.get(path))
+            .is_some_and(|entry| entry.file_size == file_size && entry.file_mtime == file_mtime)
+    }
+
+    /// 当前整库后台预热进度快照（未开始过时为 idle）。
+    pub async fn prewarm_status(&self) -> AutoMixPrewarmProgress {
+        self.prewarm_progress.lock().await.clone()
+    }
+
+    /// 启动整库后台预热分析：保序去重后逐首补全分析索引，并广播进度事件。
+    /// 新启动会使旧任务在下一首前退出；预热单任务串行执行，始终给点播/过渡分析留出并发额度。
+    pub async fn start_library_prewarm(
+        self: &Arc<Self>,
+        paths: Vec<String>,
+        app_handle: AppHandle,
+    ) -> AutoMixPrewarmProgress {
+        let paths = normalize_prewarm_paths(paths);
+        let run_id = self.prewarm_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        let snapshot = {
+            let mut progress = self.prewarm_progress.lock().await;
+            *progress = AutoMixPrewarmProgress::running(paths.len(), run_id);
+            emit_prewarm_progress(Some(&app_handle), &progress);
+            progress.clone()
+        };
+        let shared = Arc::clone(self);
+        tokio::spawn(async move {
+            shared
+                .run_library_prewarm(paths, run_id, Some(app_handle))
+                .await;
+        });
+        snapshot
+    }
+
+    /// 取消进行中的整库预热任务；幂等，未运行时保持原状态。
+    pub async fn cancel_library_prewarm(&self, app_handle: &AppHandle) -> AutoMixPrewarmProgress {
+        let next_run = self.prewarm_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut progress = self.prewarm_progress.lock().await;
+        if progress.status == PrewarmStatus::Running {
+            progress.status = PrewarmStatus::Cancelled;
+            progress.run_id = next_run;
+            emit_prewarm_progress(Some(app_handle), &progress);
+        }
+        progress.clone()
+    }
+
+    async fn run_library_prewarm(
+        &self,
+        paths: Vec<String>,
+        run_id: u64,
+        app_handle: Option<AppHandle>,
+    ) {
+        info!(
+            "AutoMix prewarm start: run={} total={}",
+            run_id,
+            paths.len()
+        );
+        for path in paths {
+            {
+                let progress = self.prewarm_progress.lock().await;
+                if progress.run_id != run_id || self.prewarm_epoch.load(Ordering::Acquire) != run_id
+                {
+                    return;
+                }
+            }
+            let outcome = if self.analysis_index_matches(&path).await {
+                PrewarmOutcome::Cached
+            } else if self.ensure_analysis(&path, None).await.is_some() {
+                PrewarmOutcome::Analyzed
+            } else {
+                PrewarmOutcome::Failed
+            };
+            {
+                let mut progress = self.prewarm_progress.lock().await;
+                if progress.run_id != run_id || self.prewarm_epoch.load(Ordering::Acquire) != run_id
+                {
+                    return;
+                }
+                progress.record(outcome);
+                emit_prewarm_progress(app_handle.as_ref(), &progress);
+            }
+            // 让出调度权，避免长任务连续占用工作线程。
+            tokio::task::yield_now().await;
+        }
+        let mut progress = self.prewarm_progress.lock().await;
+        if progress.run_id != run_id || self.prewarm_epoch.load(Ordering::Acquire) != run_id {
+            return;
+        }
+        progress.status = PrewarmStatus::Completed;
+        emit_prewarm_progress(app_handle.as_ref(), &progress);
+        info!(
+            "AutoMix prewarm completed: run={} analyzed={} cached={} failed={}",
+            run_id, progress.analyzed, progress.cached, progress.failed
+        );
     }
 
     /// 制作人模式选曲快照：可靠 BPM 表 + 已有分析结果的全部路径（含不可靠结果，避免反复补分析）。
@@ -3611,6 +3806,97 @@ pub async fn note_prepared(automix: &AutoMixShared, source_path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_prewarm_paths_dedupes_and_keeps_order() {
+        let paths = normalize_prewarm_paths(vec![
+            String::new(),
+            "b.mp3".to_string(),
+            "a.mp3".to_string(),
+            "b.mp3".to_string(),
+            "c.mp3".to_string(),
+            "a.mp3".to_string(),
+        ]);
+        assert_eq!(paths, vec!["b.mp3", "a.mp3", "c.mp3"]);
+    }
+
+    #[test]
+    fn prewarm_progress_records_outcomes() {
+        let mut progress = AutoMixPrewarmProgress::running(4, 7);
+        progress.record(PrewarmOutcome::Cached);
+        progress.record(PrewarmOutcome::Analyzed);
+        progress.record(PrewarmOutcome::Failed);
+        progress.record(PrewarmOutcome::Analyzed);
+        assert_eq!(progress.run_id, 7);
+        assert_eq!(progress.status, PrewarmStatus::Running);
+        assert_eq!(progress.total, 4);
+        assert_eq!(progress.processed, 4);
+        assert_eq!(progress.analyzed, 2);
+        assert_eq!(progress.cached, 1);
+        assert_eq!(progress.failed, 1);
+        let json = serde_json::to_value(&progress).expect("serialize prewarm progress");
+        assert_eq!(json["status"], "running");
+        assert_eq!(json["runId"], 7);
+        assert_eq!(json["processed"], 4);
+    }
+
+    #[tokio::test]
+    async fn library_prewarm_reports_missing_files_and_completes() {
+        let shared = AutoMixShared::new();
+        let paths = vec![
+            "automix-prewarm-missing-a.flac".to_string(),
+            "automix-prewarm-missing-b.flac".to_string(),
+        ];
+        let run_id = shared.prewarm_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        *shared.prewarm_progress.lock().await =
+            AutoMixPrewarmProgress::running(paths.len(), run_id);
+        shared.run_library_prewarm(paths, run_id, None).await;
+        let progress = shared.prewarm_status().await;
+        assert_eq!(progress.status, PrewarmStatus::Completed);
+        assert_eq!(progress.run_id, run_id);
+        assert_eq!(progress.total, 2);
+        assert_eq!(progress.processed, 2);
+        assert_eq!(progress.analyzed, 0);
+        assert_eq!(progress.cached, 0);
+        assert_eq!(progress.failed, 2);
+    }
+
+    #[tokio::test]
+    async fn library_prewarm_skips_persisted_index_without_decoding() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let audio_path = tmp.path().join("prewarm-cached.wav");
+        std::fs::write(&audio_path, b"not-real-audio-bytes").expect("write fixture");
+        let path = audio_path.to_string_lossy().to_string();
+        let (db, _db_tmp) = crate::database::test_support::setup_db().await;
+        let shared = AutoMixShared::with_database(db);
+        shared.persist_analysis(&path, &test_analysis(128.0)).await;
+        let run_id = shared.prewarm_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        *shared.prewarm_progress.lock().await = AutoMixPrewarmProgress::running(1, run_id);
+        shared.run_library_prewarm(vec![path], run_id, None).await;
+        let progress = shared.prewarm_status().await;
+        assert_eq!(progress.status, PrewarmStatus::Completed);
+        assert_eq!(progress.total, 1);
+        assert_eq!(progress.processed, 1);
+        assert_eq!(progress.cached, 1);
+        assert_eq!(progress.analyzed, 0);
+        assert_eq!(progress.failed, 0);
+    }
+
+    #[tokio::test]
+    async fn library_prewarm_ignores_superseded_run() {
+        let shared = AutoMixShared::new();
+        shared.prewarm_epoch.store(2, Ordering::Release);
+        *shared.prewarm_progress.lock().await = AutoMixPrewarmProgress::running(5, 2);
+        shared
+            .run_library_prewarm(vec!["stale-missing.flac".to_string()], 1, None)
+            .await;
+        let progress = shared.prewarm_status().await;
+        assert_eq!(progress.status, PrewarmStatus::Running);
+        assert_eq!(progress.run_id, 2);
+        assert_eq!(progress.total, 5);
+        assert_eq!(progress.processed, 0);
+        assert_eq!(progress.failed, 0);
+    }
 
     #[test]
     fn bounded_cache_evicts_least_recently_used() {

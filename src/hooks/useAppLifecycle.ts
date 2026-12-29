@@ -12,6 +12,7 @@ import { markStartupPhase } from '../utils/startupMetrics'
 import { createErrorHandler } from '../utils/errorHandler'
 import * as api from '../api/modules'
 import { useUpdateCheck } from './index'
+import { useAutoMixPrewarmBridge } from './useAutoMixPrewarm'
 import type { ScanSummary } from '../types/generated/ScanSummary'
 
 /**
@@ -219,4 +220,7 @@ export function useAppLifecycle() {
   useEffect(() => {
     void applyUiScale(uiScale)
   }, [uiScale])
+
+  // Pro 构建：AutoMix 启用（非 Off 或制作人模式）时后台补齐整库分析索引。
+  useAutoMixPrewarmBridge()
 }

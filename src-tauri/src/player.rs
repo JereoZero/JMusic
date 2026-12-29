@@ -57,9 +57,9 @@ use settlement::PlaySettlement;
 use state::{effective_decibels, file_name_for_log};
 
 #[cfg(feature = "pro-formats")]
-pub use automix::AutoMixMode;
-#[cfg(feature = "pro-formats")]
 use automix::{AutoMixControllerContext, AutoMixShared};
+#[cfg(feature = "pro-formats")]
+pub use automix::{AutoMixMode, AutoMixPrewarmProgress};
 #[cfg(feature = "pro-formats")]
 pub use automix_producer::{ProducerCandidate, ProducerPick};
 pub use output::{list_output_devices, OutputDeviceInfo};
@@ -1300,6 +1300,26 @@ impl AudioPlayer {
         self.automix
             .pick_producer_next(current_path, candidates)
             .await
+    }
+
+    /// 启动整库后台预热分析（仅 Pro 构建）；替换旧任务并立即返回初始进度。
+    #[cfg(feature = "pro-formats")]
+    pub async fn start_automix_prewarm(&self, paths: Vec<String>) -> AutoMixPrewarmProgress {
+        self.automix
+            .start_library_prewarm(paths, self.app_handle.clone())
+            .await
+    }
+
+    /// 取消进行中的整库后台预热分析（仅 Pro 构建）。
+    #[cfg(feature = "pro-formats")]
+    pub async fn cancel_automix_prewarm(&self) -> AutoMixPrewarmProgress {
+        self.automix.cancel_library_prewarm(&self.app_handle).await
+    }
+
+    /// 读取当前整库后台预热进度快照（仅 Pro 构建）。
+    #[cfg(feature = "pro-formats")]
+    pub async fn automix_prewarm_status(&self) -> AutoMixPrewarmProgress {
+        self.automix.prewarm_status().await
     }
 
     /// 设置 AutoMix 档位（仅 Pro 构建）：取消进行中的过渡并把当前句柄恢复到正常播放状态。
