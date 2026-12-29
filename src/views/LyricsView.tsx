@@ -645,7 +645,7 @@ export default function LyricsView({
   // 的定位基准变成 main 区域，无法盖住左侧栏。
   if (isImmersive || auraMode) {
     // 样式 6–10（Apple 原生歌词）走 Pro-only 的 @lyrics-apple 入口；标准构建解析为返回 null 的占位
-if (!auraMode && immersiveStyle.startsWith('apple-')) {
+    if (!auraMode && immersiveStyle.startsWith('apple-')) {
       const appleCssVariant: AppleCssVariant =
         immersiveStyle === 'apple-css-2'
           ? IS_PRO_EDITION
