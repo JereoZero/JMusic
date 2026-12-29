@@ -2,6 +2,14 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_14: VersionEntry[] = [
   {
+    version: 'v1.14.8',
+    date: '2026-12-29',
+    changes: [
+      'Mac 原生小窗：悬停与歌词暗幕同步为贴边渐变稳边方案，中段不再铺遮罩，歌词底部渐变与文字阴影更轻',
+      'Aura (Beta)：Mini 右键菜单改为两级结构，可直接切换歌单（我喜欢 / 本地音乐 / 自建歌单），或在「设置 ▸ 选择文件夹」中选择主音乐文件夹并静默扫描刷新曲库',
+    ],
+  },
+  {
     version: 'v1.14.7',
     date: '2026-12-29',
     changes: [
@@ -85,6 +93,14 @@ export const VERSION_HISTORY_V1_14: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_14: VersionEntry[] = [
+  {
+    version: 'v1.14.8',
+    date: '2026-12-29',
+    changes: [
+      'macOS native Mini: hover and lyrics scrims now use the edge-only gradient treatment, with no mid-section mask and a lighter lyrics bottom gradient and text shadow',
+      'Aura (Beta): the Mini context menu is now two-level, letting you switch playlists (Liked / Local / custom playlists) or choose the primary music folder under Settings → Choose folder and quietly rescan the library',
+    ],
+  },
   {
     version: 'v1.14.7',
     date: '2026-12-29',

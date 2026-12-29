@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.14.8 (2026-12-29)
+
+> 1.14.8 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261229-bigcheck-6 @ 3715615`（merge commit `bcc01fd`，基线 v1.14.7 `e25c50a`）。候选包含 4 号 Mac 原生 Mini 悬停与歌词阴影 B 稳边同步、5 号 Aura Mini 两级右键菜单与歌单/设置动作，以及 Pro 构建跳过仅标准/Aura 适用的 6-1 歌词样式用例的测试口径修正。快照后提交（3 号 `fa74085`、5 号 `d2aab17`、6 号 `9cf2ee2`、7 号 `c57445e`、8 号 `06d1f27` 等）未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### 🪟 Mac 原生 Mini 与 Aura (Beta)
+
+- macOS 原生 SwiftUI Mini 同步 Windows B 稳边方案：悬停时仅顶部与底部贴边渐变，中段不铺遮罩；歌词模式隐藏底部悬停带，歌词底部渐变峰值降至 0.44、文字阴影降为 0.72/0.44、非当前行 0.42。
+- Aura (Beta) Mini 右键菜单改为两级结构：二级子菜单补齐「切换歌单」（我喜欢、本地音乐、自建歌单，按当前播放模式选择起点并开始播放）与「设置 ▸ 选择文件夹」（系统目录选择器选主音乐文件夹，确认后静默更新设置、扫描并刷新曲库，不展示扫描进度界面）。
+- 同步菜单在窗口边缘与视口的定位/高度适配、操作反馈与中英文文案。
+
+### ✅ 验证与版本
+
+- 9号大检查（候选树 `3715615`）：前端标准版 2121 passed / 17 skipped，Pro 2132 passed / 6 skipped，Aura 2122 passed / 16 skipped；三套 build 均通过；Rust fmt、三套严格 clippy（标准/Pro/Aura）与三套 Rust 全量测试（标准 510 / Pro 655 / Aura 510 passed，0 failed）通过。
+- 本地复验（版本与文档同步后）：`npm run check` 通过（249 通过 / 1 跳过文件，2121 passed / 17 skipped）；`npm run check:pro` 通过（250 文件，2132 passed / 6 skipped）；`npm run check:aura` 通过（249 通过 / 1 跳过文件，2122 passed / 16 skipped）。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.8`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.14.7 (2026-12-29)
 
 > 1.14.7 小版本：按用户指令合入 9 号第五轮大检查候选 `accept/9-20261229-bigcheck-5 @ 5f1e1ff`（merge commit `df382a3`，基线 v1.14.6 `9ac5373`）。候选包含 2 号主视图方向性入场、macOS Mini 与主窗弹性过渡、列表↔详情共享封面过渡；3 号歌词右键菜单/字号按钮与菜单视口适配；4 号 Windows Mini 悬停/歌词暗幕 B 稳边；5 号 Aura (Beta) 独立入口、全屏歌词复用、右键/黑闪/圆角/窗口三键修复；6 号 AutoMix 双 Deck 低通短重叠、拍号/乐句、K 加权响度、后台预热与离线评测；7 号基础格式 P1（有损 seek 预卷、内容探测、Vorbis/AIFF/ADTS 收尾、RF64/BW64 + id3、Xing MP3 快速扫描）；8 号封面请求分槽与失效预热恢复。快照后提交（4 号 Mac 原生 Mini 同步 `ba2197e`、6 号后续模块拆分、7 号 rebase 重写哈希同内容 `ea8a3cf`、8 号 `6471090` 与 3 号未提交 WIP）未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

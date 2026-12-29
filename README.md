@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.7** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.8** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,11 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.14.8 (2026-12-29)
+
+- macOS native Mini: hover and lyrics scrims now use the B edge-only treatment, with no mid-section mask and a lighter bottom gradient and text shadow in lyrics mode.
+- Aura (Beta): the Mini context menu is now two-level, letting you switch playlists (Liked / Local / custom playlists) or pick the primary music folder under Settings → Choose folder and quietly rescan the library.
 
 ### v1.14.7 (2026-12-29)
 
