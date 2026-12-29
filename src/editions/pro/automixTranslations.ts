@@ -44,9 +44,11 @@ export const AUTOMIX_EN_TEXT: Record<string, string> = {
   '更适合：古典、钢琴/吉他、现场、慢歌': 'Best for: classical, piano/guitar, live tracks, ballads',
   '约 0.7 秒收束': '~0.7s wind-down',
   保留尾音: 'Tail preserved',
-  '约 12 秒等功率长交叉：更早开始淡出当前歌曲，让两首歌在更长的区间内平缓叠合，不改变速度与音高。':
-    'A 12-second equal-power long blend: the outgoing track starts fading earlier and both songs overlap gently across a longer span, without changing tempo or pitch.',
-  '更适合：抒情慢歌、氛围、古典、长时间混音': 'Best for: ballads, ambient, classical, long mixes',
+  '拍点/乐句对齐的约 12 秒等功率长融：当前曲在曲尾目标点附近的小节/拍点开始淡出，下一首从乐句/拍点进入，不改变速度与音高；曲速差导致拍点相位漂移超限时按安全窗口收紧，仍不足则降级强拍快接，保持连续不静默。':
+    'A beat/phrase-aligned 12-second equal-power long blend: the outgoing track starts fading on a bar/beat near its target tail point and the next enters on its phrase/beat, without changing tempo or pitch. If tempo mismatch exceeds the safe beat-phase window, the overlap tightens or falls back to a quick beat blend while staying continuous.',
+  '更适合：节奏接近的流行、电子、氛围、长时间混音':
+    'Best for: similarly paced pop, electronic, ambient, long mixes',
+  '拍点/乐句对齐': 'Beat/phrase aligned',
   '约 12 秒重叠': '~12s overlap',
   '分析两首歌的拍点，在当前歌曲拍点把下一首对齐切入并约 8 秒重叠，不改变速度与音高；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲拍点不可靠时回退标准柔滑。':
     'Analyzes the beats of both songs, enters the next track on a beat of the current song for an 8-second overlap without changing tempo or pitch; aligns to the next track’s beat when reliable, otherwise starts from its first audible point; falls back to standard smooth when the current beat is unreliable.',

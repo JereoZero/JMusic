@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { usePlayerStore, trackInitialLibraryLoad } from '../playerStore'
+import { usePlayerStore, trackInitialLibraryLoad, prepareGaplessNext } from '../playerStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../playQueueStore'
 import { useLibraryStore } from '../libraryStore'
 import {
@@ -41,6 +41,7 @@ const { mockApi } = vi.hoisted(() => ({
     updateMediaControls: vi.fn().mockResolvedValue(undefined),
     clearMediaControls: vi.fn().mockResolvedValue(undefined),
     prepareNextSong: vi.fn().mockResolvedValue(undefined),
+    pickProducerNextTrack: vi.fn(),
     getPlaybackSettings: vi.fn().mockResolvedValue({
       gapless: true,
       replay_gain_mode: 'off',
@@ -1621,5 +1622,80 @@ describe('playerStore - 删除当前曲 stop/backendLoaded 竞态（#206）', ()
     const st = usePlayerStore.getState()
     expect(st.currentSong?.path).toBe('/a.mp3')
     expect(st.isPlaying).toBe(true)
+  })
+})
+
+describe('playerStore - 制作人模式随机热播选曲', () => {
+  const song = (id: string, path: string): Song => createMockSong({ id, title: `Song ${id}`, path })
+  const pick = (path: string | null) => ({
+    path,
+    reason: path ? 'tempo_match' : 'no_candidates',
+    tier: path ? 'tight' : 'none',
+    bpmA: 128,
+    bpmB: 128,
+    mismatch: 0,
+    candidateCount: 2,
+    analyzedCount: 2,
+  })
+
+  beforeEach(() => {
+    usePlayerStore.setState({
+      currentSong: null,
+      isPlaying: false,
+      currentTime: 0,
+      duration: 0,
+      gaplessEnabled: true,
+      automixMode: 'off',
+      producerMode: false,
+    })
+    usePlayQueueStore.setState({
+      queue: [],
+      originalQueue: [],
+      currentIndex: -1,
+      queueSource: 'local',
+      queueSourceKey: null,
+      lastSongPath: null,
+    })
+    usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'hot' } })
+    usePlayerStore.setState({ producerMode: true })
+    mockApi.prepareNextSong.mockClear()
+    mockApi.pickProducerNextTrack.mockReset()
+  })
+
+  it('随机热播 + 制作人模式：按后端选曲预解码，同一当前曲不重复选曲', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3'), song('3', '/c.mp3')]
+    mockApi.pickProducerNextTrack.mockResolvedValue(pick('/c.mp3'))
+
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong).toHaveBeenCalledWith('/c.mp3', expect.any(Number))
+    })
+    const pickCalls = mockApi.pickProducerNextTrack.mock.calls
+    const call = pickCalls[pickCalls.length - 1]
+    expect(call?.[0]).toBe('/a.mp3')
+    expect(call?.[1]).toHaveLength(2)
+    expect((call?.[1] as { path: string }[]).map((c) => c.path).sort()).toEqual([
+      '/b.mp3',
+      '/c.mp3',
+    ])
+    expect((call?.[1] as { playCount: number }[]).every((c) => c.playCount === 0)).toBe(true)
+
+    const selectCalls = pickCalls.length
+    await prepareGaplessNext()
+    expect(mockApi.pickProducerNextTrack.mock.calls.length).toBe(selectCalls)
+  })
+
+  it('选曲回退（path=null）时按队列下一首预解码，不中断 Gapless', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3'), song('3', '/c.mp3')]
+    mockApi.pickProducerNextTrack.mockResolvedValue(pick(null))
+
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+
+    const q = usePlayQueueStore.getState()
+    const expectedNext = q.queue[(q.currentIndex + 1) % q.queue.length].path
+    await vi.waitFor(() => {
+      expect(mockApi.prepareNextSong).toHaveBeenCalledWith(expectedNext, expect.any(Number))
+    })
   })
 })

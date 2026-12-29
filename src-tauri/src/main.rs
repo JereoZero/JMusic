@@ -579,6 +579,10 @@ fn main() {
             commands::set_playback_options,
             #[cfg(feature = "pro-formats")]
             commands::set_automix_mode,
+            #[cfg(feature = "pro-formats")]
+            commands::set_producer_mode,
+            #[cfg(feature = "pro-formats")]
+            commands::pick_producer_next_track,
             commands::list_output_devices,
             commands::set_output_device,
             commands::prepare_next_song,

@@ -14,8 +14,15 @@ use crate::replay_gain::{self, ReplayGainMode};
 use kira::{
     sound::streaming::{StreamingSoundData, StreamingSoundHandle},
     sound::PlaybackState as KiraPlaybackState,
-    AudioManager, DefaultBackend, StartTime, Tween,
+    StartTime, Tween,
 };
+#[cfg(not(feature = "pro-formats"))]
+use kira::{AudioManager, DefaultBackend};
+
+#[cfg(feature = "pro-formats")]
+type PlaybackManager = output::AudioEngine;
+#[cfg(not(feature = "pro-formats"))]
+type PlaybackManager = AudioManager<DefaultBackend>;
 
 #[cfg(feature = "pro-formats")]
 mod automix;
@@ -25,6 +32,8 @@ mod automix_analysis;
 mod automix_eval_tests;
 #[cfg(feature = "pro-formats")]
 mod automix_limiter;
+#[cfg(feature = "pro-formats")]
+mod automix_producer;
 mod coordination;
 mod gapless;
 mod intent;
@@ -51,6 +60,8 @@ use state::{effective_decibels, file_name_for_log};
 pub use automix::AutoMixMode;
 #[cfg(feature = "pro-formats")]
 use automix::{AutoMixControllerContext, AutoMixShared};
+#[cfg(feature = "pro-formats")]
+pub use automix_producer::{ProducerCandidate, ProducerPick};
 pub use output::{list_output_devices, OutputDeviceInfo};
 pub use state::{PlaybackState, PlayerState};
 
@@ -204,7 +215,7 @@ fn emit_playback_error(app_handle: &AppHandle, message: &str, operation_id: Opti
 pub struct AudioPlayer {
     /// 音频后端管理器；启动时没有可用音频设备时为 None（应用仍可正常打开，
     /// 首次播放或切换设备时再尝试初始化默认输出，避免无声卡 / 蓝牙未连接时启动崩溃）。
-    manager: Arc<Mutex<Option<AudioManager<DefaultBackend>>>>,
+    manager: Arc<Mutex<Option<PlaybackManager>>>,
     handle: Arc<Mutex<Option<StreamingSoundHandle<AudioDecoderError>>>>,
     state: Arc<RwLock<PlayerState>>,
     app_handle: AppHandle,
@@ -255,8 +266,9 @@ impl AudioPlayer {
             #[cfg(feature = "pro-formats")]
             {
                 let (manager, filter, limiter) = built.into_parts();
+                let decks = manager.deck_vocal_handles();
                 initial_manager = Some(manager);
-                initial_handles = Some((filter, limiter));
+                initial_handles = Some((filter, limiter, decks));
             }
             #[cfg(not(feature = "pro-formats"))]
             {
@@ -280,12 +292,12 @@ impl AudioPlayer {
         let play_intent = Arc::new(PlayIntent::default());
         let play_lock = Arc::new(Mutex::new(()));
         let progress_wake = Arc::new(Notify::new());
+        #[cfg(feature = "pro-formats")]
+        let automix = AutoMixShared::with_database(db.clone());
         let settlement = PlaySettlement::new(db, app_handle.clone());
         #[cfg(feature = "pro-formats")]
-        let automix = AutoMixShared::new();
-        #[cfg(feature = "pro-formats")]
-        if let Some((filter, limiter)) = initial_handles {
-            automix.replace_output_handles(filter, limiter);
+        if let Some((filter, limiter, decks)) = initial_handles {
+            automix.replace_output_handles(filter, limiter, decks);
         }
 
         // 启动进度循环 task：事件驱动唤醒 + 检测播放完成 + 仅 Playing 定期 emit + gapless 调度/衔接
@@ -338,7 +350,7 @@ impl AudioPlayer {
         state: Arc<RwLock<PlayerState>>,
         app_handle: AppHandle,
         gapless: Arc<Mutex<GaplessState>>,
-        manager: Arc<Mutex<Option<AudioManager<DefaultBackend>>>>,
+        manager: Arc<Mutex<Option<PlaybackManager>>>,
         gapless_enabled: Arc<AtomicBool>,
         gapless_epoch: Arc<AtomicU64>,
         wake: Arc<Notify>,
@@ -836,8 +848,9 @@ impl AudioPlayer {
                     #[cfg(feature = "pro-formats")]
                     {
                         let (manager, filter, limiter) = built.into_parts();
+                        let decks = manager.deck_vocal_handles();
                         *manager_guard = Some(manager);
-                        self.automix.replace_output_handles(filter, limiter);
+                        self.automix.replace_output_handles(filter, limiter, decks);
                     }
                     #[cfg(not(feature = "pro-formats"))]
                     {
@@ -1277,6 +1290,18 @@ impl AudioPlayer {
         Ok(())
     }
 
+    /// 制作人模式（随机热播）下一首选择：按当前曲 BPM 锚点筛选候选并热度加权随机。
+    #[cfg(feature = "pro-formats")]
+    pub async fn pick_producer_next(
+        &self,
+        current_path: &str,
+        candidates: Vec<ProducerCandidate>,
+    ) -> ProducerPick {
+        self.automix
+            .pick_producer_next(current_path, candidates)
+            .await
+    }
+
     /// 设置 AutoMix 档位（仅 Pro 构建）：取消进行中的过渡并把当前句柄恢复到正常播放状态。
     #[cfg(feature = "pro-formats")]
     pub async fn set_automix_mode(&self, mode: AutoMixMode) -> Result<(), String> {
@@ -1579,14 +1604,14 @@ impl AudioPlayer {
                 old_handle.stop(Tween::default());
             }
             #[cfg(feature = "pro-formats")]
-            if let Some((manager, filter, limiter)) =
-                new_manager.take().map(BuiltAudioManager::into_parts)
-            {
+            if let Some(built) = new_manager.take() {
+                let (manager, filter, limiter) = built.into_parts();
+                let decks = manager.deck_vocal_handles();
                 {
                     let mut manager_guard = self.manager.lock().await;
                     *manager_guard = Some(manager);
                 }
-                self.automix.replace_output_handles(filter, limiter);
+                self.automix.replace_output_handles(filter, limiter, decks);
             }
             #[cfg(not(feature = "pro-formats"))]
             {

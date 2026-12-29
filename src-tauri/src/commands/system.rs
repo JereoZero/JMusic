@@ -18,6 +18,8 @@ const SETTING_REPLAY_GAIN_MODE: &str = "replay_gain_mode";
 const SETTING_OUTPUT_DEVICE: &str = "output_device";
 #[cfg(feature = "pro-formats")]
 const SETTING_AUTOMIX_MODE: &str = "automix_mode";
+#[cfg(feature = "pro-formats")]
+const SETTING_PRODUCER_MODE: &str = "producer_mode";
 const SETTING_CLOSE_TO_TRAY: &str = "close_to_tray";
 
 #[derive(Debug, Clone, Serialize)]
@@ -27,6 +29,9 @@ pub struct PlaybackSettings {
     pub output_device: Option<String>,
     #[cfg(feature = "pro-formats")]
     pub automix_mode: String,
+    /// 制作人模式开关（仅 Pro 构建返回；开启后随机热播按当前曲 BPM 锚点选曲）。
+    #[cfg(feature = "pro-formats")]
+    pub producer_mode: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -204,12 +209,22 @@ pub async fn get_playback_settings(
                 .to_string()
         })
         .unwrap_or_else(|| "off".to_string());
+    #[cfg(feature = "pro-formats")]
+    let producer_mode = db
+        .get_setting(SETTING_PRODUCER_MODE)
+        .await
+        .ok()
+        .flatten()
+        .map(|value| value == "true" || value == "1")
+        .unwrap_or(false);
     Ok(ApiResponse::ok(PlaybackSettings {
         gapless,
         replay_gain_mode,
         output_device,
         #[cfg(feature = "pro-formats")]
         automix_mode,
+        #[cfg(feature = "pro-formats")]
+        producer_mode,
     }))
 }
 
@@ -250,6 +265,34 @@ pub async fn set_automix_mode(
         .map_err(|e| e.to_string())?;
     player.set_automix_mode(parsed).await?;
     Ok(ApiResponse::ok(()))
+}
+
+/// 设置制作人模式开关（仅 Pro 构建；入口/图标/界面后续接入，这里只提供核心状态）。
+#[cfg(feature = "pro-formats")]
+#[tauri::command]
+pub async fn set_producer_mode(
+    db: State<'_, Database>,
+    enabled: bool,
+) -> Result<ApiResponse<()>, String> {
+    db.set_setting(
+        SETTING_PRODUCER_MODE,
+        if enabled { "true" } else { "false" },
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(ApiResponse::ok(()))
+}
+
+/// 制作人模式随机热播选曲：按当前曲 BPM 锚点从候选中选下一首（仅 Pro 构建）。
+#[cfg(feature = "pro-formats")]
+#[tauri::command]
+pub async fn pick_producer_next_track(
+    player: State<'_, AudioPlayer>,
+    current_path: String,
+    candidates: Vec<crate::player::ProducerCandidate>,
+) -> Result<ApiResponse<crate::player::ProducerPick>, String> {
+    let pick = player.pick_producer_next(&current_path, candidates).await;
+    Ok(ApiResponse::ok(pick))
 }
 
 #[tauri::command]

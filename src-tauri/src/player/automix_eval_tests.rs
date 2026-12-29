@@ -339,7 +339,10 @@ fn eval_automix_transition_simulation() {
                     };
                 };
                 let match_db = loudness_match_db(tail, head, 0.0, 0.0);
-                let mix = Some(TransitionMix { match_db });
+                let mix = Some(TransitionMix {
+                    match_db,
+                    vocal_duck_db: super::automix::VOCAL_DUCK_MAX_DB,
+                });
                 let sample_at = |frames: &[(f32, f32)], sr: u32, secs: f64, ch: usize| -> f64 {
                     let pos = secs * sr as f64;
                     let idx = (pos.floor() as usize).min(frames.len().saturating_sub(1));
@@ -539,7 +542,7 @@ fn eval_automix_transition_simulation() {
 fn eval_automix_variant_plans() {
     use super::automix::{cut_beat_target, plan_beat_aligned_entry, select_wait_grid};
     use super::automix_analysis::{
-        analyze_file, analyze_tail_beat, analyze_tail_loudness, match_tempo_rate,
+        analyze_file, analyze_tail_beat, analyze_tail_loudness, tempo_compatible_overlap_secs,
     };
     use std::collections::BTreeMap;
 
@@ -629,9 +632,15 @@ fn eval_automix_variant_plans() {
         } else {
             None
         };
+        // 不变速前提下，按 8s 目标 / 4s 下限检查两首曲目的拍点相位漂移是否可接受。
         let rate = wait
-            .and_then(|(grid, _)| match_tempo_rate(grid.bpm, b.bpm))
-            .map(|r| format!("{r:.3}"))
+            .map(
+                |(grid, _)| match tempo_compatible_overlap_secs(grid.bpm, b.bpm, 8.0, 4.0) {
+                    Some(overlap) if overlap >= 7.99 => "matched".to_string(),
+                    Some(overlap) => format!("capped={overlap:.2}s"),
+                    None => "incompatible".to_string(),
+                },
+            )
             .unwrap_or_else(|| "none".into());
         let aligned_plan =
             plan_beat_aligned_entry(Some(a), prev.tail, row.head.as_ref(), b.first_audible);
