@@ -669,6 +669,48 @@ html.low-performance .song-selection-toolbar-inner {
   transition: none;
 }
 
+/* 播放队列：筛选结果切换淡入上移；删除行用轻量浮层退场，剩余行位移由 JS WAAPI 补间 */
+@keyframes queue-list-swap-in {
+  from {
+    opacity: 0.55;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.queue-list-swap {
+  animation: queue-list-swap-in 180ms var(--md-ease-gravity) backwards;
+}
+
+@keyframes queue-row-remove-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+.queue-row-ghost {
+  position: fixed;
+  z-index: 70;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 16px;
+  animation: queue-row-remove-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+}
+
+html.low-performance .queue-list-swap,
+html.low-performance .queue-row-ghost {
+  animation: none;
+}
+
 /* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
    避免在两个独立窗口之间出现“主窗瞬间消失 + 小窗单独淡入”的断层。
    主窗 160ms easeOut 快速淡出让位（与 Rust MAIN_FADEOUT_SECS 一致），小窗延迟 40ms 再淡入，
@@ -714,6 +756,8 @@ html.low-performance .song-selection-toolbar-inner {
   .pb-track-info-swap,
   .pb-lyric-line-swap,
   .song-select-check,
+  .queue-list-swap,
+  .queue-row-ghost,
   .overlay-dialog-scrim-in,
   .overlay-dialog-in {
     animation: none !important;

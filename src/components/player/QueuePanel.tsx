@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { createPortal } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -13,6 +13,7 @@ import { useSongMenuStore } from '../../stores/songMenuStore'
 import { anchorFromElement } from '../../utils/anchor'
 import { confirmDialog } from '../../stores/dialogStore'
 import { useEscapeLayer } from '../../hooks/useEscapeLayer'
+import { prefersReducedMotionNow } from '../../utils/accessibilityPreferences'
 import Tooltip from '../Tooltip'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
 import { toast } from 'sonner'
@@ -26,6 +27,57 @@ import QueueClearButton from './QueueClearButton'
 interface QueuePanelProps {
   open: boolean
   onClose: () => void
+}
+
+function shouldReduceQueueMotion(): boolean {
+  if (
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('low-performance')
+  ) {
+    return true
+  }
+  return prefersReducedMotionNow()
+}
+
+/** 队列行稳定 key：同一首歌按出现顺序追加 #n，删掉其他行时其余行的 key 不变，便于 FLIP 补间 */
+function buildQueueRowKeys(entries: { song: Song; index: number }[]): string[] {
+  const occurrences = new Map<string, number>()
+  return entries.map(({ song }) => {
+    const occurrence = occurrences.get(song.path) ?? 0
+    occurrences.set(song.path, occurrence + 1)
+    return occurrence === 0 ? song.path : `${song.path}#${occurrence}`
+  })
+}
+
+/** 删除行在重新排布前克隆一层轻量浮层退场，不阻塞队列 store 更新与虚拟列表重算 */
+function spawnQueueRowGhost(row: HTMLElement): void {
+  if (shouldReduceQueueMotion()) return
+  const rect = row.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+
+  const ghost = document.createElement('div')
+  ghost.className = 'queue-row-ghost'
+  ghost.setAttribute('aria-hidden', 'true')
+  ghost.style.left = `${rect.left}px`
+  ghost.style.top = `${rect.top}px`
+  ghost.style.width = `${rect.width}px`
+  ghost.style.height = `${rect.height}px`
+
+  const clone = row.cloneNode(true) as HTMLElement
+  clone.removeAttribute('data-queue-row-index')
+  clone.removeAttribute('data-queue-row-key')
+  clone.style.position = 'relative'
+  clone.style.top = '0'
+  clone.style.left = '0'
+  clone.style.width = '100%'
+  clone.style.height = '100%'
+  clone.style.transform = 'none'
+  ghost.appendChild(clone)
+  document.body.appendChild(ghost)
+
+  const cleanup = () => ghost.remove()
+  ghost.addEventListener('animationend', cleanup, { once: true })
+  window.setTimeout(cleanup, 240)
 }
 
 function QueuePanel({ open, onClose }: QueuePanelProps) {
@@ -79,6 +131,52 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
     estimateSize: () => QUEUE_ROW_HEIGHT,
     overscan: 8,
   })
+
+  // 队列增删 / 顺序变化时的轻量位移：只对可见行做一次 WAAPI transform 补间，不常驻 transform transition，
+  // 避免虚拟滚动时行位移被拖慢；筛选切换由列表容器淡入负责，不叠加逐行 FLIP。
+  const rowKeys = useMemo(() => buildQueueRowKeys(filteredEntries), [filteredEntries])
+  const previousRowLayoutRef = useRef<Map<string, number> | null>(null)
+  const previousFilterRef = useRef(normalizedFilter)
+  useLayoutEffect(() => {
+    if (!open) {
+      previousRowLayoutRef.current = null
+      previousFilterRef.current = normalizedFilter
+      return
+    }
+    const nextLayout = new Map<string, number>()
+    filteredEntries.forEach((_entry, displayIndex) => {
+      const key = rowKeys[displayIndex]
+      if (key) nextLayout.set(key, displayIndex * QUEUE_ROW_HEIGHT)
+    })
+    const previousLayout = previousRowLayoutRef.current
+    const filterChanged = previousFilterRef.current !== normalizedFilter
+    previousRowLayoutRef.current = nextLayout
+    previousFilterRef.current = normalizedFilter
+    if (!previousLayout || filterChanged || shouldReduceQueueMotion()) return
+
+    const scroller = scrollRef.current
+    if (!scroller) return
+    scroller.querySelectorAll<HTMLElement>('[data-queue-row-index]').forEach((row) => {
+      const key = row.dataset.queueRowKey
+      if (!key) return
+      const newTop = nextLayout.get(key)
+      if (newTop === undefined) return
+      const oldTop = previousLayout.get(key)
+      if (oldTop === newTop) return
+      if (typeof row.animate !== 'function') return
+
+      const isNewRow = oldTop === undefined
+      const from = isNewRow
+        ? { opacity: 0, transform: `translateY(${newTop + 6}px)` }
+        : { opacity: 1, transform: `translateY(${oldTop}px)` }
+      const to = { opacity: 1, transform: `translateY(${newTop}px)` }
+      const animation = row.animate([from, to], {
+        duration: isNewRow ? 220 : 180,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      })
+      animation.addEventListener('finish', () => animation.cancel(), { once: true })
+    })
+  }, [filteredEntries, normalizedFilter, open, rowKeys])
 
   // 打开面板、切歌或筛选时滚动到当前播放项，长队列不再需要手动找
   useEffect(() => {
@@ -202,6 +300,14 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
       openSongMenu({ songs: [song], x: e.clientX, y: e.clientY }),
     [openSongMenu]
   )
+  const handleRemoveFromQueue = useCallback(
+    (index: number) => {
+      const row = scrollRef.current?.querySelector<HTMLElement>(`[data-queue-row-index="${index}"]`)
+      if (row) spawnQueueRowGhost(row)
+      removeFromQueue(index)
+    },
+    [removeFromQueue]
+  )
   // 挂到 body：PlayerBar 在主题壳层内带 backdrop-filter，会成为 fixed 包含块，
   // 把队列面板压成底栏高度；用 portal 脱离后恢复整窗右侧浮层。
   return createPortal(
@@ -280,54 +386,59 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
             data-testid="queue-scroll"
             className="flex-1 overflow-y-auto overscroll-contain"
           >
-            {queue.length === 0 ? (
-              <QueueEmptyGuide />
-            ) : filteredEntries.length === 0 ? (
-              <QueueNoMatchState
-                filterQuery={filterQuery}
-                onClearFilter={() => setFilterQuery('')}
-              />
-            ) : (
-              <div
-                style={{
-                  height: `${virtualizer.getTotalSize()}px`,
-                  width: '100%',
-                  position: 'relative',
-                }}
-              >
-                {virtualizer.getVirtualItems().map((virtualRow) => {
-                  const entry = filteredEntries[virtualRow.index]
-                  if (!entry) return null
-                  const { song, index } = entry
-                  return (
-                    <div
-                      key={`${song.path}-${index}`}
-                      data-index={index}
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        width: '100%',
-                        height: virtualRow.size,
-                        transform: `translateY(${virtualRow.start}px)`,
-                      }}
-                      className="px-2 py-1"
-                    >
-                      <QueueItem
-                        song={song}
-                        index={index}
-                        isCurrent={index === currentIndex}
-                        primaryColor={primaryColor}
-                        onPlay={playSongAtIndex}
-                        onRemove={removeFromQueue}
-                        onAddToPlaylist={handleAddToPlaylist}
-                        onContextMenu={handleContextMenu}
-                      />
-                    </div>
-                  )
-                })}
-              </div>
-            )}
+            <div key={normalizedFilter} className="queue-list-swap h-full">
+              {queue.length === 0 ? (
+                <QueueEmptyGuide />
+              ) : filteredEntries.length === 0 ? (
+                <QueueNoMatchState
+                  filterQuery={filterQuery}
+                  onClearFilter={() => setFilterQuery('')}
+                />
+              ) : (
+                <div
+                  style={{
+                    height: `${virtualizer.getTotalSize()}px`,
+                    width: '100%',
+                    position: 'relative',
+                  }}
+                >
+                  {virtualizer.getVirtualItems().map((virtualRow) => {
+                    const entry = filteredEntries[virtualRow.index]
+                    if (!entry) return null
+                    const { song, index } = entry
+                    const rowKey = rowKeys[virtualRow.index] ?? `${song.path}-${index}`
+                    return (
+                      <div
+                        key={rowKey}
+                        data-index={index}
+                        data-queue-row-index={index}
+                        data-queue-row-key={rowKey}
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          width: '100%',
+                          height: virtualRow.size,
+                          transform: `translateY(${virtualRow.start}px)`,
+                        }}
+                        className="px-2 py-1"
+                      >
+                        <QueueItem
+                          song={song}
+                          index={index}
+                          isCurrent={index === currentIndex}
+                          primaryColor={primaryColor}
+                          onPlay={playSongAtIndex}
+                          onRemove={handleRemoveFromQueue}
+                          onAddToPlaylist={handleAddToPlaylist}
+                          onContextMenu={handleContextMenu}
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </motion.div>
       )}
