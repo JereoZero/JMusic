@@ -12,13 +12,8 @@ import {
 import { ALBUM_FALLBACK_ICON, ARTIST_FALLBACK_ICON } from '../../components/albums/albumShared'
 import { MODE_OPTIONS, type BrowseMode } from '../../hooks/useAlbumsBrowse'
 import { prefetchArtistAvatars } from '../../hooks/useArtistAvatar'
-import { prefetchAlbumCovers } from '../../utils/albumCoverPrefetch'
-import {
-  ALBUM_SORT_OPTIONS,
-  albumKeyOfSong,
-  type Album,
-  type AlbumSortKey,
-} from '../../utils/albums'
+import { artistCoverPrefetchTargets, prefetchAlbumCovers } from '../../utils/albumCoverPrefetch'
+import { ALBUM_SORT_OPTIONS, type Album, type AlbumSortKey } from '../../utils/albums'
 import { ARTIST_SORT_OPTIONS, type Artist, type ArtistSortKey } from '../../utils/artists'
 
 interface AlbumsGridPaneProps {
@@ -109,13 +104,10 @@ export function AlbumsGridPane({
     (startIndex: number, endIndex: number) => {
       if (isArtists) {
         const windowArtists = sortedArtists.slice(startIndex, endIndex)
-        prefetchAlbumCovers(
-          windowArtists.map((artist) => ({
-            albumKey: albumKeyOfSong(artist.coverSong),
-            path: artist.coverSong.path,
-          })),
-          { replacePending: true, size: 'xlarge' }
-        )
+        prefetchAlbumCovers(artistCoverPrefetchTargets(windowArtists, customCoverSongOf), {
+          replacePending: true,
+          size: 'xlarge',
+        })
         prefetchArtistAvatars(
           windowArtists.map((artist) => artist.name),
           { prioritize: true }
@@ -131,7 +123,7 @@ export function AlbumsGridPane({
         )
       }
     },
-    [isArtists, sortedAlbums, sortedArtists]
+    [isArtists, sortedAlbums, sortedArtists, customCoverSongOf]
   )
 
   return (
