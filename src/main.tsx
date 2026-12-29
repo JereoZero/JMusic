@@ -11,6 +11,7 @@ import { applyInitialThemeAndShell } from './utils/themeBootstrap'
 import { applyInitialUiScale } from './utils/uiScaleBootstrap'
 import { markStartupPhase } from './utils/startupMetrics'
 import { hideStartupSplashForMiniPopup, setStartupScaleTask } from './utils/startupShell'
+import { IS_AURA_EDITION } from './config/edition'
 
 // 起点优先用 public/startup-bootstrap.js 在模块脚本求值前的打点（含模块加载/求值耗时）
 const earlyStartupAt = (window as Window & { __jlocalStartupT0?: number }).__jlocalStartupT0
@@ -32,13 +33,21 @@ const isMiniPopup = new URLSearchParams(window.location.search).has('miniPopup')
 // 背景壳层 class/dataset 写到 <html>，消除首帧主题/背景闪烁（FOUC）。
 // 解析规则与 themeStore / backgroundStore 的 persist merge/migrate 完全同源。
 // miniPopup 为透明弹窗：只写主色，背景壳层交给 MiniPopupView 自管。
-applyInitialThemeAndShell(document.documentElement, { applyShell: !isMiniPopup })
+applyInitialThemeAndShell(document.documentElement, {
+  applyShell: !isMiniPopup && !IS_AURA_EDITION,
+})
 markStartupPhase('theme-applied')
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Root element #root not found in DOM')
 
-if (isMiniPopup) {
+if (IS_AURA_EDITION) {
+  // Aura Beta（macOS 主入口）：按需加载独立引导与根组件，不进入完整 App 主界面
+  markStartupPhase('render-called')
+  void import('./aura/mountAuraEntry').then(({ mountAuraEntry }) => {
+    mountAuraEntry(root)
+  })
+} else if (isMiniPopup) {
   // 透明弹窗：先移除首帧启动壳/深色兜底，背景交给 MiniPopupView 内部带圆角与阴影的浮层面板，
   // html / body 必须保持透明，避免圆角外出现一整块方形底色
   hideStartupSplashForMiniPopup()

@@ -161,7 +161,9 @@ describe('useStartupWarmup', () => {
       await vi.advanceTimersByTimeAsync(3_000)
     })
 
-    const calls = prefetchCoversMock.mock.calls as Array<[string[], { size?: string } | undefined]>
+    const calls = prefetchCoversMock.mock.calls as Array<
+      [string[], { size?: string; background?: boolean; fallback?: boolean } | undefined]
+    >
     const smallPaths = calls
       .filter(([, options]) => (options?.size ?? 'small') === 'small')
       .flatMap(([paths]) => paths)
@@ -170,6 +172,16 @@ describe('useStartupWarmup', () => {
       .flatMap(([paths]) => paths)
     expect(new Set(smallPaths)).toEqual(new Set(manySongs.map((song) => song.path)))
     expect(new Set(xlargePaths)).toEqual(new Set(manySongs.map((song) => song.path)))
+    // 首屏之后的全库补齐批次标记为低优先级后台，不妨碍 replacePending 保留可见窗口
+    const xlargeCalls = calls.filter(([, options]) => options?.size === 'xlarge')
+    expect(xlargeCalls[0]?.[1]?.background).not.toBe(true)
+    expect(xlargeCalls.some(([, options]) => options?.background === true)).toBe(true)
+    expect(
+      calls.some(
+        ([, options]) => (options?.size ?? 'small') === 'small' && options?.background === true
+      )
+    ).toBe(true)
+    expect(calls.every(([, options]) => options?.fallback === true)).toBe(true)
     unmount()
   })
 

@@ -528,13 +528,6 @@ fn save_shared_cover_in_dir(dir: &Path, data: &[u8]) -> Result<String, String> {
     save_shared_cover_normalized_in_dir(dir, &normalized)
 }
 
-pub fn save_cover_from_base64(song_path: &str, cover_base64: &str) -> Result<String, String> {
-    let data = STANDARD
-        .decode(cover_base64)
-        .map_err(|e| format!("Invalid cover base64: {}", e))?;
-    save_cover_for_song(song_path, &data)
-}
-
 /// 同目录封面（cover.jpg/folder.jpg）按内容哈希落盘，多个歌曲共享同一文件。
 /// 同目录/同专辑共享封面：缓存仍按内容去重，同时为当前歌曲写一份持久化专辑封面。
 pub fn save_shared_cover_from_base64_for_song(
@@ -552,6 +545,26 @@ pub fn save_shared_cover_from_base64_for_song(
             "Failed to write durable shared cover for {}: {}",
             song_path, e
         );
+    }
+    Ok(token)
+}
+
+/// 同目录共享封面批量写入：同一目录封面只归一化/落盘一次，供同批多首歌曲复用 token，
+/// 并为每个成功歌曲路径写持久化专辑封面。用于后台批量补封面，避免 N 首歌重复解码大封面。
+pub fn save_shared_cover_from_bytes_for_songs(
+    song_paths: &[String],
+    data: &[u8],
+) -> Result<String, String> {
+    let dir = get_covers_dir()?;
+    let normalized = normalize_and_validate_cover(data)?;
+    let token = save_shared_cover_normalized_in_dir(&dir, &normalized)?;
+    for song_path in song_paths {
+        if let Err(e) = write_durable_cover_normalized_for_song(song_path, &normalized, false) {
+            debug!(
+                "Failed to write durable shared cover for {}: {}",
+                song_path, e
+            );
+        }
     }
     Ok(token)
 }

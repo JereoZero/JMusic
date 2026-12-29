@@ -62,8 +62,13 @@ const MINI_CONTROLS_BOTTOM_GAP_STYLE = '20px'
 const MINI_CONTROLS_SIDE_GAP_STYLE = `max(13px, calc((100% - ${MINI_CONTROLS_ROW_WIDTH}px) / 2))`
 
 interface MiniPlayerViewProps {
-  /** 双击专辑封面或点右上角展开按钮时触发：退回正常模式 */
+  /** 双击专辑封面或点右上角展开按钮时触发：标准/Pro 退回正常模式；Aura 进入全屏歌词 */
   onExit?: () => void
+  /**
+   * 激活语义：`exit`（默认）= 返回主界面；`lyrics` = Aura 模式进入全屏歌词。
+   * 仅影响提示文案与右键菜单（不提供“返回主界面”），不改变双击判定与窗口行为。
+   */
+  activationMode?: 'exit' | 'lyrics'
 }
 
 /** 鼠标停留多久后在歌名 / 歌手下方追加「双击返回 · 滚轮调整进度条」提示 */
@@ -268,7 +273,7 @@ function MiniPlayGlyph() {
  * 窗口本身是透明的（见 useMiniWindow），圆角由这里的容器画，
  * 所以圆角之外能透出桌面 —— 看起来就是一张悬浮的专辑图。
  */
-export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
+export default function MiniPlayerView({ onExit, activationMode = 'exit' }: MiniPlayerViewProps) {
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
@@ -297,7 +302,19 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
   const { startResize } = useMiniWindowResize()
 
   // 右键菜单：平台差异（Windows 自定义弹窗 / macOS 原生菜单）收在独立 hook 内
-  const { handleContextMenu } = useMiniSongContextMenu(currentSong ?? null, onExit)
+  const enteringLyrics = activationMode === 'lyrics'
+  const doubleClickHint = enteringLyrics ? '双击进入歌词' : '双击返回'
+  const actionLabel = enteringLyrics ? '进入歌词' : '返回正常模式'
+  const coverAriaLabel = onExit
+    ? enteringLyrics
+      ? '双击专辑封面进入歌词'
+      : '双击专辑封面返回正常模式'
+    : undefined
+  // Aura 没有可见主界面，右键菜单不提供“返回主界面”
+  const { handleContextMenu } = useMiniSongContextMenu(
+    currentSong ?? null,
+    enteringLyrics ? undefined : onExit
+  )
 
   // 歌词 / 正在播放列表开关（共享 store；歌词进入 mini 时恢复上次记忆，播放列表默认收起）
   const showLyrics = useMiniLyricsStore((s) => s.open)
@@ -734,7 +751,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
             className="relative h-full w-full cursor-pointer overflow-hidden"
             onClick={handleCoverClick}
             onDoubleClick={exitFromCover}
-            aria-label={onExit ? '双击专辑封面返回正常模式' : undefined}
+            aria-label={coverAriaLabel}
           >
             {cover ? (
               <CrossfadeImage
@@ -852,7 +869,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                       MINI_HINT_PLATFORM_CLASS
                     )}
                   >
-                    <span>双击返回</span>
+                    <span>{doubleClickHint}</span>
                     <span aria-hidden="true" className="h-[9px] w-px shrink-0 bg-white/25" />
                     <span>滚轮调整进度条</span>
                   </p>
@@ -861,7 +878,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               {onExit && (
                 <div className="flex items-center gap-1.5">
                   <Tooltip
-                    label="返回正常模式"
+                    label={actionLabel}
                     side="bottom"
                     align="right"
                     disabled={macWindowInactive}
@@ -879,7 +896,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                         MINI_GLASS_BTN_CLASS,
                         'mini-exit-btn hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9'
                       )}
-                      aria-label="返回正常模式"
+                      aria-label={actionLabel}
                     >
                       <MiniExpandIcon />
                     </button>

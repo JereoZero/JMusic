@@ -368,10 +368,10 @@ describe('通用按钮悬停背景缩放反馈', () => {
       )
     ).toBe(2)
     expect(countOccurrences(fontMenu, '[--dock-hover-scale:1.05] [--dock-press-scale:0.95]')).toBe(
-      3
+      4
     )
     expect(countOccurrences(fontMenu, '[--dock-hover-scale:1.04] [--dock-press-scale:0.96]')).toBe(
-      6
+      2
     )
     const queueItem = await readFile('src/components/player/QueueItem.tsx')
     expect(countOccurrences(queueItem, closeMotion)).toBe(2)

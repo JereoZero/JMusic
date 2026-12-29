@@ -5,7 +5,10 @@ use kira::sound::streaming::Decoder as KiraDecoder;
 use kira::Frame;
 use symphonia::core::{
     audio::{AudioBuffer, AudioBufferRef, Signal},
-    codecs::{Decoder as SymphoniaDecoder, DecoderOptions, CODEC_TYPE_NULL, CODEC_TYPE_OPUS},
+    codecs::{
+        CodecType, Decoder as SymphoniaDecoder, DecoderOptions, CODEC_TYPE_AAC, CODEC_TYPE_ALAC,
+        CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS,
+    },
     conv::IntoSample,
     errors::Error as SymphoniaError,
     formats::{FormatOptions, FormatReader, SeekMode, SeekTo},
@@ -37,6 +40,113 @@ pub enum DsdDecoderError {
     UnsupportedChannelConfiguration,
     #[error("Frame index overflow")]
     FrameIndexOverflow,
+}
+
+/// AAC-LC 等对象的采样率索引表（ISO/IEC 14496-3 AudioSpecificConfig）。
+const AAC_SAMPLE_RATES: [u32; 13] = [
+    96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000,
+    7_350,
+];
+
+struct BitReader<'a> {
+    data: &'a [u8],
+    bit_pos: usize,
+}
+
+impl<'a> BitReader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, bit_pos: 0 }
+    }
+
+    fn read_bits(&mut self, count: usize) -> Option<u32> {
+        if count > 32 || self.bit_pos.checked_add(count)? > self.data.len() * 8 {
+            return None;
+        }
+        let mut value = 0u32;
+        for _ in 0..count {
+            let byte = self.data[self.bit_pos / 8];
+            let bit = (byte >> (7 - (self.bit_pos % 8))) & 1;
+            value = (value << 1) | u32::from(bit);
+            self.bit_pos += 1;
+        }
+        Some(value)
+    }
+}
+
+fn read_aac_audio_object_type(reader: &mut BitReader<'_>) -> Option<u32> {
+    let audio_object_type = reader.read_bits(5)?;
+    if audio_object_type == 31 {
+        Some(32 + reader.read_bits(6)?)
+    } else {
+        Some(audio_object_type)
+    }
+}
+
+fn read_aac_sampling_frequency(reader: &mut BitReader<'_>) -> Option<u32> {
+    let index = reader.read_bits(4)? as usize;
+    if index == 0x0f {
+        reader.read_bits(24)
+    } else {
+        AAC_SAMPLE_RATES.get(index).copied()
+    }
+}
+
+/// 从 AAC AudioSpecificConfig 读取解码输出采样率。
+///
+/// HE-AAC / HE-AACv2（audioObjectType 5/29）的核心采样率通常只有输出率的一半，
+/// 因此需要跳过 channelConfiguration 后读取 extensionSamplingFrequency；否则会把
+/// 44.1/48k 的 HE-AAC 误降为 22.05/24k。
+fn aac_audio_specific_config_sample_rate(data: &[u8]) -> Option<u32> {
+    let mut reader = BitReader::new(data);
+    let audio_object_type = read_aac_audio_object_type(&mut reader)?;
+    // 只处理采用统一 AudioSpecificConfig 头布局的常见 AAC 对象类型；
+    // USAC（42）等不同语法不猜测，避免误升级采样率。
+    if !matches!(
+        audio_object_type,
+        1 | 2 | 3 | 4 | 5 | 6 | 7 | 17 | 19 | 20 | 23 | 29 | 39
+    ) {
+        return None;
+    }
+    let mut sample_rate = read_aac_sampling_frequency(&mut reader)?;
+    reader.read_bits(4)?; // channelConfiguration
+    if matches!(audio_object_type, 5 | 29) {
+        let extension_rate = read_aac_sampling_frequency(&mut reader)?;
+        if extension_rate > 0 {
+            sample_rate = extension_rate;
+        }
+    }
+    (sample_rate > 0).then_some(sample_rate)
+}
+
+/// 从 ALAC magic cookie（ALACSpecificConfig，24 或 48 字节）读取实际采样率。
+/// 字段布局：frameLength(4) + compatibleVersion(1) + bitDepth(1) + pb(1) + mb(1)
+/// + kb(1) + numChannels(1) + maxRun(2) + maxFrameBytes(4) + avgBitRate(4) + sampleRate(4)。
+fn alac_magic_cookie_sample_rate(data: &[u8]) -> Option<u32> {
+    let rate_bytes: [u8; 4] = data.get(20..24)?.try_into().ok()?;
+    let sample_rate = u32::from_be_bytes(rate_bytes);
+    (sample_rate > 0).then_some(sample_rate)
+}
+
+/// 读取编解码器私有配置中的真实采样率，用于修正 MP4 `stsd` 16.16 采样率字段
+/// 在高采样率时写入降倍值（96k→48k、176.4k→44.1k）的问题。
+fn codec_specific_sample_rate(codec: CodecType, extra_data: Option<&[u8]>) -> Option<u32> {
+    let extra_data = extra_data?;
+    if codec == CODEC_TYPE_AAC {
+        aac_audio_specific_config_sample_rate(extra_data)
+    } else if codec == CODEC_TYPE_ALAC {
+        alac_magic_cookie_sample_rate(extra_data)
+    } else {
+        None
+    }
+}
+
+/// 仅当 codec 私有配置声明的采样率高于容器声明时向上修正；容器声明本身不低于解析值，
+/// 或 codec 类型/对象类型不在解析范围内时保留容器值，避免误降采样率。
+fn resolve_sample_rate(container_rate: u32, codec: CodecType, extra_data: Option<&[u8]>) -> u32 {
+    match codec_specific_sample_rate(codec, extra_data) {
+        Some(codec_rate) if codec_rate > container_rate => codec_rate,
+        _ => container_rate,
+    }
 }
 
 /// DSD → PCM 抽取后的输出采样率。
@@ -90,6 +200,20 @@ struct OggOpusState {
     total_frames: usize,
 }
 
+/// Symphonia 轨道在解码器层额外裁剪的区间（原始输出帧坐标）。
+///
+/// MP3 的 gapless 由 Symphonia 直接写入 packet.trim_start/trim_end；M4A/AAC 的
+/// edit list 尚未被 isomp4 应用，需要在此丢弃首部 priming 并在尾帧后截断。
+#[derive(Clone, Copy)]
+struct SymphoniaRawTrim {
+    /// 首帧可见位置的原始帧索引。
+    start: usize,
+    /// 尾帧后第一个不可见原始帧索引（独占）。
+    end: usize,
+    /// 下一段原始解码输出对应的原始帧索引。
+    raw_pos: usize,
+}
+
 pub struct DsdDecoder {
     format_reader: Box<dyn FormatReader>,
     decoder: DecoderBackend,
@@ -97,28 +221,47 @@ pub struct DsdDecoder {
     num_frames: usize,
     track_id: u32,
     dsd_seek: Option<DsdSeekScale>,
+    symphonia_trim: Option<SymphoniaRawTrim>,
 }
 
 impl DsdDecoder {
     pub fn new(path: &str) -> Result<Self, DsdDecoderError> {
-        let file = File::open(path)?;
-        let mss = MediaSourceStream::new(Box::new(file), Default::default());
-
-        let mut hint = Hint::new();
-        if let Some(ext) = std::path::Path::new(path)
-            .extension()
-            .and_then(|e| e.to_str())
-        {
-            hint.with_extension(ext);
+        let open_probe =
+            |options: FormatOptions| -> Result<Box<dyn FormatReader>, DsdDecoderError> {
+                let file = File::open(path)?;
+                let mss = MediaSourceStream::new(Box::new(file), Default::default());
+                let mut hint = Hint::new();
+                if let Some(ext) = std::path::Path::new(path)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                {
+                    hint.with_extension(ext);
+                }
+                let probed = symphonia::default::get_probe().format(
+                    &hint,
+                    mss,
+                    &options,
+                    &Default::default(),
+                )?;
+                Ok(probed.format)
+            };
+        let mut format_reader = open_probe(FormatOptions::default())?;
+        let mp3_scan = format_reader
+            .tracks()
+            .iter()
+            .any(|t| t.codec_params.codec == CODEC_TYPE_MP3)
+            .then(|| crate::mp3_scan::scan_mp3_path(std::path::Path::new(path)))
+            .flatten();
+        // 仅对带 Xing/Info/VBRI 头的 MP3 重新以 gapless 模式探测：让 Symphonia 按 LAME
+        // 标签对每个 packet 写入 trim_start/trim_end 并给出裁剪后的 n_frames。无 Xing 的
+        // MP3 若也启用 gapless，Symphonia 会用其错误估算的 n_frames 截断尾部 packet，
+        // 因此保持默认探测，帧数由下方 mp3_scan 结果覆盖。Ogg/Opus 也不受此重探影响。
+        if mp3_scan.is_some_and(|scan| scan.has_vbr_header) {
+            format_reader = open_probe(FormatOptions {
+                enable_gapless: true,
+                ..Default::default()
+            })?;
         }
-
-        let probed = symphonia::default::get_probe().format(
-            &hint,
-            mss,
-            &Default::default(),
-            &Default::default(),
-        )?;
-        let format_reader = probed.format;
 
         let track = format_reader
             .tracks()
@@ -126,14 +269,37 @@ impl DsdDecoder {
             .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
             .ok_or(DsdDecoderError::NoAudioTrack)?;
 
-        let input_rate = track
+        let container_rate = track
             .codec_params
             .sample_rate
             .ok_or(DsdDecoderError::UnknownSampleRate)?;
-        let input_frames = track
-            .codec_params
-            .n_frames
-            .ok_or(DsdDecoderError::UnknownFrameCount)?;
+        // MP4/M4A 的 AudioSampleEntry.samplerate 是 16.16 定点，超过 65535 Hz 时写入方
+        // 会存降倍后的 44.1/48k（如 96k→48k、176.4k→44.1k）；Symphonia 的 isomp4
+        // 只采用该字段，导致高采样率 AAC/ALAC 播放速度变成 1/2 或 1/4。用 codec 私有
+        // 配置中的真实采样率向上修正；只在高于容器声明时覆盖，避免误导 HE-AAC 等
+        // 核心采样率低于输出采样率的场景。
+        let input_rate = resolve_sample_rate(
+            container_rate,
+            track.codec_params.codec,
+            track.codec_params.extra_data.as_deref(),
+        );
+        let input_frames = if track.codec_params.codec == CODEC_TYPE_MP3 {
+            // 没有 Xing/Info/VBRI 的 MP3 由 Symphonia 用开头 16 帧估算总帧数，VBR 文件会
+            // 严重偏小；用真实 MPEG 帧扫描结果覆盖。带信息头的文件继续信任 Symphonia
+            // （它能正确读取 LAME delay/padding 并在启用 gapless 后给出裁剪后的帧数）。
+            match mp3_scan {
+                Some(scan) if !scan.has_vbr_header => scan.total_samples,
+                _ => track
+                    .codec_params
+                    .n_frames
+                    .ok_or(DsdDecoderError::UnknownFrameCount)?,
+            }
+        } else {
+            track
+                .codec_params
+                .n_frames
+                .ok_or(DsdDecoderError::UnknownFrameCount)?
+        };
         let track_id = track.id;
         let channel_count = track
             .codec_params
@@ -148,7 +314,9 @@ impl DsdDecoder {
         let (sample_rate, num_frames, dsd_seek) = if is_dsd {
             // 抽取比必须 ≥ 2 且能整除，否则 fork 的 DecimationConfig 会直接报错。
             // 与其让它以错误终止，不如在这里给出明确原因。
-            if input_rate < DSD_PCM_OUTPUT_RATE * 2 || input_rate % DSD_PCM_OUTPUT_RATE != 0 {
+            if input_rate < DSD_PCM_OUTPUT_RATE * 2
+                || !input_rate.is_multiple_of(DSD_PCM_OUTPUT_RATE)
+            {
                 return Err(DsdDecoderError::UnsupportedDsdSampleRate(input_rate));
             }
             let total_decimation = (input_rate / DSD_PCM_OUTPUT_RATE) as u64;
@@ -217,6 +385,42 @@ impl DsdDecoder {
             };
         }
 
+        let mut symphonia_trim = None;
+        // M4A/AAC 的 gapless 由 MP4 edit list 决定：Symphonia 的 isomp4 只读 edts/elst
+        // 不应用，需要按 media_time 丢弃编码 priming，并按播放段长度截掉尾部填充。
+        // 只对 AAC 生效；ALAC/DSD/Opus 及没有 edit list 的文件保持原行为。
+        if !is_dsd && !is_opus && track.codec_params.codec == CODEC_TYPE_AAC {
+            if let Some(edit) = crate::mp4_edit::parse_mp4_audio_edit(std::path::Path::new(path)) {
+                let convert = |value: u64| -> u64 {
+                    if edit.media_timescale == input_rate || edit.media_timescale == 0 {
+                        value
+                    } else {
+                        let numerator = u128::from(value) * u128::from(input_rate);
+                        let denominator = u128::from(edit.media_timescale);
+                        u64::try_from((numerator + denominator / 2) / denominator)
+                            .unwrap_or(u64::MAX)
+                    }
+                };
+                let start = convert(edit.media_start).min(output_frames);
+                let end = convert(edit.media_start)
+                    .saturating_add(convert(edit.playable_duration))
+                    .min(output_frames);
+                if end > start {
+                    let raw_trim = SymphoniaRawTrim {
+                        start: start
+                            .try_into()
+                            .map_err(|_| DsdDecoderError::FrameIndexOverflow)?,
+                        end: end
+                            .try_into()
+                            .map_err(|_| DsdDecoderError::FrameIndexOverflow)?,
+                        raw_pos: 0,
+                    };
+                    output_frames = end - start;
+                    symphonia_trim = Some(raw_trim);
+                }
+            }
+        }
+
         let num_frames: usize = output_frames
             .try_into()
             .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
@@ -245,6 +449,7 @@ impl DsdDecoder {
             num_frames,
             track_id,
             dsd_seek,
+            symphonia_trim,
         })
     }
 }
@@ -298,7 +503,12 @@ impl KiraDecoder for DsdDecoder {
 
     fn decode(&mut self) -> Result<Vec<Frame>, Self::Error> {
         match &mut self.decoder {
-            DecoderBackend::Symphonia(decoder) => {
+            DecoderBackend::Symphonia(decoder) => loop {
+                if let Some(trim) = &self.symphonia_trim {
+                    if trim.raw_pos >= trim.end {
+                        return Ok(Vec::new());
+                    }
+                }
                 let packet = loop {
                     let packet = self.format_reader.next_packet()?;
                     if self.track_id == packet.track_id() {
@@ -306,9 +516,26 @@ impl KiraDecoder for DsdDecoder {
                     }
                 };
                 let buffer = decoder.decode(&packet)?;
-                frames_from_buffer_ref(&buffer)
-                    .ok_or(DsdDecoderError::UnsupportedChannelConfiguration)
-            }
+                let raw_frames = frames_from_buffer_ref(&buffer)
+                    .ok_or(DsdDecoderError::UnsupportedChannelConfiguration)?;
+                let Some(trim) = &mut self.symphonia_trim else {
+                    return Ok(raw_frames);
+                };
+                let start_pos = trim.raw_pos;
+                let end_pos = start_pos.saturating_add(raw_frames.len());
+                trim.raw_pos = end_pos;
+                if raw_frames.is_empty() {
+                    continue;
+                }
+                let visible_start = start_pos.max(trim.start);
+                let visible_end = end_pos.min(trim.end);
+                if visible_start >= visible_end {
+                    continue;
+                }
+                let from = visible_start - start_pos;
+                let to = visible_end - start_pos;
+                return Ok(raw_frames[from..to].to_vec());
+            },
             DecoderBackend::Opus(state) => loop {
                 // 已经输出完真实播放帧数（pre-skip / 尾部 padding 已扣）后不再读下一个
                 // packet，否则 Symphonia 会抛 EOF；直接返回空块让调用方按 num_frames 收尾。
@@ -360,7 +587,14 @@ impl KiraDecoder for DsdDecoder {
                         };
                         (ts, Some(scale))
                     }
-                    None => (index as u64, None),
+                    None => {
+                        let clamped = index.min(self.num_frames.saturating_sub(1));
+                        let ts = self
+                            .symphonia_trim
+                            .map(|trim| trim.start.saturating_add(clamped))
+                            .unwrap_or(index) as u64;
+                        (ts, None)
+                    }
                 };
 
                 let seeked_to = self.format_reader.seek(
@@ -383,7 +617,17 @@ impl KiraDecoder for DsdDecoder {
                             actual_ts / unit
                         }
                     }
-                    None => actual_ts,
+                    None => {
+                        if let Some(trim) = &mut self.symphonia_trim {
+                            let actual_raw: usize = actual_ts
+                                .try_into()
+                                .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
+                            trim.raw_pos = actual_raw;
+                            actual_raw.saturating_sub(trim.start).min(self.num_frames) as u64
+                        } else {
+                            actual_ts
+                        }
+                    }
                 };
                 actual_frame
                     .try_into()
@@ -536,6 +780,67 @@ mod tests {
     }
 
     #[test]
+    fn mp3_without_xing_uses_exact_frame_count() {
+        // 回归：无 Xing/Info/VBRI 的 VBR MP3 之前按前 16 帧估算为 76032 帧（1.724s），
+        // 实际为 78 个 MPEG 帧 × 1152 = 89856 帧（2.03755s）。
+        let path = fixture_path("mp3_vbr_noxing.mp3");
+        let mut decoder = DsdDecoder::new(&path).expect("open no-Xing VBR MP3 fixture");
+        assert_eq!(decoder.sample_rate(), 44_100);
+        assert_eq!(decoder.num_frames(), 78 * 1152);
+
+        let mut decoded = 0usize;
+        while decoded < decoder.num_frames() {
+            let frames = decoder.decode().expect("decode no-Xing VBR MP3 fixture");
+            assert!(!frames.is_empty(), "unexpected empty packet before EOF");
+            decoded += frames.len();
+        }
+        assert_eq!(decoded, 78 * 1152);
+    }
+
+    #[test]
+    fn mp3_lame_gapless_trims_to_exact_playable_frames() {
+        let path = fixture_path("mp3_gapless_vbr.mp3");
+        let mut decoder = DsdDecoder::new(&path).expect("open gapless MP3 fixture");
+        assert_eq!(decoder.sample_rate(), 44_100);
+        assert_eq!(decoder.num_frames(), 88_200);
+
+        let mut decoded = 0usize;
+        let mut peak = 0.0f32;
+        while decoded < decoder.num_frames() {
+            let frames = decoder.decode().expect("decode gapless MP3 fixture");
+            assert!(!frames.is_empty(), "unexpected empty packet before EOF");
+            for frame in &frames {
+                peak = peak.max(frame.left.abs()).max(frame.right.abs());
+            }
+            decoded += frames.len();
+        }
+        assert_eq!(decoded, 88_200);
+        assert!(peak > 0.01, "decoded silent PCM (peak {peak})");
+    }
+
+    #[test]
+    fn m4a_aac_edit_list_trims_priming_and_tail_padding() {
+        let path = fixture_path("m4a_aac_gapless.m4a");
+        let mut decoder = DsdDecoder::new(&path).expect("open AAC M4A gapless fixture");
+        assert_eq!(decoder.sample_rate(), 44_100);
+        assert_eq!(decoder.num_frames(), 88_200);
+
+        let mut decoded = 0usize;
+        let mut peak = 0.0f32;
+        while decoded < decoder.num_frames() {
+            let frames = decoder.decode().expect("decode AAC M4A gapless fixture");
+            assert!(!frames.is_empty(), "unexpected empty packet before EOF");
+            for frame in &frames {
+                peak = peak.max(frame.left.abs()).max(frame.right.abs());
+            }
+            decoded += frames.len();
+        }
+        assert_eq!(decoded, 88_200);
+        assert!(peak > 0.01, "decoded silent PCM (peak {peak})");
+        assert!(decoder.decode().expect("post-gapless decode").is_empty());
+    }
+
+    #[test]
     fn symphonia_decodes_m4a_aac_fixture() {
         assert_fixture_decodes_and_seeks("aac.m4a", 22_050);
     }
@@ -543,6 +848,124 @@ mod tests {
     #[test]
     fn symphonia_decodes_m4a_alac_fixture() {
         assert_fixture_decodes_and_seeks("alac.m4a", 22_050);
+    }
+
+    #[test]
+    fn resolves_high_sample_rate_from_codec_config() {
+        // AAC-LC 96k 2ch: AOT=2, samplingFrequencyIndex=0, channelConfiguration=2
+        assert_eq!(
+            resolve_sample_rate(48_000, CODEC_TYPE_AAC, Some(&[0x10, 0x20])),
+            96_000
+        );
+        // AAC-LC 88.2k 2ch: samplingFrequencyIndex=1
+        assert_eq!(
+            resolve_sample_rate(44_100, CODEC_TYPE_AAC, Some(&[0x10, 0x90])),
+            88_200
+        );
+        // HE-AAC 48k 输出: AOT=5, core=24k, channel=2, extensionSampling=48k
+        assert_eq!(
+            resolve_sample_rate(48_000, CODEC_TYPE_AAC, Some(&[0x2b, 0x13])),
+            48_000
+        );
+        let mut alac_cookie = vec![0u8; 24];
+        alac_cookie[20..24].copy_from_slice(&176_400u32.to_be_bytes());
+        assert_eq!(
+            resolve_sample_rate(44_100, CODEC_TYPE_ALAC, Some(&alac_cookie)),
+            176_400
+        );
+        alac_cookie[20..24].copy_from_slice(&192_000u32.to_be_bytes());
+        assert_eq!(
+            resolve_sample_rate(48_000, CODEC_TYPE_ALAC, Some(&alac_cookie)),
+            192_000
+        );
+        assert_eq!(
+            resolve_sample_rate(
+                44_100,
+                symphonia::core::codecs::CODEC_TYPE_MP3,
+                Some(&alac_cookie)
+            ),
+            44_100
+        );
+    }
+
+    #[test]
+    fn symphonia_decodes_high_rate_m4a_fixtures() {
+        // (文件, 预期采样率, 预期源时长秒, ALAC 精确帧数断言)
+        let cases = [
+            ("hi_rate_aac_96.m4a", 96_000u32, 0.25f64, false),
+            ("hi_rate_alac_96.m4a", 96_000, 0.25, true),
+            ("hi_rate_alac_176.m4a", 176_400, 0.25, true),
+        ];
+        for (name, expected_rate, expected_seconds, exact_frames) in cases {
+            let path = fixture_path(name);
+            let mut decoder = DsdDecoder::new(&path)
+                .unwrap_or_else(|e| panic!("open high-rate fixture {name} failed: {e}"));
+            assert_eq!(decoder.sample_rate(), expected_rate, "fixture {name}");
+            let duration = decoder.num_frames() as f64 / decoder.sample_rate() as f64;
+            assert!(
+                (duration - expected_seconds).abs() <= 0.05,
+                "fixture {name} duration {duration:.4}s not near {expected_seconds:.4}s"
+            );
+            if exact_frames {
+                assert_eq!(
+                    decoder.num_frames(),
+                    (expected_rate as f64 * expected_seconds).round() as usize,
+                    "fixture {name} frame count"
+                );
+            }
+
+            let mut decoded = 0usize;
+            let mut peak = 0.0f32;
+            loop {
+                if decoded >= decoder.num_frames() {
+                    break;
+                }
+                match decoder.decode() {
+                    Ok(frames) => {
+                        if frames.is_empty() {
+                            break;
+                        }
+                        for frame in &frames {
+                            peak = peak.max(frame.left.abs()).max(frame.right.abs());
+                        }
+                        decoded += frames.len();
+                    }
+                    Err(DsdDecoderError::Symphonia(SymphoniaError::IoError(error)))
+                        if error.kind() == std::io::ErrorKind::UnexpectedEof =>
+                    {
+                        break;
+                    }
+                    Err(error) => panic!("decode high-rate fixture {name} failed: {error}"),
+                }
+            }
+            assert!(
+                decoded >= decoder.num_frames(),
+                "fixture {name} decoded {decoded} < num_frames {}",
+                decoder.num_frames()
+            );
+            assert!(
+                peak > 0.01,
+                "fixture {name} decoded silent PCM (peak {peak})"
+            );
+
+            let mut seek_decoder = DsdDecoder::new(&path)
+                .unwrap_or_else(|e| panic!("reopen high-rate fixture {name} failed: {e}"));
+            let target = seek_decoder.num_frames() / 2;
+            let actual = seek_decoder
+                .seek(target)
+                .unwrap_or_else(|e| panic!("seek high-rate fixture {name} failed: {e}"));
+            assert!(
+                actual <= target,
+                "fixture {name} seek overshot: {actual} > {target}"
+            );
+            let after_seek = seek_decoder
+                .decode()
+                .unwrap_or_else(|e| panic!("decode after seek {name} failed: {e}"));
+            assert!(
+                !after_seek.is_empty(),
+                "fixture {name} produced no frames after seek"
+            );
+        }
     }
 
     #[test]

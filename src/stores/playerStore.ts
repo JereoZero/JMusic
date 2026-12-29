@@ -76,6 +76,8 @@ export interface PlayerStore {
   gaplessEnabled: boolean
   /** AutoMix 档位（Pro 后端返回；标准版恒为 off） */
   automixMode: AutoMixMode
+  /** 制作人模式开关（Pro 后端返回；开启且处于随机热播时按 BPM 锚点选下一首） */
+  producerMode: boolean
 
   playSong: (
     song: Song,
@@ -113,6 +115,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   volume: usePlayerSettingsStore.getState().settings.volume,
   gaplessEnabled: true,
   automixMode: 'off',
+  producerMode: false,
 
   playSong: (song, queue, source, sourceKey) =>
     playerSession.playSong(song, queue, source, sourceKey),
@@ -127,6 +130,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       set({
         gaplessEnabled: settings.gapless,
         automixMode: normalizeAutomixModeFromSettings(settings),
+        producerMode: settings.producer_mode === true,
       })
       // 播放选项（Gapless / ReplayGain）或输出设备变化后，后端已清空预解码 / 调度，
       // 这里统一重置 key 并在播放中重新预解码下一首

@@ -6,6 +6,7 @@
 //! 柔滑渐变，不影响正常播放。
 
 use kira::sound::streaming::Decoder as KiraDecoder;
+use serde::{Deserialize, Serialize};
 
 use crate::audio_decoder::AudioDecoder;
 
@@ -177,7 +178,7 @@ fn phase_at_with(beat_phase: f64, period: f64, position_secs: f64) -> f64 {
 }
 
 /// 单曲分析结果。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackAnalysis {
     /// 规范区间内的 BPM。
     pub bpm: f64,
@@ -267,11 +268,17 @@ const LOUDNESS_GATE_RATIO: f32 = 0.05;
 /// 避免把弱起、慢渐入等安静的编曲前奏误判成静音而跳过。
 const LEADING_SILENCE_RATIO: f32 = 0.002;
 
+/// 过渡期人声频段能量估计的下限/上限频率（Hz）：约覆盖 1–4 kHz 人声主体。
+pub const VOCAL_BAND_LOW_HZ: f64 = 1000.0;
+pub const VOCAL_BAND_HIGH_HZ: f64 = 4000.0;
+
 /// 音频窗口的响度与峰值（线性幅度）。过渡期用它对两首曲目做响度匹配和峰值余量保护。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LoudnessProfile {
     /// 有效帧的 RMS 响度（线性幅度）。
     pub rms: f32,
+    /// 有效帧中约 1–4 kHz 人声频段的 RMS 响度（线性幅度）；分析不可用时为 0。
+    pub vocal_rms: f32,
     /// 窗口内真实采样峰值（线性幅度，未乘 ReplayGain）。
     pub peak: f32,
     /// 窗口内首个可听音频相对窗口起点的位置（秒）；用于柔滑/回退路径跳过前导静音。
@@ -284,6 +291,8 @@ pub struct LoudnessProfile {
 impl LoudnessProfile {
     pub fn is_valid(&self) -> bool {
         self.rms.is_finite()
+            && self.vocal_rms.is_finite()
+            && self.vocal_rms >= 0.0
             && self.peak.is_finite()
             && self.rms > 1e-4
             && self.peak > 1e-4
@@ -298,8 +307,13 @@ impl LoudnessProfile {
 pub fn analyze_head_loudness(path: &str) -> Result<LoudnessProfile, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
     let window = decode_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)?;
-    summarize_loudness(&window.hop_rms, &window.hop_peaks, window.envelope_rate)
-        .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
+    summarize_loudness(
+        &window.hop_rms,
+        &window.hop_vocal_rms,
+        &window.hop_peaks,
+        window.envelope_rate,
+    )
+    .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
 }
 
 /// 分析曲尾响度、峰值与尾静音时长：回看曲尾约 20 秒，定位最后一个可听帧，
@@ -325,6 +339,7 @@ pub fn analyze_tail_loudness(path: &str) -> Result<LoudnessProfile, String> {
 /// 一段音频窗口按 10ms 帧采集的响度序列与解码长度信息。
 struct LoudnessWindow {
     hop_rms: Vec<f32>,
+    hop_vocal_rms: Vec<f32>,
     hop_peaks: Vec<f32>,
     envelope_rate: f64,
     hop_frames: usize,
@@ -332,7 +347,105 @@ struct LoudnessWindow {
     sample_rate: f64,
 }
 
-/// 从当前解码位置读取最多 `max_secs` 秒，按 10ms 帧计算立体声 RMS 与真实峰值。
+/// 二阶 IIR 双二阶滤波器（Direct Form II Transposed），用于在人声频段分析中
+/// 低成本提取约 1–4 kHz 能量，不依赖 FFT。
+#[derive(Debug, Clone, Copy)]
+struct Biquad {
+    b0: f64,
+    b1: f64,
+    b2: f64,
+    a1: f64,
+    a2: f64,
+    z1: f64,
+    z2: f64,
+}
+
+impl Biquad {
+    fn high_pass(sample_rate: f64, cutoff_hz: f64, q: f64) -> Option<Self> {
+        let (w0, cos_w0, alpha) = biquad_common(sample_rate, cutoff_hz, q)?;
+        let _ = w0;
+        let a0 = 1.0 + alpha;
+        let b0 = ((1.0 + cos_w0) * 0.5) / a0;
+        let b1 = (-(1.0 + cos_w0)) / a0;
+        let b2 = b0;
+        Some(Self {
+            b0,
+            b1,
+            b2,
+            a1: (-2.0 * cos_w0) / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        })
+    }
+
+    fn low_pass(sample_rate: f64, cutoff_hz: f64, q: f64) -> Option<Self> {
+        let (w0, cos_w0, alpha) = biquad_common(sample_rate, cutoff_hz, q)?;
+        let _ = w0;
+        let a0 = 1.0 + alpha;
+        let b0 = ((1.0 - cos_w0) * 0.5) / a0;
+        let b1 = (1.0 - cos_w0) / a0;
+        let b2 = b0;
+        Some(Self {
+            b0,
+            b1,
+            b2,
+            a1: (-2.0 * cos_w0) / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        })
+    }
+
+    fn process(&mut self, x: f64) -> f64 {
+        let y = self.b0 * x + self.z1;
+        self.z1 = self.b1 * x - self.a1 * y + self.z2;
+        self.z2 = self.b2 * x - self.a2 * y;
+        y
+    }
+}
+
+fn biquad_common(sample_rate: f64, cutoff_hz: f64, q: f64) -> Option<(f64, f64, f64)> {
+    if !sample_rate.is_finite()
+        || !cutoff_hz.is_finite()
+        || !q.is_finite()
+        || sample_rate <= 0.0
+        || cutoff_hz <= 0.0
+        || cutoff_hz >= sample_rate * 0.48
+        || q <= 0.0
+    {
+        return None;
+    }
+    let w0 = 2.0 * std::f64::consts::PI * cutoff_hz / sample_rate;
+    let cos_w0 = w0.cos();
+    let alpha = w0.sin() / (2.0 * q);
+    Some((w0, cos_w0, alpha))
+}
+
+const VOCAL_BAND_FILTER_Q: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
+/// 1–4 kHz 人声频段带通滤波器链（二阶高通 + 二阶低通，Butterworth 响应）。
+struct VocalBandFilter {
+    high_pass: Biquad,
+    low_pass: Biquad,
+}
+
+impl VocalBandFilter {
+    fn new(sample_rate: f64) -> Option<Self> {
+        Some(Self {
+            high_pass: Biquad::high_pass(sample_rate, VOCAL_BAND_LOW_HZ, VOCAL_BAND_FILTER_Q)?,
+            low_pass: Biquad::low_pass(sample_rate, VOCAL_BAND_HIGH_HZ, VOCAL_BAND_FILTER_Q)?,
+        })
+    }
+
+    fn process(&mut self, mono: f64) -> f64 {
+        let high = self.high_pass.process(mono);
+        self.low_pass.process(high)
+    }
+}
+
+/// 从当前解码位置读取最多 `max_secs` 秒，按 10ms 帧计算立体声 RMS、1–4 kHz 人声频段
+/// RMS 与真实峰值。
 fn decode_loudness_window(
     decoder: &mut AudioDecoder,
     max_secs: f64,
@@ -346,8 +459,11 @@ fn decode_loudness_window(
     let max_frames = (rate * max_secs) as usize;
     let cap = (max_secs * ENVELOPE_HZ) as usize + 1;
     let mut hop_rms: Vec<f32> = Vec::with_capacity(cap);
+    let mut hop_vocal_rms: Vec<f32> = Vec::with_capacity(cap);
     let mut hop_peaks: Vec<f32> = Vec::with_capacity(cap);
+    let mut vocal_filter = VocalBandFilter::new(rate);
     let mut sum_sq = 0.0f64;
+    let mut vocal_sum_sq = 0.0f64;
     let mut hop_peak = 0.0f32;
     let mut count = 0usize;
     let mut total = 0usize;
@@ -379,6 +495,21 @@ fn decode_loudness_window(
             if right.is_finite() {
                 sum_sq += right * right;
             }
+            let mono = if left.is_finite() && right.is_finite() {
+                (left + right) * 0.5
+            } else if left.is_finite() {
+                left
+            } else if right.is_finite() {
+                right
+            } else {
+                0.0
+            };
+            if let Some(filter) = vocal_filter.as_mut() {
+                let filtered = filter.process(mono);
+                if filtered.is_finite() {
+                    vocal_sum_sq += filtered * filtered;
+                }
+            }
             let sample_peak = frame.left.abs().max(frame.right.abs());
             if sample_peak.is_finite() {
                 hop_peak = hop_peak.max(sample_peak);
@@ -387,8 +518,10 @@ fn decode_loudness_window(
             total += 1;
             if count >= hop_frames {
                 hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
+                hop_vocal_rms.push((vocal_sum_sq / count as f64).sqrt() as f32);
                 hop_peaks.push(hop_peak);
                 sum_sq = 0.0;
+                vocal_sum_sq = 0.0;
                 hop_peak = 0.0;
                 count = 0;
             }
@@ -399,10 +532,12 @@ fn decode_loudness_window(
     }
     if count > hop_frames / 2 {
         hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
+        hop_vocal_rms.push((vocal_sum_sq / count as f64).sqrt() as f32);
         hop_peaks.push(hop_peak);
     }
     Ok(LoudnessWindow {
         hop_rms,
+        hop_vocal_rms,
         hop_peaks,
         envelope_rate: rate / hop_frames as f64,
         hop_frames,
@@ -411,14 +546,19 @@ fn decode_loudness_window(
     })
 }
 
-/// 汇总逐帧 RMS/峰值：按峰值 5% 门限剔除静音与淡出尾音，返回有效帧 RMS、窗口真实峰值
-/// 与首个可听音频位置（按峰值 0.2% 静音门限、连续 3 帧确认，只跳过真正的前导静音）。
+/// 汇总逐帧 RMS/人声频段 RMS/峰值：按峰值 5% 门限剔除静音与淡出尾音，返回有效帧
+/// RMS、人声频段 RMS、窗口真实峰值与首个可听音频位置（按峰值 0.2% 静音门限、连续
+/// 3 帧确认，只跳过真正的前导静音）。
 fn summarize_loudness(
     hop_rms: &[f32],
+    hop_vocal_rms: &[f32],
     hop_peaks: &[f32],
     envelope_rate: f64,
 ) -> Option<LoudnessProfile> {
-    if hop_rms.is_empty() || hop_rms.len() != hop_peaks.len() {
+    if hop_rms.is_empty()
+        || hop_rms.len() != hop_peaks.len()
+        || hop_rms.len() != hop_vocal_rms.len()
+    {
         return None;
     }
     let peak = hop_peaks
@@ -431,18 +571,27 @@ fn summarize_loudness(
     }
     let gate = (peak * LOUDNESS_GATE_RATIO).max(1e-4);
     let mut energy = 0.0f64;
+    let mut vocal_energy = 0.0f64;
     let mut active = 0usize;
-    for &frame_rms in hop_rms {
+    for ((&frame_rms, &frame_vocal_rms), _) in hop_rms
+        .iter()
+        .zip(hop_vocal_rms.iter())
+        .zip(hop_peaks.iter())
+    {
         if !frame_rms.is_finite() || frame_rms < gate {
             continue;
         }
         energy += (frame_rms as f64) * (frame_rms as f64);
+        if frame_vocal_rms.is_finite() && frame_vocal_rms > 0.0 {
+            vocal_energy += (frame_vocal_rms as f64) * (frame_vocal_rms as f64);
+        }
         active += 1;
     }
     if active == 0 {
         return None;
     }
     let rms = (energy / active as f64).sqrt() as f32;
+    let vocal_rms = (vocal_energy / active as f64).sqrt() as f32;
     let audible_threshold = (peak * LEADING_SILENCE_RATIO).max(1e-4);
     let is_audible = |v: f32| v.is_finite() && v >= audible_threshold;
     let first_idx = hop_rms
@@ -457,6 +606,7 @@ fn summarize_loudness(
     };
     let profile = LoudnessProfile {
         rms,
+        vocal_rms,
         peak,
         first_audible,
         trailing_silence: 0.0,
@@ -492,6 +642,7 @@ fn summarize_tail_loudness(window: &LoudnessWindow) -> Option<LoudnessProfile> {
     let window_start = window_end.saturating_sub(window_hops);
     let mut profile = summarize_loudness(
         &window.hop_rms[window_start..window_end],
+        &window.hop_vocal_rms[window_start..window_end],
         &window.hop_peaks[window_start..window_end],
         window.envelope_rate,
     )?;
@@ -1047,16 +1198,46 @@ fn analyze_bands(
 /// 只返回 ±6% 内的实际播放倍率，绝不会把 B 降成半速/升成双倍速。
 #[allow(dead_code)]
 pub fn match_tempo_rate(a_bpm: f64, b_bpm: f64) -> Option<f64> {
+    tempo_relative_mismatch(a_bpm, b_bpm)
+}
+
+/// 连续拍点叠合期间允许的最大相位漂移（拍）：从对齐入场开始，到过渡结束时两轨拍点
+/// 仍应保持在对齐拍附近；超过约四分之一拍后听感会从“合拍”变成“打架”。
+pub const MAX_BEAT_PHASE_DRIFT_BEATS: f64 = 0.25;
+
+/// 两首曲目在当前播放速度（不变速）下的最小相对速度差，已做 2× / 0.5× 八度等价归一化。
+/// 例如 80 与 160 BPM 视为同一拍速；128 与 125 BPM 的相对差约 2.4%。
+pub fn tempo_relative_mismatch(a_bpm: f64, b_bpm: f64) -> Option<f64> {
     if !a_bpm.is_finite() || !b_bpm.is_finite() || a_bpm <= 0.0 || b_bpm <= 0.0 {
         return None;
     }
-    for multiple in [1.0, 2.0, 0.5] {
-        let rate = a_bpm * multiple / b_bpm;
-        if (0.94..=1.06).contains(&rate) {
-            return Some(rate);
-        }
+    [1.0, 2.0, 0.5]
+        .into_iter()
+        .map(|multiple| ((b_bpm * multiple) / a_bpm - 1.0).abs())
+        .min_by(|x, y| x.total_cmp(y))
+}
+
+/// 连续拍点叠合允许的最大重叠时长（秒）：在 `target_secs` 与 `min_secs` 之间，
+/// 按两首曲目拍速差造成的相位漂移上限反推可用重叠；若连最短重叠都无法保持对齐，
+/// 返回 None，由调用方回退到不会长时间拍点打架的连续兜底路径。
+pub fn tempo_compatible_overlap_secs(
+    a_bpm: f64,
+    b_bpm: f64,
+    target_secs: f64,
+    min_secs: f64,
+) -> Option<f64> {
+    if !target_secs.is_finite() || !min_secs.is_finite() || target_secs <= 0.0 {
+        return None;
     }
-    None
+    let mismatch = tempo_relative_mismatch(a_bpm, b_bpm)?;
+    let max_overlap = if mismatch <= 1e-9 {
+        target_secs
+    } else {
+        let beat_period = 60.0 / a_bpm;
+        MAX_BEAT_PHASE_DRIFT_BEATS * beat_period / mismatch
+    };
+    let overlap = target_secs.min(max_overlap);
+    (overlap + 1e-6 >= min_secs).then_some(overlap)
 }
 
 #[cfg(test)]
@@ -1067,40 +1248,59 @@ mod tests {
     fn loudness_summary_gates_silence_keeps_peak_and_finds_first_audible() {
         // 前 4 帧静音（0.001），后三帧 -6 dB（0.5/0.5/0.4）有效音频，窗口峰值为 0.9。
         let rms = [0.001f32, 0.001, 0.001, 0.001, 0.5, 0.5, 0.4];
+        let vocal = [0.0005f32, 0.0005, 0.0005, 0.0005, 0.3, 0.3, 0.2];
         let peaks = [0.002f32, 0.002, 0.002, 0.002, 0.7, 0.7, 0.9];
-        let profile = summarize_loudness(&rms, &peaks, 100.0).expect("有效响度");
+        let profile = summarize_loudness(&rms, &vocal, &peaks, 100.0).expect("有效响度");
         // 0.001 低于 5% 峰值门限 0.045 被剔除，0.4/0.5/0.5 参与平均。
         let expected = (((0.25 + 0.25 + 0.16) / 3.0f64).sqrt()) as f32;
         assert!((profile.rms - expected).abs() < 1e-5, "{profile:?}");
+        let expected_vocal = (((0.09 + 0.09 + 0.04) / 3.0f64).sqrt()) as f32;
+        assert!(
+            (profile.vocal_rms - expected_vocal).abs() < 1e-5,
+            "{profile:?}"
+        );
         assert!((profile.peak - 0.9).abs() < 1e-6, "{profile:?}");
         // 首个可听点按峰值 0.2% 静音门限（0.0018）取连续 3 帧起点：索引 4 → 0.04s。
         assert!((profile.first_audible - 0.04).abs() < 1e-6, "{profile:?}");
 
         // 单帧突然越过静音门限不算持续可听；后面连续 3 帧才确认。
         let single = [0.00001f32, 0.00001, 0.07, 0.07, 0.07, 0.00001];
+        let single_vocal = [0.00001f32, 0.00001, 0.04, 0.04, 0.04, 0.00001];
         let single_peaks = [0.001f32, 0.001, 0.009, 0.009, 0.009, 0.001];
-        let sparse = summarize_loudness(&single, &single_peaks, 100.0).expect("仍有有效帧");
+        let sparse =
+            summarize_loudness(&single, &single_vocal, &single_peaks, 100.0).expect("仍有有效帧");
         assert!((sparse.first_audible - 0.02).abs() < 1e-6, "{sparse:?}");
 
         // 安静但仍有编曲内容的弱起前奏（约 -40 dB 相对峰值）不应被当成静音跳过。
         let quiet_intro = [0.01f32, 0.01, 0.01, 0.01, 0.5, 0.5];
+        let quiet_vocal = [0.004f32, 0.004, 0.004, 0.004, 0.3, 0.3];
         let quiet_peaks = [0.9f32, 0.9, 0.9, 0.9, 0.9, 0.9];
-        let weak = summarize_loudness(&quiet_intro, &quiet_peaks, 100.0).expect("有效响度");
+        let weak =
+            summarize_loudness(&quiet_intro, &quiet_vocal, &quiet_peaks, 100.0).expect("有效响度");
         assert_eq!(weak.first_audible, 0.0, "{weak:?}");
     }
 
     #[test]
     fn loudness_summary_rejects_silence_or_mismatched_inputs() {
-        assert!(summarize_loudness(&[], &[], 100.0).is_none());
-        assert!(summarize_loudness(&[0.5, 0.5], &[0.7], 100.0).is_none());
-        assert!(summarize_loudness(&[0.00001, 0.00001], &[0.00001, 0.00001], 100.0).is_none());
-        assert!(summarize_loudness(&[f32::NAN], &[f32::NAN], 100.0).is_none());
+        assert!(summarize_loudness(&[], &[], &[], 100.0).is_none());
+        assert!(summarize_loudness(&[0.5, 0.5], &[0.5, 0.5], &[0.7], 100.0).is_none());
+        assert!(summarize_loudness(&[0.5, 0.5], &[0.5], &[0.7, 0.7], 100.0).is_none());
+        assert!(summarize_loudness(
+            &[0.00001, 0.00001],
+            &[0.00001, 0.00001],
+            &[0.00001, 0.00001],
+            100.0
+        )
+        .is_none());
+        assert!(summarize_loudness(&[f32::NAN], &[0.0], &[f32::NAN], 100.0).is_none());
     }
 
     fn loudness_window(rms: Vec<f32>, peaks: Vec<f32>) -> LoudnessWindow {
         let hops = rms.len() as u64;
+        let vocal = rms.iter().map(|v| v * 0.5).collect();
         LoudnessWindow {
             hop_rms: rms,
+            hop_vocal_rms: vocal,
             hop_peaks: peaks,
             envelope_rate: 100.0,
             hop_frames: 480,
@@ -1150,6 +1350,36 @@ mod tests {
         assert!(profile.peak >= profile.rms, "{profile:?}");
         let tail = analyze_tail_loudness(&path).expect("短音频曲尾也应可测量");
         assert!(tail.is_valid(), "{tail:?}");
+    }
+
+    #[test]
+    fn vocal_band_filter_passes_vocal_band_and_attenuates_outside() {
+        fn filtered_rms(freq_hz: f64) -> f64 {
+            let mut filter = VocalBandFilter::new(48_000.0).expect("filter");
+            let n = 48_000usize;
+            let mut sum_sq = 0.0f64;
+            let mut counted = 0usize;
+            for i in 0..n {
+                let x = (2.0 * std::f64::consts::PI * freq_hz * i as f64 / 48_000.0).sin();
+                let y = filter.process(x);
+                if i >= 2_400 {
+                    sum_sq += y * y;
+                    counted += 1;
+                }
+            }
+            (sum_sq / counted as f64).sqrt()
+        }
+        let in_band = filtered_rms(2_000.0);
+        let low = filtered_rms(150.0);
+        let high = filtered_rms(10_000.0);
+        // 1 kHz–4 kHz 通带保留大部分能量，带外明显衰减。
+        assert!(in_band > 0.45, "in_band {in_band}");
+        assert!(low < in_band * 0.25, "low {low} vs {in_band}");
+        assert!(high < in_band * 0.25, "high {high} vs {in_band}");
+        assert!(VocalBandFilter::new(16_000.0).is_some());
+        // 采样率过低时 4 kHz 低通已超出可用带宽，视为不可分析而不是 panic。
+        assert!(VocalBandFilter::new(8_000.0).is_none());
+        assert!(VocalBandFilter::new(0.0).is_none());
     }
 
     fn click_track(bpm: f64, phase_secs: f64, secs: f64, rate: f64) -> Vec<f32> {
@@ -1239,15 +1469,25 @@ mod tests {
     }
 
     #[test]
-    fn tempo_match_limits_to_six_percent() {
-        assert!(match_tempo_rate(128.0, 128.0) == Some(1.0));
-        assert!(match_tempo_rate(128.0, 125.0).is_some());
-        assert!(match_tempo_rate(128.0, 120.0).is_none());
-        assert!(match_tempo_rate(130.0, 120.0).is_none());
-        // 规范区间边界把同一速度分到八度两端时，仍只返回 ±6% 内的实际倍率。
-        let boundary = match_tempo_rate(80.2, 159.9).expect("octave boundary match");
-        assert!((boundary - 1.003).abs() < 0.01);
-        assert!(match_tempo_rate(80.0, 100.0).is_none());
+    fn tempo_compatibility_caps_overlap_by_phase_drift() {
+        // 同速：完整保留目标时长。
+        assert_eq!(
+            tempo_compatible_overlap_secs(128.0, 128.0, 8.0, 4.0),
+            Some(8.0)
+        );
+        // 128 vs 125（约 2.4%）：8 秒目标按 1/4 拍漂移上限收紧，但仍高于 4 秒下限。
+        let capped = tempo_compatible_overlap_secs(128.0, 125.0, 8.0, 4.0).expect("compatible");
+        assert!(capped > 4.0 && capped < 8.0, "capped {capped}");
+        // 128 vs 120（约 6.7%）：8 秒和 3 秒叠合都会超拍点漂移上限，应回退连续兜底。
+        assert_eq!(tempo_compatible_overlap_secs(128.0, 120.0, 8.0, 4.0), None);
+        assert_eq!(tempo_compatible_overlap_secs(128.0, 120.0, 3.0, 2.0), None);
+        // 八度等价速度按同一拍速处理，不做半速/双倍速。
+        assert_eq!(
+            tempo_compatible_overlap_secs(80.0, 160.0, 12.0, 4.0),
+            Some(12.0)
+        );
+        assert!(tempo_relative_mismatch(80.2, 159.9).is_some_and(|v| v < 0.01));
+        assert!(tempo_compatible_overlap_secs(80.0, 100.0, 8.0, 4.0).is_none());
     }
 
     #[test]

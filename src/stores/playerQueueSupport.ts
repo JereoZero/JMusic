@@ -24,6 +24,7 @@ const log = (action: string, detail?: string, error?: string) => {
 export interface QueueSupportPlayerState {
   gaplessEnabled: boolean
   automixMode: AutoMixMode
+  producerMode: boolean
   isPlaying: boolean
   currentSong: Song | null
 }
@@ -48,17 +49,21 @@ let libraryLoadPromise: Promise<unknown> | null = null
 // Gapless 前端预解码状态：key 避免重复请求，seq 单调递增（后端按 seq 丢弃过期请求）
 let gaplessPrepareSeq = 0
 let gaplessPreparedKey: string | null = null
+// 制作人模式按「当前曲 + 模式」去重：选中并预解码后，同一当前曲不再重复随机选曲
+let producerPreparedKey: string | null = null
 // 队列变更订阅去重签名
 let lastQueueSignature: string | null = null
 
 export function resetGaplessPrepare(): void {
   gaplessPreparedKey = null
+  producerPreparedKey = null
 }
 
 export function resetPlayerQueueSupport(): void {
   libraryLoadPromise = null
   gaplessPrepareSeq = 0
   gaplessPreparedKey = null
+  producerPreparedKey = null
   lastQueueSignature = null
 }
 
@@ -79,6 +84,7 @@ export function primeQueueChangeSignature(): void {
  */
 export function invalidateGaplessBackend(): void {
   gaplessPreparedKey = null
+  producerPreparedKey = null
   const prepare = api.prepareNextSong
   if (typeof prepare !== 'function') return
   const seq = ++gaplessPrepareSeq
@@ -126,13 +132,75 @@ export async function prepareGaplessNext(): Promise<void> {
   ) {
     return
   }
-  if (bridge.isExternalSongPath(state.currentSong.path)) return
+  const currentPath = state.currentSong.path
+  if (bridge.isExternalSongPath(currentPath)) return
   const queueStore = usePlayQueueStore.getState()
   const { playMode } = usePlayerSettingsStore.getState().settings
-  const next = queueStore.getNextSong(playMode)
-  const nextPath = next && !bridge.isExternalSongPath(next.path) ? next.path : null
+  const producerActive =
+    playMode === 'hot' && state.producerMode && typeof api.pickProducerNextTrack === 'function'
+
+  let nextPath: string | null = null
+  let keySuffix = ''
+  if (producerActive) {
+    const selectionKey = `${currentPath}|${playMode}`
+    if (producerPreparedKey === selectionKey) return
+    const pendingKey = `${currentPath}|__producer_selecting__|${playMode}`
+    if (gaplessPreparedKey === pendingKey) return
+    producerPreparedKey = selectionKey
+    gaplessPreparedKey = pendingKey
+    const selectSeq = ++gaplessPrepareSeq
+    try {
+      const playCounts = useLibraryStore.getState().playCounts
+      const candidates = queueStore.queue
+        .filter((song) => song.path !== currentPath && !bridge!.isExternalSongPath(song.path))
+        .map((song) => ({ path: song.path, playCount: playCounts.get(song.path) ?? 0 }))
+      if (candidates.length > 0) {
+        const pick = await api.pickProducerNextTrack(currentPath, candidates)
+        // 期间发生切歌 / 暂停 / 队列变更时，丢弃这次在途选曲结果。
+        if (
+          gaplessPreparedKey !== pendingKey ||
+          producerPreparedKey !== selectionKey ||
+          selectSeq !== gaplessPrepareSeq
+        ) {
+          return
+        }
+        if (pick?.path && queueStore.queue.some((song) => song.path === pick.path)) {
+          nextPath = pick.path
+          keySuffix = '|producer'
+          log('制作人选曲', `${pick.reason} · ${pick.bpmA ?? '?'} → ${pick.bpmB ?? '?'} BPM`)
+        }
+      } else if (
+        gaplessPreparedKey !== pendingKey ||
+        producerPreparedKey !== selectionKey ||
+        selectSeq !== gaplessPrepareSeq
+      ) {
+        return
+      }
+    } catch (e) {
+      if (
+        gaplessPreparedKey !== pendingKey ||
+        producerPreparedKey !== selectionKey ||
+        selectSeq !== gaplessPrepareSeq
+      ) {
+        return
+      }
+      log('制作人选曲失败，回退随机热播', e instanceof Error ? e.message : String(e))
+    }
+    if (!nextPath) {
+      // 选曲失败 / 候选为空：退回队列下一首（普通随机热播排序结果），保证不中断预解码。
+      const fallback = queueStore.getNextSong(playMode)
+      nextPath = fallback && !bridge.isExternalSongPath(fallback.path) ? fallback.path : null
+    }
+    if (!nextPath) {
+      if (gaplessPreparedKey === pendingKey) gaplessPreparedKey = null
+      return
+    }
+  } else {
+    const next = queueStore.getNextSong(playMode)
+    nextPath = next && !bridge.isExternalSongPath(next.path) ? next.path : null
+  }
   if (!nextPath) return
-  const key = `${state.currentSong.path}|${nextPath}|${playMode}`
+  const key = `${currentPath}|${nextPath}|${playMode}${keySuffix}`
   if (key === gaplessPreparedKey) return
   gaplessPreparedKey = key
   const seq = ++gaplessPrepareSeq

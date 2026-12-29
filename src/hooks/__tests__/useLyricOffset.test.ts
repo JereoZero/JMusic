@@ -24,7 +24,7 @@ describe('useLyricOffset 单曲歌词偏移', () => {
     expect(mod.getLyricOffsetMs('/music/b.mp3')).toBe(1000)
   })
 
-  it('按 0.1 秒精度归一化并限制在 ±5 秒', async () => {
+  it('按 1 毫秒精度归一化并限制在 ±5 秒', async () => {
     const mod = await import('../useLyricOffset')
     mod.setLyricOffsetMs('/music/a.mp3', 999999)
     expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(5000)
@@ -33,11 +33,31 @@ describe('useLyricOffset 单曲歌词偏移', () => {
     mod.setLyricOffsetMs('/music/a.mp3', 300)
     expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(300)
     mod.setLyricOffsetMs('/music/a.mp3', 524)
-    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(500)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(524)
     mod.setLyricOffsetMs('/music/a.mp3', 50)
-    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(100)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(50)
     mod.setLyricOffsetMs('/music/a.mp3', -50)
-    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(-100)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(-50)
+    mod.setLyricOffsetMs('/music/a.mp3', 1)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(1)
+    mod.setLyricOffsetMs('/music/a.mp3', -1)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(-1)
+    mod.setLyricOffsetMs('/music/a.mp3', 12.6)
+    expect(mod.getLyricOffsetMs('/music/a.mp3')).toBe(13)
+  })
+
+  it('格式化偏移值：正常 / 0.5s / 50ms / 1ms 均可读且裁掉多余尾零', async () => {
+    const mod = await import('../useLyricOffset')
+    expect(mod.formatLyricOffset(0)).toBe('正常')
+    expect(mod.formatLyricOffset(500)).toBe('+0.5s')
+    expect(mod.formatLyricOffset(-500)).toBe('-0.5s')
+    expect(mod.formatLyricOffset(50)).toBe('+0.05s')
+    expect(mod.formatLyricOffset(-50)).toBe('-0.05s')
+    expect(mod.formatLyricOffset(1)).toBe('+0.001s')
+    expect(mod.formatLyricOffset(-1)).toBe('-0.001s')
+    expect(mod.formatLyricOffset(5000)).toBe('+5s')
+    expect(mod.formatLyricOffset(550)).toBe('+0.55s')
+    expect(mod.LYRIC_OFFSET_STEP_OPTIONS_MS).toEqual([500, 50, 1])
   })
 
   it('localStorage 缓存限制为最近 200 首，内存保留全部有效偏移', async () => {

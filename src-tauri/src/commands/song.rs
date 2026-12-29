@@ -602,6 +602,7 @@ async fn get_album_cover_fallbacks_batch(
 
 /// 处理文件夹/内嵌封面回退候选（S8-15）：先解码并成功创建缩略图，之后才保存封面
 /// 并产出可写库 token。损坏封面不会落盘/写库，避免下一轮继续命中坏 token 重试。
+#[cfg(test)]
 fn process_folder_fallback_candidates(
     missing: Vec<String>,
     mut extract: impl FnMut(&str) -> Option<(String, bool)>,
@@ -659,6 +660,234 @@ fn create_thumbnails_for_cover_tokens(
                 .collect::<Vec<_>>()
         })
         .collect()
+}
+
+/// 不同封面的文件夹回退共用一个小型线程池：构建一次、跨请求复用，避免每个预热批次都新建线程；
+/// 线程数限制在 4 路：比纯串行显著缩短全库就绪窗口，同时为 16 核机器上的 UI/渲染留出余量。
+fn cover_fallback_pool() -> Option<&'static rayon::ThreadPool> {
+    const FALLBACK_MAX_THREADS: usize = 4;
+    static POOL: std::sync::LazyLock<Option<rayon::ThreadPool>> = std::sync::LazyLock::new(|| {
+        let worker_threads = std::thread::available_parallelism()
+            .map(|n| n.get().min(FALLBACK_MAX_THREADS))
+            .unwrap_or(2);
+        match rayon::ThreadPoolBuilder::new()
+            .num_threads(worker_threads)
+            .build()
+        {
+            Ok(pool) => Some(pool),
+            Err(err) => {
+                tracing::warn!(
+                    "Failed to build bounded cover fallback pool ({}), falling back to sequential",
+                    err
+                );
+                None
+            }
+        }
+    });
+    POOL.as_ref()
+}
+
+/// 为批量接口中仍无封面的路径补文件夹/内嵌与同专辑封面回退，并按指定尺寸生成缩略图。
+/// 返回新建缩略图 map；持久化写入沿用批量接口的预算与引用登记逻辑。
+async fn fill_missing_covers_with_fallback(
+    db_ref: &Database,
+    missing: Vec<String>,
+    music_folder: String,
+    secondary_targets: Vec<std::path::PathBuf>,
+    size: u32,
+) -> Result<HashMap<String, String>, String> {
+    if missing.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut created: HashMap<String, String> = HashMap::new();
+    let folder = music_folder;
+    let targets = secondary_targets;
+    let folder_missing = missing.clone();
+    let (fallback_created, covers_to_persist) = tokio::task::spawn_blocking(move || {
+        let mut dir_cache: HashMap<std::path::PathBuf, Option<String>> = HashMap::new();
+        let mut all_thumbs: HashMap<String, String> = HashMap::new();
+        let mut all_tokens: Vec<(String, String)> = Vec::new();
+        // 按封面内容分组：同目录 cover.jpg（或重复内嵌封面）只解码/缩放/编码一次，
+        // 多个路径通过 create_thumbnails_for_paths 共享结果，避免后台预热 80 张封面串行十几秒。
+        // 提取/处理按小批切分，避免一次性暂存 100 张内嵌封面 base64 造成后台内存尖峰；
+        // 不同封面（如每张专辑各自文件夹一张 cover.jpg）用独立的有界线程池并行解码/缩放/编码，
+        // 线程数限制在 4 路：比纯串行显著缩短全库就绪窗口，又把 CPU 竞争控制在多核机器可承受范围。
+        const FALLBACK_GROUP_CHUNK_SIZE: usize = 24;
+        use rayon::prelude::*;
+        let fallback_pool = cover_fallback_pool();
+        let process_group = |(shared, cover): (bool, String),
+                             paths: Vec<String>|
+         -> (HashMap<String, String>, Vec<(String, String)>) {
+            let mut path_tokens: Vec<(String, String)> = Vec::new();
+            // S8-15：先缩略图成功，再保存封面并产出 token；坏封面不写盘/不写库。
+            let Ok(bytes) = STANDARD.decode(&cover) else {
+                return (HashMap::new(), path_tokens);
+            };
+            let path_thumbs = crate::thumbnail::create_thumbnails_for_paths(&bytes, &paths, size);
+            if path_thumbs.is_empty() {
+                return (HashMap::new(), path_tokens);
+            }
+            let successful_paths: Vec<String> = paths
+                .into_iter()
+                .filter(|path| path_thumbs.contains_key(path))
+                .collect();
+            if shared {
+                if let Ok(token) = crate::cover_store::save_shared_cover_from_bytes_for_songs(
+                    &successful_paths,
+                    &bytes,
+                ) {
+                    for path in &successful_paths {
+                        path_tokens.push((path.clone(), token.clone()));
+                    }
+                }
+            } else {
+                for path in &successful_paths {
+                    if let Ok(token) = crate::cover_store::save_cover_for_song(path, &bytes) {
+                        path_tokens.push((path.clone(), token));
+                    }
+                }
+            }
+            (path_thumbs, path_tokens)
+        };
+        for chunk in folder_missing.chunks(FALLBACK_GROUP_CHUNK_SIZE) {
+            let mut grouped: HashMap<(bool, String), Vec<String>> = HashMap::new();
+            for path in chunk {
+                if let Some((cover, shared)) =
+                    extract_cover_blocking(path, &folder, &targets, &mut dir_cache)
+                {
+                    grouped
+                        .entry((shared, cover))
+                        .or_default()
+                        .push(path.clone());
+                }
+            }
+            let groups: Vec<_> = grouped.into_iter().collect();
+            let results: Vec<_> = match fallback_pool {
+                Some(pool) => pool.install(|| {
+                    groups
+                        .into_par_iter()
+                        .map(|((shared, cover), paths)| process_group((shared, cover), paths))
+                        .collect()
+                }),
+                None => groups
+                    .into_iter()
+                    .map(|((shared, cover), paths)| process_group((shared, cover), paths))
+                    .collect(),
+            };
+            for (path_thumbs, path_tokens) in results {
+                all_thumbs.extend(path_thumbs);
+                all_tokens.extend(path_tokens);
+            }
+        }
+        (all_thumbs, all_tokens)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let still_missing: Vec<String> = missing
+        .into_iter()
+        .filter(|path| !fallback_created.contains_key(path))
+        .collect();
+    created.extend(fallback_created);
+    if !covers_to_persist.is_empty() {
+        match db_ref.update_song_covers_batch(&covers_to_persist).await {
+            Ok(()) => {
+                // 批量补封面在入库前不淘汰；先登记本批新 token，再统一做预算淘汰。
+                for (_, token) in &covers_to_persist {
+                    if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
+                        crate::cover_store::add_referenced_cover_token(token);
+                    }
+                }
+                crate::cover_store::enforce_cover_cache_budget();
+            }
+            Err(e) => tracing::warn!("Failed to persist fallback covers: {}", e),
+        }
+    }
+
+    if still_missing.is_empty() {
+        return Ok(created);
+    }
+
+    let album_fallbacks = match get_album_cover_fallbacks_batch(db_ref, &still_missing).await {
+        Ok(fallbacks) => fallbacks,
+        Err(e) => {
+            tracing::warn!("Failed to batch-load album cover fallbacks: {}", e);
+            HashMap::new()
+        }
+    };
+    let album_candidates: Vec<(String, String)> = still_missing
+        .iter()
+        .filter_map(|path| {
+            album_fallbacks
+                .get(path)
+                .map(|token| (path.clone(), token.clone()))
+        })
+        .collect();
+    let album_successes: HashMap<String, (String, String)> = if album_candidates.is_empty() {
+        HashMap::new()
+    } else {
+        let token_by_path: HashMap<String, String> = album_candidates.into_iter().collect();
+        let covers: Vec<(String, String)> = token_by_path
+            .iter()
+            .map(|(path, token)| (path.clone(), token.clone()))
+            .collect();
+        match tokio::task::spawn_blocking(move || create_thumbnails_for_cover_tokens(covers, size))
+            .await
+        {
+            Ok(thumbs) => thumbs
+                .into_iter()
+                .filter_map(|(path, thumb)| {
+                    token_by_path
+                        .get(&path)
+                        .map(|token| (path, (token.clone(), thumb)))
+                })
+                .collect(),
+            Err(e) => {
+                tracing::warn!("Album fallback thumbnail task failed: {}", e);
+                HashMap::new()
+            }
+        }
+    };
+    let mut album_thumbs: HashMap<String, String> = HashMap::new();
+    let mut album_tokens: Vec<(String, String)> = Vec::new();
+    for path in &still_missing {
+        if let Some((token, thumb)) = album_successes.get(path) {
+            album_thumbs.insert(path.clone(), thumb.clone());
+            album_tokens.push((path.clone(), token.clone()));
+        }
+    }
+    if !album_tokens.is_empty() {
+        created.extend(album_thumbs);
+        let durable_inputs = album_tokens.clone();
+        if let Err(e) = tokio::task::spawn_blocking(move || {
+            for (path, token) in durable_inputs {
+                let Some(bytes) = crate::cover_store::read_cover_bytes_for_song(&token, &path)
+                else {
+                    continue;
+                };
+                if let Err(e) =
+                    crate::cover_store::write_durable_cover_for_song(&path, &bytes, false)
+                {
+                    tracing::warn!("Failed to write durable batch album fallback cover: {}", e);
+                }
+            }
+        })
+        .await
+        {
+            tracing::warn!("Durable batch album fallback task failed: {}", e);
+        }
+        match db_ref.update_song_covers_batch(&album_tokens).await {
+            Ok(()) => {
+                for (_, token) in &album_tokens {
+                    if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
+                        crate::cover_store::add_referenced_cover_token(token);
+                    }
+                }
+            }
+            Err(e) => tracing::warn!("Failed to persist album fallback covers: {}", e),
+        }
+    }
+    Ok(created)
 }
 
 #[tauri::command]
@@ -747,135 +976,16 @@ pub async fn get_song_covers_batch(
         .filter(|p| !created.contains_key(*p))
         .cloned()
         .collect();
-    let mut still_missing: Vec<String> = Vec::new();
     if !missing.is_empty() {
-        let folder = music_folder.clone();
-        let targets = secondary_targets.clone();
-        let folder_missing = missing.clone();
-        let (fallback_created, covers_to_persist) = tokio::task::spawn_blocking(move || {
-            let mut dir_cache: HashMap<std::path::PathBuf, Option<String>> = HashMap::new();
-            // S8-15：先缩略图成功，再保存封面并产出 token；坏封面不写盘/不写库。
-            process_folder_fallback_candidates(
-                folder_missing,
-                |path| extract_cover_blocking(path, &folder, &targets, &mut dir_cache),
-                |bytes, path| crate::thumbnail::create_thumbnail(bytes, path, THUMBNAIL_SMALL_SIZE),
-                |path, cover, shared| {
-                    if shared {
-                        crate::cover_store::save_shared_cover_from_base64_for_song(path, cover)
-                    } else {
-                        crate::cover_store::save_cover_from_base64(path, cover)
-                    }
-                },
-            )
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-
-        still_missing = missing
-            .into_iter()
-            .filter(|path| !fallback_created.contains_key(path))
-            .collect();
+        let fallback_created = fill_missing_covers_with_fallback(
+            &db_ref,
+            missing,
+            music_folder.clone(),
+            secondary_targets.clone(),
+            THUMBNAIL_SMALL_SIZE,
+        )
+        .await?;
         created.extend(fallback_created);
-        if !covers_to_persist.is_empty() {
-            match db_ref.update_song_covers_batch(&covers_to_persist).await {
-                Ok(()) => {
-                    // 批量补封面在入库前不淘汰；先登记本批新 token，再统一做预算淘汰。
-                    for (_, token) in &covers_to_persist {
-                        if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
-                            crate::cover_store::add_referenced_cover_token(token);
-                        }
-                    }
-                    crate::cover_store::enforce_cover_cache_budget();
-                }
-                Err(e) => tracing::warn!("Failed to persist fallback covers: {}", e),
-            }
-        }
-    }
-
-    // Step 3.6: 前两步仍无封面的路径才走同专辑封面回退（按归一化专辑身份 +
-    // 专辑归属主歌手匹配；成功后写当前歌曲自己的 durable，避免删除后再次清库循环）。
-    if !still_missing.is_empty() {
-        let album_fallbacks = match get_album_cover_fallbacks_batch(&db_ref, &still_missing).await {
-            Ok(fallbacks) => fallbacks,
-            Err(e) => {
-                tracing::warn!("Failed to batch-load album cover fallbacks: {}", e);
-                HashMap::new()
-            }
-        };
-        let album_candidates: Vec<(String, String)> = still_missing
-            .iter()
-            .filter_map(|path| {
-                album_fallbacks
-                    .get(path)
-                    .map(|token| (path.clone(), token.clone()))
-            })
-            .collect();
-        let album_successes: HashMap<String, (String, String)> = if album_candidates.is_empty() {
-            HashMap::new()
-        } else {
-            let token_by_path: HashMap<String, String> = album_candidates.into_iter().collect();
-            let covers: Vec<(String, String)> = token_by_path
-                .iter()
-                .map(|(path, token)| (path.clone(), token.clone()))
-                .collect();
-            match tokio::task::spawn_blocking(move || {
-                create_thumbnails_for_cover_tokens(covers, THUMBNAIL_SMALL_SIZE)
-            })
-            .await
-            {
-                Ok(thumbs) => thumbs
-                    .into_iter()
-                    .filter_map(|(path, thumb)| {
-                        token_by_path
-                            .get(&path)
-                            .map(|token| (path, (token.clone(), thumb)))
-                    })
-                    .collect(),
-                Err(e) => {
-                    tracing::warn!("Album fallback thumbnail task failed: {}", e);
-                    HashMap::new()
-                }
-            }
-        };
-        let mut album_thumbs: HashMap<String, String> = HashMap::new();
-        let mut album_tokens: Vec<(String, String)> = Vec::new();
-        for path in &still_missing {
-            if let Some((token, thumb)) = album_successes.get(path) {
-                album_thumbs.insert(path.clone(), thumb.clone());
-                album_tokens.push((path.clone(), token.clone()));
-            }
-        }
-        if !album_tokens.is_empty() {
-            created.extend(album_thumbs);
-            let durable_inputs = album_tokens.clone();
-            if let Err(e) = tokio::task::spawn_blocking(move || {
-                for (path, token) in durable_inputs {
-                    let Some(bytes) = crate::cover_store::read_cover_bytes_for_song(&token, &path)
-                    else {
-                        continue;
-                    };
-                    if let Err(e) =
-                        crate::cover_store::write_durable_cover_for_song(&path, &bytes, false)
-                    {
-                        tracing::warn!("Failed to write durable batch album fallback cover: {}", e);
-                    }
-                }
-            })
-            .await
-            {
-                tracing::warn!("Durable batch album fallback task failed: {}", e);
-            }
-            match db_ref.update_song_covers_batch(&album_tokens).await {
-                Ok(()) => {
-                    for (_, token) in &album_tokens {
-                        if token.starts_with(crate::cover_store::COVER_TOKEN_PREFIX) {
-                            crate::cover_store::add_referenced_cover_token(token);
-                        }
-                    }
-                }
-                Err(e) => tracing::warn!("Failed to persist album fallback covers: {}", e),
-            }
-        }
     }
 
     // Step 4: 合并结果：缓存命中 > 新建缩略图 > None
@@ -903,6 +1013,7 @@ pub async fn get_song_covers_batch_at_size(
     db: State<'_, Database>,
     paths: Vec<String>,
     size: u32,
+    include_fallback: Option<bool>,
 ) -> Result<ApiResponse<HashMap<String, Option<String>>>, String> {
     let Some(size) = known_thumbnail_size(size) else {
         return Ok(ApiResponse::err(format!("Unknown cover size: {}", size)));
@@ -960,7 +1071,7 @@ pub async fn get_song_covers_batch_at_size(
         .iter()
         .filter_map(|(p, c)| c.as_ref().map(|c| (p.clone(), c.clone())))
         .collect();
-    let created: HashMap<String, String> = if covers_for_thumbnail.is_empty() {
+    let mut created: HashMap<String, String> = if covers_for_thumbnail.is_empty() {
         HashMap::new()
     } else {
         tokio::task::spawn_blocking(move || {
@@ -969,6 +1080,25 @@ pub async fn get_song_covers_batch_at_size(
         .await
         .map_err(|e| e.to_string())?
     };
+
+    if include_fallback.unwrap_or(false) {
+        let missing: Vec<String> = uncached
+            .iter()
+            .filter(|p| !cached.contains_key(*p) && !created.contains_key(*p))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            let fallback_created = fill_missing_covers_with_fallback(
+                &db_ref,
+                missing,
+                music_folder,
+                secondary_targets,
+                size,
+            )
+            .await?;
+            created.extend(fallback_created);
+        }
+    }
 
     let mut result: HashMap<String, Option<String>> = HashMap::with_capacity(paths.len());
     for path in &paths {
@@ -1110,6 +1240,22 @@ mod tests {
         );
         assert_eq!(known_thumbnail_size(0), None);
         assert_eq!(known_thumbnail_size(999), None);
+    }
+
+    #[test]
+    fn cover_fallback_pool_is_bounded_and_reused() {
+        let Some(first) = cover_fallback_pool() else {
+            panic!("fallback pool should build on this platform");
+        };
+        let second = cover_fallback_pool().expect("fallback pool should stay available");
+        assert!(
+            std::ptr::eq(first, second),
+            "fallback pool should be reused"
+        );
+        assert!(
+            (1..=4).contains(&first.current_num_threads()),
+            "fallback pool should stay within 1-4 worker threads"
+        );
     }
 
     fn make_cover_test_song(path: &str, artist: &str, album: &str, cover: Option<&str>) -> Song {

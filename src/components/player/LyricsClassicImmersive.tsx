@@ -30,6 +30,9 @@ export interface LyricsClassicImmersiveProps {
   suppressEnter?: boolean
   closing: boolean
   onExit: () => void
+  /** 底栏封面缩略图退出按钮文案（Aura 回到 Mini 时覆盖缺省的“返回普通歌词页”） */
+  dockExitLabel?: string
+  dockExitAriaLabel?: string
   onContextMenu?: (e: MouseEvent<HTMLDivElement>) => void
   onCoverClick: () => void
   onOpenAlbum: (e: MouseEvent) => void
@@ -79,6 +82,8 @@ export default function LyricsClassicImmersive({
   suppressEnter = false,
   closing,
   onExit,
+  dockExitLabel,
+  dockExitAriaLabel,
   onContextMenu,
   onCoverClick,
   onOpenAlbum,
@@ -540,6 +545,8 @@ export default function LyricsClassicImmersive({
             playBg={playBg}
             accentGlow={accentGlow}
             onExit={onExit}
+            exitLabel={dockExitLabel}
+            exitAriaLabel={dockExitAriaLabel}
             onPrev={onPrev}
             onNext={onNext}
             onTogglePlay={onCoverClick}
@@ -548,8 +555,8 @@ export default function LyricsClassicImmersive({
         </div>
       </div>
 
-      {/* 右下角：风格切换（原版 / Win 版）+ 字号减 / 加；矮窗口时由 CSS 挪到左下角避让歌词卡 */}
-      <div className="lyrics-classic-controls absolute bottom-6 right-[4.5vw] z-20" data-no-drag>
+      {/* 右下角：两个独立圆形字号按钮；垂直中心与底部 dock 对齐，矮窗口时由 CSS 挪到左下角避让歌词卡 */}
+      <div className="lyrics-classic-controls absolute bottom-8 right-[4.5vw] z-20" data-no-drag>
         {controls}
       </div>
 

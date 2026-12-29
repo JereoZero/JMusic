@@ -75,14 +75,36 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
   it('Vite 与 Vitest 的 edition 别名解析保持同源', async () => {
     for (const configFile of ['vite.config.ts', 'vitest.config.ts']) {
       const config = await readProjectFile(configFile)
-      expect(config).toContain(
-        "const edition = env.VITE_APP_EDITION === 'pro' ? 'pro' : 'standard'"
-      )
+      expect(config).toContain("env.VITE_APP_EDITION === 'pro'")
+      expect(config).toContain("env.VITE_APP_EDITION === 'aura'")
+      expect(config).toContain(": 'standard'")
       for (const { alias, sourceFile } of EDITION_ALIASES) {
         expect(config).toContain(`'${alias}'`)
         expect(config).toContain(`src/editions/\${edition}/${sourceFile}`)
       }
     }
+  })
+
+  it('Aura Beta tsconfig 与脚本使用独立 edition 别名并保持既有双版门禁', async () => {
+    const aura = JSON.parse(await readProjectFile('tsconfig.aura.json')) as TsConfig
+    expect(aura.extends).toBe('./tsconfig.base.json')
+    expect(aura.compilerOptions?.paths).toEqual({
+      ...COMMON_PATHS,
+      '@lyrics-wild': ['./src/editions/aura/lyricsWild'],
+      '@lyrics-apple': ['./src/editions/aura/lyricsApple'],
+      '@agent-settings': ['./src/editions/aura/agentSettings'],
+      '@agent-bridge': ['./src/editions/aura/agentBridge'],
+      '@automix-settings': ['./src/editions/aura/automixSettings'],
+      '@automix-runtime': ['./src/editions/aura/automixRuntime'],
+      '@automix-translations': ['./src/editions/aura/automixTranslations'],
+    })
+
+    const { scripts = {} } = JSON.parse(await readProjectFile('package.json')) as PackageJson
+    expect(scripts['dev:aura']).toBe('vite --mode aura')
+    expect(scripts['typecheck:aura']).toBe('tsc -p tsconfig.aura.json --noEmit')
+    expect(scripts['build:aura']).toContain('tsc -p tsconfig.aura.json')
+    expect(scripts['build:aura']).toContain('vite build --mode aura')
+    expect(scripts['check:aura']).toBe('npm run typecheck:aura && npm run test:aura')
   })
 
   it('Pro 类型检查接入构建与双版门禁，并保持静态检查去重', async () => {

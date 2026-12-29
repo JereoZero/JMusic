@@ -285,7 +285,7 @@ export function useStartupWarmup() {
 
       // 1) 默认本地列表首屏：112px 行内小图立即入队（同专辑共用代表路径）
       if (targets.localPreviewTargets.length > 0) {
-        prefetchAlbumCovers(targets.localPreviewTargets)
+        prefetchAlbumCovers(targets.localPreviewTargets, { fallback: true })
       }
 
       // 1.5) 首屏之后：按本地列表默认顺序分批补齐全曲库 112px 行内小图。
@@ -299,10 +299,12 @@ export function useStartupWarmup() {
           localCursor + WARMUP_TIMING.coverLocalBatchSize
         )
         localCursor += chunk.length
-        void Promise.resolve(prefetchAlbumCovers(chunk)).then(() => {
-          if (cancelled || localCursor >= localAllTargets.length) return
-          schedule(feedLocal, WARMUP_TIMING.coverLocalGapMs)
-        })
+        void Promise.resolve(prefetchAlbumCovers(chunk, { background: true, fallback: true })).then(
+          () => {
+            if (cancelled || localCursor >= localAllTargets.length) return
+            schedule(feedLocal, WARMUP_TIMING.coverLocalGapMs)
+          }
+        )
       }
       if (localAllTargets.length > 0) feedLocal()
 
@@ -329,10 +331,17 @@ export function useStartupWarmup() {
           gridInFlight < WARMUP_TIMING.coverGridConcurrency &&
           gridCursor < gridTargets.length
         ) {
+          const firstBatch = gridCursor === 0
           const chunk = gridTargets.slice(gridCursor, gridCursor + WARMUP_TIMING.coverBatchSize)
           gridCursor += chunk.length
           gridInFlight += 1
-          void Promise.resolve(prefetchAlbumCovers(chunk, { size: 'xlarge' })).then(() => {
+          void Promise.resolve(
+            prefetchAlbumCovers(chunk, {
+              size: 'xlarge',
+              background: !firstBatch,
+              fallback: true,
+            })
+          ).then(() => {
             gridInFlight -= 1
             if (cancelled || gridCursor >= gridTargets.length) return
             queueGridPump(WARMUP_TIMING.coverGapMs)
@@ -368,13 +377,18 @@ export function useStartupWarmup() {
               playlistCursor + WARMUP_TIMING.coverBatchSize
             )
             playlistCursor += chunk.length
-            void Promise.resolve(prefetchCovers(chunk, { size: 'xlarge' })).then(() => {
+            void Promise.resolve(
+              prefetchCovers(chunk, { size: 'xlarge', background: true, fallback: true })
+            ).then(() => {
               if (cancelled || playlistCursor >= coverPaths.length) return
               schedule(feedPlaylistCovers, WARMUP_TIMING.coverGapMs)
             })
           }
           void Promise.resolve(
-            prefetchCovers(coverPaths.slice(0, PLAYLIST_PREVIEW_COUNT), { size: 'xlarge' })
+            prefetchCovers(coverPaths.slice(0, PLAYLIST_PREVIEW_COUNT), {
+              size: 'xlarge',
+              fallback: true,
+            })
           ).then(() => {
             feedPlaylistCovers()
           })
@@ -435,7 +449,7 @@ export function useStartupWarmup() {
           libraryState.artistCovers
         )
         if (targets.gridPreviewTargets.length > 0) {
-          prefetchAlbumCovers(targets.gridPreviewTargets, { size: 'xlarge' })
+          prefetchAlbumCovers(targets.gridPreviewTargets, { size: 'xlarge', fallback: true })
         }
       } else if (view === 'local') {
         const targets = getCoverWarmupTargetsCached(
@@ -445,11 +459,11 @@ export function useStartupWarmup() {
           libraryState.artistCovers
         )
         if (targets.localPreviewTargets.length > 0) {
-          prefetchAlbumCovers(targets.localPreviewTargets)
+          prefetchAlbumCovers(targets.localPreviewTargets, { fallback: true })
         }
       } else if (view === 'playlists') {
         const coverPaths = playlistPreviewPaths(usePlaylistStore.getState().playlists)
-        if (coverPaths.length > 0) prefetchCovers(coverPaths, { size: 'xlarge' })
+        if (coverPaths.length > 0) prefetchCovers(coverPaths, { size: 'xlarge', fallback: true })
       }
     },
     [getCoverWarmupTargetsCached]

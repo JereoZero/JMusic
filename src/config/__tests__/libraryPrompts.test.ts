@@ -96,6 +96,7 @@ describe('libraryPrompts', () => {
     expect(features).not.toContain('1.8（当前版本 1.8.0.8）')
     expect(features).not.toContain('当前 1.8 的功能')
     expect(features).not.toContain('1.8（当前版本')
+    expect(features).not.toContain('AI 控制（Agent）')
     expect(FEATURES_PROMPT).toBe(features)
   })
 })

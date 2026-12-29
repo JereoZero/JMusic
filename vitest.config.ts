@@ -5,7 +5,8 @@ import path from 'path'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
-  const edition = env.VITE_APP_EDITION === 'pro' ? 'pro' : 'standard'
+  const edition =
+    env.VITE_APP_EDITION === 'pro' ? 'pro' : env.VITE_APP_EDITION === 'aura' ? 'aura' : 'standard'
 
   return {
     plugins: [react()],

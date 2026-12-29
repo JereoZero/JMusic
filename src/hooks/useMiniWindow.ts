@@ -43,6 +43,27 @@ import {
 
 /** 正常模式的最小尺寸，需与 tauri.conf.json 保持一致 */
 const NORMAL_MIN_SIZE = { width: 900, height: 600 }
+/** 隐藏/未显示窗口（尤其 macOS WKWebView）不会触发 rAF，等待两帧需带超时兜底 */
+const FRAME_SETTLE_TIMEOUT_MS = 80
+
+function waitForTwoFramesOrTimeout(timeoutMs = FRAME_SETTLE_TIMEOUT_MS): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false
+    let timer = 0
+    const finish = () => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      resolve()
+    }
+    timer = window.setTimeout(finish, timeoutMs)
+    if (typeof requestAnimationFrame !== 'function') {
+      finish()
+      return
+    }
+    requestAnimationFrame(() => requestAnimationFrame(finish))
+  })
+}
 
 async function readMonitorWorkAreas(): Promise<WorkAreaRect[]> {
   try {
@@ -381,13 +402,7 @@ export function useMiniWindow(
           // 启动即 Mini 的窗口在 native 配置里是隐藏创建的：等尺寸/位置全部落位、
           // 且 WebView 消化完新视口两帧后再通知调用方 show，避免任何中间位置闪现。
           if (initialMini) {
-            await new Promise<void>((resolve) => {
-              if (typeof requestAnimationFrame !== 'function') {
-                resolve()
-                return
-              }
-              requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-            })
+            await waitForTwoFramesOrTimeout()
             if (!cancelled) setInitialMiniFrameReady(true)
           }
           void ensureWindowResizable()
@@ -571,13 +586,7 @@ export function useMiniWindow(
         // 窗口尺寸恢复完成（或失败）后，再等两帧让 WebKit 消化新视口尺寸，然后才放行正常界面入场：
         // 正常层此时已经在 hidden 状态挂载好，避免在 320px 小窗里先布局一帧再被拉大。
         if (!cancelled) {
-          await new Promise<void>((resolve) => {
-            if (typeof requestAnimationFrame !== 'function') {
-              resolve()
-              return
-            }
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-          })
+          await waitForTwoFramesOrTimeout()
           if (!cancelled) setNormalReady(true)
         }
         // 退出 mini 后自检一次，确保窗口能继续自由缩放（macOS 上修复 resizeIncrements）

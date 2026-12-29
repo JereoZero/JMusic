@@ -2,14 +2,14 @@
 name = "jlocal"
 version = "1.14.4"
 edition = "2021"
-# 存在 src/bin/jlocal-cli.rs 时告诉 cargo / Tauri CLI 主程序是哪一个，避免打包把 CLI 当成 app 可执行文件
+# Agent / CLI 临时停用：仅构建主程序；CLI 源码保留在 src-tauri/suspended/jlocal-cli.rs
+# （移出 src/bin，避免 Tauri CLI 将其当作待打包二进制）。恢复步骤见 src/config/agentFeature.ts。
+autobins = false
 default-run = "jlocal"
 
-# 随应用分发的 Agent CLI 仅随 Pro 构建：标准版不编译、不打包 jlocal-cli
 [[bin]]
-name = "jlocal-cli"
-path = "src/bin/jlocal-cli.rs"
-required-features = ["pro-formats"]
+name = "jlocal"
+path = "src/main.rs"
 
 [dependencies]
 # Tauri 框架
@@ -102,6 +102,8 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 # Pro 构建：启用 FFmpeg 兜底解码后端（标准版不编译该模块与额外格式）
 pro-formats = []
+# Aura Beta：极简听歌双界面（Mini + 歌词样式 1），与标准版共享曲库/数据库，身份与数据目录独立
+aura-beta = []
 
 # 开发阶段使用精简调试信息：保留文件名/行号回溯，依赖不生成调试信息，
 # 降低 codegen/链接耗时与 target 体积。需要变量级完整调试时用 `--profile debugging`
@@ -111,6 +113,11 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# 依赖 debug = false 会让 Cargo 给依赖（含 proc-macro）传 -C strip=debuginfo，
+# 触发与 release 相同的 sqlx-macros 未对齐问题；仅对该包关闭 strip。
+[profile.dev.package.sqlx-macros]
+strip = false
 
 [profile.debugging]
 inherits = "dev"
