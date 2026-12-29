@@ -1,20 +1,22 @@
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { Pause, Play } from 'lucide-react'
 import { coverDataUrl } from '../../utils/coverImage'
 import { getCachedPreblurredCover, preblurCover } from '../../utils/coverPreblur'
 import type { BlurBackgroundPreset } from '../../utils/mainBackground'
-import { colord } from 'colord'
 import { cn } from '../../utils/cn'
-import { formatDuration } from '../../utils/format'
 import CrossfadeImage from '../CrossfadeImage'
-import LyricsDockControls from './lyrics/LyricsDockControls'
+import ProgressBar from './ProgressBar'
+import Tooltip from '../Tooltip'
 import LyricsCoverArt from './lyrics/LyricsCoverArt'
 import LyricsCoverHoverBadge from './lyrics/LyricsCoverHoverBadge'
+import LyricsSkipIcon from './lyrics/LyricsSkipIcon'
 
 export interface LyricsClassicImmersiveProps {
   accent: string
   accentGlow: string
   accentSoft: string
-  playBg: string
+  /** 兼容旧布局参数；P4 布局不再渲染底部播放条 */
+  playBg?: string
   styleVars: CSSProperties
   bgColor: string
   coverSrc: string | null
@@ -29,8 +31,8 @@ export interface LyricsClassicImmersiveProps {
   leaving: boolean
   suppressEnter?: boolean
   closing: boolean
-  onExit: () => void
-  /** 底栏封面缩略图退出按钮文案（Aura 回到 Mini 时覆盖缺省的“返回普通歌词页”） */
+  onExit?: () => void
+  /** 底栏封面缩略图退出按钮文案（旧布局参数，保留以兼容调用方） */
   dockExitLabel?: string
   dockExitAriaLabel?: string
   onContextMenu?: (e: MouseEvent<HTMLDivElement>) => void
@@ -41,8 +43,9 @@ export interface LyricsClassicImmersiveProps {
   onNext: () => void
   onSeek: (time: number) => void | Promise<void>
   lyricsPane: ReactNode
-  controls: ReactNode
-  actions: ReactNode
+  /** 旧布局字号按钮 / 喜欢与随机按钮；P4 不再渲染，字号仍可在整窗右键菜单调整 */
+  controls?: ReactNode
+  actions?: ReactNode
   topControls: ReactNode
   fontMenuPortal: ReactNode
 }
@@ -61,12 +64,11 @@ const CLASSIC_BG_PREBLUR_PRESET: BlurBackgroundPreset = {
   tint: 0,
 }
 
-/** 沉浸歌词 · 样式 1（经典液态玻璃全屏） */
+/** 沉浸歌词 · 样式 1（P4 光场主控前置：封面 / 标题信息 / 大播放主控 / 进度与时间收尾 + 右侧歌词） */
 export default function LyricsClassicImmersive({
   accent,
   accentGlow,
   accentSoft,
-  playBg,
   styleVars,
   bgColor,
   coverSrc,
@@ -81,9 +83,6 @@ export default function LyricsClassicImmersive({
   leaving,
   suppressEnter = false,
   closing,
-  onExit,
-  dockExitLabel,
-  dockExitAriaLabel,
   onContextMenu,
   onCoverClick,
   onOpenAlbum,
@@ -92,12 +91,9 @@ export default function LyricsClassicImmersive({
   onNext,
   onSeek,
   lyricsPane,
-  controls,
-  actions,
   topControls,
   fontMenuPortal,
 }: LyricsClassicImmersiveProps) {
-  const coverSize = 'clamp(220px, 37vh, 360px)'
   const [preblur, setPreblur] = useState<{ cover: string; url: string } | null>(() => {
     if (!coverSrc) return null
     const cached = getCachedPreblurredCover(coverSrc, CLASSIC_BG_PREBLUR_PRESET)
@@ -130,6 +126,26 @@ export default function LyricsClassicImmersive({
   }, [coverSrc])
 
   const showPreblur = Boolean(preblur && preblurFailedFor !== coverSrc)
+
+  const renderSkipButton = (direction: 'prev' | 'next') => {
+    const label = direction === 'prev' ? '上一首' : '下一首'
+    return (
+      <Tooltip label={label}>
+        <button
+          type="button"
+          data-no-drag
+          aria-label={label}
+          onClick={() => {
+            if (direction === 'prev') onPrev()
+            else onNext()
+          }}
+          className="lyrics-apple-skip lyrics-classic-skip-btn dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]"
+        >
+          <LyricsSkipIcon direction={direction} size={18} />
+        </button>
+      </Tooltip>
+    )
+  }
 
   return (
     <div
@@ -275,9 +291,6 @@ export default function LyricsClassicImmersive({
         <div className="lg-light-streak" style={{ left: '86%', opacity: 0.32 }} />
       </div>
 
-      {/* 右侧大圆弧切口：保留切掉一块的层次感，但用大半径弧线 + 柔和渐变替代背景图被 max-width 裁出的直线硬边 */}
-      <div aria-hidden="true" className="lyrics-classic-edge-cut" />
-
       {/* 顶部左侧：低干扰的正在播放模式标识（弱化英文装饰标签与厚重玻璃胶囊，保留强调点与曲名） */}
       <div className="lyrics-classic-badge pointer-events-none absolute left-[5vw] z-20 flex items-center gap-2 pr-24">
         <div className="lyrics-classic-badge-pill relative flex h-8 min-w-0 items-center gap-2 rounded-full pl-3 pr-3.5">
@@ -303,10 +316,10 @@ export default function LyricsClassicImmersive({
         </div>
       </div>
 
-      {/* 主体：左侧专辑封面舞台 + 玻璃信息卡，右侧玻璃歌词卡 */}
-      <div className="relative z-10 flex h-full items-center gap-[4vw] pb-20 pl-[5vw] pr-[max(5.5vw,88px)] pt-16">
-        <div className="flex w-[34%] max-w-[460px] shrink-0 flex-col items-center justify-center gap-5">
-          <div className="relative shrink-0" style={{ width: coverSize, height: coverSize }}>
+      {/* 主体：左侧封面 + P4 主控台（标题 / 信息 / 播控 / 进度时间），右侧歌词玻璃面板 */}
+      <div className="lyrics-classic-layout relative z-10 flex h-full items-center">
+        <div className="lyrics-classic-stage flex shrink-0 flex-col items-center justify-center">
+          <div className="lyrics-classic-cover relative shrink-0">
             {/* 封面背后的专辑色光晕 */}
             <div
               aria-hidden="true"
@@ -315,30 +328,6 @@ export default function LyricsClassicImmersive({
                 background: `radial-gradient(circle, ${accentGlow} 0%, transparent 62%)`,
                 opacity: 0.66,
               }}
-            />
-
-            {/* 单层错位玻璃方片：给封面一个克制的"陈列底座"层次 */}
-            <div
-              aria-hidden="true"
-              className="lyrics-cover-slab lg-glass pointer-events-none"
-              style={{
-                transform: 'translate(-9px, 9px) rotate(-4deg)',
-                backgroundColor: colord(accent).alpha(0.06).toRgbString(),
-                backgroundImage:
-                  'linear-gradient(140deg, rgba(255,255,255,0.1), rgba(255,255,255,0.015) 52%, rgba(255,255,255,0.05))',
-                borderColor: colord(accent).alpha(0.22).toRgbString(),
-              }}
-            />
-
-            {/* 液态玻璃光学环：静态柔环 + 缓慢旋转的棱彩折射环 */}
-            <div aria-hidden="true" className="lg-orbit-soft" />
-            <div
-              aria-hidden="true"
-              className="lg-prism-ring lg-prism-ring-spin pointer-events-none absolute left-1/2 top-1/2 h-[136%] w-[136%] -translate-x-1/2 -translate-y-1/2"
-            />
-            <div
-              aria-hidden="true"
-              className="lyrics-immersive-ring pointer-events-none absolute left-[-14%] top-[-14%] h-[128%] w-[128%] rounded-full border border-dashed border-white/[0.16]"
             />
 
             {/* 黑胶唱片：从封面右侧露出一弯，播放时极慢旋转；暂停时由外层壳向右弹出并停转 */}
@@ -408,156 +397,98 @@ export default function LyricsClassicImmersive({
             </div>
           </div>
 
-          {/* 歌曲信息液态玻璃卡（歌手 / 专辑可点击跳转对应详情） */}
-          <div
-            className="lyrics-track-card lg-glass relative w-full max-w-[420px] overflow-hidden rounded-[30px] px-6 pb-4 pt-5 text-center"
-            style={{
-              backgroundColor: colord(accent).alpha(0.055).toRgbString(),
-              backgroundImage: `radial-gradient(95% 125% at 50% 0%, ${colord(accent).alpha(0.12).toRgbString()} 0%, transparent 56%), linear-gradient(180deg, rgba(255,255,255,0.075) 0%, rgba(255,255,255,0.028) 100%)`,
-              borderColor: 'rgba(255,255,255,0.18)',
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.08), 0 24px 56px -30px rgba(0,0,0,0.48), 0 0 44px -30px ${accentGlow}`,
-            }}
-          >
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-10 top-0 h-px bg-linear-to-r from-transparent via-white/50 to-transparent"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-0 h-[2px] w-24 -translate-x-1/2 rounded-full"
-              style={{
-                background: `linear-gradient(90deg, transparent, ${accent}, transparent)`,
-                boxShadow: `0 0 16px ${accentGlow}`,
-              }}
-            />
-            <h2
-              className="truncate text-[clamp(20px,2vw,28px)] font-bold leading-tight tracking-[-0.01em] text-white"
-              style={{ textShadow: '0 2px 18px rgba(0,0,0,0.35)' }}
-            >
+          {/* P4 无框主控台：标题 / 歌手与专辑（可点击）/ 上一首-播放-下一首 / 进度条与下方两端时间 */}
+          <div className="lyrics-classic-console" data-no-drag>
+            <h2 className="lyrics-classic-title" title={title}>
               {title}
             </h2>
-            <div className="mt-2 flex min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[13.5px]">
+            <div className="lyrics-classic-meta">
               {artistNames.length > 0 ? (
                 artistNames.map((name, index) => (
-                  <span key={`${name}-${index}`} className="inline-flex min-w-0 items-center gap-1">
+                  <span key={`${name}-${index}`} className="lyrics-classic-meta-item">
                     <button
                       type="button"
                       data-no-drag
                       onClick={onOpenArtist(name)}
                       aria-label={`查看歌手 ${name}`}
                       title={`查看歌手「${name}」`}
-                      className="max-w-[180px] truncate rounded-xs transition-colors duration-200 cursor-pointer hover:text-white hover:underline underline-offset-2 decoration-white/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
+                      className="lyrics-classic-meta-link"
                     >
                       {name}
                     </button>
                     {index < artistNames.length - 1 && (
-                      <span aria-hidden="true" className="text-white/25">
+                      <span aria-hidden="true" className="lyrics-classic-meta-slash">
                         /
                       </span>
                     )}
                   </span>
                 ))
               ) : (
-                <span>{artist}</span>
+                <span className="lyrics-classic-meta-text">{artist}</span>
+              )}
+              <span aria-hidden="true" className="lyrics-classic-meta-dot">
+                ·
+              </span>
+              {albumRaw ? (
+                <button
+                  type="button"
+                  data-no-drag
+                  onClick={onOpenAlbum}
+                  aria-label={`查看专辑 ${album}`}
+                  title={`查看专辑「${album}」`}
+                  className="lyrics-classic-meta-link"
+                >
+                  专辑 {album}
+                </button>
+              ) : (
+                <span className="lyrics-classic-meta-text">专辑 {album}</span>
               )}
             </div>
 
-            <div className="mt-2.5 flex justify-center">
-              <span className="lg-glass-soft inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-white/[0.2] bg-white/[0.055] px-3 text-[11px]">
-                <span className="shrink-0 tracking-[0.14em]">专辑</span>
-                <span aria-hidden="true" className="h-3 w-px shrink-0" />
-                {albumRaw ? (
-                  <button
-                    type="button"
-                    data-no-drag
-                    onClick={onOpenAlbum}
-                    aria-label={`查看专辑 ${album}`}
-                    title={`查看专辑「${album}」`}
-                    className="max-w-[220px] truncate rounded-xs transition-colors duration-200 cursor-pointer hover:text-white hover:underline underline-offset-2 decoration-white/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60"
-                  >
-                    {album}
-                  </button>
-                ) : (
-                  <span className="truncate">{album}</span>
-                )}
-              </span>
+            <div className="lyrics-classic-controls-row">
+              {renderSkipButton('prev')}
+              <Tooltip label={isPlaying ? '暂停' : '播放'}>
+                <button
+                  type="button"
+                  data-no-drag
+                  data-playing={isPlaying ? 'true' : 'false'}
+                  aria-label={isPlaying ? '暂停播放' : '继续播放'}
+                  onClick={onCoverClick}
+                  className="lyrics-classic-play dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92]"
+                >
+                  {isPlaying ? (
+                    <Pause
+                      className="lyrics-classic-play-icon"
+                      size={22}
+                      strokeWidth={1.6}
+                      fill="currentColor"
+                    />
+                  ) : (
+                    <Play
+                      className="lyrics-classic-play-icon ml-0.5"
+                      size={22}
+                      strokeWidth={1.6}
+                      fill="currentColor"
+                    />
+                  )}
+                </button>
+              </Tooltip>
+              {renderSkipButton('next')}
             </div>
 
-            <div className="mt-2.5 flex justify-center">{actions}</div>
-
-            <div className="mt-3.5 flex items-center justify-center gap-2.5 border-t border-white/[0.09] pt-2.5">
-              <span aria-hidden="true" className="flex h-3 items-center gap-[3px]">
-                {[0, 1, 2, 3].map((i) => (
-                  <span
-                    key={i}
-                    className={cn(
-                      'eq-bar',
-                      i === 1 && 'eq-bar-delay-1',
-                      i === 2 && 'eq-bar-delay-2'
-                    )}
-                    style={{
-                      height: i === 0 || i === 3 ? 8 : 12,
-                      backgroundColor: accent,
-                      opacity: isPlaying ? 0.95 : 0.35,
-                      animationPlayState: isPlaying ? 'running' : 'paused',
-                    }}
-                  />
-                ))}
-              </span>
-              <span className="text-[10px] font-semibold tracking-[0.24em]">
-                {isPlaying ? 'PLAYING' : 'PAUSED'}
-              </span>
-              <span aria-hidden="true" className="text-white/20">
-                ·
-              </span>
-              <span className="text-[10px] tabular-nums tracking-[0.18em]">
-                {formatDuration(duration)}
-              </span>
+            <div className="lyrics-classic-progress-wrap">
+              <ProgressBar
+                variant="classic-console"
+                duration={duration}
+                onSeek={onSeek}
+                accentColor="rgba(255,255,255,0.92)"
+                tone="light"
+              />
             </div>
           </div>
         </div>
 
-        <div className="h-[min(68vh,640px)] min-w-0 flex-1">{lyricsPane}</div>
-      </div>
-
-      {/* 底部迷你玻璃播放条：小封面 + 切歌 / 播放 + 进度 */}
-      <div
-        className="absolute bottom-5 left-1/2 z-20 w-[min(740px,54vw)] -translate-x-1/2"
-        data-no-drag
-      >
-        <div
-          className="lyrics-immersive-dock lg-glass relative flex h-[60px] items-center gap-3 rounded-full pl-3.5 pr-6"
-          style={{ backgroundColor: 'rgba(255,255,255,0.065)' }}
-        >
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-12 top-0 h-px bg-linear-to-r from-transparent to-transparent"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-linear-to-r from-transparent to-transparent"
-          />
-          <LyricsDockControls
-            variant="classic"
-            coverSrc={coverSrc}
-            isPlaying={isPlaying}
-            duration={duration}
-            playBg={playBg}
-            accentGlow={accentGlow}
-            onExit={onExit}
-            exitLabel={dockExitLabel}
-            exitAriaLabel={dockExitAriaLabel}
-            onPrev={onPrev}
-            onNext={onNext}
-            onTogglePlay={onCoverClick}
-            onSeek={onSeek}
-          />
-        </div>
-      </div>
-
-      {/* 右下角：两个独立圆形字号按钮；垂直中心与底部 dock 对齐，矮窗口时由 CSS 挪到左下角避让歌词卡 */}
-      <div className="lyrics-classic-controls absolute bottom-8 right-[4.5vw] z-20" data-no-drag>
-        {controls}
+        <div className="lyrics-classic-pane-slot">{lyricsPane}</div>
       </div>
 
       {/* 右上角：所有样式共用的固定退出按钮；歌词样式统一在右键菜单切换 */}
