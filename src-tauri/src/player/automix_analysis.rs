@@ -8,6 +8,7 @@
 use kira::sound::streaming::Decoder as KiraDecoder;
 use serde::{Deserialize, Serialize};
 
+use super::automix_key::{estimate_key_from_mono, TrackKey};
 use crate::audio_decoder::AudioDecoder;
 
 /// 包络采样率（帧/秒）。
@@ -242,6 +243,9 @@ pub struct TrackAnalysis {
     /// 乐句小节数（2/4/8），由分析阶段按拍点特征自相似估计；旧缓存缺失时默认 4。
     #[serde(default = "default_phrase_bars")]
     pub phrase_bars: u8,
+    /// 调性估计；缺失或低置信度时调用方视为未知调性（不参与和声评分）。
+    #[serde(default)]
+    pub key: Option<TrackKey>,
 }
 
 impl TrackAnalysis {
@@ -1090,6 +1094,7 @@ fn shift_track_analysis(local: TrackAnalysis, segment_start_secs: f64) -> TrackA
         downbeat_index,
         downbeat_confidence: local.downbeat_confidence,
         phrase_bars: local.phrase_bars() as u8,
+        key: local.key,
     }
 }
 
@@ -1136,7 +1141,7 @@ pub fn analyze_tail_beat(path: &str) -> Result<Option<BeatGrid>, String> {
         0
     };
     let segment_start_secs = actual_frames as f64 / rate;
-    let bands = decode_envelope_bands(&mut decoder, TAIL_ANALYSIS_SECS)?;
+    let bands = decode_envelope_bands(&mut decoder, TAIL_ANALYSIS_SECS, false)?;
     if let Some(local) =
         analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
     {
@@ -1169,7 +1174,7 @@ pub fn analyze_tail_beat(path: &str) -> Result<Option<BeatGrid>, String> {
         return Ok(None);
     }
     let span_secs = (span_frames as f64 / rate).min(TAIL_ANALYSIS_SECS);
-    let bands = decode_envelope_bands(&mut decoder, span_secs)?;
+    let bands = decode_envelope_bands(&mut decoder, span_secs, false)?;
     let Some(local) = analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
     else {
         return Ok(None);
@@ -1178,18 +1183,25 @@ pub fn analyze_tail_beat(path: &str) -> Result<Option<BeatGrid>, String> {
 }
 
 fn analyze_decoder(decoder: &mut AudioDecoder) -> Result<TrackAnalysis, String> {
-    let bands = decode_envelope_bands(decoder, ANALYSIS_MAX_SECS)?;
-    analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
-        .ok_or_else(|| "音频分析置信度不足".to_string())
+    let bands = decode_envelope_bands(decoder, ANALYSIS_MAX_SECS, true)?;
+    let mut analysis = analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
+        .ok_or_else(|| "音频分析置信度不足".to_string())?;
+    analysis.key = estimate_key_from_mono(&bands.pitch_samples, bands.pitch_rate);
+    Ok(analysis)
 }
 
-/// 解码得到的分频段 RMS 包络。
+/// 解码得到的分频段 RMS 包络；`analyze_decoder` 额外捕获降采样单声道给调性分析。
 pub(crate) struct DecodedEnvelopeBands {
     pub full: Vec<f32>,
     pub low: Vec<f32>,
     pub high: Vec<f32>,
     pub rate: f64,
+    pub pitch_samples: Vec<f32>,
+    pub pitch_rate: f64,
 }
+
+/// 降采样单声道目标采样率：调性分析看 65–1000Hz 基频与泛音，约 11–12 kHz 已足够且省内存。
+const PITCH_SAMPLE_RATE_TARGET: f64 = 11_025.0;
 
 /// 低频段截止频率：突出底鼓/贝斯起音，避免持续旋律把节拍能量淹没。
 const LOW_BAND_CUTOFF_HZ: f64 = 180.0;
@@ -1202,6 +1214,7 @@ const HIGH_BAND_WEIGHT: f64 = 0.25;
 fn decode_envelope_bands(
     decoder: &mut AudioDecoder,
     max_secs: f64,
+    capture_pitch: bool,
 ) -> Result<DecodedEnvelopeBands, String> {
     let sample_rate = decoder.sample_rate();
     if sample_rate == 0 {
@@ -1214,6 +1227,15 @@ fn decode_envelope_bands(
     let mut full: Vec<f32> = Vec::with_capacity(cap);
     let mut low: Vec<f32> = Vec::with_capacity(cap);
     let mut high: Vec<f32> = Vec::with_capacity(cap);
+    let pitch_decimation = ((rate / PITCH_SAMPLE_RATE_TARGET).round() as usize).max(1);
+    let pitch_capacity = if capture_pitch {
+        ((max_secs * rate / pitch_decimation as f64) as usize).saturating_add(1)
+    } else {
+        0
+    };
+    let mut pitch_samples: Vec<f32> = Vec::with_capacity(pitch_capacity);
+    let mut pitch_acc = 0.0f64;
+    let mut pitch_count = 0usize;
     let alpha = 1.0 - (-2.0 * std::f64::consts::PI * LOW_BAND_CUTOFF_HZ / rate).exp();
     let mut low_state = 0.0f64;
     let mut full_acc = 0.0f64;
@@ -1248,6 +1270,15 @@ fn decode_envelope_bands(
             full_acc += mono * mono;
             low_acc += low_state * low_state;
             high_acc += high_sample * high_sample;
+            if capture_pitch {
+                pitch_acc += mono;
+                pitch_count += 1;
+                if pitch_count >= pitch_decimation {
+                    pitch_samples.push((pitch_acc / pitch_count as f64) as f32);
+                    pitch_acc = 0.0;
+                    pitch_count = 0;
+                }
+            }
             count += 1;
             total += 1;
             if count >= hop_frames {
@@ -1269,13 +1300,23 @@ fn decode_envelope_bands(
         low.push((low_acc / count as f64).sqrt() as f32);
         high.push((high_acc / count as f64).sqrt() as f32);
     }
+    if capture_pitch && pitch_count > pitch_decimation / 2 {
+        pitch_samples.push((pitch_acc / pitch_count as f64) as f32);
+    }
     // 解码时按整数 hop_frames 采样，实际包络帧率是 采样率 / hop_frames。
     let envelope_rate = rate / hop_frames as f64;
+    let pitch_rate = if capture_pitch {
+        rate / pitch_decimation as f64
+    } else {
+        0.0
+    };
     Ok(DecodedEnvelopeBands {
         full,
         low,
         high,
         rate: envelope_rate,
+        pitch_samples,
+        pitch_rate,
     })
 }
 
@@ -1894,6 +1935,7 @@ fn analyze_bands(
         downbeat_index: meter.downbeat_index,
         downbeat_confidence: meter.downbeat_confidence,
         phrase_bars,
+        key: None,
     })
 }
 
@@ -2909,6 +2951,7 @@ mod tests {
             strong_entry: 0.1,
             downbeat_index: 0,
             downbeat_confidence: 0.4,
+            key: None,
         };
         // 段起点 10.6s + 局部首拍 0.25s = 全局 10.85s；全局拍号 21，强拍序号应换算为 1 mod 4。
         let grid = tail_grid_from_local(&local, 10.6).expect("tail grid");
@@ -2939,6 +2982,7 @@ mod tests {
             strong_entry: 0.1,
             downbeat_index: 0,
             downbeat_confidence: 0.0,
+            key: None,
         };
         let grid = tail_grid_from_local(&local, 10.0).expect("tail grid");
         assert!((grid.beat_phase - 0.25).abs() < 1e-9);
@@ -2967,6 +3011,7 @@ mod tests {
             strong_entry: 0.3,
             downbeat_index: 0,
             downbeat_confidence: 0.0,
+            key: None,
         };
         let grid = analysis.beat_grid();
         assert!((grid.time_to_next_beat(0.25)).abs() < 1e-6);

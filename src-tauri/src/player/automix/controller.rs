@@ -108,6 +108,7 @@ pub(super) async fn run_controller(
         filter_tuning,
         current_bpm,
         next_bpm,
+        harmonic_compatibility,
     } = plan_mode_transition(
         mode,
         current_analysis.as_deref(),
@@ -125,7 +126,14 @@ pub(super) async fn run_controller(
             || plan.shape != TransitionShape::SequentialHandoff,
         "continuous AutoMix plan must never fall back to sequential handoff"
     );
-    log_transition_plan(mode, &plan, wait_beat, current_bpm, next_bpm);
+    log_transition_plan(
+        mode,
+        &plan,
+        wait_beat,
+        current_bpm,
+        next_bpm,
+        harmonic_compatibility,
+    );
 
     finish_controller_wait(
         ctx,
@@ -149,6 +157,7 @@ fn log_transition_plan(
     wait_beat: Option<BeatWait>,
     a_bpm: Option<f64>,
     b_bpm: Option<f64>,
+    harmonic_compatibility: Option<f32>,
 ) {
     let direction = plan.direction.as_str();
     let shape = plan.shape.as_str();
@@ -200,8 +209,11 @@ fn log_transition_plan(
         .fallback_reason
         .map(|reason| format!(" fallback={reason}"))
         .unwrap_or_default();
+    let key_compat = harmonic_compatibility
+        .map(|score| format!("{score:.2}"))
+        .unwrap_or_else(|| "n/a".to_string());
     info!(
-        "AutoMix plan{}: requested={} exec={} direction={} shape={} overlap={:.2}s min={:.2}s B entry={:.2}s align=({}) A_bpm={} B_bpm={}",
+        "AutoMix plan{}: requested={} exec={} direction={} shape={} overlap={:.2}s min={:.2}s B entry={:.2}s align=({}) A_bpm={} B_bpm={} key_compat={}",
         fallback,
         requested_mode.as_str(),
         plan.mode.as_str(),
@@ -212,7 +224,8 @@ fn log_transition_plan(
         plan.start_offset_b,
         alignment,
         a_bpm,
-        b_bpm
+        b_bpm,
+        key_compat
     );
 }
 

@@ -31,6 +31,8 @@ mod automix_analysis;
 #[cfg(all(test, feature = "pro-formats"))]
 mod automix_eval_tests;
 #[cfg(feature = "pro-formats")]
+mod automix_key;
+#[cfg(feature = "pro-formats")]
 mod automix_limiter;
 #[cfg(feature = "pro-formats")]
 mod automix_producer;

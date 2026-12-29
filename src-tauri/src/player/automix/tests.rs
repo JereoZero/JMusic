@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
 use super::super::automix_analysis::{BeatGrid, LoudnessProfile, TrackAnalysis};
+use super::super::automix_key::{KeyMode, TrackKey};
 use super::super::automix_producer::ProducerCandidate;
 
 #[test]
@@ -703,6 +704,7 @@ fn select_wait_grid_prefers_reliable_tail() {
         strong_entry: 0.0,
         downbeat_index: 0,
         downbeat_confidence: 0.0,
+        key: None,
     };
     // 曲首低置信、曲尾置信明显更高：即使 BPM 偏差超过 3% 也采用曲尾局部网格。
     let tail = BeatGrid {
@@ -745,6 +747,7 @@ fn select_wait_grid_uses_reliable_tail_when_head_is_weak() {
         strong_entry: 0.0,
         downbeat_index: 0,
         downbeat_confidence: 0.0,
+        key: None,
     };
     let tail = BeatGrid {
         beats_per_bar: 4,
@@ -772,6 +775,7 @@ fn select_wait_grid_rejects_octave_split_when_head_is_weak() {
         strong_entry: 0.0,
         downbeat_index: 0,
         downbeat_confidence: 0.0,
+        key: None,
     };
     let double_tail = BeatGrid {
         beats_per_bar: 4,
@@ -798,6 +802,7 @@ fn select_wait_grid_keeps_reliable_head_on_metrical_alias() {
         strong_entry: 0.0,
         downbeat_index: 0,
         downbeat_confidence: 0.0,
+        key: None,
     };
     let tail = BeatGrid {
         beats_per_bar: 4,
@@ -823,6 +828,7 @@ fn select_wait_grid_keeps_reliable_head_on_metrical_alias() {
         strong_entry: 0.0,
         downbeat_index: 0,
         downbeat_confidence: 0.0,
+        key: None,
     };
     let tail_3_2 = BeatGrid {
         beats_per_bar: 4,
@@ -1377,6 +1383,7 @@ fn beat_phrase_plan_uses_detected_meter_and_phrase_stride() {
         strong_entry: 0.0,
         downbeat_index: 0,
         downbeat_confidence: 0.5,
+        key: None,
     };
     let next = TrackAnalysis {
         beats_per_bar: 3,
@@ -1388,6 +1395,7 @@ fn beat_phrase_plan_uses_detected_meter_and_phrase_stride() {
         strong_entry: 0.25,
         downbeat_index: 0,
         downbeat_confidence: 0.5,
+        key: None,
     };
     let planned = plan_mode_transition(
         AutoMixMode::BeatPhrase,
@@ -1415,6 +1423,54 @@ fn beat_phrase_plan_uses_detected_meter_and_phrase_stride() {
         other => panic!("expected waltz phrase wait, got {other:?}"),
     }
 
+    // 和声冲突时 2-3 乐句长混降级到 2-2 强拍快接，并保留兼容分供日志/诊断。
+    let mut clashing_current = current.clone();
+    clashing_current.key = Some(TrackKey {
+        tonic: 0,
+        mode: KeyMode::Major,
+        confidence: 0.9,
+    });
+    let mut clashing_next = next.clone();
+    clashing_next.key = Some(TrackKey {
+        tonic: 6,
+        mode: KeyMode::Major,
+        confidence: 0.9,
+    });
+    let planned = plan_mode_transition(
+        AutoMixMode::BeatPhrase,
+        Some(&clashing_current),
+        None,
+        Some(&clashing_next),
+        None,
+        0.0,
+        0.0,
+    );
+    assert_eq!(planned.plan.mode, AutoMixMode::BeatQuick);
+    assert_eq!(
+        planned.plan.fallback_reason,
+        Some("harmonic_clash_shortened")
+    );
+    assert_eq!(planned.harmonic_compatibility, Some(0.15));
+    assert!(matches!(planned.wait_beat, Some(BeatWait::Beat { .. })));
+
+    // 低置信度调性视为中性：不触发和声降级。
+    clashing_next.key = Some(TrackKey {
+        tonic: 6,
+        mode: KeyMode::Major,
+        confidence: 0.1,
+    });
+    let planned = plan_mode_transition(
+        AutoMixMode::BeatPhrase,
+        Some(&clashing_current),
+        None,
+        Some(&clashing_next),
+        None,
+        0.0,
+        0.0,
+    );
+    assert_eq!(planned.plan.mode, AutoMixMode::BeatPhrase);
+    assert_eq!(planned.harmonic_compatibility, None);
+
     let six_eight_current = TrackAnalysis {
         beats_per_bar: 6,
         phrase_bars: 4,
@@ -1425,6 +1481,7 @@ fn beat_phrase_plan_uses_detected_meter_and_phrase_stride() {
         strong_entry: 0.25,
         downbeat_index: 0,
         downbeat_confidence: 0.5,
+        key: None,
     };
     let six_eight_next = TrackAnalysis {
         beat_phase: 0.25,
@@ -1512,6 +1569,7 @@ fn beat_aligned_entry_aligns_reliable_next_or_uses_first_audible() {
         strong_entry: 0.0,
         downbeat_index: 0,
         downbeat_confidence: 0.0,
+        key: None,
     };
     let next = TrackAnalysis {
         beats_per_bar: 4,
@@ -1523,6 +1581,7 @@ fn beat_aligned_entry_aligns_reliable_next_or_uses_first_audible() {
         strong_entry: 1.2,
         downbeat_index: 0,
         downbeat_confidence: 0.0,
+        key: None,
     };
     let aligned = plan_beat_aligned_entry(Some(&current), None, Some(&next), 0.0).expect("planned");
     assert!(aligned.beat_aligned);
@@ -1622,11 +1681,13 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         strong_entry: 0.5,
         downbeat_index: 0,
         downbeat_confidence: 0.5,
+        key: None,
     };
 
     // 同速：完整 12s 乐句对齐长融，不降级。
     let same = make_next(120.0);
-    let (plan, wait) = plan_smooth_long_transition(spec, Some(grid), Some(&same), 0.5, None, 0.0);
+    let (plan, wait) =
+        plan_smooth_long_transition(spec, Some(grid), Some(&same), None, 0.5, None, 0.0);
     assert_eq!(plan.mode, AutoMixMode::SmoothLong);
     assert_eq!(plan.direction, TransitionDirection::Continuous);
     assert_eq!(plan.fallback_reason, None);
@@ -1644,9 +1705,22 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
     );
     assert!(matches!(wait, Some(BeatWait::LongBlend { .. })));
 
+    // 和声冲突（调性可靠且兼容分低于阈值）：不展开 12s 长融，降级到 2-2 强拍快接。
+    let (plan, wait) =
+        plan_smooth_long_transition(spec, Some(grid), Some(&same), Some(0.15), 0.5, None, 0.0);
+    assert_eq!(plan.mode, AutoMixMode::BeatQuick);
+    assert_eq!(plan.direction, TransitionDirection::Continuous);
+    assert_eq!(plan.fallback_reason, Some("harmonic_clash_shortened"));
+    assert!(
+        plan.overlap_target >= 2.0
+            && plan.overlap_target <= super::super::automix::spec::BEAT_QUICK_OVERLAP_SECS
+    );
+    assert!(matches!(wait, Some(BeatWait::Beat { .. })));
+
     // 2.5% 曲速差：12s 超出 1/4 拍漂移上限，自动收紧为相位安全长融（约 5s）。
     let close = make_next(123.0);
-    let (plan, wait) = plan_smooth_long_transition(spec, Some(grid), Some(&close), 0.5, None, 0.0);
+    let (plan, wait) =
+        plan_smooth_long_transition(spec, Some(grid), Some(&close), None, 0.5, None, 0.0);
     assert_eq!(plan.mode, AutoMixMode::SmoothLong);
     assert_eq!(plan.fallback_reason, Some("tempo_capped_long_blend"));
     assert!(plan.overlap_target >= SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS);
@@ -1655,7 +1729,8 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
 
     // 5% 曲速差：长融安全窗口不足 3s，降级到 2-2 强拍快接。
     let quick = make_next(126.0);
-    let (plan, wait) = plan_smooth_long_transition(spec, Some(grid), Some(&quick), 0.5, None, 0.0);
+    let (plan, wait) =
+        plan_smooth_long_transition(spec, Some(grid), Some(&quick), None, 0.5, None, 0.0);
     assert_eq!(plan.mode, AutoMixMode::BeatQuick);
     assert_eq!(plan.direction, TransitionDirection::Continuous);
     assert_eq!(plan.shape, TransitionShape::EqualPowerCrossfade);
@@ -1665,7 +1740,8 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
 
     // 20% 曲速差：连 2s 拍点叠合都不安全，退到曲尾 0.3s 连续微切，绝不静默断层。
     let far = make_next(150.0);
-    let (plan, wait) = plan_smooth_long_transition(spec, Some(grid), Some(&far), 0.5, None, 0.0);
+    let (plan, wait) =
+        plan_smooth_long_transition(spec, Some(grid), Some(&far), None, 0.5, None, 0.0);
     assert_eq!(plan.mode, AutoMixMode::CutBeat);
     assert_eq!(plan.direction, TransitionDirection::Continuous);
     assert_eq!(plan.fallback_reason, Some("tempo_incompatible"));
@@ -1673,7 +1749,7 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
     assert!(wait.is_none());
 
     // 无可靠拍点（如慢歌/纯氛围）：保留 12s 连续长融，从首个可听点进入并标记原因。
-    let (plan, wait) = plan_smooth_long_transition(spec, None, Some(&same), 0.5, None, 0.0);
+    let (plan, wait) = plan_smooth_long_transition(spec, None, Some(&same), None, 0.5, None, 0.0);
     assert_eq!(plan.mode, AutoMixMode::SmoothLong);
     assert_eq!(plan.fallback_reason, Some("beat_unavailable"));
     assert_close(
@@ -1944,6 +2020,7 @@ fn test_analysis(bpm: f64) -> TrackAnalysis {
         strong_entry: 0.1,
         downbeat_index: 0,
         downbeat_confidence: 0.8,
+        key: None,
     }
 }
 
@@ -1955,7 +2032,12 @@ async fn analysis_index_persists_to_sqlite_and_invalidates_on_file_change() {
     let path = audio_path.to_string_lossy().to_string();
     let (db, _db_tmp) = crate::database::test_support::setup_db().await;
 
-    let analysis = test_analysis(128.0);
+    let mut analysis = test_analysis(128.0);
+    analysis.key = Some(TrackKey {
+        tonic: 0,
+        mode: KeyMode::Major,
+        confidence: 0.9,
+    });
     let writer = AutoMixShared::with_database(db.clone());
     writer.persist_analysis(&path, &analysis).await;
 
@@ -1966,8 +2048,9 @@ async fn analysis_index_persists_to_sqlite_and_invalidates_on_file_change() {
         .await
         .expect("分析结果应从数据库恢复");
     assert_eq!(loaded, analysis);
-    let (bpms, analyzed) = reader.producer_analysis_snapshot().await;
+    let (bpms, keys, analyzed) = reader.producer_analysis_snapshot().await;
     assert_eq!(bpms.get(&path), Some(&128.0));
+    assert_eq!(keys.get(&path), analysis.key.as_ref());
     assert!(analyzed.contains(&path));
 
     // 文件内容/大小变化后指纹失效，不再返回旧分析。

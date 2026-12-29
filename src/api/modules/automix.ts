@@ -15,6 +15,8 @@ export interface ProducerPick {
   bpmA: number | null
   bpmB: number | null
   mismatch: number | null
+  /** 当前曲与选中候选的和声兼容分；调性缺失/低置信度时为 null。 */
+  keyCompatibility: number | null
   candidateCount: number
   analyzedCount: number
 }

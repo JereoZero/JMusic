@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::automix_analysis::{tempo_relative_mismatch, TrackAnalysis};
+use super::automix_key::{key_compatibility, TrackKey, HARMONIC_COMPATIBLE_THRESHOLD};
 
 /// 一次选曲最多顺手补分析多少首尚未索引的候选，避免阻塞下一次预解码/播放。
 pub(crate) const PRODUCER_ANALYZE_BATCH: usize = 6;
@@ -42,6 +43,8 @@ pub struct ProducerPick {
     pub bpm_a: Option<f64>,
     pub bpm_b: Option<f64>,
     pub mismatch: Option<f64>,
+    /// 当前曲与选中候选的和声兼容分；任一方调性缺失/低置信度时为 None。
+    pub key_compatibility: Option<f32>,
     pub candidate_count: usize,
     pub analyzed_count: usize,
 }
@@ -64,6 +67,7 @@ struct WeightedCandidate<'a> {
     bpm_b: f64,
     mismatch: f64,
     weight: u32,
+    key_compat: Option<f32>,
 }
 
 fn pick_weighted(entries: &[WeightedCandidate<'_>], roll: f64) -> usize {
@@ -86,6 +90,7 @@ fn pick_weighted(entries: &[WeightedCandidate<'_>], roll: f64) -> usize {
 
 /// 纯函数选曲：`reliable_bpm_of(path)` 只对分析可靠（置信度达标）的候选返回 BPM。
 /// `roll` 为 [0, 1) 随机数，用于加权随机；相同输入与 roll 可复现。
+#[cfg(test)]
 pub(crate) fn select_producer_next<F>(
     current_path: &str,
     current_bpm: Option<f64>,
@@ -95,6 +100,33 @@ pub(crate) fn select_producer_next<F>(
 ) -> ProducerPick
 where
     F: Fn(&str) -> Option<f64>,
+{
+    select_producer_next_with_key(
+        current_path,
+        current_bpm,
+        None,
+        candidates,
+        reliable_bpm_of,
+        |_| None,
+        roll,
+    )
+}
+
+/// 带和声兼容评分的制作人选曲：拍速档位优先级不变，只在最先命中的同一档位内
+/// 优先选择和声兼容达到阈值的候选（再按热度权重随机）；同档没有兼容候选时
+/// 退回该档全部候选，低置信度/缺失调性一律视为中性，不会阻断选曲。
+pub(crate) fn select_producer_next_with_key<F, K>(
+    current_path: &str,
+    current_bpm: Option<f64>,
+    current_key: Option<TrackKey>,
+    candidates: &[ProducerCandidate],
+    reliable_bpm_of: F,
+    reliable_key_of: K,
+    roll: f64,
+) -> ProducerPick
+where
+    F: Fn(&str) -> Option<f64>,
+    K: Fn(&str) -> Option<TrackKey>,
 {
     let pool: Vec<&ProducerCandidate> = candidates
         .iter()
@@ -109,16 +141,18 @@ where
             bpm_a: current_bpm,
             bpm_b: None,
             mismatch: None,
+            key_compatibility: None,
             candidate_count,
             analyzed_count: 0,
         };
     }
 
-    let analyzed: Vec<(&ProducerCandidate, f64)> = pool
+    let analyzed: Vec<(&ProducerCandidate, f64, Option<TrackKey>)> = pool
         .iter()
         .filter_map(|&candidate| {
             let bpm = reliable_bpm_of(&candidate.path)?;
-            (bpm.is_finite() && bpm > 0.0).then_some((candidate, bpm))
+            let key = reliable_key_of(&candidate.path);
+            (bpm.is_finite() && bpm > 0.0).then_some((candidate, bpm, key))
         })
         .collect();
     let analyzed_count = analyzed.len();
@@ -131,6 +165,7 @@ where
                 bpm_b: 0.0,
                 mismatch: f64::NAN,
                 weight: hot_play_weight(candidate.play_count),
+                key_compat: None,
             })
             .collect();
         let chosen = &entries[pick_weighted(&entries, roll)];
@@ -141,6 +176,7 @@ where
             bpm_a: None,
             bpm_b: None,
             mismatch: None,
+            key_compatibility: None,
             candidate_count,
             analyzed_count,
         };
@@ -149,20 +185,38 @@ where
     for (tier_name, limit) in PRODUCER_TEMPO_TIERS {
         let tier_entries: Vec<WeightedCandidate<'_>> = analyzed
             .iter()
-            .filter_map(|&(candidate, bpm_b)| {
+            .filter_map(|&(candidate, bpm_b, candidate_key)| {
                 let mismatch = tempo_relative_mismatch(bpm_a, bpm_b)?;
+                let key_compat = current_key
+                    .zip(candidate_key)
+                    .and_then(|(a, b)| key_compatibility(&a, &b));
                 (mismatch <= limit + 1e-9).then_some(WeightedCandidate {
                     candidate,
                     bpm_b,
                     mismatch,
                     weight: hot_play_weight(candidate.play_count),
+                    key_compat,
                 })
             })
             .collect();
         if tier_entries.is_empty() {
             continue;
         }
-        let chosen = &tier_entries[pick_weighted(&tier_entries, roll)];
+        let key_preferred: Vec<WeightedCandidate<'_>> = tier_entries
+            .iter()
+            .copied()
+            .filter(|entry| {
+                entry
+                    .key_compat
+                    .is_some_and(|score| score >= HARMONIC_COMPATIBLE_THRESHOLD)
+            })
+            .collect();
+        let chosen_pool = if key_preferred.is_empty() {
+            &tier_entries
+        } else {
+            &key_preferred
+        };
+        let chosen = &chosen_pool[pick_weighted(chosen_pool, roll)];
         return ProducerPick {
             path: Some(chosen.candidate.path.clone()),
             reason: format!("tempo_{tier_name}"),
@@ -170,6 +224,7 @@ where
             bpm_a: Some(bpm_a),
             bpm_b: Some(chosen.bpm_b),
             mismatch: Some(chosen.mismatch),
+            key_compatibility: chosen.key_compat,
             candidate_count,
             analyzed_count,
         };
@@ -183,6 +238,7 @@ where
             bpm_b: 0.0,
             mismatch: f64::NAN,
             weight: hot_play_weight(candidate.play_count),
+            key_compat: None,
         })
         .collect();
     let chosen = &entries[pick_weighted(&entries, roll)];
@@ -193,6 +249,7 @@ where
         bpm_a: Some(bpm_a),
         bpm_b: None,
         mismatch: None,
+        key_compatibility: None,
         candidate_count,
         analyzed_count,
     }
@@ -246,6 +303,22 @@ mod tests {
             .map(|(path, bpm)| (path.to_string(), *bpm))
             .collect();
         move |path: &str| map.get(path).copied()
+    }
+
+    fn key_map(entries: &[(&str, TrackKey)]) -> impl Fn(&str) -> Option<TrackKey> {
+        let map: std::collections::HashMap<String, TrackKey> = entries
+            .iter()
+            .map(|(path, key)| (path.to_string(), *key))
+            .collect();
+        move |path: &str| map.get(path).copied()
+    }
+
+    fn key(tonic: u8, mode: super::super::automix_key::KeyMode, confidence: f32) -> TrackKey {
+        TrackKey {
+            tonic,
+            mode,
+            confidence,
+        }
     }
 
     #[test]
@@ -388,6 +461,105 @@ mod tests {
         );
         assert_eq!(pick.path, None);
         assert_eq!(pick.reason, "no_candidates");
+    }
+
+    #[test]
+    fn key_compatible_candidate_beats_hotter_clashing_candidate_in_same_tempo_tier() {
+        use super::super::automix_key::KeyMode;
+        let candidates = [
+            candidate("/clash-hot.mp3", 500),
+            candidate("/compat.mp3", 0),
+        ];
+        let bpm = bpm_map(&[("/clash-hot.mp3", 128.0), ("/compat.mp3", 127.0)]);
+        let keys = key_map(&[
+            ("/clash-hot.mp3", key(6, KeyMode::Major, 0.9)), // F# 大调，与 C 大调冲突
+            ("/compat.mp3", key(7, KeyMode::Major, 0.9)),    // G 大调，相邻五度兼容
+        ]);
+        let pick = select_producer_next_with_key(
+            "/current.mp3",
+            Some(128.0),
+            Some(key(0, KeyMode::Major, 0.9)),
+            &candidates,
+            &bpm,
+            &keys,
+            0.999,
+        );
+        assert_eq!(pick.path.as_deref(), Some("/compat.mp3"));
+        assert_eq!(pick.tier, "tight");
+        assert_eq!(pick.key_compatibility, Some(0.8));
+    }
+
+    #[test]
+    fn same_tier_falls_back_to_hot_weight_when_no_key_compatible_candidate() {
+        use super::super::automix_key::KeyMode;
+        let candidates = [candidate("/light.mp3", 0), candidate("/clash-hot.mp3", 500)];
+        let bpm = bpm_map(&[("/light.mp3", 128.0), ("/clash-hot.mp3", 127.0)]);
+        let keys = key_map(&[
+            ("/light.mp3", key(6, KeyMode::Major, 0.9)),
+            ("/clash-hot.mp3", key(6, KeyMode::Major, 0.9)),
+        ]);
+        let pick = select_producer_next_with_key(
+            "/current.mp3",
+            Some(128.0),
+            Some(key(0, KeyMode::Major, 0.9)),
+            &candidates,
+            &bpm,
+            &keys,
+            0.999,
+        );
+        // 同档没有和声兼容候选：退回该档全量热度加权，不阻断选曲。
+        assert_eq!(pick.path.as_deref(), Some("/clash-hot.mp3"));
+        assert_eq!(pick.tier, "tight");
+        assert_eq!(pick.key_compatibility, Some(0.15));
+    }
+
+    #[test]
+    fn tempo_tier_priority_still_beats_key_compatibility() {
+        use super::super::automix_key::KeyMode;
+        let candidates = [
+            candidate("/tight-clash.mp3", 0),
+            candidate("/wide-compat.mp3", 0),
+        ];
+        let bpm = bpm_map(&[("/tight-clash.mp3", 128.0), ("/wide-compat.mp3", 120.0)]);
+        let keys = key_map(&[
+            ("/tight-clash.mp3", key(6, KeyMode::Major, 0.9)),
+            ("/wide-compat.mp3", key(7, KeyMode::Major, 0.9)),
+        ]);
+        let pick = select_producer_next_with_key(
+            "/current.mp3",
+            Some(128.0),
+            Some(key(0, KeyMode::Major, 0.9)),
+            &candidates,
+            &bpm,
+            &keys,
+            0.0,
+        );
+        // 和声兼容只用于同拍速档位内排序，不能让 wide 档压过 tight 档。
+        assert_eq!(pick.path.as_deref(), Some("/tight-clash.mp3"));
+        assert_eq!(pick.tier, "tight");
+        assert_eq!(pick.key_compatibility, Some(0.15));
+    }
+
+    #[test]
+    fn low_confidence_or_missing_key_is_neutral_in_producer_pick() {
+        use super::super::automix_key::KeyMode;
+        let candidates = [
+            candidate("/unknown.mp3", 0),
+            candidate("/low-conf.mp3", 500),
+        ];
+        let bpm = bpm_map(&[("/unknown.mp3", 128.0), ("/low-conf.mp3", 127.0)]);
+        let keys = key_map(&[("/low-conf.mp3", key(6, KeyMode::Major, 0.1))]);
+        let pick = select_producer_next_with_key(
+            "/current.mp3",
+            Some(128.0),
+            Some(key(0, KeyMode::Major, 0.9)),
+            &candidates,
+            &bpm,
+            &keys,
+            0.999,
+        );
+        assert_eq!(pick.path.as_deref(), Some("/low-conf.mp3"));
+        assert_eq!(pick.key_compatibility, None);
     }
 
     #[test]

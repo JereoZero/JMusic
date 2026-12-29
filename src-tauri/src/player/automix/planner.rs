@@ -1,6 +1,7 @@
 //! AutoMix 过渡规划：把档位规格、两首曲目分析与响度材料转换为一次确定性过渡计划。
 
 use super::super::automix_analysis::{tempo_compatible_overlap_secs, BeatGrid, TrackAnalysis};
+use super::super::automix_key::{key_compatibility, HARMONIC_CLASH_THRESHOLD};
 use super::dsp::*;
 use super::select_wait_grid;
 use super::spec::*;
@@ -270,6 +271,7 @@ pub(crate) fn plan_smooth_long_transition(
     spec: ModeSpec,
     wait_grid: Option<BeatGrid>,
     next_analysis: Option<&TrackAnalysis>,
+    harmonic_compatibility: Option<f32>,
     head_entry_offset: f64,
     loudness: Option<TransitionLoudness>,
     trailing_silence: f64,
@@ -294,18 +296,22 @@ pub(crate) fn plan_smooth_long_transition(
     } else {
         next.beat_entry_offset()
     };
-    if let Some(overlap) = tempo_compatible_overlap_secs(
-        grid.bpm,
-        next.bpm,
-        spec.overlap_target,
-        SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS,
-    ) {
-        let capped = overlap + 0.05 < spec.overlap_target;
-        plan = plan.with_overlap(overlap, spec.min_overlap, long_entry);
-        if capped {
-            plan.fallback_reason = Some("tempo_capped_long_blend");
+    let harmonic_clash =
+        harmonic_compatibility.is_some_and(|score| score < HARMONIC_CLASH_THRESHOLD);
+    if !harmonic_clash {
+        if let Some(overlap) = tempo_compatible_overlap_secs(
+            grid.bpm,
+            next.bpm,
+            spec.overlap_target,
+            SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS,
+        ) {
+            let capped = overlap + 0.05 < spec.overlap_target;
+            plan = plan.with_overlap(overlap, spec.min_overlap, long_entry);
+            if capped {
+                plan.fallback_reason = Some("tempo_capped_long_blend");
+            }
+            return (plan, Some(BeatWait::LongBlend { grid }));
         }
-        return (plan, Some(BeatWait::LongBlend { grid }));
     }
     let quick_spec = AutoMixMode::BeatQuick.spec();
     if let Some(overlap) = tempo_compatible_overlap_secs(
@@ -323,7 +329,11 @@ pub(crate) fn plan_smooth_long_transition(
             trailing_silence,
         )
         .with_overlap(overlap, quick_spec.min_overlap, quick_entry);
-        quick_plan.fallback_reason = Some("tempo_fallback_to_beat_quick");
+        quick_plan.fallback_reason = Some(if harmonic_clash {
+            "harmonic_clash_shortened"
+        } else {
+            "tempo_fallback_to_beat_quick"
+        });
         return (
             quick_plan,
             Some(BeatWait::Beat {
@@ -337,7 +347,11 @@ pub(crate) fn plan_smooth_long_transition(
             head_entry_offset,
             loudness,
             trailing_silence,
-            "tempo_incompatible",
+            if harmonic_clash {
+                "harmonic_clash_tail_cut"
+            } else {
+                "tempo_incompatible"
+            },
         ),
         None,
     )
@@ -351,6 +365,8 @@ pub(crate) struct PlannedModeTransition {
     pub(crate) filter_tuning: Option<FilterTuning>,
     pub(crate) current_bpm: Option<f64>,
     pub(crate) next_bpm: Option<f64>,
+    /// 两首曲目调性均可靠时的和声兼容分；未知/低置信度时为 None。
+    pub(crate) harmonic_compatibility: Option<f32>,
 }
 
 /// 由已取得的分析材料执行纯规划（不触碰播放器状态），控制器与离线评测共用，
@@ -368,6 +384,12 @@ pub(crate) fn plan_mode_transition(
     let mut filter_entry_offset: f64 = 0.0;
     let mut current_bpm: Option<f64> = None;
     let mut next_bpm: Option<f64> = None;
+    let harmonic_compatibility = current_analysis
+        .zip(next_analysis)
+        .and_then(|(current, next)| match (current.key, next.key) {
+            (Some(a), Some(b)) => key_compatibility(&a, &b),
+            _ => None,
+        });
     let filter_tuning = FilterTuning::for_mode(mode);
     let spec = mode.spec();
 
@@ -390,6 +412,7 @@ pub(crate) fn plan_mode_transition(
                     spec,
                     wait_grid,
                     next_analysis,
+                    harmonic_compatibility,
                     head_entry_offset,
                     loudness,
                     trailing_silence,
@@ -447,6 +470,8 @@ pub(crate) fn plan_mode_transition(
             }
             AutoMixMode::BeatPhrase | AutoMixMode::BeatPhraseQuick => {
                 let phrase_long = mode == AutoMixMode::BeatPhrase;
+                let harmonic_shorten = phrase_long
+                    && harmonic_compatibility.is_some_and(|score| score < HARMONIC_CLASH_THRESHOLD);
                 let downbeat_wait = current_analysis
                     .and_then(|a| select_wait_grid(a, tail_grid))
                     .filter(|(grid, _)| grid.has_reliable_downbeat());
@@ -469,7 +494,7 @@ pub(crate) fn plan_mode_transition(
                         } else {
                             b.downbeat_entry_offset()
                         };
-                        if entry_aligned {
+                        if entry_aligned && !harmonic_shorten {
                             // 乐句长叠合要求完整目标窗口都保持在对齐拍内；若曲速差会把
                             // 允许重叠压短，则直接降级到短拍点叠合（2-2），避免实际乐句
                             // 边界把重叠拉回目标长度后拍点漂移超标。
@@ -536,7 +561,11 @@ pub(crate) fn plan_mode_transition(
                                 quick_spec.min_overlap,
                                 entry.start_offset,
                             );
-                            plan.fallback_reason = Some("phrase_or_tempo_fallback_to_beat_quick");
+                            plan.fallback_reason = Some(if harmonic_shorten {
+                                "harmonic_clash_shortened"
+                            } else {
+                                "phrase_or_tempo_fallback_to_beat_quick"
+                            });
                             wait_beat = Some(BeatWait::Beat {
                                 grid: entry.wait_grid,
                                 min_overlap: quick_spec.min_overlap,
@@ -664,6 +693,7 @@ pub(crate) fn plan_mode_transition(
         filter_tuning,
         current_bpm,
         next_bpm,
+        harmonic_compatibility,
     }
 }
 
@@ -680,6 +710,8 @@ pub(crate) struct ModePlanSummary {
     pub(crate) start_offset_b: f64,
     pub(crate) fallback_reason: Option<&'static str>,
     pub(crate) filter_tuning: Option<FilterTuning>,
+    /// 两首曲目调性均可靠时的和声兼容分；未知/低置信度时为 None。
+    pub(crate) harmonic_compatibility: Option<f32>,
     /// 顺序交接：旧曲全频淡出的目标时长（秒）。
     pub(crate) handoff_fade_secs: Option<f64>,
 }
@@ -714,6 +746,7 @@ pub(crate) fn plan_mode_summary(
         start_offset_b: planned.plan.start_offset_b,
         fallback_reason: planned.plan.fallback_reason,
         filter_tuning: planned.filter_tuning,
+        harmonic_compatibility: planned.harmonic_compatibility,
         handoff_fade_secs: (planned.plan.shape == TransitionShape::SequentialHandoff).then(|| {
             planned
                 .plan

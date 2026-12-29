@@ -1634,6 +1634,7 @@ describe('playerStore - 制作人模式随机热播选曲', () => {
     bpmA: 128,
     bpmB: 128,
     mismatch: 0,
+    keyCompatibility: null,
     candidateCount: 2,
     analyzedCount: 2,
   })

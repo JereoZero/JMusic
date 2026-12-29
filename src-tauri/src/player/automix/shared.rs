@@ -19,10 +19,11 @@ use super::super::automix_analysis::{
     analyze_file, analyze_head_loudness, analyze_tail_beat, analyze_tail_loudness, BeatGrid,
     LoudnessProfile, TrackAnalysis,
 };
+use super::super::automix_key::TrackKey;
 use super::super::automix_limiter::AutoMixLimiterHandle;
 use super::super::automix_producer::{
-    reliable_bpm, select_analysis_batch, select_producer_next, ProducerCandidate, ProducerPick,
-    PRODUCER_ANALYZE_BATCH,
+    reliable_bpm, select_analysis_batch, select_producer_next_with_key, ProducerCandidate,
+    ProducerPick, PRODUCER_ANALYZE_BATCH,
 };
 use super::super::gapless::GaplessState;
 use super::super::output::{AudioEngine, DeckFilterHandle, DeckVocalHandle};
@@ -33,7 +34,7 @@ use super::dsp::filter_sweep_cutoff_to;
 use super::schedule::{ScheduleTimingStats, TransitionScheduleReport};
 use super::spec::*;
 
-pub(crate) const AUTOMIX_ANALYSIS_VERSION: i64 = 2;
+pub(crate) const AUTOMIX_ANALYSIS_VERSION: i64 = 3;
 
 /// 制作人模式索引里按文件指纹校验过的一首曲目分析。
 #[derive(Debug, Clone)]
@@ -831,13 +832,18 @@ impl AutoMixShared {
         );
     }
 
-    /// 制作人模式选曲快照：可靠 BPM 表 + 已有分析结果的全部路径（含不可靠结果，避免反复补分析）。
+    /// 制作人模式选曲快照：可靠 BPM 表、可靠调性表 + 已有分析结果的全部路径（含不可靠结果，避免反复补分析）。
     pub(crate) async fn producer_analysis_snapshot(
         &self,
-    ) -> (HashMap<String, f64>, HashSet<String>) {
+    ) -> (
+        HashMap<String, f64>,
+        HashMap<String, TrackKey>,
+        HashSet<String>,
+    ) {
         self.ensure_producer_index_loaded().await;
         let guard = self.producer_index.lock().await;
         let mut bpm_by_path = HashMap::new();
+        let mut key_by_path = HashMap::new();
         let mut analyzed_paths = HashSet::new();
         if let Some(index) = guard.as_ref() {
             for (path, entry) in index {
@@ -845,9 +851,12 @@ impl AutoMixShared {
                 if let Some(bpm) = reliable_bpm(&entry.analysis) {
                     bpm_by_path.insert(path.clone(), bpm);
                 }
+                if let Some(key) = entry.analysis.key.filter(|key| key.is_reliable()) {
+                    key_by_path.insert(path.clone(), key);
+                }
             }
         }
-        (bpm_by_path, analyzed_paths)
+        (bpm_by_path, key_by_path, analyzed_paths)
     }
 
     /// 制作人模式下一首选择：当前曲 BPM 锚点 + 候选拍速分档 + 热度加权随机；
@@ -860,13 +869,19 @@ impl AutoMixShared {
     ) -> ProducerPick {
         let current_analysis = self.ensure_analysis(current_path, None).await;
         let current_bpm = current_analysis.as_deref().and_then(reliable_bpm);
-        let (bpm_by_path, analyzed_paths) = self.producer_analysis_snapshot().await;
+        let current_key = current_analysis
+            .as_deref()
+            .and_then(|analysis| analysis.key)
+            .filter(|key| key.is_reliable());
+        let (bpm_by_path, key_by_path, analyzed_paths) = self.producer_analysis_snapshot().await;
         let roll = random_roll();
-        let mut pick = select_producer_next(
+        let mut pick = select_producer_next_with_key(
             current_path,
             current_bpm,
+            current_key,
             &candidates,
             |path| bpm_by_path.get(path).copied(),
+            |path| key_by_path.get(path).copied(),
             roll,
         );
         if current_bpm.is_some() {
@@ -888,12 +903,14 @@ impl AutoMixShared {
                     for handle in handles {
                         let _ = handle.await;
                     }
-                    let (bpm_by_path, _) = self.producer_analysis_snapshot().await;
-                    pick = select_producer_next(
+                    let (bpm_by_path, key_by_path, _) = self.producer_analysis_snapshot().await;
+                    pick = select_producer_next_with_key(
                         current_path,
                         current_bpm,
+                        current_key,
                         &candidates,
                         |path| bpm_by_path.get(path).copied(),
+                        |path| key_by_path.get(path).copied(),
                         random_roll(),
                     );
                 } else {
@@ -907,14 +924,27 @@ impl AutoMixShared {
                 }
             }
         }
+        let key_label = |key: Option<TrackKey>| {
+            key.and_then(|key| key.camelot_label())
+                .unwrap_or_else(|| "n/a".to_string())
+        };
+        let key_a = key_label(current_key);
+        let key_b = key_label(
+            pick.path
+                .as_deref()
+                .and_then(|path| key_by_path.get(path).copied()),
+        );
         info!(
-            "Producer pick: path={:?} reason={} tier={} bpm_a={:?} bpm_b={:?} mismatch={:?} analyzed={}/{}",
+            "Producer pick: path={:?} reason={} tier={} bpm_a={:?} bpm_b={:?} mismatch={:?} key_compat={:?} key_a={} key_b={} analyzed={}/{}",
             pick.path,
             pick.reason,
             pick.tier,
             pick.bpm_a,
             pick.bpm_b,
             pick.mismatch,
+            pick.key_compatibility,
+            key_a,
+            key_b,
             pick.analyzed_count,
             pick.candidate_count
         );
