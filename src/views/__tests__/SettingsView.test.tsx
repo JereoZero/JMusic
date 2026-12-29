@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { Activity } from 'react'
 import { render, screen, fireEvent, waitFor, cleanup, configure, within } from '../../test/utils'
 import SettingsView from '../SettingsView'
-import { APP_CONFIG } from '../../config'
 import { IS_PRO_EDITION } from '../../config/edition'
 import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
@@ -382,7 +381,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
   })
 
-  it('原「介绍」内容并入通用页最底部，Pro 显示 Agent / 调试标签，标准版隐藏 Agent / 调试入口', async () => {
+  it('原「介绍」内容并入通用页最底部，Pro 显示调试标签；Agent 临时停用且标准版隐藏调试入口', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     // 「通用」页的关于区块显示当前版本号
@@ -390,26 +389,16 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     const tabs = screen.getAllByRole('button', { name: /^(通用|视听|Agent|调试)$/ })
     expect(tabs.map((tab) => tab.textContent)).toEqual(
-      IS_PRO_EDITION ? ['通用', '视听', 'Agent', '调试'] : ['通用', '视听']
+      IS_PRO_EDITION ? ['通用', '视听', '调试'] : ['通用', '视听']
     )
     expect(screen.queryByRole('button', { name: '介绍' })).toBeNull()
     expect(screen.queryByRole('button', { name: '关闭设置' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Agent 控制（调试中）' })).toBeNull()
 
     if (IS_PRO_EDITION) {
       expect(screen.getByRole('button', { name: '调试' })).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
-      await waitFor(() =>
-        expect(screen.getByRole('heading', { name: 'Agent 控制（调试中）' })).toBeInTheDocument()
-      )
-      await waitFor(() => expect(mockAgentApi.getAgentCliInfo).toHaveBeenCalled())
-      expect(document.querySelector('[data-agent-cli-path]')?.textContent).toBe(
-        '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli'
-      )
-      expect(screen.getByText('已开启')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '复制 Agent Skill' })).toBeEnabled()
-      fireEvent.click(screen.getByRole('button', { name: '通用' }))
     } else {
-      expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull()
       expect(screen.queryByRole('button', { name: '调试' })).toBeNull()
     }
 
@@ -434,12 +423,9 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(guideQueries.getByText('主题色随专辑变')).toBeInTheDocument()
     expect(guideQueries.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
     expect(guideQueries.getByText(/\.jlocal\/music\.db/)).toBeInTheDocument()
-    if (IS_PRO_EDITION) {
-      expect(guideQueries.getByText('AI 控制')).toBeInTheDocument()
-      expect(guideQueries.getByText(/对正在播放的单曲喜欢/)).toBeInTheDocument()
-      expect(guideQueries.getByText(/代码层白名单/)).toBeInTheDocument()
-    } else {
-      expect(guideQueries.queryByText('AI 控制')).toBeNull()
+    expect(guideQueries.queryByText('AI 控制')).toBeNull()
+    expect(guideQueries.queryByText(/代码层白名单/)).toBeNull()
+    if (!IS_PRO_EDITION) {
       expect(guideQueries.queryByText(/Mac 液态玻璃/)).toBeNull()
     }
     expect(guideQueries.queryByText('整窗可拖')).toBeNull()
@@ -469,44 +455,23 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await waitFor(() => expect(screen.queryByText('AutoMix 自动混音')).toBeNull())
   })
 
-  it('Agent 页可预览并复制当前界面 Skill，也可切换本机 Agent 控制开关', async () => {
+  it('Agent / CLI 临时停用：Pro 不显示 Agent 页签、不请求 Agent 状态且旧缓存回退通用页', async () => {
     if (!IS_PRO_EDITION) return
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    })
+    resetSettingsViewCache()
+    mockAgentApi.getAgentControlStatus.mockClear()
+    mockAgentApi.getAgentCliInfo.mockClear()
+    const first = render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Agent 控制（调试中）' })).toBeNull()
+    expect(mockAgentApi.getAgentControlStatus).not.toHaveBeenCalled()
+    expect(mockAgentApi.getAgentCliInfo).not.toHaveBeenCalled()
+    first.unmount()
+
+    updateSettingsViewCache({ activeTab: 'agent' })
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
-
-    fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
-    await waitFor(() => expect(mockAgentApi.getAgentCliInfo).toHaveBeenCalled())
-    await waitFor(() => expect(mockAgentApi.getAgentControlStatus).toHaveBeenCalled())
-
-    const preview = document.querySelector('[data-agent-skill-preview]') as HTMLElement
-    expect(preview.textContent).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
-    expect(preview.textContent).toContain(
-      '/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli help'
-    )
-    expect(preview.textContent).toContain(`当前是 JlocalMusic ${APP_CONFIG.version}`)
-    expect(preview.textContent).toContain('侧栏主页面为「喜欢 / 歌单 / 本地 / 专辑 / 历史 / 隐藏」')
-    expect(preview.textContent).toContain('mini 模式专辑下方的「正在播放列表」')
-    expect(preview.textContent).toContain('禁止任何删除')
-    expect(preview.textContent).toContain('jlocal-cli mini queue on')
-
-    fireEvent.click(screen.getByRole('switch', { name: '允许本机 Agent 控制' }))
-    await waitFor(() => expect(mockAgentApi.setAgentControlEnabled).toHaveBeenCalledWith(false))
-    expect(screen.getByText('已关闭')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '复制 Agent Skill' }))
-    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
-    const copied = writeText.mock.calls[0][0] as string
-    expect(copied).toContain(`当前是 JlocalMusic ${APP_CONFIG.version}`)
-    expect(copied).toContain(
-      'jlocal-cli view <liked|history|local|albums|artists|playlists|hidden|settings>'
-    )
-    expect(copied).toContain('jlocal-cli mini queue on')
-    expect(copied).toContain('/Applications/JlocalMusic.app/Contents/MacOS/jlocal-cli')
+    expect(getSettingsViewCache().activeTab).toBe('general')
   })
 
   it('通用页音乐文件夹下方有歌曲管理卡片与常驻「初次使用」栏，可复制修复与功能提示词', async () => {
@@ -563,10 +528,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(featuresPrompt).toContain('明确不支持或有限制的功能')
     expect(featuresPrompt).toContain('没有在线音乐流媒体曲库')
     expect(featuresPrompt).toContain('统一的播放队列')
+    expect(featuresPrompt).not.toContain('设置 → Agent')
+    expect(featuresPrompt).not.toContain('AI 控制（Agent）')
     if (IS_PRO_EDITION) {
-      expect(featuresPrompt).toContain('设置 → Agent')
+      expect(featuresPrompt).toContain('Mac 液态玻璃')
     } else {
-      expect(featuresPrompt).not.toContain('设置 → Agent')
       expect(featuresPrompt).not.toContain('Mac 液态玻璃')
     }
     expect(featuresPrompt).toContain('240–800')

@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+
+/**
+ * 临时停用：Pro 构建的 `@agent-bridge` 当前解析到空占位实现，本文件不会挂载；
+ * 恢复步骤见 `src/config/agentFeature.ts`。
+ */
 import { acquireAgentControlListener, notifyAgentControlUiReady } from '../agent/agentController'
 import { registerAgentUiHandlers, type AgentViewTarget } from '../agent/agentUiBridge'
 import { CLOSE_LYRICS_EVENT, LOCATE_CURRENT_EVENT } from './index'

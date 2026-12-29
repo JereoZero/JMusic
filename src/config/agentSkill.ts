@@ -1,6 +1,9 @@
 /**
  * Settings → Agent 页面一键复制的 Skill 文本。
  *
+ * 临时停用：Agent 控制 / CLI / Skill 当前不进入应用包，也不需要为新功能同步维护本文件；
+ * 恢复步骤见 `src/config/agentFeature.ts`。
+ *
  * 权限边界：只允许通过 `jlocal-cli` 执行 JlocalMusic 代码层白名单内的命令；
  * 任何删除歌单 / 本地文件、写入 / 文件 / 代码访问或白名单外命令都会被程序拒绝。
  * 命令实现见 `src-tauri/src/agent_control.rs` 与 `src/agent/agentController.ts`。

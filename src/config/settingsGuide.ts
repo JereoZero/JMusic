@@ -1,6 +1,7 @@
 import { MOD_KEY_LABEL } from '../utils/platform'
 import { IMMERSIVE_STYLE_RANGE_LABEL } from '../utils/lyricsStyle'
 import { IS_PRO_EDITION } from './edition'
+import { AGENT_CONTROL_ENABLED } from './agentFeature'
 
 /** 通用页底部介绍内容（模块级常量，避免每次渲染重建） */
 export interface GuideItem {
@@ -49,7 +50,7 @@ export const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
   {
     title: '特色功能',
     items: [
-      ...(IS_PRO_EDITION
+      ...(IS_PRO_EDITION && AGENT_CONTROL_ENABLED
         ? [
             {
               title: 'AI 控制',

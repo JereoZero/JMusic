@@ -5,13 +5,16 @@
  * - repair：交给能执行本机文件/网络操作的 AI，处理 FixBox / JfixMusic 覆盖不了的长尾资料问题。
  * - features：交给普通聊天 AI，用来了解 JlocalMusic 的功能与限制。
  *
- * 长期维护约定（与 src/config/agentSkill.ts 相同）：
+ * 长期维护约定：
  * 不必每个小版本都改；每累计若干版本，或当软件新增/调整功能、默认设置、支持格式、
  * 目录结构或修复流程时，发版前统一校对并同步更新这两段提示词与设置页说明。
+ * Agent 控制 / CLI / Skill 当前临时停用（见 src/config/agentFeature.ts），维护本文件时
+ * 不需要再同步 Agent Skill 或为 CLI 兼容补文案。
  * 维护任务记录在任务列表「046 歌曲管理提示词长线维护」与 docs/PROJECT.md「已知待办项」。
  */
 import { APP_CONFIG } from './index'
 import { IS_PRO_EDITION } from './edition'
+import { AGENT_CONTROL_ENABLED } from './agentFeature'
 import { IMMERSIVE_STYLE_RANGE_LABEL } from '../utils/lyricsStyle'
 
 export interface LibraryPromptItem {
@@ -107,7 +110,7 @@ JlocalMusic 是用 Tauri 2 编写的 Windows / macOS 本地音乐播放器，不
 - 当前构建是${EDITION_LABEL}，当前版本 ${APP_CONFIG.version}。
 - ${
     IS_PRO_EDITION
-      ? 'Pro 版在标准版基础上额外开放全屏歌词样式 4 与 Apple 原生歌词样式 7，支持 WMA / APE / TAK / MPC / WV / TTA 等扩展格式回退，并可在「设置 → 调试 → 开发者模式 → Pro 扩展格式」按运行时开关逐个启停上述格式与 MKA、AC-3 / E-AC-3 / DTS / DTS-HD 裸流（实验性，默认关闭），并提供 Agent 页面、「Mac 液态玻璃」整屏主题与液态玻璃质感开关；普通版保留全屏歌词样式 1–3 与 6，不编译 FFmpeg 后端与 Pro 扩展格式。'
+      ? 'Pro 版在标准版基础上额外开放全屏歌词样式 4 与 Apple 原生歌词样式 7，支持 WMA / APE / TAK / MPC / WV / TTA 等扩展格式回退，并可在「设置 → 调试 → 开发者模式 → Pro 扩展格式」按运行时开关逐个启停上述格式与 MKA、AC-3 / E-AC-3 / DTS / DTS-HD 裸流（实验性，默认关闭），并提供「Mac 液态玻璃」整屏主题与液态玻璃质感开关；普通版保留全屏歌词样式 1–3 与 6，不编译 FFmpeg 后端与 Pro 扩展格式。'
       : '普通版保留全屏歌词样式 1–3 与 6（Apple DOM 扫光），不编译 FFmpeg 后端与 Pro 扩展格式；全屏歌词样式 4、7、扩展格式回退与玻璃背景主题需使用 Pro 版。'
   }两端主体功能与版本号一致，WVC 仍不支持。
 
@@ -126,7 +129,7 @@ JlocalMusic 是用 Tauri 2 编写的 Windows / macOS 本地音乐播放器，不
       : '四档基础背景（渐变 1/2、模糊 1/2）；新用户默认「渐变 1」、主题色「随专辑」、Logo 跟随主题色开启、界面缩放 1.0×、关闭窗口默认最小化到托盘；主题色支持预设 / 自定义 / 自由选色 / 随专辑，界面缩放九档（0.7×–1.3×），支持中文 / 英文；macOS 原生材质与原生 Mini 默认开启。'
   }
 ${
-  IS_PRO_EDITION
+  IS_PRO_EDITION && AGENT_CONTROL_ENABLED
     ? `- AI 控制（Agent）：在「设置 → Agent」开启本机 Agent 控制并复制 Skill 后，AI 可通过随软件提供的 jlocal-cli 在代码层白名单内查歌单 / 搜索 / 查歌手与专辑、切换页面与详情、播放指定歌曲 / 歌单 / 歌手 / 专辑、播放暂停 / 切歌 / 音量进度 / 四档播放模式、切换歌词 / 全屏歌词样式 ${IMMERSIVE_STYLE_RANGE_LABEL} / mini 歌词 / mini「正在播放列表」/ mini 模式 / 侧栏 / 播放队列 / 定位当前，并对正在播放的单曲喜欢 / 取消喜欢 / 隐藏 / 恢复 / 加入已有歌单；应用未启动时可自动唤起。不支持修改设置、删除歌单、操作本地文件或系统命令。
 `
     : ''
@@ -136,7 +139,7 @@ ${
 - 没有在线音乐流媒体曲库，不需要账号，也没有云同步或在线搜索 / 下载歌曲。
 - 软件本身不能修改音频标签、内嵌封面或歌词内容；缺少歌词 / 封面 / 格式异常优先用 FixBox / JfixMusic 一键处理，长尾问题再交给执行型 AI（可在「设置 → 通用 → 歌曲管理 → 初次使用」复制「修复曲库」提示词）。
 ${
-  IS_PRO_EDITION
+  IS_PRO_EDITION && AGENT_CONTROL_ENABLED
     ? '- AI 控制不支持删除歌单、修改设置、直接操作本地歌曲文件、批量修改歌曲状态或执行任意系统命令。\n'
     : ''
 }- 「隐藏」只是软件内过滤，不删除本地歌曲文件。`
