@@ -491,7 +491,7 @@ describe('LyricsView', () => {
     const onClose = vi.fn()
     render(<LyricsView onClose={onClose} mode="aura" />)
 
-    expect(screen.getByText('LIQUID LYRICS')).toBeInTheDocument()
+    expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
     expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '退出全屏歌词' })).not.toBeInTheDocument()
     const exits = screen.getAllByRole('button', { name: '返回小窗' })
@@ -511,7 +511,7 @@ describe('LyricsView', () => {
   it('Aura 模式按 Esc 直接返回小窗，不落到普通歌词页', async () => {
     const onClose = vi.fn()
     render(<LyricsView onClose={onClose} mode="aura" />)
-    expect(screen.getByText('LIQUID LYRICS')).toBeInTheDocument()
+    expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
 
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
