@@ -16,40 +16,35 @@ import { loadLyricSource, resetLyricsCacheForTests } from '../../utils/lyricsCac
 import { resetParsedLyricsCacheForTests } from '../../utils/lyricsParser'
 import { IS_PRO_EDITION } from '../../config/edition'
 
-const {
-  mockSong,
-  mockTogglePlay,
-  mockLyricsState,
-  mockCoverState,
-  mockPlayerStoreState,
-} = vi.hoisted(() => {
-  const mockSong = {
-    id: '1',
-    title: 'Test Song',
-    artist: 'Test Artist',
-    album: 'Test Album',
-    duration: 180,
-    path: '/test/song.mp3',
-    created_at: '2024-01-01T00:00:00Z',
-  } as Song
-  const mockTogglePlay = vi.fn()
-  const mockLyricsState = {
-    content: '[00:00.00]这是第一句歌词\n[00:05.00]这是第二句歌词',
-  }
-  const mockCoverState = {
-    cover: null as string | null,
-    isLoading: false,
-    isSettled: true,
-  }
-  const mockPlayerStoreState = {
-    currentSong: mockSong,
-    currentTime: 0,
-    isPlaying: true,
-    seek: vi.fn(),
-    togglePlay: mockTogglePlay,
-  }
-  return { mockSong, mockTogglePlay, mockLyricsState, mockCoverState, mockPlayerStoreState }
-})
+const { mockSong, mockTogglePlay, mockLyricsState, mockCoverState, mockPlayerStoreState } =
+  vi.hoisted(() => {
+    const mockSong = {
+      id: '1',
+      title: 'Test Song',
+      artist: 'Test Artist',
+      album: 'Test Album',
+      duration: 180,
+      path: '/test/song.mp3',
+      created_at: '2024-01-01T00:00:00Z',
+    } as Song
+    const mockTogglePlay = vi.fn()
+    const mockLyricsState = {
+      content: '[00:00.00]这是第一句歌词\n[00:05.00]这是第二句歌词',
+    }
+    const mockCoverState = {
+      cover: null as string | null,
+      isLoading: false,
+      isSettled: true,
+    }
+    const mockPlayerStoreState = {
+      currentSong: mockSong,
+      currentTime: 0,
+      isPlaying: true,
+      seek: vi.fn(),
+      togglePlay: mockTogglePlay,
+    }
+    return { mockSong, mockTogglePlay, mockLyricsState, mockCoverState, mockPlayerStoreState }
+  })
 
 vi.mock('../../stores/playerStore', () => {
   const storeState = mockPlayerStoreState

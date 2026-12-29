@@ -458,8 +458,7 @@ export default function EntityRail<T>({
         if (scrollViewTopRef.current === null) {
           scrollViewTopRef.current = el.getBoundingClientRect().top
         }
-        const nextPointerY =
-          pointerClientYRef.current - (scrollViewTopRef.current ?? 0) + nextTop
+        const nextPointerY = pointerClientYRef.current - (scrollViewTopRef.current ?? 0) + nextTop
         pointerYRef.current = nextPointerY
         lastPointerYRef.current = nextPointerY
       }
