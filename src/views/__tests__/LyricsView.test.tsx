@@ -202,6 +202,9 @@ describe('LyricsView', () => {
     expect(resumeBtn.className).toContain('absolute')
     expect(resumeBtn.className).toContain('z-30')
     expect(resumeBtn.className).not.toContain('m3-state')
+    expect(resumeBtn.className).toContain('dock-hover-scale')
+    expect(resumeBtn.className).toContain('[--dock-hover-scale:1.04]')
+    expect(resumeBtn.className).toContain('[--dock-press-scale:0.96]')
     // 直接挂在滚动容器下（与带 mask 的歌词视口同级），不会被歌词视口的 overflow-hidden 裁掉
     expect(resumeBtn.parentElement).toBe(scrollArea)
 
@@ -697,11 +700,11 @@ describe('LyricsView', () => {
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
       const expectedStyleLabels = IS_PRO_EDITION
-        ? ['1', '2', '3', '4', '6', '7']
-        : ['1', '2', '3', '6']
+        ? ['1', '2', '3', '4', '6-1', '6-2', '7']
+        : ['1', '2', '3', '6-1', '6-2']
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(expectedStyleLabels)
       for (const btn of styleButtons) {
-        expect(btn).toHaveClass('h-7', 'w-7', 'rounded-full')
+        expect(btn).toHaveClass('h-7', 'min-w-[28px]', 'rounded-full')
       }
       const styleGroup = styleButtons[0].parentElement?.parentElement
       expect(styleGroup).toHaveClass('flex')
@@ -710,6 +713,40 @@ describe('LyricsView', () => {
       expect(styleButtons.map((btn) => btn.getAttribute('aria-label'))).toEqual(
         expectedStyleLabels.map((label) => `切换歌词样式 ${label}`)
       )
+    } finally {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+    }
+  })
+
+  it('沉浸歌词右键菜单可在 6-1 与 6-2 之间切换并持久化', async () => {
+    localStorage.removeItem('jlocal:lyrics-immersive-style')
+    try {
+      render(<LyricsView onClose={() => {}} />)
+      await screen.findByText('这是第一句歌词')
+      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+      })
+
+      let line = document.querySelector('[data-line-index]') as HTMLElement
+      fireEvent.contextMenu(line)
+      const btn62 = screen.getByRole('menuitemradio', { name: '切换歌词样式 6-2' })
+      expect(screen.getByRole('menuitemradio', { name: '切换歌词样式 6-1' })).toBeInTheDocument()
+      fireEvent.click(btn62)
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="apple-css-2"]')).toBeInTheDocument()
+      })
+      expect(document.querySelector('[data-apple-css-variant="6-2"]')).toBeInTheDocument()
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css-2')
+
+      line = document.querySelector('[data-line-index]') as HTMLElement
+      fireEvent.contextMenu(line)
+      fireEvent.click(screen.getByRole('menuitemradio', { name: '切换歌词样式 6-1' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+      })
+      expect(document.querySelector('[data-apple-css-variant="6-1"]')).toBeInTheDocument()
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css')
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
@@ -1233,7 +1270,7 @@ describe('LyricsView', () => {
       const styleButtons = Array.from(
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
-      expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '2', '3', '6'])
+      expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '2', '3', '6-1', '6-2'])
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
@@ -1262,7 +1299,7 @@ describe('LyricsView', () => {
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(
-        IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7'] : ['1', '2', '3', '6']
+        IS_PRO_EDITION ? ['1', '2', '3', '4', '6-1', '6-2', '7'] : ['1', '2', '3', '6-1', '6-2']
       )
       expect(styleButtons[0]).toHaveAttribute('aria-checked', 'true')
       expect(styleButtons[1]).toHaveAttribute('aria-checked', 'false')

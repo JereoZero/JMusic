@@ -109,6 +109,49 @@ fn auto_hide_encrypted_song_paths(songs: &[crate::database::Song]) -> Vec<String
         .collect()
 }
 
+/// 对比扫描前后的封面 token 快照，找出需要让前端精确失效的歌曲路径。
+///
+/// - 已存在路径：封面 token 变化（换图/清空封面）才列出；
+/// - 扫描期间被清理掉的旧路径：列为失效，避免前端残留旧封面；
+/// - 新增路径不在结果里：前端本来没有该路径的封面缓存。
+fn compute_changed_cover_paths(
+    before: &[(String, Option<String>)],
+    after: &[(String, Option<String>)],
+) -> Vec<String> {
+    let before_map: std::collections::HashMap<String, Option<String>> =
+        before.iter().cloned().collect();
+    let after_map: std::collections::HashMap<String, Option<String>> =
+        after.iter().cloned().collect();
+    let mut changed = Vec::new();
+    for (path, after_cover) in &after_map {
+        if let Some(before_cover) = before_map.get(path) {
+            if before_cover != after_cover {
+                changed.push(path.clone());
+            }
+        }
+    }
+    for path in before_map.keys() {
+        if !after_map.contains_key(path) {
+            changed.push(path.clone());
+        }
+    }
+    changed.sort();
+    changed.dedup();
+    changed
+}
+
+/// 两侧快照都完整时才计算精确变化路径；任一侧缺失都返回 `None`，
+/// 由前端回退为全量失效，避免只拿到单侧全量路径时误判变化范围。
+fn resolve_changed_cover_paths(
+    before: Option<&[(String, Option<String>)]>,
+    after: Option<&[(String, Option<String>)]>,
+) -> Option<Vec<String>> {
+    match (before, after) {
+        (Some(before), Some(after)) => Some(compute_changed_cover_paths(before, after)),
+        _ => None,
+    }
+}
+
 /// 随曲库规模线性膨胀，而前端只需要计数。
 pub async fn scan_and_persist<E>(
     db: &Database,
@@ -195,6 +238,20 @@ where
     if is_cancelled() {
         anyhow::bail!("Scan cancelled");
     }
+
+    // 记录扫描前的封面 token 快照：扫描会落库新歌曲、清理失效记录并由资料目录
+    // 同步替换外部封面；结束后只把这些真正变化/移除的路径交给前端失效，避免
+    // 无差别清空全部封面缓存导致已预热封面重新加载/闪烁。
+    let cover_pairs_before = match db.get_all_song_cover_pairs().await {
+        Ok(pairs) => Some(pairs),
+        Err(e) => {
+            warn!(
+                "Failed to snapshot song covers before scan; all covers will be invalidated after scan: {}",
+                e
+            );
+            None
+        }
+    };
 
     // 旧版本把 NCM 也随其他加密格式一起自动隐藏；NCM 当前支持内置解密播放，
     // 且成功解析后会以非占位记录入库。扫描前恢复这些被误隐藏的可播放 NCM。
@@ -433,7 +490,20 @@ where
     if is_cancelled() {
         anyhow::bail!("Scan cancelled");
     }
-    crate::library_data::sync_library_data(db, &library_data_root).await;
+    let library_sync = crate::library_data::sync_library_data(db, &library_data_root).await;
+
+    let cover_pairs_after = match db.get_all_song_cover_pairs().await {
+        Ok(pairs) => Some(pairs),
+        Err(e) => {
+            warn!(
+                "Failed to snapshot song covers after scan; frontend will invalidate all caches: {}",
+                e
+            );
+            None
+        }
+    };
+    let changed_cover_paths =
+        resolve_changed_cover_paths(cover_pairs_before.as_deref(), cover_pairs_after.as_deref());
 
     // 5. 回收孤儿/失效缩略图与封面文件：歌曲被移出曲库后，缓存没有任何清理
     //    路径，会随每次库变更持续累积占用磁盘。取数失败时跳过，避免误删整个缓存；
@@ -535,10 +605,12 @@ where
         save_failed,
         covers,
         lyrics,
+        artist_avatars_changed: library_sync.artist_avatars_changed,
+        changed_cover_paths,
     };
 
     // 6. 通知前端重新拉取曲库 —— **必须在落库之后**，否则前端拉到的仍是旧数据
-    emit_scan_complete(app_handle, summary);
+    emit_scan_complete(app_handle, summary.clone());
 
     Ok(summary)
 }
@@ -562,6 +634,8 @@ mod tests {
             save_failed: 1,
             covers: 2,
             lyrics: 1,
+            artist_avatars_changed: true,
+            changed_cover_paths: Some(vec!["/music/changed.flac".into()]),
         };
         let value = serde_json::to_value(summary).expect("ScanSummary 应可序列化");
 
@@ -573,6 +647,82 @@ mod tests {
         assert_eq!(value["save_failed"], 1);
         assert_eq!(value["covers"], 2);
         assert_eq!(value["lyrics"], 1);
+        assert_eq!(value["artist_avatars_changed"], true);
+        assert_eq!(
+            value["changed_cover_paths"],
+            serde_json::json!(["/music/changed.flac"])
+        );
+    }
+
+    #[test]
+    fn changed_cover_paths_only_reports_real_cover_token_changes_and_removals() {
+        let before = vec![
+            (
+                "/music/same-cover.flac".to_string(),
+                Some("hash-a".to_string()),
+            ),
+            (
+                "/music/same-cover-meta.flac".to_string(),
+                Some("hash-b".to_string()),
+            ),
+            (
+                "/music/changed-cover.flac".to_string(),
+                Some("hash-old".to_string()),
+            ),
+            (
+                "/music/cleared-cover.flac".to_string(),
+                Some("hash-c".to_string()),
+            ),
+            (
+                "/music/removed-cover.flac".to_string(),
+                Some("hash-d".to_string()),
+            ),
+            ("/music/no-cover.flac".to_string(), None),
+        ];
+        let after = vec![
+            (
+                "/music/same-cover.flac".to_string(),
+                Some("hash-a".to_string()),
+            ),
+            (
+                "/music/same-cover-meta.flac".to_string(),
+                Some("hash-b".to_string()),
+            ),
+            (
+                "/music/changed-cover.flac".to_string(),
+                Some("hash-new".to_string()),
+            ),
+            ("/music/cleared-cover.flac".to_string(), None),
+            ("/music/no-cover.flac".to_string(), None),
+            (
+                "/music/added-cover.flac".to_string(),
+                Some("hash-new-song".to_string()),
+            ),
+        ];
+
+        let changed = compute_changed_cover_paths(&before, &after);
+        assert_eq!(
+            changed,
+            vec![
+                "/music/changed-cover.flac".to_string(),
+                "/music/cleared-cover.flac".to_string(),
+                "/music/removed-cover.flac".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn changed_cover_paths_returns_none_when_either_snapshot_is_missing() {
+        let before = vec![("/music/a.flac".to_string(), Some("hash-a".to_string()))];
+        let after = vec![("/music/a.flac".to_string(), Some("hash-b".to_string()))];
+
+        assert_eq!(
+            resolve_changed_cover_paths(Some(&before), Some(&after)),
+            Some(vec!["/music/a.flac".to_string()])
+        );
+        assert_eq!(resolve_changed_cover_paths(None, Some(&after)), None);
+        assert_eq!(resolve_changed_cover_paths(Some(&before), None), None);
+        assert_eq!(resolve_changed_cover_paths(None, None), None);
     }
     #[derive(Clone)]
     struct NoopScanEmitter;

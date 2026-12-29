@@ -5,31 +5,6 @@
   "build": {
     "beforeBuildCommand": "npm run gen:types && npm run build:pro"
   },
-  "app": {
-    "windows": [
-      {
-        "title": "JlocalMusic Pro",
-        "url": "index.html",
-        "width": 1200,
-        "height": 750,
-        "minWidth": 900,
-        "minHeight": 600,
-        "resizable": true,
-        "fullscreen": false,
-        "center": true,
-        "decorations": true,
-        "transparent": true,
-        "visible": false,
-        "focus": true,
-        "titleBarStyle": "Overlay",
-        "hiddenTitle": true,
-        "trafficLightPosition": {
-          "x": 16,
-          "y": 18
-        }
-      }
-    ]
-  },
   "bundle": {
     "icon": [
       "icons/pro/32x32.png",

@@ -23,6 +23,8 @@ mod automix;
 mod automix_analysis;
 #[cfg(all(test, feature = "pro-formats"))]
 mod automix_eval_tests;
+#[cfg(feature = "pro-formats")]
+mod automix_limiter;
 mod coordination;
 mod gapless;
 mod intent;
@@ -248,13 +250,13 @@ impl AudioPlayer {
     fn with_manager(app_handle: AppHandle, built: Option<BuiltAudioManager>, db: Database) -> Self {
         let mut initial_manager = None;
         #[cfg(feature = "pro-formats")]
-        let mut initial_filter = None;
+        let mut initial_handles = None;
         if let Some(built) = built {
             #[cfg(feature = "pro-formats")]
             {
-                let (manager, filter) = built.into_parts();
+                let (manager, filter, limiter) = built.into_parts();
                 initial_manager = Some(manager);
-                initial_filter = Some(filter);
+                initial_handles = Some((filter, limiter));
             }
             #[cfg(not(feature = "pro-formats"))]
             {
@@ -282,8 +284,8 @@ impl AudioPlayer {
         #[cfg(feature = "pro-formats")]
         let automix = AutoMixShared::new();
         #[cfg(feature = "pro-formats")]
-        if let Some(filter) = initial_filter {
-            automix.replace_filter_handle(filter);
+        if let Some((filter, limiter)) = initial_handles {
+            automix.replace_output_handles(filter, limiter);
         }
 
         // 启动进度循环 task：事件驱动唤醒 + 检测播放完成 + 仅 Playing 定期 emit + gapless 调度/衔接
@@ -833,9 +835,9 @@ impl AudioPlayer {
                 Ok(built) => {
                     #[cfg(feature = "pro-formats")]
                     {
-                        let (manager, filter) = built.into_parts();
+                        let (manager, filter, limiter) = built.into_parts();
                         *manager_guard = Some(manager);
-                        self.automix.replace_filter_handle(filter);
+                        self.automix.replace_output_handles(filter, limiter);
                     }
                     #[cfg(not(feature = "pro-formats"))]
                     {
@@ -1577,12 +1579,14 @@ impl AudioPlayer {
                 old_handle.stop(Tween::default());
             }
             #[cfg(feature = "pro-formats")]
-            if let Some((manager, filter)) = new_manager.take().map(BuiltAudioManager::into_parts) {
+            if let Some((manager, filter, limiter)) =
+                new_manager.take().map(BuiltAudioManager::into_parts)
+            {
                 {
                     let mut manager_guard = self.manager.lock().await;
                     *manager_guard = Some(manager);
                 }
-                self.automix.replace_filter_handle(filter);
+                self.automix.replace_output_handles(filter, limiter);
             }
             #[cfg(not(feature = "pro-formats"))]
             {

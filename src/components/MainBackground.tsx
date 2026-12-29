@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useCoverStore } from '../stores/coverStore'
 import { useBackgroundStore } from '../stores/backgroundStore'
 import {
@@ -425,7 +425,7 @@ function GlassBackgroundLayer({
  * - blur-1 / blur-2：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
  * - liquid-glass：Mac 液态玻璃（macOS 原生材质兜底 / Windows Win11 风格 CSS 透光背景）
  */
-export default function MainBackground({ baseColor }: MainBackgroundProps) {
+function MainBackground({ baseColor }: MainBackgroundProps) {
   const mode = useBackgroundStore((s) => s.mode)
   const displayColors = useDisplayCoverColors()
   // 切歌取色未完成时沿用上一首已解析的封面色；无当前歌曲 / 确认无封面时再回退传入值或默认蓝
@@ -517,3 +517,5 @@ export default function MainBackground({ baseColor }: MainBackgroundProps) {
     </div>
   )
 }
+
+export default memo(MainBackground)

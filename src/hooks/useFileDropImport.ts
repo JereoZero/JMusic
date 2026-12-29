@@ -5,6 +5,7 @@ import * as api from '../api/modules'
 import { createErrorHandler } from '../utils/errorHandler'
 import { handleUnknownWriteOutcome } from '../utils/writeOutcome'
 import type { DropImportResult } from '../types/generated/DropImportResult'
+import type { ScanSummary } from '../types/generated/ScanSummary'
 
 /** 可替换的导入 API 子集：便于单测依赖注入 */
 export interface DropImportApi {
@@ -13,7 +14,7 @@ export interface DropImportApi {
 
 export interface UseFileDropImportOptions {
   /** 导入完成后刷新曲库（App 侧传入的 libraryStore 回调） */
-  fetchSongsAfterScan: () => Promise<void> | void
+  fetchSongsAfterScan: (summary?: ScanSummary | null) => Promise<void> | void
   /** 可选依赖注入：替换导入 API，便于单测 */
   api?: DropImportApi
 }
@@ -41,7 +42,7 @@ export function useFileDropImport({
         const paths = dropImportQueueRef.current.splice(0)
         try {
           const result = await apiImpl.importDroppedPaths(paths)
-          await fetchSongsAfterScan()
+          await fetchSongsAfterScan(result.summary)
           const secondary = result.added_secondary_folders.length
           const ignored = result.ignored_paths.length
           if (ignored >= paths.length) {

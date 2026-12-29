@@ -1,0 +1,137 @@
+/* ============================================================
+   侧栏收起 / 展开动效（主界面）
+   目标：贴近 macOS 原生 sidebar toggle 的“边缘裁切 + 内容揭示”感，
+   而不是让每个子控件各自挤压、横移或弹跳。
+
+   节奏依据：
+   - Apple HIG Motion：屏幕内位置变化优先平滑 ease-in-out，频繁操作克制；减少动效时去掉位移。
+   - Material 3 easing & duration：退出 / 收起快于进入 / 展开（200ms / 280ms）。
+   - 曲线采用 cubic-bezier(0.33, 0, 0.2, 1)：慢起、中段通过、软停，无过冲；
+     避免“快起长尾”曲线把 90% 位移压进前几十毫秒导致观感像瞬间抽一下。
+   几何约束（必须保持同相位，否则会重新出现“外框在滑、内部在跳”）：
+   - 外框宽度 148 <-> 68、内层固定 148 并 translateX(0 <-> -10px)、
+     导航项宽 128 <-> 48 与左内距 18 <-> 8 共用同一时长与曲线：
+     导航项左缘在视口恒定 10px，右缘始终距侧栏右缘 10px，图标仅随内层平移 10px。
+   - 导航项高度固定 48px，收起态为 48px 圆（不再从 48 压到 44，避免整列纵向抖动）。
+   - 导航文字 / 品牌文字固定在图标右侧只做透明度；品牌文字补偿内层 -10px 平移，
+     保持在视口同一 x，避免被收缩的边缘挤压。
+   ============================================================ */
+
+.sidebar-shell {
+  --sidebar-motion-ease: cubic-bezier(0.33, 0, 0.2, 1);
+  --sidebar-motion-duration: 280ms; /* 展开：揭示内容，节奏略舒展 */
+  --sidebar-label-duration: 150ms;
+  --sidebar-label-delay: 90ms;
+  transition:
+    width var(--sidebar-motion-duration) var(--sidebar-motion-ease),
+    background-color 320ms cubic-bezier(0.33, 0, 0.67, 1);
+}
+
+.sidebar-shell[data-sidebar-collapsed='true'] {
+  --sidebar-motion-duration: 200ms; /* 收起：退场让位，快于展开 */
+  --sidebar-label-duration: 90ms;
+  --sidebar-label-delay: 0ms;
+}
+
+/* 固定 148px 内层与宽度共用同一节奏：收起时整体左移 10px，图标 / Logo 落到 68px 栏中轴 34px */
+.sidebar-inner {
+  transform: translateX(0);
+  transition: transform var(--sidebar-motion-duration) var(--sidebar-motion-ease);
+  contain: layout;
+}
+
+.sidebar-shell[data-sidebar-collapsed='true'] .sidebar-inner {
+  transform: translateX(-10px);
+}
+
+/* 覆盖 .m3-state 的 transition 简写：m3.css 在工具类之后加载，曾把导航项的
+   宽度 / 高度 / 外边距 / 内边距过渡整个覆盖掉，导致活动胶囊与行高瞬间跳变。
+   这里只过渡水平几何；高度固定 48px，列表不会在收起时纵向压缩。 */
+.sidebar-nav-item.m3-state {
+  height: 3rem;
+  transition:
+    width var(--sidebar-motion-duration) var(--sidebar-motion-ease),
+    margin-left var(--sidebar-motion-duration) var(--sidebar-motion-ease),
+    padding-left var(--sidebar-motion-duration) var(--sidebar-motion-ease),
+    padding-right var(--sidebar-motion-duration) var(--sidebar-motion-ease),
+    background-color var(--md-dur-short) linear,
+    color var(--md-dur-short) linear,
+    box-shadow var(--md-dur-short) var(--md-ease-emphasized),
+    transform 280ms var(--md-ease-gravity-snap);
+}
+
+.sidebar-logo-button.m3-state {
+  transition:
+    width var(--sidebar-motion-duration) var(--sidebar-motion-ease),
+    background-color var(--md-dur-short) linear,
+    color var(--md-dur-short) linear,
+    border-color var(--md-dur-short) linear,
+    box-shadow var(--md-dur-short) var(--md-ease-emphasized),
+    transform 280ms var(--md-ease-gravity-snap);
+}
+
+/* 导航文字与品牌文字固定在图标右侧，只做透明度淡出 / 延迟揭示。
+   Tailwind v4 的 translate-* 输出的是独立 translate 属性，旧实现只过渡 transform，
+   位移会瞬切；这里统一改用 transform 并在品牌文字上抵消内层 -10px 平移。 */
+.sidebar-nav-label {
+  opacity: 1;
+  transition: opacity var(--sidebar-label-duration) linear var(--sidebar-label-delay);
+}
+
+.sidebar-shell[data-sidebar-collapsed='true'] .sidebar-nav-label {
+  opacity: 0;
+}
+
+.sidebar-brand-text {
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity var(--sidebar-label-duration) linear var(--sidebar-label-delay),
+    transform var(--sidebar-motion-duration) var(--sidebar-motion-ease);
+}
+
+.sidebar-shell[data-sidebar-collapsed='true'] .sidebar-brand-text {
+  opacity: 0;
+  transform: translateX(10px);
+}
+
+/* Tailwind v4 的 scale-* 输出独立 scale 属性，这里明确过渡 scale */
+.sidebar-logo-icon,
+.sidebar-logo-glass {
+  transition: scale var(--sidebar-motion-duration) var(--sidebar-motion-ease);
+}
+
+/* 平台顶区高度 / 间距与主体共用同一时长与曲线，避免 Logo 与导航列表在收起时先跳一下 */
+.sidebar-logo-row {
+  transition:
+    padding-top var(--sidebar-motion-duration) var(--sidebar-motion-ease),
+    padding-bottom var(--sidebar-motion-duration) var(--sidebar-motion-ease),
+    margin-bottom var(--sidebar-motion-duration) var(--sidebar-motion-ease);
+}
+
+.sidebar-nav-primary {
+  transition: margin-top var(--sidebar-motion-duration) var(--sidebar-motion-ease);
+}
+
+[data-mac-traffic-zone] {
+  transition:
+    height var(--sidebar-motion-duration) var(--sidebar-motion-ease),
+    margin-bottom var(--sidebar-motion-duration) var(--sidebar-motion-ease);
+}
+
+/* 减少动效：去掉位移与缩放过程，状态直接落位（必要信息仍通过布局变化表达） */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-shell,
+  .sidebar-inner,
+  .sidebar-nav-item.m3-state,
+  .sidebar-logo-button.m3-state,
+  .sidebar-nav-label,
+  .sidebar-brand-text,
+  .sidebar-logo-icon,
+  .sidebar-logo-glass,
+  .sidebar-logo-row,
+  .sidebar-nav-primary,
+  [data-mac-traffic-zone] {
+    transition: none !important;
+  }
+}

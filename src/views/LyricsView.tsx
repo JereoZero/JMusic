@@ -474,8 +474,9 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
    * 沉浸歌词共用的右上角退出按钮：所有样式固定在同一位置。
    * 歌词样式统一在歌词区域右键菜单中切换，界面内不再常驻样式切换按钮。
    */
-  const renderImmersiveTopControls = (surface: 'glass' | 'flat', extraClass?: string) => {
+  const renderImmersiveTopControls = (surface: 'glass' | 'flat' | 'apple', extraClass?: string) => {
     const flat = surface === 'flat'
+    const apple = surface === 'apple'
     return (
       <div
         data-no-drag
@@ -491,8 +492,13 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
             onClick={handleExitImmersive}
             aria-label="退出全屏歌词"
             className={cn(
-              'lyrics-immersive-exit dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] flex h-9 w-9 items-center justify-center rounded-full p-0 text-white/90 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
-              flat ? 'border bg-black/20' : 'lg-glass border border-white/20'
+              'lyrics-immersive-exit flex h-9 w-9 items-center justify-center rounded-full p-0 text-white/90 transition-[background-color,border-color,color,transform] duration-150 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+              apple
+                ? 'lyrics-apple-exit dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]'
+                : cn(
+                    'dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96]',
+                    flat ? 'border bg-black/20' : 'lg-glass border border-white/20'
+                  )
             )}
           >
             <LyricsFullscreenIcon direction="exit" size={16} />
@@ -576,6 +582,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         styleNumber: getImmersiveLyricsStyleNumber(
           immersiveStyle
         ) as LyricsAppleImmersiveProps['styleNumber'],
+        appleCssVariant: immersiveStyle === 'apple-css-2' ? '6-2' : '6-1',
         palette: flatPalette,
         accent: immersiveAccent,
         styleVars: immersiveVars,
@@ -619,7 +626,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         controls: renderFontSizeControls('apple'),
         // 喜欢按钮已移到右侧播控区，左侧快捷区不再重复渲染
         actions: renderImmersiveActions(true, true, false),
-        topControls: renderImmersiveTopControls('glass'),
+        topControls: renderImmersiveTopControls('apple'),
         fontMenuPortal,
       }
       return createPortal(<LyricsAppleImmersive {...appleProps} />, document.body)

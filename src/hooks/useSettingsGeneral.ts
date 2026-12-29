@@ -558,7 +558,7 @@ export function useSettingsGeneral() {
           durationMs: Date.now() - startedAt,
         })
       toast.success(formatScanMessage('已清除全部历史数据，重新扫描', result))
-      await fetchSongsAfterScan()
+      await fetchSongsAfterScan(result)
     } catch (error) {
       await handleScanFailure(error, '清除全部数据', '清除失败')
     } finally {
@@ -617,7 +617,7 @@ export function useSettingsGeneral() {
           durationMs: Date.now() - startedAt,
         })
         toast.success(formatScanMessage('主文件夹已更新，', result))
-        await fetchSongsAfterScan()
+        await fetchSongsAfterScan(result)
       }
     } catch (error) {
       await handleScanFailure(error, '选择主文件夹', '选择文件夹失败')
@@ -661,7 +661,7 @@ export function useSettingsGeneral() {
         if (result.ignored_paths.length > 0) {
           toast(`已忽略 ${result.ignored_paths.length} 项`)
         }
-        await fetchSongsAfterScan()
+        await fetchSongsAfterScan(result.summary)
       }
     } catch (error) {
       await handleScanFailure(error, '选择二级文件夹', '选择文件夹失败')
@@ -706,7 +706,7 @@ export function useSettingsGeneral() {
           durationMs: Date.now() - startedAt,
         })
       toast.success(formatScanMessage('已删除副文件夹，扫描完成！', result))
-      await fetchSongsAfterScan()
+      await fetchSongsAfterScan(result)
     } catch (error) {
       await handleScanFailure(error, '删除副文件夹', '删除失败')
     } finally {
@@ -734,7 +734,7 @@ export function useSettingsGeneral() {
           durationMs: Date.now() - startedAt,
         })
       toast.success(formatScanMessage('扫描完成！', result))
-      await fetchSongsAfterScan()
+      await fetchSongsAfterScan(result)
     } catch (error) {
       await handleScanFailure(error, '重新扫描')
     } finally {

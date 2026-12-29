@@ -19,6 +19,11 @@ pub const CANONICAL_MIN_BPM: f64 = 80.0;
 pub const CANONICAL_MAX_BPM: f64 = 160.0;
 /// 参与节拍匹配的最低置信度。
 pub const MIN_BEAT_CONFIDENCE: f32 = 0.12;
+/// 强拍位置的最低置信度；低于此值时不进行小节/乐句边界对齐。
+pub const MIN_DOWNBEAT_CONFIDENCE: f32 = 0.08;
+/// 4/4 拍一小节的拍数；四小节短语共 16 拍。
+pub const BEATS_PER_BAR: usize = 4;
+pub const BEATS_PER_PHRASE: usize = 16;
 /// 分析时长上限与最短可靠时长（秒）。
 const ANALYSIS_MAX_SECS: f64 = 45.0;
 const MIN_ANALYSIS_SECS: f64 = 6.0;
@@ -42,6 +47,10 @@ pub struct BeatGrid {
     /// 从曲目起点算起的第一个拍点相位，范围 `[0, beat_period)`。
     pub beat_phase: f64,
     pub confidence: f32,
+    /// 4/4 拍中强拍相对于网格拍序号的相位（0..3）：拍序号满足 `k % 4 == downbeat_index` 的拍为强拍。
+    pub downbeat_index: u8,
+    /// 强拍位置置信度（0..1，基于 4 个拍位低频/全频重音均值差距）；低置信度不做小节对齐。
+    pub downbeat_confidence: f32,
 }
 
 impl BeatGrid {
@@ -58,6 +67,13 @@ impl BeatGrid {
             && self.bpm.is_finite()
             && self.bpm > 0.0
             && self.beat_phase.is_finite()
+    }
+
+    pub fn has_reliable_downbeat(&self) -> bool {
+        self.is_reliable()
+            && (self.downbeat_index as usize) < BEATS_PER_BAR
+            && self.downbeat_confidence.is_finite()
+            && self.downbeat_confidence >= MIN_DOWNBEAT_CONFIDENCE
     }
 
     pub fn time_to_next_beat(&self, position_secs: f64) -> f64 {
@@ -81,6 +97,73 @@ impl BeatGrid {
             return None;
         }
         Some(self.beat_phase + steps * period)
+    }
+
+    /// 不小于给定时间的最早拍点；若网格不可靠或结果非法则返回 None。
+    pub fn beat_at_or_after(&self, secs: f64) -> Option<f64> {
+        if !self.is_reliable() || !secs.is_finite() {
+            return None;
+        }
+        let period = self.beat_period();
+        let steps = ((secs - self.beat_phase) / period - 1e-9).ceil().max(0.0);
+        if !steps.is_finite() {
+            return None;
+        }
+        Some((self.beat_phase + steps * period).max(0.0))
+    }
+
+    fn boundary_at_or_after(&self, secs: f64, stride: usize) -> Option<f64> {
+        if !self.has_reliable_downbeat() || !secs.is_finite() {
+            return None;
+        }
+        let period = self.beat_period();
+        let interval = period * stride as f64;
+        let base = self.beat_phase + self.downbeat_index as f64 * period;
+        if secs <= base {
+            return Some(base);
+        }
+        let steps = ((secs - base) / interval - 1e-9).ceil().max(0.0);
+        if !steps.is_finite() {
+            return None;
+        }
+        Some(base + steps * interval)
+    }
+
+    fn boundary_at_or_before(&self, secs: f64, stride: usize) -> Option<f64> {
+        if !self.has_reliable_downbeat() || !secs.is_finite() {
+            return None;
+        }
+        let period = self.beat_period();
+        let interval = period * stride as f64;
+        let base = self.beat_phase + self.downbeat_index as f64 * period;
+        if secs < base {
+            return None;
+        }
+        let steps = ((secs - base) / interval + 1e-9).floor().max(0.0);
+        if !steps.is_finite() {
+            return None;
+        }
+        Some(base + steps * interval)
+    }
+
+    /// 大于等于给定时间的最早强拍（小节起点）。
+    pub fn downbeat_at_or_after(&self, secs: f64) -> Option<f64> {
+        self.boundary_at_or_after(secs, BEATS_PER_BAR)
+    }
+
+    /// 大于等于给定时间的最早四小节乐句起点（4/4 拍下 16 拍）。
+    pub fn phrase_start_at_or_after(&self, secs: f64) -> Option<f64> {
+        self.boundary_at_or_after(secs, BEATS_PER_PHRASE)
+    }
+
+    /// 不晚于给定时间的最晚强拍。
+    pub fn downbeat_at_or_before(&self, secs: f64) -> Option<f64> {
+        self.boundary_at_or_before(secs, BEATS_PER_BAR)
+    }
+
+    /// 不晚于给定时间的最晚四小节乐句起点。
+    pub fn phrase_start_at_or_before(&self, secs: f64) -> Option<f64> {
+        self.boundary_at_or_before(secs, BEATS_PER_PHRASE)
     }
 }
 
@@ -106,6 +189,10 @@ pub struct TrackAnalysis {
     pub first_audible: f64,
     /// 第一个强起音点（秒），用于滤波冲切档位定位下一首切入点。
     pub strong_entry: f64,
+    /// 4/4 拍强拍相位（0..3），与 `beat_phase` 对应拍序号取模。
+    pub downbeat_index: u8,
+    /// 强拍位置置信度（0..1）；不足时乐句/小节档位退回普通拍点或柔滑路径。
+    pub downbeat_confidence: f32,
 }
 
 impl TrackAnalysis {
@@ -125,6 +212,8 @@ impl TrackAnalysis {
             bpm: self.bpm,
             beat_phase: self.beat_phase,
             confidence: self.confidence,
+            downbeat_index: self.downbeat_index,
+            downbeat_confidence: self.downbeat_confidence,
         }
     }
 
@@ -140,6 +229,31 @@ impl TrackAnalysis {
     /// 跳过前导静音且保证下一首从拍点开始播放。
     pub fn beat_entry_offset(&self) -> f64 {
         self.beat_at_or_after(self.first_audible)
+    }
+
+    /// 下一首最早可靠强拍（或首可听点的下一拍）入场位置；强拍不可靠时返回拍点兜底。
+    pub fn downbeat_entry_offset(&self) -> (f64, bool) {
+        if let Some(offset) = self.beat_grid().downbeat_at_or_after(self.first_audible) {
+            (offset, true)
+        } else if self.is_reliable() {
+            (self.beat_entry_offset(), false)
+        } else {
+            (self.first_audible.max(0.0), false)
+        }
+    }
+
+    /// 下一首最早可靠四小节乐句起点入场位置；乐句不可靠时返回拍点或首可听点兜底。
+    pub fn phrase_entry_offset(&self) -> (f64, bool) {
+        if let Some(offset) = self
+            .beat_grid()
+            .phrase_start_at_or_after(self.first_audible)
+        {
+            (offset, true)
+        } else if self.is_reliable() {
+            (self.beat_entry_offset(), false)
+        } else {
+            (self.first_audible.max(0.0), false)
+        }
     }
 }
 
@@ -399,11 +513,19 @@ fn tail_grid_from_local(local: &TrackAnalysis, segment_start_secs: f64) -> Optio
         return None;
     }
     let period = 60.0 / local.bpm;
-    let beat_phase = (segment_start_secs + local.beat_phase).rem_euclid(period);
+    let absolute_first = segment_start_secs + local.beat_phase;
+    let beat_phase = absolute_first.rem_euclid(period);
+    // local 的第 k 拍对应全局拍序号 q + k；local 强拍在 k % 4 == local.downbeat_index，
+    // 换算到以绝对相位 beat_phase 为第 0 拍的网格上，强拍序号为 (q + downbeat_index) mod 4。
+    let q = (absolute_first / period).floor() as i64;
+    let q_mod = q.rem_euclid(BEATS_PER_BAR as i64) as usize;
+    let downbeat_index = ((local.downbeat_index as usize + q_mod) % BEATS_PER_BAR) as u8;
     Some(BeatGrid {
         bpm: local.bpm,
         beat_phase,
         confidence: local.confidence,
+        downbeat_index,
+        downbeat_confidence: local.downbeat_confidence,
     })
 }
 
@@ -539,7 +661,7 @@ fn decode_envelope_bands(
 /// 对单频段 RMS 包络做 BPM / 拍点相位分析（仅测试与单频段回归使用）。
 #[cfg(test)]
 pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
-    analyze_bands(envelope, &[], rate)
+    analyze_bands(envelope, None, &[], rate)
 }
 
 /// 合并全频、低频与中高频起音强度后分析 BPM / 拍点；各频段分别做对数起音与
@@ -552,6 +674,7 @@ pub fn analyze_multiband_envelope(
 ) -> Option<TrackAnalysis> {
     analyze_bands(
         full,
+        Some(low),
         &[(low, LOW_BAND_WEIGHT), (high, HIGH_BAND_WEIGHT)],
         rate,
     )
@@ -604,7 +727,82 @@ fn normalized_onset_flux(envelope: &[f32]) -> Option<Vec<f64>> {
     Some(centered.into_iter().map(|v| v / std).collect())
 }
 
-fn analyze_bands(full: &[f32], aux: &[(&[f32], f64)], rate: f64) -> Option<TrackAnalysis> {
+/// 估算 4/4 拍强拍相位：优先使用低频包络（底鼓/贝斯重音）在拍点处的能量，
+/// 对 4 个拍位求平均重音，取最高者；置信度取第一名相对第二名的相对优势。
+/// 样本不足（少于 12 拍）或频段静音时返回 `(0, 0.0)`，调用方不做小节/乐句对齐。
+fn estimate_downbeat(
+    full: &[f32],
+    low_band: Option<&[f32]>,
+    rate: f64,
+    period_frames: f64,
+    beat_phase_frames: f64,
+    first_idx: usize,
+) -> (u8, f32) {
+    let n = full.len();
+    if n < 4 || rate <= 0.0 || period_frames <= 1.0 {
+        return (0, 0.0);
+    }
+    let has_low = low_band.filter(|band| band.len() == n).and_then(|band| {
+        let peak = band.iter().cloned().fold(0.0f32, f32::max);
+        (peak.is_finite() && peak >= 1e-4).then_some(band)
+    });
+    let band = has_low.unwrap_or(full);
+    let smoothed = smooth_envelope(band);
+    let first_beat_steps = ((first_idx as f64 - beat_phase_frames) / period_frames - 1e-9).ceil();
+    if !first_beat_steps.is_finite() {
+        return (0, 0.0);
+    }
+    let mut k = first_beat_steps.max(0.0) as usize;
+    let mut sums = [0.0f64; BEATS_PER_BAR];
+    let mut counts = [0usize; BEATS_PER_BAR];
+    loop {
+        let idx_f = beat_phase_frames + k as f64 * period_frames;
+        if idx_f >= n as f64 - 1.0 {
+            break;
+        }
+        let center = idx_f.round() as isize;
+        let mut accent = 0.0f64;
+        for offset in -1isize..=1 {
+            let idx = (center + offset).clamp(0, n as isize - 1) as usize;
+            accent = accent.max(smoothed[idx]);
+        }
+        let slot = k % BEATS_PER_BAR;
+        sums[slot] += accent;
+        counts[slot] += 1;
+        k += 1;
+    }
+    if counts.iter().sum::<usize>() < 12 || counts.iter().any(|&count| count == 0) {
+        return (0, 0.0);
+    }
+    let means: [f64; BEATS_PER_BAR] = std::array::from_fn(|i| sums[i] / counts[i] as f64);
+    let mut best_slot = 0usize;
+    let mut best_mean = f64::MIN;
+    for (slot, &mean) in means.iter().enumerate() {
+        if mean > best_mean {
+            best_mean = mean;
+            best_slot = slot;
+        }
+    }
+    let second_mean = means
+        .iter()
+        .enumerate()
+        .filter(|&(slot, _)| slot != best_slot)
+        .map(|(_, &mean)| mean)
+        .fold(f64::MIN, f64::max);
+    if !best_mean.is_finite() || best_mean <= 1e-9 || !second_mean.is_finite() || second_mean < 0.0
+    {
+        return (0, 0.0);
+    }
+    let confidence = ((best_mean - second_mean) / best_mean).clamp(0.0, 1.0) as f32;
+    (best_slot as u8, confidence)
+}
+
+fn analyze_bands(
+    full: &[f32],
+    low_band: Option<&[f32]>,
+    aux: &[(&[f32], f64)],
+    rate: f64,
+) -> Option<TrackAnalysis> {
     if !rate.is_finite() || rate <= 0.0 {
         return None;
     }
@@ -825,12 +1023,22 @@ fn analyze_bands(full: &[f32], aux: &[(&[f32], f64)], rate: f64) -> Option<Track
         .unwrap_or(first_idx);
     let strong_entry = (strong_idx as f64 / rate).max(first_audible);
 
+    let (downbeat_index, downbeat_confidence) = estimate_downbeat(
+        full,
+        low_band,
+        rate,
+        period_frames,
+        beat_phase * rate,
+        first_idx,
+    );
     Some(TrackAnalysis {
         bpm,
         confidence: best_confidence.clamp(0.0, 1.0) as f32,
         beat_phase,
         first_audible,
         strong_entry,
+        downbeat_index,
+        downbeat_confidence,
     })
 }
 
@@ -1082,6 +1290,84 @@ mod tests {
     }
 
     #[test]
+    fn detects_downbeat_and_phrase_boundaries_from_accented_first_beat() {
+        let bpm = 120.0;
+        let rate = ENVELOPE_HZ;
+        let secs = 30.0;
+        let n = (secs * rate) as usize;
+        let period = 60.0 / bpm;
+        let mut env = vec![0.02f32; n];
+        let mut t = 0.25;
+        let mut beat = 0usize;
+        while t < secs {
+            let idx = (t * rate).round() as usize;
+            if idx < n {
+                let accent = if beat % 4 == 0 { 1.0 } else { 0.35 };
+                env[idx] = accent;
+                if idx + 1 < n {
+                    env[idx + 1] = accent * 0.4;
+                }
+            }
+            beat += 1;
+            t += period;
+        }
+        let result = analyze_envelope(&env, rate).expect("accented track analyzable");
+        assert!(result.is_reliable(), "conf {}", result.confidence);
+        assert!(
+            result.downbeat_confidence >= MIN_DOWNBEAT_CONFIDENCE,
+            "downbeat conf {} index {}",
+            result.downbeat_confidence,
+            result.downbeat_index
+        );
+        let grid = result.beat_grid();
+        let downbeat = grid.downbeat_at_or_after(0.0).expect("downbeat");
+        let period4 = period * 4.0;
+        let delta = (downbeat - 0.25).rem_euclid(period4);
+        assert!(
+            delta < 0.08 || delta > period4 - 0.08,
+            "downbeat {downbeat} not on 0.25 + 4-beat grid"
+        );
+        let next = grid.downbeat_at_or_after(downbeat + 0.01).expect("next");
+        assert!((next - downbeat - period4).abs() < 0.08);
+        let phrase = grid.phrase_start_at_or_after(0.0).expect("phrase");
+        let phrase2 = grid
+            .phrase_start_at_or_after(phrase + 0.01)
+            .expect("next phrase");
+        assert!((phrase2 - phrase - period4 * 4.0).abs() < 0.08);
+        let before = grid.downbeat_at_or_before(downbeat + 0.01).expect("before");
+        assert!((before - downbeat).abs() < 0.08);
+        assert!(grid.phrase_start_at_or_before(phrase - 0.01).is_none());
+    }
+
+    #[test]
+    fn tail_grid_records_downbeat_slot_in_absolute_grid() {
+        let local = TrackAnalysis {
+            bpm: 120.0,
+            confidence: 0.5,
+            beat_phase: 0.25,
+            first_audible: 0.0,
+            strong_entry: 0.1,
+            downbeat_index: 0,
+            downbeat_confidence: 0.4,
+        };
+        // 段起点 10.6s + 局部首拍 0.25s = 全局 10.85s；全局拍号 21，强拍序号应换算为 1 mod 4。
+        let grid = tail_grid_from_local(&local, 10.6).expect("tail grid");
+        assert_eq!(grid.downbeat_index, 1);
+        assert!(grid.has_reliable_downbeat());
+        let downbeat = grid.downbeat_at_or_after(10.0).expect("downbeat");
+        assert!((downbeat - 10.85).abs() < 1e-6, "downbeat {downbeat}");
+        // 四小节乐句锚点与强拍同相位（0.85 + 8n），10.85 之后的下一个乐句起点是 16.85。
+        let phrase = grid.phrase_start_at_or_after(10.0).expect("phrase");
+        assert!((phrase - 16.85).abs() < 1e-6, "phrase {phrase}");
+        let prev_phrase = grid.phrase_start_at_or_before(17.0).expect("prev phrase");
+        assert!(
+            (prev_phrase - 16.85).abs() < 1e-6,
+            "prev phrase {prev_phrase}"
+        );
+        assert!((phrase - downbeat - 6.0).abs() < 1e-6);
+    }
+
+    #[test]
     fn tail_grid_converts_local_phase_to_absolute_time() {
         let local = TrackAnalysis {
             bpm: 120.0,
@@ -1089,6 +1375,8 @@ mod tests {
             beat_phase: 0.25,
             first_audible: 0.0,
             strong_entry: 0.1,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let grid = tail_grid_from_local(&local, 10.0).expect("tail grid");
         assert!((grid.beat_phase - 0.25).abs() < 1e-9);
@@ -1111,6 +1399,8 @@ mod tests {
             beat_phase: 0.25,
             first_audible: 0.0,
             strong_entry: 0.3,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
         };
         let grid = analysis.beat_grid();
         assert!((grid.time_to_next_beat(0.25)).abs() < 1e-6);

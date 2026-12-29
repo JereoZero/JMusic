@@ -61,7 +61,7 @@ function CoverPlayButton({
         >
           <span
             className={cn(
-              'play-cover-orb flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full text-white opacity-0 shadow-lg backdrop-blur-xs transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-[1.04] group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-[1.04] group-focus-visible:opacity-100 group-active:scale-[0.88]',
+              'play-cover-orb flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full text-white opacity-0 shadow-lg backdrop-blur-xs transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-[1.04] group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-[1.04] group-focus-visible:opacity-100',
               flashClass('cover-play')
             )}
             style={flashStyle}

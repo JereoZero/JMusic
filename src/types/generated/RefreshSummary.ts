@@ -31,4 +31,8 @@ lyrics: number,
 /**
  * 全库资料目录同步是否改到了本次刷新路径之外的歌曲封面（前端需扩大缓存失效范围）
  */
-external_covers_changed: boolean, };
+external_covers_changed: boolean, 
+/**
+ * 资料目录同步是否实际改写了应用缓存中的歌手头像内容（未变化时前端保留头像缓存）
+ */
+artist_avatars_changed: boolean, };

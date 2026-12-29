@@ -55,6 +55,8 @@ describe('song API', () => {
       save_failed: 0,
       covers: 3,
       lyrics: 2,
+      artist_avatars_changed: false,
+      changed_cover_paths: ['/music/changed.flac'],
     }
     invokeWriteApiMock.mockResolvedValueOnce(summary as never)
 

@@ -15,8 +15,10 @@ import LyricsCoverArt from '../../../components/player/lyrics/LyricsCoverArt'
 import Tooltip from '../../../components/Tooltip'
 import PlayModeIcon from '../../../components/player/PlayModeIcon'
 import AppleSkipIcon from './AppleSkipIcon'
+import AppleBackdrop from './AppleBackdrop'
 import { useApplePlayBounce } from './applePlayBounce'
 import { useAppleSkipRoll } from './appleSkipRoll'
+import { handleAppleControlClickCapture } from './applePressFeedback'
 import { usePlayerStore } from '../../../stores/playerStore'
 import { cn } from '../../../utils/cn'
 import type { PlayMode } from '../../../types'
@@ -541,6 +543,7 @@ export default function AppleTokenLyrics({
       data-drag-region
       data-context-hint
       onContextMenu={handleContextMenu}
+      onClickCapture={handleAppleControlClickCapture}
       className={cn(
         'lyrics-apple-root fixed inset-0 z-[90] overflow-hidden select-none',
         leaving ? 'lyrics-apple-leave' : suppressEnter ? undefined : 'lyrics-apple-enter',
@@ -554,32 +557,8 @@ export default function AppleTokenLyrics({
         } as CSSProperties
       }
     >
-      {/* 流体背景：封面模糊底图 + 专辑色流动色团 + 上下/左右暗角 */}
-      <div aria-hidden="true" className="lyrics-apple-backdrop">
-        {coverSrc ? (
-          <LyricsCoverArt
-            coverSrc={coverSrc}
-            title=""
-            imageClassName="lyrics-apple-backdrop-cover"
-            placeholderIconClassName="lyrics-apple-backdrop-icon"
-          />
-        ) : null}
-        <div
-          className="lyrics-apple-backdrop-wash"
-          style={{
-            backgroundImage: `radial-gradient(72% 82% at 16% 28%, ${coverWash.primary} 0%, transparent 64%), radial-gradient(64% 72% at 84% 74%, ${coverWash.secondary} 0%, transparent 68%), linear-gradient(118deg, ${coverWash.deep} 0%, transparent 46%, ${colord(palette.panel).alpha(0.42).toRgbString()} 100%)`,
-          }}
-        />
-        <div
-          className="lyrics-apple-backdrop-blob lyrics-apple-backdrop-blob-a"
-          style={{ backgroundColor: coverWash.primary }}
-        />
-        <div
-          className="lyrics-apple-backdrop-blob lyrics-apple-backdrop-blob-b"
-          style={{ backgroundColor: coverWash.secondary }}
-        />
-        <div className="lyrics-apple-backdrop-vignette" />
-      </div>
+      {/* 流体背景：封面模糊底图 + 专辑色流动色团 + 上下/左右暗角，切歌整幕交叉淡化 */}
+      <AppleBackdrop coverSrc={coverSrc} coverWash={coverWash} panelColor={palette.panel} />
 
       <div className="lyrics-apple-stage relative z-10 flex h-full w-full">
         <aside className="lyrics-apple-left">
@@ -589,7 +568,7 @@ export default function AppleTokenLyrics({
               data-no-drag
               onClick={handlePlayPause}
               aria-label={isPlaying ? '暂停播放' : '继续播放'}
-              className="lyrics-apple-cover dock-hover-scale [--dock-hover-scale:1.018] [--dock-press-scale:0.975]"
+              className="lyrics-apple-cover"
             >
               <LyricsCoverArt
                 coverSrc={coverSrc}
@@ -731,8 +710,8 @@ export default function AppleTokenLyrics({
                 >
                   <Heart
                     className="lyrics-apple-like-icon"
-                    size={22}
-                    strokeWidth={2.45}
+                    size={isLiked ? 22 : 21}
+                    strokeWidth={isLiked ? 2.4 : 2.05}
                     fill={isLiked ? 'currentColor' : 'none'}
                   />
                 </button>

@@ -4,6 +4,9 @@ import { act, render, screen, waitFor } from '../test/utils'
 import { createTauriCoreMock } from '../test/tauriMocks'
 import App from '../App'
 
+// 完整 App 首屏在 jsdom 下冷启动可达 4 秒以上；单独放宽等待上限，避免与断言无关的超时抖动
+const APP_STARTUP_WAIT = { timeout: 15_000 }
+
 // ---------------------------------------------------------------------------
 // Mock 声明（vi.mock 会被提升到文件顶部，工厂内只能引用 vi.hoisted 的变量）
 // ---------------------------------------------------------------------------
@@ -189,7 +192,7 @@ describe('App 启动加载通知', () => {
 
     await waitFor(() => {
       expect(libraryFetchFns.fetchSongs).toHaveBeenCalled()
-    })
+    }, APP_STARTUP_WAIT)
     // 等待成功路径的微任务全部走完
     await act(async () => {
       await Promise.resolve()
@@ -198,7 +201,7 @@ describe('App 启动加载通知', () => {
     expect(toastMock).not.toHaveBeenCalled()
     expect(toastErrorMock).not.toHaveBeenCalled()
     expect(toastMock).not.toHaveBeenCalledWith('加载完成')
-  })
+  }, 15_000)
 
   it('任一初始 fetch 失败时，调用 toast.error 并带上 Error.message', async () => {
     libraryFetchFns.fetchSongs.mockRejectedValue(new Error('曲库初始化失败'))
@@ -207,9 +210,9 @@ describe('App 启动加载通知', () => {
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith('曲库初始化失败')
-    })
+    }, APP_STARTUP_WAIT)
     expect(toastMock).not.toHaveBeenCalledWith('加载完成')
-  })
+  }, 15_000)
 
   it('失败原因不是 Error 时，toast.error 使用默认「初始化数据失败」', async () => {
     libraryFetchFns.fetchLikedPaths.mockRejectedValue('network down')
@@ -218,9 +221,9 @@ describe('App 启动加载通知', () => {
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith('初始化数据失败')
-    })
+    }, APP_STARTUP_WAIT)
     expect(toastMock).not.toHaveBeenCalledWith('加载完成')
-  })
+  }, 15_000)
 
   it('整库加载登记 Promise 只等歌曲与隐藏列表，不被慢的播放次数/歌手封面拖住（S5-15）', async () => {
     let resolveSongs!: (v: unknown) => void
@@ -240,7 +243,7 @@ describe('App 启动加载通知', () => {
     libraryFetchFns.fetchArtistCovers.mockReturnValue(new Promise(() => {}))
 
     render(<App />)
-    await waitFor(() => expect(trackInitialLibraryLoadMock).toHaveBeenCalled())
+    await waitFor(() => expect(trackInitialLibraryLoadMock).toHaveBeenCalled(), APP_STARTUP_WAIT)
     const calls = trackInitialLibraryLoadMock.mock.calls
     const tracked = calls[calls.length - 1][0] as Promise<unknown>
     let restoredDependencyReady = false
@@ -253,8 +256,8 @@ describe('App 启动加载通知', () => {
       resolveHidden(undefined)
       await Promise.resolve()
     })
-    await waitFor(() => expect(restoredDependencyReady).toBe(true))
-  })
+    await waitFor(() => expect(restoredDependencyReady).toBe(true), APP_STARTUP_WAIT)
+  }, 15_000)
 
   it('macOS 原生材质安装失败时 App 完整回退 CSS 背景并重新渲染 MainBackground（S2-13）', async () => {
     backgroundState.mode = 'liquid-glass'
@@ -273,7 +276,7 @@ describe('App 启动加载通知', () => {
       render(<App />)
       await waitFor(() => {
         expect(screen.getByTestId('main-background')).toBeInTheDocument()
-      })
+      }, APP_STARTUP_WAIT)
       expect(screen.queryByTestId('main-background')).not.toBeNull()
       expect(document.documentElement.hasAttribute('data-native-material')).toBe(false)
       const root = document.querySelector('[data-mini-phase]') as HTMLElement
@@ -281,5 +284,5 @@ describe('App 启动加载通知', () => {
     } finally {
       warnSpy.mockRestore()
     }
-  })
+  }, 15_000)
 })

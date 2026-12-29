@@ -1,5 +1,67 @@
 # Changelog
 
+## v1.14.3 (2026-12-29)
+
+> 1.14.3 小版本：按用户紧急清理指令，将截至发话时间已提交且可无冲突合入的 6 组分支并入 `main`：8 号头像缓存精确失效与常驻视图性能优化（`c9b1e78`，merge `b618814`）、1 号悬停与按压反馈残留收口（`bd86e06`，merge `505eefe`）、侧栏收起展开动效优化（`62994f2`，merge `3285f54`）、Windows Mini 扩大箭头 B9 图标（`c2946ec`，merge `4d49af0`）、Mac 原生小窗控制与封面渲染修复（`9a7cb39`，merge `b5c7961`）、Pro AutoMix 新档位/听感修复/限幅器（`d81be24`，merge `5c70779`）。同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
+
+### ⚡ 性能与缓存
+
+- 歌手头像缓存改为按实际变化精确失效，扫描或刷新曲库不再无条件清空；扫描完成后仅头像确实变化或旧载荷未知时刷新。
+- 常驻顶层视图复用 React 元素并跳过壳层重渲染，`PlayerBar` 与 `MainBackground` 增加 `memo`；反馈文档记录热切 commit 中位 50.7→20.6ms、paint 64.5→37.3ms（Windows 24 首 A/B）。
+
+### 🎨 界面与交互
+
+- 清理封面播放键、Mini 队列关闭按钮与队列行的旧 `active:scale` 按压缩放，补齐全量非测试源码契约测试。
+- 侧栏收起/展开过渡收敛，消除内部控件瞬跳；Windows Mini 扩大箭头切换为 B9 加粗样式。
+- Mac 原生小窗迁移 B5 扩大键、返回轻弹与缩放交互；封面改用独立 CALayer 渲染，减少闪烁与撕裂。
+
+### 🎧 Pro AutoMix
+
+- 新增 1-4 长融、3-3 轻量长扫、2-3 乐句长混、2-4 乐句快接、4-2 短扫切档位，并同步中英文设置文案与测试。
+- 调整过渡听感：移除过渡期基于两轨峰值之和的共同衰减，滤波交接改为滤波态淡出后再以干声起播，2-1 贴拍改为仅拍点对齐不变速。
+- 新增主轨样本级前瞻峰值限幅器（5ms 延迟、ceiling=0.98、左右声道联动），仅在非滤波类双轨等功率交叉期间启用，降低过渡期峰值与削波。
+
+### ✅ 验证与版本
+
+- 0 号 Pro 侧门禁：`npm run check:pro` exit 0（232 files / 1983 passed / 2 skipped）；`npm run build:pro` exit 0；`cargo fmt -- --check` exit 0；Prettier `v1_14.ts` exit 0。
+- Rust 定向：`cargo check --features pro-formats --bin jlocal` exit 0（1 条 `match_tempo_rate` dead_code 警告）；`player::automix` 54 passed / 0 failed / 4 ignored；`scanner::tests` 9 passed / 0 failed。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.3`；设置页中英文版本历史新增 v1.14.3 条目。日志目录 `E:\AI-dev-app\JLocal\logs\v1.14.3-release\`。
+- 未覆盖：未在 Mac 上重新构建/实机验证 `JlocalNativeMini.swift`；未做 Windows 真机 UI 逐项目测与安装包构建。
+
+## v1.14.2 (2026-12-28)
+
+> 1.14.2 小版本：按用户紧急指令合入 9 号已复测的歌词分支 `session/3-lyrics-apple-6-options @ 4d89113`（8 个提交，merge commit `9bba3e9`）。同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
+
+### 🎤 歌词样式 6/7
+
+- 歌词样式 6 新增 6-1 / 6-2 逐字上浮动效选项，并同步支持字号菜单与样式持久化。
+- 完善样式 6/7 全屏背景、退出键与播控按钮反馈；调整心形按钮留白与圆形按键外圈尺寸，修正扫光直边背景板与全屏切换图标几何。
+- 统一播控、退出键与「回到当前播放」的悬停/按压过渡和定位。
+
+### ✅ 验证与版本
+
+- 0 号 Pro 侧门禁：`npm run check:pro` exit 0（231 files / 1973 passed / 2 skipped）；`npm run build:pro` exit 0；`cargo fmt -- --check` exit 0。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.2`；设置页中英文版本历史新增 v1.14.2 条目。
+
+## v1.14.1 (2026-12-28)
+
+> 1.14.1 小版本：按用户紧急指令合入 9 号复核的 3 个候选修复（封面缓存精准失效 `d0ff187`、播放器封面悬停回缩抖动 `ed2801b`、Windows 小窗控制键与暗幕反馈 `0af079b`），并补入 1.14 Pro Windows 启动失败修复 `5a23c8b`（v1.14.0 发布后提交未合入）及 App 启动测试等待稳定性 `d493eb6`；另补齐启动测试用例自身超时。同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。
+
+### 🪟 Windows 修复
+
+- 修复 Windows Pro 版启动失败（重复创建 `main` 窗口）的问题，窗口标题正确显示为 `JlocalMusic Pro`。
+- Windows Mini 小窗：优化进度条显示层级与悬停光感；上下暗幕改为整窗多段缓动渐变并降低歌词遮罩峰值；收小上一首/下一首的悬停与按压缩放反馈。
+
+### 🎨 播放与封面
+
+- 修复封面悬停放大回缩时的抖动：过渡帧保持连续亚像素尺寸，仅在停稳后按设备像素对齐。
+- 扫描或刷新曲库后仅失效实际变化的封面缓存，减少当前封面与列表封面闪空重载；扫描前后封面快照缺失时安全回退全量失效。
+
+### ✅ 验证与版本
+
+- 0 号 Pro 侧门禁：`npm run check:pro` exit 0（229 files / 1941 passed / 2 skipped）；`npm run build:pro` exit 0；`cargo fmt -- --check` exit 0；`cargo test --features pro-formats --bin jlocal scanner::tests` 9 passed / 0 failed。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.14.1`；设置页中英文版本历史新增 v1.14.1 条目。
+
 ## v1.14.0 (2026-12-28)
 
 > 1.14.0 大版本：按用户指令将 9 号冻结总候选 `accept/9-20261228-total-reconcile @ b39d109` 直接 fast-forward 合入 `main`（基线 `v1.13.7` `b32fe64`），纳入 1 号整体框架与弹层反馈、5 号 Windows Mini、7 号 Pro 扩展格式、6 号 Pro AutoMix、8 号性能优化及 9 号开发配置与门禁修复；同步 README、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建安装包。

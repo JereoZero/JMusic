@@ -100,6 +100,8 @@ const MINI_BARE_SKIP_BTN_CLASS = 'mini-bare-btn'
 
 const MINI_HOVER_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]'
 const MINI_PLAY_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.92]'
+/** 上一首 / 下一首反馈比模式、喜欢键再收小：贴近播放键的 1.05 / 0.92，避免裸图标晃动过大 */
+const MINI_SKIP_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.93]'
 
 /** 点击弹动计时器：每个按钮独立保存，连续点击时重新触发动画并避免旧定时器提前移除新状态 */
 const miniPopTimers = new WeakMap<HTMLElement, number>()
@@ -180,7 +182,7 @@ function MiniSkipGlyph({ direction }: { direction: 'prev' | 'next' }) {
 }
 
 /**
- * 右上角扩大键图标：采用候选 B5（歌词 6 enter 路径放大到 18px、线宽 2.0）——沿左下↔右上的「/」对角线
+ * 右上角扩大键图标：采用候选 B9（21px、线宽 2.45、Lucide 展开双箭头比例）——沿左下↔右上的「/」对角线
  * 向外展开的两枚箭头；外圈保持固定，点击只让内部图标做 SF Bounce。
  */
 function MiniExpandIcon() {
@@ -188,20 +190,20 @@ function MiniExpandIcon() {
     <svg
       aria-hidden="true"
       data-mini-return-icon
-      width={18}
-      height={18}
+      width={21}
+      height={21}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={2.45}
       strokeLinecap="round"
       strokeLinejoin="round"
       className="mini-control-icon-glass mini-exit-icon relative z-[1] block shrink-0"
     >
-      <path d="M14.2 9.8L20.4 3.6" />
-      <path d="M20.4 8.8V3.6H15.2" />
-      <path d="M9.8 14.2L3.6 20.4" />
-      <path d="M3.6 15.2V20.4H8.8" />
+      <path d="M15 3h6v6" />
+      <path d="M9 21H3v-6" />
+      <path d="M21 3l-7 7" />
+      <path d="M3 21l7-7" />
     </svg>
   )
 }
@@ -814,37 +816,19 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
               'group-hover:opacity-100'
             )}
           >
-            {/* 与 Mac 原生 Mini 一致：只做顶部标题区 86px 与底部控制区 120px 两段局部深色渐变，
-              不再用整张蒙版把封闭面统一压暗；开启歌词时控制行背后另有局部托底 */}
+            {/* 与 Mac 原生 Mini 的整窗单一纵向渐变同路：用一条贯穿全高的多段缓动暗幕取代
+              上下两块局部渐变，中段(约 4% 黑)几乎不压封面，顶部 43% / 底部 46% 逐段缓慢衰减，
+              既比旧版 65% / 58% / 95% 更轻，也没有局部遮罩的折线断点与过渡硬边；
+              歌词打开时也不再额外叠一块 blur(18px) 的深色托底 */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-[86px]"
+              data-mini-hover-scrim
+              className="pointer-events-none absolute inset-0"
               style={{
                 background:
-                  'linear-gradient(180deg, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.62) 64%, rgba(0,0,0,0) 100%)',
+                  'linear-gradient(180deg, rgba(0,0,0,0.43) 0%, rgba(0,0,0,0.36) 9%, rgba(0,0,0,0.24) 20%, rgba(0,0,0,0.13) 32%, rgba(0,0,0,0.065) 44%, rgba(0,0,0,0.04) 54%, rgba(0,0,0,0.075) 64%, rgba(0,0,0,0.17) 75%, rgba(0,0,0,0.31) 87%, rgba(0,0,0,0.46) 100%)',
               }}
             />
-            {!showLyricsOverlay && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-[120px]"
-                style={{
-                  background:
-                    'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.5) 42%, rgba(0,0,0,0.58) 100%)',
-                }}
-              />
-            )}
-            {showLyricsOverlay && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-[70px] h-[100px]"
-                style={{
-                  background:
-                    'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.45) 30%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0) 100%)',
-                  filter: 'blur(18px)',
-                }}
-              />
-            )}
             <div className="relative flex items-start gap-2 p-3">
               {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起；
                 Windows 下标题区不参与命中测试，让右侧缩放条 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}
@@ -958,7 +942,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                     MINI_CONTROL_BTN,
                     MINI_SKIP_BTN_CLASS,
                     MINI_BARE_SKIP_BTN_CLASS,
-                    MINI_HOVER_SCALE_CLASS,
+                    MINI_SKIP_SCALE_CLASS,
                     'hit-expand [--hit-expand:2px] pointer-events-auto h-[38px] w-[38px]'
                   )}
                   aria-label="上一首"
@@ -1000,7 +984,7 @@ export default function MiniPlayerView({ onExit }: MiniPlayerViewProps) {
                     MINI_CONTROL_BTN,
                     MINI_SKIP_BTN_CLASS,
                     MINI_BARE_SKIP_BTN_CLASS,
-                    MINI_HOVER_SCALE_CLASS,
+                    MINI_SKIP_SCALE_CLASS,
                     'hit-expand [--hit-expand:2px] pointer-events-auto h-[38px] w-[38px]'
                   )}
                   aria-label="下一首"

@@ -31,6 +31,10 @@ private let kMiniTitleTipDelay: TimeInterval = 0.3
 private let kMiniWheelSeekStepSeconds: Double = 0.5
 private let kMiniWheelSeekDelay: TimeInterval = 0.2
 private let kMiniWheelSeekReleaseDelay: TimeInterval = 0.45
+/// 上一首/下一首点击滚动：22px 字形外加 4px 渐隐羽化窗，避免硬裁切把三角切成卡在边缘的竖线。
+private let kMiniSkipGlyphSize: CGFloat = 22
+private let kMiniSkipMaskFeather: CGFloat = 4
+private let kMiniSkipTravel: CGFloat = kMiniSkipGlyphSize + kMiniSkipMaskFeather
 
 private let kSideDefaultsKey = "jlocal.nativeMini.side"
 private let kPositionXDefaultsKey = "jlocal.nativeMini.positionX"
@@ -104,10 +108,10 @@ private struct MiniHexColor {
         return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
     }
 
-    /// 封面 / 深色表面上的前景强调色：与主界面使用同一主题强调色，只向白色轻微混合 12%，
-    /// 比主界面稍微亮一点、白一点，但不明显漂白或发灰。
-    /// 仅对接近纯黑的极暗强调色兜底：若相对亮度仍低于 0.18，继续混白到约 0.24，避免黑投影下看不清。
-    func vividForDarkSurface(minLuminance: Double = 0.46) -> MiniHexColor {
+    /// 封面 / 深色表面上的前景强调色：保留主题强调色本身，不再统一混白 12%（会把红/粉等颜色漂浅）。
+    /// 仅对接近纯黑的极暗强调色兜底：相对亮度低于 0.18 时混白到约 0.24，避免深色背景上难辨认。
+    func vividForDarkSurface() -> MiniHexColor {
+        guard relativeLuminance < 0.18 else { return self }
         func mixedWhite(_ base: MiniHexColor, _ t: Double) -> MiniHexColor {
             MiniHexColor(
                 r: base.r + (1 - base.r) * t,
@@ -116,9 +120,7 @@ private struct MiniHexColor {
                 a: base.a
             )
         }
-        let slightlyWhiter = mixedWhite(self, 0.12)
-        guard slightlyWhiter.relativeLuminance < 0.18 else { return slightlyWhiter }
-        var low = 0.12
+        var low = 0.0
         var high = 0.70
         for _ in 0..<14 {
             let mid = (low + high) / 2
@@ -170,9 +172,9 @@ private final class NativeMiniModel: ObservableObject {
     @Published var title: String = "未在播放"
     @Published var artist: String = ""
     @Published var isPlaying: Bool = false
-    @Published var coverImage: NSImage?
+    @Published var coverImage: CGImage?
     @Published var accentColor: Color = Color(red: 0.27, green: 0.52, blue: 0.98)
-    /// 前景强调色：保留主题色色相并提升明度与饱和度，避免“播放中”和激活图标在深色玻璃上发暗、发灰。
+    /// 前景强调色：保留主题色相与原始饱和度，仅对过暗颜色做最低亮度兜底。
     @Published var accentForegroundColor: Color = Color(red: 0.27, green: 0.52, blue: 0.98)
     @Published var isLiked: Bool = false
     @Published var playMode: String = "list"
@@ -186,7 +188,7 @@ private final class NativeMiniModel: ObservableObject {
     @Published var duration: Double = 0
     @Published var position: Double = 0
     @Published var side: CGFloat = kMiniDefaultSide
-    /// 正在拖动缩放窗口：封面改用中档插值，避免每一帧高成本重采样拖慢跟手手感。
+    /// 正在拖动缩放窗口（保留状态标记，供其他交互分支使用）。
     @Published var isResizing: Bool = false
     /// 播放列表自绘滚动条状态，独立于主 UIState，滚动时只刷新滚动条本身。
     let queueScroll = QueueScrollModel()
@@ -269,13 +271,17 @@ private final class NativeMiniModel: ObservableObject {
         }
     }
 
-    private static func decodeCover(_ dataUrl: String?) -> NSImage? {
+    private static func decodeCover(_ dataUrl: String?) -> CGImage? {
         guard let dataUrl, let comma = dataUrl.firstIndex(of: ",") else { return nil }
         let base64 = String(dataUrl[dataUrl.index(after: comma)...])
-        guard let data = Data(base64Encoded: base64, options: [.ignoreUnknownCharacters]) else {
+        guard let data = Data(base64Encoded: base64, options: [.ignoreUnknownCharacters]),
+              let image = NSImage(data: data),
+              image.size.width > 0,
+              image.size.height > 0 else {
             return nil
         }
-        return NSImage(data: data)
+        var proposedRect = NSRect(origin: .zero, size: image.size)
+        return image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil)
     }
 }
 
@@ -284,6 +290,199 @@ private final class MiniUIState: ObservableObject {
     @Published var showExitHint = false
     @Published var showFullTitleTip = false
     @Published var hoveredControl: String? = nil
+
+    // 控制键点击反馈状态（样式 6 关键帧；不依赖 SwiftUI @State 宏，避免 CLT 缺 SwiftUIMacros 插件）。
+    @Published var playBounceScale: CGFloat = 1
+    /// 右上角返回键：点击后与随机播放键一致的 260ms 轻弹，反馈结束再真正退出
+    @Published var exitPopScale: CGFloat = 1
+    @Published var modePopScale: CGFloat = 1
+    @Published var likePopScale: CGFloat = 1
+    @Published var prevOutgoingX: CGFloat = 0
+    @Published var prevOutgoingOpacity: Double = 1
+    @Published var prevIncomingX: CGFloat = kMiniSkipTravel
+    @Published var prevIncomingOpacity: Double = 0
+    @Published var nextOutgoingX: CGFloat = 0
+    @Published var nextOutgoingOpacity: Double = 1
+    @Published var nextIncomingX: CGFloat = -kMiniSkipTravel
+    @Published var nextIncomingOpacity: Double = 0
+
+    private var playGeneration = 0
+    private var exitActionWorkItem: DispatchWorkItem?
+    private var exitGeneration = 0
+    private var modeGeneration = 0
+    private var likeGeneration = 0
+    private var prevGeneration = 0
+    private var nextGeneration = 0
+
+    private var reduceMotionEnabled: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func runBounce(
+        spec: MiniBounceSpec,
+        isCurrent: @escaping () -> Bool,
+        apply: @escaping (CGFloat) -> Void
+    ) {
+        if reduceMotionEnabled {
+            apply(1)
+            return
+        }
+        var reset = Transaction()
+        reset.disablesAnimations = true
+        withTransaction(reset) {
+            apply(1)
+        }
+        var previousTime = 0.0
+        for point in spec.points {
+            let start = previousTime
+            let duration = max(0.001, point.t - previousTime)
+            previousTime = point.t
+            DispatchQueue.main.asyncAfter(deadline: .now() + start) {
+                guard isCurrent() else { return }
+                withAnimation(
+                    .timingCurve(
+                        spec.curve.0, spec.curve.1, spec.curve.2, spec.curve.3,
+                        duration: duration
+                    )
+                ) {
+                    apply(point.scale)
+                }
+            }
+        }
+    }
+
+    func pulsePlayBounce() {
+        playGeneration += 1
+        let gen = playGeneration
+        runBounce(
+            spec: .playBounce,
+            isCurrent: { [weak self] in self?.playGeneration == gen }
+        ) { [weak self] scale in
+            self?.playBounceScale = scale
+        }
+    }
+
+    func pulseExitPop(then action: @escaping () -> Void) {
+        // 反馈期间重复点击只执行一次退出
+        guard exitActionWorkItem == nil else { return }
+        exitGeneration += 1
+        let gen = exitGeneration
+        runBounce(
+            spec: .auxPop,
+            isCurrent: { [weak self] in self?.exitGeneration == gen }
+        ) { [weak self] scale in
+            self?.exitPopScale = scale
+        }
+        let work = DispatchWorkItem { [weak self] in
+            self?.exitActionWorkItem = nil
+            action()
+        }
+        exitActionWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: work)
+    }
+
+    func auxPopScale(for hoverId: String) -> CGFloat {
+        hoverId == "like" ? likePopScale : modePopScale
+    }
+
+    func pulseAuxPop(_ hoverId: String) {
+        if hoverId == "like" {
+            likeGeneration += 1
+            let gen = likeGeneration
+            runBounce(
+                spec: .auxPop,
+                isCurrent: { [weak self] in self?.likeGeneration == gen }
+            ) { [weak self] scale in
+                self?.likePopScale = scale
+            }
+        } else {
+            modeGeneration += 1
+            let gen = modeGeneration
+            runBounce(
+                spec: .auxPop,
+                isCurrent: { [weak self] in self?.modeGeneration == gen }
+            ) { [weak self] scale in
+                self?.modePopScale = scale
+            }
+        }
+    }
+
+    func rollSkip(_ direction: MiniSkipDirection) {
+        let travel = kMiniSkipTravel
+        let sign = direction.sign
+        if direction == .prev {
+            prevGeneration += 1
+            runSkipRoll(
+                generation: prevGeneration,
+                sign: sign,
+                travel: travel,
+                setOutgoing: { [weak self] x, opacity in
+                    self?.prevOutgoingX = x
+                    self?.prevOutgoingOpacity = opacity
+                },
+                setIncoming: { [weak self] x, opacity in
+                    self?.prevIncomingX = x
+                    self?.prevIncomingOpacity = opacity
+                }
+            )
+        } else {
+            nextGeneration += 1
+            runSkipRoll(
+                generation: nextGeneration,
+                sign: sign,
+                travel: travel,
+                setOutgoing: { [weak self] x, opacity in
+                    self?.nextOutgoingX = x
+                    self?.nextOutgoingOpacity = opacity
+                },
+                setIncoming: { [weak self] x, opacity in
+                    self?.nextIncomingX = x
+                    self?.nextIncomingOpacity = opacity
+                }
+            )
+        }
+    }
+
+    private func runSkipRoll(
+        generation: Int,
+        sign: CGFloat,
+        travel: CGFloat,
+        setOutgoing: @escaping (CGFloat, Double) -> Void,
+        setIncoming: @escaping (CGFloat, Double) -> Void
+    ) {
+        if reduceMotionEnabled {
+            setOutgoing(0, 1)
+            setIncoming(-sign * travel, 0)
+            return
+        }
+        var reset = Transaction()
+        reset.disablesAnimations = true
+        withTransaction(reset) {
+            setOutgoing(0, 1)
+            setIncoming(-sign * travel, 0)
+        }
+        DispatchQueue.main.async {
+            guard generation == (sign < 0 ? self.prevGeneration : self.nextGeneration) else { return }
+            withAnimation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.137)) {
+                setOutgoing(sign * travel, 0)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1404) {
+            guard generation == (sign < 0 ? self.prevGeneration : self.nextGeneration) else { return }
+            withAnimation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.22)) {
+                setIncoming(0, 1)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
+            guard generation == (sign < 0 ? self.prevGeneration : self.nextGeneration) else { return }
+            var done = Transaction()
+            done.disablesAnimations = true
+            withTransaction(done) {
+                setOutgoing(0, 1)
+                setIncoming(-sign * travel, 0)
+            }
+        }
+    }
 
     private var exitHintWorkItem: DispatchWorkItem?
     private var titleTipWorkItem: DispatchWorkItem?
@@ -340,6 +539,26 @@ private final class MiniUIState: ObservableObject {
         showExitHint = false
         titleTruncated = false
         hoveredControl = nil
+        playGeneration += 1
+        exitGeneration += 1
+        modeGeneration += 1
+        likeGeneration += 1
+        prevGeneration += 1
+        nextGeneration += 1
+        playBounceScale = 1
+        exitPopScale = 1
+        exitActionWorkItem?.cancel()
+        exitActionWorkItem = nil
+        modePopScale = 1
+        likePopScale = 1
+        prevOutgoingX = 0
+        prevOutgoingOpacity = 1
+        prevIncomingX = kMiniSkipTravel
+        prevIncomingOpacity = 0
+        nextOutgoingX = 0
+        nextOutgoingOpacity = 1
+        nextIncomingX = -kMiniSkipTravel
+        nextIncomingOpacity = 0
         exitHintWorkItem?.cancel()
         exitHintWorkItem = nil
         clearTitleTip()
@@ -666,155 +885,551 @@ private struct LucideFlameIcon: View {
 
 private struct PlayModeGlyph: View {
     let mode: String
+    var size: CGFloat = 17
 
     var body: some View {
         Group {
             switch mode {
             case "loop":
-                RepeatOneIcon(size: 17)
+                RepeatOneIcon(size: size)
             case "shuffle":
-                ShuffleIcon(size: 17)
+                ShuffleIcon(size: size)
             case "hot":
                 // 与主界面相同的 Lucide Flame 轮廓，实心填充。
-                LucideFlameIcon(size: 17)
+                LucideFlameIcon(size: size)
             default:
                 // 顺序播放的 SF list.bullet 视觉偏宽大，单独收一点，与随机/单曲/热播图标观感齐平。
                 Image(systemName: "list.bullet")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: max(11, size - 2), weight: .semibold))
             }
         }
-        .frame(width: 17, height: 17)
+        .frame(width: size, height: size)
     }
 }
 
 /// 点击时的轻微按压反馈：缩小到 92%，松手回弹；不放大、不喧宾夺主。
 private struct MiniPressButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var pressedScale: CGFloat = 0.92
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? pressedScale : 1)
+            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? pressedScale : 1))
             .brightness(configuration.isPressed ? -0.04 : 0)
             .animation(
-                .spring(response: 0.22, dampingFraction: 0.72),
+                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.72),
                 value: configuration.isPressed
             )
     }
 }
 
-/// 控制键悬停反馈：未激活键同时浮现玻璃圆底；常驻玻璃的键（播放 / 返回）与
-/// 悬停态键都通过非线性弹性放大给出明确反馈；按下时再缩回。
+/// 控制键悬停 / 按压反馈：对齐样式 6 的 dock 缩放手感
+/// （进入 260ms / 离开 560ms / 按压 100ms，cubic-bezier(0.22, 1, 0.36, 1)）。
 private struct MiniControlButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let hovered: Bool
     let hoverScale: CGFloat
+    let pressScale: CGFloat
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.88 : (hovered ? hoverScale : 1))
-            .brightness(configuration.isPressed ? -0.04 : (hovered ? 0.05 : 0))
+        let targetScale: CGFloat = reduceMotion
+            ? 1
+            : (configuration.isPressed ? pressScale : (hovered ? hoverScale : 1))
+        return configuration.label
+            .scaleEffect(targetScale)
             .animation(
-                .spring(response: 0.26, dampingFraction: 0.62),
+                reduceMotion
+                    ? nil
+                    : .timingCurve(
+                        0.22, 1, 0.36, 1,
+                        duration: configuration.isPressed ? 0.10 : (hovered ? 0.26 : 0.56)
+                    ),
                 value: configuration.isPressed
             )
             .animation(
-                .spring(response: 0.26, dampingFraction: 0.62),
+                reduceMotion
+                    ? nil
+                    : .timingCurve(0.22, 1, 0.36, 1, duration: hovered ? 0.26 : 0.56),
                 value: hovered
             )
     }
 }
 
-/// Mini 控制键：只有播放 / 返回键常驻玻璃圆底；播放模式、喜欢等键无论是否激活，
-/// 默认都只显示纯图标（激活图标用鲜亮强调色 + 暗色投影保证封面上可读），
-/// 鼠标悬停才浮现玻璃圆底并弹性放大；所有按钮点击都有轻微按压反馈。
+private enum MiniControlSurface {
+    case glass
+    case bare
+}
+
+/// Mini 控制键通用底：玻璃圆 / 暗色半透明圆 / 裸图标三种形态。
+/// 图标统一单层轻投影；暗圆不做玻璃，保持与歌词 6 的辅助键一致。
 private struct MiniControlButton<Content: View>: View {
     @ObservedObject var ui: MiniUIState
     let hoverId: String
     let help: String
     let accessibilityLabel: String
     let size: CGFloat
+    let hitExpansion: CGFloat
     let hoverScale: CGFloat
+    let pressScale: CGFloat
     let activeColor: Color?
-    let alwaysGlass: Bool
+    let surface: MiniControlSurface
     let action: () -> Void
-    let content: Content
+    let content: (Bool) -> Content
 
     init(
         ui: MiniUIState,
         hoverId: String,
         help: String,
         accessibilityLabel: String,
-        size: CGFloat = 36,
-        hoverScale: CGFloat = 1.07,
+        size: CGFloat = 38,
+        hitExpansion: CGFloat = 0,
+        hoverScale: CGFloat = 1.08,
+        pressScale: CGFloat = 0.90,
         activeColor: Color? = nil,
-        alwaysGlass: Bool = false,
+        surface: MiniControlSurface = .glass,
         action: @escaping () -> Void,
-        @ViewBuilder content: () -> Content
+        @ViewBuilder content: @escaping (Bool) -> Content
     ) {
         self.ui = ui
         self.hoverId = hoverId
         self.help = help
         self.accessibilityLabel = accessibilityLabel
         self.size = size
+        self.hitExpansion = hitExpansion
         self.hoverScale = hoverScale
+        self.pressScale = pressScale
         self.activeColor = activeColor
-        self.alwaysGlass = alwaysGlass
+        self.surface = surface
         self.action = action
-        self.content = content()
+        self.content = content
     }
 
     private var isHovered: Bool {
         ui.hoveredControl == hoverId
     }
 
-    private var showsGlass: Bool {
-        alwaysGlass || isHovered
-    }
-
-    private var foregroundColor: Color {
-        activeColor ?? .white
-    }
-
     var body: some View {
         Button(action: action) {
             ZStack {
-                // 玻璃圆底始终保留在视图树里，只用 opacity / scale 控制显隐：
-                // 以前按 hover 条件插入/移除 .glassEffect 并叠加 transition，会偶发只剩阴影、
-                // 液态玻璃晚出现或不显示；常驻后 NSGlassEffectView 只创建一次，显隐稳定。
-                // 隐藏态保留 0.001 透明度而不是 0：避免系统把常驻的 NSGlassEffectView
-                // 从合成树里裁掉，首次 hover 时再去重建底层玻璃。
-                GlassCircleBackground(size: size, activeColor: activeColor)
-                    .opacity(showsGlass ? 1 : 0.001)
-                    .scaleEffect(showsGlass ? 1 : 0.84)
-                    .allowsHitTesting(false)
-
-                // 图标内容只保留一份：不要在 showsGlass 分支里各放一份 content，
-                // 否则快速移出时 SwiftUI 会销毁重建整棵图标树，火焰等自绘图标可能闪一帧空芯。
-                // 只让阴影参数随悬停变化，保持同一视图 identity。
-                content
-                    .foregroundColor(foregroundColor)
+                background
+                content(isHovered)
+                    .foregroundColor(activeColor ?? .white)
                     .shadow(
-                        color: Color.black.opacity(showsGlass ? 0.42 : 0.72),
-                        radius: showsGlass ? 2 : 1.5,
-                        x: 0,
-                        y: 1
-                    )
-                    .shadow(
-                        color: showsGlass ? Color.clear : Color.black.opacity(0.38),
-                        radius: showsGlass ? 0 : 5,
+                        color: Color.black.opacity(surface == .glass ? 0.26 : 0.38),
+                        radius: 2,
                         x: 0,
                         y: 1
                     )
             }
             .frame(width: size, height: size)
-            .contentShape(Circle())
-            .animation(.easeOut(duration: 0.12), value: showsGlass)
+            // 透明命中框可大于视觉圆（右上返回键 36→44pt），但不改变视觉尺寸；
+            // 用 Rect 而不是 Circle，方形控件四角与圆缘外侧也能稳定点中，避免漏到下方拖拽/缩放层。
+            .frame(width: size + hitExpansion * 2, height: size + hitExpansion * 2)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(MiniControlButtonStyle(hovered: isHovered, hoverScale: hoverScale))
+        .buttonStyle(
+            MiniControlButtonStyle(
+                hovered: isHovered,
+                hoverScale: hoverScale,
+                pressScale: pressScale
+            )
+        )
         .onHover { inside in
             ui.setControlHover(hoverId, inside: inside)
         }
         .help(help)
         .accessibilityLabel(accessibilityLabel)
+    }
+
+    @ViewBuilder
+    private var background: some View {
+        switch surface {
+        case .glass:
+            GlassCircleBackground(size: size)
+                .allowsHitTesting(false)
+        case .bare:
+            EmptyView()
+        }
+    }
+}
+
+/// 一次性弹性缩放反馈（样式 6 的 Bounce / Aux Pop 关键帧曲线）。
+private struct MiniBounceSpec {
+    let points: [(t: Double, scale: CGFloat)]
+    let curve: (Double, Double, Double, Double)
+
+    static let playBounce = MiniBounceSpec(
+        points: [
+            (0.0756, 0.84),
+            (0.2016, 1.14),
+            (0.2940, 0.965),
+            (0.3612, 1.025),
+            (0.4200, 1.0)
+        ],
+        curve: (0.3, 0.7, 0.4, 1)
+    )
+
+    static let auxPop = MiniBounceSpec(
+        points: [
+            (0.0780, 0.90),
+            (0.1768, 1.07),
+            (0.2600, 1.0)
+        ],
+        curve: (0.22, 1, 0.36, 1)
+    )
+}
+
+private enum MiniSkipDirection {
+    case prev
+    case next
+
+    var sign: CGFloat {
+        self == .prev ? -1 : 1
+    }
+}
+
+/// 上一首 / 下一首双实心圆角三角（与歌词 6 `AppleSkipIcon` 的 24×24 路径一致）。
+private struct MiniAppleSkipIcon: View {
+    let direction: MiniSkipDirection
+
+    var body: some View {
+        Canvas { context, size in
+            let scale = size.width / 24.0
+            var path = Path()
+            func triangle(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat, _ x3: CGFloat, _ y3: CGFloat) {
+                path.move(to: CGPoint(x: x1 * scale, y: y1 * scale))
+                path.addLine(to: CGPoint(x: x2 * scale, y: y2 * scale))
+                path.addLine(to: CGPoint(x: x3 * scale, y: y3 * scale))
+                path.closeSubpath()
+            }
+            if direction == .next {
+                triangle(2, 6.8, 11, 12, 2, 17.2)
+                triangle(13.2, 6.8, 22.2, 12, 13.2, 17.2)
+            } else {
+                triangle(22, 6.8, 13, 12, 22, 17.2)
+                triangle(10.8, 6.8, 1.8, 12, 10.8, 17.2)
+            }
+            context.fill(path, with: .color(.white))
+            context.stroke(
+                path,
+                with: .color(.white),
+                style: StrokeStyle(
+                    lineWidth: 2.5 * scale,
+                    lineCap: .round,
+                    lineJoin: .round
+                )
+            )
+        }
+    }
+}
+
+/// 上一首 / 下一首点击滚动：旧图标沿方向滚出，新图标从反侧滚入（总 360ms，样式 6 曲线）。
+private struct MiniAppleSkipGlyph: View {
+    @ObservedObject var ui: MiniUIState
+    let direction: MiniSkipDirection
+    let size: CGFloat
+    let hovered: Bool
+
+    private var outgoingX: CGFloat {
+        direction == .prev ? ui.prevOutgoingX : ui.nextOutgoingX
+    }
+
+    private var outgoingOpacity: Double {
+        direction == .prev ? ui.prevOutgoingOpacity : ui.nextOutgoingOpacity
+    }
+
+    private var incomingX: CGFloat {
+        direction == .prev ? ui.prevIncomingX : ui.nextIncomingX
+    }
+
+    private var incomingOpacity: Double {
+        direction == .prev ? ui.prevIncomingOpacity : ui.nextIncomingOpacity
+    }
+
+    var body: some View {
+        ZStack {
+            MiniAppleSkipIcon(direction: direction)
+                .frame(width: size, height: size)
+                .offset(x: incomingX)
+                .opacity(incomingOpacity)
+                .zIndex(0)
+            MiniAppleSkipIcon(direction: direction)
+                .frame(width: size, height: size)
+                .offset(x: outgoingX)
+                .opacity(outgoingOpacity)
+                .zIndex(1)
+        }
+        // 滚动窗比 22px 字形左右各宽 4px，并在这 4px 内渐隐到透明；
+        // 字形滑到边缘时是淡出而不是被矩形框切出一直贴着边缘的竖线。
+        .frame(width: size + kMiniSkipMaskFeather * 2, height: size)
+        .mask(
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(
+                        color: .black,
+                        location: kMiniSkipMaskFeather / (size + kMiniSkipMaskFeather * 2)
+                    ),
+                    .init(
+                        color: .black,
+                        location: 1 - kMiniSkipMaskFeather / (size + kMiniSkipMaskFeather * 2)
+                    ),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        )
+        .frame(width: size, height: size)
+        .compositingGroup()
+        .opacity(hovered ? 1 : 0.84)
+    }
+}
+
+/// 播放 / 暂停图标：两片圆角竖条 ↔ 向右圆角三角（与样式 6 clip-path + scaleX 形变一致）。
+private struct MiniPlayClipShape: Shape {
+    var progress: CGFloat
+    let isRight: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let pausePoints: [(CGFloat, CGFloat)]
+        let playPoints: [(CGFloat, CGFloat)]
+        if isRight {
+            pausePoints = [(0, 0), (1, 0), (1, 0), (1, 1), (1, 1), (1, 1), (0, 1)]
+            playPoints = [
+                (0, 0.244), (0.834, 0.457), (0.878, 0.477), (0.893, 0.5),
+                (0.878, 0.523), (0.834, 0.543), (0, 0.756)
+            ]
+        } else {
+            pausePoints = [(0, 0), (1, 0), (1, 0), (1, 1), (1, 1), (0, 1)]
+            playPoints = [(0, 0), (1, 0.295), (1, 0.295), (1, 0.705), (1, 0.705), (0, 1)]
+        }
+        var path = Path()
+        for index in pausePoints.indices {
+            let a = pausePoints[index]
+            let b = playPoints[index]
+            let x = rect.minX + (a.0 + (b.0 - a.0) * progress) * rect.width
+            let y = rect.minY + (a.1 + (b.1 - a.1) * progress) * rect.height
+            if index == 0 {
+                path.move(to: CGPoint(x: x, y: y))
+            } else {
+                path.addLine(to: CGPoint(x: x, y: y))
+            }
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct MiniPlayBar: View {
+    let isRight: Bool
+    let progress: CGFloat
+
+    var body: some View {
+        let pauseOffset: CGFloat = isRight ? 5 : -5
+        let playOffset: CGFloat = isRight ? 6.025 : -0.975
+        let pauseScale: CGFloat = 1
+        let playScale: CGFloat = isRight ? 1.3333 : 1.5333
+        RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+            .fill(Color.white)
+            .frame(width: 6, height: 18)
+            .clipShape(MiniPlayClipShape(progress: progress, isRight: isRight))
+            .scaleEffect(
+                x: pauseScale + (playScale - pauseScale) * progress,
+                y: 1,
+                anchor: .center
+            )
+            .offset(x: pauseOffset + (playOffset - pauseOffset) * progress)
+    }
+}
+
+private struct MiniApplePlayGlyph: View {
+    @ObservedObject var ui: MiniUIState
+    let isPlaying: Bool
+
+    var body: some View {
+        let progress: CGFloat = isPlaying ? 0 : 1
+        ZStack {
+            MiniPlayBar(isRight: true, progress: progress)
+                .zIndex(0)
+            MiniPlayBar(isRight: false, progress: progress)
+                .zIndex(1)
+        }
+        .frame(width: 28, height: 28)
+        .compositingGroup()
+        .scaleEffect(ui.playBounceScale)
+        .animation(
+            NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                ? nil
+                : .timingCurve(0.32, 0.72, 0, 1, duration: 0.32),
+            value: isPlaying
+        )
+    }
+}
+
+/// 退出 / 扩大按钮图标：候选 B5——歌词 6 enter 路径放大到 18pt、线宽 2.0，左下 ↔ 右上 “/” 对角线向外展开。
+private struct MiniExpandExitGlyph: View {
+    let size: CGFloat
+
+    var body: some View {
+        Canvas { context, canvasSize in
+            let scale = canvasSize.width / 24.0
+            var path = Path()
+            func addLine(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
+                path.move(to: CGPoint(x: x1 * scale, y: y1 * scale))
+                path.addLine(to: CGPoint(x: x2 * scale, y: y2 * scale))
+            }
+            addLine(14.2, 9.8, 20.4, 3.6)
+            addLine(20.4, 8.8, 20.4, 3.6)
+            addLine(20.4, 3.6, 15.2, 3.6)
+            addLine(9.8, 14.2, 3.6, 20.4)
+            addLine(3.6, 15.2, 3.6, 20.4)
+            addLine(3.6, 20.4, 8.8, 20.4)
+            context.stroke(
+                path,
+                with: .color(.white),
+                style: StrokeStyle(
+                    lineWidth: 2.0 * scale,
+                    lineCap: .round,
+                    lineJoin: .round
+                )
+            )
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// 模式键 / 喜欢键：与播放/右上角一致的常驻玻璃圆底 + 点击 260ms 微弹。
+private struct MiniAuxControl<Glyph: View>: View {
+    @ObservedObject var ui: MiniUIState
+    let hoverId: String
+    let help: String
+    let accessibilityLabel: String
+    let activeColor: Color?
+    let action: () -> Void
+    let glyph: Glyph
+
+    init(
+        ui: MiniUIState,
+        hoverId: String,
+        help: String,
+        accessibilityLabel: String,
+        activeColor: Color? = nil,
+        action: @escaping () -> Void,
+        @ViewBuilder glyph: () -> Glyph
+    ) {
+        self.ui = ui
+        self.hoverId = hoverId
+        self.help = help
+        self.accessibilityLabel = accessibilityLabel
+        self.activeColor = activeColor
+        self.action = action
+        self.glyph = glyph()
+    }
+
+    var body: some View {
+        MiniControlButton(
+            ui: ui,
+            hoverId: hoverId,
+            help: help,
+            accessibilityLabel: accessibilityLabel,
+            activeColor: activeColor,
+            surface: .glass,
+            action: {
+                ui.pulseAuxPop(hoverId)
+                action()
+            }
+        ) { _ in
+            glyph
+        }
+        .scaleEffect(ui.auxPopScale(for: hoverId))
+    }
+}
+
+/// 上一首 / 下一首：同为裸双三角，不保留背后的玻璃圆。
+private struct MiniSkipControl: View {
+    @ObservedObject var ui: MiniUIState
+    let hoverId: String
+    let direction: MiniSkipDirection
+    let action: () -> Void
+
+    var body: some View {
+        let label = direction == .prev ? "上一首" : "下一首"
+        MiniControlButton(
+            ui: ui,
+            hoverId: hoverId,
+            help: label,
+            accessibilityLabel: label,
+            surface: .bare,
+            action: {
+                ui.rollSkip(direction)
+                action()
+            }
+        ) { hovered in
+            MiniAppleSkipGlyph(
+                ui: ui,
+                direction: direction,
+                size: 22,
+                hovered: hovered
+            )
+        }
+    }
+}
+
+/// 播放 / 暂停：常驻玻璃圆 + 双片形变 + 420ms Bounce。
+private struct MiniPlayControl: View {
+    @ObservedObject var ui: MiniUIState
+    let isPlaying: Bool
+    let action: () -> Void
+
+    var body: some View {
+        MiniControlButton(
+            ui: ui,
+            hoverId: "play",
+            help: isPlaying ? "暂停" : "播放",
+            accessibilityLabel: isPlaying ? "暂停" : "播放",
+            size: 46,
+            hoverScale: 1.05,
+            pressScale: 0.92,
+            surface: .glass,
+            action: {
+                ui.pulsePlayBounce()
+                action()
+            }
+        ) { _ in
+            MiniApplePlayGlyph(ui: ui, isPlaying: isPlaying)
+        }
+    }
+}
+
+/// 右上角退出 / 扩大：常驻玻璃圆；点击先做与随机播放键一致的 260ms 轻弹反馈，再退出。
+private struct MiniExitControl: View {
+    @ObservedObject var ui: MiniUIState
+    let action: () -> Void
+
+    var body: some View {
+        MiniControlButton(
+            ui: ui,
+            hoverId: "return",
+            help: "返回正常模式",
+            accessibilityLabel: "返回正常模式",
+            size: 36,
+            hitExpansion: 4,
+            hoverScale: 1,
+            pressScale: 1,
+            surface: .glass,
+            action: {
+                ui.pulseExitPop(then: action)
+            }
+        ) { _ in
+            MiniExpandExitGlyph(size: 18)
+        }
+        .scaleEffect(ui.exitPopScale)
     }
 }
 
@@ -861,15 +1476,13 @@ private struct GlassCircleBackground: View {
     }
 }
 
-/// macOS 26+ 使用系统原生 Liquid Glass；旧系统保留原有材质/描边/阴影实现。
+/// 队列面板（macOS 26+ 使用系统原生 Liquid Glass；窗口固定深色外观，
+/// 常规玻璃呈暗色磨砂；文字不透明度已按亮底最坏情况抬高，保证白底壁纸下可读。
+/// 旧系统保留 ultraThinMaterial + 黑色压底 + 描边实现）。
 private struct MiniGlassPanel: ViewModifier {
     let cornerRadius: CGFloat
     let fallbackFill: Color
-    let usesMaterial: Bool
     let fallbackStroke: Color
-    var fallbackShadowColor: Color? = nil
-    var fallbackShadowRadius: CGFloat = 0
-    var fallbackShadowY: CGFloat = 0
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -886,15 +1499,40 @@ private struct MiniGlassPanel: ViewModifier {
             content
                 .background(
                     ZStack {
-                        if usesMaterial {
-                            shape.fill(.ultraThinMaterial)
-                        }
+                        shape.fill(.ultraThinMaterial)
                         shape.fill(fallbackFill)
                     }
                 )
                 .overlay(shape.stroke(fallbackStroke, lineWidth: 1))
                 .clipShape(shape)
-                .shadow(color: fallbackShadowColor ?? .clear, radius: fallbackShadowRadius, x: 0, y: fallbackShadowY)
+        }
+    }
+}
+
+/// 完整标题提示恢复原生玻璃质感：macOS 26+ 直接用 Liquid Glass 采样下方封面与顶部局部遮罩，
+/// 旧系统退回 ultraThinMaterial + 轻量暗色底；文字保留白色并补柔和投影，保证亮底可读。
+private struct MiniTooltipPanel: ViewModifier {
+    let cornerRadius: CGFloat
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content
+                .clipShape(shape)
+                .glassEffect(.regular, in: shape)
+                .clipShape(shape)
+        } else {
+            content
+                .background(
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        shape.fill(Color.black.opacity(0.44))
+                    }
+                )
+                .overlay(shape.stroke(Color.white.opacity(0.16), lineWidth: 1))
+                .clipShape(shape)
+                .shadow(color: Color.black.opacity(0.48), radius: 12, x: 0, y: 8)
         }
     }
 }
@@ -903,86 +1541,102 @@ private enum MiniResizeHandle: String, CaseIterable {
     case e, se
 
     func cursor() -> NSCursor {
-        if #available(macOS 15.0, *) {
-            switch self {
-            case .e:
-                return .frameResize(position: .right, directions: .all)
-            case .se:
-                return .frameResize(position: .bottomRight, directions: .all)
-            }
-        }
         switch self {
-        case .e, .se:
+        case .e:
+            if #available(macOS 15.0, *) {
+                return .frameResize(position: .right, directions: .all)
+            }
             return .resizeLeftRight
+        case .se:
+            // 右下角固定使用斜向（↖↘）双箭头光标；不随系统版本退回左右箭头。
+            return Self.diagonalResizeCursor
         }
     }
+
+    private static let diagonalResizeCursor: NSCursor = {
+        let pointSize: CGFloat = 24
+        let pixels = 48
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixels,
+            pixelsHigh: pixels,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        rep.size = NSSize(width: pointSize, height: pointSize)
+        NSGraphicsContext.saveGraphicsState()
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = ctx
+            let path = NSBezierPath()
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            // 斜向双箭头：左上 ↖ 与右下 ↘，中点为热点。
+            path.move(to: NSPoint(x: 7.5, y: 16.5))
+            path.line(to: NSPoint(x: 16.5, y: 7.5))
+            path.move(to: NSPoint(x: 7.5, y: 11.0))
+            path.line(to: NSPoint(x: 7.5, y: 16.5))
+            path.line(to: NSPoint(x: 13.0, y: 16.5))
+            path.move(to: NSPoint(x: 11.0, y: 7.5))
+            path.line(to: NSPoint(x: 16.5, y: 7.5))
+            path.line(to: NSPoint(x: 16.5, y: 13.0))
+            NSColor.black.setStroke()
+            path.lineWidth = 3.6
+            path.stroke()
+            let inner = path.copy() as! NSBezierPath
+            NSColor.white.setStroke()
+            inner.lineWidth = 1.5
+            inner.stroke()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: NSSize(width: pointSize, height: pointSize))
+        image.addRepresentation(rep)
+        return NSCursor(image: image, hotSpot: NSPoint(x: pointSize / 2, y: pointSize / 2))
+    }()
 }
 
 private final class ResizeHandleNSView: NSView {
     var handle: MiniResizeHandle = .e
     var onDrag: ((NSPoint) -> Void)?
     var onEnd: (() -> Void)?
-    private var trackingArea: NSTrackingArea?
     private var isDragging = false
+    private var hasDragged = false
 
     override var acceptsFirstResponder: Bool { false }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
-        }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-        window?.invalidateCursorRects(for: self)
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: handle.cursor())
-    }
-
-    override func cursorUpdate(with event: NSEvent) {
-        handle.cursor().set()
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        handle.cursor().set()
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        // 光标由窗口级命中判定统一接管，避免移出内侧手柄到外侧缓冲时被强制改回箭头。
-    }
-
     private func screenPoint(for event: NSEvent) -> NSPoint {
-        if let window {
-            return window.convertPoint(toScreen: event.locationInWindow)
-        }
-        return NSEvent.mouseLocation
+        // 窗口边框在缩放过程中持续变化，不能用窗口坐标反推全局位置；直接读系统鼠标坐标。
+        NSEvent.mouseLocation
     }
 
     override func mouseDown(with event: NSEvent) {
         guard event.buttonNumber == 0 else { return }
         isDragging = true
-        handle.cursor().set()
+        hasDragged = false
         onDrag?(screenPoint(for: event))
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard isDragging else { return }
+        // 与产品要求一致：悬停不显示缩放光标，只有按住并开始拖动后才切到缩放箭头。
+        if !hasDragged {
+            hasDragged = true
+            handle.cursor().set()
+        }
         onDrag?(screenPoint(for: event))
     }
 
     override func mouseUp(with event: NSEvent) {
         guard isDragging else { return }
         isDragging = false
+        hasDragged = false
+        NSCursor.arrow.set()
         onEnd?()
     }
 }
@@ -1008,10 +1662,15 @@ private struct ResizeHandleView: NSViewRepresentable {
     }
 }
 
-/// 缩放热区尺寸：贴合可见右边缘，从内向外靠近时更精确（320 下 24px、240 下 18px）；
-/// 右下角 48px / 36px，同时窗口外侧还有 10px 命中缓冲，实际可抓范围继续向外延伸。
-private func miniResizeEdgeSize(_ side: CGFloat) -> CGFloat { max(18, min(24, side * 0.075)) }
-private func miniResizeCornerSize(_ side: CGFloat) -> CGFloat { max(36, min(48, side * 0.15)) }
+/// 缩放热区尺寸（与 Windows Mini 对齐）：悬停不显示缩放光标，按住拖动才开始缩放；
+/// 240 下右侧 28.8px、右下角 57.6px；320 下 36px / 72px。窗口外侧另有 10px 命中缓冲。
+private func miniResizeEdgeSize(_ side: CGFloat) -> CGFloat { max(28, min(36, side * 0.12)) }
+private func miniResizeCornerSize(_ side: CGFloat) -> CGFloat { max(56, min(72, side * 0.24)) }
+private let kMiniControlsRowWidth: CGFloat = 214
+private let kMiniControlsBottomGap: CGFloat = 20
+private func miniControlsSideGap(_ side: CGFloat) -> CGFloat {
+    max(13, (side - kMiniControlsRowWidth) / 2)
+}
 
 /// 控制条底边距：尽量贴近底边（与版本2最小态观感一致），仅在很窄窗口里轻微让开右下角缩放区；
 /// 240 下取 24（喜欢键圆形按钮实际底边 28，仍在右下角缩放区中心下方，右下角主区域可正常抓取）。
@@ -1047,6 +1706,110 @@ private struct ResizeHandlesOverlay: View {
             .position(x: side - cornerSize / 2, y: side - cornerSize / 2)
         }
         .frame(width: side, height: side)
+    }
+}
+
+/// 右下角外沿优先级最高：沿底边 / 右边留白做 L 形顶层抓取带（不覆盖喜欢键本体），
+/// 圆弧最外沿与按钮外侧留白始终进入右下角斜向缩放，而不是落到双击封面 / 拖动窗口。
+private struct CornerPriorityResizeOverlay: View {
+    let side: CGFloat
+    let onDrag: (MiniResizeHandle, NSPoint) -> Void
+    let onEnd: () -> Void
+
+    var body: some View {
+        // 单一全幅 NSView，仅 L 形带内通过 hitTest；其余位置返回 nil 让事件穿透到下层按钮/封面，
+        // 避免多个 NSViewRepresentable 在 ZStack 里铺满后截走整个窗口的悬停与点击。
+        CornerPriorityResizeRepresentable(
+            side: side,
+            corner: miniResizeCornerSize(side),
+            sideGap: miniControlsSideGap(side),
+            bottomGap: kMiniControlsBottomGap,
+            onDrag: { point in onDrag(.se, point) },
+            onEnd: onEnd
+        )
+        .frame(width: side, height: side)
+    }
+}
+
+private final class CornerPriorityResizeNSView: NSView {
+    var side: CGFloat = 240
+    var corner: CGFloat = 57.6
+    var sideGap: CGFloat = 13
+    var bottomGap: CGFloat = 20
+    var onDrag: ((NSPoint) -> Void)?
+    var onEnd: (() -> Void)?
+    private var isDragging = false
+    private var hasDragged = false
+
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// 与 SwiftUI 顶边坐标对应：底带（右下角宽 corner、高 bottomGap）与右带（右侧留白宽 sideGap、
+    /// 从底边 bottomGap 向上到 corner）；本地坐标原点在左下角。
+    private func isPriorityPoint(_ local: NSPoint) -> Bool {
+        let x = local.x, y = local.y
+        if x >= side - corner, x <= side, y >= 0, y <= bottomGap { return true }
+        if x >= side - sideGap, x <= side, y > bottomGap, y <= corner { return true }
+        return false
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, alphaValue > 0.01 else { return nil }
+        let local = superview.map { convert(point, from: $0) } ?? point
+        guard bounds.contains(local), isPriorityPoint(local) else { return nil }
+        return self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard event.buttonNumber == 0 else { return }
+        isDragging = true
+        hasDragged = false
+        onDrag?(NSEvent.mouseLocation)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isDragging else { return }
+        if !hasDragged {
+            hasDragged = true
+            MiniResizeHandle.se.cursor().set()
+        }
+        onDrag?(NSEvent.mouseLocation)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isDragging else { return }
+        isDragging = false
+        hasDragged = false
+        NSCursor.arrow.set()
+        onEnd?()
+    }
+}
+
+private struct CornerPriorityResizeRepresentable: NSViewRepresentable {
+    let side: CGFloat
+    let corner: CGFloat
+    let sideGap: CGFloat
+    let bottomGap: CGFloat
+    let onDrag: (NSPoint) -> Void
+    let onEnd: () -> Void
+
+    func makeNSView(context: Context) -> CornerPriorityResizeNSView {
+        let view = CornerPriorityResizeNSView()
+        configure(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: CornerPriorityResizeNSView, context: Context) {
+        configure(nsView)
+    }
+
+    private func configure(_ view: CornerPriorityResizeNSView) {
+        view.side = side
+        view.corner = corner
+        view.sideGap = sideGap
+        view.bottomGap = bottomGap
+        view.onDrag = onDrag
+        view.onEnd = onEnd
     }
 }
 
@@ -1116,47 +1879,6 @@ private func miniSlopResizeHandle(at point: NSPoint, geometry: MiniSlopGeometry)
     return nil
 }
 
-/// 窗口级缩放光标判定：与真实命中逐项对齐（视觉内右侧/右下角 + 视觉外缓冲 + 圆角楔形），
-/// 并排除返回键与喜欢键所在位置，避免光标显示缩放但点击落到按钮上。
-private func miniCursorResizeHandle(at point: NSPoint, geometry: MiniSlopGeometry) -> MiniResizeHandle? {
-    let album = miniWindowAlbumRect(geometry)
-    let insideAlbum = miniRoundedContains(point, in: album, radius: kMiniCornerRadius)
-    if !insideAlbum {
-        if geometry.showQueue {
-            let queue = miniWindowQueueRect(geometry)
-            if miniRoundedContains(point, in: queue, radius: 16) { return nil }
-        }
-        return miniSlopResizeHandle(at: point, geometry: geometry)
-    }
-    let edge = miniResizeEdgeSize(geometry.side)
-    let corner = miniResizeCornerSize(geometry.side)
-    // 右上返回键：36×36，距上/右各 12px。
-    let returnRect = CGRect(
-        x: album.maxX - 12 - 36,
-        y: album.maxY - 12 - 36,
-        width: 36,
-        height: 36
-    ).insetBy(dx: -1, dy: -1)
-    if returnRect.contains(point) { return nil }
-    // 喜欢键：36px 圆形按钮垂直居中在 44px 控制行里（底部内缩 4px）；排除矩形按按钮实际位置计算，
-    // 避免底边距收紧后把右下角缩放区顶部也误判成喜欢键热区。
-    let bottomPad = miniControlsBottomPadding(side: geometry.side, showLyrics: geometry.showLyrics)
-    let likeRect = CGRect(
-        x: album.minX + geometry.side / 2 + 74,
-        y: album.minY + bottomPad + 4,
-        width: 36,
-        height: 36
-    ).insetBy(dx: -2, dy: -2)
-    if likeRect.contains(point) { return nil }
-    if point.x >= album.maxX - corner, point.y <= album.minY + corner {
-        return .se
-    }
-    if point.x >= album.maxX - edge {
-        return .e
-    }
-    return nil
-}
-
 private struct TitleHoverArea: View {
     @ObservedObject var model: NativeMiniModel
     @ObservedObject var ui: MiniUIState
@@ -1193,7 +1915,7 @@ private struct TitleHoverArea: View {
             if !model.artist.isEmpty {
                 Text(model.artist)
                     .font(.system(size: 11, weight: .regular))
-                    .foregroundColor(Color.white.opacity(0.72))
+                    .foregroundColor(Color.white.opacity(0.80))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -1201,16 +1923,19 @@ private struct TitleHoverArea: View {
                 HStack(spacing: 6) {
                     Text("双击返回")
                     Rectangle()
-                        .fill(Color.white.opacity(0.25))
+                        .fill(Color.white.opacity(0.30))
                         .frame(width: 1, height: 9)
                     Text("滚轮调整进度条")
                 }
                 .font(.system(size: 10, weight: .medium))
-                .foregroundColor(Color.white.opacity(0.76))
+                .foregroundColor(Color.white.opacity(0.84))
                 .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // 与 Windows Mini 对齐的柔和暗色投影：亮底封面上白字保持可读，同时不形成厚重黑边。
+        .shadow(color: Color.black.opacity(0.50), radius: 2, x: 0, y: 1)
+        .shadow(color: Color.black.opacity(0.25), radius: 5, x: 0, y: 0)
         // 不让标题文字参与命中测试：否则悬浮层出现后点到歌名/歌手上会被 SwiftUI 吞掉，
         // 表现为「点空」且无法拖动/双击返回。悬停截断提示由窗口级 hover 状态驱动。
         .allowsHitTesting(false)
@@ -1239,12 +1964,11 @@ private struct MiniLyricsOverlay: View {
                     let active = index == activeIndex
                     Text(line)
                         .font(.system(size: active ? 12.5 : 11.5, weight: active ? .semibold : .regular))
-                        .foregroundColor(active ? .white : Color.white.opacity(0.42))
+                        .foregroundColor(active ? .white : Color.white.opacity(0.58))
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .shadow(color: Color.black.opacity(0.98), radius: 4, x: 0, y: 1)
-                        .shadow(color: Color.black.opacity(0.85), radius: 12, x: 0, y: 0)
+                        .shadow(color: Color.black.opacity(0.70), radius: 5, x: 0, y: 1)
                 }
             }
         }
@@ -1253,11 +1977,12 @@ private struct MiniLyricsOverlay: View {
         .padding(.top, 56)
         .padding(.bottom, 14)
         .background(
+            // 亮底最坏情况：底部 0.80 黑 + 非当前行 0.58 白仍可读；不再用接近纯黑的双层重阴影压底。
             LinearGradient(
-                colors: [
-                    Color.clear,
-                    Color.black.opacity(0.62),
-                    Color.black.opacity(0.95)
+                stops: [
+                    .init(color: Color.clear, location: 0),
+                    .init(color: Color.black.opacity(0.50), location: 0.38),
+                    .init(color: Color.black.opacity(0.80), location: 1)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -1323,8 +2048,8 @@ private struct QueueScrollIndicator: View {
                     .fill(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(0.64),
-                                Color.white.opacity(0.40)
+                                Color.white.opacity(0.72),
+                                Color.white.opacity(0.48)
                             ],
                             startPoint: .top,
                             endPoint: .bottom
@@ -1352,6 +2077,8 @@ private struct QueueScrollIndicator: View {
 }
 
 private struct MiniQueuePanelView: View {
+    // 队列文字保留显式白色不透明度：在深色玻璃上改用层级 .secondary 会被系统压到约
+    // 40% 白，10px 小字对比反而从约 8.8:1 降到 3.1:1；此处固定不透明度以亮底实测为准。
     @ObservedObject var model: NativeMiniModel
     let scrollState: QueueScrollModel
     let onSelect: (Int) -> Void
@@ -1368,20 +2095,20 @@ private struct MiniQueuePanelView: View {
             HStack(spacing: 6) {
                 Image(systemName: "music.note.list")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(Color.white.opacity(0.60))
+                    .foregroundColor(Color.white.opacity(0.68))
                 Text("正在播放列表")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(Color.white.opacity(0.85))
+                    .foregroundColor(.white)
                     .lineLimit(1)
                 Text("\(model.queue.count) 首")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(Color.white.opacity(0.58))
+                    .foregroundColor(Color.white.opacity(0.66))
                     .monospacedDigit()
                 Spacer(minLength: 4)
                 Button(action: onHide) {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(Color.white.opacity(0.65))
+                        .foregroundColor(Color.white.opacity(0.70))
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -1400,7 +2127,7 @@ private struct MiniQueuePanelView: View {
                                 if model.queue.isEmpty {
                                     Text("播放队列为空")
                                         .font(.system(size: 11, weight: .regular))
-                                        .foregroundColor(Color.white.opacity(0.62))
+                                        .foregroundColor(Color.white.opacity(0.68))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 20)
                                 } else {
@@ -1458,7 +2185,6 @@ private struct MiniQueuePanelView: View {
             MiniGlassPanel(
                 cornerRadius: 16,
                 fallbackFill: Color.black.opacity(0.58),
-                usesMaterial: true,
                 fallbackStroke: Color.white.opacity(0.10)
             )
         )
@@ -1481,7 +2207,7 @@ private struct MiniQueuePanelView: View {
                     } else {
                         Text("\(index + 1)")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(Color.white.opacity(0.58))
+                            .foregroundColor(Color.white.opacity(0.66))
                             .monospacedDigit()
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
@@ -1492,12 +2218,12 @@ private struct MiniQueuePanelView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.title.isEmpty ? "未知歌曲" : item.title)
                         .font(.system(size: 11.5, weight: active ? .semibold : .medium))
-                        .foregroundColor(active ? .white : Color.white.opacity(0.80))
+                        .foregroundColor(active ? .white : Color.white.opacity(0.86))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(artistLabel(item))
                         .font(.system(size: 10, weight: .regular))
-                        .foregroundColor(Color.white.opacity(0.58))
+                        .foregroundColor(Color.white.opacity(0.68))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -1549,29 +2275,48 @@ private class MiniWindowDragNSView: NSView {
     private var dragStartScreen: NSPoint?
     private var dragStartOrigin: NSPoint?
     private var didMove = false
+    private var lastClickTime: TimeInterval?
+    private var lastClickPoint: NSPoint = .zero
+
+    /// 与顶栏双击一致：允许 600ms 内、12pt 内的两下点击，避免手抖或第二下略慢时 clickCount 仍为 1 而漏判。
+    private let doubleClickInterval: TimeInterval = 0.6
+    private let doubleClickRadius: CGFloat = 12
+
+    func resetDoubleClickTracking() {
+        lastClickTime = nil
+    }
 
     override var acceptsFirstResponder: Bool { false }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func screenPoint(for event: NSEvent) -> NSPoint {
-        if let window {
-            return window.convertPoint(toScreen: event.locationInWindow)
-        }
-        return NSEvent.mouseLocation
+        // 拖动过程中窗口自身在移动，event.locationInWindow 会随窗口 frame 变化而漂移；
+        // 统一用系统全局鼠标坐标，保证窗口 1:1 跟手、不出现抖动或跳位。
+        NSEvent.mouseLocation
     }
 
     override func mouseDown(with event: NSEvent) {
         guard event.buttonNumber == 0 else { return }
-        if event.clickCount >= 2 {
+        let now = event.timestamp
+        let point = screenPoint(for: event)
+        let withinCustomWindow: Bool = {
+            guard let lastClickTime else { return false }
+            guard now - lastClickTime <= doubleClickInterval else { return false }
+            return hypot(point.x - lastClickPoint.x, point.y - lastClickPoint.y) <= doubleClickRadius
+        }()
+        if event.clickCount >= 2 || withinCustomWindow {
             dragStartScreen = nil
             dragStartOrigin = nil
             didMove = false
+            lastClickTime = nil
             onDoubleClick?()
             return
         }
         guard let window else { return }
-        dragStartScreen = screenPoint(for: event)
+        lastClickTime = now
+        lastClickPoint = point
+        dragStartScreen = point
         dragStartOrigin = window.frame.origin
         didMove = false
     }
@@ -1584,10 +2329,12 @@ private class MiniWindowDragNSView: NSView {
         if !didMove {
             guard abs(dx) + abs(dy) >= 1.5 else { return }
             didMove = true
+            // 真正开始拖动后，不再把下一次按下和拖动前那一下凑成双击。
+            lastClickTime = nil
         }
         window.setFrameOrigin(NSPoint(
-            x: (startOrigin.x + dx).rounded(),
-            y: (startOrigin.y + dy).rounded()
+            x: startOrigin.x + dx,
+            y: startOrigin.y + dy
         ))
     }
 
@@ -1627,6 +2374,7 @@ private final class MiniHitSlopNSView: MiniWindowDragNSView {
     var onResizeChanged: ((MiniResizeHandle, NSPoint) -> Void)?
     var onResizeEnded: (() -> Void)?
     private var activeHandle: MiniResizeHandle?
+    private var hasDragged = false
 
     private func geometry() -> MiniSlopGeometry? {
         geometryProvider?()
@@ -1660,18 +2408,24 @@ private final class MiniHitSlopNSView: MiniWindowDragNSView {
         let local = convert(event.locationInWindow, from: nil)
         if let geometry = geometry(),
            let handle = miniSlopResizeHandle(at: local, geometry: geometry) {
+            resetDoubleClickTracking()
             activeHandle = handle
-            handle.cursor().set()
+            hasDragged = false
             onResizeChanged?(handle, screenPoint(for: event))
             return
         }
         activeHandle = nil
+        hasDragged = false
         NSCursor.arrow.set()
         super.mouseDown(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {
         if let handle = activeHandle {
+            if !hasDragged {
+                hasDragged = true
+                handle.cursor().set()
+            }
             onResizeChanged?(handle, screenPoint(for: event))
             return
         }
@@ -1681,10 +2435,105 @@ private final class MiniHitSlopNSView: MiniWindowDragNSView {
     override func mouseUp(with event: NSEvent) {
         if activeHandle != nil {
             activeHandle = nil
+            hasDragged = false
+            NSCursor.arrow.set()
             onResizeEnded?()
             return
         }
         super.mouseUp(with: event)
+    }
+}
+
+/// 原生封面层：直接用 CALayer.contents 持有不可变 CGImage，圆角由 layer 自己裁切。
+/// 不把封面放进 SwiftUI Image + clipShape 子树，避免 macOS 27 在 hover / 布局更新时
+/// 重新合成带圆角遮罩的图片层，偶发出现半张、斜切或撕裂帧。
+private final class MiniCoverNSView: NSView {
+    private var currentImage: CGImage?
+    private var currentScale: CGFloat = 0
+
+    override var isOpaque: Bool { false }
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = kMiniCornerRadius
+        layer?.contentsGravity = .resizeAspectFill
+        layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.actions = [
+            "contents": NSNull(),
+            "bounds": NSNull(),
+            "position": NSNull(),
+            "cornerRadius": NSNull()
+        ]
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncContentsScale()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        syncContentsScale()
+    }
+
+    override func layout() {
+        super.layout()
+        syncLayerGeometry()
+    }
+
+    func setImage(_ image: CGImage) {
+        guard currentImage !== image else { return }
+        currentImage = image
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contents = image
+        CATransaction.commit()
+    }
+
+    private func syncContentsScale() {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        guard abs(currentScale - scale) > 0.001 else { return }
+        currentScale = scale
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contentsScale = scale
+        syncLayerGeometry()
+        CATransaction.commit()
+    }
+
+    private func syncLayerGeometry() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.frame = bounds
+        layer?.cornerRadius = kMiniCornerRadius
+        CATransaction.commit()
+    }
+}
+
+private struct MiniCoverLayerView: NSViewRepresentable, Equatable {
+    let image: CGImage
+    let side: CGFloat
+
+    static func == (lhs: MiniCoverLayerView, rhs: MiniCoverLayerView) -> Bool {
+        lhs.side == rhs.side && lhs.image === rhs.image
+    }
+
+    func makeNSView(context: Context) -> MiniCoverNSView {
+        let view = MiniCoverNSView(frame: NSRect(x: 0, y: 0, width: side, height: side))
+        view.setImage(image)
+        return view
+    }
+
+    func updateNSView(_ nsView: MiniCoverNSView, context: Context) {
+        nsView.setImage(image)
     }
 }
 
@@ -1708,13 +2557,12 @@ private struct NativeMiniRootView: View {
         }
         .frame(width: model.side, height: model.totalHeight, alignment: .top)
         .padding(kMiniHitSlop)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.clear)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
-        // 根视图不再挂 hover / 标题提示动画：根级隐式动画会把封面 Image 和 clipShape
-        // 一起纳入动画事务，首次 hover 时偶发封面错位/撕裂一帧。只保留队列显隐动画，
-        // 封面层另用 transaction 隔离。
+        // 根视图不要挂 hover / 标题提示动画；只保留队列显隐动画。
+        // 封面已移到独立 CALayer 渲染，不参与任何 SwiftUI 动画与裁切事务。
         .animation(.easeOut(duration: 0.20), value: model.showQueue)
     }
 
@@ -1745,14 +2593,20 @@ private struct NativeMiniRootView: View {
                 onDrag: actions.onResizeChanged,
                 onEnd: actions.onResizeEnded
             )
-            // 悬浮控制层常驻、只切 opacity / hitTesting：玻璃按钮不随 hover 反复销毁重建。
+            // 悬浮控制层常驻、只切 opacity：玻璃按钮不随 hover 反复销毁重建。
+            // 命中始终开启（与 Windows 按钮常驻 pointer-events:auto 一致），
+            // 避免窗口刚切入 / 非激活首点时 hover 状态尚未更新导致第一下点击被拖拽层吞掉。
             // 裁切放在动画修饰器外层，悬浮层单独裁切，不和封面共用同一个 clipShape 动画子树。
             hoverOverlay
                 .opacity(ui.hovering ? 1 : 0.001)
                 .animation(.easeOut(duration: 0.22), value: ui.hovering)
                 .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
-                .allowsHitTesting(ui.hovering)
                 .accessibilityHidden(!ui.hovering)
+            CornerPriorityResizeOverlay(
+                side: model.side,
+                onDrag: actions.onResizeChanged,
+                onEnd: actions.onResizeEnded
+            )
         }
         .frame(width: model.side, height: model.side)
         .background(Color.clear)
@@ -1769,20 +2623,20 @@ private struct NativeMiniRootView: View {
     private var coverLayer: some View {
         ZStack {
             if let cover = model.coverImage {
-                Image(nsImage: cover)
-                    .resizable()
-                    .interpolation(model.isResizing ? .medium : .high)
-                    .aspectRatio(contentMode: .fill)
+                MiniCoverLayerView(image: cover, side: model.side)
+                    .equatable()
                     .frame(width: model.side, height: model.side)
-                    .clipped()
             } else {
                 placeholder
+                    .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
             }
         }
         .frame(width: model.side, height: model.side)
-        .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
-        // 封面层显式剥离隐式动画事务：无论 hover / 队列动画如何触发，Image 与圆角裁切都不参与动画插值。
-        .transaction { $0.animation = nil }
+        // 封面层显式剥离隐式动画事务；实际图片由 CALayer 直接持有，圆角裁切也在 layer 上完成。
+        .transaction { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
         .contentShape(Rectangle())
         .allowsHitTesting(false)
         .accessibilityLabel("双击专辑封面返回正常模式")
@@ -1807,38 +2661,19 @@ private struct NativeMiniRootView: View {
 
     private var hoverOverlay: some View {
         ZStack {
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.58),
-                    Color.black.opacity(0.10),
-                    Color.black.opacity(0.68)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
+            hoverScrim
+                .allowsHitTesting(false)
 
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 8) {
                     TitleHoverArea(model: model, ui: ui, onExit: actions.onExit)
-                    MiniControlButton(
-                        ui: ui,
-                        hoverId: "return",
-                        help: "返回正常模式",
-                        accessibilityLabel: "返回正常模式",
-                        size: 36,
-                        hoverScale: 1.07,
-                        alwaysGlass: true,
-                        action: actions.onExit
-                    ) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 16, weight: .semibold))
-                    }
+                    MiniExitControl(ui: ui, action: actions.onExit)
                 }
-                // 返回键与喜欢键同为 36px 圆，距上边与右边都严格保持 12px
-                .padding(.top, 12)
+                // 返回键视觉仍为 36px、距上边与右边 12px；外框向四周扩 4pt 到 44pt 命中区，
+                // 因此容器 padding 由 12 减到 8，视觉圆位置保持不变。
+                .padding(.top, 8)
                 .padding(.leading, 12)
-                .padding(.trailing, 12)
+                .padding(.trailing, 8)
 
                 Spacer()
 
@@ -1858,6 +2693,42 @@ private struct NativeMiniRootView: View {
         }
     }
 
+    /// 悬停遮罩按内容区局部铺设：顶部只托住歌名/歌手/操作提示，底部只托住控制键，
+    /// 不再用覆盖整张封面的上下重暗带；封面中部保持原样，符合 Mac 内容优先的轻量边缘遮罩。
+    private var hoverScrim: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.black.opacity(0.65), location: 0),
+                        .init(color: Color.black.opacity(0.62), location: 0.64),
+                        .init(color: Color.clear, location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 86)
+                Spacer(minLength: 0)
+            }
+            if !model.showLyrics {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.clear, location: 0),
+                            .init(color: Color.black.opacity(0.50), location: 0.42),
+                            .init(color: Color.black.opacity(0.58), location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 120)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private var fullTitleTip: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(model.title)
@@ -1868,25 +2739,17 @@ private struct NativeMiniRootView: View {
             if !model.artist.isEmpty {
                 Text(model.artist)
                     .font(.system(size: 10, weight: .regular))
-                    .foregroundColor(Color.white.opacity(0.70))
+                    .foregroundColor(Color.white.opacity(0.80))
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .shadow(color: Color.black.opacity(0.45), radius: 2, x: 0, y: 1)
+        .shadow(color: Color.black.opacity(0.22), radius: 5, x: 0, y: 0)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: max(80, model.side - 24), alignment: .leading)
-        .modifier(
-            MiniGlassPanel(
-                cornerRadius: 12,
-                fallbackFill: Color.black.opacity(0.80),
-                usesMaterial: false,
-                fallbackStroke: Color.white.opacity(0.10),
-                fallbackShadowColor: Color.black.opacity(0.60),
-                fallbackShadowRadius: 12,
-                fallbackShadowY: 8
-            )
-        )
+        .modifier(MiniTooltipPanel(cornerRadius: 12))
     }
 
     /// 小尺寸下控制条会横跨到右下角缩放区的正上方，此时把控制条整体抬高到缩放手柄之上，
@@ -1896,8 +2759,8 @@ private struct NativeMiniRootView: View {
     }
 
     private var controlsRow: some View {
-        HStack(spacing: 8) {
-            MiniControlButton(
+        HStack(spacing: 4) {
+            MiniAuxControl(
                 ui: ui,
                 hoverId: "playMode",
                 help: playModeLabel(model.playMode),
@@ -1905,48 +2768,30 @@ private struct NativeMiniRootView: View {
                 activeColor: model.playMode == "list" ? nil : model.accentForegroundColor,
                 action: actions.onCyclePlayMode
             ) {
-                PlayModeGlyph(mode: model.playMode)
+                PlayModeGlyph(mode: model.playMode, size: 19)
             }
 
-            MiniControlButton(
+            MiniSkipControl(
                 ui: ui,
                 hoverId: "prev",
-                help: "上一首",
-                accessibilityLabel: "上一首",
+                direction: .prev,
                 action: actions.onPlayPrev
-            ) {
-                // 上一首/下一首改用描边符号并略缩一号，降低实心三角的厚重感；外圈玻璃圆尺寸保持不变
-                Image(systemName: "backward.end")
-                    .font(.system(size: 13, weight: .regular))
-            }
+            )
 
-            MiniControlButton(
+            MiniPlayControl(
                 ui: ui,
-                hoverId: "play",
-                help: model.isPlaying ? "暂停" : "播放",
-                accessibilityLabel: model.isPlaying ? "暂停" : "播放",
-                size: 44,
-                hoverScale: 1.08,
-                alwaysGlass: true,
+                isPlaying: model.isPlaying,
                 action: actions.onTogglePlay
-            ) {
-                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 19, weight: .semibold))
-                    .offset(x: model.isPlaying ? 0 : 1.5)
-            }
+            )
 
-            MiniControlButton(
+            MiniSkipControl(
                 ui: ui,
                 hoverId: "next",
-                help: "下一首",
-                accessibilityLabel: "下一首",
+                direction: .next,
                 action: actions.onPlayNext
-            ) {
-                Image(systemName: "forward.end")
-                    .font(.system(size: 13, weight: .regular))
-            }
+            )
 
-            MiniControlButton(
+            MiniAuxControl(
                 ui: ui,
                 hoverId: "like",
                 help: model.isLiked ? "取消喜欢" : "添加到喜欢",
@@ -1954,9 +2799,28 @@ private struct NativeMiniRootView: View {
                 activeColor: model.isLiked ? model.accentForegroundColor : nil,
                 action: actions.onToggleLike
             ) {
-                // 空心喜欢改用细字重，避免白色描边在封面上看起来过粗；已喜欢仍保留实心强调色
                 Image(systemName: model.isLiked ? "heart.fill" : "heart")
-                    .font(.system(size: 17, weight: model.isLiked ? .semibold : .light))
+                    .font(.system(size: 19, weight: model.isLiked ? .bold : .semibold))
+            }
+        }
+        // 歌词开启时底部已有歌词自己的渐变遮罩，悬停层不再铺整块底部黑色；
+        // 这里只在控制键横条后面加一层局部柔和托底，保证白底封面上按钮清晰且不压黑歌词。
+        .background {
+            if model.showLyrics {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.clear, location: 0),
+                        .init(color: Color.black.opacity(0.45), location: 0.35),
+                        .init(color: Color.black.opacity(0.45), location: 0.65),
+                        .init(color: Color.clear, location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .blur(radius: 16)
+                .padding(.horizontal, -18)
+                .padding(.vertical, -26)
+                .allowsHitTesting(false)
             }
         }
     }
@@ -2124,25 +2988,10 @@ private final class NativeMiniController {
     }
 
     private func updateCursor(at windowPoint: NSPoint?) {
-        guard let panel = window, panel.isVisible, panel.alphaValue > 0.05 else {
-            if cursorResizeHandle != nil {
-                resetCursorState()
-            }
-            return
-        }
-        guard let windowPoint else {
-            if cursorResizeHandle != nil {
-                resetCursorState()
-            }
-            return
-        }
-        let handle = miniCursorResizeHandle(at: windowPoint, geometry: slopGeometry())
-        guard handle != cursorResizeHandle else { return }
-        cursorResizeHandle = handle
-        if let handle {
-            handle.cursor().set()
-        } else {
-            NSCursor.arrow.set()
+        // 缩放光标只在按住并拖动缩放热区时由手柄自己设置；悬停/移入一律保持普通箭头。
+        guard activeResizeHandle == nil else { return }
+        if cursorResizeHandle != nil {
+            resetCursorState()
         }
     }
 
@@ -2441,6 +3290,8 @@ private final class NativeMiniController {
         resizeStartFrame = nil
         resizeStartSide = nil
         activeResizeHandle = nil
+        cursorResizeHandle = nil
+        NSCursor.arrow.set()
         model.setResizing(false)
     }
 

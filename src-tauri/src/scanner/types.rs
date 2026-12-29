@@ -16,17 +16,17 @@ pub struct ScanResult {
     pub seen_paths: Vec<String>,
 }
 
-/// 扫描**并写库**完成后广播给前端、同时作为 `scan_folder` 返回值的统计。
+/// 扫描**并写库**完成后广播给前端、同时作为 `scan_folder` 返回值的统计与封面变更信息。
 ///
 /// 为什么只回传统计而不是完整歌曲列表：`Song` 含 base64 封面（单张可达 20MB），
 /// 大曲库下整库回传会让后端内存、serde JSON、IPC、前端 JS 各持一份，直接拖垮应用；
-/// 而前端只消费计数。
+/// 而前端只消费计数与少量发生变化的封面路径（未变化时为空）。
 ///
 /// 前端据此重新拉取曲库。为什么需要这个事件：启动时的自动扫描是后台异步任务
 /// （main.rs 的 setup 里 spawn），而前端挂载时的 `get_songs` 几乎必然先返回 ——
 /// 空库首启时它是毫秒级的，扫描却要走文件系统 + 提取元数据。没有完成通知，
 /// 界面会一直停在「曲库为空」，用户只能手动下拉刷新或进设置重新扫描。
-#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
 pub struct ScanSummary {
     /// 本次发现的正常歌曲数
@@ -45,6 +45,13 @@ pub struct ScanSummary {
     pub covers: usize,
     /// 本次新增/更新歌曲中带歌词（.lrc 或内嵌）的数量
     pub lyrics: usize,
+    /// 资料目录同步是否实际改写了应用缓存中的歌手头像内容。
+    /// 未变化时前端保留已加载头像缓存，避免扫描完成后头像重新请求与闪空。
+    pub artist_avatars_changed: bool,
+    /// 本次扫描/资料目录同步中封面 token 发生变化或被移除的已存在歌曲路径。
+    /// 供前端只失效受影响的封面缓存，未变化时保留已加载封面。
+    /// 为 `None` 表示扫描前后封面快照不完整、无法判断变化范围，前端应回退为全量失效。
+    pub changed_cover_paths: Option<Vec<String>>,
 }
 
 /// 按路径子集强制刷新歌曲元数据后的统计（界面内「刷新」用）。
@@ -67,6 +74,8 @@ pub struct RefreshSummary {
     pub lyrics: usize,
     /// 全库资料目录同步是否改到了本次刷新路径之外的歌曲封面（前端需扩大缓存失效范围）
     pub external_covers_changed: bool,
+    /// 资料目录同步是否实际改写了应用缓存中的歌手头像内容（未变化时前端保留头像缓存）
+    pub artist_avatars_changed: bool,
 }
 
 /// 扫描失败时广播给前端的负载

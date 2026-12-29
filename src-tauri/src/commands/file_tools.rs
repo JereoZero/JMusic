@@ -187,6 +187,8 @@ fn zero_scan_summary() -> ScanSummary {
         save_failed: 0,
         covers: 0,
         lyrics: 0,
+        artist_avatars_changed: false,
+        changed_cover_paths: Some(Vec::new()),
     }
 }
 
@@ -199,6 +201,17 @@ fn merge_scan_summary(total: &mut ScanSummary, part: ScanSummary) {
     total.save_failed += part.save_failed;
     total.covers += part.covers;
     total.lyrics += part.lyrics;
+    total.artist_avatars_changed |= part.artist_avatars_changed;
+    // 任一批次无法给出完整封面变更快照时，合并结果也标记为未知，让前端安全回退为全量失效。
+    total.changed_cover_paths = match (total.changed_cover_paths.take(), part.changed_cover_paths) {
+        (Some(mut paths), Some(part_paths)) => {
+            paths.extend(part_paths);
+            paths.sort();
+            paths.dedup();
+            Some(paths)
+        }
+        _ => None,
+    };
 }
 
 /// 输入路径是否与曲库现有范围构成无法安全导入的父子重叠。

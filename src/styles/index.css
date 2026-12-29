@@ -4,6 +4,7 @@
 @import './base/m3.css';
 @import './base/animations.css';
 @import './base/utilities.css';
+@import './sidebar.css';
 @import './lyrics/common.css';
 @import './lyrics/windows-flat.css';
 @import './lyrics/flat-fx.css';
