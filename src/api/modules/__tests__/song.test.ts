@@ -84,6 +84,19 @@ describe('song API', () => {
     })
   })
 
+  it('getSongCoversBatchAtSize 默认不触发 fallback，后台预热显式开启时透传 includeFallback', async () => {
+    invokeApiMock.mockResolvedValueOnce({ '/a.mp3': 'cover-a' } as never)
+
+    await expect(
+      getSongCoversBatchAtSize(['/a.mp3'], 'xlarge', { includeFallback: true })
+    ).resolves.toEqual({ '/a.mp3': 'cover-a' })
+    expect(invokeApiMock).toHaveBeenCalledWith('get_song_covers_batch_at_size', {
+      paths: ['/a.mp3'],
+      size: 512,
+      includeFallback: true,
+    })
+  })
+
   it('getSongCoversBatch 空输入不发 IPC', async () => {
     await expect(getSongCoversBatch([])).resolves.toEqual({})
     expect(invokeApiMock).not.toHaveBeenCalled()

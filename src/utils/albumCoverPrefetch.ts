@@ -12,7 +12,12 @@ export type { AlbumCoverTarget } from './albumCoverCache'
  */
 export function prefetchAlbumCovers(
   targets: AlbumCoverTarget[],
-  options?: { replacePending?: boolean; size?: 'small' | 'large' | 'rail' | 'xlarge' }
+  options?: {
+    replacePending?: boolean
+    size?: 'small' | 'large' | 'rail' | 'xlarge'
+    background?: boolean
+    fallback?: boolean
+  }
 ): Promise<void> {
   const seen = new Set<string>()
   const paths: string[] = []
