@@ -22,7 +22,11 @@ import {
 
 const STYLE_OPTION_HINTS: Partial<Record<ImmersiveLyricsStyle, string>> = {
   'apple-css': '克制逐字上浮',
-  'apple-css-2': '强化逐字放大',
+  'apple-css-611': '背景平面倾斜，扫光逐字扶正',
+  'apple-css-612': '背景轻 3D 后仰，扫光逐字扶正',
+  'apple-css-2': '字体端正，纯白光扫过',
+  'apple-token-71': '整行柔光扫过',
+  'apple-token-72': '整行柔和渐亮轻浮',
 }
 
 interface LyricsFontMenuProps {

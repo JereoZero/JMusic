@@ -27,15 +27,11 @@ import {
   APPLE_BROWSE_RESUME_MS,
   APPLE_CSS_FOCUS_RATIO,
   clampAppleBrowseTarget,
+  computeAppleLineProgress,
   computeAppleRowDepth,
   getAppleSpringParams,
   type AppleSpringParams,
 } from './appleCssMotion'
-import {
-  buildAppleTokenTimeline,
-  computeAppleTokenGlow,
-  computeAppleTokenProgress,
-} from './appleTokenMotion'
 
 interface RowMetric {
   top: number
@@ -50,17 +46,18 @@ const APPLE_PLAY_MODE_META: Record<PlayMode, { label: string; description?: stri
 }
 
 /**
- * 样式 7 · Apple 原生歌词 · DOM 逐词 Token 版
+ * 样式 7 · Apple 原生歌词 · 整行优雅点亮版
  *
  * 技术路线：
- * - 当前句按词拆成独立 DOM Token（增强 LRC `<mm:ss.xx>` 词级时间），每个词按真实词时间
- *   独立完成从半透明白到纯白的点亮并叠加柔光，不再用整行水平 mask 扫光；
- * - 普通行级 LRC 没有词时间时回退为整行单 Token，只按整行真实句长进度整体点亮，
- *   不按字数猜逐字时间；
+ * - 7-1 整行柔光扫过：当前句保持整行排版，纯白扫光层用宽羽化横向软边整体推过，
+ *   不再按词拆成多处单字起落，也不产生逐词「蹦跳」；
+ * - 7-2 整行柔和渐亮轻浮：当前句整体由半透明到纯白缓慢渐亮，并带极轻的整体上浮，
+ *   句末完全端正停稳；
  * - 滚动弹簧、上下文景深、背景与左侧播控沿用 Apple 系共通舞台；
- * - 所有 Token 的每帧进度直接写 CSS 变量，不触发 React 重渲染。
+ * - 每帧只写两个 CSS 变量，不触发 React 重渲染。
  */
 export default function AppleTokenLyrics({
+  appleTokenVariant = '7-1',
   palette,
   accent,
   styleVars,
@@ -118,16 +115,6 @@ export default function AppleTokenLyrics({
     if (hsl.s < 12) return '#ffffff'
     return colord({ h: hsl.h, s: Math.max(hsl.s, 86), l: 68 }).toHex()
   })()
-  const activeLine = hasActive ? lyricLines[activeIndex] : undefined
-  const activeTokens = useMemo(
-    () =>
-      buildAppleTokenTimeline(
-        activeLine,
-        activeIndex >= 0 ? lyricLines[activeIndex + 1] : undefined
-      ),
-    [activeLine, lyricLines, activeIndex]
-  )
-
   const stageHeight = viewportSize.height > 0 ? viewportSize.height : 620
   const focusY = stageHeight * APPLE_CSS_FOCUS_RATIO
 
@@ -135,7 +122,7 @@ export default function AppleTokenLyrics({
   const viewportRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const rowRefs = useRef<Array<HTMLDivElement | null>>([])
-  const tokenRefsRef = useRef<Array<HTMLSpanElement | null>>([])
+  const activeLineRef = useRef<HTMLSpanElement | null>(null)
   const metricsRef = useRef<RowMetric[]>([])
   const maxScrollRef = useRef(0)
   const autoTargetRef = useRef(0)
@@ -166,12 +153,12 @@ export default function AppleTokenLyrics({
   stageHeightRef.current = stageHeight
   focusYRef.current = focusY
 
-  // 逐词 Token 时间线与帧内进度缓存：后端 currentTime 4Hz 更新，帧内用 performance.now 补间
-  const activeTokensRef = useRef(activeTokens)
-  activeTokensRef.current = activeTokens
+  // 整行进度帧内缓存：后端 currentTime 4Hz 更新，帧内用 performance.now 补间
+  const tokenVariantRef = useRef(appleTokenVariant)
+  tokenVariantRef.current = appleTokenVariant
   const lastRawTimeRef = useRef<number | null>(null)
   const timeAnchorRef = useRef({ time: 0, perf: 0 })
-  const lastTokenProgressRef = useRef<number[]>([])
+  const lastLineProgressRef = useRef(-1)
 
   const prevLayoutRef = useRef<{
     lines: typeof lyricLines
@@ -218,19 +205,26 @@ export default function AppleTokenLyrics({
 
   const syncActiveTokens = useCallback(
     (now: number, force = false) => {
-      const tokens = activeTokensRef.current
-      if (tokens.length === 0) return
+      const el = activeLineRef.current
+      const idx = activeIndexRef.current
+      const lines = linesRef.current
+      if (!el || idx < 0 || idx >= lines.length) return
+      const line = lines[idx]
+      if (!line) return
       const time = samplePlaybackTime(now)
-      const last = lastTokenProgressRef.current
-      for (let i = 0; i < tokens.length; i += 1) {
-        const el = tokenRefsRef.current[i]
-        if (!el) continue
-        const progress = computeAppleTokenProgress(tokens[i], time, offsetMsRef.current)
-        const previous = last[i]
-        if (!force && previous !== undefined && Math.abs(progress - previous) < 0.004) continue
-        last[i] = progress
+      const progress = computeAppleLineProgress(line, lines[idx + 1], time, offsetMsRef.current)
+      if (!force && Math.abs(progress - lastLineProgressRef.current) < 0.003) return
+      lastLineProgressRef.current = progress
+      if (tokenVariantRef.current === '7-1') {
+        // 宽羽化软边扫光：位置从 -12% 走到 112%，首尾两端完整覆盖整行，不露边
+        const sweepPercent = -12 + progress * 124
+        el.style.setProperty('--apple-token-sweep', `${sweepPercent.toFixed(2)}%`)
+        const glow = Math.sin(Math.PI * progress)
+        el.style.setProperty('--apple-token-glow', glow.toFixed(3))
+      } else {
         el.style.setProperty('--apple-token-progress', progress.toFixed(3))
-        el.style.setProperty('--apple-token-glow', computeAppleTokenGlow(progress).toFixed(3))
+        const glow = Math.sin(Math.PI * progress)
+        el.style.setProperty('--apple-token-glow', glow.toFixed(3))
       }
     },
     [samplePlaybackTime]
@@ -418,7 +412,7 @@ export default function AppleTokenLyrics({
     lyricLines,
     activeIndex,
     focusIndex,
-    activeTokens,
+    appleTokenVariant,
     viewportSize.width,
     viewportSize.height,
     basePx,
@@ -535,8 +529,9 @@ export default function AppleTokenLyrics({
     <div
       ref={rootRef}
       data-lyrics-mode="immersive"
-      data-lyrics-style="apple-token"
+      data-lyrics-style={appleTokenVariant === '7-2' ? 'apple-token-72' : 'apple-token-71'}
       data-apple-lyrics="token"
+      data-apple-token-variant={appleTokenVariant}
       data-lyrics-playing={isPlaying ? 'true' : 'false'}
       data-play-flash={playFlash ?? undefined}
       data-play-action={playAction ?? undefined}
@@ -803,21 +798,28 @@ export default function AppleTokenLyrics({
                     >
                       <div className="lyrics-apple-line-main">
                         {isActive ? (
-                          <span className="lyrics-apple-line-text lyrics-apple-token-line">
-                            {activeTokens.map((token, tokenIndex) => (
-                              <span
-                                key={`${token.startMs}-${tokenIndex}`}
-                                ref={(el) => {
-                                  tokenRefsRef.current[tokenIndex] = el
-                                }}
-                                data-apple-token
-                                data-apple-token-index={tokenIndex}
-                                className="lyrics-apple-token"
-                              >
-                                {token.text}
+                          appleTokenVariant === '7-1' ? (
+                            <span
+                              ref={activeLineRef}
+                              data-apple-token
+                              data-apple-token-line
+                              className="lyrics-apple-line-text lyrics-apple-token-line lyrics-apple-token-line-71"
+                            >
+                              <span className="lyrics-apple-token-line-71-base">{line.text}</span>
+                              <span aria-hidden="true" className="lyrics-apple-token-line-71-sweep">
+                                {line.text}
                               </span>
-                            ))}
-                          </span>
+                            </span>
+                          ) : (
+                            <span
+                              ref={activeLineRef}
+                              data-apple-token
+                              data-apple-token-line
+                              className="lyrics-apple-line-text lyrics-apple-token-line lyrics-apple-token-line-72"
+                            >
+                              {line.text}
+                            </span>
+                          )
                         ) : (
                           <span className="lyrics-apple-line-text lyrics-apple-line-text-base">
                             {line.text}

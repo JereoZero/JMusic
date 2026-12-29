@@ -79,7 +79,7 @@ fn evaluate_one(path: &str) -> String {
                     ),
                 };
             format!(
-                "EVAL\t{}\t{:.2}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "EVAL\t{}\t{:.2}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{:.3}\t{}\t{}\t{}\t{}",
                 name,
                 head.bpm,
                 head.confidence,
@@ -90,7 +90,7 @@ fn evaluate_one(path: &str) -> String {
                 tail_confidence,
                 tail_phase,
                 head.downbeat_index,
-                format!("{:.3}", head.downbeat_confidence),
+                head.downbeat_confidence,
                 tail_downbeat,
                 tail_downbeat_conf,
                 head_ms,
@@ -356,7 +356,7 @@ fn eval_automix_transition_simulation() {
                 let mut base_clips = 0usize;
                 let mut new_clips = 0usize;
                 let mut mixed = vec![Frame::ZERO; len];
-                for i in 0..len {
+                for (i, slot) in mixed.iter_mut().enumerate() {
                     let secs = i as f64 / sim_rate as f64;
                     let progress = secs / overlap_secs;
                     let (fa, fb) = equal_power_gains(progress);
@@ -383,7 +383,7 @@ fn eval_automix_transition_simulation() {
                             new_clips += 1;
                         }
                     }
-                    mixed[i] = mixed_frame;
+                    *slot = mixed_frame;
                 }
                 // 按音频线程真实路径过一遍主轨前瞻限幅器，统计限幅后的峰值、削波与中点窗口衰减。
                 let mut limited = mixed.clone();

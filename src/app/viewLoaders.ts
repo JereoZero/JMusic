@@ -109,4 +109,15 @@ export const WARMUP_TIMING = {
   coverMaxArtists: 24,
   /** 默认本地列表首屏立即预热的 112px 行内图标数 */
   coverMaxLocalPreview: 24,
+  /** 首屏之后渐进预热全曲库列表 112px 封面：每批路径数（不超过后端单次上限 100） */
+  coverLocalBatchSize: 100,
+  /** 列表小图批次之间的间隔：小批错峰，避免与可见窗口预取/交互抢主线程与后端并行池 */
+  coverLocalGapMs: 90,
+  /**
+   * 首屏之后后台 512px 封面预热的最大并行批次数：
+   * 并发 3 批时同脚本观测到冷切本地列表首图抖动到 395.7ms、峰值 RSS 184.8MB，
+   * 且滚动清晰度未获得额外收益；保持串行（每批落定后再隔一段补下一批），
+   * 不与当前可见窗口的紧急预取、切页渲染争资源。
+   */
+  coverGridConcurrency: 1,
 } as const

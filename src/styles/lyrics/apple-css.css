@@ -111,9 +111,16 @@
 .lyrics-apple-backdrop-blob {
   position: absolute;
   border-radius: 999px;
-  filter: blur(96px);
   opacity: 0.68;
-  mix-blend-mode: screen;
+  /* 以径向透明遮罩模拟柔光扩散，不再对大面积元素使用 filter: blur + mix-blend-mode：
+     WebView2/Chromium 分块光栅化大面积 blur 时会在切换 / 快速连续切歌时露出横竖拼接缝。 */
+  -webkit-mask-image: radial-gradient(
+    circle at center,
+    #000 0%,
+    rgba(0, 0, 0, 0.78) 34%,
+    transparent 72%
+  );
+  mask-image: radial-gradient(circle at center, #000 0%, rgba(0, 0, 0, 0.78) 34%, transparent 72%);
 }
 
 .lyrics-apple-backdrop-blob-a {
@@ -1014,6 +1021,29 @@
   will-change: transform;
 }
 
+/* 6-1-1：背景行保持平面斜切；当前行由逐字 inline transform 从较小的起始斜切扶正 */
+.lyrics-apple-root[data-apple-css-variant='6-1-1']
+  .lyrics-apple-line:not(.is-active)
+  .lyrics-apple-line-text-base {
+  transform-origin: 50% 100%;
+  transform: skewX(-8.5deg);
+  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 6-1-2：背景行保持轻 3D 后仰；当前行由逐字 inline transform 从较小的后仰角扶正 */
+.lyrics-apple-root[data-apple-css-variant='6-1-2']
+  .lyrics-apple-line:not(.is-active)
+  .lyrics-apple-line-text-base {
+  transform-origin: 50% 100%;
+  transform: perspective(900px) rotateX(24deg);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 6-2 纯白光扫档：字体保持端正，不生成逐字形变层的额外合成提示 */
+.lyrics-apple-root[data-apple-css-variant='6-2-clean'] .lyrics-apple-line-text .lyrics-apple-glyph {
+  will-change: auto;
+}
+
 .lyrics-apple-line.is-active .lyrics-apple-line-text {
   font-size: var(--apple-base);
   font-weight: 700;
@@ -1046,24 +1076,44 @@
       90deg,
       rgba(0, 0, 0, var(--apple-mask-row0, 1)) 0%,
       rgba(0, 0, 0, var(--apple-mask-row0, 1)) calc(var(--apple-sweep-0, -4.5%) - min(4.5%, 0.44em)),
+      rgba(0, 0, 0, calc(var(--apple-mask-row0, 1) * 0.86))
+        calc(var(--apple-sweep-0, -4.5%) - min(4.5%, 0.44em) * 0.5),
+      rgba(0, 0, 0, calc(var(--apple-mask-row0, 1) * 0.5)) var(--apple-sweep-0, -4.5%),
+      rgba(0, 0, 0, calc(var(--apple-mask-row0, 1) * 0.14))
+        calc(var(--apple-sweep-0, -4.5%) + min(4.5%, 0.44em) * 0.5),
       transparent calc(var(--apple-sweep-0, -4.5%) + min(4.5%, 0.44em))
     ),
     linear-gradient(
       90deg,
       rgba(0, 0, 0, var(--apple-mask-row1, 0)) 0%,
       rgba(0, 0, 0, var(--apple-mask-row1, 0)) calc(var(--apple-sweep-1, -4.5%) - min(4.5%, 0.44em)),
+      rgba(0, 0, 0, calc(var(--apple-mask-row1, 0) * 0.86))
+        calc(var(--apple-sweep-1, -4.5%) - min(4.5%, 0.44em) * 0.5),
+      rgba(0, 0, 0, calc(var(--apple-mask-row1, 0) * 0.5)) var(--apple-sweep-1, -4.5%),
+      rgba(0, 0, 0, calc(var(--apple-mask-row1, 0) * 0.14))
+        calc(var(--apple-sweep-1, -4.5%) + min(4.5%, 0.44em) * 0.5),
       transparent calc(var(--apple-sweep-1, -4.5%) + min(4.5%, 0.44em))
     ),
     linear-gradient(
       90deg,
       rgba(0, 0, 0, var(--apple-mask-row2, 0)) 0%,
       rgba(0, 0, 0, var(--apple-mask-row2, 0)) calc(var(--apple-sweep-2, -4.5%) - min(4.5%, 0.44em)),
+      rgba(0, 0, 0, calc(var(--apple-mask-row2, 0) * 0.86))
+        calc(var(--apple-sweep-2, -4.5%) - min(4.5%, 0.44em) * 0.5),
+      rgba(0, 0, 0, calc(var(--apple-mask-row2, 0) * 0.5)) var(--apple-sweep-2, -4.5%),
+      rgba(0, 0, 0, calc(var(--apple-mask-row2, 0) * 0.14))
+        calc(var(--apple-sweep-2, -4.5%) + min(4.5%, 0.44em) * 0.5),
       transparent calc(var(--apple-sweep-2, -4.5%) + min(4.5%, 0.44em))
     ),
     linear-gradient(
       90deg,
       rgba(0, 0, 0, var(--apple-mask-row3, 0)) 0%,
       rgba(0, 0, 0, var(--apple-mask-row3, 0)) calc(var(--apple-sweep-3, -4.5%) - min(4.5%, 0.44em)),
+      rgba(0, 0, 0, calc(var(--apple-mask-row3, 0) * 0.86))
+        calc(var(--apple-sweep-3, -4.5%) - min(4.5%, 0.44em) * 0.5),
+      rgba(0, 0, 0, calc(var(--apple-mask-row3, 0) * 0.5)) var(--apple-sweep-3, -4.5%),
+      rgba(0, 0, 0, calc(var(--apple-mask-row3, 0) * 0.14))
+        calc(var(--apple-sweep-3, -4.5%) + min(4.5%, 0.44em) * 0.5),
       transparent calc(var(--apple-sweep-3, -4.5%) + min(4.5%, 0.44em))
     );
   -webkit-mask-size:
@@ -1083,24 +1133,44 @@
       90deg,
       rgba(0, 0, 0, var(--apple-mask-row0, 1)) 0%,
       rgba(0, 0, 0, var(--apple-mask-row0, 1)) calc(var(--apple-sweep-0, -4.5%) - min(4.5%, 0.44em)),
+      rgba(0, 0, 0, calc(var(--apple-mask-row0, 1) * 0.86))
+        calc(var(--apple-sweep-0, -4.5%) - min(4.5%, 0.44em) * 0.5),
+      rgba(0, 0, 0, calc(var(--apple-mask-row0, 1) * 0.5)) var(--apple-sweep-0, -4.5%),
+      rgba(0, 0, 0, calc(var(--apple-mask-row0, 1) * 0.14))
+        calc(var(--apple-sweep-0, -4.5%) + min(4.5%, 0.44em) * 0.5),
       transparent calc(var(--apple-sweep-0, -4.5%) + min(4.5%, 0.44em))
     ),
     linear-gradient(
       90deg,
       rgba(0, 0, 0, var(--apple-mask-row1, 0)) 0%,
       rgba(0, 0, 0, var(--apple-mask-row1, 0)) calc(var(--apple-sweep-1, -4.5%) - min(4.5%, 0.44em)),
+      rgba(0, 0, 0, calc(var(--apple-mask-row1, 0) * 0.86))
+        calc(var(--apple-sweep-1, -4.5%) - min(4.5%, 0.44em) * 0.5),
+      rgba(0, 0, 0, calc(var(--apple-mask-row1, 0) * 0.5)) var(--apple-sweep-1, -4.5%),
+      rgba(0, 0, 0, calc(var(--apple-mask-row1, 0) * 0.14))
+        calc(var(--apple-sweep-1, -4.5%) + min(4.5%, 0.44em) * 0.5),
       transparent calc(var(--apple-sweep-1, -4.5%) + min(4.5%, 0.44em))
     ),
     linear-gradient(
       90deg,
       rgba(0, 0, 0, var(--apple-mask-row2, 0)) 0%,
       rgba(0, 0, 0, var(--apple-mask-row2, 0)) calc(var(--apple-sweep-2, -4.5%) - min(4.5%, 0.44em)),
+      rgba(0, 0, 0, calc(var(--apple-mask-row2, 0) * 0.86))
+        calc(var(--apple-sweep-2, -4.5%) - min(4.5%, 0.44em) * 0.5),
+      rgba(0, 0, 0, calc(var(--apple-mask-row2, 0) * 0.5)) var(--apple-sweep-2, -4.5%),
+      rgba(0, 0, 0, calc(var(--apple-mask-row2, 0) * 0.14))
+        calc(var(--apple-sweep-2, -4.5%) + min(4.5%, 0.44em) * 0.5),
       transparent calc(var(--apple-sweep-2, -4.5%) + min(4.5%, 0.44em))
     ),
     linear-gradient(
       90deg,
       rgba(0, 0, 0, var(--apple-mask-row3, 0)) 0%,
       rgba(0, 0, 0, var(--apple-mask-row3, 0)) calc(var(--apple-sweep-3, -4.5%) - min(4.5%, 0.44em)),
+      rgba(0, 0, 0, calc(var(--apple-mask-row3, 0) * 0.86))
+        calc(var(--apple-sweep-3, -4.5%) - min(4.5%, 0.44em) * 0.5),
+      rgba(0, 0, 0, calc(var(--apple-mask-row3, 0) * 0.5)) var(--apple-sweep-3, -4.5%),
+      rgba(0, 0, 0, calc(var(--apple-mask-row3, 0) * 0.14))
+        calc(var(--apple-sweep-3, -4.5%) + min(4.5%, 0.44em) * 0.5),
       transparent calc(var(--apple-sweep-3, -4.5%) + min(4.5%, 0.44em))
     );
   mask-size:
@@ -1263,7 +1333,18 @@
     scale: 1 !important;
   }
 
+  .lyrics-apple-root[data-apple-css-variant='6-1-1']
+    .lyrics-apple-line
+    .lyrics-apple-line-text-base,
+  .lyrics-apple-root[data-apple-css-variant='6-1-2']
+    .lyrics-apple-line
+    .lyrics-apple-line-text-base {
+    transform: none !important;
+    transition: none !important;
+  }
+
   .lyrics-apple-line,
+  .lyrics-apple-line-text-base,
   .lyrics-apple-content,
   .lyrics-apple-cover,
   .lyrics-apple-play,

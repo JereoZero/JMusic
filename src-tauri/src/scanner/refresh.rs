@@ -1,7 +1,9 @@
 //! 按路径子集强制刷新歌曲元数据（界面内「刷新」）：不遍历文件夹、不做 mtime 增量
 //! 跳过，也不清理库中记录；只对给定路径重新提取标签/封面并重新统计歌词。
 
-use crate::constants::{is_encrypted_extension, is_library_audio_extension};
+use crate::constants::{
+    is_encrypted_extension, is_library_audio_extension, is_unsupported_audio_extension,
+};
 use crate::database::{Database, Song};
 use crate::scanner::folder::FolderScanner;
 use crate::scanner::types::RefreshSummary;
@@ -63,17 +65,21 @@ pub async fn refresh_song_metadata(
 
     // 与 scan_and_persist 对齐：旧版本/标准版留下的「不支持」占位若当前构建
     // 已支持该扩展名（Pro 的 wma/ape/tak/mpc/wv/tta），单曲刷新也要解除占位并解除历史隐藏。
-    let legacy_supported_placeholders: HashSet<String> = db
+    let unsupported_placeholder_paths: HashSet<String> = db
         .get_unsupported_placeholder_paths()
         .await
         .unwrap_or_default()
         .into_iter()
+        .collect();
+    let legacy_supported_placeholders: HashSet<String> = unsupported_placeholder_paths
+        .iter()
         .filter(|path| {
             Path::new(path)
                 .extension()
                 .and_then(|ext| ext.to_str())
                 .is_some_and(is_library_audio_extension)
         })
+        .cloned()
         .collect();
 
     let legacy_placeholders_for_scan = legacy_supported_placeholders.clone();
@@ -212,19 +218,68 @@ pub async fn refresh_song_metadata(
     // 避免封面内容变化（内容寻址生成新文件名）后旧文件一直残留到下次全量扫描。
     let old_cover_tokens = db.get_all_cover_tokens().await.unwrap_or_default();
 
+    // 反向：已有正常歌曲的扩展名当前被关闭/不受支持时，显式覆盖为占位并自动隐藏。
+    let downgraded_paths: HashSet<String> = songs
+        .iter()
+        .filter(|song| {
+            !unsupported_placeholder_paths.contains(&song.path)
+                && Path::new(&song.path)
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(is_unsupported_audio_extension)
+        })
+        .map(|song| song.path.clone())
+        .collect();
+
     let mut saved = 0usize;
     let mut save_failed = 0usize;
     let mut upsert_ok = false;
     if !songs.is_empty() {
-        match db.upsert_songs(&songs).await {
-            Ok((success, errors)) => {
-                saved = success;
-                save_failed = errors;
-                upsert_ok = true;
+        let (downgraded_songs, regular_songs): (Vec<&Song>, Vec<&Song>) = songs
+            .iter()
+            .partition(|song| downgraded_paths.contains(&song.path));
+        if !downgraded_songs.is_empty() {
+            let songs_to_save: Vec<Song> = downgraded_songs
+                .iter()
+                .map(|song| (**song).clone())
+                .collect();
+            let downgraded_to_hide: Vec<String> = downgraded_songs
+                .iter()
+                .map(|song| song.path.clone())
+                .collect();
+            match db
+                .upsert_songs_as_unsupported_placeholders(&songs_to_save)
+                .await
+            {
+                Ok((success, errors)) => {
+                    saved += success;
+                    save_failed += errors;
+                    if success > 0 && !downgraded_to_hide.is_empty() {
+                        // 与全量扫描一致：格式确定性关闭时清除旧的「取消隐藏」标记再隐藏。
+                        if let Err(e) = db.hide_songs_batch(downgraded_to_hide, false).await {
+                            error!("Failed to auto-hide downgraded unsupported songs: {}", e);
+                        }
+                    }
+                }
+                Err(e) => {
+                    save_failed += songs_to_save.len();
+                    error!("Failed to save downgraded unsupported songs: {}", e);
+                }
             }
-            Err(e) => {
-                save_failed = songs.len();
-                error!("Failed to save refreshed songs: {}", e);
+        }
+        if !regular_songs.is_empty() {
+            let songs_to_save: Vec<Song> =
+                regular_songs.iter().map(|song| (**song).clone()).collect();
+            match db.upsert_songs(&songs_to_save).await {
+                Ok((success, errors)) => {
+                    saved += success;
+                    save_failed += errors;
+                    upsert_ok = true;
+                }
+                Err(e) => {
+                    save_failed += songs_to_save.len();
+                    error!("Failed to save refreshed songs: {}", e);
+                }
             }
         }
     }

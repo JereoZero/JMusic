@@ -9,7 +9,8 @@ import {
   syncAlbumCoverPaths,
   clearAlbumCoverPathRegistry,
 } from '../albumCoverCache'
-import { prefetchAlbumCovers } from '../albumCoverPrefetch'
+import { artistCoverPrefetchTargets, prefetchAlbumCovers } from '../albumCoverPrefetch'
+import { artistKeyOfName, type Artist } from '../artists'
 import {
   clearCoverCache,
   getCachedCover,
@@ -115,6 +116,60 @@ describe('专辑封面共享缓存路径', () => {
     await vi.waitFor(() => {
       expect(getCachedCover(songA.path, 'small')).toBe('cover-a')
     })
+  })
+
+  it('rawPath 目标按原始歌曲路径预取，不被专辑代表路径表改写', async () => {
+    const songA = makeSong('a1', '共享专辑')
+    const songB = makeSong('a2', '共享专辑')
+    syncAlbumCoverPaths([songA, songB])
+    vi.mocked(api.getSongCoversBatchAtSize).mockResolvedValue({
+      [songB.path]: 'cover-b',
+    })
+
+    prefetchAlbumCovers([{ albumKey: albumKeyOfSong(songB), path: songB.path, rawPath: true }], {
+      size: 'xlarge',
+    })
+
+    await vi.waitFor(() => {
+      expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith([songB.path], 'xlarge')
+    })
+    await vi.waitFor(() => {
+      expect(getCachedCover(songB.path, 'xlarge')).toBe('cover-b')
+    })
+  })
+
+  it('歌手窗口预取同时带上默认专辑封面和有效的自定义头像封面', () => {
+    const songA = makeSong('a1', '专辑 A', '歌手 A')
+    const songA2 = makeSong('a2', '专辑 A2', '歌手 A')
+    const songB = makeSong('b1', '专辑 B', '歌手 B')
+    const artistA: Artist = {
+      key: artistKeyOfName('歌手 A'),
+      name: '歌手 A',
+      songs: [songA, songA2],
+      totalDuration: 400,
+      coverSong: songA,
+      albumCount: 2,
+    }
+    const artistB: Artist = {
+      key: artistKeyOfName('歌手 B'),
+      name: '歌手 B',
+      songs: [songB],
+      totalDuration: 200,
+      coverSong: songB,
+      albumCount: 1,
+    }
+    const targets = artistCoverPrefetchTargets([artistA, artistB], (artist) =>
+      artist.key === artistA.key ? songA2.path : undefined
+    )
+    expect(targets).toEqual([
+      { albumKey: albumKeyOfSong(songA), path: songA.path },
+      {
+        albumKey: `custom-artist:${artistA.key}`,
+        path: songA2.path,
+        rawPath: true,
+      },
+      { albumKey: albumKeyOfSong(songB), path: songB.path },
+    ])
   })
 
   it('精确失效只清代表路径的缓存，不破坏稳定的专辑映射', () => {

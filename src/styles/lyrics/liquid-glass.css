@@ -534,8 +534,8 @@ html.platform-macos [data-lyrics-style='classic'] .lg-glass-soft {
 .lg-lyric-capsule {
   position: relative;
   background-color: transparent;
-  backdrop-filter: blur(26px) saturate(190%) brightness(1.04);
-  -webkit-backdrop-filter: blur(26px) saturate(190%) brightness(1.04);
+  backdrop-filter: blur(16px) saturate(150%) brightness(1.02);
+  -webkit-backdrop-filter: blur(16px) saturate(150%) brightness(1.02);
 }
 
 .lg-lyric-capsule::after {
@@ -545,10 +545,10 @@ html.platform-macos [data-lyrics-style='classic'] .lg-glass-soft {
   border-radius: inherit;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.095) 0%,
-    transparent 32%,
-    transparent 78%,
-    rgba(255, 255, 255, 0.05) 100%
+    rgba(255, 255, 255, 0.055) 0%,
+    transparent 30%,
+    transparent 80%,
+    rgba(255, 255, 255, 0.025) 100%
   );
   pointer-events: none;
 }

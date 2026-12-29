@@ -3,16 +3,20 @@ import type { LyricLine } from '../../../../utils/lyricsParser'
 import {
   APPLE_BROWSE_RESUME_MS,
   APPLE_CSS_FOCUS_RATIO,
+  APPLE_CSS_TILT_DEPTH_PROFILE,
+  APPLE_CSS_TILT_PLANE_PROFILE,
   APPLE_SWEEP_FEATHER_EM,
   APPLE_SWEEP_FEATHER_MAX_RATIO,
   APPLE_TOKEN_MOTION_PROFILE,
   appleSweepMaskPercent,
   appleTokenTransform,
+  appleUprightSettle,
   clampAppleBrowseTarget,
   computeAppleLineProgress,
   computeAppleRowDepth,
   computeAppleGlyphSweepFractions,
   computeAppleRowSweeps,
+  computeAppleTiltMotion,
   computeAppleTokenMotion,
   createApplePlaybackClock,
   estimateAppleSingingMs,
@@ -593,5 +597,92 @@ describe('Apple 播放时间平滑时钟', () => {
     // 从暂停恢复：首帧对齐后继续平滑推进
     expect(clock.sample(600, 7.5, true)).toBe(7.5)
     expect(clock.sample(616, 7.516, true)).toBeCloseTo(7.516, 4)
+  })
+})
+
+describe('6-1-1 / 6-1-2 倾斜扶正动效', () => {
+  it('回正响应从 1 出发，过零后轻微反向过冲并最终严格归零', () => {
+    expect(appleUprightSettle(0, 420, 0.5)).toBe(1)
+    expect(appleUprightSettle(-10, 420, 0.5)).toBe(1)
+    // 约 0.58 × settleMs 第一次过零，随后反向过冲回摆
+    expect(appleUprightSettle(420 * 0.58, 420, 0.5)).toBeCloseTo(0, 4)
+    const samples = Array.from({ length: 120 }, (_, i) => appleUprightSettle(i * 10, 420, 0.5))
+    expect(Math.min(...samples)).toBeLessThan(-0.12)
+    expect(Math.min(...samples)).toBeGreaterThan(-0.2)
+    expect(Math.max(...samples)).toBeLessThanOrEqual(1)
+    expect(appleUprightSettle(420 * 2.6, 420, 0.5)).toBe(0)
+    expect(appleUprightSettle(5000, 420, 0.5)).toBe(0)
+  })
+
+  it('平面档逐字降低倾斜→扶正→过冲归零，全程无上浮与纵向拉伸', () => {
+    const current = line(1000, '一二三四')
+    const next = line(6000, '下一句')
+    const glyphs = getAppleLineGlyphs(current, next)
+    expect(glyphs.length).toBe(4)
+    const before = computeAppleTiltMotion(glyphs, 900, APPLE_CSS_TILT_PLANE_PROFILE)
+    expect(before[0].skewDeg).toBeCloseTo(
+      APPLE_CSS_TILT_PLANE_PROFILE.backgroundSkewDeg * APPLE_CSS_TILT_PLANE_PROFILE.activeTiltRatio,
+      3
+    )
+    expect(before[0].liftEm).toBe(0)
+    expect(before[0].scaleY).toBe(1)
+
+    // 光扫过首字后：首字已开始回正，尚未被光照到的末字保持降低后的起始倾斜
+    const start0 = glyphs[0].startMs
+    const during = computeAppleTiltMotion(
+      glyphs,
+      start0 + APPLE_CSS_TILT_PLANE_PROFILE.settleMs * 0.5,
+      APPLE_CSS_TILT_PLANE_PROFILE
+    )
+    expect(Math.abs(during[0].skewDeg ?? 0)).toBeLessThan(Math.abs(before[0].skewDeg ?? 0))
+    expect(during[3].skewDeg).toBeCloseTo(before[3].skewDeg ?? 0, 3)
+
+    const settled = computeAppleTiltMotion(
+      glyphs,
+      glyphs[glyphs.length - 1].startMs + APPLE_CSS_TILT_PLANE_PROFILE.settleMs * 3,
+      APPLE_CSS_TILT_PLANE_PROFILE
+    )
+    for (const state of settled) {
+      expect(state.skewDeg).toBe(0)
+      expect(state.liftEm).toBe(0)
+      expect(state.scale).toBe(1)
+      expect(state.scaleY).toBe(1)
+    }
+    expect(appleTokenTransform(settled[0], glyphs[0].text)).toBe('')
+  })
+
+  it('3D 档使用 rotateX 后仰扶正，平面档与 3D 档 transform 各自只含对应轴', () => {
+    const current = line(1000, '一二三四')
+    const next = line(6000, '下一句')
+    const glyphs = getAppleLineGlyphs(current, next)
+    const plane = computeAppleTiltMotion(glyphs, 800, APPLE_CSS_TILT_PLANE_PROFILE)[0]
+    const planeTransform = appleTokenTransform(plane, glyphs[0].text)
+    expect(planeTransform).toContain('skewX(')
+    expect(planeTransform).not.toContain('rotateX(')
+
+    const depth = computeAppleTiltMotion(glyphs, 800, APPLE_CSS_TILT_DEPTH_PROFILE)[0]
+    const depthTransform = appleTokenTransform(depth, glyphs[0].text)
+    expect(depthTransform).toContain('perspective(900px) rotateX(')
+    expect(depthTransform).not.toContain('skewX(')
+    expect(depth.rotateXDeg).not.toBe(0)
+    expect(depth.skewDeg).toBe(0)
+  })
+
+  it('CSS 背景行倾斜、纯白扫光档取消逐字形变与减少动态效果降级规则存在', async () => {
+    // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做样式契约断言
+    const fs = await import(/* @vite-ignore */ 'node:fs')
+    const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
+    const css = fs.readFileSync(`${cwd}/src/styles/lyrics/apple-css.css`, 'utf8') as string
+    expect(css).toContain("data-apple-css-variant='6-1-1'")
+    expect(css).toContain('skewX(-8.5deg)')
+    expect(css).toContain("data-apple-css-variant='6-1-2'")
+    expect(css).toContain('perspective(900px) rotateX(24deg)')
+    expect(css).toContain("data-apple-css-variant='6-2-clean'")
+    expect(css).toContain('calc(var(--apple-mask-row0, 1) * 0.86)')
+    const tokenCss = fs.readFileSync(`${cwd}/src/styles/lyrics/apple-token.css`, 'utf8') as string
+    expect(tokenCss).toContain('.lyrics-apple-token-line-71-sweep')
+    expect(tokenCss).toContain('--apple-token-sweep')
+    expect(tokenCss).toContain('.lyrics-apple-token-line-72')
+    expect(tokenCss).toContain('var(--apple-token-progress, 0)')
   })
 })

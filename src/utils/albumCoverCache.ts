@@ -18,6 +18,11 @@ export interface AlbumCoverTarget {
   albumKey: string
   /** 该专辑用于取图的一首曲目路径 */
   path: string
+  /**
+   * 直接按 `path` 作为封面缓存键，不走专辑代表路径表。
+   * 用于歌手自定义头像封面：界面按原始歌曲路径缓存，不与其他专辑代表路径混用。
+   */
+  rawPath?: boolean
 }
 
 let albumCoverPaths = new Map<string, string>()

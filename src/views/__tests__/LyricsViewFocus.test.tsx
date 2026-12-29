@@ -59,7 +59,7 @@ function heroRow(): HTMLElement | null {
   return hero?.closest('[data-line-index]') as HTMLElement | null
 }
 
-describe('LyricsView 样式 2/3/4 浏览焦点与点击定位', () => {
+describe('Pro 版样式 2/3/4 浏览焦点与点击定位', () => {
   beforeEach(() => {
     resetLyricsCacheForTests()
     resetParsedLyricsCacheForTests()
@@ -67,58 +67,67 @@ describe('LyricsView 样式 2/3/4 浏览焦点与点击定位', () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
   })
 
-  it('样式 3（Windows 适配版）：远处歌词可渲染到达；点击远处行后焦点锁定在该行，归位后回到播放行', async () => {
-    render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'windows', seq: 1 }} />)
+  it.runIf(IS_PRO_EDITION)(
+    '样式 3（Windows 适配版）：远处歌词可渲染到达；点击远处行后焦点锁定在该行，归位后回到播放行',
+    async () => {
+      render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'windows', seq: 1 }} />)
 
-    await waitFor(() =>
-      expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
-    )
-    await screen.findByText('第 16 句歌词')
+      await waitFor(() =>
+        expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
+      )
+      await screen.findByText('第 16 句歌词')
 
-    // 20 行全部参与渲染：滚轮可浏览到当前播放行之外（不会只渲染附近有限几行）
-    await waitFor(() => expect(document.querySelectorAll('[data-line-index]')).toHaveLength(20))
+      // 20 行全部参与渲染：滚轮可浏览到当前播放行之外（不会只渲染附近有限几行）
+      await waitFor(() => expect(document.querySelectorAll('[data-line-index]')).toHaveLength(20))
 
-    // 播放行 0 为初始 hero
-    await waitFor(() => expect(heroRow()?.dataset.lineIndex).toBe('0'))
+      // 播放行 0 为初始 hero
+      await waitFor(() => expect(heroRow()?.dataset.lineIndex).toBe('0'))
 
-    // 点击第 16 句（index 15）：seek 到该行时间，焦点/选中行锁定在该行
-    const targetRow = document.querySelector('[data-line-index="15"]') as HTMLElement
-    fireEvent.click(targetRow)
+      // 点击第 16 句（index 15）：seek 到该行时间，焦点/选中行锁定在该行
+      const targetRow = document.querySelector('[data-line-index="15"]') as HTMLElement
+      fireEvent.click(targetRow)
 
-    await waitFor(() => expect(mockSeek).toHaveBeenCalledTimes(1))
-    expect(mockSeek).toHaveBeenCalledWith(15)
-    await waitFor(() => expect(heroRow()?.dataset.lineIndex).toBe('15'))
+      await waitFor(() => expect(mockSeek).toHaveBeenCalledTimes(1))
+      expect(mockSeek).toHaveBeenCalledWith(15)
+      await waitFor(() => expect(heroRow()?.dataset.lineIndex).toBe('15'))
 
-    // 锁定期间「回到当前播放」按钮出现；点击后焦点回到播放行 0
-    const resumeBtn = await screen.findByRole('button', { name: '回到当前播放' })
-    fireEvent.click(resumeBtn)
-    // 归位后焦点回到播放行 0；退出动画的卸载由 AnimatePresence 处理（与普通歌词页行为一致）
-    await waitFor(() => {
-      expect(heroRow()?.dataset.lineIndex).toBe('0')
-    })
-    await waitFor(() => expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull(), {
-      timeout: 3000,
-    })
-  })
+      // 锁定期间「回到当前播放」按钮出现；点击后焦点回到播放行 0
+      const resumeBtn = await screen.findByRole('button', { name: '回到当前播放' })
+      fireEvent.click(resumeBtn)
+      // 归位后焦点回到播放行 0；退出动画的卸载由 AnimatePresence 处理（与普通歌词页行为一致）
+      await waitFor(() => {
+        expect(heroRow()?.dataset.lineIndex).toBe('0')
+      })
+      await waitFor(
+        () => expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull(),
+        {
+          timeout: 3000,
+        }
+      )
+    }
+  )
 
-  it('样式 2（flat-fx）：点击远处行后 hero 锁定在被点击行，不回弹到播放行', async () => {
-    render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'flat-fx', seq: 1 }} />)
-    await waitFor(() =>
-      expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
-    )
-    await screen.findByText('第 16 句歌词')
-    expect(document.querySelectorAll('[data-line-index]')).toHaveLength(20)
+  it.runIf(IS_PRO_EDITION)(
+    '样式 2（flat-fx）：点击远处行后 hero 锁定在被点击行，不回弹到播放行',
+    async () => {
+      render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'flat-fx', seq: 1 }} />)
+      await waitFor(() =>
+        expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
+      )
+      await screen.findByText('第 16 句歌词')
+      expect(document.querySelectorAll('[data-line-index]')).toHaveLength(20)
 
-    const targetRow = document.querySelector('[data-line-index="15"]') as HTMLElement
-    fireEvent.click(targetRow)
-    await waitFor(() => expect(mockSeek).toHaveBeenCalledTimes(1))
-    expect(mockSeek).toHaveBeenCalledWith(15)
+      const targetRow = document.querySelector('[data-line-index="15"]') as HTMLElement
+      fireEvent.click(targetRow)
+      await waitFor(() => expect(mockSeek).toHaveBeenCalledTimes(1))
+      expect(mockSeek).toHaveBeenCalledWith(15)
 
-    const hero = document
-      .querySelector('.lyrics-fx-hero-line')
-      ?.closest('[data-line-index]') as HTMLElement | null
-    await waitFor(() => expect(hero?.dataset.lineIndex).toBe('15'))
-  })
+      const hero = document
+        .querySelector('.lyrics-fx-hero-line')
+        ?.closest('[data-line-index]') as HTMLElement | null
+      await waitFor(() => expect(hero?.dataset.lineIndex).toBe('15'))
+    }
+  )
 
   it.runIf(IS_PRO_EDITION)('样式 4（wild）：点击远处行后 hero 锁定在被点击行', async () => {
     render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'wild', seq: 1 }} />)
@@ -138,17 +147,20 @@ describe('LyricsView 样式 2/3/4 浏览焦点与点击定位', () => {
     await waitFor(() => expect(hero?.dataset.lineIndex).toBe('15'))
   })
 
-  it('滚轮浏览进入手动态：远处行可到达，「回到当前播放」按钮可归位', async () => {
-    render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'windows', seq: 1 }} />)
-    await waitFor(() =>
-      expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
-    )
-    await screen.findByText('第 16 句歌词')
+  it.runIf(IS_PRO_EDITION)(
+    '滚轮浏览进入手动态：远处行可到达，「回到当前播放」按钮可归位',
+    async () => {
+      render(<LyricsView onClose={() => {}} agentStyleRequest={{ style: 'windows', seq: 1 }} />)
+      await waitFor(() =>
+        expect(document.querySelector('[data-lyrics-style="windows"]')).toBeInTheDocument()
+      )
+      await screen.findByText('第 16 句歌词')
 
-    const scrollArea = document.querySelector('[data-lyrics-scroll]') as HTMLElement
-    fireEvent.wheel(scrollArea, { deltaY: -120 })
-    const resumeBtn = await screen.findByRole('button', { name: '回到当前播放' })
-    fireEvent.click(resumeBtn)
-    await waitFor(() => expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull())
-  })
+      const scrollArea = document.querySelector('[data-lyrics-scroll]') as HTMLElement
+      fireEvent.wheel(scrollArea, { deltaY: -120 })
+      const resumeBtn = await screen.findByRole('button', { name: '回到当前播放' })
+      fireEvent.click(resumeBtn)
+      await waitFor(() => expect(screen.queryByRole('button', { name: '回到当前播放' })).toBeNull())
+    }
+  )
 })
