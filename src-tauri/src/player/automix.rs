@@ -638,6 +638,11 @@ pub(crate) struct FilterTuning {
 }
 
 impl FilterTuning {
+    #[cfg(test)]
+    pub(crate) fn cutoff_floor_hz(&self) -> f64 {
+        self.cutoff_floor_hz
+    }
+
     fn for_mode(mode: AutoMixMode) -> Option<Self> {
         match mode {
             AutoMixMode::Filter => Some(Self {
