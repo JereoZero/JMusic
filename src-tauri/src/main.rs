@@ -348,7 +348,7 @@ fn main() {
                 warn!("Failed to install macOS dock menu item");
             }
 
-            // macOS 原生 SwiftUI Mini 模块（编译/加载失败时前端自动回退 React Mini）
+            // macOS 原生 SwiftUI Mini 模块（编译/加载失败时前端自动回退 React Mini；Aura 在 init 内部按 feature 跳过）
             native_mini::init(&app_handle);
 
             // 可选文件夹监听（低频轮询，仅在设置开启时工作）

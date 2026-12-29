@@ -560,6 +560,7 @@ pub async fn set_close_to_tray(
     tray_state: State<'_, TrayState>,
     enabled: bool,
 ) -> Result<ApiResponse<()>, String> {
+    let enabled = effective_close_to_tray(enabled);
     db.set_setting(
         SETTING_CLOSE_TO_TRAY,
         if enabled { "true" } else { "false" },
@@ -594,13 +595,27 @@ fn parse_close_to_tray_setting(value: Option<&str>) -> bool {
     }
 }
 
+/// Aura 无设置页且只能经托盘 / 应用菜单退出，红叉必须始终隐藏到托盘；标准/Pro 尊重共享设置。
+pub fn effective_close_to_tray(saved: bool) -> bool {
+    #[cfg(feature = "aura-beta")]
+    {
+        let _ = saved;
+        true
+    }
+    #[cfg(not(feature = "aura-beta"))]
+    {
+        saved
+    }
+}
+
 pub fn load_close_to_tray(db: &Database) -> bool {
-    tauri::async_runtime::block_on(async {
+    let saved = tauri::async_runtime::block_on(async {
         db.get_setting(SETTING_CLOSE_TO_TRAY)
             .await
             .map(|value| parse_close_to_tray_setting(value.as_deref()))
             .unwrap_or(DEFAULT_CLOSE_TO_TRAY)
-    })
+    });
+    effective_close_to_tray(saved)
 }
 
 #[cfg(test)]
@@ -608,7 +623,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[allow(clippy::assertions_on_constants)]
     fn close_to_tray_defaults_on_and_respects_saved_off() {
         assert!(DEFAULT_CLOSE_TO_TRAY);
         assert!(parse_close_to_tray_setting(None));
@@ -617,6 +631,15 @@ mod tests {
         assert!(!parse_close_to_tray_setting(Some("false")));
         assert!(!parse_close_to_tray_setting(Some("0")));
         assert!(parse_close_to_tray_setting(Some("unexpected")));
+    }
+
+    #[test]
+    fn aura_forces_close_to_tray_while_other_editions_respect_saved() {
+        assert!(effective_close_to_tray(true));
+        #[cfg(feature = "aura-beta")]
+        assert!(effective_close_to_tray(false));
+        #[cfg(not(feature = "aura-beta"))]
+        assert!(!effective_close_to_tray(false));
     }
 
     #[test]
