@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { Song } from '../../types'
+import type { Song } from '../../../types'
 
 const { toastMock } = vi.hoisted(() => ({
   toastMock: Object.assign(vi.fn(), {
@@ -20,12 +20,12 @@ const apiMock = vi.hoisted(() => ({
 }))
 
 vi.mock('sonner', () => ({ toast: toastMock }))
-vi.mock('../../api', () => ({ default: apiMock }))
+vi.mock('../../../api', () => ({ default: apiMock }))
 
-import { useLibraryStore } from '../../stores/libraryStore'
-import { usePlayerStore } from '../../stores/playerStore'
-import { usePlayerSettingsStore } from '../../stores/playQueueStore'
-import { switchMiniPlaylist, selectMiniMusicFolder } from '../miniMenuActions'
+import { useLibraryStore } from '../../../stores/libraryStore'
+import { usePlayerStore } from '../../../stores/playerStore'
+import { usePlayerSettingsStore } from '../../../stores/playQueueStore'
+import { switchMiniPlaylist, selectMiniMusicFolder } from '../actions'
 
 const SONG_A: Song = {
   id: 'a',

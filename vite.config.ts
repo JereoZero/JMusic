@@ -32,6 +32,10 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@edition-profile': path.resolve(import.meta.dirname, `src/editions/${edition}/profile.ts`),
+        '@edition-mini-menu': path.resolve(
+          import.meta.dirname,
+          `src/editions/${edition}/miniMenu.ts`
+        ),
         '@lyrics-wild': path.resolve(import.meta.dirname, `src/editions/${edition}/lyricsWild.tsx`),
         '@lyrics-apple': path.resolve(
           import.meta.dirname,

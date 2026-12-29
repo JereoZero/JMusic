@@ -3,9 +3,7 @@ import { render, screen, fireEvent } from '../../../test/utils'
 import type { PlaylistSummary, Song } from '../../../types'
 import type { MiniPopupPayload } from '../../../utils/miniPopupProtocol'
 import { MiniPopupMenuPanel } from '../MiniPopupMenuPanel'
-import { MiniPopupAuraSubmenuPanel } from '../MiniPopupAuraSubmenuPanel'
 import { MiniPopupPlaylistPanel } from '../MiniPopupPlaylistPanel'
-import { AURA_VERSION_LABEL } from '../../../editions/aura/devVersion'
 
 vi.mock('../../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),
@@ -23,8 +21,6 @@ const SONG: Song = {
 
 const PAYLOAD: MiniPopupPayload = {
   song: SONG,
-  variant: 'standard',
-  liked: false,
   canMinimize: true,
   canBackToMain: true,
   lyricsOpen: false,
@@ -68,7 +64,6 @@ describe('MiniPopupMenuPanel', () => {
       '最小化',
       '返回主界面',
     ])
-    expect(screen.queryByText(AURA_VERSION_LABEL)).toBeNull()
     expect(screen.getAllByRole('separator').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('menuitem', { name: '返回主界面' }))
@@ -76,164 +71,6 @@ describe('MiniPopupMenuPanel', () => {
 
     fireEvent.click(screen.getByRole('menuitem', { name: '加入歌单…' }))
     expect(onOpenPlaylist).toHaveBeenCalledTimes(1)
-  })
-
-  it('Aura 菜单为两级结构：小窗歌词 / 播放列表 → 切换歌单 / 加入歌单 → 设置，不再显示最小化与版本信息', () => {
-    const onAction = vi.fn()
-    const onSubmenuIntent = vi.fn()
-    const onSubmenuDismiss = vi.fn()
-    const auraPayload: MiniPopupPayload = {
-      ...PAYLOAD,
-      variant: 'compact',
-      versionLabel: AURA_VERSION_LABEL,
-      canMinimize: true,
-      canBackToMain: false,
-    }
-    render(
-      <MiniPopupMenuPanel
-        payload={auraPayload}
-        song={SONG}
-        t={t}
-        onAction={onAction}
-        onOpenPlaylist={vi.fn()}
-        onSubmenuIntent={onSubmenuIntent}
-        onSubmenuDismiss={onSubmenuDismiss}
-      />
-    )
-
-    const items = screen.getAllByRole('menuitem').map((el) => el.textContent)
-    expect(items).toEqual(['显示小窗歌词', '显示播放列表', '切换歌单', '加入歌单', '设置'])
-    expect(screen.queryByText(AURA_VERSION_LABEL)).toBeNull()
-    expect(screen.queryByText('最小化')).toBeNull()
-    expect(screen.getAllByRole('separator')).toHaveLength(2)
-    fireEvent.click(screen.getByRole('menuitem', { name: '显示小窗歌词' }))
-    expect(onAction).toHaveBeenCalledWith({ type: 'toggle-lyrics' })
-
-    const switchRow = screen.getByRole('menuitem', { name: '切换歌单' })
-    fireEvent.mouseEnter(switchRow)
-    expect(onSubmenuIntent).toHaveBeenCalledWith('switch-playlist', switchRow)
-    expect(switchRow).toHaveAttribute('aria-haspopup', 'menu')
-    fireEvent.click(screen.getByRole('menuitem', { name: '加入歌单' }))
-    expect(onSubmenuIntent).toHaveBeenCalledWith('add-to-playlist', expect.any(HTMLElement))
-  })
-
-  it('Aura 无歌曲时保留切换歌单与设置，隐藏加入歌单，仍无最小化与版本信息', () => {
-    const auraPayload: MiniPopupPayload = {
-      ...PAYLOAD,
-      variant: 'compact',
-      versionLabel: AURA_VERSION_LABEL,
-      song: null,
-      lyricsOpen: true,
-      queueOpen: true,
-      canMinimize: true,
-      canBackToMain: false,
-    }
-    render(
-      <MiniPopupMenuPanel
-        payload={auraPayload}
-        song={null}
-        t={t}
-        onAction={vi.fn()}
-        onOpenPlaylist={vi.fn()}
-      />
-    )
-
-    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
-      '隐藏小窗歌词',
-      '隐藏播放列表',
-      '切换歌单',
-      '设置',
-    ])
-    expect(screen.queryByText(AURA_VERSION_LABEL)).toBeNull()
-  })
-})
-
-describe('MiniPopupAuraSubmenuPanel', () => {
-  const baseProps = {
-    payload: { ...PAYLOAD, variant: 'compact' as const, canMinimize: false, canBackToMain: false },
-    song: SONG,
-    playlists: PLAYLISTS,
-    loading: false,
-    loadError: false,
-    t,
-    onAction: vi.fn(),
-  }
-
-  it('切换歌单二级：我喜欢 / 本地 / 分割线 / 自建歌单，点击发送对应切换动作', () => {
-    const onAction = vi.fn()
-    render(<MiniPopupAuraSubmenuPanel {...baseProps} kind="switch-playlist" onAction={onAction} />)
-
-    const menu = screen.getByRole('menu', { name: '切换歌单' })
-    expect(menu).toBeInTheDocument()
-    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
-      '我喜欢',
-      '本地',
-      '歌单 1',
-      '歌单 2',
-    ])
-    fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
-    expect(onAction).toHaveBeenCalledWith({ type: 'switch-playlist', kind: 'liked' })
-    fireEvent.click(screen.getByRole('menuitem', { name: '本地' }))
-    expect(onAction).toHaveBeenCalledWith({ type: 'switch-playlist', kind: 'local' })
-    fireEvent.click(screen.getByRole('menuitem', { name: '歌单 2' }))
-    expect(onAction).toHaveBeenCalledWith({
-      type: 'switch-playlist',
-      kind: 'playlist',
-      playlistId: 'pl-2',
-      playlistName: '歌单 2',
-    })
-  })
-
-  it('切换歌单二级：没有自建歌单时在分割线后显示禁用提示', () => {
-    render(<MiniPopupAuraSubmenuPanel {...baseProps} kind="switch-playlist" playlists={[]} />)
-    const empty = screen.getByRole('menuitem', { name: '还没有歌单' })
-    expect(empty).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getAllByRole('separator')).toHaveLength(1)
-  })
-
-  it('加入歌单二级：我喜欢可添加，已收藏时勾选禁用；歌单与新建歌单动作带歌曲路径', () => {
-    const onAction = vi.fn()
-    const { rerender } = render(
-      <MiniPopupAuraSubmenuPanel {...baseProps} kind="add-to-playlist" onAction={onAction} />
-    )
-
-    expect(screen.getByRole('menu', { name: '加入歌单' })).toBeInTheDocument()
-    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
-      '我喜欢',
-      '歌单 1',
-      '歌单 2',
-      '新建歌单…',
-    ])
-    fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
-    expect(onAction).toHaveBeenCalledWith({ type: 'add-liked', path: SONG.path })
-    fireEvent.click(screen.getByRole('menuitem', { name: '歌单 1' }))
-    expect(onAction).toHaveBeenCalledWith({
-      type: 'add-to-playlist',
-      path: SONG.path,
-      playlistId: 'pl-1',
-      playlistName: '歌单 1',
-    })
-    fireEvent.click(screen.getByRole('menuitem', { name: '新建歌单…' }))
-    expect(onAction).toHaveBeenCalledWith({ type: 'new-playlist', path: SONG.path })
-
-    rerender(
-      <MiniPopupAuraSubmenuPanel
-        {...baseProps}
-        payload={{ ...baseProps.payload, liked: true }}
-        kind="add-to-playlist"
-        onAction={onAction}
-      />
-    )
-    expect(screen.getByRole('menuitem', { name: '我喜欢' })).toBeDisabled()
-  })
-
-  it('设置二级只有选择文件夹一项', () => {
-    const onAction = vi.fn()
-    render(<MiniPopupAuraSubmenuPanel {...baseProps} kind="settings" onAction={onAction} />)
-    expect(screen.getByRole('menu', { name: '设置' })).toBeInTheDocument()
-    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['选择文件夹'])
-    fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
-    expect(onAction).toHaveBeenCalledWith({ type: 'select-folder' })
   })
 })
 
@@ -284,19 +121,5 @@ describe('MiniPopupPlaylistPanel', () => {
 
     fireEvent.submit(screen.getByRole('textbox', { name: '歌单名称' }).closest('form')!)
     expect(baseProps.onSubmitCreate).toHaveBeenCalledTimes(1)
-  })
-
-  it('Aura 歌单面板把「我喜欢」作为第一歌单，已收藏时显示勾选并禁用', () => {
-    const { rerender } = render(<MiniPopupPlaylistPanel {...baseProps} />)
-    expect(screen.getByRole('button', { name: /我喜欢/ })).toBeEnabled()
-
-    rerender(
-      <MiniPopupPlaylistPanel
-        {...baseProps}
-        payload={{ ...PAYLOAD, variant: 'compact', liked: true }}
-      />
-    )
-    const likedRow = screen.getByRole('button', { name: '我喜欢 · 已收藏' })
-    expect(likedRow).toBeDisabled()
   })
 })
