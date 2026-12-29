@@ -6,6 +6,8 @@ import { cn } from '../../../utils/cn'
 import { getOnPrimary } from '../../../config/themes'
 import { useCrispHoverCover } from '../../../hooks/useCrispHoverCover'
 import LyricsCoverArt from './LyricsCoverArt'
+import LyricsSkipIcon from './LyricsSkipIcon'
+import { useLyricsSkipRoll } from './useLyricsSkipRoll'
 
 /** 沉浸底栏播放控制变体：对应四套歌词布局 */
 export type DockVariant = 'classic' | 'windows' | 'flat' | 'wild'
@@ -74,15 +76,17 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
     play: {
       sizeClass: 'h-9 w-9',
       radiusClass: 'rounded-full',
-      borderClass: 'border',
+      borderClass: 'border border-white/20',
       bgClass: '',
-      color: null,
-      iconSize: 17,
-      filled: false,
-      strokeWidth: 2.4,
-      transitionClass: 'transition-[transform,filter,box-shadow] duration-150',
-      glow: true,
-      solidBg: true,
+      color: '#ffffff',
+      iconSize: 16,
+      filled: true,
+      strokeWidth: 1.6,
+      extraClass: 'lyrics-classic-play lg-glass relative',
+      transitionClass:
+        'transition-[transform,background-color,border-color,box-shadow] duration-150',
+      glow: false,
+      solidBg: false,
     },
     dividerClass: 'h-6 w-px shrink-0 bg-white/10',
     dividerAfterExit: true,
@@ -237,6 +241,7 @@ export default function LyricsDockControls({
   onContextMenu,
 }: LyricsDockControlsProps) {
   const cfg = VARIANT_CONFIG[variant]
+  const [skipFlash, triggerSkipRoll] = useLyricsSkipRoll()
   const { ref: exitCoverRef, handlers: exitCoverHandlers } = useCrispHoverCover<HTMLButtonElement>({
     hoverScale: 1.05,
     pressScale: 0.95,
@@ -311,17 +316,42 @@ export default function LyricsDockControls({
             type="button"
             data-no-drag
             aria-label="上一首"
-            onClick={onPrev}
+            data-skip-flash={
+              variant === 'classic' && skipFlash?.direction === 'prev' ? skipFlash.id : undefined
+            }
+            data-skip-direction={
+              variant === 'classic' && skipFlash?.direction === 'prev' ? 'prev' : undefined
+            }
+            onClick={() => {
+              if (variant === 'classic') triggerSkipRoll('prev')
+              onPrev()
+            }}
             className={cn(
-              'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92] flex items-center justify-center',
-              cfg.prevNext.hitExpandClass,
-              cfg.prevNext.sizeClass,
-              cfg.prevNext.radiusClass,
-              cfg.prevNext.textClass,
-              cfg.prevNext.hoverClass
+              'dock-hover-scale flex items-center justify-center',
+              variant === 'classic'
+                ? 'lyrics-apple-skip lyrics-classic-skip hit-expand [--hit-expand:2px] [--dock-hover-scale:1.08] [--dock-press-scale:0.9]'
+                : [
+                    '[--dock-hover-scale:1.06] [--dock-press-scale:0.92]',
+                    cfg.prevNext.hitExpandClass,
+                    cfg.prevNext.sizeClass,
+                    cfg.prevNext.radiusClass,
+                    cfg.prevNext.textClass,
+                    cfg.prevNext.hoverClass,
+                  ]
             )}
           >
-            <SkipBack size={cfg.prevNext.iconSize} />
+            {variant === 'classic' ? (
+              <span className="lyrics-apple-skip-glyph" aria-hidden="true">
+                <span className="lyrics-apple-skip-layer lyrics-apple-skip-layer-current">
+                  <LyricsSkipIcon direction="prev" />
+                </span>
+                <span className="lyrics-apple-skip-layer lyrics-apple-skip-layer-next">
+                  <LyricsSkipIcon direction="prev" />
+                </span>
+              </span>
+            ) : (
+              <SkipBack size={cfg.prevNext.iconSize} />
+            )}
           </button>
         </Tooltip>
 
@@ -333,7 +363,8 @@ export default function LyricsDockControls({
             aria-label={isPlaying ? '暂停播放' : '继续播放'}
             onClick={onTogglePlay}
             className={cn(
-              'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92] flex items-center justify-center hover:brightness-110 active:brightness-95',
+              'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92] flex items-center justify-center',
+              variant !== 'classic' && 'hover:brightness-110 active:brightness-95',
               cfg.play.sizeClass,
               cfg.play.radiusClass,
               cfg.play.borderClass,
@@ -384,17 +415,42 @@ export default function LyricsDockControls({
             type="button"
             data-no-drag
             aria-label="下一首"
-            onClick={onNext}
+            data-skip-flash={
+              variant === 'classic' && skipFlash?.direction === 'next' ? skipFlash.id : undefined
+            }
+            data-skip-direction={
+              variant === 'classic' && skipFlash?.direction === 'next' ? 'next' : undefined
+            }
+            onClick={() => {
+              if (variant === 'classic') triggerSkipRoll('next')
+              onNext()
+            }}
             className={cn(
-              'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92] flex items-center justify-center',
-              cfg.prevNext.hitExpandClass,
-              cfg.prevNext.sizeClass,
-              cfg.prevNext.radiusClass,
-              cfg.prevNext.textClass,
-              cfg.prevNext.hoverClass
+              'dock-hover-scale flex items-center justify-center',
+              variant === 'classic'
+                ? 'lyrics-apple-skip lyrics-classic-skip hit-expand [--hit-expand:2px] [--dock-hover-scale:1.08] [--dock-press-scale:0.9]'
+                : [
+                    '[--dock-hover-scale:1.06] [--dock-press-scale:0.92]',
+                    cfg.prevNext.hitExpandClass,
+                    cfg.prevNext.sizeClass,
+                    cfg.prevNext.radiusClass,
+                    cfg.prevNext.textClass,
+                    cfg.prevNext.hoverClass,
+                  ]
             )}
           >
-            <SkipForward size={cfg.prevNext.iconSize} />
+            {variant === 'classic' ? (
+              <span className="lyrics-apple-skip-glyph" aria-hidden="true">
+                <span className="lyrics-apple-skip-layer lyrics-apple-skip-layer-current">
+                  <LyricsSkipIcon direction="next" />
+                </span>
+                <span className="lyrics-apple-skip-layer lyrics-apple-skip-layer-next">
+                  <LyricsSkipIcon direction="next" />
+                </span>
+              </span>
+            ) : (
+              <SkipForward size={cfg.prevNext.iconSize} />
+            )}
           </button>
         </Tooltip>
       </div>
@@ -405,7 +461,7 @@ export default function LyricsDockControls({
         <ProgressBar
           duration={duration}
           onSeek={onSeek}
-          accentColor={playBg}
+          accentColor={variant === 'classic' ? 'rgba(255,255,255,0.92)' : playBg}
           tone={tone}
           thumbGlow={thumbGlow}
         />
