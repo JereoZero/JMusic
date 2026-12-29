@@ -1,12 +1,14 @@
 //! 系统集成与播放选项命令：播放设置、输出设备、系统媒体控制、托盘/自启、文件关联。
 
 use super::common::{get_music_folder_and_targets, ApiResponse};
+#[cfg(not(feature = "aura-beta"))]
 use crate::autostart;
 use crate::database::Database;
 use crate::media_controls::{self, MediaInfo};
 use crate::path_validator::{resolve_path_in_music_folder, validate_audio_extension};
 use crate::player::{self, AudioPlayer, OutputDeviceInfo};
 use crate::replay_gain::{self, ReplayGainMode};
+#[cfg(not(feature = "aura-beta"))]
 use crate::tray::TrayState;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -34,6 +36,7 @@ pub struct PlaybackSettings {
     pub producer_mode: bool,
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemSettings {
     pub close_to_tray: bool,
@@ -566,6 +569,7 @@ pub fn set_now_playing_title(title: String) -> ApiResponse<()> {
 
 // ==================== 托盘 / 自启 ====================
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn get_system_settings(
     db: State<'_, Database>,
@@ -585,6 +589,7 @@ pub async fn get_system_settings(
     }))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn set_close_to_tray(
     db: State<'_, Database>,
@@ -602,6 +607,7 @@ pub async fn set_close_to_tray(
     Ok(ApiResponse::ok(()))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn set_autostart(enabled: bool) -> Result<ApiResponse<bool>, String> {
     tokio::task::spawn_blocking(move || autostart::set_enabled(enabled))

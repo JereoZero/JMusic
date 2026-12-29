@@ -7,23 +7,30 @@ mod album_identity;
 mod app_log;
 mod artist_avatar;
 mod audio_decoder;
+#[cfg(not(feature = "aura-beta"))]
 mod autostart;
 mod branding;
 mod commands;
 mod constants;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod converter;
 mod cover_cache_dir;
 mod cover_store;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod data_protection;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod database;
 mod dsd_decoder;
 #[cfg(feature = "pro-formats")]
 mod ffmpeg_decoder;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod folder_watch;
 mod format_switches;
 #[cfg(target_os = "macos")]
 mod hover_probe;
+#[cfg(not(feature = "aura-beta"))]
 mod library_backup;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod library_data;
 mod lyrics;
 #[cfg(target_os = "macos")]
@@ -36,18 +43,22 @@ mod native_glass;
 mod native_material;
 mod native_mini;
 mod ogg_opus;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod path_validator;
 mod paths;
 mod player;
 mod replay_gain;
 mod scanner;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod secondary_folders;
 mod startup_isolation;
 mod startup_scan;
 #[cfg(test)]
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod test_support;
 mod text_decode;
 mod thumbnail;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod tray;
 mod wav_rf64;
 mod window_health;
@@ -511,9 +522,13 @@ fn main() {
             // 设置管理
             commands::set_setting,
             // 格式工具（外部 um / ffmpeg）
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_converter_status,
+            #[cfg(not(feature = "aura-beta"))]
             commands::convert_encrypted_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::convert_unsupported_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::select_executable,
             // 日志管理
             commands::get_logs,
@@ -543,13 +558,20 @@ fn main() {
             commands::remove_song_from_playlist,
             commands::remove_songs_from_playlist,
             commands::reorder_playlist_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::reorder_playlists,
+            #[cfg(not(feature = "aura-beta"))]
             commands::duplicate_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::export_playlist_m3u,
+            #[cfg(not(feature = "aura-beta"))]
             commands::import_playlist_m3u,
             // 歌曲文件工具（访达定位 / 属性 / 拖入导入）
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_song_file_info,
+            #[cfg(not(feature = "aura-beta"))]
             commands::reveal_song_in_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::import_dropped_paths,
             // 歌词
             commands::get_lyrics,
@@ -560,24 +582,39 @@ fn main() {
             commands::select_folders,
             // 符号链接管理
             commands::get_primary_music_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::add_secondary_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::remove_secondary_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_secondary_folders,
             // 外部文件关联播放
             commands::play_external_file,
             commands::take_pending_open_files,
             // 曲库工具（备份/恢复、缺失歌曲重定位、文件夹监听）
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_data_protection_status,
+            #[cfg(not(feature = "aura-beta"))]
             commands::backup_database_now,
+            #[cfg(not(feature = "aura-beta"))]
             commands::open_data_backup_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::export_library_backup,
+            #[cfg(not(feature = "aura-beta"))]
             commands::import_library_backup,
+            #[cfg(not(feature = "aura-beta"))]
             commands::pick_library_backup_file,
+            #[cfg(not(feature = "aura-beta"))]
             commands::restore_library_backup_from_file,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_missing_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::pick_relocation_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::relocate_missing_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_folder_watch_enabled,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_folder_watch_enabled,
             // 播放选项（Gapless / ReplayGain / 输出设备）
             commands::get_playback_settings,
@@ -601,8 +638,11 @@ fn main() {
             commands::update_media_controls,
             commands::clear_media_controls,
             commands::set_now_playing_title,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_system_settings,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_close_to_tray,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_autostart,
             commands::trigger_startup_scan,
             // 窗口状态自检（修复 macOS resizeIncrements 损坏导致的无法缩放）

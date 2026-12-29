@@ -1,8 +1,15 @@
+#[cfg(not(feature = "aura-beta"))]
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+#[cfg(not(feature = "aura-beta"))]
+use std::path::Path;
+#[cfg(not(feature = "aura-beta"))]
+use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+#[cfg(not(feature = "aura-beta"))]
+use tauri::AppHandle;
+use tauri::State;
+#[cfg(not(feature = "aura-beta"))]
 use tauri_plugin_dialog::DialogExt;
 use ts_rs::TS;
 
@@ -201,6 +208,7 @@ pub async fn reorder_playlist_songs(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn reorder_playlists(
     db: State<'_, Database>,
@@ -215,6 +223,7 @@ pub async fn reorder_playlists(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn duplicate_playlist(
     db: State<'_, Database>,
@@ -226,6 +235,7 @@ pub async fn duplicate_playlist(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 fn sanitize_m3u_filename(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -244,6 +254,7 @@ fn sanitize_m3u_filename(name: &str) -> String {
 }
 
 /// 把歌单导出为 UTF-8 M3U8 播放列表（每行一个绝对路径）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn export_playlist_m3u(
     app: AppHandle,
@@ -306,6 +317,7 @@ pub async fn export_playlist_m3u(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 fn parse_m3u_entries(content: &str) -> Vec<String> {
     content
         .lines()
@@ -325,6 +337,7 @@ fn parse_m3u_entries(content: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(not(feature = "aura-beta"))]
 fn resolve_m3u_entries(
     entries: &[String],
     m3u_dir: &Path,
@@ -400,6 +413,7 @@ fn resolve_m3u_entries(
 /// 选择并导入 M3U / M3U8 文件为新歌单。
 ///
 /// 路径优先按原路径/相对 M3U 所在目录匹配曲库；跨机器路径失效时再用文件名唯一匹配兜底。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn import_playlist_m3u(
     app: AppHandle,
@@ -479,7 +493,7 @@ pub async fn import_playlist_m3u(
     })))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "aura-beta")))]
 mod tests {
     use super::*;
 

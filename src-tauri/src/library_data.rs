@@ -927,6 +927,7 @@ fn move_asset_if_dest_missing(src: &Path, dst: &Path) -> bool {
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 /// 缺失歌曲重定位后，把旧路径对应的资料库歌词 / 封面 / 偏移侧车迁移到新相对路径。
 pub fn migrate_song_assets(
     primary: &Path,
@@ -1276,6 +1277,7 @@ mod tests {
         assert!(reloaded.avatars_synced.contains("avatar.jpg"));
     }
 
+    #[cfg(not(feature = "aura-beta"))]
     #[test]
     fn migrate_song_assets_moves_lyrics_offset_and_cover_to_new_relative_path() {
         let tmp = tempfile::TempDir::new().unwrap();

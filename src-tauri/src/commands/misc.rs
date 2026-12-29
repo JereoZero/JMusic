@@ -47,6 +47,7 @@ pub async fn select_folders(app: AppHandle) -> Result<ApiResponse<Vec<String>>, 
 }
 
 /// 选择外部工具的可执行文件（um / ffmpeg）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn select_executable(app: AppHandle) -> Result<ApiResponse<Option<String>>, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -190,6 +191,7 @@ pub async fn get_primary_music_folder(app: AppHandle) -> Result<ApiResponse<Stri
     Ok(ApiResponse::ok(music_folder.to_string_lossy().to_string()))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn add_secondary_folder(
     app: AppHandle,
@@ -325,6 +327,7 @@ pub(crate) fn create_secondary_folder_link(
     Ok(link_path.to_string_lossy().to_string())
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn remove_secondary_folder(
     app: AppHandle,
@@ -463,6 +466,7 @@ pub(crate) fn collect_secondary_folders(primary_folder: &std::path::Path) -> Vec
         .collect()
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn get_secondary_folders(
     app: AppHandle,
