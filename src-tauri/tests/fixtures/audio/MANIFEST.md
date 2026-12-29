@@ -258,3 +258,15 @@ python validate_fixtures.py --final "E:\AI-dev-app\JLocal\jlocal-build\7-format-
 | `mp3_gapless_vbr.mp3` | 12946 | LAME delay=1105 / padding=551 → 88200 | 2.000000s | 2.000000s | `a70de1524bdf3d64b86c26f55ccfd13c6353797f8d92e599c9d337c586016e1d` |
 
 - 回归断言：`mp3_scan::tests::scans_mp3_fixtures_without_xing_and_with_lame_gapless`、`dsd_decoder::tests::mp3_without_xing_uses_exact_frame_count`、`metadata::tests::mp3_metadata_uses_real_frames_and_gapless_lame`。
+
+## 12. 基础格式 P1 MP3/AAC gapless 回归夹具（2026-12-29）
+
+- 用途：回归「MP3 LAME 编码延迟/尾部填充」与「AAC M4A edit list priming/尾部填充」在解码器与元数据层的裁剪。
+- 来源：`m4a_aac_gapless.m4a` 复制自基础格式审计阶段 FFmpeg 9.1 生成的临时夹具 `C:\Users\Jerry Zero\AppData\Local\Temp\jlocal-base-audit\audio\base_aac.m4a`（2 秒 AAC-LC 左 440Hz 0.5 幅度 / 右 660Hz 0.25 幅度合成音）；审计阶段未保留可逐字节复现的完整命令，SHA-256 以入库文件为准。`mp3_gapless_vbr.mp3` 见第 11 节。
+- 夹具清单（FFprobe 9.1 与项目 `mp4_edit` 实测）：
+
+| 文件 | 字节 | 容器/裁剪信息 | 项目解码输出 | SHA-256 |
+|---|---:|---|---|---|
+| `m4a_aac_gapless.m4a` | 34216 | AAC-LC 44100Hz 2ch；mvhd ts 44100 dur 88200；mdhd ts 44100 dur 90112；stts 88×1024=90112；elst seg_dur 88200 / media_time 1024 | trim raw 1024..89224 → 88200 帧（2.000s） | `1bd3d1caffca421826ff17d102d3652b1b9aecdd6a3aba1b544ea887c1ade400` |
+
+- 回归断言：`mp4_edit::tests::parses_gapless_aac_fixture_edit_list`、`dsd_decoder::tests::m4a_aac_edit_list_trims_priming_and_tail_padding`、`dsd_decoder::tests::mp3_lame_gapless_trims_to_exact_playable_frames`、`metadata::tests::m4a_metadata_uses_edit_list_playable_duration`。
