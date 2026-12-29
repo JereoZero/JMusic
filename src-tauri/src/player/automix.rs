@@ -693,6 +693,9 @@ impl FilterTuning {
 const LOUDNESS_MATCH_MAX_DB: f64 = 6.0;
 /// 响度匹配修正保持到过渡进度 60%，随后在余下 40% 平滑归零，收尾时下一首回到正常增益。
 const MATCH_HOLD_UNTIL: f64 = 0.6;
+/// 顺序交接/滤波交接干声入场时的响度对齐预增益释放时长（秒）：
+/// 只在下一首明显更响时于入场瞬间压低，再平滑恢复到正常增益，避免干声进入时突然跳响。
+const DRY_ENTRY_MATCH_RELEASE_SECS: f64 = 2.5;
 
 /// 两首曲目过渡时的响度与峰值材料（曲尾 A + 曲首 B）。
 #[derive(Debug, Clone, Copy)]
@@ -746,6 +749,37 @@ pub(crate) fn loudness_match_db(
     let a_db = 20.0 * (tail.rms as f64).log10() + gain_a;
     let b_db = 20.0 * (head.rms as f64).log10() + gain_b;
     (a_db - b_db).clamp(-LOUDNESS_MATCH_MAX_DB, LOUDNESS_MATCH_MAX_DB)
+}
+
+/// 干声交接（旧曲已淡出到静音或低通收尾后再进入下一首）的入场响度预增益：
+/// 只有下一首更响（`loudness_match_db` 为负）时才在入场瞬间压到旧曲尾响度，
+/// 旧曲更响时不反向提升下一首，继续遵守“只衰减较响一轨、不做提升”的响度匹配口径。
+pub(crate) fn dry_entry_match_db(match_db: f64) -> f64 {
+    if !match_db.is_finite() {
+        return 0.0;
+    }
+    match_db.clamp(-LOUDNESS_MATCH_MAX_DB, 0.0)
+}
+
+/// 干声入场响度预增益的平滑释放曲线：t=0 保持完整预增益，t>=release_secs 线性归零，
+/// 用 smoothstep 保证起点和终点斜率为 0，避免入场或回到正常增益时出现台阶。
+pub(crate) fn dry_entry_match_release_db(
+    entry_db: f64,
+    elapsed_secs: f64,
+    release_secs: f64,
+) -> f64 {
+    if !entry_db.is_finite() || entry_db >= 0.0 {
+        return 0.0;
+    }
+    if !elapsed_secs.is_finite() || elapsed_secs <= 0.0 {
+        return entry_db;
+    }
+    if !release_secs.is_finite() || release_secs <= 0.0 {
+        return 0.0;
+    }
+    let t = (elapsed_secs / release_secs).clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
+    entry_db * (1.0 - eased)
 }
 
 /// 响度匹配权重：前 60% 保持完整修正，后 40% 用 smoothstep 平滑归零。
@@ -3199,7 +3233,7 @@ async fn run_filter_transition(
     generation: u64,
     source_path: &str,
     entry_offset: f64,
-    _loudness: Option<TransitionLoudness>,
+    loudness: Option<TransitionLoudness>,
     trailing_silence: f64,
     tuning: FilterTuning,
 ) -> Result<(), String> {
@@ -3343,12 +3377,13 @@ async fn run_filter_transition(
 
     // 旧曲已在低通中淡出到静音：恢复干声后再启动下一首（约 20ms 微淡入防止爆音）。
     ctx.automix.reset_filter();
-    let plan = TransitionPlan::from_spec(mode, mode.spec(), entry_offset, None, trailing_silence)
-        .with_overlap(
-            MIN_FILTER_HANDOFF_SECS,
-            MIN_FILTER_HANDOFF_SECS,
-            entry_offset,
-        );
+    let plan =
+        TransitionPlan::from_spec(mode, mode.spec(), entry_offset, loudness, trailing_silence)
+            .with_overlap(
+                MIN_FILTER_HANDOFF_SECS,
+                MIN_FILTER_HANDOFF_SECS,
+                entry_offset,
+            );
     info!(
         "AutoMix {} filter entry: next track starts dry after old track faded (offset {:.2}s)",
         mode.as_str(),
@@ -3451,7 +3486,7 @@ async fn run_smooth_handoff_transition(
         mode,
         mode.spec(),
         plan.start_offset_b,
-        None,
+        plan.loudness,
         plan.trailing_silence,
     )
     .with_overlap(
@@ -3534,6 +3569,12 @@ async fn start_transition(
     let mix = plan
         .loudness
         .map(|loudness| TransitionMix::from_profiles(loudness, gain_a, gain_b));
+    let dry_entry_trim_db = if old_already_silent {
+        mix.map(|mix| dry_entry_match_db(mix.match_db))
+            .unwrap_or(0.0)
+    } else {
+        0.0
+    };
     let dry_entry_volume = if old_already_silent {
         Some(ctx.state.read().await.volume)
     } else {
@@ -3574,7 +3615,7 @@ async fn start_transition(
     drop(manager_guard);
     if let Some(volume) = dry_entry_volume {
         next_handle.set_volume(
-            effective_decibels(volume, gain_b),
+            effective_decibels(volume, gain_b + dry_entry_trim_db),
             Tween {
                 duration: Duration::from_millis(20),
                 ..Default::default()
@@ -3649,10 +3690,14 @@ async fn start_transition(
         ctx.automix.set_current_fade(1.0);
         ctx.automix.status.store(0, Ordering::Release);
         ctx.automix.set_limiter_enabled(false);
+        if dry_entry_trim_db <= -0.05 {
+            spawn_dry_entry_match_release(ctx, generation, gain_b, dry_entry_trim_db);
+        }
         info!(
-            "AutoMix {} transition started (dry entry after silent outgoing, offset {:.2}s, src {})",
+            "AutoMix {} transition started (dry entry after silent outgoing, offset {:.2}s, loudness trim {:.2}dB, src {})",
             plan.mode.as_str(),
             start_offset,
+            dry_entry_trim_db,
             source_path
         );
         return Ok(());
@@ -3685,6 +3730,71 @@ async fn start_transition(
     )
     .await;
     Ok(())
+}
+
+/// 干声入场响度预增益释放任务：只在当前过渡代际仍有效、未停止时逐帧把入场预增益
+/// 平滑释放回 0 dB；暂停时冻结进度，切歌/新过渡/取消使代数失效后立即退出。
+fn spawn_dry_entry_match_release(
+    ctx: &AutoMixControllerContext,
+    generation: u64,
+    gain_b: f64,
+    entry_trim_db: f64,
+) {
+    if !entry_trim_db.is_finite() || entry_trim_db > -0.05 {
+        return;
+    }
+    let handle = Arc::clone(&ctx.handle);
+    let state = Arc::clone(&ctx.state);
+    let automix = Arc::clone(&ctx.automix);
+    tokio::spawn(async move {
+        // 先等 20ms 起播微淡入完成，再从入场预增益平滑释放回正常增益。
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        if automix.generation() != generation {
+            return;
+        }
+        let mut elapsed = 0.0f64;
+        let mut last = Instant::now();
+        loop {
+            if automix.generation() != generation {
+                break;
+            }
+            let (app_state, volume) = {
+                let st = state.read().await;
+                (st.state, st.volume)
+            };
+            if app_state == PlaybackState::Stopped {
+                break;
+            }
+            if app_state == PlaybackState::Paused {
+                last = Instant::now();
+                tokio::time::sleep(TICK).await;
+                continue;
+            }
+            let now = Instant::now();
+            elapsed += now.duration_since(last).as_secs_f64();
+            last = now;
+            let trim_db =
+                dry_entry_match_release_db(entry_trim_db, elapsed, DRY_ENTRY_MATCH_RELEASE_SECS);
+            let tween = Tween {
+                duration: TICK,
+                ..Default::default()
+            };
+            {
+                let mut handle_guard = handle.lock().await;
+                if automix.generation() != generation {
+                    break;
+                }
+                let Some(h) = handle_guard.as_mut() else {
+                    break;
+                };
+                h.set_volume(effective_decibels(volume, gain_b + trim_db), tween);
+            }
+            if elapsed >= DRY_ENTRY_MATCH_RELEASE_SECS || trim_db.abs() < 0.01 {
+                break;
+            }
+            tokio::time::sleep(TICK).await;
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4167,6 +4277,76 @@ mod tests {
             "mid power",
         );
         assert_eq!(transition_extra_db(0.5, 0.0, 0.0, None, 1.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn dry_entry_match_only_attenuates_louder_next_track() {
+        assert_close(dry_entry_match_db(3.0), 0.0, 1e-9, "next quieter: no boost");
+        assert_close(dry_entry_match_db(-2.5), -2.5, 1e-9, "next louder");
+        assert_close(
+            dry_entry_match_db(-20.0),
+            -LOUDNESS_MATCH_MAX_DB,
+            1e-9,
+            "clamped to max attenuation",
+        );
+        assert_close(dry_entry_match_db(f64::NAN), 0.0, 1e-9, "nan");
+        assert_close(dry_entry_match_db(f64::INFINITY), 0.0, 1e-9, "inf");
+    }
+
+    #[test]
+    fn dry_entry_match_release_eases_to_zero_with_small_steps() {
+        let entry = -5.0;
+        assert_close(
+            dry_entry_match_release_db(entry, 0.0, DRY_ENTRY_MATCH_RELEASE_SECS),
+            entry,
+            1e-9,
+            "start holds trim",
+        );
+        assert_close(
+            dry_entry_match_release_db(
+                entry,
+                DRY_ENTRY_MATCH_RELEASE_SECS * 0.5,
+                DRY_ENTRY_MATCH_RELEASE_SECS,
+            ),
+            entry * 0.5,
+            1e-9,
+            "midpoint",
+        );
+        assert_close(
+            dry_entry_match_release_db(
+                entry,
+                DRY_ENTRY_MATCH_RELEASE_SECS,
+                DRY_ENTRY_MATCH_RELEASE_SECS,
+            ),
+            0.0,
+            1e-9,
+            "released",
+        );
+        assert_close(
+            dry_entry_match_release_db(entry, 99.0, DRY_ENTRY_MATCH_RELEASE_SECS),
+            0.0,
+            1e-9,
+            "past end",
+        );
+        // 正向匹配值（更安静的一首）不应作为干声入场预增益使用。
+        assert_close(
+            dry_entry_match_release_db(3.0, 0.0, DRY_ENTRY_MATCH_RELEASE_SECS),
+            0.0,
+            1e-9,
+            "positive ignored",
+        );
+        // 整个释放过程单调向 0 收敛，10ms 步进足够小，不会产生可闻增益台阶。
+        let mut previous = dry_entry_match_release_db(entry, 0.0, DRY_ENTRY_MATCH_RELEASE_SECS);
+        let mut max_step = 0.0f64;
+        for index in 1..=400 {
+            let elapsed = index as f64 * 0.01;
+            let value = dry_entry_match_release_db(entry, elapsed, DRY_ENTRY_MATCH_RELEASE_SECS);
+            assert!(value >= previous - 1e-9, "non-monotonic at {elapsed}s");
+            assert!(value <= 0.0 + 1e-9, "must not exceed 0 dB: {value}");
+            max_step = max_step.max((value - previous).abs());
+            previous = value;
+        }
+        assert!(max_step < 0.08, "10ms step too large: {max_step}");
     }
 
     #[test]
